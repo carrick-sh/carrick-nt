@@ -7,6 +7,16 @@ use crate::error::RelocationError;
 use crate::headers::{PeHeaders, IMAGE_DIRECTORY_ENTRY_BASERELOC};
 use crate::plan::{RelocationDelta, VirtualAddress};
 use alloc::vec::Vec;
+use carrick_wire::{laid_out, record, Cursor};
+
+record! {
+    /// On-disk `IMAGE_BASE_RELOCATION` block header (8 bytes).
+    struct RawRelocationBlockHeader {
+        page_rva: u32,
+        size_of_block: u32,
+    }
+}
+const _: () = laid_out(size_of::<RawRelocationBlockHeader>() == 8);
 
 /// Base relocation type flags.
 /// Microsoft PE and COFF Specification (Rev 11.0) Section 6.6.2: Base Relocation Types.
@@ -79,46 +89,41 @@ pub fn parse_and_compute_relocations(
             size: reloc_dir.size,
         })?;
 
-    if dir_offset
-        .checked_add(dir_size)
-        .is_none_or(|end| end > file_bytes.len())
-    {
-        return Err(RelocationError::DirectoryOutOfBounds {
+    let reloc_bytes = Cursor::starting(file_bytes, dir_offset)
+        .and_then(|mut c| c.bytes(dir_size))
+        .ok_or(RelocationError::DirectoryOutOfBounds {
             rva: dir_rva,
             size: reloc_dir.size,
-        });
-    }
-
-    let reloc_bytes = &file_bytes[dir_offset..dir_offset + dir_size];
+        })?;
     let preferred_base = headers.optional.image_base;
     let delta = actual_base.as_u64() as i64 - preferred_base as i64;
 
-    let mut cursor = 0;
+    let mut dir_cursor = Cursor::new(reloc_bytes);
+    let mut consumed = 0usize;
     let mut fixups = Vec::new();
 
-    while cursor < reloc_bytes.len() {
+    while !dir_cursor.is_empty() {
         // If remaining bytes are zero padding at the end of the table
-        if reloc_bytes[cursor..].iter().all(|&b| b == 0) {
+        if dir_cursor.rest().iter().all(|&b| b == 0) {
             break;
         }
 
+        let remaining = dir_cursor.rest().len();
         // Each block header is 8 bytes: virtual_address (u32), size_of_block (u32)
-        if cursor + 8 > reloc_bytes.len() {
-            return Err(RelocationError::InvalidBlockHeader {
-                offset: dir_offset + cursor,
-            });
-        }
+        let header: RawRelocationBlockHeader =
+            dir_cursor
+                .take()
+                .ok_or(RelocationError::InvalidBlockHeader {
+                    offset: dir_offset + consumed,
+                })?;
+        let page_rva = header.page_rva;
+        let size_of_block = header.size_of_block;
 
-        let page_rva = u32::from_le_bytes(reloc_bytes[cursor..cursor + 4].try_into().unwrap());
-        let size_of_block =
-            u32::from_le_bytes(reloc_bytes[cursor + 4..cursor + 8].try_into().unwrap());
-
-        if size_of_block < 8 || (size_of_block % 2) != 0 {
+        if size_of_block < 8 || !size_of_block.is_multiple_of(2) {
             return Err(RelocationError::BlockSizeTooSmall(size_of_block));
         }
 
         let block_size = size_of_block as usize;
-        let remaining = reloc_bytes.len() - cursor;
         if block_size > remaining {
             return Err(RelocationError::BlockExceedsDirectory {
                 block_size: size_of_block,
@@ -126,17 +131,16 @@ pub fn parse_and_compute_relocations(
             });
         }
 
-        let entry_count = (block_size - 8) / 2;
-        let entries_start = cursor + 8;
+        let entries_bytes =
+            dir_cursor
+                .bytes(block_size - 8)
+                .ok_or(RelocationError::BlockExceedsDirectory {
+                    block_size: size_of_block,
+                    remaining,
+                })?;
+        let mut entries_cursor = Cursor::new(entries_bytes);
 
-        for i in 0..entry_count {
-            let entry_offset = entries_start + i * 2;
-            let entry_val = u16::from_le_bytes(
-                reloc_bytes[entry_offset..entry_offset + 2]
-                    .try_into()
-                    .unwrap(),
-            );
-
+        while let Some(entry_val) = entries_cursor.take::<u16>() {
             let rel_type_nibble = (entry_val >> 12) as u8;
             let offset_in_page = entry_val & 0x0FFF;
             let rel_type = RelocationType::from_nibble(rel_type_nibble);
@@ -183,13 +187,9 @@ pub fn parse_and_compute_relocations(
                     {
                         let file_off = (sec.pointer_to_raw_data as usize)
                             + (target_rva - sec.virtual_address) as usize;
-                        if file_off + 8 <= file_bytes.len() {
-                            u64::from_le_bytes(
-                                file_bytes[file_off..file_off + 8].try_into().unwrap(),
-                            )
-                        } else {
-                            0
-                        }
+                        Cursor::starting(file_bytes, file_off)
+                            .and_then(|mut c| c.take::<u64>())
+                            .unwrap_or(0)
                     } else {
                         0
                     };
@@ -223,7 +223,7 @@ pub fn parse_and_compute_relocations(
             }
         }
 
-        cursor += block_size;
+        consumed += block_size;
     }
 
     Ok(fixups)

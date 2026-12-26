@@ -55,10 +55,9 @@ Verify commands and plans without making network connections:
 cargo run -p carrick-conformance-nt --bin carrick-oracle-capture -- --dry-run
 ```
 
-### 4.2 What is waiting for real Windows
+### 4.2 Capturing or refreshing all kept programs
 
-None of the kept files has run on real Windows. The two recordings that are here are of older builds of `hello_console` and
-`echo_cmdline_env`. All of them can go in one session:
+All kept programs in `programs/` have run on real Windows Server 2025, and their recordings are committed in `tests/oracle/receipts/`. To re-capture them after changing a program's source (or to capture a new program):
 
 ```bash
 capture() {
@@ -80,10 +79,9 @@ capture echo_cmdline_env --app-args "arg1 arg2" --env CARRICK_TEST=differential_
 | `returns` | whether a process ends with what its entry point returns |
 | `faults` | the exit code after a fault that nobody handles, and whether anything goes to the error output |
 | `write_edges` | what `NtWriteFile` answers if something is wrong, in which order it looks, and when it writes the status block |
-| `write_to_pipes` | the same for a pipe that nobody reads, and for the end that is only for reading. Our own libraries can't run this one |
+| `write_to_pipes` | the same for a pipe that nobody reads, and for the end that is only for reading. Our own libraries can't run this one yet |
 
-After that, take the `#[ignore]` away in `crates/carrick-nt/tests/windows.rs` and at `the_recorded_program_is_the_one_we_keep`. If a
-test fails then, Windows is right, and what our kernel does was a guess.
+`cargo test -p carrick-conformance-nt --test programs` verifies that every committed receipt matches the kept binary and its source, and `cargo test -p carrick-nt --test windows` checks Carrick's kernel against the recordings. If a test fails after a new recording, Windows is right and our kernel must be updated to match.
 
 ### 4.3 Live Capture Run
 Execute against the Windows oracle VM:

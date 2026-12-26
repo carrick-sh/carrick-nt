@@ -10,6 +10,25 @@ use crate::plan::VirtualAddress;
 use alloc::collections::BTreeMap;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
+use carrick_wire::{laid_out, record, Cursor};
+
+record! {
+    /// On-disk `IMAGE_EXPORT_DIRECTORY` (40 bytes).
+    struct RawExportDirectory {
+        characteristics: u32,
+        time_date_stamp: u32,
+        major_version: u16,
+        minor_version: u16,
+        name_rva: u32,
+        ordinal_base: u32,
+        num_functions: u32,
+        num_names: u32,
+        address_table_rva: u32,
+        name_pointer_rva: u32,
+        ordinal_table_rva: u32,
+    }
+}
+const _: () = laid_out(size_of::<RawExportDirectory>() == 40);
 
 /// Target of an export table entry: either a direct function RVA or a forwarder string.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -80,21 +99,16 @@ pub fn parse_export_directory(
         })?;
 
     // IMAGE_EXPORT_DIRECTORY is 40 bytes (0x28)
-    if dir_offset
-        .checked_add(40)
-        .is_none_or(|end| end > file_bytes.len())
-    {
-        return Err(ExportError::HeaderOutOfBounds { offset: dir_offset });
-    }
-
-    let header_bytes = &file_bytes[dir_offset..dir_offset + 40];
-    let name_rva = u32::from_le_bytes(header_bytes[12..16].try_into().unwrap());
-    let ordinal_base = u32::from_le_bytes(header_bytes[16..20].try_into().unwrap());
-    let num_functions = u32::from_le_bytes(header_bytes[20..24].try_into().unwrap());
-    let num_names = u32::from_le_bytes(header_bytes[24..28].try_into().unwrap());
-    let address_table_rva = u32::from_le_bytes(header_bytes[28..32].try_into().unwrap());
-    let name_pointer_rva = u32::from_le_bytes(header_bytes[32..36].try_into().unwrap());
-    let ordinal_table_rva = u32::from_le_bytes(header_bytes[36..40].try_into().unwrap());
+    let raw_export: RawExportDirectory = Cursor::starting(file_bytes, dir_offset)
+        .and_then(|mut c| c.take())
+        .ok_or(ExportError::HeaderOutOfBounds { offset: dir_offset })?;
+    let name_rva = raw_export.name_rva;
+    let ordinal_base = raw_export.ordinal_base;
+    let num_functions = raw_export.num_functions;
+    let num_names = raw_export.num_names;
+    let address_table_rva = raw_export.address_table_rva;
+    let name_pointer_rva = raw_export.name_pointer_rva;
+    let ordinal_table_rva = raw_export.ordinal_table_rva;
 
     // Read DLL name
     let dll_name_offset = headers
@@ -103,16 +117,12 @@ pub fn parse_export_directory(
             rva: name_rva,
             context: "DLL Name",
         })?;
-    let mut end = dll_name_offset;
-    while end < file_bytes.len() && file_bytes[end] != 0 {
-        end += 1;
-    }
-    if end >= file_bytes.len() {
-        return Err(ExportError::InvalidString {
+    let dll_name_cstr = Cursor::starting(file_bytes, dll_name_offset)
+        .and_then(|mut c| c.text())
+        .ok_or(ExportError::InvalidString {
             offset: dll_name_offset,
-        });
-    }
-    let dll_name = String::from_utf8_lossy(&file_bytes[dll_name_offset..end]).into_owned();
+        })?;
+    let dll_name = String::from_utf8_lossy(dll_name_cstr.to_bytes()).into_owned();
 
     // Map Export Address Table (EAT)
     let eat_offset = headers
@@ -128,15 +138,13 @@ pub fn parse_export_directory(
                 rva: address_table_rva,
                 context: "Export Address Table size overflow",
             })?;
-    if eat_offset
-        .checked_add(eat_bytes_len)
-        .is_none_or(|e| e > file_bytes.len())
-    {
-        return Err(ExportError::UnmappedRva {
+    let mut eat_cursor = Cursor::starting(file_bytes, eat_offset)
+        .and_then(|mut c| c.bytes(eat_bytes_len))
+        .map(Cursor::new)
+        .ok_or(ExportError::UnmappedRva {
             rva: address_table_rva,
             context: "Export Address Table exceeds file",
-        });
-    }
+        })?;
 
     // Map Name Pointer Table & Ordinal Table
     let mut name_to_ordinal_idx = BTreeMap::new();
@@ -154,25 +162,24 @@ pub fn parse_export_directory(
                 context: "Ordinal Table",
             })?;
 
-        for i in 0..num_names as usize {
-            let n_off = npt_offset + i * 4;
-            let o_off = ot_offset + i * 2;
-            if n_off + 4 > file_bytes.len() || o_off + 2 > file_bytes.len() {
-                break;
-            }
+        if let (Some(mut npt_cursor), Some(mut ot_cursor)) = (
+            Cursor::starting(file_bytes, npt_offset),
+            Cursor::starting(file_bytes, ot_offset),
+        ) {
+            for _ in 0..num_names as usize {
+                let (Some(str_rva), Some(ord_idx)) =
+                    (npt_cursor.take::<u32>(), ot_cursor.take::<u16>())
+                else {
+                    break;
+                };
 
-            let str_rva = u32::from_le_bytes(file_bytes[n_off..n_off + 4].try_into().unwrap());
-            let ord_idx = u16::from_le_bytes(file_bytes[o_off..o_off + 2].try_into().unwrap());
-
-            if let Ok(str_off) = headers.rva_to_file_offset(str_rva, file_bytes.len()) {
-                let mut s_end = str_off;
-                while s_end < file_bytes.len() && file_bytes[s_end] != 0 {
-                    s_end += 1;
-                }
-                if s_end < file_bytes.len() {
-                    let sym_name =
-                        String::from_utf8_lossy(&file_bytes[str_off..s_end]).into_owned();
-                    name_to_ordinal_idx.insert(ord_idx as usize, sym_name);
+                if let Ok(str_off) = headers.rva_to_file_offset(str_rva, file_bytes.len()) {
+                    if let Some(cstr) =
+                        Cursor::starting(file_bytes, str_off).and_then(|mut c| c.text())
+                    {
+                        let sym_name = String::from_utf8_lossy(cstr.to_bytes()).into_owned();
+                        name_to_ordinal_idx.insert(ord_idx as usize, sym_name);
+                    }
                 }
             }
         }
@@ -180,8 +187,9 @@ pub fn parse_export_directory(
 
     let mut exports = Vec::with_capacity(num_functions as usize);
     for idx in 0..num_functions as usize {
-        let off = eat_offset + idx * 4;
-        let func_rva = u32::from_le_bytes(file_bytes[off..off + 4].try_into().unwrap());
+        let Some(func_rva) = eat_cursor.take::<u32>() else {
+            break;
+        };
         if func_rva == 0 {
             continue; // Empty export slot
         }
@@ -198,14 +206,10 @@ pub fn parse_export_directory(
                     rva: func_rva,
                     context: "Forwarder String",
                 })?;
-            let mut f_end = fwd_off;
-            while f_end < file_bytes.len() && file_bytes[f_end] != 0 {
-                f_end += 1;
-            }
-            if f_end >= file_bytes.len() {
-                return Err(ExportError::InvalidString { offset: fwd_off });
-            }
-            let fwd_str = String::from_utf8_lossy(&file_bytes[fwd_off..f_end]).into_owned();
+            let fwd_cstr = Cursor::starting(file_bytes, fwd_off)
+                .and_then(|mut c| c.text())
+                .ok_or(ExportError::InvalidString { offset: fwd_off })?;
+            let fwd_str = String::from_utf8_lossy(fwd_cstr.to_bytes()).into_owned();
             ExportTarget::Forwarder(fwd_str)
         } else {
             ExportTarget::Rva(func_rva)

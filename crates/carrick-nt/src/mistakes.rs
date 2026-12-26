@@ -6,4 +6,6 @@ carrick_wire::mistakes! {
     DataMayRun => ["carrick-nt layout::tests::only_code_may_run" says "may run, and has no code"];
     /// Nobody hears that a library doesn't have what the program wants.
     AMissingImportPasses => ["carrick-nt layout::tests::a_missing_import_is_named" says "it has been laid out"];
+    /// Thread-local data in a program file is ignored without a word.
+    TlsIsIgnored => ["carrick-nt layout::tests::thread_local_data_is_refused" says "thread-local data was ignored"];
 }

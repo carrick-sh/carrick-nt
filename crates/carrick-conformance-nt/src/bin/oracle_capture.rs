@@ -17,7 +17,7 @@ use std::process::ExitCode;
 )]
 struct Args {
     /// Remote Windows oracle SSH host (e.g. administrator@oracle-vm)
-    #[arg(short = 'H', long, default_value = "administrator@oracle-vm-106")]
+    #[arg(short = 'H', long, default_value = "administrator@oracle-vm")]
     host: String,
 
     /// Path to the compiled PE executable to test

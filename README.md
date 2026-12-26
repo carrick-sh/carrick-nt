@@ -3,22 +3,25 @@
 The NT (Windows) personality for [Carrick](https://github.com/carrick-sh/carrick).
 It runs unmodified Windows binaries on Carrick's shared guest kernel.
 
-**Status: a trial.** Its plan is `docs/design/NT-TRIAL.md` in carrick. Our kept
-programs run on Carrick's kernel, on x86-64 with KVM, beside Linux programs in
-the same machine: their output and exit codes match what real Windows Server
-2025 recorded for the exact same binaries (`tests/oracle/receipts/`). The kernel
-knows two calls, to write and to end, and nothing else. A program from elsewhere
-won't run.
+**Status: a trial.** Its plan is `docs/design/NT-TRIAL.md` in carrick. All of our
+kept programs except `write_to_pipes.exe` run on Carrick's kernel, on x86-64
+with KVM, beside Linux programs in the same machine: their output and exit codes
+match what real Windows Server 2025 recorded for the exact same binaries
+(`tests/oracle/receipts/`). The kernel knows two calls, to write and to end, and
+nothing else. A program from elsewhere won't run.
 
-**Returning from an entry point (`returns.exe`).** When a program's entry point
-returns instead of calling `ExitProcess`, our `ntdll` ends the process
-immediately with exit code `0`, discarding the returned value. On real Windows
-Server 2025, returning `7` from the entry point did not end the process
-immediately with `7`; it ended with `0` after up to two and a half minutes. We
-have only one thread and a test must not wait minutes, so we end immediately
-with `0`. What isn't known is why Windows waited before ending with `0`
-(possibly only the thread ended and the process waited for threads that Windows
-had started, which is unproven).
+- **`write_to_pipes.exe`** does not run on Carrick yet because `CreatePipe` is
+  not implemented in our `kernel32`. Another test (`a_write_to_a_closed_pipe_is_refused`
+  in `crates/carrick-nt/tests/calls.rs`) covers what Windows recorded for a pipe
+  that nobody reads.
+- **`returns.exe`** differs in timing: when a program's entry point returns
+  instead of calling `ExitProcess`, our `ntdll` ends the process immediately
+  with exit code `0`, discarding the returned value. On real Windows Server
+  2025, returning `7` from the entry point did not end the process immediately
+  with `7`; it ended with `0` after up to two and a half minutes. We have only
+  one thread and a test must not wait minutes, so we end immediately with `0`.
+  Why Windows waited before ending with `0` is unproven (possibly only the
+  thread ended and the process waited for threads that Windows had started).
 
 | Crate | What it is |
 |---|---|

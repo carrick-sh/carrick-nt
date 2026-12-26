@@ -7,6 +7,20 @@ use crate::error::TlsError;
 use crate::headers::{PeHeaders, IMAGE_DIRECTORY_ENTRY_TLS};
 use crate::plan::{VirtualAddress, VirtualRange};
 use alloc::vec::Vec;
+use carrick_wire::{laid_out, record, Cursor};
+
+record! {
+    /// On-disk `IMAGE_TLS_DIRECTORY64` (40 bytes).
+    struct RawTlsDirectory64 {
+        start_raw_data: u64,
+        end_raw_data: u64,
+        address_of_index: u64,
+        address_of_callbacks: u64,
+        size_of_zero_fill: u32,
+        characteristics: u32,
+    }
+}
+const _: () = laid_out(size_of::<RawTlsDirectory64>() == 40);
 
 /// Parsed information from `IMAGE_TLS_DIRECTORY64`.
 /// Microsoft PE and COFF Specification (Rev 11.0) Section 6.7.1: The TLS Directory.
@@ -53,23 +67,18 @@ pub fn parse_tls_directory(
             size: tls_dir.size,
         })?;
 
-    if dir_offset
-        .checked_add(40)
-        .is_none_or(|end| end > file_bytes.len())
-    {
-        return Err(TlsError::DirectoryOutOfBounds {
+    let raw: RawTlsDirectory64 = Cursor::starting(file_bytes, dir_offset)
+        .and_then(|mut c| c.take())
+        .ok_or(TlsError::DirectoryOutOfBounds {
             rva: dir_rva,
             size: tls_dir.size,
-        });
-    }
-
-    let raw = &file_bytes[dir_offset..dir_offset + 40];
-    let start_raw_data = u64::from_le_bytes(raw[0..8].try_into().unwrap());
-    let end_raw_data = u64::from_le_bytes(raw[8..16].try_into().unwrap());
-    let address_of_index = u64::from_le_bytes(raw[16..24].try_into().unwrap());
-    let address_of_callbacks = u64::from_le_bytes(raw[24..32].try_into().unwrap());
-    let size_of_zero_fill = u32::from_le_bytes(raw[32..36].try_into().unwrap());
-    let characteristics = u32::from_le_bytes(raw[36..40].try_into().unwrap());
+        })?;
+    let start_raw_data = raw.start_raw_data;
+    let end_raw_data = raw.end_raw_data;
+    let address_of_index = raw.address_of_index;
+    let address_of_callbacks = raw.address_of_callbacks;
+    let size_of_zero_fill = raw.size_of_zero_fill;
+    let characteristics = raw.characteristics;
 
     if start_raw_data > end_raw_data {
         return Err(TlsError::InvalidRawDataRange {
@@ -90,15 +99,14 @@ pub fn parse_tls_directory(
         // If the callbacks address falls inside preferred image base
         if address_of_callbacks >= preferred_base {
             let cb_rva = (address_of_callbacks - preferred_base) as u32;
-            if let Ok(mut cb_off) = headers.rva_to_file_offset(cb_rva, file_bytes.len()) {
-                while cb_off + 8 <= file_bytes.len() {
-                    let fn_ptr =
-                        u64::from_le_bytes(file_bytes[cb_off..cb_off + 8].try_into().unwrap());
-                    if fn_ptr == 0 {
-                        break;
+            if let Ok(cb_off) = headers.rva_to_file_offset(cb_rva, file_bytes.len()) {
+                if let Some(mut cb_cursor) = Cursor::starting(file_bytes, cb_off) {
+                    while let Some(fn_ptr) = cb_cursor.take::<u64>() {
+                        if fn_ptr == 0 {
+                            break;
+                        }
+                        callbacks.push(VirtualAddress::new(fn_ptr));
                     }
-                    callbacks.push(VirtualAddress::new(fn_ptr));
-                    cb_off += 8;
                 }
             }
         }

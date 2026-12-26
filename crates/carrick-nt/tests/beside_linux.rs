@@ -3,7 +3,7 @@
 mod common;
 #[macro_use]
 mod ours;
-use carrick::{End, How, LaunchSpec, Machine, Running, Stdio};
+use carrick::{End, Error, How, LaunchSpec, Machine, Running, StartError, Stdio};
 use carrick_arch::PAGE;
 use carrick_elf::{
     Address, FileHeader, FileKind, FileOffset, Ident, Machine as Cpu, Segment, SegmentFlags,
@@ -223,17 +223,32 @@ fn each_keeps_its_thread_pointer() {
         ];
         for _ in 0..50 {
             let before = all.each_ref().map(Worker::said);
+            let total_said = || all.iter().map(Worker::said).sum::<u64>();
             let gone_on = || {
                 all.iter()
                     .zip(before)
                     .all(|(one, before)| one.said() > before)
             };
-            let interrupts = || {
-                let other = machine.run(launch(&NOTHING, &[])).expect("it starts");
-                other.kill().expect("the machine is there");
-                gone_on() || all.iter().any(|one| one.hears.is_finished())
-            };
-            let on = until(&machine, within(LIMIT.time() / 2), interrupts);
+            let any_ended = || all.iter().any(|one| one.hears.is_finished());
+            let mut last_total = total_said();
+            let on = until(&machine, within(LIMIT.time() / 2), || {
+                if gone_on() || any_ended() {
+                    return true;
+                }
+                // Let the current worker finish a loop and write a byte before preempting it,
+                // rather than flooding the single CPU with back-to-back launches that starve it.
+                let now = total_said();
+                if now > last_total {
+                    let other = machine.run(launch(&NOTHING, &[])).expect("it starts");
+                    other.kill().expect("the machine is there");
+                    match other.wait() {
+                        Ok(_) | Err(Error::NotStarted(StartError::Killed)) => {}
+                        Err(why) => panic!("the machine is there: {why:?}"),
+                    }
+                    last_total = total_said();
+                }
+                gone_on() || any_ended()
+            });
             on.expect("each has its turn");
         }
         all.into_iter().for_each(Worker::still_ran);

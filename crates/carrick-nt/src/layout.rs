@@ -78,6 +78,8 @@ pub enum BadProgram {
     CommandLine,
     /// A name or a value has a zero in it, or a name is empty or has a `=` in it.
     Environment,
+    /// It has thread-local data (`.tls`), which is not supported yet.
+    ThreadLocal,
 }
 impl From<PeError> for BadProgram {
     fn from(why: PeError) -> Self {
@@ -109,6 +111,9 @@ impl fmt::Display for BadProgram {
             BadProgram::Place => f.write_str("it wants to lie where it can't"),
             BadProgram::CommandLine => f.write_str("its command line is too long, or has a zero"),
             BadProgram::Environment => f.write_str("its environment has a name that can't be"),
+            BadProgram::ThreadLocal => {
+                f.write_str("it has thread-local data (.tls), which is not supported")
+            }
         }
     }
 }
@@ -299,6 +304,9 @@ fn lay_out(
         loader = loader.with_base(VirtualAddress::new(at))
     }
     let plan = loader.load(file)?;
+    if plan.tls.is_some() && !wrong!(TlsIsIgnored) {
+        return Err(BadProgram::ThreadLocal);
+    }
     // More than a payload can hold isn't worth to ask for memory.
     let len = usize::try_from(plan.total_virtual_size).ok();
     let len = len.filter(|len| *len <= LARGEST).ok_or(BadProgram::Place)?;

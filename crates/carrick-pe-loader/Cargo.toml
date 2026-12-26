@@ -10,6 +10,7 @@ std = []
 
 [dependencies]
 carrick-nt-abi = { path = "../carrick-nt-abi", default-features = false }
+carrick-wire = { workspace = true }
 
 [dev-dependencies]
 proptest = "1.4"

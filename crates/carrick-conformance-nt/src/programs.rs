@@ -67,6 +67,12 @@ pub const WRITE_TO_PIPES: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/write_to_pipes",
     kind: Kind::Program,
 };
+/// Only Windows can run this one: our `kernel32` has no `VirtualAlloc` or `CreatePipe`.
+pub const WRITE_PARTIAL: Kept = Kept {
+    file: "write_partial.exe",
+    package: "crates/carrick-conformance-nt/fixtures/write_partial",
+    kind: Kind::Program,
+};
 pub const NTDLL: Kept = Kept {
     file: "ntdll.dll",
     package: "crates/carrick-ntdll",
@@ -77,7 +83,7 @@ pub const KERNEL32: Kept = Kept {
     package: "crates/carrick-kernel32",
     kind: Kind::Library,
 };
-pub const ALL: [Kept; 10] = [
+pub const ALL: [Kept; 11] = [
     HELLO_CONSOLE,
     ECHO_CMDLINE_ENV,
     START_STATE,
@@ -86,6 +92,7 @@ pub const ALL: [Kept; 10] = [
     FAULTS,
     WRITE_EDGES,
     WRITE_TO_PIPES,
+    WRITE_PARTIAL,
     NTDLL,
     KERNEL32,
 ];

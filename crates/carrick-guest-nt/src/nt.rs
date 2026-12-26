@@ -130,8 +130,8 @@ impl<S: Sys> NtProcess<S> {
                 NtHandle::FIRST_OUTPUT => out.clone(),
                 NtHandle::FIRST_ERROR => error.clone(),
                 _ if wrong!(EveryHandleIsTheOutput) => out.clone(),
-                // `STATUS_ACCESS_DENIED` is what the page has for a handle without that right. Whether the input has it, nobody has asked
-                // Windows yet: `GetStdHandle` speaks of consoles only.
+                // Real Windows Server 2025 returns `STATUS_ACCESS_DENIED` when writing to the input handle
+                // (`write_edges.json`, `write_to_pipes.json`).
                 NtHandle::FIRST_INPUT => return Err(NtStatus::STATUS_ACCESS_DENIED),
                 _ => return Err(NtStatus::STATUS_INVALID_HANDLE),
             })
