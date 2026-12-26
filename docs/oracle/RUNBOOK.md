@@ -32,19 +32,16 @@ Per `AGENTS.md`:
 
 ---
 
-## 3. Preparation: Build & Verify Fixtures (on Linux / Worker)
+## 3. Preparation: The Programs
 
-Before initiating capture, ensure the clean-room test binary is compiled and verified:
+The programs are kept in `programs/`, and what is recorded is always one of those files. After a change to a source,
+make them again:
 
 ```bash
-# Compile clean-room x86_64 console PE fixture
-cargo xtask build-fixtures
-
-# Verify PE headers (AMD64, CUI subsystem, KERNEL32 imports only)
-cargo xtask verify-pe
+cargo xtask programs
 ```
 
-Artifact staged at: `tests/oracle/fixtures/hello_console.exe`.
+`cargo test -p carrick-conformance-nt --test programs` says whether they are what their sources make.
 
 ---
 
@@ -63,8 +60,8 @@ Execute against the Windows oracle VM:
 ```bash
 cargo run -p carrick-conformance-nt --bin carrick-oracle-capture -- \
   --host administrator@<oracle-vm-host-or-ip> \
-  --binary tests/oracle/fixtures/hello_console.exe \
-  --source tests/oracle/fixtures/hello_console.rs \
+  --binary programs/hello_console.exe \
+  --source crates/carrick-conformance-nt/fixtures/hello_console/src/main.rs \
   --output tests/oracle/receipts/hello_console.json \
   --timeout 30
 ```
@@ -92,7 +89,7 @@ If running without the Rust CLI harness, the director can run the underlying ste
 ssh administrator@<oracle-vm> "powershell -Command New-Item -ItemType Directory -Path C:\carrick-oracle -Force"
 
 # 2. Copy binary and runner script
-scp tests/oracle/fixtures/hello_console.exe scripts/oracle_runner.ps1 administrator@<oracle-vm>:C:\carrick-oracle\
+scp programs/hello_console.exe scripts/oracle_runner.ps1 administrator@<oracle-vm>:C:\carrick-oracle\
 
 # 3. Run capture script over SSH
 ssh administrator@<oracle-vm> "powershell -NoProfile -ExecutionPolicy Bypass -File C:\carrick-oracle\oracle_runner.ps1 -ExePath C:\carrick-oracle\hello_console.exe -TimeoutSeconds 30" > tests/oracle/receipts/hello_console.json

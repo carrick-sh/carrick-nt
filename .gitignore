@@ -2,6 +2,9 @@
 target/
 *.exe
 *.dll
+# These are our own, and tests read them. `cargo xtask programs` makes them.
+!/programs/*.exe
+!/programs/*.dll
 *.lib
 *.pdb
 

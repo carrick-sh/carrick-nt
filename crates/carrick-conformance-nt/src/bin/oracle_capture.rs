@@ -21,11 +21,7 @@ struct Args {
     host: String,
 
     /// Path to the compiled PE executable to test
-    #[arg(
-        short = 'b',
-        long,
-        default_value = "tests/oracle/fixtures/hello_console.exe"
-    )]
+    #[arg(short = 'b', long, default_value = "programs/hello_console.exe")]
     binary: PathBuf,
 
     /// Optional path to test program source code (to capture source SHA-256)

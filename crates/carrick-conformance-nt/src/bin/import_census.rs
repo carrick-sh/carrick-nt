@@ -77,7 +77,7 @@ fn main() -> ExitCode {
     }
 
     // Also include hello_console if it exists
-    let hello_console = Path::new("tests/oracle/fixtures/hello_console.exe");
+    let hello_console = Path::new("programs/hello_console.exe");
     if hello_console.exists()
         && !scanned_programs
             .iter()

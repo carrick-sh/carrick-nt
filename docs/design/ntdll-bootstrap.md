@@ -1,6 +1,9 @@
 # Clean-Room NTDLL Bootstrap and Console Execution Architecture
 
-- **Status:** Proposed Design Document
+- **Status:** Replaced by `docs/design/NT-TRIAL.md` in carrick, which follows the core as it is now. This document is
+  kept for its reasons. Where it gives a field of the TEB, the PEB or the process parameters a name that Microsoft's
+  pages don't have, such as `ClientId` or `ImageBaseAddress`, don't follow it: `carrick-nt-abi` says what a page has
+  and what is ours.
 - **Target Workload:** Unmodified x86_64 Windows PE console executable (`hello_console.exe`) invoking `WriteFile` or `WriteConsole` on `stdout` and terminating via `ExitProcess`.
 - **Target Architecture:** x86_64 guest running under Carrick CPL0 shared kernel on Linux/KVM (and Hypervisor backends).
 - **Repository:** `carrick-sh/carrick-nt`
