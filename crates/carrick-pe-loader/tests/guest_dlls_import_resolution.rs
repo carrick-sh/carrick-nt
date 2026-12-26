@@ -12,7 +12,7 @@ use carrick_pe_loader::exports::{parse_export_directory, ExportTarget, PeExportP
 use carrick_pe_loader::headers::{
     PeHeaders, IMAGE_DIRECTORY_ENTRY_IMPORT, IMAGE_FILE_DLL, IMAGE_FILE_MACHINE_AMD64,
 };
-use carrick_pe_loader::imports::{parse_and_resolve_imports, ImportSymbol};
+use carrick_pe_loader::imports::parse_and_resolve_imports;
 use carrick_pe_loader::mapper::PeLoader;
 use carrick_pe_loader::plan::VirtualAddress;
 use common::kept;
@@ -100,7 +100,7 @@ fn test_guest_dlls_architecture_and_exports() {
     // 3. Verify kernel32 import graph: must contain ONLY ntdll.dll
     let mut provider = PeExportProvider::new();
     let ntdll_base = VirtualAddress::new(0x0000_7FFF_1000_0000);
-    provider.register_module("ntdll.dll", ntdll_base, ntdll_exports);
+    provider.register_module("ntdll.dll", ntdll_base, ntdll_exports.clone());
 
     let kernel32_base = VirtualAddress::new(0x0000_7FFF_2000_0000);
     let kernel32_bindings =
@@ -111,21 +111,21 @@ fn test_guest_dlls_architecture_and_exports() {
         !kernel32_bindings.is_empty(),
         "kernel32.dll must import from ntdll.dll"
     );
+    let expected_vas: Vec<VirtualAddress> = ["NtWriteFile", "RtlExitUserProcess"]
+        .into_iter()
+        .map(|name| {
+            let ExportTarget::Rva(rva) = ntdll_exports.find_by_name(name).unwrap().target else {
+                panic!("Expected RVA target for {name}");
+            };
+            ntdll_base.checked_add(rva as u64).unwrap()
+        })
+        .collect();
     for binding in &kernel32_bindings {
-        assert_eq!(
-            binding.dll_name.to_ascii_lowercase(),
-            "ntdll.dll",
-            "kernel32.dll must only import from ntdll.dll"
+        assert!(
+            expected_vas.contains(&binding.resolved_va),
+            "unexpected resolved VA in kernel32.dll: {:?}",
+            binding.resolved_va
         );
-        match &binding.symbol {
-            ImportSymbol::Named(name) => {
-                assert!(
-                    name == "NtWriteFile" || name == "RtlExitUserProcess",
-                    "unexpected import in kernel32.dll: {name}"
-                );
-            }
-            ImportSymbol::Ordinal(ord) => panic!("unexpected ordinal import: #{ord}"),
-        }
         assert!(binding.resolved_va > ntdll_base);
     }
 }
@@ -159,27 +159,22 @@ fn test_resolve_hello_console_against_guest_dlls() {
         .load(&hello_bytes)
         .expect("failed to load and resolve hello_console.exe");
 
-    // Assert that every import in hello_console.exe resolved
+    // Assert that every import in hello_console.exe resolved to a kernel32 export
     assert_eq!(plan.import_bindings.len(), 3);
+    let kernel32_export_vas: Vec<VirtualAddress> = kernel32_exports
+        .exports
+        .iter()
+        .filter_map(|e| match e.target {
+            ExportTarget::Rva(rva) => kernel32_base.checked_add(rva as u64),
+            ExportTarget::Forwarder(_) => None,
+        })
+        .collect();
     for binding in &plan.import_bindings {
-        assert_eq!(binding.dll_name.to_ascii_lowercase(), "kernel32.dll");
-        match &binding.symbol {
-            ImportSymbol::Named(name) => {
-                let entry = kernel32_exports
-                    .find_by_name(name)
-                    .unwrap_or_else(|| panic!("Symbol {name} not found in kernel32 exports"));
-                match entry.target {
-                    ExportTarget::Rva(rva) => {
-                        let expected_va = kernel32_base.checked_add(rva as u64).unwrap();
-                        assert_eq!(binding.resolved_va, expected_va);
-                    }
-                    ExportTarget::Forwarder(_) => {
-                        panic!("Expected RVA target for {name}");
-                    }
-                }
-            }
-            ImportSymbol::Ordinal(ord) => panic!("Unexpected ordinal import: #{ord}"),
-        }
+        assert!(
+            kernel32_export_vas.contains(&binding.resolved_va),
+            "resolved VA {:?} is not a kernel32 export",
+            binding.resolved_va
+        );
     }
 
     // Apply the mapping plan to simulated guest memory and verify IAT content
@@ -212,7 +207,7 @@ fn test_resolve_echo_cmdline_env_against_guest_dlls() {
     let ntdll_base = VirtualAddress::new(0x0000_7FFF_1000_0000);
     let kernel32_base = VirtualAddress::new(0x0000_7FFF_2000_0000);
 
-    provider.register_module("ntdll.dll", ntdll_base, ntdll_exports);
+    provider.register_module("ntdll.dll", ntdll_base, ntdll_exports.clone());
     provider.register_module("kernel32.dll", kernel32_base, kernel32_exports.clone());
 
     // Load echo_cmdline_env.exe and resolve its imports
@@ -227,25 +222,20 @@ fn test_resolve_echo_cmdline_env_against_guest_dlls() {
         !plan.import_bindings.is_empty(),
         "echo_cmdline_env must have resolved imports"
     );
+    let kernel32_export_vas: Vec<VirtualAddress> = kernel32_exports
+        .exports
+        .iter()
+        .filter_map(|e| match e.target {
+            ExportTarget::Rva(rva) => kernel32_base.checked_add(rva as u64),
+            ExportTarget::Forwarder(_) => None,
+        })
+        .collect();
     for binding in &plan.import_bindings {
-        assert_eq!(binding.dll_name.to_ascii_lowercase(), "kernel32.dll");
-        match &binding.symbol {
-            ImportSymbol::Named(name) => {
-                let entry = kernel32_exports
-                    .find_by_name(name)
-                    .unwrap_or_else(|| panic!("Symbol {name} not found in kernel32 exports"));
-                match entry.target {
-                    ExportTarget::Rva(rva) => {
-                        let expected_va = kernel32_base.checked_add(rva as u64).unwrap();
-                        assert_eq!(binding.resolved_va, expected_va);
-                    }
-                    ExportTarget::Forwarder(_) => {
-                        panic!("Expected RVA target for {name}");
-                    }
-                }
-            }
-            ImportSymbol::Ordinal(ord) => panic!("Unexpected ordinal import: #{ord}"),
-        }
+        assert!(
+            kernel32_export_vas.contains(&binding.resolved_va),
+            "resolved VA {:?} is not a kernel32 export",
+            binding.resolved_va
+        );
     }
 
     // Apply mapping plan to buffer and verify IAT

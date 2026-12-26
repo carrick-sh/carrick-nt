@@ -39,8 +39,8 @@ pub use headers::{
 };
 pub use imports::{
     parse_all_imports, parse_and_resolve_imports, parse_delay_import_directory,
-    parse_import_directory, ExportProvider, ImportKind, ImportSymbol, RawImport,
-    StubExportProvider,
+    parse_import_directory, ExportProvider, ImportKind, ImportSymbol, ImportSymbolRef, RawImport,
+    StubExportProvider, MAX_IMPORTS, MAX_IMPORT_NAME_LEN,
 };
 pub use mapper::PeLoader;
 pub use plan::{

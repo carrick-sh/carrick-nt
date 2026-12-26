@@ -138,6 +138,10 @@ pub enum ImportError {
     SymbolNotFound { dll: String, symbol: String },
     /// Ordinal could not be resolved by the export provider.
     OrdinalNotFound { dll: String, ordinal: u16 },
+    /// An import DLL or symbol name exceeds the configured length limit.
+    NameTooLong { offset: usize, limit: usize },
+    /// The import table exceeds the configured import count limit.
+    TooManyImports { limit: usize },
 }
 
 /// Errors occurring during export directory parsing.
@@ -403,6 +407,15 @@ impl fmt::Display for ImportError {
             }
             ImportError::OrdinalNotFound { dll, ordinal } => {
                 write!(f, "ordinal #{ordinal} from '{dll}' could not be resolved")
+            }
+            ImportError::NameTooLong { offset, limit } => {
+                write!(
+                    f,
+                    "import name at offset {offset:#x} exceeds limit of {limit} bytes"
+                )
+            }
+            ImportError::TooManyImports { limit } => {
+                write!(f, "import count exceeds limit of {limit}")
             }
         }
     }

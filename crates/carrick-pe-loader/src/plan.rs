@@ -8,7 +8,6 @@
 
 use crate::error::MappingError;
 use crate::headers::{IMAGE_SCN_MEM_EXECUTE, IMAGE_SCN_MEM_READ, IMAGE_SCN_MEM_WRITE};
-use crate::imports::ImportSymbol;
 use crate::relocations::RelocationType;
 use crate::tls::TlsDirectoryInfo;
 use alloc::string::String;
@@ -252,12 +251,8 @@ pub struct MappedRegion {
 /// A resolved import entry to be written to the Import Address Table (IAT).
 ///
 /// Microsoft PE and COFF Specification (Rev 11.0) Section 6.4: The .idata Section.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ImportBinding {
-    /// Name of the imported DLL (e.g. "KERNEL32.dll").
-    pub dll_name: String,
-    /// The imported symbol (named function or ordinal).
-    pub symbol: ImportSymbol,
     /// RVA within the image of the IAT slot.
     pub iat_rva: u32,
     /// Virtual address within the mapped image of the IAT slot.

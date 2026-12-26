@@ -4,7 +4,7 @@
 
 mod common;
 
-use carrick_pe_loader::imports::{ImportSymbol, StubExportProvider};
+use carrick_pe_loader::imports::StubExportProvider;
 use carrick_pe_loader::mapper::PeLoader;
 use carrick_pe_loader::plan::{PageProtection, VirtualAddress};
 use common::{create_pe_with_relocations, get_hello_console_bytes};
@@ -55,17 +55,13 @@ fn test_load_real_hello_console_fixture() {
 
     // 4. Verify Import Bindings
     assert_eq!(plan.import_bindings.len(), 3);
+    let mut resolved: Vec<VirtualAddress> =
+        plan.import_bindings.iter().map(|b| b.resolved_va).collect();
+    resolved.sort();
+    let mut expected = vec![exit_process_va, get_std_handle_va, write_file_va];
+    expected.sort();
+    assert_eq!(resolved, expected);
     for binding in &plan.import_bindings {
-        assert_eq!(binding.dll_name.to_ascii_lowercase(), "kernel32.dll");
-        match &binding.symbol {
-            ImportSymbol::Named(name) => match name.as_str() {
-                "ExitProcess" => assert_eq!(binding.resolved_va, exit_process_va),
-                "GetStdHandle" => assert_eq!(binding.resolved_va, get_std_handle_va),
-                "WriteFile" => assert_eq!(binding.resolved_va, write_file_va),
-                other => panic!("Unexpected symbol: {other}"),
-            },
-            ImportSymbol::Ordinal(ord) => panic!("Unexpected ordinal: #{ord}"),
-        }
         assert!(binding.iat_rva > 0);
         assert_eq!(
             binding.iat_va.as_u64(),

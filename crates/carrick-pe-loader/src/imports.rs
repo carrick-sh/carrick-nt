@@ -11,6 +11,12 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
 
+/// Maximum length in bytes of an imported DLL or symbol name (excluding NUL).
+pub const MAX_IMPORT_NAME_LEN: usize = 1024;
+
+/// Maximum number of import entries accepted from an import directory.
+pub const MAX_IMPORTS: usize = 4096;
+
 /// Symbol to import: either a named function or an ordinal number.
 ///
 /// Microsoft PE and COFF Specification (Rev 11.0) Section 6.4: Import Lookup Table.
@@ -20,6 +26,25 @@ pub enum ImportSymbol {
     Named(String),
     /// Import by ordinal (bottom 16 bits of thunk entry when bit 63 is set).
     Ordinal(u16),
+}
+
+/// Borrowed form of [`ImportSymbol`], used when imports are resolved as they are read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ImportSymbolRef<'a> {
+    /// Import by function name slice from the PE image.
+    Named(&'a str),
+    /// Import by ordinal.
+    Ordinal(u16),
+}
+
+impl ImportSymbolRef<'_> {
+    /// Converts into an owned [`ImportSymbol`].
+    pub fn to_owned(self) -> ImportSymbol {
+        match self {
+            ImportSymbolRef::Named(name) => ImportSymbol::Named(String::from(name)),
+            ImportSymbolRef::Ordinal(ord) => ImportSymbol::Ordinal(ord),
+        }
+    }
 }
 
 impl fmt::Display for ImportSymbol {
@@ -34,7 +59,11 @@ impl fmt::Display for ImportSymbol {
 /// Pluggable provider that resolves DLL exports into virtual addresses.
 pub trait ExportProvider {
     /// Resolves an exported symbol or ordinal from the specified DLL.
-    fn resolve(&self, dll: &str, symbol: &ImportSymbol) -> Result<VirtualAddress, ImportError>;
+    fn resolve(
+        &self,
+        dll: &str,
+        symbol: ImportSymbolRef<'_>,
+    ) -> Result<VirtualAddress, ImportError>;
 }
 
 /// A stub / mock export provider for host testing.
@@ -82,9 +111,20 @@ impl StubExportProvider {
 }
 
 impl ExportProvider for StubExportProvider {
-    fn resolve(&self, dll: &str, symbol: &ImportSymbol) -> Result<VirtualAddress, ImportError> {
-        let key = (dll.to_ascii_lowercase(), symbol.clone());
-        if let Some(&va) = self.entries.get(&key) {
+    fn resolve(
+        &self,
+        dll: &str,
+        symbol: ImportSymbolRef<'_>,
+    ) -> Result<VirtualAddress, ImportError> {
+        let found = self.entries.iter().find(|((k_dll, k_sym), _)| {
+            k_dll.eq_ignore_ascii_case(dll)
+                && match (k_sym, symbol) {
+                    (ImportSymbol::Named(a), ImportSymbolRef::Named(b)) => a == b,
+                    (ImportSymbol::Ordinal(a), ImportSymbolRef::Ordinal(b)) => *a == b,
+                    _ => false,
+                }
+        });
+        if let Some((_, &va)) = found {
             return Ok(va);
         }
 
@@ -95,13 +135,13 @@ impl ExportProvider for StubExportProvider {
                 h = h.wrapping_mul(31).wrapping_add(b as u64);
             }
             match symbol {
-                ImportSymbol::Named(name) => {
+                ImportSymbolRef::Named(name) => {
                     for b in name.bytes() {
                         h = h.wrapping_mul(31).wrapping_add(b as u64);
                     }
                 }
-                ImportSymbol::Ordinal(ord) => {
-                    h = h.wrapping_mul(31).wrapping_add(*ord as u64);
+                ImportSymbolRef::Ordinal(ord) => {
+                    h = h.wrapping_mul(31).wrapping_add(ord as u64);
                 }
             }
             // Align to 16 bytes
@@ -110,13 +150,13 @@ impl ExportProvider for StubExportProvider {
         }
 
         match symbol {
-            ImportSymbol::Named(name) => Err(ImportError::SymbolNotFound {
+            ImportSymbolRef::Named(name) => Err(ImportError::SymbolNotFound {
                 dll: dll.into(),
-                symbol: name.clone(),
+                symbol: name.into(),
             }),
-            ImportSymbol::Ordinal(ord) => Err(ImportError::OrdinalNotFound {
+            ImportSymbolRef::Ordinal(ord) => Err(ImportError::OrdinalNotFound {
                 dll: dll.into(),
-                ordinal: *ord,
+                ordinal: ord,
             }),
         }
     }
@@ -158,16 +198,41 @@ pub struct RawImport {
     pub iat_rva: u32,
 }
 
-/// Parses the standard import directory (.idata) without resolving symbols.
-///
-/// Conforms to Microsoft PE and COFF Specification (Rev 11.0) Section 6.4: The .idata Section.
-pub fn parse_import_directory(
-    headers: &PeHeaders,
+/// Reads a NUL-terminated UTF-8 string slice from `file_bytes` starting at `offset`,
+/// bounded by [`MAX_IMPORT_NAME_LEN`].
+fn read_bounded_name(
     file_bytes: &[u8],
-) -> Result<Vec<RawImport>, ImportError> {
+    offset: usize,
+    on_invalid: impl FnOnce() -> ImportError,
+) -> Result<&str, ImportError> {
+    let Some(remaining) = file_bytes.get(offset..) else {
+        return Err(on_invalid());
+    };
+    let scan_len = remaining.len().min(MAX_IMPORT_NAME_LEN.saturating_add(1));
+    let Some(nul_pos) = remaining[..scan_len].iter().position(|&b| b == 0) else {
+        if remaining.len() > MAX_IMPORT_NAME_LEN {
+            return Err(ImportError::NameTooLong {
+                offset,
+                limit: MAX_IMPORT_NAME_LEN,
+            });
+        }
+        return Err(on_invalid());
+    };
+    core::str::from_utf8(&remaining[..nul_pos]).map_err(|_| on_invalid())
+}
+
+/// Visits standard imports in `.idata` as they are read, with a limit on name length and count.
+fn visit_import_directory<'a, F>(
+    headers: &PeHeaders,
+    file_bytes: &'a [u8],
+    mut on_import: F,
+) -> Result<(), ImportError>
+where
+    F: FnMut(&'a str, ImportSymbolRef<'a>, Option<u16>, u32) -> Result<(), ImportError>,
+{
     let import_dir = match headers.data_directory(IMAGE_DIRECTORY_ENTRY_IMPORT) {
         Some(d) if d.is_present() && d.size > 0 => d,
-        _ => return Ok(Vec::new()),
+        _ => return Ok(()),
     };
 
     let dir_rva = import_dir.virtual_address;
@@ -190,8 +255,8 @@ pub fn parse_import_directory(
         });
     }
 
-    let mut imports = Vec::new();
     let mut desc_offset = dir_offset;
+    let mut import_count = 0usize;
 
     // Loop through IMAGE_IMPORT_DESCRIPTOR entries (20 bytes each)
     loop {
@@ -227,15 +292,9 @@ pub fn parse_import_directory(
             .rva_to_file_offset(name_rva, file_bytes.len())
             .map_err(|_| ImportError::UnmappedDllNameRva(name_rva))?;
 
-        // Read null-terminated DLL name
-        let mut end = dll_name_offset;
-        while end < file_bytes.len() && file_bytes[end] != 0 {
-            end += 1;
-        }
-        if end >= file_bytes.len() {
-            return Err(ImportError::InvalidDllName(dll_name_offset));
-        }
-        let dll_name = String::from_utf8_lossy(&file_bytes[dll_name_offset..end]).into_owned();
+        let dll_name = read_bounded_name(file_bytes, dll_name_offset, || {
+            ImportError::InvalidDllName(dll_name_offset)
+        })?;
 
         // Use OriginalFirstThunk (ILT) if non-zero, otherwise FirstThunk (IAT)
         let thunk_rva = if original_first_thunk != 0 {
@@ -268,10 +327,15 @@ pub fn parse_import_directory(
                 break;
             }
 
+            import_count += 1;
+            if import_count > MAX_IMPORTS {
+                return Err(ImportError::TooManyImports { limit: MAX_IMPORTS });
+            }
+
             let (symbol, hint) = if (thunk_entry & 0x8000_0000_0000_0000) != 0 {
                 // Bit 63 is set: import by ordinal
                 let ordinal = (thunk_entry & 0xFFFF) as u16;
-                (ImportSymbol::Ordinal(ordinal), None)
+                (ImportSymbolRef::Ordinal(ordinal), None)
             } else {
                 // Bit 63 is clear: import by name (RVA points to IMAGE_IMPORT_BY_NAME)
                 let ibn_rva = (thunk_entry & 0x7FFF_FFFF) as u32;
@@ -293,18 +357,10 @@ pub fn parse_import_directory(
                 let parsed_hint =
                     u16::from_le_bytes(file_bytes[ibn_offset..ibn_offset + 2].try_into().unwrap());
 
-                let name_start = ibn_offset + 2;
-                let mut name_end = name_start;
-                while name_end < file_bytes.len() && file_bytes[name_end] != 0 {
-                    name_end += 1;
-                }
-                if name_end >= file_bytes.len() {
-                    return Err(ImportError::UnmappedImportByNameRva(ibn_rva));
-                }
-
-                let sym_name =
-                    String::from_utf8_lossy(&file_bytes[name_start..name_end]).into_owned();
-                (ImportSymbol::Named(sym_name), Some(parsed_hint))
+                let sym_name = read_bounded_name(file_bytes, ibn_offset + 2, || {
+                    ImportError::UnmappedImportByNameRva(ibn_rva)
+                })?;
+                (ImportSymbolRef::Named(sym_name), Some(parsed_hint))
             };
 
             let iat_rva = first_thunk
@@ -315,13 +371,7 @@ pub fn parse_import_directory(
                 )
                 .ok_or(ImportError::UnmappedThunkRva(first_thunk))?;
 
-            imports.push(RawImport {
-                dll_name: dll_name.clone(),
-                symbol,
-                kind: ImportKind::Standard,
-                hint,
-                iat_rva,
-            });
+            on_import(dll_name, symbol, hint, iat_rva)?;
 
             thunk_offset += 8;
             entry_index += 1;
@@ -330,6 +380,27 @@ pub fn parse_import_directory(
         desc_offset += 20;
     }
 
+    Ok(())
+}
+
+/// Parses the standard import directory (.idata) without resolving symbols.
+///
+/// Conforms to Microsoft PE and COFF Specification (Rev 11.0) Section 6.4: The .idata Section.
+pub fn parse_import_directory(
+    headers: &PeHeaders,
+    file_bytes: &[u8],
+) -> Result<Vec<RawImport>, ImportError> {
+    let mut imports = Vec::new();
+    visit_import_directory(headers, file_bytes, |dll_name, symbol, hint, iat_rva| {
+        imports.push(RawImport {
+            dll_name: String::from(dll_name),
+            symbol: symbol.to_owned(),
+            kind: ImportKind::Standard,
+            hint,
+            iat_rva,
+        });
+        Ok(())
+    })?;
     Ok(imports)
 }
 
@@ -403,14 +474,9 @@ pub fn parse_delay_import_directory(
             .rva_to_file_offset(dll_name_rva, file_bytes.len())
             .map_err(|_| ImportError::UnmappedDllNameRva(dll_name_rva))?;
 
-        let mut end = dll_name_offset;
-        while end < file_bytes.len() && file_bytes[end] != 0 {
-            end += 1;
-        }
-        if end >= file_bytes.len() {
-            return Err(ImportError::InvalidDllName(dll_name_offset));
-        }
-        let dll_name = String::from_utf8_lossy(&file_bytes[dll_name_offset..end]).into_owned();
+        let dll_name = read_bounded_name(file_bytes, dll_name_offset, || {
+            ImportError::InvalidDllName(dll_name_offset)
+        })?;
 
         // Use ImportNameTable (INT) if present, fallback to ImportAddressTable (IAT)
         let thunk_rva = if int_rva != 0 { int_rva } else { iat_rva_base };
@@ -440,6 +506,10 @@ pub fn parse_delay_import_directory(
                     break;
                 }
 
+                if imports.len() >= MAX_IMPORTS {
+                    return Err(ImportError::TooManyImports { limit: MAX_IMPORTS });
+                }
+
                 let (symbol, hint) = if (thunk_entry & 0x8000_0000_0000_0000) != 0 {
                     let ordinal = (thunk_entry & 0xFFFF) as u16;
                     (ImportSymbol::Ordinal(ordinal), None)
@@ -462,18 +532,13 @@ pub fn parse_delay_import_directory(
                         file_bytes[ibn_offset..ibn_offset + 2].try_into().unwrap(),
                     );
 
-                    let name_start = ibn_offset + 2;
-                    let mut name_end = name_start;
-                    while name_end < file_bytes.len() && file_bytes[name_end] != 0 {
-                        name_end += 1;
-                    }
-                    if name_end >= file_bytes.len() {
-                        return Err(ImportError::UnmappedImportByNameRva(ibn_rva));
-                    }
-
-                    let sym_name =
-                        String::from_utf8_lossy(&file_bytes[name_start..name_end]).into_owned();
-                    (ImportSymbol::Named(sym_name), Some(parsed_hint))
+                    let sym_name = read_bounded_name(file_bytes, ibn_offset + 2, || {
+                        ImportError::UnmappedImportByNameRva(ibn_rva)
+                    })?;
+                    (
+                        ImportSymbol::Named(String::from(sym_name)),
+                        Some(parsed_hint),
+                    )
                 };
 
                 let iat_rva = if iat_rva_base != 0 {
@@ -483,7 +548,7 @@ pub fn parse_delay_import_directory(
                 };
 
                 imports.push(RawImport {
-                    dll_name: dll_name.clone(),
+                    dll_name: String::from(dll_name),
                     symbol,
                     kind: ImportKind::DelayLoad,
                     hint,
@@ -512,7 +577,7 @@ pub fn parse_all_imports(
     Ok(all)
 }
 
-/// Parses the import directory table and resolves all symbols via the ExportProvider.
+/// Resolves imports as they are read, with a limit.
 ///
 /// Conforms to Microsoft PE and COFF Specification (Rev 11.0) Section 6.4: The .idata Section.
 pub fn parse_and_resolve_imports<P: ExportProvider>(
@@ -521,23 +586,19 @@ pub fn parse_and_resolve_imports<P: ExportProvider>(
     actual_base: VirtualAddress,
     provider: &P,
 ) -> Result<Vec<ImportBinding>, ImportError> {
-    let raw_imports = parse_import_directory(headers, file_bytes)?;
-    let mut bindings = Vec::with_capacity(raw_imports.len());
-
-    for raw in raw_imports {
-        let resolved_va = provider.resolve(&raw.dll_name, &raw.symbol)?;
+    let mut bindings = Vec::new();
+    visit_import_directory(headers, file_bytes, |dll_name, symbol, _hint, iat_rva| {
+        let resolved_va = provider.resolve(dll_name, symbol)?;
         let iat_va = actual_base
-            .checked_add(raw.iat_rva as u64)
-            .ok_or(ImportError::UnmappedThunkRva(raw.iat_rva))?;
+            .checked_add(iat_rva as u64)
+            .ok_or(ImportError::UnmappedThunkRva(iat_rva))?;
 
         bindings.push(ImportBinding {
-            dll_name: raw.dll_name,
-            symbol: raw.symbol,
-            iat_rva: raw.iat_rva,
+            iat_rva,
             iat_va,
             resolved_va,
         });
-    }
-
+        Ok(())
+    })?;
     Ok(bindings)
 }

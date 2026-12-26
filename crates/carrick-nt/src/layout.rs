@@ -5,7 +5,7 @@ use carrick_guest_nt::NT;
 use carrick_nt_abi::NtHandle;
 use carrick_nt_payload::{Image, Part, Start};
 use carrick_pe_loader::{
-    ExportError, ExportProvider, ExportTarget, ImportError, ImportSymbol, MappingError,
+    ExportError, ExportProvider, ExportTarget, ImportError, ImportSymbolRef, MappingError,
     MappingPlan, PageProtection, PeError, PeExportProvider, PeHeaders, PeLoader,
     ProcessMemoryConfig, ProcessMemoryImage, VirtualAddress, parse_export_directory,
 };
@@ -274,7 +274,11 @@ impl Libraries {
     }
 }
 impl ExportProvider for &Libraries {
-    fn resolve(&self, dll: &str, symbol: &ImportSymbol) -> Result<VirtualAddress, ImportError> {
+    fn resolve(
+        &self,
+        dll: &str,
+        symbol: ImportSymbolRef<'_>,
+    ) -> Result<VirtualAddress, ImportError> {
         let found = self.0.resolve(dll, symbol);
         if wrong!(AMissingImportPasses) {
             return found.or(Ok(VirtualAddress::new(NTDLL_AT)));
