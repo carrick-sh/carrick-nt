@@ -1,0 +1,270 @@
+//! The two calls, and how a program begins and ends, with a few instructions of our own and no file.
+#![cfg(all(target_os = "linux", target_arch = "x86_64"))]
+mod common;
+#[macro_use]
+mod ours;
+use carrick::{End, Error, How, LaunchSpec, PersonalityName, StartError};
+use carrick_arch::PAGE;
+use carrick_linux_abi::LINUX;
+use carrick_nt::NT;
+use carrick_nt_abi::NtStatus;
+use carrick_wire::{Count, bytes_of};
+use common::*;
+use ours::*;
+
+const OUTPUT: u64 = 8;
+const SUCCESS: u64 = 0;
+const fn status(of: NtStatus) -> u64 {
+    of.as_u32() as u64
+}
+const VIOLATION: u64 = status(NtStatus::STATUS_ACCESS_VIOLATION);
+/// Nothing is mapped there.
+const NOWHERE: u64 = 0x5000_0000;
+
+// It compares what is behind GS with its argument, and asks how the CPU computes. The code has the two control words, and then 1 in the
+// lowest bit if GS is right.
+code!(
+    looks,
+    "mov rax, gs:[0x30]",
+    "xor edx, edx",
+    "cmp rax, rcx",
+    "sete dl",
+    "sub rsp, 16",
+    "fnstcw [rsp]",
+    "stmxcsr [rsp + 8]",
+    "movzx eax, word ptr [rsp]",
+    "shl eax, 16",
+    "or edx, eax",
+    "mov eax, [rsp + 8]",
+    "shl eax, 1",
+    "or edx, eax",
+    "mov r10, -1",
+    "mov eax, 1",
+    "syscall",
+    "ud2",
+);
+/// "The x64 ABI considers the 53-bit precision" and "all exceptions masked", so 0x027f; and MXCSR is 0x1f80. `carrick_process_start` isn't there:
+/// this is what the kernel itself gives.
+#[test]
+fn a_program_finds_its_thread_and_how_it_computes() {
+    alone(|| {
+        let machine = machine(1);
+        let output = run(&machine, program(looks(), THREAD, THREAD, &[]));
+        let End { how, code } = output.end;
+        // With no base at all, the program can't even read there.
+        let right = how == How::Exited && code & 1 == 1;
+        assert!(
+            right,
+            "GS isn't at the thread's block: {how:?}, and {code:#x}"
+        );
+        assert!(
+            code > 0xffff,
+            "the exit code has lost some of its bits: {code:#x}"
+        );
+        assert_eq!(code >> 16, 0x027f, "the x87 control word");
+        assert_eq!(code & 0xfffe, 0x1f80 << 1 & 0xfffe, "MXCSR");
+        nothing_is_left(machine);
+    })
+}
+
+#[test]
+fn a_length_has_32_bits() {
+    alone(|| {
+        let machine = machine(1);
+        let all = [Asks {
+            // The text is in the program's own data: the word that says how many calls it makes.
+            ..Asks::write(OUTPUT, DATA, 0xdead_beef_0000_0008, BLOCKS)
+        }];
+        let output = run(&machine, calls(&all));
+        let found = found(&all, output);
+        assert_eq!(
+            found.answers,
+            [SUCCESS],
+            "the upper half of a length counts"
+        );
+        assert_eq!(found.stdout, bytes_of(&1u64));
+        assert_eq!(found.block(BLOCKS), [SUCCESS, 8]);
+        nothing_is_left(machine);
+    })
+}
+
+/// More than a stream holds, in one call. Its data is the call's own words, and then zeros.
+#[test]
+fn a_long_write_goes_out_whole() {
+    alone(|| {
+        let machine = machine(1);
+        let len = (DATA_PAGES * PAGE) as u64;
+        let all = [Asks::write(OUTPUT, DATA, len, BLOCKS)];
+        let output = run(&machine, calls(&all));
+        let found = found(&all, output);
+        assert_eq!(found.stdout.len() as u64, len, "some of it never came");
+        assert_eq!(found.answers, [SUCCESS]);
+        assert_eq!(found.block(BLOCKS), [SUCCESS, len]);
+        nothing_is_left(machine);
+    })
+}
+
+/// None of these stops the kernel, and none writes a byte.
+#[test]
+fn a_bad_handle_or_address_is_refused() {
+    alone(|| {
+        let machine = machine(1);
+        let write = |handle, buffer, len| Asks::write(handle, buffer, len, BLOCKS);
+        const INVALID: u64 = status(NtStatus::STATUS_INVALID_HANDLE);
+        const DENIED: u64 = status(NtStatus::STATUS_ACCESS_DENIED);
+        let cases = [
+            ("a handle that nobody has", write(16, DATA, 8), INVALID),
+            ("no handle", write(0, DATA, 8), INVALID),
+            ("the process itself", write(u64::MAX, DATA, 8), INVALID),
+            ("the input", write(4, DATA, 8), DENIED),
+            ("nothing is there", write(OUTPUT, NOWHERE, 8), VIOLATION),
+            ("the kernel's half", write(OUTPUT, 1 << 63, 8), VIOLATION),
+            ("over the end", write(OUTPUT, u64::MAX, 8), VIOLATION),
+            (
+                "4 GiB less one",
+                write(OUTPUT, NOWHERE, 0xffff_ffff),
+                VIOLATION,
+            ),
+        ];
+        let all = cases.map(|(_, asks, _)| asks);
+        let output = run(&machine, calls(&all));
+        let found = found(&all, output);
+        for ((what, _, says), answer) in cases.iter().zip(&found.answers) {
+            assert_eq!(answer, says, "{what}: {answer:#x}");
+        }
+        assert_eq!(found.stdout, b"", "something was written");
+        assert_eq!(
+            found.block(BLOCKS),
+            [0, 0],
+            "a call that failed says how much"
+        );
+        assert_eq!(found.end.code, 77);
+        nothing_is_left(machine);
+    })
+}
+/// The bytes have gone by then, and the program hears that nobody could tell it.
+#[test]
+fn a_status_block_that_isnt_there_is_refused() {
+    alone(|| {
+        let machine = machine(1);
+        // The code can be read, and nobody may write there.
+        let all = [NOWHERE, CODE, 1 << 63].map(|block| Asks::write(OUTPUT, DATA, 8, block));
+        let output = run(&machine, calls(&all));
+        assert_eq!(found(&all, output).answers, [VIOLATION; 3]);
+        nothing_is_left(machine);
+    })
+}
+
+#[test]
+fn an_unknown_call_is_refused_and_counted() {
+    alone(|| {
+        let machine = machine(1);
+        let good = Asks::write(OUTPUT, DATA, 8, BLOCKS);
+        let with = |change: fn(&mut Asks)| {
+            let mut asks = good;
+            change(&mut asks);
+            asks
+        };
+        let all = [
+            // No such call, and one that nobody has written: `NtClose`.
+            Asks::default(),
+            Asks {
+                number: 0xffff_ffff,
+                ..good
+            },
+            Asks { number: 3, ..good },
+            // Another process.
+            Asks { number: 1, ..good },
+            // An event, a routine and its context, an offset, and a key.
+            with(|asks| asks.first[1] = 1),
+            with(|asks| asks.first[2] = 1),
+            with(|asks| asks.first[3] = 1),
+            with(|asks| asks.more[3] = 1),
+            with(|asks| asks.more[4] = 1),
+        ];
+        let output = run(&machine, calls(&all));
+        let found = found(&all, output);
+        for (asks, answer) in all.iter().zip(&found.answers) {
+            assert_ne!(*answer, SUCCESS, "it looks as if it had worked: {asks:x?}");
+            let says = status(NtStatus::STATUS_NOT_IMPLEMENTED);
+            assert_eq!(*answer, says, "{asks:x?}");
+        }
+        assert_eq!(found.stdout, b"");
+        let counts = nothing_is_left(machine);
+        assert_eq!(counts.kernel[Count::UnknownCall as usize], all.len() as u64);
+    })
+}
+
+code!(reads_nothing, "xor eax, eax", "mov eax, [rax]");
+code!(writes_to_its_code, "mov [rip - 7], eax");
+code!(divides, "xor ecx, ecx", "xor edx, edx", "div ecx");
+code!(isnt_code, "ud2");
+code!(breaks, "int3");
+code!(jumps_away, "movabs rax, 0x7fff00000000", "jmp rax");
+#[test]
+fn a_fault_ends_it_with_its_code() {
+    alone(|| {
+        let machine = machine(1);
+        const VIOLATION: NtStatus = NtStatus::STATUS_ACCESS_VIOLATION;
+        for (what, code, says) in [
+            ("it reads address 0", reads_nothing(), VIOLATION),
+            ("it writes to its code", writes_to_its_code(), VIOLATION),
+            ("it jumps away", jumps_away(), VIOLATION),
+            (
+                "it divides by 0",
+                divides(),
+                NtStatus::STATUS_INTEGER_DIVIDE_BY_ZERO,
+            ),
+            (
+                "it has no such instruction",
+                isnt_code(),
+                NtStatus::STATUS_ILLEGAL_INSTRUCTION,
+            ),
+            (
+                "it stops for a debugger",
+                breaks(),
+                NtStatus::STATUS_BREAKPOINT,
+            ),
+        ] {
+            let output = run(&machine, program(code, DATA, THREAD, &[]));
+            let want = End {
+                how: How::Faulted,
+                code: says.as_u32(),
+            };
+            assert_ne!(output.end.code, 0, "it doesn't say what happened: {what}");
+            assert_eq!(output.end, want, "{what}");
+        }
+        nothing_is_left(machine);
+    })
+}
+
+/// The kernel file's own list, and what a launch finds.
+#[test]
+fn the_kernel_file_knows_whom_it_names() {
+    alone(|| {
+        let machine = machine(1);
+        // Nobody has such a program. If a personality is there, it says so, and otherwise the core says that there's none.
+        let says = |name| {
+            let running = machine.run(LaunchSpec::new(name, vec![1]));
+            let why = running
+                .and_then(|it| it.wait())
+                .expect_err("it has no program");
+            let Error::NotStarted(why) = why else {
+                panic!("{why:?}")
+            };
+            why
+        };
+        for (who, name) in [("nt", NT), ("linux", LINUX)] {
+            let why = says(name);
+            assert_ne!(
+                why,
+                StartError::NoPersonality,
+                "the kernel doesn't know {who}"
+            );
+            assert_eq!(why, StartError::BadProgram, "{who}");
+        }
+        let other = PersonalityName::of(b"other");
+        assert_eq!(says(other), StartError::NoPersonality);
+        nothing_is_left(machine);
+    })
+}

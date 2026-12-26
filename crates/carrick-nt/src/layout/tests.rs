@@ -1,0 +1,157 @@
+use super::*;
+use carrick_nt_payload::Image;
+use std::{fs, path::Path};
+
+fn kept(name: &str) -> Vec<u8> {
+    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../programs");
+    fs::read(file.join(name)).expect("one of the kept programs")
+}
+fn hello() -> Program {
+    Program {
+        command_line: "hello_console.exe".into(),
+        ..Program::new(kept("hello_console.exe"))
+    }
+}
+fn laid_out(program: &Program) -> Vec<u8> {
+    payload(program).expect("it can start")
+}
+/// The parts that lie where this file does, with what the file says of each of its sections.
+fn sections(file: &[u8], at: Option<u64>) -> Vec<(u64, u32)> {
+    let headers = PeHeaders::parse(file).expect("a program");
+    let at = at.unwrap_or(headers.optional.image_base);
+    let sections = headers.sections.iter();
+    sections
+        .map(|its| (at + u64::from(its.virtual_address), its.characteristics))
+        .collect()
+}
+/// "IMAGE_SCN_MEM_EXECUTE" and "IMAGE_SCN_MEM_WRITE" in "PE Format".
+const MAY_RUN: u32 = 0x2000_0000;
+const MAY_WRITE: u32 = 0x8000_0000;
+
+#[test]
+fn every_part_of_a_file_lies_where_its_section_does() {
+    let all = laid_out(&hello());
+    let image = Image::read(&all).expect("an image");
+    let parts: Vec<_> = image.parts().collect();
+    let mut known = 0;
+    for (file, at) in [
+        (kept("hello_console.exe"), None),
+        (NTDLL.to_vec(), Some(NTDLL_AT)),
+        (KERNEL32.to_vec(), Some(KERNEL32_AT)),
+    ] {
+        let sections = sections(&file, at);
+        assert!(!sections.is_empty());
+        for (at, _) in &sections {
+            let part = parts.iter().find(|part| part.pages.start.get() == *at);
+            assert!(part.is_some(), "nothing begins at {at:#x}");
+        }
+        // Its headers too.
+        known += sections.len() + 1;
+    }
+    // The stack and the pages below it, and the three blocks.
+    assert_eq!(parts.len(), known + 5);
+}
+#[test]
+fn only_code_may_run() {
+    let all = laid_out(&hello());
+    let image = Image::read(&all).expect("an image");
+    let mut code = sections(&kept("hello_console.exe"), None);
+    code.extend(sections(NTDLL, Some(NTDLL_AT)));
+    code.extend(sections(KERNEL32, Some(KERNEL32_AT)));
+    let mut runs = 0;
+    for part in image.parts() {
+        let at = part.pages.start.get();
+        let says = code.iter().find(|(its, _)| *its == at).map(|its| its.1);
+        let is_code = says.is_some_and(|says| says & MAY_RUN != 0);
+        let may_run = part.rights.is_some_and(|its| its.execute);
+        assert!(is_code || !may_run, "{at:#x} may run, and has no code");
+        assert!(may_run || !is_code, "{at:#x} has code, and can't run");
+        if let Some(says) = says {
+            let writes = part.rights.is_some_and(|its| its.write);
+            assert_eq!(writes, says & MAY_WRITE != 0, "who may write to {at:#x}");
+        }
+        runs += usize::from(may_run)
+    }
+    assert_eq!(runs, 3, "one for each file");
+}
+/// "The stack pointer is a multiple of 16 before each call", so it's 8 less after one, and 32 bytes above the return address are
+/// the function's own.
+#[test]
+fn it_begins_as_if_it_were_called() {
+    let all = laid_out(&hello());
+    let image = Image::read(&all).expect("an image");
+    let start = image.start();
+    let sp = start.sp.get();
+    assert_eq!(sp % 16, 8, "the stack isn't as after a call");
+    let its = image.parts().find(|part| part.pages.end() >= sp + 40);
+    let its = its.expect("the stack");
+    assert!(its.pages.start.get() < sp && its.pages.end() == sp + 40);
+    assert_eq!(its.rights, Some(WRITE));
+    let begins_in = |at: UserVa| {
+        let mut parts = image.parts();
+        let part =
+            parts.find(|part| (part.pages.start..).contains(&at) && part.pages.end() > at.get());
+        part.expect("a part").pages.start.get()
+    };
+    assert_eq!(begins_in(start.pc), NTDLL_AT + 0x1000);
+    assert_eq!(begins_in(start.entry), 0x1_4000_1000);
+    assert_eq!(begins_in(start.thread), THREAD_AT);
+}
+#[test]
+fn below_the_stack_nobody_may_touch_anything() {
+    let all = laid_out(&hello());
+    let image = Image::read(&all).expect("an image");
+    let parts: Vec<_> = image.parts().collect();
+    let stack = parts.iter().position(|part| part.pages.pages == STACK);
+    let stack = stack.expect("the stack");
+    let below = parts[stack - 1];
+    assert_eq!(below.rights, None);
+    assert_eq!(below.pages.end(), parts[stack].pages.start.get());
+}
+/// `hello_console` needs our `kernel32`. With a file that only calls itself so, one can see what is missing there.
+#[test]
+fn a_missing_import_is_named() {
+    let mut file = kept("hello_console.exe");
+    let name = b"WriteFile\0";
+    let at = file.windows(name.len()).position(|its| its == name);
+    let at = at.expect("the import's name");
+    file[at..at + 5].copy_from_slice(b"Erase");
+    let laid_out = payload(&Program::new(file)).map(|bytes| bytes.len());
+    let why = laid_out.expect_err("it has been laid out");
+    let missing = BadProgram::Missing {
+        library: "KERNEL32.dll".into(),
+        function: "EraseFile".into(),
+    };
+    assert_eq!(
+        why.to_string().to_lowercase(),
+        missing.to_string().to_lowercase()
+    );
+}
+#[test]
+fn what_cant_be_said_is_refused() {
+    let line = |command_line: String| Program {
+        command_line,
+        ..hello()
+    };
+    assert!(payload(&line("x".repeat(LONGEST_COMMAND_LINE))).is_ok());
+    for bad in ["x".repeat(LONGEST_COMMAND_LINE + 1), "a\0b".into()] {
+        assert_eq!(payload(&line(bad)), Err(BadProgram::CommandLine));
+    }
+    for (name, value) in [("", "x"), ("a=b", "x"), ("a\0", "x"), ("a", "\0")] {
+        let bad = Program {
+            environment: vec![(name.into(), value.into())],
+            ..hello()
+        };
+        assert_eq!(payload(&bad), Err(BadProgram::Environment), "{name:?}");
+    }
+    assert!(matches!(
+        payload(&Program::new(b"MZ".to_vec())),
+        Err(BadProgram::File(_))
+    ));
+}
+/// Command and payload together may have 1 MiB, and nothing here comes near.
+#[test]
+fn it_is_small() {
+    let len = laid_out(&hello()).len();
+    assert!(len < 64 << 10, "{len} bytes");
+}

@@ -1,0 +1,342 @@
+//! Lays a program out in memory: its own file, our two libraries, a stack, and the three blocks that they look for.
+use carrick::LaunchSpec;
+use carrick_arch::{PAGE, Pages, Rights, UserVa, VaRange};
+use carrick_guest_nt::NT;
+use carrick_nt_abi::NtHandle;
+use carrick_nt_payload::{Image, Part, Start};
+use carrick_pe_loader::{
+    ExportError, ExportProvider, ExportTarget, ImportError, ImportSymbol, MappingError,
+    MappingPlan, PageProtection, PeError, PeExportProvider, PeHeaders, PeLoader,
+    ProcessMemoryConfig, ProcessMemoryImage, VirtualAddress, parse_export_directory,
+};
+use carrick_wire::wrong;
+use std::{error::Error, fmt};
+
+/// Our own. `cargo xtask programs` makes them from their sources.
+const NTDLL: &[u8] = include_bytes!("../../../programs/ntdll.dll");
+const KERNEL32: &[u8] = include_bytes!("../../../programs/kernel32.dll");
+/// Where a thread begins, in our `ntdll`. It calls the program's entry point, and ends the process with what that returns.
+const BEGINS: &str = "carrick_process_start";
+
+/// Each is a multiple of 64 KiB, as every place on Windows is (`VirtualAlloc`, "allocation granularity"), and has 256 MiB for itself. A
+/// program lies where its file says, far below these. Nothing here is random: that would only make a failure harder to repeat.
+const PARAMETERS_AT: u64 = 0x7ffc_0000_0000;
+const PROCESS_AT: u64 = 0x7ffc_1000_0000;
+const THREAD_AT: u64 = 0x7ffc_2000_0000;
+const STACK_AT: u64 = 0x7ffc_3000_0000;
+const KERNEL32_AT: u64 = 0x7ffd_0000_0000;
+const NTDLL_AT: u64 = 0x7ffd_1000_0000;
+/// Nobody may touch the first pages of the stack's place, so a program that needs more than its stack ends there. They are 64 KiB.
+const GUARD: Pages = Pages(16);
+/// 1 MiB, as "Thread Stack Size" says of the linker's default. The pages come with the first touch.
+const STACK: Pages = Pages(256);
+/// A function finds a return address, and above that 32 bytes that are its own to use ("x64 calling convention"). The first one has
+/// nowhere to return to, so the address is 0.
+const AS_AFTER_A_CALL: u64 = 8 + 32;
+/// Where the stack's pages begin, and where its pointer is when the program starts.
+const LOWEST: u64 = STACK_AT + GUARD.bytes();
+const FIRST_SP: u64 = LOWEST + STACK.bytes() - AS_AFTER_A_CALL;
+/// `CreateProcessW`: "The maximum length of this string is 32,767 characters, including the Unicode terminating null character."
+const LONGEST_COMMAND_LINE: usize = 32_766;
+
+/// A console program, and what it is told.
+#[derive(Clone, Debug, Default)]
+pub struct Program {
+    /// The whole file.
+    ///
+    /// Bare: somebody's program, and nobody has looked at it yet.
+    pub file: Vec<u8>,
+    /// All of it, the program's own name too.
+    pub command_line: String,
+    /// Names and values, in the order in which the program finds them.
+    pub environment: Vec<(String, String)>,
+}
+impl Program {
+    /// With an empty command line and no environment.
+    pub fn new(file: Vec<u8>) -> Program {
+        Program {
+            file,
+            ..Program::default()
+        }
+    }
+}
+/// Why a program can't start.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BadProgram {
+    /// It's no program for this machine, or its file is damaged.
+    File(PeError),
+    /// It wants a function that our library doesn't have, or all of a library that we don't have.
+    Missing {
+        /// The file, as the program calls it.
+        library: String,
+        /// Its name, or `#` and its number.
+        function: String,
+    },
+    /// It wants to lie where something else is, or where no program can be.
+    Place,
+    /// The command line is longer than Windows allows, or it has a zero in it.
+    CommandLine,
+    /// A name or a value has a zero in it, or a name is empty or has a `=` in it.
+    Environment,
+}
+impl From<PeError> for BadProgram {
+    fn from(why: PeError) -> Self {
+        let missing = |library, function| BadProgram::Missing { library, function };
+        if let PeError::Import(ImportError::SymbolNotFound { dll, symbol }) = why {
+            missing(dll, symbol)
+        } else if let PeError::Import(ImportError::OrdinalNotFound { dll, ordinal }) = why {
+            missing(dll, format!("#{ordinal}"))
+        } else {
+            BadProgram::File(why)
+        }
+    }
+}
+impl From<MappingError> for BadProgram {
+    fn from(why: MappingError) -> Self {
+        BadProgram::File(why.into())
+    }
+}
+impl fmt::Display for BadProgram {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            BadProgram::File(why) => write!(f, "it's no program that can run here: {why}"),
+            BadProgram::Missing { library, function } => {
+                write!(
+                    f,
+                    "it needs `{function}` from {library}, and we have no such function"
+                )
+            }
+            BadProgram::Place => f.write_str("it wants to lie where it can't"),
+            BadProgram::CommandLine => f.write_str("its command line is too long, or has a zero"),
+            BadProgram::Environment => f.write_str("its environment has a name that can't be"),
+        }
+    }
+}
+impl Error for BadProgram {}
+
+impl TryFrom<Program> for LaunchSpec {
+    type Error = BadProgram;
+    /// Nobody hears what it says, unless you say so.
+    fn try_from(program: Program) -> Result<LaunchSpec, BadProgram> {
+        Ok(LaunchSpec::new(NT, payload(&program)?))
+    }
+}
+
+/// A part of the program, as it lies in memory.
+struct Piece {
+    at: u64,
+    pages: Pages,
+    rights: Option<Rights>,
+    bytes: Vec<u8>,
+}
+const READ: Rights = Rights {
+    write: false,
+    execute: false,
+};
+const WRITE: Rights = Rights {
+    write: true,
+    execute: false,
+};
+fn pages_for(len: usize) -> Pages {
+    Pages(len.div_ceil(PAGE))
+}
+
+fn payload(program: &Program) -> Result<Vec<u8>, BadProgram> {
+    let Program {
+        file,
+        command_line,
+        environment,
+    } = program;
+    if command_line.encode_utf16().count() > LONGEST_COMMAND_LINE || command_line.contains('\0') {
+        return Err(BadProgram::CommandLine);
+    }
+    let bad = |(name, value): &(String, String)| {
+        name.is_empty() || name.contains(['=', '\0']) || value.contains('\0')
+    };
+    if environment.iter().any(bad) {
+        return Err(BadProgram::Environment);
+    }
+
+    let mut all = Vec::new();
+    let mut libraries = Libraries::default();
+    let ntdll = lay_out(NTDLL, Some(NTDLL_AT), &libraries, &mut all)?;
+    let begins = libraries.add("ntdll.dll", NTDLL, ntdll.image_base)?;
+    let kernel32 = lay_out(KERNEL32, Some(KERNEL32_AT), &libraries, &mut all)?;
+    libraries.add("kernel32.dll", KERNEL32, kernel32.image_base)?;
+    let own = lay_out(file, None, &libraries, &mut all)?;
+
+    let environment: Vec<_> = environment
+        .iter()
+        .map(|(name, value)| (&**name, &**value))
+        .collect();
+    let blocks = ProcessMemoryImage::build(&ProcessMemoryConfig {
+        teb_va: VirtualAddress::new(THREAD_AT),
+        peb_va: VirtualAddress::new(PROCESS_AT),
+        process_parameters_va: VirtualAddress::new(PARAMETERS_AT),
+        // Nobody has asked for it yet, and an empty one says so.
+        image_path: "",
+        command_line,
+        environment: &environment,
+        standard_input: NtHandle::FIRST_INPUT,
+        standard_output: NtHandle::FIRST_OUTPUT,
+        standard_error: NtHandle::FIRST_ERROR,
+    });
+    for (at, bytes) in [
+        (THREAD_AT, blocks.teb_bytes),
+        (PROCESS_AT, blocks.peb_bytes),
+        (PARAMETERS_AT, blocks.process_parameters_bytes),
+    ] {
+        all.push(Piece {
+            at,
+            pages: pages_for(bytes.len()),
+            rights: Some(WRITE),
+            bytes,
+        })
+    }
+    let mut room = |at, pages, rights| {
+        all.push(Piece {
+            at,
+            pages,
+            rights,
+            bytes: Vec::new(),
+        })
+    };
+    room(STACK_AT, GUARD, None);
+    room(LOWEST, STACK, Some(WRITE));
+
+    let sp = if wrong!(TheStackIsStraight) {
+        const { FIRST_SP - 8 }
+    } else {
+        FIRST_SP
+    };
+    let place = |at| UserVa::new(at).ok_or(BadProgram::Place);
+    let start = Start {
+        pc: place(begins.ok_or(BadProgram::Place)?.as_u64())?,
+        sp: place(sp)?,
+        entry: place(own.entry_point.as_u64())?,
+        thread: place(THREAD_AT)?,
+    };
+    write(start, all)
+}
+fn write(start: Start, mut all: Vec<Piece>) -> Result<Vec<u8>, BadProgram> {
+    all.sort_by_key(|piece| piece.at);
+    let parts = all.iter().map(|piece| {
+        // What is behind it is zero anyway.
+        let last = piece.bytes.iter().rposition(|byte| *byte != 0);
+        let mut rights = piece.rights;
+        if wrong!(DataMayRun) {
+            rights = rights.map(|its| Rights {
+                execute: true,
+                ..its
+            })
+        }
+        Some(Part {
+            pages: VaRange {
+                start: UserVa::new(piece.at)?,
+                pages: piece.pages,
+            },
+            rights,
+            bytes: last.map_or(Some(&[][..]), |last| piece.bytes.get(..=last))?,
+        })
+    });
+    let parts: Option<Vec<_>> = parts.collect();
+    let parts = parts.ok_or(BadProgram::Place)?;
+    let mut bytes = vec![0; Image::len(&parts).ok_or(BadProgram::Place)?];
+    // It says no if two of them have the same page, or if one is where no program can be.
+    Image::write(start, &parts, &mut bytes).ok_or(BadProgram::Place)?;
+    Ok(bytes)
+}
+
+/// What the program and `kernel32` can find by its name.
+#[derive(Default)]
+struct Libraries(PeExportProvider);
+impl Libraries {
+    /// Returns where a thread begins, if this library has that.
+    fn add(
+        &mut self,
+        name: &str,
+        file: &[u8],
+        base: VirtualAddress,
+    ) -> Result<Option<VirtualAddress>, BadProgram> {
+        let headers = PeHeaders::parse(file)?;
+        let none = |_: ExportError| BadProgram::Missing {
+            library: name.into(),
+            function: "anything".into(),
+        };
+        let exports = parse_export_directory(&headers, file).map_err(none)?;
+        let exports = exports.ok_or(BadProgram::Place)?;
+        let begins = exports.find_by_name(BEGINS).and_then(|it| match it.target {
+            ExportTarget::Rva(rva) => base.checked_add(rva.into()),
+            ExportTarget::Forwarder(_) => None,
+        });
+        self.0.register_module(name, base, exports);
+        Ok(begins)
+    }
+}
+impl ExportProvider for &Libraries {
+    fn resolve(&self, dll: &str, symbol: &ImportSymbol) -> Result<VirtualAddress, ImportError> {
+        let found = self.0.resolve(dll, symbol);
+        if wrong!(AMissingImportPasses) {
+            return found.or(Ok(VirtualAddress::new(NTDLL_AT)));
+        }
+        found
+    }
+}
+
+/// Adds the parts of a file, each with its own rights. Without a place it goes where its file wants to be.
+fn lay_out(
+    file: &[u8],
+    at: Option<u64>,
+    libraries: &Libraries,
+    all: &mut Vec<Piece>,
+) -> Result<MappingPlan, BadProgram> {
+    let mut loader = PeLoader::new(libraries);
+    if let Some(at) = at {
+        loader = loader.with_base(VirtualAddress::new(at))
+    }
+    let plan = loader.load(file)?;
+    // More than a payload can hold isn't worth to ask for memory.
+    let len = usize::try_from(plan.total_virtual_size).ok();
+    let len = len.filter(|len| *len <= LARGEST).ok_or(BadProgram::Place)?;
+    let mut whole = vec![0; len];
+    plan.apply_to_buffer(file, &mut whole)?;
+    for region in &plan.regions {
+        let start = region.virtual_range.start.as_u64();
+        let first = start.checked_sub(plan.image_base.as_u64());
+        let first = first.and_then(|first| usize::try_from(first).ok());
+        let its = first.and_then(|first| {
+            let end = first.checked_add(usize::try_from(region.virtual_range.len()).ok()?)?;
+            whole.get(first..end)
+        });
+        let bytes = its.ok_or(BadProgram::Place)?;
+        let rights = rights(region.protection);
+        all.push(Piece {
+            at: start,
+            pages: pages_for(bytes.len()),
+            rights,
+            // Nobody can read what nobody may touch.
+            bytes: rights.map_or(Vec::new(), |_| bytes.to_vec()),
+        })
+    }
+    Ok(plan)
+}
+/// Longer than the longest payload, and not so long that anybody would notice.
+const LARGEST: usize = 64 << 20;
+fn rights(protection: PageProtection) -> Option<Rights> {
+    match protection {
+        PageProtection::ReadOnly => Some(READ),
+        PageProtection::ReadWrite => Some(WRITE),
+        PageProtection::ReadExecute => Some(Rights {
+            execute: true,
+            ..READ
+        }),
+        PageProtection::ExecuteReadWrite => Some(Rights {
+            execute: true,
+            ..WRITE
+        }),
+        PageProtection::NoAccess => None,
+    }
+}
+
+#[cfg(test)]
+mod tests;
