@@ -150,6 +150,119 @@ dependencies = [
 ]
 
 [[package]]
+name = "carrick-cpu-arm64"
+version = "0.0.0"
+source = "git+https://github.com/carrick-sh/carrick?rev=3bc664d9d53e550c4619b21ea95072b8339e8d85#3bc664d9d53e550c4619b21ea95072b8339e8d85"
+dependencies = [
+ "carrick-arch",
+ "carrick-wire",
+]
+
+[[package]]
+name = "carrick-cpu-x86"
+version = "0.0.0"
+source = "git+https://github.com/carrick-sh/carrick?rev=3bc664d9d53e550c4619b21ea95072b8339e8d85#3bc664d9d53e550c4619b21ea95072b8339e8d85"
+dependencies = [
+ "carrick-arch",
+ "carrick-wire",
+]
+
+[[package]]
+name = "carrick-elf"
+version = "0.0.0"
+source = "git+https://github.com/carrick-sh/carrick?rev=3bc664d9d53e550c4619b21ea95072b8339e8d85#3bc664d9d53e550c4619b21ea95072b8339e8d85"
+dependencies = [
+ "carrick-wire",
+]
+
+[[package]]
+name = "carrick-files"
+version = "0.0.0"
+source = "git+https://github.com/carrick-sh/carrick?rev=3bc664d9d53e550c4619b21ea95072b8339e8d85#3bc664d9d53e550c4619b21ea95072b8339e8d85"
+dependencies = [
+ "carrick-mem",
+ "carrick-sync",
+ "carrick-wire",
+]
+
+[[package]]
+name = "carrick-guest-linux"
+version = "0.0.0"
+source = "git+https://github.com/carrick-sh/carrick?rev=3bc664d9d53e550c4619b21ea95072b8339e8d85#3bc664d9d53e550c4619b21ea95072b8339e8d85"
+dependencies = [
+ "carrick-arch",
+ "carrick-cpu-arm64",
+ "carrick-cpu-x86",
+ "carrick-elf",
+ "carrick-files",
+ "carrick-kernel",
+ "carrick-linux-abi",
+ "carrick-mem",
+ "carrick-sync",
+ "carrick-wire",
+]
+
+[[package]]
+name = "carrick-guest-nt"
+version = "0.1.0"
+dependencies = [
+ "carrick-arch",
+ "carrick-cpu-x86",
+ "carrick-kernel",
+ "carrick-mem",
+ "carrick-nt-abi",
+ "carrick-nt-payload",
+ "carrick-sync",
+ "carrick-wire",
+]
+
+[[package]]
+name = "carrick-kernel"
+version = "0.0.0"
+source = "git+https://github.com/carrick-sh/carrick?rev=3bc664d9d53e550c4619b21ea95072b8339e8d85#3bc664d9d53e550c4619b21ea95072b8339e8d85"
+dependencies = [
+ "carrick-arch",
+ "carrick-mem",
+ "carrick-sync",
+ "carrick-wire",
+]
+
+[[package]]
+name = "carrick-kernel-both"
+version = "0.1.0"
+dependencies = [
+ "carrick-arch",
+ "carrick-cpu-x86",
+ "carrick-guest-linux",
+ "carrick-guest-nt",
+ "carrick-kernel",
+ "carrick-linux-abi",
+ "carrick-mem",
+ "carrick-sync",
+ "carrick-wire",
+]
+
+[[package]]
+name = "carrick-linux-abi"
+version = "0.0.0"
+source = "git+https://github.com/carrick-sh/carrick?rev=3bc664d9d53e550c4619b21ea95072b8339e8d85#3bc664d9d53e550c4619b21ea95072b8339e8d85"
+dependencies = [
+ "carrick-arch",
+ "carrick-elf",
+ "carrick-wire",
+]
+
+[[package]]
+name = "carrick-mem"
+version = "0.0.0"
+source = "git+https://github.com/carrick-sh/carrick?rev=3bc664d9d53e550c4619b21ea95072b8339e8d85#3bc664d9d53e550c4619b21ea95072b8339e8d85"
+dependencies = [
+ "carrick-arch",
+ "carrick-sync",
+ "carrick-wire",
+]
+
+[[package]]
 name = "carrick-nt-abi"
 version = "0.1.0"
 
@@ -167,6 +280,14 @@ version = "0.1.0"
 dependencies = [
  "carrick-nt-abi",
  "proptest",
+]
+
+[[package]]
+name = "carrick-sync"
+version = "0.0.0"
+source = "git+https://github.com/carrick-sh/carrick?rev=3bc664d9d53e550c4619b21ea95072b8339e8d85#3bc664d9d53e550c4619b21ea95072b8339e8d85"
+dependencies = [
+ "carrick-wire",
 ]
 
 [[package]]

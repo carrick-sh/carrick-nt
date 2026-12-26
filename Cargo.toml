@@ -1,6 +1,8 @@
 [workspace]
 members = [
     "crates/carrick-conformance-nt",
+    "crates/carrick-guest-nt",
+    "crates/carrick-kernel-both",
     "crates/carrick-nt-abi",
     "crates/carrick-nt-payload",
     "crates/carrick-pe-loader",

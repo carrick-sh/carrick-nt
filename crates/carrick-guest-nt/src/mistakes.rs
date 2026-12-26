@@ -1,0 +1,21 @@
+//! What can go wrong in this crate, and who notices.
+carrick_wire::mistakes! {
+    /// The thread pointer stays where it was, so a program finds no block of its thread.
+    GsIsForgotten => ["carrick-nt a_program_finds_its_thread_and_how_it_computes" says "GS isn't at the thread's block"];
+    /// A program computes with 64 bits of significand, as one of Linux does.
+    TheProgramStartsLikeLinux => ["carrick-nt a_program_finds_its_thread_and_how_it_computes" says "the x87 control word"];
+    /// A call that nobody has written looks as if it had worked.
+    UnknownCallsPass => ["carrick-nt an_unknown_call_is_refused_and_counted" says "it looks as if it had worked"];
+    /// An exit code is cut to 8 bits, as `wait` on Linux has it.
+    ACodeHas8Bits => ["carrick-nt a_program_finds_its_thread_and_how_it_computes" says "the exit code has lost some of its bits"];
+    /// All 64 bits of a length count, and a caller may leave anything in the upper half.
+    TheUpperHalfCounts => ["carrick-nt a_length_has_32_bits" says "the upper half of a length counts"];
+    /// One piece has gone out, and the call says that all of them have.
+    OnePieceIsEnough => ["carrick-nt a_long_write_goes_out_whole" says "some of it never came"];
+    /// Whoever has a wrong handle writes to the output.
+    EveryHandleIsTheOutput => ["carrick-nt a_bad_handle_or_address_is_refused" says "a handle that nobody has"];
+    /// A program that made a mistake ends with 0.
+    AFaultHasNoCode => ["carrick-nt a_fault_ends_it_with_its_code" says "it doesn't say what happened"];
+    /// A process has ended, and its handles are still there.
+    AHandleIsKept => ["carrick-nt a_long_write_goes_out_whole" says "not every slot is back"];
+}
