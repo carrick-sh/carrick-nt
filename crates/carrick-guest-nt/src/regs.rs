@@ -28,6 +28,9 @@ pub trait NtRegs: UserRegs {
     fn begins(start: Start) -> Self;
     /// The registers that aren't among these: the thread pointer, and how it computes.
     fn begins_with(extra: &mut Self::Extra, start: Start);
+    /// Planted mistake: replaces this thread's GS base with the previous program's GS base.
+    #[cfg(carrick_planted)]
+    fn keep_last_gs(extra: &mut Self::Extra);
 }
 
 /// "Initial floating-point state" of a program for Windows ("x64 calling convention"): each exception masked, the longest significand
@@ -69,5 +72,14 @@ impl NtRegs for Regs {
             all.mxcsr = MXCSR;
             all.xstate_bv |= X87_AND_SSE
         })
+    }
+    #[cfg(carrick_planted)]
+    fn keep_last_gs(extra: &mut Extra) {
+        use core::sync::atomic::{AtomicU64, Ordering::Relaxed};
+        static LAST_GS: AtomicU64 = AtomicU64::new(0);
+        let prev = LAST_GS.swap(extra.gs_base, Relaxed);
+        if prev != 0 {
+            extra.gs_base = prev;
+        }
     }
 }

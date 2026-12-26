@@ -29,7 +29,7 @@ impl From<NtStatus> for Early {
 
 pub(crate) fn enter<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>)
 where
-    <S::A as Arch>::Regs: NtRegs,
+    <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
 {
     let call = cx.regs().call();
     S::is_about(Doing::Call(call.number));
@@ -51,6 +51,10 @@ where
         }
         Err(Early::Dying) => return,
     };
+    #[cfg(carrick_planted)]
+    if wrong!(SwitchKeepsLastGs) {
+        cx.extra(<S::A as Arch>::Regs::keep_last_gs);
+    }
     cx.regs().answer(status)
 }
 

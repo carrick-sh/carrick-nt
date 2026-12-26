@@ -2,6 +2,8 @@
 carrick_wire::mistakes! {
     /// The thread pointer stays where it was, so a program finds no block of its thread.
     GsIsForgotten => ["carrick-nt a_program_finds_its_thread_and_how_it_computes" says "GS isn't at the thread's block"];
+    /// Switching between programs keeps the previous program's GS base instead of restoring this one's.
+    SwitchKeepsLastGs => ["carrick-nt each_keeps_its_thread_pointer" says "had ended by itself"];
     /// A program computes with 64 bits of significand, as one of Linux does.
     TheProgramStartsLikeLinux => ["carrick-nt a_program_finds_its_thread_and_how_it_computes" says "the x87 control word"];
     /// A call that nobody has written looks as if it had worked.
