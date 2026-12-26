@@ -12,9 +12,11 @@ use alloc::vec::Vec;
 use core::fmt;
 
 /// Maximum length in bytes of an imported DLL or symbol name (excluding NUL).
+/// This limit is our own choice.
 pub const MAX_IMPORT_NAME_LEN: usize = 1024;
 
 /// Maximum number of import entries accepted from an import directory.
+/// This limit is our own choice.
 pub const MAX_IMPORTS: usize = 4096;
 
 /// Symbol to import: either a named function or an ordinal number.
