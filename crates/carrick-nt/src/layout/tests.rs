@@ -182,8 +182,9 @@ fn thread_local_data_is_refused() {
     // Patch DataDirectory[9] (IMAGE_DIRECTORY_ENTRY_TLS): RVA + Size.
     let e_lfanew = headers.dos.e_lfanew as usize;
     let tls_dir_off = e_lfanew + 4 + 20 + 112 + 9 * 8;
-    file[tls_dir_off..tls_dir_off + 4].copy_from_slice(&tls_rva.to_le_bytes());
-    file[tls_dir_off + 4..tls_dir_off + 8].copy_from_slice(&tls_size.to_le_bytes());
+    let mut writer = carrick_wire::Writer::new(&mut file[tls_dir_off..tls_dir_off + 8]);
+    writer.put(&tls_rva).expect("rva fits");
+    writer.put(&tls_size).expect("size fits");
 
     let why = payload(&Program::new(file))
         .map(|bytes| bytes.len())

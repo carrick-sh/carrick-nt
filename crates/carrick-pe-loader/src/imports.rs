@@ -9,7 +9,34 @@ use crate::plan::{ImportBinding, VirtualAddress};
 use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::vec::Vec;
+use carrick_wire::{laid_out, record, Cursor};
 use core::fmt;
+
+record! {
+    /// On-disk `IMAGE_IMPORT_DESCRIPTOR` (20 bytes).
+    struct RawImportDescriptor {
+        original_first_thunk: u32,
+        time_date_stamp: u32,
+        forwarder_chain: u32,
+        name_rva: u32,
+        first_thunk: u32,
+    }
+    /// On-disk `IMAGE_DELAYLOAD_DESCRIPTOR` (32 bytes).
+    struct RawDelayLoadDescriptor {
+        attributes: u32,
+        dll_name_rva: u32,
+        module_handle_rva: u32,
+        iat_rva: u32,
+        int_rva: u32,
+        bound_iat_rva: u32,
+        unload_iat_rva: u32,
+        time_date_stamp: u32,
+    }
+}
+const _: () = {
+    laid_out(size_of::<RawImportDescriptor>() == 20);
+    laid_out(size_of::<RawDelayLoadDescriptor>() == 32);
+};
 
 /// Maximum length in bytes of an imported DLL or symbol name (excluding NUL).
 /// This limit is our own choice.
@@ -257,29 +284,36 @@ where
         });
     }
 
+    let mut desc_cursor =
+        Cursor::starting(file_bytes, dir_offset).ok_or(ImportError::DirectoryOutOfBounds {
+            rva: dir_rva,
+            size: import_dir.size,
+        })?;
     let mut desc_offset = dir_offset;
     let mut import_count = 0usize;
 
     // Loop through IMAGE_IMPORT_DESCRIPTOR entries (20 bytes each)
     loop {
-        if desc_offset
-            .checked_add(20)
-            .is_none_or(|end| end > file_bytes.len())
-        {
-            return Err(ImportError::DescriptorOutOfBounds {
-                offset: desc_offset,
-            });
-        }
+        let desc: RawImportDescriptor =
+            desc_cursor
+                .take()
+                .ok_or(ImportError::DescriptorOutOfBounds {
+                    offset: desc_offset,
+                })?;
 
-        let desc = &file_bytes[desc_offset..desc_offset + 20];
         // An all-zero entry marks the end of the Import Directory Table
-        if desc.iter().all(|&b| b == 0) {
+        if desc.original_first_thunk == 0
+            && desc.time_date_stamp == 0
+            && desc.forwarder_chain == 0
+            && desc.name_rva == 0
+            && desc.first_thunk == 0
+        {
             break;
         }
 
-        let original_first_thunk = u32::from_le_bytes(desc[0..4].try_into().unwrap());
-        let name_rva = u32::from_le_bytes(desc[12..16].try_into().unwrap());
-        let first_thunk = u32::from_le_bytes(desc[16..20].try_into().unwrap());
+        let original_first_thunk = desc.original_first_thunk;
+        let name_rva = desc.name_rva;
+        let first_thunk = desc.first_thunk;
 
         if name_rva == 0 && original_first_thunk == 0 && first_thunk == 0 {
             break;
@@ -309,22 +343,15 @@ where
             return Err(ImportError::UnmappedThunkRva(thunk_rva));
         }
 
-        let mut thunk_offset = headers
+        let thunk_offset = headers
             .rva_to_file_offset(thunk_rva, file_bytes.len())
             .map_err(|_| ImportError::UnmappedThunkRva(thunk_rva))?;
 
+        let mut thunk_cursor = Cursor::starting(file_bytes, thunk_offset)
+            .ok_or(ImportError::UnmappedThunkRva(thunk_rva))?;
         let mut entry_index = 0u32;
 
-        loop {
-            if thunk_offset + 8 > file_bytes.len() {
-                break;
-            }
-
-            let thunk_entry = u64::from_le_bytes(
-                file_bytes[thunk_offset..thunk_offset + 8]
-                    .try_into()
-                    .unwrap(),
-            );
+        while let Some(thunk_entry) = thunk_cursor.take::<u64>() {
             if thunk_entry == 0 {
                 break;
             }
@@ -352,12 +379,11 @@ where
                     .map_err(|_| ImportError::UnmappedImportByNameRva(ibn_rva))?;
 
                 // IMAGE_IMPORT_BY_NAME: 2 bytes hint + ASCII name null-terminated
-                if ibn_offset + 2 >= file_bytes.len() {
-                    return Err(ImportError::UnmappedImportByNameRva(ibn_rva));
-                }
-
-                let parsed_hint =
-                    u16::from_le_bytes(file_bytes[ibn_offset..ibn_offset + 2].try_into().unwrap());
+                let mut ibn_cursor = Cursor::starting(file_bytes, ibn_offset)
+                    .ok_or(ImportError::UnmappedImportByNameRva(ibn_rva))?;
+                let parsed_hint: u16 = ibn_cursor
+                    .take()
+                    .ok_or(ImportError::UnmappedImportByNameRva(ibn_rva))?;
 
                 let sym_name = read_bounded_name(file_bytes, ibn_offset + 2, || {
                     ImportError::UnmappedImportByNameRva(ibn_rva)
@@ -375,11 +401,10 @@ where
 
             on_import(dll_name, symbol, hint, iat_rva)?;
 
-            thunk_offset += 8;
             entry_index += 1;
         }
 
-        desc_offset += 20;
+        desc_offset += size_of::<RawImportDescriptor>();
     }
 
     Ok(())
@@ -442,26 +467,30 @@ pub fn parse_delay_import_directory(
     }
 
     let mut imports = Vec::new();
-    let mut desc_offset = dir_offset;
+    let mut desc_cursor =
+        Cursor::starting(file_bytes, dir_offset).ok_or(ImportError::DirectoryOutOfBounds {
+            rva: dir_rva,
+            size: delay_dir.size,
+        })?;
 
     // Loop through IMAGE_DELAYLOAD_DESCRIPTOR entries (32 bytes each)
-    loop {
-        if desc_offset
-            .checked_add(32)
-            .is_none_or(|end| end > file_bytes.len())
+    while let Some(desc) = desc_cursor.take::<RawDelayLoadDescriptor>() {
+        // Terminated by an all-zero descriptor
+        if desc.attributes == 0
+            && desc.dll_name_rva == 0
+            && desc.module_handle_rva == 0
+            && desc.iat_rva == 0
+            && desc.int_rva == 0
+            && desc.bound_iat_rva == 0
+            && desc.unload_iat_rva == 0
+            && desc.time_date_stamp == 0
         {
             break;
         }
 
-        let desc = &file_bytes[desc_offset..desc_offset + 32];
-        // Terminated by an all-zero descriptor
-        if desc.iter().all(|&b| b == 0) {
-            break;
-        }
-
-        let dll_name_rva = u32::from_le_bytes(desc[4..8].try_into().unwrap());
-        let iat_rva_base = u32::from_le_bytes(desc[12..16].try_into().unwrap());
-        let int_rva = u32::from_le_bytes(desc[16..20].try_into().unwrap());
+        let dll_name_rva = desc.dll_name_rva;
+        let iat_rva_base = desc.iat_rva;
+        let int_rva = desc.int_rva;
 
         if dll_name_rva == 0 {
             break;
@@ -488,22 +517,15 @@ pub fn parse_delay_import_directory(
                 return Err(ImportError::UnmappedThunkRva(thunk_rva));
             }
 
-            let mut thunk_offset = headers
+            let thunk_offset = headers
                 .rva_to_file_offset(thunk_rva, file_bytes.len())
                 .map_err(|_| ImportError::UnmappedThunkRva(thunk_rva))?;
 
+            let mut thunk_cursor = Cursor::starting(file_bytes, thunk_offset)
+                .ok_or(ImportError::UnmappedThunkRva(thunk_rva))?;
             let mut entry_index = 0u32;
 
-            loop {
-                if thunk_offset + 8 > file_bytes.len() {
-                    break;
-                }
-
-                let thunk_entry = u64::from_le_bytes(
-                    file_bytes[thunk_offset..thunk_offset + 8]
-                        .try_into()
-                        .unwrap(),
-                );
+            while let Some(thunk_entry) = thunk_cursor.take::<u64>() {
                 if thunk_entry == 0 {
                     break;
                 }
@@ -526,13 +548,11 @@ pub fn parse_delay_import_directory(
                         .rva_to_file_offset(ibn_rva, file_bytes.len())
                         .map_err(|_| ImportError::UnmappedImportByNameRva(ibn_rva))?;
 
-                    if ibn_offset + 2 >= file_bytes.len() {
-                        return Err(ImportError::UnmappedImportByNameRva(ibn_rva));
-                    }
-
-                    let parsed_hint = u16::from_le_bytes(
-                        file_bytes[ibn_offset..ibn_offset + 2].try_into().unwrap(),
-                    );
+                    let mut ibn_cursor = Cursor::starting(file_bytes, ibn_offset)
+                        .ok_or(ImportError::UnmappedImportByNameRva(ibn_rva))?;
+                    let parsed_hint: u16 = ibn_cursor
+                        .take()
+                        .ok_or(ImportError::UnmappedImportByNameRva(ibn_rva))?;
 
                     let sym_name = read_bounded_name(file_bytes, ibn_offset + 2, || {
                         ImportError::UnmappedImportByNameRva(ibn_rva)
@@ -557,12 +577,9 @@ pub fn parse_delay_import_directory(
                     iat_rva,
                 });
 
-                thunk_offset += 8;
                 entry_index += 1;
             }
         }
-
-        desc_offset += 32;
     }
 
     Ok(imports)

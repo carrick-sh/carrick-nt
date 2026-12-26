@@ -12,6 +12,7 @@ use crate::relocations::RelocationType;
 use crate::tls::TlsDirectoryInfo;
 use alloc::string::String;
 use alloc::vec::Vec;
+use carrick_wire::Writer;
 use core::fmt;
 
 /// Strongly typed guest virtual address.
@@ -362,29 +363,39 @@ impl MappingPlan {
         }
 
         // Apply base relocations
+        let target_len = target.len();
         for reloc in &self.relocations {
             let offset = reloc.target_rva as usize;
-            if offset + 8 > target.len() {
-                return Err(MappingError::BufferTooSmall {
-                    required: offset + 8,
-                    actual: target.len(),
-                });
-            }
-            let bytes = reloc.relocated_value.to_le_bytes();
-            target[offset..offset + 8].copy_from_slice(&bytes);
+            let dst = target
+                .get_mut(offset..)
+                .ok_or(MappingError::BufferTooSmall {
+                    required: offset.saturating_add(size_of::<u64>()),
+                    actual: target_len,
+                })?;
+            Writer::new(dst)
+                .put(&reloc.relocated_value)
+                .ok_or(MappingError::BufferTooSmall {
+                    required: offset.saturating_add(size_of::<u64>()),
+                    actual: target_len,
+                })?;
         }
 
         // Write resolved IAT bindings
         for import in &self.import_bindings {
             let offset = import.iat_rva as usize;
-            if offset + 8 > target.len() {
-                return Err(MappingError::BufferTooSmall {
-                    required: offset + 8,
-                    actual: target.len(),
-                });
-            }
-            let bytes = import.resolved_va.as_u64().to_le_bytes();
-            target[offset..offset + 8].copy_from_slice(&bytes);
+            let dst = target
+                .get_mut(offset..)
+                .ok_or(MappingError::BufferTooSmall {
+                    required: offset.saturating_add(size_of::<u64>()),
+                    actual: target_len,
+                })?;
+            let resolved = import.resolved_va.as_u64();
+            Writer::new(dst)
+                .put(&resolved)
+                .ok_or(MappingError::BufferTooSmall {
+                    required: offset.saturating_add(size_of::<u64>()),
+                    actual: target_len,
+                })?;
         }
 
         Ok(())

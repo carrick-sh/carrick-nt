@@ -5,6 +5,83 @@
 use crate::error::PeError;
 use alloc::string::String;
 use alloc::vec::Vec;
+use carrick_wire::{laid_out, record, Cursor};
+
+record! {
+    /// On-disk DOS header (64 bytes).
+    struct RawDosHeader {
+        e_magic: u16,
+        _reserved: [u8; 58],
+        e_lfanew: u32,
+    }
+    /// On-disk COFF file header (20 bytes).
+    struct RawCoffHeader {
+        machine: u16,
+        number_of_sections: u16,
+        time_date_stamp: u32,
+        pointer_to_symbol_table: u32,
+        number_of_symbols: u32,
+        size_of_optional_header: u16,
+        characteristics: u16,
+    }
+    /// On-disk PE32+ Optional Header standard + Windows fields (112 bytes).
+    struct RawOptionalHeader64 {
+        magic: u16,
+        major_linker_version: u8,
+        minor_linker_version: u8,
+        size_of_code: u32,
+        size_of_initialized_data: u32,
+        size_of_uninitialized_data: u32,
+        address_of_entry_point: u32,
+        base_of_code: u32,
+        image_base: u64,
+        section_alignment: u32,
+        file_alignment: u32,
+        major_operating_system_version: u16,
+        minor_operating_system_version: u16,
+        major_image_version: u16,
+        minor_image_version: u16,
+        major_subsystem_version: u16,
+        minor_subsystem_version: u16,
+        win32_version_value: u32,
+        size_of_image: u32,
+        size_of_headers: u32,
+        check_sum: u32,
+        subsystem: u16,
+        dll_characteristics: u16,
+        size_of_stack_reserve: u64,
+        size_of_stack_commit: u64,
+        size_of_heap_reserve: u64,
+        size_of_heap_commit: u64,
+        loader_flags: u32,
+        number_of_rva_and_sizes: u32,
+    }
+    /// On-disk data directory entry (8 bytes).
+    struct RawDataDirectory {
+        virtual_address: u32,
+        size: u32,
+    }
+    /// On-disk section header (40 bytes).
+    struct RawSectionHeader {
+        name: [u8; 8],
+        virtual_size: u32,
+        virtual_address: u32,
+        size_of_raw_data: u32,
+        pointer_to_raw_data: u32,
+        pointer_to_relocations: u32,
+        pointer_to_linenumbers: u32,
+        number_of_relocations: u16,
+        number_of_linenumbers: u16,
+        characteristics: u32,
+    }
+}
+const _: () = {
+    laid_out(size_of::<RawDosHeader>() == 0x40);
+    laid_out(size_of::<RawCoffHeader>() == 20);
+    laid_out(size_of::<RawOptionalHeader64>() == 112);
+    laid_out(size_of::<RawDataDirectory>() == 8);
+    laid_out(size_of::<RawSectionHeader>() == 40);
+};
 
 /// Microsoft PE and COFF Specification (Rev 11.0) Section 3.1: MS-DOS 2.0 Compatible EXE Header.
 pub const IMAGE_DOS_SIGNATURE: u16 = 0x5A4D; // 'MZ'
@@ -241,255 +318,150 @@ impl PeHeaders {
 
     /// Internal raw parser without cross-section and alignment validation.
     pub fn parse_raw(bytes: &[u8]) -> Result<Self, PeError> {
-        if bytes.len() < 0x40 {
-            return Err(PeError::FileTooSmall {
-                expected: 0x40,
-                actual: bytes.len(),
-            });
-        }
-
         // 1. DOS Header
-        let e_magic = u16::from_le_bytes([bytes[0], bytes[1]]);
-        if e_magic != IMAGE_DOS_SIGNATURE {
-            return Err(PeError::InvalidDosSignature(e_magic));
+        let raw_dos: RawDosHeader = Cursor::new(bytes).take().ok_or(PeError::FileTooSmall {
+            expected: size_of::<RawDosHeader>(),
+            actual: bytes.len(),
+        })?;
+        if raw_dos.e_magic != IMAGE_DOS_SIGNATURE {
+            return Err(PeError::InvalidDosSignature(raw_dos.e_magic));
         }
 
-        let e_lfanew = u32::from_le_bytes(bytes[0x3C..0x40].try_into().unwrap());
-        let pe_offset = e_lfanew as usize;
-        if pe_offset < 0x40
-            || pe_offset
-                .checked_add(4 + 20)
-                .is_none_or(|end| end > bytes.len())
-        {
+        let pe_offset = raw_dos.e_lfanew as usize;
+        if pe_offset < size_of::<RawDosHeader>() {
             return Err(PeError::InvalidPeOffset(pe_offset));
         }
 
-        // 2. PE Signature
-        let pe_sig = &bytes[pe_offset..pe_offset + 4];
+        // 2. PE Signature & 3. COFF File Header (4 + 20 bytes)
+        let mut cursor =
+            Cursor::starting(bytes, pe_offset).ok_or(PeError::InvalidPeOffset(pe_offset))?;
+        let pe_sig: [u8; 4] = cursor.take().ok_or(PeError::InvalidPeOffset(pe_offset))?;
+        let raw_coff: RawCoffHeader = cursor.take().ok_or(PeError::InvalidPeOffset(pe_offset))?;
         if pe_sig != IMAGE_NT_SIGNATURE {
-            return Err(PeError::InvalidPeSignature([
-                pe_sig[0], pe_sig[1], pe_sig[2], pe_sig[3],
-            ]));
+            return Err(PeError::InvalidPeSignature(pe_sig));
         }
 
-        // 3. COFF File Header (20 bytes)
-        let coff_off = pe_offset + 4;
-        let machine = u16::from_le_bytes(bytes[coff_off..coff_off + 2].try_into().unwrap());
-        let number_of_sections =
-            u16::from_le_bytes(bytes[coff_off + 2..coff_off + 4].try_into().unwrap());
-        let time_date_stamp =
-            u32::from_le_bytes(bytes[coff_off + 4..coff_off + 8].try_into().unwrap());
-        let pointer_to_symbol_table =
-            u32::from_le_bytes(bytes[coff_off + 8..coff_off + 12].try_into().unwrap());
-        let number_of_symbols =
-            u32::from_le_bytes(bytes[coff_off + 12..coff_off + 16].try_into().unwrap());
-        let size_of_optional_header =
-            u16::from_le_bytes(bytes[coff_off + 16..coff_off + 18].try_into().unwrap());
-        let characteristics =
-            u16::from_le_bytes(bytes[coff_off + 18..coff_off + 20].try_into().unwrap());
-
-        if machine != IMAGE_FILE_MACHINE_AMD64 {
-            return Err(PeError::UnsupportedMachine(machine));
+        if raw_coff.machine != IMAGE_FILE_MACHINE_AMD64 {
+            return Err(PeError::UnsupportedMachine(raw_coff.machine));
         }
 
-        if (characteristics & IMAGE_FILE_EXECUTABLE_IMAGE) == 0 {
-            return Err(PeError::NotAnExecutableImage(characteristics));
+        if (raw_coff.characteristics & IMAGE_FILE_EXECUTABLE_IMAGE) == 0 {
+            return Err(PeError::NotAnExecutableImage(raw_coff.characteristics));
         }
 
         let coff = CoffHeader {
-            machine,
-            number_of_sections,
-            time_date_stamp,
-            pointer_to_symbol_table,
-            number_of_symbols,
-            size_of_optional_header,
-            characteristics,
+            machine: raw_coff.machine,
+            number_of_sections: raw_coff.number_of_sections,
+            time_date_stamp: raw_coff.time_date_stamp,
+            pointer_to_symbol_table: raw_coff.pointer_to_symbol_table,
+            number_of_symbols: raw_coff.number_of_symbols,
+            size_of_optional_header: raw_coff.size_of_optional_header,
+            characteristics: raw_coff.characteristics,
         };
 
         // 4. Optional Header (PE32+)
-        let opt_off = coff_off + 20;
-        let opt_size = size_of_optional_header as usize;
-        // Standard PE32+ header without data directories is 112 bytes
-        if opt_size < 112
-            || opt_off
-                .checked_add(opt_size)
-                .is_none_or(|end| end > bytes.len())
-        {
-            return Err(PeError::OptionalHeaderTooSmall {
-                expected: 112,
+        let opt_size = raw_coff.size_of_optional_header as usize;
+        let opt_bytes = cursor
+            .bytes(opt_size)
+            .ok_or(PeError::OptionalHeaderTooSmall {
+                expected: size_of::<RawOptionalHeader64>(),
                 actual: opt_size,
-            });
+            })?;
+        let mut opt_cursor = Cursor::new(opt_bytes);
+        let raw_opt: RawOptionalHeader64 =
+            opt_cursor.take().ok_or(PeError::OptionalHeaderTooSmall {
+                expected: size_of::<RawOptionalHeader64>(),
+                actual: opt_size,
+            })?;
+        if raw_opt.magic != IMAGE_NT_OPTIONAL_HDR64_MAGIC {
+            return Err(PeError::UnsupportedOptionalHeaderMagic(raw_opt.magic));
         }
-
-        let magic = u16::from_le_bytes(bytes[opt_off..opt_off + 2].try_into().unwrap());
-        if magic != IMAGE_NT_OPTIONAL_HDR64_MAGIC {
-            return Err(PeError::UnsupportedOptionalHeaderMagic(magic));
-        }
-
-        let major_linker_version = bytes[opt_off + 2];
-        let minor_linker_version = bytes[opt_off + 3];
-        let size_of_code = u32::from_le_bytes(bytes[opt_off + 4..opt_off + 8].try_into().unwrap());
-        let size_of_initialized_data =
-            u32::from_le_bytes(bytes[opt_off + 8..opt_off + 12].try_into().unwrap());
-        let size_of_uninitialized_data =
-            u32::from_le_bytes(bytes[opt_off + 12..opt_off + 16].try_into().unwrap());
-        let address_of_entry_point =
-            u32::from_le_bytes(bytes[opt_off + 16..opt_off + 20].try_into().unwrap());
-        let base_of_code =
-            u32::from_le_bytes(bytes[opt_off + 20..opt_off + 24].try_into().unwrap());
-
-        // Windows-Specific Fields (PE32+)
-        let image_base = u64::from_le_bytes(bytes[opt_off + 24..opt_off + 32].try_into().unwrap());
-        let section_alignment =
-            u32::from_le_bytes(bytes[opt_off + 32..opt_off + 36].try_into().unwrap());
-        let file_alignment =
-            u32::from_le_bytes(bytes[opt_off + 36..opt_off + 40].try_into().unwrap());
-        let major_operating_system_version =
-            u16::from_le_bytes(bytes[opt_off + 40..opt_off + 42].try_into().unwrap());
-        let minor_operating_system_version =
-            u16::from_le_bytes(bytes[opt_off + 42..opt_off + 44].try_into().unwrap());
-        let major_image_version =
-            u16::from_le_bytes(bytes[opt_off + 44..opt_off + 46].try_into().unwrap());
-        let minor_image_version =
-            u16::from_le_bytes(bytes[opt_off + 46..opt_off + 48].try_into().unwrap());
-        let major_subsystem_version =
-            u16::from_le_bytes(bytes[opt_off + 48..opt_off + 50].try_into().unwrap());
-        let minor_subsystem_version =
-            u16::from_le_bytes(bytes[opt_off + 50..opt_off + 52].try_into().unwrap());
-        let win32_version_value =
-            u32::from_le_bytes(bytes[opt_off + 52..opt_off + 56].try_into().unwrap());
-        let size_of_image =
-            u32::from_le_bytes(bytes[opt_off + 56..opt_off + 60].try_into().unwrap());
-        let size_of_headers =
-            u32::from_le_bytes(bytes[opt_off + 60..opt_off + 64].try_into().unwrap());
-        let check_sum = u32::from_le_bytes(bytes[opt_off + 64..opt_off + 68].try_into().unwrap());
-        let subsystem = u16::from_le_bytes(bytes[opt_off + 68..opt_off + 70].try_into().unwrap());
-        let dll_characteristics =
-            u16::from_le_bytes(bytes[opt_off + 70..opt_off + 72].try_into().unwrap());
-        let size_of_stack_reserve =
-            u64::from_le_bytes(bytes[opt_off + 72..opt_off + 80].try_into().unwrap());
-        let size_of_stack_commit =
-            u64::from_le_bytes(bytes[opt_off + 80..opt_off + 88].try_into().unwrap());
-        let size_of_heap_reserve =
-            u64::from_le_bytes(bytes[opt_off + 88..opt_off + 96].try_into().unwrap());
-        let size_of_heap_commit =
-            u64::from_le_bytes(bytes[opt_off + 96..opt_off + 104].try_into().unwrap());
-        let loader_flags =
-            u32::from_le_bytes(bytes[opt_off + 104..opt_off + 108].try_into().unwrap());
-        let number_of_rva_and_sizes =
-            u32::from_le_bytes(bytes[opt_off + 108..opt_off + 112].try_into().unwrap());
 
         // Parse Data Directories (up to 16)
         let mut data_directories = [DataDirectory::default(); IMAGE_NUMBEROF_DIRECTORY_ENTRIES];
-        let num_dirs = (number_of_rva_and_sizes as usize).min(IMAGE_NUMBEROF_DIRECTORY_ENTRIES);
-        let dirs_off = opt_off + 112;
-
-        for (i, dir) in data_directories.iter_mut().enumerate().take(num_dirs) {
-            let entry_off = dirs_off + i * 8;
-            if entry_off + 8 <= opt_off + opt_size && entry_off + 8 <= bytes.len() {
-                let rva = u32::from_le_bytes(bytes[entry_off..entry_off + 4].try_into().unwrap());
-                let sz =
-                    u32::from_le_bytes(bytes[entry_off + 4..entry_off + 8].try_into().unwrap());
-                *dir = DataDirectory {
-                    virtual_address: rva,
-                    size: sz,
-                };
-            }
+        let num_dirs =
+            (raw_opt.number_of_rva_and_sizes as usize).min(IMAGE_NUMBEROF_DIRECTORY_ENTRIES);
+        for dir in data_directories.iter_mut().take(num_dirs) {
+            let Some(raw_dir) = opt_cursor.take::<RawDataDirectory>() else {
+                break;
+            };
+            *dir = DataDirectory {
+                virtual_address: raw_dir.virtual_address,
+                size: raw_dir.size,
+            };
         }
 
         let optional = OptionalHeader64 {
-            magic,
-            major_linker_version,
-            minor_linker_version,
-            size_of_code,
-            size_of_initialized_data,
-            size_of_uninitialized_data,
-            address_of_entry_point,
-            base_of_code,
-            image_base,
-            section_alignment,
-            file_alignment,
-            major_operating_system_version,
-            minor_operating_system_version,
-            major_image_version,
-            minor_image_version,
-            major_subsystem_version,
-            minor_subsystem_version,
-            win32_version_value,
-            size_of_image,
-            size_of_headers,
-            check_sum,
-            subsystem,
-            dll_characteristics,
-            size_of_stack_reserve,
-            size_of_stack_commit,
-            size_of_heap_reserve,
-            size_of_heap_commit,
-            loader_flags,
-            number_of_rva_and_sizes,
+            magic: raw_opt.magic,
+            major_linker_version: raw_opt.major_linker_version,
+            minor_linker_version: raw_opt.minor_linker_version,
+            size_of_code: raw_opt.size_of_code,
+            size_of_initialized_data: raw_opt.size_of_initialized_data,
+            size_of_uninitialized_data: raw_opt.size_of_uninitialized_data,
+            address_of_entry_point: raw_opt.address_of_entry_point,
+            base_of_code: raw_opt.base_of_code,
+            image_base: raw_opt.image_base,
+            section_alignment: raw_opt.section_alignment,
+            file_alignment: raw_opt.file_alignment,
+            major_operating_system_version: raw_opt.major_operating_system_version,
+            minor_operating_system_version: raw_opt.minor_operating_system_version,
+            major_image_version: raw_opt.major_image_version,
+            minor_image_version: raw_opt.minor_image_version,
+            major_subsystem_version: raw_opt.major_subsystem_version,
+            minor_subsystem_version: raw_opt.minor_subsystem_version,
+            win32_version_value: raw_opt.win32_version_value,
+            size_of_image: raw_opt.size_of_image,
+            size_of_headers: raw_opt.size_of_headers,
+            check_sum: raw_opt.check_sum,
+            subsystem: raw_opt.subsystem,
+            dll_characteristics: raw_opt.dll_characteristics,
+            size_of_stack_reserve: raw_opt.size_of_stack_reserve,
+            size_of_stack_commit: raw_opt.size_of_stack_commit,
+            size_of_heap_reserve: raw_opt.size_of_heap_reserve,
+            size_of_heap_commit: raw_opt.size_of_heap_commit,
+            loader_flags: raw_opt.loader_flags,
+            number_of_rva_and_sizes: raw_opt.number_of_rva_and_sizes,
             data_directories,
         };
 
         // 5. Section Table (40 bytes each)
-        let section_table_offset = opt_off + opt_size;
-        let mut sections = Vec::with_capacity(number_of_sections as usize);
+        let section_table_offset = pe_offset + 4 + size_of::<RawCoffHeader>() + opt_size;
+        let mut sections = Vec::with_capacity(coff.number_of_sections as usize);
 
-        for i in 0..number_of_sections as usize {
-            let sec_off = match section_table_offset.checked_add(i * 40) {
-                Some(off) => off,
-                None => {
-                    return Err(PeError::CorruptSectionTable {
-                        offset: section_table_offset,
-                        count: number_of_sections,
-                    })
-                }
-            };
-            if sec_off + 40 > bytes.len() {
-                return Err(PeError::CorruptSectionTable {
-                    offset: sec_off,
-                    count: number_of_sections,
-                });
-            }
+        for i in 0..coff.number_of_sections as usize {
+            let sec_off = section_table_offset
+                .checked_add(i * size_of::<RawSectionHeader>())
+                .ok_or(PeError::CorruptSectionTable {
+                    offset: section_table_offset,
+                    count: coff.number_of_sections,
+                })?;
+            let raw_sec: RawSectionHeader = cursor.take().ok_or(PeError::CorruptSectionTable {
+                offset: sec_off,
+                count: coff.number_of_sections,
+            })?;
 
-            let name_raw = &bytes[sec_off..sec_off + 8];
-            let name_end = name_raw.iter().position(|&b| b == 0).unwrap_or(8);
-            let name = String::from_utf8_lossy(&name_raw[..name_end]).into_owned();
-
-            let virtual_size =
-                u32::from_le_bytes(bytes[sec_off + 8..sec_off + 12].try_into().unwrap());
-            let virtual_address =
-                u32::from_le_bytes(bytes[sec_off + 12..sec_off + 16].try_into().unwrap());
-            let size_of_raw_data =
-                u32::from_le_bytes(bytes[sec_off + 16..sec_off + 20].try_into().unwrap());
-            let pointer_to_raw_data =
-                u32::from_le_bytes(bytes[sec_off + 20..sec_off + 24].try_into().unwrap());
-            let pointer_to_relocations =
-                u32::from_le_bytes(bytes[sec_off + 24..sec_off + 28].try_into().unwrap());
-            let pointer_to_linenumbers =
-                u32::from_le_bytes(bytes[sec_off + 28..sec_off + 32].try_into().unwrap());
-            let number_of_relocations =
-                u16::from_le_bytes(bytes[sec_off + 32..sec_off + 34].try_into().unwrap());
-            let number_of_linenumbers =
-                u16::from_le_bytes(bytes[sec_off + 34..sec_off + 36].try_into().unwrap());
-            let characteristics =
-                u32::from_le_bytes(bytes[sec_off + 36..sec_off + 40].try_into().unwrap());
+            let name_end = raw_sec.name.iter().position(|&b| b == 0).unwrap_or(8);
+            let name = String::from_utf8_lossy(&raw_sec.name[..name_end]).into_owned();
 
             sections.push(SectionHeader {
                 name,
-                virtual_size,
-                virtual_address,
-                size_of_raw_data,
-                pointer_to_raw_data,
-                pointer_to_relocations,
-                pointer_to_linenumbers,
-                number_of_relocations,
-                number_of_linenumbers,
-                characteristics,
+                virtual_size: raw_sec.virtual_size,
+                virtual_address: raw_sec.virtual_address,
+                size_of_raw_data: raw_sec.size_of_raw_data,
+                pointer_to_raw_data: raw_sec.pointer_to_raw_data,
+                pointer_to_relocations: raw_sec.pointer_to_relocations,
+                pointer_to_linenumbers: raw_sec.pointer_to_linenumbers,
+                number_of_relocations: raw_sec.number_of_relocations,
+                number_of_linenumbers: raw_sec.number_of_linenumbers,
+                characteristics: raw_sec.characteristics,
             });
         }
 
         Ok(PeHeaders {
-            dos: DosHeader { e_magic, e_lfanew },
+            dos: DosHeader {
+                e_magic: raw_dos.e_magic,
+                e_lfanew: raw_dos.e_lfanew,
+            },
             coff,
             optional,
             sections,

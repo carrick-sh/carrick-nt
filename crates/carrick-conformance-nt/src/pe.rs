@@ -4,8 +4,94 @@
 //! Used to verify machine architecture, subsystem, and imported symbols of
 //! test executables without proprietary SDKs or emulator tooling.
 
+use carrick_wire::{laid_out, record, Cursor};
 use std::collections::BTreeMap;
 use thiserror::Error;
+
+record! {
+    /// On-disk DOS header (64 bytes).
+    struct RawDosHeader {
+        e_magic: u16,
+        _reserved: [u8; 58],
+        e_lfanew: u32,
+    }
+    /// On-disk COFF file header (20 bytes).
+    struct RawCoffHeader {
+        machine: u16,
+        number_of_sections: u16,
+        time_date_stamp: u32,
+        pointer_to_symbol_table: u32,
+        number_of_symbols: u32,
+        size_of_optional_header: u16,
+        characteristics: u16,
+    }
+    /// On-disk PE32+ Optional Header standard + Windows fields (112 bytes).
+    struct RawOptionalHeader64 {
+        magic: u16,
+        major_linker_version: u8,
+        minor_linker_version: u8,
+        size_of_code: u32,
+        size_of_initialized_data: u32,
+        size_of_uninitialized_data: u32,
+        address_of_entry_point: u32,
+        base_of_code: u32,
+        image_base: u64,
+        section_alignment: u32,
+        file_alignment: u32,
+        major_operating_system_version: u16,
+        minor_operating_system_version: u16,
+        major_image_version: u16,
+        minor_image_version: u16,
+        major_subsystem_version: u16,
+        minor_subsystem_version: u16,
+        win32_version_value: u32,
+        size_of_image: u32,
+        size_of_headers: u32,
+        check_sum: u32,
+        subsystem: u16,
+        dll_characteristics: u16,
+        size_of_stack_reserve: u64,
+        size_of_stack_commit: u64,
+        size_of_heap_reserve: u64,
+        size_of_heap_commit: u64,
+        loader_flags: u32,
+        number_of_rva_and_sizes: u32,
+    }
+    /// On-disk data directory entry (8 bytes).
+    struct RawDataDirectory {
+        virtual_address: u32,
+        size: u32,
+    }
+    /// On-disk section header (40 bytes).
+    struct RawSectionHeader {
+        name: [u8; 8],
+        virtual_size: u32,
+        virtual_address: u32,
+        size_of_raw_data: u32,
+        pointer_to_raw_data: u32,
+        pointer_to_relocations: u32,
+        pointer_to_linenumbers: u32,
+        number_of_relocations: u16,
+        number_of_linenumbers: u16,
+        characteristics: u32,
+    }
+    /// On-disk `IMAGE_IMPORT_DESCRIPTOR` (20 bytes).
+    struct RawImportDescriptor {
+        original_first_thunk: u32,
+        time_date_stamp: u32,
+        forwarder_chain: u32,
+        name_rva: u32,
+        first_thunk: u32,
+    }
+}
+const _: () = {
+    laid_out(size_of::<RawDosHeader>() == 0x40);
+    laid_out(size_of::<RawCoffHeader>() == 20);
+    laid_out(size_of::<RawOptionalHeader64>() == 112);
+    laid_out(size_of::<RawDataDirectory>() == 8);
+    laid_out(size_of::<RawSectionHeader>() == 40);
+    laid_out(size_of::<RawImportDescriptor>() == 20);
+};
 
 pub const IMAGE_FILE_MACHINE_AMD64: u16 = 0x8664;
 pub const IMAGE_OPTIONAL_HEADER_MAGIC_PE32_PLUS: u16 = 0x020B;
@@ -73,114 +159,82 @@ pub struct PeImageInfo {
 
 /// Parses and extracts PE32+ metadata from raw binary bytes.
 pub fn parse_pe(bytes: &[u8]) -> Result<PeImageInfo, PeParseError> {
-    if bytes.len() < 0x40 {
-        return Err(PeParseError::FileTooSmall(bytes.len()));
-    }
-
     // 1. DOS Header: check e_magic ('MZ' = 0x5A4D)
-    let dos_magic = u16::from_le_bytes([bytes[0], bytes[1]]);
-    if dos_magic != 0x5A4D {
-        return Err(PeParseError::InvalidDosSignature(dos_magic));
+    let raw_dos: RawDosHeader = Cursor::new(bytes)
+        .take()
+        .ok_or(PeParseError::FileTooSmall(bytes.len()))?;
+    if raw_dos.e_magic != 0x5A4D {
+        return Err(PeParseError::InvalidDosSignature(raw_dos.e_magic));
     }
 
-    // e_lfanew at offset 0x3C (60)
-    let e_lfanew = u32::from_le_bytes(bytes[0x3C..0x40].try_into().unwrap()) as usize;
-    if e_lfanew + 4 + 20 > bytes.len() {
-        return Err(PeParseError::InvalidPeOffset(e_lfanew));
+    let e_lfanew = raw_dos.e_lfanew as usize;
+    let mut cursor =
+        Cursor::starting(bytes, e_lfanew).ok_or(PeParseError::InvalidPeOffset(e_lfanew))?;
+
+    // 2. PE Signature & 3. COFF File Header (4 + 20 bytes)
+    let pe_sig: [u8; 4] = cursor
+        .take()
+        .ok_or(PeParseError::InvalidPeOffset(e_lfanew))?;
+    let raw_coff: RawCoffHeader = cursor
+        .take()
+        .ok_or(PeParseError::InvalidPeOffset(e_lfanew))?;
+    if pe_sig != *b"PE\0\0" {
+        return Err(PeParseError::InvalidPeSignature(pe_sig));
     }
 
-    // 2. PE Signature: 'PE\0\0' = [0x50, 0x45, 0x00, 0x00]
-    let pe_sig = &bytes[e_lfanew..e_lfanew + 4];
-    if pe_sig != b"PE\0\0" {
-        return Err(PeParseError::InvalidPeSignature([
-            pe_sig[0], pe_sig[1], pe_sig[2], pe_sig[3],
-        ]));
-    }
-
-    // 3. COFF File Header (20 bytes)
-    let coff_offset = e_lfanew + 4;
-    let machine = u16::from_le_bytes(bytes[coff_offset..coff_offset + 2].try_into().unwrap());
-    let number_of_sections =
-        u16::from_le_bytes(bytes[coff_offset + 2..coff_offset + 4].try_into().unwrap());
-    let size_of_optional_header = u16::from_le_bytes(
-        bytes[coff_offset + 16..coff_offset + 18]
-            .try_into()
-            .unwrap(),
-    ) as usize;
+    let machine = raw_coff.machine;
+    let number_of_sections = raw_coff.number_of_sections;
+    let size_of_optional_header = raw_coff.size_of_optional_header as usize;
 
     if machine != IMAGE_FILE_MACHINE_AMD64 {
         return Err(PeParseError::UnsupportedMachine(machine));
     }
 
     // 4. Optional Header (PE32+)
-    let opt_offset = coff_offset + 20;
-    if opt_offset + size_of_optional_header > bytes.len() || size_of_optional_header < 112 {
-        return Err(PeParseError::FileTooSmall(bytes.len()));
+    let opt_bytes = cursor
+        .bytes(size_of_optional_header)
+        .ok_or(PeParseError::FileTooSmall(bytes.len()))?;
+    let mut opt_cursor = Cursor::new(opt_bytes);
+    let raw_opt: RawOptionalHeader64 = opt_cursor
+        .take()
+        .ok_or(PeParseError::FileTooSmall(bytes.len()))?;
+
+    if raw_opt.magic != IMAGE_OPTIONAL_HEADER_MAGIC_PE32_PLUS {
+        return Err(PeParseError::UnsupportedOptionalHeaderMagic(raw_opt.magic));
     }
 
-    let magic = u16::from_le_bytes(bytes[opt_offset..opt_offset + 2].try_into().unwrap());
-    if magic != IMAGE_OPTIONAL_HEADER_MAGIC_PE32_PLUS {
-        return Err(PeParseError::UnsupportedOptionalHeaderMagic(magic));
-    }
+    let entry_point_rva = raw_opt.address_of_entry_point;
+    let image_base = raw_opt.image_base;
+    let subsystem = raw_opt.subsystem;
 
-    let entry_point_rva =
-        u32::from_le_bytes(bytes[opt_offset + 16..opt_offset + 20].try_into().unwrap());
-    let image_base =
-        u64::from_le_bytes(bytes[opt_offset + 24..opt_offset + 32].try_into().unwrap());
-    let subsystem = u16::from_le_bytes(bytes[opt_offset + 68..opt_offset + 70].try_into().unwrap());
-
-    // Import Directory: DataDirectory[1] at opt_offset + 120 (RVA: 4 bytes, Size: 4 bytes)
-    let import_table_rva = if size_of_optional_header >= 128 {
-        u32::from_le_bytes(
-            bytes[opt_offset + 120..opt_offset + 124]
-                .try_into()
-                .unwrap(),
-        )
-    } else {
-        0
-    };
-    let import_table_size = if size_of_optional_header >= 128 {
-        u32::from_le_bytes(
-            bytes[opt_offset + 124..opt_offset + 128]
-                .try_into()
-                .unwrap(),
-        )
-    } else {
-        0
+    // Import Directory: DataDirectory[1] (skip DataDirectory[0])
+    let _export_dir = opt_cursor.take::<RawDataDirectory>();
+    let import_dir = opt_cursor.take::<RawDataDirectory>();
+    let (import_table_rva, import_table_size) = match import_dir {
+        Some(dir) => (dir.virtual_address, dir.size),
+        None => (0, 0),
     };
 
     // 5. Section Headers (40 bytes each)
-    let section_table_offset = opt_offset + size_of_optional_header;
+    let section_table_offset = e_lfanew + 4 + size_of::<RawCoffHeader>() + size_of_optional_header;
     let mut sections = Vec::with_capacity(number_of_sections as usize);
 
     for i in 0..number_of_sections as usize {
-        let sec_offset = section_table_offset + i * 40;
-        if sec_offset + 40 > bytes.len() {
-            return Err(PeParseError::CorruptSectionTable(sec_offset));
-        }
+        let sec_offset = section_table_offset + i * size_of::<RawSectionHeader>();
+        let raw_sec: RawSectionHeader = cursor
+            .take()
+            .ok_or(PeParseError::CorruptSectionTable(sec_offset))?;
 
-        let name_raw = &bytes[sec_offset..sec_offset + 8];
-        let name_end = name_raw.iter().position(|&b| b == 0).unwrap_or(8);
-        let name = String::from_utf8_lossy(&name_raw[..name_end]).into_owned();
-
-        let virtual_size =
-            u32::from_le_bytes(bytes[sec_offset + 8..sec_offset + 12].try_into().unwrap());
-        let virtual_address =
-            u32::from_le_bytes(bytes[sec_offset + 12..sec_offset + 16].try_into().unwrap());
-        let size_of_raw_data =
-            u32::from_le_bytes(bytes[sec_offset + 16..sec_offset + 20].try_into().unwrap());
-        let pointer_to_raw_data =
-            u32::from_le_bytes(bytes[sec_offset + 20..sec_offset + 24].try_into().unwrap());
-        let characteristics =
-            u32::from_le_bytes(bytes[sec_offset + 36..sec_offset + 40].try_into().unwrap());
+        let name_end = raw_sec.name.iter().position(|&b| b == 0).unwrap_or(8);
+        let name = String::from_utf8_lossy(&raw_sec.name[..name_end]).into_owned();
 
         sections.push(SectionHeader {
             name,
-            virtual_size,
-            virtual_address,
-            size_of_raw_data,
-            pointer_to_raw_data,
-            characteristics,
+            virtual_size: raw_sec.virtual_size,
+            virtual_address: raw_sec.virtual_address,
+            size_of_raw_data: raw_sec.size_of_raw_data,
+            pointer_to_raw_data: raw_sec.pointer_to_raw_data,
+            characteristics: raw_sec.characteristics,
         });
     }
 
@@ -202,81 +256,68 @@ pub fn parse_pe(bytes: &[u8]) -> Result<PeImageInfo, PeParseError> {
     // Helper: read null-terminated ASCII string from RVA
     let read_ascii_string = |rva: u32| -> Result<String, PeParseError> {
         let offset = rva_to_offset(rva)?;
-        let mut end = offset;
-        while end < bytes.len() && bytes[end] != 0 {
-            end += 1;
-        }
-        if end >= bytes.len() {
-            return Err(PeParseError::InvalidString(offset));
-        }
-        Ok(String::from_utf8_lossy(&bytes[offset..end]).into_owned())
+        let cstr = Cursor::starting(bytes, offset)
+            .and_then(|mut c| c.text())
+            .ok_or(PeParseError::InvalidString(offset))?;
+        Ok(String::from_utf8_lossy(cstr.to_bytes()).into_owned())
     };
 
     // 6. Parse Imports
     let mut imports: BTreeMap<String, Vec<String>> = BTreeMap::new();
 
     if import_table_rva != 0 && import_table_size != 0 {
-        let mut desc_offset = rva_to_offset(import_table_rva)?;
-
-        loop {
-            if desc_offset + 20 > bytes.len() {
-                break;
-            }
-
-            let descriptor = &bytes[desc_offset..desc_offset + 20];
-            // An all-zero entry marks the end of the array
-            if descriptor.iter().all(|&b| b == 0) {
-                break;
-            }
-
-            let original_first_thunk = u32::from_le_bytes(descriptor[0..4].try_into().unwrap());
-            let name_rva = u32::from_le_bytes(descriptor[12..16].try_into().unwrap());
-            let first_thunk = u32::from_le_bytes(descriptor[16..20].try_into().unwrap());
-
-            let dll_name = read_ascii_string(name_rva)?;
-            let thunk_rva = if original_first_thunk != 0 {
-                original_first_thunk
-            } else {
-                first_thunk
-            };
-
-            let mut thunk_offset = rva_to_offset(thunk_rva)?;
-            let mut symbols = Vec::new();
-
-            loop {
-                if thunk_offset + 8 > bytes.len() {
-                    break;
-                }
-                let thunk_entry =
-                    u64::from_le_bytes(bytes[thunk_offset..thunk_offset + 8].try_into().unwrap());
-                if thunk_entry == 0 {
+        let desc_offset = rva_to_offset(import_table_rva)?;
+        if let Some(mut desc_cursor) = Cursor::starting(bytes, desc_offset) {
+            while let Some(desc) = desc_cursor.take::<RawImportDescriptor>() {
+                // An all-zero entry marks the end of the array
+                if desc.original_first_thunk == 0
+                    && desc.time_date_stamp == 0
+                    && desc.forwarder_chain == 0
+                    && desc.name_rva == 0
+                    && desc.first_thunk == 0
+                {
                     break;
                 }
 
-                // Bit 63 indicates import by ordinal
-                if (thunk_entry & 0x8000_0000_0000_0000) != 0 {
-                    let ordinal = (thunk_entry & 0xFFFF) as u16;
-                    symbols.push(format!("Ordinal#{ordinal}"));
+                let dll_name = read_ascii_string(desc.name_rva)?;
+                let thunk_rva = if desc.original_first_thunk != 0 {
+                    desc.original_first_thunk
                 } else {
-                    let ibn_rva = (thunk_entry & 0x7FFF_FFFF) as u32;
-                    let ibn_offset = rva_to_offset(ibn_rva)?;
-                    if ibn_offset + 2 < bytes.len() {
-                        // Skip 2-byte Hint, read null-terminated symbol name
-                        let mut name_end = ibn_offset + 2;
-                        while name_end < bytes.len() && bytes[name_end] != 0 {
-                            name_end += 1;
+                    desc.first_thunk
+                };
+
+                let thunk_offset = rva_to_offset(thunk_rva)?;
+                let mut symbols = Vec::new();
+
+                if let Some(mut thunk_cursor) = Cursor::starting(bytes, thunk_offset) {
+                    while let Some(thunk_entry) = thunk_cursor.take::<u64>() {
+                        if thunk_entry == 0 {
+                            break;
                         }
-                        let sym_name =
-                            String::from_utf8_lossy(&bytes[ibn_offset + 2..name_end]).into_owned();
-                        symbols.push(sym_name);
+
+                        // Bit 63 indicates import by ordinal
+                        if (thunk_entry & 0x8000_0000_0000_0000) != 0 {
+                            let ordinal = (thunk_entry & 0xFFFF) as u16;
+                            symbols.push(format!("Ordinal#{ordinal}"));
+                        } else {
+                            let ibn_rva = (thunk_entry & 0x7FFF_FFFF) as u32;
+                            let ibn_offset = rva_to_offset(ibn_rva)?;
+                            if let Some(mut ibn_cursor) = Cursor::starting(bytes, ibn_offset) {
+                                // Skip 2-byte Hint, read null-terminated symbol name
+                                if ibn_cursor.take::<u16>().is_some() {
+                                    if let Some(cstr) = ibn_cursor.text() {
+                                        let sym_name =
+                                            String::from_utf8_lossy(cstr.to_bytes()).into_owned();
+                                        symbols.push(sym_name);
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
 
-                thunk_offset += 8;
+                imports.insert(dll_name.to_lowercase(), symbols);
             }
-
-            imports.insert(dll_name.to_lowercase(), symbols);
-            desc_offset += 20;
         }
     }
 

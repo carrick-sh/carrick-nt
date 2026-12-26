@@ -203,6 +203,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "carrick-pe-loader",
+ "carrick-wire",
  "clap",
  "serde",
  "serde_json",
@@ -474,6 +475,7 @@ name = "carrick-pe-loader"
 version = "0.1.0"
 dependencies = [
  "carrick-nt-abi",
+ "carrick-wire",
  "proptest",
 ]
 

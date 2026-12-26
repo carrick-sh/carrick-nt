@@ -9,6 +9,7 @@ use alloc::vec::Vec;
 use carrick_nt_abi::{
     GuestVa, NtHandle, OurParameters, Peb, RtlUserProcessParameters, Teb, UnicodeString,
 };
+use carrick_wire::bytes_of;
 
 /// How much room a thread's block has. Microsoft's page for `TEB` names fields up to 0x1788.
 pub const TEB_SIZE: usize = 0x1800;
@@ -29,7 +30,7 @@ pub fn encode_command_line(cmd_line: &str) -> (u16, u16, Vec<u8>) {
 
     let mut bytes = Vec::with_capacity(utf16.len() * 2);
     for u in &utf16 {
-        bytes.extend_from_slice(&u.to_le_bytes());
+        bytes.extend_from_slice(bytes_of(u));
     }
     (length_bytes, max_length_bytes, bytes)
 }
@@ -61,8 +62,8 @@ pub fn encode_environment_block<K: AsRef<str>, V: AsRef<str>>(vars: &[(K, V)]) -
     }
 
     let mut bytes = Vec::with_capacity(utf16_units.len() * 2);
-    for u in utf16_units {
-        bytes.extend_from_slice(&u.to_le_bytes());
+    for u in &utf16_units {
+        bytes.extend_from_slice(bytes_of(u));
     }
     bytes
 }
