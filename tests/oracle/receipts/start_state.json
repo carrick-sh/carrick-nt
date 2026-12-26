@@ -1,0 +1,26 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "start_state",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "c8bc72bec38a3939c8e22387b976ebf62c29aba3234060f9affa814ea5213206",
+    "binary_hash_sha256": "7efd8b37d30fcd99f7be5ea9614bcc8b205420fb252458bff240a79afae7e0de",
+    "captured_at_utc": "2026-12-26T19:40:18Z"
+  },
+  "execution": {
+    "command": [
+      "start_state.exe"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "rsp modulo 16: 00000008\r\ndirection flag: 00000000\r\nx87 control word: 0000027f\r\nmxcsr: 00001f80\r\ngs:30 is where gs begins: 00000001\r\n",
+    "stdout_base64": "cnNwIG1vZHVsbyAxNjogMDAwMDAwMDgNCmRpcmVjdGlvbiBmbGFnOiAwMDAwMDAwMA0KeDg3IGNvbnRyb2wgd29yZDogMDAwMDAyN2YNCm14Y3NyOiAwMDAwMWY4MA0KZ3M6MzAgaXMgd2hlcmUgZ3MgYmVnaW5zOiAwMDAwMDAwMQ0K",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

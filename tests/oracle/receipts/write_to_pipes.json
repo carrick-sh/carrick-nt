@@ -1,0 +1,26 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "write_to_pipes",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "1f14cbaed8a94e97481f75c970374aa5aacc30dc30ede2d5074f264d56c29edb",
+    "binary_hash_sha256": "879d642797324ea79825bf47d2087c76fc8c4fcc7bfd11b1dedf1492efe01d0c",
+    "captured_at_utc": "2026-12-26T19:42:39Z"
+  },
+  "execution": {
+    "command": [
+      "write_to_pipes.exe"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "a pipe: 00000000, block 00000000 00000009\r\nnothing: 00000000, block 00000000 00000000\r\nno such buffer: c0000005, block aaaaaaaa aaaaaaaa\r\nthe end for reading: c0000022, block aaaaaaaa aaaaaaaa\r\nthe end for reading, and no such buffer: c0000022, block aaaaaaaa aaaaaaaa\r\nnobody reads: c00000b1, block aaaaaaaa aaaaaaaa\r\nnobody reads, and nothing: c00000b1, block aaaaaaaa aaaaaaaa\r\nnobody reads, and no such buffer: c00000b1, block aaaaaaaa aaaaaaaa\r\nWriteFile when nobody reads: 00000000, error 000000e8, written 00000000\r\na closed handle: c0000008, block aaaaaaaa aaaaaaaa\r\n",
+    "stdout_base64": "YSBwaXBlOiAwMDAwMDAwMCwgYmxvY2sgMDAwMDAwMDAgMDAwMDAwMDkNCm5vdGhpbmc6IDAwMDAwMDAwLCBibG9jayAwMDAwMDAwMCAwMDAwMDAwMA0Kbm8gc3VjaCBidWZmZXI6IGMwMDAwMDA1LCBibG9jayBhYWFhYWFhYSBhYWFhYWFhYQ0KdGhlIGVuZCBmb3IgcmVhZGluZzogYzAwMDAwMjIsIGJsb2NrIGFhYWFhYWFhIGFhYWFhYWFhDQp0aGUgZW5kIGZvciByZWFkaW5nLCBhbmQgbm8gc3VjaCBidWZmZXI6IGMwMDAwMDIyLCBibG9jayBhYWFhYWFhYSBhYWFhYWFhYQ0Kbm9ib2R5IHJlYWRzOiBjMDAwMDBiMSwgYmxvY2sgYWFhYWFhYWEgYWFhYWFhYWENCm5vYm9keSByZWFkcywgYW5kIG5vdGhpbmc6IGMwMDAwMGIxLCBibG9jayBhYWFhYWFhYSBhYWFhYWFhYQ0Kbm9ib2R5IHJlYWRzLCBhbmQgbm8gc3VjaCBidWZmZXI6IGMwMDAwMGIxLCBibG9jayBhYWFhYWFhYSBhYWFhYWFhYQ0KV3JpdGVGaWxlIHdoZW4gbm9ib2R5IHJlYWRzOiAwMDAwMDAwMCwgZXJyb3IgMDAwMDAwZTgsIHdyaXR0ZW4gMDAwMDAwMDANCmEgY2xvc2VkIGhhbmRsZTogYzAwMDAwMDgsIGJsb2NrIGFhYWFhYWFhIGFhYWFhYWFhDQo=",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}
