@@ -9,77 +9,12 @@
 use carrick_conformance_nt::census::{
     build_census_report, generate_markdown_report, parse_api_set_name, scan_binary_bytes,
 };
+use carrick_conformance_nt::programs::HELLO_CONSOLE;
 use carrick_pe_loader::headers::{
     PeHeaders, IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT, IMAGE_SCN_CNT_INITIALIZED_DATA,
     IMAGE_SCN_MEM_READ,
 };
 use carrick_pe_loader::imports::parse_all_imports;
-use std::fs;
-use std::path::{Path, PathBuf};
-use std::process::Command;
-use std::sync::Mutex;
-
-static BUILD_LOCK: Mutex<()> = Mutex::new(());
-
-fn get_workspace_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .to_path_buf()
-}
-
-fn get_or_build_hello_console() -> Vec<u8> {
-    let _guard = BUILD_LOCK.lock().unwrap();
-    let ws = get_workspace_root();
-    let candidate = ws.join("tests/oracle/fixtures/hello_console.exe");
-    if let Ok(b) = fs::read(&candidate) {
-        return b;
-    }
-
-    let fixture_paths = [
-        ws.join("crates/carrick-conformance-nt/fixtures/hello_console.exe"),
-        ws.join("crates/carrick-conformance-nt/fixtures/hello_console/target/x86_64-pc-windows-msvc/release/hello_console.exe"),
-        ws.join("target/x86_64-pc-windows-msvc/release/hello_console.exe"),
-    ];
-
-    for p in &fixture_paths {
-        if let Ok(b) = fs::read(p) {
-            let _ = fs::create_dir_all(candidate.parent().unwrap());
-            let _ = fs::write(&candidate, &b);
-            return b;
-        }
-    }
-
-    // Build via cargo
-    let manifest = ws.join("crates/carrick-conformance-nt/fixtures/hello_console/Cargo.toml");
-    let rustflags = "-C panic=abort -C linker=lld -C link-args=/nodefaultlib -C link-args=/entry:mainCRTStartup -C link-args=/subsystem:console";
-
-    let status = Command::new("cargo")
-        .current_dir(&ws)
-        .arg("build")
-        .arg("--manifest-path")
-        .arg(&manifest)
-        .arg("--target")
-        .arg("x86_64-pc-windows-msvc")
-        .arg("--release")
-        .env("RUSTFLAGS", rustflags)
-        .status()
-        .expect("failed to spawn cargo build for hello_console");
-
-    assert!(status.success(), "cargo build for hello_console failed");
-
-    for p in &fixture_paths {
-        if let Ok(b) = fs::read(p) {
-            let _ = fs::create_dir_all(candidate.parent().unwrap());
-            let _ = fs::write(&candidate, &b);
-            return b;
-        }
-    }
-
-    panic!("Could not find built hello_console.exe");
-}
 
 /// Constructs a valid PE binary with a synthetic .didat (delay-load) section.
 fn create_synthetic_pe_with_delay_imports(base_bytes: &[u8]) -> Vec<u8> {
@@ -223,7 +158,7 @@ fn test_api_set_parsing_and_resolution() {
 
 #[test]
 fn test_census_on_hello_fixture() {
-    let bytes = get_or_build_hello_console();
+    let bytes = HELLO_CONSOLE.read();
 
     let census = scan_binary_bytes(
         &bytes,
@@ -260,7 +195,7 @@ fn test_census_on_hello_fixture() {
 
 #[test]
 fn test_census_on_synthetic_pe_with_delay_load_imports() {
-    let base_bytes = get_or_build_hello_console();
+    let base_bytes = HELLO_CONSOLE.read();
     let synthetic_pe = create_synthetic_pe_with_delay_imports(&base_bytes);
 
     // 1. Verify low-level PE headers detect delay-load data directory

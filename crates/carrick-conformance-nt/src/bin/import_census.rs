@@ -19,7 +19,7 @@ struct Args {
     cleanroom_dir: PathBuf,
 
     /// Directory containing public Windows console tools (for black-box metadata reading only)
-    #[arg(long, default_value = "/home/carrick/nt-census-inputs/system32")]
+    #[arg(long)]
     system32_dir: PathBuf,
 
     /// Path to output JSON report
@@ -77,7 +77,7 @@ fn main() -> ExitCode {
     }
 
     // Also include hello_console if it exists
-    let hello_console = Path::new("tests/oracle/fixtures/hello_console.exe");
+    let hello_console = Path::new("programs/hello_console.exe");
     if hello_console.exists()
         && !scanned_programs
             .iter()

@@ -1,0 +1,9 @@
+//! What can go wrong in this crate, and who notices.
+carrick_wire::mistakes! {
+    /// The stack pointer is a multiple of 16 at the first instruction, as at the first of a Linux program.
+    TheStackIsStraight => ["carrick-nt layout::tests::it_begins_as_if_it_were_called" says "the stack isn't as after a call"];
+    /// Whatever a program can write, it can run.
+    DataMayRun => ["carrick-nt layout::tests::only_code_may_run" says "may run, and has no code"];
+    /// Nobody hears that a library doesn't have what the program wants.
+    AMissingImportPasses => ["carrick-nt layout::tests::a_missing_import_is_named" says "it has been laid out"];
+}

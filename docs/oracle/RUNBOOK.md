@@ -17,7 +17,7 @@ Per `AGENTS.md`:
 
 ## 2. Oracle Host & Container Configuration
 
-- **Oracle Host:** Willow VM 106 running **Windows Server 2025 Datacenter** (`build: 10.0.26100.x`).
+- **Oracle Host:** Windows oracle VM running **Windows Server 2025 Datacenter** (`build: 10.0.26100.x`).
 - **Access Protocol:** OpenSSH server running on Windows Server 2025, authenticated via SSH key as `administrator`.
   > **Note:** Never store SSH keys, passwords, or credentials in files or git commits. Use standard SSH agent or director-managed keys.
 - **Pinned Container Image:**
@@ -32,19 +32,16 @@ Per `AGENTS.md`:
 
 ---
 
-## 3. Preparation: Build & Verify Fixtures (on Linux / Worker)
+## 3. Preparation: The Programs
 
-Before initiating capture, ensure the clean-room test binary is compiled and verified:
+The programs are kept in `programs/`, and what is recorded is always one of those files. After a change to a source,
+make them again:
 
 ```bash
-# Compile clean-room x86_64 console PE fixture
-cargo xtask build-fixtures
-
-# Verify PE headers (AMD64, CUI subsystem, KERNEL32 imports only)
-cargo xtask verify-pe
+cargo xtask programs
 ```
 
-Artifact staged at: `tests/oracle/fixtures/hello_console.exe`.
+`cargo test -p carrick-conformance-nt --test programs` says whether they are what their sources make.
 
 ---
 
@@ -58,13 +55,43 @@ Verify commands and plans without making network connections:
 cargo run -p carrick-conformance-nt --bin carrick-oracle-capture -- --dry-run
 ```
 
-### 4.2 Live Capture Run
+### 4.2 What is waiting for real Windows
+
+None of the kept files has run on real Windows. The two recordings that are here are of older builds of `hello_console` and
+`echo_cmdline_env`. All of them can go in one session:
+
+```bash
+capture() {
+  name=$1; shift
+  cargo run -p carrick-conformance-nt --bin carrick-oracle-capture -- \
+    --host administrator@<oracle-vm-host-or-ip> --timeout 30 \
+    --binary programs/$name.exe \
+    --source crates/carrick-conformance-nt/fixtures/$name/src/main.rs \
+    --output tests/oracle/receipts/$name.json "$@"
+}
+for name in hello_console start_state wide_exit returns faults write_edges write_to_pipes; do capture $name; done
+capture echo_cmdline_env --app-args "arg1 arg2" --env CARRICK_TEST=differential_witness
+```
+
+| Program | What it asks |
+|---|---|
+| `start_state` | the registers at the entry point |
+| `wide_exit` | whether all 32 bits of an exit code arrive, and with which sign |
+| `returns` | whether a process ends with what its entry point returns |
+| `faults` | the exit code after a fault that nobody handles, and whether anything goes to the error output |
+| `write_edges` | what `NtWriteFile` answers if something is wrong, in which order it looks, and when it writes the status block |
+| `write_to_pipes` | the same for a pipe that nobody reads, and for the end that is only for reading. Our own libraries can't run this one |
+
+After that, take the `#[ignore]` away in `crates/carrick-nt/tests/windows.rs` and at `the_recorded_program_is_the_one_we_keep`. If a
+test fails then, Windows is right, and what our kernel does was a guess.
+
+### 4.3 Live Capture Run
 Execute against the Windows oracle VM:
 ```bash
 cargo run -p carrick-conformance-nt --bin carrick-oracle-capture -- \
   --host administrator@<oracle-vm-host-or-ip> \
-  --binary tests/oracle/fixtures/hello_console.exe \
-  --source tests/oracle/fixtures/hello_console.rs \
+  --binary programs/hello_console.exe \
+  --source crates/carrick-conformance-nt/fixtures/hello_console/src/main.rs \
   --output tests/oracle/receipts/hello_console.json \
   --timeout 30
 ```
@@ -92,7 +119,7 @@ If running without the Rust CLI harness, the director can run the underlying ste
 ssh administrator@<oracle-vm> "powershell -Command New-Item -ItemType Directory -Path C:\carrick-oracle -Force"
 
 # 2. Copy binary and runner script
-scp tests/oracle/fixtures/hello_console.exe scripts/oracle_runner.ps1 administrator@<oracle-vm>:C:\carrick-oracle\
+scp programs/hello_console.exe scripts/oracle_runner.ps1 administrator@<oracle-vm>:C:\carrick-oracle\
 
 # 3. Run capture script over SSH
 ssh administrator@<oracle-vm> "powershell -NoProfile -ExecutionPolicy Bypass -File C:\carrick-oracle\oracle_runner.ps1 -ExePath C:\carrick-oracle\hello_console.exe -TimeoutSeconds 30" > tests/oracle/receipts/hello_console.json

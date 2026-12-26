@@ -1,0 +1,21 @@
+[package]
+name = "carrick-nt-mistakes"
+description = "Plants every mistake that our crates list, and wants their tests to notice"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "carrick-nt-mistakes"
+test = false
+
+[target.'cfg(carrick_planted)'.dependencies]
+carrick-guest-nt.workspace = true
+carrick-kernel-both.workspace = true
+carrick-ladder.workspace = true
+carrick-nt.workspace = true
+carrick-nt-payload.workspace = true

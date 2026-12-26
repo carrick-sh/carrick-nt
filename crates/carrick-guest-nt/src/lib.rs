@@ -1,0 +1,21 @@
+//! NT, as a personality of carrick's kernel, as far as a trial goes: **a program can write and end, and nothing else.**
+//!
+//! The calls are ours. Programs for Windows call functions of `ntdll`, and only our own `ntdll` makes a call here, with the numbers
+//! of [`carrick_nt_abi::NtServiceId`]. What Microsoft's makes, no public page says.
+//!
+//! [`NtRegs`] says where a CPU keeps a call. `door` has the calls, `load` gets a program into its space, and [`Nt`] is what the kernel
+//! knows of all this.
+#![no_std]
+#![forbid(unsafe_code)]
+#![warn(unreachable_pub)]
+#![deny(clippy::todo)]
+
+mod door;
+mod load;
+#[cfg(carrick_planted)]
+pub mod mistakes;
+mod nt;
+mod regs;
+
+pub use nt::{NT, Nt};
+pub use regs::{Call, NtRegs};

@@ -1,0 +1,12 @@
+# The version is that of carrick, commit 39f2b5b040. Our kernel file has to be built by the same compiler.
+[toolchain]
+channel = "1.96.0"
+# `llvm-tools` has the `llvm-readobj` that a test compares our PE reader with.
+components = ["rustfmt", "clippy", "llvm-tools"]
+targets = [
+    "x86_64-unknown-linux-gnu",
+    # The kernel.
+    "x86_64-unknown-none",
+    # Our programs for Windows. Nothing of Microsoft's is needed for them: the linker is Rust's own.
+    "x86_64-pc-windows-msvc",
+]

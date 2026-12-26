@@ -7,3 +7,9 @@ authors = ["Timothy J Fontaine <tjfontaine@atxconsulting.com>"]
 license = "MIT OR Apache-2.0"
 
 [dependencies]
+
+# `clippy.toml` has the rules for code that runs in the kernel, and nothing of this does.
+[lints.clippy]
+disallowed_macros = "allow"
+disallowed_methods = "allow"
+disallowed_types = "allow"

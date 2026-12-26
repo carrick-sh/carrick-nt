@@ -1,0 +1,236 @@
+//! Programs of a few instructions, without a file, and one of them that makes the calls it is told.
+#![allow(dead_code, reason = "each file with tests uses some of it")]
+use carrick::{End, How, LaunchSpec, Machine, Output, Running, Stdio};
+use carrick_arch::{PAGE, Pages, Rights, UserVa, VaRange};
+use carrick_nt::NT;
+use carrick_nt_payload::{Image, Part, Start};
+use carrick_wire::{Cursor, bytes_of};
+use std::io::{PipeReader, Read};
+
+/// Where a program of ours has its code, its data and its stack. Each is far from the others.
+pub const CODE: u64 = 0x1_0000;
+pub const DATA: u64 = 0x1000_0000;
+const STACK: u64 = 0x2_0000;
+/// The first of [`DATA`] says what to do, and the second is all zero as it begins.
+pub const ROOM: u64 = DATA + PAGE as u64;
+pub const DATA_PAGES: usize = 128;
+
+pub fn place(at: u64) -> UserVa {
+    UserVa::new(at).expect("in a program's half")
+}
+fn pages(at: u64, pages: usize) -> VaRange {
+    VaRange {
+        start: place(at),
+        pages: Pages(pages),
+    }
+}
+const WRITE: Rights = Rights {
+    write: true,
+    execute: false,
+};
+/// A program with this code. It begins with `entry` as its argument, and its thread's block is at `thread`, which is a page of its
+/// own that says where it is.
+pub fn program(code: &[u8], entry: u64, thread: u64, data: &[u8]) -> LaunchSpec {
+    program_of(code, entry, thread, data, DATA_PAGES)
+}
+/// The same, with so many pages at [`DATA`]. What isn't in `data` costs nothing until somebody touches it.
+pub fn program_of(
+    code: &[u8],
+    entry: u64,
+    thread: u64,
+    data: &[u8],
+    data_pages: usize,
+) -> LaunchSpec {
+    let block = [0u64, 0, 0, 0, 0, 0, thread];
+    let part = |pages, bytes| Part {
+        pages,
+        rights: Some(WRITE),
+        bytes,
+    };
+    let mut parts = [
+        Part {
+            rights: Some(Rights {
+                write: false,
+                execute: true,
+            }),
+            ..part(pages(CODE, 1), code)
+        },
+        part(pages(DATA, data_pages), data),
+        part(pages(STACK, 16), &[]),
+        part(pages(thread, 1), bytes_of(&block)),
+    ];
+    parts.sort_by_key(|part| part.pages.start);
+    let start = Start {
+        pc: place(CODE),
+        sp: place(STACK + 16 * PAGE as u64 - 40),
+        entry: place(entry),
+        thread: place(thread),
+    };
+    let mut bytes = vec![0; Image::len(&parts).expect("a length")];
+    Image::write(start, &parts, &mut bytes).expect("an image");
+    LaunchSpec::new(NT, bytes)
+}
+pub const THREAD: u64 = 0x4_0000;
+
+/// The instructions between two labels of an assembler text. They run wherever they lie.
+#[macro_export]
+macro_rules! code {
+    ($name:ident, $($line:literal),+ $(,)?) => {
+        ::std::arch::global_asm!(
+            concat!(".globl ", stringify!($name), "_begins\n", stringify!($name), "_begins:"),
+            $($line,)+
+            concat!(".globl ", stringify!($name), "_ends\n", stringify!($name), "_ends:"),
+        );
+        pub fn $name() -> &'static [u8] {
+            unsafe extern "C" {
+                #[link_name = concat!(stringify!($name), "_begins")]
+                static BEGINS: u8;
+                #[link_name = concat!(stringify!($name), "_ends")]
+                static ENDS: u8;
+            }
+            let (begins, ends) = (&raw const BEGINS, &raw const ENDS);
+            // SAFETY: both labels are in the text above, one behind the other.
+            #[expect(clippy::disallowed_methods, reason = "the assembler's bytes have no other type")]
+            unsafe { std::slice::from_raw_parts(begins, ends.offset_from_unsigned(begins)) }
+        }
+    };
+}
+
+/// A call as the program makes it: all 64 bits of each register, and the five arguments on the stack.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Asks {
+    pub number: u64,
+    pub first: [u64; 4],
+    pub more: [u64; 5],
+}
+impl Asks {
+    /// `NtWriteFile` with nothing special in it. The status block is at `block`.
+    pub fn write(handle: u64, buffer: u64, len: u64, block: u64) -> Asks {
+        Asks {
+            number: 2,
+            first: [handle, 0, 0, 0],
+            more: [block, buffer, len, 0, 0],
+        }
+    }
+}
+/// What the program found: what each call left in RAX, and then all of the page at [`ROOM`] behind that.
+pub struct Found {
+    pub answers: Vec<u64>,
+    pub room: Vec<u8>,
+    pub end: End,
+    pub stdout: Vec<u8>,
+}
+impl Found {
+    /// A status block, by where it was. `None` if nobody wrote to it.
+    pub fn block(&self, at: u64) -> [u64; 2] {
+        [0, 8].map(|n| {
+            let at = usize::try_from(at - ROOM).expect("a place in the room") + n;
+            word(&self.room[at..])
+        })
+    }
+}
+/// The first 8 bytes of these, as the program had them in a register.
+pub fn word(from: &[u8]) -> u64 {
+    Cursor::new(from).take().expect("8 bytes")
+}
+/// The answers are in the first half of [`ROOM`].
+const HALF: u64 = 2048;
+pub const BLOCKS: u64 = ROOM + HALF;
+
+// It makes one call after the other, and notes what each leaves in RAX. Then it writes a page to its error output: the answers, and
+// whatever the calls have left behind them. It ends with 77.
+code!(
+    makes_calls,
+    "mov rbx, rcx",
+    "mov r12, [rbx]",
+    "lea r13, [rbx + 8]",
+    "lea r14, [rbx + 0x1000]",
+    "sub rsp, 0x68",
+    "2: test r12, r12",
+    "jz 3f",
+    "mov rax, [r13 + 40]",
+    "mov [rsp + 0x28], rax",
+    "mov rax, [r13 + 48]",
+    "mov [rsp + 0x30], rax",
+    "mov rax, [r13 + 56]",
+    "mov [rsp + 0x38], rax",
+    "mov rax, [r13 + 64]",
+    "mov [rsp + 0x40], rax",
+    "mov rax, [r13 + 72]",
+    "mov [rsp + 0x48], rax",
+    "mov r10, [r13 + 8]",
+    "mov rdx, [r13 + 16]",
+    "mov r8, [r13 + 24]",
+    "mov r9, [r13 + 32]",
+    "mov rax, [r13]",
+    "syscall",
+    "mov [r14], rax",
+    "add r14, 8",
+    "add r13, 80",
+    "dec r12",
+    "jmp 2b",
+    "3: lea rax, [rsp + 0x50]",
+    "mov [rsp + 0x28], rax",
+    "lea rax, [rbx + 0x1000]",
+    "mov [rsp + 0x30], rax",
+    "mov qword ptr [rsp + 0x38], 0x1000",
+    "mov qword ptr [rsp + 0x40], 0",
+    "mov qword ptr [rsp + 0x48], 0",
+    "mov r10d, 12",
+    "xor edx, edx",
+    "xor r8d, r8d",
+    "xor r9d, r9d",
+    "mov eax, 2",
+    "syscall",
+    "mov r10, -1",
+    "mov edx, 77",
+    "mov eax, 1",
+    "syscall",
+    "ud2",
+);
+pub fn calls(all: &[Asks]) -> LaunchSpec {
+    let mut data = vec![all.len() as u64];
+    for one in all {
+        data.push(one.number);
+        data.extend(one.first);
+        data.extend(one.more)
+    }
+    let data: Vec<_> = data.iter().flat_map(bytes_of).copied().collect();
+    assert!(data.len() <= PAGE && all.len() as u64 * 8 <= HALF);
+    program(makes_calls(), DATA, THREAD, &data)
+}
+pub fn found(all: &[Asks], output: Output) -> Found {
+    let page = output.stderr.bytes;
+    assert_eq!(
+        page.len(),
+        PAGE,
+        "it hasn't said what it found: {:?}",
+        output.end
+    );
+    let answers = page.chunks(8).take(all.len()).map(word);
+    Found {
+        answers: answers.collect(),
+        end: output.end,
+        stdout: output.stdout.bytes,
+        room: page,
+    }
+}
+/// How a program ends that has made all of its [`calls`].
+pub const DONE: End = End {
+    how: How::Exited,
+    code: 77,
+};
+/// A program in the middle of a write that is longer than what fits. Nobody reads it, so it is there until somebody does, or lets go of
+/// the pipe. Then it's [`DONE`], after so many more bytes.
+pub fn waits_for_a_reader(machine: &Machine) -> (Running, PipeReader) {
+    let all = [Asks::write(8, DATA, UNREAD as u64 + 1, BLOCKS)];
+    let what = LaunchSpec {
+        stdout: Stdio::Piped,
+        ..calls(&all)
+    };
+    let mut running = machine.run(what).expect("it starts");
+    let mut its = running.take_stdout().expect("its output");
+    its.read_exact(&mut [0]).expect("it has begun");
+    (running, its)
+}
+pub const UNREAD: usize = DATA_PAGES * PAGE - 1;

@@ -1,4 +1,4 @@
-//! Clean-room x86_64 Windows console "hello" test binary.
+//! Clean-room x86_64 Windows console "hello" test binary fixture.
 //!
 //! Conforms strictly to AGENTS.md clean-room rules:
 //! - Freestanding Rust (`#![no_std]`, `#![no_main]`).

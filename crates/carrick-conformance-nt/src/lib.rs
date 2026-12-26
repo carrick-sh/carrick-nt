@@ -10,6 +10,7 @@ pub mod census;
 pub mod comparator;
 pub mod harness;
 pub mod pe;
+pub mod programs;
 pub mod receipt;
 
 pub use census::{

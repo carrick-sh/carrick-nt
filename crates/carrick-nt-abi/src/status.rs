@@ -31,6 +31,9 @@ impl NtStatus {
     /// STATUS_ACCESS_VIOLATION (0xC0000005): The instruction at 0x%p referenced memory at 0x%p. The memory could not be %s.
     pub const STATUS_ACCESS_VIOLATION: Self = Self(0xC000_0005);
 
+    /// STATUS_IN_PAGE_ERROR (0xC0000006): The required data was not placed into memory because of an I/O error.
+    pub const STATUS_IN_PAGE_ERROR: Self = Self(0xC000_0006);
+
     /// STATUS_INVALID_HANDLE (0xC0000008): An invalid handle was specified.
     pub const STATUS_INVALID_HANDLE: Self = Self(0xC000_0008);
 
@@ -39,6 +42,9 @@ impl NtStatus {
 
     /// STATUS_END_OF_FILE (0xC0000011): The end-of-file marker was reached.
     pub const STATUS_END_OF_FILE: Self = Self(0xC000_0011);
+
+    /// STATUS_ILLEGAL_INSTRUCTION (0xC000001D): An attempt was made to execute an illegal instruction.
+    pub const STATUS_ILLEGAL_INSTRUCTION: Self = Self(0xC000_001D);
 
     /// STATUS_ACCESS_DENIED (0xC0000022): Access is denied.
     pub const STATUS_ACCESS_DENIED: Self = Self(0xC000_0022);
@@ -51,6 +57,27 @@ impl NtStatus {
 
     /// STATUS_OBJECT_NAME_NOT_FOUND (0xC0000034): The object name does not exist.
     pub const STATUS_OBJECT_NAME_NOT_FOUND: Self = Self(0xC000_0034);
+
+    /// STATUS_FLOAT_INVALID_OPERATION (0xC0000090): Floating-point invalid operation.
+    pub const STATUS_FLOAT_INVALID_OPERATION: Self = Self(0xC000_0090);
+
+    /// STATUS_INTEGER_DIVIDE_BY_ZERO (0xC0000094): Integer division by zero.
+    pub const STATUS_INTEGER_DIVIDE_BY_ZERO: Self = Self(0xC000_0094);
+
+    /// STATUS_PIPE_CLOSING (0xC00000B1): The specified named pipe is in the closing state.
+    pub const STATUS_PIPE_CLOSING: Self = Self(0xC000_00B1);
+
+    /// STATUS_PIPE_BROKEN (0xC000014B): The pipe operation has failed because the other end of the pipe has been closed.
+    pub const STATUS_PIPE_BROKEN: Self = Self(0xC000_014B);
+
+    /// STATUS_DATATYPE_MISALIGNMENT (0x80000002): A data type misalignment was detected in a load or store instruction.
+    pub const STATUS_DATATYPE_MISALIGNMENT: Self = Self(0x8000_0002);
+
+    /// STATUS_BREAKPOINT (0x80000003): A breakpoint has been reached.
+    pub const STATUS_BREAKPOINT: Self = Self(0x8000_0003);
+
+    /// STATUS_SINGLE_STEP (0x80000004): A single step or trace operation has just been completed.
+    pub const STATUS_SINGLE_STEP: Self = Self(0x8000_0004);
 
     /// Creates an `NtStatus` from a raw `u32`.
     #[inline]

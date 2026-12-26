@@ -16,16 +16,12 @@ use std::process::ExitCode;
     about = "Captures oracle observations from Windows containers over SSH"
 )]
 struct Args {
-    /// Remote Windows oracle SSH host (e.g. administrator@192.168.1.106 or oracle-vm)
+    /// Remote Windows oracle SSH host (e.g. administrator@oracle-vm)
     #[arg(short = 'H', long, default_value = "administrator@oracle-vm-106")]
     host: String,
 
     /// Path to the compiled PE executable to test
-    #[arg(
-        short = 'b',
-        long,
-        default_value = "tests/oracle/fixtures/hello_console.exe"
-    )]
+    #[arg(short = 'b', long, default_value = "programs/hello_console.exe")]
     binary: PathBuf,
 
     /// Optional path to test program source code (to capture source SHA-256)

@@ -31276,7 +31276,7 @@
     },
     "certutil.exe": {
       "name": "certutil.exe",
-      "path": "/home/carrick/nt-census-inputs/system32/certutil.exe",
+      "path": "system32/certutil.exe",
       "category": "system32_console",
       "total_imports": 831,
       "imports_by_module": {
@@ -37239,7 +37239,7 @@
     },
     "cmd.exe": {
       "name": "cmd.exe",
-      "path": "/home/carrick/nt-census-inputs/system32/cmd.exe",
+      "path": "system32/cmd.exe",
       "category": "system32_console",
       "total_imports": 304,
       "imports_by_module": {
@@ -41157,7 +41157,7 @@
     },
     "fc.exe": {
       "name": "fc.exe",
-      "path": "/home/carrick/nt-census-inputs/system32/fc.exe",
+      "path": "system32/fc.exe",
       "category": "system32_console",
       "total_imports": 112,
       "imports_by_module": {
@@ -41957,7 +41957,7 @@
     },
     "find.exe": {
       "name": "find.exe",
-      "path": "/home/carrick/nt-census-inputs/system32/find.exe",
+      "path": "system32/find.exe",
       "category": "system32_console",
       "total_imports": 79,
       "imports_by_module": {
@@ -42526,7 +42526,7 @@
     },
     "findstr.exe": {
       "name": "findstr.exe",
-      "path": "/home/carrick/nt-census-inputs/system32/findstr.exe",
+      "path": "system32/findstr.exe",
       "category": "system32_console",
       "total_imports": 102,
       "imports_by_module": {
@@ -43597,7 +43597,7 @@
     },
     "hostname.exe": {
       "name": "hostname.exe",
-      "path": "/home/carrick/nt-census-inputs/system32/hostname.exe",
+      "path": "system32/hostname.exe",
       "category": "system32_console",
       "total_imports": 52,
       "imports_by_module": {
@@ -44147,7 +44147,7 @@
     },
     "ipconfig.exe": {
       "name": "ipconfig.exe",
-      "path": "/home/carrick/nt-census-inputs/system32/ipconfig.exe",
+      "path": "system32/ipconfig.exe",
       "category": "system32_console",
       "total_imports": 111,
       "imports_by_module": {
@@ -45248,7 +45248,7 @@
     },
     "more.com": {
       "name": "more.com",
-      "path": "/home/carrick/nt-census-inputs/system32/more.com",
+      "path": "system32/more.com",
       "category": "system32_console",
       "total_imports": 128,
       "imports_by_module": {
@@ -46326,7 +46326,7 @@
     },
     "robocopy.exe": {
       "name": "robocopy.exe",
-      "path": "/home/carrick/nt-census-inputs/system32/robocopy.exe",
+      "path": "system32/robocopy.exe",
       "category": "system32_console",
       "total_imports": 234,
       "imports_by_module": {
@@ -56323,7 +56323,7 @@
     },
     "sort.exe": {
       "name": "sort.exe",
-      "path": "/home/carrick/nt-census-inputs/system32/sort.exe",
+      "path": "system32/sort.exe",
       "category": "system32_console",
       "total_imports": 79,
       "imports_by_module": {
@@ -56892,7 +56892,7 @@
     },
     "tasklist.exe": {
       "name": "tasklist.exe",
-      "path": "/home/carrick/nt-census-inputs/system32/tasklist.exe",
+      "path": "system32/tasklist.exe",
       "category": "system32_console",
       "total_imports": 183,
       "imports_by_module": {
@@ -58373,7 +58373,7 @@
     },
     "where.exe": {
       "name": "where.exe",
-      "path": "/home/carrick/nt-census-inputs/system32/where.exe",
+      "path": "system32/where.exe",
       "category": "system32_console",
       "total_imports": 99,
       "imports_by_module": {
@@ -59088,7 +59088,7 @@
     },
     "whoami.exe": {
       "name": "whoami.exe",
-      "path": "/home/carrick/nt-census-inputs/system32/whoami.exe",
+      "path": "system32/whoami.exe",
       "category": "system32_console",
       "total_imports": 127,
       "imports_by_module": {
@@ -60007,7 +60007,7 @@
     },
     "xcopy.exe": {
       "name": "xcopy.exe",
-      "path": "/home/carrick/nt-census-inputs/system32/xcopy.exe",
+      "path": "system32/xcopy.exe",
       "category": "system32_console",
       "total_imports": 175,
       "imports_by_module": {

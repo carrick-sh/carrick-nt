@@ -120,8 +120,20 @@ pub unsafe extern "system" fn RtlExitUserProcess(exit_status: u32) -> ! {
 /// Carrick-specific process start entry point.
 ///
 /// Entered by Carrick's NT personality kernel with the mapped PE image's
-/// `AddressOfEntryPoint` and process parameter context. Calls the entry point
-/// and forwards the return value to `RtlExitUserProcess`.
+/// `AddressOfEntryPoint` and process parameter context.
+///
+/// What we do: when `entry_point` returns, we end the process immediately with
+/// exit code `0` (discarding its return value).
+///
+/// Why: on real Windows Server 2025 (`tests/oracle/receipts/returns.json`),
+/// returning `7` from the entry point did not end the process immediately with
+/// `7`; the process ended with `0` after up to two and a half minutes. We have
+/// only one thread and cannot wait minutes, so we end immediately with `0`.
+///
+/// What isn't known: why real Windows waited before ending with `0`. One
+/// hypothesis is that returning from the entry point only terminates the main
+/// thread and the process waits for threads that Windows itself had started;
+/// that is unproven.
 ///
 /// # Safety
 /// Caller must ensure `entry_point` points to executable code or is None.
@@ -130,12 +142,10 @@ pub unsafe extern "system" fn carrick_process_start(
     entry_point: Option<unsafe extern "system" fn() -> u32>,
     _context: usize,
 ) -> ! {
-    let exit_code = if let Some(entry) = entry_point {
-        entry()
-    } else {
-        0
-    };
-    RtlExitUserProcess(exit_code);
+    if let Some(entry) = entry_point {
+        let _ = entry();
+    }
+    RtlExitUserProcess(0);
 }
 
 #[panic_handler]

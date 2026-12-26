@@ -1,0 +1,27 @@
+[package]
+name = "carrick-nt"
+description = "Windows programs for carrick"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+carrick.workspace = true
+carrick-arch.workspace = true
+carrick-guest-nt.workspace = true
+carrick-nt-abi.workspace = true
+carrick-nt-payload.workspace = true
+carrick-pe-loader.workspace = true
+carrick-wire.workspace = true
+
+[dev-dependencies]
+carrick-bare.workspace = true
+carrick-elf.workspace = true
+carrick-conformance-nt = { path = "../carrick-conformance-nt" }
+carrick-ladder.workspace = true
+carrick-linux.workspace = true
+carrick-linux-abi.workspace = true

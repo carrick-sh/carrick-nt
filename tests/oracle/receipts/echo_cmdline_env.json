@@ -10,8 +10,8 @@
       "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
     },
     "source_hash_sha256": "2f6cac05f39ccbf037500b03d336d03fdbabe8e37354fbd3f41e90c06bc616b3",
-    "binary_hash_sha256": "67679e0d48b62c06bc2440f3ce726ec0fc520d3ce9558a932655623a6c63b4ab",
-    "captured_at_utc": "2026-10-11T15:55:57Z"
+    "binary_hash_sha256": "f32743a60bb26a3bb368c4f9c4b7cb826737014ee18efa34fd8bb078c2d1bc91",
+    "captured_at_utc": "2026-12-26T19:42:50Z"
   },
   "execution": {
     "command": [

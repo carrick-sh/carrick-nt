@@ -5,7 +5,7 @@
 
 use crate::error::{ExportError, ImportError};
 use crate::headers::{PeHeaders, IMAGE_DIRECTORY_ENTRY_EXPORT};
-use crate::imports::{ExportProvider, ImportSymbol};
+use crate::imports::{ExportProvider, ImportSymbolRef};
 use crate::plan::VirtualAddress;
 use alloc::collections::BTreeMap;
 use alloc::string::{String, ToString};
@@ -268,7 +268,7 @@ impl PeExportProvider {
     fn resolve_internal(
         &self,
         dll: &str,
-        symbol: &ImportSymbol,
+        symbol: ImportSymbolRef<'_>,
         depth: usize,
     ) -> Result<VirtualAddress, ImportError> {
         if depth > 16 {
@@ -278,33 +278,36 @@ impl PeExportProvider {
             });
         }
 
-        let key = dll.to_ascii_lowercase();
-        let (base_va, export_info) = self.modules.get(&key).ok_or_else(|| match symbol {
-            ImportSymbol::Named(name) => ImportError::SymbolNotFound {
-                dll: dll.into(),
-                symbol: name.clone(),
-            },
-            ImportSymbol::Ordinal(ord) => ImportError::OrdinalNotFound {
-                dll: dll.into(),
-                ordinal: *ord,
-            },
-        })?;
+        let (_, (base_va, export_info)) = self
+            .modules
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case(dll))
+            .ok_or_else(|| match symbol {
+                ImportSymbolRef::Named(name) => ImportError::SymbolNotFound {
+                    dll: dll.into(),
+                    symbol: name.into(),
+                },
+                ImportSymbolRef::Ordinal(ord) => ImportError::OrdinalNotFound {
+                    dll: dll.into(),
+                    ordinal: ord,
+                },
+            })?;
 
         let entry = match symbol {
-            ImportSymbol::Named(name) => {
+            ImportSymbolRef::Named(name) => {
                 export_info
                     .find_by_name(name)
                     .ok_or_else(|| ImportError::SymbolNotFound {
                         dll: dll.into(),
-                        symbol: name.clone(),
+                        symbol: name.into(),
                     })?
             }
-            ImportSymbol::Ordinal(ord) => {
+            ImportSymbolRef::Ordinal(ord) => {
                 export_info
-                    .find_by_ordinal(*ord)
+                    .find_by_ordinal(ord)
                     .ok_or_else(|| ImportError::OrdinalNotFound {
                         dll: dll.into(),
-                        ordinal: *ord,
+                        ordinal: ord,
                     })?
             }
         };
@@ -334,19 +337,23 @@ impl PeExportProvider {
                         dll: target_dll_with_ext.clone(),
                         symbol: target_sym.into(),
                     })?;
-                    ImportSymbol::Ordinal(ord)
+                    ImportSymbolRef::Ordinal(ord)
                 } else {
-                    ImportSymbol::Named(target_sym.into())
+                    ImportSymbolRef::Named(target_sym)
                 };
 
-                self.resolve_internal(&target_dll_with_ext, &target_symbol, depth + 1)
+                self.resolve_internal(&target_dll_with_ext, target_symbol, depth + 1)
             }
         }
     }
 }
 
 impl ExportProvider for PeExportProvider {
-    fn resolve(&self, dll: &str, symbol: &ImportSymbol) -> Result<VirtualAddress, ImportError> {
+    fn resolve(
+        &self,
+        dll: &str,
+        symbol: ImportSymbolRef<'_>,
+    ) -> Result<VirtualAddress, ImportError> {
         self.resolve_internal(dll, symbol, 0)
     }
 }
