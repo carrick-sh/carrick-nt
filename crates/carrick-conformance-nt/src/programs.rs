@@ -34,6 +34,39 @@ pub const ECHO_CMDLINE_ENV: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/echo_cmdline_env",
     kind: Kind::Program,
 };
+/// What a program finds in its registers.
+pub const START_STATE: Kept = Kept {
+    file: "start_state.exe",
+    package: "crates/carrick-conformance-nt/fixtures/start_state",
+    kind: Kind::Program,
+};
+pub const WIDE_EXIT: Kept = Kept {
+    file: "wide_exit.exe",
+    package: "crates/carrick-conformance-nt/fixtures/wide_exit",
+    kind: Kind::Program,
+};
+pub const RETURNS: Kept = Kept {
+    file: "returns.exe",
+    package: "crates/carrick-conformance-nt/fixtures/returns",
+    kind: Kind::Program,
+};
+pub const FAULTS: Kept = Kept {
+    file: "faults.exe",
+    package: "crates/carrick-conformance-nt/fixtures/faults",
+    kind: Kind::Program,
+};
+/// What `NtWriteFile` answers if something is wrong.
+pub const WRITE_EDGES: Kept = Kept {
+    file: "write_edges.exe",
+    package: "crates/carrick-conformance-nt/fixtures/write_edges",
+    kind: Kind::Program,
+};
+/// Only Windows can run this one: our `kernel32` makes no pipes.
+pub const WRITE_TO_PIPES: Kept = Kept {
+    file: "write_to_pipes.exe",
+    package: "crates/carrick-conformance-nt/fixtures/write_to_pipes",
+    kind: Kind::Program,
+};
 pub const NTDLL: Kept = Kept {
     file: "ntdll.dll",
     package: "crates/carrick-ntdll",
@@ -44,7 +77,18 @@ pub const KERNEL32: Kept = Kept {
     package: "crates/carrick-kernel32",
     kind: Kind::Library,
 };
-pub const ALL: [Kept; 4] = [HELLO_CONSOLE, ECHO_CMDLINE_ENV, NTDLL, KERNEL32];
+pub const ALL: [Kept; 10] = [
+    HELLO_CONSOLE,
+    ECHO_CMDLINE_ENV,
+    START_STATE,
+    WIDE_EXIT,
+    RETURNS,
+    FAULTS,
+    WRITE_EDGES,
+    WRITE_TO_PIPES,
+    NTDLL,
+    KERNEL32,
+];
 
 const TARGET: &str = "x86_64-pc-windows-msvc";
 

@@ -1,6 +1,6 @@
 //! The kept programs are what their sources make, and what real Windows has run.
 use carrick_conformance_nt::{
-    programs::{root, ALL, ECHO_CMDLINE_ENV, HELLO_CONSOLE},
+    programs::{root, Kept, ALL},
     receipt::{compute_sha256, OracleReceipt},
 };
 use std::fs;
@@ -18,24 +18,32 @@ fn the_kept_programs_are_what_their_sources_make() {
     );
 }
 
-fn recorded() -> [(&'static str, OracleReceipt); 2] {
-    ["hello_console", "echo_cmdline_env"].map(|name| {
-        let file = root()
-            .join("tests/oracle/receipts")
-            .join(format!("{name}.json"));
-        let text = fs::read_to_string(file).expect("a recording");
-        (name, OracleReceipt::from_json_str(&text).expect("it reads"))
-    })
+/// Every recording that there is, and the kept program with its name.
+fn recorded() -> Vec<(Kept, OracleReceipt)> {
+    let all = fs::read_dir(root().join("tests/oracle/receipts")).expect("the recordings");
+    let all = all.map(|file| file.expect("a recording").path());
+    let all: Vec<_> = all
+        .filter(|path| path.extension().is_some_and(|its| its == "json"))
+        .map(|path| {
+            let name = path.with_extension("exe");
+            let kept = ALL.iter().find(|one| name.ends_with(one.file));
+            let kept = *kept.unwrap_or_else(|| panic!("nobody keeps {}", name.display()));
+            (kept, OracleReceipt::from_file(&path).expect("it reads"))
+        })
+        .collect();
+    assert!(!all.is_empty(), "nothing is recorded");
+    all
 }
 /// Whoever changes the source of a recorded program has to have it recorded again.
 #[test]
 fn the_recorded_source_is_the_one_we_build() {
-    for ((name, recording), kept) in recorded().iter().zip([HELLO_CONSOLE, ECHO_CMDLINE_ENV]) {
+    for (kept, recording) in recorded() {
         let source = fs::read(kept.source()).expect("its source");
         assert_eq!(
             recording.metadata.source_hash_sha256.as_deref(),
             Some(&*compute_sha256(&source)),
-            "Windows ran another {name}"
+            "Windows ran another {}",
+            kept.file
         );
     }
 }
@@ -44,11 +52,12 @@ fn the_recorded_source_is_the_one_we_build() {
 #[test]
 #[ignore = "real Windows has not run the kept programs yet: the director records them again"]
 fn the_recorded_program_is_the_one_we_keep() {
-    for ((name, recording), kept) in recorded().iter().zip([HELLO_CONSOLE, ECHO_CMDLINE_ENV]) {
+    for (kept, recording) in recorded() {
         assert_eq!(
             recording.metadata.binary_hash_sha256,
             compute_sha256(&kept.read()),
-            "Windows ran another {name}"
+            "Windows ran another {}",
+            kept.file
         );
     }
 }

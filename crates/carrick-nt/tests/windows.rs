@@ -4,7 +4,10 @@ mod common;
 use carrick::{How, Machine};
 use carrick_conformance_nt::{
     comparator::{ExecutionObservation, ReceiptComparator},
-    programs::{ECHO_CMDLINE_ENV, HELLO_CONSOLE, Kept, root},
+    programs::{
+        ECHO_CMDLINE_ENV, FAULTS, HELLO_CONSOLE, Kept, RETURNS, START_STATE, WIDE_EXIT,
+        WRITE_EDGES, root,
+    },
     receipt::OracleReceipt,
 };
 use carrick_nt::Program;
@@ -66,4 +69,44 @@ fn echo_cmdline_env_does_what_windows_recorded() {
         as_on_windows(&machine, &ECHO_CMDLINE_ENV, echo, &receipt);
         nothing_is_left(machine);
     })
+}
+
+/// A program that needs no words. Whoever has a recording of it takes the `ignore` away.
+fn as_recorded(what: &'static Kept) {
+    alone(|| {
+        let name = what.file.trim_end_matches(".exe");
+        let receipt = recorded(name);
+        let machine = machine(1);
+        let program = Program {
+            command_line: receipt.execution.command.join(" "),
+            ..Program::new(what.read())
+        };
+        as_on_windows(&machine, what, program, &receipt);
+        nothing_is_left(machine);
+    })
+}
+#[test]
+#[ignore = "real Windows hasn't run it yet"]
+fn a_program_starts_as_on_windows() {
+    as_recorded(&START_STATE)
+}
+#[test]
+#[ignore = "real Windows hasn't run it yet"]
+fn an_exit_code_is_as_wide_as_on_windows() {
+    as_recorded(&WIDE_EXIT)
+}
+#[test]
+#[ignore = "real Windows hasn't run it yet"]
+fn an_entry_point_returns_as_on_windows() {
+    as_recorded(&RETURNS)
+}
+#[test]
+#[ignore = "real Windows hasn't run it yet"]
+fn a_fault_ends_a_program_as_on_windows() {
+    as_recorded(&FAULTS)
+}
+#[test]
+#[ignore = "real Windows hasn't run it yet"]
+fn a_write_is_refused_as_on_windows() {
+    as_recorded(&WRITE_EDGES)
 }
