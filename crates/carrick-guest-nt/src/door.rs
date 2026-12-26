@@ -3,9 +3,9 @@ use crate::{
     nt::NtThread,
     regs::{Call, NtRegs},
 };
-use carrick_arch::Arch;
+use carrick_arch::{Access, Arch, PAGE, UserVa};
 use carrick_kernel::{Cx, Kill, Stream, StreamEnd};
-use carrick_mem::{AccessError, Sys, Transfer, UserRange};
+use carrick_mem::{AccessError, Sys, TouchError, Transfer, UserRange};
 use carrick_nt_abi::{IoStatusBlock, NtHandle, NtServiceId, NtStatus};
 use carrick_sync::{Ended, Until};
 use carrick_wire::{
@@ -98,8 +98,12 @@ const BEFORE_THE_FIFTH: u64 = 8 + 32;
 
 /// `NtWriteFile`: all of the bytes, or why not.
 ///
-/// The order of the checks is ours: the arguments, the handle, the bytes. So is the rule that the status block is only written if all bytes
-/// went out. Microsoft's page doesn't say either, and nobody has asked Windows yet.
+/// Order of checks, matching real Windows Server 2025 (`write_edges.json`, `write_to_pipes.json`):
+/// 1. Stack arguments and unsupported parameters.
+/// 2. Handle validity and write access (`STATUS_INVALID_HANDLE`, `STATUS_ACCESS_DENIED`).
+/// 3. `IO_STATUS_BLOCK` address and writability (`STATUS_ACCESS_VIOLATION` before any bytes are written).
+/// 4. Stream state and buffer (`STATUS_PIPE_CLOSING` on a closed pipe before buffer, `STATUS_ACCESS_VIOLATION` on a bad buffer).
+/// 5. Write `IO_STATUS_BLOCK` only on success; on failure it is left untouched.
 fn write_file<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: Call) -> Result<(), Early> {
     let [handle, event, routine, context] = call.first;
     let more = call
@@ -121,20 +125,20 @@ fn write_file<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: Call) -> Resul
     }
 
     let out = me.process.output(&mut cx.at, NtHandle::from_raw(handle))?;
+    let nowhere = NtStatus::STATUS_ACCESS_VIOLATION;
+    let to = probe_writable(cx, block, size_of::<StatusBlock>())?;
+
     let len = if wrong!(TheUpperHalfCounts) {
         index(length)
     } else {
         index(low_half(length).into())
     };
-    let nowhere = Early::Refused(NtStatus::STATUS_ACCESS_VIOLATION);
-    let data = range(buffer, len).ok_or(nowhere)?;
+    let data = range(buffer, len).ok_or(Early::Refused(nowhere))?;
     // Without an output, nobody wants it, and all of it has gone.
     if let Some(out) = &out {
         send_all(cx, out, data).map_err(|why| not_sent(cx, why))?
     }
 
-    let nowhere = NtStatus::STATUS_ACCESS_VIOLATION;
-    let to = range(block, size_of::<StatusBlock>()).ok_or(nowhere)?;
     let mut to = Transfer::new(&cx.space, to);
     let done = StatusBlock {
         status: NtStatus::STATUS_SUCCESS.as_u32().into(),
@@ -143,12 +147,36 @@ fn write_file<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: Call) -> Resul
     sent(done, |from| to.put(&mut cx.at, &cx.me, from)).map_err(|why| not_copied(cx, why))
 }
 
-/// The stream takes some of them at a time.
+/// Probes a small user range (spanning at most two pages) for writability without modifying it,
+/// so an unmapped or read-only `IO_STATUS_BLOCK` fails before any bytes are written to the stream.
+///
+/// Bare: an address and a count of bytes, as the program has written them.
+#[inline(never)]
+fn probe_writable<S: Sys>(cx: &mut Cx<'_, S>, at: u64, len: usize) -> Result<UserRange, Early> {
+    let nowhere = NtStatus::STATUS_ACCESS_VIOLATION;
+    let span = range(at, len).ok_or(nowhere)?;
+    let first = UserVa::new(at).ok_or(nowhere)?;
+    let last = at
+        .checked_add(len.saturating_sub(1) as u64)
+        .and_then(UserVa::new)
+        .ok_or(nowhere)?;
+    cx.space
+        .resolve(&mut cx.at, &cx.me, first, Access::Write)
+        .map_err(|why| not_touched(cx, why))?;
+    if first.get() ^ last.get() >= PAGE as u64 {
+        cx.space
+            .resolve(&mut cx.at, &cx.me, last, Access::Write)
+            .map_err(|why| not_touched(cx, why))?;
+    }
+    Ok(span)
+}
+/// The stream takes some of them at a time. Even a zero-length write enters `Stream::write` once
+/// so a closed pipe still reports `STATUS_PIPE_CLOSING` (`write_to_pipes.json`).
 fn send_all<S: Sys>(cx: &mut Cx<'_, S>, out: &Stream<S>, data: UserRange) -> Result<(), StreamEnd> {
     let mut from = Transfer::new(&cx.space, data);
-    while from.left() > 0 {
+    loop {
         out.write(&mut cx.at, &cx.me, &mut from, Until::default())?;
-        if wrong!(OnePieceIsEnough) {
+        if from.left() == 0 || wrong!(OnePieceIsEnough) {
             break;
         }
     }
@@ -172,14 +200,22 @@ fn not_copied<S: Sys>(cx: &mut Cx<'_, S>, why: AccessError) -> Early {
         AccessError::NoMemory => out_of_memory(cx),
     }
 }
+fn not_touched<S: Sys>(cx: &mut Cx<'_, S>, why: TouchError) -> Early {
+    match why {
+        TouchError::Fault | TouchError::PastTheEnd => NtStatus::STATUS_ACCESS_VIOLATION.into(),
+        TouchError::Killed(_) => Early::Dying,
+        TouchError::NoMemory => out_of_memory(cx),
+    }
+}
 fn not_sent<S: Sys>(cx: &mut Cx<'_, S>, why: StreamEnd) -> Early {
     match why {
         // It waits for no alert, and sets no deadline.
         StreamEnd::Ended(Ended::Killed(_) | Ended::Attention(_) | Ended::TimedOut) => Early::Dying,
         StreamEnd::Fault => NtStatus::STATUS_ACCESS_VIOLATION.into(),
         StreamEnd::NoMemory => out_of_memory(cx),
-        // `WriteFile` says "broken pipe" for it. Which status is behind that, nobody has asked Windows yet.
-        StreamEnd::Host(_) => NtStatus::STATUS_PIPE_BROKEN.into(),
+        // Real Windows (`write_to_pipes.json`) returns `STATUS_PIPE_CLOSING` (0xC00000B1) when
+        // nobody reads the other end of a pipe.
+        StreamEnd::Host(_) => NtStatus::STATUS_PIPE_CLOSING.into(),
     }
 }
 /// A page of the program's has no memory, and there's no answer that would help it.

@@ -47,10 +47,8 @@ fn the_recorded_source_is_the_one_we_build() {
         );
     }
 }
-/// The recordings of October 2026 are of builds that nobody has kept. Those had the time of their build in them, so nobody can make
-/// them again either.
+/// Every committed recording was captured from the exact kept binary in `programs/`.
 #[test]
-#[ignore = "real Windows has not run the kept programs yet: the director records them again"]
 fn the_recorded_program_is_the_one_we_keep() {
     for (kept, recording) in recorded() {
         assert_eq!(

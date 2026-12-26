@@ -3,11 +3,22 @@
 The NT (Windows) personality for [Carrick](https://github.com/carrick-sh/carrick).
 It runs unmodified Windows binaries on Carrick's shared guest kernel.
 
-**Status: a trial.** Its plan is `docs/design/NT-TRIAL.md` in carrick. Two small
-programs of our own run on Carrick's kernel, on x86-64 with KVM, beside Linux
-programs in the same machine: they print and end as real Windows recorded it. The
-kernel knows two calls, to write and to end, and nothing else. A program from
-elsewhere won't run.
+**Status: a trial.** Its plan is `docs/design/NT-TRIAL.md` in carrick. Our kept
+programs run on Carrick's kernel, on x86-64 with KVM, beside Linux programs in
+the same machine: their output and exit codes match what real Windows Server
+2025 recorded for the exact same binaries (`tests/oracle/receipts/`). The kernel
+knows two calls, to write and to end, and nothing else. A program from elsewhere
+won't run.
+
+**Returning from an entry point (`returns.exe`).** When a program's entry point
+returns instead of calling `ExitProcess`, our `ntdll` ends the process
+immediately with exit code `0`, discarding the returned value. On real Windows
+Server 2025, returning `7` from the entry point did not end the process
+immediately with `7`; it ended with `0` after up to two and a half minutes. We
+have only one thread and a test must not wait minutes, so we end immediately
+with `0`. What isn't known is why Windows waited before ending with `0`
+(possibly only the thread ended and the process waited for threads that Windows
+had started, which is unproven).
 
 | Crate | What it is |
 |---|---|

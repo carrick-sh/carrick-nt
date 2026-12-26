@@ -64,6 +64,9 @@ impl NtStatus {
     /// STATUS_INTEGER_DIVIDE_BY_ZERO (0xC0000094): Integer division by zero.
     pub const STATUS_INTEGER_DIVIDE_BY_ZERO: Self = Self(0xC000_0094);
 
+    /// STATUS_PIPE_CLOSING (0xC00000B1): The specified named pipe is in the closing state.
+    pub const STATUS_PIPE_CLOSING: Self = Self(0xC000_00B1);
+
     /// STATUS_PIPE_BROKEN (0xC000014B): The pipe operation has failed because the other end of the pipe has been closed.
     pub const STATUS_PIPE_BROKEN: Self = Self(0xC000_014B);
 

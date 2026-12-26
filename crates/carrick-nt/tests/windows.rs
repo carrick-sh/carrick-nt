@@ -19,17 +19,17 @@ fn recorded(name: &str) -> OracleReceipt {
 }
 /// Runs it as it was recorded, and compares its output, its error output and its exit code with that.
 ///
-/// Whether it's also the same file, `carrick-conformance-nt` checks in `the_recorded_program_is_the_one_we_keep`. It isn't yet.
-fn as_on_windows(machine: &Machine, what: &Kept, program: Program, receipt: &OracleReceipt) {
+/// Whether it's also the same file, `carrick-conformance-nt` checks in `the_recorded_program_is_the_one_we_keep`.
+fn as_on_windows(
+    machine: &Machine,
+    what: &Kept,
+    program: Program,
+    receipt: &OracleReceipt,
+    how: How,
+) {
     let what_it_is = program.try_into().expect("it can start");
     let output = run(machine, what_it_is);
-    assert_eq!(
-        output.end.how,
-        How::Exited,
-        "{}: {:?}",
-        what.file,
-        output.end
-    );
+    assert_eq!(output.end.how, how, "{}: {:?}", what.file, output.end);
     // The recording has a signed number, and the program 32 bits.
     let code = output.end.code.cast_signed();
     let did = ExecutionObservation::new(code, output.stdout.bytes, output.stderr.bytes);
@@ -49,7 +49,13 @@ fn hello_console_does_what_windows_recorded() {
             ..Program::new(HELLO_CONSOLE.read())
         };
         for _ in 0..20 {
-            as_on_windows(&machine, &HELLO_CONSOLE, hello.clone(), &receipt);
+            as_on_windows(
+                &machine,
+                &HELLO_CONSOLE,
+                hello.clone(),
+                &receipt,
+                How::Exited,
+            );
         }
         nothing_is_left(machine);
     })
@@ -66,14 +72,14 @@ fn echo_cmdline_env_does_what_windows_recorded() {
             environment: vec![("CARRICK_TEST".into(), "differential_witness".into())],
             ..Program::new(ECHO_CMDLINE_ENV.read())
         };
-        as_on_windows(&machine, &ECHO_CMDLINE_ENV, echo, &receipt);
+        as_on_windows(&machine, &ECHO_CMDLINE_ENV, echo, &receipt, How::Exited);
         nothing_is_left(machine);
     })
 }
 
-/// A program that needs no words. Whoever has a recording of it takes the `ignore` away.
-fn as_recorded(what: &'static Kept) {
-    alone(|| {
+/// A program that needs no words.
+fn as_recorded(what: &'static Kept, how: How) {
+    alone(move || {
         let name = what.file.trim_end_matches(".exe");
         let receipt = recorded(name);
         let machine = machine(1);
@@ -81,32 +87,30 @@ fn as_recorded(what: &'static Kept) {
             command_line: receipt.execution.command.join(" "),
             ..Program::new(what.read())
         };
-        as_on_windows(&machine, what, program, &receipt);
+        as_on_windows(&machine, what, program, &receipt, how);
         nothing_is_left(machine);
     })
 }
 #[test]
-#[ignore = "real Windows hasn't run it yet"]
 fn a_program_starts_as_on_windows() {
-    as_recorded(&START_STATE)
+    as_recorded(&START_STATE, How::Exited)
 }
 #[test]
-#[ignore = "real Windows hasn't run it yet"]
 fn an_exit_code_is_as_wide_as_on_windows() {
-    as_recorded(&WIDE_EXIT)
+    as_recorded(&WIDE_EXIT, How::Exited)
 }
+/// On real Windows Server 2025, returning 7 from the entry point ended with 0 after up to two and a
+/// half minutes (why is unproven; see `carrick_process_start` and the README). With one thread we
+/// end immediately with 0 so this matches the recorded exit code without waiting minutes.
 #[test]
-#[ignore = "real Windows hasn't run it yet"]
 fn an_entry_point_returns_as_on_windows() {
-    as_recorded(&RETURNS)
+    as_recorded(&RETURNS, How::Exited)
 }
 #[test]
-#[ignore = "real Windows hasn't run it yet"]
 fn a_fault_ends_a_program_as_on_windows() {
-    as_recorded(&FAULTS)
+    as_recorded(&FAULTS, How::Faulted)
 }
 #[test]
-#[ignore = "real Windows hasn't run it yet"]
 fn a_write_is_refused_as_on_windows() {
-    as_recorded(&WRITE_EDGES)
+    as_recorded(&WRITE_EDGES, How::Exited)
 }

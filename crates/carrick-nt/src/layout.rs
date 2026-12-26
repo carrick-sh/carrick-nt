@@ -15,7 +15,7 @@ use std::{error::Error, fmt};
 /// Our own. `cargo xtask programs` makes them from their sources.
 const NTDLL: &[u8] = include_bytes!("../../../programs/ntdll.dll");
 const KERNEL32: &[u8] = include_bytes!("../../../programs/kernel32.dll");
-/// Where a thread begins, in our `ntdll`. It calls the program's entry point, and ends the process with what that returns.
+/// Where a thread begins, in our `ntdll`. It calls the program's entry point, and ends the process with 0 if that returns.
 const BEGINS: &str = "carrick_process_start";
 
 /// Each is a multiple of 64 KiB, as every place on Windows is (`VirtualAlloc`, "allocation granularity"), and has 256 MiB for itself. A

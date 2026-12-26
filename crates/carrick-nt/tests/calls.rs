@@ -3,7 +3,7 @@
 mod common;
 #[macro_use]
 mod ours;
-use carrick::{End, Error, How, LaunchSpec, PersonalityName, StartError};
+use carrick::{End, Error, How, LaunchSpec, PersonalityName, StartError, Stdio};
 use carrick_arch::PAGE;
 use carrick_linux_abi::LINUX;
 use carrick_nt::NT;
@@ -142,7 +142,7 @@ fn a_bad_handle_or_address_is_refused() {
         nothing_is_left(machine);
     })
 }
-/// The bytes have gone by then, and the program hears that nobody could tell it.
+/// No bytes go out if the status block isn't writable, matching `write_edges.json` from real Windows.
 #[test]
 fn a_status_block_that_isnt_there_is_refused() {
     alone(|| {
@@ -150,7 +150,45 @@ fn a_status_block_that_isnt_there_is_refused() {
         // The code can be read, and nobody may write there.
         let all = [NOWHERE, CODE, 1 << 63].map(|block| Asks::write(OUTPUT, DATA, 8, block));
         let output = run(&machine, calls(&all));
-        assert_eq!(found(&all, output).answers, [VIOLATION; 3]);
+        let found = found(&all, output);
+        assert_eq!(found.answers, [VIOLATION; 3]);
+        assert_eq!(
+            found.stdout, b"",
+            "bytes went out despite a bad status block"
+        );
+        nothing_is_left(machine);
+    })
+}
+
+/// Writing to a closed pipe returns `STATUS_PIPE_CLOSING` (0xC00000B1), even for a zero-length
+/// write or a bad buffer, without touching the status block (`write_to_pipes.json`).
+#[test]
+fn a_write_to_a_closed_pipe_is_refused() {
+    alone(|| {
+        let machine = machine(1);
+        const CLOSING: u64 = status(NtStatus::STATUS_PIPE_CLOSING);
+        let more_than_ring = (DATA_PAGES * PAGE) as u64;
+        let all = [
+            // First write exceeds the ring buffer, so the host reports the closed capture limit.
+            Asks::write(OUTPUT, DATA, more_than_ring, BLOCKS),
+            Asks::write(OUTPUT, DATA, 8, BLOCKS),
+            Asks::write(OUTPUT, DATA, 0, BLOCKS),
+            Asks::write(OUTPUT, NOWHERE, 8, BLOCKS),
+        ];
+        let spec = LaunchSpec {
+            stdout: Stdio::Captured { most: 0 },
+            stderr: ALL,
+            ..calls(&all)
+        };
+        let running = machine.run(spec).expect("it starts");
+        let output = running.wait_with_output().expect("it ends");
+        let found = found(&all, output);
+        assert_eq!(found.answers, [CLOSING; 4]);
+        assert_eq!(
+            found.block(BLOCKS),
+            [0, 0],
+            "status block was touched on failure"
+        );
         nothing_is_left(machine);
     })
 }
