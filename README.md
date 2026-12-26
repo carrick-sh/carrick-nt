@@ -4,16 +4,20 @@ The NT (Windows) personality for [Carrick](https://github.com/carrick-sh/carrick
 It runs unmodified Windows binaries on Carrick's shared guest kernel.
 
 **Status: a trial.** Its plan is `docs/design/NT-TRIAL.md` in carrick. All of our
-kept programs except `write_to_pipes.exe` run on Carrick's kernel, on x86-64
-with KVM, beside Linux programs in the same machine: their output and exit codes
-match what real Windows Server 2025 recorded for the exact same binaries
-(`tests/oracle/receipts/`). The kernel knows two calls, to write and to end, and
-nothing else. A program from elsewhere won't run.
+kept programs except `write_to_pipes.exe` and `write_partial.exe` run on Carrick's
+kernel, on x86-64 with KVM, beside Linux programs in the same machine: their output
+and exit codes match what real Windows Server 2025 recorded for the exact same
+binaries (`tests/oracle/receipts/`). The kernel knows two calls, to write and to
+end, and nothing else. A program from elsewhere won't run.
 
 - **`write_to_pipes.exe`** does not run on Carrick yet because `CreatePipe` is
   not implemented in our `kernel32`. Another test (`a_write_to_a_closed_pipe_is_refused`
   in `crates/carrick-nt/tests/calls.rs`) covers what Windows recorded for a pipe
   that nobody reads.
+- **`write_partial.exe`** does not run on Carrick yet because `VirtualAlloc` and
+  `CreatePipe` are not implemented in our `kernel32`. Another test
+  (`a_partially_mapped_buffer_writes_nothing` in `crates/carrick-nt/tests/calls.rs`)
+  covers what Windows recorded when only the first part of a buffer is mapped.
 - **`returns.exe`** differs in timing: when a program's entry point returns
   instead of calling `ExitProcess`, our `ntdll` ends the process immediately
   with exit code `0`, discarding the returned value. On real Windows Server
@@ -33,7 +37,7 @@ nothing else. A program from elsewhere won't run.
 | `carrick-ntdll`, `carrick-kernel32` | Our own two libraries |
 | `carrick-conformance-nt` | The programs, what real Windows did with them, and how to compare |
 
-Before a push: `cargo test --workspace --locked`, `scripts/lint.sh`, and
+Before a push: `cargo test --workspace --locked --no-fail-fast`, `scripts/lint.sh`, and
 `scripts/mistakes.sh`, which plants mistakes and wants the tests to notice.
 
 - Dependencies point one way, NT -> Carrick. Nothing in `carrick` names this

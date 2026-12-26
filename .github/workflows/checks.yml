@@ -47,7 +47,7 @@ jobs:
           done
       - run: rustup toolchain install --no-self-update
       - run: sudo sysctl -w kernel.core_pattern=core
-      - run: cargo test --workspace --locked
+      - run: cargo test --workspace --locked --no-fail-fast
       - if: failure()
         run: |
           uname -a

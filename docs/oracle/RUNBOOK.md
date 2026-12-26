@@ -68,7 +68,7 @@ capture() {
     --source crates/carrick-conformance-nt/fixtures/$name/src/main.rs \
     --output tests/oracle/receipts/$name.json "$@"
 }
-for name in hello_console start_state wide_exit returns faults write_edges write_to_pipes; do capture $name; done
+for name in hello_console start_state wide_exit returns faults write_edges write_to_pipes write_partial; do capture $name; done
 capture echo_cmdline_env --app-args "arg1 arg2" --env CARRICK_TEST=differential_witness
 ```
 
@@ -80,8 +80,9 @@ capture echo_cmdline_env --app-args "arg1 arg2" --env CARRICK_TEST=differential_
 | `faults` | the exit code after a fault that nobody handles, and whether anything goes to the error output |
 | `write_edges` | what `NtWriteFile` answers if something is wrong, in which order it looks, and when it writes the status block |
 | `write_to_pipes` | the same for a pipe that nobody reads, and for the end that is only for reading. Our own libraries can't run this one yet |
+| `write_partial` | what `NtWriteFile` answers when only the first part of the buffer is mapped, on a file and on a pipe. Our own libraries can't run this one yet |
 
-`cargo test -p carrick-conformance-nt --test programs` verifies that every committed receipt matches the kept binary and its source, and `cargo test -p carrick-nt --test windows` checks Carrick's kernel against the recordings. If a test fails after a new recording, Windows is right and our kernel must be updated to match.
+`cargo test --no-fail-fast -p carrick-conformance-nt --test programs` verifies that every committed receipt matches the kept binary and its source, and `cargo test --no-fail-fast -p carrick-nt --test windows` checks Carrick's kernel against the recordings. If a test fails after a new recording, Windows is right and our kernel must be updated to match.
 
 ### 4.3 Live Capture Run
 Execute against the Windows oracle VM:
@@ -134,7 +135,7 @@ Once `tests/oracle/receipts/hello_console.json` is generated:
 
 ```bash
 # Verify receipt matches schema and comparator passes
-cargo test -p carrick-conformance-nt
+cargo test --no-fail-fast -p carrick-conformance-nt
 
 # Commit receipt (NT-003)
 git add tests/oracle/receipts/hello_console.json
