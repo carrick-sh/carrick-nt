@@ -183,6 +183,10 @@ fn a_write_to_a_closed_pipe_is_refused() {
         let running = machine.run(spec).expect("it starts");
         let output = running.wait_with_output().expect("it ends");
         let found = found(&all, output);
+        assert_eq!(
+            found.answers[2], CLOSING,
+            "a zero-length write to a closed pipe succeeded"
+        );
         assert_eq!(found.answers, [CLOSING; 4]);
         assert_eq!(
             found.block(BLOCKS),

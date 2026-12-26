@@ -18,4 +18,8 @@ carrick_wire::mistakes! {
     AFaultHasNoCode => ["carrick-nt a_fault_ends_it_with_its_code" says "it doesn't say what happened"];
     /// A process has ended, and its handles are still there.
     AHandleIsKept => ["carrick-nt a_long_write_goes_out_whole" says "not every slot is back"];
+    /// The status block is only checked when writing the result, after bytes have already gone out.
+    StatusBlockCheckedLate => ["carrick-nt a_status_block_that_isnt_there_is_refused" says "bytes went out despite a bad status block"];
+    /// A zero-length write returns before touching the stream, missing a closed pipe.
+    ZeroWriteSkipsClosedPipe => ["carrick-nt a_write_to_a_closed_pipe_is_refused" says "a zero-length write to a closed pipe succeeded"];
 }

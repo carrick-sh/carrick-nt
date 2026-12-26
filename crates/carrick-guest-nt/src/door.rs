@@ -126,7 +126,11 @@ fn write_file<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: Call) -> Resul
 
     let out = me.process.output(&mut cx.at, NtHandle::from_raw(handle))?;
     let nowhere = NtStatus::STATUS_ACCESS_VIOLATION;
-    let to = probe_writable(cx, block, size_of::<StatusBlock>())?;
+    let to = if wrong!(StatusBlockCheckedLate) {
+        range(block, size_of::<StatusBlock>()).ok_or(nowhere)?
+    } else {
+        probe_writable(cx, block, size_of::<StatusBlock>())?
+    };
 
     let len = if wrong!(TheUpperHalfCounts) {
         index(length)
@@ -174,6 +178,9 @@ fn probe_writable<S: Sys>(cx: &mut Cx<'_, S>, at: u64, len: usize) -> Result<Use
 /// so a closed pipe still reports `STATUS_PIPE_CLOSING` (`write_to_pipes.json`).
 fn send_all<S: Sys>(cx: &mut Cx<'_, S>, out: &Stream<S>, data: UserRange) -> Result<(), StreamEnd> {
     let mut from = Transfer::new(&cx.space, data);
+    if wrong!(ZeroWriteSkipsClosedPipe) && from.left() == 0 {
+        return Ok(());
+    }
     loop {
         out.write(&mut cx.at, &cx.me, &mut from, Until::default())?;
         if from.left() == 0 || wrong!(OnePieceIsEnough) {
