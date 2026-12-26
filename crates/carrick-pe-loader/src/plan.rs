@@ -8,6 +8,7 @@
 
 use crate::error::MappingError;
 use crate::headers::{IMAGE_SCN_MEM_EXECUTE, IMAGE_SCN_MEM_READ, IMAGE_SCN_MEM_WRITE};
+use crate::imports::RawImport;
 use crate::relocations::RelocationType;
 use crate::tls::TlsDirectoryInfo;
 use alloc::string::String;
@@ -302,6 +303,8 @@ pub struct MappingPlan {
     pub relocations: Vec<RelocationDelta>,
     /// Thread Local Storage configuration if present.
     pub tls: Option<TlsDirectoryInfo>,
+    /// Delay-load imports declared in the image, if any.
+    pub delay_imports: Vec<RawImport>,
 }
 
 impl MappingPlan {
