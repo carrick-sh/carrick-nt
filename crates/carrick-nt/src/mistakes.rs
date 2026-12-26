@@ -8,4 +8,6 @@ carrick_wire::mistakes! {
     AMissingImportPasses => ["carrick-nt layout::tests::a_missing_import_is_named" says "it has been laid out"];
     /// Thread-local data in a program file is ignored without a word.
     TlsIsIgnored => ["carrick-nt layout::tests::thread_local_data_is_refused" says "thread-local data was ignored"];
+    /// Delay-loaded imports in a program file are ignored without a word.
+    DelayImportsAreIgnored => ["carrick-nt layout::tests::delay_imports_are_refused" says "delay imports were ignored"];
 }

@@ -80,6 +80,8 @@ pub enum BadProgram {
     Environment,
     /// It has thread-local data (`.tls`), which is not supported yet.
     ThreadLocal,
+    /// It has delay-loaded imports, which are not supported yet.
+    DelayImports,
 }
 impl From<PeError> for BadProgram {
     fn from(why: PeError) -> Self {
@@ -113,6 +115,9 @@ impl fmt::Display for BadProgram {
             BadProgram::Environment => f.write_str("its environment has a name that can't be"),
             BadProgram::ThreadLocal => {
                 f.write_str("it has thread-local data (.tls), which is not supported")
+            }
+            BadProgram::DelayImports => {
+                f.write_str("it has delay-loaded imports, which are not supported")
             }
         }
     }
@@ -306,6 +311,9 @@ fn lay_out(
     let plan = loader.load(file)?;
     if plan.tls.is_some() && !wrong!(TlsIsIgnored) {
         return Err(BadProgram::ThreadLocal);
+    }
+    if !plan.delay_imports.is_empty() && !wrong!(DelayImportsAreIgnored) {
+        return Err(BadProgram::DelayImports);
     }
     // More than a payload can hold isn't worth to ask for memory.
     let len = usize::try_from(plan.total_virtual_size).ok();

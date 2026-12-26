@@ -1,7 +1,10 @@
-//! Every Linux program that Carrick can run does what it does on real Linux, while Windows programs start and end around it.
+//! Every finished slice-2 Linux program (`slice_2` minus `unfinished`), run as process 1
+//! (`Form::First` only, not as a child process), matches its native Linux record on x86-64 KVM
+//! while one Windows program waits on an unread pipe and `hello_console.exe` starts and ends in a
+//! loop around it.
 //!
-//! It is Carrick's own list, its own records and its own way to compare: `tests/forms.rs` in `carrick-ladder` does the same without
-//! anybody beside them.
+//! It uses Carrick's own slice-2 list, records and comparator (`tests/forms.rs` in `carrick-ladder`
+//! runs the same programs without Windows neighbours, and also covers other forms).
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 mod common;
 #[macro_use]

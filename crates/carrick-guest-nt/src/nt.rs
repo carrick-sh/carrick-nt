@@ -86,12 +86,20 @@ where
     fn ending(&self, _: &mut Exiting<'_, S>) {}
 }
 /// The exception's code, as the list of NTSTATUS values has it.
+///
+/// Only `Trouble::Memory` -> `STATUS_ACCESS_VIOLATION` has been asked of real Windows Server 2025
+/// (`tests/oracle/receipts/faults.json`, reading address 0). Every other branch below —
+/// `PastTheEnd` and all `UserFault` variants — is our guess from the NTSTATUS list and has not yet
+/// been checked against real Windows.
 fn code(t: Trouble) -> NtStatus {
     let fault = match t {
+        // Confirmed against real Windows Server 2025 (`faults.json`) for reading address 0.
         Trouble::Memory { .. } => return NtStatus::STATUS_ACCESS_VIOLATION,
+        // Guess: not yet asked of real Windows.
         Trouble::PastTheEnd { .. } => return NtStatus::STATUS_IN_PAGE_ERROR,
         Trouble::Cpu(fault) => fault,
     };
+    // All CPU fault codes below are guesses from the NTSTATUS list, not yet asked of real Windows.
     match fault {
         UserFault::Undefined | UserFault::ReadsId(_) => NtStatus::STATUS_ILLEGAL_INSTRUCTION,
         UserFault::Breakpoint => NtStatus::STATUS_BREAKPOINT,

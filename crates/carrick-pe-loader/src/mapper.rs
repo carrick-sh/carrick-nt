@@ -4,7 +4,9 @@
 
 use crate::error::PeError;
 use crate::headers::PeHeaders;
-use crate::imports::{parse_and_resolve_imports, ExportProvider, StubExportProvider};
+use crate::imports::{
+    parse_and_resolve_imports, parse_delay_import_directory, ExportProvider, StubExportProvider,
+};
 use crate::plan::{
     FileRange, MappedRegion, MappingPlan, PageProtection, VirtualAddress, VirtualRange,
 };
@@ -107,8 +109,9 @@ impl<P: ExportProvider> PeLoader<P> {
         let import_bindings =
             parse_and_resolve_imports(&headers, file_bytes, actual_base, &self.export_provider)?;
 
-        // 4. Parse TLS
+        // 4. Parse TLS and delay-load imports
         let tls = parse_tls_directory(&headers, file_bytes)?;
+        let delay_imports = parse_delay_import_directory(&headers, file_bytes)?;
 
         // 5. Entry point address
         let entry_point = if headers.optional.address_of_entry_point != 0 {
@@ -131,6 +134,7 @@ impl<P: ExportProvider> PeLoader<P> {
             import_bindings,
             relocations,
             tls,
+            delay_imports,
         })
     }
 }
