@@ -13,8 +13,12 @@
 mod common;
 
 use carrick_pe_loader::error::{ImportError, PeError, RelocationError};
+use carrick_pe_loader::headers::{
+    PeHeaders, IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT, IMAGE_DIRECTORY_ENTRY_IMPORT,
+};
 use carrick_pe_loader::imports::{
-    ExportProvider, ImportSymbolRef, MAX_IMPORTS, MAX_IMPORT_NAME_LEN,
+    parse_delay_import_directory, ExportProvider, ImportSymbolRef, MAX_IMPORTS,
+    MAX_IMPORT_NAME_LEN,
 };
 use carrick_pe_loader::mapper::PeLoader;
 use carrick_pe_loader::plan::VirtualAddress;
@@ -385,11 +389,12 @@ impl ExportProvider for &CountingProvider {
     }
 }
 
-/// Builds a minimal PE32+ image whose single section at RVA 0x1000 holds `idata`.
-fn build_pe_with_idata(idata: &[u8]) -> Vec<u8> {
+/// Builds a minimal PE32+ image whose single section at RVA 0x1000 holds `data`
+/// and is referenced by `dir_entry`.
+fn build_pe_with_data_dir(dir_entry: usize, sec_name: &[u8; 8], data: &[u8]) -> Vec<u8> {
     let file_align = 0x200usize;
     let sec_align = 0x1000usize;
-    let raw_size = idata.len().max(file_align).next_multiple_of(file_align);
+    let raw_size = data.len().max(file_align).next_multiple_of(file_align);
     let virt_size = raw_size.next_multiple_of(sec_align);
     let image_size = sec_align + virt_size;
 
@@ -418,22 +423,32 @@ fn build_pe_with_idata(idata: &[u8]) -> Vec<u8> {
     pe[opt + 68..opt + 70].copy_from_slice(&3u16.to_le_bytes()); // WINDOWS_CUI
     pe[opt + 108..opt + 112].copy_from_slice(&16u32.to_le_bytes()); // NumberOfRvaAndSizes
 
-    // Data directory entry 1: Import Table
-    let import_dir = opt + 112 + 8;
-    pe[import_dir..import_dir + 4].copy_from_slice(&0x1000u32.to_le_bytes());
-    pe[import_dir + 4..import_dir + 8].copy_from_slice(&(idata.len() as u32).to_le_bytes());
+    // Data directory entry
+    let dir = opt + 112 + dir_entry * 8;
+    pe[dir..dir + 4].copy_from_slice(&0x1000u32.to_le_bytes());
+    pe[dir + 4..dir + 8].copy_from_slice(&(data.len() as u32).to_le_bytes());
 
     // Section header (40 bytes)
     let sec = opt + 240;
-    pe[sec..sec + 6].copy_from_slice(b".idata");
-    pe[sec + 8..sec + 12].copy_from_slice(&(idata.len() as u32).to_le_bytes()); // VirtualSize
+    pe[sec..sec + 8].copy_from_slice(sec_name);
+    pe[sec + 8..sec + 12].copy_from_slice(&(data.len() as u32).to_le_bytes()); // VirtualSize
     pe[sec + 12..sec + 16].copy_from_slice(&0x1000u32.to_le_bytes()); // VirtualAddress
     pe[sec + 16..sec + 20].copy_from_slice(&(raw_size as u32).to_le_bytes()); // SizeOfRawData
     pe[sec + 20..sec + 24].copy_from_slice(&(file_align as u32).to_le_bytes()); // PointerToRawData
     pe[sec + 36..sec + 40].copy_from_slice(&0xC000_0040u32.to_le_bytes()); // RW initialized data
 
-    pe[file_align..file_align + idata.len()].copy_from_slice(idata);
+    pe[file_align..file_align + data.len()].copy_from_slice(data);
     pe
+}
+
+/// Builds a minimal PE32+ image whose single section at RVA 0x1000 holds `idata`.
+fn build_pe_with_idata(idata: &[u8]) -> Vec<u8> {
+    build_pe_with_data_dir(IMAGE_DIRECTORY_ENTRY_IMPORT, b".idata\0\0", idata)
+}
+
+/// Builds a minimal PE32+ image whose single section at RVA 0x1000 holds `didat`.
+fn build_pe_with_didat(didat: &[u8]) -> Vec<u8> {
+    build_pe_with_data_dir(IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT, b".didat\0\0", didat)
 }
 
 #[test]
@@ -532,4 +547,85 @@ fn test_import_count_limit() {
         PeError::Import(ImportError::TooManyImports { limit: MAX_IMPORTS })
     );
     assert_eq!(provider.calls.get(), MAX_IMPORTS);
+}
+
+#[test]
+fn test_delay_import_name_length_limit() {
+    // 1. Delay-load DLL name exceeding MAX_IMPORT_NAME_LEN
+    let desc_size = 64usize; // 32-byte descriptor + 32-byte zero terminator
+    let int_off = desc_size;
+    let name_off = int_off + 16;
+    let mut didat = vec![0u8; name_off + MAX_IMPORT_NAME_LEN + 16];
+    let int_rva = 0x1000u32 + int_off as u32;
+    let name_rva = 0x1000u32 + name_off as u32;
+    didat[0..4].copy_from_slice(&1u32.to_le_bytes()); // Attributes = RVA-based
+    didat[4..8].copy_from_slice(&name_rva.to_le_bytes()); // DllNameRVA
+    didat[12..16].copy_from_slice(&int_rva.to_le_bytes()); // ImportAddressTableRVA
+    didat[16..20].copy_from_slice(&int_rva.to_le_bytes()); // ImportNameTableRVA
+    for b in &mut didat[name_off..name_off + MAX_IMPORT_NAME_LEN + 1] {
+        *b = b'd';
+    }
+    let pe = build_pe_with_didat(&didat);
+    let headers = PeHeaders::parse(&pe).unwrap();
+    let err = parse_delay_import_directory(&headers, &pe).unwrap_err();
+    assert!(matches!(
+        err,
+        ImportError::NameTooLong {
+            limit: MAX_IMPORT_NAME_LEN,
+            ..
+        }
+    ));
+
+    // 2. Delay-load symbol name exceeding MAX_IMPORT_NAME_LEN
+    let int_off = desc_size;
+    let dll_off = int_off + 16;
+    let ibn_off = dll_off + 16;
+    let mut didat = vec![0u8; ibn_off + 2 + MAX_IMPORT_NAME_LEN + 16];
+    let int_rva = 0x1000u32 + int_off as u32;
+    let dll_rva = 0x1000u32 + dll_off as u32;
+    let ibn_rva = 0x1000u32 + ibn_off as u32;
+    didat[0..4].copy_from_slice(&1u32.to_le_bytes());
+    didat[4..8].copy_from_slice(&dll_rva.to_le_bytes());
+    didat[12..16].copy_from_slice(&int_rva.to_le_bytes());
+    didat[16..20].copy_from_slice(&int_rva.to_le_bytes());
+    didat[int_off..int_off + 8].copy_from_slice(&(ibn_rva as u64).to_le_bytes());
+    didat[dll_off..dll_off + 12].copy_from_slice(b"kernel32.dll");
+    for b in &mut didat[ibn_off + 2..ibn_off + 2 + MAX_IMPORT_NAME_LEN + 1] {
+        *b = b'f';
+    }
+    let pe = build_pe_with_didat(&didat);
+    let headers = PeHeaders::parse(&pe).unwrap();
+    let err = parse_delay_import_directory(&headers, &pe).unwrap_err();
+    assert!(matches!(
+        err,
+        ImportError::NameTooLong {
+            limit: MAX_IMPORT_NAME_LEN,
+            ..
+        }
+    ));
+}
+
+#[test]
+fn test_delay_import_count_limit() {
+    let count = MAX_IMPORTS + 1;
+    let dll_off = 64usize;
+    let int_off = 80usize;
+    let didat_len = int_off + (count + 1) * 8;
+    let mut didat = vec![0u8; didat_len];
+    let dll_rva = 0x1000u32 + dll_off as u32;
+    let int_rva = 0x1000u32 + int_off as u32;
+    didat[0..4].copy_from_slice(&1u32.to_le_bytes());
+    didat[4..8].copy_from_slice(&dll_rva.to_le_bytes());
+    didat[12..16].copy_from_slice(&int_rva.to_le_bytes());
+    didat[16..20].copy_from_slice(&int_rva.to_le_bytes());
+    didat[dll_off..dll_off + 12].copy_from_slice(b"kernel32.dll");
+    for i in 0..count {
+        let ordinal_thunk = 0x8000_0000_0000_0000u64 | ((i as u64 & 0xFFFF) + 1);
+        let off = int_off + i * 8;
+        didat[off..off + 8].copy_from_slice(&ordinal_thunk.to_le_bytes());
+    }
+    let pe = build_pe_with_didat(&didat);
+    let headers = PeHeaders::parse(&pe).unwrap();
+    let err = parse_delay_import_directory(&headers, &pe).unwrap_err();
+    assert_eq!(err, ImportError::TooManyImports { limit: MAX_IMPORTS });
 }
