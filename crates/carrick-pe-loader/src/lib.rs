@@ -3,7 +3,7 @@
 //! Conforms strictly to:
 //! - Microsoft PE and COFF Specification (Rev 11.0)
 //! - Microsoft Learn: x64 Software Conventions
-//! - Microsoft Learn: Winternl.h (PEB, TEB, RTL_USER_PROCESS_PARAMETERS)
+//! - Microsoft Learn: the pages about PEB, TEB and RTL_USER_PROCESS_PARAMETERS
 //!
 //! Provides a pure, host-testable library (VM-free) that:
 //! 1. Parses and validates DOS, COFF, Optional PE32+, and Section headers.
@@ -49,8 +49,6 @@ pub use plan::{
 };
 pub use process_memory::{
     encode_command_line, encode_environment_block, ProcessMemoryConfig, ProcessMemoryImage,
-    STD_ERROR_HANDLE_VAL, STD_INPUT_HANDLE_VAL, STD_OUTPUT_HANDLE_VAL, TEB_OFFSET_CLIENT_ID,
-    TEB_OFFSET_PEB, TEB_OFFSET_SELF,
 };
 pub use relocations::{BaseRelocationBlock, RelocationType};
 pub use tls::TlsDirectoryInfo;

@@ -11,7 +11,8 @@
 use carrick_nt_abi::{GuestVa, IoStatusBlock, NtHandle, NtStatus, Peb, RtlUserProcessParameters};
 use core::panic::PanicInfo;
 
-#[link(name = "ntdll")]
+// The compiler makes what the linker needs for this by itself.
+#[link(name = "ntdll", kind = "raw-dylib")]
 extern "system" {
     fn NtWriteFile(
         file_handle: NtHandle,
@@ -50,7 +51,7 @@ pub const STD_ERROR_HANDLE: u32 = 0xFFFF_FFF4; // ((DWORD)-12)
 ///
 /// Citations:
 /// - Microsoft Learn: GetStdHandle function
-/// - Microsoft Learn: winternl.h / PEB and RTL_USER_PROCESS_PARAMETERS
+/// - Where the handles lie is ours: `carrick_nt_abi::OurParameters`
 ///
 /// Implementation reads `PEB.ProcessParameters` via `GS:[0x60]` and returns the corresponding handle.
 ///
@@ -74,9 +75,9 @@ pub unsafe extern "system" fn GetStdHandle(n_std_handle: u32) -> NtHandle {
 
     // 3. Read handle from typed RTL_USER_PROCESS_PARAMETERS struct
     match n_std_handle {
-        STD_INPUT_HANDLE => (*proc_params).standard_input,
-        STD_OUTPUT_HANDLE => (*proc_params).standard_output,
-        STD_ERROR_HANDLE => (*proc_params).standard_error,
+        STD_INPUT_HANDLE => (*proc_params).ours.standard_input,
+        STD_OUTPUT_HANDLE => (*proc_params).ours.standard_output,
+        STD_ERROR_HANDLE => (*proc_params).ours.standard_error,
         _ => NtHandle::INVALID,
     }
 }
@@ -113,9 +114,9 @@ pub unsafe extern "system" fn GetCommandLineW() -> *const u16 {
 /// Citations:
 /// - Microsoft Learn: GetEnvironmentStringsW function
 ///   https://learn.microsoft.com/en-us/windows/win32/api/processenv/nf-processenv-getenvironmentstringsw
-/// - winternl.h / Microsoft Learn: RTL_USER_PROCESS_PARAMETERS.Environment
+/// - Where the block lies is ours: `carrick_nt_abi::OurParameters`
 ///
-/// Returns a pointer to the double-null-terminated UTF-16 environment block in `PEB->ProcessParameters->Environment`.
+/// Returns a pointer to the double-null-terminated UTF-16 environment block in `OurParameters::environment`.
 ///
 /// # Safety
 /// Requires valid `GS` base pointer initialized to current thread's TEB.
@@ -132,7 +133,7 @@ pub unsafe extern "system" fn GetEnvironmentStringsW() -> *const u16 {
         return core::ptr::null();
     }
 
-    (*proc_params).environment.as_u64() as *const u16
+    (*proc_params).ours.environment.as_u64() as *const u16
 }
 
 /// Frees a block of environment strings allocated by `GetEnvironmentStringsW`.
