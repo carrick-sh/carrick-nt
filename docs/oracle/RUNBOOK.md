@@ -17,7 +17,7 @@ Per `AGENTS.md`:
 
 ## 2. Oracle Host & Container Configuration
 
-- **Oracle Host:** Willow VM 106 running **Windows Server 2025 Datacenter** (`build: 10.0.26100.x`).
+- **Oracle Host:** Windows oracle VM running **Windows Server 2025 Datacenter** (`build: 10.0.26100.x`).
 - **Access Protocol:** OpenSSH server running on Windows Server 2025, authenticated via SSH key as `administrator`.
   > **Note:** Never store SSH keys, passwords, or credentials in files or git commits. Use standard SSH agent or director-managed keys.
 - **Pinned Container Image:**

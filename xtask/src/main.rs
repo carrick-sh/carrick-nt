@@ -23,7 +23,7 @@ enum Commands {
     Programs,
     /// Builds clean-room census fixtures and executes the NT import census (NT-014)
     ImportCensus {
-        #[arg(long, default_value = "/home/carrick/nt-census-inputs/system32")]
+        #[arg(long)]
         system32_dir: PathBuf,
         #[arg(long, default_value = "docs/census/import-census.md")]
         output_md: PathBuf,
@@ -110,7 +110,9 @@ pub fn build_cleanroom_census_fixtures() -> Result<PathBuf, String> {
         ),
     ];
 
-    let kernel32_lib = "/home/carrick/.xwin/sdk/lib/um/x64/kernel32.lib";
+    let xwin_dir = std::env::var("XWIN_DIR")
+        .map_err(|_| "set XWIN_DIR to the xwin SDK directory to build C/MSVC census fixtures")?;
+    let kernel32_lib = format!("{xwin_dir}/sdk/lib/um/x64/kernel32.lib");
     for (src, dest_name) in &c_fixtures {
         let dest = out_dir.join(dest_name);
         let status = Command::new("clang")
@@ -121,7 +123,7 @@ pub fn build_cleanroom_census_fixtures() -> Result<PathBuf, String> {
             .arg(src)
             .arg("-o")
             .arg(&dest)
-            .arg(kernel32_lib)
+            .arg(&kernel32_lib)
             .arg("-Wl,/entry:mainCRTStartup,/subsystem:console")
             .status()
             .map_err(|e| format!("Failed to spawn clang for {src}: {e}"))?;
@@ -170,7 +172,9 @@ pub fn build_cleanroom_census_fixtures() -> Result<PathBuf, String> {
 
     // 4. Build Rust MSVC std fixtures
     println!("Compiling clean-room Rust std fixtures for x86_64-pc-windows-msvc...");
-    let msvc_rustflags = "-C linker=rust-lld -L /home/carrick/.xwin/crt/lib/x64 -L /home/carrick/.xwin/sdk/lib/um/x64 -L /home/carrick/.xwin/sdk/lib/ucrt/x64";
+    let msvc_rustflags = format!(
+        "-C linker=rust-lld -L {xwin_dir}/crt/lib/x64 -L {xwin_dir}/sdk/lib/um/x64 -L {xwin_dir}/sdk/lib/ucrt/x64"
+    );
     let status = Command::new("cargo")
         .arg("build")
         .arg("--manifest-path")

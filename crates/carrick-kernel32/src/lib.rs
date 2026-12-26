@@ -231,6 +231,8 @@ pub unsafe extern "system" fn GetEnvironmentVariableW(
 
 /// Sets the value of an environment variable for the current process.
 ///
+/// Not implemented yet: returns `0` (`FALSE`) honestly rather than claiming success.
+///
 /// Citations:
 /// - Microsoft Learn: SetEnvironmentVariableW function
 ///   https://learn.microsoft.com/en-us/windows/win32/api/processenv/nf-processenv-setenvironmentvariablew
@@ -242,7 +244,7 @@ pub unsafe extern "system" fn SetEnvironmentVariableW(
     _lp_name: *const u16,
     _lp_value: *const u16,
 ) -> i32 {
-    1 // TRUE stub
+    0 // FALSE: not implemented
 }
 
 /// Writes data to the specified file or input/output (I/O) device.

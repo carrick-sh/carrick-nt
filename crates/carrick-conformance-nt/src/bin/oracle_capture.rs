@@ -16,7 +16,7 @@ use std::process::ExitCode;
     about = "Captures oracle observations from Windows containers over SSH"
 )]
 struct Args {
-    /// Remote Windows oracle SSH host (e.g. administrator@192.168.1.106 or oracle-vm)
+    /// Remote Windows oracle SSH host (e.g. administrator@oracle-vm)
     #[arg(short = 'H', long, default_value = "administrator@oracle-vm-106")]
     host: String,
 

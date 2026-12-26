@@ -453,7 +453,7 @@ The following tables enumerate the mandatory exports needed from `ntdll.dll`, `k
 ### certutil.exe
 
 - **Category:** system32_console
-- **Path:** `/home/carrick/nt-census-inputs/system32/certutil.exe`
+- **Path:** `system32/certutil.exe`
 - **Total Imports:** 831
 - **Modules Imported:**
 
@@ -502,7 +502,7 @@ The following tables enumerate the mandatory exports needed from `ntdll.dll`, `k
 ### cmd.exe
 
 - **Category:** system32_console
-- **Path:** `/home/carrick/nt-census-inputs/system32/cmd.exe`
+- **Path:** `system32/cmd.exe`
 - **Total Imports:** 304
 - **Modules Imported:**
 
@@ -560,7 +560,7 @@ The following tables enumerate the mandatory exports needed from `ntdll.dll`, `k
 ### fc.exe
 
 - **Category:** system32_console
-- **Path:** `/home/carrick/nt-census-inputs/system32/fc.exe`
+- **Path:** `system32/fc.exe`
 - **Total Imports:** 112
 - **Modules Imported:**
 
@@ -574,7 +574,7 @@ The following tables enumerate the mandatory exports needed from `ntdll.dll`, `k
 ### find.exe
 
 - **Category:** system32_console
-- **Path:** `/home/carrick/nt-census-inputs/system32/find.exe`
+- **Path:** `system32/find.exe`
 - **Total Imports:** 79
 - **Modules Imported:**
 
@@ -588,7 +588,7 @@ The following tables enumerate the mandatory exports needed from `ntdll.dll`, `k
 ### findstr.exe
 
 - **Category:** system32_console
-- **Path:** `/home/carrick/nt-census-inputs/system32/findstr.exe`
+- **Path:** `system32/findstr.exe`
 - **Total Imports:** 102
 - **Modules Imported:**
 
@@ -633,7 +633,7 @@ The following tables enumerate the mandatory exports needed from `ntdll.dll`, `k
 ### hostname.exe
 
 - **Category:** system32_console
-- **Path:** `/home/carrick/nt-census-inputs/system32/hostname.exe`
+- **Path:** `system32/hostname.exe`
 - **Total Imports:** 52
 - **Modules Imported:**
 
@@ -660,7 +660,7 @@ The following tables enumerate the mandatory exports needed from `ntdll.dll`, `k
 ### ipconfig.exe
 
 - **Category:** system32_console
-- **Path:** `/home/carrick/nt-census-inputs/system32/ipconfig.exe`
+- **Path:** `system32/ipconfig.exe`
 - **Total Imports:** 111
 - **Modules Imported:**
 
@@ -696,7 +696,7 @@ The following tables enumerate the mandatory exports needed from `ntdll.dll`, `k
 ### more.com
 
 - **Category:** system32_console
-- **Path:** `/home/carrick/nt-census-inputs/system32/more.com`
+- **Path:** `system32/more.com`
 - **Total Imports:** 128
 - **Modules Imported:**
 
@@ -721,7 +721,7 @@ The following tables enumerate the mandatory exports needed from `ntdll.dll`, `k
 ### robocopy.exe
 
 - **Category:** system32_console
-- **Path:** `/home/carrick/nt-census-inputs/system32/robocopy.exe`
+- **Path:** `system32/robocopy.exe`
 - **Total Imports:** 234
 - **Modules Imported:**
 
@@ -881,7 +881,7 @@ The following tables enumerate the mandatory exports needed from `ntdll.dll`, `k
 ### sort.exe
 
 - **Category:** system32_console
-- **Path:** `/home/carrick/nt-census-inputs/system32/sort.exe`
+- **Path:** `system32/sort.exe`
 - **Total Imports:** 79
 - **Modules Imported:**
 
@@ -895,7 +895,7 @@ The following tables enumerate the mandatory exports needed from `ntdll.dll`, `k
 ### tasklist.exe
 
 - **Category:** system32_console
-- **Path:** `/home/carrick/nt-census-inputs/system32/tasklist.exe`
+- **Path:** `system32/tasklist.exe`
 - **Total Imports:** 183
 - **Modules Imported:**
 
@@ -929,7 +929,7 @@ The following tables enumerate the mandatory exports needed from `ntdll.dll`, `k
 ### where.exe
 
 - **Category:** system32_console
-- **Path:** `/home/carrick/nt-census-inputs/system32/where.exe`
+- **Path:** `system32/where.exe`
 - **Total Imports:** 99
 - **Modules Imported:**
 
@@ -946,7 +946,7 @@ The following tables enumerate the mandatory exports needed from `ntdll.dll`, `k
 ### whoami.exe
 
 - **Category:** system32_console
-- **Path:** `/home/carrick/nt-census-inputs/system32/whoami.exe`
+- **Path:** `system32/whoami.exe`
 - **Total Imports:** 127
 - **Modules Imported:**
 
@@ -967,7 +967,7 @@ The following tables enumerate the mandatory exports needed from `ntdll.dll`, `k
 ### xcopy.exe
 
 - **Category:** system32_console
-- **Path:** `/home/carrick/nt-census-inputs/system32/xcopy.exe`
+- **Path:** `system32/xcopy.exe`
 - **Total Imports:** 175
 - **Modules Imported:**
 

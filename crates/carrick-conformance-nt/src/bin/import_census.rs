@@ -19,7 +19,7 @@ struct Args {
     cleanroom_dir: PathBuf,
 
     /// Directory containing public Windows console tools (for black-box metadata reading only)
-    #[arg(long, default_value = "/home/carrick/nt-census-inputs/system32")]
+    #[arg(long)]
     system32_dir: PathBuf,
 
     /// Path to output JSON report

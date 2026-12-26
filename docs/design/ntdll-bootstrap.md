@@ -596,11 +596,11 @@ Nothing in Carrick may name NT or this repository. The following four seams are 
 
 ### 5.1 Differential Oracle Harness (Windows Server 2025)
 
-In accordance with `AGENTS.md`, real Windows is the sole behavioral oracle. The oracle environment is hosted on willow VM 106 running Windows Server 2025 with Docker and Windows Containers enabled.
+In accordance with `AGENTS.md`, real Windows is the sole behavioral oracle. The oracle environment is hosted on the Windows oracle VM running Windows Server 2025 with Docker and Windows Containers enabled.
 
 ```
 +-------------------------------------------------------------------------+
-| Oracle Capture Phase (Runs on Willow VM 106 - Gated Director Run)        |
+| Oracle Capture Phase (Runs on Windows Oracle VM - Gated Director Run)   |
 |                                                                         |
 |  Clean-Room Test Program Source (tests/oracle/fixtures/hello_console.rs)|
 |                               |                                         |
@@ -781,8 +781,8 @@ We specify two clean-room compilation paths:
 - **Lane:** `nt`
 - **Body:**
   - **Why:** Differential testing requires executing test binaries in real Windows environments to capture authoritative stdout, stderr, and exit codes.
-  - **What:** Create the automated oracle recording harness for willow VM 106. The harness deploys test binaries into a Windows container (`mcr.microsoft.com/windows/nanoserver:ltsc2025`), executes them, captures binary hashes, exit codes, and output streams, and generates structured JSON receipts adhering to `oracle-receipt-v1.json`.
-  - **Verified:** Run the harness against `hello_console.exe` on willow VM 106; verify generated receipt captures exit code 0 and exact stdout bytes `"Hello, Carrick NT!\r\n"`.
+  - **What:** Create the automated oracle recording harness for the Windows oracle VM. The harness deploys test binaries into a Windows container (`mcr.microsoft.com/windows/nanoserver:ltsc2025`), executes them, captures binary hashes, exit codes, and output streams, and generates structured JSON receipts adhering to `oracle-receipt-v1.json`.
+  - **Verified:** Run the harness against `hello_console.exe` on the Windows oracle VM; verify generated receipt captures exit code 0 and exact stdout bytes `"Hello, Carrick NT!\r\n"`.
 - **Acceptance Criteria:**
   - Harness runs non-interactively via automated runner.
   - Generates valid `oracle-receipt-v1.json` files with SHA-256 hashes and base64 stream encodings.
