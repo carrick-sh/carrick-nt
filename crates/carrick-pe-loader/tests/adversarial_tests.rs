@@ -17,8 +17,7 @@ use carrick_pe_loader::headers::{
     PeHeaders, IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT, IMAGE_DIRECTORY_ENTRY_IMPORT,
 };
 use carrick_pe_loader::imports::{
-    parse_delay_import_directory, ExportProvider, ImportSymbolRef, MAX_IMPORTS,
-    MAX_IMPORT_NAME_LEN,
+    parse_delay_import_directory, ExportProvider, ImportSymbolRef, MAX_IMPORTS, MAX_IMPORT_NAME_LEN,
 };
 use carrick_pe_loader::mapper::PeLoader;
 use carrick_pe_loader::plan::VirtualAddress;
