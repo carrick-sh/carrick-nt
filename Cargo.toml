@@ -2,6 +2,7 @@
 members = [
     "crates/carrick-conformance-nt",
     "crates/carrick-nt-abi",
+    "crates/carrick-nt-payload",
     "crates/carrick-pe-loader",
     "xtask",
 ]
@@ -12,3 +13,70 @@ exclude = [
     "crates/carrick-kernel32",
 ]
 resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+# One commit of carrick, for all of its crates. A later change there can break what is here without anybody hearing of it, so
+# somebody has to raise this now and then and run the tests.
+[workspace.dependencies]
+carrick = { git = "https://github.com/carrick-sh/carrick", rev = "3bc664d9d53e550c4619b21ea95072b8339e8d85" }
+carrick-arch = { git = "https://github.com/carrick-sh/carrick", rev = "3bc664d9d53e550c4619b21ea95072b8339e8d85" }
+carrick-bare = { git = "https://github.com/carrick-sh/carrick", rev = "3bc664d9d53e550c4619b21ea95072b8339e8d85" }
+carrick-cpu-x86 = { git = "https://github.com/carrick-sh/carrick", rev = "3bc664d9d53e550c4619b21ea95072b8339e8d85" }
+carrick-guest-linux = { git = "https://github.com/carrick-sh/carrick", rev = "3bc664d9d53e550c4619b21ea95072b8339e8d85" }
+carrick-kernel = { git = "https://github.com/carrick-sh/carrick", rev = "3bc664d9d53e550c4619b21ea95072b8339e8d85" }
+carrick-ladder = { git = "https://github.com/carrick-sh/carrick", rev = "3bc664d9d53e550c4619b21ea95072b8339e8d85" }
+carrick-elf = { git = "https://github.com/carrick-sh/carrick", rev = "3bc664d9d53e550c4619b21ea95072b8339e8d85" }
+carrick-linux = { git = "https://github.com/carrick-sh/carrick", rev = "3bc664d9d53e550c4619b21ea95072b8339e8d85" }
+carrick-linux-abi = { git = "https://github.com/carrick-sh/carrick", rev = "3bc664d9d53e550c4619b21ea95072b8339e8d85" }
+carrick-mem = { git = "https://github.com/carrick-sh/carrick", rev = "3bc664d9d53e550c4619b21ea95072b8339e8d85" }
+carrick-sync = { git = "https://github.com/carrick-sh/carrick", rev = "3bc664d9d53e550c4619b21ea95072b8339e8d85" }
+carrick-wire = { git = "https://github.com/carrick-sh/carrick", rev = "3bc664d9d53e550c4619b21ea95072b8339e8d85" }
+carrick-guest-nt = { path = "crates/carrick-guest-nt" }
+carrick-kernel-both = { path = "crates/carrick-kernel-both" }
+carrick-nt = { path = "crates/carrick-nt" }
+carrick-nt-abi = { path = "crates/carrick-nt-abi" }
+carrick-nt-payload = { path = "crates/carrick-nt-payload" }
+carrick-pe-loader = { path = "crates/carrick-pe-loader" }
+
+# From here on this is from carrick's own `Cargo.toml`, at the same commit. A workspace elsewhere can't inherit any of it. The
+# comments there say what each is for.
+
+# Code that only a planted mistake switches on.
+[workspace.lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(carrick_planted)"] }
+
+[workspace.lints.clippy]
+todo = "warn"
+disallowed_types = "allow"
+disallowed_macros = "allow"
+little_endian_bytes = "warn"
+host_endian_bytes = "warn"
+big_endian_bytes = "warn"
+indexing_slicing = "warn"
+cast_possible_truncation = "warn"
+cast_possible_wrap = "warn"
+cast_sign_loss = "warn"
+unwrap_used = "warn"
+wildcard_enum_match_arm = "warn"
+let_underscore_must_use = "warn"
+unused_result_ok = "warn"
+undocumented_unsafe_blocks = "warn"
+mem_forget = "warn"
+fn_params_excessive_bools = "warn"
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
+ignore_without_reason = "warn"
+
+[profile.release]
+overflow-checks = true
+strip = "debuginfo"
+
+# The kernel that the tests start: as fast as the product, and it stops when something that must be spent is dropped.
+[profile.checked]
+inherits = "release"
+debug-assertions = true

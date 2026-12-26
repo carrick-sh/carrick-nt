@@ -129,6 +129,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fc652a48c352aef3ea3aed32080501cf3ef6ed5da78602a020c991775b0aff04"
 
 [[package]]
+name = "carrick-arch"
+version = "0.0.0"
+source = "git+https://github.com/carrick-sh/carrick?rev=3bc664d9d53e550c4619b21ea95072b8339e8d85#3bc664d9d53e550c4619b21ea95072b8339e8d85"
+dependencies = [
+ "carrick-wire",
+]
+
+[[package]]
 name = "carrick-conformance-nt"
 version = "0.1.0"
 dependencies = [
@@ -146,12 +154,25 @@ name = "carrick-nt-abi"
 version = "0.1.0"
 
 [[package]]
+name = "carrick-nt-payload"
+version = "0.1.0"
+dependencies = [
+ "carrick-arch",
+ "carrick-wire",
+]
+
+[[package]]
 name = "carrick-pe-loader"
 version = "0.1.0"
 dependencies = [
  "carrick-nt-abi",
  "proptest",
 ]
+
+[[package]]
+name = "carrick-wire"
+version = "0.0.0"
+source = "git+https://github.com/carrick-sh/carrick?rev=3bc664d9d53e550c4619b21ea95072b8339e8d85#3bc664d9d53e550c4619b21ea95072b8339e8d85"
 
 [[package]]
 name = "cfg-if"

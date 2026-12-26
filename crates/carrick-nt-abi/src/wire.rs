@@ -2,13 +2,13 @@
 //!
 //! Citations:
 //! - Microsoft Learn: `IO_STATUS_BLOCK` (WDK)
-//!   https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/wdm/ns-wdm-_io_status_block
+//!   <https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/wdm/ns-wdm-_io_status_block>
 //! - Microsoft Learn: `UNICODE_STRING` (Subauth)
-//!   https://learn.microsoft.com/en-us/windows/win32/api/subauth/ns-subauth-unicode_string
+//!   <https://learn.microsoft.com/en-us/windows/win32/api/subauth/ns-subauth-unicode_string>
 //! - Microsoft Learn: `OBJECT_ATTRIBUTES` (WDK)
-//!   https://learn.microsoft.com/en-us/windows/win32/api/ntdef/ns-ntdef-_object_attributes
+//!   <https://learn.microsoft.com/en-us/windows/win32/api/ntdef/ns-ntdef-_object_attributes>
 //! - Microsoft Learn: `CLIENT_ID` (Winternl.h)
-//!   https://learn.microsoft.com/en-us/windows/win32/api/winternl/ns-winternl-teb
+//!   <https://learn.microsoft.com/en-us/windows/win32/api/winternl/ns-winternl-teb>
 
 use crate::handle::NtHandle;
 use crate::pointer::GuestVa;

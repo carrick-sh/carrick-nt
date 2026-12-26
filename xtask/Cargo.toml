@@ -8,3 +8,9 @@ carrick-conformance-nt = { path = "../crates/carrick-conformance-nt" }
 carrick-pe-loader = { path = "../crates/carrick-pe-loader" }
 clap = { version = "4.4", features = ["derive"] }
 serde_json = "1.0"
+
+# `clippy.toml` has the rules for code that runs in the kernel, and nothing of this does.
+[lints.clippy]
+disallowed_macros = "allow"
+disallowed_methods = "allow"
+disallowed_types = "allow"

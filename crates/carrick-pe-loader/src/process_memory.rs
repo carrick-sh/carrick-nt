@@ -265,7 +265,7 @@ impl ProcessMemoryImage {
         self.teb_header().itself.as_u64()
     }
 
-    /// Validates TEB pointer to PEB at GS:[0x60].
+    /// Validates TEB pointer to PEB at `GS:[0x60]`.
     pub fn read_teb_peb(&self) -> u64 {
         self.teb_header().process_environment_block.as_u64()
     }

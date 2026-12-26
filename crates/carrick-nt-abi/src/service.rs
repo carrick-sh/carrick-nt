@@ -15,6 +15,7 @@ use core::fmt;
 /// and deliberately do NOT mimic volatile Windows kernel build numbers.
 #[repr(u32)]
 #[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[expect(clippy::enum_variant_names, reason = "each has the name of its call")]
 pub enum NtServiceId {
     /// Terminates the specified process and all its threads (`NtTerminateProcess`).
     NtTerminateProcess = 1,
