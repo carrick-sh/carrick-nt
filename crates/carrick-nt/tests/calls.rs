@@ -5,6 +5,7 @@ mod common;
 mod ours;
 use carrick::{End, Error, How, LaunchSpec, PersonalityName, StartError, Stdio};
 use carrick_arch::PAGE;
+use carrick_conformance_nt::{programs::root, receipt::OracleReceipt};
 use carrick_linux_abi::LINUX;
 use carrick_nt::NT;
 use carrick_nt_abi::NtStatus;
@@ -150,11 +151,110 @@ fn a_status_block_that_isnt_there_is_refused() {
         // The code can be read, and nobody may write there.
         let all = [NOWHERE, CODE, 1 << 63].map(|block| Asks::write(OUTPUT, DATA, 8, block));
         let output = run(&machine, calls(&all));
-        let found = found(&all, output);
+        let found = ours::found(&all, output);
         assert_eq!(found.answers, [VIOLATION; 3]);
         assert_eq!(
             found.stdout, b"",
             "bytes went out despite a bad status block"
+        );
+        nothing_is_left(machine);
+    })
+}
+
+/// No bytes go out if only the first part of the buffer is mapped, matching `write_partial.json`
+/// from real Windows (10+6 and 4096+1 bytes, to both a captured output and a pipe).
+#[test]
+fn a_partially_mapped_buffer_writes_nothing() {
+    let receipt = OracleReceipt::from_file(root().join("tests/oracle/receipts/write_partial.json"))
+        .expect("what Windows recorded for write_partial");
+    let recorded = &receipt.execution.stdout_raw;
+    for expected in [
+        "partial 10+6: c0000005, block aaaaaaaa aaaaaaaa",
+        "partial 4096+1: c0000005, block aaaaaaaa aaaaaaaa",
+        "pipe partial 10+6: c0000005, block aaaaaaaa aaaaaaaa",
+        "pipe avail after 10+6: 00000000",
+        "pipe partial 4096+1: c0000005, block aaaaaaaa aaaaaaaa",
+        "pipe avail after 4096+1: 00000000",
+    ] {
+        assert!(
+            recorded.contains(expected),
+            "write_partial.json missing expected line: {expected}"
+        );
+    }
+
+    alone(|| {
+        let machine = machine(1);
+        let end = DATA + (DATA_PAGES * PAGE) as u64;
+        let cases = [
+            // 10 mapped bytes at the end of DATA followed by 6 unmapped bytes.
+            ("10+6", Asks::write(OUTPUT, end - 10, 16, BLOCKS)),
+            // One full mapped page followed by 1 unmapped byte.
+            (
+                "4096+1",
+                Asks::write(OUTPUT, end - PAGE as u64, PAGE as u64 + 1, BLOCKS),
+            ),
+            // Multiple mapped pages followed by 1 unmapped byte.
+            (
+                "3*4096+1",
+                Asks::write(OUTPUT, end - 3 * PAGE as u64, 3 * PAGE as u64 + 1, BLOCKS),
+            ),
+        ];
+        let all = cases.map(|(_, asks)| asks);
+        let output = run(&machine, calls(&all));
+        let found = found(&all, output);
+        for ((what, _), answer) in cases.iter().zip(&found.answers) {
+            assert_eq!(*answer, VIOLATION, "{what}: {answer:#x}");
+        }
+        assert_eq!(
+            found.stdout, b"",
+            "bytes went out despite a partially mapped buffer"
+        );
+        assert_eq!(
+            found.block(BLOCKS),
+            [0, 0],
+            "status block was touched on partial buffer failure"
+        );
+        assert_eq!(found.end.code, 77);
+
+        // Same cases writing to a pipe: not one byte enters the pipe.
+        let mut piped = Vec::new();
+        let spec = LaunchSpec {
+            stdout: Stdio::Piped,
+            stderr: ALL,
+            ..calls(&all)
+        };
+        let mut running = machine.run(spec).expect("it starts");
+        let mut reader = running.take_stdout().expect("its pipe");
+        std::io::Read::read_to_end(&mut reader, &mut piped).expect("a pipe");
+        let output = running.wait_with_output().expect("it ends");
+        let found = ours::found(&all, output);
+        assert_eq!(found.answers, [VIOLATION; 3]);
+        assert_eq!(
+            piped, b"",
+            "bytes went into the pipe despite a partially mapped buffer"
+        );
+        assert_eq!(
+            found.block(BLOCKS),
+            [0, 0],
+            "status block was touched on partial pipe write failure"
+        );
+
+        // A buffer spanning more than one probe turn (> 512 pages) followed by an unmapped byte:
+        // exercises the pause between turns and still writes nothing.
+        const LONG_PAGES: usize = 600;
+        let long_len = (LONG_PAGES * PAGE) as u64 + 1;
+        let long_all = [Asks::write(OUTPUT, DATA, long_len, BLOCKS)];
+        let long_out = run(&machine, calls_of(&long_all, LONG_PAGES));
+        let long_found = ours::found(&long_all, long_out);
+        assert_eq!(long_found.answers, [VIOLATION]);
+        assert_eq!(
+            long_found.stdout, b"",
+            "bytes went out despite a long partially mapped buffer"
+        );
+        assert_eq!(
+            long_found.block(BLOCKS),
+            [0, 0],
+            "status block was touched on long partial buffer failure"
         );
         nothing_is_left(machine);
     })

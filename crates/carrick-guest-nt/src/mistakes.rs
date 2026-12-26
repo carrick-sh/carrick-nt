@@ -22,4 +22,6 @@ carrick_wire::mistakes! {
     StatusBlockCheckedLate => ["carrick-nt a_status_block_that_isnt_there_is_refused" says "bytes went out despite a bad status block"];
     /// A zero-length write returns before touching the stream, missing a closed pipe.
     ZeroWriteSkipsClosedPipe => ["carrick-nt a_write_to_a_closed_pipe_is_refused" says "a zero-length write to a closed pipe succeeded"];
+    /// The buffer readability look stops after the first page, letting earlier pages go out before faulting.
+    BufferProbeStopsAtFirstPage => ["carrick-nt a_partially_mapped_buffer_writes_nothing" says "bytes went out despite a partially mapped buffer"];
 }

@@ -189,6 +189,9 @@ code!(
     "ud2",
 );
 pub fn calls(all: &[Asks]) -> LaunchSpec {
+    calls_of(all, DATA_PAGES)
+}
+pub fn calls_of(all: &[Asks], data_pages: usize) -> LaunchSpec {
     let mut data = vec![all.len() as u64];
     for one in all {
         data.push(one.number);
@@ -197,7 +200,7 @@ pub fn calls(all: &[Asks]) -> LaunchSpec {
     }
     let data: Vec<_> = data.iter().flat_map(bytes_of).copied().collect();
     assert!(data.len() <= PAGE && all.len() as u64 * 8 <= HALF);
-    program(makes_calls(), DATA, THREAD, &data)
+    program_of(makes_calls(), DATA, THREAD, &data, data_pages)
 }
 pub fn found(all: &[Asks], output: Output) -> Found {
     let page = output.stderr.bytes;

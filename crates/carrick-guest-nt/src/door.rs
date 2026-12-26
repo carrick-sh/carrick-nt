@@ -95,31 +95,31 @@ const _: () = {
 };
 /// The return address, and the 32 bytes that belong to the function ("x64 calling convention").
 const BEFORE_THE_FIFTH: u64 = 8 + 32;
+/// Page offset mask for page-aligning user addresses without arithmetic side effects.
+const PAGE_MASK: u64 = (PAGE as u64).wrapping_sub(1);
+/// How many pages `probe_readable` resolves before pausing so other threads get a turn and a
+/// kill is noticed, matching `carrick-mem`'s 512-page (2 MiB) turn (`SLOTS`).
+const PROBE_PAGES_PER_TURN: usize = 512;
 
 /// `NtWriteFile`: all of the bytes, or why not.
 ///
-/// Order of checks, matching real Windows Server 2025 (`write_edges.json`, `write_to_pipes.json`):
+/// Order of checks, matching real Windows Server 2025 (`write_edges.json`, `write_to_pipes.json`,
+/// `write_partial.json`):
 /// 1. Stack arguments and unsupported parameters.
 /// 2. Handle validity and write access (`STATUS_INVALID_HANDLE`, `STATUS_ACCESS_DENIED`).
 /// 3. `IO_STATUS_BLOCK` address and writability (`STATUS_ACCESS_VIOLATION` before any bytes are written).
-/// 4. Stream state and buffer (`STATUS_PIPE_CLOSING` on a closed pipe before buffer, `STATUS_ACCESS_VIOLATION` on a bad buffer).
-/// 5. Write `IO_STATUS_BLOCK` only on success; on failure it is left untouched.
+/// 4. Stream state (`STATUS_PIPE_CLOSING` on a closed pipe before buffer, even on a zero-length write).
+/// 5. Whole buffer readability (`STATUS_ACCESS_VIOLATION` before any bytes are written).
+/// 6. Write `IO_STATUS_BLOCK` only on success; on failure it is left untouched.
 fn write_file<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: Call) -> Result<(), Early> {
     let [handle, event, routine, context] = call.first;
-    let more = call
-        .stack
-        .and_then(|sp| sp.get().checked_add(BEFORE_THE_FIFTH));
-    let more = more.and_then(|at| range(at, size_of::<OnTheStack>()));
-    let more = more.ok_or(NtStatus::STATUS_ACCESS_VIOLATION)?;
-    let mut from = Transfer::new(&cx.space, more);
-    let more: Result<OnTheStack, _> = received(|to| from.get(&mut cx.at, &cx.me, to));
     let OnTheStack {
         block,
         buffer,
         length,
         offset,
         key,
-    } = more.map_err(|why| not_copied(cx, why))?;
+    } = read_stack_args(cx, call.stack)?;
     if [event, routine, context, offset, key] != [0; 5] {
         return Err(Early::Unwritten);
     }
@@ -138,17 +138,86 @@ fn write_file<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: Call) -> Resul
         index(low_half(length).into())
     };
     let data = range(buffer, len).ok_or(Early::Refused(nowhere))?;
+    // For a non-empty write, check whether the stream is already broken before probing the buffer
+    // so a closed pipe still reports `STATUS_PIPE_CLOSING` even for a bad buffer
+    // (`write_to_pipes.json`), while zero-length writes still enter `send_all`.
+    if len > 0 {
+        if let Some(out) = &out
+            && out.look(&mut cx.at).broken
+        {
+            return Err(NtStatus::STATUS_PIPE_CLOSING.into());
+        }
+        probe_readable(cx, buffer, len)?;
+    }
     // Without an output, nobody wants it, and all of it has gone.
     if let Some(out) = &out {
         send_all(cx, out, data).map_err(|why| not_sent(cx, why))?
     }
 
+    write_status_block(cx, to, len)
+}
+
+#[inline(never)]
+fn read_stack_args<S: Sys>(cx: &mut Cx<'_, S>, stack: Option<UserVa>) -> Result<OnTheStack, Early> {
+    let more = stack.and_then(|sp| sp.get().checked_add(BEFORE_THE_FIFTH));
+    let more = more.and_then(|at| range(at, size_of::<OnTheStack>()));
+    let more = more.ok_or(NtStatus::STATUS_ACCESS_VIOLATION)?;
+    let mut from = Transfer::new(&cx.space, more);
+    let more: Result<OnTheStack, _> = received(|to| from.get(&mut cx.at, &cx.me, to));
+    more.map_err(|why| not_copied(cx, why))
+}
+
+#[inline(never)]
+fn write_status_block<S: Sys>(cx: &mut Cx<'_, S>, to: UserRange, len: usize) -> Result<(), Early> {
     let mut to = Transfer::new(&cx.space, to);
     let done = StatusBlock {
         status: NtStatus::STATUS_SUCCESS.as_u32().into(),
         information: len as u64,
     };
     sent(done, |from| to.put(&mut cx.at, &cx.me, from)).map_err(|why| not_copied(cx, why))
+}
+
+/// Probes every page of a non-empty user buffer for readability without copying any bytes, so a
+/// partially mapped buffer fails with `STATUS_ACCESS_VIOLATION` before the first byte goes out
+/// (`write_partial.json`).
+///
+/// Each page is resolved once, releasing the address-space lock on every page, and every
+/// [`PROBE_PAGES_PER_TURN`] pages (2 MiB) this pauses via [`Cx::breathe`] so a very long buffer
+/// cannot hold the machine up or ignore a kill.
+///
+/// Concurrent changes between this look and the subsequent write: today an NT process has one
+/// thread, so nothing else can alter its mappings in between. Once multiple threads share an
+/// address space, another thread may unmap or revoke read access on a page after this probe and
+/// before `send_all` copies it; `send_all` then faults and returns `STATUS_ACCESS_VIOLATION`
+/// without touching `IO_STATUS_BLOCK`, though bytes from earlier pages may already have reached
+/// the stream (and concurrent writes to mapped pages may be observed). That race is the
+/// program's own doing.
+///
+/// Bare: an address and a count of bytes, as the program has written them.
+#[inline(never)]
+fn probe_readable<S: Sys>(cx: &mut Cx<'_, S>, at: u64, len: usize) -> Result<(), Early> {
+    let nowhere = NtStatus::STATUS_ACCESS_VIOLATION;
+    let last_byte = at
+        .checked_add(len.saturating_sub(1) as u64)
+        .ok_or(nowhere)?;
+    let last_page = last_byte & !PAGE_MASK;
+    let mut page = at & !PAGE_MASK;
+    let mut probed: usize = 0;
+    loop {
+        let va = UserVa::new(page).ok_or(nowhere)?;
+        cx.space
+            .resolve(&mut cx.at, &cx.me, va, Access::Read)
+            .map_err(|why| not_touched(cx, why))?;
+        if page == last_page || wrong!(BufferProbeStopsAtFirstPage) {
+            return Ok(());
+        }
+        probed = probed.saturating_add(1);
+        if probed == PROBE_PAGES_PER_TURN {
+            probed = 0;
+            cx.breathe().map_err(|_| Early::Dying)?;
+        }
+        page = page.checked_add(PAGE as u64).ok_or(nowhere)?;
+    }
 }
 
 /// Probes a small user range (spanning at most two pages) for writability without modifying it,
@@ -176,6 +245,7 @@ fn probe_writable<S: Sys>(cx: &mut Cx<'_, S>, at: u64, len: usize) -> Result<Use
 }
 /// The stream takes some of them at a time. Even a zero-length write enters `Stream::write` once
 /// so a closed pipe still reports `STATUS_PIPE_CLOSING` (`write_to_pipes.json`).
+#[inline(never)]
 fn send_all<S: Sys>(cx: &mut Cx<'_, S>, out: &Stream<S>, data: UserRange) -> Result<(), StreamEnd> {
     let mut from = Transfer::new(&cx.space, data);
     if wrong!(ZeroWriteSkipsClosedPipe) && from.left() == 0 {
