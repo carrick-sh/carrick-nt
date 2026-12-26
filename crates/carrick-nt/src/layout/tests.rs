@@ -155,3 +155,38 @@ fn it_is_small() {
     let len = laid_out(&hello()).len();
     assert!(len < 64 << 10, "{len} bytes");
 }
+
+#[test]
+fn thread_local_data_is_refused() {
+    let mut file = kept("hello_console.exe");
+    let headers = PeHeaders::parse(&file).expect("valid PE");
+    // Find 40 zero bytes inside a section's raw data to serve as a valid IMAGE_TLS_DIRECTORY64.
+    let (tls_rva, tls_size) = headers
+        .sections
+        .iter()
+        .find_map(|sec| {
+            let start = sec.pointer_to_raw_data as usize;
+            let len = sec.size_of_raw_data.min(sec.virtual_size) as usize;
+            // Search the section's raw data (or padded raw data if virtual_size >= 40) for 40 zeros.
+            let raw_end = start + sec.size_of_raw_data as usize;
+            let slice = &file[start..raw_end];
+            let pos = slice.windows(40).rposition(|w| w == [0u8; 40])?;
+            if pos + 40 <= len || pos + 40 <= sec.size_of_raw_data as usize {
+                Some((sec.virtual_address + pos as u32, 40u32))
+            } else {
+                None
+            }
+        })
+        .expect("40 zero bytes in a section");
+
+    // Patch DataDirectory[9] (IMAGE_DIRECTORY_ENTRY_TLS): RVA + Size.
+    let e_lfanew = headers.dos.e_lfanew as usize;
+    let tls_dir_off = e_lfanew + 4 + 20 + 112 + 9 * 8;
+    file[tls_dir_off..tls_dir_off + 4].copy_from_slice(&tls_rva.to_le_bytes());
+    file[tls_dir_off + 4..tls_dir_off + 8].copy_from_slice(&tls_size.to_le_bytes());
+
+    let why = payload(&Program::new(file))
+        .map(|bytes| bytes.len())
+        .expect_err("thread-local data was ignored");
+    assert_eq!(why, BadProgram::ThreadLocal);
+}
