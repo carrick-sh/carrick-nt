@@ -18,6 +18,9 @@ const KERNEL32: &[u8] = include_bytes!("../../../programs/kernel32.dll");
 /// Where a thread begins, in our `ntdll`. It calls the program's entry point, and ends the process with 0 if that returns.
 const BEGINS: &str = "carrick_process_start";
 
+/// Where a thread goes on after an instruction of its program has failed.
+const HEARS: &str = "carrick_exception";
+
 /// Each is a multiple of 64 KiB, as every place on Windows is (`VirtualAlloc`, "allocation granularity"), and has 256 MiB for itself. A
 /// program lies where its file says, far below these. Nothing here is random: that would only make a failure harder to repeat.
 const PARAMETERS_AT: u64 = 0x7ffc_0000_0000;
@@ -170,7 +173,7 @@ fn payload(program: &Program) -> Result<Vec<u8>, BadProgram> {
     let mut all = Vec::new();
     let mut libraries = Libraries::default();
     let ntdll = lay_out(NTDLL, Some(NTDLL_AT), &libraries, &mut all)?;
-    let begins = libraries.add("ntdll.dll", NTDLL, ntdll.image_base)?;
+    let [begins, hears] = libraries.add("ntdll.dll", NTDLL, ntdll.image_base)?;
     let kernel32 = lay_out(KERNEL32, Some(KERNEL32_AT), &libraries, &mut all)?;
     libraries.add("kernel32.dll", KERNEL32, kernel32.image_base)?;
     let own = lay_out(file, None, &libraries, &mut all)?;
@@ -225,6 +228,7 @@ fn payload(program: &Program) -> Result<Vec<u8>, BadProgram> {
         sp: place(sp)?,
         entry: place(own.entry_point.as_u64())?,
         thread: place(THREAD_AT)?,
+        exceptions: place(hears.ok_or(BadProgram::Place)?.as_u64())?,
     };
     write(start, all)
 }
@@ -261,13 +265,13 @@ fn write(start: Start, mut all: Vec<Piece>) -> Result<Vec<u8>, BadProgram> {
 #[derive(Default)]
 struct Libraries(PeExportProvider);
 impl Libraries {
-    /// Returns where a thread begins, if this library has that.
+    /// Returns where a thread begins, and where it hears of an exception, if this library has that.
     fn add(
         &mut self,
         name: &str,
         file: &[u8],
         base: VirtualAddress,
-    ) -> Result<Option<VirtualAddress>, BadProgram> {
+    ) -> Result<[Option<VirtualAddress>; 2], BadProgram> {
         let headers = PeHeaders::parse(file)?;
         let none = |_: ExportError| BadProgram::Missing {
             library: name.into(),
@@ -275,12 +279,12 @@ impl Libraries {
         };
         let exports = parse_export_directory(&headers, file).map_err(none)?;
         let exports = exports.ok_or(BadProgram::Place)?;
-        let begins = exports.find_by_name(BEGINS).and_then(|it| match it.target {
+        let ours = [BEGINS, HEARS].map(|name| match exports.find_by_name(name)?.target {
             ExportTarget::Rva(rva) => base.place(rva),
             ExportTarget::Forwarder(_) => None,
         });
         self.0.register_module(name, base, exports);
-        Ok(begins)
+        Ok(ours)
     }
 }
 impl ExportProvider for &Libraries {

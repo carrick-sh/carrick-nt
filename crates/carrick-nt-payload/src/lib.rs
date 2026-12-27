@@ -23,6 +23,7 @@ record! {
         sp: u64,
         entry: u64,
         thread: u64,
+        exceptions: u64,
         parts: u64,
     }
     /// Then come its bytes.
@@ -83,6 +84,8 @@ pub struct Start {
     pub entry: UserVa,
     /// The thread's block, to which its thread pointer points.
     pub thread: UserVa,
+    /// Where it goes on when one of its instructions has failed. It finds what has happened at its stack pointer.
+    pub exceptions: UserVa,
 }
 /// Some of a program's pages.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -120,6 +123,7 @@ impl<'a> Image<'a> {
             sp: UserVa::new(head.sp)?,
             entry: UserVa::new(head.entry)?,
             thread: UserVa::new(head.thread)?,
+            exceptions: UserVa::new(head.exceptions)?,
         };
         let parts = at;
         let mut free = UserVa::LOWEST.get();
@@ -171,6 +175,7 @@ impl<'a> Image<'a> {
             sp: start.sp.get(),
             entry: start.entry.get(),
             thread: start.thread.get(),
+            exceptions: start.exceptions.get(),
             parts: u64::try_from(parts.len()).ok()?,
         })?;
         for part in parts {

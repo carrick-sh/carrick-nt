@@ -15,7 +15,6 @@ use core::fmt;
 /// and deliberately do NOT mimic volatile Windows kernel build numbers.
 #[repr(u32)]
 #[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[expect(clippy::enum_variant_names, reason = "each has the name of its call")]
 pub enum NtServiceId {
     /// Terminates the specified process and all its threads (`NtTerminateProcess`).
     NtTerminateProcess = 1,
@@ -23,6 +22,11 @@ pub enum NtServiceId {
     NtWriteFile = 2,
     /// Closes an open object handle (`NtClose`).
     NtClose = 3,
+    /// Our own: the thread goes on with the registers that lie at this address, a `CONTEXT`, and with the upper halves of its vector
+    /// registers that lie at the second. It returns only if they can't be read.
+    GoesOn = 4,
+    /// Our own: nobody has taken an exception, so the process ends with its code.
+    NobodyTookIt = 5,
 }
 
 impl NtServiceId {
@@ -33,6 +37,8 @@ impl NtServiceId {
             1 => Some(Self::NtTerminateProcess),
             2 => Some(Self::NtWriteFile),
             3 => Some(Self::NtClose),
+            4 => Some(Self::GoesOn),
+            5 => Some(Self::NobodyTookIt),
             _ => None,
         }
     }
@@ -50,6 +56,8 @@ impl fmt::Debug for NtServiceId {
             Self::NtTerminateProcess => write!(f, "NtTerminateProcess (1)"),
             Self::NtWriteFile => write!(f, "NtWriteFile (2)"),
             Self::NtClose => write!(f, "NtClose (3)"),
+            Self::GoesOn => write!(f, "GoesOn (4)"),
+            Self::NobodyTookIt => write!(f, "NobodyTookIt (5)"),
         }
     }
 }
@@ -60,6 +68,8 @@ impl fmt::Display for NtServiceId {
             Self::NtTerminateProcess => write!(f, "NtTerminateProcess"),
             Self::NtWriteFile => write!(f, "NtWriteFile"),
             Self::NtClose => write!(f, "NtClose"),
+            Self::GoesOn => write!(f, "GoesOn"),
+            Self::NobodyTookIt => write!(f, "NobodyTookIt"),
         }
     }
 }

@@ -18,6 +18,12 @@ carrick_wire::mistakes! {
     EveryHandleIsTheOutput => ["carrick-nt a_bad_handle_or_address_is_refused" says "a handle that nobody has"];
     /// A program that made a mistake ends with 0.
     AFaultHasNoCode => ["carrick-nt a_fault_ends_it_with_its_code" says "it doesn't say what happened"];
+    /// A program's stack has no room for what has happened, and the program ends as if that were its mistake.
+    ALostStackHidesTheReason => ["carrick-nt without_a_stack_it_ends_with_the_first_code" says "another code"];
+    /// `int3` is one byte, the CPU is behind it, and the program hears that the failed instruction is there.
+    ABreakpointIsBehindItself => ["carrick-nt a_program_hears_what_has_happened" says "int3: "];
+    /// `CONTEXT` has no room for the upper halves of the vector registers, and nobody puts them back.
+    UpperHalvesAreForgotten => ["carrick-nt it_goes_on_with_what_a_handler_chose" says "the upper half"];
     /// A process has ended, and its handles are still there.
     AHandleIsKept => ["carrick-nt a_long_write_goes_out_whole" says "not every slot is back"];
     /// The status block is only checked when writing the result, after bytes have already gone out.

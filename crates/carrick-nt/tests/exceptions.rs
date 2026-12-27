@@ -1,0 +1,561 @@
+//! What a program finds when one of its instructions fails, and how it goes on from there, with a few instructions of our own and no file.
+#![cfg(all(target_os = "linux", target_arch = "x86_64"))]
+mod common;
+#[macro_use]
+mod ours;
+use carrick::{End, How, LaunchSpec, Machine, Output};
+use carrick_arch::PAGE;
+use carrick_conformance_nt::{programs::root, receipt::OracleReceipt};
+use carrick_nt_abi::{
+    NtStatus,
+    exception::{ExceptionRecord, Float, MachineFrame, Registers, Told, UpperHalves},
+};
+use carrick_wire::{Cursor, bytes_of};
+use common::*;
+use ours::*;
+use std::{fmt::Write, mem::offset_of};
+
+// Its argument is the address of its data. It gives every register a value that no other has, and each arithmetic flag one too. Whatever
+// comes behind it finds them.
+code!(
+    fills,
+    "ldmxcsr [rcx + 512]",
+    "fldcw [rcx + 516]",
+    "fld1",
+    "vmovdqu ymm0, [rcx]",
+    "vmovdqu ymm1, [rcx + 32]",
+    "vmovdqu ymm2, [rcx + 64]",
+    "vmovdqu ymm3, [rcx + 96]",
+    "vmovdqu ymm4, [rcx + 128]",
+    "vmovdqu ymm5, [rcx + 160]",
+    "vmovdqu ymm6, [rcx + 192]",
+    "vmovdqu ymm7, [rcx + 224]",
+    "vmovdqu ymm8, [rcx + 256]",
+    "vmovdqu ymm9, [rcx + 288]",
+    "vmovdqu ymm10, [rcx + 320]",
+    "vmovdqu ymm11, [rcx + 352]",
+    "vmovdqu ymm12, [rcx + 384]",
+    "vmovdqu ymm13, [rcx + 416]",
+    "vmovdqu ymm14, [rcx + 448]",
+    "vmovdqu ymm15, [rcx + 480]",
+    "movabs rax, 0x7a00000000000000",
+    "movabs rcx, 0x7a00000000000001",
+    "movabs rdx, 0x7a00000000000002",
+    "movabs rbx, 0x7a00000000000003",
+    "movabs rbp, 0x7a00000000000005",
+    "movabs rsi, 0x7a00000000000006",
+    "movabs rdi, 0x7a00000000000007",
+    "movabs r8, 0x7a00000000000008",
+    "movabs r9, 0x7a00000000000009",
+    "movabs r10, 0x7a0000000000000a",
+    "movabs r11, 0x7a0000000000000b",
+    "movabs r12, 0x7a0000000000000c",
+    "movabs r13, 0x7a0000000000000d",
+    "movabs r14, 0x7a0000000000000e",
+    "movabs r15, 0x7a0000000000000f",
+    "cmp eax, eax",
+);
+const NUMBERED: u64 = 0x7a00_0000_0000_0000;
+/// Rounds down, and all exceptions masked. A new program has 0x1f80.
+const MXCSR: u32 = 0x3f80;
+/// Rounds up, with 53 bits, and all exceptions masked. A new program has 0x027f.
+const CONTROL_WORD: u16 = 0x0a7f;
+/// What the vector register of this number has.
+fn vector(number: usize) -> [u64; 4] {
+    [0, 1, 2, 3].map(|word| 0x7600_0000_0000_0000 + (number * 4 + word) as u64)
+}
+fn data() -> Vec<u8> {
+    let mut data: Vec<u8> = (0..16)
+        .flat_map(|number| bytes_of(&vector(number)).to_vec())
+        .collect();
+    data.extend(bytes_of(&MXCSR));
+    data.extend(bytes_of(&CONTROL_WORD));
+    data
+}
+
+// It writes what it has found to its error output, and ends with the exception's code. The first store faults if the stack isn't straight.
+code!(
+    says_what_it_heard,
+    "mov rbx, rcx",
+    "sub rsp, 0x60",
+    "movaps [rsp + 0x50], xmm0",
+    "lea rax, [rsp + 0x50]",
+    "mov [rsp + 0x28], rax",
+    "mov [rsp + 0x30], rbx",
+    "mov qword ptr [rsp + 0x38], 1688",
+    "mov qword ptr [rsp + 0x40], 0",
+    "mov qword ptr [rsp + 0x48], 0",
+    "mov r10d, 12",
+    "xor edx, edx",
+    "xor r8d, r8d",
+    "xor r9d, r9d",
+    "mov eax, 2",
+    "syscall",
+    "mov r10d, [rbx]",
+    "mov eax, 5",
+    "syscall",
+    "ud2",
+);
+// The assembler texts here have these places as numbers.
+const _: () = {
+    assert!(size_of::<Told>() == 1688);
+    assert!(offset_of!(Told, record) == 0);
+    assert!(offset_of!(Told, upper) == 160 && offset_of!(Told, context) == 416);
+};
+fn hears(code: &[u8], hears: &[u8], entry: u64) -> LaunchSpec {
+    program_that_hears(code, hears, entry, THREAD, &data(), 1)
+}
+/// It runs these instructions, and says what it has heard then.
+fn told(machine: &Machine, code: &[u8]) -> (Told, End) {
+    let output = run(machine, hears(code, says_what_it_heard(), DATA));
+    let bytes = output.stderr.bytes;
+    let told = Cursor::new(&bytes).take();
+    let told = told.unwrap_or_else(|| panic!("nobody has told it: {:?}", output.end));
+    assert_eq!(bytes.len(), size_of::<Told>());
+    (told, output.end)
+}
+
+code!(reads_0, "xor eax, eax", "cmp eax, eax", "mov al, [rax]");
+code!(
+    writes_8,
+    "xor eax, eax",
+    "cmp eax, eax",
+    "mov [rax + 8], al"
+);
+code!(runs_data, "mov eax, 0x10000000", "jmp rax");
+code!(
+    reads_high,
+    "movabs rax, 0xffff800000000010",
+    "mov al, [rax]"
+);
+code!(reads_nowhere, "movabs rax, 0x800000000000", "mov al, [rax]");
+code!(
+    reads_oddly,
+    "mov eax, 0x10000001",
+    "movaps xmm0, xmmword ptr [rax]"
+);
+code!(breaks, "int3");
+code!(breaks_in_two, ".byte 0xcd, 3");
+code!(interrupts, "int 0x80");
+code!(isnt_code, "ud2");
+code!(divides, "xor ecx, ecx", "cmp eax, eax", "div ecx");
+code!(steps, "pushfq", "or qword ptr [rsp], 0x100", "popfq", "nop");
+
+/// Each case is one that `exceptions.exe` has asked real Windows about, and what the program finds here is printed as it prints it.
+#[test]
+fn a_program_hears_what_has_happened() {
+    let receipt = root().join("tests/oracle/receipts/exceptions.json");
+    let receipt = OracleReceipt::from_file(receipt).expect("what Windows did");
+    let recorded = receipt.execution.stdout_raw.replace("\r\n", "\n");
+    alone(move || {
+        let machine = machine(1);
+        let code = CODE + fills().len() as u64;
+        // The number is the length of the last instruction, which fails.
+        for (name, its, last) in [
+            ("read 0", reads_0(), 2),
+            ("write 8", writes_8(), 3),
+            ("run a page without code", runs_data(), 0),
+            ("read the kernel's half", reads_high(), 2),
+            ("read a place that no address has", reads_nowhere(), 2),
+            ("aligned read at an odd place", reads_oddly(), 3),
+            ("int3", breaks(), 1),
+            ("int 3 in two bytes", breaks_in_two(), 2),
+            ("int 0x80", interrupts(), 2),
+            ("ud2", isnt_code(), 2),
+            ("divide by 0", divides(), 2),
+            ("one step", steps(), 1),
+        ] {
+            let (told, end) = told(&machine, &[fills(), its].concat());
+            let at = code + its.len() as u64 - last;
+            let place = |it: u64| {
+                if it >= DATA {
+                    return format!("page+{:#x}", it - DATA);
+                }
+                format!("at+{}", it.wrapping_sub(at).cast_signed())
+            };
+            let Told {
+                record,
+                context,
+                interrupted,
+                ..
+            } = told;
+            let its = context.registers;
+            let mut says = format!("{name}: {:#x} flags {:#x} ", record.code, record.flags);
+            let mut say = |what: std::fmt::Arguments<'_>| says.write_fmt(what).expect("a text");
+            say(format_args!("eflags {:#x}\n", its.eflags));
+            let [address, rip] = [record.address, its.rip].map(place);
+            say(format_args!("  address {address} rip {rip}\n"));
+            let arguments = &record.arguments[..record.count as usize];
+            match arguments.len() {
+                0 => say(format_args!("  no arguments")),
+                1 => say(format_args!("  1 argument:")),
+                more => say(format_args!("  {more} arguments:")),
+            }
+            for argument in arguments {
+                if *argument == DATA {
+                    say(format_args!(" page+0x0"))
+                } else {
+                    say(format_args!(" {argument:#x}"))
+                }
+            }
+            say(format_args!("\n"));
+            let is_there = recorded.contains(&says);
+            assert!(is_there, "Windows didn't say {says}, but {recorded}");
+            let nothing = [0; 15];
+            assert_eq!(
+                record.arguments[arguments.len()..],
+                nothing[arguments.len()..]
+            );
+            let ExceptionRecord { before, unused, .. } = record;
+            assert_eq!((before, unused), (0, 0), "{name}");
+            let want = MachineFrame {
+                rip: its.rip,
+                cs: its.cs.into(),
+                eflags: its.eflags.into(),
+                rsp: FIRST_SP,
+                ss: its.ss.into(),
+            };
+            assert_eq!(interrupted, want, "{name}: the machine frame");
+            let want = End {
+                how: How::Faulted,
+                code: record.code,
+            };
+            assert_eq!(end, want, "{name}");
+        }
+        nothing_is_left(machine);
+    })
+}
+
+code!(
+    says_its_segments,
+    "xor eax, eax",
+    "mov ax, cs",
+    "xor edx, edx",
+    "mov dx, ss",
+    "shl eax, 16",
+    "or edx, eax",
+    "mov r10, -1",
+    "mov eax, 1",
+    "syscall",
+    "ud2",
+);
+#[test]
+fn it_finds_what_was_in_its_registers() {
+    alone(|| {
+        let machine = machine(1);
+        let (Told { context, upper, .. }, _) = told(&machine, &[fills(), isnt_code()].concat());
+        let its = context.registers;
+        let numbered = [
+            its.rax, its.rcx, its.rdx, its.rbx, its.rsp, its.rbp, its.rsi, its.rdi, its.r8, its.r9,
+            its.r10, its.r11, its.r12, its.r13, its.r14, its.r15,
+        ];
+        for (number, is) in (0..).zip(numbered) {
+            let want = if number == 4 {
+                FIRST_SP
+            } else {
+                NUMBERED + number
+            };
+            assert_eq!(is, want, "general register {number}: {is:#x}");
+        }
+        assert_eq!(its.parts, Registers::ALL_PARTS);
+        assert_eq!((its.home, its.debug), ([0; 6], [0; 6]));
+        let Float {
+            fcw,
+            ftw,
+            fsw,
+            mxcsr,
+            st: [first, ..],
+            xmm,
+            rest,
+            ..
+        } = context.float;
+        assert_eq!((its.mxcsr, mxcsr), (MXCSR, MXCSR), "MXCSR");
+        assert_eq!(fcw, CONTROL_WORD);
+        // The one register that is in use is the last of eight, and it has a 1.
+        assert_eq!((ftw, fsw >> 11 & 7), (1 << 7, 7));
+        assert_eq!((first.mantissa, first.exponent_sign), (1 << 63, 0x3fff));
+        for (number, (low, high)) in xmm.into_iter().zip(upper.0).enumerate() {
+            assert_eq!(
+                [low, high].concat(),
+                vector(number),
+                "vector register {number}"
+            );
+        }
+        assert_eq!(rest, [0; 12]);
+        assert_eq!(bytes_of(&context.rest), [0; 464]);
+
+        let output = run(&machine, program(says_its_segments(), DATA, THREAD, &[]));
+        let segments = u32::from(its.cs) << 16 | u32::from(its.ss);
+        assert_eq!(output.end.code, segments, "its code and stack segment");
+
+        // Nobody has touched a vector register in this one.
+        let (Told { context, upper, .. }, _) = told(&machine, isnt_code());
+        let float = context.float;
+        assert_eq!((float.fcw, float.fsw, float.ftw), (0x027f, 0, 0));
+        assert_eq!((float.mxcsr, context.registers.mxcsr), (0x1f80, 0x1f80));
+        assert_eq!(
+            (float.xmm, upper),
+            ([[0; 2]; 16], UpperHalves([[0; 2]; 16]))
+        );
+        nothing_is_left(machine);
+    })
+}
+
+// It changes one of each kind, forgets everything that it has itself, and lets the program go on behind the instruction that failed.
+code!(
+    chooses,
+    "add qword ptr [rcx + 664], 2",
+    "sub qword ptr [rcx + 568], 64",
+    "or dword ptr [rcx + 484], 1",
+    "not qword ptr [rcx + 632]",
+    "xor word ptr [rcx + 672], 0x0c00",
+    "xor dword ptr [rcx + 696], 0x6000",
+    "not qword ptr [rcx + 880]",
+    "not qword ptr [rcx + 240]",
+    "lea r10, [rcx + 416]",
+    "lea rdx, [rcx + 160]",
+    "vzeroall",
+    "fninit",
+    "xor ebx, ebx",
+    "xor ebp, ebp",
+    "xor esi, esi",
+    "xor edi, edi",
+    "xor r8d, r8d",
+    "xor r9d, r9d",
+    "xor r12d, r12d",
+    "xor r13d, r13d",
+    "xor r14d, r14d",
+    "xor r15d, r15d",
+    "mov eax, 4",
+    "syscall",
+    "ud2",
+);
+const _: () = {
+    const REGISTERS: usize = 416;
+    const FLOAT: usize = REGISTERS + size_of::<Registers>();
+    assert!(REGISTERS + offset_of!(Registers, rip) == 664);
+    assert!(REGISTERS + offset_of!(Registers, rsp) == 568);
+    assert!(REGISTERS + offset_of!(Registers, eflags) == 484);
+    assert!(REGISTERS + offset_of!(Registers, r12) == 632);
+    assert!(FLOAT + offset_of!(Float, fcw) == 672 && FLOAT + offset_of!(Float, mxcsr) == 696);
+    assert!(FLOAT + offset_of!(Float, xmm) + 3 * 16 == 880);
+};
+// It fails, and then writes all of its registers to its error output and ends with 77.
+code!(
+    says_its_registers,
+    "ud2",
+    "pushfq",
+    "push r15",
+    "push r14",
+    "push r13",
+    "push r12",
+    "push r11",
+    "push r10",
+    "push r9",
+    "push r8",
+    "push rdi",
+    "push rsi",
+    "push rbp",
+    "push rsp",
+    "push rbx",
+    "push rdx",
+    "push rcx",
+    "push rax",
+    "sub rsp, 0x210",
+    "vmovdqu [rsp], ymm0",
+    "vmovdqu [rsp + 32], ymm1",
+    "vmovdqu [rsp + 64], ymm2",
+    "vmovdqu [rsp + 96], ymm3",
+    "vmovdqu [rsp + 128], ymm4",
+    "vmovdqu [rsp + 160], ymm5",
+    "vmovdqu [rsp + 192], ymm6",
+    "vmovdqu [rsp + 224], ymm7",
+    "vmovdqu [rsp + 256], ymm8",
+    "vmovdqu [rsp + 288], ymm9",
+    "vmovdqu [rsp + 320], ymm10",
+    "vmovdqu [rsp + 352], ymm11",
+    "vmovdqu [rsp + 384], ymm12",
+    "vmovdqu [rsp + 416], ymm13",
+    "vmovdqu [rsp + 448], ymm14",
+    "vmovdqu [rsp + 480], ymm15",
+    "mov qword ptr [rsp + 512], 0",
+    "mov qword ptr [rsp + 520], 0",
+    "stmxcsr [rsp + 512]",
+    "fnstcw [rsp + 520]",
+    "mov rbx, rsp",
+    "sub rsp, 0x68",
+    "lea rax, [rsp + 0x50]",
+    "mov [rsp + 0x28], rax",
+    "mov [rsp + 0x30], rbx",
+    "mov qword ptr [rsp + 0x38], 664",
+    "mov qword ptr [rsp + 0x40], 0",
+    "mov qword ptr [rsp + 0x48], 0",
+    "mov r10d, 12",
+    "xor edx, edx",
+    "xor r8d, r8d",
+    "xor r9d, r9d",
+    "mov eax, 2",
+    "syscall",
+    "mov r10, -1",
+    "mov edx, 77",
+    "mov eax, 1",
+    "syscall",
+    "ud2",
+);
+#[test]
+fn it_goes_on_with_what_a_handler_chose() {
+    alone(|| {
+        let machine = machine(1);
+        let code = [fills(), says_its_registers()].concat();
+        let Output { end, stderr, .. } = run(&machine, hears(&code, chooses(), DATA));
+        assert_eq!(end, DONE);
+        let mut from = Cursor::new(&stderr.bytes);
+        let vectors: [[u64; 4]; 16] = from.take().expect("the vector registers");
+        let [mxcsr, control]: [u64; 2] = from.take().expect("how it computes");
+        let general: [u64; 16] = from.take().expect("the general registers");
+        let flags: u64 = from.take().expect("the flags");
+        for (number, is) in vectors.into_iter().enumerate() {
+            let [mut low, more, mut high, last] = vector(number);
+            if number == 3 {
+                low = !low
+            }
+            if number == 5 {
+                high = !high
+            }
+            assert_eq!(is[..2], [low, more], "the lower half of {number}");
+            assert_eq!(is[2..], [high, last], "the upper half of {number}");
+        }
+        assert_eq!(mxcsr, u64::from(MXCSR ^ 0x6000));
+        assert_eq!(control, u64::from(CONTROL_WORD ^ 0x0c00));
+        for (number, is) in (0..).zip(general) {
+            let want = match number {
+                // The flags and eleven registers were pushed before it.
+                4 => FIRST_SP - 64 - 12 * 8,
+                12 => !(NUMBERED + number),
+                _ => NUMBERED + number,
+            };
+            assert_eq!(is, want, "general register {number}: {is:#x}");
+        }
+        assert_eq!(flags, 0x247);
+        nothing_is_left(machine);
+    })
+}
+
+code!(has_another_stack, "mov rsp, [rcx]", "ud2");
+#[test]
+fn without_a_stack_it_ends_with_the_first_code() {
+    alone(|| {
+        let machine = machine(1);
+        let end = End {
+            how: How::Faulted,
+            code: NtStatus::STATUS_ILLEGAL_INSTRUCTION.as_u32(),
+        };
+        const NEEDS: u64 = size_of::<Told>() as u64;
+        for (what, sp) in [
+            ("nothing is there", 0x5000_0000),
+            ("address 0", 0),
+            ("its lowest place is below 0", NEEDS - 1),
+            ("below the lowest page of a program", NEEDS + 8),
+            ("the kernel's half", 1 << 63),
+            ("no address", 1 << 47),
+            ("the highest number", u64::MAX),
+            ("half of it is below the stack", STACK + NEEDS / 2),
+            ("nobody may write there", CODE + PAGE as u64),
+        ] {
+            let (code, hears) = (has_another_stack(), says_what_it_heard());
+            let what_it_is = program_that_hears(code, hears, DATA, THREAD, bytes_of(&sp), 1);
+            let says = run(&machine, what_it_is);
+            assert_eq!(says.end, end, "another code: {what}");
+            assert_eq!(says.stderr.bytes, b"", "{what}");
+        }
+        // It fails again each time that it's told, until its stack is used up.
+        let output = run(&machine, hears(isnt_code(), isnt_code(), DATA));
+        assert_eq!(output.end, end, "a handler that fails too");
+        nothing_is_left(machine);
+    })
+}
+
+const GOES_ON: u64 = 4;
+#[test]
+fn registers_that_arent_there_are_refused() {
+    alone(|| {
+        let machine = machine(1);
+        const NOWHERE: u64 = 0x5000_0000;
+        const VIOLATION: u64 = NtStatus::STATUS_ACCESS_VIOLATION.as_u32() as u64;
+        let end = DATA + (DATA_PAGES * PAGE) as u64;
+        let all = [
+            (NOWHERE, ROOM),
+            (0, ROOM),
+            (1 << 63, ROOM),
+            (u64::MAX - 100, ROOM),
+            // All registers but the last are there.
+            (end - 760, ROOM),
+            (ROOM, NOWHERE),
+            (ROOM, u64::MAX),
+            (ROOM, end - 248),
+        ]
+        .map(|(context, upper)| Asks {
+            number: GOES_ON,
+            first: [context, upper, 0, 0],
+            ..Asks::default()
+        });
+        let found = found(&all, run(&machine, calls(&all)));
+        assert_eq!(found.answers, [VIOLATION; 8]);
+        assert_eq!(found.end, DONE);
+        nothing_is_left(machine);
+    })
+}
+
+// Its argument is the address of a `CONTEXT`, with the upper halves behind it.
+code!(
+    goes_on,
+    "mov r10, rcx",
+    "lea rdx, [rcx + 1232]",
+    "mov eax, 4",
+    "syscall",
+    "ud2",
+);
+code!(
+    ends_well,
+    "mov r10, -1",
+    "mov edx, 77",
+    "mov eax, 1",
+    "syscall",
+    "ud2"
+);
+/// Whatever a program writes there, it's only the program that suffers.
+#[test]
+fn any_registers_are_the_programs_own_trouble() {
+    alone(|| {
+        let machine = machine(1);
+        let code = [goes_on(), ends_well()].concat();
+        // Any numbers will do, and these are the same in each run.
+        let mut last = 0x9e37_79b9_7f4a_7c15_u64;
+        let mut any = || {
+            last ^= last << 13;
+            last ^= last >> 7;
+            last ^= last << 17;
+            last
+        };
+        const WORDS: usize = (1232 + 256) / 8;
+        let rip = offset_of!(Registers, rip) / 8;
+        for round in 0..64 {
+            let mut words: [u64; WORDS] = std::array::from_fn(|_| match round {
+                0 => u64::MAX,
+                1 => 0,
+                _ => any(),
+            });
+            let output = |words: &[u64; WORDS]| {
+                run(&machine, program(&code, DATA, THREAD, bytes_of(words))).end
+            };
+            let end = output(&words);
+            assert_eq!(end.how, How::Faulted, "it went on at nowhere: {end:?}");
+            // With a good place to go on, everything else may be as it is. But one of the flags stops it after each instruction, and then
+            // it's told of that on a stack that isn't there.
+            words[rip] = CODE + goes_on().len() as u64;
+            words[8] &= !(0x100 << 32);
+            assert_eq!(output(&words), DONE, "round {round}");
+        }
+        nothing_is_left(machine);
+    })
+}
