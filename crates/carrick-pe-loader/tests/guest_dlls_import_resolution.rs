@@ -55,6 +55,7 @@ fn test_guest_dlls_architecture_and_exports() {
         names(&ntdll_exports),
         [
             "NtWriteFile",
+            "carrick_exception",
             "carrick_exit_process",
             "carrick_process_start"
         ]

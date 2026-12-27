@@ -433,6 +433,9 @@ dependencies = [
 [[package]]
 name = "carrick-nt-abi"
 version = "0.1.0"
+dependencies = [
+ "carrick-wire",
+]
 
 [[package]]
 name = "carrick-nt-mistakes"

@@ -1,9 +1,14 @@
 //! Where a CPU keeps what a program says, and what it finds as it begins.
-use carrick_arch::{UserRegs, UserVa};
+use crate::exception::Exception;
+use carrick_arch::{Arch, UserRegs, UserVa};
 use carrick_cpu_x86::{Extra, Regs};
+use carrick_kernel::Cx;
+use carrick_mem::{AccessError, Sys};
 use carrick_nt_abi::NtStatus;
 use carrick_nt_payload::Start;
 use carrick_wire::{low_half, wrong};
+
+mod told;
 
 /// What a program has said as it called.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,6 +33,22 @@ pub trait NtRegs: UserRegs {
     fn begins(start: Start) -> Self;
     /// The registers that aren't among these: the thread pointer, and how it computes.
     fn begins_with(extra: &mut Self::Extra, start: Start);
+    /// Below the program's stack pointer it writes what has happened and what was in all registers, as `carrick_nt_abi::exception` has it for
+    /// this CPU. Then the program goes on at `exceptions`, with a stack pointer that says where that is. If it fails, the program is
+    /// where it was.
+    fn told<S: Sys>(
+        cx: &mut Cx<'_, S>,
+        what: &Exception,
+        exceptions: UserVa,
+    ) -> Result<(), AccessError>
+    where
+        S::A: Arch<Regs = Self, Extra = Self::Extra>;
+    /// The way back: the thread has the registers that lie there. If it fails, it has those from before.
+    ///
+    /// Bare: two addresses, as the program has written them. The second is for what the first has no room for.
+    fn goes_on<S: Sys>(cx: &mut Cx<'_, S>, context: u64, more: u64) -> Result<(), AccessError>
+    where
+        S::A: Arch<Regs = Self, Extra = Self::Extra>;
     /// Planted mistake: replaces this thread's GS base with the previous program's GS base.
     #[cfg(carrick_planted)]
     fn keep_last_gs(extra: &mut Self::Extra);
@@ -72,6 +93,22 @@ impl NtRegs for Regs {
             all.mxcsr = MXCSR;
             all.xstate_bv |= X87_AND_SSE
         })
+    }
+    fn told<S: Sys>(
+        cx: &mut Cx<'_, S>,
+        what: &Exception,
+        exceptions: UserVa,
+    ) -> Result<(), AccessError>
+    where
+        S::A: Arch<Regs = Regs, Extra = Extra>,
+    {
+        told::told(cx, what, exceptions)
+    }
+    fn goes_on<S: Sys>(cx: &mut Cx<'_, S>, context: u64, more: u64) -> Result<(), AccessError>
+    where
+        S::A: Arch<Regs = Regs, Extra = Extra>,
+    {
+        told::goes_on(cx, context, more)
     }
     #[cfg(carrick_planted)]
     fn keep_last_gs(extra: &mut Extra) {

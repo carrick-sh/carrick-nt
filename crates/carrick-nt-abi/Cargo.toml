@@ -7,6 +7,7 @@ authors = ["Timothy J Fontaine <tjfontaine@atxconsulting.com>"]
 license = "MIT OR Apache-2.0"
 
 [dependencies]
+carrick-wire.workspace = true
 
 # `clippy.toml` has the rules for code that runs in the kernel, and nothing of this does.
 [lints.clippy]
