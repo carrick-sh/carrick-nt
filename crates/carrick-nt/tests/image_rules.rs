@@ -91,9 +91,11 @@ fn each_file_starts_or_is_refused_as_on_windows() {
                 _ => &its,
             };
             // There is no program yet whose loader could read behind the image. `docs/windows.md` says more.
-            let wants = match question {
-                Question::NamesEndTheImage | Question::LibrariesEndTheImage => REFUSED,
-                _ => its,
+            let has_no_end = [Question::NamesEndTheImage, Question::LibrariesEndTheImage];
+            let wants = if has_no_end.contains(&question) {
+                REFUSED
+            } else {
+                its
             };
             assert_eq!(did, wants, "{name}");
         }
