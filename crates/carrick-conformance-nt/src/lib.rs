@@ -5,10 +5,14 @@
 //! - `comparator`: differential conformance evaluator comparing Carrick runs against receipts.
 //! - `pe`: clean-room PE32+ header, section, and import validator.
 //! - `harness`: automated Windows container test capture harness.
+//! - `asked`: whether real Windows has been asked about each function that our libraries offer.
 
+pub mod asked;
 pub mod census;
 pub mod comparator;
 pub mod harness;
+#[cfg(carrick_planted)]
+pub mod mistakes;
 pub mod pe;
 pub mod programs;
 pub mod receipt;

@@ -2,9 +2,12 @@
 //!
 //! Citations:
 //! - docs/design/ntdll-bootstrap.md Section 2.3 & 3.8: Standard Handles & Console Initialization
-//! - Microsoft Learn: Win32 Console & Process APIs (GetStdHandle, WriteFile, WriteConsole, ExitProcess)
+//! - Microsoft Learn: Win32 Console & Process APIs (GetStdHandle, WriteFile, ExitProcess)
 //! - Microsoft Learn: winternl.h (PEB, RTL_USER_PROCESS_PARAMETERS)
 //! - Clean-Room Rules: No Wine/ReactOS, no leaked Microsoft code.
+//!
+//! **A function is exported only if real Windows has been asked about it.** A program that wants another one doesn't start, and hears its
+//! name. A test reads the exports of the built file: `every_export_has_its_question`.
 
 #![no_std]
 
@@ -26,21 +29,28 @@ extern "system" {
         key: *const u32,
     ) -> NtStatus;
 
-    fn RtlExitUserProcess(exit_status: u32) -> !;
+    fn carrick_exit_process(exit_status: u32) -> !;
 }
 
-/// DLL Entry Point for KERNEL32.dll.
-///
-/// # Safety
-/// Called by the PE loader during DLL initialization or detachment.
-#[no_mangle]
-pub unsafe extern "system" fn DllMain(
-    _hinst_dll: *mut core::ffi::c_void,
-    _fdw_reason: u32,
-    _lp_reserved: *mut core::ffi::c_void,
-) -> i32 {
-    1 // TRUE
-}
+// Where a library begins and ends, for the linker, and what the compiler calls to copy memory. They are assembler because a Rust function
+// with a name of its own would be exported too, and no program may call these.
+core::arch::global_asm!(
+    ".globl DllMain",
+    "DllMain:",
+    "mov eax, 1", // TRUE
+    "ret",
+    // `rcx` is where it goes, `rdx` where it comes from, `r8` how many bytes. It returns `rcx`.
+    ".globl memcpy",
+    "memcpy:",
+    "mov rax, rcx",
+    "2: test r8, r8",
+    "jz 3f",
+    "dec r8",
+    "mov r9b, [rdx + r8]",
+    "mov [rcx + r8], r9b",
+    "jmp 2b",
+    "3: ret",
+);
 
 /// Win32 Standard Handle IDs
 pub const STD_INPUT_HANDLE: u32 = 0xFFFF_FFF6; // ((DWORD)-10)
@@ -109,19 +119,13 @@ pub unsafe extern "system" fn GetCommandLineW() -> *const u16 {
     (*proc_params).command_line.buffer.as_u64() as *const u16
 }
 
-/// Retrieves the environment variables for the current process.
+/// The environment: names and values in UTF-16, each with a zero at its end, and one more zero at the end of all.
 ///
-/// Citations:
-/// - Microsoft Learn: GetEnvironmentStringsW function
-///   https://learn.microsoft.com/en-us/windows/win32/api/processenv/nf-processenv-getenvironmentstringsw
-/// - Where the block lies is ours: `carrick_nt_abi::OurParameters`
-///
-/// Returns a pointer to the double-null-terminated UTF-16 environment block in `OurParameters::environment`.
+/// Where it lies is ours: `carrick_nt_abi::OurParameters`.
 ///
 /// # Safety
 /// Requires valid `GS` base pointer initialized to current thread's TEB.
-#[no_mangle]
-pub unsafe extern "system" fn GetEnvironmentStringsW() -> *const u16 {
+unsafe fn environment() -> *const u16 {
     let peb: *const Peb;
     core::arch::asm!("mov {}, gs:[0x60]", out(reg) peb, options(pure, nomem, nostack));
     if peb.is_null() {
@@ -134,19 +138,6 @@ pub unsafe extern "system" fn GetEnvironmentStringsW() -> *const u16 {
     }
 
     (*proc_params).ours.environment.as_u64() as *const u16
-}
-
-/// Frees a block of environment strings allocated by `GetEnvironmentStringsW`.
-///
-/// Citations:
-/// - Microsoft Learn: FreeEnvironmentStringsW function
-///   https://learn.microsoft.com/en-us/windows/win32/api/processenv/nf-processenv-freeenvironmentstringsw
-///
-/// # Safety
-/// `penv` must point to an environment block returned by `GetEnvironmentStringsW`, or may be null.
-#[no_mangle]
-pub unsafe extern "system" fn FreeEnvironmentStringsW(_penv: *const u16) -> i32 {
-    1 // TRUE
 }
 
 /// Retrieves the contents of the specified variable from the environment block of the calling process.
@@ -177,7 +168,7 @@ pub unsafe extern "system" fn GetEnvironmentVariableW(
         return 0;
     }
 
-    let env_ptr = GetEnvironmentStringsW();
+    let env_ptr = environment();
     if env_ptr.is_null() {
         return 0;
     }
@@ -229,24 +220,6 @@ pub unsafe extern "system" fn GetEnvironmentVariableW(
     0
 }
 
-/// Sets the value of an environment variable for the current process.
-///
-/// Not implemented yet: returns `0` (`FALSE`) honestly rather than claiming success.
-///
-/// Citations:
-/// - Microsoft Learn: SetEnvironmentVariableW function
-///   https://learn.microsoft.com/en-us/windows/win32/api/processenv/nf-processenv-setenvironmentvariablew
-///
-/// # Safety
-/// `lp_name` and `lp_value` must be valid null-terminated UTF-16 strings if non-null.
-#[no_mangle]
-pub unsafe extern "system" fn SetEnvironmentVariableW(
-    _lp_name: *const u16,
-    _lp_value: *const u16,
-) -> i32 {
-    0 // FALSE: not implemented
-}
-
 /// Writes data to the specified file or input/output (I/O) device.
 ///
 /// Forwards directly to NTDLL `NtWriteFile`.
@@ -287,94 +260,15 @@ pub unsafe extern "system" fn WriteFile(
     }
 }
 
-/// Writes a character string to a console screen buffer beginning at the current cursor location.
-///
-/// # Safety
-/// `lp_buffer` must point to readable bytes.
-#[no_mangle]
-pub unsafe extern "system" fn WriteConsoleA(
-    h_console_output: NtHandle,
-    lp_buffer: *const u8,
-    n_number_of_chars_to_write: u32,
-    lp_number_of_chars_written: *mut u32,
-    lp_reserved: *mut core::ffi::c_void,
-) -> i32 {
-    WriteFile(
-        h_console_output,
-        lp_buffer,
-        n_number_of_chars_to_write,
-        lp_number_of_chars_written,
-        lp_reserved,
-    )
-}
-
-/// Writes a wide character string to a console screen buffer.
-///
-/// # Safety
-/// `lp_buffer` must point to readable UTF-16 code units.
-#[no_mangle]
-pub unsafe extern "system" fn WriteConsoleW(
-    h_console_output: NtHandle,
-    lp_buffer: *const u16,
-    n_number_of_chars_to_write: u32,
-    lp_number_of_chars_written: *mut u32,
-    lp_reserved: *mut core::ffi::c_void,
-) -> i32 {
-    let byte_count = n_number_of_chars_to_write.saturating_mul(2);
-    let mut bytes_written = 0u32;
-
-    let res = WriteFile(
-        h_console_output,
-        lp_buffer as *const u8,
-        byte_count,
-        &mut bytes_written,
-        lp_reserved,
-    );
-
-    if !lp_number_of_chars_written.is_null() {
-        *lp_number_of_chars_written = bytes_written / 2;
-    }
-
-    res
-}
-
 /// Ends the calling process and all its threads.
 ///
-/// Forwards to NTDLL `RtlExitUserProcess`.
+/// Forwards to `carrick_exit_process` in our `ntdll`.
 ///
 /// # Safety
 /// Immediately terminates process execution and never returns.
 #[no_mangle]
 pub unsafe extern "system" fn ExitProcess(u_exit_code: u32) -> ! {
-    RtlExitUserProcess(u_exit_code);
-}
-
-/// Freestanding memcpy implementation for /nodefaultlib linking.
-///
-/// # Safety
-/// `dest` and `src` must point to valid memory buffers of at least `n` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn memcpy(dest: *mut u8, src: *const u8, n: usize) -> *mut u8 {
-    let mut i = 0;
-    while i < n {
-        core::ptr::write_volatile(dest.add(i), core::ptr::read_volatile(src.add(i)));
-        i += 1;
-    }
-    dest
-}
-
-/// Freestanding memset implementation for /nodefaultlib linking.
-///
-/// # Safety
-/// `dest` must point to a valid writable buffer of at least `n` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn memset(dest: *mut u8, c: i32, n: usize) -> *mut u8 {
-    let mut i = 0;
-    while i < n {
-        core::ptr::write_volatile(dest.add(i), c as u8);
-        i += 1;
-    }
-    dest
+    carrick_exit_process(u_exit_code);
 }
 
 #[panic_handler]
