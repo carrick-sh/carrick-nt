@@ -57,18 +57,24 @@ cargo run -p carrick-conformance-nt --bin carrick-oracle-capture -- --dry-run
 
 ### 4.2 Capturing or refreshing all kept programs
 
-All kept programs in `programs/` have run on real Windows Server 2025, and their recordings are committed in `tests/oracle/receipts/`. To re-capture them after changing a program's source (or to capture a new program):
+The recordings are in `tests/oracle/receipts/`, each with the name of its program. If a program has several, one for each word that it can be given, the word is behind a `-`: `exceptions-fault.json`. `cargo test -p carrick-conformance-nt --test programs` says which program has none.
+
+A program is recorded only if it says the same twenty times. `--runs 20` does that: it runs the program so often, and writes the recording only if all runs agree. If they don't, it prints each line that differs. Such a line is no rule. It leaves the program, or is said in another way. To re-capture them after changing a program's source (or to capture a new program):
 
 ```bash
 capture() {
   name=$1; shift
   cargo run -p carrick-conformance-nt --bin carrick-oracle-capture -- \
-    --host administrator@<oracle-vm-host-or-ip> --timeout 30 \
+    --host administrator@<oracle-vm-host-or-ip> --timeout 60 --runs 20 \
     --binary programs/$name.exe \
     --source crates/carrick-conformance-nt/fixtures/$name/src/main.rs \
-    --output tests/oracle/receipts/$name.json "$@"
+    --output tests/oracle/receipts/$name.json "$@" # a later --output replaces this one
 }
 for name in hello_console start_state wide_exit returns faults write_edges write_to_pipes write_partial; do capture $name; done
+for name in exceptions memory_rules waits_many thread_control file_rules; do capture $name; done
+for word in fault break raise filter fastfail overflow terminate; do
+  capture exceptions --app-args $word --output tests/oracle/receipts/exceptions-$word.json
+done
 capture echo_cmdline_env --app-args "arg1 arg2" --env CARRICK_TEST=differential_witness
 ```
 
@@ -81,6 +87,13 @@ capture echo_cmdline_env --app-args "arg1 arg2" --env CARRICK_TEST=differential_
 | `write_edges` | what `NtWriteFile` answers if something is wrong, in which order it looks, and when it writes the status block |
 | `write_to_pipes` | the same for a pipe that nobody reads, and for the end that is only for reading. Our own libraries can't run this one yet |
 | `write_partial` | what `NtWriteFile` answers when only the first part of the buffer is mapped, on a file and on a pipe. Our own libraries can't run this one yet |
+| `exceptions` | what a program hears of its own faults: the record, the registers, and who is asked in which order. With a word it ends in that way, and the exit code is the answer |
+| `memory_rules` | where a reservation lies, what each call refuses, guard pages, views of a section, and the page with the clock |
+| `waits_many` | waiting for any or all of several objects: which index, what is taken, and mutexes whose owner has ended |
+| `thread_control` | suspending a thread, its registers, asynchronous procedure calls, and ending it |
+| `file_rules` | names without case, forbidden names, sharing, and deleting or renaming what is open |
+
+Our own libraries can't run the last five yet.
 
 `cargo test --no-fail-fast -p carrick-conformance-nt --test programs` verifies that every committed receipt matches the kept binary and its source, and `cargo test --no-fail-fast -p carrick-nt --test windows` checks Carrick's kernel against the recordings. If a test fails after a new recording, Windows is right and our kernel must be updated to match.
 

@@ -23,6 +23,9 @@ name = "carrick-import-census"
 path = "src/bin/import_census.rs"
 
 # `clippy.toml` has the rules for code that runs in the kernel, and nothing of this does.
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(carrick_planted)"] }
+
 [lints.clippy]
 disallowed_macros = "allow"
 disallowed_methods = "allow"
