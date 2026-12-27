@@ -323,7 +323,8 @@ fn vectors_go_on<S: Sys>(
 where
     S::A: Arch<Regs = Regs, Extra = Extra>,
 {
-    let (mut its, mut its_upper) = (FRESH, UpperHalves([[0; 2]; 16]));
+    let mut its = FRESH;
+    let mut its_upper = UpperHalves([[0; 2]; 16]);
     get_into(cx, float, &mut its)?;
     get_into(cx, upper, &mut its_upper)?;
     cx.extra(|extra| extra.set_vectors_with(|all| give(&its, &its_upper, all)));
