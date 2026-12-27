@@ -1,7 +1,7 @@
 //! One step up from a frame: "x64 exception handling", with its parts "Unwind procedure" and "struct UNWIND_INFO".
 //!
 //! The data is a program's own, so whatever it says, there is an answer.
-use crate::{Register, Registers, Vector, VectorRegister};
+use crate::{Register, Registers, Steps, Vector, VectorRegister};
 use carrick_nt_abi::{Bytes, Image, Rva};
 use carrick_wire::{Cursor, laid_out, record, wrong};
 use core::fmt;
@@ -85,9 +85,25 @@ const LONGEST_CHAIN: usize = 32;
 pub struct Frame {
     /// "Establisher frame": the lowest address of the room that the function has for itself.
     pub established: StackVa,
-    /// Its handler, and where the data for that begins. Only if the program was inside the function, and neither in its prologue nor in
+    /// The function, its handler, and where the data for that begins. Only if the program was inside the function, and neither in its prologue nor in
     /// its epilogue.
-    pub handler: Option<(CodeVa, Rva)>,
+    pub handler: Option<(Function, CodeVa, Rva)>,
+}
+impl Frame {
+    /// One step up from code that belongs to nobody. It can only be a function that keeps nothing on the stack, or a call that went wrong.
+    pub(crate) fn without_a_module(
+        registers: &mut Registers,
+        steps: &mut Steps,
+        read: &mut impl FnMut(StackVa) -> Option<u64>,
+    ) -> Result<Frame, BadUnwind> {
+        steps.spend(1).ok_or(BadUnwind::TooLong)?;
+        let established = registers.sp();
+        Stack { registers, read }.returns()?;
+        Ok(Frame {
+            established,
+            handler: None,
+        })
+    }
 }
 
 /// Why there is no step up.
@@ -103,6 +119,8 @@ pub enum BadUnwind {
     Code,
     /// One entry leads to the next, and there is no end.
     Chain,
+    /// It took more steps than whoever asks allows.
+    TooLong,
 }
 impl fmt::Display for BadUnwind {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -112,6 +130,7 @@ impl fmt::Display for BadUnwind {
             BadUnwind::Version => f.write_str("the unwind data has another version"),
             BadUnwind::Code => f.write_str("there is no such unwind code"),
             BadUnwind::Chain => f.write_str("the unwind data has no end"),
+            BadUnwind::TooLong => f.write_str("the way up takes too long"),
         }
     }
 }
@@ -142,12 +161,16 @@ impl<'a> Module<'a> {
             functions,
         })
     }
+    /// Where it lies.
+    pub fn base(&self) -> CodeVa {
+        self.base
+    }
     /// How far this is from the image's beginning, if it's in there.
     pub fn place(&self, CodeVa(at): CodeVa) -> Option<Rva> {
         let far = Rva(u32::try_from(at.checked_sub(self.base.0)?).ok()?);
         self.image.has(far).then_some(far)
     }
-    fn address(&self, Rva(at): Rva) -> CodeVa {
+    pub(crate) fn address(&self, Rva(at): Rva) -> CodeVa {
         CodeVa(self.base.0.wrapping_add(u64::from(at)))
     }
     fn function_number(&self, number: usize) -> Option<Function> {
@@ -175,7 +198,11 @@ impl<'a> Module<'a> {
     /// The entry in which a function begins, if this one is only a later part of it.
     fn first_part(&self, mut part: Function) -> Option<Function> {
         for _ in 0..=LONGEST_CHAIN {
-            match Entry::read(self, part.unwinds).ok()?.goes_on_in().ok()? {
+            match Entry::read(self, part.unwinds)
+                .ok()?
+                .goes_on_in(self)
+                .ok()?
+            {
                 Some(before) => part = before,
                 None => return Some(part),
             }
@@ -204,33 +231,30 @@ impl<'a> Module<'a> {
         &self,
         registers: &mut Registers,
         handles: Handles,
+        steps: &mut Steps,
         read: &mut impl FnMut(StackVa) -> Option<u64>,
     ) -> Result<Frame, BadUnwind> {
-        let mut stack = Stack { registers, read };
-        let at = self.place(stack.registers.pc);
+        let at = self.place(registers.pc);
         let found = at.and_then(|at| Some((at, self.function(at)?)));
         let Some((at, function)) = found else {
-            let established = stack.registers.sp();
-            stack.returns()?;
-            return Ok(Frame {
-                established,
-                handler: None,
-            });
+            return Frame::without_a_module(registers, steps, read);
         };
-        self.leave(&mut stack, handles, at, function)
+        self.leave(&mut Stack { registers, read }, handles, steps, at, function)
     }
     fn leave<R: FnMut(StackVa) -> Option<u64>>(
         &self,
         stack: &mut Stack<'_, R>,
         handles: Handles,
+        steps: &mut Steps,
         at: Rva,
         function: Function,
     ) -> Result<Frame, BadUnwind> {
-        let mut entry = Entry::read(self, function.unwinds)?;
+        let entry = Entry::read(self, function.unwinds)?;
+        steps.spend(entry.costs()).ok_or(BadUnwind::TooLong)?;
         // How much of the prologue has run: all of it, or as far as the program has come. The page counts the place right behind it as a
         // part of it. All of it has run there, so only the handler makes a difference, and here it's asked.
         let behind = at.0.saturating_sub(function.begins.0);
-        let mut done = u8::try_from(behind)
+        let done = u8::try_from(behind)
             .ok()
             .filter(|behind| *behind < entry.head.prologue && !wrong!(TheWholePrologueHasRun));
         if done.is_none()
@@ -240,30 +264,40 @@ impl<'a> Module<'a> {
             return epilogue.finish(stack);
         }
         let established = entry.established(stack.registers, done)?;
-        let is_inside = done.is_none();
+        let handler = self.undo_all(stack, handles, steps, entry, done)?;
+        // Only if the program was behind the prologue.
+        let handler = handler.filter(|_| done.is_none());
+        let handler = handler.map(|(code, data)| (function, self.address(code), data));
+        Ok(Frame {
+            established,
+            handler,
+        })
+    }
+    /// Undoes what has run of this entry's prologue, and all of those before it. The handler stands in the first one.
+    fn undo_all<R: FnMut(StackVa) -> Option<u64>>(
+        &self,
+        stack: &mut Stack<'_, R>,
+        handles: Handles,
+        steps: &mut Steps,
+        mut entry: Entry<'a>,
+        mut done: Option<u8>,
+    ) -> Result<Option<(Rva, Rva)>, BadUnwind> {
         let mut interrupted = false;
         for _ in 0..=LONGEST_CHAIN {
             interrupted |= entry.undo(stack, done)?;
-            let Some(next) = entry.goes_on_in()? else {
+            let Some(next) = entry.goes_on_in(self)? else {
                 if !interrupted {
                     stack.returns()?
                 }
-                let handler = entry.handler(handles)?.filter(|_| is_inside);
-                let handler = handler.map(|(code, data)| (self.address(code), data));
-                return Ok(Frame {
-                    established,
-                    handler,
-                });
+                return entry.handler(self, handles);
             };
             if wrong!(AChainIsCut) {
                 stack.returns()?;
-                return Ok(Frame {
-                    established,
-                    handler: None,
-                });
+                return Ok(None);
             }
             // All of that one's prologue came before this one's.
             entry = Entry::read(self, next.unwinds)?;
+            steps.spend(entry.costs()).ok_or(BadUnwind::TooLong)?;
             done = None;
         }
         Err(BadUnwind::Chain)
@@ -310,14 +344,11 @@ impl FrameRegister {
     }
 }
 
-/// Unwind data, with its codes, and what is behind them.
+/// Unwind data, with its codes.
 struct Entry<'a> {
     at: Rva,
     head: Head,
     codes: Cursor<'a>,
-    behind: Bytes<'a>,
-    /// Where `behind` begins.
-    behind_at: Rva,
 }
 impl<'a> Entry<'a> {
     fn read(module: &Module<'a>, at: Rva) -> Result<Entry<'a>, BadUnwind> {
@@ -329,16 +360,28 @@ impl<'a> Entry<'a> {
         }
         let len = u32::from(head.codes) * 2;
         let codes = data.bytes(carrick_wire::index(u64::from(len))).ok_or(bad)?;
-        // "For alignment purposes, this array always has an even number of entries".
-        let len = len.next_multiple_of(4);
-        let behind_at = at.behind(4).and_then(|at| at.behind(len)).ok_or(bad)?;
-        Ok(Entry {
+        let entry = Entry {
             at,
             head,
             codes: Cursor::new(codes),
-            behind: module.at(behind_at)?,
-            behind_at,
-        })
+        };
+        if wrong!(SomethingAlwaysFollows) {
+            entry.behind(module)?;
+        }
+        Ok(entry)
+    }
+    /// What follows the codes, and where that is. Only an entry whose flags say so has anything there. The data of any other may end
+    /// exactly where the image does.
+    fn behind(&self, module: &Module<'a>) -> Result<(Rva, Bytes<'a>), BadUnwind> {
+        // "For alignment purposes, this array always has an even number of entries".
+        let len = (u32::from(self.head.codes) * 2).next_multiple_of(4);
+        let at = self.at.behind(4).and_then(|at| at.behind(len));
+        let at = at.ok_or(BadUnwind::Data(self.at))?;
+        Ok((at, module.at(at)?))
+    }
+    /// Bare: a count of steps. The codes are gone through a few times, and that is the same for all.
+    fn costs(&self) -> u32 {
+        u32::from(self.head.codes).saturating_add(1)
     }
     fn flags(&self) -> u8 {
         self.head.version_and_flags >> 3
@@ -429,20 +472,26 @@ impl<'a> Entry<'a> {
         }
         Ok(interrupted)
     }
-    fn goes_on_in(&self) -> Result<Option<Function>, BadUnwind> {
+    fn goes_on_in(&self, module: &Module<'a>) -> Result<Option<Function>, BadUnwind> {
         if self.flags() & CHAINED == 0 {
             return Ok(None);
         }
-        let next = { self.behind }.take();
+        let (_, mut behind) = self.behind(module)?;
+        let next = behind.take();
         next.map(Some).ok_or(BadUnwind::Data(self.at))
     }
-    fn handler(&self, handles: Handles) -> Result<Option<(Rva, Rva)>, BadUnwind> {
+    fn handler(
+        &self,
+        module: &Module<'a>,
+        handles: Handles,
+    ) -> Result<Option<(Rva, Rva)>, BadUnwind> {
         if self.flags() & handles.flag() == 0 {
             return Ok(None);
         }
         let bad = BadUnwind::Data(self.at);
-        let handler: Rva = { self.behind }.take().ok_or(bad)?;
-        let data = self.behind_at.behind(4).ok_or(bad)?;
+        let (at, mut behind) = self.behind(module)?;
+        let handler: Rva = behind.take().ok_or(bad)?;
+        let data = at.behind(4).ok_or(bad)?;
         Ok(Some((handler, data)))
     }
 }
@@ -528,7 +577,11 @@ impl<'a> Epilogue<'a> {
             it
         });
         let pops = code;
-        while pop(&mut code).is_some() {}
+        // Nobody pops a register twice, so what goes on longer isn't an epilogue.
+        let mut left = Register::ALL.iter();
+        while pop(&mut code).is_some() {
+            left.next()?;
+        }
         ends(code, module, function)?.then_some(Epilogue {
             gives_back,
             pops,

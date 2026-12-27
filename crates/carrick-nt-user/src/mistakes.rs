@@ -8,8 +8,20 @@ carrick_wire::mistakes! {
     AnEpilogueIsAsTheRest => ["carrick-nt-user an_epilogue_that_has_run_halfway" says "a handler before"];
     /// Unwind data goes on in another entry, and nobody looks there.
     AChainIsCut => ["carrick-nt-user a_chain_is_undone_to_its_first_part" says "no way up through a chain"];
+    /// A handler that wants to be the first one is put behind the others.
+    TheLastHandlerIsFirst => ["carrick-nt-user a_new_handler_is_the_first_or_the_last" says "asked in another order"];
+    /// The program goes on, and those who want to hear of that don't.
+    ContinueHandlersAreForgotten => ["carrick-nt-user everybody_is_asked_in_the_order_of_windows" says "asked in another order"];
+    /// A program says that it can't go on after an exception, and it does.
+    EveryExceptionIsOver => ["carrick-nt-user a_final_exception_stays_final" says "it went on after a final exception"];
+    /// A frame's caller may lie below it, or be the frame itself.
+    AFrameMayGoDown => ["carrick-nt-user a_frame_that_goes_down_ends_the_search" says "a frame that isn't above the last one was asked"];
+    /// Nobody counts the steps of a search.
+    ASearchHasNoEnd => ["carrick-nt-user a_search_has_an_end" says "the search has no end"];
     /// The later part of a function doesn't say that the first one has set the frame pointer, and nobody thinks of it.
     ALaterPartHasNoFrame => ["carrick-nt-user a_later_part_counts_from_the_frame_pointer" says "another frame"];
+    /// Unwind data ends with its codes and says so, and somebody still looks for more behind them.
+    SomethingAlwaysFollows => ["carrick-nt-user unwind_data_may_end_with_the_image" says "nothing has to follow"];
     /// In an epilogue, a function with a frame pointer has its frame where every other one has it.
     AnEpilogueHasOneFrame => ["carrick-nt-user an_epilogue_that_has_run_halfway" says "another frame before"];
 }

@@ -4,7 +4,7 @@
 //! Every function begins at `BEGINS`, and each step of its prologue counts as an instruction of four bytes.
 use carrick_nt_user::{
     BadUnwind, CodeVa, Frame, Functions, Handles, Image, Module, Register, Registers, Rva, StackVa,
-    Vector, VectorRegister,
+    Steps, Vector, VectorRegister,
 };
 use carrick_wire::bytes_of;
 use std::collections::BTreeMap;
@@ -252,7 +252,12 @@ fn up_with(
     let mut registers = machine.now.clone();
     registers.pc = CodeVa(BASE + u64::from(at));
     let mut read = |StackVa(at)| machine.stack.get(&at).copied();
-    let frame = module.unwind(&mut registers, handles, &mut read)?;
+    let frame = module.unwind(
+        &mut registers,
+        handles,
+        &mut Steps::for_a_search(),
+        &mut read,
+    )?;
     Ok((registers, frame))
 }
 fn up(memory: &[u8], machine: &Machine, at: u32) -> Result<(Registers, Frame), BadUnwind> {
@@ -649,11 +654,33 @@ fn a_handler_is_there_for_one_purpose_or_both() {
                 let found = up_with(&memory, 1, &machine, BEGINS + 0x80, handles);
                 let (_, frame) = found.expect("one step up");
                 assert_eq!(frame.handler.is_some(), flags & flag != 0);
-                if let Some((CodeVa(code), Rva(data))) = frame.handler {
+                if let Some((function, CodeVa(code), Rva(data))) = frame.handler {
+                    assert_eq!(function.begins, Rva(BEGINS));
                     assert_eq!(code, BASE + u64::from(CODE));
                     assert_eq!(&memory[data as usize..][..4], bytes_of(&0x1234_u32));
                 }
             }
+        }
+    }
+}
+/// Its last code is in the last bytes of the image. Only an entry whose flags say that something follows needs more than that.
+#[test]
+fn unwind_data_may_end_with_the_image() {
+    for steps in [&[][..], &[Room(0x100), Push(Register::Rbx)]] {
+        let mut memory = image_of(steps, 0, &[]);
+        let last = (MEMORY - 4 - codes(steps).len().next_multiple_of(4)) as u32;
+        data(&mut memory, last, 0, steps, &[]);
+        entry(&mut memory, 0, BEGINS, ENDS, last);
+        let mut machine = Machine::called();
+        steps.iter().for_each(|step| machine.run(*step));
+        let (registers, _) = up(&memory, &machine, BEGINS + 0x80)
+            .unwrap_or_else(|why| panic!("nothing has to follow: {why}"));
+        assert_eq!(registers, caller(steps));
+        // The same bytes, and the flags say that a handler or another entry follows.
+        for flags in [1, 4] {
+            data(&mut memory, last, flags, steps, &[]);
+            let why = up(&memory, &machine, BEGINS + 0x80).expect_err("nothing is there");
+            assert!(matches!(why, BadUnwind::Data(_)), "{why}");
         }
     }
 }
@@ -739,7 +766,12 @@ fn each_changed_byte_gets_an_answer() {
                     reads += 1;
                     Some(at ^ 0x5555)
                 };
-                let found = module.unwind(&mut registers, Handles::Exceptions, &mut read);
+                let found = module.unwind(
+                    &mut registers,
+                    Handles::Exceptions,
+                    &mut Steps::for_a_search(),
+                    &mut read,
+                );
                 answers[usize::from(found.is_ok())] += 1;
                 assert!(reads < 1 << 14, "it reads the stack {reads} times");
             }
