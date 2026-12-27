@@ -1,7 +1,8 @@
 //! The small program files with which `image_rules.exe` asks real Windows, started here.
 //!
-//! There is no recording of it yet. Until then this holds what `docs/windows.md` says about such files under "Program files, not asked
-//! yet". It also shows that the files are what they should be: each one that starts has looked at itself.
+//! **This holds what we do, and for some files real Windows does something else.** Its answers are in `image_rules.json`, and
+//! `docs/windows.md` has a table of the differences. No test compares the two yet. This one also shows that the files are what they
+//! should be: each one that starts has looked at itself.
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 mod common;
 #[path = "../../carrick-conformance-nt/fixtures/image_rules/src/images.rs"]
@@ -26,7 +27,7 @@ fn image(question: Question, kind: Kind) -> Box<Image> {
     image
 }
 
-/// What becomes of each file as a program.
+/// What becomes of each file as a program here.
 #[derive(Debug, PartialEq, Eq)]
 enum Does {
     /// It has found so many of its functions.

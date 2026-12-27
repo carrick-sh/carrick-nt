@@ -29,14 +29,22 @@ We chose these, and real Windows may do something else.
 - `CONTEXT` has the data segments as the CPU has them here. They are 0 unless the program has loaded one.
 - A program may go on at an address that no address can have. It then hears of a bad address. Bits in `MXCSR` that the CPU doesn't know are left out.
 
-## Program files
-- **Each library and each function counts towards a limit of 4,096 imports.** The limit is our own.
-- **A program whose list of names fills the image's last page, without a 0 behind it, is refused before it starts.** Windows starts it, and then its loader reads behind the image. Seen from outside, it matters which thread of the new program does that: if it's the first one, the program ends with `0xc0000005` at once, and if it's another one, the first one waits for more than a minute without computing. So this case isn't recorded.
+## Windows has answered, and we differ for now
+None of these is meant to stay. Each is recorded, and no test compares our loader with this recording yet.
 
-Windows takes these (`image_rules.exe`), and our loader refuses them for now:
-- A list that fills its section's last page and goes on in the next section.
-- A table of relocations that ends in zeros that only memory has.
-- An import directory that says its size is 0, and has entries. For us such a program has no imports.
-- A section that says it has no size, and has bytes in the file.
+**Program files** (`image_rules.exe`)
 
-And one that is the other way round: a place in the program's heads that the table of relocations names. Windows refuses a file that has to move then, and ours moves the place.
+| File | Windows | We |
+|---|---|---|
+| A list of names, or the import directory, fills its page, or goes on in the next section | It runs | It's refused |
+| The relocations end in zeros that only memory has | It runs | It's refused |
+| The import directory says that its size is 0 | It runs, and has all its functions | It starts without them, and fails at its first call |
+| A section says that it has no size, and has bytes in the file | It runs | It's refused |
+| A relocation in the heads, or an empty block behind the relocations | A library is refused with error 998. A program starts, and isn't moved | It's loaded, and if it has to move, the place in the heads is moved too |
+| The import directory fills the image's last page | The program ends with `0xc0000005` | It's refused before it starts |
+| A list of names fills the image's last page | Not always the same, see below | It's refused before it starts |
+
+The last one isn't recorded. Windows starts such a program, and its loader reads behind the image. Seen from outside, it matters which thread of the new program does that. If it's the first one, the program ends with `0xc0000005` at once. If it's another one, the first one waits for more than a minute without computing.
+
+## Limits of our own
+- Each library and each function that a program file names counts towards a limit of 4,096 imports.
