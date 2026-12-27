@@ -11,3 +11,11 @@ We chose these, and real Windows may do something else.
 - If there is no way up from a frame, the filter for what nobody handles isn't asked. The program ends with the exception's own code.
 - A handler that is put in front of the list while the list is asked isn't asked for this exception. One that is put at the end is.
 - A jump to where `r8` to `r15` say doesn't end a function for us. Neither does `ff 25`, a jump to where a word further on in the code says. With the prefix `48` it does, and so does `48 ff 20`.
+
+## Program files, not asked yet
+- A place that the table of relocations names twice is moved twice.
+- A place in the program's heads may be moved, too.
+- A list that fills its section's last page and has no zero there is refused. It doesn't go on in the next section.
+- The table of relocations must lie in the file with all its bytes. It can't end in zeros that only memory has.
+- The size that the import directory says doesn't matter. An empty entry ends the table.
+- Each library and each function counts towards a limit of 4,096 imports. The limit is our own.

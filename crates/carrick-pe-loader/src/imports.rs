@@ -55,7 +55,7 @@ const _: () = {
 /// This limit is our own choice.
 pub const MAX_IMPORT_NAME_LEN: usize = 1024;
 
-/// Maximum number of import entries accepted from an import directory.
+/// Maximum number of import entries accepted from an import directory. Each library counts as one too.
 /// This limit is our own choice.
 pub const MAX_IMPORTS: usize = 4096;
 
@@ -243,8 +243,8 @@ pub struct RawImport {
 /// Reads the program's tables of imports.
 struct Tables<'a> {
     image: Image<'a>,
-    /// Bare: how many functions have come so far. Several libraries may share one list, and then each counts.
-    functions: usize,
+    /// Bare: how many libraries and functions have come so far. Several libraries may share one list, and then each counts.
+    so_far: usize,
 }
 /// What is known of a function that a program imports, and where its address goes.
 struct Function<'a> {
@@ -276,7 +276,17 @@ impl<'a> Tables<'a> {
         })?;
         core::str::from_utf8(text).map_err(|_| invalid)
     }
-    fn library(&self, rva: Rva) -> Result<&'a str, ImportError> {
+    fn one_more(&mut self) -> Result<(), ImportError> {
+        self.so_far = self.so_far.saturating_add(1);
+        if self.so_far > MAX_IMPORTS {
+            return Err(ImportError::TooManyImports { limit: MAX_IMPORTS });
+        }
+        Ok(())
+    }
+    fn library(&mut self, rva: Rva) -> Result<&'a str, ImportError> {
+        if !wrong!(OnlyFunctionsCount) {
+            self.one_more()?
+        }
         let its = self.image.at(rva);
         let its = its.ok_or(ImportError::UnmappedDllNameRva(rva))?;
         Self::name(its, rva, ImportError::InvalidDllName(rva))
@@ -298,10 +308,7 @@ impl<'a> Tables<'a> {
                 None if wrong!(AnImportWithoutAnEnd) => return Ok(()),
                 None => return Err(ImportError::NoEnd { rva: list }),
             };
-            self.functions = self.functions.saturating_add(1);
-            if self.functions > MAX_IMPORTS {
-                return Err(ImportError::TooManyImports { limit: MAX_IMPORTS });
-            }
+            self.one_more()?;
             let iat_rva = to.ok_or(ImportError::UnmappedThunkRva(addresses))?;
             // Bit 63 says that it has a number, in the lowest 16 bits. Otherwise the lowest 31 say where its name is.
             let (symbol, hint) = if thunk >> 63 != 0 {
@@ -334,7 +341,7 @@ fn visit_import_directory(
     let parts = headers.parts(file_bytes);
     let mut tables = Tables {
         image: Image::in_file(&parts),
-        functions: 0,
+        so_far: 0,
     };
     let Some((rva, mut table)) = tables.directory(headers, IMAGE_DIRECTORY_ENTRY_IMPORT)? else {
         return Ok(());
@@ -392,7 +399,7 @@ pub fn parse_delay_import_directory(
     let parts = headers.parts(file_bytes);
     let mut tables = Tables {
         image: Image::in_file(&parts),
-        functions: 0,
+        so_far: 0,
     };
     let mut imports = Vec::new();
     let directory = tables.directory(headers, IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT)?;

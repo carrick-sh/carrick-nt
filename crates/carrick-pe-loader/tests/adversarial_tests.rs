@@ -544,7 +544,8 @@ fn test_import_count_limit() {
         err,
         PeError::Import(ImportError::TooManyImports { limit: MAX_IMPORTS })
     );
-    assert_eq!(provider.calls.get(), MAX_IMPORTS);
+    // The library counts too.
+    assert_eq!(provider.calls.get(), MAX_IMPORTS - 1);
 }
 
 #[test]
