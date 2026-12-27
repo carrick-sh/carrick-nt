@@ -7,7 +7,7 @@ mod made;
 use carrick_conformance_nt::programs::{ALL, HELLO_CONSOLE};
 use carrick_pe_loader::{
     parse_all_imports, parse_export_directory, ExportTarget, PeHeaders, PeLoader,
-    StubExportProvider,
+    StubExportProvider, VirtualAddress,
 };
 use std::{
     fs,
@@ -102,8 +102,11 @@ fn we_say(name: &str, file: &[u8]) -> Vec<String> {
             export.ordinal, at.0
         ))
     }
+    // Somewhere else than it wants to lie. Otherwise nobody looks at its relocations.
+    let elsewhere = VirtualAddress::new(0x7ffd_0000_0000);
     let loader = PeLoader::new(StubExportProvider::with_synthetic_fallback(1 << 32));
     let plan = loader
+        .with_base(elsewhere)
         .load(file)
         .unwrap_or_else(|why| panic!("{name}: {why}"));
     for place in plan.relocations.iter() {

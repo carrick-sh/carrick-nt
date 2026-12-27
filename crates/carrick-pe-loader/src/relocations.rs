@@ -6,7 +6,7 @@
 use crate::error::RelocationError;
 use crate::headers::{PeHeaders, IMAGE_DIRECTORY_ENTRY_BASERELOC};
 use carrick_nt_abi::{Part, Rva};
-use carrick_wire::{laid_out, record, Cursor};
+use carrick_wire::{laid_out, record, wrong, Cursor};
 
 record! {
     /// On-disk `IMAGE_BASE_RELOCATION` block header (8 bytes).
@@ -23,14 +23,19 @@ const _: () = laid_out(size_of::<RawRelocationBlockHeader>() == 8);
 pub struct Relocations<'f> {
     at: Rva,
     table: &'f [u8],
+    /// So many zeros follow in memory that the file doesn't have. They can only fill up a block.
+    zeros: usize,
 }
 impl<'f> Relocations<'f> {
+    /// For a program that lies where it wants to. Nobody looks into the table then, not even whether it's a good one (`image_rules.json`).
+    pub(crate) const NONE: Relocations<'static> = Relocations {
+        at: Rva(0),
+        table: &[],
+        zeros: 0,
+    };
     /// Finds the table and goes through it once, so that nobody maps a program and finds only then that its table is wrong.
     pub(crate) fn of(headers: &PeHeaders, file: &'f [u8]) -> Result<Self, RelocationError> {
-        let nothing = Relocations {
-            at: Rva(0),
-            table: &[],
-        };
+        let nothing = Relocations::NONE;
         let Some(its) = headers.data_directory(IMAGE_DIRECTORY_ENTRY_BASERELOC) else {
             return Ok(nothing);
         };
@@ -39,17 +44,23 @@ impl<'f> Relocations<'f> {
         }
         let at = its.virtual_address;
         let parts = headers.parts(file);
-        let table = Part::find(&parts, at)
-            .and_then(|mut bytes| bytes.bytes(its.size as usize))
+        let (table, zeros) = Part::find(&parts, at)
+            .and_then(|bytes| bytes.with_zeros(its.size as usize))
             .ok_or(RelocationError::DirectoryOutOfBounds {
                 rva: at,
                 size: its.size,
             })?;
-        let all = Relocations { at, table };
+        let all = Relocations { at, table, zeros };
+        // The heads are the first part. Windows changes nothing there.
+        let sections = if wrong!(ThePlaceIsInTheHeads) {
+            &parts[..]
+        } else {
+            parts.get(1..).unwrap_or_default()
+        };
         for place in all.iter() {
             let target_rva = place?;
             // All 8 bytes lie in one part of the program.
-            let word: Option<u64> = Part::find(&parts, target_rva).and_then(|mut its| its.take());
+            let word: Option<u64> = Part::find(sections, target_rva).and_then(|mut its| its.take());
             word.ok_or(RelocationError::RelocationTargetOutOfBounds { target_rva })?;
         }
         Ok(all)
@@ -59,6 +70,7 @@ impl<'f> Relocations<'f> {
         Places {
             at: self.at,
             table: Cursor::new(self.table),
+            zeros: self.zeros,
             page: Rva(0),
             entries: Cursor::new(&[]),
         }
@@ -70,14 +82,19 @@ impl<'f> Relocations<'f> {
 pub struct Places<'f> {
     at: Rva,
     table: Cursor<'f>,
+    zeros: usize,
     page: Rva,
     entries: Cursor<'f>,
 }
 impl Places<'_> {
-    /// Goes on to the next page. There is none behind the last one, or if only zeros follow.
+    /// Goes on to the next page. There is none behind the last one. A block without a size is an error, also if only zeros follow
+    /// (`image_rules.json`, "an empty block behind the relocations").
     fn next_page(&mut self) -> Result<bool, RelocationError> {
-        let remaining = self.table.rest().len();
-        if self.table.rest().iter().all(|byte| *byte == 0) {
+        let in_file = self.table.rest().len();
+        let remaining = in_file.saturating_add(self.zeros);
+        if remaining == 0
+            || (wrong!(ZerosEndTheTable) && self.table.rest().iter().all(|it| *it == 0))
+        {
             return Ok(false);
         }
         let head: RawRelocationBlockHeader = self
@@ -89,11 +106,18 @@ impl Places<'_> {
             .checked_sub(size_of::<RawRelocationBlockHeader>())
             .filter(|its| its.is_multiple_of(size_of::<u16>()))
             .ok_or(RelocationError::BlockSizeTooSmall(block_size))?;
-        let its = self.table.bytes(its);
-        let its = its.ok_or(RelocationError::BlockExceedsDirectory {
+        let left = self.table.rest().len();
+        // An entry of zeros is there to fill a block, so those that only memory has say nothing.
+        let zeros = its.saturating_sub(left);
+        let its = self
+            .table
+            .bytes(its.min(left))
+            .zip(self.zeros.checked_sub(zeros));
+        let (its, zeros) = its.ok_or(RelocationError::BlockExceedsDirectory {
             block_size,
             remaining,
         })?;
+        self.zeros = zeros;
         self.page = head.page_rva;
         self.entries = Cursor::new(its);
         Ok(true)
@@ -137,7 +161,7 @@ impl Iterator for Places<'_> {
     fn next(&mut self) -> Option<Self::Item> {
         let next = self.next_place().transpose();
         if matches!(next, Some(Err(_))) {
-            (self.table, self.entries) = (Cursor::new(&[]), Cursor::new(&[]))
+            (self.table, self.zeros, self.entries) = (Cursor::new(&[]), 0, Cursor::new(&[]))
         }
         next
     }

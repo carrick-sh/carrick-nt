@@ -64,11 +64,13 @@ fn most_during(run: impl FnOnce()) -> usize {
 fn loader() -> PeLoader {
     PeLoader::new(StubExportProvider::with_synthetic_fallback(1 << 32))
 }
+/// A library lies somewhere else than it wants to, and only then somebody looks at its relocations.
+fn elsewhere() -> PeLoader {
+    loader().with_base(VirtualAddress::new(0x7ffd_0000_0000))
+}
 /// All that the reader can be asked about a file.
 fn read(file: &[u8]) {
-    // A library lies somewhere else than it wants to.
-    let elsewhere = loader().with_base(VirtualAddress::new(0x7ffd_0000_0000));
-    for loader in [loader(), elsewhere] {
+    for loader in [loader(), elsewhere()] {
         let _answer = loader.load(file).map(|plan| {
             // Whoever makes room for a program looks first how much that is.
             if plan.total_virtual_size <= ROOM as u64 {
@@ -174,7 +176,7 @@ fn no_trouble(found: &[String]) {
 fn the_files_have_all_that_can_be_read() {
     let hello = common::kept("hello_console.exe");
     fn plan(file: &[u8]) -> MappingPlan<'_> {
-        loader().load(file).expect("it's a good file")
+        elsewhere().load(file).expect("it's a good file")
     }
     let its = made::with_relocations(&hello);
     assert_eq!(plan(&its).relocations.iter().count(), 2);
@@ -206,7 +208,7 @@ fn relocations_need_no_memory() {
     let asked = |times| {
         let file = made::with_one_place(&hello, times);
         most_during(|| {
-            let plan = loader().load(&file).expect("a good program");
+            let plan = elsewhere().load(&file).expect("a good program");
             assert_eq!(plan.relocations.iter().count(), times);
         })
     };

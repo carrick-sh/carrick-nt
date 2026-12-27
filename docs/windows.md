@@ -21,9 +21,9 @@ We chose these, and real Windows may do something else.
 - A program may go on at an address that no address can have. It then hears of a bad address. Bits in `MXCSR` that the CPU doesn't know are left out.
 
 ## Windows has answered, and we differ for now
-None of these is meant to stay. Each is recorded, and no test compares our libraries with these recordings yet.
+None of these is meant to stay. Each is recorded, but for one.
 
-**Handling an exception** (`handler_rules.exe`). No program sees this so far, because our `ntdll` doesn't ask a program's handlers.
+**Handling an exception** (`handler_rules.exe`). No test compares our library with these recordings yet, and no program sees this so far, because our `ntdll` doesn't ask a program's handlers.
 
 | Question | Windows | We |
 |---|---|---|
@@ -42,13 +42,10 @@ None of these is meant to stay. Each is recorded, and no test compares our libra
 
 | File | Windows | We |
 |---|---|---|
-| A list of names, or the import directory, fills its page, or goes on in the next section | It runs | It's refused |
-| The relocations end in zeros that only memory has | It runs | It's refused |
-| The import directory says that its size is 0 | It runs, and has all its functions | It starts without them, and fails at its first call |
-| A section says that it has no size, and has bytes in the file | It runs | It's refused |
-| A relocation in the heads, or an empty block behind the relocations | A library is refused with error 998. A program starts, and isn't moved | It's loaded, and if it has to move, the place in the heads is moved too |
 | The import directory fills the image's last page | The program ends with `0xc0000005` | It's refused before it starts |
 | A list of names fills the image's last page | Not always the same, see below | It's refused before it starts |
+
+We read a file before there is a program, so there is no exit code yet. That changes when our `ntdll` loads files itself. `image_rules.rs` compares all other files with the recording.
 
 The last one isn't recorded. Windows starts such a program, and its loader reads behind the image. Seen from outside, it matters which thread of the new program does that. If it's the first one, the program ends with `0xc0000005` at once. If it's another one, the first one waits for more than a minute without computing.
 

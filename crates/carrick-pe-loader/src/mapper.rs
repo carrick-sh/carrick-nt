@@ -105,7 +105,12 @@ impl<P: ExportProvider> PeLoader<P> {
         }
 
         // 2. Base relocations
-        let relocations = Relocations::of(&headers, file_bytes)?;
+        let moves = actual_base.as_u64() != headers.optional.image_base;
+        let relocations = if moves || wrong!(ATableMattersAnyway) {
+            Relocations::of(&headers, file_bytes)?
+        } else {
+            Relocations::NONE
+        };
         if wrong!(RelocationsAreCollected) {
             let _all: Vec<_> = relocations.iter().collect();
         }
