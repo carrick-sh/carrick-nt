@@ -238,3 +238,21 @@ fn delay_imports_are_refused() {
         .expect_err("delay imports were ignored");
     assert_eq!(why, BadProgram::DelayImports);
 }
+/// What the reader lets pass is still somebody's file: where it wants to lie, how long it is, and what overlaps.
+#[test]
+fn whatever_its_heads_say_there_is_an_answer() {
+    let mut program = hello();
+    let heads = PeHeaders::parse(&program.file).expect("a program");
+    let len = usize::try_from(heads.optional.size_of_headers).expect("its heads");
+    let mut refused = 0;
+    for at in 0..len {
+        let was = program.file[at];
+        for bit in 0..8 {
+            program.file[at] = was ^ (1 << bit);
+            refused += usize::from(payload(&program).is_err());
+        }
+        program.file[at] = was;
+    }
+    assert!(refused > 0, "nothing that a head says matters");
+    assert!(payload(&program).is_ok(), "the file isn't as it was");
+}

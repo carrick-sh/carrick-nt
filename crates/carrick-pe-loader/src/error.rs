@@ -142,6 +142,9 @@ pub enum ImportError {
     NameTooLong { offset: usize, limit: usize },
     /// The import table exceeds the configured import count limit.
     TooManyImports { limit: usize },
+    /// The file ends before a list of functions does. A zero ends it.
+    /// PE Specification Section 6.4.2: Import Lookup Table.
+    NoEnd { rva: u32 },
 }
 
 /// Errors occurring during export directory parsing.
@@ -156,6 +159,10 @@ pub enum ExportError {
     UnmappedRva { rva: u32, context: &'static str },
     /// ASCII name or forwarder string is not null-terminated within section bounds.
     InvalidString { offset: usize },
+    /// All names together are longer than the file, so some of them share their text. No linker writes that.
+    NamesTooLong { limit: usize },
+    /// Some functions have a number of more than 16 bits. The first number is `base`.
+    NumberTooLarge { base: u32 },
 }
 
 /// Errors occurring during TLS directory parsing.
@@ -180,8 +187,8 @@ pub enum MappingError {
     /// Raw data offset and size exceed file bounds.
     RawDataExceedsFile {
         name: String,
-        offset: u32,
-        size: u32,
+        offset: u64,
+        size: u64,
         file_len: usize,
     },
     /// Region bounds exceed total image virtual size.
@@ -417,6 +424,9 @@ impl fmt::Display for ImportError {
             ImportError::TooManyImports { limit } => {
                 write!(f, "import count exceeds limit of {limit}")
             }
+            ImportError::NoEnd { rva } => {
+                write!(f, "the import list at RVA {rva:#x} has no end")
+            }
         }
     }
 }
@@ -471,6 +481,15 @@ impl fmt::Display for ExportError {
                 write!(
                     f,
                     "export string at offset {offset:#x} is not null-terminated"
+                )
+            }
+            ExportError::NumberTooLarge { base } => {
+                write!(f, "exports from number {base} on don't fit into 16 bits")
+            }
+            ExportError::NamesTooLong { limit } => {
+                write!(
+                    f,
+                    "all exported names together are longer than the file ({limit} bytes)"
                 )
             }
         }

@@ -5,7 +5,7 @@
 use crate::error::PeError;
 use alloc::string::String;
 use alloc::vec::Vec;
-use carrick_wire::{laid_out, record, Cursor};
+use carrick_wire::{laid_out, record, wrong, Cursor};
 
 record! {
     /// On-disk DOS header (64 bytes).
@@ -425,23 +425,26 @@ impl PeHeaders {
         };
 
         // 5. Section Table (40 bytes each)
-        let section_table_offset = pe_offset + 4 + size_of::<RawCoffHeader>() + opt_size;
-        let mut sections = Vec::with_capacity(coff.number_of_sections as usize);
+        let count = usize::from(coff.number_of_sections);
+        let corrupt = PeError::CorruptSectionTable {
+            offset: pe_offset
+                .saturating_add(4)
+                .saturating_add(size_of::<RawCoffHeader>())
+                .saturating_add(opt_size),
+            count: coff.number_of_sections,
+        };
+        // Nobody makes room for sections before it's known that they are there.
+        let there = cursor.rest().chunks_exact(size_of::<RawSectionHeader>()).len();
+        if there < count && !wrong!(SectionsAreBelieved) {
+            return Err(corrupt);
+        }
+        let mut sections = Vec::with_capacity(count);
 
-        for i in 0..coff.number_of_sections as usize {
-            let sec_off = section_table_offset
-                .checked_add(i * size_of::<RawSectionHeader>())
-                .ok_or(PeError::CorruptSectionTable {
-                    offset: section_table_offset,
-                    count: coff.number_of_sections,
-                })?;
-            let raw_sec: RawSectionHeader = cursor.take().ok_or(PeError::CorruptSectionTable {
-                offset: sec_off,
-                count: coff.number_of_sections,
-            })?;
+        for _ in 0..count {
+            let raw_sec: RawSectionHeader = cursor.take().ok_or(corrupt.clone())?;
 
-            let name_end = raw_sec.name.iter().position(|&b| b == 0).unwrap_or(8);
-            let name = String::from_utf8_lossy(&raw_sec.name[..name_end]).into_owned();
+            let name = raw_sec.name.split(|&b| b == 0).next().unwrap_or_default();
+            let name = String::from_utf8_lossy(name).into_owned();
 
             sections.push(SectionHeader {
                 name,
@@ -521,12 +524,11 @@ impl PeHeaders {
         }
 
         // Validate sections and detect overlaps
-        let mut sorted_indices: Vec<usize> = (0..self.sections.len()).collect();
-        sorted_indices.sort_by_key(|&idx| self.sections[idx].virtual_address);
+        let mut sorted: Vec<_> = self.sections.iter().collect();
+        sorted.sort_by_key(|sec| sec.virtual_address);
+        let after = sorted.iter().skip(1).map(Some).chain([None]);
 
-        for (order, &idx) in sorted_indices.iter().enumerate() {
-            let sec = &self.sections[idx];
-
+        for (sec, next_sec) in sorted.iter().zip(after) {
             // Section raw data check
             if sec.size_of_raw_data > 0 {
                 let raw_end = (sec.pointer_to_raw_data as usize)
@@ -537,7 +539,7 @@ impl PeHeaders {
                         virtual_size: sec.virtual_size,
                         raw_size: sec.size_of_raw_data,
                     })?;
-                if raw_end > file_len {
+                if raw_end > file_len && !wrong!(ASectionGoesPastTheFile) {
                     return Err(PeError::InvalidSectionBounds {
                         name: sec.name.clone(),
                         rva: sec.virtual_address,
@@ -577,8 +579,7 @@ impl PeHeaders {
             }
 
             // Check overlap with next sorted section
-            if order + 1 < sorted_indices.len() {
-                let next_sec = &self.sections[sorted_indices[order + 1]];
+            if let Some(next_sec) = next_sec {
                 if sec_end > next_sec.virtual_address {
                     let next_span = next_sec.aligned_virtual_span(opt.section_alignment);
                     return Err(PeError::OverlappingSections {
@@ -626,7 +627,7 @@ impl PeHeaders {
             if rva >= sec.virtual_address
                 && rva < sec.virtual_address.saturating_add(sec.size_of_raw_data)
             {
-                let delta = (rva - sec.virtual_address) as usize;
+                let delta = rva.saturating_sub(sec.virtual_address) as usize;
                 let file_offset = (sec.pointer_to_raw_data as usize)
                     .checked_add(delta)
                     .ok_or(PeError::UnmappedRva(rva))?;
@@ -641,14 +642,9 @@ impl PeHeaders {
     /// Reads a null-terminated ASCII string starting at the given RVA.
     pub fn read_null_terminated_ascii(&self, bytes: &[u8], rva: u32) -> Result<String, PeError> {
         let offset = self.rva_to_file_offset(rva, bytes.len())?;
-        let mut end = offset;
-        while end < bytes.len() && bytes[end] != 0 {
-            end += 1;
-        }
-        if end >= bytes.len() {
-            return Err(PeError::InvalidString { offset });
-        }
-        Ok(String::from_utf8_lossy(&bytes[offset..end]).into_owned())
+        let text = Cursor::starting(bytes, offset).and_then(|mut c| c.text());
+        let text = text.ok_or(PeError::InvalidString { offset })?;
+        Ok(String::from_utf8_lossy(text.to_bytes()).into_owned())
     }
 
     /// Returns a reference to the specified data directory.
@@ -669,19 +665,17 @@ impl PeHeaders {
 /// Helper function to align up a u32 value to an alignment (power of 2).
 #[inline]
 pub fn align_up_u32(val: u32, alignment: u32) -> u32 {
-    if alignment == 0 {
+    let Some(mask) = alignment.checked_sub(1) else {
         return val;
-    }
-    let mask = alignment - 1;
+    };
     (val.saturating_add(mask)) & !mask
 }
 
 /// Helper function to align up a u64 value to an alignment (power of 2).
 #[inline]
 pub fn align_up_u64(val: u64, alignment: u64) -> u64 {
-    if alignment == 0 {
+    let Some(mask) = alignment.checked_sub(1) else {
         return val;
-    }
-    let mask = alignment - 1;
+    };
     (val.saturating_add(mask)) & !mask
 }
