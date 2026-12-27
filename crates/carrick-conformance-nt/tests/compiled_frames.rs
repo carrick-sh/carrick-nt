@@ -4,7 +4,7 @@
 //! It follows each function from its first byte to its last, and doesn't jump. After an epilogue the function goes on as before it.
 use carrick_conformance_nt::programs::ALL;
 use carrick_nt_user::{
-    CodeVa, Functions, Handles, Image, Module, Register, Registers, Rva, StackVa, Steps, Vector,
+    CodeVa, Functions, Handles, Image, Module, Register, Registers, StackVa, Steps, Vector,
     VectorRegister,
 };
 use carrick_pe_loader::{PeHeaders, PeLoader, StubExportProvider};
