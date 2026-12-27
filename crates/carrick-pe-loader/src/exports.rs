@@ -42,8 +42,6 @@ pub enum ExportTarget {
 /// A single exported symbol from a PE image.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExportEntry {
-    /// Exported function name, or `None` if exported solely by ordinal.
-    pub name: Option<String>,
     /// Export ordinal number (`ordinal_base + index`).
     pub ordinal: u16,
     /// Destination: function RVA or forwarder string.
@@ -57,22 +55,22 @@ pub struct ExportDirectoryInfo {
     pub dll_name: String,
     /// Starting ordinal number (typically 1).
     pub ordinal_base: u32,
-    /// All exported symbols and ordinals.
+    /// All exported functions, in the order of their numbers.
     pub exports: Vec<ExportEntry>,
+    /// The number of the function with this name. A function can have several names, or none.
+    pub names: BTreeMap<String, u16>,
 }
 
 impl ExportDirectoryInfo {
-    /// Finds an export entry by case-insensitive function name.
+    /// Finds an export entry by its name. "The spelling and case" must be the library's, says Microsoft's page about `GetProcAddress`.
     pub fn find_by_name(&self, name: &str) -> Option<&ExportEntry> {
-        self.exports.iter().find(|e| match &e.name {
-            Some(n) => n.eq_ignore_ascii_case(name),
-            None => false,
-        })
+        self.find_by_ordinal(*self.names.get(name)?)
     }
 
     /// Finds an export entry by ordinal number.
     pub fn find_by_ordinal(&self, ordinal: u16) -> Option<&ExportEntry> {
-        self.exports.iter().find(|e| e.ordinal == ordinal)
+        let at = self.exports.binary_search_by_key(&ordinal, |e| e.ordinal);
+        self.exports.get(at.ok()?)
     }
 }
 
@@ -166,7 +164,7 @@ pub fn parse_export_directory(
         })?;
 
     // Map Name Pointer Table & Ordinal Table
-    let mut name_to_ordinal_idx = BTreeMap::new();
+    let mut named: Vec<(u16, String)> = Vec::new();
     if num_names > 0 {
         let npt_offset = headers
             .rva_to_file_offset(name_pointer_rva, file_bytes.len())
@@ -196,7 +194,7 @@ pub fn parse_export_directory(
             let str_off = headers
                 .rva_to_file_offset(str_rva, file_bytes.len())
                 .map_err(|_| ends(str_rva, "Name"))?;
-            name_to_ordinal_idx.insert(usize::from(ord_idx), names.copy(str_off)?);
+            named.push((ord_idx, names.copy(str_off)?));
         }
     }
 
@@ -215,7 +213,6 @@ pub fn parse_export_directory(
             .and_then(|idx| ordinal_base.checked_add(idx))
             .and_then(|number| u16::try_from(number).ok())
             .ok_or(ExportError::NumberTooLarge { base: ordinal_base })?;
-        let name = name_to_ordinal_idx.get(&idx).cloned();
 
         // Forwarder check: does func_rva lie inside the export directory?
         let target = if func_rva >= dir_rva && func_rva < dir_rva.saturating_add(dir_size) {
@@ -231,18 +228,30 @@ pub fn parse_export_directory(
             ExportTarget::Rva(func_rva)
         };
 
-        exports.push(ExportEntry {
-            name,
-            ordinal,
-            target,
-        });
+        exports.push(ExportEntry { ordinal, target });
     }
 
-    Ok(Some(ExportDirectoryInfo {
+    let mut info = ExportDirectoryInfo {
         dll_name,
         ordinal_base,
         exports,
-    }))
+        names: BTreeMap::new(),
+    };
+    for (index, name) in named {
+        let number = ordinal_base.checked_add(index.into());
+        let number = number.and_then(|number| u16::try_from(number).ok());
+        let Some(number) = number.filter(|number| info.find_by_ordinal(*number).is_some()) else {
+            if wrong!(ANameForNothing) {
+                continue;
+            }
+            return Err(ExportError::NameWithoutFunction { index });
+        };
+        if wrong!(AFunctionHasOneName) && info.names.values().any(|it| *it == number) {
+            continue;
+        }
+        info.names.insert(name, number);
+    }
+    Ok(Some(info))
 }
 
 /// A real PE Export Provider that resolves symbols against registered in-memory PE images.

@@ -197,7 +197,7 @@ impl<'a> Module<'a> {
     }
     /// The entry in which a function begins, if this one is only a later part of it.
     fn first_part(&self, mut part: Function) -> Option<Function> {
-        for _ in 0..LONGEST_CHAIN {
+        for _ in 0..=LONGEST_CHAIN {
             match Entry::read(self, part.unwinds).ok()?.goes_on_in().ok()? {
                 Some(before) => part = before,
                 None => return Some(part),
@@ -219,6 +219,8 @@ impl<'a> Module<'a> {
     }
 
     /// Goes one frame up: `registers` are those of the caller afterwards, right behind its call. If it fails, they are good for nothing.
+    ///
+    /// Damaged data can lead down the stack, or again to the same place. Whoever goes up more than one frame has to look at that.
     ///
     /// `read` reads the program's stack, and says `None` where nobody can.
     pub fn unwind(
@@ -245,7 +247,8 @@ impl<'a> Module<'a> {
     ) -> Result<Frame, BadUnwind> {
         let mut entry = Entry::read(self, function.unwinds)?;
         steps.spend(entry.costs()).ok_or(BadUnwind::TooLong)?;
-        // How much of the prologue has run: all of it, or as far as the program has come.
+        // How much of the prologue has run: all of it, or as far as the program has come. The page counts the place right behind it as a
+        // part of it. All of it has run there, so only the handler makes a difference, and here it's asked.
         let behind = at.0.saturating_sub(function.begins.0);
         let mut done = u8::try_from(behind)
             .ok()
@@ -259,7 +262,7 @@ impl<'a> Module<'a> {
         let established = entry.established(stack.registers, done)?;
         let is_inside = done.is_none();
         let mut interrupted = false;
-        for _ in 0..LONGEST_CHAIN {
+        for _ in 0..=LONGEST_CHAIN {
             interrupted |= entry.undo(stack, done)?;
             let Some(next) = entry.goes_on_in()? else {
                 if !interrupted {
@@ -393,6 +396,10 @@ impl<'a> Entry<'a> {
         let Some(frame) = self.frame() else {
             return Ok(sp);
         };
+        // A later part never sets it: the first part has, before this one began.
+        if self.flags() & CHAINED != 0 && !wrong!(ALaterPartHasNoFrame) {
+            return Ok(frame.frame(registers));
+        }
         // It means something only once the prologue has set it.
         for undo in self.each_done(done) {
             if undo? == Undo::SetsFrame && !wrong!(AFramePointerIsForgotten) {
@@ -627,6 +634,8 @@ impl GivesBack {
             return None;
         }
         let above = match how >> 6 {
+            // Without a distance, these two mean an address behind the instruction, and not one in the register.
+            0 if how & 7 == 5 => return None,
             0 => 0,
             1 => Distance::Short.read(&mut code)?,
             2 => Distance::Long.read(&mut code)?,
@@ -668,7 +677,8 @@ fn ends(mut code: Cursor<'_>, module: &Module<'_>, function: Function) -> Option
             module.leaves(function, Rva(next.checked_add_signed(far)?))
         }
         0xff => is_through_memory(code.take()?),
-        0x48 => code.take::<u8>()? == 0xff && is_through_memory(code.take()?),
+        // One more byte, for an address in `r8` to `r15` or for nothing.
+        0x40..=0x4f => code.take::<u8>()? == 0xff && is_through_memory(code.take()?),
         _ => false,
     })
 }

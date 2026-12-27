@@ -18,4 +18,6 @@ carrick_wire::mistakes! {
     AFrameMayGoDown => ["carrick-nt-user a_frame_that_goes_down_ends_the_search" says "a frame that isn't above the last one was asked"];
     /// Nobody counts the steps of a search.
     ASearchHasNoEnd => ["carrick-nt-user a_search_has_an_end" says "the search has no end"];
+    /// The later part of a function doesn't say that the first one has set the frame pointer, and nobody thinks of it.
+    ALaterPartHasNoFrame => ["carrick-nt-user a_later_part_counts_from_the_frame_pointer" says "another frame"];
 }
