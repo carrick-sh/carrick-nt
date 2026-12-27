@@ -392,7 +392,7 @@ enum Back {
     Pop(Register),
 }
 /// An epilogue ends with one of these.
-const LAST: [&[u8]; 7] = [
+const LAST: [&[u8]; 9] = [
     &[0xc3],
     &[0xc2, 8, 0],
     // rep ret
@@ -403,6 +403,9 @@ const LAST: [&[u8]; 7] = [
     // jmp [rip + 0], without and with a prefix.
     &[0xff, 0x25, 0, 0, 0, 0],
     &[0x48, 0xff, 0x25, 0, 0, 0, 0],
+    // jmp [r10], without and with one.
+    &[0x41, 0xff, 0x22],
+    &[0x49, 0xff, 0x22],
 ];
 #[test]
 fn an_epilogue_that_has_run_halfway() {
@@ -511,6 +514,24 @@ fn what_only_looks_like_an_epilogue() {
     }
 }
 
+/// Without a distance, the number of `rbp` or `r13` means a place behind the instruction. So this isn't the way back from a frame.
+#[test]
+fn an_address_in_the_code_is_no_frame() {
+    for (frame, code) in [
+        (Register::Rbp, [0x48, 0x8d, 0x25, 0, 0, 0, 0, 0xc3]),
+        (Register::R13, [0x49, 0x8d, 0x25, 0, 0, 0, 0, 0xc3]),
+    ] {
+        let steps = [Push(frame), Room(0x20), SetFrame(frame, 0)];
+        let mut memory = image_of(&steps, 1, &[0x1100, 0]);
+        put(&mut memory, BEGINS + 0x40, &code);
+        let mut machine = Machine::called();
+        steps.iter().for_each(|step| machine.run(*step));
+        let (found, frame) = up(&memory, &machine, BEGINS + 0x40).expect("one step up");
+        assert_eq!(found, caller(&steps), "{code:x?}");
+        assert!(frame.handler.is_some(), "{code:x?} isn't an epilogue");
+    }
+}
+
 #[test]
 fn a_chain_is_undone_to_its_first_part() {
     let (first, second) = (
@@ -547,6 +568,39 @@ fn a_chain_is_undone_to_its_first_part() {
     let (found, frame) = up(&machine, middle + 4);
     assert_eq!(found, caller(&first), "wrong registers after both parts");
     assert!(frame.handler.is_some());
+}
+/// The first part has set the frame pointer, and the later one only says that there is one. By then the function may have moved its stack
+/// pointer, as with `alloca`.
+#[test]
+fn a_later_part_counts_from_the_frame_pointer() {
+    let first = [Push(Register::Rbp), Room(0x60), SetFrame(Register::Rbp, 2)];
+    let second = [Save(Register::Rsi, 0x40)];
+    let middle = BEGINS + 0x80;
+    let mut memory = image_of(&first, 0, &[]);
+    entry(&mut memory, 0, BEGINS, middle, DATA);
+    entry(&mut memory, 1, middle, ENDS, DATA + 0x40);
+    let more = [BEGINS, middle, DATA];
+    data(&mut memory, DATA + 0x40, 4, &second, &more);
+    // The field for the frame is the same in both.
+    memory[DATA as usize + 0x43] = memory[DATA as usize + 3];
+    for lower in [0, 0x40] {
+        let mut machine = Machine::called();
+        first.iter().for_each(|step| machine.run(*step));
+        let established = machine.now.sp();
+        // The later part saves its register in the function's room, wherever the stack pointer is.
+        let mut saved = machine.clone();
+        saved.run(second[0]);
+        for (machine, at) in [(machine, middle), (saved, middle + 4)] {
+            let mut machine = machine;
+            machine.run(Room(lower));
+            machine.uses_its_registers();
+            let up = up_with(&memory, 2, &machine, at, Handles::Exceptions);
+            let (found, frame) = up.expect("one step up");
+            let what = format!("{lower:#x} lower, at {at:#x}");
+            assert_eq!(frame.established, established, "another frame, {what}");
+            assert_eq!(found, caller(&first), "other registers, {what}");
+        }
+    }
 }
 #[test]
 fn a_chain_without_an_end_is_refused() {
