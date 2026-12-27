@@ -733,14 +733,14 @@ fn ends(mut code: Cursor<'_>, module: &Module<'_>, function: Function) -> Option
             let next = function.ends.0.checked_sub(left)?;
             module.leaves(function, Rva(next.checked_add_signed(far)?))
         }
-        // A jump to where a register or a word in memory says. The page has only the second kind. Real Windows (`unwinding.json`) takes
-        // both for the end of a function, but only with the prefix for a wide operand, which changes nothing for the CPU.
-        wide @ 0x48..=0x4f => {
+        // `ff 25`: a jump to where a word further on in the code says. Of all jumps through a register or a word, real Windows
+        // (`unwinding.json`) takes only this one for the end of a function if it has no prefix.
+        0xff => code.take::<u8>()? == 0x25 && !wrong!(AJumpThroughAWordIsNoEnd),
+        // The others need the prefix for a wide operand, which changes nothing for the CPU. The page has only those through memory.
+        0x48..=0x4f => {
             let (what, how) = (code.take::<u8>()?, code.take::<u8>()?);
             let is_jump = what == 0xff && how & 0b0011_1000 == 0b0010_0000;
-            // It was asked about memory at `rax` and `r10`. Nobody has asked yet about `r8` to `r15` if the jump goes there itself, nor about
-            // `ff 25`, `48 ff 25` and `48 ff 20`: a word further on in the code, without and with the prefix, and one at `rax` with it.
-            is_jump && (how >> 6 == 0 || how >> 6 == 3 && wide == 0x48)
+            is_jump && matches!(how >> 6, 0 | 3)
         }
         _ => false,
     })

@@ -9,9 +9,10 @@
 //! - Every function is a documented one, called through its public signature.
 //!
 //! It writes small files of its own making, `images.rs` has them, into the directory
-//! for temporary files. It loads each one as a library and looks into it. Then it
-//! starts each one as a program, which looks at itself and says what it saw with its
-//! exit code.
+//! for temporary files. Another process of this program loads each one as a library
+//! and looks into it, because Windows itself may fail while it reads such a file, and
+//! then only that process ends. Then the file is started as a program, which looks at
+//! itself. Both say what they saw with their exit code.
 //!
 //! Each line of output is `question: answer`. The program says what it saw and never
 //! whether that is right: the recording from Windows is the answer.
@@ -36,7 +37,8 @@ use windows_sys::Win32::System::Console::{GetStdHandle, STD_OUTPUT_HANDLE};
 use windows_sys::Win32::System::Diagnostics::Debug::{
     ReadProcessMemory, SetErrorMode, SEM_FAILCRITICALERRORS, SEM_NOGPFAULTERRORBOX,
 };
-use windows_sys::Win32::System::LibraryLoader::LoadLibraryW;
+use windows_sys::Win32::System::Environment::GetCommandLineW;
+use windows_sys::Win32::System::LibraryLoader::{GetModuleFileNameW, LoadLibraryW};
 use windows_sys::Win32::System::Memory::{VirtualAlloc, MEM_RESERVE, PAGE_NOACCESS};
 use windows_sys::Win32::System::Threading::{
     CreateProcessW, ExitProcess, GetCurrentProcess, GetExitCodeProcess, TerminateProcess,
@@ -103,12 +105,13 @@ struct Path {
     len: usize,
 }
 impl Path {
+    const EMPTY: Path = Path {
+        units: [0; 320],
+        len: 0,
+    };
     /// The directory for temporary files.
     unsafe fn temporary() -> Path {
-        let mut path = Path {
-            units: [0; 320],
-            len: 0,
-        };
+        let mut path = Path::EMPTY;
         path.len = GetTempPathW(261, path.units.as_mut_ptr()) as usize;
         path
     }
@@ -195,21 +198,69 @@ unsafe fn say_seen(who: &str, image: &Image, seen: Seen) {
     say!("  as a {}: {}", who, text);
 }
 
-unsafe fn as_a_library(question: Question, number: usize) {
-    let image = make(question, Kind::Library);
+unsafe fn library_path(number: usize) -> Path {
     let mut path = Path::temporary();
     let _ = write!(path, "image_rules_{number}.dll");
+    path
+}
+unsafe fn as_a_library(question: Question, number: usize) {
+    let image = make(question, Kind::Library);
+    let path = library_path(number);
     if !write_file(&path, image.file()) {
         return;
     }
-    let library = LoadLibraryW(path.units.as_ptr());
-    if library.is_null() {
-        say!("  as a library: error {}", GetLastError());
-    } else {
-        say_seen("library", image, look(image, library as u64));
-        FreeLibrary(library);
-    }
+    let mut own = Path::EMPTY;
+    GetModuleFileNameW(null_mut(), own.units.as_mut_ptr(), 319);
+    let mut command = Path::EMPTY;
+    let _ = write!(command, "image_rules.exe {number}");
+    start("library", image, &own, Some(command));
     DeleteFileW(path.units.as_ptr());
+}
+/// The process that loads a library ends with this if it couldn't, and the error is in
+/// the lower half. Windows' own codes don't begin so.
+const NOT_LOADED: u32 = 0x2e00_0000;
+/// The library could lie where it wants to, and then it says nothing about relocations.
+const NOT_TAKEN: u32 = 0x2d00_0000;
+/// What that process does.
+unsafe fn loads(number: usize) -> ! {
+    if !takes_the_place() {
+        ExitProcess(NOT_TAKEN);
+    }
+    let Some((question, _)) = images::ALL.get(number) else {
+        ExitProcess(NOT_LOADED);
+    };
+    // The file is there. This only says again where to look in it.
+    let image = make(*question, Kind::Library);
+    let library = LoadLibraryW(library_path(number).units.as_ptr());
+    if library.is_null() {
+        ExitProcess(NOT_LOADED | GetLastError() & 0xffff);
+    }
+    let seen = look(image, library as u64);
+    FreeLibrary(library);
+    ExitProcess(seen.exit_code())
+}
+/// The number behind the program's name, if there is one.
+unsafe fn told() -> Option<usize> {
+    let mut at = GetCommandLineW();
+    let mut last = None;
+    // Only the digits at the end count, so the name may be a path.
+    let mut before = 0;
+    while *at != 0 {
+        match u8::try_from(*at) {
+            Ok(digit @ b'0'..=b'9') if last.is_some() || before == u16::from(b' ') => {
+                last = Some(last.unwrap_or(0) * 10 + usize::from(digit - b'0'));
+            }
+            _ => last = None,
+        }
+        before = *at;
+        at = at.add(1);
+    }
+    last
+}
+/// So no library can lie where it wants to.
+unsafe fn takes_the_place() -> bool {
+    let at = PREFERRED as *const c_void;
+    VirtualAlloc(at, 0x10_0000, MEM_RESERVE, PAGE_NOACCESS) as u64 == PREFERRED
 }
 
 /// Far more than such a program needs, and it is only for one that never ends.
@@ -222,12 +273,22 @@ unsafe fn as_a_program(question: Question, number: usize) {
     if !write_file(&path, image.file()) {
         return;
     }
+    start("program", image, &path, None);
+    DeleteFileW(path.units.as_ptr());
+}
+/// Starts a program and says what it has seen of `image`.
+unsafe fn start(who: &str, image: &Image, path: &Path, command: Option<Path>) {
+    let mut command = command;
+    let command = match &mut command {
+        Some(command) => command.units.as_mut_ptr(),
+        None => null_mut(),
+    };
     let mut how: STARTUPINFOW = core::mem::zeroed();
     how.cb = size_of::<STARTUPINFOW>() as u32;
     let mut its: PROCESS_INFORMATION = core::mem::zeroed();
     let started = CreateProcessW(
         path.units.as_ptr(),
-        null_mut(),
+        command,
         null(),
         null(),
         0,
@@ -238,24 +299,27 @@ unsafe fn as_a_program(question: Question, number: usize) {
         &mut its,
     );
     if started == 0 {
-        say!("  as a program: error {}", GetLastError());
+        say!("  as a {}: error {}", who, GetLastError());
     } else {
         if WaitForSingleObject(its.hProcess, LONG_ENOUGH) != 0 {
-            say!("  as a program: it doesn't end");
+            say!("  as a {}: it doesn't end", who);
             TerminateProcess(its.hProcess, 0);
             WaitForSingleObject(its.hProcess, LONG_ENOUGH);
         } else {
             let mut code = 0u32;
             GetExitCodeProcess(its.hProcess, &mut code);
             match Seen::from_exit_code(code) {
-                Some(seen) => say_seen("program", image, seen),
-                None => say!("  as a program: it ends with {:#010x}", code),
+                Some(seen) => say_seen(who, image, seen),
+                None if code & 0xffff_0000 == NOT_LOADED => {
+                    say!("  as a {}: error {}", who, code & 0xffff)
+                }
+                None if code == NOT_TAKEN => say!("  as a {}: the place is free", who),
+                None => say!("  as a {}: it ends with {:#010x}", who, code),
             }
         }
         CloseHandle(its.hThread);
         CloseHandle(its.hProcess);
     }
-    DeleteFileW(path.units.as_ptr());
 }
 
 #[no_mangle]
@@ -263,14 +327,9 @@ pub extern "C" fn mainCRTStartup() -> ! {
     unsafe {
         // Nobody can click on a window here. The programs that it starts inherit this.
         SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
-        // So no library can lie where it wants to.
-        let taken = VirtualAlloc(
-            PREFERRED as *const c_void,
-            0x10_0000,
-            MEM_RESERVE,
-            PAGE_NOACCESS,
-        );
-        say!("the place is taken: {}", taken as u64 == PREFERRED);
+        if let Some(number) = told() {
+            loads(number);
+        }
         for (number, (question, name)) in images::ALL.into_iter().enumerate() {
             say!("{}", name);
             as_a_library(question, number);

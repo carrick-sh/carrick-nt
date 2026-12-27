@@ -27,7 +27,6 @@ We chose these, and real Windows may do something else. `handler_rules.exe` and 
 - A handler can't change where the program lands, nor with which registers. The program has to say so when it takes the exception.
 - If there is no way up from a frame, the filter for what nobody handles isn't asked. The program ends with the exception's own code.
 - A handler that is put in front of the list while the list is asked isn't asked for this exception. One that is put at the end is.
-- A jump to where `r8` to `r15` say doesn't end a function for us. Neither does `ff 25`, a jump to where a word further on in the code says. With the prefix `48` it does, and so does `48 ff 20`.
 - `CONTEXT` has two places for `mxcsr`. When a program goes on, the one beside the vector registers counts.
 - A handler can't change the segments or the debug registers. The debug registers always look as if they were 0.
 - Whatever `ContextFlags` says, all of `CONTEXT` counts when the program goes on.

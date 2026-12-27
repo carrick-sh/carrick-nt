@@ -287,6 +287,16 @@ pub struct Seen {
     pub word: bool,
 }
 impl Seen {
+    /// What the code of the files would end with, if it saw this.
+    #[allow(dead_code)] // The test on Linux has no use for it.
+    pub fn exit_code(self) -> u32 {
+        let moved = match self.moved {
+            Moved::Times(times) => times,
+            Moved::Lost => 3,
+            Moved::NoNeed => 4,
+        };
+        0x7_0000 | moved | self.functions << 4 | u32::from(self.word) << 12
+    }
     /// The code of the files ends with such a number. Any other one is Windows' own.
     pub fn from_exit_code(code: u32) -> Option<Seen> {
         if code & 0xffff_e000 != 0x7_0000 {
