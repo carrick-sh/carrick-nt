@@ -267,7 +267,12 @@ impl<'a> Tables<'a> {
         headers: &PeHeaders,
         entry: usize,
     ) -> Result<Option<(Rva, Bytes<'a>)>, ImportError> {
-        let Some(its) = headers.data_directory(entry).filter(|it| it.is_present()) else {
+        // Windows doesn't look at the size of the first of the two (`image_rules.json`).
+        let size_matters = entry != IMAGE_DIRECTORY_ENTRY_IMPORT || wrong!(NoSizeIsNoImports);
+        let its = headers.data_directory(entry);
+        let its =
+            its.filter(|its| its.virtual_address != Rva(0) && !(size_matters && its.size == 0));
+        let Some(its) = its else {
             return Ok(None);
         };
         let (rva, size) = (its.virtual_address, its.size);

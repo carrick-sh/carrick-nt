@@ -269,7 +269,8 @@ pub struct OptionalHeader64 {
 pub struct SectionHeader {
     /// An 8-byte, null-padded UTF-8 / ASCII string.
     pub name: String,
-    /// Total size of the section when loaded into memory.
+    /// Total size of the section when loaded into memory. If the file says 0, it's the size of the bytes in the file: Windows takes it so
+    /// (`image_rules.json`, "a section says that it has no size").
     pub virtual_size: u32,
     /// Virtual address of the section relative to ImageBase (RVA).
     pub virtual_address: Rva,
@@ -455,9 +456,14 @@ impl PeHeaders {
             let name = raw_sec.name.split(|&b| b == 0).next().unwrap_or_default();
             let name = String::from_utf8_lossy(name).into_owned();
 
+            let has_no_size = raw_sec.virtual_size == 0 && !wrong!(NoSizeIsNoSection);
             sections.push(SectionHeader {
                 name,
-                virtual_size: raw_sec.virtual_size,
+                virtual_size: if has_no_size {
+                    raw_sec.size_of_raw_data
+                } else {
+                    raw_sec.virtual_size
+                },
                 virtual_address: raw_sec.virtual_address,
                 size_of_raw_data: raw_sec.size_of_raw_data,
                 pointer_to_raw_data: raw_sec.pointer_to_raw_data,

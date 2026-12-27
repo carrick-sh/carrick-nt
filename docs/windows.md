@@ -32,12 +32,4 @@ Real Windows has answered these (`handler_rules.exe`), and it does something els
 
 ## Program files
 - **Each library and each function counts towards a limit of 4,096 imports.** The limit is our own.
-- **A program whose list of names fills the image's last page, without a 0 behind it, is refused before it starts.** Windows starts it, and then its loader reads behind the image. Seen from outside, it matters which thread of the new program does that: if it's the first one, the program ends with `0xc0000005` at once, and if it's another one, the first one waits for more than a minute without computing. So this case isn't recorded.
-
-Windows takes these (`image_rules.exe`), and our loader refuses them for now:
-- A list that fills its section's last page and goes on in the next section.
-- A table of relocations that ends in zeros that only memory has.
-- An import directory that says its size is 0, and has entries. For us such a program has no imports.
-- A section that says it has no size, and has bytes in the file.
-
-And one that is the other way round: a place in the program's heads that the table of relocations names. Windows refuses a file that has to move then, and ours moves the place.
+- **A file whose list of names, or whose import directory, fills the image's last page without an end is refused before it starts.** Windows starts it, and its loader reads behind the image. We read a file before there is a program, so there is no exit code yet. For the import directory the program then ends with `0xc0000005` on Windows. For the list of names it matters which thread of the new program reads there. Seen from outside: if it's the first one, the program ends in the same way, and if it's another one, the first one waits for more than a minute without computing. So that case isn't recorded.
