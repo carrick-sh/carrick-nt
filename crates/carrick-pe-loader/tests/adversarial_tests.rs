@@ -130,8 +130,8 @@ fn test_corrupt_section_table_truncated() {
     let e_lfanew = u32::from_le_bytes(bytes[0x3C..0x40].try_into().unwrap()) as usize;
     // NumberOfSections is at e_lfanew + 4 + 2
     let num_sec_offset = e_lfanew + 6;
-    // Declare 100 sections, which exceeds file size
-    bytes[num_sec_offset..num_sec_offset + 2].copy_from_slice(&100u16.to_le_bytes());
+    // As many as Windows takes, and the file ends before
+    bytes[num_sec_offset..num_sec_offset + 2].copy_from_slice(&96u16.to_le_bytes());
 
     let loader = PeLoader::default();
     let err = loader.load(&bytes).unwrap_err();

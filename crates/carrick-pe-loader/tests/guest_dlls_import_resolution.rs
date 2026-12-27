@@ -21,10 +21,8 @@ use common::kept;
 
 /// All that a library offers, in the order of the alphabet.
 fn names(its: &ExportDirectoryInfo) -> Vec<&str> {
-    let names = its.exports.iter().map(|one| one.name.as_deref());
-    let mut names: Vec<_> = names.map(|name| name.expect("a name")).collect();
-    names.sort();
-    names
+    assert_eq!(its.names.len(), its.exports.len(), "each has one name");
+    its.names.keys().map(String::as_str).collect()
 }
 
 #[test]

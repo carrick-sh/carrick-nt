@@ -7,7 +7,7 @@ use crate::error::TlsError;
 use crate::headers::{PeHeaders, IMAGE_DIRECTORY_ENTRY_TLS};
 use crate::plan::{VirtualAddress, VirtualRange};
 use alloc::vec::Vec;
-use carrick_wire::{laid_out, record, Cursor};
+use carrick_wire::{laid_out, record, wrong, Cursor};
 
 record! {
     /// On-disk `IMAGE_TLS_DIRECTORY64` (40 bytes).
@@ -93,20 +93,23 @@ pub fn parse_tls_directory(
     };
 
     let mut callbacks = Vec::new();
-    let preferred_base = headers.optional.image_base;
 
     if address_of_callbacks != 0 {
-        // If the callbacks address falls inside preferred image base
-        let cb_rva = address_of_callbacks.checked_sub(preferred_base);
-        if let Some(cb_rva) = cb_rva.and_then(|rva| u32::try_from(rva).ok()) {
-            if let Ok(cb_off) = headers.rva_to_file_offset(cb_rva, file_bytes.len()) {
-                if let Some(mut cb_cursor) = Cursor::starting(file_bytes, cb_off) {
-                    while let Some(fn_ptr) = cb_cursor.take::<u64>() {
-                        if fn_ptr == 0 {
-                            break;
-                        }
-                        callbacks.push(VirtualAddress::new(fn_ptr));
-                    }
+        let mut list = address_of_callbacks
+            .checked_sub(headers.optional.image_base)
+            .and_then(|rva| u32::try_from(rva).ok())
+            .and_then(|rva| headers.rva_to_file_offset(rva, file_bytes.len()).ok())
+            .and_then(|at| Cursor::starting(file_bytes, at))
+            .ok_or(TlsError::UnmappedCallbackAddress(address_of_callbacks))?;
+        loop {
+            match list.take::<u64>() {
+                Some(0) => break,
+                Some(callback) => callbacks.push(VirtualAddress::new(callback)),
+                None if wrong!(CallbacksWithoutAnEnd) => break,
+                None => {
+                    return Err(TlsError::NoEnd {
+                        callbacks: address_of_callbacks,
+                    })
                 }
             }
         }

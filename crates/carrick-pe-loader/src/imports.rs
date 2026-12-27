@@ -481,7 +481,11 @@ pub fn parse_delay_import_directory(
         })?;
 
     // Loop through IMAGE_DELAYLOAD_DESCRIPTOR entries (32 bytes each)
-    while let Some(desc) = desc_cursor.take::<RawDelayLoadDescriptor>() {
+    loop {
+        let offset = file_bytes.len().saturating_sub(desc_cursor.rest().len());
+        let Some(desc) = desc_cursor.take::<RawDelayLoadDescriptor>() else {
+            return Err(ImportError::DescriptorOutOfBounds { offset });
+        };
         // Terminated by an all-zero descriptor
         if desc.attributes == 0
             && desc.dll_name_rva == 0
@@ -499,8 +503,10 @@ pub fn parse_delay_import_directory(
         let iat_rva_base = desc.iat_rva;
         let int_rva = desc.int_rva;
 
-        if dll_name_rva == 0 {
-            break;
+        // Without the list of names nobody knows what to look up. The addresses lead only to the code that does so at the first call.
+        if (dll_name_rva == 0 || iat_rva_base == 0 || int_rva == 0) && !wrong!(ADelayedImportInPart)
+        {
+            return Err(ImportError::DelayedInPart { offset });
         }
 
         // Validate DLL Name RVA
@@ -516,72 +522,67 @@ pub fn parse_delay_import_directory(
             ImportError::InvalidDllName(dll_name_offset)
         })?;
 
-        // Use ImportNameTable (INT) if present, fallback to ImportAddressTable (IAT)
-        let thunk_rva = if int_rva != 0 { int_rva } else { iat_rva_base };
+        let thunk_rva = int_rva;
+        if headers.find_section_by_rva(thunk_rva).is_none() {
+            return Err(ImportError::UnmappedThunkRva(thunk_rva));
+        }
 
-        if thunk_rva != 0 {
-            if headers.find_section_by_rva(thunk_rva).is_none() {
-                return Err(ImportError::UnmappedThunkRva(thunk_rva));
+        let thunk_offset = headers
+            .rva_to_file_offset(thunk_rva, file_bytes.len())
+            .map_err(|_| ImportError::UnmappedThunkRva(thunk_rva))?;
+
+        let mut thunk_cursor = Cursor::starting(file_bytes, thunk_offset)
+            .ok_or(ImportError::UnmappedThunkRva(thunk_rva))?;
+        let mut entry_index = 0u32;
+
+        while let Some(thunk_entry) = next_thunk(&mut thunk_cursor, thunk_rva)? {
+            if imports.len() >= MAX_IMPORTS {
+                return Err(ImportError::TooManyImports { limit: MAX_IMPORTS });
             }
 
-            let thunk_offset = headers
-                .rva_to_file_offset(thunk_rva, file_bytes.len())
-                .map_err(|_| ImportError::UnmappedThunkRva(thunk_rva))?;
+            let (symbol, hint) = if (thunk_entry & 0x8000_0000_0000_0000) != 0 {
+                let ordinal = (thunk_entry & 0xFFFF) as u16;
+                (ImportSymbol::Ordinal(ordinal), None)
+            } else {
+                let ibn_rva = (thunk_entry & 0x7FFF_FFFF) as u32;
 
-            let mut thunk_cursor = Cursor::starting(file_bytes, thunk_offset)
-                .ok_or(ImportError::UnmappedThunkRva(thunk_rva))?;
-            let mut entry_index = 0u32;
-
-            while let Some(thunk_entry) = next_thunk(&mut thunk_cursor, thunk_rva)? {
-                if imports.len() >= MAX_IMPORTS {
-                    return Err(ImportError::TooManyImports { limit: MAX_IMPORTS });
+                if headers.find_section_by_rva(ibn_rva).is_none() {
+                    return Err(ImportError::UnmappedImportByNameRva(ibn_rva));
                 }
 
-                let (symbol, hint) = if (thunk_entry & 0x8000_0000_0000_0000) != 0 {
-                    let ordinal = (thunk_entry & 0xFFFF) as u16;
-                    (ImportSymbol::Ordinal(ordinal), None)
-                } else {
-                    let ibn_rva = (thunk_entry & 0x7FFF_FFFF) as u32;
+                let ibn_offset = headers
+                    .rva_to_file_offset(ibn_rva, file_bytes.len())
+                    .map_err(|_| ImportError::UnmappedImportByNameRva(ibn_rva))?;
 
-                    if headers.find_section_by_rva(ibn_rva).is_none() {
-                        return Err(ImportError::UnmappedImportByNameRva(ibn_rva));
-                    }
+                let mut ibn_cursor = Cursor::starting(file_bytes, ibn_offset)
+                    .ok_or(ImportError::UnmappedImportByNameRva(ibn_rva))?;
+                let parsed_hint: u16 = ibn_cursor
+                    .take()
+                    .ok_or(ImportError::UnmappedImportByNameRva(ibn_rva))?;
 
-                    let ibn_offset = headers
-                        .rva_to_file_offset(ibn_rva, file_bytes.len())
-                        .map_err(|_| ImportError::UnmappedImportByNameRva(ibn_rva))?;
+                let sym_name = read_bounded_name(file_bytes, ibn_offset.saturating_add(2), || {
+                    ImportError::UnmappedImportByNameRva(ibn_rva)
+                })?;
+                (
+                    ImportSymbol::Named(String::from(sym_name)),
+                    Some(parsed_hint),
+                )
+            };
 
-                    let mut ibn_cursor = Cursor::starting(file_bytes, ibn_offset)
-                        .ok_or(ImportError::UnmappedImportByNameRva(ibn_rva))?;
-                    let parsed_hint: u16 = ibn_cursor
-                        .take()
-                        .ok_or(ImportError::UnmappedImportByNameRva(ibn_rva))?;
+            let iat_rva = entry_index
+                .checked_mul(8)
+                .and_then(|behind| iat_rva_base.checked_add(behind))
+                .ok_or(ImportError::UnmappedThunkRva(iat_rva_base))?;
 
-                    let sym_name = read_bounded_name(file_bytes, ibn_offset.saturating_add(2), || {
-                        ImportError::UnmappedImportByNameRva(ibn_rva)
-                    })?;
-                    (
-                        ImportSymbol::Named(String::from(sym_name)),
-                        Some(parsed_hint),
-                    )
-                };
+            imports.push(RawImport {
+                dll_name: String::from(dll_name),
+                symbol,
+                kind: ImportKind::DelayLoad,
+                hint,
+                iat_rva,
+            });
 
-                let iat_rva = if iat_rva_base != 0 {
-                    iat_rva_base.wrapping_add(entry_index.wrapping_mul(8))
-                } else {
-                    0
-                };
-
-                imports.push(RawImport {
-                    dll_name: String::from(dll_name),
-                    symbol,
-                    kind: ImportKind::DelayLoad,
-                    hint,
-                    iat_rva,
-                });
-
-                entry_index = entry_index.saturating_add(1);
-            }
+            entry_index = entry_index.saturating_add(1);
         }
     }
 

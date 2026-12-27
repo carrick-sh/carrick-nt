@@ -7,7 +7,7 @@ use crate::error::RelocationError;
 use crate::headers::{PeHeaders, IMAGE_DIRECTORY_ENTRY_BASERELOC};
 use crate::plan::{RelocationDelta, VirtualAddress};
 use alloc::vec::Vec;
-use carrick_wire::{laid_out, record, Cursor, wrong};
+use carrick_wire::{laid_out, record, wrong, Cursor};
 
 record! {
     /// On-disk `IMAGE_BASE_RELOCATION` block header (8 bytes).
@@ -138,13 +138,12 @@ pub fn parse_and_compute_relocations(
             });
         }
 
-        let entries_bytes =
-            dir_cursor
-                .bytes(block_size.saturating_sub(8))
-                .ok_or(RelocationError::BlockExceedsDirectory {
-                    block_size: size_of_block,
-                    remaining,
-                })?;
+        let entries_bytes = dir_cursor.bytes(block_size.saturating_sub(8)).ok_or(
+            RelocationError::BlockExceedsDirectory {
+                block_size: size_of_block,
+                remaining,
+            },
+        )?;
         let mut entries_cursor = Cursor::new(entries_bytes);
 
         while let Some(entry_val) = entries_cursor.take::<u16>() {
@@ -192,8 +191,10 @@ pub fn parse_and_compute_relocations(
                         && target_rva.saturating_add(8)
                             <= sec.virtual_address.saturating_add(sec.size_of_raw_data)
                     {
-                        let file_off = (sec.pointer_to_raw_data as usize)
-                            .saturating_add(target_rva.saturating_sub(sec.virtual_address) as usize);
+                        let file_off =
+                            (sec.pointer_to_raw_data as usize).saturating_add(
+                                target_rva.saturating_sub(sec.virtual_address) as usize,
+                            );
                         Cursor::starting(file_bytes, file_off)
                             .and_then(|mut c| c.take::<u64>())
                             .unwrap_or(0)
@@ -229,7 +230,6 @@ pub fn parse_and_compute_relocations(
                 }
             }
         }
-
     }
 
     Ok(fixups)
