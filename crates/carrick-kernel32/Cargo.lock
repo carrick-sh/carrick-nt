@@ -19,4 +19,4 @@ dependencies = [
 [[package]]
 name = "carrick-wire"
 version = "0.0.0"
-source = "git+https://github.com/carrick-sh/carrick?rev=b3e037f1b9415dc811ee5fda6538f4a57d179ae8#b3e037f1b9415dc811ee5fda6538f4a57d179ae8"
+source = "git+https://github.com/carrick-sh/carrick?rev=91fdb2aa3d41acc45e7778b132220a8c77e5ca37#91fdb2aa3d41acc45e7778b132220a8c77e5ca37"
