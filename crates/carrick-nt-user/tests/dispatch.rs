@@ -1,8 +1,9 @@
 //! Who is asked about an exception. The program here has functions of the simplest kind, a stack that we fill, and handlers that only note
 //! that somebody has asked them.
 use carrick_nt_user::{
-    Asked, BadUnwind, CodeVa, End, Exception, Functions, Handlers, Image, List, Lost, Module,
-    Program, Register, Registers, Rva, StackRange, StackVa, Turn, Verdict, dispatch,
+    Another, Asked, BadUnwind, CodeVa, End, Exception, Functions, Handlers, Image, Landing, Left,
+    List, Lost, Module, Program, Register, Registers, Rva, Says, StackRange, StackVa, Turn,
+    Verdict, dispatch, land,
 };
 use carrick_wire::bytes_of;
 use std::collections::BTreeMap;
@@ -43,7 +44,8 @@ fn memory() -> Vec<u8> {
         let (begins, data) = (CODE + LONG * number, DATA + 0x20 * number);
         let entry = [begins, begins + LONG, data];
         put(LIST + 12 * number, bytes_of(&entry));
-        let flags = u8::from(number.is_multiple_of(2));
+        // For both passes.
+        let flags = if number.is_multiple_of(2) { 3 } else { 0 };
         // Room of so many words, taken by its first instruction. What follows is the handler, if there is one, and its data.
         let room = u8::try_from(words(number) - 1).expect("small");
         put(data, &[1 | flags << 3, 4, 1, 0, 4, 2 | room << 4, 0, 0]);
@@ -70,6 +72,8 @@ struct Notes {
     frame_says: BTreeMap<u32, i32>,
     filter: Option<i32>,
     asked: Vec<Who>,
+    /// So far is each word from where it should be.
+    odd: u64,
     /// What a handler does with the lists when it's asked.
     changes: Option<fn(&mut Notes)>,
 }
@@ -78,8 +82,12 @@ enum Who {
     Listed(u32),
     Frame(u32),
     Filter,
+    /// A frame that the program leaves, and with which flags.
+    Leaves(u32, u32),
+    /// Not a person: from here on they are asked about another exception.
+    Instead(Another),
 }
-use Who::{Filter, Frame, Listed};
+use Who::{Filter, Frame, Instead, Leaves, Listed};
 impl Notes {
     /// The innermost function comes first. Nobody has called the last one.
     fn with_frames(functions: &[u32]) -> (Notes, Registers) {
@@ -98,6 +106,7 @@ impl Notes {
             frame_says: BTreeMap::new(),
             filter: None,
             asked: vec![],
+            odd: 0,
             changes: None,
         };
         (notes, registers)
@@ -133,7 +142,7 @@ impl Program for Notes {
         let at = at
             .checked_sub(STACK)
             .expect("it's asked about the stack only");
-        assert!(at.is_multiple_of(8), "it's asked about words");
+        assert_eq!(at % 8, self.odd, "it's asked about words");
         let its = self.stack.get(at as usize / 8);
         Some(*its.expect("it's asked about the stack only"))
     }
@@ -151,7 +160,7 @@ impl Program for Notes {
         }
         self.says[&which]
     }
-    fn ask_frame(&mut self, its: &Asked<'_, '_>) -> i32 {
+    fn ask_frame(&mut self, its: &Asked<'_, '_>) -> Says<'_> {
         let number = (its.at.0 - BASE) as u32 - CODE;
         let number = number / LONG;
         assert_eq!(its.at, CodeVa(inside(number)));
@@ -163,32 +172,29 @@ impl Program for Notes {
         let caller = its.established.0 + 8 * (words(number) as u64 + 1);
         assert_eq!(its.caller.sp(), StackVa(caller), "another frame");
         self.asked.push(Frame(number));
-        *self.frame_says.get(&number).unwrap_or(&FRAME_ASKS_ON)
+        assert_eq!(its.flags(), 0, "no search was there before");
+        Says::Answer(*self.frame_says.get(&number).unwrap_or(&FRAME_ASKS_ON))
+    }
+    fn ask_left(&mut self, its: &Left<'_, '_>) -> Says<'_> {
+        let number = (its.function.begins.0 - CODE) / LONG;
+        // Its own registers, and not those of its caller.
+        assert_eq!(its.registers.pc, CodeVa(inside(number)));
+        assert_eq!(its.registers.sp(), its.established);
+        self.asked.push(Leaves(number, its.flags()));
+        Says::Answer(*self.frame_says.get(&number).unwrap_or(&FRAME_ASKS_ON))
     }
     fn ask_filter(&mut self) -> Option<i32> {
         self.filter.inspect(|_| self.asked.push(Filter))
     }
-}
-
-/// `exceptions.exe` has asked real Windows: "asked, and the last one goes on" and "asked, and the frame goes on".
-#[test]
-fn everybody_is_asked_in_the_order_of_windows() {
-    for frame_goes_on in [false, true] {
-        let (mut notes, registers) = Notes::with_frames(&[1, 0, 3]);
-        notes.add(List::First, 1, End::Front, ASKS_ON);
-        notes.add(List::First, 2, End::Back, ASKS_ON);
-        notes.add(List::Continue, 5, End::Front, ASKS_ON);
-        notes.filter = Some(GOES_ON);
-        let expected = if frame_goes_on {
-            notes.frame_says.insert(0, FRAME_GOES_ON);
-            &[Listed(1), Listed(2), Frame(0), Listed(5)][..]
-        } else {
-            &[Listed(1), Listed(2), Frame(0), Filter, Listed(5)]
-        };
-        assert_eq!(notes.run(&registers), Verdict::GoesOn);
-        assert_eq!(notes.asked, expected, "asked in another order");
+    fn instead(&mut self, what: Another) {
+        // Whoever it was says so only once.
+        self.frame_says.clear();
+        self.says.values_mut().for_each(|says| *says = ASKS_ON);
+        self.filter = None;
+        self.asked.push(Instead(what))
     }
 }
+
 /// The pages about both functions: "the first handler to be called until a subsequent call" says the same, or the last one.
 #[test]
 fn a_new_handler_is_the_first_or_the_last() {
@@ -242,20 +248,44 @@ fn nobody_takes_it() {
         assert_eq!(notes.asked, frames.chain(asked).collect::<Vec<_>>());
     }
 }
+/// Whoever says "go on" after such an exception makes another one, and everybody is asked about that.
 #[test]
 fn a_final_exception_stays_final() {
-    for may_go_on in [false, true] {
-        let (mut notes, registers) = Notes::with_frames(&[2]);
-        notes.add(List::Continue, 1, End::Front, ASKS_ON);
-        notes.frame_says.insert(2, FRAME_GOES_ON);
-        let (verdict, asked) = if may_go_on {
-            (Verdict::GoesOn, &[Frame(2), Listed(1)][..])
-        } else {
-            (Verdict::MayNotGoOn, &[Frame(2)][..])
-        };
-        let found = notes.run_one(&registers, may_go_on);
-        assert_eq!(found, verdict, "it went on after a final exception");
-        assert_eq!(notes.asked, asked);
+    let who: [fn(&mut Notes); 3] = [
+        |notes| {
+            notes.frame_says.insert(2, FRAME_GOES_ON);
+        },
+        |notes| {
+            notes.says.insert(handler(7), GOES_ON);
+        },
+        |notes| notes.filter = Some(GOES_ON),
+    ];
+    for (goes_on, before) in who.into_iter().zip([
+        &[Listed(7), Frame(2)][..],
+        &[Listed(7)],
+        &[Listed(7), Frame(2), Filter],
+    ]) {
+        for may_go_on in [false, true] {
+            let (mut notes, registers) = Notes::with_frames(&[2]);
+            notes.add(List::First, 7, End::Front, ASKS_ON);
+            notes.add(List::Continue, 1, End::Front, ASKS_ON);
+            goes_on(&mut notes);
+            let mut expected = before.to_vec();
+            let found = if may_go_on {
+                expected.push(Listed(1));
+                notes.run_one(&registers, true)
+            } else {
+                expected.extend([Instead(Another::MayNotGoOn), Listed(7), Frame(2)]);
+                notes.run_one(&registers, false)
+            };
+            assert_eq!(notes.asked, expected, "it went on after a final exception");
+            let wanted = if may_go_on {
+                Verdict::GoesOn
+            } else {
+                Verdict::NobodyTookIt
+            };
+            assert_eq!(found, wanted);
+        }
     }
 }
 /// A call through a pointer that is 0. The program is nowhere then, but whoever called is still on the stack.
@@ -359,22 +389,36 @@ fn a_frame_that_goes_down_ends_the_search() {
         assert_eq!(verdict, Verdict::Lost(why));
     }
 }
+/// "EXCEPTION_INVALID_DISPOSITION": "An exception handler returned an invalid disposition to the exception dispatcher".
 #[test]
-fn an_answer_that_nobody_knows_ends_the_search() {
+fn an_answer_that_nobody_knows_is_another_exception() {
     for answer in [-1, 2, 3, 4, i32::MAX] {
         let (mut notes, registers) = Notes::with_frames(&[2, 4]);
-        notes.filter = Some(GOES_ON);
         notes.frame_says.insert(2, answer);
-        let why = Verdict::Lost(Lost::Answer(answer));
-        assert_eq!(notes.run(&registers), why);
-        assert_eq!(notes.asked, [Frame(2)]);
+        assert_eq!(notes.run(&registers), Verdict::NobodyTookIt);
+        let expected = [Frame(2), Instead(Another::BadAnswer), Frame(2), Frame(4)];
+        assert_eq!(notes.asked, expected, "after the answer {answer}");
     }
+}
+/// A program can move its stack pointer to any place. The frames are where it says, and their words with them.
+#[test]
+fn a_stack_pointer_may_be_odd() {
+    let (mut notes, mut registers) = Notes::with_frames(&[2, 1, 4]);
+    // The last frame ends with the stack, and then the stack needs a few bytes more.
+    notes.odd = 3;
+    notes.stack.push(0);
+    registers.set(Register::Rsp, STACK + 3);
+    assert_eq!(notes.run(&registers), Verdict::NobodyTookIt);
+    assert_eq!(notes.asked, [Frame(2), Frame(4)]);
 }
 /// A handler that puts a new one behind itself each time never lets the search end. So all steps are counted together.
 #[test]
 fn a_search_has_an_end() {
     struct Endless {
         asked: u32,
+        /// It says that the program goes on, or asks the next one.
+        says: i32,
+        instead: u32,
     }
     impl Program for Endless {
         fn read(&mut self, _: StackVa) -> Option<u64> {
@@ -388,31 +432,127 @@ fn a_search_has_an_end() {
         fn ask(&mut self, _: CodeVa) -> i32 {
             self.asked += 1;
             assert!(self.asked < 1 << 24, "the search has no end");
-            ASKS_ON
+            self.says
         }
-        fn ask_frame(&mut self, _: &Asked<'_, '_>) -> i32 {
-            FRAME_ASKS_ON
+        fn ask_frame(&mut self, _: &Asked<'_, '_>) -> Says<'_> {
+            Says::Answer(FRAME_ASKS_ON)
+        }
+        fn ask_left(&mut self, _: &Left<'_, '_>) -> Says<'_> {
+            Says::Answer(FRAME_ASKS_ON)
+        }
+        fn instead(&mut self, _: Another) {
+            self.instead += 1
         }
         fn ask_filter(&mut self) -> Option<i32> {
             None
         }
     }
     let registers = Registers::new(CodeVa(1));
-    let exception = Exception {
+    let exception = |may_go_on| Exception {
         registers: &registers,
-        may_go_on: true,
+        may_go_on,
     };
     let stack = StackRange {
         from: StackVa(0),
         to: StackVa(0),
     };
-    let mut endless = Endless { asked: 0 };
-    let verdict = dispatch(exception, &[], stack, &mut endless);
+    let endless = |says| Endless {
+        asked: 0,
+        says,
+        instead: 0,
+    };
+    let mut asks_on = endless(ASKS_ON);
+    let verdict = dispatch(exception(true), &[], stack, &mut asks_on);
     assert_eq!(verdict, Verdict::Lost(Lost::TooLong));
+    // Nobody can go on after this one, and the handler always says so. Each time that is another exception.
+    let mut goes_on = endless(GOES_ON);
+    let verdict = dispatch(exception(false), &[], stack, &mut goes_on);
+    assert_eq!(verdict, Verdict::Lost(Lost::TooLong));
+    assert!(goes_on.instead > 0, "there was only one exception");
     // A stack of 8 MiB that is full of the smallest frames isn't too long.
     let (mut notes, mut registers) = Notes::with_frames(&[1]);
     notes.stack = vec![1; 1 << 20];
     *notes.stack.last_mut().expect("a word") = 0;
     registers.pc = CodeVa(1);
     assert_eq!(notes.run(&registers), Verdict::NobodyTookIt);
+}
+
+/// The frame of each of these functions, from the innermost on.
+fn frames(functions: &[u32]) -> Vec<StackVa> {
+    let mut at = STACK;
+    let mut one = |function: &u32| {
+        let its = at;
+        at += 8 * (words(*function) as u64 + 1);
+        StackVa(its)
+    };
+    functions.iter().map(&mut one).collect()
+}
+#[test]
+fn every_frame_on_the_way_is_left() {
+    let functions = [1, 4, 3, 6, 2, 0];
+    let frames = frames(&functions);
+    let memory = memory();
+    let land_at = |frame| {
+        let (mut notes, mut registers) = Notes::with_frames(&functions);
+        let to = Landing {
+            frame,
+            at: CodeVa(BASE + 0x1234),
+            value: 0x77,
+        };
+        let range = notes.range();
+        let found = land(&mut registers, to, &[module(&memory)], range, &mut notes);
+        (found.map(|()| registers), notes.asked)
+    };
+    // The last one is told that it goes on there. Those further out hear nothing.
+    let (found, asked) = land_at(frames[3]);
+    assert_eq!(asked, [Leaves(4, 0x2), Leaves(6, 0x22)]);
+    let found = found.expect("the frame is there");
+    assert_eq!(found.pc, CodeVa(BASE + 0x1234));
+    assert_eq!(found.get(Register::Rax), 0x77);
+    assert_eq!(found.sp(), frames[3]);
+    // It may have no handler, or be the first one.
+    let (found, asked) = land_at(frames[2]);
+    assert_eq!(asked, [Leaves(4, 0x2)]);
+    assert_eq!(found.expect("it's there").sp(), frames[2]);
+    let (found, asked) = land_at(frames[0]);
+    assert_eq!(asked, []);
+    assert_eq!(found.expect("it's there").sp(), frames[0]);
+}
+#[test]
+fn a_landing_that_isnt_there_is_refused() {
+    let functions = [1, 4, 6, 2];
+    let frames = frames(&functions);
+    let memory = memory();
+    let last = StackVa(frames[3].0 + 0x100);
+    for (frame, heard) in [
+        // Between two frames, above all of them, and below.
+        (StackVa(frames[2].0 + 8), &[Leaves(4, 2), Leaves(6, 2)][..]),
+        (last, &[Leaves(4, 2), Leaves(6, 2), Leaves(2, 2)]),
+        (StackVa(STACK - 8), &[]),
+    ] {
+        let (mut notes, mut registers) = Notes::with_frames(&functions);
+        let to = Landing {
+            frame,
+            at: CodeVa(0),
+            value: 0,
+        };
+        let range = notes.range();
+        let found = land(&mut registers, to, &[module(&memory)], range, &mut notes);
+        assert_eq!(notes.asked, heard, "frames were left for nothing");
+        assert_eq!(found, Err(Lost::Frame(frame)));
+    }
+    // A handler can't say here that the program goes on.
+    for answer in [0, 2, 3, 4, -1] {
+        let (mut notes, mut registers) = Notes::with_frames(&functions);
+        notes.frame_says.insert(4, answer);
+        let to = Landing {
+            frame: frames[3],
+            at: CodeVa(0),
+            value: 0,
+        };
+        let range = notes.range();
+        let found = land(&mut registers, to, &[module(&memory)], range, &mut notes);
+        assert_eq!(found, Err(Lost::Answer(answer)));
+        assert_eq!(notes.asked, [Leaves(4, 2)]);
+    }
 }

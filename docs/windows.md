@@ -4,10 +4,17 @@ A program sees something else here than on real Windows, and it's meant to be so
 
 ## Exceptions
 - **A list of vectored handlers has room for 32.** The same holds for continue handlers. Microsoft's pages name no limit. Our library has no memory of its own yet that could grow.
-- **The search for a handler ends after about four million steps.** A step is a handler, a frame, or one unwind code. A full stack of 8 MiB with the smallest frames needs a quarter of that. Otherwise a program with damaged unwind data, or with a handler that puts in a new one each time, would never end. The program then ends with the exception's own code.
+- **The search for a handler ends after about four million steps.** A step is a handler, a frame, or one unwind code. A full stack of 8 MiB with the smallest frames needs a quarter of that. Otherwise a program with damaged unwind data, or with a handler that puts in a new one each time, would never end. The program then ends with the exception's own code. A program file can ask for a larger stack. If that is full of small frames, the search can end early with nothing damaged.
+- **An epilogue has sixteen pops at most.** There are no more registers. Whatever pops more is a part of the function's body for us, and its handler is asked.
 
 ## Not asked yet
 We chose these, and real Windows may do something else.
+- When a program goes on after an exception that is final, everybody hears of another one: first the list of handlers, and then the frames. Windows was only asked about the frames. All of these searches together have the one limit on steps above.
+- If a frame's handler gives an answer that no page describes, that is another exception, `EXCEPTION_INVALID_DISPOSITION`, and it's final too. The same goes for 2 and 3, which Microsoft's header has for a dispatcher's own frames.
+- While a program leaves its frames, such an answer ends it. So does a frame to land in that isn't there.
+- If a handler from the list changes the registers and asks the next one, the way up still begins at the old ones.
+- If a frame lies outside of the stack, the program ends with the exception's own code. A stack pointer that isn't a multiple of 8 changes nothing.
+- A handler can't change where the program lands, nor with which registers. The program has to say so when it takes the exception.
 - If there is no way up from a frame, the filter for what nobody handles isn't asked. The program ends with the exception's own code.
 - A handler that is put in front of the list while the list is asked isn't asked for this exception. One that is put at the end is.
 - A jump to where `r8` to `r15` say doesn't end a function for us. Neither does `ff 25`, a jump to where a word further on in the code says. With the prefix `48` it does, and so does `48 ff 20`.
