@@ -347,12 +347,10 @@ unsafe fn moments() {
         "a set and reset, then b set, waiter for all: {:#x}",
         both.watched(thread)
     );
-    SetEvent(a);
-    ResetEvent(a);
-    say!(
-        "  a set and reset while b is set: {:#x}",
-        both.watched(thread)
-    );
+    // Setting `a` and resetting it again at once isn't asked here, now that `b` is
+    // set. Windows Server 2025 let the waiter go in 12 of 20 runs, and in 8 it went
+    // on waiting. So a moment in which everything is set may be missed, and no
+    // program can rely on either.
     both.finish(thread);
     CloseHandle(a);
     CloseHandle(b);
