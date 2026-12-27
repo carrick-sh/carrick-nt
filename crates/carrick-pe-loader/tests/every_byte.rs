@@ -2,6 +2,7 @@
 //! more memory than the file is long.
 #[expect(dead_code, reason = "others use the rest")]
 mod common;
+#[expect(dead_code, reason = "others use the rest")]
 mod made;
 
 use carrick_pe_loader::{
@@ -122,6 +123,9 @@ fn files() -> Vec<(String, Vec<u8>)> {
     all.push(("with relocations".into(), made::with_relocations(&hello)));
     all.push(("with thread-local data".into(), made::with_tls(&hello)));
     all.push(("with delayed imports".into(), made::with_delayed(&hello)));
+    let names = [(0, 0), (4, 1), (8, 0)];
+    let named = made::with_named(&hello, 7, 2, &names, b"one\0two\0uno\0");
+    all.push(("with two names".into(), named));
     all.sort();
     all
 }

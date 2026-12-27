@@ -19,6 +19,8 @@ pub enum PeError {
     /// Invalid PE signature (expected b"PE\0\0" = 0x00004550).
     /// PE Specification Section 3.3: Signature (Image Only).
     InvalidPeSignature([u8; 4]),
+    /// More sections than the Windows loader takes.
+    TooManySections { count: u16, limit: u16 },
     /// Unsupported machine architecture (expected AMD64 0x8664).
     /// PE Specification Section 3.3.1: Machine Types.
     UnsupportedMachine(u16),
@@ -145,6 +147,9 @@ pub enum ImportError {
     /// The file ends before a list of functions does. A zero ends it.
     /// PE Specification Section 6.4.2: Import Lookup Table.
     NoEnd { rva: u32 },
+    /// An entry for delayed imports has no library, no list of functions, or no place for their addresses.
+    /// PE Specification: The Delay-Load Directory Table.
+    DelayedInPart { offset: usize },
 }
 
 /// Errors occurring during export directory parsing.
@@ -161,6 +166,8 @@ pub enum ExportError {
     InvalidString { offset: usize },
     /// All names together are longer than the file, so some of them share their text. No linker writes that.
     NamesTooLong { limit: usize },
+    /// A name is for the function with this place in the list, and there is none.
+    NameWithoutFunction { index: u16 },
     /// Some functions have a number of more than 16 bits. The first number is `base`.
     NumberTooLarge { base: u32 },
 }
@@ -177,6 +184,8 @@ pub enum TlsError {
     InvalidRawDataRange { start: u64, end: u64 },
     /// Callback array address is unmapped.
     UnmappedCallbackAddress(u64),
+    /// The file ends before the list of callbacks does.
+    NoEnd { callbacks: u64 },
 }
 
 /// Errors occurring during mapping plan generation and buffer application.
@@ -239,6 +248,9 @@ impl fmt::Display for PeError {
             }
             PeError::InvalidPeSignature(sig) => {
                 write!(f, "invalid PE signature: expected 'PE\\0\\0', got {sig:?}")
+            }
+            PeError::TooManySections { count, limit } => {
+                write!(f, "{count} sections, and Windows takes at most {limit}")
             }
             PeError::UnsupportedMachine(m) => {
                 write!(
@@ -424,6 +436,12 @@ impl fmt::Display for ImportError {
             ImportError::TooManyImports { limit } => {
                 write!(f, "import count exceeds limit of {limit}")
             }
+            ImportError::DelayedInPart { offset } => {
+                write!(
+                    f,
+                    "the delayed import at offset {offset:#x} has only some of its parts"
+                )
+            }
             ImportError::NoEnd { rva } => {
                 write!(f, "the import list at RVA {rva:#x} has no end")
             }
@@ -451,6 +469,9 @@ impl fmt::Display for TlsError {
                     f,
                     "TLS raw data range invalid: start {start:#x} > end {end:#x}"
                 )
+            }
+            TlsError::NoEnd { callbacks } => {
+                write!(f, "the callbacks at {callbacks:#x} have no end")
             }
             TlsError::UnmappedCallbackAddress(va) => {
                 write!(f, "TLS callback array at {va:#x} is unmapped")
@@ -481,6 +502,12 @@ impl fmt::Display for ExportError {
                 write!(
                     f,
                     "export string at offset {offset:#x} is not null-terminated"
+                )
+            }
+            ExportError::NameWithoutFunction { index } => {
+                write!(
+                    f,
+                    "a name is for function {index} of the list, and there is none"
                 )
             }
             ExportError::NumberTooLarge { base } => {
