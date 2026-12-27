@@ -4,6 +4,7 @@
 //! - `receipt`: committed oracle observation schema (`oracle-receipt-v1.json`).
 //! - `comparator`: differential conformance evaluator comparing Carrick runs against receipts.
 //! - `harness`: automated Windows container test capture harness.
+//! - `runs`: whether several runs of a program said the same.
 //! - `asked`: whether real Windows has been asked about each function that our libraries offer.
 
 pub mod asked;
@@ -14,6 +15,7 @@ pub mod harness;
 pub mod mistakes;
 pub mod programs;
 pub mod receipt;
+pub mod runs;
 
 pub use census::{
     build_census_report, generate_markdown_report, parse_api_set_name, scan_binary_bytes,
