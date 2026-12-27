@@ -18,14 +18,31 @@
 extern crate alloc;
 
 pub mod error;
-pub mod exports;
-pub mod headers;
-pub mod imports;
-pub mod mapper;
-pub mod plan;
+#[cfg(carrick_planted)]
+pub mod mistakes;
 pub mod process_memory;
-pub mod relocations;
-pub mod tls;
+
+/// Declares the modules that read somebody's file. Nothing in them may panic, wrap or lose bits, whatever the file says, and
+/// `scripts/lint.sh` lets no warning pass.
+macro_rules! reads_files {
+    ($($name:ident)+) => {
+        $(
+            #[warn(
+                clippy::arithmetic_side_effects,
+                clippy::cast_possible_truncation,
+                clippy::cast_possible_wrap,
+                clippy::cast_sign_loss,
+                clippy::expect_used,
+                clippy::indexing_slicing,
+                clippy::panic,
+                clippy::string_slice,
+                clippy::unwrap_used
+            )]
+            pub mod $name;
+        )+
+    };
+}
+reads_files!(exports headers imports mapper plan relocations tls);
 
 // Re-export primary types for ease of use
 pub use error::{ExportError, ImportError, MappingError, PeError, RelocationError, TlsError};

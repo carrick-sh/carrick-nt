@@ -10,7 +10,7 @@ use crate::plan::VirtualAddress;
 use alloc::collections::BTreeMap;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
-use carrick_wire::{laid_out, record, Cursor};
+use carrick_wire::{laid_out, record, wrong, Cursor};
 
 record! {
     /// On-disk `IMAGE_EXPORT_DIRECTORY` (40 bytes).
@@ -76,6 +76,26 @@ impl ExportDirectoryInfo {
     }
 }
 
+/// Copies names out of the file, as long as all of them together are no longer than it is.
+struct Names<'a> {
+    file: &'a [u8],
+    left: usize,
+}
+impl Names<'_> {
+    fn copy(&mut self, offset: usize) -> Result<String, ExportError> {
+        let text = Cursor::starting(self.file, offset)
+            .and_then(|mut c| c.text())
+            .ok_or(ExportError::InvalidString { offset })?;
+        if !wrong!(NamesAreForNothing) {
+            let left = self.left.checked_sub(text.to_bytes_with_nul().len());
+            self.left = left.ok_or(ExportError::NamesTooLong {
+                limit: self.file.len(),
+            })?;
+        }
+        Ok(String::from_utf8_lossy(text.to_bytes()).into_owned())
+    }
+}
+
 /// Parses the export directory table from a PE image.
 ///
 /// Conforms to PE Specification Section 6.3: The .edata Section.
@@ -117,12 +137,11 @@ pub fn parse_export_directory(
             rva: name_rva,
             context: "DLL Name",
         })?;
-    let dll_name_cstr = Cursor::starting(file_bytes, dll_name_offset)
-        .and_then(|mut c| c.text())
-        .ok_or(ExportError::InvalidString {
-            offset: dll_name_offset,
-        })?;
-    let dll_name = String::from_utf8_lossy(dll_name_cstr.to_bytes()).into_owned();
+    let mut names = Names {
+        file: file_bytes,
+        left: file_bytes.len(),
+    };
+    let dll_name = names.copy(dll_name_offset)?;
 
     // Map Export Address Table (EAT)
     let eat_offset = headers
@@ -162,26 +181,22 @@ pub fn parse_export_directory(
                 context: "Ordinal Table",
             })?;
 
-        if let (Some(mut npt_cursor), Some(mut ot_cursor)) = (
-            Cursor::starting(file_bytes, npt_offset),
-            Cursor::starting(file_bytes, ot_offset),
-        ) {
-            for _ in 0..num_names as usize {
-                let (Some(str_rva), Some(ord_idx)) =
-                    (npt_cursor.take::<u32>(), ot_cursor.take::<u16>())
-                else {
-                    break;
-                };
-
-                if let Ok(str_off) = headers.rva_to_file_offset(str_rva, file_bytes.len()) {
-                    if let Some(cstr) =
-                        Cursor::starting(file_bytes, str_off).and_then(|mut c| c.text())
-                    {
-                        let sym_name = String::from_utf8_lossy(cstr.to_bytes()).into_owned();
-                        name_to_ordinal_idx.insert(ord_idx as usize, sym_name);
-                    }
-                }
-            }
+        let ends = |rva, context| ExportError::UnmappedRva { rva, context };
+        let mut npt_cursor = Cursor::starting(file_bytes, npt_offset)
+            .ok_or(ends(name_pointer_rva, "Name Pointer Table"))?;
+        let mut ot_cursor = Cursor::starting(file_bytes, ot_offset)
+            .ok_or(ends(ordinal_table_rva, "Ordinal Table"))?;
+        for _ in 0..num_names {
+            let str_rva: u32 = npt_cursor
+                .take()
+                .ok_or(ends(name_pointer_rva, "Name Pointer Table exceeds file"))?;
+            let ord_idx: u16 = ot_cursor
+                .take()
+                .ok_or(ends(ordinal_table_rva, "Ordinal Table exceeds file"))?;
+            let str_off = headers
+                .rva_to_file_offset(str_rva, file_bytes.len())
+                .map_err(|_| ends(str_rva, "Name"))?;
+            name_to_ordinal_idx.insert(usize::from(ord_idx), names.copy(str_off)?);
         }
     }
 
@@ -194,11 +209,16 @@ pub fn parse_export_directory(
             continue; // Empty export slot
         }
 
-        let ordinal = (ordinal_base as usize + idx) as u16;
+        // Whoever imports by number has 16 bits for it.
+        let ordinal = u32::try_from(idx)
+            .ok()
+            .and_then(|idx| ordinal_base.checked_add(idx))
+            .and_then(|number| u16::try_from(number).ok())
+            .ok_or(ExportError::NumberTooLarge { base: ordinal_base })?;
         let name = name_to_ordinal_idx.get(&idx).cloned();
 
         // Forwarder check: does func_rva lie inside the export directory?
-        let target = if func_rva >= dir_rva && func_rva < dir_rva + dir_size {
+        let target = if func_rva >= dir_rva && func_rva < dir_rva.saturating_add(dir_size) {
             // Forwarder string
             let fwd_off = headers
                 .rva_to_file_offset(func_rva, file_bytes.len())
@@ -206,11 +226,7 @@ pub fn parse_export_directory(
                     rva: func_rva,
                     context: "Forwarder String",
                 })?;
-            let fwd_cstr = Cursor::starting(file_bytes, fwd_off)
-                .and_then(|mut c| c.text())
-                .ok_or(ExportError::InvalidString { offset: fwd_off })?;
-            let fwd_str = String::from_utf8_lossy(fwd_cstr.to_bytes()).into_owned();
-            ExportTarget::Forwarder(fwd_str)
+            ExportTarget::Forwarder(names.copy(fwd_off)?)
         } else {
             ExportTarget::Rva(func_rva)
         };
@@ -346,7 +362,7 @@ impl PeExportProvider {
                     ImportSymbolRef::Named(target_sym)
                 };
 
-                self.resolve_internal(&target_dll_with_ext, target_symbol, depth + 1)
+                self.resolve_internal(&target_dll_with_ext, target_symbol, depth.saturating_add(1))
             }
         }
     }

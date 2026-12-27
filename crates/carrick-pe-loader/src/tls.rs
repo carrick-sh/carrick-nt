@@ -97,8 +97,8 @@ pub fn parse_tls_directory(
 
     if address_of_callbacks != 0 {
         // If the callbacks address falls inside preferred image base
-        if address_of_callbacks >= preferred_base {
-            let cb_rva = (address_of_callbacks - preferred_base) as u32;
+        let cb_rva = address_of_callbacks.checked_sub(preferred_base);
+        if let Some(cb_rva) = cb_rva.and_then(|rva| u32::try_from(rva).ok()) {
             if let Ok(cb_off) = headers.rva_to_file_offset(cb_rva, file_bytes.len()) {
                 if let Some(mut cb_cursor) = Cursor::starting(file_bytes, cb_off) {
                     while let Some(fn_ptr) = cb_cursor.take::<u64>() {

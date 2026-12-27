@@ -448,6 +448,7 @@ dependencies = [
  "carrick-nt",
  "carrick-nt-payload",
  "carrick-nt-user",
+ "carrick-pe-loader",
 ]
 
 [[package]]

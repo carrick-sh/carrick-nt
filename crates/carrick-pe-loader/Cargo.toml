@@ -15,6 +15,9 @@ carrick-wire = { workspace = true }
 [dev-dependencies]
 proptest = "1.4"
 
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(carrick_planted)"] }
+
 # `clippy.toml` has the rules for code that runs in the kernel, and nothing of this does.
 [lints.clippy]
 disallowed_macros = "allow"

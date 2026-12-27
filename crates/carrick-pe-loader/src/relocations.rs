@@ -7,7 +7,7 @@ use crate::error::RelocationError;
 use crate::headers::{PeHeaders, IMAGE_DIRECTORY_ENTRY_BASERELOC};
 use crate::plan::{RelocationDelta, VirtualAddress};
 use alloc::vec::Vec;
-use carrick_wire::{laid_out, record, Cursor};
+use carrick_wire::{laid_out, record, Cursor, wrong};
 
 record! {
     /// On-disk `IMAGE_BASE_RELOCATION` block header (8 bytes).
@@ -96,10 +96,17 @@ pub fn parse_and_compute_relocations(
             size: reloc_dir.size,
         })?;
     let preferred_base = headers.optional.image_base;
-    let delta = actual_base.as_u64() as i64 - preferred_base as i64;
+    // Two places can be further apart than a signed number says. Only the sum counts, and that comes out right all the same.
+    let delta = if wrong!(TheDistanceFits) {
+        #[expect(clippy::arithmetic_side_effects, reason = "it's the mistake")]
+        let delta = actual_base.as_u64().cast_signed() - preferred_base.cast_signed();
+        delta
+    } else {
+        let apart = actual_base.as_u64().wrapping_sub(preferred_base);
+        apart.cast_signed()
+    };
 
     let mut dir_cursor = Cursor::new(reloc_bytes);
-    let mut consumed = 0usize;
     let mut fixups = Vec::new();
 
     while !dir_cursor.is_empty() {
@@ -114,7 +121,7 @@ pub fn parse_and_compute_relocations(
             dir_cursor
                 .take()
                 .ok_or(RelocationError::InvalidBlockHeader {
-                    offset: dir_offset + consumed,
+                    offset: dir_offset.saturating_add(dir_size.saturating_sub(remaining)),
                 })?;
         let page_rva = header.page_rva;
         let size_of_block = header.size_of_block;
@@ -133,7 +140,7 @@ pub fn parse_and_compute_relocations(
 
         let entries_bytes =
             dir_cursor
-                .bytes(block_size - 8)
+                .bytes(block_size.saturating_sub(8))
                 .ok_or(RelocationError::BlockExceedsDirectory {
                     block_size: size_of_block,
                     remaining,
@@ -182,11 +189,11 @@ pub fn parse_and_compute_relocations(
 
                     // Read original 64-bit value from file raw data if present
                     let original_value = if target_rva >= sec.virtual_address
-                        && target_rva + 8
+                        && target_rva.saturating_add(8)
                             <= sec.virtual_address.saturating_add(sec.size_of_raw_data)
                     {
                         let file_off = (sec.pointer_to_raw_data as usize)
-                            + (target_rva - sec.virtual_address) as usize;
+                            .saturating_add(target_rva.saturating_sub(sec.virtual_address) as usize);
                         Cursor::starting(file_bytes, file_off)
                             .and_then(|mut c| c.take::<u64>())
                             .unwrap_or(0)
@@ -194,7 +201,7 @@ pub fn parse_and_compute_relocations(
                         0
                     };
 
-                    let relocated_value = original_value.wrapping_add(delta as u64);
+                    let relocated_value = original_value.wrapping_add(delta.cast_unsigned());
                     let target_va = actual_base
                         .checked_add(target_rva as u64)
                         .ok_or(RelocationError::RelocationTargetOutOfBounds { target_rva })?;
@@ -223,7 +230,6 @@ pub fn parse_and_compute_relocations(
             }
         }
 
-        consumed += block_size;
     }
 
     Ok(fixups)

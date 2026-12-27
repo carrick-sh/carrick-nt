@@ -8,8 +8,14 @@
 mod common;
 
 use carrick_pe_loader::headers::PeHeaders;
+use carrick_pe_loader::imports::StubExportProvider;
 use carrick_pe_loader::mapper::PeLoader;
 use proptest::prelude::*;
+
+/// It finds every function. With one that finds none, nobody looks at what comes after the first import.
+fn loader() -> PeLoader {
+    PeLoader::new(StubExportProvider::with_synthetic_fallback(1 << 32))
+}
 
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(256))]
@@ -17,7 +23,7 @@ proptest! {
     /// Asserts that parsing completely random byte slices never panics.
     #[test]
     fn proptest_arbitrary_bytes_never_panic(bytes in proptest::collection::vec(any::<u8>(), 0..4096)) {
-        let loader = PeLoader::default();
+        let loader = loader();
         let _ = loader.load(&bytes);
         let _ = PeHeaders::parse(&bytes);
     }
@@ -33,7 +39,7 @@ proptest! {
         for (at, value) in mutations {
             bytes[at % len] = value;
         }
-        let _ = PeLoader::default().load(&bytes);
+        let _ = loader().load(&bytes);
         let _ = PeHeaders::parse(&bytes);
     }
 }
