@@ -276,7 +276,7 @@ impl Libraries {
         let exports = parse_export_directory(&headers, file).map_err(none)?;
         let exports = exports.ok_or(BadProgram::Place)?;
         let begins = exports.find_by_name(BEGINS).and_then(|it| match it.target {
-            ExportTarget::Rva(rva) => base.checked_add(rva.into()),
+            ExportTarget::Rva(rva) => base.place(rva),
             ExportTarget::Forwarder(_) => None,
         });
         self.0.register_module(name, base, exports);

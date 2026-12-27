@@ -53,6 +53,7 @@ pub mod relocations;
 pub mod tls;
 
 // Re-export primary types for ease of use
+pub use carrick_nt_abi::Rva;
 pub use error::{ExportError, ImportError, MappingError, PeError, RelocationError, TlsError};
 pub use exports::{
     parse_export_directory, ExportDirectoryInfo, ExportEntry, ExportTarget, PeExportProvider,

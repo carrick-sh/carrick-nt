@@ -13,6 +13,7 @@ use crate::relocations::RelocationType;
 use crate::tls::TlsDirectoryInfo;
 use alloc::string::String;
 use alloc::vec::Vec;
+use carrick_nt_abi::Rva;
 use carrick_wire::Writer;
 use core::fmt;
 
@@ -41,6 +42,12 @@ impl VirtualAddress {
     #[inline]
     pub fn checked_add(self, offset: u64) -> Option<Self> {
         self.0.checked_add(offset).map(Self)
+    }
+
+    /// Where a place in an image is, if the image begins at this address.
+    #[inline]
+    pub fn place(self, Rva(at): Rva) -> Option<Self> {
+        self.checked_add(at.into())
     }
 
     /// Adds a signed delta to this address.
@@ -245,7 +252,7 @@ pub struct MappedRegion {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ImportBinding {
     /// RVA within the image of the IAT slot.
-    pub iat_rva: u32,
+    pub iat_rva: Rva,
     /// Virtual address within the mapped image of the IAT slot.
     pub iat_va: VirtualAddress,
     /// Resolved target virtual address of the exported function.
@@ -258,7 +265,7 @@ pub struct ImportBinding {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RelocationDelta {
     /// RVA of the fixup location in the image.
-    pub target_rva: u32,
+    pub target_rva: Rva,
     /// Virtual address where the relocation is applied.
     pub target_va: VirtualAddress,
     /// Type of relocation (e.g. DIR64 = 10).
@@ -353,7 +360,7 @@ impl MappingPlan {
 
         // Apply base relocations
         for reloc in &self.relocations {
-            let offset = reloc.target_rva as usize;
+            let offset = reloc.target_rva.0 as usize;
             let dst = target
                 .get_mut(offset..)
                 .ok_or(too_small(offset.saturating_add(size_of::<u64>())))?;
@@ -364,7 +371,7 @@ impl MappingPlan {
 
         // Write resolved IAT bindings
         for import in &self.import_bindings {
-            let offset = import.iat_rva as usize;
+            let offset = import.iat_rva.0 as usize;
             let dst = target
                 .get_mut(offset..)
                 .ok_or(too_small(offset.saturating_add(size_of::<u64>())))?;

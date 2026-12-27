@@ -4,34 +4,47 @@
 //! "The .idata Section".
 
 use crate::error::ImportError;
-use crate::headers::{PeHeaders, IMAGE_DIRECTORY_ENTRY_IMPORT};
+use crate::headers::{PeHeaders, IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT, IMAGE_DIRECTORY_ENTRY_IMPORT};
 use crate::plan::{ImportBinding, VirtualAddress};
 use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::vec::Vec;
-use carrick_wire::{laid_out, record, wrong, Cursor};
+use carrick_nt_abi::{Bytes, Image, NoText, Rva};
+use carrick_wire::{laid_out, record, wrong};
 use core::fmt;
 
 record! {
     /// On-disk `IMAGE_IMPORT_DESCRIPTOR` (20 bytes).
     struct RawImportDescriptor {
-        original_first_thunk: u32,
+        original_first_thunk: Rva,
         time_date_stamp: u32,
         forwarder_chain: u32,
-        name_rva: u32,
-        first_thunk: u32,
+        name_rva: Rva,
+        first_thunk: Rva,
     }
     /// On-disk `IMAGE_DELAYLOAD_DESCRIPTOR` (32 bytes).
     struct RawDelayLoadDescriptor {
         attributes: u32,
-        dll_name_rva: u32,
-        module_handle_rva: u32,
-        iat_rva: u32,
-        int_rva: u32,
-        bound_iat_rva: u32,
-        unload_iat_rva: u32,
+        dll_name_rva: Rva,
+        module_handle_rva: Rva,
+        iat_rva: Rva,
+        int_rva: Rva,
+        bound_iat_rva: Rva,
+        unload_iat_rva: Rva,
         time_date_stamp: u32,
     }
+}
+impl RawDelayLoadDescriptor {
+    const NONE: RawDelayLoadDescriptor = RawDelayLoadDescriptor {
+        attributes: 0,
+        dll_name_rva: Rva(0),
+        module_handle_rva: Rva(0),
+        iat_rva: Rva(0),
+        int_rva: Rva(0),
+        bound_iat_rva: Rva(0),
+        unload_iat_rva: Rva(0),
+        time_date_stamp: 0,
+    };
 }
 const _: () = {
     laid_out(size_of::<RawImportDescriptor>() == 20);
@@ -224,197 +237,127 @@ pub struct RawImport {
     /// Optional ordinal hint from IMAGE_IMPORT_BY_NAME if imported by name.
     pub hint: Option<u16>,
     /// RVA in the IAT where the address will be loaded.
-    pub iat_rva: u32,
+    pub iat_rva: Rva,
 }
 
-/// Reads a NUL-terminated UTF-8 string slice from `file_bytes` starting at `offset`,
-/// bounded by [`MAX_IMPORT_NAME_LEN`].
-fn read_bounded_name(
-    file_bytes: &[u8],
-    offset: usize,
-    on_invalid: impl FnOnce() -> ImportError,
-) -> Result<&str, ImportError> {
-    let Some(remaining) = file_bytes.get(offset..) else {
-        return Err(on_invalid());
-    };
-    let longest = remaining.len().min(MAX_IMPORT_NAME_LEN.saturating_add(1));
-    let text = remaining.get(..longest).unwrap_or(remaining);
-    let Some(text) = Cursor::new(text).text() else {
-        if remaining.len() > MAX_IMPORT_NAME_LEN {
-            return Err(ImportError::NameTooLong {
-                offset,
-                limit: MAX_IMPORT_NAME_LEN,
-            });
+/// Reads the program's tables of imports.
+struct Tables<'a> {
+    image: Image<'a>,
+    /// Bare: how many functions have come so far. Several libraries may share one list, and then each counts.
+    functions: usize,
+}
+/// What is known of a function that a program imports, and where its address goes.
+struct Function<'a> {
+    symbol: ImportSymbolRef<'a>,
+    hint: Option<u16>,
+    iat_rva: Rva,
+}
+impl<'a> Tables<'a> {
+    /// The table that this directory leads to, if there is one.
+    fn directory(
+        &self,
+        headers: &PeHeaders,
+        entry: usize,
+    ) -> Result<Option<(Rva, Bytes<'a>)>, ImportError> {
+        let Some(its) = headers.data_directory(entry).filter(|it| it.is_present()) else {
+            return Ok(None);
+        };
+        let (rva, size) = (its.virtual_address, its.size);
+        let table = self.image.at(rva);
+        let table = table.ok_or(ImportError::DirectoryOutOfBounds { rva, size })?;
+        Ok(Some((rva, table)))
+    }
+    /// A name of at most [`MAX_IMPORT_NAME_LEN`] bytes.
+    fn name(its: Bytes<'a>, rva: Rva, invalid: ImportError) -> Result<&'a str, ImportError> {
+        let limit = MAX_IMPORT_NAME_LEN;
+        let text = its.text(limit).map_err(|why| match why {
+            NoText::IsTooLong => ImportError::NameTooLong { rva, limit },
+            NoText::HasNoEnd => invalid.clone(),
+        })?;
+        core::str::from_utf8(text).map_err(|_| invalid)
+    }
+    fn library(&self, rva: Rva) -> Result<&'a str, ImportError> {
+        let its = self.image.at(rva);
+        let its = its.ok_or(ImportError::UnmappedDllNameRva(rva))?;
+        Self::name(its, rva, ImportError::InvalidDllName(rva))
+    }
+    /// The functions in the list at `list`, up to the zero that ends it. The first address goes to `addresses`, and the others follow.
+    fn functions(
+        &mut self,
+        list: Rva,
+        addresses: Rva,
+        mut on_function: impl FnMut(Function<'a>) -> Result<(), ImportError>,
+    ) -> Result<(), ImportError> {
+        let mut thunks = self.image.at(list);
+        let thunks = thunks.as_mut().ok_or(ImportError::UnmappedThunkRva(list))?;
+        let mut to = Some(addresses);
+        loop {
+            let thunk = match thunks.take::<u64>() {
+                Some(0) => return Ok(()),
+                Some(thunk) => thunk,
+                None if wrong!(AnImportWithoutAnEnd) => return Ok(()),
+                None => return Err(ImportError::NoEnd { rva: list }),
+            };
+            self.functions = self.functions.saturating_add(1);
+            if self.functions > MAX_IMPORTS {
+                return Err(ImportError::TooManyImports { limit: MAX_IMPORTS });
+            }
+            let iat_rva = to.ok_or(ImportError::UnmappedThunkRva(addresses))?;
+            // Bit 63 says that it has a number, in the lowest 16 bits. Otherwise the lowest 31 say where its name is.
+            let (symbol, hint) = if thunk >> 63 != 0 {
+                (ImportSymbolRef::Ordinal((thunk & 0xFFFF) as u16), None)
+            } else {
+                let at = Rva((thunk & 0x7FFF_FFFF) as u32);
+                let lost = ImportError::UnmappedImportByNameRva(at);
+                // IMAGE_IMPORT_BY_NAME: two bytes of hint, and then the name.
+                let mut its = self.image.at(at).ok_or(lost.clone())?;
+                let hint: u16 = its.take().ok_or(lost.clone())?;
+                let name = Self::name(its, at, lost)?;
+                (ImportSymbolRef::Named(name), Some(hint))
+            };
+            on_function(Function {
+                symbol,
+                hint,
+                iat_rva,
+            })?;
+            to = iat_rva.behind(8);
         }
-        return Err(on_invalid());
-    };
-    text.to_str().map_err(|_| on_invalid())
-}
-
-/// The next function in a list that begins at `rva`, or `None` at the zero that ends it.
-fn next_thunk(list: &mut Cursor<'_>, rva: u32) -> Result<Option<u64>, ImportError> {
-    match list.take::<u64>() {
-        Some(0) => Ok(None),
-        None if wrong!(AnImportWithoutAnEnd) => Ok(None),
-        None => Err(ImportError::NoEnd { rva }),
-        more => Ok(more),
     }
 }
 
 /// Visits standard imports in `.idata` as they are read, with a limit on name length and count.
-fn visit_import_directory<'a, F>(
+fn visit_import_directory(
     headers: &PeHeaders,
-    file_bytes: &'a [u8],
-    mut on_import: F,
-) -> Result<(), ImportError>
-where
-    F: FnMut(&'a str, ImportSymbolRef<'a>, Option<u16>, u32) -> Result<(), ImportError>,
-{
-    let import_dir = match headers.data_directory(IMAGE_DIRECTORY_ENTRY_IMPORT) {
-        Some(d) if d.is_present() && d.size > 0 => d,
-        _ => return Ok(()),
+    file_bytes: &[u8],
+    mut on_import: impl FnMut(&str, Function<'_>) -> Result<(), ImportError>,
+) -> Result<(), ImportError> {
+    let parts = headers.parts(file_bytes);
+    let mut tables = Tables {
+        image: Image::in_file(&parts),
+        functions: 0,
     };
-
-    let dir_rva = import_dir.virtual_address;
-    let dir_size = import_dir.size as usize;
-
-    let dir_offset = headers
-        .rva_to_file_offset(dir_rva, file_bytes.len())
-        .map_err(|_| ImportError::DirectoryOutOfBounds {
-            rva: dir_rva,
-            size: import_dir.size,
-        })?;
-
-    if dir_offset
-        .checked_add(dir_size)
-        .is_none_or(|end| end > file_bytes.len())
-    {
-        return Err(ImportError::DirectoryOutOfBounds {
-            rva: dir_rva,
-            size: import_dir.size,
-        });
-    }
-
-    let mut desc_cursor =
-        Cursor::starting(file_bytes, dir_offset).ok_or(ImportError::DirectoryOutOfBounds {
-            rva: dir_rva,
-            size: import_dir.size,
-        })?;
-    let mut desc_offset = dir_offset;
-    let mut import_count = 0usize;
-
-    // Loop through IMAGE_IMPORT_DESCRIPTOR entries (20 bytes each)
+    let Some((rva, mut table)) = tables.directory(headers, IMAGE_DIRECTORY_ENTRY_IMPORT)? else {
+        return Ok(());
+    };
     loop {
-        let desc: RawImportDescriptor =
-            desc_cursor
-                .take()
-                .ok_or(ImportError::DescriptorOutOfBounds {
-                    offset: desc_offset,
-                })?;
-
-        // An all-zero entry marks the end of the Import Directory Table
-        if desc.original_first_thunk == 0
-            && desc.time_date_stamp == 0
-            && desc.forwarder_chain == 0
-            && desc.name_rva == 0
-            && desc.first_thunk == 0
-        {
-            break;
+        let desc: RawImportDescriptor = table
+            .take()
+            .ok_or(ImportError::DescriptorOutOfBounds { rva })?;
+        let RawImportDescriptor {
+            original_first_thunk: names,
+            name_rva,
+            first_thunk: addresses,
+            ..
+        } = desc;
+        // An all-zero entry marks the end of the Import Directory Table.
+        if [names, name_rva, addresses] == [Rva(0); 3] {
+            return Ok(());
         }
-
-        let original_first_thunk = desc.original_first_thunk;
-        let name_rva = desc.name_rva;
-        let first_thunk = desc.first_thunk;
-
-        if name_rva == 0 && original_first_thunk == 0 && first_thunk == 0 {
-            break;
-        }
-
-        // Validate that DLL Name RVA points into a mapped section
-        if headers.find_section_by_rva(name_rva).is_none() {
-            return Err(ImportError::UnmappedDllNameRva(name_rva));
-        }
-
-        let dll_name_offset = headers
-            .rva_to_file_offset(name_rva, file_bytes.len())
-            .map_err(|_| ImportError::UnmappedDllNameRva(name_rva))?;
-
-        let dll_name = read_bounded_name(file_bytes, dll_name_offset, || {
-            ImportError::InvalidDllName(dll_name_offset)
-        })?;
-
-        // Use OriginalFirstThunk (ILT) if non-zero, otherwise FirstThunk (IAT)
-        let thunk_rva = if original_first_thunk != 0 {
-            original_first_thunk
-        } else {
-            first_thunk
-        };
-
-        if headers.find_section_by_rva(thunk_rva).is_none() {
-            return Err(ImportError::UnmappedThunkRva(thunk_rva));
-        }
-
-        let thunk_offset = headers
-            .rva_to_file_offset(thunk_rva, file_bytes.len())
-            .map_err(|_| ImportError::UnmappedThunkRva(thunk_rva))?;
-
-        let mut thunk_cursor = Cursor::starting(file_bytes, thunk_offset)
-            .ok_or(ImportError::UnmappedThunkRva(thunk_rva))?;
-        let mut entry_index = 0u32;
-
-        while let Some(thunk_entry) = next_thunk(&mut thunk_cursor, thunk_rva)? {
-            import_count = import_count.saturating_add(1);
-            if import_count > MAX_IMPORTS {
-                return Err(ImportError::TooManyImports { limit: MAX_IMPORTS });
-            }
-
-            let (symbol, hint) = if (thunk_entry & 0x8000_0000_0000_0000) != 0 {
-                // Bit 63 is set: import by ordinal
-                let ordinal = (thunk_entry & 0xFFFF) as u16;
-                (ImportSymbolRef::Ordinal(ordinal), None)
-            } else {
-                // Bit 63 is clear: import by name (RVA points to IMAGE_IMPORT_BY_NAME)
-                let ibn_rva = (thunk_entry & 0x7FFF_FFFF) as u32;
-
-                // Validate that ibn_rva points inside a mapped section
-                if headers.find_section_by_rva(ibn_rva).is_none() {
-                    return Err(ImportError::UnmappedImportByNameRva(ibn_rva));
-                }
-
-                let ibn_offset = headers
-                    .rva_to_file_offset(ibn_rva, file_bytes.len())
-                    .map_err(|_| ImportError::UnmappedImportByNameRva(ibn_rva))?;
-
-                // IMAGE_IMPORT_BY_NAME: 2 bytes hint + ASCII name null-terminated
-                let mut ibn_cursor = Cursor::starting(file_bytes, ibn_offset)
-                    .ok_or(ImportError::UnmappedImportByNameRva(ibn_rva))?;
-                let parsed_hint: u16 = ibn_cursor
-                    .take()
-                    .ok_or(ImportError::UnmappedImportByNameRva(ibn_rva))?;
-
-                let sym_name = read_bounded_name(file_bytes, ibn_offset.saturating_add(2), || {
-                    ImportError::UnmappedImportByNameRva(ibn_rva)
-                })?;
-                (ImportSymbolRef::Named(sym_name), Some(parsed_hint))
-            };
-
-            let iat_rva = first_thunk
-                .checked_add(
-                    entry_index
-                        .checked_mul(8)
-                        .ok_or(ImportError::UnmappedThunkRva(first_thunk))?,
-                )
-                .ok_or(ImportError::UnmappedThunkRva(first_thunk))?;
-
-            on_import(dll_name, symbol, hint, iat_rva)?;
-
-            entry_index = entry_index.saturating_add(1);
-        }
-
-        desc_offset = desc_offset.saturating_add(size_of::<RawImportDescriptor>());
+        let library = tables.library(name_rva)?;
+        // The list of names may be missing. Then the addresses' own places have them, until somebody writes there.
+        let list = if names == Rva(0) { addresses } else { names };
+        tables.functions(list, addresses, |function| on_import(library, function))?;
     }
-
-    Ok(())
 }
 
 /// Parses the standard import directory (.idata) without resolving symbols.
@@ -425,13 +368,13 @@ pub fn parse_import_directory(
     file_bytes: &[u8],
 ) -> Result<Vec<RawImport>, ImportError> {
     let mut imports = Vec::new();
-    visit_import_directory(headers, file_bytes, |dll_name, symbol, hint, iat_rva| {
+    visit_import_directory(headers, file_bytes, |dll_name, function| {
         imports.push(RawImport {
             dll_name: String::from(dll_name),
-            symbol: symbol.to_owned(),
+            symbol: function.symbol.to_owned(),
             kind: ImportKind::Standard,
-            hint,
-            iat_rva,
+            hint: function.hint,
+            iat_rva: function.iat_rva,
         });
         Ok(())
     })?;
@@ -446,147 +389,41 @@ pub fn parse_delay_import_directory(
     headers: &PeHeaders,
     file_bytes: &[u8],
 ) -> Result<Vec<RawImport>, ImportError> {
-    use crate::headers::IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT;
-
-    let delay_dir = match headers.data_directory(IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT) {
-        Some(d) if d.is_present() && d.size > 0 => d,
-        _ => return Ok(Vec::new()),
+    let parts = headers.parts(file_bytes);
+    let mut tables = Tables {
+        image: Image::in_file(&parts),
+        functions: 0,
     };
-
-    let dir_rva = delay_dir.virtual_address;
-    let dir_size = delay_dir.size as usize;
-
-    let dir_offset = headers
-        .rva_to_file_offset(dir_rva, file_bytes.len())
-        .map_err(|_| ImportError::DirectoryOutOfBounds {
-            rva: dir_rva,
-            size: delay_dir.size,
-        })?;
-
-    if dir_offset
-        .checked_add(dir_size)
-        .is_none_or(|end| end > file_bytes.len())
-    {
-        return Err(ImportError::DirectoryOutOfBounds {
-            rva: dir_rva,
-            size: delay_dir.size,
-        });
-    }
-
     let mut imports = Vec::new();
-    let mut desc_cursor =
-        Cursor::starting(file_bytes, dir_offset).ok_or(ImportError::DirectoryOutOfBounds {
-            rva: dir_rva,
-            size: delay_dir.size,
-        })?;
-
-    // Loop through IMAGE_DELAYLOAD_DESCRIPTOR entries (32 bytes each)
+    let directory = tables.directory(headers, IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT)?;
+    let Some((rva, mut table)) = directory else {
+        return Ok(imports);
+    };
     loop {
-        let offset = file_bytes.len().saturating_sub(desc_cursor.rest().len());
-        let Some(desc) = desc_cursor.take::<RawDelayLoadDescriptor>() else {
-            return Err(ImportError::DescriptorOutOfBounds { offset });
-        };
-        // Terminated by an all-zero descriptor
-        if desc.attributes == 0
-            && desc.dll_name_rva == 0
-            && desc.module_handle_rva == 0
-            && desc.iat_rva == 0
-            && desc.int_rva == 0
-            && desc.bound_iat_rva == 0
-            && desc.unload_iat_rva == 0
-            && desc.time_date_stamp == 0
-        {
-            break;
+        let desc: RawDelayLoadDescriptor = table
+            .take()
+            .ok_or(ImportError::DescriptorOutOfBounds { rva })?;
+        // An all-zero entry marks the end.
+        if desc == RawDelayLoadDescriptor::NONE {
+            return Ok(imports);
         }
-
-        let dll_name_rva = desc.dll_name_rva;
-        let iat_rva_base = desc.iat_rva;
-        let int_rva = desc.int_rva;
-
+        let (library, addresses, names) = (desc.dll_name_rva, desc.iat_rva, desc.int_rva);
         // Without the list of names nobody knows what to look up. The addresses lead only to the code that does so at the first call.
-        if (dll_name_rva == 0 || iat_rva_base == 0 || int_rva == 0) && !wrong!(ADelayedImportInPart)
-        {
-            return Err(ImportError::DelayedInPart { offset });
+        if [library, addresses, names].contains(&Rva(0)) && !wrong!(ADelayedImportInPart) {
+            return Err(ImportError::DelayedInPart { rva });
         }
-
-        // Validate DLL Name RVA
-        if headers.find_section_by_rva(dll_name_rva).is_none() {
-            return Err(ImportError::UnmappedDllNameRva(dll_name_rva));
-        }
-
-        let dll_name_offset = headers
-            .rva_to_file_offset(dll_name_rva, file_bytes.len())
-            .map_err(|_| ImportError::UnmappedDllNameRva(dll_name_rva))?;
-
-        let dll_name = read_bounded_name(file_bytes, dll_name_offset, || {
-            ImportError::InvalidDllName(dll_name_offset)
-        })?;
-
-        let thunk_rva = int_rva;
-        if headers.find_section_by_rva(thunk_rva).is_none() {
-            return Err(ImportError::UnmappedThunkRva(thunk_rva));
-        }
-
-        let thunk_offset = headers
-            .rva_to_file_offset(thunk_rva, file_bytes.len())
-            .map_err(|_| ImportError::UnmappedThunkRva(thunk_rva))?;
-
-        let mut thunk_cursor = Cursor::starting(file_bytes, thunk_offset)
-            .ok_or(ImportError::UnmappedThunkRva(thunk_rva))?;
-        let mut entry_index = 0u32;
-
-        while let Some(thunk_entry) = next_thunk(&mut thunk_cursor, thunk_rva)? {
-            if imports.len() >= MAX_IMPORTS {
-                return Err(ImportError::TooManyImports { limit: MAX_IMPORTS });
-            }
-
-            let (symbol, hint) = if (thunk_entry & 0x8000_0000_0000_0000) != 0 {
-                let ordinal = (thunk_entry & 0xFFFF) as u16;
-                (ImportSymbol::Ordinal(ordinal), None)
-            } else {
-                let ibn_rva = (thunk_entry & 0x7FFF_FFFF) as u32;
-
-                if headers.find_section_by_rva(ibn_rva).is_none() {
-                    return Err(ImportError::UnmappedImportByNameRva(ibn_rva));
-                }
-
-                let ibn_offset = headers
-                    .rva_to_file_offset(ibn_rva, file_bytes.len())
-                    .map_err(|_| ImportError::UnmappedImportByNameRva(ibn_rva))?;
-
-                let mut ibn_cursor = Cursor::starting(file_bytes, ibn_offset)
-                    .ok_or(ImportError::UnmappedImportByNameRva(ibn_rva))?;
-                let parsed_hint: u16 = ibn_cursor
-                    .take()
-                    .ok_or(ImportError::UnmappedImportByNameRva(ibn_rva))?;
-
-                let sym_name = read_bounded_name(file_bytes, ibn_offset.saturating_add(2), || {
-                    ImportError::UnmappedImportByNameRva(ibn_rva)
-                })?;
-                (
-                    ImportSymbol::Named(String::from(sym_name)),
-                    Some(parsed_hint),
-                )
-            };
-
-            let iat_rva = entry_index
-                .checked_mul(8)
-                .and_then(|behind| iat_rva_base.checked_add(behind))
-                .ok_or(ImportError::UnmappedThunkRva(iat_rva_base))?;
-
+        let library = tables.library(library)?;
+        tables.functions(names, addresses, |function| {
             imports.push(RawImport {
-                dll_name: String::from(dll_name),
-                symbol,
+                dll_name: String::from(library),
+                symbol: function.symbol.to_owned(),
                 kind: ImportKind::DelayLoad,
-                hint,
-                iat_rva,
+                hint: function.hint,
+                iat_rva: function.iat_rva,
             });
-
-            entry_index = entry_index.saturating_add(1);
-        }
+            Ok(())
+        })?;
     }
-
-    Ok(imports)
 }
 
 /// Parses both standard and delay-load imports from the PE file.
@@ -610,10 +447,11 @@ pub fn parse_and_resolve_imports<P: ExportProvider>(
     provider: &P,
 ) -> Result<Vec<ImportBinding>, ImportError> {
     let mut bindings = Vec::new();
-    visit_import_directory(headers, file_bytes, |dll_name, symbol, _hint, iat_rva| {
-        let resolved_va = provider.resolve(dll_name, symbol)?;
+    visit_import_directory(headers, file_bytes, |dll_name, function| {
+        let resolved_va = provider.resolve(dll_name, function.symbol)?;
+        let iat_rva = function.iat_rva;
         let iat_va = actual_base
-            .checked_add(iat_rva as u64)
+            .place(iat_rva)
             .ok_or(ImportError::UnmappedThunkRva(iat_rva))?;
 
         bindings.push(ImportBinding {

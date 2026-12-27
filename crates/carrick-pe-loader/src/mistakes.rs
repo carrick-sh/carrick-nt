@@ -18,4 +18,8 @@ carrick_wire::mistakes! {
     ADelayedImportInPart => ["carrick-pe-loader a_delayed_import_is_whole" says "a delayed import without a place for the addresses was read"];
     /// A list of callbacks that the file cuts off is taken for the whole list.
     CallbacksWithoutAnEnd => ["carrick-pe-loader the_callbacks_have_a_place_and_an_end" says "callbacks without an end were read"];
+    /// Whoever reads a list goes on through the file, and not only to the end of its section.
+    AListGoesOnInTheNextSection => ["carrick-pe-loader a_list_ends_with_its_section" says "a list has gone on in the next section"];
+    /// A section is only as long as its bytes in the file, and nobody knows of the zeros behind them.
+    NoZerosFollow => ["carrick-pe-loader an_empty_list_may_lie_behind_the_files_bytes" says "a legal file was refused"];
 }

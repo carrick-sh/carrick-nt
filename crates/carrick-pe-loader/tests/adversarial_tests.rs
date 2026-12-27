@@ -11,7 +11,10 @@
 //! - Import name RVAs outside sections
 
 mod common;
+#[expect(dead_code, reason = "others use the rest")]
+mod made;
 
+use carrick_nt_abi::Rva;
 use carrick_pe_loader::error::{ImportError, PeError, RelocationError};
 use carrick_pe_loader::headers::{
     PeHeaders, IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT, IMAGE_DIRECTORY_ENTRY_IMPORT,
@@ -268,9 +271,7 @@ fn test_relocation_block_size_too_small() {
 
     let headers = carrick_pe_loader::headers::PeHeaders::parse(&bytes).unwrap();
     let reloc_dir = headers.data_directory(5).unwrap();
-    let dir_offset = headers
-        .rva_to_file_offset(reloc_dir.virtual_address, bytes.len())
-        .unwrap();
+    let dir_offset = made::offset(&headers, reloc_dir.virtual_address);
 
     // Block size is at dir_offset + 4. Set to 6 bytes (< 8 minimum).
     bytes[dir_offset + 4..dir_offset + 8].copy_from_slice(&6u32.to_le_bytes());
@@ -311,9 +312,7 @@ fn test_import_dll_name_rva_outside_sections() {
     // Import directory is entry 1
     let import_dir_rva = u32::from_le_bytes(bytes[dirs_off + 8..dirs_off + 12].try_into().unwrap());
     let headers = carrick_pe_loader::headers::PeHeaders::parse(&bytes).unwrap();
-    let desc_offset = headers
-        .rva_to_file_offset(import_dir_rva, bytes.len())
-        .unwrap();
+    let desc_offset = made::offset(&headers, Rva(import_dir_rva));
 
     // In IMAGE_IMPORT_DESCRIPTOR, Name RVA is at offset 12
     let bad_name_rva = 0x00FF_0000u32; // Unmapped RVA outside any section
@@ -323,7 +322,7 @@ fn test_import_dll_name_rva_outside_sections() {
     let err = loader.load(&bytes).unwrap_err();
     assert_eq!(
         err,
-        PeError::Import(ImportError::UnmappedDllNameRva(bad_name_rva))
+        PeError::Import(ImportError::UnmappedDllNameRva(Rva(bad_name_rva)))
     );
 }
 
@@ -336,13 +335,11 @@ fn test_import_by_name_rva_outside_sections() {
 
     let import_dir_rva = u32::from_le_bytes(bytes[dirs_off + 8..dirs_off + 12].try_into().unwrap());
     let headers = carrick_pe_loader::headers::PeHeaders::parse(&bytes).unwrap();
-    let desc_offset = headers
-        .rva_to_file_offset(import_dir_rva, bytes.len())
-        .unwrap();
+    let desc_offset = made::offset(&headers, Rva(import_dir_rva));
 
     // OriginalFirstThunk (ILT) is at desc_offset + 0
     let ilt_rva = u32::from_le_bytes(bytes[desc_offset..desc_offset + 4].try_into().unwrap());
-    let ilt_offset = headers.rva_to_file_offset(ilt_rva, bytes.len()).unwrap();
+    let ilt_offset = made::offset(&headers, Rva(ilt_rva));
 
     // Point the first ILT entry to an unmapped RVA outside sections
     let bad_ibn_rva = 0x00EE_0000u64;
@@ -352,7 +349,9 @@ fn test_import_by_name_rva_outside_sections() {
     let err = loader.load(&bytes).unwrap_err();
     assert_eq!(
         err,
-        PeError::Import(ImportError::UnmappedImportByNameRva(bad_ibn_rva as u32))
+        PeError::Import(ImportError::UnmappedImportByNameRva(
+            Rva(bad_ibn_rva as u32)
+        ))
     );
 }
 

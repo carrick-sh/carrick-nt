@@ -7,12 +7,13 @@ use crate::error::RelocationError;
 use crate::headers::{PeHeaders, IMAGE_DIRECTORY_ENTRY_BASERELOC};
 use crate::plan::{RelocationDelta, VirtualAddress};
 use alloc::vec::Vec;
+use carrick_nt_abi::{Image, Rva};
 use carrick_wire::{laid_out, record, wrong, Cursor};
 
 record! {
     /// On-disk `IMAGE_BASE_RELOCATION` block header (8 bytes).
     struct RawRelocationBlockHeader {
-        page_rva: u32,
+        page_rva: Rva,
         size_of_block: u32,
     }
 }
@@ -58,7 +59,7 @@ impl RelocationType {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BaseRelocationBlock {
     /// Page RVA for this block.
-    pub page_rva: u32,
+    pub page_rva: Rva,
     /// Total block size in bytes (including 8-byte header).
     pub size_of_block: u32,
     /// Entries in this block: (RelocationType, offset_within_page).
@@ -82,15 +83,12 @@ pub fn parse_and_compute_relocations(
     let dir_rva = reloc_dir.virtual_address;
     let dir_size = reloc_dir.size as usize;
 
-    let dir_offset = headers
-        .rva_to_file_offset(dir_rva, file_bytes.len())
-        .map_err(|_| RelocationError::DirectoryOutOfBounds {
-            rva: dir_rva,
-            size: reloc_dir.size,
-        })?;
-
-    let reloc_bytes = Cursor::starting(file_bytes, dir_offset)
-        .and_then(|mut c| c.bytes(dir_size))
+    let parts = headers.parts(file_bytes);
+    let image = Image::in_file(&parts);
+    let mut dir_cursor = image
+        .at(dir_rva)
+        .and_then(|mut its| its.bytes(dir_size))
+        .map(Cursor::new)
         .ok_or(RelocationError::DirectoryOutOfBounds {
             rva: dir_rva,
             size: reloc_dir.size,
@@ -106,7 +104,6 @@ pub fn parse_and_compute_relocations(
         apart.cast_signed()
     };
 
-    let mut dir_cursor = Cursor::new(reloc_bytes);
     let mut fixups = Vec::new();
 
     while !dir_cursor.is_empty() {
@@ -117,12 +114,9 @@ pub fn parse_and_compute_relocations(
 
         let remaining = dir_cursor.rest().len();
         // Each block header is 8 bytes: virtual_address (u32), size_of_block (u32)
-        let header: RawRelocationBlockHeader =
-            dir_cursor
-                .take()
-                .ok_or(RelocationError::InvalidBlockHeader {
-                    offset: dir_offset.saturating_add(dir_size.saturating_sub(remaining)),
-                })?;
+        let header: RawRelocationBlockHeader = dir_cursor
+            .take()
+            .ok_or(RelocationError::InvalidBlockHeader { rva: dir_rva })?;
         let page_rva = header.page_rva;
         let size_of_block = header.size_of_block;
 
@@ -159,7 +153,7 @@ pub fn parse_and_compute_relocations(
                     // Check if 8-byte relocation crosses 4 KiB (4096-byte) page boundary
                     // PE Spec Section 6.6: Each block represents relocations for a 4K page.
                     if offset_in_page > 4096 - 8 {
-                        let target_rva = page_rva.saturating_add(offset_in_page as u32);
+                        let target_rva = Rva(page_rva.0.saturating_add(offset_in_page.into()));
                         return Err(RelocationError::PageCrossingRelocation {
                             page_rva,
                             offset: offset_in_page,
@@ -167,44 +161,22 @@ pub fn parse_and_compute_relocations(
                         });
                     }
 
-                    let target_rva = page_rva.checked_add(offset_in_page as u32).ok_or(
+                    let target_rva = page_rva.behind(offset_in_page.into()).ok_or(
                         RelocationError::RelocationTargetOutOfBounds {
                             target_rva: page_rva,
                         },
                     )?;
 
-                    // Check that the target 8 bytes fall within SizeOfImage
-                    if target_rva
-                        .checked_add(8)
-                        .is_none_or(|end| end > headers.optional.size_of_image)
-                    {
-                        return Err(RelocationError::RelocationTargetOutOfBounds { target_rva });
-                    }
-
-                    // Check that target falls inside a valid mapped section
-                    let sec = headers
-                        .find_section_by_rva(target_rva)
-                        .ok_or(RelocationError::RelocationTargetOutOfBounds { target_rva })?;
-
-                    // Read original 64-bit value from file raw data if present
-                    let original_value = if target_rva >= sec.virtual_address
-                        && target_rva.saturating_add(8)
-                            <= sec.virtual_address.saturating_add(sec.size_of_raw_data)
-                    {
-                        let file_off =
-                            (sec.pointer_to_raw_data as usize).saturating_add(
-                                target_rva.saturating_sub(sec.virtual_address) as usize,
-                            );
-                        Cursor::starting(file_bytes, file_off)
-                            .and_then(|mut c| c.take::<u64>())
-                            .unwrap_or(0)
-                    } else {
-                        0
-                    };
+                    // All 8 bytes lie in one part of the program.
+                    let original_value: u64 =
+                        image
+                            .at(target_rva)
+                            .and_then(|mut its| its.take())
+                            .ok_or(RelocationError::RelocationTargetOutOfBounds { target_rva })?;
 
                     let relocated_value = original_value.wrapping_add(delta.cast_unsigned());
                     let target_va = actual_base
-                        .checked_add(target_rva as u64)
+                        .place(target_rva)
                         .ok_or(RelocationError::RelocationTargetOutOfBounds { target_rva })?;
 
                     fixups.push(RelocationDelta {

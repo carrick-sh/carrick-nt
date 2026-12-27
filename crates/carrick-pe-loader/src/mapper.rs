@@ -14,6 +14,7 @@ use crate::relocations::parse_and_compute_relocations;
 use crate::tls::parse_tls_directory;
 use alloc::string::String;
 use alloc::vec::Vec;
+use carrick_nt_abi::Rva;
 
 /// Clean-room PE/COFF loader that inspects an image and constructs a typed MappingPlan.
 pub struct PeLoader<P = StubExportProvider> {
@@ -70,12 +71,12 @@ impl<P: ExportProvider> PeLoader<P> {
 
         // Map each section
         for sec in &headers.sections {
-            let sec_va = actual_base.checked_add(sec.virtual_address as u64).ok_or(
-                PeError::OutOfBoundsRva {
+            let sec_va = actual_base
+                .place(sec.virtual_address)
+                .ok_or(PeError::OutOfBoundsRva {
                     rva: sec.virtual_address,
                     context: "Section VA overflow",
-                },
-            )?;
+                })?;
 
             let virtual_span = sec.aligned_virtual_span(headers.optional.section_alignment) as u64;
             let virtual_range =
@@ -114,9 +115,9 @@ impl<P: ExportProvider> PeLoader<P> {
         let delay_imports = parse_delay_import_directory(&headers, file_bytes)?;
 
         // 5. Entry point address
-        let entry_point = if headers.optional.address_of_entry_point != 0 {
+        let entry_point = if headers.optional.address_of_entry_point != Rva(0) {
             actual_base
-                .checked_add(headers.optional.address_of_entry_point as u64)
+                .place(headers.optional.address_of_entry_point)
                 .ok_or(PeError::OutOfBoundsRva {
                     rva: headers.optional.address_of_entry_point,
                     context: "AddressOfEntryPoint overflow",

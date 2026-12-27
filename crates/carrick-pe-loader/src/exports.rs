@@ -10,6 +10,7 @@ use crate::plan::VirtualAddress;
 use alloc::collections::BTreeMap;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
+use carrick_nt_abi::{Image, NoText, Rva};
 use carrick_wire::{laid_out, record, wrong, Cursor};
 
 record! {
@@ -19,13 +20,13 @@ record! {
         time_date_stamp: u32,
         major_version: u16,
         minor_version: u16,
-        name_rva: u32,
+        name_rva: Rva,
         ordinal_base: u32,
         num_functions: u32,
         num_names: u32,
-        address_table_rva: u32,
-        name_pointer_rva: u32,
-        ordinal_table_rva: u32,
+        address_table_rva: Rva,
+        name_pointer_rva: Rva,
+        ordinal_table_rva: Rva,
     }
 }
 const _: () = laid_out(size_of::<RawExportDirectory>() == 40);
@@ -34,7 +35,7 @@ const _: () = laid_out(size_of::<RawExportDirectory>() == 40);
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ExportTarget {
     /// Function RVA relative to module base.
-    Rva(u32),
+    Rva(Rva),
     /// Forwarder string pointing to another DLL and symbol (e.g. "NTDLL.RtlExitUserProcess").
     Forwarder(String),
 }
@@ -57,7 +58,8 @@ pub struct ExportDirectoryInfo {
     pub ordinal_base: u32,
     /// All exported functions, in the order of their numbers.
     pub exports: Vec<ExportEntry>,
-    /// The number of the function with this name. A function can have several names, or none.
+    /// The number of the function with this name. A function can have several names, or none. If two functions have the same name, which no
+    /// linker writes, this is the last one in the file's list.
     pub names: BTreeMap<String, u16>,
 }
 
@@ -74,23 +76,27 @@ impl ExportDirectoryInfo {
     }
 }
 
-/// Copies names out of the file, as long as all of them together are no longer than it is.
+/// Copies names out of the image, as long as all of them together are no longer than its file.
 struct Names<'a> {
-    file: &'a [u8],
+    image: Image<'a>,
+    limit: usize,
     left: usize,
 }
 impl Names<'_> {
-    fn copy(&mut self, offset: usize) -> Result<String, ExportError> {
-        let text = Cursor::starting(self.file, offset)
-            .and_then(|mut c| c.text())
-            .ok_or(ExportError::InvalidString { offset })?;
+    fn copy(&mut self, rva: Rva, context: &'static str) -> Result<String, ExportError> {
+        let its = self.image.at(rva);
+        let its = its.ok_or(ExportError::UnmappedRva { rva, context })?;
+        let too_long = ExportError::NamesTooLong { limit: self.limit };
+        // The zero counts too.
+        let most = self.left.checked_sub(1).ok_or(too_long.clone())?;
+        let text = its.text(most).map_err(|why| match why {
+            NoText::HasNoEnd => ExportError::InvalidString { rva },
+            NoText::IsTooLong => too_long,
+        })?;
         if !wrong!(NamesAreForNothing) {
-            let left = self.left.checked_sub(text.to_bytes_with_nul().len());
-            self.left = left.ok_or(ExportError::NamesTooLong {
-                limit: self.file.len(),
-            })?;
+            self.left = most.saturating_sub(text.len());
         }
-        Ok(String::from_utf8_lossy(text.to_bytes()).into_owned())
+        Ok(String::from_utf8_lossy(text).into_owned())
     }
 }
 
@@ -109,17 +115,16 @@ pub fn parse_export_directory(
     let dir_rva = export_dir.virtual_address;
     let dir_size = export_dir.size;
 
-    let dir_offset = headers
-        .rva_to_file_offset(dir_rva, file_bytes.len())
-        .map_err(|_| ExportError::DirectoryOutOfBounds {
-            rva: dir_rva,
-            size: dir_size,
-        })?;
-
+    let parts = headers.parts(file_bytes);
+    let image = Image::in_file(&parts);
+    let mut its = image.at(dir_rva).ok_or(ExportError::DirectoryOutOfBounds {
+        rva: dir_rva,
+        size: dir_size,
+    })?;
     // IMAGE_EXPORT_DIRECTORY is 40 bytes (0x28)
-    let raw_export: RawExportDirectory = Cursor::starting(file_bytes, dir_offset)
-        .and_then(|mut c| c.take())
-        .ok_or(ExportError::HeaderOutOfBounds { offset: dir_offset })?;
+    let raw_export: RawExportDirectory = its
+        .take()
+        .ok_or(ExportError::HeaderOutOfBounds { rva: dir_rva })?;
     let name_rva = raw_export.name_rva;
     let ordinal_base = raw_export.ordinal_base;
     let num_functions = raw_export.num_functions;
@@ -128,82 +133,36 @@ pub fn parse_export_directory(
     let name_pointer_rva = raw_export.name_pointer_rva;
     let ordinal_table_rva = raw_export.ordinal_table_rva;
 
-    // Read DLL name
-    let dll_name_offset = headers
-        .rva_to_file_offset(name_rva, file_bytes.len())
-        .map_err(|_| ExportError::UnmappedRva {
-            rva: name_rva,
-            context: "DLL Name",
-        })?;
     let mut names = Names {
-        file: file_bytes,
+        image,
+        limit: file_bytes.len(),
         left: file_bytes.len(),
     };
-    let dll_name = names.copy(dll_name_offset)?;
+    let dll_name = names.copy(name_rva, "DLL Name")?;
 
-    // Map Export Address Table (EAT)
-    let eat_offset = headers
-        .rva_to_file_offset(address_table_rva, file_bytes.len())
-        .map_err(|_| ExportError::UnmappedRva {
-            rva: address_table_rva,
-            context: "Export Address Table",
-        })?;
-    let eat_bytes_len =
-        (num_functions as usize)
-            .checked_mul(4)
-            .ok_or(ExportError::UnmappedRva {
-                rva: address_table_rva,
-                context: "Export Address Table size overflow",
-            })?;
-    let mut eat_cursor = Cursor::starting(file_bytes, eat_offset)
-        .and_then(|mut c| c.bytes(eat_bytes_len))
-        .map(Cursor::new)
-        .ok_or(ExportError::UnmappedRva {
-            rva: address_table_rva,
-            context: "Export Address Table exceeds file",
-        })?;
-
-    // Map Name Pointer Table & Ordinal Table
+    // A table with so many entries of this length. The file has to have all of it: its length is what limits the work here.
+    let table = |rva: Rva, count: u32, each: usize, context| {
+        let bytes = (count as usize).checked_mul(each);
+        let bytes = bytes.and_then(|bytes| image.at(rva)?.bytes(bytes));
+        let bytes = bytes.ok_or(ExportError::UnmappedRva { rva, context });
+        bytes.map(Cursor::new)
+    };
+    let mut eat_cursor = table(address_table_rva, num_functions, 4, "Export Address Table")?;
     let mut named: Vec<(u16, String)> = Vec::new();
     if num_names > 0 {
-        let npt_offset = headers
-            .rva_to_file_offset(name_pointer_rva, file_bytes.len())
-            .map_err(|_| ExportError::UnmappedRva {
-                rva: name_pointer_rva,
-                context: "Name Pointer Table",
-            })?;
-        let ot_offset = headers
-            .rva_to_file_offset(ordinal_table_rva, file_bytes.len())
-            .map_err(|_| ExportError::UnmappedRva {
-                rva: ordinal_table_rva,
-                context: "Ordinal Table",
-            })?;
-
-        let ends = |rva, context| ExportError::UnmappedRva { rva, context };
-        let mut npt_cursor = Cursor::starting(file_bytes, npt_offset)
-            .ok_or(ends(name_pointer_rva, "Name Pointer Table"))?;
-        let mut ot_cursor = Cursor::starting(file_bytes, ot_offset)
-            .ok_or(ends(ordinal_table_rva, "Ordinal Table"))?;
-        for _ in 0..num_names {
-            let str_rva: u32 = npt_cursor
-                .take()
-                .ok_or(ends(name_pointer_rva, "Name Pointer Table exceeds file"))?;
-            let ord_idx: u16 = ot_cursor
-                .take()
-                .ok_or(ends(ordinal_table_rva, "Ordinal Table exceeds file"))?;
-            let str_off = headers
-                .rva_to_file_offset(str_rva, file_bytes.len())
-                .map_err(|_| ends(str_rva, "Name"))?;
-            named.push((ord_idx, names.copy(str_off)?));
+        let mut npt_cursor = table(name_pointer_rva, num_names, 4, "Name Pointer Table")?;
+        let mut ot_cursor = table(ordinal_table_rva, num_names, 2, "Ordinal Table")?;
+        while let (Some(at), Some(index)) = (npt_cursor.take::<Rva>(), ot_cursor.take::<u16>()) {
+            named.push((index, names.copy(at, "Name")?));
         }
     }
 
     let mut exports = Vec::with_capacity(num_functions as usize);
     for idx in 0..num_functions as usize {
-        let Some(func_rva) = eat_cursor.take::<u32>() else {
+        let Some(func_rva) = eat_cursor.take::<Rva>() else {
             break;
         };
-        if func_rva == 0 {
+        if func_rva == Rva(0) {
             continue; // Empty export slot
         }
 
@@ -215,15 +174,9 @@ pub fn parse_export_directory(
             .ok_or(ExportError::NumberTooLarge { base: ordinal_base })?;
 
         // Forwarder check: does func_rva lie inside the export directory?
-        let target = if func_rva >= dir_rva && func_rva < dir_rva.saturating_add(dir_size) {
-            // Forwarder string
-            let fwd_off = headers
-                .rva_to_file_offset(func_rva, file_bytes.len())
-                .map_err(|_| ExportError::UnmappedRva {
-                    rva: func_rva,
-                    context: "Forwarder String",
-                })?;
-            ExportTarget::Forwarder(names.copy(fwd_off)?)
+        let inside = func_rva.after(dir_rva).is_some_and(|into| into < dir_size);
+        let target = if inside {
+            ExportTarget::Forwarder(names.copy(func_rva, "Forwarder String")?)
         } else {
             ExportTarget::Rva(func_rva)
         };
@@ -343,7 +296,7 @@ impl PeExportProvider {
 
         match &entry.target {
             ExportTarget::Rva(rva) => base_va
-                .checked_add(*rva as u64)
+                .place(*rva)
                 .ok_or(ImportError::UnmappedThunkRva(*rva)),
             ExportTarget::Forwarder(fwd) => {
                 // Parse "DLL.Symbol" or "DLL.#Ordinal"

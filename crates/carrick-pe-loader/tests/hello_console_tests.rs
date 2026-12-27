@@ -62,10 +62,10 @@ fn test_load_real_hello_console_fixture() {
     expected.sort();
     assert_eq!(resolved, expected);
     for binding in &plan.import_bindings {
-        assert!(binding.iat_rva > 0);
+        assert!(binding.iat_rva.0 > 0);
         assert_eq!(
             binding.iat_va.as_u64(),
-            plan.image_base.as_u64() + binding.iat_rva as u64
+            plan.image_base.as_u64() + binding.iat_rva.0 as u64
         );
     }
 
@@ -76,7 +76,7 @@ fn test_load_real_hello_console_fixture() {
 
     // Verify IAT entries written in guest memory buffer
     for binding in &plan.import_bindings {
-        let iat_off = binding.iat_rva as usize;
+        let iat_off = binding.iat_rva.0 as usize;
         let written_va = u64::from_le_bytes(guest_memory[iat_off..iat_off + 8].try_into().unwrap());
         assert_eq!(written_va, binding.resolved_va.as_u64());
     }
@@ -120,7 +120,7 @@ fn test_rebase_and_relocate_image() {
 
     assert_eq!(plan.relocations.len(), 1, "expected 1 base relocation");
     let reloc = &plan.relocations[0];
-    assert_eq!(reloc.target_rva, reloc_page + reloc_offset as u32);
+    assert_eq!(reloc.target_rva.0, reloc_page + reloc_offset as u32);
     assert_eq!(reloc.delta, expected_delta);
     assert_eq!(
         reloc.relocated_value,
@@ -128,7 +128,7 @@ fn test_rebase_and_relocate_image() {
     );
     assert_eq!(
         reloc.target_va.as_u64(),
-        alternate_base.as_u64() + reloc.target_rva as u64
+        alternate_base.as_u64() + reloc.target_rva.0 as u64
     );
 
     // Apply to memory buffer and verify relocated pointer values
@@ -136,7 +136,7 @@ fn test_rebase_and_relocate_image() {
     plan.apply_to_buffer(&bytes, &mut guest_memory)
         .expect("apply_to_buffer failed for relocated image");
 
-    let off = reloc.target_rva as usize;
+    let off = reloc.target_rva.0 as usize;
     let mem_val = u64::from_le_bytes(guest_memory[off..off + 8].try_into().unwrap());
     assert_eq!(mem_val, reloc.relocated_value);
 }

@@ -4,6 +4,18 @@ use carrick_pe_loader::headers::{
     IMAGE_DIRECTORY_ENTRY_EXPORT, IMAGE_DIRECTORY_ENTRY_IMPORT, IMAGE_DIRECTORY_ENTRY_TLS,
     IMAGE_SCN_CNT_INITIALIZED_DATA, IMAGE_SCN_MEM_READ,
 };
+use carrick_pe_loader::Rva;
+
+/// Where the file has the byte that is at this place in memory.
+pub fn offset(heads: &PeHeaders, at: Rva) -> usize {
+    let its = heads.sections.iter().find_map(|sec| {
+        let into = at.after(sec.virtual_address)?;
+        (into < sec.size_of_raw_data).then_some(sec.pointer_to_raw_data + into)
+    });
+    its.expect("a byte of a section") as usize
+}
+/// How long a section is in memory at least. What the file doesn't have of it is zeros.
+pub const PAGE: usize = 0x1000;
 
 /// Adds a section with these bytes at the end of the program, and lets one of the heads' directories point to it. `data` gets the place
 /// where the section will be. The directory is as long as `table` says, or as all the bytes.
@@ -96,9 +108,8 @@ pub fn with_delayed_but(base: &[u8], change: impl FnOnce(&mut [u32; 8])) -> Vec<
 /// The same program with a list of delayed imports that goes on until the file ends. Each entry is what the program imports anyway.
 pub fn with_delayed_without_an_end(base: &[u8]) -> Vec<u8> {
     let heads = PeHeaders::parse(base).expect("a good program");
-    let its = heads.optional.data_directories[IMAGE_DIRECTORY_ENTRY_IMPORT];
-    let at = heads.rva_to_file_offset(its.virtual_address, base.len());
-    let at = at.expect("its imports");
+    let its = heads.optional.data_directories[IMAGE_DIRECTORY_ENTRY_IMPORT].virtual_address;
+    let at = offset(&heads, its);
     let word = |n: usize| {
         base[at + 4 * n..]
             .first_chunk()
@@ -108,7 +119,7 @@ pub fn with_delayed_without_an_end(base: &[u8]) -> Vec<u8> {
     with_directory(base, IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT, None, |_| {
         let entry = [1, library, addresses, addresses, names, 0, 0, 0];
         let entry: Vec<_> = entry.into_iter().flat_map(u32::to_le_bytes).collect();
-        entry.repeat(16)
+        entry.repeat(PAGE / entry.len())
     })
 }
 /// The same program with so many exported functions. `names` is a text, and the name of a function begins at the place in it that `name`
@@ -189,14 +200,19 @@ pub fn with_sections(base: &[u8], count: u16) -> Vec<u8> {
     bytes[coff + 2..coff + 4].copy_from_slice(&count.to_le_bytes());
     bytes
 }
-/// The same program with other imports: one library, and a list of functions that goes on until the file ends.
+/// The same program with other imports: one library, and a list of functions that goes on to the end of a page, with no zero behind it.
 pub fn without_an_end(base: &[u8]) -> Vec<u8> {
+    with_a_library(base, PAGE)
+}
+/// The same program with other imports: one library, and a list of functions that fills up all of the so many bytes that its section has
+/// in the file.
+pub fn with_a_library(base: &[u8], len: usize) -> Vec<u8> {
     with_directory(base, IMAGE_DIRECTORY_ENTRY_IMPORT, Some(40), |at| {
         let descriptor = [at + 56, 0, 0, at + 40, at + 56, 0, 0, 0, 0, 0];
         let mut data: Vec<_> = descriptor.iter().flat_map(|it| it.to_le_bytes()).collect();
         data.extend(b"library.dll\0\0\0\0\0");
         // Number 7, by its number, again and again.
-        while data.len() < 512 {
+        while data.len() < len {
             data.extend((1u64 << 63 | 7).to_le_bytes())
         }
         data

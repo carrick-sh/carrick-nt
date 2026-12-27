@@ -5,6 +5,7 @@
 use crate::error::PeError;
 use alloc::string::String;
 use alloc::vec::Vec;
+use carrick_nt_abi::{Part, Rva};
 use carrick_wire::{laid_out, record, wrong, Cursor};
 
 record! {
@@ -32,8 +33,8 @@ record! {
         size_of_code: u32,
         size_of_initialized_data: u32,
         size_of_uninitialized_data: u32,
-        address_of_entry_point: u32,
-        base_of_code: u32,
+        address_of_entry_point: Rva,
+        base_of_code: Rva,
         image_base: u64,
         section_alignment: u32,
         file_alignment: u32,
@@ -58,14 +59,14 @@ record! {
     }
     /// On-disk data directory entry (8 bytes).
     struct RawDataDirectory {
-        virtual_address: u32,
+        virtual_address: Rva,
         size: u32,
     }
     /// On-disk section header (40 bytes).
     struct RawSectionHeader {
         name: [u8; 8],
         virtual_size: u32,
-        virtual_address: u32,
+        virtual_address: Rva,
         size_of_raw_data: u32,
         pointer_to_raw_data: u32,
         pointer_to_relocations: u32,
@@ -176,19 +177,23 @@ pub struct CoffHeader {
 
 /// A data directory entry pointing to an image table.
 /// Microsoft PE and COFF Specification (Rev 11.0) Section 3.4.3: Optional Header Data Directories.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DataDirectory {
     /// Relative Virtual Address (RVA) of the table.
-    pub virtual_address: u32,
+    pub virtual_address: Rva,
     /// Size of the table in bytes.
     pub size: u32,
 }
 
 impl DataDirectory {
+    const NONE: DataDirectory = DataDirectory {
+        virtual_address: Rva(0),
+        size: 0,
+    };
     /// Returns true if the data directory is present (non-zero RVA and size).
     #[inline]
     pub fn is_present(&self) -> bool {
-        self.virtual_address != 0 && self.size != 0
+        self.virtual_address != Rva(0) && self.size != 0
     }
 }
 
@@ -209,9 +214,9 @@ pub struct OptionalHeader64 {
     /// Size of the uninitialized data section (.bss).
     pub size_of_uninitialized_data: u32,
     /// Address of the entry point function RVA.
-    pub address_of_entry_point: u32,
+    pub address_of_entry_point: Rva,
     /// Address of the beginning-of-code section RVA.
-    pub base_of_code: u32,
+    pub base_of_code: Rva,
     /// Preferred base virtual address of the image when loaded.
     pub image_base: u64,
     /// Alignment of sections in virtual memory (must be power of 2, typically 4096).
@@ -267,7 +272,7 @@ pub struct SectionHeader {
     /// Total size of the section when loaded into memory.
     pub virtual_size: u32,
     /// Virtual address of the section relative to ImageBase (RVA).
-    pub virtual_address: u32,
+    pub virtual_address: Rva,
     /// Size of initialized data on disk.
     pub size_of_raw_data: u32,
     /// File pointer to the first page of the section within the COFF file.
@@ -381,7 +386,7 @@ impl PeHeaders {
         }
 
         // Parse Data Directories (up to 16)
-        let mut data_directories = [DataDirectory::default(); IMAGE_NUMBEROF_DIRECTORY_ENTRIES];
+        let mut data_directories = [DataDirectory::NONE; IMAGE_NUMBEROF_DIRECTORY_ENTRIES];
         let num_dirs =
             (raw_opt.number_of_rva_and_sizes as usize).min(IMAGE_NUMBEROF_DIRECTORY_ENTRIES);
         for dir in data_directories.iter_mut().take(num_dirs) {
@@ -520,7 +525,9 @@ impl PeHeaders {
         }
 
         // Entry point RVA check: if non-zero, must be within SizeOfImage
-        if opt.address_of_entry_point != 0 && opt.address_of_entry_point >= opt.size_of_image {
+        if opt.address_of_entry_point != Rva(0)
+            && opt.address_of_entry_point >= Rva(opt.size_of_image)
+        {
             return Err(PeError::OutOfBoundsRva {
                 rva: opt.address_of_entry_point,
                 context: "AddressOfEntryPoint exceeds SizeOfImage",
@@ -554,7 +561,7 @@ impl PeHeaders {
             }
 
             // Virtual span check: section cannot overlap headers
-            if sec.virtual_address < opt.size_of_headers {
+            if sec.virtual_address < Rva(opt.size_of_headers) {
                 return Err(PeError::HeaderSectionOverlap {
                     section: sec.name.clone(),
                     sec_rva: sec.virtual_address,
@@ -564,16 +571,17 @@ impl PeHeaders {
 
             // Virtual span must not overflow or exceed SizeOfImage
             let span = sec.aligned_virtual_span(opt.section_alignment);
-            let sec_end = sec.virtual_address.checked_add(span).ok_or_else(|| {
-                PeError::InvalidSectionBounds {
-                    name: sec.name.clone(),
-                    rva: sec.virtual_address,
-                    virtual_size: sec.virtual_size,
-                    raw_size: sec.size_of_raw_data,
-                }
-            })?;
+            let sec_end =
+                sec.virtual_address
+                    .behind(span)
+                    .ok_or_else(|| PeError::InvalidSectionBounds {
+                        name: sec.name.clone(),
+                        rva: sec.virtual_address,
+                        virtual_size: sec.virtual_size,
+                        raw_size: sec.size_of_raw_data,
+                    })?;
 
-            if sec_end > opt.size_of_image {
+            if sec_end > Rva(opt.size_of_image) {
                 return Err(PeError::InvalidSectionBounds {
                     name: sec.name.clone(),
                     rva: sec.virtual_address,
@@ -589,10 +597,10 @@ impl PeHeaders {
                     return Err(PeError::OverlappingSections {
                         first: sec.name.clone(),
                         second: next_sec.name.clone(),
-                        first_span: (sec.virtual_address, sec_end),
+                        first_span: (sec.virtual_address.0, sec_end.0),
                         second_span: (
-                            next_sec.virtual_address,
-                            next_sec.virtual_address.saturating_add(next_span),
+                            next_sec.virtual_address.0,
+                            next_sec.virtual_address.0.saturating_add(next_span),
                         ),
                     });
                 }
@@ -604,9 +612,9 @@ impl PeHeaders {
             if dir.is_present() {
                 let dir_end = dir
                     .virtual_address
-                    .checked_add(dir.size)
+                    .behind(dir.size)
                     .ok_or(PeError::MalformedDataDirectory { entry: i })?;
-                if dir_end > opt.size_of_image {
+                if dir_end > Rva(opt.size_of_image) {
                     return Err(PeError::MalformedDataDirectory { entry: i });
                 }
             }
@@ -615,54 +623,37 @@ impl PeHeaders {
         Ok(())
     }
 
-    /// Resolves an RVA to a file offset using the section table.
-    pub fn rva_to_file_offset(&self, rva: u32, file_len: usize) -> Result<usize, PeError> {
-        // If RVA is within headers
-        if rva < self.optional.size_of_headers {
-            let offset = rva as usize;
-            if offset <= file_len {
-                return Ok(offset);
-            }
-            return Err(PeError::UnmappedRva(rva));
-        }
-
-        for sec in &self.sections {
-            // Raw data covers [virtual_address .. virtual_address + size_of_raw_data)
-            if rva >= sec.virtual_address
-                && rva < sec.virtual_address.saturating_add(sec.size_of_raw_data)
-            {
-                let delta = rva.saturating_sub(sec.virtual_address) as usize;
-                let file_offset = (sec.pointer_to_raw_data as usize)
-                    .checked_add(delta)
-                    .ok_or(PeError::UnmappedRva(rva))?;
-                if file_offset <= file_len {
-                    return Ok(file_offset);
-                }
-            }
-        }
-        Err(PeError::UnmappedRva(rva))
-    }
-
-    /// Reads a null-terminated ASCII string starting at the given RVA.
-    pub fn read_null_terminated_ascii(&self, bytes: &[u8], rva: u32) -> Result<String, PeError> {
-        let offset = self.rva_to_file_offset(rva, bytes.len())?;
-        let text = Cursor::starting(bytes, offset).and_then(|mut c| c.text());
-        let text = text.ok_or(PeError::InvalidString { offset })?;
-        Ok(String::from_utf8_lossy(text.to_bytes()).into_owned())
+    /// The parts of the program, for [`Image::in_file`](carrick_nt_abi::Image::in_file): the heads and each section. `file` is what these heads were read from.
+    pub fn parts<'a>(&self, file: &'a [u8]) -> Vec<Part<'a>> {
+        let piece = |from: u32, len: u32| {
+            let rest = file.get(from as usize..).unwrap_or_default();
+            let goes_on = wrong!(AListGoesOnInTheNextSection);
+            rest.get(..len as usize)
+                .filter(|_| !goes_on)
+                .unwrap_or(rest)
+        };
+        let heads = self.optional.size_of_headers;
+        let heads = Part {
+            at: Rva(0),
+            len: heads,
+            file: piece(0, heads),
+        };
+        let sections = self.sections.iter().map(|sec| Part {
+            at: sec.virtual_address,
+            len: if wrong!(NoZerosFollow) {
+                sec.size_of_raw_data
+            } else {
+                sec.aligned_virtual_span(self.optional.section_alignment)
+            },
+            file: piece(sec.pointer_to_raw_data, sec.size_of_raw_data),
+        });
+        core::iter::once(heads).chain(sections).collect()
     }
 
     /// Returns a reference to the specified data directory.
     #[inline]
     pub fn data_directory(&self, entry: usize) -> Option<&DataDirectory> {
         self.optional.data_directories.get(entry)
-    }
-
-    /// Finds the section containing the given RVA, if any.
-    pub fn find_section_by_rva(&self, rva: u32) -> Option<&SectionHeader> {
-        self.sections.iter().find(|sec| {
-            let span = sec.aligned_virtual_span(self.optional.section_alignment);
-            rva >= sec.virtual_address && rva < sec.virtual_address.saturating_add(span)
-        })
     }
 }
 
