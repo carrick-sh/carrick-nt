@@ -2,20 +2,23 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 mod common;
 use carrick::{End, How, Machine, System};
+use carrick_conformance_nt::beside::{Counts, Life, TakesTurns, did_the_same};
 use carrick_ladder::{
     programs::named,
+    rounds::{OF_A_FORK, OF_A_PIPE, OF_A_YIELD},
     run::{launch, watched},
 };
 use carrick_wire::Count;
 use common::*;
-use std::array;
+use std::{array, time::Instant};
 
 /// One of the ladder's programs, its arguments and its exit code.
 type Work = (&'static str, &'static [&'static str], u32);
 
-/// All that a kernel counts from the start of its machine to its end. On one CPU nothing here depends on who is faster: see `Rounds` in
-/// the ladder's `tests/children.rs`.
-fn counts(kernel: impl Fn() -> System, work: Option<Work>) -> [u64; Count::ALL] {
+/// All that a kernel counts from the start of its machine to its end. On one CPU nothing here depends on who is faster, unless the clock cuts
+/// somebody: see `Rounds` in the ladder's `tests/children.rs`.
+fn counts(kernel: impl Fn() -> System, work: Option<Work>) -> Life {
+    let begins = Instant::now();
     let machine = Machine::builder(kernel()).cpus(1).memory(128 << 20);
     let machine = watched(machine.start(LIMIT.time() / 2).expect("a machine"));
     if let Some((name, args, code)) = work {
@@ -23,34 +26,54 @@ fn counts(kernel: impl Fn() -> System, work: Option<Work>) -> [u64; Count::ALL] 
         let its = run(&machine, launch(named(name), args)).end;
         assert_eq!(its, End { how, code }, "{name}");
     }
-    nothing_is_left(machine).kernel
+    let counts = nothing_is_left(machine).kernel;
+    let took = begins.elapsed();
+    Life { counts, took }
 }
 /// What the program has added to a machine that does nothing.
-fn adds(kernel: impl Fn() -> System, work: Work) -> [u64; Count::ALL] {
+fn adds(kernel: impl Fn() -> System, work: Work) -> Life {
     let (with, without) = (counts(&kernel, Some(work)), counts(&kernel, None));
-    array::from_fn(|n| with[n] - without[n])
+    let counts: Counts = array::from_fn(|n| with.counts[n] - without.counts[n]);
+    Life { counts, ..with }
 }
 
 /// Calls, faults, switches, trips to the host, copies, pages and pieces: each number is the same as in the kernel that Carrick ships, which
-/// knows Linux only.
+/// knows Linux only. If two processes take turns, the clock may cut one of them, and `carrick_conformance_nt::beside` says what that may change.
 #[test]
 fn linux_programs_cost_what_they_cost_alone() {
     alone(|| {
         let name = "carrick-kernel-both";
         let file = carrick_bare::build_kernel_as("release", name, name);
         let both = || System::from_kernel_file(file.clone());
-        for work in [
-            ("hello", &[][..], 7),
-            ("costs", &["fork", "100", "2", "3", "2", "1"], 0),
-            ("costs", &["pipe", "100"], 0),
-            ("costs", &["yield", "100"], 0),
+        let two = |cuts, rights_back, both_write| {
+            Some(TakesTurns {
+                cuts,
+                rights_back,
+                both_write,
+            })
+        };
+        for (work, takes_turns) in [
+            // One process, and nobody waits for its CPU.
+            (("hello", &[][..], 7), None),
+            // In each round the parent writes to one page after its child has gone, and gets its right to that back.
+            (
+                ("costs", &["fork", "100", "2", "3", "2", "1"], 0),
+                two(OF_A_FORK, 100, 100),
+            ),
+            (("costs", &["pipe", "100"], 0), two(OF_A_PIPE, 0, 1)),
+            (("costs", &["yield", "100"], 0), two(OF_A_YIELD, 0, 1)),
         ] {
-            let alone = adds(carrick_linux::linux, work);
-            assert!(
-                alone[Count::Call as usize] > 0,
-                "{work:?} has called nobody"
-            );
-            assert_eq!(adds(both, work), alone, "{work:?}, in the order of `Count`");
+            let (alone, both) = (adds(carrick_linux::linux, work), adds(both, work));
+            let calls = alone.counts[Count::Call as usize];
+            assert!(calls > 0, "{work:?} has called nobody");
+            eprintln!("{work:?}: {:?} cuts", [&alone, &both].map(Life::cuts));
+            if let Some(takes_turns) = takes_turns {
+                let same = did_the_same(&takes_turns, [&alone, &both]);
+                same.unwrap_or_else(|why| panic!("{work:?}, in the order of `Count`: {why}"))
+            } else {
+                let what = "in the order of `Count`";
+                assert_eq!(both.counts, alone.counts, "{work:?}, {what}");
+            }
         }
     })
 }

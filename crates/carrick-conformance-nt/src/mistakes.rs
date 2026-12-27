@@ -10,4 +10,18 @@ carrick_wire::mistakes! {
     ARecordOfAnotherBuild => ["carrick-conformance-nt a_recording_of_something_else_is_refused" says "a recording of another program passes"];
     /// A library of ours offers a function, and what it does is a guess.
     AnExportNobodyAskedFor => ["carrick-conformance-nt every_export_has_its_question" says "Beep in "];
+    /// A thread was cut, and then nobody asks why there were so many switches.
+    ACutExcusesSwitches => ["carrick-conformance-nt beside::tests::a_cut_excuses_nothing_else" says "a cut excuses a switch without a reason"];
+    /// The same for how often a thread slept.
+    ACutExcusesSleeps => ["carrick-conformance-nt beside::tests::a_cut_changes_one_yield_and_one_sleep" says "a cut changes two sleeps"];
+    /// The same for flushes, if no right came back for one.
+    ACutExcusesFlushes => ["carrick-conformance-nt beside::tests::a_cut_excuses_nothing_else" says "a cut excuses a flush"];
+    /// The same for rights that come back: more children were first than threads were cut.
+    ACutExcusesRights => ["carrick-conformance-nt beside::tests::a_cut_excuses_nothing_else" says "a cut excuses two rights for one cut"];
+    /// A kernel cuts threads before their time, and each cut excuses something.
+    CutsNeedNoTime => ["carrick-conformance-nt beside::tests::a_cut_excuses_nothing_else" says "a cut excuses more cuts than fit in the time"];
+    /// A thread was cut, and any number of yields may be missing.
+    ACutExcusesYields => ["carrick-conformance-nt beside::tests::a_cut_changes_one_yield_and_one_sleep" says "a cut takes two yields"];
+    /// A thread was cut, and a number may differ that no cut changes.
+    ACutExcusesTheRest => ["carrick-conformance-nt beside::tests::a_cut_excuses_nothing_else" says "a cut excuses a fault"];
 }
