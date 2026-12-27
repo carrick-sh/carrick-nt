@@ -392,7 +392,7 @@ enum Back {
     Pop(Register),
 }
 /// An epilogue ends with one of these.
-const LAST: [&[u8]; 9] = [
+const LAST: [&[u8]; 8] = [
     &[0xc3],
     &[0xc2, 8, 0],
     // rep ret
@@ -400,12 +400,10 @@ const LAST: [&[u8]; 9] = [
     // To far behind the function, and to its own beginning.
     &[0xe9, 0, 0x10, 0, 0],
     &[0xeb, 0x80],
-    // jmp [rip + 0], without and with a prefix.
-    &[0xff, 0x25, 0, 0, 0, 0],
+    // jmp [rip + 0], jmp [r10] and jmp rax, each with the prefix that Windows wants to see.
     &[0x48, 0xff, 0x25, 0, 0, 0, 0],
-    // jmp [r10], without and with one.
-    &[0x41, 0xff, 0x22],
     &[0x49, 0xff, 0x22],
+    &[0x48, 0xff, 0xe0],
 ];
 #[test]
 fn an_epilogue_that_has_run_halfway() {
@@ -460,6 +458,15 @@ fn an_epilogue_that_has_run_halfway() {
                 let said = format!("{bytes:x?} of {steps:x?} with {last:x?}");
                 assert_eq!(found, caller(&steps), "wrong registers before {said}");
                 assert_eq!(frame.handler, None, "a handler before {said}");
+                // With a frame pointer, Windows says where the return address is.
+                let established = match machine.frame {
+                    Some(_) => StackVa(caller(&steps).sp().0 - 8),
+                    None => machine.now.sp(),
+                };
+                assert_eq!(
+                    frame.established, established,
+                    "another frame before {said}"
+                );
                 match back {
                     Some(Back::Add) => {
                         let Some(Room(bytes)) = room.first() else {
@@ -500,6 +507,11 @@ fn what_only_looks_like_an_epilogue() {
         &[0xe9, 0, 0, 0, 0],
         // Another register than the frame's.
         &[0x48, 0x8d, 0x65, 0x20, 0xc3],
+        // The same jumps without that prefix, and jmp [rax + 0].
+        &[0xff, 0x25, 0, 0, 0, 0],
+        &[0x41, 0xff, 0x22],
+        &[0xff, 0xe0],
+        &[0x48, 0xff, 0x60, 0],
         // call [rip + 0]
         &[0xff, 0x15, 0, 0, 0, 0],
     ] {

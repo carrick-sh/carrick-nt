@@ -500,6 +500,8 @@ struct Epilogue<'a> {
     gives_back: Option<GivesBack>,
     /// Then come so many pops.
     pops: Cursor<'a>,
+    /// Whether the function has a frame pointer.
+    has_frame: bool,
 }
 enum GivesBack {
     /// Bare: `add rsp, bytes`.
@@ -527,7 +529,11 @@ impl<'a> Epilogue<'a> {
         });
         let pops = code;
         while pop(&mut code).is_some() {}
-        ends(code, module, function)?.then_some(Epilogue { gives_back, pops })
+        ends(code, module, function)?.then_some(Epilogue {
+            gives_back,
+            pops,
+            has_frame: frame.is_some(),
+        })
     }
     fn finish<R: FnMut(StackVa) -> Option<u64>>(
         mut self,
@@ -545,6 +551,12 @@ impl<'a> Epilogue<'a> {
         while let Some(which) = pop(&mut self.pops) {
             stack.pop_into(which)?
         }
+        // Real Windows says so (`unwinding.json`, "frame, before its lea"). Nobody is asked here, so it makes no difference to a program.
+        let established = if self.has_frame && !wrong!(AnEpilogueHasOneFrame) {
+            stack.registers.sp()
+        } else {
+            established
+        };
         stack.returns()?;
         Ok(Frame {
             established,
@@ -630,8 +642,6 @@ fn pop(code: &mut Cursor<'_>) -> Option<Register> {
 }
 /// Whether the function ends here: it returns, or jumps to another one. `code` goes on to the end of the function.
 fn ends(mut code: Cursor<'_>, module: &Module<'_>, function: Function) -> Option<bool> {
-    // `jmp [address]`: "a jmp with a ModRM memory reference with mod field value 00".
-    let is_through_memory = |how: u8| how & 0b1111_1000 == 0b0010_0000;
     Some(match code.take::<u8>()? {
         0xc3 | 0xc2 => true,
         // `rep ret`
@@ -647,9 +657,14 @@ fn ends(mut code: Cursor<'_>, module: &Module<'_>, function: Function) -> Option
             let next = function.ends.0.checked_sub(left)?;
             module.leaves(function, Rva(next.checked_add_signed(far)?))
         }
-        0xff => is_through_memory(code.take()?),
-        // One more byte, for an address in `r8` to `r15` or for nothing.
-        0x40..=0x4f => code.take::<u8>()? == 0xff && is_through_memory(code.take()?),
+        // A jump to where a register or a word in memory says. The page has only the second kind. Real Windows (`unwinding.json`) takes
+        // both for the end of a function, but only with the prefix for a wide operand, which changes nothing for the CPU.
+        wide @ 0x48..=0x4f => {
+            let (what, how) = (code.take::<u8>()?, code.take::<u8>()?);
+            let is_jump = what == 0xff && how & 0b0011_1000 == 0b0010_0000;
+            // Nobody has asked Windows about `r8` to `r15` yet, if the jump goes there itself.
+            is_jump && (how >> 6 == 0 || how >> 6 == 3 && wide == 0x48)
+        }
         _ => false,
     })
 }
