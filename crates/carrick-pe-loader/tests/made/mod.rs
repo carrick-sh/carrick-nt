@@ -66,10 +66,14 @@ pub fn with_relocations(base: &[u8]) -> Vec<u8> {
         [head.concat(), entries.concat()].concat()
     })
 }
-/// The same program with a table that says `times` that one address has to be changed.
+/// The same program with a table that says `times` that one address has to be changed: the first one in the program's code.
 pub fn with_one_place(base: &[u8], times: usize) -> Vec<u8> {
+    with_place(base, 0x1000, times)
+}
+/// The same, and the address is at the beginning of this page.
+pub fn with_place(base: &[u8], page: u32, times: usize) -> Vec<u8> {
     with_directory(base, IMAGE_DIRECTORY_ENTRY_BASERELOC, None, |_| {
-        let head = [0x1000, 8 + 2 * times as u32].map(u32::to_le_bytes);
+        let head = [page, 8 + 2 * times as u32].map(u32::to_le_bytes);
         [head.concat(), 0xa000u16.to_le_bytes().repeat(times)].concat()
     })
 }
@@ -214,7 +218,11 @@ pub fn without_an_end(base: &[u8]) -> Vec<u8> {
 /// The same program with other imports: one library, and a list of functions that fills up all of the so many bytes that its section has
 /// in the file.
 pub fn with_a_library(base: &[u8], len: usize) -> Vec<u8> {
-    with_directory(base, IMAGE_DIRECTORY_ENTRY_IMPORT, Some(40), |at| {
+    with_a_library_and_size(base, len, 40)
+}
+/// The same, and the directory says that its table has so many bytes.
+pub fn with_a_library_and_size(base: &[u8], len: usize, size: u32) -> Vec<u8> {
+    with_directory(base, IMAGE_DIRECTORY_ENTRY_IMPORT, Some(size), |at| {
         let descriptor = [at + 56, 0, 0, at + 40, at + 56, 0, 0, 0, 0, 0];
         let mut data: Vec<_> = descriptor.iter().flat_map(|it| it.to_le_bytes()).collect();
         data.extend(b"library.dll\0\0\0\0\0");
@@ -222,6 +230,18 @@ pub fn with_a_library(base: &[u8], len: usize) -> Vec<u8> {
         while data.len() < len {
             data.extend((1u64 << 63 | 7).to_le_bytes())
         }
+        data
+    })
+}
+/// The same program with so many libraries, and nothing is wanted from any of them.
+pub fn with_empty_libraries(base: &[u8], libraries: usize) -> Vec<u8> {
+    with_directory(base, IMAGE_DIRECTORY_ENTRY_IMPORT, None, |at| {
+        // An empty entry follows the last one. Then come an empty list for all of them, and their name.
+        let list = at + 20 * (libraries as u32 + 1);
+        let entry = [list, 0, 0, list + 8, list].map(u32::to_le_bytes);
+        let mut data = entry.concat().repeat(libraries);
+        data.resize(data.len() + 28, 0);
+        data.extend(b"library.dll\0");
         data
     })
 }
