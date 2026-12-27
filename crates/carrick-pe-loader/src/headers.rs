@@ -141,6 +141,9 @@ pub const IMAGE_SCN_MEM_EXECUTE: u32 = 0x2000_0000;
 pub const IMAGE_SCN_MEM_READ: u32 = 0x4000_0000;
 pub const IMAGE_SCN_MEM_WRITE: u32 = 0x8000_0000;
 
+/// Microsoft's page about `IMAGE_FILE_HEADER`: "the Windows loader limits the number of sections to 96".
+pub const MAX_SECTIONS: u16 = 96;
+
 /// Parsed DOS header.
 /// Microsoft PE and COFF Specification (Rev 11.0) Section 3.1: MS-DOS 2.0 Compatible EXE Header.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -425,6 +428,12 @@ impl PeHeaders {
         };
 
         // 5. Section Table (40 bytes each)
+        if coff.number_of_sections > MAX_SECTIONS && !wrong!(AnyNumberOfSections) {
+            return Err(PeError::TooManySections {
+                count: coff.number_of_sections,
+                limit: MAX_SECTIONS,
+            });
+        }
         let count = usize::from(coff.number_of_sections);
         let corrupt = PeError::CorruptSectionTable {
             offset: pe_offset
@@ -433,11 +442,6 @@ impl PeHeaders {
                 .saturating_add(opt_size),
             count: coff.number_of_sections,
         };
-        // Nobody makes room for sections before it's known that they are there.
-        let there = cursor.rest().chunks_exact(size_of::<RawSectionHeader>()).len();
-        if there < count && !wrong!(SectionsAreBelieved) {
-            return Err(corrupt);
-        }
         let mut sections = Vec::with_capacity(count);
 
         for _ in 0..count {

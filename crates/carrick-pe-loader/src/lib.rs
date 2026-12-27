@@ -14,35 +14,43 @@
 //! 6. Constructs initial user-mode runtime memory structures (TEB, PEB, Process Parameters).
 
 #![cfg_attr(not(feature = "std"), no_std)]
+// This crate reads somebody's file. Nothing may panic, wrap or lose bits, whatever the file says, and `scripts/lint.sh` lets no warning
+// pass. A module that needs an exception says so where it's declared.
+#![warn(
+    clippy::arithmetic_side_effects,
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    clippy::cast_sign_loss,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    clippy::string_slice,
+    clippy::todo,
+    clippy::unimplemented,
+    clippy::unreachable,
+    clippy::unwrap_used
+)]
 
 extern crate alloc;
 
 pub mod error;
+pub mod exports;
+pub mod headers;
+pub mod imports;
+pub mod mapper;
 #[cfg(carrick_planted)]
 pub mod mistakes;
+pub mod plan;
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::cast_possible_truncation,
+    clippy::indexing_slicing,
+    clippy::unwrap_used,
+    reason = "it writes what a new program finds in its memory, and reads nobody's file"
+)]
 pub mod process_memory;
-
-/// Declares the modules that read somebody's file. Nothing in them may panic, wrap or lose bits, whatever the file says, and
-/// `scripts/lint.sh` lets no warning pass.
-macro_rules! reads_files {
-    ($($name:ident)+) => {
-        $(
-            #[warn(
-                clippy::arithmetic_side_effects,
-                clippy::cast_possible_truncation,
-                clippy::cast_possible_wrap,
-                clippy::cast_sign_loss,
-                clippy::expect_used,
-                clippy::indexing_slicing,
-                clippy::panic,
-                clippy::string_slice,
-                clippy::unwrap_used
-            )]
-            pub mod $name;
-        )+
-    };
-}
-reads_files!(exports headers imports mapper plan relocations tls);
+pub mod relocations;
+pub mod tls;
 
 // Re-export primary types for ease of use
 pub use error::{ExportError, ImportError, MappingError, PeError, RelocationError, TlsError};
