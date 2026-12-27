@@ -1,5 +1,6 @@
 //! The registers that a frame gives back.
 use crate::{CodeVa, StackVa};
+use carrick_nt_abi::exception::Context;
 
 /// A general register. The CPU numbers them so, and unwind data does too ("Operation info").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -124,5 +125,30 @@ impl Registers {
     }
     pub(crate) fn set_sp(&mut self, StackVa(to): StackVa) {
         self.set(Register::Rsp, to)
+    }
+    /// As a program finds them in `CONTEXT`.
+    pub fn of(context: &Context) -> Registers {
+        let its = &context.registers;
+        let mut registers = Registers::new(CodeVa(its.rip));
+        registers.general = [
+            its.rax, its.rcx, its.rdx, its.rbx, its.rsp, its.rbp, its.rsi, its.rdi, its.r8, its.r9,
+            its.r10, its.r11, its.r12, its.r13, its.r14, its.r15,
+        ];
+        for (to, [low, high]) in registers.vectors.iter_mut().zip(context.float.xmm) {
+            *to = Vector { low, high }
+        }
+        registers
+    }
+    /// Puts them there. All else in it stays as it was.
+    pub fn put_into(&self, context: &mut Context) {
+        let its = &mut context.registers;
+        its.rip = self.pc.0;
+        [
+            its.rax, its.rcx, its.rdx, its.rbx, its.rsp, its.rbp, its.rsi, its.rdi, its.r8, its.r9,
+            its.r10, its.r11, its.r12, its.r13, its.r14, its.r15,
+        ] = self.general;
+        for (to, from) in context.float.xmm.iter_mut().zip(self.vectors) {
+            *to = [from.low, from.high]
+        }
     }
 }

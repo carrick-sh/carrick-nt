@@ -36,4 +36,8 @@ carrick_wire::mistakes! {
     SomethingAlwaysFollows => ["carrick-nt-user unwind_data_may_end_with_the_image" says "nothing has to follow"];
     /// In an epilogue, a function with a frame pointer has its frame where every other one has it.
     AnEpilogueHasOneFrame => ["carrick-nt-user an_epilogue_that_has_run_halfway" says "another frame before"];
+    /// The CPU says the same for `hlt` as for an address that can't be, and nobody looks at the instruction.
+    HltIsABadAddress => ["carrick-nt-user only_hlt_is_privileged" says "left: (3221225477, 2)"];
+    /// It also says the same if a division's result is too large.
+    EveryDivisionIsByZero => ["carrick-nt-user a_division_says_by_what_it_divides" says "another divisor of div byte ptr"];
 }

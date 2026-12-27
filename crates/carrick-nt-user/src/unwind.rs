@@ -149,16 +149,19 @@ pub struct Module<'a> {
     base: CodeVa,
     image: Image<'a>,
     functions: &'a [u8],
+    functions_at: Rva,
 }
 impl<'a> Module<'a> {
     /// `None` if the list isn't in the image.
     pub fn new(base: CodeVa, image: Image<'a>, functions: Functions) -> Option<Module<'a>> {
         let len = carrick_wire::index(u64::from(functions.len));
+        let functions_at = functions.at;
         let functions = image.at(functions.at)?.bytes(len)?;
         Some(Module {
             base,
             image,
             functions,
+            functions_at,
         })
     }
     /// Where it lies.
@@ -170,7 +173,8 @@ impl<'a> Module<'a> {
         let far = Rva(u32::try_from(at.checked_sub(self.base.0)?).ok()?);
         self.image.has(far).then_some(far)
     }
-    pub(crate) fn address(&self, Rva(at): Rva) -> CodeVa {
+    /// Where this place lies in memory.
+    pub fn address(&self, Rva(at): Rva) -> CodeVa {
         CodeVa(self.base.0.wrapping_add(u64::from(at)))
     }
     fn function_number(&self, number: usize) -> Option<Function> {
@@ -179,13 +183,18 @@ impl<'a> Module<'a> {
     }
     /// The function that has this address. A function that calls nobody and keeps nothing on the stack may be missing in the list.
     pub fn function(&self, at: Rva) -> Option<Function> {
+        self.listed(at).map(|(_, its)| its)
+    }
+    /// The same, and where the list has it.
+    pub fn listed(&self, at: Rva) -> Option<(CodeVa, Function)> {
         // They are in the order of their addresses.
         let (mut from, mut to) = (0, self.functions.len().div_euclid(size_of::<Function>()));
         while from < to {
             let middle = from.midpoint(to);
             let its = self.function_number(middle)?;
             if its.has(at) {
-                return Some(its);
+                let before = u32::try_from(middle.checked_mul(size_of::<Function>())?).ok()?;
+                return Some((self.address(self.functions_at.behind(before)?), its));
             }
             if at < its.begins {
                 to = middle
@@ -240,6 +249,20 @@ impl<'a> Module<'a> {
             return Frame::without_a_module(registers, steps, read);
         };
         self.leave(&mut Stack { registers, read }, handles, steps, at, function)
+    }
+    /// The same for a program that has found the function itself. It says so with `RtlVirtualUnwind`.
+    pub fn unwind_in(
+        &self,
+        function: Function,
+        registers: &mut Registers,
+        handles: Handles,
+        steps: &mut Steps,
+        read: &mut impl FnMut(StackVa) -> Option<u64>,
+    ) -> Result<Frame, BadUnwind> {
+        match self.place(registers.pc) {
+            Some(at) => self.leave(&mut Stack { registers, read }, handles, steps, at, function),
+            None => Frame::without_a_module(registers, steps, read),
+        }
     }
     fn leave<R: FnMut(StackVa) -> Option<u64>>(
         &self,

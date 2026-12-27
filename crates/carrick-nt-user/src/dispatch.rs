@@ -65,6 +65,18 @@ pub enum End {
 /// Where a handler has its turn in its list. The next one has a higher number, so a list may change while somebody goes through it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Turn(i64);
+impl Turn {
+    /// What a program gets for its handler. It's never 0, because the turns begin with 1 and -1.
+    ///
+    /// Bare: the program only gives it back.
+    pub fn handle(self) -> u64 {
+        self.0.cast_unsigned()
+    }
+    /// Bare: whatever the program gives back.
+    pub fn of(handle: u64) -> Turn {
+        Turn(handle.cast_signed())
+    }
+}
 
 /// A frame that has a handler, as the handler has to hear of it.
 #[derive(Clone, Copy, Debug)]
