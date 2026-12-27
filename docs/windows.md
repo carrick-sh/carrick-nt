@@ -20,24 +20,37 @@ We chose these, and real Windows may do something else.
 - `CONTEXT` has the data segments as the CPU has them here. They are 0 unless the program has loaded one.
 - A program may go on at an address that no address can have. It then hears of a bad address. Bits in `MXCSR` that the CPU doesn't know are left out.
 
-## Asked, and not done yet
-Real Windows has answered these (`handler_rules.exe`), and it does something else than our code. No program sees that yet, because our `ntdll` doesn't ask a program's handlers. Our code changes together with that.
-- After a final exception, a handler of the list may say "go on", and the program does. Ours makes another exception of that.
-- A frame may answer 2, and all frames above hear that the exception is nested. It may answer 3, and the same frame is asked again. Ours makes another exception of both.
-- If a handler of the list changes the registers and asks the next one, the way up begins at the new ones. Ours begins at the old ones.
-- With a stack pointer that isn't a multiple of 8, no frame is asked. Ours asks them.
-- If there is no way up from a frame, the continue handlers still hear of the exception. Ours ends the program at once.
-- `ContextFlags` says which registers count when the program goes on, and of the two places for `mxcsr` the first one does. A handler can't set the flags "nested task" and "alignment check". For ours all of `CONTEXT` counts, and the second place, and both flags can be set.
-- A handler can change the debug registers, and sees them at the next exception. Ours always look as if they were 0.
+## Windows has answered, and we differ for now
+None of these is meant to stay. Each is recorded, and no test compares our libraries with these recordings yet.
 
-## Program files
-- **Each library and each function counts towards a limit of 4,096 imports.** The limit is our own.
-- **A program whose list of names fills the image's last page, without a 0 behind it, is refused before it starts.** Windows starts it, and then its loader reads behind the image. Seen from outside, it matters which thread of the new program does that: if it's the first one, the program ends with `0xc0000005` at once, and if it's another one, the first one waits for more than a minute without computing. So this case isn't recorded.
+**Handling an exception** (`handler_rules.exe`). No program sees this so far, because our `ntdll` doesn't ask a program's handlers.
 
-Windows takes these (`image_rules.exe`), and our loader refuses them for now:
-- A list that fills its section's last page and goes on in the next section.
-- A table of relocations that ends in zeros that only memory has.
-- An import directory that says its size is 0, and has entries. For us such a program has no imports.
-- A section that says it has no size, and has bytes in the file.
+| Question | Windows | We |
+|---|---|---|
+| A handler of the list says "go on" after a final exception | The program goes on, and nobody hears of a second exception | Everybody hears of a second one |
+| A frame answers 2 | The next frame hears that the exception is nested (flags `0x90`), the filter isn't asked, and the program ends with its own code | Another exception, `0xc0000026` |
+| A frame answers 3 | The same frame is asked again, and then the filter | Another exception, `0xc0000026` |
+| The first of the list moves the registers and asks the next one | The way up begins at the new place | It begins at the old one |
+| The stack pointer is odd by 4 | No frame is asked | That changes nothing |
+| The program ends after an answer 2, or on a stack that isn't its own | The continue handlers are asked before that | They aren't |
+| `mxcsr` has two places | The one among the general registers counts | The one beside the vector registers counts |
+| Only the control registers are said to count | The others stay as they were | All of `CONTEXT` counts |
+| A handler sets the flags "nested task" and "alignment check" | They stay off | They are set |
+| A handler sets the debug registers | It finds them again at the next exception | They are always 0 |
 
-And one that is the other way round: a place in the program's heads that the table of relocations names. Windows refuses a file that has to move then, and ours moves the place.
+**Program files** (`image_rules.exe`)
+
+| File | Windows | We |
+|---|---|---|
+| A list of names, or the import directory, fills its page, or goes on in the next section | It runs | It's refused |
+| The relocations end in zeros that only memory has | It runs | It's refused |
+| The import directory says that its size is 0 | It runs, and has all its functions | It starts without them, and fails at its first call |
+| A section says that it has no size, and has bytes in the file | It runs | It's refused |
+| A relocation in the heads, or an empty block behind the relocations | A library is refused with error 998. A program starts, and isn't moved | It's loaded, and if it has to move, the place in the heads is moved too |
+| The import directory fills the image's last page | The program ends with `0xc0000005` | It's refused before it starts |
+| A list of names fills the image's last page | Not always the same, see below | It's refused before it starts |
+
+The last one isn't recorded. Windows starts such a program, and its loader reads behind the image. Seen from outside, it matters which thread of the new program does that. If it's the first one, the program ends with `0xc0000005` at once. If it's another one, the first one waits for more than a minute without computing.
+
+## Limits of our own
+- Each library and each function that a program file names counts towards a limit of 4,096 imports.
