@@ -232,6 +232,11 @@ impl Machine {
     }
 }
 
+/// `unwinding.exe` has functions that nobody ever calls. They are written by hand to ask Windows about one place in them, and these four
+/// don't give everything back, or end with a jump that isn't the end of a function for Windows. Each is named by a place in it.
+/// `one_step_up` holds the answers about them.
+const NEVER_CALLED: (&str, [u32; 4]) = ("unwinding.exe", [0x1080, 0x109d, 0x10cd, 0x10da]);
+
 /// How many places were looked at, and what was wrong at the others.
 #[derive(Default)]
 struct Found {
@@ -271,6 +276,10 @@ fn look_at(tool: &Path, name: &str, path: &Path, found: &mut Found) {
         let codes = &memory[data as usize + 4..][..2 * usize::from(memory[data as usize + 2])];
         let interrupted = codes.last_chunk().is_some_and(|[_, kind]| kind & 15 == 10);
         if memory[data as usize] >> 3 & 4 != 0 || interrupted {
+            continue;
+        }
+        let (program, never_called) = NEVER_CALLED;
+        if name == program && never_called.iter().any(|at| (begins..ends).contains(at)) {
             continue;
         }
         found.functions += 1;

@@ -5,7 +5,7 @@ use carrick_conformance_nt::{
     receipt::OracleReceipt,
 };
 use carrick_nt_user::{
-    CodeVa, Functions, Handles, Image, Module, Register, Registers, Rva, StackVa, Vector,
+    CodeVa, Functions, Handles, Image, Module, Register, Registers, Rva, StackVa, Steps, Vector,
     VectorRegister,
 };
 use carrick_pe_loader::{PeHeaders, PeLoader, StubExportProvider};
@@ -136,7 +136,8 @@ impl Program {
             registers.set_vector(which, Vector::default())
         }
         let before = registers.clone();
-        let frame = module.unwind(&mut registers, handles, &mut { read });
+        let steps = &mut Steps::for_a_search();
+        let frame = module.unwind(&mut registers, handles, steps, &mut { read });
         let frame = frame.unwrap_or_else(|why| panic!("{question}: {why}"));
         let mut line = format!(
             "{question}: rip {} frame {}",
@@ -157,7 +158,7 @@ impl Program {
                 say(format_args!(" xmm{number} {} {}", Held(low), Held(high)))
             }
         }
-        if let Some((_, data)) = frame.handler {
+        if let Some((_, _, data)) = frame.handler {
             // Both functions have the same handler, and its data says which one it was.
             let data = self.memory[data.0 as usize..]
                 .first_chunk()
@@ -174,7 +175,9 @@ fn one_step_up_is_as_on_windows() {
     let program = Program::read();
     let receipt = root().join("tests/oracle/receipts/unwinding.json");
     let receipt = OracleReceipt::from_file(receipt).expect("what Windows did");
-    let recorded = receipt.execution.stdout_raw;
+    // The bytes, because the text beside them is only for people to read.
+    let recorded = receipt.decode_stdout().expect("its bytes");
+    let recorded = String::from_utf8(recorded).expect("the program prints a text");
     let recorded: Vec<_> = recorded
         .lines()
         .take_while(|line| *line != "raised, and frame 1 takes it")

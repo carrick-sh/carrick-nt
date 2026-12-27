@@ -700,7 +700,8 @@ fn ends(mut code: Cursor<'_>, module: &Module<'_>, function: Function) -> Option
         wide @ 0x48..=0x4f => {
             let (what, how) = (code.take::<u8>()?, code.take::<u8>()?);
             let is_jump = what == 0xff && how & 0b0011_1000 == 0b0010_0000;
-            // Nobody has asked Windows about `r8` to `r15` yet, if the jump goes there itself.
+            // It was asked about memory at `rax` and `r10`. Nobody has asked yet about `r8` to `r15` if the jump goes there itself, nor about
+            // `ff 25`, `48 ff 25` and `48 ff 20`: a word further on in the code, without and with the prefix, and one at `rax` with it.
             is_jump && (how >> 6 == 0 || how >> 6 == 3 && wide == 0x48)
         }
         _ => false,
