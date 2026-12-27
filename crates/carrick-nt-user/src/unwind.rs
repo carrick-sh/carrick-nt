@@ -739,6 +739,7 @@ fn ends(mut code: Cursor<'_>, module: &Module<'_>, function: Function) -> Option
         // The others need the prefix for a wide operand, which changes nothing for the CPU. The page has only those through memory.
         0x48..=0x4f => {
             let (what, how) = (code.take::<u8>()?, code.take::<u8>()?);
+            // Of the registers, Windows was asked about `rax` and `r9`. For the others this is taken from those two.
             let is_jump = what == 0xff && how & 0b0011_1000 == 0b0010_0000;
             is_jump && matches!(how >> 6, 0 | 3)
         }
