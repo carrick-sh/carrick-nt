@@ -6,7 +6,9 @@
 use carrick_conformance_nt::harness::{
     execute_capture, generate_execution_plan, CaptureConfig, DEFAULT_PINNED_NANOSERVER_IMAGE,
 };
+use carrick_conformance_nt::runs::agreed;
 use clap::Parser;
+use std::num::NonZeroU32;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -29,7 +31,7 @@ struct Args {
     source: Option<PathBuf>,
 
     /// Path where the captured JSON receipt will be saved
-    #[arg(short = 'o', long)]
+    #[arg(short = 'o', long, overrides_with = "output")]
     output: Option<PathBuf>,
 
     /// Test name (defaults to binary file stem)
@@ -43,6 +45,10 @@ struct Args {
     /// Execution timeout in seconds
     #[arg(short = 't', long, default_value_t = 30)]
     timeout: u64,
+
+    /// How often it runs. It is recorded only if all runs say the same
+    #[arg(long, default_value = "20")]
+    runs: NonZeroU32,
 
     /// SSH port
     #[arg(short = 'p', long, default_value_t = 22)]
@@ -86,7 +92,7 @@ fn main() -> ExitCode {
     config.remote_temp_dir = args.remote_dir;
     config.container_image = args.image;
     config.timeout_seconds = args.timeout;
-    config.output_receipt_path = args.output;
+    let output = args.output;
     config.app_args = args.app_args;
     config.env_vars = args.env_vars;
 
@@ -101,23 +107,42 @@ fn main() -> ExitCode {
         println!("   {}\n", plan.scp_command);
         println!("2. Run container and capture receipt over SSH:");
         println!("   {}\n", plan.ssh_command);
-        if let Some(out) = &config.output_receipt_path {
+        if let Some(out) = &output {
             println!("3. Local receipt destination: {}", out.display());
         }
         return ExitCode::SUCCESS;
     }
 
     println!("Starting oracle capture for '{}'...", config.test_name);
-    match execute_capture(&config) {
+    let mut runs = Vec::new();
+    for run in 1..=args.runs.get() {
+        match execute_capture(&config) {
+            Ok(receipt) => runs.push(receipt),
+            Err(err) => {
+                eprintln!("Oracle capture failed in run {run}: {err}");
+                return ExitCode::FAILURE;
+            }
+        }
+    }
+    let written = agreed(runs)
+        .map_err(|why| why.to_string())
+        .and_then(|receipt| {
+            if let Some(out) = &output {
+                receipt.write_to_file(out).map_err(|why| why.to_string())?;
+            }
+            Ok(receipt)
+        });
+    match written {
         Ok(receipt) => {
             println!("Successfully captured oracle observation!");
+            println!("  Runs:        {}", args.runs);
             println!("  Exit code:   {}", receipt.execution.exit_code);
             println!(
                 "  Stdout len:  {} bytes",
                 receipt.execution.stdout_raw.len()
             );
             println!("  Binary SHA:  {}", receipt.metadata.binary_hash_sha256);
-            if let Some(out) = &config.output_receipt_path {
+            if let Some(out) = &output {
                 println!("  Receipt written to: {}", out.display());
             } else {
                 let json = receipt.to_json_string_pretty().unwrap();
@@ -126,7 +151,7 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Err(err) => {
-            eprintln!("Oracle capture failed: {err}");
+            eprintln!("Nothing is recorded: {err}");
             ExitCode::FAILURE
         }
     }

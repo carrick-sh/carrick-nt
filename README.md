@@ -3,9 +3,8 @@
 The NT (Windows) personality for [Carrick](https://github.com/carrick-sh/carrick).
 It runs unmodified Windows binaries on Carrick's shared guest kernel.
 
-**Status: a trial.** Its plan is `docs/design/NT-TRIAL.md` in carrick. All of our
-kept programs except `write_to_pipes.exe` and `write_partial.exe` run on Carrick's
-kernel, on x86-64 with KVM, beside Linux programs in the same machine: their output
+**Status: a trial.** Its plan is `docs/design/NT-TRIAL.md` in carrick. Our
+kept programs run on Carrick's kernel, except those that the list below names, on x86-64 with KVM, beside Linux programs in the same machine: their output
 and exit codes match what real Windows Server 2025 recorded for the exact same
 binaries (`tests/oracle/receipts/`). The kernel knows two calls, to write and to
 end, and nothing else. A program from elsewhere won't run.
@@ -18,6 +17,10 @@ end, and nothing else. A program from elsewhere won't run.
   `CreatePipe` are not implemented in our `kernel32`. Another test
   (`a_partially_mapped_buffer_writes_nothing` in `crates/carrick-nt/tests/calls.rs`)
   covers what Windows recorded when only the first part of a buffer is mapped.
+- **`exceptions.exe`, `memory_rules.exe`, `waits_many.exe`, `thread_control.exe`,
+  `file_rules.exe` and `unwinding.exe`** each ask real Windows about one subject. They are here to be
+  recorded. None of them runs on Carrick yet: our `kernel32` has only a few of the
+  functions that they call.
 - **`returns.exe`** differs in timing: when a program's entry point returns
   instead of calling `ExitProcess`, our `ntdll` ends the process immediately
   with exit code `0`, discarding the returned value. On real Windows Server

@@ -1,6 +1,6 @@
 //! The kept programs are what their sources make, and what real Windows has run.
 use carrick_conformance_nt::{
-    programs::{root, Kept, ALL},
+    programs::{root, Kind, Recording, ALL, RECORDINGS},
     receipt::{compute_sha256, OracleReceipt},
 };
 use std::fs;
@@ -18,44 +18,57 @@ fn the_kept_programs_are_what_their_sources_make() {
     );
 }
 
-/// Every recording that there is, and the kept program with its name.
-fn recorded() -> Vec<(Kept, OracleReceipt)> {
-    let all = fs::read_dir(root().join("tests/oracle/receipts")).expect("the recordings");
-    let all = all.map(|file| file.expect("a recording").path());
-    let all: Vec<_> = all
-        .filter(|path| path.extension().is_some_and(|its| its == "json"))
-        .map(|path| {
-            let name = path.with_extension("exe");
-            let kept = ALL.iter().find(|one| name.ends_with(one.file));
-            let kept = *kept.unwrap_or_else(|| panic!("nobody keeps {}", name.display()));
-            (kept, OracleReceipt::from_file(&path).expect("it reads"))
-        })
+fn receipt(of: &Recording) -> OracleReceipt {
+    let read = OracleReceipt::from_file(of.path());
+    read.unwrap_or_else(|why| panic!("no recording {}: {why}", of.name))
+}
+/// Whoever changes a recorded program, or its source, has to have it recorded again.
+#[test]
+fn every_recording_is_of_the_program_we_keep() {
+    let wrong: Vec<_> = RECORDINGS
+        .iter()
+        .filter_map(|one| one.check(&receipt(one)).err())
         .collect();
-    assert!(!all.is_empty(), "nothing is recorded");
-    all
+    assert_eq!(wrong, [""; 0]);
 }
-/// Whoever changes the source of a recorded program has to have it recorded again.
+/// There is no file that nobody checks, and no program without a recording.
 #[test]
-fn the_recorded_source_is_the_one_we_build() {
-    for (kept, recording) in recorded() {
-        let source = fs::read(kept.source()).expect("its source");
-        assert_eq!(
-            recording.metadata.source_hash_sha256.as_deref(),
-            Some(&*compute_sha256(&source)),
-            "Windows ran another {}",
-            kept.file
+fn every_program_is_recorded() {
+    let names = |mut all: Vec<String>| {
+        all.sort();
+        all
+    };
+    let there = fs::read_dir(root().join("tests/oracle/receipts")).expect("the recordings");
+    let there = there.map(|file| file.expect("a recording").path());
+    let there = there.filter(|path| path.extension().is_some_and(|its| its == "json"));
+    let there = there.map(|path| path.file_stem().unwrap().to_string_lossy().into_owned());
+    let wanted = RECORDINGS.iter().map(|one| one.name.to_string());
+    assert_eq!(names(there.collect()), names(wanted.collect()));
+    for one in ALL.iter().filter(|one| one.kind == Kind::Program) {
+        assert!(
+            RECORDINGS.iter().any(|its| its.kept.file == one.file),
+            "nobody recorded {}",
+            one.file
         );
     }
 }
-/// Every committed recording was captured from the exact kept binary in `programs/`.
 #[test]
-fn the_recorded_program_is_the_one_we_keep() {
-    for (kept, recording) in recorded() {
-        assert_eq!(
-            recording.metadata.binary_hash_sha256,
-            compute_sha256(&kept.read()),
-            "Windows ran another {}",
-            kept.file
-        );
-    }
+fn a_recording_of_something_else_is_refused() {
+    let hello = RECORDINGS.iter().find(|one| one.name == "hello_console");
+    let hello = hello.expect("the first program");
+    let good = receipt(hello);
+    hello.check(&good).expect("what we have");
+    let refused = |change: fn(&mut OracleReceipt)| {
+        let mut other = good.clone();
+        change(&mut other);
+        hello
+            .check(&other)
+            .expect_err("a recording of another program passes")
+    };
+    let why = refused(|its| its.metadata.binary_hash_sha256 = compute_sha256(b"another"));
+    assert!(why.contains("Windows ran another"), "{why}");
+    let why = refused(|its| its.metadata.source_hash_sha256 = Some(compute_sha256(b"another")));
+    assert!(why.contains("another source"), "{why}");
+    let why = refused(|its| its.execution.command.push("fault".into()));
+    assert!(why.contains("it ran as"), "{why}");
 }
