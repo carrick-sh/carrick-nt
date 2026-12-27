@@ -72,6 +72,11 @@ capture() {
 }
 for name in hello_console start_state wide_exit returns faults write_edges write_to_pipes write_partial; do capture $name; done
 for name in exceptions memory_rules waits_many thread_control file_rules unwinding; do capture $name; done
+for name in handler_edges completion_port completion_port_threads; do capture $name; done
+for word in list-raises filter-raises instead fails-too no-stack nowhere mxcsr \
+  lands-nowhere left-0 left-2 left-3 left-4; do
+  capture handler_edges --app-args $word --output tests/oracle/receipts/handler_edges-$word.json
+done
 for word in fault break raise filter fastfail overflow terminate; do
   capture exceptions --app-args $word --output tests/oracle/receipts/exceptions-$word.json
 done
@@ -93,8 +98,11 @@ capture echo_cmdline_env --app-args "arg1 arg2" --env CARRICK_TEST=differential_
 | `thread_control` | suspending a thread, its registers, asynchronous procedure calls, and ending it |
 | `file_rules` | names without case, forbidden names, sharing, and deleting or renaming what is open |
 | `unwinding` | what one step up from a frame does to the registers, what a handler hears about its frame, and what a frame gets back when it takes an exception. Also an exception while another one is on its way |
+| `handler_edges` | the settings with which a handler begins, a handler that fails or raises an exception itself, and a program that goes on, or lands, where it can't. With a word it ends in that way |
+| `completion_port` | a completion port without a file: the order of its packets, several at once, a time limit, and what each mistake is called |
+| `completion_port_threads` | the same with several threads: who wakes, and what a thread hears whose port is closed |
 
-Our own libraries can't run the last six yet.
+Our own libraries can't run those from `exceptions` on yet.
 
 `cargo test --no-fail-fast -p carrick-conformance-nt --test programs` verifies that every committed receipt matches the kept binary and its source, and `cargo test --no-fail-fast -p carrick-nt --test windows` checks Carrick's kernel against the recordings. If a test fails after a new recording, Windows is right and our kernel must be updated to match.
 

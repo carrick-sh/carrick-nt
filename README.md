@@ -20,7 +20,8 @@ yet. A program from elsewhere won't run.
   (`a_partially_mapped_buffer_writes_nothing` in `crates/carrick-nt/tests/calls.rs`)
   covers what Windows recorded when only the first part of a buffer is mapped.
 - **`exceptions.exe`, `memory_rules.exe`, `waits_many.exe`, `thread_control.exe`,
-  `file_rules.exe` and `unwinding.exe`** each ask real Windows about one subject. They are here to be
+  `file_rules.exe`, `unwinding.exe`, `handler_edges.exe`, `completion_port.exe`
+  and `completion_port_threads.exe`** each ask real Windows about one subject. They are here to be
   recorded. None of them runs on Carrick yet: our `kernel32` has only a few of the
   functions that they call.
 - **`returns.exe`** differs in timing: when a program's entry point returns

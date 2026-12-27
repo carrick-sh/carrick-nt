@@ -112,6 +112,24 @@ pub const UNWINDING: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/unwinding",
     kind: Kind::Program,
 };
+/// Handlers that fail themselves, and a program that goes on where it can't.
+pub const HANDLER_EDGES: Kept = Kept {
+    file: "handler_edges.exe",
+    package: "crates/carrick-conformance-nt/fixtures/handler_edges",
+    kind: Kind::Program,
+};
+/// A completion port without a file, and one thread.
+pub const COMPLETION_PORT: Kept = Kept {
+    file: "completion_port.exe",
+    package: "crates/carrick-conformance-nt/fixtures/completion_port",
+    kind: Kind::Program,
+};
+/// Several threads at a completion port.
+pub const COMPLETION_PORT_THREADS: Kept = Kept {
+    file: "completion_port_threads.exe",
+    package: "crates/carrick-conformance-nt/fixtures/completion_port_threads",
+    kind: Kind::Program,
+};
 pub const NTDLL: Kept = Kept {
     file: "ntdll.dll",
     package: "crates/carrick-ntdll",
@@ -122,7 +140,7 @@ pub const KERNEL32: Kept = Kept {
     package: "crates/carrick-kernel32",
     kind: Kind::Library,
 };
-pub const ALL: [Kept; 17] = [
+pub const ALL: [Kept; 20] = [
     HELLO_CONSOLE,
     ECHO_CMDLINE_ENV,
     START_STATE,
@@ -138,6 +156,9 @@ pub const ALL: [Kept; 17] = [
     THREAD_CONTROL,
     FILE_RULES,
     UNWINDING,
+    HANDLER_EDGES,
+    COMPLETION_PORT,
+    COMPLETION_PORT_THREADS,
     NTDLL,
     KERNEL32,
 ];
@@ -165,8 +186,16 @@ const fn ends(name: &'static str, words: &'static [&'static str]) -> Recording {
         words,
     }
 }
+/// The same for [`HANDLER_EDGES`].
+const fn edge(name: &'static str, words: &'static [&'static str]) -> Recording {
+    Recording {
+        name,
+        kept: HANDLER_EDGES,
+        words,
+    }
+}
 /// Every recording that there must be.
-pub const RECORDINGS: [Recording; 22] = [
+pub const RECORDINGS: [Recording; 37] = [
     plain("hello_console", HELLO_CONSOLE),
     Recording {
         name: "echo_cmdline_env",
@@ -193,6 +222,21 @@ pub const RECORDINGS: [Recording; 22] = [
     plain("thread_control", THREAD_CONTROL),
     plain("file_rules", FILE_RULES),
     plain("unwinding", UNWINDING),
+    plain("handler_edges", HANDLER_EDGES),
+    edge("handler_edges-list-raises", &["list-raises"]),
+    edge("handler_edges-filter-raises", &["filter-raises"]),
+    edge("handler_edges-instead", &["instead"]),
+    edge("handler_edges-fails-too", &["fails-too"]),
+    edge("handler_edges-no-stack", &["no-stack"]),
+    edge("handler_edges-nowhere", &["nowhere"]),
+    edge("handler_edges-mxcsr", &["mxcsr"]),
+    edge("handler_edges-lands-nowhere", &["lands-nowhere"]),
+    edge("handler_edges-left-0", &["left-0"]),
+    edge("handler_edges-left-2", &["left-2"]),
+    edge("handler_edges-left-3", &["left-3"]),
+    edge("handler_edges-left-4", &["left-4"]),
+    plain("completion_port", COMPLETION_PORT),
+    plain("completion_port_threads", COMPLETION_PORT_THREADS),
 ];
 impl Recording {
     pub fn path(&self) -> PathBuf {
