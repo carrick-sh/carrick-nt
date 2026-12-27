@@ -1,0 +1,678 @@
+//! One step up from frames that we make ourselves. A small machine here runs a prologue, step by step, with registers that we know, and
+//! the unwinder has to give them back. So what is right comes from the machine, and not from another unwinder.
+//!
+//! Every function begins at `BEGINS`, and each step of its prologue counts as an instruction of four bytes.
+use carrick_nt_user::{
+    BadUnwind, CodeVa, Frame, Functions, Handles, Image, Register, Registers, Rva, StackVa, Vector,
+    VectorRegister,
+};
+use carrick_wire::bytes_of;
+use std::collections::BTreeMap;
+
+const BASE: u64 = 0x1_4000_0000;
+const LIST: u32 = 0x100;
+const DATA: u32 = 0x200;
+const BEGINS: u32 = 0x1000;
+const ENDS: u32 = 0x1200;
+const MEMORY: usize = 0x2000;
+/// Where the caller goes on.
+const BACK: u64 = 0x7ff6_1234_5678;
+/// The stack pointer as the function begins.
+const SP: u64 = 0x1000_0008;
+
+/// One step of a prologue.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Step {
+    Push(Register),
+    Room(u32),
+    Frame(Register, u8),
+    Save(Register, u32),
+    SaveVector(u8, u32),
+    /// The CPU does this one before the first instruction.
+    Interrupt {
+        code: bool,
+    },
+}
+use Step::{Frame as SetFrame, Interrupt, Push, Room, Save, SaveVector};
+fn vector(number: u8) -> VectorRegister {
+    VectorRegister::new(number).expect("one of sixteen")
+}
+fn number(which: Register) -> u8 {
+    let found = Register::ALL.iter().position(|one| *one == which);
+    u8::try_from(found.expect("one of sixteen")).expect("one of sixteen")
+}
+
+/// The CPU, as far as a prologue needs one.
+#[derive(Clone)]
+struct Machine {
+    now: Registers,
+    stack: BTreeMap<u64, u64>,
+    /// What the function has kept, and so may use.
+    kept: Vec<Register>,
+    kept_vectors: Vec<u8>,
+    frame: Option<Register>,
+}
+impl Machine {
+    /// Right after the call.
+    fn called() -> Machine {
+        let mut now = Registers::new(CodeVa(BASE + u64::from(BEGINS)));
+        for which in Register::ALL {
+            now.set(which, 0xaaaa_0000 + u64::from(number(which)));
+        }
+        for which in 0..16 {
+            let low = 0xbbbb_0000 + u64::from(which);
+            now.set_vector(vector(which), Vector { low, high: !low })
+        }
+        now.set(Register::Rsp, SP);
+        Machine {
+            now,
+            stack: [(SP, BACK)].into(),
+            kept: vec![],
+            kept_vectors: vec![],
+            frame: None,
+        }
+    }
+    fn sp(&self) -> u64 {
+        self.now.sp().0
+    }
+    fn push(&mut self, what: u64) {
+        let sp = self.sp() - 8;
+        self.now.set(Register::Rsp, sp);
+        self.stack.insert(sp, what);
+    }
+    fn run(&mut self, step: Step) {
+        match step {
+            Push(which) => {
+                self.push(self.now.get(which));
+                self.kept.push(which)
+            }
+            Room(bytes) => self.now.set(Register::Rsp, self.sp() - u64::from(bytes)),
+            SetFrame(which, sixteens) => {
+                self.now.set(which, self.sp() + 16 * u64::from(sixteens));
+                self.frame = Some(which)
+            }
+            Save(which, above) => {
+                let at = self.sp() + u64::from(above);
+                self.stack.insert(at, self.now.get(which));
+                self.kept.push(which)
+            }
+            SaveVector(which, above) => {
+                let at = self.sp() + u64::from(above);
+                let its = self.now.vector(vector(which));
+                self.stack.extend([(at, its.low), (at + 8, its.high)]);
+                self.kept_vectors.push(which)
+            }
+            Interrupt { code } => {
+                // It comes instead of the call, so it finds the stack as it was before that.
+                let before = self.sp() + 8;
+                self.now.set(Register::Rsp, before);
+                for its in [0x2b, before, 0x246, 0x33, BACK] {
+                    self.push(its)
+                }
+                if code {
+                    self.push(0xc0de)
+                }
+            }
+        }
+    }
+    /// The function uses whatever it has kept.
+    fn uses_its_registers(&mut self) {
+        for which in self.kept.clone() {
+            if self.frame != Some(which) {
+                self.now.set(which, 0xdead)
+            }
+        }
+        for which in self.kept_vectors.clone() {
+            let (low, high) = (0xdead, 0xdead);
+            self.now.set_vector(vector(which), Vector { low, high })
+        }
+    }
+}
+/// The step that sets the frame register, if one does.
+fn frame_of(steps: &[Step]) -> Option<(Register, u8)> {
+    steps.iter().find_map(|step| {
+        if let SetFrame(which, sixteens) = step {
+            Some((*which, *sixteens))
+        } else {
+            None
+        }
+    })
+}
+/// What the caller has when the function is back. Only the register that says where the frame was is lost if nobody has kept it.
+fn caller(steps: &[Step]) -> Registers {
+    let mut its = Machine::called().now;
+    its.pc = CodeVa(BACK);
+    its.set(Register::Rsp, SP + 8);
+    let kept = |which| steps.contains(&Push(which));
+    let lost = frame_of(steps).filter(|(which, _)| !kept(*which));
+    if let Some((which, _)) = lost {
+        let mut machine = Machine::called();
+        steps.iter().for_each(|step| machine.run(*step));
+        its.set(which, machine.now.get(which))
+    }
+    its
+}
+
+/// The codes for these steps, as "struct UNWIND_CODE" has them: the last step comes first.
+fn codes(steps: &[Step]) -> Vec<u8> {
+    let mut all = Vec::new();
+    for (index, step) in steps.iter().enumerate().rev() {
+        let is_first = matches!(step, Interrupt { .. });
+        let behind = if is_first { 0 } else { end_of(index) };
+        let mut code = |kind: u8, info: u8| all.extend([behind, kind | info << 4]);
+        let far = |bytes: u32, by: u32| u16::try_from(bytes / by).ok();
+        match *step {
+            Push(which) => code(0, number(which)),
+            Room(bytes @ 8..=128) => code(2, u8::try_from(bytes / 8 - 1).expect("it's small")),
+            Room(bytes) => match far(bytes, 8) {
+                Some(short) => {
+                    code(1, 0);
+                    all.extend(bytes_of(&short))
+                }
+                None => {
+                    code(1, 1);
+                    all.extend(bytes_of(&bytes))
+                }
+            },
+            SetFrame(..) => code(3, 0),
+            Save(which, above) => match far(above, 8) {
+                Some(short) => {
+                    code(4, number(which));
+                    all.extend(bytes_of(&short))
+                }
+                None => {
+                    code(5, number(which));
+                    all.extend(bytes_of(&above))
+                }
+            },
+            SaveVector(which, above) => match far(above, 16) {
+                Some(short) => {
+                    code(8, which);
+                    all.extend(bytes_of(&short))
+                }
+                None => {
+                    code(9, which);
+                    all.extend(bytes_of(&above))
+                }
+            },
+            Interrupt { code: has } => code(10, has.into()),
+        }
+    }
+    all
+}
+/// Where the instruction of this step ends.
+fn end_of(index: usize) -> u8 {
+    u8::try_from(4 * (index + 1)).expect("a short prologue")
+}
+fn put(memory: &mut [u8], at: u32, what: &[u8]) {
+    let at = at as usize;
+    memory[at..at + what.len()].copy_from_slice(what)
+}
+fn entry(memory: &mut [u8], place: u32, begins: u32, ends: u32, data: u32) {
+    for (at, word) in (LIST + 12 * place..).step_by(4).zip([begins, ends, data]) {
+        put(memory, at, bytes_of(&word))
+    }
+}
+/// `more` is what follows the codes: a handler, or the entry where it goes on.
+fn data(memory: &mut [u8], at: u32, flags: u8, steps: &[Step], more: &[u32]) {
+    let codes = codes(steps);
+    let frame = frame_of(steps).map(|(which, sixteens)| number(which) | sixteens << 4);
+    let count = u8::try_from(codes.len() / 2).expect("a short prologue");
+    let prologue = steps.len().checked_sub(1).map_or(0, end_of);
+    let mut all = vec![1 | flags << 3, prologue, count, frame.unwrap_or(0)];
+    all.extend(codes);
+    all.resize(all.len().next_multiple_of(4), 0);
+    all.extend(more.iter().flat_map(bytes_of));
+    put(memory, at, &all)
+}
+/// An image with one function, and nothing but `nop` in it.
+fn image_of(steps: &[Step], flags: u8, more: &[u32]) -> Vec<u8> {
+    let mut memory = vec![0; MEMORY];
+    put(&mut memory, BEGINS, &[0x90; (ENDS - BEGINS) as usize]);
+    entry(&mut memory, 0, BEGINS, ENDS, DATA);
+    data(&mut memory, DATA, flags, steps, more);
+    memory
+}
+fn functions(count: u32) -> Functions {
+    Functions {
+        at: Rva(LIST),
+        len: 12 * count,
+    }
+}
+/// One step up, with `count` functions in the list.
+fn up_with(
+    memory: &[u8],
+    count: u32,
+    machine: &Machine,
+    at: u32,
+    handles: Handles,
+) -> Result<(Registers, Frame), BadUnwind> {
+    let image = Image::new(CodeVa(BASE), memory, functions(count)).expect("an image");
+    let mut registers = machine.now.clone();
+    registers.pc = CodeVa(BASE + u64::from(at));
+    let mut read = |StackVa(at)| machine.stack.get(&at).copied();
+    let frame = image.unwind(&mut registers, handles, &mut read)?;
+    Ok((registers, frame))
+}
+fn up(memory: &[u8], machine: &Machine, at: u32) -> Result<(Registers, Frame), BadUnwind> {
+    up_with(memory, 1, machine, at, Handles::Exceptions)
+}
+
+/// A step after which nothing may be moved by the one before it.
+fn moves(step: &Step) -> bool {
+    matches!(step, Push(_) | Room(_) | Interrupt { .. })
+}
+/// "Unwind procedure" allows these orders: the CPU's own frame comes first, then what moves the stack pointer, then the frame register,
+/// and what is saved goes into room that is there.
+fn makes_sense(steps: &[Step]) -> bool {
+    let later = steps.get(1..).unwrap_or_default();
+    let begins_right = !later.iter().any(|step| matches!(step, Interrupt { .. }));
+    let settled = steps.iter().position(|step| !moves(step));
+    let mut after = settled.map_or(&[][..], |at| &steps[at..]).iter();
+    let one_frame = steps
+        .iter()
+        .filter(|step| matches!(step, SetFrame(..)))
+        .count()
+        < 2;
+    begins_right && !after.any(moves) && one_frame
+}
+/// Each code, in each of its forms, and with registers of both kinds of number.
+const EACH: [Step; 17] = [
+    Push(Register::Rbx),
+    Push(Register::R15),
+    Room(8),
+    Room(0x80),
+    Room(0x88),
+    Room(0x7_fff8),
+    Room(0x8_0000),
+    SetFrame(Register::Rbp, 0),
+    SetFrame(Register::R13, 15),
+    Save(Register::Rdi, 0x10),
+    Save(Register::R12, 0x7_fff8),
+    Save(Register::R14, 0x8_0000),
+    SaveVector(6, 0x20),
+    SaveVector(15, 0xf_fff0),
+    SaveVector(7, 0x10_0000),
+    Interrupt { code: false },
+    Interrupt { code: true },
+];
+/// What is saved needs room. None of these reaches into another's.
+fn with_room(steps: &[Step]) -> Vec<Step> {
+    let mut steps = steps.to_vec();
+    let saves = steps
+        .iter()
+        .position(|it| matches!(it, Save(..) | SaveVector(..)));
+    let settled = steps.iter().position(|step| !moves(step));
+    if let (Some(_), Some(settled)) = (saves, settled) {
+        steps.insert(settled, Room(0x20_0000))
+    }
+    steps
+}
+fn check(steps: &[Step]) {
+    let memory = image_of(steps, 0, &[]);
+    let mut machine = Machine::called();
+    steps.iter().for_each(|step| machine.run(*step));
+    machine.uses_its_registers();
+    let established = machine.sp();
+    if machine.frame.is_some() {
+        // From now on only the frame register knows where it was.
+        machine.now.set(Register::Rsp, established - 0x1230)
+    }
+    let (found, frame) = up(&memory, &machine, ENDS - 1).expect("one step up");
+    assert_eq!(found, caller(steps), "wrong registers after {steps:x?}");
+    assert_eq!(frame.established, StackVa(established), "{steps:x?}");
+    assert_eq!(frame.handler, None);
+}
+
+#[test]
+fn each_code_alone() {
+    check(&[]);
+    for step in EACH {
+        check(&with_room(&[step]))
+    }
+}
+#[test]
+fn each_code_beside_each_other() {
+    let mut pairs = 0;
+    for first in EACH {
+        for second in EACH {
+            let steps = [first, second];
+            if makes_sense(&steps) && first != second {
+                check(&with_room(&steps));
+                pairs += 1
+            }
+        }
+    }
+    assert!(pairs > EACH.len() * 4, "only {pairs} pairs make sense");
+}
+
+const ALL_KINDS: [Step; 7] = [
+    Push(Register::Rbp),
+    Push(Register::R12),
+    Push(Register::Rbx),
+    Room(0x58),
+    SetFrame(Register::Rbp, 2),
+    Save(Register::Rsi, 0x40),
+    SaveVector(8, 0x10),
+];
+#[test]
+fn a_prologue_that_has_run_halfway() {
+    let memory = image_of(&ALL_KINDS, 1, &[0x1100, 0x1234]);
+    let mut machine = Machine::called();
+    for done in 0..=ALL_KINDS.len() {
+        let at = BEGINS + 4 * u32::try_from(done).expect("few");
+        let (found, frame) = up(&memory, &machine, at).expect("one step up");
+        let mut want = caller(&ALL_KINDS);
+        // Nobody has touched what isn't kept yet.
+        want.set(Register::Rbp, Machine::called().now.get(Register::Rbp));
+        assert_eq!(found, want, "wrong registers after {done} steps");
+        assert_eq!(frame.established, machine.now.sp(), "after {done} steps");
+        let is_inside = done == ALL_KINDS.len();
+        assert_eq!(frame.handler.is_some(), is_inside, "after {done} steps");
+        if let Some(step) = ALL_KINDS.get(done) {
+            machine.run(*step);
+            let kept = machine.clone();
+            machine.uses_its_registers();
+            // A register can still be saved with its old value only as long as nobody uses it.
+            if matches!(step, Push(Register::Rbp)) {
+                machine.now = kept.now
+            }
+        }
+    }
+}
+
+/// One instruction of an epilogue, and what the CPU does there.
+#[derive(Clone, Copy, Debug)]
+enum Back {
+    Add,
+    Lea,
+    Pop(Register),
+}
+/// An epilogue ends with one of these.
+const LAST: [&[u8]; 7] = [
+    &[0xc3],
+    &[0xc2, 8, 0],
+    // rep ret
+    &[0xf3, 0xc3],
+    // To far behind the function, and to its own beginning.
+    &[0xe9, 0, 0x10, 0, 0],
+    &[0xeb, 0x80],
+    // jmp [rip + 0], without and with a prefix.
+    &[0xff, 0x25, 0, 0, 0, 0],
+    &[0x48, 0xff, 0x25, 0, 0, 0, 0],
+];
+#[test]
+fn an_epilogue_that_has_run_halfway() {
+    let pushes = [Push(Register::R14), Push(Register::Rdi)];
+    let small: (&[Step], &[u8], Back) = (&[Room(0x28)], &[0x48, 0x83, 0xc4, 0x28], Back::Add);
+    let large: (&[Step], &[u8], Back) = (
+        &[Room(0x1_0000)],
+        &[0x48, 0x81, 0xc4, 0, 0, 1, 0],
+        Back::Add,
+    );
+    let by_frame: (&[Step], &[u8], Back) = (
+        &[Room(0x28), SetFrame(Register::Rbp, 1)],
+        &[0x48, 0x8d, 0x65, 0x18],
+        Back::Lea,
+    );
+    // `r12` needs one more byte than the others, and `r13` is one of the upper eight.
+    let by_r12: (&[Step], &[u8], Back) = (
+        &[Room(0x28), SetFrame(Register::R12, 1)],
+        &[0x49, 0x8d, 0x64, 0x24, 0x18],
+        Back::Lea,
+    );
+    let by_r13: (&[Step], &[u8], Back) = (
+        &[Room(0x28), SetFrame(Register::R13, 1)],
+        &[0x49, 0x8d, 0xa5, 0x18, 0, 0, 0],
+        Back::Lea,
+    );
+    let mut tried = 0;
+    for (room, gives_back, back) in [small, large, by_frame, by_r12, by_r13] {
+        for last in LAST {
+            let steps = [&pushes[..], room].concat();
+            let mut memory = image_of(&steps, 1, &[0x1100, 0]);
+            // The last function that the short jump reaches is this one itself, so it begins 128 bytes before that.
+            let instructions: [(&[u8], Option<Back>); 4] = [
+                (gives_back, Some(back)),
+                (&[0x5f], Some(Back::Pop(Register::Rdi))),
+                (&[0x41, 0x5e], Some(Back::Pop(Register::R14))),
+                (last, None),
+            ];
+            let before_last = gives_back.len() + 3;
+            let from = BEGINS + 0x80 - 2 - u32::try_from(before_last).expect("short");
+            let mut machine = Machine::called();
+            steps.iter().for_each(|step| machine.run(*step));
+            machine.uses_its_registers();
+            let mut at = from;
+            for (bytes, _) in instructions {
+                put(&mut memory, at, bytes);
+                at += u32::try_from(bytes.len()).expect("short")
+            }
+            let mut at = from;
+            for (bytes, back) in instructions {
+                let (found, frame) = up(&memory, &machine, at).expect("one step up");
+                let said = format!("{bytes:x?} of {steps:x?} with {last:x?}");
+                assert_eq!(found, caller(&steps), "wrong registers before {said}");
+                assert_eq!(frame.handler, None, "a handler before {said}");
+                match back {
+                    Some(Back::Add) => {
+                        let Some(Room(bytes)) = room.first() else {
+                            panic!("no room")
+                        };
+                        let sp = machine.sp() + u64::from(*bytes);
+                        machine.now.set(Register::Rsp, sp)
+                    }
+                    Some(Back::Lea) => {
+                        let frame = machine.frame.expect("a frame");
+                        machine
+                            .now
+                            .set(Register::Rsp, machine.now.get(frame) + 0x18)
+                    }
+                    Some(Back::Pop(which)) => {
+                        let sp = machine.sp();
+                        machine.now.set(which, machine.stack[&sp]);
+                        machine.now.set(Register::Rsp, sp + 8)
+                    }
+                    None => {}
+                }
+                at += u32::try_from(bytes.len()).expect("short");
+                tried += 1
+            }
+        }
+    }
+    assert_eq!(tried, 5 * LAST.len() * 4);
+}
+/// These begin like an epilogue and go on in the function. So all of the prologue is still to undo, and the handler is asked.
+#[test]
+fn what_only_looks_like_an_epilogue() {
+    let steps = [Push(Register::Rbx), Room(0x20)];
+    for code in [
+        &[0x48, 0x83, 0xc4, 0x20, 0x90, 0xc3][..],
+        &[0x5b, 0x90],
+        // To the instruction behind it, near and far.
+        &[0xeb, 0],
+        &[0xe9, 0, 0, 0, 0],
+        // Another register than the frame's.
+        &[0x48, 0x8d, 0x65, 0x20, 0xc3],
+        // call [rip + 0]
+        &[0xff, 0x15, 0, 0, 0, 0],
+    ] {
+        let mut memory = image_of(&steps, 1, &[0x1100, 0]);
+        put(&mut memory, BEGINS + 0x40, code);
+        let mut machine = Machine::called();
+        steps.iter().for_each(|step| machine.run(*step));
+        machine.uses_its_registers();
+        let (found, frame) = up(&memory, &machine, BEGINS + 0x40).expect("one step up");
+        assert_eq!(found, caller(&steps), "{code:x?}");
+        assert!(frame.handler.is_some(), "{code:x?} isn't an epilogue");
+    }
+}
+
+#[test]
+fn a_chain_is_undone_to_its_first_part() {
+    let (first, second) = (
+        [Push(Register::Rbx), Room(0x40)],
+        [Save(Register::Rsi, 0x30)],
+    );
+    let middle = BEGINS + 0x80;
+    let mut memory = image_of(&first, 1, &[0x1100, 0]);
+    entry(&mut memory, 0, BEGINS, middle, DATA);
+    entry(&mut memory, 1, middle, ENDS, DATA + 0x40);
+    data(
+        &mut memory,
+        DATA + 0x40,
+        4,
+        &second,
+        &[BEGINS, middle, DATA],
+    );
+    let mut machine = Machine::called();
+    first.iter().for_each(|step| machine.run(*step));
+    let up = |machine: &Machine, at| {
+        up_with(&memory, 2, machine, at, Handles::Exceptions).expect("one step up")
+    };
+    // The second part's own prologue hasn't run, and then it has.
+    let (found, frame) = up(&machine, middle);
+    assert_eq!(
+        found,
+        caller(&first),
+        "wrong registers after the first part"
+    );
+    assert_eq!(frame.handler, None);
+    machine.run(second[0]);
+    machine.uses_its_registers();
+    let (found, frame) = up(&machine, middle + 4);
+    assert_eq!(found, caller(&first), "wrong registers after both parts");
+    assert!(frame.handler.is_some());
+}
+#[test]
+fn a_chain_without_an_end_is_refused() {
+    let mut memory = image_of(&[], 4, &[BEGINS, ENDS, DATA]);
+    let machine = Machine::called();
+    let why = up(&memory, &machine, BEGINS + 0x80).expect_err("it goes round");
+    assert_eq!(why, BadUnwind::Chain);
+    // Another version, and codes that nobody has written down.
+    memory[DATA as usize] = 2;
+    assert_eq!(
+        up(&memory, &machine, BEGINS + 0x80),
+        Err(BadUnwind::Version)
+    );
+    for (kind, info) in [(0, 4), (1, 2), (6, 0), (7, 0), (10, 2), (11, 0), (15, 15)] {
+        let mut memory = image_of(&[Push(Register::Rbx)], 0, &[]);
+        memory[DATA as usize + 5] = kind | info << 4;
+        let found = up(&memory, &machine, BEGINS + 0x80);
+        assert_eq!(found, Err(BadUnwind::Code), "{kind} {info}");
+    }
+}
+#[test]
+fn a_handler_is_there_for_one_purpose_or_both() {
+    const CODE: u32 = 0x1100;
+    for flags in 0..4 {
+        for steps in [
+            &[][..],
+            &[Push(Register::Rbx)],
+            &[Room(0x100), Push(Register::Rbx)],
+        ] {
+            let memory = image_of(steps, flags, &[CODE, 0x1234]);
+            let mut machine = Machine::called();
+            steps.iter().for_each(|step| machine.run(*step));
+            for (handles, flag) in [(Handles::Exceptions, 1), (Handles::Unwinding, 2)] {
+                let found = up_with(&memory, 1, &machine, BEGINS + 0x80, handles);
+                let (_, frame) = found.expect("one step up");
+                assert_eq!(frame.handler.is_some(), flags & flag != 0);
+                if let Some((CodeVa(code), Rva(data))) = frame.handler {
+                    assert_eq!(code, BASE + u64::from(CODE));
+                    assert_eq!(&memory[data as usize..][..4], bytes_of(&0x1234_u32));
+                }
+            }
+        }
+    }
+}
+/// It keeps nothing on the stack, so the return address is on top.
+#[test]
+fn a_function_without_an_entry() {
+    let memory = image_of(&[], 0, &[]);
+    let machine = Machine::called();
+    for at in [0, BEGINS - 1, ENDS, 0x10_0000] {
+        let (found, frame) = up(&memory, &machine, at).expect("one step up");
+        assert_eq!(found, caller(&[]));
+        assert_eq!((frame.established, frame.handler), (StackVa(SP), None));
+    }
+}
+#[test]
+fn every_address_finds_its_function() {
+    // Between some of them there is a gap.
+    let all: Vec<_> = (0..13)
+        .map(|n| (0x1000 + n * 32, 0x1020 + n * 32 - n % 3))
+        .collect();
+    for count in 0..=all.len() {
+        let mut memory = vec![0; MEMORY];
+        for (place, (begins, ends)) in (0..).zip(&all) {
+            entry(&mut memory, place, *begins, *ends, DATA)
+        }
+        let len = u32::try_from(count).expect("few");
+        let image = Image::new(CodeVa(BASE), &memory, functions(len)).expect("an image");
+        for at in 0xff0..0x1200 {
+            let want = all[..count]
+                .iter()
+                .find(|(from, to)| (*from..*to).contains(&at));
+            let found = image.function(Rva(at)).map(|it| (it.begins.0, it.ends.0));
+            assert_eq!(found, want.copied(), "{at:#x} of {count}");
+        }
+    }
+}
+#[test]
+fn a_stack_that_nobody_can_read_is_refused() {
+    let steps = with_room(&ALL_KINDS);
+    let memory = image_of(&steps, 0, &[]);
+    let mut machine = Machine::called();
+    steps.iter().for_each(|step| machine.run(*step));
+    let all: Vec<_> = machine.stack.keys().copied().collect();
+    for at in all {
+        let mut machine = machine.clone();
+        machine.stack.remove(&at);
+        let found = up(&memory, &machine, BEGINS + 0x80);
+        assert_eq!(found, Err(BadUnwind::Stack(StackVa(at))));
+    }
+}
+/// Whatever is in an image, there is an answer, and it doesn't take long.
+#[test]
+fn each_changed_byte_gets_an_answer() {
+    let steps = with_room(&ALL_KINDS);
+    let mut memory = image_of(&steps, 3, &[0x1100, 0]);
+    let epilogue = BEGINS + 0x40;
+    put(
+        &mut memory,
+        epilogue,
+        &[0x48, 0x8d, 0x65, 0, 0x5b, 0x41, 0x5c, 0x5d, 0xc3],
+    );
+    let mut machine = Machine::called();
+    steps.iter().for_each(|step| machine.run(*step));
+    let data = 4 + codes(&steps).len() + 12;
+    let places = [
+        (LIST, 12),
+        (DATA, u32::try_from(data).expect("short")),
+        (epilogue, 9),
+    ];
+    let mut answers = [0; 2];
+    for at in places.into_iter().flat_map(|(from, len)| from..from + len) {
+        let was = memory[at as usize];
+        for value in 0..=u8::MAX {
+            memory[at as usize] = value;
+            let image = Image::new(CodeVa(BASE), &memory, functions(1)).expect("an image");
+            for pc in [0, 6, 0x20, 0x40, 0x44, 0x48, 0x1ff] {
+                let mut registers = machine.now.clone();
+                registers.pc = CodeVa(BASE + u64::from(BEGINS + pc));
+                let mut reads = 0;
+                let mut read = |StackVa(at)| {
+                    reads += 1;
+                    Some(at ^ 0x5555)
+                };
+                let found = image.unwind(&mut registers, Handles::Exceptions, &mut read);
+                answers[usize::from(found.is_ok())] += 1;
+                assert!(reads < 1 << 14, "it reads the stack {reads} times");
+            }
+        }
+        memory[at as usize] = was
+    }
+    assert!(answers.iter().all(|some| *some > 0), "{answers:?}");
+}

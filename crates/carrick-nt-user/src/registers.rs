@@ -1,0 +1,128 @@
+//! The registers that a frame gives back.
+use crate::{CodeVa, StackVa};
+
+/// A general register. The CPU numbers them so, and unwind data does too ("Operation info").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[expect(missing_docs, reason = "the names are the CPU's")]
+pub enum Register {
+    Rax,
+    Rcx,
+    Rdx,
+    Rbx,
+    Rsp,
+    Rbp,
+    Rsi,
+    Rdi,
+    R8,
+    R9,
+    R10,
+    R11,
+    R12,
+    R13,
+    R14,
+    R15,
+}
+impl Register {
+    /// In the CPU's order.
+    pub const ALL: [Register; 16] = [
+        Register::Rax,
+        Register::Rcx,
+        Register::Rdx,
+        Register::Rbx,
+        Register::Rsp,
+        Register::Rbp,
+        Register::Rsi,
+        Register::Rdi,
+        Register::R8,
+        Register::R9,
+        Register::R10,
+        Register::R11,
+        Register::R12,
+        Register::R13,
+        Register::R14,
+        Register::R15,
+    ];
+    /// Bare: the CPU's number for it. Only the lowest four bits count.
+    pub(crate) fn numbered(number: u8) -> Register {
+        let [first, .., last] = Self::ALL;
+        let found = Self::ALL.get(usize::from(number & 15));
+        // There are sixteen, so it's always there.
+        found
+            .copied()
+            .unwrap_or(if number == 0 { first } else { last })
+    }
+}
+/// One of `xmm0` to `xmm15`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct VectorRegister(u8);
+impl VectorRegister {
+    /// Bare: the CPU's number for it. There are sixteen.
+    pub const fn new(number: u8) -> Option<VectorRegister> {
+        if number < 16 {
+            Some(VectorRegister(number))
+        } else {
+            None
+        }
+    }
+    pub(crate) fn numbered(number: u8) -> VectorRegister {
+        VectorRegister(number & 15)
+    }
+}
+/// What is in one of them.
+///
+/// Bare: a program's data.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Vector {
+    /// The lower half.
+    pub low: u64,
+    /// The upper half.
+    pub high: u64,
+}
+
+/// All that one step up from a frame can change.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Registers {
+    /// Where the program is, or where it goes on.
+    pub pc: CodeVa,
+    /// Bare: whatever the program has there.
+    general: [u64; 16],
+    vectors: [Vector; 16],
+}
+impl Registers {
+    /// All others are zero.
+    pub const fn new(pc: CodeVa) -> Registers {
+        Registers {
+            pc,
+            general: [0; 16],
+            vectors: [Vector { low: 0, high: 0 }; 16],
+        }
+    }
+    /// Bare: whatever the program has there.
+    pub fn get(&self, which: Register) -> u64 {
+        self.general.get(which as usize).copied().unwrap_or(0)
+    }
+    /// Bare: whatever the program shall have there.
+    pub fn set(&mut self, which: Register, to: u64) {
+        if let Some(place) = self.general.get_mut(which as usize) {
+            *place = to
+        }
+    }
+    /// A vector register.
+    pub fn vector(&self, VectorRegister(which): VectorRegister) -> Vector {
+        let found = self.vectors.get(usize::from(which));
+        found.copied().unwrap_or_default()
+    }
+    /// Changes one.
+    pub fn set_vector(&mut self, VectorRegister(which): VectorRegister, to: Vector) {
+        if let Some(place) = self.vectors.get_mut(usize::from(which)) {
+            *place = to
+        }
+    }
+    /// The stack pointer.
+    pub fn sp(&self) -> StackVa {
+        StackVa(self.get(Register::Rsp))
+    }
+    pub(crate) fn set_sp(&mut self, StackVa(to): StackVa) {
+        self.set(Register::Rsp, to)
+    }
+}

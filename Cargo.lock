@@ -444,6 +444,7 @@ dependencies = [
  "carrick-ladder",
  "carrick-nt",
  "carrick-nt-payload",
+ "carrick-nt-user",
 ]
 
 [[package]]
@@ -451,6 +452,13 @@ name = "carrick-nt-payload"
 version = "0.1.0"
 dependencies = [
  "carrick-arch",
+ "carrick-wire",
+]
+
+[[package]]
+name = "carrick-nt-user"
+version = "0.1.0"
+dependencies = [
  "carrick-wire",
 ]
 

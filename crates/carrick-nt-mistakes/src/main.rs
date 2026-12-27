@@ -21,6 +21,7 @@ fn main() -> ExitCode {
         carrick_kernel_both::mistakes::MISTAKES,
         carrick_nt::mistakes::MISTAKES,
         carrick_nt_payload::mistakes::MISTAKES,
+        carrick_nt_user::mistakes::MISTAKES,
     ];
     let all = lists.into_iter().flatten().copied().flatten().copied();
     // With a word, only those that have it in their names.

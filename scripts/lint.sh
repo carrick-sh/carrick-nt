@@ -24,7 +24,8 @@ cargo clippy --locked --workspace --all-targets --target $host -- $tests
 RUSTFLAGS="--cfg carrick_planted" CARGO_TARGET_DIR=target/planted \
     cargo clippy --locked --workspace --all-targets --target $host -- $tests
 cargo clippy --locked --no-deps --target $host -p carrick-nt --lib -- $all $library
-cargo clippy --locked --no-deps --target $kernel -p carrick-nt-payload -p carrick-guest-nt -- \
+cargo clippy --locked --no-deps --target $kernel -p carrick-nt-payload -p carrick-guest-nt \
+    -p carrick-nt-user -- \
     $guest $door -W clippy::disallowed_types
 cargo clippy --locked --no-deps --target $kernel -p carrick-kernel-both -- $guest
 RUSTDOCFLAGS="-D warnings" cargo doc --locked --workspace --no-deps
