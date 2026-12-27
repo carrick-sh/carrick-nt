@@ -174,7 +174,7 @@ impl<'a> Module<'a> {
     }
     /// The entry in which a function begins, if this one is only a later part of it.
     fn first_part(&self, mut part: Function) -> Option<Function> {
-        for _ in 0..LONGEST_CHAIN {
+        for _ in 0..=LONGEST_CHAIN {
             match Entry::read(self, part.unwinds).ok()?.goes_on_in().ok()? {
                 Some(before) => part = before,
                 None => return Some(part),
@@ -196,6 +196,8 @@ impl<'a> Module<'a> {
     }
 
     /// Goes one frame up: `registers` are those of the caller afterwards, right behind its call. If it fails, they are good for nothing.
+    ///
+    /// Damaged data can lead down the stack, or again to the same place. Whoever goes up more than one frame has to look at that.
     ///
     /// `read` reads the program's stack, and says `None` where nobody can.
     pub fn unwind(
@@ -225,7 +227,8 @@ impl<'a> Module<'a> {
         function: Function,
     ) -> Result<Frame, BadUnwind> {
         let mut entry = Entry::read(self, function.unwinds)?;
-        // How much of the prologue has run: all of it, or as far as the program has come.
+        // How much of the prologue has run: all of it, or as far as the program has come. The page counts the place right behind it as a
+        // part of it. All of it has run there, so only the handler makes a difference, and here it's asked.
         let behind = at.0.saturating_sub(function.begins.0);
         let mut done = u8::try_from(behind)
             .ok()
@@ -239,7 +242,7 @@ impl<'a> Module<'a> {
         let established = entry.established(stack.registers, done)?;
         let is_inside = done.is_none();
         let mut interrupted = false;
-        for _ in 0..LONGEST_CHAIN {
+        for _ in 0..=LONGEST_CHAIN {
             interrupted |= entry.undo(stack, done)?;
             let Some(next) = entry.goes_on_in()? else {
                 if !interrupted {
@@ -368,6 +371,10 @@ impl<'a> Entry<'a> {
         let Some(frame) = self.frame() else {
             return Ok(sp);
         };
+        // A later part never sets it: the first part has, before this one began.
+        if self.flags() & CHAINED != 0 && !wrong!(ALaterPartHasNoFrame) {
+            return Ok(frame.frame(registers));
+        }
         // It means something only once the prologue has set it.
         for undo in self.each_done(done) {
             if undo? == Undo::SetsFrame && !wrong!(AFramePointerIsForgotten) {
@@ -493,6 +500,8 @@ struct Epilogue<'a> {
     gives_back: Option<GivesBack>,
     /// Then come so many pops.
     pops: Cursor<'a>,
+    /// Whether the function has a frame pointer.
+    has_frame: bool,
 }
 enum GivesBack {
     /// Bare: `add rsp, bytes`.
@@ -520,7 +529,11 @@ impl<'a> Epilogue<'a> {
         });
         let pops = code;
         while pop(&mut code).is_some() {}
-        ends(code, module, function)?.then_some(Epilogue { gives_back, pops })
+        ends(code, module, function)?.then_some(Epilogue {
+            gives_back,
+            pops,
+            has_frame: frame.is_some(),
+        })
     }
     fn finish<R: FnMut(StackVa) -> Option<u64>>(
         mut self,
@@ -538,6 +551,12 @@ impl<'a> Epilogue<'a> {
         while let Some(which) = pop(&mut self.pops) {
             stack.pop_into(which)?
         }
+        // Real Windows says so (`unwinding.json`, "frame, before its lea"). Nobody is asked here, so it makes no difference to a program.
+        let established = if self.has_frame && !wrong!(AnEpilogueHasOneFrame) {
+            stack.registers.sp()
+        } else {
+            established
+        };
         stack.returns()?;
         Ok(Frame {
             established,
@@ -598,6 +617,8 @@ impl GivesBack {
             return None;
         }
         let above = match how >> 6 {
+            // Without a distance, these two mean an address behind the instruction, and not one in the register.
+            0 if how & 7 == 5 => return None,
             0 => 0,
             1 => Distance::Short.read(&mut code)?,
             2 => Distance::Long.read(&mut code)?,
@@ -621,8 +642,6 @@ fn pop(code: &mut Cursor<'_>) -> Option<Register> {
 }
 /// Whether the function ends here: it returns, or jumps to another one. `code` goes on to the end of the function.
 fn ends(mut code: Cursor<'_>, module: &Module<'_>, function: Function) -> Option<bool> {
-    // `jmp [address]`: "a jmp with a ModRM memory reference with mod field value 00".
-    let is_through_memory = |how: u8| how & 0b1111_1000 == 0b0010_0000;
     Some(match code.take::<u8>()? {
         0xc3 | 0xc2 => true,
         // `rep ret`
@@ -638,8 +657,14 @@ fn ends(mut code: Cursor<'_>, module: &Module<'_>, function: Function) -> Option
             let next = function.ends.0.checked_sub(left)?;
             module.leaves(function, Rva(next.checked_add_signed(far)?))
         }
-        0xff => is_through_memory(code.take()?),
-        0x48 => code.take::<u8>()? == 0xff && is_through_memory(code.take()?),
+        // A jump to where a register or a word in memory says. The page has only the second kind. Real Windows (`unwinding.json`) takes
+        // both for the end of a function, but only with the prefix for a wide operand, which changes nothing for the CPU.
+        wide @ 0x48..=0x4f => {
+            let (what, how) = (code.take::<u8>()?, code.take::<u8>()?);
+            let is_jump = what == 0xff && how & 0b0011_1000 == 0b0010_0000;
+            // Nobody has asked Windows about `r8` to `r15` yet, if the jump goes there itself.
+            is_jump && (how >> 6 == 0 || how >> 6 == 3 && wide == 0x48)
+        }
         _ => false,
     })
 }

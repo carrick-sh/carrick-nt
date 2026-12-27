@@ -2,6 +2,8 @@
 //!
 //! They are our own code. Tests read the kept files, and one test makes them again and compares. So whoever has only Linux and no
 //! Windows can run every test, and everybody runs the very same programs.
+use crate::receipt::{compute_sha256, OracleReceipt};
+use carrick_wire::wrong;
 use std::{
     env, fs,
     path::{Path, PathBuf},
@@ -73,6 +75,43 @@ pub const WRITE_PARTIAL: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/write_partial",
     kind: Kind::Program,
 };
+/// What a program hears of its own faults. Without an argument it asks everything that it can survive. With a word, as
+/// [`RECORDINGS`] has them, it ends in one way, and its exit code is the answer.
+pub const EXCEPTIONS: Kept = Kept {
+    file: "exceptions.exe",
+    package: "crates/carrick-conformance-nt/fixtures/exceptions",
+    kind: Kind::Program,
+};
+/// Reserving, committing, guard pages, views of a section, and the page with the clock.
+pub const MEMORY_RULES: Kept = Kept {
+    file: "memory_rules.exe",
+    package: "crates/carrick-conformance-nt/fixtures/memory_rules",
+    kind: Kind::Program,
+};
+/// Waiting for any or all of several objects.
+pub const WAITS_MANY: Kept = Kept {
+    file: "waits_many.exe",
+    package: "crates/carrick-conformance-nt/fixtures/waits_many",
+    kind: Kind::Program,
+};
+/// How one thread stops, changes, interrupts and ends another.
+pub const THREAD_CONTROL: Kept = Kept {
+    file: "thread_control.exe",
+    package: "crates/carrick-conformance-nt/fixtures/thread_control",
+    kind: Kind::Program,
+};
+/// Names without case, sharing, deleting and renaming what is open.
+pub const FILE_RULES: Kept = Kept {
+    file: "file_rules.exe",
+    package: "crates/carrick-conformance-nt/fixtures/file_rules",
+    kind: Kind::Program,
+};
+/// How an exception goes through the frames of a program, and what one step up does to the registers.
+pub const UNWINDING: Kept = Kept {
+    file: "unwinding.exe",
+    package: "crates/carrick-conformance-nt/fixtures/unwinding",
+    kind: Kind::Program,
+};
 pub const NTDLL: Kept = Kept {
     file: "ntdll.dll",
     package: "crates/carrick-ntdll",
@@ -83,7 +122,7 @@ pub const KERNEL32: Kept = Kept {
     package: "crates/carrick-kernel32",
     kind: Kind::Library,
 };
-pub const ALL: [Kept; 11] = [
+pub const ALL: [Kept; 17] = [
     HELLO_CONSOLE,
     ECHO_CMDLINE_ENV,
     START_STATE,
@@ -93,9 +132,102 @@ pub const ALL: [Kept; 11] = [
     WRITE_EDGES,
     WRITE_TO_PIPES,
     WRITE_PARTIAL,
+    EXCEPTIONS,
+    MEMORY_RULES,
+    WAITS_MANY,
+    THREAD_CONTROL,
+    FILE_RULES,
+    UNWINDING,
     NTDLL,
     KERNEL32,
 ];
+
+/// What a recording is of: a kept program, and what it was told.
+#[derive(Clone, Copy, Debug)]
+pub struct Recording {
+    /// Its file in `tests/oracle/receipts`, without `.json`.
+    pub name: &'static str,
+    pub kept: Kept,
+    pub words: &'static [&'static str],
+}
+const fn plain(name: &'static str, kept: Kept) -> Recording {
+    Recording {
+        name,
+        kept,
+        words: &[],
+    }
+}
+/// [`EXCEPTIONS`] with a word ends in the way that this word says.
+const fn ends(name: &'static str, words: &'static [&'static str]) -> Recording {
+    Recording {
+        name,
+        kept: EXCEPTIONS,
+        words,
+    }
+}
+/// Every recording that there must be.
+pub const RECORDINGS: [Recording; 22] = [
+    plain("hello_console", HELLO_CONSOLE),
+    Recording {
+        name: "echo_cmdline_env",
+        kept: ECHO_CMDLINE_ENV,
+        words: &["arg1", "arg2"],
+    },
+    plain("start_state", START_STATE),
+    plain("wide_exit", WIDE_EXIT),
+    plain("returns", RETURNS),
+    plain("faults", FAULTS),
+    plain("write_edges", WRITE_EDGES),
+    plain("write_to_pipes", WRITE_TO_PIPES),
+    plain("write_partial", WRITE_PARTIAL),
+    plain("exceptions", EXCEPTIONS),
+    ends("exceptions-fault", &["fault"]),
+    ends("exceptions-break", &["break"]),
+    ends("exceptions-raise", &["raise"]),
+    ends("exceptions-filter", &["filter"]),
+    ends("exceptions-fastfail", &["fastfail"]),
+    ends("exceptions-overflow", &["overflow"]),
+    ends("exceptions-terminate", &["terminate"]),
+    plain("memory_rules", MEMORY_RULES),
+    plain("waits_many", WAITS_MANY),
+    plain("thread_control", THREAD_CONTROL),
+    plain("file_rules", FILE_RULES),
+    plain("unwinding", UNWINDING),
+];
+impl Recording {
+    pub fn path(&self) -> PathBuf {
+        let folder = root().join("tests/oracle/receipts");
+        folder.join(self.name).with_extension("json")
+    }
+    /// Is this what Windows did with the program that we keep, and with these words? Whoever changes a program has to have it
+    /// recorded again.
+    pub fn check(&self, receipt: &OracleReceipt) -> Result<(), String> {
+        let file = self.kept.file;
+        let ran = &receipt.metadata;
+        if ran.binary_hash_sha256 != compute_sha256(&self.kept.read())
+            && !wrong!(ARecordOfAnotherBuild)
+        {
+            return Err(format!("{}: Windows ran another {file}", self.name));
+        }
+        let source = self.kept.source();
+        let source = fs::read(&source).map_err(|why| format!("no {}: {why}", source.display()))?;
+        if ran.source_hash_sha256 != Some(compute_sha256(&source)) {
+            return Err(format!("{}: {file} had another source", self.name));
+        }
+        let told: Vec<_> = [file]
+            .into_iter()
+            .chain(self.words.iter().copied())
+            .collect();
+        if receipt.execution.command != told {
+            let did = &receipt.execution.command;
+            return Err(format!(
+                "{}: it ran as {did:?}, and not as {told:?}",
+                self.name
+            ));
+        }
+        Ok(())
+    }
+}
 
 const TARGET: &str = "x86_64-pc-windows-msvc";
 
@@ -126,11 +258,13 @@ impl Kept {
             // A list of names for a debugger has the folder in it where this was built, and the program has a hash of
             // that list.
             "-Clink-arg=/debug:none",
-            // Otherwise the linker writes the time into the file, and no two builds are the same.
-            "-Clink-arg=/Brepro",
             "-Clink-arg=/nodefaultlib",
             "-Clink-arg=/subsystem:console",
         ];
+        // Otherwise the linker writes the time into the file, and no two builds are the same.
+        if !wrong!(TheClockIsInTheFile) {
+            flags.push("-Clink-arg=/Brepro")
+        }
         flags.push(match self.kind {
             Kind::Program => "-Clink-arg=/entry:mainCRTStartup",
             Kind::Library => "-Clink-arg=/entry:DllMain",

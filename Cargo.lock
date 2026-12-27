@@ -202,6 +202,7 @@ name = "carrick-conformance-nt"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "carrick-nt-user",
  "carrick-pe-loader",
  "carrick-wire",
  "clap",

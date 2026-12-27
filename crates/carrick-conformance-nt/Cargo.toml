@@ -6,6 +6,7 @@ description = "Differential black-box oracle harness and receipt verification fo
 
 [dependencies]
 base64 = "0.22"
+carrick-nt-user = { workspace = true }
 carrick-pe-loader = { path = "../carrick-pe-loader" }
 carrick-wire = { workspace = true }
 clap = { version = "4.4", features = ["derive"] }

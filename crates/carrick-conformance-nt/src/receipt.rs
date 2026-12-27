@@ -7,6 +7,7 @@ use base64::prelude::*;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fs;
+use std::num::NonZeroUsize;
 use std::path::Path;
 
 pub const ORACLE_RECEIPT_SCHEMA_V1: &str = "https://carrick.dev/schemas/oracle-receipt-v1.json";
@@ -32,6 +33,9 @@ pub struct ReceiptMetadata {
     pub source_hash_sha256: Option<String>,
     pub binary_hash_sha256: String,
     pub captured_at_utc: String,
+    /// How often it ran, and said the same every time. The first recordings don't say it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runs: Option<NonZeroUsize>,
 }
 
 /// Environmental details of the Windows oracle host and container runtime.
@@ -89,6 +93,7 @@ impl OracleReceipt {
                 source_hash_sha256,
                 binary_hash_sha256,
                 captured_at_utc: captured_at_utc.into(),
+                runs: None,
             },
             execution: ReceiptExecution {
                 command,
