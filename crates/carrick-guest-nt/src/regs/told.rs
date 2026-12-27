@@ -11,7 +11,7 @@ use carrick_nt_abi::exception::{
     Context, ExceptionRecord, Float, MachineFrame, Registers, Rest, Told, UpperHalves,
 };
 use carrick_wire::{
-    bytes_of, laid_out, low_half, must, received, wrong,
+    Record, bytes_of, laid_out, low_half, must, received, wrong,
     x86::{MxcsrBits, StReg, XSave},
 };
 use core::mem::offset_of;
@@ -29,72 +29,69 @@ const X87: u64 = 1;
 const SSE: u64 = 1 << 1;
 const AVX: u64 = 1 << 2;
 
-/// Everything that isn't in [`Regs`].
-struct Vectors {
-    float: Float,
-    upper: UpperHalves,
-}
-impl Vectors {
-    /// `XSAVE` says which parts have anything in them. The others are as after a reset.
-    fn of(from: &XSave) -> Vectors {
-        let fresh = XSave::default();
-        let has = |part: u64| from.xstate_bv & part != 0;
-        let x87 = if has(X87) { from } else { &fresh };
-        let sse = if has(SSE) { from } else { &fresh };
-        let avx = if has(AVX) { from } else { &fresh };
-        Vectors {
-            float: Float {
-                fcw: x87.fcw,
-                fsw: x87.fsw,
-                ftw: x87.ftw,
-                unused: 0,
-                fop: x87.fop,
-                fip: x87.fip,
-                fdp: x87.fdp,
-                mxcsr: from.mxcsr,
-                mxcsr_mask: MxcsrBits::of(from).get(),
-                st: x87.st,
-                xmm: sse.xmm,
-                rest: [0; 12],
-            },
-            upper: UpperHalves(avx.ymm_hi),
-        }
+/// x87 and SSE as they are after a reset.
+const FRESH: Float = Float {
+    fcw: 0x037f,
+    fsw: 0,
+    ftw: 0,
+    unused: 0,
+    fop: 0,
+    fip: 0,
+    fdp: 0,
+    mxcsr: 0,
+    mxcsr_mask: 0,
+    st: [StReg {
+        mantissa: 0,
+        exponent_sign: 0,
+        reserved: [0; 6],
+    }; 8],
+    xmm: [[0; 2]; 16],
+    rest: [0; 12],
+};
+/// `XSAVE` says which parts have anything in them. The others are as after a reset, and `to` is that already.
+fn take_float(from: &XSave, to: &mut Float) {
+    to.mxcsr = from.mxcsr;
+    to.mxcsr_mask = MxcsrBits::of(from).get();
+    if from.xstate_bv & X87 != 0 {
+        to.fcw = from.fcw;
+        to.fsw = from.fsw;
+        to.ftw = from.ftw;
+        to.fop = from.fop;
+        to.fip = from.fip;
+        to.fdp = from.fdp;
+        to.st = from.st
     }
-    /// Any value may be in them. [`Extra::set_vectors_with`] leaves out what the CPU would refuse.
-    fn go_to(&self, to: &mut XSave) {
-        let Vectors {
-            float,
-            upper: UpperHalves(upper),
-        } = self;
-        to.fcw = float.fcw;
-        to.fsw = float.fsw;
-        to.ftw = float.ftw;
-        to.fop = float.fop;
-        to.fip = float.fip;
-        to.fdp = float.fdp;
-        to.mxcsr = float.mxcsr;
-        // What is behind the 80 bits of a register is nobody's.
-        to.st = float.st.map(|its| StReg {
-            reserved: [0; 6],
-            ..its
-        });
-        to.xmm = float.xmm;
-        if !wrong!(UpperHalvesAreForgotten) {
-            to.ymm_hi = *upper
-        }
-        to.xstate_bv = X87 | SSE | AVX
+    if from.xstate_bv & SSE != 0 {
+        to.xmm = from.xmm
     }
 }
-fn registers(regs: &Regs, extra: &Extra) -> Registers {
+/// The other way. Any value may be in them: [`Extra::set_vectors_with`] leaves out what the CPU would refuse.
+fn give(float: &Float, upper: &UpperHalves, to: &mut XSave) {
+    to.fcw = float.fcw;
+    to.fsw = float.fsw;
+    to.ftw = float.ftw;
+    to.fop = float.fop;
+    to.fip = float.fip;
+    to.fdp = float.fdp;
+    to.mxcsr = float.mxcsr;
+    to.st = float.st;
+    to.xmm = float.xmm;
+    if !wrong!(UpperHalvesAreForgotten) {
+        to.ymm_hi = upper.0
+    }
+    to.xstate_bv = X87 | SSE | AVX
+}
+/// `put_registers` knows the rest.
+fn registers(regs: &Regs) -> Registers {
     Registers {
         home: [0; 6],
         parts: Registers::ALL_PARTS,
-        mxcsr: extra.vectors().mxcsr,
+        mxcsr: 0,
         cs: Registers::CODE_SEGMENT,
-        ds: extra.ds,
-        es: extra.es,
-        fs: extra.fs,
-        gs: extra.gs,
+        ds: 0,
+        es: 0,
+        fs: 0,
+        gs: 0,
         ss: Registers::STACK_SEGMENT,
         eflags: low_half(regs.rflags),
         debug: [0; 6],
@@ -150,12 +147,12 @@ fn below(sp: u64) -> Option<(UserVa, UserRange)> {
 
 /// Nowhere in the program's half.
 const NOWHERE: AccessError = AccessError::Fault { done: 0 };
-/// `told` writes one of these after the other.
+/// `write` puts one of these behind the other.
 const _: () = {
-    laid_out(offset_of!(Told, unused) == size_of::<ExceptionRecord>());
-    laid_out(offset_of!(Told, upper) == offset_of!(Told, unused) + size_of::<u64>());
-    laid_out(offset_of!(Told, context) == offset_of!(Told, upper) + size_of::<UpperHalves>());
-    laid_out(offset_of!(Told, interrupted) == offset_of!(Told, context) + size_of::<Context>());
+    laid_out(size_of::<ExceptionRecord>() == 152 && offset_of!(Told, unused) == 152);
+    laid_out(size_of::<UpperHalves>() == 256 && offset_of!(Told, upper) == 160);
+    laid_out(size_of::<Context>() == 1232 && offset_of!(Told, context) == 416);
+    laid_out(offset_of!(Told, interrupted) == 1648);
 };
 const NOTHING: Rest = Rest {
     vectors: [[0; 2]; 26],
@@ -192,7 +189,7 @@ where
     };
     Ok(())
 }
-#[inline(never)]
+/// From the lowest address up. Each piece has a function of its own, so that they never lie on the kernel's stack together.
 fn write<S: Sys>(
     cx: &mut Cx<'_, S>,
     what: &Exception,
@@ -202,10 +199,11 @@ fn write<S: Sys>(
 where
     S::A: Arch<Regs = Regs, Extra = Extra>,
 {
-    let mut its = None;
-    cx.extra(|extra| its = Some((registers(was, extra), Vectors::of(extra.vectors()))));
-    let (registers, Vectors { float, upper }) = must(its, "`extra` calls it once");
-    let record = what.record(was.rip);
+    let rest = put_record(cx, what, was, place)?;
+    let rest = put_upper(cx, rest)?;
+    let rest = put_registers(cx, was, rest)?;
+    let rest = put_float(cx, rest)?;
+    let rest = put(cx, rest, &NOTHING)?;
     let interrupted = MachineFrame {
         rip: was.rip,
         cs: Registers::CODE_SEGMENT.into(),
@@ -213,19 +211,68 @@ where
         rsp: was.rsp,
         ss: Registers::STACK_SEGMENT.into(),
     };
-    let mut to = Transfer::new(&cx.space, place);
-    for piece in [
-        bytes_of(&record),
-        bytes_of(&0u64),
-        bytes_of(&upper),
-        bytes_of(&registers),
-        bytes_of(&float),
-        bytes_of(&NOTHING),
-        bytes_of(&interrupted),
-    ] {
-        to.put_bytes(&mut cx.at, &cx.me, piece)?
-    }
+    put(cx, rest, &interrupted)?;
     Ok(())
+}
+/// Says what of the range is left.
+fn put<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    to: UserRange,
+    piece: &impl Record,
+) -> Result<UserRange, AccessError> {
+    let piece = bytes_of(piece);
+    let (its, rest) = must(to.split_at(piece.len()), "it's a part of `Told`");
+    Transfer::new(&cx.space, its).put_bytes(&mut cx.at, &cx.me, piece)?;
+    Ok(rest)
+}
+#[inline(never)]
+fn put_record<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    what: &Exception,
+    was: &Regs,
+    to: UserRange,
+) -> Result<UserRange, AccessError> {
+    let rest = put(cx, to, &what.record(was.rip))?;
+    put(cx, rest, &0u64)
+}
+#[inline(never)]
+fn put_upper<S: Sys>(cx: &mut Cx<'_, S>, to: UserRange) -> Result<UserRange, AccessError>
+where
+    S::A: Arch<Regs = Regs, Extra = Extra>,
+{
+    let mut upper = UpperHalves([[0; 2]; 16]);
+    cx.extra(|extra| {
+        let from = extra.vectors();
+        if from.xstate_bv & AVX != 0 {
+            upper.0 = from.ymm_hi
+        }
+    });
+    put(cx, to, &upper)
+}
+#[inline(never)]
+fn put_registers<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    was: &Regs,
+    to: UserRange,
+) -> Result<UserRange, AccessError>
+where
+    S::A: Arch<Regs = Regs, Extra = Extra>,
+{
+    let mut its = registers(was);
+    cx.extra(|extra| {
+        its.mxcsr = extra.vectors().mxcsr;
+        (its.ds, its.es, its.fs, its.gs) = (extra.ds, extra.es, extra.fs, extra.gs)
+    });
+    put(cx, to, &its)
+}
+#[inline(never)]
+fn put_float<S: Sys>(cx: &mut Cx<'_, S>, to: UserRange) -> Result<UserRange, AccessError>
+where
+    S::A: Arch<Regs = Regs, Extra = Extra>,
+{
+    let mut float = FRESH;
+    cx.extra(|extra| take_float(extra.vectors(), &mut float));
+    put(cx, to, &float)
 }
 
 /// The thread has the registers that the program has written there. Until all of it is here, nothing has changed.
@@ -241,13 +288,44 @@ where
 {
     let context = range(context, size_of::<Context>()).ok_or(NOWHERE)?;
     let upper = range(upper, size_of::<UpperHalves>()).ok_or(NOWHERE)?;
-    let mut from = Transfer::new(&cx.space, context);
-    let registers: Registers = received(|to| from.get(&mut cx.at, &cx.me, to))?;
-    let float = received(|to| from.get(&mut cx.at, &cx.me, to))?;
-    let mut from = Transfer::new(&cx.space, upper);
-    let upper = received(|to| from.get(&mut cx.at, &cx.me, to))?;
-    let vectors = Vectors { float, upper };
-    cx.extra(|extra| extra.set_vectors_with(|all| vectors.go_to(all)));
-    *cx.regs() = regs(&registers);
+    let float = context.split_at(size_of::<Registers>()).ok_or(NOWHERE)?.1;
+    let next = get_registers(cx, context)?;
+    vectors_go_on(cx, float, upper)?;
+    *cx.regs() = next;
+    Ok(())
+}
+#[inline(never)]
+fn get<S: Sys, T: Record>(cx: &mut Cx<'_, S>, from: UserRange) -> Result<T, AccessError> {
+    let mut from = Transfer::new(&cx.space, from);
+    received(|to| from.get(&mut cx.at, &cx.me, to))
+}
+/// For a large one: whoever has two of them has no room for what `get` returns.
+#[inline(never)]
+fn get_into<S: Sys, T: Record>(
+    cx: &mut Cx<'_, S>,
+    from: UserRange,
+    to: &mut T,
+) -> Result<(), AccessError> {
+    *to = get(cx, from)?;
+    Ok(())
+}
+#[inline(never)]
+fn get_registers<S: Sys>(cx: &mut Cx<'_, S>, from: UserRange) -> Result<Regs, AccessError> {
+    let its: Registers = get(cx, from)?;
+    Ok(regs(&its))
+}
+#[inline(never)]
+fn vectors_go_on<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    float: UserRange,
+    upper: UserRange,
+) -> Result<(), AccessError>
+where
+    S::A: Arch<Regs = Regs, Extra = Extra>,
+{
+    let (mut its, mut its_upper) = (FRESH, UpperHalves([[0; 2]; 16]));
+    get_into(cx, float, &mut its)?;
+    get_into(cx, upper, &mut its_upper)?;
+    cx.extra(|extra| extra.set_vectors_with(|all| give(&its, &its_upper, all)));
     Ok(())
 }
