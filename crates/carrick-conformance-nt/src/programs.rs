@@ -101,6 +101,12 @@ pub const IMAGE_RULES: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/image_rules",
     kind: Kind::Program,
 };
+/// A closer look at two of these files. It tells of times and of a race, so it's no recording.
+pub const IMAGE_ENDS: Kept = Kept {
+    file: "image_ends.exe",
+    package: "crates/carrick-conformance-nt/fixtures/image_ends",
+    kind: Kind::Program,
+};
 /// Reserving, committing, guard pages, views of a section, and the page with the clock.
 pub const MEMORY_RULES: Kept = Kept {
     file: "memory_rules.exe",
@@ -159,7 +165,7 @@ pub const KERNEL32: Kept = Kept {
     package: "crates/carrick-kernel32",
     kind: Kind::Library,
 };
-pub const ALL: [Kept; 23] = [
+pub const ALL: [Kept; 24] = [
     HELLO_CONSOLE,
     ECHO_CMDLINE_ENV,
     START_STATE,
@@ -173,6 +179,7 @@ pub const ALL: [Kept; 23] = [
     EXCEPTIONS_STACK,
     HANDLER_RULES,
     IMAGE_RULES,
+    IMAGE_ENDS,
     MEMORY_RULES,
     WAITS_MANY,
     THREAD_CONTROL,

@@ -100,7 +100,7 @@ capture echo_cmdline_env --app-args "arg1 arg2" --env CARRICK_TEST=differential_
 | `exceptions` | what a program hears of its own faults: the record, the registers, and who is asked in which order. With a word it ends in that way, and the exit code is the answer |
 | `exceptions_stack` | what happens if a program writes far down its stack, or uses all of it. With `overflow` it ends there |
 | `handler_rules` | the edges of handling an exception: a list of handlers that changes while it is asked, an exception that can't go on, answers that no handler may give, a stack pointer that is unusual, and which registers count when the program goes on |
-| `image_rules` | what Windows takes for a good program file: relocations at unusual places, tables that end with their section, and sizes that aren't right. It makes small files, loads each as a library and starts it as a program. With the word `watch` it isn\'t for a recording: it starts one of the files again and again, and says how each of them ends |
+| `image_rules` | what Windows takes for a good program file: relocations at unusual places, tables that end with their section, and sizes that aren't right. It makes small files, loads each as a library and starts it as a program. |
 | `memory_rules` | where a reservation lies, what each call refuses, guard pages, views of a section, and the page with the clock |
 | `waits_many` | waiting for any or all of several objects: which index, what is taken, and mutexes whose owner has ended |
 | `thread_control` | suspending a thread, its registers, asynchronous procedure calls, and ending it |
@@ -109,6 +109,7 @@ capture echo_cmdline_env --app-args "arg1 arg2" --env CARRICK_TEST=differential_
 | `handler_edges` | the settings with which a handler begins, a handler that fails or raises an exception itself, and a program that goes on, or lands, where it can't. With a word it ends in that way |
 | `completion_port` | a completion port without a file: the order of its packets, several at once, a time limit, and what each mistake is called |
 | `completion_port_threads` | the same with several threads: who wakes, and what a thread hears whose port is closed |
+| `image_ends` | **no recording, a person runs it once and reads it.** It starts a file whose last list has no end before the image's end, again and again, and says how each of them ends. Without a word that's the import directory, and with the word `names` a list of names. It takes up to twenty minutes |
 
 Our own libraries can't run these yet, from `exceptions` on.
 

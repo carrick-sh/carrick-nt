@@ -18,8 +18,7 @@
 //! whether that is right: the recording from Windows is the answer.
 //!
 //! One file, as a program, isn't recorded: Windows doesn't always end it in the same
-//! way. With the word `watch` this program starts only that one, and `watch.rs` says
-//! what it looks at.
+//! way. `image_ends.exe` takes a closer look at it.
 
 #![no_std]
 #![no_main]
@@ -81,8 +80,6 @@ macro_rules! say {
         );
     }};
 }
-
-mod watch;
 
 // The compiler may call these two, and there is no library that has them.
 #[no_mangle]
@@ -244,22 +241,6 @@ unsafe fn loads(number: usize) -> ! {
     FreeLibrary(library);
     ExitProcess(seen.exit_code())
 }
-/// Whether the program was started with the word `watch`.
-unsafe fn watches() -> bool {
-    let mut at = GetCommandLineW();
-    let mut len = 0;
-    while *at.add(len) != 0 {
-        len += 1;
-    }
-    let word = " watch";
-    if len < word.len() {
-        return false;
-    }
-    at = at.add(len - word.len());
-    word.encode_utf16()
-        .enumerate()
-        .all(|(index, unit)| *at.add(index) == unit)
-}
 /// The number behind the program's name, if there is one.
 unsafe fn told() -> Option<usize> {
     let mut at = GetCommandLineW();
@@ -354,10 +335,6 @@ pub extern "C" fn mainCRTStartup() -> ! {
         SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
         if let Some(number) = told() {
             loads(number);
-        }
-        if watches() {
-            watch::watch();
-            ExitProcess(0);
         }
         for (number, (question, name)) in images::ALL.into_iter().enumerate() {
             say!("{}", name);
