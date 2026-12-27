@@ -443,6 +443,7 @@ dependencies = [
  "carrick-ladder",
  "carrick-nt",
  "carrick-nt-payload",
+ "carrick-pe-loader",
 ]
 
 [[package]]

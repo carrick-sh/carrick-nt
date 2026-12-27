@@ -46,31 +46,24 @@ impl VirtualAddress {
     /// Adds a signed delta to this address.
     #[inline]
     pub fn offset(self, delta: i64) -> Option<Self> {
-        if delta >= 0 {
-            self.0.checked_add(delta as u64).map(Self)
-        } else {
-            let abs = delta.unsigned_abs();
-            self.0.checked_sub(abs).map(Self)
-        }
+        self.0.checked_add_signed(delta).map(Self)
     }
 
     /// Aligns this address up to the specified power-of-two alignment.
     #[inline]
     pub fn align_up(self, alignment: u64) -> Self {
-        if alignment == 0 {
+        let Some(mask) = alignment.checked_sub(1) else {
             return self;
-        }
-        let mask = alignment - 1;
+        };
         Self((self.0.saturating_add(mask)) & !mask)
     }
 
     /// Checks if this address is aligned to the specified power-of-two alignment.
     #[inline]
     pub fn is_aligned(self, alignment: u64) -> bool {
-        if alignment == 0 {
-            return true;
-        }
-        (self.0 & (alignment - 1)) == 0
+        alignment
+            .checked_sub(1)
+            .is_none_or(|mask| (self.0 & mask) == 0)
     }
 }
 
@@ -123,7 +116,7 @@ impl VirtualRange {
     /// Returns the length in bytes of the virtual range.
     #[inline]
     pub fn len(&self) -> u64 {
-        self.end.as_u64() - self.start.as_u64()
+        self.end.as_u64().saturating_sub(self.start.as_u64())
     }
 
     /// Returns true if the range length is 0.
@@ -163,13 +156,9 @@ impl FileRange {
 
     /// Reads this file range as a byte slice from file data.
     pub fn as_slice<'a>(&self, bytes: &'a [u8]) -> Option<&'a [u8]> {
-        let start = self.offset as usize;
-        let end = start.checked_add(self.size as usize)?;
-        if end <= bytes.len() {
-            Some(&bytes[start..end])
-        } else {
-            None
-        }
+        let start = usize::try_from(self.offset).ok()?;
+        let end = start.checked_add(usize::try_from(self.size).ok()?)?;
+        bytes.get(start..end)
     }
 }
 
@@ -321,66 +310,56 @@ impl MappingPlan {
         file_bytes: &[u8],
         target: &mut [u8],
     ) -> Result<(), MappingError> {
-        let req_len = self.total_virtual_size as usize;
-        if target.len() < req_len {
-            return Err(MappingError::BufferTooSmall {
-                required: req_len,
-                actual: target.len(),
-            });
-        }
+        let target_len = target.len();
+        let too_small = |required| MappingError::BufferTooSmall {
+            required,
+            actual: target_len,
+        };
+        let req_len = usize::try_from(self.total_virtual_size).unwrap_or(usize::MAX);
 
         // Initialize target with zeros
-        target[..req_len].fill(0);
+        target.get_mut(..req_len).ok_or(too_small(req_len))?.fill(0);
 
         // Copy regions
         for region in &self.regions {
-            let reg_offset =
-                (region.virtual_range.start.as_u64() - self.image_base.as_u64()) as usize;
+            let out_of_bounds = || MappingError::RegionOutOfBounds {
+                name: region.name.clone(),
+                va: region.virtual_range.start.as_u64(),
+                size: region.virtual_range.len(),
+            };
             if let Some(file_range) = region.file_range {
                 if file_range.size > 0 {
                     let src = file_range.as_slice(file_bytes).ok_or_else(|| {
                         MappingError::RawDataExceedsFile {
                             name: region.name.clone(),
-                            offset: file_range.offset as u32,
-                            size: file_range.size as u32,
+                            offset: file_range.offset,
+                            size: file_range.size,
                             file_len: file_bytes.len(),
                         }
                     })?;
-                    let copy_len = src.len();
-                    let dst_end = reg_offset.checked_add(copy_len).ok_or_else(|| {
-                        MappingError::RegionOutOfBounds {
-                            name: region.name.clone(),
-                            va: region.virtual_range.start.as_u64(),
-                            size: region.virtual_range.len(),
-                        }
-                    })?;
-                    if dst_end > target.len() {
-                        return Err(MappingError::BufferTooSmall {
-                            required: dst_end,
-                            actual: target.len(),
-                        });
-                    }
-                    target[reg_offset..dst_end].copy_from_slice(src);
+                    // What a section has in the file beyond its own pages belongs to nobody.
+                    let len = usize::try_from(region.virtual_range.len()).unwrap_or(usize::MAX);
+                    let src = src.get(..len).unwrap_or(src);
+                    let start = region.virtual_range.start.as_u64();
+                    let to = start
+                        .checked_sub(self.image_base.as_u64())
+                        .and_then(|at| usize::try_from(at).ok())
+                        .and_then(|at| target.get_mut(at..)?.get_mut(..src.len()))
+                        .ok_or_else(out_of_bounds)?;
+                    to.copy_from_slice(src);
                 }
             }
         }
 
         // Apply base relocations
-        let target_len = target.len();
         for reloc in &self.relocations {
             let offset = reloc.target_rva as usize;
             let dst = target
                 .get_mut(offset..)
-                .ok_or(MappingError::BufferTooSmall {
-                    required: offset.saturating_add(size_of::<u64>()),
-                    actual: target_len,
-                })?;
+                .ok_or(too_small(offset.saturating_add(size_of::<u64>())))?;
             Writer::new(dst)
                 .put(&reloc.relocated_value)
-                .ok_or(MappingError::BufferTooSmall {
-                    required: offset.saturating_add(size_of::<u64>()),
-                    actual: target_len,
-                })?;
+                .ok_or(too_small(offset.saturating_add(size_of::<u64>())))?;
         }
 
         // Write resolved IAT bindings
@@ -388,17 +367,11 @@ impl MappingPlan {
             let offset = import.iat_rva as usize;
             let dst = target
                 .get_mut(offset..)
-                .ok_or(MappingError::BufferTooSmall {
-                    required: offset.saturating_add(size_of::<u64>()),
-                    actual: target_len,
-                })?;
+                .ok_or(too_small(offset.saturating_add(size_of::<u64>())))?;
             let resolved = import.resolved_va.as_u64();
             Writer::new(dst)
                 .put(&resolved)
-                .ok_or(MappingError::BufferTooSmall {
-                    required: offset.saturating_add(size_of::<u64>()),
-                    actual: target_len,
-                })?;
+                .ok_or(too_small(offset.saturating_add(size_of::<u64>())))?;
         }
 
         Ok(())

@@ -9,7 +9,7 @@ use crate::plan::{ImportBinding, VirtualAddress};
 use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::vec::Vec;
-use carrick_wire::{laid_out, record, Cursor};
+use carrick_wire::{laid_out, record, wrong, Cursor};
 use core::fmt;
 
 record! {
@@ -237,8 +237,9 @@ fn read_bounded_name(
     let Some(remaining) = file_bytes.get(offset..) else {
         return Err(on_invalid());
     };
-    let scan_len = remaining.len().min(MAX_IMPORT_NAME_LEN.saturating_add(1));
-    let Some(nul_pos) = remaining[..scan_len].iter().position(|&b| b == 0) else {
+    let longest = remaining.len().min(MAX_IMPORT_NAME_LEN.saturating_add(1));
+    let text = remaining.get(..longest).unwrap_or(remaining);
+    let Some(text) = Cursor::new(text).text() else {
         if remaining.len() > MAX_IMPORT_NAME_LEN {
             return Err(ImportError::NameTooLong {
                 offset,
@@ -247,7 +248,17 @@ fn read_bounded_name(
         }
         return Err(on_invalid());
     };
-    core::str::from_utf8(&remaining[..nul_pos]).map_err(|_| on_invalid())
+    text.to_str().map_err(|_| on_invalid())
+}
+
+/// The next function in a list that begins at `rva`, or `None` at the zero that ends it.
+fn next_thunk(list: &mut Cursor<'_>, rva: u32) -> Result<Option<u64>, ImportError> {
+    match list.take::<u64>() {
+        Some(0) => Ok(None),
+        None if wrong!(AnImportWithoutAnEnd) => Ok(None),
+        None => Err(ImportError::NoEnd { rva }),
+        more => Ok(more),
+    }
 }
 
 /// Visits standard imports in `.idata` as they are read, with a limit on name length and count.
@@ -351,12 +362,8 @@ where
             .ok_or(ImportError::UnmappedThunkRva(thunk_rva))?;
         let mut entry_index = 0u32;
 
-        while let Some(thunk_entry) = thunk_cursor.take::<u64>() {
-            if thunk_entry == 0 {
-                break;
-            }
-
-            import_count += 1;
+        while let Some(thunk_entry) = next_thunk(&mut thunk_cursor, thunk_rva)? {
+            import_count = import_count.saturating_add(1);
             if import_count > MAX_IMPORTS {
                 return Err(ImportError::TooManyImports { limit: MAX_IMPORTS });
             }
@@ -385,7 +392,7 @@ where
                     .take()
                     .ok_or(ImportError::UnmappedImportByNameRva(ibn_rva))?;
 
-                let sym_name = read_bounded_name(file_bytes, ibn_offset + 2, || {
+                let sym_name = read_bounded_name(file_bytes, ibn_offset.saturating_add(2), || {
                     ImportError::UnmappedImportByNameRva(ibn_rva)
                 })?;
                 (ImportSymbolRef::Named(sym_name), Some(parsed_hint))
@@ -401,10 +408,10 @@ where
 
             on_import(dll_name, symbol, hint, iat_rva)?;
 
-            entry_index += 1;
+            entry_index = entry_index.saturating_add(1);
         }
 
-        desc_offset += size_of::<RawImportDescriptor>();
+        desc_offset = desc_offset.saturating_add(size_of::<RawImportDescriptor>());
     }
 
     Ok(())
@@ -525,11 +532,7 @@ pub fn parse_delay_import_directory(
                 .ok_or(ImportError::UnmappedThunkRva(thunk_rva))?;
             let mut entry_index = 0u32;
 
-            while let Some(thunk_entry) = thunk_cursor.take::<u64>() {
-                if thunk_entry == 0 {
-                    break;
-                }
-
+            while let Some(thunk_entry) = next_thunk(&mut thunk_cursor, thunk_rva)? {
                 if imports.len() >= MAX_IMPORTS {
                     return Err(ImportError::TooManyImports { limit: MAX_IMPORTS });
                 }
@@ -554,7 +557,7 @@ pub fn parse_delay_import_directory(
                         .take()
                         .ok_or(ImportError::UnmappedImportByNameRva(ibn_rva))?;
 
-                    let sym_name = read_bounded_name(file_bytes, ibn_offset + 2, || {
+                    let sym_name = read_bounded_name(file_bytes, ibn_offset.saturating_add(2), || {
                         ImportError::UnmappedImportByNameRva(ibn_rva)
                     })?;
                     (
@@ -577,7 +580,7 @@ pub fn parse_delay_import_directory(
                     iat_rva,
                 });
 
-                entry_index += 1;
+                entry_index = entry_index.saturating_add(1);
             }
         }
     }

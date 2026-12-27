@@ -52,7 +52,7 @@ impl<P: ExportProvider> PeLoader<P> {
             .unwrap_or_else(|| VirtualAddress::new(headers.optional.image_base));
 
         // 1. Plan memory regions
-        let mut regions = Vec::with_capacity(1 + headers.sections.len());
+        let mut regions = Vec::with_capacity(headers.sections.len().saturating_add(1));
 
         // Headers region: mapped at actual_base, read-only
         let headers_size = headers.optional.size_of_headers as u64;
