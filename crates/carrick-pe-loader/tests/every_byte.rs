@@ -6,8 +6,8 @@ mod common;
 mod made;
 
 use carrick_pe_loader::{
-    parse_all_imports, parse_export_directory, ExportError, ImportError, PeError, PeHeaders,
-    PeLoader, StubExportProvider, VirtualAddress,
+    parse_all_imports, parse_export_directory, ExportError, ImportError, MappingPlan, PeError,
+    PeHeaders, PeLoader, StubExportProvider, VirtualAddress,
 };
 use std::{
     alloc::{GlobalAlloc, Layout, System},
@@ -66,17 +66,18 @@ fn loader() -> PeLoader {
 }
 /// All that the reader can be asked about a file.
 fn read(file: &[u8]) {
-    let _answer = loader().load(file).map(|plan| {
-        // Whoever makes room for a program looks first how much that is.
-        if plan.total_virtual_size <= ROOM as u64 {
-            ROOMS.with_borrow_mut(|room| {
-                let _answer = plan.apply_to_buffer(file, room);
-            })
-        }
-    });
     // A library lies somewhere else than it wants to.
     let elsewhere = loader().with_base(VirtualAddress::new(0x7ffd_0000_0000));
-    let _answer = elsewhere.load(file);
+    for loader in [loader(), elsewhere] {
+        let _answer = loader.load(file).map(|plan| {
+            // Whoever makes room for a program looks first how much that is.
+            if plan.total_virtual_size <= ROOM as u64 {
+                ROOMS.with_borrow_mut(|room| {
+                    let _answer = plan.apply_to_buffer(file, room);
+                })
+            }
+        });
+    }
     if let Ok(heads) = PeHeaders::parse(file) {
         let _answer = parse_export_directory(&heads, file);
         let _answer = parse_all_imports(&heads, file);
@@ -172,10 +173,15 @@ fn no_trouble(found: &[String]) {
 #[test]
 fn the_files_have_all_that_can_be_read() {
     let hello = common::kept("hello_console.exe");
-    let plan = |file: Vec<u8>| loader().load(&file).expect("it's a good file");
-    assert_eq!(plan(made::with_relocations(&hello)).relocations.len(), 2);
-    assert_eq!(plan(made::with_delayed(&hello)).delay_imports.len(), 1);
-    let its = plan(made::with_tls(&hello)).tls.expect("its data");
+    fn plan(file: &[u8]) -> MappingPlan<'_> {
+        loader().load(file).expect("it's a good file")
+    }
+    let its = made::with_relocations(&hello);
+    assert_eq!(plan(&its).relocations.iter().count(), 2);
+    let its = made::with_delayed(&hello);
+    assert_eq!(plan(&its).delay_imports.len(), 1);
+    let its = made::with_tls(&hello);
+    let its = plan(&its).tls.expect("its data");
     assert_eq!(its.callbacks.len(), 2);
 }
 /// Each bit alone, and the values at the ends. That finds a check that is missing: too large, too small, zero, or with another sign.
@@ -193,6 +199,47 @@ fn each_byte_of_every_file_may_be_wrong() {
     no_trouble(&found);
 }
 
+/// The table is read where it lies, once to check it and once to use it. So its length costs no memory.
+#[test]
+fn relocations_need_no_memory() {
+    let hello = common::kept("hello_console.exe");
+    let asked = |times| {
+        let file = made::with_one_place(&hello, times);
+        most_during(|| {
+            let plan = loader().load(&file).expect("a good program");
+            assert_eq!(plan.relocations.iter().count(), times);
+        })
+    };
+    assert_eq!(
+        asked(2),
+        asked(100_000),
+        "a long table asks for more memory"
+    );
+}
+/// The specification says that the distance is added to what is at the place, and so it's added as often as the table says.
+#[test]
+fn each_relocation_adds_the_distance() {
+    let hello = common::kept("hello_console.exe");
+    let word = |times, elsewhere: u64| {
+        let file = made::with_one_place(&hello, times);
+        let wanted = PeHeaders::parse(&file)
+            .expect("good heads")
+            .optional
+            .image_base;
+        let place = VirtualAddress::new(wanted + elsewhere);
+        let plan = loader()
+            .with_base(place)
+            .load(&file)
+            .expect("a good program");
+        let mut memory = vec![0; plan.total_virtual_size as usize];
+        plan.apply_to_buffer(&file, &mut memory).expect("it fits");
+        let its = memory[0x1000..].first_chunk().expect("eight bytes");
+        u64::from_le_bytes(*its)
+    };
+    let was = word(1, 0);
+    assert_eq!(word(1, 0x10000), was.wrapping_add(0x10000));
+    assert_eq!(word(3, 0x10000), was.wrapping_add(0x30000));
+}
 /// A thousand functions, and the name of each is the same text, which is nearly as long as the file.
 #[test]
 fn a_name_counts_as_often_as_it_is_used() {

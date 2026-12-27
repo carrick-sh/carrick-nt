@@ -6,7 +6,7 @@ mod made;
 
 use carrick_conformance_nt::programs::{ALL, HELLO_CONSOLE};
 use carrick_pe_loader::{
-    parse_all_imports, parse_export_directory, ExportTarget, PeHeaders, PeLoader, RelocationType,
+    parse_all_imports, parse_export_directory, ExportTarget, PeHeaders, PeLoader,
     StubExportProvider,
 };
 use std::{
@@ -75,7 +75,7 @@ fn we_say(name: &str, file: &[u8]) -> Vec<String> {
     let its = &heads.optional;
     let mut all = vec![
         format!("SectionCount: {}", heads.sections.len()),
-        format!("AddressOfEntryPoint: 0x{:X}", its.address_of_entry_point),
+        format!("AddressOfEntryPoint: 0x{:X}", its.address_of_entry_point.0),
         format!("ImageBase: 0x{:X}", its.image_base),
         format!("SizeOfImage: {}", its.size_of_image),
         "Subsystem: IMAGE_SUBSYSTEM_WINDOWS_CUI".to_owned(),
@@ -98,17 +98,17 @@ fn we_say(name: &str, file: &[u8]) -> Vec<String> {
             panic!("{name} is in another library")
         };
         all.push(format!(
-            "Ordinal: {}, Name: {name}, RVA: 0x{at:X}",
-            export.ordinal
+            "Ordinal: {}, Name: {name}, RVA: 0x{:X}",
+            export.ordinal, at.0
         ))
     }
     let loader = PeLoader::new(StubExportProvider::with_synthetic_fallback(1 << 32));
     let plan = loader
         .load(file)
         .unwrap_or_else(|why| panic!("{name}: {why}"));
-    for one in &plan.relocations {
-        assert_eq!(one.relocation_type, RelocationType::Dir64);
-        all.push(format!("Type: DIR64, Address: 0x{:X}", one.target_rva))
+    for place in plan.relocations.iter() {
+        let place = place.unwrap_or_else(|why| panic!("{name}: {why}"));
+        all.push(format!("Type: DIR64, Address: 0x{:X}", place.0))
     }
     if let Some(tls) = &plan.tls {
         let range = tls.raw_data_range;

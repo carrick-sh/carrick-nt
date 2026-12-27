@@ -111,7 +111,7 @@ fn test_guest_dlls_architecture_and_exports() {
             let ExportTarget::Rva(rva) = ntdll_exports.find_by_name(name).unwrap().target else {
                 panic!("Expected RVA target for {name}");
             };
-            ntdll_base.checked_add(rva as u64).unwrap()
+            ntdll_base.place(rva).unwrap()
         })
         .collect();
     for binding in &kernel32_bindings {
@@ -159,7 +159,7 @@ fn test_resolve_hello_console_against_guest_dlls() {
         .exports
         .iter()
         .filter_map(|e| match e.target {
-            ExportTarget::Rva(rva) => kernel32_base.checked_add(rva as u64),
+            ExportTarget::Rva(rva) => kernel32_base.place(rva),
             ExportTarget::Forwarder(_) => None,
         })
         .collect();
@@ -177,7 +177,7 @@ fn test_resolve_hello_console_against_guest_dlls() {
         .expect("apply_to_buffer failed for hello_console");
 
     for binding in &plan.import_bindings {
-        let off = binding.iat_rva as usize;
+        let off = binding.iat_rva.0 as usize;
         let written_va = u64::from_le_bytes(guest_mem[off..off + 8].try_into().unwrap());
         assert_eq!(written_va, binding.resolved_va.as_u64());
     }
@@ -220,7 +220,7 @@ fn test_resolve_echo_cmdline_env_against_guest_dlls() {
         .exports
         .iter()
         .filter_map(|e| match e.target {
-            ExportTarget::Rva(rva) => kernel32_base.checked_add(rva as u64),
+            ExportTarget::Rva(rva) => kernel32_base.place(rva),
             ExportTarget::Forwarder(_) => None,
         })
         .collect();
@@ -238,7 +238,7 @@ fn test_resolve_echo_cmdline_env_against_guest_dlls() {
         .expect("apply_to_buffer failed for echo_cmdline_env");
 
     for binding in &plan.import_bindings {
-        let off = binding.iat_rva as usize;
+        let off = binding.iat_rva.0 as usize;
         let written_va = u64::from_le_bytes(guest_mem[off..off + 8].try_into().unwrap());
         assert_eq!(written_va, binding.resolved_va.as_u64());
     }

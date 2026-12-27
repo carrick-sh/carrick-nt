@@ -2,7 +2,7 @@
 //!
 //! The data is a program's own, so whatever it says, there is an answer.
 use crate::{Register, Registers, Vector, VectorRegister};
-use carrick_nt_abi::{Image, Rva};
+use carrick_nt_abi::{Bytes, Image, Rva};
 use carrick_wire::{Cursor, laid_out, record, wrong};
 use core::fmt;
 
@@ -191,7 +191,7 @@ impl<'a> Module<'a> {
         let (here, there) = (self.first_part(from), self.first_part(there));
         here != there || there.is_some_and(|there| there.begins == to)
     }
-    fn at(&self, at: Rva) -> Result<Cursor<'a>, BadUnwind> {
+    fn at(&self, at: Rva) -> Result<Bytes<'a>, BadUnwind> {
         self.image.at(at).ok_or(BadUnwind::Data(at))
     }
 
@@ -315,7 +315,7 @@ struct Entry<'a> {
     at: Rva,
     head: Head,
     codes: Cursor<'a>,
-    behind: Cursor<'a>,
+    behind: Bytes<'a>,
     /// Where `behind` begins.
     behind_at: Rva,
 }
@@ -662,7 +662,8 @@ fn ends(mut code: Cursor<'_>, module: &Module<'_>, function: Function) -> Option
         wide @ 0x48..=0x4f => {
             let (what, how) = (code.take::<u8>()?, code.take::<u8>()?);
             let is_jump = what == 0xff && how & 0b0011_1000 == 0b0010_0000;
-            // Nobody has asked Windows about `r8` to `r15` yet, if the jump goes there itself.
+            // It was asked about memory at `rax` and `r10`. Nobody has asked yet about `r8` to `r15` if the jump goes there itself, nor about
+            // `ff 25`, `48 ff 25` and `48 ff 20`: a word further on in the code, without and with the prefix, and one at `rax` with it.
             is_jump && (how >> 6 == 0 || how >> 6 == 3 && wide == 0x48)
         }
         _ => false,

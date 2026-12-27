@@ -108,7 +108,7 @@ impl Program {
         let heads = PeHeaders::parse(&file).expect("good heads");
         let list = heads.data_directory(3).expect("a directory");
         let functions = Functions {
-            at: Rva(list.virtual_address),
+            at: list.virtual_address,
             len: list.size,
         };
         let base = CodeVa(heads.optional.image_base);
@@ -174,7 +174,9 @@ fn one_step_up_is_as_on_windows() {
     let program = Program::read();
     let receipt = root().join("tests/oracle/receipts/unwinding.json");
     let receipt = OracleReceipt::from_file(receipt).expect("what Windows did");
-    let recorded = receipt.execution.stdout_raw;
+    // The bytes, because the text beside them is only for people to read.
+    let recorded = receipt.decode_stdout().expect("its bytes");
+    let recorded = String::from_utf8(recorded).expect("the program prints a text");
     let recorded: Vec<_> = recorded
         .lines()
         .take_while(|line| *line != "raised, and frame 1 takes it")
