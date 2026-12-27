@@ -11,5 +11,7 @@ pub mod mistakes;
 mod registers;
 mod unwind;
 
+// An image, and a place in it, as the reader of program files has them.
+pub use carrick_nt_abi::{Image, Rva};
 pub use registers::{Register, Registers, Vector, VectorRegister};
-pub use unwind::{BadUnwind, CodeVa, Frame, Function, Functions, Handles, Image, Rva, StackVa};
+pub use unwind::{BadUnwind, CodeVa, Frame, Function, Functions, Handles, Module, StackVa};

@@ -12,3 +12,11 @@ dependencies = [
 [[package]]
 name = "carrick-nt-abi"
 version = "0.1.0"
+dependencies = [
+ "carrick-wire",
+]
+
+[[package]]
+name = "carrick-wire"
+version = "0.0.0"
+source = "git+https://github.com/carrick-sh/carrick?rev=b3e037f1b9415dc811ee5fda6538f4a57d179ae8#b3e037f1b9415dc811ee5fda6538f4a57d179ae8"

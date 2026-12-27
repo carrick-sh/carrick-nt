@@ -3,8 +3,8 @@
 //!
 //! Every function begins at `BEGINS`, and each step of its prologue counts as an instruction of four bytes.
 use carrick_nt_user::{
-    BadUnwind, CodeVa, Frame, Functions, Handles, Image, Register, Registers, Rva, StackVa, Vector,
-    VectorRegister,
+    BadUnwind, CodeVa, Frame, Functions, Handles, Image, Module, Register, Registers, Rva, StackVa,
+    Vector, VectorRegister,
 };
 use carrick_wire::bytes_of;
 use std::collections::BTreeMap;
@@ -247,11 +247,12 @@ fn up_with(
     at: u32,
     handles: Handles,
 ) -> Result<(Registers, Frame), BadUnwind> {
-    let image = Image::new(CodeVa(BASE), memory, functions(count)).expect("an image");
+    let module =
+        Module::new(CodeVa(BASE), Image::in_memory(memory), functions(count)).expect("a list");
     let mut registers = machine.now.clone();
     registers.pc = CodeVa(BASE + u64::from(at));
     let mut read = |StackVa(at)| machine.stack.get(&at).copied();
-    let frame = image.unwind(&mut registers, handles, &mut read)?;
+    let frame = module.unwind(&mut registers, handles, &mut read)?;
     Ok((registers, frame))
 }
 fn up(memory: &[u8], machine: &Machine, at: u32) -> Result<(Registers, Frame), BadUnwind> {
@@ -613,12 +614,13 @@ fn every_address_finds_its_function() {
             entry(&mut memory, place, *begins, *ends, DATA)
         }
         let len = u32::try_from(count).expect("few");
-        let image = Image::new(CodeVa(BASE), &memory, functions(len)).expect("an image");
+        let module =
+            Module::new(CodeVa(BASE), Image::in_memory(&memory), functions(len)).expect("a list");
         for at in 0xff0..0x1200 {
             let want = all[..count]
                 .iter()
                 .find(|(from, to)| (*from..*to).contains(&at));
-            let found = image.function(Rva(at)).map(|it| (it.begins.0, it.ends.0));
+            let found = module.function(Rva(at)).map(|it| (it.begins.0, it.ends.0));
             assert_eq!(found, want.copied(), "{at:#x} of {count}");
         }
     }
@@ -661,7 +663,8 @@ fn each_changed_byte_gets_an_answer() {
         let was = memory[at as usize];
         for value in 0..=u8::MAX {
             memory[at as usize] = value;
-            let image = Image::new(CodeVa(BASE), &memory, functions(1)).expect("an image");
+            let module =
+                Module::new(CodeVa(BASE), Image::in_memory(&memory), functions(1)).expect("a list");
             for pc in [0, 6, 0x20, 0x40, 0x44, 0x48, 0x1ff] {
                 let mut registers = machine.now.clone();
                 registers.pc = CodeVa(BASE + u64::from(BEGINS + pc));
@@ -670,7 +673,7 @@ fn each_changed_byte_gets_an_answer() {
                     reads += 1;
                     Some(at ^ 0x5555)
                 };
-                let found = image.unwind(&mut registers, Handles::Exceptions, &mut read);
+                let found = module.unwind(&mut registers, Handles::Exceptions, &mut read);
                 answers[usize::from(found.is_ok())] += 1;
                 assert!(reads < 1 << 14, "it reads the stack {reads} times");
             }

@@ -9,6 +9,7 @@
 #![no_std]
 
 pub mod handle;
+pub mod image;
 pub mod pointer;
 pub mod service;
 pub mod status;
@@ -16,6 +17,7 @@ pub mod wire;
 
 // Re-export primary types for ease of use
 pub use handle::NtHandle;
+pub use image::{Image, Rva};
 pub use pointer::{ByteCount, GuestPtr, GuestVa, UserLength};
 pub use service::NtServiceId;
 pub use status::NtStatus;

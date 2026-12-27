@@ -2,6 +2,7 @@
 //!
 //! The data is a program's own, so whatever it says, there is an answer.
 use crate::{Register, Registers, Vector, VectorRegister};
+use carrick_nt_abi::{Image, Rva};
 use carrick_wire::{Cursor, laid_out, record, wrong};
 use core::fmt;
 
@@ -20,20 +21,6 @@ impl StackVa {
     }
     fn below(self, bytes: u64) -> StackVa {
         StackVa(self.0.wrapping_sub(bytes))
-    }
-}
-record! {
-    /// How far something is from the beginning of its image.
-    pub struct Rva(pub u32);
-}
-impl Rva {
-    /// Bare: an index into the image's memory.
-    fn index(self) -> usize {
-        carrick_wire::index(u64::from(self.0))
-    }
-    /// Bare: a count of bytes.
-    fn behind(self, bytes: u32) -> Option<Rva> {
-        self.0.checked_add(bytes).map(Rva)
     }
 }
 record! {
@@ -137,30 +124,28 @@ pub struct Functions {
     /// Bare: a count of bytes, as the head has it.
     pub len: u32,
 }
-/// A program or a library, as it lies in memory.
+/// A program or a library that lies in memory, with its functions.
 #[derive(Clone, Copy, Debug)]
-pub struct Image<'a> {
+pub struct Module<'a> {
     base: CodeVa,
-    memory: &'a [u8],
+    image: Image<'a>,
     functions: &'a [u8],
 }
-impl<'a> Image<'a> {
+impl<'a> Module<'a> {
     /// `None` if the list isn't in the image.
-    ///
-    /// Bare: `memory` is all that lies at `base`.
-    pub fn new(base: CodeVa, memory: &'a [u8], functions: Functions) -> Option<Image<'a>> {
+    pub fn new(base: CodeVa, image: Image<'a>, functions: Functions) -> Option<Module<'a>> {
         let len = carrick_wire::index(u64::from(functions.len));
-        let functions = Cursor::starting(memory, functions.at.index())?.bytes(len)?;
-        Some(Image {
+        let functions = image.at(functions.at)?.bytes(len)?;
+        Some(Module {
             base,
-            memory,
+            image,
             functions,
         })
     }
     /// How far this is from the image's beginning, if it's in there.
     pub fn place(&self, CodeVa(at): CodeVa) -> Option<Rva> {
-        let far = u32::try_from(at.checked_sub(self.base.0)?).ok()?;
-        (Rva(far).index() < self.memory.len()).then_some(Rva(far))
+        let far = Rva(u32::try_from(at.checked_sub(self.base.0)?).ok()?);
+        self.image.has(far).then_some(far)
     }
     fn address(&self, Rva(at): Rva) -> CodeVa {
         CodeVa(self.base.0.wrapping_add(u64::from(at)))
@@ -207,7 +192,7 @@ impl<'a> Image<'a> {
         here != there || there.is_some_and(|there| there.begins == to)
     }
     fn at(&self, at: Rva) -> Result<Cursor<'a>, BadUnwind> {
-        Cursor::starting(self.memory, at.index()).ok_or(BadUnwind::Data(at))
+        self.image.at(at).ok_or(BadUnwind::Data(at))
     }
 
     /// Goes one frame up: `registers` are those of the caller afterwards, right behind its call. If it fails, they are good for nothing.
@@ -332,9 +317,9 @@ struct Entry<'a> {
     behind_at: Rva,
 }
 impl<'a> Entry<'a> {
-    fn read(image: &Image<'a>, at: Rva) -> Result<Entry<'a>, BadUnwind> {
+    fn read(module: &Module<'a>, at: Rva) -> Result<Entry<'a>, BadUnwind> {
         let bad = BadUnwind::Data(at);
-        let mut data = image.at(at)?;
+        let mut data = module.at(at)?;
         let head: Head = data.take().ok_or(bad)?;
         if head.version_and_flags & 7 != 1 {
             return Err(BadUnwind::Version);
@@ -348,7 +333,7 @@ impl<'a> Entry<'a> {
             at,
             head,
             codes: Cursor::new(codes),
-            behind: image.at(behind_at)?,
+            behind: module.at(behind_at)?,
             behind_at,
         })
     }
@@ -520,13 +505,13 @@ enum GivesBack {
 impl<'a> Epilogue<'a> {
     /// `None` if the program isn't in an epilogue.
     fn read(
-        image: &Image<'a>,
+        module: &Module<'a>,
         at: Rva,
         function: Function,
         frame: Option<FrameRegister>,
     ) -> Option<Epilogue<'a>> {
         let len = function.ends.0.checked_sub(at.0)?;
-        let code = image.at(at).ok()?.bytes(carrick_wire::index(len.into()))?;
+        let code = module.at(at).ok()?.bytes(carrick_wire::index(len.into()))?;
         let mut code = Cursor::new(code);
         let gives_back = GivesBack::read(&code, frame);
         let gives_back = gives_back.map(|(it, behind)| {
@@ -535,7 +520,7 @@ impl<'a> Epilogue<'a> {
         });
         let pops = code;
         while pop(&mut code).is_some() {}
-        ends(code, image, function)?.then_some(Epilogue { gives_back, pops })
+        ends(code, module, function)?.then_some(Epilogue { gives_back, pops })
     }
     fn finish<R: FnMut(StackVa) -> Option<u64>>(
         mut self,
@@ -635,7 +620,7 @@ fn pop(code: &mut Cursor<'_>) -> Option<Register> {
     Some(Register::numbered(number | upper))
 }
 /// Whether the function ends here: it returns, or jumps to another one. `code` goes on to the end of the function.
-fn ends(mut code: Cursor<'_>, image: &Image<'_>, function: Function) -> Option<bool> {
+fn ends(mut code: Cursor<'_>, module: &Module<'_>, function: Function) -> Option<bool> {
     // `jmp [address]`: "a jmp with a ModRM memory reference with mod field value 00".
     let is_through_memory = |how: u8| how & 0b1111_1000 == 0b0010_0000;
     Some(match code.take::<u8>()? {
@@ -651,7 +636,7 @@ fn ends(mut code: Cursor<'_>, image: &Image<'_>, function: Function) -> Option<b
             let far = far.read(&mut code)?;
             let left = u32::try_from(code.rest().len()).ok()?;
             let next = function.ends.0.checked_sub(left)?;
-            image.leaves(function, Rva(next.checked_add_signed(far)?))
+            module.leaves(function, Rva(next.checked_add_signed(far)?))
         }
         0xff => is_through_memory(code.take()?),
         0x48 => code.take::<u8>()? == 0xff && is_through_memory(code.take()?),

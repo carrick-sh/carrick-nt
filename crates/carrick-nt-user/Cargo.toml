@@ -10,4 +10,5 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+carrick-nt-abi.workspace = true
 carrick-wire.workspace = true
