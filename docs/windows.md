@@ -8,13 +8,19 @@ A program sees something else here than on real Windows, and it's meant to be so
 - **An epilogue has sixteen pops at most.** There are no more registers. Whatever pops more is a part of the function's body for us, and its handler is asked.
 - **The upper halves of the vector registers lie in a place of our own.** `CONTEXT` has no room for them. Our kernel writes them beside it and takes them back from there. Real Windows has a form of its own for them, which programs can ask for. We don't have that yet.
 - **A stack that is used up is an ordinary bad address.** Windows has a code for it, `0xc00000fd`, and leaves the handlers some room. Our stacks don't grow yet.
-- **A few codes are less exact than on Windows.** The kernel doesn't know whether a division was by 0 or its result was too large, nor which floating-point error it was, nor that the instruction was `hlt`. A floating-point error comes without arguments, and Windows gives one for x87 and two for SSE. Our `ntdll` will find out, once it asks the program's handlers.
+- **The second pass has the same limit on its steps.** Some frames have already heard then that the program leaves them, so there is no way back, and the program ends.
+- **A program can't leave all of its frames to end a thread.** Windows has `EXCEPTION_EXIT_UNWIND` for that. We have one thread, and it ends with the process.
+- **`RtlVirtualUnwind` doesn't say where on the stack each register was.** Whoever gives it a last argument finds nothing new there. Nobody has asked for it yet.
+- **A division through `fs`, `gs` or an address of 32 bits is always one by 0.** Windows says if the result was too large instead. The CPU says the same for both, and our library doesn't work out such an address.
 - **`int 0x29` looks like a bad address.** A program says with it that it's broken, and Windows ends it at once. The core under us doesn't tell us which interrupt it was.
 
 ## Not asked yet
 We chose these, and real Windows may do something else. `handler_rules.exe` and `unwinding.exe` ask about them.
 - When a program goes on after an exception that is final, everybody hears of another one: first the list of handlers, and then the frames. Windows was only asked about the frames. All of these searches together have the one limit on steps above.
 - If a frame's handler gives an answer that no page describes, that is another exception, `EXCEPTION_INVALID_DISPOSITION`, and it's final too. The same goes for 2 and 3, which Microsoft's header has for a dispatcher's own frames.
+- The handlers that hear that the program goes on also hear it if a handler from the first list has said so.
+- An exception that a handler from a list raises, or the filter, is a new one. No frame hears that it's nested.
+- If one exception comes instead of another, its record leads to the first one of them.
 - While a program leaves its frames, such an answer ends it. So does a frame to land in that isn't there.
 - If a handler from the list changes the registers and asks the next one, the way up still begins at the old ones.
 - If a frame lies outside of the stack, the program ends with the exception's own code. A stack pointer that isn't a multiple of 8 changes nothing.

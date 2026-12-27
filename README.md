@@ -8,8 +8,8 @@ kept programs run on Carrick's kernel, except those that the list below names, o
 and exit codes match what real Windows Server 2025 recorded for the exact same
 binaries (`tests/oracle/receipts/`). The kernel knows calls to write
 and to end. After a failed instruction it tells our `ntdll` what has happened, and
-it lets a program go on with other registers. Nobody asks a program's own handlers
-yet. A program from elsewhere won't run.
+it lets a program go on with other registers. Our `ntdll` asks the program's own
+handlers, and a frame can take an exception. A program from elsewhere won't run.
 
 - **`write_to_pipes.exe`** does not run on Carrick yet because `CreatePipe` is
   not implemented in our `kernel32`. Another test (`a_write_to_a_closed_pipe_is_refused`
@@ -19,9 +19,10 @@ yet. A program from elsewhere won't run.
   `CreatePipe` are not implemented in our `kernel32`. Another test
   (`a_partially_mapped_buffer_writes_nothing` in `crates/carrick-nt/tests/calls.rs`)
   covers what Windows recorded when only the first part of a buffer is mapped.
-- **`exceptions.exe`, `exceptions_stack.exe`, `handler_rules.exe`,
-  `image_rules.exe`, `memory_rules.exe`, `waits_many.exe`, `thread_control.exe`,
-  `file_rules.exe` and `unwinding.exe`** each ask real Windows about one subject. They are here to be
+- **`exceptions.exe fastfail`** ends with another code. The core under us doesn't
+  say which interrupt an instruction asked for.
+- **`exceptions_stack.exe`, `image_rules.exe`, `memory_rules.exe`,
+  `waits_many.exe`, `thread_control.exe` and `file_rules.exe`** each ask real Windows about one subject. They are here to be
   recorded. None of them runs on Carrick yet: our `kernel32` has only a few of the
   functions that they call.
 - **`returns.exe`** differs in timing: when a program's entry point returns
@@ -41,7 +42,7 @@ yet. A program from elsewhere won't run.
 | `carrick-kernel-both` | The kernel file that knows Linux and Windows programs |
 | `carrick-pe-loader`, `carrick-nt-abi` | Program files, and Windows' numbers and records |
 | `carrick-ntdll`, `carrick-kernel32` | Our own two libraries |
-| `carrick-nt-user` | What those two know that needs no kernel, tested on Linux. So far: one step up from a frame |
+| `carrick-nt-user` | What those two know that needs no kernel, tested on Linux. So far: who is asked about an exception, and what a failed instruction was |
 | `carrick-conformance-nt` | The programs, what real Windows did with them, and how to compare |
 
 Before a push: `cargo test --workspace --locked --no-fail-fast`, `scripts/lint.sh`, and

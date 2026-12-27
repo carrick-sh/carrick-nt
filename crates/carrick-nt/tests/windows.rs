@@ -5,8 +5,8 @@ use carrick::{How, Machine};
 use carrick_conformance_nt::{
     comparator::{ExecutionObservation, ReceiptComparator},
     programs::{
-        ECHO_CMDLINE_ENV, FAULTS, HELLO_CONSOLE, Kept, RETURNS, START_STATE, WIDE_EXIT,
-        WRITE_EDGES, root,
+        ECHO_CMDLINE_ENV, EXCEPTIONS, FAULTS, HELLO_CONSOLE, Kept, RETURNS, START_STATE, UNWINDING,
+        WIDE_EXIT, WRITE_EDGES, root,
     },
     receipt::OracleReceipt,
 };
@@ -79,8 +79,10 @@ fn echo_cmdline_env_does_what_windows_recorded() {
 
 /// A program that needs no words.
 fn as_recorded(what: &'static Kept, how: How) {
+    as_recorded_with(what, what.file.trim_end_matches(".exe"), how)
+}
+fn as_recorded_with(what: &'static Kept, name: &'static str, how: How) {
     alone(move || {
-        let name = what.file.trim_end_matches(".exe");
         let receipt = recorded(name);
         let machine = machine(1);
         let program = Program {
@@ -113,4 +115,30 @@ fn a_fault_ends_a_program_as_on_windows() {
 #[test]
 fn a_write_is_refused_as_on_windows() {
     as_recorded(&WRITE_EDGES, How::Exited)
+}
+
+/// Each way in which `exceptions.exe` can end. The recording has the words that it was started with.
+///
+/// `fastfail` isn't there. The CPU tells our kernel only that the program may not do that, and not that it was `int 0x29`.
+#[test]
+fn an_exception_ends_a_program_as_on_windows() {
+    for (word, how) in [
+        ("exceptions-fault", How::Faulted),
+        ("exceptions-break", How::Faulted),
+        ("exceptions-raise", How::Faulted),
+        ("exceptions-filter", How::Faulted),
+        ("exceptions-terminate", How::Exited),
+    ] {
+        as_recorded_with(&EXCEPTIONS, word, how)
+    }
+}
+/// What a program hears of each kind of fault, whom it can ask, and how it goes on.
+#[test]
+fn a_program_handles_exceptions_as_on_windows() {
+    as_recorded(&EXCEPTIONS, How::Exited)
+}
+/// One step up from a frame, both passes, and exceptions inside a handler.
+#[test]
+fn a_program_leaves_its_frames_as_on_windows() {
+    as_recorded(&UNWINDING, How::Exited)
 }

@@ -14,6 +14,7 @@ name = "ntdll"
 
 [dependencies]
 carrick-nt-abi = { path = "../carrick-nt-abi" }
+carrick-nt-user = { path = "../carrick-nt-user" }
 
 [profile.dev]
 panic = "abort"

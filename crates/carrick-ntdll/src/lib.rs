@@ -10,7 +10,9 @@
 
 #![no_std]
 
-use carrick_nt_abi::{exception::Told, GuestVa, IoStatusBlock, NtHandle, NtStatus};
+mod exceptions;
+
+use carrick_nt_abi::{GuestVa, IoStatusBlock, NtHandle, NtStatus};
 use core::panic::PanicInfo;
 
 // Where a library begins and ends. The linker looks for it. It is assembler because a Rust function with a name of its own would be
@@ -93,6 +95,15 @@ pub unsafe extern "system" fn carrick_exit_process(exit_status: u32) -> ! {
     }
 }
 
+/// `TerminateProcess`. It only comes back if this is no handle of a process.
+///
+/// # Safety
+/// It can end the calling process.
+#[no_mangle]
+pub unsafe extern "system" fn carrick_end_process(process: NtHandle, exit_status: u32) -> NtStatus {
+    terminate_process(process, NtStatus::from_raw(exit_status))
+}
+
 /// Carrick-specific process start entry point.
 ///
 /// Entered by Carrick's NT personality kernel with the mapped PE image's
@@ -122,19 +133,6 @@ pub unsafe extern "system" fn carrick_process_start(
         let _ = entry();
     }
     carrick_exit_process(0);
-}
-
-/// One of the program's instructions has failed, and the kernel has written a [`Told`](carrick_nt_abi::exception::Told) at the stack
-/// pointer, which `rcx` has too. Nobody asks the program's handlers yet, so the process ends with the exception's code.
-#[no_mangle]
-#[unsafe(naked)]
-pub unsafe extern "system" fn carrick_exception(_told: *const Told) -> ! {
-    core::arch::naked_asm!(
-        "mov r10d, dword ptr [rcx]",
-        "mov eax, 5", // NtServiceId::NobodyTookIt
-        "syscall",
-        "ud2",
-    );
 }
 
 #[panic_handler]
