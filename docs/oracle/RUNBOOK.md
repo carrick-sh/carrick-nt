@@ -95,7 +95,7 @@ capture echo_cmdline_env --app-args "arg1 arg2" --env CARRICK_TEST=differential_
 | `exceptions` | what a program hears of its own faults: the record, the registers, and who is asked in which order. With a word it ends in that way, and the exit code is the answer |
 | `exceptions_stack` | what happens if a program writes far down its stack, or uses all of it. With `overflow` it ends there |
 | `handler_rules` | the edges of handling an exception: a list of handlers that changes while it is asked, an exception that can't go on, answers that no handler may give, a stack pointer that is unusual, and which registers count when the program goes on |
-| `image_rules` | what Windows takes for a good program file: relocations at unusual places, tables that end with their section, and sizes that aren't right. It makes small files, loads each as a library and starts it as a program |
+| `image_rules` | what Windows takes for a good program file: relocations at unusual places, tables that end with their section, and sizes that aren't right. It makes small files, loads each as a library and starts it as a program. With the word `watch` it isn't for a recording: it starts one of the files again and again, and says how each of them ends |
 | `memory_rules` | where a reservation lies, what each call refuses, guard pages, views of a section, and the page with the clock |
 | `waits_many` | waiting for any or all of several objects: which index, what is taken, and mutexes whose owner has ended |
 | `thread_control` | suspending a thread, its registers, asynchronous procedure calls, and ending it |

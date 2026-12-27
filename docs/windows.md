@@ -13,6 +13,7 @@ We chose these, and real Windows may do something else. `handler_rules.exe` and 
 
 ## Program files, not asked yet
 `image_rules.exe` asks Windows about these.
+- A program whose list of names fills the image's last page, without a 0 behind it, is refused before it starts. Windows starts it, and doesn't always do the same then: of 20 such programs 16 ended with `0xc0000005`, and 4 were still there after ten seconds. Why is not known yet, so this case isn't recorded. `image_rules.exe watch` takes a closer look at it.
 - A place that the table of relocations names twice is moved twice.
 - A place in the program's heads may be moved, too.
 - A list that fills its section's last page and has no zero there is refused. It doesn't go on in the next section.
