@@ -40,6 +40,7 @@ yet. A program from elsewhere won't run.
 | `carrick-kernel-both` | The kernel file that knows Linux and Windows programs |
 | `carrick-pe-loader`, `carrick-nt-abi` | Program files, and Windows' numbers and records |
 | `carrick-ntdll`, `carrick-kernel32` | Our own two libraries |
+| `carrick-nt-user` | What those two know that needs no kernel, tested on Linux. So far: one step up from a frame |
 | `carrick-conformance-nt` | The programs, what real Windows did with them, and how to compare |
 
 Before a push: `cargo test --workspace --locked --no-fail-fast`, `scripts/lint.sh`, and

@@ -20,4 +20,5 @@ carrick-kernel-both.workspace = true
 carrick-ladder.workspace = true
 carrick-nt.workspace = true
 carrick-nt-payload.workspace = true
+carrick-nt-user.workspace = true
 carrick-pe-loader.workspace = true
