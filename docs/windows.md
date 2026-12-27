@@ -4,7 +4,6 @@ A program sees something else here than on real Windows, and it's meant to be so
 
 ## Exceptions
 - **A list of vectored handlers has room for 32.** The same holds for continue handlers. Microsoft's pages name no limit. Our library has no memory of its own yet that could grow.
-- **The search for a handler ends after about four million steps.** A step is a handler, a frame, or one unwind code. A full stack of 8 MiB with the smallest frames needs a quarter of that. Otherwise a program with damaged unwind data, or with a handler that puts in a new one each time, would never end. The program then ends with the exception's own code.
 - **The upper halves of the vector registers lie in a place of our own.** `CONTEXT` has no room for them. Our kernel writes them beside it and takes them back from there. Real Windows has a form of its own for them, which programs can ask for. We don't have that yet.
 - **A stack that is used up is an ordinary bad address.** Windows has a code for it, `0xc00000fd`, and leaves the handlers some room. Our stacks don't grow yet.
 - **A few codes are less exact than on Windows.** The kernel doesn't know whether a division was by 0 or its result was too large, nor which floating-point error it was, nor that the instruction was `hlt`. Our `ntdll` will find out, once it asks the program's handlers.
@@ -13,7 +12,7 @@ A program sees something else here than on real Windows, and it's meant to be so
 - **An epilogue has sixteen pops at most.** There are no more registers. Whatever pops more is a part of the function's body for us, and its handler is asked.
 
 ## Not asked yet
-We chose these, and real Windows may do something else.
+We chose these, and real Windows may do something else. `handler_rules.exe` and `unwinding.exe` ask about them.
 - When a program goes on after an exception that is final, everybody hears of another one: first the list of handlers, and then the frames. Windows was only asked about the frames. All of these searches together have the one limit on steps above.
 - If a frame's handler gives an answer that no page describes, that is another exception, `EXCEPTION_INVALID_DISPOSITION`, and it's final too. The same goes for 2 and 3, which Microsoft's header has for a dispatcher's own frames.
 - While a program leaves its frames, such an answer ends it. So does a frame to land in that isn't there.
@@ -28,9 +27,11 @@ We chose these, and real Windows may do something else.
 - Whatever `ContextFlags` says, all of `CONTEXT` counts when the program goes on.
 
 ## Program files, not asked yet
+`image_rules.exe` asks Windows about these.
 - A place that the table of relocations names twice is moved twice.
 - A place in the program's heads may be moved, too.
 - A list that fills its section's last page and has no zero there is refused. It doesn't go on in the next section.
 - The table of relocations must lie in the file with all its bytes. It can't end in zeros that only memory has.
-- The size that the import directory says doesn't matter. An empty entry ends the table.
+- The size that the import directory says doesn't matter, unless it's 0. Then the program has no imports for us. Otherwise an empty entry ends the table.
+- A program with a section that says it has no size, and has bytes in the file, can't start.
 - Each library and each function counts towards a limit of 4,096 imports. The limit is our own.

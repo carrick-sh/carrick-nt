@@ -233,9 +233,13 @@ impl Machine {
 }
 
 /// `unwinding.exe` has functions that nobody ever calls. They are written by hand to ask Windows about one place in them, and these
-/// don't give everything back, or end with a jump that isn't the end of a function for Windows. Each is named by a place in it.
-/// `one_step_up` holds the answers about them.
-const NEVER_CALLED: (&str, [u32; 5]) = ("unwinding.exe", [0x1080, 0x109d, 0x10c0, 0x10cd, 0x10da]);
+/// don't give everything back, or end with a jump that isn't the end of a function for Windows or for us. Each is named by a place in
+/// it. `one_step_up` holds the answers about them.
+const NEVER_CALLED: &[(&str, &[u32])] = &[
+    ("unwinding.exe", &[0x1080, 0x10c0, 0x10cd, 0x10da, 0x113d]),
+    // They move to a stack that no unwind code knows about.
+    ("handler_rules.exe", &[0x1022, 0x1035]),
+];
 
 /// The last eight. The compiler takes `r9` if `rax` has something else already.
 const NOT_ASKED: &[&str] = NAMES.split_at(8).1;
@@ -281,8 +285,11 @@ fn look_at(tool: &Path, name: &str, path: &Path, found: &mut Found) {
         if memory[data as usize] >> 3 & 4 != 0 || interrupted {
             continue;
         }
-        let (program, never_called) = NEVER_CALLED;
-        if name == program && never_called.iter().any(|at| (begins..ends).contains(at)) {
+        let mut left_out = NEVER_CALLED
+            .iter()
+            .filter(|(program, _)| *program == name)
+            .flat_map(|(_, places)| *places);
+        if left_out.any(|at| (begins..ends).contains(at)) {
             continue;
         }
         found.functions += 1;
