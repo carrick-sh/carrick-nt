@@ -62,7 +62,7 @@ pub struct ExportDirectoryInfo {
 }
 
 impl ExportDirectoryInfo {
-    /// Finds an export entry by its name. Microsoft's page about `GetProcAddress`: "The spelling and case" must be those of the library.
+    /// Finds an export entry by its name. "The spelling and case" must be the library's, says Microsoft's page about `GetProcAddress`.
     pub fn find_by_name(&self, name: &str) -> Option<&ExportEntry> {
         self.find_by_ordinal(*self.names.get(name)?)
     }

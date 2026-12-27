@@ -113,7 +113,7 @@ fn a_delayed_import_is_whole() {
     let good = load(&made::with_delayed(&hello())).expect("a good file");
     assert_eq!(good.delay_imports.len(), 1);
     // The place of what is missing in the entry.
-    for (word, what) in [(1, "library"), (3, "place for the addresses"), (4, "list")] {
+    for (word, what) in [(3, "place for the addresses"), (4, "list"), (1, "library")] {
         let file = made::with_delayed_but(&hello(), |entry| entry[word] = 0);
         let why = load(&file)
             .err()
