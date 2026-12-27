@@ -261,12 +261,14 @@ pub fn dispatch(
         }
         let another = match search(modules, stack, program, &mut steps) {
             Err(why) => {
-                // Those who want to hear that the program goes on hear this too, on real Windows (`handler_rules-outside.json`). It ends all
-                // the same, whatever they say.
-                if !wrong!(NobodyHearsOfALostWay) {
-                    let _ = asks_a_list(List::Continue, program, &mut steps);
+                if wrong!(NobodyHearsOfALostWay) {
+                    return Verdict::Lost(why);
                 }
-                return Verdict::Lost(why);
+                // Those who want to hear that the program goes on hear this too, on real Windows (`handler_rules-outside.json`).
+                return match asks_a_list(List::Continue, program, &mut steps) {
+                    // It ends all the same, whatever they say.
+                    Ok(_) | Err(_) => Verdict::Lost(why),
+                };
             }
             Ok(Found::Nobody) => return Verdict::NobodyTookIt,
             Ok(Found::ListGoesOn) if may_go_on || !wrong!(TheListMayNotGoOn) => break,
@@ -309,13 +311,23 @@ fn search(
         return Ok(Found::ListGoesOn);
     }
     // The way up begins where those handlers have left the program.
-    let mut registers = before.unwrap_or_else(|| program.registers());
+    let mut from = before.unwrap_or_else(|| program.registers());
+    way_up(&mut from, modules, stack, program, steps)
+}
+/// Asks the frames from there on, and then the filter.
+fn way_up(
+    registers: &mut Registers,
+    modules: &[Module<'_>],
+    stack: StackRange,
+    program: &mut impl Program,
+    steps: &mut Steps,
+) -> Result<Found, Lost> {
     let mut caller = registers.clone();
     // An earlier search was asking the frame there as this exception came.
     let mut was_asking = None;
     let mut asked_again = false;
     loop {
-        caller.clone_from(&registers);
+        caller.clone_from(registers);
         let up = Up::go(
             &mut caller,
             Handles::Exceptions,
@@ -349,7 +361,7 @@ fn search(
                 Says::Answer(_) => return Ok(Found::Instead(Another::BadAnswer)),
                 Says::WasAsking(there) => was_asking = was_asking.max(Some(there)),
                 Says::WasUnwinding(there) => {
-                    up.jump(there, &mut registers, stack)?;
+                    up.jump(there, registers, stack)?;
                     continue;
                 }
             }
@@ -357,7 +369,7 @@ fn search(
         registers.clone_from(&caller);
         if asked_again && registers.pc != CodeVa(0) {
             let kind = Handles::Exceptions;
-            Up::go(&mut registers, kind, modules, stack, program, steps)?;
+            Up::go(registers, kind, modules, stack, program, steps)?;
         }
         asked_again = false;
         // Nobody has called a thread's first function. Only here, because a program can also call this address.
