@@ -52,6 +52,14 @@ pub enum List {
     /// `AddVectoredContinueHandler`: they hear that the program goes on.
     Continue,
 }
+/// Where a program wants to have a new handler in a list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum End {
+    /// In front of all others.
+    Front,
+    /// Behind them.
+    Back,
+}
 /// Where a handler has its turn in its list. The next one has a higher number, so a list may change while somebody goes through it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Turn(i64);
@@ -149,7 +157,11 @@ impl From<BadUnwind> for Lost {
     fn from(why: BadUnwind) -> Lost {
         match why {
             BadUnwind::TooLong => Lost::TooLong,
-            why => Lost::Unwind(why),
+            BadUnwind::Stack(_)
+            | BadUnwind::Data(_)
+            | BadUnwind::Version
+            | BadUnwind::Code
+            | BadUnwind::Chain => Lost::Unwind(why),
         }
     }
 }
@@ -283,7 +295,7 @@ impl Default for Handlers {
 }
 impl Handlers {
     /// How many a program can have in one list.
-    pub const MOST: usize = 64;
+    pub const MOST: usize = 32;
     /// An empty list.
     pub const fn new() -> Handlers {
         Handlers {
@@ -292,10 +304,10 @@ impl Handlers {
             highest: 0,
         }
     }
-    /// Puts a handler in front of all others, or behind them. `None` if there is no room.
-    pub fn add(&mut self, handler: CodeVa, in_front: bool) -> Option<Turn> {
+    /// Puts a new handler in. `None` if there is no room.
+    pub fn add(&mut self, handler: CodeVa, end: End) -> Option<Turn> {
         let room = self.entries.iter_mut().find(|entry| entry.is_none())?;
-        let turn = if in_front && !wrong!(TheLastHandlerIsFirst) {
+        let turn = if end == End::Front && !wrong!(TheLastHandlerIsFirst) {
             self.lowest = self.lowest.checked_sub(1)?;
             self.lowest
         } else {

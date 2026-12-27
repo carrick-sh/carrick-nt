@@ -1,9 +1,10 @@
 //! Who is asked about an exception. The program here has functions of the simplest kind, a stack that we fill, and handlers that only note
 //! that somebody has asked them.
 use carrick_nt_user::{
-    Asked, BadUnwind, CodeVa, Exception, Functions, Handlers, Image, List, Lost, Module, Program,
-    Register, Registers, Rva, StackRange, StackVa, Turn, Verdict, dispatch,
+    Asked, BadUnwind, CodeVa, End, Exception, Functions, Handlers, Image, List, Lost, Module,
+    Program, Register, Registers, Rva, StackRange, StackVa, Turn, Verdict, dispatch,
 };
+use carrick_wire::bytes_of;
 use std::collections::BTreeMap;
 
 const BASE: u64 = 0x1_4000_0000;
@@ -40,14 +41,14 @@ fn memory() -> Vec<u8> {
     };
     for number in 0..FUNCTIONS {
         let (begins, data) = (CODE + LONG * number, DATA + 0x20 * number);
-        let entry = [begins, begins + LONG, data].map(u32::to_le_bytes);
-        put(LIST + 12 * number, &entry.concat());
+        let entry = [begins, begins + LONG, data];
+        put(LIST + 12 * number, bytes_of(&entry));
         let flags = u8::from(number.is_multiple_of(2));
         // Room of so many words, taken by its first instruction. What follows is the handler, if there is one, and its data.
         let room = u8::try_from(words(number) - 1).expect("small");
         put(data, &[1 | flags << 3, 4, 1, 0, 4, 2 | room << 4, 0, 0]);
-        put(data + 8, &(CODE + LONG * number).to_le_bytes());
-        put(data + 12, &(0xda7a + number).to_le_bytes())
+        put(data + 8, bytes_of(&(CODE + LONG * number)));
+        put(data + 12, bytes_of(&(0xda7a + number)))
     }
     memory
 }
@@ -107,13 +108,13 @@ impl Notes {
             to: StackVa(STACK + 8 * self.stack.len() as u64),
         }
     }
-    fn add(&mut self, list: List, number: u32, in_front: bool, says: i32) -> Turn {
+    fn add(&mut self, list: List, number: u32, end: End, says: i32) -> Turn {
         self.says.insert(handler(number), says);
         let list = match list {
             List::First => &mut self.first,
             List::Continue => &mut self.after,
         };
-        list.add(handler(number), in_front).expect("room for it")
+        list.add(handler(number), end).expect("room for it")
     }
     fn run(&mut self, registers: &Registers) -> Verdict {
         self.run_one(registers, true)
@@ -174,9 +175,9 @@ impl Program for Notes {
 fn everybody_is_asked_in_the_order_of_windows() {
     for frame_goes_on in [false, true] {
         let (mut notes, registers) = Notes::with_frames(&[1, 0, 3]);
-        notes.add(List::First, 1, true, ASKS_ON);
-        notes.add(List::First, 2, false, ASKS_ON);
-        notes.add(List::Continue, 5, true, ASKS_ON);
+        notes.add(List::First, 1, End::Front, ASKS_ON);
+        notes.add(List::First, 2, End::Back, ASKS_ON);
+        notes.add(List::Continue, 5, End::Front, ASKS_ON);
         notes.filter = Some(GOES_ON);
         let expected = if frame_goes_on {
             notes.frame_says.insert(0, FRAME_GOES_ON);
@@ -194,8 +195,13 @@ fn a_new_handler_is_the_first_or_the_last() {
     let (mut notes, registers) = Notes::with_frames(&[1]);
     for list in [List::First, List::Continue] {
         let more = if list == List::First { 0 } else { 10 };
-        for (number, in_front) in [(3, false), (2, true), (4, false), (1, true)] {
-            notes.add(list, more + number, in_front, ASKS_ON);
+        for (number, end) in [
+            (3, End::Back),
+            (2, End::Front),
+            (4, End::Back),
+            (1, End::Front),
+        ] {
+            notes.add(list, more + number, end, ASKS_ON);
         }
     }
     notes.filter = Some(GOES_ON);
@@ -209,8 +215,8 @@ fn whoever_goes_on_is_the_last_one_asked() {
     // One out of a list, and then nobody else but those who hear that it goes on.
     let (mut notes, registers) = Notes::with_frames(&[2]);
     for (number, says) in [(1, ASKS_ON), (2, GOES_ON), (3, ASKS_ON)] {
-        notes.add(List::First, number, false, says);
-        notes.add(List::Continue, 10 + number, false, says);
+        notes.add(List::First, number, End::Back, says);
+        notes.add(List::Continue, 10 + number, End::Back, says);
     }
     assert_eq!(notes.run(&registers), Verdict::GoesOn);
     assert_eq!(notes.asked, [1, 2, 11, 12].map(Listed));
@@ -229,7 +235,7 @@ fn nobody_takes_it() {
         (Some(1), Some(Filter)),
     ] {
         let (mut notes, registers) = Notes::with_frames(&[1, 4, 6, 3, 4, 0]);
-        notes.add(List::Continue, 1, true, ASKS_ON);
+        notes.add(List::Continue, 1, End::Front, ASKS_ON);
         notes.filter = filter;
         assert_eq!(notes.run(&registers), Verdict::NobodyTookIt);
         let frames = [4, 6, 4, 0].map(Frame).into_iter();
@@ -240,7 +246,7 @@ fn nobody_takes_it() {
 fn a_final_exception_stays_final() {
     for may_go_on in [false, true] {
         let (mut notes, registers) = Notes::with_frames(&[2]);
-        notes.add(List::Continue, 1, true, ASKS_ON);
+        notes.add(List::Continue, 1, End::Front, ASKS_ON);
         notes.frame_says.insert(2, FRAME_GOES_ON);
         let (verdict, asked) = if may_go_on {
             (Verdict::GoesOn, &[Frame(2), Listed(1)][..])
@@ -269,7 +275,7 @@ fn a_list_may_change_while_it_is_asked() {
     let ask = |change: fn(&mut Notes)| {
         let (mut notes, registers) = Notes::with_frames(&[1]);
         for number in 1..=3 {
-            notes.add(List::First, number, false, ASKS_ON);
+            notes.add(List::First, number, End::Back, ASKS_ON);
         }
         notes.changes = Some(change);
         assert_eq!(notes.run(&registers), Verdict::NobodyTookIt);
@@ -291,8 +297,8 @@ fn a_list_may_change_while_it_is_asked() {
     assert_eq!(the_next, [1, 3].map(Listed));
     // In front of the one that runs is too late for this time.
     let more = ask(|notes| {
-        notes.add(List::First, 8, true, ASKS_ON);
-        notes.add(List::First, 9, false, ASKS_ON);
+        notes.add(List::First, 8, End::Front, ASKS_ON);
+        notes.add(List::First, 9, End::Back, ASKS_ON);
     });
     assert_eq!(more, [1, 2, 3, 9].map(Listed));
 }
@@ -300,12 +306,12 @@ fn a_list_may_change_while_it_is_asked() {
 fn a_list_has_room_for_so_many() {
     let mut list = Handlers::new();
     let turns: Vec<_> = (0..)
-        .map_while(|number| list.add(handler(number), false))
+        .map_while(|number| list.add(handler(number), End::Back))
         .collect();
     assert_eq!(turns.len(), Handlers::MOST);
     assert_eq!(list.remove(turns[5]), Some(()));
     // The new one gets the room, but not the turn. So whoever has the old turn can't take it out.
-    let new = list.add(handler(99), false).expect("room for one");
+    let new = list.add(handler(99), End::Back).expect("room for one");
     assert_eq!(list.remove(turns[5]), None);
     assert_eq!(list.next(turns.last().copied()), Some((new, handler(99))));
 }
@@ -376,7 +382,7 @@ fn a_search_has_an_end() {
         }
         fn next(&mut self, _: List, after: Option<Turn>) -> Option<(Turn, CodeVa)> {
             // A list that says the same one again and again is as long as one that grows for ever.
-            let turn = after.or_else(|| Handlers::new().add(handler(1), false))?;
+            let turn = after.or_else(|| Handlers::new().add(handler(1), End::Back))?;
             Some((turn, handler(1)))
         }
         fn ask(&mut self, _: CodeVa) -> i32 {

@@ -245,12 +245,12 @@ impl<'a> Module<'a> {
         at: Rva,
         function: Function,
     ) -> Result<Frame, BadUnwind> {
-        let mut entry = Entry::read(self, function.unwinds)?;
+        let entry = Entry::read(self, function.unwinds)?;
         steps.spend(entry.costs()).ok_or(BadUnwind::TooLong)?;
         // How much of the prologue has run: all of it, or as far as the program has come. The page counts the place right behind it as a
         // part of it. All of it has run there, so only the handler makes a difference, and here it's asked.
         let behind = at.0.saturating_sub(function.begins.0);
-        let mut done = u8::try_from(behind)
+        let done = u8::try_from(behind)
             .ok()
             .filter(|behind| *behind < entry.head.prologue && !wrong!(TheWholePrologueHasRun));
         if done.is_none()
@@ -260,7 +260,24 @@ impl<'a> Module<'a> {
             return epilogue.finish(stack);
         }
         let established = entry.established(stack.registers, done)?;
-        let is_inside = done.is_none();
+        let handler = self.undo_all(stack, handles, steps, entry, done)?;
+        // Only if the program was behind the prologue.
+        let handler = handler.filter(|_| done.is_none());
+        let handler = handler.map(|(code, data)| (function, self.address(code), data));
+        Ok(Frame {
+            established,
+            handler,
+        })
+    }
+    /// Undoes what has run of this entry's prologue, and all of those before it. The handler stands in the first one.
+    fn undo_all<R: FnMut(StackVa) -> Option<u64>>(
+        &self,
+        stack: &mut Stack<'_, R>,
+        handles: Handles,
+        steps: &mut Steps,
+        mut entry: Entry<'a>,
+        mut done: Option<u8>,
+    ) -> Result<Option<(Rva, Rva)>, BadUnwind> {
         let mut interrupted = false;
         for _ in 0..=LONGEST_CHAIN {
             interrupted |= entry.undo(stack, done)?;
@@ -268,19 +285,11 @@ impl<'a> Module<'a> {
                 if !interrupted {
                     stack.returns()?
                 }
-                let handler = entry.handler(handles)?.filter(|_| is_inside);
-                let handler = handler.map(|(code, data)| (function, self.address(code), data));
-                return Ok(Frame {
-                    established,
-                    handler,
-                });
+                return entry.handler(handles);
             };
             if wrong!(AChainIsCut) {
                 stack.returns()?;
-                return Ok(Frame {
-                    established,
-                    handler: None,
-                });
+                return Ok(None);
             }
             // All of that one's prologue came before this one's.
             entry = Entry::read(self, next.unwinds)?;
