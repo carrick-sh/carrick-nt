@@ -393,18 +393,18 @@ fn a_frame_that_goes_down_ends_the_search() {
         let exception = Exception { may_go_on: true };
         let range = notes.range();
         let verdict = dispatch(exception, &[module(&memory)], range, &mut notes);
-        let last = notes.asked.pop();
-        assert_eq!(last, Some(Listed(1)), "the continue handlers haven't heard");
-        (verdict, notes.asked)
+        let heard = notes.asked.pop_if(|last| *last == Listed(1));
+        (verdict, notes.asked, heard.is_some())
     };
     // The first step goes up. The second one finds the same frame again.
-    let (verdict, asked) = search(STACK + 0x10);
+    let (verdict, asked, heard) = search(STACK + 0x10);
     assert_eq!(
         asked,
         [Frame(0)],
         "a frame that isn't above the last one was asked"
     );
     assert_eq!(verdict, Verdict::Lost(Lost::Frame(StackVa(STACK + 0x20))));
+    assert!(heard, "the continue handlers haven't heard");
     // Below the stack, and above it. The first one of these has its last word on the stack.
     let above = STACK + 0x1000;
     let nowhere = |at| Lost::Unwind(BadUnwind::Stack(StackVa(at)));
@@ -414,7 +414,8 @@ fn a_frame_that_goes_down_ends_the_search() {
         (above, nowhere(above + 8)),
         (u64::MAX - 3, nowhere(4)),
     ] {
-        let (verdict, asked) = search(rbp);
+        let (verdict, asked, heard) = search(rbp);
+        assert!(heard, "the continue handlers haven't heard");
         assert_eq!(asked, [], "a frame at {rbp:#x} was asked");
         assert_eq!(verdict, Verdict::Lost(why));
     }
