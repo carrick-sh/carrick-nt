@@ -9,7 +9,7 @@ use crate::plan::{ImportBinding, VirtualAddress};
 use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::vec::Vec;
-use carrick_nt_abi::{Bytes, Image, NoText, Rva};
+use carrick_nt_abi::{Bytes, Image, NoText, Part, Rva};
 use carrick_wire::{laid_out, record, wrong};
 use core::fmt;
 
@@ -242,6 +242,7 @@ pub struct RawImport {
 
 /// Reads the program's tables of imports.
 struct Tables<'a> {
+    parts: &'a [Part<'a>],
     image: Image<'a>,
     /// Bare: how many libraries and functions have come so far. Several libraries may share one list, and then each counts.
     so_far: usize,
@@ -253,17 +254,29 @@ struct Function<'a> {
     iat_rva: Rva,
 }
 impl<'a> Tables<'a> {
+    /// A table or a list. It may go on in the next section, if that lies right behind.
+    fn list(&self, at: Rva) -> Option<Bytes<'a>> {
+        if wrong!(AListEndsWithItsSection) {
+            return Part::find(self.parts, at);
+        }
+        self.image.at(at)
+    }
     /// The table that this directory leads to, if there is one.
     fn directory(
         &self,
         headers: &PeHeaders,
         entry: usize,
     ) -> Result<Option<(Rva, Bytes<'a>)>, ImportError> {
-        let Some(its) = headers.data_directory(entry).filter(|it| it.is_present()) else {
+        // Windows doesn't look at the size of the first of the two (`image_rules.json`).
+        let size_matters = entry != IMAGE_DIRECTORY_ENTRY_IMPORT || wrong!(NoSizeIsNoImports);
+        let its = headers.data_directory(entry);
+        let its =
+            its.filter(|its| its.virtual_address != Rva(0) && !(size_matters && its.size == 0));
+        let Some(its) = its else {
             return Ok(None);
         };
         let (rva, size) = (its.virtual_address, its.size);
-        let table = self.image.at(rva);
+        let table = self.list(rva);
         let table = table.ok_or(ImportError::DirectoryOutOfBounds { rva, size })?;
         Ok(Some((rva, table)))
     }
@@ -298,7 +311,7 @@ impl<'a> Tables<'a> {
         addresses: Rva,
         mut on_function: impl FnMut(Function<'a>) -> Result<(), ImportError>,
     ) -> Result<(), ImportError> {
-        let mut thunks = self.image.at(list);
+        let mut thunks = self.list(list);
         let thunks = thunks.as_mut().ok_or(ImportError::UnmappedThunkRva(list))?;
         let mut to = Some(addresses);
         loop {
@@ -340,6 +353,7 @@ fn visit_import_directory(
 ) -> Result<(), ImportError> {
     let parts = headers.parts(file_bytes);
     let mut tables = Tables {
+        parts: &parts,
         image: Image::in_file(&parts),
         so_far: 0,
     };
@@ -398,6 +412,7 @@ pub fn parse_delay_import_directory(
 ) -> Result<Vec<RawImport>, ImportError> {
     let parts = headers.parts(file_bytes);
     let mut tables = Tables {
+        parts: &parts,
         image: Image::in_file(&parts),
         so_far: 0,
     };

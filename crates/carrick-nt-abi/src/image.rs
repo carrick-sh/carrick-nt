@@ -37,7 +37,7 @@ pub struct Part<'a> {
     pub file: &'a [u8],
 }
 impl<'a> Part<'a> {
-    /// What begins at this place, like [`Image::at`]. It doesn't need the list of parts any longer than this.
+    /// What begins at this place, up to the end of its part. It doesn't need the list of parts any longer than this.
     pub fn find(parts: &[Part<'a>], at: Rva) -> Option<Bytes<'a>> {
         parts.iter().find_map(|part| {
             let into = at.after(part.at).filter(|into| *into < part.len)?;
@@ -49,7 +49,12 @@ impl<'a> Part<'a> {
             let left = len.checked_sub(into)?;
             let file = file.get(into..).unwrap_or_default();
             let zeros = left.checked_sub(file.len())?;
-            Some(Bytes { file, zeros })
+            Some(Bytes {
+                file,
+                zeros,
+                parts: &[],
+                next: part.at.behind(part.len),
+            })
         })
     }
 }
@@ -76,15 +81,23 @@ impl<'a> Image<'a> {
     pub fn has(&self, at: Rva) -> bool {
         self.at(at).is_some()
     }
-    /// What begins at this place, up to the end of its part. So a list never goes on in what comes behind that. `None` if nothing is
-    /// there.
+    /// What begins at this place, up to the first one where nothing is. If another part lies right behind this one, a list goes on there, as on
+    /// real Windows (`image_rules.json`). `None` if nothing is there.
     pub fn at(&self, at: Rva) -> Option<Bytes<'a>> {
         match self.0 {
             Form::Memory(bytes) => {
                 let file = bytes.get(index(at.0.into())..)?;
-                (!file.is_empty()).then_some(Bytes { file, zeros: 0 })
+                (!file.is_empty()).then_some(Bytes {
+                    file,
+                    zeros: 0,
+                    parts: &[],
+                    next: None,
+                })
             }
-            Form::File(parts) => Part::find(parts, at),
+            Form::File(parts) => Some(Bytes {
+                parts,
+                ..Part::find(parts, at)?
+            }),
         }
     }
 }
@@ -95,6 +108,9 @@ pub struct Bytes<'a> {
     file: &'a [u8],
     /// So many zeros follow that the file doesn't have.
     zeros: usize,
+    /// Where to look for what lies behind them.
+    parts: &'a [Part<'a>],
+    next: Option<Rva>,
 }
 /// Longer than each record that a program file has.
 const LONGEST_RECORD: usize = 64;
@@ -112,15 +128,29 @@ impl<'a> Bytes<'a> {
             return Cursor::new(whole).take();
         }
         // The file ends in the middle of it, or before.
-        let zeros = size_of::<T>().checked_sub(self.file.len())?;
-        self.zeros = self.zeros.checked_sub(zeros)?;
-        let mut whole = [0; LONGEST_RECORD];
-        whole
-            .iter_mut()
-            .zip(self.file)
-            .for_each(|(to, from)| *to = *from);
-        self.file = &[];
+        let (mut rest, mut whole) = (*self, [0; LONGEST_RECORD]);
+        for to in whole.iter_mut().take(size_of::<T>()) {
+            *to = rest.byte()?
+        }
+        *self = rest;
         Cursor::new(&whole).take()
+    }
+    fn byte(&mut self) -> Option<u8> {
+        if let Some((first, rest)) = self.file.split_first() {
+            self.file = rest;
+            return Some(*first);
+        }
+        if let Some(less) = self.zeros.checked_sub(1) {
+            self.zeros = less;
+            return Some(0);
+        }
+        let parts = self.parts;
+        // No part is empty, so this ends.
+        *self = Bytes {
+            parts,
+            ..Part::find(parts, self.next?)?
+        };
+        self.byte()
     }
     /// So many bytes, if the file has all of them. `None` too if some are only zeros in memory: nobody has those in one piece.
     ///
@@ -131,7 +161,16 @@ impl<'a> Bytes<'a> {
         self.file = rest;
         Some(piece)
     }
-    /// The text up to the next zero, without that. It looks at no more than `most` bytes and the zero.
+    /// So many bytes, and how many zeros of them only memory has. `None` if its part ends before.
+    ///
+    /// Bare: as above.
+    pub fn with_zeros(self, n: usize) -> Option<(&'a [u8], usize)> {
+        let file = self.file.get(..n).unwrap_or(self.file);
+        let zeros = n.checked_sub(file.len())?;
+        (zeros <= self.zeros).then_some((file, zeros))
+    }
+    /// The text up to the next zero, without that. It looks at no more than `most` bytes and the zero. It has to end in its part: nobody has a
+    /// text in one piece that goes on in another part.
     ///
     /// Bare: nobody has looked yet whether it's a text.
     pub fn text(&self, most: usize) -> Result<&'a [u8], NoText> {
@@ -174,7 +213,7 @@ mod tests {
     ];
 
     #[test]
-    fn a_part_ends_with_zeros_and_not_with_the_next() {
+    fn a_list_goes_on_behind_the_zeros() {
         let image = Image::in_file(&PARTS);
         let mut its = image.at(Rva(0x1002)).expect("it's in the first part");
         assert_eq!(its.take(), Some(*b"234567"));
@@ -182,9 +221,17 @@ mod tests {
         assert_eq!(its.text(1), Err(NoText::IsTooLong));
         // Half of this one is in the file.
         assert_eq!(its.take(), Some(*b"89\0\0"), "zeros follow in memory");
-        assert_eq!(its.take::<u32>(), Some(0));
-        assert_eq!(its.take::<u8>(), None, "it went on in the next part");
+        assert_eq!(its.take::<u16>(), Some(0));
+        // Half of this one is in the next part, and that has four bytes.
+        assert_eq!(its.take(), Some(*b"\0\0ne"), "it ended with its part");
         assert_eq!(its.text(9), Err(NoText::HasNoEnd));
+        assert_eq!(its.take::<u32>(), None, "there are only two bytes left");
+        assert_eq!(its.take(), Some(*b"xt"));
+        assert_eq!(its.take::<u8>(), None, "nothing lies there");
+        // What was found without the list of parts ends here.
+        let mut its = Part::find(&PARTS, Rva(0x100e)).expect("it's in the first part");
+        assert_eq!(its.take::<u16>(), Some(0));
+        assert_eq!(its.take::<u8>(), None, "it went on in the next part");
     }
     #[test]
     fn a_place_has_a_byte_or_nothing() {
