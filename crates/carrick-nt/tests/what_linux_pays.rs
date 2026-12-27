@@ -10,7 +10,11 @@ use carrick_ladder::{
 };
 use carrick_wire::Count;
 use common::*;
-use std::{array, time::Instant};
+use std::{
+    array,
+    io::{Write, stderr},
+    time::Instant,
+};
 
 /// One of the ladder's programs, its arguments and its exit code.
 type Work = (&'static str, &'static [&'static str], u32);
@@ -18,16 +22,17 @@ type Work = (&'static str, &'static [&'static str], u32);
 /// All that a kernel counts from the start of its machine to its end. On one CPU nothing here depends on who is faster, unless the clock cuts
 /// somebody: see `Rounds` in the ladder's `tests/children.rs`.
 fn counts(kernel: impl Fn() -> System, work: Option<Work>) -> Life {
-    let begins = Instant::now();
     let machine = Machine::builder(kernel()).cpus(1).memory(128 << 20);
     let machine = watched(machine.start(LIMIT.time() / 2).expect("a machine"));
+    // Only the program's own time: while a machine starts or ends nobody takes turns, so that would excuse alarms.
+    let begins = Instant::now();
     if let Some((name, args, code)) = work {
         let how = How::Exited;
         let its = run(&machine, launch(named(name), args)).end;
         assert_eq!(its, End { how, code }, "{name}");
     }
-    let counts = nothing_is_left(machine).kernel;
     let took = begins.elapsed();
+    let counts = nothing_is_left(machine).kernel;
     Life { counts, took }
 }
 /// What the program has added to a machine that does nothing.
@@ -52,6 +57,7 @@ fn linux_programs_cost_what_they_cost_alone() {
                 both_write,
             })
         };
+        let mut cut = [0; 2];
         for (work, takes_turns) in [
             // One process, and nobody waits for its CPU.
             (("hello", &[][..], 7), None),
@@ -66,7 +72,13 @@ fn linux_programs_cost_what_they_cost_alone() {
             let (alone, both) = (adds(carrick_linux::linux, work), adds(both, work));
             let calls = alone.counts[Count::Call as usize];
             assert!(calls > 0, "{work:?} has called nobody");
-            eprintln!("{work:?}: {:?} cuts", [&alone, &both].map(Life::cuts));
+            let cuts = [&alone, &both].map(Life::cuts);
+            cut.iter_mut().zip(cuts).for_each(|(all, its)| *all += its);
+            let [one, two] = [&alone, &both]
+                .map(|life| (life.cuts(), life.counts[Count::Alarm as usize], life.took));
+            eprintln!(
+                "{work:?}, with its cuts, alarms and time: {one:?} alone, {two:?} beside the other personality"
+            );
             if let Some(takes_turns) = takes_turns {
                 let same = did_the_same(&takes_turns, [&alone, &both]);
                 same.unwrap_or_else(|why| panic!("{work:?}, in the order of `Count`: {why}"))
@@ -75,5 +87,9 @@ fn linux_programs_cost_what_they_cost_alone() {
                 assert_eq!(both.counts, alone.counts, "{work:?}, {what}");
             }
         }
+        let [one, two] = cut;
+        // Straight to the error output, so that a run that passes shows it too. A kernel that is always cut more often is worth a look.
+        let line = format!("cuts in all: {one} alone, {two} beside the other personality");
+        writeln!(stderr(), "{line}").expect("the error output");
     })
 }
