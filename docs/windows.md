@@ -18,7 +18,7 @@ A program sees something else here than on real Windows, and it's meant to be so
 - **What `ContextFlags` leaves out stays as it was when the exception came.** Windows says the same of `rbx`. The registers that a function needn't keep, such as `rax`, may have something else there.
 
 ## Not asked yet
-We chose these, and real Windows may do something else. `handler_edges.exe` asks about most of them.
+We chose these, and real Windows may do something else.
 - An exception that a handler from a list raises, or the filter, is a new one. No frame hears that it's nested.
 - If one exception comes instead of another, its record leads to the first one of them.
 - While a program leaves its frames, an answer that no page describes ends it. So does a frame to land in that isn't there.
@@ -29,12 +29,14 @@ We chose these, and real Windows may do something else. `handler_edges.exe` asks
 - `CONTEXT` has the data segments as the CPU has them here. They are 0 unless the program has loaded one.
 - A program may go on at an address that no address can have. It then hears of a bad address. Bits in `MXCSR` that the CPU doesn't know are left out.
 
-## Program files, not asked yet
-`image_rules.exe` asks Windows about these.
-- A place that the table of relocations names twice is moved twice.
-- A place in the program's heads may be moved, too.
-- A list that fills its section's last page and has no zero there is refused. It doesn't go on in the next section.
-- The table of relocations must lie in the file with all its bytes. It can't end in zeros that only memory has.
-- The size that the import directory says doesn't matter, unless it's 0. Then the program has no imports for us. Otherwise an empty entry ends the table.
-- A program with a section that says it has no size, and has bytes in the file, can't start.
-- Each library and each function counts towards a limit of 4,096 imports. The limit is our own.
+## Program files
+- **Each library and each function counts towards a limit of 4,096 imports.** The limit is our own.
+- **A program whose list of names fills the image's last page, without a 0 behind it, is refused before it starts.** Windows starts it, and then its loader reads behind the image. Seen from outside, it matters which thread of the new program does that: if it's the first one, the program ends with `0xc0000005` at once, and if it's another one, the first one waits for more than a minute without computing. So this case isn't recorded.
+
+Windows takes these (`image_rules.exe`), and our loader refuses them for now:
+- A list that fills its section's last page and goes on in the next section.
+- A table of relocations that ends in zeros that only memory has.
+- An import directory that says its size is 0, and has entries. For us such a program has no imports.
+- A section that says it has no size, and has bytes in the file.
+
+And one that is the other way round: a place in the program's heads that the table of relocations names. Windows refuses a file that has to move then, and ours moves the place.
