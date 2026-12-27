@@ -122,6 +122,13 @@ code!(
     "cmp eax, eax",
     "mov [rax + 8], al"
 );
+// The page with the program's code is one that it can't write to.
+code!(
+    writes_code,
+    "mov eax, 0x10005",
+    "cmp eax, eax",
+    "mov [rax], al"
+);
 code!(runs_data, "mov eax, 0x10000000", "jmp rax");
 code!(
     reads_high,
@@ -154,6 +161,7 @@ fn a_program_hears_what_has_happened() {
         for (name, its, last) in [
             ("read 0", reads_0(), 2),
             ("write 8", writes_8(), 3),
+            ("write a read-only page", writes_code(), 2),
             ("run a page without code", runs_data(), 0),
             ("read the kernel's half", reads_high(), 2),
             ("read a place that no address has", reads_nowhere(), 2),
@@ -192,10 +200,11 @@ fn a_program_hears_what_has_happened() {
                 more => say(format_args!("  {more} arguments:")),
             }
             for argument in arguments {
-                if *argument == DATA {
-                    say(format_args!(" page+0x0"))
-                } else {
-                    say(format_args!(" {argument:#x}"))
+                match *argument {
+                    it if it & !0xfff == DATA || it & !0xfff == CODE => {
+                        say(format_args!(" page+{:#x}", it & 0xfff))
+                    }
+                    it => say(format_args!(" {it:#x}")),
                 }
             }
             say(format_args!("\n"));
@@ -443,7 +452,7 @@ fn it_goes_on_with_what_a_handler_chose() {
 
 code!(has_another_stack, "mov rsp, [rcx]", "ud2");
 #[test]
-fn without_a_stack_it_ends_with_the_first_code() {
+fn without_a_stack_it_ends_with_the_last_code() {
     alone(|| {
         let machine = machine(1);
         let end = End {
@@ -468,9 +477,13 @@ fn without_a_stack_it_ends_with_the_first_code() {
             assert_eq!(says.end, end, "another code: {what}");
             assert_eq!(says.stderr.bytes, b"", "{what}");
         }
-        // It fails again each time that it's told, until its stack is used up.
-        let output = run(&machine, hears(isnt_code(), isnt_code(), DATA));
-        assert_eq!(output.end, end, "a handler that fails too");
+        // The program fails once. Its handler fails in another way each time that it's told, until the stack is used up.
+        let output = run(&machine, hears(isnt_code(), divides(), DATA));
+        let last = End {
+            how: How::Faulted,
+            code: NtStatus::STATUS_INTEGER_DIVIDE_BY_ZERO.as_u32(),
+        };
+        assert_eq!(output.end, last, "a handler that fails too");
         nothing_is_left(machine);
     })
 }
