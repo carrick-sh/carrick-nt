@@ -24,6 +24,14 @@ carrick_wire::mistakes! {
     OnlyFunctionsCount => ["carrick-pe-loader libraries_count_towards_the_limit_on_imports" says "one library too many"];
     /// Whoever reads a list goes on through the file, and not only to the end of its section.
     AListGoesOnInTheNextSection => ["carrick-pe-loader a_list_ends_with_its_section" says "a list has gone on in the next section"];
+    /// A list goes on in the next section, which lies right behind it in memory, and nobody looks there.
+    AListEndsWithItsSection => ["carrick-nt each_file_starts_or_is_refused_as_on_windows" says "a list of names fills the page, and a 0 is in the next section"];
+    /// A place in the heads is moved. Windows refuses such a table.
+    ThePlaceIsInTheHeads => ["carrick-pe-loader a_place_in_the_heads_is_refused" says "a place in the heads was moved"];
+    /// Zeros behind the last block are taken for the end of the table.
+    ZerosEndTheTable => ["carrick-nt each_library_is_as_on_windows" says "an empty block behind the relocations"];
+    /// The program lies where it wants to, and is refused because its table of relocations is wrong.
+    ATableMattersAnyway => ["carrick-nt each_file_starts_or_is_refused_as_on_windows" says "a relocation in the heads"];
     /// A section is only as long as its bytes in the file, and nobody knows of the zeros behind them.
     NoZerosFollow => ["carrick-pe-loader an_empty_list_may_lie_behind_the_files_bytes" says "a legal file was refused"];
 }

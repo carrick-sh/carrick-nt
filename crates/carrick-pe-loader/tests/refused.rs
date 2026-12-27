@@ -7,8 +7,8 @@ mod made;
 use carrick_nt_abi::Rva;
 use carrick_pe_loader::{
     parse_export_directory, ExportDirectoryInfo, ExportError, ExportTarget, ImportError,
-    MappingPlan, PeError, PeHeaders, PeLoader, StubExportProvider, TlsError, VirtualAddress,
-    MAX_IMPORTS,
+    MappingPlan, PeError, PeHeaders, PeLoader, RelocationError, StubExportProvider, TlsError,
+    VirtualAddress, MAX_IMPORTS,
 };
 
 fn hello() -> Vec<u8> {
@@ -204,22 +204,22 @@ fn libraries_count_towards_the_limit_on_imports() {
     let limit = MAX_IMPORTS;
     assert_eq!(why, PeError::Import(ImportError::TooManyImports { limit }));
 }
-/// The heads are a part of the program like any other, and a place there is moved too. Nobody has asked real Windows about that.
+/// `image_rules.json`, "a relocation in the heads": Windows doesn't load such a library, because it can't lie where it wants to. The program
+/// does lie there, so nobody looks.
 #[test]
-fn a_relocation_may_be_in_the_heads() {
-    const FAR: u64 = 0x10000;
+fn a_place_in_the_heads_is_refused() {
     let file = made::with_place(&hello(), 0, 1);
-    let first_word = |elsewhere: u64| {
-        let heads = PeHeaders::parse(&file).expect("good heads");
-        let place = VirtualAddress::new(heads.optional.image_base + elsewhere);
+    let heads = PeHeaders::parse(&file).expect("good heads");
+    let loads = |far: u64| {
+        let place = VirtualAddress::new(heads.optional.image_base + far);
         let loader = PeLoader::new(StubExportProvider::with_synthetic_fallback(1 << 32));
-        let plan = loader.with_base(place).load(&file);
-        let plan = plan.unwrap_or_else(|why| panic!("it was refused: {why}"));
-        let mut memory = vec![0; plan.total_virtual_size as usize];
-        plan.apply_to_buffer(&file, &mut memory).expect("it fits");
-        u64::from_le_bytes(*memory.first_chunk().expect("eight bytes"))
+        loader.with_base(place).load(&file)
     };
-    let was = u64::from_le_bytes(*file.first_chunk().expect("eight bytes"));
-    assert_eq!(first_word(0), was);
-    assert_eq!(first_word(FAR), was + FAR);
+    loads(0).unwrap_or_else(|why| panic!("it was refused: {why}"));
+    let why = loads(0x10000).expect_err("a place in the heads was moved");
+    let target_rva = Rva(0);
+    assert_eq!(
+        why,
+        PeError::Relocation(RelocationError::RelocationTargetOutOfBounds { target_rva })
+    );
 }
