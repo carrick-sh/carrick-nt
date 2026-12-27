@@ -22,7 +22,7 @@ pub struct TakesTurns {
     /// At so many pages both may meet, so there a cut decides who is first.
     pub both_write: u64,
 }
-/// What a program did, and how long its machine ran.
+/// What a program did, and how long it took. The start and the end of its machine don't count.
 #[derive(Clone, Copy, Debug)]
 pub struct Life {
     pub counts: Counts,
