@@ -1,7 +1,7 @@
 //! Whether several runs of a program on real Windows said the same. A line that differs once is no rule, and nobody may be held to it.
 use crate::receipt::{OracleReceipt, ReceiptExecution};
 use carrick_wire::wrong;
-use std::{collections::BTreeMap, error::Error, fmt};
+use std::{collections::BTreeMap, error::Error, fmt, num::NonZeroUsize};
 
 /// Something that differs between runs, and in which of them it was said. The first run is 1.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -87,11 +87,9 @@ fn compare_one(
     compare(all, what.into(), said.iter().map(|it| Some(&**it)));
 }
 
-/// The first of these runs, if all of them did the same. Only the time may differ.
+/// The first of these runs, if all of them did the same, and how many they were. Only the time may differ.
 pub fn agreed(mut runs: Vec<OracleReceipt>) -> Result<OracleReceipt, NoRule> {
-    if runs.is_empty() {
-        return Err(NoRule::NoRuns);
-    }
+    let count = NonZeroUsize::new(runs.len()).ok_or(NoRule::NoRuns)?;
     if wrong!(OneRunIsEnough) {
         return Ok(runs.swap_remove(0));
     }
@@ -110,7 +108,9 @@ pub fn agreed(mut runs: Vec<OracleReceipt>) -> Result<OracleReceipt, NoRule> {
     }
 
     compare_lines(&mut all, "output", &runs, |its| &its.stdout_raw);
-    compare_lines(&mut all, "error output", &runs, |its| &its.stderr_raw);
+    if !wrong!(ErrorOutputIsForgotten) {
+        compare_lines(&mut all, "error output", &runs, |its| &its.stderr_raw)
+    }
     compare_one(&mut all, "exit code", &runs, |run| {
         run.execution.exit_code.to_string()
     });
@@ -127,7 +127,9 @@ pub fn agreed(mut runs: Vec<OracleReceipt>) -> Result<OracleReceipt, NoRule> {
         });
     }
     if all.is_empty() {
-        Ok(runs.swap_remove(0))
+        let mut first = runs.swap_remove(0);
+        first.metadata.runs = Some(count);
+        Ok(first)
     } else {
         Err(NoRule::Differs(all))
     }

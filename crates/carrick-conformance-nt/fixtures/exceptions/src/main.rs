@@ -31,7 +31,7 @@ use windows_sys::Win32::Storage::FileSystem::WriteFile;
 use windows_sys::Win32::System::Console::{GetStdHandle, STD_OUTPUT_HANDLE};
 use windows_sys::Win32::System::Diagnostics::Debug::{
     AddVectoredContinueHandler, AddVectoredExceptionHandler, RaiseException,
-    SetUnhandledExceptionFilter, CONTEXT, EXCEPTION_POINTERS, EXCEPTION_RECORD,
+    SetUnhandledExceptionFilter, CONTEXT, CONTEXT_ALL_AMD64, EXCEPTION_POINTERS, EXCEPTION_RECORD,
 };
 use windows_sys::Win32::System::Environment::GetCommandLineW;
 use windows_sys::Win32::System::Memory::{VirtualAlloc, MEM_COMMIT, MEM_RESERVE, PAGE_READONLY};
@@ -78,16 +78,15 @@ macro_rules! say {
 }
 
 // Each probe has one instruction that faults, at `NAME_at`, and goes on at
-// `NAME_next`. The compiler never sees inside. The first instruction gives every
-// arithmetic flag a value, because `eflags` is printed. A probe that moves the
-// stack pointer does it again: those flags would say something about the
-// stack's address, and that is another one in each run.
+// `NAME_next`. The compiler never sees inside. `eflags` is printed, so the last
+// instruction before the fault is `cmp eax, eax`, which gives every arithmetic
+// flag a value. `xor` leaves one of them undefined. After `sub rsp` they would say
+// something about the stack's address, and that is another one in each run.
 macro_rules! probe {
     ($name:ident, $at:ident, $next:ident, [$($before:literal),*], $fault:literal, [$($after:literal),*]) => {
         global_asm!(
             concat!(".globl ", stringify!($name)),
             concat!(stringify!($name), ":"),
-            "cmp eax, eax",
             $($before,)*
             concat!(".globl ", stringify!($at)),
             concat!(stringify!($at), ":"),
@@ -110,7 +109,7 @@ probe!(
     read_null,
     read_null_at,
     read_null_next,
-    ["xor eax, eax"],
+    ["xor eax, eax", "cmp eax, eax"],
     "mov al, byte ptr [rax]",
     []
 );
@@ -118,7 +117,7 @@ probe!(
     write_null,
     write_null_at,
     write_null_next,
-    ["xor eax, eax"],
+    ["xor eax, eax", "cmp eax, eax"],
     "mov byte ptr [rax + 8], al",
     []
 );
@@ -126,7 +125,7 @@ probe!(
     write_page,
     write_page_at,
     write_page_next,
-    [],
+    ["cmp eax, eax"],
     "mov byte ptr [rcx + 5], al",
     []
 );
@@ -134,7 +133,7 @@ probe!(
     read_high,
     read_high_at,
     read_high_next,
-    ["mov rax, 0xffff800000000010"],
+    ["mov rax, 0xffff800000000010", "cmp eax, eax"],
     "mov al, byte ptr [rax]",
     []
 );
@@ -142,7 +141,7 @@ probe!(
     read_noncanonical,
     read_noncanonical_at,
     read_noncanonical_next,
-    ["mov rax, 0x8000000000000000"],
+    ["mov rax, 0x8000000000000000", "cmp eax, eax"],
     "mov al, byte ptr [rax]",
     []
 );
@@ -150,7 +149,7 @@ probe!(
     read_misaligned,
     read_misaligned_at,
     read_misaligned_next,
-    [],
+    ["cmp eax, eax"],
     "movaps xmm0, xmmword ptr [rcx + 1]",
     []
 );
@@ -166,7 +165,7 @@ probe!(
     break_short,
     break_short_at,
     break_short_next,
-    [],
+    ["cmp eax, eax"],
     ".byte 0xcc",
     []
 );
@@ -174,7 +173,7 @@ probe!(
     break_long,
     break_long_at,
     break_long_next,
-    [],
+    ["cmp eax, eax"],
     ".byte 0xcd, 0x03",
     []
 );
@@ -182,17 +181,31 @@ probe!(
     other_interrupt,
     other_interrupt_at,
     other_interrupt_next,
-    [],
+    ["cmp eax, eax"],
     ".byte 0xcd, 0x80",
     []
 );
-probe!(undefined, undefined_at, undefined_next, [], "ud2", []);
-probe!(privileged, privileged_at, privileged_next, [], "hlt", []);
+probe!(
+    undefined,
+    undefined_at,
+    undefined_next,
+    ["cmp eax, eax"],
+    "ud2",
+    []
+);
+probe!(
+    privileged,
+    privileged_at,
+    privileged_next,
+    ["cmp eax, eax"],
+    "hlt",
+    []
+);
 probe!(
     divide,
     divide_at,
     divide_next,
-    ["mov eax, 1", "xor edx, edx", "xor ecx, ecx"],
+    ["mov eax, 1", "xor edx, edx", "xor ecx, ecx", "cmp eax, eax"],
     "div ecx",
     []
 );
@@ -200,7 +213,7 @@ probe!(
     divide_too_large,
     divide_too_large_at,
     divide_too_large_next,
-    ["mov eax, 0x80000000", "cdq", "mov ecx, -1"],
+    ["mov eax, 0x80000000", "cdq", "mov ecx, -1", "cmp eax, eax"],
     "idiv ecx",
     []
 );
@@ -208,7 +221,12 @@ probe!(
     step,
     step_at,
     step_next,
-    ["pushfq", "or dword ptr [rsp], 0x100", "popfq"],
+    [
+        "cmp eax, eax",
+        "pushfq",
+        "or dword ptr [rsp], 0x100",
+        "popfq"
+    ],
     "nop",
     ["nop"]
 );
@@ -253,7 +271,7 @@ probe!(
     far_down,
     far_down_at,
     far_down_next,
-    [],
+    ["cmp eax, eax"],
     "mov byte ptr [rsp - 0x80000], al",
     []
 );
@@ -387,7 +405,11 @@ unsafe fn ask(question: &str, run: Probe, at: Label, next: Label) {
 
 unsafe fn faults() {
     ask("read 0", read_null, read_null_at, read_null_next);
-    say!("  registers told: {:#x}", KINDS.load(SeqCst));
+    // The documented kinds only. Others may depend on what the CPU has.
+    say!(
+        "  registers told: {:#x}",
+        KINDS.load(SeqCst) & CONTEXT_ALL_AMD64
+    );
     ask("write 8", write_null, write_null_at, write_null_next);
     ask(
         "write a read-only page",

@@ -59,13 +59,13 @@ cargo run -p carrick-conformance-nt --bin carrick-oracle-capture -- --dry-run
 
 The recordings are in `tests/oracle/receipts/`, each with the name of its program. If a program has several, one for each word that it can be given, the word is behind a `-`: `exceptions-fault.json`. `cargo test -p carrick-conformance-nt --test programs` says which program has none.
 
-A program is recorded only if it says the same twenty times. `--runs 20` does that: it runs the program so often, and writes the recording only if all runs agree. If they don't, it prints each line that differs. Such a line is no rule. It leaves the program, or is said in another way. To re-capture them after changing a program's source (or to capture a new program):
+A program is recorded only if it says the same twenty times. The tool runs it so often, unless `--runs` says another number, and writes the recording only if all runs agree. The recording says how many they were. If they don't, it prints each line that differs. Such a line is no rule. It leaves the program, or is said in another way. To re-capture them after changing a program's source (or to capture a new program):
 
 ```bash
 capture() {
   name=$1; shift
   cargo run -p carrick-conformance-nt --bin carrick-oracle-capture -- \
-    --host administrator@<oracle-vm-host-or-ip> --timeout 60 --runs 20 \
+    --host administrator@<oracle-vm-host-or-ip> --timeout 60 \
     --binary programs/$name.exe \
     --source crates/carrick-conformance-nt/fixtures/$name/src/main.rs \
     --output tests/oracle/receipts/$name.json "$@" # a later --output replaces this one

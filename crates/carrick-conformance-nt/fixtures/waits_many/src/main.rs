@@ -11,7 +11,8 @@
 //! never whether that is right: the recording from Windows is the answer.
 //!
 //! A line that depends on another thread being in its wait already gives that
-//! thread `SETTLE` milliseconds, because Windows has no documented way to ask.
+//! thread `SETTLE` milliseconds after it has said that it's about to wait,
+//! because Windows has no documented way to ask.
 //! Record the program several times: a line that differs between two recordings
 //! is no rule and does not belong into a test.
 
@@ -94,10 +95,18 @@ unsafe fn start(run: unsafe extern "system" fn(*mut c_void) -> u32, with: *const
     CreateThread(null(), 0, Some(run), with, 0, null_mut())
 }
 
+/// Waits until other threads have counted so far.
+unsafe fn until(counter: &AtomicU32, count: u32) {
+    while counter.load(SeqCst) < count {
+        Sleep(1);
+    }
+}
+
 /// A wait that another thread makes.
 struct Waiter {
     objects: [HANDLE; 2],
     all: bool,
+    begins: AtomicU32,
     /// What the wait returned; `STILL` while it lasts.
     returned: AtomicU32,
 }
@@ -106,6 +115,7 @@ const STILL: u32 = 0xdead_0000;
 
 unsafe extern "system" fn waiter(with: *mut c_void) -> u32 {
     let it = &*(with as *const Waiter);
+    it.begins.store(1, SeqCst);
     it.returned
         .store(wait(&it.objects, it.all, INFINITE), SeqCst);
     0
@@ -116,6 +126,7 @@ impl Waiter {
         Self {
             objects: [first, second],
             all,
+            begins: AtomicU32::new(0),
             returned: AtomicU32::new(STILL),
         }
     }
@@ -123,6 +134,7 @@ impl Waiter {
     /// Starts the wait and gives it time to begin.
     unsafe fn begin(&self) -> HANDLE {
         let thread = start(waiter, self as *const Self as *const c_void);
+        until(&self.begins, 1);
         Sleep(SETTLE);
         thread
     }
@@ -404,11 +416,14 @@ unsafe fn rivals() {
 
 static DOOR: AtomicUsize = AtomicUsize::new(0);
 static CAME: [AtomicU32; 4] = [const { AtomicU32::new(0) }; 4];
-static NEXT: AtomicUsize = AtomicUsize::new(0);
+static BEGIN: AtomicU32 = AtomicU32::new(0);
+static NEXT: AtomicU32 = AtomicU32::new(0);
 
 unsafe extern "system" fn queues(with: *mut c_void) -> u32 {
+    BEGIN.fetch_add(1, SeqCst);
     WaitForSingleObject(DOOR.load(SeqCst) as HANDLE, INFINITE);
-    CAME[NEXT.fetch_add(1, SeqCst)].store(with as usize as u32, SeqCst);
+    CAME[NEXT.load(SeqCst) as usize].store(with as usize as u32, SeqCst);
+    NEXT.fetch_add(1, SeqCst);
     0
 }
 
@@ -419,11 +434,13 @@ unsafe fn order() {
     let mut threads: [HANDLE; 4] = [null_mut(); 4];
     for (index, thread) in threads.iter_mut().enumerate() {
         *thread = start(queues, (index + 1) as *const c_void);
+        until(&BEGIN, index as u32 + 1);
         Sleep(SETTLE);
     }
-    for _ in 0..4 {
+    // Only one at a time is on its way out.
+    for out in 1..=4 {
         SetEvent(door);
-        Sleep(SETTLE);
+        until(&NEXT, out);
     }
     wait(&threads, true, INFINITE);
     say!(

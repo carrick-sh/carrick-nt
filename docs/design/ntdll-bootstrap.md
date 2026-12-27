@@ -650,7 +650,8 @@ Oracle observations are recorded in structured, immutable JSON files committed u
     },
     "source_hash_sha256": "4b227777d4dd1fc61c6f884f48641d02b4d121d3fd328cb08b5531fcacdabf8a",
     "binary_hash_sha256": "8f3b2c1e7a6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e0f",
-    "captured_at_utc": "2026-10-10T22:00:00Z"
+    "captured_at_utc": "2026-10-10T22:00:00Z",
+    "runs": 20
   },
   "execution": {
     "command": ["hello_console.exe"],

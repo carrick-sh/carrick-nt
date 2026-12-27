@@ -47,7 +47,7 @@ struct Args {
     timeout: u64,
 
     /// How often it runs. It is recorded only if all runs say the same
-    #[arg(long, default_value = "1")]
+    #[arg(long, default_value = "20")]
     runs: NonZeroU32,
 
     /// SSH port
@@ -135,6 +135,7 @@ fn main() -> ExitCode {
     match written {
         Ok(receipt) => {
             println!("Successfully captured oracle observation!");
+            println!("  Runs:        {}", args.runs);
             println!("  Exit code:   {}", receipt.execution.exit_code);
             println!(
                 "  Stdout len:  {} bytes",

@@ -5,6 +5,9 @@ use carrick_conformance_nt::{
 };
 
 fn run(output: &[u8], code: i32) -> OracleReceipt {
+    run_with(output, b"", code)
+}
+fn run_with(output: &[u8], error_output: &[u8], code: i32) -> OracleReceipt {
     let host = OracleHostInfo {
         os: "Windows".into(),
         build: "1".into(),
@@ -12,7 +15,16 @@ fn run(output: &[u8], code: i32) -> OracleReceipt {
     };
     let command = vec!["asks.exe".into()];
     OracleReceipt::new(
-        "asks", "x86_64", host, None, b"asks", "now", command, code, output, b"",
+        "asks",
+        "x86_64",
+        host,
+        None,
+        b"asks",
+        "now",
+        command,
+        code,
+        output,
+        error_output,
     )
 }
 fn differs(runs: Vec<OracleReceipt>) -> Vec<String> {
@@ -42,6 +54,18 @@ fn a_line_too_many_and_another_code_are_no_rule() {
     assert_eq!(differs(shorter), ["output, line 2", "output, line 3"]);
     assert_eq!(differs(vec![run(b"", 0), run(b"", 1)]), ["exit code"]);
 }
+#[test]
+fn error_output_counts_too() {
+    let said = |error_output| run_with(b"one\n", error_output, 0);
+    assert_eq!(
+        differs(vec![said(b"bad\n"), said(b"worse\n")]),
+        ["error output, line 1"]
+    );
+    assert_eq!(
+        differs(vec![said(b"\xff"), said(b"\xfe")]),
+        ["the error output's bytes"]
+    );
+}
 /// Both bytes are shown as the same sign, because neither is text.
 #[test]
 fn bytes_that_look_alike_are_told_apart() {
@@ -64,5 +88,9 @@ fn runs_that_agree_are_one_recording() {
     let first = run(b"one\n", 5);
     let mut later = first.clone();
     later.metadata.captured_at_utc = "later".into();
-    assert_eq!(agreed(vec![first.clone(), later]), Ok(first));
+    let recorded = agreed(vec![first.clone(), later]).expect("they agree");
+    assert_eq!(recorded.metadata.runs.map(usize::from), Some(2));
+    assert_eq!(recorded.execution, first.execution);
+    let again = OracleReceipt::from_json_str(&recorded.to_json_string_pretty().expect("text"));
+    assert_eq!(again.expect("a recording"), recorded);
 }
