@@ -10,7 +10,10 @@ use std::io::{PipeReader, Read};
 /// Where a program of ours has its code, its data and its stack. Each is far from the others.
 pub const CODE: u64 = 0x1_0000;
 pub const DATA: u64 = 0x1000_0000;
-const STACK: u64 = 0x2_0000;
+/// Where it goes on after a failed instruction.
+const HEARS: u64 = 0x1_8000;
+pub const STACK: u64 = 0x2_0000;
+pub const FIRST_SP: u64 = STACK + 16 * PAGE as u64 - 40;
 /// The first of [`DATA`] says what to do, and the second is all zero as it begins.
 pub const ROOM: u64 = DATA + PAGE as u64;
 pub const DATA_PAGES: usize = 128;
@@ -41,20 +44,33 @@ pub fn program_of(
     data: &[u8],
     data_pages: usize,
 ) -> LaunchSpec {
+    program_that_hears(code, ends_with_its_code(), entry, thread, data, data_pages)
+}
+/// The same, and `hears` is where it goes on after a failed instruction.
+pub fn program_that_hears(
+    code: &[u8],
+    hears: &[u8],
+    entry: u64,
+    thread: u64,
+    data: &[u8],
+    data_pages: usize,
+) -> LaunchSpec {
     let block = [0u64, 0, 0, 0, 0, 0, thread];
     let part = |pages, bytes| Part {
         pages,
         rights: Some(WRITE),
         bytes,
     };
+    let may_run = |pages, bytes| Part {
+        rights: Some(Rights {
+            write: false,
+            execute: true,
+        }),
+        ..part(pages, bytes)
+    };
     let mut parts = [
-        Part {
-            rights: Some(Rights {
-                write: false,
-                execute: true,
-            }),
-            ..part(pages(CODE, 1), code)
-        },
+        may_run(pages(CODE, 1), code),
+        may_run(pages(HEARS, 1), hears),
         part(pages(DATA, data_pages), data),
         part(pages(STACK, 16), &[]),
         part(pages(thread, 1), bytes_of(&block)),
@@ -62,9 +78,10 @@ pub fn program_of(
     parts.sort_by_key(|part| part.pages.start);
     let start = Start {
         pc: place(CODE),
-        sp: place(STACK + 16 * PAGE as u64 - 40),
+        sp: place(FIRST_SP),
         entry: place(entry),
         thread: place(thread),
+        exceptions: place(HEARS),
     };
     let mut bytes = vec![0; Image::len(&parts).expect("a length")];
     Image::write(start, &parts, &mut bytes).expect("an image");
@@ -96,6 +113,14 @@ macro_rules! code {
     };
 }
 
+// Nobody takes an exception, so the program ends with its code.
+code!(
+    ends_with_its_code,
+    "mov r10d, [rcx]",
+    "mov eax, 5",
+    "syscall",
+    "ud2",
+);
 /// A call as the program makes it: all 64 bits of each register, and the five arguments on the stack.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Asks {

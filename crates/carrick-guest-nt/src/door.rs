@@ -1,5 +1,6 @@
-//! What each call does. There are two, and every other is counted and refused.
+//! What each call does. There are four, and every other is counted and refused.
 use crate::{
+    exception,
     nt::NtThread,
     regs::{Call, NtRegs},
 };
@@ -20,6 +21,8 @@ pub(crate) enum Early {
     Unwritten,
     /// The thread gets no answer, because nobody will read it.
     Dying,
+    /// Nor here: it has registers of its own choice now.
+    Moved,
 }
 impl From<NtStatus> for Early {
     fn from(why: NtStatus) -> Self {
@@ -36,6 +39,8 @@ where
     let done = match NtServiceId::from_u32(call.number) {
         Some(NtServiceId::NtTerminateProcess) => terminate_process(cx, call),
         Some(NtServiceId::NtWriteFile) => write_file(cx, me, call),
+        Some(NtServiceId::GoesOn) => exception::goes_on(cx, call.first),
+        Some(NtServiceId::NobodyTookIt) => Err(exception::nobody_took_it(cx, call.first)),
         Some(NtServiceId::NtClose) | None => Err(Early::Unwritten),
     };
     let status = match done {
@@ -49,7 +54,7 @@ where
                 NtStatus::STATUS_NOT_IMPLEMENTED
             }
         }
-        Err(Early::Dying) => return,
+        Err(Early::Dying | Early::Moved) => return,
     };
     #[cfg(carrick_planted)]
     if wrong!(SwitchKeepsLastGs) {
@@ -274,7 +279,7 @@ pub(crate) fn range(at: u64, len: usize) -> Option<UserRange> {
     UserRange::new(at, len)
 }
 /// Why a program's own bytes weren't copied. If the program can't go on, it has been ended.
-fn not_copied<S: Sys>(cx: &mut Cx<'_, S>, why: AccessError) -> Early {
+pub(crate) fn not_copied<S: Sys>(cx: &mut Cx<'_, S>, why: AccessError) -> Early {
     match why {
         AccessError::Fault { .. } => NtStatus::STATUS_ACCESS_VIOLATION.into(),
         AccessError::Killed(_) => Early::Dying,
@@ -300,7 +305,7 @@ fn not_sent<S: Sys>(cx: &mut Cx<'_, S>, why: StreamEnd) -> Early {
     }
 }
 /// A page of the program's has no memory, and there's no answer that would help it.
-fn out_of_memory<S: Sys>(cx: &mut Cx<'_, S>) -> Early {
+pub(crate) fn out_of_memory<S: Sys>(cx: &mut Cx<'_, S>) -> Early {
     cx.process().end(&mut cx.at, Kill::OutOfMemory);
     Early::Dying
 }

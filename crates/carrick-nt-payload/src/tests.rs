@@ -18,6 +18,7 @@ const START: Start = {
         sp: at,
         entry: at,
         thread: at,
+        exceptions: at,
     }
 };
 const READ: Rights = Rights {
@@ -65,6 +66,7 @@ fn what_is_written_is_read_back() {
         sp: va(0x1_5fd8),
         entry: va(0x1_0001),
         thread: va(0x2_0000),
+        exceptions: va(0x1_0002),
     };
     let all = written(start, &five()).expect("an image");
     let image = Image::read(&all).expect("an image");
