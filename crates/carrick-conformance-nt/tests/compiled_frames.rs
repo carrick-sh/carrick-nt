@@ -238,8 +238,8 @@ struct Found {
     functions: usize,
     places: usize,
     wrong: Vec<String>,
-    /// The same in an epilogue that ends with a jump to where a register says. The page about it doesn't have those, so the unwinder
-    /// doesn't take them for epilogues. `unwinding.exe` asks Windows.
+    /// The same in an epilogue that ends with a jump to where one of `r8` to `r15` says. Real Windows takes a jump to `rax` for the end
+    /// of a function, and nobody has asked it about these yet.
     wrong_before_a_jump: Vec<String>,
 }
 fn look_at(tool: &Path, name: &str, path: &Path, found: &mut Found) {
