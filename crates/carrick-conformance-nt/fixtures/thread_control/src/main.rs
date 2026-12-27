@@ -19,6 +19,10 @@
 //!
 //! The program ends while one of its threads is still suspended. Its exit code 0
 //! is the answer to whether that keeps a process alive.
+//!
+//! No wait is without a limit. If something doesn't come in `LIMIT`
+//! milliseconds, the last line says what, and the exit code is 3. A thread of
+//! its own watches for calls that don't come back at all.
 
 #![no_std]
 #![no_main]
@@ -30,22 +34,28 @@ use core::panic::PanicInfo;
 use core::ptr::{null, null_mut};
 use core::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering::SeqCst};
 use windows_sys::Wdk::System::Threading::NtWaitForSingleObject;
-use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, HANDLE};
+use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, HANDLE, WAIT_OBJECT_0};
 use windows_sys::Win32::Storage::FileSystem::WriteFile;
 use windows_sys::Win32::System::Console::{GetStdHandle, STD_OUTPUT_HANDLE};
 use windows_sys::Win32::System::Diagnostics::Debug::{
     GetThreadContext, SetThreadContext, CONTEXT, CONTEXT_ALL_AMD64,
 };
+use windows_sys::Win32::System::SystemInformation::GetTickCount64;
 use windows_sys::Win32::System::Threading::{
-    CreateEventW, CreateMutexW, CreateThread, ExitProcess, GetCurrentThread, GetExitCodeThread,
-    QueueUserAPC, ResumeThread, SetEvent, Sleep, SleepEx, SuspendThread, TerminateThread,
-    WaitForSingleObject, WaitForSingleObjectEx, CREATE_SUSPENDED, INFINITE,
+    CreateEventW, CreateMutexW, CreateThread, ExitProcess, GetCurrentProcess, GetCurrentThread,
+    GetExitCodeThread, QueueUserAPC, ResumeThread, SetEvent, Sleep, SleepEx, SuspendThread,
+    TerminateProcess, TerminateThread, WaitForSingleObject, WaitForSingleObjectEx,
+    CREATE_SUSPENDED,
 };
 
 /// How long another thread gets to reach its wait.
 const SETTLE: u32 = 200;
 /// How long a wait that may never end is watched.
 const WATCH: u32 = 500;
+/// How long anything may take that has to come. No question lasts that long.
+const LIMIT: u32 = 10_000;
+/// How long the whole program may take. Whoever records it waits longer.
+const ALL: u32 = 40_000;
 /// A wait that hasn't returned.
 const STILL: u32 = 0xdead_0000;
 
@@ -114,10 +124,36 @@ unsafe fn say_came(question: &str) {
     say!("{}: {:?}", question, &seen[..count]);
 }
 
+/// Says what didn't come, and ends the program without asking its other threads.
+unsafe fn give_up(what: &str) -> ! {
+    say!("no end: {}", what);
+    TerminateProcess(GetCurrentProcess(), 3);
+    loop {
+        Sleep(LIMIT);
+    }
+}
+
+/// Ends the program if a call doesn't come back. The line before says where.
+unsafe extern "system" fn watches(_: *mut c_void) -> u32 {
+    Sleep(ALL);
+    give_up("the call after the last line")
+}
+
 /// Waits until another thread has said that it's there.
 unsafe fn until(said: &AtomicU32) {
+    let from = GetTickCount64();
     while said.load(SeqCst) == 0 {
+        if GetTickCount64() - from > LIMIT.into() {
+            give_up("a thread doesn't say that it runs");
+        }
         Sleep(1);
+    }
+}
+
+/// Waits until another thread has ended.
+unsafe fn ended(thread: HANDLE, whose: &str) {
+    if WaitForSingleObject(thread, LIMIT) != WAIT_OBJECT_0 {
+        give_up(whose);
     }
 }
 
@@ -173,12 +209,17 @@ impl Waiter {
         self.returned.load(SeqCst)
     }
 
-    unsafe fn finish(self, thread: HANDLE) {
+    /// The thread still has the address of `self`, so this must not move it.
+    unsafe fn finish(&self, thread: HANDLE) {
+        let from = GetTickCount64();
         while self.returned.load(SeqCst) == STILL {
+            if GetTickCount64() - from > LIMIT.into() {
+                give_up("a wait whose event is set");
+            }
             SetEvent(self.event);
             WaitForSingleObject(thread, 10);
         }
-        WaitForSingleObject(thread, INFINITE);
+        ended(thread, "a thread whose wait has returned");
         CloseHandle(thread);
         CloseHandle(self.event);
     }
@@ -186,7 +227,7 @@ impl Waiter {
 
 /// Whether a suspended thread's wait goes on without it.
 unsafe fn suspended_waits() {
-    let it = Waiter::new(INFINITE, false);
+    let it = Waiter::new(LIMIT, false);
     let thread = it.begin();
     say!("suspend: {} {}", stop(thread), stop(thread));
     SetEvent(it.event);
@@ -202,7 +243,7 @@ unsafe fn suspended_waits() {
     say!("  resume of a running thread: {}", ResumeThread(thread));
     it.finish(thread);
 
-    let it = Waiter::new(INFINITE, false);
+    let it = Waiter::new(LIMIT, false);
     let thread = it.begin();
     stop(thread);
     SetEvent(it.event);
@@ -242,7 +283,7 @@ unsafe fn suspend_counts() {
         "resume of a thread that suspended itself: {}",
         ResumeThread(thread)
     );
-    WaitForSingleObject(thread, INFINITE);
+    ended(thread, "a thread that suspended itself, after its resume");
     let mut code = STILL;
     GetExitCodeThread(thread, &mut code);
     say!("  its own suspend returned: {}", code);
@@ -355,6 +396,8 @@ struct Kept {
     stack: AtomicU64,
     rbx: AtomicU64,
     r12: AtomicU64,
+    /// Counted from now, in steps of 100 ns, because it's less than nothing.
+    limit: i64,
 }
 
 // Waits with the call that is nearest to the kernel, so nobody has moved these
@@ -372,7 +415,7 @@ global_asm!(
     "mov r12, 0x0102030405060708",
     "mov rcx, [rdi]",
     "xor edx, edx",
-    "xor r8d, r8d",
+    "lea r8, [rdi + 48]",
     "mov dword ptr [rdi + 16], 1",
     "call qword ptr [rdi + 8]",
     "mov [rdi + 20], eax",
@@ -392,6 +435,7 @@ const _: () = {
     assert!(core::mem::offset_of!(Kept, stack) == 24);
     assert!(core::mem::offset_of!(Kept, rbx) == 32);
     assert!(core::mem::offset_of!(Kept, r12) == 40);
+    assert!(core::mem::offset_of!(Kept, limit) == 48);
 };
 extern "system" {
     fn waits(with: *mut c_void) -> u32;
@@ -408,6 +452,7 @@ unsafe fn waiting_registers() {
         stack: AtomicU64::new(0),
         rbx: AtomicU64::new(0),
         r12: AtomicU64::new(0),
+        limit: -10_000 * i64::from(LIMIT),
     };
     let thread = start(waits, &it as *const Kept as *const c_void, 0);
     until(&it.begins);
@@ -424,6 +469,28 @@ unsafe fn waiting_registers() {
         "  stack pointer, below the caller's: {:#x}",
         it.stack.load(SeqCst).wrapping_sub(seen.0.Rsp)
     );
+    // The other registers belong to the call. A name says what one of them has.
+    let name = |value: u64| match value {
+        0 => "0",
+        _ if value == seen.0.Rip => "rip",
+        _ if value == it.event as u64 => "the handle",
+        _ if value == &it.limit as *const i64 as u64 => "the limit's address",
+        _ if value == seen.0.EFlags.into() => "eflags",
+        _ => "something else",
+    };
+    say!(
+        "  rax {} rcx {} rdx {} r8 {}",
+        name(seen.0.Rax),
+        name(seen.0.Rcx),
+        name(seen.0.Rdx),
+        name(seen.0.R8)
+    );
+    say!(
+        "  r9 {} r10 {} r11 {}",
+        name(seen.0.R9),
+        name(seen.0.R10),
+        name(seen.0.R11)
+    );
     seen.0.R12 = 0x2a;
     say!("  set: {}", SetThreadContext(thread, &seen.0));
     SetEvent(it.event);
@@ -435,7 +502,7 @@ unsafe fn waiting_registers() {
         it.rbx.load(SeqCst),
         it.r12.load(SeqCst)
     );
-    WaitForSingleObject(thread, INFINITE);
+    ended(thread, "a thread whose registers were changed in its wait");
     CloseHandle(thread);
     CloseHandle(it.event);
 }
@@ -488,7 +555,7 @@ unsafe fn apcs() {
     QueueUserAPC(Some(apc), thread, 1);
     QueueUserAPC(Some(apc), thread, 2);
     ResumeThread(thread);
-    WaitForSingleObject(thread, INFINITE);
+    ended(thread, "a thread with two APCs");
     say_came("APCs queued before the thread ran");
     let mut code = STILL;
     GetExitCodeThread(thread, &mut code);
@@ -497,14 +564,14 @@ unsafe fn apcs() {
     say!("APC for an ended thread: {} error {}", late, GetLastError());
     CloseHandle(thread);
 
-    let it = Waiter::new(INFINITE, true);
+    let it = Waiter::new(LIMIT, true);
     let thread = it.begin();
     QueueUserAPC(Some(apc), thread, 1);
     say!("APC for an alertable waiter: {:#x}", it.watched(thread));
     say_came("  came");
     it.finish(thread);
 
-    let it = Waiter::new(INFINITE, false);
+    let it = Waiter::new(LIMIT, false);
     let thread = it.begin();
     QueueUserAPC(Some(apc), thread, 1);
     say!(
@@ -515,7 +582,7 @@ unsafe fn apcs() {
     it.finish(thread);
     say_came("  came at its end");
 
-    let it = Waiter::new(INFINITE, true);
+    let it = Waiter::new(LIMIT, true);
     let thread = it.begin();
     stop(thread);
     SetEvent(it.event);
@@ -529,7 +596,7 @@ unsafe fn apcs() {
     it.finish(thread);
     say_came("  came");
 
-    let it = Waiter::new(INFINITE, true);
+    let it = Waiter::new(LIMIT, true);
     let thread = it.begin();
     stop(thread);
     QueueUserAPC(Some(apc), thread, 1);
@@ -547,9 +614,9 @@ unsafe fn apcs() {
 static TAKEN: AtomicU32 = AtomicU32::new(0);
 
 unsafe extern "system" fn takes_and_stays(with: *mut c_void) -> u32 {
-    WaitForSingleObject(with as HANDLE, INFINITE);
+    WaitForSingleObject(with as HANDLE, LIMIT);
     TAKEN.store(1, SeqCst);
-    Sleep(INFINITE);
+    Sleep(LIMIT);
     0
 }
 
@@ -572,7 +639,7 @@ unsafe fn termination() {
     CloseHandle(thread);
     CloseHandle(mutex);
 
-    let it = Waiter::new(INFINITE, false);
+    let it = Waiter::new(LIMIT, false);
     let thread = it.begin();
     stop(thread);
     say!(
@@ -589,12 +656,14 @@ unsafe fn termination() {
 #[no_mangle]
 pub extern "C" fn mainCRTStartup() -> ! {
     unsafe {
+        CloseHandle(start(watches, null(), 0));
         suspended_waits();
         suspend_counts();
         registers();
         waiting_registers();
         apcs();
         termination();
+        say!("the end, with a thread that is still suspended");
         ExitProcess(0);
     }
 }
