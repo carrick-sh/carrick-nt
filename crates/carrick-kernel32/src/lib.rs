@@ -9,6 +9,7 @@
 //! **A function is exported only if real Windows has been asked about it.** A program that wants another one doesn't start, and hears its
 //! name. A test reads the exports of the built file: `every_export_has_its_question`.
 
+#![cfg(windows)]
 #![no_std]
 
 use carrick_nt_abi::{GuestVa, IoStatusBlock, NtHandle, NtStatus, Peb, RtlUserProcessParameters};

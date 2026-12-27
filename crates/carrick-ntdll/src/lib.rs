@@ -8,6 +8,7 @@
 //! **A function is exported only if real Windows has been asked about it.** What begins with `carrick_` is our own, for our kernel and our
 //! other library, and Windows has nothing with that name. A test reads the exports of the built file: `every_export_has_its_question`.
 
+#![cfg(windows)]
 #![no_std]
 
 mod exceptions;

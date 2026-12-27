@@ -3,19 +3,19 @@ members = [
     "crates/carrick-conformance-nt",
     "crates/carrick-guest-nt",
     "crates/carrick-kernel-both",
+    "crates/carrick-kernel32",
     "crates/carrick-nt",
     "crates/carrick-nt-abi",
     "crates/carrick-nt-mistakes",
     "crates/carrick-nt-payload",
     "crates/carrick-nt-user",
+    "crates/carrick-ntdll",
     "crates/carrick-pe-loader",
     "xtask",
 ]
 exclude = [
     "crates/carrick-conformance-nt/fixtures/hello_console",
     "crates/carrick-conformance-nt/fixtures/echo_cmdline_env",
-    "crates/carrick-ntdll",
-    "crates/carrick-kernel32",
 ]
 resolver = "2"
 
@@ -77,6 +77,16 @@ fn_params_excessive_bools = "warn"
 allow_attributes = "warn"
 allow_attributes_without_reason = "warn"
 ignore_without_reason = "warn"
+
+# Our two libraries for Windows' programs. They are members of this workspace, and not workspaces of their own, because their files are kept:
+# cargo names a part inside of the workspace by its place there, and one outside by its whole path. Then each folder would make another file.
+[profile.library]
+inherits = "release"
+panic = "abort"
+opt-level = "z"
+lto = true
+codegen-units = 1
+overflow-checks = false
 
 [profile.release]
 overflow-checks = true
