@@ -1,0 +1,28 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "handler_rules",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "a5c216202a87c0d6ee2742d2accbdc6657f2e3123b43fd88e834ceb872a10e5a",
+    "binary_hash_sha256": "6ccd1dad25378cfaee7becb4c6d5a0cfdb6f1599b9377dd949e9d82996739007",
+    "captured_at_utc": "2026-12-27T21:45:55Z",
+    "runs": 20
+  },
+  "execution": {
+    "command": [
+      "handler_rules.exe",
+      "segments"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "cs and ss are 0\r\n  told: cs 0x33 ss 0x2b\r\n  goes on with flags 0x246 rbx 0x11 mxcsr 0x1f80 cs 0x33 ss 0x2b\r\n",
+    "stdout_base64": "Y3MgYW5kIHNzIGFyZSAwDQogIHRvbGQ6IGNzIDB4MzMgc3MgMHgyYg0KICBnb2VzIG9uIHdpdGggZmxhZ3MgMHgyNDYgcmJ4IDB4MTEgbXhjc3IgMHgxZjgwIGNzIDB4MzMgc3MgMHgyYg0K",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

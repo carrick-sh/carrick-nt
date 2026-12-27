@@ -1,0 +1,28 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "exceptions_stack",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "cbd5d6c829cdbaee5e56eb8b8b814122ca6e0c2b85aa16a2bf77742a4ef38184",
+    "binary_hash_sha256": "47981a4a3bc38ada8ce15545d87772295fa5df073c1b7f094beb066cc1eca0b9",
+    "captured_at_utc": "2026-12-27T21:01:21Z",
+    "runs": 20
+  },
+  "execution": {
+    "command": [
+      "exceptions_stack.exe",
+      "overflow"
+    ],
+    "exit_code": -1073741571,
+    "stdout_raw": "a vectored handler was asked: 0xc00000fd\r\n",
+    "stdout_base64": "YSB2ZWN0b3JlZCBoYW5kbGVyIHdhcyBhc2tlZDogMHhjMDAwMDBmZA0K",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

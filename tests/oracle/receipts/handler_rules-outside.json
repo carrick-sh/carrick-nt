@@ -1,0 +1,28 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "handler_rules",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "a5c216202a87c0d6ee2742d2accbdc6657f2e3123b43fd88e834ceb872a10e5a",
+    "binary_hash_sha256": "6ccd1dad25378cfaee7becb4c6d5a0cfdb6f1599b9377dd949e9d82996739007",
+    "captured_at_utc": "2026-12-27T21:40:01Z",
+    "runs": 20
+  },
+  "execution": {
+    "command": [
+      "handler_rules.exe",
+      "outside"
+    ],
+    "exit_code": -1073741795,
+    "stdout_raw": "a fault on a stack that isn't the thread's\r\n  the first of the list hears 0xc000001d flags 0x0\r\n  the continue handler hears 0xc000001d\r\n",
+    "stdout_base64": "YSBmYXVsdCBvbiBhIHN0YWNrIHRoYXQgaXNuJ3QgdGhlIHRocmVhZCdzDQogIHRoZSBmaXJzdCBvZiB0aGUgbGlzdCBoZWFycyAweGMwMDAwMDFkIGZsYWdzIDB4MA0KICB0aGUgY29udGludWUgaGFuZGxlciBoZWFycyAweGMwMDAwMDFkDQo=",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}
