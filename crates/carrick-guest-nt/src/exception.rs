@@ -1,0 +1,173 @@
+//! What a program hears when one of its instructions fails.
+//!
+//! The kernel does two things for it. It writes what has happened below the program's stack pointer, and lets the program go on in our
+//! `ntdll`. And it lets a thread go on with registers that the program has chosen. Who is asked in between, and in which order, is no
+//! business of the kernel's.
+use crate::{
+    door::{Early, not_copied, out_of_memory},
+    regs::NtRegs,
+};
+use carrick_arch::{Access, Arch, UserFault, UserVa};
+use carrick_kernel::{Cx, Trouble};
+use carrick_mem::{AccessError, Sys};
+use carrick_nt_abi::{NtStatus, exception::ExceptionRecord};
+use carrick_wire::{End, How, low_half, wrong};
+
+/// Where the program is, as seen from the instruction that failed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stopped {
+    /// Still at it.
+    At,
+    /// It was made to stop there, and the CPU may be behind it already.
+    ForADebugger,
+    /// At the next one, because it does one at a time.
+    AfterAStep,
+}
+/// One failed instruction, in NT's words.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Exception {
+    pub code: NtStatus,
+    /// What more there is to say. The first `None` ends them.
+    ///
+    /// Bare: they mean something else for each code.
+    pub arguments: [Option<u64>; 3],
+    pub stopped: Stopped,
+}
+/// The CPU doesn't say which address it was. Real Windows says so with this one (`exceptions.json`, "read a place that no address has").
+const NOBODY_KNOWS_WHERE: u64 = u64::MAX;
+
+impl From<Trouble> for Exception {
+    /// Real Windows was asked about each of these but two (`exceptions.json`): there is no file behind any memory yet that could be too
+    /// short, and nobody has asked about an access that isn't aligned where a program wants to hear of that.
+    ///
+    /// Two are less than Windows says, because the core doesn't tell more. A division fails in two ways, and x87 and SSE fail in several.
+    /// Whoever asks the program's handlers can find out, from the instruction and from the registers.
+    fn from(trouble: Trouble) -> Exception {
+        use NtStatus as Is;
+        let touched = |at, access| [Some(kind_of(access)), Some(at), None];
+        let nothing = [None; 3];
+        let at = Stopped::At;
+        let (code, arguments, stopped) = match trouble {
+            Trouble::Memory { va, access } => {
+                (Is::STATUS_ACCESS_VIOLATION, touched(va.get(), access), at)
+            }
+            Trouble::PastTheEnd { va, access } => {
+                let why = Some(Is::STATUS_END_OF_FILE.as_u32().into());
+                let arguments = [Some(kind_of(access)), Some(va.get()), why];
+                (Is::STATUS_IN_PAGE_ERROR, arguments, at)
+            }
+            Trouble::Cpu(UserFault::OutOfReach { va, access }) => {
+                (Is::STATUS_ACCESS_VIOLATION, touched(va, access), at)
+            }
+            // So is `int 0x29`, with which a program says that it's broken. NT ends it at once then, and the core doesn't say which
+            // interrupt it was.
+            Trouble::Cpu(UserFault::GeneralProtection | UserFault::Stack) => {
+                let arguments = touched(NOBODY_KNOWS_WHERE, Access::Read);
+                (Is::STATUS_ACCESS_VIOLATION, arguments, at)
+            }
+            Trouble::Cpu(UserFault::Undefined | UserFault::ReadsId(_)) => {
+                (Is::STATUS_ILLEGAL_INSTRUCTION, nothing, at)
+            }
+            Trouble::Cpu(UserFault::Breakpoint) => {
+                let arguments = [Some(0), None, None];
+                (Is::STATUS_BREAKPOINT, arguments, Stopped::ForADebugger)
+            }
+            Trouble::Cpu(UserFault::Step) => (Is::STATUS_SINGLE_STEP, nothing, Stopped::AfterAStep),
+            Trouble::Cpu(UserFault::Divide) => (Is::STATUS_INTEGER_DIVIDE_BY_ZERO, nothing, at),
+            Trouble::Cpu(UserFault::Float) => (Is::STATUS_FLOAT_INVALID_OPERATION, nothing, at),
+            Trouble::Cpu(UserFault::Unaligned { .. }) => {
+                (Is::STATUS_DATATYPE_MISALIGNMENT, nothing, at)
+            }
+        };
+        Exception {
+            code,
+            arguments,
+            stopped,
+        }
+    }
+}
+/// The first argument of `EXCEPTION_ACCESS_VIOLATION`, after "`EXCEPTION_RECORD`".
+fn kind_of(access: Access) -> u64 {
+    match access {
+        Access::Read => 0,
+        Access::Write => 1,
+        Access::Execute => 8,
+    }
+}
+impl Exception {
+    /// As the program finds it, with the address of the instruction.
+    ///
+    /// Bare: whatever the program had as its address.
+    pub fn record(&self, address: u64) -> ExceptionRecord {
+        let mut record = ExceptionRecord {
+            code: self.code.as_u32(),
+            flags: 0,
+            before: 0,
+            address,
+            count: 0,
+            unused: 0,
+            arguments: [0; 15],
+        };
+        if wrong!(AFaultHasNoCode) {
+            record.code = 0
+        }
+        for (to, some) in record.arguments.iter_mut().zip(self.arguments) {
+            let Some(some) = some else { break };
+            *to = some;
+            record.count = record.count.saturating_add(1)
+        }
+        record
+    }
+}
+
+/// The program goes on in our `ntdll`. If its stack has no room for what has happened, nobody can tell it, and it ends with the
+/// exception's code.
+pub(crate) fn tell<S: Sys>(cx: &mut Cx<'_, S>, trouble: Trouble, exceptions: UserVa)
+where
+    <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
+{
+    let what = Exception::from(trouble);
+    let why = match <S::A as Arch>::Regs::told(cx, &what, exceptions) {
+        Ok(()) => return,
+        Err(why) => why,
+    };
+    match why {
+        AccessError::Killed(_) => {}
+        AccessError::NoMemory => {
+            let _: Early = out_of_memory(cx);
+        }
+        AccessError::Fault { .. } => {
+            let mut code = what.code;
+            if wrong!(ALostStackHidesTheReason) {
+                code = NtStatus::STATUS_ACCESS_VIOLATION
+            }
+            ends(cx, code)
+        }
+    }
+}
+fn ends<S: Sys>(cx: &mut Cx<'_, S>, code: NtStatus) {
+    let (how, code) = (How::Faulted, code.as_u32());
+    cx.end_process(End { how, code })
+}
+
+/// `GoesOn`: the thread has other registers now, and no answer. Any value may be in them. What a CPU would refuse is left out, and the
+/// rest is the program's own trouble.
+///
+/// Bare: two addresses, as the program has written them.
+pub(crate) fn goes_on<S: Sys>(cx: &mut Cx<'_, S>, first: [u64; 4]) -> Result<(), Early>
+where
+    <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
+{
+    let [context, more, ..] = first;
+    let done = <S::A as Arch>::Regs::goes_on(cx, context, more);
+    done.map_err(|why| not_copied(cx, why))?;
+    Err(Early::Moved)
+}
+/// `NobodyTookIt`: as if the kernel had never told anybody.
+///
+/// Bare: a status, as the program has written it.
+pub(crate) fn nobody_took_it<S: Sys>(cx: &mut Cx<'_, S>, first: [u64; 4]) -> Early {
+    let [code, ..] = first;
+    ends(cx, NtStatus::from_raw(low_half(code)));
+    Early::Dying
+}

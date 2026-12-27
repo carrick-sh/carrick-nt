@@ -6,8 +6,10 @@ It runs unmodified Windows binaries on Carrick's shared guest kernel.
 **Status: a trial.** Its plan is `docs/design/NT-TRIAL.md` in carrick. Our
 kept programs run on Carrick's kernel, except those that the list below names, on x86-64 with KVM, beside Linux programs in the same machine: their output
 and exit codes match what real Windows Server 2025 recorded for the exact same
-binaries (`tests/oracle/receipts/`). The kernel knows two calls, to write and to
-end, and nothing else. A program from elsewhere won't run.
+binaries (`tests/oracle/receipts/`). The kernel knows calls to write
+and to end. After a failed instruction it tells our `ntdll` what has happened, and
+it lets a program go on with other registers. Nobody asks a program's own handlers
+yet. A program from elsewhere won't run.
 
 - **`write_to_pipes.exe`** does not run on Carrick yet because `CreatePipe` is
   not implemented in our `kernel32`. Another test (`a_write_to_a_closed_pipe_is_refused`

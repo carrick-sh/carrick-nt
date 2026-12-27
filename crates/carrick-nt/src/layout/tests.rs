@@ -94,6 +94,8 @@ fn it_begins_as_if_it_were_called() {
         part.expect("a part").pages.start.get()
     };
     assert_eq!(begins_in(start.pc), NTDLL_AT + 0x1000);
+    assert_eq!(begins_in(start.exceptions), NTDLL_AT + 0x1000);
+    assert_ne!(start.exceptions, start.pc, "both are the same function");
     assert_eq!(begins_in(start.entry), 0x1_4000_1000);
     assert_eq!(begins_in(start.thread), THREAD_AT);
 }

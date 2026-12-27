@@ -11,7 +11,21 @@ fn main() -> ExitCode {
 #[cfg(carrick_planted)]
 fn main() -> ExitCode {
     use carrick_ladder::plant::{check, watch};
+    use carrick_wire::{Planted, Witness};
     use std::{env, process::Command, time::Duration};
+
+    /// One of carrick's own mistakes that a test here has to notice too: the kernel sets the alarm anew at each turn.
+    const OF_CARRICK: &[&[Planted]] = &[&[Planted {
+        name: "carrick_kernel::EarlyAlarmIsReplaced",
+        list: "carrick_kernel::mistakes::sched",
+        tests: &[Witness {
+            test: "carrick-nt linux_programs_cost_what_they_cost_alone",
+            says: "more alarms than the clock has time for",
+            only_on: Some("x86_64"),
+        }],
+        only_on: Some("x86_64"),
+        only_waits: None,
+    }]];
 
     /// Far longer than any test takes. Each has a limit of its own.
     const LIMIT: Duration = Duration::from_secs(300);
@@ -23,6 +37,7 @@ fn main() -> ExitCode {
         carrick_nt_payload::mistakes::MISTAKES,
         carrick_nt_user::mistakes::MISTAKES,
         carrick_pe_loader::mistakes::MISTAKES,
+        OF_CARRICK,
     ];
     let all = lists.into_iter().flatten().copied().flatten().copied();
     // With a word, only those that have it in their names.

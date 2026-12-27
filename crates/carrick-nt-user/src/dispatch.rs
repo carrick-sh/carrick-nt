@@ -1,10 +1,12 @@
 //! Who is asked about an exception, and in which order: "Vectored Exception Handling", "x64 exception handling" and
 //! "SetUnhandledExceptionFilter".
 //!
+//! This is the first pass. Whoever takes the exception starts the second one, which is [`land`](crate::land).
+//!
 //! The handlers are a program's own, and so are its stack and its unwind data. Whatever they say, the search ends.
-use crate::{BadUnwind, CodeVa, Frame, Function, Handles, Module, Registers, StackVa};
+use crate::{BadUnwind, CodeVa, Frame, Function, Handles, Left, Module, Registers, Rva, StackVa};
 use carrick_wire::wrong;
-use core::{fmt, ops::ControlFlow};
+use core::fmt;
 
 /// How much one search may still do. Everything that a program can make longer costs something: a handler, a frame, an unwind code.
 #[derive(Debug)]
@@ -35,11 +37,11 @@ pub struct StackRange {
 }
 impl StackRange {
     /// Whether a word of 64 bits lies there.
-    fn has_word(&self, StackVa(at): StackVa) -> bool {
+    pub(crate) fn has_word(&self, StackVa(at): StackVa) -> bool {
         at >= self.from.0 && at.checked_add(8).is_some_and(|end| end <= self.to.0)
     }
     /// A frame can begin at the very end, if nothing is left in it.
-    fn has(&self, at: StackVa) -> bool {
+    pub(crate) fn has(&self, at: StackVa) -> bool {
         (self.from..=self.to).contains(&at)
     }
 }
@@ -81,6 +83,37 @@ pub struct Asked<'a, 'm> {
     pub data: CodeVa,
     /// The registers of the frame's caller.
     pub caller: &'m Registers,
+    /// An earlier exception was asking this frame, or one below it, as the new one came. So this one happened inside a handler.
+    pub nested: bool,
+}
+impl Asked<'_, '_> {
+    /// Bare: what the handler finds in the record's flags beside its own: `EXCEPTION_NESTED_CALL`.
+    pub fn flags(&self) -> u32 {
+        if self.nested && !wrong!(NobodySaysNested) {
+            0x10
+        } else {
+            0
+        }
+    }
+}
+
+/// What the handler of a frame has said.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Says<'p> {
+    /// Bare: a number, until [`dispatch`] or [`land`](crate::land) has read it.
+    Answer(i32),
+    /// It's no frame of the program's. An earlier search was asking a handler from there as the new exception came.
+    WasAsking(StackVa),
+    /// The same for the second pass. These are the registers of the frame that it was asking, and all below it are done with.
+    WasUnwinding(&'p Registers),
+}
+/// Another exception, because somebody has answered what can't be.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Another {
+    /// Somebody said that the program goes on, and it can't: `EXCEPTION_NONCONTINUABLE_EXCEPTION`.
+    MayNotGoOn,
+    /// The handler of a frame has said something that no page describes: `EXCEPTION_INVALID_DISPOSITION`.
+    BadAnswer,
 }
 
 /// The program that has the exception. Whoever calls [`dispatch`] knows how to call a function of it, and has the record and the registers
@@ -88,43 +121,36 @@ pub struct Asked<'a, 'm> {
 ///
 /// Bare: what a handler answers is a number until [`dispatch`] has read it.
 pub trait Program {
-    /// Reads the stack. `None` if nobody can. It's only asked about places inside the [`StackRange`].
+    /// Reads the stack. `None` if nobody can. It's only asked about words inside the [`StackRange`]. Such a word may lie anywhere there:
+    /// a program can set its stack pointer to a place that isn't a multiple of 8.
     fn read(&mut self, at: StackVa) -> Option<u64>;
     /// The handler that has its turn after that one, or the first. The program may change its lists whenever a handler runs.
     fn next(&mut self, list: List, after: Option<Turn>) -> Option<(Turn, CodeVa)>;
     /// Calls a handler out of a list.
     fn ask(&mut self, handler: CodeVa) -> i32;
     /// Calls the handler of a frame.
-    fn ask_frame(&mut self, its: &Asked<'_, '_>) -> i32;
+    fn ask_frame(&mut self, its: &Asked<'_, '_>) -> Says<'_>;
+    /// Calls the handler of a frame that the program leaves.
+    fn ask_left(&mut self, its: &Left<'_, '_>) -> Says<'_>;
     /// Calls the filter for what nobody handles. `None` if the program has set none.
     fn ask_filter(&mut self) -> Option<i32>;
+    /// From now on the handlers hear of this exception instead. It happened at the same place, and nobody can go on after it.
+    fn instead(&mut self, what: Another);
 }
 
 /// `EXCEPTION_CONTINUE_EXECUTION`, which handlers out of a list and the filter say.
 const GOES_ON: i32 = -1;
-/// What the handler of a frame says: `EXCEPTION_DISPOSITION`.
-enum Answer {
-    GoesOn,
-    AsksTheNext,
-}
-impl Answer {
-    fn read(answer: i32) -> Option<Answer> {
-        match answer {
-            0 => Some(Answer::GoesOn),
-            1 => Some(Answer::AsksTheNext),
-            _ => None,
-        }
-    }
-}
+/// What the handler of a frame says: `EXCEPTION_DISPOSITION`. The page has two more, and only a dispatcher's own frames have a use for
+/// them. Ours says [`Says::WasAsking`] and [`Says::WasUnwinding`].
+const FRAME_GOES_ON: i32 = 0;
+pub(crate) const FRAME_ASKS_THE_NEXT: i32 = 1;
 
 /// What came out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Verdict {
     /// The program goes on, with the registers as the handlers left them.
     GoesOn,
-    /// Somebody said so, but this exception doesn't allow it. That is a new exception, `EXCEPTION_NONCONTINUABLE_EXCEPTION`.
-    MayNotGoOn,
-    /// Everybody was asked. The program ends with the exception's code.
+    /// Everybody was asked. The program ends with the exception's code, or with that of the last one that came [`instead`](Program::instead).
     NobodyTookIt,
     /// The search can't go on, so the program ends with the exception's code too, and the filter isn't asked.
     Lost(Lost),
@@ -136,11 +162,11 @@ pub enum Lost {
     Unwind(BadUnwind),
     /// A frame lies outside of the stack, or not above the one before it.
     Frame(StackVa),
-    /// A frame's handler has said something that no page describes, or that we can't do yet.
+    /// While the program left a frame, its handler has said something that no page describes.
     ///
     /// Bare: whatever it said.
     Answer(i32),
-    /// It took more steps than one search may take.
+    /// It took more steps than one search may take, with all exceptions that came instead of the first one.
     TooLong,
 }
 impl fmt::Display for Lost {
@@ -175,7 +201,17 @@ pub struct Exception<'a> {
     pub may_go_on: bool,
 }
 
+/// How far a search has come.
+enum Found {
+    GoesOn,
+    Nobody,
+    Instead(Another),
+}
+
 /// Asks everybody about an exception, one after the other.
+///
+/// If somebody says that the program goes on after an exception that is final, that's another exception, and everybody is asked about
+/// that. A program can answer so each time. All of these searches share their steps, so there is an end.
 pub fn dispatch(
     exception: Exception<'_>,
     modules: &[Module<'_>],
@@ -183,44 +219,91 @@ pub fn dispatch(
     program: &mut impl Program,
 ) -> Verdict {
     let mut steps = Steps::for_a_search();
-    let found = search(exception.registers, modules, stack, program, &mut steps);
-    let found = found.and_then(|goes_on| {
-        if !goes_on {
-            return Ok(Verdict::NobodyTookIt);
+    let mut may_go_on = exception.may_go_on;
+    loop {
+        if wrong!(EachExceptionHasItsOwnSteps) {
+            steps = Steps::for_a_search()
         }
-        if !exception.may_go_on && !wrong!(EveryExceptionIsOver) {
-            return Ok(Verdict::MayNotGoOn);
+        let found = search(exception.registers, modules, stack, program, &mut steps);
+        let another = match found {
+            Err(why) => return Verdict::Lost(why),
+            Ok(Found::Nobody) => return Verdict::NobodyTookIt,
+            Ok(Found::GoesOn) if may_go_on || wrong!(EveryExceptionIsOver) => break,
+            Ok(Found::GoesOn) => Another::MayNotGoOn,
+            Ok(Found::Instead(another)) => another,
+        };
+        // It costs something of its own, because maybe nobody else was asked.
+        if steps.spend(1).is_none() {
+            return Verdict::Lost(Lost::TooLong);
         }
-        if !wrong!(ContinueHandlersAreForgotten) {
-            // If one says "go on", the others aren't asked. That changes nothing for the program.
-            asks_a_list(List::Continue, program, &mut steps)?;
-        }
-        Ok(Verdict::GoesOn)
-    });
-    found.unwrap_or_else(Verdict::Lost)
+        program.instead(another);
+        may_go_on = false
+    }
+    if wrong!(ContinueHandlersAreForgotten) {
+        return Verdict::GoesOn;
+    }
+    // If one says "go on", the others aren't asked. That changes nothing for the program.
+    match asks_a_list(List::Continue, program, &mut steps) {
+        Ok(_) => Verdict::GoesOn,
+        Err(why) => Verdict::Lost(why),
+    }
 }
-/// Whether somebody said that the program goes on.
 fn search(
     registers: &Registers,
     modules: &[Module<'_>],
     stack: StackRange,
     program: &mut impl Program,
     steps: &mut Steps,
-) -> Result<bool, Lost> {
+) -> Result<Found, Lost> {
     if asks_a_list(List::First, program, steps)? {
-        return Ok(true);
+        return Ok(Found::GoesOn);
     }
     // The handlers may change the registers that they are shown. The way up begins where the exception was.
     let mut registers = registers.clone();
+    let mut caller = registers.clone();
+    // An earlier search was asking the frame there as this exception came.
+    let mut was_asking = None;
     loop {
-        if let ControlFlow::Break(()) =
-            asks_a_frame(&mut registers, modules, stack, program, steps)?
-        {
-            return Ok(true);
+        caller.clone_from(&registers);
+        let up = Up::go(
+            &mut caller,
+            Handles::Exceptions,
+            modules,
+            stack,
+            program,
+            steps,
+        )?;
+        if let Some((module, (function, handler, data))) = up.handler {
+            let established = up.established;
+            let its = Asked {
+                at: registers.pc,
+                module,
+                function,
+                established,
+                handler,
+                data: module.address(data),
+                caller: &caller,
+                nested: was_asking.is_some_and(|there| established <= there),
+            };
+            match program.ask_frame(&its) {
+                Says::Answer(FRAME_GOES_ON) => return Ok(Found::GoesOn),
+                Says::Answer(FRAME_ASKS_THE_NEXT) => {}
+                Says::Answer(_) => return Ok(Found::Instead(Another::BadAnswer)),
+                Says::WasAsking(there) => was_asking = was_asking.max(Some(there)),
+                Says::WasUnwinding(there) => {
+                    up.jump(there, &mut registers, stack)?;
+                    continue;
+                }
+            }
         }
+        registers.clone_from(&caller);
         // Nobody has called a thread's first function. Only here, because a program can also call this address.
         if registers.pc == CodeVa(0) {
-            return Ok(program.ask_filter() == Some(GOES_ON));
+            return Ok(if program.ask_filter() == Some(GOES_ON) {
+                Found::GoesOn
+            } else {
+                Found::Nobody
+            });
         }
     }
 }
@@ -235,49 +318,65 @@ fn asks_a_list(list: List, program: &mut impl Program, steps: &mut Steps) -> Res
     }
     Ok(false)
 }
-/// Asks the handler of a frame, if it has one, and goes on to the frame's caller.
-fn asks_a_frame(
-    registers: &mut Registers,
-    modules: &[Module<'_>],
-    stack: StackRange,
-    program: &mut impl Program,
-    steps: &mut Steps,
-) -> Result<ControlFlow<()>, Lost> {
-    let (at, before) = (registers.pc, registers.sp());
-    let mut read = |at| stack.has_word(at).then(|| program.read(at))?;
-    let its = modules.iter().find(|module| module.place(at).is_some());
-    let Frame {
-        established,
-        handler,
-    } = match its {
-        Some(module) => module.unwind(registers, Handles::Exceptions, steps, &mut read)?,
-        None => Frame::without_a_module(registers, steps, &mut read)?,
-    };
-    // Each frame is above the one before, or this would never end.
-    let now = registers.sp();
+/// One step up, as both passes take it.
+pub(crate) struct Up<'a, 'm> {
+    pub(crate) established: StackVa,
+    /// The frame's handler, if it has one that wants to hear of this pass.
+    pub(crate) handler: Option<(&'m Module<'a>, (Function, CodeVa, Rva))>,
+    before: StackVa,
+}
+impl<'a, 'm> Up<'a, 'm> {
+    /// `registers` are those of the caller afterwards.
+    pub(crate) fn go(
+        registers: &mut Registers,
+        handles: Handles,
+        modules: &'m [Module<'a>],
+        stack: StackRange,
+        program: &mut impl Program,
+        steps: &mut Steps,
+    ) -> Result<Up<'a, 'm>, Lost> {
+        let (at, before) = (registers.pc, registers.sp());
+        let mut read = |at| stack.has_word(at).then(|| program.read(at))?;
+        let its = modules.iter().find(|module| module.place(at).is_some());
+        let Frame {
+            established,
+            handler,
+        } = match its {
+            Some(module) => module.unwind(registers, handles, steps, &mut read)?,
+            None => Frame::without_a_module(registers, steps, &mut read)?,
+        };
+        is_above(before, registers.sp(), stack)?;
+        let handler = its.zip(handler);
+        if handler.is_some() {
+            if !stack.has(established) {
+                return Err(Lost::Frame(established));
+            }
+            steps.spend(1).ok_or(Lost::TooLong)?
+        }
+        Ok(Up {
+            established,
+            handler,
+            before,
+        })
+    }
+    /// To the frame that an earlier second pass was asking. What lies between is done with.
+    pub(crate) fn jump(
+        &self,
+        there: &Registers,
+        registers: &mut Registers,
+        stack: StackRange,
+    ) -> Result<(), Lost> {
+        is_above(self.before, there.sp(), stack)?;
+        registers.clone_from(there);
+        Ok(())
+    }
+}
+/// Each frame is above the one before, or this would never end.
+fn is_above(before: StackVa, now: StackVa, stack: StackRange) -> Result<(), Lost> {
     if (now <= before && !wrong!(AFrameMayGoDown)) || !stack.has(now) {
         return Err(Lost::Frame(now));
     }
-    let Some((module, (function, handler, data))) = its.zip(handler) else {
-        return Ok(ControlFlow::Continue(()));
-    };
-    if !stack.has(established) {
-        return Err(Lost::Frame(established));
-    }
-    steps.spend(1).ok_or(Lost::TooLong)?;
-    let answer = program.ask_frame(&Asked {
-        at,
-        module,
-        function,
-        established,
-        handler,
-        data: module.address(data),
-        caller: registers,
-    });
-    match Answer::read(answer).ok_or(Lost::Answer(answer))? {
-        Answer::GoesOn => Ok(ControlFlow::Break(())),
-        Answer::AsksTheNext => Ok(ControlFlow::Continue(())),
-    }
+    Ok(())
 }
 
 /// The handlers that a program has put in one [`List`]. Whoever has it sees to it that only one thread changes it at a time.
