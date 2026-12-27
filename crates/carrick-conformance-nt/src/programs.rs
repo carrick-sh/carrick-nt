@@ -298,6 +298,11 @@ pub const RECORDINGS: [Recording; 52] = [
     plain("completion_port", COMPLETION_PORT),
     plain("completion_port_threads", COMPLETION_PORT_THREADS),
 ];
+/// Programs that a person runs and reads, and why no recording of them can be the same twice.
+pub const NEVER_RECORDED: [(Kept, &str); 1] = [(
+    IMAGE_ENDS,
+    "it counts how a race in Windows' own loader ends, and says how long that took",
+)];
 impl Recording {
     pub fn path(&self) -> PathBuf {
         let folder = root().join("tests/oracle/receipts");
