@@ -216,25 +216,34 @@ global_asm!(
     "add rsp, 8",
     "iretq",
     ".seh_endproc",
-    // One entry goes on where another one ends.
-    ".seh_proc chained",
+    // One entry goes on where another one ends. The assembler would let the first one
+    // cover both, and then a search could find either. So the data is written by hand.
     "chained:",
     "push rbx",
-    ".seh_pushreg rbx",
-    ".seh_endprologue",
     "nop",
-    ".seh_startchained",
+    "chained_part:",
     "push r12",
-    ".seh_pushreg r12",
-    ".seh_endprologue",
     "chained_in:",
     "nop",
     "pop r12",
-    ".seh_endchained",
     "nop",
     "pop rbx",
     "ret",
-    ".seh_endproc",
+    "chained_end:",
+    ".section .xdata,\"dr\"",
+    ".p2align 2",
+    "chained_first_data:",
+    ".byte 1, 1, 1, 0",
+    ".byte 1, 0x30, 0, 0",
+    "chained_part_data:",
+    ".byte 0x21, 2, 1, 0",
+    ".byte 2, 0xc0, 0, 0",
+    ".long chained@IMGREL, chained_part@IMGREL, chained_first_data@IMGREL",
+    ".section .pdata,\"dr\"",
+    ".p2align 2",
+    ".long chained@IMGREL, chained_part@IMGREL, chained_first_data@IMGREL",
+    ".long chained_part@IMGREL, chained_end@IMGREL, chained_part_data@IMGREL",
+    ".text",
     // It ends with a jump to another function.
     ".seh_proc jumps",
     "jumps:",
@@ -391,6 +400,79 @@ global_asm!(
     "leaf:",
     "nop",
     "ret",
+    // More ends with a jump. They stand here so that everything above keeps its place.
+    ".seh_proc by_r9",
+    "by_r9:",
+    "push rbx",
+    ".seh_pushreg rbx",
+    "sub rsp, 0x20",
+    ".seh_stackalloc 0x20",
+    ".seh_endprologue",
+    "nop",
+    "add rsp, 0x20",
+    "by_r9_pop:",
+    "pop rbx",
+    "by_r9_jmp:",
+    ".byte 0x41, 0xff, 0xe1",
+    ".seh_endproc",
+    // The same with the bit that means nothing.
+    ".seh_proc by_r9_wide",
+    "by_r9_wide:",
+    "push rbx",
+    ".seh_pushreg rbx",
+    "sub rsp, 0x20",
+    ".seh_stackalloc 0x20",
+    ".seh_endprologue",
+    "nop",
+    "add rsp, 0x20",
+    "by_r9_wide_pop:",
+    "pop rbx",
+    "by_r9_wide_jmp:",
+    ".byte 0x49, 0xff, 0xe1",
+    ".seh_endproc",
+    // The code itself says how far away the word is.
+    ".seh_proc by_far_word",
+    "by_far_word:",
+    "push rbx",
+    ".seh_pushreg rbx",
+    "sub rsp, 0x20",
+    ".seh_stackalloc 0x20",
+    ".seh_endprologue",
+    "nop",
+    "add rsp, 0x20",
+    "by_far_word_pop:",
+    "pop rbx",
+    "by_far_word_jmp:",
+    ".byte 0xff, 0x25, 0, 0, 0, 0",
+    ".seh_endproc",
+    ".seh_proc by_far_word_wide",
+    "by_far_word_wide:",
+    "push rbx",
+    ".seh_pushreg rbx",
+    "sub rsp, 0x20",
+    ".seh_stackalloc 0x20",
+    ".seh_endprologue",
+    "nop",
+    "add rsp, 0x20",
+    "by_far_word_wide_pop:",
+    "pop rbx",
+    "by_far_word_wide_jmp:",
+    ".byte 0x48, 0xff, 0x25, 0, 0, 0, 0",
+    ".seh_endproc",
+    ".seh_proc by_word_wide",
+    "by_word_wide:",
+    "push rbx",
+    ".seh_pushreg rbx",
+    "sub rsp, 0x20",
+    ".seh_stackalloc 0x20",
+    ".seh_endprologue",
+    "nop",
+    "add rsp, 0x20",
+    "by_word_wide_pop:",
+    "pop rbx",
+    "by_word_wide_jmp:",
+    ".byte 0x48, 0xff, 0x20",
+    ".seh_endproc",
 );
 
 macro_rules! places {
@@ -411,6 +493,9 @@ places!(
     by_word_pop by_word_jmp by_word_r10_pop by_word_r10_jmp
     by_word_r10_wide_pop by_word_r10_wide_jmp later_part later_in
     handles handles_1 handles_in handles_on handles_pop cleans_in leaf
+    by_r9_pop by_r9_jmp by_r9_wide_pop by_r9_wide_jmp
+    by_far_word_pop by_far_word_jmp by_far_word_wide_pop by_far_word_wide_jmp
+    by_word_wide_pop by_word_wide_jmp
 );
 type Place = unsafe extern "system" fn();
 
@@ -579,6 +664,29 @@ unsafe fn steps() {
     // flags, its stack pointer, and its stack segment.
     plain("machine frame", machine_in);
     plain("machine frame with a code", machine_code_in);
+
+    plain("ends with jmp r9, before its pop", by_r9_pop);
+    plain("ends with jmp r9, before its jmp", by_r9_jmp);
+    plain("jmp r9 with a wide prefix, before its pop", by_r9_wide_pop);
+    plain("jmp r9 with a wide prefix, before its jmp", by_r9_wide_jmp);
+    plain("ends with jmp [rip + 0], before its pop", by_far_word_pop);
+    plain("ends with jmp [rip + 0], before its jmp", by_far_word_jmp);
+    plain(
+        "jmp [rip + 0] with a wide prefix, before its pop",
+        by_far_word_wide_pop,
+    );
+    plain(
+        "jmp [rip + 0] with a wide prefix, before its jmp",
+        by_far_word_wide_jmp,
+    );
+    plain(
+        "jmp [rax] with a wide prefix, before its pop",
+        by_word_wide_pop,
+    );
+    plain(
+        "jmp [rax] with a wide prefix, before its jmp",
+        by_word_wide_jmp,
+    );
 
     for (kind, name) in [
         (UNW_FLAG_EHANDLER, "for exceptions"),
