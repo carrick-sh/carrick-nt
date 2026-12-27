@@ -318,7 +318,8 @@ fn check(steps: &[Step]) {
         // From now on only the frame register knows where it was.
         machine.now.set(Register::Rsp, established - 0x1230)
     }
-    let (found, frame) = up(&memory, &machine, ENDS - 1).expect("one step up");
+    let (found, frame) = up(&memory, &machine, ENDS - 1)
+        .unwrap_or_else(|why| panic!("no way up from {steps:x?}: {why}"));
     assert_eq!(found, caller(steps), "wrong registers after {steps:x?}");
     assert_eq!(frame.established, StackVa(established), "{steps:x?}");
     assert_eq!(frame.handler, None);
@@ -361,7 +362,8 @@ fn a_prologue_that_has_run_halfway() {
     let mut machine = Machine::called();
     for done in 0..=ALL_KINDS.len() {
         let at = BEGINS + 4 * u32::try_from(done).expect("few");
-        let (found, frame) = up(&memory, &machine, at).expect("one step up");
+        let (found, frame) = up(&memory, &machine, at)
+            .unwrap_or_else(|why| panic!("no way up after {done} steps: {why}"));
         let mut want = caller(&ALL_KINDS);
         // Nobody has touched what isn't kept yet.
         want.set(Register::Rbp, Machine::called().now.get(Register::Rbp));
@@ -528,7 +530,8 @@ fn a_chain_is_undone_to_its_first_part() {
     let mut machine = Machine::called();
     first.iter().for_each(|step| machine.run(*step));
     let up = |machine: &Machine, at| {
-        up_with(&memory, 2, machine, at, Handles::Exceptions).expect("one step up")
+        up_with(&memory, 2, machine, at, Handles::Exceptions)
+            .unwrap_or_else(|why| panic!("no way up through a chain: {why}"))
     };
     // The second part's own prologue hasn't run, and then it has.
     let (found, frame) = up(&machine, middle);
