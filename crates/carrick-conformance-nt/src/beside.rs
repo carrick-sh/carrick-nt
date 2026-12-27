@@ -121,11 +121,13 @@ pub fn did_the_same(work: &TakesTurns, [one, other]: [&Life; 2]) -> Result<(), S
         } else {
             Cut::CHANGES_NOTHING
         };
-        let excused = cut
-            && (wrong!(ACutExcusesSleeps) && is(Count::Slept)
-                || wrong!(ACutExcusesFlushes) && is(Count::Flush)
-                || wrong!(ACutExcusesYields) && is(Count::GaveWay)
-                || wrong!(ACutExcusesTheRest) && is(Count::Fault));
+        let excused = [
+            (Count::Slept, wrong!(ACutExcusesSleeps)),
+            (Count::Flush, wrong!(ACutExcusesFlushes)),
+            (Count::GaveWay, wrong!(ACutExcusesYields)),
+            (Count::Fault, wrong!(ACutExcusesTheRest)),
+        ];
+        let excused = cut && excused.iter().any(|&(what, wrong)| wrong && is(what));
         let did = [(left, one), (right, other)].map(|(times, life)| Did {
             times: i64::try_from(times).unwrap_or(i64::MAX),
             cuts: i64::try_from(life.cuts()).unwrap_or(i64::MAX),
