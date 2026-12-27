@@ -257,7 +257,7 @@ fn look_at(tool: &Path, name: &str, path: &Path, found: &mut Found) {
     let list = heads.data_directory(3).expect("a directory");
     let base = heads.optional.image_base;
     let functions = Functions {
-        at: Rva(list.virtual_address),
+        at: list.virtual_address,
         len: list.size,
     };
     let module = Module::new(CodeVa(base), Image::in_memory(&memory), functions);
@@ -268,7 +268,7 @@ fn look_at(tool: &Path, name: &str, path: &Path, found: &mut Found) {
         u32::from_le_bytes(*its)
     };
     for index in 0..list.size / 12 {
-        let entry = list.virtual_address + 12 * index;
+        let entry = list.virtual_address.0 + 12 * index;
         let [begins, ends, data] = [0, 4, 8].map(|more| word(entry + more));
         let prologue = u32::from(memory[data as usize + 1]);
         // The one that began the function has its other parts. And nobody has called a function that the CPU began, so it has no caller of

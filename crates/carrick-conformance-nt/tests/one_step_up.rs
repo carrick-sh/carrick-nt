@@ -108,7 +108,7 @@ impl Program {
         let heads = PeHeaders::parse(&file).expect("good heads");
         let list = heads.data_directory(3).expect("a directory");
         let functions = Functions {
-            at: Rva(list.virtual_address),
+            at: list.virtual_address,
             len: list.size,
         };
         let base = CodeVa(heads.optional.image_base);

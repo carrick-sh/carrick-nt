@@ -21,7 +21,7 @@ fn sections(file: &[u8], at: Option<u64>) -> Vec<(u64, u32)> {
     let at = at.unwrap_or(headers.optional.image_base);
     let sections = headers.sections.iter();
     sections
-        .map(|its| (at + u64::from(its.virtual_address), its.characteristics))
+        .map(|its| (at + u64::from(its.virtual_address.0), its.characteristics))
         .collect()
 }
 /// "IMAGE_SCN_MEM_EXECUTE" and "IMAGE_SCN_MEM_WRITE" in "PE Format".
@@ -172,7 +172,7 @@ fn thread_local_data_is_refused() {
             let slice = &file[start..raw_end];
             let pos = slice.windows(40).rposition(|w| w == [0u8; 40])?;
             if pos + 40 <= len || pos + 40 <= sec.size_of_raw_data as usize {
-                Some((sec.virtual_address + pos as u32, 40u32))
+                Some((sec.virtual_address.0 + pos as u32, 40u32))
             } else {
                 None
             }
@@ -207,7 +207,7 @@ fn delay_imports_are_refused() {
             let pos = file[start..raw_end]
                 .windows(96)
                 .rposition(|w| w == [0u8; 96])?;
-            Some((start + pos, sec.virtual_address + pos as u32))
+            Some((start + pos, sec.virtual_address.0 + pos as u32))
         })
         .expect("96 zero bytes in a section");
 

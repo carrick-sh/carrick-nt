@@ -2,7 +2,7 @@
 //!
 //! The data is a program's own, so whatever it says, there is an answer.
 use crate::{Register, Registers, Steps, Vector, VectorRegister};
-use carrick_nt_abi::{Image, Rva};
+use carrick_nt_abi::{Bytes, Image, Rva};
 use carrick_wire::{Cursor, laid_out, record, wrong};
 use core::fmt;
 
@@ -214,7 +214,7 @@ impl<'a> Module<'a> {
         let (here, there) = (self.first_part(from), self.first_part(there));
         here != there || there.is_some_and(|there| there.begins == to)
     }
-    fn at(&self, at: Rva) -> Result<Cursor<'a>, BadUnwind> {
+    fn at(&self, at: Rva) -> Result<Bytes<'a>, BadUnwind> {
         self.image.at(at).ok_or(BadUnwind::Data(at))
     }
 
@@ -345,7 +345,7 @@ struct Entry<'a> {
     at: Rva,
     head: Head,
     codes: Cursor<'a>,
-    behind: Cursor<'a>,
+    behind: Bytes<'a>,
     /// Where `behind` begins.
     behind_at: Rva,
 }

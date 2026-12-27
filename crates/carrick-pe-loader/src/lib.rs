@@ -53,6 +53,7 @@ pub mod relocations;
 pub mod tls;
 
 // Re-export primary types for ease of use
+pub use carrick_nt_abi::Rva;
 pub use error::{ExportError, ImportError, MappingError, PeError, RelocationError, TlsError};
 pub use exports::{
     parse_export_directory, ExportDirectoryInfo, ExportEntry, ExportTarget, PeExportProvider,
@@ -69,11 +70,11 @@ pub use imports::{
 };
 pub use mapper::PeLoader;
 pub use plan::{
-    FileRange, ImportBinding, MappedRegion, MappingPlan, PageProtection, RelocationDelta,
-    VirtualAddress, VirtualRange,
+    FileRange, ImportBinding, MappedRegion, MappingPlan, PageProtection, VirtualAddress,
+    VirtualRange,
 };
 pub use process_memory::{
     encode_command_line, encode_environment_block, ProcessMemoryConfig, ProcessMemoryImage,
 };
-pub use relocations::{BaseRelocationBlock, RelocationType};
+pub use relocations::{Places, Relocations};
 pub use tls::TlsDirectoryInfo;
