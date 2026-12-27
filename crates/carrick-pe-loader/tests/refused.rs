@@ -1,0 +1,154 @@
+//! What is wrong in a file's tables is an error with a name. Nobody loads the program as if nothing were wrong.
+#[expect(dead_code, reason = "others use the rest")]
+mod common;
+#[expect(dead_code, reason = "others use the rest")]
+mod made;
+
+use carrick_pe_loader::{
+    parse_export_directory, ExportDirectoryInfo, ExportError, ExportTarget, ImportError,
+    MappingPlan, PeError, PeHeaders, PeLoader, StubExportProvider, TlsError,
+};
+
+fn hello() -> Vec<u8> {
+    common::kept("hello_console.exe")
+}
+fn load(file: &[u8]) -> Result<MappingPlan, PeError> {
+    PeLoader::new(StubExportProvider::with_synthetic_fallback(1 << 32)).load(file)
+}
+fn exports(file: &[u8]) -> Result<ExportDirectoryInfo, ExportError> {
+    let heads = PeHeaders::parse(file).expect("good heads");
+    parse_export_directory(&heads, file).map(|its| its.expect("exports"))
+}
+
+/// Microsoft says so on its page about `IMAGE_FILE_HEADER`: "the Windows loader limits the number of sections to 96".
+#[test]
+fn a_program_has_at_most_96_sections() {
+    let most = load(&made::with_sections(&hello(), 96)).expect("Windows loads that many");
+    // The heads have a region of their own.
+    assert_eq!(most.regions.len(), 97);
+    let why = load(&made::with_sections(&hello(), 97)).expect_err("a program has 97 sections");
+    assert!(
+        matches!(why, PeError::TooManySections { count: 97, .. }),
+        "{why}"
+    );
+}
+
+#[test]
+fn a_function_may_have_two_names() {
+    let names = [(0, 0), (4, 1), (8, 0)];
+    let file = made::with_named(&hello(), 7, 2, &names, b"one\0two\0uno\0");
+    let its = exports(&file).expect("a good list");
+    for (name, number, at) in [("one", 7, 0x1000), ("uno", 7, 0x1000), ("two", 8, 0x1001)] {
+        let found = its.find_by_name(name);
+        let found = found.unwrap_or_else(|| panic!("nobody finds the function by the name {name}"));
+        assert_eq!(
+            (found.ordinal, &found.target),
+            (number, &ExportTarget::Rva(at))
+        );
+        assert_eq!(its.find_by_ordinal(number), Some(found));
+    }
+    assert_eq!(its.exports.len(), 2);
+}
+/// `GetProcAddress` says that a name must be written as the library has it, large letters and small ones.
+#[test]
+fn a_name_has_its_large_and_small_letters() {
+    let file = made::with_named(&hello(), 1, 2, &[(0, 0), (4, 1)], b"One\0one\0");
+    let its = exports(&file).expect("a good list");
+    let number = |name| its.find_by_name(name).map(|it| it.ordinal);
+    assert_eq!(
+        ["One", "one", "ONE"].map(number),
+        [Some(1), Some(2), None],
+        "one name was taken for another"
+    );
+}
+#[test]
+fn a_name_belongs_to_a_function() {
+    let file = made::with_named(&hello(), 1, 2, &[(0, 0), (4, 2)], b"one\0two\0");
+    let why = exports(&file).expect_err("a name for no function was read");
+    assert!(
+        matches!(why, ExportError::NameWithoutFunction { index: 2 }),
+        "{why}"
+    );
+}
+#[test]
+fn a_function_has_a_number_of_16_bits() {
+    let last = made::with_named(&hello(), 0xfffe, 2, &[], b"");
+    let last = exports(&last).expect("the last two numbers");
+    assert!(last.find_by_ordinal(0xffff).is_some());
+    let file = made::with_named(&hello(), 0xffff, 2, &[], b"");
+    let why = exports(&file).expect_err("a number has 17 bits");
+    assert!(
+        matches!(why, ExportError::NumberTooLarge { base: 0xffff }),
+        "{why}"
+    );
+}
+/// The table of names, or that of their numbers, lies partly behind the file's end.
+#[test]
+fn the_list_of_names_lies_in_the_file() {
+    let good = made::with_named(&hello(), 1, 1, &[(0, 0)], b"one\0");
+    let heads = PeHeaders::parse(&good).expect("good heads");
+    let its = heads.data_directory(0).expect("exports").virtual_address;
+    let at = heads.rva_to_file_offset(its, good.len()).expect("a place");
+    // The section has 512 bytes in the file, and only 2 of them are left.
+    let end = its + 510;
+    for (word, table) in [(32, "Name Pointer Table"), (36, "Ordinal Table")] {
+        let mut file = good.clone();
+        file[at + word..at + word + 4].copy_from_slice(&end.to_le_bytes());
+        // Two names, so that the second number is missing too.
+        file[at + 24] = 2;
+        match exports(&file).expect_err("a table was cut off") {
+            ExportError::UnmappedRva { rva, context } => {
+                assert!(
+                    rva == end && context.starts_with(table),
+                    "{rva:#x} {context}"
+                )
+            }
+            why => panic!("{why}"),
+        }
+    }
+}
+
+#[test]
+fn a_delayed_import_is_whole() {
+    let good = load(&made::with_delayed(&hello())).expect("a good file");
+    assert_eq!(good.delay_imports.len(), 1);
+    // The place of what is missing in the entry.
+    for (word, what) in [(3, "place for the addresses"), (4, "list"), (1, "library")] {
+        let file = made::with_delayed_but(&hello(), |entry| entry[word] = 0);
+        let why = load(&file)
+            .err()
+            .unwrap_or_else(|| panic!("a delayed import without a {what} was read"));
+        assert!(
+            matches!(why, PeError::Import(ImportError::DelayedInPart { .. })),
+            "{why}"
+        );
+    }
+}
+#[test]
+fn the_delayed_imports_have_an_end() {
+    let why = load(&made::with_delayed_without_an_end(&hello()))
+        .expect_err("delayed imports without an end were read");
+    assert!(
+        matches!(
+            why,
+            PeError::Import(ImportError::DescriptorOutOfBounds { .. })
+        ),
+        "{why}"
+    );
+}
+
+#[test]
+fn the_callbacks_have_a_place_and_an_end() {
+    let good = load(&made::with_tls(&hello())).expect("a good file");
+    assert_eq!(good.tls.expect("its data").callbacks.len(), 2);
+    let file = made::with_callbacks(&hello(), 0x10_0000, &[], 40);
+    let why = load(&file).expect_err("callbacks that lie nowhere were read");
+    assert!(
+        matches!(why, PeError::Tls(TlsError::UnmappedCallbackAddress(_))),
+        "{why}"
+    );
+    // 5 words are the directory, and the rest of the 512 bytes is the list.
+    let file = made::with_callbacks(&hello(), 40, &[0x1000; 59], 512);
+    let why = load(&file).expect_err("callbacks without an end were read");
+    assert!(matches!(why, PeError::Tls(TlsError::NoEnd { .. })), "{why}");
+}

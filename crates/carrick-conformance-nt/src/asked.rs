@@ -29,11 +29,11 @@ pub fn offered(library: &Kept) -> Result<BTreeSet<Function>, String> {
         library: library.file.to_ascii_lowercase(),
         name,
     };
-    let mut all: BTreeSet<_> = its
-        .exports
-        .into_iter()
-        .map(|one| name(one.name.unwrap_or(format!("#{}", one.ordinal))))
-        .collect();
+    let named: BTreeSet<_> = its.names.values().collect();
+    let numbers = its.exports.iter().map(|one| one.ordinal);
+    let numbers = numbers.filter(|number| !named.contains(number));
+    let mut all: BTreeSet<_> = its.names.keys().cloned().map(name).collect();
+    all.extend(numbers.map(|number| name(format!("#{number}"))));
     if wrong!(AnExportNobodyAskedFor) {
         all.insert(name("Beep".into()));
     }
