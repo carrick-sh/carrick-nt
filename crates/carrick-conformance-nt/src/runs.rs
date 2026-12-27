@@ -122,9 +122,11 @@ pub fn agreed(mut runs: Vec<OracleReceipt>) -> Result<OracleReceipt, NoRule> {
         compare_one(&mut all, "the output's bytes", &runs, |run| {
             run.execution.stdout_base64.clone()
         });
-        compare_one(&mut all, "the error output's bytes", &runs, |run| {
-            run.execution.stderr_base64.clone()
-        });
+        if !wrong!(ErrorOutputIsForgotten) {
+            compare_one(&mut all, "the error output's bytes", &runs, |run| {
+                run.execution.stderr_base64.clone()
+            })
+        }
     }
     if all.is_empty() {
         let mut first = runs.swap_remove(0);
