@@ -14,6 +14,7 @@ name = "carrick-nt-mistakes"
 test = false
 
 [target.'cfg(carrick_planted)'.dependencies]
+carrick-conformance-nt = { path = "../carrick-conformance-nt" }
 carrick-guest-nt.workspace = true
 carrick-kernel-both.workspace = true
 carrick-ladder.workspace = true

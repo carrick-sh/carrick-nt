@@ -45,6 +45,10 @@ Before a push: `cargo test --workspace --locked --no-fail-fast`, `scripts/lint.s
 - `programs/` holds our own Windows programs and our own `ntdll.dll` and
   `kernel32.dll`, as built. `cargo xtask programs` makes them, and a test says
   whether they are still what their sources make. No file of Microsoft's is here.
+- **Our libraries export only what real Windows has been asked about.** A recorded
+  program has to call each function (`every_export_has_its_question`). A program that
+  wants another one doesn't start, and the error has its name. What begins with
+  `carrick_` is our own.
 - First target: x86_64 guests and console programs.
 - Experimental. Not production-ready. Not a security boundary.
 
