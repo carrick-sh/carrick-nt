@@ -23,7 +23,7 @@ where
     <S::A as Arch>::Regs:
         LinuxRegs<Extra = <S::A as Arch>::Extra> + NtRegs<Extra = <S::A as Arch>::Extra>,
 {
-    kinds.add(at, Linux::default())?;
+    Linux::add(kinds, at)?;
     if wrong!(NobodyAddsNt) {
         return Ok(());
     }
