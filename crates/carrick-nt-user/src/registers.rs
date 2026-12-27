@@ -134,8 +134,8 @@ impl Registers {
             its.rax, its.rcx, its.rdx, its.rbx, its.rsp, its.rbp, its.rsi, its.rdi, its.r8, its.r9,
             its.r10, its.r11, its.r12, its.r13, its.r14, its.r15,
         ];
-        for (to, [low, high]) in registers.vectors.iter_mut().zip(context.float.xmm) {
-            *to = Vector { low, high }
+        for (to, [low, high]) in registers.vectors.iter_mut().zip(&context.float.xmm) {
+            (to.low, to.high) = (*low, *high)
         }
         registers
     }
@@ -147,7 +147,7 @@ impl Registers {
             its.rax, its.rcx, its.rdx, its.rbx, its.rsp, its.rbp, its.rsi, its.rdi, its.r8, its.r9,
             its.r10, its.r11, its.r12, its.r13, its.r14, its.r15,
         ] = self.general;
-        for (to, from) in context.float.xmm.iter_mut().zip(self.vectors) {
+        for (to, from) in context.float.xmm.iter_mut().zip(&self.vectors) {
             *to = [from.low, from.high]
         }
     }

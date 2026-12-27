@@ -410,8 +410,11 @@ macro_rules! with_all_registers {
     ($name:ident, $then:path) => {
         naked_asm!(
             concat!(".seh_proc ", stringify!($name)),
-            "sub rsp, {frame}",
-            ".seh_stackalloc {frame}",
+            // Everything after this changes the flags.
+            "pushfq",
+            ".seh_stackalloc 8",
+            "sub rsp, {frame} - 8",
+            ".seh_stackalloc {frame} - 8",
             ".seh_endprologue",
             "mov [rsp + {general}], rax",
             "mov [rsp + {general} + 8], rcx",
@@ -431,9 +434,7 @@ macro_rules! with_all_registers {
             "mov [rsp + {general} + 120], r15",
             "lea rax, [rip + 5f]",
             "mov [rsp + {general} + 128], rax",
-            // The room for `call` isn't in use yet.
-            "pushfq",
-            "pop rax",
+            "mov rax, [rsp + {frame} - 8]",
             "mov [rsp + {eflags}], eax",
             "stmxcsr [rsp + {mxcsr}]",
             "fxsave64 [rsp + {float}]",
@@ -470,8 +471,8 @@ macro_rules! with_all_registers {
         )
     };
 }
-/// A [`Told`] behind the 32 bytes that belong to whoever is called.
-const FRAME: usize = 0x20 + size_of::<Told>();
+/// A [`Told`] behind the 32 bytes that belong to whoever is called. The flags are at the end.
+const FRAME: usize = 0x20 + size_of::<Told>() + 16;
 const REGISTERS: usize = 0x20 + offset_of!(Told, context);
 // The stack pointer is odd by 8 as a function begins, and `fxsave64` wants a multiple of 16.
 const _: () = assert!(FRAME % 16 == 8 && REGISTERS % 16 == 0);

@@ -45,11 +45,17 @@ pub fn be_exact(
             let mxcsr = context.registers.mxcsr;
             let of_sse = mxcsr & !(mxcsr >> 7) & 0x3f;
             if of_sse != 0 && !is_for_x87 {
-                becomes(record, which_error(of_sse, false), &[0, mxcsr.into()])
+                becomes(record, which_error(of_sse), &[0, mxcsr.into()])
             } else {
                 let status = u32::from(context.float.fsw);
                 let of_x87 = status & !u32::from(context.float.fcw) & 0x3f;
-                becomes(record, which_error(of_x87, status & 0x40 != 0), &[0])
+                let code = match which_error(of_x87) {
+                    NtStatus::STATUS_FLOAT_INVALID_OPERATION if status & 0x40 != 0 => {
+                        NtStatus::STATUS_FLOAT_STACK_CHECK
+                    }
+                    code => code,
+                };
+                becomes(record, code, &[0])
             }
         }
         _ => {}
@@ -64,7 +70,7 @@ fn becomes(record: &mut ExceptionRecord, code: NtStatus, arguments: &[u64]) {
     }
 }
 /// Bare: the six bits.
-fn which_error(bits: u32, of_the_stack: bool) -> NtStatus {
+fn which_error(bits: u32) -> NtStatus {
     let all = [
         (4, NtStatus::STATUS_FLOAT_DIVIDE_BY_ZERO),
         (2, NtStatus::STATUS_FLOAT_DENORMAL_OPERAND),
@@ -72,9 +78,6 @@ fn which_error(bits: u32, of_the_stack: bool) -> NtStatus {
         (16, NtStatus::STATUS_FLOAT_UNDERFLOW),
         (32, NtStatus::STATUS_FLOAT_INEXACT_RESULT),
     ];
-    if bits & 1 != 0 && of_the_stack {
-        return NtStatus::STATUS_FLOAT_STACK_CHECK;
-    }
     let found = all
         .into_iter()
         .find(|(bit, _)| bits & 1 == 0 && bits & bit != 0);
@@ -173,7 +176,12 @@ impl Instruction {
                 (number, 0)
             };
             let whole = registers.get(Register::numbered(number)) >> down;
-            return Some(whole & (u64::MAX >> (64 - 8 * bytes)));
+            return Some(match bytes {
+                1 => whole & 0xff,
+                2 => whole & 0xffff,
+                4 => whole & 0xffff_ffff,
+                _ => whole,
+            });
         }
         if self.is_elsewhere {
             return None;

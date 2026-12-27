@@ -38,7 +38,8 @@ const STACK: Pages = Pages(256);
 const AS_AFTER_A_CALL: u64 = 8 + 32;
 /// Where the stack's pages begin, and where its pointer is when the program starts.
 const LOWEST: u64 = STACK_AT + GUARD.bytes();
-const FIRST_SP: u64 = LOWEST + STACK.bytes() - AS_AFTER_A_CALL;
+const STACK_END: u64 = LOWEST + STACK.bytes();
+const FIRST_SP: u64 = STACK_END - AS_AFTER_A_CALL;
 /// `CreateProcessW`: "The maximum length of this string is 32,767 characters, including the Unicode terminating null character."
 const LONGEST_COMMAND_LINE: usize = 32_766;
 
@@ -199,10 +200,7 @@ fn payload(program: &Program) -> Result<Vec<u8>, BadProgram> {
         standard_output: NtHandle::FIRST_OUTPUT,
         standard_error: NtHandle::FIRST_ERROR,
         images,
-        stack: (
-            VirtualAddress::new(LOWEST),
-            VirtualAddress::new(LOWEST + STACK.bytes()),
-        ),
+        stack: (VirtualAddress::new(LOWEST), VirtualAddress::new(STACK_END)),
     });
     for (at, bytes) in [
         (THREAD_AT, blocks.teb_bytes),
