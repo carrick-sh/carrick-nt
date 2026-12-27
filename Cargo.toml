@@ -86,3 +86,12 @@ strip = "debuginfo"
 [profile.checked]
 inherits = "release"
 debug-assertions = true
+
+# The reader of program files is asked millions of times about files with one wrong byte (`every_byte.rs`). With all of its checks for
+# numbers that wrap, but optimized: without that, one look at a file with thousands of relocations takes 2.5 ms.
+[profile.dev.package.carrick-pe-loader]
+opt-level = 3
+[profile.dev.package.carrick-nt-abi]
+opt-level = 3
+[profile.dev.package.carrick-wire]
+opt-level = 3
