@@ -6,6 +6,8 @@ carrick_wire::mistakes! {
     TheWholePrologueHasRun => ["carrick-nt-user a_prologue_that_has_run_halfway" says "no way up after"];
     /// Half of an epilogue has run, and all of the prologue is undone.
     AnEpilogueIsAsTheRest => ["carrick-nt-user an_epilogue_that_has_run_halfway" says "a handler before"];
+    /// A function ends with a jump through a word of its library, as a call of an imported function does, and it's taken for its body.
+    AJumpThroughAWordIsNoEnd => ["carrick-nt-user an_epilogue_that_has_run_halfway" says "a handler before"];
     /// Unwind data goes on in another entry, and nobody looks there.
     AChainIsCut => ["carrick-nt-user a_chain_is_undone_to_its_first_part" says "no way up through a chain"];
     /// A handler that wants to be the first one is put behind the others.
