@@ -505,7 +505,9 @@ fn every_frame_on_the_way_is_left() {
     };
     // The last one is told that it goes on there. Those further out hear nothing.
     let (found, asked) = land_at(frames[3]);
-    assert_eq!(asked, [Leaves(4, 0x2), Leaves(6, 0x22)]);
+    assert_eq!(asked.len(), 2, "not every frame has heard");
+    assert_eq!(asked[0], Leaves(4, 0x2));
+    assert_eq!(asked[1], Leaves(6, 0x22), "nobody says that it's the last");
     let found = found.expect("the frame is there");
     assert_eq!(found.pc, CodeVa(BASE + 0x1234));
     assert_eq!(found.get(Register::Rax), 0x77);

@@ -25,9 +25,11 @@ carrick_wire::mistakes! {
     /// Something went wrong while a frame was left. It hears that it's left once more, but not why.
     NobodySaysCollided => ["carrick-conformance-nt both_passes_go_as_on_windows" says "another one while frame 2 is unwound"];
     /// The frame where the program goes on isn't told that it's the one.
-    NobodySaysWhereItLands => ["carrick-conformance-nt both_passes_go_as_on_windows" says "raised, and frame 1 takes it"];
+    NobodySaysWhereItLands => ["carrick-nt-user every_frame_on_the_way_is_left" says "nobody says that it's the last"];
     /// It isn't even told that something happens.
-    TheLastFrameHearsNothing => ["carrick-nt-user every_frame_on_the_way_is_left" says "Leaves(6, 34)"];
+    TheLastFrameHearsNothing => ["carrick-nt-user every_frame_on_the_way_is_left" says "not every frame has heard"];
+    /// The program goes on in the right place, and what the frames have kept for it on the stack stays there.
+    ARegisterIsLostOnTheWay => ["carrick-conformance-nt both_passes_go_as_on_windows" says "it goes on with other registers"];
     /// The frame that should be the last one isn't there, and all others are left.
     TheLandingIsMissed => ["carrick-nt-user a_landing_that_isnt_there_is_refused" says "frames were left for nothing"];
     /// The later part of a function doesn't say that the first one has set the frame pointer, and nobody thinks of it.

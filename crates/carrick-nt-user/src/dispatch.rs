@@ -131,6 +131,10 @@ pub enum Another {
 /// The program that has the exception. Whoever calls [`dispatch`] knows how to call a function of it, and has the record and the registers
 /// that the handlers are shown.
 ///
+/// A handler that raises an exception itself has the dispatcher's own frames above it, and a new search goes through them. Those from which
+/// [`ask_frame`](Program::ask_frame) and [`ask_left`](Program::ask_left) call a handler have to say so, with [`Says::WasAsking`] and
+/// [`Says::WasUnwinding`]. For a handler out of a list and for the filter there is nothing to say, so those frames need no handler.
+///
 /// Bare: what a handler answers is a number until [`dispatch`] has read it.
 pub trait Program {
     /// Reads the stack. `None` if nobody can. It's only asked about words inside the [`StackRange`]. Such a word may lie anywhere there:
