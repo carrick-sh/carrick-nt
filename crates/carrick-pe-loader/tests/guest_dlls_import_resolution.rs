@@ -8,7 +8,9 @@
 #[expect(dead_code, reason = "others use the rest")]
 mod common;
 
-use carrick_pe_loader::exports::{parse_export_directory, ExportTarget, PeExportProvider};
+use carrick_pe_loader::exports::{
+    parse_export_directory, ExportDirectoryInfo, ExportTarget, PeExportProvider,
+};
 use carrick_pe_loader::headers::{
     PeHeaders, IMAGE_DIRECTORY_ENTRY_IMPORT, IMAGE_FILE_DLL, IMAGE_FILE_MACHINE_AMD64,
 };
@@ -16,6 +18,14 @@ use carrick_pe_loader::imports::parse_and_resolve_imports;
 use carrick_pe_loader::mapper::PeLoader;
 use carrick_pe_loader::plan::VirtualAddress;
 use common::kept;
+
+/// All that a library offers, in the order of the alphabet.
+fn names(its: &ExportDirectoryInfo) -> Vec<&str> {
+    let names = its.exports.iter().map(|one| one.name.as_deref());
+    let mut names: Vec<_> = names.map(|name| name.expect("a name")).collect();
+    names.sort();
+    names
+}
 
 #[test]
 fn test_guest_dlls_architecture_and_exports() {
@@ -42,20 +52,15 @@ fn test_guest_dlls_architecture_and_exports() {
         .expect("ntdll.dll missing export directory");
 
     assert_eq!(ntdll_exports.dll_name.to_ascii_lowercase(), "ntdll.dll");
-    let required_ntdll_exports = [
-        "NtWriteFile",
-        "NtTerminateProcess",
-        "NtClose",
-        "RtlExitUserProcess",
-        "carrick_process_start",
-        "DllMain",
-    ];
-    for name in &required_ntdll_exports {
-        assert!(
-            ntdll_exports.find_by_name(name).is_some(),
-            "ntdll.dll missing required export: {name}"
-        );
-    }
+    // Only these, and none by accident. `every_export_has_its_question` says why each may be there.
+    assert_eq!(
+        names(&ntdll_exports),
+        [
+            "NtWriteFile",
+            "carrick_exit_process",
+            "carrick_process_start"
+        ]
+    );
 
     // 2. Verify kernel32.dll
     let kernel32_bytes = kept("kernel32.dll");
@@ -68,7 +73,7 @@ fn test_guest_dlls_architecture_and_exports() {
         "kernel32.dll must declare IMAGE_FILE_DLL"
     );
 
-    // Verify kernel32 exports: documented public APIs that hello actually imports (plus WriteConsole/DllMain)
+    // Verify kernel32 exports
     let kernel32_exports = parse_export_directory(&kernel32_headers, &kernel32_bytes)
         .expect("failed to parse kernel32 exports")
         .expect("kernel32.dll missing export directory");
@@ -77,25 +82,16 @@ fn test_guest_dlls_architecture_and_exports() {
         kernel32_exports.dll_name.to_ascii_lowercase(),
         "kernel32.dll"
     );
-    let required_kernel32_exports = [
-        "GetStdHandle",
-        "WriteFile",
-        "WriteConsoleA",
-        "WriteConsoleW",
-        "ExitProcess",
-        "DllMain",
-        "GetCommandLineW",
-        "GetEnvironmentStringsW",
-        "FreeEnvironmentStringsW",
-        "GetEnvironmentVariableW",
-        "SetEnvironmentVariableW",
-    ];
-    for name in &required_kernel32_exports {
-        assert!(
-            kernel32_exports.find_by_name(name).is_some(),
-            "kernel32.dll missing required export: {name}"
-        );
-    }
+    assert_eq!(
+        names(&kernel32_exports),
+        [
+            "ExitProcess",
+            "GetCommandLineW",
+            "GetEnvironmentVariableW",
+            "GetStdHandle",
+            "WriteFile",
+        ]
+    );
 
     // 3. Verify kernel32 import graph: must contain ONLY ntdll.dll
     let mut provider = PeExportProvider::new();
@@ -111,7 +107,7 @@ fn test_guest_dlls_architecture_and_exports() {
         !kernel32_bindings.is_empty(),
         "kernel32.dll must import from ntdll.dll"
     );
-    let expected_vas: Vec<VirtualAddress> = ["NtWriteFile", "RtlExitUserProcess"]
+    let expected_vas: Vec<VirtualAddress> = ["NtWriteFile", "carrick_exit_process"]
         .into_iter()
         .map(|name| {
             let ExportTarget::Rva(rva) = ntdll_exports.find_by_name(name).unwrap().target else {

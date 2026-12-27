@@ -2,27 +2,25 @@
 //!
 //! Citations:
 //! - docs/design/ntdll-bootstrap.md Section 2.3: "The Carrick NT Hypercall / System Call Contract"
-//! - Microsoft Learn: WDK Native APIs (NtWriteFile, NtTerminateProcess, NtClose)
-//! - Microsoft Learn: Winternl.h (RtlExitUserProcess)
+//! - Microsoft Learn: WDK Native APIs (NtWriteFile, NtTerminateProcess)
 //! - Clean-Room Rules: No Wine/ReactOS, no leaked Microsoft code.
+//!
+//! **A function is exported only if real Windows has been asked about it.** What begins with `carrick_` is our own, for our kernel and our
+//! other library, and Windows has nothing with that name. A test reads the exports of the built file: `every_export_has_its_question`.
 
 #![no_std]
 
 use carrick_nt_abi::{GuestVa, IoStatusBlock, NtHandle, NtStatus};
 use core::panic::PanicInfo;
 
-/// DLL Entry Point for NTDLL.dll.
-///
-/// # Safety
-/// Called by the PE loader during DLL initialization or detachment.
-#[no_mangle]
-pub unsafe extern "system" fn DllMain(
-    _hinst_dll: *mut core::ffi::c_void,
-    _fdw_reason: u32,
-    _lp_reserved: *mut core::ffi::c_void,
-) -> i32 {
-    1 // TRUE
-}
+// Where a library begins and ends. The linker looks for it. It is assembler because a Rust function with a name of its own would be
+// exported too, and no program may call this one.
+core::arch::global_asm!(
+    ".globl DllMain",
+    "DllMain:",
+    "mov eax, 1", // TRUE
+    "ret",
+);
 
 /// Issues Carrick NT syscall 2 (`NtWriteFile`).
 ///
@@ -70,9 +68,8 @@ pub unsafe extern "system" fn NtWriteFile(
 ///
 /// # Safety
 /// Terminates execution of the target process.
-#[no_mangle]
 #[unsafe(naked)]
-pub unsafe extern "system" fn NtTerminateProcess(
+unsafe extern "system" fn terminate_process(
     _process_handle: NtHandle,
     _exit_status: NtStatus,
 ) -> NtStatus {
@@ -84,34 +81,13 @@ pub unsafe extern "system" fn NtTerminateProcess(
     );
 }
 
-/// Issues Carrick NT syscall 3 (`NtClose`).
-///
-/// On x86_64 Microsoft calling convention:
-/// - `rcx`: `handle` -> moved to `r10` for `syscall`
-/// - `eax`: holds Carrick `NtServiceId::NtClose` (3)
-///
-/// # Safety
-/// Closes the specified handle.
-#[no_mangle]
-#[unsafe(naked)]
-pub unsafe extern "system" fn NtClose(_handle: NtHandle) -> NtStatus {
-    core::arch::naked_asm!(
-        "mov r10, rcx",
-        "mov eax, 3", // NtServiceId::NtClose
-        "syscall",
-        "ret",
-    );
-}
-
-/// Clean-room NT runtime process exit helper.
-///
-/// Invokes `NtTerminateProcess` on the current process and halts.
+/// Ends this process with this code. `ExitProcess` in our `kernel32` calls it.
 ///
 /// # Safety
 /// Terminates the calling process and does not return.
 #[no_mangle]
-pub unsafe extern "system" fn RtlExitUserProcess(exit_status: u32) -> ! {
-    let _ = NtTerminateProcess(NtHandle::CURRENT_PROCESS, NtStatus::from_raw(exit_status));
+pub unsafe extern "system" fn carrick_exit_process(exit_status: u32) -> ! {
+    let _ = terminate_process(NtHandle::CURRENT_PROCESS, NtStatus::from_raw(exit_status));
     loop {
         core::arch::asm!("pause", options(nomem, nostack));
     }
@@ -145,12 +121,12 @@ pub unsafe extern "system" fn carrick_process_start(
     if let Some(entry) = entry_point {
         let _ = entry();
     }
-    RtlExitUserProcess(0);
+    carrick_exit_process(0);
 }
 
 #[panic_handler]
 fn panic(_info: &PanicInfo) -> ! {
     unsafe {
-        RtlExitUserProcess(1);
+        carrick_exit_process(1);
     }
 }

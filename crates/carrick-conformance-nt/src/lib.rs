@@ -6,7 +6,9 @@
 //! - `pe`: clean-room PE32+ header, section, and import validator.
 //! - `harness`: automated Windows container test capture harness.
 //! - `runs`: whether several runs of a program said the same.
+//! - `asked`: whether real Windows has been asked about each function that our libraries offer.
 
+pub mod asked;
 pub mod census;
 pub mod comparator;
 pub mod harness;

@@ -1,0 +1,81 @@
+//! Which functions our own libraries offer, and whether anybody has asked real Windows about each.
+//!
+//! Nobody keeps a list by hand. What a library offers is in its file, and what a program asks about is in its own: it imports the
+//! function. The question counts once Windows has answered it, so the program has to have a recording.
+use crate::programs::{root, Kept, Kind, ALL};
+use carrick_pe_loader::{parse_all_imports, parse_export_directory, ImportSymbol, PeHeaders};
+use carrick_wire::wrong;
+use std::collections::BTreeSet;
+
+/// A function of a library. The library's name is in small letters, because Windows doesn't care.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Function {
+    pub library: String,
+    /// Its name, or `#` and its number if it has none.
+    pub name: String,
+}
+
+/// What begins like this is for our kernel and between our libraries. Windows has nothing with that name, so nobody can ask it.
+const OURS: &str = "carrick_";
+
+/// All that one of our libraries offers to a program.
+pub fn offered(library: &Kept) -> Result<BTreeSet<Function>, String> {
+    let file = library.read();
+    let no = |why: String| format!("{}: {why}", library.file);
+    let heads = PeHeaders::parse(&file).map_err(|why| no(why.to_string()))?;
+    let its = parse_export_directory(&heads, &file).map_err(|why| no(why.to_string()))?;
+    let its = its.ok_or_else(|| no("it offers nothing".into()))?;
+    let name = |name| Function {
+        library: library.file.to_ascii_lowercase(),
+        name,
+    };
+    let mut all: BTreeSet<_> = its
+        .exports
+        .into_iter()
+        .map(|one| name(one.name.unwrap_or(format!("#{}", one.ordinal))))
+        .collect();
+    if wrong!(AnExportNobodyAskedFor) {
+        all.insert(name("Beep".into()));
+    }
+    Ok(all)
+}
+
+/// All that a program calls.
+pub fn asks_about(program: &Kept) -> Result<BTreeSet<Function>, String> {
+    let file = program.read();
+    let no = |why: String| format!("{}: {why}", program.file);
+    let heads = PeHeaders::parse(&file).map_err(|why| no(why.to_string()))?;
+    let its = parse_all_imports(&heads, &file).map_err(|why| no(why.to_string()))?;
+    let its = its.into_iter().map(|one| Function {
+        library: one.dll_name.to_ascii_lowercase(),
+        name: match one.symbol {
+            ImportSymbol::Named(name) => name,
+            ImportSymbol::Ordinal(number) => format!("#{number}"),
+        },
+    });
+    Ok(its.collect())
+}
+
+/// Has Windows run it?
+fn is_recorded(program: &Kept) -> bool {
+    let name = program.file.trim_end_matches(".exe");
+    let recordings = root().join("tests/oracle/receipts");
+    recordings.join(name).with_extension("json").exists()
+}
+
+/// What our libraries offer, and no recorded program has called on Windows.
+pub fn unasked() -> Result<BTreeSet<Function>, String> {
+    let mut left = BTreeSet::new();
+    for library in ALL.iter().filter(|one| one.kind == Kind::Library) {
+        left.extend(offered(library)?)
+    }
+    for program in ALL.iter().filter(|one| one.kind == Kind::Program) {
+        if is_recorded(program) {
+            for asked in asks_about(program)? {
+                left.remove(&asked);
+            }
+        }
+    }
+    left.retain(|one| !one.name.starts_with(OURS));
+    Ok(left)
+}

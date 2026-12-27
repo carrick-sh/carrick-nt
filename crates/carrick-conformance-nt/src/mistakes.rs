@@ -6,4 +6,6 @@ carrick_wire::mistakes! {
     OneRunIsEnough => ["carrick-conformance-nt a_line_that_differs_once_is_no_rule" says "a line that differs was recorded"];
     /// Somebody has built a program again, and its recording is of the one before.
     ARecordOfAnotherBuild => ["carrick-conformance-nt a_recording_of_something_else_is_refused" says "a recording of another program passes"];
+    /// A library of ours offers a function, and what it does is a guess.
+    AnExportNobodyAskedFor => ["carrick-conformance-nt every_export_has_its_question" says "Beep in "];
 }
