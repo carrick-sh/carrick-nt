@@ -161,6 +161,8 @@ struct Landed(Registers);
 struct Scene {
     stack: Vec<u64>,
     now: Registers,
+    /// What the handlers see of them.
+    shown: Registers,
     /// The exception that they hear of.
     code: u32,
     flags: u32,
@@ -181,6 +183,7 @@ impl Scene {
         now.set(Register::Rsp, STACK + 8 * WORDS as u64);
         let mut scene = Scene {
             stack: vec![0; WORDS],
+            shown: now.clone(),
             now,
             code: 0,
             flags: 0,
@@ -240,14 +243,14 @@ impl Scene {
         let before = self.calls(Fails);
         let was = (self.code, self.flags);
         (self.code, self.flags) = (code, flags);
-        let registers = self.now.clone();
+        let shown = std::mem::replace(&mut self.shown, self.now.clone());
         self.calls(Dispatches);
         let exception = Exception {
-            registers: &registers,
             may_go_on: flags & FINAL == 0,
         };
         let verdict = dispatch(exception, &[module()], self.range(), self);
         (self.code, self.flags) = was;
+        self.shown = shown;
         self.now = before;
         verdict
     }
@@ -320,6 +323,9 @@ const ASKS_ON: i32 = 0;
 const FILTER: u32 = 4;
 
 impl Program for Scene {
+    fn registers(&self) -> Registers {
+        self.shown.clone()
+    }
     fn read(&mut self, StackVa(at): StackVa) -> Option<u64> {
         self.stack.get(((at - STACK) / 8) as usize).copied()
     }

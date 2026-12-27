@@ -1,6 +1,7 @@
 //! The registers that a frame gives back.
 use crate::{CodeVa, StackVa};
 use carrick_nt_abi::exception::Context;
+use carrick_wire::wrong;
 
 /// A general register. The CPU numbers them so, and unwind data does too ("Operation info").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -151,4 +152,32 @@ impl Registers {
             *to = [from.low, from.high]
         }
     }
+}
+
+/// A handler says in `ContextFlags` which registers count when the program goes on. The others stay as they were when the exception came.
+///
+/// The segments and the debug registers are left to the kernel, which doesn't let a program change them.
+pub fn only_what_counts(context: &mut Context, was: &Context) {
+    use carrick_nt_abi::exception::Registers as Its;
+    let (mut from, counts) = (was.registers, context.registers.parts);
+    let has = |part| counts & part == part || wrong!(EveryRegisterCounts);
+    let its = context.registers;
+    if has(Its::CONTROL) {
+        (from.rip, from.rsp, from.eflags) = (its.rip, its.rsp, its.eflags)
+    }
+    if has(Its::INTEGER) {
+        from = Its {
+            rip: from.rip,
+            rsp: from.rsp,
+            eflags: from.eflags,
+            mxcsr: from.mxcsr,
+            ..its
+        }
+    }
+    if has(Its::FLOATING_POINT) {
+        from.mxcsr = its.mxcsr
+    } else {
+        context.float = was.float
+    }
+    context.registers = from
 }

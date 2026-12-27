@@ -16,6 +16,20 @@ carrick_wire::mistakes! {
     ContinueHandlersAreForgotten => ["carrick-conformance-nt everybody_is_asked_in_the_order_of_windows" says "asked in another order"];
     /// A program says that it can't go on after an exception, and it does.
     EveryExceptionIsOver => ["carrick-nt-user a_final_exception_stays_final" says "it went on after a final exception"];
+    /// A handler out of the list says "go on" after a final exception. The program does, and isn't told of another exception.
+    TheListMayNotGoOn => ["carrick-nt-user a_final_exception_stays_final" says "asked in another order"];
+    /// A handler has moved the program to another place, and the frames are looked for at the old one.
+    TheWayUpBeginsAtTheFault => ["carrick-nt-user the_way_up_begins_where_the_list_has_left_the_program" says "another frame was asked first"];
+    /// The handler of a frame may answer 2, and it's taken for an answer that nobody knows.
+    NobodyMaySayNested => ["carrick-nt-user a_frame_says_that_it_is_nested" says "after the answer 2"];
+    /// The same for 3.
+    NobodyMaySayCollided => ["carrick-nt-user a_frame_says_that_two_searches_met" says "after the answer 3"];
+    /// The stack pointer isn't a multiple of 8, and somebody goes up from there all the same.
+    AStackMayBeOdd => ["carrick-nt-user a_stack_pointer_that_is_odd_ends_the_search" says "a frame of an odd stack was asked"];
+    /// There is no way up, and only those who were asked before have heard of the exception.
+    NobodyHearsOfALostWay => ["carrick-nt-user a_frame_that_goes_down_ends_the_search" says "the continue handlers haven't heard"];
+    /// A handler says which registers count, and all of them do.
+    EveryRegisterCounts => ["carrick-nt-user only_what_a_handler_names_counts" says "rbx doesn't count"];
     /// A frame's caller may lie below it, or be the frame itself.
     AFrameMayGoDown => ["carrick-nt-user a_frame_that_goes_down_ends_the_search" says "a frame that isn't above the last one was asked"];
     /// Nobody counts the steps of a search.

@@ -13,9 +13,9 @@ use carrick_nt_abi::{
     LoadedImage, NtStatus, Peb, RtlUserProcessParameters,
 };
 use carrick_nt_user::{
-    be_exact, dispatch, land, Another, Asked, CodeVa, End, Exception, Functions, Handlers, Handles,
-    Image, Landing, Left, List, Module, Program, Registers, Says, StackRange, StackVa, Steps, Turn,
-    Verdict,
+    be_exact, dispatch, land, only_what_counts, Another, Asked, CodeVa, End, Exception, Functions,
+    Handlers, Handles, Image, Landing, Left, List, Lost, Module, Program, Registers, Says,
+    StackRange, StackVa, Steps, Turn, Verdict,
 };
 use core::{
     arch::{asm, global_asm, naked_asm},
@@ -204,6 +204,10 @@ impl Hearing {
     }
 }
 impl Program for Hearing {
+    fn registers(&self) -> Registers {
+        // SAFETY: they stay there for as long as handlers hear of them.
+        Registers::of(unsafe { &*self.context })
+    }
     fn read(&mut self, at: StackVa) -> Option<u64> {
         // SAFETY: it's on the thread's stack, and all of that is there.
         Some(unsafe { word(at) })
@@ -537,17 +541,24 @@ unsafe fn hears(
     // SAFETY: the caller says so.
     let mut hearing = unsafe { hearing(record, context) };
     // SAFETY: as above.
-    let (registers, flags) = unsafe { (Registers::of(&*context), (*record).flags) };
+    let (was, flags) = unsafe { (*context, (*record).flags) };
     let exception = Exception {
-        registers: &registers,
         may_go_on: flags & FINAL == 0,
     };
     let known = Known::read();
     let verdict =
         known.with_modules(|modules, stack| dispatch(exception, modules, stack, &mut hearing));
-    if verdict == Verdict::GoesOn {
-        // SAFETY: the program has these registers, or its handlers have changed them.
-        unsafe { goes_on(context, upper) }
+    match verdict {
+        Verdict::GoesOn => {
+            // SAFETY: the program has these registers, or its handlers have changed them.
+            unsafe {
+                only_what_counts(&mut *context, &was);
+                goes_on(context, upper)
+            }
+        }
+        // It has no room for another one, and on real Windows its stack is used up then.
+        Verdict::Lost(Lost::TooMany) => ends(NtStatus::STATUS_ACCESS_VIOLATION.as_u32()),
+        Verdict::NobodyTookIt | Verdict::Lost(_) => {}
     }
     ends(hearing.code())
 }

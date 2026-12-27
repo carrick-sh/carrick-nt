@@ -160,6 +160,14 @@ impl Registers {
     ///
     /// Bare: `ContextFlags`.
     pub const ALL_PARTS: u32 = 0x0010_001f;
+    /// `CONTEXT_CONTROL` for x86-64: `rip`, `rsp`, the flags and two segments.
+    ///
+    /// Bare: a part of `ContextFlags`, like the next two.
+    pub const CONTROL: u32 = 0x0010_0001;
+    /// `CONTEXT_INTEGER`: the other general registers.
+    pub const INTEGER: u32 = 0x0010_0002;
+    /// `CONTEXT_FLOATING_POINT`: x87 and SSE.
+    pub const FLOATING_POINT: u32 = 0x0010_0008;
     /// The code segment of a program with 64 bits, as the CPU has it.
     ///
     /// Bare: a selector.

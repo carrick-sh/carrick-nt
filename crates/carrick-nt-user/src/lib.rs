@@ -22,5 +22,5 @@ pub use dispatch::{
 };
 pub use exact::be_exact;
 pub use land::{Landing, Left, land};
-pub use registers::{Register, Registers, Vector, VectorRegister};
+pub use registers::{Register, Registers, Vector, VectorRegister, only_what_counts};
 pub use unwind::{BadUnwind, CodeVa, Frame, Function, Functions, Handles, Module, StackVa};
