@@ -14,36 +14,35 @@ A program sees something else here than on real Windows, and it's meant to be so
 - **A division through `fs`, `gs` or an address of 32 bits is always one by 0.** Windows says if the result was too large instead. The CPU says the same for both, and our library doesn't work out such an address.
 - **`int 0x29` looks like a bad address.** A program says with it that it's broken, and Windows ends it at once. The core under us doesn't tell us which interrupt it was.
 - **A program can't change its debug registers.** For a handler they are always 0, and what it writes there is gone. Windows gives them back at the next exception (`handler_rules.json`, "debug registers, off"). Our kernel would have to keep them for each thread and share them with a debugger, and we have neither yet.
-- **After 256 exceptions, each one in place of the last, the program ends with `EXCEPTION_ACCESS_VIOLATION`.** This happens if a frame or the filter always says "go on" after an exception that is final. Windows ends with the same code. There each of them takes more of the stack, so the number depends on the stack.
+- **After 256 exceptions, each one in place of the last, the program ends with `EXCEPTION_ACCESS_VIOLATION`.** This happens if a frame or the filter always says "go on" after an exception that is final. Windows ends with the same code (`handler_rules-final-frame-always.json`). The recording has only that code and the first exceptions. That each of them takes more of the stack there, until none is left, is what we conclude from it.
 - **What `ContextFlags` leaves out stays as it was when the exception came.** Windows says the same of `rbx`. The registers that a function needn't keep, such as `rax`, may have something else there.
 
 ## Not asked yet
 We chose these, and real Windows may do something else.
 - An exception that a handler from a list raises, or the filter, is a new one. No frame hears that it's nested.
 - If one exception comes instead of another, its record leads to the first one of them.
+- A frame that answers 3 each time is asked again each time, until the search has taken all of its steps. Then the program ends with the exception's own code. Windows was asked about a frame that answers 3 once (`handler_rules-answers-3.json`).
+- The name of a library or of a function has to end in the section where it begins. If it goes on in the next one, we refuse the file.
 - While a program leaves its frames, an answer that no page describes ends it. So does a frame to land in that isn't there.
 - A handler can't change where the program lands, nor with which registers. The program has to say so when it takes the exception.
 - If there is no way up from a frame, the filter isn't asked. The continue handlers hear of the exception, and the program ends even if one of them says "go on". Windows was asked about a stack that isn't the thread's and about one with an odd address (`handler_rules.json`), and not about damaged unwind data.
-- If a handler fails too, and so on until the stack is used up, the program ends with the code of the last exception. Windows ends with `0xc0000005` if the stack is used up by exceptions that come one instead of the other, so this may be another code there too.
+- If a handler fails too, and so on until the stack is used up, the program ends with the code of the last exception. If exceptions come one instead of the other without an end, Windows ends with `0xc0000005`, so this may be another code there too.
 - A jump to where `r8`, or one of `r10` to `r15`, says ends a function if it has the prefix. Windows was asked about `rax` and `r9`, and does the same for both.
 - A handler begins with the program's own settings for x87 and SSE. If an x87 error is still pending, it's pending for the handler too.
 - `CONTEXT` has the data segments as the CPU has them here. They are 0 unless the program has loaded one.
 - A program may go on at an address that no address can have. It then hears of a bad address. Bits in `MXCSR` that the CPU doesn't know are left out.
 
 ## Windows has answered, and we differ for now
-None of these is meant to stay. Each is recorded, and no test compares our loader with this recording yet.
+None of these is meant to stay. Each is recorded, but for one.
 
 **Program files** (`image_rules.exe`)
 
 | File | Windows | We |
 |---|---|---|
-| A list of names, or the import directory, fills its page, or goes on in the next section | It runs | It's refused |
-| The relocations end in zeros that only memory has | It runs | It's refused |
-| The import directory says that its size is 0 | It runs, and has all its functions | It starts without them, and fails at its first call |
-| A section says that it has no size, and has bytes in the file | It runs | It's refused |
-| A relocation in the heads, or an empty block behind the relocations | A library is refused with error 998. A program starts, and isn't moved | It's loaded, and if it has to move, the place in the heads is moved too |
 | The import directory fills the image's last page | The program ends with `0xc0000005` | It's refused before it starts |
 | A list of names fills the image's last page | Not always the same, see below | It's refused before it starts |
+
+We read a file before there is a program, so there is no exit code yet. That changes when our `ntdll` loads files itself. `image_rules.rs` compares all other files with the recording.
 
 The last one isn't recorded. Windows starts such a program, and its loader reads behind the image. Seen from outside, it matters which thread of the new program does that. If it's the first one, the program ends with `0xc0000005` at once. If it's another one, the first one waits for more than a minute without computing.
 
