@@ -71,14 +71,19 @@ capture() {
     --output tests/oracle/receipts/$name.json "$@" # a later --output replaces this one
 }
 for name in hello_console start_state wide_exit returns faults write_edges write_to_pipes write_partial; do capture $name; done
-for name in exceptions memory_rules waits_many thread_control file_rules unwinding; do capture $name; done
+for name in exceptions exceptions_stack handler_rules image_rules memory_rules waits_many thread_control file_rules unwinding; do capture $name; done
 for name in handler_edges completion_port completion_port_threads; do capture $name; done
 for word in list-raises filter-raises instead fails-too no-stack nowhere mxcsr \
   lands-nowhere left-0 left-2 left-3 left-4; do
   capture handler_edges --app-args $word --output tests/oracle/receipts/handler_edges-$word.json
 done
-for word in fault break raise filter fastfail overflow terminate; do
+for word in fault break raise filter fastfail terminate; do
   capture exceptions --app-args $word --output tests/oracle/receipts/exceptions-$word.json
+done
+capture exceptions_stack --app-args overflow --output tests/oracle/receipts/exceptions_stack-overflow.json
+for word in final-list final-list-always final-frame-always final-filter final-filter-always \
+  answers-2 answers-3 answers-4 answers-minus-1 outside odd segments; do
+  capture handler_rules --app-args $word --output tests/oracle/receipts/handler_rules-$word.json
 done
 capture echo_cmdline_env --app-args "arg1 arg2" --env CARRICK_TEST=differential_witness
 ```
@@ -93,6 +98,9 @@ capture echo_cmdline_env --app-args "arg1 arg2" --env CARRICK_TEST=differential_
 | `write_to_pipes` | the same for a pipe that nobody reads, and for the end that is only for reading. Our own libraries can't run this one yet |
 | `write_partial` | what `NtWriteFile` answers when only the first part of the buffer is mapped, on a file and on a pipe. Our own libraries can't run this one yet |
 | `exceptions` | what a program hears of its own faults: the record, the registers, and who is asked in which order. With a word it ends in that way, and the exit code is the answer |
+| `exceptions_stack` | what happens if a program writes far down its stack, or uses all of it. With `overflow` it ends there |
+| `handler_rules` | the edges of handling an exception: a list of handlers that changes while it is asked, an exception that can't go on, answers that no handler may give, a stack pointer that is unusual, and which registers count when the program goes on |
+| `image_rules` | what Windows takes for a good program file: relocations at unusual places, tables that end with their section, and sizes that aren't right. It makes small files, loads each as a library and starts it as a program. With the word `watch` it isn\'t for a recording: it starts one of the files again and again, and says how each of them ends |
 | `memory_rules` | where a reservation lies, what each call refuses, guard pages, views of a section, and the page with the clock |
 | `waits_many` | waiting for any or all of several objects: which index, what is taken, and mutexes whose owner has ended |
 | `thread_control` | suspending a thread, its registers, asynchronous procedure calls, and ending it |
@@ -102,7 +110,7 @@ capture echo_cmdline_env --app-args "arg1 arg2" --env CARRICK_TEST=differential_
 | `completion_port` | a completion port without a file: the order of its packets, several at once, a time limit, and what each mistake is called |
 | `completion_port_threads` | the same with several threads: who wakes, and what a thread hears whose port is closed |
 
-Our own libraries can't run those from `exceptions` on yet.
+Our own libraries can't run these yet, from `exceptions` on.
 
 `cargo test --no-fail-fast -p carrick-conformance-nt --test programs` verifies that every committed receipt matches the kept binary and its source, and `cargo test --no-fail-fast -p carrick-nt --test windows` checks Carrick's kernel against the recordings. If a test fails after a new recording, Windows is right and our kernel must be updated to match.
 

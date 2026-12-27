@@ -1,0 +1,28 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "handler_rules",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "a5c216202a87c0d6ee2742d2accbdc6657f2e3123b43fd88e834ceb872a10e5a",
+    "binary_hash_sha256": "6ccd1dad25378cfaee7becb4c6d5a0cfdb6f1599b9377dd949e9d82996739007",
+    "captured_at_utc": "2026-12-27T21:26:09Z",
+    "runs": 20
+  },
+  "execution": {
+    "command": [
+      "handler_rules.exe",
+      "final-filter-always"
+    ],
+    "exit_code": -1073741819,
+    "stdout_raw": "the filter goes on\r\n  the first of the list hears 0xe0000001 flags 0x81\r\n  frame 2 hears 0xe0000001 flags 0x81\r\n  frame 1 hears 0xe0000001 flags 0x81\r\n  the filter hears 0xe0000001 flags 0x81\r\n  it says: go on\r\n  the first of the list hears 0xc0000025 flags 0x81\r\n  frame 2 hears 0xc0000025 flags 0x81\r\n  frame 1 hears 0xc0000025 flags 0x81\r\n  the filter hears 0xc0000025 flags 0x81\r\n  it says: go on\r\n  and so on\r\n",
+    "stdout_base64": "dGhlIGZpbHRlciBnb2VzIG9uDQogIHRoZSBmaXJzdCBvZiB0aGUgbGlzdCBoZWFycyAweGUwMDAwMDAxIGZsYWdzIDB4ODENCiAgZnJhbWUgMiBoZWFycyAweGUwMDAwMDAxIGZsYWdzIDB4ODENCiAgZnJhbWUgMSBoZWFycyAweGUwMDAwMDAxIGZsYWdzIDB4ODENCiAgdGhlIGZpbHRlciBoZWFycyAweGUwMDAwMDAxIGZsYWdzIDB4ODENCiAgaXQgc2F5czogZ28gb24NCiAgdGhlIGZpcnN0IG9mIHRoZSBsaXN0IGhlYXJzIDB4YzAwMDAwMjUgZmxhZ3MgMHg4MQ0KICBmcmFtZSAyIGhlYXJzIDB4YzAwMDAwMjUgZmxhZ3MgMHg4MQ0KICBmcmFtZSAxIGhlYXJzIDB4YzAwMDAwMjUgZmxhZ3MgMHg4MQ0KICB0aGUgZmlsdGVyIGhlYXJzIDB4YzAwMDAwMjUgZmxhZ3MgMHg4MQ0KICBpdCBzYXlzOiBnbyBvbg0KICBhbmQgc28gb24NCg==",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

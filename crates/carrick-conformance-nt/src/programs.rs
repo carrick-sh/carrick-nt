@@ -82,6 +82,25 @@ pub const EXCEPTIONS: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/exceptions",
     kind: Kind::Program,
 };
+/// What happens far down a stack, and at its end. With [`RECORDINGS`]' word the program ends there.
+pub const EXCEPTIONS_STACK: Kept = Kept {
+    file: "exceptions_stack.exe",
+    package: "crates/carrick-conformance-nt/fixtures/exceptions_stack",
+    kind: Kind::Program,
+};
+/// The edges of handling an exception: a list that changes, answers that aren't allowed, and which registers count at "go on". Without
+/// an argument it asks what it can survive. Each word of [`RECORDINGS`] asks for one thing that it may not.
+pub const HANDLER_RULES: Kept = Kept {
+    file: "handler_rules.exe",
+    package: "crates/carrick-conformance-nt/fixtures/handler_rules",
+    kind: Kind::Program,
+};
+/// What Windows takes for a good program file. It makes the files itself.
+pub const IMAGE_RULES: Kept = Kept {
+    file: "image_rules.exe",
+    package: "crates/carrick-conformance-nt/fixtures/image_rules",
+    kind: Kind::Program,
+};
 /// Reserving, committing, guard pages, views of a section, and the page with the clock.
 pub const MEMORY_RULES: Kept = Kept {
     file: "memory_rules.exe",
@@ -140,7 +159,7 @@ pub const KERNEL32: Kept = Kept {
     package: "crates/carrick-kernel32",
     kind: Kind::Library,
 };
-pub const ALL: [Kept; 20] = [
+pub const ALL: [Kept; 23] = [
     HELLO_CONSOLE,
     ECHO_CMDLINE_ENV,
     START_STATE,
@@ -151,6 +170,9 @@ pub const ALL: [Kept; 20] = [
     WRITE_TO_PIPES,
     WRITE_PARTIAL,
     EXCEPTIONS,
+    EXCEPTIONS_STACK,
+    HANDLER_RULES,
+    IMAGE_RULES,
     MEMORY_RULES,
     WAITS_MANY,
     THREAD_CONTROL,
@@ -178,24 +200,12 @@ const fn plain(name: &'static str, kept: Kept) -> Recording {
         words: &[],
     }
 }
-/// [`EXCEPTIONS`] with a word ends in the way that this word says.
-const fn ends(name: &'static str, words: &'static [&'static str]) -> Recording {
-    Recording {
-        name,
-        kept: EXCEPTIONS,
-        words,
-    }
-}
-/// The same for [`HANDLER_EDGES`].
-const fn edge(name: &'static str, words: &'static [&'static str]) -> Recording {
-    Recording {
-        name,
-        kept: HANDLER_EDGES,
-        words,
-    }
+/// A program with a word. It asks for one thing, and may end with it.
+const fn ends(name: &'static str, kept: Kept, words: &'static [&'static str]) -> Recording {
+    Recording { name, kept, words }
 }
 /// Every recording that there must be.
-pub const RECORDINGS: [Recording; 37] = [
+pub const RECORDINGS: [Recording; 52] = [
     plain("hello_console", HELLO_CONSOLE),
     Recording {
         name: "echo_cmdline_env",
@@ -210,31 +220,74 @@ pub const RECORDINGS: [Recording; 37] = [
     plain("write_to_pipes", WRITE_TO_PIPES),
     plain("write_partial", WRITE_PARTIAL),
     plain("exceptions", EXCEPTIONS),
-    ends("exceptions-fault", &["fault"]),
-    ends("exceptions-break", &["break"]),
-    ends("exceptions-raise", &["raise"]),
-    ends("exceptions-filter", &["filter"]),
-    ends("exceptions-fastfail", &["fastfail"]),
-    ends("exceptions-overflow", &["overflow"]),
-    ends("exceptions-terminate", &["terminate"]),
+    ends("exceptions-fault", EXCEPTIONS, &["fault"]),
+    ends("exceptions-break", EXCEPTIONS, &["break"]),
+    ends("exceptions-raise", EXCEPTIONS, &["raise"]),
+    ends("exceptions-filter", EXCEPTIONS, &["filter"]),
+    ends("exceptions-fastfail", EXCEPTIONS, &["fastfail"]),
+    ends("exceptions-terminate", EXCEPTIONS, &["terminate"]),
+    plain("exceptions_stack", EXCEPTIONS_STACK),
+    ends("exceptions_stack-overflow", EXCEPTIONS_STACK, &["overflow"]),
+    plain("handler_rules", HANDLER_RULES),
+    ends("handler_rules-final-list", HANDLER_RULES, &["final-list"]),
+    ends(
+        "handler_rules-final-list-always",
+        HANDLER_RULES,
+        &["final-list-always"],
+    ),
+    ends(
+        "handler_rules-final-frame-always",
+        HANDLER_RULES,
+        &["final-frame-always"],
+    ),
+    ends(
+        "handler_rules-final-filter",
+        HANDLER_RULES,
+        &["final-filter"],
+    ),
+    ends(
+        "handler_rules-final-filter-always",
+        HANDLER_RULES,
+        &["final-filter-always"],
+    ),
+    ends("handler_rules-answers-2", HANDLER_RULES, &["answers-2"]),
+    ends("handler_rules-answers-3", HANDLER_RULES, &["answers-3"]),
+    ends("handler_rules-answers-4", HANDLER_RULES, &["answers-4"]),
+    ends(
+        "handler_rules-answers-minus-1",
+        HANDLER_RULES,
+        &["answers-minus-1"],
+    ),
+    ends("handler_rules-outside", HANDLER_RULES, &["outside"]),
+    ends("handler_rules-odd", HANDLER_RULES, &["odd"]),
+    ends("handler_rules-segments", HANDLER_RULES, &["segments"]),
+    plain("image_rules", IMAGE_RULES),
     plain("memory_rules", MEMORY_RULES),
     plain("waits_many", WAITS_MANY),
     plain("thread_control", THREAD_CONTROL),
     plain("file_rules", FILE_RULES),
     plain("unwinding", UNWINDING),
     plain("handler_edges", HANDLER_EDGES),
-    edge("handler_edges-list-raises", &["list-raises"]),
-    edge("handler_edges-filter-raises", &["filter-raises"]),
-    edge("handler_edges-instead", &["instead"]),
-    edge("handler_edges-fails-too", &["fails-too"]),
-    edge("handler_edges-no-stack", &["no-stack"]),
-    edge("handler_edges-nowhere", &["nowhere"]),
-    edge("handler_edges-mxcsr", &["mxcsr"]),
-    edge("handler_edges-lands-nowhere", &["lands-nowhere"]),
-    edge("handler_edges-left-0", &["left-0"]),
-    edge("handler_edges-left-2", &["left-2"]),
-    edge("handler_edges-left-3", &["left-3"]),
-    edge("handler_edges-left-4", &["left-4"]),
+    ends("handler_edges-list-raises", HANDLER_EDGES, &["list-raises"]),
+    ends(
+        "handler_edges-filter-raises",
+        HANDLER_EDGES,
+        &["filter-raises"],
+    ),
+    ends("handler_edges-instead", HANDLER_EDGES, &["instead"]),
+    ends("handler_edges-fails-too", HANDLER_EDGES, &["fails-too"]),
+    ends("handler_edges-no-stack", HANDLER_EDGES, &["no-stack"]),
+    ends("handler_edges-nowhere", HANDLER_EDGES, &["nowhere"]),
+    ends("handler_edges-mxcsr", HANDLER_EDGES, &["mxcsr"]),
+    ends(
+        "handler_edges-lands-nowhere",
+        HANDLER_EDGES,
+        &["lands-nowhere"],
+    ),
+    ends("handler_edges-left-0", HANDLER_EDGES, &["left-0"]),
+    ends("handler_edges-left-2", HANDLER_EDGES, &["left-2"]),
+    ends("handler_edges-left-3", HANDLER_EDGES, &["left-3"]),
+    ends("handler_edges-left-4", HANDLER_EDGES, &["left-4"]),
     plain("completion_port", COMPLETION_PORT),
     plain("completion_port_threads", COMPLETION_PORT_THREADS),
 ];
@@ -289,7 +342,7 @@ impl Kept {
         let path = self.path();
         fs::read(&path).unwrap_or_else(|why| panic!("no program at {}: {why}", path.display()))
     }
-    /// The source of a program, which is one file.
+    /// The source of a program. If it has other files, the kept program says whether they are still the same.
     pub fn source(&self) -> PathBuf {
         root().join(self.package).join("src/main.rs")
     }
