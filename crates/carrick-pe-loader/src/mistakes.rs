@@ -1,5 +1,7 @@
 //! What can go wrong in this crate, and who notices.
 carrick_wire::mistakes! {
+    /// The table of relocations is made into a list, and a file can make that as long as it likes.
+    RelocationsAreCollected => ["carrick-pe-loader relocations_need_no_memory" says "a long table asks for more memory"];
     /// How far a program was moved is counted with a sign, and two halves of the address space are further apart than that.
     TheDistanceFits => ["carrick-pe-loader each_byte_of_every_file_may_be_wrong" says "the reader panics"];
     /// A section says that its bytes lie behind the end of the file, and nobody looks.

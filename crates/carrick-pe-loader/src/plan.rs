@@ -1,7 +1,7 @@
 //! Typed memory mapping plan representation.
 //!
 //! Replaces raw u64s with typed VirtualAddress, VirtualRange, FileRange,
-//! PageProtection, and structured regions, import bindings, and relocation deltas.
+//! PageProtection, and structured regions, import bindings, and relocations.
 //!
 //! Conforms to Microsoft PE and COFF Specification (Rev 11.0) Section 4 (Section Table)
 //! and Section 3.4 (Optional Header).
@@ -9,12 +9,12 @@
 use crate::error::MappingError;
 use crate::headers::{IMAGE_SCN_MEM_EXECUTE, IMAGE_SCN_MEM_READ, IMAGE_SCN_MEM_WRITE};
 use crate::imports::RawImport;
-use crate::relocations::RelocationType;
+use crate::relocations::Relocations;
 use crate::tls::TlsDirectoryInfo;
 use alloc::string::String;
 use alloc::vec::Vec;
 use carrick_nt_abi::Rva;
-use carrick_wire::Writer;
+use carrick_wire::{wrong, Cursor, Writer};
 use core::fmt;
 
 /// Strongly typed guest virtual address.
@@ -259,30 +259,11 @@ pub struct ImportBinding {
     pub resolved_va: VirtualAddress,
 }
 
-/// A base relocation fixup applied when loaded at an address other than ImageBase.
-///
-/// Microsoft PE and COFF Specification (Rev 11.0) Section 6.6: The .reloc Section.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RelocationDelta {
-    /// RVA of the fixup location in the image.
-    pub target_rva: Rva,
-    /// Virtual address where the relocation is applied.
-    pub target_va: VirtualAddress,
-    /// Type of relocation (e.g. DIR64 = 10).
-    pub relocation_type: RelocationType,
-    /// Delta added: `actual_base - preferred_image_base`.
-    pub delta: i64,
-    /// Original pointer value found at this target before relocation.
-    pub original_value: u64,
-    /// Adjusted pointer value after applying delta.
-    pub relocated_value: u64,
-}
-
 /// Complete typed mapping plan for an executable PE image.
 ///
 /// Can be verifiedVM-free, and later executed by Carrick CPL0 kernel seams.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct MappingPlan {
+pub struct MappingPlan<'f> {
     /// Actual base virtual address where the image is planned to be mapped.
     pub image_base: VirtualAddress,
     /// Preferred ImageBase declared in the PE optional header.
@@ -295,15 +276,15 @@ pub struct MappingPlan {
     pub regions: Vec<MappedRegion>,
     /// List of resolved import bindings to be written into the IAT.
     pub import_bindings: Vec<ImportBinding>,
-    /// List of base relocations to be applied (empty if loaded at preferred ImageBase).
-    pub relocations: Vec<RelocationDelta>,
+    /// The places to change if the program doesn't lie where it wants to be. They are read from the file.
+    pub relocations: Relocations<'f>,
     /// Thread Local Storage configuration if present.
     pub tls: Option<TlsDirectoryInfo>,
     /// Delay-load imports declared in the image, if any.
     pub delay_imports: Vec<RawImport>,
 }
 
-impl MappingPlan {
+impl MappingPlan<'_> {
     /// Applies the mapping plan into a contiguous target memory buffer.
     ///
     /// This simulates Carrick guest memory initialization in host unit tests:
@@ -358,15 +339,16 @@ impl MappingPlan {
             }
         }
 
-        // Apply base relocations
-        for reloc in &self.relocations {
-            let offset = reloc.target_rva.0 as usize;
-            let dst = target
-                .get_mut(offset..)
-                .ok_or(too_small(offset.saturating_add(size_of::<u64>())))?;
-            Writer::new(dst)
-                .put(&reloc.relocated_value)
-                .ok_or(too_small(offset.saturating_add(size_of::<u64>())))?;
+        // Each place gets the distance added, as the table is read.
+        let distance = self.distance();
+        for place in self.relocations.iter() {
+            let offset = place.map_err(MappingError::Relocation)?.0 as usize;
+            let too_small = || too_small(offset.saturating_add(size_of::<u64>()));
+            let its = target.get_mut(offset..).ok_or_else(too_small)?;
+            let was: u64 = Cursor::new(its).take().ok_or_else(too_small)?;
+            Writer::new(its)
+                .put(&was.wrapping_add(distance))
+                .ok_or_else(too_small)?;
         }
 
         // Write resolved IAT bindings
@@ -382,6 +364,19 @@ impl MappingPlan {
         }
 
         Ok(())
+    }
+
+    /// How far the program is from where it wants to be. That can be more than a signed number says, and less than nothing. Only the sum
+    /// counts, and it comes out right all the same.
+    fn distance(&self) -> u64 {
+        let [is, wanted] = [self.image_base, self.preferred_image_base].map(|at| at.as_u64());
+        if wrong!(TheDistanceFits) {
+            #[expect(clippy::arithmetic_side_effects, reason = "it's the mistake")]
+            let distance = is.cast_signed() - wanted.cast_signed();
+            distance.cast_unsigned()
+        } else {
+            is.wrapping_sub(wanted)
+        }
     }
 
     /// Finds a mapped region by section name.

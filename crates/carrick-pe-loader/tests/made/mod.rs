@@ -66,6 +66,13 @@ pub fn with_relocations(base: &[u8]) -> Vec<u8> {
         [head.concat(), entries.concat()].concat()
     })
 }
+/// The same program with a table that says `times` that one address has to be changed.
+pub fn with_one_place(base: &[u8], times: usize) -> Vec<u8> {
+    with_directory(base, IMAGE_DIRECTORY_ENTRY_BASERELOC, None, |_| {
+        let head = [0x1000, 8 + 2 * times as u32].map(u32::to_le_bytes);
+        [head.concat(), 0xa000u16.to_le_bytes().repeat(times)].concat()
+    })
+}
 /// The same program with thread-local data and two callbacks.
 pub fn with_tls(base: &[u8]) -> Vec<u8> {
     with_callbacks(base, 40, &[0x1000, 0x1010], 80)

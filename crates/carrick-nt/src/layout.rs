@@ -298,12 +298,12 @@ impl ExportProvider for &Libraries {
 }
 
 /// Adds the parts of a file, each with its own rights. Without a place it goes where its file wants to be.
-fn lay_out(
-    file: &[u8],
+fn lay_out<'f>(
+    file: &'f [u8],
     at: Option<u64>,
     libraries: &Libraries,
     all: &mut Vec<Piece>,
-) -> Result<MappingPlan, BadProgram> {
+) -> Result<MappingPlan<'f>, BadProgram> {
     let mut loader = PeLoader::new(libraries);
     if let Some(at) = at {
         loader = loader.with_base(VirtualAddress::new(at))

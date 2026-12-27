@@ -70,11 +70,11 @@ pub use imports::{
 };
 pub use mapper::PeLoader;
 pub use plan::{
-    FileRange, ImportBinding, MappedRegion, MappingPlan, PageProtection, RelocationDelta,
-    VirtualAddress, VirtualRange,
+    FileRange, ImportBinding, MappedRegion, MappingPlan, PageProtection, VirtualAddress,
+    VirtualRange,
 };
 pub use process_memory::{
     encode_command_line, encode_environment_block, ProcessMemoryConfig, ProcessMemoryImage,
 };
-pub use relocations::{BaseRelocationBlock, RelocationType};
+pub use relocations::{Places, Relocations};
 pub use tls::TlsDirectoryInfo;

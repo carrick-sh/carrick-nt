@@ -13,7 +13,7 @@ use carrick_pe_loader::{
 fn hello() -> Vec<u8> {
     common::kept("hello_console.exe")
 }
-fn load(file: &[u8]) -> Result<MappingPlan, PeError> {
+fn load(file: &[u8]) -> Result<MappingPlan<'_>, PeError> {
     PeLoader::new(StubExportProvider::with_synthetic_fallback(1 << 32)).load(file)
 }
 fn exports(file: &[u8]) -> Result<ExportDirectoryInfo, ExportError> {
@@ -24,7 +24,8 @@ fn exports(file: &[u8]) -> Result<ExportDirectoryInfo, ExportError> {
 /// Microsoft says so on its page about `IMAGE_FILE_HEADER`: "the Windows loader limits the number of sections to 96".
 #[test]
 fn a_program_has_at_most_96_sections() {
-    let most = load(&made::with_sections(&hello(), 96)).expect("Windows loads that many");
+    let file = made::with_sections(&hello(), 96);
+    let most = load(&file).expect("Windows loads that many");
     // The heads have a region of their own.
     assert_eq!(most.regions.len(), 97);
     let why = load(&made::with_sections(&hello(), 97)).expect_err("a program has 97 sections");
@@ -108,7 +109,8 @@ fn the_list_of_names_lies_in_the_file() {
 
 #[test]
 fn a_delayed_import_is_whole() {
-    let good = load(&made::with_delayed(&hello())).expect("a good file");
+    let file = made::with_delayed(&hello());
+    let good = load(&file).expect("a good file");
     assert_eq!(good.delay_imports.len(), 1);
     // The place of what is missing in the entry.
     for (word, what) in [(3, "place for the addresses"), (4, "list"), (1, "library")] {
@@ -137,7 +139,8 @@ fn the_delayed_imports_have_an_end() {
 
 #[test]
 fn the_callbacks_have_a_place_and_an_end() {
-    let good = load(&made::with_tls(&hello())).expect("a good file");
+    let file = made::with_tls(&hello());
+    let good = load(&file).expect("a good file");
     assert_eq!(good.tls.expect("its data").callbacks.len(), 2);
     let file = made::with_callbacks(&hello(), 0x10_0000, &[], 40);
     let why = load(&file).expect_err("callbacks that lie nowhere were read");
@@ -166,10 +169,12 @@ fn a_list_ends_with_its_section() {
             }
         };
         let said = |why| panic!("a legal file was refused, last section {last}: {why}");
-        let its = load(&more(&callbacks)).unwrap_or_else(said);
+        let file = more(&callbacks);
+        let its = load(&file).unwrap_or_else(said);
         let found = its.tls.expect("its data").callbacks.len();
         assert_eq!(found, 59, "a list has gone on in the next section");
-        let its = load(&more(&imports)).unwrap_or_else(said);
+        let file = more(&imports);
+        let its = load(&file).unwrap_or_else(said);
         assert_eq!(its.import_bindings.len(), 57, "the same for imports");
     }
 }

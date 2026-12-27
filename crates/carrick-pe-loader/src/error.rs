@@ -112,8 +112,6 @@ pub enum RelocationError {
     UnsupportedRelocationType(u8),
     /// Relocation target RVA falls outside of valid sections or image bounds.
     RelocationTargetOutOfBounds { target_rva: Rva },
-    /// Memory buffer too small to apply relocation.
-    BufferTooSmall { required: usize, actual: usize },
 }
 
 /// Errors occurring during import directory resolution.
@@ -199,6 +197,8 @@ pub enum MappingError {
     },
     /// Region bounds exceed total image virtual size.
     RegionOutOfBounds { name: String, va: u64, size: u64 },
+    /// The table of relocations is wrong.
+    Relocation(RelocationError),
 }
 
 impl From<RelocationError> for PeError {
@@ -372,12 +372,6 @@ impl fmt::Display for RelocationError {
             RelocationError::RelocationTargetOutOfBounds { target_rva } => {
                 write!(f, "relocation target RVA {target_rva} is out of bounds")
             }
-            RelocationError::BufferTooSmall { required, actual } => {
-                write!(
-                    f,
-                    "relocation target buffer too small: required {required}, actual {actual}"
-                )
-            }
         }
     }
 }
@@ -499,6 +493,7 @@ impl fmt::Display for ExportError {
 impl fmt::Display for MappingError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            MappingError::Relocation(why) => write!(f, "relocation error: {why}"),
             MappingError::BufferTooSmall { required, actual } => {
                 write!(
                     f,

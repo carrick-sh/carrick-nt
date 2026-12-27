@@ -6,7 +6,7 @@ mod made;
 
 use carrick_conformance_nt::programs::{ALL, HELLO_CONSOLE};
 use carrick_pe_loader::{
-    parse_all_imports, parse_export_directory, ExportTarget, PeHeaders, PeLoader, RelocationType,
+    parse_all_imports, parse_export_directory, ExportTarget, PeHeaders, PeLoader,
     StubExportProvider,
 };
 use std::{
@@ -106,9 +106,9 @@ fn we_say(name: &str, file: &[u8]) -> Vec<String> {
     let plan = loader
         .load(file)
         .unwrap_or_else(|why| panic!("{name}: {why}"));
-    for one in &plan.relocations {
-        assert_eq!(one.relocation_type, RelocationType::Dir64);
-        all.push(format!("Type: DIR64, Address: 0x{:X}", one.target_rva.0))
+    for place in plan.relocations.iter() {
+        let place = place.unwrap_or_else(|why| panic!("{name}: {why}"));
+        all.push(format!("Type: DIR64, Address: 0x{:X}", place.0))
     }
     if let Some(tls) = &plan.tls {
         let range = tls.raw_data_range;

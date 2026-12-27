@@ -6,7 +6,8 @@ mod common;
 
 use carrick_pe_loader::imports::StubExportProvider;
 use carrick_pe_loader::mapper::PeLoader;
-use carrick_pe_loader::plan::{PageProtection, VirtualAddress};
+use carrick_pe_loader::plan::{MappingPlan, PageProtection, VirtualAddress};
+use carrick_pe_loader::Rva;
 use common::{create_pe_with_relocations, get_hello_console_bytes};
 
 #[test]
@@ -110,33 +111,28 @@ fn test_rebase_and_relocate_image() {
 
     // Relocate to an alternate base address (e.g. ASLR target)
     let alternate_base = VirtualAddress::new(0x0000_7FF6_2000_0000);
+    let loader_at_home = PeLoader::new(provider.clone());
     let loader = PeLoader::new(provider).with_base(alternate_base);
     let plan = loader
         .load(&bytes)
         .expect("failed to load with alternate base");
 
     assert_eq!(plan.image_base, alternate_base);
-    let expected_delta = alternate_base.as_u64() as i64 - plan.preferred_image_base.as_u64() as i64;
+    let places: Vec<_> = plan.relocations.iter().collect();
+    let place = reloc_page + u32::from(reloc_offset);
+    assert_eq!(places, [Ok(Rva(place))]);
 
-    assert_eq!(plan.relocations.len(), 1, "expected 1 base relocation");
-    let reloc = &plan.relocations[0];
-    assert_eq!(reloc.target_rva.0, reloc_page + reloc_offset as u32);
-    assert_eq!(reloc.delta, expected_delta);
-    assert_eq!(
-        reloc.relocated_value,
-        reloc.original_value.wrapping_add(expected_delta as u64)
-    );
-    assert_eq!(
-        reloc.target_va.as_u64(),
-        alternate_base.as_u64() + reloc.target_rva.0 as u64
-    );
-
-    // Apply to memory buffer and verify relocated pointer values
-    let mut guest_memory = vec![0u8; plan.total_virtual_size as usize];
-    plan.apply_to_buffer(&bytes, &mut guest_memory)
-        .expect("apply_to_buffer failed for relocated image");
-
-    let off = reloc.target_rva.0 as usize;
-    let mem_val = u64::from_le_bytes(guest_memory[off..off + 8].try_into().unwrap());
-    assert_eq!(mem_val, reloc.relocated_value);
+    // The same program where it wants to be has the address as the file has it.
+    let at_home = loader_at_home.load(&bytes).expect("a good program");
+    let word = |plan: &MappingPlan<'_>| {
+        let mut memory = vec![0u8; plan.total_virtual_size as usize];
+        plan.apply_to_buffer(&bytes, &mut memory).expect("it fits");
+        let off = place as usize;
+        u64::from_le_bytes(memory[off..off + 8].try_into().unwrap())
+    };
+    let distance = alternate_base
+        .as_u64()
+        .wrapping_sub(plan.preferred_image_base.as_u64());
+    assert_ne!(distance, 0);
+    assert_eq!(word(&plan), word(&at_home).wrapping_add(distance));
 }

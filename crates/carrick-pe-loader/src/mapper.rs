@@ -10,11 +10,12 @@ use crate::imports::{
 use crate::plan::{
     FileRange, MappedRegion, MappingPlan, PageProtection, VirtualAddress, VirtualRange,
 };
-use crate::relocations::parse_and_compute_relocations;
+use crate::relocations::Relocations;
 use crate::tls::parse_tls_directory;
 use alloc::string::String;
 use alloc::vec::Vec;
 use carrick_nt_abi::Rva;
+use carrick_wire::wrong;
 
 /// Clean-room PE/COFF loader that inspects an image and constructs a typed MappingPlan.
 pub struct PeLoader<P = StubExportProvider> {
@@ -45,7 +46,7 @@ impl<P: ExportProvider> PeLoader<P> {
 
     /// Parses the PE binary, resolves its imports, computes base relocations,
     /// and generates a complete, typed MappingPlan.
-    pub fn load(&self, file_bytes: &[u8]) -> Result<MappingPlan, PeError> {
+    pub fn load<'f>(&self, file_bytes: &'f [u8]) -> Result<MappingPlan<'f>, PeError> {
         let headers = PeHeaders::parse(file_bytes)?;
 
         let actual_base = self
@@ -104,7 +105,10 @@ impl<P: ExportProvider> PeLoader<P> {
         }
 
         // 2. Base relocations
-        let relocations = parse_and_compute_relocations(&headers, file_bytes, actual_base)?;
+        let relocations = Relocations::of(&headers, file_bytes)?;
+        if wrong!(RelocationsAreCollected) {
+            let _all: Vec<_> = relocations.iter().collect();
+        }
 
         // 3. Resolve imports
         let import_bindings =

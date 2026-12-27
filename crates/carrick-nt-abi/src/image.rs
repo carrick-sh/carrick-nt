@@ -36,6 +36,23 @@ pub struct Part<'a> {
     /// What the file has of it. In memory zeros follow. More than `len` bytes don't count.
     pub file: &'a [u8],
 }
+impl<'a> Part<'a> {
+    /// What begins at this place, like [`Image::at`]. It doesn't need the list of parts any longer than this.
+    pub fn find(parts: &[Part<'a>], at: Rva) -> Option<Bytes<'a>> {
+        parts.iter().find_map(|part| {
+            let into = at.after(part.at).filter(|into| *into < part.len)?;
+            let len = index(part.len.into());
+            let (file, into) = (
+                part.file.get(..len).unwrap_or(part.file),
+                index(into.into()),
+            );
+            let left = len.checked_sub(into)?;
+            let file = file.get(into..).unwrap_or_default();
+            let zeros = left.checked_sub(file.len())?;
+            Some(Bytes { file, zeros })
+        })
+    }
+}
 
 /// A program or a library, in either form: in memory, where each byte lies as far from the beginning as its [`Rva`] says, or in a file,
 /// where the parts lie closer together. Whoever reads it doesn't have to know which.
@@ -67,18 +84,7 @@ impl<'a> Image<'a> {
                 let file = bytes.get(index(at.0.into())..)?;
                 (!file.is_empty()).then_some(Bytes { file, zeros: 0 })
             }
-            Form::File(parts) => parts.iter().find_map(|part| {
-                let into = at.after(part.at).filter(|into| *into < part.len)?;
-                let len = index(part.len.into());
-                let (file, into) = (
-                    part.file.get(..len).unwrap_or(part.file),
-                    index(into.into()),
-                );
-                let left = len.checked_sub(into)?;
-                let file = file.get(into..).unwrap_or_default();
-                let zeros = left.checked_sub(file.len())?;
-                Some(Bytes { file, zeros })
-            }),
+            Form::File(parts) => Part::find(parts, at),
         }
     }
 }
