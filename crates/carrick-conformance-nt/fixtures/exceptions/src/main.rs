@@ -14,8 +14,8 @@
 //!
 //! Without an argument it asks everything that it can survive, and ends with 0.
 //! With one, it ends in one way, and the exit code is the answer. Record each of
-//! them: `fault`, `break`, `raise`, `filter`, `fastfail`, `overflow`,
-//! `terminate`.
+//! them: `fault`, `break`, `raise`, `filter`, `fastfail`, `terminate`.
+//! `exceptions_stack` asks about the stack that a program has used up.
 
 #![no_std]
 #![no_main]
@@ -24,9 +24,8 @@ use core::arch::global_asm;
 use core::ffi::c_void;
 use core::fmt::Write;
 use core::panic::PanicInfo;
-use core::ptr::{null, null_mut};
+use core::ptr::{addr_of, null, null_mut};
 use core::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering::SeqCst};
-use windows_sys::Win32::Foundation::CloseHandle;
 use windows_sys::Win32::Storage::FileSystem::WriteFile;
 use windows_sys::Win32::System::Console::{GetStdHandle, STD_OUTPUT_HANDLE};
 use windows_sys::Win32::System::Diagnostics::Debug::{
@@ -34,10 +33,7 @@ use windows_sys::Win32::System::Diagnostics::Debug::{
     SetUnhandledExceptionFilter, CONTEXT, CONTEXT_ALL_AMD64, EXCEPTION_POINTERS, EXCEPTION_RECORD,
 };
 use windows_sys::Win32::System::Environment::GetCommandLineW;
-use windows_sys::Win32::System::Memory::{VirtualAlloc, MEM_COMMIT, MEM_RESERVE, PAGE_READONLY};
-use windows_sys::Win32::System::Threading::{
-    CreateThread, ExitProcess, GetCurrentProcess, TerminateProcess, WaitForSingleObject, INFINITE,
-};
+use windows_sys::Win32::System::Threading::{ExitProcess, GetCurrentProcess, TerminateProcess};
 
 const CONTINUE_EXECUTION: i32 = -1;
 const CONTINUE_SEARCH: i32 = 0;
@@ -267,34 +263,13 @@ probe!(
     "fwait",
     ["fninit", "add rsp, 8"]
 );
-probe!(
-    far_down,
-    far_down_at,
-    far_down_next,
-    ["cmp eax, eax"],
-    "mov byte ptr [rsp - 0x80000], al",
-    []
-);
-probe!(
-    all_the_way,
-    all_the_way_at,
-    all_the_way_next,
-    [
-        "mov r11, rsp",
-        "2:",
-        "sub rsp, 0x1000",
-        "jmp 3f",
-        "4:",
-        "jmp 2b",
-        "3:"
-    ],
-    "mov byte ptr [rsp], al",
-    ["cmp rsp, r11", "jb 4b"]
-);
-
 /// The one fault that is expected now: where, and where to go on.
 static AT: AtomicU64 = AtomicU64::new(0);
 static NEXT: AtomicU64 = AtomicU64::new(0);
+/// It's in the part of the program's file that is only for reading.
+#[repr(C, align(4096))]
+struct Page([u8; 0x1000]);
+static READ_ONLY: Page = Page([0; 0x1000]);
 /// A page that holds no code and can't be written.
 static PAGE: AtomicU64 = AtomicU64::new(0);
 
@@ -468,38 +443,6 @@ unsafe fn faults() {
     ask("x87 divide by 0", x87, x87_at, x87_next);
 }
 
-unsafe extern "system" fn uses_all(_: *mut c_void) -> u32 {
-    expect(all_the_way_at, all_the_way_next_thread);
-    all_the_way(null());
-    0
-}
-
-global_asm!(
-    ".globl all_the_way_next_thread",
-    "all_the_way_next_thread:",
-    "mov rsp, r11",
-    "ret",
-);
-extern "system" {
-    /// Ends `all_the_way` with the stack that it began with.
-    fn all_the_way_next_thread();
-}
-
-unsafe fn stacks() {
-    ask(
-        "write the stack 512 KiB further down",
-        far_down,
-        far_down_at,
-        far_down_next,
-    );
-    let thread = CreateThread(null(), 0, Some(uses_all), null(), 0, null_mut());
-    WaitForSingleObject(thread, INFINITE);
-    CloseHandle(thread);
-    let code = CODE.load(SeqCst);
-    say!("use the whole stack, page by page: {:#010x}", code);
-    say!("  arguments: {}", COUNT.load(SeqCst));
-}
-
 /// Who was asked, in order.
 static ASKED: [AtomicU32; 12] = [const { AtomicU32::new(0) }; 12];
 static PLACE: AtomicUsize = AtomicUsize::new(0);
@@ -665,10 +608,8 @@ pub extern "C" fn mainCRTStartup() -> ! {
         }
         match &how {
             [0, ..] => {
-                let page = VirtualAlloc(null(), 0x1000, MEM_RESERVE | MEM_COMMIT, PAGE_READONLY);
-                PAGE.store(page as u64, SeqCst);
+                PAGE.store(addr_of!(READ_ONLY) as u64, SeqCst);
                 AddVectoredExceptionHandler(1, Some(note));
-                stacks();
                 faults();
                 order();
             }
@@ -680,7 +621,6 @@ pub extern "C" fn mainCRTStartup() -> ! {
                 read_null(null());
             }
             b"fas" => fast_fail(),
-            b"ove" => all_the_way(null()),
             b"ter" => {
                 TerminateProcess(GetCurrentProcess(), 0x1234_5678);
             }

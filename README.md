@@ -17,7 +17,8 @@ end, and nothing else. A program from elsewhere won't run.
   `CreatePipe` are not implemented in our `kernel32`. Another test
   (`a_partially_mapped_buffer_writes_nothing` in `crates/carrick-nt/tests/calls.rs`)
   covers what Windows recorded when only the first part of a buffer is mapped.
-- **`exceptions.exe`, `memory_rules.exe`, `waits_many.exe`, `thread_control.exe`,
+- **`exceptions.exe`, `exceptions_stack.exe`, `handler_rules.exe`,
+  `image_rules.exe`, `memory_rules.exe`, `waits_many.exe`, `thread_control.exe`,
   `file_rules.exe` and `unwinding.exe`** each ask real Windows about one subject. They are here to be
   recorded. None of them runs on Carrick yet: our `kernel32` has only a few of the
   functions that they call.
