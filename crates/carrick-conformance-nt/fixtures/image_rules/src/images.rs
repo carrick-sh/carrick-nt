@@ -288,7 +288,7 @@ pub struct Seen {
 }
 impl Seen {
     /// What the code of the files would end with, if it saw this.
-    #[allow(dead_code)] // The test on Linux has no use for it.
+    /// The test on Linux has no use for it.
     pub fn exit_code(self) -> u32 {
         let moved = match self.moved {
             Moved::Times(times) => times,

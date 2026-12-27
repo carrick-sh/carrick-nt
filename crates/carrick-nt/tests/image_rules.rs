@@ -9,6 +9,7 @@ mod common;
     clippy::disallowed_methods,
     clippy::little_endian_bytes,
     clippy::wildcard_enum_match_arm,
+    dead_code,
     reason = "it's a part of a program for Windows, which stands alone and has none of our crates"
 )]
 mod images;
