@@ -20,6 +20,8 @@ carrick_wire::mistakes! {
     ASearchHasNoEnd => ["carrick-nt-user a_search_has_an_end" says "the search has no end"];
     /// The later part of a function doesn't say that the first one has set the frame pointer, and nobody thinks of it.
     ALaterPartHasNoFrame => ["carrick-nt-user a_later_part_counts_from_the_frame_pointer" says "another frame"];
+    /// Unwind data ends with its codes and says so, and somebody still looks for more behind them.
+    SomethingAlwaysFollows => ["carrick-nt-user unwind_data_may_end_with_the_image" says "nothing has to follow"];
     /// In an epilogue, a function with a frame pointer has its frame where every other one has it.
     AnEpilogueHasOneFrame => ["carrick-nt-user an_epilogue_that_has_run_halfway" says "another frame before"];
 }

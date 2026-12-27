@@ -663,6 +663,27 @@ fn a_handler_is_there_for_one_purpose_or_both() {
         }
     }
 }
+/// Its last code is in the last bytes of the image. Only an entry whose flags say that something follows needs more than that.
+#[test]
+fn unwind_data_may_end_with_the_image() {
+    for steps in [&[][..], &[Room(0x100), Push(Register::Rbx)]] {
+        let mut memory = image_of(steps, 0, &[]);
+        let last = (MEMORY - 4 - codes(steps).len().next_multiple_of(4)) as u32;
+        data(&mut memory, last, 0, steps, &[]);
+        entry(&mut memory, 0, BEGINS, ENDS, last);
+        let mut machine = Machine::called();
+        steps.iter().for_each(|step| machine.run(*step));
+        let (registers, _) = up(&memory, &machine, BEGINS + 0x80)
+            .unwrap_or_else(|why| panic!("nothing has to follow: {why}"));
+        assert_eq!(registers, caller(steps));
+        // The same bytes, and the flags say that a handler or another entry follows.
+        for flags in [1, 4] {
+            data(&mut memory, last, flags, steps, &[]);
+            let why = up(&memory, &machine, BEGINS + 0x80).expect_err("nothing is there");
+            assert!(matches!(why, BadUnwind::Data(_)), "{why}");
+        }
+    }
+}
 /// It keeps nothing on the stack, so the return address is on top.
 #[test]
 fn a_function_without_an_entry() {

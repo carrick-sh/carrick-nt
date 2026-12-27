@@ -198,7 +198,11 @@ impl<'a> Module<'a> {
     /// The entry in which a function begins, if this one is only a later part of it.
     fn first_part(&self, mut part: Function) -> Option<Function> {
         for _ in 0..=LONGEST_CHAIN {
-            match Entry::read(self, part.unwinds).ok()?.goes_on_in().ok()? {
+            match Entry::read(self, part.unwinds)
+                .ok()?
+                .goes_on_in(self)
+                .ok()?
+            {
                 Some(before) => part = before,
                 None => return Some(part),
             }
@@ -281,11 +285,11 @@ impl<'a> Module<'a> {
         let mut interrupted = false;
         for _ in 0..=LONGEST_CHAIN {
             interrupted |= entry.undo(stack, done)?;
-            let Some(next) = entry.goes_on_in()? else {
+            let Some(next) = entry.goes_on_in(self)? else {
                 if !interrupted {
                     stack.returns()?
                 }
-                return entry.handler(handles);
+                return entry.handler(self, handles);
             };
             if wrong!(AChainIsCut) {
                 stack.returns()?;
@@ -340,14 +344,11 @@ impl FrameRegister {
     }
 }
 
-/// Unwind data, with its codes, and what is behind them.
+/// Unwind data, with its codes.
 struct Entry<'a> {
     at: Rva,
     head: Head,
     codes: Cursor<'a>,
-    behind: Bytes<'a>,
-    /// Where `behind` begins.
-    behind_at: Rva,
 }
 impl<'a> Entry<'a> {
     fn read(module: &Module<'a>, at: Rva) -> Result<Entry<'a>, BadUnwind> {
@@ -359,16 +360,24 @@ impl<'a> Entry<'a> {
         }
         let len = u32::from(head.codes) * 2;
         let codes = data.bytes(carrick_wire::index(u64::from(len))).ok_or(bad)?;
-        // "For alignment purposes, this array always has an even number of entries".
-        let len = len.next_multiple_of(4);
-        let behind_at = at.behind(4).and_then(|at| at.behind(len)).ok_or(bad)?;
-        Ok(Entry {
+        let entry = Entry {
             at,
             head,
             codes: Cursor::new(codes),
-            behind: module.at(behind_at)?,
-            behind_at,
-        })
+        };
+        if wrong!(SomethingAlwaysFollows) {
+            entry.behind(module)?;
+        }
+        Ok(entry)
+    }
+    /// What follows the codes, and where that is. Only an entry whose flags say so has anything there. The data of any other may end
+    /// exactly where the image does.
+    fn behind(&self, module: &Module<'a>) -> Result<(Rva, Bytes<'a>), BadUnwind> {
+        // "For alignment purposes, this array always has an even number of entries".
+        let len = (u32::from(self.head.codes) * 2).next_multiple_of(4);
+        let at = self.at.behind(4).and_then(|at| at.behind(len));
+        let at = at.ok_or(BadUnwind::Data(self.at))?;
+        Ok((at, module.at(at)?))
     }
     /// Bare: a count of steps. The codes are gone through a few times, and that is the same for all.
     fn costs(&self) -> u32 {
@@ -463,20 +472,26 @@ impl<'a> Entry<'a> {
         }
         Ok(interrupted)
     }
-    fn goes_on_in(&self) -> Result<Option<Function>, BadUnwind> {
+    fn goes_on_in(&self, module: &Module<'a>) -> Result<Option<Function>, BadUnwind> {
         if self.flags() & CHAINED == 0 {
             return Ok(None);
         }
-        let next = { self.behind }.take();
+        let (_, mut behind) = self.behind(module)?;
+        let next = behind.take();
         next.map(Some).ok_or(BadUnwind::Data(self.at))
     }
-    fn handler(&self, handles: Handles) -> Result<Option<(Rva, Rva)>, BadUnwind> {
+    fn handler(
+        &self,
+        module: &Module<'a>,
+        handles: Handles,
+    ) -> Result<Option<(Rva, Rva)>, BadUnwind> {
         if self.flags() & handles.flag() == 0 {
             return Ok(None);
         }
         let bad = BadUnwind::Data(self.at);
-        let handler: Rva = { self.behind }.take().ok_or(bad)?;
-        let data = self.behind_at.behind(4).ok_or(bad)?;
+        let (at, mut behind) = self.behind(module)?;
+        let handler: Rva = behind.take().ok_or(bad)?;
+        let data = at.behind(4).ok_or(bad)?;
         Ok(Some((handler, data)))
     }
 }
