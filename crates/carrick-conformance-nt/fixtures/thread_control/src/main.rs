@@ -241,6 +241,10 @@ unsafe fn suspended_waits() {
     say!("  resume: {}", ResumeThread(thread));
     say!("  after the second resume: {:#x}", it.watched(thread));
     say!("  resume of a running thread: {}", ResumeThread(thread));
+    // Somebody else has taken the event above. So does the wait still end with one
+    // that comes only now?
+    SetEvent(it.event);
+    say!("  after another event: {:#x}", it.watched(thread));
     it.finish(thread);
 
     let it = Waiter::new(LIMIT, false);
