@@ -10,10 +10,12 @@ use crate::imports::{
 use crate::plan::{
     FileRange, MappedRegion, MappingPlan, PageProtection, VirtualAddress, VirtualRange,
 };
-use crate::relocations::parse_and_compute_relocations;
+use crate::relocations::Relocations;
 use crate::tls::parse_tls_directory;
 use alloc::string::String;
 use alloc::vec::Vec;
+use carrick_nt_abi::Rva;
+use carrick_wire::wrong;
 
 /// Clean-room PE/COFF loader that inspects an image and constructs a typed MappingPlan.
 pub struct PeLoader<P = StubExportProvider> {
@@ -44,7 +46,7 @@ impl<P: ExportProvider> PeLoader<P> {
 
     /// Parses the PE binary, resolves its imports, computes base relocations,
     /// and generates a complete, typed MappingPlan.
-    pub fn load(&self, file_bytes: &[u8]) -> Result<MappingPlan, PeError> {
+    pub fn load<'f>(&self, file_bytes: &'f [u8]) -> Result<MappingPlan<'f>, PeError> {
         let headers = PeHeaders::parse(file_bytes)?;
 
         let actual_base = self
@@ -70,12 +72,12 @@ impl<P: ExportProvider> PeLoader<P> {
 
         // Map each section
         for sec in &headers.sections {
-            let sec_va = actual_base.checked_add(sec.virtual_address as u64).ok_or(
-                PeError::OutOfBoundsRva {
+            let sec_va = actual_base
+                .place(sec.virtual_address)
+                .ok_or(PeError::OutOfBoundsRva {
                     rva: sec.virtual_address,
                     context: "Section VA overflow",
-                },
-            )?;
+                })?;
 
             let virtual_span = sec.aligned_virtual_span(headers.optional.section_alignment) as u64;
             let virtual_range =
@@ -103,7 +105,10 @@ impl<P: ExportProvider> PeLoader<P> {
         }
 
         // 2. Base relocations
-        let relocations = parse_and_compute_relocations(&headers, file_bytes, actual_base)?;
+        let relocations = Relocations::of(&headers, file_bytes)?;
+        if wrong!(RelocationsAreCollected) {
+            let _all: Vec<_> = relocations.iter().collect();
+        }
 
         // 3. Resolve imports
         let import_bindings =
@@ -114,9 +119,9 @@ impl<P: ExportProvider> PeLoader<P> {
         let delay_imports = parse_delay_import_directory(&headers, file_bytes)?;
 
         // 5. Entry point address
-        let entry_point = if headers.optional.address_of_entry_point != 0 {
+        let entry_point = if headers.optional.address_of_entry_point != Rva(0) {
             actual_base
-                .checked_add(headers.optional.address_of_entry_point as u64)
+                .place(headers.optional.address_of_entry_point)
                 .ok_or(PeError::OutOfBoundsRva {
                     rva: headers.optional.address_of_entry_point,
                     context: "AddressOfEntryPoint overflow",

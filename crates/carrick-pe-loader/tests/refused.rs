@@ -4,6 +4,7 @@ mod common;
 #[expect(dead_code, reason = "others use the rest")]
 mod made;
 
+use carrick_nt_abi::Rva;
 use carrick_pe_loader::{
     parse_export_directory, ExportDirectoryInfo, ExportError, ExportTarget, ImportError,
     MappingPlan, PeError, PeHeaders, PeLoader, StubExportProvider, TlsError,
@@ -12,7 +13,7 @@ use carrick_pe_loader::{
 fn hello() -> Vec<u8> {
     common::kept("hello_console.exe")
 }
-fn load(file: &[u8]) -> Result<MappingPlan, PeError> {
+fn load(file: &[u8]) -> Result<MappingPlan<'_>, PeError> {
     PeLoader::new(StubExportProvider::with_synthetic_fallback(1 << 32)).load(file)
 }
 fn exports(file: &[u8]) -> Result<ExportDirectoryInfo, ExportError> {
@@ -23,7 +24,8 @@ fn exports(file: &[u8]) -> Result<ExportDirectoryInfo, ExportError> {
 /// Microsoft says so on its page about `IMAGE_FILE_HEADER`: "the Windows loader limits the number of sections to 96".
 #[test]
 fn a_program_has_at_most_96_sections() {
-    let most = load(&made::with_sections(&hello(), 96)).expect("Windows loads that many");
+    let file = made::with_sections(&hello(), 96);
+    let most = load(&file).expect("Windows loads that many");
     // The heads have a region of their own.
     assert_eq!(most.regions.len(), 97);
     let why = load(&made::with_sections(&hello(), 97)).expect_err("a program has 97 sections");
@@ -43,7 +45,7 @@ fn a_function_may_have_two_names() {
         let found = found.unwrap_or_else(|| panic!("nobody finds the function by the name {name}"));
         assert_eq!(
             (found.ordinal, &found.target),
-            (number, &ExportTarget::Rva(at))
+            (number, &ExportTarget::Rva(Rva(at)))
         );
         assert_eq!(its.find_by_ordinal(number), Some(found));
     }
@@ -88,20 +90,17 @@ fn the_list_of_names_lies_in_the_file() {
     let good = made::with_named(&hello(), 1, 1, &[(0, 0)], b"one\0");
     let heads = PeHeaders::parse(&good).expect("good heads");
     let its = heads.data_directory(0).expect("exports").virtual_address;
-    let at = heads.rva_to_file_offset(its, good.len()).expect("a place");
+    let at = made::offset(&heads, its);
     // The section has 512 bytes in the file, and only 2 of them are left.
-    let end = its + 510;
+    let end = Rva(its.0 + 510);
     for (word, table) in [(32, "Name Pointer Table"), (36, "Ordinal Table")] {
         let mut file = good.clone();
-        file[at + word..at + word + 4].copy_from_slice(&end.to_le_bytes());
+        file[at + word..at + word + 4].copy_from_slice(&end.0.to_le_bytes());
         // Two names, so that the second number is missing too.
         file[at + 24] = 2;
         match exports(&file).expect_err("a table was cut off") {
             ExportError::UnmappedRva { rva, context } => {
-                assert!(
-                    rva == end && context.starts_with(table),
-                    "{rva:#x} {context}"
-                )
+                assert!(rva == end && context.starts_with(table), "{rva} {context}")
             }
             why => panic!("{why}"),
         }
@@ -110,7 +109,8 @@ fn the_list_of_names_lies_in_the_file() {
 
 #[test]
 fn a_delayed_import_is_whole() {
-    let good = load(&made::with_delayed(&hello())).expect("a good file");
+    let file = made::with_delayed(&hello());
+    let good = load(&file).expect("a good file");
     assert_eq!(good.delay_imports.len(), 1);
     // The place of what is missing in the entry.
     for (word, what) in [(3, "place for the addresses"), (4, "list"), (1, "library")] {
@@ -139,7 +139,8 @@ fn the_delayed_imports_have_an_end() {
 
 #[test]
 fn the_callbacks_have_a_place_and_an_end() {
-    let good = load(&made::with_tls(&hello())).expect("a good file");
+    let file = made::with_tls(&hello());
+    let good = load(&file).expect("a good file");
     assert_eq!(good.tls.expect("its data").callbacks.len(), 2);
     let file = made::with_callbacks(&hello(), 0x10_0000, &[], 40);
     let why = load(&file).expect_err("callbacks that lie nowhere were read");
@@ -147,8 +148,40 @@ fn the_callbacks_have_a_place_and_an_end() {
         matches!(why, PeError::Tls(TlsError::UnmappedCallbackAddress(_))),
         "{why}"
     );
-    // 5 words are the directory, and the rest of the 512 bytes is the list.
-    let file = made::with_callbacks(&hello(), 40, &[0x1000; 59], 512);
+    // 5 words are the directory, and the rest of the page is the list.
+    let file = made::with_callbacks(&hello(), 40, &[0x1000; 507], made::PAGE);
     let why = load(&file).expect_err("callbacks without an end were read");
     assert!(matches!(why, PeError::Tls(TlsError::NoEnd { .. })), "{why}");
+}
+
+/// A section's bytes end, and in memory zeros follow. In the file the next section does, and that isn't a part of the list.
+#[test]
+fn a_list_ends_with_its_section() {
+    // Both lists fill their section's 512 bytes in the file, and the zero behind them is only in memory.
+    let callbacks = made::with_callbacks(&hello(), 40, &[0x1000; 59], 512);
+    let imports = made::with_a_library(&hello(), 512);
+    for last in [true, false] {
+        let more = |file: &[u8]| {
+            if last {
+                file.to_vec()
+            } else {
+                made::with_relocations(file)
+            }
+        };
+        let said = |why| panic!("a legal file was refused, last section {last}: {why}");
+        let file = more(&callbacks);
+        let its = load(&file).unwrap_or_else(said);
+        let found = its.tls.expect("its data").callbacks.len();
+        assert_eq!(found, 59, "a list has gone on in the next section");
+        let file = more(&imports);
+        let its = load(&file).unwrap_or_else(said);
+        assert_eq!(its.import_bindings.len(), 57, "the same for imports");
+    }
+}
+/// The list lies where the file has nothing. In memory zeros are there, so it's empty.
+#[test]
+fn an_empty_list_may_lie_behind_the_files_bytes() {
+    let file = made::with_callbacks(&hello(), 1024, &[], 40);
+    let its = load(&file).unwrap_or_else(|why| panic!("a legal file was refused: {why}"));
+    assert_eq!(its.tls.expect("its data").callbacks, []);
 }

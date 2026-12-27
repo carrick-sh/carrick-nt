@@ -18,7 +18,7 @@ pub mod wire;
 
 // Re-export primary types for ease of use
 pub use handle::NtHandle;
-pub use image::{Image, Rva};
+pub use image::{Bytes, Image, NoText, Part, Rva};
 pub use pointer::{ByteCount, GuestPtr, GuestVa, UserLength};
 pub use service::NtServiceId;
 pub use status::NtStatus;

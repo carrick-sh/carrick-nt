@@ -3,6 +3,7 @@
 //! Conforms to Microsoft PE and COFF Specification (Rev 11.0).
 
 use alloc::string::String;
+use carrick_nt_abi::Rva;
 use core::fmt;
 
 /// Top-level error for PE parsing, validation, and mapping.
@@ -50,7 +51,7 @@ pub enum PeError {
     /// Section headers overlap with image headers.
     HeaderSectionOverlap {
         section: String,
-        sec_rva: u32,
+        sec_rva: Rva,
         size_of_headers: u32,
     },
     /// Two sections overlap in virtual address space.
@@ -64,16 +65,12 @@ pub enum PeError {
     /// Section has invalid bounds (RVA or size exceeds image limits or integer overflow).
     InvalidSectionBounds {
         name: String,
-        rva: u32,
+        rva: Rva,
         virtual_size: u32,
         raw_size: u32,
     },
     /// Out-of-bounds Relative Virtual Address (RVA).
-    OutOfBoundsRva { rva: u32, context: &'static str },
-    /// RVA cannot be mapped to any section file offset.
-    UnmappedRva(u32),
-    /// String is not null-terminated or contains non-ASCII characters within bounds.
-    InvalidString { offset: usize },
+    OutOfBoundsRva { rva: Rva, context: &'static str },
     /// Data directory entry is out of bounds or malformed.
     /// PE Specification Section 3.4.3: Data Directories.
     MalformedDataDirectory { entry: usize },
@@ -95,9 +92,9 @@ pub enum PeError {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RelocationError {
     /// Relocation directory bounds exceed file or image.
-    DirectoryOutOfBounds { rva: u32, size: u32 },
+    DirectoryOutOfBounds { rva: Rva, size: u32 },
     /// Invalid relocation block header.
-    InvalidBlockHeader { offset: usize },
+    InvalidBlockHeader { rva: Rva },
     /// Block size is less than header size (8 bytes) or not a multiple of 2.
     /// PE Specification Section 6.6: Block Size must include the 8-byte header.
     BlockSizeTooSmall(u32),
@@ -106,17 +103,15 @@ pub enum RelocationError {
     /// Relocation fixup crosses a 4 KiB page boundary.
     /// PE Specification Section 6.6: Each block represents relocations for a 4K page.
     PageCrossingRelocation {
-        page_rva: u32,
+        page_rva: Rva,
         offset: u16,
-        target_rva: u32,
+        target_rva: Rva,
     },
     /// Unsupported relocation type encountered.
     /// PE Specification Section 6.6.2: Base Relocation Types.
     UnsupportedRelocationType(u8),
     /// Relocation target RVA falls outside of valid sections or image bounds.
-    RelocationTargetOutOfBounds { target_rva: u32 },
-    /// Memory buffer too small to apply relocation.
-    BufferTooSmall { required: usize, actual: usize },
+    RelocationTargetOutOfBounds { target_rva: Rva },
 }
 
 /// Errors occurring during import directory resolution.
@@ -124,32 +119,32 @@ pub enum RelocationError {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ImportError {
     /// Import directory bounds exceed file or image.
-    DirectoryOutOfBounds { rva: u32, size: u32 },
+    DirectoryOutOfBounds { rva: Rva, size: u32 },
     /// Import descriptor entry truncated or unmapped.
-    DescriptorOutOfBounds { offset: usize },
+    DescriptorOutOfBounds { rva: Rva },
     /// DLL name RVA does not point within any valid mapped section.
-    UnmappedDllNameRva(u32),
+    UnmappedDllNameRva(Rva),
     /// DLL name string is not null-terminated within section bounds.
-    InvalidDllName(usize),
+    InvalidDllName(Rva),
     /// Import Lookup Table or Import Address Table RVA is unmapped.
-    UnmappedThunkRva(u32),
+    UnmappedThunkRva(Rva),
     /// Hint/Name table entry RVA does not point within any mapped section.
     /// PE Specification Section 6.4: Hint/Name Table (IMAGE_IMPORT_BY_NAME).
-    UnmappedImportByNameRva(u32),
+    UnmappedImportByNameRva(Rva),
     /// Symbol could not be resolved by the export provider.
     SymbolNotFound { dll: String, symbol: String },
     /// Ordinal could not be resolved by the export provider.
     OrdinalNotFound { dll: String, ordinal: u16 },
     /// An import DLL or symbol name exceeds the configured length limit.
-    NameTooLong { offset: usize, limit: usize },
+    NameTooLong { rva: Rva, limit: usize },
     /// The import table exceeds the configured import count limit.
     TooManyImports { limit: usize },
     /// The file ends before a list of functions does. A zero ends it.
     /// PE Specification Section 6.4.2: Import Lookup Table.
-    NoEnd { rva: u32 },
+    NoEnd { rva: Rva },
     /// An entry for delayed imports has no library, no list of functions, or no place for their addresses.
     /// PE Specification: The Delay-Load Directory Table.
-    DelayedInPart { offset: usize },
+    DelayedInPart { rva: Rva },
 }
 
 /// Errors occurring during export directory parsing.
@@ -157,13 +152,13 @@ pub enum ImportError {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ExportError {
     /// Export directory bounds exceed file or image.
-    DirectoryOutOfBounds { rva: u32, size: u32 },
+    DirectoryOutOfBounds { rva: Rva, size: u32 },
     /// Export directory header is truncated or out of bounds.
-    HeaderOutOfBounds { offset: usize },
+    HeaderOutOfBounds { rva: Rva },
     /// An RVA within the export directory does not point within any mapped section.
-    UnmappedRva { rva: u32, context: &'static str },
+    UnmappedRva { rva: Rva, context: &'static str },
     /// ASCII name or forwarder string is not null-terminated within section bounds.
-    InvalidString { offset: usize },
+    InvalidString { rva: Rva },
     /// All names together are longer than the file, so some of them share their text. No linker writes that.
     NamesTooLong { limit: usize },
     /// A name is for the function with this place in the list, and there is none.
@@ -177,7 +172,7 @@ pub enum ExportError {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TlsError {
     /// TLS directory bounds exceed file or image.
-    DirectoryOutOfBounds { rva: u32, size: u32 },
+    DirectoryOutOfBounds { rva: Rva, size: u32 },
     /// TLS directory header is smaller than IMAGE_TLS_DIRECTORY64 (40 bytes).
     DirectoryTooSmall { expected: usize, actual: usize },
     /// Raw data address range is inverted (start > end).
@@ -185,7 +180,7 @@ pub enum TlsError {
     /// Callback array address is unmapped.
     UnmappedCallbackAddress(u64),
     /// The file ends before the list of callbacks does.
-    NoEnd { callbacks: u64 },
+    NoEnd { rva: Rva },
 }
 
 /// Errors occurring during mapping plan generation and buffer application.
@@ -202,6 +197,8 @@ pub enum MappingError {
     },
     /// Region bounds exceed total image virtual size.
     RegionOutOfBounds { name: String, va: u64, size: u64 },
+    /// The table of relocations is wrong.
+    Relocation(RelocationError),
 }
 
 impl From<RelocationError> for PeError {
@@ -302,7 +299,7 @@ impl fmt::Display for PeError {
                 sec_rva,
                 size_of_headers,
             } => {
-                write!(f, "section '{section}' at RVA {sec_rva:#x} overlaps headers (size: {size_of_headers:#x})")
+                write!(f, "section '{section}' at RVA {sec_rva} overlaps headers (size: {size_of_headers:#x})")
             }
             PeError::OverlappingSections {
                 first,
@@ -322,19 +319,10 @@ impl fmt::Display for PeError {
                 virtual_size,
                 raw_size,
             } => {
-                write!(f, "invalid section bounds for '{name}': RVA {rva:#x}, vsize {virtual_size:#x}, raw {raw_size:#x}")
+                write!(f, "invalid section bounds for '{name}': RVA {rva}, vsize {virtual_size:#x}, raw {raw_size:#x}")
             }
             PeError::OutOfBoundsRva { rva, context } => {
-                write!(f, "out of bounds RVA {rva:#x} in context: {context}")
-            }
-            PeError::UnmappedRva(rva) => {
-                write!(f, "RVA {rva:#x} could not be resolved to any section")
-            }
-            PeError::InvalidString { offset } => {
-                write!(
-                    f,
-                    "string at offset {offset:#x} is invalid or not null-terminated"
-                )
+                write!(f, "out of bounds RVA {rva} in context: {context}")
             }
             PeError::MalformedDataDirectory { entry } => {
                 write!(f, "malformed data directory at index {entry}")
@@ -353,11 +341,11 @@ impl fmt::Display for RelocationError {
             RelocationError::DirectoryOutOfBounds { rva, size } => {
                 write!(
                     f,
-                    "relocation directory bounds out of image: RVA {rva:#x}, size {size:#x}"
+                    "relocation directory bounds out of image: RVA {rva}, size {size:#x}"
                 )
             }
-            RelocationError::InvalidBlockHeader { offset } => {
-                write!(f, "invalid relocation block header at offset {offset:#x}")
+            RelocationError::InvalidBlockHeader { rva } => {
+                write!(f, "invalid relocation block header at RVA {rva}")
             }
             RelocationError::BlockSizeTooSmall(size) => {
                 write!(
@@ -376,19 +364,13 @@ impl fmt::Display for RelocationError {
                 offset,
                 target_rva,
             } => {
-                write!(f, "relocation crosses 4K page boundary: page RVA {page_rva:#x} + offset {offset:#x} -> target {target_rva:#x}")
+                write!(f, "relocation crosses 4K page boundary: page RVA {page_rva} + offset {offset:#x} -> target {target_rva}")
             }
             RelocationError::UnsupportedRelocationType(t) => {
                 write!(f, "unsupported base relocation type {t}")
             }
             RelocationError::RelocationTargetOutOfBounds { target_rva } => {
-                write!(f, "relocation target RVA {target_rva:#x} is out of bounds")
-            }
-            RelocationError::BufferTooSmall { required, actual } => {
-                write!(
-                    f,
-                    "relocation target buffer too small: required {required}, actual {actual}"
-                )
+                write!(f, "relocation target RVA {target_rva} is out of bounds")
             }
         }
     }
@@ -400,26 +382,23 @@ impl fmt::Display for ImportError {
             ImportError::DirectoryOutOfBounds { rva, size } => {
                 write!(
                     f,
-                    "import directory bounds out of image: RVA {rva:#x}, size {size:#x}"
+                    "import directory bounds out of image: RVA {rva}, size {size:#x}"
                 )
             }
-            ImportError::DescriptorOutOfBounds { offset } => {
-                write!(
-                    f,
-                    "import descriptor at offset {offset:#x} exceeds table bounds"
-                )
+            ImportError::DescriptorOutOfBounds { rva } => {
+                write!(f, "import descriptor at RVA {rva} exceeds table bounds")
             }
             ImportError::UnmappedDllNameRva(rva) => {
-                write!(f, "import DLL name RVA {rva:#x} is not within any section")
+                write!(f, "import DLL name RVA {rva} is not within any section")
             }
-            ImportError::InvalidDllName(off) => {
-                write!(f, "import DLL name string at offset {off:#x} is invalid")
+            ImportError::InvalidDllName(rva) => {
+                write!(f, "import DLL name string at RVA {rva} is invalid")
             }
             ImportError::UnmappedThunkRva(rva) => {
-                write!(f, "import thunk table RVA {rva:#x} is unmapped")
+                write!(f, "import thunk table RVA {rva} is unmapped")
             }
             ImportError::UnmappedImportByNameRva(rva) => {
-                write!(f, "import name RVA {rva:#x} is not within any section")
+                write!(f, "import name RVA {rva} is not within any section")
             }
             ImportError::SymbolNotFound { dll, symbol } => {
                 write!(f, "symbol '{symbol}' from '{dll}' could not be resolved")
@@ -427,23 +406,20 @@ impl fmt::Display for ImportError {
             ImportError::OrdinalNotFound { dll, ordinal } => {
                 write!(f, "ordinal #{ordinal} from '{dll}' could not be resolved")
             }
-            ImportError::NameTooLong { offset, limit } => {
-                write!(
-                    f,
-                    "import name at offset {offset:#x} exceeds limit of {limit} bytes"
-                )
+            ImportError::NameTooLong { rva, limit } => {
+                write!(f, "import name at RVA {rva} exceeds limit of {limit} bytes")
             }
             ImportError::TooManyImports { limit } => {
                 write!(f, "import count exceeds limit of {limit}")
             }
-            ImportError::DelayedInPart { offset } => {
+            ImportError::DelayedInPart { rva } => {
                 write!(
                     f,
-                    "the delayed import at offset {offset:#x} has only some of its parts"
+                    "the delayed import at RVA {rva} has only some of its parts"
                 )
             }
             ImportError::NoEnd { rva } => {
-                write!(f, "the import list at RVA {rva:#x} has no end")
+                write!(f, "the import list at RVA {rva} has no end")
             }
         }
     }
@@ -453,10 +429,7 @@ impl fmt::Display for TlsError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             TlsError::DirectoryOutOfBounds { rva, size } => {
-                write!(
-                    f,
-                    "TLS directory out of bounds: RVA {rva:#x}, size {size:#x}"
-                )
+                write!(f, "TLS directory out of bounds: RVA {rva}, size {size:#x}")
             }
             TlsError::DirectoryTooSmall { expected, actual } => {
                 write!(
@@ -470,8 +443,8 @@ impl fmt::Display for TlsError {
                     "TLS raw data range invalid: start {start:#x} > end {end:#x}"
                 )
             }
-            TlsError::NoEnd { callbacks } => {
-                write!(f, "the callbacks at {callbacks:#x} have no end")
+            TlsError::NoEnd { rva } => {
+                write!(f, "the callbacks at RVA {rva} have no end")
             }
             TlsError::UnmappedCallbackAddress(va) => {
                 write!(f, "TLS callback array at {va:#x} is unmapped")
@@ -486,23 +459,17 @@ impl fmt::Display for ExportError {
             ExportError::DirectoryOutOfBounds { rva, size } => {
                 write!(
                     f,
-                    "export directory out of bounds: RVA {rva:#x}, size {size:#x}"
+                    "export directory out of bounds: RVA {rva}, size {size:#x}"
                 )
             }
-            ExportError::HeaderOutOfBounds { offset } => {
-                write!(
-                    f,
-                    "export directory header out of bounds at offset {offset:#x}"
-                )
+            ExportError::HeaderOutOfBounds { rva } => {
+                write!(f, "export directory header out of bounds at RVA {rva}")
             }
             ExportError::UnmappedRva { rva, context } => {
-                write!(f, "export {context} RVA {rva:#x} is unmapped")
+                write!(f, "export {context} RVA {rva} is unmapped")
             }
-            ExportError::InvalidString { offset } => {
-                write!(
-                    f,
-                    "export string at offset {offset:#x} is not null-terminated"
-                )
+            ExportError::InvalidString { rva } => {
+                write!(f, "export string at RVA {rva} is not null-terminated")
             }
             ExportError::NameWithoutFunction { index } => {
                 write!(
@@ -526,6 +493,7 @@ impl fmt::Display for ExportError {
 impl fmt::Display for MappingError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            MappingError::Relocation(why) => write!(f, "relocation error: {why}"),
             MappingError::BufferTooSmall { required, actual } => {
                 write!(
                     f,
