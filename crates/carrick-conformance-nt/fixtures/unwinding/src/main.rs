@@ -246,6 +246,111 @@ global_asm!(
     "jumps_jmp:",
     "jmp pushes",
     ".seh_endproc",
+    // Or with a jump to wherever a register says, or a word in memory. The last two
+    // differ in one bit that means nothing.
+    ".seh_proc by_rax",
+    "by_rax:",
+    "push rbx",
+    ".seh_pushreg rbx",
+    "sub rsp, 0x20",
+    ".seh_stackalloc 0x20",
+    ".seh_endprologue",
+    "nop",
+    "by_rax_add:",
+    "add rsp, 0x20",
+    "by_rax_pop:",
+    "pop rbx",
+    "by_rax_jmp:",
+    ".byte 0x48, 0xff, 0xe0",
+    ".seh_endproc",
+    ".seh_proc by_rax_short",
+    "by_rax_short:",
+    "push rbx",
+    ".seh_pushreg rbx",
+    "sub rsp, 0x20",
+    ".seh_stackalloc 0x20",
+    ".seh_endprologue",
+    "nop",
+    "by_rax_short_add:",
+    "add rsp, 0x20",
+    "by_rax_short_pop:",
+    "pop rbx",
+    "by_rax_short_jmp:",
+    "jmp rax",
+    ".seh_endproc",
+    ".seh_proc by_word",
+    "by_word:",
+    "push rbx",
+    ".seh_pushreg rbx",
+    "sub rsp, 0x20",
+    ".seh_stackalloc 0x20",
+    ".seh_endprologue",
+    "nop",
+    "by_word_add:",
+    "add rsp, 0x20",
+    "by_word_pop:",
+    "pop rbx",
+    "by_word_jmp:",
+    "jmp [rax]",
+    ".seh_endproc",
+    ".seh_proc by_word_r10",
+    "by_word_r10:",
+    "push rbx",
+    ".seh_pushreg rbx",
+    "sub rsp, 0x20",
+    ".seh_stackalloc 0x20",
+    ".seh_endprologue",
+    "nop",
+    "by_word_r10_add:",
+    "add rsp, 0x20",
+    "by_word_r10_pop:",
+    "pop rbx",
+    "by_word_r10_jmp:",
+    ".byte 0x41, 0xff, 0x22",
+    ".seh_endproc",
+    ".seh_proc by_word_r10_wide",
+    "by_word_r10_wide:",
+    "push rbx",
+    ".seh_pushreg rbx",
+    "sub rsp, 0x20",
+    ".seh_stackalloc 0x20",
+    ".seh_endprologue",
+    "nop",
+    "by_word_r10_wide_add:",
+    "add rsp, 0x20",
+    "by_word_r10_wide_pop:",
+    "pop rbx",
+    "by_word_r10_wide_jmp:",
+    ".byte 0x49, 0xff, 0x22",
+    ".seh_endproc",
+    // The later part of a function that has a frame pointer. The assembler doesn't
+    // repeat that in the later part's data, as the public page wants it. So the data
+    // of both is written by hand here.
+    "later:",
+    "push rbp",
+    "sub rsp, 0x60",
+    "lea rbp, [rsp + 0x20]",
+    "nop",
+    "later_part:",
+    "mov [rbp + 0x20], rsi",
+    "later_in:",
+    "nop",
+    "ud2",
+    "later_end:",
+    ".section .xdata,\"dr\"",
+    ".p2align 2",
+    "later_first_data:",
+    ".byte 1, 10, 3, 0x25",
+    ".byte 10, 0x03, 5, 0xb2, 1, 0x50, 0, 0",
+    "later_part_data:",
+    ".byte 0x21, 4, 2, 0x25",
+    ".byte 4, 0x64, 8, 0",
+    ".long later@IMGREL, later_part@IMGREL, later_first_data@IMGREL",
+    ".section .pdata,\"dr\"",
+    ".p2align 2",
+    ".long later@IMGREL, later_part@IMGREL, later_first_data@IMGREL",
+    ".long later_part@IMGREL, later_end@IMGREL, later_part_data@IMGREL",
+    ".text",
     // A handler for exceptions only, and one for unwinding only.
     ".seh_proc handles",
     "handles:",
@@ -256,6 +361,8 @@ global_asm!(
     ".seh_stackalloc 0x20",
     ".seh_endprologue",
     "handles_in:",
+    "nop",
+    "handles_on:",
     "nop",
     "add rsp, 0x20",
     "handles_pop:",
@@ -300,7 +407,10 @@ places!(
     frame frame_pushed frame_sub frame_in frame_lea frame_pop
     saves_sub saves_rdi saves_in saves_far_in
     machine_in machine_code_in chained_in jumps_jmp
-    handles handles_1 handles_in handles_pop cleans_in leaf
+    by_rax_add by_rax_pop by_rax_jmp by_rax_short_pop by_rax_short_jmp
+    by_word_pop by_word_jmp by_word_r10_pop by_word_r10_jmp
+    by_word_r10_wide_pop by_word_r10_wide_jmp later_part later_in
+    handles handles_1 handles_in handles_on handles_pop cleans_in leaf
 );
 type Place = unsafe extern "system" fn();
 
@@ -437,6 +547,32 @@ unsafe fn steps() {
     plain("saves far away, inside", saves_far_in);
     plain("chained, inside", chained_in);
     plain("jumps, before its jmp", jumps_jmp);
+    plain("ends with jmp rax, before its add", by_rax_add);
+    plain("ends with jmp rax, before its pop", by_rax_pop);
+    plain("ends with jmp rax, before its jmp", by_rax_jmp);
+    plain(
+        "the same without a prefix, before its pop",
+        by_rax_short_pop,
+    );
+    plain(
+        "the same without a prefix, before its jmp",
+        by_rax_short_jmp,
+    );
+    plain("ends with jmp [rax], before its pop", by_word_pop);
+    plain("ends with jmp [rax], before its jmp", by_word_jmp);
+    plain("ends with jmp [r10], before its pop", by_word_r10_pop);
+    plain("ends with jmp [r10], before its jmp", by_word_r10_jmp);
+    plain(
+        "the same with a wide prefix, before its pop",
+        by_word_r10_wide_pop,
+    );
+    plain(
+        "the same with a wide prefix, before its jmp",
+        by_word_r10_wide_jmp,
+    );
+    // The stack pointer isn't where the prologue has left it.
+    plain("later part with a frame, at its first byte", later_part);
+    plain("later part with a frame, inside", later_in);
     plain("leaf", leaf);
 
     // Here the words are what the CPU leaves: where it was, its code segment, its
@@ -450,7 +586,8 @@ unsafe fn steps() {
     ] {
         say!("asked for a handler {}", name);
         let asks = |question, at| up(question, at, 0x100, kind);
-        asks("handles, inside", handles_in);
+        asks("handles, right behind its prologue", handles_in);
+        asks("handles, further inside", handles_on);
         asks("handles, at its first byte", handles);
         asks("handles, inside its prologue", handles_1);
         asks("handles, before its pop", handles_pop);
@@ -626,6 +763,22 @@ fn within(place: u64, from: Place, to: Place) -> bool {
     (from as *const () as u64..to as *const () as u64).contains(&place)
 }
 
+/// What a register of a frame has: one of the numbers that the frames give it, or
+/// something of Windows' own. Addresses are different in each run.
+struct Given(u64);
+impl core::fmt::Display for Given {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        let far = self.0.wrapping_sub(BODIES[1].load(SeqCst)) as i64;
+        if self.0 < 0x1000 {
+            write!(f, "{:#x}", self.0)
+        } else if far.unsigned_abs() < 0x1_0000 {
+            OnStack(self.0).fmt(f)
+        } else {
+            f.write_str("something else")
+        }
+    }
+}
+
 /// The place of a stack pointer: a distance from one of the two bodies.
 struct OnStack(u64);
 impl core::fmt::Display for OnStack {
@@ -727,11 +880,11 @@ unsafe fn say_told(frame: u64, context: &CONTEXT, told: &DISPATCHER_CONTEXT) {
     );
     let its = &*told.ContextRecord;
     say!(
-        "    the dispatcher's registers: in {}, rsp {}, rbx {:#x} r15 {:#x}",
+        "    the dispatcher's registers: in {}, rsp {}, rbx {} r15 {}",
         place(its.Rip),
         OnStack(its.Rsp),
-        its.Rbx,
-        its.R15
+        Given(its.Rbx),
+        Given(its.R15)
     );
 }
 
