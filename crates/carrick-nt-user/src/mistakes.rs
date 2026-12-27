@@ -11,13 +11,25 @@ carrick_wire::mistakes! {
     /// A handler that wants to be the first one is put behind the others.
     TheLastHandlerIsFirst => ["carrick-nt-user a_new_handler_is_the_first_or_the_last" says "asked in another order"];
     /// The program goes on, and those who want to hear of that don't.
-    ContinueHandlersAreForgotten => ["carrick-nt-user everybody_is_asked_in_the_order_of_windows" says "asked in another order"];
+    ContinueHandlersAreForgotten => ["carrick-conformance-nt everybody_is_asked_in_the_order_of_windows" says "asked in another order"];
     /// A program says that it can't go on after an exception, and it does.
     EveryExceptionIsOver => ["carrick-nt-user a_final_exception_stays_final" says "it went on after a final exception"];
     /// A frame's caller may lie below it, or be the frame itself.
     AFrameMayGoDown => ["carrick-nt-user a_frame_that_goes_down_ends_the_search" says "a frame that isn't above the last one was asked"];
     /// Nobody counts the steps of a search.
     ASearchHasNoEnd => ["carrick-nt-user a_search_has_an_end" says "the search has no end"];
+    /// A handler can say "go on" to a final exception each time. Each new exception is searched as if it were the first one.
+    EachExceptionHasItsOwnSteps => ["carrick-nt-user a_search_has_an_end" says "the search has no end"];
+    /// A handler hears of an exception that happened inside itself, and nobody tells it.
+    NobodySaysNested => ["carrick-conformance-nt both_passes_go_as_on_windows" says "another one while frame 2 is asked"];
+    /// Something went wrong while a frame was left. It hears that it's left once more, but not why.
+    NobodySaysCollided => ["carrick-conformance-nt both_passes_go_as_on_windows" says "another one while frame 2 is unwound"];
+    /// The frame where the program goes on isn't told that it's the one.
+    NobodySaysWhereItLands => ["carrick-conformance-nt both_passes_go_as_on_windows" says "raised, and frame 1 takes it"];
+    /// It isn't even told that something happens.
+    TheLastFrameHearsNothing => ["carrick-nt-user every_frame_on_the_way_is_left" says "Leaves(6, 34)"];
+    /// The frame that should be the last one isn't there, and all others are left.
+    TheLandingIsMissed => ["carrick-nt-user a_landing_that_isnt_there_is_refused" says "frames were left for nothing"];
     /// The later part of a function doesn't say that the first one has set the frame pointer, and nobody thinks of it.
     ALaterPartHasNoFrame => ["carrick-nt-user a_later_part_counts_from_the_frame_pointer" says "another frame"];
     /// Unwind data ends with its codes and says so, and somebody still looks for more behind them.

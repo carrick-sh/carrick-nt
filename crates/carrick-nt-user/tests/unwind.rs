@@ -531,6 +531,30 @@ fn what_only_looks_like_an_epilogue() {
     }
 }
 
+/// There are sixteen registers, so an epilogue has no more pops than that.
+#[test]
+fn an_epilogue_has_sixteen_pops_at_most() {
+    let steps = [Push(Register::Rbx), Room(0x100)];
+    for pops in [16, 17] {
+        let mut memory = image_of(&steps, 1, &[0x1100, 0]);
+        put(&mut memory, BEGINS + 0x40, &vec![0x5b; pops]);
+        put(&mut memory, BEGINS + 0x40 + pops as u32, &[0xc3]);
+        let mut machine = Machine::called();
+        steps.iter().for_each(|step| machine.run(*step));
+        // Every word says how far it is from the stack pointer.
+        for word in 0..32 {
+            machine.stack.insert(machine.sp() + 8 * word, word);
+        }
+        let (found, frame) = up(&memory, &machine, BEGINS + 0x40).expect("one step up");
+        let is_epilogue = pops == 16;
+        assert_eq!(frame.handler.is_none(), is_epilogue, "with {pops} pops");
+        if is_epilogue {
+            assert_eq!(found.pc, CodeVa(16));
+            assert_eq!(found.get(Register::Rbx), 15);
+        }
+    }
+}
+
 /// Without a distance, the number of `rbp` or `r13` means a place behind the instruction. So this isn't the way back from a frame.
 #[test]
 fn an_address_in_the_code_is_no_frame() {
