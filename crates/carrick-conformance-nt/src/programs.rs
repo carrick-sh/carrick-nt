@@ -106,6 +106,12 @@ pub const FILE_RULES: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/file_rules",
     kind: Kind::Program,
 };
+/// How an exception goes through the frames of a program, and what one step up does to the registers.
+pub const UNWINDING: Kept = Kept {
+    file: "unwinding.exe",
+    package: "crates/carrick-conformance-nt/fixtures/unwinding",
+    kind: Kind::Program,
+};
 pub const NTDLL: Kept = Kept {
     file: "ntdll.dll",
     package: "crates/carrick-ntdll",
@@ -116,7 +122,7 @@ pub const KERNEL32: Kept = Kept {
     package: "crates/carrick-kernel32",
     kind: Kind::Library,
 };
-pub const ALL: [Kept; 16] = [
+pub const ALL: [Kept; 17] = [
     HELLO_CONSOLE,
     ECHO_CMDLINE_ENV,
     START_STATE,
@@ -131,6 +137,7 @@ pub const ALL: [Kept; 16] = [
     WAITS_MANY,
     THREAD_CONTROL,
     FILE_RULES,
+    UNWINDING,
     NTDLL,
     KERNEL32,
 ];
@@ -159,7 +166,7 @@ const fn ends(name: &'static str, words: &'static [&'static str]) -> Recording {
     }
 }
 /// Every recording that there must be.
-pub const RECORDINGS: [Recording; 21] = [
+pub const RECORDINGS: [Recording; 22] = [
     plain("hello_console", HELLO_CONSOLE),
     Recording {
         name: "echo_cmdline_env",
@@ -185,6 +192,7 @@ pub const RECORDINGS: [Recording; 21] = [
     plain("waits_many", WAITS_MANY),
     plain("thread_control", THREAD_CONTROL),
     plain("file_rules", FILE_RULES),
+    plain("unwinding", UNWINDING),
 ];
 impl Recording {
     pub fn path(&self) -> PathBuf {
