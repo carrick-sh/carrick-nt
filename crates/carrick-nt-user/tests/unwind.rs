@@ -397,7 +397,7 @@ enum Back {
     Pop(Register),
 }
 /// An epilogue ends with one of these.
-const LAST: [&[u8]; 8] = [
+const LAST: [&[u8]; 10] = [
     &[0xc3],
     &[0xc2, 8, 0],
     // rep ret
@@ -405,10 +405,13 @@ const LAST: [&[u8]; 8] = [
     // To far behind the function, and to its own beginning.
     &[0xe9, 0, 0x10, 0, 0],
     &[0xeb, 0x80],
-    // jmp [rip + 0], jmp [r10] and jmp rax, each with the prefix that Windows wants to see.
+    // jmp [rip + 0], the only one of these that needs no prefix.
+    &[0xff, 0x25, 0, 0, 0, 0],
+    // jmp [rip + 0], jmp [r10], jmp rax and jmp r9, each with the prefix that Windows wants to see.
     &[0x48, 0xff, 0x25, 0, 0, 0, 0],
     &[0x49, 0xff, 0x22],
     &[0x48, 0xff, 0xe0],
+    &[0x49, 0xff, 0xe1],
 ];
 #[test]
 fn an_epilogue_that_has_run_halfway() {
@@ -513,7 +516,7 @@ fn what_only_looks_like_an_epilogue() {
         // Another register than the frame's.
         &[0x48, 0x8d, 0x65, 0x20, 0xc3],
         // The same jumps without that prefix, and jmp [rax + 0].
-        &[0xff, 0x25, 0, 0, 0, 0],
+        &[0x41, 0xff, 0xe1],
         &[0x41, 0xff, 0x22],
         &[0xff, 0xe0],
         &[0x48, 0xff, 0x60, 0],
