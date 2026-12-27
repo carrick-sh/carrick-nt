@@ -7,7 +7,8 @@ use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 use carrick_nt_abi::{
-    GuestVa, NtHandle, OurParameters, Peb, RtlUserProcessParameters, Teb, UnicodeString,
+    GuestVa, LoadedImage, NtHandle, OurParameters, Peb, RtlUserProcessParameters, Teb,
+    UnicodeString,
 };
 use carrick_wire::bytes_of;
 
@@ -80,6 +81,9 @@ pub struct ProcessMemoryConfig<'a> {
     pub standard_input: NtHandle,
     pub standard_output: NtHandle,
     pub standard_error: NtHandle,
+    pub images: [LoadedImage; OurParameters::IMAGES],
+    /// The lowest address of the first thread's stack, and the first one above it.
+    pub stack: (VirtualAddress, VirtualAddress),
 }
 
 impl<'a> Default for ProcessMemoryConfig<'a> {
@@ -94,6 +98,8 @@ impl<'a> Default for ProcessMemoryConfig<'a> {
             standard_input: NtHandle::FIRST_INPUT,
             standard_output: NtHandle::FIRST_OUTPUT,
             standard_error: NtHandle::FIRST_ERROR,
+            images: [LoadedImage::default(); OurParameters::IMAGES],
+            stack: (VirtualAddress::new(0), VirtualAddress::new(0)),
         }
     }
 }
@@ -181,6 +187,9 @@ impl ProcessMemoryImage {
                 standard_output: config.standard_output,
                 standard_error: config.standard_error,
                 environment: GuestVa::new(env_va.as_u64()),
+                images: config.images,
+                stack_from: GuestVa::new(config.stack.0.as_u64()),
+                stack_to: GuestVa::new(config.stack.1.as_u64()),
             },
         };
 
