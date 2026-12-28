@@ -109,6 +109,9 @@ impl NtStatus {
     /// STATUS_NONCONTINUABLE_EXCEPTION (0xC0000025): A program wants to go on after an exception that is final.
     pub const STATUS_NONCONTINUABLE_EXCEPTION: Self = Self(0xC000_0025);
 
+    /// STATUS_BAD_FUNCTION_TABLE (0xC00000FF): a program has left all of its frames, and there's nowhere to go on.
+    pub const STATUS_BAD_FUNCTION_TABLE: Self = Self(0xC000_00FF);
+
     /// STATUS_BAD_STACK (0xC0000028): A program wants to go on in a frame that isn't there.
     pub const STATUS_BAD_STACK: Self = Self(0xC000_0028);
 

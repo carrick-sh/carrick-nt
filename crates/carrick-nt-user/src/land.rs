@@ -9,7 +9,7 @@ use crate::{
 use carrick_wire::wrong;
 
 /// Where a program goes on.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Landing {
     /// The frame that has taken the exception.
     pub frame: StackVa,
@@ -21,6 +21,16 @@ pub struct Landing {
     pub value: u64,
 }
 
+/// Why the program leaves its frames.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Way {
+    /// One of them has taken an exception, and the program goes on there.
+    Lands(Landing),
+    /// Nobody has, and the program ends.
+    Ends,
+    /// It wants to leave all of them, and has named none where it goes on (`RtlUnwindEx`).
+    LeavesAll,
+}
 /// A frame that the program leaves, as its handler has to hear of it.
 #[derive(Clone, Copy, Debug)]
 pub struct Left<'a, 'm> {
@@ -36,6 +46,8 @@ pub struct Left<'a, 'm> {
     pub data: CodeVa,
     /// The registers of this frame, and not of its caller. In the first pass it's the other way round, and real Windows does the same.
     pub registers: &'m Registers,
+    /// Why it's left.
+    pub way: Way,
     /// It's the frame where the program goes on.
     pub lands_here: bool,
     /// An earlier second pass was asking this frame as something went wrong in there. The new pass goes on in its place.
@@ -44,8 +56,11 @@ pub struct Left<'a, 'm> {
 impl Left<'_, '_> {
     /// Bare: what the handler finds in the record's flags. What the exception had there is gone, and real Windows does the same.
     pub fn flags(&self) -> u32 {
-        // `EXCEPTION_UNWINDING`, `EXCEPTION_TARGET_UNWIND` and `EXCEPTION_COLLIDED_UNWIND`.
+        // `EXCEPTION_UNWINDING`, `EXCEPTION_EXIT_UNWIND`, `EXCEPTION_TARGET_UNWIND` and `EXCEPTION_COLLIDED_UNWIND`.
         let mut flags = 0x2;
+        if self.way == Way::LeavesAll && !wrong!(NobodySaysThatAllAreLeft) {
+            flags |= 0x4
+        }
         if self.lands_here && !wrong!(NobodySaysWhereItLands) {
             flags |= 0x20
         }
@@ -58,15 +73,18 @@ impl Left<'_, '_> {
 
 /// Goes up from `registers` to the frame that has taken the exception. Afterwards they are those with which the program goes on there.
 ///
+/// Without a landing it goes up to the thread's first function, and there is nowhere to go on. The program hears that as
+/// [`Another::NoFrameLeft`](crate::Another::NoFrameLeft) (`handler_ends-leaves-all.json`).
+///
 /// If it fails, they are good for nothing. Some of the frames may have heard already that the program leaves them, so there is no way back.
 pub fn land(
     registers: &mut Registers,
-    to: Landing,
+    way: Way,
     modules: &[Module<'_>],
     stack: StackRange,
     program: &mut impl Program,
 ) -> Result<(), Lost> {
-    leaves(registers, Some(to), modules, stack, program)
+    leaves(registers, way, modules, stack, program)
 }
 /// Nobody has taken the exception, and the program ends. Before that each frame hears that it's left, up to the thread's first function
 /// (`handler_edges-nowhere.json`). `registers` are where the way up of [`dispatch`](crate::dispatch) has begun.
@@ -81,16 +99,19 @@ pub fn leave_all(
     if wrong!(NobodyHearsOfTheEnd) {
         return Ok(());
     }
-    leaves(&mut registers, None, modules, stack, program)
+    leaves(&mut registers, Way::Ends, modules, stack, program)
 }
-/// Without a landing, all of them are left.
 fn leaves(
     registers: &mut Registers,
-    to: Option<Landing>,
+    way: Way,
     modules: &[Module<'_>],
     stack: StackRange,
     program: &mut impl Program,
 ) -> Result<(), Lost> {
+    let to = match way {
+        Way::Lands(to) => Some(to),
+        Way::Ends | Way::LeavesAll => None,
+    };
     let mut steps = Steps::for_a_search();
     let mut caller = registers.clone();
     let mut collided = false;
@@ -123,6 +144,7 @@ fn leaves(
                 handler,
                 data: module.address(data),
                 registers,
+                way,
                 lands_here,
                 collided,
             };
@@ -135,7 +157,7 @@ fn leaves(
                     continue;
                 }
                 Says::Answer(answer) => return Err(Lost::Answer(answer)),
-                Says::WasUnwinding(there) => {
+                Says::WasUnwinding(there) | Says::WasEnding(there) => {
                     up.jump(there, registers, stack)?;
                     collided = true;
                     continue;

@@ -8,7 +8,7 @@ use carrick_conformance_nt::{programs::root, receipt::OracleReceipt};
 use carrick_nt_user::{
     dispatch, land, leave_all, Another, Asked, CodeVa, Exception, Functions, Image, Landing, Left,
     List, Lost, Module, Program, Register, Registers, Rva, Says, StackRange, StackVa, Turn, Vector,
-    VectorRegister, Verdict, WHOLE_STACK,
+    VectorRegister, Verdict, Way, WHOLE_STACK,
 };
 use carrick_wire::bytes_of;
 use std::{
@@ -178,7 +178,8 @@ struct Scene {
     ends: bool,
     /// Whom the dispatcher was asking, by its own frame.
     searching: BTreeMap<StackVa, StackVa>,
-    leaving: BTreeMap<StackVa, Registers>,
+    /// And whether that was for the program's end.
+    leaving: BTreeMap<StackVa, (Registers, bool)>,
     /// The first ones, and those who hear that it goes on. The turns are their keys.
     lists: [BTreeMap<Turn, CodeVa>; 2],
     said: Vec<String>,
@@ -267,6 +268,9 @@ impl Scene {
             assert_eq!(leave_all(from, &[module()], self.range(), self), Ok(()));
             resume_unwind(Box::new(verdict))
         }
+        if verdict == Verdict::NobodyTookItAgain {
+            resume_unwind(Box::new(verdict))
+        }
         (self.code, self.flags) = was;
         self.shown = shown;
         self.now = before;
@@ -282,9 +286,21 @@ impl Scene {
             at: CodeVa(LANDS),
             value: RETURNED,
         };
-        let found = land(&mut registers, to, &[module()], self.range(), self);
+        let found = land(
+            &mut registers,
+            Way::Lands(to),
+            &[module()],
+            self.range(),
+            self,
+        );
         found.expect("a way to the outer frame");
         resume_unwind(Box::new(Landed(registers)))
+    }
+    fn was_leaving(&self, dispatcher: StackVa) -> Says<'_> {
+        match &self.leaving[&dispatcher] {
+            (there, true) => Says::WasEnding(there),
+            (there, false) => Says::WasUnwinding(there),
+        }
     }
     /// The handler of both frames. It runs in a frame of its own.
     fn hears(&mut self, who: u32, frame: StackVa, flags: u32) -> i32 {
@@ -387,7 +403,7 @@ impl Program for Scene {
             None if Runs::at(its.at) == Searches => {
                 Says::WasAsking(self.searching[&its.established])
             }
-            None => Says::WasUnwinding(&self.leaving[&its.established]),
+            None => self.was_leaving(its.established),
         }
     }
     fn ask_left(&mut self, its: &Left<'_, '_>) -> Says<'_> {
@@ -401,13 +417,15 @@ impl Program for Scene {
                 );
                 assert_eq!(its.lands_here, who == 1 && !self.ends);
                 let before = self.calls(Leaves);
-                self.leaving.insert(self.now.sp(), its.registers.clone());
+                let ends = its.way == Way::Ends;
+                self.leaving
+                    .insert(self.now.sp(), (its.registers.clone(), ends));
                 let answer = self.hears(who, its.established, its.flags());
                 self.now = before;
                 Says::Answer(answer)
             }
             None if runs == Searches => Says::WasAsking(self.searching[&its.established]),
-            None => Says::WasUnwinding(&self.leaving[&its.established]),
+            None => self.was_leaving(its.established),
         }
     }
     fn ask_filter(&mut self) -> Option<i32> {
@@ -557,8 +575,8 @@ fn an_exception_inside_a_listed_handler_is_a_new_one() {
     }
 }
 
-/// Nobody takes an exception. While the program leaves the inner frame, its handler raises another one, or it lands in the outer frame after all.
-/// Nobody has asked Windows about that. Each frame hears of it, and nothing goes round in a circle.
+/// Nobody takes an exception. While the program leaves the inner frame, its handler raises another one, and if nobody takes that either, it's over
+/// (`handler_ends-raises-when-left.json`). Or it lands in the outer frame after all. Nobody has asked Windows about that.
 #[test]
 fn a_handler_does_more_than_listen_at_the_end() {
     const NEW: u32 = 0x100 | RAISED;
@@ -566,7 +584,7 @@ fn a_handler_does_more_than_listen_at_the_end() {
     let nobody = [3, NEW, 3, NEW, FILTER];
     // The frame that was being left hears that somebody has been there before.
     let again = [3, LEFT | 0x40];
-    let raises = [&nobody[..], &[3, LEFT], &nobody, &again, &[3, LEFT]].concat();
+    let raises = [&nobody[..], &[3, LEFT], &nobody].concat();
     let lands = [&nobody[..], &[3, LEFT], &again, &[3, LEFT | 0x20]].concat();
     for (plan, expected) in [(Plan::RaisesWhenLeft, raises), (Plan::LandsWhenLeft, lands)] {
         let mut scene = Scene::new(plan);
@@ -581,7 +599,7 @@ fn a_handler_does_more_than_listen_at_the_end() {
                 let Landed(landed) = *ended.downcast().expect("it has landed");
                 assert_eq!((landed.pc, landed.sp()), (CodeVa(LANDS), scene.outer));
             }
-            _ => assert_eq!(ended.downcast_ref(), Some(&Verdict::NobodyTookIt)),
+            _ => assert_eq!(ended.downcast_ref(), Some(&Verdict::NobodyTookItAgain)),
         }
     }
 }

@@ -34,7 +34,7 @@ pub use heap::{
     Blocks, Broken, Head, Lies, Moves, Place, REGION, Region, STEP, Shared64, Short, Word,
     with_its_head,
 };
-pub use land::{Landing, Left, land, leave_all};
+pub use land::{Landing, Left, Way, land, leave_all};
 pub use library::{Library, fits, in_folder};
 pub use names::{fits_pattern, is_same_name, large_name};
 pub use opening::Opening;

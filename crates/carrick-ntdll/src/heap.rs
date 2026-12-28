@@ -26,7 +26,7 @@ impl Whole {
         let lies = Lies::before(self.0, block)?;
         let head = match lies {
             Lies::At(place) => BLOCKS.head(self, place)?,
-            Lies::Alone(at) => Head::new(words(at.as_u64()), lies),
+            Lies::Alone(at) => Head::new(words(at), lies),
         };
         Ok((lies, head))
     }
@@ -34,16 +34,16 @@ impl Whole {
 impl Region for Whole {
     type Word = Shared64;
     fn head(&self, at: Place) -> &[Shared64; 2] {
-        words(self.0.as_u64() + at.bytes())
+        words(GuestVa(self.0.as_u64() + at.bytes()))
     }
     fn end(&self) -> Place {
         Place::END
     }
 }
 /// The 16 bytes there.
-fn words<'a>(at: u64) -> &'a [Shared64; 2] {
+fn words<'a>(at: GuestVa) -> &'a [Shared64; 2] {
     // SAFETY: a head is at a multiple of 16, everybody changes it only as these two words, and any bytes are right for them.
-    unsafe { &*(at as *const [Shared64; 2]) }
+    unsafe { &*(at.as_u64() as *const [Shared64; 2]) }
 }
 fn whole<T>(what: Result<T, Broken>) -> T {
     const CORRUPTION: u32 = 0xc000_0374;
@@ -93,7 +93,7 @@ fn a_long_one(region: &Whole, len: u64) -> Option<GuestVa> {
         return None;
     }
     let lies = Lies::Alone(at);
-    Head::new(words(at.as_u64()), lies).is_a_long_one(len);
+    Head::new(words(at), lies).is_a_long_one(len);
     Some(lies.block(region.0))
 }
 /// `HeapFree`.

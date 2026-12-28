@@ -19,7 +19,7 @@ use carrick_nt_abi::{
 use carrick_nt_user::{
     be_exact, dispatch, land, leave_all, only_what_counts, Another, Asked, CodeVa, End, Exception,
     Functions, Handles, Image, Landing, Left, List, Lost, Module, Program, Registers, Says,
-    StackRange, StackVa, Steps, Turn, Verdict, WHOLE_STACK,
+    StackRange, StackVa, Steps, Turn, Verdict, Way, WHOLE_STACK,
 };
 use core::{
     arch::{asm, global_asm, naked_asm},
@@ -235,10 +235,12 @@ impl Hearing {
         if handler == CodeVa(was_searching as *const () as u64) {
             Some(Says::WasAsking(StackVa(kept()?)))
         } else if handler == CodeVa(was_leaving as *const () as u64) {
-            // SAFETY: `leaves` has kept the address of the registers that `land` had in its frame, and that is still on the stack.
-            Some(Says::WasUnwinding(unsafe {
-                &*(kept()? as *const Registers)
-            }))
+            // SAFETY: `leaves` has kept the address of what `ask_left` had in its frame, and that is still on the stack, with the registers.
+            let its = unsafe { &*(kept()? as *const Leaving<'p>) };
+            Some(match its.way {
+                Way::Ends => Says::WasEnding(its.registers),
+                Way::Lands(_) | Way::LeavesAll => Says::WasUnwinding(its.registers),
+            })
         } else {
             None
         }
@@ -290,6 +292,10 @@ impl Program for Hearing {
         }
         let about = (its.registers.pc, its.established, its.handler, its.data);
         self.tells(its.module, its.registers, about);
+        let keeps = Leaving {
+            registers: its.registers,
+            way: its.way,
+        };
         // SAFETY: as above.
         Says::Answer(unsafe {
             (*self.record).flags = its.flags();
@@ -299,7 +305,7 @@ impl Program for Hearing {
                 &mut self.of_the_frame,
                 &mut self.dispatcher,
                 its.handler.0,
-                its.registers,
+                &keeps,
             )
         })
     }
@@ -321,6 +327,7 @@ fn its_record(what: Another, address: u64) -> ExceptionRecord {
         Another::MayNotGoOn => NtStatus::STATUS_NONCONTINUABLE_EXCEPTION,
         Another::BadAnswer => NtStatus::STATUS_INVALID_DISPOSITION,
         Another::NoSuchFrame => NtStatus::STATUS_BAD_STACK,
+        Another::NoFrameLeft => NtStatus::STATUS_BAD_FUNCTION_TABLE,
     };
     new_record(code, RAISED | FINAL, address)
 }
@@ -407,7 +414,12 @@ unsafe extern "system" fn asks_the_filter(
         handler = sym was_searching,
     );
 }
-/// Calls the handler of a frame in the second pass, and keeps where that frame's registers are.
+/// The frame that is being left, for a search that comes through here meanwhile.
+struct Leaving<'a> {
+    registers: &'a Registers,
+    way: Way,
+}
+/// Calls the handler of a frame in the second pass, and keeps where that is.
 #[unsafe(naked)]
 unsafe extern "system" fn leaves(
     _record: *mut ExceptionRecord,
@@ -415,7 +427,7 @@ unsafe extern "system" fn leaves(
     _context: *mut Context,
     _dispatcher: *mut Dispatcher,
     _handler: u64,
-    _registers: *const Registers,
+    _keeps: *const Leaving<'_>,
 ) -> i32 {
     naked_asm!(
         ".seh_proc {this}",
@@ -643,7 +655,7 @@ unsafe fn hears(
             let (Ok(()) | Err(_)) =
                 known.with_modules(|modules, stack| leave_all(from, modules, stack, &mut hearing));
         }
-        Verdict::Lost(_) => {}
+        Verdict::NobodyTookItAgain | Verdict::Lost(_) => {}
     }
     ends(code)
 }
@@ -685,11 +697,16 @@ unsafe extern "system" fn unwinds(told: *mut Told) -> ! {
     let its = unsafe { &mut *told };
     fill(&mut its.context);
     let at = &its.context.registers;
-    let to = Landing {
-        frame: StackVa(at.rcx),
-        at: CodeVa(at.rdx),
-        value: at.r9,
+    // "If this parameter is NULL, the function performs an exit unwind."
+    let way = match at.rcx {
+        0 => Way::LeavesAll,
+        frame => Way::Lands(Landing {
+            frame: StackVa(frame),
+            at: CodeVa(at.rdx),
+            value: at.r9,
+        }),
     };
+    let target = at.rdx;
     its.record = new_record(NtStatus::STATUS_UNWIND, 0, at.rip);
     let record = match at.r8 {
         0 => &raw mut its.record,
@@ -698,11 +715,16 @@ unsafe extern "system" fn unwinds(told: *mut Told) -> ! {
     let mut registers = Registers::of(&its.context);
     // SAFETY: the record is ours, or the program says that it's there. The rest lies in the frame of `carrick_unwind`.
     let mut hearing = unsafe { hearing(record, &mut its.context) };
-    hearing.target = to.at.0;
+    hearing.target = target;
     let known = Known::read();
-    let landed =
-        known.with_modules(|modules, stack| land(&mut registers, to, modules, stack, &mut hearing));
-    match landed.map_err(Lost::another) {
+    let landed = known
+        .with_modules(|modules, stack| land(&mut registers, way, modules, stack, &mut hearing));
+    let landed = landed.map_err(Lost::another);
+    let landed = landed.and(match way {
+        Way::Lands(_) | Way::Ends => Ok(()),
+        Way::LeavesAll => Err(Some(Another::NoFrameLeft)),
+    });
+    match landed {
         Ok(()) => {
             registers.put_into(&mut its.context);
             // SAFETY: the program has said that it goes on there.
