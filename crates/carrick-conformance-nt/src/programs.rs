@@ -179,6 +179,30 @@ pub const UNWINDING: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/unwinding",
     kind: Kind::Program,
 };
+/// What a thread begins with, how it ends, and its slots for thread-local data.
+pub const THREAD_RULES: Kept = Kept {
+    file: "thread_rules.exe",
+    package: "crates/carrick-conformance-nt/fixtures/thread_rules",
+    kind: Kind::Program,
+};
+/// When timers end.
+pub const TIMER_RULES: Kept = Kept {
+    file: "timer_rules.exe",
+    package: "crates/carrick-conformance-nt/fixtures/timer_rules",
+    kind: Kind::Program,
+};
+/// How libraries and functions are found by name.
+pub const LIBRARY_NAMES: Kept = Kept {
+    file: "library_names.exe",
+    package: "crates/carrick-conformance-nt/fixtures/library_names",
+    kind: Kind::Program,
+};
+/// Small things that a Go program asks before its first line.
+pub const SMALL_ANSWERS: Kept = Kept {
+    file: "small_answers.exe",
+    package: "crates/carrick-conformance-nt/fixtures/small_answers",
+    kind: Kind::Program,
+};
 pub const NTDLL: Kept = Kept {
     file: "ntdll.dll",
     package: "crates/carrick-ntdll",
@@ -189,7 +213,7 @@ pub const KERNEL32: Kept = Kept {
     package: "crates/carrick-kernel32",
     kind: Kind::Library,
 };
-pub const ALL: [Kept; 20] = [
+pub const ALL: [Kept; 24] = [
     HELLO_CONSOLE,
     ECHO_CMDLINE_ENV,
     START_STATE,
@@ -208,6 +232,10 @@ pub const ALL: [Kept; 20] = [
     THREAD_CONTROL,
     FILE_RULES,
     UNWINDING,
+    THREAD_RULES,
+    TIMER_RULES,
+    LIBRARY_NAMES,
+    SMALL_ANSWERS,
     NTDLL,
     KERNEL32,
 ];
@@ -232,7 +260,7 @@ const fn ends(name: &'static str, kept: Kept, words: &'static [&'static str]) ->
     Recording { name, kept, words }
 }
 /// Every recording that there must be.
-pub const RECORDINGS: [Recording; 37] = [
+pub const RECORDINGS: [Recording; 44] = [
     plain("hello_console", HELLO_CONSOLE),
     Recording {
         name: "echo_cmdline_env",
@@ -294,6 +322,25 @@ pub const RECORDINGS: [Recording; 37] = [
     plain("thread_control", THREAD_CONTROL),
     plain("file_rules", FILE_RULES),
     plain("unwinding", UNWINDING),
+    plain("thread_rules", THREAD_RULES),
+    Recording {
+        name: "thread_rules-alone",
+        kept: THREAD_RULES,
+        words: &["alone"],
+    },
+    Recording {
+        name: "thread_rules-last",
+        kept: THREAD_RULES,
+        words: &["last"],
+    },
+    Recording {
+        name: "thread_rules-other-exits",
+        kept: THREAD_RULES,
+        words: &["other-exits"],
+    },
+    plain("timer_rules", TIMER_RULES),
+    plain("library_names", LIBRARY_NAMES),
+    plain("small_answers", SMALL_ANSWERS),
 ];
 impl Recording {
     pub fn path(&self) -> PathBuf {

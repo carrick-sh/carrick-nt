@@ -1,0 +1,27 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "timer_rules",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "04fcc692977bfc438fb66c882e6efcb8d5a50bf61ee1f1b4f26611a34015c7b6",
+    "binary_hash_sha256": "85f0b0596c61463054fb241151c17b56921823425513c839cdcc3c21833eb97b",
+    "captured_at_utc": "2026-12-27T23:00:42Z",
+    "runs": 20
+  },
+  "execution": {
+    "command": [
+      "timer_rules.exe"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "the counter counts 10000000 times in a second\r\none that a wait takes: is null: false, error 0x0\r\n  before it's set: 0x102\r\n  setting it: 1 error 0x0\r\n  waiting: 0x0, then 0x102\r\n  due 0: 0x0\r\n  due at a time that has gone: 0x0\r\n  due at a time that comes: 0x0\r\n  due, and set again for later: 0x102\r\n  due, and then cancelled: 1 error 0xd4, a look 0x0\r\n  cancelled before it's due: 0x102\r\none that stays: is null: false, error 0x0\r\n  before it's set: 0x102\r\n  setting it: 1 error 0x0\r\n  waiting: 0x0, then 0x0\r\n  due 0: 0x0\r\n  due at a time that has gone: 0x0\r\n  due at a time that comes: 0x0\r\n  due, and set again for later: 0x102\r\n  due, and then cancelled: 1 error 0xd4, a look 0x0\r\n  cancelled before it's due: 0x102\r\nan exact one: is null: false, error 0x0\r\n  before it's set: 0x102\r\n  setting it: 1 error 0x0\r\n  waiting: 0x0, then 0x102\r\n  due 0: 0x0\r\n  due at a time that has gone: 0x0\r\n  due at a time that comes: 0x0\r\n  due, and set again for later: 0x102\r\n  due, and then cancelled: 1 error 0xd4, a look 0x0\r\n  cancelled before it's due: 0x102\r\nevery 10 ms: it came 5 times of 5\r\n  after ten periods without a wait: 0x0, then 0x102\r\na period of -1: 0 error 87\r\none that stays, every 10 ms: 0x0 0x0\r\nany of an event and a timer: 0x1\r\n  the event comes first: 0x0\r\nsetting an event as a timer: 0 error 6\r\nsetting a timer as an event: 0 error 6\r\nsetting null: 0 error 6\r\na flag that isn't one: is null: true, error 87\r\n",
+    "stdout_base64": "dGhlIGNvdW50ZXIgY291bnRzIDEwMDAwMDAwIHRpbWVzIGluIGEgc2Vjb25kDQpvbmUgdGhhdCBhIHdhaXQgdGFrZXM6IGlzIG51bGw6IGZhbHNlLCBlcnJvciAweDANCiAgYmVmb3JlIGl0J3Mgc2V0OiAweDEwMg0KICBzZXR0aW5nIGl0OiAxIGVycm9yIDB4MA0KICB3YWl0aW5nOiAweDAsIHRoZW4gMHgxMDINCiAgZHVlIDA6IDB4MA0KICBkdWUgYXQgYSB0aW1lIHRoYXQgaGFzIGdvbmU6IDB4MA0KICBkdWUgYXQgYSB0aW1lIHRoYXQgY29tZXM6IDB4MA0KICBkdWUsIGFuZCBzZXQgYWdhaW4gZm9yIGxhdGVyOiAweDEwMg0KICBkdWUsIGFuZCB0aGVuIGNhbmNlbGxlZDogMSBlcnJvciAweGQ0LCBhIGxvb2sgMHgwDQogIGNhbmNlbGxlZCBiZWZvcmUgaXQncyBkdWU6IDB4MTAyDQpvbmUgdGhhdCBzdGF5czogaXMgbnVsbDogZmFsc2UsIGVycm9yIDB4MA0KICBiZWZvcmUgaXQncyBzZXQ6IDB4MTAyDQogIHNldHRpbmcgaXQ6IDEgZXJyb3IgMHgwDQogIHdhaXRpbmc6IDB4MCwgdGhlbiAweDANCiAgZHVlIDA6IDB4MA0KICBkdWUgYXQgYSB0aW1lIHRoYXQgaGFzIGdvbmU6IDB4MA0KICBkdWUgYXQgYSB0aW1lIHRoYXQgY29tZXM6IDB4MA0KICBkdWUsIGFuZCBzZXQgYWdhaW4gZm9yIGxhdGVyOiAweDEwMg0KICBkdWUsIGFuZCB0aGVuIGNhbmNlbGxlZDogMSBlcnJvciAweGQ0LCBhIGxvb2sgMHgwDQogIGNhbmNlbGxlZCBiZWZvcmUgaXQncyBkdWU6IDB4MTAyDQphbiBleGFjdCBvbmU6IGlzIG51bGw6IGZhbHNlLCBlcnJvciAweDANCiAgYmVmb3JlIGl0J3Mgc2V0OiAweDEwMg0KICBzZXR0aW5nIGl0OiAxIGVycm9yIDB4MA0KICB3YWl0aW5nOiAweDAsIHRoZW4gMHgxMDINCiAgZHVlIDA6IDB4MA0KICBkdWUgYXQgYSB0aW1lIHRoYXQgaGFzIGdvbmU6IDB4MA0KICBkdWUgYXQgYSB0aW1lIHRoYXQgY29tZXM6IDB4MA0KICBkdWUsIGFuZCBzZXQgYWdhaW4gZm9yIGxhdGVyOiAweDEwMg0KICBkdWUsIGFuZCB0aGVuIGNhbmNlbGxlZDogMSBlcnJvciAweGQ0LCBhIGxvb2sgMHgwDQogIGNhbmNlbGxlZCBiZWZvcmUgaXQncyBkdWU6IDB4MTAyDQpldmVyeSAxMCBtczogaXQgY2FtZSA1IHRpbWVzIG9mIDUNCiAgYWZ0ZXIgdGVuIHBlcmlvZHMgd2l0aG91dCBhIHdhaXQ6IDB4MCwgdGhlbiAweDEwMg0KYSBwZXJpb2Qgb2YgLTE6IDAgZXJyb3IgODcNCm9uZSB0aGF0IHN0YXlzLCBldmVyeSAxMCBtczogMHgwIDB4MA0KYW55IG9mIGFuIGV2ZW50IGFuZCBhIHRpbWVyOiAweDENCiAgdGhlIGV2ZW50IGNvbWVzIGZpcnN0OiAweDANCnNldHRpbmcgYW4gZXZlbnQgYXMgYSB0aW1lcjogMCBlcnJvciA2DQpzZXR0aW5nIGEgdGltZXIgYXMgYW4gZXZlbnQ6IDAgZXJyb3IgNg0Kc2V0dGluZyBudWxsOiAwIGVycm9yIDYNCmEgZmxhZyB0aGF0IGlzbid0IG9uZTogaXMgbnVsbDogdHJ1ZSwgZXJyb3IgODcNCg==",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}
