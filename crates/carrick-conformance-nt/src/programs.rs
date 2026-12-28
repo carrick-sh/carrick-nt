@@ -371,6 +371,12 @@ pub const RUST_PANICS: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/rust_panics",
     kind: Kind::RustProgram,
 };
+/// Who takes an exception that comes out of a `catch`, and what runs on the way.
+pub const CATCH_RULES: Kept = Kept {
+    file: "catch_rules.exe",
+    package: "crates/carrick-conformance-nt/fixtures/catch_rules",
+    kind: Kind::Program,
+};
 /// What the heap says of a block that it doesn't have.
 pub const HEAP_WRONG: Kept = Kept {
     file: "heap_wrong.exe",
@@ -428,7 +434,7 @@ pub const BCRYPTPRIMITIVES: Kept = Kept {
     package: "crates/carrick-bcryptprimitives",
     kind: Kind::Library,
 };
-pub const ALL: [Kept; 56] = [
+pub const ALL: [Kept; 57] = [
     HELLO_CONSOLE,
     ECHO_CMDLINE_ENV,
     START_STATE,
@@ -475,6 +481,7 @@ pub const ALL: [Kept; 56] = [
     HANDLER_LOOKS,
     MUTEX_EDGES,
     RUST_PANICS,
+    CATCH_RULES,
     HEAP_WRONG,
     RUST_NAMES,
     THREAD_STOPS,
@@ -507,7 +514,7 @@ const fn ends(name: &'static str, kept: Kept, words: &'static [&'static str]) ->
     Recording { name, kept, words }
 }
 /// Every recording that there must be.
-pub const RECORDINGS: [Recording; 123] = [
+pub const RECORDINGS: [Recording; 124] = [
     plain("hello_console", HELLO_CONSOLE),
     Recording {
         name: "echo_cmdline_env",
@@ -648,6 +655,7 @@ pub const RECORDINGS: [Recording; 123] = [
     ends("rust_panics-drop-panics", RUST_PANICS, &["drop-panics"]),
     ends("rust_panics-cant-unwind", RUST_PANICS, &["cant-unwind"]),
     ends("rust_panics-which-library", RUST_PANICS, &["which-library"]),
+    plain("catch_rules", CATCH_RULES),
     ends("heap_wrong-size-null", HEAP_WRONG, &["size-null"]),
     ends("heap_wrong-size-middle", HEAP_WRONG, &["size-middle"]),
     ends("heap_wrong-again-freed", HEAP_WRONG, &["again-freed"]),
