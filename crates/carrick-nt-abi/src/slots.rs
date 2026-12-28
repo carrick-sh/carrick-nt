@@ -17,6 +17,9 @@ pub struct ThreadSlots {
     pub reserved: [u64; 34],
     pub noted: [u32; ThreadSlots::ALL],
     pub more: [u64; ThreadSlots::ALL - ThreadSlots::FIRST],
+    /// How much of its stack the thread was promised for the worst case (`SetThreadStackGuarantee`).
+    pub guarantee: u32,
+    pub unused: u32,
 }
 impl ThreadSlots {
     /// "The constant TLS_MINIMUM_AVAILABLE defines the minimum number of TLS indexes": 64.

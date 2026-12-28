@@ -57,7 +57,7 @@ A program sees something else here than on real Windows, and it's meant to be so
 - **All of our libraries are there from the program's first step, and stay to its end.** `LoadLibraryW` only looks for one, and `FreeLibrary` says yes and changes nothing. They are small, and this way nobody loads anything while the program runs. So `GetModuleHandleW` finds `bcryptprimitives.dll` at once. On Windows a program has to load it first (`more_answers.json`).
 - **There are only three: `ntdll.dll`, `kernel32.dll` and `bcryptprimitives.dll`.** Windows has many more. For any other name a program hears that there is no such library.
 - **`GetProcAddress` finds a function only by its name.** A number is refused as on Windows where none has it (`library_names.json`). Our functions have other numbers than Windows' own, so none is right.
-- **`RtlUnwindEx` and three others have an address in `kernel32` only.** On Windows `ntdll` has them too, at the same address. Ours has them under names of its own, and `kernel32` jumps there.
+- **`RtlUnwindEx`, `RtlCaptureContext` and a few others have an address in `kernel32` only.** On Windows `ntdll` has them too, at the same address. Ours has them under names of its own, and `kernel32` jumps there.
 - **What begins with `carrick_` isn't found.** Our libraries use those functions between themselves.
 - **`LoadLibraryExW` takes only the flags that say where to look.** All of our libraries lie in one place, so none of them changes the answer. Every other flag on Microsoft's page says that nobody has written it.
 - **Only a path into `C:\Windows\system32` names a library.** A path into any other folder says that there is no such library. `kernel32.dll` isn't in that folder in our recordings (`more_answers.json`), so its path isn't known here either.
@@ -93,6 +93,7 @@ Whoever starts a program can give it files (`Program::with_files`). They lie on 
 - **`nul` can't be opened,** and says error 2. Nobody has written an empty device yet.
 - **There are no other drives, no network, no second streams of a file and no links.** `C:\` has the mark of a folder and no others, and the length 0.
 - **No name is longer than 255 bytes in UTF-8.** Windows counts 255 units of UTF-16.
+- **The volume says that it's `carrick`, and not `NTFS`.** It keeps the case of names, has them in UTF-16, and nobody can write on it (`0x80006`). It doesn't have the many other things that NTFS says of itself, such as opening a file by its number, so a program doesn't go on to ask for them. Windows' answers are in `folder_lists.json`. That program makes its own files, so it can't run here yet.
 - **All times of a file are the 1st of January 1970,** so that the same files always make the same image.
 - **A read with an `OVERLAPPED` is always done when it comes back,** also if the program has said that it needn't wait. Windows may do either.
 - **If a read's buffer goes away while the bytes come,** because another thread frees it, the program hears error 998. The bytes count as read all the same, and the next read begins behind them. A buffer that is wrong from the beginning takes nothing.
@@ -119,6 +120,10 @@ Whoever starts a program can give it files (`Program::with_files`). They lie on 
 - **Nobody makes a report about a program that fails.** A program finds with `WerGetFlags` what it has set with `WerSetFlags`, and that's all.
 - **`IsProcessorFeaturePresent` says what our machine's CPU can do.** The machine shows each program the same CPU, with AVX2 and without AVX-512, `RDRAND`, `RDTSCP` and fast `REP MOVSB`, also if the host has them. The recordings ask only about features that every x86-64 CPU has, and about numbers that mean nothing.
 - **Our Windows is 10.0.26100**, because all of our recordings come from that one.
+
+- **Every code page is UTF-8.** `GetACP` and `GetConsoleOutputCP` say 65001, as the Windows of our recordings does (`rust_asks.json`). `MultiByteToWideChar` and `WideCharToMultiByte` know no other one, and say error 87.
+- **Nothing uses what a thread keeps free with `SetThreadStackGuarantee`.** It finds there what it has set. All of our stacks are there from the beginning, and a thread that needs more has an exception and no room to handle it.
+- **Nobody can look into a program,** so `IsDebuggerPresent` always says no.
 
 ## Completion ports
 - **No file can be bound to a port.** Our files come later. Every packet is one that `PostQueuedCompletionStatus` has put in.
@@ -183,6 +188,15 @@ We chose these, and real Windows may do something else.
 - If there is no way up from a frame, the filter isn't asked. The continue handlers hear of the exception, and the program ends even if one of them says "go on". Windows was asked about a stack that isn't the thread's and about one with an odd address (`handler_rules.json`), and not about damaged unwind data. A frame on a page that nobody can read is the same for us: another thread may have taken it away.
 - If a handler fails too, and so on until the stack is used up, the program ends with the code of the last exception. Windows has no rule for it: the same program ended with that code in 10 of 20 runs, and with `0xc0000005` in the others (`handler_edges.exe fails-too`). We think that it depends on where the last round meets the end of the stack, and Windows begins a stack at another place each time. Nobody has proven that.
 - A jump to where `r8`, or one of `r10` to `r15`, says ends a function if it has the prefix. Windows was asked about `rax` and `r9`, and does the same for both.
+
+- `MultiByteToWideChar` with a damaged text and too little room says that there is too little room (122). Windows was asked about each by itself.
+- A letter of four bytes that begins with `0xf5` or more, and one of three that begins with `0xe0` and a byte below `0xa0`, become as many damaged letters as the rule of the others gives. Windows was asked about `0xff`, `0xc0`, and the first byte `0xf4` and `0xed` with a second one that is too high.
+- Both of these functions refuse null for the text, null for the room if there is some, and the same place for both, with error 87. `lstrlenW` for a text that isn't there is an exception.
+- `MultiByteToWideChar` and `WideCharToMultiByte` take the code pages 1 and 3 like 0, as names for the machine's own.
+- `GetModuleHandleA` and `LoadLibraryA` find no library for a name with more than 259 letters. `LoadLibraryA` with null says error 87.
+- `GetVolumeInformationByHandleW` for a pipe or a device says what `GetFileInformationByHandle` says for it. If the room for the system's name is too short, the other answers have come already.
+- `RtlNtStatusToDosError` knows the statuses that Windows was asked about, and those that our own calls give. For all others it says 317, as Windows does for a status that nobody has.
+- `RtlCaptureContext` says 0 for the segments `ds`, `es`, `fs` and `gs`, because that's what the CPU has in them here.
 
 ## Windows has answered, and we differ for now
 None of these is meant to stay. Each is recorded, but for one.

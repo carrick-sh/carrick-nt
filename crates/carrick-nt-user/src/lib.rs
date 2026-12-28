@@ -20,6 +20,7 @@ mod path;
 mod process;
 mod registers;
 mod slots;
+mod texts;
 mod unwind;
 mod words;
 
@@ -40,8 +41,9 @@ pub use names::{fits_pattern, is_same_name, large_name};
 pub use opening::Opening;
 pub use own_data::{Ending, Ends, Reason, room, words_behind};
 pub use path::{DRIVE_LETTER, LONGEST_PATH, Spot, WholePath, is_a_name};
-pub use process::{ControlHandlers, CpuSays, ErrorMode, Reports, can};
+pub use process::{ControlHandlers, CpuSays, ErrorMode, Reports, can, guarantee};
 pub use registers::{Register, Registers, Vector, VectorRegister, only_what_counts};
 pub use slots::{Change, Slots};
+pub use texts::{CODE_PAGE, Into, Length, Rewrite};
 pub use unwind::{BadUnwind, CodeVa, Frame, Function, Functions, Handles, Module, StackVa};
 pub use words::Message;

@@ -1,9 +1,7 @@
 //! Files, and the folder in which a program is. All files lie on the drive `C:`, and nobody can change them.
 //!
 //! What a path means and what a program wants of a file is in `carrick-nt-user`, where it can be tested. Here are the calls.
-use crate::{
-    carrick_read_file, carrick_tell_handle, gives, says, taken, text, SetEvent, SetLastError,
-};
+use crate::{carrick_tell_handle, gives, says, taken, text, NtReadFile, SetEvent, SetLastError};
 use carrick_nt_abi::{
     file::{FOLDER, READ_ONLY},
     FileFacts, FolderEntry, GuestVa, HandleKind, IoStatusBlock, NtHandle, NtStatus, Opens,
@@ -181,7 +179,7 @@ pub(crate) unsafe fn read_from(
     let nobody = NtHandle::NULL;
     let key = core::ptr::null();
     let block = &raw mut (*at).block;
-    let status = carrick_read_file(file, nobody, none, none, block, buffer, len, from, key);
+    let status = NtReadFile(file, nobody, none, none, block, buffer, len, from, key);
     if status != NtStatus::STATUS_SUCCESS {
         let is = IoStatusBlock {
             status,
@@ -315,6 +313,54 @@ pub unsafe extern "system" fn GetFileInformationByHandle(file: NtHandle, to: *mu
             number: [number_high, number],
         };
         gives(to, all)
+    }))
+}
+/// What our volume can do: it keeps the case of names, has them in UTF-16, and nobody can write on it (`FILE_CASE_PRESERVED_NAMES`,
+/// `FILE_UNICODE_ON_DISK` and `FILE_READ_ONLY_VOLUME`).
+///
+/// It doesn't say that it's NTFS, or that it can open a file by its number: a program would go on to ask what isn't here.
+const VOLUME_CAN: u32 = 0x2 | 0x4 | 0x8_0000;
+const LONGEST_NAME: u32 = 255;
+/// The volume on which a file is. It has no name of its own.
+///
+/// Citations:
+/// - Microsoft Learn: GetVolumeInformationByHandleW function
+///
+/// # Safety
+/// Each place has to be there, or null.
+#[no_mangle]
+pub unsafe extern "system" fn GetVolumeInformationByHandleW(
+    file: NtHandle,
+    name: *mut u16,
+    name_room: u32,
+    number: *mut u32,
+    longest: *mut u32,
+    can: *mut u32,
+    system: *mut u16,
+    system_room: u32,
+) -> i32 {
+    yes(facts_of(file).and_then(|_| {
+        for (its, to) in [(VOLUME, number), (LONGEST_NAME, longest), (VOLUME_CAN, can)] {
+            if !to.is_null() {
+                gives(to, its)
+            }
+        }
+        let texts = [
+            (windows_text!(""), name, name_room),
+            (windows_text!("carrick"), system, system_room),
+        ];
+        for (its, to, room) in texts {
+            if to.is_null() {
+                continue;
+            }
+            if its.len() > room as usize {
+                return Err(Win32Error::BAD_LENGTH);
+            }
+            for (nth, unit) in its.iter().enumerate() {
+                gives(to.add(nth), *unit)
+            }
+        }
+        Ok(())
     }))
 }
 /// `FILE_BASIC_INFO`, `FILE_STANDARD_INFO` and `FILE_ATTRIBUTE_TAG_INFO`.

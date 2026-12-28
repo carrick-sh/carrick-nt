@@ -37,6 +37,8 @@ fn words(of: Win32Error) -> Option<&'static str> {
         Win32Error::MR_MID_NOT_FOUND => "There are no words for this error.",
         Win32Error::INVALID_ADDRESS => "The program has no such memory.",
         Win32Error::ABANDONED_WAIT_0 => "What the program waited for has been closed.",
+        Win32Error::INVALID_FLAGS => "The call was made with a flag that it doesn't know.",
+        Win32Error::NO_UNICODE_TRANSLATION => "The text has letters that can't be any.",
         Win32Error::NOACCESS => "The program can't use the memory at this address.",
         Win32Error::NO_SYSTEM_RESOURCES => "The machine has no room for one more.",
         Win32Error::MUI_FILE_NOT_FOUND => "There are no words in this language.",

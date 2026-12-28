@@ -153,6 +153,7 @@ impl Machine {
             }
             // The flags belong to nobody.
             ("pushfq", _) => self.now.set(Register::Rsp, sp - 8),
+            ("popfq", _) => self.now.set(Register::Rsp, sp + 8),
             ("pop", _) => {
                 let which = register(to).expect("a whole register");
                 self.now.set(which, self.stack[&sp]);
@@ -309,10 +310,16 @@ fn look_at(tool: &Path, name: &str, path: &Path, found: &mut Found) {
                 body = Some(machine.clone())
             }
             machine.now.pc = CodeVa(*at);
+            // What it takes from the stack isn't its caller's, but for what every function gives back.
             let popped = what.strip_prefix("pop ").and_then(register);
+            let read = what.strip_prefix("mov ").and_then(|rest| {
+                let (to, from) = rest.split_once(", ")?;
+                machine.address(from).and(register(to))
+            });
+            let taken = popped.or(read);
             machine
                 .lost
-                .extend(popped.filter(|which| !KEPT.contains(which)));
+                .extend(taken.filter(|which| !KEPT.contains(which)));
             let mut registers = machine.now.clone();
             let mut read = |StackVa(at)| machine.stack.get(&at).copied();
             let steps = &mut Steps::for_a_search();

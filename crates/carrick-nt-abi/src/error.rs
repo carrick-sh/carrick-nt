@@ -70,6 +70,10 @@ impl Win32Error {
     pub const DIRECTORY: Self = Self(267);
     /// ERROR_INVALID_ADDRESS (487): the program has nothing there that the call could work with.
     pub const INVALID_ADDRESS: Self = Self(487);
+    /// ERROR_INVALID_FLAGS (1004).
+    pub const INVALID_FLAGS: Self = Self(1004);
+    /// ERROR_NO_UNICODE_TRANSLATION (1113): a text has letters that can't be any.
+    pub const NO_UNICODE_TRANSLATION: Self = Self(1113);
     /// ERROR_ABANDONED_WAIT_0 (735).
     pub const ABANDONED_WAIT_0: Self = Self(735);
     /// ERROR_NOACCESS (998): the kernel may not read or write there.
@@ -90,16 +94,44 @@ impl Win32Error {
     ///
     /// Two of them look like success and aren't: the time is over, and what a thread waited for has gone.
     pub const fn of(status: NtStatus) -> Option<Self> {
+        match status {
+            NtStatus::STATUS_TIMEOUT => Some(Self::WAIT_TIMEOUT),
+            NtStatus::STATUS_ABANDONED_WAIT_0 => Some(Self::ABANDONED_WAIT_0),
+            _ if status.is_success() => None,
+            _ => match Self::known(status) {
+                Some(its) => Some(its),
+                None => Some(Self::GEN_FAILURE),
+            },
+        }
+    }
+    /// `RtlNtStatusToDosError`: what belongs to any status, whether a call of ours gives it or not. If nobody knows, it's [`MR_MID_NOT_FOUND`].
+    ///
+    /// [`MR_MID_NOT_FOUND`]: Self::MR_MID_NOT_FOUND
+    pub const fn told_for(status: NtStatus) -> Self {
+        /// `FACILITY_WIN32`, with "it has failed" (`HRESULT_FROM_WIN32`). The error is in the lower half.
+        const FROM_WIN32: u32 = 0x8007_0000;
+        let raw = status.as_u32();
+        if raw & 0xffff_0000 == FROM_WIN32 {
+            return Self(raw & 0xffff);
+        }
+        match Self::known(status) {
+            Some(its) => its,
+            None => Self::MR_MID_NOT_FOUND,
+        }
+    }
+    /// The pairs that Windows has said (`rust_asks.json`), and two of our own that it wasn't asked about: `STATUS_INVALID_DEVICE_REQUEST` and
+    /// `STATUS_FILE_CORRUPT_ERROR`.
+    const fn known(status: NtStatus) -> Option<Self> {
         Some(match status {
-            NtStatus::STATUS_TIMEOUT => Self::WAIT_TIMEOUT,
-            NtStatus::STATUS_ABANDONED_WAIT_0 => Self::ABANDONED_WAIT_0,
+            NtStatus::STATUS_SUCCESS => Self::NONE,
             NtStatus::STATUS_INVALID_HANDLE | NtStatus::STATUS_OBJECT_TYPE_MISMATCH => {
                 Self::INVALID_HANDLE
             }
             NtStatus::STATUS_NO_MEMORY => Self::NOT_ENOUGH_MEMORY,
             NtStatus::STATUS_INVALID_PARAMETER
             | NtStatus::STATUS_UNABLE_TO_FREE_VM
-            | NtStatus::STATUS_INVALID_PAGE_PROTECTION => Self::INVALID_PARAMETER,
+            | NtStatus::STATUS_INVALID_PAGE_PROTECTION
+            | NtStatus::STATUS_INVALID_INFO_CLASS => Self::INVALID_PARAMETER,
             NtStatus::STATUS_CONFLICTING_ADDRESSES
             | NtStatus::STATUS_NOT_COMMITTED
             | NtStatus::STATUS_FREE_VM_NOT_AT_BASE
@@ -127,9 +159,42 @@ impl Win32Error {
             NtStatus::STATUS_NO_MORE_FILES => Self::NO_MORE_FILES,
             NtStatus::STATUS_BUFFER_OVERFLOW => Self::MORE_DATA,
             NtStatus::STATUS_FILE_CORRUPT_ERROR => Self::FILE_CORRUPT,
-            _ if status.is_success() => return None,
-            _ => Self::GEN_FAILURE,
+            NtStatus::STATUS_BUFFER_TOO_SMALL => Self::INSUFFICIENT_BUFFER,
+            NtStatus::STATUS_INFO_LENGTH_MISMATCH => Self::BAD_LENGTH,
+            NtStatus::STATUS_UNSUCCESSFUL => Self::GEN_FAILURE,
+            _ => return Self::known_by_number(status.as_u32()),
         })
+    }
+    /// Those that no call of ours gives. The names are those of "[MS-ERREF]: NTSTATUS Values".
+    const fn known_by_number(status: u32) -> Option<Self> {
+        Some(Self(match status {
+            0x80 => 128,           // STATUS_ABANDONED_WAIT_0
+            0x102 => 1460,         // STATUS_TIMEOUT
+            0x103 => 997,          // STATUS_PENDING
+            0x4000_0000 => 698,    // STATUS_OBJECT_NAME_EXISTS
+            0x8000_0002 => 998,    // STATUS_DATATYPE_MISALIGNMENT
+            0x8000_001a => 259,    // STATUS_NO_MORE_ENTRIES
+            0xc000_0006 => 999,    // STATUS_IN_PAGE_ERROR
+            0xc000_000e => 433,    // STATUS_NO_SUCH_DEVICE
+            0xc000_000f => 2,      // STATUS_NO_SUCH_FILE
+            0xc000_001d => status, // STATUS_ILLEGAL_INSTRUCTION
+            0xc000_0035 => 183,    // STATUS_OBJECT_NAME_COLLISION
+            0xc000_0043 => 32,     // STATUS_SHARING_VIOLATION
+            0xc000_0056 => 5,      // STATUS_DELETE_PENDING
+            0xc000_007f => 112,    // STATUS_DISK_FULL
+            0xc000_00a2 => 19,     // STATUS_MEDIA_WRITE_PROTECTED
+            0xc000_00b0 => 233,    // STATUS_PIPE_DISCONNECTED
+            0xc000_00bb => 50,     // STATUS_NOT_SUPPORTED
+            0xc000_0101 => 145,    // STATUS_DIRECTORY_NOT_EMPTY
+            0xc000_0120 => 995,    // STATUS_CANCELLED
+            0xc000_0121 => 5,      // STATUS_CANNOT_DELETE
+            0xc000_0135 => 126,    // STATUS_DLL_NOT_FOUND
+            0xc000_0139 => 127,    // STATUS_ENTRYPOINT_NOT_FOUND
+            0xc000_0194 => 1131,   // STATUS_POSSIBLE_DEADLOCK
+            0xc000_0225 => 1168,   // STATUS_NOT_FOUND
+            0xc000_0602 => 1653,   // STATUS_FAIL_FAST_EXCEPTION
+            _ => return None,
+        }))
     }
     /// Bare: `GetLastError` returns it, and `SetLastError` takes anything.
     pub const fn from_raw(raw: u32) -> Self {
