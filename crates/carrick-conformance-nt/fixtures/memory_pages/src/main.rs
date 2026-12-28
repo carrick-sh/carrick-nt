@@ -521,6 +521,134 @@ unsafe fn choosing() {
     );
 }
 
+/// No bytes at all, at each kind of place.
+unsafe fn nothing() {
+    let base = alloc(null_mut(), MIB, MEM_RESERVE, PAGE_READWRITE);
+    for (question, at) in [
+        ("commit nothing at the beginning of a region", 0),
+        ("  in the middle of a page", 0x2345),
+    ] {
+        placed(
+            question,
+            base,
+            alloc(base.add(at), 0, MEM_COMMIT, PAGE_READWRITE),
+        );
+        region("  region", base, base.add(at));
+    }
+    frees(base);
+    // The place was free a moment ago, and nobody else runs here.
+    for (question, at) in [
+        ("reserve nothing at a multiple of 64 KiB", 0x1_0000),
+        ("  at a multiple of 4 KiB", 0x1_2000),
+        ("  in the middle of a page", 0x1_2345),
+    ] {
+        for how in [MEM_RESERVE, MEM_RESERVE | MEM_COMMIT] {
+            let got = alloc(base.add(at), 0, how, PAGE_READWRITE);
+            placed(question, base, got);
+            region("  region", base, base.add(at));
+            frees(got);
+        }
+    }
+}
+
+/// The place for an answer lies in a page that the call itself changes, or in a guard page.
+unsafe fn answers_in_the_way() {
+    let base = alloc(
+        null_mut(),
+        2 * PAGE,
+        MEM_RESERVE | MEM_COMMIT,
+        PAGE_READWRITE,
+    );
+    let old = base.add(16) as *mut u32;
+    for (question, before, to) in [
+        (
+            "the old protection goes to a page that becomes read-only",
+            PAGE_READWRITE,
+            PAGE_READONLY,
+        ),
+        ("  that loses all rights", PAGE_READWRITE, PAGE_NOACCESS),
+        (
+            "  that can be written to only then",
+            PAGE_READONLY,
+            PAGE_READWRITE,
+        ),
+        (
+            "  that stays writable",
+            PAGE_READWRITE,
+            PAGE_EXECUTE_READWRITE,
+        ),
+        (
+            "  that becomes a guard page",
+            PAGE_READWRITE,
+            PAGE_READWRITE | PAGE_GUARD,
+        ),
+        (
+            "  that was a guard page",
+            PAGE_READWRITE | PAGE_GUARD,
+            PAGE_READWRITE,
+        ),
+    ] {
+        let mut was = 0;
+        VirtualProtect(base as *const c_void, PAGE, PAGE_READWRITE, &mut was);
+        old.write(0x5555);
+        VirtualProtect(base as *const c_void, PAGE, before, &mut was);
+        done(
+            question,
+            VirtualProtect(base as *const c_void, PAGE, to, old),
+        );
+        region("  region", base, base);
+        VirtualProtect(base as *const c_void, PAGE, PAGE_READWRITE, &mut was);
+        say!("  what is there: {:#x}", old.read());
+    }
+
+    let other = base.add(PAGE);
+    let guard = |to: u32| {
+        let mut was = 0;
+        VirtualProtect(other as *const c_void, PAGE, to, &mut was);
+    };
+    guard(PAGE_READWRITE | PAGE_GUARD);
+    done(
+        "the old protection goes to another page, which has a guard",
+        VirtualProtect(
+            base as *const c_void,
+            PAGE,
+            PAGE_READONLY,
+            other as *mut u32,
+        ),
+    );
+    region("  the changed page", base, base);
+    region("  the one with the guard", base, other);
+    guard(PAGE_READWRITE | PAGE_GUARD);
+    let size = size_of::<MEMORY_BASIC_INFORMATION>();
+    let got = VirtualQuery(base as *const c_void, other as *mut _, size);
+    say!(
+        "VirtualQuery answers into a guard page: {} error {}",
+        got,
+        GetLastError()
+    );
+    region("  the one with the guard", base, other);
+    frees(base);
+}
+
+/// To commit a page that this program has from the beginning. Each keeps what it allows, so nothing changes if it works.
+unsafe fn commit_what_is_there() {
+    let here = 0u8;
+    let page = |at: usize| (at & !(PAGE - 1)) as At;
+    let stack = page(&raw const here as usize);
+    placed(
+        "commit a page of my stack",
+        stack,
+        alloc(stack, PAGE, MEM_COMMIT, PAGE_READWRITE),
+    );
+    let code = page(commit_what_is_there as *const () as usize);
+    placed(
+        "commit a page of my code",
+        code,
+        alloc(code, PAGE, MEM_COMMIT, PAGE_EXECUTE_READ),
+    );
+    region("  region", code, code);
+}
+
 /// Two regions, one right behind the other, each of 64 KiB.
 unsafe fn neighbours() {
     let base = alloc(null_mut(), MIB, MEM_RESERVE, PAGE_READWRITE);
@@ -763,6 +891,9 @@ pub extern "C" fn mainCRTStartup() -> ! {
         committing();
         guards();
         choosing();
+        nothing();
+        answers_in_the_way();
+        commit_what_is_there();
         neighbours();
         giving_back();
         protections();
