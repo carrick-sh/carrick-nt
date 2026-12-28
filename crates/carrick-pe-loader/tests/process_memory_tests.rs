@@ -1,7 +1,7 @@
 //! The three blocks of a process, and the texts in them. The offsets of what a page of Microsoft's has are checked in
 //! `carrick_nt_abi::wire`, as it is compiled.
 
-use carrick_nt_abi::{GuestVa, LoadedImage, NtHandle, OurParameters, Rva};
+use carrick_nt_abi::{GuestVa, LoadedImage, NtHandle, OurParameters, Rva, ThreadData};
 use carrick_pe_loader::plan::VirtualAddress;
 use carrick_pe_loader::process_memory::{ProcessMemoryConfig, ProcessMemoryImage};
 
@@ -20,6 +20,13 @@ fn test_process_memory_layout_conformance() {
         exports_len: 0x40,
         _gap: 0,
     };
+    let its_data = ThreadData {
+        first: GuestVa::new(0x1_4000_1000),
+        copied: 8,
+        len: 24,
+        takes: 0x1_0000,
+        functions: GuestVa::new(0x1_4000_1010),
+    };
     let config = ProcessMemoryConfig {
         teb_va,
         peb_va,
@@ -32,6 +39,7 @@ fn test_process_memory_layout_conformance() {
         standard_error: handles[2],
         images: [loaded; OurParameters::IMAGES],
         stack: (VirtualAddress::new(0x1000), VirtualAddress::new(0x9000)),
+        thread_data: its_data,
     };
     let image = ProcessMemoryImage::build(&config);
 
@@ -48,9 +56,11 @@ fn test_process_memory_layout_conformance() {
         environment,
         images,
         stack_len,
+        thread_data,
     } = params.ours;
     assert_eq!(images, [loaded; OurParameters::IMAGES]);
     assert_eq!(stack_len, 0x8000);
+    assert_eq!(thread_data, its_data);
     let block = image.teb_header();
     let stack = [block.stack_limit, block.stack_base].map(GuestVa::as_u64);
     assert_eq!(stack, [0x1000, 0x9000]);

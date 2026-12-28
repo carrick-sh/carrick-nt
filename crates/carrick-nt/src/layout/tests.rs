@@ -205,40 +205,103 @@ fn the_list_is_small() {
     assert!(len < 4 << 10, "{len} bytes");
 }
 
-#[test]
-fn thread_local_data_is_refused() {
-    let mut file = kept("hello_console.exe");
-    let headers = PeHeaders::parse(&file).expect("valid PE");
-    // Find 40 zero bytes inside a section's raw data to serve as a valid IMAGE_TLS_DIRECTORY64.
-    let (tls_rva, tls_size) = headers
+/// `hello_console.exe` with a description of data for each thread, in zeros that a section of the file has at its end. It says where the first bytes
+/// begin and end, where the number goes, where the list of functions is, how many zeros follow, and how the data lies.
+fn with_thread_data(says: impl FnOnce(u64) -> [u64; 5]) -> Vec<u8> {
+    let mut file = hello();
+    let heads = PeHeaders::parse(&file).expect("a program");
+    let (off, at) = heads
         .sections
         .iter()
-        .find_map(|sec| {
-            let start = sec.pointer_to_raw_data as usize;
-            let len = sec.size_of_raw_data.min(sec.virtual_size) as usize;
-            // Search the section's raw data (or padded raw data if virtual_size >= 40) for 40 zeros.
-            let raw_end = start + sec.size_of_raw_data as usize;
-            let slice = &file[start..raw_end];
-            let pos = slice.windows(40).rposition(|w| w == [0u8; 40])?;
-            if pos + 40 <= len || pos + 40 <= sec.size_of_raw_data as usize {
-                Some((sec.virtual_address.0 + pos as u32, 40u32))
-            } else {
-                None
-            }
+        .find_map(|its| {
+            let start = its.pointer_to_raw_data as usize;
+            let len = its.size_of_raw_data as usize;
+            let at = file[start..start + len]
+                .windows(64)
+                .rposition(|w| w == [0; 64])?;
+            Some((start + at, its.virtual_address.0 + at as u32))
         })
-        .expect("40 zero bytes in a section");
-
-    // Patch DataDirectory[9] (IMAGE_DIRECTORY_ENTRY_TLS): RVA + Size.
-    let e_lfanew = headers.dos.e_lfanew as usize;
-    let tls_dir_off = e_lfanew + 4 + 20 + 112 + 9 * 8;
-    let mut writer = carrick_wire::Writer::new(&mut file[tls_dir_off..tls_dir_off + 8]);
-    writer.put(&tls_rva).expect("rva fits");
-    writer.put(&tls_size).expect("size fits");
-
-    let why = laid_out(&file)
-        .map(drop)
-        .expect_err("thread-local data was ignored");
-    assert_eq!(why, BadProgram::ThreadLocal);
+        .expect("zeros in a section");
+    let entry = heads.dos.e_lfanew as usize + 4 + 20 + 112 + 9 * 8;
+    let at_all = heads.optional.image_base + u64::from(at);
+    let mut to = carrick_wire::Writer::new(&mut file[off..off + 64]);
+    for word in says(at_all) {
+        to.put(&word).expect("it has room");
+    }
+    // A number that somebody has forgotten there.
+    to.put(&u64::MAX).expect("it has room");
+    let mut to = carrick_wire::Writer::new(&mut file[entry..entry + 8]);
+    to.put(&at).expect("it has room");
+    to.put(&40u32).expect("it has room");
+    file
+}
+#[test]
+fn a_threads_own_data_lies_above_its_stack() {
+    let parts = |file: &[u8]| {
+        let (layout, bytes) = laid_out(file).expect("it can start");
+        let stack = layout
+            .parts
+            .iter()
+            .find(|part| part.pages.start.get() == LOWEST);
+        let stack = stack.expect("a stack").pages.pages.bytes();
+        (layout, bytes, stack)
+    };
+    let (plain, _, before) = parts(&hello());
+    assert_eq!(plain.thread_data, ThreadData::default());
+    let mut begins = 0;
+    // 40 bytes, 0x10000 zeros, and a number behind the description.
+    let file = with_thread_data(|at| {
+        begins = at;
+        [at, at + 40, at + 40, 0, 0x1_0000]
+    });
+    let (its, bytes, stack) = parts(&file);
+    assert_eq!(its.thread_data.first.as_u64(), begins);
+    assert_eq!(its.thread_data.copied, 40);
+    assert_eq!(its.thread_data.len, 0x1_0028);
+    assert_eq!(its.thread_data.takes, 0x2_0000);
+    assert_eq!(stack, before + 0x2_0000, "the stack pays for the data");
+    assert_eq!(its.stack, plain.stack, "the program sees another stack");
+    assert_eq!(its.start.sp, plain.start.sp);
+    let part = its
+        .parts
+        .iter()
+        .find(|part| (part.pages.start.get()..part.pages.end()).contains(&begins));
+    let part = part.expect("its section");
+    let off = part.bytes.from() + (begins + 40 - part.pages.start.get());
+    let number = bytes.get(off as usize..off as usize + 8).unwrap_or(&[]);
+    // It has 32 bits, and what is behind that stays.
+    assert_eq!(number, [0, 0, 0, 0, 255, 255, 255, 255], "another number");
+}
+#[test]
+fn thread_data_has_to_be_in_the_file() {
+    let refuses = |says: fn(u64) -> [u64; 5]| laid_out(&with_thread_data(says)).map(drop).err();
+    let no = Some(BadProgram::ThreadLocal);
+    assert_eq!(
+        refuses(|at| [0, 0, at, 0, 0]),
+        None,
+        "only zeros, and none of them"
+    );
+    for (nth, says) in [
+        |at| [1, 41, at, 0, 0],
+        |at| [at, at + (1 << 30), at, 0, 0],
+        |at| [at, u64::MAX, at, 0, 1],
+        |at| [at, at, 1, 0, 0],
+        |at| [at, at, at + (1 << 30), 0, 0],
+        |at| [at, at, u64::MAX, 0, 0],
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert_eq!(refuses(says), no, "its data is somewhere else ({nth})");
+    }
+    // There is no room for so much above the first stack.
+    let long = refuses(|at| [at, at, at, 0, LONGEST_STACK]);
+    assert_eq!(long, Some(BadProgram::Place));
+    // Ours have none, and nobody would fill it.
+    for ours in [NTDLL, KERNEL32, BCRYPTPRIMITIVES] {
+        let heads = PeHeaders::parse(ours).expect("a library");
+        assert!(heads.data_directory(9).is_none_or(|its| !its.is_present()));
+    }
 }
 
 #[test]

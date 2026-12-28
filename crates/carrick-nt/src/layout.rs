@@ -2,8 +2,9 @@
 use crate::launch::{Laid, Parts, Shared, list};
 use carrick::LaunchSpec;
 use carrick_arch::{PAGE, Pages, Rights, UserVa, VaRange};
-use carrick_nt_abi::{GuestVa, LoadedImage, NtHandle, Rva, ThreadSlots};
+use carrick_nt_abi::{GuestVa, LoadedImage, NtHandle, Rva, ThreadData, ThreadSlots};
 use carrick_nt_payload::{Lie, Part, Region, Start};
+use carrick_nt_user::room;
 use carrick_pe_loader::{
     ExportError, ExportProvider, ExportTarget, ImportError, ImportSymbolRef, MappingError,
     MappingPlan, PageProtection, PeError, PeExportProvider, PeHeaders, PeLoader,
@@ -114,7 +115,7 @@ pub enum BadProgram {
     Path,
     /// A name or a value has a zero in it, or a name is empty or has a `=` in it.
     Environment,
-    /// It has thread-local data (`.tls`), which is not supported yet.
+    /// The data that each of its threads should have (`.tls`) isn't in its file.
     ThreadLocal,
     /// It has delay-loaded imports, which are not supported yet.
     DelayImports,
@@ -153,7 +154,7 @@ impl fmt::Display for BadProgram {
             BadProgram::Path => f.write_str("its own path is empty or too long, or has a zero"),
             BadProgram::Environment => f.write_str("its environment has a name that can't be"),
             BadProgram::ThreadLocal => {
-                f.write_str("it has thread-local data (.tls), which is not supported")
+                f.write_str("its thread-local data (.tls) is not in its file")
             }
             BadProgram::DelayImports => {
                 f.write_str("it has delay-loaded imports, which are not supported")
@@ -193,6 +194,7 @@ struct Layout {
     /// The program's own file, and our libraries.
     images: [LoadedImage; 4],
     stack: (VirtualAddress, VirtualAddress),
+    thread_data: ThreadData,
 }
 /// The second one is what goes into the file.
 ///
@@ -221,7 +223,16 @@ fn laid_out(file: &[u8]) -> Result<(Layout, Vec<u8>), BadProgram> {
     ];
     let stack = stack_of(file)?;
     let stack_end = LOWEST.saturating_add(stack.bytes());
-    let mut room = |at, pages, rights| {
+    let thread_data = thread_data(&own)?;
+    let above = usize::try_from(thread_data.takes).map_err(|_| BadProgram::Place)?;
+    let mut with_data = Pages(stack.0.saturating_add(pages_for(above).0));
+    if wrong!(TheStackPaysForTheData) {
+        with_data = stack
+    }
+    if with_data.bytes() > LONGEST_STACK {
+        return Err(BadProgram::Place);
+    }
+    let mut lies = |at, pages, rights| {
         all.push(Piece {
             at,
             pages,
@@ -230,8 +241,8 @@ fn laid_out(file: &[u8]) -> Result<(Layout, Vec<u8>), BadProgram> {
             bytes: Vec::new(),
         })
     };
-    room(STACK_AT, GUARD, None);
-    room(LOWEST, stack, Some(WRITE));
+    lies(STACK_AT, GUARD, None);
+    lies(LOWEST, with_data, Some(WRITE));
 
     let mut sp = stack_end.saturating_sub(AS_AFTER_A_CALL);
     if wrong!(TheStackIsStraight) {
@@ -251,6 +262,7 @@ fn laid_out(file: &[u8]) -> Result<(Layout, Vec<u8>), BadProgram> {
         parts,
         images,
         stack: (VirtualAddress::new(LOWEST), VirtualAddress::new(stack_end)),
+        thread_data,
     };
     Ok((layout, bytes))
 }
@@ -295,6 +307,7 @@ impl Layout {
             standard_error: NtHandle::FIRST_ERROR,
             images: self.images,
             stack: self.stack,
+            thread_data: self.thread_data,
         });
         // The slots for thread-local data begin with zeros.
         let thread_len = ThreadSlots::BLOCK_LEN;
@@ -336,6 +349,52 @@ fn stack_of(file: &[u8]) -> Result<Pages, BadProgram> {
     let whole = whole.filter(|len| *len <= LONGEST_STACK);
     let whole = whole.and_then(|len| usize::try_from(len).ok());
     Ok(pages_for(whole.ok_or(BadProgram::Place)?))
+}
+/// What each thread of the program has of its own, as our `ntdll` has to know it. Its first bytes stay in the program: a thread finds there
+/// whatever the program has made of them by then.
+fn thread_data(plan: &MappingPlan<'_>) -> Result<ThreadData, BadProgram> {
+    let Some(its) = &plan.tls else {
+        return Ok(ThreadData::default());
+    };
+    let copied = its.raw_data_range;
+    // Whoever has no first bytes can say anything of where they are.
+    let end = image_place(plan, copied.end);
+    let is_there = end.is_some_and(|end| end <= plan.total_virtual_size)
+        && image_place(plan, copied.start).is_some();
+    if !is_there && !copied.is_empty() && !wrong!(ItsDataMayLieAnywhere) {
+        return Err(BadProgram::ThreadLocal);
+    }
+    let len = copied.len().checked_add(its.size_of_zero_fill.into());
+    let takes = len.and_then(room);
+    let (Some(len), Some(takes)) = (len, takes) else {
+        return Err(BadProgram::ThreadLocal);
+    };
+    Ok(ThreadData {
+        first: GuestVa::new(copied.start.as_u64()),
+        copied: copied.len(),
+        len,
+        takes,
+        functions: GuestVa::new(its.callbacks_va.as_u64()),
+    })
+}
+/// How far it is from where the program begins. `None` if it's before that.
+///
+/// Bare: a count of bytes.
+fn image_place(plan: &MappingPlan<'_>, at: VirtualAddress) -> Option<u64> {
+    at.as_u64().checked_sub(plan.image_base.as_u64())
+}
+/// Only the program has such data, so its number is 0. Whatever its file has there doesn't count.
+///
+/// Bare: all of the program, as it lies in memory.
+fn number_data(plan: &MappingPlan<'_>, whole: &mut [u8]) -> Result<(), BadProgram> {
+    let Some(its) = &plan.tls else { return Ok(()) };
+    let at = image_place(plan, its.index_va).and_then(|at| usize::try_from(at).ok());
+    let place = at.and_then(|at| whole.get_mut(at..at.checked_add(size_of::<u32>())?));
+    let place = place.ok_or(BadProgram::ThreadLocal)?;
+    if !wrong!(TheFileSaysItsNumber) {
+        place.fill(0)
+    }
+    Ok(())
 }
 /// What our `ntdll` has to know of a file that lies there, to find its functions.
 fn loaded(file: &[u8], plan: &MappingPlan<'_>) -> Result<LoadedImage, BadProgram> {
@@ -431,9 +490,6 @@ fn lay_out<'f>(
         loader = loader.with_base(VirtualAddress::new(at))
     }
     let plan = loader.load(file)?;
-    if plan.tls.is_some() && !wrong!(TlsIsIgnored) {
-        return Err(BadProgram::ThreadLocal);
-    }
     if !plan.delay_imports.is_empty() && !wrong!(DelayImportsAreIgnored) {
         return Err(BadProgram::DelayImports);
     }
@@ -441,6 +497,7 @@ fn lay_out<'f>(
     let len = len.filter(|len| *len <= LARGEST).ok_or(BadProgram::Place)?;
     let mut whole = vec![0; len];
     plan.apply_to_buffer(file, &mut whole)?;
+    number_data(&plan, &mut whole)?;
     let mut regions: Vec<_> = plan.regions.iter().collect();
     regions.sort_by_key(|region| region.virtual_range.start);
     let mut end = None;

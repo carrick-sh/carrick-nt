@@ -92,6 +92,10 @@ carrick_wire::mistakes! {
     AnyNameIsAName => ["carrick-nt-user only_one_folder_is_there" says "no folder can be called"];
     /// An error that a program has in an `HRESULT` has no words.
     AResultHasNoWords => ["carrick-nt-user an_error_has_words_of_ours" says "as an HRESULT"];
+    /// A thread's own data has an odd length, and what lies behind it is written over its end.
+    TheWordsLieInTheData => ["carrick-nt-user a_threads_data_fits_above_its_stack" says "over the data's end"];
+    /// Two threads end the program at the same time, and both call the functions that hear of it.
+    TwoEndTheProgram => ["carrick-nt-user one_thread_ends_the_program" says "another thread is doing it"];
     /// The CPU can compute with longer registers, and a program uses them although nobody keeps them for it.
     NobodyKeepsThem => ["carrick-nt-user a_register_counts_if_somebody_keeps_it" says "the kernel doesn't keep it"];
 }

@@ -42,7 +42,7 @@ handlers, and a frame can take an exception. A program from elsewhere won't run.
 | `carrick-kernel-both` | The kernel file that knows Linux and Windows programs |
 | `carrick-pe-loader`, `carrick-nt-abi` | Program files, and Windows' numbers and records |
 | `carrick-ntdll`, `carrick-kernel32`, `carrick-bcryptprimitives` | Our own libraries |
-| `carrick-nt-user` | What those know that needs no kernel, tested on Linux. So far: who is asked about an exception, what a failed instruction was, which slots for thread-local data a program has, how a library and a function are found by their names, and the words for an error |
+| `carrick-nt-user` | What those know that needs no kernel, tested on Linux. So far: who is asked about an exception, what a failed instruction was, which slots for thread-local data a program has, where a thread's own data lies, how a library and a function are found by their names, and the words for an error |
 | `carrick-conformance-nt` | The programs, what real Windows did with them, and how to compare |
 
 Before a push: `cargo test --workspace --locked --no-fail-fast`, `scripts/lint.sh`, and

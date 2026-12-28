@@ -3,7 +3,7 @@
 mod common;
 #[macro_use]
 mod ours;
-use carrick::{Error, LaunchSpec, Machine, StartError};
+use carrick::{Error, LaunchSpec, Machine, StartError, Stdio};
 use carrick_conformance_nt::programs::{ECHO_CMDLINE_ENV, HELLO_CONSOLE};
 use carrick_ladder::run::{image_of, runs};
 use carrick_nt::{Parameters, Program};
@@ -13,7 +13,7 @@ use carrick_wire::{
 };
 use common::*;
 use ours::*;
-use std::{collections::BTreeSet, os::unix::fs::FileExt, sync::Arc};
+use std::{collections::BTreeSet, io::Read, os::unix::fs::FileExt, sync::Arc};
 
 const OUTPUT: u64 = 8;
 /// A launch may have 1 MiB (`carrick_wire::MOST_BYTES`).
@@ -123,6 +123,48 @@ fn a_program_with_two_environments() {
             assert_eq!(says.matches(&told.environment[0].1).count(), 2, "{says}");
         }
         assert_eq!(mapped(), 1, "both have the same file");
+        nothing_is_left(machine);
+    })
+}
+/// Each writes over a word that came from the file, and both are there at the same time. So the second one would find what the first has written, if
+/// they had the same page.
+#[test]
+fn two_programs_of_one_file_have_their_own_memory() {
+    const WORD: [u64; 2] = [0x1111_2222_3333_4444, 0x5555_6666_7777_8888];
+    let what = || LaunchSpec {
+        stdout: Stdio::Piped,
+        ..calls_with(
+            &[
+                Asks::write(OUTPUT, BLOCKS, 16, ROOM + 1024),
+                // Its status goes to where the word is: it's well, and one byte was written.
+                Asks::write(OUTPUT, DATA, 1, BLOCKS),
+                Asks::write(OUTPUT, BLOCKS, 16, ROOM + 1024),
+                // Nobody reads all of this, so the program stays.
+                Asks::write(OUTPUT, DATA, UNREAD as u64 + 1, ROOM + 1024),
+            ],
+            &WORD,
+        )
+    };
+    alone(move || {
+        let machine = machine(2);
+        let image = what().image;
+        let both = [(); 2].map(|()| {
+            let image = image.clone();
+            let mut running = machine
+                .run(LaunchSpec { image, ..what() })
+                .expect("it starts");
+            let mut output = running.take_stdout().expect("its output");
+            let mut said = [0; 33];
+            output.read_exact(&mut said).expect("it says what it finds");
+            assert_eq!(said[..16], *bytes_of(&WORD), "another program's word");
+            assert_eq!(said[17..], *bytes_of(&[0u64, 1]), "it hasn't written there");
+            (running, output)
+        });
+        assert_eq!(mapped(), 1, "both have the same file");
+        for (running, output) in both {
+            drop(output);
+            assert_eq!(running.wait().expect("it ends"), DONE);
+        }
         nothing_is_left(machine);
     })
 }

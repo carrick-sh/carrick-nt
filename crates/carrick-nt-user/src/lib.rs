@@ -13,6 +13,7 @@ mod land;
 mod library;
 #[cfg(carrick_planted)]
 pub mod mistakes;
+mod own_data;
 mod process;
 mod registers;
 mod slots;
@@ -29,6 +30,7 @@ pub use exact::be_exact;
 pub use folder::{FOLDER, goes_to};
 pub use land::{Landing, Left, land, leave_all};
 pub use library::{Library, fits, in_folder};
+pub use own_data::{Ending, Ends, Reason, room, words_behind};
 pub use process::{ControlHandlers, CpuSays, ErrorMode, Reports, can};
 pub use registers::{Register, Registers, Vector, VectorRegister, only_what_counts};
 pub use slots::{Change, Slots};

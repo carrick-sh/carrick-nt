@@ -37,7 +37,7 @@ pub use slots::ThreadSlots;
 pub use status::NtStatus;
 pub use wire::{
     eq_ignore_ascii_case_utf16, find_environment_variable, IoStatusBlock, LoadedImage,
-    ObjectAttributes, OurParameters, Peb, RtlUserProcessParameters, Teb, UnicodeString,
+    ObjectAttributes, OurParameters, Peb, RtlUserProcessParameters, Teb, ThreadData, UnicodeString,
 };
 
 #[cfg(test)]
