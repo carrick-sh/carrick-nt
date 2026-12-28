@@ -5,7 +5,11 @@ mod common;
 mod ours;
 use carrick::{End, How, LaunchSpec, Machine, Output};
 use carrick_arch::PAGE;
-use carrick_conformance_nt::{programs::root, receipt::OracleReceipt};
+use carrick_conformance_nt::{
+    programs::{HELLO_CONSOLE, root},
+    receipt::OracleReceipt,
+};
+use carrick_nt::Program;
 use carrick_nt_abi::{
     NtStatus,
     exception::{ExceptionRecord, Float, MachineFrame, Registers, Told, UpperHalves},
@@ -573,6 +577,66 @@ fn any_registers_are_the_programs_own_trouble() {
             words[8] &= !(0x100 << 32);
             assert_eq!(output(&words), DONE, "round {round}");
         }
+        nothing_is_left(machine);
+    })
+}
+
+// A function whose frame lies on a page that nobody may read. The thread's block says that this page belongs to its stack, so the search for
+// a handler looks there.
+code!(
+    has_a_frame_nowhere,
+    "push rbp",
+    "mov rbp, rsp",
+    "mov rbp, gs:[0x10]",
+    "sub rbp, 0x1000",
+    "mov gs:[0x10], rbp",
+    "ud2",
+);
+/// `UNWIND_INFO` of [`has_a_frame_nowhere`]: version 1, four bytes of prologue, two codes, and `rbp` has the frame. The codes are "the frame
+/// pointer is set" and "`rbp` was pushed".
+const ITS_UNWIND_DATA: [u8; 8] = [1, 4, 2, 5, 4, 0x03, 1, 0x50];
+/// A program that is nothing but this function.
+fn a_program_of_one_function(code: &[u8], unwind: [u8; 8]) -> Vec<u8> {
+    let mut file = HELLO_CONSOLE.read();
+    let number = |file: &[u8], at: usize| -> u32 {
+        Cursor::new(&file[at..]).take().expect("it has four bytes")
+    };
+    let place = |its: u32| usize::try_from(its).expect("a place");
+    let heads = place(number(&file, 0x3c));
+    // "Optional Header": the entry point lies 16 bytes behind its beginning, and the exception table is the fourth directory of those at 112.
+    let entry = number(&file, heads + 24 + 16);
+    let directory = heads + 24 + 112 + 3 * 8;
+    // The first section follows, and it's the one with the code: how far it is in memory, and where it lies in the file.
+    let section = heads + 24 + 240;
+    let [lies, len, from] = [12, 16, 20].map(|at| number(&file, section + at));
+    let mut its = code.to_vec();
+    its.resize(code.len().next_multiple_of(4), 0xcc);
+    let data = entry + u32::try_from(its.len()).expect("it's short");
+    its.extend(unwind);
+    let table = data + 8;
+    let end = entry + u32::try_from(code.len()).expect("it's short");
+    its.extend([entry, end, data].iter().flat_map(bytes_of));
+    assert!(entry >= lies && place(entry - lies) + its.len() <= place(len));
+    let at = place(from + entry - lies);
+    file[at..][..its.len()].copy_from_slice(&its);
+    let its = [table, 12];
+    let its: Vec<u8> = its.iter().flat_map(bytes_of).copied().collect();
+    file[directory..][..8].copy_from_slice(&its);
+    file
+}
+/// Another thread may take a page away while our `ntdll` looks for a handler. No test can make them meet, but this is the same: a page that
+/// should be there isn't. The search is over then, and the program ends with what has really happened. Before, `ntdll` had an exception of its own
+/// there, and another one while it looked for a handler of that, and so on.
+#[test]
+fn a_search_may_come_to_a_page_that_isnt_there() {
+    alone(|| {
+        let file = a_program_of_one_function(has_a_frame_nowhere(), ITS_UNWIND_DATA);
+        let machine = machine(1);
+        let what = Program::new(file).try_into().expect("it can start");
+        let end = run(&machine, what).end;
+        let how = How::Faulted;
+        let code = NtStatus::STATUS_ILLEGAL_INSTRUCTION.as_u32();
+        assert_eq!(end, End { how, code }, "it hears of the search itself");
         nothing_is_left(machine);
     })
 }
