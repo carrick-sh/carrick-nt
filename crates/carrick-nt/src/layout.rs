@@ -549,13 +549,10 @@ impl ExportProvider for &Libraries {
         let is_a_set = is_a_set(&name) && !wrong!(NobodyKnowsTheSets);
         let its = if is_a_set { BEHIND_THE_SETS } else { dll };
         // A program that misses something hears the name that it has in its file.
-        let found = self.0.resolve(its, symbol).map_err(|why| match why {
-            ImportError::SymbolNotFound { symbol, .. } => ImportError::SymbolNotFound {
-                dll: dll.into(),
-                symbol,
-            },
-            why => why,
-        });
+        let mut found = self.0.resolve(its, symbol);
+        if let Err(ImportError::SymbolNotFound { dll: named, .. }) = &mut found {
+            *named = dll.into()
+        }
         if wrong!(AMissingImportPasses) {
             return found.or(Ok(VirtualAddress::new(NTDLL_AT)));
         }

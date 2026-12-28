@@ -5,7 +5,7 @@ use carrick_nt_user::Width;
 #[test]
 fn only_some_widths_can_be_watched() {
     for len in [1, 2, 4] {
-        assert_eq!(Width::of(len).map(|its| usize::from(its.len())), Ok(len));
+        assert_eq!(Width::of(len).map(|its| usize::from(its.bytes())), Ok(len));
     }
     let not_written = Err(Win32Error::INVALID_FUNCTION);
     assert_eq!(Width::of(8), not_written, "8 bytes");

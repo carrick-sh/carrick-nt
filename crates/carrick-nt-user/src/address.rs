@@ -27,7 +27,7 @@ impl Width {
         }
     }
     /// Bare: a count of bytes.
-    pub const fn len(self) -> u8 {
+    pub const fn bytes(self) -> u8 {
         match self {
             Width::One => 1,
             Width::Two => 2,

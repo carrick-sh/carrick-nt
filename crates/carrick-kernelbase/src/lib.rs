@@ -55,13 +55,13 @@ pub unsafe extern "system" fn WaitOnAddress(
         }
     };
     let mut its = 0u32;
-    for nth in (0..width.len()).rev() {
+    for nth in (0..width.bytes()).rev() {
         its = its << 8 | u32::from(*was.add(nth.into()));
     }
     match Win32Error::of(carrick_watch(
         address,
         its,
-        width.len().into(),
+        width.bytes().into(),
         milliseconds,
     )) {
         None => 1,
