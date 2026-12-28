@@ -79,6 +79,16 @@ pub enum NtServiceId {
     /// Our own: waits at a port. Its handle, where the packets go, for how many there is room, and a time in milliseconds. It gives back how
     /// many have come.
     TakesPackets = 28,
+    /// Our own: a thread stops before its next instruction, and gives back how often it was suspended before (`SuspendThread`).
+    StopsThread = 29,
+    /// Our own: one of those is taken back (`ResumeThread`).
+    LetsThreadGo = 30,
+    /// Our own: what a thread has in the registers that a `CONTEXT` asks for (`GetThreadContext`).
+    TellsRegisters = 31,
+    /// Our own: a thread has those from now on (`SetThreadContext`).
+    SetsRegisters = 32,
+    /// Our own: like [`MakesThread`](Self::MakesThread), and it comes suspended ("CREATE_SUSPENDED").
+    MakesStoppedThread = 33,
 }
 
 impl NtServiceId {
@@ -114,6 +124,11 @@ impl NtServiceId {
             26 => Some(Self::MakesPort),
             27 => Some(Self::PutsPacket),
             28 => Some(Self::TakesPackets),
+            29 => Some(Self::StopsThread),
+            30 => Some(Self::LetsThreadGo),
+            31 => Some(Self::TellsRegisters),
+            32 => Some(Self::SetsRegisters),
+            33 => Some(Self::MakesStoppedThread),
             _ => None,
         }
     }
@@ -156,6 +171,11 @@ impl fmt::Debug for NtServiceId {
             Self::MakesPort => write!(f, "MakesPort (26)"),
             Self::PutsPacket => write!(f, "PutsPacket (27)"),
             Self::TakesPackets => write!(f, "TakesPackets (28)"),
+            Self::StopsThread => write!(f, "StopsThread (29)"),
+            Self::LetsThreadGo => write!(f, "LetsThreadGo (30)"),
+            Self::TellsRegisters => write!(f, "TellsRegisters (31)"),
+            Self::SetsRegisters => write!(f, "SetsRegisters (32)"),
+            Self::MakesStoppedThread => write!(f, "MakesStoppedThread (33)"),
         }
     }
 }
@@ -191,6 +211,11 @@ impl fmt::Display for NtServiceId {
             Self::MakesPort => write!(f, "MakesPort"),
             Self::PutsPacket => write!(f, "PutsPacket"),
             Self::TakesPackets => write!(f, "TakesPackets"),
+            Self::StopsThread => write!(f, "StopsThread"),
+            Self::LetsThreadGo => write!(f, "LetsThreadGo"),
+            Self::TellsRegisters => write!(f, "TellsRegisters"),
+            Self::SetsRegisters => write!(f, "SetsRegisters"),
+            Self::MakesStoppedThread => write!(f, "MakesStoppedThread"),
         }
     }
 }

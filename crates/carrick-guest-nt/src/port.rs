@@ -8,14 +8,15 @@ use crate::{
     door::{self, Early},
     nt::NtThread,
     objects::{Object, Room},
-    regs::{Call, NtRegs},
+    regs::{AskedRegs, Call, NtRegs},
+    stops::{Over, Stops},
     waits::Limit,
 };
 use carrick_arch::{Access, Arch};
 use carrick_kernel::{Cx, LastOut};
 use carrick_mem::{Apart, Map, NoMemory, Pooled, Ref, Sys, Transfer, Vacant};
 use carrick_nt_abi::{NtHandle, NtStatus, OverlappedEntry};
-use carrick_sync::{At, Drain, Ended, Gate, Level, MayAllocate, ObjectL, State};
+use carrick_sync::{At, Drain, Gate, Level, MayAllocate, ObjectL, State};
 use carrick_wire::{check, index, laid_out, low_half, record, sent, wrong};
 use core::{mem, mem::offset_of};
 
@@ -231,7 +232,7 @@ where
     Ok(())
 }
 /// Puts one packet in.
-pub(crate) fn put<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: Call) -> Result<(), Early> {
+pub(crate) fn put<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) -> Result<(), Early> {
     let [port, bytes, key, overlapped] = call.first;
     let port = me.process.port(&mut cx.at, NtHandle::from_raw(port))?;
     let packet = Packet {
@@ -248,7 +249,7 @@ pub(crate) fn put<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: Call) -> R
 }
 /// Waits for a packet, and takes all that are there then, up to as many as there is room for. It looks at the whole room before it takes
 /// one, so none is lost because a program has given a wrong address.
-pub(crate) fn take<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: Call) -> Result<(), Early>
+pub(crate) fn take<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) -> Result<(), Early>
 where
     <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
 {
@@ -262,7 +263,12 @@ where
         let len = u64::from(room).saturating_mul(ENTRY);
         door::probe(cx, entries, index(len), Access::Write)?
     }
-    let mut got = Some(waits(cx, &port, Limit::of(low_half(milliseconds)))?);
+    let mut got = Some(waits(
+        cx,
+        me.stops(),
+        &port,
+        Limit::of(low_half(milliseconds)),
+    )?);
     let mut to = entries;
     let mut count = 0u32;
     while let Some(Got::Packet(packet, _)) = got {
@@ -286,17 +292,26 @@ where
 /// So many packets go out before others get a turn.
 const IN_ONE_STRETCH: u32 = 64;
 #[inline(never)]
-fn waits<S: Sys>(cx: &mut Cx<'_, S>, port: &Port<S>, limit: Limit) -> Result<Got<S>, Early> {
+fn waits<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    mine: &Stops<S>,
+    port: &Port<S>,
+    limit: Limit,
+) -> Result<Got<S>, Early>
+where
+    <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
+{
     let nothing = Early::Refused(NtStatus::STATUS_TIMEOUT);
     if limit == Limit::Now || wrong!(NobodyWaits) {
         return port.packets.try_now(&mut cx.at, &()).ok_or(nothing);
     }
     let until = limit.until(cx);
-    let got = port.packets.wait(&mut cx.at, &cx.me, (), until);
+    let got = mine.waits(cx, until, |cx, until| {
+        port.packets.wait(&mut cx.at, &cx.me, (), until)
+    });
     got.map_err(|why| match why {
-        Ended::TimedOut => nothing,
-        // It waits for no alert.
-        Ended::Killed(_) | Ended::Attention(_) => Early::Dying,
+        Over::Time => nothing,
+        Over::Dying => Early::Dying,
     })
 }
 /// One packet, to its place.

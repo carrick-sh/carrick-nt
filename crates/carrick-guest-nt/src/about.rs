@@ -32,7 +32,7 @@ where
 pub(crate) fn tell_handle<S: Sys>(
     cx: &mut Cx<'_, S>,
     me: &NtThread<S>,
-    call: Call,
+    call: &Call,
 ) -> Result<(), Early>
 where
     <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
@@ -56,7 +56,7 @@ where
 pub(crate) fn copy_handle<S: Sys>(
     cx: &mut Cx<'_, S>,
     me: &NtThread<S>,
-    call: Call,
+    call: &Call,
 ) -> Result<(), Early>
 where
     <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,

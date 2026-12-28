@@ -30,9 +30,10 @@ const NOT_FROM_A_HANDLER: u64 = 1 << 14 | 1 << 18;
 const X87: u64 = 1;
 const SSE: u64 = 1 << 1;
 const AVX: u64 = 1 << 2;
+pub(super) const X87_AND_SSE: u64 = X87 | SSE;
 
 /// x87 and SSE as they are after a reset.
-const FRESH: Float = Float {
+pub(super) const FRESH: Float = Float {
     fcw: 0x037f,
     fsw: 0,
     ftw: 0,
@@ -48,10 +49,9 @@ const FRESH: Float = Float {
         reserved: [0; 6],
     }; 8],
     xmm: [[0; 2]; 16],
-    rest: [0; 12],
 };
 /// `XSAVE` says which parts have anything in them. The others are as after a reset, and `to` is that already.
-fn take_float(from: &XSave, to: &mut Float) {
+pub(super) fn take_float(from: &XSave, to: &mut Float) {
     to.mxcsr = from.mxcsr;
     to.mxcsr_mask = MxcsrBits::of(from).get();
     if from.xstate_bv & X87 != 0 {
@@ -71,6 +71,14 @@ fn take_float(from: &XSave, to: &mut Float) {
 ///
 /// `CONTEXT` has two places for `mxcsr`. The one beside the general registers counts (`handler_rules.json`).
 fn give(float: &Float, mxcsr: u32, upper: &UpperHalves, to: &mut XSave) {
+    x87_and_sse(float, mxcsr, to);
+    if !wrong!(UpperHalvesAreForgotten) {
+        to.ymm_hi = upper.0
+    }
+    to.xstate_bv |= AVX
+}
+/// All but the upper halves.
+pub(super) fn x87_and_sse(float: &Float, mxcsr: u32, to: &mut XSave) {
     to.fcw = float.fcw;
     to.fsw = float.fsw;
     to.ftw = float.ftw;
@@ -84,13 +92,10 @@ fn give(float: &Float, mxcsr: u32, upper: &UpperHalves, to: &mut XSave) {
     };
     to.st = float.st;
     to.xmm = float.xmm;
-    if !wrong!(UpperHalvesAreForgotten) {
-        to.ymm_hi = upper.0
-    }
-    to.xstate_bv = X87 | SSE | AVX
+    to.xstate_bv |= X87_AND_SSE
 }
 /// `put_registers` knows the rest.
-fn registers(regs: &Regs) -> Registers {
+pub(super) fn registers(regs: &Regs) -> Registers {
     Registers {
         home: [0; 6],
         parts: Registers::ALL_PARTS,
@@ -122,7 +127,17 @@ fn registers(regs: &Regs) -> Registers {
         rip: regs.rip,
     }
 }
-fn regs(from: &Registers) -> Regs {
+/// Windows takes the lower 48 bits of an address that somebody else chooses for a thread, and the others are like the highest of them, as the CPU
+/// wants it (`thread_stops.json`). So no thread is ever at an address that can't be.
+///
+/// Bare: whatever the program has written.
+fn that_can_be(address: u64) -> u64 {
+    if wrong!(AThreadIsAtNoAddress) {
+        return address;
+    }
+    ((address << 16).cast_signed() >> 16).cast_unsigned()
+}
+pub(super) fn regs(from: &Registers) -> Regs {
     Regs {
         rax: from.rax,
         rcx: from.rcx,
@@ -140,7 +155,7 @@ fn regs(from: &Registers) -> Regs {
         r14: from.r14,
         r15: from.r15,
         rsp: from.rsp,
-        rip: from.rip,
+        rip: that_can_be(from.rip),
         rflags: if wrong!(AHandlerSetsEveryFlag) {
             from.eflags.into()
         } else {
@@ -158,7 +173,7 @@ fn below(sp: u64) -> Option<(UserVa, UserRange)> {
 }
 
 /// Nowhere in the program's half.
-const NOWHERE: AccessError = AccessError::Fault { done: 0 };
+pub(super) const NOWHERE: AccessError = AccessError::Fault { done: 0 };
 /// `write` puts one of these behind the other.
 const _: () = {
     laid_out(size_of::<ExceptionRecord>() == 152 && offset_of!(Told, unused) == 152);
@@ -167,8 +182,10 @@ const _: () = {
     laid_out(offset_of!(Told, interrupted) == 1648);
 };
 const NOTHING: Rest = Rest {
+    unused: [0; 12],
     vectors: [[0; 2]; 26],
-    control: [0; 6],
+    control: [0; 2],
+    last: [0; 4],
 };
 
 /// Writes a [`Told`] below the program's stack pointer, and the program goes on at `exceptions`.
@@ -307,13 +324,16 @@ where
     Ok(())
 }
 #[inline(never)]
-fn get<S: Sys, T: Record>(cx: &mut Cx<'_, S>, from: UserRange) -> Result<T, AccessError> {
+pub(super) fn get<S: Sys, T: Record>(
+    cx: &mut Cx<'_, S>,
+    from: UserRange,
+) -> Result<T, AccessError> {
     let mut from = Transfer::new(&cx.space, from);
     received(|to| from.get(&mut cx.at, &cx.me, to))
 }
 /// For a large one: whoever has two of them has no room for what `get` returns.
 #[inline(never)]
-fn get_into<S: Sys, T: Record>(
+pub(super) fn get_into<S: Sys, T: Record>(
     cx: &mut Cx<'_, S>,
     from: UserRange,
     to: &mut T,

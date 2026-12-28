@@ -3,6 +3,7 @@
 use carrick::{End, How, LaunchSpec, Machine, Output, Running, Stdio};
 use carrick_arch::{PAGE, Pages, Rights, UserVa, VaRange};
 use carrick_nt::NT;
+use carrick_nt_abi::{NtServiceId, NtStatus};
 use carrick_nt_payload::{Image, Part, Start};
 use carrick_wire::{Cursor, bytes_of};
 use std::io::{PipeReader, Read};
@@ -337,3 +338,63 @@ pub fn waits_for_a_reader(machine: &Machine) -> (Running, PipeReader) {
     (running, its)
 }
 pub const UNREAD: usize = DATA_PAGES * PAGE - 1;
+
+/// The shortest stack, and what each is a multiple of.
+pub const STEP: u64 = 64 << 10;
+pub fn asks<const N: usize>(service: NtServiceId, of: [u64; N]) -> Asks {
+    let mut first = [0; 4];
+    first[..N].copy_from_slice(&of);
+    Asks {
+        number: service.as_u32().into(),
+        first,
+        ..Asks::default()
+    }
+}
+/// It runs what lies behind the program that makes the calls.
+pub fn make(words: [u64; 2]) -> Asks {
+    make_at(behind(), words, STEP)
+}
+pub fn make_at(pc: u64, [first, second]: [u64; 2], stack: u64) -> Asks {
+    asks(NtServiceId::MakesThread, [pc, first, second, stack])
+}
+thread_local! {
+    static BEHIND: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+/// Where the thread's code is, for the program that [`beside`] puts together just now.
+pub fn behind() -> u64 {
+    BEHIND.with(std::cell::Cell::get)
+}
+/// A program that makes these calls, after `before`. Behind its code is that of a thread, which [`make`] starts.
+pub fn beside(
+    before: &[u8],
+    thread: &[u8],
+    all: impl FnOnce() -> Vec<Asks>,
+) -> (LaunchSpec, Vec<Asks>) {
+    beside_with(before, thread, &[], all)
+}
+/// The same, and these bytes are at [`BLOCKS`] and behind it as it begins.
+pub fn beside_with(
+    before: &[u8],
+    thread: &[u8],
+    blocks: &[u8],
+    all: impl FnOnce() -> Vec<Asks>,
+) -> (LaunchSpec, Vec<Asks>) {
+    let mut code = [before, makes_calls()].concat();
+    let behind = code.len().next_multiple_of(16);
+    code.resize(behind, 0x90);
+    code.extend(thread);
+    BEHIND.set(CODE + behind as u64);
+    let all = all();
+    let mut data = the_calls(&all);
+    data.resize(PAGE + HALF as usize, 0);
+    data.extend(blocks);
+    (program(&code, DATA, THREAD, &data), all)
+}
+/// Each status, with words that say what is wrong if it's another one.
+pub fn expect(found: &Found, expected: &[(NtStatus, &str)]) {
+    assert_eq!(found.answers.len(), expected.len());
+    for (nth, (status, or)) in expected.iter().enumerate() {
+        let answer = u32::try_from(found.answers[nth]).expect("a status");
+        assert_eq!(NtStatus::from_raw(answer), *status, "{or} (call {nth})");
+    }
+}

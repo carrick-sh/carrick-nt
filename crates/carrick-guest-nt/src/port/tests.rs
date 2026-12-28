@@ -1,7 +1,7 @@
 //! What no program can make happen for certain: several wait at one port already, and then something happens to it.
 extern crate std;
 use super::*;
-use crate::fake::{Processes, S, Shared};
+use crate::fake::{Processes, S, Shared, nobody_stops};
 use carrick_ladder::alone::alone;
 use carrick_sync::Top;
 use carrick_wire::StartError;
@@ -34,7 +34,7 @@ impl Shared for OnePort {
         };
         let came = |with| CAME.lock().expect("nobody failed").push((who, with));
         match does {
-            WAITS => match waits(cx, port, Limit::Never) {
+            WAITS => match waits(cx, &nobody_stops(), port, Limit::Never) {
                 Ok(Got::Packet(packet, _)) => came(Some(packet.bytes)),
                 Ok(Got::Closed) => came(None),
                 Err(_) => return Err(StartError::BadProgram),

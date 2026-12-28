@@ -2,7 +2,7 @@
 extern crate std;
 use super::*;
 use crate::{
-    fake::{Processes, S, Shared},
+    fake::{Processes, S, Shared, nobody_stops},
     nt::Nt,
     objects::{Handles, Object, Room},
 };
@@ -27,7 +27,7 @@ impl Shared for Looks {
     }
     fn does(&'static self, cx: &mut Cx<'_, S>, _: &[u8]) -> Result<(), StartError> {
         let at = &mut cx.at;
-        let (thread, _) = self.0.new_thread(at)?;
+        let (thread, _) = self.0.new_thread(at, Starts::AtOnce)?;
         let [first, second] = [7, 8].map(NtStatus::from_raw);
         assert_eq!(thread.code(at), None, "it runs");
         thread.will_end(at, first);
@@ -92,7 +92,7 @@ impl Shared for OneThread {
         let handle = NtHandle::FIRST_INPUT;
         match *what {
             [BEGINS] => {
-                let (its, _) = self.nt.new_thread(&mut cx.at)?;
+                let (its, _) = self.nt.new_thread(&mut cx.at, Starts::AtOnce)?;
                 let room = Room::new(&mut cx.at)?;
                 let object = Object::Waitable(its.clone());
                 let added = (self.handles).with(&mut cx.at, |all, _| all.add(room, object));
@@ -108,7 +108,7 @@ impl Shared for OneThread {
                     0 => Limit::Never,
                     some => Limit::After(Duration::from_millis(some.into())),
                 };
-                let Ok(came) = waits(cx, from_ref(&its), limit) else {
+                let Ok(came) = waits(cx, &nobody_stops(), from_ref(&its), limit) else {
                     panic!("nobody has killed it")
                 };
                 let code = its.code(&mut cx.at);
@@ -124,7 +124,10 @@ impl Shared for OneThread {
             [ENDS] | [ENDS_LATER, _] => {
                 if let [_, milliseconds] = *what {
                     let limit = Limit::After(Duration::from_millis(milliseconds.into()));
-                    assert!(matches!(waits(cx, &[], limit), Ok(Came::TimeOver)));
+                    assert!(matches!(
+                        waits(cx, &nobody_stops(), &[], limit),
+                        Ok(Came::TimeOver)
+                    ));
                     assert_eq!(*HEARD.lock().unwrap(), [], "it comes too late");
                 }
                 let its = self.itself.with(&mut cx.at, |itself, _| itself.0.take());

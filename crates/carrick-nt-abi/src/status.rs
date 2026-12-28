@@ -114,6 +114,12 @@ impl NtStatus {
     /// STATUS_INTEGER_DIVIDE_BY_ZERO (0xC0000094): Integer division by zero.
     pub const STATUS_INTEGER_DIVIDE_BY_ZERO: Self = Self(0xC000_0094);
 
+    /// STATUS_SUSPEND_COUNT_EXCEEDED (0xC000004A): a thread is suspended as often as it can be.
+    pub const STATUS_SUSPEND_COUNT_EXCEEDED: Self = Self(0xC000_004A);
+
+    /// STATUS_THREAD_IS_TERMINATING (0xC000004B): it has ended, or is about to.
+    pub const STATUS_THREAD_IS_TERMINATING: Self = Self(0xC000_004B);
+
     /// STATUS_PIPE_CLOSING (0xC00000B1): The specified named pipe is in the closing state.
     pub const STATUS_PIPE_CLOSING: Self = Self(0xC000_00B1);
 

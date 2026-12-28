@@ -78,7 +78,7 @@ mod tests {
         assert_eq!(NtServiceId::from_u32(2), Some(NtServiceId::NtWriteFile));
         assert_eq!(NtServiceId::from_u32(3), Some(NtServiceId::NtClose));
         assert_eq!(NtServiceId::from_u32(0), None);
-        assert_eq!(NtServiceId::from_u32(29), None);
+        assert_eq!(NtServiceId::from_u32(34), None);
     }
 
     #[test]

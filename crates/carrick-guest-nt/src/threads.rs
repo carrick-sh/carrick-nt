@@ -10,6 +10,7 @@ use crate::{
     nt::{Nt, NtThread},
     objects::{Object, Room},
     regs::{Call, NtRegs},
+    stops::Starts,
     waits::Waitable,
 };
 use carrick_arch::{Arch, Pages, Rights, UserVa, VaRange};
@@ -80,9 +81,11 @@ impl<S: Sys> Nt<S> {
     pub(crate) fn new_thread<H: MayWaitForever>(
         &'static self,
         at: &mut At<'_, H>,
+        starts: Starts,
     ) -> Result<(Ref<Waitable<S>>, ThreadNr), NoMemory> {
         let (number, share) = self.new_number(at)?;
-        let object = Ref::new(at, &self.waitables, Waitable::thread(number, share))?;
+        let its = Waitable::thread(number, share, starts);
+        let object = Ref::new(at, &self.waitables, its)?;
         Ok((object, number))
     }
 }
@@ -194,7 +197,12 @@ impl ItsMemory {
 }
 
 /// A new thread: where it begins, two words for it, and how long its stack is. Its maker gets a handle and the number.
-pub(crate) fn make<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: Call) -> Result<(), Early>
+pub(crate) fn make<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    call: &Call,
+    starts: Starts,
+) -> Result<(), Early>
 where
     <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
 {
@@ -202,7 +210,7 @@ where
     let pc = UserVa::new(pc).ok_or(NtStatus::STATUS_ACCESS_VIOLATION)?;
     let stack = ItsMemory::stack_of(stack).ok_or(NtStatus::STATUS_INVALID_PARAMETER)?;
     let memory = ItsMemory::new(cx, stack)?;
-    let made = comes(cx, me, (pc, [first, second]), memory);
+    let made = comes(cx, me, (pc, [first, second]), memory, starts);
     let (handle, number) = made.inspect_err(|_| {
         if !wrong!(AFailedThreadKeepsItsStack) {
             memory.goes(cx)
@@ -217,6 +225,7 @@ fn comes<S: Sys>(
     me: &NtThread<S>,
     (pc, words): (UserVa, [u64; 2]),
     memory: ItsMemory,
+    starts: Starts,
 ) -> Result<(NtHandle, ThreadNr), Early>
 where
     <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
@@ -224,7 +233,7 @@ where
     let none = |_: NoMemory| NtStatus::STATUS_NO_MEMORY;
     let kind = me.process.kind;
     let room = Room::new(&mut cx.at).map_err(none)?;
-    let (object, number) = kind.new_thread(&mut cx.at).map_err(none)?;
+    let (object, number) = kind.new_thread(&mut cx.at, starts).map_err(none)?;
     let role = NtThread {
         process: me.process.clone(),
         object: object.clone(),
@@ -273,7 +282,8 @@ where
         }
         // It fails only if this process is ending.
         let thread = ready.commit(at, |_| Ok::<_, Killed>(()));
-        thread.map(drop).map_err(|_: Killed| Early::Dying)?;
+        let thread = thread.map_err(|_: Killed| Early::Dying)?;
+        object.stops()?.runs(at, &thread);
         Ok((all.put(room, free, Object::Waitable(object)), number))
     });
     #[cfg(carrick_planted)]
@@ -304,7 +314,10 @@ pub mod late {
         cx: &mut Cx<'_, S>,
         me: &NtThread<S>,
         [here, asks]: [u64; 2],
-    ) -> Option<Slot> {
+    ) -> Option<Slot>
+    where
+        <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
+    {
         if asks != MAKER {
             return None;
         }
@@ -312,7 +325,7 @@ pub mod late {
         let mut to = Transfer::new(&cx.space, here);
         let written = sent(1u64, |from| to.put(&mut cx.at, &cx.me, from));
         check(written.is_ok(), "nobody can hear that the maker is here");
-        let ended = waits::waits(cx, &[], waits::Limit::Never);
+        let ended = waits::waits(cx, me.stops(), &[], waits::Limit::Never);
         check(ended.is_err(), "the maker goes on, and nobody has ended it");
         free(cx, me)
     }
@@ -337,7 +350,10 @@ pub mod late {
 
 /// `ExitThread`: a code, and what the process ends with if it was the last thread. Its memory goes while the thread is still there, so whoever
 /// hears of its end finds it gone. That it has ended, only [`ending`](ThreadRole::ending) says.
-pub(crate) fn end<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: Call) -> Early {
+pub(crate) fn end<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) -> Early
+where
+    <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
+{
     let [its, last, ..] = call.first;
     let [its, mut code] = [its, last].map(low_half);
     (me.object).will_end(&mut cx.at, NtStatus::from_raw(its));
@@ -351,7 +367,8 @@ pub(crate) fn end<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: Call) -> E
         me.object.has_ended(&mut cx.at);
         // Its maker hears that and ends, and only then does this one.
         let maker = core::slice::from_ref(maker);
-        let (Ok(_) | Err(_)) = crate::waits::waits(cx, maker, crate::waits::Limit::Never);
+        let (Ok(_) | Err(_)) =
+            crate::waits::waits(cx, me.stops(), maker, crate::waits::Limit::Never);
     }
     if let Some(memory) = me.memory {
         memory.goes(cx)
@@ -361,7 +378,7 @@ pub(crate) fn end<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: Call) -> E
     Early::Dying
 }
 /// `GetExitCodeThread`, and the thread's number.
-pub(crate) fn tell<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: Call) -> Result<(), Early>
+pub(crate) fn tell<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) -> Result<(), Early>
 where
     <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
 {

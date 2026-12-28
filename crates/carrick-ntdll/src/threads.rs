@@ -96,7 +96,7 @@ struct NewThread {
     handle: NtHandle,
     number: u64,
 }
-/// `CreateThread`: what it runs, an argument, how long its stack is, and where the handle and the number go.
+/// `CreateThread`: what it runs, an argument, how long its stack is, where the handle and the number go, and whether it comes suspended.
 ///
 /// The stack is a multiple of 64 KiB.
 #[no_mangle]
@@ -105,10 +105,16 @@ unsafe extern "system" fn carrick_make_thread(
     argument: GuestVa,
     stack: u64,
     to: *mut NewThread,
+    waits: u32,
 ) -> NtStatus {
     let begins = begins as *const () as u64;
     let words = [begins, runs.as_u64(), argument.as_u64(), stack];
-    let (status, [handle, number]) = asks(NtServiceId::MakesThread, words);
+    let service = if waits == 0 {
+        NtServiceId::MakesThread
+    } else {
+        NtServiceId::MakesStoppedThread
+    };
+    let (status, [handle, number]) = asks(service, words);
     if status == NtStatus::STATUS_SUCCESS {
         let handle = NtHandle::from_raw(handle);
         // SAFETY: our `kernel32` has it on its stack.
@@ -145,6 +151,24 @@ unsafe extern "system" fn carrick_tell_thread(thread: NtHandle, to: *mut [u32; 2
     if status == NtStatus::STATUS_SUCCESS {
         // SAFETY: our `kernel32` has it on its stack. Each of the two has 32 bits.
         unsafe { to.write(more.map(|one| one as u32)) }
+    }
+    status
+}
+/// `SuspendThread`. `to` says how often it was suspended before.
+#[no_mangle]
+unsafe extern "system" fn carrick_stop_thread(thread: NtHandle, to: *mut u32) -> NtStatus {
+    how_often(NtServiceId::StopsThread, thread, to)
+}
+/// `ResumeThread`, and the same.
+#[no_mangle]
+unsafe extern "system" fn carrick_let_thread_go(thread: NtHandle, to: *mut u32) -> NtStatus {
+    how_often(NtServiceId::LetsThreadGo, thread, to)
+}
+unsafe fn how_often(service: NtServiceId, thread: NtHandle, to: *mut u32) -> NtStatus {
+    let (status, [before, _]) = asks(service, [thread.as_u64(), 0, 0, 0]);
+    if status == NtStatus::STATUS_SUCCESS {
+        // SAFETY: our `kernel32` has it on its stack. It's 127 at most.
+        unsafe { to.write(before as u32) }
     }
     status
 }
