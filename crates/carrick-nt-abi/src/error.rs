@@ -30,8 +30,6 @@ impl Win32Error {
     pub const WAIT_TIMEOUT: Self = Self(258);
     /// ERROR_NOACCESS (998): "Invalid access to memory location."
     pub const NOACCESS: Self = Self(998);
-    /// ERROR_NO_MORE_ITEMS (259).
-    pub const NO_MORE_ITEMS: Self = Self(259);
     /// ERROR_NO_SYSTEM_RESOURCES (1450).
     pub const NO_SYSTEM_RESOURCES: Self = Self(1450);
 

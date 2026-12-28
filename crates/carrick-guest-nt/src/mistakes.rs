@@ -48,6 +48,8 @@ carrick_wire::mistakes! {
     EveryThreadHasEnded => ["carrick-nt a_thread_comes_and_goes" says "one that runs has ended"];
     /// A thread tells others that it has ended, and only then its process. Meanwhile somebody else may have been the last one.
     AnEndIsToldTooEarly => ["carrick-nt the_last_thread_says_how_the_process_ends" says "the code of another thread"];
+    /// The last thread's own code counts for its process, though our `ntdll` has said another one.
+    AThreadsCodeIsItsProcesses => ["carrick-nt the_last_thread_ends_a_program_as_on_windows" says "expected 0 (oracle), got 3 (carrick)"];
     /// A thread has said what it ends with, and somebody hears that while it's still there.
     ACodeComesBeforeTheEnd => ["carrick-guest-nt waits::tests::nobody_hears_a_code_before_the_end" says "it's still there"];
     /// Everybody who waits for an event comes back, though each time that it's set is for one.

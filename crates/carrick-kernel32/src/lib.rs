@@ -480,24 +480,31 @@ pub unsafe extern "system" fn CloseHandle(handle: NtHandle) -> i32 {
 const STACK_STEP: u64 = 64 << 10;
 /// `STACK_SIZE_PARAM_IS_A_RESERVATION`: the size says how long the stack is, and not how much of it is there from the beginning.
 const SIZE_IS_ALL: u32 = 0x0001_0000;
-/// How long a new thread's stack is. `None` if no stack can be that long.
+/// `CREATE_SUSPENDED`.
+const WAITS_TO_BE_STARTED: u32 = 4;
+/// How long a new thread's stack is. `None` if a program has no room for one that long, whatever else it has.
 ///
 /// Our stacks have no part that comes later: each page comes with its first touch. So if the size says how much is there from the beginning, it
 /// counts only if it's more than the program's stacks have. "The reserve size is rounded up to the nearest multiple of 1 MB" then.
 ///
+/// Real Windows takes a size of 1 as if there were none, also with the flag (`thread_rules.json`). Up to where it does so, nobody has asked. We
+/// do it below the shortest stack that there is.
+///
 /// Bare: counts of bytes.
 fn stack_len(wants: u64, usual: u64, flags: u32) -> Option<u64> {
-    if wants == 0 {
-        Some(usual)
+    let len = if wants < STACK_STEP {
+        usual
     } else if flags & SIZE_IS_ALL != 0 {
-        wants.checked_next_multiple_of(STACK_STEP)
+        wants.checked_next_multiple_of(STACK_STEP)?
     } else if wants > usual {
-        wants.checked_next_multiple_of(1 << 20)
+        wants.checked_next_multiple_of(1 << 20)?
     } else {
-        Some(usual)
-    }
+        usual
+    };
+    // A program's addresses have 47 bits.
+    (len < 1 << 47).then_some(len)
 }
-/// Makes a thread of this process.
+/// Makes a thread of this process. Flags that nobody knows mean nothing, as on real Windows (`thread_rules.json`).
 ///
 /// Citations:
 /// - Microsoft Learn: CreateThread function
@@ -513,15 +520,15 @@ pub unsafe extern "system" fn CreateThread(
     flags: u32,
     id: *mut u32,
 ) -> NtHandle {
-    if flags & !SIZE_IS_ALL != 0 {
-        // `CREATE_SUSPENDED` too: nobody can resume a thread yet.
+    if flags & WAITS_TO_BE_STARTED != 0 {
+        // Nobody can resume a thread yet.
         says(NtStatus::STATUS_NOT_IMPLEMENTED);
         return NtHandle::NULL;
     }
     let peb = (*thread()).process_environment_block.as_u64() as *const Peb;
     let ours = (*peb).process_parameters.as_u64() as *const RtlUserProcessParameters;
     let Some(stack) = stack_len(stack, (*ours).ours.stack_len, flags) else {
-        says(NtStatus::STATUS_NO_MEMORY);
+        says(NtStatus::STATUS_INVALID_PARAMETER);
         return NtHandle::NULL;
     };
     let mut new = [0; 2];
@@ -686,7 +693,7 @@ unsafe fn its_slot(index: u32) -> Option<(*mut u64, *mut u32)> {
 #[no_mangle]
 pub extern "system" fn TlsAlloc() -> u32 {
     SLOTS.take().unwrap_or_else(|| {
-        SetLastError(Win32Error::NO_MORE_ITEMS);
+        SetLastError(Win32Error::NOT_ENOUGH_MEMORY);
         NO_SLOT
     })
 }

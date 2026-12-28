@@ -18,7 +18,12 @@ fn recorded(name: &str) -> OracleReceipt {
     OracleReceipt::from_file(file.with_extension("json")).expect("what Windows did")
 }
 /// Lines that `docs/windows.md` names: what our kernel says, and what Windows recorded.
-const DIFFERENT_ON_PURPOSE: [[&str; 2]; 2] = [
+const DIFFERENT_ON_PURPOSE: [[&str; 2]; 3] = [
+    // Windows' own libraries have left something there, before the thread's first step.
+    [
+        "  it begins with the last error 0x0\r\n",
+        "  it begins with the last error 0x32\r\n",
+    ],
     // Our kernel doesn't give a program the debug registers.
     [
         "  told after: dr0 is ours: false dr6 0x0 dr7 0x0\r\n",
@@ -126,7 +131,7 @@ fn an_exit_code_is_as_wide_as_on_windows() {
     as_recorded(&WIDE_EXIT, How::Exited)
 }
 /// On real Windows Server 2025, returning 7 from the entry point ended with 0 after up to two and a
-/// half minutes (why is unproven; see `carrick_process_start` and the README). With one thread we
+/// half minutes (why is unproven; see `carrick_exit_thread` and the README). With one thread we
 /// end immediately with 0 so this matches the recorded exit code without waiting minutes.
 #[test]
 fn an_entry_point_returns_as_on_windows() {

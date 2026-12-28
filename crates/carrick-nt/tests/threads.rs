@@ -90,6 +90,7 @@ code!(
     "syscall",
     "jmp 2b",
     "3: mov r10, rsi",
+    "mov rdx, rsi",
     "mov eax, 12",
     "syscall",
     "ud2",
@@ -237,7 +238,7 @@ fn the_last_thread_says_how_the_process_ends() {
             vec![
                 make([DATA, 7]),
                 wait(FIRST, FOR_EVER),
-                asks(NtServiceId::EndsThread, [5]),
+                asks(NtServiceId::EndsThread, [9, 5]),
             ]
         });
         let machine = machine(2);

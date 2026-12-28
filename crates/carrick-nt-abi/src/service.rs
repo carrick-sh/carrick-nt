@@ -41,7 +41,7 @@ pub enum NtServiceId {
     /// Our own: makes a thread. Where it begins, two words for it, and how many bytes its stack has, a multiple of 64 KiB. It gives back a
     /// handle and the thread's number.
     MakesThread = 11,
-    /// Our own: this thread ends, with this code (`ExitThread`).
+    /// Our own: this thread ends, with this code (`ExitThread`). If it was the last one, the process ends with the second.
     EndsThread = 12,
     /// Our own: gives back what a thread has ended with, or `STATUS_PENDING` while it runs, and its number. Its handle.
     TellsThread = 13,

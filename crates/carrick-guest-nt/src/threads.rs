@@ -324,12 +324,15 @@ pub mod late {
     }
 }
 
-/// `ExitThread`: a code. Its memory goes while the thread is still there, so whoever hears of its end finds it gone. That it has ended, only
-/// [`ending`](ThreadRole::ending) says.
+/// `ExitThread`: a code, and what the process ends with if it was the last thread. Its memory goes while the thread is still there, so whoever
+/// hears of its end finds it gone. That it has ended, only [`ending`](ThreadRole::ending) says.
 pub(crate) fn end<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: Call) -> Early {
-    let [code, ..] = call.first;
-    let code = low_half(code);
-    (me.object).will_end(&mut cx.at, NtStatus::from_raw(code));
+    let [its, last, ..] = call.first;
+    let [its, mut code] = [its, last].map(low_half);
+    (me.object).will_end(&mut cx.at, NtStatus::from_raw(its));
+    if wrong!(AThreadsCodeIsItsProcesses) {
+        code = its
+    }
     #[cfg(carrick_planted)]
     if wrong!(AnEndIsToldTooEarly)
         && let Some(maker) = &me.maker

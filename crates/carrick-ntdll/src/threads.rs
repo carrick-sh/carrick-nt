@@ -8,7 +8,7 @@ use carrick_nt_abi::{
 use core::{
     arch::{asm, naked_asm},
     mem::offset_of,
-    sync::atomic::{AtomicU64, Ordering::Relaxed},
+    sync::atomic::Ordering::Relaxed,
 };
 
 /// The block of this thread.
@@ -30,13 +30,17 @@ pub(crate) fn our_parameters() -> *const OurParameters {
     }
 }
 /// Where the block of the process is, for threads that come later. The first one writes it before there is another.
-static PROCESS: AtomicU64 = AtomicU64::new(0);
+static PROCESS: Address = Address::new(0);
+#[expect(
+    clippy::disallowed_types,
+    reason = "the first thread writes it once, and each later one is made after that, by a call that orders the two"
+)]
+type Address = core::sync::atomic::AtomicU64;
 
 /// The first thread begins here, with the program's entry point and with its own number. Its block is there already, but for the number.
 ///
-/// **If the entry point returns, only this thread ends.** The process goes on for as long as it has others, and ends with 0 if they are gone.
-/// On real Windows, a program that returned 7 ended with 0 too, but only after up to two and a half minutes (`returns.json`). Why, nobody knows:
-/// maybe Windows had started threads of its own there, and they were the last ones. We have none, so there is nobody to wait for.
+/// **If the entry point returns, only this thread ends.** The process goes on for as long as it has others. [`carrick_exit_thread`] says how it
+/// ends then.
 ///
 /// # Safety
 /// Only our kernel starts here, once for each process.
@@ -49,9 +53,8 @@ unsafe extern "system" fn carrick_process_start(
     unsafe {
         (*block()).number = number;
         PROCESS.store((*block()).process_environment_block.as_u64(), Relaxed);
-        entry();
+        carrick_exit_thread(entry())
     }
-    carrick_exit_thread(0)
 }
 
 /// Every later thread begins here: what the program wants to run, its argument, the thread's number, its block, and in `r10` the lowest address
@@ -114,6 +117,11 @@ unsafe extern "system" fn carrick_make_thread(
 }
 /// `ExitThread`.
 ///
+/// **If it was the last thread, the process ends with 0,** whatever the thread's code is. Real Windows does the same (`thread_rules-alone.json`,
+/// `thread_rules-last.json`, `returns.json`), though its pages say that the process has the code of its last thread. There it takes up to two and a
+/// half minutes. Why, nobody knows: maybe Windows has threads of its own there, and they are the last ones. We have none, so there is nobody to
+/// wait for.
+///
 /// Bare: a code. Only the program knows what it means.
 #[no_mangle]
 extern "system" fn carrick_exit_thread(code: u32) -> ! {
@@ -124,6 +132,7 @@ extern "system" fn carrick_exit_thread(code: u32) -> ! {
             "ud2",
             in("eax") NtServiceId::EndsThread.as_u32(),
             in("r10") u64::from(code),
+            in("rdx") 0u64,
             options(noreturn),
         )
     }
