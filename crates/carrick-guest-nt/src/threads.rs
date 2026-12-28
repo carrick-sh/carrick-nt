@@ -432,6 +432,8 @@ where
 /// **Who waits for whom.** The caller waits until the others have left the process, and nothing else. The core has told each of them that it has
 /// to go. That ends every wait of theirs, also the one of a suspended thread, and of one that waits for the caller itself. So none of them needs
 /// anything from the caller, and there is no circle.
+/// - One case never ends by itself: another thread has suspended the caller. That thread is ended here, the caller stands still on its way back to
+///   its program, and nobody is left who could let it go on. Only an end from outside helps then.
 /// - If two want this at once, the first one stays, and the second is one of the others. It hears that here, and never comes back to its program.
 /// - If somebody ends the process meanwhile, the caller has to go too, and that end counts.
 /// - The process is open again afterwards, because the file may still make a thread. If that one wants to be alone, the first caller is one of the

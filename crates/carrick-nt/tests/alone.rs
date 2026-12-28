@@ -133,14 +133,9 @@ fn how_two_end(what: u64) -> carrick::End {
 fn the_first_one_to_end_the_program_does_it() {
     alone(|| {
         let end = how_two_end(carrick_guest_nt::late::SECOND);
-        assert_eq!(end, DONE, "the second one's code")
-    })
-}
-/// Somebody ends the whole process while a thread waits to be alone. That end counts, and the thread never comes back.
-#[cfg(carrick_planted)]
-#[test]
-fn an_end_of_the_process_comes_through() {
-    alone(|| {
+        assert_eq!(end, DONE, "the second one's code");
+        // Somebody ends the whole process while a thread waits to be alone. That end counts, and the thread never comes back. It stands in this
+        // test, because the planted build runs only those that a mistake names.
         let end = how_two_end(carrick_guest_nt::late::ENDS);
         assert_eq!((end.how, end.code), (carrick::How::Exited, 9))
     })

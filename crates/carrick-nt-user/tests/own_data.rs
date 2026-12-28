@@ -45,6 +45,6 @@ fn one_thread_ends_the_program() {
         Some(5),
         "it leaves, and nobody ends the program"
     );
-    // One of the functions has made another thread, and that one ends the program too. Nobody has asked Windows yet whether they hear of that.
+    // One of the functions has made another thread, and that one ends the program too. On Windows it can't make one (`last_words-makes.json`).
     assert_eq!(ending.begins(12, 6), Ends::AtOnce);
 }
