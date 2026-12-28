@@ -72,6 +72,13 @@ pub enum NtServiceId {
     TellsHandle = 24,
     /// Our own: a second handle for the same thing. The first one. It gives back the new one.
     CopiesHandle = 25,
+    /// Our own: makes a completion port. It gives back the handle.
+    MakesPort = 26,
+    /// Our own: puts a packet into a port. Its handle, a count of bytes, a key, and an address that nobody looks at.
+    PutsPacket = 27,
+    /// Our own: waits at a port. Its handle, where the packets go, for how many there is room, and a time in milliseconds. It gives back how
+    /// many have come.
+    TakesPackets = 28,
 }
 
 impl NtServiceId {
@@ -104,6 +111,9 @@ impl NtServiceId {
             23 => Some(Self::TellsMachine),
             24 => Some(Self::TellsHandle),
             25 => Some(Self::CopiesHandle),
+            26 => Some(Self::MakesPort),
+            27 => Some(Self::PutsPacket),
+            28 => Some(Self::TakesPackets),
             _ => None,
         }
     }
@@ -143,6 +153,9 @@ impl fmt::Debug for NtServiceId {
             Self::TellsMachine => write!(f, "TellsMachine (23)"),
             Self::TellsHandle => write!(f, "TellsHandle (24)"),
             Self::CopiesHandle => write!(f, "CopiesHandle (25)"),
+            Self::MakesPort => write!(f, "MakesPort (26)"),
+            Self::PutsPacket => write!(f, "PutsPacket (27)"),
+            Self::TakesPackets => write!(f, "TakesPackets (28)"),
         }
     }
 }
@@ -175,6 +188,9 @@ impl fmt::Display for NtServiceId {
             Self::TellsMachine => write!(f, "TellsMachine"),
             Self::TellsHandle => write!(f, "TellsHandle"),
             Self::CopiesHandle => write!(f, "CopiesHandle"),
+            Self::MakesPort => write!(f, "MakesPort"),
+            Self::PutsPacket => write!(f, "PutsPacket"),
+            Self::TakesPackets => write!(f, "TakesPackets"),
         }
     }
 }

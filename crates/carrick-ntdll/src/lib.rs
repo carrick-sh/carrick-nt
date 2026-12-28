@@ -161,6 +161,8 @@ services! {
     carrick_set_timer(_timer: NtHandle, _first: i64, _period: u32) = SetsTimer;
     /// `CancelWaitableTimer`.
     carrick_stop_timer(_timer: NtHandle) = StopsTimer;
+    /// `PostQueuedCompletionStatus`.
+    carrick_put_packet(_port: NtHandle, _bytes: u32, _key: u64, _overlapped: GuestVa) = PutsPacket;
     /// `Sleep`.
     carrick_sleep(_milliseconds: u32) = Sleeps;
 }

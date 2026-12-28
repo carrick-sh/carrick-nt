@@ -53,6 +53,13 @@ A program sees something else here than on real Windows, and it's meant to be so
 - **A program's threads can run on every CPU of the machine.** Nobody can change that yet, so `GetProcessAffinityMask` gives the same set twice.
 - **`SetProcessPriorityBoost` says yes and changes nothing.** Our kernel has no such boost.
 
+## Completion ports
+- **No file can be bound to a port.** Our files come later. Every packet is one that `PostQueuedCompletionStatus` has put in.
+- **The number of threads that a port lets run has no effect.** All that find a packet run. Nobody counts yet how many of a port's threads are running.
+- **Of several threads that wait, the one that has waited longest goes first.** Microsoft's page promises the one that came last, and Windows did so (`completion_port_threads.json`). The kernel under us has one queue for all waits, and it's in this order. Every packet reaches one thread all the same.
+- **A port has room for as many packets as the machine has memory.** Microsoft names no limit. If there is no more, the program hears of it.
+- **A port can't get a second handle.** It's closed with its handle, and whoever waits there hears of it. `DuplicateHandle` says that nobody has written it.
+
 ## Not asked yet
 We chose these, and real Windows may do something else.
 - A thread's stack is as long as the program's file says if `CreateThread` asks for less than 64 KiB. Windows does so for one byte, and for 64 KiB it doesn't (`thread_rules.json`). If the file says 0, a stack has 64 KiB.

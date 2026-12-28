@@ -5,9 +5,9 @@ use carrick::{How, Machine};
 use carrick_conformance_nt::{
     comparator::{ExecutionObservation, ReceiptComparator},
     programs::{
-        ECHO_CMDLINE_ENV, EXCEPTIONS, FAULTS, HANDLER_EDGES, HANDLER_RULES, HELLO_CONSOLE, Kept,
-        RETURNS, SMALL_ANSWERS, START_STATE, THREAD_RULES, TIMER_RULES, UNWINDING, WIDE_EXIT,
-        WRITE_EDGES, root,
+        COMPLETION_PORT, ECHO_CMDLINE_ENV, EXCEPTIONS, FAULTS, HANDLER_EDGES, HANDLER_RULES,
+        HELLO_CONSOLE, Kept, RETURNS, SMALL_ANSWERS, START_STATE, THREAD_RULES, TIMER_RULES,
+        UNWINDING, WIDE_EXIT, WRITE_EDGES, root,
     },
     receipt::OracleReceipt,
 };
@@ -252,4 +252,9 @@ fn timers_come_as_on_windows() {
 #[test]
 fn small_questions_have_the_answers_of_windows() {
     as_recorded(&SMALL_ANSWERS, How::Exited)
+}
+/// Packets, their order, a time limit, and what each mistake is called.
+#[test]
+fn a_completion_port_has_the_rules_of_windows() {
+    as_recorded(&COMPLETION_PORT, How::Exited)
 }

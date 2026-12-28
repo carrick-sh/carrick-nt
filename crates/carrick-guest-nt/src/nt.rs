@@ -4,6 +4,7 @@ use crate::{
     handlers::Handlers,
     load,
     objects::{Handles, Object, Room},
+    port::{self, Port},
     regs::NtRegs,
     threads::{ItsMemory, Numbers, ThreadNr},
     timers::{There, Timer},
@@ -26,6 +27,7 @@ pub struct Nt<S: Sys> {
     pub(crate) threads: Pool<NtThread<S>>,
     processes: Pool<NtProcess<S>>,
     pub(crate) waitables: Pool<Waitable<S>>,
+    pub(crate) ports: Pool<Port<S>>,
     pub(crate) numbers: Locked<Numbers<S>, ObjectL, S>,
     /// Each that runs is in a CPU's clock, and [`Personality::audit`] shows it there.
     pub(crate) timers: Pool<Timer<S>>,
@@ -37,6 +39,7 @@ impl<S: Sys> Nt<S> {
             threads: Pool::new::<S>(),
             processes: Pool::new::<S>(),
             waitables: Pool::new::<S>(),
+            ports: Pool::new::<S>(),
             numbers: Locked::new(Numbers::none()),
             timers: Pool::listed::<S, _>(at)?,
             timers_there: Locked::new(There::NONE),
@@ -128,7 +131,9 @@ impl<S: Sys> NtThread<S> {
         }
         match self.process.handles.with(at, |all, _| all.get(handle))? {
             Object::Waitable(its) => Ok(its),
-            Object::Input(_) | Object::Output(_) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
+            Object::Input(_) | Object::Output(_) | Object::Port(_) => {
+                Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH)
+            }
         }
     }
 }
@@ -183,8 +188,20 @@ impl<S: Sys> NtProcess<S> {
             // Real Windows Server 2025 returns `STATUS_ACCESS_DENIED` when writing to the input handle
             // (`write_edges.json`, `write_to_pipes.json`).
             Ok(Object::Input(_)) => Err(NtStatus::STATUS_ACCESS_DENIED),
-            Ok(Object::Waitable(_)) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
+            Ok(Object::Waitable(_) | Object::Port(_)) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
             Err(why) => Err(why),
+        }
+    }
+    pub(crate) fn port(
+        &self,
+        at: &mut At<'_, Top>,
+        handle: NtHandle,
+    ) -> Result<Ref<Port<S>>, NtStatus> {
+        match self.handles.with(at, |all, _| all.get(handle))? {
+            Object::Port(its) => Ok(its),
+            Object::Input(_) | Object::Output(_) | Object::Waitable(_) => {
+                Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH)
+            }
         }
     }
     /// From now on it's nobody's handle. What it was for may still have others.
@@ -211,7 +228,8 @@ impl<S: Sys> ProcessRole<S> for NtProcess<S> {
             core::mem::forget(its);
             return;
         }
-        for (nth, _) in its.apart().enumerate() {
+        for (nth, object) in its.apart().enumerate() {
+            port::let_go_at_the_end(last, object);
             if nth % IN_ONE_STRETCH == IN_ONE_STRETCH - 1 {
                 last.pauses()
             }

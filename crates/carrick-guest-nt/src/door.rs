@@ -2,6 +2,7 @@
 use crate::{
     about, exception, handlers,
     nt::NtThread,
+    port,
     regs::{Call, NtRegs},
     threads, timers, waits,
 };
@@ -69,6 +70,9 @@ where
         }
         Some(NtServiceId::TellsHandle) => about::tell_handle(cx, me, call),
         Some(NtServiceId::CopiesHandle) => about::copy_handle(cx, me, call),
+        Some(NtServiceId::MakesPort) => port::make(cx, me),
+        Some(NtServiceId::PutsPacket) => port::put(cx, me, call),
+        Some(NtServiceId::TakesPackets) => port::take(cx, me, call),
         None => Err(Early::Unwritten),
     };
     let status = match done {
@@ -114,8 +118,8 @@ fn close<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: Call) -> Result<(),
     if [NtHandle::CURRENT_PROCESS, NtHandle::CURRENT_THREAD].contains(&handle) {
         return Ok(());
     }
-    drop(me.process.takes_back(&mut cx.at, handle)?);
-    Ok(())
+    let object = me.process.takes_back(&mut cx.at, handle)?;
+    port::let_go(cx, object)
 }
 
 record! {

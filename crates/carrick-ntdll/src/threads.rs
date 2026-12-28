@@ -3,7 +3,8 @@
 //! The kernel makes a thread's memory and tells it all in registers. Here the thread fills its own block, before anything of the program's runs.
 use crate::asks;
 use carrick_nt_abi::{
-    GuestVa, NtHandle, NtServiceId, NtStatus, OurParameters, Peb, RtlUserProcessParameters, Teb,
+    GuestVa, NtHandle, NtServiceId, NtStatus, OurParameters, OverlappedEntry, Peb,
+    RtlUserProcessParameters, Teb,
 };
 use core::{
     arch::{asm, naked_asm},
@@ -221,6 +222,38 @@ unsafe extern "system" fn carrick_copy_handle(handle: NtHandle, to: *mut NtHandl
     if status == NtStatus::STATUS_SUCCESS {
         // SAFETY: as above.
         unsafe { to.write(NtHandle::from_raw(copy)) }
+    }
+    status
+}
+/// `CreateIoCompletionPort` without a file.
+#[no_mangle]
+unsafe extern "system" fn carrick_make_port(to: *mut NtHandle) -> NtStatus {
+    let (status, [handle, _]) = asks(NtServiceId::MakesPort, [0; 4]);
+    if status == NtStatus::STATUS_SUCCESS {
+        // SAFETY: as above.
+        unsafe { to.write(NtHandle::from_raw(handle)) }
+    }
+    status
+}
+/// `GetQueuedCompletionStatusEx`. If some have come, `to` says how many.
+#[no_mangle]
+unsafe extern "system" fn carrick_take_packets(
+    port: NtHandle,
+    entries: *mut OverlappedEntry,
+    room: u32,
+    milliseconds: u32,
+    to: *mut u32,
+) -> NtStatus {
+    let words = [
+        port.as_u64(),
+        entries as u64,
+        room.into(),
+        milliseconds.into(),
+    ];
+    let (status, [count, _]) = asks(NtServiceId::TakesPackets, words);
+    if status == NtStatus::STATUS_SUCCESS {
+        // SAFETY: as above.
+        unsafe { to.write(count as u32) }
     }
     status
 }
