@@ -2,9 +2,9 @@
 #![allow(dead_code, reason = "each file with tests uses some of it")]
 use carrick::{End, How, LaunchSpec, Machine, Output, Running, Stdio};
 use carrick_arch::{PAGE, Pages, Rights, UserVa, VaRange};
-use carrick_nt::NT;
+use carrick_nt::{Laid, Ready};
 use carrick_nt_abi::{NtServiceId, NtStatus};
-use carrick_nt_payload::{Image, Part, Region, Start};
+use carrick_nt_payload::{Region, Start};
 use carrick_wire::{Cursor, bytes_of};
 use std::io::{PipeReader, Read};
 
@@ -57,17 +57,17 @@ pub fn program_that_hears(
     data_pages: usize,
 ) -> LaunchSpec {
     let block = [0u64, 0, 0, 0, 0, 0, thread];
-    let part = |pages, bytes| Part {
+    let part = |pages, bytes| Laid {
         pages,
         rights: Some(WRITE),
         begins: Some(Region::Own),
         bytes,
     };
-    let of_the_thread = |pages, bytes| Part {
+    let of_the_thread = |pages, bytes| Laid {
         begins: Some(Region::Thread),
         ..part(pages, bytes)
     };
-    let may_run = |pages, bytes| Part {
+    let may_run = |pages, bytes| Laid {
         rights: Some(Rights {
             write: false,
             execute: true,
@@ -89,9 +89,7 @@ pub fn program_that_hears(
         thread: place(thread),
         exceptions: place(HEARS),
     };
-    let mut bytes = vec![0; Image::len(&parts).expect("a length")];
-    Image::write(start, &parts, &mut bytes).expect("an image");
-    LaunchSpec::new(NT, bytes)
+    Ready::of(start, &parts).expect("it can start").launch()
 }
 pub const THREAD: u64 = 0x4_0000;
 

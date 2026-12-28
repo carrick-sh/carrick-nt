@@ -298,7 +298,7 @@ fn nothing_is_lost_for_a_place_that_isnt_there() {
     alone(|| {
         let machine = machine(1);
         let what = Program::new(bad_places_file().to_vec());
-        let end = run(&machine, what.try_into().expect("it can start")).end;
+        let end = run(&machine, what.ready().expect("it can start").launch()).end;
         assert_eq!(end.how, How::Exited);
         assert_eq!(
             end.code, 0x2221_1212,

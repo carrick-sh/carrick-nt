@@ -12,7 +12,7 @@ mod common;
     reason = "it's a part of a program for Windows, which stands alone and has none of our crates"
 )]
 mod images;
-use carrick::{How, LaunchSpec};
+use carrick::How;
 use carrick_conformance_nt::{programs::root, receipt::OracleReceipt};
 use carrick_nt::{BadProgram, Program};
 use carrick_pe_loader::{PeLoader, StubExportProvider, VirtualAddress};
@@ -64,9 +64,9 @@ fn each_file_starts_or_is_refused_as_on_windows() {
         let machine = machine(1);
         for (question, name) in images::ALL {
             let image = image(question, Kind::Program);
-            let did = match LaunchSpec::try_from(Program::new(image.file().to_vec())) {
+            let did = match Program::new(image.file().to_vec()).ready() {
                 Ok(what) => {
-                    let end = run(&machine, what).end;
+                    let end = run(&machine, what.launch()).end;
                     match Seen::from_exit_code(end.code) {
                         Some(seen) => {
                             assert_eq!(end.how, How::Exited, "{name}");

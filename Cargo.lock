@@ -288,6 +288,7 @@ version = "0.1.0"
 dependencies = [
  "carrick-arch",
  "carrick-cpu-x86",
+ "carrick-files",
  "carrick-kernel",
  "carrick-ladder",
  "carrick-mem",

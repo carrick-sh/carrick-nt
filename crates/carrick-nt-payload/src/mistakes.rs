@@ -6,4 +6,8 @@ carrick_wire::mistakes! {
     LeftOverPasses => ["carrick-nt-payload tests::any_cut_is_no_image" says "with a byte left over"];
     /// A part goes on with a region that has ended before it.
     ARegionHasHoles => ["carrick-nt-payload tests::a_region_goes_on_right_behind" says "a region goes on somewhere else"];
+    /// Some bytes of the file end behind every number.
+    AStretchHasNoEnd => ["carrick-nt-payload tests::a_part_that_makes_no_sense_is_refused" says "its bytes end behind every number"];
+    /// A list names bytes that its file doesn't have.
+    AStretchGoesOnBehindTheFile => ["carrick-nt-payload tests::a_file_has_all_bytes_or_not" says "the last byte isn't there"];
 }

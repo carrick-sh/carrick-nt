@@ -1,16 +1,15 @@
 //! Lays a program out in memory: its own file, our libraries, a stack, and the three blocks that they look for.
-use carrick::LaunchSpec;
+use crate::launch::{Halves, Laid, Ready};
 use carrick_arch::{PAGE, Pages, Rights, UserVa, VaRange};
-use carrick_guest_nt::NT;
 use carrick_nt_abi::{GuestVa, LoadedImage, NtHandle, Rva, ThreadSlots};
-use carrick_nt_payload::{Image, Part, Region, Start};
+use carrick_nt_payload::{Region, Start};
 use carrick_pe_loader::{
     ExportError, ExportProvider, ExportTarget, ImportError, ImportSymbolRef, MappingError,
     MappingPlan, PageProtection, PeError, PeExportProvider, PeHeaders, PeLoader,
     ProcessMemoryConfig, ProcessMemoryImage, VirtualAddress, parse_export_directory,
 };
 use carrick_wire::wrong;
-use std::{error::Error, fmt};
+use std::{error::Error, fmt, io};
 
 /// Our own. `cargo xtask programs` makes them from their sources.
 const NTDLL: &[u8] = include_bytes!("../../../programs/ntdll.dll");
@@ -72,6 +71,10 @@ impl Program {
             environment: Vec::new(),
         }
     }
+    /// Lays it out, once for all of its launches. Another command line or environment makes another program.
+    pub fn ready(&self) -> Result<Ready, BadProgram> {
+        laid_out(self)?.ready()
+    }
 }
 /// Why a program can't start.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -97,6 +100,8 @@ pub enum BadProgram {
     ThreadLocal,
     /// It has delay-loaded imports, which are not supported yet.
     DelayImports,
+    /// The program is copied to a file without a name, where `TMPDIR` says, and that went wrong.
+    NoRoom(io::ErrorKind),
 }
 impl From<PeError> for BadProgram {
     fn from(why: PeError) -> Self {
@@ -135,25 +140,18 @@ impl fmt::Display for BadProgram {
             BadProgram::DelayImports => {
                 f.write_str("it has delay-loaded imports, which are not supported")
             }
+            BadProgram::NoRoom(why) => write!(f, "there is no file for its bytes: {why}"),
         }
     }
 }
 impl Error for BadProgram {}
-
-impl TryFrom<Program> for LaunchSpec {
-    type Error = BadProgram;
-    /// Nobody hears what it says, unless you say so.
-    fn try_from(program: Program) -> Result<LaunchSpec, BadProgram> {
-        Ok(LaunchSpec::new(NT, payload(&program)?))
-    }
-}
 
 /// A part of the program, as it lies in memory.
 struct Piece {
     at: u64,
     pages: Pages,
     rights: Option<Rights>,
-    /// As in [`Part`].
+    /// As in [`Laid`].
     begins: Option<Region>,
     bytes: Vec<u8>,
 }
@@ -169,7 +167,7 @@ fn pages_for(len: usize) -> Pages {
     Pages(len.div_ceil(PAGE))
 }
 
-fn payload(program: &Program) -> Result<Vec<u8>, BadProgram> {
+fn laid_out(program: &Program) -> Result<Halves, BadProgram> {
     let Program {
         file,
         path,
@@ -311,7 +309,7 @@ fn loaded(file: &[u8], plan: &MappingPlan<'_>) -> Result<LoadedImage, BadProgram
         _gap: 0,
     })
 }
-fn write(start: Start, mut all: Vec<Piece>) -> Result<Vec<u8>, BadProgram> {
+fn write(start: Start, mut all: Vec<Piece>) -> Result<Halves, BadProgram> {
     all.sort_by_key(|piece| piece.at);
     let parts = all.iter().map(|piece| {
         // What is behind it is zero anyway.
@@ -323,7 +321,7 @@ fn write(start: Start, mut all: Vec<Piece>) -> Result<Vec<u8>, BadProgram> {
                 ..its
             })
         }
-        Some(Part {
+        Some(Laid {
             pages: VaRange {
                 start: UserVa::new(piece.at)?,
                 pages: piece.pages,
@@ -334,11 +332,7 @@ fn write(start: Start, mut all: Vec<Piece>) -> Result<Vec<u8>, BadProgram> {
         })
     });
     let parts: Option<Vec<_>> = parts.collect();
-    let parts = parts.ok_or(BadProgram::Place)?;
-    let mut bytes = vec![0; Image::len(&parts).ok_or(BadProgram::Place)?];
-    // It says no if two of them have the same page, or if one is where no program can be.
-    Image::write(start, &parts, &mut bytes).ok_or(BadProgram::Place)?;
-    Ok(bytes)
+    Halves::of(start, &parts.ok_or(BadProgram::Place)?)
 }
 
 /// What a file can find by its name when it's laid out.
@@ -399,7 +393,6 @@ fn lay_out<'f>(
     if !plan.delay_imports.is_empty() && !wrong!(DelayImportsAreIgnored) {
         return Err(BadProgram::DelayImports);
     }
-    // More than a payload can hold isn't worth to ask for memory.
     let len = usize::try_from(plan.total_virtual_size).ok();
     let len = len.filter(|len| *len <= LARGEST).ok_or(BadProgram::Place)?;
     let mut whole = vec![0; len];
@@ -442,7 +435,7 @@ fn lay_out<'f>(
     }
     Ok(plan)
 }
-/// Longer than the longest payload, and not so long that anybody would notice.
+/// Its heads may say any length, and here all of it lies in our own memory for a while. No program has asked for more yet.
 const LARGEST: usize = 64 << 20;
 fn rights(protection: PageProtection) -> Option<Rights> {
     match protection {

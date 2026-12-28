@@ -632,7 +632,7 @@ fn a_search_may_come_to_a_page_that_isnt_there() {
         let file =
             a_program_of_one_function(&HELLO_CONSOLE, has_a_frame_nowhere(), &ITS_UNWIND_DATA);
         let machine = machine(1);
-        let what = Program::new(file).try_into().expect("it can start");
+        let what = Program::new(file).ready().expect("it can start").launch();
         let end = run(&machine, what).end;
         let how = How::Faulted;
         let code = NtStatus::STATUS_ILLEGAL_INSTRUCTION.as_u32();
@@ -724,7 +724,7 @@ fn a_program_that_steps_finds_its_frames_handler() {
         unwind.extend(bytes_of(&handler));
         let file = a_program_of_one_function(&EXCEPTIONS, &code, &unwind);
         let machine = machine(1);
-        let what = Program::new(file).try_into().expect("it can start");
+        let what = Program::new(file).ready().expect("it can start").launch();
         let end = run(&machine, what).end;
         let how = How::Exited;
         assert_eq!(end, End { how, code: 77 }, "nobody asks its frame");

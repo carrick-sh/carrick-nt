@@ -20,6 +20,8 @@ A program sees something else here than on real Windows, and it's meant to be so
 
 ## Threads
 - **All of a stack is there from the first step.** Each of its pages comes with the first touch, so it costs no more memory than on Windows. `VirtualQuery` says so too: the lowest page of a stack is committed, and on Windows it's only reserved until the stack needs it (`memory_pages.json`). A program's file also says how much of the stack Windows should have ready (`SizeOfStackCommit`), and that has no effect here.
+- **A program may have 64 MiB in memory at most**, its file and all that it keeps free for itself. A longer one is refused before it starts. No program has asked for more yet.
+- **All programs that a machine has ever run have room for 16 GiB together.** Each takes as much as its file and our libraries are long, and 2 MiB at least. However often the same one is started, it counts once. With another command line or environment it counts as another one. The kernel under us gives nothing back before the machine stops, so after about 8,000 different short ones no new one starts.
 - **The first thread's stack may have 128 MiB at most.** A program whose file asks for more is refused before it starts. There has to be room for it before the next thing in memory.
 - **The first thread's stack and block stay until the process ends**, even if that thread has gone before.
 - **A program ends as soon as its last thread has.** Windows takes up to two and a half minutes for that (`returns.json`), and maybe waits for threads of its own. The program's exit code is 0 for both of us, whatever the last thread ended with (`thread_rules-alone.json`, `thread_rules-last.json`). Microsoft's page says that it's that thread's code.
@@ -89,6 +91,8 @@ We chose these, and real Windows may do something else.
 - `VirtualAlloc` for 0 bytes is refused, wherever they are. Windows was asked with a null address only (`memory_pages.json`).
 - `MEM_COMMIT` for a page of a thread's stack or of a file is refused with error 487.
 - If the place for the old protection lies in the pages that `VirtualProtect` changes, and the program can't write there any more, the call fails with error 998. The pages have changed all the same.
+- A program can give back the block of its process and its parameters. Our libraries read both, so its next call can fail then.
+- `VirtualProtect` can open the pages below a stack that nobody may touch. A thread that needs more than its stack finds memory there then.
 - Only the buffer of `WriteFile` uses up a guard page without a word. If an answer has to go to a guard page, the call fails, and the guard stays.
 - Without memory for the kernel's own list, `VirtualAlloc` may have committed some of the pages when it says no.
 - If an instruction fails because another thread has just changed a page, and the page allows it by the time that the kernel looks, the program goes on and hears nothing.
