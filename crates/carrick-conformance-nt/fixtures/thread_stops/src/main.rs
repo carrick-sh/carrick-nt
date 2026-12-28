@@ -503,12 +503,29 @@ unsafe fn sets() {
     }
 }
 
-/// Where a thread is lies elsewhere in each run, so this says only which value it is.
-fn what_it_is(its: u64, before: u64, set: u64) -> &'static str {
-    match (its == before, its == set) {
-        (true, _) => "as before",
-        (false, true) => "as set",
-        (false, false) => "is something else",
+/// Where a thread is lies elsewhere in each run, so this says only which value it is. If it's
+/// another one, it says what doesn't depend on the run: its ends, and whether the rest is as it was set.
+struct Now {
+    its: u64,
+    before: u64,
+    set: u64,
+}
+impl core::fmt::Display for Now {
+    fn fmt(&self, to: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        let &Now { its, before, set } = self;
+        if its == before {
+            to.write_str("as before")
+        } else if its == set {
+            to.write_str("as set")
+        } else {
+            write!(
+                to,
+                "neither: upper 16 bits {:#x}, lowest 12 {:#x}, lower 48 as set: {}",
+                its >> 48,
+                its & 0xfff,
+                (its ^ set) << 16 == 0
+            )
+        }
     }
 }
 
@@ -535,8 +552,16 @@ unsafe fn odd_values() {
             its.SegCs,
             its.SegSs,
             its.EFlags,
-            what_it_is(its.Rip, good.Rip, set.0),
-            what_it_is(its.Rsp, good.Rsp, set.1)
+            Now {
+                its: its.Rip,
+                before: good.Rip,
+                set: set.0
+            },
+            Now {
+                its: its.Rsp,
+                before: good.Rsp,
+                set: set.1
+            }
         );
         SetThreadContext(thread, good);
     };
@@ -549,7 +574,17 @@ unsafe fn odd_values() {
     asks("rip in the kernel's half", |its| {
         its.Rip = 0xffff_8000_0000_0000
     });
+    // The CPU wants bits 48 to 63 to be like bit 47. These aren't, with a bit 47 of each kind.
+    asks("rip 0x800000000000", |its| its.Rip = 1 << 47);
+    asks("rip 0x7fffffffffffffff", |its| its.Rip = u64::MAX >> 1);
+    asks("rip 0xabcd123456789abc", |its| {
+        its.Rip = 0xabcd_1234_5678_9abc
+    });
+    asks("rip 0x1234876543210fed", |its| {
+        its.Rip = 0x1234_8765_4321_0fed
+    });
     asks("rsp 1", |its| its.Rsp = 1);
+    asks("rsp that no address can be", |its| its.Rsp = 1 << 63);
 
     let its = get(thread, CONTEXT_CONTROL_AMD64);
     its.EFlags = 0xcd5;
