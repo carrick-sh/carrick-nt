@@ -1,4 +1,5 @@
 //! Files that go along with a program. It finds them on its drive `C:`, and can only read them.
+use crate::BadProgram;
 use carrick_arch::PAGE;
 use carrick_nt_payload::{DRIVE, PROGRAM};
 use carrick_nt_user::{is_a_name, large_name};
@@ -11,7 +12,7 @@ use std::{
     collections::{BTreeMap, VecDeque},
     error::Error,
     fmt,
-    io::{self, Seek, SeekFrom, Write},
+    io::{Seek, SeekFrom, Write},
 };
 
 /// A folder and all that is in it: what a program finds in `C:\`.
@@ -44,6 +45,8 @@ pub enum BadPath {
     Twice(String),
     /// Something should be in there, and it's a file.
     NoFolder(String),
+    /// More than 256 folders would be inside each other.
+    TooDeep,
 }
 impl fmt::Display for BadPath {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -51,10 +54,14 @@ impl fmt::Display for BadPath {
             BadPath::Name(name) => write!(f, "no file for Windows can be called {name:?}"),
             BadPath::Twice(name) => write!(f, "two files are called {name:?}, as Windows sees it"),
             BadPath::NoFolder(name) => write!(f, "{name:?} is a file, and no folder"),
+            BadPath::TooDeep => write!(f, "only {DEEPEST} folders can be inside each other"),
         }
     }
 }
 impl Error for BadPath {}
+/// So many folders can be inside each other. Whoever copies or drops them goes into each from the one above it, and a thread's stack has an end.
+/// A path as long as most programs can use has room for half as many.
+const DEEPEST: usize = 256;
 /// The names, and nothing of what is in the files.
 impl fmt::Debug for Folder {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -86,7 +93,12 @@ impl Folder {
     pub fn folder(&mut self, path: &str) -> Result<(), BadPath> {
         self.goes(path).map(drop)
     }
+    /// Only the outermost folder is ever asked.
     fn goes(&mut self, path: &str) -> Result<&mut Self, BadPath> {
+        let names = path.split(['/', '\\']);
+        if names.count() > DEEPEST && !wrong!(FoldersHaveNoDeepestOne) {
+            return Err(BadPath::TooDeep);
+        }
         let mut here = self;
         for name in path.split(['/', '\\']) {
             let new = || (name.into(), Entry::Folder(Folder::default()));
@@ -129,8 +141,8 @@ pub(crate) fn pack(
     program: &[u8],
     files: &Folder,
     into: &mut (impl Write + Seek),
-) -> io::Result<u64> {
-    let too_large = || io::Error::from(io::ErrorKind::FileTooLarge);
+) -> Result<u64, BadProgram> {
+    let too_large = || BadProgram::TooLarge;
     let mut nodes = Vec::new();
     let mut names = Vec::new();
     let mut text = Vec::new();
@@ -192,7 +204,7 @@ pub(crate) fn pack(
         text: text.len() as u64,
         data,
     };
-    let head = PackedHead::new(sizes).ok_or_else(too_large)?;
+    let head = head(sizes)?;
     let facts = |links| Facts {
         links,
         runnable: true,
@@ -226,6 +238,9 @@ pub(crate) fn pack(
         }
     }
     Ok(head.file_len())
+}
+fn head(sizes: Sizes) -> Result<PackedHead, BadProgram> {
+    PackedHead::new(sizes).ok_or(BadProgram::TooLarge)
 }
 #[cfg(test)]
 mod tests;

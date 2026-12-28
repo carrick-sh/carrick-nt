@@ -343,12 +343,20 @@ where
     Ok(())
 }
 /// Opens what has this path.
+///
+/// The program says how long the path is, and could say any number. Whoever reads a path never pauses for a long name, so there is a longest one.
 pub(crate) fn open<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) -> Result<(), Early>
 where
     <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
 {
+    /// "A maximum total path length of 32,767 characters" ("Maximum Path Length Limitation").
+    const LONGEST: usize = 32_767;
     let [path, units, how, _] = call.first;
-    let len = index_of(units).checked_mul(size_of::<u16>());
+    let units = index_of(units);
+    if units > LONGEST && !wrong!(APathHasNoEnd) {
+        return Err(NtStatus::STATUS_OBJECT_NAME_INVALID.into());
+    }
+    let len = units.checked_mul(size_of::<u16>());
     let nowhere = NtStatus::STATUS_ACCESS_VIOLATION;
     let path = len.and_then(|len| range(path, len)).ok_or(nowhere)?;
     let how = Opens::from_u32(low_half(how));

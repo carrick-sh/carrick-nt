@@ -89,7 +89,7 @@ pub(crate) struct Shared(Arc<File>);
 impl Shared {
     /// Bare: the bytes of a program and its libraries.
     pub(crate) fn of(bytes: &[u8], files: &Folder) -> Result<Shared, BadProgram> {
-        let image = packed(bytes, files).map_err(|why| BadProgram::NoRoom(why.kind()))?;
+        let image = packed(bytes, files)?;
         Ok(Shared(image.into()))
     }
     /// Bare: what [`list`] has made.
@@ -142,7 +142,7 @@ fn another(image: &File, more: &[u8]) -> File {
 }
 
 /// Bare: what is in the program's file.
-fn packed(bytes: &[u8], files: &Folder) -> io::Result<File> {
+fn packed(bytes: &[u8], files: &Folder) -> Result<File, BadProgram> {
     let mut file = nameless()?;
     let mut to = BufWriter::new(&mut file);
     let len = pack(bytes, files, &mut to)?;

@@ -39,3 +39,35 @@ fn a_name_is_one_for_windows() {
         );
     }
 }
+/// A program can't ask for a path that is so deep, and whoever drops or copies the folders goes into each from the one above it.
+#[test]
+fn a_folder_has_a_deepest_one() {
+    let names = |many| vec!["a"; many].join("/");
+    let mut files = Folder::default();
+    let deepest = names(256);
+    assert_eq!(files.folder(&deepest), Ok(()));
+    let added = files.file(&format!("{deepest}/b"), b"".as_slice());
+    assert_eq!(added, Ok(()));
+    for deeper in [257, 10_000] {
+        let mut files = Folder::default();
+        let end = files.folder(&names(deeper));
+        // Whoever finds this wrong has to end without dropping it.
+        let files = std::mem::ManuallyDrop::new(files);
+        assert_eq!(end, Err(BadPath::TooDeep), "{deeper} folders");
+        assert!(files.all.is_empty(), "some of them are there");
+    }
+}
+/// Nobody needs a file of 17 GiB for that.
+#[test]
+fn too_many_bytes_have_a_limit_with_a_number() {
+    let data = 17 << 30;
+    let end = head(Sizes {
+        data,
+        ..Sizes::default()
+    });
+    let end = end.expect_err("it has an end");
+    assert_eq!(
+        end.to_string(),
+        "a program and its files may have 16 GiB together"
+    );
+}

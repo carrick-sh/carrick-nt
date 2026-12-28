@@ -232,6 +232,8 @@ carrick_wire::mistakes! {
     AWrongBufferTakesBytes => ["carrick-nt a_wrong_read_moves_nothing" says "the first two"];
     /// A folder on the way isn't there, and the program hears that the file isn't.
     AnyMissingNameIsTheLast => ["carrick-nt a_path_goes_down_by_its_names" says "a folder on the way isn't there"];
+    /// A program says that its path has a million letters, and the kernel reads all of them without a pause.
+    APathHasNoEnd => ["carrick-nt a_path_has_a_longest_length" says "a path without an end"];
     /// A program that wants a file gets a folder.
     AFolderOpensAsAFile => ["carrick-nt a_path_goes_down_by_its_names" says "a folder, and nobody wants one"];
     /// The program ends, and its file hears of that while all other threads still run.

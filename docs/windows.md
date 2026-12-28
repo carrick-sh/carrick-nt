@@ -93,6 +93,12 @@ Whoever starts a program can give it files (`Program::with_files`). They lie on 
 - **No name is longer than 255 bytes in UTF-8.** Windows counts 255 units of UTF-16.
 - **All times of a file are the 1st of January 1970,** so that the same files always make the same image.
 - **A read with an `OVERLAPPED` is always done when it comes back,** also if the program has said that it needn't wait. Windows may do either.
+- **If a read's buffer goes away while the bytes come,** because another thread frees it, the program hears error 998. The bytes count as read all the same, and the next read begins behind them. A buffer that is wrong from the beginning takes nothing.
+- **A path may have 32,767 letters behind `C:\`.** `CreateFileW` says error 123 for a longer one, which only a path with `\\?\` can be. Nobody has asked Windows about it.
+- **A name that isn't there, with a backslash behind it** (`nobody\`), says error 3. Nobody has asked Windows about it.
+- **In a pattern only `*.*` is special.** `foo.*` doesn't find `foo`, and `*.` finds only a name with a point at its end, so none. Nobody has asked Windows about these two.
+- **A file called `nul` can be given along,** and a program reaches it only as `\\?\C:\nul`.
+- **At most 256 folders can be inside each other.** Whoever gives files along hears that before the program starts.
 - **If two threads ask for the same list of a folder with one handle at the same moment,** both can get the same names.
 - **Another folder makes another program for the machine.** So each counts for the 16 GiB that all programs of a machine have together.
 
