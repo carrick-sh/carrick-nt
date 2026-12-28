@@ -384,6 +384,17 @@ impl MappingPlan<'_> {
         self.regions.iter().find(|r| r.name == name)
     }
 
+    /// Whether each byte of a range lies in some part of the file that satisfies `is_right`. Between two parts there may be a gap.
+    pub fn is_all_in(&self, range: VirtualRange, is_right: impl Fn(&MappedRegion) -> bool) -> bool {
+        let mut at = range.start;
+        while at < range.end {
+            let there = self.find_region_for_va(at).filter(|its| is_right(its));
+            let Some(there) = there else { return false };
+            at = there.virtual_range.end
+        }
+        true
+    }
+
     /// Finds the mapped region enclosing the specified virtual address.
     pub fn find_region_for_va(&self, va: VirtualAddress) -> Option<&MappedRegion> {
         self.regions.iter().find(|r| r.virtual_range.contains(va))

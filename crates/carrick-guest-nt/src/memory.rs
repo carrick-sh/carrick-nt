@@ -327,7 +327,7 @@ fn down_to_a_multiple(of: u64, step: Pages) -> Option<u64> {
 /// Every page that has one of these bytes. `None` if there is none, or if no program can have it.
 ///
 /// Bare: as the program has said it.
-fn pages_of(from: u64, bytes: u64) -> Option<VaRange> {
+pub(crate) fn pages_of(from: u64, bytes: u64) -> Option<VaRange> {
     const PAGE: u64 = Pages(1).bytes();
     let start = UserVa::new(down_to_a_multiple(from, Pages(1))?)?;
     let end = from
@@ -484,7 +484,7 @@ fn commit<S: Sys>(
     let (at, me) = (&mut cx.at, &cx.me);
     let done = cx.space.change(at, me, |all, at| {
         let (_, region) = regions.with(at, |its, _| its.with_all(pages))?;
-        // A stack's pages are there already, and may get another protection. A file's have theirs from the file.
+        // A stack's pages are there already, and may get another protection. Those below it aren't, and come. A file's have theirs from the file.
         if region.kind == Kind::File && !wrong!(AFilesPageIsOrdinary) {
             return Err(NtStatus::STATUS_ACCESS_DENIED.into());
         }
@@ -790,6 +790,28 @@ pub(crate) fn touched<S: Sys>(
         } else {
             Touched::Never
         })
+    })
+}
+
+/// The first of these pages where nothing may be written without more ado. It only looks at what is mapped. If there is a lot of that, others have a
+/// turn in between.
+pub(crate) fn first_without_room<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    pages: VaRange,
+) -> Result<Option<UserVa>, MapError> {
+    let (at, me) = (&mut cx.at, &cx.me);
+    cx.space.change(at, me, |all, at| {
+        let mut next = pages.start.get();
+        all.each_in(at, me, pages, |_, _, part| {
+            let may = part.shows != Shows::Nothing && part.rights.is_some_and(|its| its.write);
+            let follows = part.range.start.get() == next || wrong!(AGapHasRoom);
+            if !may || !follows {
+                return Ok(ControlFlow::Break(()));
+            }
+            next = part.range.end();
+            Ok(ControlFlow::Continue(()))
+        })?;
+        Ok((next < pages.end()).then(|| UserVa::new(next)).flatten())
     })
 }
 

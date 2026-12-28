@@ -35,7 +35,7 @@ impl Shared for Loads {
         let part = image.parts().next().expect("a part");
         memory::put(cx, &self.0, (part.pages, WRITE), Some(Kind::Own)).expect("there is room");
         cx.process().end(&mut cx.at, Kill::Asked);
-        let end = copy(cx, &file, part.bytes, part.pages.start);
+        let end = fill(cx, &file, (&image, &part));
         assert_eq!(
             end,
             Err(StartError::Killed),
@@ -47,6 +47,10 @@ impl Shared for Loads {
 }
 /// One process with a program of `len` bytes, and a file with `file`.
 fn loads(len: u64, file: u64) -> Option<StartError> {
+    loads_a_part(len, file, Lie::InTheFile)
+}
+/// Its only part has `len` bytes, and they lie there.
+fn loads_a_part(len: u64, file: u64, lie: Lie) -> Option<StartError> {
     let at = UserVa::new(0x5000_0000).expect("a place");
     let start = Start {
         pc: at,
@@ -58,7 +62,7 @@ fn loads(len: u64, file: u64) -> Option<StartError> {
     let part = Part {
         pages: VaRange {
             start: at,
-            pages: Pages(index(len) / PAGE),
+            pages: Pages((index(len) / PAGE).max(1)),
         },
         rights: Some(Rights {
             write: true,
@@ -66,10 +70,14 @@ fn loads(len: u64, file: u64) -> Option<StartError> {
         }),
         begins: Some(Region::Own),
         bytes: Stretch::new(0, len).expect("a place in a file"),
-        lie: Lie::InTheFile,
+        lie,
     };
-    let mut list = vec![0; Image::len(&[part], &[]).expect("a length")];
-    Image::write(start, &[part], &[], &mut list).expect("a list");
+    let own = match lie {
+        Lie::InTheFile => vec![],
+        Lie::InTheLaunch => vec![7; index(len)],
+    };
+    let mut list = vec![0; Image::len(&[part], &own).expect("a length")];
+    Image::write(start, &[part], &own, &mut list).expect("a list");
     let image = image_of(vec![runs(PROGRAM, vec![7; index(file)])]);
     let mut all = Processes::of::<Loads>(1);
     let end = all.start_with(image.file(), &list);
@@ -88,6 +96,20 @@ fn a_short_part_is_a_step_too() {
     alone("load::tests::a_short_part_is_a_step_too", || {
         let short = PAGE as u64;
         assert_eq!(loads(short, short), Some(StartError::Killed))
+    })
+}
+/// There can be many of these too: each hole between two sections is one.
+#[test]
+fn an_empty_part_is_a_step_too() {
+    alone("load::tests::an_empty_part_is_a_step_too", || {
+        assert_eq!(loads(0, 1), Some(StartError::Killed))
+    })
+}
+#[test]
+fn a_launchs_own_bytes_are_steps_too() {
+    alone("load::tests::a_launchs_own_bytes_are_steps_too", || {
+        let its = loads_a_part(LEN, 1, Lie::InTheLaunch);
+        assert_eq!(its, Some(StartError::Killed))
     })
 }
 #[test]

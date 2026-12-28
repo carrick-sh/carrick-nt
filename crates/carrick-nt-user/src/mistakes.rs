@@ -94,8 +94,12 @@ carrick_wire::mistakes! {
     AResultHasNoWords => ["carrick-nt-user an_error_has_words_of_ours" says "as an HRESULT"];
     /// A thread's own data has an odd length, and what lies behind it is written over its end.
     TheWordsLieInTheData => ["carrick-nt-user a_threads_data_fits_above_its_stack" says "over the data's end"];
+    /// A thread that ends the program ends itself in the middle of that. The program stays, and so do all who wait for its end.
+    TheLastOneLeaves => ["carrick-nt-user one_thread_ends_the_program" says "it leaves, and the others wait for good"];
     /// Two threads end the program at the same time, and both call the functions that hear of it.
     TwoEndTheProgram => ["carrick-nt-user one_thread_ends_the_program" says "another thread is doing it"];
     /// The CPU can compute with longer registers, and a program uses them although nobody keeps them for it.
     NobodyKeepsThem => ["carrick-nt-user a_register_counts_if_somebody_keeps_it" says "the kernel doesn't keep it"];
+    /// Microsoft's page says that a feature is there on every x86-64 CPU, and a program hears no.
+    OnlyOldFeaturesCount => ["carrick-nt-user each_feature_has_its_bit" says "9 is always there"];
 }

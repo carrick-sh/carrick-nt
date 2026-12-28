@@ -32,19 +32,19 @@ impl Win32Error {
     pub const NOT_SUPPORTED: Self = Self(50);
     /// ERROR_INVALID_PARAMETER (87).
     pub const INVALID_PARAMETER: Self = Self(87);
-    /// ERROR_BROKEN_PIPE (109): "The pipe has been ended."
+    /// ERROR_BROKEN_PIPE (109): nobody writes into the pipe any more, and all of it has been read.
     pub const BROKEN_PIPE: Self = Self(109);
     /// ERROR_SIGNAL_REFUSED (156): what a thread says that is suspended too often.
     pub const SIGNAL_REFUSED: Self = Self(156);
-    /// ERROR_NO_DATA (232): "The pipe is being closed."
+    /// ERROR_NO_DATA (232): nobody reads the pipe any more.
     pub const NO_DATA: Self = Self(232);
     /// ERROR_INSUFFICIENT_BUFFER (122): a program gets the beginning of a text.
     pub const INSUFFICIENT_BUFFER: Self = Self(122);
     /// ERROR_INVALID_NAME (123): no file can be called so.
     pub const INVALID_NAME: Self = Self(123);
-    /// ERROR_MOD_NOT_FOUND (126): "The specified module could not be found."
+    /// ERROR_MOD_NOT_FOUND (126): there is no library of this name, or none begins there.
     pub const MOD_NOT_FOUND: Self = Self(126);
-    /// ERROR_PROC_NOT_FOUND (127): "The specified procedure could not be found."
+    /// ERROR_PROC_NOT_FOUND (127): the library has no function of this name.
     pub const PROC_NOT_FOUND: Self = Self(127);
     /// ERROR_INVALID_ORDINAL (182): a function by a number that none has.
     pub const INVALID_ORDINAL: Self = Self(182);
@@ -52,11 +52,11 @@ impl Win32Error {
     pub const WAIT_TIMEOUT: Self = Self(258);
     /// ERROR_MR_MID_NOT_FOUND (317): there are no words for an error with this number.
     pub const MR_MID_NOT_FOUND: Self = Self(317);
-    /// ERROR_INVALID_ADDRESS (487): "Attempt to access invalid address."
+    /// ERROR_INVALID_ADDRESS (487): the program has nothing there that the call could work with.
     pub const INVALID_ADDRESS: Self = Self(487);
     /// ERROR_ABANDONED_WAIT_0 (735).
     pub const ABANDONED_WAIT_0: Self = Self(735);
-    /// ERROR_NOACCESS (998): "Invalid access to memory location."
+    /// ERROR_NOACCESS (998): the kernel may not read or write there.
     pub const NOACCESS: Self = Self(998);
     /// ERROR_NO_SYSTEM_RESOURCES (1450).
     pub const NO_SYSTEM_RESOURCES: Self = Self(1450);

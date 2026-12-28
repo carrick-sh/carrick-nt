@@ -8,7 +8,7 @@ use carrick_nt_user::room;
 use carrick_pe_loader::{
     ExportError, ExportProvider, ExportTarget, ImportError, ImportSymbolRef, MappingError,
     MappingPlan, PageProtection, PeError, PeExportProvider, PeHeaders, PeLoader,
-    ProcessMemoryConfig, ProcessMemoryImage, VirtualAddress, parse_export_directory,
+    ProcessMemoryConfig, ProcessMemoryImage, VirtualAddress, VirtualRange, parse_export_directory,
 };
 use carrick_wire::wrong;
 use std::{error::Error, fmt, io};
@@ -75,8 +75,8 @@ impl Program {
 }
 /// What a program is told as it starts.
 ///
-/// All of it has to go into one launch, and that may have 1 MiB. The machine refuses a longer one with [`carrick::Error::TooBig`].
-#[derive(Clone, Debug)]
+/// All of it has to go into one launch, and that may have 1 MiB. [`Program::launch`] refuses a longer one with [`BadProgram::TooLong`].
+#[derive(Clone)]
 pub struct Parameters {
     /// Where the program thinks that its file is, as Windows writes a path. Nobody looks there.
     pub path: String,
@@ -93,6 +93,17 @@ impl Default for Parameters {
             command_line: String::new(),
             environment: Vec::new(),
         }
+    }
+}
+/// The names in the environment, and how long the command line is.
+impl fmt::Debug for Parameters {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let names: Vec<_> = self.environment.iter().map(|(name, _)| name).collect();
+        f.debug_struct("Parameters")
+            .field("path", &self.path)
+            .field("command_line_bytes", &self.command_line.len())
+            .field("environment_names", &names)
+            .finish()
     }
 }
 /// Why a program can't start.
@@ -115,6 +126,11 @@ pub enum BadProgram {
     Path,
     /// A name or a value has a zero in it, or a name is empty or has a `=` in it.
     Environment,
+    /// All that it's told is longer than a launch may be, together with the list of its parts.
+    TooLong {
+        /// In bytes.
+        most: usize,
+    },
     /// The data that each of its threads should have (`.tls`) isn't in its file.
     ThreadLocal,
     /// It has delay-loaded imports, which are not supported yet.
@@ -153,6 +169,12 @@ impl fmt::Display for BadProgram {
             BadProgram::CommandLine => f.write_str("its command line is too long, or has a zero"),
             BadProgram::Path => f.write_str("its own path is empty or too long, or has a zero"),
             BadProgram::Environment => f.write_str("its environment has a name that can't be"),
+            BadProgram::TooLong { most } => {
+                write!(
+                    f,
+                    "a launch may have {most} bytes, and its environment and command line don't fit"
+                )
+            }
             BadProgram::ThreadLocal => {
                 f.write_str("its thread-local data (.tls) is not in its file")
             }
@@ -358,10 +380,13 @@ fn thread_data(plan: &MappingPlan<'_>) -> Result<ThreadData, BadProgram> {
     };
     let copied = its.raw_data_range;
     // Whoever has no first bytes can say anything of where they are.
-    let end = image_place(plan, copied.end);
-    let is_there = end.is_some_and(|end| end <= plan.total_virtual_size)
-        && image_place(plan, copied.start).is_some();
-    if !is_there && !copied.is_empty() && !wrong!(ItsDataMayLieAnywhere) {
+    let mut is_there = plan.is_all_in(copied, |its| its.protection.is_readable());
+    if wrong!(AGapHasItsData) {
+        let end = image_place(plan, copied.end);
+        is_there = end.is_some_and(|end| end <= plan.total_virtual_size)
+            && image_place(plan, copied.start).is_some()
+    }
+    if !is_there && !wrong!(ItsDataMayLieAnywhere) {
         return Err(BadProgram::ThreadLocal);
     }
     let len = copied.len().checked_add(its.size_of_zero_fill.into());
@@ -391,6 +416,12 @@ fn number_data(plan: &MappingPlan<'_>, whole: &mut [u8]) -> Result<(), BadProgra
     let at = image_place(plan, its.index_va).and_then(|at| usize::try_from(at).ok());
     let place = at.and_then(|at| whole.get_mut(at..at.checked_add(size_of::<u32>())?));
     let place = place.ok_or(BadProgram::ThreadLocal)?;
+    let number = VirtualRange::from_start_size(its.index_va, size_of::<u32>() as u64);
+    // The heads are none of its sections. In a gap nobody could read it.
+    let is_there = number.is_ok_and(|its| plan.is_all_in(its, |part| part.name != "headers"));
+    if !is_there && !wrong!(TheHeadsHaveRoom) {
+        return Err(BadProgram::ThreadLocal);
+    }
     if !wrong!(TheFileSaysItsNumber) {
         place.fill(0)
     }

@@ -5,7 +5,6 @@ use crate::{
     fake::{Processes, S, Shared},
     memory::{self, Kept, Kind, Regions},
 };
-use carrick_arch::{Pages, VaRange};
 use carrick_ladder::alone::alone;
 use carrick_mem::NoMemory;
 use carrick_nt_abi::{PageKind, Protection};
@@ -25,6 +24,14 @@ impl Shared for Writes {
         let (start, pages) = (UserVa::new(PLACE).expect("a place"), Pages(1));
         let there = (VaRange { start, pages }, Protection::of(PageKind::Write));
         memory::put(cx, &self.0, there, Some(Kind::Own)).expect("there is room");
+        let mut frames = Vec::new();
+        while let Ok(frame) = <S as Sys>::memory().frames.take(&mut cx.at) {
+            frames.push(frame)
+        }
+        let room = has_room(cx, PLACE, 1);
+        assert!(room.is_ok(), "nothing has come, and it needs memory");
+        drop(frames);
+
         // Nobody has touched it, so it may be read, and there is nothing.
         let end = may_try_again(cx, start, Access::Read, TouchError::NoMemory);
         assert!(
@@ -42,7 +49,7 @@ impl Shared for Writes {
         while let Ok(frame) = <S as Sys>::memory().frames.take(&mut cx.at) {
             frames.push(frame)
         }
-        let end = probe(cx, PLACE, 1, Access::Read);
+        let end = probe(cx, PLACE, 1);
         assert!(matches!(end, Err(Early::Dying)), "the whole way");
         drop(frames);
         self.0.with(&mut cx.at, |all, _| *all = Regions::none());

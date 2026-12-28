@@ -100,7 +100,7 @@ impl<S: Sys> State for Control<S> {
 
 /// What the thread that is asked does with its registers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Wish {
+pub enum Wish {
     /// It says what is in them.
     Tell,
     /// It has these from now on.
@@ -497,7 +497,7 @@ where
     let [handle, context, ..] = call.first;
     let its = me.waitable(&mut cx.at, NtHandle::from_raw(handle))?;
     let its = its.stops()?;
-    let parts = <S::A as Arch>::Regs::parts(cx, context)?;
+    let parts = <S::A as Arch>::Regs::parts(cx, context, wish)?;
     let none = |_: NoMemory| NtStatus::STATUS_NO_MEMORY;
     let all = &me.process.kind.questions;
     let question =

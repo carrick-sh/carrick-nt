@@ -180,6 +180,10 @@ carrick_wire::mistakes! {
     ALongProgramIsDeaf => ["carrick-guest-nt load::tests::a_long_program_can_be_stopped" says "all of it came, and nobody wants it"];
     /// Others get a turn only between two steps of the same part, and a program may have many short ones.
     AShortPartIsNoStep => ["carrick-guest-nt load::tests::a_short_part_is_a_step_too" says "all of it came, and nobody wants it"];
+    /// The same for a part that has no bytes, such as a stack.
+    AnEmptyPartIsNoStep => ["carrick-guest-nt load::tests::an_empty_part_is_a_step_too" says "all of it came, and nobody wants it"];
+    /// The same for the bytes that come with the launch.
+    ItsOwnBytesAreNoStep => ["carrick-guest-nt load::tests::a_launchs_own_bytes_are_steps_too" says "all of it came, and nobody wants it"];
     /// The file ends before the program does. The rest is zeros, and it starts.
     ACutProgramStarts => ["carrick-nt a_program_without_all_of_its_bytes" says "a program that isn't all there"];
     /// That a file is too short is only noticed once its last bytes are missing, and by then most of the program has its pages.
@@ -187,19 +191,33 @@ carrick_wire::mistakes! {
     /// The machine stops at a file that can't be read, with all of its programs.
     ADamagedFileIsFatal => ["carrick-nt a_program_whose_file_is_damaged" says "it isn't the only one that ends"];
     /// `VirtualAlloc` lets every flag through.
-    AnyFlagWillDo => ["carrick-nt memory_has_the_rules_of_windows" says "memory_pages.exe isn't as on Windows"];
+    AnyFlagWillDo => ["carrick-nt a_flag_that_means_nothing" says "a flag that isn't let through"];
     /// A page of the program's file can be committed like others.
     AFilesPageIsOrdinary => ["carrick-nt memory_has_the_rules_of_windows" says "memory_pages.exe isn't as on Windows"];
     /// `VirtualProtect` says no because its answer has no place any more, and the pages have changed.
-    AnAnswerHasToArrive => ["carrick-nt memory_has_the_rules_of_windows" says "memory_pages.exe isn't as on Windows"];
+    AnAnswerHasToArrive => ["carrick-nt a_protection_may_take_its_own_answer_away" says "it has worked all the same"];
     /// An answer goes to a guard page, and nobody hears of the guard.
-    AnAnswerHitsNoGuard => ["carrick-nt memory_has_the_rules_of_windows" says "memory_pages.exe isn't as on Windows"];
+    AnAnswerHitsNoGuard => ["carrick-nt an_answer_uses_a_guard_up" says "VirtualQuery's answer"];
+    /// The same for a list of packets, or for what a read brings.
+    AnAnswersPagesHaveNoGuard => ["carrick-nt an_answer_uses_a_guard_up" says "a list of packets"];
+    /// The same for a thread's registers.
+    ARecordHasNoGuard => ["carrick-nt an_answer_uses_a_guard_up" says "a thread's registers"];
     /// A read takes its bytes before it looks at the place for them, and nobody gets those that had no place.
     AReadLooksAtNothing => ["carrick-nt a_wrong_read_takes_nothing" says "the buffer goes on where nothing is"];
+    /// A read touches each page of its buffer before it knows how many bytes come.
+    AReadTouchesItsWholeBuffer => [
+        "carrick-guest-nt door::tests::a_buffer_without_memory" says "nothing has come, and it needs memory",
+        "carrick-nt more_room_than_memory" says "three bytes need more memory than there is",
+    ];
+    /// Addresses where nothing is, between two parts of a buffer, count as room.
+    AGapHasRoom => ["carrick-nt a_buffer_with_a_hole" says "over a hole between two regions"];
     /// At the end of a pipe a read says that 0 bytes have come, and not that this is the end.
     TheEndIsEmpty => ["carrick-nt a_read_takes_what_is_there" says "the end"];
     /// A read of 0 bytes is done before anybody looks whether there are any, or whether more can come.
-    NoBytesNeedNoLook => ["carrick-nt a_read_takes_what_is_there" says "no bytes, at the end"];
+    NoBytesNeedNoLook => [
+        "carrick-nt a_read_takes_what_is_there" says "no bytes, at the end",
+        "carrick-nt a_stopped_read_goes_on_where_it_was" says "it never says that one waits",
+    ];
     /// `NtQueryInformationFile` writes what it knows, however little room there is.
     AModeNeedsNoRoom => ["carrick-nt what_a_program_hears_of_a_file" says "too little room"];
     /// A thread that is stopped in the middle of a read ends with it.

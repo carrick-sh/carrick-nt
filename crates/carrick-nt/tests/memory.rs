@@ -4,7 +4,7 @@
 mod common;
 #[macro_use]
 mod ours;
-use carrick::How;
+use carrick::{How, LaunchSpec, Stdin};
 use carrick_arch::PAGE;
 use carrick_nt_abi::{MemoryInformation, NtServiceId, NtStatus};
 use common::*;
@@ -291,6 +291,179 @@ fn a_write_from_a_guard_page() {
         assert_eq!(found.stdout, [0; 8]);
         let [before, after] = [0, 1].map(|nth| told(&found, nth)[4]);
         assert_eq!([before, after], [WRITE | GUARD, WRITE]);
+        nothing_is_left(machine);
+    })
+}
+/// Each page is a guard page as something goes there. The program hears of that, and finds an ordinary page the next time. Real Windows says so
+/// of the first and the third (`memory_pages.json`, `memory_rules.json`).
+#[test]
+fn an_answer_uses_a_guard_up() {
+    let port = 16;
+    let first = |nth| AT + nth * LEN;
+    let calls = [
+        ("VirtualQuery's answer", tell(CODE, first(0))),
+        (
+            "a list of packets",
+            asks(NtServiceId::TakesPackets, [port, first(1), 1, 0]),
+        ),
+        (
+            "what a read brings",
+            Asks {
+                number: NtServiceId::NtReadFile.as_u32().into(),
+                ..Asks::write(4, first(2), 8, BLOCKS)
+            },
+        ),
+        (
+            "a thread's registers",
+            asks(NtServiceId::TellsRegisters, [u64::MAX - 1, first(3)]),
+        ),
+    ];
+    alone(move || {
+        let machine = machine(1);
+        let mut all = vec![
+            asks(NtServiceId::MakesPort, []),
+            asks(NtServiceId::PutsPacket, [port, 1, 2, 3]),
+            allocate(AT, calls.len() as u64 * LEN, BOTH, WRITE | GUARD),
+        ];
+        let mut expected = vec![
+            (NtStatus::STATUS_SUCCESS, "a port"),
+            (NtStatus::STATUS_SUCCESS, "a packet"),
+            (NtStatus::STATUS_SUCCESS, "four guard pages"),
+        ];
+        for (what, call) in calls {
+            all.extend([call; 2]);
+            expected.extend([
+                (NtStatus::STATUS_GUARD_PAGE_VIOLATION, what),
+                (NtStatus::STATUS_SUCCESS, what),
+            ])
+        }
+        let what = LaunchSpec {
+            stdin: Stdin::Bytes(b"abcdefgh".to_vec()),
+            ..ours::calls(&all)
+        };
+        expect(&found(&all, run(&machine, what)), &expected);
+        nothing_is_left(machine);
+    })
+}
+/// `memory_pages.json` has each flag alone.
+#[test]
+fn a_flag_that_means_nothing() {
+    const WRONG: u64 = status(NtStatus::STATUS_INVALID_PARAMETER);
+    alone(|| {
+        let machine = machine(1);
+        let flags = [0x1, 0x20, 0x20_0000, 0x40, 0x4000_0000];
+        let all = flags.map(|flag| allocate(0, LEN, BOTH | flag, WRITE));
+        let found = found(&all, run(&machine, calls(&all)));
+        assert_eq!(
+            found.answers[..3],
+            [SUCCESS; 3],
+            "a flag that Windows doesn't mind"
+        );
+        assert_eq!(
+            found.answers[3..],
+            [WRONG; 2],
+            "a flag that isn't let through"
+        );
+        nothing_is_left(machine);
+    })
+}
+/// `memory_pages.json`.
+#[test]
+fn a_protection_may_take_its_own_answer_away() {
+    alone(|| {
+        let machine = machine(1);
+        let all = [
+            allocate(AT, LEN, BOTH, WRITE),
+            asks(NtServiceId::ProtectsMemory, [AT, LEN, READ, AT]),
+            tell(AT, answer(0)),
+        ];
+        let found = found(&all, run(&machine, calls(&all)));
+        assert_eq!(found.answers, [SUCCESS; 3], "it has worked all the same");
+        assert_eq!(told(&found, 0)[4], READ);
+        nothing_is_left(machine);
+    })
+}
+
+/// Of 1 GiB, only the pages that get bytes need memory. The machine has an eighth of that.
+#[test]
+fn more_room_than_memory() {
+    const LONG: u64 = 1 << 30;
+    let port = 16;
+    alone(move || {
+        let machine = machine(1);
+        let all = [
+            allocate(AT, LONG, BOTH, WRITE),
+            asks(NtServiceId::MakesPort, []),
+            asks(NtServiceId::PutsPacket, [port, 1, 2, 3]),
+            read(AT, LONG),
+            asks(NtServiceId::TakesPackets, [port, AT, LONG / 32, 0]),
+        ];
+        let what = LaunchSpec {
+            stdin: Stdin::Bytes(b"abc".to_vec()),
+            ..ours::calls(&all)
+        };
+        let output = run(&machine, what);
+        let how = output.end.how;
+        assert_eq!(
+            how,
+            How::Exited,
+            "three bytes need more memory than there is"
+        );
+        expect(
+            &found(&all, output),
+            &[
+                (NtStatus::STATUS_SUCCESS, "a long region"),
+                (NtStatus::STATUS_SUCCESS, "a port"),
+                (NtStatus::STATUS_SUCCESS, "a packet"),
+                (NtStatus::STATUS_SUCCESS, "a read of three bytes"),
+                (NtStatus::STATUS_SUCCESS, "a list of one packet"),
+            ],
+        );
+        nothing_is_left(machine);
+    })
+}
+fn read(to: u64, len: u64) -> Asks {
+    Asks {
+        number: NtServiceId::NtReadFile.as_u32().into(),
+        ..Asks::write(4, to, len, BLOCKS)
+    }
+}
+/// The first page and the last one are right. Three bytes would fit into the first one, and the last read has all of them.
+#[test]
+fn a_buffer_with_a_hole() {
+    const NO: NtStatus = NtStatus::STATUS_ACCESS_VIOLATION;
+    const YES: NtStatus = NtStatus::STATUS_SUCCESS;
+    let far = AT + 4 * STEP;
+    let cases = [
+        (allocate(AT, 3 * LEN, BOTH, WRITE), YES, "three pages"),
+        (allocate(far, LEN, BOTH, WRITE), YES, "one further on"),
+        (
+            read(AT, far + LEN - AT),
+            NO,
+            "over a hole between two regions",
+        ),
+        (
+            read(AT + 2 * LEN, far - AT),
+            NO,
+            "the same, from the last page on",
+        ),
+        (protect(AT + LEN, LEN, READ), YES, "one can only be read"),
+        (read(AT, 3 * LEN), NO, "a page that can only be read"),
+        (free(AT + LEN, LEN, DECOMMIT), YES, "one goes"),
+        (read(AT, 3 * LEN), NO, "a page that is only reserved"),
+        (allocate(AT + LEN, LEN, COMMIT, WRITE), YES, "it comes back"),
+        (read(AT + 1, 3 * LEN - 1), YES, "a right one"),
+    ];
+    alone(move || {
+        let machine = machine(1);
+        let all = cases.map(|(asks, ..)| asks);
+        let what = LaunchSpec {
+            stdin: Stdin::Bytes(b"abc".to_vec()),
+            ..ours::calls(&all)
+        };
+        let found = found(&all, run(&machine, what));
+        expect(&found, &cases.map(|(_, status, what)| (status, what)));
+        assert_eq!(found.block(BLOCKS)[1], 3, "a wrong read has taken some");
         nothing_is_left(machine);
     })
 }

@@ -67,7 +67,11 @@ A program sees something else here than on real Windows, and it's meant to be so
 ## A thread's own data (`.tls`)
 A program's file can say that each thread has some data of its own, and name functions that hear of a thread's beginning and end.
 - **The other threads still run when these functions hear that the program ends.** `ExitProcess` on Windows ends them first, says Microsoft's page. Our kernel has no call for that yet. If a second thread calls `ExitProcess` meanwhile, it waits until the program has ended, and the first one's code counts.
+- **A function that waits for another thread's end while the program ends may wait for good.** On Windows that thread has gone already. Here it goes on, and if it calls `ExitProcess` itself, it waits for the function.
+- **If such a function calls `ExitThread` while the program ends, the program ends at once,** with the code of `ExitProcess`. Nobody has asked Windows which code counts there.
+- **A stack and the data above it have 128 MiB together at most.** So a program that asks for a stack of just that length starts without such data, and is refused with it.
 - **The data lies above the thread's stack.** The stack is as long as the program wants it, and `GetCurrentThreadStackLimits` doesn't count the data. `VirtualQuery` shows both as one region.
+- **The bytes behind the data's first ones are always 0**, as many as the file asks for (`SizeOfZeroFill`). On Windows no program may rely on that: a new thread found zeros there in 15 runs and not in 5 of 20.
 
 ## Small things that a program asks
 - **`null` has no console.** `GetConsoleMode` says yes for it on Windows, and gives a mode (`small_answers.json`). That may be the console of whoever started the program. Here it's no handle.
@@ -83,7 +87,7 @@ A program's file can say that each thread has some data of its own, and name fun
 - **`SetProcessPriorityBoost` says yes and changes nothing.** Our kernel has no such boost.
 - **`SetThreadPriority` says yes and changes nothing.** All threads get their turns alike. The kernel under us has no priorities yet.
 - **Nobody makes a report about a program that fails.** A program finds with `WerGetFlags` what it has set with `WerSetFlags`, and that's all.
-- **`IsProcessorFeaturePresent` says what the CPU of the host can do.** The recordings ask only about features that every x86-64 CPU has, and about numbers that mean nothing.
+- **`IsProcessorFeaturePresent` says what our machine's CPU can do.** The machine shows each program the same CPU, with AVX2 and without AVX-512, `RDRAND`, `RDTSCP` and fast `REP MOVSB`, also if the host has them. The recordings ask only about features that every x86-64 CPU has, and about numbers that mean nothing.
 - **Our Windows is 10.0.26100**, because all of our recordings come from that one.
 
 ## Completion ports
@@ -112,11 +116,16 @@ We chose these, and real Windows may do something else.
 - `GetModuleHandleW` with the name of the program's own `.exe` file says that there is no such library. With null it gives the program's place.
 - `FreeLibrary` says that there is no such library for an address where none begins.
 - `LoadLibraryExW` takes any mixture of the flags that say where to look, also one that Microsoft's page doesn't allow.
+- `MEM_COMMIT` works also below a thread's stack, on the pages that nobody may touch. A thread that needs more than its stack finds memory there then. Windows was asked about a page that the stack uses.
 - `MEM_COMMIT` for a page of a program's file is refused with error 5. Windows was asked about a page of code only (`memory_pages.json`).
-- If the place for an answer of the kernel is a guard page, the guard is used up, and the error has the number of the alarm, `0x80000001`. Windows was asked about `VirtualProtect` and `VirtualQuery` (`memory_pages.json`). Here it's the same for the status block of `NtWriteFile`.
+- If the place for an answer of the kernel is a guard page, the guard is used up, and the error has the number of the alarm, `0x80000001`. Windows was asked about `VirtualProtect`, `VirtualQuery` (`memory_pages.json`) and what `ReadFile` brings (`memory_rules.json`). Here it's the same for the status block of a read or a write, for the list of `GetQueuedCompletionStatusEx` and for the record of `GetThreadContext`. If the kernel only reads something there, such as the list of handles for `WaitForMultipleObjects` or the record of `SetThreadContext`, the call fails with error 998, and the guard stays.
+- `GetThreadContext` wants a place for the whole record, also if it's asked for a part.
 - `WriteConsoleW` to a device says the same as to a pipe, error 1. Windows was asked about a pipe.
-- `IsProcessorFeaturePresent` says that there is no feature for the numbers on Microsoft's page that are about other CPUs.
+- `IsProcessorFeaturePresent` says no for the numbers on Microsoft's page that are about other CPUs. It also does for the two about running a virtual machine (20 and 21), because a program can't do that here. It says yes for `__fastfail` (23). `int 0x29` is there, but it looks like a bad address, as said above.
+- `FreeEnvironmentStringsW` gives back whatever memory begins at that address, also some that came from `VirtualAlloc`. If the copy has gone already, it says no with error 487.
+- If nobody can read the record that a program gives to `RaiseFailFastException`, that is an ordinary exception, and the program's handlers are asked.
 - `RaiseFailFastException` looks at no flag, and ends the program with the record's code. Windows was asked only with the one that says where the exception was (`more_answers-fail-fast.json`, `more_answers-fail-fast-record.json`).
+- If a thread takes away the memory of a read's or a write's status block while another one is in the middle of that call, the call fails with error 998. The bytes have gone all the same.
 - An input that nobody has given is a device from which nothing comes. `ReadFile` says yes for it, with 0 bytes.
 - If two things are wrong in one call of `NtQueryInformationFile`, it names the number of the property first, then the room for it, then the places, then the handle.
 - `FormatMessageW` says the same for every language but English as for German, where Windows has no words either (`pipes_and_words.json`).

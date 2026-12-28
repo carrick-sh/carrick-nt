@@ -33,7 +33,10 @@ fn a_register_counts_if_somebody_keeps_it() {
     const LONGER: [u32; 3] = [39, 40, 41];
     let all = CpuSays {
         one: [u32::MAX; 2],
-        seven: u32::MAX,
+        seven: [u32::MAX; 2],
+        seven_more: u32::MAX,
+        extended: [u32::MAX; 2],
+        mxcsr: u32::MAX,
         kept: 0b1110_0111,
     };
     let which = |says| LONGER.map(|feature| can(feature, says));
@@ -47,11 +50,67 @@ fn a_register_counts_if_somebody_keeps_it() {
         "the kernel doesn't keep it"
     );
     // The others don't need that, and none is there if the CPU says nothing.
-    for feature in [2, 3, 6, 8, 10, 13, 14, 17, 36, 37, 38] {
+    for feature in [
+        2, 3, 6, 7, 8, 10, 11, 12, 13, 14, 17, 22, 28, 32, 33, 35, 36, 37, 38, 42, 60, 61, 89,
+    ] {
         assert!(can(feature, none), "{feature}");
         assert!(!can(feature, CpuSays::default()), "{feature}");
     }
     assert!(!can(200, all) && !can(u32::MAX, all));
+}
+/// The rows of Microsoft's page that are about x86-64, and where the CPU's manual has each of them. The two without a place are there always.
+#[test]
+fn each_feature_has_its_bit() {
+    let with = |change: fn(&mut CpuSays, u32)| {
+        move |nth: u32| {
+            let mut says = CpuSays::default();
+            change(&mut says, 1 << nth);
+            says
+        }
+    };
+    let one = with(|says, bit| says.one[0] = bit);
+    let one_edx = with(|says, bit| says.one[1] = bit);
+    let seven = with(|says, bit| says.seven[0] = bit);
+    let seven_ecx = with(|says, bit| says.seven[1] = bit);
+    let extended = with(|says, bit| says.extended[0] = bit);
+    let extended_edx = with(|says, bit| says.extended[1] = bit);
+    let apx = CpuSays {
+        seven_more: 1 << 21,
+        kept: 1 << 19,
+        ..CpuSays::default()
+    };
+    let rows = [
+        (7, extended_edx(31)),
+        (11, with(|says, bit| says.mxcsr = bit)(6)),
+        (12, extended_edx(20)),
+        (22, seven(0)),
+        (28, one(30)),
+        (32, extended_edx(27)),
+        (33, seven_ecx(22)),
+        (35, extended(29)),
+        (42, seven(9)),
+        (60, seven(8)),
+        (61, seven_ecx(28)),
+        (89, seven_ecx(5)),
+        (90, apx),
+        (2, one_edx(8)),
+        (10, one_edx(26)),
+    ];
+    const ALWAYS: [u32; 2] = [9, 23];
+    for feature in ALWAYS {
+        assert!(
+            can(feature, CpuSays::default()),
+            "{feature} is always there"
+        )
+    }
+    for (feature, says) in rows {
+        let there: Vec<_> = (0..=100).filter(|nth| can(*nth, says)).collect();
+        let mut wanted = [&ALWAYS[..], &[feature]].concat();
+        wanted.sort();
+        assert_eq!(there, wanted, "the bit of {feature}");
+    }
+    let nobody_keeps = CpuSays { kept: 0, ..apx };
+    assert!(!can(90, nobody_keeps), "the kernel doesn't keep it");
 }
 /// `more_answers.json`.
 #[test]

@@ -8,7 +8,7 @@ use crate::{
     stops::{self, Over, Starts, Stops, Wish},
     threads, timers, waits,
 };
-use carrick_arch::{Access, Arch, PAGE, UserVa};
+use carrick_arch::{Access, Arch, PAGE, Pages, UserVa, VaRange};
 use carrick_kernel::{Cx, Kill, Stream, StreamEnd};
 use carrick_mem::{AccessError, MapError, Sys, TouchError, Transfer, UserRange};
 use carrick_nt_abi::{IoStatusBlock, NtHandle, NtServiceId, NtStatus};
@@ -216,7 +216,7 @@ where
         {
             return Err(NtStatus::STATUS_PIPE_CLOSING.into());
         }
-        probe(cx, buffer, len, Access::Read)?;
+        probe(cx, buffer, len)?;
     }
     // Without an output, nobody wants it, and all of it has gone.
     if let Some(out) = &out {
@@ -289,12 +289,8 @@ pub(crate) fn says_how<S: Sys>(cx: &mut Cx<'_, S>, to: UserRange, len: usize) ->
 ///
 /// Bare: an address and a count of bytes, as the program has written them.
 #[inline(never)]
-pub(crate) fn probe<S: Sys>(
-    cx: &mut Cx<'_, S>,
-    at: u64,
-    len: usize,
-    access: Access,
-) -> Result<(), Early> {
+pub(crate) fn probe<S: Sys>(cx: &mut Cx<'_, S>, at: u64, len: usize) -> Result<(), Early> {
+    let access = Access::Read;
     let nowhere = NtStatus::STATUS_ACCESS_VIOLATION;
     let last_byte = at
         .checked_add(len.saturating_sub(1) as u64)
@@ -304,8 +300,7 @@ pub(crate) fn probe<S: Sys>(
     let mut probed: usize = 0;
     loop {
         let va = UserVa::new(page).ok_or(nowhere)?;
-        let there = cx.space.resolve(&mut cx.at, &cx.me, va, access);
-        if let Err(why) = there {
+        if let Err(why) = cx.space.resolve(&mut cx.at, &cx.me, va, access) {
             may_try_again(cx, va, access, why)?;
             continue;
         }
@@ -319,6 +314,44 @@ pub(crate) fn probe<S: Sys>(
         }
         page = page.checked_add(PAGE as u64).ok_or(nowhere)?;
     }
+}
+
+/// Whether something can go into all of a buffer that isn't empty. How much will come, nobody knows yet, so no page is touched: only those that
+/// get bytes need memory.
+///
+/// A place where something goes has the same rule for guard pages as [`probe_writable`].
+///
+/// Bare: an address and a count of bytes, as the program has written them.
+#[inline(never)]
+pub(crate) fn has_room<S: Sys>(cx: &mut Cx<'_, S>, at: u64, len: usize) -> Result<(), Early> {
+    let nowhere = NtStatus::STATUS_ACCESS_VIOLATION;
+    range(at, len).ok_or(nowhere)?;
+    let bytes = u64::try_from(len).map_err(|_| nowhere)?;
+    let mut next = Some(memory::pages_of(at, bytes).ok_or(nowhere)?);
+    while let Some(pages) = next {
+        if wrong!(AReadTouchesItsWholeBuffer) {
+            has_place(cx, pages.start)?;
+            next = behind(pages, pages.start);
+            continue;
+        }
+        let odd = memory::first_without_room(cx, pages).map_err(not_changed)?;
+        let Some(odd) = odd else { return Ok(()) };
+        // It says why. If it's fine by now, another thread has changed it.
+        match has_place(cx, odd) {
+            Err(Early::Refused(NtStatus::STATUS_GUARD_PAGE_VIOLATION))
+                if wrong!(AnAnswersPagesHaveNoGuard) => {}
+            other => other?,
+        }
+        next = behind(pages, odd)
+    }
+    Ok(())
+}
+/// What is left of these pages behind that one.
+fn behind(pages: VaRange, page: UserVa) -> Option<VaRange> {
+    let start = UserVa::new(page.get().checked_add(PAGE as u64)?)?;
+    let left = pages.end().checked_sub(start.get())?;
+    let left = Pages(index(left.checked_div(PAGE as u64)?));
+    (left.0 > 0).then_some(VaRange { start, pages: left })
 }
 
 /// A guard page that is only read is used up, and nobody hears of it (`memory_rules.json`). Whatever else has gone wrong would go wrong again.

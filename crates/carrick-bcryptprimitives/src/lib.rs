@@ -10,7 +10,7 @@ use core::panic::PanicInfo;
 
 #[link(name = "ntdll", kind = "raw-dylib")]
 extern "system" {
-    fn carrick_exit_process(exit_status: u32) -> !;
+    fn carrick_ends_now(exit_status: u32) -> !;
     fn carrick_give_random(to: *mut [u64; 2]);
 }
 
@@ -48,6 +48,6 @@ pub unsafe extern "system" fn ProcessPrng(to: *mut u8, count: usize) -> i32 {
 
 #[panic_handler]
 fn panic(_info: &PanicInfo) -> ! {
-    // SAFETY: it only ends the program.
-    unsafe { carrick_exit_process(1) }
+    // SAFETY: it only ends the program, as with a panic in `ntdll`.
+    unsafe { carrick_ends_now(1) }
 }

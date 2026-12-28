@@ -103,15 +103,28 @@ fn put<S: Sys>(
         Region::Own | Region::Thread => Kind::Own,
     });
     memory::put(cx, regions, (part.pages, at_first), begins)?;
-    match image.brought(part) {
-        _ if part.bytes.is_empty() => {}
-        Some(bytes) => bring(cx, bytes, part.pages.start)?,
-        None => copy(cx, file, part.bytes, part.pages.start)?,
-    }
+    fill(cx, file, (image, part))?;
     if its != at_first {
         memory::becomes_ready(cx, part.pages, its)?
     }
     Ok(())
+}
+/// Others get a turn at least once, also if it has no bytes.
+fn fill<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    file: &Node<S>,
+    (image, part): (&Image<'_>, &Part),
+) -> Result<(), StartError> {
+    if part.bytes.is_empty() {
+        if wrong!(AnEmptyPartIsNoStep) {
+            return Ok(());
+        }
+        return cx.breathe().map_err(|_| StartError::Killed);
+    }
+    match image.brought(part) {
+        Some(bytes) => bring(cx, bytes, part.pages.start),
+        None => copy(cx, file, part.bytes, part.pages.start),
+    }
 }
 /// What only this launch has. Its place is free again as soon as the program has begun.
 ///
@@ -123,7 +136,9 @@ fn bring<S: Sys>(cx: &mut Cx<'_, S>, bytes: &[u8], to: UserVa) -> Result<(), Sta
         let mut into = Transfer::new(&cx.space, place);
         let done = into.put_bytes(&mut cx.at, &cx.me, some);
         done.map_err(not_there)?;
-        cx.breathe().map_err(|_| StartError::Killed)?;
+        if !wrong!(ItsOwnBytesAreNoStep) {
+            cx.breathe().map_err(|_| StartError::Killed)?
+        }
         to = behind
     }
     Ok(())

@@ -145,11 +145,12 @@ unsafe extern "system" fn terminate_process(
 /// Terminates the calling process and does not return.
 #[no_mangle]
 pub unsafe extern "system" fn carrick_exit_process(exit_status: u32) -> ! {
-    own_data::process_ends();
-    ends_now(exit_status)
+    own_data::process_ends(exit_status);
+    carrick_ends_now(exit_status)
 }
-/// Nobody hears of it.
-unsafe fn ends_now(exit_status: u32) -> ! {
+/// The process ends, and none of the program's functions hears of it.
+#[no_mangle]
+unsafe extern "system" fn carrick_ends_now(exit_status: u32) -> ! {
     let _ = terminate_process(NtHandle::CURRENT_PROCESS, NtStatus::from_raw(exit_status));
     loop {
         core::arch::asm!("pause", options(nomem, nostack));
@@ -259,6 +260,6 @@ services! {
 #[panic_handler]
 fn panic(_info: &PanicInfo) -> ! {
     unsafe {
-        ends_now(1);
+        carrick_ends_now(1);
     }
 }
