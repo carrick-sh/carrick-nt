@@ -5,6 +5,7 @@ members = [
     "crates/carrick-guest-nt",
     "crates/carrick-kernel-both",
     "crates/carrick-kernel32",
+    "crates/carrick-kernelbase",
     "crates/carrick-nt",
     "crates/carrick-nt-abi",
     "crates/carrick-nt-mistakes",

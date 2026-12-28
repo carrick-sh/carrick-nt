@@ -5,9 +5,9 @@ use crate::{
 };
 use carrick::LaunchSpec;
 use carrick_arch::{PAGE, Pages, Rights, UserVa, VaRange};
-use carrick_nt_abi::{GuestVa, LoadedImage, NtHandle, Rva, ThreadData, ThreadSlots};
+use carrick_nt_abi::{GuestVa, LoadedImage, NtHandle, OurParameters, Rva, ThreadData, ThreadSlots};
 use carrick_nt_payload::{Lie, Part, Region, Start};
-use carrick_nt_user::{REGION as HEAP_LEN, room};
+use carrick_nt_user::{BEHIND_THE_SETS, REGION as HEAP_LEN, is_a_set, room};
 use carrick_pe_loader::{
     ExportError, ExportProvider, ExportTarget, ImportError, ImportSymbolRef, MappedRegion,
     MappingError, MappingPlan, PageProtection, PeError, PeExportProvider, PeHeaders, PeLoader,
@@ -19,6 +19,7 @@ use std::{error::Error, fmt, io};
 /// Our own. `cargo xtask programs` makes them from their sources.
 const NTDLL: &[u8] = include_bytes!("../../../programs/ntdll.dll");
 const KERNEL32: &[u8] = include_bytes!("../../../programs/kernel32.dll");
+const KERNELBASE: &[u8] = include_bytes!("../../../programs/kernelbase.dll");
 const BCRYPTPRIMITIVES: &[u8] = include_bytes!("../../../programs/bcryptprimitives.dll");
 /// Where a program's first thread begins, in our `ntdll`. It calls the entry point, and ends itself if that returns. The process ends with its
 /// last thread.
@@ -39,6 +40,7 @@ const STACK_AT: u64 = 0x7ffc_3000_0000;
 const KERNEL32_AT: u64 = 0x7ffd_0000_0000;
 const NTDLL_AT: u64 = 0x7ffd_1000_0000;
 const BCRYPTPRIMITIVES_AT: u64 = 0x7ffd_2000_0000;
+const KERNELBASE_AT: u64 = 0x7ffd_3000_0000;
 /// Nobody may touch the first pages of the stack's place, so a program that needs more than its stack ends there. They are 64 KiB.
 const GUARD: Pages = Pages(16);
 /// The longest first stack: there has to be room for it before the next thing.
@@ -239,7 +241,7 @@ struct Layout {
     start: Start,
     parts: Vec<Part>,
     /// The program's own file, and our libraries.
-    images: [LoadedImage; 4],
+    images: [LoadedImage; OurParameters::IMAGES],
     stack: (VirtualAddress, VirtualAddress),
     thread_data: ThreadData,
 }
@@ -253,6 +255,8 @@ fn laid_out(file: &[u8]) -> Result<(Layout, Vec<u8>), BadProgram> {
     let [begins, hears] = libraries.add("ntdll.dll", NTDLL, ntdll.image_base)?;
     let kernel32 = lay_out(KERNEL32, Some(KERNEL32_AT), &libraries, &mut all)?;
     libraries.add("kernel32.dll", KERNEL32, kernel32.image_base)?;
+    let base = lay_out(KERNELBASE, Some(KERNELBASE_AT), &libraries, &mut all)?;
+    libraries.add(BEHIND_THE_SETS, KERNELBASE, base.image_base)?;
     let random = lay_out(
         BCRYPTPRIMITIVES,
         Some(BCRYPTPRIMITIVES_AT),
@@ -267,6 +271,7 @@ fn laid_out(file: &[u8]) -> Result<(Layout, Vec<u8>), BadProgram> {
         loaded(KERNEL32, &kernel32)?,
         loaded(NTDLL, &ntdll)?,
         loaded(BCRYPTPRIMITIVES, &random)?,
+        loaded(KERNELBASE, &base)?,
     ];
     let stack = stack_of(file)?;
     let stack_end = LOWEST.saturating_add(stack.bytes());
@@ -540,7 +545,17 @@ impl ExportProvider for &Libraries {
         dll: &str,
         symbol: ImportSymbolRef<'_>,
     ) -> Result<VirtualAddress, ImportError> {
-        let found = self.0.resolve(dll, symbol);
+        let name: Vec<_> = dll.encode_utf16().collect();
+        let is_a_set = is_a_set(&name) && !wrong!(NobodyKnowsTheSets);
+        let its = if is_a_set { BEHIND_THE_SETS } else { dll };
+        // A program that misses something hears the name that it has in its file.
+        let found = self.0.resolve(its, symbol).map_err(|why| match why {
+            ImportError::SymbolNotFound { symbol, .. } => ImportError::SymbolNotFound {
+                dll: dll.into(),
+                symbol,
+            },
+            why => why,
+        });
         if wrong!(AMissingImportPasses) {
             return found.or(Ok(VirtualAddress::new(NTDLL_AT)));
         }

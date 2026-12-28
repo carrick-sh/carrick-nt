@@ -345,6 +345,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "carrick-kernelbase"
+version = "0.1.0"
+dependencies = [
+ "carrick-nt-abi",
+ "carrick-nt-user",
+]
+
+[[package]]
 name = "carrick-kvm"
 version = "0.0.0"
 source = "git+https://github.com/carrick-sh/carrick?rev=91fdb2aa3d41acc45e7778b132220a8c77e5ca37#91fdb2aa3d41acc45e7778b132220a8c77e5ca37"

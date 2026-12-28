@@ -496,17 +496,14 @@ fn a_file_opens_as_on_windows() {
 }
 /// What a program with Rust's standard library asks beside all that: texts in UTF-8, the error for each status, and small things.
 ///
-/// Its questions about libraries that we don't have yet don't count.
+/// Its questions about the libraries of C, which we don't have yet, don't count, and neither does what our `kernelbase` lacks.
 #[test]
 fn a_rust_program_has_the_answers_of_windows() {
     let counts: Counts = |line| {
         let libraries = [
-            "kernelbase.dll:",
-            "api-ms-win-",
-            "ext-ms-win-",
+            "api-ms-win-crt-",
             "vcruntime140.dll:",
             "ucrtbase.dll:",
-            "WaitOnAddress:",
             "HeapAlloc:",
             "Sleep:",
         ];

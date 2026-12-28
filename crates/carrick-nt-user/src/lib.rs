@@ -6,6 +6,7 @@
 #![deny(clippy::todo)]
 #![deny(missing_docs)]
 
+mod address;
 mod dispatch;
 mod exact;
 mod heap;
@@ -25,6 +26,7 @@ mod unwind;
 mod words;
 
 // An image, and a place in it, as the reader of program files has them. The lists of handlers are in our kernel.
+pub use address::Width;
 pub use carrick_nt_abi::{End, Image, List, Rva, Turn};
 pub use dispatch::{
     Another, Asked, Exception, Lost, Program, Says, StackRange, Steps, Verdict, WHOLE_STACK,
@@ -36,7 +38,7 @@ pub use heap::{
     with_its_head,
 };
 pub use land::{Landing, Left, Way, land, leave_all};
-pub use library::{Library, fits, in_folder};
+pub use library::{BEHIND_THE_SETS, Library, fits, in_folder, is_a_set};
 pub use names::{fits_pattern, is_same_name, large_name};
 pub use opening::Opening;
 pub use own_data::{Reason, room, words_behind};

@@ -1,6 +1,6 @@
 //! Libraries and functions by their names. `library_names.exe` compares the same with real Windows.
 use carrick_nt_abi::exports::ExportDirectory;
-use carrick_nt_user::{Image, Library, Rva, fits, in_folder};
+use carrick_nt_user::{Image, Library, Rva, fits, in_folder, is_a_set};
 use carrick_wire::bytes_of;
 
 /// Where its list of functions lies, and how long that is.
@@ -83,6 +83,38 @@ fn a_library_has_two_names() {
     let none = Library::new(Image::in_memory(&all), Rva(0x1000), LEN);
     assert!(!none.is_called(&wide("some")));
     assert_eq!(none.function(b"Runs"), None);
+}
+/// `rust_asks.exe` has asked real Windows about most of these.
+#[test]
+fn a_set_has_a_number() {
+    for name in [
+        "api-ms-win-core-synch-l1-2-0.dll",
+        "api-ms-win-core-synch-l1-2-0",
+        "API-MS-WIN-CORE-SYNCH-L1-2-0.DLL",
+        "api-ms-win-core-synch-l1-2-99.dll",
+        "api-ms-win-core-file-l1-1-0.dll",
+        "api-ms-win-core-heap-l1-1-0.dll",
+    ] {
+        assert!(is_a_set(&wide(name)), "{name} is no set");
+    }
+    for name in [
+        "",
+        ".dll",
+        "kernelbase.dll",
+        "api-ms-win-core-synch-l1-2-",
+        "api-ms-win-core-synch-l1-2-.dll",
+        "api-ms-win-core-synch-l1-2.dll",
+        "api-ms-win-core-synch-l1-2-x.dll",
+        "api-ms-win-core-synch-l1-2-0.",
+        "api-ms-win-core-synch-l1-2-0.dll.dll",
+        "api-ms-win-core-synch-l1-99-0.dll",
+        "api-ms-win-core-synch-l99-1-0.dll",
+        "api-ms-win-core-nobody-l1-1-0.dll",
+        "ext-ms-win-nobody-l1-1-0.dll",
+        "api-ms-win-crt-runtime-l1-1-0.dll",
+    ] {
+        assert!(!is_a_set(&wide(name)), "{name} is a set");
+    }
 }
 #[test]
 fn a_function_has_its_exact_name() {
