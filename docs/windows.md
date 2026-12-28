@@ -41,13 +41,13 @@ None of these is meant to stay. Each is recorded, but for one.
 
 | What happens | Windows | We |
 |---|---|---|
-| Nobody takes an exception, and the filter says so (`nowhere`) | Each frame hears then that the program leaves it | The program ends, and no frame hears of it |
+| Nobody takes an exception, and the filter says so (`nowhere`, `instead`) | Each frame hears then that the program leaves it | The program ends, and no frame hears of it. So its clean-up code doesn't run |
 | The filter raises an exception itself (`filter-raises`) | The frames hear that it's nested, the filter isn't asked again, and the program ends | It's a new exception, and the filter is asked again |
 | Somebody goes on after an exception that is final (`instead`) | The new exception is at another place, and its record leads to no other one | It's at the same place, and leads to the first one |
-| A frame answers 0, 2 or 4 when the program leaves it (`left-0`, `left-2`, `left-4`) | A new exception, `0xc0000026` | The program ends |
+| A frame answers 0, 2 or 4 when the program leaves it (`left-0`, `left-2`, `left-4`) | A new exception, `0xc0000026`. Everybody hears of it, and the program ends with it | The program ends with the first one's code |
 | It answers 3 (`left-3`) | It's asked again, and the program goes on | The program ends |
-| A program wants to land in a frame that isn't there (`lands-nowhere`) | A new exception, `0xc0000028` | The program ends |
-| A program goes on at an address that no address can have (`nowhere`) | It hears of a bad address, at another place than the one it wanted | It hears of the place that it wanted |
+| A program wants to land in a frame that isn't there (`lands-nowhere`) | The same with `0xc0000028` | The program ends with the first one's code |
+| A program goes on at an address that no address can have (`nowhere`) | It hears of a bad address, and `Rip` isn't the one that it chose. The recording doesn't say what it is | `Rip` is the one that it chose |
 | `ds`, `es`, `fs` and `gs` in a `CONTEXT` | `0x2b`, `0x2b`, `0x53` and `0x2b` | 0, as the CPU has them here, unless the program has loaded something |
 
 **Program files** (`image_rules.exe`)
@@ -59,7 +59,7 @@ None of these is meant to stay. Each is recorded, but for one.
 
 We read a file before there is a program, so there is no exit code yet. That changes when our `ntdll` loads files itself. `image_rules.rs` compares all other files with the recording.
 
-The last one isn't recorded. Windows starts such a program, and its loader reads behind the image. Seen from outside, it matters which thread of the new program does that. If it's the first one, the program ends with `0xc0000005` at once. If it's another one, which Windows itself has started, nobody ends the program, and the first one waits for more than a minute without computing. We always refuse such a file.
+The last one isn't recorded. Windows starts such a program, and its loader reads behind the image. With a debugger, in 20 rounds: 11 times the first thread met the bad address, and the program ended with `0xc0000005`. 9 times another thread did, and nothing more happened for 10 seconds. Without a debugger, some were still there after 70 seconds. We conclude that it depends on the thread. The import directory may have the same race and lose it more rarely: it ended alike in all 20 runs of the recording, and in 300 more rounds none stayed.
 
 ## Limits of our own
 - Each library and each function that a program file names counts towards a limit of 4,096 imports.
