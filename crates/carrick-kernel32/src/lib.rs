@@ -50,6 +50,7 @@ extern "system" {
         key: *const u32,
     ) -> NtStatus;
     fn carrick_exit_process(exit_status: u32) -> !;
+    fn carrick_ends_now(exit_status: u32) -> !;
     fn carrick_end_process(process: NtHandle, exit_status: u32) -> NtStatus;
     fn carrick_add_handler(is_first: u32, at_the_front: u32, handler: GuestVa) -> GuestVa;
     fn carrick_remove_handler(is_first: u32, handle: GuestVa) -> u32;
@@ -1459,7 +1460,6 @@ pub unsafe extern "system" fn GetQueuedCompletionStatusEx(
 
 #[panic_handler]
 fn panic(_info: &PanicInfo) -> ! {
-    unsafe {
-        ExitProcess(1);
-    }
+    // SAFETY: it only ends the program. The functions of its file don't hear of it, as with a panic in `ntdll`: nobody knows what still works.
+    unsafe { carrick_ends_now(1) }
 }

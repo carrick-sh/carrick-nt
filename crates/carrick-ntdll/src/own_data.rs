@@ -4,7 +4,7 @@
 //! Citations:
 //! - Microsoft Learn: PE Format, "The .tls Section"
 use crate::{
-    carrick_sleep,
+    carrick_ends_now, carrick_sleep,
     threads::{block, our_parameters},
 };
 use carrick_nt_abi::{GuestVa, ThreadData};
@@ -52,13 +52,16 @@ pub(crate) unsafe fn begins(why: Reason) {
         calls(its, why)
     }
 }
-/// This thread ends. If one of the functions ends it once more, that is all.
+/// This thread ends. If one of the functions ends it once more, that is all. If it's the one that ends the program, the program ends.
 ///
 /// Its block may say something else of its stack by now: a program can have several for one thread.
 pub(crate) fn thread_ends() {
     // SAFETY: `begins` has filled it.
     unsafe {
         let Some(its) = its() else { return };
+        if let Some(code) = ENDING.instead((*block()).number) {
+            carrick_ends_now(code)
+        }
         let words = (*block()).thread_local.as_u64() as *mut Words;
         if (*words).has_ended == 0 {
             (*words).has_ended = 1;
@@ -66,14 +69,14 @@ pub(crate) fn thread_ends() {
         }
     }
 }
-/// The program ends when this returns. The other threads still run: `docs/windows.md` says so.
-pub(crate) fn process_ends() {
+/// The program ends with this code when this returns. The other threads still run: `docs/windows.md` says so.
+pub(crate) fn process_ends(code: u32) {
     // SAFETY: each thread has a block with its number.
     unsafe {
         let Some(its) = its().filter(|its| !its.functions.is_null()) else {
             return;
         };
-        match ENDING.begins((*block()).number) {
+        match ENDING.begins((*block()).number, code) {
             Ends::Calls => calls(its, Reason::ProcessEnds),
             Ends::AtOnce => {}
             Ends::Never => loop {

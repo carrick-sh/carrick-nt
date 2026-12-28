@@ -32,12 +32,23 @@ fn a_threads_data_fits_above_its_stack() {
 #[test]
 fn one_thread_ends_the_program() {
     let ending = Ending::new();
-    assert_eq!(ending.begins(8), Ends::Calls);
-    assert_eq!(ending.begins(12), Ends::Never, "another thread is doing it");
+    assert_eq!(ending.instead(8), None, "nobody ends the program yet");
+    assert_eq!(ending.begins(8, 5), Ends::Calls);
     assert_eq!(
-        ending.begins(8),
+        ending.begins(12, 6),
+        Ends::Never,
+        "another thread is doing it"
+    );
+    assert_eq!(
+        ending.begins(8, 7),
         Ends::AtOnce,
         "a function of its own says it"
     );
-    assert_eq!(ending.begins(12), Ends::Never);
+    assert_eq!(ending.begins(12, 6), Ends::Never);
+    assert_eq!(ending.instead(12), None, "it only waits for the end");
+    assert_eq!(
+        ending.instead(8),
+        Some(5),
+        "it leaves, and the others wait for good"
+    );
 }

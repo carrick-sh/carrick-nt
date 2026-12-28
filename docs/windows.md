@@ -67,6 +67,9 @@ A program sees something else here than on real Windows, and it's meant to be so
 ## A thread's own data (`.tls`)
 A program's file can say that each thread has some data of its own, and name functions that hear of a thread's beginning and end.
 - **The other threads still run when these functions hear that the program ends.** `ExitProcess` on Windows ends them first, says Microsoft's page. Our kernel has no call for that yet. If a second thread calls `ExitProcess` meanwhile, it waits until the program has ended, and the first one's code counts.
+- **A function that waits for another thread's end while the program ends may wait for good.** On Windows that thread has gone already. Here it goes on, and if it calls `ExitProcess` itself, it waits for the function.
+- **If such a function calls `ExitThread` while the program ends, the program ends at once,** with the code of `ExitProcess`. Nobody has asked Windows which code counts there.
+- **A stack and the data above it have 128 MiB together at most.** So a program that asks for a stack of just that length starts without such data, and is refused with it.
 - **The data lies above the thread's stack.** The stack is as long as the program wants it, and `GetCurrentThreadStackLimits` doesn't count the data. `VirtualQuery` shows both as one region.
 - **The bytes behind the data's first ones are always 0**, as many as the file asks for (`SizeOfZeroFill`). On Windows no program may rely on that: a new thread found zeros there in 15 runs and not in 5 of 20.
 
@@ -122,6 +125,7 @@ We chose these, and real Windows may do something else.
 - `FreeEnvironmentStringsW` gives back whatever memory begins at that address, also some that came from `VirtualAlloc`. If the copy has gone already, it says no with error 487.
 - If nobody can read the record that a program gives to `RaiseFailFastException`, that is an ordinary exception, and the program's handlers are asked.
 - `RaiseFailFastException` looks at no flag, and ends the program with the record's code. Windows was asked only with the one that says where the exception was (`more_answers-fail-fast.json`, `more_answers-fail-fast-record.json`).
+- If a thread takes away the memory of a read's or a write's status block while another one is in the middle of that call, the call fails with error 998. The bytes have gone all the same.
 - An input that nobody has given is a device from which nothing comes. `ReadFile` says yes for it, with 0 bytes.
 - If two things are wrong in one call of `NtQueryInformationFile`, it names the number of the property first, then the room for it, then the places, then the handle.
 - `FormatMessageW` says the same for every language but English as for German, where Windows has no words either (`pipes_and_words.json`).
