@@ -16,6 +16,7 @@ use carrick_ladder::{
 use carrick_mem::{NoMemory, Pool, Pooled, Ref, as_dyn};
 use carrick_sync::{Alerts, At, Drain, Top};
 use carrick_wire::{End, PersonalityName, Setting, StartError, Ticks, WallTime};
+use std::sync::{Condvar, Mutex};
 
 pub(crate) type S = Real<FakeCpu>;
 const NAME: PersonalityName = PersonalityName::of(b"fake");
@@ -24,6 +25,7 @@ const NAME: PersonalityName = PersonalityName::of(b"fake");
 impl AskedRegs for FakeRegs {
     type Extra = FakeExtra;
     fn has_vectors(_: Parts) -> bool {
+        MIDDLE.is_reached();
         true
     }
     fn parts_are(&mut self, _: Parts, from: &FakeRegs) {
@@ -31,6 +33,44 @@ impl AskedRegs for FakeRegs {
     }
     fn vectors_are(to: &mut FakeExtra, from: &FakeExtra) {
         *to = *from
+    }
+}
+/// Where a thread has taken a question, and hasn't answered it yet. A test can hold it there, with its CPU, while another one does something. So
+/// the two are on CPUs of their own (`Thread::restrict`).
+pub(crate) static MIDDLE: Middle = Middle(Mutex::new(Held::Nobody), Condvar::new());
+pub(crate) struct Middle(Mutex<Held>, Condvar);
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Held {
+    Nobody,
+    /// The next one that comes stays.
+    Next,
+    IsThere,
+}
+impl Middle {
+    fn becomes(&self, to: Held) {
+        *self.0.lock().expect("nobody failed") = to;
+        self.1.notify_all()
+    }
+    fn waits(&self, for_: Held) {
+        let now = self.0.lock().expect("nobody failed");
+        let now = self.1.wait_while(now, |now| *now != for_);
+        drop(now.expect("nobody failed"))
+    }
+    fn is_reached(&self) {
+        let is_next = *self.0.lock().expect("nobody failed") == Held::Next;
+        if is_next {
+            self.becomes(Held::IsThere);
+            self.waits(Held::Nobody)
+        }
+    }
+    pub(crate) fn holds_the_next(&self) {
+        self.becomes(Held::Next)
+    }
+    pub(crate) fn has_one(&self) {
+        self.waits(Held::IsThere)
+    }
+    pub(crate) fn lets_go(&self) {
+        self.becomes(Held::Nobody)
     }
 }
 /// For a process that nobody stops.

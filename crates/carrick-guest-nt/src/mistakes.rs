@@ -124,6 +124,8 @@ carrick_wire::mistakes! {
     TheAskerFreesThePlace => ["carrick-guest-nt stops::tests::a_stopped_asker_keeps_nobody_out" says "a stopped asker keeps the place"];
     /// Whoever hears the alert stops, and doesn't ask how often it's suspended.
     AnAlertIsAStop => ["carrick-guest-nt stops::tests::only_the_count_decides" says "an old alert stops it"];
+    /// A thread looks who asks, and then clears its alert. Whoever asks in between is never heard.
+    TheLookComesFirst => ["carrick-guest-nt stops::tests::a_question_in_the_middle_of_a_look_is_heard" says "a question is never heard"];
     /// A thread that stands still goes on once it has answered.
     AnAnswerLetsItGo => ["carrick-guest-nt stops::tests::a_stopped_thread_answers_and_stays" says "it isn't stopped any more"];
     /// A long write has been stopped, and begins again with its first byte.

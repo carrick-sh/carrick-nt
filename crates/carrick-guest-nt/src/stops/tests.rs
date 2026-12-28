@@ -2,11 +2,12 @@
 //! have gone, so a test decides every order.
 extern crate std;
 use super::*;
-use crate::fake::{Processes, S, Shared};
+use crate::fake::{MIDDLE, Processes, S, Shared};
+use carrick_kernel::CpuSet;
 use carrick_ladder::alone::alone;
 use carrick_mem::Pool;
 use carrick_sync::Top;
-use carrick_wire::StartError;
+use carrick_wire::{CpuId, StartError};
 use std::{sync::Mutex, vec::Vec};
 
 /// What a thread does, and then with what: another thread, an event, or its own mark.
@@ -30,9 +31,13 @@ enum Does {
     TellsMark,
     /// It's suspended from its first moment on.
     ComesStopped,
+    /// It stays on this CPU from now on.
+    StaysOn,
+    /// It asks while the other one answers somebody else.
+    AsksInTheMiddle,
 }
 use Does::*;
-const ALL: [Does; 11] = [
+const ALL: [Does; 13] = [
     Waits,
     IsDeaf,
     Looks,
@@ -44,6 +49,8 @@ const ALL: [Does; 11] = [
     HasMark,
     TellsMark,
     ComesStopped,
+    StaysOn,
+    AsksInTheMiddle,
 ];
 /// What a thread has heard.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -144,8 +151,12 @@ impl Threads {
                 let Count(before) = self.its[nth].let_go(&mut cx.at);
                 Some(Before(before))
             }
-            Asks | Marks => {
-                let wish = if does == Asks { Wish::Tell } else { Wish::Take };
+            Asks | Marks | AsksInTheMiddle => {
+                let wish = if does == Marks {
+                    Wish::Take
+                } else {
+                    Wish::Tell
+                };
                 let new = || Question::new(wish, Parts::ALL);
                 let question = Ref::made(&mut cx.at, &self.questions, new, |_| ());
                 let question = question.expect("there is memory");
@@ -153,7 +164,17 @@ impl Threads {
                     let regs = cx.regs().clone();
                     question.with(&mut cx.at, |its| its.regs = Some(regs))
                 }
-                match self.its[nth].asks(cx, mine, &question) {
+                let its = &self.its[nth];
+                let heard = if does == AsksInTheMiddle {
+                    MIDDLE.has_one();
+                    its.is_asked(cx, mine, &question).and_then(|()| {
+                        MIDDLE.lets_go();
+                        its.hears(cx, mine, &question)
+                    })
+                } else {
+                    its.asks(cx, mine, &question)
+                };
+                match heard {
                     Ok(()) if does == Marks => None,
                     Ok(()) => {
                         let its = question.with(&mut cx.at, |its| its.regs.take());
@@ -168,6 +189,12 @@ impl Threads {
                 None
             }
             TellsMark => Some(Mark(cx.regs().turns)),
+            StaysOn => {
+                let thread = cx.thread();
+                let done = thread.restrict(&mut cx.at, CpuSet::only(CpuId(with.into())));
+                assert!(done, "there is no such CPU");
+                None
+            }
             ComesStopped => {
                 let its = Stops::new(Starts::Later);
                 let thread = cx.thread();
@@ -311,6 +338,28 @@ fn a_stopped_asker_keeps_nobody_out() {
         assert_eq!(quickly(&mut all, &[(Sets, 1)]), [(T, Came(1))]);
         all.stop()
     })
+}
+/// `A` has asked. While that is answered, `C` asks too. The thread has cleared its alert before, so this one is for `C`.
+#[test]
+fn a_question_in_the_middle_of_a_look_is_heard() {
+    alone(
+        "stops::tests::a_question_in_the_middle_of_a_look_is_heard",
+        || {
+            let mut all = Processes::of::<Threads>(2);
+            let deaf = [(StaysOn, 0), (HasMark, 7), (IsDeaf, 0), (Waits, 1)];
+            assert_eq!(then(&mut all, T, &deaf), []);
+            assert_eq!(then(&mut all, A, &[(Asks, T)]), []);
+            MIDDLE.holds_the_next();
+            let both = quickly(&mut all, &[(StaysOn, 1), (Sets, 0), (AsksInTheMiddle, T)]);
+            assert_eq!(
+                both,
+                [(A, Mark(7)), (C, Mark(7))],
+                "a question is never heard"
+            );
+            assert_eq!(quickly(&mut all, &[(Sets, 1)]), [(T, Came(1))]);
+            all.stop()
+        },
+    )
 }
 /// Itself, and two that ask each other at the same time.
 #[test]

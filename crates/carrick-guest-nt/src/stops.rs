@@ -250,8 +250,13 @@ impl<S: Sys> Stops<S> {
             (self.0).with(&mut cx.at, |its, _| its.count = Count(its.count.0.max(1)))
         }
         loop {
-            cx.me.word().take_alert(LOOK);
+            if !wrong!(TheLookComesFirst) {
+                cx.me.word().take_alert(LOOK);
+            }
             self.answers(cx);
+            if wrong!(TheLookComesFirst) {
+                cx.me.word().take_alert(LOOK);
+            }
             let until = Until {
                 accept: if wrong!(AStoppedThreadIsDeaf) {
                     Alerts::NONE
@@ -335,8 +340,21 @@ impl<S: Sys> Stops<S> {
     where
         <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
     {
-        // Windows says something else than for a thread that can't be stopped (`thread_stops.json`).
-        let ended = Early::Refused(NtStatus::STATUS_UNSUCCESSFUL);
+        self.is_asked(cx, mine, question)?;
+        self.hears(cx, mine, question)
+    }
+    /// Windows says something else than for a thread that can't be stopped (`thread_stops.json`).
+    const ENDED: Early = Early::Refused(NtStatus::STATUS_UNSUCCESSFUL);
+    /// Once this comes back, the thread has the question and an alert for it.
+    fn is_asked(
+        &self,
+        cx: &mut Cx<'_, S>,
+        mine: &Stops<S>,
+        question: &Ref<Question<S>>,
+    ) -> Result<(), Early>
+    where
+        <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
+    {
         // It has no deadline, so only a kill ends it early.
         let place = mine.waits(cx, Until::default(), |cx, until| {
             self.0.wait(&mut cx.at, &cx.me, Want::Place, until)
@@ -353,12 +371,23 @@ impl<S: Sys> Stops<S> {
             }
         });
         let Some(thread) = thread else {
-            return Err(ended);
+            return Err(Self::ENDED);
         };
         if !wrong!(NobodyHearsAQuestion) {
             thread.post(&mut cx.at, LOOK)
         }
-        drop(thread);
+        Ok(())
+    }
+    /// The answer to a question that this one has.
+    fn hears(
+        &self,
+        cx: &mut Cx<'_, S>,
+        mine: &Stops<S>,
+        question: &Ref<Question<S>>,
+    ) -> Result<(), Early>
+    where
+        <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
+    {
         let answer = mine.waits(cx, Until::default(), |cx, until| {
             question.its.wait(&mut cx.at, &cx.me, (), until)
         });
@@ -367,7 +396,7 @@ impl<S: Sys> Stops<S> {
         }
         match answer {
             Ok(Answer::Done) => Ok(()),
-            Ok(Answer::HasEnded) => Err(ended),
+            Ok(Answer::HasEnded) => Err(Self::ENDED),
             Err(_) => {
                 self.takes_back(cx, question);
                 Err(Early::Dying)
