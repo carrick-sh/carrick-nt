@@ -4,6 +4,7 @@ use super::*;
 use crate::fake::{Processes, S, Shared};
 use carrick_ladder::alone::alone;
 use carrick_mem::Pool;
+use carrick_sync::Top;
 use carrick_wire::StartError;
 use core::slice::from_ref;
 use std::{sync::Mutex, vec::Vec};
@@ -22,15 +23,13 @@ struct OneEvent<const STAYS: bool> {
     all: Pool<Waitable<S>>,
     its: Mutex<Option<Ref<Waitable<S>>>>,
 }
-impl<const STAYS: bool> Default for OneEvent<STAYS> {
-    fn default() -> Self {
-        OneEvent {
+impl<const STAYS: bool> Shared for OneEvent<STAYS> {
+    fn new(_: &mut At<'_, Top>) -> Result<Self, NoMemory> {
+        Ok(OneEvent {
             all: Pool::new::<S>(),
             its: Mutex::new(None),
-        }
+        })
     }
-}
-impl<const STAYS: bool> Shared for OneEvent<STAYS> {
     fn does(&'static self, cx: &mut Cx<'_, S>, what: &[u8]) -> Result<(), StartError> {
         let &[does, who] = what else {
             return Err(StartError::BadProgram);
@@ -45,7 +44,7 @@ impl<const STAYS: bool> Shared for OneEvent<STAYS> {
                 event
             }
         };
-        let mut set = |is| event.signal.with(&mut cx.at, |signal, _| signal.is = is);
+        let mut set = |is| event.signal().with(&mut cx.at, |signal, _| signal.is = is);
         match does {
             SETS => set(Is::Set),
             RESETS => set(Is::NotSet),
@@ -116,15 +115,13 @@ struct Four {
     all: Pool<Waitable<S>>,
     its: Mutex<Vec<Ref<Waitable<S>>>>,
 }
-impl Default for Four {
-    fn default() -> Self {
-        Four {
+impl Shared for Four {
+    fn new(_: &mut At<'_, Top>) -> Result<Self, NoMemory> {
+        Ok(Four {
             all: Pool::new::<S>(),
             its: Mutex::new(Vec::new()),
-        }
+        })
     }
-}
-impl Shared for Four {
     /// What it does, who it is, and which events that is about.
     fn does(&'static self, cx: &mut Cx<'_, S>, what: &[u8]) -> Result<(), StartError> {
         let [does, who, which @ ..] = what else {
@@ -150,7 +147,7 @@ impl Shared for Four {
             _ => {
                 for event in &these {
                     event
-                        .signal
+                        .signal()
                         .with(&mut cx.at, |signal, _| signal.is = Is::Set)
                 }
                 return Ok(());

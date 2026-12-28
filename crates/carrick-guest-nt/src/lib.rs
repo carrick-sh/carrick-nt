@@ -4,13 +4,15 @@
 //! of [`carrick_nt_abi::NtServiceId`]. What Microsoft's makes, no public page says.
 //!
 //! [`NtRegs`] says where a CPU keeps a call, and `door` has the calls. `load` gets a program into its space, `threads` says how a thread comes
-//! and goes, and `waits` has every wait. `exception` says what a program hears when an instruction fails, and `handlers` keeps whom it wants
-//! to be asked about that. [`Nt`] is what the kernel knows of all this.
+//! and goes, `waits` has every wait, and `timers` says when a timer comes. `port` has packets
+//! that threads wait for. `exception` says what a program hears when an instruction fails, and `handlers` keeps whom it wants to be asked about
+//! that. [`Nt`] is what the kernel knows of all this.
 #![no_std]
 #![forbid(unsafe_code)]
 #![warn(unreachable_pub)]
 #![deny(clippy::todo)]
 
+mod about;
 mod door;
 mod exception;
 #[cfg(test)]
@@ -21,8 +23,10 @@ mod load;
 pub mod mistakes;
 mod nt;
 mod objects;
+mod port;
 mod regs;
 mod threads;
+mod timers;
 mod waits;
 
 pub use exception::{Exception, Stopped};
@@ -31,3 +35,4 @@ pub use regs::{Call, NtRegs};
 #[cfg(carrick_planted)]
 pub use threads::late;
 pub use threads::{Begins, ThreadNr};
+pub use timers::MOST_TIMERS;

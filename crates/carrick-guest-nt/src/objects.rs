@@ -1,5 +1,5 @@
 //! What a process has handles of. A handle is a number of four bytes that a program gets and gives back, and only its process knows it.
-use crate::waits::Waitable;
+use crate::{port::Port, waits::Waitable};
 use carrick_kernel::Stream;
 use carrick_mem::{Apart, Map, Ref, Row, Sys, Vacant};
 use carrick_nt_abi::{NtHandle, NtStatus};
@@ -39,6 +39,8 @@ pub(crate) enum Object<S: Sys> {
     Output(Option<Ref<Stream<S>>>),
     /// Whatever a program can wait for: a thread or an event.
     Waitable(Ref<Waitable<S>>),
+    /// It has one handle only, and ends with it.
+    Port(Ref<Port<S>>),
 }
 impl<S: Sys> Clone for Object<S> {
     fn clone(&self) -> Self {
@@ -46,6 +48,7 @@ impl<S: Sys> Clone for Object<S> {
             Object::Input(its) => Object::Input(its.clone()),
             Object::Output(its) => Object::Output(its.clone()),
             Object::Waitable(its) => Object::Waitable(its.clone()),
+            Object::Port(its) => Object::Port(its.clone()),
         }
     }
 }

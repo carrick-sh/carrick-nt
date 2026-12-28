@@ -44,6 +44,14 @@ carrick_wire::mistakes! {
     TheLastFrameHearsNothing => ["carrick-nt-user every_frame_on_the_way_is_left" says "not every frame has heard"];
     /// The program goes on in the right place, and what the frames have kept for it on the stack stays there.
     ARegisterIsLostOnTheWay => ["carrick-conformance-nt both_passes_go_as_on_windows" says "it goes on with other registers"];
+    /// The same for 3 while a frame is left.
+    NobodyMayMeetInTheSecondPass => ["carrick-nt-user a_frame_that_is_left_is_asked_again" says "after the answer 3"];
+    /// The second pass can't go on, and the program ends with the first exception's code.
+    ALostWayIsNoException => ["carrick-nt-user a_landing_that_isnt_there_is_refused" says "no other exception"];
+    /// A filter has looked through the stack with the registers that it was shown, and the frames below hear nothing of the end.
+    TheEndBeginsWhereTheFilterWas => ["carrick-nt-user a_filter_may_change_the_registers" says "not every frame has heard"];
+    /// Nobody takes an exception. The program ends, and no frame can clean up before.
+    NobodyHearsOfTheEnd => ["carrick-nt-user every_frame_hears_of_the_end" says "not every frame has heard"];
     /// The frame that should be the last one isn't there, and all others are left.
     TheLandingIsMissed => ["carrick-nt-user a_landing_that_isnt_there_is_refused" says "frames were left for nothing"];
     /// The later part of a function doesn't say that the first one has set the frame pointer, and nobody thinks of it.
@@ -60,4 +68,8 @@ carrick_wire::mistakes! {
     AnOldValueCounts => ["carrick-nt-user an_old_value_is_gone" says "an old value"];
     /// A slot that nobody has is taken back, and then the next two threads that ask get the same one.
     ASlotIsTakenBackTwice => ["carrick-nt-user a_slot_is_taken_back_once" says "nobody has it"];
+    /// A program sets another error mode, and the one bit that has to stay goes with the others.
+    EveryErrorBitGoes => ["carrick-nt-user one_bit_of_the_error_mode_stays" says "this bit stays"];
+    /// A program takes out a control handler that it never added, and hears that it's done.
+    AnyHandlerCanBeTakenOut => ["carrick-nt-user a_control_handler_is_taken_out_once_for_each_time_that_it_was_added" says "it isn't there"];
 }

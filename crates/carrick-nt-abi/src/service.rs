@@ -56,6 +56,29 @@ pub enum NtServiceId {
     /// Our own: waits for one of several objects. How many there are, the address of their handles, and a time in milliseconds. It gives back
     /// which one it was, counted from 0.
     WaitsForAny = 18,
+    /// Our own: makes a timer. Whether it stays set once its time has come. It gives back a handle.
+    MakesTimer = 19,
+    /// Our own: sets a timer. Its handle, when it comes, in units of 100 ns as Windows counts them, and after how many
+    /// milliseconds once more, or 0.
+    SetsTimer = 20,
+    /// Our own: a timer doesn't come any more. Its handle.
+    StopsTimer = 21,
+    /// Our own: what time it is. How long the machine's counter has run, and what the wall clock says, both in units of
+    /// 100 ns. The second one counts from 1601.
+    TellsTime = 22,
+    /// Our own: on which CPUs this process's threads may run, a bit for each, and the process's number.
+    TellsMachine = 23,
+    /// Our own: what a handle is for ([`HandleKind`](crate::HandleKind)). The handle.
+    TellsHandle = 24,
+    /// Our own: a second handle for the same thing. The first one. It gives back the new one.
+    CopiesHandle = 25,
+    /// Our own: makes a completion port. It gives back the handle.
+    MakesPort = 26,
+    /// Our own: puts a packet into a port. Its handle, a count of bytes, a key, and an address that nobody looks at.
+    PutsPacket = 27,
+    /// Our own: waits at a port. Its handle, where the packets go, for how many there is room, and a time in milliseconds. It gives back how
+    /// many have come.
+    TakesPackets = 28,
 }
 
 impl NtServiceId {
@@ -81,6 +104,16 @@ impl NtServiceId {
             16 => Some(Self::MakesEvent),
             17 => Some(Self::SetsEvent),
             18 => Some(Self::WaitsForAny),
+            19 => Some(Self::MakesTimer),
+            20 => Some(Self::SetsTimer),
+            21 => Some(Self::StopsTimer),
+            22 => Some(Self::TellsTime),
+            23 => Some(Self::TellsMachine),
+            24 => Some(Self::TellsHandle),
+            25 => Some(Self::CopiesHandle),
+            26 => Some(Self::MakesPort),
+            27 => Some(Self::PutsPacket),
+            28 => Some(Self::TakesPackets),
             _ => None,
         }
     }
@@ -113,6 +146,16 @@ impl fmt::Debug for NtServiceId {
             Self::MakesEvent => write!(f, "MakesEvent (16)"),
             Self::SetsEvent => write!(f, "SetsEvent (17)"),
             Self::WaitsForAny => write!(f, "WaitsForAny (18)"),
+            Self::MakesTimer => write!(f, "MakesTimer (19)"),
+            Self::SetsTimer => write!(f, "SetsTimer (20)"),
+            Self::StopsTimer => write!(f, "StopsTimer (21)"),
+            Self::TellsTime => write!(f, "TellsTime (22)"),
+            Self::TellsMachine => write!(f, "TellsMachine (23)"),
+            Self::TellsHandle => write!(f, "TellsHandle (24)"),
+            Self::CopiesHandle => write!(f, "CopiesHandle (25)"),
+            Self::MakesPort => write!(f, "MakesPort (26)"),
+            Self::PutsPacket => write!(f, "PutsPacket (27)"),
+            Self::TakesPackets => write!(f, "TakesPackets (28)"),
         }
     }
 }
@@ -138,6 +181,16 @@ impl fmt::Display for NtServiceId {
             Self::MakesEvent => write!(f, "MakesEvent"),
             Self::SetsEvent => write!(f, "SetsEvent"),
             Self::WaitsForAny => write!(f, "WaitsForAny"),
+            Self::MakesTimer => write!(f, "MakesTimer"),
+            Self::SetsTimer => write!(f, "SetsTimer"),
+            Self::StopsTimer => write!(f, "StopsTimer"),
+            Self::TellsTime => write!(f, "TellsTime"),
+            Self::TellsMachine => write!(f, "TellsMachine"),
+            Self::TellsHandle => write!(f, "TellsHandle"),
+            Self::CopiesHandle => write!(f, "CopiesHandle"),
+            Self::MakesPort => write!(f, "MakesPort"),
+            Self::PutsPacket => write!(f, "PutsPacket"),
+            Self::TakesPackets => write!(f, "TakesPackets"),
         }
     }
 }

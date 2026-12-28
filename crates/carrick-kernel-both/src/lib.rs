@@ -27,7 +27,8 @@ where
     if wrong!(NobodyAddsNt) {
         return Ok(());
     }
-    kinds.add(at, Nt::default())
+    let nt = Nt::new(at)?;
+    kinds.add(at, nt)
 }
 
 /// What can go wrong in this crate, and who notices.

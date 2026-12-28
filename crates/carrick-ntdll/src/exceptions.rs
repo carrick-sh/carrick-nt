@@ -17,9 +17,9 @@ use carrick_nt_abi::{
     LoadedImage, NtServiceId, NtStatus,
 };
 use carrick_nt_user::{
-    be_exact, dispatch, land, only_what_counts, Another, Asked, CodeVa, End, Exception, Functions,
-    Handles, Image, Landing, Left, List, Lost, Module, Program, Registers, Says, StackRange,
-    StackVa, Steps, Turn, Verdict,
+    be_exact, dispatch, land, leave_all, only_what_counts, Another, Asked, CodeVa, End, Exception,
+    Functions, Handles, Image, Landing, Left, List, Lost, Module, Program, Registers, Says,
+    StackRange, StackVa, Steps, Turn, Verdict, WHOLE_STACK,
 };
 use core::{
     arch::{asm, global_asm, naked_asm},
@@ -185,7 +185,7 @@ struct Hearing {
     record: *mut ExceptionRecord,
     /// The program goes on with these registers, if it does. Its handlers may change them.
     context: *mut Context,
-    /// A handler's answer has made another exception, and this is its record. It leads back to the first one.
+    /// A handler's answer has made another exception, and this is its record.
     another: ExceptionRecord,
     /// What handlers of frames hear about the registers there.
     of_the_frame: Context,
@@ -306,26 +306,21 @@ impl Program for Hearing {
     fn ask_filter(&mut self) -> Option<i32> {
         let (_, [filter, _]) = asks(NtServiceId::TellsFilter, [0; 4]);
         // SAFETY: the program has set this function for that.
-        (filter != 0).then(|| unsafe { call(CodeVa(filter), &self.pointers()) })
+        (filter != 0).then(|| unsafe { asks_the_filter(&self.pointers(), WHOLE_STACK.0, filter) })
     }
     fn instead(&mut self, what: Another) {
-        let code = match what {
-            Another::MayNotGoOn => NtStatus::STATUS_NONCONTINUABLE_EXCEPTION,
-            Another::BadAnswer => NtStatus::STATUS_INVALID_DISPOSITION,
-        };
-        // SAFETY: as in `code`.
-        let was = unsafe { &*self.record };
-        self.another = ExceptionRecord {
-            // The third one leads to the first one too. The second one's place is needed.
-            before: if was.before == 0 {
-                self.record as u64
-            } else {
-                was.before
-            },
-            ..new_record(code, RAISED | FINAL, was.address)
-        };
+        // It came from here, and not from the program.
+        self.another = its_record(what, hears as *const () as u64);
         self.record = &mut self.another
     }
+}
+fn its_record(what: Another, address: u64) -> ExceptionRecord {
+    let code = match what {
+        Another::MayNotGoOn => NtStatus::STATUS_NONCONTINUABLE_EXCEPTION,
+        Another::BadAnswer => NtStatus::STATUS_INVALID_DISPOSITION,
+        Another::NoSuchFrame => NtStatus::STATUS_BAD_STACK,
+    };
+    new_record(code, RAISED | FINAL, address)
 }
 /// `EXCEPTION_NONCONTINUABLE`, and the flag of every exception that software has raised. Its name isn't on Microsoft's pages, but real
 /// Windows shows it (`exceptions.json`).
@@ -343,7 +338,7 @@ fn new_record(code: NtStatus, flags: u32, address: u64) -> ExceptionRecord {
     }
 }
 
-/// Calls a handler out of a list, or the filter.
+/// Calls a handler out of a list.
 ///
 /// # Safety
 /// It has to be one.
@@ -384,6 +379,29 @@ unsafe extern "system" fn searches(
         ".seh_handler {handler}, @except, @unwind",
         ".seh_endproc",
         this = sym searches,
+        handler = sym was_searching,
+    );
+}
+/// Calls the filter, and keeps the second argument as `searches` does.
+#[unsafe(naked)]
+unsafe extern "system" fn asks_the_filter(
+    _with: *const Pointers,
+    _asked: u64,
+    _filter: u64,
+) -> i32 {
+    naked_asm!(
+        ".seh_proc {this}",
+        "sub rsp, 0x28",
+        ".seh_stackalloc 0x28",
+        ".seh_endprologue",
+        "mov [rsp + 0x20], rdx",
+        "call r8",
+        "nop",
+        "add rsp, 0x28",
+        "ret",
+        ".seh_handler {handler}, @except, @unwind",
+        ".seh_endproc",
+        this = sym asks_the_filter,
         handler = sym was_searching,
     );
 }
@@ -601,8 +619,12 @@ unsafe fn hears(
         may_go_on: flags & FINAL == 0,
     };
     let known = Known::read();
-    let verdict =
-        known.with_modules(|modules, stack| dispatch(exception, modules, stack, &mut hearing));
+    let mut from = hearing.registers();
+    let verdict = known.with_modules(|modules, stack| {
+        dispatch(exception, &mut from, modules, stack, &mut hearing)
+    });
+    // The frames that are left hear of the record too, and it may be the program's own.
+    let code = hearing.code();
     match verdict {
         Verdict::GoesOn => {
             // SAFETY: the program has these registers, or its handlers have changed them.
@@ -613,9 +635,14 @@ unsafe fn hears(
         }
         // It has no room for another one, and on real Windows its stack is used up then.
         Verdict::Lost(Lost::TooMany) => ends(NtStatus::STATUS_ACCESS_VIOLATION.as_u32()),
-        Verdict::NobodyTookIt | Verdict::Lost(_) => {}
+        Verdict::NobodyTookIt => {
+            // If a frame can't be left, the program ends all the same.
+            let (Ok(()) | Err(_)) =
+                known.with_modules(|modules, stack| leave_all(from, modules, stack, &mut hearing));
+        }
+        Verdict::Lost(_) => {}
     }
-    ends(hearing.code())
+    ends(code)
 }
 /// # Safety
 /// As in [`hears`].
@@ -672,10 +699,18 @@ unsafe extern "system" fn unwinds(told: *mut Told) -> ! {
     let known = Known::read();
     let landed =
         known.with_modules(|modules, stack| land(&mut registers, to, modules, stack, &mut hearing));
-    if landed.is_ok() {
-        registers.put_into(&mut its.context);
-        // SAFETY: the program has said that it goes on there.
-        unsafe { goes_on(&its.context, &its.upper) }
+    match landed.map_err(Lost::another) {
+        Ok(()) => {
+            registers.put_into(&mut its.context);
+            // SAFETY: the program has said that it goes on there.
+            unsafe { goes_on(&its.context, &its.upper) }
+        }
+        Err(Some(what)) => {
+            its.record = its_record(what, its.context.registers.rip);
+            // SAFETY: all three lie in the frame of `carrick_unwind`, and its caller is the one who can't land.
+            unsafe { hears(&mut its.record, &mut its.context, &its.upper) }
+        }
+        Err(None) => {}
     }
     ends(hearing.code())
 }

@@ -13,7 +13,9 @@ pub mod exception;
 pub mod handle;
 pub mod handlers;
 pub mod image;
+pub mod machine;
 pub mod pointer;
+pub mod port;
 pub mod service;
 pub mod slots;
 pub mod status;
@@ -24,7 +26,9 @@ pub use error::Win32Error;
 pub use handle::NtHandle;
 pub use handlers::{End, List, Turn};
 pub use image::{Bytes, Image, NoText, Part, Rva};
+pub use machine::{HandleKind, SystemInfo};
 pub use pointer::{ByteCount, GuestPtr, GuestVa, UserLength};
+pub use port::OverlappedEntry;
 pub use service::NtServiceId;
 pub use slots::ThreadSlots;
 pub use status::NtStatus;
@@ -74,7 +78,7 @@ mod tests {
         assert_eq!(NtServiceId::from_u32(2), Some(NtServiceId::NtWriteFile));
         assert_eq!(NtServiceId::from_u32(3), Some(NtServiceId::NtClose));
         assert_eq!(NtServiceId::from_u32(0), None);
-        assert_eq!(NtServiceId::from_u32(19), None);
+        assert_eq!(NtServiceId::from_u32(29), None);
     }
 
     #[test]

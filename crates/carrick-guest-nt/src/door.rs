@@ -1,9 +1,10 @@
 //! What each call does. Every number that isn't here is counted and refused.
 use crate::{
-    exception, handlers,
+    about, exception, handlers,
     nt::NtThread,
+    port,
     regs::{Call, NtRegs},
-    threads, waits,
+    threads, timers, waits,
 };
 use carrick_arch::{Access, Arch, PAGE, UserVa};
 use carrick_kernel::{Cx, Kill, Stream, StreamEnd};
@@ -56,6 +57,22 @@ where
         Some(NtServiceId::MakesEvent) => waits::make_event(cx, me, call),
         Some(NtServiceId::SetsEvent) => waits::set_event(cx, me, call),
         Some(NtServiceId::WaitsForAny) => waits::wait_for_any(cx, me, call),
+        Some(NtServiceId::MakesTimer) => waits::make_timer(cx, me, call),
+        Some(NtServiceId::SetsTimer) => waits::set_timer(cx, me, call),
+        Some(NtServiceId::StopsTimer) => waits::stop_timer(cx, me, call),
+        Some(NtServiceId::TellsTime) => {
+            timers::tell(cx);
+            Ok(())
+        }
+        Some(NtServiceId::TellsMachine) => {
+            about::tell_machine(cx, me);
+            Ok(())
+        }
+        Some(NtServiceId::TellsHandle) => about::tell_handle(cx, me, call),
+        Some(NtServiceId::CopiesHandle) => about::copy_handle(cx, me, call),
+        Some(NtServiceId::MakesPort) => port::make(cx, me),
+        Some(NtServiceId::PutsPacket) => port::put(cx, me, call),
+        Some(NtServiceId::TakesPackets) => port::take(cx, me, call),
         None => Err(Early::Unwritten),
     };
     let status = match done {
@@ -101,8 +118,8 @@ fn close<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: Call) -> Result<(),
     if [NtHandle::CURRENT_PROCESS, NtHandle::CURRENT_THREAD].contains(&handle) {
         return Ok(());
     }
-    drop(me.process.takes_back(&mut cx.at, handle)?);
-    Ok(())
+    let object = me.process.takes_back(&mut cx.at, handle)?;
+    port::let_go(cx, object)
 }
 
 record! {

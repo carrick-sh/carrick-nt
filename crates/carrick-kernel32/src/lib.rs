@@ -13,10 +13,10 @@
 #![no_std]
 
 use carrick_nt_abi::{
-    GuestVa, IoStatusBlock, NtHandle, NtStatus, Peb, RtlUserProcessParameters, Teb, ThreadSlots,
-    Win32Error,
+    GuestVa, IoStatusBlock, NtHandle, NtStatus, OverlappedEntry, Peb, RtlUserProcessParameters,
+    SystemInfo, Teb, ThreadSlots, Win32Error,
 };
-use carrick_nt_user::{Change, Slots};
+use carrick_nt_user::{Change, ControlHandlers, ErrorMode, Slots};
 use core::panic::PanicInfo;
 
 // The compiler makes what the linker needs for this by itself.
@@ -50,6 +50,22 @@ extern "system" {
     fn carrick_sleep(milliseconds: u32) -> NtStatus;
     fn carrick_make_event(stays: u32, is_set: u32, to: *mut NtHandle) -> NtStatus;
     fn carrick_set_event(event: NtHandle, is_set: u32) -> NtStatus;
+    fn carrick_make_timer(stays: u32, to: *mut NtHandle) -> NtStatus;
+    fn carrick_set_timer(timer: NtHandle, first: i64, period: u32) -> NtStatus;
+    fn carrick_stop_timer(timer: NtHandle) -> NtStatus;
+    fn carrick_tell_time(to: *mut [u64; 2]);
+    fn carrick_tell_machine(to: *mut [u64; 2]);
+    fn carrick_tell_handle(handle: NtHandle, to: *mut u32) -> NtStatus;
+    fn carrick_copy_handle(handle: NtHandle, to: *mut NtHandle) -> NtStatus;
+    fn carrick_make_port(to: *mut NtHandle) -> NtStatus;
+    fn carrick_put_packet(port: NtHandle, bytes: u32, key: u64, overlapped: GuestVa) -> NtStatus;
+    fn carrick_take_packets(
+        port: NtHandle,
+        entries: *mut OverlappedEntry,
+        room: u32,
+        milliseconds: u32,
+        to: *mut u32,
+    ) -> NtStatus;
     fn carrick_make_thread(
         runs: GuestVa,
         argument: GuestVa,
@@ -708,6 +724,333 @@ pub unsafe extern "system" fn ResetEvent(event: NtHandle) -> i32 {
     says(carrick_set_event(event, 0))
 }
 
+/// What a program has at an address of its own choice. If nobody can read there, that's an exception of the program's.
+#[expect(clippy::disallowed_methods, reason = "a program's address may be odd")]
+unsafe fn taken<T: Copy>(from: *const T) -> T {
+    from.read_unaligned()
+}
+/// The same, to write there.
+#[expect(clippy::disallowed_methods, reason = "as above")]
+unsafe fn gives<T: Copy>(to: *mut T, its: T) {
+    to.write_unaligned(its)
+}
+
+/// `CREATE_WAITABLE_TIMER_MANUAL_RESET`.
+const TIMER_STAYS: u32 = 1;
+/// `CREATE_WAITABLE_TIMER_HIGH_RESOLUTION`. Ours are all as exact as the machine's clock.
+const TIMER_IS_EXACT: u32 = 2;
+/// Makes a timer without a name, as with an event. If it's done, the last error is 0.
+///
+/// Citations:
+/// - Microsoft Learn: CreateWaitableTimerExW function
+///
+/// # Safety
+/// It touches nothing of the program's.
+#[no_mangle]
+pub unsafe extern "system" fn CreateWaitableTimerExW(
+    _security: GuestVa,
+    name: GuestVa,
+    flags: u32,
+    _access: u32,
+) -> NtHandle {
+    let mut timer = NtHandle::NULL;
+    let status = if flags & !(TIMER_STAYS | TIMER_IS_EXACT) != 0 {
+        NtStatus::STATUS_INVALID_PARAMETER
+    } else if name != GuestVa::NULL {
+        NtStatus::STATUS_NOT_IMPLEMENTED
+    } else {
+        carrick_make_timer(flags & TIMER_STAYS, &mut timer)
+    };
+    if says(status) != 0 {
+        SetLastError(Win32Error::NONE)
+    }
+    timer
+}
+/// Sets a timer. If it's done, the last error is 0.
+///
+/// "If the system does not support a restore, the call succeeds, but GetLastError returns ERROR_NOT_SUPPORTED." Here nothing sleeps that a
+/// timer could wake up.
+///
+/// Citations:
+/// - Microsoft Learn: SetWaitableTimer function
+///
+/// # Safety
+/// The time has to be there.
+#[no_mangle]
+pub unsafe extern "system" fn SetWaitableTimer(
+    timer: NtHandle,
+    first: *const i64,
+    period: i32,
+    calls: GuestVa,
+    _argument: GuestVa,
+    wakes: i32,
+) -> i32 {
+    let status = match u32::try_from(period) {
+        Err(_) => NtStatus::STATUS_INVALID_PARAMETER,
+        Ok(_) if calls != GuestVa::NULL => NtStatus::STATUS_NOT_IMPLEMENTED,
+        Ok(period) => carrick_set_timer(timer, taken(first), period),
+    };
+    let done = says(status);
+    if done != 0 {
+        SetLastError(if wakes != 0 {
+            Win32Error::NOT_SUPPORTED
+        } else {
+            Win32Error::NONE
+        })
+    }
+    done
+}
+/// Citations:
+/// - Microsoft Learn: CancelWaitableTimer function
+///
+/// # Safety
+/// It touches nothing of the program's.
+#[no_mangle]
+pub unsafe extern "system" fn CancelWaitableTimer(timer: NtHandle) -> i32 {
+    says(carrick_stop_timer(timer))
+}
+/// How long the machine's counter has run, in units of 100 ns, and how many of them it is since 1601.
+unsafe fn time() -> [u64; 2] {
+    let mut its = [0; 2];
+    carrick_tell_time(&mut its);
+    its
+}
+/// Citations:
+/// - Microsoft Learn: QueryPerformanceCounter function
+///
+/// # Safety
+/// The place for it has to be there.
+#[no_mangle]
+pub unsafe extern "system" fn QueryPerformanceCounter(to: *mut u64) -> i32 {
+    let [run, _] = time();
+    gives(to, run);
+    1
+}
+/// Citations:
+/// - Microsoft Learn: QueryPerformanceFrequency function
+/// - What Windows says: `timer_rules.json`
+///
+/// # Safety
+/// The place for it has to be there.
+#[no_mangle]
+pub unsafe extern "system" fn QueryPerformanceFrequency(to: *mut u64) -> i32 {
+    gives(to, 10_000_000);
+    1
+}
+/// Two numbers of 32 bits, the lower one first. That is a number of 64 bits at an address that needn't be a multiple of 8.
+///
+/// Citations:
+/// - Microsoft Learn: GetSystemTimeAsFileTime function, FILETIME structure
+///
+/// # Safety
+/// The place for it has to be there.
+#[no_mangle]
+pub unsafe extern "system" fn GetSystemTimeAsFileTime(to: *mut u64) {
+    let [_, now] = time();
+    gives(to, now)
+}
+
+/// What a handle is for: a pipe, or a device where everything is gone.
+///
+/// Citations:
+/// - Microsoft Learn: GetFileType function
+///
+/// # Safety
+/// It touches nothing of the program's.
+#[no_mangle]
+pub unsafe extern "system" fn GetFileType(handle: NtHandle) -> u32 {
+    let mut kind = 0; // FILE_TYPE_UNKNOWN
+    says(carrick_tell_handle(handle, &mut kind));
+    kind
+}
+/// Nothing here is a console.
+///
+/// Citations:
+/// - Microsoft Learn: GetConsoleMode function
+#[no_mangle]
+pub extern "system" fn GetConsoleMode(_handle: NtHandle, _to: *mut u32) -> i32 {
+    SetLastError(Win32Error::INVALID_HANDLE);
+    0
+}
+/// Gives a second handle for the same thing. Both processes have to be this one.
+///
+/// Our handles all allow the same, so nobody can have a copy that allows less, and it says so.
+///
+/// Citations:
+/// - Microsoft Learn: DuplicateHandle function
+///
+/// # Safety
+/// The place for it has to be there.
+#[no_mangle]
+pub unsafe extern "system" fn DuplicateHandle(
+    from: NtHandle,
+    handle: NtHandle,
+    into: NtHandle,
+    to: *mut NtHandle,
+    _access: u32,
+    _inherits: i32,
+    options: u32,
+) -> i32 {
+    const CLOSES_THE_FIRST: u32 = 1; // DUPLICATE_CLOSE_SOURCE
+    const ALLOWS_THE_SAME: u32 = 2; // DUPLICATE_SAME_ACCESS
+    let mut copy = NtHandle::NULL;
+    let us = [from, into].map(|its| its == NtHandle::CURRENT_PROCESS);
+    let done = if us != [true; 2] {
+        NtStatus::STATUS_INVALID_HANDLE
+    } else if options & ALLOWS_THE_SAME == 0 {
+        NtStatus::STATUS_NOT_IMPLEMENTED
+    } else {
+        carrick_copy_handle(handle, &mut copy)
+    };
+    if options & CLOSES_THE_FIRST != 0 && us[0] {
+        // "This occurs regardless of any error status returned."
+        let _ = carrick_close(handle);
+    }
+    gives(to, copy);
+    says(done)
+}
+/// Makes an event, as [`CreateEventW`]. Without a name, the two are the same.
+///
+/// Citations:
+/// - Microsoft Learn: CreateEventA function
+///
+/// # Safety
+/// It touches nothing of the program's.
+#[no_mangle]
+pub unsafe extern "system" fn CreateEventA(
+    security: GuestVa,
+    stays: i32,
+    is_set: i32,
+    name: GuestVa,
+) -> NtHandle {
+    CreateEventW(security, stays, is_set, name)
+}
+
+static ERROR_MODE: ErrorMode = ErrorMode::new();
+/// Citations:
+/// - Microsoft Learn: GetErrorMode function
+#[no_mangle]
+pub extern "system" fn GetErrorMode() -> u32 {
+    ERROR_MODE.now()
+}
+/// Citations:
+/// - Microsoft Learn: SetErrorMode function
+#[no_mangle]
+pub extern "system" fn SetErrorMode(to: u32) -> u32 {
+    ERROR_MODE.sets(to)
+}
+static CONTROL_HANDLERS: ControlHandlers = ControlHandlers::new();
+/// Adds a handler for Ctrl+C, or takes one out. Without a handler, the program only says whether it wants to hear of Ctrl+C at all, and nobody
+/// can press it here.
+///
+/// Citations:
+/// - Microsoft Learn: SetConsoleCtrlHandler function
+#[no_mangle]
+pub extern "system" fn SetConsoleCtrlHandler(handler: GuestVa, adds: i32) -> i32 {
+    let its = handler.as_u64();
+    let why = if its == 0 {
+        return 1;
+    } else if adds != 0 {
+        if CONTROL_HANDLERS.add(its) {
+            return 1;
+        }
+        Win32Error::NOT_ENOUGH_MEMORY
+    } else {
+        if CONTROL_HANDLERS.remove(its) {
+            return 1;
+        }
+        Win32Error::INVALID_PARAMETER
+    };
+    SetLastError(why);
+    0
+}
+
+/// On which CPUs a program may run, a bit for each, and its number.
+unsafe fn machine() -> [u64; 2] {
+    let mut its = [0; 2];
+    carrick_tell_machine(&mut its);
+    its
+}
+/// Citations:
+/// - Microsoft Learn: GetCurrentProcessId function
+///
+/// # Safety
+/// It touches nothing of the program's.
+#[no_mangle]
+pub unsafe extern "system" fn GetCurrentProcessId() -> u32 {
+    let [_, number] = machine();
+    number as u32
+}
+/// On which CPUs this program may run, and which there are. Here that's the same.
+///
+/// Citations:
+/// - Microsoft Learn: GetProcessAffinityMask function
+///
+/// # Safety
+/// Both places have to be there.
+#[no_mangle]
+pub unsafe extern "system" fn GetProcessAffinityMask(
+    process: NtHandle,
+    mine: *mut u64,
+    all: *mut u64,
+) -> i32 {
+    if process != NtHandle::CURRENT_PROCESS {
+        return says(NtStatus::STATUS_INVALID_HANDLE);
+    }
+    let [cpus, _] = machine();
+    gives(mine, cpus);
+    gives(all, cpus);
+    1
+}
+/// Says yes, and changes nothing: whoever has waited gets no turn ahead of others here anyway.
+///
+/// Citations:
+/// - Microsoft Learn: SetProcessPriorityBoost function
+///
+/// # Safety
+/// It touches nothing of the program's.
+#[no_mangle]
+pub unsafe extern "system" fn SetProcessPriorityBoost(process: NtHandle, _off: i32) -> i32 {
+    says(if process == NtHandle::CURRENT_PROCESS {
+        NtStatus::STATUS_SUCCESS
+    } else {
+        NtStatus::STATUS_INVALID_HANDLE
+    })
+}
+/// Citations:
+/// - Microsoft Learn: GetSystemInfo function, SYSTEM_INFO structure
+/// - The addresses are those of `small_answers.json`
+///
+/// # Safety
+/// The place for it has to be there.
+#[no_mangle]
+pub unsafe extern "system" fn GetSystemInfo(to: *mut SystemInfo) {
+    let [cpus, _] = machine();
+    // "Intel 64 and IA-32 Architectures Software Developer's Manual", CPUID with EAX = 1. Every CPU of 64 bits has it.
+    let cpu = core::arch::x86_64::__cpuid(1).eax;
+    let part = |from: u32, bits: u32| cpu >> from & ((1 << bits) - 1);
+    let mut family = part(8, 4);
+    let model = part(16, 4) << 4 | part(4, 4);
+    if family == 15 {
+        family += part(20, 8)
+    }
+    let (architecture, kind) = SystemInfo::AMD64;
+    let its = SystemInfo {
+        architecture,
+        reserved: 0,
+        page_size: 0x1000,
+        lowest: GuestVa::new(0x1_0000),
+        highest: GuestVa::new(0x7fff_fffe_ffff),
+        cpus,
+        count: cpus.count_ones(),
+        kind,
+        granularity: 0x1_0000,
+        level: family as u16,
+        revision: (model << 8 | part(0, 4)) as u16,
+    };
+    gives(to, its)
+}
+
 /// Which slots for thread-local data this program has.
 static SLOTS: Slots = Slots::new();
 /// `TLS_OUT_OF_INDEXES`.
@@ -774,6 +1117,120 @@ pub extern "system" fn TlsSetValue(index: u32, new: u64) -> i32 {
         *noted = now.as_u32();
         1
     }
+}
+
+/// Makes a port, if there is no file. No file can be bound to one yet.
+///
+/// Citations:
+/// - Microsoft Learn: CreateIoCompletionPort function
+///
+/// # Safety
+/// It touches nothing of the program's.
+#[no_mangle]
+pub unsafe extern "system" fn CreateIoCompletionPort(
+    file: NtHandle,
+    existing: NtHandle,
+    _key: u64,
+    _threads: u32,
+) -> NtHandle {
+    let mut port = NtHandle::NULL;
+    let status = if file != NtHandle::INVALID {
+        // A handle that nobody has is a wrong one. For every other one we'd have to have files.
+        match carrick_tell_handle(file, &mut 0) {
+            NtStatus::STATUS_INVALID_HANDLE => NtStatus::STATUS_INVALID_HANDLE,
+            _ => NtStatus::STATUS_NOT_IMPLEMENTED,
+        }
+    } else if existing != NtHandle::NULL {
+        // "If a value other than NULL is specified, FileHandle must be a valid file handle"
+        NtStatus::STATUS_INVALID_PARAMETER
+    } else {
+        carrick_make_port(&mut port)
+    };
+    says(status);
+    port
+}
+
+/// Puts a packet into a port.
+///
+/// Citations:
+/// - Microsoft Learn: PostQueuedCompletionStatus function
+///
+/// # Safety
+/// Nobody looks at `overlapped`.
+#[no_mangle]
+pub unsafe extern "system" fn PostQueuedCompletionStatus(
+    port: NtHandle,
+    bytes: u32,
+    key: u64,
+    overlapped: GuestVa,
+) -> i32 {
+    says(carrick_put_packet(port, bytes, key, overlapped))
+}
+
+/// Waits for one packet. If none comes, `overlapped` is null, and the other two stay as they are.
+///
+/// Citations:
+/// - Microsoft Learn: GetQueuedCompletionStatus function
+///
+/// # Safety
+/// The three places have to be there.
+#[no_mangle]
+pub unsafe extern "system" fn GetQueuedCompletionStatus(
+    port: NtHandle,
+    bytes: *mut u32,
+    key: *mut u64,
+    overlapped: *mut GuestVa,
+    milliseconds: u32,
+) -> i32 {
+    let mut packet = OverlappedEntry::default();
+    // The page says that it's null if there is no packet. And a bad address here fails before one is gone.
+    gives(overlapped, GuestVa::NULL);
+    let done = says(carrick_take_packets(
+        port,
+        &mut packet,
+        1,
+        milliseconds,
+        &mut 0,
+    ));
+    if done != 0 {
+        gives(bytes, packet.bytes);
+        gives(key, packet.key);
+        gives(overlapped, packet.overlapped);
+    }
+    done
+}
+
+/// Waits for a packet, and takes as many as there are then.
+///
+/// Citations:
+/// - Microsoft Learn: GetQueuedCompletionStatusEx function
+///
+/// # Safety
+/// `count` has to be there. The kernel looks at `entries` itself.
+#[no_mangle]
+pub unsafe extern "system" fn GetQueuedCompletionStatusEx(
+    port: NtHandle,
+    entries: *mut OverlappedEntry,
+    room: u32,
+    count: *mut u32,
+    milliseconds: u32,
+    _alertable: i32,
+) -> i32 {
+    let mut its = 0;
+    let status = if entries.is_null() {
+        // Every other address that can't be is `ERROR_NOACCESS`.
+        NtStatus::STATUS_INVALID_PARAMETER
+    } else {
+        carrick_take_packets(port, entries, room, milliseconds, &mut its)
+    };
+    // Windows says 0 if there was a wait and nothing has come, and nothing at all if somebody has asked in a wrong way.
+    if matches!(
+        status,
+        NtStatus::STATUS_SUCCESS | NtStatus::STATUS_TIMEOUT | NtStatus::STATUS_ABANDONED_WAIT_0
+    ) {
+        gives(count, its)
+    }
+    says(status)
 }
 
 #[panic_handler]

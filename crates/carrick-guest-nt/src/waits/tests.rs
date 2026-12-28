@@ -6,7 +6,7 @@ use crate::{
     objects::{Handles, Object, Room},
 };
 use carrick_ladder::{alone::alone, fake_cpu::FakeCpu};
-use carrick_sync::{Law, Locked, SignalsL};
+use carrick_sync::{Law, Locked, SignalsL, Top};
 use carrick_wire::{StartError, Ticks};
 use core::slice::from_ref;
 use std::{
@@ -19,9 +19,11 @@ use std::{
 
 /// How many have come to the end of their looks.
 static DONE: AtomicU32 = AtomicU32::new(0);
-#[derive(Default)]
 struct Looks(Nt<S>);
 impl Shared for Looks {
+    fn new(at: &mut At<'_, Top>) -> Result<Self, NoMemory> {
+        Nt::new(at).map(Looks)
+    }
     fn does(&'static self, cx: &mut Cx<'_, S>, _: &[u8]) -> Result<(), StartError> {
         let at = &mut cx.at;
         let (thread, _) = self.0.new_thread(at)?;
@@ -29,11 +31,14 @@ impl Shared for Looks {
         assert_eq!(thread.code(at), None, "it runs");
         thread.will_end(at, first);
         assert_eq!(thread.code(at), None, "it's still there");
-        assert!(thread.signal.try_now(at, &()).is_none(), "it's still there");
+        assert!(
+            thread.signal().try_now(at, &()).is_none(),
+            "it's still there"
+        );
         thread.will_end(at, second);
         thread.has_ended(at);
         assert_eq!(thread.code(at), Some(first), "its first word is right");
-        assert!(thread.signal.try_now(at, &()).is_some(), "it has ended");
+        assert!(thread.signal().try_now(at, &()).is_some(), "it has ended");
         DONE.fetch_add(1, SeqCst);
         Ok(())
     }
@@ -59,21 +64,14 @@ struct OneThread {
     itself: Locked<Itself, ObjectL, S>,
     handles: Locked<Handles<S>, SignalsL, S>,
 }
-impl Default for OneThread {
-    fn default() -> Self {
-        OneThread {
-            nt: Nt::default(),
-            itself: Locked::new(Itself::default()),
-            handles: Locked::new(Handles::none()),
-        }
-    }
-}
 /// What a process does with the thread and its handle.
 const BEGINS: u8 = 0;
 /// So many milliseconds at most, or for ever if it's 0. Then it looks once more, if the thread has ended.
 const WAITS: u8 = 1;
 const CLOSES: u8 = 2;
 const ENDS: u8 = 3;
+/// After so many milliseconds. Whoever waits hasn't come back yet.
+const ENDS_LATER: u8 = 4;
 /// The code of the thread.
 const CODE: NtStatus = NtStatus::from_raw(7);
 /// How each wait has ended, and the code of the thread then.
@@ -82,6 +80,13 @@ fn heard() -> Vec<(Came, Option<NtStatus>)> {
     core::mem::take(&mut *HEARD.lock().unwrap())
 }
 impl Shared for OneThread {
+    fn new(at: &mut At<'_, Top>) -> Result<Self, NoMemory> {
+        Ok(OneThread {
+            nt: Nt::new(at)?,
+            itself: Locked::new(Itself::default()),
+            handles: Locked::new(Handles::none()),
+        })
+    }
     fn does(&'static self, cx: &mut Cx<'_, S>, what: &[u8]) -> Result<(), StartError> {
         let handle = NtHandle::FIRST_INPUT;
         match *what {
@@ -115,7 +120,12 @@ impl Shared for OneThread {
                 let gone = self.handles.with(&mut cx.at, |all, _| all.get(handle));
                 assert!(gone.is_err(), "it's nobody's handle now");
             }
-            [ENDS] => {
+            [ENDS] | [ENDS_LATER, _] => {
+                if let [_, milliseconds] = *what {
+                    let limit = Limit::After(Duration::from_millis(milliseconds.into()));
+                    assert!(matches!(waits(cx, &[], limit), Ok(Came::TimeOver)));
+                    assert_eq!(*HEARD.lock().unwrap(), [], "it comes too late");
+                }
                 let its = self.itself.with(&mut cx.at, |itself, _| itself.0.take());
                 let its = its.expect("it runs");
                 its.will_end(&mut cx.at, CODE);
@@ -140,8 +150,8 @@ fn a_wait_outlives_its_handle() {
         all.stop()
     })
 }
-/// A thread ends just before the time is over, just after it, and after it but before the CPU has looked at its clock. There is one CPU, so
-/// the order is always the same. What two of them can do in one moment is up to the locks of the core, and their models have that.
+/// A thread ends just before the time is over, just after it, after it but before the CPU has looked at its clock, and after that but before
+/// the one who waits goes on. There is one CPU, so the order is always the same. What two of them can do in one moment is up to the locks of the core, and their models have that.
 #[test]
 fn an_end_and_a_time_may_meet() {
     alone("waits::tests::an_end_and_a_time_may_meet", || {
@@ -180,6 +190,18 @@ fn an_end_and_a_time_may_meet() {
         all.start(&[ENDS]);
         all.start(&[WAITS, 10]);
         assert_eq!(heard(), [ended], "a late look");
+        all.start(&[CLOSES]);
+
+        // Both are due at the same moment, and whoever ends the thread has its turn first. The wait is over then, and hasn't come back.
+        all.start(&[BEGINS]);
+        all.start(&[ENDS_LATER, 10]);
+        all.start(&[WAITS, 10]);
+        all.time_passes(time);
+        all.alarms();
+        let late = (Came::TimeOver, Some(CODE));
+        assert_eq!(heard(), [late], "the time has won already");
+        all.start(&[WAITS, 10]);
+        assert_eq!(heard(), [ended], "the end after it is there");
         all.start(&[CLOSES]);
         all.stop()
     })

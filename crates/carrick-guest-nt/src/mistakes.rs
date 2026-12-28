@@ -26,6 +26,16 @@ carrick_wire::mistakes! {
     UpperHalvesAreForgotten => ["carrick-nt it_goes_on_with_what_a_handler_chose" says "the upper half"];
     /// A handle has been closed, and it's still good.
     AClosedHandleStays => ["carrick-nt a_thread_comes_and_goes" says "a closed handle"];
+    /// A port gives out the packet that came last.
+    TheNewestPacketComesFirst => ["carrick-nt packets_come_out_in_order" says "the first of three"];
+    /// There are several packets and room for all, and only one comes.
+    OnlyOneComesOut => ["carrick-nt packets_come_out_in_order" says "how many came at once"];
+    /// A thread takes a packet, and only then hears that there's no place for it.
+    APacketIsTakenForNowhere => ["carrick-nt no_packet_is_lost_for_a_bad_address" says "the packet has gone"];
+    /// Whoever finds no packet never waits for one.
+    NobodyWaits => ["carrick-nt a_time_limit_ends_a_wait_at_a_port" says "it didn't wait"];
+    /// A port is closed while a thread waits there, and nobody tells it.
+    AClosedPortTellsNobody => ["carrick-guest-nt port::tests::whoever_waits_is_let_go" says "nobody told them that the port is closed"];
     /// A program has put a mark into the lowest bits of a handle, and nobody finds what it stands for.
     TheLowestBitsCount => ["carrick-nt the_lowest_bits_of_a_handle_say_nothing" says "a wait with the lowest bit"];
     /// `CONTEXT` has two places for `mxcsr`, and a handler has changed the one that counts.
@@ -76,4 +86,22 @@ carrick_wire::mistakes! {
     ZeroWriteSkipsClosedPipe => ["carrick-nt a_write_to_a_closed_pipe_is_refused" says "a zero-length write to a closed pipe succeeded"];
     /// The buffer readability look stops after the first page, letting earlier pages go out before faulting.
     BufferProbeStopsAtFirstPage => ["carrick-nt a_partially_mapped_buffer_writes_nothing" says "bytes went out despite a partially mapped buffer"];
+    /// A timer is set again, and nobody asks whether it's still in a clock.
+    ATimerJoinsTwice => ["carrick-guest-nt timers::model::every_order_of_two_cpus" says "a node was enrolled twice"];
+    /// A clock calls, and the timer doesn't come again. It forgets its clock, and is still in it.
+    TheLastTimeLeavesNoClock => ["carrick-guest-nt timers::model::every_order_of_two_cpus" says "a node was enrolled twice"];
+    /// It was set on one CPU, and is set again on another, which looks for it in its own clock.
+    ATimerAsksThisClock => ["carrick-guest-nt timers::model::every_order_of_two_cpus" says "it waits in another clock"];
+    /// A clock's call comes late. Meanwhile the timer was set for another time, and the call counts for that.
+    AnOldCallCounts => ["carrick-guest-nt timers::model::every_order_of_two_cpus" says "it comes too early"];
+    /// A machine that was late goes through every period that has passed.
+    EachMissedTimeComes => ["carrick-guest-nt timers::tests::a_late_timer_comes_once" says "each time that it has missed comes"];
+    /// The last handle is closed, and the timer's clock still has it.
+    ATimerRunsForEver => ["carrick-guest-nt timers::tests::a_timer_ends_with_its_last_handle" says "nobody can hear of it, and it runs"];
+    /// There is no memory for a timer, and it takes a place among those that there may be, for ever.
+    ATimerThatNeverWasCounts => ["carrick-guest-nt timers::tests::a_timer_that_never_was_doesnt_count" says "there is room for so many"];
+    /// A program can make the clock's queue as long as it wants.
+    TimersHaveNoLimit => ["carrick-guest-nt timers::tests::as_many_timers_as_there_may_be" says "there is no limit"];
+    /// A process and its first thread have the same number.
+    AProcessIsItsFirstThread => ["carrick-nt a_program_asks_about_itself" says "the number of its thread"];
 }

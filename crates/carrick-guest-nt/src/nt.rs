@@ -4,13 +4,15 @@ use crate::{
     handlers::Handlers,
     load,
     objects::{Handles, Object, Room},
+    port::{self, Port},
     regs::NtRegs,
     threads::{ItsMemory, Numbers, ThreadNr},
+    timers::{There, Timer},
     waits::Waitable,
 };
 use carrick_arch::{Arch, UserVa};
 use carrick_kernel::*;
-use carrick_mem::{Pool, Pooled, Ref, Sys, as_dyn};
+use carrick_mem::{NoMemory, Pool, Pooled, Ref, Sys, as_dyn};
 use carrick_nt_abi::{NtHandle, NtStatus};
 use carrick_nt_payload::Image;
 use carrick_sync::{Alerts, At, Drain, Locked, ObjectL, SignalsL, Top};
@@ -25,16 +27,27 @@ pub struct Nt<S: Sys> {
     pub(crate) threads: Pool<NtThread<S>>,
     processes: Pool<NtProcess<S>>,
     pub(crate) waitables: Pool<Waitable<S>>,
+    pub(crate) ports: Pool<Port<S>>,
     pub(crate) numbers: Locked<Numbers<S>, ObjectL, S>,
+    /// Each that runs is in a CPU's clock, and [`Personality::audit`] shows it there.
+    pub(crate) timers: Pool<Timer<S>>,
+    pub(crate) timers_there: Locked<There, ObjectL, S>,
 }
-impl<S: Sys> Default for Nt<S> {
-    fn default() -> Self {
-        Nt {
+impl<S: Sys> Nt<S> {
+    pub fn new(at: &mut At<'_, Top>) -> Result<Self, NoMemory> {
+        Ok(Nt {
             threads: Pool::new::<S>(),
             processes: Pool::new::<S>(),
             waitables: Pool::new::<S>(),
+            ports: Pool::new::<S>(),
             numbers: Locked::new(Numbers::none()),
-        }
+            timers: Pool::listed::<S, _>(at)?,
+            timers_there: Locked::new(There::NONE),
+        })
+    }
+    /// Its timers wait, each in a CPU's clock.
+    pub(crate) fn shows(&self, idle: &mut AllIdle<'_, S>) -> Result<(), Finding> {
+        idle.each(&self.timers, |timer, idle| timer.shows(idle))
     }
 }
 impl<S: Sys> Personality<S> for Nt<S>
@@ -53,6 +66,7 @@ where
         let image = Image::read(&what.payload).ok_or(StartError::BadProgram)?;
         let process = NtProcess {
             kind: self,
+            number: self.new_number(at)?,
             handles: Locked::new(first_handles(at, what)?),
             handlers: Locked::new(Handlers::none()),
             exceptions: image.start().exceptions,
@@ -73,9 +87,8 @@ where
             thread: as_dyn!(thread, dyn ThreadRole<S>),
         })
     }
-    /// Nothing of its own waits.
-    fn audit(&self, _: &mut AllIdle<'_, S>) -> Result<(), Finding> {
-        Ok(())
+    fn audit(&self, idle: &mut AllIdle<'_, S>) -> Result<(), Finding> {
+        self.shows(idle)
     }
 }
 
@@ -118,7 +131,9 @@ impl<S: Sys> NtThread<S> {
         }
         match self.process.handles.with(at, |all, _| all.get(handle))? {
             Object::Waitable(its) => Ok(its),
-            Object::Input(_) | Object::Output(_) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
+            Object::Input(_) | Object::Output(_) | Object::Port(_) => {
+                Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH)
+            }
         }
     }
 }
@@ -151,6 +166,7 @@ where
 const IN_ONE_STRETCH: usize = 64;
 pub(crate) struct NtProcess<S: Sys> {
     pub(crate) kind: &'static Nt<S>,
+    pub(crate) number: ThreadNr,
     /// Its level comes before that of the threads of a process, because a new thread gets its handle in the hold in which it comes.
     pub(crate) handles: Locked<Handles<S>, SignalsL, S>,
     pub(crate) handlers: Locked<Handlers<S>, ObjectL, S>,
@@ -172,8 +188,20 @@ impl<S: Sys> NtProcess<S> {
             // Real Windows Server 2025 returns `STATUS_ACCESS_DENIED` when writing to the input handle
             // (`write_edges.json`, `write_to_pipes.json`).
             Ok(Object::Input(_)) => Err(NtStatus::STATUS_ACCESS_DENIED),
-            Ok(Object::Waitable(_)) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
+            Ok(Object::Waitable(_) | Object::Port(_)) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
             Err(why) => Err(why),
+        }
+    }
+    pub(crate) fn port(
+        &self,
+        at: &mut At<'_, Top>,
+        handle: NtHandle,
+    ) -> Result<Ref<Port<S>>, NtStatus> {
+        match self.handles.with(at, |all, _| all.get(handle))? {
+            Object::Port(its) => Ok(its),
+            Object::Input(_) | Object::Output(_) | Object::Waitable(_) => {
+                Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH)
+            }
         }
     }
     /// From now on it's nobody's handle. What it was for may still have others.
@@ -186,7 +214,9 @@ impl<S: Sys> NtProcess<S> {
     }
 }
 impl<S: Sys> Pooled for NtProcess<S> {
-    fn last(&mut self, _: &mut At<'_, Drain>) {}
+    fn last(&mut self, at: &mut At<'_, Drain>) {
+        drop((self.kind.numbers).with(at, |all, _| all.back(self.number)))
+    }
 }
 impl<S: Sys> ProcessRole<S> for NtProcess<S> {
     fn ending(&self, last: &mut LastOut<'_, S>, _: End) {
@@ -198,7 +228,8 @@ impl<S: Sys> ProcessRole<S> for NtProcess<S> {
             core::mem::forget(its);
             return;
         }
-        for (nth, _) in its.apart().enumerate() {
+        for (nth, object) in its.apart().enumerate() {
+            port::let_go_at_the_end(last, object);
             if nth % IN_ONE_STRETCH == IN_ONE_STRETCH - 1 {
                 last.pauses()
             }

@@ -22,12 +22,16 @@ impl Win32Error {
     pub const NOT_ENOUGH_MEMORY: Self = Self(8);
     /// ERROR_GEN_FAILURE (31): something else, which has no error of its own here yet.
     pub const GEN_FAILURE: Self = Self(31);
+    /// ERROR_NOT_SUPPORTED (50).
+    pub const NOT_SUPPORTED: Self = Self(50);
     /// ERROR_INVALID_PARAMETER (87).
     pub const INVALID_PARAMETER: Self = Self(87);
     /// ERROR_NO_DATA (232): "The pipe is being closed."
     pub const NO_DATA: Self = Self(232);
     /// WAIT_TIMEOUT (258).
     pub const WAIT_TIMEOUT: Self = Self(258);
+    /// ERROR_ABANDONED_WAIT_0 (735).
+    pub const ABANDONED_WAIT_0: Self = Self(735);
     /// ERROR_NOACCESS (998): "Invalid access to memory location."
     pub const NOACCESS: Self = Self(998);
     /// ERROR_NO_SYSTEM_RESOURCES (1450).
@@ -35,10 +39,11 @@ impl Win32Error {
 
     /// What Win32 says for a status. `None` if the call has done what it should.
     ///
-    /// One of them looks like success and isn't: the time is over.
+    /// Two of them look like success and aren't: the time is over, and what a thread waited for has gone.
     pub const fn of(status: NtStatus) -> Option<Self> {
         Some(match status {
             NtStatus::STATUS_TIMEOUT => Self::WAIT_TIMEOUT,
+            NtStatus::STATUS_ABANDONED_WAIT_0 => Self::ABANDONED_WAIT_0,
             NtStatus::STATUS_INVALID_HANDLE | NtStatus::STATUS_OBJECT_TYPE_MISMATCH => {
                 Self::INVALID_HANDLE
             }

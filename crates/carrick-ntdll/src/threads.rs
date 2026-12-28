@@ -3,7 +3,8 @@
 //! The kernel makes a thread's memory and tells it all in registers. Here the thread fills its own block, before anything of the program's runs.
 use crate::asks;
 use carrick_nt_abi::{
-    GuestVa, NtHandle, NtServiceId, NtStatus, OurParameters, Peb, RtlUserProcessParameters, Teb,
+    GuestVa, NtHandle, NtServiceId, NtStatus, OurParameters, OverlappedEntry, Peb,
+    RtlUserProcessParameters, Teb,
 };
 use core::{
     arch::{asm, naked_asm},
@@ -175,6 +176,84 @@ unsafe extern "system" fn carrick_make_event(
     if status == NtStatus::STATUS_SUCCESS {
         // SAFETY: our `kernel32` has it on its stack.
         unsafe { to.write(NtHandle::from_raw(handle)) }
+    }
+    status
+}
+/// `CreateWaitableTimerEx`: whether it stays set for everybody.
+#[no_mangle]
+unsafe extern "system" fn carrick_make_timer(stays: u32, to: *mut NtHandle) -> NtStatus {
+    let (status, [handle, _]) = asks(NtServiceId::MakesTimer, [stays.into(), 0, 0, 0]);
+    if status == NtStatus::STATUS_SUCCESS {
+        // SAFETY: our `kernel32` has it on its stack.
+        unsafe { to.write(NtHandle::from_raw(handle)) }
+    }
+    status
+}
+/// What time it is, in units of 100 ns: how long the machine's counter has run, and since 1601.
+///
+/// Each look is a call of the kernel. Windows has a page for it that every program can read, and ours comes later.
+#[no_mangle]
+unsafe extern "system" fn carrick_tell_time(to: *mut [u64; 2]) {
+    let (_, both) = asks(NtServiceId::TellsTime, [0; 4]);
+    // SAFETY: our `kernel32` has it on its stack.
+    unsafe { to.write(both) }
+}
+/// The CPUs, a bit for each, and the process's number.
+#[no_mangle]
+unsafe extern "system" fn carrick_tell_machine(to: *mut [u64; 2]) {
+    let (_, both) = asks(NtServiceId::TellsMachine, [0; 4]);
+    // SAFETY: our `kernel32` has it on its stack.
+    unsafe { to.write(both) }
+}
+/// `GetFileType`: what this handle is for.
+#[no_mangle]
+unsafe extern "system" fn carrick_tell_handle(handle: NtHandle, to: *mut u32) -> NtStatus {
+    let (status, [kind, _]) = asks(NtServiceId::TellsHandle, [handle.as_u64(), 0, 0, 0]);
+    if status == NtStatus::STATUS_SUCCESS {
+        // SAFETY: our `kernel32` has it on its stack.
+        unsafe { to.write(kind as u32) }
+    }
+    status
+}
+/// `DuplicateHandle` in the same process.
+#[no_mangle]
+unsafe extern "system" fn carrick_copy_handle(handle: NtHandle, to: *mut NtHandle) -> NtStatus {
+    let (status, [copy, _]) = asks(NtServiceId::CopiesHandle, [handle.as_u64(), 0, 0, 0]);
+    if status == NtStatus::STATUS_SUCCESS {
+        // SAFETY: as above.
+        unsafe { to.write(NtHandle::from_raw(copy)) }
+    }
+    status
+}
+/// `CreateIoCompletionPort` without a file.
+#[no_mangle]
+unsafe extern "system" fn carrick_make_port(to: *mut NtHandle) -> NtStatus {
+    let (status, [handle, _]) = asks(NtServiceId::MakesPort, [0; 4]);
+    if status == NtStatus::STATUS_SUCCESS {
+        // SAFETY: as above.
+        unsafe { to.write(NtHandle::from_raw(handle)) }
+    }
+    status
+}
+/// `GetQueuedCompletionStatusEx`. If some have come, `to` says how many.
+#[no_mangle]
+unsafe extern "system" fn carrick_take_packets(
+    port: NtHandle,
+    entries: *mut OverlappedEntry,
+    room: u32,
+    milliseconds: u32,
+    to: *mut u32,
+) -> NtStatus {
+    let words = [
+        port.as_u64(),
+        entries as u64,
+        room.into(),
+        milliseconds.into(),
+    ];
+    let (status, [count, _]) = asks(NtServiceId::TakesPackets, words);
+    if status == NtStatus::STATUS_SUCCESS {
+        // SAFETY: as above.
+        unsafe { to.write(count as u32) }
     }
     status
 }

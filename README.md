@@ -2,12 +2,14 @@
 
 The NT (Windows) personality for [Carrick](https://github.com/carrick-sh/carrick).
 It runs unmodified Windows binaries on Carrick's shared guest kernel.
+[CHARTER.md](CHARTER.md) says what it's for and where it's going, and
+[AGENTS.md](AGENTS.md) has the rules for working on it.
 
 **Status: a trial.** Its plan is `docs/design/NT-TRIAL.md` in carrick. Our
 kept programs run on Carrick's kernel, except those that the list below names, on x86-64 with KVM, beside Linux programs in the same machine: their output
 and exit codes match what real Windows Server 2025 recorded for the exact same
 binaries (`tests/oracle/receipts/`). The kernel knows calls to write,
-to end, and for threads and events. After a failed instruction it tells our `ntdll` what has happened, and
+to end, for threads and events, and for timers. After a failed instruction it tells our `ntdll` what has happened, and
 it lets a program go on with other registers. Our `ntdll` asks the program's own
 handlers, and a frame can take an exception. A program from elsewhere won't run.
 
@@ -21,12 +23,9 @@ handlers, and a frame can take an exception. A program from elsewhere won't run.
   covers what Windows recorded when only the first part of a buffer is mapped.
 - **`exceptions.exe fastfail`** ends with another code. The core under us doesn't
   say which interrupt an instruction asked for.
-- **`handler_edges.exe`** ends as on Windows with some of its words and not with the
-  others. [docs/windows.md](docs/windows.md) has them.
 - **`exceptions_stack.exe`, `image_rules.exe`, `memory_rules.exe`,
   `waits_many.exe`, `thread_control.exe`, `file_rules.exe`,
-  `timer_rules.exe`, `library_names.exe`, `small_answers.exe`, `thread_stops.exe`,
-  `completion_port.exe` and `completion_port_threads.exe`** each ask real Windows
+  `library_names.exe`, `thread_stops.exe` and `completion_port_threads.exe`** each ask real Windows
   about one subject, and it has answered. No test runs them on Carrick yet, and our
   `kernel32` doesn't have all of the functions that most of them call.
 - **`returns.exe` and `thread_rules.exe alone`** differ in timing. If a program's
