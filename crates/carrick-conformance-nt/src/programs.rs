@@ -215,6 +215,12 @@ pub const MORE_ANSWERS: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/more_answers",
     kind: Kind::Program,
 };
+/// Reading from a pipe, how a file was opened, the current folder, and whether an error has words.
+pub const PIPES_AND_WORDS: Kept = Kept {
+    file: "pipes_and_words.exe",
+    package: "crates/carrick-conformance-nt/fixtures/pipes_and_words",
+    kind: Kind::Program,
+};
 /// What a program can do with its own memory, but for views of a section.
 pub const MEMORY_PAGES: Kept = Kept {
     file: "memory_pages.exe",
@@ -255,7 +261,7 @@ pub const KERNEL32: Kept = Kept {
     package: "crates/carrick-kernel32",
     kind: Kind::Library,
 };
-pub const ALL: [Kept; 31] = [
+pub const ALL: [Kept; 32] = [
     HELLO_CONSOLE,
     ECHO_CMDLINE_ENV,
     START_STATE,
@@ -280,6 +286,7 @@ pub const ALL: [Kept; 31] = [
     LIBRARY_NAMES,
     SMALL_ANSWERS,
     MORE_ANSWERS,
+    PIPES_AND_WORDS,
     THREAD_STOPS,
     MEMORY_PAGES,
     HANDLER_EDGES,
@@ -309,7 +316,7 @@ const fn ends(name: &'static str, kept: Kept, words: &'static [&'static str]) ->
     Recording { name, kept, words }
 }
 /// Every recording that there must be.
-pub const RECORDINGS: [Recording; 65] = [
+pub const RECORDINGS: [Recording; 66] = [
     plain("hello_console", HELLO_CONSOLE),
     Recording {
         name: "echo_cmdline_env",
@@ -397,6 +404,7 @@ pub const RECORDINGS: [Recording; 65] = [
         MORE_ANSWERS,
         &["fail-fast-record"],
     ),
+    plain("pipes_and_words", PIPES_AND_WORDS),
     plain("thread_stops", THREAD_STOPS),
     plain("memory_pages", MEMORY_PAGES),
     ends("thread_stops-wait", THREAD_STOPS, &["wait"]),
