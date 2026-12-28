@@ -212,7 +212,7 @@ impl<S: Sys> ProcessRole<S> for NtProcess<S> {
             }
         }
     }
-    /// It can't be asked, only killed. NT would start a new thread in the process for it, and no process has a second one yet.
+    /// It can't be asked, only killed. NT would start a new thread in the process for it, and the kernel starts none by itself yet.
     fn ask(&self, _: &mut At<'_, Top>, _: Ask) {}
     fn oom_weight(&self) -> u8 {
         1

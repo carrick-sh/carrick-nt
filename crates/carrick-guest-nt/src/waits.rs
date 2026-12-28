@@ -170,7 +170,8 @@ impl Limit {
 }
 /// Every wait of a program's. Without an object, only the time ends it.
 ///
-/// What is there already counts, however short the time is.
+/// What is there already counts, however short the time is. If an object is set at the very moment at which the time is over, the time may win.
+/// Then the object keeps what it has, and the next look finds it.
 #[inline(never)]
 pub(crate) fn waits<S: Sys>(
     cx: &mut Cx<'_, S>,
