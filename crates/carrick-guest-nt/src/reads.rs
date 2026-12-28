@@ -1,20 +1,20 @@
 //! `NtReadFile`: a program reads its input. The wait for bytes is the core's own, and only [`Stops::waits`](crate::stops::Stops) knows that it can
 //! be interrupted.
 use crate::{
-    door::{Early, OnTheStack, index_of, not_copied, probe, probe_writable, range, says_how},
+    door::{Early, OnTheStack, has_room, index_of, not_copied, probe_writable, range, says_how},
     nt::NtThread,
     regs::{AskedRegs, Call, NtRegs},
     stops::{Over, Stops},
 };
-use carrick_arch::{Access, Arch};
+use carrick_arch::Arch;
 use carrick_kernel::{Cx, Found, Stream, StreamEnd};
 use carrick_mem::{AccessError, Sys, Transfer, UserRange};
 use carrick_nt_abi::{IoStatusBlock, NtHandle, NtStatus};
 use carrick_sync::{Ended, Until};
 use carrick_wire::wrong;
 
-/// All that is there, but no more than there is room for. If nothing is there, it waits, also if there is no room for any. The checks come in the order of `NtWriteFile`, and the
-/// program's buffer is looked at before a byte is taken: whoever has given a wrong one can read the bytes later.
+/// All that is there, but no more than there is room for. If nothing is there, it waits, also if there is no room for any. The checks come in the
+/// order of `NtWriteFile`, and the program's buffer is looked at before a byte is taken: whoever has given a wrong one can read the bytes later.
 pub(crate) fn read_file<S: Sys>(
     cx: &mut Cx<'_, S>,
     me: &NtThread<S>,
@@ -31,7 +31,7 @@ where
     let nowhere = NtStatus::STATUS_ACCESS_VIOLATION;
     let room = range(what.buffer, len).ok_or(nowhere)?;
     if len > 0 && !wrong!(AReadLooksAtNothing) {
-        probe(cx, what.buffer, len, Access::Write)?
+        has_room(cx, what.buffer, len)?
     }
     // Nothing ever comes from nowhere, and that isn't an error of a pipe.
     let input = input.ok_or(NtStatus::STATUS_END_OF_FILE)?;

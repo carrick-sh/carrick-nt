@@ -204,10 +204,20 @@ carrick_wire::mistakes! {
     ARecordHasNoGuard => ["carrick-nt an_answer_uses_a_guard_up" says "a thread's registers"];
     /// A read takes its bytes before it looks at the place for them, and nobody gets those that had no place.
     AReadLooksAtNothing => ["carrick-nt a_wrong_read_takes_nothing" says "the buffer goes on where nothing is"];
+    /// A read touches each page of its buffer before it knows how many bytes come.
+    AReadTouchesItsWholeBuffer => [
+        "carrick-guest-nt door::tests::a_buffer_without_memory" says "nothing has come, and it needs memory",
+        "carrick-nt more_room_than_memory" says "three bytes need more memory than there is",
+    ];
+    /// Addresses where nothing is, between two parts of a buffer, count as room.
+    AGapHasRoom => ["carrick-nt a_buffer_with_a_hole" says "over a hole between two regions"];
     /// At the end of a pipe a read says that 0 bytes have come, and not that this is the end.
     TheEndIsEmpty => ["carrick-nt a_read_takes_what_is_there" says "the end"];
     /// A read of 0 bytes is done before anybody looks whether there are any, or whether more can come.
-    NoBytesNeedNoLook => ["carrick-nt a_read_takes_what_is_there" says "no bytes, at the end"];
+    NoBytesNeedNoLook => [
+        "carrick-nt a_read_takes_what_is_there" says "no bytes, at the end",
+        "carrick-nt a_stopped_read_goes_on_where_it_was" says "it never says that one waits",
+    ];
     /// `NtQueryInformationFile` writes what it knows, however little room there is.
     AModeNeedsNoRoom => ["carrick-nt what_a_program_hears_of_a_file" says "too little room"];
     /// A thread that is stopped in the middle of a read ends with it.

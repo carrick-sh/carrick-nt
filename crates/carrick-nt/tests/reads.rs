@@ -6,6 +6,7 @@ mod ours;
 use carrick::{LaunchSpec, Stdin, Stdio};
 use carrick_arch::PAGE;
 use carrick_nt_abi::{NtServiceId, NtStatus};
+use carrick_wire::bytes_of;
 use common::*;
 use ours::*;
 use std::io::{Read, Write};
@@ -89,9 +90,9 @@ fn nothing_comes_from_nowhere() {
         nothing_is_left(machine);
     })
 }
-/// The first one waits, although it wants nothing. Then somebody closes the pipe.
+/// It takes none, however many there are. That it waits for them, `a_stopped_read_goes_on_where_it_was` sees.
 #[test]
-fn a_read_of_no_bytes_waits_for_some() {
+fn a_read_of_no_bytes_takes_none() {
     alone(|| {
         let machine = machine(1);
         let all = [
@@ -217,7 +218,7 @@ fn a_wrong_read_takes_nothing() {
     })
 }
 
-// A thread reads 8 bytes, and there are none. The first one asks where that thread is until it's in the middle of its read, stops it, and says so
+// A thread reads as many bytes as the word before its place says, and there are none. The first one asks where that thread is until it's in the middle of its read, stops it, and says so
 // with a byte on the output. Then it reads one byte itself, and lets the other one go. At the end it writes its own byte, and the other one's eight.
 code!(
     stops_a_reader,
@@ -306,7 +307,8 @@ code!(
     "lea rax, [rsp + 0x50]",
     "mov [rsp + 0x28], rax",
     "mov [rsp + 0x30], rcx",
-    "mov qword ptr [rsp + 0x38], 8",
+    "mov rax, [rcx - 8]",
+    "mov [rsp + 0x38], rax",
     "mov qword ptr [rsp + 0x40], 0",
     "mov qword ptr [rsp + 0x48], 0",
     "mov r10d, 4",
@@ -321,32 +323,150 @@ code!(
     "syscall",
     "ud2",
 );
-/// Whoever stands still in a read takes nothing, and keeps nobody else from it. Once it goes on, it waits again, or finds the rest.
+/// Whoever stands still in a read takes nothing, and keeps nobody else from it. Once it goes on, it waits again, or finds the rest. One that wants
+/// no bytes waits like any other.
 #[test]
 fn a_stopped_read_goes_on_where_it_was() {
+    for (wants, gets) in [(8u64, b"abcdefg\0\0"), (0, b"a\0\0\0\0\0\0\0\0")] {
+        alone(move || {
+            let mut data = vec![0; PAGE - 8];
+            data.extend(bytes_of(&wants));
+            let found = starts_and_reads(2, stops_a_reader(), &data, b"abcdefg");
+            assert_eq!(
+                found, gets,
+                "a byte has gone to the wrong thread, or to none"
+            )
+        })
+    }
+}
+/// The program says with a byte that somebody waits for its input. Then these bytes come, and more may follow. What it writes until it ends.
+fn starts_and_reads(cpus: u32, code: &[u8], data: &[u8], bytes: &[u8]) -> Vec<u8> {
+    let machine = machine(cpus);
+    let what = LaunchSpec {
+        stdin: Stdin::Piped,
+        stdout: Stdio::Piped,
+        ..program(code, DATA, THREAD, data)
+    };
+    let mut running = machine.run(what).expect("it starts");
+    let mut input = running.take_stdin().expect("its input");
+    let mut output = running.take_stdout().expect("its output");
+    if output.read_exact(&mut [0]).is_err() {
+        panic!("it never says that one waits: {:?}", running.wait())
+    }
+    input.write_all(bytes).expect("it's there");
+    let mut found = Vec::new();
+    output.read_to_end(&mut found).expect("what they have read");
+    assert_eq!(running.wait().expect("it ends"), DONE);
+    drop(input);
+    nothing_is_left(machine);
+    found
+}
+
+// Two threads read a byte each. When both are in the middle of that, the first thread says so with a byte on the output. Once both have ended, it
+// writes what they have read. Then a third one reads, and in the middle of that the program ends.
+code!(
+    two_readers,
+    "mov rbx, rcx",
+    "sub rsp, 0x68",
+    "mov qword ptr [rsp + 0x40], 0",
+    "mov qword ptr [rsp + 0x48], 0",
+    "lea r13, [rbx + 0x1000]",
+    "mov r14d, 16",
+    "call 3f",
+    "lea r13, [rbx + 0x1008]",
+    "mov r14d, 20",
+    "call 3f",
+    "mov byte ptr [rbx + 0x3000], '!'",
+    "lea rax, [rbx + 0x3000]",
+    "mov esi, 1",
+    "call 7f",
+    "mov r10d, 16",
+    "mov edx, -1",
+    "mov eax, 14",
+    "syscall",
+    "mov r10d, 20",
+    "mov edx, -1",
+    "mov eax, 14",
+    "syscall",
+    "mov al, [rbx + 0x1008]",
+    "mov [rbx + 0x1001], al",
+    "lea rax, [rbx + 0x1000]",
+    "mov esi, 2",
+    "call 7f",
+    "lea r13, [rbx + 0x1010]",
+    "mov r14d, 24",
+    "call 3f",
+    "mov edx, 77",
+    "9: mov r10, -1",
+    "mov eax, 1",
+    "syscall",
+    "ud2",
+    // A new thread, which has to get this handle (r14). It goes on when that one is in its read.
+    "3: lea r10, [rip + 5f]",
+    "mov rdx, r13",
+    "xor r8d, r8d",
+    "mov r9d, 0x10000",
+    "mov eax, 11",
+    "syscall",
+    "mov edx, 75",
+    "test eax, eax",
+    "jnz 9b",
+    "2: mov dword ptr [rbx + 0x130], 0x100001",
+    "mov r10d, r14d",
+    "lea rdx, [rbx + 0x100]",
+    "mov eax, 31",
+    "syscall",
+    "mov edx, 76",
+    "test eax, eax",
+    "jnz 9b",
+    "lea rax, [rip + 6f]",
+    "cmp rax, [rbx + 0x1f8]",
+    "jne 2b",
+    "ret",
+    // Writes so many bytes (esi) from this place (rax).
+    "7: mov [rsp + 0x38], rax",
+    "mov [rsp + 0x40], rsi",
+    "lea rax, [rsp + 0x58]",
+    "mov [rsp + 0x30], rax",
+    "mov qword ptr [rsp + 0x48], 0",
+    "mov qword ptr [rsp + 0x50], 0",
+    "pop r12",
+    "mov r10d, 8",
+    "xor edx, edx",
+    "xor r8d, r8d",
+    "xor r9d, r9d",
+    "mov eax, 2",
+    "syscall",
+    "mov edx, 74",
+    "test eax, eax",
+    "jnz 9b",
+    "jmp r12",
+    // A thread. It gets the place for its byte.
+    "5: sub rsp, 0x68",
+    "lea rax, [rsp + 0x50]",
+    "mov [rsp + 0x28], rax",
+    "mov [rsp + 0x30], rcx",
+    "mov qword ptr [rsp + 0x38], 1",
+    "mov qword ptr [rsp + 0x40], 0",
+    "mov qword ptr [rsp + 0x48], 0",
+    "mov r10d, 4",
+    "xor edx, edx",
+    "xor r8d, r8d",
+    "xor r9d, r9d",
+    "mov eax, 39",
+    "syscall",
+    "6: xor r10d, r10d",
+    "xor edx, edx",
+    "mov eax, 12",
+    "syscall",
+    "ud2",
+);
+/// Each byte goes to one of them, and none to both. A third one that waits doesn't keep the program from its end.
+#[test]
+fn two_threads_wait_for_one_input() {
     alone(|| {
-        let machine = machine(2);
-        let what = LaunchSpec {
-            stdin: Stdin::Piped,
-            stdout: Stdio::Piped,
-            ..program(stops_a_reader(), DATA, THREAD, &[])
-        };
-        let mut running = machine.run(what).expect("it starts");
-        let mut input = running.take_stdin().expect("its input");
-        let mut output = running.take_stdout().expect("its output");
-        let mut still = [0];
-        if output.read_exact(&mut still).is_err() {
-            panic!("it never says that one stands still: {:?}", running.wait())
-        }
-        input.write_all(b"abcdefg").expect("it's there");
-        let mut found = Vec::new();
-        output.read_to_end(&mut found).expect("what they have read");
-        assert_eq!(running.wait().expect("it ends"), DONE);
-        assert_eq!(
-            found, b"abcdefg\0\0",
-            "a byte has gone to the wrong thread, or to none"
-        );
-        drop(input);
-        nothing_is_left(machine);
+        let mut found = starts_and_reads(2, two_readers(), &[], b"ab");
+        found.sort();
+        assert_eq!(found, b"ab", "a byte is lost, or came twice");
     })
 }

@@ -12,7 +12,7 @@ use crate::{
     stops::{Over, Stops},
     waits::Limit,
 };
-use carrick_arch::{Access, Arch};
+use carrick_arch::Arch;
 use carrick_kernel::{Cx, LastOut};
 use carrick_mem::{Apart, Map, NoMemory, Pooled, Ref, Sys, Transfer, Vacant};
 use carrick_nt_abi::{NtHandle, NtStatus, OverlappedEntry};
@@ -261,7 +261,7 @@ where
     }
     if !wrong!(APacketIsTakenForNowhere) {
         let len = u64::from(room).saturating_mul(ENTRY);
-        door::probe(cx, entries, index(len), Access::Write)?
+        door::has_room(cx, entries, index(len))?
     }
     let mut got = Some(waits(
         cx,

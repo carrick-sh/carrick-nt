@@ -383,3 +383,87 @@ fn a_protection_may_take_its_own_answer_away() {
         nothing_is_left(machine);
     })
 }
+
+/// Of 1 GiB, only the pages that get bytes need memory. The machine has an eighth of that.
+#[test]
+fn more_room_than_memory() {
+    const LONG: u64 = 1 << 30;
+    let port = 16;
+    alone(move || {
+        let machine = machine(1);
+        let all = [
+            allocate(AT, LONG, BOTH, WRITE),
+            asks(NtServiceId::MakesPort, []),
+            asks(NtServiceId::PutsPacket, [port, 1, 2, 3]),
+            read(AT, LONG),
+            asks(NtServiceId::TakesPackets, [port, AT, LONG / 32, 0]),
+        ];
+        let what = LaunchSpec {
+            stdin: Stdin::Bytes(b"abc".to_vec()),
+            ..ours::calls(&all)
+        };
+        let output = run(&machine, what);
+        let how = output.end.how;
+        assert_eq!(
+            how,
+            How::Exited,
+            "three bytes need more memory than there is"
+        );
+        expect(
+            &found(&all, output),
+            &[
+                (NtStatus::STATUS_SUCCESS, "a long region"),
+                (NtStatus::STATUS_SUCCESS, "a port"),
+                (NtStatus::STATUS_SUCCESS, "a packet"),
+                (NtStatus::STATUS_SUCCESS, "a read of three bytes"),
+                (NtStatus::STATUS_SUCCESS, "a list of one packet"),
+            ],
+        );
+        nothing_is_left(machine);
+    })
+}
+fn read(to: u64, len: u64) -> Asks {
+    Asks {
+        number: NtServiceId::NtReadFile.as_u32().into(),
+        ..Asks::write(4, to, len, BLOCKS)
+    }
+}
+/// The first page and the last one are right. Three bytes would fit into the first one, and the last read has all of them.
+#[test]
+fn a_buffer_with_a_hole() {
+    const NO: NtStatus = NtStatus::STATUS_ACCESS_VIOLATION;
+    const YES: NtStatus = NtStatus::STATUS_SUCCESS;
+    let far = AT + 4 * STEP;
+    let cases = [
+        (allocate(AT, 3 * LEN, BOTH, WRITE), YES, "three pages"),
+        (allocate(far, LEN, BOTH, WRITE), YES, "one further on"),
+        (
+            read(AT, far + LEN - AT),
+            NO,
+            "over a hole between two regions",
+        ),
+        (
+            read(AT + 2 * LEN, far - AT),
+            NO,
+            "the same, from the last page on",
+        ),
+        (protect(AT + LEN, LEN, READ), YES, "one can only be read"),
+        (read(AT, 3 * LEN), NO, "a page that can only be read"),
+        (free(AT + LEN, LEN, DECOMMIT), YES, "one goes"),
+        (read(AT, 3 * LEN), NO, "a page that is only reserved"),
+        (allocate(AT + LEN, LEN, COMMIT, WRITE), YES, "it comes back"),
+        (read(AT + 1, 3 * LEN - 1), YES, "a right one"),
+    ];
+    alone(move || {
+        let machine = machine(1);
+        let all = cases.map(|(asks, ..)| asks);
+        let what = LaunchSpec {
+            stdin: Stdin::Bytes(b"abc".to_vec()),
+            ..ours::calls(&all)
+        };
+        let found = found(&all, run(&machine, what));
+        expect(&found, &cases.map(|(_, status, what)| (status, what)));
+        assert_eq!(found.block(BLOCKS)[1], 3, "a wrong read has taken some");
+        nothing_is_left(machine);
+    })
+}
