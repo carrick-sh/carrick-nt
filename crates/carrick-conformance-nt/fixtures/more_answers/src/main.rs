@@ -7,7 +7,10 @@
 //! - Freestanding Rust (`#![no_std]`, `#![no_main]`).
 //! - No proprietary Microsoft SDK or MSVC runtime dependencies.
 //! - Depends solely on `windows-sys` (MIT-licensed metadata).
-//! - Every function is a documented one, called through its public signature.
+//! - Every function but one is a documented one, called through its public signature.
+//! - The one is `RtlGetCurrentPeb`. No page of Microsoft's for programs describes it. We know it, and the bit that this program
+//!   sets in the process's block, from Go's own source (BSD licence): `src/runtime/os_windows.go`, in
+//!   `loadOptionalSyscalls` and `initLongPathSupport`.
 //!
 //! Each line of output is `question: answer`. The program says what it saw and never whether that is
 //! right. The variables of the environment aren't the same on two machines, so it only says how they lie.
@@ -315,6 +318,7 @@ unsafe fn windows() {
             );
         }
     }
+    // Known from the same file of Go's: it calls this without an argument and gets the block's address.
     let tells: Option<TellsPeb> =
         core::mem::transmute(GetProcAddress(ntdll, s!("RtlGetCurrentPeb")));
     if let Some(tells) = tells {
@@ -322,7 +326,8 @@ unsafe fn windows() {
         say!("the process's block: twice the same: {}", its == tells());
         // `BeingDebugged` in the documentation's `PEB`.
         say!("  a debugger is there: {}", *its.add(2));
-        // Go sets this bit, so that long paths work.
+        // Go sets this bit, so that long paths work (`IsLongPathAwareProcess` and `PebBitFieldOffset` in its
+        // `src/runtime/os_windows.go`). Its comment there says that the bit isn't documented.
         let bits = its.add(3);
         let before = *bits;
         *bits = before | 0x80;
