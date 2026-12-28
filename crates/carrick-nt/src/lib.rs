@@ -4,20 +4,24 @@
 //! ```no_run
 //! # fn main() -> Result<(), Box<dyn std::error::Error>> {
 //! use carrick::{LaunchSpec, Machine, Stdio, System};
-//! use carrick_nt::Program;
+//! use carrick_nt::{Program, Parameters};
 //! use std::time::Duration;
 //!
 //! let system = System::from_kernel_file(std::fs::read("carrick-kernel-both")?);
 //! let machine = Machine::new(system, Duration::from_secs(10))?;
-//! let hello = Program {
-//!     command_line: "hello_console.exe".into(),
-//!     ..Program::new(std::fs::read("programs/hello_console.exe")?)
-//! };
-//! let running = machine.run(LaunchSpec {
-//!     stdout: Stdio::Captured { most: 4096 },
-//!     ..hello.ready()?.launch()
-//! })?;
-//! println!("{:?}", running.wait_with_output()?);
+//! // Once for all launches: they share its file.
+//! let hello = Program::new(&std::fs::read("programs/hello_console.exe")?)?;
+//! for command_line in ["hello_console.exe", "hello_console.exe again"] {
+//!     let told = Parameters {
+//!         command_line: command_line.into(),
+//!         ..Parameters::default()
+//!     };
+//!     let running = machine.run(LaunchSpec {
+//!         stdout: Stdio::Captured { most: 4096 },
+//!         ..hello.launch(&told)?
+//!     })?;
+//!     println!("{:?}", running.wait_with_output()?);
+//! }
 //! # Ok(())
 //! # }
 //! ```
@@ -34,5 +38,5 @@ mod layout;
 pub mod mistakes;
 
 pub use carrick_guest_nt::NT;
-pub use launch::{Laid, Ready};
-pub use layout::{BadProgram, Program};
+pub use launch::{Laid, launch_of};
+pub use layout::{BadProgram, Parameters, Program};

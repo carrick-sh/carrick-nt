@@ -7,14 +7,15 @@ fn kept(name: &str) -> Vec<u8> {
     let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../programs");
     fs::read(file.join(name)).expect("one of the kept programs")
 }
-fn hello() -> Program {
-    Program {
-        command_line: "hello_console.exe".into(),
-        ..Program::new(kept("hello_console.exe"))
-    }
+fn hello() -> Vec<u8> {
+    kept("hello_console.exe")
 }
-fn right(program: &Program) -> Halves {
-    laid_out(program).expect("it can start")
+/// The payload of its launch. Nobody makes a file for that.
+fn first(file: &[u8], told: &Parameters) -> Result<Vec<u8>, BadProgram> {
+    laid_out(file)?.0.list(told)
+}
+fn right(file: &[u8]) -> Vec<u8> {
+    first(file, &Parameters::default()).expect("it can start")
 }
 /// The parts that lie where this file does, with what the file says of each of its sections.
 fn sections(file: &[u8], at: Option<u64>) -> Vec<(u64, u32)> {
@@ -32,7 +33,7 @@ const MAY_WRITE: u32 = 0x8000_0000;
 #[test]
 fn every_part_of_a_file_lies_where_its_section_does() {
     let all = right(&hello());
-    let image = Image::read(&all.list).expect("an image");
+    let image = Image::read(&all).expect("an image");
     let parts: Vec<_> = image.parts().collect();
     let mut known = 0;
     for (file, at) in [
@@ -56,7 +57,7 @@ fn every_part_of_a_file_lies_where_its_section_does() {
 #[test]
 fn only_code_may_run() {
     let all = right(&hello());
-    let image = Image::read(&all.list).expect("an image");
+    let image = Image::read(&all).expect("an image");
     let mut code = sections(&kept("hello_console.exe"), None);
     code.extend(sections(NTDLL, Some(NTDLL_AT)));
     code.extend(sections(KERNEL32, Some(KERNEL32_AT)));
@@ -82,7 +83,7 @@ fn only_code_may_run() {
 #[test]
 fn it_begins_as_if_it_were_called() {
     let all = right(&hello());
-    let image = Image::read(&all.list).expect("an image");
+    let image = Image::read(&all).expect("an image");
     let start = image.start();
     let sp = start.sp.get();
     assert_eq!(sp % 16, 8, "the stack isn't as after a call");
@@ -105,7 +106,7 @@ fn it_begins_as_if_it_were_called() {
 #[test]
 fn below_the_stack_nobody_may_touch_anything() {
     let all = right(&hello());
-    let image = Image::read(&all.list).expect("an image");
+    let image = Image::read(&all).expect("an image");
     let parts: Vec<_> = image.parts().collect();
     let stack = parts
         .iter()
@@ -130,8 +131,8 @@ fn a_program_says_how_long_its_stack_is() {
     assert_eq!(file[reserve..][..8], *bytes_of(&0x10_0000u64));
     let mut stack_of = |bytes: u64| {
         file[reserve..][..8].copy_from_slice(bytes_of(&bytes));
-        laid_out(&Program::new(file.clone())).map(|all| {
-            let image = Image::read(&all.list).expect("an image");
+        first(&file, &Parameters::default()).map(|all| {
+            let image = Image::read(&all).expect("an image");
             let stack = image.parts().find(|part| part.pages.start.get() == LOWEST);
             let stack = stack.expect("the stack").pages;
             assert_eq!(image.start().sp.get() + 40, stack.end(), "where it ends");
@@ -158,7 +159,7 @@ fn a_missing_import_is_named() {
     let at = file.windows(name.len()).position(|its| its == name);
     let at = at.expect("the import's name");
     file[at..at + 5].copy_from_slice(b"Erase");
-    let done = laid_out(&Program::new(file)).map(drop);
+    let done = laid_out(&file).map(drop);
     let why = done.expect_err("it has been laid out");
     let missing = BadProgram::Missing {
         library: "KERNEL32.dll".into(),
@@ -171,38 +172,36 @@ fn a_missing_import_is_named() {
 }
 #[test]
 fn what_cant_be_said_is_refused() {
-    let line = |command_line: String| Program {
+    let refuses = |told: Parameters| first(&hello(), &told).err();
+    let line = |command_line: String| Parameters {
         command_line,
-        ..hello()
+        ..Parameters::default()
     };
-    assert!(laid_out(&line("x".repeat(LONGEST_COMMAND_LINE))).is_ok());
+    assert_eq!(refuses(line("x".repeat(LONGEST_COMMAND_LINE))), None);
     for bad in ["x".repeat(LONGEST_COMMAND_LINE + 1), "a\0b".into()] {
-        assert_eq!(laid_out(&line(bad)), Err(BadProgram::CommandLine));
+        assert_eq!(refuses(line(bad)), Some(BadProgram::CommandLine));
     }
     for bad in ["x".repeat(LONGEST_PATH + 1), "a\0b".into(), String::new()] {
-        let bad = Program {
+        let bad = Parameters {
             path: bad,
-            ..hello()
+            ..Parameters::default()
         };
-        let why = laid_out(&bad).map(drop);
-        assert_eq!(why, Err(BadProgram::Path), "a path that can't be");
+        assert_eq!(refuses(bad), Some(BadProgram::Path), "a path that can't be");
     }
     for (name, value) in [("", "x"), ("a=b", "x"), ("a\0", "x"), ("a", "\0")] {
-        let bad = Program {
+        let bad = Parameters {
             environment: vec![(name.into(), value.into())],
-            ..hello()
+            ..Parameters::default()
         };
-        assert_eq!(laid_out(&bad), Err(BadProgram::Environment), "{name:?}");
+        assert_eq!(refuses(bad), Some(BadProgram::Environment), "{name:?}");
     }
-    assert!(matches!(
-        laid_out(&Program::new(b"MZ".to_vec())),
-        Err(BadProgram::File(_))
-    ));
+    assert!(matches!(laid_out(b"MZ"), Err(BadProgram::File(_))));
 }
-/// Command and payload together may have 1 MiB. What is in the list depends on how many parts a program has, and not on how long they are.
+/// Command and payload together may have 1 MiB. What is in the list depends on how many parts a program has and on what it's told, and
+/// not on how long the parts are.
 #[test]
 fn the_list_is_small() {
-    let len = right(&hello()).list.len();
+    let len = right(&hello()).len();
     assert!(len < 4 << 10, "{len} bytes");
 }
 
@@ -236,7 +235,7 @@ fn thread_local_data_is_refused() {
     writer.put(&tls_rva).expect("rva fits");
     writer.put(&tls_size).expect("size fits");
 
-    let why = laid_out(&Program::new(file))
+    let why = laid_out(&file)
         .map(drop)
         .expect_err("thread-local data was ignored");
     assert_eq!(why, BadProgram::ThreadLocal);
@@ -283,7 +282,7 @@ fn delay_imports_are_refused() {
     writer.put(&base_rva).expect("rva fits");
     writer.put(&64u32).expect("size fits");
 
-    let why = laid_out(&Program::new(file))
+    let why = laid_out(&file)
         .map(drop)
         .expect_err("delay imports were ignored");
     assert_eq!(why, BadProgram::DelayImports);
@@ -292,17 +291,20 @@ fn delay_imports_are_refused() {
 #[test]
 fn whatever_its_heads_say_there_is_an_answer() {
     let mut program = hello();
-    let heads = PeHeaders::parse(&program.file).expect("a program");
+    let heads = PeHeaders::parse(&program).expect("a program");
     let len = usize::try_from(heads.optional.size_of_headers).expect("its heads");
     let mut refused = 0;
     for at in 0..len {
-        let was = program.file[at];
+        let was = program[at];
         for bit in 0..8 {
-            program.file[at] = was ^ (1 << bit);
-            refused += usize::from(laid_out(&program).is_err());
+            program[at] = was ^ (1 << bit);
+            refused += usize::from(first(&program, &Parameters::default()).is_err());
         }
-        program.file[at] = was;
+        program[at] = was;
     }
     assert!(refused > 0, "nothing that a head says matters");
-    assert!(laid_out(&program).is_ok(), "the file isn't as it was");
+    assert!(
+        first(&program, &Parameters::default()).is_ok(),
+        "the file isn't as it was"
+    );
 }

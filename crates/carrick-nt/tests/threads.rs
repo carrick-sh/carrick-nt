@@ -5,7 +5,7 @@ mod common;
 #[macro_use]
 mod ours;
 use carrick::{End, How};
-use carrick_nt::Program;
+use carrick_nt::{Parameters, Program};
 use carrick_nt_abi::{NtServiceId, NtStatus};
 use carrick_wire::bytes_of;
 use common::*;
@@ -581,8 +581,12 @@ file!(
 fn an_event_that_is_reset_by_itself() {
     alone(|| {
         let machine = machine(1);
-        let what = Program::new(an_event_file().to_vec());
-        let end = run(&machine, what.ready().expect("it can start").launch()).end;
+        let what = Program::new(an_event_file()).expect("it can start");
+        let end = run(
+            &machine,
+            what.launch(&Parameters::default()).expect("it can start"),
+        )
+        .end;
         assert_eq!(end.how, How::Exited);
         let [got, over, worked] = [1, 2, 1];
         let digits = [got, over, worked, worked, over, worked, got, over];
@@ -784,8 +788,12 @@ file!(
 fn a_wait_for_several_events_through_kernel32() {
     alone(|| {
         let machine = machine(1);
-        let what = Program::new(several_events_file().to_vec());
-        let end = run(&machine, what.ready().expect("it can start").launch()).end;
+        let what = Program::new(several_events_file()).expect("it can start");
+        let end = run(
+            &machine,
+            what.launch(&Parameters::default()).expect("it can start"),
+        )
+        .end;
         assert_eq!(end.how, How::Exited);
         let [over, nonsense, unwritten] = [8, 9, 10];
         // If a wait for both ended with one, that one wouldn't be there for the next wait.

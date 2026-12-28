@@ -4,6 +4,8 @@ carrick_wire::mistakes! {
     PartsMayOverlap => ["carrick-nt-payload tests::parts_come_one_behind_the_other" says "a part begins inside of another"];
     /// What follows the last part is nobody's, and nobody says so.
     LeftOverPasses => ["carrick-nt-payload tests::any_cut_is_no_image" says "with a byte left over"];
+    /// Two parts have the same bytes of the launch, and others have none.
+    PartsShareTheirBytes => ["carrick-nt-payload tests::the_launchs_bytes_have_one_part_each" says "some have two or none"];
     /// A part goes on with a region that has ended before it.
     ARegionHasHoles => ["carrick-nt-payload tests::a_region_goes_on_right_behind" says "a region goes on somewhere else"];
     /// Some bytes of the file end behind every number.

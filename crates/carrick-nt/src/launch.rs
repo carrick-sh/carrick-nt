@@ -1,12 +1,12 @@
-//! A program that lies ready can be launched as often as somebody likes: the list of its parts is the payload, and their bytes are the one file of
-//! an image, which all of its launches share.
+//! What a launch consists of. The bytes that all launches of a program have are in the one file of an image, and they share it. The list of the
+//! program's parts is the payload, and behind it is what only this launch has.
 //!
-//! The payload has a limit, whatever is in it. An image has none that a program could reach.
+//! A payload may be only so long, whatever is in it. An image has no limit that a program could reach.
 use crate::BadProgram;
 use carrick::LaunchSpec;
 use carrick_arch::{PAGE, Rights, VaRange};
 use carrick_guest_nt::NT;
-use carrick_nt_payload::{Image, PROGRAM, Part, Region, Start, Stretch};
+use carrick_nt_payload::{Image, Lie, PROGRAM, Part, Region, Start, Stretch};
 use carrick_wire::{
     WallTime, bytes_of,
     image::{Facts, NameNr, NodeNr, OwnerBytes, PackedHead, PackedName, PackedNode, Sizes},
@@ -36,89 +36,95 @@ pub struct Laid<'a> {
     /// Bare: the program's own.
     pub bytes: &'a [u8],
 }
-/// A program as somebody has laid it out: both halves of its launches.
+/// The parts of a program, and the bytes that go with them, one behind the other.
 ///
-/// Bare: a list of parts that [`Image`] knows, and the bytes of all parts.
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) struct Halves {
-    pub list: Vec<u8>,
+/// Bare: `bytes` are the program's own.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Parts {
+    pub all: Vec<Part>,
     pub bytes: Vec<u8>,
 }
-impl Halves {
-    /// [`BadProgram::Place`] if two of them have the same page, or if one is where no program can be.
-    pub(crate) fn of(start: Start, parts: &[Laid<'_>]) -> Result<Halves, BadProgram> {
-        let mut bytes = Vec::new();
-        let mut list = Vec::new();
+impl Parts {
+    /// [`BadProgram::Place`] if there is no such place among so many bytes.
+    pub(crate) fn of(parts: &[Laid<'_>], lie: Lie) -> Result<Parts, BadProgram> {
+        let mut into = Parts::default();
         for part in parts {
-            let from = bytes.len() as u64;
-            bytes.extend_from_slice(part.bytes);
+            let from = into.bytes.len() as u64;
+            into.bytes.extend_from_slice(part.bytes);
             let from = if wrong!(EachPartGetsTheFirstBytes) {
                 0
             } else {
                 from
             };
-            let len = part.bytes.len() as u64;
-            let bytes = Stretch::new(from, len).ok_or(BadProgram::Place)?;
-            list.push(Part {
+            let bytes = Stretch::new(from, part.bytes.len() as u64).ok_or(BadProgram::Place)?;
+            into.all.push(Part {
                 pages: part.pages,
                 rights: part.rights,
                 begins: part.begins,
                 bytes,
+                lie,
             })
         }
-        let mut into = vec![0; Image::len(&list).ok_or(BadProgram::Place)?];
-        Image::write(start, &list, &mut into).ok_or(BadProgram::Place)?;
-        Ok(Halves { list: into, bytes })
-    }
-    pub(crate) fn ready(self) -> Result<Ready, BadProgram> {
-        let image = packed(&self.bytes).map_err(|why| BadProgram::NoRoom(why.kind()))?;
-        Ok(Ready {
-            list: self.list,
-            image: image.into(),
-        })
+        Ok(into)
     }
 }
-/// A program that lies ready, with its command line and its environment. **Make it once, and launch it as often as you like.**
+/// The payload for a program whose parts are in a file and in `own`. [`BadProgram::Place`] if two of them have the same page, or if one is where
+/// no program can be.
 ///
-/// Its bytes are in a file without a name, which takes room where `TMPDIR` says. A machine that has run it keeps that file mapped until it stops,
-/// once for all launches, and has room for 16 GiB of such files. The file is gone with this, the last launch from here and the last machine that has
-/// run one.
-#[derive(Clone, Debug)]
-pub struct Ready {
-    list: Vec<u8>,
-    image: Arc<File>,
+/// Bare: a list that [`Image`] knows.
+pub(crate) fn list(start: Start, in_file: &[Part], own: &Parts) -> Result<Vec<u8>, BadProgram> {
+    let mut all = [in_file, &own.all].concat();
+    all.sort_by_key(|part| part.pages.start);
+    let mut into = vec![0; Image::len(&all, &own.bytes).ok_or(BadProgram::Place)?];
+    Image::write(start, &all, &own.bytes, &mut into).ok_or(BadProgram::Place)?;
+    Ok(into)
 }
-impl Ready {
-    /// A program without a file, whose parts somebody has laid out already. They come in rising order.
-    ///
-    /// It's for programs of a few instructions. Whoever has a program's file wants [`Program`](crate::Program).
-    pub fn of(start: Start, parts: &[Laid<'_>]) -> Result<Ready, BadProgram> {
-        Halves::of(start, parts)?.ready()
+/// The file that all launches of a program share. It has no name, and is gone with the last of them.
+#[derive(Clone, Debug)]
+pub(crate) struct Shared(Arc<File>);
+impl Shared {
+    /// Bare: the bytes of a program and its libraries.
+    pub(crate) fn of(bytes: &[u8]) -> Result<Shared, BadProgram> {
+        let image = packed(bytes).map_err(|why| BadProgram::NoRoom(why.kind()))?;
+        Ok(Shared(image.into()))
     }
-    /// One more launch. Nobody hears what it says, unless you say so.
-    pub fn launch(&self) -> LaunchSpec {
+    /// Bare: what [`list`] has made.
+    pub(crate) fn launch(&self, list: Vec<u8>) -> LaunchSpec {
         #[cfg_attr(
             not(carrick_planted),
             expect(unused_mut, reason = "only a mistake has another one")
         )]
-        let mut image = self.image.clone();
+        let mut image = self.0.clone();
         #[cfg(carrick_planted)]
         if wrong!(EachLaunchHasItsOwnImage) {
-            image = another(&image).into()
+            image = another(&image, &[]).into()
+        }
+        #[cfg(carrick_planted)]
+        if wrong!(TheEnvironmentLiesInTheFile) {
+            image = another(&image, &list).into()
         }
         LaunchSpec {
             image: Some(image),
-            ..LaunchSpec::new(NT, self.list.clone())
+            ..LaunchSpec::new(NT, list)
         }
     }
 }
-/// The same bytes in a file of their own.
+/// A launch of a program without a file, whose parts somebody has laid out already. They come in rising order.
+///
+/// It's for programs of a few instructions. Whoever has a program's file wants [`Program`](crate::Program).
+pub fn launch_of(start: Start, parts: &[Laid<'_>]) -> Result<LaunchSpec, BadProgram> {
+    let parts = Parts::of(parts, Lie::InTheFile)?;
+    let list = list(start, &parts.all, &Parts::default())?;
+    Ok(Shared::of(&parts.bytes)?.launch(list))
+}
+/// The same bytes in a file of their own, and these behind them.
 #[cfg(carrick_planted)]
-fn another(image: &File) -> File {
+fn another(image: &File, more: &[u8]) -> File {
     let mut from = image;
     let mut to = nameless().expect("room for one more");
     from.rewind().expect("a file");
     io::copy(&mut from, &mut to).expect("room for one more");
+    to.write_all(more).expect("room for one more");
     to
 }
 

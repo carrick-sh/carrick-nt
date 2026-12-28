@@ -1,8 +1,9 @@
 //! A program that is ready to lie in memory: a list of parts, each with a place and rights, and how its first thread
 //! begins. The host writes one, and the kernel reads it. One definition for both sides.
 //!
-//! The bytes of the parts aren't in the list. They are in the file [`PROGRAM`] of the image that comes with the launch, because a list may only
-//! be so long, and a program is as long as it is.
+//! The bytes of the parts are in one of two places. What every launch of a program has is in the file [`PROGRAM`] of the image that comes along,
+//! because a payload may only be so long, and a program is as long as it is. What only this launch has, such as the environment, is right behind the
+//! list.
 //!
 //! Nothing here knows the format of a program's file. Who reads that hands over this list, wherever they run.
 #![no_std]
@@ -21,7 +22,7 @@ use core::iter;
 pub const PROGRAM: &str = "program";
 
 record! {
-    /// Then come the parts. Nothing follows those.
+    /// Then come the parts, and then the launch's own bytes. Nothing follows those.
     ///
     /// Bare: `parts` is a count, and the others are addresses, as the host has written them.
     struct Head {
@@ -32,7 +33,7 @@ record! {
         exceptions: u64,
         parts: u64,
     }
-    /// Bare: an address, a count of pages, a place in the file, and a count of bytes, as the host has written them.
+    /// Bare: an address, a count of pages, a place among the bytes, and a count of them, as the host has written them.
     struct PartHead {
         start: u64,
         pages: u64,
@@ -40,6 +41,33 @@ record! {
         len: u64,
         rights: RightsWord,
         begins: BeginsWord,
+        lie: LieWord,
+        nothing: u32,
+    }
+}
+record! {
+    /// Where a part's bytes are.
+    ///
+    /// Bare: a word of our own, and [`LieWord::lie`] says what it means.
+    struct LieWord(u32);
+}
+impl LieWord {
+    const FILE: u32 = 0;
+    const LAUNCH: u32 = 1;
+    fn lie(self) -> Option<Lie> {
+        match self.0 {
+            Self::FILE => Some(Lie::InTheFile),
+            Self::LAUNCH => Some(Lie::InTheLaunch),
+            _ => None,
+        }
+    }
+}
+impl From<Lie> for LieWord {
+    fn from(lie: Lie) -> Self {
+        LieWord(match lie {
+            Lie::InTheFile => Self::FILE,
+            Lie::InTheLaunch => Self::LAUNCH,
+        })
     }
 }
 record! {
@@ -134,12 +162,20 @@ pub enum Region {
     /// The first thread's stack, or its block. The program can't give it back.
     Thread,
 }
+/// Where a part's bytes are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lie {
+    /// In [`PROGRAM`], which all launches of a program share.
+    InTheFile,
+    /// Behind the list. No other launch has them.
+    InTheLaunch,
+}
 /// How long the file [`PROGRAM`] is.
 ///
 /// Bare: a count of bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FileLen(pub u64);
-/// Some bytes of the file [`PROGRAM`], one behind the other. Its end is a number too.
+/// Some bytes of the file [`PROGRAM`] or of the launch, one behind the other. Its end is a number too.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Stretch {
     /// Bare: a place in the file.
@@ -199,6 +235,8 @@ pub struct Part {
     pub begins: Option<Region>,
     /// They go to the front. The rest is zeros.
     pub bytes: Stretch,
+    /// Where they are.
+    pub lie: Lie,
 }
 /// A whole program.
 #[derive(Clone, Copy, Debug)]
@@ -208,10 +246,13 @@ pub struct Image<'a> {
     count: u64,
     /// At the first of them.
     parts: Cursor<'a>,
+    /// The launch's own.
+    own: Cursor<'a>,
 }
 impl<'a> Image<'a> {
     /// `None` if anything is missing or left over, if a place is outside of a program's half, if the parts aren't in rising
-    /// order, each behind the one before, if a region goes on somewhere else, or if a stretch ends behind every number. Every number may be wrong, and that costs no more than to look through `from` once.
+    /// order, each behind the one before, if a region goes on somewhere else, if a stretch ends
+    /// behind every number, or if the launch's own bytes don't belong to the parts one after the other. Every number may be wrong, and that costs no more than to look through `from` once.
     ///
     /// Whether the program can run, only the program finds out.
     ///
@@ -229,9 +270,16 @@ impl<'a> Image<'a> {
         let parts = at;
         let mut free = UserVa::LOWEST.get();
         let mut is_first = true;
+        let mut own = 0u64;
         // Each takes some of `from`, so this ends with it, whatever the number says.
         for _ in 0..head.parts {
-            let Part { pages, begins, .. } = part(&mut at)?;
+            let Part {
+                pages,
+                begins,
+                bytes,
+                lie,
+                ..
+            } = part(&mut at)?;
             if pages.start.get() < free && !wrong!(PartsMayOverlap) {
                 return None;
             }
@@ -241,17 +289,38 @@ impl<'a> Image<'a> {
             }
             is_first = false;
             free = pages.end();
+            if lie == Lie::InTheLaunch {
+                if bytes.from != own && !wrong!(PartsShareTheirBytes) {
+                    return None;
+                }
+                own = own.checked_add(bytes.len)?
+            }
         }
-        let all = at.is_empty() || wrong!(LeftOverPasses);
+        let there = at.rest().len() as u64;
+        let all = there == own || there > own && wrong!(LeftOverPasses);
         all.then_some(Image {
             start,
             count: head.parts,
             parts,
+            own: at,
         })
     }
-    /// Whether a file that is so long has the bytes of all parts.
+    /// The bytes of one of its parts, if the launch has brought them. `None`: they are in the file.
+    ///
+    /// Bare: what lies in the program's memory.
+    pub fn brought(&self, part: &Part) -> Option<&'a [u8]> {
+        match part.lie {
+            Lie::InTheFile => None,
+            Lie::InTheLaunch => {
+                let mut from = Cursor::starting(self.own.rest(), index(part.bytes.from))?;
+                from.bytes(index(part.bytes.len))
+            }
+        }
+    }
+    /// Whether a file that is so long has the bytes of all parts that lie there.
     pub fn is_in(&self, file: FileLen) -> bool {
-        self.parts().all(|part| part.bytes.is_in(file))
+        let mut theirs = self.parts().filter(|part| part.lie == Lie::InTheFile);
+        theirs.all(|part| part.bytes.is_in(file))
     }
     /// How its first thread begins.
     pub fn start(&self) -> Start {
@@ -268,15 +337,15 @@ impl<'a> Image<'a> {
     }
     /// How many bytes [`write`](Image::write) needs. `None` if there is no such number.
     ///
-    /// Bare: a count of bytes.
-    pub fn len(parts: &[Part]) -> Option<usize> {
+    /// Bare: the launch's own bytes, and a count of bytes.
+    pub fn len(parts: &[Part], own: &[u8]) -> Option<usize> {
         let parts = parts.len().checked_mul(size_of::<PartHead>())?;
-        parts.checked_add(size_of::<Head>())
+        parts.checked_add(size_of::<Head>())?.checked_add(own.len())
     }
     /// Returns how much it has written. `None` if there's no room for all of it, or if nobody could read it again.
     ///
-    /// Bare: room for the image's bytes, and a count of them.
-    pub fn write(start: Start, parts: &[Part], into: &mut [u8]) -> Option<usize> {
+    /// Bare: the launch's own bytes, room for all, and a count of bytes.
+    pub fn write(start: Start, parts: &[Part], own: &[u8], into: &mut [u8]) -> Option<usize> {
         let mut to = Writer::new(into);
         to.put(&Head {
             pc: start.pc.get(),
@@ -294,8 +363,11 @@ impl<'a> Image<'a> {
                 len: part.bytes.len,
                 rights: part.rights.into(),
                 begins: part.begins.into(),
+                lie: part.lie.into(),
+                nothing: 0,
             })?;
         }
+        to.bytes(own)?;
         let len = to.len();
         Image::read(into.get(..len)?).map(|_| len)
     }
@@ -318,6 +390,7 @@ fn part(at: &mut Cursor<'_>) -> Option<Part> {
         rights,
         begins: head.begins.begins()?,
         bytes: Stretch::new(head.from, head.len)?,
+        lie: head.lie.lie()?,
     })
 }
 

@@ -1,8 +1,9 @@
 //! Lays a program out in memory: its own file, our libraries, a stack, and the three blocks that they look for.
-use crate::launch::{Halves, Laid, Ready};
+use crate::launch::{Laid, Parts, Shared, list};
+use carrick::LaunchSpec;
 use carrick_arch::{PAGE, Pages, Rights, UserVa, VaRange};
 use carrick_nt_abi::{GuestVa, LoadedImage, NtHandle, Rva, ThreadSlots};
-use carrick_nt_payload::{Region, Start};
+use carrick_nt_payload::{Lie, Part, Region, Start};
 use carrick_pe_loader::{
     ExportError, ExportProvider, ExportTarget, ImportError, ImportSymbolRef, MappingError,
     MappingPlan, PageProtection, PeError, PeExportProvider, PeHeaders, PeLoader,
@@ -47,13 +48,35 @@ const LONGEST_COMMAND_LINE: usize = 32_766;
 /// "Maximum Path Length Limitation": "a maximum total path length of 32,767 characters". One of them is a zero.
 const LONGEST_PATH: usize = 32_766;
 
-/// A console program, and what it is told.
+/// A console program that is laid out and lies ready. **Make it once, and launch it as often as you like.**
+///
+/// Its bytes and those of our libraries are in a file without a name, which takes room where `TMPDIR` says. A machine that has run it keeps that
+/// file mapped until it stops, once for all launches, and has room for 16 GiB of such files. Each [`new`](Program::new) makes another one. It's
+/// gone with this, the last launch from here and the last machine that has run one.
 #[derive(Clone, Debug)]
 pub struct Program {
-    /// The whole file.
-    ///
-    /// Bare: somebody's program, and nobody has looked at it yet.
-    pub file: Vec<u8>,
+    layout: Layout,
+    file: Shared,
+}
+impl Program {
+    /// Bare: somebody's program, all of its file, and nobody has looked at it yet.
+    pub fn new(file: &[u8]) -> Result<Program, BadProgram> {
+        let (layout, bytes) = laid_out(file)?;
+        // Whether there's a place for all of it doesn't depend on what it's told.
+        layout.list(&Parameters::default())?;
+        let file = Shared::of(&bytes)?;
+        Ok(Program { layout, file })
+    }
+    /// One more launch. What the program is told goes with it, and not into the file. Nobody hears what the program says, unless you say so.
+    pub fn launch(&self, told: &Parameters) -> Result<LaunchSpec, BadProgram> {
+        Ok(self.file.launch(self.layout.list(told)?))
+    }
+}
+/// What a program is told as it starts.
+///
+/// All of it has to go into one launch, and that may have 1 MiB. The machine refuses a longer one with [`carrick::Error::TooBig`].
+#[derive(Clone, Debug)]
+pub struct Parameters {
     /// Where the program thinks that its file is, as Windows writes a path. Nobody looks there.
     pub path: String,
     /// All of it, the program's own name too.
@@ -61,19 +84,14 @@ pub struct Program {
     /// Names and values, in the order in which the program finds them.
     pub environment: Vec<(String, String)>,
 }
-impl Program {
+impl Default for Parameters {
     /// It's called `C:\program.exe`, and has an empty command line and no environment.
-    pub fn new(file: Vec<u8>) -> Program {
-        Program {
-            file,
+    fn default() -> Parameters {
+        Parameters {
             path: r"C:\program.exe".into(),
             command_line: String::new(),
             environment: Vec::new(),
         }
-    }
-    /// Lays it out, once for all of its launches. Another command line or environment makes another program.
-    pub fn ready(&self) -> Result<Ready, BadProgram> {
-        laid_out(self)?.ready()
     }
 }
 /// Why a program can't start.
@@ -167,28 +185,19 @@ fn pages_for(len: usize) -> Pages {
     Pages(len.div_ceil(PAGE))
 }
 
-fn laid_out(program: &Program) -> Result<Halves, BadProgram> {
-    let Program {
-        file,
-        path,
-        command_line,
-        environment,
-    } = program;
-    let length = path.encode_utf16().count();
-    let cant_be = length == 0 || length > LONGEST_PATH || path.contains('\0');
-    if cant_be && !wrong!(AnyPathWillDo) {
-        return Err(BadProgram::Path);
-    }
-    if command_line.encode_utf16().count() > LONGEST_COMMAND_LINE || command_line.contains('\0') {
-        return Err(BadProgram::CommandLine);
-    }
-    let bad = |(name, value): &(String, String)| {
-        name.is_empty() || name.contains(['=', '\0']) || value.contains('\0')
-    };
-    if environment.iter().any(bad) {
-        return Err(BadProgram::Environment);
-    }
-
+/// What all launches of a program have, but for the bytes.
+#[derive(Clone, Debug)]
+struct Layout {
+    start: Start,
+    parts: Vec<Part>,
+    /// The program's own file, and our libraries.
+    images: [LoadedImage; 4],
+    stack: (VirtualAddress, VirtualAddress),
+}
+/// The second one is what goes into the file.
+///
+/// Bare: a program's file, and the bytes of all parts.
+fn laid_out(file: &[u8]) -> Result<(Layout, Vec<u8>), BadProgram> {
     let mut all = Vec::new();
     let mut libraries = Libraries::default();
     let ntdll = lay_out(NTDLL, Some(NTDLL_AT), &libraries, &mut all)?;
@@ -210,50 +219,8 @@ fn laid_out(program: &Program) -> Result<Halves, BadProgram> {
         loaded(NTDLL, &ntdll)?,
         loaded(BCRYPTPRIMITIVES, &random)?,
     ];
-    let environment: Vec<_> = environment
-        .iter()
-        .map(|(name, value)| (&**name, &**value))
-        .collect();
     let stack = stack_of(file)?;
     let stack_end = LOWEST.saturating_add(stack.bytes());
-    let blocks = ProcessMemoryImage::build(&ProcessMemoryConfig {
-        teb_va: VirtualAddress::new(THREAD_AT),
-        peb_va: VirtualAddress::new(PROCESS_AT),
-        process_parameters_va: VirtualAddress::new(PARAMETERS_AT),
-        image_path: path,
-        command_line,
-        environment: &environment,
-        standard_input: NtHandle::FIRST_INPUT,
-        standard_output: NtHandle::FIRST_OUTPUT,
-        standard_error: NtHandle::FIRST_ERROR,
-        images,
-        stack: (VirtualAddress::new(LOWEST), VirtualAddress::new(stack_end)),
-    });
-    let params = blocks.process_parameters_bytes;
-    for (at, len, bytes, whose) in [
-        // The slots for thread-local data begin with zeros.
-        (
-            THREAD_AT,
-            ThreadSlots::BLOCK_LEN,
-            blocks.teb_bytes,
-            Region::Thread,
-        ),
-        (
-            PROCESS_AT,
-            blocks.peb_bytes.len(),
-            blocks.peb_bytes,
-            Region::Own,
-        ),
-        (PARAMETERS_AT, params.len(), params, Region::Own),
-    ] {
-        all.push(Piece {
-            at,
-            pages: pages_for(len),
-            rights: Some(WRITE),
-            begins: Some(whose),
-            bytes,
-        })
-    }
     let mut room = |at, pages, rights| {
         all.push(Piece {
             at,
@@ -278,7 +245,85 @@ fn laid_out(program: &Program) -> Result<Halves, BadProgram> {
         thread: place(THREAD_AT)?,
         exceptions: place(hears.ok_or(BadProgram::Place)?.as_u64())?,
     };
-    write(start, all)
+    let Parts { all: parts, bytes } = parts_of(&all, Lie::InTheFile)?;
+    let layout = Layout {
+        start,
+        parts,
+        images,
+        stack: (VirtualAddress::new(LOWEST), VirtualAddress::new(stack_end)),
+    };
+    Ok((layout, bytes))
+}
+impl Layout {
+    /// All parts, those that only this launch has too: the thread's block, the process' block, and what the program is told.
+    ///
+    /// Bare: a launch's payload.
+    fn list(&self, told: &Parameters) -> Result<Vec<u8>, BadProgram> {
+        let Parameters {
+            path,
+            command_line,
+            environment,
+        } = told;
+        let length = path.encode_utf16().count();
+        let cant_be = length == 0 || length > LONGEST_PATH || path.contains('\0');
+        if cant_be && !wrong!(AnyPathWillDo) {
+            return Err(BadProgram::Path);
+        }
+        let is_long = command_line.encode_utf16().count() > LONGEST_COMMAND_LINE;
+        if is_long || command_line.contains('\0') {
+            return Err(BadProgram::CommandLine);
+        }
+        let bad = |(name, value): &(String, String)| {
+            name.is_empty() || name.contains(['=', '\0']) || value.contains('\0')
+        };
+        if environment.iter().any(bad) {
+            return Err(BadProgram::Environment);
+        }
+        let environment: Vec<_> = environment
+            .iter()
+            .map(|(name, value)| (&**name, &**value))
+            .collect();
+        let blocks = ProcessMemoryImage::build(&ProcessMemoryConfig {
+            teb_va: VirtualAddress::new(THREAD_AT),
+            peb_va: VirtualAddress::new(PROCESS_AT),
+            process_parameters_va: VirtualAddress::new(PARAMETERS_AT),
+            image_path: path,
+            command_line,
+            environment: &environment,
+            standard_input: NtHandle::FIRST_INPUT,
+            standard_output: NtHandle::FIRST_OUTPUT,
+            standard_error: NtHandle::FIRST_ERROR,
+            images: self.images,
+            stack: self.stack,
+        });
+        // The slots for thread-local data begin with zeros.
+        let thread_len = ThreadSlots::BLOCK_LEN;
+        let own = [
+            (THREAD_AT, thread_len, blocks.teb_bytes, Region::Thread),
+            (
+                PROCESS_AT,
+                blocks.peb_bytes.len(),
+                blocks.peb_bytes,
+                Region::Own,
+            ),
+            (
+                PARAMETERS_AT,
+                blocks.process_parameters_bytes.len(),
+                blocks.process_parameters_bytes,
+                Region::Own,
+            ),
+        ];
+        let mut own = own.map(|(at, len, bytes, whose)| Piece {
+            at,
+            pages: pages_for(len),
+            rights: Some(WRITE),
+            begins: Some(whose),
+            bytes,
+        });
+        // The bytes of a launch lie in the same order as its parts.
+        own.sort_by_key(|piece| piece.at);
+        list(self.start, &self.parts, &parts_of(&own, Lie::InTheLaunch)?)
+    }
 }
 /// How long the program wants its stacks. The pages come with the first touch, so it all is there from the beginning, and `SizeOfStackCommit`
 /// says nothing here.
@@ -309,8 +354,7 @@ fn loaded(file: &[u8], plan: &MappingPlan<'_>) -> Result<LoadedImage, BadProgram
         _gap: 0,
     })
 }
-fn write(start: Start, mut all: Vec<Piece>) -> Result<Halves, BadProgram> {
-    all.sort_by_key(|piece| piece.at);
+fn parts_of(all: &[Piece], lie: Lie) -> Result<Parts, BadProgram> {
     let parts = all.iter().map(|piece| {
         // What is behind it is zero anyway.
         let last = piece.bytes.iter().rposition(|byte| *byte != 0);
@@ -332,7 +376,7 @@ fn write(start: Start, mut all: Vec<Piece>) -> Result<Halves, BadProgram> {
         })
     });
     let parts: Option<Vec<_>> = parts.collect();
-    Halves::of(start, &parts.ok_or(BadProgram::Place)?)
+    Parts::of(&parts.ok_or(BadProgram::Place)?, lie)
 }
 
 /// What a file can find by its name when it's laid out.

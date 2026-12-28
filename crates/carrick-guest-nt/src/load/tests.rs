@@ -12,11 +12,11 @@ use carrick_ladder::{
     run::{image_of, runs},
 };
 use carrick_mem::NoMemory;
-use carrick_nt_payload::Start;
+use carrick_nt_payload::{Lie, Start};
 use carrick_sync::{At, Locked, Top};
 use std::vec;
 
-/// So long is the program, but not always its file.
+/// So long is a long program, but not always its file.
 const LEN: u64 = 3 * IN_A_STEP;
 
 /// One process, so its regions may as well be here.
@@ -45,8 +45,8 @@ impl Shared for Loads {
         end
     }
 }
-/// One process with a program that is [`LEN`] bytes long, and a file with this many.
-fn loads(file: u64) -> Option<StartError> {
+/// One process with a program of `len` bytes, and a file with `file`.
+fn loads(len: u64, file: u64) -> Option<StartError> {
     let at = UserVa::new(0x5000_0000).expect("a place");
     let start = Start {
         pc: at,
@@ -58,17 +58,18 @@ fn loads(file: u64) -> Option<StartError> {
     let part = Part {
         pages: VaRange {
             start: at,
-            pages: Pages(index(LEN) / PAGE),
+            pages: Pages(index(len) / PAGE),
         },
         rights: Some(Rights {
             write: true,
             execute: false,
         }),
         begins: Some(Region::Own),
-        bytes: Stretch::new(0, LEN).expect("a place in a file"),
+        bytes: Stretch::new(0, len).expect("a place in a file"),
+        lie: Lie::InTheFile,
     };
-    let mut list = vec![0; Image::len(&[part]).expect("a length")];
-    Image::write(start, &[part], &mut list).expect("a list");
+    let mut list = vec![0; Image::len(&[part], &[]).expect("a length")];
+    Image::write(start, &[part], &[], &mut list).expect("a list");
     let image = image_of(vec![runs(PROGRAM, vec![7; index(file)])]);
     let mut all = Processes::of::<Loads>(1);
     let end = all.start_with(image.file(), &list);
@@ -78,14 +79,22 @@ fn loads(file: u64) -> Option<StartError> {
 #[test]
 fn a_long_program_can_be_stopped() {
     alone("load::tests::a_long_program_can_be_stopped", || {
-        assert_eq!(loads(LEN), Some(StartError::Killed))
+        assert_eq!(loads(LEN, LEN), Some(StartError::Killed))
+    })
+}
+/// A program may have many short parts, and each is a step.
+#[test]
+fn a_short_part_is_a_step_too() {
+    alone("load::tests::a_short_part_is_a_step_too", || {
+        let short = PAGE as u64;
+        assert_eq!(loads(short, short), Some(StartError::Killed))
     })
 }
 #[test]
 fn a_cut_file_is_refused_first() {
     alone("load::tests::a_cut_file_is_refused_first", || {
         assert_eq!(
-            loads(LEN - 1),
+            loads(LEN, LEN - 1),
             Some(StartError::BadProgram),
             "nobody has looked how long the file is"
         )
