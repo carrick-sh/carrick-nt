@@ -20,16 +20,30 @@ impl Win32Error {
     pub const INVALID_HANDLE: Self = Self(6);
     /// ERROR_NOT_ENOUGH_MEMORY (8).
     pub const NOT_ENOUGH_MEMORY: Self = Self(8);
+    /// ERROR_BAD_LENGTH (24): a program has no room for all of an answer.
+    pub const BAD_LENGTH: Self = Self(24);
     /// ERROR_GEN_FAILURE (31): something else, which has no error of its own here yet.
     pub const GEN_FAILURE: Self = Self(31);
     /// ERROR_NOT_SUPPORTED (50).
     pub const NOT_SUPPORTED: Self = Self(50);
     /// ERROR_INVALID_PARAMETER (87).
     pub const INVALID_PARAMETER: Self = Self(87);
+    /// ERROR_SIGNAL_REFUSED (156): what a thread says that is suspended too often.
+    pub const SIGNAL_REFUSED: Self = Self(156);
     /// ERROR_NO_DATA (232): "The pipe is being closed."
     pub const NO_DATA: Self = Self(232);
+    /// ERROR_INSUFFICIENT_BUFFER (122): a program gets the beginning of a text.
+    pub const INSUFFICIENT_BUFFER: Self = Self(122);
+    /// ERROR_MOD_NOT_FOUND (126): "The specified module could not be found."
+    pub const MOD_NOT_FOUND: Self = Self(126);
+    /// ERROR_PROC_NOT_FOUND (127): "The specified procedure could not be found."
+    pub const PROC_NOT_FOUND: Self = Self(127);
+    /// ERROR_INVALID_ORDINAL (182): a function by a number that none has.
+    pub const INVALID_ORDINAL: Self = Self(182);
     /// WAIT_TIMEOUT (258).
     pub const WAIT_TIMEOUT: Self = Self(258);
+    /// ERROR_INVALID_ADDRESS (487): "Attempt to access invalid address."
+    pub const INVALID_ADDRESS: Self = Self(487);
     /// ERROR_ABANDONED_WAIT_0 (735).
     pub const ABANDONED_WAIT_0: Self = Self(735);
     /// ERROR_NOACCESS (998): "Invalid access to memory location."
@@ -48,9 +62,20 @@ impl Win32Error {
                 Self::INVALID_HANDLE
             }
             NtStatus::STATUS_NO_MEMORY => Self::NOT_ENOUGH_MEMORY,
-            NtStatus::STATUS_INVALID_PARAMETER => Self::INVALID_PARAMETER,
-            NtStatus::STATUS_ACCESS_DENIED => Self::ACCESS_DENIED,
-            NtStatus::STATUS_ACCESS_VIOLATION => Self::NOACCESS,
+            NtStatus::STATUS_INVALID_PARAMETER
+            | NtStatus::STATUS_UNABLE_TO_FREE_VM
+            | NtStatus::STATUS_INVALID_PAGE_PROTECTION => Self::INVALID_PARAMETER,
+            NtStatus::STATUS_CONFLICTING_ADDRESSES
+            | NtStatus::STATUS_NOT_COMMITTED
+            | NtStatus::STATUS_FREE_VM_NOT_AT_BASE
+            | NtStatus::STATUS_MEMORY_NOT_ALLOCATED => Self::INVALID_ADDRESS,
+            NtStatus::STATUS_ACCESS_DENIED | NtStatus::STATUS_THREAD_IS_TERMINATING => {
+                Self::ACCESS_DENIED
+            }
+            NtStatus::STATUS_SUSPEND_COUNT_EXCEEDED => Self::SIGNAL_REFUSED,
+            NtStatus::STATUS_ACCESS_VIOLATION | NtStatus::STATUS_DATATYPE_MISALIGNMENT => {
+                Self::NOACCESS
+            }
             NtStatus::STATUS_INSUFFICIENT_RESOURCES => Self::NO_SYSTEM_RESOURCES,
             NtStatus::STATUS_PIPE_CLOSING => Self::NO_DATA,
             NtStatus::STATUS_NOT_IMPLEMENTED => Self::INVALID_FUNCTION,

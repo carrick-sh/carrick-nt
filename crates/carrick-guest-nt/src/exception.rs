@@ -5,11 +5,12 @@
 //! business of the kernel's. `handlers` has the lists that a program makes for this, but it only keeps them, and our `ntdll` asks.
 use crate::{
     door::{Early, not_copied, out_of_memory},
+    memory::{self, Touched},
     regs::NtRegs,
 };
 use carrick_arch::{Access, Arch, UserFault, UserVa};
 use carrick_kernel::{Cx, Trouble};
-use carrick_mem::{AccessError, Sys};
+use carrick_mem::{AccessError, MapError, Sys};
 use carrick_nt_abi::{NtStatus, exception::ExceptionRecord};
 use carrick_wire::{End, How, low_half, wrong};
 
@@ -120,13 +121,32 @@ impl Exception {
     }
 }
 
-/// The program goes on in our `ntdll`. If its stack has no room for what has happened, nobody can tell it, and it ends with the
-/// exception's code.
-pub(crate) fn tell<S: Sys>(cx: &mut Cx<'_, S>, trouble: Trouble, exceptions: UserVa)
+/// Whether it is one that a program hears of. A guard page has its own code. If another thread has changed the page meanwhile, the instruction
+/// may have it now.
+pub(crate) fn hear<S: Sys>(cx: &mut Cx<'_, S>, trouble: Trouble, exceptions: UserVa)
 where
     <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
 {
-    let what = Exception::from(trouble);
+    let mut what = Exception::from(trouble);
+    if let Trouble::Memory { va, access } = trouble {
+        match memory::touched(cx, va, access) {
+            Ok(Touched::Never) => {}
+            Ok(Touched::AGuard) => what.code = NtStatus::STATUS_GUARD_PAGE_VIOLATION,
+            Ok(Touched::ItMayNow) | Err(MapError::Killed(_)) => return,
+            Err(MapError::NoMemory | MapError::Refused) => {
+                let _: Early = out_of_memory(cx);
+                return;
+            }
+        }
+    }
+    tell(cx, what, exceptions)
+}
+/// The program goes on in our `ntdll`. If its stack has no room for what has happened, nobody can tell it, and it ends with the
+/// exception's code.
+fn tell<S: Sys>(cx: &mut Cx<'_, S>, what: Exception, exceptions: UserVa)
+where
+    <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
+{
     let why = match <S::A as Arch>::Regs::told(cx, &what, exceptions) {
         Ok(()) => return,
         Err(why) => why,

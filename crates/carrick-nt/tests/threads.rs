@@ -4,7 +4,7 @@
 mod common;
 #[macro_use]
 mod ours;
-use carrick::{End, How, LaunchSpec};
+use carrick::{End, How};
 use carrick_nt::Program;
 use carrick_nt_abi::{NtServiceId, NtStatus};
 use carrick_wire::bytes_of;
@@ -18,27 +18,7 @@ const FOR_EVER: u64 = u32::MAX as u64;
 const MYSELF: u64 = u64::MAX - 1;
 /// The first handle that a program gets here. It has three from the beginning.
 const FIRST: u64 = 16;
-const STEP: u64 = 64 << 10;
 
-fn asks<const N: usize>(service: NtServiceId, of: [u64; N]) -> Asks {
-    let mut first = [0; 4];
-    first[..N].copy_from_slice(&of);
-    Asks {
-        number: service.as_u32().into(),
-        first,
-        ..Asks::default()
-    }
-}
-/// It runs what lies behind the program that makes the calls.
-fn make(words: [u64; 2]) -> Asks {
-    make_at(BEHIND.with(std::cell::Cell::get), words, STEP)
-}
-fn make_at(pc: u64, [first, second]: [u64; 2], stack: u64) -> Asks {
-    asks(NtServiceId::MakesThread, [pc, first, second, stack])
-}
-thread_local! {
-    static BEHIND: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
-}
 /// The upper half of a time means nothing.
 fn wait(object: u64, milliseconds: u64) -> Asks {
     let time = 0xdead_beef_0000_0000 | milliseconds;
@@ -57,29 +37,6 @@ fn sleep(milliseconds: u64) -> Asks {
 fn write_a_word(at: u64) -> Asks {
     Asks::write(8, DATA, 1, at - 8)
 }
-/// A program that makes these calls, after `before`. Behind its code is that of a thread, which [`make`] starts.
-fn beside(
-    before: &[u8],
-    thread: &[u8],
-    all: impl FnOnce() -> Vec<Asks>,
-) -> (LaunchSpec, Vec<Asks>) {
-    let mut code = [before, makes_calls()].concat();
-    let behind = code.len().next_multiple_of(16);
-    code.resize(behind, 0x90);
-    code.extend(thread);
-    BEHIND.set(CODE + behind as u64);
-    let all = all();
-    (program(&code, DATA, THREAD, &the_calls(&all)), all)
-}
-/// Each status, with words that say what is wrong if it's another one.
-fn expect(found: &Found, expected: &[(NtStatus, &str)]) {
-    assert_eq!(found.answers.len(), expected.len());
-    for (nth, (status, or)) in expected.iter().enumerate() {
-        let answer = u32::try_from(found.answers[nth]).expect("a status");
-        assert_eq!(NtStatus::from_raw(answer), *status, "{or} (call {nth})");
-    }
-}
-
 // It waits until there is something at the address that it got, and ends with the other word.
 code!(
     waits_for_a_word,
@@ -240,7 +197,7 @@ fn a_thread_begins_with_its_own_registers() {
         const MINE: u64 = 0x1234_5678_9abc_def0;
         let stack = 3 * STEP;
         let (what, all) = beside(computes_in_its_own_way(), notes_how_it_began(), || {
-            let behind = BEHIND.with(std::cell::Cell::get);
+            let behind = behind();
             vec![
                 make_at(behind, [BLOCKS, MINE], stack),
                 wait(FIRST, FOR_EVER),
@@ -557,77 +514,19 @@ fn what_cant_be_is_refused() {
     })
 }
 
-/// A whole program file: its heads, and one section with this code and the names of what it wants from `kernel32`. The code begins at its first
-/// line. The addresses of the functions are at the labels 50 to 56, in the order of their names below.
-macro_rules! file {
-    ($name:ident, $($line:literal),+ $(,)?) => {
-        code!(
-            $name,
-            "10: .ascii \"MZ\"",
-            ".org 10b + 60, 0",
-            ".long 64",
-            ".ascii \"PE\\0\\0\"",
-            // x86-64, one section, the length of the optional heads, "it can run".
-            ".word 0x8664, 1",
-            ".long 0, 0, 0",
-            ".word 240, 2",
-            // PE32+.
-            ".word 0x20b, 0",
-            ".long 0, 0, 0",
-            // Where it begins, where its code is, and where all of it wants to be.
-            ".long 0x1000, 0x1000",
-            ".quad 0x140000000",
-            // A page in memory, a sector in the file.
-            ".long 0x1000, 0x200",
-            ".word 6, 0, 0, 0, 6, 0",
-            ".long 0",
-            // The whole length, the length of the heads, "console".
-            ".long 0x2000, 0x200, 0",
-            ".word 3, 0",
-            // The stack and the heap.
-            ".quad 0x100000, 0x1000, 0x100000, 0x1000",
-            // Sixteen directories. The second says what it imports.
-            ".long 0, 16",
-            ".quad 0",
-            ".long 0x1000 + (30f - 20f), 40",
-            ".fill 14, 8, 0",
-            // The section: it's read, and it runs.
-            ".ascii \".text\\0\\0\\0\"",
-            ".long 0x400, 0x1000, 0x400, 0x200, 0, 0, 0, 0x60000020",
-            ".org 10b + 0x200, 0",
-            "20:",
-            $($line,)+
-            ".balign 8",
-            // One library: the names, the library's name, and the addresses. Then an empty entry.
-            "30: .long 0x1000 + (40f - 20b), 0, 0, 0x1000 + (60f - 20b), 0x1000 + (50f - 20b)",
-            ".long 0, 0, 0, 0, 0",
-            "40: .quad 0x1000 + (61f - 20b), 0x1000 + (62f - 20b), 0x1000 + (63f - 20b)",
-            ".quad 0x1000 + (64f - 20b), 0x1000 + (65f - 20b), 0x1000 + (66f - 20b)",
-            ".quad 0x1000 + (67f - 20b), 0",
-            "50: .quad 0x1000 + (61f - 20b)",
-            "51: .quad 0x1000 + (62f - 20b)",
-            "52: .quad 0x1000 + (63f - 20b)",
-            "53: .quad 0x1000 + (64f - 20b)",
-            "54: .quad 0x1000 + (65f - 20b)",
-            "55: .quad 0x1000 + (66f - 20b)",
-            "56: .quad 0x1000 + (67f - 20b)",
-            ".quad 0",
-            "60: .asciz \"KERNEL32.dll\"",
-            "61: .asciz \"\\0\\0CreateEventW\"",
-            "62: .asciz \"\\0\\0SetEvent\"",
-            "63: .asciz \"\\0\\0ResetEvent\"",
-            "64: .asciz \"\\0\\0WaitForSingleObject\"",
-            "65: .asciz \"\\0\\0ExitProcess\"",
-            "66: .asciz \"\\0\\0WaitForMultipleObjects\"",
-            "67: .asciz \"\\0\\0GetLastError\"",
-            ".org 10b + 0x600, 0",
-        );
-    };
-}
 // It has an event that is reset by itself. The exit code has a digit for each call after the first: 1 if a wait got the event or a call worked,
 // 2 if a wait's time was over.
 file!(
     an_event_file,
+    [
+        50 "CreateEventW",
+        51 "SetEvent",
+        52 "ResetEvent",
+        53 "WaitForSingleObject",
+        54 "ExitProcess",
+        55 "WaitForMultipleObjects",
+        56 "GetLastError",
+    ],
     "sub rsp, 40",
     // An event that is set.
     "xor ecx, ecx",
@@ -781,6 +680,15 @@ fn a_wait_for_several_looks_first() {
 // error 1, which stands for "nobody has written it".
 file!(
     several_events_file,
+    [
+        50 "CreateEventW",
+        51 "SetEvent",
+        52 "ResetEvent",
+        53 "WaitForSingleObject",
+        54 "ExitProcess",
+        55 "WaitForMultipleObjects",
+        56 "GetLastError",
+    ],
     // Two events that are reset by themselves. The second is set.
     "sub rsp, 104",
     "xor ecx, ecx",
@@ -888,6 +796,45 @@ fn a_wait_for_several_events_through_kernel32() {
             "a wait said something else: {:#x}",
             end.code
         );
+        nothing_is_left(machine);
+    })
+}
+
+/// The handle from `CreateThread` has gone, and the copy is as good.
+#[test]
+fn a_copy_tells_of_the_end_of_its_thread() {
+    alone(|| {
+        const CODE: u64 = 7;
+        const COPY: u64 = FIRST + 4;
+        let (what, all) = beside(&[], waits_for_a_word(), || {
+            vec![
+                make([BLOCKS + 8, CODE]),
+                asks(NtServiceId::CopiesHandle, [FIRST]),
+                close(FIRST),
+                wait(COPY, 20),
+                write_a_word(BLOCKS + 8),
+                wait(COPY, FOR_EVER),
+                tell(COPY),
+                close(COPY),
+            ]
+        });
+        let machine = machine(2);
+        let found = found(&all, run(&machine, what));
+        expect(
+            &found,
+            &[
+                (OK, "it doesn't come"),
+                (OK, "a copy"),
+                (OK, "the first one goes"),
+                (TIME_OVER, "it runs, and the copy says that it has ended"),
+                (OK, "a word"),
+                (OK, "it has ended"),
+                (OK, "nobody knows it"),
+                (OK, "the copy goes"),
+            ],
+        );
+        assert_eq!(found.more[1][0], COPY);
+        assert_eq!(found.more[6][0], CODE, "it ended with something else");
         nothing_is_left(machine);
     })
 }

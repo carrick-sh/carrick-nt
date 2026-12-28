@@ -1,6 +1,8 @@
 //! Where a CPU keeps what a program says, and what it finds as it begins.
 use crate::{
+    door::Early,
     exception::Exception,
+    stops::Question,
     threads::{Begins, ThreadNr},
 };
 use carrick_arch::{Arch, UserRegs, UserVa};
@@ -11,7 +13,9 @@ use carrick_nt_abi::NtStatus;
 use carrick_nt_payload::Start;
 use carrick_wire::{low_half, wrong};
 
+mod asked;
 mod told;
+pub(crate) use asked::Parts;
 
 /// What a program has said as it called.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -26,9 +30,19 @@ pub struct Call {
     /// they. `None` if the stack pointer is nowhere.
     pub stack: Option<UserVa>,
 }
-/// Each CPU's registers say how a call looks there.
-pub trait NtRegs: UserRegs {
+/// What a thread does with its registers when somebody else asks.
+pub trait AskedRegs: UserRegs {
+    /// The registers that aren't among these.
     type Extra;
+    /// Does anybody mean those that are in [`Extra`](Self::Extra)?
+    fn has_vectors(parts: Parts) -> bool;
+    /// These parts are as in `from`, and the others stay.
+    fn parts_are(&mut self, parts: Parts, from: &Self);
+    /// The same for the vectors, as far as a program's record has room for them.
+    fn vectors_are(to: &mut Self::Extra, from: &Self::Extra);
+}
+/// Each CPU's registers say how a call looks there.
+pub trait NtRegs: AskedRegs {
     fn call(&self) -> Call;
     /// The program goes on, and finds this.
     fn answer(&mut self, status: NtStatus);
@@ -63,6 +77,30 @@ pub trait NtRegs: UserRegs {
     fn goes_on<S: Sys>(cx: &mut Cx<'_, S>, context: u64, more: u64) -> Result<(), AccessError>
     where
         S::A: Arch<Regs = Self, Extra = Self::Extra>;
+    /// Which parts of its record a program means, for a question about a thread's registers. Whatever else is wrong with it, it's refused.
+    ///
+    /// Bare: the record's address, as the program has written it. So it is in the next two.
+    fn parts<S: Sys>(cx: &mut Cx<'_, S>, context: u64) -> Result<Parts, Early>
+    where
+        S::A: Arch<Regs = Self, Extra = Self::Extra>;
+    /// From the program's record into a question.
+    fn gets<S: Sys>(
+        cx: &mut Cx<'_, S>,
+        context: u64,
+        parts: Parts,
+        to: &Question<S>,
+    ) -> Result<(), Early>
+    where
+        S::A: Arch<Regs = Self, Extra = Self::Extra>;
+    /// From an answer into the program's record.
+    fn puts<S: Sys>(
+        cx: &mut Cx<'_, S>,
+        context: u64,
+        parts: Parts,
+        from: &Question<S>,
+    ) -> Result<(), AccessError>
+    where
+        S::A: Arch<Regs = Self, Extra = Self::Extra>;
     /// Planted mistake: replaces this thread's GS base with the previous program's GS base.
     #[cfg(carrick_planted)]
     fn keep_last_gs(extra: &mut Self::Extra);
@@ -78,9 +116,20 @@ const MXCSR: u32 = 0x1f80;
 /// not what is there (Intel SDM, volume 1, 13.8).
 const X87_AND_SSE: u64 = 0b11;
 
+impl AskedRegs for Regs {
+    type Extra = Extra;
+    fn has_vectors(parts: Parts) -> bool {
+        parts.has_vectors()
+    }
+    fn parts_are(&mut self, parts: Parts, from: &Regs) {
+        asked::parts_are(self, parts, from)
+    }
+    fn vectors_are(to: &mut Extra, from: &Extra) {
+        asked::vectors_are(to, from)
+    }
+}
 /// `SYSCALL` overwrites RCX, so our `ntdll` has moved the first argument to R10.
 impl NtRegs for Regs {
-    type Extra = Extra;
     fn call(&self) -> Call {
         Call {
             number: low_half(self.rax),
@@ -151,6 +200,34 @@ impl NtRegs for Regs {
         S::A: Arch<Regs = Regs, Extra = Extra>,
     {
         told::goes_on(cx, context, more)
+    }
+    fn parts<S: Sys>(cx: &mut Cx<'_, S>, context: u64) -> Result<Parts, Early>
+    where
+        S::A: Arch<Regs = Regs, Extra = Extra>,
+    {
+        asked::parts(cx, context)
+    }
+    fn gets<S: Sys>(
+        cx: &mut Cx<'_, S>,
+        context: u64,
+        parts: Parts,
+        to: &Question<S>,
+    ) -> Result<(), Early>
+    where
+        S::A: Arch<Regs = Regs, Extra = Extra>,
+    {
+        asked::gets(cx, context, parts, to)
+    }
+    fn puts<S: Sys>(
+        cx: &mut Cx<'_, S>,
+        context: u64,
+        parts: Parts,
+        from: &Question<S>,
+    ) -> Result<(), AccessError>
+    where
+        S::A: Arch<Regs = Regs, Extra = Extra>,
+    {
+        asked::puts(cx, context, parts, from)
     }
     #[cfg(carrick_planted)]
     fn keep_last_gs(extra: &mut Extra) {

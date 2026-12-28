@@ -421,7 +421,7 @@ impl Program for Scene {
         self.now = before;
         Some(self.filter_says)
     }
-    fn instead(&mut self, what: Another) {
+    fn instead(&mut self, what: Another, _: &Registers) {
         assert_eq!(what, Another::MayNotGoOn);
         (self.code, self.flags) = (0xc000_0025, RAISED | FINAL)
     }

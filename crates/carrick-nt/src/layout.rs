@@ -1,9 +1,9 @@
-//! Lays a program out in memory: its own file, our two libraries, a stack, and the three blocks that they look for.
+//! Lays a program out in memory: its own file, our libraries, a stack, and the three blocks that they look for.
 use carrick::LaunchSpec;
 use carrick_arch::{PAGE, Pages, Rights, UserVa, VaRange};
 use carrick_guest_nt::NT;
 use carrick_nt_abi::{GuestVa, LoadedImage, NtHandle, Rva, ThreadSlots};
-use carrick_nt_payload::{Image, Part, Start};
+use carrick_nt_payload::{Image, Part, Region, Start};
 use carrick_pe_loader::{
     ExportError, ExportProvider, ExportTarget, ImportError, ImportSymbolRef, MappingError,
     MappingPlan, PageProtection, PeError, PeExportProvider, PeHeaders, PeLoader,
@@ -15,6 +15,7 @@ use std::{error::Error, fmt};
 /// Our own. `cargo xtask programs` makes them from their sources.
 const NTDLL: &[u8] = include_bytes!("../../../programs/ntdll.dll");
 const KERNEL32: &[u8] = include_bytes!("../../../programs/kernel32.dll");
+const BCRYPTPRIMITIVES: &[u8] = include_bytes!("../../../programs/bcryptprimitives.dll");
 /// Where a program's first thread begins, in our `ntdll`. It calls the entry point, and ends itself if that returns. The process ends with its
 /// last thread.
 const BEGINS: &str = "carrick_process_start";
@@ -30,6 +31,7 @@ const THREAD_AT: u64 = 0x7ffc_2000_0000;
 const STACK_AT: u64 = 0x7ffc_3000_0000;
 const KERNEL32_AT: u64 = 0x7ffd_0000_0000;
 const NTDLL_AT: u64 = 0x7ffd_1000_0000;
+const BCRYPTPRIMITIVES_AT: u64 = 0x7ffd_2000_0000;
 /// Nobody may touch the first pages of the stack's place, so a program that needs more than its stack ends there. They are 64 KiB.
 const GUARD: Pages = Pages(16);
 /// The longest first stack: there has to be room for it before the next thing.
@@ -43,25 +45,31 @@ const AS_AFTER_A_CALL: u64 = 8 + 32;
 const LOWEST: u64 = STACK_AT + GUARD.bytes();
 /// `CreateProcessW`: "The maximum length of this string is 32,767 characters, including the Unicode terminating null character."
 const LONGEST_COMMAND_LINE: usize = 32_766;
+/// "Maximum Path Length Limitation": "a maximum total path length of 32,767 characters". One of them is a zero.
+const LONGEST_PATH: usize = 32_766;
 
 /// A console program, and what it is told.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct Program {
     /// The whole file.
     ///
     /// Bare: somebody's program, and nobody has looked at it yet.
     pub file: Vec<u8>,
+    /// Where the program thinks that its file is, as Windows writes a path. Nobody looks there.
+    pub path: String,
     /// All of it, the program's own name too.
     pub command_line: String,
     /// Names and values, in the order in which the program finds them.
     pub environment: Vec<(String, String)>,
 }
 impl Program {
-    /// With an empty command line and no environment.
+    /// It's called `C:\program.exe`, and has an empty command line and no environment.
     pub fn new(file: Vec<u8>) -> Program {
         Program {
             file,
-            ..Program::default()
+            path: r"C:\program.exe".into(),
+            command_line: String::new(),
+            environment: Vec::new(),
         }
     }
 }
@@ -81,6 +89,8 @@ pub enum BadProgram {
     Place,
     /// The command line is longer than Windows allows, or it has a zero in it.
     CommandLine,
+    /// The same for its own path, or there is none.
+    Path,
     /// A name or a value has a zero in it, or a name is empty or has a `=` in it.
     Environment,
     /// It has thread-local data (`.tls`), which is not supported yet.
@@ -117,6 +127,7 @@ impl fmt::Display for BadProgram {
             }
             BadProgram::Place => f.write_str("it wants to lie where it can't"),
             BadProgram::CommandLine => f.write_str("its command line is too long, or has a zero"),
+            BadProgram::Path => f.write_str("its own path is empty or too long, or has a zero"),
             BadProgram::Environment => f.write_str("its environment has a name that can't be"),
             BadProgram::ThreadLocal => {
                 f.write_str("it has thread-local data (.tls), which is not supported")
@@ -142,6 +153,8 @@ struct Piece {
     at: u64,
     pages: Pages,
     rights: Option<Rights>,
+    /// As in [`Part`].
+    begins: Option<Region>,
     bytes: Vec<u8>,
 }
 const READ: Rights = Rights {
@@ -159,9 +172,15 @@ fn pages_for(len: usize) -> Pages {
 fn payload(program: &Program) -> Result<Vec<u8>, BadProgram> {
     let Program {
         file,
+        path,
         command_line,
         environment,
     } = program;
+    let length = path.encode_utf16().count();
+    let cant_be = length == 0 || length > LONGEST_PATH || path.contains('\0');
+    if cant_be && !wrong!(AnyPathWillDo) {
+        return Err(BadProgram::Path);
+    }
     if command_line.encode_utf16().count() > LONGEST_COMMAND_LINE || command_line.contains('\0') {
         return Err(BadProgram::CommandLine);
     }
@@ -178,12 +197,20 @@ fn payload(program: &Program) -> Result<Vec<u8>, BadProgram> {
     let [begins, hears] = libraries.add("ntdll.dll", NTDLL, ntdll.image_base)?;
     let kernel32 = lay_out(KERNEL32, Some(KERNEL32_AT), &libraries, &mut all)?;
     libraries.add("kernel32.dll", KERNEL32, kernel32.image_base)?;
+    let random = lay_out(
+        BCRYPTPRIMITIVES,
+        Some(BCRYPTPRIMITIVES_AT),
+        &libraries,
+        &mut all,
+    )?;
+    libraries.add("bcryptprimitives.dll", BCRYPTPRIMITIVES, random.image_base)?;
     let own = lay_out(file, None, &libraries, &mut all)?;
 
     let images = [
         loaded(file, &own)?,
         loaded(KERNEL32, &kernel32)?,
         loaded(NTDLL, &ntdll)?,
+        loaded(BCRYPTPRIMITIVES, &random)?,
     ];
     let environment: Vec<_> = environment
         .iter()
@@ -195,8 +222,7 @@ fn payload(program: &Program) -> Result<Vec<u8>, BadProgram> {
         teb_va: VirtualAddress::new(THREAD_AT),
         peb_va: VirtualAddress::new(PROCESS_AT),
         process_parameters_va: VirtualAddress::new(PARAMETERS_AT),
-        // Nobody has asked for it yet, and an empty one says so.
-        image_path: "",
+        image_path: path,
         command_line,
         environment: &environment,
         standard_input: NtHandle::FIRST_INPUT,
@@ -206,16 +232,27 @@ fn payload(program: &Program) -> Result<Vec<u8>, BadProgram> {
         stack: (VirtualAddress::new(LOWEST), VirtualAddress::new(stack_end)),
     });
     let params = blocks.process_parameters_bytes;
-    for (at, len, bytes) in [
+    for (at, len, bytes, whose) in [
         // The slots for thread-local data begin with zeros.
-        (THREAD_AT, ThreadSlots::BLOCK_LEN, blocks.teb_bytes),
-        (PROCESS_AT, blocks.peb_bytes.len(), blocks.peb_bytes),
-        (PARAMETERS_AT, params.len(), params),
+        (
+            THREAD_AT,
+            ThreadSlots::BLOCK_LEN,
+            blocks.teb_bytes,
+            Region::Thread,
+        ),
+        (
+            PROCESS_AT,
+            blocks.peb_bytes.len(),
+            blocks.peb_bytes,
+            Region::Own,
+        ),
+        (PARAMETERS_AT, params.len(), params, Region::Own),
     ] {
         all.push(Piece {
             at,
             pages: pages_for(len),
             rights: Some(WRITE),
+            begins: Some(whose),
             bytes,
         })
     }
@@ -224,6 +261,7 @@ fn payload(program: &Program) -> Result<Vec<u8>, BadProgram> {
             at,
             pages,
             rights,
+            begins: Some(Region::Thread),
             bytes: Vec::new(),
         })
     };
@@ -261,11 +299,15 @@ fn loaded(file: &[u8], plan: &MappingPlan<'_>) -> Result<LoadedImage, BadProgram
     let heads = PeHeaders::parse(file)?;
     // "Exception Table" in "Optional header data directories".
     let functions = heads.data_directory(3);
+    // "Export Table", in the same list.
+    let exports = heads.data_directory(0);
     Ok(LoadedImage {
         base: GuestVa::new(plan.image_base.as_u64()),
         len: heads.optional.size_of_image,
         functions: functions.map_or(Rva(0), |its| its.virtual_address),
         functions_len: functions.map_or(0, |its| its.size),
+        exports: exports.map_or(Rva(0), |its| its.virtual_address),
+        exports_len: exports.map_or(0, |its| its.size),
         _gap: 0,
     })
 }
@@ -287,6 +329,7 @@ fn write(start: Start, mut all: Vec<Piece>) -> Result<Vec<u8>, BadProgram> {
                 pages: piece.pages,
             },
             rights,
+            begins: piece.begins,
             bytes: last.map_or(Some(&[][..]), |last| piece.bytes.get(..=last))?,
         })
     });
@@ -298,7 +341,7 @@ fn write(start: Start, mut all: Vec<Piece>) -> Result<Vec<u8>, BadProgram> {
     Ok(bytes)
 }
 
-/// What the program and `kernel32` can find by its name.
+/// What a file can find by its name when it's laid out.
 #[derive(Default)]
 struct Libraries(PeExportProvider);
 impl Libraries {
@@ -361,8 +404,22 @@ fn lay_out<'f>(
     let len = len.filter(|len| *len <= LARGEST).ok_or(BadProgram::Place)?;
     let mut whole = vec![0; len];
     plan.apply_to_buffer(file, &mut whole)?;
-    for region in &plan.regions {
+    let mut regions: Vec<_> = plan.regions.iter().collect();
+    regions.sort_by_key(|region| region.virtual_range.start);
+    let mut end = None;
+    for region in regions {
         let start = region.virtual_range.start.as_u64();
+        // A file is one region, so nobody can have what lies between two of its parts.
+        let hole = end.and_then(|end| Some((end, start.checked_sub(end).filter(|len| *len > 0)?)));
+        if let Some((at, len)) = hole {
+            all.push(Piece {
+                at,
+                pages: pages_for(usize::try_from(len).map_err(|_| BadProgram::Place)?),
+                rights: None,
+                begins: None,
+                bytes: Vec::new(),
+            })
+        }
         let first = start.checked_sub(plan.image_base.as_u64());
         let first = first.and_then(|first| usize::try_from(first).ok());
         let its = first.and_then(|first| {
@@ -371,10 +428,14 @@ fn lay_out<'f>(
         });
         let bytes = its.ok_or(BadProgram::Place)?;
         let rights = rights(region.protection);
+        let pages = pages_for(bytes.len());
+        let begins = end.is_none().then_some(Region::File);
+        end = Some(start.saturating_add(pages.bytes()));
         all.push(Piece {
             at: start,
-            pages: pages_for(bytes.len()),
+            pages,
             rights,
+            begins,
             // Nobody can read what nobody may touch.
             bytes: rights.map_or(Vec::new(), |_| bytes.to_vec()),
         })

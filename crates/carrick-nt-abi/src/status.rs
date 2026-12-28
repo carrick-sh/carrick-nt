@@ -46,6 +46,27 @@ impl NtStatus {
     /// STATUS_NO_MEMORY (0xC0000017): There isn't enough memory, or not enough addresses.
     pub const STATUS_NO_MEMORY: Self = Self(0xC000_0017);
 
+    /// STATUS_GUARD_PAGE_VIOLATION (0x80000001): A page that marks the end of something was touched, and is a normal page from now on.
+    pub const STATUS_GUARD_PAGE_VIOLATION: Self = Self(0x8000_0001);
+
+    /// STATUS_CONFLICTING_ADDRESSES (0xC0000018): The addresses belong to something else.
+    pub const STATUS_CONFLICTING_ADDRESSES: Self = Self(0xC000_0018);
+
+    /// STATUS_UNABLE_TO_FREE_VM (0xC000001A): This memory can't be given back like that.
+    pub const STATUS_UNABLE_TO_FREE_VM: Self = Self(0xC000_001A);
+
+    /// STATUS_NOT_COMMITTED (0xC000002D): There are no pages, only addresses.
+    pub const STATUS_NOT_COMMITTED: Self = Self(0xC000_002D);
+
+    /// STATUS_INVALID_PAGE_PROTECTION (0xC0000045): No page can have this protection.
+    pub const STATUS_INVALID_PAGE_PROTECTION: Self = Self(0xC000_0045);
+
+    /// STATUS_FREE_VM_NOT_AT_BASE (0xC000009F): Only a whole region can be given back, from its first page on.
+    pub const STATUS_FREE_VM_NOT_AT_BASE: Self = Self(0xC000_009F);
+
+    /// STATUS_MEMORY_NOT_ALLOCATED (0xC00000A0): Nobody has allocated anything there.
+    pub const STATUS_MEMORY_NOT_ALLOCATED: Self = Self(0xC000_00A0);
+
     /// STATUS_NO_MORE_ENTRIES (0x8000001A): There is no next one.
     pub const STATUS_NO_MORE_ENTRIES: Self = Self(0x8000_001A);
 
@@ -113,6 +134,12 @@ impl NtStatus {
 
     /// STATUS_INTEGER_DIVIDE_BY_ZERO (0xC0000094): Integer division by zero.
     pub const STATUS_INTEGER_DIVIDE_BY_ZERO: Self = Self(0xC000_0094);
+
+    /// STATUS_SUSPEND_COUNT_EXCEEDED (0xC000004A): a thread is suspended as often as it can be.
+    pub const STATUS_SUSPEND_COUNT_EXCEEDED: Self = Self(0xC000_004A);
+
+    /// STATUS_THREAD_IS_TERMINATING (0xC000004B): it has ended, or is about to.
+    pub const STATUS_THREAD_IS_TERMINATING: Self = Self(0xC000_004B);
 
     /// STATUS_PIPE_CLOSING (0xC00000B1): The specified named pipe is in the closing state.
     pub const STATUS_PIPE_CLOSING: Self = Self(0xC000_00B1);

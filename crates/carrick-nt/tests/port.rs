@@ -3,6 +3,8 @@
 mod common;
 #[macro_use]
 mod ours;
+use carrick::How;
+use carrick_nt::Program;
 use carrick_nt_abi::{NtServiceId, NtStatus};
 use common::*;
 use ours::*;
@@ -26,15 +28,6 @@ const ENTRIES: u64 = BLOCKS + 0x100;
 /// So long is each.
 const ENTRY: u64 = 32;
 
-fn asks<const N: usize>(service: NtServiceId, of: [u64; N]) -> Asks {
-    let mut first = [0; 4];
-    first[..N].copy_from_slice(&of);
-    Asks {
-        number: service.as_u32().into(),
-        first,
-        ..Asks::default()
-    }
-}
 fn close(handle: u64) -> Asks {
     asks(NtServiceId::NtClose, [handle])
 }
@@ -187,6 +180,131 @@ fn a_time_limit_ends_a_wait_at_a_port() {
         let took = begins.elapsed();
         assert_eq!(found.answers, [SUCCESS, TIMEOUT]);
         assert!(took >= TIME, "it didn't wait: {took:?} for {TIME:?}");
+        nothing_is_left(machine);
+    })
+}
+
+// It gives a place that isn't there for each answer of a call, and its handler goes on right behind the call. The exit code has a digit for each:
+// 0 if the call has failed, 1 if it's done, and 2 if there was an exception.
+file!(
+    bad_places_file,
+    [
+        50 "AddVectoredExceptionHandler",
+        51 "CreateIoCompletionPort",
+        52 "PostQueuedCompletionStatus",
+        53 "GetQueuedCompletionStatus",
+        54 "GetQueuedCompletionStatusEx",
+        55 "CreateEventW",
+        56 "DuplicateHandle",
+        57 "ExitProcess",
+    ],
+    "sub rsp, 0xa8",
+    "mov ecx, 1",
+    "lea rdx, [rip + 29f]",
+    "call qword ptr [rip + 50f]",
+    "mov dword ptr [rsp + 0x60], 0",
+    // A port with one packet.
+    "mov rcx, -1",
+    "xor edx, edx",
+    "xor r8d, r8d",
+    "xor r9d, r9d",
+    "call qword ptr [rip + 51f]",
+    "mov [rsp + 0x68], rax",
+    "mov rcx, rax",
+    "mov edx, 7",
+    "mov r8d, 8",
+    "mov r9d, 9",
+    "call qword ptr [rip + 52f]",
+    // No place for the bytes, none for the key, and none for the count of packets.
+    "xor edx, edx",
+    "lea r8, [rsp + 0x70]",
+    "call 21f",
+    "lea rdx, [rsp + 0x78]",
+    "xor r8d, r8d",
+    "call 21f",
+    "mov rcx, [rsp + 0x68]",
+    "lea rdx, [rsp + 0x80]",
+    "mov r8d, 1",
+    "xor r9d, r9d",
+    "mov qword ptr [rsp + 0x20], 0",
+    "mov qword ptr [rsp + 0x28], 0",
+    "lea rax, [rip + 54f]",
+    "call 22f",
+    // All places are there, so this one gets the packet.
+    "lea rdx, [rsp + 0x78]",
+    "lea r8, [rsp + 0x70]",
+    "call 21f",
+    // An event, and three copies of its handle: nobody hears of the first, and the second has a place that isn't there.
+    "xor ecx, ecx",
+    "xor edx, edx",
+    "xor r8d, r8d",
+    "xor r9d, r9d",
+    "call qword ptr [rip + 55f]",
+    "mov [rsp + 0x68], rax",
+    "xor r9d, r9d",
+    "call 23f",
+    "mov r9d, 8",
+    "call 23f",
+    "lea r9, [rsp + 0x70]",
+    "call 23f",
+    // The third is the second after the event's: one more digit for how many numbers lie between.
+    "mov rax, [rsp + 0x70]",
+    "sub rax, [rsp + 0x68]",
+    "shr eax, 2",
+    "mov ecx, [rsp + 0x60]",
+    "shl ecx, 4",
+    "or ecx, eax",
+    "call qword ptr [rip + 57f]",
+    "ud2",
+    // One packet, without waiting: `rdx` and `r8` are there already. There is a return address on the stack.
+    "21: mov rcx, [rsp + 0x70]",
+    "lea r9, [rsp + 0x98]",
+    "mov qword ptr [rsp + 0x28], 0",
+    "lea rax, [rip + 53f]",
+    "jmp 22f",
+    // A copy of the event, to the place in `r9`.
+    "23: mov rdx, [rsp + 0x70]",
+    "mov rcx, -1",
+    "mov r8, -1",
+    "mov dword ptr [rsp + 0x28], 0",
+    "mov dword ptr [rsp + 0x30], 0",
+    "mov dword ptr [rsp + 0x38], 2",
+    "lea rax, [rip + 56f]",
+    // The function that `rax` names. It finds its arguments where its own caller has put them, because the return address is replaced.
+    "22: pop r10",
+    "mov [rsp + 0x58], r10",
+    "lea r10, [rip + 24f]",
+    "mov gs:[0x1480], r10",
+    "mov gs:[0x1488], rsp",
+    "call qword ptr [rax]",
+    "24: mov ecx, [rsp + 0x60]",
+    "shl ecx, 4",
+    "or ecx, eax",
+    "mov [rsp + 0x60], ecx",
+    "jmp qword ptr [rsp + 0x58]",
+    // The handler. The thread's own slots say where it goes on.
+    "29: mov rdx, [rcx + 8]",
+    "mov rax, gs:[0x1480]",
+    "mov [rdx + 0xf8], rax",
+    "mov rax, gs:[0x1488]",
+    "mov [rdx + 0x98], rax",
+    "mov qword ptr [rdx + 0x78], 2",
+    "mov eax, -1",
+    "ret",
+);
+/// What only `kernel32` knows: it looks at the places for its answers before it asks for something that would be lost.
+#[test]
+fn nothing_is_lost_for_a_place_that_isnt_there() {
+    alone(|| {
+        let machine = machine(1);
+        let what = Program::new(bad_places_file().to_vec());
+        let end = run(&machine, what.try_into().expect("it can start")).end;
+        assert_eq!(end.how, How::Exited);
+        assert_eq!(
+            end.code, 0x2221_1212,
+            "a packet or a handle is lost: {:#x}",
+            end.code
+        );
         nothing_is_left(machine);
     })
 }

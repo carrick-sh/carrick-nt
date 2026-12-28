@@ -130,6 +130,26 @@ fn asks(service: NtServiceId, words: [u64; 4]) -> (NtStatus, [u64; 2]) {
     (NtStatus::from_raw(status), [second, third])
 }
 
+/// `VirtualAlloc`: where, how many bytes, how, a protection, and where the address goes.
+///
+/// # Safety
+/// `to` is on the stack of our `kernel32`.
+#[no_mangle]
+pub unsafe extern "system" fn carrick_allocate(
+    at: GuestVa,
+    bytes: u64,
+    how: u32,
+    protection: u32,
+    to: *mut GuestVa,
+) -> NtStatus {
+    let words = [at.as_u64(), bytes, how.into(), protection.into()];
+    let (status, [start, _]) = asks(NtServiceId::AllocatesMemory, words);
+    if status == NtStatus::STATUS_SUCCESS {
+        to.write(GuestVa::new(start))
+    }
+    status
+}
+
 /// Our services with four arguments at most. The first one is `NtClose`.
 macro_rules! services {
     ($($(#[$text:meta])* $name:ident($($argument:ident: $kind:ty),+) = $service:ident;)*) => {$(
@@ -163,6 +183,16 @@ services! {
     carrick_stop_timer(_timer: NtHandle) = StopsTimer;
     /// `PostQueuedCompletionStatus`.
     carrick_put_packet(_port: NtHandle, _bytes: u32, _key: u64, _overlapped: GuestVa) = PutsPacket;
+    /// `GetThreadContext`: a `CONTEXT`, whose flags say which parts of it are filled in.
+    carrick_tell_registers(_thread: NtHandle, _context: GuestVa) = TellsRegisters;
+    /// `SetThreadContext`: the same, and the thread has them from now on.
+    carrick_set_registers(_thread: NtHandle, _context: GuestVa) = SetsRegisters;
+    /// `VirtualFree`: where, how many bytes, and how.
+    carrick_free(_at: GuestVa, _bytes: u64, _how: u32) = FreesMemory;
+    /// `VirtualProtect`: where, how many bytes, the new protection, and where the old one goes.
+    carrick_protect(_at: GuestVa, _bytes: u64, _protection: u32, _old: GuestVa) = ProtectsMemory;
+    /// `VirtualQuery`: an address, and where the answer goes.
+    carrick_tell_memory(_at: GuestVa, _to: GuestVa) = TellsMemory;
     /// `Sleep`.
     carrick_sleep(_milliseconds: u32) = Sleeps;
 }

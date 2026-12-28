@@ -3,9 +3,12 @@ use crate::{
     door, exception,
     handlers::Handlers,
     load,
+    memory::{self, Regions},
     objects::{Handles, Object, Room},
     port::{self, Port},
     regs::NtRegs,
+    shares::Share,
+    stops::{Question, Starts, Stops},
     threads::{ItsMemory, Numbers, ThreadNr},
     timers::{There, Timer},
     waits::Waitable,
@@ -16,7 +19,7 @@ use carrick_mem::{NoMemory, Pool, Pooled, Ref, Sys, as_dyn};
 use carrick_nt_abi::{NtHandle, NtStatus};
 use carrick_nt_payload::Image;
 use carrick_sync::{Alerts, At, Drain, Locked, ObjectL, SignalsL, Top};
-use carrick_wire::{End, PersonalityName, StartError, check, wrong};
+use carrick_wire::{End, PersonalityName, StartError, check, must, wrong};
 use core::fmt::Write;
 
 /// Its name in a kernel file and in a launch.
@@ -24,10 +27,13 @@ pub const NT: PersonalityName = PersonalityName::of(b"nt");
 
 /// For one kernel.
 pub struct Nt<S: Sys> {
+    /// [`Personality::audit`] looks whether each has heard what it was asked.
     pub(crate) threads: Pool<NtThread<S>>,
     processes: Pool<NtProcess<S>>,
     pub(crate) waitables: Pool<Waitable<S>>,
     pub(crate) ports: Pool<Port<S>>,
+    pub(crate) shares: Pool<Share<S>>,
+    pub(crate) questions: Pool<Question<S>>,
     pub(crate) numbers: Locked<Numbers<S>, ObjectL, S>,
     /// Each that runs is in a CPU's clock, and [`Personality::audit`] shows it there.
     pub(crate) timers: Pool<Timer<S>>,
@@ -36,10 +42,12 @@ pub struct Nt<S: Sys> {
 impl<S: Sys> Nt<S> {
     pub fn new(at: &mut At<'_, Top>) -> Result<Self, NoMemory> {
         Ok(Nt {
-            threads: Pool::new::<S>(),
+            threads: Pool::listed::<S, _>(at)?,
             processes: Pool::new::<S>(),
             waitables: Pool::new::<S>(),
             ports: Pool::new::<S>(),
+            shares: Pool::new::<S>(),
+            questions: Pool::new::<S>(),
             numbers: Locked::new(Numbers::none()),
             timers: Pool::listed::<S, _>(at)?,
             timers_there: Locked::new(There::NONE),
@@ -64,15 +72,18 @@ where
         what: &Launch<S>,
     ) -> Result<Roles<S>, StartError> {
         let image = Image::read(&what.payload).ok_or(StartError::BadProgram)?;
+        let (number, share) = self.new_number(at)?;
         let process = NtProcess {
             kind: self,
-            number: self.new_number(at)?,
+            number,
+            _share: share,
             handles: Locked::new(first_handles(at, what)?),
             handlers: Locked::new(Handlers::none()),
+            regions: Locked::new(Regions::none()),
             exceptions: image.start().exceptions,
         };
         let process = Ref::new(at, &self.processes, process)?;
-        let (object, number) = self.new_thread(at)?;
+        let (object, number) = self.new_thread(at, Starts::AtOnce)?;
         let thread = NtThread {
             process: process.clone(),
             object,
@@ -88,6 +99,9 @@ where
         })
     }
     fn audit(&self, idle: &mut AllIdle<'_, S>) -> Result<(), Finding> {
+        idle.each(&self.threads, |thread, idle| {
+            thread.stops().has_heard(&mut idle.at())
+        })?;
         self.shows(idle)
     }
 }
@@ -120,6 +134,10 @@ pub(crate) struct NtThread<S: Sys> {
     pub(crate) maker: Option<Ref<Waitable<S>>>,
 }
 impl<S: Sys> NtThread<S> {
+    /// How others stop it, and ask it.
+    pub(crate) fn stops(&self) -> &Stops<S> {
+        must(self.object.stops().ok(), "a thread's object is a thread's")
+    }
     /// Something that it can wait for. It knows itself as the handle -2.
     pub(crate) fn waitable(
         &self,
@@ -144,32 +162,46 @@ impl<S: Sys> ThreadRole<S> for NtThread<S>
 where
     <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
 {
+    /// Later threads are known as soon as they are there.
+    fn begins(&self, cx: &mut Cx<'_, S>) {
+        let thread = cx.thread();
+        if !wrong!(TheFirstThreadIsUnknown) {
+            self.stops().runs(&mut cx.at, thread)
+        }
+    }
     fn load(&self, cx: &mut Cx<'_, S>, what: &Launch<S>) -> Result<(), StartError> {
-        load::load(cx, what, self.number)
+        load::load(cx, what, &self.process.regions, self.number)
     }
     fn syscall(&self, cx: &mut Cx<'_, S>, _: u16) {
         door::enter(cx, self)
     }
     /// The program hears of it, and it decides.
     fn trouble(&self, cx: &mut Cx<'_, S>, t: Trouble) {
-        exception::tell(cx, t, self.process.exceptions)
+        exception::hear(cx, t, self.process.exceptions)
     }
-    /// Nobody posts one.
-    fn attention(&self, _: &mut Cx<'_, S>, _: Alerts) {}
+    /// Somebody stops it, or asks it something. If it's killed meanwhile, the kernel finds that out by itself.
+    fn attention(&self, cx: &mut Cx<'_, S>, _: Alerts) {
+        let (Ok(()) | Err(_)) = self.stops().looks(cx);
+    }
     /// **Only here does anybody hear that a thread has ended.** It has already said so in its process. So if whoever hears it ends too, that one
     /// is the later one, and its code is the process's.
     fn ending(&self, exiting: &mut Exiting<'_, S>) {
+        self.stops().has_ended(&mut exiting.at());
         self.object.has_ended(&mut exiting.at())
     }
 }
-/// So many handles or handlers of an ended process go before others get a turn.
+/// So many handles, handlers or regions of an ended process go before others get a turn.
 const IN_ONE_STRETCH: usize = 64;
 pub(crate) struct NtProcess<S: Sys> {
     pub(crate) kind: &'static Nt<S>,
     pub(crate) number: ThreadNr,
+    /// Why nobody else has that number.
+    _share: Ref<Share<S>>,
     /// Its level comes before that of the threads of a process, because a new thread gets its handle in the hold in which it comes.
     pub(crate) handles: Locked<Handles<S>, SignalsL, S>,
     pub(crate) handlers: Locked<Handlers<S>, ObjectL, S>,
+    /// Which addresses belong together. Nobody changes them but in a change of its space.
+    pub(crate) regions: memory::Kept<S>,
     /// Where its threads go on after a failed instruction: in our `ntdll`.
     exceptions: UserVa,
 }
@@ -214,8 +246,14 @@ impl<S: Sys> NtProcess<S> {
     }
 }
 impl<S: Sys> Pooled for NtProcess<S> {
-    fn last(&mut self, at: &mut At<'_, Drain>) {
-        drop((self.kind.numbers).with(at, |all, _| all.back(self.number)))
+    fn last(&mut self, _: &mut At<'_, Drain>) {}
+}
+/// What an ended process still has goes, and others get their turn.
+fn go<S: Sys>(last: &mut LastOut<'_, S>, all: impl Iterator) {
+    for (nth, _) in all.enumerate() {
+        if nth % IN_ONE_STRETCH == IN_ONE_STRETCH - 1 {
+            last.pauses()
+        }
     }
 }
 impl<S: Sys> ProcessRole<S> for NtProcess<S> {
@@ -237,11 +275,11 @@ impl<S: Sys> ProcessRole<S> for NtProcess<S> {
         let its = (self.handlers).with(&mut last.at(), |its, _| {
             core::mem::replace(its, Handlers::none())
         });
-        for (nth, _) in its.apart().enumerate() {
-            if nth % IN_ONE_STRETCH == IN_ONE_STRETCH - 1 {
-                last.pauses()
-            }
-        }
+        go(last, its.apart());
+        let its = (self.regions).with(&mut last.at(), |its, _| {
+            core::mem::replace(its, Regions::none())
+        });
+        go(last, its.apart())
     }
     /// It can't be asked, only killed. NT would start a new thread in the process for it, and the kernel starts none by itself yet.
     fn ask(&self, _: &mut At<'_, Top>, _: Ask) {}

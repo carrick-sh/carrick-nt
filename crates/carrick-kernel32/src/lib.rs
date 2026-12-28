@@ -12,9 +12,11 @@
 #![cfg(windows)]
 #![no_std]
 
+mod libraries;
+
 use carrick_nt_abi::{
-    GuestVa, IoStatusBlock, NtHandle, NtStatus, OverlappedEntry, Peb, RtlUserProcessParameters,
-    SystemInfo, Teb, ThreadSlots, Win32Error,
+    GuestVa, IoStatusBlock, MemoryInformation, NtHandle, NtStatus, OverlappedEntry, Peb,
+    RtlUserProcessParameters, SystemInfo, Teb, ThreadSlots, Win32Error,
 };
 use carrick_nt_user::{Change, ControlHandlers, ErrorMode, Slots};
 use core::panic::PanicInfo;
@@ -71,7 +73,22 @@ extern "system" {
         argument: GuestVa,
         stack: u64,
         to: *mut [u64; 2],
+        waits: u32,
     ) -> NtStatus;
+    fn carrick_stop_thread(thread: NtHandle, to: *mut u32) -> NtStatus;
+    fn carrick_let_thread_go(thread: NtHandle, to: *mut u32) -> NtStatus;
+    fn carrick_tell_registers(thread: NtHandle, context: GuestVa) -> NtStatus;
+    fn carrick_set_registers(thread: NtHandle, context: GuestVa) -> NtStatus;
+    fn carrick_allocate(
+        at: GuestVa,
+        bytes: u64,
+        how: u32,
+        protection: u32,
+        to: *mut GuestVa,
+    ) -> NtStatus;
+    fn carrick_free(at: GuestVa, bytes: u64, how: u32) -> NtStatus;
+    fn carrick_protect(at: GuestVa, bytes: u64, protection: u32, old: GuestVa) -> NtStatus;
+    fn carrick_tell_memory(at: GuestVa, to: GuestVa) -> NtStatus;
     fn carrick_exit_thread(code: u32) -> !;
     fn carrick_tell_thread(thread: NtHandle, to: *mut [u32; 2]) -> NtStatus;
 }
@@ -84,7 +101,7 @@ extern "system" {
     fn carrick_step_up();
 }
 
-// Where a library begins and ends, for the linker, and what the compiler calls to copy memory. They are assembler because a Rust function
+// Where a library begins and ends, for the linker, and what the compiler calls for memory and texts. They are assembler because a Rust function
 // with a name of its own would be exported too, and no program may call these.
 core::arch::global_asm!(
     ".globl DllMain",
@@ -102,6 +119,29 @@ core::arch::global_asm!(
     "mov [rcx + r8], r9b",
     "jmp 2b",
     "3: ret",
+    // How long the text at `rcx` is, without its zero.
+    ".globl strlen",
+    "strlen:",
+    "xor eax, eax",
+    "2: cmp byte ptr [rcx + rax], 0",
+    "je 3f",
+    "inc rax",
+    "jmp 2b",
+    "3: ret",
+    // 0 if the `r8` bytes at `rcx` and `rdx` are the same. If not, it's below or above 0, as the first of them that differs.
+    ".globl memcmp",
+    "memcmp:",
+    "xor r9d, r9d",
+    "2: cmp r9, r8",
+    "je 3f",
+    "movzx eax, byte ptr [rcx + r9]",
+    "movzx r10d, byte ptr [rdx + r9]",
+    "inc r9",
+    "sub eax, r10d",
+    "jz 2b",
+    "ret",
+    "3: xor eax, eax",
+    "ret",
 );
 
 /// Win32 Standard Handle IDs
@@ -457,6 +497,11 @@ in_ntdll! {
     RtlVirtualUnwind => carrick_step_up;
 }
 
+/// What a program has been told when it was started.
+unsafe fn process() -> *const RtlUserProcessParameters {
+    let its = (*thread()).process_environment_block.as_u64() as *const Peb;
+    (*its).process_parameters.as_u64() as *const RtlUserProcessParameters
+}
 /// The block of this thread.
 unsafe fn thread() -> *mut Teb {
     let its: *mut Teb;
@@ -542,11 +587,6 @@ pub unsafe extern "system" fn CreateThread(
     flags: u32,
     id: *mut u32,
 ) -> NtHandle {
-    if flags & WAITS_TO_BE_STARTED != 0 {
-        // Nobody can resume a thread yet.
-        says(NtStatus::STATUS_NOT_IMPLEMENTED);
-        return NtHandle::NULL;
-    }
     let peb = (*thread()).process_environment_block.as_u64() as *const Peb;
     let ours = (*peb).process_parameters.as_u64() as *const RtlUserProcessParameters;
     let Some(stack) = stack_len(stack, (*ours).ours.stack_len, flags) else {
@@ -554,7 +594,8 @@ pub unsafe extern "system" fn CreateThread(
         return NtHandle::NULL;
     };
     let mut new = [0; 2];
-    if says(carrick_make_thread(runs, argument, stack, &mut new)) == 0 {
+    let waits = flags & WAITS_TO_BE_STARTED;
+    if says(carrick_make_thread(runs, argument, stack, &mut new, waits)) == 0 {
         return NtHandle::NULL;
     }
     let [handle, number] = new;
@@ -588,6 +629,59 @@ pub unsafe extern "system" fn GetExitCodeThread(thread: NtHandle, code: *mut u32
         code.write(its[0])
     }
     done
+}
+/// A thread stops before its next instruction. The answer is how often it was suspended before, or -1 and an error.
+///
+/// Citations:
+/// - Microsoft Learn: SuspendThread function
+///
+/// # Safety
+/// What the thread holds, such as a lock, it holds until somebody resumes it.
+#[no_mangle]
+pub unsafe extern "system" fn SuspendThread(thread: NtHandle) -> u32 {
+    let mut before = 0;
+    how_often(carrick_stop_thread(thread, &mut before), before)
+}
+/// One of those is taken back. The answer is the same.
+///
+/// Citations:
+/// - Microsoft Learn: ResumeThread function
+///
+/// # Safety
+/// The thread goes on where it was, or where somebody has put it.
+#[no_mangle]
+pub unsafe extern "system" fn ResumeThread(thread: NtHandle) -> u32 {
+    let mut before = 0;
+    how_often(carrick_let_thread_go(thread, &mut before), before)
+}
+unsafe fn how_often(status: NtStatus, before: u32) -> u32 {
+    if says(status) == 0 {
+        u32::MAX
+    } else {
+        before
+    }
+}
+/// What a thread has in the registers that `context` asks for. The rest of it stays as it is.
+///
+/// Citations:
+/// - Microsoft Learn: GetThreadContext function
+///
+/// # Safety
+/// The kernel looks at `context` itself.
+#[no_mangle]
+pub unsafe extern "system" fn GetThreadContext(thread: NtHandle, context: GuestVa) -> i32 {
+    says(carrick_tell_registers(thread, context))
+}
+/// A thread has these from now on, as far as `context` names them.
+///
+/// Citations:
+/// - Microsoft Learn: SetThreadContext function
+///
+/// # Safety
+/// The thread goes on with whatever is there.
+#[no_mangle]
+pub unsafe extern "system" fn SetThreadContext(thread: NtHandle, context: GuestVa) -> i32 {
+    says(carrick_set_registers(thread, context))
 }
 /// Citations:
 /// - Microsoft Learn: GetCurrentThread function
@@ -733,6 +827,14 @@ unsafe fn taken<T: Copy>(from: *const T) -> T {
 #[expect(clippy::disallowed_methods, reason = "as above")]
 unsafe fn gives<T: Copy>(to: *mut T, its: T) {
     to.write_unaligned(its)
+}
+/// Whether [`gives`] will work there: if not, it's the same exception, and nothing has been taken for it yet. It writes back what is there, in one
+/// step, so another thread loses nothing.
+unsafe fn has_place<T>(to: *mut T) {
+    let last = to.cast::<u8>().wrapping_add(size_of::<T>() - 1);
+    for byte in [to.cast::<u8>(), last] {
+        core::arch::asm!("lock or byte ptr [{}], 0", in(reg) byte, options(nostack));
+    }
 }
 
 /// `CREATE_WAITABLE_TIMER_MANUAL_RESET`.
@@ -880,7 +982,7 @@ pub extern "system" fn GetConsoleMode(_handle: NtHandle, _to: *mut u32) -> i32 {
 /// - Microsoft Learn: DuplicateHandle function
 ///
 /// # Safety
-/// The place for it has to be there.
+/// The place for it has to be there, or it's null. Then nobody hears of the second handle.
 #[no_mangle]
 pub unsafe extern "system" fn DuplicateHandle(
     from: NtHandle,
@@ -893,6 +995,9 @@ pub unsafe extern "system" fn DuplicateHandle(
 ) -> i32 {
     const CLOSES_THE_FIRST: u32 = 1; // DUPLICATE_CLOSE_SOURCE
     const ALLOWS_THE_SAME: u32 = 2; // DUPLICATE_SAME_ACCESS
+    if !to.is_null() {
+        has_place(to)
+    }
     let mut copy = NtHandle::NULL;
     let us = [from, into].map(|its| its == NtHandle::CURRENT_PROCESS);
     let done = if us != [true; 2] {
@@ -906,7 +1011,9 @@ pub unsafe extern "system" fn DuplicateHandle(
         // "This occurs regardless of any error status returned."
         let _ = carrick_close(handle);
     }
-    gives(to, copy);
+    if !to.is_null() {
+        gives(to, copy)
+    }
     says(done)
 }
 /// Makes an event, as [`CreateEventW`]. Without a name, the two are the same.
@@ -1016,6 +1123,71 @@ pub unsafe extern "system" fn SetProcessPriorityBoost(process: NtHandle, _off: i
     } else {
         NtStatus::STATUS_INVALID_HANDLE
     })
+}
+/// Reserves addresses, or commits pages, or both. Null, and the last error, if it can't.
+///
+/// Citations:
+/// - Microsoft Learn: VirtualAlloc function
+///
+/// # Safety
+/// Pages that are there already may have another protection from now on.
+#[no_mangle]
+pub unsafe extern "system" fn VirtualAlloc(
+    at: GuestVa,
+    bytes: u64,
+    how: u32,
+    protection: u32,
+) -> GuestVa {
+    let mut start = GuestVa::NULL;
+    says(carrick_allocate(at, bytes, how, protection, &mut start));
+    start
+}
+/// Takes pages back, or a whole region.
+///
+/// Citations:
+/// - Microsoft Learn: VirtualFree function
+///
+/// # Safety
+/// Nobody uses them any more.
+#[no_mangle]
+pub unsafe extern "system" fn VirtualFree(at: GuestVa, bytes: u64, how: u32) -> i32 {
+    says(carrick_free(at, bytes, how))
+}
+/// Pages have another protection from now on. `old` hears which one the first of them had, and "nothing" if it can't be.
+///
+/// Citations:
+/// - Microsoft Learn: VirtualProtect function
+///
+/// # Safety
+/// Whoever uses them has to do without what they don't allow any more. The kernel looks at `old` itself.
+#[no_mangle]
+pub unsafe extern "system" fn VirtualProtect(
+    at: GuestVa,
+    bytes: u64,
+    protection: u32,
+    old: GuestVa,
+) -> i32 {
+    says(carrick_protect(at, bytes, protection, old))
+}
+/// What is there, and how much more of it. It gives back the length of the answer, or 0.
+///
+/// Citations:
+/// - Microsoft Learn: VirtualQuery function
+///
+/// # Safety
+/// The kernel looks at `to` itself.
+#[no_mangle]
+pub unsafe extern "system" fn VirtualQuery(at: GuestVa, to: GuestVa, room: u64) -> u64 {
+    const LEN: u64 = size_of::<MemoryInformation>() as u64;
+    if room < LEN {
+        SetLastError(Win32Error::BAD_LENGTH);
+        return 0;
+    }
+    if says(carrick_tell_memory(at, to)) == 0 {
+        0
+    } else {
+        LEN
+    }
 }
 /// Citations:
 /// - Microsoft Learn: GetSystemInfo function, SYSTEM_INFO structure
@@ -1183,7 +1355,10 @@ pub unsafe extern "system" fn GetQueuedCompletionStatus(
     milliseconds: u32,
 ) -> i32 {
     let mut packet = OverlappedEntry::default();
-    // The page says that it's null if there is no packet. And a bad address here fails before one is gone.
+    // A bad address fails before a packet is gone.
+    has_place(bytes);
+    has_place(key);
+    // The page says that it's null if there is no packet.
     gives(overlapped, GuestVa::NULL);
     let done = says(carrick_take_packets(
         port,
@@ -1221,6 +1396,7 @@ pub unsafe extern "system" fn GetQueuedCompletionStatusEx(
         // Every other address that can't be is `ERROR_NOACCESS`.
         NtStatus::STATUS_INVALID_PARAMETER
     } else {
+        has_place(count);
         carrick_take_packets(port, entries, room, milliseconds, &mut its)
     };
     // Windows says 0 if there was a wait and nothing has come, and nothing at all if somebody has asked in a wrong way.

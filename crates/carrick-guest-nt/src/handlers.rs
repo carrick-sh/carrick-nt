@@ -126,7 +126,7 @@ impl<S: Sys> Handlers<S> {
 fn list_of(said: u64) -> Result<List, NtStatus> {
     List::of(low_half(said)).ok_or(NtStatus::STATUS_INVALID_PARAMETER)
 }
-pub(crate) fn add<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: Call) -> Result<(), Early>
+pub(crate) fn add<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) -> Result<(), Early>
 where
     <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
 {
@@ -144,7 +144,7 @@ where
 pub(crate) fn remove<S: Sys>(
     cx: &mut Cx<'_, S>,
     me: &NtThread<S>,
-    call: Call,
+    call: &Call,
 ) -> Result<(), Early> {
     let [list, turn, ..] = call.first;
     let list = list_of(list)?;
@@ -153,7 +153,7 @@ pub(crate) fn remove<S: Sys>(
     gone.map(drop)
         .ok_or(NtStatus::STATUS_OBJECT_NAME_NOT_FOUND.into())
 }
-pub(crate) fn next<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: Call) -> Result<(), Early>
+pub(crate) fn next<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) -> Result<(), Early>
 where
     <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
 {
@@ -169,7 +169,7 @@ where
 pub(crate) fn set_filter<S: Sys>(
     cx: &mut Cx<'_, S>,
     me: &NtThread<S>,
-    call: Call,
+    call: &Call,
 ) -> Result<(), Early>
 where
     <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,

@@ -1,23 +1,25 @@
 //! What each call does. Every number that isn't here is counted and refused.
 use crate::{
     about, exception, handlers,
+    memory::{self, Touched},
     nt::NtThread,
     port,
-    regs::{Call, NtRegs},
+    regs::{AskedRegs, Call, NtRegs},
+    stops::{self, Over, Starts, Stops, Wish},
     threads, timers, waits,
 };
 use carrick_arch::{Access, Arch, PAGE, UserVa};
 use carrick_kernel::{Cx, Kill, Stream, StreamEnd};
-use carrick_mem::{AccessError, Sys, TouchError, Transfer, UserRange};
+use carrick_mem::{AccessError, MapError, Sys, TouchError, Transfer, UserRange};
 use carrick_nt_abi::{IoStatusBlock, NtHandle, NtServiceId, NtStatus};
 use carrick_sync::{Ended, Until};
 use carrick_wire::{
-    Count, Doing, End, How, index, laid_out, low_half, received, record, sent, wrong,
+    Count, Doing, End, How, index, laid_out, low_half, must, received, record, sent, wrong,
 };
 use core::mem::offset_of;
 
 /// Why a call has no result.
-pub(crate) enum Early {
+pub enum Early {
     Refused(NtStatus),
     /// Nobody has written this call yet, or this case of it. It's counted, and never looks as if it had worked.
     Unwritten,
@@ -36,7 +38,7 @@ pub(crate) fn enter<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>)
 where
     <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
 {
-    let call = cx.regs().call();
+    let call = &cx.regs().call();
     S::is_about(Doing::Call(call.number));
     let done = match NtServiceId::from_u32(call.number) {
         Some(NtServiceId::NtTerminateProcess) => terminate_process(cx, call),
@@ -49,11 +51,16 @@ where
         Some(NtServiceId::NextHandler) => handlers::next(cx, me, call),
         Some(NtServiceId::SetsFilter) => handlers::set_filter(cx, me, call),
         Some(NtServiceId::TellsFilter) => handlers::tell_filter(cx, me),
-        Some(NtServiceId::MakesThread) => threads::make(cx, me, call),
+        Some(NtServiceId::MakesThread) => threads::make(cx, me, call, Starts::AtOnce),
+        Some(NtServiceId::MakesStoppedThread) => threads::make(cx, me, call, Starts::Later),
+        Some(NtServiceId::StopsThread) => stops::stop(cx, me, call),
+        Some(NtServiceId::LetsThreadGo) => stops::let_go(cx, me, call),
+        Some(NtServiceId::TellsRegisters) => stops::registers(cx, me, call, Wish::Tell),
+        Some(NtServiceId::SetsRegisters) => stops::registers(cx, me, call, Wish::Take),
         Some(NtServiceId::EndsThread) => Err(threads::end(cx, me, call)),
         Some(NtServiceId::TellsThread) => threads::tell(cx, me, call),
         Some(NtServiceId::WaitsForOne) => waits::wait_for_one(cx, me, call),
-        Some(NtServiceId::Sleeps) => waits::sleep(cx, call),
+        Some(NtServiceId::Sleeps) => waits::sleep(cx, me, call),
         Some(NtServiceId::MakesEvent) => waits::make_event(cx, me, call),
         Some(NtServiceId::SetsEvent) => waits::set_event(cx, me, call),
         Some(NtServiceId::WaitsForAny) => waits::wait_for_any(cx, me, call),
@@ -70,6 +77,14 @@ where
         }
         Some(NtServiceId::TellsHandle) => about::tell_handle(cx, me, call),
         Some(NtServiceId::CopiesHandle) => about::copy_handle(cx, me, call),
+        Some(NtServiceId::AllocatesMemory) => memory::allocate(cx, me, call),
+        Some(NtServiceId::FreesMemory) => memory::free(cx, me, call),
+        Some(NtServiceId::ProtectsMemory) => memory::protect(cx, me, call),
+        Some(NtServiceId::TellsMemory) => memory::tell(cx, me, call),
+        Some(NtServiceId::GivesRandom) => {
+            about::gives_random(cx);
+            Ok(())
+        }
         Some(NtServiceId::MakesPort) => port::make(cx, me),
         Some(NtServiceId::PutsPacket) => port::put(cx, me, call),
         Some(NtServiceId::TakesPackets) => port::take(cx, me, call),
@@ -97,7 +112,7 @@ where
 
 /// `ZwTerminateProcess`: "The NTSTATUS value that the operating system uses as the final status for the process". A program knows itself
 /// as the handle -1.
-fn terminate_process<S: Sys>(cx: &mut Cx<'_, S>, call: Call) -> Result<(), Early> {
+fn terminate_process<S: Sys>(cx: &mut Cx<'_, S>, call: &Call) -> Result<(), Early> {
     let [process, status, ..] = call.first;
     if NtHandle::from_raw(process) != NtHandle::CURRENT_PROCESS {
         return Err(Early::Unwritten);
@@ -112,7 +127,7 @@ fn terminate_process<S: Sys>(cx: &mut Cx<'_, S>, call: Call) -> Result<(), Early
 }
 
 /// `NtClose`. "Closing" this process itself, or this thread, "has no effect" (`GetCurrentProcess`, `GetCurrentThread`).
-fn close<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: Call) -> Result<(), Early> {
+fn close<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) -> Result<(), Early> {
     let [handle, ..] = call.first;
     let handle = NtHandle::from_raw(handle);
     if [NtHandle::CURRENT_PROCESS, NtHandle::CURRENT_THREAD].contains(&handle) {
@@ -163,7 +178,10 @@ const PROBE_PAGES_PER_TURN: usize = 512;
 /// 4. Stream state (`STATUS_PIPE_CLOSING` on a closed pipe before buffer, even on a zero-length write).
 /// 5. Whole buffer readability (`STATUS_ACCESS_VIOLATION` before any bytes are written).
 /// 6. Write `IO_STATUS_BLOCK` only on success; on failure it is left untouched.
-fn write_file<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: Call) -> Result<(), Early> {
+fn write_file<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) -> Result<(), Early>
+where
+    <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
+{
     let [handle, event, routine, context] = call.first;
     let OnTheStack {
         block,
@@ -203,7 +221,7 @@ fn write_file<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: Call) -> Resul
     }
     // Without an output, nobody wants it, and all of it has gone.
     if let Some(out) = &out {
-        send_all(cx, out, data).map_err(|why| not_sent(cx, why))?
+        send_all(cx, me.stops(), out, data)?
     }
 
     write_status_block(cx, to, len)
@@ -260,9 +278,11 @@ pub(crate) fn probe<S: Sys>(
     let mut probed: usize = 0;
     loop {
         let va = UserVa::new(page).ok_or(nowhere)?;
-        cx.space
-            .resolve(&mut cx.at, &cx.me, va, access)
-            .map_err(|why| not_touched(cx, why))?;
+        let there = cx.space.resolve(&mut cx.at, &cx.me, va, access);
+        if let Err(why) = there {
+            may_try_again(cx, va, access, why)?;
+            continue;
+        }
         if page == last_page || wrong!(BufferProbeStopsAtFirstPage) {
             return Ok(());
         }
@@ -272,6 +292,34 @@ pub(crate) fn probe<S: Sys>(
             cx.breathe().map_err(|_| Early::Dying)?;
         }
         page = page.checked_add(PAGE as u64).ok_or(nowhere)?;
+    }
+}
+
+/// A guard page that is only read is used up, and nobody hears of it (`memory_rules.json`). Whatever else has gone wrong would go wrong again.
+fn may_try_again<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    va: UserVa,
+    access: Access,
+    why: TouchError,
+) -> Result<(), Early> {
+    let is_refused = matches!(why, TouchError::Fault) || wrong!(NoMemoryIsAGuard);
+    let is_read = is_refused && access == Access::Read;
+    if !is_read || !was_guarded(cx, va)? || wrong!(AGuardStopsAWrite) {
+        return Err(not_touched(cx, why));
+    }
+    // Another thread can put a guard there each time, so this may take as long as that one likes.
+    if wrong!(ARoundIsDeaf) {
+        return Ok(());
+    }
+    cx.breathe().map_err(|_| Early::Dying)
+}
+/// Whether it was a guard page until now.
+fn was_guarded<S: Sys>(cx: &mut Cx<'_, S>, va: UserVa) -> Result<bool, Early> {
+    match memory::touched(cx, va, Access::Read) {
+        Ok(Touched::AGuard | Touched::ItMayNow) => Ok(true),
+        Ok(Touched::Never) => Ok(false),
+        Err(MapError::Killed(_)) => Err(Early::Dying),
+        Err(MapError::NoMemory | MapError::Refused) => Err(NtStatus::STATUS_NO_MEMORY.into()),
     }
 }
 
@@ -305,18 +353,44 @@ pub(crate) fn probe_writable<S: Sys>(
 /// The stream takes some of them at a time. Even a zero-length write enters `Stream::write` once
 /// so a closed pipe still reports `STATUS_PIPE_CLOSING` (`write_to_pipes.json`).
 #[inline(never)]
-fn send_all<S: Sys>(cx: &mut Cx<'_, S>, out: &Stream<S>, data: UserRange) -> Result<(), StreamEnd> {
-    let mut from = Transfer::new(&cx.space, data);
-    if wrong!(ZeroWriteSkipsClosedPipe) && from.left() == 0 {
+fn send_all<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    mine: &Stops<S>,
+    out: &Stream<S>,
+    data: UserRange,
+) -> Result<(), Early>
+where
+    <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
+{
+    let mut rest = data;
+    if wrong!(ZeroWriteSkipsClosedPipe) && rest.is_empty() {
         return Ok(());
     }
     loop {
-        out.write(&mut cx.at, &cx.me, &mut from, Until::default())?;
-        if from.left() == 0 || wrong!(OnePieceIsEnough) {
-            break;
+        let left = mine.waits(cx, Until::default(), |cx, until| {
+            let mut from = Transfer::new(&cx.space, rest);
+            match out.write(&mut cx.at, &cx.me, &mut from, until) {
+                // It has waited, and nothing has gone out.
+                Err(StreamEnd::Ended(why)) => {
+                    if wrong!(AStoppedWriteBeginsAgain) {
+                        rest = data
+                    }
+                    Err(why)
+                }
+                done => Ok(done.map(|_| from.left())),
+            }
+        });
+        let left = match left {
+            Ok(Ok(left)) => left,
+            Ok(Err(why)) => return Err(not_sent(cx, why)),
+            Err(Over::Time | Over::Dying) => return Err(Early::Dying),
+        };
+        let gone = rest.len().saturating_sub(left);
+        rest = must(rest.split_at(gone), "no more goes out than there was").1;
+        if rest.is_empty() || wrong!(OnePieceIsEnough) {
+            return Ok(());
         }
     }
-    Ok(())
 }
 /// Bytes of a program. `None` if they aren't all in its half.
 ///
@@ -345,7 +419,7 @@ fn not_touched<S: Sys>(cx: &mut Cx<'_, S>, why: TouchError) -> Early {
 }
 fn not_sent<S: Sys>(cx: &mut Cx<'_, S>, why: StreamEnd) -> Early {
     match why {
-        // It waits for no alert, and sets no deadline.
+        // `Stops::waits` has kept these.
         StreamEnd::Ended(Ended::Killed(_) | Ended::Attention(_) | Ended::TimedOut) => Early::Dying,
         StreamEnd::Fault => NtStatus::STATUS_ACCESS_VIOLATION.into(),
         StreamEnd::NoMemory => out_of_memory(cx),
@@ -359,3 +433,5 @@ pub(crate) fn out_of_memory<S: Sys>(cx: &mut Cx<'_, S>) -> Early {
     cx.process().end(&mut cx.at, Kill::OutOfMemory);
     Early::Dying
 }
+#[cfg(test)]
+mod tests;

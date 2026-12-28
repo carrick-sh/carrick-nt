@@ -126,8 +126,9 @@ pub trait Program {
     /// Calls the filter for what nobody handles. `None` if the program has set none.
     fn ask_filter(&mut self) -> Option<i32>;
     /// From now on the handlers hear of this exception instead, and nobody can go on after it. It's a new one: its place isn't the program's,
-    /// and its record doesn't lead to the first (`handler_edges-instead.json`).
-    fn instead(&mut self, what: Another);
+    /// and its record doesn't lead to the first (`handler_edges-instead.json`). They are shown `registers` for it, whatever somebody has done to
+    /// those of the last one.
+    fn instead(&mut self, what: Another, registers: &Registers);
 }
 
 /// While the filter is asked, every frame has been. So an exception that comes then is nested for each of them, and nobody asks the filter
@@ -278,7 +279,11 @@ pub fn dispatch(
             return Verdict::Lost(Lost::TooMany);
         };
         room = less;
-        program.instead(another);
+        // Whoever was asked may have gone up the stack with the registers of the last one. The frames below are there all the same.
+        if wrong!(AnotherBeginsWhereTheFilterWas) {
+            *from = program.registers()
+        }
+        program.instead(another, from);
         may_go_on = false
     }
     if wrong!(ContinueHandlersAreForgotten) {

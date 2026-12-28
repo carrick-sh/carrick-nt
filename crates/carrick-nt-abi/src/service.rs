@@ -79,6 +79,28 @@ pub enum NtServiceId {
     /// Our own: waits at a port. Its handle, where the packets go, for how many there is room, and a time in milliseconds. It gives back how
     /// many have come.
     TakesPackets = 28,
+    /// Our own: a thread stops before its next instruction, and gives back how often it was suspended before (`SuspendThread`).
+    StopsThread = 29,
+    /// Our own: one of those is taken back (`ResumeThread`).
+    LetsThreadGo = 30,
+    /// Our own: what a thread has in the registers that a `CONTEXT` asks for (`GetThreadContext`).
+    TellsRegisters = 31,
+    /// Our own: a thread has those from now on (`SetThreadContext`).
+    SetsRegisters = 32,
+    /// Our own: like [`MakesThread`](Self::MakesThread), and it comes suspended ("CREATE_SUSPENDED").
+    MakesStoppedThread = 33,
+    /// Our own: reserves addresses, or commits pages, or both (`VirtualAlloc`). Where, how many bytes, how, and a protection. It gives back
+    /// where it begins.
+    AllocatesMemory = 34,
+    /// Our own: takes pages or a whole region back (`VirtualFree`). Where, how many bytes, and how.
+    FreesMemory = 35,
+    /// Our own: pages have another protection (`VirtualProtect`). Where, how many bytes, and the protection. It gives back the old one of the
+    /// first page.
+    ProtectsMemory = 36,
+    /// Our own: what is there (`VirtualQuery`). An address, and where the [`MemoryInformation`](crate::MemoryInformation) goes.
+    TellsMemory = 37,
+    /// Our own: 16 random bytes that nobody else gets.
+    GivesRandom = 38,
 }
 
 impl NtServiceId {
@@ -114,6 +136,16 @@ impl NtServiceId {
             26 => Some(Self::MakesPort),
             27 => Some(Self::PutsPacket),
             28 => Some(Self::TakesPackets),
+            29 => Some(Self::StopsThread),
+            30 => Some(Self::LetsThreadGo),
+            31 => Some(Self::TellsRegisters),
+            32 => Some(Self::SetsRegisters),
+            33 => Some(Self::MakesStoppedThread),
+            34 => Some(Self::AllocatesMemory),
+            35 => Some(Self::FreesMemory),
+            36 => Some(Self::ProtectsMemory),
+            37 => Some(Self::TellsMemory),
+            38 => Some(Self::GivesRandom),
             _ => None,
         }
     }
@@ -156,6 +188,16 @@ impl fmt::Debug for NtServiceId {
             Self::MakesPort => write!(f, "MakesPort (26)"),
             Self::PutsPacket => write!(f, "PutsPacket (27)"),
             Self::TakesPackets => write!(f, "TakesPackets (28)"),
+            Self::StopsThread => write!(f, "StopsThread (29)"),
+            Self::LetsThreadGo => write!(f, "LetsThreadGo (30)"),
+            Self::TellsRegisters => write!(f, "TellsRegisters (31)"),
+            Self::SetsRegisters => write!(f, "SetsRegisters (32)"),
+            Self::MakesStoppedThread => write!(f, "MakesStoppedThread (33)"),
+            Self::AllocatesMemory => write!(f, "AllocatesMemory (34)"),
+            Self::FreesMemory => write!(f, "FreesMemory (35)"),
+            Self::ProtectsMemory => write!(f, "ProtectsMemory (36)"),
+            Self::TellsMemory => write!(f, "TellsMemory (37)"),
+            Self::GivesRandom => write!(f, "GivesRandom (38)"),
         }
     }
 }
@@ -191,6 +233,16 @@ impl fmt::Display for NtServiceId {
             Self::MakesPort => write!(f, "MakesPort"),
             Self::PutsPacket => write!(f, "PutsPacket"),
             Self::TakesPackets => write!(f, "TakesPackets"),
+            Self::StopsThread => write!(f, "StopsThread"),
+            Self::LetsThreadGo => write!(f, "LetsThreadGo"),
+            Self::TellsRegisters => write!(f, "TellsRegisters"),
+            Self::SetsRegisters => write!(f, "SetsRegisters"),
+            Self::MakesStoppedThread => write!(f, "MakesStoppedThread"),
+            Self::AllocatesMemory => write!(f, "AllocatesMemory"),
+            Self::FreesMemory => write!(f, "FreesMemory"),
+            Self::ProtectsMemory => write!(f, "ProtectsMemory"),
+            Self::TellsMemory => write!(f, "TellsMemory"),
+            Self::GivesRandom => write!(f, "GivesRandom"),
         }
     }
 }

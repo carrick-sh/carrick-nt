@@ -1,0 +1,157 @@
+//! What a program says of its pages, and what it hears of them.
+//!
+//! Citations:
+//! - Microsoft Learn: "Memory Protection Constants", "MEMORY_BASIC_INFORMATION structure", "VirtualAlloc function", "VirtualFree function"
+use crate::GuestVa;
+use core::mem::{offset_of, size_of};
+
+/// What may be done with a page.
+#[repr(u8)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum PageKind {
+    /// `PAGE_NOACCESS`.
+    Nothing = 0,
+    /// `PAGE_READONLY`.
+    Read,
+    /// `PAGE_READWRITE`.
+    Write,
+    /// `PAGE_WRITECOPY`.
+    Copy,
+    /// `PAGE_EXECUTE`.
+    Run,
+    /// `PAGE_EXECUTE_READ`.
+    RunRead,
+    /// `PAGE_EXECUTE_READWRITE`.
+    RunWrite,
+    /// `PAGE_EXECUTE_WRITECOPY`.
+    RunCopy,
+}
+impl PageKind {
+    /// As they are numbered here. On Windows, each is the bit with the same number.
+    const ALL: [PageKind; 8] = [
+        PageKind::Nothing,
+        PageKind::Read,
+        PageKind::Write,
+        PageKind::Copy,
+        PageKind::Run,
+        PageKind::RunRead,
+        PageKind::RunWrite,
+        PageKind::RunCopy,
+    ];
+}
+/// `PAGE_GUARD`.
+const GUARD: u32 = 0x100;
+/// The protection of a page.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct Protection {
+    pub kind: PageKind,
+    /// `PAGE_GUARD`: the first touch is an exception, and then it's a page like others.
+    pub is_guard: bool,
+}
+impl Protection {
+    /// `PAGE_NOACCESS`.
+    pub const NOTHING: Self = Self::of(PageKind::Nothing);
+    pub const fn of(kind: PageKind) -> Self {
+        Protection {
+            kind,
+            is_guard: false,
+        }
+    }
+    /// `None` if a program has said something else than one of the eight, with or without `PAGE_GUARD`. A page
+    /// that nobody may touch can't be a guard.
+    ///
+    /// Bare: what the program has said.
+    pub fn from_raw(raw: u32) -> Option<Self> {
+        let mut all = PageKind::ALL.into_iter();
+        let kind = all.find(|kind| Self::of(*kind).as_u32() == raw & !GUARD)?;
+        let is_guard = raw & GUARD != 0;
+        let makes_sense = !is_guard || kind != PageKind::Nothing;
+        makes_sense.then_some(Protection { kind, is_guard })
+    }
+    /// Bare: as a program sees it.
+    pub const fn as_u32(self) -> u32 {
+        let guard = if self.is_guard { GUARD } else { 0 };
+        1 << self.kind as u32 | guard
+    }
+    /// In four bits.
+    ///
+    /// Bare: they mean something only to [`from_bits`](Self::from_bits).
+    pub const fn bits(self) -> u8 {
+        self.kind as u8 | (self.is_guard as u8) << 3
+    }
+    /// Bare: what [`bits`](Self::bits) has made. The upper four mean nothing.
+    pub fn from_bits(bits: u8) -> Self {
+        let [kind, ..] = PageKind::ALL;
+        Protection {
+            kind: *PageKind::ALL.get(usize::from(bits & 7)).unwrap_or(&kind),
+            is_guard: bits & 8 != 0,
+        }
+    }
+}
+
+/// `MEMORY_BASIC_INFORMATION` of a program with 64 bits.
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub struct MemoryInformation {
+    /// `BaseAddress`: the first page that is meant.
+    pub base: GuestVa,
+    /// `AllocationBase`: where the whole region begins.
+    pub region: GuestVa,
+    /// `AllocationProtect`: what it was made with.
+    pub made_with: u32,
+    /// `PartitionId`, and nothing.
+    pub partition: u32,
+    /// `RegionSize`: from the first page on, as long as all of this stays the same.
+    pub len: u64,
+    /// `State`.
+    pub state: u32,
+    /// `Protect`: 0 where there are only addresses.
+    pub protection: u32,
+    /// `Type`.
+    pub kind: u32,
+    pub _padding: u32,
+}
+impl MemoryInformation {
+    /// `MEM_COMMIT`.
+    pub const COMMITTED: u32 = 0x1000;
+    /// `MEM_RESERVE`.
+    pub const RESERVED: u32 = 0x2000;
+    /// `MEM_FREE`.
+    pub const FREE: u32 = 0x1_0000;
+    /// `MEM_PRIVATE`.
+    pub const PRIVATE: u32 = 0x2_0000;
+    /// `MEM_IMAGE`.
+    pub const IMAGE: u32 = 0x100_0000;
+}
+const _: () = {
+    assert!(size_of::<MemoryInformation>() == 48);
+    assert!(offset_of!(MemoryInformation, region) == 8);
+    assert!(offset_of!(MemoryInformation, made_with) == 16);
+    assert!(offset_of!(MemoryInformation, len) == 24);
+    assert!(offset_of!(MemoryInformation, state) == 32);
+    assert!(offset_of!(MemoryInformation, protection) == 36);
+    assert!(offset_of!(MemoryInformation, kind) == 40);
+};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_protection_is_the_same_in_four_bits() {
+        let numbers = [1, 2, 4, 8, 0x10, 0x20, 0x40, 0x80];
+        for (number, kind) in numbers.into_iter().zip(PageKind::ALL) {
+            for raw in [number, number | GUARD]
+                .into_iter()
+                .filter(|raw| *raw != 0x101)
+            {
+                let its = Protection::from_raw(raw).expect("Windows has it");
+                assert_eq!((its.kind, its.as_u32()), (kind, raw));
+                assert_eq!(Protection::from_bits(its.bits() | 0x30), its);
+            }
+        }
+        for none in [0, 3, 0x100, 0x101, 0x104 | 0x200, 0x8000_0000] {
+            assert_eq!(Protection::from_raw(none), None);
+        }
+    }
+}

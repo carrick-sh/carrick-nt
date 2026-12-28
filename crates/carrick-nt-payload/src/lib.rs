@@ -34,6 +34,38 @@ record! {
         pages: u64,
         len: u64,
         rights: RightsWord,
+        begins: BeginsWord,
+    }
+}
+record! {
+    /// Whether a region begins with a part.
+    ///
+    /// Bare: a word of our own, and [`BeginsWord::begins`] says what it means.
+    struct BeginsWord(u64);
+}
+impl BeginsWord {
+    const GOES_ON: u64 = 0;
+    const FILE: u64 = 1;
+    const OWN: u64 = 2;
+    const THREAD: u64 = 3;
+    fn begins(self) -> Option<Option<Region>> {
+        match self.0 {
+            Self::GOES_ON => Some(None),
+            Self::FILE => Some(Some(Region::File)),
+            Self::OWN => Some(Some(Region::Own)),
+            Self::THREAD => Some(Some(Region::Thread)),
+            _ => None,
+        }
+    }
+}
+impl From<Option<Region>> for BeginsWord {
+    fn from(begins: Option<Region>) -> Self {
+        BeginsWord(match begins {
+            None => Self::GOES_ON,
+            Some(Region::File) => Self::FILE,
+            Some(Region::Own) => Self::OWN,
+            Some(Region::Thread) => Self::THREAD,
+        })
     }
 }
 record! {
@@ -87,6 +119,16 @@ pub struct Start {
     /// Where it goes on when one of its instructions has failed. It finds what has happened at its stack pointer.
     pub exceptions: UserVa,
 }
+/// Parts that belong together, one right behind the other. A program can ask where the whole of it begins.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Region {
+    /// A program's file, or a library.
+    File,
+    /// Memory that a program has for itself, such as its environment.
+    Own,
+    /// The first thread's stack, or its block. The program can't give it back.
+    Thread,
+}
 /// Some of a program's pages.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Part<'a> {
@@ -94,6 +136,8 @@ pub struct Part<'a> {
     pub pages: VaRange,
     /// `None`: nobody may touch them, and then there are no bytes either.
     pub rights: Option<Rights>,
+    /// Which region begins here. `None`: it goes on, right behind the part before.
+    pub begins: Option<Region>,
     /// They go to the front. The rest is zeros.
     ///
     /// Bare: the program's own.
@@ -110,7 +154,7 @@ pub struct Image<'a> {
 }
 impl<'a> Image<'a> {
     /// `None` if anything is missing or left over, if a place is outside of a program's half, or if the parts aren't in rising
-    /// order, each behind the one before. Every number may be wrong, and that costs no more than to look through `from` once.
+    /// order, each behind the one before, or if a region goes on somewhere else. Every number may be wrong, and that costs no more than to look through `from` once.
     ///
     /// Whether the program can run, only the program finds out.
     ///
@@ -127,12 +171,18 @@ impl<'a> Image<'a> {
         };
         let parts = at;
         let mut free = UserVa::LOWEST.get();
+        let mut is_first = true;
         // Each takes some of `from`, so this ends with it, whatever the number says.
         for _ in 0..head.parts {
-            let pages = part(&mut at)?.pages;
+            let Part { pages, begins, .. } = part(&mut at)?;
             if pages.start.get() < free && !wrong!(PartsMayOverlap) {
                 return None;
             }
+            let goes_on = begins.is_none();
+            if goes_on && (is_first || pages.start.get() != free) && !wrong!(ARegionHasHoles) {
+                return None;
+            }
+            is_first = false;
             free = pages.end();
         }
         let all = at.is_empty() || wrong!(LeftOverPasses);
@@ -184,6 +234,7 @@ impl<'a> Image<'a> {
                 pages: u64::try_from(part.pages.pages.0).ok()?,
                 len: u64::try_from(part.bytes.len()).ok()?,
                 rights: part.rights.into(),
+                begins: part.begins.into(),
             })?;
             to.bytes(part.bytes)?;
         }
@@ -207,6 +258,7 @@ fn part<'a>(at: &mut Cursor<'a>) -> Option<Part<'a>> {
             pages: Pages(index(head.pages)),
         },
         rights,
+        begins: head.begins.begins()?,
         bytes: at.bytes(index(head.len))?,
     })
 }

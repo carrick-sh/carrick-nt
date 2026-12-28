@@ -12,4 +12,6 @@ carrick_wire::mistakes! {
     TlsIsIgnored => ["carrick-nt layout::tests::thread_local_data_is_refused" says "thread-local data was ignored"];
     /// Delay-loaded imports in a program file are ignored without a word.
     DelayImportsAreIgnored => ["carrick-nt layout::tests::delay_imports_are_refused" says "delay imports were ignored"];
+    /// A program's own path has a zero in it, or there is none, and it starts all the same.
+    AnyPathWillDo => ["carrick-nt layout::tests::what_cant_be_said_is_refused" says "a path that can't be"];
 }

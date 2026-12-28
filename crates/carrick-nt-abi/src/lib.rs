@@ -10,10 +10,12 @@
 
 pub mod error;
 pub mod exception;
+pub mod exports;
 pub mod handle;
 pub mod handlers;
 pub mod image;
 pub mod machine;
+pub mod memory;
 pub mod pointer;
 pub mod port;
 pub mod service;
@@ -27,6 +29,7 @@ pub use handle::NtHandle;
 pub use handlers::{End, List, Turn};
 pub use image::{Bytes, Image, NoText, Part, Rva};
 pub use machine::{HandleKind, SystemInfo};
+pub use memory::{MemoryInformation, PageKind, Protection};
 pub use pointer::{ByteCount, GuestPtr, GuestVa, UserLength};
 pub use port::OverlappedEntry;
 pub use service::NtServiceId;
@@ -78,7 +81,10 @@ mod tests {
         assert_eq!(NtServiceId::from_u32(2), Some(NtServiceId::NtWriteFile));
         assert_eq!(NtServiceId::from_u32(3), Some(NtServiceId::NtClose));
         assert_eq!(NtServiceId::from_u32(0), None);
-        assert_eq!(NtServiceId::from_u32(29), None);
+        // One behind the other from 1 on, and each number is its own.
+        let is_one = |nr: &u32| NtServiceId::from_u32(*nr).is_some_and(|its| its as u32 == *nr);
+        let behind = (1..).find(|nr| !is_one(nr)).expect("it ends");
+        assert!((behind..behind + 1000).all(|nr| NtServiceId::from_u32(nr).is_none()));
     }
 
     #[test]

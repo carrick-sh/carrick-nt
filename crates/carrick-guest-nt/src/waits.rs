@@ -4,9 +4,11 @@
 //! So a wait for a time, for one object, for one of several and for the end of a thread are the same thing.
 use crate::{
     door::{self, Early},
-    nt::{Nt, NtThread},
+    nt::NtThread,
     objects::{Object, Room},
-    regs::{Call, NtRegs},
+    regs::{AskedRegs, Call, NtRegs},
+    shares::Share,
+    stops::{Over, Starts, Stops},
     threads::ThreadNr,
     timers::{Due, First, Timer, To},
 };
@@ -69,8 +71,13 @@ impl State for Signal {
 }
 /// What it is, beside something to wait for.
 enum What<S: Sys> {
-    /// Its end is what others wait for. It has this number for as long as somebody has a handle of it.
-    Thread(Gate<Signal, ObjectL, S>, ThreadNr, &'static Nt<S>),
+    /// Its end is what others wait for. It has this number for as long as somebody has a handle of it, and who has one can stop it.
+    Thread(
+        Gate<Signal, ObjectL, S>,
+        ThreadNr,
+        #[expect(dead_code, reason = "it's dropped")] Ref<Share<S>>,
+        Stops<S>,
+    ),
     Event(Gate<Signal, ObjectL, S>),
     /// [`timers`](crate::timers) says why it's an object of its own.
     Timer(Ref<Timer<S>>),
@@ -80,26 +87,24 @@ pub(crate) struct Waitable<S: Sys>(What<S>);
 impl<S: Sys> Pooled for Waitable<S> {
     fn last(&mut self, at: &mut At<'_, Drain>) {
         match &self.0 {
-            What::Thread(_, number, kind) => {
-                drop((kind.numbers).with(at, |all, _| all.back(*number)))
-            }
-            What::Event(_) => {}
+            What::Thread(..) | What::Event(_) => {}
             What::Timer(_) if wrong!(ATimerRunsForEver) => {}
             What::Timer(its) => Timer::sets(its, at, To::Stop),
         }
     }
 }
 impl<S: Sys> Waitable<S> {
-    pub(crate) fn thread(number: ThreadNr, kind: &'static Nt<S>) -> Waitable<S> {
+    pub(crate) fn thread(number: ThreadNr, share: Ref<Share<S>>, starts: Starts) -> Waitable<S> {
         let is = if wrong!(EveryThreadHasEnded) {
             Is::Set
         } else {
             Is::NotSet
         };
         let signal = Signal::new(is, After::Stays);
-        Waitable(What::Thread(Gate::new(signal), number, kind))
+        let stops = Stops::new(starts);
+        Waitable(What::Thread(Gate::new(signal), number, share, stops))
     }
-    fn event(is: Is, after: After) -> Waitable<S> {
+    pub(crate) fn event(is: Is, after: After) -> Waitable<S> {
         Waitable(What::Event(Gate::new(Signal::new(is, after))))
     }
     /// What a wait for it waits for.
@@ -112,7 +117,14 @@ impl<S: Sys> Waitable<S> {
     /// Which thread it is.
     pub(crate) fn number(&self) -> Result<ThreadNr, NtStatus> {
         match &self.0 {
-            What::Thread(_, number, _) => Ok(*number),
+            What::Thread(_, number, ..) => Ok(*number),
+            What::Event(_) | What::Timer(_) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
+        }
+    }
+    /// How a thread is stopped, and asked.
+    pub(crate) fn stops(&self) -> Result<&Stops<S>, NtStatus> {
+        match &self.0 {
+            What::Thread(.., its) => Ok(its),
             What::Event(_) | What::Timer(_) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
         }
     }
@@ -175,7 +187,7 @@ impl Limit {
             some => Limit::After(Duration::from_millis(some.into())),
         }
     }
-    /// For a wait that begins now. No alert ends one yet.
+    /// For a wait that begins now.
     pub(crate) fn until<S: Sys>(self, cx: &Cx<'_, S>) -> Until {
         let deadline = match self {
             Limit::Never => None,
@@ -198,9 +210,13 @@ impl Limit {
 #[inline(never)]
 pub(crate) fn waits<S: Sys>(
     cx: &mut Cx<'_, S>,
+    mine: &Stops<S>,
     all: &[Ref<Waitable<S>>],
     limit: Limit,
-) -> Result<Came, Early> {
+) -> Result<Came, Early>
+where
+    <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
+{
     if limit == Limit::Now {
         let there = all
             .iter()
@@ -209,18 +225,18 @@ pub(crate) fn waits<S: Sys>(
         return Ok(there.map_or(Came::TimeOver, Came::Object));
     }
     let until = limit.until(cx);
-    let came = match all {
+    let came = mine.waits(cx, until, |cx, until| match all {
         [] => wait_any(&mut cx.at, &cx.me, &[], until),
         [one] => {
             let watch = pin!(Watch::new(one.signal(), &cx.me, ()));
             wait_any(&mut cx.at, &cx.me, &[watch.as_ref()], until)
         }
         [first, ..] => waits_for_several(cx, all, first, until),
-    };
+    });
     match came {
         Ok(which) => Ok(Came::Object(which)),
-        Err(Ended::TimedOut) => Ok(Came::TimeOver),
-        Err(Ended::Killed(_) | Ended::Attention(_)) => Err(Early::Dying),
+        Err(Over::Time) => Ok(Came::TimeOver),
+        Err(Over::Dying) => Err(Early::Dying),
     }
 }
 /// So many objects can one thread wait for. Each needs a place on the kernel's stack for as long as the wait takes.
@@ -259,11 +275,14 @@ fn waits_for_several<S: Sys>(
 pub(crate) fn wait_for_one<S: Sys>(
     cx: &mut Cx<'_, S>,
     me: &NtThread<S>,
-    call: Call,
-) -> Result<(), Early> {
+    call: &Call,
+) -> Result<(), Early>
+where
+    <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
+{
     let [handle, milliseconds, ..] = call.first;
     let object = me.waitable(&mut cx.at, NtHandle::from_raw(handle))?;
-    match waits(cx, &[object], Limit::of(low_half(milliseconds)))? {
+    match waits(cx, me.stops(), &[object], Limit::of(low_half(milliseconds)))? {
         Came::Object(_) => Ok(()),
         Came::TimeOver => Err(NtStatus::STATUS_TIMEOUT.into()),
     }
@@ -282,7 +301,7 @@ record! {
 pub(crate) fn wait_for_any<S: Sys>(
     cx: &mut Cx<'_, S>,
     me: &NtThread<S>,
-    call: Call,
+    call: &Call,
 ) -> Result<(), Early>
 where
     <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
@@ -299,7 +318,7 @@ where
     }
     let first = object_at(cx, me, handles)?;
     if wrong!(AWaitBeginsTooEarly) {
-        let (Ok(_) | Err(_)) = waits(cx, core::slice::from_ref(&first), Limit::Now);
+        let (Ok(_) | Err(_)) = waits(cx, me.stops(), core::slice::from_ref(&first), Limit::Now);
     }
     let mut all: [Ref<Waitable<S>>; SEVERAL] = array::from_fn(|_| first.clone());
     let mut from = handles;
@@ -308,7 +327,7 @@ where
         *its = object_at(cx, me, from)?
     }
     let these = must(all.get(..count), "there are as many places");
-    match waits(cx, these, Limit::of(low_half(milliseconds)))? {
+    match waits(cx, me.stops(), these, Limit::of(low_half(milliseconds)))? {
         Came::Object(which) => {
             cx.regs().gives([which as u64, 0]);
             Ok(())
@@ -334,7 +353,7 @@ fn object_at<S: Sys>(
 pub(crate) fn make_event<S: Sys>(
     cx: &mut Cx<'_, S>,
     me: &NtThread<S>,
-    call: Call,
+    call: &Call,
 ) -> Result<(), Early>
 where
     <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
@@ -368,7 +387,7 @@ where
 pub(crate) fn make_timer<S: Sys>(
     cx: &mut Cx<'_, S>,
     me: &NtThread<S>,
-    call: Call,
+    call: &Call,
 ) -> Result<(), Early>
 where
     <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
@@ -391,7 +410,7 @@ where
 pub(crate) fn set_timer<S: Sys>(
     cx: &mut Cx<'_, S>,
     me: &NtThread<S>,
-    call: Call,
+    call: &Call,
 ) -> Result<(), Early> {
     let [handle, first, period, _] = call.first;
     let its = me.waitable(&mut cx.at, NtHandle::from_raw(handle))?;
@@ -411,7 +430,7 @@ pub(crate) fn set_timer<S: Sys>(
 pub(crate) fn stop_timer<S: Sys>(
     cx: &mut Cx<'_, S>,
     me: &NtThread<S>,
-    call: Call,
+    call: &Call,
 ) -> Result<(), Early> {
     let [handle, ..] = call.first;
     let its = me.waitable(&mut cx.at, NtHandle::from_raw(handle))?;
@@ -422,7 +441,7 @@ pub(crate) fn stop_timer<S: Sys>(
 pub(crate) fn set_event<S: Sys>(
     cx: &mut Cx<'_, S>,
     me: &NtThread<S>,
-    call: Call,
+    call: &Call,
 ) -> Result<(), Early> {
     let [handle, is, ..] = call.first;
     let event = me.waitable(&mut cx.at, NtHandle::from_raw(handle))?;
@@ -438,14 +457,17 @@ pub(crate) fn set_event<S: Sys>(
     Ok(())
 }
 /// `Sleep`: a time. If it's 0, everybody else who is ready gets a turn.
-pub(crate) fn sleep<S: Sys>(cx: &mut Cx<'_, S>, call: Call) -> Result<(), Early> {
+pub(crate) fn sleep<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) -> Result<(), Early>
+where
+    <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
+{
     let [milliseconds, ..] = call.first;
     match Limit::of(low_half(milliseconds)) {
         Limit::Now => {
             cx.give_way();
             Ok(())
         }
-        limit @ (Limit::After(_) | Limit::Never) => waits(cx, &[], limit).map(|_| ()),
+        limit @ (Limit::After(_) | Limit::Never) => waits(cx, me.stops(), &[], limit).map(|_| ()),
     }
 }
 

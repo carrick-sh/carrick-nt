@@ -24,8 +24,8 @@ handlers, and a frame can take an exception. A program from elsewhere won't run.
 - **`exceptions.exe fastfail`** ends with another code. The core under us doesn't
   say which interrupt an instruction asked for.
 - **`exceptions_stack.exe`, `image_rules.exe`, `memory_rules.exe`,
-  `waits_many.exe`, `thread_control.exe`, `file_rules.exe`,
-  `library_names.exe`, `more_answers.exe`, `pipes_and_words.exe`, `memory_pages.exe`, `thread_stops.exe` and `completion_port_threads.exe`** each ask real Windows
+  `waits_many.exe`, `thread_control.exe`, `file_rules.exe`, `more_answers.exe`,
+  `pipes_and_words.exe` and `completion_port_threads.exe`** each ask real Windows
   about one subject, and it has answered. No test runs them on Carrick yet, and our
   `kernel32` doesn't have all of the functions that most of them call.
 - **`returns.exe` and `thread_rules.exe alone`** differ in timing. If a program's
@@ -41,8 +41,8 @@ handlers, and a frame can take an exception. A program from elsewhere won't run.
 | `carrick-guest-nt` | The personality. It runs in the kernel |
 | `carrick-kernel-both` | The kernel file that knows Linux and Windows programs |
 | `carrick-pe-loader`, `carrick-nt-abi` | Program files, and Windows' numbers and records |
-| `carrick-ntdll`, `carrick-kernel32` | Our own two libraries |
-| `carrick-nt-user` | What those two know that needs no kernel, tested on Linux. So far: who is asked about an exception, what a failed instruction was, and which slots for thread-local data a program has |
+| `carrick-ntdll`, `carrick-kernel32`, `carrick-bcryptprimitives` | Our own libraries |
+| `carrick-nt-user` | What those know that needs no kernel, tested on Linux. So far: who is asked about an exception, what a failed instruction was, which slots for thread-local data a program has, and how a library and a function are found by their names |
 | `carrick-conformance-nt` | The programs, what real Windows did with them, and how to compare |
 
 Before a push: `cargo test --workspace --locked --no-fail-fast`, `scripts/lint.sh`, and
@@ -50,8 +50,8 @@ Before a push: `cargo test --workspace --locked --no-fail-fast`, `scripts/lint.s
 
 - Dependencies point one way, NT -> Carrick. Nothing in `carrick` names this
   repository. Carrick keeps the neutral core, and each personality is a crate beside it.
-- `programs/` holds our own Windows programs and our own `ntdll.dll` and
-  `kernel32.dll`, as built. `cargo xtask programs` makes them, and a test says
+- `programs/` holds our own Windows programs and our own `ntdll.dll`,
+  `kernel32.dll` and `bcryptprimitives.dll`, as built. `cargo xtask programs` makes them, and a test says
   whether they are still what their sources make. No file of Microsoft's is here.
   `go_prints_a_line.exe` is a Go program of ours. `scripts/build-go-programs.sh`
   builds it with one version of Go, and says whether it's still the same. It

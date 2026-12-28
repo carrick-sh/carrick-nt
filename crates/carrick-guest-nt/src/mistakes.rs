@@ -36,6 +36,8 @@ carrick_wire::mistakes! {
     NobodyWaits => ["carrick-nt a_time_limit_ends_a_wait_at_a_port" says "it didn't wait"];
     /// A port is closed while a thread waits there, and nobody tells it.
     AClosedPortTellsNobody => ["carrick-guest-nt port::tests::whoever_waits_is_let_go" says "nobody told them that the port is closed"];
+    /// A thousand threads wait at a port, and whoever closes it lets all of them go before anybody else gets a turn.
+    AllHearOfItAtOnce => ["carrick-guest-nt port::tests::many_may_wait_at_a_port_that_is_closed" says "all of them, and in stretches"];
     /// A program has put a mark into the lowest bits of a handle, and nobody finds what it stands for.
     TheLowestBitsCount => ["carrick-nt the_lowest_bits_of_a_handle_say_nothing" says "a wait with the lowest bit"];
     /// `CONTEXT` has two places for `mxcsr`, and a handler has changed the one that counts.
@@ -98,10 +100,80 @@ carrick_wire::mistakes! {
     EachMissedTimeComes => ["carrick-guest-nt timers::tests::a_late_timer_comes_once" says "each time that it has missed comes"];
     /// The last handle is closed, and the timer's clock still has it.
     ATimerRunsForEver => ["carrick-guest-nt timers::tests::a_timer_ends_with_its_last_handle" says "nobody can hear of it, and it runs"];
-    /// There is no memory for a timer, and it takes a place among those that there may be, for ever.
-    ATimerThatNeverWasCounts => ["carrick-guest-nt timers::tests::a_timer_that_never_was_doesnt_count" says "there is room for so many"];
+    /// A timer that found no memory takes a place among those that there may be, for ever. So does one that has gone.
+    ATimerCountsForEver => ["carrick-guest-nt timers::tests::a_timer_that_never_was_doesnt_count" says "there is room for so many"];
+    /// A thread or a process has gone, or never came, and nobody else gets its number.
+    ANumberNeverComesBack => ["carrick-guest-nt shares::tests::a_number_comes_back_if_nobody_gets_it" says "each has a number, and gives it back"];
     /// A program can make the clock's queue as long as it wants.
     TimersHaveNoLimit => ["carrick-guest-nt timers::tests::as_many_timers_as_there_may_be" says "there is no limit"];
     /// A process and its first thread have the same number.
     AProcessIsItsFirstThread => ["carrick-nt a_program_asks_about_itself" says "the number of its thread"];
+    /// A thread comes suspended, and nobody tells it.
+    ANewThreadIsntTold => ["carrick-guest-nt stops::tests::a_thread_that_comes_stopped_hears_it" says "it would take its first step"];
+    /// A thread has ended, and its object keeps the kernel's one.
+    AnEndedThreadIsKept => ["carrick-guest-nt stops::tests::a_stopped_thread_takes_nothing" says "the machine is over, and a program isn't"];
+    /// A thread ends while somebody waits for its answer.
+    AnEndAnswersNobody => ["carrick-guest-nt stops::tests::an_end_is_an_answer" says "nobody told who had asked"];
+    /// A thread can be suspended without a limit.
+    NobodyCountsTo127 => ["carrick-guest-nt stops::tests::a_thread_is_stopped_127_times_at_most" says "there is no limit"];
+    /// A thread is suspended twice, and one resume lets it go.
+    OneResumeIsEnough => ["carrick-guest-nt stops::tests::a_stopped_thread_takes_nothing" says "it goes on, and is stopped once"];
+    /// A thread that stands still hears only that it may go on.
+    AStoppedThreadIsDeaf => ["carrick-guest-nt stops::tests::a_stopped_thread_answers_and_stays" says "a stopped thread doesn't answer"];
+    /// Whoever has asked frees the place for the next question, and not the one who answers.
+    TheAskerFreesThePlace => ["carrick-guest-nt stops::tests::a_stopped_asker_keeps_nobody_out" says "a stopped asker keeps the place"];
+    /// Whoever hears the alert stops, and doesn't ask how often it's suspended.
+    AnAlertIsAStop => ["carrick-guest-nt stops::tests::only_the_count_decides" says "an old alert stops it"];
+    /// A thread looks who asks, and then clears its alert. Whoever asks in between is never heard.
+    TheLookComesFirst => ["carrick-guest-nt stops::tests::a_question_in_the_middle_of_a_look_is_heard" says "a question is never heard"];
+    /// A thread that stands still goes on once it has answered.
+    AnAnswerLetsItGo => ["carrick-guest-nt stops::tests::a_stopped_thread_answers_and_stays" says "it isn't stopped any more"];
+    /// A long write has been stopped, and begins again with its first byte.
+    AStoppedWriteBeginsAgain => ["carrick-nt a_stopped_write_goes_on_where_it_was" says "a byte came twice"];
+    /// Whoever sets where a thread goes on sets all of its general registers.
+    AChangeTakesEverything => ["carrick-nt a_thread_has_the_registers_that_others_choose" says "a register that nobody named"];
+    /// Whoever asks for some of a thread's registers gets all of them, over whatever else is in the record.
+    EveryPartIsMeant => ["carrick-nt only_what_was_asked_for_comes_back" says "a register that nobody named"];
+    /// `CONTEXT` has no room for the upper halves of the vector registers, and they go when somebody sets the others.
+    TheUpperHalvesGo => ["carrick-nt a_thread_has_the_registers_that_others_choose" says "the upper halves"];
+    /// A thread is asked for its registers, and sleeps on.
+    NobodyHearsAQuestion => ["carrick-nt a_stopped_write_goes_on_where_it_was" says "a thread was asked for its registers and sleeps on"];
+    /// A thread is let go, and stands still.
+    AResumeIsntHeard => ["carrick-nt a_thread_can_come_suspended" says "a thread stands still, and nobody has stopped it"];
+    /// The first thread of a program never hears that somebody stops it, because nobody has made it.
+    TheFirstThreadIsUnknown => ["carrick-nt the_first_thread_can_be_stopped" says "a call has failed"];
+    /// A thread is at an address that the CPU doesn't have, because somebody has chosen it.
+    AThreadIsAtNoAddress => ["carrick-nt a_thread_is_at_an_address_that_can_be" says "the upper bits are like the highest one below them"];
+    /// `VirtualFree` takes the pages, and the region stays in the process's list.
+    ARegionStays => ["carrick-nt a_region_comes_and_goes" says "a region has addresses that nobody has mapped"];
+    /// A region's pages are there, and the process's list doesn't have it.
+    ARegionIsForgotten => ["carrick-nt a_region_comes_and_goes" says "a mapping isn't in one region"];
+    /// Two regions side by side have the same mark, and the core makes one mapping of them.
+    NeighboursLookAlike => ["carrick-guest-nt memory::tests::a_region_goes_without_memory" says "to give memory back needs memory"];
+    /// A call that begins in one region goes on in the next.
+    ACallReachesTheNextRegion => ["carrick-nt two_regions_side_by_side" says "a call goes over the border"];
+    /// Any page of a region is good enough to give all of it back.
+    ARegionGoesFromItsMiddle => ["carrick-nt a_region_comes_and_goes" says "a region goes from its middle"];
+    /// To commit a page again gives a new one.
+    ACommitTakesTheBytes => ["carrick-nt a_page_keeps_its_bytes" says "a byte that the program has written"];
+    /// The pages before one that isn't there have the new protection already, and the call has failed.
+    AGapIsNoticedLate => ["carrick-nt a_new_protection_is_for_all_or_none" says "a page has changed, and the call has failed"];
+    /// A guard page can be used at once.
+    AGuardIsAPage => ["carrick-nt a_guard_page_alarms_once" says "nobody hears of the first touch"];
+    /// A guard page alarms at each touch.
+    AGuardStays => ["carrick-nt a_guard_page_alarms_once" says "the second touch"];
+    /// `WriteFile` looks again at a page that can't come, because there is no memory. It never ends.
+    NoMemoryIsAGuard => ["carrick-guest-nt door::tests::a_buffer_without_memory" says "it looks again, and nothing has changed"];
+    /// A thread that goes round because of a guard page doesn't hear that it has been ended.
+    ARoundIsDeaf => ["carrick-guest-nt door::tests::a_buffer_without_memory" says "a thread that has been ended goes round"];
+    /// 0 bytes from the middle of a page have that page.
+    NothingHasAPage => ["carrick-nt a_region_comes_and_goes" says "a region of no bytes"];
+    /// The first thread's stack is memory like others, and the program can give it back while it's in use.
+    TheFirstStackIsOrdinary => ["carrick-nt a_program_cant_take_a_threads_memory" says "the first thread's stack has gone"];
+    /// `WriteFile` says no to a guard page.
+    AGuardStopsAWrite => ["carrick-nt a_write_from_a_guard_page" says "a write from a guard page"];
+    /// An instruction has failed at a page that another thread has given back meanwhile, and nobody looks again.
+    ALateFaultIsATouch => ["carrick-guest-nt memory::tests::a_page_may_have_changed_meanwhile" says "the program hears of a page that it may touch"];
+    /// A program's random bytes are the same each time.
+    RandomIsTheSame => ["carrick-nt random_bytes_never_come_twice" says "16 bytes came twice"];
 }

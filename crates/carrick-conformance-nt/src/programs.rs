@@ -267,7 +267,12 @@ pub const KERNEL32: Kept = Kept {
     package: "crates/carrick-kernel32",
     kind: Kind::Library,
 };
-pub const ALL: [Kept; 33] = [
+pub const BCRYPTPRIMITIVES: Kept = Kept {
+    file: "bcryptprimitives.dll",
+    package: "crates/carrick-bcryptprimitives",
+    kind: Kind::Library,
+};
+pub const ALL: [Kept; 34] = [
     HELLO_CONSOLE,
     ECHO_CMDLINE_ENV,
     START_STATE,
@@ -301,6 +306,7 @@ pub const ALL: [Kept; 33] = [
     COMPLETION_PORT_THREADS,
     NTDLL,
     KERNEL32,
+    BCRYPTPRIMITIVES,
 ];
 
 /// What a recording is of: a kept program, and what it was told.
