@@ -63,6 +63,59 @@ pub unsafe extern "system" fn NtWriteFile(
     );
 }
 
+/// Issues Carrick NT syscall 39 (`NtReadFile`). Its arguments lie where those of [`NtWriteFile`] do.
+/// Nobody has asked Windows about it by its own name, so only our `kernel32` finds it.
+///
+/// Citations:
+/// - Microsoft Learn: NtReadFile function
+///
+/// # Safety
+/// The buffer has to have so many bytes.
+#[no_mangle]
+#[unsafe(naked)]
+pub unsafe extern "system" fn carrick_read_file(
+    _file_handle: NtHandle,
+    _event: NtHandle,
+    _apc_routine: GuestVa,
+    _apc_context: GuestVa,
+    _io_status_block: *mut IoStatusBlock,
+    _buffer: *mut u8,
+    _length: u32,
+    _byte_offset: GuestVa,
+    _key: *const u32,
+) -> NtStatus {
+    core::arch::naked_asm!(
+        "mov r10, rcx",
+        "mov eax, 39", // NtServiceId::NtReadFile
+        "syscall",
+        "ret",
+    );
+}
+
+/// Issues Carrick NT syscall 40 (`NtQueryInformationFile`).
+///
+/// Citations:
+/// - Microsoft Learn: NtQueryInformationFile function
+///
+/// # Safety
+/// There has to be room for so many bytes.
+#[no_mangle]
+#[unsafe(naked)]
+pub unsafe extern "system" fn NtQueryInformationFile(
+    _file_handle: NtHandle,
+    _io_status_block: *mut IoStatusBlock,
+    _to: GuestVa,
+    _length: u32,
+    _class: u32,
+) -> NtStatus {
+    core::arch::naked_asm!(
+        "mov r10, rcx",
+        "mov eax, 40", // NtServiceId::TellsFile
+        "syscall",
+        "ret",
+    );
+}
+
 /// Issues Carrick NT syscall 1 (`NtTerminateProcess`).
 ///
 /// On x86_64 Microsoft calling convention:

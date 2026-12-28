@@ -101,6 +101,10 @@ pub enum NtServiceId {
     TellsMemory = 37,
     /// Our own: 16 random bytes that nobody else gets.
     GivesRandom = 38,
+    /// Reads from an open file or device (`NtReadFile`).
+    NtReadFile = 39,
+    /// What a program can hear of an open file (`NtQueryInformationFile`).
+    TellsFile = 40,
 }
 
 impl NtServiceId {
@@ -146,6 +150,8 @@ impl NtServiceId {
             36 => Some(Self::ProtectsMemory),
             37 => Some(Self::TellsMemory),
             38 => Some(Self::GivesRandom),
+            39 => Some(Self::NtReadFile),
+            40 => Some(Self::TellsFile),
             _ => None,
         }
     }
@@ -198,6 +204,8 @@ impl fmt::Debug for NtServiceId {
             Self::ProtectsMemory => write!(f, "ProtectsMemory (36)"),
             Self::TellsMemory => write!(f, "TellsMemory (37)"),
             Self::GivesRandom => write!(f, "GivesRandom (38)"),
+            Self::NtReadFile => write!(f, "NtReadFile (39)"),
+            Self::TellsFile => write!(f, "TellsFile (40)"),
         }
     }
 }
@@ -243,6 +251,8 @@ impl fmt::Display for NtServiceId {
             Self::ProtectsMemory => write!(f, "ProtectsMemory"),
             Self::TellsMemory => write!(f, "TellsMemory"),
             Self::GivesRandom => write!(f, "GivesRandom"),
+            Self::NtReadFile => write!(f, "NtReadFile"),
+            Self::TellsFile => write!(f, "TellsFile"),
         }
     }
 }

@@ -8,6 +8,7 @@
 
 mod dispatch;
 mod exact;
+mod folder;
 mod land;
 mod library;
 #[cfg(carrick_planted)]
@@ -16,6 +17,7 @@ mod process;
 mod registers;
 mod slots;
 mod unwind;
+mod words;
 
 // An image, and a place in it, as the reader of program files has them. The lists of handlers are in our kernel.
 pub use carrick_nt_abi::{End, Image, List, Rva, Turn};
@@ -24,9 +26,11 @@ pub use dispatch::{
     dispatch,
 };
 pub use exact::be_exact;
+pub use folder::{FOLDER, goes_to};
 pub use land::{Landing, Left, land, leave_all};
 pub use library::{Library, fits, in_folder};
 pub use process::{ControlHandlers, CpuSays, ErrorMode, Reports, can};
 pub use registers::{Register, Registers, Vector, VectorRegister, only_what_counts};
 pub use slots::{Change, Slots};
 pub use unwind::{BadUnwind, CodeVa, Frame, Function, Functions, Handles, Module, StackVa};
+pub use words::Message;

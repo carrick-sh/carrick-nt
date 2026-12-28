@@ -14,6 +14,7 @@
 
 mod go_asks;
 mod libraries;
+mod words;
 
 use carrick_nt_abi::{
     GuestVa, IoStatusBlock, MemoryInformation, NtHandle, NtStatus, OverlappedEntry, Peb,
@@ -37,6 +38,17 @@ extern "system" {
         key: *const u32,
     ) -> NtStatus;
 
+    fn carrick_read_file(
+        file_handle: NtHandle,
+        event: NtHandle,
+        apc_routine: GuestVa,
+        apc_context: GuestVa,
+        io_status_block: *mut IoStatusBlock,
+        buffer: *mut u8,
+        length: u32,
+        byte_offset: GuestVa,
+        key: *const u32,
+    ) -> NtStatus;
     fn carrick_exit_process(exit_status: u32) -> !;
     fn carrick_end_process(process: NtHandle, exit_status: u32) -> NtStatus;
     fn carrick_add_handler(is_first: u32, at_the_front: u32, handler: GuestVa) -> GuestVa;
@@ -357,6 +369,40 @@ pub unsafe extern "system" fn WriteFile(
         *lp_number_of_bytes_written = iosb.information as u32;
     }
 
+    says(status)
+}
+
+/// Reads what is there, and waits if there is nothing yet. 0 bytes are the end of a file, and no error.
+///
+/// Citations:
+/// - Microsoft Learn: ReadFile function
+///
+/// # Safety
+/// The buffer has to have so many bytes. The place for the count can be null.
+#[no_mangle]
+pub unsafe extern "system" fn ReadFile(
+    file: NtHandle,
+    buffer: *mut u8,
+    len: u32,
+    count: *mut u32,
+    overlapped: GuestVa,
+) -> i32 {
+    let mut block = IoStatusBlock::default();
+    let none = GuestVa::NULL;
+    let status = if overlapped == none {
+        let nobody = NtHandle::NULL;
+        let from = none;
+        let key = core::ptr::null();
+        carrick_read_file(file, nobody, none, none, &mut block, buffer, len, from, key)
+    } else {
+        NtStatus::STATUS_NOT_IMPLEMENTED
+    };
+    if !count.is_null() {
+        gives(count, block.information as u32)
+    }
+    if status == NtStatus::STATUS_END_OF_FILE {
+        return 1;
+    }
     says(status)
 }
 

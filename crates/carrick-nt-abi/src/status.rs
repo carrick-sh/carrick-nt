@@ -34,6 +34,12 @@ impl NtStatus {
     /// STATUS_NOT_IMPLEMENTED (0xC0000002): The requested operation is not implemented.
     pub const STATUS_NOT_IMPLEMENTED: Self = Self(0xC000_0002);
 
+    /// STATUS_INVALID_INFO_CLASS (0xC0000003): Nobody can ask by this number.
+    pub const STATUS_INVALID_INFO_CLASS: Self = Self(0xC000_0003);
+
+    /// STATUS_INFO_LENGTH_MISMATCH (0xC0000004): The answer is longer than the room for it.
+    pub const STATUS_INFO_LENGTH_MISMATCH: Self = Self(0xC000_0004);
+
     /// STATUS_ACCESS_VIOLATION (0xC0000005): The instruction at 0x%p referenced memory at 0x%p. The memory could not be %s.
     pub const STATUS_ACCESS_VIOLATION: Self = Self(0xC000_0005);
 
