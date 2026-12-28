@@ -11,7 +11,8 @@
 //!
 //! Whatever may never end is done on a thread of its own. If it hasn't ended after a while, the program says
 //! that it still waits. With the word `close` it closes the handle on which a thread waits, and that may never
-//! end either.
+//! end either. With the word `suspended` it suspends a thread in the middle of a long write, and another thread
+//! writes to the same pipe.
 
 #![no_std]
 #![no_main]
@@ -29,7 +30,8 @@ use windows_sys::Win32::System::Console::{GetStdHandle, STD_OUTPUT_HANDLE};
 use windows_sys::Win32::System::Environment::GetCommandLineW;
 use windows_sys::Win32::System::Pipes::CreatePipe;
 use windows_sys::Win32::System::Threading::{
-    CreateThread, ExitProcess, GetCurrentProcess, Sleep, WaitForSingleObject,
+    CreateThread, ExitProcess, GetCurrentProcess, ResumeThread, Sleep, SuspendThread,
+    WaitForSingleObject,
 };
 
 /// One line of output, written with one call.
@@ -380,23 +382,118 @@ unsafe fn close_under_a_read() {
     say!("  the close still waits {}", still);
 }
 
-unsafe fn has_a_word() -> bool {
+/// How many bytes the reading thread has.
+static HAVE: AtomicU32 = AtomicU32::new(0);
+/// How many it may have. It takes no byte behind that.
+static MAY: AtomicU32 = AtomicU32::new(0);
+/// Reads as many as it may, and ends when nobody writes any more.
+unsafe extern "system" fn reads_on(of: *mut c_void) -> u32 {
+    loop {
+        let have = HAVE.load(SeqCst);
+        let left = MAY.load(SeqCst) - have;
+        if left == 0 {
+            Sleep(1);
+            continue;
+        }
+        let mut count = 0;
+        if ReadFile(of, to().add(have as usize), left, &mut count, null_mut()) == 0 {
+            return 0;
+        }
+        HAVE.fetch_add(count, SeqCst);
+    }
+}
+/// What has come so far: whose bytes, and how often one writer's follow the other's.
+unsafe fn what_came(question: &str, may: u32) {
+    MAY.store(may, SeqCst);
+    Sleep(A_WHILE);
+    let bytes = core::slice::from_raw_parts(to(), HAVE.load(SeqCst) as usize);
+    let first = bytes.iter().filter(|its| **its == b'a').count();
+    let changes = bytes.windows(2).filter(|two| two[0] != two[1]).count();
+    say!(
+        "{}: {} came, {} of the first writer's, and the writer changes {} times",
+        question,
+        bytes.len(),
+        first,
+        changes
+    );
+}
+/// A thread is suspended in the middle of a long write, and another one writes `second` bytes. The first one's have been read
+/// up to `before` by then.
+unsafe fn one_stands_still(before: u32, second: u32) {
+    const FIRST: u32 = 10_000;
+    for nth in 0..FIRST as usize {
+        *from().add(nth) = b'a';
+        *from().add(FIRST as usize + nth) = b'b';
+    }
+    say!(
+        "10,000 bytes, room for 100, {} are read, and the writer is suspended. Another one writes {}",
+        before,
+        second
+    );
+    let its = pipe(100);
+    HAVE.store(0, SeqCst);
+    MAY.store(0, SeqCst);
+    let reader = CreateThread(null(), 0, Some(reads_on), its.reads, 0, null_mut());
+    let first = Job::new(its.writes, from(), FIRST, true);
+    let one = first.begins();
+    Sleep(A_WHILE);
+    what_came("  before", before);
+    say!("  suspended: it was so {} times before", SuspendThread(one));
+    Sleep(A_WHILE);
+    let job = Job::new(its.writes, from().add(FIRST as usize), second, true);
+    let other = job.begins();
+    job.says("  the second writer, and nobody reads", other);
+    what_came("  5,000 may be read", 5_000);
+    job.says("    the second writer", other);
+    what_came("  all may be read", LONG as u32);
+    job.says("    the second writer", other);
+    first.says("    the first one, still suspended", one);
+    say!("  it goes on: it was suspended {} times", ResumeThread(one));
+    first.says("    the first writer", one);
+    job.says("    the second writer", other);
+    what_came("  at the end", LONG as u32);
+    CloseHandle(its.writes);
+    say!(
+        "  the reader ends {}",
+        WaitForSingleObject(reader, 10_000) == 0
+    );
+    CloseHandle(its.reads);
+    for thread in [one, other, reader] {
+        CloseHandle(thread);
+    }
+}
+
+/// The first letter of the word that somebody has given.
+unsafe fn word() -> Option<u8> {
     let line = GetCommandLineW();
     let mut at = 0;
     while *line.add(at) != 0 {
-        if *line.add(at) == b' ' as u16 && *line.add(at + 1) == b'c' as u16 {
-            return true;
+        if *line.add(at) == b' ' as u16 {
+            for letter in [b'c', b's'] {
+                if *line.add(at + 1) == letter as u16 {
+                    return Some(letter);
+                }
+            }
         }
         at += 1
     }
-    false
+    None
 }
 #[no_mangle]
 pub extern "C" fn mainCRTStartup() -> ! {
     unsafe {
-        if has_a_word() {
-            close_under_a_read();
-            ExitProcess(0)
+        match word() {
+            Some(b'c') => {
+                close_under_a_read();
+                ExitProcess(0)
+            }
+            Some(_) => {
+                for (before, second) in [(0, 10_000), (3_000, 10_000), (3_000, 50)] {
+                    one_stands_still(before, second)
+                }
+                ExitProcess(0)
+            }
+            None => {}
         }
         for size in [0, 1, 100, 4_096, 5_000, 65_536, 100_000] {
             room(size)

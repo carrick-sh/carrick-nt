@@ -94,6 +94,7 @@ done
 # It waits often, and takes about half a minute.
 capture pipe_rules --timeout 120
 capture pipe_rules --app-args close --timeout 120 --output tests/oracle/receipts/pipe_rules-close.json
+capture pipe_rules --app-args suspended --timeout 120 --output tests/oracle/receipts/pipe_rules-suspended.json
 for name in tls_rules heap_rules address_waits rust_asks file_opens rust_names; do
   capture $name --timeout 60
 done
@@ -131,7 +132,7 @@ capture echo_cmdline_env --app-args "arg1 arg2" --env CARRICK_TEST=differential_
 | `unwinding` | what one step up from a frame does to the registers, what a handler hears about its frame, and what a frame gets back when it takes an exception. Also an exception while another one is on its way |
 | `thread_rules` | what a thread begins with, how large its stack is, its exit code, and its slots for thread-local data. With a word it ends the first thread before the process, and the exit code is the answer |
 | `pipes_and_words` | reading from a pipe, also where nothing is yet and where nobody writes any more, how a file was opened, the current folder, and whether an error has words. The words are Microsoft's, so it prints only how long they are and how they end |
-| `pipe_rules` | how much goes into a pipe while nobody reads, what a write hears that is longer than that, whether two long writes mix, which of two readers goes first, and an end with two handles. With the word `close` somebody closes the handle on which a thread waits |
+| `pipe_rules` | how much goes into a pipe while nobody reads, what a write hears that is longer than that, whether two long writes mix, which of two readers goes first, and an end with two handles. With the word `close` somebody closes the handle on which a thread waits. With `suspended` a thread is suspended in the middle of a long write, and another one writes to the same pipe |
 | `tls_rules` | the data that each thread has of its own because the program's file says so: what it begins with, where it lies, and which functions of the program hear of a thread's beginning and end. With the word `terminate` the program ends itself, and with `returns` its entry point returns |
 | `heap_rules` | blocks from the heap of the process: where they lie, how long they are, what stays when one becomes longer or shorter, and what is refused |
 | `address_waits` | a thread that waits until somebody says that a value has changed: which lengths and places are allowed, who wakes whom, and in which order. It waits often, and takes some seconds |
