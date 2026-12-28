@@ -24,7 +24,7 @@ A program sees something else here than on real Windows, and it's meant to be so
 - **A program ends as soon as its last thread has.** Windows takes up to two and a half minutes for that (`returns.json`), and maybe waits for threads of its own. The program's exit code is 0 for both of us, whatever the last thread ended with (`thread_rules-alone.json`, `thread_rules-last.json`). Microsoft's page says that it's that thread's code.
 - **A new thread's last error is 0.** On Windows it's 50, which something in Windows' own libraries must have left there (`thread_rules.json`).
 - **`CreateThread` can't make a thread that waits to be started** (`CREATE_SUSPENDED`), and says that nobody has written it. Stopping a thread comes later, as a piece of its own.
-- **Only threads and events can be waited for.** A wait for an input or an output is refused. Windows lets a program wait for a console's input and for a process, and ours can't do either yet.
+- **Only threads, events and timers can be waited for.** A wait for an input or an output is refused. Windows lets a program wait for a console's input and for a process, and ours can't do either yet.
 - **If an object is set at the very moment at which a wait's time is over, the time may win.** The object stays set, and the next wait finds it. Nobody can make that moment happen on real Windows, so no recording says what it does.
 - **An event can't have a name.** Another program could find it by that, and here no program can find another one's objects yet.
 - **A thread can't wait until all of several objects are set**, and says that nobody has written it. For any of several, there can be eight at most, and Windows allows 64. The kernel under us can't do more yet.
@@ -35,10 +35,20 @@ A program sees something else here than on real Windows, and it's meant to be so
 - **A program that reads its block at `0x1480 + 8 * slot` by itself may find an old value.** If a slot was given back and given out again, `TlsGetValue` says 0 for it, and the old value still lies there until the thread sets a new one. A program that asks for its slots once and keeps them never sees that.
 - **Whether a value is an old one is known by a number that begins again after 2^32 changes of a slot.** A thread that has kept a value from exactly that long ago would find it again.
 
+## Timers and clocks
+- **A timer for a date doesn't follow the host's clock.** How long it is until then is worked out once, when the timer is set. If somebody changes the host's clock afterwards, the timer still comes after that time. On Windows it comes when the clock says so. The core under us tells only threads that the clock has changed, and no timers.
+- **A timer never comes too early.** On Windows, two of 200 timers of 5 ms did, by the program's own counter. Exact timers and `Sleep` didn't. That is what one run of `timer_rules.exe early` said there. It changes from run to run, so there is no recording of it.
+- **All timers are exact**, also those without `CREATE_WAITABLE_TIMER_HIGH_RESOLUTION`. Windows may bring the others up to a tick of its clock later.
+- **There can be 1,024 timers in the whole machine.** They could all come at the same moment, and our kernel lets all who wait go before it does anything else. So there is a limit, and the number is our own. A program that wants one more hears `ERROR_NO_SYSTEM_RESOURCES`.
+- **A timer can't have a name, and can't call a function of the program's.** For both it says that nobody has written it.
+- **Nothing sleeps that a timer could wake up.** `SetWaitableTimer` then says yes, and its last error is `ERROR_NOT_SUPPORTED`, as Microsoft's page describes it for such a computer.
+- **Each look at a clock is a call of the kernel.** On Windows a program reads the time from a page. That costs time and changes no answer. Go reads that page by itself and doesn't run here yet.
+
 ## Not asked yet
 We chose these, and real Windows may do something else.
 - A thread's stack is as long as the program's file says if `CreateThread` asks for less than 64 KiB. Windows does so for one byte, and for 64 KiB it doesn't (`thread_rules.json`). If the file says 0, a stack has 64 KiB.
 - `GetCurrentThread()` in a list for `WaitForMultipleObjects` is the thread itself, as in a wait for one object.
+- If nobody can read the address of the time that a program gives to `SetWaitableTimer`, the program has an exception there.
 - `CreateEventW` leaves the last error as it was if it works.
 - The lowest two bits of a handle say nothing in every call that takes one. Windows was asked about a wait for an event and about closing one (`small_answers.json`).
 - A wait goes on if another thread closes the handle that it began with, and ends as if the handle were still there. Microsoft's page calls it undefined.

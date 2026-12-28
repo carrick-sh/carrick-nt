@@ -8,6 +8,7 @@ use crate::{
     objects::{Object, Room},
     regs::{Call, NtRegs},
     threads::ThreadNr,
+    timers::{Due, First, Timer, To},
 };
 use carrick_arch::Arch;
 use carrick_kernel::Cx;
@@ -24,7 +25,7 @@ use core::{
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Is {
+pub(crate) enum Is {
     Set,
     NotSet,
 }
@@ -37,11 +38,20 @@ pub(crate) enum After {
     IsReset,
 }
 /// Whether a wait for an object ends.
-struct Signal {
-    is: Is,
+pub(crate) struct Signal {
+    pub(crate) is: Is,
     after: After,
     /// What a thread ends with, as soon as somebody has said so. Nobody hears it before it has ended.
     code: Option<NtStatus>,
+}
+impl Signal {
+    pub(crate) fn new(is: Is, after: After) -> Signal {
+        Signal {
+            is,
+            after,
+            code: None,
+        }
+    }
 }
 impl State for Signal {
     type Shared = ();
@@ -60,73 +70,78 @@ impl State for Signal {
 /// What it is, beside something to wait for.
 enum What<S: Sys> {
     /// Its end is what others wait for. It has this number for as long as somebody has a handle of it.
-    Thread(ThreadNr, &'static Nt<S>),
-    Event,
+    Thread(Gate<Signal, ObjectL, S>, ThreadNr, &'static Nt<S>),
+    Event(Gate<Signal, ObjectL, S>),
+    /// [`timers`](crate::timers) says why it's an object of its own.
+    Timer(Ref<Timer<S>>),
 }
 /// An object that a program can wait for.
-pub(crate) struct Waitable<S: Sys> {
-    signal: Gate<Signal, ObjectL, S>,
-    what: What<S>,
-}
+pub(crate) struct Waitable<S: Sys>(What<S>);
 impl<S: Sys> Pooled for Waitable<S> {
     fn last(&mut self, at: &mut At<'_, Drain>) {
-        match self.what {
-            What::Thread(number, kind) => drop((kind.numbers).with(at, |all, _| all.back(number))),
-            What::Event => {}
+        match &self.0 {
+            What::Thread(_, number, kind) => {
+                drop((kind.numbers).with(at, |all, _| all.back(*number)))
+            }
+            What::Event(_) => {}
+            What::Timer(_) if wrong!(ATimerRunsForEver) => {}
+            What::Timer(its) => Timer::sets(its, at, To::Stop),
         }
     }
 }
 impl<S: Sys> Waitable<S> {
     pub(crate) fn thread(number: ThreadNr, kind: &'static Nt<S>) -> Waitable<S> {
-        let signal = Signal {
-            is: if wrong!(EveryThreadHasEnded) {
-                Is::Set
-            } else {
-                Is::NotSet
-            },
-            after: After::Stays,
-            code: None,
+        let is = if wrong!(EveryThreadHasEnded) {
+            Is::Set
+        } else {
+            Is::NotSet
         };
-        Waitable {
-            signal: Gate::new(signal),
-            what: What::Thread(number, kind),
-        }
+        let signal = Signal::new(is, After::Stays);
+        Waitable(What::Thread(Gate::new(signal), number, kind))
     }
     fn event(is: Is, after: After) -> Waitable<S> {
-        let signal = Signal {
-            is,
-            after,
-            code: None,
-        };
-        Waitable {
-            signal: Gate::new(signal),
-            what: What::Event,
+        Waitable(What::Event(Gate::new(Signal::new(is, after))))
+    }
+    /// What a wait for it waits for.
+    fn signal(&self) -> &Gate<Signal, ObjectL, S> {
+        match &self.0 {
+            What::Thread(signal, ..) | What::Event(signal) => signal,
+            What::Timer(its) => &its.signal,
         }
     }
     /// Which thread it is.
     pub(crate) fn number(&self) -> Result<ThreadNr, NtStatus> {
-        match self.what {
-            What::Thread(number, _) => Ok(number),
-            What::Event => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
+        match &self.0 {
+            What::Thread(_, number, _) => Ok(*number),
+            What::Event(_) | What::Timer(_) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
+        }
+    }
+    pub(crate) fn of(timer: Ref<Timer<S>>) -> Waitable<S> {
+        Waitable(What::Timer(timer))
+    }
+    pub(crate) fn timer(&self) -> Result<&Ref<Timer<S>>, NtStatus> {
+        match &self.0 {
+            What::Timer(its) => Ok(its),
+            What::Thread(..) | What::Event(_) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
         }
     }
     /// Somebody has said how it ends. The first one is right.
     pub(crate) fn will_end<H: Level>(&self, at: &mut At<'_, H>, code: NtStatus) {
-        self.signal.with(at, |signal, _| {
+        self.signal().with(at, |signal, _| {
             signal.code.get_or_insert(code);
         })
     }
     /// It has ended, and whoever waits hears that. If its whole process ends, nobody has said with what. Then nobody can ask either: only
     /// that process has handles of it.
     pub(crate) fn has_ended<H: Level>(&self, at: &mut At<'_, H>) {
-        self.signal.with(at, |signal, _| {
+        self.signal().with(at, |signal, _| {
             signal.code.get_or_insert(NtStatus::STATUS_UNSUCCESSFUL);
             signal.is = Is::Set
         })
     }
     /// What it has ended with, or `None` while it runs.
     pub(crate) fn code<H: Level>(&self, at: &mut At<'_, H>) -> Option<NtStatus> {
-        self.signal.with(at, |signal, _| {
+        self.signal().with(at, |signal, _| {
             signal
                 .code
                 .filter(|_| signal.is == Is::Set || wrong!(ACodeComesBeforeTheEnd))
@@ -189,7 +204,7 @@ pub(crate) fn waits<S: Sys>(
     if limit == Limit::Now {
         let there = all
             .iter()
-            .position(|its| its.signal.try_now(&mut cx.at, &()).is_some());
+            .position(|its| its.signal().try_now(&mut cx.at, &()).is_some());
         let there = there.filter(|_| !wrong!(TheClockIsAskedFirst));
         return Ok(there.map_or(Came::TimeOver, Came::Object));
     }
@@ -197,7 +212,7 @@ pub(crate) fn waits<S: Sys>(
     let came = match all {
         [] => wait_any(&mut cx.at, &cx.me, &[], until),
         [one] => {
-            let watch = pin!(Watch::new(&one.signal, &cx.me, ()));
+            let watch = pin!(Watch::new(one.signal(), &cx.me, ()));
             wait_any(&mut cx.at, &cx.me, &[watch.as_ref()], until)
         }
         [first, ..] => waits_for_several(cx, all, first, until),
@@ -219,7 +234,7 @@ fn waits_for_several<S: Sys>(
     until: Until,
 ) -> Result<usize, Ended> {
     // The places that nobody needs watch the first one again, and never get into its queue.
-    let nth = |nth| Watch::new(&all.get(nth).unwrap_or(first).signal, &cx.me, ());
+    let nth = |nth| Watch::new(all.get(nth).unwrap_or(first).signal(), &cx.me, ());
     let places = [
         pin!(nth(0)),
         pin!(nth(1)),
@@ -331,13 +346,76 @@ where
         After::IsReset
     };
     let is = if is != 0 { Is::Set } else { Is::NotSet };
+    gets_a_handle(cx, me, Waitable::event(is, after))
+}
+fn gets_a_handle<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    its: Waitable<S>,
+) -> Result<(), Early>
+where
+    <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
+{
     let none = |_: NoMemory| NtStatus::STATUS_NO_MEMORY;
+    let its = Ref::new(&mut cx.at, &me.process.kind.waitables, its).map_err(none)?;
     let room = Room::new(&mut cx.at).map_err(none)?;
-    let event = Waitable::event(is, after);
-    let event = Ref::new(&mut cx.at, &me.process.kind.waitables, event).map_err(none)?;
-    let its = &me.process.handles;
-    let handle = its.with(&mut cx.at, |all, _| all.add(room, Object::Waitable(event)))?;
+    let all = &me.process.handles;
+    let handle = all.with(&mut cx.at, |all, _| all.add(room, Object::Waitable(its)))?;
     cx.regs().gives([handle.as_u64(), 0]);
+    Ok(())
+}
+/// `CreateWaitableTimer`: whether it stays set once its time has come. Its maker gets a handle.
+pub(crate) fn make_timer<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    call: Call,
+) -> Result<(), Early>
+where
+    <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
+{
+    let [stays, ..] = call.first.map(low_half);
+    let after = if stays != 0 {
+        After::Stays
+    } else {
+        After::IsReset
+    };
+    let its = Timer::new(me.process.kind, &mut cx.at, after);
+    let its = its.map_err(|_| NtStatus::STATUS_NO_MEMORY)?;
+    let its = its.ok_or(NtStatus::STATUS_INSUFFICIENT_RESOURCES)?;
+    gets_a_handle(cx, me, Waitable::of(its))
+}
+/// `SetWaitableTimer`: a handle, when it comes, and how many milliseconds later once more. "The time is in 100 nanosecond intervals. Positive
+/// values indicate absolute time. Negative values indicate relative time."
+///
+/// An absolute time is worked out here, once. If somebody sets the host's clock afterwards, the timer doesn't follow.
+pub(crate) fn set_timer<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    call: Call,
+) -> Result<(), Early> {
+    let [handle, first, period, _] = call.first;
+    let its = me.waitable(&mut cx.at, NtHandle::from_raw(handle))?;
+    let timer = its.timer()?;
+    let kernel = cx.kernel();
+    let first = match First::of(first) {
+        First::In(time) => kernel.moment_after(time),
+        First::At(wall) => kernel.moment_on_the_wall(wall),
+    };
+    let period = Duration::from_millis(low_half(period).into());
+    // If the counter never gets there, it never comes.
+    let to = Due::new(kernel, first, period).map_or(To::Never, To::Come);
+    Timer::sets(timer, &mut cx.at, to);
+    Ok(())
+}
+/// `CancelWaitableTimer`: a handle. "It does not change the signaled state of the timer."
+pub(crate) fn stop_timer<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    call: Call,
+) -> Result<(), Early> {
+    let [handle, ..] = call.first;
+    let its = me.waitable(&mut cx.at, NtHandle::from_raw(handle))?;
+    Timer::sets(its.timer()?, &mut cx.at, To::Stop);
     Ok(())
 }
 /// `SetEvent` and `ResetEvent`: a handle, and whether it's set from now on.
@@ -348,7 +426,7 @@ pub(crate) fn set_event<S: Sys>(
 ) -> Result<(), Early> {
     let [handle, is, ..] = call.first;
     let event = me.waitable(&mut cx.at, NtHandle::from_raw(handle))?;
-    let What::Event = event.what else {
+    let What::Event(signal) = &event.0 else {
         return Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH.into());
     };
     let is = if low_half(is) != 0 {
@@ -356,7 +434,7 @@ pub(crate) fn set_event<S: Sys>(
     } else {
         Is::NotSet
     };
-    event.signal.with(&mut cx.at, |signal, _| signal.is = is);
+    signal.with(&mut cx.at, |signal, _| signal.is = is);
     Ok(())
 }
 /// `Sleep`: a time. If it's 0, everybody else who is ready gets a turn.

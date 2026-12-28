@@ -50,6 +50,10 @@ extern "system" {
     fn carrick_sleep(milliseconds: u32) -> NtStatus;
     fn carrick_make_event(stays: u32, is_set: u32, to: *mut NtHandle) -> NtStatus;
     fn carrick_set_event(event: NtHandle, is_set: u32) -> NtStatus;
+    fn carrick_make_timer(stays: u32, to: *mut NtHandle) -> NtStatus;
+    fn carrick_set_timer(timer: NtHandle, first: i64, period: u32) -> NtStatus;
+    fn carrick_stop_timer(timer: NtHandle) -> NtStatus;
+    fn carrick_tell_time(to: *mut [u64; 2]);
     fn carrick_make_thread(
         runs: GuestVa,
         argument: GuestVa,
@@ -706,6 +710,132 @@ pub unsafe extern "system" fn SetEvent(event: NtHandle) -> i32 {
 #[no_mangle]
 pub unsafe extern "system" fn ResetEvent(event: NtHandle) -> i32 {
     says(carrick_set_event(event, 0))
+}
+
+/// What a program has at an address of its own choice. If nobody can read there, that's an exception of the program's.
+#[expect(clippy::disallowed_methods, reason = "a program's address may be odd")]
+unsafe fn taken<T: Copy>(from: *const T) -> T {
+    from.read_unaligned()
+}
+/// The same, to write there.
+#[expect(clippy::disallowed_methods, reason = "as above")]
+unsafe fn gives<T: Copy>(to: *mut T, its: T) {
+    to.write_unaligned(its)
+}
+
+/// `CREATE_WAITABLE_TIMER_MANUAL_RESET`.
+const TIMER_STAYS: u32 = 1;
+/// `CREATE_WAITABLE_TIMER_HIGH_RESOLUTION`. Ours are all as exact as the machine's clock.
+const TIMER_IS_EXACT: u32 = 2;
+/// Makes a timer without a name, as with an event. If it's done, the last error is 0.
+///
+/// Citations:
+/// - Microsoft Learn: CreateWaitableTimerExW function
+///
+/// # Safety
+/// It touches nothing of the program's.
+#[no_mangle]
+pub unsafe extern "system" fn CreateWaitableTimerExW(
+    _security: GuestVa,
+    name: GuestVa,
+    flags: u32,
+    _access: u32,
+) -> NtHandle {
+    let mut timer = NtHandle::NULL;
+    let status = if flags & !(TIMER_STAYS | TIMER_IS_EXACT) != 0 {
+        NtStatus::STATUS_INVALID_PARAMETER
+    } else if name != GuestVa::NULL {
+        NtStatus::STATUS_NOT_IMPLEMENTED
+    } else {
+        carrick_make_timer(flags & TIMER_STAYS, &mut timer)
+    };
+    if says(status) != 0 {
+        SetLastError(Win32Error::NONE)
+    }
+    timer
+}
+/// Sets a timer. If it's done, the last error is 0.
+///
+/// "If the system does not support a restore, the call succeeds, but GetLastError returns ERROR_NOT_SUPPORTED." Here nothing sleeps that a
+/// timer could wake up.
+///
+/// Citations:
+/// - Microsoft Learn: SetWaitableTimer function
+///
+/// # Safety
+/// The time has to be there.
+#[no_mangle]
+pub unsafe extern "system" fn SetWaitableTimer(
+    timer: NtHandle,
+    first: *const i64,
+    period: i32,
+    calls: GuestVa,
+    _argument: GuestVa,
+    wakes: i32,
+) -> i32 {
+    let status = match u32::try_from(period) {
+        Err(_) => NtStatus::STATUS_INVALID_PARAMETER,
+        Ok(_) if calls != GuestVa::NULL => NtStatus::STATUS_NOT_IMPLEMENTED,
+        Ok(period) => carrick_set_timer(timer, taken(first), period),
+    };
+    let done = says(status);
+    if done != 0 {
+        SetLastError(if wakes != 0 {
+            Win32Error::NOT_SUPPORTED
+        } else {
+            Win32Error::NONE
+        })
+    }
+    done
+}
+/// Citations:
+/// - Microsoft Learn: CancelWaitableTimer function
+///
+/// # Safety
+/// It touches nothing of the program's.
+#[no_mangle]
+pub unsafe extern "system" fn CancelWaitableTimer(timer: NtHandle) -> i32 {
+    says(carrick_stop_timer(timer))
+}
+/// How long the machine's counter has run, in units of 100 ns, and how many of them it is since 1601.
+unsafe fn time() -> [u64; 2] {
+    let mut its = [0; 2];
+    carrick_tell_time(&mut its);
+    its
+}
+/// Citations:
+/// - Microsoft Learn: QueryPerformanceCounter function
+///
+/// # Safety
+/// The place for it has to be there.
+#[no_mangle]
+pub unsafe extern "system" fn QueryPerformanceCounter(to: *mut u64) -> i32 {
+    let [run, _] = time();
+    gives(to, run);
+    1
+}
+/// Citations:
+/// - Microsoft Learn: QueryPerformanceFrequency function
+/// - What Windows says: `timer_rules.json`
+///
+/// # Safety
+/// The place for it has to be there.
+#[no_mangle]
+pub unsafe extern "system" fn QueryPerformanceFrequency(to: *mut u64) -> i32 {
+    gives(to, 10_000_000);
+    1
+}
+/// Two numbers of 32 bits, the lower one first. That is a number of 64 bits at an address that needn't be a multiple of 8.
+///
+/// Citations:
+/// - Microsoft Learn: GetSystemTimeAsFileTime function, FILETIME structure
+///
+/// # Safety
+/// The place for it has to be there.
+#[no_mangle]
+pub unsafe extern "system" fn GetSystemTimeAsFileTime(to: *mut u64) {
+    let [_, now] = time();
+    gives(to, now)
 }
 
 /// Which slots for thread-local data this program has.

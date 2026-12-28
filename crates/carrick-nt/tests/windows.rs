@@ -6,7 +6,7 @@ use carrick_conformance_nt::{
     comparator::{ExecutionObservation, ReceiptComparator},
     programs::{
         ECHO_CMDLINE_ENV, EXCEPTIONS, FAULTS, HANDLER_EDGES, HANDLER_RULES, HELLO_CONSOLE, Kept,
-        RETURNS, START_STATE, THREAD_RULES, UNWINDING, WIDE_EXIT, WRITE_EDGES, root,
+        RETURNS, START_STATE, THREAD_RULES, TIMER_RULES, UNWINDING, WIDE_EXIT, WRITE_EDGES, root,
     },
     receipt::OracleReceipt,
 };
@@ -224,4 +224,9 @@ fn the_last_thread_ends_a_program_as_on_windows() {
     ] {
         as_recorded_with(&THREAD_RULES, word, How::Exited)
     }
+}
+/// When a timer comes, how often, and who takes it.
+#[test]
+fn timers_come_as_on_windows() {
+    as_recorded(&TIMER_RULES, How::Exited)
 }

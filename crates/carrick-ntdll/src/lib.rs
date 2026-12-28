@@ -157,6 +157,10 @@ services! {
     carrick_wait(_object: NtHandle, _milliseconds: u32) = WaitsForOne;
     /// `SetEvent` and `ResetEvent`: whether it's set from now on.
     carrick_set_event(_event: NtHandle, _is_set: u32) = SetsEvent;
+    /// `SetWaitableTimer`: when it comes, in units of 100 ns, and after how many milliseconds once more, or 0.
+    carrick_set_timer(_timer: NtHandle, _first: i64, _period: u32) = SetsTimer;
+    /// `CancelWaitableTimer`.
+    carrick_stop_timer(_timer: NtHandle) = StopsTimer;
     /// `Sleep`.
     carrick_sleep(_milliseconds: u32) = Sleeps;
 }
