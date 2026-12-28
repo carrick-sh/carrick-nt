@@ -3,8 +3,9 @@
 //! The calls are ours. Programs for Windows call functions of `ntdll`, and only our own `ntdll` makes a call here, with the numbers
 //! of [`carrick_nt_abi::NtServiceId`]. What Microsoft's makes, no public page says.
 //!
-//! [`NtRegs`] says where a CPU keeps a call, and `door` has the calls. `load` gets a program into its space. `exception` says what a program
-//! hears when an instruction fails, and `handlers` keeps whom it wants to be asked about that. [`Nt`] is what the kernel knows of all this.
+//! [`NtRegs`] says where a CPU keeps a call, and `door` has the calls. `load` gets a program into its space, `threads` says how a thread comes
+//! and goes, and `waits` has every wait. `exception` says what a program hears when an instruction fails, and `handlers` keeps whom it wants
+//! to be asked about that. [`Nt`] is what the kernel knows of all this.
 #![no_std]
 #![forbid(unsafe_code)]
 #![warn(unreachable_pub)]
@@ -12,13 +13,19 @@
 
 mod door;
 mod exception;
+#[cfg(test)]
+mod fake;
 mod handlers;
 mod load;
 #[cfg(carrick_planted)]
 pub mod mistakes;
 mod nt;
+mod objects;
 mod regs;
+mod threads;
+mod waits;
 
 pub use exception::{Exception, Stopped};
 pub use nt::{NT, Nt};
 pub use regs::{Call, NtRegs};
+pub use threads::{Begins, ThreadNr};

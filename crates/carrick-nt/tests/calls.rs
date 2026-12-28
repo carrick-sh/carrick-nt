@@ -308,13 +308,12 @@ fn an_unknown_call_is_refused_and_counted() {
             asks
         };
         let all = [
-            // No such call, and one that nobody has written: `NtClose`.
+            // No such call.
             Asks::default(),
             Asks {
                 number: 0xffff_ffff,
                 ..good
             },
-            Asks { number: 3, ..good },
             // Another process.
             Asks { number: 1, ..good },
             // An event, a routine and its context, an offset, and a key.

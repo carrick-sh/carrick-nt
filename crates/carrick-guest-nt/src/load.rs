@@ -1,5 +1,5 @@
 //! How a program gets into its space. The host has laid it out: here is only a list of parts.
-use crate::{door::range, regs::NtRegs};
+use crate::{door::range, regs::NtRegs, threads::ThreadNr};
 use carrick_arch::{Arch, Rights, VaRange};
 use carrick_kernel::{Cx, Launch};
 use carrick_mem::{AccessError, Allowed, MapError, Mapped, Mark, NewMapping, Sys, Transfer};
@@ -14,7 +14,11 @@ const WRITE: Rights = Rights {
 const IN_A_STEP: usize = 512;
 
 /// If it fails, some of the program may be there already. It goes with its space.
-pub(crate) fn load<S: Sys>(cx: &mut Cx<'_, S>, what: &Launch<S>) -> Result<(), StartError>
+pub(crate) fn load<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    what: &Launch<S>,
+    number: ThreadNr,
+) -> Result<(), StartError>
 where
     <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
 {
@@ -23,8 +27,8 @@ where
         put(cx, &part)?
     }
     let start = image.start();
-    cx.extra(|extra| <S::A as Arch>::Regs::begins_with(extra, start));
-    *cx.regs() = NtRegs::begins(start);
+    cx.extra(|extra| <S::A as Arch>::Regs::begins_with(extra, start.thread));
+    *cx.regs() = NtRegs::begins(start, number);
     Ok(())
 }
 /// Its bytes go there while it can be written to, and then it gets its own rights.

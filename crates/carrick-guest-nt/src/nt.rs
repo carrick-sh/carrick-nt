@@ -1,12 +1,20 @@
 //! What the kernel knows of NT: how a program starts, and how it ends.
-use crate::{door, exception, handlers::Handlers, load, regs::NtRegs};
+use crate::{
+    door, exception,
+    handlers::Handlers,
+    load,
+    objects::{Handles, Object, Room},
+    regs::NtRegs,
+    threads::{ItsMemory, Numbers},
+    waits::Waitable,
+};
 use carrick_arch::{Arch, UserVa};
 use carrick_kernel::*;
 use carrick_mem::{Pool, Pooled, Ref, Sys, as_dyn};
 use carrick_nt_abi::{NtHandle, NtStatus};
 use carrick_nt_payload::Image;
-use carrick_sync::{Alerts, At, Drain, Law, Level, Locked, ObjectL, Top};
-use carrick_wire::{End, PersonalityName, StartError, wrong};
+use carrick_sync::{Alerts, At, Drain, Locked, ObjectL, SignalsL, Top};
+use carrick_wire::{End, PersonalityName, StartError, check, wrong};
 use core::fmt::Write;
 
 /// Its name in a kernel file and in a launch.
@@ -14,14 +22,18 @@ pub const NT: PersonalityName = PersonalityName::of(b"nt");
 
 /// For one kernel.
 pub struct Nt<S: Sys> {
-    threads: Pool<NtThread<S>>,
+    pub(crate) threads: Pool<NtThread<S>>,
     processes: Pool<NtProcess<S>>,
+    pub(crate) waitables: Pool<Waitable<S>>,
+    pub(crate) numbers: Locked<Numbers<S>, ObjectL, S>,
 }
 impl<S: Sys> Default for Nt<S> {
     fn default() -> Self {
         Nt {
             threads: Pool::new::<S>(),
             processes: Pool::new::<S>(),
+            waitables: Pool::new::<S>(),
+            numbers: Locked::new(Numbers::none()),
         }
     }
 }
@@ -39,15 +51,27 @@ where
         what: &Launch<S>,
     ) -> Result<Roles<S>, StartError> {
         let image = Image::read(&what.payload).ok_or(StartError::BadProgram)?;
-        let handles = Locked::new(Handles(what.stdio.clone()));
+        let [input, out, error] = what.stdio.clone();
+        let mut handles = Handles::none();
+        for (object, its) in [
+            (Object::Input(input), NtHandle::FIRST_INPUT),
+            (Object::Output(out), NtHandle::FIRST_OUTPUT),
+            (Object::Output(error), NtHandle::FIRST_ERROR),
+        ] {
+            let added = handles.add(Room::new(at)?, object);
+            check(added == Ok(its), "a program begins with other handles");
+        }
         let process = NtProcess {
-            handles,
+            kind: self,
+            handles: Locked::new(handles),
             handlers: Locked::new(Handlers::none()),
             exceptions: image.start().exceptions,
         };
         let process = Ref::new(at, &self.processes, process)?;
         let thread = NtThread {
             process: process.clone(),
+            object: self.new_thread(at)?,
+            memory: None,
         };
         let thread = Ref::new(at, &self.threads, thread)?;
         Ok(Roles {
@@ -63,6 +87,26 @@ where
 
 pub(crate) struct NtThread<S: Sys> {
     pub(crate) process: Ref<NtProcess<S>>,
+    /// What a handle of it is for.
+    pub(crate) object: Ref<Waitable<S>>,
+    /// Its stack and its block, which go with it. The first thread's belong to the program.
+    pub(crate) memory: Option<ItsMemory>,
+}
+impl<S: Sys> NtThread<S> {
+    /// Something that it can wait for. It knows itself as the handle -2.
+    pub(crate) fn waitable(
+        &self,
+        at: &mut At<'_, Top>,
+        handle: NtHandle,
+    ) -> Result<Ref<Waitable<S>>, NtStatus> {
+        if handle == NtHandle::CURRENT_THREAD {
+            return Ok(self.object.clone());
+        }
+        match self.process.handles.with(at, |all, _| all.get(handle))? {
+            Object::Waitable(its) => Ok(its),
+            Object::Input(_) | Object::Output(_) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
+        }
+    }
 }
 impl<S: Sys> Pooled for NtThread<S> {
     fn last(&mut self, _: &mut At<'_, Drain>) {}
@@ -72,7 +116,7 @@ where
     <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
 {
     fn load(&self, cx: &mut Cx<'_, S>, what: &Launch<S>) -> Result<(), StartError> {
-        load::load(cx, what)
+        load::load(cx, what, self.object.number)
     }
     fn syscall(&self, cx: &mut Cx<'_, S>, _: u16) {
         door::enter(cx, self)
@@ -83,21 +127,21 @@ where
     }
     /// Nobody posts one.
     fn attention(&self, _: &mut Cx<'_, S>, _: Alerts) {}
-    fn ending(&self, _: &mut Exiting<'_, S>) {}
+    /// **Only here does anybody hear that a thread has ended.** It has already said so in its process. So if whoever hears it ends too, that one
+    /// is the later one, and its code is the process's.
+    fn ending(&self, exiting: &mut Exiting<'_, S>) {
+        self.object.has_ended(&mut exiting.at())
+    }
 }
-/// So many handlers of an ended process go before others get a turn.
+/// So many handles or handlers of an ended process go before others get a turn.
 const IN_ONE_STRETCH: usize = 64;
 pub(crate) struct NtProcess<S: Sys> {
-    handles: Locked<Handles<S>, ObjectL, S>,
+    pub(crate) kind: &'static Nt<S>,
+    /// Its level comes before that of the threads of a process, because a new thread gets its handle in the hold in which it comes.
+    pub(crate) handles: Locked<Handles<S>, SignalsL, S>,
     pub(crate) handlers: Locked<Handlers<S>, ObjectL, S>,
     /// Where its threads go on after a failed instruction: in our `ntdll`.
     exceptions: UserVa,
-}
-/// Input, output and error, until the process ends. No call opens or closes a handle yet, so these three are all.
-struct Handles<S: Sys>([Option<Ref<Stream<S>>>; 3]);
-impl<S: Sys> Law for Handles<S> {
-    /// Nobody waits for one.
-    fn settle<L: Level>(&mut self, _: &mut At<'_, L>) {}
 }
 impl<S: Sys> NtProcess<S> {
     /// `Ok(None)` is an output that nobody wants.
@@ -106,17 +150,31 @@ impl<S: Sys> NtProcess<S> {
         at: &mut At<'_, Top>,
         handle: NtHandle,
     ) -> Result<Option<Ref<Stream<S>>>, NtStatus> {
-        self.handles.with(at, |Handles([_, out, error]), _| {
-            Ok(match handle {
-                NtHandle::FIRST_OUTPUT => out.clone(),
-                NtHandle::FIRST_ERROR => error.clone(),
-                _ if wrong!(EveryHandleIsTheOutput) => out.clone(),
-                // Real Windows Server 2025 returns `STATUS_ACCESS_DENIED` when writing to the input handle
-                // (`write_edges.json`, `write_to_pipes.json`).
-                NtHandle::FIRST_INPUT => return Err(NtStatus::STATUS_ACCESS_DENIED),
-                _ => return Err(NtStatus::STATUS_INVALID_HANDLE),
-            })
-        })
+        if wrong!(EveryHandleIsTheOutput) {
+            return self.output_at(at, NtHandle::FIRST_OUTPUT);
+        }
+        self.output_at(at, handle)
+    }
+    fn output_at(
+        &self,
+        at: &mut At<'_, Top>,
+        handle: NtHandle,
+    ) -> Result<Option<Ref<Stream<S>>>, NtStatus> {
+        match self.handles.with(at, |all, _| all.get(handle))? {
+            Object::Output(out) => Ok(out),
+            // Real Windows Server 2025 returns `STATUS_ACCESS_DENIED` when writing to the input handle
+            // (`write_edges.json`, `write_to_pipes.json`).
+            Object::Input(_) => Err(NtStatus::STATUS_ACCESS_DENIED),
+            Object::Waitable(_) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
+        }
+    }
+    /// From now on it's nobody's handle. What it was for may still have others.
+    pub(crate) fn takes_back(
+        &self,
+        at: &mut At<'_, Top>,
+        handle: NtHandle,
+    ) -> Result<Object<S>, NtStatus> {
+        self.handles.with(at, |all, _| all.take(handle))
     }
 }
 impl<S: Sys> Pooled for NtProcess<S> {
@@ -124,16 +182,19 @@ impl<S: Sys> Pooled for NtProcess<S> {
 }
 impl<S: Sys> ProcessRole<S> for NtProcess<S> {
     fn ending(&self, last: &mut LastOut<'_, S>, _: End) {
-        let none = Handles([const { None }; 3]);
-        let its = self
-            .handles
-            .with(&mut last.at(), |its, _| core::mem::replace(its, none));
+        let its = self.handles.with(&mut last.at(), |its, _| {
+            core::mem::replace(its, Handles::none())
+        });
         if wrong!(AHandleIsKept) {
             #[expect(clippy::mem_forget, reason = "that's the mistake")]
             core::mem::forget(its);
             return;
         }
-        drop(its);
+        for (nth, _) in its.apart().enumerate() {
+            if nth % IN_ONE_STRETCH == IN_ONE_STRETCH - 1 {
+                last.pauses()
+            }
+        }
         let its = (self.handlers).with(&mut last.at(), |its, _| {
             core::mem::replace(its, Handlers::none())
         });

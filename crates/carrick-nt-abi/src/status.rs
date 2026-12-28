@@ -22,6 +22,9 @@ impl NtStatus {
     /// STATUS_SUCCESS (0x00000000): The operation completed successfully.
     pub const STATUS_SUCCESS: Self = Self(0x0000_0000);
 
+    /// STATUS_TIMEOUT (0x00000102): A time limit is over.
+    pub const STATUS_TIMEOUT: Self = Self(0x0000_0102);
+
     /// STATUS_UNSUCCESSFUL (0xC0000001): The requested operation was unsuccessful.
     pub const STATUS_UNSUCCESSFUL: Self = Self(0xC000_0001);
 
@@ -33,6 +36,12 @@ impl NtStatus {
 
     /// STATUS_IN_PAGE_ERROR (0xC0000006): The required data was not placed into memory because of an I/O error.
     pub const STATUS_IN_PAGE_ERROR: Self = Self(0xC000_0006);
+
+    /// STATUS_PENDING (0x00000103): It isn't over yet. `STILL_ACTIVE` is the same number.
+    pub const STATUS_PENDING: Self = Self(0x0000_0103);
+
+    /// STATUS_NO_MEMORY (0xC0000017): There isn't enough memory, or not enough addresses.
+    pub const STATUS_NO_MEMORY: Self = Self(0xC000_0017);
 
     /// STATUS_NO_MORE_ENTRIES (0x8000001A): There is no next one.
     pub const STATUS_NO_MORE_ENTRIES: Self = Self(0x8000_001A);

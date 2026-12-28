@@ -8,9 +8,13 @@
 //! handler of their own, which says how far the earlier search had come.
 //!
 //! **The lists of handlers are in our kernel**, which hands out one after the other. So nothing here has a lock, whatever other threads do.
+use crate::{
+    asks,
+    threads::{block, our_parameters},
+};
 use carrick_nt_abi::{
     exception::{Context, Dispatcher, ExceptionRecord, Pointers, Told, UpperHalves},
-    LoadedImage, NtServiceId, NtStatus, Peb, RtlUserProcessParameters,
+    LoadedImage, NtServiceId, NtStatus,
 };
 use carrick_nt_user::{
     be_exact, dispatch, land, only_what_counts, Another, Asked, CodeVa, End, Exception, Functions,
@@ -23,27 +27,6 @@ use core::{
     slice,
 };
 
-/// One of the kernel's calls about handlers, with what it gives back beside its status.
-///
-/// Bare: the words of a call. Only the call knows what they are.
-fn about_handlers(service: NtServiceId, first: [u64; 3]) -> (NtStatus, [u64; 2]) {
-    let status: u32;
-    let [mut second, mut third] = [first[1], first[2]];
-    // SAFETY: none of them touches the program's memory. The kernel keeps every register but these.
-    unsafe {
-        asm!(
-            "syscall",
-            inout("eax") service.as_u32() => status,
-            in("r10") first[0],
-            inout("rdx") second,
-            inout("r8") third,
-            out("rcx") _,
-            out("r11") _,
-            options(nomem, nostack),
-        )
-    }
-    (NtStatus::from_raw(status), [second, third])
-}
 fn list(is_first: u32) -> List {
     if is_first != 0 {
         List::First
@@ -60,8 +43,13 @@ extern "system" fn carrick_add_handler(is_first: u32, at_the_front: u32, handler
     } else {
         End::Back
     };
-    let what = [list(is_first).as_u32().into(), end.as_u32().into(), handler];
-    match about_handlers(NtServiceId::AddsHandler, what) {
+    let what = [
+        list(is_first).as_u32().into(),
+        end.as_u32().into(),
+        handler,
+        0,
+    ];
+    match asks(NtServiceId::AddsHandler, what) {
         (NtStatus::STATUS_SUCCESS, [turn, _]) => turn,
         _ => 0,
     }
@@ -69,36 +57,31 @@ extern "system" fn carrick_add_handler(is_first: u32, at_the_front: u32, handler
 /// `RemoveVectoredExceptionHandler` and `RemoveVectoredContinueHandler`: 0 if it isn't there.
 #[no_mangle]
 extern "system" fn carrick_remove_handler(is_first: u32, handle: u64) -> u32 {
-    let what = [list(is_first).as_u32().into(), handle, 0];
-    let (status, _) = about_handlers(NtServiceId::RemovesHandler, what);
+    let what = [list(is_first).as_u32().into(), handle, 0, 0];
+    let (status, _) = asks(NtServiceId::RemovesHandler, what);
     status.is_success().into()
 }
 /// `SetUnhandledExceptionFilter`: the one that was there before.
 #[no_mangle]
 extern "system" fn carrick_set_filter(filter: u64) -> u64 {
-    let (_, [before, _]) = about_handlers(NtServiceId::SetsFilter, [filter, 0, 0]);
+    let (_, [before, _]) = asks(NtServiceId::SetsFilter, [filter, 0, 0, 0]);
     before
 }
 
-/// Where the program's images and its stack are.
+/// Where the program's images are, and the stack of this thread.
 struct Known {
     modules: [Option<Module<'static>>; 3],
     stack: StackRange,
 }
 impl Known {
     fn read() -> Known {
-        let peb: *const Peb;
-        // SAFETY: our kernel starts a thread with its block there, and the program's process has one.
-        let ours = unsafe {
-            asm!("mov {}, gs:[0x60]", out(reg) peb, options(pure, readonly, nostack, preserves_flags));
-            let parameters = (*peb).process_parameters.as_u64() as *const RtlUserProcessParameters;
-            &(*parameters).ours
-        };
+        // SAFETY: nobody changes them.
+        let (block, ours) = unsafe { (&*block(), &*our_parameters()) };
         Known {
             modules: ours.images.map(module),
             stack: StackRange {
-                from: StackVa(ours.stack_from.as_u64()),
-                to: StackVa(ours.stack_to.as_u64()),
+                from: StackVa(block.stack_limit.as_u64()),
+                to: StackVa(block.stack_base.as_u64()),
             },
         }
     }
@@ -213,8 +196,8 @@ impl Program for Hearing {
     }
     fn next(&mut self, list: List, after: Option<Turn>) -> Option<(Turn, CodeVa)> {
         let after = after.map_or(0, Turn::handle);
-        let what = [list.as_u32().into(), after, 0];
-        let (status, [turn, handler]) = about_handlers(NtServiceId::NextHandler, what);
+        let what = [list.as_u32().into(), after, 0, 0];
+        let (status, [turn, handler]) = asks(NtServiceId::NextHandler, what);
         let there = status == NtStatus::STATUS_SUCCESS;
         there.then(|| (Turn::of(turn), CodeVa(handler)))
     }
@@ -263,7 +246,7 @@ impl Program for Hearing {
         })
     }
     fn ask_filter(&mut self) -> Option<i32> {
-        let (_, [filter, _]) = about_handlers(NtServiceId::TellsFilter, [0; 3]);
+        let (_, [filter, _]) = asks(NtServiceId::TellsFilter, [0; 4]);
         // SAFETY: the program has set this function for that.
         (filter != 0).then(|| unsafe { call(CodeVa(filter), &self.pointers()) })
     }

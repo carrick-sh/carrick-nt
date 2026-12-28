@@ -188,8 +188,11 @@ impl ProcessMemoryImage {
                 standard_error: config.standard_error,
                 environment: GuestVa::new(env_va.as_u64()),
                 images: config.images,
-                stack_from: GuestVa::new(config.stack.0.as_u64()),
-                stack_to: GuestVa::new(config.stack.1.as_u64()),
+                stack_len: config
+                    .stack
+                    .1
+                    .as_u64()
+                    .saturating_sub(config.stack.0.as_u64()),
             },
         };
 
@@ -224,10 +227,12 @@ impl ProcessMemoryImage {
         // 3. Build TEB using typed wire struct
         let mut teb_bytes = vec![0u8; TEB_SIZE];
         let teb_header = Teb {
-            reserved1: [GuestVa::NULL; 6],
+            stack_base: GuestVa::new(config.stack.1.as_u64()),
+            stack_limit: GuestVa::new(config.stack.0.as_u64()),
             itself: GuestVa::new(config.teb_va.as_u64()),
-            reserved2: [GuestVa::NULL; 5],
             process_environment_block: GuestVa::new(config.peb_va.as_u64()),
+            // The thread itself writes its number there.
+            ..Teb::default()
         };
         let teb_slice = unsafe {
             core::slice::from_raw_parts(

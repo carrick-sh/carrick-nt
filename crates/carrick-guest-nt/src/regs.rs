@@ -1,5 +1,8 @@
 //! Where a CPU keeps what a program says, and what it finds as it begins.
-use crate::exception::Exception;
+use crate::{
+    exception::Exception,
+    threads::{Begins, ThreadNr},
+};
 use carrick_arch::{Arch, UserRegs, UserVa};
 use carrick_cpu_x86::{Extra, Regs};
 use carrick_kernel::Cx;
@@ -33,10 +36,17 @@ pub trait NtRegs: UserRegs {
     ///
     /// Bare: only the call knows what they are.
     fn gives(&mut self, more: [u64; 2]);
-    /// The first instruction, with its one argument.
-    fn begins(start: Start) -> Self;
+    /// The first instruction of a program, with its two arguments: the program's own entry point, and the thread's number.
+    fn begins(start: Start, number: ThreadNr) -> Self;
+    /// The same for a later thread. All of its registers are new.
+    fn thread_begins(begins: Begins) -> Self;
+    /// The first stack pointer of a stack that ends there.
+    fn first_sp(end: UserVa) -> UserVa;
+    /// Planted mistake: only what a new thread can't do without is new.
+    #[cfg(carrick_planted)]
+    fn moves(&mut self, begins: Begins);
     /// The registers that aren't among these: the thread pointer, and how it computes.
-    fn begins_with(extra: &mut Self::Extra, start: Start);
+    fn begins_with(extra: &mut Self::Extra, block: UserVa);
     /// Below the program's stack pointer it writes what has happened and what was in all registers, as `carrick_nt_abi::exception` has it for
     /// this CPU. Then the program goes on at `exceptions`, with a stack pointer that says where that is. If it fails, the program is
     /// where it was.
@@ -84,15 +94,40 @@ impl NtRegs for Regs {
     fn gives(&mut self, more: [u64; 2]) {
         [self.rdx, self.r8] = more
     }
-    fn begins(start: Start) -> Regs {
+    fn begins(start: Start, number: ThreadNr) -> Regs {
         Regs {
             rcx: start.entry.get(),
+            rdx: number.id().into(),
             ..UserRegs::start(start.pc, start.sp)
         }
     }
-    fn begins_with(extra: &mut Extra, start: Start) {
+    fn thread_begins(begins: Begins) -> Regs {
+        let [rcx, rdx] = begins.words;
+        Regs {
+            rcx,
+            rdx,
+            r8: begins.number.id().into(),
+            r9: begins.block.get(),
+            r10: begins.lowest.get(),
+            ..UserRegs::start(begins.pc, begins.sp)
+        }
+    }
+    /// A function finds a return address, and above that 32 bytes that are its own to use ("x64 calling convention").
+    fn first_sp(end: UserVa) -> UserVa {
+        const AS_AFTER_A_CALL: u64 = 8 + 32;
+        UserVa::new(end.get().saturating_sub(AS_AFTER_A_CALL)).unwrap_or(end)
+    }
+    #[cfg(carrick_planted)]
+    fn moves(&mut self, begins: Begins) {
+        *self = Regs {
+            rbx: self.rbx,
+            r12: self.r12,
+            ..Self::thread_begins(begins)
+        }
+    }
+    fn begins_with(extra: &mut Extra, block: UserVa) {
         if !wrong!(GsIsForgotten) {
-            extra.gs_base = start.thread.get()
+            extra.gs_base = block.get()
         }
         extra.set_vectors_with(|all| {
             let like_linux = wrong!(TheProgramStartsLikeLinux);

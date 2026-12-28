@@ -3,6 +3,7 @@ use crate::{
     exception, handlers,
     nt::NtThread,
     regs::{Call, NtRegs},
+    threads, waits,
 };
 use carrick_arch::{Access, Arch, PAGE, UserVa};
 use carrick_kernel::{Cx, Kill, Stream, StreamEnd};
@@ -41,12 +42,18 @@ where
         Some(NtServiceId::NtWriteFile) => write_file(cx, me, call),
         Some(NtServiceId::GoesOn) => exception::goes_on(cx, call.first),
         Some(NtServiceId::NobodyTookIt) => Err(exception::nobody_took_it(cx, call.first)),
+        Some(NtServiceId::NtClose) => close(cx, me, call),
         Some(NtServiceId::AddsHandler) => handlers::add(cx, me, call),
         Some(NtServiceId::RemovesHandler) => handlers::remove(cx, me, call),
         Some(NtServiceId::NextHandler) => handlers::next(cx, me, call),
         Some(NtServiceId::SetsFilter) => handlers::set_filter(cx, me, call),
         Some(NtServiceId::TellsFilter) => handlers::tell_filter(cx, me),
-        Some(NtServiceId::NtClose) | None => Err(Early::Unwritten),
+        Some(NtServiceId::MakesThread) => threads::make(cx, me, call),
+        Some(NtServiceId::EndsThread) => Err(threads::end(cx, me, call)),
+        Some(NtServiceId::TellsThread) => threads::tell(cx, me, call),
+        Some(NtServiceId::WaitsForOne) => waits::wait_for_one(cx, me, call),
+        Some(NtServiceId::Sleeps) => waits::sleep(cx, call),
+        None => Err(Early::Unwritten),
     };
     let status = match done {
         Ok(()) => NtStatus::STATUS_SUCCESS,
@@ -84,6 +91,17 @@ fn terminate_process<S: Sys>(cx: &mut Cx<'_, S>, call: Call) -> Result<(), Early
     Err(Early::Dying)
 }
 
+/// `NtClose`. "Closing" this process itself, or this thread, "has no effect" (`GetCurrentProcess`, `GetCurrentThread`).
+fn close<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: Call) -> Result<(), Early> {
+    let [handle, ..] = call.first;
+    let handle = NtHandle::from_raw(handle);
+    if [NtHandle::CURRENT_PROCESS, NtHandle::CURRENT_THREAD].contains(&handle) {
+        return Ok(());
+    }
+    drop(me.process.takes_back(&mut cx.at, handle)?);
+    Ok(())
+}
+
 record! {
     /// What `NtWriteFile` finds on the stack, one behind the other. "The callee can ignore the upper bits" of one that is shorter.
     ///
@@ -111,7 +129,7 @@ const _: () = {
 const BEFORE_THE_FIFTH: u64 = 8 + 32;
 /// Page offset mask for page-aligning user addresses without arithmetic side effects.
 const PAGE_MASK: u64 = (PAGE as u64).wrapping_sub(1);
-/// How many pages `probe_readable` resolves before pausing so other threads get a turn and a
+/// How many pages `probe` resolves before pausing so other threads get a turn and a
 /// kill is noticed, matching `carrick-mem`'s 512-page (2 MiB) turn (`SLOTS`).
 const PROBE_PAGES_PER_TURN: usize = 512;
 
@@ -161,7 +179,7 @@ fn write_file<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: Call) -> Resul
         {
             return Err(NtStatus::STATUS_PIPE_CLOSING.into());
         }
-        probe_readable(cx, buffer, len)?;
+        probe(cx, buffer, len, Access::Read)?;
     }
     // Without an output, nobody wants it, and all of it has gone.
     if let Some(out) = &out {
@@ -191,7 +209,7 @@ fn write_status_block<S: Sys>(cx: &mut Cx<'_, S>, to: UserRange, len: usize) -> 
     sent(done, |from| to.put(&mut cx.at, &cx.me, from)).map_err(|why| not_copied(cx, why))
 }
 
-/// Probes every page of a non-empty user buffer for readability without copying any bytes, so a
+/// Looks at every page of a non-empty user buffer without copying any bytes, so a
 /// partially mapped buffer fails with `STATUS_ACCESS_VIOLATION` before the first byte goes out
 /// (`write_partial.json`).
 ///
@@ -199,9 +217,7 @@ fn write_status_block<S: Sys>(cx: &mut Cx<'_, S>, to: UserRange, len: usize) -> 
 /// [`PROBE_PAGES_PER_TURN`] pages (2 MiB) this pauses via [`Cx::breathe`] so a very long buffer
 /// cannot hold the machine up or ignore a kill.
 ///
-/// Concurrent changes between this look and the subsequent write: today an NT process has one
-/// thread, so nothing else can alter its mappings in between. Once multiple threads share an
-/// address space, another thread may unmap or revoke read access on a page after this probe and
+/// Concurrent changes between this look and the subsequent write: another thread may unmap or revoke read access on a page after this probe and
 /// before `send_all` copies it; `send_all` then faults and returns `STATUS_ACCESS_VIOLATION`
 /// without touching `IO_STATUS_BLOCK`, though bytes from earlier pages may already have reached
 /// the stream (and concurrent writes to mapped pages may be observed). That race is the
@@ -209,7 +225,12 @@ fn write_status_block<S: Sys>(cx: &mut Cx<'_, S>, to: UserRange, len: usize) -> 
 ///
 /// Bare: an address and a count of bytes, as the program has written them.
 #[inline(never)]
-fn probe_readable<S: Sys>(cx: &mut Cx<'_, S>, at: u64, len: usize) -> Result<(), Early> {
+pub(crate) fn probe<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    at: u64,
+    len: usize,
+    access: Access,
+) -> Result<(), Early> {
     let nowhere = NtStatus::STATUS_ACCESS_VIOLATION;
     let last_byte = at
         .checked_add(len.saturating_sub(1) as u64)
@@ -220,7 +241,7 @@ fn probe_readable<S: Sys>(cx: &mut Cx<'_, S>, at: u64, len: usize) -> Result<(),
     loop {
         let va = UserVa::new(page).ok_or(nowhere)?;
         cx.space
-            .resolve(&mut cx.at, &cx.me, va, Access::Read)
+            .resolve(&mut cx.at, &cx.me, va, access)
             .map_err(|why| not_touched(cx, why))?;
         if page == last_page || wrong!(BufferProbeStopsAtFirstPage) {
             return Ok(());
@@ -239,7 +260,11 @@ fn probe_readable<S: Sys>(cx: &mut Cx<'_, S>, at: u64, len: usize) -> Result<(),
 ///
 /// Bare: an address and a count of bytes, as the program has written them.
 #[inline(never)]
-fn probe_writable<S: Sys>(cx: &mut Cx<'_, S>, at: u64, len: usize) -> Result<UserRange, Early> {
+pub(crate) fn probe_writable<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    at: u64,
+    len: usize,
+) -> Result<UserRange, Early> {
     let nowhere = NtStatus::STATUS_ACCESS_VIOLATION;
     let span = range(at, len).ok_or(nowhere)?;
     let first = UserVa::new(at).ok_or(nowhere)?;
