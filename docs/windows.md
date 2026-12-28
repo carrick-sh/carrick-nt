@@ -19,7 +19,6 @@ A program sees something else here than on real Windows, and it's meant to be so
 
 ## Not asked yet
 We chose these, and real Windows may do something else.
-- `pop rcx` and `ret` at the end of a function count as its end. Microsoft's page names only pops of registers that a function has to give back, and compilers also give back room with `pop rcx`. The caller is the same either way. But a handler of that function would be asked if this were still its body.
 - An exception that a handler from a list raises, or the filter, is a new one. No frame hears that it's nested.
 - If one exception comes instead of another, its record leads to the first one of them.
 - A frame that answers 3 each time is asked again each time, until the search has taken all of its steps. Then the program ends with the exception's own code. Windows was asked about a frame that answers 3 once (`handler_rules-answers-3.json`).
