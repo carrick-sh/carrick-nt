@@ -203,7 +203,11 @@ where
     let stack = ItsMemory::stack_of(stack).ok_or(NtStatus::STATUS_INVALID_PARAMETER)?;
     let memory = ItsMemory::new(cx, stack)?;
     let made = comes(cx, me, (pc, [first, second]), memory);
-    let (handle, number) = made.inspect_err(|_| memory.goes(cx))?;
+    let (handle, number) = made.inspect_err(|_| {
+        if !wrong!(AFailedThreadKeepsItsStack) {
+            memory.goes(cx)
+        }
+    })?;
     cx.regs().gives([handle.as_u64(), number.id().into()]);
     Ok(())
 }
@@ -252,6 +256,10 @@ where
     });
     let ready = ready.map_err(none)?;
     #[cfg(carrick_planted)]
+    if words == [late::NO_MEMORY; 2] {
+        return Err(none(NoMemory).into());
+    }
+    #[cfg(carrick_planted)]
     let free = late::stays(cx, me, words);
     let its = &me.process.handles;
     let done = its.with(&mut cx.at, |all, at| {
@@ -275,8 +283,8 @@ where
     done
 }
 
-/// A maker that is ended when its thread has everything and isn't there yet. No program can make that happen, so in these builds one can ask
-/// for it.
+/// A maker that is ended when its thread has everything and isn't there yet, or that has no memory for the last bit of it. No program can make
+/// that happen, so in these builds one can ask for it.
 #[cfg(carrick_planted)]
 pub mod late {
     use super::*;
@@ -286,6 +294,9 @@ pub mod late {
 
     /// Bare: if a new thread's second word is this, its maker stays where it is until its process ends.
     pub const MAKER: u64 = 0x6d61_6b65_725f_6c61;
+
+    /// Bare: if both words are this, there's no memory left just before the thread would come.
+    pub const NO_MEMORY: u64 = 0x6e6f_5f6d_656d_6f72;
 
     /// It writes something to the address in the first word, so whoever ends the process can wait until the maker is here. Gives back the
     /// handle that is free.

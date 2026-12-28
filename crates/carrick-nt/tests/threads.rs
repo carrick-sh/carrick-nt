@@ -402,6 +402,58 @@ fn a_maker_is_ended_before_its_thread_comes() {
     })
 }
 
+/// The next thread gets the same place as one that has ended before, so nothing of the failed one is there.
+#[cfg(carrick_planted)]
+#[test]
+fn a_thread_without_memory_leaves_nothing() {
+    alone(|| {
+        const LATER: u64 = 1024;
+        let (what, all) = beside(&[], notes_how_it_began(), || {
+            vec![
+                make([BLOCKS, 0]),
+                wait(FIRST, FOR_EVER),
+                close(FIRST),
+                make([carrick_guest_nt::late::NO_MEMORY; 2]),
+                make([BLOCKS + LATER, 0]),
+                wait(FIRST, FOR_EVER),
+            ]
+        });
+        let machine = machine(1);
+        let found = found(&all, run(&machine, what));
+        expect(
+            &found,
+            &[
+                (OK, "it comes"),
+                (OK, "it ends"),
+                (OK, "nobody needs it"),
+                (NtStatus::STATUS_NO_MEMORY, "a thread without memory"),
+                (OK, "another one comes, with the same handle"),
+                (OK, "it ends"),
+            ],
+        );
+        let noted = &found.room[found.room.len() / 2..];
+        let block = |from: u64| word(&noted[from as usize + 9 * 8..]);
+        assert_ne!(block(0), 0);
+        assert_eq!(block(LATER), block(0), "its stack is still there");
+        nothing_is_left(machine);
+    })
+}
+
+code!(fails, "ud2");
+/// Nobody handles an exception of the second thread, so the program ends with its code. The first one waits for that thread then: there is one
+/// CPU, and it has nothing else to do.
+#[test]
+fn a_failing_thread_ends_the_one_that_waits_for_it() {
+    alone(|| {
+        let (what, _) = beside(&[], fails(), || vec![make([0, 0]), wait(FIRST, FOR_EVER)]);
+        let machine = machine(1);
+        let how = How::Faulted;
+        let code = NtStatus::STATUS_ILLEGAL_INSTRUCTION.as_u32();
+        assert_eq!(run(&machine, what).end, End { how, code });
+        nothing_is_left(machine);
+    })
+}
+
 #[test]
 fn what_cant_be_is_refused() {
     alone(|| {
