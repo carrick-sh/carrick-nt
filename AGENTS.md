@@ -19,7 +19,8 @@ batches, the tiers of checks, and `scripts/ask-linux.sh`.
 - **What Windows does is learned in two ways:** from public documentation, such as
   Microsoft Learn and published specifications, and by asking real Windows from
   outside.
-- **The lists of imports and exports in a program file may be read.** Its code may not.
+- **The lists of imports and exports in a program file of Microsoft's may be read.** Its
+  code may not.
 - **No file of Microsoft's** goes into this repository, into a machine or into a test.
 
 ## Carrick's rules, in short

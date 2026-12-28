@@ -25,7 +25,7 @@ shaped like Linux by accident.
    that Windows exists. If it lacks something, it gets it in neutral words, with a
    reason that holds without Windows.
 3. **Each personality can be built, tested and left out on its own.** A machine can
-   have Linux, Windows or both. Today `carrick-kernel-both` and two tests here still
+   have Linux, Windows or both. Today `carrick-kernel-both` and some tests here still
    name Linux. They belong to the outer repository that is planned for both.
    (Owner, 2026-12-27)
 4. **Our own libraries.** Windows programs talk to `ntdll`, `kernel32` and others, and
