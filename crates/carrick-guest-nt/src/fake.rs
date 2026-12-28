@@ -1,12 +1,16 @@
 //! Processes that never get as far as a program, on the fake CPU of the ladder. Each does one thing in the kernel, so a test decides the order.
 extern crate std;
+use crate::{
+    regs::{AskedRegs, Parts},
+    stops::{Starts, Stops},
+};
 use carrick_arch::PAGE;
 use carrick_kernel::{
     AllIdle, Ask, Cx, Exiting, Finding, LastOut, Launch, Personality, ProcessRole, Real, Roles,
     StallReport, ThreadRole, Trouble, run,
 };
 use carrick_ladder::{
-    fake_cpu::{FakeCpu, Host},
+    fake_cpu::{FakeCpu, FakeExtra, FakeRegs, Host},
     hosted::{Slow, boot_with, launch_as, stop},
 };
 use carrick_mem::{NoMemory, Pool, Pooled, Ref, as_dyn};
@@ -16,6 +20,23 @@ use carrick_wire::{End, PersonalityName, Setting, StartError, Ticks, WallTime};
 pub(crate) type S = Real<FakeCpu>;
 const NAME: PersonalityName = PersonalityName::of(b"fake");
 
+/// This CPU has few registers, so all of them are one part.
+impl AskedRegs for FakeRegs {
+    type Extra = FakeExtra;
+    fn has_vectors(_: Parts) -> bool {
+        true
+    }
+    fn parts_are(&mut self, _: Parts, from: &FakeRegs) {
+        *self = from.clone()
+    }
+    fn vectors_are(to: &mut FakeExtra, from: &FakeExtra) {
+        *to = *from
+    }
+}
+/// For a process that nobody stops.
+pub(crate) fn nobody_stops() -> Stops<S> {
+    Stops::new(Starts::AtOnce)
+}
 /// What all processes of one test share.
 pub(crate) trait Shared: Sized + Send + Sync + 'static {
     fn new(at: &mut At<'_, Top>) -> Result<Self, NoMemory>;

@@ -6,8 +6,8 @@ use carrick_conformance_nt::{
     comparator::{ExecutionObservation, ReceiptComparator},
     programs::{
         COMPLETION_PORT, ECHO_CMDLINE_ENV, EXCEPTIONS, FAULTS, HANDLER_EDGES, HANDLER_RULES,
-        HELLO_CONSOLE, Kept, RETURNS, SMALL_ANSWERS, START_STATE, THREAD_RULES, TIMER_RULES,
-        UNWINDING, WIDE_EXIT, WRITE_EDGES, root,
+        HELLO_CONSOLE, Kept, RETURNS, SMALL_ANSWERS, START_STATE, THREAD_RULES, THREAD_STOPS,
+        TIMER_RULES, UNWINDING, WIDE_EXIT, WRITE_EDGES, root,
     },
     receipt::OracleReceipt,
 };
@@ -19,7 +19,7 @@ fn recorded(name: &str) -> OracleReceipt {
     OracleReceipt::from_file(file.with_extension("json")).expect("what Windows did")
 }
 /// Lines that `docs/windows.md` names: what our kernel says, and what Windows recorded.
-const DIFFERENT_ON_PURPOSE: [[&str; 2]; 5] = [
+const DIFFERENT_ON_PURPOSE: [[&str; 2]; 4] = [
     // Windows' own libraries have left something there, before the thread's first step.
     [
         "  it begins with the last error 0x0\r\n",
@@ -39,11 +39,6 @@ const DIFFERENT_ON_PURPOSE: [[&str; 2]; 5] = [
     [
         "the data segments: ds 0x0 es 0x0 fs 0x0 gs 0x0\r\n",
         "the data segments: ds 0x2b es 0x2b fs 0x53 gs 0x2b\r\n",
-    ],
-    // The program says this only if it hears of the address that it chose. On Windows it's another one.
-    [
-        "    it's there, with 2 arguments: 0x8 0x100000000000000\r\n",
-        "",
     ],
 ];
 /// Only this very line changes. If ours says something else one day, the comparison fails.
@@ -257,4 +252,16 @@ fn small_questions_have_the_answers_of_windows() {
 #[test]
 fn a_completion_port_has_the_rules_of_windows() {
     as_recorded(&COMPLETION_PORT, How::Exited)
+}
+/// Suspending a thread, a look at a part of its registers, and a change of some. Its run with `wait` isn't here, because it only hopes that a
+/// thread is in its wait after 200 ms. `stops/tests.rs` in `carrick-guest-nt` makes sure of that.
+#[test]
+fn a_thread_is_stopped_and_moved_as_on_windows() {
+    as_recorded(&THREAD_STOPS, How::Exited)
+}
+/// Whoever changes a thread's registers doesn't touch the upper halves of its vector registers. This needs a CPU with AVX, as the recording
+/// did, and says so on another one.
+#[test]
+fn the_upper_halves_stay_as_on_windows() {
+    as_recorded_with(&THREAD_STOPS, "thread_stops-vectors", How::Exited)
 }

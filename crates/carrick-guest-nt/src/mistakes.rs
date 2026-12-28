@@ -108,4 +108,38 @@ carrick_wire::mistakes! {
     TimersHaveNoLimit => ["carrick-guest-nt timers::tests::as_many_timers_as_there_may_be" says "there is no limit"];
     /// A process and its first thread have the same number.
     AProcessIsItsFirstThread => ["carrick-nt a_program_asks_about_itself" says "the number of its thread"];
+    /// A thread comes suspended, and nobody tells it.
+    ANewThreadIsntTold => ["carrick-guest-nt stops::tests::a_thread_that_comes_stopped_hears_it" says "it would take its first step"];
+    /// A thread has ended, and its object keeps the kernel's one.
+    AnEndedThreadIsKept => ["carrick-guest-nt stops::tests::a_stopped_thread_takes_nothing" says "the machine is over, and a program isn't"];
+    /// A thread ends while somebody waits for its answer.
+    AnEndAnswersNobody => ["carrick-guest-nt stops::tests::an_end_is_an_answer" says "nobody told who had asked"];
+    /// A thread can be suspended without a limit.
+    NobodyCountsTo127 => ["carrick-guest-nt stops::tests::a_thread_is_stopped_127_times_at_most" says "there is no limit"];
+    /// A thread is suspended twice, and one resume lets it go.
+    OneResumeIsEnough => ["carrick-guest-nt stops::tests::a_stopped_thread_takes_nothing" says "it goes on, and is stopped once"];
+    /// A thread that stands still hears only that it may go on.
+    AStoppedThreadIsDeaf => ["carrick-guest-nt stops::tests::a_stopped_thread_answers_and_stays" says "a stopped thread doesn't answer"];
+    /// Whoever has asked frees the place for the next question, and not the one who answers.
+    TheAskerFreesThePlace => ["carrick-guest-nt stops::tests::a_stopped_asker_keeps_nobody_out" says "a stopped asker keeps the place"];
+    /// Whoever hears the alert stops, and doesn't ask how often it's suspended.
+    AnAlertIsAStop => ["carrick-guest-nt stops::tests::only_the_count_decides" says "an old alert stops it"];
+    /// A thread that stands still goes on once it has answered.
+    AnAnswerLetsItGo => ["carrick-guest-nt stops::tests::a_stopped_thread_answers_and_stays" says "it isn't stopped any more"];
+    /// A long write has been stopped, and begins again with its first byte.
+    AStoppedWriteBeginsAgain => ["carrick-nt a_stopped_write_goes_on_where_it_was" says "a byte came twice"];
+    /// Whoever sets where a thread goes on sets all of its general registers.
+    AChangeTakesEverything => ["carrick-nt a_thread_has_the_registers_that_others_choose" says "a register that nobody named"];
+    /// Whoever asks for some of a thread's registers gets all of them, over whatever else is in the record.
+    EveryPartIsMeant => ["carrick-nt only_what_was_asked_for_comes_back" says "a register that nobody named"];
+    /// `CONTEXT` has no room for the upper halves of the vector registers, and they go when somebody sets the others.
+    TheUpperHalvesGo => ["carrick-nt a_thread_has_the_registers_that_others_choose" says "the upper halves"];
+    /// A thread is asked for its registers, and sleeps on.
+    NobodyHearsAQuestion => ["carrick-nt a_stopped_write_goes_on_where_it_was" says "a thread was asked for its registers and sleeps on"];
+    /// A thread is let go, and stands still.
+    AResumeIsntHeard => ["carrick-nt a_thread_can_come_suspended" says "a thread stands still, and nobody has stopped it"];
+    /// The first thread of a program never hears that somebody stops it, because nobody has made it.
+    TheFirstThreadIsUnknown => ["carrick-nt the_first_thread_can_be_stopped" says "a call has failed"];
+    /// A thread is at an address that the CPU doesn't have, because somebody has chosen it.
+    AThreadIsAtNoAddress => ["carrick-nt a_thread_is_at_an_address_that_can_be" says "the upper bits are like the highest one below them"];
 }

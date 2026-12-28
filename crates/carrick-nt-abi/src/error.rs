@@ -26,6 +26,8 @@ impl Win32Error {
     pub const NOT_SUPPORTED: Self = Self(50);
     /// ERROR_INVALID_PARAMETER (87).
     pub const INVALID_PARAMETER: Self = Self(87);
+    /// ERROR_SIGNAL_REFUSED (156): what a thread says that is suspended too often.
+    pub const SIGNAL_REFUSED: Self = Self(156);
     /// ERROR_NO_DATA (232): "The pipe is being closed."
     pub const NO_DATA: Self = Self(232);
     /// WAIT_TIMEOUT (258).
@@ -49,8 +51,13 @@ impl Win32Error {
             }
             NtStatus::STATUS_NO_MEMORY => Self::NOT_ENOUGH_MEMORY,
             NtStatus::STATUS_INVALID_PARAMETER => Self::INVALID_PARAMETER,
-            NtStatus::STATUS_ACCESS_DENIED => Self::ACCESS_DENIED,
-            NtStatus::STATUS_ACCESS_VIOLATION => Self::NOACCESS,
+            NtStatus::STATUS_ACCESS_DENIED | NtStatus::STATUS_THREAD_IS_TERMINATING => {
+                Self::ACCESS_DENIED
+            }
+            NtStatus::STATUS_SUSPEND_COUNT_EXCEEDED => Self::SIGNAL_REFUSED,
+            NtStatus::STATUS_ACCESS_VIOLATION | NtStatus::STATUS_DATATYPE_MISALIGNMENT => {
+                Self::NOACCESS
+            }
             NtStatus::STATUS_INSUFFICIENT_RESOURCES => Self::NO_SYSTEM_RESOURCES,
             NtStatus::STATUS_PIPE_CLOSING => Self::NO_DATA,
             NtStatus::STATUS_NOT_IMPLEMENTED => Self::INVALID_FUNCTION,

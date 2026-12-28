@@ -67,7 +67,8 @@ record! {
         pub r15: u64,
         pub rip: u64,
     }
-    /// `XMM_SAVE_AREA32`: x87, and the lower half of each vector register. `FXSAVE` writes the same.
+    /// `XMM_SAVE_AREA32`: x87, and the lower half of each vector register. `FXSAVE` writes the same, and there [`Rest::unused`]
+    /// belongs to it.
     ///
     /// Bare: as the CPU has them.
     pub struct Float {
@@ -82,14 +83,16 @@ record! {
         pub mxcsr_mask: u32,
         pub st: [StReg; 8],
         pub xmm: [[u64; 2]; 16],
-        pub rest: [u64; 12],
     }
     /// The end of `CONTEXT`: room for vector registers that nobody fills any more, and what a debugger may ask for. All of it is zero.
     ///
     /// Bare: nothing of it means anything here.
     pub struct Rest {
+        pub unused: [u64; 12],
         pub vectors: [[u64; 2]; 26],
-        pub control: [u64; 6],
+        pub control: [u64; 2],
+        /// The last branches and exceptions, for a debugger.
+        pub last: [u64; 4],
     }
     /// `CONTEXT`: what a program had in its registers.
     pub struct Context {
@@ -147,8 +150,9 @@ record! {
 }
 const _: () = {
     laid_out(size_of::<ExceptionRecord>() == 152);
-    laid_out(size_of::<Registers>() == 256 && size_of::<Float>() == 512);
+    laid_out(size_of::<Registers>() == 256 && size_of::<Float>() == 416);
     laid_out(size_of::<Context>() == 1232);
+    laid_out(offset_of!(Context, rest) == 0x2a0 && offset_of!(Context, rest.last) == 0x4b0);
     laid_out(offset_of!(Dispatcher, scope) == 72 && size_of::<Dispatcher>() == 80);
     laid_out(offset_of!(Registers, parts) == 48 && offset_of!(Registers, eflags) == 68);
     laid_out(offset_of!(Registers, rax) == 120 && offset_of!(Registers, rip) == 248);

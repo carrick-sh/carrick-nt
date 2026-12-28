@@ -280,7 +280,6 @@ fn it_finds_what_was_in_its_registers() {
             mxcsr,
             st: [first, ..],
             xmm,
-            rest,
             ..
         } = context.float;
         assert_eq!((its.mxcsr, mxcsr), (MXCSR, MXCSR), "MXCSR");
@@ -295,8 +294,7 @@ fn it_finds_what_was_in_its_registers() {
                 "vector register {number}"
             );
         }
-        assert_eq!(rest, [0; 12]);
-        assert_eq!(bytes_of(&context.rest), [0; 464]);
+        assert_eq!(bytes_of(&context.rest), [0; 560]);
 
         let output = run(&machine, program(says_its_segments(), DATA, THREAD, &[]));
         let segments = u32::from(its.cs) << 16 | u32::from(its.ss);
@@ -511,7 +509,7 @@ fn registers_that_arent_there_are_refused() {
             (1 << 63, ROOM),
             (u64::MAX - 100, ROOM),
             // All registers but the last are there.
-            (end - 760, ROOM),
+            (end - 664, ROOM),
             (ROOM, NOWHERE),
             (ROOM, u64::MAX),
             (ROOM, end - 248),

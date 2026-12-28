@@ -26,6 +26,7 @@ mod objects;
 mod port;
 mod regs;
 mod shares;
+mod stops;
 mod threads;
 mod timers;
 mod waits;

@@ -16,7 +16,7 @@ A program sees something else here than on real Windows, and it's meant to be so
 - **A program can't change its debug registers.** For a handler they are always 0, and what it writes there is gone. Windows gives them back at the next exception (`handler_rules.json`, "debug registers, off"). Our kernel would have to keep them for each thread and share them with a debugger, and we have neither yet.
 - **After 256 exceptions, each one in place of the last, the program ends with `EXCEPTION_ACCESS_VIOLATION`.** This happens if a frame or the filter always says "go on" after an exception that is final. Windows ends with the same code (`handler_rules-final-frame-always.json`). The recording has only that code and the first exceptions. That each of them takes more of the stack there, until none is left, is what we conclude from it.
 - **What `ContextFlags` leaves out stays as it was when the exception came.** Windows says the same of `rbx`. The registers that a function needn't keep, such as `rax`, may have something else there.
-- **`CONTEXT` has 0 for `ds`, `es`, `fs` and `gs`.** Windows has `0x2b`, `0x2b`, `0x53` and `0x2b` (`handler_edges.json`). In a program of 64 bits these numbers say nothing, and our kernel has 0 in the CPU for every program. If a program loads one of them itself, the context has that one.
+- **`CONTEXT` has 0 for `ds`, `es`, `fs` and `gs`,** for a handler and with `GetThreadContext`. Windows has `0x2b`, `0x2b`, `0x53` and `0x2b` (`handler_edges.json`). In a program of 64 bits these numbers say nothing, and our kernel has 0 in the CPU for every program. If a program loads one of them itself, the context has that one.
 
 ## Threads
 - **All of a stack is there from the first step.** Each of its pages comes with the first touch, so it costs no more memory than on Windows. A program's file also says how much of the stack Windows should have ready (`SizeOfStackCommit`), and that has no effect here.
@@ -24,7 +24,8 @@ A program sees something else here than on real Windows, and it's meant to be so
 - **The first thread's stack and block stay until the process ends**, even if that thread has gone before.
 - **A program ends as soon as its last thread has.** Windows takes up to two and a half minutes for that (`returns.json`), and maybe waits for threads of its own. The program's exit code is 0 for both of us, whatever the last thread ended with (`thread_rules-alone.json`, `thread_rules-last.json`). Microsoft's page says that it's that thread's code.
 - **A new thread's last error is 0.** On Windows it's 50, which something in Windows' own libraries must have left there (`thread_rules.json`).
-- **`CreateThread` can't make a thread that waits to be started** (`CREATE_SUSPENDED`), and says that nobody has written it. Stopping a thread comes later, as a piece of its own.
+- **Nobody can set a debug register of another thread** to anything but 0. `SetThreadContext` says then that nobody has written it. The reason is the same as for a handler, above.
+- **Whoever asks for a thread's registers waits until it has a CPU, also if it's suspended.** Only the thread itself touches them. If it's in a call that takes long, such as the look at a large buffer before a write, the answer comes after that. With more busy threads than CPUs, that takes as long as the turns of the others: some 10 to 40 ms for each time a Go program stops a goroutine. The kernel under us can't let one go first yet.
 - **Only threads, events and timers can be waited for.** A wait for an input or an output is refused. Windows lets a program wait for a console's input and for a process, and ours can't do either yet.
 - **If an object is set at the very moment at which a wait's time is over, the time may win.** The object stays set, and the next wait finds it. Nobody can make that moment happen on real Windows, so no recording says what it does.
 - **An event can't have a name.** Another program could find it by that, and here no program can find another one's objects yet.
@@ -74,6 +75,8 @@ We chose these, and real Windows may do something else.
 - A wait goes on if another thread closes the handle that it began with, and ends as if the handle were still there. Microsoft's page calls it undefined.
 - A thread takes a handler out of a list while another thread has an exception. If that one has just got the handler from the list, it still asks it once. The program can't give back the handler's memory at once.
 - A frame that answers 3 each time is asked again each time, until the search has taken all of its steps. Then the program ends with the exception's own code. The same holds for a frame that the program leaves. Windows was asked about frames that answer 3 once (`handler_rules-answers-3.json`, `handler_edges-left-3.json`).
+- `GetThreadContext` gives back only those of the flags in `ContextFlags` that we know: the five parts, and that it's for this CPU.
+- `SetThreadContext` refuses a record at an address that can't be divided by 16. Windows was asked only about `GetThreadContext` (`thread_stops.json`).
 - The name of a library or of a function has to end in the section where it begins. If it goes on in the next one, we refuse the file.
 - A handler can't change where the program lands, nor with which registers. The program has to say so when it takes the exception.
 - If nobody takes an exception, each frame hears that the program leaves it, and then the program ends. Windows does so if the filter says "ask the next one" (`handler_edges-nowhere.json`). We do the same if it says anything else but "go on", and without a filter. If a frame then answers what no page describes, the others hear nothing.
@@ -86,12 +89,6 @@ We chose these, and real Windows may do something else.
 
 ## Windows has answered, and we differ for now
 None of these is meant to stay. Each is recorded, but for one.
-
-**Exceptions** (`handler_edges.exe`, and the word behind it)
-
-| What happens | Windows | We |
-|---|---|---|
-| A program goes on at an address that no address can have (`nowhere`) | It hears of a bad address, and `Rip` isn't the one that it chose. The recording doesn't say what it is | `Rip` is the one that it chose |
 
 **Program files** (`image_rules.exe`)
 

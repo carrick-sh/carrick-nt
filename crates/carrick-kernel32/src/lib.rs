@@ -71,7 +71,12 @@ extern "system" {
         argument: GuestVa,
         stack: u64,
         to: *mut [u64; 2],
+        waits: u32,
     ) -> NtStatus;
+    fn carrick_stop_thread(thread: NtHandle, to: *mut u32) -> NtStatus;
+    fn carrick_let_thread_go(thread: NtHandle, to: *mut u32) -> NtStatus;
+    fn carrick_tell_registers(thread: NtHandle, context: GuestVa) -> NtStatus;
+    fn carrick_set_registers(thread: NtHandle, context: GuestVa) -> NtStatus;
     fn carrick_exit_thread(code: u32) -> !;
     fn carrick_tell_thread(thread: NtHandle, to: *mut [u32; 2]) -> NtStatus;
 }
@@ -542,11 +547,6 @@ pub unsafe extern "system" fn CreateThread(
     flags: u32,
     id: *mut u32,
 ) -> NtHandle {
-    if flags & WAITS_TO_BE_STARTED != 0 {
-        // Nobody can resume a thread yet.
-        says(NtStatus::STATUS_NOT_IMPLEMENTED);
-        return NtHandle::NULL;
-    }
     let peb = (*thread()).process_environment_block.as_u64() as *const Peb;
     let ours = (*peb).process_parameters.as_u64() as *const RtlUserProcessParameters;
     let Some(stack) = stack_len(stack, (*ours).ours.stack_len, flags) else {
@@ -554,7 +554,8 @@ pub unsafe extern "system" fn CreateThread(
         return NtHandle::NULL;
     };
     let mut new = [0; 2];
-    if says(carrick_make_thread(runs, argument, stack, &mut new)) == 0 {
+    let waits = flags & WAITS_TO_BE_STARTED;
+    if says(carrick_make_thread(runs, argument, stack, &mut new, waits)) == 0 {
         return NtHandle::NULL;
     }
     let [handle, number] = new;
@@ -588,6 +589,59 @@ pub unsafe extern "system" fn GetExitCodeThread(thread: NtHandle, code: *mut u32
         code.write(its[0])
     }
     done
+}
+/// A thread stops before its next instruction. The answer is how often it was suspended before, or -1 and an error.
+///
+/// Citations:
+/// - Microsoft Learn: SuspendThread function
+///
+/// # Safety
+/// What the thread holds, such as a lock, it holds until somebody resumes it.
+#[no_mangle]
+pub unsafe extern "system" fn SuspendThread(thread: NtHandle) -> u32 {
+    let mut before = 0;
+    how_often(carrick_stop_thread(thread, &mut before), before)
+}
+/// One of those is taken back. The answer is the same.
+///
+/// Citations:
+/// - Microsoft Learn: ResumeThread function
+///
+/// # Safety
+/// The thread goes on where it was, or where somebody has put it.
+#[no_mangle]
+pub unsafe extern "system" fn ResumeThread(thread: NtHandle) -> u32 {
+    let mut before = 0;
+    how_often(carrick_let_thread_go(thread, &mut before), before)
+}
+unsafe fn how_often(status: NtStatus, before: u32) -> u32 {
+    if says(status) == 0 {
+        u32::MAX
+    } else {
+        before
+    }
+}
+/// What a thread has in the registers that `context` asks for. The rest of it stays as it is.
+///
+/// Citations:
+/// - Microsoft Learn: GetThreadContext function
+///
+/// # Safety
+/// The kernel looks at `context` itself.
+#[no_mangle]
+pub unsafe extern "system" fn GetThreadContext(thread: NtHandle, context: GuestVa) -> i32 {
+    says(carrick_tell_registers(thread, context))
+}
+/// A thread has these from now on, as far as `context` names them.
+///
+/// Citations:
+/// - Microsoft Learn: SetThreadContext function
+///
+/// # Safety
+/// The thread goes on with whatever is there.
+#[no_mangle]
+pub unsafe extern "system" fn SetThreadContext(thread: NtHandle, context: GuestVa) -> i32 {
+    says(carrick_set_registers(thread, context))
 }
 /// Citations:
 /// - Microsoft Learn: GetCurrentThread function

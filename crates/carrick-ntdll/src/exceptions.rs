@@ -599,9 +599,10 @@ fn fill(context: &mut Context) {
         debug: [0; 6],
         ..context.registers
     };
-    context.float.rest = [0; 12];
+    context.rest.unused = [0; 12];
     context.rest.vectors = [[0; 2]; 26];
-    context.rest.control = [0; 6];
+    context.rest.control = [0; 2];
+    context.rest.last = [0; 4];
 }
 
 /// The first pass. The program goes on, or it ends.

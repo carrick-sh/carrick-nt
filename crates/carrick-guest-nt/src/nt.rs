@@ -7,6 +7,7 @@ use crate::{
     port::{self, Port},
     regs::NtRegs,
     shares::Share,
+    stops::{Question, Starts, Stops},
     threads::{ItsMemory, Numbers, ThreadNr},
     timers::{There, Timer},
     waits::Waitable,
@@ -17,7 +18,7 @@ use carrick_mem::{NoMemory, Pool, Pooled, Ref, Sys, as_dyn};
 use carrick_nt_abi::{NtHandle, NtStatus};
 use carrick_nt_payload::Image;
 use carrick_sync::{Alerts, At, Drain, Locked, ObjectL, SignalsL, Top};
-use carrick_wire::{End, PersonalityName, StartError, check, wrong};
+use carrick_wire::{End, PersonalityName, StartError, check, must, wrong};
 use core::fmt::Write;
 
 /// Its name in a kernel file and in a launch.
@@ -25,11 +26,13 @@ pub const NT: PersonalityName = PersonalityName::of(b"nt");
 
 /// For one kernel.
 pub struct Nt<S: Sys> {
+    /// [`Personality::audit`] looks whether each has heard what it was asked.
     pub(crate) threads: Pool<NtThread<S>>,
     processes: Pool<NtProcess<S>>,
     pub(crate) waitables: Pool<Waitable<S>>,
     pub(crate) ports: Pool<Port<S>>,
     pub(crate) shares: Pool<Share<S>>,
+    pub(crate) questions: Pool<Question<S>>,
     pub(crate) numbers: Locked<Numbers<S>, ObjectL, S>,
     /// Each that runs is in a CPU's clock, and [`Personality::audit`] shows it there.
     pub(crate) timers: Pool<Timer<S>>,
@@ -38,11 +41,12 @@ pub struct Nt<S: Sys> {
 impl<S: Sys> Nt<S> {
     pub fn new(at: &mut At<'_, Top>) -> Result<Self, NoMemory> {
         Ok(Nt {
-            threads: Pool::new::<S>(),
+            threads: Pool::listed::<S, _>(at)?,
             processes: Pool::new::<S>(),
             waitables: Pool::new::<S>(),
             ports: Pool::new::<S>(),
             shares: Pool::new::<S>(),
+            questions: Pool::new::<S>(),
             numbers: Locked::new(Numbers::none()),
             timers: Pool::listed::<S, _>(at)?,
             timers_there: Locked::new(There::NONE),
@@ -77,7 +81,7 @@ where
             exceptions: image.start().exceptions,
         };
         let process = Ref::new(at, &self.processes, process)?;
-        let (object, number) = self.new_thread(at)?;
+        let (object, number) = self.new_thread(at, Starts::AtOnce)?;
         let thread = NtThread {
             process: process.clone(),
             object,
@@ -93,6 +97,9 @@ where
         })
     }
     fn audit(&self, idle: &mut AllIdle<'_, S>) -> Result<(), Finding> {
+        idle.each(&self.threads, |thread, idle| {
+            thread.stops().has_heard(&mut idle.at())
+        })?;
         self.shows(idle)
     }
 }
@@ -125,6 +132,10 @@ pub(crate) struct NtThread<S: Sys> {
     pub(crate) maker: Option<Ref<Waitable<S>>>,
 }
 impl<S: Sys> NtThread<S> {
+    /// How others stop it, and ask it.
+    pub(crate) fn stops(&self) -> &Stops<S> {
+        must(self.object.stops().ok(), "a thread's object is a thread's")
+    }
     /// Something that it can wait for. It knows itself as the handle -2.
     pub(crate) fn waitable(
         &self,
@@ -149,6 +160,13 @@ impl<S: Sys> ThreadRole<S> for NtThread<S>
 where
     <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
 {
+    /// Later threads are known as soon as they are there.
+    fn begins(&self, cx: &mut Cx<'_, S>) {
+        let thread = cx.thread();
+        if !wrong!(TheFirstThreadIsUnknown) {
+            self.stops().runs(&mut cx.at, thread)
+        }
+    }
     fn load(&self, cx: &mut Cx<'_, S>, what: &Launch<S>) -> Result<(), StartError> {
         load::load(cx, what, self.number)
     }
@@ -159,11 +177,14 @@ where
     fn trouble(&self, cx: &mut Cx<'_, S>, t: Trouble) {
         exception::tell(cx, t, self.process.exceptions)
     }
-    /// Nobody posts one.
-    fn attention(&self, _: &mut Cx<'_, S>, _: Alerts) {}
+    /// Somebody stops it, or asks it something. If it's killed meanwhile, the kernel finds that out by itself.
+    fn attention(&self, cx: &mut Cx<'_, S>, _: Alerts) {
+        let (Ok(()) | Err(_)) = self.stops().looks(cx);
+    }
     /// **Only here does anybody hear that a thread has ended.** It has already said so in its process. So if whoever hears it ends too, that one
     /// is the later one, and its code is the process's.
     fn ending(&self, exiting: &mut Exiting<'_, S>) {
+        self.stops().has_ended(&mut exiting.at());
         self.object.has_ended(&mut exiting.at())
     }
 }

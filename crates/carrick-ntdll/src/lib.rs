@@ -163,6 +163,10 @@ services! {
     carrick_stop_timer(_timer: NtHandle) = StopsTimer;
     /// `PostQueuedCompletionStatus`.
     carrick_put_packet(_port: NtHandle, _bytes: u32, _key: u64, _overlapped: GuestVa) = PutsPacket;
+    /// `GetThreadContext`: a `CONTEXT`, whose flags say which parts of it are filled in.
+    carrick_tell_registers(_thread: NtHandle, _context: GuestVa) = TellsRegisters;
+    /// `SetThreadContext`: the same, and the thread has them from now on.
+    carrick_set_registers(_thread: NtHandle, _context: GuestVa) = SetsRegisters;
     /// `Sleep`.
     carrick_sleep(_milliseconds: u32) = Sleeps;
 }

@@ -3,6 +3,7 @@ extern crate std;
 use crate::{
     fake::{Processes, S, Shared},
     nt::Nt,
+    stops::Starts,
     waits::{After, Is, Waitable},
 };
 use carrick_kernel::Cx;
@@ -40,7 +41,10 @@ impl Shared for Numbered {
                 // Now there is memory for one number, and none for its thread.
                 drop(share);
                 for _ in 0..TIMES {
-                    assert!(nt.new_thread(&mut cx.at).is_err(), "there was memory")
+                    assert!(
+                        nt.new_thread(&mut cx.at, Starts::AtOnce).is_err(),
+                        "there was memory"
+                    )
                 }
                 drop((frames, others));
                 let (after, _share) = nt.new_number(&mut cx.at)?;

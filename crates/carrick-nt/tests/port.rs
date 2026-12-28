@@ -28,15 +28,6 @@ const ENTRIES: u64 = BLOCKS + 0x100;
 /// So long is each.
 const ENTRY: u64 = 32;
 
-fn asks<const N: usize>(service: NtServiceId, of: [u64; N]) -> Asks {
-    let mut first = [0; 4];
-    first[..N].copy_from_slice(&of);
-    Asks {
-        number: service.as_u32().into(),
-        first,
-        ..Asks::default()
-    }
-}
 fn close(handle: u64) -> Asks {
     asks(NtServiceId::NtClose, [handle])
 }

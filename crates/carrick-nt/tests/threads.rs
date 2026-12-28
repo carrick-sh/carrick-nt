@@ -4,7 +4,7 @@
 mod common;
 #[macro_use]
 mod ours;
-use carrick::{End, How, LaunchSpec};
+use carrick::{End, How};
 use carrick_nt::Program;
 use carrick_nt_abi::{NtServiceId, NtStatus};
 use carrick_wire::bytes_of;
@@ -18,27 +18,7 @@ const FOR_EVER: u64 = u32::MAX as u64;
 const MYSELF: u64 = u64::MAX - 1;
 /// The first handle that a program gets here. It has three from the beginning.
 const FIRST: u64 = 16;
-const STEP: u64 = 64 << 10;
 
-fn asks<const N: usize>(service: NtServiceId, of: [u64; N]) -> Asks {
-    let mut first = [0; 4];
-    first[..N].copy_from_slice(&of);
-    Asks {
-        number: service.as_u32().into(),
-        first,
-        ..Asks::default()
-    }
-}
-/// It runs what lies behind the program that makes the calls.
-fn make(words: [u64; 2]) -> Asks {
-    make_at(BEHIND.with(std::cell::Cell::get), words, STEP)
-}
-fn make_at(pc: u64, [first, second]: [u64; 2], stack: u64) -> Asks {
-    asks(NtServiceId::MakesThread, [pc, first, second, stack])
-}
-thread_local! {
-    static BEHIND: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
-}
 /// The upper half of a time means nothing.
 fn wait(object: u64, milliseconds: u64) -> Asks {
     let time = 0xdead_beef_0000_0000 | milliseconds;
@@ -57,29 +37,6 @@ fn sleep(milliseconds: u64) -> Asks {
 fn write_a_word(at: u64) -> Asks {
     Asks::write(8, DATA, 1, at - 8)
 }
-/// A program that makes these calls, after `before`. Behind its code is that of a thread, which [`make`] starts.
-fn beside(
-    before: &[u8],
-    thread: &[u8],
-    all: impl FnOnce() -> Vec<Asks>,
-) -> (LaunchSpec, Vec<Asks>) {
-    let mut code = [before, makes_calls()].concat();
-    let behind = code.len().next_multiple_of(16);
-    code.resize(behind, 0x90);
-    code.extend(thread);
-    BEHIND.set(CODE + behind as u64);
-    let all = all();
-    (program(&code, DATA, THREAD, &the_calls(&all)), all)
-}
-/// Each status, with words that say what is wrong if it's another one.
-fn expect(found: &Found, expected: &[(NtStatus, &str)]) {
-    assert_eq!(found.answers.len(), expected.len());
-    for (nth, (status, or)) in expected.iter().enumerate() {
-        let answer = u32::try_from(found.answers[nth]).expect("a status");
-        assert_eq!(NtStatus::from_raw(answer), *status, "{or} (call {nth})");
-    }
-}
-
 // It waits until there is something at the address that it got, and ends with the other word.
 code!(
     waits_for_a_word,
@@ -240,7 +197,7 @@ fn a_thread_begins_with_its_own_registers() {
         const MINE: u64 = 0x1234_5678_9abc_def0;
         let stack = 3 * STEP;
         let (what, all) = beside(computes_in_its_own_way(), notes_how_it_began(), || {
-            let behind = BEHIND.with(std::cell::Cell::get);
+            let behind = behind();
             vec![
                 make_at(behind, [BLOCKS, MINE], stack),
                 wait(FIRST, FOR_EVER),
