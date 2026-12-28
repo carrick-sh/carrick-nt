@@ -68,6 +68,7 @@ A program sees something else here than on real Windows, and it's meant to be so
 A program's file can say that each thread has some data of its own, and name functions that hear of a thread's beginning and end.
 - **The other threads still run when these functions hear that the program ends.** `ExitProcess` on Windows ends them first, says Microsoft's page. Our kernel has no call for that yet. If a second thread calls `ExitProcess` meanwhile, it waits until the program has ended, and the first one's code counts.
 - **The data lies above the thread's stack.** The stack is as long as the program wants it, and `GetCurrentThreadStackLimits` doesn't count the data. `VirtualQuery` shows both as one region.
+- **The bytes behind the data's first ones are always 0**, as many as the file asks for (`SizeOfZeroFill`). On Windows no program may rely on that: a new thread found zeros there in 15 runs and not in 5 of 20.
 
 ## Small things that a program asks
 - **`null` has no console.** `GetConsoleMode` says yes for it on Windows, and gives a mode (`small_answers.json`). That may be the console of whoever started the program. Here it's no handle.
