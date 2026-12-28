@@ -15,7 +15,8 @@ use std::{error::Error, fmt};
 /// Our own. `cargo xtask programs` makes them from their sources.
 const NTDLL: &[u8] = include_bytes!("../../../programs/ntdll.dll");
 const KERNEL32: &[u8] = include_bytes!("../../../programs/kernel32.dll");
-/// Where a thread begins, in our `ntdll`. It calls the program's entry point, and ends the process with 0 if that returns.
+/// Where a program's first thread begins, in our `ntdll`. It calls the entry point, and ends itself if that returns. The process ends with its
+/// last thread.
 const BEGINS: &str = "carrick_process_start";
 
 /// Where a thread goes on after an instruction of its program has failed.
