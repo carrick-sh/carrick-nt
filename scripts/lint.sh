@@ -20,11 +20,12 @@ kernel=x86_64-unknown-none
 windows=x86_64-pc-windows-msvc
 
 cargo fmt --all --check
-# The host sees nothing of our two libraries: all of them is for Windows.
+# The host sees nothing of our libraries: all of them is for Windows.
 cargo clippy --locked --workspace --all-targets --target $host -- $tests
 RUSTFLAGS="--cfg carrick_planted" CARGO_TARGET_DIR=target/planted \
     cargo clippy --locked --workspace --all-targets --target $host -- $tests
-cargo clippy --locked --no-deps --target $windows --profile library -p carrick-ntdll -p carrick-kernel32 -- $all
+cargo clippy --locked --no-deps --target $windows --profile library -p carrick-ntdll -p carrick-kernel32 \
+    -p carrick-bcryptprimitives -- $all
 cargo clippy --locked --no-deps --target $host -p carrick-nt --lib -- $all $library
 cargo clippy --locked --no-deps --target $kernel -p carrick-nt-payload -p carrick-guest-nt \
     -p carrick-nt-user -- \

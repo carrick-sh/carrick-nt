@@ -229,6 +229,13 @@ unsafe extern "system" fn carrick_tell_machine(to: *mut [u64; 2]) {
     // SAFETY: our `kernel32` has it on its stack.
     unsafe { to.write(both) }
 }
+/// 16 random bytes that nobody else gets.
+#[no_mangle]
+unsafe extern "system" fn carrick_give_random(to: *mut [u64; 2]) {
+    let (_, both) = asks(NtServiceId::GivesRandom, [0; 4]);
+    // SAFETY: our `bcryptprimitives` has it on its stack.
+    unsafe { to.write(both) }
+}
 /// `GetFileType`: what this handle is for.
 #[no_mangle]
 unsafe extern "system" fn carrick_tell_handle(handle: NtHandle, to: *mut u32) -> NtStatus {

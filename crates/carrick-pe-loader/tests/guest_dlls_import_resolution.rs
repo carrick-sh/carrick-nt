@@ -65,6 +65,7 @@ fn test_guest_dlls_architecture_and_exports() {
             "carrick_exit_thread",
             "carrick_free",
             "carrick_function_entry",
+            "carrick_give_random",
             "carrick_let_thread_go",
             "carrick_make_event",
             "carrick_make_port",
@@ -131,6 +132,7 @@ fn test_guest_dlls_architecture_and_exports() {
             "DuplicateHandle",
             "ExitProcess",
             "ExitThread",
+            "FreeLibrary",
             "GetCommandLineW",
             "GetConsoleMode",
             "GetCurrentProcess",
@@ -143,13 +145,20 @@ fn test_guest_dlls_architecture_and_exports() {
             "GetExitCodeThread",
             "GetFileType",
             "GetLastError",
+            "GetModuleFileNameW",
+            "GetModuleHandleW",
+            "GetProcAddress",
             "GetProcessAffinityMask",
             "GetQueuedCompletionStatus",
             "GetQueuedCompletionStatusEx",
             "GetStdHandle",
+            "GetSystemDirectoryA",
+            "GetSystemDirectoryW",
             "GetSystemInfo",
             "GetSystemTimeAsFileTime",
             "GetThreadContext",
+            "LoadLibraryExW",
+            "LoadLibraryW",
             "PostQueuedCompletionStatus",
             "QueryPerformanceCounter",
             "QueryPerformanceFrequency",
@@ -186,6 +195,13 @@ fn test_guest_dlls_architecture_and_exports() {
             "WriteFile"
         ]
     );
+
+    // The third one has one function.
+    let random_bytes = kept("bcryptprimitives.dll");
+    let random_headers = PeHeaders::parse(&random_bytes).expect("a library");
+    let random = parse_export_directory(&random_headers, &random_bytes);
+    let random = random.expect("a list").expect("it offers something");
+    assert_eq!(names(&random), ["ProcessPrng"]);
 
     // 3. Verify kernel32 import graph: must contain ONLY ntdll.dll
     let mut provider = PeExportProvider::new();

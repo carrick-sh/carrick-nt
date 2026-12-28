@@ -81,6 +81,10 @@ where
         Some(NtServiceId::FreesMemory) => memory::free(cx, me, call),
         Some(NtServiceId::ProtectsMemory) => memory::protect(cx, me, call),
         Some(NtServiceId::TellsMemory) => memory::tell(cx, me, call),
+        Some(NtServiceId::GivesRandom) => {
+            about::gives_random(cx);
+            Ok(())
+        }
         Some(NtServiceId::MakesPort) => port::make(cx, me),
         Some(NtServiceId::PutsPacket) => port::put(cx, me, call),
         Some(NtServiceId::TakesPackets) => port::take(cx, me, call),

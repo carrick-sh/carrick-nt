@@ -14,7 +14,7 @@ use crate::{
 };
 use carrick_nt_abi::{
     exception::{Context, Dispatcher, ExceptionRecord, Pointers, Told, UpperHalves},
-    LoadedImage, NtServiceId, NtStatus,
+    LoadedImage, NtServiceId, NtStatus, OurParameters,
 };
 use carrick_nt_user::{
     be_exact, dispatch, land, leave_all, only_what_counts, Another, Asked, CodeVa, End, Exception,
@@ -70,7 +70,7 @@ extern "system" fn carrick_set_filter(filter: u64) -> u64 {
 
 /// Where the program's images are, and the stack of this thread.
 struct Known {
-    modules: [Option<Module<'static>>; 3],
+    modules: [Option<Module<'static>>; OurParameters::IMAGES],
     stack: StackRange,
 }
 impl Known {
@@ -87,16 +87,16 @@ impl Known {
     }
     /// A file without the list has no frames with handlers, so it's left out.
     fn with_modules<T>(&self, does: impl FnOnce(&[Module<'static>], StackRange) -> T) -> T {
-        match self.modules {
-            [Some(a), Some(b), Some(c)] => does(&[a, b, c], self.stack),
-            [Some(a), Some(b), None] | [Some(a), None, Some(b)] | [None, Some(a), Some(b)] => {
-                does(&[a, b], self.stack)
-            }
-            [Some(a), None, None] | [None, Some(a), None] | [None, None, Some(a)] => {
-                does(&[a], self.stack)
-            }
-            [None, None, None] => does(&[], self.stack),
+        let mut there = self.modules.iter().flatten().copied();
+        let Some(first) = there.next() else {
+            return does(&[], self.stack);
+        };
+        let (mut all, mut count) = ([first; OurParameters::IMAGES], 1);
+        for (to, its) in all.iter_mut().skip(1).zip(there) {
+            *to = its;
+            count += 1;
         }
+        does(all.get(..count).unwrap_or_default(), self.stack)
     }
 }
 fn module(its: LoadedImage) -> Option<Module<'static>> {

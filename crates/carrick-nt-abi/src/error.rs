@@ -32,6 +32,14 @@ impl Win32Error {
     pub const SIGNAL_REFUSED: Self = Self(156);
     /// ERROR_NO_DATA (232): "The pipe is being closed."
     pub const NO_DATA: Self = Self(232);
+    /// ERROR_INSUFFICIENT_BUFFER (122): a program gets the beginning of a text.
+    pub const INSUFFICIENT_BUFFER: Self = Self(122);
+    /// ERROR_MOD_NOT_FOUND (126): "The specified module could not be found."
+    pub const MOD_NOT_FOUND: Self = Self(126);
+    /// ERROR_PROC_NOT_FOUND (127): "The specified procedure could not be found."
+    pub const PROC_NOT_FOUND: Self = Self(127);
+    /// ERROR_INVALID_ORDINAL (182): a function by a number that none has.
+    pub const INVALID_ORDINAL: Self = Self(182);
     /// WAIT_TIMEOUT (258).
     pub const WAIT_TIMEOUT: Self = Self(258);
     /// ERROR_INVALID_ADDRESS (487): "Attempt to access invalid address."

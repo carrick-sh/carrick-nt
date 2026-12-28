@@ -10,26 +10,8 @@ use crate::plan::VirtualAddress;
 use alloc::collections::BTreeMap;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
-use carrick_nt_abi::{Image, NoText, Rva};
-use carrick_wire::{laid_out, record, wrong, Cursor};
-
-record! {
-    /// On-disk `IMAGE_EXPORT_DIRECTORY` (40 bytes).
-    struct RawExportDirectory {
-        characteristics: u32,
-        time_date_stamp: u32,
-        major_version: u16,
-        minor_version: u16,
-        name_rva: Rva,
-        ordinal_base: u32,
-        num_functions: u32,
-        num_names: u32,
-        address_table_rva: Rva,
-        name_pointer_rva: Rva,
-        ordinal_table_rva: Rva,
-    }
-}
-const _: () = laid_out(size_of::<RawExportDirectory>() == 40);
+use carrick_nt_abi::{exports::ExportDirectory, Image, NoText, Rva};
+use carrick_wire::{wrong, Cursor};
 
 /// Target of an export table entry: either a direct function RVA or a forwarder string.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -122,16 +104,16 @@ pub fn parse_export_directory(
         size: dir_size,
     })?;
     // IMAGE_EXPORT_DIRECTORY is 40 bytes (0x28)
-    let raw_export: RawExportDirectory = its
+    let raw_export: ExportDirectory = its
         .take()
         .ok_or(ExportError::HeaderOutOfBounds { rva: dir_rva })?;
-    let name_rva = raw_export.name_rva;
+    let name_rva = raw_export.name;
     let ordinal_base = raw_export.ordinal_base;
     let num_functions = raw_export.num_functions;
     let num_names = raw_export.num_names;
-    let address_table_rva = raw_export.address_table_rva;
-    let name_pointer_rva = raw_export.name_pointer_rva;
-    let ordinal_table_rva = raw_export.ordinal_table_rva;
+    let address_table_rva = raw_export.functions;
+    let name_pointer_rva = raw_export.names;
+    let ordinal_table_rva = raw_export.ordinals;
 
     let mut names = Names {
         image,
