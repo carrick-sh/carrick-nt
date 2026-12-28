@@ -123,11 +123,10 @@ pub enum NtServiceId {
     /// this at once, only one of them comes back. It gives back whether it's the first one, and which code counts.
     EndsOthers = 47,
     /// Our own: makes a mutex. Whether its maker has it from the beginning, the address of its name, how many units the name has, or 0 if it has
-    /// none, and whether the name is for all sessions. It gives back a handle, and whether something had this name already. (48 and 49 are for a
-    /// thread that sleeps on an address.)
-    MakesMutex = 50,
+    /// none, and whether the name is for all sessions. It gives back a handle, and whether something had this name already.
+    MakesMutex = 48,
     /// Our own: lets a mutex go, once. Its handle.
-    LetsMutexGo = 51,
+    LetsMutexGo = 49,
 }
 
 impl NtServiceId {
@@ -182,8 +181,8 @@ impl NtServiceId {
             45 => Some(Self::KeepsFolder),
             46 => Some(Self::TellsFolder),
             47 => Some(Self::EndsOthers),
-            50 => Some(Self::MakesMutex),
-            51 => Some(Self::LetsMutexGo),
+            48 => Some(Self::MakesMutex),
+            49 => Some(Self::LetsMutexGo),
             _ => None,
         }
     }
@@ -245,8 +244,8 @@ impl fmt::Debug for NtServiceId {
             Self::KeepsFolder => write!(f, "KeepsFolder (45)"),
             Self::TellsFolder => write!(f, "TellsFolder (46)"),
             Self::EndsOthers => write!(f, "EndsOthers (47)"),
-            Self::MakesMutex => write!(f, "MakesMutex (50)"),
-            Self::LetsMutexGo => write!(f, "LetsMutexGo (51)"),
+            Self::MakesMutex => write!(f, "MakesMutex (48)"),
+            Self::LetsMutexGo => write!(f, "LetsMutexGo (49)"),
         }
     }
 }
