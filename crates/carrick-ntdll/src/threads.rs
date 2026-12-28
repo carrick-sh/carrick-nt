@@ -4,7 +4,7 @@
 use crate::asks;
 use carrick_nt_abi::{
     GuestVa, NtHandle, NtServiceId, NtStatus, OurParameters, OverlappedEntry, Peb,
-    RtlUserProcessParameters, Teb,
+    RtlUserProcessParameters, Teb, VersionInformation,
 };
 use core::{
     arch::{asm, naked_asm},
@@ -235,6 +235,24 @@ unsafe extern "system" fn carrick_give_random(to: *mut [u64; 2]) {
     let (_, both) = asks(NtServiceId::GivesRandom, [0; 4]);
     // SAFETY: our `bcryptprimitives` has it on its stack.
     unsafe { to.write(both) }
+}
+/// Citations:
+/// - Microsoft Learn: RtlGetVersion function
+///
+/// # Safety
+/// The place for it has to be there.
+#[no_mangle]
+unsafe extern "system" fn RtlGetVersion(to: *mut VersionInformation) -> NtStatus {
+    // SAFETY: the caller says so.
+    unsafe { (*to).says_ours() }
+    NtStatus::STATUS_SUCCESS
+}
+/// The block of the process. No page of Microsoft's describes this function. We know it from Go's own source (BSD licence):
+/// `src/runtime/os_windows.go`.
+#[no_mangle]
+extern "system" fn RtlGetCurrentPeb() -> GuestVa {
+    // SAFETY: each thread begins with its block.
+    unsafe { (*block()).process_environment_block }
 }
 /// `GetFileType`: what this handle is for.
 #[no_mangle]

@@ -12,6 +12,7 @@
 #![cfg(windows)]
 #![no_std]
 
+mod go_asks;
 mod libraries;
 
 use carrick_nt_abi::{
@@ -90,6 +91,7 @@ extern "system" {
     fn carrick_protect(at: GuestVa, bytes: u64, protection: u32, old: GuestVa) -> NtStatus;
     fn carrick_tell_memory(at: GuestVa, to: GuestVa) -> NtStatus;
     fn carrick_exit_thread(code: u32) -> !;
+    fn carrick_fail_fast(code: u32) -> !;
     fn carrick_tell_thread(thread: NtHandle, to: *mut [u32; 2]) -> NtStatus;
 }
 // `in_ntdll` jumps to these. Nobody calls them from here, so their arguments are left out.

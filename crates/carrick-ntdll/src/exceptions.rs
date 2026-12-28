@@ -751,6 +751,12 @@ fn ends(code: u32) -> ! {
     }
 }
 
+/// `RaiseFailFastException`: the process ends at once, and nobody is asked.
+#[no_mangle]
+extern "system" fn carrick_fail_fast(code: u32) -> ! {
+    ends(code)
+}
+
 /// `RtlLookupFunctionEntry`: where the list has the function with this address, or null. The image's address goes to `image`.
 #[no_mangle]
 unsafe extern "system" fn carrick_function_entry(at: u64, image: *mut u64) -> u64 {

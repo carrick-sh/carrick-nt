@@ -17,14 +17,14 @@ handlers, and a frame can take an exception. A program from elsewhere won't run.
   not implemented in our `kernel32`. Another test (`a_write_to_a_closed_pipe_is_refused`
   in `crates/carrick-nt/tests/calls.rs`) covers what Windows recorded for a pipe
   that nobody reads.
-- **`write_partial.exe`** does not run on Carrick yet because `VirtualAlloc` and
-  `CreatePipe` are not implemented in our `kernel32`. Another test
+- **`write_partial.exe`** does not run on Carrick yet because `CreatePipe` is
+  not implemented in our `kernel32`. Another test
   (`a_partially_mapped_buffer_writes_nothing` in `crates/carrick-nt/tests/calls.rs`)
   covers what Windows recorded when only the first part of a buffer is mapped.
 - **`exceptions.exe fastfail`** ends with another code. The core under us doesn't
   say which interrupt an instruction asked for.
 - **`exceptions_stack.exe`, `image_rules.exe`, `memory_rules.exe`,
-  `waits_many.exe`, `thread_control.exe`, `file_rules.exe`, `more_answers.exe`,
+  `waits_many.exe`, `thread_control.exe`, `file_rules.exe`,
   `pipes_and_words.exe` and `completion_port_threads.exe`** each ask real Windows
   about one subject, and it has answered. No test runs them on Carrick yet, and our
   `kernel32` doesn't have all of the functions that most of them call.

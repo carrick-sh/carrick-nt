@@ -55,21 +55,26 @@ A program sees something else here than on real Windows, and it's meant to be so
 - **Each look at a clock is a call of the kernel.** On Windows a program reads the time from a page. That costs time and changes no answer. Go reads that page by itself and doesn't run here yet.
 
 ## Libraries
-- **All of our libraries are there from the program's first step, and stay to its end.** `LoadLibraryW` only looks for one, and `FreeLibrary` says yes and changes nothing. They are small, and this way nobody loads anything while the program runs.
+- **All of our libraries are there from the program's first step, and stay to its end.** `LoadLibraryW` only looks for one, and `FreeLibrary` says yes and changes nothing. They are small, and this way nobody loads anything while the program runs. So `GetModuleHandleW` finds `bcryptprimitives.dll` at once. On Windows a program has to load it first (`more_answers.json`).
 - **There are only three: `ntdll.dll`, `kernel32.dll` and `bcryptprimitives.dll`.** Windows has many more. For any other name a program hears that there is no such library.
 - **`GetProcAddress` finds a function only by its name.** A number is refused as on Windows where none has it (`library_names.json`). Our functions have other numbers than Windows' own, so none is right.
 - **`RtlUnwindEx` and three others have an address in `kernel32` only.** On Windows `ntdll` has them too, at the same address. Ours has them under names of its own, and `kernel32` jumps there.
 - **What begins with `carrick_` isn't found.** Our libraries use those functions between themselves.
 - **`LoadLibraryExW` takes only the flags that say where to look.** All of our libraries lie in one place, so none of them changes the answer. Every other flag on Microsoft's page says that nobody has written it.
+- **Only a path into `C:\Windows\system32` names a library.** A path into any other folder says that there is no such library. `kernel32.dll` isn't in that folder in our recordings (`more_answers.json`), so its path isn't known here either.
 - **`GetModuleFileNameW` knows only the program's own path**, which whoever starts it chooses. For a library it says that nobody has written it.
 
 ## Small things that a program asks
 - **`null` has no console.** `GetConsoleMode` says yes for it on Windows, and gives a mode (`small_answers.json`). That may be the console of whoever started the program. Here it's no handle.
-- **Nothing is a console here.** An output that somebody reads is a pipe for a program, and one that nobody reads is a device.
+- **Nothing is a console here.** An output that somebody reads is a pipe for a program, and one that nobody reads is a device. `WriteConsoleW` always says no. A program then writes the same line with `WriteFile`, as Go and Rust do.
 - **Nobody can press Ctrl+C.** A program can add 64 handlers for it, and none is ever called.
 - **A copy of a handle allows all that the first one does.** `DuplicateHandle` without `DUPLICATE_SAME_ACCESS` says that nobody has written it, and so does a copy of a process's handle.
 - **A program's threads can run on every CPU of the machine.** Nobody can change that yet, so `GetProcessAffinityMask` gives the same set twice.
 - **`SetProcessPriorityBoost` says yes and changes nothing.** Our kernel has no such boost.
+- **`SetThreadPriority` says yes and changes nothing.** All threads get their turns alike. The kernel under us has no priorities yet.
+- **Nobody makes a report about a program that fails.** A program finds with `WerGetFlags` what it has set with `WerSetFlags`, and that's all.
+- **`IsProcessorFeaturePresent` says what the CPU of the host can do.** The recordings ask only about features that every x86-64 CPU has, and about numbers that mean nothing.
+- **Our Windows is 10.0.26100**, because all of our recordings come from that one.
 
 ## Completion ports
 - **No file can be bound to a port.** Our files come later. Every packet is one that `PostQueuedCompletionStatus` has put in.
@@ -99,6 +104,9 @@ We chose these, and real Windows may do something else.
 - `LoadLibraryExW` takes any mixture of the flags that say where to look, also one that Microsoft's page doesn't allow.
 - `MEM_COMMIT` for a page of a program's file is refused with error 5. Windows was asked about a page of code only (`memory_pages.json`).
 - If the place for an answer of the kernel is a guard page, the guard is used up, and the error has the number of the alarm, `0x80000001`. Windows was asked about `VirtualProtect` and `VirtualQuery` (`memory_pages.json`). Here it's the same for the status block of `NtWriteFile`.
+- `WriteConsoleW` to a device says the same as to a pipe, error 1. Windows was asked about a pipe.
+- `IsProcessorFeaturePresent` says that there is no feature for the numbers on Microsoft's page that are about other CPUs.
+- `RaiseFailFastException` looks at no flag, and ends the program with the record's code. Windows was asked only with the one that says where the exception was (`more_answers-fail-fast.json`, `more_answers-fail-fast-record.json`).
 - `LoadLibraryExW` refuses anything but null for its second argument, which Microsoft's page calls reserved.
 - `CreateEventW` leaves the last error as it was if it works.
 - The lowest two bits of a handle say nothing in every call that takes one. Windows was asked about a wait for an event and about closing one (`small_answers.json`).
@@ -131,13 +139,6 @@ None of these is meant to stay. Each is recorded, but for one.
 We read a file before there is a program, so there is no exit code yet. That changes when our `ntdll` loads files itself. `image_rules.rs` compares all other files with the recording.
 
 The last one isn't recorded. Windows starts such a program, and its loader reads behind the image. With a debugger, in 20 rounds: 11 times the first thread met the bad address, and the program ended with `0xc0000005`. 9 times another thread did, and nothing more happened for 10 seconds. Without a debugger, some were still there after 70 seconds. We conclude that it depends on the thread. The import directory may have the same race and lose it more rarely: it ended alike in all 20 runs of the recording, and in 300 more rounds none stayed.
-
-**Libraries** (`more_answers.exe`)
-
-| A program asks for | Windows | We |
-|---|---|---|
-| `ntdll.dll` by its whole path | It's the library that is there by its name | There is no such library |
-| `bcryptprimitives.dll` by its whole path | Loading it works, and it's the one by its name | There is no such library |
 
 ## Limits of our own
 - Each library and each function that a program file names counts towards a limit of 4,096 imports.

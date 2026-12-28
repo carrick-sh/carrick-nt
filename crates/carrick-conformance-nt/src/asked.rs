@@ -1,8 +1,9 @@
 //! Which functions our own libraries offer, and whether anybody has asked real Windows about each.
 //!
-//! Nobody keeps a list by hand. What a library offers is in its file, and what a program asks about is in its own: it imports the
-//! function. The question counts once Windows has answered it, so the program has to have a recording.
-use crate::programs::{root, Kept, Kind, ALL, LIBRARY_NAMES};
+//! What a library offers is in its file, and what a program asks about is in its own: it imports the function. Only for what a program
+//! finds by its name there is a short list, `FOUND_BY_NAME`, and each name in it has to be in that program. The question counts once Windows
+//! has answered it, so the program has to have a recording.
+use crate::programs::{root, Kept, Kind, ALL, LIBRARY_NAMES, MORE_ANSWERS};
 use carrick_nt_abi::exports::OURS;
 use carrick_pe_loader::{parse_all_imports, parse_export_directory, ImportSymbol, PeHeaders};
 use carrick_wire::wrong;
@@ -17,8 +18,11 @@ pub struct Function {
 }
 
 /// What a program finds by its name and calls then. That isn't in its list of imports.
-const FOUND_BY_NAME: [(Kept, &str, &str); 1] =
-    [(LIBRARY_NAMES, "bcryptprimitives.dll", "ProcessPrng")];
+const FOUND_BY_NAME: [(Kept, &str, &str); 3] = [
+    (LIBRARY_NAMES, "bcryptprimitives.dll", "ProcessPrng"),
+    (MORE_ANSWERS, "ntdll.dll", "RtlGetVersion"),
+    (MORE_ANSWERS, "ntdll.dll", "RtlGetCurrentPeb"),
+];
 
 /// All that one of our libraries offers to a program.
 pub fn offered(library: &Kept) -> Result<BTreeSet<Function>, String> {

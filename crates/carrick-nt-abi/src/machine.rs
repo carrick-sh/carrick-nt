@@ -52,3 +52,33 @@ const _: () = {
     assert!(offset_of!(SystemInfo, cpus) == 24);
     assert!(offset_of!(SystemInfo, granularity) == 40);
 };
+
+/// `OSVERSIONINFOW`.
+///
+/// Bare: numbers, as the page has them, and a text.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct VersionInformation {
+    /// How long it is, says whoever asks.
+    pub len: u32,
+    pub major: u32,
+    pub minor: u32,
+    pub build: u32,
+    pub platform: u32,
+    /// The name of a service pack. There is none.
+    pub pack: [u16; 128],
+}
+impl VersionInformation {
+    /// `VER_PLATFORM_WIN32_NT`.
+    pub const NT: u32 = 2;
+    /// The Windows that all of our recordings are from. The text gets its zero. What is behind that stays, and so does the length, which nobody
+    /// looks at (`more_answers.json`).
+    pub fn says_ours(&mut self) {
+        self.major = 10;
+        self.minor = 0;
+        self.build = 26100;
+        self.platform = Self::NT;
+        self.pack[0] = 0;
+    }
+}
+const _: () = assert!(size_of::<VersionInformation>() == 276);

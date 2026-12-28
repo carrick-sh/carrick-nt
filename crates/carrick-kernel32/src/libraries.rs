@@ -4,10 +4,19 @@
 //! looks for it.
 use crate::{gives, process, text, SetLastError};
 use carrick_nt_abi::{GuestVa, Image, LoadedImage, NtHandle, Win32Error};
-use carrick_nt_user::{fits, Library};
+use carrick_nt_user::{fits, in_folder, Library};
 
 /// "C:\Windows\system32", as Windows writes it itself (`library_names.json`).
 const SYSTEM_FOLDER: &[u8] = br"C:\Windows\system32";
+const KERNEL32: [u16; 12] = {
+    let mut name = [0; 12];
+    let mut at = 0;
+    while at < name.len() {
+        name[at] = b"kernel32.dll"[at] as u16;
+        at += 1
+    }
+    name
+};
 /// The flags of `LoadLibraryExW` that only say where to look, from `LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR` to `LOAD_LIBRARY_SEARCH_DEFAULT_DIRS`,
 /// and `LOAD_WITH_ALTERED_SEARCH_PATH`. All that there is lies in one place here.
 const WHERE_TO_LOOK: u32 = 0x1f00 | 8;
@@ -29,9 +38,13 @@ unsafe fn library(its: &LoadedImage) -> Library<'static> {
 }
 unsafe fn by_its_name(name: *const u16) -> Option<GuestVa> {
     let name = text(name);
+    let after_folder = in_folder(name, SYSTEM_FOLDER);
+    let name = after_folder.unwrap_or(name);
     let mut all = images().iter().filter(|its| its.exports_len != 0);
     let its = all.find(|its| library(its).is_called(name))?;
-    Some(its.base)
+    // `kernel32.dll` isn't in that folder, says the Windows of our recordings, and nobody has asked where it is (`more_answers.json`).
+    let is_elsewhere = after_folder.is_some() && library(its).is_called(&KERNEL32);
+    (!is_elsewhere).then_some(its.base)
 }
 /// Null, and the reason.
 fn no(why: Win32Error) -> GuestVa {
