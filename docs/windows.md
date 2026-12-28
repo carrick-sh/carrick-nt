@@ -16,6 +16,7 @@ A program sees something else here than on real Windows, and it's meant to be so
 - **A program can't change its debug registers.** For a handler they are always 0, and what it writes there is gone. Windows gives them back at the next exception (`handler_rules.json`, "debug registers, off"). Our kernel would have to keep them for each thread and share them with a debugger, and we have neither yet.
 - **After 256 exceptions, each one in place of the last, the program ends with `EXCEPTION_ACCESS_VIOLATION`.** This happens if a frame or the filter always says "go on" after an exception that is final. Windows ends with the same code (`handler_rules-final-frame-always.json`). The recording has only that code and the first exceptions. That each of them takes more of the stack there, until none is left, is what we conclude from it.
 - **What `ContextFlags` leaves out stays as it was when the exception came.** Windows says the same of `rbx`. The registers that a function needn't keep, such as `rax`, may have something else there.
+- **`CONTEXT` has 0 for `ds`, `es`, `fs` and `gs`.** Windows has `0x2b`, `0x2b`, `0x53` and `0x2b` (`handler_edges.json`). In a program of 64 bits these numbers say nothing, and our kernel has 0 in the CPU for every program. If a program loads one of them itself, the context has that one.
 
 ## Threads
 - **All of a stack is there from the first step.** Each of its pages comes with the first touch, so it costs no more memory than on Windows. A program's file also says how much of the stack Windows should have ready (`SizeOfStackCommit`), and that has no effect here.
@@ -53,9 +54,13 @@ We chose these, and real Windows may do something else.
 - The lowest two bits of a handle say nothing in every call that takes one. Windows was asked about a wait for an event and about closing one (`small_answers.json`).
 - A wait goes on if another thread closes the handle that it began with, and ends as if the handle were still there. Microsoft's page calls it undefined.
 - A thread takes a handler out of a list while another thread has an exception. If that one has just got the handler from the list, it still asks it once. The program can't give back the handler's memory at once.
-- A frame that answers 3 each time is asked again each time, until the search has taken all of its steps. Then the program ends with the exception's own code. Windows was asked about a frame that answers 3 once (`handler_rules-answers-3.json`).
+- A frame that answers 3 each time is asked again each time, until the search has taken all of its steps. Then the program ends with the exception's own code. The same holds for a frame that the program leaves. Windows was asked about frames that answer 3 once (`handler_rules-answers-3.json`, `handler_edges-left-3.json`).
 - The name of a library or of a function has to end in the section where it begins. If it goes on in the next one, we refuse the file.
 - A handler can't change where the program lands, nor with which registers. The program has to say so when it takes the exception.
+- If nobody takes an exception, each frame hears that the program leaves it, and then the program ends. Windows does so if the filter says "ask the next one" (`handler_edges-nowhere.json`). We do the same if it says anything else but "go on", and without a filter. If a frame then answers what no page describes, the others hear nothing.
+- The frames that hear of the end are those that the search has asked, also if the filter has changed the registers that it was shown. The program ends with the code that the exception had before the first of them heard.
+- If a handler raises an exception while all frames are left, that is a new one: the frames hear nothing of the first, and the filter is asked again. The search begins at the frame that was being left.
+- `RtlUnwindEx` without a frame should leave all of them, says Microsoft's page. Here it's an exception, as for a frame that isn't there.
 - If there is no way up from a frame, the filter isn't asked. The continue handlers hear of the exception, and the program ends even if one of them says "go on". Windows was asked about a stack that isn't the thread's and about one with an odd address (`handler_rules.json`), and not about damaged unwind data. A frame on a page that nobody can read is the same for us: another thread may have taken it away.
 - If a handler fails too, and so on until the stack is used up, the program ends with the code of the last exception. Windows has no rule for it: the same program ended with that code in 10 of 20 runs, and with `0xc0000005` in the others (`handler_edges.exe fails-too`). We think that it depends on where the last round meets the end of the stack, and Windows begins a stack at another place each time. Nobody has proven that.
 - A jump to where `r8`, or one of `r10` to `r15`, says ends a function if it has the prefix. Windows was asked about `rax` and `r9`, and does the same for both.
@@ -67,14 +72,7 @@ None of these is meant to stay. Each is recorded, but for one.
 
 | What happens | Windows | We |
 |---|---|---|
-| Nobody takes an exception, and the filter says so (`nowhere`, `instead`) | Each frame hears then that the program leaves it | The program ends, and no frame hears of it. So its clean-up code doesn't run |
-| The filter raises an exception itself (`filter-raises`) | The frames hear that it's nested, the filter isn't asked again, and the program ends | It's a new exception, and the filter is asked again |
-| Somebody goes on after an exception that is final (`instead`) | The new exception is at another place, and its record leads to no other one | It's at the same place, and leads to the first one |
-| A frame answers 0, 2 or 4 when the program leaves it (`left-0`, `left-2`, `left-4`) | A new exception, `0xc0000026`. Everybody hears of it, and the program ends with it | The program ends with the first one's code |
-| It answers 3 (`left-3`) | It's asked again, and the program goes on | The program ends |
-| A program wants to land in a frame that isn't there (`lands-nowhere`) | The same with `0xc0000028` | The program ends with the first one's code |
 | A program goes on at an address that no address can have (`nowhere`) | It hears of a bad address, and `Rip` isn't the one that it chose. The recording doesn't say what it is | `Rip` is the one that it chose |
-| `ds`, `es`, `fs` and `gs` in a `CONTEXT` | `0x2b`, `0x2b`, `0x53` and `0x2b` | 0, as the CPU has them here, unless the program has loaded something |
 
 **Program files** (`image_rules.exe`)
 

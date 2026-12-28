@@ -96,6 +96,8 @@ pub enum Another {
     MayNotGoOn,
     /// The handler of a frame has said something that no page describes: `EXCEPTION_INVALID_DISPOSITION`.
     BadAnswer,
+    /// Somebody wants to land in a frame that isn't there: `STATUS_BAD_STACK`.
+    NoSuchFrame,
 }
 
 /// The program that has the exception. Whoever calls [`dispatch`] knows how to call a function of it, and has the record and the registers
@@ -103,7 +105,8 @@ pub enum Another {
 ///
 /// A handler that raises an exception itself has the dispatcher's own frames above it, and a new search goes through them. Those from which
 /// [`ask_frame`](Program::ask_frame) and [`ask_left`](Program::ask_left) call a handler have to say so, with [`Says::WasAsking`] and
-/// [`Says::WasUnwinding`]. For a handler out of a list and for the filter there is nothing to say, so those frames need no handler.
+/// [`Says::WasUnwinding`]. The one from which [`ask_filter`](Program::ask_filter) calls the filter says that it was asking the
+/// [`WHOLE_STACK`]. For a handler out of a list there is nothing to say, so that frame needs no handler.
 ///
 /// Bare: what a handler answers is a number until [`dispatch`] has read it.
 pub trait Program {
@@ -122,9 +125,14 @@ pub trait Program {
     fn ask_left(&mut self, its: &Left<'_, '_>) -> Says<'_>;
     /// Calls the filter for what nobody handles. `None` if the program has set none.
     fn ask_filter(&mut self) -> Option<i32>;
-    /// From now on the handlers hear of this exception instead. It happened at the same place, and nobody can go on after it.
+    /// From now on the handlers hear of this exception instead, and nobody can go on after it. It's a new one: its place isn't the program's,
+    /// and its record doesn't lead to the first (`handler_edges-instead.json`).
     fn instead(&mut self, what: Another);
 }
+
+/// While the filter is asked, every frame has been. So an exception that comes then is nested for each of them, and nobody asks the filter
+/// again (`handler_edges-filter-raises.json`).
+pub const WHOLE_STACK: StackVa = StackVa(u64::MAX);
 
 /// `EXCEPTION_CONTINUE_EXECUTION`, which handlers out of a list and the filter say.
 const GOES_ON: i32 = -1;
@@ -138,7 +146,7 @@ pub(crate) const FRAME_ASKS_THE_NEXT: i32 = 1;
 /// - After the first one, all frames further up hear that the exception is nested, and the filter isn't asked.
 /// - After the second one, the same frame is asked once more. If it then asks the next one, the frame above it is left out.
 const FRAME_SAYS_NESTED: i32 = 2;
-const FRAME_SAYS_COLLIDED: i32 = 3;
+pub(crate) const FRAME_SAYS_COLLIDED: i32 = 3;
 
 /// What came out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -146,6 +154,7 @@ pub enum Verdict {
     /// The program goes on, with the registers as the handlers left them.
     GoesOn,
     /// Everybody was asked. The program ends with the exception's code, or with that of the last one that came [`instead`](Program::instead).
+    /// Before that, all frames [are left](crate::leave_all).
     NobodyTookIt,
     /// The search can't go on, so the filter isn't asked. The program ends with the exception's code too, unless there were
     /// [too many](Lost::TooMany).
@@ -178,6 +187,17 @@ impl fmt::Display for Lost {
             Lost::Nested => f.write_str("the exception is nested in another one that isn't there"),
             Lost::TooMany => f.write_str("each exception leads to another one"),
             Lost::TooLong => f.write_str("the search for a handler takes too long"),
+        }
+    }
+}
+impl Lost {
+    /// If the second pass can't go on, everybody may hear of another exception (`handler_edges-left-0.json` and `-lands-nowhere.json`).
+    pub fn another(self) -> Option<Another> {
+        match self {
+            _ if wrong!(ALostWayIsNoException) => None,
+            Lost::Answer(_) => Some(Another::BadAnswer),
+            Lost::Frame(_) => Some(Another::NoSuchFrame),
+            Lost::Unwind(_) | Lost::Nested | Lost::TooLong | Lost::TooMany => None,
         }
     }
 }
@@ -215,8 +235,12 @@ enum Found {
 /// If a frame or the filter says that the program goes on after an exception that is final, that's another exception, and everybody is asked
 /// about that. A program can answer so each time. On real Windows each of them takes more of the stack, and in the end none is left. Here they
 /// take none, so they are counted. All of these searches also share their steps.
+///
+/// Afterwards `from` is where the last way up through the frames has begun. Whoever is asked can change the registers that they are shown, and
+/// a filter that looks through the stack with them leaves them at its end. All frames are there all the same.
 pub fn dispatch(
     exception: Exception,
+    from: &mut Registers,
     modules: &[Module<'_>],
     stack: StackRange,
     program: &mut impl Program,
@@ -228,7 +252,7 @@ pub fn dispatch(
         if wrong!(EachExceptionHasItsOwnSteps) {
             steps = Steps::for_a_search()
         }
-        let another = match search(modules, stack, program, &mut steps) {
+        let another = match search(from, modules, stack, program, &mut steps) {
             Err(why) => {
                 if wrong!(NobodyHearsOfALostWay) {
                     return Verdict::Lost(why);
@@ -270,18 +294,28 @@ pub fn dispatch(
 /// a thousand. Where exactly it ends on Windows depends on the frames of its dispatcher, which are its own business.
 const MOST_INSTEAD: u32 = 256;
 fn search(
+    from: &mut Registers,
     modules: &[Module<'_>],
     stack: StackRange,
     program: &mut impl Program,
     steps: &mut Steps,
 ) -> Result<Found, Lost> {
-    let before = wrong!(TheWayUpBeginsAtTheFault).then(|| program.registers());
+    if wrong!(TheWayUpBeginsAtTheFault) {
+        *from = program.registers()
+    }
     if asks_a_list(List::First, program, steps)? {
         return Ok(Found::ListGoesOn);
     }
     // The way up begins where those handlers have left the program.
-    let mut from = before.unwrap_or_else(|| program.registers());
-    way_up(&mut from, modules, stack, program, steps)
+    if !wrong!(TheWayUpBeginsAtTheFault) {
+        *from = program.registers()
+    }
+    let mut registers = from.clone();
+    let found = way_up(&mut registers, modules, stack, program, steps);
+    if wrong!(TheEndBeginsWhereTheFilterWas) {
+        *from = program.registers()
+    }
+    found
 }
 /// Asks the frames from there on, and then the filter.
 fn way_up(
@@ -321,7 +355,7 @@ fn way_up(
                 Says::Answer(FRAME_GOES_ON) => return Ok(Found::GoesOn),
                 Says::Answer(FRAME_ASKS_THE_NEXT) => {}
                 Says::Answer(FRAME_SAYS_NESTED) if !wrong!(NobodyMaySayNested) => {
-                    was_asking = Some(StackVa(u64::MAX))
+                    was_asking = Some(WHOLE_STACK)
                 }
                 Says::Answer(FRAME_SAYS_COLLIDED) if !wrong!(NobodyMaySayCollided) => {
                     asked_again = true;

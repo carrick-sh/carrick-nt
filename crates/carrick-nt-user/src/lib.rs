@@ -18,10 +18,11 @@ mod unwind;
 // An image, and a place in it, as the reader of program files has them. The lists of handlers are in our kernel.
 pub use carrick_nt_abi::{End, Image, List, Rva, Turn};
 pub use dispatch::{
-    Another, Asked, Exception, Lost, Program, Says, StackRange, Steps, Verdict, dispatch,
+    Another, Asked, Exception, Lost, Program, Says, StackRange, Steps, Verdict, WHOLE_STACK,
+    dispatch,
 };
 pub use exact::be_exact;
-pub use land::{Landing, Left, land};
+pub use land::{Landing, Left, land, leave_all};
 pub use registers::{Register, Registers, Vector, VectorRegister, only_what_counts};
 pub use slots::{Change, Slots};
 pub use unwind::{BadUnwind, CodeVa, Frame, Function, Functions, Handles, Module, StackVa};

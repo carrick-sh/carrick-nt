@@ -3,7 +3,7 @@
 use carrick_nt_user::{
     Another, Asked, BadUnwind, CodeVa, End, Exception, Functions, Image, Landing, Left, List, Lost,
     Module, Program, Register, Registers, Rva, Says, StackRange, StackVa, Turn, Verdict, dispatch,
-    land,
+    land, leave_all,
 };
 use carrick_wire::bytes_of;
 use std::{collections::BTreeMap, ops::Bound};
@@ -164,7 +164,8 @@ impl Notes {
         let memory = memory();
         self.shown.clone_from(registers);
         let exception = Exception { may_go_on };
-        dispatch(exception, &[module(&memory)], self.range(), self)
+        let from = &mut registers.clone();
+        dispatch(exception, from, &[module(&memory)], self.range(), self)
     }
 }
 impl Program for Notes {
@@ -221,9 +222,15 @@ impl Program for Notes {
         assert_eq!(its.registers.pc, CodeVa(inside(number)));
         assert_eq!(its.registers.sp(), its.established);
         self.asked.push(Leaves(number, its.flags()));
+        if let Some(says) = self.once.remove(&number) {
+            return Says::Answer(says);
+        }
         Says::Answer(*self.frame_says.get(&number).unwrap_or(&FRAME_ASKS_ON))
     }
     fn ask_filter(&mut self) -> Option<i32> {
+        if let Some(change) = self.changes.take() {
+            change(self)
+        }
         self.filter.inspect(|_| self.asked.push(Filter))
     }
     fn instead(&mut self, what: Another) {
@@ -395,10 +402,11 @@ fn a_frame_that_goes_down_ends_the_search() {
         registers.set(Register::Rbp, rbp);
         // It returns to itself, wherever its stack is.
         notes.stack.fill(inside(0));
-        notes.shown = registers;
+        notes.shown = registers.clone();
         let exception = Exception { may_go_on: true };
         let range = notes.range();
-        let verdict = dispatch(exception, &[module(&memory)], range, &mut notes);
+        let from = &mut registers;
+        let verdict = dispatch(exception, from, &[module(&memory)], range, &mut notes);
         let heard = notes.asked.pop_if(|last| *last == Listed(1));
         (verdict, notes.asked, heard.is_some())
     };
@@ -566,11 +574,12 @@ fn a_search_has_an_end() {
         instead: 0,
     };
     let mut asks_on = endless(u32::MAX);
-    let verdict = dispatch(exception(true), &[], stack, &mut asks_on);
+    let from = &mut Registers::new(CodeVa(0));
+    let verdict = dispatch(exception(true), from, &[], stack, &mut asks_on);
     assert_eq!(verdict, Verdict::Lost(Lost::TooLong));
     // Nobody can go on after this one, and the filter always says so. Each time that is another exception, and the list is long.
     let mut goes_on = endless(1 << 17);
-    let verdict = dispatch(exception(false), &[], stack, &mut goes_on);
+    let verdict = dispatch(exception(false), from, &[], stack, &mut goes_on);
     assert_eq!(verdict, Verdict::Lost(Lost::TooLong));
     assert!(goes_on.instead > 0, "there was only one exception");
     // A stack of 8 MiB that is full of the smallest frames isn't too long.
@@ -624,6 +633,74 @@ fn every_frame_on_the_way_is_left() {
     assert_eq!(asked, []);
     assert_eq!(found.expect("it's there").sp(), frames[0]);
 }
+/// `handler_edges-nowhere.json`: nobody has taken an exception.
+#[test]
+fn every_frame_hears_of_the_end() {
+    let functions = [1, 4, 3, 6, 2, 0];
+    let memory = memory();
+    let all = || {
+        let (mut notes, registers) = Notes::with_frames(&functions);
+        notes.frame_says.insert(6, FRAME_ASKS_ON);
+        (notes, registers)
+    };
+    let (mut notes, registers) = all();
+    let range = notes.range();
+    let found = leave_all(registers, &[module(&memory)], range, &mut notes);
+    let expected = [4, 6, 2, 0].map(|one| Leaves(one, 0x2));
+    assert_eq!(notes.asked, expected, "not every frame has heard");
+    assert_eq!(found, Ok(()));
+    // One of them says what no page describes.
+    let (mut notes, registers) = all();
+    notes.frame_says.insert(6, 4);
+    let found = leave_all(registers, &[module(&memory)], range, &mut notes);
+    assert_eq!(notes.asked, expected[..2]);
+    assert_eq!(found, Err(Lost::Answer(4)));
+}
+/// A crash reporter goes up the stack with the registers that it's shown, up to the end, and then says "ask the next one".
+#[test]
+fn a_filter_may_change_the_registers() {
+    let (mut notes, registers) = Notes::with_frames(&[1, 4, 6]);
+    let memory = memory();
+    notes.shown.clone_from(&registers);
+    notes.filter = Some(ASKS_ON);
+    notes.changes = Some(|notes| {
+        notes.shown.pc = CodeVa(0);
+        notes.shown.set(Register::Rsp, notes.range().to.0)
+    });
+    let (range, mut from) = (notes.range(), Registers::new(CodeVa(0)));
+    let exception = Exception { may_go_on: true };
+    let modules = [module(&memory)];
+    let verdict = dispatch(exception, &mut from, &modules, range, &mut notes);
+    assert_eq!(verdict, Verdict::NobodyTookIt);
+    assert_eq!(notes.shown.pc, CodeVa(0), "the filter has changed nothing");
+    let found = leave_all(from, &modules, range, &mut notes);
+    let expected = [Frame(4), Frame(6), Filter, Leaves(4, 0x2), Leaves(6, 0x2)];
+    assert_eq!(notes.asked, expected, "not every frame has heard");
+    assert_eq!(found, Ok(()));
+}
+/// `handler_edges-left-3.json`.
+#[test]
+fn a_frame_that_is_left_is_asked_again() {
+    let functions = [1, 4, 6, 2];
+    let memory = memory();
+    let to = Landing {
+        frame: frames(&functions)[2],
+        at: CodeVa(BASE + 0x1234),
+        value: 0,
+    };
+    let (mut notes, mut registers) = Notes::with_frames(&functions);
+    notes.once.insert(4, 3);
+    let range = notes.range();
+    let found = land(&mut registers, to, &[module(&memory)], range, &mut notes);
+    let expected = [Leaves(4, 0x2), Leaves(4, 0x42), Leaves(6, 0x22)];
+    assert_eq!(notes.asked, expected, "after the answer 3");
+    assert_eq!(found, Ok(()));
+    // It never says anything else.
+    let (mut notes, mut registers) = Notes::with_frames(&functions);
+    notes.frame_says.insert(4, 3);
+    let found = land(&mut registers, to, &[module(&memory)], range, &mut notes);
+    assert_eq!(found, Err(Lost::TooLong));
+}
 #[test]
 fn a_landing_that_isnt_there_is_refused() {
     let functions = [1, 4, 6, 2];
@@ -646,9 +723,11 @@ fn a_landing_that_isnt_there_is_refused() {
         let found = land(&mut registers, to, &[module(&memory)], range, &mut notes);
         assert_eq!(notes.asked, heard, "frames were left for nothing");
         assert_eq!(found, Err(Lost::Frame(frame)));
+        let another = found.err().and_then(Lost::another);
+        assert_eq!(another, Some(Another::NoSuchFrame), "no other exception");
     }
     // A handler can't say here that the program goes on.
-    for answer in [0, 2, 3, 4, -1] {
+    for answer in [0, 2, 4, -1] {
         let (mut notes, mut registers) = Notes::with_frames(&functions);
         notes.frame_says.insert(4, answer);
         let to = Landing {
@@ -659,6 +738,8 @@ fn a_landing_that_isnt_there_is_refused() {
         let range = notes.range();
         let found = land(&mut registers, to, &[module(&memory)], range, &mut notes);
         assert_eq!(found, Err(Lost::Answer(answer)));
+        let another = found.err().and_then(Lost::another);
+        assert_eq!(another, Some(Another::BadAnswer), "no other exception");
         assert_eq!(notes.asked, [Leaves(4, 2)]);
     }
 }

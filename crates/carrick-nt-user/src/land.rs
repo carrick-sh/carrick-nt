@@ -4,7 +4,7 @@
 use crate::{
     CodeVa, Function, Handles, Lost, Module, Program, Register, Registers, Says, StackRange,
     StackVa, Steps,
-    dispatch::{FRAME_ASKS_THE_NEXT, Up},
+    dispatch::{FRAME_ASKS_THE_NEXT, FRAME_SAYS_COLLIDED, Up},
 };
 use carrick_wire::wrong;
 
@@ -66,6 +66,31 @@ pub fn land(
     stack: StackRange,
     program: &mut impl Program,
 ) -> Result<(), Lost> {
+    leaves(registers, Some(to), modules, stack, program)
+}
+/// Nobody has taken the exception, and the program ends. Before that each frame hears that it's left, up to the thread's first function
+/// (`handler_edges-nowhere.json`). `registers` are where the way up of [`dispatch`](crate::dispatch) has begun.
+///
+/// If it fails, the program ends all the same, and the other frames hear nothing.
+pub fn leave_all(
+    mut registers: Registers,
+    modules: &[Module<'_>],
+    stack: StackRange,
+    program: &mut impl Program,
+) -> Result<(), Lost> {
+    if wrong!(NobodyHearsOfTheEnd) {
+        return Ok(());
+    }
+    leaves(&mut registers, None, modules, stack, program)
+}
+/// Without a landing, all of them are left.
+fn leaves(
+    registers: &mut Registers,
+    to: Option<Landing>,
+    modules: &[Module<'_>],
+    stack: StackRange,
+    program: &mut impl Program,
+) -> Result<(), Lost> {
     let mut steps = Steps::for_a_search();
     let mut caller = registers.clone();
     let mut collided = false;
@@ -79,11 +104,15 @@ pub fn land(
             program,
             &mut steps,
         )?;
-        let lands_here = up.established == to.frame;
+        let missed = to.filter(|to| up.established > to.frame);
         // It isn't there, and all of these frames would be left for nothing.
-        if up.established > to.frame && !wrong!(TheLandingIsMissed) {
+        if let Some(to) = missed
+            && !wrong!(TheLandingIsMissed)
+        {
             return Err(Lost::Frame(to.frame));
         }
+        let lands = to.filter(|to| up.established == to.frame);
+        let lands_here = lands.is_some();
         if let Some((module, (function, handler, data))) = up.handler
             && !(lands_here && wrong!(TheLastFrameHearsNothing))
         {
@@ -100,6 +129,11 @@ pub fn land(
             match program.ask_left(&its) {
                 // An earlier search went through here, and nobody waits for its end any more.
                 Says::Answer(FRAME_ASKS_THE_NEXT) | Says::WasAsking(_) => {}
+                // It's asked once more (`handler_edges-left-3.json`). Each time is a step, so this ends.
+                Says::Answer(FRAME_SAYS_COLLIDED) if !wrong!(NobodyMayMeetInTheSecondPass) => {
+                    collided = true;
+                    continue;
+                }
                 Says::Answer(answer) => return Err(Lost::Answer(answer)),
                 Says::WasUnwinding(there) => {
                     up.jump(there, registers, stack)?;
@@ -108,7 +142,7 @@ pub fn land(
                 }
             }
         }
-        if lands_here {
+        if let Some(to) = lands {
             registers.pc = to.at;
             registers.set(Register::Rax, to.value);
             return Ok(());
@@ -121,7 +155,7 @@ pub fn land(
             registers.clone_from(&caller)
         }
         if registers.pc == CodeVa(0) {
-            return Err(Lost::Frame(to.frame));
+            return to.map_or(Ok(()), |to| Err(Lost::Frame(to.frame)));
         }
     }
 }
