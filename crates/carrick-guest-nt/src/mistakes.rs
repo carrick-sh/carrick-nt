@@ -42,6 +42,8 @@ carrick_wire::mistakes! {
     AListHasNoLimit => ["carrick-nt a_list_has_a_limit" says "more than there is room for"];
     /// A new thread begins with some of what its maker had in its registers.
     ANewThreadIsACopy => ["carrick-nt a_thread_begins_with_its_own_registers" says "something of its maker's"];
+    /// A thread gets its handle first, and then its process has ended, and it never comes.
+    AHandleForNobody => ["carrick-nt a_maker_is_ended_before_its_thread_comes" says "a handle for a thread that never was"];
     /// A thread has just come, and whoever waits for its end hears of it.
     EveryThreadHasEnded => ["carrick-nt a_thread_comes_and_goes" says "one that runs has ended"];
     /// A thread tells others that it has ended, and only then its process. Meanwhile somebody else may have been the last one.

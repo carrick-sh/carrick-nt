@@ -28,4 +28,6 @@ mod waits;
 pub use exception::{Exception, Stopped};
 pub use nt::{NT, Nt};
 pub use regs::{Call, NtRegs};
+#[cfg(carrick_planted)]
+pub use threads::late;
 pub use threads::{Begins, ThreadNr};

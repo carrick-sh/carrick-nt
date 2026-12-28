@@ -19,6 +19,8 @@ use carrick_mem::{
 };
 use carrick_nt_abi::{NtHandle, NtStatus};
 use carrick_sync::{At, Killed, Law, Level, MayWaitForever};
+#[cfg(carrick_planted)]
+use carrick_wire::must;
 use carrick_wire::{End, How, InARow, check, index, low_half, wrong};
 
 /// Which thread of this kernel it is. A program sees four times that, as on Windows, where each is a multiple of 4.
@@ -242,14 +244,77 @@ where
         <S::A as Arch>::Regs::begins_with(extra, block)
     });
     let ready = ready.map_err(none)?;
+    #[cfg(carrick_planted)]
+    let free = late::stays(cx, me, words);
     let its = &me.process.handles;
-    its.with(&mut cx.at, |all, at| {
+    let done = its.with(&mut cx.at, |all, at| {
         let free = all.free()?;
+        #[cfg(carrick_planted)]
+        if wrong!(AHandleForNobody) {
+            let handle = all.put(room, free, Object::Waitable(object));
+            let thread = ready.commit(at, |_| Ok::<_, Killed>(()));
+            thread.map(drop).map_err(|_: Killed| Early::Dying)?;
+            return Ok((handle, number));
+        }
         // It fails only if this process is ending.
         let thread = ready.commit(at, |_| Ok::<_, Killed>(()));
         thread.map(drop).map_err(|_: Killed| Early::Dying)?;
         Ok((all.put(room, free, Object::Waitable(object)), number))
-    })
+    });
+    #[cfg(carrick_planted)]
+    if let Some(free) = free {
+        late::left_nothing(cx, me, free, done.is_err())
+    }
+    done
+}
+
+/// A maker that is ended when its thread has everything and isn't there yet. No program can make that happen, so in these builds one can ask
+/// for it.
+#[cfg(carrick_planted)]
+pub mod late {
+    use super::*;
+    use crate::{door, objects::Slot, waits};
+    use carrick_mem::Transfer;
+    use carrick_wire::sent;
+
+    /// Bare: if a new thread's second word is this, its maker stays where it is until its process ends.
+    pub const MAKER: u64 = 0x6d61_6b65_725f_6c61;
+
+    /// It writes something to the address in the first word, so whoever ends the process can wait until the maker is here. Gives back the
+    /// handle that is free.
+    pub(super) fn stays<S: Sys>(
+        cx: &mut Cx<'_, S>,
+        me: &NtThread<S>,
+        [here, asks]: [u64; 2],
+    ) -> Option<Slot> {
+        if asks != MAKER {
+            return None;
+        }
+        let here = must(door::range(here, size_of::<u64>()), "a place for the word");
+        let mut to = Transfer::new(&cx.space, here);
+        let written = sent(1u64, |from| to.put(&mut cx.at, &cx.me, from));
+        check(written.is_ok(), "nobody can hear that the maker is here");
+        let ended = waits::waits(cx, None, waits::Limit::Never);
+        check(ended.is_err(), "the maker goes on, and nobody has ended it");
+        free(cx, me)
+    }
+    fn free<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>) -> Option<Slot> {
+        me.process
+            .handles
+            .with(&mut cx.at, |all, _| all.free().ok())
+    }
+    pub(super) fn left_nothing<S: Sys>(
+        cx: &mut Cx<'_, S>,
+        me: &NtThread<S>,
+        before: Slot,
+        refused: bool,
+    ) {
+        check(refused, "a thread came to a process that has ended");
+        check(
+            free(cx, me) == Some(before),
+            "a handle for a thread that never was",
+        );
+    }
 }
 
 /// `ExitThread`: a code. Its memory goes while the thread is still there, so whoever hears of its end finds it gone. That it has ended, only

@@ -347,6 +347,60 @@ fn a_process_ends_while_it_makes_threads() {
     })
 }
 
+// The first thread makes a second one, which makes a third. The second one stays in the kernel when the third has all it needs and isn't there
+// yet. It says so with the first word here, and then the first one ends the process.
+#[cfg(carrick_planted)]
+code!(
+    ends_a_late_maker,
+    "mov rbx, rcx",
+    "lea r10, [rip + 4f]",
+    "mov rdx, rbx",
+    "mov r8, [rbx + 8]",
+    "mov r9d, 0x10000",
+    "mov eax, 11",
+    "syscall",
+    "test eax, eax",
+    "jnz 5f",
+    "2: cmp qword ptr [rbx], 0",
+    "jne 3f",
+    "mov r10d, 1",
+    "mov eax, 15",
+    "syscall",
+    "jmp 2b",
+    "3: mov r10, -1",
+    "mov edx, 77",
+    "mov eax, 1",
+    "syscall",
+    "ud2",
+    // The second one. The kernel knows the word only if all its bits are turned, so the first call was like any other.
+    "4: mov r8, rdx",
+    "not r8",
+    "mov rdx, rcx",
+    "lea r10, [rip + 5f]",
+    "mov r9d, 0x10000",
+    "mov eax, 11",
+    "syscall",
+    // The third one, or a maker that got an answer.
+    "5: mov r10, -1",
+    "mov edx, 78",
+    "mov eax, 1",
+    "syscall",
+    "ud2",
+);
+/// No luck is in it: the maker sleeps in the very place until the process ends.
+#[cfg(carrick_planted)]
+#[test]
+fn a_maker_is_ended_before_its_thread_comes() {
+    alone(|| {
+        let machine = machine(2);
+        let data = [0, !carrick_guest_nt::late::MAKER];
+        let data: Vec<_> = data.iter().flat_map(bytes_of).copied().collect();
+        let output = run(&machine, program(ends_a_late_maker(), DATA, THREAD, &data));
+        assert_eq!(output.end, DONE, "it came too far");
+        nothing_is_left(machine);
+    })
+}
+
 #[test]
 fn what_cant_be_is_refused() {
     alone(|| {
