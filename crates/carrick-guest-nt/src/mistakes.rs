@@ -26,6 +26,16 @@ carrick_wire::mistakes! {
     UpperHalvesAreForgotten => ["carrick-nt it_goes_on_with_what_a_handler_chose" says "the upper half"];
     /// A handle has been closed, and it's still good.
     AClosedHandleStays => ["carrick-nt a_thread_comes_and_goes" says "a closed handle"];
+    /// A port gives out the packet that came last.
+    TheNewestPacketComesFirst => ["carrick-nt packets_come_out_in_order" says "the first of three"];
+    /// There are several packets and room for all, and only one comes.
+    OnlyOneComesOut => ["carrick-nt packets_come_out_in_order" says "how many came at once"];
+    /// A thread takes a packet, and only then hears that there's no place for it.
+    APacketIsTakenForNowhere => ["carrick-nt no_packet_is_lost_for_a_bad_address" says "the packet has gone"];
+    /// Whoever finds no packet never waits for one.
+    NobodyWaits => ["carrick-nt a_time_limit_ends_a_wait_at_a_port" says "it didn't wait"];
+    /// A port is closed while a thread waits there, and nobody tells it.
+    AClosedPortTellsNobody => ["carrick-guest-nt port::tests::whoever_waits_is_let_go" says "nobody told them that the port is closed"];
     /// A program has put a mark into the lowest bits of a handle, and nobody finds what it stands for.
     TheLowestBitsCount => ["carrick-nt the_lowest_bits_of_a_handle_say_nothing" says "a wait with the lowest bit"];
     /// `CONTEXT` has two places for `mxcsr`, and a handler has changed the one that counts.

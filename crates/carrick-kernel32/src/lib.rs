@@ -13,8 +13,8 @@
 #![no_std]
 
 use carrick_nt_abi::{
-    GuestVa, IoStatusBlock, NtHandle, NtStatus, Peb, RtlUserProcessParameters, SystemInfo, Teb,
-    ThreadSlots, Win32Error,
+    GuestVa, IoStatusBlock, NtHandle, NtStatus, OverlappedEntry, Peb, RtlUserProcessParameters,
+    SystemInfo, Teb, ThreadSlots, Win32Error,
 };
 use carrick_nt_user::{Change, ControlHandlers, ErrorMode, Slots};
 use core::panic::PanicInfo;
@@ -57,6 +57,15 @@ extern "system" {
     fn carrick_tell_machine(to: *mut [u64; 2]);
     fn carrick_tell_handle(handle: NtHandle, to: *mut u32) -> NtStatus;
     fn carrick_copy_handle(handle: NtHandle, to: *mut NtHandle) -> NtStatus;
+    fn carrick_make_port(to: *mut NtHandle) -> NtStatus;
+    fn carrick_put_packet(port: NtHandle, bytes: u32, key: u64, overlapped: GuestVa) -> NtStatus;
+    fn carrick_take_packets(
+        port: NtHandle,
+        entries: *mut OverlappedEntry,
+        room: u32,
+        milliseconds: u32,
+        to: *mut u32,
+    ) -> NtStatus;
     fn carrick_make_thread(
         runs: GuestVa,
         argument: GuestVa,
@@ -1108,6 +1117,120 @@ pub extern "system" fn TlsSetValue(index: u32, new: u64) -> i32 {
         *noted = now.as_u32();
         1
     }
+}
+
+/// Makes a port, if there is no file. No file can be bound to one yet.
+///
+/// Citations:
+/// - Microsoft Learn: CreateIoCompletionPort function
+///
+/// # Safety
+/// It touches nothing of the program's.
+#[no_mangle]
+pub unsafe extern "system" fn CreateIoCompletionPort(
+    file: NtHandle,
+    existing: NtHandle,
+    _key: u64,
+    _threads: u32,
+) -> NtHandle {
+    let mut port = NtHandle::NULL;
+    let status = if file != NtHandle::INVALID {
+        // A handle that nobody has is a wrong one. For every other one we'd have to have files.
+        match carrick_tell_handle(file, &mut 0) {
+            NtStatus::STATUS_INVALID_HANDLE => NtStatus::STATUS_INVALID_HANDLE,
+            _ => NtStatus::STATUS_NOT_IMPLEMENTED,
+        }
+    } else if existing != NtHandle::NULL {
+        // "If a value other than NULL is specified, FileHandle must be a valid file handle"
+        NtStatus::STATUS_INVALID_PARAMETER
+    } else {
+        carrick_make_port(&mut port)
+    };
+    says(status);
+    port
+}
+
+/// Puts a packet into a port.
+///
+/// Citations:
+/// - Microsoft Learn: PostQueuedCompletionStatus function
+///
+/// # Safety
+/// Nobody looks at `overlapped`.
+#[no_mangle]
+pub unsafe extern "system" fn PostQueuedCompletionStatus(
+    port: NtHandle,
+    bytes: u32,
+    key: u64,
+    overlapped: GuestVa,
+) -> i32 {
+    says(carrick_put_packet(port, bytes, key, overlapped))
+}
+
+/// Waits for one packet. If none comes, `overlapped` is null, and the other two stay as they are.
+///
+/// Citations:
+/// - Microsoft Learn: GetQueuedCompletionStatus function
+///
+/// # Safety
+/// The three places have to be there.
+#[no_mangle]
+pub unsafe extern "system" fn GetQueuedCompletionStatus(
+    port: NtHandle,
+    bytes: *mut u32,
+    key: *mut u64,
+    overlapped: *mut GuestVa,
+    milliseconds: u32,
+) -> i32 {
+    let mut packet = OverlappedEntry::default();
+    // The page says that it's null if there is no packet. And a bad address here fails before one is gone.
+    gives(overlapped, GuestVa::NULL);
+    let done = says(carrick_take_packets(
+        port,
+        &mut packet,
+        1,
+        milliseconds,
+        &mut 0,
+    ));
+    if done != 0 {
+        gives(bytes, packet.bytes);
+        gives(key, packet.key);
+        gives(overlapped, packet.overlapped);
+    }
+    done
+}
+
+/// Waits for a packet, and takes as many as there are then.
+///
+/// Citations:
+/// - Microsoft Learn: GetQueuedCompletionStatusEx function
+///
+/// # Safety
+/// `count` has to be there. The kernel looks at `entries` itself.
+#[no_mangle]
+pub unsafe extern "system" fn GetQueuedCompletionStatusEx(
+    port: NtHandle,
+    entries: *mut OverlappedEntry,
+    room: u32,
+    count: *mut u32,
+    milliseconds: u32,
+    _alertable: i32,
+) -> i32 {
+    let mut its = 0;
+    let status = if entries.is_null() {
+        // Every other address that can't be is `ERROR_NOACCESS`.
+        NtStatus::STATUS_INVALID_PARAMETER
+    } else {
+        carrick_take_packets(port, entries, room, milliseconds, &mut its)
+    };
+    // Windows says 0 if there was a wait and nothing has come, and nothing at all if somebody has asked in a wrong way.
+    if matches!(
+        status,
+        NtStatus::STATUS_SUCCESS | NtStatus::STATUS_TIMEOUT | NtStatus::STATUS_ABANDONED_WAIT_0
+    ) {
+        gives(count, its)
+    }
+    says(status)
 }
 
 #[panic_handler]

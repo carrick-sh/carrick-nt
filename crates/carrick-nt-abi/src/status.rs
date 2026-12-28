@@ -22,6 +22,9 @@ impl NtStatus {
     /// STATUS_SUCCESS (0x00000000): The operation completed successfully.
     pub const STATUS_SUCCESS: Self = Self(0x0000_0000);
 
+    /// STATUS_ABANDONED_WAIT_0 (0x00000080): What a thread waited for has gone.
+    pub const STATUS_ABANDONED_WAIT_0: Self = Self(0x0000_0080);
+
     /// STATUS_TIMEOUT (0x00000102): A time limit is over.
     pub const STATUS_TIMEOUT: Self = Self(0x0000_0102);
 

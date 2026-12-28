@@ -44,7 +44,9 @@ where
         Object::Input(Some(_)) | Object::Output(Some(_)) => HandleKind::Pipe,
         // Whatever goes there is gone, and nothing ever comes: that is Windows' `NUL`.
         Object::Input(None) | Object::Output(None) => HandleKind::Device,
-        Object::Waitable(_) => return Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH.into()),
+        Object::Waitable(_) | Object::Port(_) => {
+            return Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH.into());
+        }
     };
     cx.regs().gives([kind.as_u32().into(), 0]);
     Ok(())
@@ -71,6 +73,10 @@ where
     } else {
         all.with(&mut cx.at, |all, _| all.get(handle))?
     };
+    if let Object::Port(_) = its {
+        // A port is closed with its handle, and nobody counts how many it has.
+        return Err(Early::Unwritten);
+    }
     let room = Room::new(&mut cx.at).map_err(|_| NtStatus::STATUS_NO_MEMORY)?;
     let copy = all.with(&mut cx.at, |all, _| all.add(room, its))?;
     cx.regs().gives([copy.as_u64(), 0]);
