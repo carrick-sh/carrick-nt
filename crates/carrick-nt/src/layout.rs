@@ -151,6 +151,13 @@ pub enum BadProgram {
     DelayImports,
     /// The program is copied to a file without a name, where `TMPDIR` says, and that went wrong.
     NoRoom(io::ErrorKind),
+    /// The program and its files have more than 16 GiB together.
+    TooLarge,
+}
+impl From<io::Error> for BadProgram {
+    fn from(why: io::Error) -> Self {
+        BadProgram::NoRoom(why.kind())
+    }
 }
 impl From<PeError> for BadProgram {
     fn from(why: PeError) -> Self {
@@ -196,6 +203,10 @@ impl fmt::Display for BadProgram {
                 f.write_str("it has delay-loaded imports, which are not supported")
             }
             BadProgram::NoRoom(why) => write!(f, "there is no file for its bytes: {why}"),
+            BadProgram::TooLarge => {
+                let most = carrick_wire::image::MOST >> 30;
+                write!(f, "a program and its files may have {most} GiB together")
+            }
         }
     }
 }
