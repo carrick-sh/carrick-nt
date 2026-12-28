@@ -155,6 +155,12 @@ pub const IMAGE_ENDS: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/image_ends",
     kind: Kind::Program,
 };
+/// How often the clock moves in the page that every program can read. It's a measurement.
+pub const CLOCK_STEPS: Kept = Kept {
+    file: "clock_steps.exe",
+    package: "crates/carrick-conformance-nt/fixtures/clock_steps",
+    kind: Kind::Program,
+};
 /// Reserving, committing, guard pages, views of a section, and the page with the clock.
 pub const MEMORY_RULES: Kept = Kept {
     file: "memory_rules.exe",
@@ -261,7 +267,7 @@ pub const KERNEL32: Kept = Kept {
     package: "crates/carrick-kernel32",
     kind: Kind::Library,
 };
-pub const ALL: [Kept; 32] = [
+pub const ALL: [Kept; 33] = [
     HELLO_CONSOLE,
     ECHO_CMDLINE_ENV,
     START_STATE,
@@ -276,6 +282,7 @@ pub const ALL: [Kept; 32] = [
     HANDLER_RULES,
     IMAGE_RULES,
     IMAGE_ENDS,
+    CLOCK_STEPS,
     MEMORY_RULES,
     WAITS_MANY,
     THREAD_CONTROL,
@@ -433,10 +440,13 @@ pub const RECORDINGS: [Recording; 66] = [
     plain("completion_port_threads", COMPLETION_PORT_THREADS),
 ];
 /// Programs that a person runs and reads, and why no recording of them can be the same twice.
-pub const NEVER_RECORDED: [(Kept, &str); 1] = [(
-    IMAGE_ENDS,
-    "it counts how a race in Windows' own loader ends, and says how long that took",
-)];
+pub const NEVER_RECORDED: [(Kept, &str); 2] = [
+    (
+        IMAGE_ENDS,
+        "it counts how a race in Windows' own loader ends, and says how long that took",
+    ),
+    (CLOCK_STEPS, "it measures times"),
+];
 impl Recording {
     pub fn path(&self) -> PathBuf {
         let folder = root().join("tests/oracle/receipts");
