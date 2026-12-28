@@ -220,10 +220,14 @@ fn a_wrong_read_takes_nothing() {
 
 // A thread reads as many bytes as the word before its place says, and there are none. The first one asks where that thread is until it's in the middle of its read, stops it, and says so
 // with a byte on the output. Then it reads one byte itself, and lets the other one go. At the end it writes its own byte, and the other one's eight.
+// A thread in the middle of a read and one that has just come back from it are at the same place. So the first thread also looks at the other one's
+// status block: as long as nobody has written it, the read isn't over. And whoever comes back stays at that place until it's told to go on. Then
+// a read that is over too early always looks the same, whichever thread is faster.
 code!(
     stops_a_reader,
     "mov rbx, rcx",
     "sub rsp, 0x68",
+    "mov qword ptr [rbx + 0x2000], 0x103",
     "mov qword ptr [rsp + 0x40], 0",
     "mov qword ptr [rsp + 0x48], 0",
     "lea r10, [rip + 5f]",
@@ -249,7 +253,10 @@ code!(
     "lea rdx, [rbx + 0x100]",
     "mov eax, 31",
     "syscall",
-    // It stands still.
+    // It stands still, and its read isn't over.
+    "mov edx, 78",
+    "cmp qword ptr [rbx + 0x2000], 0x103",
+    "jne 9f",
     "mov byte ptr [rbx + 0x3000], '!'",
     "lea rax, [rbx + 0x3000]",
     "mov esi, 1",
@@ -262,6 +269,7 @@ code!(
     "mov edi, 4",
     "mov ebp, 39",
     "call 7f",
+    "mov byte ptr [rbx + 0x2010], 1",
     "mov r10d, 16",
     "mov eax, 30",
     "syscall",
@@ -303,8 +311,9 @@ code!(
     "jnz 9b",
     "jmp r12",
     // The thread. It gets the place for its bytes.
-    "5: sub rsp, 0x68",
-    "lea rax, [rsp + 0x50]",
+    "5: mov rbx, rcx",
+    "sub rsp, 0x68",
+    "lea rax, [rcx + 0x1000]",
     "mov [rsp + 0x28], rax",
     "mov [rsp + 0x30], rcx",
     "mov rax, [rcx - 8]",
@@ -317,12 +326,16 @@ code!(
     "xor r9d, r9d",
     "mov eax, 39",
     "syscall",
-    "6: xor r10d, r10d",
+    "6: cmp byte ptr [rbx + 0x1010], 0",
+    "je 6b",
+    "xor r10d, r10d",
     "xor edx, edx",
     "mov eax, 12",
     "syscall",
     "ud2",
 );
+/// The code with which `stops_a_reader` ends then.
+const IS_OVER: u32 = 78;
 /// Whoever stands still in a read takes nothing, and keeps nobody else from it. Once it goes on, it waits again, or finds the rest. One that wants
 /// no bytes waits like any other.
 #[test]
@@ -351,7 +364,9 @@ fn starts_and_reads(cpus: u32, code: &[u8], data: &[u8], bytes: &[u8]) -> Vec<u8
     let mut input = running.take_stdin().expect("its input");
     let mut output = running.take_stdout().expect("its output");
     if output.read_exact(&mut [0]).is_err() {
-        panic!("it never says that one waits: {:?}", running.wait())
+        let end = running.wait().expect("it ends");
+        assert_ne!(end.code, IS_OVER, "a read is over, and no byte has come");
+        panic!("it never says that one waits: {end:?}")
     }
     input.write_all(bytes).expect("it's there");
     let mut found = Vec::new();
