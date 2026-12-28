@@ -42,6 +42,8 @@ carrick_wire::mistakes! {
     TheLowestBitsCount => ["carrick-nt the_lowest_bits_of_a_handle_say_nothing" says "a wait with the lowest bit"];
     /// `CONTEXT` has two places for `mxcsr`, and a handler has changed the one that counts.
     TheOtherMxcsrCounts => ["carrick-nt it_goes_on_with_what_a_handler_chose" says "the other mxcsr"];
+    /// The kernel leaves a part of the stack free above what it tells of an exception, and a program with a short one has none for its handler.
+    AnExceptionHasMuchRoom => ["carrick-nt a_handler_needs_little_of_the_stack" says "bytes further down"];
     /// A handler sets flags that no program gets from Windows.
     AHandlerSetsEveryFlag => ["carrick-nt it_goes_on_with_what_a_handler_chose" says "flags that a handler can't change"];
     /// A handler that wants to be the first one is put behind the others.

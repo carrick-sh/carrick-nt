@@ -235,6 +235,10 @@ services! {
     carrick_close(_handle: NtHandle) = NtClose;
     /// `WaitForSingleObject`.
     carrick_wait(_object: NtHandle, _milliseconds: u32) = WaitsForOne;
+    /// `WaitOnAddress`: what the value was, how many bytes of it count, and a time.
+    carrick_watch(_address: GuestVa, _was: u32, _len: u32, _milliseconds: u32) = WatchesValue;
+    /// `WakeByAddressSingle` and `WakeByAddressAll`: whether it's all.
+    carrick_wake_watchers(_address: GuestVa, _all: u32) = WakesWatchers;
     /// `SetEvent` and `ResetEvent`: whether it's set from now on.
     carrick_set_event(_event: NtHandle, _is_set: u32) = SetsEvent;
     /// `ReleaseMutex`.

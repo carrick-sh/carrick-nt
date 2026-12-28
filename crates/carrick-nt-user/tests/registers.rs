@@ -1,7 +1,7 @@
 //! Which of the registers that a handler gives back count.
 #![expect(clippy::expect_used, reason = "this is a test")]
 use carrick_nt_abi::exception::{Context, Registers as Its};
-use carrick_nt_user::only_what_counts;
+use carrick_nt_user::{Before, only_what_counts};
 use carrick_wire::Cursor;
 
 /// Each byte is this one.
@@ -23,7 +23,7 @@ fn only_what_a_handler_names_counts() {
     ] {
         let mut context = new;
         context.registers.parts = parts;
-        only_what_counts(&mut context, &was);
+        only_what_counts(&mut context, &Before::of(&was));
         let (its, want) = (&context.registers, &whose(integer).registers);
         assert_eq!(its.rbx, want.rbx, "{parts:#x}: rbx doesn't count");
         let some = |of: &Its| [of.rax, of.rcx, of.rbp, of.r8, of.r15];

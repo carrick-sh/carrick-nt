@@ -42,6 +42,7 @@ fn every_part_of_a_file_lies_where_its_section_does() {
         (NTDLL.to_vec(), Some(NTDLL_AT)),
         (KERNEL32.to_vec(), Some(KERNEL32_AT)),
         (BCRYPTPRIMITIVES.to_vec(), Some(BCRYPTPRIMITIVES_AT)),
+        (KERNELBASE.to_vec(), Some(KERNELBASE_AT)),
     ] {
         let sections = sections(&file, at);
         assert!(!sections.is_empty());
@@ -55,6 +56,20 @@ fn every_part_of_a_file_lies_where_its_section_does() {
     // The stack and the pages below it, the three blocks, and the heap.
     assert_eq!(parts.len(), known + 6);
 }
+/// `address_waits.exe` asks for `WaitOnAddress` as programs in Rust do, by the name of a set.
+#[test]
+fn a_set_is_a_library() {
+    const SET: &str = "api-ms-win-core-synch-l1-2-0.dll";
+    let file = kept("address_waits.exe");
+    let asks = carrick_pe_loader::parse_all_imports(&PeHeaders::parse(&file).unwrap(), &file);
+    let mut asks = asks.expect("its imports").into_iter();
+    assert!(
+        asks.any(|one| one.dll_name == SET),
+        "it asks by another name"
+    );
+    let program = laid_out(&file).map(|_| ());
+    assert_eq!(program, Ok(()), "a program of Rust's kind doesn't start");
+}
 #[test]
 fn only_code_may_run() {
     let all = right(&hello());
@@ -63,6 +78,7 @@ fn only_code_may_run() {
     code.extend(sections(NTDLL, Some(NTDLL_AT)));
     code.extend(sections(KERNEL32, Some(KERNEL32_AT)));
     code.extend(sections(BCRYPTPRIMITIVES, Some(BCRYPTPRIMITIVES_AT)));
+    code.extend(sections(KERNELBASE, Some(KERNELBASE_AT)));
     let mut runs = 0;
     for part in image.parts() {
         let at = part.pages.start.get();
@@ -77,7 +93,7 @@ fn only_code_may_run() {
         }
         runs += usize::from(may_run)
     }
-    assert_eq!(runs, 4, "one for each file");
+    assert_eq!(runs, 5, "one for each file");
 }
 /// "The stack pointer is a multiple of 16 before each call", so it's 8 less after one, and 32 bytes above the return address are
 /// the function's own.
@@ -320,7 +336,7 @@ fn thread_data_has_to_be_in_the_file() {
     let long = refuses(|at| [at, at, at, 0, LONGEST_STACK]);
     assert_eq!(long, Some(BadProgram::Place));
     // Ours have none, and nobody would fill it.
-    for ours in [NTDLL, KERNEL32, BCRYPTPRIMITIVES] {
+    for ours in [NTDLL, KERNEL32, KERNELBASE, BCRYPTPRIMITIVES] {
         let heads = PeHeaders::parse(ours).expect("a library");
         assert!(heads.data_directory(9).is_none_or(|its| !its.is_present()));
     }

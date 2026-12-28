@@ -1,6 +1,6 @@
 //! The registers that a frame gives back.
 use crate::{CodeVa, StackVa};
-use carrick_nt_abi::exception::Context;
+use carrick_nt_abi::exception::{Context, Float, Registers as Its};
 use carrick_wire::wrong;
 
 /// A general register. The CPU numbers them so, and unwind data does too ("Operation info").
@@ -154,11 +154,26 @@ impl Registers {
     }
 }
 
+/// What of a `CONTEXT` may come back by [`only_what_counts`]. All of it is on the stack of whoever has the exception while handlers run, and that
+/// may be short. So the rest isn't here.
+#[derive(Clone, Copy, Debug)]
+pub struct Before {
+    registers: Its,
+    float: Float,
+}
+impl Before {
+    /// As they are now.
+    pub fn of(context: &Context) -> Before {
+        Before {
+            registers: context.registers,
+            float: context.float,
+        }
+    }
+}
 /// A handler says in `ContextFlags` which registers count when the program goes on. The others stay as they were when the exception came.
 ///
 /// The segments and the debug registers are left to the kernel, which doesn't let a program change them.
-pub fn only_what_counts(context: &mut Context, was: &Context) {
-    use carrick_nt_abi::exception::Registers as Its;
+pub fn only_what_counts(context: &mut Context, was: &Before) {
     let (its, was_there) = (&mut context.registers, &was.registers);
     let parts = its.parts;
     let counts = |part| parts & part == part || wrong!(EveryRegisterCounts);

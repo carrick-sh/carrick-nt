@@ -76,6 +76,37 @@ impl<'a> Library<'a> {
         None
     }
 }
+/// What is behind each of the names that [`is_a_set`] knows.
+pub const BEHIND_THE_SETS: &str = "kernelbase.dll";
+/// "API sets", which Windows was asked about (`rust_asks.json`). Behind each is a number, and any will do. The numbers before that count.
+const SETS: [&str; 3] = [
+    "api-ms-win-core-file-l1-1-",
+    "api-ms-win-core-heap-l1-1-",
+    "api-ms-win-core-synch-l1-2-",
+];
+/// Whether this is no library's own name, but one of those that Windows has for a part of [`BEHIND_THE_SETS`]. It's written as any library's
+/// name: in small or large letters, and with or without `.dll`. Programs in Rust find `WaitOnAddress` by such a name.
+///
+/// Bare: what a program has written, in UTF-16.
+pub fn is_a_set(wanted: &[u16]) -> bool {
+    let is = |its: &[u16], text: &str| {
+        let text = text.bytes().map(u16::from);
+        its.iter().copied().map(small).eq(text)
+    };
+    let point = wanted.iter().position(|letter| *letter == POINT);
+    let (name, ending) = wanted.split_at(point.unwrap_or(wanted.len()));
+    if !ending.is_empty() && !is(ending, ".dll") {
+        return false;
+    }
+    SETS.iter().any(|set| {
+        let Some((begins, number)) = name.split_at_checked(set.len()) else {
+            return false;
+        };
+        let is_a_digit = |letter: &u16| u8::try_from(*letter).is_ok_and(|its| its.is_ascii_digit());
+        let is_a_number = !number.is_empty() && number.iter().all(is_a_digit);
+        is(begins, set) && (is_a_number || wrong!(ASetNeedsNoNumber))
+    })
+}
 /// Windows knows small letters of other alphabets too. No library of ours has one in its name.
 fn small(letter: u16) -> u16 {
     match u8::try_from(letter) {

@@ -114,7 +114,9 @@ fn test_guest_dlls_architecture_and_exports() {
             "carrick_tell_time",
             "carrick_unwind",
             "carrick_wait",
-            "carrick_wait_for_any"
+            "carrick_wait_for_any",
+            "carrick_wake_watchers",
+            "carrick_watch"
         ]
     );
 
@@ -306,6 +308,23 @@ fn test_guest_dlls_architecture_and_exports() {
         );
         assert!(binding.resolved_va > ntdll_base);
     }
+
+    // The library behind the sets is on top of these two, and all that it asks for is there.
+    let base_bytes = kept("kernelbase.dll");
+    let base_headers = PeHeaders::parse(&base_bytes).expect("a library");
+    let base = parse_export_directory(&base_headers, &base_bytes);
+    let base = base.expect("a list").expect("it offers something");
+    assert_eq!(base.dll_name.to_ascii_lowercase(), "kernelbase.dll");
+    assert_eq!(
+        names(&base),
+        ["WaitOnAddress", "WakeByAddressAll", "WakeByAddressSingle"]
+    );
+    provider.register_module("kernel32.dll", kernel32_base, kernel32_exports);
+    let its_place = VirtualAddress::new(0x0000_7FFF_3000_0000);
+    let asked = parse_and_resolve_imports(&base_headers, &base_bytes, its_place, &provider)
+        .expect("ntdll.dll and kernel32.dll have what it asks for");
+    // To watch, to wake, and to say why not.
+    assert_eq!(asked.len(), 3);
 }
 
 #[test]
