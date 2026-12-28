@@ -1,0 +1,28 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "thread_stops",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "354f7c794f4ed8d251151cfd96f9db169288e34db0b13321fa1513570f1c551e",
+    "binary_hash_sha256": "c383e7244a585bcaffc27f5782d92a7b373ef5b2f62df9261fac841bda9cb60c",
+    "captured_at_utc": "2026-12-28T03:46:06Z",
+    "runs": 20
+  },
+  "execution": {
+    "command": [
+      "thread_stops.exe",
+      "wait"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "set control for one in a wait: 1 error 777\r\n  its end, before the event: 0x102\r\n  it ends with: 42\r\n  it came back from its wait: 0\r\n  its rax: 0x0\r\n  the event: 0x102\r\n",
+    "stdout_base64": "c2V0IGNvbnRyb2wgZm9yIG9uZSBpbiBhIHdhaXQ6IDEgZXJyb3IgNzc3DQogIGl0cyBlbmQsIGJlZm9yZSB0aGUgZXZlbnQ6IDB4MTAyDQogIGl0IGVuZHMgd2l0aDogNDINCiAgaXQgY2FtZSBiYWNrIGZyb20gaXRzIHdhaXQ6IDANCiAgaXRzIHJheDogMHgwDQogIHRoZSBldmVudDogMHgxMDINCg==",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}
