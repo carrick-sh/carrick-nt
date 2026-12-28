@@ -61,7 +61,7 @@ carrick_wire::mistakes! {
     /// A thread gets its handle first, and then its process has ended, and it never comes.
     AHandleForNobody => ["carrick-nt a_maker_is_ended_before_its_thread_comes" says "a handle for a thread that never was"];
     /// A thread has just come, and whoever waits for its end hears of it.
-    EveryThreadHasEnded => ["carrick-nt a_thread_comes_and_goes" says "one that runs has ended"];
+    EveryThreadHasEnded => ["carrick-nt a_thread_that_runs_has_not_ended" says "a look at one that runs"];
     /// A thread tells others that it has ended, and only then its process. Meanwhile somebody else may have been the last one.
     AnEndIsToldTooEarly => ["carrick-nt the_last_thread_says_how_the_process_ends" says "the code of another thread"];
     /// The last thread's own code counts for its process, though our `ntdll` has said another one.
