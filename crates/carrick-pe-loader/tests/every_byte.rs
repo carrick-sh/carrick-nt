@@ -2,12 +2,13 @@
 //! more memory than the file is long.
 #[expect(dead_code, reason = "others use the rest")]
 mod common;
+mod looks;
 #[expect(dead_code, reason = "others use the rest")]
 mod made;
 
 use carrick_pe_loader::{
     parse_all_imports, parse_export_directory, ExportError, ImportError, MappingPlan, PeError,
-    PeHeaders, PeLoader, StubExportProvider, VirtualAddress,
+    PeHeaders, PeLoader, SectionHeader, StubExportProvider, VirtualAddress,
 };
 use std::{
     alloc::{GlobalAlloc, Layout, System},
@@ -133,18 +134,40 @@ fn files() -> Vec<(String, Vec<u8>)> {
     all
 }
 
+/// A file up to this length has each of its bytes changed.
+const SMALL: usize = 64 << 10;
+/// Which bytes of a file are changed: all of a small one. Of a large one it's all that the reader looks at, and what lies close between them.
+/// It never sees the others, so its answer can't depend on them.
+/// A program that needs more than `ROOM` is planned here and never copied into its place, and a copy wouldn't look at what the bytes say.
+fn which(name: &str, file: &[u8]) -> Vec<usize> {
+    if file.len() <= SMALL {
+        return (0..file.len()).collect();
+    }
+    let looked = looks::looked_at(file, read);
+    let (len, left_out) = (file.len(), file.len() - looked.len());
+    println!(
+        "{name}: the reader never looks at {left_out} of {len} bytes, so they stay as they are"
+    );
+    looked
+}
+
 /// Changes one byte after the other, to each of these values, and asks for an answer every time.
-fn change_each(name: &str, file: &[u8], values: impl Fn(u8) -> Vec<u8> + Sync) -> Vec<String> {
+fn change_each(
+    name: &str,
+    file: &[u8],
+    which: &[usize],
+    values: impl Fn(u8) -> Vec<u8> + Sync,
+) -> Vec<String> {
     let next = AtomicUsize::new(0);
     let threads = thread::available_parallelism().map_or(1, usize::from);
     let work = || {
         let mut file = file.to_vec();
         let mut found = Vec::new();
         loop {
-            let at = next.fetch_add(1, Relaxed);
-            let Some(&was) = file.get(at) else {
+            let Some(&at) = which.get(next.fetch_add(1, Relaxed)) else {
                 return found;
             };
+            let was = file[at];
             for value in values(was) {
                 file[at] = value;
                 if let Some(why) = trouble(&file) {
@@ -189,16 +212,61 @@ fn the_files_have_all_that_can_be_read() {
 /// Each bit alone, and the values at the ends. That finds a check that is missing: too large, too small, zero, or with another sign.
 #[test]
 fn each_byte_of_every_file_may_be_wrong() {
-    let mut found = Vec::new();
+    let mut all = Vec::new();
     for (name, file) in files() {
         assert_eq!(trouble(&file), None, "{name}");
-        found.extend(change_each(&name, &file, |was| {
+        let which = which(&name, &file);
+        all.push((name, file, which));
+    }
+    // After each change, the reader looks at all of these again.
+    let work = |which: &[usize]| which.len() * which.len();
+    let long: Vec<_> = all
+        .iter()
+        .map(|(name, _, which)| (work(which), name))
+        .collect();
+    let sum: usize = long.iter().map(|(work, _)| work).sum();
+    assert!(
+        sum <= MOST_WORK,
+        "this takes too long: {sum} of {MOST_WORK}, by {:?}",
+        long.iter().max()
+    );
+    let mut found = Vec::new();
+    for (name, file, which) in all {
+        found.extend(change_each(&name, &file, &which, |was| {
             let mut all: Vec<_> = (0..8).map(|bit| was ^ (1 << bit)).collect();
             all.extend([0, 1, 0x7f, 0x80, 0xff]);
             all
         }));
     }
     no_trouble(&found);
+}
+/// The most that the test above may do: bytes that are changed times bytes that are read again, each time with all values. It's twice what the
+/// files here needed as the first large one came. That took 80 seconds on 4 CPUs.
+const MOST_WORK: usize = 60_000_000_000;
+
+/// Otherwise the test above could pass because it leaves out what the reader needs.
+#[test]
+fn a_large_file_is_changed_where_it_is_read() {
+    let file = common::kept("go_prints_a_line.exe");
+    assert!(file.len() > SMALL);
+    let which = which("Go's", &file);
+    let heads = PeHeaders::parse(&file).expect("good heads");
+    let imports = heads.data_directory(1).expect("it calls functions");
+    let imports = imports.virtual_address.0;
+    let its = |one: &&SectionHeader| one.virtual_address.0 <= imports;
+    let section = heads.sections.iter().rfind(its).expect("a section");
+    let imports = section.pointer_to_raw_data + imports - section.virtual_address.0;
+    let imports = imports as usize;
+    let new_heads = usize::from(file[0x3c]) + (usize::from(file[0x3d]) << 8);
+    // "Section Table": 40 bytes each, behind heads of 24 and 240 bytes.
+    let sections_end = new_heads + 24 + 240 + 40 * heads.sections.len();
+    for at in [0, 0x3c, new_heads, sections_end - 1, imports, imports + 19] {
+        assert!(which.contains(&at), "nobody changes byte {at:#x}");
+    }
+    // It's a program's code, and nobody reads that here.
+    let code = &heads.sections[0];
+    let code = code.pointer_to_raw_data as usize + code.size_of_raw_data as usize / 2;
+    assert!(!which.contains(&code), "somebody looks at {code:#x}");
 }
 
 /// The table is read where it lies, once to check it and once to use it. So its length costs no memory.
