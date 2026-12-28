@@ -68,6 +68,8 @@ A program sees something else here than on real Windows, and it's meant to be so
 A program's file can say that each thread has some data of its own, and name functions that hear of a thread's beginning and end.
 - **The other threads still run when these functions hear that the program ends.** `ExitProcess` on Windows ends them first, says Microsoft's page. Our kernel has no call for that yet. If a second thread calls `ExitProcess` meanwhile, it waits until the program has ended, and the first one's code counts.
 - **A function that waits for another thread's end while the program ends may wait for good.** On Windows that thread has gone already. Here it goes on, and if it calls `ExitProcess` itself, it waits for the function.
+- **A program that catches an exception around its own `ExitProcess` and goes on doesn't end.** Such a function has the exception, and the program lands behind the call. From then on the end belongs to a thread that has forgotten it, and every other one that calls `ExitProcess` waits for good. Nobody has asked Windows about it.
+- **A thread that is suspended in the middle of `ExitProcess` holds up all others that call it.** Whoever has suspended it and then calls `ExitProcess` waits for good. On Windows the first thread to end the program has ended the others.
 - **If such a function calls `ExitThread` while the program ends, the program ends at once,** with the code of `ExitProcess`. Nobody has asked Windows which code counts there.
 - **A stack and the data above it have 128 MiB together at most.** So a program that asks for a stack of just that length starts without such data, and is refused with it.
 - **The data lies above the thread's stack.** The stack is as long as the program wants it, and `GetCurrentThreadStackLimits` doesn't count the data. `VirtualQuery` shows both as one region.
@@ -109,6 +111,7 @@ Every process has one, and `HeapCreate` isn't written.
 ## Not asked yet
 We chose these, and real Windows may do something else.
 - `GetQueuedCompletionStatus` and `GetQueuedCompletionStatusEx` look at each place for an answer before they take a packet, and `DuplicateHandle` does before it makes a handle. If a place isn't there, the program has an exception, and nothing is lost.
+- If the page for the list of `GetQueuedCompletionStatusEx` goes away while the call waits, the packet that it has just taken is lost, and the program has an exception. Only another thread of the program can take the page away.
 - `DuplicateHandle` with null for the new handle makes it, and nobody hears of it. Microsoft's page allows that.
 - `DUPLICATE_CLOSE_SOURCE` closes the first handle also if there is no copy, as Microsoft's page says.
 - `SetConsoleCtrlHandler` with null always works, and changes nothing: nobody can press Ctrl+C here.

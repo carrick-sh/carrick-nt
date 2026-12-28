@@ -6,8 +6,8 @@ use carrick_nt_abi::{GuestVa, LoadedImage, NtHandle, Rva, ThreadData, ThreadSlot
 use carrick_nt_payload::{Lie, Part, Region, Start};
 use carrick_nt_user::{REGION as HEAP_LEN, room};
 use carrick_pe_loader::{
-    ExportError, ExportProvider, ExportTarget, ImportError, ImportSymbolRef, MappingError,
-    MappingPlan, PageProtection, PeError, PeExportProvider, PeHeaders, PeLoader,
+    ExportError, ExportProvider, ExportTarget, ImportError, ImportSymbolRef, MappedRegion,
+    MappingError, MappingPlan, PageProtection, PeError, PeExportProvider, PeHeaders, PeLoader,
     ProcessMemoryConfig, ProcessMemoryImage, VirtualAddress, VirtualRange, parse_export_directory,
 };
 use carrick_wire::wrong;
@@ -430,8 +430,12 @@ fn number_data(plan: &MappingPlan<'_>, whole: &mut [u8]) -> Result<(), BadProgra
     let place = at.and_then(|at| whole.get_mut(at..at.checked_add(size_of::<u32>())?));
     let place = place.ok_or(BadProgram::ThreadLocal)?;
     let number = VirtualRange::from_start_size(its.index_va, size_of::<u32>() as u64);
-    // The heads are none of its sections. In a gap nobody could read it.
-    let is_there = number.is_ok_and(|its| plan.is_all_in(its, |part| part.name != "headers"));
+    // The heads are none of its sections. They lie where the file begins, and a section can have any name. In a gap nobody could read it.
+    let is_a_section = |part: &MappedRegion| match wrong!(ANameSaysWhatAPartIs) {
+        true => part.name != "headers",
+        false => part.virtual_range.start != plan.image_base,
+    };
+    let is_there = number.is_ok_and(|its| plan.is_all_in(its, is_a_section));
     if !is_there && !wrong!(TheHeadsHaveRoom) {
         return Err(BadProgram::ThreadLocal);
     }

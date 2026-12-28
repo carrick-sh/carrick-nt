@@ -326,6 +326,19 @@ fn thread_data_has_to_be_in_the_file() {
     }
 }
 
+/// A file can call its parts whatever it likes, and each of them has room for a number all the same.
+#[test]
+fn a_part_can_be_called_headers() {
+    let mut file = with_thread_data(|at| [at, at + 8, at, 0, 0]);
+    let heads = PeHeaders::parse(&file).expect("a program");
+    let sections = heads.dos.e_lfanew as usize + 4 + 20 + 112 + 16 * 8;
+    for nth in 0..heads.sections.len() {
+        file[sections + 40 * nth..][..8].copy_from_slice(b"headers\0")
+    }
+    let end = laid_out(&file).map(drop).err();
+    assert_eq!(end, None, "a part was taken for the heads");
+}
+
 /// The last part of this file lies one page further on, so there is a page of nothing before it.
 #[test]
 fn thread_data_isnt_in_a_gap() {
