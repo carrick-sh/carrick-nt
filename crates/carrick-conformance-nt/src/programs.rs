@@ -339,6 +339,30 @@ pub const END_EDGES: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/end_edges",
     kind: Kind::Program,
 };
+/// Which names an environment can have, how a program sets them, and what it hears of one that isn't there.
+pub const ENVIRONMENT_RULES: Kept = Kept {
+    file: "environment_rules.exe",
+    package: "crates/carrick-conformance-nt/fixtures/environment_rules",
+    kind: Kind::Program,
+};
+/// What a machine says of its time zone, its names, its processes and a program's libraries.
+pub const MACHINE_SAYS: Kept = Kept {
+    file: "machine_says.exe",
+    package: "crates/carrick-conformance-nt/fixtures/machine_says",
+    kind: Kind::Program,
+};
+/// What a frame's handler sees of what the first handlers changed, and where each of them begins on the stack.
+pub const HANDLER_LOOKS: Kept = Kept {
+    file: "handler_looks.exe",
+    package: "crates/carrick-conformance-nt/fixtures/handler_looks",
+    kind: Kind::Program,
+};
+/// The names of a mutex, one that its owner left behind, and who gets it when several wait.
+pub const MUTEX_EDGES: Kept = Kept {
+    file: "mutex_edges.exe",
+    package: "crates/carrick-conformance-nt/fixtures/mutex_edges",
+    kind: Kind::Program,
+};
 /// What the heap says of a block that it doesn't have.
 pub const HEAP_WRONG: Kept = Kept {
     file: "heap_wrong.exe",
@@ -396,7 +420,7 @@ pub const BCRYPTPRIMITIVES: Kept = Kept {
     package: "crates/carrick-bcryptprimitives",
     kind: Kind::Library,
 };
-pub const ALL: [Kept; 51] = [
+pub const ALL: [Kept; 55] = [
     HELLO_CONSOLE,
     ECHO_CMDLINE_ENV,
     START_STATE,
@@ -438,6 +462,10 @@ pub const ALL: [Kept; 51] = [
     LAST_WORDS,
     END_EDGES,
     PIPE_EDGES,
+    ENVIRONMENT_RULES,
+    MACHINE_SAYS,
+    HANDLER_LOOKS,
+    MUTEX_EDGES,
     HEAP_WRONG,
     RUST_NAMES,
     THREAD_STOPS,
@@ -470,7 +498,7 @@ const fn ends(name: &'static str, kept: Kept, words: &'static [&'static str]) ->
     Recording { name, kept, words }
 }
 /// Every recording that there must be.
-pub const RECORDINGS: [Recording; 114] = [
+pub const RECORDINGS: [Recording; 118] = [
     plain("hello_console", HELLO_CONSOLE),
     Recording {
         name: "echo_cmdline_env",
@@ -598,6 +626,10 @@ pub const RECORDINGS: [Recording; 114] = [
     ends("pipe_edges-terminated", PIPE_EDGES, &["terminated"]),
     ends("pipe_edges-readers", PIPE_EDGES, &["readers"]),
     ends("pipe_edges-writers", PIPE_EDGES, &["writers"]),
+    plain("environment_rules", ENVIRONMENT_RULES),
+    plain("machine_says", MACHINE_SAYS),
+    plain("handler_looks", HANDLER_LOOKS),
+    plain("mutex_edges", MUTEX_EDGES),
     ends("heap_wrong-size-null", HEAP_WRONG, &["size-null"]),
     ends("heap_wrong-size-middle", HEAP_WRONG, &["size-middle"]),
     ends("heap_wrong-again-freed", HEAP_WRONG, &["again-freed"]),

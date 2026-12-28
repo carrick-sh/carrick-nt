@@ -99,7 +99,7 @@ for word in freed cancelled terminated; do
 done
 capture pipe_rules --app-args close --timeout 120 --output tests/oracle/receipts/pipe_rules-close.json
 capture pipe_rules --app-args suspended --timeout 120 --output tests/oracle/receipts/pipe_rules-suspended.json
-for name in tls_rules heap_rules address_waits rust_asks text_rules file_opens rust_names what_follows folder_lists last_words end_edges; do
+for name in tls_rules heap_rules address_waits rust_asks text_rules file_opens rust_names what_follows folder_lists last_words end_edges environment_rules machine_says handler_looks mutex_edges; do
   capture $name --timeout 60
 done
 # It waits often, and takes about half a minute.
@@ -169,6 +169,10 @@ capture echo_cmdline_env --app-args "arg1 arg2" --env CARRICK_TEST=differential_
 | `last_words` | what the function of a program's file finds when it hears that the program ends: whether three other threads have gone by then, and with which code. With `makes` it makes a new thread, and with `twice` it calls `ExitProcess` once more, with another code |
 | `end_edges` | the edges of a program's end: whether one of 40 threads hears that another one has ended with the program, and with which code. With `makes` the function of the program's file makes a thread then, with `crashes` it reads where nothing is, and with `terminates` it calls `TerminateProcess` |
 | `pipe_edges` | the edges of a pipe: whether a waiting write has its bytes in the program's memory or already in the pipe, which sizes a pipe can have, how a handle says that a child inherits it, and two readers with one handle. With `freed` the memory of a waiting write is given back, with `cancelled` its thread is told to stop (`CancelSynchronousIo`), and with `terminated` the thread is ended, and a waiting reader's too. With `readers` the first of two readers is suspended, and with `writers` a write waits behind another one |
+| `environment_rules` | the words of a program's environment: a name that isn't there, too little room, new, changed and empty ones, and which names there can be. It sets its own names and lists no others |
+| `machine_says` | the machine's time zone (run it where the clock is on UTC), how long the computer's names are said to be, the list of processes, and the list of a program's libraries. The names themselves stay on the machine |
+| `handler_looks` | what a frame's handler sees of the flags and registers that the first handlers changed, which of them the program has afterwards, and how far below the failed instruction each handler begins |
+| `mutex_edges` | the edges of a mutex: its names and how long they can be, one that its owner left behind in a wait for several, and who gets it when three wait and the first is suspended. It waits often, and takes some seconds |
 | `heap_wrong` | what the heap says of a block that it doesn't have: `HeapSize` and `HeapReAlloc` of one that has been given back and of an address inside a block, `HeapSize` of nothing, and a long block that is given back twice. Each word is one question, because the program may end with it |
 | `rust_names` | what every program with Rust's standard library names, whether it uses it or not: a mutex with a name, which thread may let it go, a thread's own registers (`RtlCaptureContext`), and `NtReadFile` with one thing wrong after the other |
 | `handler_ends` | how a program ends when nobody takes its exception: which frames hear of it, whether the filter is asked again, and with which code it ends. Each word is another way |
