@@ -94,9 +94,10 @@ done
 # It waits often, and takes about half a minute.
 capture pipe_rules --timeout 120
 capture pipe_edges --timeout 120
-for word in freed cancelled terminated; do
+for word in freed cancelled terminated readers writers; do
   capture pipe_edges --app-args $word --timeout 60 --output tests/oracle/receipts/pipe_edges-$word.json
 done
+capture pipe_handles
 capture pipe_rules --app-args close --timeout 120 --output tests/oracle/receipts/pipe_rules-close.json
 capture pipe_rules --app-args suspended --timeout 120 --output tests/oracle/receipts/pipe_rules-suspended.json
 for name in tls_rules heap_rules address_waits rust_asks text_rules file_opens rust_names what_follows folder_lists last_words end_edges environment_rules machine_says handler_looks mutex_edges; do
@@ -112,6 +113,11 @@ for word in makes twice; do
 done
 for word in makes crashes terminates; do
   capture end_edges --app-args $word --timeout 60 --output tests/oracle/receipts/end_edges-$word.json
+done
+capture c_library
+capture c_library --app-args "args one two *.exe" --output tests/oracle/receipts/c_library-args.json
+for word in argv-3 new-mode-2 locale-3 fmode-1 terminate exit exit-minus-1 exit-now exit-process exit-on-a-thread exit-twice one-more many cexit c_exit callback-twice; do
+  capture c_library --app-args $word --output tests/oracle/receipts/c_library-$word.json
 done
 # Each run waits until Windows' own threads have left the program.
 capture last_one --timeout 400
@@ -179,10 +185,12 @@ capture echo_cmdline_env --app-args "arg1 arg2" --env CARRICK_TEST=differential_
 | `what_follows` | what comes after something has gone wrong: where a file's next read begins after one that had no place for its bytes, and what two handles of one file share. With the word `leaves` a function of its file calls `ExitThread` while `ExitProcess` runs, with `stays` another thread is there too, and with `twice` it gives a block of the heap back twice |
 | `folder_lists` | the names of a folder through its handle, as `os.ReadDir` of a Go program asks: how they come in pieces, what too little room does, and where a list begins again. Also what a handle says of its volume. It works in a folder of its own and takes it away again |
 | `last_thread` | **no recording, a person runs it and reads it.** With which code a program ends whose last thread returns 5 from the entry point: 0 in 39 of 40 runs, after more than two minutes, and 5 in one, at once. So Windows has two answers to this question, and `last_one` asks a clearer one. `carrick-oracle-capture --runs 40 --timeout 240` prints the code and the time of each run |
+| `c_library` | the 24 functions of the C library that every ordinary Rust program names, in `ucrtbase.dll`: what each answers, and how a program ends with it. With `args` it says how its line comes apart. Each other word is one way to end, or one wrong value, because the program may end with it. It needs no other library than Windows' own |
 | `last_one` | with which code a program ends if its threads return. It first waits until it has only one thread, because Windows seems to have some of its own in a new program, and that takes some minutes. Without a word the only thread returns 5, with `another` a second one returns 6 after it, and with `before` a second one returns 6 first |
 | `last_words` | what the function of a program's file finds when it hears that the program ends: whether three other threads have gone by then, and with which code. With `makes` it makes a new thread, and with `twice` it calls `ExitProcess` once more, with another code |
 | `end_edges` | the edges of a program's end: whether one of 40 threads hears that another one has ended with the program, and with which code. With `makes` the function of the program's file makes a thread then, with `crashes` it reads where nothing is, and with `terminates` it calls `TerminateProcess` |
-| `pipe_edges` | the edges of a pipe: whether a waiting write has its bytes in the program's memory or already in the pipe, which sizes a pipe can have, how a handle says that a child inherits it, and two readers with one handle. With `freed` the memory of a waiting write is given back, with `cancelled` its thread is told to stop (`CancelSynchronousIo`), and with `terminated` the thread is ended, and a waiting reader's too. With `readers` the first of two readers is suspended, and with `writers` a write waits behind another one |
+| `pipe_edges` | the edges of a pipe: whether a waiting write has its bytes in the program's memory or already in the pipe, which sizes a pipe can have, how a handle says that a child inherits it, and two readers with one handle. With `freed` the memory of a waiting write is given back, with `cancelled` its thread is told to stop (`CancelSynchronousIo`), and with `terminated` the thread is ended, and a waiting reader's too. With `readers` the first of two readers is suspended, and with `writers` a write waits behind another one. Without a word it ends with 0xc0000005, where it asks for a pipe without a place for the second handle |
+| `pipe_handles` | what `pipe_edges` asks behind that: who inherits a pipe's handles and how that is changed, a write of no bytes at a full pipe, and two readers with one handle |
 | `environment_rules` | the words of a program's environment: a name that isn't there, too little room, new, changed and empty ones, and which names there can be. It sets its own names and lists no others |
 | `machine_says` | the machine's time zone (run it where the clock is on UTC), how long the computer's names are said to be, the list of processes, and the list of a program's libraries. The names themselves stay on the machine |
 | `handler_looks` | what a frame's handler sees of the flags and registers that the first handlers changed, which of them the program has afterwards, and how far below the failed instruction each handler begins |

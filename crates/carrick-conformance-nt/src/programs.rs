@@ -335,6 +335,12 @@ pub const PIPE_EDGES: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/pipe_edges",
     kind: Kind::Program,
 };
+/// Who inherits a pipe's handles, and what one handle does for two readers.
+pub const PIPE_HANDLES: Kept = Kept {
+    file: "pipe_handles.exe",
+    package: "crates/carrick-conformance-nt/fixtures/pipe_handles",
+    kind: Kind::Program,
+};
 /// What other threads can still hear of a program's end, and what happens if that function fails.
 pub const END_EDGES: Kept = Kept {
     file: "end_edges.exe",
@@ -381,6 +387,12 @@ pub const CATCH_RULES: Kept = Kept {
 pub const COPIES: Kept = Kept {
     file: "copies.exe",
     package: "crates/carrick-conformance-nt/fixtures/copies",
+    kind: Kind::Program,
+};
+/// What an ordinary program asks of the C library before its `main`, and at its end.
+pub const C_LIBRARY: Kept = Kept {
+    file: "c_library.exe",
+    package: "crates/carrick-conformance-nt/fixtures/c_library",
     kind: Kind::Program,
 };
 /// With which code a program ends if its threads return, one after the other.
@@ -451,7 +463,7 @@ pub const BCRYPTPRIMITIVES: Kept = Kept {
     package: "crates/carrick-bcryptprimitives",
     kind: Kind::Library,
 };
-pub const ALL: [Kept; 60] = [
+pub const ALL: [Kept; 62] = [
     HELLO_CONSOLE,
     ECHO_CMDLINE_ENV,
     START_STATE,
@@ -493,6 +505,7 @@ pub const ALL: [Kept; 60] = [
     LAST_WORDS,
     END_EDGES,
     PIPE_EDGES,
+    PIPE_HANDLES,
     ENVIRONMENT_RULES,
     MACHINE_SAYS,
     HANDLER_LOOKS,
@@ -500,6 +513,7 @@ pub const ALL: [Kept; 60] = [
     RUST_PANICS,
     CATCH_RULES,
     COPIES,
+    C_LIBRARY,
     LAST_ONE,
     HEAP_WRONG,
     RUST_NAMES,
@@ -534,7 +548,7 @@ const fn ends(name: &'static str, kept: Kept, words: &'static [&'static str]) ->
     Recording { name, kept, words }
 }
 /// Every recording that there must be.
-pub const RECORDINGS: [Recording; 128] = [
+pub const RECORDINGS: [Recording; 147] = [
     plain("hello_console", HELLO_CONSOLE),
     Recording {
         name: "echo_cmdline_env",
@@ -662,6 +676,7 @@ pub const RECORDINGS: [Recording; 128] = [
     ends("pipe_edges-terminated", PIPE_EDGES, &["terminated"]),
     ends("pipe_edges-readers", PIPE_EDGES, &["readers"]),
     ends("pipe_edges-writers", PIPE_EDGES, &["writers"]),
+    plain("pipe_handles", PIPE_HANDLES),
     plain("environment_rules", ENVIRONMENT_RULES),
     plain("machine_says", MACHINE_SAYS),
     plain("handler_looks", HANDLER_LOOKS),
@@ -677,6 +692,32 @@ pub const RECORDINGS: [Recording; 128] = [
     ends("rust_panics-which-library", RUST_PANICS, &["which-library"]),
     plain("catch_rules", CATCH_RULES),
     plain("copies", COPIES),
+    plain("c_library", C_LIBRARY),
+    ends(
+        "c_library-args",
+        C_LIBRARY,
+        &["args", "one", "two", "*.exe"],
+    ),
+    ends("c_library-argv-3", C_LIBRARY, &["argv-3"]),
+    ends("c_library-new-mode-2", C_LIBRARY, &["new-mode-2"]),
+    ends("c_library-locale-3", C_LIBRARY, &["locale-3"]),
+    ends("c_library-fmode-1", C_LIBRARY, &["fmode-1"]),
+    ends("c_library-terminate", C_LIBRARY, &["terminate"]),
+    ends("c_library-exit", C_LIBRARY, &["exit"]),
+    ends("c_library-exit-minus-1", C_LIBRARY, &["exit-minus-1"]),
+    ends("c_library-exit-now", C_LIBRARY, &["exit-now"]),
+    ends("c_library-exit-process", C_LIBRARY, &["exit-process"]),
+    ends(
+        "c_library-exit-on-a-thread",
+        C_LIBRARY,
+        &["exit-on-a-thread"],
+    ),
+    ends("c_library-exit-twice", C_LIBRARY, &["exit-twice"]),
+    ends("c_library-one-more", C_LIBRARY, &["one-more"]),
+    ends("c_library-many", C_LIBRARY, &["many"]),
+    ends("c_library-cexit", C_LIBRARY, &["cexit"]),
+    ends("c_library-c_exit", C_LIBRARY, &["c_exit"]),
+    ends("c_library-callback-twice", C_LIBRARY, &["callback-twice"]),
     plain("last_one", LAST_ONE),
     ends("last_one-another", LAST_ONE, &["another"]),
     ends("last_one-before", LAST_ONE, &["before"]),
