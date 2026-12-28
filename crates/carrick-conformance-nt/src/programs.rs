@@ -209,6 +209,12 @@ pub const SMALL_ANSWERS: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/small_answers",
     kind: Kind::Program,
 };
+/// What a program can do to the registers of a thread that it has suspended.
+pub const THREAD_STOPS: Kept = Kept {
+    file: "thread_stops.exe",
+    package: "crates/carrick-conformance-nt/fixtures/thread_stops",
+    kind: Kind::Program,
+};
 /// Handlers that fail themselves, and a program that goes on where it can't.
 pub const HANDLER_EDGES: Kept = Kept {
     file: "handler_edges.exe",
@@ -237,7 +243,7 @@ pub const KERNEL32: Kept = Kept {
     package: "crates/carrick-kernel32",
     kind: Kind::Library,
 };
-pub const ALL: [Kept; 28] = [
+pub const ALL: [Kept; 29] = [
     HELLO_CONSOLE,
     ECHO_CMDLINE_ENV,
     START_STATE,
@@ -261,6 +267,7 @@ pub const ALL: [Kept; 28] = [
     TIMER_RULES,
     LIBRARY_NAMES,
     SMALL_ANSWERS,
+    THREAD_STOPS,
     HANDLER_EDGES,
     COMPLETION_PORT,
     COMPLETION_PORT_THREADS,
@@ -288,7 +295,7 @@ const fn ends(name: &'static str, kept: Kept, words: &'static [&'static str]) ->
     Recording { name, kept, words }
 }
 /// Every recording that there must be.
-pub const RECORDINGS: [Recording; 58] = [
+pub const RECORDINGS: [Recording; 61] = [
     plain("hello_console", HELLO_CONSOLE),
     Recording {
         name: "echo_cmdline_env",
@@ -369,6 +376,9 @@ pub const RECORDINGS: [Recording; 58] = [
     plain("timer_rules", TIMER_RULES),
     plain("library_names", LIBRARY_NAMES),
     plain("small_answers", SMALL_ANSWERS),
+    plain("thread_stops", THREAD_STOPS),
+    ends("thread_stops-wait", THREAD_STOPS, &["wait"]),
+    ends("thread_stops-vectors", THREAD_STOPS, &["vectors"]),
     plain("handler_edges", HANDLER_EDGES),
     ends("handler_edges-list-raises", HANDLER_EDGES, &["list-raises"]),
     ends(
