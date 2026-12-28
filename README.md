@@ -8,8 +8,8 @@ kept programs run on Carrick's kernel, except those that the list below names, o
 and exit codes match what real Windows Server 2025 recorded for the exact same
 binaries (`tests/oracle/receipts/`). The kernel knows calls to write
 and to end. After a failed instruction it tells our `ntdll` what has happened, and
-it lets a program go on with other registers. Nobody asks a program's own handlers
-yet. A program from elsewhere won't run.
+it lets a program go on with other registers. Our `ntdll` asks the program's own
+handlers, and a frame can take an exception. A program from elsewhere won't run.
 
 - **`write_to_pipes.exe`** does not run on Carrick yet because `CreatePipe` is
   not implemented in our `kernel32`. Another test (`a_write_to_a_closed_pipe_is_refused`
@@ -19,12 +19,13 @@ yet. A program from elsewhere won't run.
   `CreatePipe` are not implemented in our `kernel32`. Another test
   (`a_partially_mapped_buffer_writes_nothing` in `crates/carrick-nt/tests/calls.rs`)
   covers what Windows recorded when only the first part of a buffer is mapped.
-- **`exceptions.exe`, `exceptions_stack.exe`, `handler_rules.exe`,
-  `image_rules.exe`, `memory_rules.exe`, `waits_many.exe`, `thread_control.exe`,
-  `file_rules.exe`, `unwinding.exe`, `handler_edges.exe`, `completion_port.exe`
-  and `completion_port_threads.exe`** each ask real Windows about one subject. They are here to be
-  recorded. None of them runs on Carrick yet: our `kernel32` has only a few of the
-  functions that they call.
+- **`exceptions.exe fastfail`** ends with another code. The core under us doesn't
+  say which interrupt an instruction asked for.
+- **`exceptions_stack.exe`, `image_rules.exe`, `memory_rules.exe`,
+  `waits_many.exe`, `thread_control.exe`, `file_rules.exe`, `handler_edges.exe`,
+  `completion_port.exe` and `completion_port_threads.exe`** each ask real Windows about one subject. They are here to be
+  recorded. No test runs them on Carrick yet, and our `kernel32` doesn't have all of the
+  functions that most of them call.
 - **`returns.exe`** differs in timing: when a program's entry point returns
   instead of calling `ExitProcess`, our `ntdll` ends the process immediately
   with exit code `0`, discarding the returned value. On real Windows Server
@@ -42,7 +43,7 @@ yet. A program from elsewhere won't run.
 | `carrick-kernel-both` | The kernel file that knows Linux and Windows programs |
 | `carrick-pe-loader`, `carrick-nt-abi` | Program files, and Windows' numbers and records |
 | `carrick-ntdll`, `carrick-kernel32` | Our own two libraries |
-| `carrick-nt-user` | What those two know that needs no kernel, tested on Linux. So far: one step up from a frame |
+| `carrick-nt-user` | What those two know that needs no kernel, tested on Linux. So far: who is asked about an exception, and what a failed instruction was |
 | `carrick-conformance-nt` | The programs, what real Windows did with them, and how to compare |
 
 Before a push: `cargo test --workspace --locked --no-fail-fast`, `scripts/lint.sh`, and
@@ -53,6 +54,9 @@ Before a push: `cargo test --workspace --locked --no-fail-fast`, `scripts/lint.s
 - `programs/` holds our own Windows programs and our own `ntdll.dll` and
   `kernel32.dll`, as built. `cargo xtask programs` makes them, and a test says
   whether they are still what their sources make. No file of Microsoft's is here.
+  `go_prints_a_line.exe` is a Go program of ours. `scripts/build-go-programs.sh`
+  builds it with one version of Go, and says whether it's still the same. It
+  doesn't run on Carrick yet.
 - **Our libraries export only what real Windows has been asked about.** A recorded
   program has to call each function (`every_export_has_its_question`). A program that
   wants another one doesn't start, and the error has its name. What begins with
@@ -63,3 +67,6 @@ Before a push: `cargo test --workspace --locked --no-fail-fast`, `scripts/lint.s
 Work is tracked on the org project board "Carrick shared kernel".
 
 Licensed under either of Apache License, Version 2.0 or MIT license, at your option.
+
+`programs/go_prints_a_line.exe` has a part from outside in it: Go's runtime and library, copyright
+The Go Authors, under the BSD license in `programs/LICENSE-go`.

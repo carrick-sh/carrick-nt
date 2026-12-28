@@ -111,7 +111,7 @@ capture echo_cmdline_env --app-args "arg1 arg2" --env CARRICK_TEST=differential_
 | `completion_port_threads` | the same with several threads: who wakes, and what a thread hears whose port is closed |
 | `image_ends` | **no recording, a person runs it once and reads it.** It starts a file whose last list has no end before the image's end, again and again, and says how each of them ends. Without a word that's the import directory, and with the word `names` a list of names. It takes up to twenty minutes |
 
-Our own libraries can't run these yet, from `exceptions` on.
+Our own libraries can't run all of them yet. `crates/carrick-nt/tests/windows.rs` has those that they do.
 
 `cargo test --no-fail-fast -p carrick-conformance-nt --test programs` verifies that every committed receipt matches the kept binary and its source, and `cargo test --no-fail-fast -p carrick-nt --test windows` checks Carrick's kernel against the recordings. If a test fails after a new recording, Windows is right and our kernel must be updated to match.
 

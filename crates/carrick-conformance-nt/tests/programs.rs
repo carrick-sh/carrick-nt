@@ -1,6 +1,6 @@
 //! The kept programs are what their sources make, and what real Windows has run.
 use carrick_conformance_nt::{
-    programs::{root, Kind, Recording, ALL, NEVER_RECORDED, RECORDINGS},
+    programs::{root, Kind, Recording, Sources, ALL, NEVER_RECORDED, RECORDINGS},
     receipt::{compute_sha256, OracleReceipt},
 };
 use std::fs;
@@ -16,6 +16,17 @@ fn the_kept_programs_are_what_their_sources_make() {
         other, [""; 0],
         "these differ. If you have changed a source, run `cargo xtask programs`"
     );
+}
+
+/// The folder doesn't count, nor how long its name is. Somebody else's is always another one.
+#[test]
+fn another_folder_makes_the_same_files() {
+    let sources = Sources::copied_to("a-folder-with-another-name").expect("a copy");
+    let other = ALL.iter().filter(|one| {
+        one.build_from(&sources).expect("it builds") != one.build().expect("here too")
+    });
+    let other: Vec<_> = other.map(|one| one.file).collect();
+    assert_eq!(other, [""; 0], "another folder makes others of these");
 }
 
 fn receipt(of: &Recording) -> OracleReceipt {

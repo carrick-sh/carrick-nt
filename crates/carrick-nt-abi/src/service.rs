@@ -27,6 +27,17 @@ pub enum NtServiceId {
     GoesOn = 4,
     /// Our own: nobody has taken an exception, so the process ends with its code.
     NobodyTookIt = 5,
+    /// Our own: puts a handler into one of the program's two lists. A [`List`](crate::List), an [`End`](crate::End) of it, and the
+    /// handler's address. It gives back the handler's [`Turn`](crate::Turn).
+    AddsHandler = 6,
+    /// Our own: takes a handler out of a list again. The list, and the handler's turn.
+    RemovesHandler = 7,
+    /// Our own: whose turn is next. A list, and the turn that was the last one, or 0. It gives back a turn and an address.
+    NextHandler = 8,
+    /// Our own: sets the filter for what nobody handles. Its address, or 0. It gives back the one before.
+    SetsFilter = 9,
+    /// Our own: gives back that filter's address, or 0.
+    TellsFilter = 10,
 }
 
 impl NtServiceId {
@@ -39,6 +50,11 @@ impl NtServiceId {
             3 => Some(Self::NtClose),
             4 => Some(Self::GoesOn),
             5 => Some(Self::NobodyTookIt),
+            6 => Some(Self::AddsHandler),
+            7 => Some(Self::RemovesHandler),
+            8 => Some(Self::NextHandler),
+            9 => Some(Self::SetsFilter),
+            10 => Some(Self::TellsFilter),
             _ => None,
         }
     }
@@ -58,6 +74,11 @@ impl fmt::Debug for NtServiceId {
             Self::NtClose => write!(f, "NtClose (3)"),
             Self::GoesOn => write!(f, "GoesOn (4)"),
             Self::NobodyTookIt => write!(f, "NobodyTookIt (5)"),
+            Self::AddsHandler => write!(f, "AddsHandler (6)"),
+            Self::RemovesHandler => write!(f, "RemovesHandler (7)"),
+            Self::NextHandler => write!(f, "NextHandler (8)"),
+            Self::SetsFilter => write!(f, "SetsFilter (9)"),
+            Self::TellsFilter => write!(f, "TellsFilter (10)"),
         }
     }
 }
@@ -70,6 +91,11 @@ impl fmt::Display for NtServiceId {
             Self::NtClose => write!(f, "NtClose"),
             Self::GoesOn => write!(f, "GoesOn"),
             Self::NobodyTookIt => write!(f, "NobodyTookIt"),
+            Self::AddsHandler => write!(f, "AddsHandler"),
+            Self::RemovesHandler => write!(f, "RemovesHandler"),
+            Self::NextHandler => write!(f, "NextHandler"),
+            Self::SetsFilter => write!(f, "SetsFilter"),
+            Self::TellsFilter => write!(f, "TellsFilter"),
         }
     }
 }

@@ -34,6 +34,12 @@ impl NtStatus {
     /// STATUS_IN_PAGE_ERROR (0xC0000006): The required data was not placed into memory because of an I/O error.
     pub const STATUS_IN_PAGE_ERROR: Self = Self(0xC000_0006);
 
+    /// STATUS_NO_MORE_ENTRIES (0x8000001A): There is no next one.
+    pub const STATUS_NO_MORE_ENTRIES: Self = Self(0x8000_001A);
+
+    /// STATUS_INSUFFICIENT_RESOURCES (0xC000009A): The kernel has no room for it.
+    pub const STATUS_INSUFFICIENT_RESOURCES: Self = Self(0xC000_009A);
+
     /// STATUS_INVALID_HANDLE (0xC0000008): An invalid handle was specified.
     pub const STATUS_INVALID_HANDLE: Self = Self(0xC000_0008);
 
@@ -58,8 +64,37 @@ impl NtStatus {
     /// STATUS_OBJECT_NAME_NOT_FOUND (0xC0000034): The object name does not exist.
     pub const STATUS_OBJECT_NAME_NOT_FOUND: Self = Self(0xC000_0034);
 
+    /// STATUS_NONCONTINUABLE_EXCEPTION (0xC0000025): A program wants to go on after an exception that is final.
+    pub const STATUS_NONCONTINUABLE_EXCEPTION: Self = Self(0xC000_0025);
+
+    /// STATUS_INVALID_DISPOSITION (0xC0000026): An exception handler gave an answer that isn't one.
+    pub const STATUS_INVALID_DISPOSITION: Self = Self(0xC000_0026);
+
+    /// STATUS_UNWIND (0xC0000027): A program leaves its frames without an exception.
+    pub const STATUS_UNWIND: Self = Self(0xC000_0027);
+
+    /// STATUS_FLOAT_DENORMAL_OPERAND (0xC000008D): Floating-point denormal operand.
+    pub const STATUS_FLOAT_DENORMAL_OPERAND: Self = Self(0xC000_008D);
+
+    /// STATUS_FLOAT_DIVIDE_BY_ZERO (0xC000008E): Floating-point division by zero.
+    pub const STATUS_FLOAT_DIVIDE_BY_ZERO: Self = Self(0xC000_008E);
+
+    /// STATUS_FLOAT_INEXACT_RESULT (0xC000008F): Floating-point inexact result.
+    pub const STATUS_FLOAT_INEXACT_RESULT: Self = Self(0xC000_008F);
+
     /// STATUS_FLOAT_INVALID_OPERATION (0xC0000090): Floating-point invalid operation.
     pub const STATUS_FLOAT_INVALID_OPERATION: Self = Self(0xC000_0090);
+
+    /// STATUS_FLOAT_OVERFLOW, STATUS_FLOAT_STACK_CHECK and STATUS_FLOAT_UNDERFLOW (0xC0000091 to 0xC0000093).
+    pub const STATUS_FLOAT_OVERFLOW: Self = Self(0xC000_0091);
+    pub const STATUS_FLOAT_STACK_CHECK: Self = Self(0xC000_0092);
+    pub const STATUS_FLOAT_UNDERFLOW: Self = Self(0xC000_0093);
+
+    /// STATUS_INTEGER_OVERFLOW (0xC0000095): Integer overflow, also of a division.
+    pub const STATUS_INTEGER_OVERFLOW: Self = Self(0xC000_0095);
+
+    /// STATUS_PRIVILEGED_INSTRUCTION (0xC0000096): Privileged instruction.
+    pub const STATUS_PRIVILEGED_INSTRUCTION: Self = Self(0xC000_0096);
 
     /// STATUS_INTEGER_DIVIDE_BY_ZERO (0xC0000094): Integer division by zero.
     pub const STATUS_INTEGER_DIVIDE_BY_ZERO: Self = Self(0xC000_0094);

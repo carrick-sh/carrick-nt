@@ -11,6 +11,7 @@
 //!   <https://learn.microsoft.com/en-us/windows/win32/api/winternl/ns-winternl-teb>
 
 use crate::handle::NtHandle;
+use crate::image::Rva;
 use crate::pointer::GuestVa;
 use crate::status::NtStatus;
 use core::mem::{align_of, offset_of, size_of};
@@ -175,6 +176,39 @@ pub struct OurParameters {
     pub standard_error: NtHandle,
     /// The variables, as `GetEnvironmentStringsW` gives them.
     pub environment: GuestVa,
+    /// The program and our two libraries, until our `ntdll` loads libraries itself.
+    pub images: [LoadedImage; OurParameters::IMAGES],
+    /// The first thread's stack: its lowest address, and the first one above it.
+    pub stack_from: GuestVa,
+    pub stack_to: GuestVa,
+}
+impl OurParameters {
+    /// Bare: a count.
+    pub const IMAGES: usize = 3;
+}
+/// Ours: where a program or a library lies, and its list of functions. A length of 0 says that there is none.
+#[repr(C)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct LoadedImage {
+    pub base: GuestVa,
+    /// Bare: a count of bytes.
+    pub len: u32,
+    pub functions: Rva,
+    /// Bare: a count of bytes.
+    pub functions_len: u32,
+    pub _gap: u32,
+}
+impl Default for LoadedImage {
+    /// None.
+    fn default() -> Self {
+        LoadedImage {
+            base: GuestVa::NULL,
+            len: 0,
+            functions: Rva(0),
+            functions_len: 0,
+            _gap: 0,
+        }
+    }
 }
 
 /// The beginning of the block of a process.

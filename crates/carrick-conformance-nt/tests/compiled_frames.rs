@@ -143,6 +143,8 @@ impl Machine {
                 self.stack.insert(sp - 8, self.now.get(which));
                 self.kept.push(which)
             }
+            // The flags belong to nobody.
+            ("pushfq", _) => self.now.set(Register::Rsp, sp - 8),
             ("pop", _) => {
                 let which = register(to).expect("a whole register");
                 self.now.set(which, self.stack[&sp]);

@@ -5,7 +5,7 @@
 use crate::receipt::{compute_sha256, OracleReceipt};
 use carrick_wire::wrong;
 use std::{
-    env, fs,
+    env, fs, io,
     path::{Path, PathBuf},
     process::Command,
 };
@@ -16,6 +16,54 @@ pub enum Kind {
     /// For a console.
     Program,
     Library,
+}
+
+/// A folder with the sources of this repository, and where what is made of them goes.
+#[derive(Clone, Debug)]
+pub struct Sources {
+    folder: PathBuf,
+    into: PathBuf,
+}
+impl Sources {
+    pub fn here() -> Sources {
+        Sources {
+            folder: root(),
+            into: root().join("target/programs"),
+        }
+    }
+    /// The same sources once more, in a folder with this name. Whatever was there from the last time goes, but not what was made of it.
+    pub fn copied_to(name: &str) -> io::Result<Sources> {
+        let elsewhere = root().join("target/elsewhere");
+        let its = Sources {
+            folder: elsewhere.join(name),
+            into: elsewhere.join(name).with_extension("made"),
+        };
+        if its.folder.exists() {
+            fs::remove_dir_all(&its.folder)?
+        }
+        fs::create_dir_all(&its.folder)?;
+        for one in ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml"] {
+            fs::copy(root().join(one), its.folder.join(one))?;
+        }
+        for one in ["crates", "xtask"] {
+            copy_folder(&root().join(one), &its.folder.join(one))?
+        }
+        Ok(its)
+    }
+}
+/// Without what cargo has made there.
+fn copy_folder(from: &Path, to: &Path) -> io::Result<()> {
+    fs::create_dir(to)?;
+    for one in fs::read_dir(from)? {
+        let one = one?;
+        let to = to.join(one.file_name());
+        if !one.file_type()?.is_dir() {
+            fs::copy(one.path(), to)?;
+        } else if one.file_name() != "target" {
+            copy_folder(&one.path(), &to)?
+        }
+    }
+    Ok(())
 }
 
 /// One kept file, and the package that it is made from.
@@ -360,6 +408,9 @@ impl Kept {
     }
     /// Makes it from its source.
     pub fn build(&self) -> Result<Vec<u8>, String> {
+        self.build_from(&Sources::here())
+    }
+    pub fn build_from(&self, sources: &Sources) -> Result<Vec<u8>, String> {
         let mut flags = vec![
             "-Cpanic=abort",
             // Rust brings this one along.
@@ -378,20 +429,30 @@ impl Kept {
             Kind::Program => "-Clink-arg=/entry:mainCRTStartup",
             Kind::Library => "-Clink-arg=/entry:DllMain",
         });
-        let into = root().join("target/programs");
+        // The folder counts in this one, as it does for a part that lies outside of its workspace.
+        let folder = format!("-Cmetadata={}", sources.folder.display());
+        if wrong!(TheFolderIsInTheFile) {
+            flags.push(&folder)
+        }
+        // The profile of our libraries is in `Cargo.toml`. A program has one of its own.
+        let profile = match self.kind {
+            Kind::Program => "release",
+            Kind::Library => "library",
+        };
         let built = Command::new(env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
             .args([
                 "build",
                 "--quiet",
-                "--release",
                 "--locked",
+                "--profile",
+                profile,
                 "--target",
                 TARGET,
             ])
             .arg("--manifest-path")
-            .arg(root().join(self.package).join("Cargo.toml"))
+            .arg(sources.folder.join(self.package).join("Cargo.toml"))
             .arg("--target-dir")
-            .arg(&into)
+            .arg(&sources.into)
             .env("CARGO_ENCODED_RUSTFLAGS", flags.join("\u{1f}"))
             .output()
             .map_err(|why| format!("can't start cargo: {why}"))?;
@@ -399,7 +460,7 @@ impl Kept {
             let said = String::from_utf8_lossy(&built.stderr);
             return Err(format!("{} can't be built:\n{said}", self.file));
         }
-        let made = into.join(TARGET).join("release").join(self.file);
+        let made = sources.into.join(TARGET).join(profile).join(self.file);
         fs::read(&made).map_err(|why| format!("no {}: {why}", made.display()))
     }
 }

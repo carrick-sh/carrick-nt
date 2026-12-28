@@ -10,6 +10,7 @@
 
 pub mod exception;
 pub mod handle;
+pub mod handlers;
 pub mod image;
 pub mod pointer;
 pub mod service;
@@ -18,13 +19,14 @@ pub mod wire;
 
 // Re-export primary types for ease of use
 pub use handle::NtHandle;
+pub use handlers::{End, List, Turn};
 pub use image::{Bytes, Image, NoText, Part, Rva};
 pub use pointer::{ByteCount, GuestPtr, GuestVa, UserLength};
 pub use service::NtServiceId;
 pub use status::NtStatus;
 pub use wire::{
-    eq_ignore_ascii_case_utf16, find_environment_variable, IoStatusBlock, ObjectAttributes,
-    OurParameters, Peb, RtlUserProcessParameters, Teb, UnicodeString,
+    eq_ignore_ascii_case_utf16, find_environment_variable, IoStatusBlock, LoadedImage,
+    ObjectAttributes, OurParameters, Peb, RtlUserProcessParameters, Teb, UnicodeString,
 };
 
 #[cfg(test)]
@@ -68,7 +70,7 @@ mod tests {
         assert_eq!(NtServiceId::from_u32(2), Some(NtServiceId::NtWriteFile));
         assert_eq!(NtServiceId::from_u32(3), Some(NtServiceId::NtClose));
         assert_eq!(NtServiceId::from_u32(0), None);
-        assert_eq!(NtServiceId::from_u32(6), None);
+        assert_eq!(NtServiceId::from_u32(11), None);
     }
 
     #[test]
