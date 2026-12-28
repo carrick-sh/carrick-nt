@@ -11,6 +11,7 @@
 pub mod error;
 pub mod exception;
 pub mod exports;
+pub mod file;
 pub mod handle;
 pub mod handlers;
 pub mod image;
@@ -25,6 +26,7 @@ pub mod wire;
 
 // Re-export primary types for ease of use
 pub use error::Win32Error;
+pub use file::{FileFacts, FolderEntry, Opens};
 pub use handle::NtHandle;
 pub use handlers::{End, List, Turn};
 pub use image::{Bytes, Image, NoText, Part, Rva};
