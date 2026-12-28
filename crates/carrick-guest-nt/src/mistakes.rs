@@ -144,4 +144,26 @@ carrick_wire::mistakes! {
     TheFirstThreadIsUnknown => ["carrick-nt the_first_thread_can_be_stopped" says "a call has failed"];
     /// A thread is at an address that the CPU doesn't have, because somebody has chosen it.
     AThreadIsAtNoAddress => ["carrick-nt a_thread_is_at_an_address_that_can_be" says "the upper bits are like the highest one below them"];
+    /// `VirtualFree` takes the pages, and the region stays in the process's list.
+    ARegionStays => ["carrick-nt a_region_comes_and_goes" says "a region has addresses that nobody has mapped"];
+    /// A region's pages are there, and the process's list doesn't have it.
+    ARegionIsForgotten => ["carrick-nt a_region_comes_and_goes" says "a mapping isn't in one region"];
+    /// Two regions side by side have the same mark, and the core makes one mapping of them.
+    NeighboursLookAlike => ["carrick-guest-nt memory::tests::a_region_goes_without_memory" says "to give memory back needs memory"];
+    /// A call that begins in one region goes on in the next.
+    ACallReachesTheNextRegion => ["carrick-nt two_regions_side_by_side" says "a call goes over the border"];
+    /// Any page of a region is good enough to give all of it back.
+    ARegionGoesFromItsMiddle => ["carrick-nt a_region_comes_and_goes" says "a region goes from its middle"];
+    /// To commit a page again gives a new one.
+    ACommitTakesTheBytes => ["carrick-nt a_page_keeps_its_bytes" says "a byte that the program has written"];
+    /// The pages before one that isn't there have the new protection already, and the call has failed.
+    AGapIsNoticedLate => ["carrick-nt a_new_protection_is_for_all_or_none" says "a page has changed, and the call has failed"];
+    /// A guard page can be used at once.
+    AGuardIsAPage => ["carrick-nt a_guard_page_alarms_once" says "nobody hears of the first touch"];
+    /// A guard page alarms at each touch.
+    AGuardStays => ["carrick-nt a_guard_page_alarms_once" says "the second touch"];
+    /// `WriteFile` says no to a guard page.
+    AGuardStopsAWrite => ["carrick-nt a_write_from_a_guard_page" says "a write from a guard page"];
+    /// An instruction has failed at a page that another thread has given back meanwhile, and nobody looks again.
+    ALateFaultIsATouch => ["carrick-guest-nt memory::tests::a_page_may_have_changed_meanwhile" says "the program hears of a page that it may touch"];
 }

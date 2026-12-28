@@ -48,12 +48,17 @@ fn five() -> [Part<'static>; 5] {
     let part = |pages, rights, bytes| Part {
         pages,
         rights,
+        begins: Some(Region::Own),
         bytes,
     };
+    let of_a_file = |begins, its| Part { begins, ..its };
     [
-        part(pages(0x1_0000, 1), Some(EXECUTE), &[0x90, 0xf4]),
-        part(pages(0x1_1000, 3), None, &[]),
-        part(pages(0x1_4000, 2), Some(WRITE), &[7; PAGE + 1]),
+        of_a_file(
+            Some(Region::File),
+            part(pages(0x1_0000, 1), Some(EXECUTE), &[0x90, 0xf4]),
+        ),
+        of_a_file(None, part(pages(0x1_1000, 3), None, &[])),
+        of_a_file(None, part(pages(0x1_4000, 2), Some(WRITE), &[7; PAGE + 1])),
         part(pages(0x2_0000, 1), Some(READ), &[1; PAGE]),
         part(pages(UserVa::END - PAGE as u64, 1), Some(BOTH), &[]),
     ]
@@ -99,8 +104,10 @@ fn any_changed_byte_is_refused_or_keeps_the_rules() {
                 let Part {
                     pages,
                     rights,
+                    begins,
                     bytes,
                 } = part;
+                assert!(begins.is_some() || pages.start.get() == free);
                 assert!(pages.start.get() >= free && pages.pages.0 > 0);
                 assert!(pages.end() <= UserVa::END);
                 assert!(bytes.len() as u64 <= pages.pages.bytes());
@@ -113,6 +120,11 @@ fn any_changed_byte_is_refused_or_keeps_the_rules() {
 #[test]
 fn parts_come_one_behind_the_other() {
     let [first, second, ..] = five();
+    // Each is a region of its own, so only their order counts.
+    let second = Part {
+        begins: Some(Region::Own),
+        ..second
+    };
     let inside = Part {
         pages: pages(0x1_2000, 1),
         ..first
@@ -125,6 +137,14 @@ fn parts_come_one_behind_the_other() {
     );
     assert!(refused(&[second, first]), "they fall");
     assert!(refused(&[first, first]), "the same twice");
+}
+#[test]
+fn a_region_goes_on_right_behind() {
+    let [first, second, third, ..] = five();
+    let image = |parts: &[Part<'_>]| written(START, parts).is_some();
+    assert!(image(&[first, second, third]));
+    assert!(!image(&[first, third]), "a region goes on somewhere else");
+    assert!(!image(&[second]), "a region goes on, and none has begun");
 }
 #[test]
 fn a_part_that_makes_no_sense_is_refused() {

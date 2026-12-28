@@ -3,7 +3,7 @@ use carrick::LaunchSpec;
 use carrick_arch::{PAGE, Pages, Rights, UserVa, VaRange};
 use carrick_guest_nt::NT;
 use carrick_nt_abi::{GuestVa, LoadedImage, NtHandle, Rva, ThreadSlots};
-use carrick_nt_payload::{Image, Part, Start};
+use carrick_nt_payload::{Image, Part, Region, Start};
 use carrick_pe_loader::{
     ExportError, ExportProvider, ExportTarget, ImportError, ImportSymbolRef, MappingError,
     MappingPlan, PageProtection, PeError, PeExportProvider, PeHeaders, PeLoader,
@@ -142,6 +142,8 @@ struct Piece {
     at: u64,
     pages: Pages,
     rights: Option<Rights>,
+    /// As in [`Part`].
+    begins: Option<Region>,
     bytes: Vec<u8>,
 }
 const READ: Rights = Rights {
@@ -216,6 +218,7 @@ fn payload(program: &Program) -> Result<Vec<u8>, BadProgram> {
             at,
             pages: pages_for(len),
             rights: Some(WRITE),
+            begins: Some(Region::Own),
             bytes,
         })
     }
@@ -224,6 +227,7 @@ fn payload(program: &Program) -> Result<Vec<u8>, BadProgram> {
             at,
             pages,
             rights,
+            begins: Some(Region::Own),
             bytes: Vec::new(),
         })
     };
@@ -287,6 +291,7 @@ fn write(start: Start, mut all: Vec<Piece>) -> Result<Vec<u8>, BadProgram> {
                 pages: piece.pages,
             },
             rights,
+            begins: piece.begins,
             bytes: last.map_or(Some(&[][..]), |last| piece.bytes.get(..=last))?,
         })
     });
@@ -361,8 +366,22 @@ fn lay_out<'f>(
     let len = len.filter(|len| *len <= LARGEST).ok_or(BadProgram::Place)?;
     let mut whole = vec![0; len];
     plan.apply_to_buffer(file, &mut whole)?;
-    for region in &plan.regions {
+    let mut regions: Vec<_> = plan.regions.iter().collect();
+    regions.sort_by_key(|region| region.virtual_range.start);
+    let mut end = None;
+    for region in regions {
         let start = region.virtual_range.start.as_u64();
+        // A file is one region, so nobody can have what lies between two of its parts.
+        let hole = end.and_then(|end| Some((end, start.checked_sub(end).filter(|len| *len > 0)?)));
+        if let Some((at, len)) = hole {
+            all.push(Piece {
+                at,
+                pages: pages_for(usize::try_from(len).map_err(|_| BadProgram::Place)?),
+                rights: None,
+                begins: None,
+                bytes: Vec::new(),
+            })
+        }
         let first = start.checked_sub(plan.image_base.as_u64());
         let first = first.and_then(|first| usize::try_from(first).ok());
         let its = first.and_then(|first| {
@@ -371,10 +390,14 @@ fn lay_out<'f>(
         });
         let bytes = its.ok_or(BadProgram::Place)?;
         let rights = rights(region.protection);
+        let pages = pages_for(bytes.len());
+        let begins = end.is_none().then_some(Region::File);
+        end = Some(start.saturating_add(pages.bytes()));
         all.push(Piece {
             at: start,
-            pages: pages_for(bytes.len()),
+            pages,
             rights,
+            begins,
             // Nobody can read what nobody may touch.
             bytes: rights.map_or(Vec::new(), |_| bytes.to_vec()),
         })

@@ -7,19 +7,18 @@
 //! thread is there and has its handle. The handle and the thread's number go back in registers, so nothing can fail after that.
 use crate::{
     door::Early,
+    memory::{self, Kept, Kind, New},
     nt::{Nt, NtThread},
     objects::{Object, Room},
     regs::{Call, NtRegs},
     stops::Starts,
     waits::Waitable,
 };
-use carrick_arch::{Arch, Pages, Rights, UserVa, VaRange};
+use carrick_arch::{Arch, Pages, UserVa, VaRange};
 use carrick_kernel::{Cx, ThreadRole};
-use carrick_mem::{
-    Map, MapError, Mapped, Mark, NewMapping, NoMemory, Ref, Row, Sys, Vacant, as_dyn,
-};
-use carrick_nt_abi::{NtHandle, NtStatus, ThreadSlots};
-use carrick_sync::{At, Killed, Law, Level, MayWaitForever};
+use carrick_mem::{Map, MapError, NoMemory, Ref, Row, Sys, Vacant, as_dyn};
+use carrick_nt_abi::{NtHandle, NtStatus, PageKind, Protection, ThreadSlots};
+use carrick_sync::{At, ChangeL, Current, Killed, Law, Level, MayWaitForever, Top};
 #[cfg(carrick_planted)]
 use carrick_wire::must;
 use carrick_wire::{End, How, InARow, check, index, low_half, wrong};
@@ -107,7 +106,7 @@ pub struct Begins {
 /// The memory of one thread, from the lowest page on: pages that nobody may touch, the stack, and its block.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct ItsMemory {
-    all: VaRange,
+    guard: VaRange,
     stack: VaRange,
     block: VaRange,
 }
@@ -117,7 +116,7 @@ const _: () = check(
 );
 impl ItsMemory {
     /// Each part begins at a multiple of 64 KiB, as every place on Windows does ("allocation granularity").
-    const STEP: Pages = Pages(16);
+    const STEP: Pages = memory::STEP;
     /// Whoever runs over the end of the stack ends there.
     const GUARD: Pages = Self::STEP;
     /// All that `ThreadSlots` counts.
@@ -128,54 +127,60 @@ impl ItsMemory {
         let is_whole = bytes != 0 && bytes.is_multiple_of(Self::STEP.bytes());
         is_whole.then(|| Pages(index(bytes / PAGE)))
     }
-    /// All pages for this stack, and as many more as it takes to begin at a multiple.
+    /// All pages for this stack.
     fn with_room(stack: Pages) -> Pages {
-        let more = [Self::GUARD, Self::BLOCK, Self::STEP].map(|its| its.0);
+        let more = [Self::GUARD, Self::BLOCK].map(|its| its.0);
         Pages(more.into_iter().fold(stack.0, usize::saturating_add))
     }
-    /// At the first multiple in `gap`.
-    fn within(gap: VaRange, stack: Pages) -> Option<ItsMemory> {
-        let from = gap
-            .start
-            .get()
-            .checked_next_multiple_of(Self::STEP.bytes())?;
+    /// From the first of `all` on, which is at a multiple.
+    fn within(all: VaRange, stack: Pages) -> Option<ItsMemory> {
         let part = |from, pages| {
             let start = UserVa::new(from)?;
             Some(VaRange { start, pages })
         };
-        let guard = part(from, Self::GUARD)?;
+        let guard = part(all.start.get(), Self::GUARD)?;
         let stack = part(guard.end(), stack)?;
         let block = part(stack.end(), Self::BLOCK)?;
-        let pages = [guard, stack, block].map(|its| its.pages.0);
-        let pages = Pages(pages.into_iter().fold(0, usize::saturating_add));
-        let all = part(from, pages)?;
-        (all.end() <= gap.end()).then_some(ItsMemory { all, stack, block })
+        (block.end() <= all.end()).then_some(ItsMemory {
+            guard,
+            stack,
+            block,
+        })
     }
-    /// Room at the highest place that has enough.
-    fn new<S: Sys>(cx: &mut Cx<'_, S>, stack: Pages) -> Result<ItsMemory, Early> {
+    /// Room at the highest place that has enough. Each part is a region of its own: so a program that asks where its stack begins hears the lowest
+    /// address that it may use.
+    fn new<S: Sys>(
+        cx: &mut Cx<'_, S>,
+        regions: &Kept<S>,
+        stack: Pages,
+    ) -> Result<ItsMemory, Early> {
+        let room = |at: &mut At<'_, Top>| memory::Room::new(at);
+        let none = |_: NoMemory| NtStatus::STATUS_NO_MEMORY;
+        let first = room(&mut cx.at).map_err(none)?;
+        let second = room(&mut cx.at).map_err(none)?;
+        let third = room(&mut cx.at).map_err(none)?;
         let (at, me) = (&mut cx.at, &cx.me);
-        let new = |rights| NewMapping {
-            rights,
-            mark: Mark::default(),
-            what: Mapped::Private(None),
-        };
-        let write = Rights {
-            write: true,
-            execute: false,
-        };
         let done = cx.space.change(at, me, |all, at| {
-            let gap = all.gap(at, me, Self::with_room(stack));
-            let its = gap.and_then(|gap| ItsMemory::within(gap, stack));
+            let there = memory::anywhere(all, at, me, Self::with_room(stack));
+            let its = there.and_then(|there| ItsMemory::within(there, stack));
             let its = its.ok_or(MapError::NoMemory)?;
-            all.map(at, me, its.all, new(Some(write)))?;
-            let guard = VaRange {
-                pages: Self::GUARD,
-                ..its.all
-            };
-            all.map(at, me, guard, new(None)).inspect_err(|_| {
-                // It has only just come, so nothing has to be cut to take it back.
-                let (Ok(()) | Err(_)) = all.unmap(at, me, its.all);
-            })?;
+            let write = Protection::of(PageKind::Write);
+            for (room, (pages, made_with)) in [first, second, third].into_iter().zip([
+                (its.guard, Protection::NOTHING),
+                (its.stack, write),
+                (its.block, write),
+            ]) {
+                let new = New {
+                    at: pages,
+                    kind: Kind::Thread,
+                    made_with,
+                    has_pages: true,
+                };
+                memory::comes((all, regions), at, me, room, new).inspect_err(|_| {
+                    // Those that came first go again.
+                    let (Ok(()) | Err(_)) = its.leaves((all, regions), at, me);
+                })?
+            }
             Ok(its)
         });
         done.map_err(|why| match why {
@@ -183,16 +188,28 @@ impl ItsMemory {
             MapError::NoMemory | MapError::Refused => NtStatus::STATUS_NO_MEMORY.into(),
         })
     }
+    /// The memory of the three entries goes here too: nobody waits for that.
+    fn leaves<S: Sys>(
+        self,
+        (all, regions): memory::In<'_, '_, S>,
+        at: &mut At<'_, ChangeL>,
+        me: &Current<'_, S>,
+    ) -> Result<(), MapError> {
+        for one in [self.guard, self.stack, self.block] {
+            memory::goes((all, regions), at, me, one)?;
+        }
+        Ok(())
+    }
     /// Nobody uses it any more.
-    fn goes<S: Sys>(self, cx: &mut Cx<'_, S>) {
+    fn goes<S: Sys>(self, cx: &mut Cx<'_, S>, regions: &Kept<S>) {
         let (at, me) = (&mut cx.at, &cx.me);
         if wrong!(AStackStays) {
             return;
         }
-        // Without memory for the list of mappings, or after a kill, it stays until the process ends.
+        // After a kill it stays until the process ends.
         let (Ok(()) | Err(_)) = cx
             .space
-            .change(at, me, |all, at| all.unmap(at, me, self.all));
+            .change(at, me, |all, at| self.leaves((all, regions), at, me));
     }
 }
 
@@ -209,13 +226,15 @@ where
     let [pc, first, second, stack] = call.first;
     let pc = UserVa::new(pc).ok_or(NtStatus::STATUS_ACCESS_VIOLATION)?;
     let stack = ItsMemory::stack_of(stack).ok_or(NtStatus::STATUS_INVALID_PARAMETER)?;
-    let memory = ItsMemory::new(cx, stack)?;
+    let regions = &me.process.regions;
+    let memory = ItsMemory::new(cx, regions, stack)?;
     let made = comes(cx, me, (pc, [first, second]), memory, starts);
     let (handle, number) = made.inspect_err(|_| {
         if !wrong!(AFailedThreadKeepsItsStack) {
-            memory.goes(cx)
+            memory.goes(cx, regions)
         }
     })?;
+    memory::compared(cx, me)?;
     cx.regs().gives([handle.as_u64(), number.id().into()]);
     Ok(())
 }
@@ -371,7 +390,7 @@ where
             crate::waits::waits(cx, me.stops(), maker, crate::waits::Limit::Never);
     }
     if let Some(memory) = me.memory {
-        memory.goes(cx)
+        memory.goes(cx, &me.process.regions)
     }
     let how = How::Exited;
     cx.end_thread(End { how, code });

@@ -19,7 +19,7 @@ A program sees something else here than on real Windows, and it's meant to be so
 - **`CONTEXT` has 0 for `ds`, `es`, `fs` and `gs`,** for a handler and with `GetThreadContext`. Windows has `0x2b`, `0x2b`, `0x53` and `0x2b` (`handler_edges.json`). In a program of 64 bits these numbers say nothing, and our kernel has 0 in the CPU for every program. If a program loads one of them itself, the context has that one.
 
 ## Threads
-- **All of a stack is there from the first step.** Each of its pages comes with the first touch, so it costs no more memory than on Windows. A program's file also says how much of the stack Windows should have ready (`SizeOfStackCommit`), and that has no effect here.
+- **All of a stack is there from the first step.** Each of its pages comes with the first touch, so it costs no more memory than on Windows. `VirtualQuery` says so too: the lowest page of a stack is committed, and on Windows it's only reserved until the stack needs it (`memory_pages.json`). A program's file also says how much of the stack Windows should have ready (`SizeOfStackCommit`), and that has no effect here.
 - **The first thread's stack may have 128 MiB at most.** A program whose file asks for more is refused before it starts. There has to be room for it before the next thing in memory.
 - **The first thread's stack and block stay until the process ends**, even if that thread has gone before.
 - **A program ends as soon as its last thread has.** Windows takes up to two and a half minutes for that (`returns.json`), and maybe waits for threads of its own. The program's exit code is 0 for both of us, whatever the last thread ended with (`thread_rules-alone.json`, `thread_rules-last.json`). Microsoft's page says that it's that thread's code.
@@ -36,6 +36,12 @@ A program sees something else here than on real Windows, and it's meant to be so
 - **A program that writes into its block at `0x1480` by itself finds the value there, and not with `TlsGetValue`.** A value counts for `TlsGetValue` only if `TlsSetValue` has put it there since the slot was given out. That is how a new slot is empty for every thread without going through all of them. Programs built by Go do both with their own instructions.
 - **A program that reads its block at `0x1480 + 8 * slot` by itself may find an old value.** If a slot was given back and given out again, `TlsGetValue` says 0 for it, and the old value still lies there until the thread sets a new one. A program that asks for its slots once and keeps them never sees that.
 - **Whether a value is an old one is known by a number that begins again after 2^32 changes of a slot.** A thread that has kept a value from exactly that long ago would find it again.
+
+## Memory
+- **Committed pages can still be missing.** Windows says no at once if it hasn't enough memory for what a program commits. Here each page comes with its first touch, and if there is no memory for it then, the program ends. The kernel under us doesn't say yet how much is left.
+- **A program can't give back a part of its file, nor a thread's stack.** `VirtualFree` says that nobody has written it, but for a whole file: that is refused as on Windows.
+- **Only `MEM_RESERVE`, `MEM_COMMIT` and `MEM_TOP_DOWN` mean something for `VirtualAlloc`.** Bit 0 is let through, as on Windows (`memory_pages.json`). With any other flag it says that nobody has written it. `PAGE_NOCACHE` and `PAGE_WRITECOMBINE` are refused.
+- **A new region has the highest place that is free**, so it's the same one in each run. On Windows it's another one each time.
 
 ## Timers and clocks
 - **A timer for a date doesn't follow the host's clock.** How long it is until then is worked out once, when the timer is set. If somebody changes the host's clock afterwards, the timer still comes after that time. On Windows it comes when the clock says so. The core under us tells only threads that the clock has changed, and no timers.
@@ -69,6 +75,10 @@ We chose these, and real Windows may do something else.
 - `SetConsoleCtrlHandler` with null always works, and changes nothing: nobody can press Ctrl+C here.
 - A thread's stack is as long as the program's file says if `CreateThread` asks for less than 64 KiB. Windows does so for one byte, and for 64 KiB it doesn't (`thread_rules.json`). If the file says 0, a stack has 64 KiB.
 - `GetCurrentThread()` in a list for `WaitForMultipleObjects` is the thread itself, as in a wait for one object.
+- A program's file is one region, with all that lies between two of its parts. Nobody may touch what is there.
+- `VirtualProtect` with write-copy for a page of a program's file says that nobody has written it. For other pages it's refused, and Windows was asked about those.
+- Without memory for the kernel's own list, `VirtualAlloc` may have committed some of the pages when it says no.
+- If an instruction fails because another thread has just changed a page, and the page allows it by the time that the kernel looks, the program goes on and hears nothing.
 - If nobody can read the address of the time that a program gives to `SetWaitableTimer`, the program has an exception there.
 - `CreateEventW` leaves the last error as it was if it works.
 - The lowest two bits of a handle say nothing in every call that takes one. Windows was asked about a wait for an event and about closing one (`small_answers.json`).
