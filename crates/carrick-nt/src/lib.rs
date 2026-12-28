@@ -15,7 +15,7 @@
 //! };
 //! let running = machine.run(LaunchSpec {
 //!     stdout: Stdio::Captured { most: 4096 },
-//!     ..hello.try_into()?
+//!     ..hello.ready()?.launch()
 //! })?;
 //! println!("{:?}", running.wait_with_output()?);
 //! # Ok(())
@@ -28,9 +28,11 @@
 #![deny(clippy::todo)]
 #![deny(missing_docs)]
 
+mod launch;
 mod layout;
 #[cfg(carrick_planted)]
 pub mod mistakes;
 
 pub use carrick_guest_nt::NT;
+pub use launch::{Laid, Ready};
 pub use layout::{BadProgram, Program};

@@ -37,14 +37,17 @@ const BOTH: Rights = Rights {
     write: true,
     execute: true,
 };
-fn written(start: Start, parts: &[Part<'_>]) -> Option<Vec<u8>> {
+fn written(start: Start, parts: &[Part]) -> Option<Vec<u8>> {
     let len = Image::len(parts).expect("a length");
     let mut all = vec![0; len];
     let done = Image::write(start, parts, &mut all)?;
     assert_eq!(done, len, "`len` has said something else");
     Some(all)
 }
-fn five() -> [Part<'static>; 5] {
+fn bytes(from: u64, len: usize) -> Stretch {
+    Stretch::new(from, len as u64).expect("a place in a file")
+}
+fn five() -> [Part; 5] {
     let part = |pages, rights, bytes| Part {
         pages,
         rights,
@@ -55,15 +58,22 @@ fn five() -> [Part<'static>; 5] {
     [
         of_a_file(
             Some(Region::File),
-            part(pages(0x1_0000, 1), Some(EXECUTE), &[0x90, 0xf4]),
+            part(pages(0x1_0000, 1), Some(EXECUTE), bytes(0, 2)),
         ),
-        of_a_file(None, part(pages(0x1_1000, 3), None, &[])),
-        of_a_file(None, part(pages(0x1_4000, 2), Some(WRITE), &[7; PAGE + 1])),
+        of_a_file(None, part(pages(0x1_1000, 3), None, Stretch::NOTHING)),
+        of_a_file(
+            None,
+            part(pages(0x1_4000, 2), Some(WRITE), bytes(2, PAGE + 1)),
+        ),
         of_a_file(
             Some(Region::Thread),
-            part(pages(0x2_0000, 1), Some(READ), &[1; PAGE]),
+            part(pages(0x2_0000, 1), Some(READ), bytes(9, PAGE)),
         ),
-        part(pages(UserVa::END - PAGE as u64, 1), Some(BOTH), &[]),
+        part(
+            pages(UserVa::END - PAGE as u64, 1),
+            Some(BOTH),
+            Stretch::NOTHING,
+        ),
     ]
 }
 
@@ -113,7 +123,8 @@ fn any_changed_byte_is_refused_or_keeps_the_rules() {
                 assert!(begins.is_some() || pages.start.get() == free);
                 assert!(pages.start.get() >= free && pages.pages.0 > 0);
                 assert!(pages.end() <= UserVa::END);
-                assert!(bytes.len() as u64 <= pages.pages.bytes());
+                assert!(bytes.len() <= pages.pages.bytes());
+                assert!(bytes.from().checked_add(bytes.len()).is_some());
                 assert!(rights.is_some() || bytes.is_empty());
                 free = pages.end();
             }
@@ -132,7 +143,7 @@ fn parts_come_one_behind_the_other() {
         pages: pages(0x1_2000, 1),
         ..first
     };
-    let refused = |parts: &[Part<'_>]| written(START, parts).is_none();
+    let refused = |parts: &[Part]| written(START, parts).is_none();
     assert!(!refused(&[first, second]));
     assert!(
         refused(&[second, inside]),
@@ -144,7 +155,7 @@ fn parts_come_one_behind_the_other() {
 #[test]
 fn a_region_goes_on_right_behind() {
     let [first, second, third, ..] = five();
-    let image = |parts: &[Part<'_>]| written(START, parts).is_some();
+    let image = |parts: &[Part]| written(START, parts).is_some();
     assert!(image(&[first, second, third]));
     assert!(!image(&[first, third]), "a region goes on somewhere else");
     assert!(!image(&[second]), "a region goes on, and none has begun");
@@ -152,7 +163,7 @@ fn a_region_goes_on_right_behind() {
 #[test]
 fn a_part_that_makes_no_sense_is_refused() {
     let [good, ..] = five();
-    let refused = |part: Part<'_>| written(START, &[part]).is_none();
+    let refused = |part: Part| written(START, &[part]).is_none();
     assert!(!refused(good));
     let below = pages(0xf000, 1);
     assert!(refused(Part {
@@ -162,10 +173,9 @@ fn a_part_that_makes_no_sense_is_refused() {
     let odd = pages(0x1_0800, 1);
     assert!(refused(Part { pages: odd, ..good }));
     let empty = pages(0x1_0000, 0);
-    let bytes = &[][..];
     assert!(refused(Part {
         pages: empty,
-        bytes,
+        bytes: Stretch::NOTHING,
         ..good
     }));
     let over = pages(UserVa::END - PAGE as u64, 2);
@@ -173,14 +183,36 @@ fn a_part_that_makes_no_sense_is_refused() {
         pages: over,
         ..good
     }));
-    let more = &[0; PAGE + 1][..];
+    let more = bytes(0, PAGE + 1);
     assert!(refused(Part {
         bytes: more,
         ..good
     }));
+    let last = u64::MAX - 1;
+    assert!(Stretch::new(last, 1).is_some());
+    assert!(
+        Stretch::new(last, 2).is_none(),
+        "its bytes end behind every number"
+    );
     let nobodys = None;
     assert!(refused(Part {
         rights: nobodys,
         ..good
     }));
+}
+#[test]
+fn a_file_has_all_bytes_or_not() {
+    let all = written(START, &five()).expect("an image");
+    let image = Image::read(&all).expect("an image");
+    let len = 9 + PAGE as u64;
+    assert!(image.is_in(FileLen(len)));
+    assert!(!image.is_in(FileLen(len - 1)), "the last byte isn't there");
+    assert!(!image.is_in(FileLen(0)));
+}
+#[test]
+fn a_stretch_goes_in_steps() {
+    let (first, rest) = bytes(5, 10).split(4);
+    assert_eq!((first, rest), (bytes(5, 4), bytes(9, 6)));
+    assert_eq!(rest.split(6), (rest, bytes(15, 0)));
+    assert_eq!(rest.split(7), (rest, bytes(15, 0)));
 }

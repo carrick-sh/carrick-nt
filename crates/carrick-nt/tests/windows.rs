@@ -101,7 +101,7 @@ fn as_on_windows(
     receipt: &OracleReceipt,
     how: How,
 ) {
-    let what_it_is = program.try_into().expect("it can start");
+    let what_it_is = program.ready().expect("it can start").launch();
     let output = run(machine, what_it_is);
     assert_eq!(output.end.how, how, "{}: {:?}", what.file, output.end);
     // The recording has a signed number, and the program 32 bits.

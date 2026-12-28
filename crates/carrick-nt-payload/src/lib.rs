@@ -1,5 +1,8 @@
-//! A program that is ready to lie in memory: a list of parts, each with a place, rights and bytes, and how its first thread
+//! A program that is ready to lie in memory: a list of parts, each with a place and rights, and how its first thread
 //! begins. The host writes one, and the kernel reads it. One definition for both sides.
+//!
+//! The bytes of the parts aren't in the list. They are in the file [`PROGRAM`] of the image that comes with the launch, because a list may only
+//! be so long, and a program is as long as it is.
 //!
 //! Nothing here knows the format of a program's file. Who reads that hands over this list, wherever they run.
 #![no_std]
@@ -14,6 +17,9 @@ use carrick_arch::{PAGE, Pages, Rights, UserVa, VaRange};
 use carrick_wire::{Cursor, Writer, index, must, record, wrong};
 use core::iter;
 
+/// What the one file of the image is called.
+pub const PROGRAM: &str = "program";
+
 record! {
     /// Then come the parts. Nothing follows those.
     ///
@@ -26,12 +32,11 @@ record! {
         exceptions: u64,
         parts: u64,
     }
-    /// Then come its bytes.
-    ///
-    /// Bare: an address, a count of pages, and a count of bytes, as the host has written them.
+    /// Bare: an address, a count of pages, a place in the file, and a count of bytes, as the host has written them.
     struct PartHead {
         start: u64,
         pages: u64,
+        from: u64,
         len: u64,
         rights: RightsWord,
         begins: BeginsWord,
@@ -129,9 +134,63 @@ pub enum Region {
     /// The first thread's stack, or its block. The program can't give it back.
     Thread,
 }
+/// How long the file [`PROGRAM`] is.
+///
+/// Bare: a count of bytes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FileLen(pub u64);
+/// Some bytes of the file [`PROGRAM`], one behind the other. Its end is a number too.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Stretch {
+    /// Bare: a place in the file.
+    from: u64,
+    /// Bare: a count of bytes.
+    len: u64,
+}
+impl Stretch {
+    /// No bytes.
+    pub const NOTHING: Stretch = Stretch { from: 0, len: 0 };
+    /// `None` if it ends behind every number. Whether the file has so many bytes, [`is_in`](Stretch::is_in) says.
+    ///
+    /// Bare: a place in the file and a count of bytes, and this makes the type of them.
+    pub fn new(from: u64, len: u64) -> Option<Stretch> {
+        let ends = from.checked_add(len).is_some() || wrong!(AStretchHasNoEnd);
+        ends.then_some(Stretch { from, len })
+    }
+    /// Where in the file it begins.
+    ///
+    /// Bare: a place in the file.
+    pub fn from(self) -> u64 {
+        self.from
+    }
+    /// Bare: a count of bytes.
+    pub fn len(self) -> u64 {
+        self.len
+    }
+    /// Whether it has no bytes.
+    pub fn is_empty(self) -> bool {
+        self.len == 0
+    }
+    /// Whether a file that is so long has all of it.
+    pub fn is_in(self, file: FileLen) -> bool {
+        let end = self.from.checked_add(self.len);
+        end.is_some_and(|end| end <= file.0) || wrong!(AStretchGoesOnBehindTheFile)
+    }
+    /// As many of its first bytes as `most` says, and the rest.
+    ///
+    /// Bare: a count of bytes.
+    pub fn split(self, most: u64) -> (Stretch, Stretch) {
+        let len = self.len.min(most);
+        let rest = Stretch {
+            from: self.from.saturating_add(len),
+            len: self.len.saturating_sub(len),
+        };
+        (Stretch { len, ..self }, rest)
+    }
+}
 /// Some of a program's pages.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Part<'a> {
+pub struct Part {
     /// Where they are.
     pub pages: VaRange,
     /// `None`: nobody may touch them, and then there are no bytes either.
@@ -139,9 +198,7 @@ pub struct Part<'a> {
     /// Which region begins here. `None`: it goes on, right behind the part before.
     pub begins: Option<Region>,
     /// They go to the front. The rest is zeros.
-    ///
-    /// Bare: the program's own.
-    pub bytes: &'a [u8],
+    pub bytes: Stretch,
 }
 /// A whole program.
 #[derive(Clone, Copy, Debug)]
@@ -153,8 +210,8 @@ pub struct Image<'a> {
     parts: Cursor<'a>,
 }
 impl<'a> Image<'a> {
-    /// `None` if anything is missing or left over, if a place is outside of a program's half, or if the parts aren't in rising
-    /// order, each behind the one before, or if a region goes on somewhere else. Every number may be wrong, and that costs no more than to look through `from` once.
+    /// `None` if anything is missing or left over, if a place is outside of a program's half, if the parts aren't in rising
+    /// order, each behind the one before, if a region goes on somewhere else, or if a stretch ends behind every number. Every number may be wrong, and that costs no more than to look through `from` once.
     ///
     /// Whether the program can run, only the program finds out.
     ///
@@ -192,12 +249,16 @@ impl<'a> Image<'a> {
             parts,
         })
     }
+    /// Whether a file that is so long has the bytes of all parts.
+    pub fn is_in(&self, file: FileLen) -> bool {
+        self.parts().all(|part| part.bytes.is_in(file))
+    }
     /// How its first thread begins.
     pub fn start(&self) -> Start {
         self.start
     }
     /// In rising order.
-    pub fn parts(&self) -> impl Iterator<Item = Part<'a>> + use<'a> {
+    pub fn parts(&self) -> impl Iterator<Item = Part> + use<'a> {
         let mut at = self.parts;
         let mut left = self.count;
         iter::from_fn(move || {
@@ -208,17 +269,14 @@ impl<'a> Image<'a> {
     /// How many bytes [`write`](Image::write) needs. `None` if there is no such number.
     ///
     /// Bare: a count of bytes.
-    pub fn len(parts: &[Part<'_>]) -> Option<usize> {
-        let lens = parts.iter().map(|part| part.bytes.len());
-        let lens = lens.map(|len| len.checked_add(size_of::<PartHead>()));
-        iter::once(Some(size_of::<Head>()))
-            .chain(lens)
-            .try_fold(0usize, |sum, len| sum.checked_add(len?))
+    pub fn len(parts: &[Part]) -> Option<usize> {
+        let parts = parts.len().checked_mul(size_of::<PartHead>())?;
+        parts.checked_add(size_of::<Head>())
     }
     /// Returns how much it has written. `None` if there's no room for all of it, or if nobody could read it again.
     ///
     /// Bare: room for the image's bytes, and a count of them.
-    pub fn write(start: Start, parts: &[Part<'_>], into: &mut [u8]) -> Option<usize> {
+    pub fn write(start: Start, parts: &[Part], into: &mut [u8]) -> Option<usize> {
         let mut to = Writer::new(into);
         to.put(&Head {
             pc: start.pc.get(),
@@ -232,17 +290,17 @@ impl<'a> Image<'a> {
             to.put(&PartHead {
                 start: part.pages.start.get(),
                 pages: u64::try_from(part.pages.pages.0).ok()?,
-                len: u64::try_from(part.bytes.len()).ok()?,
+                from: part.bytes.from,
+                len: part.bytes.len,
                 rights: part.rights.into(),
                 begins: part.begins.into(),
             })?;
-            to.bytes(part.bytes)?;
         }
         let len = to.len();
         Image::read(into.get(..len)?).map(|_| len)
     }
 }
-fn part<'a>(at: &mut Cursor<'a>) -> Option<Part<'a>> {
+fn part(at: &mut Cursor<'_>) -> Option<Part> {
     let head: PartHead = at.take()?;
     let start = UserVa::new(head.start).filter(|start| start.get().is_multiple_of(PAGE as u64))?;
     let len = head.pages.checked_mul(PAGE as u64)?;
@@ -259,7 +317,7 @@ fn part<'a>(at: &mut Cursor<'a>) -> Option<Part<'a>> {
         },
         rights,
         begins: head.begins.begins()?,
-        bytes: at.bytes(index(head.len))?,
+        bytes: Stretch::new(head.from, head.len)?,
     })
 }
 

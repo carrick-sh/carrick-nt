@@ -11,12 +11,15 @@ use carrick_kernel::{
 };
 use carrick_ladder::{
     fake_cpu::{FakeCpu, FakeExtra, FakeRegs, Host},
-    hosted::{Slow, boot_with, launch_as, stop},
+    hosted::{Slow, boot_with, launch_as, launch_in, stop},
 };
 use carrick_mem::{NoMemory, Pool, Pooled, Ref, as_dyn};
 use carrick_sync::{Alerts, At, Drain, Top};
-use carrick_wire::{End, PersonalityName, Setting, StartError, Ticks, WallTime};
-use std::sync::{Condvar, Mutex};
+use carrick_wire::{End, News, PersonalityName, Setting, StartError, Ticks, WallTime};
+use std::{
+    fs::File,
+    sync::{Condvar, Mutex},
+};
 
 pub(crate) type S = Real<FakeCpu>;
 const NAME: PersonalityName = PersonalityName::of(b"fake");
@@ -82,6 +85,10 @@ pub(crate) trait Shared: Sized + Send + Sync + 'static {
     fn new(at: &mut At<'_, Top>) -> Result<Self, NoMemory>;
     /// What one process does. `what` comes from the test.
     fn does(&'static self, cx: &mut Cx<'_, S>, what: &[u8]) -> Result<(), StartError>;
+    /// The same, for a process that came with an [image](Processes::start_with).
+    fn does_with(&'static self, cx: &mut Cx<'_, S>, what: &Launch<S>) -> Result<(), StartError> {
+        self.does(cx, &what.payload)
+    }
     /// Shows whatever waits, but for threads.
     fn audit(&self, _: &mut AllIdle<'_, S>) -> Result<(), Finding> {
         Ok(())
@@ -109,7 +116,7 @@ impl<X: Shared> ProcessRole<S> for Role<X> {
 impl<X: Shared> ThreadRole<S> for Role<X> {
     /// It has no program, so it ends in any case.
     fn load(&self, cx: &mut Cx<'_, S>, what: &Launch<S>) -> Result<(), StartError> {
-        self.0.shared.does(cx, &what.payload)?;
+        self.0.shared.does_with(cx, what)?;
         Err(StartError::BadProgram)
     }
     fn syscall(&self, _: &mut Cx<'_, S>, _: u16) {}
@@ -162,6 +169,17 @@ impl Processes {
         self.job += 1;
         launch_as(&mut self.host, NAME, self.job, [0; 3], what);
         self.slow.serve(&mut self.host, |_, _| ())
+    }
+    /// The same, and it comes with this image. Says how [`does_with`](Shared::does_with) has ended.
+    pub(crate) fn start_with(&mut self, image: &File, what: &[u8]) -> Option<StartError> {
+        self.job += 1;
+        let there = self.host.map_image(image);
+        launch_in(&mut self.host, NAME, Some(&there), self.job, [0; 3], what);
+        self.slow.serve(&mut self.host, |_, _| ());
+        self.slow.news.iter().find_map(|(job, news)| match news {
+            News::NotStarted(why) if *job == self.job => Some(*why),
+            News::Loaded | News::NotStarted(_) | News::Ended(_) => None,
+        })
     }
     /// Time only passes from here on when a test says so.
     pub(crate) fn stop_the_clock(&mut self) {

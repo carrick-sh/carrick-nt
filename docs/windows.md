@@ -20,6 +20,8 @@ A program sees something else here than on real Windows, and it's meant to be so
 
 ## Threads
 - **All of a stack is there from the first step.** Each of its pages comes with the first touch, so it costs no more memory than on Windows. `VirtualQuery` says so too: the lowest page of a stack is committed, and on Windows it's only reserved until the stack needs it (`memory_pages.json`). A program's file also says how much of the stack Windows should have ready (`SizeOfStackCommit`), and that has no effect here.
+- **A program may have 64 MiB in memory at most**, its file and all that it keeps free for itself. A longer one is refused before it starts. No program has asked for more yet.
+- **All programs that a machine has ever run have room for 16 GiB together.** Each takes as much as its file and our libraries are long, and 2 MiB at least. However often the same one is started, it counts once. With another command line or environment it counts as another one. The kernel under us gives nothing back before the machine stops, so after about 8,000 different short ones no new one starts.
 - **The first thread's stack may have 128 MiB at most.** A program whose file asks for more is refused before it starts. There has to be room for it before the next thing in memory.
 - **The first thread's stack and block stay until the process ends**, even if that thread has gone before.
 - **A program ends as soon as its last thread has.** Windows takes up to two and a half minutes for that (`returns.json`), and maybe waits for threads of its own. The program's exit code is 0 for both of us, whatever the last thread ended with (`thread_rules-alone.json`, `thread_rules-last.json`). Microsoft's page says that it's that thread's code.
@@ -86,6 +88,8 @@ We chose these, and real Windows may do something else.
 - `GetCurrentThread()` in a list for `WaitForMultipleObjects` is the thread itself, as in a wait for one object.
 - A program's file is one region, with all that lies between two of its parts. Nobody may touch what is there.
 - `VirtualProtect` with write-copy for a page of a program's file says that nobody has written it. For other pages it's refused, and Windows was asked about those.
+- A program can give back the block of its process and its parameters. Our libraries read both, so its next call can fail then.
+- `VirtualProtect` can open the pages below a stack that nobody may touch. A thread that needs more than its stack finds memory there then.
 - Without memory for the kernel's own list, `VirtualAlloc` may have committed some of the pages when it says no.
 - If an instruction fails because another thread has just changed a page, and the page allows it by the time that the kernel looks, the program goes on and hears nothing.
 - If nobody can read the address of the time that a program gives to `SetWaitableTimer`, the program has an exception there.

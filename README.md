@@ -37,7 +37,7 @@ handlers, and a frame can take an exception. A program from elsewhere won't run.
 | Crate | What it is |
 |---|---|
 | `carrick-nt` | For an embedder: reads a program's file on the host, and makes a launch of it |
-| `carrick-nt-payload` | What the host sends to the kernel: the program's memory, as a list of parts |
+| `carrick-nt-payload` | What the host sends to the kernel: the program's memory, as a list of parts. Their bytes are in a file that comes along |
 | `carrick-guest-nt` | The personality. It runs in the kernel |
 | `carrick-kernel-both` | The kernel file that knows Linux and Windows programs |
 | `carrick-pe-loader`, `carrick-nt-abi` | Program files, and Windows' numbers and records |
