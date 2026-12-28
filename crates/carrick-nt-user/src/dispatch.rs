@@ -88,6 +88,8 @@ pub enum Says<'p> {
     WasAsking(StackVa),
     /// The same for the second pass. These are the registers of the frame that it was asking, and all below it are done with.
     WasUnwinding(&'p Registers),
+    /// The same, and the program was leaving all of its frames because nobody had taken an exception.
+    WasEnding(&'p Registers),
 }
 /// Another exception, because somebody has answered what can't be.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -98,6 +100,8 @@ pub enum Another {
     BadAnswer,
     /// Somebody wants to land in a frame that isn't there: `STATUS_BAD_STACK`.
     NoSuchFrame,
+    /// The program has left all of its frames, and then nothing is left where it could go on: `STATUS_BAD_FUNCTION_TABLE`.
+    NoFrameLeft,
 }
 
 /// The program that has the exception. Whoever calls [`dispatch`] knows how to call a function of it, and has the record and the registers
@@ -157,6 +161,9 @@ pub enum Verdict {
     /// Everybody was asked. The program ends with the exception's code, or with that of the last one that came [`instead`](Program::instead).
     /// Before that, all frames [are left](crate::leave_all).
     NobodyTookIt,
+    /// The program was ending already for want of somebody to take the first exception, and a frame raised another one as it was left. Everybody
+    /// was asked about that one too. It ends with that one's code, and no frame hears of it (`handler_ends-raises-when-left.json`).
+    NobodyTookItAgain,
     /// The search can't go on, so the filter isn't asked. The program ends with the exception's code too, unless there were
     /// [too many](Lost::TooMany).
     Lost(Lost),
@@ -228,6 +235,8 @@ enum Found {
     ListGoesOn,
     GoesOn,
     Nobody,
+    /// And the program was ending already.
+    NobodyAgain,
     Instead(Another),
 }
 
@@ -265,6 +274,7 @@ pub fn dispatch(
                 };
             }
             Ok(Found::Nobody) => return Verdict::NobodyTookIt,
+            Ok(Found::NobodyAgain) => return Verdict::NobodyTookItAgain,
             Ok(Found::ListGoesOn) if may_go_on || !wrong!(TheListMayNotGoOn) => break,
             Ok(Found::ListGoesOn) => Another::MayNotGoOn,
             Ok(Found::GoesOn) if may_go_on || wrong!(EveryExceptionIsOver) => break,
@@ -334,6 +344,7 @@ fn way_up(
     // An earlier search was asking the frame there as this exception came.
     let mut was_asking = None;
     let mut asked_again = false;
+    let mut was_ending = false;
     loop {
         caller.clone_from(registers);
         let up = Up::go(
@@ -372,6 +383,11 @@ fn way_up(
                     up.jump(there, registers, stack)?;
                     continue;
                 }
+                Says::WasEnding(there) => {
+                    was_ending = !wrong!(TheEndIsToldTwice);
+                    up.jump(there, registers, stack)?;
+                    continue;
+                }
             }
         }
         registers.clone_from(&caller);
@@ -387,6 +403,8 @@ fn way_up(
             }
             return Ok(if program.ask_filter() == Some(GOES_ON) {
                 Found::GoesOn
+            } else if was_ending {
+                Found::NobodyAgain
             } else {
                 Found::Nobody
             });

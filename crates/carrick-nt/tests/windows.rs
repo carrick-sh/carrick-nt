@@ -413,7 +413,8 @@ fn a_threads_own_data_has_the_rules_of_windows() {
         as_recorded_with(&TLS_RULES, word, How::Exited)
     }
 }
-/// An exception that nobody takes: what each frame hears, also if a filter or a frame changes the record, and the end.
+/// An exception that nobody takes: what each frame hears, also if a filter or a frame changes the record, raises another one or leaves all
+/// frames, and the end.
 #[test]
 fn an_exception_that_nobody_takes_goes_the_way_of_windows() {
     for word in [
@@ -424,6 +425,9 @@ fn an_exception_that_nobody_takes_goes_the_way_of_windows() {
         "handler_ends-filter-changes-registers",
         "handler_ends-frame-changes-code",
         "handler_ends-nowhere",
+        "handler_ends-raises-when-left",
+        "handler_ends-leaves-all",
+        "handler_ends-leaves-all-alone",
     ] {
         as_recorded_with(&HANDLER_ENDS, word, How::Faulted)
     }

@@ -2,8 +2,8 @@
 //! that somebody has asked them.
 use carrick_nt_user::{
     Another, Asked, BadUnwind, CodeVa, End, Exception, Functions, Image, Landing, Left, List, Lost,
-    Module, Program, Register, Registers, Rva, Says, StackRange, StackVa, Turn, Verdict, dispatch,
-    land, leave_all,
+    Module, Program, Register, Registers, Rva, Says, StackRange, StackVa, Turn, Verdict, Way,
+    dispatch, land, leave_all,
 };
 use carrick_wire::bytes_of;
 use std::{collections::BTreeMap, ops::Bound};
@@ -614,7 +614,13 @@ fn every_frame_on_the_way_is_left() {
             value: 0x77,
         };
         let range = notes.range();
-        let found = land(&mut registers, to, &[module(&memory)], range, &mut notes);
+        let found = land(
+            &mut registers,
+            Way::Lands(to),
+            &[module(&memory)],
+            range,
+            &mut notes,
+        );
         (found.map(|()| registers), notes.asked)
     };
     // The last one is told that it goes on there. Those further out hear nothing.
@@ -656,6 +662,23 @@ fn every_frame_hears_of_the_end() {
     let found = leave_all(registers, &[module(&memory)], range, &mut notes);
     assert_eq!(notes.asked, expected[..2]);
     assert_eq!(found, Err(Lost::Answer(4)));
+}
+/// `handler_ends-leaves-all.json`: the program names no frame where it goes on.
+#[test]
+fn a_program_may_leave_all_of_its_frames() {
+    let memory = memory();
+    let (mut notes, mut registers) = Notes::with_frames(&[1, 4, 3, 6, 2, 0]);
+    let range = notes.range();
+    let found = land(
+        &mut registers,
+        Way::LeavesAll,
+        &[module(&memory)],
+        range,
+        &mut notes,
+    );
+    let expected = [4, 6, 2, 0].map(|one| Leaves(one, 0x6));
+    assert_eq!(notes.asked, expected, "nobody says that all are left");
+    assert_eq!(found, Ok(()));
 }
 /// A crash reporter goes up the stack with the registers that it's shown, up to the end, and then says "ask the next one".
 #[test]
@@ -716,14 +739,26 @@ fn a_frame_that_is_left_is_asked_again() {
     let (mut notes, mut registers) = Notes::with_frames(&functions);
     notes.once.insert(4, 3);
     let range = notes.range();
-    let found = land(&mut registers, to, &[module(&memory)], range, &mut notes);
+    let found = land(
+        &mut registers,
+        Way::Lands(to),
+        &[module(&memory)],
+        range,
+        &mut notes,
+    );
     let expected = [Leaves(4, 0x2), Leaves(4, 0x42), Leaves(6, 0x22)];
     assert_eq!(notes.asked, expected, "after the answer 3");
     assert_eq!(found, Ok(()));
     // It never says anything else.
     let (mut notes, mut registers) = Notes::with_frames(&functions);
     notes.frame_says.insert(4, 3);
-    let found = land(&mut registers, to, &[module(&memory)], range, &mut notes);
+    let found = land(
+        &mut registers,
+        Way::Lands(to),
+        &[module(&memory)],
+        range,
+        &mut notes,
+    );
     assert_eq!(found, Err(Lost::TooLong));
 }
 #[test]
@@ -745,7 +780,13 @@ fn a_landing_that_isnt_there_is_refused() {
             value: 0,
         };
         let range = notes.range();
-        let found = land(&mut registers, to, &[module(&memory)], range, &mut notes);
+        let found = land(
+            &mut registers,
+            Way::Lands(to),
+            &[module(&memory)],
+            range,
+            &mut notes,
+        );
         assert_eq!(notes.asked, heard, "frames were left for nothing");
         assert_eq!(found, Err(Lost::Frame(frame)));
         let another = found.err().and_then(Lost::another);
@@ -761,7 +802,13 @@ fn a_landing_that_isnt_there_is_refused() {
             value: 0,
         };
         let range = notes.range();
-        let found = land(&mut registers, to, &[module(&memory)], range, &mut notes);
+        let found = land(
+            &mut registers,
+            Way::Lands(to),
+            &[module(&memory)],
+            range,
+            &mut notes,
+        );
         assert_eq!(found, Err(Lost::Answer(answer)));
         let another = found.err().and_then(Lost::another);
         assert_eq!(another, Some(Another::BadAnswer), "no other exception");

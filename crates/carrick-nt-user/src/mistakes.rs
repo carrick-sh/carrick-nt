@@ -54,6 +54,10 @@ carrick_wire::mistakes! {
     AnotherBeginsWhereTheFilterWas => ["carrick-nt-user a_filter_may_go_up_and_say_go_on" says "the frames below haven't heard"];
     /// Nobody takes an exception. The program ends, and no frame can clean up before.
     NobodyHearsOfTheEnd => ["carrick-nt-user every_frame_hears_of_the_end" says "not every frame has heard"];
+    /// The program was ending already when a frame raised another exception. Nobody takes that one either, and the frames hear of the end again.
+    TheEndIsToldTwice => ["carrick-conformance-nt a_handler_does_more_than_listen_at_the_end" says "RaisesWhenLeft: others were asked"];
+    /// A program leaves all of its frames, and they hear only that they are left.
+    NobodySaysThatAllAreLeft => ["carrick-nt-user a_program_may_leave_all_of_its_frames" says "nobody says that all are left"];
     /// The frame that should be the last one isn't there, and all others are left.
     TheLandingIsMissed => ["carrick-nt-user a_landing_that_isnt_there_is_refused" says "frames were left for nothing"];
     /// The later part of a function doesn't say that the first one has set the frame pointer, and nobody thinks of it.
