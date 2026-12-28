@@ -9,7 +9,7 @@ use carrick_conformance_nt::{
     programs::{EXCEPTIONS, HELLO_CONSOLE, Kept, root},
     receipt::OracleReceipt,
 };
-use carrick_nt::Program;
+use carrick_nt::{Parameters, Program};
 use carrick_nt_abi::{
     NtStatus,
     exception::{ExceptionRecord, Float, MachineFrame, Registers, Told, UpperHalves},
@@ -632,7 +632,8 @@ fn a_search_may_come_to_a_page_that_isnt_there() {
         let file =
             a_program_of_one_function(&HELLO_CONSOLE, has_a_frame_nowhere(), &ITS_UNWIND_DATA);
         let machine = machine(1);
-        let what = Program::new(file).ready().expect("it can start").launch();
+        let what = Program::new(&file).and_then(|its| its.launch(&Parameters::default()));
+        let what = what.expect("it can start");
         let end = run(&machine, what).end;
         let how = How::Faulted;
         let code = NtStatus::STATUS_ILLEGAL_INSTRUCTION.as_u32();
@@ -724,7 +725,8 @@ fn a_program_that_steps_finds_its_frames_handler() {
         unwind.extend(bytes_of(&handler));
         let file = a_program_of_one_function(&EXCEPTIONS, &code, &unwind);
         let machine = machine(1);
-        let what = Program::new(file).ready().expect("it can start").launch();
+        let what = Program::new(&file).and_then(|its| its.launch(&Parameters::default()));
+        let what = what.expect("it can start");
         let end = run(&machine, what).end;
         let how = How::Exited;
         assert_eq!(end, End { how, code: 77 }, "nobody asks its frame");

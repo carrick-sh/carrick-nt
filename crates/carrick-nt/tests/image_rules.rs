@@ -14,7 +14,7 @@ mod common;
 mod images;
 use carrick::How;
 use carrick_conformance_nt::{programs::root, receipt::OracleReceipt};
-use carrick_nt::{BadProgram, Program};
+use carrick_nt::{BadProgram, Parameters, Program};
 use carrick_pe_loader::{PeLoader, StubExportProvider, VirtualAddress};
 use carrick_wire::Cursor;
 use common::*;
@@ -64,9 +64,11 @@ fn each_file_starts_or_is_refused_as_on_windows() {
         let machine = machine(1);
         for (question, name) in images::ALL {
             let image = image(question, Kind::Program);
-            let did = match Program::new(image.file().to_vec()).ready() {
+            let did = match Program::new(image.file())
+                .and_then(|its| its.launch(&Parameters::default()))
+            {
                 Ok(what) => {
-                    let end = run(&machine, what.launch()).end;
+                    let end = run(&machine, what).end;
                     match Seen::from_exit_code(end.code) {
                         Some(seen) => {
                             assert_eq!(end.how, How::Exited, "{name}");

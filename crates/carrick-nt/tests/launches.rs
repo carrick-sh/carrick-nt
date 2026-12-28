@@ -4,9 +4,9 @@ mod common;
 #[macro_use]
 mod ours;
 use carrick::{Error, LaunchSpec, Machine, StartError};
-use carrick_conformance_nt::programs::HELLO_CONSOLE;
+use carrick_conformance_nt::programs::{ECHO_CMDLINE_ENV, HELLO_CONSOLE};
 use carrick_ladder::run::{image_of, runs};
-use carrick_nt::Program;
+use carrick_nt::{Parameters, Program};
 use carrick_wire::{
     bytes_of,
     image::{PackedHead, PackedNode},
@@ -60,25 +60,20 @@ fn mapped() -> usize {
     let files: BTreeSet<_> = ours.map(|line| line.split_whitespace().nth(4)).collect();
     files.len()
 }
+fn hello() -> Program {
+    Program::new(&HELLO_CONSOLE.read()).expect("it can start")
+}
 /// A machine keeps every file until it stops, and has room for only so many.
 #[test]
 fn all_launches_of_a_program_share_its_file() {
     alone(|| {
         let machine = machine(2);
-        let hello = |command_line: &str| {
-            let command_line = command_line.into();
-            let hello = Program {
-                command_line,
-                ..Program::new(HELLO_CONSOLE.read())
-            };
-            hello.ready().expect("it can start")
-        };
-        let first = hello("hello_console.exe");
+        let first = hello();
         for _ in 0..20 {
             let both = [(); 2].map(|()| {
                 let what = LaunchSpec {
                     stdout: ALL,
-                    ..first.launch()
+                    ..first.launch(&Parameters::default()).expect("it can start")
                 };
                 machine.run(what).expect("it starts")
             });
@@ -88,8 +83,46 @@ fn all_launches_of_a_program_share_its_file() {
             }
         }
         assert_eq!(mapped(), 1, "each launch has a file of its own");
-        run(&machine, hello("hello_console.exe again").launch());
-        assert_eq!(mapped(), 2, "another command line makes another program");
+        run(
+            &machine,
+            hello()
+                .launch(&Parameters::default())
+                .expect("it can start"),
+        );
+        assert_eq!(mapped(), 2, "whoever lays it out again makes another file");
+        nothing_is_left(machine);
+    })
+}
+/// The environment goes with each launch, and not into the file that all of them share.
+#[test]
+fn a_program_with_two_environments() {
+    alone(|| {
+        let machine = machine(1);
+        let echo = Program::new(&ECHO_CMDLINE_ENV.read()).expect("it can start");
+        for word in ["the first word", "another word"] {
+            let told = Parameters {
+                command_line: format!("echo_cmdline_env.exe {word}"),
+                environment: vec![("CARRICK_TEST".into(), word.into())],
+                ..Parameters::default()
+            };
+            let what = LaunchSpec {
+                stdout: ALL,
+                ..echo.launch(&told).expect("it can start")
+            };
+            let word: Vec<u16> = word.encode_utf16().collect();
+            let word: Vec<u8> = word.iter().flat_map(bytes_of).copied().collect();
+            let has = |bytes: &[u8]| bytes.windows(word.len()).any(|some| some == word);
+            assert!(has(&what.payload), "nobody tells the program");
+            let image = what.image.as_ref().expect("its bytes");
+            let len = image.metadata().expect("a file").len();
+            let mut bytes = vec![0; usize::try_from(len).expect("a length")];
+            image.read_exact_at(&mut bytes, 0).expect("its bytes");
+            assert!(!has(&bytes), "the file has more than the program");
+            let output = run(&machine, what);
+            let says = String::from_utf8(output.stdout.bytes).expect("text");
+            assert_eq!(says.matches(&told.environment[0].1).count(), 2, "{says}");
+        }
+        assert_eq!(mapped(), 1, "both have the same file");
         nothing_is_left(machine);
     })
 }

@@ -1,4 +1,5 @@
-//! How a program gets into its space. The host has laid it out: here is only a list of parts, and a file with their bytes.
+//! How a program gets into its space. The host has laid it out: here is only a list of parts. Their bytes are in a file that all launches of the
+//! program share, and a few come with the launch.
 use crate::{
     door::range,
     memory::{self, Kept, Kind},
@@ -44,14 +45,14 @@ where
     let image = Image::read(&what.payload).ok_or(REFUSED)?;
     let file = file(cx, what, &image)?;
     for part in image.parts() {
-        put(cx, regions, &file, &part)?
+        put(cx, regions, &file, (&image, &part))?
     }
     let start = image.start();
     cx.extra(|extra| <S::A as Arch>::Regs::begins_with(extra, start.thread));
     *cx.regs() = NtRegs::begins(start, number);
     Ok(())
 }
-/// The one that has the bytes of all parts. Whether it's long enough is known before any page is there.
+/// The one that has the bytes that all launches share. Whether it's long enough is known before any page is there.
 fn file<S: Sys>(
     cx: &mut Cx<'_, S>,
     what: &Launch<S>,
@@ -70,6 +71,14 @@ fn file<S: Sys>(
     let all_there = needs.is_in(len) || wrong!(ACutProgramStarts);
     all_there.then_some(file).ok_or(REFUSED)
 }
+/// The program's own memory isn't as the list says.
+fn not_there(why: AccessError) -> StartError {
+    match why {
+        AccessError::Killed(_) => StartError::Killed,
+        AccessError::NoMemory => StartError::NoMemory,
+        AccessError::Fault { .. } => REFUSED,
+    }
+}
 /// Only this program ends, whatever is wrong with its file.
 fn refused(why: FileEnd) -> StartError {
     check(!wrong!(ADamagedFileIsFatal), "every file can be read");
@@ -84,7 +93,7 @@ fn put<S: Sys>(
     cx: &mut Cx<'_, S>,
     regions: &Kept<S>,
     file: &Node<S>,
-    part: &Part,
+    (image, part): (&Image<'_>, &Part),
 ) -> Result<(), StartError> {
     let its = protection(part.rights);
     let at_first = if part.bytes.is_empty() { its } else { WRITE };
@@ -94,11 +103,28 @@ fn put<S: Sys>(
         Region::Own | Region::Thread => Kind::Own,
     });
     memory::put(cx, regions, (part.pages, at_first), begins)?;
-    if !part.bytes.is_empty() {
-        copy(cx, file, part.bytes, part.pages.start)?
+    match image.brought(part) {
+        _ if part.bytes.is_empty() => {}
+        Some(bytes) => bring(cx, bytes, part.pages.start)?,
+        None => copy(cx, file, part.bytes, part.pages.start)?,
     }
     if its != at_first {
         memory::becomes_ready(cx, part.pages, its)?
+    }
+    Ok(())
+}
+/// What only this launch has. Its place is free again as soon as the program has begun.
+///
+/// Bare: what goes into the program's memory.
+fn bring<S: Sys>(cx: &mut Cx<'_, S>, bytes: &[u8], to: UserVa) -> Result<(), StartError> {
+    let mut to = range(to.get(), bytes.len()).ok_or(REFUSED)?;
+    for some in bytes.chunks(index(IN_A_STEP)) {
+        let (place, behind) = to.split_at(some.len()).ok_or(REFUSED)?;
+        let mut into = Transfer::new(&cx.space, place);
+        let done = into.put_bytes(&mut cx.at, &cx.me, some);
+        done.map_err(not_there)?;
+        cx.breathe().map_err(|_| StartError::Killed)?;
+        to = behind
     }
     Ok(())
 }
@@ -119,21 +145,23 @@ fn copy<S: Sys>(
         let got = file.read(&mut cx.at, &cx.me, some.from(), &mut into, Until::default());
         let got = got.map_err(|why| match why {
             ReadEnd::File(why) => refused(why),
-            ReadEnd::Memory(AccessError::Killed(_)) => StartError::Killed,
-            ReadEnd::Memory(AccessError::NoMemory) => StartError::NoMemory,
-            ReadEnd::Memory(AccessError::Fault { .. }) => REFUSED,
+            ReadEnd::Memory(why) => not_there(why),
         })?;
         // An image never gets shorter. Another kind of file could.
         if got != len && !wrong!(ACutProgramStarts) {
             return Err(REFUSED);
         }
-        if rest.is_empty() {
+        let is_last = rest.is_empty();
+        if is_last && wrong!(AShortPartIsNoStep) {
             return Ok(());
         }
-        (bytes, to) = (rest, behind);
         if !wrong!(ALongProgramIsDeaf) {
             cx.breathe().map_err(|_| StartError::Killed)?
         }
+        if is_last {
+            return Ok(());
+        }
+        (bytes, to) = (rest, behind)
     }
 }
 #[cfg(test)]

@@ -2,7 +2,7 @@
 #![allow(dead_code, reason = "each file with tests uses some of it")]
 use carrick::{End, How, LaunchSpec, Machine, Output, Running, Stdio};
 use carrick_arch::{PAGE, Pages, Rights, UserVa, VaRange};
-use carrick_nt::{Laid, Ready};
+use carrick_nt::{Laid, launch_of};
 use carrick_nt_abi::{NtServiceId, NtStatus};
 use carrick_nt_payload::{Region, Start};
 use carrick_wire::{Cursor, bytes_of};
@@ -89,7 +89,7 @@ pub fn program_that_hears(
         thread: place(thread),
         exceptions: place(HEARS),
     };
-    Ready::of(start, &parts).expect("it can start").launch()
+    launch_of(start, &parts).expect("it can start")
 }
 pub const THREAD: u64 = 0x4_0000;
 

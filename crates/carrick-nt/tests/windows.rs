@@ -11,7 +11,7 @@ use carrick_conformance_nt::{
     },
     receipt::OracleReceipt,
 };
-use carrick_nt::Program;
+use carrick_nt::{Parameters, Program};
 use common::*;
 
 fn recorded(name: &str) -> OracleReceipt {
@@ -97,11 +97,11 @@ fn in_the_words_of_windows(output: Vec<u8>, ours: &str, theirs: &str) -> Vec<u8>
 fn as_on_windows(
     machine: &Machine,
     what: &Kept,
-    program: Program,
+    (program, told): (&Program, &Parameters),
     receipt: &OracleReceipt,
     how: How,
 ) {
-    let what_it_is = program.ready().expect("it can start").launch();
+    let what_it_is = program.launch(told).expect("it can start");
     let output = run(machine, what_it_is);
     assert_eq!(output.end.how, how, "{}: {:?}", what.file, output.end);
     // The recording has a signed number, and the program 32 bits.
@@ -122,15 +122,16 @@ fn hello_console_does_what_windows_recorded() {
     alone(|| {
         let machine = machine(2);
         let receipt = recorded("hello_console");
-        let hello = Program {
+        let hello = Program::new(&HELLO_CONSOLE.read()).expect("it can start");
+        let told = Parameters {
             command_line: receipt.execution.command.join(" "),
-            ..Program::new(HELLO_CONSOLE.read())
+            ..Parameters::default()
         };
         for _ in 0..20 {
             as_on_windows(
                 &machine,
                 &HELLO_CONSOLE,
-                hello.clone(),
+                (&hello, &told),
                 &receipt,
                 How::Exited,
             );
@@ -145,12 +146,19 @@ fn echo_cmdline_env_does_what_windows_recorded() {
         let machine = machine(2);
         let receipt = recorded("echo_cmdline_env");
         // Docker gave the program its whole path, and this variable. The recording has both in the output only.
-        let echo = Program {
+        let echo = Program::new(&ECHO_CMDLINE_ENV.read()).expect("it can start");
+        let told = Parameters {
             command_line: r"C:\app\echo_cmdline_env.exe arg1 arg2".into(),
             environment: vec![("CARRICK_TEST".into(), "differential_witness".into())],
-            ..Program::new(ECHO_CMDLINE_ENV.read())
+            ..Parameters::default()
         };
-        as_on_windows(&machine, &ECHO_CMDLINE_ENV, echo, &receipt, How::Exited);
+        as_on_windows(
+            &machine,
+            &ECHO_CMDLINE_ENV,
+            (&echo, &told),
+            &receipt,
+            How::Exited,
+        );
         nothing_is_left(machine);
     })
 }
@@ -163,12 +171,13 @@ fn as_recorded_with(what: &'static Kept, name: &'static str, how: How) {
     alone(move || {
         let receipt = recorded(name);
         let machine = machine(1);
-        let program = Program {
+        let program = Program::new(&what.read()).expect("it can start");
+        let told = Parameters {
             path: format!(r"C:\app\{}", what.file),
             command_line: receipt.execution.command.join(" "),
-            ..Program::new(what.read())
+            ..Parameters::default()
         };
-        as_on_windows(&machine, what, program, &receipt, how);
+        as_on_windows(&machine, what, (&program, &told), &receipt, how);
         nothing_is_left(machine);
     })
 }

@@ -5,7 +5,9 @@
 use crate::receipt::{compute_sha256, OracleReceipt};
 use carrick_wire::wrong;
 use std::{
-    env, fs, io,
+    env,
+    fs::{self, File},
+    io,
     path::{Path, PathBuf},
     process::Command,
 };
@@ -19,24 +21,35 @@ pub enum Kind {
 }
 
 /// A folder with the sources of this repository, and where what is made of them goes.
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub struct Sources {
     folder: PathBuf,
     into: PathBuf,
+    /// Nobody else makes a copy with this name while it's locked. `None` for the sources that are here anyway.
+    _held: Option<File>,
 }
 impl Sources {
     pub fn here() -> Sources {
         Sources {
             folder: root(),
             into: root().join("target/programs"),
+            _held: None,
         }
     }
     /// The same sources once more, in a folder with this name. Whatever was there from the last time goes, but not what was made of it.
+    ///
+    /// Two test runs in one folder need the same copy. The second one waits until the first has let go of it.
     pub fn copied_to(name: &str) -> io::Result<Sources> {
         let elsewhere = root().join("target/elsewhere");
+        fs::create_dir_all(&elsewhere)?;
+        let held = Sources::lock_of(name)?;
+        if !wrong!(TwoMakeTheSameCopy) {
+            held.lock()?
+        }
         let its = Sources {
             folder: elsewhere.join(name),
             into: elsewhere.join(name).with_extension("made"),
+            _held: Some(held),
         };
         if its.folder.exists() {
             fs::remove_dir_all(&its.folder)?
@@ -49,6 +62,15 @@ impl Sources {
             copy_folder(&root().join(one), &its.folder.join(one))?
         }
         Ok(its)
+    }
+    /// The file that whoever makes or uses the copy with this name has locked.
+    pub fn lock_of(name: &str) -> io::Result<File> {
+        let path = root()
+            .join("target/elsewhere")
+            .join(name)
+            .with_extension("lock");
+        let mut how = File::options();
+        how.create(true).truncate(false).write(true).open(path)
     }
 }
 /// Without what cargo has made there.

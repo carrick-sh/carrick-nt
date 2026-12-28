@@ -178,6 +178,8 @@ carrick_wire::mistakes! {
     RandomIsTheSame => ["carrick-nt random_bytes_never_come_twice" says "16 bytes came twice"];
     /// Nobody can stop a program before all of it is there, however long it is.
     ALongProgramIsDeaf => ["carrick-guest-nt load::tests::a_long_program_can_be_stopped" says "all of it came, and nobody wants it"];
+    /// Others get a turn only between two steps of the same part, and a program may have many short ones.
+    AShortPartIsNoStep => ["carrick-guest-nt load::tests::a_short_part_is_a_step_too" says "all of it came, and nobody wants it"];
     /// The file ends before the program does. The rest is zeros, and it starts.
     ACutProgramStarts => ["carrick-nt a_program_without_all_of_its_bytes" says "a program that isn't all there"];
     /// That a file is too short is only noticed once its last bytes are missing, and by then most of the program has its pages.

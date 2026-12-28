@@ -37,10 +37,17 @@ const BOTH: Rights = Rights {
     write: true,
     execute: true,
 };
+/// The launch's own bytes, for as many parts as have some.
+const OWN: [u8; 7] = *b"abcdefg";
 fn written(start: Start, parts: &[Part]) -> Option<Vec<u8>> {
-    let len = Image::len(parts).expect("a length");
+    let own = parts.iter().filter(|part| part.lie == Lie::InTheLaunch);
+    let own: u64 = own.map(|part| part.bytes.len()).sum();
+    written_with(start, parts, &OWN[..index(own)])
+}
+fn written_with(start: Start, parts: &[Part], own: &[u8]) -> Option<Vec<u8>> {
+    let len = Image::len(parts, own).expect("a length");
     let mut all = vec![0; len];
-    let done = Image::write(start, parts, &mut all)?;
+    let done = Image::write(start, parts, own, &mut all)?;
     assert_eq!(done, len, "`len` has said something else");
     Some(all)
 }
@@ -48,11 +55,22 @@ fn bytes(from: u64, len: usize) -> Stretch {
     Stretch::new(from, len as u64).expect("a place in a file")
 }
 fn five() -> [Part; 5] {
+    let [first, second, third, fourth, last] = all_from_the_file();
+    let own = |bytes, its| Part {
+        bytes,
+        lie: Lie::InTheLaunch,
+        ..its
+    };
+    let (fourth, last) = (own(bytes(0, 3), fourth), own(bytes(3, 4), last));
+    [first, second, third, fourth, last]
+}
+fn all_from_the_file() -> [Part; 5] {
     let part = |pages, rights, bytes| Part {
         pages,
         rights,
         begins: Some(Region::Own),
         bytes,
+        lie: Lie::InTheFile,
     };
     let of_a_file = |begins, its| Part { begins, ..its };
     [
@@ -91,6 +109,23 @@ fn what_is_written_is_read_back() {
     assert_eq!(image.start(), start);
     let parts: Vec<_> = image.parts().collect();
     assert_eq!(parts, five());
+    let brought = parts.iter().map(|part| image.brought(part));
+    let own = [None, None, None, Some(&b"abc"[..]), Some(&b"defg"[..])];
+    assert!(brought.eq(own), "a part has other bytes");
+}
+/// Every byte that a launch has brought belongs to one part.
+#[test]
+fn the_launchs_bytes_have_one_part_each() {
+    let [.., fourth, last] = five();
+    assert!(written(START, &[fourth, last]).is_some());
+    for (from, len) in [(0, 4), (2, 4), (4, 4), (3, 3), (3, 5)] {
+        let last = Part {
+            bytes: bytes(from, len),
+            ..last
+        };
+        let its = written_with(START, &[fourth, last], &OWN);
+        assert!(its.is_none(), "{len} from {from} on: some have two or none");
+    }
 }
 #[test]
 fn any_cut_is_no_image() {
@@ -119,6 +154,7 @@ fn any_changed_byte_is_refused_or_keeps_the_rules() {
                     rights,
                     begins,
                     bytes,
+                    ..
                 } = part;
                 assert!(begins.is_some() || pages.start.get() == free);
                 assert!(pages.start.get() >= free && pages.pages.0 > 0);
@@ -126,6 +162,11 @@ fn any_changed_byte_is_refused_or_keeps_the_rules() {
                 assert!(bytes.len() <= pages.pages.bytes());
                 assert!(bytes.from().checked_add(bytes.len()).is_some());
                 assert!(rights.is_some() || bytes.is_empty());
+                let brought = image.brought(&part).map(|its| its.len() as u64);
+                assert_eq!(
+                    brought,
+                    (part.lie == Lie::InTheLaunch).then_some(bytes.len())
+                );
                 free = pages.end();
             }
         }
@@ -202,7 +243,7 @@ fn a_part_that_makes_no_sense_is_refused() {
 }
 #[test]
 fn a_file_has_all_bytes_or_not() {
-    let all = written(START, &five()).expect("an image");
+    let all = written(START, &all_from_the_file()).expect("an image");
     let image = Image::read(&all).expect("an image");
     let len = 9 + PAGE as u64;
     assert!(image.is_in(FileLen(len)));

@@ -3,7 +3,7 @@ use carrick_conformance_nt::{
     programs::{root, Kind, Recording, Sources, ALL, NEVER_RECORDED, RECORDINGS},
     receipt::{compute_sha256, OracleReceipt},
 };
-use std::fs;
+use std::fs::{self, TryLockError};
 
 /// Another build of the same source gives the same file, to the last byte, wherever it is made.
 #[test]
@@ -27,6 +27,18 @@ fn another_folder_makes_the_same_files() {
     });
     let other: Vec<_> = other.map(|one| one.file).collect();
     assert_eq!(other, [""; 0], "another folder makes others of these");
+}
+
+/// Whoever has a copy keeps it until they are done, also from another test run.
+#[test]
+fn a_copy_has_one_user() {
+    const NAME: &str = "a-copy-for-one";
+    let sources = Sources::copied_to(NAME).expect("a copy");
+    let other = Sources::lock_of(NAME).expect("its lock");
+    let is_held = matches!(other.try_lock(), Err(TryLockError::WouldBlock));
+    assert!(is_held, "somebody else could take it away");
+    drop(sources);
+    other.lock().expect("nobody has it any more");
 }
 
 fn receipt(of: &Recording) -> OracleReceipt {

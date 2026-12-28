@@ -4,7 +4,7 @@ mod common;
 #[macro_use]
 mod ours;
 use carrick::How;
-use carrick_nt::Program;
+use carrick_nt::{Parameters, Program};
 use carrick_nt_abi::{NtServiceId, NtStatus};
 use common::*;
 use ours::*;
@@ -297,8 +297,12 @@ file!(
 fn nothing_is_lost_for_a_place_that_isnt_there() {
     alone(|| {
         let machine = machine(1);
-        let what = Program::new(bad_places_file().to_vec());
-        let end = run(&machine, what.ready().expect("it can start").launch()).end;
+        let what = Program::new(bad_places_file()).expect("it can start");
+        let end = run(
+            &machine,
+            what.launch(&Parameters::default()).expect("it can start"),
+        )
+        .end;
         assert_eq!(end.how, How::Exited);
         assert_eq!(
             end.code, 0x2221_1212,
