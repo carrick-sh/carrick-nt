@@ -12,7 +12,7 @@ use carrick_pe_loader::{PeHeaders, PeLoader, StubExportProvider};
 use std::fmt::{self, Display, Write};
 
 /// The questions in the program's order, and where in the file each one is. They are the labels of the program's assembler text.
-const ANY: [(&str, u32); 49] = [
+const ANY: [(&str, u32); 52] = [
     ("pushes, at its first byte", 0x1000),
     ("pushes, after one", 0x1001),
     ("pushes, inside", 0x1003),
@@ -62,14 +62,20 @@ const ANY: [(&str, u32); 49] = [
     ("jmp [rip + 0] with a wide prefix, before its jmp", 0x114f),
     ("jmp [rax] with a wide prefix, before its pop", 0x1160),
     ("jmp [rax] with a wide prefix, before its jmp", 0x1161),
+    ("room by a push, inside", 0x1165),
+    ("room by a push, before its pop", 0x1166),
+    ("room by a push, before ret", 0x1167),
 ];
-const FOR_A_HANDLER: [(&str, u32); 6] = [
+const FOR_A_HANDLER: [(&str, u32); 9] = [
     ("handles, right behind its prologue", 0x1103),
     ("handles, further inside", 0x1104),
     ("handles, at its first byte", 0x10fe),
     ("handles, inside its prologue", 0x10ff),
     ("handles, before its pop", 0x1109),
     ("cleans, inside", 0x110f),
+    ("room by a push, inside", 0x1165),
+    ("room by a push, before its pop", 0x1166),
+    ("room by a push, before ret", 0x1167),
 ];
 
 /// Where the stack pointer is, and which words of the stack are there: from so many below it to so many above.

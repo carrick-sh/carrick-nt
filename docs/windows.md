@@ -26,7 +26,6 @@ Our kernel has them. A program can't make one yet: the functions for that come n
 
 ## Not asked yet
 We chose these, and real Windows may do something else.
-- `pop rcx` and `ret` at the end of a function count as its end. Microsoft's page names only pops of registers that a function has to give back, and compilers also give back room with `pop rcx`. The caller is the same either way. But a handler of that function would be asked if this were still its body.
 - A frame that answers 3 each time is asked again each time, until the search has taken all of its steps. Then the program ends with the exception's own code. Windows was asked about a frame that answers 3 once (`handler_rules-answers-3.json`).
 - The name of a library or of a function has to end in the section where it begins. If it goes on in the next one, we refuse the file.
 - A handler can't change where the program lands, nor with which registers. The program has to say so when it takes the exception.
