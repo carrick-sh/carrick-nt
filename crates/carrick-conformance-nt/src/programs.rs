@@ -285,6 +285,12 @@ pub const HANDLER_ENDS: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/handler_ends",
     kind: Kind::Program,
 };
+/// Opening and reading a file, and what a handle and a name say of it.
+pub const FILE_OPENS: Kept = Kept {
+    file: "file_opens.exe",
+    package: "crates/carrick-conformance-nt/fixtures/file_opens",
+    kind: Kind::Program,
+};
 /// What a program can do with its own memory, but for views of a section.
 pub const MEMORY_PAGES: Kept = Kept {
     file: "memory_pages.exe",
@@ -330,7 +336,7 @@ pub const BCRYPTPRIMITIVES: Kept = Kept {
     package: "crates/carrick-bcryptprimitives",
     kind: Kind::Library,
 };
-pub const ALL: [Kept; 40] = [
+pub const ALL: [Kept; 41] = [
     HELLO_CONSOLE,
     ECHO_CMDLINE_ENV,
     START_STATE,
@@ -363,6 +369,7 @@ pub const ALL: [Kept; 40] = [
     ADDRESS_WAITS,
     RUST_ASKS,
     HANDLER_ENDS,
+    FILE_OPENS,
     THREAD_STOPS,
     MEMORY_PAGES,
     HANDLER_EDGES,
@@ -393,7 +400,7 @@ const fn ends(name: &'static str, kept: Kept, words: &'static [&'static str]) ->
     Recording { name, kept, words }
 }
 /// Every recording that there must be.
-pub const RECORDINGS: [Recording; 84] = [
+pub const RECORDINGS: [Recording; 85] = [
     plain("hello_console", HELLO_CONSOLE),
     Recording {
         name: "echo_cmdline_env",
@@ -488,6 +495,7 @@ pub const RECORDINGS: [Recording; 84] = [
     plain("heap_rules", HEAP_RULES),
     plain("address_waits", ADDRESS_WAITS),
     plain("rust_asks", RUST_ASKS),
+    plain("file_opens", FILE_OPENS),
     ends("tls_rules-terminate", TLS_RULES, &["terminate"]),
     ends("tls_rules-returns", TLS_RULES, &["returns"]),
     ends("handler_ends-no-filter", HANDLER_ENDS, &["no-filter"]),
