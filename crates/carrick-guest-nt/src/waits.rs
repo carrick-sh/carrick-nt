@@ -1,9 +1,9 @@
 //! What a program can wait for, and each wait for it.
 //!
 //! **There is one type for all such objects, and one function for all waits**: [`waits`]. Only it knows how the kernel waits for several things.
-//! So a wait for a time, for one object and for the end of a thread are the same thing, and a wait for one of several will be, too.
+//! So a wait for a time, for one object, for one of several and for the end of a thread are the same thing.
 use crate::{
-    door::Early,
+    door::{self, Early},
     nt::{Nt, NtThread},
     objects::{Object, Room},
     regs::{Call, NtRegs},
@@ -11,11 +11,17 @@ use crate::{
 };
 use carrick_arch::Arch;
 use carrick_kernel::Cx;
-use carrick_mem::{NoMemory, Pooled, Ref, Sys};
+use carrick_mem::{NoMemory, Pooled, Ref, Sys, Transfer};
 use carrick_nt_abi::{NtHandle, NtStatus};
-use carrick_sync::{At, Drain, Ended, Gate, Level, ObjectL, State, Until, Watch, wait_any};
-use carrick_wire::{low_half, wrong};
-use core::{pin::pin, time::Duration};
+use carrick_sync::{
+    At, Drain, Ended, Gate, Level, ObjectL, State, Until, Watch, Watched, wait_any,
+};
+use carrick_wire::{index, low_half, must, received, record, wrong};
+use core::{
+    array,
+    pin::{Pin, pin},
+    time::Duration,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Is {
@@ -131,7 +137,8 @@ impl<S: Sys> Waitable<S> {
 /// How a wait has ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Came {
-    Object,
+    /// Which one of the list.
+    Object(usize),
     TimeOver,
 }
 /// How long a program wants to wait.
@@ -168,34 +175,69 @@ impl Limit {
         }
     }
 }
-/// Every wait of a program's. Without an object, only the time ends it.
+/// Every wait of a program's: until one of these is set, or the time is over. Without an object, only the time ends it. The answer is where in
+/// the list that object stands.
 ///
-/// What is there already counts, however short the time is. If an object is set at the very moment at which the time is over, the time may win.
-/// Then the object keeps what it has, and the next look finds it.
+/// What is there already counts, however short the time is. If several are, the first one in the list does. Nothing happens to the others. If an
+/// object is set at the very moment at which the time is over, the time may win. Then the object keeps what it has, and the next look finds it.
 #[inline(never)]
 pub(crate) fn waits<S: Sys>(
     cx: &mut Cx<'_, S>,
-    object: Option<&Ref<Waitable<S>>>,
+    all: &[Ref<Waitable<S>>],
     limit: Limit,
 ) -> Result<Came, Early> {
     if limit == Limit::Now {
-        let there = object.and_then(|its| its.signal.try_now(&mut cx.at, &()));
-        let there = there.filter(|()| !wrong!(TheClockIsAskedFirst));
-        return Ok(there.map_or(Came::TimeOver, |()| Came::Object));
+        let there = all
+            .iter()
+            .position(|its| its.signal.try_now(&mut cx.at, &()).is_some());
+        let there = there.filter(|_| !wrong!(TheClockIsAskedFirst));
+        return Ok(there.map_or(Came::TimeOver, Came::Object));
     }
     let until = limit.until(cx);
-    let came = match object {
-        Some(object) => {
-            let watch = pin!(Watch::new(&object.signal, &cx.me, ()));
+    let came = match all {
+        [] => wait_any(&mut cx.at, &cx.me, &[], until),
+        [one] => {
+            let watch = pin!(Watch::new(&one.signal, &cx.me, ()));
             wait_any(&mut cx.at, &cx.me, &[watch.as_ref()], until)
         }
-        None => wait_any(&mut cx.at, &cx.me, &[], until),
+        [first, ..] => waits_for_several(cx, all, first, until),
     };
     match came {
-        Ok(_) => Ok(Came::Object),
+        Ok(which) => Ok(Came::Object(which)),
         Err(Ended::TimedOut) => Ok(Came::TimeOver),
         Err(Ended::Killed(_) | Ended::Attention(_)) => Err(Early::Dying),
     }
+}
+/// So many objects can one thread wait for. Each needs a place on the kernel's stack for as long as the wait takes.
+const SEVERAL: usize = 8;
+/// A function of its own, so that only such a wait has all these places on its stack.
+#[inline(never)]
+fn waits_for_several<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    all: &[Ref<Waitable<S>>],
+    first: &Ref<Waitable<S>>,
+    until: Until,
+) -> Result<usize, Ended> {
+    // The places that nobody needs watch the first one again, and never get into its queue.
+    let nth = |nth| Watch::new(&all.get(nth).unwrap_or(first).signal, &cx.me, ());
+    let places = [
+        pin!(nth(0)),
+        pin!(nth(1)),
+        pin!(nth(2)),
+        pin!(nth(3)),
+        pin!(nth(4)),
+        pin!(nth(5)),
+        pin!(nth(6)),
+        pin!(nth(7)),
+    ];
+    let places: [Pin<&dyn Watched<S>>; SEVERAL] = places.each_ref().map(|its| its.as_ref() as _);
+    let these = if wrong!(OnlyTheFirstCounts) {
+        places.get(..1)
+    } else {
+        places.get(..all.len())
+    };
+    let these = must(these, "nobody waits for more than there are places");
+    wait_any(&mut cx.at, &cx.me, these, until)
 }
 
 /// `WaitForSingleObject`: a handle, and a time.
@@ -206,10 +248,72 @@ pub(crate) fn wait_for_one<S: Sys>(
 ) -> Result<(), Early> {
     let [handle, milliseconds, ..] = call.first;
     let object = me.waitable(&mut cx.at, NtHandle::from_raw(handle))?;
-    match waits(cx, Some(&object), Limit::of(low_half(milliseconds)))? {
-        Came::Object => Ok(()),
+    match waits(cx, &[object], Limit::of(low_half(milliseconds)))? {
+        Came::Object(_) => Ok(()),
         Came::TimeOver => Err(NtStatus::STATUS_TIMEOUT.into()),
     }
+}
+record! {
+    /// One of the list for [`wait_for_any`].
+    ///
+    /// Bare: a handle.
+    struct Listed {
+        handle: u64,
+    }
+}
+/// `WaitForMultipleObjects` for any of them: how many there are, where their handles are, and a time. The answer is which one it was.
+///
+/// It looks at every handle before it waits. So if one is wrong, nothing has happened to the others.
+pub(crate) fn wait_for_any<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    call: Call,
+) -> Result<(), Early>
+where
+    <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
+{
+    /// "MAXIMUM_WAIT_OBJECTS".
+    const MOST: usize = 64;
+    let [count, handles, milliseconds, _] = call.first;
+    let count = index(low_half(count).into());
+    if count == 0 || count > MOST {
+        return Err(NtStatus::STATUS_INVALID_PARAMETER.into());
+    }
+    if count > SEVERAL {
+        return Err(NtStatus::STATUS_NOT_IMPLEMENTED.into());
+    }
+    let first = object_at(cx, me, handles)?;
+    if wrong!(AWaitBeginsTooEarly) {
+        let (Ok(_) | Err(_)) = waits(cx, core::slice::from_ref(&first), Limit::Now);
+    }
+    let mut all: [Ref<Waitable<S>>; SEVERAL] = array::from_fn(|_| first.clone());
+    let mut from = handles;
+    for its in all.iter_mut().take(count).skip(1) {
+        from = from.saturating_add(size_of::<Listed>() as u64);
+        *its = object_at(cx, me, from)?
+    }
+    let these = must(all.get(..count), "there are as many places");
+    match waits(cx, these, Limit::of(low_half(milliseconds)))? {
+        Came::Object(which) => {
+            cx.regs().gives([which as u64, 0]);
+            Ok(())
+        }
+        Came::TimeOver => Err(NtStatus::STATUS_TIMEOUT.into()),
+    }
+}
+/// What the handle at this address is for.
+#[inline(never)]
+fn object_at<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    from: u64,
+) -> Result<Ref<Waitable<S>>, Early> {
+    let nowhere = NtStatus::STATUS_ACCESS_VIOLATION;
+    let from = door::range(from, size_of::<Listed>()).ok_or(nowhere)?;
+    let mut from = Transfer::new(&cx.space, from);
+    let its: Result<Listed, _> = received(|to| from.get(&mut cx.at, &cx.me, to));
+    let its = its.map_err(|why| door::not_copied(cx, why))?;
+    Ok(me.waitable(&mut cx.at, NtHandle::from_raw(its.handle))?)
 }
 /// `CreateEvent`: whether it stays set, and whether it's set now. Its maker gets a handle.
 pub(crate) fn make_event<S: Sys>(
@@ -263,7 +367,7 @@ pub(crate) fn sleep<S: Sys>(cx: &mut Cx<'_, S>, call: Call) -> Result<(), Early>
             cx.give_way();
             Ok(())
         }
-        limit @ (Limit::After(_) | Limit::Never) => waits(cx, None, limit).map(|_| ()),
+        limit @ (Limit::After(_) | Limit::Never) => waits(cx, &[], limit).map(|_| ()),
     }
 }
 

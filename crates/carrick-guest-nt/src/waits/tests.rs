@@ -8,6 +8,7 @@ use crate::{
 use carrick_ladder::{alone::alone, fake_cpu::FakeCpu};
 use carrick_sync::{Law, Locked, SignalsL};
 use carrick_wire::{StartError, Ticks};
+use core::slice::from_ref;
 use std::{
     sync::{
         Mutex,
@@ -101,7 +102,7 @@ impl Shared for OneThread {
                     0 => Limit::Never,
                     some => Limit::After(Duration::from_millis(some.into())),
                 };
-                let Ok(came) = waits(cx, Some(&its), limit) else {
+                let Ok(came) = waits(cx, from_ref(&its), limit) else {
                     panic!("nobody has killed it")
                 };
                 let code = its.code(&mut cx.at);
@@ -135,7 +136,7 @@ fn a_wait_outlives_its_handle() {
         all.start(&[CLOSES]);
         assert_eq!(heard(), [], "the wait ends with the handle");
         all.start(&[ENDS]);
-        assert_eq!(heard(), [(Came::Object, Some(CODE))]);
+        assert_eq!(heard(), [(Came::Object(0), Some(CODE))]);
         all.stop()
     })
 }
@@ -145,7 +146,7 @@ fn a_wait_outlives_its_handle() {
 fn an_end_and_a_time_may_meet() {
     alone("waits::tests::an_end_and_a_time_may_meet", || {
         let time = Ticks(FakeCpu::HZ / 100);
-        let ended = (Came::Object, Some(CODE));
+        let ended = (Came::Object(0), Some(CODE));
         let mut all = Processes::of::<OneThread>(1);
         all.stop_the_clock();
         let waits = |all: &mut Processes| {

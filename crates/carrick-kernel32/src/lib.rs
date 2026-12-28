@@ -41,6 +41,12 @@ extern "system" {
     fn carrick_set_filter(filter: GuestVa) -> GuestVa;
     fn carrick_close(handle: NtHandle) -> NtStatus;
     fn carrick_wait(object: NtHandle, milliseconds: u32) -> NtStatus;
+    fn carrick_wait_for_any(
+        count: u32,
+        handles: *const NtHandle,
+        milliseconds: u32,
+        to: *mut u32,
+    ) -> NtStatus;
     fn carrick_sleep(milliseconds: u32) -> NtStatus;
     fn carrick_make_event(stays: u32, is_set: u32, to: *mut NtHandle) -> NtStatus;
     fn carrick_set_event(event: NtHandle, is_set: u32) -> NtStatus;
@@ -601,6 +607,37 @@ pub unsafe extern "system" fn GetCurrentThreadStackLimits(low: *mut GuestVa, hig
 pub unsafe extern "system" fn WaitForSingleObject(object: NtHandle, milliseconds: u32) -> u32 {
     match carrick_wait(object, milliseconds) {
         its @ (NtStatus::STATUS_SUCCESS | NtStatus::STATUS_TIMEOUT) => its.as_u32(),
+        why => {
+            says(why);
+            u32::MAX
+        }
+    }
+}
+/// Waits until one of several objects is set, or until the time is over: which one, 258, or -1 and an error.
+///
+/// It can't wait until all of them are.
+///
+/// Citations:
+/// - Microsoft Learn: WaitForMultipleObjects function
+///
+/// # Safety
+/// The kernel looks at `handles` itself.
+#[no_mangle]
+pub unsafe extern "system" fn WaitForMultipleObjects(
+    count: u32,
+    handles: *const NtHandle,
+    all: i32,
+    milliseconds: u32,
+) -> u32 {
+    let mut which = 0;
+    let status = if all != 0 && (2..=64).contains(&count) {
+        NtStatus::STATUS_NOT_IMPLEMENTED
+    } else {
+        carrick_wait_for_any(count, handles, milliseconds, &mut which)
+    };
+    match status {
+        NtStatus::STATUS_SUCCESS => which,
+        NtStatus::STATUS_TIMEOUT => status.as_u32(),
         why => {
             says(why);
             u32::MAX

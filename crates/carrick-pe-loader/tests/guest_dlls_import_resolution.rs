@@ -73,7 +73,8 @@ fn test_guest_dlls_architecture_and_exports() {
             "carrick_step_up",
             "carrick_tell_thread",
             "carrick_unwind",
-            "carrick_wait"
+            "carrick_wait",
+            "carrick_wait_for_any"
         ]
     );
 
@@ -133,6 +134,7 @@ fn test_guest_dlls_architecture_and_exports() {
             "TlsFree",
             "TlsGetValue",
             "TlsSetValue",
+            "WaitForMultipleObjects",
             "WaitForSingleObject",
             "WriteFile"
         ]
