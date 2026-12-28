@@ -92,4 +92,6 @@ carrick_wire::mistakes! {
     ATimerThatNeverWasCounts => ["carrick-guest-nt timers::tests::a_timer_that_never_was_doesnt_count" says "there is room for so many"];
     /// A program can make the clock's queue as long as it wants.
     TimersHaveNoLimit => ["carrick-guest-nt timers::tests::as_many_timers_as_there_may_be" says "there is no limit"];
+    /// A process and its first thread have the same number.
+    AProcessIsItsFirstThread => ["carrick-nt a_program_asks_about_itself" says "the number of its thread"];
 }

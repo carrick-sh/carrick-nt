@@ -23,7 +23,7 @@ handlers, and a frame can take an exception. A program from elsewhere won't run.
   say which interrupt an instruction asked for.
 - **`exceptions_stack.exe`, `image_rules.exe`, `memory_rules.exe`,
   `waits_many.exe`, `thread_control.exe`, `file_rules.exe`,
-  `library_names.exe`, `small_answers.exe`,
+  `library_names.exe`,
   `completion_port.exe` and `completion_port_threads.exe`** each ask real Windows
   about one subject, and it has answered. No test runs them on Carrick yet, and our
   `kernel32` doesn't have all of the functions that most of them call.

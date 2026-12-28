@@ -66,6 +66,12 @@ pub enum NtServiceId {
     /// Our own: what time it is. How long the machine's counter has run, and what the wall clock says, both in units of
     /// 100 ns. The second one counts from 1601.
     TellsTime = 22,
+    /// Our own: on which CPUs this process's threads may run, a bit for each, and the process's number.
+    TellsMachine = 23,
+    /// Our own: what a handle is for ([`HandleKind`](crate::HandleKind)). The handle.
+    TellsHandle = 24,
+    /// Our own: a second handle for the same thing. The first one. It gives back the new one.
+    CopiesHandle = 25,
 }
 
 impl NtServiceId {
@@ -95,6 +101,9 @@ impl NtServiceId {
             20 => Some(Self::SetsTimer),
             21 => Some(Self::StopsTimer),
             22 => Some(Self::TellsTime),
+            23 => Some(Self::TellsMachine),
+            24 => Some(Self::TellsHandle),
+            25 => Some(Self::CopiesHandle),
             _ => None,
         }
     }
@@ -131,6 +140,9 @@ impl fmt::Debug for NtServiceId {
             Self::SetsTimer => write!(f, "SetsTimer (20)"),
             Self::StopsTimer => write!(f, "StopsTimer (21)"),
             Self::TellsTime => write!(f, "TellsTime (22)"),
+            Self::TellsMachine => write!(f, "TellsMachine (23)"),
+            Self::TellsHandle => write!(f, "TellsHandle (24)"),
+            Self::CopiesHandle => write!(f, "CopiesHandle (25)"),
         }
     }
 }
@@ -160,6 +172,9 @@ impl fmt::Display for NtServiceId {
             Self::SetsTimer => write!(f, "SetsTimer"),
             Self::StopsTimer => write!(f, "StopsTimer"),
             Self::TellsTime => write!(f, "TellsTime"),
+            Self::TellsMachine => write!(f, "TellsMachine"),
+            Self::TellsHandle => write!(f, "TellsHandle"),
+            Self::CopiesHandle => write!(f, "CopiesHandle"),
         }
     }
 }

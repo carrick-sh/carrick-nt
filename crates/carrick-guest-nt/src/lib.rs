@@ -11,6 +11,7 @@
 #![warn(unreachable_pub)]
 #![deny(clippy::todo)]
 
+mod about;
 mod door;
 mod exception;
 #[cfg(test)]

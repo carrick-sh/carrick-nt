@@ -891,3 +891,73 @@ fn a_wait_for_several_events_through_kernel32() {
         nothing_is_left(machine);
     })
 }
+
+/// Its CPUs, its number, what its handles are for, and a second handle for the same thing.
+#[test]
+fn a_program_asks_about_itself() {
+    alone(|| {
+        const OTHER: NtStatus = NtStatus::STATUS_OBJECT_TYPE_MISMATCH;
+        const NOBODY: NtStatus = NtStatus::STATUS_INVALID_HANDLE;
+        const INPUT: u64 = 4;
+        const OUTPUT: u64 = 8;
+        const SECOND: u64 = FIRST + 4;
+        let kind = |handle| asks(NtServiceId::TellsHandle, [handle]);
+        let copy = |handle| asks(NtServiceId::CopiesHandle, [handle]);
+        let (what, all) = beside(&[], fails(), || {
+            vec![
+                asks(NtServiceId::TellsMachine, []),
+                tell(MYSELF),
+                kind(OUTPUT),
+                kind(INPUT),
+                kind(0),
+                // One that is set, and stays so.
+                asks(NtServiceId::MakesEvent, [1, 1]),
+                kind(FIRST),
+                copy(FIRST),
+                close(FIRST),
+                wait(SECOND, 0),
+                wait(FIRST, 0),
+                copy(MYSELF),
+                tell(FIRST),
+                copy(0),
+                copy(u64::MAX),
+                close(SECOND),
+                close(FIRST),
+            ]
+        });
+        let machine = machine(3);
+        let found = found(&all, run(&machine, what));
+        expect(
+            &found,
+            &[
+                (OK, "its machine"),
+                (OK, "itself"),
+                (OK, "its output"),
+                (OK, "its input"),
+                (NOBODY, "nothing"),
+                (OK, "an event"),
+                (OTHER, "an event is no file"),
+                (OK, "a copy"),
+                (OK, "the first one goes"),
+                (OK, "the copy is for the same event"),
+                (NOBODY, "the first one is gone"),
+                (OK, "a real handle of this thread"),
+                (OK, "it tells of this thread"),
+                (NOBODY, "a copy of nothing"),
+                (NtStatus::STATUS_NOT_IMPLEMENTED, "a copy of this process"),
+                (OK, "the copy goes"),
+                (OK, "and this one"),
+            ],
+        );
+        let [cpus, number] = found.more[0];
+        assert_eq!(cpus, 0b111, "its CPUs");
+        assert_ne!(number, 0);
+        assert_eq!(number % 4, 0);
+        assert_ne!(number, found.more[1][1], "the number of its thread");
+        assert_eq!(found.more[12][1], found.more[1][1], "another thread");
+        // Its input ends at once, and somebody reads its output.
+        assert_eq!([found.more[2][0], found.more[3][0]], [3, 2], "their kinds");
+        assert_eq!([found.more[7][0], found.more[11][0]], [SECOND, FIRST]);
+        nothing_is_left(machine);
+    })
+}

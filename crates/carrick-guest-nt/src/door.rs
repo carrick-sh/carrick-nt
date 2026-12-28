@@ -1,6 +1,6 @@
 //! What each call does. Every number that isn't here is counted and refused.
 use crate::{
-    exception, handlers,
+    about, exception, handlers,
     nt::NtThread,
     regs::{Call, NtRegs},
     threads, timers, waits,
@@ -63,6 +63,12 @@ where
             timers::tell(cx);
             Ok(())
         }
+        Some(NtServiceId::TellsMachine) => {
+            about::tell_machine(cx, me);
+            Ok(())
+        }
+        Some(NtServiceId::TellsHandle) => about::tell_handle(cx, me, call),
+        Some(NtServiceId::CopiesHandle) => about::copy_handle(cx, me, call),
         None => Err(Early::Unwritten),
     };
     let status = match done {
