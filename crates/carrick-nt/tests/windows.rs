@@ -7,7 +7,7 @@ use carrick_conformance_nt::{
     programs::{
         COMPLETION_PORT, ECHO_CMDLINE_ENV, EXCEPTIONS, FAULTS, FILE_OPENS, HANDLER_EDGES,
         HANDLER_ENDS, HANDLER_RULES, HEAP_RULES, HELLO_CONSOLE, Kept, LAST_WORDS, LIBRARY_NAMES,
-        MEMORY_PAGES, MORE_ANSWERS, RETURNS, SMALL_ANSWERS, START_STATE, THREAD_RULES,
+        MEMORY_PAGES, MORE_ANSWERS, RETURNS, RUST_ASKS, SMALL_ANSWERS, START_STATE, THREAD_RULES,
         THREAD_STOPS, TIMER_RULES, TLS_RULES, UNWINDING, WHAT_FOLLOWS, WIDE_EXIT, WRITE_EDGES,
         root,
     },
@@ -119,6 +119,20 @@ fn in_the_words_of_windows(output: Vec<u8>, ours: &str, theirs: &str) -> Vec<u8>
         Err(why) => why.into_bytes(),
     }
 }
+/// Which of a program's questions count, by the line with which each begins. The lines that belong to it begin with two spaces.
+type Counts = fn(&str) -> bool;
+const ALL_OF_THEM: Counts = |_| true;
+fn those_that_count(output: Vec<u8>, counts: Counts) -> Vec<u8> {
+    let mut it_does = true;
+    let lines = output.split_inclusive(|byte| *byte == b'\n');
+    let some = lines.filter(|line| {
+        if !line.starts_with(b"  ") {
+            it_does = counts(&String::from_utf8_lossy(line))
+        }
+        it_does
+    });
+    some.flatten().copied().collect()
+}
 /// Runs it as it was recorded, and compares its output, its error output and its exit code with that.
 ///
 /// Whether it's also the same file, `carrick-conformance-nt` checks in `the_recorded_program_is_the_one_we_keep`.
@@ -128,6 +142,7 @@ fn as_on_windows(
     (program, told): (&Program, &Parameters),
     receipt: &OracleReceipt,
     how: How,
+    counts: Counts,
 ) {
     let what_it_is = program.launch(told).expect("it can start");
     let output = run(machine, what_it_is);
@@ -138,8 +153,14 @@ fn as_on_windows(
     for [ours, theirs] in DIFFERENT_ON_PURPOSE {
         stdout = in_the_words_of_windows(stdout, ours, theirs)
     }
-    let did = ExecutionObservation::new(code, stdout, output.stderr.bytes);
-    if let Err(why) = ReceiptComparator::assert_matches(receipt, &did) {
+    let its = receipt.decode_stdout().expect("what Windows wrote");
+    let theirs = those_that_count(its.clone(), counts);
+    assert_eq!(its.is_empty(), theirs.is_empty(), "nothing is compared");
+    let mut receipt = receipt.clone();
+    receipt.writes(&theirs);
+    let ours = those_that_count(stdout, counts);
+    let did = ExecutionObservation::new(code, ours, output.stderr.bytes);
+    if let Err(why) = ReceiptComparator::assert_matches(&receipt, &did) {
         panic!("{} isn't as on Windows: {why}", what.file)
     }
 }
@@ -162,6 +183,7 @@ fn hello_console_does_what_windows_recorded() {
                 (&hello, &told),
                 &receipt,
                 How::Exited,
+                ALL_OF_THEM,
             );
         }
         nothing_is_left(machine);
@@ -186,6 +208,7 @@ fn echo_cmdline_env_does_what_windows_recorded() {
             (&echo, &told),
             &receipt,
             How::Exited,
+            ALL_OF_THEM,
         );
         nothing_is_left(machine);
     })
@@ -215,6 +238,17 @@ fn as_recorded_among(
     variables: &'static [(&str, &str)],
     files: Folder,
 ) {
+    in_part(what, name, how, variables, files, ALL_OF_THEM)
+}
+/// And only some of its questions.
+fn in_part(
+    what: &'static Kept,
+    name: &'static str,
+    how: How,
+    variables: &'static [(&str, &str)],
+    files: Folder,
+    counts: Counts,
+) {
     alone(move || {
         let mut receipt = recorded(name);
         let (other, [ours, theirs]) = ENDS_DIFFERENTLY;
@@ -232,7 +266,7 @@ fn as_recorded_among(
                 .map(|(name, value)| (name.to_string(), value.to_string()))
                 .collect(),
         };
-        as_on_windows(&machine, what, (&program, &told), &receipt, how);
+        as_on_windows(&machine, what, (&program, &told), &receipt, how, counts);
         nothing_is_left(machine);
     })
 }
@@ -459,4 +493,25 @@ fn a_file_opens_as_on_windows() {
     files.folder(&format!("{folder}/folder")).expect("a name");
     let variables = &[("TMP", r"C:\temp")];
     as_recorded_among(&FILE_OPENS, "file_opens", How::Exited, variables, files)
+}
+/// What a program with Rust's standard library asks beside all that: texts in UTF-8, the error for each status, and small things.
+///
+/// Its questions about libraries that we don't have yet don't count.
+#[test]
+fn a_rust_program_has_the_answers_of_windows() {
+    let counts: Counts = |line| {
+        let libraries = [
+            "kernelbase.dll:",
+            "api-ms-win-",
+            "ext-ms-win-",
+            "vcruntime140.dll:",
+            "ucrtbase.dll:",
+            "WaitOnAddress:",
+            "HeapAlloc:",
+            "Sleep:",
+        ];
+        !libraries.iter().any(|name| line.starts_with(name))
+    };
+    let nothing = Folder::default();
+    in_part(&RUST_ASKS, "rust_asks", How::Exited, &[], nothing, counts)
 }

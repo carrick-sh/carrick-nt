@@ -568,6 +568,63 @@ const REGISTERS: usize = 0x20 + offset_of!(Told, context);
 )]
 const _: () = assert!(FRAME % 16 == 8 && REGISTERS.is_multiple_of(16));
 
+/// `RtlCaptureContext`: the registers of whoever calls it, as they are when it has come back. The stack pointer is the caller's too.
+///
+/// It touches no register, and nothing in the record but the parts that it names. Windows says that all are there but the debug registers
+/// (`rust_names.json`).
+#[no_mangle]
+#[unsafe(naked)]
+unsafe extern "system" fn carrick_capture(_to: *mut Context) {
+    use carrick_nt_abi::exception::Registers as Its;
+    naked_asm!(
+        ".seh_proc carrick_capture",
+        "pushfq",
+        ".seh_stackalloc 8",
+        ".seh_endprologue",
+        "mov [rcx + {general}], rax",
+        "mov [rcx + {general} + 8], rcx",
+        "mov [rcx + {general} + 16], rdx",
+        "mov [rcx + {general} + 24], rbx",
+        "lea rax, [rsp + 16]",
+        "mov [rcx + {general} + 32], rax",
+        "mov [rcx + {general} + 40], rbp",
+        "mov [rcx + {general} + 48], rsi",
+        "mov [rcx + {general} + 56], rdi",
+        "mov [rcx + {general} + 64], r8",
+        "mov [rcx + {general} + 72], r9",
+        "mov [rcx + {general} + 80], r10",
+        "mov [rcx + {general} + 88], r11",
+        "mov [rcx + {general} + 96], r12",
+        "mov [rcx + {general} + 104], r13",
+        "mov [rcx + {general} + 112], r14",
+        "mov [rcx + {general} + 120], r15",
+        "mov rax, [rsp + 8]",
+        "mov [rcx + {general} + 128], rax",
+        "mov eax, [rsp]",
+        "mov [rcx + {eflags}], eax",
+        "mov word ptr [rcx + {cs}], cs",
+        "mov word ptr [rcx + {cs} + 2], ds",
+        "mov word ptr [rcx + {cs} + 4], es",
+        "mov word ptr [rcx + {cs} + 6], fs",
+        "mov word ptr [rcx + {cs} + 8], gs",
+        "mov word ptr [rcx + {cs} + 10], ss",
+        "stmxcsr [rcx + {mxcsr}]",
+        "fxsave64 [rcx + {float}]",
+        "mov dword ptr [rcx + {parts}], {captured}",
+        "mov rax, [rcx + {general}]",
+        "popfq",
+        "ret",
+        ".seh_endproc",
+        general = const offset_of!(Its, rax),
+        eflags = const offset_of!(Its, eflags),
+        cs = const offset_of!(Its, cs),
+        mxcsr = const offset_of!(Its, mxcsr),
+        parts = const offset_of!(Its, parts),
+        float = const offset_of!(Context, float),
+        captured = const Its::CAPTURED,
+    )
+}
+
 /// `RaiseException`: a code, flags, a count of arguments, and where they are.
 #[no_mangle]
 #[unsafe(naked)]

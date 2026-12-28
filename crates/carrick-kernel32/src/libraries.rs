@@ -2,7 +2,7 @@
 //!
 //! **All of our libraries are there from the program's beginning and stay to its end.** So nobody loads one or takes one away, and this only
 //! looks for it.
-use crate::{gives, process, text, SetLastError};
+use crate::{gives, process, text, texts::library_name, SetLastError};
 use carrick_nt_abi::{GuestVa, Image, LoadedImage, NtHandle, Win32Error};
 use carrick_nt_user::{fits, in_folder, Library};
 
@@ -65,6 +65,38 @@ pub unsafe extern "system" fn GetModuleHandleW(name: *const u16) -> GuestVa {
         return images().first().map_or(GuestVa::NULL, |its| its.base);
     }
     by_its_name(name).unwrap_or_else(|| no(Win32Error::MOD_NOT_FOUND))
+}
+/// The same with a name in the letters of the code page.
+///
+/// Citations:
+/// - Microsoft Learn: GetModuleHandleA function
+///
+/// # Safety
+/// The name has to be there, or null.
+#[no_mangle]
+pub unsafe extern "system" fn GetModuleHandleA(name: *const u8) -> GuestVa {
+    if name.is_null() {
+        return GetModuleHandleW(core::ptr::null());
+    }
+    library_name(name).map_or_else(
+        || no(Win32Error::MOD_NOT_FOUND),
+        |name| GetModuleHandleW(name.as_ptr()),
+    )
+}
+/// Citations:
+/// - Microsoft Learn: LoadLibraryA function
+///
+/// # Safety
+/// The name has to be there.
+#[no_mangle]
+pub unsafe extern "system" fn LoadLibraryA(name: *const u8) -> GuestVa {
+    if name.is_null() {
+        return LoadLibraryW(core::ptr::null());
+    }
+    library_name(name).map_or_else(
+        || no(Win32Error::MOD_NOT_FOUND),
+        |name| LoadLibraryW(name.as_ptr()),
+    )
 }
 /// Citations:
 /// - Microsoft Learn: LoadLibraryW function

@@ -1,5 +1,5 @@
 //! What a program can set for all of itself. `small_answers.exe` compares the same with real Windows.
-use carrick_nt_user::{ControlHandlers, CpuSays, ErrorMode, Reports, can};
+use carrick_nt_user::{ControlHandlers, CpuSays, ErrorMode, Reports, can, guarantee};
 
 /// The numbers are those of `small_answers.json`.
 #[test]
@@ -121,4 +121,19 @@ fn reports_begin_without_flags() {
         all.sets(its);
         assert_eq!(all.now(), Some(its));
     }
+}
+
+/// The numbers of `rust_asks.json`.
+#[test]
+fn a_thread_keeps_what_it_was_promised() {
+    const STACK: u64 = 1 << 20;
+    assert_eq!(guarantee(0, 0, STACK), Some(0));
+    assert_eq!(guarantee(0, 0x5000, STACK), Some(0x5000));
+    assert_eq!(
+        guarantee(0x5000, 1, STACK),
+        Some(0x5000),
+        "it was promised more"
+    );
+    assert_eq!(guarantee(0x5000, 0x4000_0000, STACK), None);
+    assert_eq!(guarantee(0, u32::MAX, u64::MAX), None);
 }

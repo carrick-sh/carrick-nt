@@ -164,6 +164,10 @@ impl Registers {
     ///
     /// Bare: `ContextFlags`.
     pub const ALL_PARTS: u32 = 0x0010_001f;
+    /// The same without the debug registers, as `RtlCaptureContext` leaves it (`rust_names.json`).
+    ///
+    /// Bare: as above.
+    pub const CAPTURED: u32 = 0x0010_000f;
     /// `CONTEXT_CONTROL` for x86-64: `rip`, `rsp`, the flags and two segments.
     ///
     /// Bare: a part of `ContextFlags`, like the next two.

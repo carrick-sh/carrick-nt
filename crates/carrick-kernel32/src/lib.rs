@@ -16,13 +16,14 @@ mod files;
 mod go_asks;
 mod heap;
 mod libraries;
+mod texts;
 mod words;
 
 use carrick_nt_abi::{
     GuestVa, IoStatusBlock, MemoryInformation, NtHandle, NtStatus, OverlappedEntry, Peb,
     RtlUserProcessParameters, SystemInfo, Teb, ThreadSlots, Win32Error,
 };
-use carrick_nt_user::{Change, ControlHandlers, ErrorMode, Slots};
+use carrick_nt_user::{guarantee, Change, ControlHandlers, ErrorMode, Slots};
 use core::panic::PanicInfo;
 use files::{read_from, Overlapped};
 
@@ -41,7 +42,7 @@ extern "system" {
         key: *const u32,
     ) -> NtStatus;
 
-    fn carrick_read_file(
+    fn NtReadFile(
         file_handle: NtHandle,
         event: NtHandle,
         apc_routine: GuestVa,
@@ -113,6 +114,7 @@ extern "system" {
 // `in_ntdll` jumps to these. Nobody calls them from here, so their arguments are left out.
 #[link(name = "ntdll", kind = "raw-dylib")]
 extern "system" {
+    fn carrick_capture();
     fn carrick_raise();
     fn carrick_unwind();
     fn carrick_function_entry();
@@ -398,7 +400,7 @@ pub unsafe extern "system" fn ReadFile(
     let none = GuestVa::NULL;
     let nobody = NtHandle::NULL;
     let key = core::ptr::null();
-    let status = carrick_read_file(file, nobody, none, none, &mut block, buffer, len, none, key);
+    let status = NtReadFile(file, nobody, none, none, &mut block, buffer, len, none, key);
     if !count.is_null() {
         gives(count, block.information as u32)
     }
@@ -521,6 +523,14 @@ in_ntdll! {
     /// # Safety
     /// The arguments have to be there.
     RaiseException => carrick_raise;
+    /// Its caller's registers.
+    ///
+    /// Citations:
+    /// - Microsoft Learn: RtlCaptureContext function
+    ///
+    /// # Safety
+    /// There has to be room for them, at a multiple of 16.
+    RtlCaptureContext => carrick_capture;
     /// Leaves all frames up to one, and goes on there.
     ///
     /// Citations:
@@ -756,6 +766,35 @@ pub unsafe extern "system" fn GetCurrentThreadStackLimits(low: *mut GuestVa, hig
     low.write((*thread()).stack_limit);
     high.write((*thread()).stack_base)
 }
+/// How much of its stack a thread has free if it runs over the end. It gets back what it had before, also if that much isn't there.
+///
+/// Citations:
+/// - Microsoft Learn: SetThreadStackGuarantee function
+///
+/// # Safety
+/// The number has to be there.
+#[no_mangle]
+pub unsafe extern "system" fn SetThreadStackGuarantee(bytes: *mut u32) -> i32 {
+    let wants = taken(bytes);
+    let all = (*thread()).stack_base.as_u64() - (*thread()).stack_limit.as_u64();
+    let its = &mut (*thread().byte_add(ThreadSlots::AT).cast::<ThreadSlots>()).guarantee;
+    let before = *its;
+    gives(bytes, before);
+    let Some(now) = guarantee(before, wants, all) else {
+        SetLastError(Win32Error::INVALID_PARAMETER);
+        return 0;
+    };
+    *its = now;
+    1
+}
+/// Nobody can look into a program here.
+///
+/// Citations:
+/// - Microsoft Learn: IsDebuggerPresent function
+#[no_mangle]
+pub extern "system" fn IsDebuggerPresent() -> i32 {
+    0
+}
 /// Waits for an object, or until the time is over: 0, 258, or -1 and an error.
 ///
 /// Citations:
@@ -772,6 +811,21 @@ pub unsafe extern "system" fn WaitForSingleObject(object: NtHandle, milliseconds
             u32::MAX
         }
     }
+}
+/// The same. Nobody here can call a function in a thread that waits, so it's no matter whether that would be allowed.
+///
+/// Citations:
+/// - Microsoft Learn: WaitForSingleObjectEx function
+///
+/// # Safety
+/// It touches nothing of the program's.
+#[no_mangle]
+pub unsafe extern "system" fn WaitForSingleObjectEx(
+    object: NtHandle,
+    milliseconds: u32,
+    _may_be_called: i32,
+) -> u32 {
+    WaitForSingleObject(object, milliseconds)
 }
 /// Waits until one of several objects is set, or until the time is over: which one, 258, or -1 and an error.
 ///

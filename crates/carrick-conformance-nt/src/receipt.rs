@@ -167,6 +167,12 @@ impl OracleReceipt {
         BASE64_STANDARD.decode(&self.execution.stdout_base64)
     }
 
+    /// The same recording with another output, so that a part of it can be compared.
+    pub fn writes(&mut self, stdout: &[u8]) {
+        self.execution.stdout_base64 = BASE64_STANDARD.encode(stdout);
+        self.execution.stdout_raw = String::from_utf8_lossy(stdout).into_owned();
+    }
+
     /// Decodes the base64-encoded standard error bytes.
     pub fn decode_stderr(&self) -> Result<Vec<u8>, base64::DecodeError> {
         BASE64_STANDARD.decode(&self.execution.stderr_base64)
