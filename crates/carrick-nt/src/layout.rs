@@ -15,7 +15,8 @@ use std::{error::Error, fmt};
 /// Our own. `cargo xtask programs` makes them from their sources.
 const NTDLL: &[u8] = include_bytes!("../../../programs/ntdll.dll");
 const KERNEL32: &[u8] = include_bytes!("../../../programs/kernel32.dll");
-/// Where a thread begins, in our `ntdll`. It calls the program's entry point, and ends the process with 0 if that returns.
+/// Where a program's first thread begins, in our `ntdll`. It calls the entry point, and ends itself if that returns. The process ends with its
+/// last thread.
 const BEGINS: &str = "carrick_process_start";
 
 /// Where a thread goes on after an instruction of its program has failed.
@@ -31,15 +32,15 @@ const KERNEL32_AT: u64 = 0x7ffd_0000_0000;
 const NTDLL_AT: u64 = 0x7ffd_1000_0000;
 /// Nobody may touch the first pages of the stack's place, so a program that needs more than its stack ends there. They are 64 KiB.
 const GUARD: Pages = Pages(16);
-/// 1 MiB, as "Thread Stack Size" says of the linker's default. The pages come with the first touch.
-const STACK: Pages = Pages(256);
+/// The longest first stack: there has to be room for it before the next thing.
+const LONGEST_STACK: u64 = 128 << 20;
+/// Each stack is a multiple of 64 KiB ("Thread Stack Size").
+const STEP: u64 = 64 << 10;
 /// A function finds a return address, and above that 32 bytes that are its own to use ("x64 calling convention"). The first one has
 /// nowhere to return to, so the address is 0.
 const AS_AFTER_A_CALL: u64 = 8 + 32;
-/// Where the stack's pages begin, and where its pointer is when the program starts.
+/// Where the stack's pages begin.
 const LOWEST: u64 = STACK_AT + GUARD.bytes();
-const STACK_END: u64 = LOWEST + STACK.bytes();
-const FIRST_SP: u64 = STACK_END - AS_AFTER_A_CALL;
 /// `CreateProcessW`: "The maximum length of this string is 32,767 characters, including the Unicode terminating null character."
 const LONGEST_COMMAND_LINE: usize = 32_766;
 
@@ -188,6 +189,8 @@ fn payload(program: &Program) -> Result<Vec<u8>, BadProgram> {
         .iter()
         .map(|(name, value)| (&**name, &**value))
         .collect();
+    let stack = stack_of(file)?;
+    let stack_end = LOWEST.saturating_add(stack.bytes());
     let blocks = ProcessMemoryImage::build(&ProcessMemoryConfig {
         teb_va: VirtualAddress::new(THREAD_AT),
         peb_va: VirtualAddress::new(PROCESS_AT),
@@ -200,7 +203,7 @@ fn payload(program: &Program) -> Result<Vec<u8>, BadProgram> {
         standard_output: NtHandle::FIRST_OUTPUT,
         standard_error: NtHandle::FIRST_ERROR,
         images,
-        stack: (VirtualAddress::new(LOWEST), VirtualAddress::new(STACK_END)),
+        stack: (VirtualAddress::new(LOWEST), VirtualAddress::new(stack_end)),
     });
     for (at, bytes) in [
         (THREAD_AT, blocks.teb_bytes),
@@ -223,13 +226,12 @@ fn payload(program: &Program) -> Result<Vec<u8>, BadProgram> {
         })
     };
     room(STACK_AT, GUARD, None);
-    room(LOWEST, STACK, Some(WRITE));
+    room(LOWEST, stack, Some(WRITE));
 
-    let sp = if wrong!(TheStackIsStraight) {
-        const { FIRST_SP - 8 }
-    } else {
-        FIRST_SP
-    };
+    let mut sp = stack_end.saturating_sub(AS_AFTER_A_CALL);
+    if wrong!(TheStackIsStraight) {
+        sp = sp.saturating_sub(8)
+    }
     let place = |at| UserVa::new(at).ok_or(BadProgram::Place);
     let start = Start {
         pc: place(begins.ok_or(BadProgram::Place)?.as_u64())?,
@@ -239,6 +241,18 @@ fn payload(program: &Program) -> Result<Vec<u8>, BadProgram> {
         exceptions: place(hears.ok_or(BadProgram::Place)?.as_u64())?,
     };
     write(start, all)
+}
+/// How long the program wants its stacks. The pages come with the first touch, so it all is there from the beginning, and `SizeOfStackCommit`
+/// says nothing here.
+fn stack_of(file: &[u8]) -> Result<Pages, BadProgram> {
+    let mut wants = PeHeaders::parse(file)?.optional.size_of_stack_reserve;
+    if wrong!(EveryStackIsTheSame) {
+        wants = 1 << 20
+    }
+    let whole = wants.max(1).checked_next_multiple_of(STEP);
+    let whole = whole.filter(|len| *len <= LONGEST_STACK);
+    let whole = whole.and_then(|len| usize::try_from(len).ok());
+    Ok(pages_for(whole.ok_or(BadProgram::Place)?))
 }
 /// What our `ntdll` has to know of a file that lies there, to find its functions.
 fn loaded(file: &[u8], plan: &MappingPlan<'_>) -> Result<LoadedImage, BadProgram> {

@@ -1,0 +1,465 @@
+//! Threads of one program, as the kernel has them. What a program for Windows sees of them, `windows.rs` compares with real Windows.
+#![cfg(all(target_os = "linux", target_arch = "x86_64"))]
+mod common;
+#[macro_use]
+mod ours;
+use carrick::{End, How, LaunchSpec};
+use carrick_nt_abi::{NtServiceId, NtStatus};
+use carrick_wire::bytes_of;
+use common::*;
+use ours::*;
+
+const OK: NtStatus = NtStatus::STATUS_SUCCESS;
+const TIME_OVER: NtStatus = NtStatus::STATUS_TIMEOUT;
+const RUNS: NtStatus = NtStatus::STATUS_PENDING;
+const FOR_EVER: u64 = u32::MAX as u64;
+const MYSELF: u64 = u64::MAX - 1;
+/// The first handle that a program gets here. It has three from the beginning.
+const FIRST: u64 = 16;
+const STEP: u64 = 64 << 10;
+
+fn asks<const N: usize>(service: NtServiceId, of: [u64; N]) -> Asks {
+    let mut first = [0; 4];
+    first[..N].copy_from_slice(&of);
+    Asks {
+        number: service.as_u32().into(),
+        first,
+        ..Asks::default()
+    }
+}
+/// It runs what lies behind the program that makes the calls.
+fn make(words: [u64; 2]) -> Asks {
+    make_at(BEHIND.with(std::cell::Cell::get), words, STEP)
+}
+fn make_at(pc: u64, [first, second]: [u64; 2], stack: u64) -> Asks {
+    asks(NtServiceId::MakesThread, [pc, first, second, stack])
+}
+thread_local! {
+    static BEHIND: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+/// The upper half of a time means nothing.
+fn wait(object: u64, milliseconds: u64) -> Asks {
+    let time = 0xdead_beef_0000_0000 | milliseconds;
+    asks(NtServiceId::WaitsForOne, [object, time])
+}
+fn tell(thread: u64) -> Asks {
+    asks(NtServiceId::TellsThread, [thread])
+}
+fn close(handle: u64) -> Asks {
+    asks(NtServiceId::NtClose, [handle])
+}
+fn sleep(milliseconds: u64) -> Asks {
+    asks(NtServiceId::Sleeps, [milliseconds])
+}
+/// Something that isn't 0 is at this address from now on: how many bytes were written, in a block that begins a word before.
+fn write_a_word(at: u64) -> Asks {
+    Asks::write(8, DATA, 1, at - 8)
+}
+/// A program that makes these calls, after `before`. Behind its code is that of a thread, which [`make`] starts.
+fn beside(
+    before: &[u8],
+    thread: &[u8],
+    all: impl FnOnce() -> Vec<Asks>,
+) -> (LaunchSpec, Vec<Asks>) {
+    let mut code = [before, makes_calls()].concat();
+    let behind = code.len().next_multiple_of(16);
+    code.resize(behind, 0x90);
+    code.extend(thread);
+    BEHIND.set(CODE + behind as u64);
+    let all = all();
+    (program(&code, DATA, THREAD, &the_calls(&all)), all)
+}
+/// Each status, with words that say what is wrong if it's another one.
+fn expect(found: &Found, expected: &[(NtStatus, &str)]) {
+    assert_eq!(found.answers.len(), expected.len());
+    for (nth, (status, or)) in expected.iter().enumerate() {
+        let answer = u32::try_from(found.answers[nth]).expect("a status");
+        assert_eq!(NtStatus::from_raw(answer), *status, "{or} (call {nth})");
+    }
+}
+
+// It waits until there is something at the address that it got, and ends with the other word.
+code!(
+    waits_for_a_word,
+    "mov rbx, rcx",
+    "mov rsi, rdx",
+    "2: cmp qword ptr [rbx], 0",
+    "jne 3f",
+    "mov r10d, 1",
+    "mov eax, 15",
+    "syscall",
+    "jmp 2b",
+    "3: mov r10, rsi",
+    "mov eax, 12",
+    "syscall",
+    "ud2",
+);
+#[test]
+fn a_thread_comes_and_goes() {
+    alone(|| {
+        let code = 0xffff_0007;
+        let (what, all) = beside(&[], waits_for_a_word(), || {
+            vec![
+                make([BLOCKS + 8, 0xdead_beef_0000_0000 | code]),
+                tell(FIRST),
+                wait(FIRST, 0),
+                wait(FIRST, 20),
+                write_a_word(BLOCKS + 8),
+                wait(FIRST, FOR_EVER),
+                wait(FIRST, 0),
+                wait(FIRST, 1),
+                tell(FIRST),
+                close(FIRST),
+                wait(FIRST, 0),
+                close(FIRST),
+            ]
+        });
+        let machine = machine(2);
+        let found = found(&all, run(&machine, what));
+        expect(
+            &found,
+            &[
+                (OK, "it doesn't come"),
+                (OK, "nobody knows it"),
+                (TIME_OVER, "one that runs has ended"),
+                (TIME_OVER, "one that runs has ended"),
+                (OK, "a word"),
+                (OK, "it has ended"),
+                (OK, "a look at one that has ended"),
+                (OK, "a wait for one that has ended"),
+                (OK, "nobody knows it any more"),
+                (OK, "its handle"),
+                (NtStatus::STATUS_INVALID_HANDLE, "a closed handle"),
+                (NtStatus::STATUS_INVALID_HANDLE, "a closed handle"),
+            ],
+        );
+        let [handle, number] = found.more[0];
+        assert_eq!(handle, FIRST);
+        assert!(number != 0 && number % 4 == 0, "a number that isn't one");
+        assert_eq!(found.more[1], [RUNS.as_u32().into(), number]);
+        assert_eq!(
+            found.more[8],
+            [code, number],
+            "it ended with something else"
+        );
+        assert_eq!(found.end, DONE);
+        nothing_is_left(machine);
+    })
+}
+
+// It makes the vector state and the way of computing something that no thread begins with.
+code!(
+    computes_in_its_own_way,
+    "pcmpeqd xmm0, xmm0",
+    "movdqa xmm6, xmm0",
+    "vinsertf128 ymm7, ymm0, xmm0, 1",
+    "push 0x9fc0",
+    "ldmxcsr [rsp]",
+    "mov dword ptr [rsp], 0x0c7f",
+    "fldcw [rsp]",
+    "pop rax",
+    "fld1",
+);
+// It notes at its first address all that it began with, and ends.
+code!(
+    notes_how_it_began,
+    "mov [rcx], rax",
+    "mov [rcx + 8], rbx",
+    "mov [rcx + 16], rcx",
+    "mov [rcx + 24], rdx",
+    "mov [rcx + 32], rsi",
+    "mov [rcx + 40], rdi",
+    "mov [rcx + 48], rbp",
+    "mov [rcx + 56], rsp",
+    "mov [rcx + 64], r8",
+    "mov [rcx + 72], r9",
+    "mov [rcx + 80], r10",
+    "mov [rcx + 88], r11",
+    "mov [rcx + 96], r12",
+    "mov [rcx + 104], r13",
+    "mov [rcx + 112], r14",
+    "mov [rcx + 120], r15",
+    // Whether its thread pointer has its block.
+    "mov dword ptr [r9], 0x1234",
+    "mov rax, gs:[0]",
+    "mov [rcx + 128], rax",
+    // The word above its stack pointer: nobody to return to.
+    "mov rax, [rsp]",
+    "mov [rcx + 136], rax",
+    "vextractf128 [rcx + 144], ymm7, 1",
+    "fxsave64 [rcx + 256]",
+    "xor r10d, r10d",
+    "mov eax, 12",
+    "syscall",
+    "ud2",
+);
+#[test]
+fn a_thread_begins_with_its_own_registers() {
+    alone(|| {
+        const MINE: u64 = 0x1234_5678_9abc_def0;
+        let stack = 3 * STEP;
+        let (what, all) = beside(computes_in_its_own_way(), notes_how_it_began(), || {
+            let behind = BEHIND.with(std::cell::Cell::get);
+            vec![
+                make_at(behind, [BLOCKS, MINE], stack),
+                wait(FIRST, FOR_EVER),
+            ]
+        });
+        let machine = machine(2);
+        let found = found(&all, run(&machine, what));
+        expect(&found, &[(OK, "it comes"), (OK, "it ends")]);
+        let noted = &found.room[found.room.len() / 2..];
+        let word = |nth: usize| word(&noted[nth * 8..]);
+        let [rsp, number, block, lowest] = [7, 8, 9, 10].map(word);
+        assert_eq!([word(2), word(3)], [BLOCKS, MINE], "what its maker told it");
+        assert_eq!(number, found.more[0][1]);
+        assert_eq!(block - lowest, stack, "how long its stack is");
+        assert_eq!(lowest % STEP, 0);
+        assert_eq!(rsp, block - 40, "as after a call");
+        assert_eq!([word(16), word(17)], [0x1234, 0]);
+        let others = [0, 1, 4, 5, 6, 11, 12, 13, 14, 15].map(word);
+        assert_eq!(others, [0; 10], "something of its maker's");
+        assert_eq!([word(18), word(19)], [0; 2], "something of its maker's");
+        let float = &noted[256..];
+        assert_eq!(float[..2], *bytes_of(&0x027fu16), "the x87 control word");
+        assert_eq!(float[4], 0, "x87 has a value already");
+        assert_eq!(float[24..28], *bytes_of(&0x1f80u32), "mxcsr");
+        assert!(float[160..416].iter().all(|byte| *byte == 0));
+        nothing_is_left(machine);
+    })
+}
+
+/// The first thread hears that another one has ended, and only then it ends itself.
+#[test]
+fn the_last_thread_says_how_the_process_ends() {
+    alone(|| {
+        let (what, _) = beside(&[], waits_for_a_word(), || {
+            vec![
+                make([DATA, 7]),
+                wait(FIRST, FOR_EVER),
+                asks(NtServiceId::EndsThread, [5]),
+            ]
+        });
+        let machine = machine(2);
+        let how = How::Exited;
+        let ended = run(&machine, what).end;
+        assert_eq!(ended, End { how, code: 5 }, "the code of another thread");
+        nothing_is_left(machine);
+    })
+}
+
+// It makes one thread after the other, waits for each, and closes its handle. The threads are `waits_for_a_word`, and find one.
+code!(
+    makes_many,
+    "mov rbx, rcx",
+    "mov r12d, 6000",
+    "2: lea r10, [rip + 4f]",
+    "mov rdx, rbx",
+    "xor r8d, r8d",
+    "mov r9d, 0x10000",
+    "mov eax, 11",
+    "syscall",
+    "test eax, eax",
+    "jnz 3f",
+    "mov r13, rdx",
+    "mov r10, r13",
+    "mov rdx, -1",
+    "mov eax, 14",
+    "syscall",
+    "mov r10, r13",
+    "mov eax, 3",
+    "syscall",
+    "dec r12d",
+    "jnz 2b",
+    "3: mov r10, -1",
+    "mov edx, r12d",
+    "mov eax, 1",
+    "syscall",
+    "ud2",
+    // Something of its stack and of its block is there now.
+    "4: push rax",
+    "mov gs:[0], rcx",
+    "xor r10d, r10d",
+    "mov eax, 12",
+    "syscall",
+    "ud2",
+);
+/// If each left only its stack and its block, this machine would be too small.
+#[test]
+fn what_a_thread_had_goes_with_it() {
+    alone(|| {
+        let machine = machine_with(2, 32 << 20);
+        let output = run(&machine, program(makes_many(), DATA, THREAD, &[]));
+        let (how, code) = (How::Exited, 0);
+        assert_eq!(output.end, End { how, code }, "it ran out of memory");
+        nothing_is_left(machine);
+    })
+}
+
+// Four threads do nothing but make others, and nobody closes a handle. The first one ends the process once they have made some.
+code!(
+    ends_in_the_middle,
+    "mov rbx, rcx",
+    "mov r12d, 4",
+    "2: lea r10, [rip + 5f]",
+    "mov rdx, rbx",
+    "xor r8d, r8d",
+    "mov r9d, 0x10000",
+    "mov eax, 11",
+    "syscall",
+    "dec r12d",
+    "jnz 2b",
+    "3: cmp dword ptr [rbx], 100",
+    "jae 4f",
+    "mov r10d, 1",
+    "mov eax, 15",
+    "syscall",
+    "jmp 3b",
+    "4: mov r10, -1",
+    "mov edx, 77",
+    "mov eax, 1",
+    "syscall",
+    "ud2",
+    // One of the four.
+    "5: mov rbx, rcx",
+    "6: lea r10, [rip + 7f]",
+    "xor edx, edx",
+    "xor r8d, r8d",
+    "mov r9d, 0x10000",
+    "mov eax, 11",
+    "syscall",
+    "lock inc dword ptr [rbx]",
+    "jmp 6b",
+    "7: xor r10d, r10d",
+    "mov eax, 12",
+    "syscall",
+    "ud2",
+);
+#[test]
+fn a_process_ends_while_it_makes_threads() {
+    alone(|| {
+        let machine = machine(4);
+        for _ in 0..50 {
+            let output = run(&machine, program(ends_in_the_middle(), DATA, THREAD, &[]));
+            assert_eq!(output.end, DONE);
+        }
+        nothing_is_left(machine);
+    })
+}
+
+// The first thread makes a second one, which makes a third. The second one stays in the kernel when the third has all it needs and isn't there
+// yet. It says so with the first word here, and then the first one ends the process.
+#[cfg(carrick_planted)]
+code!(
+    ends_a_late_maker,
+    "mov rbx, rcx",
+    "lea r10, [rip + 4f]",
+    "mov rdx, rbx",
+    "mov r8, [rbx + 8]",
+    "mov r9d, 0x10000",
+    "mov eax, 11",
+    "syscall",
+    "test eax, eax",
+    "jnz 5f",
+    "2: cmp qword ptr [rbx], 0",
+    "jne 3f",
+    "mov r10d, 1",
+    "mov eax, 15",
+    "syscall",
+    "jmp 2b",
+    "3: mov r10, -1",
+    "mov edx, 77",
+    "mov eax, 1",
+    "syscall",
+    "ud2",
+    // The second one. The kernel knows the word only if all its bits are turned, so the first call was like any other.
+    "4: mov r8, rdx",
+    "not r8",
+    "mov rdx, rcx",
+    "lea r10, [rip + 5f]",
+    "mov r9d, 0x10000",
+    "mov eax, 11",
+    "syscall",
+    // The third one, or a maker that got an answer.
+    "5: mov r10, -1",
+    "mov edx, 78",
+    "mov eax, 1",
+    "syscall",
+    "ud2",
+);
+/// No luck is in it: the maker sleeps in the very place until the process ends.
+#[cfg(carrick_planted)]
+#[test]
+fn a_maker_is_ended_before_its_thread_comes() {
+    alone(|| {
+        let machine = machine(2);
+        let data = [0, !carrick_guest_nt::late::MAKER];
+        let data: Vec<_> = data.iter().flat_map(bytes_of).copied().collect();
+        let output = run(&machine, program(ends_a_late_maker(), DATA, THREAD, &data));
+        assert_eq!(output.end, DONE, "it came too far");
+        nothing_is_left(machine);
+    })
+}
+
+#[test]
+fn what_cant_be_is_refused() {
+    alone(|| {
+        const NONSENSE: NtStatus = NtStatus::STATUS_INVALID_PARAMETER;
+        const NO_ROOM: NtStatus = NtStatus::STATUS_NO_MEMORY;
+        const OTHER: NtStatus = NtStatus::STATUS_OBJECT_TYPE_MISMATCH;
+        const NOBODY: NtStatus = NtStatus::STATUS_INVALID_HANDLE;
+        let (what, all) = beside(&[], waits_for_a_word(), || {
+            let here = [DATA, 0];
+            vec![
+                make_at(CODE, here, 0),
+                make_at(CODE, here, STEP + 1),
+                make_at(CODE, here, 1 << 47),
+                make_at(CODE, here, 0u64.wrapping_sub(STEP)),
+                make_at(1 << 63, here, STEP),
+                // This one isn't there because of them.
+                make(here),
+                wait(FIRST, FOR_EVER),
+                wait(8, 0),
+                wait(0, 0),
+                tell(8),
+                tell(0),
+                Asks::write(FIRST, DATA, 1, BLOCKS + 16),
+                // A thread knows itself without a handle.
+                wait(MYSELF, 0),
+                tell(MYSELF),
+                close(MYSELF),
+                sleep(0),
+                sleep(3),
+            ]
+        });
+        let machine = machine(1);
+        let found = found(&all, run(&machine, what));
+        expect(
+            &found,
+            &[
+                (NONSENSE, "no stack"),
+                (NONSENSE, "a stack that isn't whole"),
+                (NO_ROOM, "a stack that nobody has room for"),
+                (NO_ROOM, "the longest stack"),
+                (NtStatus::STATUS_ACCESS_VIOLATION, "it begins nowhere"),
+                (OK, "a good one"),
+                (OK, "it ends"),
+                (OTHER, "a wait for the output"),
+                (NOBODY, "a wait for nothing"),
+                (OTHER, "an output isn't a thread"),
+                (NOBODY, "nor is nothing"),
+                (OTHER, "a thread isn't an output"),
+                (TIME_OVER, "a wait for itself"),
+                (OK, "itself"),
+                (OK, "its own handle can't be closed"),
+                (OK, "a turn for others"),
+                (OK, "a rest"),
+            ],
+        );
+        assert_eq!(found.more[5][0], FIRST, "a handle is gone");
+        let [code, number] = found.more[13];
+        assert_eq!(code, u64::from(RUNS.as_u32()));
+        assert_ne!(number, found.more[5][1], "two threads with one number");
+        nothing_is_left(machine);
+    })
+}

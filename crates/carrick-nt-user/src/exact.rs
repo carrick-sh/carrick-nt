@@ -12,7 +12,7 @@ use carrick_wire::wrong;
 /// Makes the record as exact as Windows has it. If this doesn't know the instruction, the record stays as it was.
 ///
 /// `read` reads a byte of the program's memory, and says `None` where nobody can. It's only asked about bytes that the CPU has read itself
-/// for this instruction, so they are there.
+/// for this instruction, so they were there. Another thread may have taken them away since.
 pub fn be_exact(
     record: &mut ExceptionRecord,
     context: &Context,

@@ -24,6 +24,8 @@ carrick_wire::mistakes! {
     ABreakpointIsBehindItself => ["carrick-nt a_program_hears_what_has_happened" says "Windows didn't say int3: "];
     /// `CONTEXT` has no room for the upper halves of the vector registers, and nobody puts them back.
     UpperHalvesAreForgotten => ["carrick-nt it_goes_on_with_what_a_handler_chose" says "the upper half"];
+    /// A handle has been closed, and it's still good.
+    AClosedHandleStays => ["carrick-nt a_thread_comes_and_goes" says "a closed handle"];
     /// `CONTEXT` has two places for `mxcsr`, and a handler has changed the one that counts.
     TheOtherMxcsrCounts => ["carrick-nt it_goes_on_with_what_a_handler_chose" says "the other mxcsr"];
     /// A handler sets flags that no program gets from Windows.
@@ -38,6 +40,20 @@ carrick_wire::mistakes! {
     AHandleFitsBothLists => ["carrick-nt a_handle_belongs_to_one_list" says "it was in the other list"];
     /// A program can fill the kernel's memory with handlers.
     AListHasNoLimit => ["carrick-nt a_list_has_a_limit" says "more than there is room for"];
+    /// A new thread begins with some of what its maker had in its registers.
+    ANewThreadIsACopy => ["carrick-nt a_thread_begins_with_its_own_registers" says "something of its maker's"];
+    /// A thread gets its handle first, and then its process has ended, and it never comes.
+    AHandleForNobody => ["carrick-nt a_maker_is_ended_before_its_thread_comes" says "a handle for a thread that never was"];
+    /// A thread has just come, and whoever waits for its end hears of it.
+    EveryThreadHasEnded => ["carrick-nt a_thread_comes_and_goes" says "one that runs has ended"];
+    /// A thread tells others that it has ended, and only then its process. Meanwhile somebody else may have been the last one.
+    AnEndIsToldTooEarly => ["carrick-nt the_last_thread_says_how_the_process_ends" says "the code of another thread"];
+    /// A thread has said what it ends with, and somebody hears that while it's still there.
+    ACodeComesBeforeTheEnd => ["carrick-guest-nt waits::tests::nobody_hears_a_code_before_the_end" says "it's still there"];
+    /// A thread has ended, and its stack is still there.
+    AStackStays => ["carrick-nt what_a_thread_had_goes_with_it" says "it ran out of memory"];
+    /// A wait looks at the time first. If that is over, it doesn't look at the object.
+    TheClockIsAskedFirst => ["carrick-nt a_thread_comes_and_goes" says "a look at one that has ended"];
     /// A process has ended, and its handles are still there.
     AHandleIsKept => ["carrick-nt a_long_write_goes_out_whole" says "not every slot is back"];
     /// The status block is only checked when writing the result, after bytes have already gone out.

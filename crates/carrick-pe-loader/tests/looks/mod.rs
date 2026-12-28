@@ -62,6 +62,9 @@ const STEP: usize = 64;
 /// The CPU only tells the page. So the file is read many times, and begins somewhere else in a page each time. A byte that is looked at lies in
 /// a page that was touched every time, so none is missing. One that nobody looks at can be here too, if it lies between two others that are
 /// less than a page apart.
+///
+/// `reads` has to stay with one thread. If two touch the same page at once, both are stopped, and the second one looks like a write then. That
+/// would end a good test.
 pub fn looked_at(file: &[u8], mut reads: impl FnMut(&[u8])) -> Vec<usize> {
     let _turn = TURN.lock().expect("nobody has failed before");
     hears_of_faults();

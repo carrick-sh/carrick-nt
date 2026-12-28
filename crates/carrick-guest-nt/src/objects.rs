@@ -1,0 +1,101 @@
+//! What a process has handles of. A handle is a number of four bytes that a program gets and gives back, and only its process knows it.
+use crate::waits::Waitable;
+use carrick_kernel::Stream;
+use carrick_mem::{Apart, Map, Ref, Row, Sys, Vacant};
+use carrick_nt_abi::{NtHandle, NtStatus};
+use carrick_sync::{At, Law, Level};
+use carrick_wire::{InARow, check, wrong};
+
+/// Where a handle stands in its process's list. The handle itself is four times that.
+///
+/// What the two lowest bits of a handle do, nobody has asked Windows yet. A handle that has one of them is a wrong one here.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct Slot(u32);
+impl Slot {
+    /// 0 is no handle.
+    const FIRST: Slot = Slot(1);
+    /// "The per-process limit on kernel handles is 2^24" ("Kernel objects").
+    const LAST: Slot = Slot(1 << 24);
+    const SHIFT: u32 = 2;
+    fn of(handle: NtHandle) -> Option<Slot> {
+        let slot = Slot(u32::try_from(handle.as_u64() >> Slot::SHIFT).ok()?);
+        (slot.handle() == handle).then_some(slot)
+    }
+    fn handle(self) -> NtHandle {
+        NtHandle::from_raw(u64::from(self.0) << Slot::SHIFT)
+    }
+}
+impl InARow for Slot {
+    fn after(self) -> Option<Slot> {
+        (self < Slot::LAST).then(|| Slot(self.0.saturating_add(1)))
+    }
+}
+
+/// What a handle is for.
+pub(crate) enum Object<S: Sys> {
+    /// `None` is one where nothing ever comes.
+    Input(Option<Ref<Stream<S>>>),
+    /// `None` is one that nobody wants.
+    Output(Option<Ref<Stream<S>>>),
+    /// Whatever a program can wait for: a thread.
+    Waitable(Ref<Waitable<S>>),
+}
+impl<S: Sys> Clone for Object<S> {
+    fn clone(&self) -> Self {
+        match self {
+            Object::Input(its) => Object::Input(its.clone()),
+            Object::Output(its) => Object::Output(its.clone()),
+            Object::Waitable(its) => Object::Waitable(its.clone()),
+        }
+    }
+}
+
+type All<S> = Map<Slot, Object<S>, S, Row<Slot>>;
+/// Memory for one more handle. Whoever makes one has this before it takes the list.
+pub(crate) type Room<S> = Vacant<Slot, Object<S>, S, Row<Slot>>;
+/// All handles of one process.
+pub(crate) struct Handles<S: Sys>(All<S>);
+impl<S: Sys> Law for Handles<S> {
+    /// Nobody waits for one.
+    fn settle<L: Level>(&mut self, _: &mut At<'_, L>) {}
+}
+impl<S: Sys> Handles<S> {
+    /// As it begins, and after its end.
+    pub(crate) fn none() -> Self {
+        Handles(Map::default())
+    }
+    /// The lowest one that is free. It stays so for as long as the caller has the list.
+    pub(crate) fn free(&self) -> Result<Slot, NtStatus> {
+        let slot = self.0.lowest_free(Slot::FIRST);
+        slot.ok_or(NtStatus::STATUS_INSUFFICIENT_RESOURCES)
+    }
+    /// At a place that is [`free`](Self::free).
+    pub(crate) fn put(&mut self, room: Room<S>, slot: Slot, object: Object<S>) -> NtHandle {
+        let before = self.0.insert(room, slot, object);
+        check(before.is_none(), "a free handle had an object");
+        slot.handle()
+    }
+    /// Both at once.
+    pub(crate) fn add(&mut self, room: Room<S>, object: Object<S>) -> Result<NtHandle, NtStatus> {
+        let slot = self.free()?;
+        Ok(self.put(room, slot, object))
+    }
+    pub(crate) fn get(&self, handle: NtHandle) -> Result<Object<S>, NtStatus> {
+        let slot = Slot::of(handle);
+        let its = slot.and_then(|slot| self.0.get(&slot));
+        its.cloned().ok_or(NtStatus::STATUS_INVALID_HANDLE)
+    }
+    /// From now on it's nobody's handle.
+    pub(crate) fn take(&mut self, handle: NtHandle) -> Result<Object<S>, NtStatus> {
+        if wrong!(AClosedHandleStays) {
+            return self.get(handle);
+        }
+        let slot = Slot::of(handle);
+        let its = slot.and_then(|slot| self.0.remove(&slot));
+        its.ok_or(NtStatus::STATUS_INVALID_HANDLE)
+    }
+    /// Each of them, as its process ends.
+    pub(crate) fn apart(self) -> Apart<Slot, Object<S>, S, Row<Slot>> {
+        self.0.apart()
+    }
+}
