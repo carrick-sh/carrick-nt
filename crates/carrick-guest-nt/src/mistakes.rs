@@ -36,6 +36,8 @@ carrick_wire::mistakes! {
     NobodyWaits => ["carrick-nt a_time_limit_ends_a_wait_at_a_port" says "it didn't wait"];
     /// A port is closed while a thread waits there, and nobody tells it.
     AClosedPortTellsNobody => ["carrick-guest-nt port::tests::whoever_waits_is_let_go" says "nobody told them that the port is closed"];
+    /// A thousand threads wait at a port, and whoever closes it lets all of them go before anybody else gets a turn.
+    AllHearOfItAtOnce => ["carrick-guest-nt port::tests::many_may_wait_at_a_port_that_is_closed" says "all of them, and in stretches"];
     /// A program has put a mark into the lowest bits of a handle, and nobody finds what it stands for.
     TheLowestBitsCount => ["carrick-nt the_lowest_bits_of_a_handle_say_nothing" says "a wait with the lowest bit"];
     /// `CONTEXT` has two places for `mxcsr`, and a handler has changed the one that counts.
@@ -98,8 +100,10 @@ carrick_wire::mistakes! {
     EachMissedTimeComes => ["carrick-guest-nt timers::tests::a_late_timer_comes_once" says "each time that it has missed comes"];
     /// The last handle is closed, and the timer's clock still has it.
     ATimerRunsForEver => ["carrick-guest-nt timers::tests::a_timer_ends_with_its_last_handle" says "nobody can hear of it, and it runs"];
-    /// There is no memory for a timer, and it takes a place among those that there may be, for ever.
-    ATimerThatNeverWasCounts => ["carrick-guest-nt timers::tests::a_timer_that_never_was_doesnt_count" says "there is room for so many"];
+    /// A timer that found no memory takes a place among those that there may be, for ever. So does one that has gone.
+    ATimerCountsForEver => ["carrick-guest-nt timers::tests::a_timer_that_never_was_doesnt_count" says "there is room for so many"];
+    /// A thread or a process has gone, or never came, and nobody else gets its number.
+    ANumberNeverComesBack => ["carrick-guest-nt shares::tests::a_number_comes_back_if_nobody_gets_it" says "each has a number, and gives it back"];
     /// A program can make the clock's queue as long as it wants.
     TimersHaveNoLimit => ["carrick-guest-nt timers::tests::as_many_timers_as_there_may_be" says "there is no limit"];
     /// A process and its first thread have the same number.

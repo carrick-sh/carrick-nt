@@ -46,9 +46,9 @@ impl Shared for OnePort {
                 }
             }
             CLOSES => {
-                let mut left = port.close(&mut cx.at);
+                let mut its = port.close(&mut cx.at);
                 let mut stretches = 0;
-                while left.goes_on() {
+                while its.goes_on(&mut cx.at) {
                     stretches += 1;
                     cx.breathe().expect("nobody kills it")
                 }
@@ -78,11 +78,33 @@ fn whoever_waits_is_let_go() {
         assert_eq!(then(&mut all, PUTS, 10), [(1, Some(10))]);
         let mut both = then(&mut all, CLOSES, 4);
         both.sort();
-        let told = [(2, None), (3, None), (4, Some(0))];
+        let told = [(2, None), (3, None), (4, Some(1))];
         assert_eq!(both, told, "nobody told them that the port is closed");
         assert_eq!(then(&mut all, WAITS, 5), [(5, None)], "it stays closed");
         all.stop()
     })
+}
+/// They go in stretches too, so whoever closes it lets others have a turn in between.
+#[test]
+fn many_may_wait_at_a_port_that_is_closed() {
+    alone(
+        "port::tests::many_may_wait_at_a_port_that_is_closed",
+        || {
+            let mut all = Processes::of::<OnePort>(2);
+            const CLOSER: u8 = 130;
+            for who in 0..CLOSER {
+                assert_eq!(then(&mut all, WAITS, who), [], "no packet is there");
+            }
+            let mut heard = then(&mut all, CLOSES, CLOSER);
+            heard.sort();
+            // Two stretches of 64, and a shorter one.
+            let told = (0..CLOSER).map(|who| (who, None));
+            let told: Vec<_> = told.chain([(CLOSER, Some(3))]).collect();
+            assert_eq!(heard, told, "all of them, and in stretches");
+            assert_eq!(then(&mut all, WAITS, 0), [(0, None)], "it stays closed");
+            all.stop()
+        },
+    )
 }
 /// Packets that nobody gets go in stretches.
 #[test]

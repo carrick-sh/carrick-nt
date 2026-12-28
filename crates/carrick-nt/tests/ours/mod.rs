@@ -92,7 +92,7 @@ pub const THREAD: u64 = 0x4_0000;
 /// The instructions between two labels of an assembler text. They run wherever they lie.
 #[macro_export]
 macro_rules! code {
-    ($name:ident, $($line:literal),+ $(,)?) => {
+    ($name:ident, $($line:expr),+ $(,)?) => {
         ::std::arch::global_asm!(
             concat!(".globl ", stringify!($name), "_begins\n", stringify!($name), "_begins:"),
             $($line,)+
@@ -110,6 +110,64 @@ macro_rules! code {
             #[expect(clippy::disallowed_methods, reason = "the assembler's bytes have no other type")]
             unsafe { std::slice::from_raw_parts(begins, ends.offset_from_unsigned(begins)) }
         }
+    };
+}
+
+/// A whole program file: its heads, and one section with this code and the names of what it wants from `kernel32`. The code begins at its first
+/// line. The address of each function is at the label that stands before its name.
+#[macro_export]
+macro_rules! file {
+    ($name:ident, [$($at:literal $function:literal),+ $(,)?], $($line:literal),+ $(,)?) => {
+        code!(
+            $name,
+            "10: .ascii \"MZ\"",
+            ".org 10b + 60, 0",
+            ".long 64",
+            ".ascii \"PE\\0\\0\"",
+            // x86-64, one section, the length of the optional heads, "it can run".
+            ".word 0x8664, 1",
+            ".long 0, 0, 0",
+            ".word 240, 2",
+            // PE32+.
+            ".word 0x20b, 0",
+            ".long 0, 0, 0",
+            // Where it begins, where its code is, and where all of it wants to be.
+            ".long 0x1000, 0x1000",
+            ".quad 0x140000000",
+            // A page in memory, a sector in the file.
+            ".long 0x1000, 0x200",
+            ".word 6, 0, 0, 0, 6, 0",
+            ".long 0",
+            // The whole length, the length of the heads, "console".
+            ".long 0x2000, 0x200, 0",
+            ".word 3, 0",
+            // The stack and the heap.
+            ".quad 0x100000, 0x1000, 0x100000, 0x1000",
+            // Sixteen directories. The second says what it imports.
+            ".long 0, 16",
+            ".quad 0",
+            ".long 0x1000 + (30f - 20f), 40",
+            ".fill 14, 8, 0",
+            // The section: it's read, and it runs.
+            ".ascii \".text\\0\\0\\0\"",
+            ".long 0x400, 0x1000, 0x400, 0x200, 0, 0, 0, 0x60000020",
+            ".org 10b + 0x200, 0",
+            "20:",
+            $($line,)+
+            ".balign 8",
+            // One library: the names, the library's name, and the addresses. Then an empty entry.
+            "30: .long 0x1000 + (40f - 20b), 0, 0, 0x1000 + (60f - 20b), 0x1000 + (49f - 20b)",
+            ".long 0, 0, 0, 0, 0",
+            "40:",
+            $(concat!(".quad 0x1000 + (", stringify!($name), "_", $function, " - 20b)"),)+
+            ".quad 0",
+            "49:",
+            $(concat!($at, ": .quad 0x1000 + (", stringify!($name), "_", $function, " - 20b)"),)+
+            ".quad 0",
+            "60: .asciz \"KERNEL32.dll\"",
+            $(concat!(stringify!($name), "_", $function, ": .asciz \"\\0\\0", $function, "\""),)+
+            ".org 10b + 0x600, 0",
+        );
     };
 }
 

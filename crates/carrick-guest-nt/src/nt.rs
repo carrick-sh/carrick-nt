@@ -6,6 +6,7 @@ use crate::{
     objects::{Handles, Object, Room},
     port::{self, Port},
     regs::NtRegs,
+    shares::Share,
     threads::{ItsMemory, Numbers, ThreadNr},
     timers::{There, Timer},
     waits::Waitable,
@@ -28,6 +29,7 @@ pub struct Nt<S: Sys> {
     processes: Pool<NtProcess<S>>,
     pub(crate) waitables: Pool<Waitable<S>>,
     pub(crate) ports: Pool<Port<S>>,
+    pub(crate) shares: Pool<Share<S>>,
     pub(crate) numbers: Locked<Numbers<S>, ObjectL, S>,
     /// Each that runs is in a CPU's clock, and [`Personality::audit`] shows it there.
     pub(crate) timers: Pool<Timer<S>>,
@@ -40,6 +42,7 @@ impl<S: Sys> Nt<S> {
             processes: Pool::new::<S>(),
             waitables: Pool::new::<S>(),
             ports: Pool::new::<S>(),
+            shares: Pool::new::<S>(),
             numbers: Locked::new(Numbers::none()),
             timers: Pool::listed::<S, _>(at)?,
             timers_there: Locked::new(There::NONE),
@@ -64,9 +67,11 @@ where
         what: &Launch<S>,
     ) -> Result<Roles<S>, StartError> {
         let image = Image::read(&what.payload).ok_or(StartError::BadProgram)?;
+        let (number, share) = self.new_number(at)?;
         let process = NtProcess {
             kind: self,
-            number: self.new_number(at)?,
+            number,
+            _share: share,
             handles: Locked::new(first_handles(at, what)?),
             handlers: Locked::new(Handlers::none()),
             exceptions: image.start().exceptions,
@@ -167,6 +172,8 @@ const IN_ONE_STRETCH: usize = 64;
 pub(crate) struct NtProcess<S: Sys> {
     pub(crate) kind: &'static Nt<S>,
     pub(crate) number: ThreadNr,
+    /// Why nobody else has that number.
+    _share: Ref<Share<S>>,
     /// Its level comes before that of the threads of a process, because a new thread gets its handle in the hold in which it comes.
     pub(crate) handles: Locked<Handles<S>, SignalsL, S>,
     pub(crate) handlers: Locked<Handlers<S>, ObjectL, S>,
@@ -214,9 +221,7 @@ impl<S: Sys> NtProcess<S> {
     }
 }
 impl<S: Sys> Pooled for NtProcess<S> {
-    fn last(&mut self, at: &mut At<'_, Drain>) {
-        drop((self.kind.numbers).with(at, |all, _| all.back(self.number)))
-    }
+    fn last(&mut self, _: &mut At<'_, Drain>) {}
 }
 impl<S: Sys> ProcessRole<S> for NtProcess<S> {
     fn ending(&self, last: &mut LastOut<'_, S>, _: End) {

@@ -57,11 +57,15 @@ A program sees something else here than on real Windows, and it's meant to be so
 - **No file can be bound to a port.** Our files come later. Every packet is one that `PostQueuedCompletionStatus` has put in.
 - **The number of threads that a port lets run has no effect.** All that find a packet run. Nobody counts yet how many of a port's threads are running.
 - **Of several threads that wait, the one that has waited longest goes first.** Microsoft's page promises the one that came last, and Windows did so (`completion_port_threads.json`). The kernel under us has one queue for all waits, and it's in this order. Every packet reaches one thread all the same.
-- **A port has room for as many packets as the machine has memory.** Microsoft names no limit. If there is no more, the program hears of it.
+- **A port has room for as many packets as the machine has memory.** Microsoft names no limit. If there is no more, `PostQueuedCompletionStatus` says `ERROR_NO_SYSTEM_RESOURCES`.
 - **A port can't get a second handle.** It's closed with its handle, and whoever waits there hears of it. `DuplicateHandle` says that nobody has written it.
 
 ## Not asked yet
 We chose these, and real Windows may do something else.
+- `GetQueuedCompletionStatus` and `GetQueuedCompletionStatusEx` look at each place for an answer before they take a packet, and `DuplicateHandle` does before it makes a handle. If a place isn't there, the program has an exception, and nothing is lost.
+- `DuplicateHandle` with null for the new handle makes it, and nobody hears of it. Microsoft's page allows that.
+- `DUPLICATE_CLOSE_SOURCE` closes the first handle also if there is no copy, as Microsoft's page says.
+- `SetConsoleCtrlHandler` with null always works, and changes nothing: nobody can press Ctrl+C here.
 - A thread's stack is as long as the program's file says if `CreateThread` asks for less than 64 KiB. Windows does so for one byte, and for 64 KiB it doesn't (`thread_rules.json`). If the file says 0, a stack has 64 KiB.
 - `GetCurrentThread()` in a list for `WaitForMultipleObjects` is the thread itself, as in a wait for one object.
 - If nobody can read the address of the time that a program gives to `SetWaitableTimer`, the program has an exception there.

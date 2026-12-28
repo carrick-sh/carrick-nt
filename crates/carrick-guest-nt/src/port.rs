@@ -35,7 +35,11 @@ pub(crate) struct Nth(u64);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Is {
     Open,
-    /// Its handle has gone, so no packet comes any more.
+    /// Its handle has gone, so no packet comes any more. Of those who wait, so many more may go now.
+    ///
+    /// Bare: a count.
+    Closing(u32),
+    /// Nobody waits any more, and nobody will.
     Closed,
 }
 struct Packets<S: Sys> {
@@ -58,10 +62,20 @@ impl<S: Sys> State for Packets<S> {
     type Want = ();
     type Got = Got<S>;
     const NAME: &'static str = "a completion port";
+    /// All of them want the same. So whoever puts a packet in looks no further than to the first one who can't go.
+    const FIFO: bool = true;
     fn ready(&self, _: &(), _: &()) -> bool {
-        self.is == Is::Closed && !wrong!(AClosedPortTellsNobody) || self.first().is_some()
+        let hears_the_end = match self.is {
+            Is::Open => false,
+            Is::Closing(more) => more > 0,
+            Is::Closed => true,
+        };
+        hears_the_end && !wrong!(AClosedPortTellsNobody) || self.first().is_some()
     }
     fn take(&mut self, _: &(), _: &()) -> Got<S> {
+        if let Is::Closing(more) = &mut self.is {
+            *more = more.saturating_sub(1)
+        }
         let its = self.first().and_then(|first| self.all.take(&first));
         its.map_or(Got::Closed, |(room, packet)| Got::Packet(packet, room))
     }
@@ -114,7 +128,7 @@ impl<S: Sys> Port<S> {
     ) -> Result<(), Refused> {
         let room = Vacant::new(at)?;
         self.packets.with(at, |packets, _| {
-            if packets.is == Is::Closed {
+            if packets.is != Is::Open {
                 return Err(Refused::Closed);
             }
             let nth = packets.next;
@@ -124,23 +138,42 @@ impl<S: Sys> Port<S> {
             Ok(())
         })
     }
-    /// Whoever waits hears of it, and nobody gets what is left. The caller drops that, a stretch at a time.
-    pub(crate) fn close<H: Level>(&self, at: &mut At<'_, H>) -> Left<S> {
-        let left = self.packets.with(at, |packets, _| {
-            packets.is = Is::Closed;
+    /// Nobody gets a packet from now on. Whoever waits hears of it, and what is left goes, both a stretch at a time.
+    fn close<H: Level>(&self, at: &mut At<'_, H>) -> Closing<'_, S> {
+        let packets = self.packets.with(at, |packets, _| {
+            packets.is = Is::Closing(0);
             mem::take(&mut packets.all)
         });
-        Left(left.apart())
+        let left = packets.apart();
+        Closing { port: self, left }
     }
 }
-/// Packets that nobody gets.
-pub(crate) struct Left<S: Sys>(Apart<Nth, Packet, S>);
-impl<S: Sys> Left<S> {
-    const IN_ONE_STRETCH: usize = 64;
+/// A port whose handle has gone. Whoever has this goes on until it's done, also if they are killed meanwhile.
+struct Closing<'p, S: Sys> {
+    port: &'p Port<S>,
+    /// Packets that nobody gets.
+    left: Apart<Nth, Packet, S>,
+}
+impl<S: Sys> Closing<'_, S> {
+    const IN_ONE_STRETCH: u8 = 64;
     /// If there may be more, the caller has to pause before the next stretch.
-    fn goes_on(&mut self) -> bool {
-        let most = Self::IN_ONE_STRETCH;
-        self.0.by_ref().take(most).count() == most
+    fn goes_on<H: Level>(&mut self, at: &mut At<'_, H>) -> bool {
+        let more = if wrong!(AllHearOfItAtOnce) {
+            u32::MAX
+        } else {
+            Self::IN_ONE_STRETCH.into()
+        };
+        let somebody_waits = self.port.packets.with(at, |packets, _| {
+            let was = packets.is;
+            packets.is = match was {
+                Is::Closing(0) => Is::Closing(more),
+                // The last stretch was longer than the queue.
+                Is::Open | Is::Closing(_) | Is::Closed => Is::Closed,
+            };
+            packets.is != Is::Closed
+        });
+        let most = Self::IN_ONE_STRETCH.into();
+        self.left.by_ref().take(most).count() == most || somebody_waits
     }
 }
 
@@ -148,8 +181,8 @@ impl<S: Sys> Left<S> {
 pub(crate) fn let_go<S: Sys>(cx: &mut Cx<'_, S>, object: Object<S>) -> Result<(), Early> {
     let mut end = Ok(());
     if let Object::Port(port) = object {
-        let mut left = port.close(&mut cx.at);
-        while left.goes_on() {
+        let mut its = port.close(&mut cx.at);
+        while its.goes_on(&mut cx.at) {
             end = end.and(cx.breathe().map_err(|_| Early::Dying))
         }
     }
@@ -158,8 +191,8 @@ pub(crate) fn let_go<S: Sys>(cx: &mut Cx<'_, S>, object: Object<S>) -> Result<()
 /// The same as the process ends.
 pub(crate) fn let_go_at_the_end<S: Sys>(last: &mut LastOut<'_, S>, object: Object<S>) {
     if let Object::Port(port) = object {
-        let mut left = port.close(&mut last.at());
-        while left.goes_on() {
+        let mut its = port.close(&mut last.at());
+        while its.goes_on(&mut last.at()) {
             last.pauses()
         }
     }

@@ -734,6 +734,14 @@ unsafe fn taken<T: Copy>(from: *const T) -> T {
 unsafe fn gives<T: Copy>(to: *mut T, its: T) {
     to.write_unaligned(its)
 }
+/// Whether [`gives`] will work there: if not, it's the same exception, and nothing has been taken for it yet. It writes back what is there, in one
+/// step, so another thread loses nothing.
+unsafe fn has_place<T>(to: *mut T) {
+    let last = to.cast::<u8>().wrapping_add(size_of::<T>() - 1);
+    for byte in [to.cast::<u8>(), last] {
+        core::arch::asm!("lock or byte ptr [{}], 0", in(reg) byte, options(nostack));
+    }
+}
 
 /// `CREATE_WAITABLE_TIMER_MANUAL_RESET`.
 const TIMER_STAYS: u32 = 1;
@@ -880,7 +888,7 @@ pub extern "system" fn GetConsoleMode(_handle: NtHandle, _to: *mut u32) -> i32 {
 /// - Microsoft Learn: DuplicateHandle function
 ///
 /// # Safety
-/// The place for it has to be there.
+/// The place for it has to be there, or it's null. Then nobody hears of the second handle.
 #[no_mangle]
 pub unsafe extern "system" fn DuplicateHandle(
     from: NtHandle,
@@ -893,6 +901,9 @@ pub unsafe extern "system" fn DuplicateHandle(
 ) -> i32 {
     const CLOSES_THE_FIRST: u32 = 1; // DUPLICATE_CLOSE_SOURCE
     const ALLOWS_THE_SAME: u32 = 2; // DUPLICATE_SAME_ACCESS
+    if !to.is_null() {
+        has_place(to)
+    }
     let mut copy = NtHandle::NULL;
     let us = [from, into].map(|its| its == NtHandle::CURRENT_PROCESS);
     let done = if us != [true; 2] {
@@ -906,7 +917,9 @@ pub unsafe extern "system" fn DuplicateHandle(
         // "This occurs regardless of any error status returned."
         let _ = carrick_close(handle);
     }
-    gives(to, copy);
+    if !to.is_null() {
+        gives(to, copy)
+    }
     says(done)
 }
 /// Makes an event, as [`CreateEventW`]. Without a name, the two are the same.
@@ -1183,7 +1196,10 @@ pub unsafe extern "system" fn GetQueuedCompletionStatus(
     milliseconds: u32,
 ) -> i32 {
     let mut packet = OverlappedEntry::default();
-    // The page says that it's null if there is no packet. And a bad address here fails before one is gone.
+    // A bad address fails before a packet is gone.
+    has_place(bytes);
+    has_place(key);
+    // The page says that it's null if there is no packet.
     gives(overlapped, GuestVa::NULL);
     let done = says(carrick_take_packets(
         port,
@@ -1221,6 +1237,7 @@ pub unsafe extern "system" fn GetQueuedCompletionStatusEx(
         // Every other address that can't be is `ERROR_NOACCESS`.
         NtStatus::STATUS_INVALID_PARAMETER
     } else {
+        has_place(count);
         carrick_take_packets(port, entries, room, milliseconds, &mut its)
     };
     // Windows says 0 if there was a wait and nothing has come, and nothing at all if somebody has asked in a wrong way.
