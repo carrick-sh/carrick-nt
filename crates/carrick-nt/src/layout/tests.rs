@@ -326,6 +326,42 @@ fn thread_data_has_to_be_in_the_file() {
     }
 }
 
+/// The last part of this file lies one page further on, so there is a page of nothing before it.
+#[test]
+fn thread_data_isnt_in_a_gap() {
+    const PAGE: u32 = 4096;
+    let heads = PeHeaders::parse(&hello()).expect("a program");
+    let base = heads.optional.image_base;
+    let last = heads.sections.last().expect("a part").virtual_address.0;
+    let gap = base + u64::from(last);
+    let laid_out_with = |says: &dyn Fn(u64) -> [u64; 5]| {
+        let mut file = with_thread_data(says);
+        let mut moves = |at: usize, was: u32| {
+            let mut to = carrick_wire::Writer::new(&mut file[at..at + 4]);
+            to.put(&(was + PAGE)).expect("it has room")
+        };
+        let optional = heads.dos.e_lfanew as usize + 4 + 20;
+        let sections = optional + 112 + 16 * 8;
+        moves(sections + 40 * (heads.sections.len() - 1) + 12, last);
+        moves(optional + 56, heads.optional.size_of_image);
+        // The list of its functions is in the last part.
+        let functions = heads.data_directory(3).expect("its functions");
+        moves(optional + 112 + 3 * 8, functions.virtual_address.0);
+        laid_out(&file).map(drop).err()
+    };
+    let no = Some(BadProgram::ThreadLocal);
+    assert_eq!(laid_out_with(&|at| [at, at + 8, at, 0, 0]), None);
+    assert_eq!(laid_out_with(&|at| [base, base + 8, at, 0, 0]), None);
+    for (from, to) in [(gap, gap + 8), (gap - 8, gap + 1), (gap + 4095, gap + 4097)] {
+        let end = laid_out_with(&|at| [from, to, at, 0, 0]);
+        assert_eq!(end, no, "nobody can read there: {from:#x}");
+    }
+    for number in [gap, gap - 3, gap + 4093, base, base + 0x200] {
+        let end = laid_out_with(&|at| [at, at + 8, number, 0, 0]);
+        assert_eq!(end, no, "no place for a number: {number:#x}");
+    }
+}
+
 #[test]
 fn delay_imports_are_refused() {
     let mut file = kept("hello_console.exe");

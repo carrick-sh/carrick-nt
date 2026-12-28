@@ -8,7 +8,7 @@ use carrick_nt_user::room;
 use carrick_pe_loader::{
     ExportError, ExportProvider, ExportTarget, ImportError, ImportSymbolRef, MappingError,
     MappingPlan, PageProtection, PeError, PeExportProvider, PeHeaders, PeLoader,
-    ProcessMemoryConfig, ProcessMemoryImage, VirtualAddress, parse_export_directory,
+    ProcessMemoryConfig, ProcessMemoryImage, VirtualAddress, VirtualRange, parse_export_directory,
 };
 use carrick_wire::wrong;
 use std::{error::Error, fmt, io};
@@ -380,10 +380,13 @@ fn thread_data(plan: &MappingPlan<'_>) -> Result<ThreadData, BadProgram> {
     };
     let copied = its.raw_data_range;
     // Whoever has no first bytes can say anything of where they are.
-    let end = image_place(plan, copied.end);
-    let is_there = end.is_some_and(|end| end <= plan.total_virtual_size)
-        && image_place(plan, copied.start).is_some();
-    if !is_there && !copied.is_empty() && !wrong!(ItsDataMayLieAnywhere) {
+    let mut is_there = plan.is_all_in(copied, |its| its.protection.is_readable());
+    if wrong!(AGapHasItsData) {
+        let end = image_place(plan, copied.end);
+        is_there = end.is_some_and(|end| end <= plan.total_virtual_size)
+            && image_place(plan, copied.start).is_some()
+    }
+    if !is_there && !wrong!(ItsDataMayLieAnywhere) {
         return Err(BadProgram::ThreadLocal);
     }
     let len = copied.len().checked_add(its.size_of_zero_fill.into());
@@ -413,6 +416,12 @@ fn number_data(plan: &MappingPlan<'_>, whole: &mut [u8]) -> Result<(), BadProgra
     let at = image_place(plan, its.index_va).and_then(|at| usize::try_from(at).ok());
     let place = at.and_then(|at| whole.get_mut(at..at.checked_add(size_of::<u32>())?));
     let place = place.ok_or(BadProgram::ThreadLocal)?;
+    let number = VirtualRange::from_start_size(its.index_va, size_of::<u32>() as u64);
+    // The heads are none of its sections. In a gap nobody could read it.
+    let is_there = number.is_ok_and(|its| plan.is_all_in(its, |part| part.name != "headers"));
+    if !is_there && !wrong!(TheHeadsHaveRoom) {
+        return Err(BadProgram::ThreadLocal);
+    }
     if !wrong!(TheFileSaysItsNumber) {
         place.fill(0)
     }
