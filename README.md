@@ -2,6 +2,8 @@
 
 The NT (Windows) personality for [Carrick](https://github.com/carrick-sh/carrick).
 It runs unmodified Windows binaries on Carrick's shared guest kernel.
+[CHARTER.md](CHARTER.md) says what it's for and where it's going, and
+[AGENTS.md](AGENTS.md) has the rules for working on it.
 
 **Status: a trial.** Its plan is `docs/design/NT-TRIAL.md` in carrick. Our
 kept programs run on Carrick's kernel, except those that the list below names, on x86-64 with KVM, beside Linux programs in the same machine: their output

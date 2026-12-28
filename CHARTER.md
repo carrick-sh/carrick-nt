@@ -1,0 +1,92 @@
+# carrick-nt: Windows programs on Carrick
+
+This is the Windows personality of [Carrick](https://github.com/carrick-sh/carrick).
+[Carrick's charter](https://github.com/carrick-sh/carrick/blob/main/CHARTER.md) holds
+here too, in full. This page says what it means for Windows, and what is decided for
+Windows alone. If the two disagree, Carrick's charter wins. Changing this page takes a
+decision of the owner, recorded here with its date.
+
+## What it is
+
+It runs unmodified programs for Windows on Carrick's own kernel, inside the same small
+machine and beside Linux programs. There is no Windows in it: the libraries that a
+program calls are written here.
+
+People should be able to test their own Windows programs on Linux without a Windows
+machine. It also keeps Carrick honest: a second personality shows where the core is
+shaped like Linux by accident.
+
+## Decided
+
+1. **One kernel, one owner.** Carrick's core owns every process, thread, address
+   space, wait and handle's object. This repository never builds a second one beside
+   it. It says what Windows' rules are, in terms of what the core has.
+2. **The dependencies point one way: from here to Carrick.** The core never learns
+   that Windows exists. If it lacks something, it gets it in neutral words, with a
+   reason that holds without Windows.
+3. **Each personality can be built, tested and left out on its own.** A machine can
+   have Linux, Windows or both. (Owner, 2026-12-27)
+4. **Our own libraries.** Windows programs talk to `ntdll`, `kernel32` and others, and
+   we write those ourselves. No file of Microsoft's is in this repository or in a
+   machine. (Owner, 2026-12-24)
+5. **Real Windows decides.** Our small programs ask it, and it answers in a recording.
+   For now that is Windows Server 2025. A recording comes from the very same file that
+   runs here.
+6. **Clean room.** Public documentation and black-box tests only. `AGENTS.md` has the
+   rules.
+7. **Whatever isn't there says so.** A function that nobody has written isn't
+   exported, so a program that needs it doesn't start, and the error has its name.
+   What a function can't do yet is refused with an error. It never pretends to have
+   done it.
+8. **x86-64 first,** and programs for the console. Code that isn't about one CPU is
+   written for both of Carrick's.
+9. **Linux doesn't wait for Windows.** If this work slows down Carrick's next step, it
+   gives way. Nothing goes into the core for it before Carrick's step 4, threads, has
+   closed. (Owner, 2026-12-27)
+
+## Where it's going
+
+Each step ends with programs that people know, not with a list of functions.
+
+1. **Our own small programs,** which each ask about one subject. Under way.
+2. **Programs in Go and Rust that people write themselves.** (Owner, 2026-12-25)
+3. **Node's own test suite, with the `node.exe` that everybody downloads.** A share of
+   the tests is enough. We count against those that pass ten times out of ten on real
+   Windows, and 95 % of them is the number that we work with. A test that is skipped
+   only here counts as failed. The others stand on a list, each with its reason. A
+   small `cmd.exe` of our own comes with it, with only what the tests need.
+4. **`chrome-headless-shell`,** which is Chrome without a window.
+5. **Unmodified Chrome.** This is the big goal. (Steps 3 to 5: owner, 2026-12-28)
+
+[Issue #56](https://github.com/carrick-sh/carrick-nt/issues/56) has the plan for steps 3
+to 5.
+
+## How it is built
+
+A type or a test holds each of these wherever one can.
+
+- **Numbers and bytes have types.** A handle, an error, a status and an address each
+  have their own. Records and file headers have one typed interface that knows their
+  layout. What a program sends becomes one of these at the door.
+- **Nobody trusts a program file.** Reading one ends with an answer, whatever is in it,
+  and with a limit on time and memory.
+- **Each function that we export has been asked about on real Windows.** A test fails
+  if one hasn't.
+- **Each difference on purpose is on one page,** [docs/windows.md](docs/windows.md),
+  with its reason. So is what nobody has asked yet. Any other difference is a mistake.
+- **What Linux programs pay for Windows is measured.** A test counts it.
+- **Carrick's limits hold here too:** nothing is left behind, kernel stacks are measured,
+  and a hold of the kernel's lock has a limit, with the same numbers. Not each of them
+  has a test in this repository yet.
+
+## Not decided yet
+
+- How fast it has to be. Carrick's limit compares with Docker on Linux, and there is
+  none for Windows yet.
+- Windows on arm64, and older or newer versions of Windows as the judge.
+- Windows with a screen, a sound or a printer.
+
+## Status
+
+This is an experiment. Most programs from elsewhere don't run. It's not ready for
+production, and it's no security boundary.
