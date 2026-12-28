@@ -8,7 +8,6 @@
 
 mod dispatch;
 mod exact;
-mod folder;
 mod heap;
 mod land;
 mod library;
@@ -31,7 +30,6 @@ pub use dispatch::{
     dispatch,
 };
 pub use exact::be_exact;
-pub use folder::{FOLDER, goes_to};
 pub use heap::{
     Blocks, Broken, Head, Lies, Moves, Place, REGION, Region, STEP, Shared64, Short, Word,
     with_its_head,

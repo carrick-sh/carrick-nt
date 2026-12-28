@@ -5,10 +5,12 @@
 use crate::GuestVa;
 use core::mem::{offset_of, size_of};
 
-/// `FILE_TYPE_CHAR` and `FILE_TYPE_PIPE`. There are no files yet.
+/// `FILE_TYPE_DISK`, `FILE_TYPE_CHAR` and `FILE_TYPE_PIPE`.
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HandleKind {
+    /// "A disk file."
+    File = 1,
     /// "A character file, typically an LPT device or a console."
     Device = 2,
     /// "A socket, a named pipe, or an anonymous pipe."

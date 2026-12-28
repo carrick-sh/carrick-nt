@@ -12,6 +12,7 @@
 #![cfg(windows)]
 #![no_std]
 
+mod files;
 mod go_asks;
 mod heap;
 mod libraries;
@@ -23,6 +24,7 @@ use carrick_nt_abi::{
 };
 use carrick_nt_user::{Change, ControlHandlers, ErrorMode, Slots};
 use core::panic::PanicInfo;
+use files::{read_from, Overlapped};
 
 // The compiler makes what the linker needs for this by itself.
 #[link(name = "ntdll", kind = "raw-dylib")]
@@ -387,18 +389,16 @@ pub unsafe extern "system" fn ReadFile(
     buffer: *mut u8,
     len: u32,
     count: *mut u32,
-    overlapped: GuestVa,
+    overlapped: *mut Overlapped,
 ) -> i32 {
+    if !overlapped.is_null() {
+        return read_from(file, buffer, len, count, overlapped);
+    }
     let mut block = IoStatusBlock::default();
     let none = GuestVa::NULL;
-    let status = if overlapped == none {
-        let nobody = NtHandle::NULL;
-        let from = none;
-        let key = core::ptr::null();
-        carrick_read_file(file, nobody, none, none, &mut block, buffer, len, from, key)
-    } else {
-        NtStatus::STATUS_NOT_IMPLEMENTED
-    };
+    let nobody = NtHandle::NULL;
+    let key = core::ptr::null();
+    let status = carrick_read_file(file, nobody, none, none, &mut block, buffer, len, none, key);
     if !count.is_null() {
         gives(count, block.information as u32)
     }

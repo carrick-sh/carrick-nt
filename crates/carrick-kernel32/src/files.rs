@@ -1,0 +1,784 @@
+//! Files, and the folder in which a program is. All files lie on the drive `C:`, and nobody can change them.
+//!
+//! What a path means and what a program wants of a file is in `carrick-nt-user`, where it can be tested. Here are the calls.
+use crate::{
+    carrick_read_file, carrick_tell_handle, gives, says, taken, text, SetEvent, SetLastError,
+};
+use carrick_nt_abi::{
+    file::{FOLDER, READ_ONLY},
+    FileFacts, FolderEntry, GuestVa, HandleKind, IoStatusBlock, NtHandle, NtStatus, Opens,
+    Win32Error,
+};
+use carrick_nt_user::{fits, fits_pattern, Opening, Spot, WholePath, LONGEST_PATH};
+
+#[link(name = "ntdll", kind = "raw-dylib")]
+extern "system" {
+    fn carrick_open_file(path: *const u16, units: u64, how: Opens, to: *mut NtHandle) -> NtStatus;
+    fn carrick_move_in_file(file: NtHandle, by: i64, from: u32, to: *mut u64) -> NtStatus;
+    fn carrick_tell_facts(file: NtHandle, to: *mut FileFacts) -> NtStatus;
+    fn carrick_list_folder(
+        folder: NtHandle,
+        room: GuestVa,
+        len: u32,
+        again: u32,
+        to: *mut u64,
+    ) -> NtStatus;
+    fn carrick_keep_folder(path: *const u16, units: u64) -> NtStatus;
+    fn carrick_tell_folder(path: *mut u16, to: *mut u64) -> NtStatus;
+    fn carrick_close(handle: NtHandle) -> NtStatus;
+    fn carrick_heap_take(len: u64, zeros: u32) -> GuestVa;
+    fn carrick_heap_back(block: GuestVa);
+}
+
+/// A name in UTF-16, with a zero.
+macro_rules! windows_text {
+    ($text:literal) => {{
+        const TEXT: [u16; $text.len() + 1] = {
+            let mut to = [0; $text.len() + 1];
+            let mut nth = 0;
+            while nth < $text.len() {
+                to[nth] = $text.as_bytes()[nth] as u16;
+                nth += 1
+            }
+            to
+        };
+        TEXT.as_slice()
+    }};
+}
+
+const PATH_ROOM: usize = LONGEST_PATH + 1;
+/// `C:\` comes before what the kernel wants.
+const DRIVE_LEN: usize = 3;
+
+fn done(status: NtStatus) -> Result<(), Win32Error> {
+    Win32Error::of(status).map_or(Ok(()), Err)
+}
+fn or_says<T>(its: Result<T, Win32Error>, no: T) -> T {
+    its.unwrap_or_else(|why| {
+        SetLastError(why);
+        no
+    })
+}
+/// Yes or no, and the reason for a no.
+fn yes(its: Result<(), Win32Error>) -> i32 {
+    or_says(its.map(|()| 1), 0)
+}
+/// A whole path of what a program has said, with the current folder of this moment.
+unsafe fn with_whole<R>(
+    said: &[u16],
+    then: impl FnOnce(WholePath<'_>) -> Result<R, Win32Error>,
+) -> Result<R, Win32Error> {
+    let mut folder = [0u16; PATH_ROOM];
+    let mut len = 0;
+    done(carrick_tell_folder(folder.as_mut_ptr(), &mut len))?;
+    let folder = folder.get(..len as usize).unwrap_or(&[]);
+    // For a file that nobody has named (`file_opens.json`).
+    then(WholePath::of(said, folder).ok_or(Win32Error::PATH_NOT_FOUND)?)
+}
+/// What is behind `C:\`, as the kernel wants it.
+unsafe fn with_spot<R>(
+    path: WholePath<'_>,
+    spot: Spot<'_>,
+    then: impl FnOnce(&[u16]) -> Result<R, Win32Error>,
+) -> Result<R, Win32Error> {
+    match spot {
+        Spot::Said(rest) => then(rest),
+        Spot::Made => {
+            let mut whole = [0u16; PATH_ROOM];
+            let len = path.count();
+            let room = whole.get_mut(..len).unwrap_or(&mut []);
+            for (to, unit) in room.iter_mut().rev().zip(path.units_backwards()) {
+                *to = unit
+            }
+            then(whole.get(DRIVE_LEN..len).unwrap_or(&[]))
+        }
+    }
+}
+unsafe fn open_below(below: &[u16], how: Opens) -> Result<NtHandle, Win32Error> {
+    let mut file = NtHandle::NULL;
+    done(carrick_open_file(
+        below.as_ptr(),
+        below.len() as u64,
+        how,
+        &mut file,
+    ))?;
+    Ok(file)
+}
+unsafe fn open(name: *const u16, how: Opens) -> Result<NtHandle, Win32Error> {
+    if name.is_null() {
+        return Err(Win32Error::PATH_NOT_FOUND);
+    }
+    with_whole(text(name), |path| {
+        with_spot(path, path.place()?, |below| open_below(below, how))
+    })
+}
+unsafe fn facts_of(file: NtHandle) -> Result<FileFacts, Win32Error> {
+    let mut facts = FileFacts::default();
+    done(carrick_tell_facts(file, &mut facts))?;
+    Ok(facts)
+}
+/// What is known of the file or folder with this name.
+unsafe fn facts_by_name(name: *const u16) -> Result<FileFacts, Win32Error> {
+    let file = open(name, Opens::FOLDERS_TOO)?;
+    let facts = facts_of(file);
+    done(carrick_close(file))?;
+    facts
+}
+
+/// Opens a file to read it. Nobody can write to one or make one yet, and whoever wants that hears `ERROR_ACCESS_DENIED`.
+///
+/// Sharing changes nothing: whoever only reads never stands in another one's way.
+///
+/// Citations:
+/// - Microsoft Learn: CreateFileW function
+///
+/// # Safety
+/// The name has to end with a zero.
+#[no_mangle]
+pub unsafe extern "system" fn CreateFileW(
+    name: *const u16,
+    access: u32,
+    _shares: u32,
+    _security: GuestVa,
+    how: u32,
+    flags: u32,
+    _like: NtHandle,
+) -> NtHandle {
+    let opened = Opening::of(access, how, flags).and_then(|wants| {
+        let file = open(name, wants.opens).map_err(|why| wants.is_missing(why))?;
+        match wants.is_there() {
+            Ok(also) => {
+                SetLastError(also);
+                Ok(file)
+            }
+            Err(why) => {
+                done(carrick_close(file))?;
+                Err(why)
+            }
+        }
+    });
+    or_says(opened, NtHandle::INVALID)
+}
+/// `OVERLAPPED`. The kernel writes the first part of it as the answer to a read.
+///
+/// Bare: a place in the file, as the page has it.
+#[repr(C)]
+pub struct Overlapped {
+    block: IoStatusBlock,
+    from: u64,
+    event: NtHandle,
+}
+/// A read that says from where. It's done when it comes back, also for a file that needn't wait: the bytes are all there.
+pub(crate) unsafe fn read_from(
+    file: NtHandle,
+    buffer: *mut u8,
+    len: u32,
+    count: *mut u32,
+    at: *mut Overlapped,
+) -> i32 {
+    let none = GuestVa::NULL;
+    let from = GuestVa::new(&raw const (*at).from as u64);
+    let nobody = NtHandle::NULL;
+    let key = core::ptr::null();
+    let block = &raw mut (*at).block;
+    let status = carrick_read_file(file, nobody, none, none, block, buffer, len, from, key);
+    if status != NtStatus::STATUS_SUCCESS {
+        let is = IoStatusBlock {
+            status,
+            ..IoStatusBlock::default()
+        };
+        gives(block, is)
+    }
+    if !count.is_null() {
+        gives(count, taken(block).information as u32)
+    }
+    // "The low-order bit" only says that no port wants to hear of it.
+    let event = NtHandle::from_raw(taken(&raw const (*at).event).as_u64() & !1);
+    let is_begun = matches!(
+        status,
+        NtStatus::STATUS_SUCCESS | NtStatus::STATUS_END_OF_FILE
+    );
+    if is_begun && !event.is_null() {
+        SetEvent(event);
+    }
+    says(status)
+}
+/// How a read has gone that needn't wait. All of ours are done when they come back.
+///
+/// Citations:
+/// - Microsoft Learn: GetOverlappedResult function
+///
+/// # Safety
+/// Both places have to be there.
+#[no_mangle]
+pub unsafe extern "system" fn GetOverlappedResult(
+    _file: NtHandle,
+    at: *const Overlapped,
+    count: *mut u32,
+    _waits: i32,
+) -> i32 {
+    let block = taken(&raw const (*at).block);
+    gives(count, block.information as u32);
+    let is_done = says(block.status);
+    if is_done != 0 {
+        // Unlike a read that is done at once (`file_opens.json`).
+        SetLastError(Win32Error::NONE)
+    }
+    is_done
+}
+/// Citations:
+/// - Microsoft Learn: SetFilePointerEx function
+///
+/// # Safety
+/// The place for the new number has to be there, or it's null.
+#[no_mangle]
+pub unsafe extern "system" fn SetFilePointerEx(
+    file: NtHandle,
+    by: i64,
+    to: *mut u64,
+    from: u32,
+) -> i32 {
+    let mut now = 0;
+    let moved = if from > 2 {
+        Err(Win32Error::INVALID_PARAMETER)
+    } else {
+        let status = carrick_move_in_file(file, by, from, &mut now);
+        // All that can still be wrong is the place itself.
+        done(status).map_err(|why| match why {
+            Win32Error::INVALID_PARAMETER => Win32Error::NEGATIVE_SEEK,
+            other => other,
+        })
+    };
+    if moved.is_ok() && !to.is_null() {
+        gives(to, now)
+    }
+    yes(moved)
+}
+/// Citations:
+/// - Microsoft Learn: GetFileSizeEx function
+///
+/// # Safety
+/// The place for the length has to be there.
+#[no_mangle]
+pub unsafe extern "system" fn GetFileSizeEx(file: NtHandle, to: *mut u64) -> i32 {
+    yes(facts_of(file).map(|facts| gives(to, facts.len)))
+}
+/// Every file here was made and read when it was changed.
+///
+/// Bare: numbers for programs, as the pages have them. Two halves are a number of 64 bits, and a file's time has no better alignment.
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Common {
+    attributes: u32,
+    times: [[u32; 2]; 3],
+}
+fn halves(of: u64) -> [u32; 2] {
+    [of as u32, (of >> 32) as u32]
+}
+impl Common {
+    fn of(attributes: u32, changed: u64) -> Common {
+        Common {
+            attributes,
+            times: [halves(changed); 3],
+        }
+    }
+}
+/// All of our files are on one drive, and its number is ours.
+const VOLUME: u32 = 0x4e54_0001;
+/// `BY_HANDLE_FILE_INFORMATION`.
+///
+/// Bare: as above.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct ByHandle {
+    common: Common,
+    volume: u32,
+    len: [u32; 2],
+    links: u32,
+    number: [u32; 2],
+}
+/// Citations:
+/// - Microsoft Learn: GetFileInformationByHandle function
+///
+/// # Safety
+/// The place for the answer has to be there.
+#[no_mangle]
+pub unsafe extern "system" fn GetFileInformationByHandle(file: NtHandle, to: *mut ByHandle) -> i32 {
+    yes(facts_of(file).map(|facts| {
+        let [len, len_high] = halves(facts.len);
+        let [number, number_high] = halves(facts.number);
+        let all = ByHandle {
+            common: Common::of(facts.attributes, facts.changed),
+            volume: VOLUME,
+            len: [len_high, len],
+            links: facts.links,
+            number: [number_high, number],
+        };
+        gives(to, all)
+    }))
+}
+/// `FILE_BASIC_INFO`, `FILE_STANDARD_INFO` and `FILE_ATTRIBUTE_TAG_INFO`.
+///
+/// Bare: as above.
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Basic {
+    times: [u64; 4],
+    attributes: u32,
+    nothing: u32,
+}
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Standard {
+    takes: u64,
+    len: u64,
+    links: u32,
+    goes: u8,
+    is_folder: u8,
+    nothing: u16,
+}
+/// Citations:
+/// - Microsoft Learn: GetFileInformationByHandleEx function
+/// - Microsoft Learn: FILE_INFO_BY_HANDLE_CLASS enumeration
+///
+/// # Safety
+/// There has to be room for so many bytes.
+#[no_mangle]
+pub unsafe extern "system" fn GetFileInformationByHandleEx(
+    file: NtHandle,
+    class: u32,
+    to: GuestVa,
+    len: u32,
+) -> i32 {
+    unsafe fn answers<T: Copy>(its: T, to: GuestVa, len: u32) -> Result<(), Win32Error> {
+        if (len as usize) < size_of::<T>() {
+            return Err(Win32Error::BAD_LENGTH);
+        }
+        gives(to.as_u64() as *mut T, its);
+        Ok(())
+    }
+    yes(facts_of(file).and_then(|facts| match class {
+        0 => {
+            let its = Basic {
+                times: [facts.changed; 4],
+                attributes: facts.attributes,
+                nothing: 0,
+            };
+            answers(its, to, len)
+        }
+        1 => {
+            let its = Standard {
+                takes: facts.len,
+                len: facts.len,
+                links: facts.links,
+                goes: 0,
+                is_folder: (facts.attributes & FOLDER != 0).into(),
+                nothing: 0,
+            };
+            answers(its, to, len)
+        }
+        // The second one says where a link leads, and there are none.
+        9 => answers([facts.attributes, 0], to, len),
+        // `FileFullDirectoryInfo`, and the same from the beginning.
+        14 | 15 => {
+            let mut count = 0;
+            done(carrick_list_folder(file, to, len, class - 14, &mut count))
+        }
+        // Nobody has written it.
+        _ => Err(Win32Error::INVALID_FUNCTION),
+    }))
+}
+/// `INVALID_FILE_ATTRIBUTES`.
+const NO_ATTRIBUTES: u32 = u32::MAX;
+/// Citations:
+/// - Microsoft Learn: GetFileAttributesW function
+///
+/// # Safety
+/// The name has to end with a zero.
+#[no_mangle]
+pub unsafe extern "system" fn GetFileAttributesW(name: *const u16) -> u32 {
+    let its = facts_by_name(name).map(|facts| facts.attributes);
+    or_says(its, NO_ATTRIBUTES)
+}
+/// `WIN32_FILE_ATTRIBUTE_DATA`.
+///
+/// Bare: as above.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct AttributeData {
+    common: Common,
+    len: [u32; 2],
+}
+/// Citations:
+/// - Microsoft Learn: GetFileAttributesExW function
+///
+/// # Safety
+/// As for [`GetFileAttributesW`], and the place for the answer has to be there.
+#[no_mangle]
+pub unsafe extern "system" fn GetFileAttributesExW(
+    name: *const u16,
+    level: u32,
+    to: *mut AttributeData,
+) -> i32 {
+    if level != 0 {
+        return yes(Err(Win32Error::INVALID_PARAMETER));
+    }
+    yes(facts_by_name(name).map(|facts| {
+        let [len, high] = halves(facts.len);
+        let common = Common::of(facts.attributes, facts.changed);
+        let all = AttributeData {
+            common,
+            len: [high, len],
+        };
+        gives(to, all)
+    }))
+}
+/// Citations:
+/// - Microsoft Learn: GetFullPathNameW function
+///
+/// # Safety
+/// The name has to end with a zero, there has to be room for so many letters, and `last` is a place or null.
+#[no_mangle]
+pub unsafe extern "system" fn GetFullPathNameW(
+    name: *const u16,
+    room: u32,
+    to: *mut u16,
+    last: *mut *mut u16,
+) -> u32 {
+    let its = with_whole(text(name), |path| {
+        let len = path.count();
+        let Ok(count) = fits(len, room) else {
+            return Ok(len as u32 + 1);
+        };
+        writes(path, len, to);
+        if !last.is_null() {
+            let at = path.last_name_at();
+            gives(last, at.map_or(core::ptr::null_mut(), |at| to.add(at)))
+        }
+        Ok(count)
+    });
+    its.unwrap_or_else(|_| {
+        SetLastError(Win32Error::INVALID_NAME);
+        0
+    })
+}
+/// And a zero behind it.
+unsafe fn writes(path: WholePath<'_>, len: usize, to: *mut u16) {
+    gives(to.add(len), 0);
+    for (nth, unit) in path.units_backwards().enumerate() {
+        gives(to.add(len - 1 - nth), unit)
+    }
+}
+
+/// Citations:
+/// - Microsoft Learn: GetCurrentDirectory function
+///
+/// # Safety
+/// There has to be room for so many letters.
+#[no_mangle]
+pub unsafe extern "system" fn GetCurrentDirectoryW(room: u32, to: *mut u16) -> u32 {
+    let here = [u16::from(b'.')];
+    let its = with_whole(&here, |path| {
+        let len = path.count();
+        Ok(match fits(len, room) {
+            Ok(count) => {
+                writes(path, len, to);
+                count
+            }
+            Err(needs) => needs,
+        })
+    });
+    or_says(its, 0)
+}
+/// Citations:
+/// - Microsoft Learn: SetCurrentDirectory function
+///
+/// # Safety
+/// The path has to end with a zero.
+#[no_mangle]
+pub unsafe extern "system" fn SetCurrentDirectoryW(name: *const u16) -> i32 {
+    yes(with_whole(text(name), |path| {
+        with_spot(path, path.place()?, |below| {
+            let folder = open_below(below, Opens::FOLDERS_TOO)?;
+            let facts = facts_of(folder);
+            done(carrick_close(folder))?;
+            if facts?.attributes & FOLDER == 0 {
+                return Err(Win32Error::DIRECTORY);
+            }
+            let below = below.strip_suffix(&[u16::from(b'\\')]).unwrap_or(below);
+            done(carrick_keep_folder(below.as_ptr(), below.len() as u64))
+        })
+    }))
+}
+
+/// `WIN32_FIND_DATAW`. There are no short names here, and Windows leaves out most of them too.
+///
+/// Bare: as above.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Found {
+    common: Common,
+    len: [u32; 2],
+    reserved: [u32; 2],
+    name: [u16; 260],
+    short: [u16; 14],
+}
+/// What a program has a search's handle of. It lies in the heap.
+///
+/// Bare: names in UTF-16, and counts of bytes and units.
+#[repr(C)]
+struct Search {
+    folder: NtHandle,
+    used: u64,
+    there: u64,
+    pattern_len: u64,
+    pattern: [u16; 260],
+    /// [`FolderEntry`]s, as the kernel writes them. It has room for some of the longest.
+    entries: [u64; 512],
+}
+impl Search {
+    /// The next name that fits, whatever else is there.
+    unsafe fn next(&mut self, to: *mut Found) -> Result<(), Win32Error> {
+        loop {
+            if self.used >= self.there {
+                let len = size_of_val(&self.entries) as u32;
+                let room = GuestVa::new(self.entries.as_mut_ptr() as u64);
+                let status = carrick_list_folder(self.folder, room, len, 0, &mut self.there);
+                self.used = 0;
+                if let Err(why) = done(status) {
+                    self.there = 0;
+                    return Err(why);
+                }
+            }
+            let at = self.entries.as_ptr().cast::<u8>().add(self.used as usize);
+            let entry = taken(at.cast::<FolderEntry>());
+            self.used = match entry.next {
+                0 => self.there,
+                next => self.used + u64::from(next),
+            };
+            let mut name = [0u16; 260];
+            let units = entry.name_len as usize / 2;
+            let first = at.add(size_of::<FolderEntry>()).cast::<u16>();
+            for (nth, to) in name.iter_mut().take(units).enumerate() {
+                *to = taken(first.add(nth))
+            }
+            let pattern = self.pattern.get(..self.pattern_len as usize);
+            let its = name.get(..units).unwrap_or(&[]);
+            if !fits_pattern(its, pattern.unwrap_or(&[])) {
+                continue;
+            }
+            let [len, high] = halves(entry.len);
+            let found = Found {
+                common: Common::of(entry.attributes, entry.changed),
+                len: [high, len],
+                reserved: [0; 2],
+                name,
+                short: [0; 14],
+            };
+            gives(to, found);
+            return Ok(());
+        }
+    }
+}
+/// Citations:
+/// - Microsoft Learn: FindFirstFileW function
+///
+/// # Safety
+/// The name has to end with a zero, and the place for the answer has to be there.
+#[no_mangle]
+pub unsafe extern "system" fn FindFirstFileW(name: *const u16, to: *mut Found) -> GuestVa {
+    let found = with_whole(text(name), |path| {
+        with_spot(path, path.place_of_pattern()?, |below| {
+            let end = below.iter().rposition(|unit| *unit == u16::from(b'\\'));
+            let (folder, pattern) = match end {
+                Some(end) => (&below[..end], &below[end + 1..]),
+                None => (&below[..0], below),
+            };
+            if pattern.is_empty() {
+                return Err(Win32Error::FILE_NOT_FOUND);
+            }
+            let how = Opens::TO_READ.with(Opens::FOLDERS_TOO);
+            // Whatever is wrong with the folder is wrong on the way.
+            let folder = open_below(folder, how).map_err(|why| match why {
+                Win32Error::FILE_NOT_FOUND => Win32Error::PATH_NOT_FOUND,
+                other => other,
+            })?;
+            let its = carrick_heap_take(size_of::<Search>() as u64, 1);
+            if its.is_null() {
+                done(carrick_close(folder))?;
+                return Err(Win32Error::NOT_ENOUGH_MEMORY);
+            }
+            let search = &mut *(its.as_u64() as *mut Search);
+            search.folder = folder;
+            search.pattern_len = pattern.len().min(search.pattern.len()) as u64;
+            for (to, unit) in search.pattern.iter_mut().zip(pattern) {
+                *to = *unit
+            }
+            search.next(to).map_err(|why| {
+                carrick_close(folder);
+                carrick_heap_back(its);
+                match why {
+                    Win32Error::NO_MORE_FILES => Win32Error::FILE_NOT_FOUND,
+                    // It's a file, and has no list.
+                    Win32Error::INVALID_PARAMETER => Win32Error::DIRECTORY,
+                    other => other,
+                }
+            })?;
+            Ok(its)
+        })
+    });
+    or_says(found, GuestVa::new(u64::MAX))
+}
+unsafe fn search<'a>(handle: GuestVa) -> Result<&'a mut Search, Win32Error> {
+    if handle.is_null() || handle.as_u64() == u64::MAX {
+        return Err(Win32Error::INVALID_HANDLE);
+    }
+    Ok(&mut *(handle.as_u64() as *mut Search))
+}
+/// Citations:
+/// - Microsoft Learn: FindNextFileW function
+///
+/// # Safety
+/// It has to be a search's handle, and one thread at a time uses it. The place for the answer has to be there.
+#[no_mangle]
+pub unsafe extern "system" fn FindNextFileW(handle: GuestVa, to: *mut Found) -> i32 {
+    yes(search(handle).and_then(|its| its.next(to)))
+}
+/// Citations:
+/// - Microsoft Learn: FindClose function
+///
+/// # Safety
+/// It has to be a search's handle, and nobody uses it afterwards.
+#[no_mangle]
+pub unsafe extern "system" fn FindClose(handle: GuestVa) -> i32 {
+    yes(search(handle).and_then(|its| {
+        let closed = done(carrick_close(its.folder));
+        carrick_heap_back(handle);
+        closed
+    }))
+}
+
+/// Somebody wants to change something. It says what is wrong with the name first, as Windows does, and then that nobody can.
+unsafe fn no_change(name: *const u16) -> Win32Error {
+    facts_by_name(name).map_or_else(|why| why, |_| Win32Error::ACCESS_DENIED)
+}
+/// Nobody can delete a file yet.
+///
+/// Citations:
+/// - Microsoft Learn: DeleteFileW function
+///
+/// # Safety
+/// The name has to end with a zero.
+#[no_mangle]
+pub unsafe extern "system" fn DeleteFileW(name: *const u16) -> i32 {
+    yes(Err(no_change(name)))
+}
+/// Nobody can delete a folder yet.
+///
+/// Citations:
+/// - Microsoft Learn: RemoveDirectoryW function
+///
+/// # Safety
+/// The name has to end with a zero.
+#[no_mangle]
+pub unsafe extern "system" fn RemoveDirectoryW(name: *const u16) -> i32 {
+    let why = match facts_by_name(name) {
+        Ok(facts) if facts.attributes & FOLDER == 0 => Win32Error::DIRECTORY,
+        Ok(_) => Win32Error::ACCESS_DENIED,
+        Err(why) => why,
+    };
+    yes(Err(why))
+}
+/// Nobody can make a folder yet.
+///
+/// Citations:
+/// - Microsoft Learn: CreateDirectoryW function
+///
+/// # Safety
+/// The name has to end with a zero.
+#[no_mangle]
+pub unsafe extern "system" fn CreateDirectoryW(name: *const u16, _security: GuestVa) -> i32 {
+    let why = match facts_by_name(name) {
+        Ok(_) => Win32Error::ALREADY_EXISTS,
+        Err(Win32Error::FILE_NOT_FOUND) => Win32Error::ACCESS_DENIED,
+        Err(why) => why,
+    };
+    yes(Err(why))
+}
+/// Every file here is only for reading, and stays so.
+///
+/// Citations:
+/// - Microsoft Learn: SetFileAttributesW function
+///
+/// # Safety
+/// The name has to end with a zero.
+#[no_mangle]
+pub unsafe extern "system" fn SetFileAttributesW(name: *const u16, wanted: u32) -> i32 {
+    match facts_by_name(name) {
+        Ok(facts) if wanted == READ_ONLY && facts.attributes == READ_ONLY => 1,
+        _ => yes(Err(no_change(name))),
+    }
+}
+/// Nobody has written to a file, so nothing waits. "The file handle must have the GENERIC_WRITE access right", and none has.
+///
+/// Citations:
+/// - Microsoft Learn: FlushFileBuffers function
+///
+/// # Safety
+/// It touches nothing of the program's.
+#[no_mangle]
+pub unsafe extern "system" fn FlushFileBuffers(file: NtHandle) -> i32 {
+    let mut kind = 0;
+    yes(done(carrick_tell_handle(file, &mut kind)).and({
+        Err(if kind == HandleKind::File.as_u32() {
+            Win32Error::ACCESS_DENIED
+        } else {
+            // Whether the other end of a pipe has read all, nobody can ask yet.
+            Win32Error::INVALID_FUNCTION
+        })
+    }))
+}
+/// Where a program may put files for a while: what `TMP`, `TEMP` or `USERPROFILE` says, the first one that is there, or else the folder of Windows.
+/// "The function does not verify that the path exists".
+///
+/// Citations:
+/// - Microsoft Learn: GetTempPathW function
+///
+/// # Safety
+/// There has to be room for so many letters.
+#[no_mangle]
+pub unsafe extern "system" fn GetTempPathW(room: u32, to: *mut u16) -> u32 {
+    let mut said = [0u16; PATH_ROOM];
+    let mut len = 0;
+    for name in [
+        windows_text!("TMP"),
+        windows_text!("TEMP"),
+        windows_text!("USERPROFILE"),
+    ] {
+        let its = crate::GetEnvironmentVariableW(name.as_ptr(), said.as_mut_ptr(), 260) as usize;
+        if its > 0 && its < said.len() {
+            len = its;
+            break;
+        }
+    }
+    if len == 0 {
+        for (to, from) in said.iter_mut().zip(br"C:\Windows") {
+            *to = (*from).into();
+            len += 1
+        }
+    }
+    // A backslash is always at its end. One more there makes no difference.
+    said[len.min(PATH_ROOM - 1)] = u16::from(b'\\');
+    let said = said.get(..(len + 1).min(PATH_ROOM)).unwrap_or(&[]);
+    let its = with_whole(said, |path| {
+        let len = path.count();
+        Ok(match fits(len, room) {
+            Ok(count) => {
+                writes(path, len, to);
+                count
+            }
+            Err(needs) => needs,
+        })
+    });
+    or_says(its, 0)
+}

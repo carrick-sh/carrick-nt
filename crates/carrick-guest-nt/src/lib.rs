@@ -17,6 +17,7 @@ mod door;
 mod exception;
 #[cfg(test)]
 mod fake;
+mod files;
 mod handlers;
 mod load;
 mod memory;

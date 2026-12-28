@@ -30,7 +30,7 @@ handlers, and a frame can take an exception. A program from elsewhere won't run.
 - **`exceptions_stack.exe`, `image_rules.exe`, `memory_rules.exe`,
   `waits_many.exe`, `thread_control.exe`, `file_rules.exe`,
   `pipes_and_words.exe`, `pipe_rules.exe`, `address_waits.exe`,
-  `rust_asks.exe`, `rust_names.exe`, `file_opens.exe`, `what_follows.exe` and
+  `rust_asks.exe`, `rust_names.exe`, `what_follows.exe` and
   `completion_port_threads.exe`** each ask real Windows about one subject, and it
   has answered. No test runs them on Carrick yet, and our `kernel32` doesn't have
   all of the functions that most of them call.

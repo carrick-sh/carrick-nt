@@ -220,6 +220,20 @@ carrick_wire::mistakes! {
     ];
     /// `NtQueryInformationFile` writes what it knows, however little room there is.
     AModeNeedsNoRoom => ["carrick-nt what_a_program_hears_of_a_file" says "too little room"];
+    /// Whoever looks for a file goes through a folder without a pause, however many names it has.
+    ALongFolderIsOneStep => ["carrick-guest-nt files::tests::a_long_folder_can_be_left" says "it has looked at all names, and nobody wants it"];
+    /// The same for a path through many folders, each of them short.
+    EachFolderCountsAnew => ["carrick-guest-nt files::tests::many_short_folders_are_a_long_one" says "it has looked at all names, and nobody wants it"];
+    /// All of a long file is copied without a pause.
+    ALongReadIsOneStep => ["carrick-guest-nt files::tests::a_long_read_can_be_left" says "all bytes have come, and nobody wants them"];
+    /// A read looks where it begins, and moves that place only afterwards. Another thread gets the same bytes meanwhile.
+    APlaceIsReadAndThenMoved => ["carrick-nt two_threads_read_one_file" says "some bytes came twice, or never"];
+    /// A read finds out only as it copies that the program has no place for the bytes. They're lost for the next one.
+    AWrongBufferTakesBytes => ["carrick-nt a_wrong_read_moves_nothing" says "the first two"];
+    /// A folder on the way isn't there, and the program hears that the file isn't.
+    AnyMissingNameIsTheLast => ["carrick-nt a_path_goes_down_by_its_names" says "a folder on the way isn't there"];
+    /// A program that wants a file gets a folder.
+    AFolderOpensAsAFile => ["carrick-nt a_path_goes_down_by_its_names" says "a folder, and nobody wants one"];
     /// A thread that is stopped in the middle of a read ends with it.
     AStoppedReadIsOver => ["carrick-nt a_stopped_read_goes_on_where_it_was" says "a byte has gone to the wrong thread, or to none"];
 }

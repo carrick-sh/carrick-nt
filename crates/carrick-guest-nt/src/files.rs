@@ -1,0 +1,855 @@
+//! The files that somebody has given a program. They lie in the image that comes along, so they never change, and a program can only read them.
+//!
+//! **Nobody waits for another thread here.** An open file has a place where its next read begins, and a hold of a few steps takes the bytes: it reads
+//! the place and adds what will be read. They are copied after that. So two threads never get the same bytes, and a long read lets others have
+//! their turn.
+use crate::{
+    door::{Early, OnTheStack, has_room, index_of, not_copied, probe_writable, range, says_how},
+    nt::{NtProcess, NtThread},
+    objects::{Object, Room as HandleRoom},
+    regs::{AskedRegs, Call, NtRegs},
+    stops::{Over, Stops},
+};
+use carrick_arch::Arch;
+use carrick_files::{Attr, FileEnd, Kind, Mark, Name, Node, ReadEnd};
+use carrick_kernel::Cx;
+use carrick_mem::{AccessError, Pooled, Ref, Space, Sys, Transfer, UserRange};
+use carrick_nt_abi::{
+    FileFacts, FolderEntry, IoStatusBlock, NtHandle, NtStatus, Opens,
+    file::{FOLDER, READ_ONLY},
+};
+use carrick_nt_payload::DRIVE;
+use carrick_nt_user::is_same_name;
+use carrick_sync::{At, Current, Drain, Ended, Law, Level, Locked, ObjectL, Top, Until};
+use carrick_wire::{
+    Cursor, Racy, WallTime, bytes_of, index, laid_out, low_half, record, sent, wrong,
+};
+use core::{iter, mem::offset_of, ops::ControlFlow, str};
+
+/// So many names are looked at before others get a turn, however many folders they are in.
+const IN_ONE_STRETCH: u32 = 100;
+/// So many bytes are copied before others get a turn.
+const BYTES_IN_ONE_STRETCH: usize = 2 << 20;
+
+/// Where the next read of a file begins, or how much of a folder's list has come.
+///
+/// Bare: a count of bytes, or of what a list has.
+#[derive(Clone, Copy)]
+struct Place(u64);
+impl Law for Place {
+    /// Nobody waits for it.
+    fn settle<L: Level>(&mut self, _: &mut At<'_, L>) {}
+}
+/// An open file or folder. It goes with the last handle of it.
+pub(crate) struct File<S: Sys> {
+    node: Node<S>,
+    attr: Attr,
+    how: Opens,
+    /// The drive's own folder. A list of any other one begins with `.` and `..`.
+    is_the_drive: bool,
+    next: Locked<Place, ObjectL, S>,
+}
+impl<S: Sys> Pooled for File<S> {
+    fn last(&mut self, _: &mut At<'_, Drain>) {}
+}
+impl<S: Sys> File<S> {
+    /// Whether a read is done when it comes back.
+    pub(crate) fn waits(&self) -> bool {
+        !self.how.has(Opens::WITHOUT_A_PLACE)
+    }
+    fn is_folder(&self) -> bool {
+        self.attr.kind == Kind::Folder
+    }
+    /// So many bytes are this read's alone, and where they begin.
+    ///
+    /// Bare: a place in the file, and counts of bytes.
+    fn takes(
+        &self,
+        cx: &mut Cx<'_, S>,
+        from: Option<u64>,
+        len: usize,
+    ) -> Result<(u64, usize), NtStatus> {
+        let has_no_place = self.how.has(Opens::WITHOUT_A_PLACE);
+        if has_no_place && from.is_none() {
+            return Err(NtStatus::STATUS_INVALID_PARAMETER);
+        }
+        let what = |next: u64| {
+            let from = from.unwrap_or(next);
+            let left = self.attr.size.saturating_sub(from);
+            (from, len.min(index(left)))
+        };
+        #[cfg(carrick_planted)]
+        if wrong!(APlaceIsReadAndThenMoved) {
+            let its = what(self.next.with(&mut cx.at, |next, _| next.0));
+            cx.turns_for_nothing(3);
+            let end = its.0.saturating_add(its.1 as u64);
+            self.next.with(&mut cx.at, |next, _| next.0 = end);
+            return Ok(its);
+        }
+        Ok(self.next.with(&mut cx.at, |next, _| {
+            let (from, some) = what(next.0);
+            // A read from behind the end moves nothing.
+            if some > 0 && !has_no_place {
+                next.0 = from.saturating_add(some as u64)
+            }
+            (from, some)
+        }))
+    }
+}
+
+/// An image answers at once. If one ever has to wait, this is a wait like others.
+fn asks<S: Sys, R>(
+    cx: &mut Cx<'_, S>,
+    mine: &Stops<S>,
+    mut ask: impl FnMut(&mut Cx<'_, S>, Until) -> Result<R, FileEnd>,
+) -> Result<R, Early>
+where
+    <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
+{
+    let got = mine.waits(cx, Until::default(), |cx, until| match ask(cx, until) {
+        Err(FileEnd::Ended(why)) => Err(why),
+        done => Ok(done),
+    });
+    match got {
+        Ok(done) => done.map_err(no_file),
+        Err(Over::Time | Over::Dying) => Err(Early::Dying),
+    }
+}
+fn no_file(why: FileEnd) -> Early {
+    match why {
+        // `Stops::waits` has kept these.
+        FileEnd::Ended(Ended::Killed(_) | Ended::Attention(_) | Ended::TimedOut) => Early::Dying,
+        FileEnd::NoMemory => NtStatus::STATUS_NO_MEMORY.into(),
+        FileEnd::Damaged => NtStatus::STATUS_FILE_CORRUPT_ERROR.into(),
+        FileEnd::OtherKind => NtStatus::STATUS_INVALID_DEVICE_REQUEST.into(),
+    }
+}
+const BACKSLASH: u16 = b'\\' as u16;
+
+/// A path that a program has written, name by name. Each unit is copied once.
+struct Path {
+    rest: UserRange,
+    /// Bare: UTF-16 that has been copied, and how many bytes of it are used up and there.
+    some: [u8; 64],
+    used: usize,
+    there: usize,
+}
+/// Bare: one name in UTF-16, and how many units it has.
+struct OneName {
+    units: [u16; Name::LONGEST],
+    len: usize,
+    /// Something was behind it, if only a backslash.
+    goes_on: bool,
+}
+impl OneName {
+    /// `None` if it's longer than any name of ours.
+    ///
+    /// Bare: UTF-16.
+    fn units(&self) -> Option<&[u16]> {
+        self.units.get(..self.len)
+    }
+}
+impl Path {
+    fn next_unit<S: Sys>(&mut self, cx: &mut Cx<'_, S>) -> Result<Option<u16>, Early> {
+        if self.used == self.there {
+            self.used = 0;
+            self.there = self.rest.len().min(self.some.len());
+            let Some((now, later)) = self.rest.split_at(self.there) else {
+                return Ok(None);
+            };
+            self.rest = later;
+            let some = self.some.get_mut(..self.there).unwrap_or_default();
+            let mut from = Transfer::new(&cx.space, now);
+            let got = from.get(&mut cx.at, &cx.me, &Racy::of(some));
+            got.map_err(|why| not_copied(cx, why))?
+        }
+        let rest = self.some.get(self.used..self.there).unwrap_or_default();
+        self.used = self.used.saturating_add(size_of::<u16>()).min(self.there);
+        Ok(Cursor::new(rest).take())
+    }
+    /// Up to the next backslash, or to the end. It goes to `name`, because there's room for one of them only on a kernel's stack.
+    fn next_name<S: Sys>(&mut self, cx: &mut Cx<'_, S>, name: &mut OneName) -> Result<(), Early> {
+        name.len = 0;
+        name.goes_on = false;
+        while let Some(unit) = self.next_unit(cx)? {
+            if unit == BACKSLASH {
+                name.goes_on = true;
+                break;
+            }
+            if let Some(to) = name.units.get_mut(name.len) {
+                *to = unit
+            }
+            name.len = name.len.saturating_add(1)
+        }
+        Ok(())
+    }
+}
+/// What has this name in a folder, whatever the size of its letters. So it goes through the whole list.
+///
+/// Bare: a name in UTF-16, and how many names this call has looked at.
+#[inline(never)]
+fn inside<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    mine: &Stops<S>,
+    above: &Node<S>,
+    wanted: &[u16],
+    looked: &mut u32,
+) -> Result<Option<Node<S>>, Early>
+where
+    <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
+{
+    let mut after = Mark::default();
+    loop {
+        let got = asks(cx, mine, |cx, until| {
+            let me = &cx.me;
+            let found = above.list(&mut cx.at, me, after, until, |at, one| {
+                let its = str::from_utf8(one.name.bytes()).ok();
+                let units = its.into_iter().flat_map(str::encode_utf16);
+                if its.is_some() && is_same_name(units, wanted.iter().copied()) {
+                    return ControlFlow::Break(Some(above.lookup(at, me, one.name, until)));
+                }
+                after = one.mark;
+                *looked = looked.saturating_add(1);
+                if looked.is_multiple_of(IN_ONE_STRETCH) && !wrong!(ALongFolderIsOneStep) {
+                    return ControlFlow::Break(None);
+                }
+                ControlFlow::Continue(())
+            })?;
+            Ok(match found {
+                ControlFlow::Continue(()) => ControlFlow::Break(None),
+                ControlFlow::Break(Some(found)) => ControlFlow::Break(found?),
+                ControlFlow::Break(None) => ControlFlow::Continue(()),
+            })
+        })?;
+        match got {
+            ControlFlow::Break(found) => return Ok(found),
+            ControlFlow::Continue(()) => cx.breathe().map_err(|_| Early::Dying)?,
+        }
+    }
+}
+/// Goes down a path from the drive's own folder, name by name.
+#[inline(never)]
+fn find<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, path: UserRange) -> Result<Here<S>, Early>
+where
+    <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
+{
+    let mine = me.stops();
+    let no_drive = NtStatus::STATUS_OBJECT_PATH_NOT_FOUND;
+    let image = me.process.image.as_ref().ok_or(no_drive)?;
+    let drive = Name::new(DRIVE.as_bytes()).map_err(|_| no_drive)?;
+    let drive = asks(cx, mine, |cx, until| {
+        image.lookup(&mut cx.at, &cx.me, drive, until)
+    })?;
+    goes_down(cx, mine, drive.ok_or(no_drive)?, path)
+}
+#[inline(never)]
+fn about<S: Sys>(cx: &mut Cx<'_, S>, mine: &Stops<S>, node: &Node<S>) -> Result<Attr, Early>
+where
+    <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
+{
+    asks(cx, mine, |cx, until| node.attr(&mut cx.at, &cx.me, until))
+}
+/// How far a path has gone.
+struct Here<S: Sys> {
+    node: Node<S>,
+    attr: Attr,
+    /// It's still the folder where it began.
+    is_the_drive: bool,
+    /// Bare: how many names this call has looked at.
+    looked: u32,
+}
+/// One name further. It changes `here` in place, because each copy of it would lie on the kernel's stack.
+#[inline(never)]
+fn one_down<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    mine: &Stops<S>,
+    here: &mut Here<S>,
+    name: &OneName,
+) -> Result<(), Early>
+where
+    <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
+{
+    if here.attr.kind != Kind::Folder {
+        return Err(NtStatus::STATUS_OBJECT_PATH_NOT_FOUND.into());
+    }
+    if wrong!(EachFolderCountsAnew) {
+        here.looked = 0
+    }
+    let next = match name.units() {
+        Some([]) => return Err(NtStatus::STATUS_OBJECT_NAME_INVALID.into()),
+        Some(units) => inside(cx, mine, &here.node, units, &mut here.looked)?,
+        None => None,
+    };
+    let not_there = if name.goes_on && !wrong!(AnyMissingNameIsTheLast) {
+        NtStatus::STATUS_OBJECT_PATH_NOT_FOUND
+    } else {
+        NtStatus::STATUS_OBJECT_NAME_NOT_FOUND
+    };
+    here.node = next.ok_or(not_there)?;
+    here.attr = about(cx, mine, &here.node)?;
+    here.is_the_drive = false;
+    Ok(())
+}
+#[inline(never)]
+fn goes_down<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    mine: &Stops<S>,
+    drive: Node<S>,
+    path: UserRange,
+) -> Result<Here<S>, Early>
+where
+    <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
+{
+    let mut here = Here {
+        attr: about(cx, mine, &drive)?,
+        node: drive,
+        is_the_drive: true,
+        looked: 0,
+    };
+    walks(cx, mine, &mut here, path)?;
+    Ok(here)
+}
+#[inline(never)]
+fn walks<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    mine: &Stops<S>,
+    here: &mut Here<S>,
+    path: UserRange,
+) -> Result<(), Early>
+where
+    <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
+{
+    let mut path = Path {
+        rest: path,
+        some: [0; 64],
+        used: 0,
+        there: 0,
+    };
+    let mut name = OneName {
+        units: [0; Name::LONGEST],
+        len: 0,
+        goes_on: true,
+    };
+    while name.goes_on {
+        path.next_name(cx, &mut name)?;
+        if name.len == 0 && !name.goes_on {
+            // A backslash at the end is for folders only.
+            let is_right = here.attr.kind == Kind::Folder;
+            let not_one = NtStatus::STATUS_NOT_A_DIRECTORY;
+            return is_right.then_some(()).ok_or(not_one.into());
+        }
+        one_down(cx, mine, here, &name)?
+    }
+    Ok(())
+}
+/// Opens what has this path.
+pub(crate) fn open<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) -> Result<(), Early>
+where
+    <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
+{
+    let [path, units, how, _] = call.first;
+    let len = index_of(units).checked_mul(size_of::<u16>());
+    let nowhere = NtStatus::STATUS_ACCESS_VIOLATION;
+    let path = len.and_then(|len| range(path, len)).ok_or(nowhere)?;
+    let how = Opens::from_u32(low_half(how));
+    let its = find(cx, me, path)?;
+    match its.attr.kind {
+        Kind::File => {}
+        Kind::Folder if how.has(Opens::FOLDERS_TOO) || wrong!(AFolderOpensAsAFile) => {}
+        Kind::Folder => return Err(NtStatus::STATUS_FILE_IS_A_DIRECTORY.into()),
+        // Nobody can put one into an image for us.
+        Kind::Link | Kind::Special => return Err(NtStatus::STATUS_FILE_CORRUPT_ERROR.into()),
+    }
+    let file = File {
+        node: its.node,
+        attr: its.attr,
+        how,
+        is_the_drive: its.is_the_drive,
+        next: Locked::new(Place(0)),
+    };
+    let file = Ref::new(&mut cx.at, &me.process.kind.files, file);
+    let file = file.map_err(|_| NtStatus::STATUS_NO_MEMORY)?;
+    let room = HandleRoom::new(&mut cx.at).map_err(|_| NtStatus::STATUS_NO_MEMORY)?;
+    let all = &me.process.handles;
+    let handle = all.with(&mut cx.at, |all, _| all.add(room, Object::File(file)))?;
+    cx.regs().gives([handle.as_u64(), 0]);
+    Ok(())
+}
+impl<S: Sys> NtProcess<S> {
+    fn file(&self, cx: &mut Cx<'_, S>, handle: u64) -> Result<Ref<File<S>>, NtStatus> {
+        let handle = NtHandle::from_raw(handle);
+        match self.handles.with(&mut cx.at, |all, _| all.get(handle))? {
+            Object::File(its) => Ok(its),
+            Object::Input(_) | Object::Output(_) | Object::Waitable(_) | Object::Port(_) => {
+                Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH)
+            }
+        }
+    }
+}
+
+/// `NtReadFile` for a file. The buffer is looked at first, so a wrong one takes nothing and moves nothing. The end is an error, but for a read of no
+/// bytes.
+pub(crate) fn read<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    file: &File<S>,
+    what: OnTheStack,
+) -> Result<(), Early>
+where
+    <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
+{
+    if !file.how.has(Opens::TO_READ) {
+        return Err(NtStatus::STATUS_ACCESS_DENIED.into());
+    }
+    let to = probe_writable(cx, what.block, size_of::<IoStatusBlock>())?;
+    if file.is_folder() {
+        return Err(NtStatus::STATUS_INVALID_DEVICE_REQUEST.into());
+    }
+    let from = match what.offset {
+        0 => None,
+        at => Some(where_from(cx, at)?),
+    };
+    let len = index_of(what.length);
+    let nowhere = NtStatus::STATUS_ACCESS_VIOLATION;
+    let room = range(what.buffer, len).ok_or(nowhere)?;
+    if len > 0 && !wrong!(AWrongBufferTakesBytes) {
+        has_room(cx, what.buffer, len)?
+    }
+    let (from, some) = file.takes(cx, from, len)?;
+    if some == 0 && len > 0 {
+        return Err(NtStatus::STATUS_END_OF_FILE.into());
+    }
+    let (rest, _) = room.split_at(some).ok_or(nowhere)?;
+    copy(cx, me.stops(), &file.node, from, rest)?;
+    says_how(cx, to, some)
+}
+/// Bare: a place in the file.
+#[inline(never)]
+fn copy<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    mine: &Stops<S>,
+    file: &Node<S>,
+    mut from: u64,
+    mut rest: UserRange,
+) -> Result<(), Early>
+where
+    <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
+{
+    let nowhere = NtStatus::STATUS_ACCESS_VIOLATION;
+    while !rest.is_empty() {
+        let stretch = rest.len().min(BYTES_IN_ONE_STRETCH);
+        let (now, later) = rest.split_at(stretch).ok_or(nowhere)?;
+        copy_some(cx, mine, file, from, now)?;
+        from = from.saturating_add(stretch as u64);
+        rest = later;
+        if !rest.is_empty() && !wrong!(ALongReadIsOneStep) {
+            cx.breathe().map_err(|_| Early::Dying)?
+        }
+    }
+    Ok(())
+}
+/// Bare: an address as the program has written it, and the place in the file that is there.
+fn where_from<S: Sys>(cx: &mut Cx<'_, S>, at: u64) -> Result<u64, Early> {
+    let nowhere = NtStatus::STATUS_ACCESS_VIOLATION;
+    let at = range(at, size_of::<u64>()).ok_or(nowhere)?;
+    let mut from = Transfer::new(&cx.space, at);
+    let got = carrick_wire::received(|to| from.get(&mut cx.at, &cx.me, to));
+    let place: u64 = got.map_err(|why| not_copied(cx, why))?;
+    // It's a signed number, and nothing is before a file's beginning.
+    let is_right = i64::try_from(place).is_ok();
+    is_right
+        .then_some(place)
+        .ok_or(NtStatus::STATUS_INVALID_PARAMETER.into())
+}
+/// Bare: a place in the file.
+#[inline(never)]
+fn copy_some<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    mine: &Stops<S>,
+    file: &Node<S>,
+    from: u64,
+    to: UserRange,
+) -> Result<(), Early>
+where
+    <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
+{
+    let mut memory = None;
+    let got = asks(cx, mine, |cx, until| {
+        let mut to = Transfer::new(&cx.space, to);
+        match file.read(&mut cx.at, &cx.me, from, &mut to, until) {
+            Ok(_) => Ok(()),
+            Err(ReadEnd::File(why)) => Err(why),
+            Err(ReadEnd::Memory(why)) => {
+                memory = Some(why);
+                Ok(())
+            }
+        }
+    });
+    got?;
+    // Another thread has taken the page away since the look at it.
+    memory.map_or(Ok(()), |why| Err(not_copied(cx, why)))
+}
+/// `SetFilePointerEx`: 0 is from the beginning, 1 from where it is, and 2 from the end. It may go behind the end.
+pub(crate) fn moves<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) -> Result<(), Early>
+where
+    <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
+{
+    let [handle, by, from, _] = call.first;
+    let file = me.process.file(cx, handle)?;
+    let len = file.attr.size;
+    let now = file.next.with(&mut cx.at, |next, _| {
+        let base = match low_half(from) {
+            0 => Some(0),
+            1 => Some(next.0),
+            2 => Some(len),
+            _ => None,
+        };
+        let to = base?.checked_add_signed(by.cast_signed())?;
+        i64::try_from(to).ok()?;
+        next.0 = to;
+        Some(to)
+    });
+    let now = now.ok_or(NtStatus::STATUS_INVALID_PARAMETER)?;
+    cx.regs().gives([now, 0]);
+    Ok(())
+}
+
+record! {
+    /// [`FileFacts`].
+    ///
+    /// Bare: as there.
+    struct Facts {
+        len: u64,
+        number: u64,
+        changed: u64,
+        attributes: u32,
+        links: u32,
+    }
+    /// The first part of a [`FolderEntry`]. All of it in one would end in a gap.
+    ///
+    /// Bare: as there.
+    struct Entry {
+        next: u32,
+        place: u32,
+        made: u64,
+        read: u64,
+        changed: u64,
+        touched: u64,
+        len: u64,
+        takes: u64,
+    }
+    /// The rest.
+    ///
+    /// Bare: as there.
+    struct EntryEnd {
+        attributes: u32,
+        name_len: u32,
+        more_len: u32,
+    }
+}
+const HEAD: usize = size_of::<FolderEntry>();
+const _: () = {
+    laid_out(size_of::<Facts>() == size_of::<FileFacts>());
+    laid_out(offset_of!(Facts, changed) == offset_of!(FileFacts, changed));
+    laid_out(offset_of!(Facts, links) == offset_of!(FileFacts, links));
+    laid_out(size_of::<Entry>().saturating_add(size_of::<EntryEnd>()) == HEAD);
+    laid_out(offset_of!(Entry, takes) == offset_of!(FolderEntry, takes));
+    laid_out(size_of::<Entry>() == offset_of!(FolderEntry, attributes));
+};
+/// In units of 100 ns since 1601.
+///
+/// Bare: as a program reads it.
+fn as_a_program_counts(time: WallTime) -> u64 {
+    const TO_1970: i64 = 116_444_736_000_000_000;
+    let since = time.0.div_euclid(100).saturating_add(TO_1970);
+    u64::try_from(since).unwrap_or(0)
+}
+/// Bare: bits, as a program reads them.
+fn attributes(of: &Attr) -> u32 {
+    if of.kind == Kind::Folder {
+        FOLDER
+    } else {
+        READ_ONLY
+    }
+}
+/// All that a program can hear of an open file.
+pub(crate) fn tell<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) -> Result<(), Early> {
+    let [handle, to, ..] = call.first;
+    let file = me.process.file(cx, handle)?;
+    let to = probe_writable(cx, to, size_of::<Facts>())?;
+    let facts = Facts {
+        len: file.attr.size,
+        number: file.attr.id.nr,
+        changed: as_a_program_counts(file.attr.modified),
+        attributes: attributes(&file.attr),
+        links: if file.is_folder() { 1 } else { file.attr.links },
+    };
+    let mut to = Transfer::new(&cx.space, to);
+    let done = sent(facts, |from| to.put(&mut cx.at, &cx.me, from));
+    done.map_err(|why| not_copied(cx, why))
+}
+
+/// Where a program wants a list to go, and how much of it is there.
+///
+/// Bare: an address, and counts of bytes.
+struct Room {
+    to: u64,
+    len: usize,
+    used: usize,
+    /// Where the last entry begins.
+    last: Option<usize>,
+}
+/// Why a list pauses.
+enum Pause {
+    /// The next name doesn't fit.
+    Full,
+    Turn,
+    Memory(AccessError),
+    File(FileEnd),
+}
+impl Room {
+    /// One more entry, if there is room for all of it.
+    ///
+    /// Bare: a name in UTF-16.
+    fn adds<S: Sys>(
+        &mut self,
+        at: &mut At<'_, Top>,
+        (me, space): (&Current<'_, S>, &Space<S>),
+        name: impl Iterator<Item = u16> + Clone,
+        attr: &Attr,
+    ) -> Result<(), Pause> {
+        let name_len = name.clone().count().saturating_mul(size_of::<u16>());
+        let from = self.used.next_multiple_of(align_of::<u64>());
+        let takes = HEAD.saturating_add(name_len);
+        let end = from.saturating_add(takes);
+        if end > self.len {
+            return Err(Pause::Full);
+        }
+        let part = |from: usize, len| {
+            let its = self.to.checked_add(from as u64);
+            its.and_then(|at| range(at, len))
+                .ok_or(Pause::Memory(AccessError::Fault { done: 0 }))
+        };
+        let changed = as_a_program_counts(attr.modified);
+        let entry = Entry {
+            next: 0,
+            place: 0,
+            made: changed,
+            read: changed,
+            changed,
+            touched: changed,
+            len: attr.size,
+            takes: attr.size,
+        };
+        let rest = EntryEnd {
+            attributes: attributes(attr),
+            name_len: low_half(name_len as u64),
+            more_len: 0,
+        };
+        let mut to = Transfer::new(space, part(from, takes)?);
+        sent(entry, |from| to.put(at, me, from)).map_err(Pause::Memory)?;
+        sent(rest, |from| to.put(at, me, from)).map_err(Pause::Memory)?;
+        put_name(at, (me, &mut to), name).map_err(Pause::Memory)?;
+        // The one before hears where this one is.
+        if let Some(last) = self.last {
+            let next = low_half(from.saturating_sub(last) as u64);
+            let mut to = Transfer::new(space, part(last, size_of::<u32>())?);
+            sent(next, |from| to.put(at, me, from)).map_err(Pause::Memory)?
+        }
+        self.last = Some(from);
+        self.used = end;
+        Ok(())
+    }
+}
+/// A few letters at a time, so that they need little of the kernel's stack.
+///
+/// Bare: a name in UTF-16.
+fn put_name<S: Sys>(
+    at: &mut At<'_, Top>,
+    (me, to): (&Current<'_, S>, &mut Transfer<'_, S>),
+    mut name: impl Iterator<Item = u16>,
+) -> Result<(), AccessError> {
+    loop {
+        let mut some = [0u16; 32];
+        let mut len = 0usize;
+        for (to, unit) in some.iter_mut().zip(&mut name) {
+            *to = unit;
+            len = len.saturating_add(size_of::<u16>())
+        }
+        if len == 0 {
+            return Ok(());
+        }
+        to.put_bytes(at, me, bytes_of(&some).get(..len).unwrap_or_default())?
+    }
+}
+/// The next names of a folder, as many as there is room for. Two threads that ask for the same list at the same time may both get a name.
+pub(crate) fn list<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) -> Result<(), Early>
+where
+    <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
+{
+    let [handle, to, len, again] = call.first;
+    let file = me.process.file(cx, handle)?;
+    if !file.is_folder() {
+        return Err(NtStatus::STATUS_INVALID_PARAMETER.into());
+    }
+    if !file.how.has(Opens::TO_READ) {
+        return Err(NtStatus::STATUS_ACCESS_DENIED.into());
+    }
+    let mut room = Room {
+        to,
+        len: index_of(len),
+        used: 0,
+        last: None,
+    };
+    let mut next = file.next.with(&mut cx.at, |next, _| match low_half(again) {
+        0 => next.0,
+        _ => 0,
+    });
+    let mut is_full = false;
+    // In `C:\` too there is a count of two for them, so that a place means the same everywhere.
+    if file.is_the_drive {
+        next = next.max(DOTS)
+    }
+    while next < DOTS && !is_full {
+        let mine = file.attr;
+        let dots = iter::repeat_n(u16::from(b'.'), index(next.saturating_add(1)));
+        match room.adds(&mut cx.at, (&cx.me, &cx.space), dots, &mine) {
+            Ok(()) => next = next.saturating_add(1),
+            Err(why) => is_full = is_over(cx, why)?,
+        }
+    }
+    while !is_full {
+        match some_names(cx, me.stops(), &file, &mut room, &mut next)? {
+            ControlFlow::Continue(()) => break,
+            ControlFlow::Break(why) => is_full = is_over(cx, why)?,
+        }
+    }
+    file.next.with(&mut cx.at, |place, _| place.0 = next);
+    if room.used == 0 {
+        return Err(if is_full {
+            NtStatus::STATUS_BUFFER_OVERFLOW.into()
+        } else {
+            NtStatus::STATUS_NO_MORE_FILES.into()
+        });
+    }
+    cx.regs().gives([room.used as u64, 0]);
+    Ok(())
+}
+/// `.` and `..`.
+const DOTS: u64 = 2;
+/// Whether nothing more fits.
+fn is_over<S: Sys>(cx: &mut Cx<'_, S>, why: Pause) -> Result<bool, Early> {
+    match why {
+        Pause::Full => Ok(true),
+        Pause::Turn => cx.breathe().map(|()| false).map_err(|_| Early::Dying),
+        Pause::Memory(why) => Err(not_copied(cx, why)),
+        Pause::File(why) => Err(no_file(why)),
+    }
+}
+/// Bare: how many entries of the list have come.
+#[inline(never)]
+fn some_names<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    mine: &Stops<S>,
+    file: &File<S>,
+    room: &mut Room,
+    next: &mut u64,
+) -> Result<ControlFlow<Pause>, Early>
+where
+    <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
+{
+    let mut looked = 0u32;
+    asks(cx, mine, |cx, until| {
+        let (me, space) = (&cx.me, &*cx.space);
+        let after = Mark(next.saturating_sub(DOTS));
+        file.node.list(&mut cx.at, me, after, until, |at, one| {
+            let its = file.node.lookup(at, me, one.name, until);
+            let attr = its.and_then(|its| its.ok_or(FileEnd::Damaged)?.attr(at, me, until));
+            let attr = match attr {
+                Ok(attr) => attr,
+                Err(why) => return ControlFlow::Break(Pause::File(why)),
+            };
+            let name = str::from_utf8(one.name.bytes()).unwrap_or("?");
+            if let Err(why) = room.adds(at, (me, space), name.encode_utf16(), &attr) {
+                return ControlFlow::Break(why);
+            }
+            *next = one.mark.0.saturating_add(DOTS);
+            looked = looked.saturating_add(1);
+            if looked == IN_ONE_STRETCH {
+                return ControlFlow::Break(Pause::Turn);
+            }
+            ControlFlow::Continue(())
+        })
+    })
+}
+
+/// The path of the current folder. The kernel only keeps it, so that all threads of a program see the same one. `kernel32` makes whole paths of it.
+///
+/// Bare: a path below the drive in UTF-16, and how many units it has.
+#[derive(Clone, Copy)]
+pub(crate) struct CurrentFolder {
+    path: [u8; CurrentFolder::BYTES],
+    len: usize,
+}
+impl CurrentFolder {
+    const BYTES: usize = 2 * CurrentFolder::LONGEST;
+    /// `MAX_PATH`, and `C:\` comes before it.
+    const LONGEST: usize = 257;
+    /// A program begins in the drive's own folder.
+    pub(crate) const FIRST: CurrentFolder = CurrentFolder {
+        path: [0; CurrentFolder::BYTES],
+        len: 0,
+    };
+}
+impl Law for CurrentFolder {
+    /// Nobody waits for it.
+    fn settle<L: Level>(&mut self, _: &mut At<'_, L>) {}
+}
+/// The program goes to another folder. `kernel32` has looked whether it's there, and it can't go away.
+pub(crate) fn keep_folder<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    call: &Call,
+) -> Result<(), Early> {
+    let [from, units, ..] = call.first;
+    let len = index_of(units);
+    if len > CurrentFolder::LONGEST {
+        return Err(NtStatus::STATUS_OBJECT_NAME_INVALID.into());
+    }
+    let nowhere = NtStatus::STATUS_ACCESS_VIOLATION;
+    let from = range(from, len.saturating_mul(2)).ok_or(nowhere)?;
+    let mut from = Transfer::new(&cx.space, from);
+    let mut new = CurrentFolder::FIRST;
+    new.len = len;
+    let some = new
+        .path
+        .get_mut(..len.saturating_mul(2))
+        .unwrap_or_default();
+    let got = from.get(&mut cx.at, &cx.me, &Racy::of(some));
+    got.map_err(|why| not_copied(cx, why))?;
+    me.process.folder.with(&mut cx.at, |its, _| *its = new);
+    Ok(())
+}
+/// Bare: it gives back how many units there are.
+pub(crate) fn tell_folder<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    call: &Call,
+) -> Result<(), Early>
+where
+    <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
+{
+    let [to, ..] = call.first;
+    let its = me.process.folder.with(&mut cx.at, |its, _| *its);
+    let len = its.len.saturating_mul(2);
+    let to = range(to, len).ok_or(NtStatus::STATUS_ACCESS_VIOLATION)?;
+    let mut to = Transfer::new(&cx.space, to);
+    let path = its.path.get(..len).unwrap_or_default();
+    let done = to.put_bytes(&mut cx.at, &cx.me, path);
+    done.map_err(|why| not_copied(cx, why))?;
+    cx.regs().gives([its.len as u64, 0]);
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests;
