@@ -153,6 +153,22 @@ unsafe fn environment() -> *const u16 {
     (*proc_params).ours.environment.as_u64() as *const u16
 }
 
+/// All of a text up to its null.
+///
+/// # Safety
+/// It has to be there for as long as the slice is used, and to have a null.
+unsafe fn text<'a>(at: *const u16) -> &'a [u16] {
+    let mut len = 0;
+    while *at.add(len) != 0 {
+        len += 1;
+    }
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a program's text is an address, and ends with a null"
+    )]
+    core::slice::from_raw_parts(at, len)
+}
+
 /// Retrieves the contents of the specified variable from the environment block of the calling process.
 ///
 /// Citations:
@@ -186,25 +202,15 @@ pub unsafe extern "system" fn GetEnvironmentVariableW(
         return 0;
     }
 
-    // Determine length of lp_name
-    let mut name_len = 0;
-    while *lp_name.add(name_len) != 0 {
-        name_len += 1;
-    }
-    if name_len == 0 {
+    let name = text(lp_name);
+    if name.is_empty() {
         return 0;
     }
-    let name_slice = core::slice::from_raw_parts(lp_name, name_len);
 
     // Scan double-null terminated environment block
     let mut curr = env_ptr;
     while *curr != 0 {
-        let mut entry_len = 0;
-        while *curr.add(entry_len) != 0 {
-            entry_len += 1;
-        }
-
-        let entry = core::slice::from_raw_parts(curr, entry_len);
+        let entry = text(curr);
         if let Some(eq_pos) = entry
             .iter()
             .enumerate()
@@ -213,10 +219,14 @@ pub unsafe extern "system" fn GetEnvironmentVariableW(
             let var_name = &entry[..eq_pos];
             let var_val = &entry[eq_pos + 1..];
 
-            if carrick_nt_abi::wire::eq_ignore_ascii_case_utf16(var_name, name_slice) {
+            if carrick_nt_abi::wire::eq_ignore_ascii_case_utf16(var_name, name) {
                 let val_len = var_val.len() as u32;
                 if n_size > val_len {
                     if !lp_buffer.is_null() {
+                        #[expect(
+                            clippy::disallowed_methods,
+                            reason = "a program's buffer is an address and a length"
+                        )]
                         core::ptr::copy_nonoverlapping(var_val.as_ptr(), lp_buffer, var_val.len());
                         *lp_buffer.add(var_val.len()) = 0;
                     }
@@ -227,7 +237,7 @@ pub unsafe extern "system" fn GetEnvironmentVariableW(
             }
         }
 
-        curr = curr.add(entry_len + 1);
+        curr = curr.add(entry.len() + 1);
     }
 
     0
