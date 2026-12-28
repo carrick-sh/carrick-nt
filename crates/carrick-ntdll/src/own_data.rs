@@ -4,10 +4,10 @@
 //! Citations:
 //! - Microsoft Learn: PE Format, "The .tls Section"
 use crate::{
-    carrick_ends_now, carrick_sleep,
+    asks, carrick_ends_now,
     threads::{block, our_parameters},
 };
-use carrick_nt_abi::{GuestVa, ThreadData};
+use carrick_nt_abi::{GuestVa, NtServiceId, ThreadData};
 use carrick_nt_user::{words_behind, Ending, Ends, Reason};
 use core::arch::asm;
 
@@ -69,19 +69,21 @@ pub(crate) fn thread_ends() {
         }
     }
 }
-/// The program ends with this code when this returns. The other threads still run: `docs/windows.md` says so.
+/// The program wants to end with this code. If its file has functions that hear of it, all other threads go first. Then there is nobody who could
+/// do the same meanwhile, and nobody for whom one of the functions could wait for good.
+///
+/// Bare: what the program means by a code, only it knows.
 pub(crate) fn process_ends(code: u32) {
     // SAFETY: each thread has a block with its number.
     unsafe {
         let Some(its) = its().filter(|its| !its.functions.is_null()) else {
             return;
         };
+        // Our kernel never refuses it. If this thread is the one that goes, it doesn't come back.
+        asks(NtServiceId::EndsOthers, [0; 4]);
         match ENDING.begins((*block()).number, code) {
             Ends::Calls => calls(its, Reason::ProcessEnds),
             Ends::AtOnce => {}
-            Ends::Never => loop {
-                carrick_sleep(u32::MAX);
-            },
         }
     }
 }

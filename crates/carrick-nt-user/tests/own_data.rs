@@ -35,20 +35,16 @@ fn one_thread_ends_the_program() {
     assert_eq!(ending.instead(8), None, "nobody ends the program yet");
     assert_eq!(ending.begins(8, 5), Ends::Calls);
     assert_eq!(
-        ending.begins(12, 6),
-        Ends::Never,
-        "another thread is doing it"
-    );
-    assert_eq!(
         ending.begins(8, 7),
         Ends::AtOnce,
         "a function of its own says it"
     );
-    assert_eq!(ending.begins(12, 6), Ends::Never);
-    assert_eq!(ending.instead(12), None, "it only waits for the end");
+    assert_eq!(ending.instead(12), None, "it doesn't end the program");
     assert_eq!(
         ending.instead(8),
         Some(5),
-        "it leaves, and the others wait for good"
+        "it leaves, and nobody ends the program"
     );
+    // One of the functions has made another thread, and that one ends the program too. On Windows it can't make one (`last_words-makes.json`).
+    assert_eq!(ending.begins(12, 6), Ends::AtOnce);
 }

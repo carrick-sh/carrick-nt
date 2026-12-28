@@ -47,6 +47,9 @@ pub fn room(len: u64) -> Option<u64> {
 )]
 type Shared64 = core::sync::atomic::AtomicU64;
 /// Which thread ends the program, and with which code. The functions of the file hear of that once.
+///
+/// All other threads have gone when a thread comes here. So nobody else does the same meanwhile, but one of those functions can end the program
+/// again, or make a thread that does.
 pub struct Ending {
     thread: Shared64,
     code: Shared64,
@@ -56,10 +59,8 @@ pub struct Ending {
 pub enum Ends {
     /// It calls the file's functions, and then the program ends.
     Calls,
-    /// One of those functions has said it. The program ends now.
+    /// They have heard already. The program ends now.
     AtOnce,
-    /// Another thread is calling them. This one has nothing to do any more, and is gone with the program.
-    Never,
 }
 impl Ending {
     /// Nobody does.
@@ -77,13 +78,11 @@ impl Ending {
                 self.code.store(code.into(), Release);
                 Ends::Calls
             }
-            Err(first) if first == thread => Ends::AtOnce,
-            Err(_) if wrong!(TwoEndTheProgram) => Ends::Calls,
-            Err(_) => Ends::Never,
+            Err(_) => Ends::AtOnce,
         }
     }
-    /// This thread wants to end itself alone. If it is the one that ends the program, others may be waiting for that already, and it must not
-    /// leave: the program ends with this code.
+    /// This thread wants to end itself alone. If it is the one that ends the program, nobody else would do that, and it must not leave:
+    /// the program ends with this code.
     ///
     /// Bare: as above.
     pub fn instead(&self, thread: u64) -> Option<u32> {

@@ -236,6 +236,12 @@ carrick_wire::mistakes! {
     APathHasNoEnd => ["carrick-nt a_path_has_a_longest_length" says "a path without an end"];
     /// A program that wants a file gets a folder.
     AFolderOpensAsAFile => ["carrick-nt a_path_goes_down_by_its_names" says "a folder, and nobody wants one"];
+    /// The program ends, and its file hears of that while all other threads still run.
+    TheOthersGoOn => ["carrick-nt a_thread_in_a_wait_ends_with_the_others" says "it's still there"];
+    /// Two threads end the program at once. The second one has to go, and still says with which code.
+    TheSecondOneEndsItToo => ["carrick-nt the_first_one_to_end_the_program_does_it" says "the second one's code"];
+    /// All other threads have gone, and the process stays closed for new ones. The file makes one all the same.
+    NobodyComesAfterThem => ["carrick-nt a_function_may_make_a_thread_at_the_end" says "LEAVE: "];
     /// A thread that is stopped in the middle of a read ends with it.
     AStoppedReadIsOver => ["carrick-nt a_stopped_read_goes_on_where_it_was" says "a byte has gone to the wrong thread, or to none"];
 }

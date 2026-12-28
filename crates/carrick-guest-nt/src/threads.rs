@@ -327,6 +327,12 @@ pub mod late {
     /// Bare: if both words are this, there's no memory left just before the thread would come.
     pub const NO_MEMORY: u64 = 0x6e6f_5f6d_656d_6f72;
 
+    /// Bare: if the third word of `EndsOthers` is this, the caller stays where it is until another one ends it, and only then wants to be alone.
+    pub const SECOND: u64 = 0x7365_636f_6e64_5f31;
+
+    /// Bare: the same, but then it ends the process with the code in its first word.
+    pub const ENDS: u64 = 0x656e_6473_5f69_7421;
+
     /// It writes something to the address in the first word, so whoever ends the process can wait until the maker is here. Gives back the
     /// handle that is free.
     pub(super) fn stays<S: Sys>(
@@ -340,13 +346,37 @@ pub mod late {
         if asks != MAKER {
             return None;
         }
+        until_it_is_ended(cx, me, here);
+        free(cx, me)
+    }
+    fn until_it_is_ended<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, here: u64)
+    where
+        <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
+    {
         let here = must(door::range(here, size_of::<u64>()), "a place for the word");
         let mut to = Transfer::new(&cx.space, here);
         let written = sent(1u64, |from| to.put(&mut cx.at, &cx.me, from));
-        check(written.is_ok(), "nobody can hear that the maker is here");
+        check(written.is_ok(), "nobody can hear that this thread is here");
         let ended = waits::waits(cx, me.stops(), &[], waits::Limit::Never);
-        check(ended.is_err(), "the maker goes on, and nobody has ended it");
-        free(cx, me)
+        check(
+            ended.is_err(),
+            "the thread goes on, and nobody has ended it",
+        )
+    }
+    /// Another thread wants to be alone meanwhile, and waits for this one. So the order is always the same.
+    pub(super) fn is_second<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call)
+    where
+        <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
+    {
+        let [code, here, asks, _] = call.first;
+        if ![SECOND, ENDS].contains(&asks) {
+            return;
+        }
+        until_it_is_ended(cx, me, here);
+        if asks == ENDS {
+            let (how, code) = (How::Exited, low_half(code));
+            cx.end_process(End { how, code })
+        }
     }
     fn free<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>) -> Option<Slot> {
         me.process
@@ -395,6 +425,54 @@ where
     let how = How::Exited;
     cx.end_thread(End { how, code });
     Early::Dying
+}
+/// `ExitProcess`, before the program's file hears of it. All other threads have gone when this comes back, and whoever waits for one of them hears
+/// that. It says nothing of a code: the thread that comes back ends the process with its own.
+///
+/// **Who waits for whom.** The caller waits until the others have left the process, and nothing else. The core has told each of them that it has
+/// to go. That ends every wait of theirs, also the one of a suspended thread, and of one that waits for the caller itself. So none of them needs
+/// anything from the caller, and there is no circle.
+/// - One case never ends by itself: another thread has suspended the caller. That thread is ended here, the caller stands still on its way back to
+///   its program, and nobody is left who could let it go on. Only an end from outside helps then.
+/// - If two want this at once, the first one stays, and the second is one of the others. It hears that here, and never comes back to its program.
+/// - If somebody ends the process meanwhile, the caller has to go too, and that end counts.
+/// - The process is open again afterwards, because the file may still make a thread. If that one wants to be alone, the first caller is one of the
+///   others now. It may wait for the new thread, and the same goes for that wait.
+pub(crate) fn end_others<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    #[cfg_attr(
+        not(carrick_planted),
+        expect(unused_variables, reason = "only a mistake needs it")
+    )]
+    me: &NtThread<S>,
+    call: &Call,
+) -> Result<(), Early>
+where
+    <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
+{
+    if wrong!(TheOthersGoOn) {
+        return Ok(());
+    }
+    #[cfg(carrick_planted)]
+    late::is_second(cx, me, call);
+    let alone = match cx.narrow() {
+        Ok(alone) => alone,
+        Err(_) => {
+            if wrong!(TheSecondOneEndsItToo) {
+                let code = low_half(call.first[0]);
+                let how = How::Exited;
+                cx.end_process(End { how, code })
+            }
+            return Err(Early::Dying);
+        }
+    };
+    if wrong!(NobodyComesAfterThem) {
+        #[expect(clippy::mem_forget, reason = "that's the mistake")]
+        core::mem::forget(alone)
+    } else {
+        cx.reopen(alone)
+    }
+    Ok(())
 }
 /// `GetExitCodeThread`, and the thread's number.
 pub(crate) fn tell<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) -> Result<(), Early>
