@@ -1,4 +1,5 @@
-//! A program that lies ready becomes a launch: the list of its parts is the payload, and their bytes are the one file of an image.
+//! A program that lies ready can be launched as often as somebody likes: the list of its parts is the payload, and their bytes are the one file of
+//! an image, which all of its launches share.
 //!
 //! The payload has a limit, whatever is in it. An image has none that a program could reach.
 use crate::BadProgram;
@@ -18,6 +19,7 @@ use std::{
     io::{self, BufWriter, Seek, SeekFrom, Write},
     os::unix::fs::OpenOptionsExt,
     process,
+    sync::Arc,
 };
 
 /// A part of a program, and its own bytes.
@@ -34,17 +36,17 @@ pub struct Laid<'a> {
     /// Bare: the program's own.
     pub bytes: &'a [u8],
 }
-/// Both halves of a launch.
+/// A program as somebody has laid it out: both halves of its launches.
 ///
 /// Bare: a list of parts that [`Image`] knows, and the bytes of all parts.
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) struct Ready {
+pub(crate) struct Halves {
     pub list: Vec<u8>,
     pub bytes: Vec<u8>,
 }
-impl Ready {
+impl Halves {
     /// [`BadProgram::Place`] if two of them have the same page, or if one is where no program can be.
-    pub(crate) fn of(start: Start, parts: &[Laid<'_>]) -> Result<Ready, BadProgram> {
+    pub(crate) fn of(start: Start, parts: &[Laid<'_>]) -> Result<Halves, BadProgram> {
         let mut bytes = Vec::new();
         let mut list = Vec::new();
         for part in parts {
@@ -66,22 +68,58 @@ impl Ready {
         }
         let mut into = vec![0; Image::len(&list).ok_or(BadProgram::Place)?];
         Image::write(start, &list, &mut into).ok_or(BadProgram::Place)?;
-        Ok(Ready { list: into, bytes })
+        Ok(Halves { list: into, bytes })
     }
-    /// Nobody hears what it says, unless you say so.
-    pub(crate) fn launch(self) -> Result<LaunchSpec, BadProgram> {
+    pub(crate) fn ready(self) -> Result<Ready, BadProgram> {
         let image = packed(&self.bytes).map_err(|why| BadProgram::NoRoom(why.kind()))?;
-        Ok(LaunchSpec {
-            image: Some(image.into()),
-            ..LaunchSpec::new(NT, self.list)
+        Ok(Ready {
+            list: self.list,
+            image: image.into(),
         })
     }
 }
-/// A program without a file, whose parts somebody has laid out already. They come in rising order.
+/// A program that lies ready, with its command line and its environment. **Make it once, and launch it as often as you like.**
 ///
-/// It's for programs of a few instructions. Whoever has a program's file wants [`Program`](crate::Program).
-pub fn launch(start: Start, parts: &[Laid<'_>]) -> Result<LaunchSpec, BadProgram> {
-    Ready::of(start, parts)?.launch()
+/// Its bytes are in a file without a name, which takes room where `TMPDIR` says. A machine that has run it keeps that file mapped until it stops,
+/// once for all launches, and has room for 16 GiB of such files. The file is gone with this, the last launch from here and the last machine that has
+/// run one.
+#[derive(Clone, Debug)]
+pub struct Ready {
+    list: Vec<u8>,
+    image: Arc<File>,
+}
+impl Ready {
+    /// A program without a file, whose parts somebody has laid out already. They come in rising order.
+    ///
+    /// It's for programs of a few instructions. Whoever has a program's file wants [`Program`](crate::Program).
+    pub fn of(start: Start, parts: &[Laid<'_>]) -> Result<Ready, BadProgram> {
+        Halves::of(start, parts)?.ready()
+    }
+    /// One more launch. Nobody hears what it says, unless you say so.
+    pub fn launch(&self) -> LaunchSpec {
+        #[cfg_attr(
+            not(carrick_planted),
+            expect(unused_mut, reason = "only a mistake has another one")
+        )]
+        let mut image = self.image.clone();
+        #[cfg(carrick_planted)]
+        if wrong!(EachLaunchHasItsOwnImage) {
+            image = another(&image).into()
+        }
+        LaunchSpec {
+            image: Some(image),
+            ..LaunchSpec::new(NT, self.list.clone())
+        }
+    }
+}
+/// The same bytes in a file of their own.
+#[cfg(carrick_planted)]
+fn another(image: &File) -> File {
+    let mut from = image;
+    let mut to = nameless().expect("room for one more");
+    from.rewind().expect("a file");
+    io::copy(&mut from, &mut to).expect("room for one more");
+    to
 }
 
 /// An image with nothing but this file. The core knows the format, and so does the kernel's side: neither knows what a program for Windows is.

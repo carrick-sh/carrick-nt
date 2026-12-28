@@ -15,7 +15,7 @@
 //! };
 //! let running = machine.run(LaunchSpec {
 //!     stdout: Stdio::Captured { most: 4096 },
-//!     ..hello.try_into()?
+//!     ..hello.ready()?.launch()
 //! })?;
 //! println!("{:?}", running.wait_with_output()?);
 //! # Ok(())
@@ -34,5 +34,5 @@ mod layout;
 pub mod mistakes;
 
 pub use carrick_guest_nt::NT;
-pub use launch::{Laid, launch};
+pub use launch::{Laid, Ready};
 pub use layout::{BadProgram, Program};

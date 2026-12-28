@@ -18,7 +18,7 @@ use carrick_ladder::{
     programs::{Case, Form, ON_ONE, TargetArch, does_without, slice_2, unfinished},
     run::{digest, launch_case_once},
 };
-use carrick_nt::Program;
+use carrick_nt::{Program, Ready};
 use carrick_wire::Count;
 use common::*;
 use ours::*;
@@ -47,7 +47,7 @@ fn says(why: impl Debug) -> String {
 /// One after the other, until the Linux program is over. Each prints its line and ends with 0.
 fn start_and_end(
     machine: &Machine,
-    hello: &Program,
+    hello: &Ready,
     first: impl FnOnce(),
     over: &AtomicBool,
 ) -> Result<u32, String> {
@@ -55,7 +55,7 @@ fn start_and_end(
     while rounds == 0 || !over.load(Relaxed) {
         let hello = LaunchSpec {
             stdout: ALL,
-            ..hello.clone().try_into().map_err(says)?
+            ..hello.launch()
         };
         let output = machine.run(hello).map_err(says)?;
         let output = output.wait_with_output().map_err(says)?;
@@ -98,7 +98,7 @@ fn memory_for(case: &Case) -> u64 {
 }
 /// In a machine of its own, so one that breaks it takes nobody else along. The answer is how many Windows programs have started and
 /// ended meanwhile.
-fn does(case: &Case, hello: &Program) -> Result<u32, String> {
+fn does(case: &Case, hello: &Ready) -> Result<u32, String> {
     // Some need a machine with one CPU. In others a program computes for ever, and there are no time slices.
     let cpus = if ON_ONE.contains(&case.name) { 1 } else { 2 };
     let machine = machine_with(cpus, memory_for(case));
@@ -145,7 +145,9 @@ fn does(case: &Case, hello: &Program) -> Result<u32, String> {
 }
 fn every_program(form: Form) {
     carrick_bare::alone(IN_ALL, move || {
-        let hello = Program::new(HELLO_CONSOLE.read());
+        let hello = Program::new(HELLO_CONSOLE.read())
+            .ready()
+            .expect("it can start");
         let lacks: Vec<_> = unfinished(HOST, form).collect();
         let (mut wrong, mut ran, mut rounds) = (Vec::new(), 0, 0);
         for &case in slice_2(HOST).filter(|case| !lacks.contains(&case.name)) {

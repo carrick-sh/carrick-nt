@@ -1,6 +1,5 @@
 //! Lays a program out in memory: its own file, our libraries, a stack, and the three blocks that they look for.
-use crate::launch::{Laid, Ready};
-use carrick::LaunchSpec;
+use crate::launch::{Halves, Laid, Ready};
 use carrick_arch::{PAGE, Pages, Rights, UserVa, VaRange};
 use carrick_nt_abi::{GuestVa, LoadedImage, NtHandle, Rva, ThreadSlots};
 use carrick_nt_payload::{Region, Start};
@@ -71,6 +70,10 @@ impl Program {
             command_line: String::new(),
             environment: Vec::new(),
         }
+    }
+    /// Lays it out, once for all of its launches. Another command line or environment makes another program.
+    pub fn ready(&self) -> Result<Ready, BadProgram> {
+        laid_out(self)?.ready()
     }
 }
 /// Why a program can't start.
@@ -143,15 +146,6 @@ impl fmt::Display for BadProgram {
 }
 impl Error for BadProgram {}
 
-impl TryFrom<Program> for LaunchSpec {
-    type Error = BadProgram;
-    /// Nobody hears what it says, unless you say so. Its bytes are in a file without a name, which takes room where `TMPDIR` says. It's gone
-    /// with the last launch that has it and the last machine that has run it.
-    fn try_from(program: Program) -> Result<LaunchSpec, BadProgram> {
-        ready(&program)?.launch()
-    }
-}
-
 /// A part of the program, as it lies in memory.
 struct Piece {
     at: u64,
@@ -173,7 +167,7 @@ fn pages_for(len: usize) -> Pages {
     Pages(len.div_ceil(PAGE))
 }
 
-fn ready(program: &Program) -> Result<Ready, BadProgram> {
+fn laid_out(program: &Program) -> Result<Halves, BadProgram> {
     let Program {
         file,
         path,
@@ -315,7 +309,7 @@ fn loaded(file: &[u8], plan: &MappingPlan<'_>) -> Result<LoadedImage, BadProgram
         _gap: 0,
     })
 }
-fn write(start: Start, mut all: Vec<Piece>) -> Result<Ready, BadProgram> {
+fn write(start: Start, mut all: Vec<Piece>) -> Result<Halves, BadProgram> {
     all.sort_by_key(|piece| piece.at);
     let parts = all.iter().map(|piece| {
         // What is behind it is zero anyway.
@@ -338,7 +332,7 @@ fn write(start: Start, mut all: Vec<Piece>) -> Result<Ready, BadProgram> {
         })
     });
     let parts: Option<Vec<_>> = parts.collect();
-    Ready::of(start, &parts.ok_or(BadProgram::Place)?)
+    Halves::of(start, &parts.ok_or(BadProgram::Place)?)
 }
 
 /// What a file can find by its name when it's laid out.

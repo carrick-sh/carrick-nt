@@ -4,14 +4,16 @@ mod common;
 #[macro_use]
 mod ours;
 use carrick::{Error, LaunchSpec, Machine, StartError};
+use carrick_conformance_nt::programs::HELLO_CONSOLE;
 use carrick_ladder::run::{image_of, runs};
+use carrick_nt::Program;
 use carrick_wire::{
     bytes_of,
     image::{PackedHead, PackedNode},
 };
 use common::*;
 use ours::*;
-use std::{os::unix::fs::FileExt, sync::Arc};
+use std::{collections::BTreeSet, os::unix::fs::FileExt, sync::Arc};
 
 const OUTPUT: u64 = 8;
 /// A launch may have 1 MiB (`carrick_wire::MOST_BYTES`).
@@ -44,6 +46,50 @@ fn a_program_longer_than_a_launch() {
             assert_eq!(output.stdout.bytes, b"the program's en", "its last bytes");
             assert_eq!(output.end, DONE);
         }
+        nothing_is_left(machine);
+    })
+}
+/// The files of ours that machines of this process have. They have no name any more, and the host still knows what it was.
+fn mapped() -> usize {
+    let maps = std::fs::read_to_string("/proc/self/maps").expect("what is mapped");
+    let ours = maps.lines().filter(|line| {
+        let is_gone = line.ends_with("(deleted)");
+        is_gone && line.contains("/carrick-nt-")
+    });
+    // Its number on the host is the fifth word.
+    let files: BTreeSet<_> = ours.map(|line| line.split_whitespace().nth(4)).collect();
+    files.len()
+}
+/// A machine keeps every file until it stops, and has room for only so many.
+#[test]
+fn all_launches_of_a_program_share_its_file() {
+    alone(|| {
+        let machine = machine(2);
+        let hello = |command_line: &str| {
+            let command_line = command_line.into();
+            let hello = Program {
+                command_line,
+                ..Program::new(HELLO_CONSOLE.read())
+            };
+            hello.ready().expect("it can start")
+        };
+        let first = hello("hello_console.exe");
+        for _ in 0..20 {
+            let both = [(); 2].map(|()| {
+                let what = LaunchSpec {
+                    stdout: ALL,
+                    ..first.launch()
+                };
+                machine.run(what).expect("it starts")
+            });
+            for one in both {
+                let output = one.wait_with_output().expect("it ends");
+                assert_eq!(output.stdout.bytes, b"Hello, Carrick NT!\r\n");
+            }
+        }
+        assert_eq!(mapped(), 1, "each launch has a file of its own");
+        run(&machine, hello("hello_console.exe again").launch());
+        assert_eq!(mapped(), 2, "another command line makes another program");
         nothing_is_left(machine);
     })
 }
