@@ -147,6 +147,44 @@ fn a_thread_comes_and_goes() {
         nothing_is_left(machine);
     })
 }
+/// `small_answers.exe` has waited for a handle with each of these bits, and closed one with both.
+#[test]
+fn the_lowest_bits_of_a_handle_say_nothing() {
+    alone(|| {
+        let (what, all) = beside(&[], waits_for_a_word(), || {
+            vec![
+                make([BLOCKS + 8, 0]),
+                write_a_word(BLOCKS + 8),
+                wait(FIRST, FOR_EVER),
+                wait(FIRST + 1, 0),
+                wait(FIRST + 2, 0),
+                wait(FIRST + 3, 0),
+                close(FIRST + 3),
+                wait(FIRST, 0),
+                // Null has these two bits as well.
+                wait(3, 0),
+            ]
+        });
+        let machine = machine(2);
+        let found = found(&all, run(&machine, what));
+        expect(
+            &found,
+            &[
+                (OK, "it doesn't come"),
+                (OK, "a word"),
+                (OK, "it has ended"),
+                (OK, "a wait with the lowest bit"),
+                (OK, "a wait with the second bit"),
+                (OK, "a wait with both"),
+                (OK, "closing it with both"),
+                (NtStatus::STATUS_INVALID_HANDLE, "a closed handle"),
+                (NtStatus::STATUS_INVALID_HANDLE, "null with both"),
+            ],
+        );
+        assert_eq!(found.end, DONE);
+        nothing_is_left(machine);
+    })
+}
 
 // It makes the vector state and the way of computing something that no thread begins with.
 code!(

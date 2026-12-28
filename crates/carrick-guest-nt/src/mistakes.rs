@@ -26,6 +26,8 @@ carrick_wire::mistakes! {
     UpperHalvesAreForgotten => ["carrick-nt it_goes_on_with_what_a_handler_chose" says "the upper half"];
     /// A handle has been closed, and it's still good.
     AClosedHandleStays => ["carrick-nt a_thread_comes_and_goes" says "a closed handle"];
+    /// A program has put a mark into the lowest bits of a handle, and nobody finds what it stands for.
+    TheLowestBitsCount => ["carrick-nt the_lowest_bits_of_a_handle_say_nothing" says "a wait with the lowest bit"];
     /// `CONTEXT` has two places for `mxcsr`, and a handler has changed the one that counts.
     TheOtherMxcsrCounts => ["carrick-nt it_goes_on_with_what_a_handler_chose" says "the other mxcsr"];
     /// A handler sets flags that no program gets from Windows.
