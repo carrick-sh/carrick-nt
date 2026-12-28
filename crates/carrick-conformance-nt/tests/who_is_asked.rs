@@ -6,13 +6,14 @@
 //! one above it, those of the dispatcher too.
 use carrick_conformance_nt::{programs::root, receipt::OracleReceipt};
 use carrick_nt_user::{
-    dispatch, land, Another, Asked, CodeVa, End, Exception, Functions, Handlers, Image, Landing,
-    Left, List, Module, Program, Register, Registers, Rva, Says, StackRange, StackVa, Turn, Vector,
+    dispatch, land, Another, Asked, CodeVa, Exception, Functions, Image, Landing, Left, List,
+    Module, Program, Register, Registers, Rva, Says, StackRange, StackVa, Turn, Vector,
     VectorRegister, Verdict,
 };
 use carrick_wire::bytes_of;
 use std::{
     collections::BTreeMap,
+    ops::Bound,
     panic::{catch_unwind, resume_unwind, AssertUnwindSafe},
     sync::LazyLock,
 };
@@ -172,7 +173,8 @@ struct Scene {
     /// Whom the dispatcher was asking, by its own frame.
     searching: BTreeMap<StackVa, StackVa>,
     leaving: BTreeMap<StackVa, Registers>,
-    lists: [Handlers; 2],
+    /// The first ones, and those who hear that it goes on. The turns are their keys.
+    lists: [BTreeMap<Turn, CodeVa>; 2],
     said: Vec<String>,
     /// The same as numbers, as `exceptions.exe` notes them.
     noted: Vec<u32>,
@@ -191,7 +193,7 @@ impl Scene {
             outer_says: None,
             searching: BTreeMap::new(),
             leaving: BTreeMap::new(),
-            lists: [Handlers::new(), Handlers::new()],
+            lists: [BTreeMap::new(), BTreeMap::new()],
             said: vec![],
             noted: vec![],
         };
@@ -331,10 +333,13 @@ impl Program for Scene {
     }
     fn next(&mut self, list: List, after: Option<Turn>) -> Option<(Turn, CodeVa)> {
         let [first, later] = &self.lists;
-        match list {
-            List::First => first.next(after),
-            List::Continue => later.next(after),
-        }
+        let its = match list {
+            List::First => first,
+            List::Continue => later,
+        };
+        let from = after.map_or(Bound::Unbounded, Bound::Excluded);
+        let next = its.range((from, Bound::Unbounded)).next();
+        next.map(|(turn, handler)| (*turn, *handler))
     }
     fn ask(&mut self, CodeVa(number): CodeVa) -> i32 {
         self.noted.push(number as u32);
@@ -481,13 +486,8 @@ fn everybody_is_asked_in_the_order_of_windows() {
         let mut scene = Scene::new(Plan::Listens);
         scene.outer_says = Some(frame_says);
         let [first, later] = &mut scene.lists;
-        for added in [
-            first.add(CodeVa(1), End::Front),
-            first.add(CodeVa(2), End::Back),
-            later.add(CodeVa(5), End::Front),
-        ] {
-            added.expect("room for it");
-        }
+        first.extend([(Turn::of(1), CodeVa(1)), (Turn::of(2), CodeVa(2))]);
+        later.insert(Turn::of(1), CodeVa(5));
         assert_eq!(scene.fails(FIRST, RAISED), Verdict::GoesOn);
         // The program says so when it goes on.
         scene.noted.push(6);
@@ -513,8 +513,8 @@ fn an_exception_inside_a_listed_handler_is_a_new_one() {
         let mut scene = Scene::new(plan);
         scene.outer_says = Some(FRAME_ASKS_ON);
         let [first, later] = &mut scene.lists;
-        first.add(CodeVa(1), End::Front).expect("room for it");
-        later.add(CodeVa(5), End::Front).expect("room for it");
+        first.insert(Turn::of(1), CodeVa(1));
+        later.insert(Turn::of(1), CodeVa(5));
         scene.calls(Inner);
         assert_eq!(scene.fails(FIRST, RAISED), Verdict::GoesOn);
         let expected = [&all[..before], &second, after, &[5]].concat();
