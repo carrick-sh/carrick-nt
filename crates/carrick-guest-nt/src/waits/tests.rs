@@ -29,16 +29,16 @@ impl Shared for Looks {
         let at = &mut cx.at;
         let (thread, _) = self.0.new_thread(at, Starts::AtOnce)?;
         let [first, second] = [7, 8].map(NtStatus::from_raw);
-        assert_eq!(thread.code(at), None, "it runs");
+        assert_eq!(thread.code(at), Code::Runs, "it runs");
         thread.will_end(at, first);
-        assert_eq!(thread.code(at), None, "it's still there");
+        assert_eq!(thread.code(at), Code::Runs, "it's still there");
         assert!(
             thread.signal().try_now(at, &()).is_none(),
             "it's still there"
         );
         thread.will_end(at, second);
         thread.has_ended(at);
-        assert_eq!(thread.code(at), Some(first), "its first word is right");
+        assert_eq!(thread.code(at), Code::Its(first), "its first word is right");
         assert!(thread.signal().try_now(at, &()).is_some(), "it has ended");
         DONE.fetch_add(1, SeqCst);
         Ok(())
@@ -76,8 +76,8 @@ const ENDS_LATER: u8 = 4;
 /// The code of the thread.
 const CODE: NtStatus = NtStatus::from_raw(7);
 /// How each wait has ended, and the code of the thread then.
-static HEARD: Mutex<Vec<(Came, Option<NtStatus>)>> = Mutex::new(Vec::new());
-fn heard() -> Vec<(Came, Option<NtStatus>)> {
+static HEARD: Mutex<Vec<(Came, Code)>> = Mutex::new(Vec::new());
+fn heard() -> Vec<(Came, Code)> {
     core::mem::take(&mut *HEARD.lock().unwrap())
 }
 impl Shared for OneThread {
@@ -150,7 +150,7 @@ fn a_wait_outlives_its_handle() {
         all.start(&[CLOSES]);
         assert_eq!(heard(), [], "the wait ends with the handle");
         all.start(&[ENDS]);
-        assert_eq!(heard(), [(Came::Object(0), Some(CODE))]);
+        assert_eq!(heard(), [(Came::Object(0), Code::Its(CODE))]);
         all.stop()
     })
 }
@@ -160,7 +160,7 @@ fn a_wait_outlives_its_handle() {
 fn an_end_and_a_time_may_meet() {
     alone("waits::tests::an_end_and_a_time_may_meet", || {
         let time = Ticks(FakeCpu::HZ / 100);
-        let ended = (Came::Object(0), Some(CODE));
+        let ended = (Came::Object(0), Code::Its(CODE));
         let mut all = Processes::of::<OneThread>(1);
         all.stop_the_clock();
         let waits = |all: &mut Processes| {
@@ -177,7 +177,7 @@ fn an_end_and_a_time_may_meet() {
         all.start(&[CLOSES]);
 
         // The CPU looks at its clock before it does anything new.
-        let late = (Came::TimeOver, None);
+        let late = (Came::TimeOver, Code::Runs);
         waits(&mut all);
         all.time_passes(time);
         all.start(&[ENDS]);
@@ -202,7 +202,7 @@ fn an_end_and_a_time_may_meet() {
         all.start(&[WAITS, 10]);
         all.time_passes(time);
         all.alarms();
-        let late = (Came::TimeOver, Some(CODE));
+        let late = (Came::TimeOver, Code::Its(CODE));
         assert_eq!(heard(), [late], "the time has won already");
         all.start(&[WAITS, 10]);
         assert_eq!(heard(), [ended], "the end after it is there");

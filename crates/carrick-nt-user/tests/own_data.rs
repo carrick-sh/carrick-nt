@@ -1,5 +1,5 @@
-//! The data that each thread has of its own, and who hears of a thread's end.
-use carrick_nt_user::{Ending, Ends, room, words_behind};
+//! The data that each thread has of its own.
+use carrick_nt_user::{room, words_behind};
 
 #[test]
 fn a_threads_data_fits_above_its_stack() {
@@ -28,23 +28,4 @@ fn a_threads_data_fits_above_its_stack() {
     }
     assert_eq!(room(u64::MAX), None);
     assert_eq!(room(u64::MAX - 40), None);
-}
-#[test]
-fn one_thread_ends_the_program() {
-    let ending = Ending::new();
-    assert_eq!(ending.instead(8), None, "nobody ends the program yet");
-    assert_eq!(ending.begins(8, 5), Ends::Calls);
-    assert_eq!(
-        ending.begins(8, 7),
-        Ends::AtOnce,
-        "a function of its own says it"
-    );
-    assert_eq!(ending.instead(12), None, "it doesn't end the program");
-    assert_eq!(
-        ending.instead(8),
-        Some(5),
-        "it leaves, and nobody ends the program"
-    );
-    // One of the functions has made another thread, and that one ends the program too. On Windows it can't make one (`last_words-makes.json`).
-    assert_eq!(ending.begins(12, 6), Ends::AtOnce);
 }

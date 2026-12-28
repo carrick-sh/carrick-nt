@@ -104,9 +104,9 @@ impl Win32Error {
             | NtStatus::STATUS_NOT_COMMITTED
             | NtStatus::STATUS_FREE_VM_NOT_AT_BASE
             | NtStatus::STATUS_MEMORY_NOT_ALLOCATED => Self::INVALID_ADDRESS,
-            NtStatus::STATUS_ACCESS_DENIED | NtStatus::STATUS_THREAD_IS_TERMINATING => {
-                Self::ACCESS_DENIED
-            }
+            NtStatus::STATUS_ACCESS_DENIED
+            | NtStatus::STATUS_THREAD_IS_TERMINATING
+            | NtStatus::STATUS_PROCESS_IS_TERMINATING => Self::ACCESS_DENIED,
             NtStatus::STATUS_SUSPEND_COUNT_EXCEEDED => Self::SIGNAL_REFUSED,
             NtStatus::STATUS_ACCESS_VIOLATION | NtStatus::STATUS_DATATYPE_MISALIGNMENT => {
                 Self::NOACCESS
