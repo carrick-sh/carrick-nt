@@ -294,6 +294,7 @@ dependencies = [
  "carrick-mem",
  "carrick-nt-abi",
  "carrick-nt-payload",
+ "carrick-nt-user",
  "carrick-sync",
  "carrick-wire",
 ]

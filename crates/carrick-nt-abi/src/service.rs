@@ -105,6 +105,20 @@ pub enum NtServiceId {
     NtReadFile = 39,
     /// What a program can hear of an open file (`NtQueryInformationFile`).
     TellsFile = 40,
+    /// Our own: opens a file for reading (`CreateFileW`). Its path below the drive, in how many units, and [`Opens`](crate::Opens). It gives back a
+    /// handle.
+    OpensFile = 41,
+    /// Our own: where the next read of a file begins (`SetFilePointerEx`). A handle, how far, and from where. It gives back the new place.
+    MovesInFile = 42,
+    /// Our own: a handle, and where its [`FileFacts`](crate::FileFacts) go.
+    TellsFacts = 43,
+    /// Our own: the next names of a folder, each as a [`FolderEntry`](crate::FolderEntry). A handle, where they go, how many bytes there are, and
+    /// whether it begins again. It gives back how many bytes have come.
+    ListsFolder = 44,
+    /// Our own: the program's current folder has this path from now on. Where it is, and how many units it has. The kernel only keeps it.
+    KeepsFolder = 45,
+    /// Our own: that path, for whoever has room for the longest one. It gives back how many units it has.
+    TellsFolder = 46,
 }
 
 impl NtServiceId {
@@ -152,6 +166,12 @@ impl NtServiceId {
             38 => Some(Self::GivesRandom),
             39 => Some(Self::NtReadFile),
             40 => Some(Self::TellsFile),
+            41 => Some(Self::OpensFile),
+            42 => Some(Self::MovesInFile),
+            43 => Some(Self::TellsFacts),
+            44 => Some(Self::ListsFolder),
+            45 => Some(Self::KeepsFolder),
+            46 => Some(Self::TellsFolder),
             _ => None,
         }
     }
@@ -206,6 +226,12 @@ impl fmt::Debug for NtServiceId {
             Self::GivesRandom => write!(f, "GivesRandom (38)"),
             Self::NtReadFile => write!(f, "NtReadFile (39)"),
             Self::TellsFile => write!(f, "TellsFile (40)"),
+            Self::OpensFile => write!(f, "OpensFile (41)"),
+            Self::MovesInFile => write!(f, "MovesInFile (42)"),
+            Self::TellsFacts => write!(f, "TellsFacts (43)"),
+            Self::ListsFolder => write!(f, "ListsFolder (44)"),
+            Self::KeepsFolder => write!(f, "KeepsFolder (45)"),
+            Self::TellsFolder => write!(f, "TellsFolder (46)"),
         }
     }
 }
@@ -253,6 +279,12 @@ impl fmt::Display for NtServiceId {
             Self::GivesRandom => write!(f, "GivesRandom"),
             Self::NtReadFile => write!(f, "NtReadFile"),
             Self::TellsFile => write!(f, "TellsFile"),
+            Self::OpensFile => write!(f, "OpensFile"),
+            Self::MovesInFile => write!(f, "MovesInFile"),
+            Self::TellsFacts => write!(f, "TellsFacts"),
+            Self::ListsFolder => write!(f, "ListsFolder"),
+            Self::KeepsFolder => write!(f, "KeepsFolder"),
+            Self::TellsFolder => write!(f, "TellsFolder"),
         }
     }
 }

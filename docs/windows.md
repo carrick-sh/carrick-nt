@@ -71,7 +71,7 @@ A program's file can say that each thread has some data of its own, and name fun
 - **A function that waits for another thread's end while the program ends may wait for good.** On Windows that thread has gone already. Here it goes on, and if it calls `ExitProcess` itself, it waits for the function.
 - **A program that catches an exception around its own `ExitProcess` and goes on doesn't end.** Such a function has the exception, and the program lands behind the call. From then on the end belongs to a thread that has forgotten it, and every other one that calls `ExitProcess` waits for good. Nobody has asked Windows about it.
 - **A thread that is suspended in the middle of `ExitProcess` holds up all others that call it.** Whoever has suspended it and then calls `ExitProcess` waits for good. On Windows the first thread to end the program has ended the others.
-- **If such a function calls `ExitThread` while the program ends, the program ends at once,** with the code of `ExitProcess`. Nobody has asked Windows which code counts there.
+- **If such a function calls `ExitThread` while the program ends, the program ends at once,** with the code of `ExitProcess`. That code counts on Windows too (`what_follows-leaves.json`, `what_follows-stays.json`). But there the function often still hears that its own thread ends, and here it never does.
 - **A stack and the data above it have 128 MiB together at most.** So a program that asks for a stack of just that length starts without such data, and is refused with it.
 - **The data lies above the thread's stack.** The stack is as long as the program wants it, and `GetCurrentThreadStackLimits` doesn't count the data. `VirtualQuery` shows both as one region.
 - **The bytes behind the data's first ones are always 0**, as many as the file asks for (`SizeOfZeroFill`). On Windows no program may rely on that: a new thread found zeros there in 15 runs and not in 5 of 20.
@@ -80,19 +80,38 @@ A program's file can say that each thread has some data of its own, and name fun
 Every process has one, and `HeapCreate` isn't written.
 - **A block that is given back only helps the next one of the same class.** There are 48 classes, four for each power of two up to 128 KiB. A program that fills one length, gives all of it back and goes on with another can need twice as much. A longer block has memory of its own, and that is gone at once.
 - **`VirtualQuery` shows one region of 64 GiB,** in which all shorter blocks lie. A page of it needs memory from the first time that somebody touches it, and keeps that until the program ends.
-- **A block that the program doesn't have ends the program with `0xc0000374`,** and none of its handlers is asked. Windows says the same for one that is given back twice (`what_follows-twice.json`). We notice a block that is given back twice, an address in the middle of one, and a length that the program has written over. One wrong head in 65,536 looks right. If a block longer than 128 KiB is given back twice, that is an ordinary access violation.
+- **A block that the program doesn't have ends the program with `0xc0000374`,** and none of its handlers is asked. Windows says the same for one that is given back twice (`what_follows-twice.json`). We notice a block that is given back twice, an address in the middle of one, and a length that the program has written over. One wrong head in 65,536 looks right. If a block longer than 128 KiB is given back twice, that is an ordinary access violation. Nobody has asked Windows about such a long one.
 - **A thread that stands still in the middle of a call for exactly 2^32 changes** of its class's list takes a wrong next block. The next one who gets that block notices it if somebody has it, and ends the program.
 - **`HEAP_GENERATE_EXCEPTIONS` and every other flag that we don't know** say that nobody has written it. `HEAP_NO_SERIALIZE` changes nothing: no call ever waits for another one.
 - **An address that isn't our heap's says error 6** in every call. Nobody has asked Windows about that.
+
+## Files
+Whoever starts a program can give it files (`Program::with_files`). They lie on the drive `C:`, and every program begins in `C:\`. `file_opens.json`, `file_rules.json` and `what_follows.json` have what Windows says.
+- **Nobody can write.** A program that wants to write to a file, or to make, delete or rename one, hears error 5. So `os.WriteFile` and `t.TempDir` of Go fail, and say why. The core has no files yet that can change.
+- **Every file has the mark "only for reading",** `0x1`, and not `0x20`, which says that nobody has saved it elsewhere yet. A program can't take the mark away.
+- **A program that shares a file with nobody has it for itself on Windows,** and the next one that opens it hears error 32. Here that says nothing: all files stay as they are, so nobody can stand in anybody's way.
+- **A folder's names come in the order of their bytes:** `B` before `a`. Windows puts them in the order of their large letters. Microsoft's page promises no order.
+- **`nul` can't be opened,** and says error 2. Nobody has written an empty device yet.
+- **There are no other drives, no network, no second streams of a file and no links.** `C:\` has the mark of a folder and no others, and the length 0.
+- **No name is longer than 255 bytes in UTF-8.** Windows counts 255 units of UTF-16.
+- **All times of a file are the 1st of January 1970,** so that the same files always make the same image.
+- **A read with an `OVERLAPPED` is always done when it comes back,** also if the program has said that it needn't wait. Windows may do either.
+- **If a read's buffer goes away while the bytes come,** because another thread frees it, the program hears error 998. The bytes count as read all the same, and the next read begins behind them. A buffer that is wrong from the beginning takes nothing.
+- **A path may have 32,767 letters behind `C:\`.** `CreateFileW` says error 123 for a longer one, which only a path with `\\?\` can be. Nobody has asked Windows about it.
+- **A name that isn't there, with a backslash behind it** (`nobody\`), says error 3. Nobody has asked Windows about it.
+- **In a pattern only `*.*` is special.** `foo.*` doesn't find `foo`, and `*.` finds only a name with a point at its end, so none. Nobody has asked Windows about these two.
+- **A file called `nul` can be given along,** and a program reaches it only as `\\?\C:\nul`.
+- **At most 256 folders can be inside each other.** Whoever gives files along hears that before the program starts.
+- **If two threads ask for the same list of a folder with one handle at the same moment,** both can get the same names.
+- **Another folder makes another program for the machine.** So each counts for the 16 GiB that all programs of a machine have together.
 
 ## Small things that a program asks
 - **`null` has no console.** `GetConsoleMode` says yes for it on Windows, and gives a mode (`small_answers.json`). That may be the console of whoever started the program. Here it's no handle.
 - **Nothing is a console here.** An output that somebody reads is a pipe for a program, and one that nobody reads is a device. `WriteConsoleW` always says no. A program then writes the same line with `WriteFile`, as Go and Rust do.
 - **The words for an error are our own.** `FormatMessageW` has a sentence for each error that our libraries give, and none of Microsoft's. It ends as on Windows, with a full stop and a new line. An error that we never give has no words, and a program shows its number then.
 - **`FormatMessageW` knows only errors of the system.** For a text of the program's or a library's, for memory of its own, and for lines of a certain length it says that nobody has written it.
-- **There is one folder, `C:\`.** Every program begins there and stays there. For any other folder a program hears that it isn't there. We have no files yet.
 - **A read of the input takes only what is there.** If somebody suspends a thread that waits for input, and bytes come, another thread can read them. On Windows the waiting read may have them already.
-- **`ReadFile` and `NtQueryInformationFile` know only inputs and outputs that wait.** An `OVERLAPPED` says that nobody has written it. Of a file's properties there is only how it waits (`FileModeInformation`).
+- **For an input that waits, an `OVERLAPPED` says that nobody has written it.** A file can be read with one. Of the properties that `NtQueryInformationFile` knows there is only how it waits (`FileModeInformation`).
 - **Nobody can press Ctrl+C.** A program can add 64 handlers for it, and none is ever called.
 - **A copy of a handle allows all that the first one does.** `DuplicateHandle` without `DUPLICATE_SAME_ACCESS` says that nobody has written it, and so does a copy of a process's handle.
 - **A program's threads can run on every CPU of the machine.** Nobody can change that yet, so `GetProcessAffinityMask` gives the same set twice.
@@ -143,7 +162,8 @@ We chose these, and real Windows may do something else.
 - If two things are wrong in one call of `NtQueryInformationFile`, it names the number of the property first, then the room for it, then the places, then the handle.
 - `FormatMessageW` says the same for every language but English as for German, where Windows has no words either (`pipes_and_words.json`).
 - `FormatMessageW` with too little room writes as much as fits, with a zero behind it. The recording shows only that the first letter is there.
-- `SetCurrentDirectoryW` works for `C:\`, where the program is anyway.
+- `ReadFile` for a file with a place in an `OVERLAPPED` sets its event also if it's at the end.
+- `nul` behind the path of any folder is the empty device. Windows was asked about `C:\nul`.
 - `LoadLibraryExW` refuses anything but null for its second argument, which Microsoft's page calls reserved.
 - `CreateEventW` leaves the last error as it was if it works.
 - The lowest two bits of a handle say nothing in every call that takes one. Windows was asked about a wait for an event and about closing one (`small_answers.json`).

@@ -208,8 +208,8 @@ fn a_program_whose_file_is_damaged() {
         let (beside, reader) = waits_for_a_reader(&machine);
         let bad = prints_its_end(LONG);
         let image = bad.image.as_ref().expect("its bytes");
-        // Behind the head come the root and then the file. A record says how long the file is, and right behind that where its bytes are.
-        let file = size_of::<PackedHead>() + size_of::<PackedNode>();
+        // Behind the head come the root, the drive and then the file. A record says how long the file is, and right behind that where its bytes are.
+        let file = size_of::<PackedHead>() + 2 * size_of::<PackedNode>();
         let mut there = [0; 8];
         image
             .read_exact_at(&mut there, file as u64 + 16)

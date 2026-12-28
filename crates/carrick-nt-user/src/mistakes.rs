@@ -88,8 +88,12 @@ carrick_wire::mistakes! {
     AFolderEndsAnywhere => ["carrick-nt-user a_path_names_a_file_in_a_folder" says "another folder"];
     /// A program that has set no flags for reports finds 0, as if it had.
     NoFlagsAreFlags => ["carrick-nt-user reports_begin_without_flags" says "nobody has set any"];
-    /// A program goes to a folder with a name that no folder can have, and only hears that it isn't there.
-    AnyNameIsAName => ["carrick-nt-user only_one_folder_is_there" says "no folder can be called"];
+    /// A program asks for a file with a name that none can have, and only hears that it isn't there.
+    AnyNameIsAName => ["carrick-nt-user a_path_has_a_place_or_an_error" says "no file can be called"];
+    /// `..` doesn't take back the name before it.
+    TwoPointsAreSkipped => ["carrick-nt-user a_whole_path_has_no_points" says "the whole path of"];
+    /// A program asks for `hello.txt.`, and it's another file than `hello.txt`.
+    APointAtTheEndStays => ["carrick-nt-user a_whole_path_has_no_points" says "the whole path of"];
     /// An error that a program has in an `HRESULT` has no words.
     AResultHasNoWords => ["carrick-nt-user an_error_has_words_of_ours" says "as an HRESULT"];
     /// A thread's own data has an odd length, and what lies behind it is written over its end.
@@ -112,4 +116,12 @@ carrick_wire::mistakes! {
     AListIsAlwaysRight => ["carrick-nt-user heap::tests::a_list_with_a_block_of_somebody" says "somebody has it already"];
     /// A block begins in the region, and ends behind it.
     ARegionHasNoEnd => ["carrick-nt-user heap::model::the_last_block_of_the_region" says "there is room for one"];
+    /// A program asks for `readme.txt`, and doesn't find `README.TXT`.
+    TheSizeOfALetterCounts => ["carrick-nt-user windows_says_which_names_are_the_same" says "are one name"];
+    /// Two letters have the same large one, and are taken for the same.
+    AnyLargeLetterWillDo => ["carrick-nt-user windows_says_which_names_are_the_same" says "are two names"];
+    /// A pattern that goes on behind the name's end fits it.
+    APatternMayGoOn => ["carrick-nt-user a_pattern_fits_or_not" says "doesn't fit"];
+    /// Whoever wants to write to a file gets a handle, and hears only later that it can't.
+    AWriterMayOpen => ["carrick-nt-user what_a_program_wants_of_a_file" says "nobody can write"];
 }

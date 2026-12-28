@@ -16,12 +16,16 @@ impl Win32Error {
     pub const INVALID_FUNCTION: Self = Self(1);
     /// ERROR_FILE_NOT_FOUND (2).
     pub const FILE_NOT_FOUND: Self = Self(2);
+    /// ERROR_PATH_NOT_FOUND (3): a folder on the way isn't there.
+    pub const PATH_NOT_FOUND: Self = Self(3);
     /// ERROR_ACCESS_DENIED (5).
     pub const ACCESS_DENIED: Self = Self(5);
     /// ERROR_INVALID_HANDLE (6).
     pub const INVALID_HANDLE: Self = Self(6);
     /// ERROR_NOT_ENOUGH_MEMORY (8).
     pub const NOT_ENOUGH_MEMORY: Self = Self(8);
+    /// ERROR_NO_MORE_FILES (18): a list of a folder is at its end.
+    pub const NO_MORE_FILES: Self = Self(18);
     /// ERROR_BAD_LENGTH (24): a program has no room for all of an answer.
     pub const BAD_LENGTH: Self = Self(24);
     /// ERROR_GEN_FAILURE (31): something else, which has no error of its own here yet.
@@ -30,6 +34,10 @@ impl Win32Error {
     pub const HANDLE_EOF: Self = Self(38);
     /// ERROR_NOT_SUPPORTED (50).
     pub const NOT_SUPPORTED: Self = Self(50);
+    /// ERROR_BAD_NETPATH (53): there is no such machine.
+    pub const BAD_NETPATH: Self = Self(53);
+    /// ERROR_FILE_EXISTS (80).
+    pub const FILE_EXISTS: Self = Self(80);
     /// ERROR_INVALID_PARAMETER (87).
     pub const INVALID_PARAMETER: Self = Self(87);
     /// ERROR_BROKEN_PIPE (109): nobody writes into the pipe any more, and all of it has been read.
@@ -48,16 +56,26 @@ impl Win32Error {
     pub const PROC_NOT_FOUND: Self = Self(127);
     /// ERROR_INVALID_ORDINAL (182): a function by a number that none has.
     pub const INVALID_ORDINAL: Self = Self(182);
+    /// ERROR_NEGATIVE_SEEK (131): nobody can read from before a file's beginning.
+    pub const NEGATIVE_SEEK: Self = Self(131);
+    /// ERROR_ALREADY_EXISTS (183).
+    pub const ALREADY_EXISTS: Self = Self(183);
+    /// ERROR_MORE_DATA (234): there is more than there is room for.
+    pub const MORE_DATA: Self = Self(234);
     /// WAIT_TIMEOUT (258).
     pub const WAIT_TIMEOUT: Self = Self(258);
     /// ERROR_MR_MID_NOT_FOUND (317): there are no words for an error with this number.
     pub const MR_MID_NOT_FOUND: Self = Self(317);
+    /// ERROR_DIRECTORY (267): a file isn't a folder.
+    pub const DIRECTORY: Self = Self(267);
     /// ERROR_INVALID_ADDRESS (487): the program has nothing there that the call could work with.
     pub const INVALID_ADDRESS: Self = Self(487);
     /// ERROR_ABANDONED_WAIT_0 (735).
     pub const ABANDONED_WAIT_0: Self = Self(735);
     /// ERROR_NOACCESS (998): the kernel may not read or write there.
     pub const NOACCESS: Self = Self(998);
+    /// ERROR_FILE_CORRUPT (1392).
+    pub const FILE_CORRUPT: Self = Self(1392);
     /// ERROR_NO_SYSTEM_RESOURCES (1450).
     pub const NO_SYSTEM_RESOURCES: Self = Self(1450);
     /// ERROR_MUI_FILE_NOT_FOUND (15100): there are no words in this language.
@@ -98,7 +116,17 @@ impl Win32Error {
             NtStatus::STATUS_GUARD_PAGE_VIOLATION => Self::GUARD_PAGE,
             NtStatus::STATUS_PIPE_BROKEN => Self::BROKEN_PIPE,
             NtStatus::STATUS_END_OF_FILE => Self::HANDLE_EOF,
-            NtStatus::STATUS_NOT_IMPLEMENTED => Self::INVALID_FUNCTION,
+            NtStatus::STATUS_NOT_IMPLEMENTED | NtStatus::STATUS_INVALID_DEVICE_REQUEST => {
+                Self::INVALID_FUNCTION
+            }
+            NtStatus::STATUS_OBJECT_NAME_NOT_FOUND => Self::FILE_NOT_FOUND,
+            NtStatus::STATUS_OBJECT_PATH_NOT_FOUND => Self::PATH_NOT_FOUND,
+            NtStatus::STATUS_OBJECT_NAME_INVALID => Self::INVALID_NAME,
+            NtStatus::STATUS_FILE_IS_A_DIRECTORY => Self::ACCESS_DENIED,
+            NtStatus::STATUS_NOT_A_DIRECTORY => Self::DIRECTORY,
+            NtStatus::STATUS_NO_MORE_FILES => Self::NO_MORE_FILES,
+            NtStatus::STATUS_BUFFER_OVERFLOW => Self::MORE_DATA,
+            NtStatus::STATUS_FILE_CORRUPT_ERROR => Self::FILE_CORRUPT,
             _ if status.is_success() => return None,
             _ => Self::GEN_FAILURE,
         })
