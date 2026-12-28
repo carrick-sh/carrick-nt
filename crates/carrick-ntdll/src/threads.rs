@@ -1,11 +1,12 @@
 //! Where each thread begins, and how it ends.
 //!
 //! The kernel makes a thread's memory and tells it all in registers. Here the thread fills its own block, before anything of the program's runs.
-use crate::asks;
+use crate::{asks, own_data};
 use carrick_nt_abi::{
     GuestVa, NtHandle, NtServiceId, NtStatus, OurParameters, OverlappedEntry, Peb,
-    RtlUserProcessParameters, Teb, VersionInformation,
+    RtlUserProcessParameters, Teb, ThreadData, VersionInformation,
 };
+use carrick_nt_user::Reason;
 use core::{
     arch::{asm, naked_asm},
     mem::offset_of,
@@ -54,21 +55,27 @@ unsafe extern "system" fn carrick_process_start(
     unsafe {
         (*block()).number = number;
         PROCESS.store((*block()).process_environment_block.as_u64(), Relaxed);
+        own_data::begins(Reason::ProcessBegins);
         carrick_exit_thread(entry())
     }
 }
 
 /// Every later thread begins here: what the program wants to run, its argument, the thread's number, its block, and in `r10` the lowest address
-/// of its stack. The stack ends where the block begins.
+/// of its stack. The stack ends where the block begins, or below the thread's own data if the program's file asks for that.
 #[unsafe(naked)]
 unsafe extern "system" fn begins(_runs: u64, _argument: u64, _number: u64, _block: u64) -> ! {
     naked_asm!(
         "mov [r9 + {itself}], r9",
-        "mov [r9 + {base}], r9",
         "mov [r9 + {limit}], r10",
         "mov [r9 + {number}], r8",
         "mov rax, [rip + {process}]",
         "mov [r9 + {its_process}], rax",
+        "mov rax, [rax + {parameters}]",
+        "mov rax, [rax + {takes}]",
+        "sub rsp, rax",
+        "mov r11, r9",
+        "sub r11, rax",
+        "mov [r9 + {base}], r11",
         // It returns to nobody, as the stack says.
         "jmp {runs}",
         itself = const offset_of!(Teb, itself),
@@ -77,6 +84,10 @@ unsafe extern "system" fn begins(_runs: u64, _argument: u64, _number: u64, _bloc
         number = const offset_of!(Teb, number),
         its_process = const offset_of!(Teb, process_environment_block),
         process = sym PROCESS,
+        parameters = const offset_of!(Peb, process_parameters),
+        takes = const offset_of!(RtlUserProcessParameters, ours)
+            + offset_of!(OurParameters, thread_data)
+            + offset_of!(ThreadData, takes),
         runs = sym runs,
     )
 }
@@ -85,8 +96,11 @@ unsafe extern "system" fn runs(
     its: unsafe extern "system" fn(GuestVa) -> u32,
     argument: GuestVa,
 ) -> ! {
-    // SAFETY: the program has said that this is its function.
-    let code = unsafe { its(argument) };
+    // SAFETY: the program has said that this is its function, and nothing of it has run on this thread.
+    let code = unsafe {
+        own_data::begins(Reason::ThreadBegins);
+        its(argument)
+    };
     carrick_exit_thread(code)
 }
 
@@ -98,7 +112,7 @@ struct NewThread {
 }
 /// `CreateThread`: what it runs, an argument, how long its stack is, where the handle and the number go, and whether it comes suspended.
 ///
-/// The stack is a multiple of 64 KiB.
+/// The stack is a multiple of 64 KiB. What the thread needs for its own data comes on top.
 #[no_mangle]
 unsafe extern "system" fn carrick_make_thread(
     runs: GuestVa,
@@ -108,6 +122,9 @@ unsafe extern "system" fn carrick_make_thread(
     waits: u32,
 ) -> NtStatus {
     let begins = begins as *const () as u64;
+    // SAFETY: nobody changes it.
+    let takes = unsafe { (*our_parameters()).thread_data.takes };
+    let stack = stack.saturating_add(takes);
     let words = [begins, runs.as_u64(), argument.as_u64(), stack];
     let service = if waits == 0 {
         NtServiceId::MakesThread
@@ -122,7 +139,7 @@ unsafe extern "system" fn carrick_make_thread(
     }
     status
 }
-/// `ExitThread`.
+/// `ExitThread`. The functions that the program's file names hear of it first.
 ///
 /// **If it was the last thread, the process ends with 0,** whatever the thread's code is. Real Windows does the same (`thread_rules-alone.json`,
 /// `thread_rules-last.json`, `returns.json`), though its pages say that the process has the code of its last thread. There it takes up to two and a
@@ -132,6 +149,7 @@ unsafe extern "system" fn carrick_make_thread(
 /// Bare: a code. Only the program knows what it means.
 #[no_mangle]
 extern "system" fn carrick_exit_thread(code: u32) -> ! {
+    own_data::thread_ends();
     // SAFETY: the thread ends, and nothing of its stack is needed.
     unsafe {
         asm!(

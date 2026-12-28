@@ -8,8 +8,12 @@ carrick_wire::mistakes! {
     DataMayRun => ["carrick-nt layout::tests::only_code_may_run" says "may run, and has no code"];
     /// Nobody hears that a library doesn't have what the program wants.
     AMissingImportPasses => ["carrick-nt layout::tests::a_missing_import_is_named" says "it has been laid out"];
-    /// Thread-local data in a program file is ignored without a word.
-    TlsIsIgnored => ["carrick-nt layout::tests::thread_local_data_is_refused" says "thread-local data was ignored"];
+    /// A file says that its threads' data begins somewhere where it has nothing.
+    ItsDataMayLieAnywhere => ["carrick-nt layout::tests::thread_data_has_to_be_in_the_file" says "its data is somewhere else"];
+    /// The program looks for its threads' data under a number that its file has there by chance.
+    TheFileSaysItsNumber => ["carrick-nt layout::tests::a_threads_own_data_lies_above_its_stack" says "another number"];
+    /// The room for a thread's own data comes off its stack.
+    TheStackPaysForTheData => ["carrick-nt layout::tests::a_threads_own_data_lies_above_its_stack" says "the stack pays for the data"];
     /// Delay-loaded imports in a program file are ignored without a word.
     DelayImportsAreIgnored => ["carrick-nt layout::tests::delay_imports_are_refused" says "delay imports were ignored"];
     /// A program's own path has a zero in it, or there is none, and it starts all the same.

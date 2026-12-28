@@ -183,10 +183,30 @@ pub struct OurParameters {
     ///
     /// Bare: a count of bytes.
     pub stack_len: u64,
+    pub thread_data: ThreadData,
 }
 impl OurParameters {
     /// Bare: a count.
     pub const IMAGES: usize = 4;
+}
+/// Ours: the data that each thread has of its own because the program's file says so (its `.tls` section). All zeros if it doesn't.
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub struct ThreadData {
+    /// What each thread's data begins with, in the program itself.
+    pub first: GuestVa,
+    /// So much of it is copied from there. The rest is zeros.
+    ///
+    /// Bare: a count of bytes.
+    pub copied: u64,
+    /// Bare: a count of bytes, with the zeros.
+    pub len: u64,
+    /// So much room is for it above each stack. It's 0 only if the file says nothing.
+    ///
+    /// Bare: a count of bytes.
+    pub takes: u64,
+    /// The functions that hear of a thread's beginning and end: a list with a zero behind it, in the program itself. Null if there is none.
+    pub functions: GuestVa,
 }
 /// Ours: where a program or a library lies, its list of functions with unwind data, and what it offers to others. A length of 0 says that there is
 /// none.
@@ -260,7 +280,11 @@ pub struct Teb {
     pub reserved1: [GuestVa; 2],
     /// Ours, in one of the pointers that the page calls reserved: the number that `GetCurrentThreadId` says.
     pub number: u64,
-    pub reserved2: [GuestVa; 2],
+    pub reserved2: GuestVa,
+    /// Where the thread's own data is, for each file that has some: a list, and the program has the first place in it. The page calls this
+    /// reserved too. Programs built with LLVM read it here by themselves (`llvm/lib/Target/X86/X86ISelLowering.cpp`, Apache-2.0 with
+    /// LLVM exceptions).
+    pub thread_local: GuestVa,
     pub process_environment_block: GuestVa,
     /// What `GetLastError` says. The page calls this reserved too. Programs built by Go read it here by themselves, without a call
     /// (its runtime for Windows on x86-64, which has a BSD licence).
@@ -376,6 +400,7 @@ const _: () = {
     assert!(offset_of!(Teb, stack_base) == 8);
     assert!(offset_of!(Teb, stack_limit) == 2 * 8);
     assert!(offset_of!(Teb, itself) == 6 * 8);
+    assert!(offset_of!(Teb, thread_local) == 11 * 8);
     assert!(offset_of!(Teb, process_environment_block) == 12 * 8);
     assert!(offset_of!(Teb, last_error) == 13 * 8);
 };

@@ -64,6 +64,11 @@ A program sees something else here than on real Windows, and it's meant to be so
 - **Only a path into `C:\Windows\system32` names a library.** A path into any other folder says that there is no such library. `kernel32.dll` isn't in that folder in our recordings (`more_answers.json`), so its path isn't known here either.
 - **`GetModuleFileNameW` knows only the program's own path**, which whoever starts it chooses. For a library it says that nobody has written it.
 
+## A thread's own data (`.tls`)
+A program's file can say that each thread has some data of its own, and name functions that hear of a thread's beginning and end.
+- **The other threads still run when these functions hear that the program ends.** `ExitProcess` on Windows ends them first, says Microsoft's page. Our kernel has no call for that yet. If a second thread calls `ExitProcess` meanwhile, it waits until the program has ended, and the first one's code counts.
+- **The data lies above the thread's stack.** The stack is as long as the program wants it, and `GetCurrentThreadStackLimits` doesn't count the data. `VirtualQuery` shows both as one region.
+
 ## Small things that a program asks
 - **`null` has no console.** `GetConsoleMode` says yes for it on Windows, and gives a mode (`small_answers.json`). That may be the console of whoever started the program. Here it's no handle.
 - **Nothing is a console here.** An output that somebody reads is a pipe for a program, and one that nobody reads is a device. `WriteConsoleW` always says no. A program then writes the same line with `WriteFile`, as Go and Rust do.
@@ -126,6 +131,9 @@ We chose these, and real Windows may do something else.
 - A frame that answers 3 each time is asked again each time, until the search has taken all of its steps. Then the program ends with the exception's own code. The same holds for a frame that the program leaves. Windows was asked about frames that answer 3 once (`handler_rules-answers-3.json`, `handler_edges-left-3.json`).
 - `GetThreadContext` gives back only those of the flags in `ContextFlags` that we know: the five parts, and that it's for this CPU.
 - `SetThreadContext` refuses a record at an address that can't be divided by 16. Windows was asked only about `GetThreadContext` (`thread_stops.json`).
+- A thread's own data begins with whatever its first bytes are in the program at that moment, also if the program has changed them.
+- Two threads can be in the functions that hear of a thread's beginning or end at the same time.
+- If a program's last thread ends, those functions hear that the thread ends, and not that the program does. If nobody takes an exception, they hear nothing.
 - The name of a library or of a function has to end in the section where it begins. If it goes on in the next one, we refuse the file.
 - A handler can't change where the program lands, nor with which registers. The program has to say so when it takes the exception.
 - If nobody takes an exception, each frame hears that the program leaves it, and then the program ends. Windows does so if the filter says "ask the next one" (`handler_edges-nowhere.json`). We do the same if it says anything else but "go on", and without a filter. If a frame then answers what no page describes, the others hear nothing.
