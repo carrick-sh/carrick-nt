@@ -84,6 +84,18 @@ fn small(letter: u16) -> u16 {
     }
 }
 
+/// What a path has behind this folder, if it begins with it. Small and large letters are the same.
+///
+/// Bare: what a program has written, in UTF-16, and a folder without its last `\`.
+pub fn in_folder<'w>(path: &'w [u16], folder: &[u8]) -> Option<&'w [u16]> {
+    let (begins, rest) = path.split_at_checked(folder.len())?;
+    let folder = folder.iter().map(|byte| small(u16::from(*byte)));
+    let is_there = begins.iter().copied().map(small).eq(folder);
+    let (first, name) = rest.split_first()?;
+    let is_whole = *first == u16::from(b'\\') || wrong!(AFolderEndsAnywhere);
+    (is_there && is_whole).then_some(name)
+}
+
 /// How many letters a text has, if a program has room for it and for a zero. If not, how much room it needs (`GetSystemDirectoryW`).
 ///
 /// Bare: counts of letters.

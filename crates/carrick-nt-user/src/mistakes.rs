@@ -84,4 +84,10 @@ carrick_wire::mistakes! {
     ATableHasNoEnd => ["carrick-nt-user a_function_has_its_exact_name" says "there is no such number"];
     /// A text has as many letters as there is room for, and its zero is written behind that.
     TheZeroNeedsNoRoom => ["carrick-nt-user a_text_needs_room_for_its_zero" says "with its zero"];
+    /// A path that only begins like the folder is a path into it.
+    AFolderEndsAnywhere => ["carrick-nt-user a_path_names_a_file_in_a_folder" says "another folder"];
+    /// A program that has set no flags for reports finds 0, as if it had.
+    NoFlagsAreFlags => ["carrick-nt-user reports_begin_without_flags" says "nobody has set any"];
+    /// The CPU can compute with longer registers, and a program uses them although nobody keeps them for it.
+    NobodyKeepsThem => ["carrick-nt-user a_register_counts_if_somebody_keeps_it" says "the kernel doesn't keep it"];
 }

@@ -28,7 +28,7 @@ pub use error::Win32Error;
 pub use handle::NtHandle;
 pub use handlers::{End, List, Turn};
 pub use image::{Bytes, Image, NoText, Part, Rva};
-pub use machine::{HandleKind, SystemInfo};
+pub use machine::{HandleKind, SystemInfo, VersionInformation};
 pub use memory::{MemoryInformation, PageKind, Protection};
 pub use pointer::{ByteCount, GuestPtr, GuestVa, UserLength};
 pub use port::OverlappedEntry;

@@ -25,8 +25,8 @@ pub use dispatch::{
 };
 pub use exact::be_exact;
 pub use land::{Landing, Left, land, leave_all};
-pub use library::{Library, fits};
-pub use process::{ControlHandlers, ErrorMode};
+pub use library::{Library, fits, in_folder};
+pub use process::{ControlHandlers, CpuSays, ErrorMode, Reports, can};
 pub use registers::{Register, Registers, Vector, VectorRegister, only_what_counts};
 pub use slots::{Change, Slots};
 pub use unwind::{BadUnwind, CodeVa, Frame, Function, Functions, Handles, Module, StackVa};

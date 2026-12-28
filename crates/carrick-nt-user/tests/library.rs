@@ -1,6 +1,6 @@
 //! Libraries and functions by their names. `library_names.exe` compares the same with real Windows.
 use carrick_nt_abi::exports::ExportDirectory;
-use carrick_nt_user::{Image, Library, Rva, fits};
+use carrick_nt_user::{Image, Library, Rva, fits, in_folder};
 use carrick_wire::bytes_of;
 
 /// Where its list of functions lies, and how long that is.
@@ -130,4 +130,27 @@ fn any_changed_byte_has_an_answer() {
 fn a_text_needs_room_for_its_zero() {
     let answers = [0, 19, 20, 260].map(|room| fits(19, room));
     assert_eq!(answers, [Err(20), Err(20), Ok(19), Ok(19)], "with its zero");
+}
+
+#[test]
+fn a_path_names_a_file_in_a_folder() {
+    let folder = br"C:\Windows\system32";
+    let of = |path: &str| {
+        let path = wide(path);
+        in_folder(&path, folder).map(String::from_utf16_lossy)
+    };
+    assert_eq!(
+        of(r"C:\Windows\system32\some.dll").as_deref(),
+        Some("some.dll")
+    );
+    assert_eq!(of(r"c:\WINDOWS\System32\Some").as_deref(), Some("Some"));
+    assert_eq!(of(r"C:\Windows\system32xsome.dll"), None, "another folder");
+    for no in [
+        "",
+        "some.dll",
+        r"C:\Windows\system32",
+        r"D:\Windows\system32\some.dll",
+    ] {
+        assert_eq!(of(no), None, "{no}");
+    }
 }

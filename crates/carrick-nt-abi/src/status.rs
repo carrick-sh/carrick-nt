@@ -40,6 +40,9 @@ impl NtStatus {
     /// STATUS_IN_PAGE_ERROR (0xC0000006): The required data was not placed into memory because of an I/O error.
     pub const STATUS_IN_PAGE_ERROR: Self = Self(0xC000_0006);
 
+    /// STATUS_FAIL_FAST_EXCEPTION (0xC0000602): a program has ended itself, and nobody was asked.
+    pub const STATUS_FAIL_FAST_EXCEPTION: Self = Self(0xC000_0602);
+
     /// STATUS_PENDING (0x00000103): It isn't over yet. `STILL_ACTIVE` is the same number.
     pub const STATUS_PENDING: Self = Self(0x0000_0103);
 

@@ -6,8 +6,9 @@ use carrick_conformance_nt::{
     comparator::{ExecutionObservation, ReceiptComparator},
     programs::{
         COMPLETION_PORT, ECHO_CMDLINE_ENV, EXCEPTIONS, FAULTS, HANDLER_EDGES, HANDLER_RULES,
-        HELLO_CONSOLE, Kept, LIBRARY_NAMES, MEMORY_PAGES, RETURNS, SMALL_ANSWERS, START_STATE,
-        THREAD_RULES, THREAD_STOPS, TIMER_RULES, UNWINDING, WIDE_EXIT, WRITE_EDGES, root,
+        HELLO_CONSOLE, Kept, LIBRARY_NAMES, MEMORY_PAGES, MORE_ANSWERS, RETURNS, SMALL_ANSWERS,
+        START_STATE, THREAD_RULES, THREAD_STOPS, TIMER_RULES, UNWINDING, WIDE_EXIT, WRITE_EDGES,
+        root,
     },
     receipt::OracleReceipt,
 };
@@ -19,7 +20,7 @@ fn recorded(name: &str) -> OracleReceipt {
     OracleReceipt::from_file(file.with_extension("json")).expect("what Windows did")
 }
 /// Lines that `docs/windows.md` names: what our kernel says, and what Windows recorded.
-const DIFFERENT_ON_PURPOSE: [[&str; 2]; 14] = [
+const DIFFERENT_ON_PURPOSE: [[&str; 2]; 13] = [
     // Windows' own libraries have left something there, before the thread's first step.
     [
         "  it begins with the last error 0x0\r\n",
@@ -75,13 +76,10 @@ const DIFFERENT_ON_PURPOSE: [[&str; 2]; 14] = [
         "NtCancelWaitCompletionPacket: found: false\r\n",
         "NtCancelWaitCompletionPacket: found: true\r\n",
     ],
+    // All of our libraries are there from the beginning.
     [
-        "RtlGetCurrentPeb: found: false\r\n",
-        "RtlGetCurrentPeb: found: true\r\n",
-    ],
-    [
-        "RtlGetVersion: found: false\r\n",
-        "RtlGetVersion: found: true\r\n",
+        "bcryptprimitives.dll by its whole path: is there: true error 777\r\n",
+        "bcryptprimitives.dll by its whole path: is there: false error 126\r\n",
     ],
 ];
 /// Only this very line changes. If ours says something else one day, the comparison fails.
@@ -168,6 +166,15 @@ fn as_recorded(what: &'static Kept, how: How) {
     as_recorded_with(what, what.file.trim_end_matches(".exe"), how)
 }
 fn as_recorded_with(what: &'static Kept, name: &'static str, how: How) {
+    as_recorded_in(what, name, how, &[])
+}
+/// With these variables.
+fn as_recorded_in(
+    what: &'static Kept,
+    name: &'static str,
+    how: How,
+    variables: &'static [(&str, &str)],
+) {
     alone(move || {
         let receipt = recorded(name);
         let machine = machine(1);
@@ -175,7 +182,10 @@ fn as_recorded_with(what: &'static Kept, name: &'static str, how: How) {
         let told = Parameters {
             path: format!(r"C:\app\{}", what.file),
             command_line: receipt.execution.command.join(" "),
-            ..Parameters::default()
+            environment: variables
+                .iter()
+                .map(|(name, value)| (name.to_string(), value.to_string()))
+                .collect(),
         };
         as_on_windows(&machine, what, (&program, &told), &receipt, how);
         nothing_is_left(machine);
@@ -322,6 +332,25 @@ fn the_upper_halves_stay_as_on_windows() {
 #[test]
 fn memory_has_the_rules_of_windows() {
     as_recorded(&MEMORY_PAGES, How::Exited)
+}
+/// What a Go program asks beside all that: its whole environment, a line for a console, the flags for reports, what the CPU can do, a thread's
+/// priority, which Windows it is, and libraries by their paths.
+#[test]
+fn a_go_program_has_the_answers_of_windows() {
+    as_recorded_in(
+        &MORE_ANSWERS,
+        "more_answers",
+        How::Exited,
+        // The recording says only that there are some, and that each is found by its name.
+        &[("ONE", "1"), ("TWO", "a=b")],
+    )
+}
+/// Nobody is asked, neither a handler nor the filter.
+#[test]
+fn nobody_stops_a_program_that_fails_fast() {
+    for word in ["more_answers-fail-fast", "more_answers-fail-fast-record"] {
+        as_recorded_with(&MORE_ANSWERS, word, How::Faulted)
+    }
 }
 /// How a program finds libraries and functions, what each mistake is called, and random bytes.
 #[test]

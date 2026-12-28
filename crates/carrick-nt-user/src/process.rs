@@ -1,6 +1,6 @@
 //! Small things that a program can set for all of itself.
-use carrick_wire::wrong;
-use core::sync::atomic::Ordering::{AcqRel, Acquire};
+use carrick_wire::{low_half, wrong};
+use core::sync::atomic::Ordering::{AcqRel, Acquire, Release};
 
 #[expect(
     clippy::disallowed_types,
@@ -77,5 +77,75 @@ impl ControlHandlers {
     #[must_use]
     pub fn remove(&self, handler: u64) -> bool {
         handler != 0 && (self.first(handler, 0) || wrong!(AnyHandlerCanBeTakenOut))
+    }
+}
+
+/// `WerSetFlags`: what a program wants to be in a report about its errors. We make none, so a program only finds here what it has set.
+///
+/// Bare: bits, as the program knows them.
+pub struct Reports(Shared64);
+impl Reports {
+    /// Behind the program's 32 bits: it has set them.
+    const ARE_SET: u64 = 1 << 32;
+    /// Nobody has set any.
+    #[expect(clippy::new_without_default, reason = "it's a library's own memory")]
+    pub const fn new() -> Reports {
+        Reports(Shared64::new(0))
+    }
+    /// `None` until a program has set some, and that is something else than none at all.
+    ///
+    /// Bare: as above.
+    pub fn now(&self) -> Option<u32> {
+        let now = self.0.load(Acquire);
+        let are_set = now & Self::ARE_SET != 0 || wrong!(NoFlagsAreFlags);
+        are_set.then_some(low_half(now))
+    }
+    /// Bare: as above.
+    pub fn sets(&self, to: u32) {
+        self.0.store(Self::ARE_SET | u64::from(to), Release)
+    }
+}
+
+/// What the instruction CPUID says ("Intel 64 and IA-32 Architectures Software Developer's Manual"), and which registers the kernel keeps for
+/// a program.
+///
+/// Bare: bits, as the CPU has them.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct CpuSays {
+    /// ECX and EDX of leaf 1.
+    pub one: [u32; 2],
+    /// EBX of leaf 7.
+    pub seven: u32,
+    /// The lower half of XCR0, or 0 if there is none.
+    pub kept: u32,
+}
+impl CpuSays {
+    /// OSXSAVE, in ECX of leaf 1: a program can ask which registers the kernel keeps.
+    pub const KEEPS: u32 = 1 << 27;
+}
+/// `IsProcessorFeaturePresent`, for the numbers that Microsoft's page has for x86-64. A longer vector register counts only if the kernel keeps it.
+///
+/// Bare: the number of a feature, as a program says it.
+pub fn can(feature: u32, says: CpuSays) -> bool {
+    let CpuSays { one, seven, kept } = says;
+    let [ecx, edx] = one;
+    let has = |bits: u32, nth: u32| bits & (1 << nth) != 0;
+    let keeps = |all: u32| kept & all == all || wrong!(NobodyKeepsThem);
+    match feature {
+        2 => has(edx, 8),
+        3 => has(edx, 23),
+        6 => has(edx, 25),
+        8 => has(edx, 4),
+        10 => has(edx, 26),
+        13 => has(ecx, 0),
+        14 => has(ecx, 13),
+        17 => has(ecx, 27),
+        36 => has(ecx, 9),
+        37 => has(ecx, 19),
+        38 => has(ecx, 20),
+        39 => has(ecx, 28) && keeps(0b110),
+        40 => has(seven, 5) && keeps(0b110),
+        41 => has(seven, 16) && keeps(0b1110_0110),
+        _ => false,
     }
 }
