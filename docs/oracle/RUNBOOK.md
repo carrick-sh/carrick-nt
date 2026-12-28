@@ -113,6 +113,11 @@ done
 for word in makes crashes terminates; do
   capture end_edges --app-args $word --timeout 60 --output tests/oracle/receipts/end_edges-$word.json
 done
+# Each run waits until Windows' own threads have left the program.
+capture last_one --timeout 400
+for word in another before; do
+  capture last_one --app-args $word --timeout 400 --output tests/oracle/receipts/last_one-$word.json
+done
 # These two need `vcruntime140.dll`, which comes with Microsoft's redistributable. Only where that is already: nothing is installed for this, and no byte of it is
 # taken away. If the usual image lacks it, `--image` names another one.
 capture rust_panics --timeout 60
@@ -172,7 +177,8 @@ capture echo_cmdline_env --app-args "arg1 arg2" --env CARRICK_TEST=differential_
 | `file_opens` | opening and reading a file as a Go program does: which names it finds, which error each mistake is, what a handle and a name say of a file and a folder, reading from a place and behind the end, and whole paths. It works in a folder of its own and takes it away again |
 | `what_follows` | what comes after something has gone wrong: where a file's next read begins after one that had no place for its bytes, and what two handles of one file share. With the word `leaves` a function of its file calls `ExitThread` while `ExitProcess` runs, with `stays` another thread is there too, and with `twice` it gives a block of the heap back twice |
 | `folder_lists` | the names of a folder through its handle, as `os.ReadDir` of a Go program asks: how they come in pieces, what too little room does, and where a list begins again. Also what a handle says of its volume. It works in a folder of its own and takes it away again |
-| `last_thread` | **no recording, a person runs it and reads it.** With which code a program ends whose last thread returns 5 from the entry point: 0 in 19 of 20 runs, and 5 in one. `carrick-oracle-capture --runs 40 --timeout 240` prints the code and the time of each run. A run can take more than two minutes |
+| `last_thread` | **no recording, a person runs it and reads it.** With which code a program ends whose last thread returns 5 from the entry point: 0 in 39 of 40 runs, after more than two minutes, and 5 in one, at once. So Windows has two answers to this question, and `last_one` asks a clearer one. `carrick-oracle-capture --runs 40 --timeout 240` prints the code and the time of each run |
+| `last_one` | with which code a program ends if its threads return. It first waits until it has only one thread, because Windows seems to have some of its own in a new program, and that takes some minutes. Without a word the only thread returns 5, with `another` a second one returns 6 after it, and with `before` a second one returns 6 first |
 | `last_words` | what the function of a program's file finds when it hears that the program ends: whether three other threads have gone by then, and with which code. With `makes` it makes a new thread, and with `twice` it calls `ExitProcess` once more, with another code |
 | `end_edges` | the edges of a program's end: whether one of 40 threads hears that another one has ended with the program, and with which code. With `makes` the function of the program's file makes a thread then, with `crashes` it reads where nothing is, and with `terminates` it calls `TerminateProcess` |
 | `pipe_edges` | the edges of a pipe: whether a waiting write has its bytes in the program's memory or already in the pipe, which sizes a pipe can have, how a handle says that a child inherits it, and two readers with one handle. With `freed` the memory of a waiting write is given back, with `cancelled` its thread is told to stop (`CancelSynchronousIo`), and with `terminated` the thread is ended, and a waiting reader's too. With `readers` the first of two readers is suspended, and with `writers` a write waits behind another one |
