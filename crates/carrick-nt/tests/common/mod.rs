@@ -22,7 +22,10 @@ pub fn machine_with(cpus: u32, memory: u64) -> Machine {
     watched(machine.start(LIMIT.time() / 2).expect("a machine"))
 }
 /// One test at a time has a machine. If it never ends, it says what everybody waited for.
+///
+/// The first one builds the kernel, and on a busy machine that can take minutes. So it comes before the test's limit.
 pub fn alone(test: impl FnOnce() + Send + 'static) {
+    LazyLock::force(&KERNEL);
     carrick_bare::alone(LIMIT, test)
 }
 /// The machine stops, and nothing of its programs is left.

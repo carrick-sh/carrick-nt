@@ -46,9 +46,10 @@ fn adds(kernel: impl Fn() -> System, work: Work) -> Life {
 /// knows Linux only. If two processes take turns, the clock may cut one of them, and `carrick_conformance_nt::beside` says what that may change.
 #[test]
 fn linux_programs_cost_what_they_cost_alone() {
-    alone(|| {
-        let name = "carrick-kernel-both";
-        let file = carrick_bare::build_kernel_as("release", name, name);
+    // Before the test's limit begins, as in `alone`.
+    let name = "carrick-kernel-both";
+    let file = carrick_bare::build_kernel_as("release", name, name);
+    alone(move || {
         let both = || System::from_kernel_file(file.clone());
         let two = |cuts, rights_back, both_write| {
             Some(TakesTurns {
