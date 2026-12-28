@@ -17,6 +17,10 @@
 //! `thread_stops.exe wait` asks about a thread that is in a wait. Windows has no
 //! documented way to say that a thread is there, so it gets `SETTLE` milliseconds.
 //!
+//! `thread_stops.exe vectors` asks what a change does to the upper halves of the long
+//! vector registers. Only that one needs a CPU that has them (AVX), and it says so
+//! and ends with 4 if there are none.
+//!
 //! If something doesn't come in `LIMIT` milliseconds, the last line says what, and
 //! the exit code is 3.
 #![no_std]
@@ -161,6 +165,10 @@ static mut LANDED: Landed = Landed {
     general: [0; 16],
     flags: 0,
 };
+/// 1 if `spins` and `lands` use the long vector registers. Else they touch the lower halves only, with
+/// instructions that every CPU has.
+#[no_mangle]
+static LONG: AtomicU32 = AtomicU32::new(0);
 /// `spins` is in its loop.
 #[no_mangle]
 static SPINS: AtomicU32 = AtomicU32::new(0);
@@ -173,9 +181,17 @@ global_asm!(
     // It never calls anything. Its loop ends if somebody changes `rax`.
     ".globl spins",
     "spins:",
+    "cmp dword ptr [rip + LONG], 0",
+    "jne 2f",
+    ".irp nr, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15",
+    "movups xmm\\nr, [rip + VECTORS + 32 * \\nr]",
+    ".endr",
+    "jmp 3f",
+    "2:",
     ".irp nr, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15",
     "vmovups ymm\\nr, [rip + VECTORS + 32 * \\nr]",
     ".endr",
+    "3:",
     "movabs rax, 0x0101010101010101",
     "movabs rcx, 0x0202020202020202",
     "movabs rdx, 0x0303030303030303",
@@ -218,10 +234,18 @@ global_asm!(
     "pushfq",
     "pop qword ptr [rip + LANDED + 640]",
     "cld",
+    "cmp dword ptr [rip + LONG], 0",
+    "jne 2f",
+    ".irp nr, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15",
+    "movups [rip + LANDED + 32 * \\nr], xmm\\nr",
+    ".endr",
+    "jmp 3f",
+    "2:",
     ".irp nr, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15",
     "vmovups [rip + LANDED + 32 * \\nr], ymm\\nr",
     ".endr",
     "vzeroupper",
+    "3:",
     "mov dword ptr [rip + HAS_LANDED], 1",
     "and rsp, -16",
     "sub rsp, 32",
@@ -269,7 +293,7 @@ impl Display for Changed {
                 none = false;
                 write!(f, " xmm{} {:#x} {:#x}", nr, is[0], is[1])?;
             }
-            if is[2..] != was[2..] {
+            if LONG.load(SeqCst) != 0 && is[2..] != was[2..] {
                 none = false;
                 write!(f, " upper half of ymm{} {:#x} {:#x}", nr, is[2], is[3])?;
             }
@@ -729,8 +753,8 @@ unsafe fn moved_in_a_wait() {
     CloseHandle(event);
 }
 
-/// Is there a word behind the program's name?
-unsafe fn has_a_word() -> bool {
+/// Is this the word behind the program's name?
+unsafe fn is_told(word: &str) -> bool {
     let mut at = GetCommandLineW();
     let mut quoted = false;
     while *at != 0 && (quoted || *at != u16::from(b' ')) {
@@ -740,7 +764,13 @@ unsafe fn has_a_word() -> bool {
     while *at == u16::from(b' ') {
         at = at.add(1);
     }
-    *at != 0
+    for &byte in word.as_bytes() {
+        if *at != u16::from(byte) {
+            return false;
+        }
+        at = at.add(1);
+    }
+    *at == 0
 }
 fn has_long_vectors() -> bool {
     // The system saves them, and the CPU has them.
@@ -752,12 +782,15 @@ fn has_long_vectors() -> bool {
 #[no_mangle]
 pub extern "C" fn mainCRTStartup() -> ! {
     unsafe {
-        if !has_long_vectors() {
-            say!("this CPU has no long vectors, so nothing is asked");
-            ExitProcess(4)
-        }
-        if has_a_word() {
+        if is_told("wait") {
             moved_in_a_wait()
+        } else if is_told("vectors") {
+            if !has_long_vectors() {
+                say!("this CPU has no long vectors, so nothing is asked");
+                ExitProcess(4)
+            }
+            LONG.store(1, SeqCst);
+            sets()
         } else {
             counts();
             parts();
