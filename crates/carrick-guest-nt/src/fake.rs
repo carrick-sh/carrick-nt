@@ -11,7 +11,7 @@ use carrick_ladder::{
 };
 use carrick_mem::{Pool, Pooled, Ref, as_dyn};
 use carrick_sync::{Alerts, At, Drain, Top};
-use carrick_wire::{End, PersonalityName, StartError};
+use carrick_wire::{End, PersonalityName, StartError, Ticks};
 
 pub(crate) type S = Real<FakeCpu>;
 const NAME: PersonalityName = PersonalityName::of(b"fake");
@@ -96,6 +96,20 @@ impl Processes {
         self.job += 1;
         launch_as(&mut self.host, NAME, self.job, [0; 3], what);
         self.slow.serve(&mut self.host, |_, _| ())
+    }
+    /// Time only passes from here on when a test says so.
+    pub(crate) fn stop_the_clock(&mut self) {
+        let _: Ticks = self.host.stop_the_clock();
+    }
+    /// It's later now, and no CPU has looked at its clock yet.
+    pub(crate) fn time_passes(&mut self, by: Ticks) {
+        self.host.time_passes(by)
+    }
+    /// Every CPU hears that a time has come. It comes back once all sleep again.
+    pub(crate) fn alarms(&mut self) {
+        while self.host.ring_due() > 0 {
+            self.slow.serve(&mut self.host, |_, _| ())
+        }
     }
     pub(crate) fn stop(self) {
         stop(self.host)
