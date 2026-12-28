@@ -221,6 +221,8 @@ where
         process: me.process.clone(),
         object: object.clone(),
         memory: Some(memory),
+        #[cfg(carrick_planted)]
+        maker: Some(me.object.clone()),
     };
     let role = Ref::new(&mut cx.at, &kind.threads, role).map_err(none)?;
     let block = memory.block.start;
@@ -323,12 +325,13 @@ pub(crate) fn end<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: Call) -> E
     let [code, ..] = call.first;
     let code = low_half(code);
     (me.object).will_end(&mut cx.at, NtStatus::from_raw(code));
-    if wrong!(AnEndIsToldTooEarly) && me.memory.is_some() {
+    #[cfg(carrick_planted)]
+    if wrong!(AnEndIsToldTooEarly)
+        && let Some(maker) = &me.maker
+    {
         me.object.has_ended(&mut cx.at);
-        // The first thread hears that and goes on, and this one is late.
-        let late = core::time::Duration::from_millis(200);
-        let limit = crate::waits::Limit::After(late);
-        let (Ok(_) | Err(_)) = crate::waits::waits(cx, None, limit);
+        // Its maker hears that and ends, and only then does this one.
+        let (Ok(_) | Err(_)) = crate::waits::waits(cx, Some(maker), crate::waits::Limit::Never);
     }
     if let Some(memory) = me.memory {
         memory.goes(cx)

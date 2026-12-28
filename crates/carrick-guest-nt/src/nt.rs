@@ -62,6 +62,8 @@ where
             process: process.clone(),
             object: self.new_thread(at)?,
             memory: None,
+            #[cfg(carrick_planted)]
+            maker: None,
         };
         let thread = Ref::new(at, &self.threads, thread)?;
         Ok(Roles {
@@ -97,6 +99,9 @@ pub(crate) struct NtThread<S: Sys> {
     pub(crate) object: Ref<Waitable<S>>,
     /// Its stack and its block, which go with it. The first thread's belong to the program.
     pub(crate) memory: Option<ItsMemory>,
+    /// Who has made it, for a mistake that waits for them to end.
+    #[cfg(carrick_planted)]
+    pub(crate) maker: Option<Ref<Waitable<S>>>,
 }
 impl<S: Sys> NtThread<S> {
     /// Something that it can wait for. It knows itself as the handle -2.
