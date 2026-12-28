@@ -303,6 +303,12 @@ pub const FOLDER_LISTS: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/folder_lists",
     kind: Kind::Program,
 };
+/// With which code a program ends whose last thread returns another one.
+pub const LAST_THREAD: Kept = Kept {
+    file: "last_thread.exe",
+    package: "crates/carrick-conformance-nt/fixtures/last_thread",
+    kind: Kind::Program,
+};
 /// What the function of a program's file finds when the program ends.
 pub const LAST_WORDS: Kept = Kept {
     file: "last_words.exe",
@@ -366,7 +372,7 @@ pub const BCRYPTPRIMITIVES: Kept = Kept {
     package: "crates/carrick-bcryptprimitives",
     kind: Kind::Library,
 };
-pub const ALL: [Kept; 46] = [
+pub const ALL: [Kept; 47] = [
     HELLO_CONSOLE,
     ECHO_CMDLINE_ENV,
     START_STATE,
@@ -402,6 +408,7 @@ pub const ALL: [Kept; 46] = [
     FILE_OPENS,
     WHAT_FOLLOWS,
     FOLDER_LISTS,
+    LAST_THREAD,
     LAST_WORDS,
     HEAP_WRONG,
     RUST_NAMES,
@@ -604,12 +611,13 @@ pub const RECORDINGS: [Recording; 98] = [
     plain("completion_port_threads", COMPLETION_PORT_THREADS),
 ];
 /// Programs that a person runs and reads, and why no recording of them can be the same twice.
-pub const NEVER_RECORDED: [(Kept, &str); 2] = [
+pub const NEVER_RECORDED: [(Kept, &str); 3] = [
     (
         IMAGE_ENDS,
         "it counts how a race in Windows' own loader ends, and says how long that took",
     ),
     (CLOCK_STEPS, "it measures times"),
+    (LAST_THREAD, "Windows says 0 in most runs, and 5 in some"),
 ];
 impl Recording {
     pub fn path(&self) -> PathBuf {

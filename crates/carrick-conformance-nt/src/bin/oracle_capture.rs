@@ -6,7 +6,7 @@
 use carrick_conformance_nt::harness::{
     execute_capture, generate_execution_plan, CaptureConfig, DEFAULT_PINNED_NANOSERVER_IMAGE,
 };
-use carrick_conformance_nt::runs::agreed;
+use carrick_conformance_nt::runs::{agreed, in_one_line};
 use clap::Parser;
 use std::num::NonZeroU32;
 use std::path::PathBuf;
@@ -117,7 +117,10 @@ fn main() -> ExitCode {
     let mut runs = Vec::new();
     for run in 1..=args.runs.get() {
         match execute_capture(&config) {
-            Ok(receipt) => runs.push(receipt),
+            Ok(receipt) => {
+                println!("  {}", in_one_line(runs.len() + 1, &receipt));
+                runs.push(receipt)
+            }
             Err(err) => {
                 eprintln!("Oracle capture failed in run {run}: {err}");
                 return ExitCode::FAILURE;
