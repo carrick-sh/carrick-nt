@@ -1,7 +1,7 @@
 //! The three blocks of a process, and the texts in them. The offsets of what a page of Microsoft's has are checked in
 //! `carrick_nt_abi::wire`, as it is compiled.
 
-use carrick_nt_abi::{NtHandle, OurParameters};
+use carrick_nt_abi::{GuestVa, LoadedImage, NtHandle, OurParameters, Rva};
 use carrick_pe_loader::plan::VirtualAddress;
 use carrick_pe_loader::process_memory::{ProcessMemoryConfig, ProcessMemoryImage};
 
@@ -11,6 +11,13 @@ fn test_process_memory_layout_conformance() {
     let peb_va = VirtualAddress::new(0x0000_7FFE_2000_0000);
     let params_va = VirtualAddress::new(0x0000_7FFE_3000_0000);
     let handles = [20, 24, 28].map(NtHandle::from_raw);
+    let loaded = LoadedImage {
+        base: GuestVa::new(0x1_4000_0000),
+        len: 0x3000,
+        functions: Rva(0x2000),
+        functions_len: 24,
+        _gap: 0,
+    };
     let config = ProcessMemoryConfig {
         teb_va,
         peb_va,
@@ -21,6 +28,8 @@ fn test_process_memory_layout_conformance() {
         standard_input: handles[0],
         standard_output: handles[1],
         standard_error: handles[2],
+        images: [loaded; 3],
+        stack: (VirtualAddress::new(0x1000), VirtualAddress::new(0x9000)),
     };
     let image = ProcessMemoryImage::build(&config);
 
@@ -35,7 +44,12 @@ fn test_process_memory_layout_conformance() {
         standard_output,
         standard_error,
         environment,
+        images,
+        stack_from,
+        stack_to,
     } = params.ours;
+    assert_eq!(images, [loaded; 3]);
+    assert_eq!((stack_from.as_u64(), stack_to.as_u64()), (0x1000, 0x9000));
     assert_eq!([standard_input, standard_output, standard_error], handles);
     for (text, says) in [
         (params.image_path_name, config.image_path),

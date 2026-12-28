@@ -2,7 +2,7 @@
 use carrick::LaunchSpec;
 use carrick_arch::{PAGE, Pages, Rights, UserVa, VaRange};
 use carrick_guest_nt::NT;
-use carrick_nt_abi::NtHandle;
+use carrick_nt_abi::{GuestVa, LoadedImage, NtHandle, Rva};
 use carrick_nt_payload::{Image, Part, Start};
 use carrick_pe_loader::{
     ExportError, ExportProvider, ExportTarget, ImportError, ImportSymbolRef, MappingError,
@@ -38,7 +38,8 @@ const STACK: Pages = Pages(256);
 const AS_AFTER_A_CALL: u64 = 8 + 32;
 /// Where the stack's pages begin, and where its pointer is when the program starts.
 const LOWEST: u64 = STACK_AT + GUARD.bytes();
-const FIRST_SP: u64 = LOWEST + STACK.bytes() - AS_AFTER_A_CALL;
+const STACK_END: u64 = LOWEST + STACK.bytes();
+const FIRST_SP: u64 = STACK_END - AS_AFTER_A_CALL;
 /// `CreateProcessW`: "The maximum length of this string is 32,767 characters, including the Unicode terminating null character."
 const LONGEST_COMMAND_LINE: usize = 32_766;
 
@@ -178,6 +179,11 @@ fn payload(program: &Program) -> Result<Vec<u8>, BadProgram> {
     libraries.add("kernel32.dll", KERNEL32, kernel32.image_base)?;
     let own = lay_out(file, None, &libraries, &mut all)?;
 
+    let images = [
+        loaded(file, &own)?,
+        loaded(KERNEL32, &kernel32)?,
+        loaded(NTDLL, &ntdll)?,
+    ];
     let environment: Vec<_> = environment
         .iter()
         .map(|(name, value)| (&**name, &**value))
@@ -193,6 +199,8 @@ fn payload(program: &Program) -> Result<Vec<u8>, BadProgram> {
         standard_input: NtHandle::FIRST_INPUT,
         standard_output: NtHandle::FIRST_OUTPUT,
         standard_error: NtHandle::FIRST_ERROR,
+        images,
+        stack: (VirtualAddress::new(LOWEST), VirtualAddress::new(STACK_END)),
     });
     for (at, bytes) in [
         (THREAD_AT, blocks.teb_bytes),
@@ -231,6 +239,19 @@ fn payload(program: &Program) -> Result<Vec<u8>, BadProgram> {
         exceptions: place(hears.ok_or(BadProgram::Place)?.as_u64())?,
     };
     write(start, all)
+}
+/// What our `ntdll` has to know of a file that lies there, to find its functions.
+fn loaded(file: &[u8], plan: &MappingPlan<'_>) -> Result<LoadedImage, BadProgram> {
+    let heads = PeHeaders::parse(file)?;
+    // "Exception Table" in "Optional header data directories".
+    let functions = heads.data_directory(3);
+    Ok(LoadedImage {
+        base: GuestVa::new(plan.image_base.as_u64()),
+        len: heads.optional.size_of_image,
+        functions: functions.map_or(Rva(0), |its| its.virtual_address),
+        functions_len: functions.map_or(0, |its| its.size),
+        _gap: 0,
+    })
 }
 fn write(start: Start, mut all: Vec<Piece>) -> Result<Vec<u8>, BadProgram> {
     all.sort_by_key(|piece| piece.at);

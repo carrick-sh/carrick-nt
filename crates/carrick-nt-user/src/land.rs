@@ -114,7 +114,12 @@ pub fn land(
             return Ok(());
         }
         collided = false;
-        registers.clone_from(&caller);
+        if wrong!(ARegisterIsLostOnTheWay) {
+            registers.pc = caller.pc;
+            registers.set(Register::Rsp, caller.sp().0)
+        } else {
+            registers.clone_from(&caller)
+        }
         if registers.pc == CodeVa(0) {
             return Err(Lost::Frame(to.frame));
         }

@@ -70,24 +70,32 @@ struct Notes {
     /// What a handler answers, if it isn't "ask the next one".
     says: BTreeMap<CodeVa, i32>,
     frame_says: BTreeMap<u32, i32>,
+    /// The same for the first time only.
+    once: BTreeMap<u32, i32>,
+    /// It says the same after each exception that comes instead of another one.
+    never_ends: bool,
     filter: Option<i32>,
     asked: Vec<Who>,
     /// So far is each word from where it should be.
     odd: u64,
-    /// What a handler does with the lists when it's asked.
+    /// What the handlers see of the program.
+    shown: Registers,
+    /// What a handler does when it's asked.
     changes: Option<fn(&mut Notes)>,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Who {
     Listed(u32),
     Frame(u32),
+    /// A frame that hears that the exception is nested.
+    Nested(u32),
     Filter,
     /// A frame that the program leaves, and with which flags.
     Leaves(u32, u32),
     /// Not a person: from here on they are asked about another exception.
     Instead(Another),
 }
-use Who::{Filter, Frame, Instead, Leaves, Listed};
+use Who::{Filter, Frame, Instead, Leaves, Listed, Nested};
 impl Notes {
     /// The innermost function comes first. Nobody has called the last one.
     fn with_frames(functions: &[u32]) -> (Notes, Registers) {
@@ -104,9 +112,12 @@ impl Notes {
             after: Handlers::new(),
             says: BTreeMap::new(),
             frame_says: BTreeMap::new(),
+            once: BTreeMap::new(),
+            never_ends: false,
             filter: None,
             asked: vec![],
             odd: 0,
+            shown: registers.clone(),
             changes: None,
         };
         (notes, registers)
@@ -130,14 +141,15 @@ impl Notes {
     }
     fn run_one(&mut self, registers: &Registers, may_go_on: bool) -> Verdict {
         let memory = memory();
-        let exception = Exception {
-            registers,
-            may_go_on,
-        };
+        self.shown.clone_from(registers);
+        let exception = Exception { may_go_on };
         dispatch(exception, &[module(&memory)], self.range(), self)
     }
 }
 impl Program for Notes {
+    fn registers(&self) -> Registers {
+        self.shown.clone()
+    }
     fn read(&mut self, StackVa(at): StackVa) -> Option<u64> {
         let at = at
             .checked_sub(STACK)
@@ -172,7 +184,14 @@ impl Program for Notes {
         let caller = its.established.0 + 8 * (words(number) as u64 + 1);
         assert_eq!(its.caller.sp(), StackVa(caller), "another frame");
         self.asked.push(Frame(number));
-        assert_eq!(its.flags(), 0, "no search was there before");
+        if its.flags() == 0x10 {
+            *self.asked.last_mut().expect("this frame") = Nested(number)
+        } else {
+            assert_eq!(its.flags(), 0, "no search was there before");
+        }
+        if let Some(says) = self.once.remove(&number) {
+            return Says::Answer(says);
+        }
         Says::Answer(*self.frame_says.get(&number).unwrap_or(&FRAME_ASKS_ON))
     }
     fn ask_left(&mut self, its: &Left<'_, '_>) -> Says<'_> {
@@ -187,6 +206,9 @@ impl Program for Notes {
         self.filter.inspect(|_| self.asked.push(Filter))
     }
     fn instead(&mut self, what: Another) {
+        if self.never_ends {
+            return;
+        }
         // Whoever it was says so only once.
         self.frame_says.clear();
         self.says.values_mut().for_each(|says| *says = ASKS_ON);
@@ -248,7 +270,8 @@ fn nobody_takes_it() {
         assert_eq!(notes.asked, frames.chain(asked).collect::<Vec<_>>());
     }
 }
-/// Whoever says "go on" after such an exception makes another one, and everybody is asked about that.
+/// If a frame or the filter says "go on" after such an exception, that's another one, and everybody is asked about it. If somebody out of the
+/// list says so, the program just goes on (`handler_rules-final-list.json`).
 #[test]
 fn a_final_exception_stays_final() {
     let who: [fn(&mut Notes); 3] = [
@@ -274,12 +297,17 @@ fn a_final_exception_stays_final() {
             let found = if may_go_on {
                 expected.push(Listed(1));
                 notes.run_one(&registers, true)
+            } else if before.len() == 1 {
+                expected.push(Listed(1));
+                let found = notes.run_one(&registers, false);
+                assert_eq!(notes.asked, expected, "asked in another order");
+                found
             } else {
                 expected.extend([Instead(Another::MayNotGoOn), Listed(7), Frame(2)]);
                 notes.run_one(&registers, false)
             };
             assert_eq!(notes.asked, expected, "it went on after a final exception");
-            let wanted = if may_go_on {
+            let wanted = if may_go_on || before.len() == 1 {
                 Verdict::GoesOn
             } else {
                 Verdict::NobodyTookIt
@@ -356,25 +384,27 @@ fn a_frame_that_goes_down_ends_the_search() {
     let search = |rbp: u64| {
         let (mut notes, mut registers) = Notes::with_frames(&[0, 0, 0, 0]);
         notes.filter = Some(GOES_ON);
+        // Whatever it says.
+        notes.add(List::Continue, 1, End::Front, GOES_ON);
         registers.set(Register::Rbp, rbp);
         // It returns to itself, wherever its stack is.
         notes.stack.fill(inside(0));
-        let exception = Exception {
-            registers: &registers,
-            may_go_on: true,
-        };
+        notes.shown = registers;
+        let exception = Exception { may_go_on: true };
         let range = notes.range();
         let verdict = dispatch(exception, &[module(&memory)], range, &mut notes);
-        (verdict, notes.asked)
+        let heard = notes.asked.pop_if(|last| *last == Listed(1));
+        (verdict, notes.asked, heard.is_some())
     };
     // The first step goes up. The second one finds the same frame again.
-    let (verdict, asked) = search(STACK + 0x10);
+    let (verdict, asked, heard) = search(STACK + 0x10);
     assert_eq!(
         asked,
         [Frame(0)],
         "a frame that isn't above the last one was asked"
     );
     assert_eq!(verdict, Verdict::Lost(Lost::Frame(StackVa(STACK + 0x20))));
+    assert!(heard, "the continue handlers haven't heard");
     // Below the stack, and above it. The first one of these has its last word on the stack.
     let above = STACK + 0x1000;
     let nowhere = |at| Lost::Unwind(BadUnwind::Stack(StackVa(at)));
@@ -384,7 +414,8 @@ fn a_frame_that_goes_down_ends_the_search() {
         (above, nowhere(above + 8)),
         (u64::MAX - 3, nowhere(4)),
     ] {
-        let (verdict, asked) = search(rbp);
+        let (verdict, asked, heard) = search(rbp);
+        assert!(heard, "the continue handlers haven't heard");
         assert_eq!(asked, [], "a frame at {rbp:#x} was asked");
         assert_eq!(verdict, Verdict::Lost(why));
     }
@@ -392,7 +423,7 @@ fn a_frame_that_goes_down_ends_the_search() {
 /// "EXCEPTION_INVALID_DISPOSITION": "An exception handler returned an invalid disposition to the exception dispatcher".
 #[test]
 fn an_answer_that_nobody_knows_is_another_exception() {
-    for answer in [-1, 2, 3, 4, i32::MAX] {
+    for answer in [-1, 4, i32::MAX] {
         let (mut notes, registers) = Notes::with_frames(&[2, 4]);
         notes.frame_says.insert(2, answer);
         assert_eq!(notes.run(&registers), Verdict::NobodyTookIt);
@@ -400,31 +431,100 @@ fn an_answer_that_nobody_knows_is_another_exception() {
         assert_eq!(notes.asked, expected, "after the answer {answer}");
     }
 }
-/// A program can move its stack pointer to any place. The frames are where it says, and their words with them.
+/// `handler_rules-answers-2.json`: each frame further up hears that the exception is nested, and the filter hears nothing.
 #[test]
-fn a_stack_pointer_may_be_odd() {
+fn a_frame_says_that_it_is_nested() {
+    let (mut notes, registers) = Notes::with_frames(&[2, 1, 4, 6]);
+    notes.filter = Some(GOES_ON);
+    notes.add(List::Continue, 1, End::Front, ASKS_ON);
+    notes.frame_says.insert(2, 2);
+    let found = notes.run(&registers);
+    let expected = [Frame(2), Nested(4), Nested(6), Listed(1)];
+    assert_eq!(notes.asked, expected, "after the answer 2");
+    assert_eq!(found, Verdict::Lost(Lost::Nested));
+}
+/// `handler_rules-answers-3.json`: the same frame is asked again, and the one above it isn't.
+#[test]
+fn a_frame_says_that_two_searches_met() {
+    for (frames, more) in [
+        (&[2, 4, 6][..], &[Frame(6), Filter][..]),
+        (&[2, 1, 4], &[Frame(4), Filter]),
+        (&[2, 4], &[Filter]),
+        (&[2], &[Filter]),
+    ] {
+        let (mut notes, registers) = Notes::with_frames(frames);
+        notes.filter = Some(0);
+        notes.once.insert(2, 3);
+        assert_eq!(notes.run(&registers), Verdict::NobodyTookIt);
+        let expected = [&[Frame(2), Frame(2)], more].concat();
+        assert_eq!(notes.asked, expected, "after the answer 3");
+    }
+    // It never says anything else.
+    let (mut notes, registers) = Notes::with_frames(&[2]);
+    notes.frame_says.insert(2, 3);
+    assert_eq!(notes.run(&registers), Verdict::Lost(Lost::TooLong));
+}
+/// `handler_rules.json`: a handler from the list moves the program to frame 1, and frame 2 is never asked.
+#[test]
+fn the_way_up_begins_where_the_list_has_left_the_program() {
+    let (mut notes, registers) = Notes::with_frames(&[2, 4]);
+    notes.add(List::First, 1, End::Front, ASKS_ON);
+    notes.changes = Some(|notes| {
+        let outer = STACK + 8 * (words(2) as u64 + 1);
+        notes.shown = Registers::new(CodeVa(inside(4)));
+        notes.shown.set(Register::Rsp, outer)
+    });
+    assert_eq!(notes.run(&registers), Verdict::NobodyTookIt);
+    let expected = [Listed(1), Frame(4)];
+    assert_eq!(notes.asked, expected, "another frame was asked first");
+}
+/// Frames and the filter can say "go on" for ever. The list is short enough for that to end before all steps are used up.
+#[test]
+fn a_program_has_room_for_so_many_exceptions() {
+    let (mut notes, registers) = Notes::with_frames(&[2]);
+    notes.frame_says.insert(2, FRAME_GOES_ON);
+    notes.never_ends = true;
+    let found = notes.run_one(&registers, false);
+    assert_eq!(found, Verdict::Lost(Lost::TooMany));
+    let count = notes.asked.iter().filter(|who| **who == Frame(2)).count();
+    assert!((100..1000).contains(&count), "asked {count} times");
+}
+/// A program can move its stack pointer to any place. Real Windows then asks nobody but the lists (`handler_rules-odd.json`).
+#[test]
+fn a_stack_pointer_that_is_odd_ends_the_search() {
     let (mut notes, mut registers) = Notes::with_frames(&[2, 1, 4]);
     // The last frame ends with the stack, and then the stack needs a few bytes more.
     notes.odd = 3;
     notes.stack.push(0);
     registers.set(Register::Rsp, STACK + 3);
-    assert_eq!(notes.run(&registers), Verdict::NobodyTookIt);
-    assert_eq!(notes.asked, [Frame(2), Frame(4)]);
+    notes.filter = Some(GOES_ON);
+    let found = notes.run(&registers);
+    assert_eq!(notes.asked, [], "a frame of an odd stack was asked");
+    let first = STACK + 3 + 8 * (words(2) as u64 + 1);
+    assert_eq!(found, Verdict::Lost(Lost::Frame(StackVa(first))));
 }
 /// A handler that puts a new one behind itself each time never lets the search end. So all steps are counted together.
 #[test]
 fn a_search_has_an_end() {
     struct Endless {
         asked: u32,
-        /// It says that the program goes on, or asks the next one.
-        says: i32,
+        /// So long is its list each time.
+        list: u32,
+        left: u32,
         instead: u32,
     }
     impl Program for Endless {
+        fn registers(&self) -> Registers {
+            Registers::new(CodeVa(1))
+        }
         fn read(&mut self, _: StackVa) -> Option<u64> {
-            None
+            Some(0)
         }
         fn next(&mut self, _: List, after: Option<Turn>) -> Option<(Turn, CodeVa)> {
+            if after.is_none() {
+                self.left = self.list
+            }
+            self.left = self.left.checked_sub(1)?;
             // A list that says the same one again and again is as long as one that grows for ever.
             let turn = after.or_else(|| Handlers::new().add(handler(1), End::Back))?;
             Some((turn, handler(1)))
@@ -432,7 +532,7 @@ fn a_search_has_an_end() {
         fn ask(&mut self, _: CodeVa) -> i32 {
             self.asked += 1;
             assert!(self.asked < 1 << 24, "the search has no end");
-            self.says
+            ASKS_ON
         }
         fn ask_frame(&mut self, _: &Asked<'_, '_>) -> Says<'_> {
             Says::Answer(FRAME_ASKS_ON)
@@ -444,28 +544,26 @@ fn a_search_has_an_end() {
             self.instead += 1
         }
         fn ask_filter(&mut self) -> Option<i32> {
-            None
+            Some(GOES_ON)
         }
     }
-    let registers = Registers::new(CodeVa(1));
-    let exception = |may_go_on| Exception {
-        registers: &registers,
-        may_go_on,
-    };
+    let exception = |may_go_on| Exception { may_go_on };
+    // Only a return address.
     let stack = StackRange {
         from: StackVa(0),
-        to: StackVa(0),
+        to: StackVa(8),
     };
-    let endless = |says| Endless {
+    let endless = |list| Endless {
         asked: 0,
-        says,
+        list,
+        left: 0,
         instead: 0,
     };
-    let mut asks_on = endless(ASKS_ON);
+    let mut asks_on = endless(u32::MAX);
     let verdict = dispatch(exception(true), &[], stack, &mut asks_on);
     assert_eq!(verdict, Verdict::Lost(Lost::TooLong));
-    // Nobody can go on after this one, and the handler always says so. Each time that is another exception.
-    let mut goes_on = endless(GOES_ON);
+    // Nobody can go on after this one, and the filter always says so. Each time that is another exception, and the list is long.
+    let mut goes_on = endless(1 << 17);
     let verdict = dispatch(exception(false), &[], stack, &mut goes_on);
     assert_eq!(verdict, Verdict::Lost(Lost::TooLong));
     assert!(goes_on.instead > 0, "there was only one exception");
@@ -505,7 +603,9 @@ fn every_frame_on_the_way_is_left() {
     };
     // The last one is told that it goes on there. Those further out hear nothing.
     let (found, asked) = land_at(frames[3]);
-    assert_eq!(asked, [Leaves(4, 0x2), Leaves(6, 0x22)]);
+    assert_eq!(asked.len(), 2, "not every frame has heard");
+    assert_eq!(asked[0], Leaves(4, 0x2));
+    assert_eq!(asked[1], Leaves(6, 0x22), "nobody says that it's the last");
     let found = found.expect("the frame is there");
     assert_eq!(found.pc, CodeVa(BASE + 0x1234));
     assert_eq!(found.get(Register::Rax), 0x77);

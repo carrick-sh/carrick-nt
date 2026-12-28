@@ -315,10 +315,13 @@ code!(
     chooses,
     "add qword ptr [rcx + 664], 2",
     "sub qword ptr [rcx + 568], 64",
-    "or dword ptr [rcx + 484], 1",
+    // The carry flag, and two that a handler can't change.
+    "or dword ptr [rcx + 484], 0x44001",
     "not qword ptr [rcx + 632]",
     "xor word ptr [rcx + 672], 0x0c00",
-    "xor dword ptr [rcx + 696], 0x6000",
+    // The first of the two places for `mxcsr` counts, and the second one doesn't.
+    "xor dword ptr [rcx + 468], 0x6000",
+    "xor dword ptr [rcx + 696], 0x2000",
     "not qword ptr [rcx + 880]",
     "not qword ptr [rcx + 240]",
     "lea r10, [rcx + 416]",
@@ -346,6 +349,7 @@ const _: () = {
     assert!(REGISTERS + offset_of!(Registers, rsp) == 568);
     assert!(REGISTERS + offset_of!(Registers, eflags) == 484);
     assert!(REGISTERS + offset_of!(Registers, r12) == 632);
+    assert!(REGISTERS + offset_of!(Registers, mxcsr) == 468);
     assert!(FLOAT + offset_of!(Float, fcw) == 672 && FLOAT + offset_of!(Float, mxcsr) == 696);
     assert!(FLOAT + offset_of!(Float, xmm) + 3 * 16 == 880);
 };
@@ -434,7 +438,7 @@ fn it_goes_on_with_what_a_handler_chose() {
             assert_eq!(is[..2], [low, more], "the lower half of {number}");
             assert_eq!(is[2..], [high, last], "the upper half of {number}");
         }
-        assert_eq!(mxcsr, u64::from(MXCSR ^ 0x6000));
+        assert_eq!(mxcsr, u64::from(MXCSR ^ 0x6000), "the other mxcsr");
         assert_eq!(control, u64::from(CONTROL_WORD ^ 0x0c00));
         for (number, is) in (0..).zip(general) {
             let want = match number {
@@ -445,7 +449,7 @@ fn it_goes_on_with_what_a_handler_chose() {
             };
             assert_eq!(is, want, "general register {number}: {is:#x}");
         }
-        assert_eq!(flags, 0x247);
+        assert_eq!(flags, 0x247, "flags that a handler can't change");
         nothing_is_left(machine);
     })
 }

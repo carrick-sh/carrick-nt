@@ -16,6 +16,20 @@ carrick_wire::mistakes! {
     ContinueHandlersAreForgotten => ["carrick-conformance-nt everybody_is_asked_in_the_order_of_windows" says "asked in another order"];
     /// A program says that it can't go on after an exception, and it does.
     EveryExceptionIsOver => ["carrick-nt-user a_final_exception_stays_final" says "it went on after a final exception"];
+    /// A handler out of the list says "go on" after a final exception. The program does, and isn't told of another exception.
+    TheListMayNotGoOn => ["carrick-nt-user a_final_exception_stays_final" says "asked in another order"];
+    /// A handler has moved the program to another place, and the frames are looked for at the old one.
+    TheWayUpBeginsAtTheFault => ["carrick-nt-user the_way_up_begins_where_the_list_has_left_the_program" says "another frame was asked first"];
+    /// The handler of a frame may answer 2, and it's taken for an answer that nobody knows.
+    NobodyMaySayNested => ["carrick-nt-user a_frame_says_that_it_is_nested" says "after the answer 2"];
+    /// The same for 3.
+    NobodyMaySayCollided => ["carrick-nt-user a_frame_says_that_two_searches_met" says "after the answer 3"];
+    /// The stack pointer isn't a multiple of 8, and somebody goes up from there all the same.
+    AStackMayBeOdd => ["carrick-nt-user a_stack_pointer_that_is_odd_ends_the_search" says "a frame of an odd stack was asked"];
+    /// There is no way up, and only those who were asked before have heard of the exception.
+    NobodyHearsOfALostWay => ["carrick-nt-user a_frame_that_goes_down_ends_the_search" says "the continue handlers haven't heard"];
+    /// A handler says which registers count, and all of them do.
+    EveryRegisterCounts => ["carrick-nt-user only_what_a_handler_names_counts" says "rbx doesn't count"];
     /// A frame's caller may lie below it, or be the frame itself.
     AFrameMayGoDown => ["carrick-nt-user a_frame_that_goes_down_ends_the_search" says "a frame that isn't above the last one was asked"];
     /// Nobody counts the steps of a search.
@@ -27,9 +41,11 @@ carrick_wire::mistakes! {
     /// Something went wrong while a frame was left. It hears that it's left once more, but not why.
     NobodySaysCollided => ["carrick-conformance-nt both_passes_go_as_on_windows" says "another one while frame 2 is unwound"];
     /// The frame where the program goes on isn't told that it's the one.
-    NobodySaysWhereItLands => ["carrick-conformance-nt both_passes_go_as_on_windows" says "raised, and frame 1 takes it"];
+    NobodySaysWhereItLands => ["carrick-nt-user every_frame_on_the_way_is_left" says "nobody says that it's the last"];
     /// It isn't even told that something happens.
-    TheLastFrameHearsNothing => ["carrick-nt-user every_frame_on_the_way_is_left" says "Leaves(6, 34)"];
+    TheLastFrameHearsNothing => ["carrick-nt-user every_frame_on_the_way_is_left" says "not every frame has heard"];
+    /// The program goes on in the right place, and what the frames have kept for it on the stack stays there.
+    ARegisterIsLostOnTheWay => ["carrick-conformance-nt both_passes_go_as_on_windows" says "it goes on with other registers"];
     /// The frame that should be the last one isn't there, and all others are left.
     TheLandingIsMissed => ["carrick-nt-user a_landing_that_isnt_there_is_refused" says "frames were left for nothing"];
     /// The later part of a function doesn't say that the first one has set the frame pointer, and nobody thinks of it.
@@ -38,4 +54,8 @@ carrick_wire::mistakes! {
     SomethingAlwaysFollows => ["carrick-nt-user unwind_data_may_end_with_the_image" says "nothing has to follow"];
     /// In an epilogue, a function with a frame pointer has its frame where every other one has it.
     AnEpilogueHasOneFrame => ["carrick-nt-user an_epilogue_that_has_run_halfway" says "another frame before"];
+    /// The CPU says the same for `hlt` as for an address that can't be, and nobody looks at the instruction.
+    HltIsABadAddress => ["carrick-nt-user only_hlt_is_privileged" says "left: (3221225477, 2)"];
+    /// It also says the same if a division's result is too large.
+    EveryDivisionIsByZero => ["carrick-nt-user a_division_says_by_what_it_divides" says "another divisor of div byte ptr"];
 }

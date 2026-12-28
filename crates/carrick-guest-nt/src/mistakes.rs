@@ -24,6 +24,10 @@ carrick_wire::mistakes! {
     ABreakpointIsBehindItself => ["carrick-nt a_program_hears_what_has_happened" says "Windows didn't say int3: "];
     /// `CONTEXT` has no room for the upper halves of the vector registers, and nobody puts them back.
     UpperHalvesAreForgotten => ["carrick-nt it_goes_on_with_what_a_handler_chose" says "the upper half"];
+    /// `CONTEXT` has two places for `mxcsr`, and a handler has changed the one that counts.
+    TheOtherMxcsrCounts => ["carrick-nt it_goes_on_with_what_a_handler_chose" says "the other mxcsr"];
+    /// A handler sets flags that no program gets from Windows.
+    AHandlerSetsEveryFlag => ["carrick-nt it_goes_on_with_what_a_handler_chose" says "flags that a handler can't change"];
     /// A process has ended, and its handles are still there.
     AHandleIsKept => ["carrick-nt a_long_write_goes_out_whole" says "not every slot is back"];
     /// The status block is only checked when writing the result, after bytes have already gone out.

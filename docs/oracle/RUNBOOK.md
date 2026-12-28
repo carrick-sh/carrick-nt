@@ -102,7 +102,7 @@ capture echo_cmdline_env --app-args "arg1 arg2" --env CARRICK_TEST=differential_
 | `file_rules` | names without case, forbidden names, sharing, and deleting or renaming what is open |
 | `unwinding` | what one step up from a frame does to the registers, what a handler hears about its frame, and what a frame gets back when it takes an exception. Also an exception while another one is on its way |
 
-Our own libraries can't run these yet, from `exceptions` on.
+Our own libraries can't run all of them yet. `crates/carrick-nt/tests/windows.rs` has those that they do.
 
 `cargo test --no-fail-fast -p carrick-conformance-nt --test programs` verifies that every committed receipt matches the kept binary and its source, and `cargo test --no-fail-fast -p carrick-nt --test windows` checks Carrick's kernel against the recordings. If a test fails after a new recording, Windows is right and our kernel must be updated to match.
 

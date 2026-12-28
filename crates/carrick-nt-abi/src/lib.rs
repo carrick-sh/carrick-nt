@@ -23,8 +23,8 @@ pub use pointer::{ByteCount, GuestPtr, GuestVa, UserLength};
 pub use service::NtServiceId;
 pub use status::NtStatus;
 pub use wire::{
-    eq_ignore_ascii_case_utf16, find_environment_variable, IoStatusBlock, ObjectAttributes,
-    OurParameters, Peb, RtlUserProcessParameters, Teb, UnicodeString,
+    eq_ignore_ascii_case_utf16, find_environment_variable, IoStatusBlock, LoadedImage,
+    ObjectAttributes, OurParameters, Peb, RtlUserProcessParameters, Teb, UnicodeString,
 };
 
 #[cfg(test)]
