@@ -113,6 +113,12 @@ done
 for word in makes crashes terminates; do
   capture end_edges --app-args $word --timeout 60 --output tests/oracle/receipts/end_edges-$word.json
 done
+# It needs `vcruntime140.dll`, which comes with Microsoft's redistributable. Only where that is already: nothing is installed for this, and no byte of it is
+# taken away. If the usual image lacks it, `--image` names another one.
+capture rust_panics --timeout 60
+for word in nobody-takes-it drop-panics cant-unwind which-library; do
+  capture rust_panics --app-args $word --timeout 60 --output tests/oracle/receipts/rust_panics-$word.json
+done
 # Not with `size-freed`: 19 of 20 runs ended with 0xc0000374, and one said 136 and went on.
 for word in size-null size-middle again-freed again-middle long-twice; do
   capture heap_wrong --app-args $word --output tests/oracle/receipts/heap_wrong-$word.json
@@ -173,6 +179,7 @@ capture echo_cmdline_env --app-args "arg1 arg2" --env CARRICK_TEST=differential_
 | `machine_says` | the machine's time zone (run it where the clock is on UTC), how long the computer's names are said to be, the list of processes, and the list of a program's libraries. The names themselves stay on the machine |
 | `handler_looks` | what a frame's handler sees of the flags and registers that the first handlers changed, which of them the program has afterwards, and how far below the failed instruction each handler begins |
 | `mutex_edges` | the edges of a mutex: its names and how long they can be, one that its owner left behind in a wait for several, and who gets it when three wait and the first is suspended. It waits often, and takes some seconds |
+| `rust_panics` | a Rust program with its whole standard library that panics in many ways: what each frame does as it's left, panics while another one is on its way, and panics in threads. Rust finds its way back with two functions of `vcruntime140.dll`, and the machine needs that library. With `nobody-takes-it`, `drop-panics` and `cant-unwind` it ends, and the exit code is the answer. With `which-library` it says the version of `vcruntime140.dll`, for the record alone: ours is another library |
 | `heap_wrong` | what the heap says of a block that it doesn't have: `HeapSize` and `HeapReAlloc` of one that has been given back and of an address inside a block, `HeapSize` of nothing, and a long block that is given back twice. Each word is one question, because the program may end with it |
 | `rust_names` | what every program with Rust's standard library names, whether it uses it or not: a mutex with a name, which thread may let it go, a thread's own registers (`RtlCaptureContext`), and `NtReadFile` with one thing wrong after the other |
 | `handler_ends` | how a program ends when nobody takes its exception: which frames hear of it, whether the filter is asked again, and with which code it ends. Each word is another way |

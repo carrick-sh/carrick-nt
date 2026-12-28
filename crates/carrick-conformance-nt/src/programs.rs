@@ -17,6 +17,8 @@ use std::{
 pub enum Kind {
     /// For a console.
     Program,
+    /// The same with Rust's whole standard library, whose panics find their way back.
+    RustProgram,
     Library,
 }
 
@@ -363,6 +365,12 @@ pub const MUTEX_EDGES: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/mutex_edges",
     kind: Kind::Program,
 };
+/// A Rust program with its standard library that panics in many ways.
+pub const RUST_PANICS: Kept = Kept {
+    file: "rust_panics.exe",
+    package: "crates/carrick-conformance-nt/fixtures/rust_panics",
+    kind: Kind::RustProgram,
+};
 /// What the heap says of a block that it doesn't have.
 pub const HEAP_WRONG: Kept = Kept {
     file: "heap_wrong.exe",
@@ -420,7 +428,7 @@ pub const BCRYPTPRIMITIVES: Kept = Kept {
     package: "crates/carrick-bcryptprimitives",
     kind: Kind::Library,
 };
-pub const ALL: [Kept; 55] = [
+pub const ALL: [Kept; 56] = [
     HELLO_CONSOLE,
     ECHO_CMDLINE_ENV,
     START_STATE,
@@ -466,6 +474,7 @@ pub const ALL: [Kept; 55] = [
     MACHINE_SAYS,
     HANDLER_LOOKS,
     MUTEX_EDGES,
+    RUST_PANICS,
     HEAP_WRONG,
     RUST_NAMES,
     THREAD_STOPS,
@@ -498,7 +507,7 @@ const fn ends(name: &'static str, kept: Kept, words: &'static [&'static str]) ->
     Recording { name, kept, words }
 }
 /// Every recording that there must be.
-pub const RECORDINGS: [Recording; 118] = [
+pub const RECORDINGS: [Recording; 123] = [
     plain("hello_console", HELLO_CONSOLE),
     Recording {
         name: "echo_cmdline_env",
@@ -630,6 +639,15 @@ pub const RECORDINGS: [Recording; 118] = [
     plain("machine_says", MACHINE_SAYS),
     plain("handler_looks", HANDLER_LOOKS),
     plain("mutex_edges", MUTEX_EDGES),
+    plain("rust_panics", RUST_PANICS),
+    ends(
+        "rust_panics-nobody-takes-it",
+        RUST_PANICS,
+        &["nobody-takes-it"],
+    ),
+    ends("rust_panics-drop-panics", RUST_PANICS, &["drop-panics"]),
+    ends("rust_panics-cant-unwind", RUST_PANICS, &["cant-unwind"]),
+    ends("rust_panics-which-library", RUST_PANICS, &["which-library"]),
     ends("heap_wrong-size-null", HEAP_WRONG, &["size-null"]),
     ends("heap_wrong-size-middle", HEAP_WRONG, &["size-middle"]),
     ends("heap_wrong-again-freed", HEAP_WRONG, &["again-freed"]),
@@ -764,7 +782,10 @@ impl Kept {
     }
     pub fn build_from(&self, sources: &Sources) -> Result<Vec<u8>, String> {
         let mut flags = vec![
-            "-Cpanic=abort",
+            match self.kind {
+                Kind::RustProgram => "-Cpanic=unwind",
+                Kind::Program | Kind::Library => "-Cpanic=abort",
+            },
             // Rust brings this one along.
             "-Clinker=rust-lld",
             // A list of names for a debugger has the folder in it where this was built, and the program has a hash of
@@ -778,7 +799,7 @@ impl Kept {
             flags.push("-Clink-arg=/Brepro")
         }
         flags.push(match self.kind {
-            Kind::Program => "-Clink-arg=/entry:mainCRTStartup",
+            Kind::Program | Kind::RustProgram => "-Clink-arg=/entry:mainCRTStartup",
             Kind::Library => "-Clink-arg=/entry:DllMain",
         });
         // The folder counts in this one, as it does for a part that lies outside of its workspace.
@@ -788,7 +809,7 @@ impl Kept {
         }
         // The profile of our libraries is in `Cargo.toml`. A program has one of its own.
         let profile = match self.kind {
-            Kind::Program => "release",
+            Kind::Program | Kind::RustProgram => "release",
             Kind::Library => "library",
         };
         let built = Command::new(env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
