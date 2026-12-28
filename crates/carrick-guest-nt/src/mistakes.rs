@@ -76,4 +76,16 @@ carrick_wire::mistakes! {
     ZeroWriteSkipsClosedPipe => ["carrick-nt a_write_to_a_closed_pipe_is_refused" says "a zero-length write to a closed pipe succeeded"];
     /// The buffer readability look stops after the first page, letting earlier pages go out before faulting.
     BufferProbeStopsAtFirstPage => ["carrick-nt a_partially_mapped_buffer_writes_nothing" says "bytes went out despite a partially mapped buffer"];
+    /// A timer is set again, and nobody asks whether it's still in a clock.
+    ATimerJoinsTwice => ["carrick-guest-nt timers::model::every_order_of_two_cpus" says "a node was enrolled twice"];
+    /// It was set on one CPU, and is set again on another, which looks for it in its own clock.
+    ATimerAsksThisClock => ["carrick-guest-nt timers::model::every_order_of_two_cpus" says "it waits in another clock"];
+    /// A clock's call comes late. Meanwhile the timer was set for another time, and the call counts for that.
+    AnOldCallCounts => ["carrick-guest-nt timers::model::every_order_of_two_cpus" says "it comes too early"];
+    /// A machine that was late goes through every period that has passed.
+    EachMissedTimeComes => ["carrick-guest-nt timers::tests::a_late_timer_comes_once" says "each time that it has missed comes"];
+    /// The last handle is closed, and the timer's clock still has it.
+    ATimerRunsForEver => ["carrick-guest-nt timers::tests::a_timer_ends_with_its_last_handle" says "nobody can hear of it, and it runs"];
+    /// A program can make the clock's queue as long as it wants.
+    TimersHaveNoLimit => ["carrick-guest-nt timers::tests::as_many_timers_as_there_may_be" says "there is no limit"];
 }

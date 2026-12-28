@@ -6,11 +6,12 @@ use crate::{
     objects::{Handles, Object, Room},
     regs::NtRegs,
     threads::{ItsMemory, Numbers, ThreadNr},
+    timers::{There, Timer},
     waits::Waitable,
 };
 use carrick_arch::{Arch, UserVa};
 use carrick_kernel::*;
-use carrick_mem::{Pool, Pooled, Ref, Sys, as_dyn};
+use carrick_mem::{NoMemory, Pool, Pooled, Ref, Sys, as_dyn};
 use carrick_nt_abi::{NtHandle, NtStatus};
 use carrick_nt_payload::Image;
 use carrick_sync::{Alerts, At, Drain, Locked, ObjectL, SignalsL, Top};
@@ -26,15 +27,24 @@ pub struct Nt<S: Sys> {
     processes: Pool<NtProcess<S>>,
     pub(crate) waitables: Pool<Waitable<S>>,
     pub(crate) numbers: Locked<Numbers<S>, ObjectL, S>,
+    /// Each that runs is in a CPU's clock, and [`Personality::audit`] shows it there.
+    pub(crate) timers: Pool<Timer<S>>,
+    pub(crate) timers_there: Locked<There, ObjectL, S>,
 }
-impl<S: Sys> Default for Nt<S> {
-    fn default() -> Self {
-        Nt {
+impl<S: Sys> Nt<S> {
+    pub fn new(at: &mut At<'_, Top>) -> Result<Self, NoMemory> {
+        Ok(Nt {
             threads: Pool::new::<S>(),
             processes: Pool::new::<S>(),
             waitables: Pool::new::<S>(),
             numbers: Locked::new(Numbers::none()),
-        }
+            timers: Pool::listed::<S, _>(at)?,
+            timers_there: Locked::new(There::NONE),
+        })
+    }
+    /// Its timers wait, each in a CPU's clock.
+    pub(crate) fn shows(&self, idle: &mut AllIdle<'_, S>) -> Result<(), Finding> {
+        idle.each(&self.timers, |timer, idle| timer.shows(idle))
     }
 }
 impl<S: Sys> Personality<S> for Nt<S>
@@ -73,9 +83,8 @@ where
             thread: as_dyn!(thread, dyn ThreadRole<S>),
         })
     }
-    /// Nothing of its own waits.
-    fn audit(&self, _: &mut AllIdle<'_, S>) -> Result<(), Finding> {
-        Ok(())
+    fn audit(&self, idle: &mut AllIdle<'_, S>) -> Result<(), Finding> {
+        self.shows(idle)
     }
 }
 

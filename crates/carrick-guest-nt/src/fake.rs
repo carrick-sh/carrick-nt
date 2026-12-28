@@ -9,17 +9,22 @@ use carrick_ladder::{
     fake_cpu::{FakeCpu, Host},
     hosted::{Slow, boot_with, launch_as, stop},
 };
-use carrick_mem::{Pool, Pooled, Ref, as_dyn};
+use carrick_mem::{NoMemory, Pool, Pooled, Ref, as_dyn};
 use carrick_sync::{Alerts, At, Drain, Top};
-use carrick_wire::{End, PersonalityName, StartError, Ticks};
+use carrick_wire::{End, PersonalityName, Setting, StartError, Ticks, WallTime};
 
 pub(crate) type S = Real<FakeCpu>;
 const NAME: PersonalityName = PersonalityName::of(b"fake");
 
 /// What all processes of one test share.
-pub(crate) trait Shared: Default + Send + Sync + 'static {
+pub(crate) trait Shared: Sized + Send + Sync + 'static {
+    fn new(at: &mut At<'_, Top>) -> Result<Self, NoMemory>;
     /// What one process does. `what` comes from the test.
     fn does(&'static self, cx: &mut Cx<'_, S>, what: &[u8]) -> Result<(), StartError>;
+    /// Shows whatever waits, but for threads.
+    fn audit(&self, _: &mut AllIdle<'_, S>) -> Result<(), Finding> {
+        Ok(())
+    }
 }
 struct Kind<X: Shared> {
     roles: Pool<Role<X>>,
@@ -63,8 +68,8 @@ impl<X: Shared> Personality<S> for Kind<X> {
             thread: as_dyn!(thread, dyn ThreadRole<S>),
         })
     }
-    fn audit(&self, _: &mut AllIdle<'_, S>) -> Result<(), Finding> {
-        Ok(())
+    fn audit(&self, idle: &mut AllIdle<'_, S>) -> Result<(), Finding> {
+        self.shared.audit(idle)
     }
 }
 
@@ -80,7 +85,7 @@ impl Processes {
             run::<FakeCpu>(record, cpu, |kinds, at| {
                 let kind = Kind {
                     roles: Pool::new::<S>(),
-                    shared: X::default(),
+                    shared: X::new(at)?,
                 };
                 kinds.add(at, kind)
             })
@@ -104,6 +109,10 @@ impl Processes {
     /// It's later now, and no CPU has looked at its clock yet.
     pub(crate) fn time_passes(&mut self, by: Ticks) {
         self.host.time_passes(by)
+    }
+    /// What the host's wall clock says when the machine's counter is 0.
+    pub(crate) fn set_wall(&mut self, to: WallTime) {
+        self.host.set_wall(Setting::always(to))
     }
     /// Every CPU hears that a time has come. It comes back once all sleep again.
     pub(crate) fn alarms(&mut self) {

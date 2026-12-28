@@ -3,7 +3,7 @@ use crate::{
     exception, handlers,
     nt::NtThread,
     regs::{Call, NtRegs},
-    threads, waits,
+    threads, timers, waits,
 };
 use carrick_arch::{Access, Arch, PAGE, UserVa};
 use carrick_kernel::{Cx, Kill, Stream, StreamEnd};
@@ -56,6 +56,13 @@ where
         Some(NtServiceId::MakesEvent) => waits::make_event(cx, me, call),
         Some(NtServiceId::SetsEvent) => waits::set_event(cx, me, call),
         Some(NtServiceId::WaitsForAny) => waits::wait_for_any(cx, me, call),
+        Some(NtServiceId::MakesTimer) => waits::make_timer(cx, me, call),
+        Some(NtServiceId::SetsTimer) => waits::set_timer(cx, me, call),
+        Some(NtServiceId::StopsTimer) => waits::stop_timer(cx, me, call),
+        Some(NtServiceId::TellsTime) => {
+            timers::tell(cx);
+            Ok(())
+        }
         None => Err(Early::Unwritten),
     };
     let status = match done {

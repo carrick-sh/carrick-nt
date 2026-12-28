@@ -6,7 +6,7 @@ use crate::{
     objects::{Handles, Object, Room},
 };
 use carrick_ladder::{alone::alone, fake_cpu::FakeCpu};
-use carrick_sync::{Law, Locked, SignalsL};
+use carrick_sync::{Law, Locked, SignalsL, Top};
 use carrick_wire::{StartError, Ticks};
 use core::slice::from_ref;
 use std::{
@@ -19,9 +19,11 @@ use std::{
 
 /// How many have come to the end of their looks.
 static DONE: AtomicU32 = AtomicU32::new(0);
-#[derive(Default)]
 struct Looks(Nt<S>);
 impl Shared for Looks {
+    fn new(at: &mut At<'_, Top>) -> Result<Self, NoMemory> {
+        Nt::new(at).map(Looks)
+    }
     fn does(&'static self, cx: &mut Cx<'_, S>, _: &[u8]) -> Result<(), StartError> {
         let at = &mut cx.at;
         let (thread, _) = self.0.new_thread(at)?;
@@ -29,11 +31,14 @@ impl Shared for Looks {
         assert_eq!(thread.code(at), None, "it runs");
         thread.will_end(at, first);
         assert_eq!(thread.code(at), None, "it's still there");
-        assert!(thread.signal.try_now(at, &()).is_none(), "it's still there");
+        assert!(
+            thread.signal().try_now(at, &()).is_none(),
+            "it's still there"
+        );
         thread.will_end(at, second);
         thread.has_ended(at);
         assert_eq!(thread.code(at), Some(first), "its first word is right");
-        assert!(thread.signal.try_now(at, &()).is_some(), "it has ended");
+        assert!(thread.signal().try_now(at, &()).is_some(), "it has ended");
         DONE.fetch_add(1, SeqCst);
         Ok(())
     }
@@ -59,15 +64,6 @@ struct OneThread {
     itself: Locked<Itself, ObjectL, S>,
     handles: Locked<Handles<S>, SignalsL, S>,
 }
-impl Default for OneThread {
-    fn default() -> Self {
-        OneThread {
-            nt: Nt::default(),
-            itself: Locked::new(Itself::default()),
-            handles: Locked::new(Handles::none()),
-        }
-    }
-}
 /// What a process does with the thread and its handle.
 const BEGINS: u8 = 0;
 /// So many milliseconds at most, or for ever if it's 0. Then it looks once more, if the thread has ended.
@@ -82,6 +78,13 @@ fn heard() -> Vec<(Came, Option<NtStatus>)> {
     core::mem::take(&mut *HEARD.lock().unwrap())
 }
 impl Shared for OneThread {
+    fn new(at: &mut At<'_, Top>) -> Result<Self, NoMemory> {
+        Ok(OneThread {
+            nt: Nt::new(at)?,
+            itself: Locked::new(Itself::default()),
+            handles: Locked::new(Handles::none()),
+        })
+    }
     fn does(&'static self, cx: &mut Cx<'_, S>, what: &[u8]) -> Result<(), StartError> {
         let handle = NtHandle::FIRST_INPUT;
         match *what {

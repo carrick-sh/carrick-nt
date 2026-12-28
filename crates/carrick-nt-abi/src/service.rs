@@ -56,6 +56,16 @@ pub enum NtServiceId {
     /// Our own: waits for one of several objects. How many there are, the address of their handles, and a time in milliseconds. It gives back
     /// which one it was, counted from 0.
     WaitsForAny = 18,
+    /// Our own: makes a timer. Whether it stays set once its time has come. It gives back a handle.
+    MakesTimer = 19,
+    /// Our own: sets a timer. Its handle, when it comes, in units of 100 ns as Windows counts them, and after how many
+    /// milliseconds once more, or 0.
+    SetsTimer = 20,
+    /// Our own: a timer doesn't come any more. Its handle.
+    StopsTimer = 21,
+    /// Our own: what time it is. How long the machine's counter has run, and what the wall clock says, both in units of
+    /// 100 ns. The second one counts from 1601.
+    TellsTime = 22,
 }
 
 impl NtServiceId {
@@ -81,6 +91,10 @@ impl NtServiceId {
             16 => Some(Self::MakesEvent),
             17 => Some(Self::SetsEvent),
             18 => Some(Self::WaitsForAny),
+            19 => Some(Self::MakesTimer),
+            20 => Some(Self::SetsTimer),
+            21 => Some(Self::StopsTimer),
+            22 => Some(Self::TellsTime),
             _ => None,
         }
     }
@@ -113,6 +127,10 @@ impl fmt::Debug for NtServiceId {
             Self::MakesEvent => write!(f, "MakesEvent (16)"),
             Self::SetsEvent => write!(f, "SetsEvent (17)"),
             Self::WaitsForAny => write!(f, "WaitsForAny (18)"),
+            Self::MakesTimer => write!(f, "MakesTimer (19)"),
+            Self::SetsTimer => write!(f, "SetsTimer (20)"),
+            Self::StopsTimer => write!(f, "StopsTimer (21)"),
+            Self::TellsTime => write!(f, "TellsTime (22)"),
         }
     }
 }
@@ -138,6 +156,10 @@ impl fmt::Display for NtServiceId {
             Self::MakesEvent => write!(f, "MakesEvent"),
             Self::SetsEvent => write!(f, "SetsEvent"),
             Self::WaitsForAny => write!(f, "WaitsForAny"),
+            Self::MakesTimer => write!(f, "MakesTimer"),
+            Self::SetsTimer => write!(f, "SetsTimer"),
+            Self::StopsTimer => write!(f, "StopsTimer"),
+            Self::TellsTime => write!(f, "TellsTime"),
         }
     }
 }

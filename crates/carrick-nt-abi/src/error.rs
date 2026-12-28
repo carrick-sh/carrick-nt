@@ -22,6 +22,8 @@ impl Win32Error {
     pub const NOT_ENOUGH_MEMORY: Self = Self(8);
     /// ERROR_GEN_FAILURE (31): something else, which has no error of its own here yet.
     pub const GEN_FAILURE: Self = Self(31);
+    /// ERROR_NOT_SUPPORTED (50).
+    pub const NOT_SUPPORTED: Self = Self(50);
     /// ERROR_INVALID_PARAMETER (87).
     pub const INVALID_PARAMETER: Self = Self(87);
     /// ERROR_NO_DATA (232): "The pipe is being closed."
