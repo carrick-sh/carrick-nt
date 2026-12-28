@@ -10,6 +10,7 @@
 //! - Microsoft Learn: `CLIENT_ID` (Winternl.h)
 //!   <https://learn.microsoft.com/en-us/windows/win32/api/winternl/ns-winternl-teb>
 
+use crate::error::Win32Error;
 use crate::handle::NtHandle;
 use crate::image::Rva;
 use crate::pointer::GuestVa;
@@ -255,6 +256,10 @@ pub struct Teb {
     pub number: u64,
     pub reserved2: [GuestVa; 2],
     pub process_environment_block: GuestVa,
+    /// What `GetLastError` says. The page calls this reserved too. Programs built by Go read it here by themselves, without a call
+    /// (its runtime for Windows on x86-64, which has a BSD licence).
+    pub last_error: Win32Error,
+    pub _gap: u32,
 }
 
 /// Searches a double-null-terminated UTF-16 environment block for a variable by name.
@@ -366,4 +371,5 @@ const _: () = {
     assert!(offset_of!(Teb, stack_limit) == 2 * 8);
     assert!(offset_of!(Teb, itself) == 6 * 8);
     assert!(offset_of!(Teb, process_environment_block) == 12 * 8);
+    assert!(offset_of!(Teb, last_error) == 13 * 8);
 };

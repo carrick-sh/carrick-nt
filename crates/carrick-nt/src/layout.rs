@@ -2,7 +2,7 @@
 use carrick::LaunchSpec;
 use carrick_arch::{PAGE, Pages, Rights, UserVa, VaRange};
 use carrick_guest_nt::NT;
-use carrick_nt_abi::{GuestVa, LoadedImage, NtHandle, Rva};
+use carrick_nt_abi::{GuestVa, LoadedImage, NtHandle, Rva, ThreadSlots};
 use carrick_nt_payload::{Image, Part, Start};
 use carrick_pe_loader::{
     ExportError, ExportProvider, ExportTarget, ImportError, ImportSymbolRef, MappingError,
@@ -205,14 +205,16 @@ fn payload(program: &Program) -> Result<Vec<u8>, BadProgram> {
         images,
         stack: (VirtualAddress::new(LOWEST), VirtualAddress::new(stack_end)),
     });
-    for (at, bytes) in [
-        (THREAD_AT, blocks.teb_bytes),
-        (PROCESS_AT, blocks.peb_bytes),
-        (PARAMETERS_AT, blocks.process_parameters_bytes),
+    let params = blocks.process_parameters_bytes;
+    for (at, len, bytes) in [
+        // The slots for thread-local data begin with zeros.
+        (THREAD_AT, ThreadSlots::BLOCK_LEN, blocks.teb_bytes),
+        (PROCESS_AT, blocks.peb_bytes.len(), blocks.peb_bytes),
+        (PARAMETERS_AT, params.len(), params),
     ] {
         all.push(Piece {
             at,
-            pages: pages_for(bytes.len()),
+            pages: pages_for(len),
             rights: Some(WRITE),
             bytes,
         })

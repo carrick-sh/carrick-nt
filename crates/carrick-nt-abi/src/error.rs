@@ -1,0 +1,64 @@
+//! What `GetLastError` says.
+//!
+//! Citations:
+//! - Microsoft Learn: "System Error Codes (0-499)" and "(500-999)"
+use crate::NtStatus;
+
+/// An error as Win32 names it.
+#[repr(transparent)]
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub struct Win32Error(u32);
+
+impl Win32Error {
+    /// ERROR_SUCCESS (0).
+    pub const NONE: Self = Self(0);
+    /// ERROR_INVALID_FUNCTION (1): nobody has written this call yet, or this case of it.
+    pub const INVALID_FUNCTION: Self = Self(1);
+    /// ERROR_ACCESS_DENIED (5).
+    pub const ACCESS_DENIED: Self = Self(5);
+    /// ERROR_INVALID_HANDLE (6).
+    pub const INVALID_HANDLE: Self = Self(6);
+    /// ERROR_NOT_ENOUGH_MEMORY (8).
+    pub const NOT_ENOUGH_MEMORY: Self = Self(8);
+    /// ERROR_GEN_FAILURE (31): something else, which has no error of its own here yet.
+    pub const GEN_FAILURE: Self = Self(31);
+    /// ERROR_INVALID_PARAMETER (87).
+    pub const INVALID_PARAMETER: Self = Self(87);
+    /// ERROR_NO_DATA (232): "The pipe is being closed."
+    pub const NO_DATA: Self = Self(232);
+    /// WAIT_TIMEOUT (258).
+    pub const WAIT_TIMEOUT: Self = Self(258);
+    /// ERROR_NOACCESS (998): "Invalid access to memory location."
+    pub const NOACCESS: Self = Self(998);
+    /// ERROR_NO_SYSTEM_RESOURCES (1450).
+    pub const NO_SYSTEM_RESOURCES: Self = Self(1450);
+
+    /// What Win32 says for a status. `None` if the call has done what it should.
+    ///
+    /// One of them looks like success and isn't: the time is over.
+    pub const fn of(status: NtStatus) -> Option<Self> {
+        Some(match status {
+            NtStatus::STATUS_TIMEOUT => Self::WAIT_TIMEOUT,
+            NtStatus::STATUS_INVALID_HANDLE | NtStatus::STATUS_OBJECT_TYPE_MISMATCH => {
+                Self::INVALID_HANDLE
+            }
+            NtStatus::STATUS_NO_MEMORY => Self::NOT_ENOUGH_MEMORY,
+            NtStatus::STATUS_INVALID_PARAMETER => Self::INVALID_PARAMETER,
+            NtStatus::STATUS_ACCESS_DENIED => Self::ACCESS_DENIED,
+            NtStatus::STATUS_ACCESS_VIOLATION => Self::NOACCESS,
+            NtStatus::STATUS_INSUFFICIENT_RESOURCES => Self::NO_SYSTEM_RESOURCES,
+            NtStatus::STATUS_PIPE_CLOSING => Self::NO_DATA,
+            NtStatus::STATUS_NOT_IMPLEMENTED => Self::INVALID_FUNCTION,
+            _ if status.is_success() => return None,
+            _ => Self::GEN_FAILURE,
+        })
+    }
+    /// Bare: `GetLastError` returns it, and `SetLastError` takes anything.
+    pub const fn from_raw(raw: u32) -> Self {
+        Self(raw)
+    }
+    /// Bare: as above.
+    pub const fn as_u32(self) -> u32 {
+        self.0
+    }
+}

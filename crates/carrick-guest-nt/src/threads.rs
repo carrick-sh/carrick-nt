@@ -17,7 +17,7 @@ use carrick_kernel::{Cx, ThreadRole};
 use carrick_mem::{
     Map, MapError, Mapped, Mark, NewMapping, NoMemory, Ref, Row, Sys, Vacant, as_dyn,
 };
-use carrick_nt_abi::{NtHandle, NtStatus};
+use carrick_nt_abi::{NtHandle, NtStatus, ThreadSlots};
 use carrick_sync::{At, Killed, Law, Level, MayWaitForever};
 #[cfg(carrick_planted)]
 use carrick_wire::must;
@@ -76,13 +76,14 @@ impl<S: Sys> Nt<S> {
     pub(crate) fn new_thread<H: MayWaitForever>(
         &'static self,
         at: &mut At<'_, H>,
-    ) -> Result<Ref<Waitable<S>>, NoMemory> {
+    ) -> Result<(Ref<Waitable<S>>, ThreadNr), NoMemory> {
         let room = Vacant::new(at)?;
         let number = self.numbers.with(at, |all, _| all.take(room));
         // A thousand million threads don't fit into any machine.
         let number = number.ok_or(NoMemory)?;
         // If there's no memory for it, it's dropped, and gives its number back.
-        Ref::new(at, &self.waitables, Waitable::thread(number, self))
+        let object = Ref::new(at, &self.waitables, Waitable::thread(number, self))?;
+        Ok((object, number))
     }
 }
 
@@ -107,13 +108,17 @@ pub(crate) struct ItsMemory {
     stack: VaRange,
     block: VaRange,
 }
+const _: () = check(
+    ItsMemory::BLOCK.bytes() >= ThreadSlots::BLOCK_LEN as u64,
+    "a thread's block is too short",
+);
 impl ItsMemory {
     /// Each part begins at a multiple of 64 KiB, as every place on Windows does ("allocation granularity").
     const STEP: Pages = Pages(16);
     /// Whoever runs over the end of the stack ends there.
     const GUARD: Pages = Self::STEP;
-    /// 0x1788 bytes, as Microsoft's page for `TEB` has it, and room for what our libraries need.
-    const BLOCK: Pages = Pages(2);
+    /// All that `ThreadSlots` counts.
+    const BLOCK: Pages = Pages(5);
     /// Bare: a count of bytes, as the program has said it. `None` if no stack can have it.
     fn stack_of(bytes: u64) -> Option<Pages> {
         const PAGE: u64 = Pages(1).bytes();
@@ -198,7 +203,11 @@ where
     let stack = ItsMemory::stack_of(stack).ok_or(NtStatus::STATUS_INVALID_PARAMETER)?;
     let memory = ItsMemory::new(cx, stack)?;
     let made = comes(cx, me, (pc, [first, second]), memory);
-    let (handle, number) = made.inspect_err(|_| memory.goes(cx))?;
+    let (handle, number) = made.inspect_err(|_| {
+        if !wrong!(AFailedThreadKeepsItsStack) {
+            memory.goes(cx)
+        }
+    })?;
     cx.regs().gives([handle.as_u64(), number.id().into()]);
     Ok(())
 }
@@ -215,11 +224,11 @@ where
     let none = |_: NoMemory| NtStatus::STATUS_NO_MEMORY;
     let kind = me.process.kind;
     let room = Room::new(&mut cx.at).map_err(none)?;
-    let object = kind.new_thread(&mut cx.at).map_err(none)?;
-    let number = object.number;
+    let (object, number) = kind.new_thread(&mut cx.at).map_err(none)?;
     let role = NtThread {
         process: me.process.clone(),
         object: object.clone(),
+        number,
         memory: Some(memory),
         #[cfg(carrick_planted)]
         maker: Some(me.object.clone()),
@@ -247,6 +256,10 @@ where
     });
     let ready = ready.map_err(none)?;
     #[cfg(carrick_planted)]
+    if words == [late::NO_MEMORY; 2] {
+        return Err(none(NoMemory).into());
+    }
+    #[cfg(carrick_planted)]
     let free = late::stays(cx, me, words);
     let its = &me.process.handles;
     let done = its.with(&mut cx.at, |all, at| {
@@ -270,8 +283,8 @@ where
     done
 }
 
-/// A maker that is ended when its thread has everything and isn't there yet. No program can make that happen, so in these builds one can ask
-/// for it.
+/// A maker that is ended when its thread has everything and isn't there yet, or that has no memory for the last bit of it. No program can make
+/// that happen, so in these builds one can ask for it.
 #[cfg(carrick_planted)]
 pub mod late {
     use super::*;
@@ -281,6 +294,9 @@ pub mod late {
 
     /// Bare: if a new thread's second word is this, its maker stays where it is until its process ends.
     pub const MAKER: u64 = 0x6d61_6b65_725f_6c61;
+
+    /// Bare: if both words are this, there's no memory left just before the thread would come.
+    pub const NO_MEMORY: u64 = 0x6e6f_5f6d_656d_6f72;
 
     /// It writes something to the address in the first word, so whoever ends the process can wait until the maker is here. Gives back the
     /// handle that is free.
@@ -319,12 +335,15 @@ pub mod late {
     }
 }
 
-/// `ExitThread`: a code. Its memory goes while the thread is still there, so whoever hears of its end finds it gone. That it has ended, only
-/// [`ending`](ThreadRole::ending) says.
+/// `ExitThread`: a code, and what the process ends with if it was the last thread. Its memory goes while the thread is still there, so whoever
+/// hears of its end finds it gone. That it has ended, only [`ending`](ThreadRole::ending) says.
 pub(crate) fn end<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: Call) -> Early {
-    let [code, ..] = call.first;
-    let code = low_half(code);
-    (me.object).will_end(&mut cx.at, NtStatus::from_raw(code));
+    let [its, last, ..] = call.first;
+    let [its, mut code] = [its, last].map(low_half);
+    (me.object).will_end(&mut cx.at, NtStatus::from_raw(its));
+    if wrong!(AThreadsCodeIsItsProcesses) {
+        code = its
+    }
     #[cfg(carrick_planted)]
     if wrong!(AnEndIsToldTooEarly)
         && let Some(maker) = &me.maker
@@ -347,9 +366,10 @@ where
 {
     let [handle, ..] = call.first;
     let its = me.waitable(&mut cx.at, NtHandle::from_raw(handle))?;
+    let number = its.number()?;
     // "STILL_ACTIVE" is the same number.
     let code = its.code(&mut cx.at).unwrap_or(NtStatus::STATUS_PENDING);
-    let more = [code.as_u32(), its.number.id()];
+    let more = [code.as_u32(), number.id()];
     cx.regs().gives(more.map(u64::from));
     Ok(())
 }

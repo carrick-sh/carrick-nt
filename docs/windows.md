@@ -9,7 +9,7 @@ A program sees something else here than on real Windows, and it's meant to be so
 - **The upper halves of the vector registers lie in a place of our own.** `CONTEXT` has no room for them. Our kernel writes them beside it and takes them back from there. Real Windows has a form of its own for them, which programs can ask for. We don't have that yet.
 - **A stack that is used up is an ordinary bad address.** Windows has a code for it, `0xc00000fd`, and leaves the handlers some room. Our stacks don't grow yet.
 - **The second pass has the same limit on its steps.** Some frames have already heard then that the program leaves them, so there is no way back, and the program ends.
-- **A program can't leave all of its frames to end a thread.** Windows has `EXCEPTION_EXIT_UNWIND` for that. A program can't make a second thread here yet, so the first one ends with the process.
+- **A program can't leave all of its frames to end a thread.** Windows has `EXCEPTION_EXIT_UNWIND` for that. Nobody has asked for it yet.
 - **`RtlVirtualUnwind` doesn't say where on the stack each register was.** Whoever gives it a last argument finds nothing new there. Nobody has asked for it yet.
 - **A division through `fs`, `gs` or an address of 32 bits is always one by 0.** Windows says if the result was too large instead. The CPU says the same for both, and our library doesn't work out such an address.
 - **`int 0x29` looks like a bad address.** A program says with it that it's broken, and Windows ends it at once. The core under us doesn't tell us which interrupt it was.
@@ -18,14 +18,27 @@ A program sees something else here than on real Windows, and it's meant to be so
 - **What `ContextFlags` leaves out stays as it was when the exception came.** Windows says the same of `rbx`. The registers that a function needn't keep, such as `rax`, may have something else there.
 
 ## Threads
-Our kernel has them. A program can't make one yet: the functions for that come next.
 - **All of a stack is there from the first step.** Each of its pages comes with the first touch, so it costs no more memory than on Windows. A program's file also says how much of the stack Windows should have ready (`SizeOfStackCommit`), and that has no effect here.
 - **The first thread's stack may have 128 MiB at most.** A program whose file asks for more is refused before it starts. There has to be room for it before the next thing in memory.
 - **The first thread's stack and block stay until the process ends**, even if that thread has gone before.
-- **A program that returns from its entry point ends as soon as it has no other thread.** Windows takes up to two and a half minutes for that (`returns.json`), and maybe waits for threads of its own.
+- **A program ends as soon as its last thread has.** Windows takes up to two and a half minutes for that (`returns.json`), and maybe waits for threads of its own. The program's exit code is 0 for both of us, whatever the last thread ended with (`thread_rules-alone.json`, `thread_rules-last.json`). Microsoft's page says that it's that thread's code.
+- **A new thread's last error is 0.** On Windows it's 50, which something in Windows' own libraries must have left there (`thread_rules.json`).
+- **`CreateThread` can't make a thread that waits to be started** (`CREATE_SUSPENDED`), and says that nobody has written it. Stopping a thread comes later, as a piece of its own.
+- **Only threads and events can be waited for.** A wait for an input or an output is refused. Windows lets a program wait for a console's input and for a process, and ours can't do either yet.
+- **If an object is set at the very moment at which a wait's time is over, the time may win.** The object stays set, and the next wait finds it. Nobody can make that moment happen on real Windows, so no recording says what it does.
+- **An event can't have a name.** Another program could find it by that, and here no program can find another one's objects yet.
+- **`SwitchToThread` always says that no other thread was ready.** Others do get their turn. Our kernel doesn't tell if there was one.
+- **A program that writes into its block at `0x1480` by itself finds the value there, and not with `TlsGetValue`.** A value counts for `TlsGetValue` only if `TlsSetValue` has put it there since the slot was given out. That is how a new slot is empty for every thread without going through all of them. Programs built by Go do both with their own instructions.
+- **A program that reads its block at `0x1480 + 8 * slot` by itself may find an old value.** If a slot was given back and given out again, `TlsGetValue` says 0 for it, and the old value still lies there until the thread sets a new one. A program that asks for its slots once and keeps them never sees that.
+- **Whether a value is an old one is known by a number that begins again after 2^32 changes of a slot.** A thread that has kept a value from exactly that long ago would find it again.
 
 ## Not asked yet
 We chose these, and real Windows may do something else.
+- A thread's stack is as long as the program's file says if `CreateThread` asks for less than 64 KiB. Windows does so for one byte, and for 64 KiB it doesn't (`thread_rules.json`). If the file says 0, a stack has 64 KiB.
+- `CreateEventW` leaves the last error as it was if it works.
+- The lowest two bits of a handle say nothing in every call that takes one. Windows was asked about a wait for an event and about closing one (`small_answers.json`).
+- A wait goes on if another thread closes the handle that it began with, and ends as if the handle were still there. Microsoft's page calls it undefined.
+- A thread takes a handler out of a list while another thread has an exception. If that one has just got the handler from the list, it still asks it once. The program can't give back the handler's memory at once.
 - A frame that answers 3 each time is asked again each time, until the search has taken all of its steps. Then the program ends with the exception's own code. Windows was asked about a frame that answers 3 once (`handler_rules-answers-3.json`).
 - The name of a library or of a function has to end in the section where it begins. If it goes on in the next one, we refuse the file.
 - A handler can't change where the program lands, nor with which registers. The program has to say so when it takes the exception.

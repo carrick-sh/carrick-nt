@@ -6,7 +6,7 @@ use carrick_conformance_nt::{
     comparator::{ExecutionObservation, ReceiptComparator},
     programs::{
         ECHO_CMDLINE_ENV, EXCEPTIONS, FAULTS, HANDLER_EDGES, HANDLER_RULES, HELLO_CONSOLE, Kept,
-        RETURNS, START_STATE, UNWINDING, WIDE_EXIT, WRITE_EDGES, root,
+        RETURNS, START_STATE, THREAD_RULES, UNWINDING, WIDE_EXIT, WRITE_EDGES, root,
     },
     receipt::OracleReceipt,
 };
@@ -18,7 +18,12 @@ fn recorded(name: &str) -> OracleReceipt {
     OracleReceipt::from_file(file.with_extension("json")).expect("what Windows did")
 }
 /// Lines that `docs/windows.md` names: what our kernel says, and what Windows recorded.
-const DIFFERENT_ON_PURPOSE: [[&str; 2]; 2] = [
+const DIFFERENT_ON_PURPOSE: [[&str; 2]; 3] = [
+    // Windows' own libraries have left something there, before the thread's first step.
+    [
+        "  it begins with the last error 0x0\r\n",
+        "  it begins with the last error 0x32\r\n",
+    ],
     // Our kernel doesn't give a program the debug registers.
     [
         "  told after: dr0 is ours: false dr6 0x0 dr7 0x0\r\n",
@@ -125,9 +130,8 @@ fn a_program_starts_as_on_windows() {
 fn an_exit_code_is_as_wide_as_on_windows() {
     as_recorded(&WIDE_EXIT, How::Exited)
 }
-/// On real Windows Server 2025, returning 7 from the entry point ended with 0 after up to two and a
-/// half minutes (why is unproven; see `carrick_process_start` and the README). With one thread we
-/// end immediately with 0 so this matches the recorded exit code without waiting minutes.
+/// Returning 7 from the entry point gives 0 on real Windows Server 2025, after up to two and a half minutes. Here it's at once. The README has
+/// more about that.
 #[test]
 fn an_entry_point_returns_as_on_windows() {
     as_recorded(&RETURNS, How::Exited)
@@ -203,5 +207,21 @@ fn handlers_have_the_edges_of_windows() {
         ("handler_edges-no-stack", How::Faulted),
     ] {
         as_recorded_with(&HANDLER_EDGES, word, how)
+    }
+}
+/// How a thread begins and ends, how long its stack is, and its slots for thread-local data.
+#[test]
+fn threads_have_the_rules_of_windows() {
+    as_recorded(&THREAD_RULES, How::Exited)
+}
+/// The first thread ends alone, before another one, or while another one ends the process.
+#[test]
+fn the_last_thread_ends_a_program_as_on_windows() {
+    for word in [
+        "thread_rules-alone",
+        "thread_rules-last",
+        "thread_rules-other-exits",
+    ] {
+        as_recorded_with(&THREAD_RULES, word, How::Exited)
     }
 }

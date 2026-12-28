@@ -41,7 +41,7 @@ pub enum NtServiceId {
     /// Our own: makes a thread. Where it begins, two words for it, and how many bytes its stack has, a multiple of 64 KiB. It gives back a
     /// handle and the thread's number.
     MakesThread = 11,
-    /// Our own: this thread ends, with this code (`ExitThread`).
+    /// Our own: this thread ends, with this code (`ExitThread`). If it was the last one, the process ends with the second.
     EndsThread = 12,
     /// Our own: gives back what a thread has ended with, or `STATUS_PENDING` while it runs, and its number. Its handle.
     TellsThread = 13,
@@ -49,6 +49,10 @@ pub enum NtServiceId {
     WaitsForOne = 14,
     /// Our own: waits for a time, in milliseconds (`Sleep`).
     Sleeps = 15,
+    /// Our own: makes an event. Whether it stays set for everybody, and whether it's set now. It gives back a handle.
+    MakesEvent = 16,
+    /// Our own: sets an event, or resets it. Its handle, and which of both (`SetEvent`, `ResetEvent`).
+    SetsEvent = 17,
 }
 
 impl NtServiceId {
@@ -71,6 +75,8 @@ impl NtServiceId {
             13 => Some(Self::TellsThread),
             14 => Some(Self::WaitsForOne),
             15 => Some(Self::Sleeps),
+            16 => Some(Self::MakesEvent),
+            17 => Some(Self::SetsEvent),
             _ => None,
         }
     }
@@ -100,6 +106,8 @@ impl fmt::Debug for NtServiceId {
             Self::TellsThread => write!(f, "TellsThread (13)"),
             Self::WaitsForOne => write!(f, "WaitsForOne (14)"),
             Self::Sleeps => write!(f, "Sleeps (15)"),
+            Self::MakesEvent => write!(f, "MakesEvent (16)"),
+            Self::SetsEvent => write!(f, "SetsEvent (17)"),
         }
     }
 }
@@ -122,6 +130,8 @@ impl fmt::Display for NtServiceId {
             Self::TellsThread => write!(f, "TellsThread"),
             Self::WaitsForOne => write!(f, "WaitsForOne"),
             Self::Sleeps => write!(f, "Sleeps"),
+            Self::MakesEvent => write!(f, "MakesEvent"),
+            Self::SetsEvent => write!(f, "SetsEvent"),
         }
     }
 }

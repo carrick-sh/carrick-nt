@@ -8,7 +8,7 @@ use carrick_wire::{InARow, check, wrong};
 
 /// Where a handle stands in its process's list. The handle itself is four times that.
 ///
-/// What the two lowest bits of a handle do, nobody has asked Windows yet. A handle that has one of them is a wrong one here.
+/// The two lowest bits of a handle say nothing. Real Windows waits for one that has them, and closes it (`small_answers.json`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct Slot(u32);
 impl Slot {
@@ -19,7 +19,7 @@ impl Slot {
     const SHIFT: u32 = 2;
     fn of(handle: NtHandle) -> Option<Slot> {
         let slot = Slot(u32::try_from(handle.as_u64() >> Slot::SHIFT).ok()?);
-        (slot.handle() == handle).then_some(slot)
+        (slot.handle() == handle || !wrong!(TheLowestBitsCount)).then_some(slot)
     }
     fn handle(self) -> NtHandle {
         NtHandle::from_raw(u64::from(self.0) << Slot::SHIFT)
@@ -37,7 +37,7 @@ pub(crate) enum Object<S: Sys> {
     Input(Option<Ref<Stream<S>>>),
     /// `None` is one that nobody wants.
     Output(Option<Ref<Stream<S>>>),
-    /// Whatever a program can wait for: a thread.
+    /// Whatever a program can wait for: a thread or an event.
     Waitable(Ref<Waitable<S>>),
 }
 impl<S: Sys> Clone for Object<S> {

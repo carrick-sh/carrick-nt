@@ -1,6 +1,15 @@
-//! Where a program begins, and where its thread finds its block. A program can't make other threads yet.
-use carrick_nt_abi::{NtServiceId, OurParameters, Peb, RtlUserProcessParameters, Teb};
-use core::arch::asm;
+//! Where each thread begins, and how it ends.
+//!
+//! The kernel makes a thread's memory and tells it all in registers. Here the thread fills its own block, before anything of the program's runs.
+use crate::asks;
+use carrick_nt_abi::{
+    GuestVa, NtHandle, NtServiceId, NtStatus, OurParameters, Peb, RtlUserProcessParameters, Teb,
+};
+use core::{
+    arch::{asm, naked_asm},
+    mem::offset_of,
+    sync::atomic::Ordering::Relaxed,
+};
 
 /// The block of this thread.
 pub(crate) fn block() -> *mut Teb {
@@ -20,11 +29,18 @@ pub(crate) fn our_parameters() -> *const OurParameters {
         &raw const (*parameters).ours
     }
 }
+/// Where the block of the process is, for threads that come later. The first one writes it before there is another.
+static PROCESS: Address = Address::new(0);
+#[expect(
+    clippy::disallowed_types,
+    reason = "the first thread writes it once, and each later one is made after that, by a call that orders the two"
+)]
+type Address = core::sync::atomic::AtomicU64;
+
 /// The first thread begins here, with the program's entry point and with its own number. Its block is there already, but for the number.
 ///
-/// **If the entry point returns, only this thread ends.** The process goes on for as long as it has others, and ends with 0 if they are gone.
-/// On real Windows, a program that returned 7 ended with 0 too, but only after up to two and a half minutes (`returns.json`). Why, nobody knows:
-/// maybe Windows had started threads of its own there, and they were the last ones. We have none, so there is nobody to wait for.
+/// **If the entry point returns, only this thread ends.** The process goes on for as long as it has others. [`carrick_exit_thread`] says how it
+/// ends then.
 ///
 /// # Safety
 /// Only our kernel starts here, once for each process.
@@ -36,15 +52,79 @@ unsafe extern "system" fn carrick_process_start(
     // SAFETY: the block is there, and nobody else knows it yet.
     unsafe {
         (*block()).number = number;
-        entry();
+        PROCESS.store((*block()).process_environment_block.as_u64(), Relaxed);
+        carrick_exit_thread(entry())
     }
-    exit_thread(0)
 }
 
-/// This thread ends, and nobody else.
+/// Every later thread begins here: what the program wants to run, its argument, the thread's number, its block, and in `r10` the lowest address
+/// of its stack. The stack ends where the block begins.
+#[unsafe(naked)]
+unsafe extern "system" fn begins(_runs: u64, _argument: u64, _number: u64, _block: u64) -> ! {
+    naked_asm!(
+        "mov [r9 + {itself}], r9",
+        "mov [r9 + {base}], r9",
+        "mov [r9 + {limit}], r10",
+        "mov [r9 + {number}], r8",
+        "mov rax, [rip + {process}]",
+        "mov [r9 + {its_process}], rax",
+        // It returns to nobody, as the stack says.
+        "jmp {runs}",
+        itself = const offset_of!(Teb, itself),
+        base = const offset_of!(Teb, stack_base),
+        limit = const offset_of!(Teb, stack_limit),
+        number = const offset_of!(Teb, number),
+        its_process = const offset_of!(Teb, process_environment_block),
+        process = sym PROCESS,
+        runs = sym runs,
+    )
+}
+/// "ExitThread is called implicitly" with what the function returns.
+unsafe extern "system" fn runs(
+    its: unsafe extern "system" fn(GuestVa) -> u32,
+    argument: GuestVa,
+) -> ! {
+    // SAFETY: the program has said that this is its function.
+    let code = unsafe { its(argument) };
+    carrick_exit_thread(code)
+}
+
+/// A new thread's handle and its number.
+#[repr(C)]
+struct NewThread {
+    handle: NtHandle,
+    number: u64,
+}
+/// `CreateThread`: what it runs, an argument, how long its stack is, and where the handle and the number go.
+///
+/// The stack is a multiple of 64 KiB.
+#[no_mangle]
+unsafe extern "system" fn carrick_make_thread(
+    runs: GuestVa,
+    argument: GuestVa,
+    stack: u64,
+    to: *mut NewThread,
+) -> NtStatus {
+    let begins = begins as *const () as u64;
+    let words = [begins, runs.as_u64(), argument.as_u64(), stack];
+    let (status, [handle, number]) = asks(NtServiceId::MakesThread, words);
+    if status == NtStatus::STATUS_SUCCESS {
+        let handle = NtHandle::from_raw(handle);
+        // SAFETY: our `kernel32` has it on its stack.
+        unsafe { to.write(NewThread { handle, number }) }
+    }
+    status
+}
+/// `ExitThread`.
+///
+/// **If it was the last thread, the process ends with 0,** whatever the thread's code is. Real Windows does the same (`thread_rules-alone.json`,
+/// `thread_rules-last.json`, `returns.json`), though its pages say that the process has the code of its last thread. There it takes up to two and a
+/// half minutes. Why, nobody knows: maybe Windows has threads of its own there, and they are the last ones. We have none, so there is nobody to
+/// wait for.
 ///
 /// Bare: a code. Only the program knows what it means.
-fn exit_thread(code: u32) -> ! {
+#[no_mangle]
+extern "system" fn carrick_exit_thread(code: u32) -> ! {
     // SAFETY: the thread ends, and nothing of its stack is needed.
     unsafe {
         asm!(
@@ -52,7 +132,33 @@ fn exit_thread(code: u32) -> ! {
             "ud2",
             in("eax") NtServiceId::EndsThread.as_u32(),
             in("r10") u64::from(code),
+            in("rdx") 0u64,
             options(noreturn),
         )
     }
+}
+/// `GetExitCodeThread`, and the thread's number behind it.
+#[no_mangle]
+unsafe extern "system" fn carrick_tell_thread(thread: NtHandle, to: *mut [u32; 2]) -> NtStatus {
+    let (status, more) = asks(NtServiceId::TellsThread, [thread.as_u64(), 0, 0, 0]);
+    if status == NtStatus::STATUS_SUCCESS {
+        // SAFETY: our `kernel32` has it on its stack. Each of the two has 32 bits.
+        unsafe { to.write(more.map(|one| one as u32)) }
+    }
+    status
+}
+/// `CreateEvent`: whether it stays set for everybody, and whether it's set now.
+#[no_mangle]
+unsafe extern "system" fn carrick_make_event(
+    stays: u32,
+    is_set: u32,
+    to: *mut NtHandle,
+) -> NtStatus {
+    let words = [stays.into(), is_set.into(), 0, 0];
+    let (status, [handle, _]) = asks(NtServiceId::MakesEvent, words);
+    if status == NtStatus::STATUS_SUCCESS {
+        // SAFETY: our `kernel32` has it on its stack.
+        unsafe { to.write(NtHandle::from_raw(handle)) }
+    }
+    status
 }

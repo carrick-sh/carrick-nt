@@ -26,6 +26,8 @@ carrick_wire::mistakes! {
     UpperHalvesAreForgotten => ["carrick-nt it_goes_on_with_what_a_handler_chose" says "the upper half"];
     /// A handle has been closed, and it's still good.
     AClosedHandleStays => ["carrick-nt a_thread_comes_and_goes" says "a closed handle"];
+    /// A program has put a mark into the lowest bits of a handle, and nobody finds what it stands for.
+    TheLowestBitsCount => ["carrick-nt the_lowest_bits_of_a_handle_say_nothing" says "a wait with the lowest bit"];
     /// `CONTEXT` has two places for `mxcsr`, and a handler has changed the one that counts.
     TheOtherMxcsrCounts => ["carrick-nt it_goes_on_with_what_a_handler_chose" says "the other mxcsr"];
     /// A handler sets flags that no program gets from Windows.
@@ -42,14 +44,22 @@ carrick_wire::mistakes! {
     AListHasNoLimit => ["carrick-nt a_list_has_a_limit" says "more than there is room for"];
     /// A new thread begins with some of what its maker had in its registers.
     ANewThreadIsACopy => ["carrick-nt a_thread_begins_with_its_own_registers" says "something of its maker's"];
+    /// A thread's memory is there, and then the thread can't come.
+    AFailedThreadKeepsItsStack => ["carrick-nt a_thread_without_memory_leaves_nothing" says "its stack is still there"];
     /// A thread gets its handle first, and then its process has ended, and it never comes.
     AHandleForNobody => ["carrick-nt a_maker_is_ended_before_its_thread_comes" says "a handle for a thread that never was"];
     /// A thread has just come, and whoever waits for its end hears of it.
     EveryThreadHasEnded => ["carrick-nt a_thread_comes_and_goes" says "one that runs has ended"];
     /// A thread tells others that it has ended, and only then its process. Meanwhile somebody else may have been the last one.
     AnEndIsToldTooEarly => ["carrick-nt the_last_thread_says_how_the_process_ends" says "the code of another thread"];
+    /// The last thread's own code counts for its process, though our `ntdll` has said another one.
+    AThreadsCodeIsItsProcesses => ["carrick-nt the_last_thread_ends_a_program_as_on_windows" says "expected 0 (oracle), got 3 (carrick)"];
     /// A thread has said what it ends with, and somebody hears that while it's still there.
     ACodeComesBeforeTheEnd => ["carrick-guest-nt waits::tests::nobody_hears_a_code_before_the_end" says "it's still there"];
+    /// Everybody who waits for an event comes back, though each time that it's set is for one.
+    AnEventLetsEveryoneGo => ["carrick-guest-nt waits::events::an_event_lets_one_go" says "how many came"];
+    /// A program asks for an event that is reset by itself, and gets one that stays set.
+    EveryEventStays => ["carrick-nt an_event_that_is_reset_by_itself" says "a call said something else: 0x11112111"];
     /// A thread has ended, and its stack is still there.
     AStackStays => ["carrick-nt what_a_thread_had_goes_with_it" says "it ran out of memory"];
     /// A wait looks at the time first. If that is over, it doesn't look at the object.
