@@ -14,7 +14,7 @@
 //! right.
 //!
 //! A callback notes how it was called, and the program says it later. From the moment at which the program ends, it says so at once.
-//! With the word `terminate` the program ends itself with `TerminateProcess`.
+//! With the word `terminate` the program ends itself with `TerminateProcess`, and with `returns` its entry point returns.
 
 #![no_std]
 #![no_main]
@@ -225,21 +225,21 @@ unsafe fn runs(what: unsafe extern "system" fn(*mut c_void) -> u32, with: *mut c
     WaitForSingleObject(thread, INFINITE);
     CloseHandle(thread);
 }
-/// The program's one word, if it has any.
-unsafe fn has_a_word() -> bool {
+/// The first letter of the program's one word, or 0.
+unsafe fn word() -> u16 {
     let line = GetCommandLineW();
     let mut at = 0;
     while *line.add(at) != 0 {
-        if *line.add(at) == b' ' as u16 && *line.add(at + 1) == b't' as u16 {
-            return true;
+        if *line.add(at) == b' ' as u16 && *line.add(at + 1) > b' ' as u16 {
+            return *line.add(at + 1);
         }
         at += 1
     }
-    false
+    0
 }
 
 #[no_mangle]
-pub extern "C" fn mainCRTStartup() -> ! {
+pub extern "C" fn mainCRTStartup() -> u32 {
     unsafe {
         MAIN.store(GetCurrentThreadId(), SeqCst);
         calls("before the program's first instruction");
@@ -254,12 +254,18 @@ pub extern "C" fn mainCRTStartup() -> ! {
         runs(one_more, null_mut());
         calls("one that ends with ExitThread");
 
+        let word = word();
+        if word == b'r' as u16 {
+            AT_THE_END.store(1, SeqCst);
+            say!("the entry point returns 5, and there is no other thread");
+            return 5;
+        }
         let event = CreateEventW(null(), 1, 0, null());
         CloseHandle(CreateThread(null(), 0, Some(waits), event, 0, null_mut()));
         WaitForSingleObject(event, INFINITE);
         calls("a thread that goes on until the program ends");
         AT_THE_END.store(1, SeqCst);
-        if has_a_word() {
+        if word == b't' as u16 {
             say!("the program ends with TerminateProcess");
             TerminateProcess(GetCurrentProcess(), 3);
         }
