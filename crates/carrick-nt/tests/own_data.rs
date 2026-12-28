@@ -12,7 +12,8 @@ use common::*;
 // Each thread's data is a count, which begins with 0x10, a word, and 128 KiB of zeros. The one function counts how often it's called. When a
 // thread ends, it ends the thread once more, with the count. When the program ends, it ends that once more, with both counts.
 //
-// A second thread looks whether its stack is as long as the file says, with the data above it. If not, the program ends with 1, 2 or 3.
+// A second thread looks whether its stack is as long as the file says, with the data above it. If not, the program ends with 1, 2 or 3. It has
+// another stack for all that its block says when it ends.
 file!(
     ends_twice_file,
     [
@@ -73,6 +74,8 @@ file!(
     "sub rdx, [rsp + 32]",
     "cmp rdx, 0x100000",
     "jne 23f",
+    // A program that changes stacks by itself writes there.
+    "mov qword ptr gs:[8], 0",
     "add rsp, 56",
     "ret",
     "23: call qword ptr [rip + 54f]",

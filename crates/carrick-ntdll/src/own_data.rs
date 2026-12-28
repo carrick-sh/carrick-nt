@@ -27,12 +27,6 @@ unsafe fn its() -> Option<&'static ThreadData> {
     let its = unsafe { &(*our_parameters()).thread_data };
     (its.takes != 0).then_some(its)
 }
-unsafe fn words(its: &ThreadData) -> *mut Words {
-    // SAFETY: each thread has a block.
-    let above = unsafe { (*block()).stack_base.as_u64() };
-    // The loader has found room for it, so there is a place.
-    (above + words_behind(its.len).unwrap_or(0)) as *mut Words
-}
 /// Before anything of the program's runs on this thread: fills its data, and says so.
 ///
 /// # Safety
@@ -50,18 +44,22 @@ pub(crate) unsafe fn begins(why: Reason) {
             inout("rcx") its.copied => _,
             options(nostack, preserves_flags)
         );
-        let words = words(its);
+        // The loader has found room for it, so there is a place.
+        let behind = words_behind(its.len).unwrap_or(0);
+        let words = (data.as_u64() + behind) as *mut Words;
         (*words).data = data;
         (*block()).thread_local = GuestVa::new(words as u64);
         calls(its, why)
     }
 }
 /// This thread ends. If one of the functions ends it once more, that is all.
+///
+/// Its block may say something else of its stack by now: a program can have several for one thread.
 pub(crate) fn thread_ends() {
     // SAFETY: `begins` has filled it.
     unsafe {
         let Some(its) = its() else { return };
-        let words = words(its);
+        let words = (*block()).thread_local.as_u64() as *mut Words;
         if (*words).has_ended == 0 {
             (*words).has_ended = 1;
             calls(its, Reason::ThreadEnds)
