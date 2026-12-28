@@ -1,0 +1,27 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "completion_port_threads",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "fc520c5ced0cfbfb1327156976019765c297284780118ba6b7b8387d5bd88e40",
+    "binary_hash_sha256": "5c079bb52431c8c15617049a488cdf7765cc551070940a6ab36ae36b6f62df28",
+    "captured_at_utc": "2026-12-28T00:54:42Z",
+    "runs": 20
+  },
+  "execution": {
+    "command": [
+      "completion_port_threads.exe"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "one thread, one packet\r\n  thread 0: 1 error 0xd4 bytes 0x1, the place as before: false\r\nseveral at once, and one comes\r\n  thread 0: 1 error 0xd4 bytes 0x1, the place as before: false\r\nthe port is closed\r\n  thread 0: 0 error 0x2df bytes 0xa1a1a1a1, the place as before: false\r\n  thread 1: 0 error 0x2df bytes 0xa1a1a1a1, the place as before: false\r\nthe port is closed, for several\r\n  thread 0: 0 error 0x2df bytes 0x0, the place as before: true\r\n  thread 1: 0 error 0x2df bytes 0x0, the place as before: true\r\nfour threads, four packets\r\n  thread 0: 1 error 0xd4 bytes 0x3, the place as before: false\r\n  thread 1: 1 error 0xd4 bytes 0x2, the place as before: false\r\n  thread 2: 1 error 0xd4 bytes 0x1, the place as before: false\r\n  thread 3: 1 error 0xd4 bytes 0x0, the place as before: false\r\n  they came back in this order: 3 2 1 0\r\n",
+    "stdout_base64": "b25lIHRocmVhZCwgb25lIHBhY2tldA0KICB0aHJlYWQgMDogMSBlcnJvciAweGQ0IGJ5dGVzIDB4MSwgdGhlIHBsYWNlIGFzIGJlZm9yZTogZmFsc2UNCnNldmVyYWwgYXQgb25jZSwgYW5kIG9uZSBjb21lcw0KICB0aHJlYWQgMDogMSBlcnJvciAweGQ0IGJ5dGVzIDB4MSwgdGhlIHBsYWNlIGFzIGJlZm9yZTogZmFsc2UNCnRoZSBwb3J0IGlzIGNsb3NlZA0KICB0aHJlYWQgMDogMCBlcnJvciAweDJkZiBieXRlcyAweGExYTFhMWExLCB0aGUgcGxhY2UgYXMgYmVmb3JlOiBmYWxzZQ0KICB0aHJlYWQgMTogMCBlcnJvciAweDJkZiBieXRlcyAweGExYTFhMWExLCB0aGUgcGxhY2UgYXMgYmVmb3JlOiBmYWxzZQ0KdGhlIHBvcnQgaXMgY2xvc2VkLCBmb3Igc2V2ZXJhbA0KICB0aHJlYWQgMDogMCBlcnJvciAweDJkZiBieXRlcyAweDAsIHRoZSBwbGFjZSBhcyBiZWZvcmU6IHRydWUNCiAgdGhyZWFkIDE6IDAgZXJyb3IgMHgyZGYgYnl0ZXMgMHgwLCB0aGUgcGxhY2UgYXMgYmVmb3JlOiB0cnVlDQpmb3VyIHRocmVhZHMsIGZvdXIgcGFja2V0cw0KICB0aHJlYWQgMDogMSBlcnJvciAweGQ0IGJ5dGVzIDB4MywgdGhlIHBsYWNlIGFzIGJlZm9yZTogZmFsc2UNCiAgdGhyZWFkIDE6IDEgZXJyb3IgMHhkNCBieXRlcyAweDIsIHRoZSBwbGFjZSBhcyBiZWZvcmU6IGZhbHNlDQogIHRocmVhZCAyOiAxIGVycm9yIDB4ZDQgYnl0ZXMgMHgxLCB0aGUgcGxhY2UgYXMgYmVmb3JlOiBmYWxzZQ0KICB0aHJlYWQgMzogMSBlcnJvciAweGQ0IGJ5dGVzIDB4MCwgdGhlIHBsYWNlIGFzIGJlZm9yZTogZmFsc2UNCiAgdGhleSBjYW1lIGJhY2sgaW4gdGhpcyBvcmRlcjogMyAyIDEgMA0K",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

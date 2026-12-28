@@ -9,9 +9,9 @@
       "build": "26100.33438",
       "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
     },
-    "source_hash_sha256": "b56d3a639ae40d47b7ea82e3d21473028033c00393f00e54399b644d15a5c681",
-    "binary_hash_sha256": "844c3aad014e89226ae398a88f13b2360fa165d1e1f9747febbedbf3c75ec2c8",
-    "captured_at_utc": "2026-12-27T22:27:25Z",
+    "source_hash_sha256": "0e4661abbfb93af2c6d9ace195dd4d90c544bc020ed3448e1452a1bf2ed57121",
+    "binary_hash_sha256": "3bbf672131d5d92732f973c1f8ed2ce0c518c6542f9f8aca13a96d81057289b7",
+    "captured_at_utc": "2026-12-28T00:58:17Z",
     "runs": 20
   },
   "execution": {
