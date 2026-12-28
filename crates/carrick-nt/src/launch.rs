@@ -1,22 +1,18 @@
-//! What a launch consists of. The bytes that all launches of a program have are in the one file of an image, and they share it. The list of the
+//! What a launch consists of. The bytes that all launches of a program have are in a file of an image, and they share it. The list of the
 //! program's parts is the payload, and behind it is what only this launch has.
 //!
 //! A payload may be only so long, whatever is in it. An image has no limit that a program could reach.
-use crate::BadProgram;
+use crate::{BadProgram, Folder, folder::pack};
 use carrick::LaunchSpec;
-use carrick_arch::{PAGE, Rights, VaRange};
+use carrick_arch::{Rights, VaRange};
 use carrick_guest_nt::NT;
-use carrick_nt_payload::{Image, Lie, PROGRAM, Part, Region, Start, Stretch};
-use carrick_wire::{
-    MOST_BYTES, WallTime, bytes_of,
-    image::{Facts, NameNr, NodeNr, OwnerBytes, PackedHead, PackedName, PackedNode, Sizes},
-    wrong,
-};
+use carrick_nt_payload::{Image, Lie, Part, Region, Start, Stretch};
+use carrick_wire::{MOST_BYTES, wrong};
 use std::{
     env,
     fs::{self, File},
     hash::{BuildHasher, RandomState},
-    io::{self, BufWriter, Seek, SeekFrom, Write},
+    io::{self, BufWriter, Write},
     os::unix::fs::OpenOptionsExt,
     process,
     sync::Arc,
@@ -92,8 +88,8 @@ pub(crate) fn list(start: Start, in_file: &[Part], own: &Parts) -> Result<Vec<u8
 pub(crate) struct Shared(Arc<File>);
 impl Shared {
     /// Bare: the bytes of a program and its libraries.
-    pub(crate) fn of(bytes: &[u8]) -> Result<Shared, BadProgram> {
-        let image = packed(bytes).map_err(|why| BadProgram::NoRoom(why.kind()))?;
+    pub(crate) fn of(bytes: &[u8], files: &Folder) -> Result<Shared, BadProgram> {
+        let image = packed(bytes, files).map_err(|why| BadProgram::NoRoom(why.kind()))?;
         Ok(Shared(image.into()))
     }
     /// Bare: what [`list`] has made.
@@ -121,13 +117,22 @@ impl Shared {
 ///
 /// It's for programs of a few instructions. Whoever has a program's file wants [`Program`](crate::Program).
 pub fn launch_of(start: Start, parts: &[Laid<'_>]) -> Result<LaunchSpec, BadProgram> {
+    launch_with(start, parts, &Folder::default())
+}
+/// The same, and it finds these files on its drive.
+pub fn launch_with(
+    start: Start,
+    parts: &[Laid<'_>],
+    files: &Folder,
+) -> Result<LaunchSpec, BadProgram> {
     let parts = Parts::of(parts, Lie::InTheFile)?;
     let list = list(start, &parts.all, &Parts::default())?;
-    Ok(Shared::of(&parts.bytes)?.launch(list))
+    Ok(Shared::of(&parts.bytes, files)?.launch(list))
 }
 /// The same bytes in a file of their own, and these behind them.
 #[cfg(carrick_planted)]
 fn another(image: &File, more: &[u8]) -> File {
+    use io::Seek as _;
     let mut from = image;
     let mut to = nameless().expect("room for one more");
     from.rewind().expect("a file");
@@ -136,46 +141,14 @@ fn another(image: &File, more: &[u8]) -> File {
     to
 }
 
-/// An image with nothing but this file. The core knows the format, and so does the kernel's side: neither knows what a program for Windows is.
-///
-/// Bare: what is in the file.
-fn packed(bytes: &[u8]) -> io::Result<File> {
-    let file_len = bytes.len() as u64;
-    let sizes = Sizes {
-        nodes: 2,
-        names: 1,
-        text: PROGRAM.len() as u64,
-        data: file_len.next_multiple_of(PAGE as u64),
-    };
-    let too_large = || io::Error::from(io::ErrorKind::FileTooLarge);
-    let head = PackedHead::new(sizes).ok_or_else(too_large)?;
-    let node = NodeNr::ROOT.next().ok_or_else(too_large)?;
-    let name_len = u32::try_from(PROGRAM.len()).map_err(|_| too_large())?;
-    let facts = |links| Facts {
-        links,
-        runnable: true,
-        modified: WallTime(0),
-        // Nobody asks whose it is.
-        owner: OwnerBytes::of(&[0u64; 3]),
-    };
-
+/// Bare: what is in the program's file.
+fn packed(bytes: &[u8], files: &Folder) -> io::Result<File> {
     let mut file = nameless()?;
-    file.set_len(head.file_len())?;
     let mut to = BufWriter::new(&mut file);
-    to.write_all(bytes_of(&head))?;
-    let root = PackedNode::folder(facts(2), NameNr::FIRST, 1, NodeNr::ROOT, None);
-    to.write_all(bytes_of(&root))?;
-    to.write_all(bytes_of(&PackedNode::file(
-        facts(1),
-        head.data_at(),
-        file_len,
-    )))?;
-    to.write_all(bytes_of(&PackedName::new(head.text_at(), name_len, node)))?;
-    to.write_all(PROGRAM.as_bytes())?;
-    to.seek(SeekFrom::Start(head.data_at()))?;
-    to.write_all(bytes)?;
+    let len = pack(bytes, files, &mut to)?;
     to.flush()?;
     drop(to);
+    file.set_len(len)?;
     Ok(file)
 }
 /// It has a name for a moment, which nobody can guess, and only this user may open it.

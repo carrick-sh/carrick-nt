@@ -2,7 +2,7 @@
 #![allow(dead_code, reason = "each file with tests uses some of it")]
 use carrick::{End, How, LaunchSpec, Machine, Output, Running, Stdio};
 use carrick_arch::{PAGE, Pages, Rights, UserVa, VaRange};
-use carrick_nt::{Laid, launch_of};
+use carrick_nt::{Folder, Laid, launch_with};
 use carrick_nt_abi::{NtServiceId, NtStatus};
 use carrick_nt_payload::{Region, Start};
 use carrick_wire::{Cursor, bytes_of};
@@ -56,6 +56,19 @@ pub fn program_that_hears(
     data: &[u8],
     data_pages: usize,
 ) -> LaunchSpec {
+    let files = Folder::default();
+    program_with(code, hears, entry, thread, data, data_pages, &files)
+}
+/// The same, and it finds these files on its drive.
+pub fn program_with(
+    code: &[u8],
+    hears: &[u8],
+    entry: u64,
+    thread: u64,
+    data: &[u8],
+    data_pages: usize,
+    files: &Folder,
+) -> LaunchSpec {
     let block = [0u64, 0, 0, 0, 0, 0, thread];
     let part = |pages, bytes| Laid {
         pages,
@@ -89,7 +102,7 @@ pub fn program_that_hears(
         thread: place(thread),
         exceptions: place(HEARS),
     };
-    launch_of(start, &parts).expect("it can start")
+    launch_with(start, &parts, files).expect("it can start")
 }
 pub const THREAD: u64 = 0x4_0000;
 
@@ -289,6 +302,14 @@ pub fn calls_with(all: &[Asks], blocks: &[u64]) -> LaunchSpec {
     data.resize(PAGE + HALF as usize, 0);
     data.extend(blocks.iter().flat_map(bytes_of));
     program(makes_calls(), DATA, THREAD, &data)
+}
+/// The same as [`calls_with`], and these files are on its drive.
+pub fn calls_with_files(all: &[Asks], blocks: &[u64], files: &Folder) -> LaunchSpec {
+    let mut data = the_calls(all);
+    data.resize(PAGE + HALF as usize, 0);
+    data.extend(blocks.iter().flat_map(bytes_of));
+    let hears = ends_with_its_code();
+    program_with(makes_calls(), hears, DATA, THREAD, &data, DATA_PAGES, files)
 }
 pub fn calls_of(all: &[Asks], data_pages: usize) -> LaunchSpec {
     program_of(makes_calls(), DATA, THREAD, &the_calls(all), data_pages)

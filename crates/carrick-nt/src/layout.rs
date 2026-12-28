@@ -1,5 +1,8 @@
 //! Lays a program out in memory: its own file, our libraries, a stack, and the three blocks that they look for.
-use crate::launch::{Laid, Parts, Shared, list};
+use crate::{
+    Folder,
+    launch::{Laid, Parts, Shared, list},
+};
 use carrick::LaunchSpec;
 use carrick_arch::{PAGE, Pages, Rights, UserVa, VaRange};
 use carrick_nt_abi::{GuestVa, LoadedImage, NtHandle, Rva, ThreadData, ThreadSlots};
@@ -65,10 +68,18 @@ pub struct Program {
 impl Program {
     /// Bare: somebody's program, all of its file, and nobody has looked at it yet.
     pub fn new(file: &[u8]) -> Result<Program, BadProgram> {
+        Program::with_files(file, &Folder::default())
+    }
+    /// The same for a program that finds these files on its drive `C:`. It can read them, and nobody can change them.
+    ///
+    /// They are in the same file as the program. So a program with other files counts as another program for the room that a machine has.
+    ///
+    /// Bare: as for [`new`](Program::new).
+    pub fn with_files(file: &[u8], files: &Folder) -> Result<Program, BadProgram> {
         let (layout, bytes) = laid_out(file)?;
         // Whether there's a place for all of it doesn't depend on what it's told.
         layout.list(&Parameters::default())?;
-        let file = Shared::of(&bytes)?;
+        let file = Shared::of(&bytes, files)?;
         Ok(Program { layout, file })
     }
     /// One more launch. What the program is told goes with it, and not into the file. Nobody hears what the program says, unless you say so.

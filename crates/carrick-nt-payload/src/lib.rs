@@ -18,8 +18,10 @@ use carrick_arch::{PAGE, Pages, Rights, UserVa, VaRange};
 use carrick_wire::{Cursor, Writer, index, must, record, wrong};
 use core::iter;
 
-/// What the one file of the image is called.
+/// What the program's own file is called in the image.
 pub const PROGRAM: &str = "program";
+/// Where a program finds the files that somebody has given it. It's a folder of the image, so nobody can get out of it to [`PROGRAM`].
+pub const DRIVE: &str = "c";
 
 record! {
     /// Then come the parts, and then the launch's own bytes. Nothing follows those.
