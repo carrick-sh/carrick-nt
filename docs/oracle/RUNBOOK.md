@@ -91,6 +91,23 @@ done
 for word in fail-fast fail-fast-record; do
   capture more_answers --app-args $word --output tests/oracle/receipts/more_answers-$word.json
 done
+# It waits often, and takes about half a minute.
+capture pipe_rules --timeout 120
+capture pipe_rules --app-args close --timeout 120 --output tests/oracle/receipts/pipe_rules-close.json
+capture pipe_rules --app-args suspended --timeout 120 --output tests/oracle/receipts/pipe_rules-suspended.json
+for name in tls_rules heap_rules address_waits rust_asks file_opens rust_names what_follows; do
+  capture $name --timeout 60
+done
+capture tls_rules --app-args terminate --output tests/oracle/receipts/tls_rules-terminate.json
+# The end of the last thread can take up to two and a half minutes, as for thread_rules.
+capture tls_rules --app-args returns --timeout 240 --output tests/oracle/receipts/tls_rules-returns.json
+# Not with `leaves` and `stays`: real Windows doesn't say the same in each run. The line of the file's function was
+# missing in 3 and in 6 of 20 runs, so these two have no recording yet.
+capture what_follows --app-args twice --timeout 240 --output tests/oracle/receipts/what_follows-twice.json
+for word in no-filter filter-asks filter-takes nowhere raises-when-left filter-changes-code \
+  frame-changes-code filter-changes-registers leaves-all leaves-all-alone; do
+  capture handler_ends --app-args $word --output tests/oracle/receipts/handler_ends-$word.json
+done
 for word in wait vectors; do
   capture thread_stops --app-args $word --output tests/oracle/receipts/thread_stops-$word.json
 done
@@ -118,6 +135,15 @@ capture echo_cmdline_env --app-args "arg1 arg2" --env CARRICK_TEST=differential_
 | `unwinding` | what one step up from a frame does to the registers, what a handler hears about its frame, and what a frame gets back when it takes an exception. Also an exception while another one is on its way |
 | `thread_rules` | what a thread begins with, how large its stack is, its exit code, and its slots for thread-local data. With a word it ends the first thread before the process, and the exit code is the answer |
 | `pipes_and_words` | reading from a pipe, also where nothing is yet and where nobody writes any more, how a file was opened, the current folder, and whether an error has words. The words are Microsoft's, so it prints only how long they are and how they end |
+| `pipe_rules` | how much goes into a pipe while nobody reads, what a write hears that is longer than that, whether two long writes mix, which of two readers goes first, and an end with two handles. With the word `close` somebody closes the handle on which a thread waits. With `suspended` a thread is suspended in the middle of a long write, and another one writes to the same pipe |
+| `tls_rules` | the data that each thread has of its own because the program's file says so: what it begins with, where it lies, and which functions of the program hear of a thread's beginning and end. With the word `terminate` the program ends itself, and with `returns` its entry point returns |
+| `heap_rules` | blocks from the heap of the process: where they lie, how long they are, what stays when one becomes longer or shorter, and what is refused |
+| `address_waits` | a thread that waits until somebody says that a value has changed: which lengths and places are allowed, who wakes whom, and in which order. It waits often, and takes some seconds |
+| `rust_asks` | what else a program with Rust's standard library asks: text in UTF-8 that is damaged or doesn't fit, which error belongs to which status of `ntdll`, and libraries with names such as `api-ms-win-core-synch-l1-2-0.dll` |
+| `file_opens` | opening and reading a file as a Go program does: which names it finds, which error each mistake is, what a handle and a name say of a file and a folder, reading from a place and behind the end, and whole paths. It works in a folder of its own and takes it away again |
+| `what_follows` | what comes after something has gone wrong: where a file's next read begins after one that had no place for its bytes, and what two handles of one file share. With the word `leaves` a function of its file calls `ExitThread` while `ExitProcess` runs, with `stays` another thread is there too, and with `twice` it gives a block of the heap back twice |
+| `rust_names` | what every program with Rust's standard library names, whether it uses it or not: a mutex with a name, which thread may let it go, a thread's own registers (`RtlCaptureContext`), and `NtReadFile` with one thing wrong after the other |
+| `handler_ends` | how a program ends when nobody takes its exception: which frames hear of it, whether the filter is asked again, and with which code it ends. Each word is another way |
 | `timer_rules` | when a timer is due, when it's due again, and what setting and cancelling it does. `timer_rules.exe early` counts what ends before its time. That is for a person to read, and no recording |
 | `library_names` | how libraries and functions are found by their names, and what each mistake is called |
 | `more_answers` | what else a Go program asks: all of its environment at once, a line for a console, how errors are reported, what the CPU can do, a thread's priority, a timer without a name from the function for short letters (`CreateWaitableTimerA`), which Windows it is, and libraries by their whole paths. With a word it ends with `RaiseFailFastException`, and the exit code is the answer |

@@ -1,0 +1,27 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "address_waits",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "aca83c31527e16d573c3fa911736abe6eee63e623e0a1a5e9a5412be52970369",
+    "binary_hash_sha256": "4d0f904c520b8722dd26593e4cd01547e59604faec2c959f86082b1d8dd43d34",
+    "captured_at_utc": "2026-12-28T15:41:20Z",
+    "runs": 20
+  },
+  "execution": {
+    "command": [
+      "address_waits.exe"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "another value is there: 1 error 777\r\n  and there is no time limit: 1 error 777\r\nthe same value, and no time: 0 error 1460\r\n  50 ms: 0 error 1460\r\na value of 0 bytes: 0 error 87\r\n  1: 0 error 1460\r\n  2: 0 error 1460\r\n  3: 0 error 87\r\n  4: 0 error 1460\r\n  8: 0 error 1460\r\n  16: 0 error 87\r\nonly the first 4 bytes are the same, and 4 count: 0 error 1460\r\n  8 count: 1 error 777\r\nsomebody was woken before: a wait: 0 error 1460\r\nthe value changes, and nobody says so: it still waits\r\n  somebody wakes the next byte: it still waits\r\n  somebody wakes the next word: it still waits\r\n  somebody wakes it, and the value is as before: 1 error 777\r\ntwo wait at one place: for 1 byte: 1 error 777\r\n  for 8: 1 error 777\r\nfour wait: 0 have ended\r\n  one is woken: 1 have ended\r\n    the first one: 1 error 777\r\n    the last one: it still waits\r\n  two more: 3 have ended\r\n  all: 4 have ended\r\nnobody wakes it for 100 ms: 0 error 1460\r\n4 bytes at an odd place: 0 error 1460\r\n  2 behind a multiple of 4: 0 error 1460\r\n8 bytes, 4 behind a multiple of 8: 1 error 777\r\n2 bytes at an odd place: 0 error 1460\r\n1 byte at an odd place: 0 error 1460\r\na wake where nothing is: error 777\r\n",
+    "stdout_base64": "YW5vdGhlciB2YWx1ZSBpcyB0aGVyZTogMSBlcnJvciA3NzcNCiAgYW5kIHRoZXJlIGlzIG5vIHRpbWUgbGltaXQ6IDEgZXJyb3IgNzc3DQp0aGUgc2FtZSB2YWx1ZSwgYW5kIG5vIHRpbWU6IDAgZXJyb3IgMTQ2MA0KICA1MCBtczogMCBlcnJvciAxNDYwDQphIHZhbHVlIG9mIDAgYnl0ZXM6IDAgZXJyb3IgODcNCiAgMTogMCBlcnJvciAxNDYwDQogIDI6IDAgZXJyb3IgMTQ2MA0KICAzOiAwIGVycm9yIDg3DQogIDQ6IDAgZXJyb3IgMTQ2MA0KICA4OiAwIGVycm9yIDE0NjANCiAgMTY6IDAgZXJyb3IgODcNCm9ubHkgdGhlIGZpcnN0IDQgYnl0ZXMgYXJlIHRoZSBzYW1lLCBhbmQgNCBjb3VudDogMCBlcnJvciAxNDYwDQogIDggY291bnQ6IDEgZXJyb3IgNzc3DQpzb21lYm9keSB3YXMgd29rZW4gYmVmb3JlOiBhIHdhaXQ6IDAgZXJyb3IgMTQ2MA0KdGhlIHZhbHVlIGNoYW5nZXMsIGFuZCBub2JvZHkgc2F5cyBzbzogaXQgc3RpbGwgd2FpdHMNCiAgc29tZWJvZHkgd2FrZXMgdGhlIG5leHQgYnl0ZTogaXQgc3RpbGwgd2FpdHMNCiAgc29tZWJvZHkgd2FrZXMgdGhlIG5leHQgd29yZDogaXQgc3RpbGwgd2FpdHMNCiAgc29tZWJvZHkgd2FrZXMgaXQsIGFuZCB0aGUgdmFsdWUgaXMgYXMgYmVmb3JlOiAxIGVycm9yIDc3Nw0KdHdvIHdhaXQgYXQgb25lIHBsYWNlOiBmb3IgMSBieXRlOiAxIGVycm9yIDc3Nw0KICBmb3IgODogMSBlcnJvciA3NzcNCmZvdXIgd2FpdDogMCBoYXZlIGVuZGVkDQogIG9uZSBpcyB3b2tlbjogMSBoYXZlIGVuZGVkDQogICAgdGhlIGZpcnN0IG9uZTogMSBlcnJvciA3NzcNCiAgICB0aGUgbGFzdCBvbmU6IGl0IHN0aWxsIHdhaXRzDQogIHR3byBtb3JlOiAzIGhhdmUgZW5kZWQNCiAgYWxsOiA0IGhhdmUgZW5kZWQNCm5vYm9keSB3YWtlcyBpdCBmb3IgMTAwIG1zOiAwIGVycm9yIDE0NjANCjQgYnl0ZXMgYXQgYW4gb2RkIHBsYWNlOiAwIGVycm9yIDE0NjANCiAgMiBiZWhpbmQgYSBtdWx0aXBsZSBvZiA0OiAwIGVycm9yIDE0NjANCjggYnl0ZXMsIDQgYmVoaW5kIGEgbXVsdGlwbGUgb2YgODogMSBlcnJvciA3NzcNCjIgYnl0ZXMgYXQgYW4gb2RkIHBsYWNlOiAwIGVycm9yIDE0NjANCjEgYnl0ZSBhdCBhbiBvZGQgcGxhY2U6IDAgZXJyb3IgMTQ2MA0KYSB3YWtlIHdoZXJlIG5vdGhpbmcgaXM6IGVycm9yIDc3Nw0K",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

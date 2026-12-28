@@ -1,0 +1,28 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "what_follows",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "a8438e22792d98e92f917030a2c5a6f69d6fea40a050269dc1f77253d8865547",
+    "binary_hash_sha256": "3a4f58452a98f2d518c34731b314f8b3d070d9a2c3657792cb5e117d3b0ba915",
+    "captured_at_utc": "2026-12-28T16:40:08Z",
+    "runs": 20
+  },
+  "execution": {
+    "command": [
+      "what_follows.exe",
+      "twice"
+    ],
+    "exit_code": -1073740940,
+    "stdout_raw": "a block is given back: 1\r\n",
+    "stdout_base64": "YSBibG9jayBpcyBnaXZlbiBiYWNrOiAxDQo=",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

@@ -249,6 +249,60 @@ pub const PIPES_AND_WORDS: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/pipes_and_words",
     kind: Kind::Program,
 };
+/// How much goes into a pipe, and what a read or a write hears that has to wait.
+pub const PIPE_RULES: Kept = Kept {
+    file: "pipe_rules.exe",
+    package: "crates/carrick-conformance-nt/fixtures/pipe_rules",
+    kind: Kind::Program,
+};
+/// The data that each thread has of its own, and the functions that a program's file names for it.
+pub const TLS_RULES: Kept = Kept {
+    file: "tls_rules.exe",
+    package: "crates/carrick-conformance-nt/fixtures/tls_rules",
+    kind: Kind::Program,
+};
+/// Blocks of memory from the heap of the process.
+pub const HEAP_RULES: Kept = Kept {
+    file: "heap_rules.exe",
+    package: "crates/carrick-conformance-nt/fixtures/heap_rules",
+    kind: Kind::Program,
+};
+/// Waiting until somebody says that a value has changed.
+pub const ADDRESS_WAITS: Kept = Kept {
+    file: "address_waits.exe",
+    package: "crates/carrick-conformance-nt/fixtures/address_waits",
+    kind: Kind::Program,
+};
+/// What else a program with Rust's standard library asks.
+pub const RUST_ASKS: Kept = Kept {
+    file: "rust_asks.exe",
+    package: "crates/carrick-conformance-nt/fixtures/rust_asks",
+    kind: Kind::Program,
+};
+/// How a program ends when nobody takes its exception.
+pub const HANDLER_ENDS: Kept = Kept {
+    file: "handler_ends.exe",
+    package: "crates/carrick-conformance-nt/fixtures/handler_ends",
+    kind: Kind::Program,
+};
+/// Opening and reading a file, and what a handle and a name say of it.
+pub const FILE_OPENS: Kept = Kept {
+    file: "file_opens.exe",
+    package: "crates/carrick-conformance-nt/fixtures/file_opens",
+    kind: Kind::Program,
+};
+/// What follows after something has gone wrong: with a read's place, in the middle of the program's end, and in its heap.
+pub const WHAT_FOLLOWS: Kept = Kept {
+    file: "what_follows.exe",
+    package: "crates/carrick-conformance-nt/fixtures/what_follows",
+    kind: Kind::Program,
+};
+/// What every program with Rust's standard library names, whether it uses it or not.
+pub const RUST_NAMES: Kept = Kept {
+    file: "rust_names.exe",
+    package: "crates/carrick-conformance-nt/fixtures/rust_names",
+    kind: Kind::Program,
+};
 /// What a program can do with its own memory, but for views of a section.
 pub const MEMORY_PAGES: Kept = Kept {
     file: "memory_pages.exe",
@@ -294,7 +348,7 @@ pub const BCRYPTPRIMITIVES: Kept = Kept {
     package: "crates/carrick-bcryptprimitives",
     kind: Kind::Library,
 };
-pub const ALL: [Kept; 34] = [
+pub const ALL: [Kept; 43] = [
     HELLO_CONSOLE,
     ECHO_CMDLINE_ENV,
     START_STATE,
@@ -321,6 +375,15 @@ pub const ALL: [Kept; 34] = [
     SMALL_ANSWERS,
     MORE_ANSWERS,
     PIPES_AND_WORDS,
+    PIPE_RULES,
+    TLS_RULES,
+    HEAP_RULES,
+    ADDRESS_WAITS,
+    RUST_ASKS,
+    HANDLER_ENDS,
+    FILE_OPENS,
+    WHAT_FOLLOWS,
+    RUST_NAMES,
     THREAD_STOPS,
     MEMORY_PAGES,
     HANDLER_EDGES,
@@ -351,7 +414,7 @@ const fn ends(name: &'static str, kept: Kept, words: &'static [&'static str]) ->
     Recording { name, kept, words }
 }
 /// Every recording that there must be.
-pub const RECORDINGS: [Recording; 66] = [
+pub const RECORDINGS: [Recording; 89] = [
     plain("hello_console", HELLO_CONSOLE),
     Recording {
         name: "echo_cmdline_env",
@@ -440,6 +503,49 @@ pub const RECORDINGS: [Recording; 66] = [
         &["fail-fast-record"],
     ),
     plain("pipes_and_words", PIPES_AND_WORDS),
+    plain("pipe_rules", PIPE_RULES),
+    ends("pipe_rules-close", PIPE_RULES, &["close"]),
+    ends("pipe_rules-suspended", PIPE_RULES, &["suspended"]),
+    plain("tls_rules", TLS_RULES),
+    plain("heap_rules", HEAP_RULES),
+    plain("address_waits", ADDRESS_WAITS),
+    plain("rust_asks", RUST_ASKS),
+    plain("file_opens", FILE_OPENS),
+    plain("what_follows", WHAT_FOLLOWS),
+    ends("what_follows-twice", WHAT_FOLLOWS, &["twice"]),
+    plain("rust_names", RUST_NAMES),
+    ends("tls_rules-terminate", TLS_RULES, &["terminate"]),
+    ends("tls_rules-returns", TLS_RULES, &["returns"]),
+    ends("handler_ends-no-filter", HANDLER_ENDS, &["no-filter"]),
+    ends("handler_ends-filter-asks", HANDLER_ENDS, &["filter-asks"]),
+    ends("handler_ends-filter-takes", HANDLER_ENDS, &["filter-takes"]),
+    ends("handler_ends-nowhere", HANDLER_ENDS, &["nowhere"]),
+    ends(
+        "handler_ends-raises-when-left",
+        HANDLER_ENDS,
+        &["raises-when-left"],
+    ),
+    ends(
+        "handler_ends-filter-changes-code",
+        HANDLER_ENDS,
+        &["filter-changes-code"],
+    ),
+    ends(
+        "handler_ends-frame-changes-code",
+        HANDLER_ENDS,
+        &["frame-changes-code"],
+    ),
+    ends(
+        "handler_ends-filter-changes-registers",
+        HANDLER_ENDS,
+        &["filter-changes-registers"],
+    ),
+    ends("handler_ends-leaves-all", HANDLER_ENDS, &["leaves-all"]),
+    ends(
+        "handler_ends-leaves-all-alone",
+        HANDLER_ENDS,
+        &["leaves-all-alone"],
+    ),
     plain("thread_stops", THREAD_STOPS),
     plain("memory_pages", MEMORY_PAGES),
     ends("thread_stops-wait", THREAD_STOPS, &["wait"]),
