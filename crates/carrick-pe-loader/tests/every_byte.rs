@@ -227,7 +227,8 @@ fn each_byte_of_every_file_may_be_wrong() {
     let sum: usize = long.iter().map(|(work, _)| work).sum();
     assert!(
         sum <= MOST_WORK,
-        "this takes too long: {sum} of {MOST_WORK}, by {:?}",
+        "this takes too long: {sum} of {MOST_WORK}. The time grows with the square of the bytes that the reader looks at, and each planted \
+         mistake that this test notices needs it twice, within 300 seconds. So change fewer bytes of the largest file, and say which: {:?}",
         long.iter().max()
     );
     let mut found = Vec::new();
@@ -244,6 +245,15 @@ fn each_byte_of_every_file_may_be_wrong() {
 /// files here needed as the first large one came. That took 80 seconds on 4 CPUs.
 const MOST_WORK: usize = 60_000_000_000;
 
+/// The reader never writes to a file. If it did, the test above would have to end, and not hang.
+#[test]
+fn a_write_to_the_file_ends_the_test() {
+    let how = looks::ends_with(&[1; 100], |file| {
+        // SAFETY: it isn't: nobody may write there. That is what the CPU says, too.
+        unsafe { file.as_ptr().cast_mut().write_volatile(2) }
+    });
+    assert_eq!(how, libc::SIGSEGV, "a write to the file");
+}
 /// Otherwise the test above could pass because it leaves out what the reader needs.
 #[test]
 fn a_large_file_is_changed_where_it_is_read() {
