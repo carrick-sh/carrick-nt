@@ -1,0 +1,27 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "last_words",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "126a6e05d8e1d8f806aeb2bd7723cb3087763f3c890a09871f60152f5ccae831",
+    "binary_hash_sha256": "737a29256b4cb789808e30162dc387e60a3ee6f03a51f8496f81ffb4e22b92c6",
+    "captured_at_utc": "2026-12-28T18:01:27Z",
+    "runs": 20
+  },
+  "execution": {
+    "command": [
+      "last_words.exe"
+    ],
+    "exit_code": 5,
+    "stdout_raw": "the program ends with 5\r\nthe function hears 0, on the thread that ends the program true\r\n  the one that computes: a wait says 0, code 1 5\r\n  the one that waits: a wait says 0, code 1 5\r\n  the one that has never begun: a wait says 0, code 1 5\r\n  the first one still computes: false\r\n",
+    "stdout_base64": "dGhlIHByb2dyYW0gZW5kcyB3aXRoIDUNCnRoZSBmdW5jdGlvbiBoZWFycyAwLCBvbiB0aGUgdGhyZWFkIHRoYXQgZW5kcyB0aGUgcHJvZ3JhbSB0cnVlDQogIHRoZSBvbmUgdGhhdCBjb21wdXRlczogYSB3YWl0IHNheXMgMCwgY29kZSAxIDUNCiAgdGhlIG9uZSB0aGF0IHdhaXRzOiBhIHdhaXQgc2F5cyAwLCBjb2RlIDEgNQ0KICB0aGUgb25lIHRoYXQgaGFzIG5ldmVyIGJlZ3VuOiBhIHdhaXQgc2F5cyAwLCBjb2RlIDEgNQ0KICB0aGUgZmlyc3Qgb25lIHN0aWxsIGNvbXB1dGVzOiBmYWxzZQ0K",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}
