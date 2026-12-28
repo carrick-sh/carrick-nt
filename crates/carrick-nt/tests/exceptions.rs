@@ -6,7 +6,7 @@ mod ours;
 use carrick::{End, How, LaunchSpec, Machine, Output};
 use carrick_arch::PAGE;
 use carrick_conformance_nt::{
-    programs::{HELLO_CONSOLE, root},
+    programs::{EXCEPTIONS, HELLO_CONSOLE, Kept, root},
     receipt::OracleReceipt,
 };
 use carrick_nt::Program;
@@ -14,6 +14,7 @@ use carrick_nt_abi::{
     NtStatus,
     exception::{ExceptionRecord, Float, MachineFrame, Registers, Told, UpperHalves},
 };
+use carrick_pe_loader::{ImportSymbol, PeHeaders, RawImport, parse_import_directory};
 use carrick_wire::{Cursor, bytes_of};
 use common::*;
 use ours::*;
@@ -595,9 +596,9 @@ code!(
 /// `UNWIND_INFO` of [`has_a_frame_nowhere`]: version 1, four bytes of prologue, two codes, and `rbp` has the frame. The codes are "the frame
 /// pointer is set" and "`rbp` was pushed".
 const ITS_UNWIND_DATA: [u8; 8] = [1, 4, 2, 5, 4, 0x03, 1, 0x50];
-/// A program that is nothing but this function.
-fn a_program_of_one_function(code: &[u8], unwind: [u8; 8]) -> Vec<u8> {
-    let mut file = HELLO_CONSOLE.read();
+/// A program that is nothing but this function. It keeps the imports of the kept program that it's made from.
+fn a_program_of_one_function(kept: &Kept, code: &[u8], unwind: &[u8]) -> Vec<u8> {
+    let mut file = kept.read();
     let number = |file: &[u8], at: usize| -> u32 {
         Cursor::new(&file[at..]).take().expect("it has four bytes")
     };
@@ -613,7 +614,7 @@ fn a_program_of_one_function(code: &[u8], unwind: [u8; 8]) -> Vec<u8> {
     its.resize(code.len().next_multiple_of(4), 0xcc);
     let data = entry + u32::try_from(its.len()).expect("it's short");
     its.extend(unwind);
-    let table = data + 8;
+    let table = data + u32::try_from(unwind.len()).expect("it's short");
     let end = entry + u32::try_from(code.len()).expect("it's short");
     its.extend([entry, end, data].iter().flat_map(bytes_of));
     assert!(entry >= lies && place(entry - lies) + its.len() <= place(len));
@@ -630,13 +631,105 @@ fn a_program_of_one_function(code: &[u8], unwind: [u8; 8]) -> Vec<u8> {
 #[test]
 fn a_search_may_come_to_a_page_that_isnt_there() {
     alone(|| {
-        let file = a_program_of_one_function(has_a_frame_nowhere(), ITS_UNWIND_DATA);
+        let file =
+            a_program_of_one_function(&HELLO_CONSOLE, has_a_frame_nowhere(), &ITS_UNWIND_DATA);
         let machine = machine(1);
         let what = Program::new(file).try_into().expect("it can start");
         let end = run(&machine, what).end;
         let how = How::Faulted;
         let code = NtStatus::STATUS_ILLEGAL_INSTRUCTION.as_u32();
         assert_eq!(end, End { how, code }, "it hears of the search itself");
+        nothing_is_left(machine);
+    })
+}
+
+// It asks to hear of each step, and sets the flag that stops the CPU after each instruction. Then it calls `RaiseException`, so the CPU goes
+// through our `ntdll` in steps too, while that looks for the frame's handler. The two addresses are put in later.
+code!(
+    steps_through_a_raise,
+    "sub rsp, 0x28",
+    "mov ecx, 1",
+    "lea rdx, [rip + 9f]",
+    "movabs rax, 0x7a7a7a7a00000001",
+    "call [rax]",
+    "pushfq",
+    "or dword ptr [rsp], 0x100",
+    "popfq",
+    "mov ecx, 0xe0001234",
+    "xor edx, edx",
+    "xor r8d, r8d",
+    "xor r9d, r9d",
+    "movabs rax, 0x7a7a7a7a00000002",
+    "call [rax]",
+    // `rax` has what the frame's handler has put there.
+    "mov edx, eax",
+    "cmp qword ptr gs:[0x28], 1000",
+    "ja 2f",
+    "mov edx, 78",
+    "2: mov r10, -1",
+    "mov eax, 1",
+    "syscall",
+    "ud2",
+    ".p2align 2, 0xcc",
+    "9:",
+);
+// Its handler in the list counts each step, in a place of the thread's block that a program may use, and goes on in steps. It takes nothing
+// else.
+code!(
+    counts_steps,
+    "mov rax, [rcx]",
+    "cmp dword ptr [rax], 0x80000004",
+    "jne 2f",
+    "inc qword ptr gs:[0x28]",
+    "mov rax, [rcx + 8]",
+    "or dword ptr [rax + 0x44], 0x100",
+    "mov eax, -1",
+    "ret",
+    "2: xor eax, eax",
+    "ret",
+    ".p2align 2, 0xcc",
+);
+// The frame's handler: the program goes on behind its call, with 77 in `rax`.
+code!(
+    goes_on_with_77,
+    "mov qword ptr [r8 + 0x78], 77",
+    "xor eax, eax",
+    "ret",
+);
+/// A program may step through itself, and then its CPU also stops at each instruction with which our `ntdll` looks whether a word is there.
+/// That isn't a word that nobody can read. The frame's handler is found all the same.
+#[test]
+fn a_program_that_steps_finds_its_frames_handler() {
+    alone(|| {
+        let file = EXCEPTIONS.read();
+        let heads = PeHeaders::parse(&file).expect("good heads");
+        let imports = parse_import_directory(&heads, &file).expect("good imports");
+        let place_of = |name: &str| {
+            let is = |one: &&RawImport| one.symbol == ImportSymbol::Named(name.to_owned());
+            let its = imports.iter().find(is).expect("it calls that");
+            heads.optional.image_base + u64::from(its.iat_rva.0)
+        };
+        let mut code = steps_through_a_raise().to_vec();
+        for (number, name) in [
+            (0x7a7a_7a7a_0000_0001u64, "AddVectoredExceptionHandler"),
+            (0x7a7a_7a7a_0000_0002, "RaiseException"),
+        ] {
+            let at = code.windows(8).position(|its| its == bytes_of(&number));
+            let at = at.expect("the text has this number");
+            code[at..][..8].copy_from_slice(bytes_of(&place_of(name)))
+        }
+        code.extend(counts_steps());
+        let handler = heads.optional.address_of_entry_point.0 + code.len() as u32;
+        code.extend(goes_on_with_77());
+        // `UNWIND_INFO`: version 1 with a handler for exceptions, four bytes of prologue, and one code, for 0x28 bytes of the stack.
+        let mut unwind = vec![1 | 1 << 3, 4, 1, 0, 4, 0x42, 0, 0];
+        unwind.extend(bytes_of(&handler));
+        let file = a_program_of_one_function(&EXCEPTIONS, &code, &unwind);
+        let machine = machine(1);
+        let what = Program::new(file).try_into().expect("it can start");
+        let end = run(&machine, what).end;
+        let how = How::Exited;
+        assert_eq!(end, End { how, code: 77 }, "nobody asks its frame");
         nothing_is_left(machine);
     })
 }

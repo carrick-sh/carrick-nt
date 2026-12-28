@@ -160,15 +160,22 @@ unsafe extern "system" fn reads_byte(_at: u64, _to: *mut u8) -> u32 {
 unsafe extern "system" fn nobody_can_read() {
     naked_asm!("mov eax, 1", "ret")
 }
-/// Whether it was one of the two. Then this is no exception of the program's, and it goes on where [`nobody_can_read`] says.
-fn was_only_a_look(registers: &mut carrick_nt_abi::exception::Registers) -> bool {
+/// Whether one of the two has found that nobody can read there. Then this is no exception of the program's, and it goes on where
+/// [`nobody_can_read`] says. If a program goes through itself in steps, the CPU stops at the same place, and that's the program's own.
+fn was_only_a_look(told: &mut Told) -> bool {
     let looks = [
         reads_word as *const () as u64,
         reads_byte as *const () as u64,
     ];
-    let was = looks.contains(&registers.rip);
+    let couldnt_read = [
+        NtStatus::STATUS_ACCESS_VIOLATION,
+        NtStatus::STATUS_IN_PAGE_ERROR,
+    ]
+    .contains(&NtStatus::from_raw(told.record.code));
+    let rip = &mut told.context.registers.rip;
+    let was = couldnt_read && looks.contains(rip);
     if was {
-        registers.rip = nobody_can_read as *const () as u64
+        *rip = nobody_can_read as *const () as u64
     }
     was
 }
@@ -441,7 +448,7 @@ unsafe extern "system" fn carrick_exception(_told: *mut Told) -> ! {
 unsafe extern "system" fn failed(told: *mut Told) -> ! {
     // SAFETY: the kernel has written it.
     let its = unsafe { &mut *told };
-    if was_only_a_look(&mut its.context.registers) {
+    if was_only_a_look(its) {
         // SAFETY: only the program counter is another one, and it's in the same function's place.
         unsafe { goes_on(&its.context, &its.upper) }
     }
