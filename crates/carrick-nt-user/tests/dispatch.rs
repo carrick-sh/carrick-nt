@@ -103,6 +103,8 @@ struct Notes {
     shown: Registers,
     /// What a handler does when it's asked.
     changes: Option<fn(&mut Notes)>,
+    /// What the first handler answers to an exception that came instead of another one.
+    then_says: i32,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Who {
@@ -140,6 +142,7 @@ impl Notes {
             odd: 0,
             shown: registers.clone(),
             changes: None,
+            then_says: ASKS_ON,
         };
         (notes, registers)
     }
@@ -241,6 +244,9 @@ impl Program for Notes {
         // Whoever it was says so only once.
         self.frame_says.clear();
         self.says.values_mut().for_each(|says| *says = ASKS_ON);
+        if let Some((_, first)) = self.first.next(None) {
+            self.says.insert(first, self.then_says);
+        }
         self.filter = None;
         self.asked.push(Instead(what))
     }
@@ -446,6 +452,19 @@ fn an_answer_that_nobody_knows_is_another_exception() {
         assert_eq!(notes.asked, expected, "after the answer {answer}");
     }
 }
+/// A handler out of the first list says "go on" to the exception that came instead. That is as good as if it had said so to the first one.
+#[test]
+fn whoever_goes_on_after_another_exception_is_heard() {
+    let (mut notes, registers) = Notes::with_frames(&[2, 4]);
+    notes.add(List::First, 7, End::Front, ASKS_ON);
+    notes.add(List::Continue, 1, End::Front, ASKS_ON);
+    notes.frame_says.insert(2, 4);
+    notes.then_says = GOES_ON;
+    assert_eq!(notes.run(&registers), Verdict::GoesOn);
+    let instead = Instead(Another::BadAnswer);
+    let expected = [Listed(7), Frame(2), instead, Listed(7), Listed(1)];
+    assert_eq!(notes.asked, expected, "nobody has heard that it goes on");
+}
 /// `handler_rules-answers-2.json`: each frame further up hears that the exception is nested, and the filter hears nothing.
 #[test]
 fn a_frame_says_that_it_is_nested() {
@@ -526,6 +545,8 @@ fn a_search_has_an_end() {
         /// So long is its list each time.
         list: u32,
         left: u32,
+        /// Only the first list has somebody.
+        only_first: bool,
         instead: u32,
     }
     impl Program for Endless {
@@ -535,7 +556,10 @@ fn a_search_has_an_end() {
         fn read(&mut self, _: StackVa) -> Option<u64> {
             Some(0)
         }
-        fn next(&mut self, _: List, after: Option<Turn>) -> Option<(Turn, CodeVa)> {
+        fn next(&mut self, list: List, after: Option<Turn>) -> Option<(Turn, CodeVa)> {
+            if self.only_first && list == List::Continue {
+                return None;
+            }
             if after.is_none() {
                 self.left = self.list
             }
@@ -572,6 +596,7 @@ fn a_search_has_an_end() {
         asked: 0,
         list,
         left: 0,
+        only_first: false,
         instead: 0,
     };
     let mut asks_on = endless(u32::MAX);
@@ -583,6 +608,23 @@ fn a_search_has_an_end() {
     let verdict = dispatch(exception(false), from, &[], stack, &mut goes_on);
     assert_eq!(verdict, Verdict::Lost(Lost::TooLong));
     assert!(goes_on.instead > 0, "there was only one exception");
+    // The first list uses up all steps but a few, and then all of them. Whatever comes after it has only what is left.
+    const ALL: u32 = 1 << 22;
+    for (list, wanted) in [
+        (ALL - 100, Verdict::GoesOn),
+        (ALL, Verdict::Lost(Lost::TooLong)),
+    ] {
+        let from = &mut Registers::new(CodeVa(0));
+        let mut one = Endless {
+            only_first: true,
+            ..endless(list)
+        };
+        let verdict = dispatch(exception(true), from, &[], stack, &mut one);
+        assert_eq!(
+            verdict, wanted,
+            "the steps began anew after {list} handlers"
+        )
+    }
     // A stack of 8 MiB that is full of the smallest frames isn't too long.
     let (mut notes, mut registers) = Notes::with_frames(&[1]);
     notes.stack = vec![1; 1 << 20];

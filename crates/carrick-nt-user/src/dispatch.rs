@@ -253,10 +253,11 @@ pub fn dispatch(
     stack: StackRange,
     program: &mut impl Program,
 ) -> Verdict {
-    match ask_the_list(exception, program) {
-        Ok(verdict) => verdict,
+    let came = match ask_the_list(exception, program) {
+        Ok(came) => came,
         Err(rest) => rest.goes_up(from, modules, stack, program),
-    }
+    };
+    came.heard_by(program)
 }
 /// What is left of a search after the first list.
 #[derive(Debug)]
@@ -264,43 +265,63 @@ pub struct Rest {
     steps: Steps,
     may_go_on: bool,
 }
-/// The first part of [`dispatch`]: the first list, and if somebody there takes the exception, those who want to hear that the program goes on.
-/// Otherwise [`Rest::goes_up`] is next. If one of the first says that the program goes on, that holds even if the exception is final.
+/// What came of a search. The continue handlers haven't heard of it yet.
+#[derive(Debug)]
+#[must_use]
+pub struct Came {
+    verdict: Verdict,
+    steps: Steps,
+}
+/// The first part of [`dispatch`]: the first list. If nobody there takes the exception, [`Rest::goes_up`] is next. If one says that the program goes
+/// on, that holds even if the exception is final.
 ///
 /// These handlers run on the stack of whoever has the exception, and that may be short. Whoever looks for frames needs much more of it, so that is
-/// a function of its own.
-pub fn ask_the_list(exception: Exception, program: &mut impl Program) -> Result<Verdict, Rest> {
+/// a function of its own. It has to be back before the last part, [`Came::heard_by`], for the same reason.
+pub fn ask_the_list(exception: Exception, program: &mut impl Program) -> Result<Came, Rest> {
     let mut steps = Steps::for_a_search();
     let may_go_on = exception.may_go_on;
-    match asks_a_list(List::First, program, &mut steps) {
+    let verdict = match asks_a_list(List::First, program, &mut steps) {
         Ok(true) if !may_go_on && wrong!(TheListMayNotGoOn) => {
             let there = program.registers();
-            program.instead(Another::MayNotGoOn, &there)
+            program.instead(Another::MayNotGoOn, &there);
+            None
         }
-        Ok(true) => return Ok(hears_that_it_goes_on(program, &mut steps)),
-        Ok(false) => {}
-        Err(why) => return Ok(is_lost(why, program, &mut steps)),
+        Ok(true) => Some(Verdict::GoesOn),
+        Ok(false) => None,
+        Err(why) => Some(Verdict::Lost(why)),
+    };
+    if verdict.is_none() && wrong!(TheFramesHaveTheirOwnSteps) {
+        steps = Steps::for_a_search()
     }
-    Err(Rest { steps, may_go_on })
-}
-/// Those who want to hear that the program goes on hear this too, on real Windows (`handler_rules-outside.json`).
-fn is_lost(why: Lost, program: &mut impl Program, steps: &mut Steps) -> Verdict {
-    if wrong!(NobodyHearsOfALostWay) {
-        return Verdict::Lost(why);
-    }
-    match asks_a_list(List::Continue, program, steps) {
-        // It ends all the same, whatever they say.
-        Ok(_) | Err(_) => Verdict::Lost(why),
+    match verdict {
+        Some(verdict) => Ok(Came { verdict, steps }),
+        None => Err(Rest { steps, may_go_on }),
     }
 }
-/// If one says "go on", the others aren't asked. That changes nothing for the program.
-fn hears_that_it_goes_on(program: &mut impl Program, steps: &mut Steps) -> Verdict {
-    if wrong!(ContinueHandlersAreForgotten) {
-        return Verdict::GoesOn;
+impl Came {
+    /// What it is, before anybody has heard.
+    pub fn verdict(&self) -> Verdict {
+        self.verdict
     }
-    match asks_a_list(List::Continue, program, steps) {
-        Ok(_) => Verdict::GoesOn,
-        Err(why) => Verdict::Lost(why),
+    /// The last part of [`dispatch`]. The continue handlers hear that the program goes on, and on real Windows also that a search can't go on
+    /// (`handler_rules-outside.json`). If one says "go on", the others aren't asked, and that changes nothing for the program.
+    pub fn heard_by(self, program: &mut impl Program) -> Verdict {
+        let Came { verdict, mut steps } = self;
+        let hear = match verdict {
+            Verdict::GoesOn => !wrong!(ContinueHandlersAreForgotten),
+            // The program has no room for a handler then.
+            Verdict::NobodyTookIt | Verdict::NobodyTookItAgain | Verdict::Lost(Lost::TooMany) => {
+                false
+            }
+            Verdict::Lost(_) => !wrong!(NobodyHearsOfALostWay),
+        };
+        if !hear {
+            return verdict;
+        }
+        match (verdict, asks_a_list(List::Continue, program, &mut steps)) {
+            (Verdict::GoesOn, Err(why)) => Verdict::Lost(why),
+            _ => verdict,
+        }
     }
 }
 impl Rest {
@@ -311,33 +332,35 @@ impl Rest {
         modules: &[Module<'_>],
         stack: StackRange,
         program: &mut impl Program,
-    ) -> Verdict {
+    ) -> Came {
         let Rest {
             mut steps,
             mut may_go_on,
         } = self;
         let mut said = Ok(false);
         let mut room = MOST_INSTEAD;
-        loop {
+        let verdict = loop {
             let found = match said {
-                Ok(true) => break,
+                Ok(true) => break Verdict::GoesOn,
                 Ok(false) => search(from, modules, stack, program, &mut steps),
                 Err(why) => Err(why),
             };
             let another = match found {
-                Err(why) => return is_lost(why, program, &mut steps),
-                Ok(Found::Nobody) => return Verdict::NobodyTookIt,
-                Ok(Found::NobodyAgain) => return Verdict::NobodyTookItAgain,
-                Ok(Found::GoesOn) if may_go_on || wrong!(EveryExceptionIsOver) => break,
+                Err(why) => break Verdict::Lost(why),
+                Ok(Found::Nobody) => break Verdict::NobodyTookIt,
+                Ok(Found::NobodyAgain) => break Verdict::NobodyTookItAgain,
+                Ok(Found::GoesOn) if may_go_on || wrong!(EveryExceptionIsOver) => {
+                    break Verdict::GoesOn;
+                }
                 Ok(Found::GoesOn) => Another::MayNotGoOn,
                 Ok(Found::Instead(another)) => another,
             };
             // It costs something of its own, because maybe nobody else was asked.
             if steps.spend(1).is_none() {
-                return Verdict::Lost(Lost::TooLong);
+                break Verdict::Lost(Lost::TooLong);
             }
             let Some(less) = room.checked_sub(1) else {
-                return Verdict::Lost(Lost::TooMany);
+                break Verdict::Lost(Lost::TooMany);
             };
             room = less;
             // Whoever was asked may have gone up the stack with the registers of the last one. The frames below are there all the same.
@@ -350,8 +373,8 @@ impl Rest {
                 steps = Steps::for_a_search()
             }
             said = asks_a_list(List::First, program, &mut steps)
-        }
-        hears_that_it_goes_on(program, &mut steps)
+        };
+        Came { verdict, steps }
     }
 }
 /// So many exceptions may come instead of the first one. Each `CONTEXT` alone has more than 1 KiB, so a stack of 1 MiB doesn't have room for
