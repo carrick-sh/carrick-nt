@@ -1,6 +1,7 @@
 //! What each call does. Every number that isn't here is counted and refused.
 use crate::{
     about, exception, handlers,
+    memory::{self, Touched},
     nt::NtThread,
     port,
     regs::{AskedRegs, Call, NtRegs},
@@ -9,7 +10,7 @@ use crate::{
 };
 use carrick_arch::{Access, Arch, PAGE, UserVa};
 use carrick_kernel::{Cx, Kill, Stream, StreamEnd};
-use carrick_mem::{AccessError, Sys, TouchError, Transfer, UserRange};
+use carrick_mem::{AccessError, MapError, Sys, TouchError, Transfer, UserRange};
 use carrick_nt_abi::{IoStatusBlock, NtHandle, NtServiceId, NtStatus};
 use carrick_sync::{Ended, Until};
 use carrick_wire::{
@@ -76,6 +77,10 @@ where
         }
         Some(NtServiceId::TellsHandle) => about::tell_handle(cx, me, call),
         Some(NtServiceId::CopiesHandle) => about::copy_handle(cx, me, call),
+        Some(NtServiceId::AllocatesMemory) => memory::allocate(cx, me, call),
+        Some(NtServiceId::FreesMemory) => memory::free(cx, me, call),
+        Some(NtServiceId::ProtectsMemory) => memory::protect(cx, me, call),
+        Some(NtServiceId::TellsMemory) => memory::tell(cx, me, call),
         Some(NtServiceId::MakesPort) => port::make(cx, me),
         Some(NtServiceId::PutsPacket) => port::put(cx, me, call),
         Some(NtServiceId::TakesPackets) => port::take(cx, me, call),
@@ -269,9 +274,11 @@ pub(crate) fn probe<S: Sys>(
     let mut probed: usize = 0;
     loop {
         let va = UserVa::new(page).ok_or(nowhere)?;
-        cx.space
-            .resolve(&mut cx.at, &cx.me, va, access)
-            .map_err(|why| not_touched(cx, why))?;
+        let there = cx.space.resolve(&mut cx.at, &cx.me, va, access);
+        if let Err(why) = there {
+            may_try_again(cx, va, access, why)?;
+            continue;
+        }
         if page == last_page || wrong!(BufferProbeStopsAtFirstPage) {
             return Ok(());
         }
@@ -281,6 +288,34 @@ pub(crate) fn probe<S: Sys>(
             cx.breathe().map_err(|_| Early::Dying)?;
         }
         page = page.checked_add(PAGE as u64).ok_or(nowhere)?;
+    }
+}
+
+/// A guard page that is only read is used up, and nobody hears of it (`memory_rules.json`). Whatever else has gone wrong would go wrong again.
+fn may_try_again<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    va: UserVa,
+    access: Access,
+    why: TouchError,
+) -> Result<(), Early> {
+    let is_refused = matches!(why, TouchError::Fault) || wrong!(NoMemoryIsAGuard);
+    let is_read = is_refused && access == Access::Read;
+    if !is_read || !was_guarded(cx, va)? || wrong!(AGuardStopsAWrite) {
+        return Err(not_touched(cx, why));
+    }
+    // Another thread can put a guard there each time, so this may take as long as that one likes.
+    if wrong!(ARoundIsDeaf) {
+        return Ok(());
+    }
+    cx.breathe().map_err(|_| Early::Dying)
+}
+/// Whether it was a guard page until now.
+fn was_guarded<S: Sys>(cx: &mut Cx<'_, S>, va: UserVa) -> Result<bool, Early> {
+    match memory::touched(cx, va, Access::Read) {
+        Ok(Touched::AGuard | Touched::ItMayNow) => Ok(true),
+        Ok(Touched::Never) => Ok(false),
+        Err(MapError::Killed(_)) => Err(Early::Dying),
+        Err(MapError::NoMemory | MapError::Refused) => Err(NtStatus::STATUS_NO_MEMORY.into()),
     }
 }
 
@@ -394,3 +429,5 @@ pub(crate) fn out_of_memory<S: Sys>(cx: &mut Cx<'_, S>) -> Early {
     cx.process().end(&mut cx.at, Kill::OutOfMemory);
     Early::Dying
 }
+#[cfg(test)]
+mod tests;

@@ -14,6 +14,7 @@ pub mod handle;
 pub mod handlers;
 pub mod image;
 pub mod machine;
+pub mod memory;
 pub mod pointer;
 pub mod port;
 pub mod service;
@@ -27,6 +28,7 @@ pub use handle::NtHandle;
 pub use handlers::{End, List, Turn};
 pub use image::{Bytes, Image, NoText, Part, Rva};
 pub use machine::{HandleKind, SystemInfo};
+pub use memory::{MemoryInformation, PageKind, Protection};
 pub use pointer::{ByteCount, GuestPtr, GuestVa, UserLength};
 pub use port::OverlappedEntry;
 pub use service::NtServiceId;
@@ -78,7 +80,7 @@ mod tests {
         assert_eq!(NtServiceId::from_u32(2), Some(NtServiceId::NtWriteFile));
         assert_eq!(NtServiceId::from_u32(3), Some(NtServiceId::NtClose));
         assert_eq!(NtServiceId::from_u32(0), None);
-        assert_eq!(NtServiceId::from_u32(34), None);
+        assert_eq!(NtServiceId::from_u32(38), None);
     }
 
     #[test]

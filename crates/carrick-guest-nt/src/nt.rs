@@ -3,6 +3,7 @@ use crate::{
     door, exception,
     handlers::Handlers,
     load,
+    memory::{self, Regions},
     objects::{Handles, Object, Room},
     port::{self, Port},
     regs::NtRegs,
@@ -78,6 +79,7 @@ where
             _share: share,
             handles: Locked::new(first_handles(at, what)?),
             handlers: Locked::new(Handlers::none()),
+            regions: Locked::new(Regions::none()),
             exceptions: image.start().exceptions,
         };
         let process = Ref::new(at, &self.processes, process)?;
@@ -168,14 +170,14 @@ where
         }
     }
     fn load(&self, cx: &mut Cx<'_, S>, what: &Launch<S>) -> Result<(), StartError> {
-        load::load(cx, what, self.number)
+        load::load(cx, what, &self.process.regions, self.number)
     }
     fn syscall(&self, cx: &mut Cx<'_, S>, _: u16) {
         door::enter(cx, self)
     }
     /// The program hears of it, and it decides.
     fn trouble(&self, cx: &mut Cx<'_, S>, t: Trouble) {
-        exception::tell(cx, t, self.process.exceptions)
+        exception::hear(cx, t, self.process.exceptions)
     }
     /// Somebody stops it, or asks it something. If it's killed meanwhile, the kernel finds that out by itself.
     fn attention(&self, cx: &mut Cx<'_, S>, _: Alerts) {
@@ -188,7 +190,7 @@ where
         self.object.has_ended(&mut exiting.at())
     }
 }
-/// So many handles or handlers of an ended process go before others get a turn.
+/// So many handles, handlers or regions of an ended process go before others get a turn.
 const IN_ONE_STRETCH: usize = 64;
 pub(crate) struct NtProcess<S: Sys> {
     pub(crate) kind: &'static Nt<S>,
@@ -198,6 +200,8 @@ pub(crate) struct NtProcess<S: Sys> {
     /// Its level comes before that of the threads of a process, because a new thread gets its handle in the hold in which it comes.
     pub(crate) handles: Locked<Handles<S>, SignalsL, S>,
     pub(crate) handlers: Locked<Handlers<S>, ObjectL, S>,
+    /// Which addresses belong together. Nobody changes them but in a change of its space.
+    pub(crate) regions: memory::Kept<S>,
     /// Where its threads go on after a failed instruction: in our `ntdll`.
     exceptions: UserVa,
 }
@@ -244,6 +248,14 @@ impl<S: Sys> NtProcess<S> {
 impl<S: Sys> Pooled for NtProcess<S> {
     fn last(&mut self, _: &mut At<'_, Drain>) {}
 }
+/// What an ended process still has goes, and others get their turn.
+fn go<S: Sys>(last: &mut LastOut<'_, S>, all: impl Iterator) {
+    for (nth, _) in all.enumerate() {
+        if nth % IN_ONE_STRETCH == IN_ONE_STRETCH - 1 {
+            last.pauses()
+        }
+    }
+}
 impl<S: Sys> ProcessRole<S> for NtProcess<S> {
     fn ending(&self, last: &mut LastOut<'_, S>, _: End) {
         let its = self.handles.with(&mut last.at(), |its, _| {
@@ -263,11 +275,11 @@ impl<S: Sys> ProcessRole<S> for NtProcess<S> {
         let its = (self.handlers).with(&mut last.at(), |its, _| {
             core::mem::replace(its, Handlers::none())
         });
-        for (nth, _) in its.apart().enumerate() {
-            if nth % IN_ONE_STRETCH == IN_ONE_STRETCH - 1 {
-                last.pauses()
-            }
-        }
+        go(last, its.apart());
+        let its = (self.regions).with(&mut last.at(), |its, _| {
+            core::mem::replace(its, Regions::none())
+        });
+        go(last, its.apart())
     }
     /// It can't be asked, only killed. NT would start a new thread in the process for it, and the kernel starts none by itself yet.
     fn ask(&self, _: &mut At<'_, Top>, _: Ask) {}

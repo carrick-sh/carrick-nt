@@ -89,6 +89,16 @@ pub enum NtServiceId {
     SetsRegisters = 32,
     /// Our own: like [`MakesThread`](Self::MakesThread), and it comes suspended ("CREATE_SUSPENDED").
     MakesStoppedThread = 33,
+    /// Our own: reserves addresses, or commits pages, or both (`VirtualAlloc`). Where, how many bytes, how, and a protection. It gives back
+    /// where it begins.
+    AllocatesMemory = 34,
+    /// Our own: takes pages or a whole region back (`VirtualFree`). Where, how many bytes, and how.
+    FreesMemory = 35,
+    /// Our own: pages have another protection (`VirtualProtect`). Where, how many bytes, and the protection. It gives back the old one of the
+    /// first page.
+    ProtectsMemory = 36,
+    /// Our own: what is there (`VirtualQuery`). An address, and where the [`MemoryInformation`](crate::MemoryInformation) goes.
+    TellsMemory = 37,
 }
 
 impl NtServiceId {
@@ -129,6 +139,10 @@ impl NtServiceId {
             31 => Some(Self::TellsRegisters),
             32 => Some(Self::SetsRegisters),
             33 => Some(Self::MakesStoppedThread),
+            34 => Some(Self::AllocatesMemory),
+            35 => Some(Self::FreesMemory),
+            36 => Some(Self::ProtectsMemory),
+            37 => Some(Self::TellsMemory),
             _ => None,
         }
     }
@@ -176,6 +190,10 @@ impl fmt::Debug for NtServiceId {
             Self::TellsRegisters => write!(f, "TellsRegisters (31)"),
             Self::SetsRegisters => write!(f, "SetsRegisters (32)"),
             Self::MakesStoppedThread => write!(f, "MakesStoppedThread (33)"),
+            Self::AllocatesMemory => write!(f, "AllocatesMemory (34)"),
+            Self::FreesMemory => write!(f, "FreesMemory (35)"),
+            Self::ProtectsMemory => write!(f, "ProtectsMemory (36)"),
+            Self::TellsMemory => write!(f, "TellsMemory (37)"),
         }
     }
 }
@@ -216,6 +234,10 @@ impl fmt::Display for NtServiceId {
             Self::TellsRegisters => write!(f, "TellsRegisters"),
             Self::SetsRegisters => write!(f, "SetsRegisters"),
             Self::MakesStoppedThread => write!(f, "MakesStoppedThread"),
+            Self::AllocatesMemory => write!(f, "AllocatesMemory"),
+            Self::FreesMemory => write!(f, "FreesMemory"),
+            Self::ProtectsMemory => write!(f, "ProtectsMemory"),
+            Self::TellsMemory => write!(f, "TellsMemory"),
         }
     }
 }

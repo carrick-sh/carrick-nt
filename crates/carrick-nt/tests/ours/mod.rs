@@ -4,7 +4,7 @@ use carrick::{End, How, LaunchSpec, Machine, Output, Running, Stdio};
 use carrick_arch::{PAGE, Pages, Rights, UserVa, VaRange};
 use carrick_nt::NT;
 use carrick_nt_abi::{NtServiceId, NtStatus};
-use carrick_nt_payload::{Image, Part, Start};
+use carrick_nt_payload::{Image, Part, Region, Start};
 use carrick_wire::{Cursor, bytes_of};
 use std::io::{PipeReader, Read};
 
@@ -60,7 +60,12 @@ pub fn program_that_hears(
     let part = |pages, bytes| Part {
         pages,
         rights: Some(WRITE),
+        begins: Some(Region::Own),
         bytes,
+    };
+    let of_the_thread = |pages, bytes| Part {
+        begins: Some(Region::Thread),
+        ..part(pages, bytes)
     };
     let may_run = |pages, bytes| Part {
         rights: Some(Rights {
@@ -73,8 +78,8 @@ pub fn program_that_hears(
         may_run(pages(CODE, 1), code),
         may_run(pages(HEARS, 1), hears),
         part(pages(DATA, data_pages), data),
-        part(pages(STACK, 16), &[]),
-        part(pages(thread, 1), bytes_of(&block)),
+        of_the_thread(pages(STACK, 16), &[]),
+        of_the_thread(pages(thread, 1), bytes_of(&block)),
     ];
     parts.sort_by_key(|part| part.pages.start);
     let start = Start {

@@ -1,0 +1,819 @@
+//! What a program does with its addresses: `VirtualAlloc`, `VirtualFree`, `VirtualProtect` and `VirtualQuery`.
+//!
+//! **A region belongs to the process, and its pages to the core.** A region begins with one call and ends whole with another, and nothing
+//! between them changes it. What a page allows changes, and only the core's list knows that: a mapping's [`Mark`] has the protection as the
+//! program has said it. So nothing is said twice but which addresses are taken, and both lists change in one [`Space::change`]. A planted
+//! build compares them after each.
+//!
+//! **To give a region back needs no memory.** Neighbours have marks that differ, so no mapping ever reaches from one region into the next, and
+//! nothing has to be cut.
+//!
+//! What Windows says to all of this, `memory_rules.json` has.
+//!
+//! [`Space::change`]: carrick_mem::Space::change
+use crate::{
+    door::{self, Early},
+    nt::NtThread,
+    regs::{Call, NtRegs},
+};
+use carrick_arch::{Access, Arch, PAGE, Pages, Rights, UserVa, VaRange};
+use carrick_kernel::Cx;
+use carrick_mem::{
+    Allowed, Map, MapError, Mapped, Mappings, Mark, NewMapping, NoMemory, Shows, Sys, Transfer,
+    Vacant,
+};
+use carrick_nt_abi::{MemoryInformation, NtStatus, PageKind, Protection};
+use carrick_sync::{At, ChangeL, Current, Law, Level, Locked, ObjectL};
+use carrick_wire::{check, index, laid_out, low_half, record, sent, wrong};
+use core::{mem::offset_of, ops::ControlFlow};
+
+/// Whose memory it is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Kind {
+    /// A program's file, or a library.
+    File,
+    /// The program has it from us, or it was there from the beginning.
+    Own,
+    /// A thread's stack and block. They go with the thread.
+    Thread,
+}
+/// Two regions that touch have different ones, so their mappings never become one. A new region has two neighbours at most, so there is always
+/// one left.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Colour(u8);
+impl Colour {
+    const ALL: [Colour; 3] = [Colour(0), Colour(1), Colour(2)];
+    /// Behind the four bits of a protection.
+    const SHIFT: u32 = 4;
+    fn mark(self, its: Protection) -> Mark {
+        Mark(self.0 << Self::SHIFT | its.bits())
+    }
+}
+/// What a mapping's mark says of a page.
+fn protection(mark: Mark) -> Protection {
+    Protection::from_bits(mark.0)
+}
+/// The same with another protection.
+fn becomes(mark: Mark, its: Protection) -> Mark {
+    Mark(mark.0 & !0xf | its.bits())
+}
+/// What the CPU allows. Nobody touches a guard page without us.
+///
+/// "Read" is in all of them, because no CPU of ours has pages that can only be run.
+fn rights(its: Protection) -> Option<Rights> {
+    let (write, execute) = match its.kind {
+        PageKind::Nothing => return None,
+        PageKind::Read | PageKind::Copy => (false, false),
+        PageKind::Write => (true, false),
+        PageKind::Run | PageKind::RunRead | PageKind::RunCopy => (false, true),
+        PageKind::RunWrite => (true, true),
+    };
+    (!its.is_guard || wrong!(AGuardIsAPage)).then_some(Rights { write, execute })
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Region {
+    pages: Pages,
+    made_with: Protection,
+    kind: Kind,
+    colour: Colour,
+}
+type All<S> = Map<UserVa, Region, S>;
+/// Memory for one more.
+pub(crate) type Room<S> = Vacant<UserVa, Region, S>;
+/// A process's regions, by their first page. Nobody changes them but in the [`Space::change`](carrick_mem::Space::change) that changes the
+/// pages too.
+pub(crate) struct Regions<S: Sys>(All<S>);
+impl<S: Sys> Law for Regions<S> {
+    /// Nobody waits for one.
+    fn settle<L: Level>(&mut self, _: &mut At<'_, L>) {}
+}
+pub(crate) type Kept<S> = Locked<Regions<S>, ObjectL, S>;
+impl<S: Sys> Regions<S> {
+    pub(crate) fn none() -> Self {
+        Regions(Map::default())
+    }
+    /// The region that has this page.
+    fn of(&self, page: UserVa) -> Option<(VaRange, Region)> {
+        let (start, region) = self.0.up_to(&page)?;
+        let (start, pages) = (*start, region.pages);
+        let all = VaRange { start, pages };
+        (page.get() < all.end()).then_some((all, *region))
+    }
+    /// The region that has all of these.
+    fn with_all(&self, pages: VaRange) -> Result<(VaRange, Region), NtStatus> {
+        let its = self.of(pages.start);
+        let its = its.ok_or(NtStatus::STATUS_MEMORY_NOT_ALLOCATED)?;
+        if pages.end() > its.0.end() && !wrong!(ACallReachesTheNextRegion) {
+            return Err(NtStatus::STATUS_CONFLICTING_ADDRESSES);
+        }
+        Ok(its)
+    }
+    /// One that neither neighbour has.
+    fn colour(&self, new: VaRange) -> Colour {
+        let [mut free, ..] = Colour::ALL;
+        if wrong!(NeighboursLookAlike) {
+            return free;
+        }
+        let before = new.start.get().checked_sub(PAGE as u64);
+        let before = before.and_then(UserVa::new).and_then(|at| self.of(at));
+        let behind = UserVa::new(new.end()).and_then(|at| self.of(at));
+        let taken = [before, behind].map(|its| its.map(|(_, its)| its.colour));
+        for one in Colour::ALL {
+            if !taken.contains(&Some(one)) {
+                free = one
+            }
+        }
+        free
+    }
+    /// All of them, one after the other, as the process ends.
+    pub(crate) fn apart(self) -> impl Iterator {
+        self.0.apart()
+    }
+}
+
+/// How a new region begins.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct New {
+    pub(crate) at: VaRange,
+    pub(crate) kind: Kind,
+    pub(crate) made_with: Protection,
+    /// It has pages, and not only addresses.
+    pub(crate) has_pages: bool,
+}
+pub(crate) type In<'a, 'b, S> = (&'a mut Mappings<'b, S>, &'a Kept<S>);
+/// A region comes. Nothing may be there yet. If it can't, nothing has changed.
+pub(crate) fn comes<S: Sys>(
+    (all, regions): In<'_, '_, S>,
+    at: &mut At<'_, ChangeL>,
+    me: &Current<'_, S>,
+    room: Room<S>,
+    new: New,
+) -> Result<(), MapError> {
+    let New {
+        at: pages,
+        kind,
+        made_with,
+        has_pages,
+    } = new;
+    let colour = regions.with(at, |its, _| its.colour(pages));
+    let mapping = if has_pages {
+        some_pages(colour.mark(made_with), rights(made_with))
+    } else {
+        only_addresses(colour.mark(Protection::NOTHING))
+    };
+    all.map(at, me, pages, mapping)?;
+    let region = Region {
+        pages: pages.pages,
+        made_with,
+        kind,
+        colour,
+    };
+    if !wrong!(ARegionIsForgotten) || kind != Kind::Own {
+        let before = regions.with(at, |its, _| its.0.insert(room, pages.start, region));
+        check(before.is_none(), "two regions begin at the same page");
+    }
+    Ok(())
+}
+/// The region that begins there goes, with all that is in it. The memory of its entry goes after the change.
+pub(crate) fn goes<S: Sys>(
+    (all, regions): In<'_, '_, S>,
+    at: &mut At<'_, ChangeL>,
+    me: &Current<'_, S>,
+    pages: VaRange,
+) -> Result<Option<Room<S>>, MapError> {
+    all.unmap(at, me, pages)?;
+    if wrong!(ARegionStays) {
+        return Ok(None);
+    }
+    let entry = regions.with(at, |its, _| its.0.take(&pages.start));
+    Ok(entry.map(|(room, _)| room))
+}
+/// A part of the program has its own protection, now that its bytes are there.
+pub(crate) fn becomes_ready<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    pages: VaRange,
+    its: Protection,
+) -> Result<(), MapError> {
+    let (at, me) = (&mut cx.at, &cx.me);
+    cx.space
+        .change(at, me, |all, at| allow(all, at, me, pages, its))
+}
+/// A part of the program as it begins: the first of a region, or the next.
+pub(crate) fn put<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    regions: &Kept<S>,
+    (pages, its): (VaRange, Protection),
+    begins: Option<Kind>,
+) -> Result<(), MapError> {
+    let room = Room::new(&mut cx.at)?;
+    let (at, me) = (&mut cx.at, &cx.me);
+    cx.space.change(at, me, |all, at| {
+        let Some(kind) = begins else {
+            return goes_on((all, regions), at, me, pages, its);
+        };
+        let made_with = match kind {
+            // What Windows says of every file. Nobody can ask for it.
+            Kind::File => Protection::of(PageKind::RunCopy),
+            Kind::Own | Kind::Thread => its,
+        };
+        let new = New {
+            at: pages,
+            kind,
+            made_with,
+            has_pages: true,
+        };
+        comes((all, regions), at, me, room, new)?;
+        allow(all, at, me, pages, its)
+    })
+}
+/// The region that ends there is longer from now on.
+fn goes_on<S: Sys>(
+    (all, regions): In<'_, '_, S>,
+    at: &mut At<'_, ChangeL>,
+    me: &Current<'_, S>,
+    pages: VaRange,
+    its: Protection,
+) -> Result<(), MapError> {
+    let last = pages.start.get().checked_sub(PAGE as u64);
+    let last = last.and_then(UserVa::new).ok_or(MapError::Refused)?;
+    let before = regions.with(at, |all, _| all.of(last));
+    let (before, region) = before.ok_or(MapError::Refused)?;
+    all.map(
+        at,
+        me,
+        pages,
+        some_pages(region.colour.mark(its), rights(its)),
+    )?;
+    regions.with(at, |all, _| {
+        if let Some(region) = all.0.get_mut(&before.start) {
+            region.pages.0 = region.pages.0.saturating_add(pages.pages.0)
+        }
+    });
+    Ok(())
+}
+/// New pages, all of them zero.
+fn some_pages<S: Sys>(mark: Mark, rights: Option<Rights>) -> NewMapping<S> {
+    NewMapping {
+        rights,
+        mark,
+        what: Mapped::Private(None),
+    }
+}
+/// Nobody else can have them, and there is nothing.
+fn only_addresses<S: Sys>(mark: Mark) -> NewMapping<S> {
+    NewMapping {
+        rights: None,
+        mark,
+        what: Mapped::Reserved,
+    }
+}
+/// All of these pages have this protection from now on.
+fn allow<S: Sys>(
+    all: &mut Mappings<'_, S>,
+    at: &mut At<'_, ChangeL>,
+    me: &Current<'_, S>,
+    pages: VaRange,
+    its: Protection,
+) -> Result<(), MapError> {
+    all.protect(at, me, pages, |part| {
+        let mark = becomes(part.mark, its);
+        let rights = rights(its);
+        Some(Allowed { rights, mark })
+    })
+}
+
+/// Why a change wasn't made.
+enum Why {
+    Said(NtStatus),
+    Map(MapError),
+}
+impl From<NtStatus> for Why {
+    fn from(why: NtStatus) -> Self {
+        Why::Said(why)
+    }
+}
+impl From<MapError> for Why {
+    fn from(why: MapError) -> Self {
+        Why::Map(why)
+    }
+}
+impl From<carrick_sync::Killed> for Why {
+    fn from(why: carrick_sync::Killed) -> Self {
+        Why::Map(why.into())
+    }
+}
+impl From<Why> for Early {
+    fn from(why: Why) -> Self {
+        match why {
+            Why::Said(why) => why.into(),
+            Why::Map(MapError::Killed(_)) => Early::Dying,
+            Why::Map(MapError::NoMemory | MapError::Refused) => NtStatus::STATUS_NO_MEMORY.into(),
+        }
+    }
+}
+
+const INVALID: NtStatus = NtStatus::STATUS_INVALID_PARAMETER;
+/// Every region begins at a multiple of it ("allocation granularity").
+pub(crate) const STEP: Pages = Pages(16);
+/// Behind the last address that a program can have (`memory_rules.json`, "highest"). The core has a few pages more.
+///
+/// Bare: no program can have it.
+const END: u64 = 0x7fff_ffff_0000;
+/// Bare: an address, as the program has said it.
+fn down_to_a_multiple(of: u64, step: Pages) -> Option<u64> {
+    of.checked_div(step.bytes())?.checked_mul(step.bytes())
+}
+/// Every page that has one of these bytes. `None` if there is none, or if no program can have it.
+///
+/// Bare: as the program has said it.
+fn pages_of(from: u64, bytes: u64) -> Option<VaRange> {
+    const PAGE: u64 = Pages(1).bytes();
+    let start = UserVa::new(down_to_a_multiple(from, Pages(1))?)?;
+    let end = from
+        .checked_add(bytes)?
+        .checked_next_multiple_of(PAGE)
+        .filter(|end| *end <= END)?;
+    let len = end.checked_sub(start.get()).filter(|_| bytes != 0)?;
+    let pages = Pages(index(len.checked_div(PAGE)?));
+    Some(VaRange { start, pages })
+}
+
+/// How a program wants memory.
+#[derive(Clone, Copy, Debug)]
+struct How {
+    reserves: bool,
+    commits: bool,
+}
+impl How {
+    const COMMIT: u32 = 0x1000;
+    const RESERVE: u32 = 0x2000;
+    /// "Allocates memory at the highest possible address": ours is there anyway.
+    const TOP_DOWN: u32 = 0x10_0000;
+    /// Not on Microsoft's page, and Windows doesn't mind it (`memory_pages.json`). Nobody has asked about others.
+    const MEANS_NOTHING: u32 = 1;
+    /// Bare: as the program has said it.
+    fn from_raw(raw: u32) -> Result<How, Early> {
+        let has = |bit| raw & bit != 0;
+        let known = Self::COMMIT | Self::RESERVE | Self::TOP_DOWN | Self::MEANS_NOTHING;
+        if raw & !known != 0 {
+            return Err(Early::Unwritten);
+        }
+        let (reserves, commits) = (has(Self::RESERVE), has(Self::COMMIT));
+        if !reserves && !commits {
+            return Err(INVALID.into());
+        }
+        Ok(How { reserves, commits })
+    }
+}
+/// `VirtualAlloc`: where, how many bytes, how, and a protection. The first is 0 if any place will do.
+pub(crate) fn allocate<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    call: &Call,
+) -> Result<(), Early>
+where
+    <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
+{
+    let [place, bytes, how, its] = call.first;
+    let how = How::from_raw(low_half(how))?;
+    let its = Protection::from_raw(low_half(its)).filter(|its| is_for_own(*its));
+    let its = its.ok_or(NtStatus::STATUS_INVALID_PAGE_PROTECTION)?;
+    // It's a question of its own, because a place may lie in the middle of a page, and then 0 bytes from there seem to have that page.
+    if bytes == 0 && !wrong!(NothingHasAPage) {
+        return Err(INVALID.into());
+    }
+    let start = if how.reserves || place == 0 {
+        reserve(cx, me, (place, bytes), how, its)?
+    } else {
+        commit(cx, me, pages_of(place, bytes).ok_or(INVALID)?, its)?
+    };
+    compared(cx, me)?;
+    cx.regs().gives([start.get(), 0]);
+    Ok(())
+}
+/// "This flag is not supported by the VirtualAlloc": write-copy is only for what comes from a file.
+fn is_for_own(its: Protection) -> bool {
+    match its.kind {
+        PageKind::Copy | PageKind::RunCopy => false,
+        PageKind::Nothing
+        | PageKind::Read
+        | PageKind::Write
+        | PageKind::Run
+        | PageKind::RunRead
+        | PageKind::RunWrite => true,
+    }
+}
+#[inline(never)]
+fn reserve<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    (place, bytes): (u64, u64),
+    how: How,
+    made_with: Protection,
+) -> Result<UserVa, Early> {
+    let its = if place == 0 {
+        pages_of(UserVa::LOWEST.get(), bytes)
+    } else {
+        // From the multiple below, and to the end of its last page.
+        let from = down_to_a_multiple(place, STEP).filter(|from| *from != 0);
+        from.and_then(|from| pages_of(from, bytes.checked_add(place.checked_sub(from)?)?))
+    };
+    let its = its.ok_or(INVALID)?;
+    let room = Room::new(&mut cx.at).map_err(|_: NoMemory| NtStatus::STATUS_NO_MEMORY)?;
+    let regions = &me.process.regions;
+    let (at, me) = (&mut cx.at, &cx.me);
+    let done = cx.space.change(at, me, |all, at| {
+        let its = if place == 0 {
+            anywhere(all, at, me, its.pages).ok_or(NtStatus::STATUS_NO_MEMORY)?
+        } else if all.first_in(at, me, its).is_some() {
+            return Err(NtStatus::STATUS_CONFLICTING_ADDRESSES.into());
+        } else {
+            its
+        };
+        let new = New {
+            at: its,
+            kind: Kind::Own,
+            made_with,
+            has_pages: how.commits,
+        };
+        comes((all, regions), at, me, room, new)?;
+        Ok(its.start)
+    });
+    done.map_err(|why: Why| why.into())
+}
+/// A high place at a multiple of 64 KiB, and the same one in each run. It isn't always the highest that is free: the core is asked for some pages
+/// more, so that a multiple is among them, and a smaller hole is passed over. If the space is nearly full, it may say no to the last one that
+/// there is.
+pub(crate) fn anywhere<S: Sys>(
+    all: &Mappings<'_, S>,
+    at: &mut At<'_, ChangeL>,
+    me: &Current<'_, S>,
+    pages: Pages,
+) -> Option<VaRange> {
+    let to_a_multiple = STEP.0.saturating_sub(1);
+    // Right below the end of the core's addresses there are some that no program can have, and it takes one step more.
+    let mut more = [to_a_multiple, to_a_multiple.saturating_add(STEP.0)].into_iter();
+    more.find_map(|more| {
+        let gap = all.gap(at, me, Pages(pages.0.saturating_add(more)))?;
+        let start = gap.start.get().checked_next_multiple_of(STEP.bytes())?;
+        let start = UserVa::new(start)?;
+        let there = VaRange { start, pages };
+        (there.end() <= END).then_some(there)
+    })
+}
+/// Pages come where there are only addresses. Those that are there already stay, with their bytes, and have the new protection.
+///
+/// Without memory some of them may be there and others not. A program can ask again, as often as it wants.
+#[inline(never)]
+fn commit<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    pages: VaRange,
+    its: Protection,
+) -> Result<UserVa, Early> {
+    let regions = &me.process.regions;
+    let (at, me) = (&mut cx.at, &cx.me);
+    let done = cx.space.change(at, me, |all, at| {
+        let (_, region) = regions.with(at, |its, _| its.with_all(pages))?;
+        if region.kind != Kind::Own {
+            return Err(NtStatus::STATUS_CONFLICTING_ADDRESSES.into());
+        }
+        all.each_in(at, me, pages, |all, at, part| {
+            if part.shows == Shows::Nothing || wrong!(ACommitTakesTheBytes) {
+                let mark = becomes(part.mark, its);
+                all.map(at, me, part.range, some_pages(mark, rights(its)))?
+            }
+            Ok(ControlFlow::Continue(()))
+        })?;
+        allow(all, at, me, pages, its)?;
+        Ok(pages.start)
+    });
+    done.map_err(|why: Why| why.into())
+}
+
+/// `VirtualFree`: where, how many bytes, and how.
+pub(crate) fn free<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) -> Result<(), Early> {
+    /// `MEM_DECOMMIT`.
+    const DECOMMIT: u32 = 0x4000;
+    /// `MEM_RELEASE`.
+    const RELEASE: u32 = 0x8000;
+    let [place, bytes, how, _] = call.first;
+    match low_half(how) {
+        RELEASE if bytes == 0 => release(cx, me, place)?,
+        DECOMMIT => decommit(cx, me, place, bytes)?,
+        _ => return Err(INVALID.into()),
+    }
+    compared(cx, me)
+}
+/// "This must be the base address returned by the VirtualAlloc", down to its page.
+fn begins_at(its: VaRange, page: UserVa) -> Result<(), NtStatus> {
+    let is_it = its.start == page || wrong!(ARegionGoesFromItsMiddle);
+    is_it
+        .then_some(())
+        .ok_or(NtStatus::STATUS_FREE_VM_NOT_AT_BASE)
+}
+/// What a thread has goes with the thread, and nobody has asked Windows what a program can take away of it.
+fn is_no_threads(region: Region) -> Result<(), Early> {
+    match region.kind {
+        Kind::Own | Kind::File => Ok(()),
+        Kind::Thread => Err(Early::Unwritten),
+    }
+}
+#[inline(never)]
+fn release<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, place: u64) -> Result<(), Early> {
+    let page = pages_of(place, 1).ok_or(INVALID)?;
+    let regions = &me.process.regions;
+    let (at, me) = (&mut cx.at, &cx.me);
+    let done = cx.space.change(at, me, |all, at| {
+        let (its, region) = regions.with(at, |its, _| its.with_all(page))?;
+        begins_at(its, page.start)?;
+        if region.kind == Kind::File {
+            return Err(NtStatus::STATUS_UNABLE_TO_FREE_VM.into());
+        }
+        if let Err(why) = is_no_threads(region) {
+            return Ok(Err(why));
+        }
+        Ok(Ok(goes((all, regions), at, me, its)?))
+    });
+    done.map_err(|why: Why| Early::from(why))?.map(drop)
+}
+#[inline(never)]
+fn decommit<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    place: u64,
+    bytes: u64,
+) -> Result<(), Early> {
+    let first = pages_of(place, 1).ok_or(INVALID)?;
+    let pages = if bytes == 0 {
+        None
+    } else {
+        Some(pages_of(place, bytes).ok_or(INVALID)?)
+    };
+    let regions = &me.process.regions;
+    let (at, me) = (&mut cx.at, &cx.me);
+    let done = cx.space.change(at, me, |all, at| {
+        let (its, region) = regions.with(at, |its, _| its.with_all(first))?;
+        let pages = match pages {
+            Some(pages) => pages,
+            None => {
+                begins_at(its, first.start)?;
+                its
+            }
+        };
+        if pages.end() > its.end() {
+            return Err(NtStatus::STATUS_UNABLE_TO_FREE_VM.into());
+        }
+        if region.kind == Kind::File {
+            // Nobody has asked Windows.
+            return Ok(Err(Early::Unwritten));
+        }
+        if let Err(why) = is_no_threads(region) {
+            return Ok(Err(why));
+        }
+        let mark = region.colour.mark(Protection::NOTHING);
+        all.map(at, me, pages, only_addresses(mark))?;
+        Ok(Ok(()))
+    });
+    done.map_err(|why: Why| Early::from(why))?
+}
+
+/// `VirtualProtect`: where, how many bytes, the new protection, and where the old one goes.
+///
+/// If these pages can't have it, none has changed, and the old one is "nothing", as on Windows (`memory_pages.json`). If the question makes no
+/// sense, nobody writes anything there.
+pub(crate) fn protect<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    call: &Call,
+) -> Result<(), Early> {
+    let [place, bytes, its, to] = call.first;
+    let to = door::probe_writable(cx, to, size_of::<u32>())?;
+    let its = Protection::from_raw(low_half(its));
+    let its = its.ok_or(NtStatus::STATUS_INVALID_PAGE_PROTECTION)?;
+    if bytes == 0 {
+        return Err(INVALID.into());
+    }
+    let done = match pages_of(place, bytes) {
+        Some(pages) => protect_pages(cx, me, pages, its),
+        None => Err(NtStatus::STATUS_CONFLICTING_ADDRESSES.into()),
+    };
+    let (old, done) = match done {
+        Ok(old) => (old, compared(cx, me)),
+        Err(Early::Refused(why)) => (Protection::NOTHING, Err(why.into())),
+        Err(why) => return Err(why),
+    };
+    let mut to = Transfer::new(&cx.space, to);
+    let old = old.as_u32();
+    let told = sent(old, |from| to.put(&mut cx.at, &cx.me, from));
+    told.map_err(|why| door::not_copied(cx, why))?;
+    done
+}
+#[inline(never)]
+fn protect_pages<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    pages: VaRange,
+    its: Protection,
+) -> Result<Protection, Early> {
+    let regions = &me.process.regions;
+    let (at, me) = (&mut cx.at, &cx.me);
+    let done = cx.space.change(at, me, |all, at| {
+        let (_, region) = regions.with(at, |its, _| its.with_all(pages))?;
+        if !is_for_own(its) {
+            return match region.kind {
+                Kind::File => Ok(Err(Early::Unwritten)),
+                Kind::Own | Kind::Thread => Err(NtStatus::STATUS_INVALID_PAGE_PROTECTION.into()),
+            };
+        }
+        let (mut old, mut has_gap) = (None, false);
+        all.each_in(at, me, pages, |_, _, part| {
+            old.get_or_insert(protection(part.mark));
+            has_gap |= part.shows == Shows::Nothing;
+            Ok(ControlFlow::Continue(()))
+        })?;
+        let old = old.filter(|_| !has_gap || wrong!(AGapIsNoticedLate));
+        let old = old.ok_or(NtStatus::STATUS_NOT_COMMITTED)?;
+        allow(all, at, me, pages, its)?;
+        if has_gap {
+            return Err(NtStatus::STATUS_NOT_COMMITTED.into());
+        }
+        Ok(Ok(old))
+    });
+    done.map_err(|why: Why| Early::from(why))?
+}
+
+record! {
+    /// `MEMORY_BASIC_INFORMATION`, as it goes into the program's memory.
+    ///
+    /// Bare: [`MemoryInformation`] says what they are.
+    struct Told {
+        base: u64,
+        region: u64,
+        made_with: u64,
+        len: u64,
+        state: u32,
+        protection: u32,
+        kind: u32,
+        nothing: u32,
+    }
+}
+const _: () = {
+    laid_out(size_of::<Told>() == size_of::<MemoryInformation>());
+    laid_out(offset_of!(Told, made_with) == offset_of!(MemoryInformation, made_with));
+    laid_out(offset_of!(Told, len) == offset_of!(MemoryInformation, len));
+    laid_out(offset_of!(Told, state) == offset_of!(MemoryInformation, state));
+    laid_out(offset_of!(Told, protection) == offset_of!(MemoryInformation, protection));
+    laid_out(offset_of!(Told, kind) == offset_of!(MemoryInformation, kind));
+};
+/// `VirtualQuery`: a page, and as many behind it as are like it.
+pub(crate) fn tell<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) -> Result<(), Early> {
+    let [place, to, ..] = call.first;
+    let page = pages_of(place, 1).ok_or(INVALID)?.start;
+    let told = look(cx, me, page)?;
+    let to = door::range(to, size_of::<Told>()).ok_or(NtStatus::STATUS_ACCESS_VIOLATION)?;
+    let mut to = Transfer::new(&cx.space, to);
+    let done = sent(told, |from| to.put(&mut cx.at, &cx.me, from));
+    done.map_err(|why| door::not_copied(cx, why))
+}
+#[inline(never)]
+fn look<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, page: UserVa) -> Result<Told, Early> {
+    use MemoryInformation as Is;
+    let regions = &me.process.regions;
+    let (at, me) = (&mut cx.at, &cx.me);
+    let done = cx.space.change(at, me, |all, at| {
+        let (region, next) = regions.with(at, |its, _| {
+            let next = its.0.starting_at(&page).map(|(start, _)| start.get());
+            (its.of(page), next)
+        });
+        let mut told = Told {
+            base: page.get(),
+            region: 0,
+            made_with: 0,
+            len: 0,
+            state: Is::FREE,
+            protection: Protection::NOTHING.as_u32(),
+            kind: 0,
+            nothing: 0,
+        };
+        let from_here = |end: u64| end.saturating_sub(page.get());
+        let Some((whole, region)) = region else {
+            told.len = from_here(next.unwrap_or(END));
+            return Ok(told);
+        };
+        told.region = whole.start.get();
+        told.made_with = region.made_with.as_u32().into();
+        told.kind = match region.kind {
+            Kind::File => Is::IMAGE,
+            Kind::Own | Kind::Thread => Is::PRIVATE,
+        };
+        let behind = page.get().saturating_sub(whole.start.get()) >> PAGE.ilog2();
+        let pages = Pages(region.pages.0.saturating_sub(index(behind)));
+        let (mut first, mut end) = (None, page.get());
+        all.each_in(at, me, VaRange { start: page, pages }, |_, _, part| {
+            let its = (part.shows == Shows::Nothing, protection(part.mark));
+            if *first.get_or_insert(its) != its {
+                return Ok(ControlFlow::Break(()));
+            }
+            end = part.range.end();
+            Ok(ControlFlow::Continue(()))
+        })?;
+        told.len = from_here(end);
+        (told.state, told.protection) = match first {
+            Some((false, its)) => (Is::COMMITTED, its.as_u32()),
+            Some((true, _)) | None => (Is::RESERVED, 0),
+        };
+        Ok(told)
+    });
+    done.map_err(|why: Why| why.into())
+}
+
+/// Why a program's instruction couldn't have a page.
+pub(crate) enum Touched {
+    /// It was a guard, and now it's a page like others.
+    AGuard,
+    /// Another thread has changed it since. It may go on.
+    ItMayNow,
+    /// It may not.
+    Never,
+}
+/// Looks at a page that somebody couldn't touch. Of two threads that touch a guard page, one finds the guard.
+pub(crate) fn touched<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    va: UserVa,
+    access: Access,
+) -> Result<Touched, MapError> {
+    let Some(page) = pages_of(va.get(), 1) else {
+        return Ok(Touched::Never);
+    };
+    let (at, me) = (&mut cx.at, &cx.me);
+    cx.space.change(at, me, |all, at| {
+        let part = all.first_in(at, me, page);
+        let Some(part) = part.filter(|part| part.shows != Shows::Nothing) else {
+            return Ok(Touched::Never);
+        };
+        let mut its = protection(part.mark);
+        if its.is_guard {
+            its.is_guard = wrong!(AGuardStays);
+            allow(all, at, me, page, its)?;
+            return Ok(Touched::AGuard);
+        }
+        let may = part.rights.is_some_and(|its| match access {
+            Access::Read => true,
+            Access::Write => its.write,
+            Access::Execute => its.execute,
+        });
+        Ok(if may && !wrong!(ALateFaultIsATouch) {
+            Touched::ItMayNow
+        } else {
+            Touched::Never
+        })
+    })
+}
+
+/// Both lists have the same addresses, and no mapping has pages of two regions.
+#[cfg(not(carrick_planted))]
+pub(crate) fn compared<S: Sys>(_: &mut Cx<'_, S>, _: &NtThread<S>) -> Result<(), Early> {
+    Ok(())
+}
+#[cfg(carrick_planted)]
+#[inline(never)]
+pub(crate) fn compared<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>) -> Result<(), Early> {
+    let regions = &me.process.regions;
+    let (at, me) = (&mut cx.at, &cx.me);
+    let done = cx.space.change(at, me, |all, at| {
+        let (mut mapped, mut next) = (0usize, UserVa::new(0));
+        while let Some(from) = next {
+            let pages = Pages(index((UserVa::END - from.get()) / PAGE as u64));
+            let Some(part) = all.first_in(at, me, VaRange { start: from, pages }) else {
+                break;
+            };
+            let whole = regions.with(at, |its, _| its.of(part.range.start));
+            let is_in = whole.is_some_and(|(its, _)| part.range.end() <= its.end());
+            check(is_in, "a mapping isn't in one region");
+            mapped = mapped.saturating_add(part.range.pages.0);
+            next = UserVa::new(part.range.end())
+        }
+        let (mut taken, mut next) = (0usize, UserVa::new(0));
+        while let Some(from) = next {
+            let region = regions.with(at, |its, _| {
+                its.0
+                    .starting_at(&from)
+                    .map(|(start, its)| (*start, its.pages))
+            });
+            let Some((start, pages)) = region else { break };
+            taken = taken.saturating_add(pages.0);
+            next = UserVa::new(VaRange { start, pages }.end())
+        }
+        check(
+            mapped == taken,
+            "a region has addresses that nobody has mapped",
+        );
+        Ok(())
+    });
+    done.map_err(|why: Why| why.into())
+}
+
+#[cfg(test)]
+mod tests;

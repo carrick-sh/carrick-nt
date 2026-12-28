@@ -13,8 +13,8 @@
 #![no_std]
 
 use carrick_nt_abi::{
-    GuestVa, IoStatusBlock, NtHandle, NtStatus, OverlappedEntry, Peb, RtlUserProcessParameters,
-    SystemInfo, Teb, ThreadSlots, Win32Error,
+    GuestVa, IoStatusBlock, MemoryInformation, NtHandle, NtStatus, OverlappedEntry, Peb,
+    RtlUserProcessParameters, SystemInfo, Teb, ThreadSlots, Win32Error,
 };
 use carrick_nt_user::{Change, ControlHandlers, ErrorMode, Slots};
 use core::panic::PanicInfo;
@@ -77,6 +77,16 @@ extern "system" {
     fn carrick_let_thread_go(thread: NtHandle, to: *mut u32) -> NtStatus;
     fn carrick_tell_registers(thread: NtHandle, context: GuestVa) -> NtStatus;
     fn carrick_set_registers(thread: NtHandle, context: GuestVa) -> NtStatus;
+    fn carrick_allocate(
+        at: GuestVa,
+        bytes: u64,
+        how: u32,
+        protection: u32,
+        to: *mut GuestVa,
+    ) -> NtStatus;
+    fn carrick_free(at: GuestVa, bytes: u64, how: u32) -> NtStatus;
+    fn carrick_protect(at: GuestVa, bytes: u64, protection: u32, old: GuestVa) -> NtStatus;
+    fn carrick_tell_memory(at: GuestVa, to: GuestVa) -> NtStatus;
     fn carrick_exit_thread(code: u32) -> !;
     fn carrick_tell_thread(thread: NtHandle, to: *mut [u32; 2]) -> NtStatus;
 }
@@ -1083,6 +1093,71 @@ pub unsafe extern "system" fn SetProcessPriorityBoost(process: NtHandle, _off: i
     } else {
         NtStatus::STATUS_INVALID_HANDLE
     })
+}
+/// Reserves addresses, or commits pages, or both. Null, and the last error, if it can't.
+///
+/// Citations:
+/// - Microsoft Learn: VirtualAlloc function
+///
+/// # Safety
+/// Pages that are there already may have another protection from now on.
+#[no_mangle]
+pub unsafe extern "system" fn VirtualAlloc(
+    at: GuestVa,
+    bytes: u64,
+    how: u32,
+    protection: u32,
+) -> GuestVa {
+    let mut start = GuestVa::NULL;
+    says(carrick_allocate(at, bytes, how, protection, &mut start));
+    start
+}
+/// Takes pages back, or a whole region.
+///
+/// Citations:
+/// - Microsoft Learn: VirtualFree function
+///
+/// # Safety
+/// Nobody uses them any more.
+#[no_mangle]
+pub unsafe extern "system" fn VirtualFree(at: GuestVa, bytes: u64, how: u32) -> i32 {
+    says(carrick_free(at, bytes, how))
+}
+/// Pages have another protection from now on. `old` hears which one the first of them had, and "nothing" if it can't be.
+///
+/// Citations:
+/// - Microsoft Learn: VirtualProtect function
+///
+/// # Safety
+/// Whoever uses them has to do without what they don't allow any more. The kernel looks at `old` itself.
+#[no_mangle]
+pub unsafe extern "system" fn VirtualProtect(
+    at: GuestVa,
+    bytes: u64,
+    protection: u32,
+    old: GuestVa,
+) -> i32 {
+    says(carrick_protect(at, bytes, protection, old))
+}
+/// What is there, and how much more of it. It gives back the length of the answer, or 0.
+///
+/// Citations:
+/// - Microsoft Learn: VirtualQuery function
+///
+/// # Safety
+/// The kernel looks at `to` itself.
+#[no_mangle]
+pub unsafe extern "system" fn VirtualQuery(at: GuestVa, to: GuestVa, room: u64) -> u64 {
+    const LEN: u64 = size_of::<MemoryInformation>() as u64;
+    if room < LEN {
+        SetLastError(Win32Error::BAD_LENGTH);
+        return 0;
+    }
+    if says(carrick_tell_memory(at, to)) == 0 {
+        0
+    } else {
+        LEN
+    }
 }
 /// Citations:
 /// - Microsoft Learn: GetSystemInfo function, SYSTEM_INFO structure

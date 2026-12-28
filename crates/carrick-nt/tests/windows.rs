@@ -6,8 +6,8 @@ use carrick_conformance_nt::{
     comparator::{ExecutionObservation, ReceiptComparator},
     programs::{
         COMPLETION_PORT, ECHO_CMDLINE_ENV, EXCEPTIONS, FAULTS, HANDLER_EDGES, HANDLER_RULES,
-        HELLO_CONSOLE, Kept, RETURNS, SMALL_ANSWERS, START_STATE, THREAD_RULES, THREAD_STOPS,
-        TIMER_RULES, UNWINDING, WIDE_EXIT, WRITE_EDGES, root,
+        HELLO_CONSOLE, Kept, MEMORY_PAGES, RETURNS, SMALL_ANSWERS, START_STATE, THREAD_RULES,
+        THREAD_STOPS, TIMER_RULES, UNWINDING, WIDE_EXIT, WRITE_EDGES, root,
     },
     receipt::OracleReceipt,
 };
@@ -19,7 +19,7 @@ fn recorded(name: &str) -> OracleReceipt {
     OracleReceipt::from_file(file.with_extension("json")).expect("what Windows did")
 }
 /// Lines that `docs/windows.md` names: what our kernel says, and what Windows recorded.
-const DIFFERENT_ON_PURPOSE: [[&str; 2]; 4] = [
+const DIFFERENT_ON_PURPOSE: [[&str; 2]; 5] = [
     // Windows' own libraries have left something there, before the thread's first step.
     [
         "  it begins with the last error 0x0\r\n",
@@ -39,6 +39,11 @@ const DIFFERENT_ON_PURPOSE: [[&str; 2]; 4] = [
     [
         "the data segments: ds 0x0 es 0x0 fs 0x0 gs 0x0\r\n",
         "the data segments: ds 0x2b es 0x2b fs 0x53 gs 0x2b\r\n",
+    ],
+    // All of a stack is there from the beginning.
+    [
+        "  its lowest page: state 0x1000 protect 0x4\r\n",
+        "  its lowest page: state 0x2000 protect 0x0\r\n",
     ],
 ];
 /// Only this very line changes. If ours says something else one day, the comparison fails.
@@ -264,4 +269,9 @@ fn a_thread_is_stopped_and_moved_as_on_windows() {
 #[test]
 fn the_upper_halves_stay_as_on_windows() {
     as_recorded_with(&THREAD_STOPS, "thread_stops-vectors", How::Exited)
+}
+/// Regions, their pages, what each protection allows, guard pages, and what `VirtualQuery` says of a stack and of a program's file.
+#[test]
+fn memory_has_the_rules_of_windows() {
+    as_recorded(&MEMORY_PAGES, How::Exited)
 }
