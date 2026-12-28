@@ -473,6 +473,23 @@ global_asm!(
     "by_word_wide_jmp:",
     ".byte 0x48, 0xff, 0x20",
     ".seh_endproc",
+    // Compilers get a little room with a push, and give it back with a pop into a register that belongs to nobody.
+    ".seh_proc room",
+    "room:",
+    "push rax",
+    ".seh_stackalloc 8",
+    ".seh_endprologue",
+    "room_in:",
+    "nop",
+    "room_pop:",
+    "pop rcx",
+    "room_ret:",
+    "ret",
+    ".seh_handler heard, @except",
+    ".seh_handlerdata",
+    ".long 0x4321",
+    ".text",
+    ".seh_endproc",
 );
 
 macro_rules! places {
@@ -496,6 +513,7 @@ places!(
     by_r9_pop by_r9_jmp by_r9_wide_pop by_r9_wide_jmp
     by_far_word_pop by_far_word_jmp by_far_word_wide_pop by_far_word_wide_jmp
     by_word_wide_pop by_word_wide_jmp
+    room_in room_pop room_ret
 );
 type Place = unsafe extern "system" fn();
 
@@ -687,6 +705,9 @@ unsafe fn steps() {
         "jmp [rax] with a wide prefix, before its jmp",
         by_word_wide_jmp,
     );
+    plain("room by a push, inside", room_in);
+    plain("room by a push, before its pop", room_pop);
+    plain("room by a push, before ret", room_ret);
 
     for (kind, name) in [
         (UNW_FLAG_EHANDLER, "for exceptions"),
@@ -700,6 +721,9 @@ unsafe fn steps() {
         asks("handles, inside its prologue", handles_1);
         asks("handles, before its pop", handles_pop);
         asks("cleans, inside", cleans_in);
+        asks("room by a push, inside", room_in);
+        asks("room by a push, before its pop", room_pop);
+        asks("room by a push, before ret", room_ret);
     }
 }
 

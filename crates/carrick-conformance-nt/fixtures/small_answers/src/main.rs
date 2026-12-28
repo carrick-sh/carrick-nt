@@ -81,8 +81,9 @@ fn panic(_info: &PanicInfo) -> ! {
 unsafe extern "system" fn hears(_: u32) -> i32 {
     0
 }
+/// It returns something else than [`hears`]. The compiler makes one function of two that do the same, and then this one would be there.
 unsafe extern "system" fn never_added(_: u32) -> i32 {
-    0
+    1
 }
 unsafe fn modes() {
     // Whoever started this program may have left it any mode, so the first one isn't said.
