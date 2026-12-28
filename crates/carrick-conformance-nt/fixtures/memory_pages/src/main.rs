@@ -156,9 +156,15 @@ unsafe fn read(question: &str, at: At) {
     touched(question, at, byte);
 }
 
+/// If the write works, it says what is there now.
 unsafe fn write(question: &str, at: At, byte: u8) {
     probe_write(at, byte);
-    touched(question, at, byte.into());
+    let there = if CODE.load(SeqCst) == 0 {
+        probe_read(at)
+    } else {
+        0
+    };
+    touched(question, at, there);
 }
 
 unsafe fn alloc(at: At, bytes: usize, how: u32, protect: u32) -> At {
@@ -462,12 +468,21 @@ unsafe fn choosing() {
         0,
         PAGE_READWRITE,
     ));
-    frees(anywhere(
-        "a flag that isn't one",
-        PAGE,
-        both | 1,
-        PAGE_READWRITE,
-    ));
+    // Whatever each of them means, one page is all that is asked for.
+    for bit in 0..32 {
+        let flag = 1u32 << bit;
+        if flag & both == 0 {
+            let got = alloc(null_mut(), PAGE, both | flag, PAGE_READWRITE);
+            let error = if got.is_null() { GetLastError() } else { 0 };
+            say!(
+                "with flag {:#x}: there {} error {}",
+                flag,
+                !got.is_null(),
+                error
+            );
+            frees(got);
+        }
+    }
     for (question, protect) in [
         ("no protection", 0),
         ("two protections", PAGE_READONLY | PAGE_READWRITE),
