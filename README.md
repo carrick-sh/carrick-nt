@@ -25,7 +25,7 @@ handlers, and a frame can take an exception. A program from elsewhere won't run.
   say which interrupt an instruction asked for.
 - **`exceptions_stack.exe`, `image_rules.exe`, `memory_rules.exe`,
   `waits_many.exe`, `thread_control.exe`, `file_rules.exe`, `more_answers.exe`,
-  `pipes_and_words.exe` and `completion_port_threads.exe`** each ask real Windows
+  `pipes_and_words.exe`, `pipe_rules.exe` and `completion_port_threads.exe`** each ask real Windows
   about one subject, and it has answered. No test runs them on Carrick yet, and our
   `kernel32` doesn't have all of the functions that most of them call.
 - **`returns.exe` and `thread_rules.exe alone`** differ in timing. If a program's

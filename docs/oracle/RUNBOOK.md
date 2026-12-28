@@ -91,6 +91,9 @@ done
 for word in fail-fast fail-fast-record; do
   capture more_answers --app-args $word --output tests/oracle/receipts/more_answers-$word.json
 done
+# It waits often, and takes about half a minute.
+capture pipe_rules --timeout 120
+capture pipe_rules --app-args close --timeout 120 --output tests/oracle/receipts/pipe_rules-close.json
 for word in wait vectors; do
   capture thread_stops --app-args $word --output tests/oracle/receipts/thread_stops-$word.json
 done
@@ -118,6 +121,7 @@ capture echo_cmdline_env --app-args "arg1 arg2" --env CARRICK_TEST=differential_
 | `unwinding` | what one step up from a frame does to the registers, what a handler hears about its frame, and what a frame gets back when it takes an exception. Also an exception while another one is on its way |
 | `thread_rules` | what a thread begins with, how large its stack is, its exit code, and its slots for thread-local data. With a word it ends the first thread before the process, and the exit code is the answer |
 | `pipes_and_words` | reading from a pipe, also where nothing is yet and where nobody writes any more, how a file was opened, the current folder, and whether an error has words. The words are Microsoft's, so it prints only how long they are and how they end |
+| `pipe_rules` | how much goes into a pipe while nobody reads, what a write hears that is longer than that, whether two long writes mix, which of two readers goes first, and an end with two handles. With the word `close` somebody closes the handle on which a thread waits |
 | `timer_rules` | when a timer is due, when it's due again, and what setting and cancelling it does. `timer_rules.exe early` counts what ends before its time. That is for a person to read, and no recording |
 | `library_names` | how libraries and functions are found by their names, and what each mistake is called |
 | `more_answers` | what else a Go program asks: all of its environment at once, a line for a console, how errors are reported, what the CPU can do, a thread's priority, a timer without a name from the function for short letters (`CreateWaitableTimerA`), which Windows it is, and libraries by their whole paths. With a word it ends with `RaiseFailFastException`, and the exit code is the answer |
