@@ -4,7 +4,7 @@ use carrick::LaunchSpec;
 use carrick_arch::{PAGE, Pages, Rights, UserVa, VaRange};
 use carrick_nt_abi::{GuestVa, LoadedImage, NtHandle, Rva, ThreadData, ThreadSlots};
 use carrick_nt_payload::{Lie, Part, Region, Start};
-use carrick_nt_user::room;
+use carrick_nt_user::{REGION as HEAP_LEN, room};
 use carrick_pe_loader::{
     ExportError, ExportProvider, ExportTarget, ImportError, ImportSymbolRef, MappingError,
     MappingPlan, PageProtection, PeError, PeExportProvider, PeHeaders, PeLoader,
@@ -26,6 +26,9 @@ const HEARS: &str = "carrick_exception";
 
 /// Each is a multiple of 64 KiB, as every place on Windows is (`VirtualAlloc`, "allocation granularity"), and has 256 MiB for itself. A
 /// program lies where its file says, far below these. Nothing here is random: that would only make a failure harder to repeat.
+///
+/// The heap's region has 64 GiB below all of them.
+const HEAP_AT: u64 = 0x7fe0_0000_0000;
 const PARAMETERS_AT: u64 = 0x7ffc_0000_0000;
 const PROCESS_AT: u64 = 0x7ffc_1000_0000;
 const THREAD_AT: u64 = 0x7ffc_2000_0000;
@@ -265,6 +268,15 @@ fn laid_out(file: &[u8]) -> Result<(Layout, Vec<u8>), BadProgram> {
     };
     lies(STACK_AT, GUARD, None);
     lies(LOWEST, with_data, Some(WRITE));
+    let heap = usize::try_from(HEAP_LEN).map_err(|_| BadProgram::Place)?;
+    // No thread has to make it, so no two can do that at the same time. A page of it needs memory only when it's touched.
+    all.push(Piece {
+        at: HEAP_AT,
+        pages: pages_for(heap),
+        rights: Some(WRITE),
+        begins: Some(Region::Own),
+        bytes: Vec::new(),
+    });
 
     let mut sp = stack_end.saturating_sub(AS_AFTER_A_CALL);
     if wrong!(TheStackIsStraight) {
@@ -330,6 +342,7 @@ impl Layout {
             images: self.images,
             stack: self.stack,
             thread_data: self.thread_data,
+            heap: VirtualAddress::new(HEAP_AT),
         });
         // The slots for thread-local data begin with zeros.
         let thread_len = ThreadSlots::BLOCK_LEN;

@@ -48,6 +48,11 @@ macro_rules! word {
 pub type Shared64 = core::sync::atomic::AtomicU64;
 word!(Shared64);
 
+/// How long the region is that all short blocks share.
+///
+/// Bare: a count of bytes.
+pub const REGION: u64 = 64 << 30;
+const _: () = carrick_wire::laid_out(u32::MAX as u64 * STEP < REGION);
 /// Every block begins at a multiple of this, and has so many bytes of ours before it.
 pub const STEP: u64 = 16;
 /// Where a head lies in the region that all short blocks share, in steps of 16 bytes. There is none at 0, so that means "no block", and a list of
@@ -162,6 +167,29 @@ pub enum Lies {
 pub struct Head<'a, W> {
     words: &'a [W; 2],
     lies: Lies,
+}
+impl Lies {
+    /// Where the head of the block at this address is, if the heap's region begins there.
+    pub fn before(region: GuestVa, block: GuestVa) -> Result<Lies, Broken> {
+        /// Memory of its own begins at a multiple of this.
+        const ALONE: u64 = 64 << 10;
+        let head = block.as_u64().checked_sub(STEP).ok_or(Broken)?;
+        match head.checked_sub(region.as_u64()) {
+            Some(bytes) if bytes < REGION => Place::at(bytes).map(Lies::At).ok_or(Broken),
+            _ if head != 0 && (head.is_multiple_of(ALONE) || wrong!(ALongBlockBeginsAnywhere)) => {
+                Ok(Lies::Alone(GuestVa::new(head)))
+            }
+            _ => Err(Broken),
+        }
+    }
+    /// The block's address.
+    pub fn block(self, region: GuestVa) -> GuestVa {
+        let head = match self {
+            Lies::At(place) => region.as_u64().saturating_add(place.bytes()),
+            Lies::Alone(at) => at.as_u64(),
+        };
+        GuestVa::new(head.saturating_add(STEP))
+    }
 }
 impl<'a, W: Word> Head<'a, W> {
     /// The program has the block. Below it is how long it is.
@@ -282,6 +310,12 @@ impl<'a, W: Word> Head<'a, W> {
         first.goes(word, to).map_err(|_| Broken)?;
         Ok(true)
     }
+}
+/// How much memory a long block needs, with its head. `None`: nobody has so much.
+///
+/// Bare: counts of bytes.
+pub fn with_its_head(len: u64) -> Option<u64> {
+    len.checked_add(STEP)
 }
 /// A long block has whole pages. Its head is on the first of them.
 fn room_of_a_long_one(len: u64) -> u64 {

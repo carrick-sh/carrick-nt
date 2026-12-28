@@ -52,8 +52,8 @@ fn every_part_of_a_file_lies_where_its_section_does() {
         // Its headers too.
         known += sections.len() + 1;
     }
-    // The stack and the pages below it, and the three blocks.
-    assert_eq!(parts.len(), known + 5);
+    // The stack and the pages below it, the three blocks, and the heap.
+    assert_eq!(parts.len(), known + 6);
 }
 #[test]
 fn only_code_may_run() {

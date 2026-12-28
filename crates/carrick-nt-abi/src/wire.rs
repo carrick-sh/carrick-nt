@@ -184,6 +184,8 @@ pub struct OurParameters {
     /// Bare: a count of bytes.
     pub stack_len: u64,
     pub thread_data: ThreadData,
+    /// Where the region of the process's heap begins. It's there before the first thread, and all of it is zeros.
+    pub heap: GuestVa,
 }
 impl OurParameters {
     /// Bare: a count.

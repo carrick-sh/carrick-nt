@@ -202,3 +202,45 @@ fn the_region_is_used_up_to_its_end() {
     }
     assert_eq!((all, last), ((STEPS - 1) / 2, (STEPS - 3) * STEP));
 }
+
+#[test]
+fn a_block_says_where_its_head_is() {
+    let region = GuestVa::new(0x7fe0_0000_0000);
+    let last = Place::at(REGION - 32).expect("a place");
+    for lies in [
+        Lies::At(first_place()),
+        Lies::At(last),
+        Lies::Alone(GuestVa::new(0x1_0000)),
+        Lies::Alone(GuestVa::new(region.as_u64() + REGION)),
+    ] {
+        assert_eq!(Lies::before(region, lies.block(region)), Ok(lies));
+    }
+    let of = |at: u64| Lies::before(region, GuestVa::new(at));
+    assert_eq!(of(region.as_u64() + 16), Err(Broken), "there is none at 0");
+    assert_eq!(of(region.as_u64() + 40), Err(Broken), "no multiple of 16");
+    assert_eq!([of(0), of(8), of(16)], [Err(Broken); 3]);
+    assert_eq!(of(0x1_0020), Err(Broken), "in the middle of a long one");
+}
+fn first_place() -> Place {
+    Place::at(STEP).expect("a place")
+}
+/// What everybody has given back is enough for the next round.
+#[test]
+fn a_program_that_goes_on_needs_no_more() {
+    let (blocks, heads) = heap();
+    let mut need = Vec::new();
+    for round in 0..2_000u64 {
+        let all: Vec<_> = (0..20)
+            .map(|nth| {
+                let len = (round * 7 + nth * 37) % 500;
+                let its = blocks.take(&heads, short(len));
+                its.expect("a whole heap").expect("there is room")
+            })
+            .collect();
+        for its in all {
+            blocks.back(&heads, its).expect("it's the program's")
+        }
+        need.push(blocks.used.now())
+    }
+    assert_eq!(need[1_999], need[999], "it needs more in each round");
+}

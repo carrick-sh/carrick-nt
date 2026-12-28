@@ -73,6 +73,15 @@ A program's file can say that each thread has some data of its own, and name fun
 - **The data lies above the thread's stack.** The stack is as long as the program wants it, and `GetCurrentThreadStackLimits` doesn't count the data. `VirtualQuery` shows both as one region.
 - **The bytes behind the data's first ones are always 0**, as many as the file asks for (`SizeOfZeroFill`). On Windows no program may rely on that: a new thread found zeros there in 15 runs and not in 5 of 20.
 
+## The heap
+Every process has one, and `HeapCreate` isn't written.
+- **A block that is given back only helps the next one of the same class.** There are 48 classes, four for each power of two up to 128 KiB. A program that fills one length, gives all of it back and goes on with another can need twice as much. A longer block has memory of its own, and that is gone at once.
+- **`VirtualQuery` shows one region of 64 GiB,** in which all shorter blocks lie. A page of it needs memory from the first time that somebody touches it, and keeps that until the program ends.
+- **A block that the program doesn't have ends the program with `0xc0000374`,** and none of its handlers is asked. We notice a block that is given back twice, an address in the middle of one, and a length that the program has written over. One wrong head in 65,536 looks right. If a block longer than 128 KiB is given back twice, that is an ordinary access violation.
+- **A thread that stands still in the middle of a call for exactly 2^32 changes** of its class's list takes a wrong next block. The next one who gets that block notices it if somebody has it, and ends the program.
+- **`HEAP_GENERATE_EXCEPTIONS` and every other flag that we don't know** say that nobody has written it. `HEAP_NO_SERIALIZE` changes nothing: no call ever waits for another one.
+- **An address that isn't our heap's says error 6** in every call. Nobody has asked Windows about that, nor about a broken heap.
+
 ## Small things that a program asks
 - **`null` has no console.** `GetConsoleMode` says yes for it on Windows, and gives a mode (`small_answers.json`). That may be the console of whoever started the program. Here it's no handle.
 - **Nothing is a console here.** An output that somebody reads is a pipe for a program, and one that nobody reads is a device. `WriteConsoleW` always says no. A program then writes the same line with `WriteFile`, as Go and Rust do.

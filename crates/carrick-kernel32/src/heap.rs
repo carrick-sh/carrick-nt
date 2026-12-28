@@ -1,0 +1,115 @@
+//! The heap of the process. All of it is in our `ntdll`: here are the flags and the errors.
+//!
+//! There is no other heap, because `HeapCreate` isn't written. So any other handle is no heap's.
+use crate::SetLastError;
+use carrick_nt_abi::{GuestVa, Win32Error};
+
+#[link(name = "ntdll", kind = "raw-dylib")]
+extern "system" {
+    fn carrick_heap() -> GuestVa;
+    fn carrick_heap_take(len: u64, zeros: u32) -> GuestVa;
+    fn carrick_heap_back(block: GuestVa);
+    fn carrick_heap_tell(block: GuestVa) -> u64;
+    fn carrick_heap_change(block: GuestVa, len: u64, zeros: u32, stays: u32) -> GuestVa;
+}
+/// Every call may come from several threads at the same time, and none ever waits. So it says nothing here.
+const NO_SERIALIZE: u32 = 1;
+const ZERO_MEMORY: u32 = 8;
+const REALLOC_IN_PLACE_ONLY: u32 = 0x10;
+
+/// Whether that is the heap, and nobody asks for something else than these flags.
+unsafe fn may(heap: GuestVa, how: u32, known: u32) -> bool {
+    let why = if heap != carrick_heap() {
+        Win32Error::INVALID_HANDLE
+    } else if how & !(known | NO_SERIALIZE) != 0 {
+        // Nobody has written it, such as an exception if there is no memory.
+        Win32Error::INVALID_FUNCTION
+    } else {
+        return true;
+    };
+    SetLastError(why);
+    false
+}
+unsafe fn or_no_memory(block: GuestVa) -> GuestVa {
+    if block.is_null() {
+        SetLastError(Win32Error::NOT_ENOUGH_MEMORY)
+    }
+    block
+}
+/// The heap that every process has.
+///
+/// Citations:
+/// - Microsoft Learn: GetProcessHeap function
+#[no_mangle]
+pub extern "system" fn GetProcessHeap() -> GuestVa {
+    // SAFETY: it only looks.
+    unsafe { carrick_heap() }
+}
+/// A block of memory, at a multiple of 16. Null if there is none.
+///
+/// Citations:
+/// - Microsoft Learn: HeapAlloc function
+///
+/// # Safety
+/// Without `HEAP_ZERO_MEMORY` anything may be in it.
+#[no_mangle]
+pub unsafe extern "system" fn HeapAlloc(heap: GuestVa, how: u32, bytes: u64) -> GuestVa {
+    if !may(heap, how, ZERO_MEMORY) {
+        return GuestVa::NULL;
+    }
+    or_no_memory(carrick_heap_take(bytes, how & ZERO_MEMORY))
+}
+/// Gives a block back. If the program doesn't have it, that ends the program.
+///
+/// Citations:
+/// - Microsoft Learn: HeapFree function
+///
+/// # Safety
+/// Nobody uses it any more.
+#[no_mangle]
+pub unsafe extern "system" fn HeapFree(heap: GuestVa, how: u32, block: GuestVa) -> i32 {
+    if !may(heap, how, 0) {
+        return 0;
+    }
+    if !block.is_null() {
+        carrick_heap_back(block)
+    }
+    1
+}
+/// A block becomes longer or shorter, and may lie somewhere else then. Null if there is no room, and then it's as before.
+///
+/// Citations:
+/// - Microsoft Learn: HeapReAlloc function
+///
+/// # Safety
+/// Nobody uses the old block any more, if there is a new one.
+#[no_mangle]
+pub unsafe extern "system" fn HeapReAlloc(
+    heap: GuestVa,
+    how: u32,
+    block: GuestVa,
+    bytes: u64,
+) -> GuestVa {
+    if !may(heap, how, ZERO_MEMORY | REALLOC_IN_PLACE_ONLY) {
+        return GuestVa::NULL;
+    }
+    if block.is_null() {
+        return or_no_memory(block);
+    }
+    let (zeros, stays) = (how & ZERO_MEMORY, how & REALLOC_IN_PLACE_ONLY);
+    or_no_memory(carrick_heap_change(block, bytes, zeros, stays))
+}
+/// How long the program wanted the block. All bits are set if that is no heap.
+///
+/// Citations:
+/// - Microsoft Learn: HeapSize function
+///
+/// # Safety
+/// The program has this block.
+#[no_mangle]
+pub unsafe extern "system" fn HeapSize(heap: GuestVa, how: u32, block: GuestVa) -> u64 {
+    if !may(heap, how, 0) {
+        return u64::MAX;
+    }
+    carrick_heap_tell(block)
+}
