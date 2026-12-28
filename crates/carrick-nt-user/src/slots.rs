@@ -4,14 +4,7 @@
 //! time that a slot is given out or taken back has a number, and a thread notes it beside its value ([`ThreadSlots`]).
 use carrick_nt_abi::ThreadSlots;
 use carrick_wire::wrong;
-#[expect(
-    clippy::disallowed_types,
-    reason = "all threads of a program share them, and a lock would stay with a thread that is ended in the middle"
-)]
-use core::sync::atomic::{
-    AtomicU32,
-    Ordering::{AcqRel, Acquire},
-};
+use core::sync::atomic::Ordering::{AcqRel, Acquire};
 
 /// How often a slot was given out or taken back. A thread's value belongs to one of these times. An odd one is a slot that the program has.
 ///
@@ -46,20 +39,26 @@ impl Change {
     }
 }
 
+/// How often one slot has changed.
+#[expect(
+    clippy::disallowed_types,
+    reason = "all threads of a program share it, and a lock would stay with a thread that is ended in the middle"
+)]
+type Changes = core::sync::atomic::AtomicU32;
 /// All slots of one program.
 pub struct Slots {
-    changes: [AtomicU32; ThreadSlots::ALL],
-}
-impl Default for Slots {
-    fn default() -> Self {
-        Slots::new()
-    }
+    changes: [Changes; ThreadSlots::ALL],
 }
 impl Slots {
     /// The program has none yet.
+    #[expect(
+        clippy::large_stack_frames,
+        clippy::new_without_default,
+        reason = "it's in the library's own memory from the beginning, and never on a stack"
+    )]
     pub const fn new() -> Slots {
         Slots {
-            changes: [const { AtomicU32::new(0) }; ThreadSlots::ALL],
+            changes: [const { Changes::new(0) }; ThreadSlots::ALL],
         }
     }
     /// `None` if there is no such slot. One that the program doesn't have now is as good as any other: "TlsGetValue was implemented with speed
