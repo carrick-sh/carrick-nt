@@ -25,7 +25,7 @@ unsafe fn units<T: Copy + Default + PartialEq>(
         Some(its)
     })
 }
-fn or_none(count: Result<u32, Win32Error>) -> u32 {
+fn or_none(count: Result<i32, Win32Error>) -> i32 {
     count.unwrap_or_else(|why| {
         SetLastError(why);
         0
@@ -53,7 +53,7 @@ pub unsafe extern "system" fn MultiByteToWideChar(
     len: i32,
     to: *mut u16,
     room: i32,
-) -> u32 {
+) -> i32 {
     let ask = places(from, to, room).and_then(|()| Rewrite::of(Into::Wide, page, how, len, room));
     or_none(
         ask.and_then(|ask| ask.widens(units(from, ask.length), |at, unit| gives(to.add(at), unit))),
@@ -76,7 +76,7 @@ pub unsafe extern "system" fn WideCharToMultiByte(
     room: i32,
     instead: GuestVa,
     was_instead: GuestVa,
-) -> u32 {
+) -> i32 {
     if instead != GuestVa::NULL || was_instead != GuestVa::NULL {
         return or_none(Err(Win32Error::INVALID_PARAMETER));
     }
@@ -111,7 +111,7 @@ pub unsafe extern "system" fn lstrlenW(its: *const u16) -> i32 {
     if its.is_null() {
         return 0;
     }
-    text(its).len() as i32
+    i32::try_from(text(its).len()).unwrap_or(i32::MAX)
 }
 
 /// Room for the name of a library: `MAX_PATH`.

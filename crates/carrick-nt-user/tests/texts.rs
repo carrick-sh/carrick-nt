@@ -5,15 +5,15 @@ use carrick_nt_user::{CODE_PAGE, Into, Length, Rewrite};
 
 const NOTHING: u16 = 0x2d;
 /// `ERROR_NO_UNICODE_TRANSLATION`.
-const DAMAGED: Result<u32, u32> = Err(1113);
+const DAMAGED: Result<i32, u32> = Err(1113);
 
-fn wide(how: u32, text: &[u8], room: i32) -> (Result<u32, u32>, Vec<u16>) {
+fn wide(how: u32, text: &[u8], room: i32) -> (Result<i32, u32>, Vec<u16>) {
     let mut to = vec![NOTHING; 8];
     let turn = Rewrite::of(Into::Wide, CODE_PAGE, how, text.len() as i32, room);
     let done = turn.and_then(|turn| turn.widens(text.iter().copied(), |at, unit| to[at] = unit));
     (done.map_err(Win32Error::as_u32), to)
 }
-fn narrow(how: u32, text: &[u16], room: i32) -> (Result<u32, u32>, Vec<u8>) {
+fn narrow(how: u32, text: &[u16], room: i32) -> (Result<i32, u32>, Vec<u8>) {
     let mut to = vec![NOTHING as u8; 12];
     let turn = Rewrite::of(Into::Narrow, CODE_PAGE, how, text.len() as i32, room);
     let done = turn.and_then(|turn| turn.narrows(text.iter().copied(), |at, byte| to[at] = byte));
@@ -31,6 +31,33 @@ fn a_letter_comes_whole_or_not_at_all() {
     );
 }
 #[test]
+fn half_of_a_pair_may_come() {
+    let (done, to) = wide(8, "aé€🦀".as_bytes(), 4);
+    assert_eq!(done, Err(122));
+    let becomes = [0x61, 0xe9, 0x20ac, 0xd83e, NOTHING];
+    assert_eq!(to[..5], becomes, "the first half is missing");
+}
+#[test]
+fn a_question_for_the_room_writes_nothing() {
+    let (done, to) = wide(8, "aé€🦀".as_bytes(), 0);
+    assert_eq!(done, Ok(5));
+    assert_eq!(to, [NOTHING; 8], "it has written");
+    let (done, to) = narrow(0x80, &[0x61, 0xe9, 0x20ac, 0xd83e, 0xdd80], 0);
+    assert_eq!(done, Ok(10));
+    assert_eq!(to, [NOTHING as u8; 12], "it has written");
+}
+/// Three bytes for each unit are more than 2^31 then. Nobody has asked Windows.
+#[test]
+fn a_count_is_never_negative() {
+    let ask = |len| {
+        let turn = Rewrite::of(Into::Narrow, CODE_PAGE, 0, len, 0).expect("a good question");
+        let text = core::iter::repeat_n(0x20ac, len as usize);
+        turn.narrows(text, |_, _| ()).map_err(Win32Error::as_u32)
+    };
+    let long = ask(0x2aaa_aaab);
+    assert_eq!(long, Err(87), "a count that no program understands");
+}
+#[test]
 fn a_damaged_letter_is_as_long_as_on_windows() {
     for (text, becomes) in [
         (&b"a\xffb"[..], &[0x61, 0xfffd, 0x62][..]),
@@ -45,7 +72,7 @@ fn a_damaged_letter_is_as_long_as_on_windows() {
             becomes,
             "{text:x?} becomes something else"
         );
-        assert_eq!(done, Ok(becomes.len() as u32), "{text:x?}");
+        assert_eq!(done, Ok(becomes.len() as i32), "{text:x?}");
         let (done, same) = wide(8, text, 8);
         assert_eq!(
             (done, same),
@@ -97,7 +124,7 @@ fn rust_knows_the_same_letters() {
             let ask = Rewrite::of(Into::Narrow, 0, 0x80, 1, 8).expect("a good question");
             let mut back = [0; 8];
             let done = ask.narrows(to.iter().copied(), |at, byte| back[at] = byte);
-            assert_eq!(done, Ok(text.len() as u32));
+            assert_eq!(done, Ok(text.len() as i32));
             assert_eq!(&back[..text.len()], text);
         }
     }

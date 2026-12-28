@@ -15,7 +15,7 @@ A program sees something else here than on real Windows, and it's meant to be so
 - **A program can't change its debug registers.** For a handler they are always 0, and what it writes there is gone. Windows gives them back at the next exception (`handler_rules.json`, "debug registers, off"). Our kernel would have to keep them for each thread and share them with a debugger, and we have neither yet.
 - **After 256 exceptions, each one in place of the last, the program ends with `EXCEPTION_ACCESS_VIOLATION`.** This happens if a frame or the filter always says "go on" after an exception that is final. Windows ends with the same code (`handler_rules-final-frame-always.json`). The recording has only that code and the first exceptions. That each of them takes more of the stack there, until none is left, is what we conclude from it.
 - **What `ContextFlags` leaves out stays as it was when the exception came.** Windows says the same of `rbx`. The registers that a function needn't keep, such as `rax`, may have something else there.
-- **`CONTEXT` has 0 for `ds`, `es`, `fs` and `gs`,** for a handler and with `GetThreadContext`. Windows has `0x2b`, `0x2b`, `0x53` and `0x2b` (`handler_edges.json`). In a program of 64 bits these numbers say nothing, and our kernel has 0 in the CPU for every program. If a program loads one of them itself, the context has that one.
+- **`CONTEXT` has 0 for `ds`, `es`, `fs` and `gs`,** for a handler, with `GetThreadContext` and with `RtlCaptureContext`. Windows has `0x2b`, `0x2b`, `0x53` and `0x2b` (`handler_edges.json`). For `RtlCaptureContext` it was asked only about `ds` and `gs`, and says `0x2b` for both (`rust_names.json`). In a program of 64 bits these numbers say nothing, and our kernel has 0 in the CPU for every program. If a program loads one of them itself, the context has that one.
 
 ## Threads
 - **All of a stack is there from the first step.** Each of its pages comes with the first touch, so it costs no more memory than on Windows. `VirtualQuery` says so too: the lowest page of a stack is committed, and on Windows it's only reserved until the stack needs it (`memory_pages.json`). A program's file also says how much of the stack Windows should have ready (`SizeOfStackCommit`), and that has no effect here.
@@ -111,6 +111,7 @@ Whoever starts a program can give it files (`Program::with_files`). They lie on 
 - **The words for an error are our own.** `FormatMessageW` has a sentence for each error that our libraries give, and none of Microsoft's. It ends as on Windows, with a full stop and a new line. An error that we never give has no words, and a program shows its number then.
 - **`FormatMessageW` knows only errors of the system.** For a text of the program's or a library's, for memory of its own, and for lines of a certain length it says that nobody has written it.
 - **A read of the input takes only what is there.** If somebody suspends a thread that waits for input, and bytes come, another thread can read them. On Windows the waiting read may have them already.
+- **`NtReadFile` and `NtWriteFile` take no event, no function to call and no key.** With one of them they say that nobody has written it (`STATUS_NOT_IMPLEMENTED`).
 - **For an input that waits, an `OVERLAPPED` says that nobody has written it.** A file can be read with one. Of the properties that `NtQueryInformationFile` knows there is only how it waits (`FileModeInformation`).
 - **Nobody can press Ctrl+C.** A program can add 64 handlers for it, and none is ever called.
 - **A copy of a handle allows all that the first one does.** `DuplicateHandle` without `DUPLICATE_SAME_ACCESS` says that nobody has written it, and so does a copy of a process's handle.
@@ -193,13 +194,14 @@ We chose these, and real Windows may do something else.
 - A jump to where `r8`, or one of `r10` to `r15`, says ends a function if it has the prefix. Windows was asked about `rax` and `r9`, and does the same for both.
 
 - `MultiByteToWideChar` with a damaged text and too little room says that there is too little room (122). Windows was asked about each by itself.
-- A letter of four bytes that begins with `0xf5` or more, and one of three that begins with `0xe0` and a byte below `0xa0`, become as many damaged letters as the rule of the others gives. Windows was asked about `0xff`, `0xc0`, and the first byte `0xf4` and `0xed` with a second one that is too high.
+- These become as many damaged letters as the rule of the others gives: a letter that begins with `0xf5` or more, one with `0xe0` and then a byte below `0xa0`, one with `0xf0` and then a byte below `0x90`, and a letter of four bytes that ends after two or three. Windows was asked about `0xff`, `0xc0`, and the first byte `0xf4` and `0xed` with a second one that is too high.
 - Both of these functions refuse null for the text, null for the room if there is some, and the same place for both, with error 87. `lstrlenW` for a text that isn't there is an exception.
+- If a text needs more than 2,147,483,647 bytes or letters, both of them say error 87. `lstrlenW` counts no further than that.
 - `MultiByteToWideChar` and `WideCharToMultiByte` take the code pages 1 and 3 like 0, as names for the machine's own.
 - `GetModuleHandleA` and `LoadLibraryA` find no library for a name with more than 259 letters. `LoadLibraryA` with null says error 87.
-- `GetVolumeInformationByHandleW` for a pipe or a device says what `GetFileInformationByHandle` says for it. If the room for the system's name is too short, the other answers have come already.
+- `GetVolumeInformationByHandleW` for a pipe or a device says what `GetFileInformationByHandle` says for it. If the room for the system's name is too short, the other answers have come already. If there is a place for a name and its room is 0, that's too short as well (error 24).
+- `SetThreadStackGuarantee` rounds up to whole pages, and refuses as much as the whole stack or more. Windows was asked about 0, 1, `0x5000` and 1 GiB.
 - `RtlNtStatusToDosError` knows the statuses that Windows was asked about, and those that our own calls give. For all others it says 317, as Windows does for a status that nobody has.
-- `RtlCaptureContext` says 0 for the segments `ds`, `es`, `fs` and `gs`, because that's what the CPU has in them here.
 
 ## Windows has answered, and we differ for now
 None of these is meant to stay. Each is recorded, but for one.

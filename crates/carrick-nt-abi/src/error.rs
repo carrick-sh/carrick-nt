@@ -119,8 +119,8 @@ impl Win32Error {
             None => Self::MR_MID_NOT_FOUND,
         }
     }
-    /// The pairs that Windows has said (`rust_asks.json`), and two of our own that it wasn't asked about: `STATUS_INVALID_DEVICE_REQUEST` and
-    /// `STATUS_FILE_CORRUPT_ERROR`.
+    /// The pairs that Windows has said (`rust_asks.json`), and three of our own that it wasn't asked about:
+    /// `STATUS_INVALID_DEVICE_REQUEST`, `STATUS_FILE_CORRUPT_ERROR` and `STATUS_PROCESS_IS_TERMINATING`.
     const fn known(status: NtStatus) -> Option<Self> {
         Some(match status {
             NtStatus::STATUS_SUCCESS => Self::NONE,

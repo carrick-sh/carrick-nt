@@ -1,7 +1,7 @@
 //! Texts in UTF-8 and in UTF-16 (`MultiByteToWideChar` and `WideCharToMultiByte`). Every code page here is UTF-8, as on the Windows of our
 //! recordings (`rust_asks.json`).
 use carrick_nt_abi::Win32Error;
-use carrick_wire::wrong;
+use carrick_wire::{low_half, wrong};
 use core::iter::Peekable;
 
 /// The code page that every program here has, and the only one.
@@ -75,16 +75,18 @@ impl Rewrite {
         self,
         text: impl Iterator<Item = u8>,
         mut to: impl FnMut(usize, u16),
-    ) -> Result<u32, Win32Error> {
-        // Half of a pair may still fit.
+    ) -> Result<i32, Win32Error> {
+        // Half of a pair may still fit, and then it comes. That is no slip: a letter in UTF-8 comes whole or not at all, and Windows does both.
         self.each(text.letters(), |letter, at| {
             let mut units = [0; 2];
+            let room = self.room.unwrap_or(usize::MAX);
             for (nth, unit) in letter.encode_utf16(&mut units).iter().enumerate() {
                 let place = at.saturating_add(nth);
-                if self.room.is_some_and(|room| place >= room) {
+                let is_whole = at.saturating_add(letter.len_utf16()) <= room;
+                if place >= room || wrong!(APairComesWhole) && !is_whole {
                     return Err(nth);
                 }
-                if self.room.is_some() {
+                if self.room.is_some() || wrong!(AQuestionForRoomWrites) {
                     to(place, *unit)
                 }
             }
@@ -98,7 +100,7 @@ impl Rewrite {
         self,
         text: impl Iterator<Item = u16>,
         mut to: impl FnMut(usize, u8),
-    ) -> Result<u32, Win32Error> {
+    ) -> Result<i32, Win32Error> {
         let letters = char::decode_utf16(text).map(Result::ok);
         // A letter comes whole or not at all.
         self.each(letters, |letter, at| {
@@ -122,7 +124,7 @@ impl Rewrite {
         self,
         letters: impl Iterator<Item = Option<char>>,
         mut puts: impl FnMut(char, usize) -> Result<usize, usize>,
-    ) -> Result<u32, Win32Error> {
+    ) -> Result<i32, Win32Error> {
         let (mut count, mut is_damaged) = (0usize, false);
         for letter in letters {
             is_damaged |= letter.is_none();
@@ -133,8 +135,11 @@ impl Rewrite {
         if is_damaged && self.strict && !wrong!(ADamagedTextIsFine) {
             return Err(Win32Error::NO_UNICODE_TRANSLATION);
         }
-        // Three bytes at most for each unit of a text with 2^31 at most.
-        u32::try_from(count).map_err(|_| Win32Error::INVALID_PARAMETER)
+        // A program gets an `int`, and three bytes for each unit of a long text are more than that can say.
+        if wrong!(ACountMayBeNegative) {
+            return Ok(low_half(count as u64).cast_signed());
+        }
+        i32::try_from(count).map_err(|_| Win32Error::INVALID_PARAMETER)
     }
 }
 
