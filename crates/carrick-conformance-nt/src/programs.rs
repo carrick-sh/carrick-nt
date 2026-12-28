@@ -291,6 +291,12 @@ pub const FILE_OPENS: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/file_opens",
     kind: Kind::Program,
 };
+/// What follows after something has gone wrong: with a read's place, in the middle of the program's end, and in its heap.
+pub const WHAT_FOLLOWS: Kept = Kept {
+    file: "what_follows.exe",
+    package: "crates/carrick-conformance-nt/fixtures/what_follows",
+    kind: Kind::Program,
+};
 /// What every program with Rust's standard library names, whether it uses it or not.
 pub const RUST_NAMES: Kept = Kept {
     file: "rust_names.exe",
@@ -342,7 +348,7 @@ pub const BCRYPTPRIMITIVES: Kept = Kept {
     package: "crates/carrick-bcryptprimitives",
     kind: Kind::Library,
 };
-pub const ALL: [Kept; 42] = [
+pub const ALL: [Kept; 43] = [
     HELLO_CONSOLE,
     ECHO_CMDLINE_ENV,
     START_STATE,
@@ -376,6 +382,7 @@ pub const ALL: [Kept; 42] = [
     RUST_ASKS,
     HANDLER_ENDS,
     FILE_OPENS,
+    WHAT_FOLLOWS,
     RUST_NAMES,
     THREAD_STOPS,
     MEMORY_PAGES,
@@ -407,7 +414,7 @@ const fn ends(name: &'static str, kept: Kept, words: &'static [&'static str]) ->
     Recording { name, kept, words }
 }
 /// Every recording that there must be.
-pub const RECORDINGS: [Recording; 87] = [
+pub const RECORDINGS: [Recording; 91] = [
     plain("hello_console", HELLO_CONSOLE),
     Recording {
         name: "echo_cmdline_env",
@@ -504,6 +511,10 @@ pub const RECORDINGS: [Recording; 87] = [
     plain("address_waits", ADDRESS_WAITS),
     plain("rust_asks", RUST_ASKS),
     plain("file_opens", FILE_OPENS),
+    plain("what_follows", WHAT_FOLLOWS),
+    ends("what_follows-leaves", WHAT_FOLLOWS, &["leaves"]),
+    ends("what_follows-stays", WHAT_FOLLOWS, &["stays"]),
+    ends("what_follows-twice", WHAT_FOLLOWS, &["twice"]),
     plain("rust_names", RUST_NAMES),
     ends("tls_rules-terminate", TLS_RULES, &["terminate"]),
     ends("tls_rules-returns", TLS_RULES, &["returns"]),
