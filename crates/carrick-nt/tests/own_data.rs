@@ -10,7 +10,7 @@ use carrick_wire::Writer;
 use common::*;
 
 // Each thread's data is a count, which begins with 0x10, a word, and 128 KiB of zeros. The one function counts how often it's called. When a
-// thread ends, it ends the thread once more, with the count. When the program ends, it ends that once more, with both counts.
+// thread ends, it ends the thread once more, with the count. When the program ends, it terminates that, with both counts.
 //
 // A second thread looks whether its stack is as long as the file says, with the data above it. If not, the program ends with 1, 2 or 3. It has
 // another stack for all that its block says when it ends.
@@ -23,6 +23,7 @@ file!(
         53 "ExitThread",
         54 "ExitProcess",
         55 "GetCurrentThreadStackLimits",
+        56 "TerminateProcess",
     ],
     "jmp 21f",
     ".balign 16",
@@ -94,12 +95,13 @@ file!(
     "call qword ptr [rip + 53f]",
     "ud2",
     "27: sub rsp, 40",
-    "mov ecx, [rax + 4]",
-    "test ecx, ecx",
+    "mov edx, [rax + 4]",
+    "test edx, edx",
     "jz 28f",
-    "shl ecx, 8",
-    "or ecx, [rax]",
-    "28: call qword ptr [rip + 54f]",
+    "shl edx, 8",
+    "or edx, [rax]",
+    "28: mov rcx, -1",
+    "call qword ptr [rip + 56f]",
     "ud2",
 );
 /// The ninth entry of its list says where the data's description is.
@@ -201,13 +203,14 @@ fn whoever_ends_the_program_does_it() {
 }
 
 // The first thread makes one that waits for good, and one that is suspended and never begins. Then it ends the program with 5. The function that
-// hears of it waits for both, a second at most. The program ends with the sum of what the waits say.
+// hears of it waits for both, a second at most, and terminates the program with the sum of what the waits say.
 file!(
     asks_about_others_file,
     [
         50 "CreateEventW",
         51 "CreateThread",
         52 "ExitProcess",
+        53 "TerminateProcess",
         55 "WaitForSingleObject",
     ],
     "jmp 21f",
@@ -266,8 +269,9 @@ file!(
     "inc esi",
     "cmp esi, 2",
     "jne 27b",
-    "mov ecx, ebx",
-    "call qword ptr [rip + 52f]",
+    "mov rcx, -1",
+    "mov edx, ebx",
+    "call qword ptr [rip + 53f]",
     "ud2",
 );
 #[test]
@@ -283,13 +287,14 @@ fn all_other_threads_have_ended_before() {
     })
 }
 
-// The function that hears of the end with 5 makes a thread and waits for it. That one ends the program with 9.
+// The function that hears of the end with 6 asks for a thread, and terminates the program with the error. With 0x99 it says that there is one.
 file!(
     makes_one_at_the_end_file,
     [
         51 "CreateThread",
         52 "ExitProcess",
-        55 "WaitForSingleObject",
+        53 "TerminateProcess",
+        55 "GetLastError",
     ],
     "jmp 21f",
     ".balign 16",
@@ -300,42 +305,39 @@ file!(
     "73: .long 0, 0",
     "74: .quad 0x140001000 + (25f - 20b), 0",
     "21: sub rsp, 56",
-    "mov ecx, 5",
+    "mov ecx, 6",
     "call qword ptr [rip + 52f]",
     "ud2",
-    // The new thread.
-    "24: sub rsp, 40",
-    "mov ecx, 9",
-    "call qword ptr [rip + 52f]",
-    "ud2",
-    // The function that hears.
+    // The function that hears, which is also what a new thread would run.
     "25: test edx, edx",
     "jz 26f",
     "ret",
     "26: sub rsp, 56",
     "xor ecx, ecx",
     "xor edx, edx",
-    "lea r8, [rip + 24b]",
+    "lea r8, [rip + 25b]",
     "xor r9d, r9d",
     "mov qword ptr [rsp + 32], 0",
     "mov qword ptr [rsp + 40], 0",
     "call qword ptr [rip + 51f]",
-    "mov rcx, rax",
-    "mov edx, -1",
+    "mov edx, 0x99",
+    "test rax, rax",
+    "jnz 27f",
     "call qword ptr [rip + 55f]",
-    "mov ecx, 8",
-    "call qword ptr [rip + 52f]",
+    "mov edx, eax",
+    "27: mov rcx, -1",
+    "call qword ptr [rip + 53f]",
     "ud2",
 );
-/// Then the first thread is one of the others.
+/// `ERROR_ACCESS_DENIED`.
 #[test]
-fn a_function_may_make_a_thread_at_the_end() {
+fn a_function_gets_no_thread_at_the_end() {
     alone(|| {
         let machine = machine(1);
         let what = Program::new(&with_data(makes_one_at_the_end_file())).expect("it can start");
         let what = what.launch(&Parameters::default()).expect("it can start");
         let end = run(&machine, what).end;
-        assert_eq!((end.how, end.code), (How::Exited, 9));
+        assert_eq!((end.how, end.code), (How::Exited, 5));
         nothing_is_left(machine);
     })
 }

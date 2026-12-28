@@ -6,9 +6,10 @@ use carrick_conformance_nt::{
     comparator::{ExecutionObservation, ReceiptComparator},
     programs::{
         COMPLETION_PORT, ECHO_CMDLINE_ENV, EXCEPTIONS, FAULTS, FILE_OPENS, HANDLER_EDGES,
-        HANDLER_ENDS, HANDLER_RULES, HEAP_RULES, HELLO_CONSOLE, Kept, LIBRARY_NAMES, MEMORY_PAGES,
-        MORE_ANSWERS, RETURNS, RUST_ASKS, SMALL_ANSWERS, START_STATE, THREAD_RULES, THREAD_STOPS,
-        TIMER_RULES, TLS_RULES, UNWINDING, WHAT_FOLLOWS, WIDE_EXIT, WRITE_EDGES, root,
+        HANDLER_ENDS, HANDLER_RULES, HEAP_RULES, HELLO_CONSOLE, Kept, LAST_WORDS, LIBRARY_NAMES,
+        MEMORY_PAGES, MORE_ANSWERS, RETURNS, RUST_ASKS, SMALL_ANSWERS, START_STATE, THREAD_RULES,
+        THREAD_STOPS, TIMER_RULES, TLS_RULES, UNWINDING, WHAT_FOLLOWS, WIDE_EXIT, WRITE_EDGES,
+        root,
     },
     receipt::OracleReceipt,
 };
@@ -470,6 +471,14 @@ fn an_exception_that_nobody_takes_goes_the_way_of_windows() {
 #[test]
 fn a_broken_heap_ends_a_program_as_on_windows() {
     as_recorded_with(&WHAT_FOLLOWS, "what_follows-twice", How::Faulted)
+}
+/// A function of the file hears that the program ends: all other threads have ended with the program's code, nobody can make a new one, and whoever
+/// ends the program once more changes nothing.
+#[test]
+fn a_program_ends_as_on_windows() {
+    for word in ["last_words", "last_words-makes", "last_words-twice"] {
+        as_recorded_with(&LAST_WORDS, word, How::Exited)
+    }
 }
 /// What each name is, what a program hears of a file, and where each read begins.
 ///

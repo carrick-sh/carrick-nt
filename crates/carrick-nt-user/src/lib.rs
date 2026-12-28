@@ -39,7 +39,7 @@ pub use land::{Landing, Left, Way, land, leave_all};
 pub use library::{Library, fits, in_folder};
 pub use names::{fits_pattern, is_same_name, large_name};
 pub use opening::Opening;
-pub use own_data::{Ending, Ends, Reason, room, words_behind};
+pub use own_data::{Reason, room, words_behind};
 pub use path::{DRIVE_LETTER, LONGEST_PATH, Spot, WholePath, is_a_name};
 pub use process::{ControlHandlers, CpuSays, ErrorMode, Reports, can, guarantee};
 pub use registers::{Register, Registers, Vector, VectorRegister, only_what_counts};

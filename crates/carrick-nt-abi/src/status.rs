@@ -183,6 +183,9 @@ impl NtStatus {
     /// STATUS_OBJECT_PATH_NOT_FOUND (0xC000003A): a folder on the way to it isn't there.
     pub const STATUS_OBJECT_PATH_NOT_FOUND: Self = Self(0xC000_003A);
 
+    /// STATUS_PROCESS_IS_TERMINATING (0xC000010A): the program is ending, and nothing new begins in it.
+    pub const STATUS_PROCESS_IS_TERMINATING: Self = Self(0xC000_010A);
+
     /// STATUS_FILE_IS_A_DIRECTORY (0xC00000BA).
     pub const STATUS_FILE_IS_A_DIRECTORY: Self = Self(0xC000_00BA);
 

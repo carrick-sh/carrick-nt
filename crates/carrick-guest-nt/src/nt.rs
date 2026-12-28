@@ -10,7 +10,7 @@ use crate::{
     regs::NtRegs,
     shares::Share,
     stops::{Question, Starts, Stops},
-    threads::{ItsMemory, Numbers, ThreadNr},
+    threads::{Ending, ItsMemory, Numbers, ThreadNr},
     timers::{There, Timer},
     waits::Waitable,
 };
@@ -84,6 +84,7 @@ where
             handles: Locked::new(first_handles(at, what)?),
             handlers: Locked::new(Handlers::none()),
             regions: Locked::new(Regions::none()),
+            ending: Locked::new(Ending::NOT_YET),
             image: what.image.and_then(|image| Node::root_of(image).ok()),
             folder: Locked::new(CurrentFolder::FIRST),
             exceptions: image.start().exceptions,
@@ -208,6 +209,7 @@ pub(crate) struct NtProcess<S: Sys> {
     pub(crate) handlers: Locked<Handlers<S>, ObjectL, S>,
     /// Which addresses belong together. Nobody changes them but in a change of its space.
     pub(crate) regions: memory::Kept<S>,
+    pub(crate) ending: Locked<Ending, ObjectL, S>,
     /// The root of the image that came along.
     pub(crate) image: Option<Node<S>>,
     pub(crate) folder: Locked<CurrentFolder, ObjectL, S>,
@@ -220,6 +222,9 @@ pub(crate) enum Readable<S: Sys> {
     File(Ref<File<S>>),
 }
 impl<S: Sys> NtProcess<S> {
+    pub(crate) fn ending(&self, at: &mut At<'_, Top>) -> Ending {
+        self.ending.with(at, |its, _| *its)
+    }
     /// `Ok(None)` is an output that nobody wants.
     pub(crate) fn output(
         &self,

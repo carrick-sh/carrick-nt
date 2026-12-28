@@ -12,7 +12,7 @@ use crate::{
     objects::{Object, Room},
     regs::{Call, NtRegs},
     stops::Starts,
-    waits::Waitable,
+    waits::{Code, Waitable},
 };
 use carrick_arch::{Arch, Pages, UserVa, VaRange};
 use carrick_kernel::{Cx, ThreadRole};
@@ -73,6 +73,26 @@ impl<S: Sys> Numbers<S> {
     #[must_use = "it's dropped after the hold"]
     pub(crate) fn back(&mut self, number: ThreadNr) -> Option<NumberRoom<S>> {
         self.taken.take(&number).map(|(room, ())| room)
+    }
+}
+/// The code of a program that is ending, once all its threads but one have gone. The first one that somebody says is right, and stays.
+///
+/// Only the last thread sets it, asks for it or could still make a thread. So nobody can come in between.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Ending(Option<NtStatus>);
+impl Law for Ending {
+    /// Nobody waits for it.
+    fn settle<L: Level>(&mut self, _: &mut At<'_, L>) {}
+}
+impl Ending {
+    pub(crate) const NOT_YET: Ending = Ending(None);
+    /// Whether this is the first one, and which code counts.
+    fn begins(&mut self, code: NtStatus) -> (bool, NtStatus) {
+        let is_first = self.0.is_none();
+        if wrong!(TheLastCodeCounts) {
+            self.0 = Some(code)
+        }
+        (is_first, *self.0.get_or_insert(code))
     }
 }
 impl<S: Sys> Nt<S> {
@@ -223,6 +243,11 @@ pub(crate) fn make<S: Sys>(
 where
     <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
 {
+    // On Windows nobody comes any more either (`last_words-makes.json`).
+    let Ending(ending) = me.process.ending(&mut cx.at);
+    if ending.is_some() && !wrong!(AThreadComesAtTheEnd) {
+        return Err(NtStatus::STATUS_PROCESS_IS_TERMINATING.into());
+    }
     let [pc, first, second, stack] = call.first;
     let pc = UserVa::new(pc).ok_or(NtStatus::STATUS_ACCESS_VIOLATION)?;
     let stack = ItsMemory::stack_of(stack).ok_or(NtStatus::STATUS_INVALID_PARAMETER)?;
@@ -397,8 +422,8 @@ pub mod late {
     }
 }
 
-/// `ExitThread`: a code, and what the process ends with if it was the last thread. Its memory goes while the thread is still there, so whoever
-/// hears of its end finds it gone. That it has ended, only [`ending`](ThreadRole::ending) says.
+/// `ExitThread`: a code, and what the process ends with if it was the last thread. A program that is ending has its code already. The thread's
+/// memory goes while it's still there, so whoever hears of its end finds that gone. That it has ended, only [`ending`](ThreadRole::ending) says.
 pub(crate) fn end<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) -> Early
 where
     <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
@@ -406,6 +431,11 @@ where
     let [its, last, ..] = call.first;
     let [its, mut code] = [its, last].map(low_half);
     (me.object).will_end(&mut cx.at, NtStatus::from_raw(its));
+    if let Ending(Some(its)) = me.process.ending(&mut cx.at)
+        && !wrong!(TheLastOneLeaves)
+    {
+        code = its.as_u32()
+    }
     if wrong!(AThreadsCodeIsItsProcesses) {
         code = its
     }
@@ -427,7 +457,7 @@ where
     Early::Dying
 }
 /// `ExitProcess`, before the program's file hears of it. All other threads have gone when this comes back, and whoever waits for one of them hears
-/// that. It says nothing of a code: the thread that comes back ends the process with its own.
+/// that. The caller says the program's code, and gets back whether it's the first one to do so, and the code that counts.
 ///
 /// **Who waits for whom.** The caller waits until the others have left the process, and nothing else. The core has told each of them that it has
 /// to go. That ends every wait of theirs, also the one of a suspended thread, and of one that waits for the caller itself. So none of them needs
@@ -436,14 +466,9 @@ where
 ///   its program, and nobody is left who could let it go on. Only an end from outside helps then.
 /// - If two want this at once, the first one stays, and the second is one of the others. It hears that here, and never comes back to its program.
 /// - If somebody ends the process meanwhile, the caller has to go too, and that end counts.
-/// - The process is open again afterwards, because the file may still make a thread. If that one wants to be alone, the first caller is one of the
-///   others now. It may wait for the new thread, and the same goes for that wait.
+/// - The core would let new threads in again afterwards. Nobody makes one, because [`make`] sees that the program is ending.
 pub(crate) fn end_others<S: Sys>(
     cx: &mut Cx<'_, S>,
-    #[cfg_attr(
-        not(carrick_planted),
-        expect(unused_variables, reason = "only a mistake needs it")
-    )]
     me: &NtThread<S>,
     call: &Call,
 ) -> Result<(), Early>
@@ -466,12 +491,12 @@ where
             return Err(Early::Dying);
         }
     };
-    if wrong!(NobodyComesAfterThem) {
-        #[expect(clippy::mem_forget, reason = "that's the mistake")]
-        core::mem::forget(alone)
-    } else {
-        cx.reopen(alone)
-    }
+    cx.reopen(alone);
+    let [code, ..] = call.first;
+    let code = NtStatus::from_raw(low_half(code));
+    let its = &me.process.ending;
+    let (is_first, code) = its.with(&mut cx.at, |its, _| its.begins(code));
+    cx.regs().gives([is_first.into(), code.as_u32().into()]);
     Ok(())
 }
 /// `GetExitCodeThread`, and the thread's number.
@@ -482,8 +507,17 @@ where
     let [handle, ..] = call.first;
     let its = me.waitable(&mut cx.at, NtHandle::from_raw(handle))?;
     let number = its.number()?;
-    // "STILL_ACTIVE" is the same number.
-    let code = its.code(&mut cx.at).unwrap_or(NtStatus::STATUS_PENDING);
+    let code = match its.code(&mut cx.at) {
+        // "STILL_ACTIVE" is the same number.
+        Code::Runs => NtStatus::STATUS_PENDING,
+        Code::Its(code) => code,
+        // Without a code of the program's, the one who asks has to go too, and never hears this.
+        Code::ItsProgram => {
+            let Ending(code) = me.process.ending(&mut cx.at);
+            code.filter(|_| !wrong!(AnEndedThreadHasNoCode))
+                .unwrap_or(NtStatus::STATUS_UNSUCCESSFUL)
+        }
+    };
     let more = [code.as_u32(), number.id()];
     cx.regs().gives(more.map(u64::from));
     Ok(())

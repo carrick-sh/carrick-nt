@@ -119,8 +119,8 @@ pub enum NtServiceId {
     KeepsFolder = 45,
     /// Our own: that path, for whoever has room for the longest one. It gives back how many units it has.
     TellsFolder = 46,
-    /// Our own: ends all other threads of the process (`ExitProcess`). When it comes back, they have gone. If two threads want this at once, only
-    /// one of them comes back.
+    /// Our own: ends all other threads of the process, whose code this is (`ExitProcess`). When it comes back, they have gone. If two threads want
+    /// this at once, only one of them comes back. It gives back whether it's the first one, and which code counts.
     EndsOthers = 47,
 }
 
