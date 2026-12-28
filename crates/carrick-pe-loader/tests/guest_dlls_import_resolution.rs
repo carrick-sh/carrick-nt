@@ -63,6 +63,7 @@ fn test_guest_dlls_architecture_and_exports() {
             "carrick_close",
             "carrick_copy_handle",
             "carrick_end_process",
+            "carrick_ends_now",
             "carrick_exception",
             "carrick_exit_process",
             "carrick_exit_thread",
