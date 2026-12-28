@@ -92,6 +92,26 @@ fn a_path_goes_down_by_its_names() {
     })
 }
 
+/// Nothing is at the path's address. So whoever begins to read it says so, and a path that is too long is refused before that.
+#[test]
+fn a_path_has_a_longest_length() {
+    alone(|| {
+        const NOWHERE: u64 = 0x5000_0000;
+        let all = [32_767, 32_768, 1_000_000, u32::MAX as usize]
+            .map(|units| open(NOWHERE, units, Opens::TO_ASK));
+        let machine = machine(1);
+        let files = Folder::default();
+        let found = found(&all, run(&machine, calls_with_files(&all, &[], &files)));
+        let too_long = (
+            NtStatus::STATUS_OBJECT_NAME_INVALID,
+            "a path without an end",
+        );
+        let nowhere = (NtStatus::STATUS_ACCESS_VIOLATION, "the longest path");
+        expect(&found, &[nowhere, too_long, too_long, too_long]);
+        nothing_is_left(machine);
+    })
+}
+
 /// A read from a wrong place, or to one, takes nothing.
 #[test]
 fn a_wrong_read_moves_nothing() {
