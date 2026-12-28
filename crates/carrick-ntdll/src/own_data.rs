@@ -4,11 +4,11 @@
 //! Citations:
 //! - Microsoft Learn: PE Format, "The .tls Section"
 use crate::{
-    asks, carrick_ends_now,
+    asks,
     threads::{block, our_parameters},
 };
 use carrick_nt_abi::{GuestVa, NtServiceId, ThreadData};
-use carrick_nt_user::{words_behind, Ending, Ends, Reason};
+use carrick_nt_user::{words_behind, Reason};
 use core::arch::asm;
 
 /// Behind the thread's data. The block of the thread points here.
@@ -16,10 +16,9 @@ use core::arch::asm;
 struct Words {
     /// The list of data for each file. Only the program can have some, so its number is always 0. Our loader has written that into the program.
     data: GuestVa,
-    /// Not 0 if the thread has called the file's functions for its end.
+    /// Not 0 if the thread has called the file's functions for its end or the program's.
     has_ended: u64,
 }
-static ENDING: Ending = Ending::new();
 
 /// `None` if the program's file says nothing of it.
 unsafe fn its() -> Option<&'static ThreadData> {
@@ -52,16 +51,14 @@ pub(crate) unsafe fn begins(why: Reason) {
         calls(its, why)
     }
 }
-/// This thread ends. If one of the functions ends it once more, that is all. If it's the one that ends the program, the program ends.
+/// This thread ends. If one of the functions ends it once more, that is all. If it's the one that ends the program, nobody hears anything, and our
+/// kernel knows the program's code.
 ///
 /// Its block may say something else of its stack by now: a program can have several for one thread.
 pub(crate) fn thread_ends() {
     // SAFETY: `begins` has filled it.
     unsafe {
         let Some(its) = its() else { return };
-        if let Some(code) = ENDING.instead((*block()).number) {
-            carrick_ends_now(code)
-        }
         let words = (*block()).thread_local.as_u64() as *mut Words;
         if (*words).has_ended == 0 {
             (*words).has_ended = 1;
@@ -72,19 +69,25 @@ pub(crate) fn thread_ends() {
 /// The program wants to end with this code. If its file has functions that hear of it, all other threads go first. Then there is nobody who could
 /// do the same meanwhile, and nobody for whom one of the functions could wait for good.
 ///
+/// Gives back the code that counts. If one of the functions comes here again, that is the first one, and they don't hear of it twice.
+///
 /// Bare: what the program means by a code, only it knows.
-pub(crate) fn process_ends(code: u32) {
-    // SAFETY: each thread has a block with its number.
+pub(crate) fn process_ends(code: u32) -> u32 {
+    // SAFETY: `begins` has filled it.
     unsafe {
         let Some(its) = its().filter(|its| !its.functions.is_null()) else {
-            return;
+            return code;
         };
         // Our kernel never refuses it. If this thread is the one that goes, it doesn't come back.
-        asks(NtServiceId::EndsOthers, [0; 4]);
-        match ENDING.begins((*block()).number, code) {
-            Ends::Calls => calls(its, Reason::ProcessEnds),
-            Ends::AtOnce => {}
+        let words = [code.into(), 0, 0, 0];
+        let (_, [is_first, counts]) = asks(NtServiceId::EndsOthers, words);
+        if is_first != 0 {
+            let words = (*block()).thread_local.as_u64() as *mut Words;
+            (*words).has_ended = 1;
+            calls(its, Reason::ProcessEnds)
         }
+        // It has 32 bits.
+        counts as u32
     }
 }
 type Function = unsafe extern "system" fn(GuestVa, u32, GuestVa);

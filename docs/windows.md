@@ -65,11 +65,8 @@ A program sees something else here than on real Windows, and it's meant to be so
 
 ## A thread's own data (`.tls`)
 A program's file can say that each thread has some data of its own, and name functions that hear of a thread's beginning and end.
-- **A thread that has been ended by another one's `ExitProcess` shows the code `0xc0000001`** (`GetExitCodeThread`). Only a function that hears of the program's end can ask for it. On Windows it's the program's own code (`last_words.json`).
-- **If such a function makes a thread, and that one calls `ExitProcess` too, the program ends at once,** with that thread's code, and the functions don't hear of it again. On Windows such a function can't make a thread at all (`last_words-makes.json`).
-- **If such a function calls `ExitProcess` itself, the program ends at once with the new code.** On Windows the first code counts (`last_words-twice.json`).
 - **A program can stand still for good if one thread suspends another one that is in the middle of `ExitProcess`.** The first one is ended with all others, and then nobody is left who could let the second one go on. The machine can still end the program. Go's runtime takes a lock against this, and says that real Windows does the same. We haven't asked it.
-- **A program that catches an exception around its own `ExitProcess` goes on alone.** Such a function has the exception, and the program lands behind the call. All other threads have ended by then. The next one to call `ExitProcess` ends the program at once, and the functions don't hear of it again. Nobody has asked Windows about it.
+- **A program that catches an exception around its own `ExitProcess` goes on alone.** Such a function has the exception, and the program lands behind the call. All other threads have ended by then, and nobody can make a new one. The next call of `ExitProcess` or `ExitThread` ends the program at once, with the code of the first one, and the functions don't hear of it again. Nobody has asked Windows about it.
 - **If such a function calls `ExitThread` while the program ends, the program ends at once,** with the code of `ExitProcess`. That code counts on Windows too (`what_follows-leaves.json`, `what_follows-stays.json`). But there the function often still hears that its own thread ends, and here it never does.
 - **A stack and the data above it have 128 MiB together at most.** So a program that asks for a stack of just that length starts without such data, and is refused with it.
 - **The data lies above the thread's stack.** The stack is as long as the program wants it, and `GetCurrentThreadStackLimits` doesn't count the data. `VirtualQuery` shows both as one region.
@@ -164,6 +161,9 @@ We chose these, and real Windows may do something else.
 - `ReadFile` for a file with a place in an `OVERLAPPED` sets its event also if it's at the end.
 - `nul` behind the path of any folder is the empty device. Windows was asked about `C:\nul`.
 - `LoadLibraryExW` refuses anything but null for its second argument, which Microsoft's page calls reserved.
+- `CreateThread` in a function that hears of the program's end leaves error 5. The recording shows only that there is no thread (`last_words-makes.json`).
+- `TerminateProcess` in such a function ends the program with its own code, and not with that of `ExitProcess`.
+- If such a function asks for the code of a thread that was in the middle of `ExitThread` when the program ended, it gets that thread's own code.
 - `CreateEventW` leaves the last error as it was if it works.
 - The lowest two bits of a handle say nothing in every call that takes one. Windows was asked about a wait for an event and about closing one (`small_answers.json`).
 - If many threads wait at a port that is closed, they hear of it in portions. A thread that asks in that moment and doesn't want to wait hears that the time is over, and not that the port is gone. It hears that the next time.

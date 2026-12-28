@@ -141,14 +141,13 @@ unsafe extern "system" fn terminate_process(
     );
 }
 
-/// `ExitProcess`: the functions that the program's file names hear of it, and then the process ends with this code.
+/// `ExitProcess`: the functions that the program's file names hear of it, and then the process ends with this code, or with the first one that somebody has said.
 ///
 /// # Safety
 /// Terminates the calling process and does not return.
 #[no_mangle]
 pub unsafe extern "system" fn carrick_exit_process(exit_status: u32) -> ! {
-    own_data::process_ends(exit_status);
-    carrick_ends_now(exit_status)
+    carrick_ends_now(own_data::process_ends(exit_status))
 }
 /// The process ends, and none of the program's functions hears of it.
 #[no_mangle]

@@ -39,6 +39,16 @@ pub(crate) enum After {
     /// It's reset at once, so it lets only one thread go: an "auto-reset event object".
     IsReset,
 }
+/// What a thread has ended with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Code {
+    /// It hasn't.
+    Runs,
+    /// Somebody has said so.
+    Its(NtStatus),
+    /// Another thread has ended it with the program, whose code it is (`last_words.json`). [`Ending`](crate::threads::Ending) knows that.
+    ItsProgram,
+}
 /// Whether a wait for an object ends.
 pub(crate) struct Signal {
     pub(crate) is: Is,
@@ -143,21 +153,15 @@ impl<S: Sys> Waitable<S> {
             signal.code.get_or_insert(code);
         })
     }
-    /// It has ended, and whoever waits hears that. If its whole process ends, nobody has said with what, and nobody
-    /// can ask either: only that process has handles of it. If another thread wanted to be alone, that one can ask. Windows says the program's own
-    /// code then (`last_words.json`), and we don't yet.
+    /// It has ended, and whoever waits hears that.
     pub(crate) fn has_ended<H: Level>(&self, at: &mut At<'_, H>) {
-        self.signal().with(at, |signal, _| {
-            signal.code.get_or_insert(NtStatus::STATUS_UNSUCCESSFUL);
-            signal.is = Is::Set
-        })
+        self.signal().with(at, |signal, _| signal.is = Is::Set)
     }
-    /// What it has ended with, or `None` while it runs.
-    pub(crate) fn code<H: Level>(&self, at: &mut At<'_, H>) -> Option<NtStatus> {
-        self.signal().with(at, |signal, _| {
-            signal
-                .code
-                .filter(|_| signal.is == Is::Set || wrong!(ACodeComesBeforeTheEnd))
+    pub(crate) fn code<H: Level>(&self, at: &mut At<'_, H>) -> Code {
+        self.signal().with(at, |signal, _| match signal.code {
+            Some(its) if signal.is == Is::Set || wrong!(ACodeComesBeforeTheEnd) => Code::Its(its),
+            None if signal.is == Is::Set => Code::ItsProgram,
+            Some(_) | None => Code::Runs,
         })
     }
 }

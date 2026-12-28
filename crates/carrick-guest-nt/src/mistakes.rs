@@ -240,8 +240,14 @@ carrick_wire::mistakes! {
     TheOthersGoOn => ["carrick-nt a_thread_in_a_wait_ends_with_the_others" says "it's still there"];
     /// Two threads end the program at once. The second one has to go, and still says with which code.
     TheSecondOneEndsItToo => ["carrick-nt the_first_one_to_end_the_program_does_it" says "the second one's code"];
-    /// All other threads have gone, and the process stays closed for new ones. The file makes one all the same.
-    NobodyComesAfterThem => ["carrick-nt a_function_may_make_a_thread_at_the_end" says "LEAVE: "];
+    /// The program ends, and its file makes one more thread.
+    AThreadComesAtTheEnd => ["carrick-nt a_program_ends_as_on_windows" says "a new thread is there: true"];
+    /// A thread has been ended with its program, and whoever asks for its code hears of an error.
+    AnEndedThreadHasNoCode => ["carrick-nt a_program_ends_as_on_windows" says "code 1 3221225473"];
+    /// The program ends, its file ends it once more with another code, and that one counts.
+    TheLastCodeCounts => ["carrick-nt a_program_ends_as_on_windows" says "expected 5 (oracle), got 9 (carrick)"];
+    /// A thread that ends the program ends itself in the middle of that, and the program's own code is forgotten.
+    TheLastOneLeaves => ["carrick-nt whoever_ends_the_program_does_it" says "left: (Exited, 0)"];
     /// A thread that is stopped in the middle of a read ends with it.
     AStoppedReadIsOver => ["carrick-nt a_stopped_read_goes_on_where_it_was" says "a byte has gone to the wrong thread, or to none"];
 }
