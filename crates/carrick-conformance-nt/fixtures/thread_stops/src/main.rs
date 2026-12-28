@@ -26,8 +26,8 @@
 #![no_std]
 #![no_main]
 
-use core::arch::global_asm;
 use core::arch::x86_64::__cpuid;
+use core::arch::{asm, global_asm};
 use core::ffi::c_void;
 use core::fmt::{Display, Formatter, Write};
 use core::panic::PanicInfo;
@@ -410,6 +410,7 @@ unsafe fn counts() {
     SuspendThread(thread);
     lands_now(thread);
 
+    SPINS.store(0, SeqCst);
     let thread = begins(spins, CREATE_SUSPENDED);
     say!(
         "one that was created suspended: {} {} {}",
@@ -502,6 +503,15 @@ unsafe fn sets() {
     }
 }
 
+/// Where a thread is lies elsewhere in each run, so this says only which value it is.
+fn what_it_is(its: u64, before: u64, set: u64) -> &'static str {
+    match (its == before, its == set) {
+        (true, _) => "as before",
+        (false, true) => "as set",
+        (false, false) => "is something else",
+    }
+}
+
 /// Values that no thread can go on with, or that belong to the machine. Each is taken back before the
 /// thread goes on.
 unsafe fn odd_values() {
@@ -516,16 +526,17 @@ unsafe fn odd_values() {
     let asks = |what: &str, change: fn(&mut CONTEXT)| {
         let its = get(thread, CONTEXT_CONTROL_AMD64);
         change(its);
+        let set = (its.Rip, its.Rsp);
         let (yes, error) = after!(SetThreadContext(thread, its));
         say!("set {}: {} error {}", what, yes, error);
         let its = get(thread, CONTEXT_CONTROL_AMD64);
         say!(
-            "  now cs {:#x} ss {:#x} eflags {:#x} rip as before: {} rsp as before: {}",
+            "  now cs {:#x} ss {:#x} eflags {:#x} rip {} rsp {}",
             its.SegCs,
             its.SegSs,
             its.EFlags,
-            its.Rip == good.Rip,
-            its.Rsp == good.Rsp
+            what_it_is(its.Rip, good.Rip, set.0),
+            what_it_is(its.Rsp, good.Rsp, set.1)
         );
         SetThreadContext(thread, good);
     };
@@ -772,11 +783,22 @@ unsafe fn is_told(word: &str) -> bool {
     }
     *at == 0
 }
+/// The CPU has them, and the system saves them for each thread.
 fn has_long_vectors() -> bool {
-    // The system saves them, and the CPU has them.
-    const BOTH: u32 = 1 << 27 | 1 << 28;
+    const XGETBV: u32 = 1 << 27;
+    const AVX: u32 = 1 << 28;
+    /// Of XCR0: the lower halves, and the upper ones.
+    const BOTH: u32 = 1 << 1 | 1 << 2;
     let its = __cpuid(1);
-    its.ecx & BOTH == BOTH
+    if its.ecx & (XGETBV | AVX) != XGETBV | AVX {
+        return false;
+    }
+    let saves: u32;
+    // SAFETY: the CPU says that programs may ask this.
+    unsafe {
+        asm!("xgetbv", in("ecx") 0, out("eax") saves, out("edx") _, options(nomem, nostack));
+    }
+    saves & BOTH == BOTH
 }
 
 #[no_mangle]
