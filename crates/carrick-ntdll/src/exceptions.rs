@@ -103,6 +103,10 @@ fn module(its: LoadedImage) -> Option<Module<'static>> {
     let base = its.base.as_u64();
     // SAFETY: `layout.rs` has mapped all of it, and says so only of images that stay. The program may write to some of its pages, but the
     // unwind data that is read here lies in pages that nobody writes to.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "an image is an address and a length"
+    )]
     let image = unsafe { slice::from_raw_parts(base as *const u8, its.len as usize) };
     let functions = Functions {
         at: its.functions,
@@ -117,7 +121,13 @@ fn module(its: LoadedImage) -> Option<Module<'static>> {
 /// If nobody can read there, that is another exception, and it's this function that has it.
 unsafe fn word(StackVa(at): StackVa) -> u64 {
     // SAFETY: the caller says so.
-    unsafe { (at as *const u64).read_unaligned() }
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a program's stack pointer may be odd"
+    )]
+    unsafe {
+        (at as *const u64).read_unaligned()
+    }
 }
 
 /// An exception that the program hears of.
@@ -292,6 +302,10 @@ fn new_record(code: NtStatus, flags: u32, address: u64) -> ExceptionRecord {
 unsafe fn call(CodeVa(handler): CodeVa, with: &Pointers) -> i32 {
     // SAFETY: the caller says so.
     unsafe {
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "a program says where its function is as a number"
+        )]
         let handler: unsafe extern "system" fn(*const Pointers) -> i32 =
             core::mem::transmute(handler);
         handler(with)
@@ -388,6 +402,10 @@ unsafe extern "system" fn failed(told: *mut Told) -> ! {
     let its = unsafe { &mut *told };
     be_exact(&mut its.record, &its.context, &mut |at| {
         // SAFETY: the CPU has read this byte itself.
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "it's the program's code, and it may change it"
+        )]
         Some(unsafe { (at as *const u8).read_volatile() })
     });
     // SAFETY: all three stay there until the program goes on.
@@ -465,7 +483,11 @@ macro_rules! with_all_registers {
 const FRAME: usize = 0x20 + size_of::<Told>() + 16;
 const REGISTERS: usize = 0x20 + offset_of!(Told, context);
 // The stack pointer is odd by 8 as a function begins, and `fxsave64` wants a multiple of 16.
-const _: () = assert!(FRAME % 16 == 8 && REGISTERS % 16 == 0);
+#[expect(
+    clippy::disallowed_macros,
+    reason = "it stops the build, and never a program"
+)]
+const _: () = assert!(FRAME % 16 == 8 && REGISTERS.is_multiple_of(16));
 
 /// `RaiseException`: a code, flags, a count of arguments, and where they are.
 #[no_mangle]
