@@ -17,6 +17,7 @@ carrick-kernel.workspace = true
 carrick-mem.workspace = true
 carrick-nt-abi.workspace = true
 carrick-nt-payload.workspace = true
+carrick-nt-user.workspace = true
 carrick-sync.workspace = true
 carrick-wire.workspace = true
 

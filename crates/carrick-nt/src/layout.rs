@@ -1,13 +1,16 @@
 //! Lays a program out in memory: its own file, our libraries, a stack, and the three blocks that they look for.
-use crate::launch::{Laid, Parts, Shared, list};
+use crate::{
+    Folder,
+    launch::{Laid, Parts, Shared, list},
+};
 use carrick::LaunchSpec;
 use carrick_arch::{PAGE, Pages, Rights, UserVa, VaRange};
 use carrick_nt_abi::{GuestVa, LoadedImage, NtHandle, Rva, ThreadData, ThreadSlots};
 use carrick_nt_payload::{Lie, Part, Region, Start};
-use carrick_nt_user::room;
+use carrick_nt_user::{REGION as HEAP_LEN, room};
 use carrick_pe_loader::{
-    ExportError, ExportProvider, ExportTarget, ImportError, ImportSymbolRef, MappingError,
-    MappingPlan, PageProtection, PeError, PeExportProvider, PeHeaders, PeLoader,
+    ExportError, ExportProvider, ExportTarget, ImportError, ImportSymbolRef, MappedRegion,
+    MappingError, MappingPlan, PageProtection, PeError, PeExportProvider, PeHeaders, PeLoader,
     ProcessMemoryConfig, ProcessMemoryImage, VirtualAddress, VirtualRange, parse_export_directory,
 };
 use carrick_wire::wrong;
@@ -26,6 +29,9 @@ const HEARS: &str = "carrick_exception";
 
 /// Each is a multiple of 64 KiB, as every place on Windows is (`VirtualAlloc`, "allocation granularity"), and has 256 MiB for itself. A
 /// program lies where its file says, far below these. Nothing here is random: that would only make a failure harder to repeat.
+///
+/// The heap's region has 64 GiB below all of them.
+const HEAP_AT: u64 = 0x7fe0_0000_0000;
 const PARAMETERS_AT: u64 = 0x7ffc_0000_0000;
 const PROCESS_AT: u64 = 0x7ffc_1000_0000;
 const THREAD_AT: u64 = 0x7ffc_2000_0000;
@@ -62,10 +68,18 @@ pub struct Program {
 impl Program {
     /// Bare: somebody's program, all of its file, and nobody has looked at it yet.
     pub fn new(file: &[u8]) -> Result<Program, BadProgram> {
+        Program::with_files(file, &Folder::default())
+    }
+    /// The same for a program that finds these files on its drive `C:`. It can read them, and nobody can change them.
+    ///
+    /// They are in the same file as the program. So a program with other files counts as another program for the room that a machine has.
+    ///
+    /// Bare: as for [`new`](Program::new).
+    pub fn with_files(file: &[u8], files: &Folder) -> Result<Program, BadProgram> {
         let (layout, bytes) = laid_out(file)?;
         // Whether there's a place for all of it doesn't depend on what it's told.
         layout.list(&Parameters::default())?;
-        let file = Shared::of(&bytes)?;
+        let file = Shared::of(&bytes, files)?;
         Ok(Program { layout, file })
     }
     /// One more launch. What the program is told goes with it, and not into the file. Nobody hears what the program says, unless you say so.
@@ -137,6 +151,13 @@ pub enum BadProgram {
     DelayImports,
     /// The program is copied to a file without a name, where `TMPDIR` says, and that went wrong.
     NoRoom(io::ErrorKind),
+    /// The program and its files have more than 16 GiB together.
+    TooLarge,
+}
+impl From<io::Error> for BadProgram {
+    fn from(why: io::Error) -> Self {
+        BadProgram::NoRoom(why.kind())
+    }
 }
 impl From<PeError> for BadProgram {
     fn from(why: PeError) -> Self {
@@ -182,6 +203,10 @@ impl fmt::Display for BadProgram {
                 f.write_str("it has delay-loaded imports, which are not supported")
             }
             BadProgram::NoRoom(why) => write!(f, "there is no file for its bytes: {why}"),
+            BadProgram::TooLarge => {
+                let most = carrick_wire::image::MOST >> 30;
+                write!(f, "a program and its files may have {most} GiB together")
+            }
         }
     }
 }
@@ -265,6 +290,15 @@ fn laid_out(file: &[u8]) -> Result<(Layout, Vec<u8>), BadProgram> {
     };
     lies(STACK_AT, GUARD, None);
     lies(LOWEST, with_data, Some(WRITE));
+    let heap = usize::try_from(HEAP_LEN).map_err(|_| BadProgram::Place)?;
+    // No thread has to make it, so no two can do that at the same time. A page of it needs memory only when it's touched.
+    all.push(Piece {
+        at: HEAP_AT,
+        pages: pages_for(heap),
+        rights: Some(WRITE),
+        begins: Some(Region::Own),
+        bytes: Vec::new(),
+    });
 
     let mut sp = stack_end.saturating_sub(AS_AFTER_A_CALL);
     if wrong!(TheStackIsStraight) {
@@ -330,6 +364,7 @@ impl Layout {
             images: self.images,
             stack: self.stack,
             thread_data: self.thread_data,
+            heap: VirtualAddress::new(HEAP_AT),
         });
         // The slots for thread-local data begin with zeros.
         let thread_len = ThreadSlots::BLOCK_LEN;
@@ -417,8 +452,12 @@ fn number_data(plan: &MappingPlan<'_>, whole: &mut [u8]) -> Result<(), BadProgra
     let place = at.and_then(|at| whole.get_mut(at..at.checked_add(size_of::<u32>())?));
     let place = place.ok_or(BadProgram::ThreadLocal)?;
     let number = VirtualRange::from_start_size(its.index_va, size_of::<u32>() as u64);
-    // The heads are none of its sections. In a gap nobody could read it.
-    let is_there = number.is_ok_and(|its| plan.is_all_in(its, |part| part.name != "headers"));
+    // The heads are none of its sections. They lie where the file begins, and a section can have any name. In a gap nobody could read it.
+    let is_a_section = |part: &MappedRegion| match wrong!(ANameSaysWhatAPartIs) {
+        true => part.name != "headers",
+        false => part.virtual_range.start != plan.image_base,
+    };
+    let is_there = number.is_ok_and(|its| plan.is_all_in(its, is_a_section));
     if !is_there && !wrong!(TheHeadsHaveRoom) {
         return Err(BadProgram::ThreadLocal);
     }

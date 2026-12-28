@@ -107,11 +107,9 @@ static _tls_used: Directory = Directory {
 /// Not 0 if the function leaves when the program ends.
 static LEAVES: AtomicU32 = AtomicU32::new(0);
 unsafe extern "system" fn hears(_: *mut c_void, reason: u32, _: *mut c_void) {
-    if LEAVES.load(SeqCst) == 0 {
-        return;
-    }
-    say!("  the function hears {}", reason);
+    // Whether it hears of the thread's end after that isn't the same in each run, so nobody asks.
     if reason == 0 && LEAVES.swap(2, SeqCst) == 1 {
+        say!("  the function hears that the program ends");
         ExitThread(7)
     }
 }

@@ -86,6 +86,8 @@ pub struct ProcessMemoryConfig<'a> {
     pub stack: (VirtualAddress, VirtualAddress),
     /// It lies above each stack.
     pub thread_data: ThreadData,
+    /// Where the region for the process's heap is.
+    pub heap: VirtualAddress,
 }
 
 impl<'a> Default for ProcessMemoryConfig<'a> {
@@ -103,6 +105,7 @@ impl<'a> Default for ProcessMemoryConfig<'a> {
             images: [LoadedImage::default(); OurParameters::IMAGES],
             stack: (VirtualAddress::new(0), VirtualAddress::new(0)),
             thread_data: ThreadData::default(),
+            heap: VirtualAddress::new(0),
         }
     }
 }
@@ -197,6 +200,7 @@ impl ProcessMemoryImage {
                     .as_u64()
                     .saturating_sub(config.stack.0.as_u64()),
                 thread_data: config.thread_data,
+                heap: GuestVa::new(config.heap.as_u64()),
             },
         };
 

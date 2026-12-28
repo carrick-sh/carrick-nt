@@ -1,0 +1,95 @@
+//! What a program wants as it opens a file (`CreateFileW`). Files can only be read here, so whoever wants anything else hears that.
+use carrick_nt_abi::{Opens, Win32Error};
+use carrick_wire::wrong;
+
+/// `GENERIC_READ`, `GENERIC_ALL`, `MAXIMUM_ALLOWED` and `FILE_READ_DATA`.
+const READS: u32 = 0x8000_0000 | 0x1000_0000 | 0x0200_0000 | 1;
+/// `GENERIC_WRITE`, `GENERIC_ALL`, `WRITE_OWNER`, `WRITE_DAC`, `DELETE`, and all of `FILE_WRITE_DATA`, `FILE_APPEND_DATA`, `FILE_WRITE_EA`,
+/// `FILE_DELETE_CHILD` and `FILE_WRITE_ATTRIBUTES`.
+const WRITES: u32 = 0x4000_0000 | 0x1000_0000 | 0x000d_0000 | 0x0156;
+
+/// `FILE_FLAG_OVERLAPPED`.
+const OVERLAPPED: u32 = 0x4000_0000;
+/// `FILE_FLAG_BACKUP_SEMANTICS`.
+const FOLDERS_TOO: u32 = 0x0200_0000;
+/// `FILE_FLAG_DELETE_ON_CLOSE`.
+const GOES_AT_THE_END: u32 = 0x0400_0000;
+/// `FILE_FLAG_POSIX_SEMANTICS`, `FILE_FLAG_SESSION_AWARE` and `FILE_FLAG_OPEN_NO_RECALL`. All other flags only say how the program will read.
+const UNKNOWN: u32 = 0x0100_0000 | 0x0080_0000 | 0x0010_0000;
+
+/// What to do if the file is there, and if it isn't.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum How {
+    /// `CREATE_NEW`
+    New,
+    /// `CREATE_ALWAYS`
+    Emptied,
+    /// `OPEN_EXISTING`
+    There,
+    /// `OPEN_ALWAYS`
+    ThereOrNew,
+    /// `TRUNCATE_EXISTING`
+    ThereAndEmptied,
+}
+/// All that a program has said as it opened a file, but for its name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Opening {
+    how: How,
+    changes_it: bool,
+    /// What our kernel has to know.
+    pub opens: Opens,
+}
+impl Opening {
+    /// Bare: three arguments of `CreateFileW`: the access, how to open, and the flags.
+    pub fn of(access: u32, how: u32, flags: u32) -> Result<Opening, Win32Error> {
+        let writes = access & WRITES != 0;
+        let how = match how {
+            1 => How::New,
+            2 => How::Emptied,
+            3 => How::There,
+            4 => How::ThereOrNew,
+            5 if writes => How::ThereAndEmptied,
+            _ => return Err(Win32Error::INVALID_PARAMETER),
+        };
+        if flags & UNKNOWN != 0 {
+            // Nobody has written it.
+            return Err(Win32Error::INVALID_FUNCTION);
+        }
+        let mut opens = Opens::TO_ASK;
+        for (is_so, more) in [
+            (access & READS != 0, Opens::TO_READ),
+            (flags & FOLDERS_TOO != 0, Opens::FOLDERS_TOO),
+            (flags & OVERLAPPED != 0, Opens::WITHOUT_A_PLACE),
+        ] {
+            if is_so {
+                opens = opens.with(more)
+            }
+        }
+        Ok(Opening {
+            how,
+            changes_it: writes || flags & GOES_AT_THE_END != 0,
+            opens,
+        })
+    }
+    /// The file is there. What a program finds as the last error if it gets a handle, or why it gets none.
+    pub fn is_there(self) -> Result<Win32Error, Win32Error> {
+        let may = !self.changes_it || wrong!(AWriterMayOpen);
+        match self.how {
+            How::New => Err(Win32Error::FILE_EXISTS),
+            How::There if may => Ok(Win32Error::NONE),
+            How::ThereOrNew if may => Ok(Win32Error::ALREADY_EXISTS),
+            How::There | How::ThereOrNew | How::Emptied | How::ThereAndEmptied => {
+                Err(Win32Error::ACCESS_DENIED)
+            }
+        }
+    }
+    /// It can't be opened for this reason. If only its name isn't there, the program may want a new one, and that can't be.
+    pub fn is_missing(self, why: Win32Error) -> Win32Error {
+        match self.how {
+            How::New | How::Emptied | How::ThereOrNew if why == Win32Error::FILE_NOT_FOUND => {
+                Win32Error::ACCESS_DENIED
+            }
+            How::New | How::Emptied | How::There | How::ThereOrNew | How::ThereAndEmptied => why,
+        }
+    }
+}

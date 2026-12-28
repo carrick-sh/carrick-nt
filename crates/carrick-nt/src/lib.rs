@@ -32,11 +32,13 @@
 #![deny(clippy::todo)]
 #![deny(missing_docs)]
 
+mod folder;
 mod launch;
 mod layout;
 #[cfg(carrick_planted)]
 pub mod mistakes;
 
 pub use carrick_guest_nt::NT;
-pub use launch::{Laid, launch_of};
+pub use folder::{BadPath, Folder};
+pub use launch::{Laid, launch_of, launch_with};
 pub use layout::{BadProgram, Parameters, Program};

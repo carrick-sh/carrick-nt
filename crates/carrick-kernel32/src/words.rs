@@ -1,7 +1,7 @@
-//! The words for an error, and the folder in which a program is.
-use crate::{gives, libraries::tells, text, SetLastError};
+//! The words for an error.
+use crate::{gives, SetLastError};
 use carrick_nt_abi::{GuestVa, Win32Error};
-use carrick_nt_user::{fits, goes_to, Message, FOLDER};
+use carrick_nt_user::{fits, Message};
 
 /// The words are our own. With too little room a program gets the beginning of them, and the error says so.
 ///
@@ -42,33 +42,4 @@ pub unsafe extern "system" fn FormatMessageW(
         SetLastError(Win32Error::INSUFFICIENT_BUFFER);
         0
     })
-}
-
-/// Citations:
-/// - Microsoft Learn: GetCurrentDirectory function
-///
-/// # Safety
-/// There has to be room for so many letters.
-#[no_mangle]
-pub unsafe extern "system" fn GetCurrentDirectoryW(room: u32, to: *mut u16) -> u32 {
-    tells(
-        FOLDER.as_bytes().iter().map(|its| u16::from(*its)),
-        to,
-        room,
-    )
-}
-/// Citations:
-/// - Microsoft Learn: SetCurrentDirectory function
-///
-/// # Safety
-/// The path has to end with a zero.
-#[no_mangle]
-pub unsafe extern "system" fn SetCurrentDirectoryW(path: *const u16) -> i32 {
-    match goes_to(text(path)) {
-        Ok(()) => 1,
-        Err(why) => {
-            SetLastError(why);
-            0
-        }
-    }
 }

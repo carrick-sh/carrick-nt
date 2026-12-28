@@ -5,14 +5,14 @@ use carrick::{How, Machine};
 use carrick_conformance_nt::{
     comparator::{ExecutionObservation, ReceiptComparator},
     programs::{
-        COMPLETION_PORT, ECHO_CMDLINE_ENV, EXCEPTIONS, FAULTS, HANDLER_EDGES, HANDLER_RULES,
-        HELLO_CONSOLE, Kept, LIBRARY_NAMES, MEMORY_PAGES, MORE_ANSWERS, RETURNS, SMALL_ANSWERS,
-        START_STATE, THREAD_RULES, THREAD_STOPS, TIMER_RULES, UNWINDING, WIDE_EXIT, WRITE_EDGES,
-        root,
+        COMPLETION_PORT, ECHO_CMDLINE_ENV, EXCEPTIONS, FAULTS, FILE_OPENS, HANDLER_EDGES,
+        HANDLER_ENDS, HANDLER_RULES, HEAP_RULES, HELLO_CONSOLE, Kept, LIBRARY_NAMES, MEMORY_PAGES,
+        MORE_ANSWERS, RETURNS, SMALL_ANSWERS, START_STATE, THREAD_RULES, THREAD_STOPS, TIMER_RULES,
+        TLS_RULES, UNWINDING, WHAT_FOLLOWS, WIDE_EXIT, WRITE_EDGES, root,
     },
     receipt::OracleReceipt,
 };
-use carrick_nt::{Parameters, Program};
+use carrick_nt::{Folder, Parameters, Program};
 use common::*;
 
 fn recorded(name: &str) -> OracleReceipt {
@@ -20,7 +20,7 @@ fn recorded(name: &str) -> OracleReceipt {
     OracleReceipt::from_file(file.with_extension("json")).expect("what Windows did")
 }
 /// Lines that `docs/windows.md` names: what our kernel says, and what Windows recorded.
-const DIFFERENT_ON_PURPOSE: [[&str; 2]; 13] = [
+const DIFFERENT_ON_PURPOSE: [[&str; 2]; 20] = [
     // Windows' own libraries have left something there, before the thread's first step.
     [
         "  it begins with the last error 0x0\r\n",
@@ -81,7 +81,36 @@ const DIFFERENT_ON_PURPOSE: [[&str; 2]; 13] = [
         "bcryptprimitives.dll by its whole path: is there: true error 777\r\n",
         "bcryptprimitives.dll by its whole path: is there: false error 126\r\n",
     ],
+    // Nobody can make, change or delete a file. So each has the mark of one that is only for reading, and no other.
+    [
+        "make a file: there false, error 80\r\nread what is open for writing: 0 error 6 ",
+        "make a file: there true, error 0\r\nread what is open for writing: 0 error 5 ",
+    ],
+    [
+        "  its attributes: 0x1 error 777, and with more 1 error 777 attributes 0x1 length 12\r\n",
+        "  its attributes: 0x20 error 777, and with more 1 error 777 attributes 0x20 length 12\r\n",
+    ],
+    [
+        "  all of it: 1 error 777 attributes 0x1 length 12 ",
+        "  all of it: 1 error 777 attributes 0x20 length 12 ",
+    ],
+    [
+        "  basic: 1 attributes 0x1, ",
+        "  basic: 1 attributes 0x20, ",
+    ],
+    [
+        "  tag: 1 attributes 0x1 tag 0x0\r\n",
+        "  tag: 1 attributes 0x20 tag 0x0\r\n",
+    ],
+    ["the folder goes: 0\r\n", "the folder goes: 1\r\n"],
+    // There is no empty device yet, and the drive is a folder like others.
+    [
+        "open nul: there false, error 2\r\nthe drive: 0x10 error 777, and with more 1 error 777 attributes 0x10 length 0\r\n",
+        "open nul: there true, error 0\r\nthe drive: 0x16 error 777, and with more 1 error 777 attributes 0x16 length 4096\r\n",
+    ],
 ];
+/// Our code, and the recorded one, which `docs/windows.md` names. Windows says 0 in three other recordings, as we always do.
+const ENDS_DIFFERENTLY: (&str, [i32; 2]) = ("tls_rules-returns", [0, 5]);
 /// Only this very line changes. If ours says something else one day, the comparison fails.
 fn in_the_words_of_windows(output: Vec<u8>, ours: &str, theirs: &str) -> Vec<u8> {
     match String::from_utf8(output) {
@@ -175,10 +204,25 @@ fn as_recorded_in(
     how: How,
     variables: &'static [(&str, &str)],
 ) {
+    as_recorded_among(what, name, how, variables, Folder::default())
+}
+/// And with these files.
+fn as_recorded_among(
+    what: &'static Kept,
+    name: &'static str,
+    how: How,
+    variables: &'static [(&str, &str)],
+    files: Folder,
+) {
     alone(move || {
-        let receipt = recorded(name);
+        let mut receipt = recorded(name);
+        let (other, [ours, theirs]) = ENDS_DIFFERENTLY;
+        if name == other {
+            assert_eq!(receipt.execution.exit_code, theirs);
+            receipt.execution.exit_code = ours;
+        }
         let machine = machine(1);
-        let program = Program::new(&what.read()).expect("it can start");
+        let program = Program::with_files(&what.read(), &files).expect("it can start");
         let told = Parameters {
             path: format!(r"C:\app\{}", what.file),
             command_line: receipt.execution.command.join(" "),
@@ -356,4 +400,50 @@ fn nobody_stops_a_program_that_fails_fast() {
 #[test]
 fn libraries_have_the_names_of_windows() {
     as_recorded(&LIBRARY_NAMES, How::Exited)
+}
+/// How long a block is, where it lies, how it changes, and the last error after each call.
+#[test]
+fn a_heap_has_the_rules_of_windows() {
+    as_recorded(&HEAP_RULES, How::Exited)
+}
+/// What a thread's own data begins with, and what the program's functions hear of each thread and of the program's end.
+#[test]
+fn a_threads_own_data_has_the_rules_of_windows() {
+    for word in ["tls_rules", "tls_rules-returns", "tls_rules-terminate"] {
+        as_recorded_with(&TLS_RULES, word, How::Exited)
+    }
+}
+/// An exception that nobody takes: what each frame hears, also if a filter or a frame changes the record, and the end.
+#[test]
+fn an_exception_that_nobody_takes_goes_the_way_of_windows() {
+    for word in [
+        "handler_ends-no-filter",
+        "handler_ends-filter-asks",
+        "handler_ends-filter-takes",
+        "handler_ends-filter-changes-code",
+        "handler_ends-filter-changes-registers",
+        "handler_ends-frame-changes-code",
+        "handler_ends-nowhere",
+    ] {
+        as_recorded_with(&HANDLER_ENDS, word, How::Faulted)
+    }
+}
+/// A block that is given back twice ends the program there too.
+#[test]
+fn a_broken_heap_ends_a_program_as_on_windows() {
+    as_recorded_with(&WHAT_FOLLOWS, "what_follows-twice", How::Faulted)
+}
+/// What each name is, what a program hears of a file, and where each read begins.
+///
+/// The program makes its file itself on Windows. Here it's there already.
+#[test]
+fn a_file_opens_as_on_windows() {
+    let mut files = Folder::default();
+    let folder = "temp/carrick_file_opens";
+    files
+        .file(&format!("{folder}/hello.txt"), b"twelve bytes".as_slice())
+        .expect("a name");
+    files.folder(&format!("{folder}/folder")).expect("a name");
+    let variables = &[("TMP", r"C:\temp")];
+    as_recorded_among(&FILE_OPENS, "file_opens", How::Exited, variables, files)
 }

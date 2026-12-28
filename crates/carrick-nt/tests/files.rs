@@ -1,0 +1,486 @@
+//! A program and the files that somebody has given it. What Windows says to the same questions, `windows.rs` compares.
+#![cfg(all(target_os = "linux", target_arch = "x86_64"))]
+mod common;
+#[macro_use]
+mod ours;
+use carrick::{End, How};
+use carrick_arch::PAGE;
+use carrick_nt::{Folder, Parameters, Program};
+use carrick_nt_abi::{NtServiceId, NtStatus, Opens};
+use carrick_wire::bytes_of;
+use common::*;
+use ours::*;
+
+const OK: NtStatus = NtStatus::STATUS_SUCCESS;
+/// The first handle that a program gets by itself.
+const FIRST: u64 = 16;
+const TO: u64 = DATA + 0x1_0000;
+
+fn open(path: u64, units: usize, how: Opens) -> Asks {
+    let words = [path, units as u64, how.as_u32().into()];
+    asks(NtServiceId::OpensFile, words)
+}
+fn read(handle: u64, to: u64, len: u64, from: u64) -> Asks {
+    Asks {
+        number: NtServiceId::NtReadFile.as_u32().into(),
+        first: [handle, 0, 0, 0],
+        more: [TO - 64, to, len, from, 0],
+    }
+}
+/// A program that asks for each of these paths, one after the other.
+fn opens(files: &Folder, all: &[(&str, Opens)]) -> Vec<NtStatus> {
+    let mut words = vec![];
+    let mut calls = vec![];
+    for (path, how) in all {
+        let mut units: Vec<u16> = path.encode_utf16().collect();
+        let at = BLOCKS + 8 * words.len() as u64;
+        calls.push(open(at, units.len(), *how));
+        units.resize(units.len().next_multiple_of(4).max(4), 0);
+        let bytes: Vec<u8> = units.iter().flat_map(bytes_of).copied().collect();
+        words.extend(bytes.chunks(8).map(word));
+    }
+    let machine = machine(1);
+    let found = found(
+        &calls,
+        run(&machine, calls_with_files(&calls, &words, files)),
+    );
+    nothing_is_left(machine);
+    let status = |answer: &u64| NtStatus::from_raw(u32::try_from(*answer).expect("a status"));
+    found.answers.iter().map(status).collect()
+}
+#[test]
+fn a_path_goes_down_by_its_names() {
+    alone(|| {
+        let mut files = Folder::default();
+        for path in ["a/b/Hello.txt", "a/hello.txt", "\u{e4}/\u{3c3}", "program"] {
+            files.file(path, b"1".as_slice()).expect("a name");
+        }
+        let long = "n".repeat(255);
+        files.file(&long, b"1".as_slice()).expect("a name");
+        let [ask, folders] = [Opens::TO_ASK, Opens::FOLDERS_TOO];
+        let none = NtStatus::STATUS_OBJECT_NAME_NOT_FOUND;
+        let no_way = NtStatus::STATUS_OBJECT_PATH_NOT_FOUND;
+        let no_name = NtStatus::STATUS_OBJECT_NAME_INVALID;
+        let no_file = NtStatus::STATUS_FILE_IS_A_DIRECTORY;
+        let no_folder = NtStatus::STATUS_NOT_A_DIRECTORY;
+        let too_long = format!("{long}n");
+        let all = [
+            (r"a\b\hello.TXT", ask, OK, "another size of its letters"),
+            (r"A\B\hello.txt", ask, OK, "the folders' too"),
+            ("\u{c4}\\\u{3a3}", ask, OK, "letters that aren't ASCII"),
+            (&long, ask, OK, "the longest name"),
+            (&too_long, ask, none, "a longer one"),
+            ("a", folders, OK, "a folder"),
+            ("a\\", folders, OK, "a folder, with a backslash"),
+            ("", folders, OK, "the drive"),
+            ("a", ask, no_file, "a folder, and nobody wants one"),
+            ("nobody", ask, none, "it isn't there"),
+            (r"nobody\b", ask, no_way, "a folder on the way isn't there"),
+            (r"a\hello.txt\b", ask, no_way, "a file on the way"),
+            (r"a\hello.txt\", folders, no_folder, "a file as a folder"),
+            (r"a\\b", folders, no_name, "a name without letters"),
+            (r"..\program", ask, no_way, "out of the drive"),
+            (r"a\..\a", folders, no_way, "points are for kernel32"),
+            (r"program", ask, OK, "a file with the name of ours"),
+        ];
+        for some in all.chunks(9) {
+            let paths: Vec<_> = some.iter().map(|(path, how, ..)| (*path, *how)).collect();
+            for (is, (path, _, expected, or)) in opens(&files, &paths).iter().zip(some) {
+                assert_eq!(is, expected, "{or}: {path:?}");
+            }
+        }
+    })
+}
+
+/// Nothing is at the path's address. So whoever begins to read it says so, and a path that is too long is refused before that.
+#[test]
+fn a_path_has_a_longest_length() {
+    alone(|| {
+        const NOWHERE: u64 = 0x5000_0000;
+        let all = [32_767, 32_768, 1_000_000, u32::MAX as usize]
+            .map(|units| open(NOWHERE, units, Opens::TO_ASK));
+        let machine = machine(1);
+        let files = Folder::default();
+        let found = found(&all, run(&machine, calls_with_files(&all, &[], &files)));
+        let too_long = (
+            NtStatus::STATUS_OBJECT_NAME_INVALID,
+            "a path without an end",
+        );
+        let nowhere = (NtStatus::STATUS_ACCESS_VIOLATION, "the longest path");
+        expect(&found, &[nowhere, too_long, too_long, too_long]);
+        nothing_is_left(machine);
+    })
+}
+
+/// A read from a wrong place, or to one, takes nothing.
+#[test]
+fn a_wrong_read_moves_nothing() {
+    alone(|| {
+        const NOWHERE: u64 = 0x5000_0000;
+        let mut files = Folder::default();
+        files.file("n", b"abcdefgh".as_slice()).expect("a name");
+        let both = Opens::TO_READ;
+        // Words that the program has at `BLOCKS`: the name, and two places in the file.
+        let words = [u64::from(b'n'), 6, u64::MAX, 100];
+        let place = |nth: u64| BLOCKS + 8 * nth;
+        let end = DATA + (DATA_PAGES * PAGE) as u64;
+        let answer = |nth: u64| BLOCKS + 256 + 8 * nth;
+        let all = [
+            open(place(0), 1, both),
+            read(FIRST, NOWHERE, 4, 0),
+            read(FIRST, end - 2, 4, 0),
+            read(FIRST, answer(0), 2, NOWHERE),
+            read(FIRST, answer(0), 2, place(2)),
+            read(FIRST, answer(0), 2, 0),
+            read(FIRST, answer(1), 8, place(1)),
+            read(FIRST, answer(2), 8, 0),
+            asks(
+                NtServiceId::MovesInFile,
+                [FIRST, (-9i64).cast_unsigned(), 1],
+            ),
+            asks(
+                NtServiceId::MovesInFile,
+                [FIRST, (-7i64).cast_unsigned(), 1],
+            ),
+            read(FIRST, answer(3), 8, place(3)),
+            read(FIRST, answer(4), 1, 0),
+            open(place(0), 1, Opens::TO_ASK),
+            read(FIRST + 4, answer(5), 1, 0),
+        ];
+        let machine = machine(1);
+        let found = found(&all, run(&machine, calls_with_files(&all, &words, &files)));
+        let nowhere = NtStatus::STATUS_ACCESS_VIOLATION;
+        let over = NtStatus::STATUS_END_OF_FILE;
+        let wrong = NtStatus::STATUS_INVALID_PARAMETER;
+        expect(
+            &found,
+            &[
+                (OK, "it opens"),
+                (nowhere, "to nowhere"),
+                (nowhere, "only the first half has a place"),
+                (nowhere, "its place in the file is nowhere"),
+                (wrong, "before the beginning"),
+                (OK, "the first two"),
+                (OK, "the last two"),
+                (over, "the end"),
+                (wrong, "a move before the beginning"),
+                (OK, "back"),
+                (over, "from far behind the end"),
+                (OK, "where it was"),
+                (OK, "only to ask"),
+                (NtStatus::STATUS_ACCESS_DENIED, "nobody may read it"),
+            ],
+        );
+        let at = |nth: u64| usize::try_from(answer(nth) - ROOM).expect("a place");
+        let come = |nth: u64| &found.room[at(nth)..at(nth) + 8];
+        assert_eq!(come(0), b"ab\0\0\0\0\0\0", "a wrong read has taken some");
+        assert_eq!(come(1), b"gh\0\0\0\0\0\0");
+        assert_eq!(
+            come(4),
+            b"b\0\0\0\0\0\0\0",
+            "a read from behind the end has moved it"
+        );
+        nothing_is_left(machine);
+    })
+}
+
+/// A read looks at all of its buffer before it takes any of the file, also at what no byte will come to. Two handles of one opening share the
+/// place, and each opening has its own (`what_follows.json`).
+#[test]
+fn what_follows_a_read_is_where_it_stopped() {
+    alone(|| {
+        let mut files = Folder::default();
+        files.file("n", b"abcdefgh".as_slice()).expect("a name");
+        let words = [u64::from(b'n')];
+        let end = DATA + (DATA_PAGES * PAGE) as u64;
+        // `MEM_COMMIT | MEM_RESERVE`, `PAGE_GUARD | PAGE_READWRITE` and `PAGE_READONLY`.
+        let [guard, only_read] = [0x5000_0000, 0x5100_0000];
+        let memory =
+            |at, protection| asks(NtServiceId::AllocatesMemory, [at, 64, 0x3000, protection]);
+        let answer = |nth: u64| BLOCKS + 256 + 8 * nth;
+        let copies = |handle| asks(NtServiceId::CopiesHandle, [handle]);
+        let closes = |handle| asks(NtServiceId::NtClose, [handle]);
+        let all = [
+            memory(guard, 0x104),
+            memory(only_read, 2),
+            open(BLOCKS, 1, Opens::TO_READ),
+            read(FIRST, only_read, 1, 0),
+            read(FIRST, guard, 1, 0),
+            read(FIRST, answer(0), 2, 0),
+            copies(FIRST),
+            open(BLOCKS, 1, Opens::TO_READ),
+            read(FIRST + 4, answer(1), 2, 0),
+            closes(FIRST),
+            read(FIRST + 4, answer(2), 2, 0),
+            read(FIRST + 8, answer(3), 2, 0),
+            // Two bytes are left, and two have a place.
+            read(FIRST + 4, end - 2, 8, 0),
+            read(FIRST + 4, answer(4), 8, 0),
+            read(FIRST + 4, end - 2, 8, 0),
+            read(FIRST + 4, answer(5), 8, 0),
+        ];
+        let machine = machine(1);
+        let found = found(&all, run(&machine, calls_with_files(&all, &words, &files)));
+        let nowhere = NtStatus::STATUS_ACCESS_VIOLATION;
+        expect(
+            &found,
+            &[
+                (OK, "a guard page"),
+                (OK, "a page that is only for reading"),
+                (OK, "it opens"),
+                (nowhere, "nobody may write there"),
+                (NtStatus::STATUS_GUARD_PAGE_VIOLATION, "an alarm"),
+                (OK, "the first two"),
+                (OK, "a second handle"),
+                (OK, "it opens again"),
+                (OK, "through the second handle"),
+                (OK, "the first one goes"),
+                (OK, "the second one stays"),
+                (OK, "the other opening"),
+                (nowhere, "only the two that are left have a place"),
+                (OK, "the last two"),
+                (nowhere, "at the end"),
+                (NtStatus::STATUS_END_OF_FILE, "the end"),
+            ],
+        );
+        let at = usize::try_from(answer(0) - ROOM).expect("a place");
+        let come: Vec<_> = found.room[at..].chunks(8).take(6).collect();
+        let right = [b"ab", b"cd", b"ef", b"ab", b"gh", b"\0\0"];
+        for (is, right) in come.iter().zip(right) {
+            assert_eq!(&is[..2], right, "another place in the file: {come:?}");
+        }
+        nothing_is_left(machine);
+    })
+}
+
+/// So many words are in the file, each with its own place in it.
+const WORDS: u64 = 4096;
+// Two threads read it through one handle, a word at a time, until it's at its end. Then all words
+// go to the output: the first thread's, and then the other's. `[rbx]` is the file's name.
+code!(
+    two_read_one_file,
+    "mov rbx, rcx",
+    "sub rsp, 0x68",
+    "mov r10, rbx",
+    "mov edx, 1",
+    "mov r8d, 1",
+    "mov eax, 41",
+    "syscall",
+    "mov r12, rdx",
+    "lea r10, [rip + 5f]",
+    "mov rdx, rbx",
+    "xor r8d, r8d",
+    "mov r9d, 0x10000",
+    "mov eax, 11",
+    "syscall",
+    "mov r14, rdx",
+    "lea r13, [rbx + 0x10000]",
+    "lea r15, [rbx + 0x200]",
+    "lea rbp, [rbx + 0x100]",
+    "lea rdi, [rbx + 0x104]",
+    "call 7f",
+    // The other one's end.
+    "mov r10, r14",
+    "mov edx, -1",
+    "mov eax, 14",
+    "syscall",
+    "lea r13, [rbx + 0x10000]",
+    "call 8f",
+    "lea r13, [rbx + 0x20000]",
+    "call 8f",
+    "mov r10, -1",
+    "mov edx, 77",
+    "mov eax, 1",
+    "syscall",
+    "ud2",
+    // The other thread. Its handle is the first one that comes.
+    "5: mov rbx, rcx",
+    "sub rsp, 0x68",
+    "mov r12d, 16",
+    "lea r13, [rbx + 0x20000]",
+    "lea r15, [rbx + 0x300]",
+    "lea rbp, [rbx + 0x104]",
+    "lea rdi, [rbx + 0x100]",
+    "call 7f",
+    "xor r10d, r10d",
+    "xor edx, edx",
+    "mov eax, 12",
+    "syscall",
+    "ud2",
+    // Reads word after word to `r13`, with the status at `r15`. After its first one it says so at `rbp`, and waits until the other one has said so at
+    // `rdi`. So each has a word, and both are in the middle of it.
+    "7: sub rsp, 8",
+    "3: call 6f",
+    "test eax, eax",
+    "jnz 4f",
+    "add r13, 8",
+    "mov dword ptr [rbp], 1",
+    "9: pause",
+    "cmp dword ptr [rdi], 0",
+    "je 9b",
+    "jmp 3b",
+    "4: add rsp, 8",
+    "ret",
+    // One read. It puts its own five arguments where the kernel looks for them.
+    "6: sub rsp, 0x58",
+    "mov [rsp + 0x28], r15",
+    "mov [rsp + 0x30], r13",
+    "mov qword ptr [rsp + 0x38], 8",
+    "mov qword ptr [rsp + 0x40], 0",
+    "mov qword ptr [rsp + 0x48], 0",
+    "mov r10, r12",
+    "xor edx, edx",
+    "xor r8d, r8d",
+    "xor r9d, r9d",
+    "mov eax, 39",
+    "syscall",
+    "add rsp, 0x58",
+    "ret",
+    // Writes the 64 KiB at `r13`.
+    "8: sub rsp, 0x58",
+    "lea rax, [rbx + 0x400]",
+    "mov [rsp + 0x28], rax",
+    "mov [rsp + 0x30], r13",
+    "mov qword ptr [rsp + 0x38], 0x10000",
+    "mov qword ptr [rsp + 0x40], 0",
+    "mov qword ptr [rsp + 0x48], 0",
+    "mov r10d, 8",
+    "xor edx, edx",
+    "xor r8d, r8d",
+    "xor r9d, r9d",
+    "mov eax, 2",
+    "syscall",
+    "add rsp, 0x58",
+    "ret",
+);
+/// Two threads that read through one handle have each byte once.
+#[test]
+fn two_threads_read_one_file() {
+    alone(|| {
+        let machine = machine(2);
+        let mut files = Folder::default();
+        let bytes: Vec<u8> = (1..=WORDS)
+            .flat_map(|word| bytes_of(&word).to_vec())
+            .collect();
+        files.file("n", bytes).expect("a name");
+        let hears = ends_with_its_code();
+        let name = bytes_of(&u64::from(b'n')).to_vec();
+        let what = program_with(
+            two_read_one_file(),
+            hears,
+            DATA,
+            THREAD,
+            &name,
+            DATA_PAGES,
+            &files,
+        );
+        let output = run(&machine, what);
+        assert_eq!(output.end, DONE);
+        let mut all: Vec<u64> = output.stdout.bytes.chunks(8).map(word).collect();
+        let (mine, others) = all.split_at(all.len() / 2);
+        assert!(mine[0] != 0 && others[0] != 0, "both have read some");
+        all.retain(|word| *word != 0);
+        all.sort_unstable();
+        let is_right = all.iter().copied().eq(1..=WORDS);
+        assert!(
+            is_right,
+            "some bytes came twice, or never: {} words",
+            all.len()
+        );
+        nothing_is_left(machine);
+    })
+}
+
+// Opens a file and closes it again, as often as `[rbx + 8]` says. `[rbx]` is its name. It ends with 77, or with 1 if something is wrong: it gets
+// the same handle each time, because the one before is free again.
+code!(
+    opens_and_closes,
+    "mov rbx, rcx",
+    "sub rsp, 0x68",
+    "mov r12, [rbx + 8]",
+    "2: mov r10, rbx",
+    "mov edx, 1",
+    "mov r8d, 1",
+    "mov eax, 41",
+    "syscall",
+    "test eax, eax",
+    "jnz 3f",
+    "cmp rdx, 16",
+    "jne 3f",
+    "mov r10, rdx",
+    "mov eax, 3",
+    "syscall",
+    "test eax, eax",
+    "jnz 3f",
+    "dec r12",
+    "jnz 2b",
+    "mov edx, 77",
+    "jmp 4f",
+    "3: mov edx, 1",
+    "4: mov r10, -1",
+    "mov eax, 1",
+    "syscall",
+    "ud2",
+);
+/// A closed file has gone, also while its program goes on.
+#[test]
+fn a_closed_file_leaves_nothing() {
+    alone(|| {
+        let mut files = Folder::default();
+        files.file("n", b"1".as_slice()).expect("a name");
+        let machine = machine(1);
+        let words = [u64::from(b'n'), 2_000];
+        let data: Vec<u8> = words.iter().flat_map(bytes_of).copied().collect();
+        let hears = ends_with_its_code();
+        let what = program_with(opens_and_closes(), hears, DATA, THREAD, &data, 1, &files);
+        assert_eq!(run(&machine, what).end, DONE);
+        nothing_is_left(machine);
+    })
+}
+
+// A search through a folder with `kernel32`: how many names there are, which it ends with. The first one that isn't in order ends it with 1.
+file!(
+    counts_names,
+    [50 "FindFirstFileW", 51 "FindNextFileW", 52 "FindClose", 53 "ExitProcess"],
+    "sub rsp, 0x2a8",
+    "lea rcx, [rip + 9f]",
+    "lea rdx, [rsp + 0x30]",
+    "call qword ptr [rip + 50f]",
+    "mov rbx, rax",
+    "xor r12d, r12d",
+    "cmp rax, -1",
+    "je 3f",
+    "2: inc r12d",
+    "mov rcx, rbx",
+    "lea rdx, [rsp + 0x30]",
+    "call qword ptr [rip + 51f]",
+    "test eax, eax",
+    "jnz 2b",
+    "mov rcx, rbx",
+    "call qword ptr [rip + 52f]",
+    "3: mov ecx, r12d",
+    "call qword ptr [rip + 53f]",
+    "ud2",
+    // `C:\many\N*`
+    "9: .word 'C', ':', 92, 'm', 'a', 'n', 'y', 92, 'N', '*', 0",
+);
+/// A list that is longer than any room for it comes in pieces, and each name once.
+#[test]
+fn a_long_folder_comes_in_pieces() {
+    alone(|| {
+        const MANY: u32 = 10_000;
+        let mut files = Folder::default();
+        for nth in 0..MANY {
+            let path = format!("many/n{nth:05}");
+            files.file(&path, b"".as_slice()).expect("a name");
+        }
+        files.file("many/other", b"".as_slice()).expect("a name");
+        let program = Program::with_files(counts_names(), &files).expect("a program");
+        let machine = machine(1);
+        let what = program.launch(&Parameters::default()).expect("a launch");
+        let is = run(&machine, what).end;
+        let how = How::Exited;
+        assert_eq!(is, End { how, code: MANY }, "how many names there are");
+        nothing_is_left(machine);
+    })
+}

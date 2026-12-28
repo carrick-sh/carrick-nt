@@ -88,8 +88,12 @@ carrick_wire::mistakes! {
     AFolderEndsAnywhere => ["carrick-nt-user a_path_names_a_file_in_a_folder" says "another folder"];
     /// A program that has set no flags for reports finds 0, as if it had.
     NoFlagsAreFlags => ["carrick-nt-user reports_begin_without_flags" says "nobody has set any"];
-    /// A program goes to a folder with a name that no folder can have, and only hears that it isn't there.
-    AnyNameIsAName => ["carrick-nt-user only_one_folder_is_there" says "no folder can be called"];
+    /// A program asks for a file with a name that none can have, and only hears that it isn't there.
+    AnyNameIsAName => ["carrick-nt-user a_path_has_a_place_or_an_error" says "no file can be called"];
+    /// `..` doesn't take back the name before it.
+    TwoPointsAreSkipped => ["carrick-nt-user a_whole_path_has_no_points" says "the whole path of"];
+    /// A program asks for `hello.txt.`, and it's another file than `hello.txt`.
+    APointAtTheEndStays => ["carrick-nt-user a_whole_path_has_no_points" says "the whole path of"];
     /// An error that a program has in an `HRESULT` has no words.
     AResultHasNoWords => ["carrick-nt-user an_error_has_words_of_ours" says "as an HRESULT"];
     /// A thread's own data has an odd length, and what lies behind it is written over its end.
@@ -102,4 +106,22 @@ carrick_wire::mistakes! {
     NobodyKeepsThem => ["carrick-nt-user a_register_counts_if_somebody_keeps_it" says "the kernel doesn't keep it"];
     /// Microsoft's page says that a feature is there on every x86-64 CPU, and a program hears no.
     OnlyOldFeaturesCount => ["carrick-nt-user each_feature_has_its_bit" says "9 is always there"];
+    /// The front of a list is the same block as before, and nobody sees that the list behind it is another one.
+    NobodyCountsTheChanges => ["carrick-nt-user heap::model::a_block_comes_back_while_another_looks" says "nobody has written over a head"];
+    /// Two threads give back the same block, and both put it into the list.
+    TwoGiveBackOneBlock => ["carrick-nt-user heap::model::two_give_back_one_block" says "one of them has to hear that it's wrong"];
+    /// An address that no block can have is taken for a long one, and our library reads and writes 16 bytes before it.
+    ALongBlockBeginsAnywhere => ["carrick-nt-user heap::tests::a_block_says_where_its_head_is" says "in the middle of a long one"];
+    /// Whoever takes a block from a list doesn't look whether somebody has it.
+    AListIsAlwaysRight => ["carrick-nt-user heap::tests::a_list_with_a_block_of_somebody" says "somebody has it already"];
+    /// A block begins in the region, and ends behind it.
+    ARegionHasNoEnd => ["carrick-nt-user heap::model::the_last_block_of_the_region" says "there is room for one"];
+    /// A program asks for `readme.txt`, and doesn't find `README.TXT`.
+    TheSizeOfALetterCounts => ["carrick-nt-user windows_says_which_names_are_the_same" says "are one name"];
+    /// Two letters have the same large one, and are taken for the same.
+    AnyLargeLetterWillDo => ["carrick-nt-user windows_says_which_names_are_the_same" says "are two names"];
+    /// A pattern that goes on behind the name's end fits it.
+    APatternMayGoOn => ["carrick-nt-user a_pattern_fits_or_not" says "doesn't fit"];
+    /// Whoever wants to write to a file gets a handle, and hears only later that it can't.
+    AWriterMayOpen => ["carrick-nt-user what_a_program_wants_of_a_file" says "nobody can write"];
 }

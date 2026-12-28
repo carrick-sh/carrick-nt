@@ -1,6 +1,6 @@
 //! What a program hears about an error, and about its folder.
 use carrick_nt_abi::Win32Error;
-use carrick_nt_user::{FOLDER, Message, goes_to};
+use carrick_nt_user::Message;
 
 /// `FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_ARGUMENT_ARRAY | FORMAT_MESSAGE_IGNORE_INSERTS`, as Go passes them.
 const LIKE_GO: u32 = 0x3200;
@@ -71,20 +71,5 @@ fn an_error_has_words_of_ours() {
             Err(error),
             "{how:#x} {code} {language:#x}"
         );
-    }
-}
-#[test]
-fn only_one_folder_is_there() {
-    let to = |path: &str| {
-        let path: Vec<_> = path.encode_utf16().collect();
-        goes_to(&path).map_err(Win32Error::as_u32)
-    };
-    assert_eq!(to(FOLDER), Ok(()));
-    assert_eq!(to(r"c:\"), Ok(()));
-    for bad in ["", r"C:\a|b", "a\nb"] {
-        assert_eq!(to(bad), Err(123), "no folder can be called {bad:?}");
-    }
-    for other in [r"C:\no such folder", r"D:\", "é"] {
-        assert_eq!(to(other), Err(2), "{other:?} isn't there");
     }
 }

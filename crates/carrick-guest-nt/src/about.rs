@@ -58,6 +58,7 @@ where
         Object::Input(Some(_)) | Object::Output(Some(_)) => HandleKind::Pipe,
         // Whatever goes there is gone, and nothing ever comes: that is Windows' `NUL`.
         Object::Input(None) | Object::Output(None) => HandleKind::Device,
+        Object::File(_) => HandleKind::File,
         Object::Waitable(_) | Object::Port(_) => {
             return Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH.into());
         }
@@ -99,14 +100,15 @@ where
     let block = probe_writable(cx, block, size_of::<IoStatusBlock>())?;
     let to = probe_writable(cx, to, len)?;
     let handle = NtHandle::from_raw(handle);
-    match (me.process.handles).with(&mut cx.at, |all, _| all.get(handle))? {
-        Object::Input(_) | Object::Output(_) => {}
+    let mode = match (me.process.handles).with(&mut cx.at, |all, _| all.get(handle))? {
+        Object::File(its) if !its.waits() => Mode { mode: 0 },
+        Object::Input(_) | Object::Output(_) | Object::File(_) => Mode::WAITS,
         Object::Waitable(_) | Object::Port(_) => {
             return Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH.into());
         }
-    }
+    };
     let mut to = Transfer::new(&cx.space, to);
-    let done = to.put_bytes(&mut cx.at, &cx.me, bytes_of(&Mode::WAITS));
+    let done = to.put_bytes(&mut cx.at, &cx.me, bytes_of(&mode));
     done.map_err(|why| not_copied(cx, why))?;
     says_how(cx, block, len)
 }

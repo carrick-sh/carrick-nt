@@ -1,0 +1,51 @@
+//! What a program hears that wants more of a file than to read it.
+use carrick_nt_abi::{Opens, Win32Error};
+use carrick_nt_user::Opening;
+
+const READ: u32 = 0x8000_0000;
+const WRITE: u32 = 0x4000_0000;
+const NO: Win32Error = Win32Error::ACCESS_DENIED;
+
+#[test]
+fn what_a_program_wants_of_a_file() {
+    let none = Win32Error::FILE_NOT_FOUND;
+    for (access, how, flags, there, missing) in [
+        (READ, 3, 0, Ok(Win32Error::NONE), none),
+        (0, 3, 0, Ok(Win32Error::NONE), none),
+        (READ, 4, 0, Ok(Win32Error::ALREADY_EXISTS), NO),
+        (READ, 1, 0, Err(Win32Error::FILE_EXISTS), NO),
+        (READ, 2, 0, Err(NO), NO),
+        (WRITE, 5, 0, Err(NO), none),
+        (WRITE, 3, 0, Err(NO), none),
+        (READ | WRITE, 4, 0, Err(NO), NO),
+        (0x1_0000, 3, 0, Err(NO), none),
+        (READ, 3, 0x0400_0000, Err(NO), none),
+        // Not "all rights": writing is one of them.
+        (0x1000_0000, 3, 0, Err(NO), none),
+    ] {
+        let its = Opening::of(access, how, flags).expect("a way to open");
+        let words = format!("nobody can write: {access:#x} {how} {flags:#x}");
+        assert_eq!(its.is_there(), there, "{words}");
+        assert_eq!(its.is_missing(none), missing, "{words}");
+        let path = Win32Error::PATH_NOT_FOUND;
+        assert_eq!(
+            its.is_missing(path),
+            path,
+            "a folder on the way isn't there"
+        );
+    }
+    for (access, how, flags, why) in [
+        (READ, 0, 0, Win32Error::INVALID_PARAMETER),
+        (READ, 9, 0, Win32Error::INVALID_PARAMETER),
+        (READ, 5, 0, Win32Error::INVALID_PARAMETER),
+        (READ, 3, 0x0100_0000, Win32Error::INVALID_FUNCTION),
+    ] {
+        assert_eq!(Opening::of(access, how, flags), Err(why));
+    }
+    let opens = |access, flags| Opening::of(access, 3, flags).map(|its| its.opens);
+    assert_eq!(opens(0x80, 0x80), Ok(Opens::TO_ASK));
+    let all = Opens::TO_READ
+        .with(Opens::FOLDERS_TOO)
+        .with(Opens::WITHOUT_A_PLACE);
+    assert_eq!(opens(READ, 0x4200_0080), Ok(all));
+}

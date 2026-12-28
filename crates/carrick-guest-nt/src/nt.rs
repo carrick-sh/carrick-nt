@@ -1,6 +1,7 @@
 //! What the kernel knows of NT: how a program starts, and how it ends.
 use crate::{
     door, exception,
+    files::{CurrentFolder, File},
     handlers::Handlers,
     load,
     memory::{self, Regions},
@@ -14,6 +15,7 @@ use crate::{
     waits::Waitable,
 };
 use carrick_arch::{Arch, UserVa};
+use carrick_files::Node;
 use carrick_kernel::*;
 use carrick_mem::{NoMemory, Pool, Pooled, Ref, Sys, as_dyn};
 use carrick_nt_abi::{NtHandle, NtStatus};
@@ -32,6 +34,7 @@ pub struct Nt<S: Sys> {
     processes: Pool<NtProcess<S>>,
     pub(crate) waitables: Pool<Waitable<S>>,
     pub(crate) ports: Pool<Port<S>>,
+    pub(crate) files: Pool<File<S>>,
     pub(crate) shares: Pool<Share<S>>,
     pub(crate) questions: Pool<Question<S>>,
     pub(crate) numbers: Locked<Numbers<S>, ObjectL, S>,
@@ -46,6 +49,7 @@ impl<S: Sys> Nt<S> {
             processes: Pool::new::<S>(),
             waitables: Pool::new::<S>(),
             ports: Pool::new::<S>(),
+            files: Pool::new::<S>(),
             shares: Pool::new::<S>(),
             questions: Pool::new::<S>(),
             numbers: Locked::new(Numbers::none()),
@@ -80,6 +84,8 @@ where
             handles: Locked::new(first_handles(at, what)?),
             handlers: Locked::new(Handlers::none()),
             regions: Locked::new(Regions::none()),
+            image: what.image.and_then(|image| Node::root_of(image).ok()),
+            folder: Locked::new(CurrentFolder::FIRST),
             exceptions: image.start().exceptions,
         };
         let process = Ref::new(at, &self.processes, process)?;
@@ -149,7 +155,7 @@ impl<S: Sys> NtThread<S> {
         }
         match self.process.handles.with(at, |all, _| all.get(handle))? {
             Object::Waitable(its) => Ok(its),
-            Object::Input(_) | Object::Output(_) | Object::Port(_) => {
+            Object::Input(_) | Object::Output(_) | Object::Port(_) | Object::File(_) => {
                 Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH)
             }
         }
@@ -202,8 +208,16 @@ pub(crate) struct NtProcess<S: Sys> {
     pub(crate) handlers: Locked<Handlers<S>, ObjectL, S>,
     /// Which addresses belong together. Nobody changes them but in a change of its space.
     pub(crate) regions: memory::Kept<S>,
+    /// The root of the image that came along.
+    pub(crate) image: Option<Node<S>>,
+    pub(crate) folder: Locked<CurrentFolder, ObjectL, S>,
     /// Where its threads go on after a failed instruction: in our `ntdll`.
     exceptions: UserVa,
+}
+pub(crate) enum Readable<S: Sys> {
+    /// `None` is an input where nothing ever comes.
+    Input(Option<Ref<Stream<S>>>),
+    File(Ref<File<S>>),
 }
 impl<S: Sys> NtProcess<S> {
     /// `Ok(None)` is an output that nobody wants.
@@ -219,19 +233,21 @@ impl<S: Sys> NtProcess<S> {
             }
             // Real Windows Server 2025 returns `STATUS_ACCESS_DENIED` when writing to the input handle
             // (`write_edges.json`, `write_to_pipes.json`).
-            Ok(Object::Input(_)) => Err(NtStatus::STATUS_ACCESS_DENIED),
+            // A file can only be read.
+            Ok(Object::Input(_) | Object::File(_)) => Err(NtStatus::STATUS_ACCESS_DENIED),
             Ok(Object::Waitable(_) | Object::Port(_)) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
             Err(why) => Err(why),
         }
     }
-    /// `Ok(None)` is an input where nothing ever comes.
-    pub(crate) fn input(
+    /// What a program can read.
+    pub(crate) fn readable(
         &self,
         at: &mut At<'_, Top>,
         handle: NtHandle,
-    ) -> Result<Option<Ref<Stream<S>>>, NtStatus> {
+    ) -> Result<Readable<S>, NtStatus> {
         match self.handles.with(at, |all, _| all.get(handle))? {
-            Object::Input(its) => Ok(its),
+            Object::Input(its) => Ok(Readable::Input(its)),
+            Object::File(its) => Ok(Readable::File(its)),
             Object::Output(_) => Err(NtStatus::STATUS_ACCESS_DENIED),
             Object::Waitable(_) | Object::Port(_) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
         }
@@ -243,7 +259,7 @@ impl<S: Sys> NtProcess<S> {
     ) -> Result<Ref<Port<S>>, NtStatus> {
         match self.handles.with(at, |all, _| all.get(handle))? {
             Object::Port(its) => Ok(its),
-            Object::Input(_) | Object::Output(_) | Object::Waitable(_) => {
+            Object::Input(_) | Object::Output(_) | Object::Waitable(_) | Object::File(_) => {
                 Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH)
             }
         }

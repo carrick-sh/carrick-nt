@@ -8,12 +8,15 @@
 
 mod dispatch;
 mod exact;
-mod folder;
+mod heap;
 mod land;
 mod library;
 #[cfg(carrick_planted)]
 pub mod mistakes;
+mod names;
+mod opening;
 mod own_data;
+mod path;
 mod process;
 mod registers;
 mod slots;
@@ -27,10 +30,16 @@ pub use dispatch::{
     dispatch,
 };
 pub use exact::be_exact;
-pub use folder::{FOLDER, goes_to};
+pub use heap::{
+    Blocks, Broken, Head, Lies, Moves, Place, REGION, Region, STEP, Shared64, Short, Word,
+    with_its_head,
+};
 pub use land::{Landing, Left, land, leave_all};
 pub use library::{Library, fits, in_folder};
+pub use names::{fits_pattern, is_same_name, large_name};
+pub use opening::Opening;
 pub use own_data::{Ending, Ends, Reason, room, words_behind};
+pub use path::{DRIVE_LETTER, LONGEST_PATH, Spot, WholePath, is_a_name};
 pub use process::{ControlHandlers, CpuSays, ErrorMode, Reports, can};
 pub use registers::{Register, Registers, Vector, VectorRegister, only_what_counts};
 pub use slots::{Change, Slots};

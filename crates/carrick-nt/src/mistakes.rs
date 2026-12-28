@@ -14,6 +14,8 @@ carrick_wire::mistakes! {
     AGapHasItsData => ["carrick-nt layout::tests::thread_data_isnt_in_a_gap" says "nobody can read there"];
     /// The file wants the number of its data in its heads, or between two parts.
     TheHeadsHaveRoom => ["carrick-nt layout::tests::thread_data_isnt_in_a_gap" says "no place for a number"];
+    /// A section is taken for the heads because it's called so.
+    ANameSaysWhatAPartIs => ["carrick-nt layout::tests::a_part_can_be_called_headers" says "a part was taken for the heads"];
     /// The program looks for its threads' data under a number that its file has there by chance.
     TheFileSaysItsNumber => ["carrick-nt layout::tests::a_threads_own_data_lies_above_its_stack" says "another number"];
     /// The room for a thread's own data comes off its stack.
@@ -24,6 +26,10 @@ carrick_wire::mistakes! {
     AnyPathWillDo => ["carrick-nt layout::tests::what_cant_be_said_is_refused" says "a path that can't be"];
     /// A launch is longer than one may be, and only the machine says so.
     ALongLaunchIsFoundLate => ["carrick-nt layout::tests::a_long_launch_is_refused" says "it has a launch"];
+    /// Two files have one name for Windows, and a program finds only the later one.
+    TwoFilesHaveOneName => ["carrick-nt folder::tests::a_name_is_there_once" says "is there twice"];
+    /// Folders are inside each other without an end, and whoever drops them has no stack left.
+    FoldersHaveNoDeepestOne => ["carrick-nt folder::tests::a_folder_has_a_deepest_one" says "257 folders"];
     /// Every part of a program has the bytes of the first one.
     EachPartGetsTheFirstBytes => ["carrick-nt a_program_longer_than_a_launch" says "its last bytes"];
     /// Each launch writes the program's bytes into a file of its own. The machine keeps all of them, and has no room for new ones in the end.

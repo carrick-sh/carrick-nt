@@ -12,6 +12,8 @@
 #![no_std]
 
 mod exceptions;
+mod files;
+mod heap;
 mod own_data;
 mod threads;
 
@@ -253,6 +255,10 @@ services! {
     carrick_protect(_at: GuestVa, _bytes: u64, _protection: u32, _old: GuestVa) = ProtectsMemory;
     /// `VirtualQuery`: an address, and where the answer goes.
     carrick_tell_memory(_at: GuestVa, _to: GuestVa) = TellsMemory;
+    /// What `GetFileInformationByHandle` and others say of a file.
+    carrick_tell_facts(_file: NtHandle, _to: GuestVa) = TellsFacts;
+    /// `SetCurrentDirectoryW`: a path below the drive, and how many units it has.
+    carrick_keep_folder(_path: GuestVa, _units: u64) = KeepsFolder;
     /// `Sleep`.
     carrick_sleep(_milliseconds: u32) = Sleeps;
 }

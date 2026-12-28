@@ -108,9 +108,10 @@ done
 capture tls_rules --app-args terminate --output tests/oracle/receipts/tls_rules-terminate.json
 # The end of the last thread can take up to two and a half minutes, as for thread_rules.
 capture tls_rules --app-args returns --timeout 240 --output tests/oracle/receipts/tls_rules-returns.json
-# Not with `leaves` and `stays`: real Windows doesn't say the same in each run. The line of the file's function was
-# missing in 3 and in 6 of 20 runs, so these two have no recording yet.
-capture what_follows --app-args twice --timeout 240 --output tests/oracle/receipts/what_follows-twice.json
+# The thread that ends the program ends itself, so these may take as long.
+for word in leaves stays twice; do
+  capture what_follows --app-args $word --timeout 240 --output tests/oracle/receipts/what_follows-$word.json
+done
 for word in no-filter filter-asks filter-takes nowhere raises-when-left filter-changes-code \
   frame-changes-code filter-changes-registers leaves-all leaves-all-alone; do
   capture handler_ends --app-args $word --output tests/oracle/receipts/handler_ends-$word.json

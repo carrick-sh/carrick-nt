@@ -5,7 +5,7 @@ mod common;
 mod ours;
 use carrick::{How, LaunchSpec, Stdin};
 use carrick_nt::{Parameters, Program};
-use carrick_nt_user::{FOLDER, Message};
+use carrick_nt_user::Message;
 use carrick_wire::bytes_of;
 use common::*;
 
@@ -225,7 +225,7 @@ fn a_program_gets_words_as_long_as_its_room() {
             .expect("some")
             .letters()
             .collect();
-        let folder: Vec<_> = FOLDER.encode_utf16().collect();
+        let folder: Vec<_> = r"C:\".encode_utf16().collect();
         let (texts, numbers) = output.stdout.bytes.split_at(0x300);
         for (text, its) in texts.chunks(256).zip([&words[..], &words[..4], &folder]) {
             let mut right: Vec<_> = its.iter().chain([&0]).flat_map(bytes_of).copied().collect();

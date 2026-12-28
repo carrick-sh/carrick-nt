@@ -40,6 +40,7 @@ fn test_process_memory_layout_conformance() {
         images: [loaded; OurParameters::IMAGES],
         stack: (VirtualAddress::new(0x1000), VirtualAddress::new(0x9000)),
         thread_data: its_data,
+        heap: VirtualAddress::new(0x7000_0000),
     };
     let image = ProcessMemoryImage::build(&config);
 
@@ -57,10 +58,12 @@ fn test_process_memory_layout_conformance() {
         images,
         stack_len,
         thread_data,
+        heap,
     } = params.ours;
     assert_eq!(images, [loaded; OurParameters::IMAGES]);
     assert_eq!(stack_len, 0x8000);
     assert_eq!(thread_data, its_data);
+    assert_eq!(heap.as_u64(), 0x7000_0000);
     let block = image.teb_header();
     let stack = [block.stack_limit, block.stack_base].map(GuestVa::as_u64);
     assert_eq!(stack, [0x1000, 0x9000]);

@@ -2,7 +2,8 @@
 //! be interrupted.
 use crate::{
     door::{Early, OnTheStack, has_room, index_of, not_copied, probe_writable, range, says_how},
-    nt::NtThread,
+    files,
+    nt::{NtThread, Readable},
     regs::{AskedRegs, Call, NtRegs},
     stops::{Over, Stops},
 };
@@ -25,7 +26,13 @@ where
 {
     let what = OnTheStack::of(cx, call)?;
     let [handle, ..] = call.first;
-    let input = me.process.input(&mut cx.at, NtHandle::from_raw(handle))?;
+    let input = match (me.process).readable(&mut cx.at, NtHandle::from_raw(handle))? {
+        Readable::File(file) => return files::read(cx, me, &file, what),
+        Readable::Input(input) => input,
+    };
+    if what.offset != 0 {
+        return Err(Early::Unwritten);
+    }
     let to = probe_writable(cx, what.block, size_of::<IoStatusBlock>())?;
     let len = index_of(what.length);
     let nowhere = NtStatus::STATUS_ACCESS_VIOLATION;

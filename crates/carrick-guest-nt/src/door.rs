@@ -1,6 +1,6 @@
 //! What each call does. Every number that isn't here is counted and refused.
 use crate::{
-    about, exception, handlers,
+    about, exception, files, handlers,
     memory::{self, Touched},
     nt::NtThread,
     port, reads,
@@ -90,6 +90,12 @@ where
         Some(NtServiceId::MakesPort) => port::make(cx, me),
         Some(NtServiceId::PutsPacket) => port::put(cx, me, call),
         Some(NtServiceId::TakesPackets) => port::take(cx, me, call),
+        Some(NtServiceId::OpensFile) => files::open(cx, me, call),
+        Some(NtServiceId::MovesInFile) => files::moves(cx, me, call),
+        Some(NtServiceId::TellsFacts) => files::tell(cx, me, call),
+        Some(NtServiceId::ListsFolder) => files::list(cx, me, call),
+        Some(NtServiceId::KeepsFolder) => files::keep_folder(cx, me, call),
+        Some(NtServiceId::TellsFolder) => files::tell_folder(cx, me, call),
         None => Err(Early::Unwritten),
     };
     let status = match done {
@@ -148,7 +154,8 @@ record! {
         pub(crate) block: u64,
         pub(crate) buffer: u64,
         pub(crate) length: u64,
-        offset: u64,
+        /// Where the number is that says from where to read, or nothing.
+        pub(crate) offset: u64,
         key: u64,
     }
     /// `IO_STATUS_BLOCK`: how it went, and how many bytes.
@@ -190,8 +197,12 @@ where
         block,
         buffer,
         length,
+        offset,
         ..
     } = what;
+    if offset != 0 {
+        return Err(Early::Unwritten);
+    }
     let [handle, ..] = call.first;
     let out = me.process.output(&mut cx.at, NtHandle::from_raw(handle))?;
     let nowhere = NtStatus::STATUS_ACCESS_VIOLATION;
@@ -231,11 +242,11 @@ pub(crate) fn index_of(length: u64) -> usize {
     index(low_half(length).into())
 }
 impl OnTheStack {
-    /// For a read or a write that waits until it's done. Any other one isn't written yet.
+    /// For a read or a write that is done when it comes back. Any other one isn't written yet.
     pub(crate) fn of<S: Sys>(cx: &mut Cx<'_, S>, call: &Call) -> Result<OnTheStack, Early> {
         let what = read_stack_args(cx, call.stack)?;
         let [_, event, routine, context] = call.first;
-        if [event, routine, context, what.offset, what.key] != [0; 5] {
+        if [event, routine, context, what.key] != [0; 4] {
             return Err(Early::Unwritten);
         }
         Ok(what)

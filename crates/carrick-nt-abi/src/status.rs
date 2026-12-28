@@ -165,6 +165,30 @@ impl NtStatus {
     /// STATUS_SINGLE_STEP (0x80000004): A single step or trace operation has just been completed.
     pub const STATUS_SINGLE_STEP: Self = Self(0x8000_0004);
 
+    /// STATUS_NO_MORE_FILES (0x80000006): a list of a folder is at its end.
+    pub const STATUS_NO_MORE_FILES: Self = Self(0x8000_0006);
+
+    /// STATUS_BUFFER_OVERFLOW (0x80000005): not even one entry has room.
+    pub const STATUS_BUFFER_OVERFLOW: Self = Self(0x8000_0005);
+
+    /// STATUS_INVALID_DEVICE_REQUEST (0xC0000010): nothing of this kind can do that.
+    pub const STATUS_INVALID_DEVICE_REQUEST: Self = Self(0xC000_0010);
+
+    /// STATUS_OBJECT_NAME_INVALID (0xC0000033): no file can have this name.
+    pub const STATUS_OBJECT_NAME_INVALID: Self = Self(0xC000_0033);
+
+    /// STATUS_OBJECT_PATH_NOT_FOUND (0xC000003A): a folder on the way to it isn't there.
+    pub const STATUS_OBJECT_PATH_NOT_FOUND: Self = Self(0xC000_003A);
+
+    /// STATUS_FILE_IS_A_DIRECTORY (0xC00000BA).
+    pub const STATUS_FILE_IS_A_DIRECTORY: Self = Self(0xC000_00BA);
+
+    /// STATUS_NOT_A_DIRECTORY (0xC0000103): a file has a backslash behind its name.
+    pub const STATUS_NOT_A_DIRECTORY: Self = Self(0xC000_0103);
+
+    /// STATUS_FILE_CORRUPT_ERROR (0xC0000102): what somebody has stored makes no sense.
+    pub const STATUS_FILE_CORRUPT_ERROR: Self = Self(0xC000_0102);
+
     /// Creates an `NtStatus` from a raw `u32`.
     #[inline]
     pub const fn from_raw(raw: u32) -> Self {
