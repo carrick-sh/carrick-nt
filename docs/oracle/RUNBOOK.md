@@ -95,8 +95,14 @@ done
 capture pipe_rules --timeout 120
 capture pipe_rules --app-args close --timeout 120 --output tests/oracle/receipts/pipe_rules-close.json
 capture pipe_rules --app-args suspended --timeout 120 --output tests/oracle/receipts/pipe_rules-suspended.json
-for name in tls_rules heap_rules address_waits rust_asks file_opens rust_names what_follows folder_lists; do
+for name in tls_rules heap_rules address_waits rust_asks file_opens rust_names what_follows folder_lists last_words; do
   capture $name --timeout 60
+done
+for word in makes twice; do
+  capture last_words --app-args $word --timeout 60 --output tests/oracle/receipts/last_words-$word.json
+done
+for word in size-null size-freed size-middle again-freed again-middle long-twice; do
+  capture heap_wrong --app-args $word --output tests/oracle/receipts/heap_wrong-$word.json
 done
 capture tls_rules --app-args terminate --output tests/oracle/receipts/tls_rules-terminate.json
 # The end of the last thread can take up to two and a half minutes, as for thread_rules.
@@ -149,6 +155,8 @@ capture echo_cmdline_env --app-args "arg1 arg2" --env CARRICK_TEST=differential_
 | `what_follows` | what comes after something has gone wrong: where a file's next read begins after one that had no place for its bytes, and what two handles of one file share. With the word `leaves` a function of its file calls `ExitThread` while `ExitProcess` runs, with `stays` another thread is there too, and with `twice` it gives a block of the heap back twice |
 | `folder_lists` | the names of a folder through its handle, as `os.ReadDir` of a Go program asks: how they come in pieces, what too little room does, and where a list begins again. Also what a handle says of its volume. It works in a folder of its own and takes it away again |
 | `last_thread`, `last_thread_tls` | with which code a program ends whose last thread returns 5 from the entry point. `returns` and `thread_rules` ended with 0, and `tls_rules returns` with 5. Each run here has one of the three things in which those differ: another thread before (`thread`), three minutes (`sleeps`), and data for each thread (`last_thread_tls`) |
+| `last_words` | what the function of a program's file finds when it hears that the program ends: whether three other threads have gone by then, and with which code. With `makes` it makes a new thread, and with `twice` it calls `ExitProcess` once more, with another code |
+| `heap_wrong` | what the heap says of a block that it doesn't have: `HeapSize` and `HeapReAlloc` of one that has been given back and of an address inside a block, `HeapSize` of nothing, and a long block that is given back twice. Each word is one question, because the program may end with it |
 | `rust_names` | what every program with Rust's standard library names, whether it uses it or not: a mutex with a name, which thread may let it go, a thread's own registers (`RtlCaptureContext`), and `NtReadFile` with one thing wrong after the other |
 | `handler_ends` | how a program ends when nobody takes its exception: which frames hear of it, whether the filter is asked again, and with which code it ends. Each word is another way |
 | `timer_rules` | when a timer is due, when it's due again, and what setting and cancelling it does. `timer_rules.exe early` counts what ends before its time. That is for a person to read, and no recording |

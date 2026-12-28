@@ -315,6 +315,18 @@ pub const LAST_THREAD_TLS: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/last_thread_tls",
     kind: Kind::Program,
 };
+/// What the function of a program's file finds when the program ends.
+pub const LAST_WORDS: Kept = Kept {
+    file: "last_words.exe",
+    package: "crates/carrick-conformance-nt/fixtures/last_words",
+    kind: Kind::Program,
+};
+/// What the heap says of a block that it doesn't have.
+pub const HEAP_WRONG: Kept = Kept {
+    file: "heap_wrong.exe",
+    package: "crates/carrick-conformance-nt/fixtures/heap_wrong",
+    kind: Kind::Program,
+};
 /// What every program with Rust's standard library names, whether it uses it or not.
 pub const RUST_NAMES: Kept = Kept {
     file: "rust_names.exe",
@@ -366,7 +378,7 @@ pub const BCRYPTPRIMITIVES: Kept = Kept {
     package: "crates/carrick-bcryptprimitives",
     kind: Kind::Library,
 };
-pub const ALL: [Kept; 46] = [
+pub const ALL: [Kept; 48] = [
     HELLO_CONSOLE,
     ECHO_CMDLINE_ENV,
     START_STATE,
@@ -404,6 +416,8 @@ pub const ALL: [Kept; 46] = [
     FOLDER_LISTS,
     LAST_THREAD,
     LAST_THREAD_TLS,
+    LAST_WORDS,
+    HEAP_WRONG,
     RUST_NAMES,
     THREAD_STOPS,
     MEMORY_PAGES,
@@ -435,7 +449,7 @@ const fn ends(name: &'static str, kept: Kept, words: &'static [&'static str]) ->
     Recording { name, kept, words }
 }
 /// Every recording that there must be.
-pub const RECORDINGS: [Recording; 94] = [
+pub const RECORDINGS: [Recording; 103] = [
     plain("hello_console", HELLO_CONSOLE),
     Recording {
         name: "echo_cmdline_env",
@@ -540,6 +554,15 @@ pub const RECORDINGS: [Recording; 94] = [
     ends("last_thread-thread", LAST_THREAD, &["thread"]),
     ends("last_thread-sleeps", LAST_THREAD, &["sleeps"]),
     plain("last_thread_tls", LAST_THREAD_TLS),
+    plain("last_words", LAST_WORDS),
+    ends("last_words-makes", LAST_WORDS, &["makes"]),
+    ends("last_words-twice", LAST_WORDS, &["twice"]),
+    ends("heap_wrong-size-null", HEAP_WRONG, &["size-null"]),
+    ends("heap_wrong-size-freed", HEAP_WRONG, &["size-freed"]),
+    ends("heap_wrong-size-middle", HEAP_WRONG, &["size-middle"]),
+    ends("heap_wrong-again-freed", HEAP_WRONG, &["again-freed"]),
+    ends("heap_wrong-again-middle", HEAP_WRONG, &["again-middle"]),
+    ends("heap_wrong-long-twice", HEAP_WRONG, &["long-twice"]),
     ends("tls_rules-terminate", TLS_RULES, &["terminate"]),
     ends("tls_rules-returns", TLS_RULES, &["returns"]),
     ends("handler_ends-no-filter", HANDLER_ENDS, &["no-filter"]),
