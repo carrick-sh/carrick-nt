@@ -221,6 +221,13 @@ code!(
 pub fn calls(all: &[Asks]) -> LaunchSpec {
     calls_of(all, DATA_PAGES)
 }
+/// The same, and these words are at [`BLOCKS`] as it begins.
+pub fn calls_with(all: &[Asks], blocks: &[u64]) -> LaunchSpec {
+    let mut data = the_calls(all);
+    data.resize(PAGE + HALF as usize, 0);
+    data.extend(blocks.iter().flat_map(bytes_of));
+    program(makes_calls(), DATA, THREAD, &data)
+}
 pub fn calls_of(all: &[Asks], data_pages: usize) -> LaunchSpec {
     program_of(makes_calls(), DATA, THREAD, &the_calls(all), data_pages)
 }

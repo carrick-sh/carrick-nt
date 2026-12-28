@@ -312,7 +312,7 @@ pub mod late {
         let mut to = Transfer::new(&cx.space, here);
         let written = sent(1u64, |from| to.put(&mut cx.at, &cx.me, from));
         check(written.is_ok(), "nobody can hear that the maker is here");
-        let ended = waits::waits(cx, None, waits::Limit::Never);
+        let ended = waits::waits(cx, &[], waits::Limit::Never);
         check(ended.is_err(), "the maker goes on, and nobody has ended it");
         free(cx, me)
     }
@@ -350,7 +350,8 @@ pub(crate) fn end<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: Call) -> E
     {
         me.object.has_ended(&mut cx.at);
         // Its maker hears that and ends, and only then does this one.
-        let (Ok(_) | Err(_)) = crate::waits::waits(cx, Some(maker), crate::waits::Limit::Never);
+        let maker = core::slice::from_ref(maker);
+        let (Ok(_) | Err(_)) = crate::waits::waits(cx, maker, crate::waits::Limit::Never);
     }
     if let Some(memory) = me.memory {
         memory.goes(cx)

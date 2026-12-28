@@ -55,6 +55,7 @@ where
         Some(NtServiceId::Sleeps) => waits::sleep(cx, call),
         Some(NtServiceId::MakesEvent) => waits::make_event(cx, me, call),
         Some(NtServiceId::SetsEvent) => waits::set_event(cx, me, call),
+        Some(NtServiceId::WaitsForAny) => waits::wait_for_any(cx, me, call),
         None => Err(Early::Unwritten),
     };
     let status = match done {

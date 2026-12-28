@@ -60,6 +60,10 @@ carrick_wire::mistakes! {
     AnEventLetsEveryoneGo => ["carrick-guest-nt waits::events::an_event_lets_one_go" says "how many came"];
     /// A program asks for an event that is reset by itself, and gets one that stays set.
     EveryEventStays => ["carrick-nt an_event_that_is_reset_by_itself" says "a call said something else: 0x11112111"];
+    /// A thread waits for several objects, and only the first one can let it go.
+    OnlyTheFirstCounts => ["carrick-guest-nt waits::events::a_wait_for_several_takes_one" says "which one it was"];
+    /// One handle of several is wrong, and what the others are for has been taken already.
+    AWaitBeginsTooEarly => ["carrick-nt a_wait_for_several_looks_first" says "the first one is still set"];
     /// A thread has ended, and its stack is still there.
     AStackStays => ["carrick-nt what_a_thread_had_goes_with_it" says "it ran out of memory"];
     /// A wait looks at the time first. If that is over, it doesn't look at the object.

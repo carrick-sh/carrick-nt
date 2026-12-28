@@ -679,3 +679,83 @@ fn an_event_that_is_reset_by_itself() {
         nothing_is_left(machine);
     })
 }
+
+fn event(stays: u64, is_set: u64) -> Asks {
+    asks(NtServiceId::MakesEvent, [stays, is_set])
+}
+fn set(event: u64) -> Asks {
+    asks(NtServiceId::SetsEvent, [event, 1])
+}
+fn wait_for_any(count: u64, handles: u64, milliseconds: u64) -> Asks {
+    let up = 0xdead_beef_0000_0000;
+    let words = [up | count, handles, up | milliseconds];
+    asks(NtServiceId::WaitsForAny, words)
+}
+/// Which of several it was, and that nothing happens to any of them if one handle is wrong. Real Windows says the same (`waits_many.json`).
+#[test]
+fn a_wait_for_several_looks_first() {
+    alone(|| {
+        let [a, b, closed] = [16, 20, 24];
+        const NONSENSE: NtStatus = NtStatus::STATUS_INVALID_PARAMETER;
+        const NOWHERE: NtStatus = NtStatus::STATUS_ACCESS_VIOLATION;
+        let all = [
+            event(0, 0),
+            event(0, 1),
+            event(0, 0),
+            close(closed),
+            wait_for_any(2, BLOCKS, 0),
+            wait_for_any(2, BLOCKS, 0),
+            wait_for_any(2, BLOCKS, 20),
+            set(a),
+            wait_for_any(3, BLOCKS, FOR_EVER),
+            wait(a, 0),
+            set(a),
+            // The last one is an output.
+            wait_for_any(4, BLOCKS + 24, FOR_EVER),
+            wait(a, 0),
+            wait_for_any(0, BLOCKS, 0),
+            wait_for_any(65, BLOCKS, 0),
+            wait_for_any(9, BLOCKS, 0),
+            wait_for_any(1, 0x10, 0),
+            wait_for_any(1, u64::MAX - 3, 0),
+            tell(a),
+            asks(NtServiceId::SetsEvent, [MYSELF, 1]),
+        ];
+        let machine = machine(1);
+        let handles = [a, b, closed, a, b, b, 8];
+        let found = found(&all, run(&machine, calls_with(&all, &handles)));
+        expect(
+            &found,
+            &[
+                (OK, "an event"),
+                (OK, "an event"),
+                (OK, "an event"),
+                (OK, "it's closed"),
+                (OK, "the second one is set"),
+                (TIME_OVER, "none is set"),
+                (TIME_OVER, "none is set"),
+                (OK, "the first one"),
+                (NtStatus::STATUS_INVALID_HANDLE, "a closed handle"),
+                (OK, "the first one is still set"),
+                (OK, "the first one"),
+                (NtStatus::STATUS_OBJECT_TYPE_MISMATCH, "an output"),
+                (OK, "the first one is still set"),
+                (NONSENSE, "none"),
+                (NONSENSE, "more than Windows allows"),
+                (NtStatus::STATUS_NOT_IMPLEMENTED, "more than we can"),
+                (NOWHERE, "no list"),
+                (NOWHERE, "a list that no address has"),
+                (
+                    NtStatus::STATUS_OBJECT_TYPE_MISMATCH,
+                    "an event is no thread",
+                ),
+                (
+                    NtStatus::STATUS_OBJECT_TYPE_MISMATCH,
+                    "a thread is no event",
+                ),
+            ],
+        );
+        assert_eq!(found.more[4][0], 1, "which one it was");
+        nothing_is_left(machine);
+    })
+}

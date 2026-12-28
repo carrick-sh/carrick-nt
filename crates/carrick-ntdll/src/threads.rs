@@ -147,6 +147,22 @@ unsafe extern "system" fn carrick_tell_thread(thread: NtHandle, to: *mut [u32; 2
     }
     status
 }
+/// `WaitForMultipleObjects` for any of them. If one was there, `to` says which.
+#[no_mangle]
+unsafe extern "system" fn carrick_wait_for_any(
+    count: u32,
+    handles: *const NtHandle,
+    milliseconds: u32,
+    to: *mut u32,
+) -> NtStatus {
+    let words = [count.into(), handles as u64, milliseconds.into(), 0];
+    let (status, [which, _]) = asks(NtServiceId::WaitsForAny, words);
+    if status == NtStatus::STATUS_SUCCESS {
+        // SAFETY: our `kernel32` has it on its stack.
+        unsafe { to.write(which as u32) }
+    }
+    status
+}
 /// `CreateEvent`: whether it stays set for everybody, and whether it's set now.
 #[no_mangle]
 unsafe extern "system" fn carrick_make_event(

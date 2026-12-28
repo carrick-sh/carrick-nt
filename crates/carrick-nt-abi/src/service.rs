@@ -53,6 +53,9 @@ pub enum NtServiceId {
     MakesEvent = 16,
     /// Our own: sets an event, or resets it. Its handle, and which of both (`SetEvent`, `ResetEvent`).
     SetsEvent = 17,
+    /// Our own: waits for one of several objects. How many there are, the address of their handles, and a time in milliseconds. It gives back
+    /// which one it was, counted from 0.
+    WaitsForAny = 18,
 }
 
 impl NtServiceId {
@@ -77,6 +80,7 @@ impl NtServiceId {
             15 => Some(Self::Sleeps),
             16 => Some(Self::MakesEvent),
             17 => Some(Self::SetsEvent),
+            18 => Some(Self::WaitsForAny),
             _ => None,
         }
     }
@@ -108,6 +112,7 @@ impl fmt::Debug for NtServiceId {
             Self::Sleeps => write!(f, "Sleeps (15)"),
             Self::MakesEvent => write!(f, "MakesEvent (16)"),
             Self::SetsEvent => write!(f, "SetsEvent (17)"),
+            Self::WaitsForAny => write!(f, "WaitsForAny (18)"),
         }
     }
 }
@@ -132,6 +137,7 @@ impl fmt::Display for NtServiceId {
             Self::Sleeps => write!(f, "Sleeps"),
             Self::MakesEvent => write!(f, "MakesEvent"),
             Self::SetsEvent => write!(f, "SetsEvent"),
+            Self::WaitsForAny => write!(f, "WaitsForAny"),
         }
     }
 }
