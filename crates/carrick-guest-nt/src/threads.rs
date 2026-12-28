@@ -114,8 +114,9 @@ impl ItsMemory {
     const BLOCK: Pages = Pages(2);
     /// Bare: a count of bytes, as the program has said it. `None` if no stack can have it.
     fn stack_of(bytes: u64) -> Option<Pages> {
+        const PAGE: u64 = Pages(1).bytes();
         let is_whole = bytes != 0 && bytes.is_multiple_of(Self::STEP.bytes());
-        is_whole.then(|| Pages(index(bytes / Pages(1).bytes())))
+        is_whole.then(|| Pages(index(bytes / PAGE)))
     }
     /// All pages for this stack, and as many more as it takes to begin at a multiple.
     fn with_room(stack: Pages) -> Pages {

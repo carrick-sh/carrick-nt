@@ -51,19 +51,9 @@ where
         what: &Launch<S>,
     ) -> Result<Roles<S>, StartError> {
         let image = Image::read(&what.payload).ok_or(StartError::BadProgram)?;
-        let [input, out, error] = what.stdio.clone();
-        let mut handles = Handles::none();
-        for (object, its) in [
-            (Object::Input(input), NtHandle::FIRST_INPUT),
-            (Object::Output(out), NtHandle::FIRST_OUTPUT),
-            (Object::Output(error), NtHandle::FIRST_ERROR),
-        ] {
-            let added = handles.add(Room::new(at)?, object);
-            check(added == Ok(its), "a program begins with other handles");
-        }
         let process = NtProcess {
             kind: self,
-            handles: Locked::new(handles),
+            handles: Locked::new(first_handles(at, what)?),
             handlers: Locked::new(Handlers::none()),
             exceptions: image.start().exceptions,
         };
@@ -83,6 +73,22 @@ where
     fn audit(&self, _: &mut AllIdle<'_, S>) -> Result<(), Finding> {
         Ok(())
     }
+}
+
+/// What a program has from its first step on: its input, its output, and one for errors.
+#[inline(never)]
+fn first_handles<S: Sys>(at: &mut At<'_, Top>, what: &Launch<S>) -> Result<Handles<S>, StartError> {
+    let [input, out, error] = what.stdio.clone();
+    let mut handles = Handles::none();
+    for (object, its) in [
+        (Object::Input(input), NtHandle::FIRST_INPUT),
+        (Object::Output(out), NtHandle::FIRST_OUTPUT),
+        (Object::Output(error), NtHandle::FIRST_ERROR),
+    ] {
+        let added = handles.add(Room::new(at)?, object);
+        check(added == Ok(its), "a program begins with other handles");
+    }
+    Ok(handles)
 }
 
 pub(crate) struct NtThread<S: Sys> {
