@@ -106,6 +106,33 @@ fn a_thread_comes_and_goes() {
         nothing_is_left(machine);
     })
 }
+/// Nobody asks for its code here: if a thread seems to have ended with its program, whoever asks for that waits for the program's end.
+#[test]
+fn a_thread_that_runs_has_not_ended() {
+    alone(|| {
+        let (what, all) = beside(&[], waits_for_a_word(), || {
+            vec![
+                make([BLOCKS + 8, 0]),
+                wait(FIRST, 0),
+                wait(FIRST, 20),
+                write_a_word(BLOCKS + 8),
+                wait(FIRST, FOR_EVER),
+            ]
+        });
+        let machine = machine(2);
+        expect(
+            &found(&all, run(&machine, what)),
+            &[
+                (OK, "it doesn't come"),
+                (TIME_OVER, "a look at one that runs"),
+                (TIME_OVER, "a wait for one that runs"),
+                (OK, "a word"),
+                (OK, "it has ended"),
+            ],
+        );
+        nothing_is_left(machine);
+    })
+}
 /// `small_answers.exe` has waited for a handle with each of these bits, and closed one with both.
 #[test]
 fn the_lowest_bits_of_a_handle_say_nothing() {

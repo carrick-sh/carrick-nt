@@ -61,7 +61,7 @@ carrick_wire::mistakes! {
     /// A thread gets its handle first, and then its process has ended, and it never comes.
     AHandleForNobody => ["carrick-nt a_maker_is_ended_before_its_thread_comes" says "a handle for a thread that never was"];
     /// A thread has just come, and whoever waits for its end hears of it.
-    EveryThreadHasEnded => ["carrick-nt a_thread_comes_and_goes" says "one that runs has ended"];
+    EveryThreadHasEnded => ["carrick-nt a_thread_that_runs_has_not_ended" says "a look at one that runs"];
     /// A thread tells others that it has ended, and only then its process. Meanwhile somebody else may have been the last one.
     AnEndIsToldTooEarly => ["carrick-nt the_last_thread_says_how_the_process_ends" says "the code of another thread"];
     /// The last thread's own code counts for its process, though our `ntdll` has said another one.
@@ -216,7 +216,7 @@ carrick_wire::mistakes! {
     /// A read of 0 bytes is done before anybody looks whether there are any, or whether more can come.
     NoBytesNeedNoLook => [
         "carrick-nt a_read_takes_what_is_there" says "no bytes, at the end",
-        "carrick-nt a_stopped_read_goes_on_where_it_was" says "it never says that one waits",
+        "carrick-nt a_stopped_read_goes_on_where_it_was" says "a read is over, and no byte has come",
     ];
     /// `NtQueryInformationFile` writes what it knows, however little room there is.
     AModeNeedsNoRoom => ["carrick-nt what_a_program_hears_of_a_file" says "too little room"];
@@ -244,10 +244,12 @@ carrick_wire::mistakes! {
     AThreadComesAtTheEnd => ["carrick-nt a_program_ends_as_on_windows" says "a new thread is there: true"];
     /// A thread has been ended with its program, and whoever asks for its code hears of an error.
     AnEndedThreadHasNoCode => ["carrick-nt a_program_ends_as_on_windows" says "code 1 3221225473"];
+    /// A program with many threads ends, one that hasn't heard of it asks for the code of one that has gone, and gets an error's number.
+    WhoAsksTooEarlyHearsAnError => ["carrick-guest-nt waits::tests::who_asks_too_early_never_hears" says "it goes on with a code that nobody has said"];
     /// The program ends, its file ends it once more with another code, and that one counts.
     TheLastCodeCounts => ["carrick-nt a_program_ends_as_on_windows" says "expected 5 (oracle), got 9 (carrick)"];
     /// A thread that ends the program ends itself in the middle of that, and the program's own code is forgotten.
     TheLastOneLeaves => ["carrick-nt whoever_ends_the_program_does_it" says "left: (Exited, 0)"];
     /// A thread that is stopped in the middle of a read ends with it.
-    AStoppedReadIsOver => ["carrick-nt a_stopped_read_goes_on_where_it_was" says "a byte has gone to the wrong thread, or to none"];
+    AStoppedReadIsOver => ["carrick-nt a_stopped_read_goes_on_where_it_was" says "a read is over, and no byte has come"];
 }

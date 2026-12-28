@@ -67,7 +67,6 @@ pub unsafe extern "system" fn NtWriteFile(
 }
 
 /// Issues Carrick NT syscall 39 (`NtReadFile`). Its arguments lie where those of [`NtWriteFile`] do.
-/// Nobody has asked Windows about it by its own name, so only our `kernel32` finds it.
 ///
 /// Citations:
 /// - Microsoft Learn: NtReadFile function
@@ -76,7 +75,7 @@ pub unsafe extern "system" fn NtWriteFile(
 /// The buffer has to have so many bytes.
 #[no_mangle]
 #[unsafe(naked)]
-pub unsafe extern "system" fn carrick_read_file(
+pub unsafe extern "system" fn NtReadFile(
     _file_handle: NtHandle,
     _event: NtHandle,
     _apc_routine: GuestVa,

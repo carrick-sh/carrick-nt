@@ -4,7 +4,7 @@
 use crate::{asks, own_data};
 use carrick_nt_abi::{
     GuestVa, NtHandle, NtServiceId, NtStatus, OurParameters, OverlappedEntry, Peb,
-    RtlUserProcessParameters, Teb, ThreadData, VersionInformation,
+    RtlUserProcessParameters, Teb, ThreadData, VersionInformation, Win32Error,
 };
 use carrick_nt_user::Reason;
 use core::{
@@ -253,6 +253,14 @@ unsafe extern "system" fn carrick_give_random(to: *mut [u64; 2]) {
     let (_, both) = asks(NtServiceId::GivesRandom, [0; 4]);
     // SAFETY: our `bcryptprimitives` has it on its stack.
     unsafe { to.write(both) }
+}
+/// The error of Win32 that belongs to a status. It leaves the thread's last error as it is.
+///
+/// Citations:
+/// - Microsoft Learn: RtlNtStatusToDosError function
+#[no_mangle]
+extern "system" fn RtlNtStatusToDosError(status: NtStatus) -> Win32Error {
+    Win32Error::told_for(status)
 }
 /// Citations:
 /// - Microsoft Learn: RtlGetVersion function

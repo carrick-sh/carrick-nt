@@ -116,6 +116,20 @@ carrick_wire::mistakes! {
     AListIsAlwaysRight => ["carrick-nt-user heap::tests::a_list_with_a_block_of_somebody" says "somebody has it already"];
     /// A block begins in the region, and ends behind it.
     ARegionHasNoEnd => ["carrick-nt-user heap::model::the_last_block_of_the_region" says "there is room for one"];
+    /// The room ends in the middle of a letter, and its first bytes are there. No program could read them.
+    HalfALetterFits => ["carrick-nt-user a_letter_comes_whole_or_not_at_all" says "half a letter has come"];
+    /// The room ends in the middle of a pair, and its first half isn't there. On Windows it is, though half a letter in UTF-8 never comes.
+    APairComesWhole => ["carrick-nt-user half_of_a_pair_may_come" says "the first half is missing"];
+    /// A program only asks how much room it needs, and gets the text all the same, at null.
+    AQuestionForRoomWrites => ["carrick-nt-user a_question_for_the_room_writes_nothing" says "it has written"];
+    /// A text is so long that the count doesn't fit into the program's `int`.
+    ACountMayBeNegative => ["carrick-nt-user a_count_is_never_negative" says "a count that no program understands"];
+    /// A program wants to hear of a damaged text, and doesn't.
+    ADamagedTextIsFine => ["carrick-nt-user a_damaged_letter_is_as_long_as_on_windows" says "a damaged text passes"];
+    /// The second byte says that this is no letter, and all bytes that could belong to it are gone at once.
+    ADamagedLetterGoesOn => ["carrick-nt-user a_damaged_letter_is_as_long_as_on_windows" says "becomes something else"];
+    /// A thread wants less of its stack kept free than before, and gets that.
+    AGuaranteeShrinks => ["carrick-nt-user a_thread_keeps_what_it_was_promised" says "it was promised more"];
     /// A program asks for `readme.txt`, and doesn't find `README.TXT`.
     TheSizeOfALetterCounts => ["carrick-nt-user windows_says_which_names_are_the_same" says "are one name"];
     /// Two letters have the same large one, and are taken for the same.

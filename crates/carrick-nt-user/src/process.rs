@@ -180,3 +180,18 @@ pub fn can(feature: u32, says: CpuSays) -> bool {
         _ => false,
     }
 }
+
+/// `SetThreadStackGuarantee`: how much of its stack a thread has free if it runs over the end. Nobody uses that yet, because our stacks don't grow,
+/// so a thread only finds here what it was promised. It never gets less. `None` if the stack isn't so long.
+///
+/// Bare: counts of bytes, as a program has them.
+pub fn guarantee(before: u32, wants: u32, stack: u64) -> Option<u32> {
+    const PAGE: u32 = 0x1000;
+    let wants = wants.checked_next_multiple_of(PAGE)?;
+    let fits = u64::from(wants) < stack;
+    fits.then_some(if wrong!(AGuaranteeShrinks) {
+        wants
+    } else {
+        wants.max(before)
+    })
+}
