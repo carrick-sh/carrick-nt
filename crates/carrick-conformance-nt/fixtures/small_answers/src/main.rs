@@ -81,8 +81,9 @@ fn panic(_info: &PanicInfo) -> ! {
 unsafe extern "system" fn hears(_: u32) -> i32 {
     0
 }
+/// It returns something else than [`hears`]. The compiler makes one function of two that do the same, and then this one would be there.
 unsafe extern "system" fn never_added(_: u32) -> i32 {
-    0
+    1
 }
 unsafe fn modes() {
     // Whoever started this program may have left it any mode, so the first one isn't said.
@@ -214,6 +215,23 @@ unsafe fn copies() {
         copy.addr()
     );
 }
+/// A handle is a multiple of 4. What do its two lowest bits do?
+unsafe fn low_bits() {
+    let event = CreateEventA(null(), 1, 1, null());
+    say!("a handle is a multiple of 4: {}", event.addr() % 4 == 0);
+    let with = |bits: usize| event.map_addr(|its| its + bits);
+    for bits in 1..4 {
+        let (came, error) = after!(WaitForSingleObject(with(bits), 0));
+        say!("  a wait for it with {}: {:#x} error {}", bits, came, error);
+    }
+    let (yes, error) = after!(CloseHandle(with(3)));
+    say!("  closing it with 3: {} error {}", yes, error);
+    let (came, error) = after!(WaitForSingleObject(event, 0));
+    say!("  then a wait for itself: {:#x} error {}", came, error);
+    if came == 0 {
+        CloseHandle(event);
+    }
+}
 
 #[no_mangle]
 pub extern "C" fn mainCRTStartup() -> ! {
@@ -223,6 +241,7 @@ pub extern "C" fn mainCRTStartup() -> ! {
         control();
         process();
         copies();
+        low_bits();
         ExitProcess(0);
     }
 }
