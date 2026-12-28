@@ -94,7 +94,7 @@ done
 # It waits often, and takes about half a minute.
 capture pipe_rules --timeout 120
 capture pipe_rules --app-args close --timeout 120 --output tests/oracle/receipts/pipe_rules-close.json
-for name in tls_rules heap_rules address_waits rust_asks file_opens; do
+for name in tls_rules heap_rules address_waits rust_asks file_opens rust_names; do
   capture $name --timeout 60
 done
 capture tls_rules --app-args terminate --output tests/oracle/receipts/tls_rules-terminate.json
@@ -137,6 +137,7 @@ capture echo_cmdline_env --app-args "arg1 arg2" --env CARRICK_TEST=differential_
 | `address_waits` | a thread that waits until somebody says that a value has changed: which lengths and places are allowed, who wakes whom, and in which order. It waits often, and takes some seconds |
 | `rust_asks` | what else a program with Rust's standard library asks: text in UTF-8 that is damaged or doesn't fit, which error belongs to which status of `ntdll`, and libraries with names such as `api-ms-win-core-synch-l1-2-0.dll` |
 | `file_opens` | opening and reading a file as a Go program does: which names it finds, which error each mistake is, what a handle and a name say of a file and a folder, reading from a place and behind the end, and whole paths. It works in a folder of its own and takes it away again |
+| `rust_names` | what every program with Rust's standard library names, whether it uses it or not: a mutex with a name, which thread may let it go, a thread's own registers (`RtlCaptureContext`), and `NtReadFile` with one thing wrong after the other |
 | `handler_ends` | how a program ends when nobody takes its exception: which frames hear of it, whether the filter is asked again, and with which code it ends. Each word is another way |
 | `timer_rules` | when a timer is due, when it's due again, and what setting and cancelling it does. `timer_rules.exe early` counts what ends before its time. That is for a person to read, and no recording |
 | `library_names` | how libraries and functions are found by their names, and what each mistake is called |
