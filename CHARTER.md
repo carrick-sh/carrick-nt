@@ -24,6 +24,12 @@ shaped like Linux by accident.
 2. **The dependencies point one way: from here to Carrick.** The core never learns
    that Windows exists. If it lacks something, it gets it in neutral words, with a
    reason that holds without Windows.
+   **The core carries most of the technical foundations, and this repository expresses
+   them as Windows does.** (Owner, 2026-12-28, Carrick's charter, point 16) So before a
+   mechanism is built here, we ask whether Linux or an embedder could use it too. If
+   so, it goes into the core. An example is an operation that goes on after its call
+   has returned: the operation is the core's, and a completion port is how Windows
+   shows it.
 3. **Each personality can be built, tested and left out on its own.** A machine can
    have Linux, Windows or both. Today `carrick-kernel-both` and some tests here still
    name Linux. They belong to the outer repository that is planned for both.
