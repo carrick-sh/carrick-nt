@@ -273,10 +273,22 @@ pub const ADDRESS_WAITS: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/address_waits",
     kind: Kind::Program,
 };
+/// The same with the lengths that locks use, while a thread is suspended, and where nothing is.
+pub const ADDRESS_RULES: Kept = Kept {
+    file: "address_rules.exe",
+    package: "crates/carrick-conformance-nt/fixtures/address_rules",
+    kind: Kind::Program,
+};
 /// What else a program with Rust's standard library asks.
 pub const RUST_ASKS: Kept = Kept {
     file: "rust_asks.exe",
     package: "crates/carrick-conformance-nt/fixtures/rust_asks",
+    kind: Kind::Program,
+};
+/// Damaged texts in UTF-8 that don't fit, and places that aren't there.
+pub const TEXT_RULES: Kept = Kept {
+    file: "text_rules.exe",
+    package: "crates/carrick-conformance-nt/fixtures/text_rules",
     kind: Kind::Program,
 };
 /// How a program ends when nobody takes its exception.
@@ -372,7 +384,7 @@ pub const BCRYPTPRIMITIVES: Kept = Kept {
     package: "crates/carrick-bcryptprimitives",
     kind: Kind::Library,
 };
-pub const ALL: [Kept; 47] = [
+pub const ALL: [Kept; 49] = [
     HELLO_CONSOLE,
     ECHO_CMDLINE_ENV,
     START_STATE,
@@ -403,7 +415,9 @@ pub const ALL: [Kept; 47] = [
     TLS_RULES,
     HEAP_RULES,
     ADDRESS_WAITS,
+    ADDRESS_RULES,
     RUST_ASKS,
+    TEXT_RULES,
     HANDLER_ENDS,
     FILE_OPENS,
     WHAT_FOLLOWS,
@@ -442,7 +456,7 @@ const fn ends(name: &'static str, kept: Kept, words: &'static [&'static str]) ->
     Recording { name, kept, words }
 }
 /// Every recording that there must be.
-pub const RECORDINGS: [Recording; 100] = [
+pub const RECORDINGS: [Recording; 104] = [
     plain("hello_console", HELLO_CONSOLE),
     Recording {
         name: "echo_cmdline_env",
@@ -537,7 +551,19 @@ pub const RECORDINGS: [Recording; 100] = [
     plain("tls_rules", TLS_RULES),
     plain("heap_rules", HEAP_RULES),
     plain("address_waits", ADDRESS_WAITS),
+    plain("address_rules", ADDRESS_RULES),
+    ends(
+        "address_rules-value-nowhere",
+        ADDRESS_RULES,
+        &["value-nowhere"],
+    ),
+    ends(
+        "address_rules-other-nowhere",
+        ADDRESS_RULES,
+        &["other-nowhere"],
+    ),
     plain("rust_asks", RUST_ASKS),
+    plain("text_rules", TEXT_RULES),
     plain("file_opens", FILE_OPENS),
     plain("what_follows", WHAT_FOLLOWS),
     ends("what_follows-leaves", WHAT_FOLLOWS, &["leaves"]),

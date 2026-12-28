@@ -95,8 +95,13 @@ done
 capture pipe_rules --timeout 120
 capture pipe_rules --app-args close --timeout 120 --output tests/oracle/receipts/pipe_rules-close.json
 capture pipe_rules --app-args suspended --timeout 120 --output tests/oracle/receipts/pipe_rules-suspended.json
-for name in tls_rules heap_rules address_waits rust_asks file_opens rust_names what_follows folder_lists last_words; do
+for name in tls_rules heap_rules address_waits rust_asks text_rules file_opens rust_names what_follows folder_lists last_words; do
   capture $name --timeout 60
+done
+# It waits often, and takes about half a minute.
+capture address_rules --timeout 120
+for word in value-nowhere other-nowhere; do
+  capture address_rules --app-args $word --output tests/oracle/receipts/address_rules-$word.json
 done
 for word in makes twice; do
   capture last_words --app-args $word --timeout 60 --output tests/oracle/receipts/last_words-$word.json
@@ -147,7 +152,9 @@ capture echo_cmdline_env --app-args "arg1 arg2" --env CARRICK_TEST=differential_
 | `tls_rules` | the data that each thread has of its own because the program's file says so: what it begins with, where it lies, and which functions of the program hear of a thread's beginning and end. With the word `terminate` the program ends itself, and with `returns` its entry point returns |
 | `heap_rules` | blocks from the heap of the process: where they lie, how long they are, what stays when one becomes longer or shorter, and what is refused |
 | `address_waits` | a thread that waits until somebody says that a value has changed: which lengths and places are allowed, who wakes whom, and in which order. It waits often, and takes some seconds |
+| `address_rules` | the same with 1, 2 and 4 bytes, at odd places, and with sleepers of different lengths at one place. Also what a thread hears that was woken while it was suspended, and whose time was over then. With `value-nowhere` or `other-nowhere` one of the two addresses is where nothing is, and the exit code is the answer |
 | `rust_asks` | what else a program with Rust's standard library asks: text in UTF-8 that is damaged or doesn't fit, which error belongs to which status of `ntdll`, and libraries with names such as `api-ms-win-core-synch-l1-2-0.dll` |
+| `text_rules` | more about texts in UTF-8: damaged ones that don't fit, bytes that no letter has, the other names of the code page, and places that aren't there |
 | `file_opens` | opening and reading a file as a Go program does: which names it finds, which error each mistake is, what a handle and a name say of a file and a folder, reading from a place and behind the end, and whole paths. It works in a folder of its own and takes it away again |
 | `what_follows` | what comes after something has gone wrong: where a file's next read begins after one that had no place for its bytes, and what two handles of one file share. With the word `leaves` a function of its file calls `ExitThread` while `ExitProcess` runs, with `stays` another thread is there too, and with `twice` it gives a block of the heap back twice |
 | `folder_lists` | the names of a folder through its handle, as `os.ReadDir` of a Go program asks: how they come in pieces, what too little room does, and where a list begins again. Also what a handle says of its volume. It works in a folder of its own and takes it away again |
