@@ -71,7 +71,7 @@ capture() {
     --output tests/oracle/receipts/$name.json "$@" # a later --output replaces this one
 }
 for name in hello_console start_state wide_exit returns faults write_edges write_to_pipes write_partial; do capture $name; done
-for name in exceptions exceptions_stack handler_rules image_rules memory_rules waits_many thread_control file_rules unwinding thread_rules timer_rules library_names small_answers thread_stops memory_pages; do capture $name; done
+for name in exceptions exceptions_stack handler_rules image_rules memory_rules waits_many thread_control file_rules unwinding thread_rules timer_rules library_names small_answers more_answers pipes_and_words thread_stops memory_pages; do capture $name; done
 for name in handler_edges completion_port completion_port_threads; do capture $name; done
 for word in list-raises filter-raises instead no-stack nowhere mxcsr \
   lands-nowhere left-0 left-2 left-3 left-4; do
@@ -87,6 +87,9 @@ for word in final-list final-list-always final-frame-always final-filter final-f
 done
 for word in alone last other-exits; do
   capture thread_rules --app-args $word --timeout 240 --output tests/oracle/receipts/thread_rules-$word.json
+done
+for word in fail-fast fail-fast-record; do
+  capture more_answers --app-args $word --output tests/oracle/receipts/more_answers-$word.json
 done
 for word in wait vectors; do
   capture thread_stops --app-args $word --output tests/oracle/receipts/thread_stops-$word.json
@@ -108,20 +111,35 @@ capture echo_cmdline_env --app-args "arg1 arg2" --env CARRICK_TEST=differential_
 | `handler_rules` | the edges of handling an exception: a list of handlers that changes while it is asked, an exception that can't go on, answers that no handler may give, a stack pointer that is unusual, and which registers count when the program goes on |
 | `image_rules` | what Windows takes for a good program file: relocations at unusual places, tables that end with their section, and sizes that aren't right. It makes small files, loads each as a library and starts it as a program. |
 | `memory_rules` | where a reservation lies, what each call refuses, guard pages, views of a section, and the page with the clock |
-| `memory_pages` | `VirtualAlloc`, `VirtualFree`, `VirtualProtect` and `VirtualQuery`: where memory lies, what each call refuses, two regions side by side, what each protection allows, and guard pages |
+| `memory_pages` | `VirtualAlloc`, `VirtualFree`, `VirtualProtect` and `VirtualQuery`: where memory lies, what each call refuses, two regions side by side, what each protection allows, guard pages, each bit that can go with `MEM_RESERVE` and `MEM_COMMIT`, and an answer that lies in the page that changes |
 | `waits_many` | waiting for any or all of several objects: which index, what is taken, and mutexes whose owner has ended |
 | `thread_control` | suspending a thread, its registers, asynchronous procedure calls, and ending it |
 | `file_rules` | names without case, forbidden names, sharing, and deleting or renaming what is open |
 | `unwinding` | what one step up from a frame does to the registers, what a handler hears about its frame, and what a frame gets back when it takes an exception. Also an exception while another one is on its way |
 | `thread_rules` | what a thread begins with, how large its stack is, its exit code, and its slots for thread-local data. With a word it ends the first thread before the process, and the exit code is the answer |
+| `pipes_and_words` | reading from a pipe, also where nothing is yet and where nobody writes any more, how a file was opened, the current folder, and whether an error has words. The words are Microsoft's, so it prints only how long they are and how they end |
 | `timer_rules` | when a timer is due, when it's due again, and what setting and cancelling it does. `timer_rules.exe early` counts what ends before its time. That is for a person to read, and no recording |
 | `library_names` | how libraries and functions are found by their names, and what each mistake is called |
+| `more_answers` | what else a Go program asks: all of its environment at once, a line for a console, how errors are reported, what the CPU can do, a thread's priority, a timer without a name from the function for short letters (`CreateWaitableTimerA`), which Windows it is, and libraries by their whole paths. With a word it ends with `RaiseFailFastException`, and the exit code is the answer |
 | `small_answers` | small things that a Go program asks before its first line: error mode, kinds of handles, control handlers, and what a process is told about the machine |
 | `thread_stops` | what another thread can do to a suspended one: which parts of its registers a question fills in, which a change touches, what is refused, and calling a function in the middle of a loop, as a Go program does. With `wait` it moves a thread that is in a wait. With `vectors` it asks about the upper halves of the long vector registers, so the machine needs a CPU with AVX |
 | `handler_edges` | the settings with which a handler begins, a handler that fails or raises an exception itself, and a program that goes on, or lands, where it can't. With a word it ends in that way. Its word `fails-too` isn't recorded: a handler fails each time until the stack is full, and the program ended with `0xc0000094` in 10 of 20 runs and with `0xc0000005` in the others |
 | `completion_port` | a completion port without a file: the order of its packets, several at once, a time limit, and what each mistake is called |
 | `completion_port_threads` | the same with several threads: who wakes, and what a thread hears whose port is closed |
+| `clock_steps` | **no recording, a person runs it once and reads it.** It measures how often the clock moves in the page that every program can read, and how far: alone, with every CPU busy, and with a period of 1 ms if this Windows has that. It takes about a minute |
 | `image_ends` | **no recording, a person runs it once and reads it.** It starts a file whose last list has no end before the image's end, again and again, and says how each of them ends. Without a word that's the import directory, and with the word `names` a list of names. It takes up to twenty minutes |
+
+**What is easily misread in these recordings**
+- Some answers are facts about the one image that all of them come from, and no rules of Windows: the version `10.0.26100`, `C:\` as the current folder, that there are no German words for an error, how many characters the English ones have, and which libraries lie in the system's folder.
+- `more_answers`: "a library that nobody has loaded" was there already. The program itself had loaded it a moment before, by its whole path. So the lines below that one say nothing about a new library.
+- `pipes_and_words`: "error 50" after a read on another thread that worked. The thread never sets its last error before the read, and a new thread on Windows begins with 50 (`thread_rules.json`). So it's most likely left over from there, and `ReadFile` has set nothing.
+- `pipes_and_words` says at its top that it prints only how long the words are and how they end. There is one line more: with little room, it prints the first character that Windows left there, `0x54`.
+- `clock_steps`: with every CPU busy, the longest step was about 26 ms. The thread that measures shares its CPU then, and sees nothing while it waits for its turn. So this doesn't show that the clock stood still.
+
+**For the next recordings**
+- A library that really nobody has loaded: asked first, before any path.
+- With little room for the words of an error: only whether something is there, and not what.
+- `GetModuleHandleW` with the name of the program's own `.exe` file, `FreeLibrary` with an address where no library begins, and `LoadLibraryExW` with a mixture of the flags that say where to look.
 
 Our own libraries can't run all of them yet. `crates/carrick-nt/tests/windows.rs` has those that they do.
 

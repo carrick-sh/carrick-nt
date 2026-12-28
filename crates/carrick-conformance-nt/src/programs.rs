@@ -155,6 +155,12 @@ pub const IMAGE_ENDS: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/image_ends",
     kind: Kind::Program,
 };
+/// How often the clock moves in the page that every program can read. It's a measurement.
+pub const CLOCK_STEPS: Kept = Kept {
+    file: "clock_steps.exe",
+    package: "crates/carrick-conformance-nt/fixtures/clock_steps",
+    kind: Kind::Program,
+};
 /// Reserving, committing, guard pages, views of a section, and the page with the clock.
 pub const MEMORY_RULES: Kept = Kept {
     file: "memory_rules.exe",
@@ -209,6 +215,18 @@ pub const SMALL_ANSWERS: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/small_answers",
     kind: Kind::Program,
 };
+/// What else a Go program asks, and how it ends if nobody can go on.
+pub const MORE_ANSWERS: Kept = Kept {
+    file: "more_answers.exe",
+    package: "crates/carrick-conformance-nt/fixtures/more_answers",
+    kind: Kind::Program,
+};
+/// Reading from a pipe, how a file was opened, the current folder, and whether an error has words.
+pub const PIPES_AND_WORDS: Kept = Kept {
+    file: "pipes_and_words.exe",
+    package: "crates/carrick-conformance-nt/fixtures/pipes_and_words",
+    kind: Kind::Program,
+};
 /// What a program can do with its own memory, but for views of a section.
 pub const MEMORY_PAGES: Kept = Kept {
     file: "memory_pages.exe",
@@ -254,7 +272,7 @@ pub const BCRYPTPRIMITIVES: Kept = Kept {
     package: "crates/carrick-bcryptprimitives",
     kind: Kind::Library,
 };
-pub const ALL: [Kept; 31] = [
+pub const ALL: [Kept; 34] = [
     HELLO_CONSOLE,
     ECHO_CMDLINE_ENV,
     START_STATE,
@@ -269,6 +287,7 @@ pub const ALL: [Kept; 31] = [
     HANDLER_RULES,
     IMAGE_RULES,
     IMAGE_ENDS,
+    CLOCK_STEPS,
     MEMORY_RULES,
     WAITS_MANY,
     THREAD_CONTROL,
@@ -278,6 +297,8 @@ pub const ALL: [Kept; 31] = [
     TIMER_RULES,
     LIBRARY_NAMES,
     SMALL_ANSWERS,
+    MORE_ANSWERS,
+    PIPES_AND_WORDS,
     THREAD_STOPS,
     MEMORY_PAGES,
     HANDLER_EDGES,
@@ -308,7 +329,7 @@ const fn ends(name: &'static str, kept: Kept, words: &'static [&'static str]) ->
     Recording { name, kept, words }
 }
 /// Every recording that there must be.
-pub const RECORDINGS: [Recording; 62] = [
+pub const RECORDINGS: [Recording; 66] = [
     plain("hello_console", HELLO_CONSOLE),
     Recording {
         name: "echo_cmdline_env",
@@ -389,6 +410,14 @@ pub const RECORDINGS: [Recording; 62] = [
     plain("timer_rules", TIMER_RULES),
     plain("library_names", LIBRARY_NAMES),
     plain("small_answers", SMALL_ANSWERS),
+    plain("more_answers", MORE_ANSWERS),
+    ends("more_answers-fail-fast", MORE_ANSWERS, &["fail-fast"]),
+    ends(
+        "more_answers-fail-fast-record",
+        MORE_ANSWERS,
+        &["fail-fast-record"],
+    ),
+    plain("pipes_and_words", PIPES_AND_WORDS),
     plain("thread_stops", THREAD_STOPS),
     plain("memory_pages", MEMORY_PAGES),
     ends("thread_stops-wait", THREAD_STOPS, &["wait"]),
@@ -417,10 +446,13 @@ pub const RECORDINGS: [Recording; 62] = [
     plain("completion_port_threads", COMPLETION_PORT_THREADS),
 ];
 /// Programs that a person runs and reads, and why no recording of them can be the same twice.
-pub const NEVER_RECORDED: [(Kept, &str); 1] = [(
-    IMAGE_ENDS,
-    "it counts how a race in Windows' own loader ends, and says how long that took",
-)];
+pub const NEVER_RECORDED: [(Kept, &str); 2] = [
+    (
+        IMAGE_ENDS,
+        "it counts how a race in Windows' own loader ends, and says how long that took",
+    ),
+    (CLOCK_STEPS, "it measures times"),
+];
 impl Recording {
     pub fn path(&self) -> PathBuf {
         let folder = root().join("tests/oracle/receipts");

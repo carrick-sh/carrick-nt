@@ -51,6 +51,9 @@ impl Win32Error {
     /// ERROR_NO_SYSTEM_RESOURCES (1450).
     pub const NO_SYSTEM_RESOURCES: Self = Self(1450);
 
+    /// What an answer hits that lies in a guard page. It has no number of its own, and Windows gives that of the status (`memory_pages.json`).
+    pub const GUARD_PAGE: Self = Self(NtStatus::STATUS_GUARD_PAGE_VIOLATION.as_u32());
+
     /// What Win32 says for a status. `None` if the call has done what it should.
     ///
     /// Two of them look like success and aren't: the time is over, and what a thread waited for has gone.
@@ -78,6 +81,7 @@ impl Win32Error {
             }
             NtStatus::STATUS_INSUFFICIENT_RESOURCES => Self::NO_SYSTEM_RESOURCES,
             NtStatus::STATUS_PIPE_CLOSING => Self::NO_DATA,
+            NtStatus::STATUS_GUARD_PAGE_VIOLATION => Self::GUARD_PAGE,
             NtStatus::STATUS_NOT_IMPLEMENTED => Self::INVALID_FUNCTION,
             _ if status.is_success() => return None,
             _ => Self::GEN_FAILURE,

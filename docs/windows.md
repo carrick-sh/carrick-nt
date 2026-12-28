@@ -42,7 +42,7 @@ A program sees something else here than on real Windows, and it's meant to be so
 ## Memory
 - **Committed pages can still be missing.** Windows says no at once if it hasn't enough memory for what a program commits. Here each page comes with its first touch, and if there is no memory for it then, the program ends. The kernel under us doesn't say yet how much is left.
 - **A program can't give back a part of its file, nor a thread's stack.** `VirtualFree` says that nobody has written it, but for a whole file: that is refused as on Windows.
-- **Only `MEM_RESERVE`, `MEM_COMMIT` and `MEM_TOP_DOWN` mean something for `VirtualAlloc`.** Bit 0 is let through, as on Windows (`memory_pages.json`). With any other flag it says that nobody has written it. `PAGE_NOCACHE` and `PAGE_WRITECOMBINE` are refused.
+- **Only `MEM_RESERVE`, `MEM_COMMIT` and `MEM_TOP_DOWN` mean something for `VirtualAlloc`.** Some other bits are let through and do nothing, as on Windows (`memory_pages.json`). One of them is `MEM_WRITE_WATCH`: we have no `GetWriteWatch` that could say which pages were written. `MEM_RESET` and `MEM_RESET_UNDO` say that nobody has written them. `PAGE_NOCACHE` and `PAGE_WRITECOMBINE` are refused.
 - **A new region has a high place, and the same one in each run.** It isn't always the highest that is free, because a small hole may be passed over. On Windows it's another place each time.
 
 ## Timers and clocks
@@ -88,17 +88,17 @@ We chose these, and real Windows may do something else.
 - `GetCurrentThread()` in a list for `WaitForMultipleObjects` is the thread itself, as in a wait for one object.
 - A program's file is one region, with all that lies between two of its parts. Nobody may touch what is there.
 - `VirtualProtect` with write-copy for a page of a program's file says that nobody has written it. For other pages it's refused, and Windows was asked about those.
-- `VirtualAlloc` for 0 bytes is refused, wherever they are. Windows was asked with a null address only (`memory_pages.json`).
-- `MEM_COMMIT` for a page of a thread's stack or of a file is refused with error 487.
-- If the place for the old protection lies in the pages that `VirtualProtect` changes, and the program can't write there any more, the call fails with error 998. The pages have changed all the same.
 - A program can give back the block of its process and its parameters. Our libraries read both, so its next call can fail then.
 - `VirtualProtect` can open the pages below a stack that nobody may touch. A thread that needs more than its stack finds memory there then.
-- Only the buffer of `WriteFile` uses up a guard page without a word. If an answer has to go to a guard page, the call fails, and the guard stays.
 - Without memory for the kernel's own list, `VirtualAlloc` may have committed some of the pages when it says no.
 - If an instruction fails because another thread has just changed a page, and the page allows it by the time that the kernel looks, the program goes on and hears nothing.
 - If nobody can read the address of the time that a program gives to `SetWaitableTimer`, the program has an exception there.
-- A library by its whole path isn't found. Windows says that it isn't the one that is there by its name (`library_names.json`). Nobody has asked yet what it is.
 - `GetProcAddress` and `GetModuleFileNameW` say that there is no such library for an address where none begins.
+- `GetModuleHandleW` with the name of the program's own `.exe` file says that there is no such library. With null it gives the program's place.
+- `FreeLibrary` says that there is no such library for an address where none begins.
+- `LoadLibraryExW` takes any mixture of the flags that say where to look, also one that Microsoft's page doesn't allow.
+- `MEM_COMMIT` for a page of a program's file is refused with error 5. Windows was asked about a page of code only (`memory_pages.json`).
+- If the place for an answer of the kernel is a guard page, the guard is used up, and the error has the number of the alarm, `0x80000001`. Windows was asked about `VirtualProtect` and `VirtualQuery` (`memory_pages.json`). Here it's the same for the status block of `NtWriteFile`.
 - `LoadLibraryExW` refuses anything but null for its second argument, which Microsoft's page calls reserved.
 - `CreateEventW` leaves the last error as it was if it works.
 - The lowest two bits of a handle say nothing in every call that takes one. Windows was asked about a wait for an event and about closing one (`small_answers.json`).
@@ -131,6 +131,13 @@ None of these is meant to stay. Each is recorded, but for one.
 We read a file before there is a program, so there is no exit code yet. That changes when our `ntdll` loads files itself. `image_rules.rs` compares all other files with the recording.
 
 The last one isn't recorded. Windows starts such a program, and its loader reads behind the image. With a debugger, in 20 rounds: 11 times the first thread met the bad address, and the program ended with `0xc0000005`. 9 times another thread did, and nothing more happened for 10 seconds. Without a debugger, some were still there after 70 seconds. We conclude that it depends on the thread. The import directory may have the same race and lose it more rarely: it ended alike in all 20 runs of the recording, and in 300 more rounds none stayed.
+
+**Libraries** (`more_answers.exe`)
+
+| A program asks for | Windows | We |
+|---|---|---|
+| `ntdll.dll` by its whole path | It's the library that is there by its name | There is no such library |
+| `bcryptprimitives.dll` by its whole path | Loading it works, and it's the one by its name | There is no such library |
 
 ## Limits of our own
 - Each library and each function that a program file names counts towards a limit of 4,096 imports.

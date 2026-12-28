@@ -184,4 +184,12 @@ carrick_wire::mistakes! {
     ACutIsFoundLate => ["carrick-guest-nt load::tests::a_cut_file_is_refused_first" says "nobody has looked how long the file is"];
     /// The machine stops at a file that can't be read, with all of its programs.
     ADamagedFileIsFatal => ["carrick-nt a_program_whose_file_is_damaged" says "it isn't the only one that ends"];
+    /// `VirtualAlloc` lets every flag through.
+    AnyFlagWillDo => ["carrick-nt memory_has_the_rules_of_windows" says "memory_pages.exe isn't as on Windows"];
+    /// A page of the program's file can be committed like others.
+    AFilesPageIsOrdinary => ["carrick-nt memory_has_the_rules_of_windows" says "memory_pages.exe isn't as on Windows"];
+    /// `VirtualProtect` says no because its answer has no place any more, and the pages have changed.
+    AnAnswerHasToArrive => ["carrick-nt memory_has_the_rules_of_windows" says "memory_pages.exe isn't as on Windows"];
+    /// An answer goes to a guard page, and nobody hears of the guard.
+    AnAnswerHitsNoGuard => ["carrick-nt memory_has_the_rules_of_windows" says "memory_pages.exe isn't as on Windows"];
 }
