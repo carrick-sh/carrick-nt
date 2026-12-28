@@ -29,10 +29,14 @@ A program sees something else here than on real Windows, and it's meant to be so
 - **An event can't have a name.** Another program could find it by that, and here no program can find another one's objects yet.
 - **`SwitchToThread` always says that no other thread was ready.** Others do get their turn. Our kernel doesn't tell if there was one.
 - **A program that writes into its block at `0x1480` by itself finds the value there, and not with `TlsGetValue`.** A value counts for `TlsGetValue` only if `TlsSetValue` has put it there since the slot was given out. That is how a new slot is empty for every thread without going through all of them. Programs built by Go do both with their own instructions.
+- **A program that reads its block at `0x1480 + 8 * slot` by itself may find an old value.** If a slot was given back and given out again, `TlsGetValue` says 0 for it, and the old value still lies there until the thread sets a new one. A program that asks for its slots once and keeps them never sees that.
+- **Whether a value is an old one is known by a number that begins again after 2^32 changes of a slot.** A thread that has kept a value from exactly that long ago would find it again.
 
 ## Not asked yet
 We chose these, and real Windows may do something else.
-- A thread's stack is as long as the program's file says if `CreateThread` asks for less than 64 KiB. Windows does so for one byte, and for 64 KiB it doesn't (`thread_rules.json`).
+- A thread's stack is as long as the program's file says if `CreateThread` asks for less than 64 KiB. Windows does so for one byte, and for 64 KiB it doesn't (`thread_rules.json`). If the file says 0, a stack has 64 KiB.
+- `CreateEventW` leaves the last error as it was if it works.
+- The lowest two bits of a handle say nothing in every call that takes one. Windows was asked about a wait for an event and about closing one (`small_answers.json`).
 - A wait goes on if another thread closes the handle that it began with, and ends as if the handle were still there. Microsoft's page calls it undefined.
 - A thread takes a handler out of a list while another thread has an exception. If that one has just got the handler from the list, it still asks it once. The program can't give back the handler's memory at once.
 - A frame that answers 3 each time is asked again each time, until the search has taken all of its steps. Then the program ends with the exception's own code. Windows was asked about a frame that answers 3 once (`handler_rules-answers-3.json`).

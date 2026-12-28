@@ -221,7 +221,7 @@ where
     <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
 {
     let [stays, is, ..] = call.first.map(low_half);
-    let after = if stays != 0 {
+    let after = if stays != 0 || wrong!(EveryEventStays) {
         After::Stays
     } else {
         After::IsReset

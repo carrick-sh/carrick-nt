@@ -1,9 +1,11 @@
-//! Threads of one program, as the kernel has them. What a program for Windows sees of them, `windows.rs` compares with real Windows.
+//! Threads of one program, as the kernel has them. What a program for Windows sees of them, `windows.rs` compares with real Windows. One small
+//! program goes through our libraries here, for a kind of event that no recorded program has yet.
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 mod common;
 #[macro_use]
 mod ours;
 use carrick::{End, How, LaunchSpec};
+use carrick_nt::Program;
 use carrick_nt_abi::{NtServiceId, NtStatus};
 use carrick_wire::bytes_of;
 use common::*;
@@ -478,8 +480,8 @@ fn a_thread_without_memory_leaves_nothing() {
 }
 
 code!(fails, "ud2");
-/// Nobody handles an exception of the second thread, so the program ends with its code. The first one waits for that thread then: there is one
-/// CPU, and it has nothing else to do.
+/// Nobody handles an exception of the second thread, so the program ends with its code. The first one is there too, and only waits for that
+/// thread. If the new one gets the only CPU before that wait begins, the result is the same.
 #[test]
 fn a_failing_thread_ends_the_one_that_waits_for_it() {
     alone(|| {
@@ -551,6 +553,129 @@ fn what_cant_be_is_refused() {
         let [code, number] = found.more[13];
         assert_eq!(code, u64::from(RUNS.as_u32()));
         assert_ne!(number, found.more[5][1], "two threads with one number");
+        nothing_is_left(machine);
+    })
+}
+
+// A whole program file: its heads, and one section with the code and the names of what it wants from `kernel32`. It has an event that is reset
+// by itself. The exit code has a digit for each call after the first: 1 if a wait got the event or a call worked, 2 if a wait's time was over.
+code!(
+    an_event_file,
+    "10: .ascii \"MZ\"",
+    ".org 10b + 60, 0",
+    ".long 64",
+    ".ascii \"PE\\0\\0\"",
+    // x86-64, one section, the length of the optional heads, "it can run".
+    ".word 0x8664, 1",
+    ".long 0, 0, 0",
+    ".word 240, 2",
+    // PE32+.
+    ".word 0x20b, 0",
+    ".long 0, 0, 0",
+    // Where it begins, where its code is, and where all of it wants to be.
+    ".long 0x1000, 0x1000",
+    ".quad 0x140000000",
+    // A page in memory, a sector in the file.
+    ".long 0x1000, 0x200",
+    ".word 6, 0, 0, 0, 6, 0",
+    ".long 0",
+    // The whole length, the length of the heads, "console".
+    ".long 0x2000, 0x200, 0",
+    ".word 3, 0",
+    // The stack and the heap.
+    ".quad 0x100000, 0x1000, 0x100000, 0x1000",
+    // Sixteen directories. The second says what it imports.
+    ".long 0, 16",
+    ".quad 0",
+    ".long 0x1000 + (30f - 20f), 40",
+    ".fill 14, 8, 0",
+    // The section: it's read, and it runs.
+    ".ascii \".text\\0\\0\\0\"",
+    ".long 0x400, 0x1000, 0x400, 0x200, 0, 0, 0, 0x60000020",
+    ".org 10b + 0x200, 0",
+    "20: sub rsp, 40",
+    // An event that is set.
+    "xor ecx, ecx",
+    "xor edx, edx",
+    "mov r8d, 1",
+    "xor r9d, r9d",
+    "call qword ptr [rip + 50f]",
+    "mov rbx, rax",
+    "xor edi, edi",
+    "call 25f",
+    "call 25f",
+    "call 22f",
+    "call 23f",
+    "call 25f",
+    "call 22f",
+    "call 25f",
+    "call 25f",
+    "mov ecx, edi",
+    "call qword ptr [rip + 54f]",
+    "ud2",
+    "22: lea rsi, [rip + 51f]",
+    "jmp 24f",
+    "23: lea rsi, [rip + 52f]",
+    // It works, or it doesn't.
+    "24: sub rsp, 40",
+    "mov rcx, rbx",
+    "call qword ptr [rsi]",
+    "neg eax",
+    "sbb eax, eax",
+    "neg eax",
+    "jmp 28f",
+    // A look: a wait without a time.
+    "25: sub rsp, 40",
+    "mov rcx, rbx",
+    "xor edx, edx",
+    "call qword ptr [rip + 53f]",
+    "mov ecx, 1",
+    "test eax, eax",
+    "jz 27f",
+    "mov ecx, 2",
+    "cmp eax, 0x102",
+    "je 27f",
+    "mov ecx, 15",
+    "27: mov eax, ecx",
+    "28: shl edi, 4",
+    "or edi, eax",
+    "add rsp, 40",
+    "ret",
+    ".balign 8",
+    // One library: the names, the library's name, and the addresses. Then an empty entry.
+    "30: .long 0x1000 + (40f - 20b), 0, 0, 0x1000 + (60f - 20b), 0x1000 + (50f - 20b)",
+    ".long 0, 0, 0, 0, 0",
+    "40: .quad 0x1000 + (61f - 20b), 0x1000 + (62f - 20b), 0x1000 + (63f - 20b)",
+    ".quad 0x1000 + (64f - 20b), 0x1000 + (65f - 20b), 0",
+    "50: .quad 0x1000 + (61f - 20b)",
+    "51: .quad 0x1000 + (62f - 20b)",
+    "52: .quad 0x1000 + (63f - 20b)",
+    "53: .quad 0x1000 + (64f - 20b)",
+    "54: .quad 0x1000 + (65f - 20b), 0",
+    "60: .asciz \"KERNEL32.dll\"",
+    "61: .asciz \"\\0\\0CreateEventW\"",
+    "62: .asciz \"\\0\\0SetEvent\"",
+    "63: .asciz \"\\0\\0ResetEvent\"",
+    "64: .asciz \"\\0\\0WaitForSingleObject\"",
+    "65: .asciz \"\\0\\0ExitProcess\"",
+    ".org 10b + 0x600, 0",
+);
+/// It's set, and two look. It's set and reset, and one looks. It's set, and two look.
+#[test]
+fn an_event_that_is_reset_by_itself() {
+    alone(|| {
+        let machine = machine(1);
+        let what = Program::new(an_event_file().to_vec());
+        let end = run(&machine, what.try_into().expect("it can start")).end;
+        assert_eq!(end.how, How::Exited);
+        let [got, over, worked] = [1, 2, 1];
+        let digits = [got, over, worked, worked, over, worked, got, over];
+        let code = digits.into_iter().fold(0, |code, digit| code << 4 | digit);
+        assert_eq!(
+            end.code, code,
+            "a call said something else: {:#x}",
+            end.code
+        );
         nothing_is_left(machine);
     })
 }

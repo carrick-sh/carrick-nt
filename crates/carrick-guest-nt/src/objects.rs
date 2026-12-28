@@ -37,7 +37,7 @@ pub(crate) enum Object<S: Sys> {
     Input(Option<Ref<Stream<S>>>),
     /// `None` is one that nobody wants.
     Output(Option<Ref<Stream<S>>>),
-    /// Whatever a program can wait for: a thread.
+    /// Whatever a program can wait for: a thread or an event.
     Waitable(Ref<Waitable<S>>),
 }
 impl<S: Sys> Clone for Object<S> {
