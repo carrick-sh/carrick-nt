@@ -215,6 +215,23 @@ unsafe fn copies() {
         copy.addr()
     );
 }
+/// A handle is a multiple of 4. What do its two lowest bits do?
+unsafe fn low_bits() {
+    let event = CreateEventA(null(), 1, 1, null());
+    say!("a handle is a multiple of 4: {}", event.addr() % 4 == 0);
+    let with = |bits: usize| event.map_addr(|its| its + bits);
+    for bits in 1..4 {
+        let (came, error) = after!(WaitForSingleObject(with(bits), 0));
+        say!("  a wait for it with {}: {:#x} error {}", bits, came, error);
+    }
+    let (yes, error) = after!(CloseHandle(with(3)));
+    say!("  closing it with 3: {} error {}", yes, error);
+    let (came, error) = after!(WaitForSingleObject(event, 0));
+    say!("  then a wait for itself: {:#x} error {}", came, error);
+    if came == 0 {
+        CloseHandle(event);
+    }
+}
 
 #[no_mangle]
 pub extern "C" fn mainCRTStartup() -> ! {
@@ -224,6 +241,7 @@ pub extern "C" fn mainCRTStartup() -> ! {
         control();
         process();
         copies();
+        low_bits();
         ExitProcess(0);
     }
 }
