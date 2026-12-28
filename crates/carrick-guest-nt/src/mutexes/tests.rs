@@ -1,7 +1,8 @@
 //! What no program can make happen for certain: several wait for one mutex already when its owner ends, or an owner is ended in the very moment in
 //! which it gets one.
 //!
-//! Each process here stands for one thread of a program, and says itself which one. There is one CPU, so everything has its order.
+//! Each process here stands for one thread of a program, and says itself which one. There is one CPU, so everything has its order. Only
+//! [`each_end_of_an_owner_is_told_once`] has four.
 extern crate std;
 use super::*;
 use crate::{
@@ -12,7 +13,11 @@ use carrick_kernel::{Kill, Process};
 use carrick_ladder::alone::alone;
 use carrick_mem::Pool;
 use carrick_sync::Top;
-use carrick_wire::StartError;
+use carrick_wire::{StartError, Ticks};
+use core::{
+    sync::atomic::{AtomicU32, Ordering::SeqCst},
+    time::Duration,
+};
 use std::{sync::Mutex as Kept, vec, vec::Vec};
 
 /// What a thread does, by the first byte. The second one says which thread it is, and the others which objects that is about.
@@ -35,10 +40,18 @@ const STOPS_IT: u8 = 9;
 const LETS_IT_GO_ON: u8 = 10;
 /// Nobody needs anything any more.
 const GOES: u8 = 11;
+/// It waits, but only for a millisecond.
+const WAITS_A_WHILE: u8 = 12;
+/// It waits for the beginning, and then takes the first mutex again and again. Each time it lets it go or ends.
+const RUNS: u8 = 13;
+/// So often.
+const ROUNDS: u32 = 4000;
 
 const MUTEX: u8 = 0;
 const OTHER: u8 = 1;
 const EVENT: u8 = 2;
+/// Those that run wait for this one, and it stays set.
+const BEGINS: u8 = 3;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Says {
@@ -50,21 +63,28 @@ enum Says {
     Dying(usize),
     /// So many were in its list when it ended.
     Ended(usize),
+    /// It has run to its end.
+    HasRun,
 }
-use Says::{Dying, Ended, LetGo, Refused};
+use Says::{Dying, Ended, HasRun, LetGo, Refused};
 const TAKEN: Says = Says::Came(Came::Object(0));
 const LEFT: Says = Says::Came(Came::Left(0));
 const NOT_YET: Says = Says::Came(Came::TimeOver);
 static HEARD: Kept<Vec<(u8, Says)>> = Kept::new(Vec::new());
 /// The one that waits, for whoever ends it.
 static WAITING: Kept<Option<Ref<Process<S>>>> = Kept::new(None);
+/// Who has the first mutex, as those that run see it: 0 for nobody, or one more than its number.
+static OWNER: AtomicU32 = AtomicU32::new(0);
+/// So many of them have ended as its owner, and so often has somebody heard that.
+static ENDS_OF_OWNERS: AtomicU32 = AtomicU32::new(0);
+static TOLD: AtomicU32 = AtomicU32::new(0);
 struct Threads {
     all: Pool<Waitable<S>>,
     objects: Kept<Vec<Ref<Waitable<S>>>>,
     threads: Kept<Vec<&'static Itself<S>>>,
 }
 impl Threads {
-    /// Two mutexes, and an event that is reset by itself.
+    /// Two mutexes, an event that is reset by itself, and one that isn't.
     fn objects(&'static self, cx: &mut Cx<'_, S>) -> Result<Vec<Ref<Waitable<S>>>, NoMemory> {
         let mut all = self.objects.lock().expect("nobody failed");
         if all.is_empty() {
@@ -72,6 +92,7 @@ impl Threads {
                 made(&mut cx.at, None, None)?.0,
                 made(&mut cx.at, None, None)?.0,
                 Waitable::event(Is::NotSet, After::IsReset),
+                Waitable::event(Is::NotSet, After::Stays),
             ] {
                 all.push(Ref::new(&mut cx.at, &self.all, its)?)
             }
@@ -121,22 +142,26 @@ impl Shared for Threads {
             its.expect("one waits").end(&mut cx.at, Kill::OutOfMemory)
         };
         match *does {
-            WAITS | LOOKS => {
-                let limit = if *does == WAITS {
+            WAITS | WAITS_A_WHILE | LOOKS => {
+                let limit = if *does == LOOKS {
+                    Limit::Now
+                } else {
                     let me = Some(cx.process().clone());
                     *WAITING.lock().expect("nobody failed") = me;
                     let thread = cx.thread();
                     itself.stops.runs(&mut cx.at, thread);
-                    Limit::Never
-                } else {
-                    Limit::Now
+                    if *does == WAITS {
+                        Limit::Never
+                    } else {
+                        Limit::After(Duration::from_millis(1))
+                    }
                 };
                 heard(match waits(cx, itself, &these, limit) {
                     Ok(came) => Says::Came(came),
                     Err(Early::Refused(why)) => Refused(why),
                     Err(_) => Dying(all_left(cx, itself)),
                 });
-                if *does == WAITS {
+                if *does != LOOKS {
                     WAITING.lock().expect("nobody failed").take();
                     itself.stops.has_ended(&mut cx.at)
                 }
@@ -170,10 +195,46 @@ impl Shared for Threads {
             LETS_IT_GO_ON => {
                 itself.stops.let_go(&mut cx.at);
             }
+            RUNS => {
+                let thread = cx.thread();
+                itself.stops.runs(&mut cx.at, thread);
+                let began = waits(cx, itself, &these[1..], Limit::Never);
+                assert_eq!(began.map_err(drop), Ok(Came::Object(0)));
+                runs(cx, itself, *who, &these[..1]);
+                itself.stops.has_ended(&mut cx.at);
+                heard(HasRun)
+            }
             GOES => self.objects.lock().expect("nobody failed").clear(),
             _ => unreachable!("no such byte"),
         }
         Ok(())
+    }
+}
+/// Waits with a limit and without one, and lets the mutex go or ends. The first wait has none.
+fn runs(cx: &mut Cx<'_, S>, itself: &Itself<S>, who: u8, mutex: &[Ref<Waitable<S>>]) {
+    let me = u32::from(who) + 1;
+    for nth in 0..ROUNDS {
+        let limit = if nth % 4 == 3 {
+            Limit::After(Duration::from_micros(20))
+        } else {
+            Limit::Never
+        };
+        match waits(cx, itself, mutex, limit) {
+            Ok(Came::TimeOver) => continue,
+            Ok(Came::Object(0)) => (),
+            Ok(Came::Left(0)) => {
+                TOLD.fetch_add(1, SeqCst);
+            }
+            _ => panic!("nobody has ended this thread, and there is one mutex"),
+        }
+        assert_eq!(OWNER.swap(me, SeqCst), 0, "two have it at once");
+        assert_eq!(OWNER.swap(0, SeqCst), me, "two have it at once");
+        if (nth + u32::from(who)).is_multiple_of(3) {
+            ENDS_OF_OWNERS.fetch_add(1, SeqCst);
+            assert_eq!(all_left(cx, itself), 1, "it has just this one")
+        } else {
+            assert_eq!(itself.lets_go(&mut cx.at, &mutex[0]), Ok(()))
+        }
     }
 }
 /// It's started once all others sleep or have gone.
@@ -340,6 +401,94 @@ fn an_owner_may_be_ended_as_it_gets_a_mutex() {
             ends(all)
         },
     )
+}
+/// A program may name one mutex twice, and then the thread has two places in its line. It gets the mutex once, for the first of them.
+#[test]
+fn a_mutex_may_be_named_twice_in_one_wait() {
+    alone(
+        "mutexes::tests::a_mutex_may_be_named_twice_in_one_wait",
+        || {
+            let mut all = Processes::of::<Threads>(1);
+            assert_eq!(then(&mut all, &[LOOKS, 1, MUTEX, MUTEX]), [(1, TAKEN)]);
+            assert_eq!(then(&mut all, &[WAITS, 2, MUTEX, MUTEX]), []);
+            assert_eq!(then(&mut all, &[WAITS, 3, MUTEX]), []);
+            assert_eq!(then(&mut all, &[ENDS, 1]), [(1, Ended(1)), (2, LEFT)]);
+            // It has it once, and its other place is gone from the line.
+            let heard = then(&mut all, &[LETS_GO, 2, MUTEX]);
+            assert_eq!(heard, [(2, LetGo(None)), (3, TAKEN)], "it had it twice");
+            for (who, had) in [(2, 0), (3, 1)] {
+                assert_eq!(then(&mut all, &[ENDS, who]), [(who, Ended(had))]);
+            }
+            ends(all)
+        },
+    )
+}
+/// The owner ends in the moment in which the time of the one that waits is over. The kernel looks at the clock before the owner's turn, so the time is
+/// first here. Then the next one gets the mutex, and hears of the end. The other order can't be made to happen on one CPU, but
+/// both can happen in [`each_end_of_an_owner_is_told_once`].
+#[test]
+fn a_time_is_over_as_an_owner_ends() {
+    alone("mutexes::tests::a_time_is_over_as_an_owner_ends", || {
+        let mut all = Processes::of::<Threads>(1);
+        all.stop_the_clock();
+        let mut owner = 1;
+        for an_alarm_rings in [false, true] {
+            assert_eq!(then(&mut all, &[LOOKS, owner, MUTEX]), [(owner, TAKEN)]);
+            let (waits, next) = (owner + 1, owner + 2);
+            assert_eq!(then(&mut all, &[WAITS_A_WHILE, waits, MUTEX]), []);
+            all.time_passes(A_LONG_TIME);
+            if an_alarm_rings {
+                all.alarms()
+            }
+            let heard = then(&mut all, &[ENDS, owner]);
+            let expected = [(waits, NOT_YET), (owner, Ended(1))];
+            assert_eq!(heard, expected, "its time was over");
+            let heard = then(&mut all, &[LOOKS, next, MUTEX]);
+            assert_eq!(
+                heard,
+                [(next, LEFT)],
+                "it was free, and nobody has said why"
+            );
+            assert_eq!(
+                then(&mut all, &[LETS_GO, next, MUTEX]),
+                [(next, LetGo(None))]
+            );
+            for who in [waits, next] {
+                assert_eq!(then(&mut all, &[ENDS, who]), [(who, Ended(0))]);
+            }
+            owner = next + 1
+        }
+        ends(all)
+    })
+}
+/// More than a millisecond, however fast the machine counts.
+const A_LONG_TIME: Ticks = Ticks(1 << 40);
+/// Six threads on four CPUs, each many rounds. All of them wait already as the first owner ends, so that much doesn't depend on who is faster.
+#[test]
+fn each_end_of_an_owner_is_told_once() {
+    alone("mutexes::tests::each_end_of_an_owner_is_told_once", || {
+        let mut all = Processes::of::<Threads>(4);
+        assert_eq!(then(&mut all, &[LOOKS, 0, MUTEX]), [(0, TAKEN)]);
+        for who in 1..=6 {
+            assert_eq!(then(&mut all, &[RUNS, who, MUTEX, BEGINS]), []);
+        }
+        assert_eq!(then(&mut all, &[SETS, 0, BEGINS]), [], "somebody has it");
+        ENDS_OF_OWNERS.fetch_add(1, SeqCst);
+        let mut heard = then(&mut all, &[ENDS, 0]);
+        heard.sort_by_key(|(who, _)| *who);
+        let mut expected = vec![(0, Ended(1))];
+        expected.extend((1..=6).map(|who| (who, HasRun)));
+        assert_eq!(heard, expected, "somebody sleeps for ever");
+        // Whoever comes last hears of the last end, if that was one.
+        let last = then(&mut all, &[LOOKS, 7, MUTEX]);
+        assert!([[(7, TAKEN)], [(7, LEFT)]].contains(&last.as_slice().try_into().expect("one")));
+        let told = TOLD.load(SeqCst) + u32::from(last == [(7, LEFT)]);
+        let ended = ENDS_OF_OWNERS.load(SeqCst);
+        assert!(ended > ROUNDS, "too few have ended: {ended}");
+        assert_eq!(told, ended, "each end is told once");
+        assert_eq!(then(&mut all, &[ENDS, 7]), [(7, Ended(1))]);
+        ends(all)
+    })
 }
 /// Each mutex is let go in a hold of its own. The kernel's own check in a test build looks at how long each hold is.
 #[test]

@@ -167,9 +167,9 @@ impl<S: Sys> Itself<S> {
     }
     /// For the thread itself: it has this mutex, and nobody has written that into its list yet.
     ///
-    /// Between the gate that gives a thread a mutex and this, the mutex has an owner whose list doesn't know it. That holds only while nothing but
-    /// a kill of the whole process ends a thread in between. A kill doesn't take the thread out of the kernel: it comes here first, and then goes
-    /// through its list. **Whoever builds a way to end one thread from outside (`TerminateThread`) has to keep it so.**
+    /// Between the gate that gives a thread a mutex and this, the mutex has an owner whose list doesn't know it. That holds only while no
+    /// other thread can end this one alone. A kill of the process does end it, and so does `ExitProcess` in another thread, while its caller goes on.
+    /// Neither takes the thread out of the kernel: it comes here first, and then goes through its list. **Whoever builds a way to end one thread from outside (`TerminateThread`) has to keep it so.**
     pub(crate) fn has<H: Level>(
         &self,
         at: &mut At<'_, H>,

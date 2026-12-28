@@ -259,13 +259,13 @@ carrick_wire::mistakes! {
     /// The count of an owner goes over its top.
     AMutexCountsOn => ["carrick-guest-nt mutexes::tests::a_mutex_counts_only_so_far" says "more often than it can count"];
     /// An owner has ended in the middle of its work, and the next one thinks that all is well.
-    NobodyHearsOfALeftMutex => ["carrick-guest-nt mutexes::tests::who_waits_for_a_mutex_gets_it_when_its_owner_ends" says "they sleep for ever"];
+    NobodyHearsOfALeftMutex => ["carrick-guest-nt mutexes::tests::who_waits_for_a_mutex_gets_it_when_its_owner_ends" says "they sleep for ever", "carrick-guest-nt mutexes::tests::each_end_of_an_owner_is_told_once" says "each end is told once"];
     /// A thread lets a mutex go that another one has.
     AnybodyLetsItGo => ["carrick-nt mutexes_have_the_rules_of_windows" says "Windows says something else"];
     /// A thread has a mutex twice, and lets it go once. Then others get it.
     TheFirstReleaseFreesIt => ["carrick-guest-nt mutexes::tests::only_one_has_a_mutex" says "it had it twice"];
     /// A thread gets a mutex, and its list doesn't know that. So nobody gets it after its end.
-    AnOwnerForgetsItsMutex => ["carrick-guest-nt mutexes::tests::who_waits_for_a_mutex_gets_it_when_its_owner_ends" says "they sleep for ever"];
+    AnOwnerForgetsItsMutex => ["carrick-guest-nt mutexes::tests::who_waits_for_a_mutex_gets_it_when_its_owner_ends" says "they sleep for ever", "carrick-guest-nt mutexes::tests::each_end_of_an_owner_is_told_once" says "somebody sleeps for ever"];
     /// A thread is ended just as it gets a mutex, and goes before that is in its list.
     AnEndComesBeforeTheList => ["carrick-guest-nt mutexes::tests::an_owner_may_be_ended_as_it_gets_a_mutex" says "it was given the mutex"];
     /// All handles of a mutex are closed, and its name still finds it.

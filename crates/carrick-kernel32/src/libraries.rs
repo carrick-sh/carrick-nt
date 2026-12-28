@@ -6,7 +6,7 @@ use crate::{gives, process, text, texts::wide_name, SetLastError};
 use carrick_nt_abi::{GuestVa, Image, LoadedImage, NtHandle, Win32Error};
 use carrick_nt_user::{fits, in_folder, Library};
 
-/// "C:\Windows\system32", as Windows writes it itself (`wide_names.json`).
+/// "C:\Windows\system32", as Windows writes it itself (`library_names.json`).
 const SYSTEM_FOLDER: &[u8] = br"C:\Windows\system32";
 const KERNEL32: [u16; 12] = {
     let mut name = [0; 12];
