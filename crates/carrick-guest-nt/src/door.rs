@@ -2,6 +2,7 @@
 use crate::{
     about, exception, files, handlers,
     memory::{self, Touched},
+    mutexes,
     nt::NtThread,
     port, reads,
     regs::{AskedRegs, Call, NtRegs},
@@ -67,6 +68,8 @@ where
         Some(NtServiceId::MakesEvent) => waits::make_event(cx, me, call),
         Some(NtServiceId::SetsEvent) => waits::set_event(cx, me, call),
         Some(NtServiceId::WaitsForAny) => waits::wait_for_any(cx, me, call),
+        Some(NtServiceId::MakesMutex) => mutexes::make(cx, me, call),
+        Some(NtServiceId::LetsMutexGo) => mutexes::let_go(cx, me, call),
         Some(NtServiceId::MakesTimer) => waits::make_timer(cx, me, call),
         Some(NtServiceId::SetsTimer) => waits::set_timer(cx, me, call),
         Some(NtServiceId::StopsTimer) => waits::stop_timer(cx, me, call),

@@ -138,4 +138,8 @@ carrick_wire::mistakes! {
     APatternMayGoOn => ["carrick-nt-user a_pattern_fits_or_not" says "doesn't fit"];
     /// Whoever wants to write to a file gets a handle, and hears only later that it can't.
     AWriterMayOpen => ["carrick-nt-user what_a_program_wants_of_a_file" says "nobody can write"];
+    /// A name with a backslash too many is as good as any other.
+    ABackslashIsALetter => ["carrick-nt-user a_name_says_where_it_is_known" says "a backslash too many"];
+    /// A name for all sessions is taken for one of the program's own.
+    ANameIsOnlyLocal => ["carrick-nt-user a_name_says_where_it_is_known" says "for all sessions"];
 }

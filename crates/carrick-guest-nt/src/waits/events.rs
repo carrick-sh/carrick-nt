@@ -1,7 +1,7 @@
 //! Several wait for one event already when it's set, or one for several. No program can make that happen for certain.
 extern crate std;
 use super::*;
-use crate::fake::{Processes, S, Shared, nobody_stops};
+use crate::fake::{Processes, S, Shared, somebody};
 use carrick_ladder::alone::alone;
 use carrick_mem::Pool;
 use carrick_sync::Top;
@@ -55,7 +55,7 @@ impl<const STAYS: bool> Shared for OneEvent<STAYS> {
                 } else {
                     Limit::Now
                 };
-                let came = waits(cx, &nobody_stops(), from_ref(&event), limit)
+                let came = waits(cx, &somebody(), from_ref(&event), limit)
                     .map_err(|_| StartError::BadProgram)?;
                 CAME.lock().expect("nobody failed").push((who, came))
             }
@@ -153,7 +153,7 @@ impl Shared for Four {
                 return Ok(());
             }
         };
-        let came = waits(cx, &nobody_stops(), &these, limit).map_err(|_| StartError::BadProgram)?;
+        let came = waits(cx, &somebody(), &these, limit).map_err(|_| StartError::BadProgram)?;
         CAME.lock().expect("nobody failed").push((*who, came));
         Ok(())
     }

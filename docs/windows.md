@@ -27,9 +27,10 @@ A program sees something else here than on real Windows, and it's meant to be so
 - **A new thread's last error is 0.** On Windows it's 50, which something in Windows' own libraries must have left there (`thread_rules.json`).
 - **Nobody can set a debug register of another thread** to anything but 0. `SetThreadContext` says then that nobody has written it. The reason is the same as for a handler, above.
 - **Whoever asks for a thread's registers waits until it has a CPU, also if it's suspended.** Only the thread itself touches them. If it's in a call that takes long, such as the look at a large buffer before a write, the answer comes after that. With more busy threads than CPUs, that takes as long as the turns of the others: some 10 to 40 ms for each time a Go program stops a goroutine. The kernel under us can't let one go first yet.
-- **Only threads, events and timers can be waited for.** A wait for an input or an output is refused. Windows lets a program wait for a console's input and for a process, and ours can't do either yet.
+- **Only threads, events, timers and mutexes can be waited for.** A wait for an input or an output is refused. Windows lets a program wait for a console's input and for a process, and ours can't do either yet.
 - **If an object is set at the very moment at which a wait's time is over, the time may win.** The object stays set, and the next wait finds it. Nobody can make that moment happen on real Windows, so no recording says what it does.
 - **An event can't have a name.** Another program could find it by that, and here no program can find another one's objects yet.
+- **The name of a mutex is known only inside of its process.** On Windows other programs find it too. A program here can't start another one yet, so nobody can see the difference. Before one can, the names move to something that all programs of a session share.
 - **A thread can't wait until all of several objects are set**, and says that nobody has written it. For any of several, there can be eight at most, and Windows allows 64. The kernel under us can't do more yet.
 - **If several objects are set while a thread waits for them, the one that was set first counts.** On Microsoft's page it's the first one in the list. If they are set before the wait begins, both say the first one in the list. No recording asks about the other case yet.
 - **Every handle of an object can be waited for.** On Windows a handle can be without that right, and the error is 5 then (`waits_many.json`). Our handles have no rights yet.
@@ -176,6 +177,11 @@ We chose these, and real Windows may do something else.
 - The lowest two bits of a handle say nothing in every call that takes one. Windows was asked about a wait for an event and about closing one (`small_answers.json`).
 - If many threads wait at a port that is closed, they hear of it in portions. A thread that asks in that moment and doesn't want to wait hears that the time is over, and not that the port is gone. It hears that the next time.
 - A wait goes on if another thread closes the handle that it began with, and ends as if the handle were still there. Microsoft's page calls it undefined.
+- A thread can take a mutex that it has already 2,147,483,648 times. After that a wait for it fails with error 587, and nothing else happens. Microsoft's page for drivers names the number (`KeWaitForSingleObject`), and a program would need minutes to get there.
+- If all handles of a mutex are closed while a thread has it, the mutex stays until that thread ends. Nobody finds its name any more, and a new mutex can have it.
+- `Global\` before a mutex's name means another mutex than `Local\` or nothing before it. A program that runs without a session of its own may find the same one on Windows.
+- `Local\` or `Global\` with nothing behind it is refused with error 123. A name of 260 letters or more, its beginning included, is refused with error 206.
+- A suspended thread that waits for a mutex loses its place in the line, and waits again when it goes on. Meanwhile another thread can get the mutex.
 - A thread takes a handler out of a list while another thread has an exception. If that one has just got the handler from the list, it still asks it once. The program can't give back the handler's memory at once.
 - A frame that answers 3 each time is asked again each time, until the search has taken all of its steps. Then the program ends with the exception's own code. The same holds for a frame that the program leaves. Windows was asked about frames that answer 3 once (`handler_rules-answers-3.json`, `handler_edges-left-3.json`).
 - `GetThreadContext` gives back only those of the flags in `ContextFlags` that we know: the five parts, and that it's for this CPU.

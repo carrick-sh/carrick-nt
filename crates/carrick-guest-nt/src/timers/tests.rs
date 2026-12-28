@@ -2,7 +2,7 @@
 extern crate std;
 use super::*;
 use crate::{
-    fake::{Processes, S, Shared, nobody_stops},
+    fake::{Processes, S, Shared, somebody},
     waits::{Came, Limit, Waitable, waits},
 };
 use carrick_kernel::{Cx, Finding};
@@ -90,7 +90,7 @@ impl Shared for OurTimers {
             }
             LOOKS => {
                 for one in its() {
-                    let came = waits(cx, &nobody_stops(), from_ref(&one), Limit::Now);
+                    let came = waits(cx, &somebody(), from_ref(&one), Limit::Now);
                     let came = came.map_err(|_| StartError::BadProgram)?;
                     CAME.lock().expect("nobody failed").push(came)
                 }

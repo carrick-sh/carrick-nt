@@ -2,7 +2,7 @@
 extern crate std;
 use super::*;
 use crate::{
-    fake::{Processes, S, Shared, nobody_stops},
+    fake::{Processes, S, Shared, somebody},
     nt::Nt,
     objects::{Handles, Object, Room},
     threads::{Ending, code_of},
@@ -34,13 +34,16 @@ impl Shared for Looks {
         thread.will_end(at, first);
         assert_eq!(thread.code(at), Code::Runs, "it's still there");
         assert!(
-            thread.signal().try_now(at, &()).is_none(),
+            thread.signal().try_now(at, &ThreadNr::FIRST).is_none(),
             "it's still there"
         );
         thread.will_end(at, second);
-        thread.has_ended(at);
+        thread.has_ended(at, OwnsNothing::UNSEEN);
         assert_eq!(thread.code(at), Code::Its(first), "its first word is right");
-        assert!(thread.signal().try_now(at, &()).is_some(), "it has ended");
+        assert!(
+            thread.signal().try_now(at, &ThreadNr::FIRST).is_some(),
+            "it has ended"
+        );
         DONE.fetch_add(1, SeqCst);
         Ok(())
     }
@@ -109,7 +112,7 @@ impl Shared for OneThread {
                     0 => Limit::Never,
                     some => Limit::After(Duration::from_millis(some.into())),
                 };
-                let Ok(came) = waits(cx, &nobody_stops(), from_ref(&its), limit) else {
+                let Ok(came) = waits(cx, &somebody(), from_ref(&its), limit) else {
                     panic!("nobody has killed it")
                 };
                 let code = its.code(&mut cx.at);
@@ -126,7 +129,7 @@ impl Shared for OneThread {
                 if let [_, milliseconds] = *what {
                     let limit = Limit::After(Duration::from_millis(milliseconds.into()));
                     assert!(matches!(
-                        waits(cx, &nobody_stops(), &[], limit),
+                        waits(cx, &somebody(), &[], limit),
                         Ok(Came::TimeOver)
                     ));
                     assert_eq!(*HEARD.lock().unwrap(), [], "it comes too late");
@@ -134,7 +137,7 @@ impl Shared for OneThread {
                 let its = self.itself.with(&mut cx.at, |itself, _| itself.0.take());
                 let its = its.expect("it runs");
                 its.will_end(&mut cx.at, CODE);
-                its.has_ended(&mut cx.at)
+                its.has_ended(&mut cx.at, OwnsNothing::UNSEEN)
             }
             _ => panic!("nobody knows what to do"),
         }
@@ -234,8 +237,8 @@ impl Shared for GoneWithIt {
             assert_eq!(first, (true, CODE));
         }
         let (its, _) = self.nt.new_thread(&mut cx.at, Starts::AtOnce)?;
-        its.has_ended(&mut cx.at);
-        let code = code_of(cx, &nobody_stops(), &its, &self.ending);
+        its.has_ended(&mut cx.at, OwnsNothing::UNSEEN);
+        let code = code_of(cx, &somebody(), &its, &self.ending);
         TOLD.lock().unwrap().push(code.map_err(|why| {
             assert!(matches!(why, Early::Dying), "it's refused");
         }));
