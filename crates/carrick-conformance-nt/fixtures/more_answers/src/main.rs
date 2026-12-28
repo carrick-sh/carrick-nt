@@ -1,7 +1,7 @@
 //! Clean-room x86_64 Windows console fixture asking what else a Go program asks before and
 //! after its first line: all of its environment at once, a line for a console, whether errors are
-//! reported to a person, what the CPU can do, a thread's priority, a timer with a short name, and an
-//! end that nobody can stop.
+//! reported to a person, what the CPU can do, a thread's priority, a timer with a short name, which
+//! Windows it is, a library that nobody has loaded yet, and an end that nobody can stop.
 //!
 //! Conforms strictly to AGENTS.md clean-room rules:
 //! - Freestanding Rust (`#![no_std]`, `#![no_main]`).
@@ -22,8 +22,9 @@ use core::fmt::Write;
 use core::mem::zeroed;
 use core::panic::PanicInfo;
 use core::ptr::{null, null_mut};
+use windows_sys::core::{s, w};
 use windows_sys::Win32::Foundation::{
-    CloseHandle, GetLastError, SetLastError, HANDLE, INVALID_HANDLE_VALUE,
+    CloseHandle, FreeLibrary, GetLastError, SetLastError, HANDLE, INVALID_HANDLE_VALUE,
 };
 use windows_sys::Win32::Storage::FileSystem::WriteFile;
 use windows_sys::Win32::System::Console::{GetStdHandle, WriteConsoleW, STD_OUTPUT_HANDLE};
@@ -35,6 +36,8 @@ use windows_sys::Win32::System::Environment::{
     FreeEnvironmentStringsW, GetCommandLineW, GetEnvironmentStringsW, GetEnvironmentVariableW,
 };
 use windows_sys::Win32::System::ErrorReporting::{WerGetFlags, WerSetFlags};
+use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress, LoadLibraryExW};
+use windows_sys::Win32::System::SystemInformation::{GetSystemDirectoryW, OSVERSIONINFOW};
 use windows_sys::Win32::System::Threading::{
     CreateEventW, CreateWaitableTimerW, ExitProcess, GetCurrentProcess, GetCurrentThread,
     IsProcessorFeaturePresent, SetThreadPriority, SetWaitableTimer, WaitForSingleObject,
@@ -282,6 +285,126 @@ unsafe fn timers() {
     say!("the other function: {}", !other.is_null());
 }
 
+type TellsVersion = unsafe extern "system" fn(*mut OSVERSIONINFOW) -> i32;
+type TellsPeb = unsafe extern "system" fn() -> *mut u8;
+unsafe fn windows() {
+    let ntdll = GetModuleHandleW(w!("ntdll.dll"));
+    let tells: Option<TellsVersion> =
+        core::mem::transmute(GetProcAddress(ntdll, s!("RtlGetVersion")));
+    if let Some(tells) = tells {
+        // Its true length, then one that is too short, and none.
+        for says in [size_of::<OSVERSIONINFOW>() as u32, 20, 0] {
+            let mut its: OSVERSIONINFOW = zeroed();
+            its.dwOSVersionInfoSize = says;
+            its.szCSDVersion = [0xffff; 128];
+            let status = tells(&mut its);
+            say!(
+                "which Windows, for {} bytes: {:#x}, {}.{}.{} platform {}",
+                says,
+                status,
+                its.dwMajorVersion,
+                its.dwMinorVersion,
+                its.dwBuildNumber,
+                its.dwPlatformId
+            );
+            say!(
+                "  the length is {} now, and the text begins with {:#x} and ends with {:#x}",
+                its.dwOSVersionInfoSize,
+                its.szCSDVersion[0],
+                its.szCSDVersion[127]
+            );
+        }
+    }
+    let tells: Option<TellsPeb> =
+        core::mem::transmute(GetProcAddress(ntdll, s!("RtlGetCurrentPeb")));
+    if let Some(tells) = tells {
+        let its = tells();
+        say!("the process's block: twice the same: {}", its == tells());
+        // `BeingDebugged` in the documentation's `PEB`.
+        say!("  a debugger is there: {}", *its.add(2));
+        // Go sets this bit, so that long paths work.
+        let bits = its.add(3);
+        let before = *bits;
+        *bits = before | 0x80;
+        say!(
+            "  a bit in it can be set: {}",
+            *tells().add(3) == before | 0x80
+        );
+    }
+}
+
+/// `LOAD_LIBRARY_SEARCH_SYSTEM32`.
+const SYSTEM32: u32 = 0x800;
+unsafe fn by_a_path() {
+    // `library_names.exe` has heard that this isn't the library that is there. So what is it?
+    for (name, file) in [
+        ("kernel32.dll", "\\kernel32.dll\0"),
+        ("ntdll.dll", "\\ntdll.dll\0"),
+        ("bcryptprimitives.dll", "\\bcryptprimitives.dll\0"),
+    ] {
+        let mut path = [0u16; 300];
+        let folder = GetSystemDirectoryW(path.as_mut_ptr(), 260) as usize;
+        for (to, from) in path[folder..].iter_mut().zip(file.bytes()) {
+            *to = from.into();
+        }
+        SetLastError(BEFORE);
+        let there = GetModuleHandleW(path.as_ptr());
+        let error = GetLastError();
+        say!(
+            "{} by its whole path: is there: {} error {}",
+            name,
+            !there.is_null(),
+            error
+        );
+        SetLastError(BEFORE);
+        let its = LoadLibraryExW(path.as_ptr(), null_mut(), 0);
+        let error = GetLastError();
+        say!("  loading it: {} error {}", !its.is_null(), error);
+        // The folder counts, and not only the last name.
+        let same = its == GetModuleHandleW(path[folder + 1..].as_ptr());
+        say!("  the same as by its name: {}", same);
+        if !its.is_null() {
+            FreeLibrary(its);
+        }
+    }
+}
+unsafe fn a_new_library() {
+    let name = w!("bcryptprimitives.dll");
+    let there = || !GetModuleHandleW(name).is_null();
+    say!("a library that nobody has loaded: is there: {}", there());
+    let first = LoadLibraryExW(name, null_mut(), SYSTEM32);
+    let second = LoadLibraryExW(name, null_mut(), SYSTEM32);
+    say!("  it's loaded twice: the same: {}", first == second);
+    say!("  it's there now: {}", there());
+    SetLastError(BEFORE);
+    say!(
+        "  one is given back: {} error {}",
+        FreeLibrary(first),
+        GetLastError()
+    );
+    say!("    it's still there: {}", there());
+    SetLastError(BEFORE);
+    say!(
+        "  the other one: {} error {}",
+        FreeLibrary(first),
+        GetLastError()
+    );
+    say!("    it's still there: {}", there());
+    SetLastError(BEFORE);
+    say!(
+        "  once more: {} error {}",
+        FreeLibrary(first),
+        GetLastError()
+    );
+    SetLastError(BEFORE);
+    let found = GetProcAddress(first, s!("ProcessPrng")).is_some();
+    say!(
+        "  a function of it: found: {} error {}",
+        found,
+        GetLastError()
+    );
+}
+
 unsafe extern "system" fn first(what: *mut EXCEPTION_POINTERS) -> i32 {
     say!(
         "a handler is asked: {:#x}",
@@ -336,6 +459,9 @@ pub extern "C" fn mainCRTStartup() -> ! {
             cpu();
             priority();
             timers();
+            windows();
+            by_a_path();
+            a_new_library();
         }
         ExitProcess(0)
     }
