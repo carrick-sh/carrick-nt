@@ -122,6 +122,12 @@ pub enum NtServiceId {
     /// Our own: ends all other threads of the process, whose code this is (`ExitProcess`). When it comes back, they have gone. If two threads want
     /// this at once, only one of them comes back. It gives back whether it's the first one, and which code counts.
     EndsOthers = 47,
+    /// Our own: sleeps for as long as a value is what it was (`WaitOnAddress`). Its address, what it was, how many bytes of it count, and a time in
+    /// milliseconds.
+    WatchesValue = 48,
+    /// Our own: whoever sleeps there looks again. The value's address, and whether all do or only the first (`WakeByAddressAll`,
+    /// `WakeByAddressSingle`).
+    WakesWatchers = 49,
 }
 
 impl NtServiceId {
@@ -176,6 +182,8 @@ impl NtServiceId {
             45 => Some(Self::KeepsFolder),
             46 => Some(Self::TellsFolder),
             47 => Some(Self::EndsOthers),
+            48 => Some(Self::WatchesValue),
+            49 => Some(Self::WakesWatchers),
             _ => None,
         }
     }
@@ -237,6 +245,8 @@ impl fmt::Debug for NtServiceId {
             Self::KeepsFolder => write!(f, "KeepsFolder (45)"),
             Self::TellsFolder => write!(f, "TellsFolder (46)"),
             Self::EndsOthers => write!(f, "EndsOthers (47)"),
+            Self::WatchesValue => write!(f, "WatchesValue (48)"),
+            Self::WakesWatchers => write!(f, "WakesWatchers (49)"),
         }
     }
 }
@@ -291,6 +301,8 @@ impl fmt::Display for NtServiceId {
             Self::KeepsFolder => write!(f, "KeepsFolder"),
             Self::TellsFolder => write!(f, "TellsFolder"),
             Self::EndsOthers => write!(f, "EndsOthers"),
+            Self::WatchesValue => write!(f, "WatchesValue"),
+            Self::WakesWatchers => write!(f, "WakesWatchers"),
         }
     }
 }

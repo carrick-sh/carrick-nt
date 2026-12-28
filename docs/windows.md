@@ -37,6 +37,7 @@ A program sees something else here than on real Windows, and it's meant to be so
 - **A program that writes into its block at `0x1480` by itself finds the value there, and not with `TlsGetValue`.** A value counts for `TlsGetValue` only if `TlsSetValue` has put it there since the slot was given out. That is how a new slot is empty for every thread without going through all of them. Programs built by Go do both with their own instructions.
 - **A program that reads its block at `0x1480 + 8 * slot` by itself may find an old value.** If a slot was given back and given out again, `TlsGetValue` says 0 for it, and the old value still lies there until the thread sets a new one. A program that asks for its slots once and keeps them never sees that.
 - **Whether a value is an old one is known by a number that begins again after 2^32 changes of a slot.** A thread that has kept a value from exactly that long ago would find it again.
+- **`WaitOnAddress` watches 1, 2 or 4 bytes.** With 8 it says that nobody has written it (error 1), and Windows takes those too (`address_waits.json`). The kernel under us reads 4 bytes in one step and not 8. With two steps a wake could be lost. What Windows does with 8 bytes in other cases, `address_rules.exe` asks, and nothing is known until it has run.
 
 ## Memory
 - **Committed pages can still be missing.** Windows says no at once if it hasn't enough memory for what a program commits. Here each page comes with its first touch, and if there is no memory for it then, the program ends. The kernel under us doesn't say yet how much is left.
@@ -55,7 +56,9 @@ A program sees something else here than on real Windows, and it's meant to be so
 
 ## Libraries
 - **All of our libraries are there from the program's first step, and stay to its end.** `LoadLibraryW` only looks for one, and `FreeLibrary` says yes and changes nothing. They are small, and this way nobody loads anything while the program runs. So `GetModuleHandleW` finds `bcryptprimitives.dll` at once. On Windows a program has to load it first (`more_answers.json`).
-- **There are only three: `ntdll.dll`, `kernel32.dll` and `bcryptprimitives.dll`.** Windows has many more. For any other name a program hears that there is no such library.
+- **There are only four: `ntdll.dll`, `kernel32.dll`, `kernelbase.dll` and `bcryptprimitives.dll`.** Windows has many more. For any other name a program hears that there is no such library.
+- **`kernelbase.dll` has only what sleeps on an address.** On Windows it also has most of what `kernel32.dll` has, such as `HeapAlloc` (`rust_asks.json`). Here a program finds those only in `kernel32.dll`.
+- **Three sets of functions have a name of their own,** and each means `kernelbase.dll`: `api-ms-win-core-synch-l1-2-0`, `api-ms-win-core-file-l1-1-0` and `api-ms-win-core-heap-l1-1-0`. The last number may be any, as on Windows (`rust_asks.json`). Windows has many more sets.
 - **`GetProcAddress` finds a function only by its name.** A number is refused as on Windows where none has it (`library_names.json`). Our functions have other numbers than Windows' own, so none is right.
 - **`RtlUnwindEx`, `RtlCaptureContext` and a few others have an address in `kernel32` only.** On Windows `ntdll` has them too, at the same address. Ours has them under names of its own, and `kernel32` jumps there.
 - **What begins with `carrick_` isn't found.** Our libraries use those functions between themselves.
@@ -189,6 +192,8 @@ We chose these, and real Windows may do something else.
 - If a handler raises an exception while all frames are left, that is a new one: the frames hear nothing of the first, and the filter is asked again. The search begins at the frame that was being left.
 - `RtlUnwindEx` without a frame should leave all of them, says Microsoft's page. Here it's an exception, as for a frame that isn't there.
 - If there is no way up from a frame, the filter isn't asked. The continue handlers hear of the exception, and the program ends even if one of them says "go on". Windows was asked about a stack that isn't the thread's and about one with an odd address (`handler_rules.json`), and not about damaged unwind data. A frame on a page that nobody can read is the same for us: another thread may have taken it away.
+- The handler of a frame finds two sets of registers: those of the exception, and those that the frame has (`DISPATCHER_CONTEXT`). If a handler out of the first list has changed the flags or `MxCsr` and says "go on searching", both sets show the change here. Whether the second one does on Windows, nobody has asked.
+- Handlers out of the two lists run on the stack of the thread that has the exception, and our part of that stack is above them. A program built by Go counts on having them within 4 KiB. Here they are, and a test holds that. How much of the stack Windows itself takes there, we haven't measured.
 - If a handler fails too, and so on until the stack is used up, the program ends with the code of the last exception. Windows has no rule for it: the same program ended with that code in 10 of 20 runs, and with `0xc0000005` in the others (`handler_edges.exe fails-too`). We think that it depends on where the last round meets the end of the stack, and Windows begins a stack at another place each time. Nobody has proven that.
 - A jump to where `r8`, or one of `r10` to `r15`, says ends a function if it has the prefix. Windows was asked about `rax` and `r9`, and does the same for both.
 
@@ -204,6 +209,8 @@ We chose these, and real Windows may do something else.
 
 ## Windows has answered, and we differ for now
 None of these is meant to stay. Each is recorded, but for one.
+
+**Nobody sleeps on an address yet.** Programs find `WaitOnAddress` and both functions that end such a sleep, and a wrong length is refused as on Windows (`address_waits.exe`). With a right one the kernel says that it isn't written (error 1), whatever the value is, and a wake does nothing. So a thread that would sleep there goes on at once. Rust's `Mutex` and `Condvar` stand on this. A program in Rust doesn't start yet, because it also names a mutex and a pipe.
 
 **Program files** (`image_rules.exe`)
 

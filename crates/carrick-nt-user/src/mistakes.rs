@@ -138,4 +138,8 @@ carrick_wire::mistakes! {
     APatternMayGoOn => ["carrick-nt-user a_pattern_fits_or_not" says "doesn't fit"];
     /// Whoever wants to write to a file gets a handle, and hears only later that it can't.
     AWriterMayOpen => ["carrick-nt-user what_a_program_wants_of_a_file" says "nobody can write"];
+    /// A set of functions is found without the number that belongs to its name.
+    ASetNeedsNoNumber => ["carrick-nt-user a_set_has_a_number" says "api-ms-win-core-synch-l1-2- is a set"];
+    /// A thread wants to watch 8 bytes, and only the first 4 are.
+    HalfOfItIsWatched => ["carrick-nt-user only_some_widths_can_be_watched" says "8 bytes"];
 }

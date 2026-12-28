@@ -17,9 +17,9 @@ use carrick_nt_abi::{
     LoadedImage, NtServiceId, NtStatus, OurParameters,
 };
 use carrick_nt_user::{
-    be_exact, dispatch, land, leave_all, only_what_counts, Another, Asked, CodeVa, End, Exception,
-    Functions, Handles, Image, Landing, Left, List, Lost, Module, Program, Registers, Says,
-    StackRange, StackVa, Steps, Turn, Verdict, Way, WHOLE_STACK,
+    ask_the_list, be_exact, land, leave_all, only_what_counts, Another, Asked, Before, CodeVa, End,
+    Exception, Functions, Handles, Image, Landing, Left, List, Lost, Module, Program, Registers,
+    Rest, Says, StackRange, StackVa, Steps, Turn, Verdict, Way, WHOLE_STACK,
 };
 use core::{
     arch::{asm, global_asm, naked_asm},
@@ -70,7 +70,7 @@ extern "system" fn carrick_set_filter(filter: u64) -> u64 {
 
 /// Where the program's images are, and the stack of this thread.
 struct Known {
-    modules: [Option<Module<'static>>; OurParameters::IMAGES],
+    ours: &'static OurParameters,
     stack: StackRange,
 }
 impl Known {
@@ -78,7 +78,7 @@ impl Known {
         // SAFETY: nobody changes them.
         let (block, ours) = unsafe { (&*block(), &*our_parameters()) };
         Known {
-            modules: ours.images.map(module),
+            ours,
             stack: StackRange {
                 from: StackVa(block.stack_limit.as_u64()),
                 to: StackVa(block.stack_base.as_u64()),
@@ -87,7 +87,7 @@ impl Known {
     }
     /// A file without the list has no frames with handlers, so it's left out.
     fn with_modules<T>(&self, does: impl FnOnce(&[Module<'static>], StackRange) -> T) -> T {
-        let mut there = self.modules.iter().flatten().copied();
+        let mut there = self.ours.images.iter().filter_map(|its| module(*its));
         let Some(first) = there.next() else {
             return does(&[], self.stack);
         };
@@ -187,9 +187,6 @@ struct Hearing {
     context: *mut Context,
     /// A handler's answer has made another exception, and this is its record.
     another: ExceptionRecord,
-    /// What handlers of frames hear about the registers there.
-    of_the_frame: Context,
-    dispatcher: Dispatcher,
     /// Where the program goes on, in the second pass.
     target: u64,
 }
@@ -205,22 +202,23 @@ impl Hearing {
             context: self.context as u64,
         }
     }
-    /// All that both passes tell a frame's handler in the same way.
+    /// All that both passes tell a frame's handler in the same way. What the frame has in its registers goes to `of_the_frame`.
     fn tells(
-        &mut self,
+        &self,
+        of_the_frame: &mut Context,
         module: &Module<'_>,
         registers: &Registers,
         (pc, established, handler, data): (CodeVa, StackVa, CodeVa, CodeVa),
-    ) {
-        registers.put_into(&mut self.of_the_frame);
+    ) -> Dispatcher {
+        registers.put_into(of_the_frame);
         let entry = module.place(pc).and_then(|at| module.listed(at));
-        self.dispatcher = Dispatcher {
+        Dispatcher {
             pc: pc.0,
             image: module.base().0,
             function: entry.map_or(0, |(at, _)| at.0),
             established: established.0,
             target: self.target,
-            context: &raw const self.of_the_frame as u64,
+            context: &raw const *of_the_frame as u64,
             handler: handler.0,
             data: data.0,
             history: 0,
@@ -270,7 +268,9 @@ impl Program for Hearing {
             return says;
         }
         let about = (its.at, its.established, its.handler, its.data);
-        self.tells(its.module, its.caller, about);
+        // SAFETY: they stay there for as long as handlers hear of them. The parts that no frame has are as the program has them.
+        let mut of_the_frame = unsafe { *self.context };
+        let mut dispatcher = self.tells(&mut of_the_frame, its.module, its.caller, about);
         // SAFETY: the unwind data of the program says that this is the frame's handler.
         Says::Answer(unsafe {
             let own = (*self.record).flags;
@@ -279,7 +279,7 @@ impl Program for Hearing {
                 self.record,
                 its.established.0,
                 self.context,
-                &mut self.dispatcher,
+                &mut dispatcher,
                 its.handler.0,
             );
             (*self.record).flags = own;
@@ -291,7 +291,9 @@ impl Program for Hearing {
             return says;
         }
         let about = (its.registers.pc, its.established, its.handler, its.data);
-        self.tells(its.module, its.registers, about);
+        // SAFETY: as above.
+        let mut of_the_frame = unsafe { *self.context };
+        let mut dispatcher = self.tells(&mut of_the_frame, its.module, its.registers, about);
         let keeps = Leaving {
             registers: its.registers,
             way: its.way,
@@ -302,8 +304,8 @@ impl Program for Hearing {
             leaves(
                 self.record,
                 its.established.0,
-                &mut self.of_the_frame,
-                &mut self.dispatcher,
+                &mut of_the_frame,
+                &mut dispatcher,
                 its.handler.0,
                 &keeps,
             )
@@ -683,61 +685,56 @@ unsafe fn hears(
     context: *mut Context,
     upper: *const UpperHalves,
 ) -> ! {
-    // SAFETY: the caller says so.
-    let mut hearing = unsafe { hearing(record, context) };
+    let mut hearing = hearing(record, context);
     // SAFETY: as above.
-    let (was, flags) = unsafe { (*context, (*record).flags) };
+    let (was, flags) = unsafe { (Before::of(&*context), (*record).flags) };
     let exception = Exception {
         may_go_on: flags & FINAL == 0,
     };
-    let known = Known::read();
-    let mut from = hearing.registers();
-    let verdict = known.with_modules(|modules, stack| {
-        dispatch(exception, &mut from, modules, stack, &mut hearing)
-    });
-    // The frames that are left hear of the record too, and it may be the program's own.
+    let verdict = match ask_the_list(exception, &mut hearing) {
+        Ok(verdict) => verdict,
+        Err(rest) => goes_up(rest, &mut hearing),
+    };
     let code = hearing.code();
     match verdict {
         Verdict::GoesOn => {
             // SAFETY: the program has these registers, or its handlers have changed them.
             unsafe {
                 only_what_counts(&mut *context, &was);
-                goes_on(context, upper)
+                goes_on(context, upper);
             }
+            ends(code)
         }
         // It has no room for another one, and on real Windows its stack is used up then.
         Verdict::Lost(Lost::TooMany) => ends(NtStatus::STATUS_ACCESS_VIOLATION.as_u32()),
-        Verdict::NobodyTookIt => {
-            // If a frame can't be left, the program ends all the same.
-            let (Ok(()) | Err(_)) =
-                known.with_modules(|modules, stack| leave_all(from, modules, stack, &mut hearing));
-        }
-        Verdict::NobodyTookItAgain | Verdict::Lost(_) => {}
+        Verdict::NobodyTookIt | Verdict::NobodyTookItAgain | Verdict::Lost(_) => ends(code),
     }
-    ends(code)
 }
-/// # Safety
-/// As in [`hears`].
-unsafe fn hearing(record: *mut ExceptionRecord, context: *mut Context) -> Hearing {
+/// Nobody out of the first list has taken it, so the frames are next. If nobody takes it at all, the program leaves them, and only its end is left.
+///
+/// It has some 3 KiB on the stack. The handlers out of the lists have run before that was there, because the stack of whoever has the exception may
+/// be short.
+#[inline(never)]
+fn goes_up(rest: Rest, hearing: &mut Hearing) -> Verdict {
+    let known = Known::read();
+    let mut from = hearing.registers();
+    known.with_modules(|modules, stack| {
+        let verdict = rest.goes_up(&mut from, modules, stack, hearing);
+        if verdict == Verdict::NobodyTookIt {
+            // The frames that are left hear of the record too, and it may be the program's own.
+            let code = hearing.code();
+            // If a frame can't be left, the program ends all the same.
+            let (Ok(()) | Err(_)) = leave_all(from, modules, stack, hearing);
+            ends(code)
+        }
+        verdict
+    })
+}
+fn hearing(record: *mut ExceptionRecord, context: *mut Context) -> Hearing {
     Hearing {
         record,
         context,
         another: new_record(NtStatus::STATUS_SUCCESS, 0, 0),
-        // SAFETY: the caller says so.
-        of_the_frame: unsafe { *context },
-        dispatcher: Dispatcher {
-            pc: 0,
-            image: 0,
-            function: 0,
-            established: 0,
-            target: 0,
-            context: 0,
-            handler: 0,
-            data: 0,
-            history: 0,
-            scope: 0,
-            unused: 0,
-        },
         target: 0,
     }
 }
@@ -770,8 +767,8 @@ unsafe extern "system" fn unwinds(told: *mut Told) -> ! {
         theirs => theirs as *mut ExceptionRecord,
     };
     let mut registers = Registers::of(&its.context);
-    // SAFETY: the record is ours, or the program says that it's there. The rest lies in the frame of `carrick_unwind`.
-    let mut hearing = unsafe { hearing(record, &mut its.context) };
+    // The record is ours, or the program says that it's there. The rest lies in the frame of `carrick_unwind`.
+    let mut hearing = hearing(record, &mut its.context);
     hearing.target = target;
     let known = Known::read();
     let landed = known

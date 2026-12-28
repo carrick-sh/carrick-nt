@@ -5,6 +5,7 @@
 //! has answered it, so the program has to have a recording.
 use crate::programs::{root, Kept, Kind, ALL, LIBRARY_NAMES, MORE_ANSWERS};
 use carrick_nt_abi::exports::OURS;
+use carrick_nt_user::{is_a_set, BEHIND_THE_SETS};
 use carrick_pe_loader::{parse_all_imports, parse_export_directory, ImportSymbol, PeHeaders};
 use carrick_wire::wrong;
 use std::collections::BTreeSet;
@@ -52,8 +53,16 @@ pub fn asks_about(program: &Kept) -> Result<BTreeSet<Function>, String> {
     let no = |why: String| format!("{}: {why}", program.file);
     let heads = PeHeaders::parse(&file).map_err(|why| no(why.to_string()))?;
     let its = parse_all_imports(&heads, &file).map_err(|why| no(why.to_string()))?;
+    let library = |name: String| {
+        let wanted: Vec<_> = name.encode_utf16().collect();
+        if is_a_set(&wanted) {
+            BEHIND_THE_SETS.into()
+        } else {
+            name.to_ascii_lowercase()
+        }
+    };
     let its = its.into_iter().map(|one| Function {
-        library: one.dll_name.to_ascii_lowercase(),
+        library: library(one.dll_name),
         name: match one.symbol {
             ImportSymbol::Named(name) => name,
             ImportSymbol::Ordinal(number) => format!("#{number}"),
