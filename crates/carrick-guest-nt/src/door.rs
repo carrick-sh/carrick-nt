@@ -1,6 +1,6 @@
-//! What each call does. There are four, and every other is counted and refused.
+//! What each call does. Every number that isn't here is counted and refused.
 use crate::{
-    exception,
+    exception, handlers,
     nt::NtThread,
     regs::{Call, NtRegs},
 };
@@ -41,6 +41,11 @@ where
         Some(NtServiceId::NtWriteFile) => write_file(cx, me, call),
         Some(NtServiceId::GoesOn) => exception::goes_on(cx, call.first),
         Some(NtServiceId::NobodyTookIt) => Err(exception::nobody_took_it(cx, call.first)),
+        Some(NtServiceId::AddsHandler) => handlers::add(cx, me, call),
+        Some(NtServiceId::RemovesHandler) => handlers::remove(cx, me, call),
+        Some(NtServiceId::NextHandler) => handlers::next(cx, me, call),
+        Some(NtServiceId::SetsFilter) => handlers::set_filter(cx, me, call),
+        Some(NtServiceId::TellsFilter) => handlers::tell_filter(cx, me),
         Some(NtServiceId::NtClose) | None => Err(Early::Unwritten),
     };
     let status = match done {

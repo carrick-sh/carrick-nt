@@ -138,9 +138,11 @@ impl Asks {
         }
     }
 }
-/// What the program found: what each call left in RAX, and then all of the page at [`ROOM`] behind that.
+/// What the program found: what each call left in RAX, in RDX and in R8, and then all of the page at [`ROOM`] behind that.
 pub struct Found {
     pub answers: Vec<u64>,
+    /// What a call gives back beside its status.
+    pub more: Vec<[u64; 2]>,
     pub room: Vec<u8>,
     pub end: End,
     pub stdout: Vec<u8>,
@@ -158,11 +160,12 @@ impl Found {
 pub fn word(from: &[u8]) -> u64 {
     Cursor::new(from).take().expect("8 bytes")
 }
-/// The answers are in the first half of [`ROOM`].
+/// The answers are in the first half of [`ROOM`], three words each.
 const HALF: u64 = 2048;
+const ANSWER: usize = 24;
 pub const BLOCKS: u64 = ROOM + HALF;
 
-// It makes one call after the other, and notes what each leaves in RAX. Then it writes a page to its error output: the answers, and
+// It makes one call after the other, and notes what each leaves in RAX, RDX and R8. Then it writes a page to its error output: the answers, and
 // whatever the calls have left behind them. It ends with 77.
 code!(
     makes_calls,
@@ -190,7 +193,9 @@ code!(
     "mov rax, [r13]",
     "syscall",
     "mov [r14], rax",
-    "add r14, 8",
+    "mov [r14 + 8], rdx",
+    "mov [r14 + 16], r8",
+    "add r14, 24",
     "add r13, 80",
     "dec r12",
     "jmp 2b",
@@ -224,7 +229,7 @@ pub fn calls_of(all: &[Asks], data_pages: usize) -> LaunchSpec {
         data.extend(one.more)
     }
     let data: Vec<_> = data.iter().flat_map(bytes_of).copied().collect();
-    assert!(data.len() <= PAGE && all.len() as u64 * 8 <= HALF);
+    assert!(data.len() <= PAGE && all.len() * ANSWER <= HALF as usize);
     program_of(makes_calls(), DATA, THREAD, &data, data_pages)
 }
 pub fn found(all: &[Asks], output: Output) -> Found {
@@ -235,9 +240,11 @@ pub fn found(all: &[Asks], output: Output) -> Found {
         "it hasn't said what it found: {:?}",
         output.end
     );
-    let answers = page.chunks(8).take(all.len()).map(word);
+    let answers = page.chunks(ANSWER).take(all.len());
+    let more = |answer: &[u8]| [word(&answer[8..]), word(&answer[16..])];
     Found {
-        answers: answers.collect(),
+        answers: answers.clone().map(word).collect(),
+        more: answers.map(more).collect(),
         end: output.end,
         stdout: output.stdout.bytes,
         room: page,

@@ -7,48 +7,42 @@
 //! the next search comes through here. Each of our functions has unwind data for that, and the two that call a frame's handler have a
 //! handler of their own, which says how far the earlier search had come.
 //!
-//! There is only one thread yet, so nobody else changes the lists while they are read.
+//! **The lists of handlers are in our kernel**, which hands out one after the other. So nothing here has a lock, whatever other threads do.
 use carrick_nt_abi::{
     exception::{Context, Dispatcher, ExceptionRecord, Pointers, Told, UpperHalves},
-    LoadedImage, NtStatus, Peb, RtlUserProcessParameters,
+    LoadedImage, NtServiceId, NtStatus, Peb, RtlUserProcessParameters,
 };
 use carrick_nt_user::{
     be_exact, dispatch, land, only_what_counts, Another, Asked, CodeVa, End, Exception, Functions,
-    Handlers, Handles, Image, Landing, Left, List, Lost, Module, Program, Registers, Says,
-    StackRange, StackVa, Steps, Turn, Verdict,
+    Handles, Image, Landing, Left, List, Lost, Module, Program, Registers, Says, StackRange,
+    StackVa, Steps, Turn, Verdict,
 };
 use core::{
     arch::{asm, global_asm, naked_asm},
-    cell::UnsafeCell,
     mem::{offset_of, size_of},
     slice,
 };
 
-/// What a program has set.
-struct Set {
-    first: Handlers,
-    later: Handlers,
-    /// The filter for what nobody handles, or 0.
-    filter: u64,
-}
-struct OfOneThread<T>(UnsafeCell<T>);
-// SAFETY: a process has one thread.
-unsafe impl<T> Sync for OfOneThread<T> {}
-static SET: OfOneThread<Set> = OfOneThread(UnsafeCell::new(Set {
-    first: Handlers::new(),
-    later: Handlers::new(),
-    filter: 0,
-}));
-/// Nobody may keep the reference while a handler runs: the handler can change all of it.
-fn set<T>(does: impl FnOnce(&mut Set) -> T) -> T {
-    // SAFETY: there is one thread, and `does` never calls the program.
-    does(unsafe { &mut *SET.0.get() })
-}
-fn list_of(set: &mut Set, list: List) -> &mut Handlers {
-    match list {
-        List::First => &mut set.first,
-        List::Continue => &mut set.later,
+/// One of the kernel's calls about handlers, with what it gives back beside its status.
+///
+/// Bare: the words of a call. Only the call knows what they are.
+fn about_handlers(service: NtServiceId, first: [u64; 3]) -> (NtStatus, [u64; 2]) {
+    let status: u32;
+    let [mut second, mut third] = [first[1], first[2]];
+    // SAFETY: none of them touches the program's memory. The kernel keeps every register but these.
+    unsafe {
+        asm!(
+            "syscall",
+            inout("eax") service.as_u32() => status,
+            in("r10") first[0],
+            inout("rdx") second,
+            inout("r8") third,
+            out("rcx") _,
+            out("r11") _,
+            options(nomem, nostack),
+        )
     }
+    (NtStatus::from_raw(status), [second, third])
 }
 fn list(is_first: u32) -> List {
     if is_first != 0 {
@@ -66,19 +60,24 @@ extern "system" fn carrick_add_handler(is_first: u32, at_the_front: u32, handler
     } else {
         End::Back
     };
-    let turn = set(|set| list_of(set, list(is_first)).add(CodeVa(handler), end));
-    turn.map_or(0, Turn::handle)
+    let what = [list(is_first).as_u32().into(), end.as_u32().into(), handler];
+    match about_handlers(NtServiceId::AddsHandler, what) {
+        (NtStatus::STATUS_SUCCESS, [turn, _]) => turn,
+        _ => 0,
+    }
 }
 /// `RemoveVectoredExceptionHandler` and `RemoveVectoredContinueHandler`: 0 if it isn't there.
 #[no_mangle]
 extern "system" fn carrick_remove_handler(is_first: u32, handle: u64) -> u32 {
-    let gone = set(|set| list_of(set, list(is_first)).remove(Turn::of(handle)));
-    gone.is_some().into()
+    let what = [list(is_first).as_u32().into(), handle, 0];
+    let (status, _) = about_handlers(NtServiceId::RemovesHandler, what);
+    status.is_success().into()
 }
 /// `SetUnhandledExceptionFilter`: the one that was there before.
 #[no_mangle]
 extern "system" fn carrick_set_filter(filter: u64) -> u64 {
-    set(|set| core::mem::replace(&mut set.filter, filter))
+    let (_, [before, _]) = about_handlers(NtServiceId::SetsFilter, [filter, 0, 0]);
+    before
 }
 
 /// Where the program's images and its stack are.
@@ -223,7 +222,11 @@ impl Program for Hearing {
         Some(unsafe { word(at) })
     }
     fn next(&mut self, list: List, after: Option<Turn>) -> Option<(Turn, CodeVa)> {
-        set(|set| list_of(set, list).next(after))
+        let after = after.map_or(0, Turn::handle);
+        let what = [list.as_u32().into(), after, 0];
+        let (status, [turn, handler]) = about_handlers(NtServiceId::NextHandler, what);
+        let there = status == NtStatus::STATUS_SUCCESS;
+        there.then(|| (Turn::of(turn), CodeVa(handler)))
     }
     fn ask(&mut self, handler: CodeVa) -> i32 {
         // SAFETY: the program has put this function in the list for that.
@@ -270,7 +273,7 @@ impl Program for Hearing {
         })
     }
     fn ask_filter(&mut self) -> Option<i32> {
-        let filter = set(|set| set.filter);
+        let (_, [filter, _]) = about_handlers(NtServiceId::TellsFilter, [0; 3]);
         // SAFETY: the program has set this function for that.
         (filter != 0).then(|| unsafe { call(CodeVa(filter), &self.pointers()) })
     }

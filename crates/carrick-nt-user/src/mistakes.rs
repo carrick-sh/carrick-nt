@@ -10,8 +10,6 @@ carrick_wire::mistakes! {
     AJumpThroughAWordIsNoEnd => ["carrick-nt-user an_epilogue_that_has_run_halfway" says "a handler before"];
     /// Unwind data goes on in another entry, and nobody looks there.
     AChainIsCut => ["carrick-nt-user a_chain_is_undone_to_its_first_part" says "no way up through a chain"];
-    /// A handler that wants to be the first one is put behind the others.
-    TheLastHandlerIsFirst => ["carrick-nt-user a_new_handler_is_the_first_or_the_last" says "asked in another order"];
     /// The program goes on, and those who want to hear of that don't.
     ContinueHandlersAreForgotten => ["carrick-conformance-nt everybody_is_asked_in_the_order_of_windows" says "asked in another order"];
     /// A program says that it can't go on after an exception, and it does.

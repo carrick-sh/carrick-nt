@@ -2,7 +2,7 @@
 //!
 //! The kernel does two things for it. It writes what has happened below the program's stack pointer, and lets the program go on in our
 //! `ntdll`. And it lets a thread go on with registers that the program has chosen. Who is asked in between, and in which order, is no
-//! business of the kernel's.
+//! business of the kernel's. `handlers` has the lists that a program makes for this, but it only keeps them, and our `ntdll` asks.
 use crate::{
     door::{Early, not_copied, out_of_memory},
     regs::NtRegs,

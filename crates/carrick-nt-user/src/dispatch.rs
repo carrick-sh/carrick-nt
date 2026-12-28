@@ -5,6 +5,7 @@
 //!
 //! The handlers are a program's own, and so are its stack and its unwind data. Whatever they say, the search ends.
 use crate::{BadUnwind, CodeVa, Frame, Function, Handles, Left, Module, Registers, Rva, StackVa};
+use carrick_nt_abi::{List, Turn};
 use carrick_wire::wrong;
 use core::fmt;
 
@@ -44,38 +45,6 @@ impl StackRange {
     /// asks no frame of such a stack either (`handler_rules-odd.json`).
     pub(crate) fn has(&self, at: StackVa) -> bool {
         (self.from..=self.to).contains(&at) && (at.0.is_multiple_of(8) || wrong!(AStackMayBeOdd))
-    }
-}
-
-/// Which list of handlers a program has made.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum List {
-    /// `AddVectoredExceptionHandler`: they are asked before anybody else.
-    First,
-    /// `AddVectoredContinueHandler`: they hear that the program goes on.
-    Continue,
-}
-/// Where a program wants to have a new handler in a list.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum End {
-    /// In front of all others.
-    Front,
-    /// Behind them.
-    Back,
-}
-/// Where a handler has its turn in its list. The next one has a higher number, so a list may change while somebody goes through it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Turn(i64);
-impl Turn {
-    /// What a program gets for its handler. It's never 0, because the turns begin with 1 and -1.
-    ///
-    /// Bare: the program only gives it back.
-    pub fn handle(self) -> u64 {
-        self.0.cast_unsigned()
-    }
-    /// Bare: whatever the program gives back.
-    pub fn of(handle: u64) -> Turn {
-        Turn(handle.cast_signed())
     }
 }
 
@@ -455,55 +424,4 @@ fn is_above(before: StackVa, now: StackVa, stack: StackRange) -> Result<(), Lost
         return Err(Lost::Frame(now));
     }
     Ok(())
-}
-
-/// The handlers that a program has put in one [`List`]. Whoever has it sees to it that only one thread changes it at a time.
-#[derive(Debug)]
-pub struct Handlers {
-    entries: [Option<(Turn, CodeVa)>; Handlers::MOST],
-    /// The turns that were given last at both ends. None is given twice, so a turn means one handler for ever.
-    lowest: i64,
-    highest: i64,
-}
-impl Default for Handlers {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-impl Handlers {
-    /// How many a program can have in one list.
-    pub const MOST: usize = 32;
-    /// An empty list.
-    pub const fn new() -> Handlers {
-        Handlers {
-            entries: [None; Self::MOST],
-            lowest: 0,
-            highest: 0,
-        }
-    }
-    /// Puts a new handler in. `None` if there is no room.
-    pub fn add(&mut self, handler: CodeVa, end: End) -> Option<Turn> {
-        let room = self.entries.iter_mut().find(|entry| entry.is_none())?;
-        let turn = if end == End::Front && !wrong!(TheLastHandlerIsFirst) {
-            self.lowest = self.lowest.checked_sub(1)?;
-            self.lowest
-        } else {
-            self.highest = self.highest.checked_add(1)?;
-            self.highest
-        };
-        *room = Some((Turn(turn), handler));
-        Some(Turn(turn))
-    }
-    /// Takes one out. `None` if it isn't there.
-    pub fn remove(&mut self, turn: Turn) -> Option<()> {
-        let is_it = |entry: &&mut Option<(Turn, CodeVa)>| entry.is_some_and(|(its, _)| its == turn);
-        *self.entries.iter_mut().find(is_it)? = None;
-        Some(())
-    }
-    /// The one that has its turn after that one, or the first.
-    pub fn next(&self, after: Option<Turn>) -> Option<(Turn, CodeVa)> {
-        let all = self.entries.iter().flatten().copied();
-        all.filter(|(turn, _)| after.is_none_or(|after| *turn > after))
-            .min_by_key(|(turn, _)| *turn)
-    }
 }

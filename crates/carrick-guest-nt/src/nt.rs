@@ -1,5 +1,5 @@
 //! What the kernel knows of NT: how a program starts, and how it ends.
-use crate::{door, exception, load, regs::NtRegs};
+use crate::{door, exception, handlers::Handlers, load, regs::NtRegs};
 use carrick_arch::{Arch, UserVa};
 use carrick_kernel::*;
 use carrick_mem::{Pool, Pooled, Ref, Sys, as_dyn};
@@ -42,6 +42,7 @@ where
         let handles = Locked::new(Handles(what.stdio.clone()));
         let process = NtProcess {
             handles,
+            handlers: Locked::new(Handlers::none()),
             exceptions: image.start().exceptions,
         };
         let process = Ref::new(at, &self.processes, process)?;
@@ -84,8 +85,11 @@ where
     fn attention(&self, _: &mut Cx<'_, S>, _: Alerts) {}
     fn ending(&self, _: &mut Exiting<'_, S>) {}
 }
+/// So many handlers of an ended process go before others get a turn.
+const IN_ONE_STRETCH: usize = 64;
 pub(crate) struct NtProcess<S: Sys> {
     handles: Locked<Handles<S>, ObjectL, S>,
+    pub(crate) handlers: Locked<Handlers<S>, ObjectL, S>,
     /// Where its threads go on after a failed instruction: in our `ntdll`.
     exceptions: UserVa,
 }
@@ -129,7 +133,15 @@ impl<S: Sys> ProcessRole<S> for NtProcess<S> {
             core::mem::forget(its);
             return;
         }
-        drop(its)
+        drop(its);
+        let its = (self.handlers).with(&mut last.at(), |its, _| {
+            core::mem::replace(its, Handlers::none())
+        });
+        for (nth, _) in its.apart().enumerate() {
+            if nth % IN_ONE_STRETCH == IN_ONE_STRETCH - 1 {
+                last.pauses()
+            }
+        }
     }
     /// It can't be asked, only killed. NT would start a new thread in the process for it, and no process has a second one yet.
     fn ask(&self, _: &mut At<'_, Top>, _: Ask) {}

@@ -29,6 +29,10 @@ pub trait NtRegs: UserRegs {
     fn call(&self) -> Call;
     /// The program goes on, and finds this.
     fn answer(&mut self, status: NtStatus);
+    /// What else a call gives back, beside its status. Nobody has to write it to the program's memory, so nothing can go wrong with that.
+    ///
+    /// Bare: only the call knows what they are.
+    fn gives(&mut self, more: [u64; 2]);
     /// The first instruction, with its one argument.
     fn begins(start: Start) -> Self;
     /// The registers that aren't among these: the thread pointer, and how it computes.
@@ -76,6 +80,9 @@ impl NtRegs for Regs {
     }
     fn answer(&mut self, status: NtStatus) {
         self.rax = status.as_u32().into()
+    }
+    fn gives(&mut self, more: [u64; 2]) {
+        [self.rdx, self.r8] = more
     }
     fn begins(start: Start) -> Regs {
         Regs {

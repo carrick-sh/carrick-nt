@@ -34,6 +34,12 @@ impl NtStatus {
     /// STATUS_IN_PAGE_ERROR (0xC0000006): The required data was not placed into memory because of an I/O error.
     pub const STATUS_IN_PAGE_ERROR: Self = Self(0xC000_0006);
 
+    /// STATUS_NO_MORE_ENTRIES (0x8000001A): There is no next one.
+    pub const STATUS_NO_MORE_ENTRIES: Self = Self(0x8000_001A);
+
+    /// STATUS_INSUFFICIENT_RESOURCES (0xC000009A): The kernel has no room for it.
+    pub const STATUS_INSUFFICIENT_RESOURCES: Self = Self(0xC000_009A);
+
     /// STATUS_INVALID_HANDLE (0xC0000008): An invalid handle was specified.
     pub const STATUS_INVALID_HANDLE: Self = Self(0xC000_0008);
 

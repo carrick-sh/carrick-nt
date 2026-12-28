@@ -1,12 +1,12 @@
 //! Who is asked about an exception. The program here has functions of the simplest kind, a stack that we fill, and handlers that only note
 //! that somebody has asked them.
 use carrick_nt_user::{
-    Another, Asked, BadUnwind, CodeVa, End, Exception, Functions, Handlers, Image, Landing, Left,
-    List, Lost, Module, Program, Register, Registers, Rva, Says, StackRange, StackVa, Turn,
-    Verdict, dispatch, land,
+    Another, Asked, BadUnwind, CodeVa, End, Exception, Functions, Image, Landing, Left, List, Lost,
+    Module, Program, Register, Registers, Rva, Says, StackRange, StackVa, Turn, Verdict, dispatch,
+    land,
 };
 use carrick_wire::bytes_of;
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, ops::Bound};
 
 const BASE: u64 = 0x1_4000_0000;
 const LIST: u32 = 0x100;
@@ -62,6 +62,27 @@ fn module(memory: &[u8]) -> Module<'_> {
     Module::new(CodeVa(BASE), Image::in_memory(memory), list).expect("a list")
 }
 
+/// A list as our kernel keeps it. `carrick-nt/tests/handlers.rs` asks the kernel's own.
+#[derive(Default)]
+struct Handlers(BTreeMap<Turn, CodeVa>);
+impl Handlers {
+    fn add(&mut self, handler: CodeVa, end: End) -> Turn {
+        let at = |one: Option<(&Turn, _)>| one.map_or(Turn::NOBODY, |(turn, _)| *turn);
+        let turn = match end {
+            End::Front => at(self.0.first_key_value()).min(Turn::NOBODY).before(),
+            End::Back => at(self.0.last_key_value()).max(Turn::NOBODY).after(),
+        };
+        let turn = turn.expect("few handlers");
+        self.0.insert(turn, handler);
+        turn
+    }
+    fn next(&self, after: Option<Turn>) -> Option<(Turn, CodeVa)> {
+        let from = after.map_or(Bound::Unbounded, Bound::Excluded);
+        let mut left = self.0.range((from, Bound::Unbounded));
+        left.next().map(|(turn, handler)| (*turn, *handler))
+    }
+}
+
 /// A program that notes who was asked.
 struct Notes {
     stack: Vec<u64>,
@@ -108,8 +129,8 @@ impl Notes {
         registers.set(Register::Rsp, STACK);
         let notes = Notes {
             stack,
-            first: Handlers::new(),
-            after: Handlers::new(),
+            first: Handlers::default(),
+            after: Handlers::default(),
             says: BTreeMap::new(),
             frame_says: BTreeMap::new(),
             once: BTreeMap::new(),
@@ -134,7 +155,7 @@ impl Notes {
             List::First => &mut self.first,
             List::Continue => &mut self.after,
         };
-        list.add(handler(number), end).expect("room for it")
+        list.add(handler(number), end)
     }
     fn run(&mut self, registers: &Registers) -> Verdict {
         self.run_one(registers, true)
@@ -343,14 +364,13 @@ fn a_list_may_change_while_it_is_asked() {
     assert_eq!(nothing, [1, 2, 3].map(Listed));
     let itself = ask(|notes| {
         let (turn, _) = notes.first.next(None).expect("the one that runs");
-        notes.first.remove(turn).expect("it's there");
-        assert_eq!(notes.first.remove(turn), None, "it's gone");
+        notes.first.0.remove(&turn).expect("it's there");
     });
     assert_eq!(itself, [1, 2, 3].map(Listed));
     let the_next = ask(|notes| {
         let (turn, _) = notes.first.next(None).expect("the one that runs");
         let (turn, _) = notes.first.next(Some(turn)).expect("the second");
-        notes.first.remove(turn).expect("it's there");
+        notes.first.0.remove(&turn).expect("it's there");
     });
     assert_eq!(the_next, [1, 3].map(Listed));
     // In front of the one that runs is too late for this time.
@@ -360,20 +380,6 @@ fn a_list_may_change_while_it_is_asked() {
     });
     assert_eq!(more, [1, 2, 3, 9].map(Listed));
 }
-#[test]
-fn a_list_has_room_for_so_many() {
-    let mut list = Handlers::new();
-    let turns: Vec<_> = (0..)
-        .map_while(|number| list.add(handler(number), End::Back))
-        .collect();
-    assert_eq!(turns.len(), Handlers::MOST);
-    assert_eq!(list.remove(turns[5]), Some(()));
-    // The new one gets the room, but not the turn. So whoever has the old turn can't take it out.
-    let new = list.add(handler(99), End::Back).expect("room for one");
-    assert_eq!(list.remove(turns[5]), None);
-    assert_eq!(list.next(turns.last().copied()), Some((new, handler(99))));
-}
-
 /// The stack is the program's own, and it can write there whatever it likes.
 #[test]
 fn a_frame_that_goes_down_ends_the_search() {
@@ -526,7 +532,7 @@ fn a_search_has_an_end() {
             }
             self.left = self.left.checked_sub(1)?;
             // A list that says the same one again and again is as long as one that grows for ever.
-            let turn = after.or_else(|| Handlers::new().add(handler(1), End::Back))?;
+            let turn = after.or(Turn::NOBODY.after())?;
             Some((turn, handler(1)))
         }
         fn ask(&mut self, _: CodeVa) -> i32 {
