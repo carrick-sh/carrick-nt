@@ -318,13 +318,20 @@ fn was_guarded<S: Sys>(cx: &mut Cx<'_, S>, va: UserVa) -> Result<bool, Early> {
     match memory::touched(cx, va, Access::Read) {
         Ok(Touched::AGuard | Touched::ItMayNow) => Ok(true),
         Ok(Touched::Never) => Ok(false),
-        Err(MapError::Killed(_)) => Err(Early::Dying),
-        Err(MapError::NoMemory | MapError::Refused) => Err(NtStatus::STATUS_NO_MEMORY.into()),
+        Err(why) => Err(not_changed(why)),
+    }
+}
+fn not_changed(why: MapError) -> Early {
+    match why {
+        MapError::Killed(_) => Early::Dying,
+        MapError::NoMemory | MapError::Refused => NtStatus::STATUS_NO_MEMORY.into(),
     }
 }
 
-/// Probes a small user range (spanning at most two pages) for writability without modifying it,
+/// Probes the place for an answer (spanning at most two pages) for writability without modifying it,
 /// so an unmapped or read-only `IO_STATUS_BLOCK` fails before any bytes are written to the stream.
+///
+/// If it's a guard page, the program hears of that as an error, and the guard is used up (`memory_pages.json`).
 ///
 /// Bare: an address and a count of bytes, as the program has written them.
 #[inline(never)]
@@ -340,15 +347,33 @@ pub(crate) fn probe_writable<S: Sys>(
         .checked_add(len.saturating_sub(1) as u64)
         .and_then(UserVa::new)
         .ok_or(nowhere)?;
-    cx.space
-        .resolve(&mut cx.at, &cx.me, first, Access::Write)
-        .map_err(|why| not_touched(cx, why))?;
+    has_place(cx, first)?;
     if first.get() ^ last.get() >= PAGE as u64 {
-        cx.space
-            .resolve(&mut cx.at, &cx.me, last, Access::Write)
-            .map_err(|why| not_touched(cx, why))?;
+        has_place(cx, last)?
     }
     Ok(span)
+}
+fn has_place<S: Sys>(cx: &mut Cx<'_, S>, va: UserVa) -> Result<(), Early> {
+    loop {
+        let there = cx.space.resolve(&mut cx.at, &cx.me, va, Access::Write);
+        let why = match there {
+            Ok(_) => return Ok(()),
+            Err(why) => why,
+        };
+        if !matches!(why, TouchError::Fault) {
+            return Err(not_touched(cx, why));
+        }
+        match memory::touched(cx, va, Access::Write) {
+            Ok(Touched::AGuard) if !wrong!(AnAnswerHitsNoGuard) => {
+                return Err(NtStatus::STATUS_GUARD_PAGE_VIOLATION.into());
+            }
+            Ok(Touched::AGuard | Touched::ItMayNow) => {
+                cx.breathe().map_err(|_| Early::Dying)?;
+            }
+            Ok(Touched::Never) => return Err(not_touched(cx, why)),
+            Err(why) => return Err(not_changed(why)),
+        }
+    }
 }
 /// The stream takes some of them at a time. Even a zero-length write enters `Stream::write` once
 /// so a closed pipe still reports `STATUS_PIPE_CLOSING` (`write_to_pipes.json`).

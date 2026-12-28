@@ -19,8 +19,8 @@ use crate::{
 use carrick_arch::{Access, Arch, PAGE, Pages, Rights, UserVa, VaRange};
 use carrick_kernel::Cx;
 use carrick_mem::{
-    Allowed, Map, MapError, Mapped, Mappings, Mark, NewMapping, NoMemory, Shows, Sys, Transfer,
-    Vacant,
+    AccessError, Allowed, Map, MapError, Mapped, Mappings, Mark, NewMapping, NoMemory, Shows, Sys,
+    Transfer, Vacant,
 };
 use carrick_nt_abi::{MemoryInformation, NtStatus, PageKind, Protection};
 use carrick_sync::{At, ChangeL, Current, Law, Level, Locked, ObjectL};
@@ -350,14 +350,22 @@ impl How {
     const RESERVE: u32 = 0x2000;
     /// "Allocates memory at the highest possible address": ours is there anyway.
     const TOP_DOWN: u32 = 0x10_0000;
-    /// Not on Microsoft's page, and Windows doesn't mind it (`memory_pages.json`). Nobody has asked about others.
-    const MEANS_NOTHING: u32 = 1;
+    /// `MEM_WRITE_WATCH`. Nobody can ask which pages were written, because `GetWriteWatch` isn't there.
+    const WATCHED: u32 = 0x20_0000;
+    /// `MEM_RESET` and `MEM_RESET_UNDO`, which come alone.
+    const RESET: u32 = 0x8_0000 | 0x100_0000;
+    /// Not on Microsoft's page, and Windows doesn't mind them (`memory_pages.json`).
+    const MEANS_NOTHING: u32 = 0x3f | 0x80_0000;
     /// Bare: as the program has said it.
     fn from_raw(raw: u32) -> Result<How, Early> {
         let has = |bit| raw & bit != 0;
-        let known = Self::COMMIT | Self::RESERVE | Self::TOP_DOWN | Self::MEANS_NOTHING;
-        if raw & !known != 0 {
+        if raw == raw & Self::RESET && raw != 0 {
             return Err(Early::Unwritten);
+        }
+        let known = Self::COMMIT | Self::RESERVE | Self::TOP_DOWN;
+        let known = known | Self::WATCHED | Self::MEANS_NOTHING;
+        if raw & !known != 0 && !wrong!(AnyFlagWillDo) {
+            return Err(INVALID.into());
         }
         let (reserves, commits) = (has(Self::RESERVE), has(Self::COMMIT));
         if !reserves && !commits {
@@ -476,8 +484,9 @@ fn commit<S: Sys>(
     let (at, me) = (&mut cx.at, &cx.me);
     let done = cx.space.change(at, me, |all, at| {
         let (_, region) = regions.with(at, |its, _| its.with_all(pages))?;
-        if region.kind != Kind::Own {
-            return Err(NtStatus::STATUS_CONFLICTING_ADDRESSES.into());
+        // A stack's pages are there already, and may get another protection. A file's have theirs from the file.
+        if region.kind == Kind::File && !wrong!(AFilesPageIsOrdinary) {
+            return Err(NtStatus::STATUS_ACCESS_DENIED.into());
         }
         all.each_in(at, me, pages, |all, at, part| {
             if part.shows == Shows::Nothing || wrong!(ACommitTakesTheBytes) {
@@ -583,19 +592,22 @@ fn decommit<S: Sys>(
 ///
 /// If these pages can't have it, none has changed, and the old one is "nothing", as on Windows (`memory_pages.json`). If the question makes no
 /// sense, nobody writes anything there.
+///
+/// The place for the old one is looked at before anything changes. If these are the pages that change, it may be gone afterwards. Then the call has
+/// worked, and nobody hears the old one. If it's a guard page by then, the guard is used up.
 pub(crate) fn protect<S: Sys>(
     cx: &mut Cx<'_, S>,
     me: &NtThread<S>,
     call: &Call,
 ) -> Result<(), Early> {
-    let [place, bytes, its, to] = call.first;
-    let to = door::probe_writable(cx, to, size_of::<u32>())?;
+    let [pages_from, bytes, its, place] = call.first;
+    let to = door::probe_writable(cx, place, size_of::<u32>())?;
     let its = Protection::from_raw(low_half(its));
     let its = its.ok_or(NtStatus::STATUS_INVALID_PAGE_PROTECTION)?;
     if bytes == 0 {
         return Err(INVALID.into());
     }
-    let done = match pages_of(place, bytes) {
+    let done = match pages_of(pages_from, bytes) {
         Some(pages) => protect_pages(cx, me, pages, its),
         None => Err(NtStatus::STATUS_CONFLICTING_ADDRESSES.into()),
     };
@@ -607,7 +619,16 @@ pub(crate) fn protect<S: Sys>(
     let mut to = Transfer::new(&cx.space, to);
     let old = old.as_u32();
     let told = sent(old, |from| to.put(&mut cx.at, &cx.me, from));
-    told.map_err(|why| door::not_copied(cx, why))?;
+    match told {
+        Ok(()) => {}
+        Err(AccessError::Fault { .. }) if !wrong!(AnAnswerHasToArrive) => {
+            match door::probe_writable(cx, place, size_of::<u32>()) {
+                Ok(_) | Err(Early::Refused(_)) => {}
+                Err(why) => return Err(why),
+            }
+        }
+        Err(why) => return Err(door::not_copied(cx, why)),
+    }
     done
 }
 #[inline(never)]
@@ -672,7 +693,7 @@ pub(crate) fn tell<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) ->
     let [place, to, ..] = call.first;
     let page = pages_of(place, 1).ok_or(INVALID)?.start;
     let told = look(cx, me, page)?;
-    let to = door::range(to, size_of::<Told>()).ok_or(NtStatus::STATUS_ACCESS_VIOLATION)?;
+    let to = door::probe_writable(cx, to, size_of::<Told>())?;
     let mut to = Transfer::new(&cx.space, to);
     let done = sent(told, |from| to.put(&mut cx.at, &cx.me, from));
     done.map_err(|why| door::not_copied(cx, why))

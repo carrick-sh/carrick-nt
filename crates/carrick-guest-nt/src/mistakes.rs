@@ -176,4 +176,12 @@ carrick_wire::mistakes! {
     ALateFaultIsATouch => ["carrick-guest-nt memory::tests::a_page_may_have_changed_meanwhile" says "the program hears of a page that it may touch"];
     /// A program's random bytes are the same each time.
     RandomIsTheSame => ["carrick-nt random_bytes_never_come_twice" says "16 bytes came twice"];
+    /// `VirtualAlloc` lets every flag through.
+    AnyFlagWillDo => ["carrick-nt memory_has_the_rules_of_windows" says "memory_pages.exe isn't as on Windows"];
+    /// A page of the program's file can be committed like others.
+    AFilesPageIsOrdinary => ["carrick-nt memory_has_the_rules_of_windows" says "memory_pages.exe isn't as on Windows"];
+    /// `VirtualProtect` says no because its answer has no place any more, and the pages have changed.
+    AnAnswerHasToArrive => ["carrick-nt memory_has_the_rules_of_windows" says "memory_pages.exe isn't as on Windows"];
+    /// An answer goes to a guard page, and nobody hears of the guard.
+    AnAnswerHitsNoGuard => ["carrick-nt memory_has_the_rules_of_windows" says "memory_pages.exe isn't as on Windows"];
 }
