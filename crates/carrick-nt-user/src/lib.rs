@@ -11,6 +11,7 @@ mod exact;
 mod land;
 #[cfg(carrick_planted)]
 pub mod mistakes;
+mod process;
 mod registers;
 mod slots;
 mod unwind;
@@ -23,6 +24,7 @@ pub use dispatch::{
 };
 pub use exact::be_exact;
 pub use land::{Landing, Left, land, leave_all};
+pub use process::{ControlHandlers, ErrorMode};
 pub use registers::{Register, Registers, Vector, VectorRegister, only_what_counts};
 pub use slots::{Change, Slots};
 pub use unwind::{BadUnwind, CodeVa, Frame, Function, Functions, Handles, Module, StackVa};

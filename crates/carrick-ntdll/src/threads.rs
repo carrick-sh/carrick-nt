@@ -197,3 +197,30 @@ unsafe extern "system" fn carrick_tell_time(to: *mut [u64; 2]) {
     // SAFETY: our `kernel32` has it on its stack.
     unsafe { to.write(both) }
 }
+/// The CPUs, a bit for each, and the process's number.
+#[no_mangle]
+unsafe extern "system" fn carrick_tell_machine(to: *mut [u64; 2]) {
+    let (_, both) = asks(NtServiceId::TellsMachine, [0; 4]);
+    // SAFETY: our `kernel32` has it on its stack.
+    unsafe { to.write(both) }
+}
+/// `GetFileType`: what this handle is for.
+#[no_mangle]
+unsafe extern "system" fn carrick_tell_handle(handle: NtHandle, to: *mut u32) -> NtStatus {
+    let (status, [kind, _]) = asks(NtServiceId::TellsHandle, [handle.as_u64(), 0, 0, 0]);
+    if status == NtStatus::STATUS_SUCCESS {
+        // SAFETY: our `kernel32` has it on its stack.
+        unsafe { to.write(kind as u32) }
+    }
+    status
+}
+/// `DuplicateHandle` in the same process.
+#[no_mangle]
+unsafe extern "system" fn carrick_copy_handle(handle: NtHandle, to: *mut NtHandle) -> NtStatus {
+    let (status, [copy, _]) = asks(NtServiceId::CopiesHandle, [handle.as_u64(), 0, 0, 0]);
+    if status == NtStatus::STATUS_SUCCESS {
+        // SAFETY: as above.
+        unsafe { to.write(NtHandle::from_raw(copy)) }
+    }
+    status
+}

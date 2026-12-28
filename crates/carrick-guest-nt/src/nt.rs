@@ -63,6 +63,7 @@ where
         let image = Image::read(&what.payload).ok_or(StartError::BadProgram)?;
         let process = NtProcess {
             kind: self,
+            number: self.new_number(at)?,
             handles: Locked::new(first_handles(at, what)?),
             handlers: Locked::new(Handlers::none()),
             exceptions: image.start().exceptions,
@@ -160,6 +161,7 @@ where
 const IN_ONE_STRETCH: usize = 64;
 pub(crate) struct NtProcess<S: Sys> {
     pub(crate) kind: &'static Nt<S>,
+    pub(crate) number: ThreadNr,
     /// Its level comes before that of the threads of a process, because a new thread gets its handle in the hold in which it comes.
     pub(crate) handles: Locked<Handles<S>, SignalsL, S>,
     pub(crate) handlers: Locked<Handlers<S>, ObjectL, S>,
@@ -195,7 +197,9 @@ impl<S: Sys> NtProcess<S> {
     }
 }
 impl<S: Sys> Pooled for NtProcess<S> {
-    fn last(&mut self, _: &mut At<'_, Drain>) {}
+    fn last(&mut self, at: &mut At<'_, Drain>) {
+        drop((self.kind.numbers).with(at, |all, _| all.back(self.number)))
+    }
 }
 impl<S: Sys> ProcessRole<S> for NtProcess<S> {
     fn ending(&self, last: &mut LastOut<'_, S>, _: End) {

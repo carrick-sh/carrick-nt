@@ -72,15 +72,22 @@ impl<S: Sys> Numbers<S> {
     }
 }
 impl<S: Sys> Nt<S> {
+    /// For a thread or a process: no two of them have the same one.
+    pub(crate) fn new_number<H: MayWaitForever>(
+        &'static self,
+        at: &mut At<'_, H>,
+    ) -> Result<ThreadNr, NoMemory> {
+        let room = Vacant::new(at)?;
+        let number = self.numbers.with(at, |all, _| all.take(room));
+        // A thousand million of them don't fit into any machine.
+        number.ok_or(NoMemory)
+    }
     /// The object of a thread that isn't there yet.
     pub(crate) fn new_thread<H: MayWaitForever>(
         &'static self,
         at: &mut At<'_, H>,
     ) -> Result<(Ref<Waitable<S>>, ThreadNr), NoMemory> {
-        let room = Vacant::new(at)?;
-        let number = self.numbers.with(at, |all, _| all.take(room));
-        // A thousand million threads don't fit into any machine.
-        let number = number.ok_or(NoMemory)?;
+        let number = self.new_number(at)?;
         // If there's no memory for it, it's dropped, and gives its number back.
         let object = Ref::new(at, &self.waitables, Waitable::thread(number, self))?;
         Ok((object, number))

@@ -6,7 +6,8 @@ use carrick_conformance_nt::{
     comparator::{ExecutionObservation, ReceiptComparator},
     programs::{
         ECHO_CMDLINE_ENV, EXCEPTIONS, FAULTS, HANDLER_EDGES, HANDLER_RULES, HELLO_CONSOLE, Kept,
-        RETURNS, START_STATE, THREAD_RULES, TIMER_RULES, UNWINDING, WIDE_EXIT, WRITE_EDGES, root,
+        RETURNS, SMALL_ANSWERS, START_STATE, THREAD_RULES, TIMER_RULES, UNWINDING, WIDE_EXIT,
+        WRITE_EDGES, root,
     },
     receipt::OracleReceipt,
 };
@@ -18,11 +19,16 @@ fn recorded(name: &str) -> OracleReceipt {
     OracleReceipt::from_file(file.with_extension("json")).expect("what Windows did")
 }
 /// Lines that `docs/windows.md` names: what our kernel says, and what Windows recorded.
-const DIFFERENT_ON_PURPOSE: [[&str; 2]; 4] = [
+const DIFFERENT_ON_PURPOSE: [[&str; 2]; 5] = [
     // Windows' own libraries have left something there, before the thread's first step.
     [
         "  it begins with the last error 0x0\r\n",
         "  it begins with the last error 0x32\r\n",
+    ],
+    // Null is no handle here either. For Windows it may be the console of whoever started the program.
+    [
+        "the console mode of null: 0 error 6 mode 0xa1\r\n",
+        "the console mode of null: 1 error 212 mode 0x7\r\n",
     ],
     // Our kernel doesn't give a program the debug registers.
     [
@@ -241,4 +247,9 @@ fn the_last_thread_ends_a_program_as_on_windows() {
 #[test]
 fn timers_come_as_on_windows() {
     as_recorded(&TIMER_RULES, How::Exited)
+}
+/// What a Go program asks before its first line: its CPUs, its output, its handles and so on.
+#[test]
+fn small_questions_have_the_answers_of_windows() {
+    as_recorded(&SMALL_ANSWERS, How::Exited)
 }

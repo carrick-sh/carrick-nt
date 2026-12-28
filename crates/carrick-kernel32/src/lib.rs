@@ -13,10 +13,10 @@
 #![no_std]
 
 use carrick_nt_abi::{
-    GuestVa, IoStatusBlock, NtHandle, NtStatus, Peb, RtlUserProcessParameters, Teb, ThreadSlots,
-    Win32Error,
+    GuestVa, IoStatusBlock, NtHandle, NtStatus, Peb, RtlUserProcessParameters, SystemInfo, Teb,
+    ThreadSlots, Win32Error,
 };
-use carrick_nt_user::{Change, Slots};
+use carrick_nt_user::{Change, ControlHandlers, ErrorMode, Slots};
 use core::panic::PanicInfo;
 
 // The compiler makes what the linker needs for this by itself.
@@ -54,6 +54,9 @@ extern "system" {
     fn carrick_set_timer(timer: NtHandle, first: i64, period: u32) -> NtStatus;
     fn carrick_stop_timer(timer: NtHandle) -> NtStatus;
     fn carrick_tell_time(to: *mut [u64; 2]);
+    fn carrick_tell_machine(to: *mut [u64; 2]);
+    fn carrick_tell_handle(handle: NtHandle, to: *mut u32) -> NtStatus;
+    fn carrick_copy_handle(handle: NtHandle, to: *mut NtHandle) -> NtStatus;
     fn carrick_make_thread(
         runs: GuestVa,
         argument: GuestVa,
@@ -836,6 +839,207 @@ pub unsafe extern "system" fn QueryPerformanceFrequency(to: *mut u64) -> i32 {
 pub unsafe extern "system" fn GetSystemTimeAsFileTime(to: *mut u64) {
     let [_, now] = time();
     gives(to, now)
+}
+
+/// What a handle is for: a pipe, or a device where everything is gone.
+///
+/// Citations:
+/// - Microsoft Learn: GetFileType function
+///
+/// # Safety
+/// It touches nothing of the program's.
+#[no_mangle]
+pub unsafe extern "system" fn GetFileType(handle: NtHandle) -> u32 {
+    let mut kind = 0; // FILE_TYPE_UNKNOWN
+    says(carrick_tell_handle(handle, &mut kind));
+    kind
+}
+/// Nothing here is a console.
+///
+/// Citations:
+/// - Microsoft Learn: GetConsoleMode function
+#[no_mangle]
+pub extern "system" fn GetConsoleMode(_handle: NtHandle, _to: *mut u32) -> i32 {
+    SetLastError(Win32Error::INVALID_HANDLE);
+    0
+}
+/// Gives a second handle for the same thing. Both processes have to be this one.
+///
+/// Our handles all allow the same, so nobody can have a copy that allows less, and it says so.
+///
+/// Citations:
+/// - Microsoft Learn: DuplicateHandle function
+///
+/// # Safety
+/// The place for it has to be there.
+#[no_mangle]
+pub unsafe extern "system" fn DuplicateHandle(
+    from: NtHandle,
+    handle: NtHandle,
+    into: NtHandle,
+    to: *mut NtHandle,
+    _access: u32,
+    _inherits: i32,
+    options: u32,
+) -> i32 {
+    const CLOSES_THE_FIRST: u32 = 1; // DUPLICATE_CLOSE_SOURCE
+    const ALLOWS_THE_SAME: u32 = 2; // DUPLICATE_SAME_ACCESS
+    let mut copy = NtHandle::NULL;
+    let us = [from, into].map(|its| its == NtHandle::CURRENT_PROCESS);
+    let done = if us != [true; 2] {
+        NtStatus::STATUS_INVALID_HANDLE
+    } else if options & ALLOWS_THE_SAME == 0 {
+        NtStatus::STATUS_NOT_IMPLEMENTED
+    } else {
+        carrick_copy_handle(handle, &mut copy)
+    };
+    if options & CLOSES_THE_FIRST != 0 && us[0] {
+        // "This occurs regardless of any error status returned."
+        let _ = carrick_close(handle);
+    }
+    gives(to, copy);
+    says(done)
+}
+/// Makes an event, as [`CreateEventW`]. Without a name, the two are the same.
+///
+/// Citations:
+/// - Microsoft Learn: CreateEventA function
+///
+/// # Safety
+/// It touches nothing of the program's.
+#[no_mangle]
+pub unsafe extern "system" fn CreateEventA(
+    security: GuestVa,
+    stays: i32,
+    is_set: i32,
+    name: GuestVa,
+) -> NtHandle {
+    CreateEventW(security, stays, is_set, name)
+}
+
+static ERROR_MODE: ErrorMode = ErrorMode::new();
+/// Citations:
+/// - Microsoft Learn: GetErrorMode function
+#[no_mangle]
+pub extern "system" fn GetErrorMode() -> u32 {
+    ERROR_MODE.now()
+}
+/// Citations:
+/// - Microsoft Learn: SetErrorMode function
+#[no_mangle]
+pub extern "system" fn SetErrorMode(to: u32) -> u32 {
+    ERROR_MODE.sets(to)
+}
+static CONTROL_HANDLERS: ControlHandlers = ControlHandlers::new();
+/// Adds a handler for Ctrl+C, or takes one out. Without a handler, the program only says whether it wants to hear of Ctrl+C at all, and nobody
+/// can press it here.
+///
+/// Citations:
+/// - Microsoft Learn: SetConsoleCtrlHandler function
+#[no_mangle]
+pub extern "system" fn SetConsoleCtrlHandler(handler: GuestVa, adds: i32) -> i32 {
+    let its = handler.as_u64();
+    let why = if its == 0 {
+        return 1;
+    } else if adds != 0 {
+        if CONTROL_HANDLERS.add(its) {
+            return 1;
+        }
+        Win32Error::NOT_ENOUGH_MEMORY
+    } else {
+        if CONTROL_HANDLERS.remove(its) {
+            return 1;
+        }
+        Win32Error::INVALID_PARAMETER
+    };
+    SetLastError(why);
+    0
+}
+
+/// On which CPUs a program may run, a bit for each, and its number.
+unsafe fn machine() -> [u64; 2] {
+    let mut its = [0; 2];
+    carrick_tell_machine(&mut its);
+    its
+}
+/// Citations:
+/// - Microsoft Learn: GetCurrentProcessId function
+///
+/// # Safety
+/// It touches nothing of the program's.
+#[no_mangle]
+pub unsafe extern "system" fn GetCurrentProcessId() -> u32 {
+    let [_, number] = machine();
+    number as u32
+}
+/// On which CPUs this program may run, and which there are. Here that's the same.
+///
+/// Citations:
+/// - Microsoft Learn: GetProcessAffinityMask function
+///
+/// # Safety
+/// Both places have to be there.
+#[no_mangle]
+pub unsafe extern "system" fn GetProcessAffinityMask(
+    process: NtHandle,
+    mine: *mut u64,
+    all: *mut u64,
+) -> i32 {
+    if process != NtHandle::CURRENT_PROCESS {
+        return says(NtStatus::STATUS_INVALID_HANDLE);
+    }
+    let [cpus, _] = machine();
+    gives(mine, cpus);
+    gives(all, cpus);
+    1
+}
+/// Says yes, and changes nothing: whoever has waited gets no turn ahead of others here anyway.
+///
+/// Citations:
+/// - Microsoft Learn: SetProcessPriorityBoost function
+///
+/// # Safety
+/// It touches nothing of the program's.
+#[no_mangle]
+pub unsafe extern "system" fn SetProcessPriorityBoost(process: NtHandle, _off: i32) -> i32 {
+    says(if process == NtHandle::CURRENT_PROCESS {
+        NtStatus::STATUS_SUCCESS
+    } else {
+        NtStatus::STATUS_INVALID_HANDLE
+    })
+}
+/// Citations:
+/// - Microsoft Learn: GetSystemInfo function, SYSTEM_INFO structure
+/// - The addresses are those of `small_answers.json`
+///
+/// # Safety
+/// The place for it has to be there.
+#[no_mangle]
+pub unsafe extern "system" fn GetSystemInfo(to: *mut SystemInfo) {
+    let [cpus, _] = machine();
+    // "Intel 64 and IA-32 Architectures Software Developer's Manual", CPUID with EAX = 1. Every CPU of 64 bits has it.
+    let cpu = core::arch::x86_64::__cpuid(1).eax;
+    let part = |from: u32, bits: u32| cpu >> from & ((1 << bits) - 1);
+    let mut family = part(8, 4);
+    let model = part(16, 4) << 4 | part(4, 4);
+    if family == 15 {
+        family += part(20, 8)
+    }
+    let (architecture, kind) = SystemInfo::AMD64;
+    let its = SystemInfo {
+        architecture,
+        reserved: 0,
+        page_size: 0x1000,
+        lowest: GuestVa::new(0x1_0000),
+        highest: GuestVa::new(0x7fff_fffe_ffff),
+        cpus,
+        count: cpus.count_ones(),
+        kind,
+        granularity: 0x1_0000,
+        level: family as u16,
+        revision: (model << 8 | part(0, 4)) as u16,
+    };
+    gives(to, its)
 }
 
 /// Which slots for thread-local data this program has.
