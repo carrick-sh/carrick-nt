@@ -70,6 +70,8 @@ const BEGINS: u8 = 0;
 const WAITS: u8 = 1;
 const CLOSES: u8 = 2;
 const ENDS: u8 = 3;
+/// After so many milliseconds. Whoever waits hasn't come back yet.
+const ENDS_LATER: u8 = 4;
 /// The code of the thread.
 const CODE: NtStatus = NtStatus::from_raw(7);
 /// How each wait has ended, and the code of the thread then.
@@ -118,7 +120,12 @@ impl Shared for OneThread {
                 let gone = self.handles.with(&mut cx.at, |all, _| all.get(handle));
                 assert!(gone.is_err(), "it's nobody's handle now");
             }
-            [ENDS] => {
+            [ENDS] | [ENDS_LATER, _] => {
+                if let [_, milliseconds] = *what {
+                    let limit = Limit::After(Duration::from_millis(milliseconds.into()));
+                    assert!(matches!(waits(cx, &[], limit), Ok(Came::TimeOver)));
+                    assert_eq!(*HEARD.lock().unwrap(), [], "it comes too late");
+                }
                 let its = self.itself.with(&mut cx.at, |itself, _| itself.0.take());
                 let its = its.expect("it runs");
                 its.will_end(&mut cx.at, CODE);
@@ -143,8 +150,8 @@ fn a_wait_outlives_its_handle() {
         all.stop()
     })
 }
-/// A thread ends just before the time is over, just after it, and after it but before the CPU has looked at its clock. There is one CPU, so
-/// the order is always the same. What two of them can do in one moment is up to the locks of the core, and their models have that.
+/// A thread ends just before the time is over, just after it, after it but before the CPU has looked at its clock, and after that but before
+/// the one who waits goes on. There is one CPU, so the order is always the same. What two of them can do in one moment is up to the locks of the core, and their models have that.
 #[test]
 fn an_end_and_a_time_may_meet() {
     alone("waits::tests::an_end_and_a_time_may_meet", || {
@@ -183,6 +190,18 @@ fn an_end_and_a_time_may_meet() {
         all.start(&[ENDS]);
         all.start(&[WAITS, 10]);
         assert_eq!(heard(), [ended], "a late look");
+        all.start(&[CLOSES]);
+
+        // Both are due at the same moment, and whoever ends the thread has its turn first. The wait is over then, and hasn't come back.
+        all.start(&[BEGINS]);
+        all.start(&[ENDS_LATER, 10]);
+        all.start(&[WAITS, 10]);
+        all.time_passes(time);
+        all.alarms();
+        let late = (Came::TimeOver, Some(CODE));
+        assert_eq!(heard(), [late], "the time has won already");
+        all.start(&[WAITS, 10]);
+        assert_eq!(heard(), [ended], "the end after it is there");
         all.start(&[CLOSES]);
         all.stop()
     })
