@@ -753,7 +753,7 @@ fn ends(code: u32) -> ! {
 
 /// `RaiseFailFastException`: the process ends at once, and nobody is asked.
 #[no_mangle]
-extern "system" fn carrick_fail_fast(code: u32) -> ! {
+pub(crate) extern "system" fn carrick_fail_fast(code: u32) -> ! {
     ends(code)
 }
 

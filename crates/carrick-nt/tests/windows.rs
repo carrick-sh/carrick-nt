@@ -5,10 +5,10 @@ use carrick::{How, Machine};
 use carrick_conformance_nt::{
     comparator::{ExecutionObservation, ReceiptComparator},
     programs::{
-        COMPLETION_PORT, ECHO_CMDLINE_ENV, EXCEPTIONS, FAULTS, HANDLER_EDGES, HANDLER_RULES,
-        HELLO_CONSOLE, Kept, LIBRARY_NAMES, MEMORY_PAGES, MORE_ANSWERS, RETURNS, SMALL_ANSWERS,
-        START_STATE, THREAD_RULES, THREAD_STOPS, TIMER_RULES, UNWINDING, WIDE_EXIT, WRITE_EDGES,
-        root,
+        COMPLETION_PORT, ECHO_CMDLINE_ENV, EXCEPTIONS, FAULTS, HANDLER_EDGES, HANDLER_ENDS,
+        HANDLER_RULES, HEAP_RULES, HELLO_CONSOLE, Kept, LIBRARY_NAMES, MEMORY_PAGES, MORE_ANSWERS,
+        RETURNS, SMALL_ANSWERS, START_STATE, THREAD_RULES, THREAD_STOPS, TIMER_RULES, TLS_RULES,
+        UNWINDING, WIDE_EXIT, WRITE_EDGES, root,
     },
     receipt::OracleReceipt,
 };
@@ -82,6 +82,8 @@ const DIFFERENT_ON_PURPOSE: [[&str; 2]; 13] = [
         "bcryptprimitives.dll by its whole path: is there: false error 126\r\n",
     ],
 ];
+/// Our code, and the recorded one, which `docs/windows.md` names. Windows says 0 in three other recordings, as we always do.
+const ENDS_DIFFERENTLY: (&str, [i32; 2]) = ("tls_rules-returns", [0, 5]);
 /// Only this very line changes. If ours says something else one day, the comparison fails.
 fn in_the_words_of_windows(output: Vec<u8>, ours: &str, theirs: &str) -> Vec<u8> {
     match String::from_utf8(output) {
@@ -176,7 +178,12 @@ fn as_recorded_in(
     variables: &'static [(&str, &str)],
 ) {
     alone(move || {
-        let receipt = recorded(name);
+        let mut receipt = recorded(name);
+        let (other, [ours, theirs]) = ENDS_DIFFERENTLY;
+        if name == other {
+            assert_eq!(receipt.execution.exit_code, theirs);
+            receipt.execution.exit_code = ours;
+        }
         let machine = machine(1);
         let program = Program::new(&what.read()).expect("it can start");
         let told = Parameters {
@@ -356,4 +363,31 @@ fn nobody_stops_a_program_that_fails_fast() {
 #[test]
 fn libraries_have_the_names_of_windows() {
     as_recorded(&LIBRARY_NAMES, How::Exited)
+}
+/// How long a block is, where it lies, how it changes, and the last error after each call.
+#[test]
+fn a_heap_has_the_rules_of_windows() {
+    as_recorded(&HEAP_RULES, How::Exited)
+}
+/// What a thread's own data begins with, and what the program's functions hear of each thread and of the program's end.
+#[test]
+fn a_threads_own_data_has_the_rules_of_windows() {
+    for word in ["tls_rules", "tls_rules-returns", "tls_rules-terminate"] {
+        as_recorded_with(&TLS_RULES, word, How::Exited)
+    }
+}
+/// An exception that nobody takes: what each frame hears, also if a filter or a frame changes the record, and the end.
+#[test]
+fn an_exception_that_nobody_takes_goes_the_way_of_windows() {
+    for word in [
+        "handler_ends-no-filter",
+        "handler_ends-filter-asks",
+        "handler_ends-filter-takes",
+        "handler_ends-filter-changes-code",
+        "handler_ends-filter-changes-registers",
+        "handler_ends-frame-changes-code",
+        "handler_ends-nowhere",
+    ] {
+        as_recorded_with(&HANDLER_ENDS, word, How::Faulted)
+    }
 }

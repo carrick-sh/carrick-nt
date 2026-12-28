@@ -43,6 +43,7 @@ carrick-linux-abi = { git = "https://github.com/carrick-sh/carrick", rev = "91fd
 carrick-mem = { git = "https://github.com/carrick-sh/carrick", rev = "91fdb2aa3d41acc45e7778b132220a8c77e5ca37" }
 carrick-sync = { git = "https://github.com/carrick-sh/carrick", rev = "91fdb2aa3d41acc45e7778b132220a8c77e5ca37" }
 carrick-wire = { git = "https://github.com/carrick-sh/carrick", rev = "91fdb2aa3d41acc45e7778b132220a8c77e5ca37" }
+loom = { git = "https://github.com/carrick-sh/carrick", rev = "91fdb2aa3d41acc45e7778b132220a8c77e5ca37" }
 carrick-guest-nt = { path = "crates/carrick-guest-nt" }
 carrick-kernel-both = { path = "crates/carrick-kernel-both" }
 carrick-nt = { path = "crates/carrick-nt" }
@@ -106,4 +107,12 @@ opt-level = 3
 [profile.dev.package.carrick-nt-abi]
 opt-level = 3
 [profile.dev.package.carrick-wire]
+opt-level = 3
+
+# The model of the heap goes through every order of a few threads (`heap/model.rs`).
+[profile.dev.package.loom]
+opt-level = 3
+[profile.dev.package.generator]
+opt-level = 3
+[profile.dev.package.carrick-nt-user]
 opt-level = 3

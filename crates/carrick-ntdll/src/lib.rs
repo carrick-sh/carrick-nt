@@ -12,6 +12,7 @@
 #![no_std]
 
 mod exceptions;
+mod heap;
 mod own_data;
 mod threads;
 

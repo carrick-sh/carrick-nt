@@ -13,6 +13,7 @@
 #![no_std]
 
 mod go_asks;
+mod heap;
 mod libraries;
 mod words;
 

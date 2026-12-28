@@ -12,3 +12,6 @@ workspace = true
 [dependencies]
 carrick-nt-abi.workspace = true
 carrick-wire.workspace = true
+
+[dev-dependencies]
+loom.workspace = true

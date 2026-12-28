@@ -9,7 +9,8 @@ A program sees something else here than on real Windows, and it's meant to be so
 - **The upper halves of the vector registers lie in a place of our own.** `CONTEXT` has no room for them. Our kernel writes them beside it and takes them back from there. Real Windows has a form of its own for them, which programs can ask for. We don't have that yet.
 - **A stack that is used up is an ordinary bad address.** Windows has a code for it, `0xc00000fd`, and leaves the handlers some room. Our stacks don't grow yet.
 - **The second pass has the same limit on its steps.** Some frames have already heard then that the program leaves them, so there is no way back, and the program ends.
-- **A program can't leave all of its frames to end a thread.** Windows has `EXCEPTION_EXIT_UNWIND` for that. Nobody has asked for it yet.
+- **A program can't leave all of its frames to end a thread.** Windows has `EXCEPTION_EXIT_UNWIND` for that, and each frame hears it (`handler_ends-leaves-all.json`). There the next exception has the code `0xc00000ff`, and here `0xc0000028`, and no frame hears that it's left.
+- **If a frame raises another exception while the program leaves it because nobody took the first one,** the frames hear of the second one too, and then the program ends. On Windows it ends as soon as nobody takes the second one, and no frame hears of that (`handler_ends-raises-when-left.json`).
 - **`RtlVirtualUnwind` doesn't say where on the stack each register was.** Whoever gives it a last argument finds nothing new there. Nobody has asked for it yet.
 - **A division through `fs`, `gs` or an address of 32 bits is always one by 0.** Windows says if the result was too large instead. The CPU says the same for both, and our library doesn't work out such an address.
 - **`int 0x29` looks like a bad address.** A program says with it that it's broken, and Windows ends it at once. The core under us doesn't tell us which interrupt it was.
@@ -24,7 +25,7 @@ A program sees something else here than on real Windows, and it's meant to be so
 - **All programs that a machine has ever run have room for 16 GiB together.** Each takes as much as its file and our libraries are long, and 2 MiB at least. However often the same one is started, it counts once, with every command line and every environment: those go with each launch, and not into the file. Whoever lays a program out again (`Program::new`) makes another one. The kernel under us gives nothing back before the machine stops, so after about 8,000 different short ones no new one starts.
 - **The first thread's stack may have 128 MiB at most.** A program whose file asks for more is refused before it starts. There has to be room for it before the next thing in memory.
 - **The first thread's stack and block stay until the process ends**, even if that thread has gone before.
-- **A program ends as soon as its last thread has.** Windows takes up to two and a half minutes for that (`returns.json`), and maybe waits for threads of its own. The program's exit code is 0 for both of us, whatever the last thread ended with (`thread_rules-alone.json`, `thread_rules-last.json`). Microsoft's page says that it's that thread's code.
+- **A program ends as soon as its last thread has.** Windows takes up to two and a half minutes for that (`returns.json`), and maybe waits for threads of its own. The program's exit code is 0 for both of us, whatever the last thread ended with (`thread_rules-alone.json`, `thread_rules-last.json`). Microsoft's page says that it's that thread's code, and once Windows did so (`tls_rules-returns.json`): it said 5, where we say 0. Go and Rust programs end with `ExitProcess`, and that code always counts.
 - **A new thread's last error is 0.** On Windows it's 50, which something in Windows' own libraries must have left there (`thread_rules.json`).
 - **Nobody can set a debug register of another thread** to anything but 0. `SetThreadContext` says then that nobody has written it. The reason is the same as for a handler, above.
 - **Whoever asks for a thread's registers waits until it has a CPU, also if it's suspended.** Only the thread itself touches them. If it's in a call that takes long, such as the look at a large buffer before a write, the answer comes after that. With more busy threads than CPUs, that takes as long as the turns of the others: some 10 to 40 ms for each time a Go program stops a goroutine. The kernel under us can't let one go first yet.
@@ -68,10 +69,21 @@ A program sees something else here than on real Windows, and it's meant to be so
 A program's file can say that each thread has some data of its own, and name functions that hear of a thread's beginning and end.
 - **The other threads still run when these functions hear that the program ends.** `ExitProcess` on Windows ends them first, says Microsoft's page. Our kernel has no call for that yet. If a second thread calls `ExitProcess` meanwhile, it waits until the program has ended, and the first one's code counts.
 - **A function that waits for another thread's end while the program ends may wait for good.** On Windows that thread has gone already. Here it goes on, and if it calls `ExitProcess` itself, it waits for the function.
+- **A program that catches an exception around its own `ExitProcess` and goes on doesn't end.** Such a function has the exception, and the program lands behind the call. From then on the end belongs to a thread that has forgotten it, and every other one that calls `ExitProcess` waits for good. Nobody has asked Windows about it.
+- **A thread that is suspended in the middle of `ExitProcess` holds up all others that call it.** Whoever has suspended it and then calls `ExitProcess` waits for good. On Windows the first thread to end the program has ended the others.
 - **If such a function calls `ExitThread` while the program ends, the program ends at once,** with the code of `ExitProcess`. Nobody has asked Windows which code counts there.
 - **A stack and the data above it have 128 MiB together at most.** So a program that asks for a stack of just that length starts without such data, and is refused with it.
 - **The data lies above the thread's stack.** The stack is as long as the program wants it, and `GetCurrentThreadStackLimits` doesn't count the data. `VirtualQuery` shows both as one region.
 - **The bytes behind the data's first ones are always 0**, as many as the file asks for (`SizeOfZeroFill`). On Windows no program may rely on that: a new thread found zeros there in 15 runs and not in 5 of 20.
+
+## The heap
+Every process has one, and `HeapCreate` isn't written.
+- **A block that is given back only helps the next one of the same class.** There are 48 classes, four for each power of two up to 128 KiB. A program that fills one length, gives all of it back and goes on with another can need twice as much. A longer block has memory of its own, and that is gone at once.
+- **`VirtualQuery` shows one region of 64 GiB,** in which all shorter blocks lie. A page of it needs memory from the first time that somebody touches it, and keeps that until the program ends.
+- **A block that the program doesn't have ends the program with `0xc0000374`,** and none of its handlers is asked. Windows says the same for one that is given back twice (`what_follows-twice.json`). We notice a block that is given back twice, an address in the middle of one, and a length that the program has written over. One wrong head in 65,536 looks right. If a block longer than 128 KiB is given back twice, that is an ordinary access violation.
+- **A thread that stands still in the middle of a call for exactly 2^32 changes** of its class's list takes a wrong next block. The next one who gets that block notices it if somebody has it, and ends the program.
+- **`HEAP_GENERATE_EXCEPTIONS` and every other flag that we don't know** say that nobody has written it. `HEAP_NO_SERIALIZE` changes nothing: no call ever waits for another one.
+- **An address that isn't our heap's says error 6** in every call. Nobody has asked Windows about that.
 
 ## Small things that a program asks
 - **`null` has no console.** `GetConsoleMode` says yes for it on Windows, and gives a mode (`small_answers.json`). That may be the console of whoever started the program. Here it's no handle.
@@ -100,6 +112,7 @@ A program's file can say that each thread has some data of its own, and name fun
 ## Not asked yet
 We chose these, and real Windows may do something else.
 - `GetQueuedCompletionStatus` and `GetQueuedCompletionStatusEx` look at each place for an answer before they take a packet, and `DuplicateHandle` does before it makes a handle. If a place isn't there, the program has an exception, and nothing is lost.
+- If the page for the list of `GetQueuedCompletionStatusEx` goes away while the call waits, the packet that it has just taken is lost, and the program has an exception. Only another thread of the program can take the page away.
 - `DuplicateHandle` with null for the new handle makes it, and nobody hears of it. Microsoft's page allows that.
 - `DUPLICATE_CLOSE_SOURCE` closes the first handle also if there is no copy, as Microsoft's page says.
 - `SetConsoleCtrlHandler` with null always works, and changes nothing: nobody can press Ctrl+C here.
@@ -140,12 +153,11 @@ We chose these, and real Windows may do something else.
 - A frame that answers 3 each time is asked again each time, until the search has taken all of its steps. Then the program ends with the exception's own code. The same holds for a frame that the program leaves. Windows was asked about frames that answer 3 once (`handler_rules-answers-3.json`, `handler_edges-left-3.json`).
 - `GetThreadContext` gives back only those of the flags in `ContextFlags` that we know: the five parts, and that it's for this CPU.
 - `SetThreadContext` refuses a record at an address that can't be divided by 16. Windows was asked only about `GetThreadContext` (`thread_stops.json`).
-- A thread's own data begins with whatever its first bytes are in the program at that moment, also if the program has changed them.
 - Two threads can be in the functions that hear of a thread's beginning or end at the same time.
-- If a program's last thread ends, those functions hear that the thread ends, and not that the program does. If nobody takes an exception, they hear nothing.
+- If nobody takes an exception, the functions that hear of a thread's beginning or end hear nothing.
 - The name of a library or of a function has to end in the section where it begins. If it goes on in the next one, we refuse the file.
 - A handler can't change where the program lands, nor with which registers. The program has to say so when it takes the exception.
-- If nobody takes an exception, each frame hears that the program leaves it, and then the program ends. Windows does so if the filter says "ask the next one" (`handler_edges-nowhere.json`). We do the same if it says anything else but "go on", and without a filter. If a frame then answers what no page describes, the others hear nothing.
+- If nobody takes an exception, each frame hears that the program leaves it, and then the program ends (`handler_ends-no-filter.json` and five more). If a frame then answers what no page describes, the others hear nothing.
 - The frames that hear of the end are those that the search has asked, also if the filter has changed the registers that it was shown. An exception that comes because of a handler's answer begins where the last one did. It shows the general registers, `Rip` and `Xmm0` to `Xmm15` of that place. The flags, `MxCsr` and `ContextFlags` are as the last handler or the filter has left them. The program ends with the code that the exception had before the first of them heard.
 - If a handler raises an exception while all frames are left, that is a new one: the frames hear nothing of the first, and the filter is asked again. The search begins at the frame that was being left.
 - `RtlUnwindEx` without a frame should leave all of them, says Microsoft's page. Here it's an exception, as for a frame that isn't there.
