@@ -71,7 +71,7 @@ capture() {
     --output tests/oracle/receipts/$name.json "$@" # a later --output replaces this one
 }
 for name in hello_console start_state wide_exit returns faults write_edges write_to_pipes write_partial; do capture $name; done
-for name in exceptions exceptions_stack handler_rules image_rules memory_rules waits_many thread_control file_rules unwinding; do capture $name; done
+for name in exceptions exceptions_stack handler_rules image_rules memory_rules waits_many thread_control file_rules unwinding thread_rules timer_rules library_names small_answers; do capture $name; done
 for word in fault break raise filter fastfail terminate; do
   capture exceptions --app-args $word --output tests/oracle/receipts/exceptions-$word.json
 done
@@ -79,6 +79,9 @@ capture exceptions_stack --app-args overflow --output tests/oracle/receipts/exce
 for word in final-list final-list-always final-frame-always final-filter final-filter-always \
   answers-2 answers-3 answers-4 answers-minus-1 outside odd segments; do
   capture handler_rules --app-args $word --output tests/oracle/receipts/handler_rules-$word.json
+done
+for word in alone last other-exits; do
+  capture thread_rules --app-args $word --timeout 240 --output tests/oracle/receipts/thread_rules-$word.json
 done
 capture echo_cmdline_env --app-args "arg1 arg2" --env CARRICK_TEST=differential_witness
 ```
@@ -101,6 +104,10 @@ capture echo_cmdline_env --app-args "arg1 arg2" --env CARRICK_TEST=differential_
 | `thread_control` | suspending a thread, its registers, asynchronous procedure calls, and ending it |
 | `file_rules` | names without case, forbidden names, sharing, and deleting or renaming what is open |
 | `unwinding` | what one step up from a frame does to the registers, what a handler hears about its frame, and what a frame gets back when it takes an exception. Also an exception while another one is on its way |
+| `thread_rules` | what a thread begins with, how large its stack is, its exit code, and its slots for thread-local data. With a word it ends the first thread before the process, and the exit code is the answer |
+| `timer_rules` | when a timer is due, when it's due again, and what setting and cancelling it does. `timer_rules.exe early` counts what ends before its time. That is for a person to read, and no recording |
+| `library_names` | how libraries and functions are found by their names, and what each mistake is called |
+| `small_answers` | small things that a Go program asks before its first line: error mode, kinds of handles, control handlers, and what a process is told about the machine |
 
 Our own libraries can't run all of them yet. `crates/carrick-nt/tests/windows.rs` has those that they do.
 

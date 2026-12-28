@@ -22,7 +22,8 @@ handlers, and a frame can take an exception. A program from elsewhere won't run.
 - **`exceptions.exe fastfail`** ends with another code. The core under us doesn't
   say which interrupt an instruction asked for.
 - **`exceptions_stack.exe`, `image_rules.exe`, `memory_rules.exe`,
-  `waits_many.exe`, `thread_control.exe` and `file_rules.exe`** each ask real Windows about one subject. They are here to be
+  `waits_many.exe`, `thread_control.exe`, `file_rules.exe`, `thread_rules.exe`,
+  `timer_rules.exe`, `library_names.exe` and `small_answers.exe`** each ask real Windows about one subject. They are here to be
   recorded. None of them runs on Carrick yet: our `kernel32` has only a few of the
   functions that they call.
 - **`returns.exe`** differs in timing: when a program's entry point returns

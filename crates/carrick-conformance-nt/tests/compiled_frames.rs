@@ -82,6 +82,9 @@ struct Machine {
     /// What the function has kept on the stack, and so may use.
     kept: Vec<Register>,
     kept_vectors: Vec<VectorRegister>,
+    /// What it has lost by giving back room that it got with a `push`: `push rax` and `pop rcx` are shorter than two sums. The caller
+    /// doesn't expect such a register back, and nothing says what was in it.
+    lost: Vec<Register>,
     /// How much room the function asks for, if that is too much for one instruction.
     rax: u64,
 }
@@ -103,14 +106,19 @@ impl Machine {
             frame: None,
             kept: vec![],
             kept_vectors: vec![],
+            lost: vec![],
             rax: 0,
         }
     }
-    fn caller() -> Registers {
+    /// Whether these are the caller's.
+    fn is_the_caller(&self, registers: &Registers) -> bool {
         let mut its = Machine::called().now;
         its.pc = CodeVa(BACK);
         its.set(Register::Rsp, SP + 8);
-        its
+        for which in &self.lost {
+            its.set(*which, registers.get(*which))
+        }
+        *registers == its
     }
     fn sp(&self) -> u64 {
         self.now.sp().0
@@ -299,12 +307,16 @@ fn look_at(tool: &Path, name: &str, path: &Path, found: &mut Found) {
                 body = Some(machine.clone())
             }
             machine.now.pc = CodeVa(*at);
+            let popped = what.strip_prefix("pop ").and_then(register);
+            machine
+                .lost
+                .extend(popped.filter(|which| !KEPT.contains(which)));
             let mut registers = machine.now.clone();
             let mut read = |StackVa(at)| machine.stack.get(&at).copied();
             let steps = &mut Steps::for_a_search();
             let up = module.unwind(&mut registers, Handles::Exceptions, steps, &mut read);
             found.places += 1;
-            if up.is_err() || registers != Machine::caller() {
+            if up.is_err() || !machine.is_the_caller(&registers) {
                 let why = up.err().map_or(String::new(), |why| format!(": {why}"));
                 found.wrong.push(format!("{name}, {at:#x}, {what}{why}"))
             }
