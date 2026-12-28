@@ -1,0 +1,28 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "handler_edges",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "5b76adce45a972b73671c63511d58eb15696ee2116e7248c697bdacd2f5315fc",
+    "binary_hash_sha256": "3e40c6057579f05da9e16149d0dc6c61817507a90fc11448734a130400228115",
+    "captured_at_utc": "2026-12-28T01:17:58Z",
+    "runs": 20
+  },
+  "execution": {
+    "command": [
+      "handler_edges.exe",
+      "lands-nowhere"
+    ],
+    "exit_code": -1073741784,
+    "stdout_raw": "frame 1 takes it\r\n  the list hears 0xe0000001 flags 0x80\r\n  frame 2 hears 0xe0000001 flags 0x80\r\n  frame 1 hears 0xe0000001 flags 0x80\r\n  it takes it, and names a place below its frame\r\n  frame 2 hears 0xe0000001 flags 0x2\r\n  the list hears 0xc0000028 flags 0x81\r\n  frame 2 hears 0xc0000028 flags 0x91\r\n  frame 1 hears 0xc0000028 flags 0x91\r\n  the filter hears 0xc0000028 flags 0x81\r\n  frame 2 hears 0xc0000028 flags 0x2\r\n  frame 1 hears 0xc0000028 flags 0x2\r\n",
+    "stdout_base64": "ZnJhbWUgMSB0YWtlcyBpdA0KICB0aGUgbGlzdCBoZWFycyAweGUwMDAwMDAxIGZsYWdzIDB4ODANCiAgZnJhbWUgMiBoZWFycyAweGUwMDAwMDAxIGZsYWdzIDB4ODANCiAgZnJhbWUgMSBoZWFycyAweGUwMDAwMDAxIGZsYWdzIDB4ODANCiAgaXQgdGFrZXMgaXQsIGFuZCBuYW1lcyBhIHBsYWNlIGJlbG93IGl0cyBmcmFtZQ0KICBmcmFtZSAyIGhlYXJzIDB4ZTAwMDAwMDEgZmxhZ3MgMHgyDQogIHRoZSBsaXN0IGhlYXJzIDB4YzAwMDAwMjggZmxhZ3MgMHg4MQ0KICBmcmFtZSAyIGhlYXJzIDB4YzAwMDAwMjggZmxhZ3MgMHg5MQ0KICBmcmFtZSAxIGhlYXJzIDB4YzAwMDAwMjggZmxhZ3MgMHg5MQ0KICB0aGUgZmlsdGVyIGhlYXJzIDB4YzAwMDAwMjggZmxhZ3MgMHg4MQ0KICBmcmFtZSAyIGhlYXJzIDB4YzAwMDAwMjggZmxhZ3MgMHgyDQogIGZyYW1lIDEgaGVhcnMgMHhjMDAwMDAyOCBmbGFncyAweDINCg==",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

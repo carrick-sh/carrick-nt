@@ -149,6 +149,12 @@ pub const IMAGE_RULES: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/image_rules",
     kind: Kind::Program,
 };
+/// A closer look at two of these files. It tells of times and of a race, so it's no recording.
+pub const IMAGE_ENDS: Kept = Kept {
+    file: "image_ends.exe",
+    package: "crates/carrick-conformance-nt/fixtures/image_ends",
+    kind: Kind::Program,
+};
 /// Reserving, committing, guard pages, views of a section, and the page with the clock.
 pub const MEMORY_RULES: Kept = Kept {
     file: "memory_rules.exe",
@@ -203,6 +209,24 @@ pub const SMALL_ANSWERS: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/small_answers",
     kind: Kind::Program,
 };
+/// Handlers that fail themselves, and a program that goes on where it can't.
+pub const HANDLER_EDGES: Kept = Kept {
+    file: "handler_edges.exe",
+    package: "crates/carrick-conformance-nt/fixtures/handler_edges",
+    kind: Kind::Program,
+};
+/// A completion port without a file, and one thread.
+pub const COMPLETION_PORT: Kept = Kept {
+    file: "completion_port.exe",
+    package: "crates/carrick-conformance-nt/fixtures/completion_port",
+    kind: Kind::Program,
+};
+/// Several threads at a completion port.
+pub const COMPLETION_PORT_THREADS: Kept = Kept {
+    file: "completion_port_threads.exe",
+    package: "crates/carrick-conformance-nt/fixtures/completion_port_threads",
+    kind: Kind::Program,
+};
 pub const NTDLL: Kept = Kept {
     file: "ntdll.dll",
     package: "crates/carrick-ntdll",
@@ -213,7 +237,7 @@ pub const KERNEL32: Kept = Kept {
     package: "crates/carrick-kernel32",
     kind: Kind::Library,
 };
-pub const ALL: [Kept; 24] = [
+pub const ALL: [Kept; 28] = [
     HELLO_CONSOLE,
     ECHO_CMDLINE_ENV,
     START_STATE,
@@ -227,6 +251,7 @@ pub const ALL: [Kept; 24] = [
     EXCEPTIONS_STACK,
     HANDLER_RULES,
     IMAGE_RULES,
+    IMAGE_ENDS,
     MEMORY_RULES,
     WAITS_MANY,
     THREAD_CONTROL,
@@ -236,6 +261,9 @@ pub const ALL: [Kept; 24] = [
     TIMER_RULES,
     LIBRARY_NAMES,
     SMALL_ANSWERS,
+    HANDLER_EDGES,
+    COMPLETION_PORT,
+    COMPLETION_PORT_THREADS,
     NTDLL,
     KERNEL32,
 ];
@@ -260,7 +288,7 @@ const fn ends(name: &'static str, kept: Kept, words: &'static [&'static str]) ->
     Recording { name, kept, words }
 }
 /// Every recording that there must be.
-pub const RECORDINGS: [Recording; 44] = [
+pub const RECORDINGS: [Recording; 58] = [
     plain("hello_console", HELLO_CONSOLE),
     Recording {
         name: "echo_cmdline_env",
@@ -341,7 +369,34 @@ pub const RECORDINGS: [Recording; 44] = [
     plain("timer_rules", TIMER_RULES),
     plain("library_names", LIBRARY_NAMES),
     plain("small_answers", SMALL_ANSWERS),
+    plain("handler_edges", HANDLER_EDGES),
+    ends("handler_edges-list-raises", HANDLER_EDGES, &["list-raises"]),
+    ends(
+        "handler_edges-filter-raises",
+        HANDLER_EDGES,
+        &["filter-raises"],
+    ),
+    ends("handler_edges-instead", HANDLER_EDGES, &["instead"]),
+    ends("handler_edges-no-stack", HANDLER_EDGES, &["no-stack"]),
+    ends("handler_edges-nowhere", HANDLER_EDGES, &["nowhere"]),
+    ends("handler_edges-mxcsr", HANDLER_EDGES, &["mxcsr"]),
+    ends(
+        "handler_edges-lands-nowhere",
+        HANDLER_EDGES,
+        &["lands-nowhere"],
+    ),
+    ends("handler_edges-left-0", HANDLER_EDGES, &["left-0"]),
+    ends("handler_edges-left-2", HANDLER_EDGES, &["left-2"]),
+    ends("handler_edges-left-3", HANDLER_EDGES, &["left-3"]),
+    ends("handler_edges-left-4", HANDLER_EDGES, &["left-4"]),
+    plain("completion_port", COMPLETION_PORT),
+    plain("completion_port_threads", COMPLETION_PORT_THREADS),
 ];
+/// Programs that a person runs and reads, and why no recording of them can be the same twice.
+pub const NEVER_RECORDED: [(Kept, &str); 1] = [(
+    IMAGE_ENDS,
+    "it counts how a race in Windows' own loader ends, and says how long that took",
+)];
 impl Recording {
     pub fn path(&self) -> PathBuf {
         let folder = root().join("tests/oracle/receipts");

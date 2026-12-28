@@ -26,21 +26,28 @@ Our kernel has them. A program can't make one yet: the functions for that come n
 
 ## Not asked yet
 We chose these, and real Windows may do something else.
-- An exception that a handler from a list raises, or the filter, is a new one. No frame hears that it's nested.
-- If one exception comes instead of another, its record leads to the first one of them.
 - A frame that answers 3 each time is asked again each time, until the search has taken all of its steps. Then the program ends with the exception's own code. Windows was asked about a frame that answers 3 once (`handler_rules-answers-3.json`).
 - The name of a library or of a function has to end in the section where it begins. If it goes on in the next one, we refuse the file.
-- While a program leaves its frames, an answer that no page describes ends it. So does a frame to land in that isn't there.
 - A handler can't change where the program lands, nor with which registers. The program has to say so when it takes the exception.
 - If there is no way up from a frame, the filter isn't asked. The continue handlers hear of the exception, and the program ends even if one of them says "go on". Windows was asked about a stack that isn't the thread's and about one with an odd address (`handler_rules.json`), and not about damaged unwind data. A frame on a page that nobody can read is the same for us: another thread may have taken it away.
-- If a handler fails too, and so on until the stack is used up, the program ends with the code of the last exception. If exceptions come one instead of the other without an end, Windows ends with `0xc0000005`, so this may be another code there too.
+- If a handler fails too, and so on until the stack is used up, the program ends with the code of the last exception. Windows has no rule for it: the same program ended with that code in 10 of 20 runs, and with `0xc0000005` in the others (`handler_edges.exe fails-too`). We think that it depends on where the last round meets the end of the stack, and Windows begins a stack at another place each time. Nobody has proven that.
 - A jump to where `r8`, or one of `r10` to `r15`, says ends a function if it has the prefix. Windows was asked about `rax` and `r9`, and does the same for both.
-- A handler begins with the program's own settings for x87 and SSE. If an x87 error is still pending, it's pending for the handler too.
-- `CONTEXT` has the data segments as the CPU has them here. They are 0 unless the program has loaded one.
-- A program may go on at an address that no address can have. It then hears of a bad address. Bits in `MXCSR` that the CPU doesn't know are left out.
 
 ## Windows has answered, and we differ for now
 None of these is meant to stay. Each is recorded, but for one.
+
+**Exceptions** (`handler_edges.exe`, and the word behind it)
+
+| What happens | Windows | We |
+|---|---|---|
+| Nobody takes an exception, and the filter says so (`nowhere`, `instead`) | Each frame hears then that the program leaves it | The program ends, and no frame hears of it. So its clean-up code doesn't run |
+| The filter raises an exception itself (`filter-raises`) | The frames hear that it's nested, the filter isn't asked again, and the program ends | It's a new exception, and the filter is asked again |
+| Somebody goes on after an exception that is final (`instead`) | The new exception is at another place, and its record leads to no other one | It's at the same place, and leads to the first one |
+| A frame answers 0, 2 or 4 when the program leaves it (`left-0`, `left-2`, `left-4`) | A new exception, `0xc0000026`. Everybody hears of it, and the program ends with it | The program ends with the first one's code |
+| It answers 3 (`left-3`) | It's asked again, and the program goes on | The program ends |
+| A program wants to land in a frame that isn't there (`lands-nowhere`) | The same with `0xc0000028` | The program ends with the first one's code |
+| A program goes on at an address that no address can have (`nowhere`) | It hears of a bad address, and `Rip` isn't the one that it chose. The recording doesn't say what it is | `Rip` is the one that it chose |
+| `ds`, `es`, `fs` and `gs` in a `CONTEXT` | `0x2b`, `0x2b`, `0x53` and `0x2b` | 0, as the CPU has them here, unless the program has loaded something |
 
 **Program files** (`image_rules.exe`)
 
@@ -51,7 +58,7 @@ None of these is meant to stay. Each is recorded, but for one.
 
 We read a file before there is a program, so there is no exit code yet. That changes when our `ntdll` loads files itself. `image_rules.rs` compares all other files with the recording.
 
-The last one isn't recorded. Windows starts such a program, and its loader reads behind the image. Seen from outside, it matters which thread of the new program does that. If it's the first one, the program ends with `0xc0000005` at once. If it's another one, the first one waits for more than a minute without computing.
+The last one isn't recorded. Windows starts such a program, and its loader reads behind the image. With a debugger, in 20 rounds: 11 times the first thread met the bad address, and the program ended with `0xc0000005`. 9 times another thread did, and nothing more happened for 10 seconds. Without a debugger, some were still there after 70 seconds. We conclude that it depends on the thread. The import directory may have the same race and lose it more rarely: it ended alike in all 20 runs of the recording, and in 300 more rounds none stayed.
 
 ## Limits of our own
 - Each library and each function that a program file names counts towards a limit of 4,096 imports.

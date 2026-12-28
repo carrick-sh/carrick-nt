@@ -1,6 +1,6 @@
 //! The kept programs are what their sources make, and what real Windows has run.
 use carrick_conformance_nt::{
-    programs::{root, Kind, Recording, Sources, ALL, RECORDINGS},
+    programs::{root, Kind, Recording, Sources, ALL, NEVER_RECORDED, RECORDINGS},
     receipt::{compute_sha256, OracleReceipt},
 };
 use std::fs;
@@ -42,7 +42,7 @@ fn every_recording_is_of_the_program_we_keep() {
         .collect();
     assert_eq!(wrong, [""; 0]);
 }
-/// There is no file that nobody checks, and no program without a recording.
+/// There is no file that nobody checks, and no program without a recording, unless `NEVER_RECORDED` has the reason.
 #[test]
 fn every_program_is_recorded() {
     let names = |mut all: Vec<String>| {
@@ -56,9 +56,12 @@ fn every_program_is_recorded() {
     let wanted = RECORDINGS.iter().map(|one| one.name.to_string());
     assert_eq!(names(there.collect()), names(wanted.collect()));
     for one in ALL.iter().filter(|one| one.kind == Kind::Program) {
+        let recorded = RECORDINGS.iter().any(|its| its.kept.file == one.file);
+        let never = NEVER_RECORDED.iter().any(|(its, _)| its.file == one.file);
+        assert!(recorded || never, "nobody recorded {}", one.file);
         assert!(
-            RECORDINGS.iter().any(|its| its.kept.file == one.file),
-            "nobody recorded {}",
+            !(recorded && never),
+            "{} is recorded, and never can be",
             one.file
         );
     }
