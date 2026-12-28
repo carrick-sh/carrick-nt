@@ -6,6 +6,7 @@ mod common;
 mod ours;
 use carrick::{End, How, LaunchSpec, Stdio};
 use carrick_arch::PAGE;
+use carrick_ladder::rounds::{Cut, Did};
 use carrick_nt_abi::{NtServiceId, NtStatus};
 use carrick_wire::{Count, bytes_of};
 use common::*;
@@ -723,19 +724,28 @@ fn a_round_has_its_price() {
             assert_eq!(end, End { how, code: 0 }, "a call has failed");
             nothing_is_left(machine).kernel
         };
-        let (once, twice) = (counts(ROUNDS), counts(2 * ROUNDS));
-        let more = |what: Count| twice[what as usize] - once[what as usize];
-        let exact = [Count::Copy, Count::PieceOut, Count::PieceBack].map(more);
-        let says = [9, 2, 2].map(|each| each * ROUNDS);
-        assert_eq!(exact, says, "copies and questions");
+        let runs = [counts(ROUNDS), counts(2 * ROUNDS)];
         // If the clock ends somebody's turn, the two may meet at another place, for one call or sleep more or less.
-        let cuts = [once, twice].map(|run| run[Count::SliceEnd as usize]);
-        let cuts: u64 = cuts.iter().sum();
-        for (what, its) in [("calls", Count::Call), ("sleeps", Count::Slept)] {
-            let off = more(its).abs_diff(4 * ROUNDS);
+        const MEETS_ELSEWHERE: Cut = Cut { less: 1, more: 1 };
+        for (what, each, cut) in [
+            (Count::Copy, 9, Cut::CHANGES_NOTHING),
+            (Count::PieceOut, 2, Cut::CHANGES_NOTHING),
+            (Count::PieceBack, 2, Cut::CHANGES_NOTHING),
+            (Count::Call, 4, MEETS_ELSEWHERE),
+            (Count::Slept, 4, MEETS_ELSEWHERE),
+        ] {
+            let did = runs.each_ref().map(|run| Did::of(run, what));
+            // One more or less in every round is so many, and the cuts can't hide that.
+            let cuts = did[0].cuts + did[1].cuts;
             assert!(
-                off <= cuts,
-                "{off} {what} too many or too few, and the clock has cut {cuts} turns"
+                cuts < ROUNDS as i64 / 2,
+                "{cuts} cuts are too many to judge"
+            );
+            let its = cut.each_did(ROUNDS as i64, did, each);
+            assert_eq!(
+                its,
+                Ok(()),
+                "{what:?} in each round, not {each}, with {cuts} cuts"
             );
         }
     })
