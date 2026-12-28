@@ -21,8 +21,10 @@ handlers, and a frame can take an exception. A program from elsewhere won't run.
   covers what Windows recorded when only the first part of a buffer is mapped.
 - **`exceptions.exe fastfail`** ends with another code. The core under us doesn't
   say which interrupt an instruction asked for.
+- **`handler_edges.exe`** ends as on Windows with some of its words and not with the
+  others. [docs/windows.md](docs/windows.md) has them.
 - **`exceptions_stack.exe`, `image_rules.exe`, `memory_rules.exe`,
-  `waits_many.exe`, `thread_control.exe`, `file_rules.exe`, `handler_edges.exe`,
+  `waits_many.exe`, `thread_control.exe`, `file_rules.exe`,
   `completion_port.exe` and `completion_port_threads.exe`** each ask real Windows about one subject. They are here to be
   recorded. No test runs them on Carrick yet, and our `kernel32` doesn't have all of the
   functions that most of them call.

@@ -5,8 +5,8 @@ use carrick::{How, Machine};
 use carrick_conformance_nt::{
     comparator::{ExecutionObservation, ReceiptComparator},
     programs::{
-        ECHO_CMDLINE_ENV, EXCEPTIONS, FAULTS, HANDLER_RULES, HELLO_CONSOLE, Kept, RETURNS,
-        START_STATE, UNWINDING, WIDE_EXIT, WRITE_EDGES, root,
+        ECHO_CMDLINE_ENV, EXCEPTIONS, FAULTS, HANDLER_EDGES, HANDLER_RULES, HELLO_CONSOLE, Kept,
+        RETURNS, START_STATE, UNWINDING, WIDE_EXIT, WRITE_EDGES, root,
     },
     receipt::OracleReceipt,
 };
@@ -18,11 +18,16 @@ fn recorded(name: &str) -> OracleReceipt {
     OracleReceipt::from_file(file.with_extension("json")).expect("what Windows did")
 }
 /// Lines that `docs/windows.md` names: what our kernel says, and what Windows recorded.
-const DIFFERENT_ON_PURPOSE: [[&str; 2]; 1] = [
+const DIFFERENT_ON_PURPOSE: [[&str; 2]; 2] = [
     // Our kernel doesn't give a program the debug registers.
     [
         "  told after: dr0 is ours: false dr6 0x0 dr7 0x0\r\n",
         "  told after: dr0 is ours: true dr6 0xffff0ff0 dr7 0x401\r\n",
+    ],
+    // The CPU has nothing in these registers here.
+    [
+        "the data segments: ds 0x0 es 0x0 fs 0x0 gs 0x0\r\n",
+        "the data segments: ds 0x2b es 0x2b fs 0x53 gs 0x2b\r\n",
     ],
 ];
 /// Only this very line changes. If ours says something else one day, the comparison fails.
@@ -184,5 +189,19 @@ fn a_handlers_answer_ends_a_program_as_on_windows() {
         ("handler_rules-segments", How::Exited),
     ] {
         as_recorded_with(&HANDLER_RULES, word, how)
+    }
+}
+/// What a handler begins with, one that raises an exception itself, a stack pointer that points nowhere, and bits that no CPU knows.
+///
+/// The other words of `handler_edges.exe` aren't here yet: `docs/windows.md` says how they differ.
+#[test]
+fn handlers_have_the_edges_of_windows() {
+    for (word, how) in [
+        ("handler_edges", How::Exited),
+        ("handler_edges-list-raises", How::Exited),
+        ("handler_edges-mxcsr", How::Exited),
+        ("handler_edges-no-stack", How::Faulted),
+    ] {
+        as_recorded_with(&HANDLER_EDGES, word, how)
     }
 }
