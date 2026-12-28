@@ -4,9 +4,10 @@
 //! So a wait for a time, for one object, for one of several and for the end of a thread are the same thing.
 use crate::{
     door::{self, Early},
-    nt::{Nt, NtThread},
+    nt::NtThread,
     objects::{Object, Room},
     regs::{Call, NtRegs},
+    shares::Share,
     threads::ThreadNr,
     timers::{Due, First, Timer, To},
 };
@@ -70,7 +71,11 @@ impl State for Signal {
 /// What it is, beside something to wait for.
 enum What<S: Sys> {
     /// Its end is what others wait for. It has this number for as long as somebody has a handle of it.
-    Thread(Gate<Signal, ObjectL, S>, ThreadNr, &'static Nt<S>),
+    Thread(
+        Gate<Signal, ObjectL, S>,
+        ThreadNr,
+        #[expect(dead_code, reason = "it's dropped")] Ref<Share<S>>,
+    ),
     Event(Gate<Signal, ObjectL, S>),
     /// [`timers`](crate::timers) says why it's an object of its own.
     Timer(Ref<Timer<S>>),
@@ -80,26 +85,23 @@ pub(crate) struct Waitable<S: Sys>(What<S>);
 impl<S: Sys> Pooled for Waitable<S> {
     fn last(&mut self, at: &mut At<'_, Drain>) {
         match &self.0 {
-            What::Thread(_, number, kind) => {
-                drop((kind.numbers).with(at, |all, _| all.back(*number)))
-            }
-            What::Event(_) => {}
+            What::Thread(..) | What::Event(_) => {}
             What::Timer(_) if wrong!(ATimerRunsForEver) => {}
             What::Timer(its) => Timer::sets(its, at, To::Stop),
         }
     }
 }
 impl<S: Sys> Waitable<S> {
-    pub(crate) fn thread(number: ThreadNr, kind: &'static Nt<S>) -> Waitable<S> {
+    pub(crate) fn thread(number: ThreadNr, share: Ref<Share<S>>) -> Waitable<S> {
         let is = if wrong!(EveryThreadHasEnded) {
             Is::Set
         } else {
             Is::NotSet
         };
         let signal = Signal::new(is, After::Stays);
-        Waitable(What::Thread(Gate::new(signal), number, kind))
+        Waitable(What::Thread(Gate::new(signal), number, share))
     }
-    fn event(is: Is, after: After) -> Waitable<S> {
+    pub(crate) fn event(is: Is, after: After) -> Waitable<S> {
         Waitable(What::Event(Gate::new(Signal::new(is, after))))
     }
     /// What a wait for it waits for.

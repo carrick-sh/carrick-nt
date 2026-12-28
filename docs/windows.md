@@ -57,11 +57,15 @@ A program sees something else here than on real Windows, and it's meant to be so
 - **No file can be bound to a port.** Our files come later. Every packet is one that `PostQueuedCompletionStatus` has put in.
 - **The number of threads that a port lets run has no effect.** All that find a packet run. Nobody counts yet how many of a port's threads are running.
 - **Of several threads that wait, the one that has waited longest goes first.** Microsoft's page promises the one that came last, and Windows did so (`completion_port_threads.json`). The kernel under us has one queue for all waits, and it's in this order. Every packet reaches one thread all the same.
-- **A port has room for as many packets as the machine has memory.** Microsoft names no limit. If there is no more, the program hears of it.
+- **A port has room for as many packets as the machine has memory.** Microsoft names no limit. If there is no more, `PostQueuedCompletionStatus` says `ERROR_NO_SYSTEM_RESOURCES`.
 - **A port can't get a second handle.** It's closed with its handle, and whoever waits there hears of it. `DuplicateHandle` says that nobody has written it.
 
 ## Not asked yet
 We chose these, and real Windows may do something else.
+- `GetQueuedCompletionStatus` and `GetQueuedCompletionStatusEx` look at each place for an answer before they take a packet, and `DuplicateHandle` does before it makes a handle. If a place isn't there, the program has an exception, and nothing is lost.
+- `DuplicateHandle` with null for the new handle makes it, and nobody hears of it. Microsoft's page allows that.
+- `DUPLICATE_CLOSE_SOURCE` closes the first handle also if there is no copy, as Microsoft's page says.
+- `SetConsoleCtrlHandler` with null always works, and changes nothing: nobody can press Ctrl+C here.
 - A thread's stack is as long as the program's file says if `CreateThread` asks for less than 64 KiB. Windows does so for one byte, and for 64 KiB it doesn't (`thread_rules.json`). If the file says 0, a stack has 64 KiB.
 - `GetCurrentThread()` in a list for `WaitForMultipleObjects` is the thread itself, as in a wait for one object.
 - If nobody can read the address of the time that a program gives to `SetWaitableTimer`, the program has an exception there.
@@ -73,7 +77,7 @@ We chose these, and real Windows may do something else.
 - The name of a library or of a function has to end in the section where it begins. If it goes on in the next one, we refuse the file.
 - A handler can't change where the program lands, nor with which registers. The program has to say so when it takes the exception.
 - If nobody takes an exception, each frame hears that the program leaves it, and then the program ends. Windows does so if the filter says "ask the next one" (`handler_edges-nowhere.json`). We do the same if it says anything else but "go on", and without a filter. If a frame then answers what no page describes, the others hear nothing.
-- The frames that hear of the end are those that the search has asked, also if the filter has changed the registers that it was shown. The program ends with the code that the exception had before the first of them heard.
+- The frames that hear of the end are those that the search has asked, also if the filter has changed the registers that it was shown. An exception that comes because of a handler's answer begins where the last one did, and shows the registers of that place. The program ends with the code that the exception had before the first of them heard.
 - If a handler raises an exception while all frames are left, that is a new one: the frames hear nothing of the first, and the filter is asked again. The search begins at the frame that was being left.
 - `RtlUnwindEx` without a frame should leave all of them, says Microsoft's page. Here it's an exception, as for a frame that isn't there.
 - If there is no way up from a frame, the filter isn't asked. The continue handlers hear of the exception, and the program ends even if one of them says "go on". Windows was asked about a stack that isn't the thread's and about one with an odd address (`handler_rules.json`), and not about damaged unwind data. A frame on a page that nobody can read is the same for us: another thread may have taken it away.

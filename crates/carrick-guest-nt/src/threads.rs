@@ -57,13 +57,17 @@ impl<S: Sys> Numbers<S> {
         }
     }
     /// `None` if all of them have a thread.
-    fn take(&mut self, room: NumberRoom<S>) -> Option<ThreadNr> {
+    pub(crate) fn take(&mut self, room: NumberRoom<S>) -> Option<ThreadNr> {
         let free = self.taken.lowest_free(self.next);
         let its = free.or_else(|| self.taken.lowest_free(ThreadNr::FIRST))?;
         let before = self.taken.insert(room, its, ());
         check(before.is_none(), "two threads have the same number");
         self.next = its.after().unwrap_or(ThreadNr::FIRST);
         Some(its)
+    }
+    #[cfg(test)]
+    pub(crate) fn is_empty(&self) -> bool {
+        self.taken.up_to(&ThreadNr::LAST).is_none()
     }
     /// Its memory goes after the hold.
     #[must_use = "it's dropped after the hold"]
@@ -72,24 +76,13 @@ impl<S: Sys> Numbers<S> {
     }
 }
 impl<S: Sys> Nt<S> {
-    /// For a thread or a process: no two of them have the same one.
-    pub(crate) fn new_number<H: MayWaitForever>(
-        &'static self,
-        at: &mut At<'_, H>,
-    ) -> Result<ThreadNr, NoMemory> {
-        let room = Vacant::new(at)?;
-        let number = self.numbers.with(at, |all, _| all.take(room));
-        // A thousand million of them don't fit into any machine.
-        number.ok_or(NoMemory)
-    }
     /// The object of a thread that isn't there yet.
     pub(crate) fn new_thread<H: MayWaitForever>(
         &'static self,
         at: &mut At<'_, H>,
     ) -> Result<(Ref<Waitable<S>>, ThreadNr), NoMemory> {
-        let number = self.new_number(at)?;
-        // If there's no memory for it, it's dropped, and gives its number back.
-        let object = Ref::new(at, &self.waitables, Waitable::thread(number, self))?;
+        let (number, share) = self.new_number(at)?;
+        let object = Ref::new(at, &self.waitables, Waitable::thread(number, share))?;
         Ok((object, number))
     }
 }

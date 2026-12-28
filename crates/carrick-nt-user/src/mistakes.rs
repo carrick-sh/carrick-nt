@@ -50,6 +50,8 @@ carrick_wire::mistakes! {
     ALostWayIsNoException => ["carrick-nt-user a_landing_that_isnt_there_is_refused" says "no other exception"];
     /// A filter has looked through the stack with the registers that it was shown, and the frames below hear nothing of the end.
     TheEndBeginsWhereTheFilterWas => ["carrick-nt-user a_filter_may_change_the_registers" says "not every frame has heard"];
+    /// It does the same and says "go on" to a final exception. The frames below hear nothing of the one that comes instead.
+    AnotherBeginsWhereTheFilterWas => ["carrick-nt-user a_filter_may_go_up_and_say_go_on" says "the frames below haven't heard"];
     /// Nobody takes an exception. The program ends, and no frame can clean up before.
     NobodyHearsOfTheEnd => ["carrick-nt-user every_frame_hears_of_the_end" says "not every frame has heard"];
     /// The frame that should be the last one isn't there, and all others are left.

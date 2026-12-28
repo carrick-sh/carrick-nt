@@ -3,6 +3,7 @@ extern crate std;
 use super::*;
 use crate::{
     fake::{Processes, S, Shared},
+    nt::Nt,
     objects::{Handles, Object, Room},
 };
 use carrick_ladder::{alone::alone, fake_cpu::FakeCpu};

@@ -233,7 +233,8 @@ impl Program for Notes {
         }
         self.filter.inspect(|_| self.asked.push(Filter))
     }
-    fn instead(&mut self, what: Another) {
+    fn instead(&mut self, what: Another, registers: &Registers) {
+        self.shown.clone_from(registers);
         if self.never_ends {
             return;
         }
@@ -554,7 +555,7 @@ fn a_search_has_an_end() {
         fn ask_left(&mut self, _: &Left<'_, '_>) -> Says<'_> {
             Says::Answer(FRAME_ASKS_ON)
         }
-        fn instead(&mut self, _: Another) {
+        fn instead(&mut self, _: Another, _: &Registers) {
             self.instead += 1
         }
         fn ask_filter(&mut self) -> Option<i32> {
@@ -676,6 +677,30 @@ fn a_filter_may_change_the_registers() {
     let found = leave_all(from, &modules, range, &mut notes);
     let expected = [Frame(4), Frame(6), Filter, Leaves(4, 0x2), Leaves(6, 0x2)];
     assert_eq!(notes.asked, expected, "not every frame has heard");
+    assert_eq!(found, Ok(()));
+}
+/// The same, but it says "go on", and nobody can after this one. The exception that comes instead begins where the first one did.
+#[test]
+fn a_filter_may_go_up_and_say_go_on() {
+    let (mut notes, registers) = Notes::with_frames(&[1, 4, 6]);
+    let memory = memory();
+    notes.shown.clone_from(&registers);
+    notes.filter = Some(GOES_ON);
+    notes.changes = Some(|notes| {
+        notes.shown.pc = CodeVa(0);
+        notes.shown.set(Register::Rsp, notes.range().to.0)
+    });
+    let (range, mut from) = (notes.range(), Registers::new(CodeVa(0)));
+    let exception = Exception { may_go_on: false };
+    let modules = [module(&memory)];
+    let verdict = dispatch(exception, &mut from, &modules, range, &mut notes);
+    let instead = Instead(Another::MayNotGoOn);
+    let expected = [Frame(4), Frame(6), Filter, instead, Frame(4), Frame(6)];
+    assert_eq!(notes.asked, expected, "the frames below haven't heard");
+    assert_eq!(verdict, Verdict::NobodyTookIt);
+    notes.asked.clear();
+    let found = leave_all(from, &modules, range, &mut notes);
+    assert_eq!(notes.asked, [Leaves(4, 0x2), Leaves(6, 0x2)]);
     assert_eq!(found, Ok(()));
 }
 /// `handler_edges-left-3.json`.

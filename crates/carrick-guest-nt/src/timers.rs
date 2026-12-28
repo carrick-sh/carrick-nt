@@ -8,13 +8,14 @@
 use crate::{
     nt::Nt,
     regs::NtRegs,
+    shares::Share,
     waits::{After, Is, Signal},
 };
 use carrick_arch::Arch;
 use carrick_kernel::{AllIdle, Cx, Finding, Kernel, Moment, Now};
 use carrick_mem::{NoMemory, Pooled, Ref, Sys};
 use carrick_sync::{
-    At, Clock, Drain, Gate, Law, Level, Locked, MayAllocate, MembersL, Node, ObjectL, Observer,
+    At, Clock, Drain, Gate, Law, Level, Locked, MayWaitForever, MembersL, Node, ObjectL, Observer,
     Ticks, TimerL, Timers,
 };
 use carrick_wire::{WallTime, wrong};
@@ -172,7 +173,8 @@ pub(crate) struct Timer<S: Sys> {
     pub(crate) signal: Gate<Signal, ObjectL, S>,
     set: Locked<Setting<&'static Timers<S>>, MembersL, S>,
     node: Node<Clock, TimerL, S>,
-    kind: &'static Nt<S>,
+    /// Its place among those that there may be.
+    _share: Ref<Share<S>>,
 }
 /// How many timers there are in the whole machine.
 ///
@@ -180,6 +182,16 @@ pub(crate) struct Timer<S: Sys> {
 pub(crate) struct There(u32);
 impl There {
     pub(crate) const NONE: There = There(0);
+    /// Whether there may be one more. Then there is.
+    #[must_use]
+    pub(crate) fn one_more(&mut self) -> bool {
+        let has_room = self.0 < MOST_TIMERS || wrong!(TimersHaveNoLimit);
+        self.0 = self.0.saturating_add(has_room.into());
+        has_room
+    }
+    pub(crate) fn one_less(&mut self) {
+        self.0 = self.0.saturating_sub(1)
+    }
 }
 /// All of them may come at the same moment on one CPU, and then it lets all of them go in one hold. So there is a limit, and the number is our
 /// own.
@@ -208,35 +220,21 @@ impl<S: Sys, L: Level> Place for Within<'_, '_, S, L> {
 }
 impl<S: Sys> Timer<S> {
     /// One that isn't set. `None` if the machine has too many.
-    pub(crate) fn new<H: MayAllocate>(
+    pub(crate) fn new<H: MayWaitForever>(
         kind: &'static Nt<S>,
         at: &mut At<'_, H>,
         after: After,
     ) -> Result<Option<Ref<Timer<S>>>, NoMemory> {
-        let has_room = kind.timers_there.with(at, |there, _| {
-            let has_room = there.0 < MOST_TIMERS || wrong!(TimersHaveNoLimit);
-            there.0 = there.0.saturating_add(has_room.into());
-            has_room
-        });
-        if !has_room {
+        let Some(share) = kind.new_place(at)? else {
             return Ok(None);
-        }
+        };
         let its = Timer {
             signal: Gate::new(Signal::new(Is::NotSet, after)),
             set: Locked::new(Setting::NOT_SET),
             node: Node::new(),
-            kind,
+            _share: share,
         };
-        let made = Ref::new(at, &kind.timers, its);
-        // Without memory it never was one, and nobody calls its `last`.
-        if made.is_err() && !wrong!(ATimerThatNeverWasCounts) {
-            Self::one_less(kind, at)
-        }
-        made.map(Some)
-    }
-    fn one_less<H: Level>(kind: &Nt<S>, at: &mut At<'_, H>) {
-        kind.timers_there
-            .with(at, |there, _| there.0 = there.0.saturating_sub(1))
+        Ref::new(at, &kind.timers, its).map(Some)
     }
     /// Until its time comes, nobody is let go. If it only stops, and its time has come already, that stays so.
     pub(crate) fn sets<H: Level>(this: &Ref<Self>, at: &mut At<'_, H>, to: To) {
@@ -271,9 +269,7 @@ impl<S: Sys> Observer<Clock> for Timer<S> {
     }
 }
 impl<S: Sys> Pooled for Timer<S> {
-    fn last(&mut self, at: &mut At<'_, Drain>) {
-        Timer::one_less(self.kind, at)
-    }
+    fn last(&mut self, _: &mut At<'_, Drain>) {}
 }
 
 #[cfg(test)]
