@@ -24,9 +24,6 @@ type Room<S> = Vacant<Turn, GuestVa, S>;
 struct Listed<S: Sys> {
     all: All<S>,
     count: u32,
-    /// The turns that were given last at both ends. None is given twice.
-    first: Turn,
-    last: Turn,
 }
 impl<S: Sys> Listed<S> {
     /// How many there may be. The kernel has them in its own memory, so there is a limit. Microsoft names none.
@@ -35,31 +32,22 @@ impl<S: Sys> Listed<S> {
         Listed {
             all: Map::default(),
             count: 0,
-            first: Turn::NOBODY,
-            last: Turn::NOBODY,
         }
     }
-    /// `None` if there are too many already.
-    fn add(&mut self, room: Room<S>, handler: GuestVa, end: End) -> Option<Turn> {
-        if self.count == Self::MOST && !wrong!(AListHasNoLimit) {
-            return None;
-        }
-        let turn = if end == End::Front && !wrong!(TheLastHandlerIsFirst) {
-            self.first = self.first.before()?;
-            self.first
-        } else {
-            self.last = self.last.after()?;
-            self.last
-        };
+    fn is_full(&self) -> bool {
+        self.count == Self::MOST && !wrong!(AListHasNoLimit)
+    }
+    fn add(&mut self, room: Room<S>, turn: Turn, handler: GuestVa) {
         let before = self.all.insert(room, turn, handler);
         check(before.is_none(), "two handlers have the same turn");
         self.count = self.count.saturating_add(1);
-        Some(turn)
     }
     /// `None` if it isn't there. Its memory goes after the hold.
     fn remove(&mut self, turn: Turn) -> Option<Room<S>> {
         let (room, _) = self.all.take(&turn)?;
-        self.count = self.count.saturating_sub(1);
+        if !wrong!(ARemovedHandlerCounts) {
+            self.count = self.count.saturating_sub(1)
+        }
         Some(room)
     }
     fn next(&self, after: Option<Turn>) -> Option<(Turn, GuestVa)> {
@@ -76,6 +64,10 @@ impl<S: Sys> Listed<S> {
 pub(crate) struct Handlers<S: Sys> {
     first: Listed<S>,
     later: Listed<S>,
+    /// The turns that were given last at both ends. None is given twice, in whichever list: so a program can't take a handler out of one with
+    /// the handle that it has got for the other.
+    lowest: Turn,
+    highest: Turn,
     /// Who is asked at the end, or null.
     filter: GuestVa,
 }
@@ -89,6 +81,8 @@ impl<S: Sys> Handlers<S> {
         Handlers {
             first: Listed::new(),
             later: Listed::new(),
+            lowest: Turn::NOBODY,
+            highest: Turn::NOBODY,
             filter: GuestVa::NULL,
         }
     }
@@ -97,6 +91,29 @@ impl<S: Sys> Handlers<S> {
             List::First => &mut self.first,
             List::Continue => &mut self.later,
         }
+    }
+    /// `None` if there are too many already.
+    fn add(&mut self, which: List, end: End, room: Room<S>, handler: GuestVa) -> Option<Turn> {
+        if self.list(which).is_full() {
+            return None;
+        }
+        let turn = if end == End::Front && !wrong!(TheLastHandlerIsFirst) {
+            self.lowest = self.lowest.before()?;
+            self.lowest
+        } else {
+            self.highest = self.highest.after()?;
+            self.highest
+        };
+        self.list(which).add(room, turn, handler);
+        Some(turn)
+    }
+    fn remove(&mut self, which: List, turn: Turn) -> Option<Room<S>> {
+        let gone = self.list(which).remove(turn);
+        if gone.is_none() && wrong!(AHandleFitsBothLists) {
+            let first = self.first.remove(turn);
+            return first.or_else(|| self.later.remove(turn));
+        }
+        gone
     }
     /// All of them, one after the other, as the process ends.
     pub(crate) fn apart(self) -> impl Iterator<Item = GuestVa> {
@@ -120,7 +137,7 @@ where
     let room = Room::new(&mut cx.at).map_err(|_| none)?;
     let handler = GuestVa::new(handler);
     let its = &me.process.handlers;
-    let turn = its.with(&mut cx.at, |all, _| all.list(list).add(room, handler, end));
+    let turn = its.with(&mut cx.at, |all, _| all.add(list, end, room, handler));
     cx.regs().gives([turn.ok_or(none)?.handle(), 0]);
     Ok(())
 }
@@ -132,7 +149,7 @@ pub(crate) fn remove<S: Sys>(
     let [list, turn, ..] = call.first;
     let list = list_of(list)?;
     let its = &me.process.handlers;
-    let gone = its.with(&mut cx.at, |all, _| all.list(list).remove(Turn::of(turn)));
+    let gone = its.with(&mut cx.at, |all, _| all.remove(list, Turn::of(turn)));
     gone.map(drop)
         .ok_or(NtStatus::STATUS_OBJECT_NAME_NOT_FOUND.into())
 }
