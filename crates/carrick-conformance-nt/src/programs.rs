@@ -327,6 +327,12 @@ pub const LAST_WORDS: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/last_words",
     kind: Kind::Program,
 };
+/// What other threads can still hear of a program's end, and what happens if that function fails.
+pub const END_EDGES: Kept = Kept {
+    file: "end_edges.exe",
+    package: "crates/carrick-conformance-nt/fixtures/end_edges",
+    kind: Kind::Program,
+};
 /// What the heap says of a block that it doesn't have.
 pub const HEAP_WRONG: Kept = Kept {
     file: "heap_wrong.exe",
@@ -384,7 +390,7 @@ pub const BCRYPTPRIMITIVES: Kept = Kept {
     package: "crates/carrick-bcryptprimitives",
     kind: Kind::Library,
 };
-pub const ALL: [Kept; 49] = [
+pub const ALL: [Kept; 50] = [
     HELLO_CONSOLE,
     ECHO_CMDLINE_ENV,
     START_STATE,
@@ -424,6 +430,7 @@ pub const ALL: [Kept; 49] = [
     FOLDER_LISTS,
     LAST_THREAD,
     LAST_WORDS,
+    END_EDGES,
     HEAP_WRONG,
     RUST_NAMES,
     THREAD_STOPS,
@@ -456,7 +463,7 @@ const fn ends(name: &'static str, kept: Kept, words: &'static [&'static str]) ->
     Recording { name, kept, words }
 }
 /// Every recording that there must be.
-pub const RECORDINGS: [Recording; 104] = [
+pub const RECORDINGS: [Recording; 108] = [
     plain("hello_console", HELLO_CONSOLE),
     Recording {
         name: "echo_cmdline_env",
@@ -574,6 +581,10 @@ pub const RECORDINGS: [Recording; 104] = [
     plain("last_words", LAST_WORDS),
     ends("last_words-makes", LAST_WORDS, &["makes"]),
     ends("last_words-twice", LAST_WORDS, &["twice"]),
+    plain("end_edges", END_EDGES),
+    ends("end_edges-makes", END_EDGES, &["makes"]),
+    ends("end_edges-crashes", END_EDGES, &["crashes"]),
+    ends("end_edges-terminates", END_EDGES, &["terminates"]),
     ends("heap_wrong-size-null", HEAP_WRONG, &["size-null"]),
     ends("heap_wrong-size-middle", HEAP_WRONG, &["size-middle"]),
     ends("heap_wrong-again-freed", HEAP_WRONG, &["again-freed"]),

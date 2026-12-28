@@ -95,7 +95,7 @@ done
 capture pipe_rules --timeout 120
 capture pipe_rules --app-args close --timeout 120 --output tests/oracle/receipts/pipe_rules-close.json
 capture pipe_rules --app-args suspended --timeout 120 --output tests/oracle/receipts/pipe_rules-suspended.json
-for name in tls_rules heap_rules address_waits rust_asks text_rules file_opens rust_names what_follows folder_lists last_words; do
+for name in tls_rules heap_rules address_waits rust_asks text_rules file_opens rust_names what_follows folder_lists last_words end_edges; do
   capture $name --timeout 60
 done
 # It waits often, and takes about half a minute.
@@ -105,6 +105,9 @@ for word in value-nowhere other-nowhere; do
 done
 for word in makes twice; do
   capture last_words --app-args $word --timeout 60 --output tests/oracle/receipts/last_words-$word.json
+done
+for word in makes crashes terminates; do
+  capture end_edges --app-args $word --timeout 60 --output tests/oracle/receipts/end_edges-$word.json
 done
 # Not with `size-freed`: 19 of 20 runs ended with 0xc0000374, and one said 136 and went on.
 for word in size-null size-middle again-freed again-middle long-twice; do
@@ -160,6 +163,7 @@ capture echo_cmdline_env --app-args "arg1 arg2" --env CARRICK_TEST=differential_
 | `folder_lists` | the names of a folder through its handle, as `os.ReadDir` of a Go program asks: how they come in pieces, what too little room does, and where a list begins again. Also what a handle says of its volume. It works in a folder of its own and takes it away again |
 | `last_thread` | **no recording, a person runs it and reads it.** With which code a program ends whose last thread returns 5 from the entry point: 0 in 19 of 20 runs, and 5 in one. `carrick-oracle-capture --runs 40 --timeout 240` prints the code and the time of each run. A run can take more than two minutes |
 | `last_words` | what the function of a program's file finds when it hears that the program ends: whether three other threads have gone by then, and with which code. With `makes` it makes a new thread, and with `twice` it calls `ExitProcess` once more, with another code |
+| `end_edges` | the edges of a program's end: whether one of 40 threads hears that another one has ended with the program, and with which code. With `makes` the function of the program's file makes a thread then, with `crashes` it reads where nothing is, and with `terminates` it calls `TerminateProcess` |
 | `heap_wrong` | what the heap says of a block that it doesn't have: `HeapSize` and `HeapReAlloc` of one that has been given back and of an address inside a block, `HeapSize` of nothing, and a long block that is given back twice. Each word is one question, because the program may end with it |
 | `rust_names` | what every program with Rust's standard library names, whether it uses it or not: a mutex with a name, which thread may let it go, a thread's own registers (`RtlCaptureContext`), and `NtReadFile` with one thing wrong after the other |
 | `handler_ends` | how a program ends when nobody takes its exception: which frames hear of it, whether the filter is asked again, and with which code it ends. Each word is another way |
