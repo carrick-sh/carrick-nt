@@ -26,14 +26,11 @@ handlers, and a frame can take an exception. A program from elsewhere won't run.
   `timer_rules.exe`, `library_names.exe` and `small_answers.exe`** each ask real Windows about one subject. They are here to be
   recorded. None of them runs on Carrick yet: our `kernel32` has only a few of the
   functions that they call.
-- **`returns.exe`** differs in timing: when a program's entry point returns
-  instead of calling `ExitProcess`, our `ntdll` ends the process immediately
-  with exit code `0`, discarding the returned value. On real Windows Server
-  2025, returning `7` from the entry point did not end the process immediately
-  with `7`; it ended with `0` after up to two and a half minutes. We have only
-  one thread and a test must not wait minutes, so we end immediately with `0`.
-  Why Windows waited before ending with `0` is unproven (possibly only the
-  thread ended and the process waited for threads that Windows had started).
+- **`returns.exe`** differs in timing. If a program's entry point returns, its
+  first thread ends, and the process goes on until its last one has. On real
+  Windows Server 2025, the process ended with `0` then, whatever was returned,
+  and only after up to two and a half minutes. Here it ends with `0` at once.
+  Why Windows waits is unproven. It may have threads of its own there that end last.
 
 | Crate | What it is |
 |---|---|

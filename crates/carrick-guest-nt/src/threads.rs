@@ -1,0 +1,355 @@
+//! How a thread comes, and how it goes.
+//!
+//! The kernel gives a new thread its memory, and puts all that it has to know into its registers. It knows nothing of the block that a thread
+//! has for Windows' programs: our `ntdll` fills it, as the thread's first step.
+//!
+//! **Nobody knows of a thread that never comes.** Everything that can fail comes first. Then, in one hold of the process's list of handles, the
+//! thread is there and has its handle. The handle and the thread's number go back in registers, so nothing can fail after that.
+use crate::{
+    door::Early,
+    nt::{Nt, NtThread},
+    objects::{Object, Room},
+    regs::{Call, NtRegs},
+    waits::Waitable,
+};
+use carrick_arch::{Arch, Pages, Rights, UserVa, VaRange};
+use carrick_kernel::{Cx, ThreadRole};
+use carrick_mem::{
+    Map, MapError, Mapped, Mark, NewMapping, NoMemory, Ref, Row, Sys, Vacant, as_dyn,
+};
+use carrick_nt_abi::{NtHandle, NtStatus};
+use carrick_sync::{At, Killed, Law, Level, MayWaitForever};
+#[cfg(carrick_planted)]
+use carrick_wire::must;
+use carrick_wire::{End, How, InARow, check, index, low_half, wrong};
+
+/// Which thread of this kernel it is. A program sees four times that, as on Windows, where each is a multiple of 4.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ThreadNr(u32);
+impl ThreadNr {
+    const FIRST: ThreadNr = ThreadNr(1);
+    const LAST: ThreadNr = ThreadNr((1 << 30) - 1);
+    /// Bare: as a program sees it. It's never 0.
+    pub const fn id(self) -> u32 {
+        self.0 << 2
+    }
+}
+impl InARow for ThreadNr {
+    fn after(self) -> Option<ThreadNr> {
+        (self < ThreadNr::LAST).then(|| ThreadNr(self.0.saturating_add(1)))
+    }
+}
+type NumberRoom<S> = Vacant<ThreadNr, (), S, Row<ThreadNr>>;
+/// Which numbers have a thread. A number that has just become free is given out as late as possible.
+pub(crate) struct Numbers<S: Sys> {
+    taken: Map<ThreadNr, (), S, Row<ThreadNr>>,
+    next: ThreadNr,
+}
+impl<S: Sys> Law for Numbers<S> {
+    /// Nobody waits for one.
+    fn settle<L: Level>(&mut self, _: &mut At<'_, L>) {}
+}
+impl<S: Sys> Numbers<S> {
+    pub(crate) fn none() -> Self {
+        Numbers {
+            taken: Map::default(),
+            next: ThreadNr::FIRST,
+        }
+    }
+    /// `None` if all of them have a thread.
+    fn take(&mut self, room: NumberRoom<S>) -> Option<ThreadNr> {
+        let free = self.taken.lowest_free(self.next);
+        let its = free.or_else(|| self.taken.lowest_free(ThreadNr::FIRST))?;
+        let before = self.taken.insert(room, its, ());
+        check(before.is_none(), "two threads have the same number");
+        self.next = its.after().unwrap_or(ThreadNr::FIRST);
+        Some(its)
+    }
+    /// Its memory goes after the hold.
+    #[must_use = "it's dropped after the hold"]
+    pub(crate) fn back(&mut self, number: ThreadNr) -> Option<NumberRoom<S>> {
+        self.taken.take(&number).map(|(room, ())| room)
+    }
+}
+impl<S: Sys> Nt<S> {
+    /// The object of a thread that isn't there yet.
+    pub(crate) fn new_thread<H: MayWaitForever>(
+        &'static self,
+        at: &mut At<'_, H>,
+    ) -> Result<Ref<Waitable<S>>, NoMemory> {
+        let room = Vacant::new(at)?;
+        let number = self.numbers.with(at, |all, _| all.take(room));
+        // A thousand million threads don't fit into any machine.
+        let number = number.ok_or(NoMemory)?;
+        // If there's no memory for it, it's dropped, and gives its number back.
+        Ref::new(at, &self.waitables, Waitable::thread(number, self))
+    }
+}
+
+/// Where a new thread begins, and what is in its registers.
+#[derive(Clone, Copy, Debug)]
+pub struct Begins {
+    pub pc: UserVa,
+    pub sp: UserVa,
+    /// Bare: whatever its maker wants to tell it.
+    pub words: [u64; 2],
+    pub number: ThreadNr,
+    /// Its own block, right behind its stack. The thread pointer has this too.
+    pub block: UserVa,
+    /// The lowest address of its stack.
+    pub lowest: UserVa,
+}
+
+/// The memory of one thread, from the lowest page on: pages that nobody may touch, the stack, and its block.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ItsMemory {
+    all: VaRange,
+    stack: VaRange,
+    block: VaRange,
+}
+impl ItsMemory {
+    /// Each part begins at a multiple of 64 KiB, as every place on Windows does ("allocation granularity").
+    const STEP: Pages = Pages(16);
+    /// Whoever runs over the end of the stack ends there.
+    const GUARD: Pages = Self::STEP;
+    /// 0x1788 bytes, as Microsoft's page for `TEB` has it, and room for what our libraries need.
+    const BLOCK: Pages = Pages(2);
+    /// Bare: a count of bytes, as the program has said it. `None` if no stack can have it.
+    fn stack_of(bytes: u64) -> Option<Pages> {
+        const PAGE: u64 = Pages(1).bytes();
+        let is_whole = bytes != 0 && bytes.is_multiple_of(Self::STEP.bytes());
+        is_whole.then(|| Pages(index(bytes / PAGE)))
+    }
+    /// All pages for this stack, and as many more as it takes to begin at a multiple.
+    fn with_room(stack: Pages) -> Pages {
+        let more = [Self::GUARD, Self::BLOCK, Self::STEP].map(|its| its.0);
+        Pages(more.into_iter().fold(stack.0, usize::saturating_add))
+    }
+    /// At the first multiple in `gap`.
+    fn within(gap: VaRange, stack: Pages) -> Option<ItsMemory> {
+        let from = gap
+            .start
+            .get()
+            .checked_next_multiple_of(Self::STEP.bytes())?;
+        let part = |from, pages| {
+            let start = UserVa::new(from)?;
+            Some(VaRange { start, pages })
+        };
+        let guard = part(from, Self::GUARD)?;
+        let stack = part(guard.end(), stack)?;
+        let block = part(stack.end(), Self::BLOCK)?;
+        let pages = [guard, stack, block].map(|its| its.pages.0);
+        let pages = Pages(pages.into_iter().fold(0, usize::saturating_add));
+        let all = part(from, pages)?;
+        (all.end() <= gap.end()).then_some(ItsMemory { all, stack, block })
+    }
+    /// Room at the highest place that has enough.
+    fn new<S: Sys>(cx: &mut Cx<'_, S>, stack: Pages) -> Result<ItsMemory, Early> {
+        let (at, me) = (&mut cx.at, &cx.me);
+        let new = |rights| NewMapping {
+            rights,
+            mark: Mark::default(),
+            what: Mapped::Private(None),
+        };
+        let write = Rights {
+            write: true,
+            execute: false,
+        };
+        let done = cx.space.change(at, me, |all, at| {
+            let gap = all.gap(at, me, Self::with_room(stack));
+            let its = gap.and_then(|gap| ItsMemory::within(gap, stack));
+            let its = its.ok_or(MapError::NoMemory)?;
+            all.map(at, me, its.all, new(Some(write)))?;
+            let guard = VaRange {
+                pages: Self::GUARD,
+                ..its.all
+            };
+            all.map(at, me, guard, new(None)).inspect_err(|_| {
+                // It has only just come, so nothing has to be cut to take it back.
+                let (Ok(()) | Err(_)) = all.unmap(at, me, its.all);
+            })?;
+            Ok(its)
+        });
+        done.map_err(|why| match why {
+            MapError::Killed(_) => Early::Dying,
+            MapError::NoMemory | MapError::Refused => NtStatus::STATUS_NO_MEMORY.into(),
+        })
+    }
+    /// Nobody uses it any more.
+    fn goes<S: Sys>(self, cx: &mut Cx<'_, S>) {
+        let (at, me) = (&mut cx.at, &cx.me);
+        if wrong!(AStackStays) {
+            return;
+        }
+        // Without memory for the list of mappings, or after a kill, it stays until the process ends.
+        let (Ok(()) | Err(_)) = cx
+            .space
+            .change(at, me, |all, at| all.unmap(at, me, self.all));
+    }
+}
+
+/// A new thread: where it begins, two words for it, and how long its stack is. Its maker gets a handle and the number.
+pub(crate) fn make<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: Call) -> Result<(), Early>
+where
+    <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
+{
+    let [pc, first, second, stack] = call.first;
+    let pc = UserVa::new(pc).ok_or(NtStatus::STATUS_ACCESS_VIOLATION)?;
+    let stack = ItsMemory::stack_of(stack).ok_or(NtStatus::STATUS_INVALID_PARAMETER)?;
+    let memory = ItsMemory::new(cx, stack)?;
+    let made = comes(cx, me, (pc, [first, second]), memory);
+    let (handle, number) = made.inspect_err(|_| memory.goes(cx))?;
+    cx.regs().gives([handle.as_u64(), number.id().into()]);
+    Ok(())
+}
+#[inline(never)]
+fn comes<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    (pc, words): (UserVa, [u64; 2]),
+    memory: ItsMemory,
+) -> Result<(NtHandle, ThreadNr), Early>
+where
+    <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
+{
+    let none = |_: NoMemory| NtStatus::STATUS_NO_MEMORY;
+    let kind = me.process.kind;
+    let room = Room::new(&mut cx.at).map_err(none)?;
+    let object = kind.new_thread(&mut cx.at).map_err(none)?;
+    let number = object.number;
+    let role = NtThread {
+        process: me.process.clone(),
+        object: object.clone(),
+        memory: Some(memory),
+        #[cfg(carrick_planted)]
+        maker: Some(me.object.clone()),
+    };
+    let role = Ref::new(&mut cx.at, &kind.threads, role).map_err(none)?;
+    let block = memory.block.start;
+    let begins = Begins {
+        pc,
+        sp: <S::A as Arch>::Regs::first_sp(block),
+        words,
+        number,
+        block,
+        lowest: memory.stack.start,
+    };
+    let ready = cx.sibling(as_dyn!(role, dyn ThreadRole<S>), |regs, extra| {
+        if wrong!(ANewThreadIsACopy) {
+            #[cfg(carrick_planted)]
+            regs.moves(begins);
+            <S::A as Arch>::Regs::begins_with(extra, block);
+            return;
+        }
+        *extra = Default::default();
+        *regs = NtRegs::thread_begins(begins);
+        <S::A as Arch>::Regs::begins_with(extra, block)
+    });
+    let ready = ready.map_err(none)?;
+    #[cfg(carrick_planted)]
+    let free = late::stays(cx, me, words);
+    let its = &me.process.handles;
+    let done = its.with(&mut cx.at, |all, at| {
+        let free = all.free()?;
+        #[cfg(carrick_planted)]
+        if wrong!(AHandleForNobody) {
+            let handle = all.put(room, free, Object::Waitable(object));
+            let thread = ready.commit(at, |_| Ok::<_, Killed>(()));
+            thread.map(drop).map_err(|_: Killed| Early::Dying)?;
+            return Ok((handle, number));
+        }
+        // It fails only if this process is ending.
+        let thread = ready.commit(at, |_| Ok::<_, Killed>(()));
+        thread.map(drop).map_err(|_: Killed| Early::Dying)?;
+        Ok((all.put(room, free, Object::Waitable(object)), number))
+    });
+    #[cfg(carrick_planted)]
+    if let Some(free) = free {
+        late::left_nothing(cx, me, free, done.is_err())
+    }
+    done
+}
+
+/// A maker that is ended when its thread has everything and isn't there yet. No program can make that happen, so in these builds one can ask
+/// for it.
+#[cfg(carrick_planted)]
+pub mod late {
+    use super::*;
+    use crate::{door, objects::Slot, waits};
+    use carrick_mem::Transfer;
+    use carrick_wire::sent;
+
+    /// Bare: if a new thread's second word is this, its maker stays where it is until its process ends.
+    pub const MAKER: u64 = 0x6d61_6b65_725f_6c61;
+
+    /// It writes something to the address in the first word, so whoever ends the process can wait until the maker is here. Gives back the
+    /// handle that is free.
+    pub(super) fn stays<S: Sys>(
+        cx: &mut Cx<'_, S>,
+        me: &NtThread<S>,
+        [here, asks]: [u64; 2],
+    ) -> Option<Slot> {
+        if asks != MAKER {
+            return None;
+        }
+        let here = must(door::range(here, size_of::<u64>()), "a place for the word");
+        let mut to = Transfer::new(&cx.space, here);
+        let written = sent(1u64, |from| to.put(&mut cx.at, &cx.me, from));
+        check(written.is_ok(), "nobody can hear that the maker is here");
+        let ended = waits::waits(cx, None, waits::Limit::Never);
+        check(ended.is_err(), "the maker goes on, and nobody has ended it");
+        free(cx, me)
+    }
+    fn free<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>) -> Option<Slot> {
+        me.process
+            .handles
+            .with(&mut cx.at, |all, _| all.free().ok())
+    }
+    pub(super) fn left_nothing<S: Sys>(
+        cx: &mut Cx<'_, S>,
+        me: &NtThread<S>,
+        before: Slot,
+        refused: bool,
+    ) {
+        check(refused, "a thread came to a process that has ended");
+        check(
+            free(cx, me) == Some(before),
+            "a handle for a thread that never was",
+        );
+    }
+}
+
+/// `ExitThread`: a code. Its memory goes while the thread is still there, so whoever hears of its end finds it gone. That it has ended, only
+/// [`ending`](ThreadRole::ending) says.
+pub(crate) fn end<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: Call) -> Early {
+    let [code, ..] = call.first;
+    let code = low_half(code);
+    (me.object).will_end(&mut cx.at, NtStatus::from_raw(code));
+    #[cfg(carrick_planted)]
+    if wrong!(AnEndIsToldTooEarly)
+        && let Some(maker) = &me.maker
+    {
+        me.object.has_ended(&mut cx.at);
+        // Its maker hears that and ends, and only then does this one.
+        let (Ok(_) | Err(_)) = crate::waits::waits(cx, Some(maker), crate::waits::Limit::Never);
+    }
+    if let Some(memory) = me.memory {
+        memory.goes(cx)
+    }
+    let how = How::Exited;
+    cx.end_thread(End { how, code });
+    Early::Dying
+}
+/// `GetExitCodeThread`, and the thread's number.
+pub(crate) fn tell<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: Call) -> Result<(), Early>
+where
+    <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
+{
+    let [handle, ..] = call.first;
+    let its = me.waitable(&mut cx.at, NtHandle::from_raw(handle))?;
+    // "STILL_ACTIVE" is the same number.
+    let code = its.code(&mut cx.at).unwrap_or(NtStatus::STATUS_PENDING);
+    let more = [code.as_u32(), its.number.id()];
+    cx.regs().gives(more.map(u64::from));
+    Ok(())
+}

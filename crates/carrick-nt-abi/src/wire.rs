@@ -178,9 +178,10 @@ pub struct OurParameters {
     pub environment: GuestVa,
     /// The program and our two libraries, until our `ntdll` loads libraries itself.
     pub images: [LoadedImage; OurParameters::IMAGES],
-    /// The first thread's stack: its lowest address, and the first one above it.
-    pub stack_from: GuestVa,
-    pub stack_to: GuestVa,
+    /// How long a thread's stack is if its maker doesn't say. The program's file says so (`SizeOfStackReserve`).
+    ///
+    /// Bare: a count of bytes.
+    pub stack_len: u64,
 }
 impl OurParameters {
     /// Bare: a count.
@@ -233,14 +234,26 @@ pub struct Peb {
 /// Microsoft's page for `TEB` (winternl.h) has twelve reserved pointers, and then the one to the [`Peb`]:
 /// <https://learn.microsoft.com/en-us/windows/win32/api/winternl/ns-winternl-teb>. That GS points to it is in the table of
 /// registers in "Overview of ARM64EC ABI conventions".
+///
+/// The first seven are the `NT_TIB` of Microsoft's header `winnt.h`, where programs find their stack.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
 pub struct Teb {
-    pub reserved1: [GuestVa; 6],
-    /// Ours, in one of the pointers that the page calls reserved: where this block is. Only programs of our own read it. Whether
-    /// Windows has the same there is a question for real Windows, and nobody has asked it yet.
+    pub exceptions: GuestVa,
+    /// The first address above the stack.
+    pub stack_base: GuestVa,
+    /// The lowest address of the stack. All of it is there from the first step on.
+    pub stack_limit: GuestVa,
+    pub sub_system: GuestVa,
+    pub fiber: GuestVa,
+    /// Programs may have something of their own here.
+    pub arbitrary: GuestVa,
+    /// Where this block is.
     pub itself: GuestVa,
-    pub reserved2: [GuestVa; 5],
+    pub reserved1: [GuestVa; 2],
+    /// Ours, in one of the pointers that the page calls reserved: the number that `GetCurrentThreadId` says.
+    pub number: u64,
+    pub reserved2: [GuestVa; 2],
     pub process_environment_block: GuestVa,
 }
 
@@ -349,5 +362,8 @@ const _: () = {
 
     // TEB
     assert!(align_of::<Teb>() == 8);
+    assert!(offset_of!(Teb, stack_base) == 8);
+    assert!(offset_of!(Teb, stack_limit) == 2 * 8);
+    assert!(offset_of!(Teb, itself) == 6 * 8);
     assert!(offset_of!(Teb, process_environment_block) == 12 * 8);
 };

@@ -12,8 +12,9 @@
 #![no_std]
 
 mod exceptions;
+mod threads;
 
-use carrick_nt_abi::{GuestVa, IoStatusBlock, NtHandle, NtStatus};
+use carrick_nt_abi::{GuestVa, IoStatusBlock, NtHandle, NtServiceId, NtStatus};
 use core::panic::PanicInfo;
 
 // Where a library begins and ends. The linker looks for it. It is assembler because a Rust function with a name of its own would be
@@ -105,35 +106,28 @@ pub unsafe extern "system" fn carrick_end_process(process: NtHandle, exit_status
     terminate_process(process, NtStatus::from_raw(exit_status))
 }
 
-/// Carrick-specific process start entry point.
+/// A call that gives back two words beside its status, or none.
 ///
-/// Entered by Carrick's NT personality kernel with the mapped PE image's
-/// `AddressOfEntryPoint` and process parameter context.
-///
-/// What we do: when `entry_point` returns, we end the process immediately with
-/// exit code `0` (discarding its return value).
-///
-/// Why: on real Windows Server 2025 (`tests/oracle/receipts/returns.json`),
-/// returning `7` from the entry point did not end the process immediately with
-/// `7`; the process ended with `0` after up to two and a half minutes. We have
-/// only one thread and cannot wait minutes, so we end immediately with `0`.
-///
-/// What isn't known: why real Windows waited before ending with `0`. One
-/// hypothesis is that returning from the entry point only terminates the main
-/// thread and the process waits for threads that Windows itself had started;
-/// that is unproven.
-///
-/// # Safety
-/// Caller must ensure `entry_point` points to executable code or is None.
-#[no_mangle]
-pub unsafe extern "system" fn carrick_process_start(
-    entry_point: Option<unsafe extern "system" fn() -> u32>,
-    _context: usize,
-) -> ! {
-    if let Some(entry) = entry_point {
-        let _ = entry();
+/// Bare: the words of a call. Only the call knows what they are.
+fn asks(service: NtServiceId, words: [u64; 4]) -> (NtStatus, [u64; 2]) {
+    let status: u32;
+    let [first, mut second, mut third, fourth] = words;
+    // SAFETY: the kernel keeps every register but these, and looks at each address itself. What it does to the program's memory, whoever
+    // calls this wants.
+    unsafe {
+        core::arch::asm!(
+            "syscall",
+            inout("eax") service.as_u32() => status,
+            in("r10") first,
+            inout("rdx") second,
+            inout("r8") third,
+            in("r9") fourth,
+            out("rcx") _,
+            out("r11") _,
+            options(nostack),
+        )
     }
-    carrick_exit_process(0);
+    (NtStatus::from_raw(status), [second, third])
 }
 
 #[panic_handler]

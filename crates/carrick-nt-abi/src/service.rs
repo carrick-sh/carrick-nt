@@ -38,6 +38,17 @@ pub enum NtServiceId {
     SetsFilter = 9,
     /// Our own: gives back that filter's address, or 0.
     TellsFilter = 10,
+    /// Our own: makes a thread. Where it begins, two words for it, and how many bytes its stack has, a multiple of 64 KiB. It gives back a
+    /// handle and the thread's number.
+    MakesThread = 11,
+    /// Our own: this thread ends, with this code (`ExitThread`).
+    EndsThread = 12,
+    /// Our own: gives back what a thread has ended with, or `STATUS_PENDING` while it runs, and its number. Its handle.
+    TellsThread = 13,
+    /// Our own: waits for an object. Its handle, and a time in milliseconds (`WaitForSingleObject`).
+    WaitsForOne = 14,
+    /// Our own: waits for a time, in milliseconds (`Sleep`).
+    Sleeps = 15,
 }
 
 impl NtServiceId {
@@ -55,6 +66,11 @@ impl NtServiceId {
             8 => Some(Self::NextHandler),
             9 => Some(Self::SetsFilter),
             10 => Some(Self::TellsFilter),
+            11 => Some(Self::MakesThread),
+            12 => Some(Self::EndsThread),
+            13 => Some(Self::TellsThread),
+            14 => Some(Self::WaitsForOne),
+            15 => Some(Self::Sleeps),
             _ => None,
         }
     }
@@ -79,6 +95,11 @@ impl fmt::Debug for NtServiceId {
             Self::NextHandler => write!(f, "NextHandler (8)"),
             Self::SetsFilter => write!(f, "SetsFilter (9)"),
             Self::TellsFilter => write!(f, "TellsFilter (10)"),
+            Self::MakesThread => write!(f, "MakesThread (11)"),
+            Self::EndsThread => write!(f, "EndsThread (12)"),
+            Self::TellsThread => write!(f, "TellsThread (13)"),
+            Self::WaitsForOne => write!(f, "WaitsForOne (14)"),
+            Self::Sleeps => write!(f, "Sleeps (15)"),
         }
     }
 }
@@ -96,6 +117,11 @@ impl fmt::Display for NtServiceId {
             Self::NextHandler => write!(f, "NextHandler"),
             Self::SetsFilter => write!(f, "SetsFilter"),
             Self::TellsFilter => write!(f, "TellsFilter"),
+            Self::MakesThread => write!(f, "MakesThread"),
+            Self::EndsThread => write!(f, "EndsThread"),
+            Self::TellsThread => write!(f, "TellsThread"),
+            Self::WaitsForOne => write!(f, "WaitsForOne"),
+            Self::Sleeps => write!(f, "Sleeps"),
         }
     }
 }

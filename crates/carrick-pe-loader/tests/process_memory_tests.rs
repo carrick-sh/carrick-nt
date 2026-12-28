@@ -45,11 +45,13 @@ fn test_process_memory_layout_conformance() {
         standard_error,
         environment,
         images,
-        stack_from,
-        stack_to,
+        stack_len,
     } = params.ours;
     assert_eq!(images, [loaded; 3]);
-    assert_eq!((stack_from.as_u64(), stack_to.as_u64()), (0x1000, 0x9000));
+    assert_eq!(stack_len, 0x8000);
+    let block = image.teb_header();
+    let stack = [block.stack_limit, block.stack_base].map(GuestVa::as_u64);
+    assert_eq!(stack, [0x1000, 0x9000]);
     assert_eq!([standard_input, standard_output, standard_error], handles);
     for (text, says) in [
         (params.image_path_name, config.image_path),

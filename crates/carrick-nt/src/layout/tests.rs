@@ -1,5 +1,6 @@
 use super::*;
 use carrick_nt_payload::Image;
+use carrick_wire::bytes_of;
 use std::{fs, path::Path};
 
 fn kept(name: &str) -> Vec<u8> {
@@ -104,11 +105,43 @@ fn below_the_stack_nobody_may_touch_anything() {
     let all = laid_out(&hello());
     let image = Image::read(&all).expect("an image");
     let parts: Vec<_> = image.parts().collect();
-    let stack = parts.iter().position(|part| part.pages.pages == STACK);
+    let stack = parts
+        .iter()
+        .position(|part| part.pages.start.get() == LOWEST);
     let stack = stack.expect("the stack");
     let below = parts[stack - 1];
     assert_eq!(below.rights, None);
     assert_eq!(below.pages.end(), parts[stack].pages.start.get());
+}
+/// "The stack size is rounded up", and a stack that no place has room for is refused.
+#[test]
+fn a_program_says_how_long_its_stack_is() {
+    let mut file = kept("hello_console.exe");
+    // "Optional Header Windows-Specific Fields": `SizeOfStackReserve` lies 72 bytes behind the optional header's beginning.
+    let heads = usize::from(file[0x3c]) + (usize::from(file[0x3d]) << 8);
+    let reserve = heads + 24 + 72;
+    assert_eq!(file[reserve..][..8], *bytes_of(&0x10_0000u64));
+    let mut stack_of = |bytes: u64| {
+        file[reserve..][..8].copy_from_slice(bytes_of(&bytes));
+        payload(&Program::new(file.clone())).map(|all| {
+            let image = Image::read(&all).expect("an image");
+            let stack = image.parts().find(|part| part.pages.start.get() == LOWEST);
+            let stack = stack.expect("the stack").pages;
+            assert_eq!(image.start().sp.get() + 40, stack.end(), "where it ends");
+            stack.pages.bytes()
+        })
+    };
+    for (wants, gets) in [
+        (0x10_0000, 0x10_0000),
+        (0x1_0000, 0x1_0000),
+        (0x20_0001, 0x21_0000),
+        (LONGEST_STACK, LONGEST_STACK),
+    ] {
+        assert_eq!(stack_of(wants).ok(), Some(gets), "a stack of {wants:#x}");
+    }
+    for wants in [LONGEST_STACK + 1, u64::MAX] {
+        assert!(matches!(stack_of(wants), Err(BadProgram::Place)));
+    }
 }
 /// `hello_console` needs our `kernel32`. With a file that only calls itself so, one can see what is missing there.
 #[test]
