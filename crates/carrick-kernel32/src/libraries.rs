@@ -174,7 +174,7 @@ pub unsafe extern "system" fn GetSystemDirectoryW(to: *mut u16, room: u32) -> u3
 pub unsafe extern "system" fn GetSystemDirectoryA(to: *mut u8, room: u32) -> u32 {
     tells(SYSTEM_FOLDER.iter().copied(), to, room)
 }
-unsafe fn tells<T: Copy + Default>(
+pub(crate) unsafe fn tells<T: Copy + Default>(
     text: impl ExactSizeIterator<Item = T>,
     to: *mut T,
     room: u32,

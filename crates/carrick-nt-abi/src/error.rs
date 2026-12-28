@@ -14,6 +14,8 @@ impl Win32Error {
     pub const NONE: Self = Self(0);
     /// ERROR_INVALID_FUNCTION (1): nobody has written this call yet, or this case of it.
     pub const INVALID_FUNCTION: Self = Self(1);
+    /// ERROR_FILE_NOT_FOUND (2).
+    pub const FILE_NOT_FOUND: Self = Self(2);
     /// ERROR_ACCESS_DENIED (5).
     pub const ACCESS_DENIED: Self = Self(5);
     /// ERROR_INVALID_HANDLE (6).
@@ -24,16 +26,22 @@ impl Win32Error {
     pub const BAD_LENGTH: Self = Self(24);
     /// ERROR_GEN_FAILURE (31): something else, which has no error of its own here yet.
     pub const GEN_FAILURE: Self = Self(31);
+    /// ERROR_HANDLE_EOF (38).
+    pub const HANDLE_EOF: Self = Self(38);
     /// ERROR_NOT_SUPPORTED (50).
     pub const NOT_SUPPORTED: Self = Self(50);
     /// ERROR_INVALID_PARAMETER (87).
     pub const INVALID_PARAMETER: Self = Self(87);
+    /// ERROR_BROKEN_PIPE (109): "The pipe has been ended."
+    pub const BROKEN_PIPE: Self = Self(109);
     /// ERROR_SIGNAL_REFUSED (156): what a thread says that is suspended too often.
     pub const SIGNAL_REFUSED: Self = Self(156);
     /// ERROR_NO_DATA (232): "The pipe is being closed."
     pub const NO_DATA: Self = Self(232);
     /// ERROR_INSUFFICIENT_BUFFER (122): a program gets the beginning of a text.
     pub const INSUFFICIENT_BUFFER: Self = Self(122);
+    /// ERROR_INVALID_NAME (123): no file can be called so.
+    pub const INVALID_NAME: Self = Self(123);
     /// ERROR_MOD_NOT_FOUND (126): "The specified module could not be found."
     pub const MOD_NOT_FOUND: Self = Self(126);
     /// ERROR_PROC_NOT_FOUND (127): "The specified procedure could not be found."
@@ -42,6 +50,8 @@ impl Win32Error {
     pub const INVALID_ORDINAL: Self = Self(182);
     /// WAIT_TIMEOUT (258).
     pub const WAIT_TIMEOUT: Self = Self(258);
+    /// ERROR_MR_MID_NOT_FOUND (317): there are no words for an error with this number.
+    pub const MR_MID_NOT_FOUND: Self = Self(317);
     /// ERROR_INVALID_ADDRESS (487): "Attempt to access invalid address."
     pub const INVALID_ADDRESS: Self = Self(487);
     /// ERROR_ABANDONED_WAIT_0 (735).
@@ -50,6 +60,10 @@ impl Win32Error {
     pub const NOACCESS: Self = Self(998);
     /// ERROR_NO_SYSTEM_RESOURCES (1450).
     pub const NO_SYSTEM_RESOURCES: Self = Self(1450);
+    /// ERROR_MUI_FILE_NOT_FOUND (15100): there are no words in this language.
+    pub const MUI_FILE_NOT_FOUND: Self = Self(15100);
+    /// ERROR_MUI_FILE_NOT_LOADED (15105): nor would there be any in another one.
+    pub const MUI_FILE_NOT_LOADED: Self = Self(15105);
 
     /// What an answer hits that lies in a guard page. It has no number of its own, and Windows gives that of the status (`memory_pages.json`).
     pub const GUARD_PAGE: Self = Self(NtStatus::STATUS_GUARD_PAGE_VIOLATION.as_u32());
@@ -82,6 +96,8 @@ impl Win32Error {
             NtStatus::STATUS_INSUFFICIENT_RESOURCES => Self::NO_SYSTEM_RESOURCES,
             NtStatus::STATUS_PIPE_CLOSING => Self::NO_DATA,
             NtStatus::STATUS_GUARD_PAGE_VIOLATION => Self::GUARD_PAGE,
+            NtStatus::STATUS_PIPE_BROKEN => Self::BROKEN_PIPE,
+            NtStatus::STATUS_END_OF_FILE => Self::HANDLE_EOF,
             NtStatus::STATUS_NOT_IMPLEMENTED => Self::INVALID_FUNCTION,
             _ if status.is_success() => return None,
             _ => Self::GEN_FAILURE,

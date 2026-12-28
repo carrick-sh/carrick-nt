@@ -224,6 +224,18 @@ impl<S: Sys> NtProcess<S> {
             Err(why) => Err(why),
         }
     }
+    /// `Ok(None)` is an input where nothing ever comes.
+    pub(crate) fn input(
+        &self,
+        at: &mut At<'_, Top>,
+        handle: NtHandle,
+    ) -> Result<Option<Ref<Stream<S>>>, NtStatus> {
+        match self.handles.with(at, |all, _| all.get(handle))? {
+            Object::Input(its) => Ok(its),
+            Object::Output(_) => Err(NtStatus::STATUS_ACCESS_DENIED),
+            Object::Waitable(_) | Object::Port(_) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
+        }
+    }
     pub(crate) fn port(
         &self,
         at: &mut At<'_, Top>,

@@ -67,6 +67,11 @@ A program sees something else here than on real Windows, and it's meant to be so
 ## Small things that a program asks
 - **`null` has no console.** `GetConsoleMode` says yes for it on Windows, and gives a mode (`small_answers.json`). That may be the console of whoever started the program. Here it's no handle.
 - **Nothing is a console here.** An output that somebody reads is a pipe for a program, and one that nobody reads is a device. `WriteConsoleW` always says no. A program then writes the same line with `WriteFile`, as Go and Rust do.
+- **The words for an error are our own.** `FormatMessageW` has a sentence for each error that our libraries give, and none of Microsoft's. It ends as on Windows, with a full stop and a new line. An error that we never give has no words, and a program shows its number then.
+- **`FormatMessageW` knows only errors of the system.** For a text of the program's or a library's, for memory of its own, and for lines of a certain length it says that nobody has written it.
+- **There is one folder, `C:\`.** Every program begins there and stays there. For any other folder a program hears that it isn't there. We have no files yet.
+- **A read of the input takes only what is there.** If somebody suspends a thread that waits for input, and bytes come, another thread can read them. On Windows the waiting read may have them already.
+- **`ReadFile` and `NtQueryInformationFile` know only inputs and outputs that wait.** An `OVERLAPPED` says that nobody has written it. Of a file's properties there is only how it waits (`FileModeInformation`).
 - **Nobody can press Ctrl+C.** A program can add 64 handlers for it, and none is ever called.
 - **A copy of a handle allows all that the first one does.** `DuplicateHandle` without `DUPLICATE_SAME_ACCESS` says that nobody has written it, and so does a copy of a process's handle.
 - **A program's threads can run on every CPU of the machine.** Nobody can change that yet, so `GetProcessAffinityMask` gives the same set twice.
@@ -107,6 +112,11 @@ We chose these, and real Windows may do something else.
 - `WriteConsoleW` to a device says the same as to a pipe, error 1. Windows was asked about a pipe.
 - `IsProcessorFeaturePresent` says that there is no feature for the numbers on Microsoft's page that are about other CPUs.
 - `RaiseFailFastException` looks at no flag, and ends the program with the record's code. Windows was asked only with the one that says where the exception was (`more_answers-fail-fast.json`, `more_answers-fail-fast-record.json`).
+- An input that nobody has given is a device from which nothing comes. `ReadFile` says yes for it, with 0 bytes.
+- If two things are wrong in one call of `NtQueryInformationFile`, it names the number of the property first, then the room for it, then the places, then the handle.
+- `FormatMessageW` says the same for every language but English as for German, where Windows has no words either (`pipes_and_words.json`).
+- `FormatMessageW` with too little room writes as much as fits, with a zero behind it. The recording shows only that the first letter is there.
+- `SetCurrentDirectoryW` works for `C:\`, where the program is anyway.
 - `LoadLibraryExW` refuses anything but null for its second argument, which Microsoft's page calls reserved.
 - `CreateEventW` leaves the last error as it was if it works.
 - The lowest two bits of a handle say nothing in every call that takes one. Windows was asked about a wait for an event and about closing one (`small_answers.json`).

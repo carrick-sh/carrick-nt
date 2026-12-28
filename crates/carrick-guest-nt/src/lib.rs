@@ -4,9 +4,9 @@
 //! of [`carrick_nt_abi::NtServiceId`]. What Microsoft's makes, no public page says.
 //!
 //! [`NtRegs`] says where a CPU keeps a call, and `door` has the calls. `load` gets a program into its space, `threads` says how a thread comes
-//! and goes, `waits` has every wait, and `timers` says when a timer comes. `port` has packets
-//! that threads wait for. `memory` has what a program does with its addresses. `exception` says what a program hears when an instruction fails, and `handlers` keeps whom it wants to be asked about
-//! that. [`Nt`] is what the kernel knows of all this.
+//! and goes, `waits` has every wait, and `timers` says when a timer comes. `reads` has what a program reads. `port` has packets that threads
+//! wait for. `memory` has what a program does with its addresses. `exception` says what a program hears when an instruction fails, and
+//! `handlers` keeps whom it wants to be asked about that. [`Nt`] is what the kernel knows of all this.
 #![no_std]
 #![forbid(unsafe_code)]
 #![warn(unreachable_pub)]
@@ -25,6 +25,7 @@ pub mod mistakes;
 mod nt;
 mod objects;
 mod port;
+mod reads;
 mod regs;
 mod shares;
 mod stops;

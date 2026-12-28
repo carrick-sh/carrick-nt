@@ -88,6 +88,10 @@ carrick_wire::mistakes! {
     AFolderEndsAnywhere => ["carrick-nt-user a_path_names_a_file_in_a_folder" says "another folder"];
     /// A program that has set no flags for reports finds 0, as if it had.
     NoFlagsAreFlags => ["carrick-nt-user reports_begin_without_flags" says "nobody has set any"];
+    /// A program goes to a folder with a name that no folder can have, and only hears that it isn't there.
+    AnyNameIsAName => ["carrick-nt-user only_one_folder_is_there" says "no folder can be called"];
+    /// An error that a program has in an `HRESULT` has no words.
+    AResultHasNoWords => ["carrick-nt-user an_error_has_words_of_ours" says "as an HRESULT"];
     /// The CPU can compute with longer registers, and a program uses them although nobody keeps them for it.
     NobodyKeepsThem => ["carrick-nt-user a_register_counts_if_somebody_keeps_it" says "the kernel doesn't keep it"];
 }

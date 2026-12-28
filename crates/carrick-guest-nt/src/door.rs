@@ -3,7 +3,7 @@ use crate::{
     about, exception, handlers,
     memory::{self, Touched},
     nt::NtThread,
-    port,
+    port, reads,
     regs::{AskedRegs, Call, NtRegs},
     stops::{self, Over, Starts, Stops, Wish},
     threads, timers, waits,
@@ -14,7 +14,7 @@ use carrick_mem::{AccessError, MapError, Sys, TouchError, Transfer, UserRange};
 use carrick_nt_abi::{IoStatusBlock, NtHandle, NtServiceId, NtStatus};
 use carrick_sync::{Ended, Until};
 use carrick_wire::{
-    Count, Doing, End, How, index, laid_out, low_half, must, received, record, sent, wrong,
+    Count, Doing, End, How, Record, index, laid_out, low_half, must, received, record, sent, wrong,
 };
 use core::mem::offset_of;
 
@@ -43,6 +43,8 @@ where
     let done = match NtServiceId::from_u32(call.number) {
         Some(NtServiceId::NtTerminateProcess) => terminate_process(cx, call),
         Some(NtServiceId::NtWriteFile) => write_file(cx, me, call),
+        Some(NtServiceId::NtReadFile) => reads::read_file(cx, me, call),
+        Some(NtServiceId::TellsFile) => about::tell_file(cx, me, call),
         Some(NtServiceId::GoesOn) => exception::goes_on(cx, call.first),
         Some(NtServiceId::NobodyTookIt) => Err(exception::nobody_took_it(cx, call.first)),
         Some(NtServiceId::NtClose) => close(cx, me, call),
@@ -138,13 +140,14 @@ fn close<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) -> Result<()
 }
 
 record! {
-    /// What `NtWriteFile` finds on the stack, one behind the other. "The callee can ignore the upper bits" of one that is shorter.
+    /// What `NtWriteFile` and `NtReadFile` find on the stack, one behind the other. "The callee can ignore the upper bits" of one that is
+    /// shorter.
     ///
     /// Bare: addresses and a count of bytes, as the program has written them.
-    struct OnTheStack {
-        block: u64,
-        buffer: u64,
-        length: u64,
+    pub(crate) struct OnTheStack {
+        pub(crate) block: u64,
+        pub(crate) buffer: u64,
+        pub(crate) length: u64,
         offset: u64,
         key: u64,
     }
@@ -182,18 +185,14 @@ fn write_file<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) -> Resu
 where
     <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
 {
-    let [handle, event, routine, context] = call.first;
+    let what = OnTheStack::of(cx, call)?;
     let OnTheStack {
         block,
         buffer,
         length,
-        offset,
-        key,
-    } = read_stack_args(cx, call.stack)?;
-    if [event, routine, context, offset, key] != [0; 5] {
-        return Err(Early::Unwritten);
-    }
-
+        ..
+    } = what;
+    let [handle, ..] = call.first;
     let out = me.process.output(&mut cx.at, NtHandle::from_raw(handle))?;
     let nowhere = NtStatus::STATUS_ACCESS_VIOLATION;
     let to = if wrong!(StatusBlockCheckedLate) {
@@ -205,7 +204,7 @@ where
     let len = if wrong!(TheUpperHalfCounts) {
         index(length)
     } else {
-        index(low_half(length).into())
+        index_of(length)
     };
     let data = range(buffer, len).ok_or(Early::Refused(nowhere))?;
     // For a non-empty write, check whether the stream is already broken before probing the buffer
@@ -224,21 +223,48 @@ where
         send_all(cx, me.stops(), out, data)?
     }
 
-    write_status_block(cx, to, len)
+    says_how(cx, to, len)
 }
 
-#[inline(never)]
+/// Bare: the 8 bytes of a length on the stack, and a count of bytes. Only four of the 8 mean something.
+pub(crate) fn index_of(length: u64) -> usize {
+    index(low_half(length).into())
+}
+impl OnTheStack {
+    /// For a read or a write that waits until it's done. Any other one isn't written yet.
+    pub(crate) fn of<S: Sys>(cx: &mut Cx<'_, S>, call: &Call) -> Result<OnTheStack, Early> {
+        let what = read_stack_args(cx, call.stack)?;
+        let [_, event, routine, context] = call.first;
+        if [event, routine, context, what.offset, what.key] != [0; 5] {
+            return Err(Early::Unwritten);
+        }
+        Ok(what)
+    }
+}
+/// The fifth argument, which lies on the stack.
+///
+/// Bare: a word, as the program has written it.
+pub(crate) fn fifth<S: Sys>(cx: &mut Cx<'_, S>, call: &Call) -> Result<u64, Early> {
+    read_stack(cx, call.stack)
+}
 fn read_stack_args<S: Sys>(cx: &mut Cx<'_, S>, stack: Option<UserVa>) -> Result<OnTheStack, Early> {
+    read_stack(cx, stack)
+}
+#[inline(never)]
+fn read_stack<S: Sys, T: Record>(cx: &mut Cx<'_, S>, stack: Option<UserVa>) -> Result<T, Early> {
     let more = stack.and_then(|sp| sp.get().checked_add(BEFORE_THE_FIFTH));
-    let more = more.and_then(|at| range(at, size_of::<OnTheStack>()));
+    let more = more.and_then(|at| range(at, size_of::<T>()));
     let more = more.ok_or(NtStatus::STATUS_ACCESS_VIOLATION)?;
     let mut from = Transfer::new(&cx.space, more);
-    let more: Result<OnTheStack, _> = received(|to| from.get(&mut cx.at, &cx.me, to));
+    let more: Result<T, _> = received(|to| from.get(&mut cx.at, &cx.me, to));
     more.map_err(|why| not_copied(cx, why))
 }
 
+/// It's done, and this many bytes have gone or come.
+///
+/// Bare: a count of bytes.
 #[inline(never)]
-fn write_status_block<S: Sys>(cx: &mut Cx<'_, S>, to: UserRange, len: usize) -> Result<(), Early> {
+pub(crate) fn says_how<S: Sys>(cx: &mut Cx<'_, S>, to: UserRange, len: usize) -> Result<(), Early> {
     let mut to = Transfer::new(&cx.space, to);
     let done = StatusBlock {
         status: NtStatus::STATUS_SUCCESS.as_u32().into(),

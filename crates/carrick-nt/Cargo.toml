@@ -25,3 +25,4 @@ carrick-conformance-nt = { path = "../carrick-conformance-nt" }
 carrick-ladder.workspace = true
 carrick-linux.workspace = true
 carrick-linux-abi.workspace = true
+carrick-nt-user.workspace = true

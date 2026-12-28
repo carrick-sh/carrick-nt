@@ -1,15 +1,15 @@
 //! What a program asks about its machine, itself and its handles.
 use crate::{
-    door::Early,
+    door::{Early, fifth, index_of, not_copied, probe_writable, says_how},
     nt::NtThread,
     objects::{Object, Room},
     regs::{Call, NtRegs},
 };
 use carrick_arch::Arch;
 use carrick_kernel::Cx;
-use carrick_mem::Sys;
-use carrick_nt_abi::{HandleKind, NtHandle, NtStatus};
-use carrick_wire::{Cursor, Racy, must, wrong};
+use carrick_mem::{Sys, Transfer};
+use carrick_nt_abi::{HandleKind, IoStatusBlock, NtHandle, NtStatus};
+use carrick_wire::{Cursor, Racy, bytes_of, low_half, must, record, wrong};
 
 /// On which CPUs its threads may run, a bit for each, and the process's number.
 ///
@@ -64,6 +64,51 @@ where
     };
     cx.regs().gives([kind.as_u32().into(), 0]);
     Ok(())
+}
+record! {
+    /// `FILE_MODE_INFORMATION`.
+    ///
+    /// Bare: bits, as the page has them.
+    struct Mode {
+        mode: u32,
+    }
+}
+impl Mode {
+    /// `FileModeInformation`, among the numbers of `FILE_INFORMATION_CLASS`.
+    const CLASS: u32 = 16;
+    /// `FILE_SYNCHRONOUS_IO_NONALERT`: a read or a write is done when it comes back.
+    const WAITS: Mode = Mode { mode: 0x20 };
+}
+/// `NtQueryInformationFile`. No other number has an answer yet. Which mistake is named if there are two, nobody has asked Windows.
+pub(crate) fn tell_file<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    call: &Call,
+) -> Result<(), Early>
+where
+    <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
+{
+    let [handle, block, to, room] = call.first;
+    if low_half(fifth(cx, call)?) != Mode::CLASS {
+        return Err(NtStatus::STATUS_INVALID_INFO_CLASS.into());
+    }
+    let len = size_of::<Mode>();
+    if index_of(room) < len && !wrong!(AModeNeedsNoRoom) {
+        return Err(NtStatus::STATUS_INFO_LENGTH_MISMATCH.into());
+    }
+    let block = probe_writable(cx, block, size_of::<IoStatusBlock>())?;
+    let to = probe_writable(cx, to, len)?;
+    let handle = NtHandle::from_raw(handle);
+    match (me.process.handles).with(&mut cx.at, |all, _| all.get(handle))? {
+        Object::Input(_) | Object::Output(_) => {}
+        Object::Waitable(_) | Object::Port(_) => {
+            return Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH.into());
+        }
+    }
+    let mut to = Transfer::new(&cx.space, to);
+    let done = to.put_bytes(&mut cx.at, &cx.me, bytes_of(&Mode::WAITS));
+    done.map_err(|why| not_copied(cx, why))?;
+    says_how(cx, block, len)
 }
 /// `DuplicateHandle`: a second handle for the same thing, in the same process. This thread knows itself without a handle, and gets a real one
 /// so.
