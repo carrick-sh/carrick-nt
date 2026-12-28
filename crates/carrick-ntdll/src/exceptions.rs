@@ -1,0 +1,749 @@
+//! Asks a program's handlers about an exception, and goes where one of them has said.
+//!
+//! Who is asked, and in which order, `carrick_nt_user` knows, and that is tested on Linux. Here is what it can't do there: call the
+//! program's functions, take its registers, and go on with others.
+//!
+//! **Our own frames lie on the program's stack**, between the frame that failed and the handler that hears of it. A handler can fail too, so
+//! the next search comes through here. Each of our functions has unwind data for that, and the two that call a frame's handler have a
+//! handler of their own, which says how far the earlier search had come.
+//!
+//! There is only one thread yet, so nobody else changes the lists while they are read.
+use carrick_nt_abi::{
+    exception::{Context, Dispatcher, ExceptionRecord, Pointers, Told, UpperHalves},
+    LoadedImage, NtStatus, Peb, RtlUserProcessParameters,
+};
+use carrick_nt_user::{
+    be_exact, dispatch, land, only_what_counts, Another, Asked, CodeVa, End, Exception, Functions,
+    Handlers, Handles, Image, Landing, Left, List, Lost, Module, Program, Registers, Says,
+    StackRange, StackVa, Steps, Turn, Verdict,
+};
+use core::{
+    arch::{asm, global_asm, naked_asm},
+    cell::UnsafeCell,
+    mem::{offset_of, size_of},
+    slice,
+};
+
+/// What a program has set.
+struct Set {
+    first: Handlers,
+    later: Handlers,
+    /// The filter for what nobody handles, or 0.
+    filter: u64,
+}
+struct OfOneThread<T>(UnsafeCell<T>);
+// SAFETY: a process has one thread.
+unsafe impl<T> Sync for OfOneThread<T> {}
+static SET: OfOneThread<Set> = OfOneThread(UnsafeCell::new(Set {
+    first: Handlers::new(),
+    later: Handlers::new(),
+    filter: 0,
+}));
+/// Nobody may keep the reference while a handler runs: the handler can change all of it.
+fn set<T>(does: impl FnOnce(&mut Set) -> T) -> T {
+    // SAFETY: there is one thread, and `does` never calls the program.
+    does(unsafe { &mut *SET.0.get() })
+}
+fn list_of(set: &mut Set, list: List) -> &mut Handlers {
+    match list {
+        List::First => &mut set.first,
+        List::Continue => &mut set.later,
+    }
+}
+fn list(is_first: u32) -> List {
+    if is_first != 0 {
+        List::First
+    } else {
+        List::Continue
+    }
+}
+
+/// `AddVectoredExceptionHandler` and `AddVectoredContinueHandler`: what the program gets for its handler, or 0 if there is no room.
+#[no_mangle]
+extern "system" fn carrick_add_handler(is_first: u32, at_the_front: u32, handler: u64) -> u64 {
+    let end = if at_the_front != 0 {
+        End::Front
+    } else {
+        End::Back
+    };
+    let turn = set(|set| list_of(set, list(is_first)).add(CodeVa(handler), end));
+    turn.map_or(0, Turn::handle)
+}
+/// `RemoveVectoredExceptionHandler` and `RemoveVectoredContinueHandler`: 0 if it isn't there.
+#[no_mangle]
+extern "system" fn carrick_remove_handler(is_first: u32, handle: u64) -> u32 {
+    let gone = set(|set| list_of(set, list(is_first)).remove(Turn::of(handle)));
+    gone.is_some().into()
+}
+/// `SetUnhandledExceptionFilter`: the one that was there before.
+#[no_mangle]
+extern "system" fn carrick_set_filter(filter: u64) -> u64 {
+    set(|set| core::mem::replace(&mut set.filter, filter))
+}
+
+/// Where the program's images and its stack are.
+struct Known {
+    modules: [Option<Module<'static>>; 3],
+    stack: StackRange,
+}
+impl Known {
+    fn read() -> Known {
+        let peb: *const Peb;
+        // SAFETY: our kernel starts a thread with its block there, and the program's process has one.
+        let ours = unsafe {
+            asm!("mov {}, gs:[0x60]", out(reg) peb, options(pure, readonly, nostack, preserves_flags));
+            let parameters = (*peb).process_parameters.as_u64() as *const RtlUserProcessParameters;
+            &(*parameters).ours
+        };
+        Known {
+            modules: ours.images.map(module),
+            stack: StackRange {
+                from: StackVa(ours.stack_from.as_u64()),
+                to: StackVa(ours.stack_to.as_u64()),
+            },
+        }
+    }
+    /// A file without the list has no frames with handlers, so it's left out.
+    fn with_modules<T>(&self, does: impl FnOnce(&[Module<'static>], StackRange) -> T) -> T {
+        match self.modules {
+            [Some(a), Some(b), Some(c)] => does(&[a, b, c], self.stack),
+            [Some(a), Some(b), None] | [Some(a), None, Some(b)] | [None, Some(a), Some(b)] => {
+                does(&[a, b], self.stack)
+            }
+            [Some(a), None, None] | [None, Some(a), None] | [None, None, Some(a)] => {
+                does(&[a], self.stack)
+            }
+            [None, None, None] => does(&[], self.stack),
+        }
+    }
+}
+fn module(its: LoadedImage) -> Option<Module<'static>> {
+    let base = its.base.as_u64();
+    // SAFETY: `layout.rs` has mapped all of it, and says so only of images that stay. The program may write to some of its pages, but the
+    // unwind data that is read here lies in pages that nobody writes to.
+    let image = unsafe { slice::from_raw_parts(base as *const u8, its.len as usize) };
+    let functions = Functions {
+        at: its.functions,
+        len: its.functions_len,
+    };
+    Module::new(CodeVa(base), Image::in_memory(image), functions)
+}
+
+/// Reads a word of the program's memory.
+///
+/// # Safety
+/// If nobody can read there, that is another exception, and it's this function that has it.
+unsafe fn word(StackVa(at): StackVa) -> u64 {
+    // SAFETY: the caller says so.
+    unsafe { (at as *const u64).read_unaligned() }
+}
+
+/// An exception that the program hears of.
+struct Hearing {
+    record: *mut ExceptionRecord,
+    /// The program goes on with these registers, if it does. Its handlers may change them.
+    context: *mut Context,
+    /// A handler's answer has made another exception, and this is its record. It leads back to the first one.
+    another: ExceptionRecord,
+    /// What handlers of frames hear about the registers there.
+    of_the_frame: Context,
+    dispatcher: Dispatcher,
+    /// Where the program goes on, in the second pass.
+    target: u64,
+}
+impl Hearing {
+    /// Bare: the code that the program ends with.
+    fn code(&self) -> u32 {
+        // SAFETY: the record is ours, or the program has given it.
+        unsafe { (*self.record).code }
+    }
+    fn pointers(&self) -> Pointers {
+        Pointers {
+            record: self.record as u64,
+            context: self.context as u64,
+        }
+    }
+    /// All that both passes tell a frame's handler in the same way.
+    fn tells(
+        &mut self,
+        module: &Module<'_>,
+        registers: &Registers,
+        (pc, established, handler, data): (CodeVa, StackVa, CodeVa, CodeVa),
+    ) {
+        registers.put_into(&mut self.of_the_frame);
+        let entry = module.place(pc).and_then(|at| module.listed(at));
+        self.dispatcher = Dispatcher {
+            pc: pc.0,
+            image: module.base().0,
+            function: entry.map_or(0, |(at, _)| at.0),
+            established: established.0,
+            target: self.target,
+            context: &raw const self.of_the_frame as u64,
+            handler: handler.0,
+            data: data.0,
+            history: 0,
+            scope: 0,
+            unused: 0,
+        }
+    }
+    /// If this handler is one of ours, an earlier search was asking somebody from the frame.
+    fn is_ours<'p>(handler: CodeVa, StackVa(established): StackVa) -> Option<Says<'p>> {
+        // SAFETY: it's a frame of `searches` or of `leaves`, and both keep a word there. A program that uses our handlers for a frame of its
+        // own only fools itself.
+        let kept = || unsafe { word(StackVa(established.wrapping_add(KEPT))) };
+        if handler == CodeVa(was_searching as *const () as u64) {
+            Some(Says::WasAsking(StackVa(kept())))
+        } else if handler == CodeVa(was_leaving as *const () as u64) {
+            // SAFETY: `leaves` has kept the address of the registers that `land` had in its frame, and that is still on the stack.
+            Some(Says::WasUnwinding(unsafe {
+                &*(kept() as *const Registers)
+            }))
+        } else {
+            None
+        }
+    }
+}
+impl Program for Hearing {
+    fn registers(&self) -> Registers {
+        // SAFETY: they stay there for as long as handlers hear of them.
+        Registers::of(unsafe { &*self.context })
+    }
+    fn read(&mut self, at: StackVa) -> Option<u64> {
+        // SAFETY: it's on the thread's stack, and all of that is there.
+        Some(unsafe { word(at) })
+    }
+    fn next(&mut self, list: List, after: Option<Turn>) -> Option<(Turn, CodeVa)> {
+        set(|set| list_of(set, list).next(after))
+    }
+    fn ask(&mut self, handler: CodeVa) -> i32 {
+        // SAFETY: the program has put this function in the list for that.
+        unsafe { call(handler, &self.pointers()) }
+    }
+    fn ask_frame(&mut self, its: &Asked<'_, '_>) -> Says<'_> {
+        if let Some(says) = Self::is_ours(its.handler, its.established) {
+            return says;
+        }
+        let about = (its.at, its.established, its.handler, its.data);
+        self.tells(its.module, its.caller, about);
+        // SAFETY: the unwind data of the program says that this is the frame's handler.
+        Says::Answer(unsafe {
+            let own = (*self.record).flags;
+            (*self.record).flags = own | its.flags();
+            let answer = searches(
+                self.record,
+                its.established.0,
+                self.context,
+                &mut self.dispatcher,
+                its.handler.0,
+            );
+            (*self.record).flags = own;
+            answer
+        })
+    }
+    fn ask_left(&mut self, its: &Left<'_, '_>) -> Says<'_> {
+        if let Some(says) = Self::is_ours(its.handler, its.established) {
+            return says;
+        }
+        let about = (its.registers.pc, its.established, its.handler, its.data);
+        self.tells(its.module, its.registers, about);
+        // SAFETY: as above.
+        Says::Answer(unsafe {
+            (*self.record).flags = its.flags();
+            leaves(
+                self.record,
+                its.established.0,
+                &mut self.of_the_frame,
+                &mut self.dispatcher,
+                its.handler.0,
+                its.registers,
+            )
+        })
+    }
+    fn ask_filter(&mut self) -> Option<i32> {
+        let filter = set(|set| set.filter);
+        // SAFETY: the program has set this function for that.
+        (filter != 0).then(|| unsafe { call(CodeVa(filter), &self.pointers()) })
+    }
+    fn instead(&mut self, what: Another) {
+        let code = match what {
+            Another::MayNotGoOn => NtStatus::STATUS_NONCONTINUABLE_EXCEPTION,
+            Another::BadAnswer => NtStatus::STATUS_INVALID_DISPOSITION,
+        };
+        // SAFETY: as in `code`.
+        let was = unsafe { &*self.record };
+        self.another = ExceptionRecord {
+            // The third one leads to the first one too. The second one's place is needed.
+            before: if was.before == 0 {
+                self.record as u64
+            } else {
+                was.before
+            },
+            ..new_record(code, RAISED | FINAL, was.address)
+        };
+        self.record = &mut self.another
+    }
+}
+/// `EXCEPTION_NONCONTINUABLE`, and the flag of every exception that software has raised. Its name isn't on Microsoft's pages, but real
+/// Windows shows it (`exceptions.json`).
+const FINAL: u32 = 1;
+const RAISED: u32 = 0x80;
+fn new_record(code: NtStatus, flags: u32, address: u64) -> ExceptionRecord {
+    ExceptionRecord {
+        code: code.as_u32(),
+        flags,
+        before: 0,
+        address,
+        count: 0,
+        unused: 0,
+        arguments: [0; 15],
+    }
+}
+
+/// Calls a handler out of a list, or the filter.
+///
+/// # Safety
+/// It has to be one.
+unsafe fn call(CodeVa(handler): CodeVa, with: &Pointers) -> i32 {
+    // SAFETY: the caller says so.
+    unsafe {
+        let handler: unsafe extern "system" fn(*const Pointers) -> i32 =
+            core::mem::transmute(handler);
+        handler(with)
+    }
+}
+
+/// Where the next two keep what they are doing, from their frame's lowest address up. The first 32 bytes belong to whom they call.
+const KEPT: u64 = 0x20;
+/// Calls the handler of a frame in the first pass, and keeps which frame that is.
+#[unsafe(naked)]
+unsafe extern "system" fn searches(
+    _record: *mut ExceptionRecord,
+    _frame: u64,
+    _context: *mut Context,
+    _dispatcher: *mut Dispatcher,
+    _handler: u64,
+) -> i32 {
+    naked_asm!(
+        ".seh_proc {this}",
+        "sub rsp, 0x28",
+        ".seh_stackalloc 0x28",
+        ".seh_endprologue",
+        "mov [rsp + 0x20], rdx",
+        "call qword ptr [rsp + 0x50]",
+        "nop",
+        "add rsp, 0x28",
+        "ret",
+        ".seh_handler {handler}, @except, @unwind",
+        ".seh_endproc",
+        this = sym searches,
+        handler = sym was_searching,
+    );
+}
+/// Calls the handler of a frame in the second pass, and keeps where that frame's registers are.
+#[unsafe(naked)]
+unsafe extern "system" fn leaves(
+    _record: *mut ExceptionRecord,
+    _frame: u64,
+    _context: *mut Context,
+    _dispatcher: *mut Dispatcher,
+    _handler: u64,
+    _registers: *const Registers,
+) -> i32 {
+    naked_asm!(
+        ".seh_proc {this}",
+        "sub rsp, 0x28",
+        ".seh_stackalloc 0x28",
+        ".seh_endprologue",
+        "mov rax, [rsp + 0x58]",
+        "mov [rsp + 0x20], rax",
+        "call qword ptr [rsp + 0x50]",
+        "nop",
+        "add rsp, 0x28",
+        "ret",
+        ".seh_handler {handler}, @except, @unwind",
+        ".seh_endproc",
+        this = sym leaves,
+        handler = sym was_leaving,
+    );
+}
+// Nobody calls these two: a search knows them by their addresses. If somebody else goes through our frames, they say "ask the next one".
+// They mustn't be the same bytes, or the linker could make one out of them.
+#[unsafe(naked)]
+unsafe extern "system" fn was_searching() {
+    naked_asm!("mov eax, 1", "ret")
+}
+#[unsafe(naked)]
+unsafe extern "system" fn was_leaving() {
+    naked_asm!("mov eax, 1", "nop", "ret")
+}
+
+/// One of the program's instructions has failed, and the kernel has written a [`Told`] at the stack pointer, which `rcx` has too.
+///
+/// The CPU's own frame lies above that, so whoever searches from here comes to the program's function.
+#[no_mangle]
+#[unsafe(naked)]
+unsafe extern "system" fn carrick_exception(_told: *mut Told) -> ! {
+    naked_asm!(
+        ".seh_proc carrick_exception",
+        ".seh_pushframe",
+        ".seh_stackalloc {above}",
+        "sub rsp, 0x20",
+        ".seh_stackalloc 0x20",
+        ".seh_endprologue",
+        "call {failed}",
+        "ud2",
+        ".seh_endproc",
+        above = const offset_of!(Told, interrupted),
+        failed = sym failed,
+    );
+}
+unsafe extern "system" fn failed(told: *mut Told) -> ! {
+    // SAFETY: the kernel has written it.
+    let its = unsafe { &mut *told };
+    be_exact(&mut its.record, &its.context, &mut |at| {
+        // SAFETY: the CPU has read this byte itself.
+        Some(unsafe { (at as *const u8).read_volatile() })
+    });
+    // SAFETY: all three stay there until the program goes on.
+    unsafe { hears(&mut its.record, &mut its.context, &its.upper) }
+}
+
+// A function that begins with this has all of its caller's registers in a [`Told`], in a frame of its own. The program counter there is the
+// place behind the call, so a program that goes on with these registers returns from here.
+macro_rules! with_all_registers {
+    ($name:ident, $then:path) => {
+        naked_asm!(
+            concat!(".seh_proc ", stringify!($name)),
+            // Everything after this changes the flags.
+            "pushfq",
+            ".seh_stackalloc 8",
+            "sub rsp, {frame} - 8",
+            ".seh_stackalloc {frame} - 8",
+            ".seh_endprologue",
+            "mov [rsp + {general}], rax",
+            "mov [rsp + {general} + 8], rcx",
+            "mov [rsp + {general} + 16], rdx",
+            "mov [rsp + {general} + 24], rbx",
+            "mov [rsp + {general} + 32], rsp",
+            "mov [rsp + {general} + 40], rbp",
+            "mov [rsp + {general} + 48], rsi",
+            "mov [rsp + {general} + 56], rdi",
+            "mov [rsp + {general} + 64], r8",
+            "mov [rsp + {general} + 72], r9",
+            "mov [rsp + {general} + 80], r10",
+            "mov [rsp + {general} + 88], r11",
+            "mov [rsp + {general} + 96], r12",
+            "mov [rsp + {general} + 104], r13",
+            "mov [rsp + {general} + 112], r14",
+            "mov [rsp + {general} + 120], r15",
+            "lea rax, [rip + 5f]",
+            "mov [rsp + {general} + 128], rax",
+            "mov rax, [rsp + {frame} - 8]",
+            "mov [rsp + {eflags}], eax",
+            "stmxcsr [rsp + {mxcsr}]",
+            "fxsave64 [rsp + {float}]",
+            "vextractf128 [rsp + {upper}], ymm0, 1",
+            "vextractf128 [rsp + {upper} + 16], ymm1, 1",
+            "vextractf128 [rsp + {upper} + 32], ymm2, 1",
+            "vextractf128 [rsp + {upper} + 48], ymm3, 1",
+            "vextractf128 [rsp + {upper} + 64], ymm4, 1",
+            "vextractf128 [rsp + {upper} + 80], ymm5, 1",
+            "vextractf128 [rsp + {upper} + 96], ymm6, 1",
+            "vextractf128 [rsp + {upper} + 112], ymm7, 1",
+            "vextractf128 [rsp + {upper} + 128], ymm8, 1",
+            "vextractf128 [rsp + {upper} + 144], ymm9, 1",
+            "vextractf128 [rsp + {upper} + 160], ymm10, 1",
+            "vextractf128 [rsp + {upper} + 176], ymm11, 1",
+            "vextractf128 [rsp + {upper} + 192], ymm12, 1",
+            "vextractf128 [rsp + {upper} + 208], ymm13, 1",
+            "vextractf128 [rsp + {upper} + 224], ymm14, 1",
+            "vextractf128 [rsp + {upper} + 240], ymm15, 1",
+            "lea rcx, [rsp + 0x20]",
+            "call {then}",
+            "5:",
+            "nop",
+            "add rsp, {frame}",
+            "ret",
+            ".seh_endproc",
+            frame = const FRAME,
+            general = const REGISTERS + offset_of!(carrick_nt_abi::exception::Registers, rax),
+            eflags = const REGISTERS + offset_of!(carrick_nt_abi::exception::Registers, eflags),
+            mxcsr = const REGISTERS + offset_of!(carrick_nt_abi::exception::Registers, mxcsr),
+            float = const REGISTERS + offset_of!(Context, float),
+            upper = const 0x20 + offset_of!(Told, upper),
+            then = sym $then,
+        )
+    };
+}
+/// A [`Told`] behind the 32 bytes that belong to whoever is called. The flags are at the end.
+const FRAME: usize = 0x20 + size_of::<Told>() + 16;
+const REGISTERS: usize = 0x20 + offset_of!(Told, context);
+// The stack pointer is odd by 8 as a function begins, and `fxsave64` wants a multiple of 16.
+const _: () = assert!(FRAME % 16 == 8 && REGISTERS % 16 == 0);
+
+/// `RaiseException`: a code, flags, a count of arguments, and where they are.
+#[no_mangle]
+#[unsafe(naked)]
+unsafe extern "system" fn carrick_raise() {
+    with_all_registers!(carrick_raise, raised)
+}
+unsafe extern "system" fn raised(told: *mut Told) -> ! {
+    // SAFETY: `carrick_raise` has it in its frame.
+    let its = unsafe { &mut *told };
+    fill(&mut its.context);
+    let at = &its.context.registers;
+    let (code, flags, count, arguments) = (at.rcx as u32, at.rdx as u32, at.r8 as u32, at.r9);
+    let code = NtStatus::from_raw(code);
+    its.record = new_record(code, flags & FINAL | RAISED, at.rip);
+    if arguments != 0 {
+        // "EXCEPTION_MAXIMUM_PARAMETERS" is 15, and whoever has more loses them.
+        let places = its.record.arguments.iter_mut().zip(0..count.into());
+        let mut has = 0;
+        for (to, index) in places {
+            // SAFETY: the program says that they are there. If not, that's another exception.
+            *to = unsafe { word(StackVa(arguments.wrapping_add(8u64.wrapping_mul(index)))) };
+            has += 1
+        }
+        its.record.count = has
+    }
+    // SAFETY: all three lie in the frame of `carrick_raise`.
+    unsafe { hears(&mut its.record, &mut its.context, &its.upper) }
+}
+/// The parts of a `CONTEXT` that `with_all_registers` doesn't write.
+fn fill(context: &mut Context) {
+    use carrick_nt_abi::exception::Registers as Its;
+    context.registers = Its {
+        home: [0; 6],
+        parts: Its::ALL_PARTS,
+        cs: Its::CODE_SEGMENT,
+        ds: 0,
+        es: 0,
+        fs: 0,
+        gs: 0,
+        ss: Its::STACK_SEGMENT,
+        debug: [0; 6],
+        ..context.registers
+    };
+    context.float.rest = [0; 12];
+    context.rest.vectors = [[0; 2]; 26];
+    context.rest.control = [0; 6];
+}
+
+/// The first pass. The program goes on, or it ends.
+///
+/// # Safety
+/// They have to be there for as long as handlers hear of them.
+unsafe fn hears(
+    record: *mut ExceptionRecord,
+    context: *mut Context,
+    upper: *const UpperHalves,
+) -> ! {
+    // SAFETY: the caller says so.
+    let mut hearing = unsafe { hearing(record, context) };
+    // SAFETY: as above.
+    let (was, flags) = unsafe { (*context, (*record).flags) };
+    let exception = Exception {
+        may_go_on: flags & FINAL == 0,
+    };
+    let known = Known::read();
+    let verdict =
+        known.with_modules(|modules, stack| dispatch(exception, modules, stack, &mut hearing));
+    match verdict {
+        Verdict::GoesOn => {
+            // SAFETY: the program has these registers, or its handlers have changed them.
+            unsafe {
+                only_what_counts(&mut *context, &was);
+                goes_on(context, upper)
+            }
+        }
+        // It has no room for another one, and on real Windows its stack is used up then.
+        Verdict::Lost(Lost::TooMany) => ends(NtStatus::STATUS_ACCESS_VIOLATION.as_u32()),
+        Verdict::NobodyTookIt | Verdict::Lost(_) => {}
+    }
+    ends(hearing.code())
+}
+/// # Safety
+/// As in [`hears`].
+unsafe fn hearing(record: *mut ExceptionRecord, context: *mut Context) -> Hearing {
+    Hearing {
+        record,
+        context,
+        another: new_record(NtStatus::STATUS_SUCCESS, 0, 0),
+        // SAFETY: the caller says so.
+        of_the_frame: unsafe { *context },
+        dispatcher: Dispatcher {
+            pc: 0,
+            image: 0,
+            function: 0,
+            established: 0,
+            target: 0,
+            context: 0,
+            handler: 0,
+            data: 0,
+            history: 0,
+            scope: 0,
+            unused: 0,
+        },
+        target: 0,
+    }
+}
+
+/// `RtlUnwindEx`: a frame, a place in its function, a record, what the program finds in `rax`, and two more that we have no use for: room
+/// for registers, and a history.
+#[no_mangle]
+#[unsafe(naked)]
+unsafe extern "system" fn carrick_unwind() {
+    with_all_registers!(carrick_unwind, unwinds)
+}
+unsafe extern "system" fn unwinds(told: *mut Told) -> ! {
+    // SAFETY: `carrick_unwind` has it in its frame.
+    let its = unsafe { &mut *told };
+    fill(&mut its.context);
+    let at = &its.context.registers;
+    let to = Landing {
+        frame: StackVa(at.rcx),
+        at: CodeVa(at.rdx),
+        value: at.r9,
+    };
+    its.record = new_record(NtStatus::STATUS_UNWIND, 0, at.rip);
+    let record = match at.r8 {
+        0 => &raw mut its.record,
+        theirs => theirs as *mut ExceptionRecord,
+    };
+    let mut registers = Registers::of(&its.context);
+    // SAFETY: the record is ours, or the program says that it's there. The rest lies in the frame of `carrick_unwind`.
+    let mut hearing = unsafe { hearing(record, &mut its.context) };
+    hearing.target = to.at.0;
+    let known = Known::read();
+    let landed =
+        known.with_modules(|modules, stack| land(&mut registers, to, modules, stack, &mut hearing));
+    if landed.is_ok() {
+        registers.put_into(&mut its.context);
+        // SAFETY: the program has said that it goes on there.
+        unsafe { goes_on(&its.context, &its.upper) }
+    }
+    ends(hearing.code())
+}
+
+/// Our kernel gives the thread these registers. It only comes back if nobody can read them.
+///
+/// # Safety
+/// Nothing of what is below them on the stack is there afterwards.
+unsafe fn goes_on(context: *const Context, upper: *const UpperHalves) {
+    // SAFETY: the caller says so.
+    unsafe {
+        asm!(
+            "syscall",
+            inout("rax") 4u64 => _, // NtServiceId::GoesOn
+            in("r10") context,
+            in("rdx") upper,
+            out("rcx") _,
+            out("r11") _,
+        )
+    }
+}
+/// Nobody has taken the exception.
+///
+/// Bare: its code.
+fn ends(code: u32) -> ! {
+    // SAFETY: the process ends.
+    unsafe {
+        asm!(
+            "syscall",
+            "ud2",
+            in("rax") 5u64, // NtServiceId::NobodyTookIt
+            in("r10") u64::from(code),
+            options(noreturn),
+        )
+    }
+}
+
+/// `RtlLookupFunctionEntry`: where the list has the function with this address, or null. The image's address goes to `image`.
+#[no_mangle]
+unsafe extern "system" fn carrick_function_entry(at: u64, image: *mut u64) -> u64 {
+    let known = Known::read();
+    known.with_modules(|modules, _| {
+        let its = modules
+            .iter()
+            .find_map(|one| Some((one, one.place(CodeVa(at))?)));
+        let Some((module, place)) = its else { return 0 };
+        // SAFETY: the program says that there is room for it.
+        unsafe { *image = module.base().0 }
+        module.listed(place).map_or(0, |(entry, _)| entry.0)
+    })
+}
+/// `RtlVirtualUnwind`, without its last argument: we don't say where on the stack each register was. It returns the frame's handler, or null.
+///
+/// If there is no way up, the caller's address is 0, and so the program's walk ends there.
+#[no_mangle]
+unsafe extern "system" fn carrick_step_up(
+    handles: u32,
+    image: u64,
+    at: u64,
+    entry: *const carrick_nt_user::Function,
+    context: *mut Context,
+    data: *mut u64,
+    established: *mut u64,
+) -> u64 {
+    // "UNW_FLAG_EHANDLER" and "UNW_FLAG_UHANDLER". For both at once, the first one is asked for.
+    let kind = if handles & 1 == 0 && handles & 2 != 0 {
+        Handles::Unwinding
+    } else {
+        Handles::Exceptions
+    };
+    let known = Known::read();
+    // SAFETY: the program says that all of them are there.
+    unsafe {
+        let mut registers = Registers::of(&*context);
+        registers.pc = CodeVa(at);
+        let function = *entry;
+        let steps = &mut Steps::for_a_search();
+        // The stack that the program means can be anywhere.
+        let mut read = |at| Some(word(at));
+        let found = known.with_modules(|modules, _| {
+            let module = modules.iter().find(|one| one.base() == CodeVa(image))?;
+            let frame = module.unwind_in(function, &mut registers, kind, steps, &mut read);
+            let frame = frame.ok()?;
+            let handler = frame.handler.filter(|_| handles & 3 != 0);
+            let handler = handler.map(|(_, code, data)| (code, module.address(data)));
+            Some((frame.established, handler))
+        });
+        let Some((frame, handler)) = found else {
+            (*context).registers.rip = 0;
+            return 0;
+        };
+        registers.put_into(&mut *context);
+        *established = frame.0;
+        let Some((code, its_data)) = handler else {
+            return 0;
+        };
+        *data = its_data.0;
+        code.0
+    }
+}
+
+// What the compiler calls to copy, to fill and to compare memory. They are assembler because a Rust function with a name of its own would be
+// exported too, and no program may call these.
+global_asm!(
+    // `rcx` is where it goes, `rdx` where it comes from, `r8` how many bytes. It returns `rcx`.
+    ".globl memcpy",
+    "memcpy:",
+    "mov rax, rcx",
+    "2: test r8, r8",
+    "jz 3f",
+    "dec r8",
+    "mov r9b, [rdx + r8]",
+    "mov [rcx + r8], r9b",
+    "jmp 2b",
+    "3: ret",
+    // The byte is in `dl`.
+    ".globl memset",
+    "memset:",
+    "mov rax, rcx",
+    "2: test r8, r8",
+    "jz 3f",
+    "dec r8",
+    "mov [rcx + r8], dl",
+    "jmp 2b",
+    "3: ret",
+);

@@ -7,8 +7,8 @@
 use carrick_conformance_nt::{programs::root, receipt::OracleReceipt};
 use carrick_nt_user::{
     dispatch, land, Another, Asked, CodeVa, End, Exception, Functions, Handlers, Image, Landing,
-    Left, List, Module, Program, Register, Registers, Rva, Says, StackRange, StackVa, Turn,
-    Verdict,
+    Left, List, Module, Program, Register, Registers, Rva, Says, StackRange, StackVa, Turn, Vector,
+    VectorRegister, Verdict,
 };
 use carrick_wire::bytes_of;
 use std::{
@@ -35,19 +35,23 @@ enum Runs {
     Fails,
     /// A handler while it runs.
     Hears,
-    /// The dispatcher calls handlers from here, in the first pass and in the second one.
+    /// The dispatcher. It calls handlers out of a list itself, and the filter.
+    Dispatches,
+    /// It calls the handlers of frames from here, in the first pass and in the second one.
     Searches,
     Leaves,
 }
 use Runs::*;
-const ALL: [Runs; 7] = [Main, Outer, Inner, Fails, Hears, Searches, Leaves];
+const ALL: [Runs; 8] = [
+    Main, Outer, Inner, Fails, Hears, Dispatches, Searches, Leaves,
+];
 impl Runs {
     /// What the program prints, and `None` for all that aren't one of its two frames.
     fn frame(self) -> Option<u32> {
         match self {
             Outer => Some(1),
             Inner => Some(2),
-            Main | Fails | Hears | Searches | Leaves => None,
+            Main | Fails | Hears | Dispatches | Searches | Leaves => None,
         }
     }
     fn has_handler(self) -> bool {
@@ -68,6 +72,20 @@ impl Runs {
     }
 }
 const BASE: u64 = 0x1_4000_0000;
+/// What the inner frame keeps on the stack, in this order, and gives back. `xmm6` is another one.
+const KEPT: [Register; 8] = [
+    Register::Rbp,
+    Register::Rbx,
+    Register::Rsi,
+    Register::Rdi,
+    Register::R12,
+    Register::R13,
+    Register::R14,
+    Register::R15,
+];
+fn xmm6() -> VectorRegister {
+    VectorRegister::new(6).expect("one of sixteen")
+}
 const LIST: u32 = 0x100;
 const DATA: u32 = 0x400;
 const CODE: u32 = 0x1000;
@@ -91,23 +109,38 @@ fn memory() -> Vec<u8> {
         memory[at..at + what.len()].copy_from_slice(what)
     };
     for (index, one) in (0..).zip(ALL) {
-        let data = DATA + 0x20 * index;
+        let data = DATA + 0x40 * index;
         put(
             LIST + 12 * index,
             bytes_of(&[one.begins(), one.begins() + LONG, data]),
         );
-        // "UNW_FLAG_EHANDLER" and "UNW_FLAG_UHANDLER", a prologue of four bytes, and one code: room of so many words.
+        // Room of so many words. It was taken last, so its code comes first.
+        let mut codes = vec![[4, 2 | (index as u8) << 4]];
+        if one == Inner {
+            // `xmm6` lies at the lowest place of this room.
+            codes.splice(0..0, [[4, 8 | 6 << 4], [0, 0]]);
+            let pushes = KEPT.iter().rev().map(|its| [4, (*its as u8) << 4]);
+            codes.extend(pushes)
+        }
+        let count = codes.len() as u8;
+        if codes.len() % 2 == 1 {
+            codes.push([0, 0])
+        }
+        // "UNW_FLAG_EHANDLER" and "UNW_FLAG_UHANDLER", and a prologue of four bytes.
         let flags = if one.has_handler() { 3 } else { 0 };
-        put(
-            data,
-            &[1 | flags << 3, 4, 1, 0, 4, 2 | (index as u8) << 4, 0, 0],
-        );
-        put(data + 8, bytes_of(&one.begins()))
+        put(data, &[1 | flags << 3, 4, count, 0]);
+        put(data + 4, codes.as_flattened());
+        put(data + 4 + 2 * codes.len() as u32, bytes_of(&one.begins()))
     }
     memory
 }
 
 const STACK: u64 = 0x10_0000;
+/// The numbers that `unwinding.exe` uses: 0x103 is `rbx` in frame 1.
+fn given(who: u32, its: Register) -> u64 {
+    let decimal = its as u64 / 10 * 16 + its as u64 % 10;
+    u64::from(who) << 8 | decimal
+}
 const WORDS: usize = 0x1000;
 
 /// What a handler does beside listening. Each happens once.
@@ -117,6 +150,9 @@ enum Plan {
     RaisesWhenAsked,
     RaisesWhenLeft,
     GoesOn,
+    /// A handler out of the list raises another exception, or the filter does.
+    RaisesInTheList,
+    RaisesInTheFilter,
 }
 
 /// The program goes on somewhere else, and whoever still waits for an answer never gets one. So nothing here returns either: it's thrown
@@ -125,6 +161,8 @@ struct Landed(Registers);
 struct Scene {
     stack: Vec<u64>,
     now: Registers,
+    /// What the handlers see of them.
+    shown: Registers,
     /// The exception that they hear of.
     code: u32,
     flags: u32,
@@ -145,6 +183,7 @@ impl Scene {
         now.set(Register::Rsp, STACK + 8 * WORDS as u64);
         let mut scene = Scene {
             stack: vec![0; WORDS],
+            shown: now.clone(),
             now,
             code: 0,
             flags: 0,
@@ -164,12 +203,34 @@ impl Scene {
     fn calls(&mut self, one: Runs) -> Registers {
         let before = self.now.clone();
         let StackVa(sp) = self.now.sp();
-        let back = sp - 8;
-        self.stack[((back - STACK) / 8) as usize] = self.now.pc.0;
-        self.now
-            .set(Register::Rsp, back - 8 * (u64::from(one as u32) + 1));
+        let mut back = sp - 8;
+        self.write(back, self.now.pc.0);
+        if one == Inner {
+            for its in KEPT {
+                back -= 8;
+                self.write(back, before.get(its))
+            }
+        }
+        let sp = back - 8 * (u64::from(one as u32) + 1);
+        if one == Inner {
+            let its = before.vector(xmm6());
+            self.write(sp, its.low);
+            self.write(sp + 8, its.high)
+        }
+        self.now.set(Register::Rsp, sp);
         self.now.pc = one.inside();
+        // Both frames of the program put numbers of their own in all of these.
+        if let Some(who) = one.frame() {
+            for its in KEPT {
+                self.now.set(its, given(who, its))
+            }
+            let low = u64::from(who) << 8 | 0x16;
+            self.now.set_vector(xmm6(), Vector { low, high: !low })
+        }
         before
+    }
+    fn write(&mut self, at: u64, what: u64) {
+        self.stack[((at - STACK) / 8) as usize] = what
     }
     fn range(&self) -> StackRange {
         StackRange {
@@ -182,21 +243,21 @@ impl Scene {
         let before = self.calls(Fails);
         let was = (self.code, self.flags);
         (self.code, self.flags) = (code, flags);
-        let registers = self.now.clone();
-        self.calls(Searches);
+        let shown = std::mem::replace(&mut self.shown, self.now.clone());
+        self.calls(Dispatches);
         let exception = Exception {
-            registers: &registers,
             may_go_on: flags & FINAL == 0,
         };
         let verdict = dispatch(exception, &[module()], self.range(), self);
         (self.code, self.flags) = was;
+        self.shown = shown;
         self.now = before;
         verdict
     }
     /// The outer frame has taken the exception, and says so from its handler.
     fn lands(&mut self, frame: StackVa) -> ! {
         let mut registers = self.now.clone();
-        self.calls(Leaves);
+        self.calls(Dispatches);
         let to = Landing {
             frame,
             at: CodeVa(LANDS),
@@ -207,7 +268,7 @@ impl Scene {
         resume_unwind(Box::new(Landed(registers)))
     }
     /// The handler of both frames. It runs in a frame of its own.
-    fn hears(&mut self, who: u32, frame: StackVa, flags: u32) -> Says<'_> {
+    fn hears(&mut self, who: u32, frame: StackVa, flags: u32) -> i32 {
         let before = self.calls(Hears);
         self.said.push(format!(
             "  frame {who} hears {:#010x} flags {flags:#x}",
@@ -238,7 +299,16 @@ impl Scene {
             }
         }
         self.now = before;
-        Says::Answer(answer)
+        answer
+    }
+    /// A handler out of the list, or the filter, does it if that is the plan.
+    fn raises(&mut self, plan: Plan) {
+        if self.plan == plan {
+            self.plan = Plan::Listens;
+            let before = self.calls(Hears);
+            assert_eq!(self.fails(SECOND, RAISED), Verdict::GoesOn);
+            self.now = before
+        }
     }
 }
 const RAISED: u32 = 0x80;
@@ -253,6 +323,9 @@ const ASKS_ON: i32 = 0;
 const FILTER: u32 = 4;
 
 impl Program for Scene {
+    fn registers(&self) -> Registers {
+        self.shown.clone()
+    }
     fn read(&mut self, StackVa(at): StackVa) -> Option<u64> {
         self.stack.get(((at - STACK) / 8) as usize).copied()
     }
@@ -265,6 +338,7 @@ impl Program for Scene {
     }
     fn ask(&mut self, CodeVa(number): CodeVa) -> i32 {
         self.noted.push(number as u32);
+        self.raises(Plan::RaisesInTheList);
         ASKS_ON
     }
     fn ask_frame(&mut self, its: &Asked<'_, '_>) -> Says<'_> {
@@ -277,9 +351,12 @@ impl Program for Scene {
                     outside,
                     "frame {who} has another caller"
                 );
+                let before = self.calls(Searches);
                 self.searching.insert(self.now.sp(), its.established);
                 let flags = self.flags | its.flags();
-                self.hears(who, its.established, flags)
+                let answer = self.hears(who, its.established, flags);
+                self.now = before;
+                Says::Answer(answer)
             }
             None if Runs::at(its.at) == Searches => {
                 Says::WasAsking(self.searching[&its.established])
@@ -297,8 +374,11 @@ impl Program for Scene {
                     "another frame's registers"
                 );
                 assert_eq!(its.lands_here, who == 1);
+                let before = self.calls(Leaves);
                 self.leaving.insert(self.now.sp(), its.registers.clone());
-                self.hears(who, its.established, its.flags())
+                let answer = self.hears(who, its.established, its.flags());
+                self.now = before;
+                Says::Answer(answer)
             }
             None if runs == Searches => Says::WasAsking(self.searching[&its.established]),
             None => Says::WasUnwinding(&self.leaving[&its.established]),
@@ -306,6 +386,7 @@ impl Program for Scene {
     }
     fn ask_filter(&mut self) -> Option<i32> {
         self.noted.push(FILTER);
+        self.raises(Plan::RaisesInTheFilter);
         Some(GOES_ON)
     }
     fn instead(&mut self, what: Another) {
@@ -324,6 +405,11 @@ fn both_passes_go_as_on_windows() {
         its.filter(|line| line.starts_with("  frame "))
             .map(str::to_owned)
             .collect()
+    };
+    let where_it_goes_on = |title: &str| -> String {
+        let its = recorded.lines().skip_while(|line| *line != title);
+        let its = its.skip_while(|line| !line.starts_with("  goes on: "));
+        its.take(2).collect::<Vec<_>>().join("\n")
     };
     let fault = 0xc000_0005;
     for (title, code, flags, plan) in [
@@ -358,11 +444,26 @@ fn both_passes_go_as_on_windows() {
         let landed = landed.expect_err("somebody has taken it");
         let Landed(landed) = *landed.downcast().expect("no other panic");
         assert_eq!(landed.pc, CodeVa(LANDS), "{title}");
-        assert_eq!(landed.get(Register::Rax), RETURNED, "{title}");
+        let has = |which| landed.get(which);
+        let far = landed.sp().0.wrapping_sub(outer.sp().0).cast_signed();
+        let says = format!(
+            "  goes on: rax {:#x} rbx {:#x} rbp {:#x} rsi {:#x} rdi {:#x} rsp body 1 {far:+#x}\n    \
+             r12 {:#x} r13 {:#x} r14 {:#x} r15 {:#x} xmm6 {:#x}",
+            has(Register::Rax),
+            has(Register::Rbx),
+            has(Register::Rbp),
+            has(Register::Rsi),
+            has(Register::Rdi),
+            has(Register::R12),
+            has(Register::R13),
+            has(Register::R14),
+            has(Register::R15),
+            landed.vector(xmm6()).low,
+        );
         assert_eq!(
-            landed.sp(),
-            outer.sp(),
-            "{title}: it goes on in another frame"
+            says,
+            where_it_goes_on(title),
+            "{title}: it goes on with other registers"
         );
     }
 }
@@ -395,5 +496,28 @@ fn everybody_is_asked_in_the_order_of_windows() {
             expected,
             "asked in another order"
         );
+    }
+}
+
+/// A handler out of the list raises another exception, or the filter does. That one is new for everybody: the dispatcher asks these two
+/// from a frame that has nothing to say, so no frame hears that it's nested. Windows hasn't been asked.
+#[test]
+fn an_exception_inside_a_listed_handler_is_a_new_one() {
+    const NEW: u32 = 0x100 | RAISED;
+    let all = [1, 3, NEW, 3, NEW, FILTER];
+    let second = [&all[..], &[5]].concat();
+    for (plan, before, after) in [
+        (Plan::RaisesInTheList, 1, &all[1..]),
+        (Plan::RaisesInTheFilter, all.len(), &[][..]),
+    ] {
+        let mut scene = Scene::new(plan);
+        scene.outer_says = Some(FRAME_ASKS_ON);
+        let [first, later] = &mut scene.lists;
+        first.add(CodeVa(1), End::Front).expect("room for it");
+        later.add(CodeVa(5), End::Front).expect("room for it");
+        scene.calls(Inner);
+        assert_eq!(scene.fails(FIRST, RAISED), Verdict::GoesOn);
+        let expected = [&all[..before], &second, after, &[5]].concat();
+        assert_eq!(scene.noted, expected, "{plan:?}: others were asked");
     }
 }

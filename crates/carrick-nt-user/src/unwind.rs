@@ -149,16 +149,19 @@ pub struct Module<'a> {
     base: CodeVa,
     image: Image<'a>,
     functions: &'a [u8],
+    functions_at: Rva,
 }
 impl<'a> Module<'a> {
     /// `None` if the list isn't in the image.
     pub fn new(base: CodeVa, image: Image<'a>, functions: Functions) -> Option<Module<'a>> {
         let len = carrick_wire::index(u64::from(functions.len));
+        let functions_at = functions.at;
         let functions = image.at(functions.at)?.bytes(len)?;
         Some(Module {
             base,
             image,
             functions,
+            functions_at,
         })
     }
     /// Where it lies.
@@ -170,7 +173,8 @@ impl<'a> Module<'a> {
         let far = Rva(u32::try_from(at.checked_sub(self.base.0)?).ok()?);
         self.image.has(far).then_some(far)
     }
-    pub(crate) fn address(&self, Rva(at): Rva) -> CodeVa {
+    /// Where this place lies in memory.
+    pub fn address(&self, Rva(at): Rva) -> CodeVa {
         CodeVa(self.base.0.wrapping_add(u64::from(at)))
     }
     fn function_number(&self, number: usize) -> Option<Function> {
@@ -179,13 +183,18 @@ impl<'a> Module<'a> {
     }
     /// The function that has this address. A function that calls nobody and keeps nothing on the stack may be missing in the list.
     pub fn function(&self, at: Rva) -> Option<Function> {
+        self.listed(at).map(|(_, its)| its)
+    }
+    /// The same, and where the list has it.
+    pub fn listed(&self, at: Rva) -> Option<(CodeVa, Function)> {
         // They are in the order of their addresses.
         let (mut from, mut to) = (0, self.functions.len().div_euclid(size_of::<Function>()));
         while from < to {
             let middle = from.midpoint(to);
             let its = self.function_number(middle)?;
             if its.has(at) {
-                return Some(its);
+                let before = u32::try_from(middle.checked_mul(size_of::<Function>())?).ok()?;
+                return Some((self.address(self.functions_at.behind(before)?), its));
             }
             if at < its.begins {
                 to = middle
@@ -240,6 +249,20 @@ impl<'a> Module<'a> {
             return Frame::without_a_module(registers, steps, read);
         };
         self.leave(&mut Stack { registers, read }, handles, steps, at, function)
+    }
+    /// The same for a program that has found the function itself. It says so with `RtlVirtualUnwind`.
+    pub fn unwind_in(
+        &self,
+        function: Function,
+        registers: &mut Registers,
+        handles: Handles,
+        steps: &mut Steps,
+        read: &mut impl FnMut(StackVa) -> Option<u64>,
+    ) -> Result<Frame, BadUnwind> {
+        match self.place(registers.pc) {
+            Some(at) => self.leave(&mut Stack { registers, read }, handles, steps, at, function),
+            None => Frame::without_a_module(registers, steps, read),
+        }
     }
     fn leave<R: FnMut(StackVa) -> Option<u64>>(
         &self,
@@ -710,14 +733,15 @@ fn ends(mut code: Cursor<'_>, module: &Module<'_>, function: Function) -> Option
             let next = function.ends.0.checked_sub(left)?;
             module.leaves(function, Rva(next.checked_add_signed(far)?))
         }
-        // A jump to where a register or a word in memory says. The page has only the second kind. Real Windows (`unwinding.json`) takes
-        // both for the end of a function, but only with the prefix for a wide operand, which changes nothing for the CPU.
-        wide @ 0x48..=0x4f => {
+        // `ff 25`: a jump to where a word further on in the code says. Of all jumps through a register or a word, real Windows
+        // (`unwinding.json`) takes only this one for the end of a function if it has no prefix.
+        0xff => code.take::<u8>()? == 0x25 && !wrong!(AJumpThroughAWordIsNoEnd),
+        // The others need the prefix for a wide operand, which changes nothing for the CPU. The page has only those through memory.
+        0x48..=0x4f => {
             let (what, how) = (code.take::<u8>()?, code.take::<u8>()?);
+            // Of the registers, Windows was asked about `rax` and `r9`. For the others this is taken from those two.
             let is_jump = what == 0xff && how & 0b0011_1000 == 0b0010_0000;
-            // It was asked about memory at `rax` and `r10`. Nobody has asked yet about `r8` to `r15` if the jump goes there itself, nor about
-            // `ff 25`, `48 ff 25` and `48 ff 20`: a word further on in the code, without and with the prefix, and one at `rax` with it.
-            is_jump && (how >> 6 == 0 || how >> 6 == 3 && wide == 0x48)
+            is_jump && matches!(how >> 6, 0 | 3)
         }
         _ => false,
     })

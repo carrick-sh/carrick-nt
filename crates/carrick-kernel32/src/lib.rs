@@ -9,6 +9,7 @@
 //! **A function is exported only if real Windows has been asked about it.** A program that wants another one doesn't start, and hears its
 //! name. A test reads the exports of the built file: `every_export_has_its_question`.
 
+#![cfg(windows)]
 #![no_std]
 
 use carrick_nt_abi::{GuestVa, IoStatusBlock, NtHandle, NtStatus, Peb, RtlUserProcessParameters};
@@ -30,6 +31,18 @@ extern "system" {
     ) -> NtStatus;
 
     fn carrick_exit_process(exit_status: u32) -> !;
+    fn carrick_end_process(process: NtHandle, exit_status: u32) -> NtStatus;
+    fn carrick_add_handler(is_first: u32, at_the_front: u32, handler: GuestVa) -> GuestVa;
+    fn carrick_remove_handler(is_first: u32, handle: GuestVa) -> u32;
+    fn carrick_set_filter(filter: GuestVa) -> GuestVa;
+}
+// `in_ntdll` jumps to these. Nobody calls them from here, so their arguments are left out.
+#[link(name = "ntdll", kind = "raw-dylib")]
+extern "system" {
+    fn carrick_raise();
+    fn carrick_unwind();
+    fn carrick_function_entry();
+    fn carrick_step_up();
 }
 
 // Where a library begins and ends, for the linker, and what the compiler calls to copy memory. They are assembler because a Rust function
@@ -269,6 +282,134 @@ pub unsafe extern "system" fn WriteFile(
 #[no_mangle]
 pub unsafe extern "system" fn ExitProcess(u_exit_code: u32) -> ! {
     carrick_exit_process(u_exit_code);
+}
+
+/// Ends a process, and `GetCurrentProcess` says which one we mean.
+///
+/// Citations:
+/// - Microsoft Learn: TerminateProcess function
+///
+/// # Safety
+/// It can end the calling process.
+#[no_mangle]
+pub unsafe extern "system" fn TerminateProcess(process: NtHandle, exit_code: u32) -> i32 {
+    carrick_end_process(process, exit_code).is_success().into()
+}
+/// The page says that it's a constant, and that it's -1 now.
+///
+/// Citations:
+/// - Microsoft Learn: GetCurrentProcess function
+#[no_mangle]
+pub extern "system" fn GetCurrentProcess() -> NtHandle {
+    NtHandle::CURRENT_PROCESS
+}
+
+/// Puts a handler into the list of those who are asked first.
+///
+/// Citations:
+/// - Microsoft Learn: AddVectoredExceptionHandler function
+///
+/// # Safety
+/// `handler` has to be one.
+#[no_mangle]
+pub unsafe extern "system" fn AddVectoredExceptionHandler(
+    at_the_front: u32,
+    handler: GuestVa,
+) -> GuestVa {
+    carrick_add_handler(1, at_the_front, handler)
+}
+/// Puts a handler into the list of those who hear that the program goes on.
+///
+/// Citations:
+/// - Microsoft Learn: AddVectoredContinueHandler function
+///
+/// # Safety
+/// `handler` has to be one.
+#[no_mangle]
+pub unsafe extern "system" fn AddVectoredContinueHandler(
+    at_the_front: u32,
+    handler: GuestVa,
+) -> GuestVa {
+    carrick_add_handler(0, at_the_front, handler)
+}
+/// Citations:
+/// - Microsoft Learn: RemoveVectoredExceptionHandler function
+///
+/// # Safety
+/// Whoever is taken out isn't asked any more.
+#[no_mangle]
+pub unsafe extern "system" fn RemoveVectoredExceptionHandler(handle: GuestVa) -> u32 {
+    carrick_remove_handler(1, handle)
+}
+/// Citations:
+/// - Microsoft Learn: RemoveVectoredContinueHandler function
+///
+/// # Safety
+/// Whoever is taken out isn't asked any more.
+#[no_mangle]
+pub unsafe extern "system" fn RemoveVectoredContinueHandler(handle: GuestVa) -> u32 {
+    carrick_remove_handler(0, handle)
+}
+/// Sets who is asked if nobody has handled an exception, and returns who was asked before.
+///
+/// Citations:
+/// - Microsoft Learn: SetUnhandledExceptionFilter function
+///
+/// # Safety
+/// `filter` has to be one, or null.
+#[no_mangle]
+pub unsafe extern "system" fn SetUnhandledExceptionFilter(filter: GuestVa) -> GuestVa {
+    carrick_set_filter(filter)
+}
+
+// These only go on in our `ntdll`. With a jump, their arguments and their caller's registers stay as they are, and they have no frame that a
+// search could come through.
+macro_rules! in_ntdll {
+    ($($(#[$text:meta])* $name:ident => $there:ident;)*) => {$(
+        $(#[$text])*
+        #[no_mangle]
+        #[unsafe(naked)]
+        pub unsafe extern "system" fn $name() {
+            core::arch::naked_asm!(
+                "jmp {there}",
+                there = sym $there,
+            )
+        }
+    )*};
+}
+in_ntdll! {
+    /// Raises an exception: a code, flags, a count of arguments, and where they are.
+    ///
+    /// Citations:
+    /// - Microsoft Learn: RaiseException function
+    ///
+    /// # Safety
+    /// The arguments have to be there.
+    RaiseException => carrick_raise;
+    /// Leaves all frames up to one, and goes on there.
+    ///
+    /// Citations:
+    /// - Microsoft Learn: RtlUnwindEx function
+    ///
+    /// # Safety
+    /// It never returns, unless the program goes on right behind it.
+    RtlUnwindEx => carrick_unwind;
+    /// Finds the entry of the function that has an address.
+    ///
+    /// Citations:
+    /// - Microsoft Learn: RtlLookupFunctionEntry function
+    ///
+    /// # Safety
+    /// There has to be room for the image's address.
+    RtlLookupFunctionEntry => carrick_function_entry;
+    /// One step up from a frame.
+    ///
+    /// Citations:
+    /// - Microsoft Learn: RtlVirtualUnwind function
+    ///
+    /// # Safety
+    /// Everything that it's told about has to be there.
+    RtlVirtualUnwind => carrick_step_up;
 }
 
 #[panic_handler]

@@ -143,6 +143,8 @@ impl Machine {
                 self.stack.insert(sp - 8, self.now.get(which));
                 self.kept.push(which)
             }
+            // The flags belong to nobody.
+            ("pushfq", _) => self.now.set(Register::Rsp, sp - 8),
             ("pop", _) => {
                 let which = register(to).expect("a whole register");
                 self.now.set(which, self.stack[&sp]);
@@ -233,12 +235,13 @@ impl Machine {
 }
 
 /// `unwinding.exe` has functions that nobody ever calls. They are written by hand to ask Windows about one place in them, and these
-/// don't give everything back, or end with a jump that isn't the end of a function for Windows. Each is named by a place in it.
-/// `one_step_up` holds the answers about them.
-const NEVER_CALLED: (&str, [u32; 5]) = ("unwinding.exe", [0x1080, 0x109d, 0x10c0, 0x10cd, 0x10da]);
-
-/// The last eight. The compiler takes `r9` if `rax` has something else already.
-const NOT_ASKED: &[&str] = NAMES.split_at(8).1;
+/// don't give everything back, or end with a jump that isn't the end of a function for Windows or for us. Each is named by a place in
+/// it. `one_step_up` holds the answers about them.
+const NEVER_CALLED: &[(&str, &[u32])] = &[
+    ("unwinding.exe", &[0x1080, 0x10c0, 0x10cd, 0x10da, 0x1121]),
+    // They move to a stack that no unwind code knows about.
+    ("handler_rules.exe", &[0x1022, 0x1035]),
+];
 
 /// How many places were looked at, and what was wrong at the others.
 #[derive(Default)]
@@ -246,9 +249,6 @@ struct Found {
     functions: usize,
     places: usize,
     wrong: Vec<String>,
-    /// The same in an epilogue that ends with a jump to where one of `r8` to `r15` says. Real Windows takes a jump to `rax` for the end
-    /// of a function, and nobody has asked it about these yet. For a jump to `rax` it has said when it is one, so nothing may be wrong.
-    wrong_before_a_jump: Vec<String>,
 }
 fn look_at(tool: &Path, name: &str, path: &Path, found: &mut Found) {
     let file = std::fs::read(path).expect("a kept program");
@@ -281,24 +281,22 @@ fn look_at(tool: &Path, name: &str, path: &Path, found: &mut Found) {
         if memory[data as usize] >> 3 & 4 != 0 || interrupted {
             continue;
         }
-        let (program, never_called) = NEVER_CALLED;
-        if name == program && never_called.iter().any(|at| (begins..ends).contains(at)) {
+        let mut left_out = NEVER_CALLED
+            .iter()
+            .filter(|(program, _)| *program == name)
+            .flat_map(|(_, places)| *places);
+        if left_out.any(|at| (begins..ends).contains(at)) {
             continue;
         }
         found.functions += 1;
         let mut machine = Machine::called();
         let mut body: Option<Machine> = None;
-        let mut epilogue = 0;
         let its = base + u64::from(begins)..base + u64::from(ends);
         for (at, what) in code.range(its) {
             let into = (at - base) as u32 - begins;
             if into >= prologue && body.is_none() {
                 machine.uses_its_registers();
                 body = Some(machine.clone())
-            }
-            // Until its stack pointer moves, it isn't in an epilogue.
-            if body.as_ref().is_none_or(|body| body.sp() == machine.sp()) {
-                epilogue = found.wrong.len()
             }
             machine.now.pc = CodeVa(*at);
             let mut registers = machine.now.clone();
@@ -311,11 +309,6 @@ fn look_at(tool: &Path, name: &str, path: &Path, found: &mut Found) {
                 found.wrong.push(format!("{name}, {at:#x}, {what}{why}"))
             }
             if machine.run(what, into < prologue) {
-                let to = what.strip_prefix("jmp ");
-                if to.is_some_and(|to| NOT_ASKED.contains(&to)) {
-                    let known = found.wrong.split_off(epilogue);
-                    found.wrong_before_a_jump.extend(known)
-                }
                 machine = body.clone().unwrap_or(machine)
             }
         }
@@ -332,12 +325,7 @@ fn both_find_the_same_caller() {
             .join(kept.file);
         look_at(&tool, kept.file, &path, &mut found)
     }
-    println!(
-        "{} places in {} functions, and {} of them before a jump to r8 to r15",
-        found.places,
-        found.functions,
-        found.wrong_before_a_jump.len()
-    );
+    println!("{} places in {} functions", found.places, found.functions);
     assert!(found.functions > 0, "nobody has looked at anything");
     assert!(
         found.wrong.is_empty(),

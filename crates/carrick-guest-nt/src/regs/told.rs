@@ -24,6 +24,8 @@ const STEP: u64 = 1 << 8;
 const BACKWARDS: u64 = 1 << 10;
 /// "Resume flag". The CPU sets it in what it keeps for a fault, and the core leaves it out.
 const RESUME: u64 = 1 << 16;
+/// "Nested task" and "alignment check". Windows takes them out of what a handler gives back (`handler_rules.json`).
+const NOT_FROM_A_HANDLER: u64 = 1 << 14 | 1 << 18;
 /// Bits 0, 1 and 2 of XSTATE_BV.
 const X87: u64 = 1;
 const SSE: u64 = 1 << 1;
@@ -66,14 +68,20 @@ fn take_float(from: &XSave, to: &mut Float) {
     }
 }
 /// The other way. Any value may be in them: [`Extra::set_vectors_with`] leaves out what the CPU would refuse.
-fn give(float: &Float, upper: &UpperHalves, to: &mut XSave) {
+///
+/// `CONTEXT` has two places for `mxcsr`. The one beside the general registers counts (`handler_rules.json`).
+fn give(float: &Float, mxcsr: u32, upper: &UpperHalves, to: &mut XSave) {
     to.fcw = float.fcw;
     to.fsw = float.fsw;
     to.ftw = float.ftw;
     to.fop = float.fop;
     to.fip = float.fip;
     to.fdp = float.fdp;
-    to.mxcsr = float.mxcsr;
+    to.mxcsr = if wrong!(TheOtherMxcsrCounts) {
+        float.mxcsr
+    } else {
+        mxcsr
+    };
     to.st = float.st;
     to.xmm = float.xmm;
     if !wrong!(UpperHalvesAreForgotten) {
@@ -133,7 +141,11 @@ fn regs(from: &Registers) -> Regs {
         r15: from.r15,
         rsp: from.rsp,
         rip: from.rip,
-        rflags: from.eflags.into(),
+        rflags: if wrong!(AHandlerSetsEveryFlag) {
+            from.eflags.into()
+        } else {
+            u64::from(from.eflags) & !NOT_FROM_A_HANDLER
+        },
     }
 }
 /// The place of a [`Told`] below this stack pointer.
@@ -289,8 +301,8 @@ where
     let context = range(context, size_of::<Context>()).ok_or(NOWHERE)?;
     let upper = range(upper, size_of::<UpperHalves>()).ok_or(NOWHERE)?;
     let float = context.split_at(size_of::<Registers>()).ok_or(NOWHERE)?.1;
-    let next = get_registers(cx, context)?;
-    vectors_go_on(cx, float, upper)?;
+    let (next, mxcsr) = get_registers(cx, context)?;
+    vectors_go_on(cx, float, mxcsr, upper)?;
     *cx.regs() = next;
     Ok(())
 }
@@ -310,14 +322,15 @@ fn get_into<S: Sys, T: Record>(
     Ok(())
 }
 #[inline(never)]
-fn get_registers<S: Sys>(cx: &mut Cx<'_, S>, from: UserRange) -> Result<Regs, AccessError> {
+fn get_registers<S: Sys>(cx: &mut Cx<'_, S>, from: UserRange) -> Result<(Regs, u32), AccessError> {
     let its: Registers = get(cx, from)?;
-    Ok(regs(&its))
+    Ok((regs(&its), its.mxcsr))
 }
 #[inline(never)]
 fn vectors_go_on<S: Sys>(
     cx: &mut Cx<'_, S>,
     float: UserRange,
+    mxcsr: u32,
     upper: UserRange,
 ) -> Result<(), AccessError>
 where
@@ -327,6 +340,6 @@ where
     let mut its_upper = UpperHalves([[0; 2]; 16]);
     get_into(cx, float, &mut its)?;
     get_into(cx, upper, &mut its_upper)?;
-    cx.extra(|extra| extra.set_vectors_with(|all| give(&its, &its_upper, all)));
+    cx.extra(|extra| extra.set_vectors_with(|all| give(&its, mxcsr, &its_upper, all)));
     Ok(())
 }

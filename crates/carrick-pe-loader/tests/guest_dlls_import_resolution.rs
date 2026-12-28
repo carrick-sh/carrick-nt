@@ -55,9 +55,17 @@ fn test_guest_dlls_architecture_and_exports() {
         names(&ntdll_exports),
         [
             "NtWriteFile",
+            "carrick_add_handler",
+            "carrick_end_process",
             "carrick_exception",
             "carrick_exit_process",
-            "carrick_process_start"
+            "carrick_function_entry",
+            "carrick_process_start",
+            "carrick_raise",
+            "carrick_remove_handler",
+            "carrick_set_filter",
+            "carrick_step_up",
+            "carrick_unwind"
         ]
     );
 
@@ -84,11 +92,22 @@ fn test_guest_dlls_architecture_and_exports() {
     assert_eq!(
         names(&kernel32_exports),
         [
+            "AddVectoredContinueHandler",
+            "AddVectoredExceptionHandler",
             "ExitProcess",
             "GetCommandLineW",
+            "GetCurrentProcess",
             "GetEnvironmentVariableW",
             "GetStdHandle",
-            "WriteFile",
+            "RaiseException",
+            "RemoveVectoredContinueHandler",
+            "RemoveVectoredExceptionHandler",
+            "RtlLookupFunctionEntry",
+            "RtlUnwindEx",
+            "RtlVirtualUnwind",
+            "SetUnhandledExceptionFilter",
+            "TerminateProcess",
+            "WriteFile"
         ]
     );
 
@@ -106,13 +125,12 @@ fn test_guest_dlls_architecture_and_exports() {
         !kernel32_bindings.is_empty(),
         "kernel32.dll must import from ntdll.dll"
     );
-    let expected_vas: Vec<VirtualAddress> = ["NtWriteFile", "carrick_exit_process"]
-        .into_iter()
-        .map(|name| {
-            let ExportTarget::Rva(rva) = ntdll_exports.find_by_name(name).unwrap().target else {
-                panic!("Expected RVA target for {name}");
-            };
-            ntdll_base.place(rva).unwrap()
+    let expected_vas: Vec<VirtualAddress> = ntdll_exports
+        .exports
+        .iter()
+        .filter_map(|e| match e.target {
+            ExportTarget::Rva(rva) => ntdll_base.place(rva),
+            ExportTarget::Forwarder(_) => None,
         })
         .collect();
     for binding in &kernel32_bindings {

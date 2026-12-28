@@ -12,7 +12,7 @@ use carrick_pe_loader::{PeHeaders, PeLoader, StubExportProvider};
 use std::fmt::{self, Display, Write};
 
 /// The questions in the program's order, and where in the file each one is. They are the labels of the program's assembler text.
-const ANY: [(&str, u32); 39] = [
+const ANY: [(&str, u32); 49] = [
     ("pushes, at its first byte", 0x1000),
     ("pushes, after one", 0x1001),
     ("pushes, inside", 0x1003),
@@ -52,6 +52,16 @@ const ANY: [(&str, u32); 39] = [
     ("leaf", 0x1115),
     ("machine frame", 0x1089),
     ("machine frame with a code", 0x108e),
+    ("ends with jmp r9, before its pop", 0x1121),
+    ("ends with jmp r9, before its jmp", 0x1122),
+    ("jmp r9 with a wide prefix, before its pop", 0x112f),
+    ("jmp r9 with a wide prefix, before its jmp", 0x1130),
+    ("ends with jmp [rip + 0], before its pop", 0x113d),
+    ("ends with jmp [rip + 0], before its jmp", 0x113e),
+    ("jmp [rip + 0] with a wide prefix, before its pop", 0x114e),
+    ("jmp [rip + 0] with a wide prefix, before its jmp", 0x114f),
+    ("jmp [rax] with a wide prefix, before its pop", 0x1160),
+    ("jmp [rax] with a wide prefix, before its jmp", 0x1161),
 ];
 const FOR_A_HANDLER: [(&str, u32); 6] = [
     ("handles, right behind its prologue", 0x1103),

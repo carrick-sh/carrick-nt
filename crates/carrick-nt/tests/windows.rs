@@ -5,8 +5,8 @@ use carrick::{How, Machine};
 use carrick_conformance_nt::{
     comparator::{ExecutionObservation, ReceiptComparator},
     programs::{
-        ECHO_CMDLINE_ENV, FAULTS, HELLO_CONSOLE, Kept, RETURNS, START_STATE, WIDE_EXIT,
-        WRITE_EDGES, root,
+        ECHO_CMDLINE_ENV, EXCEPTIONS, FAULTS, HANDLER_RULES, HELLO_CONSOLE, Kept, RETURNS,
+        START_STATE, UNWINDING, WIDE_EXIT, WRITE_EDGES, root,
     },
     receipt::OracleReceipt,
 };
@@ -16,6 +16,21 @@ use common::*;
 fn recorded(name: &str) -> OracleReceipt {
     let file = root().join("tests/oracle/receipts").join(name);
     OracleReceipt::from_file(file.with_extension("json")).expect("what Windows did")
+}
+/// Lines that `docs/windows.md` names: what our kernel says, and what Windows recorded.
+const DIFFERENT_ON_PURPOSE: [[&str; 2]; 1] = [
+    // Our kernel doesn't give a program the debug registers.
+    [
+        "  told after: dr0 is ours: false dr6 0x0 dr7 0x0\r\n",
+        "  told after: dr0 is ours: true dr6 0xffff0ff0 dr7 0x401\r\n",
+    ],
+];
+/// Only this very line changes. If ours says something else one day, the comparison fails.
+fn in_the_words_of_windows(output: Vec<u8>, ours: &str, theirs: &str) -> Vec<u8> {
+    match String::from_utf8(output) {
+        Ok(text) => text.replace(ours, theirs).into_bytes(),
+        Err(why) => why.into_bytes(),
+    }
 }
 /// Runs it as it was recorded, and compares its output, its error output and its exit code with that.
 ///
@@ -32,7 +47,11 @@ fn as_on_windows(
     assert_eq!(output.end.how, how, "{}: {:?}", what.file, output.end);
     // The recording has a signed number, and the program 32 bits.
     let code = output.end.code.cast_signed();
-    let did = ExecutionObservation::new(code, output.stdout.bytes, output.stderr.bytes);
+    let mut stdout = output.stdout.bytes;
+    for [ours, theirs] in DIFFERENT_ON_PURPOSE {
+        stdout = in_the_words_of_windows(stdout, ours, theirs)
+    }
+    let did = ExecutionObservation::new(code, stdout, output.stderr.bytes);
     if let Err(why) = ReceiptComparator::assert_matches(receipt, &did) {
         panic!("{} isn't as on Windows: {why}", what.file)
     }
@@ -79,8 +98,10 @@ fn echo_cmdline_env_does_what_windows_recorded() {
 
 /// A program that needs no words.
 fn as_recorded(what: &'static Kept, how: How) {
+    as_recorded_with(what, what.file.trim_end_matches(".exe"), how)
+}
+fn as_recorded_with(what: &'static Kept, name: &'static str, how: How) {
     alone(move || {
-        let name = what.file.trim_end_matches(".exe");
         let receipt = recorded(name);
         let machine = machine(1);
         let program = Program {
@@ -113,4 +134,55 @@ fn a_fault_ends_a_program_as_on_windows() {
 #[test]
 fn a_write_is_refused_as_on_windows() {
     as_recorded(&WRITE_EDGES, How::Exited)
+}
+
+/// Each way in which `exceptions.exe` can end. The recording has the words that it was started with.
+///
+/// `fastfail` isn't there. The CPU tells our kernel only that the program may not do that, and not that it was `int 0x29`.
+#[test]
+fn an_exception_ends_a_program_as_on_windows() {
+    for (word, how) in [
+        ("exceptions-fault", How::Faulted),
+        ("exceptions-break", How::Faulted),
+        ("exceptions-raise", How::Faulted),
+        ("exceptions-filter", How::Faulted),
+        ("exceptions-terminate", How::Exited),
+    ] {
+        as_recorded_with(&EXCEPTIONS, word, how)
+    }
+}
+/// What a program hears of each kind of fault, whom it can ask, and how it goes on.
+#[test]
+fn a_program_handles_exceptions_as_on_windows() {
+    as_recorded(&EXCEPTIONS, How::Exited)
+}
+/// One step up from a frame, both passes, and exceptions inside a handler.
+#[test]
+fn a_program_leaves_its_frames_as_on_windows() {
+    as_recorded(&UNWINDING, How::Exited)
+}
+/// A list that changes while it's asked, registers that a handler changes, and which of them count.
+#[test]
+fn handlers_have_the_rules_of_windows() {
+    as_recorded(&HANDLER_RULES, How::Exited)
+}
+/// The ways in which `handler_rules.exe` can end: an exception that is final, answers that no handler should give, and stacks without a way up.
+#[test]
+fn a_handlers_answer_ends_a_program_as_on_windows() {
+    for (word, how) in [
+        ("handler_rules-final-list", How::Exited),
+        ("handler_rules-final-list-always", How::Exited),
+        ("handler_rules-final-frame-always", How::Faulted),
+        ("handler_rules-final-filter", How::Faulted),
+        ("handler_rules-final-filter-always", How::Faulted),
+        ("handler_rules-answers-2", How::Faulted),
+        ("handler_rules-answers-3", How::Faulted),
+        ("handler_rules-answers-4", How::Faulted),
+        ("handler_rules-answers-minus-1", How::Faulted),
+        ("handler_rules-outside", How::Faulted),
+        ("handler_rules-odd", How::Faulted),
+        ("handler_rules-segments", How::Exited),
+    ] {
+        as_recorded_with(&HANDLER_RULES, word, how)
+    }
 }

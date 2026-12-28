@@ -7,6 +7,7 @@
 #![deny(missing_docs)]
 
 mod dispatch;
+mod exact;
 mod land;
 #[cfg(carrick_planted)]
 pub mod mistakes;
@@ -19,6 +20,7 @@ pub use dispatch::{
     Another, Asked, End, Exception, Handlers, List, Lost, Program, Says, StackRange, Steps, Turn,
     Verdict, dispatch,
 };
+pub use exact::be_exact;
 pub use land::{Landing, Left, land};
-pub use registers::{Register, Registers, Vector, VectorRegister};
+pub use registers::{Register, Registers, Vector, VectorRegister, only_what_counts};
 pub use unwind::{BadUnwind, CodeVa, Frame, Function, Functions, Handles, Module, StackVa};

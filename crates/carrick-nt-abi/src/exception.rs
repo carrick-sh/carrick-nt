@@ -97,6 +97,34 @@ record! {
         pub float: Float,
         pub rest: Rest,
     }
+    /// `EXCEPTION_POINTERS`: what a handler out of a list is called with, and the filter for what nobody handles.
+    ///
+    /// Bare: the addresses of an [`ExceptionRecord`] and of a [`Context`].
+    pub struct Pointers {
+        pub record: u64,
+        pub context: u64,
+    }
+    /// `DISPATCHER_CONTEXT`: what the handler of a frame hears about the frame, from "x64 exception handling".
+    ///
+    /// Bare: addresses. The handler can write there.
+    pub struct Dispatcher {
+        /// Where the program was in this frame, and the image that this is in.
+        pub pc: u64,
+        pub image: u64,
+        /// The function's entry in the image's list.
+        pub function: u64,
+        pub established: u64,
+        /// Where the program goes on. Only in the second pass.
+        pub target: u64,
+        pub context: u64,
+        pub handler: u64,
+        pub data: u64,
+        /// We don't keep one.
+        pub history: u64,
+        /// For the handler. It's 0 at first.
+        pub scope: u32,
+        pub unused: u32,
+    }
     /// What a CPU leaves on the stack as it goes to a handler. The unwinder finds the program's own place in it.
     ///
     /// Bare: the interrupted registers.
@@ -121,6 +149,7 @@ const _: () = {
     laid_out(size_of::<ExceptionRecord>() == 152);
     laid_out(size_of::<Registers>() == 256 && size_of::<Float>() == 512);
     laid_out(size_of::<Context>() == 1232);
+    laid_out(offset_of!(Dispatcher, scope) == 72 && size_of::<Dispatcher>() == 80);
     laid_out(offset_of!(Registers, parts) == 48 && offset_of!(Registers, eflags) == 68);
     laid_out(offset_of!(Registers, rax) == 120 && offset_of!(Registers, rip) == 248);
     laid_out(offset_of!(Told, context) % 16 == 0 && offset_of!(Told, upper) % 16 == 0);
@@ -131,6 +160,14 @@ impl Registers {
     ///
     /// Bare: `ContextFlags`.
     pub const ALL_PARTS: u32 = 0x0010_001f;
+    /// `CONTEXT_CONTROL` for x86-64: `rip`, `rsp`, the flags and two segments.
+    ///
+    /// Bare: a part of `ContextFlags`, like the next two.
+    pub const CONTROL: u32 = 0x0010_0001;
+    /// `CONTEXT_INTEGER`: the other general registers.
+    pub const INTEGER: u32 = 0x0010_0002;
+    /// `CONTEXT_FLOATING_POINT`: x87 and SSE.
+    pub const FLOATING_POINT: u32 = 0x0010_0008;
     /// The code segment of a program with 64 bits, as the CPU has it.
     ///
     /// Bare: a selector.
