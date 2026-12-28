@@ -166,24 +166,52 @@ fn a_list_that_isnt_there_is_refused() {
     })
 }
 
-// It puts handlers into both lists until they are full, and ends with how many there are. A list that is full says
-// `STATUS_INSUFFICIENT_RESOURCES`. If none ever says it, the program stops at 9,000.
+/// Both lists get their first handler here, and each has a turn of its own.
+#[test]
+fn a_handle_belongs_to_one_list() {
+    alone(|| {
+        let [first, later] = [List::First, List::Continue];
+        made(
+            "it was in the other list",
+            &[
+                (add(first, End::Back, 1), OK),
+                (add(later, End::Back, 2), OK),
+                (remove(later, back(1)), NOT_THERE),
+                (remove(first, back(2)), NOT_THERE),
+                (remove(first, back(1)), OK),
+                (remove(later, back(2)), OK),
+            ],
+        );
+    })
+}
+
+// It puts handlers into both lists until they are full. A list that is full says `STATUS_INSUFFICIENT_RESOURCES`. If none ever says it, the
+// program stops at 9,000. Whenever one is full, it takes out the one that came last and puts in another. There has to be room for that, and
+// for no second one. It ends with how many there are, or with 1 if there was no room, or with 2 if there was too much.
 code!(
     fills_both,
     "xor ebx, ebx",
     "xor r12d, r12d",
-    "2: mov r10d, r12d",
-    "xor edx, edx",
-    "mov r8d, 1",
-    "mov eax, 6",
-    "syscall",
-    "test eax, eax",
+    "2: call 5f",
     "jnz 3f",
+    "mov r13, rdx",
     "inc ebx",
     "cmp ebx, 9000",
     "jb 2b",
     "3: cmp eax, 0xc000009a",
     "jne 4f",
+    "mov r10d, r12d",
+    "mov rdx, r13",
+    "mov eax, 7",
+    "syscall",
+    "call 5f",
+    "mov ecx, 1",
+    "cmovnz ebx, ecx",
+    "jnz 4f",
+    "call 5f",
+    "mov ecx, 2",
+    "cmovz ebx, ecx",
+    "jz 4f",
     "inc r12d",
     "cmp r12d, 2",
     "jb 2b",
@@ -192,17 +220,23 @@ code!(
     "mov eax, 1",
     "syscall",
     "ud2",
+    // One more for the list that `r12` says.
+    "5: mov r10d, r12d",
+    "xor edx, edx",
+    "mov r8d, 1",
+    "mov eax, 6",
+    "syscall",
+    "test eax, eax",
+    "ret",
 );
 #[test]
 fn a_list_has_a_limit() {
     alone(|| {
         let machine = machine(2);
         let output = run(&machine, program(fills_both(), DATA, THREAD, &[]));
-        let end = carrick::End {
-            how: carrick::How::Exited,
-            code: 2 * 4096,
-        };
-        assert_eq!(output.end, end, "more than there is room for");
+        assert_eq!(output.end.how, carrick::How::Exited);
+        assert_ne!(output.end.code, 1, "the place of one that has gone");
+        assert_eq!(output.end.code, 2 * 4096, "more than there is room for");
         nothing_is_left(machine);
     })
 }

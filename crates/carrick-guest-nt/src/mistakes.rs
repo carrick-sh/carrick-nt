@@ -34,6 +34,10 @@ carrick_wire::mistakes! {
     TheLastHandlerIsFirst => ["carrick-nt handlers_are_asked_in_their_order" says "asked in another order"];
     /// Whoever asks who is next after a handler hears of the first one again.
     TheListBeginsAgain => ["carrick-nt a_list_may_change_while_it_is_asked" says "whose turn is next"];
+    /// A handler has been taken out, and a full list has no more room than before.
+    ARemovedHandlerCounts => ["carrick-nt a_list_has_a_limit" says "the place of one that has gone"];
+    /// A handle that belongs to one list takes a handler out of the other.
+    AHandleFitsBothLists => ["carrick-nt a_handle_belongs_to_one_list" says "it was in the other list"];
     /// A program can fill the kernel's memory with handlers.
     AListHasNoLimit => ["carrick-nt a_list_has_a_limit" says "more than there is room for"];
     /// A new thread begins with some of what its maker had in its registers.
