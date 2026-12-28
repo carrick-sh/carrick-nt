@@ -174,4 +174,6 @@ carrick_wire::mistakes! {
     AGuardStopsAWrite => ["carrick-nt a_write_from_a_guard_page" says "a write from a guard page"];
     /// An instruction has failed at a page that another thread has given back meanwhile, and nobody looks again.
     ALateFaultIsATouch => ["carrick-guest-nt memory::tests::a_page_may_have_changed_meanwhile" says "the program hears of a page that it may touch"];
+    /// A program's random bytes are the same each time.
+    RandomIsTheSame => ["carrick-nt random_bytes_never_come_twice" says "16 bytes came twice"];
 }

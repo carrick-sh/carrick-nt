@@ -198,11 +198,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "carrick-bcryptprimitives"
+version = "0.1.0"
+dependencies = [
+ "carrick-wire",
+]
+
+[[package]]
 name = "carrick-conformance-nt"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "carrick-ladder",
+ "carrick-nt-abi",
  "carrick-nt-user",
  "carrick-pe-loader",
  "carrick-wire",

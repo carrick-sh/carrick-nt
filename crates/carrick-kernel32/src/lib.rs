@@ -12,6 +12,8 @@
 #![cfg(windows)]
 #![no_std]
 
+mod libraries;
+
 use carrick_nt_abi::{
     GuestVa, IoStatusBlock, MemoryInformation, NtHandle, NtStatus, OverlappedEntry, Peb,
     RtlUserProcessParameters, SystemInfo, Teb, ThreadSlots, Win32Error,
@@ -99,7 +101,7 @@ extern "system" {
     fn carrick_step_up();
 }
 
-// Where a library begins and ends, for the linker, and what the compiler calls to copy memory. They are assembler because a Rust function
+// Where a library begins and ends, for the linker, and what the compiler calls for memory and texts. They are assembler because a Rust function
 // with a name of its own would be exported too, and no program may call these.
 core::arch::global_asm!(
     ".globl DllMain",
@@ -117,6 +119,29 @@ core::arch::global_asm!(
     "mov [rcx + r8], r9b",
     "jmp 2b",
     "3: ret",
+    // How long the text at `rcx` is, without its zero.
+    ".globl strlen",
+    "strlen:",
+    "xor eax, eax",
+    "2: cmp byte ptr [rcx + rax], 0",
+    "je 3f",
+    "inc rax",
+    "jmp 2b",
+    "3: ret",
+    // 0 if the `r8` bytes at `rcx` and `rdx` are the same. If not, it's below or above 0, as the first of them that differs.
+    ".globl memcmp",
+    "memcmp:",
+    "xor r9d, r9d",
+    "2: cmp r9, r8",
+    "je 3f",
+    "movzx eax, byte ptr [rcx + r9]",
+    "movzx r10d, byte ptr [rdx + r9]",
+    "inc r9",
+    "sub eax, r10d",
+    "jz 2b",
+    "ret",
+    "3: xor eax, eax",
+    "ret",
 );
 
 /// Win32 Standard Handle IDs
@@ -472,6 +497,11 @@ in_ntdll! {
     RtlVirtualUnwind => carrick_step_up;
 }
 
+/// What a program has been told when it was started.
+unsafe fn process() -> *const RtlUserProcessParameters {
+    let its = (*thread()).process_environment_block.as_u64() as *const Peb;
+    (*its).process_parameters.as_u64() as *const RtlUserProcessParameters
+}
 /// The block of this thread.
 unsafe fn thread() -> *mut Teb {
     let its: *mut Teb;

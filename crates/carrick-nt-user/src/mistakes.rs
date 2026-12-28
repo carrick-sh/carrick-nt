@@ -74,4 +74,14 @@ carrick_wire::mistakes! {
     EveryErrorBitGoes => ["carrick-nt-user one_bit_of_the_error_mode_stays" says "this bit stays"];
     /// A program takes out a control handler that it never added, and hears that it's done.
     AnyHandlerCanBeTakenOut => ["carrick-nt-user a_control_handler_is_taken_out_once_for_each_time_that_it_was_added" says "it isn't there"];
+    /// A library is asked for without `.dll`, and nobody finds it.
+    EveryNameIsWhole => ["carrick-nt-user a_library_has_two_names" says "it's called some, too"];
+    /// A program looks up what is only for our own libraries.
+    OurOwnFunctionsAreFound => ["carrick-nt-user a_function_has_its_exact_name" says "it's only for ourselves"];
+    /// A function lives in another library, and the program jumps to the name of that.
+    ATextIsAFunction => ["carrick-nt-user a_function_has_its_exact_name" says "a text is no function"];
+    /// A name belongs to a function behind the last one.
+    ATableHasNoEnd => ["carrick-nt-user a_function_has_its_exact_name" says "there is no such number"];
+    /// A text has as many letters as there is room for, and its zero is written behind that.
+    TheZeroNeedsNoRoom => ["carrick-nt-user a_text_needs_room_for_its_zero" says "with its zero"];
 }

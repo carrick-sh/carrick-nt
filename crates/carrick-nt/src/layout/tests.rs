@@ -39,6 +39,7 @@ fn every_part_of_a_file_lies_where_its_section_does() {
         (kept("hello_console.exe"), None),
         (NTDLL.to_vec(), Some(NTDLL_AT)),
         (KERNEL32.to_vec(), Some(KERNEL32_AT)),
+        (BCRYPTPRIMITIVES.to_vec(), Some(BCRYPTPRIMITIVES_AT)),
     ] {
         let sections = sections(&file, at);
         assert!(!sections.is_empty());
@@ -59,6 +60,7 @@ fn only_code_may_run() {
     let mut code = sections(&kept("hello_console.exe"), None);
     code.extend(sections(NTDLL, Some(NTDLL_AT)));
     code.extend(sections(KERNEL32, Some(KERNEL32_AT)));
+    code.extend(sections(BCRYPTPRIMITIVES, Some(BCRYPTPRIMITIVES_AT)));
     let mut runs = 0;
     for part in image.parts() {
         let at = part.pages.start.get();
@@ -73,7 +75,7 @@ fn only_code_may_run() {
         }
         runs += usize::from(may_run)
     }
-    assert_eq!(runs, 3, "one for each file");
+    assert_eq!(runs, 4, "one for each file");
 }
 /// "The stack pointer is a multiple of 16 before each call", so it's 8 less after one, and 32 bytes above the return address are
 /// the function's own.
@@ -176,6 +178,14 @@ fn what_cant_be_said_is_refused() {
     assert!(payload(&line("x".repeat(LONGEST_COMMAND_LINE))).is_ok());
     for bad in ["x".repeat(LONGEST_COMMAND_LINE + 1), "a\0b".into()] {
         assert_eq!(payload(&line(bad)), Err(BadProgram::CommandLine));
+    }
+    for bad in ["x".repeat(LONGEST_PATH + 1), "a\0b".into(), String::new()] {
+        let bad = Program {
+            path: bad,
+            ..hello()
+        };
+        let why = payload(&bad).map(|all| all.len());
+        assert_eq!(why, Err(BadProgram::Path), "a path that can't be");
     }
     for (name, value) in [("", "x"), ("a=b", "x"), ("a\0", "x"), ("a", "\0")] {
         let bad = Program {

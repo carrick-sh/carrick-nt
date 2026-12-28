@@ -9,7 +9,7 @@ use carrick_arch::Arch;
 use carrick_kernel::Cx;
 use carrick_mem::Sys;
 use carrick_nt_abi::{HandleKind, NtHandle, NtStatus};
-use carrick_wire::wrong;
+use carrick_wire::{Cursor, Racy, must, wrong};
 
 /// On which CPUs its threads may run, a bit for each, and the process's number.
 ///
@@ -27,6 +27,20 @@ where
         me.process.number
     };
     cx.regs().gives([cpus, its.id().into()])
+}
+/// 16 random bytes that nobody else gets. They go out in registers, so a place that isn't there is the program's own matter.
+pub(crate) fn gives_random<S: Sys>(cx: &mut Cx<'_, S>)
+where
+    <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
+{
+    let mut bytes = [0; 16];
+    if !wrong!(RandomIsTheSame) {
+        cx.kernel().random(&mut cx.at, &mut bytes)
+    }
+    let both = Cursor::new(&bytes).take();
+    cx.regs().gives(must(both, "as long as both numbers"));
+    // The program's keys may be among them. These writes are volatile, or the compiler would leave them out.
+    Racy::of(&mut bytes).copy_from(&[0; 16])
 }
 /// `GetFileType`: what a handle is for.
 pub(crate) fn tell_handle<S: Sys>(

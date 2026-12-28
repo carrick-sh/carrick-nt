@@ -52,6 +52,15 @@ A program sees something else here than on real Windows, and it's meant to be so
 - **Nothing sleeps that a timer could wake up.** `SetWaitableTimer` then says yes, and its last error is `ERROR_NOT_SUPPORTED`, as Microsoft's page describes it for such a computer.
 - **Each look at a clock is a call of the kernel.** On Windows a program reads the time from a page. That costs time and changes no answer. Go reads that page by itself and doesn't run here yet.
 
+## Libraries
+- **All of our libraries are there from the program's first step, and stay to its end.** `LoadLibraryW` only looks for one, and `FreeLibrary` says yes and changes nothing. They are small, and this way nobody loads anything while the program runs.
+- **There are only three: `ntdll.dll`, `kernel32.dll` and `bcryptprimitives.dll`.** Windows has many more. For any other name a program hears that there is no such library.
+- **`GetProcAddress` finds a function only by its name.** A number is refused as on Windows where none has it (`library_names.json`). Our functions have other numbers than Windows' own, so none is right.
+- **`RtlUnwindEx` and three others have an address in `kernel32` only.** On Windows `ntdll` has them too, at the same address. Ours has them under names of its own, and `kernel32` jumps there.
+- **What begins with `carrick_` isn't found.** Our libraries use those functions between themselves.
+- **`LoadLibraryExW` takes only the flags that say where to look.** All of our libraries lie in one place, so none of them changes the answer. Every other flag on Microsoft's page says that nobody has written it.
+- **`GetModuleFileNameW` knows only the program's own path**, which whoever starts it chooses. For a library it says that nobody has written it.
+
 ## Small things that a program asks
 - **`null` has no console.** `GetConsoleMode` says yes for it on Windows, and gives a mode (`small_answers.json`). That may be the console of whoever started the program. Here it's no handle.
 - **Nothing is a console here.** An output that somebody reads is a pipe for a program, and one that nobody reads is a device.
@@ -84,6 +93,9 @@ We chose these, and real Windows may do something else.
 - Without memory for the kernel's own list, `VirtualAlloc` may have committed some of the pages when it says no.
 - If an instruction fails because another thread has just changed a page, and the page allows it by the time that the kernel looks, the program goes on and hears nothing.
 - If nobody can read the address of the time that a program gives to `SetWaitableTimer`, the program has an exception there.
+- A library by its whole path isn't found. Windows says that it isn't the one that is there by its name (`library_names.json`). Nobody has asked yet what it is.
+- `GetProcAddress` and `GetModuleFileNameW` say that there is no such library for an address where none begins.
+- `LoadLibraryExW` refuses anything but null for its second argument, which Microsoft's page calls reserved.
 - `CreateEventW` leaves the last error as it was if it works.
 - The lowest two bits of a handle say nothing in every call that takes one. Windows was asked about a wait for an event and about closing one (`small_answers.json`).
 - If many threads wait at a port that is closed, they hear of it in portions. A thread that asks in that moment and doesn't want to wait hears that the time is over, and not that the port is gone. It hears that the next time.

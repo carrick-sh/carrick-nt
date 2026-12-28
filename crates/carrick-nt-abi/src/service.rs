@@ -99,6 +99,8 @@ pub enum NtServiceId {
     ProtectsMemory = 36,
     /// Our own: what is there (`VirtualQuery`). An address, and where the [`MemoryInformation`](crate::MemoryInformation) goes.
     TellsMemory = 37,
+    /// Our own: 16 random bytes that nobody else gets.
+    GivesRandom = 38,
 }
 
 impl NtServiceId {
@@ -143,6 +145,7 @@ impl NtServiceId {
             35 => Some(Self::FreesMemory),
             36 => Some(Self::ProtectsMemory),
             37 => Some(Self::TellsMemory),
+            38 => Some(Self::GivesRandom),
             _ => None,
         }
     }
@@ -194,6 +197,7 @@ impl fmt::Debug for NtServiceId {
             Self::FreesMemory => write!(f, "FreesMemory (35)"),
             Self::ProtectsMemory => write!(f, "ProtectsMemory (36)"),
             Self::TellsMemory => write!(f, "TellsMemory (37)"),
+            Self::GivesRandom => write!(f, "GivesRandom (38)"),
         }
     }
 }
@@ -238,6 +242,7 @@ impl fmt::Display for NtServiceId {
             Self::FreesMemory => write!(f, "FreesMemory"),
             Self::ProtectsMemory => write!(f, "ProtectsMemory"),
             Self::TellsMemory => write!(f, "TellsMemory"),
+            Self::GivesRandom => write!(f, "GivesRandom"),
         }
     }
 }

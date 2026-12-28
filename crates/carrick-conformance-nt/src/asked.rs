@@ -2,7 +2,8 @@
 //!
 //! Nobody keeps a list by hand. What a library offers is in its file, and what a program asks about is in its own: it imports the
 //! function. The question counts once Windows has answered it, so the program has to have a recording.
-use crate::programs::{root, Kept, Kind, ALL};
+use crate::programs::{root, Kept, Kind, ALL, LIBRARY_NAMES};
+use carrick_nt_abi::exports::OURS;
 use carrick_pe_loader::{parse_all_imports, parse_export_directory, ImportSymbol, PeHeaders};
 use carrick_wire::wrong;
 use std::collections::BTreeSet;
@@ -15,8 +16,9 @@ pub struct Function {
     pub name: String,
 }
 
-/// What begins like this is for our kernel and between our libraries. Windows has nothing with that name, so nobody can ask it.
-const OURS: &str = "carrick_";
+/// What a program finds by its name and calls then. That isn't in its list of imports.
+const FOUND_BY_NAME: [(Kept, &str, &str); 1] =
+    [(LIBRARY_NAMES, "bcryptprimitives.dll", "ProcessPrng")];
 
 /// All that one of our libraries offers to a program.
 pub fn offered(library: &Kept) -> Result<BTreeSet<Function>, String> {
@@ -53,7 +55,21 @@ pub fn asks_about(program: &Kept) -> Result<BTreeSet<Function>, String> {
             ImportSymbol::Ordinal(number) => format!("#{number}"),
         },
     });
-    Ok(its.collect())
+    let mut its: BTreeSet<_> = its.collect();
+    for (by, library, name) in FOUND_BY_NAME {
+        if by.file != program.file {
+            continue;
+        }
+        let text = [name.as_bytes(), &[0]].concat();
+        if !file.windows(text.len()).any(|its| its == text) {
+            return Err(no(format!("it doesn't know the name {name}")));
+        }
+        its.insert(Function {
+            library: library.into(),
+            name: name.into(),
+        });
+    }
+    Ok(its)
 }
 
 /// Has Windows run it?

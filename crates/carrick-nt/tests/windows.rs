@@ -6,8 +6,8 @@ use carrick_conformance_nt::{
     comparator::{ExecutionObservation, ReceiptComparator},
     programs::{
         COMPLETION_PORT, ECHO_CMDLINE_ENV, EXCEPTIONS, FAULTS, HANDLER_EDGES, HANDLER_RULES,
-        HELLO_CONSOLE, Kept, MEMORY_PAGES, RETURNS, SMALL_ANSWERS, START_STATE, THREAD_RULES,
-        THREAD_STOPS, TIMER_RULES, UNWINDING, WIDE_EXIT, WRITE_EDGES, root,
+        HELLO_CONSOLE, Kept, LIBRARY_NAMES, MEMORY_PAGES, RETURNS, SMALL_ANSWERS, START_STATE,
+        THREAD_RULES, THREAD_STOPS, TIMER_RULES, UNWINDING, WIDE_EXIT, WRITE_EDGES, root,
     },
     receipt::OracleReceipt,
 };
@@ -19,7 +19,7 @@ fn recorded(name: &str) -> OracleReceipt {
     OracleReceipt::from_file(file.with_extension("json")).expect("what Windows did")
 }
 /// Lines that `docs/windows.md` names: what our kernel says, and what Windows recorded.
-const DIFFERENT_ON_PURPOSE: [[&str; 2]; 5] = [
+const DIFFERENT_ON_PURPOSE: [[&str; 2]; 14] = [
     // Windows' own libraries have left something there, before the thread's first step.
     [
         "  it begins with the last error 0x0\r\n",
@@ -44,6 +44,44 @@ const DIFFERENT_ON_PURPOSE: [[&str; 2]; 5] = [
     [
         "  its lowest page: state 0x1000 protect 0x4\r\n",
         "  its lowest page: state 0x2000 protect 0x0\r\n",
+    ],
+    // `kernel32` jumps to a function of `ntdll` that has another name.
+    [
+        "a function that lives in ntdll: two addresses\r\n",
+        "a function that lives in ntdll: the same address\r\n",
+    ],
+    // These libraries and functions aren't written yet.
+    [
+        "winmm.dll: is there: false, error 0x7e\r\n",
+        "winmm.dll: is there: true, error 0xd4\r\n",
+    ],
+    [
+        "powrprof.dll: is there: false, error 0x7e\r\n",
+        "powrprof.dll: is there: true, error 0x0\r\n",
+    ],
+    [
+        "ws2_32.dll: is there: false, error 0x7e\r\n",
+        "ws2_32.dll: is there: true, error 0xd4\r\n",
+    ],
+    [
+        "advapi32.dll: is there: false, error 0x7e\r\n",
+        "advapi32.dll: is there: true, error 0xd4\r\n",
+    ],
+    [
+        "NtCreateWaitCompletionPacket: found: false\r\nNtAssociateWaitCompletionPacket: found: false\r\n",
+        "NtCreateWaitCompletionPacket: found: true\r\nNtAssociateWaitCompletionPacket: found: true\r\n",
+    ],
+    [
+        "NtCancelWaitCompletionPacket: found: false\r\n",
+        "NtCancelWaitCompletionPacket: found: true\r\n",
+    ],
+    [
+        "RtlGetCurrentPeb: found: false\r\n",
+        "RtlGetCurrentPeb: found: true\r\n",
+    ],
+    [
+        "RtlGetVersion: found: false\r\n",
+        "RtlGetVersion: found: true\r\n",
     ],
 ];
 /// Only this very line changes. If ours says something else one day, the comparison fails.
@@ -126,6 +164,7 @@ fn as_recorded_with(what: &'static Kept, name: &'static str, how: How) {
         let receipt = recorded(name);
         let machine = machine(1);
         let program = Program {
+            path: format!(r"C:\app\{}", what.file),
             command_line: receipt.execution.command.join(" "),
             ..Program::new(what.read())
         };
@@ -274,4 +313,9 @@ fn the_upper_halves_stay_as_on_windows() {
 #[test]
 fn memory_has_the_rules_of_windows() {
     as_recorded(&MEMORY_PAGES, How::Exited)
+}
+/// How a program finds libraries and functions, what each mistake is called, and random bytes.
+#[test]
+fn libraries_have_the_names_of_windows() {
+    as_recorded(&LIBRARY_NAMES, How::Exited)
 }

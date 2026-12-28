@@ -177,7 +177,7 @@ pub struct OurParameters {
     pub standard_error: NtHandle,
     /// The variables, as `GetEnvironmentStringsW` gives them.
     pub environment: GuestVa,
-    /// The program and our two libraries, until our `ntdll` loads libraries itself.
+    /// The program and our libraries, until our `ntdll` loads libraries itself.
     pub images: [LoadedImage; OurParameters::IMAGES],
     /// How long a thread's stack is if its maker doesn't say. The program's file says so (`SizeOfStackReserve`).
     ///
@@ -186,9 +186,10 @@ pub struct OurParameters {
 }
 impl OurParameters {
     /// Bare: a count.
-    pub const IMAGES: usize = 3;
+    pub const IMAGES: usize = 4;
 }
-/// Ours: where a program or a library lies, and its list of functions. A length of 0 says that there is none.
+/// Ours: where a program or a library lies, its list of functions with unwind data, and what it offers to others. A length of 0 says that there is
+/// none.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct LoadedImage {
@@ -198,6 +199,9 @@ pub struct LoadedImage {
     pub functions: Rva,
     /// Bare: a count of bytes.
     pub functions_len: u32,
+    pub exports: Rva,
+    /// Bare: a count of bytes.
+    pub exports_len: u32,
     pub _gap: u32,
 }
 impl Default for LoadedImage {
@@ -208,6 +212,8 @@ impl Default for LoadedImage {
             len: 0,
             functions: Rva(0),
             functions_len: 0,
+            exports: Rva(0),
+            exports_len: 0,
             _gap: 0,
         }
     }

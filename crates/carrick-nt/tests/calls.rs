@@ -8,7 +8,7 @@ use carrick_arch::PAGE;
 use carrick_conformance_nt::{programs::root, receipt::OracleReceipt};
 use carrick_linux_abi::LINUX;
 use carrick_nt::NT;
-use carrick_nt_abi::NtStatus;
+use carrick_nt_abi::{NtServiceId, NtStatus};
 use carrick_wire::{Count, bytes_of};
 use common::*;
 use ours::*;
@@ -101,6 +101,27 @@ fn a_long_write_goes_out_whole() {
         assert_eq!(found.stdout.len() as u64, len, "some of it never came");
         assert_eq!(found.answers, [SUCCESS]);
         assert_eq!(found.block(BLOCKS), [SUCCESS, len]);
+        nothing_is_left(machine);
+    })
+}
+
+/// A program's keys come from these, so nobody may get the same ones again: not in the next call, and not in another process.
+#[test]
+fn random_bytes_never_come_twice() {
+    alone(|| {
+        let machine = machine(1);
+        let mut came = Vec::new();
+        for _ in 0..2 {
+            let all = [(); 20].map(|()| asks(NtServiceId::GivesRandom, []));
+            let found = found(&all, run(&machine, calls(&all)));
+            assert_eq!(found.answers, [SUCCESS; 20]);
+            came.extend(found.more);
+        }
+        for (nth, one) in came.iter().enumerate() {
+            assert!(!came[..nth].contains(one), "16 bytes came twice");
+        }
+        let half = came.iter().any(|one| one.contains(&0));
+        assert!(!half, "half of them are missing");
         nothing_is_left(machine);
     })
 }
