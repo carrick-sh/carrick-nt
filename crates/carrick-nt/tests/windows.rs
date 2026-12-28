@@ -130,9 +130,8 @@ fn a_program_starts_as_on_windows() {
 fn an_exit_code_is_as_wide_as_on_windows() {
     as_recorded(&WIDE_EXIT, How::Exited)
 }
-/// On real Windows Server 2025, returning 7 from the entry point ended with 0 after up to two and a
-/// half minutes (why is unproven; see `carrick_exit_thread` and the README). With one thread we
-/// end immediately with 0 so this matches the recorded exit code without waiting minutes.
+/// Returning 7 from the entry point gives 0 on real Windows Server 2025, after up to two and a half minutes. Here it's at once. The README has
+/// more about that.
 #[test]
 fn an_entry_point_returns_as_on_windows() {
     as_recorded(&RETURNS, How::Exited)

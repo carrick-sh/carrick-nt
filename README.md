@@ -6,8 +6,8 @@ It runs unmodified Windows binaries on Carrick's shared guest kernel.
 **Status: a trial.** Its plan is `docs/design/NT-TRIAL.md` in carrick. Our
 kept programs run on Carrick's kernel, except those that the list below names, on x86-64 with KVM, beside Linux programs in the same machine: their output
 and exit codes match what real Windows Server 2025 recorded for the exact same
-binaries (`tests/oracle/receipts/`). The kernel knows calls to write
-and to end. After a failed instruction it tells our `ntdll` what has happened, and
+binaries (`tests/oracle/receipts/`). The kernel knows calls to write,
+to end, and for threads and events. After a failed instruction it tells our `ntdll` what has happened, and
 it lets a program go on with other registers. Our `ntdll` asks the program's own
 handlers, and a frame can take an exception. A program from elsewhere won't run.
 
@@ -24,15 +24,16 @@ handlers, and a frame can take an exception. A program from elsewhere won't run.
 - **`handler_edges.exe`** ends as on Windows with some of its words and not with the
   others. [docs/windows.md](docs/windows.md) has them.
 - **`exceptions_stack.exe`, `image_rules.exe`, `memory_rules.exe`,
-  `waits_many.exe`, `thread_control.exe`, `file_rules.exe`, `thread_rules.exe`,
+  `waits_many.exe`, `thread_control.exe`, `file_rules.exe`,
   `timer_rules.exe`, `library_names.exe`, `small_answers.exe`,
-  `completion_port.exe` and `completion_port_threads.exe`** each ask real Windows about one subject, and it has answered. No test runs them on Carrick yet, and our `kernel32` doesn't have all of the
-  functions that most of them call.
-- **`returns.exe`** differs in timing. If a program's entry point returns, its
-  first thread ends, and the process goes on until its last one has. On real
-  Windows Server 2025, the process ended with `0` then, whatever was returned,
-  and only after up to two and a half minutes. Here it ends with `0` at once.
-  Why Windows waits is unproven. It may have threads of its own there that end last.
+  `completion_port.exe` and `completion_port_threads.exe`** each ask real Windows
+  about one subject, and it has answered. No test runs them on Carrick yet, and our
+  `kernel32` doesn't have all of the functions that most of them call.
+- **`returns.exe` and `thread_rules.exe alone`** differ in timing. If a program's
+  last thread ends, also by returning from the entry point, the process ends with
+  `0` on real Windows Server 2025, whatever the thread's own code is, and only
+  after up to two and a half minutes. Here it ends with `0` at once. Why Windows
+  waits is unproven. It may have threads of its own there that end last.
 
 | Crate | What it is |
 |---|---|
@@ -42,7 +43,7 @@ handlers, and a frame can take an exception. A program from elsewhere won't run.
 | `carrick-kernel-both` | The kernel file that knows Linux and Windows programs |
 | `carrick-pe-loader`, `carrick-nt-abi` | Program files, and Windows' numbers and records |
 | `carrick-ntdll`, `carrick-kernel32` | Our own two libraries |
-| `carrick-nt-user` | What those two know that needs no kernel, tested on Linux. So far: who is asked about an exception, and what a failed instruction was |
+| `carrick-nt-user` | What those two know that needs no kernel, tested on Linux. So far: who is asked about an exception, what a failed instruction was, and which slots for thread-local data a program has |
 | `carrick-conformance-nt` | The programs, what real Windows did with them, and how to compare |
 
 Before a push: `cargo test --workspace --locked --no-fail-fast`, `scripts/lint.sh`, and
