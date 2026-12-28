@@ -6,9 +6,9 @@
 //! one above it, those of the dispatcher too.
 use carrick_conformance_nt::{programs::root, receipt::OracleReceipt};
 use carrick_nt_user::{
-    dispatch, land, Another, Asked, CodeVa, Exception, Functions, Image, Landing, Left, List,
+    dispatch, land, Another, Asked, CodeVa, Exception, Functions, Image, Landing, Left, List, Lost,
     Module, Program, Register, Registers, Rva, Says, StackRange, StackVa, Turn, Vector,
-    VectorRegister, Verdict,
+    VectorRegister, Verdict, WHOLE_STACK,
 };
 use carrick_wire::bytes_of;
 use std::{
@@ -303,14 +303,15 @@ impl Scene {
         self.now = before;
         answer
     }
-    /// A handler out of the list, or the filter, does it if that is the plan.
-    fn raises(&mut self, plan: Plan) {
-        if self.plan == plan {
+    /// A handler out of the list, or the filter, does it if that is the plan. It says how that has ended.
+    fn raises(&mut self, plan: Plan) -> Option<Verdict> {
+        (self.plan == plan).then(|| {
             self.plan = Plan::Listens;
             let before = self.calls(Hears);
-            assert_eq!(self.fails(SECOND, RAISED), Verdict::GoesOn);
-            self.now = before
-        }
+            let ended = self.fails(SECOND, RAISED);
+            self.now = before;
+            ended
+        })
     }
 }
 const RAISED: u32 = 0x80;
@@ -343,7 +344,9 @@ impl Program for Scene {
     }
     fn ask(&mut self, CodeVa(number): CodeVa) -> i32 {
         self.noted.push(number as u32);
-        self.raises(Plan::RaisesInTheList);
+        if let Some(ended) = self.raises(Plan::RaisesInTheList) {
+            assert_eq!(ended, Verdict::GoesOn)
+        }
         ASKS_ON
     }
     fn ask_frame(&mut self, its: &Asked<'_, '_>) -> Says<'_> {
@@ -391,7 +394,13 @@ impl Program for Scene {
     }
     fn ask_filter(&mut self) -> Option<i32> {
         self.noted.push(FILTER);
-        self.raises(Plan::RaisesInTheFilter);
+        let before = self.calls(Searches);
+        self.searching.insert(self.now.sp(), WHOLE_STACK);
+        if let Some(ended) = self.raises(Plan::RaisesInTheFilter) {
+            // The program is over, and nobody comes back from here.
+            resume_unwind(Box::new(ended))
+        }
+        self.now = before;
         Some(GOES_ON)
     }
     fn instead(&mut self, what: Another) {
@@ -499,16 +508,23 @@ fn everybody_is_asked_in_the_order_of_windows() {
     }
 }
 
-/// A handler out of the list raises another exception, or the filter does. That one is new for everybody: the dispatcher asks these two
-/// from a frame that has nothing to say, so no frame hears that it's nested. Windows hasn't been asked.
+/// A handler out of the list raises another exception, or the filter does. The first one is new for everybody (`handler_edges-list-raises.json`).
+/// While the filter is asked, all frames have been. So the other one is nested for them, and nobody asks the filter again.
 #[test]
 fn an_exception_inside_a_listed_handler_is_a_new_one() {
     const NEW: u32 = 0x100 | RAISED;
+    const NESTED: u32 = NEW | 0x10;
     let all = [1, 3, NEW, 3, NEW, FILTER];
     let second = [&all[..], &[5]].concat();
-    for (plan, before, after) in [
-        (Plan::RaisesInTheList, 1, &all[1..]),
-        (Plan::RaisesInTheFilter, all.len(), &[][..]),
+    let of_the_list = [&all[..1], &second, &all[1..], &[5]].concat();
+    let of_the_filter = [&all[..], &[1, 3, NESTED, 3, NESTED, 5]].concat();
+    for (plan, verdict, expected) in [
+        (Plan::RaisesInTheList, Verdict::GoesOn, of_the_list),
+        (
+            Plan::RaisesInTheFilter,
+            Verdict::Lost(Lost::Nested),
+            of_the_filter,
+        ),
     ] {
         let mut scene = Scene::new(plan);
         scene.outer_says = Some(FRAME_ASKS_ON);
@@ -516,8 +532,9 @@ fn an_exception_inside_a_listed_handler_is_a_new_one() {
         first.insert(Turn::of(1), CodeVa(1));
         later.insert(Turn::of(1), CodeVa(5));
         scene.calls(Inner);
-        assert_eq!(scene.fails(FIRST, RAISED), Verdict::GoesOn);
-        let expected = [&all[..before], &second, after, &[5]].concat();
+        let ended = catch_unwind(AssertUnwindSafe(|| scene.fails(FIRST, RAISED)));
+        let ended = ended.unwrap_or_else(|ended| *ended.downcast().expect("no other panic"));
         assert_eq!(scene.noted, expected, "{plan:?}: others were asked");
+        assert_eq!(ended, verdict, "{plan:?}");
     }
 }

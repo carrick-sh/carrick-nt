@@ -221,6 +221,9 @@ impl Program for Notes {
         assert_eq!(its.registers.pc, CodeVa(inside(number)));
         assert_eq!(its.registers.sp(), its.established);
         self.asked.push(Leaves(number, its.flags()));
+        if let Some(says) = self.once.remove(&number) {
+            return Says::Answer(says);
+        }
         Says::Answer(*self.frame_says.get(&number).unwrap_or(&FRAME_ASKS_ON))
     }
     fn ask_filter(&mut self) -> Option<i32> {
@@ -647,6 +650,29 @@ fn every_frame_hears_of_the_end() {
     assert_eq!(notes.asked, expected[..2]);
     assert_eq!(found, Err(Lost::Answer(4)));
 }
+/// `handler_edges-left-3.json`.
+#[test]
+fn a_frame_that_is_left_is_asked_again() {
+    let functions = [1, 4, 6, 2];
+    let memory = memory();
+    let to = Landing {
+        frame: frames(&functions)[2],
+        at: CodeVa(BASE + 0x1234),
+        value: 0,
+    };
+    let (mut notes, mut registers) = Notes::with_frames(&functions);
+    notes.once.insert(4, 3);
+    let range = notes.range();
+    let found = land(&mut registers, to, &[module(&memory)], range, &mut notes);
+    let expected = [Leaves(4, 0x2), Leaves(4, 0x42), Leaves(6, 0x22)];
+    assert_eq!(notes.asked, expected, "after the answer 3");
+    assert_eq!(found, Ok(()));
+    // It never says anything else.
+    let (mut notes, mut registers) = Notes::with_frames(&functions);
+    notes.frame_says.insert(4, 3);
+    let found = land(&mut registers, to, &[module(&memory)], range, &mut notes);
+    assert_eq!(found, Err(Lost::TooLong));
+}
 #[test]
 fn a_landing_that_isnt_there_is_refused() {
     let functions = [1, 4, 6, 2];
@@ -669,9 +695,11 @@ fn a_landing_that_isnt_there_is_refused() {
         let found = land(&mut registers, to, &[module(&memory)], range, &mut notes);
         assert_eq!(notes.asked, heard, "frames were left for nothing");
         assert_eq!(found, Err(Lost::Frame(frame)));
+        let another = found.err().and_then(Lost::another);
+        assert_eq!(another, Some(Another::NoSuchFrame), "no other exception");
     }
     // A handler can't say here that the program goes on.
-    for answer in [0, 2, 3, 4, -1] {
+    for answer in [0, 2, 4, -1] {
         let (mut notes, mut registers) = Notes::with_frames(&functions);
         notes.frame_says.insert(4, answer);
         let to = Landing {
@@ -682,6 +710,8 @@ fn a_landing_that_isnt_there_is_refused() {
         let range = notes.range();
         let found = land(&mut registers, to, &[module(&memory)], range, &mut notes);
         assert_eq!(found, Err(Lost::Answer(answer)));
+        let another = found.err().and_then(Lost::another);
+        assert_eq!(another, Some(Another::BadAnswer), "no other exception");
         assert_eq!(notes.asked, [Leaves(4, 2)]);
     }
 }

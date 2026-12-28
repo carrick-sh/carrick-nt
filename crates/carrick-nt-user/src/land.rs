@@ -4,7 +4,7 @@
 use crate::{
     CodeVa, Function, Handles, Lost, Module, Program, Register, Registers, Says, StackRange,
     StackVa, Steps,
-    dispatch::{FRAME_ASKS_THE_NEXT, Up},
+    dispatch::{FRAME_ASKS_THE_NEXT, FRAME_SAYS_COLLIDED, Up},
 };
 use carrick_wire::wrong;
 
@@ -129,6 +129,11 @@ fn leaves(
             match program.ask_left(&its) {
                 // An earlier search went through here, and nobody waits for its end any more.
                 Says::Answer(FRAME_ASKS_THE_NEXT) | Says::WasAsking(_) => {}
+                // It's asked once more (`handler_edges-left-3.json`). Each time is a step, so this ends.
+                Says::Answer(FRAME_SAYS_COLLIDED) if !wrong!(NobodyMayMeetInTheSecondPass) => {
+                    collided = true;
+                    continue;
+                }
                 Says::Answer(answer) => return Err(Lost::Answer(answer)),
                 Says::WasUnwinding(there) => {
                     up.jump(there, registers, stack)?;

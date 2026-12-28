@@ -96,6 +96,8 @@ pub enum Another {
     MayNotGoOn,
     /// The handler of a frame has said something that no page describes: `EXCEPTION_INVALID_DISPOSITION`.
     BadAnswer,
+    /// Somebody wants to land in a frame that isn't there: `STATUS_BAD_STACK`.
+    NoSuchFrame,
 }
 
 /// The program that has the exception. Whoever calls [`dispatch`] knows how to call a function of it, and has the record and the registers
@@ -103,7 +105,8 @@ pub enum Another {
 ///
 /// A handler that raises an exception itself has the dispatcher's own frames above it, and a new search goes through them. Those from which
 /// [`ask_frame`](Program::ask_frame) and [`ask_left`](Program::ask_left) call a handler have to say so, with [`Says::WasAsking`] and
-/// [`Says::WasUnwinding`]. For a handler out of a list and for the filter there is nothing to say, so those frames need no handler.
+/// [`Says::WasUnwinding`]. The one from which [`ask_filter`](Program::ask_filter) calls the filter says that it was asking the
+/// [`WHOLE_STACK`]. For a handler out of a list there is nothing to say, so that frame needs no handler.
 ///
 /// Bare: what a handler answers is a number until [`dispatch`] has read it.
 pub trait Program {
@@ -122,9 +125,14 @@ pub trait Program {
     fn ask_left(&mut self, its: &Left<'_, '_>) -> Says<'_>;
     /// Calls the filter for what nobody handles. `None` if the program has set none.
     fn ask_filter(&mut self) -> Option<i32>;
-    /// From now on the handlers hear of this exception instead. It happened at the same place, and nobody can go on after it.
+    /// From now on the handlers hear of this exception instead, and nobody can go on after it. It's a new one: its place isn't the program's,
+    /// and its record doesn't lead to the first (`handler_edges-instead.json`).
     fn instead(&mut self, what: Another);
 }
+
+/// While the filter is asked, every frame has been. So an exception that comes then is nested for each of them, and nobody asks the filter
+/// again (`handler_edges-filter-raises.json`).
+pub const WHOLE_STACK: StackVa = StackVa(u64::MAX);
 
 /// `EXCEPTION_CONTINUE_EXECUTION`, which handlers out of a list and the filter say.
 const GOES_ON: i32 = -1;
@@ -138,7 +146,7 @@ pub(crate) const FRAME_ASKS_THE_NEXT: i32 = 1;
 /// - After the first one, all frames further up hear that the exception is nested, and the filter isn't asked.
 /// - After the second one, the same frame is asked once more. If it then asks the next one, the frame above it is left out.
 const FRAME_SAYS_NESTED: i32 = 2;
-const FRAME_SAYS_COLLIDED: i32 = 3;
+pub(crate) const FRAME_SAYS_COLLIDED: i32 = 3;
 
 /// What came out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -178,6 +186,17 @@ impl fmt::Display for Lost {
             Lost::Nested => f.write_str("the exception is nested in another one that isn't there"),
             Lost::TooMany => f.write_str("each exception leads to another one"),
             Lost::TooLong => f.write_str("the search for a handler takes too long"),
+        }
+    }
+}
+impl Lost {
+    /// If the second pass can't go on, everybody may hear of another exception (`handler_edges-left-0.json` and `-lands-nowhere.json`).
+    pub fn another(self) -> Option<Another> {
+        match self {
+            _ if wrong!(ALostWayIsNoException) => None,
+            Lost::Answer(_) => Some(Another::BadAnswer),
+            Lost::Frame(_) => Some(Another::NoSuchFrame),
+            Lost::Unwind(_) | Lost::Nested | Lost::TooLong | Lost::TooMany => None,
         }
     }
 }
@@ -321,7 +340,7 @@ fn way_up(
                 Says::Answer(FRAME_GOES_ON) => return Ok(Found::GoesOn),
                 Says::Answer(FRAME_ASKS_THE_NEXT) => {}
                 Says::Answer(FRAME_SAYS_NESTED) if !wrong!(NobodyMaySayNested) => {
-                    was_asking = Some(StackVa(u64::MAX))
+                    was_asking = Some(WHOLE_STACK)
                 }
                 Says::Answer(FRAME_SAYS_COLLIDED) if !wrong!(NobodyMaySayCollided) => {
                     asked_again = true;

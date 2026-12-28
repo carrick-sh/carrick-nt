@@ -44,6 +44,10 @@ carrick_wire::mistakes! {
     TheLastFrameHearsNothing => ["carrick-nt-user every_frame_on_the_way_is_left" says "not every frame has heard"];
     /// The program goes on in the right place, and what the frames have kept for it on the stack stays there.
     ARegisterIsLostOnTheWay => ["carrick-conformance-nt both_passes_go_as_on_windows" says "it goes on with other registers"];
+    /// The same for 3 while a frame is left.
+    NobodyMayMeetInTheSecondPass => ["carrick-nt-user a_frame_that_is_left_is_asked_again" says "after the answer 3"];
+    /// The second pass can't go on, and the program ends with the first exception's code.
+    ALostWayIsNoException => ["carrick-nt-user a_landing_that_isnt_there_is_refused" says "no other exception"];
     /// Nobody takes an exception. The program ends, and no frame can clean up before.
     NobodyHearsOfTheEnd => ["carrick-nt-user every_frame_hears_of_the_end" says "not every frame has heard"];
     /// The frame that should be the last one isn't there, and all others are left.

@@ -200,9 +200,7 @@ fn a_handlers_answer_ends_a_program_as_on_windows() {
         as_recorded_with(&HANDLER_RULES, word, how)
     }
 }
-/// What a handler begins with, one that raises an exception itself, a stack pointer that points nowhere, and bits that no CPU knows.
-///
-/// The other words of `handler_edges.exe` aren't here yet: `docs/windows.md` says how they differ.
+/// What a handler begins with, handlers that raise an exception themselves, answers that can't be, and places where no program can go on.
 #[test]
 fn handlers_have_the_edges_of_windows() {
     for (word, how) in [
@@ -210,6 +208,13 @@ fn handlers_have_the_edges_of_windows() {
         ("handler_edges-list-raises", How::Exited),
         ("handler_edges-mxcsr", How::Exited),
         ("handler_edges-no-stack", How::Faulted),
+        ("handler_edges-filter-raises", How::Faulted),
+        ("handler_edges-instead", How::Faulted),
+        ("handler_edges-lands-nowhere", How::Faulted),
+        ("handler_edges-left-0", How::Faulted),
+        ("handler_edges-left-2", How::Faulted),
+        ("handler_edges-left-3", How::Exited),
+        ("handler_edges-left-4", How::Faulted),
         // Nobody takes the second exception, and each frame hears of the end.
         ("handler_edges-nowhere", How::Faulted),
     ] {
