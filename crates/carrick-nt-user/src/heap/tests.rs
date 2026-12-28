@@ -10,14 +10,21 @@ impl Region for Heads {
     fn head(&self, at: Place) -> &[AtomicU64; 2] {
         &self.0[usize::try_from(at.0.get()).expect("a number")]
     }
+    fn end(&self) -> Place {
+        Place::at(STEPS * STEP).expect("a place")
+    }
 }
 const STEPS: u64 = 1 << 12;
 fn heap() -> (Blocks<AtomicU64>, Heads) {
     let heads = (0..STEPS).map(|_| [AtomicU64::new(0), AtomicU64::new(0)]);
-    (Blocks::new(AtomicU64::new), Heads(heads.collect()))
+    (Blocks::new(), Heads(heads.collect()))
 }
 fn class(len: u64) -> Class {
     Class::of(len).expect("a short one")
+}
+
+fn short(len: u64) -> Short {
+    Short::of(len).expect("a short one")
 }
 
 /// Each length has the smallest class with room for it, and never more than a quarter of that is empty, but for the shortest ones.
@@ -51,7 +58,7 @@ fn blocks_lie_beside_each_other() {
     let (blocks, heads) = heap();
     let mut all = Vec::new();
     for len in [0, 1, 16, 17, 100, 5000, 40] {
-        let its = blocks.take(&heads, class(len), len, STEPS);
+        let its = blocks.take(&heads, short(len));
         let its = its.expect("a whole heap").expect("there is room");
         assert_eq!(
             blocks.head(&heads, its).and_then(|its| its.wanted()),
@@ -70,7 +77,7 @@ fn blocks_lie_beside_each_other() {
     for nth in [0, 2, 1] {
         assert_eq!(blocks.back(&heads, of(nth)), Ok(()))
     }
-    let again = |len| blocks.take(&heads, class(len), len, STEPS);
+    let again = |len| blocks.take(&heads, short(len));
     assert_eq!(again(16), Ok(Some(of(1))));
     assert_eq!(again(5000).map(|its| its != Some(of(5))), Ok(true));
     assert_eq!([again(0), again(9)], [Ok(Some(of(2))), Ok(Some(of(0)))]);
@@ -79,7 +86,7 @@ fn blocks_lie_beside_each_other() {
 fn what_the_program_doesnt_have_is_refused() {
     let (blocks, heads) = heap();
     let take = |len| {
-        let its = blocks.take(&heads, class(len), len, STEPS);
+        let its = blocks.take(&heads, short(len));
         its.expect("a whole heap").expect("there is room")
     };
     let [its, beside] = [take(100), take(100)];
@@ -109,19 +116,19 @@ fn what_the_program_doesnt_have_is_refused() {
 #[test]
 fn a_list_that_goes_nowhere() {
     let (blocks, heads) = heap();
-    let its = blocks.take(&heads, class(1), 1, STEPS);
+    let its = blocks.take(&heads, short(1));
     let its = its.expect("a whole heap").expect("there is room");
     assert_eq!(blocks.back(&heads, its), Ok(()));
     let [_, second] = heads.head(its);
     second.store(0x4141_4141, core::sync::atomic::Ordering::Relaxed);
-    let next = blocks.take(&heads, class(1), 1, STEPS);
+    let next = blocks.take(&heads, short(1));
     assert_eq!(next, Err(Broken), "somebody would get a block outside");
 }
 #[test]
 fn a_block_becomes_longer_where_it_is() {
     let words = [AtomicU64::new(0), AtomicU64::new(0)];
     let (blocks, heads) = heap();
-    let its = blocks.take(&heads, class(100), 100, STEPS);
+    let its = blocks.take(&heads, short(100));
     let its = its.expect("a whole heap").expect("there is room");
     let short = blocks.head(&heads, its).expect("a block");
     assert_eq!(
@@ -143,7 +150,7 @@ fn a_block_becomes_longer_where_it_is() {
     // It still has all of its room.
     assert_eq!(short.becomes(112, Moves::ItFitsBetter), Ok(true));
 
-    let long = Head::new(&words, 0x5000_0000);
+    let long = Head::new(&words, Lies::Alone(GuestVa::new(0x5000_0000)));
     long.is_a_long_one(Class::MOST + 1);
     assert_eq!(long.is_long(), Ok(true));
     assert_eq!(
@@ -162,4 +169,36 @@ fn a_block_becomes_longer_where_it_is() {
     );
     assert_eq!(long.ends_as_a_long_one(), Ok(()));
     assert_eq!(long.ends_as_a_long_one(), Err(Broken));
+}
+
+/// A program has written over the head of a block that nobody has. The next one in the list is another one now: a block that the program has, a
+/// place in the middle of that, or the same block once more. Nobody gets two for one.
+#[test]
+fn a_list_with_a_block_of_somebody() {
+    const LEN: u64 = 48;
+    for nth in 0..3 {
+        let (blocks, heads) = heap();
+        let take = || blocks.take(&heads, short(LEN));
+        let new = || take().expect("a whole heap").expect("there is room");
+        let [has, free] = [new(), new()];
+        assert_eq!(blocks.back(&heads, free), Ok(()));
+        let middle = Place::at(has.bytes() + 2 * STEP).expect("a place");
+        let next = [has, middle, free][nth];
+        let [_, second] = heads.head(free);
+        let class = u64::from(class(LEN).0) << 32;
+        second.is(class | u64::from(next.0.get()));
+        assert_eq!(take(), Ok(Some(free)));
+        assert_eq!(take(), Err(Broken), "somebody has it already ({nth})");
+    }
+}
+/// The place at 0 is no block, and the last one ends where the region does.
+#[test]
+fn the_region_is_used_up_to_its_end() {
+    let (blocks, heads) = heap();
+    let mut all = 0;
+    let mut last = 0;
+    while let Some(its) = blocks.take(&heads, short(1)).expect("a whole heap") {
+        (all, last) = (all + 1, its.bytes())
+    }
+    assert_eq!((all, last), ((STEPS - 1) / 2, (STEPS - 3) * STEP));
 }

@@ -103,9 +103,11 @@ carrick_wire::mistakes! {
     /// Microsoft's page says that a feature is there on every x86-64 CPU, and a program hears no.
     OnlyOldFeaturesCount => ["carrick-nt-user each_feature_has_its_bit" says "9 is always there"];
     /// The front of a list is the same block as before, and nobody sees that the list behind it is another one.
-    NobodyCountsTheChanges => ["carrick-nt-user heap::model::a_block_comes_back_while_another_looks" says "two have the same block"];
+    NobodyCountsTheChanges => ["carrick-nt-user heap::model::a_block_comes_back_while_another_looks" says "nobody has written over a head"];
     /// Two threads give back the same block, and both put it into the list.
     TwoGiveBackOneBlock => ["carrick-nt-user heap::model::two_give_back_one_block" says "one of them has to hear that it's wrong"];
+    /// Whoever takes a block from a list doesn't look whether somebody has it.
+    AListIsAlwaysRight => ["carrick-nt-user heap::tests::a_list_with_a_block_of_somebody" says "somebody has it already"];
     /// A block begins in the region, and ends behind it.
     ARegionHasNoEnd => ["carrick-nt-user heap::model::the_last_block_of_the_region" says "there is room for one"];
 }

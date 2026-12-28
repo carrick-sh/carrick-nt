@@ -29,7 +29,7 @@ pub use dispatch::{
 };
 pub use exact::be_exact;
 pub use folder::{FOLDER, goes_to};
-pub use heap::{Blocks, Broken, Class, Head, Moves, Place, Region, STEP, Word};
+pub use heap::{Blocks, Broken, Head, Lies, Moves, Place, Region, STEP, Shared64, Short, Word};
 pub use land::{Landing, Left, land, leave_all};
 pub use library::{Library, fits, in_folder};
 pub use own_data::{Ending, Ends, Reason, room, words_behind};

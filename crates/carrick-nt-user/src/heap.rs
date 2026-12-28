@@ -8,6 +8,7 @@
 //! says which class it is, and in a list which block is next. The program's own bytes are never read here.
 //!
 //! A long block isn't in any list. It has memory of its own, and the same head.
+use carrick_nt_abi::GuestVa;
 use carrick_wire::{low_half, wrong};
 use core::num::NonZeroU32;
 
@@ -43,16 +44,19 @@ macro_rules! word {
     clippy::disallowed_types,
     reason = "all threads of a program share it, and a lock would stay with a thread that is ended in the middle"
 )]
-type Shared64 = core::sync::atomic::AtomicU64;
+/// The word that a program's threads share.
+pub type Shared64 = core::sync::atomic::AtomicU64;
 word!(Shared64);
 
 /// Every block begins at a multiple of this, and has so many bytes of ours before it.
 pub const STEP: u64 = 16;
-/// Where a head lies in the region that all short blocks share, in steps of 16 bytes. There is none at 0, so that means "no block".
+/// Where a head lies in the region that all short blocks share, in steps of 16 bytes. There is none at 0, so that means "no block", and a list of
+/// zeros is an empty one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Place(NonZeroU32);
 impl Place {
-    const FIRST: Place = Place(NonZeroU32::MIN);
+    /// The region ends before this one: 16 bytes less than 64 GiB behind its beginning.
+    pub const END: Place = Place(NonZeroU32::MAX);
     /// `None` if no head can be there.
     ///
     /// Bare: how many bytes behind the region's beginning.
@@ -111,6 +115,21 @@ impl Class {
     }
 }
 
+/// So many bytes, for which there is a class.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Short {
+    len: u64,
+    class: Class,
+}
+impl Short {
+    /// `None`: it's a long one.
+    ///
+    /// Bare: a count of bytes.
+    pub fn of(len: u64) -> Option<Short> {
+        Class::of(len).map(|class| Short { len, class })
+    }
+}
+
 /// The program has given something back that it doesn't have, or has written over what is before a block. Nobody can go on with such a heap.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Broken;
@@ -130,24 +149,26 @@ pub enum Moves {
     /// Also if a block of another class would leave less empty.
     ItFitsBetter,
 }
-/// The 16 bytes before a block. `id` is a number that no other one has.
+/// Where a head is. No two have the same.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lies {
+    /// In the region.
+    At(Place),
+    /// At the beginning of memory of its own.
+    Alone(GuestVa),
+}
+/// The 16 bytes before a block.
 #[derive(Debug)]
 pub struct Head<'a, W> {
     words: &'a [W; 2],
-    id: u64,
+    lies: Lies,
 }
-impl<W> Clone for Head<'_, W> {
-    fn clone(&self) -> Self {
-        *self
-    }
-}
-impl<W> Copy for Head<'_, W> {}
 impl<'a, W: Word> Head<'a, W> {
     /// The program has the block. Below it is how long it is.
     const HAS: u64 = 1 << 47;
-    /// Bare: `id` may be its address, or its place.
-    pub fn new(words: &'a [W; 2], id: u64) -> Head<'a, W> {
-        Head { words, id }
+    /// These words are what lies there.
+    pub fn new(words: &'a [W; 2], lies: Lies) -> Head<'a, W> {
+        Head { words, lies }
     }
     /// What the first word is then. Its last 16 bits come from all the others and from where it lies, so nothing else looks like one.
     fn word(&self, class: Class, whose: Whose) -> u64 {
@@ -155,10 +176,15 @@ impl<'a, W: Word> Head<'a, W> {
             Whose::Programs(len) => len | Self::HAS,
             Whose::Nobodys => 0,
         };
+        // No long one is so low.
+        let id = match self.lies {
+            Lies::At(place) => place.0.get().into(),
+            Lies::Alone(at) => at.as_u64(),
+        };
         // Two odd numbers of 64 bits, from the golden ratio and from pi.
         let mixed = (says ^ u64::from(class.0).rotate_left(56))
             .wrapping_mul(0x9e37_79b9_7f4a_7c15)
-            .wrapping_add(self.id)
+            .wrapping_add(id)
             .wrapping_mul(0x243f_6a88_85a3_08d3);
         says | mixed & 0xffff << 48
     }
@@ -192,6 +218,20 @@ impl<'a, W: Word> Head<'a, W> {
         let [first, _] = self.words;
         self.follows(class, None);
         first.is(self.word(class, Whose::Programs(len)))
+    }
+    /// The same for one from a list. If a program has written over a head there, this may be anything: a block that somebody has, or a place in
+    /// the middle of one.
+    fn begins_again(&self, its: Short) -> Result<(), Broken> {
+        let [first, _] = self.words;
+        let nobodys = self.word(its.class, Whose::Nobodys);
+        let programs = self.word(its.class, Whose::Programs(its.len));
+        if wrong!(AListIsAlwaysRight) {
+            first.is(programs)
+        } else {
+            first.goes(nobodys, programs).map_err(|_| Broken)?
+        }
+        self.follows(its.class, None);
+        Ok(())
     }
     /// The second word: the class, and which block is next in a list.
     fn follows(&self, class: Class, next: Option<Place>) {
@@ -254,8 +294,10 @@ fn room_of_a_long_one(len: u64) -> u64 {
 pub trait Region {
     /// What they are made of.
     type Word: Word;
-    /// The place is below the end that [`Blocks::new`] was told.
+    /// The place is below the end.
     fn head(&self, at: Place) -> &[Self::Word; 2];
+    /// No block reaches so far.
+    fn end(&self) -> Place;
 }
 /// The front of a list. The count goes up with each change, so whoever was too slow sees that it's another front, also if the same block is
 /// there again. After four thousand million changes it begins again. A thread that stood still for exactly so many would take the wrong next one.
@@ -285,44 +327,45 @@ impl Front {
     }
 }
 /// The short blocks of a process. They lie one behind the other in one region, and none ever changes its class.
+///
+/// If all of it is zeros, there is no block yet. So it can lie in a library's own memory, and nobody has to make it.
 #[derive(Debug)]
 pub struct Blocks<W> {
     /// Of each class those that nobody has.
     lists: [W; Class::ALL],
-    /// Where the next new one begins.
-    unused: W,
+    /// How many steps blocks have had so far. The one at 0 isn't among them.
+    used: W,
 }
-impl<W: Word> Blocks<W> {
-    /// There is none yet. Each word is the one that `word` makes of a number.
-    pub fn new(word: impl Fn(u64) -> W) -> Blocks<W> {
+impl Blocks<Shared64> {
+    #[expect(clippy::new_without_default, reason = "it's a library's own memory")]
+    /// There is no block yet.
+    pub const fn new() -> Blocks<Shared64> {
         Blocks {
-            lists: core::array::from_fn(|_| word(0)),
-            unused: word(Place::FIRST.0.get().into()),
+            lists: [const { Shared64::new(0) }; Class::ALL],
+            used: Shared64::new(0),
         }
     }
+}
+impl<W: Word> Blocks<W> {
     fn is_used(&self, at: Place) -> bool {
-        u64::from(at.0.get()) < self.unused.now()
+        u64::from(at.0.get()) <= self.used.now()
     }
-    /// The program wants a block with room for so many bytes. It gets one that somebody had before, or else a new one. `None`: the region, which
-    /// ends there, is full.
-    ///
-    /// Bare: a count of bytes, and one of steps of 16 bytes.
+    /// The program wants a block with room for so many bytes. It gets one that somebody had before, or else a new one. `None`: the region is
+    /// full.
     pub fn take(
         &self,
         region: &impl Region<Word = W>,
-        class: Class,
-        len: u64,
-        end: u64,
+        wants: Short,
     ) -> Result<Option<Place>, Broken> {
-        let place = match self.an_old_one(region, class)? {
-            Some(old) => Some(old),
-            None => self.a_new_one(class, end),
-        };
-        if let Some(place) = place {
-            let head = Head::new(region.head(place), place.0.get().into());
-            head.begins(class, len)
+        if let Some(old) = self.an_old_one(region, wants.class)? {
+            Head::new(region.head(old), Lies::At(old)).begins_again(wants)?;
+            return Ok(Some(old));
         }
-        Ok(place)
+        let new = self.a_new_one(wants.class, region.end());
+        if let Some(new) = new {
+            Head::new(region.head(new), Lies::At(new)).begins(wants.class, wants.len)
+        }
+        Ok(new)
     }
     fn list(&self, class: Class) -> Result<&W, Broken> {
         self.lists.get(usize::from(class.0)).ok_or(Broken)
@@ -339,8 +382,7 @@ impl<W: Word> Blocks<W> {
             let Some(first) = front.first else {
                 return Ok(None);
             };
-            let head = Head::new(region.head(first), first.0.get().into());
-            let next = head.next();
+            let next = Head::new(region.head(first), Lies::At(first)).next();
             // It may be nonsense by now, and then the front has changed too. If not, a program has written there.
             if next.is_some_and(|next| !self.is_used(next)) && list.now() == now {
                 return Err(Broken);
@@ -351,16 +393,19 @@ impl<W: Word> Blocks<W> {
             }
         }
     }
-    fn a_new_one(&self, class: Class, end: u64) -> Option<Place> {
+    fn a_new_one(&self, class: Class, end: Place) -> Option<Place> {
         let len = class.room()?.checked_add(STEP)?.checked_div(STEP)?;
-        let mut now = self.unused.now();
+        let mut now = self.used.now();
         loop {
             let next = now.checked_add(len)?;
-            if next > end && !wrong!(ARegionHasNoEnd) {
+            if next >= end.0.get().into() && !wrong!(ARegionHasNoEnd) {
                 return None;
             }
-            match self.unused.goes(now, next) {
-                Ok(()) => return NonZeroU32::new(u32::try_from(now).ok()?).map(Place),
+            match self.used.goes(now, next) {
+                Ok(()) => {
+                    let first = u32::try_from(now).ok()?.checked_add(1)?;
+                    return NonZeroU32::new(first).map(Place);
+                }
                 Err(other) => now = other,
             }
         }
@@ -389,7 +434,7 @@ impl<W: Word> Blocks<W> {
         if !self.is_used(at) {
             return Err(Broken);
         }
-        Ok(Head::new(region.head(at), at.0.get().into()))
+        Ok(Head::new(region.head(at), Lies::At(at)))
     }
 }
 
