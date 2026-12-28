@@ -209,6 +209,12 @@ pub const SMALL_ANSWERS: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/small_answers",
     kind: Kind::Program,
 };
+/// What else a Go program asks, and how it ends if nobody can go on.
+pub const MORE_ANSWERS: Kept = Kept {
+    file: "more_answers.exe",
+    package: "crates/carrick-conformance-nt/fixtures/more_answers",
+    kind: Kind::Program,
+};
 /// What a program can do with its own memory, but for views of a section.
 pub const MEMORY_PAGES: Kept = Kept {
     file: "memory_pages.exe",
@@ -249,7 +255,7 @@ pub const KERNEL32: Kept = Kept {
     package: "crates/carrick-kernel32",
     kind: Kind::Library,
 };
-pub const ALL: [Kept; 30] = [
+pub const ALL: [Kept; 31] = [
     HELLO_CONSOLE,
     ECHO_CMDLINE_ENV,
     START_STATE,
@@ -273,6 +279,7 @@ pub const ALL: [Kept; 30] = [
     TIMER_RULES,
     LIBRARY_NAMES,
     SMALL_ANSWERS,
+    MORE_ANSWERS,
     THREAD_STOPS,
     MEMORY_PAGES,
     HANDLER_EDGES,
@@ -302,7 +309,7 @@ const fn ends(name: &'static str, kept: Kept, words: &'static [&'static str]) ->
     Recording { name, kept, words }
 }
 /// Every recording that there must be.
-pub const RECORDINGS: [Recording; 62] = [
+pub const RECORDINGS: [Recording; 65] = [
     plain("hello_console", HELLO_CONSOLE),
     Recording {
         name: "echo_cmdline_env",
@@ -383,6 +390,13 @@ pub const RECORDINGS: [Recording; 62] = [
     plain("timer_rules", TIMER_RULES),
     plain("library_names", LIBRARY_NAMES),
     plain("small_answers", SMALL_ANSWERS),
+    plain("more_answers", MORE_ANSWERS),
+    ends("more_answers-fail-fast", MORE_ANSWERS, &["fail-fast"]),
+    ends(
+        "more_answers-fail-fast-record",
+        MORE_ANSWERS,
+        &["fail-fast-record"],
+    ),
     plain("thread_stops", THREAD_STOPS),
     plain("memory_pages", MEMORY_PAGES),
     ends("thread_stops-wait", THREAD_STOPS, &["wait"]),
