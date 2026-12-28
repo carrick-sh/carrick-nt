@@ -119,6 +119,9 @@ pub enum NtServiceId {
     KeepsFolder = 45,
     /// Our own: that path, for whoever has room for the longest one. It gives back how many units it has.
     TellsFolder = 46,
+    /// Our own: ends all other threads of the process (`ExitProcess`). When it comes back, they have gone. If two threads want this at once, only
+    /// one of them comes back.
+    EndsOthers = 47,
 }
 
 impl NtServiceId {
@@ -172,6 +175,7 @@ impl NtServiceId {
             44 => Some(Self::ListsFolder),
             45 => Some(Self::KeepsFolder),
             46 => Some(Self::TellsFolder),
+            47 => Some(Self::EndsOthers),
             _ => None,
         }
     }
@@ -232,6 +236,7 @@ impl fmt::Debug for NtServiceId {
             Self::ListsFolder => write!(f, "ListsFolder (44)"),
             Self::KeepsFolder => write!(f, "KeepsFolder (45)"),
             Self::TellsFolder => write!(f, "TellsFolder (46)"),
+            Self::EndsOthers => write!(f, "EndsOthers (47)"),
         }
     }
 }
@@ -285,6 +290,7 @@ impl fmt::Display for NtServiceId {
             Self::ListsFolder => write!(f, "ListsFolder"),
             Self::KeepsFolder => write!(f, "KeepsFolder"),
             Self::TellsFolder => write!(f, "TellsFolder"),
+            Self::EndsOthers => write!(f, "EndsOthers"),
         }
     }
 }

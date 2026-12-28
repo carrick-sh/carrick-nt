@@ -143,8 +143,9 @@ impl<S: Sys> Waitable<S> {
             signal.code.get_or_insert(code);
         })
     }
-    /// It has ended, and whoever waits hears that. If its whole process ends, nobody has said with what. Then nobody can ask either: only
-    /// that process has handles of it.
+    /// It has ended, and whoever waits hears that. If its whole process ends, nobody has said with what, and nobody
+    /// can ask either: only that process has handles of it. If another thread wanted to be alone, that one can ask. What Windows says then,
+    /// `last_words.exe` has to find out.
     pub(crate) fn has_ended<H: Level>(&self, at: &mut At<'_, H>) {
         self.signal().with(at, |signal, _| {
             signal.code.get_or_insert(NtStatus::STATUS_UNSUCCESSFUL);

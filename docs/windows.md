@@ -65,10 +65,9 @@ A program sees something else here than on real Windows, and it's meant to be so
 
 ## A thread's own data (`.tls`)
 A program's file can say that each thread has some data of its own, and name functions that hear of a thread's beginning and end.
-- **The other threads still run when these functions hear that the program ends.** `ExitProcess` on Windows ends them first, says Microsoft's page. Our kernel has no call for that yet. If a second thread calls `ExitProcess` meanwhile, it waits until the program has ended, and the first one's code counts.
-- **A function that waits for another thread's end while the program ends may wait for good.** On Windows that thread has gone already. Here it goes on, and if it calls `ExitProcess` itself, it waits for the function.
-- **A program that catches an exception around its own `ExitProcess` and goes on doesn't end.** Such a function has the exception, and the program lands behind the call. From then on the end belongs to a thread that has forgotten it, and every other one that calls `ExitProcess` waits for good. Nobody has asked Windows about it.
-- **A thread that is suspended in the middle of `ExitProcess` holds up all others that call it.** Whoever has suspended it and then calls `ExitProcess` waits for good. On Windows the first thread to end the program has ended the others.
+- **A thread that has been ended by another one's `ExitProcess` shows the code `0xc0000001`** (`GetExitCodeThread`). Only a function that hears of the program's end can ask for it. Nobody has asked Windows yet.
+- **If such a function makes a thread, and that one calls `ExitProcess` too, the program ends at once,** with that thread's code, and the functions don't hear of it again. Nobody has asked Windows yet.
+- **A program that catches an exception around its own `ExitProcess` goes on alone.** Such a function has the exception, and the program lands behind the call. All other threads have ended by then. The next one to call `ExitProcess` ends the program at once, and the functions don't hear of it again. Nobody has asked Windows about it.
 - **If such a function calls `ExitThread` while the program ends, the program ends at once,** with the code of `ExitProcess`. That code counts on Windows too (`what_follows-leaves.json`, `what_follows-stays.json`). But there the function often still hears that its own thread ends, and here it never does.
 - **A stack and the data above it have 128 MiB together at most.** So a program that asks for a stack of just that length starts without such data, and is refused with it.
 - **The data lies above the thread's stack.** The stack is as long as the program wants it, and `GetCurrentThreadStackLimits` doesn't count the data. `VirtualQuery` shows both as one region.

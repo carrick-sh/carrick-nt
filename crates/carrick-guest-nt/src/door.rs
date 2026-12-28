@@ -60,6 +60,7 @@ where
         Some(NtServiceId::TellsRegisters) => stops::registers(cx, me, call, Wish::Tell),
         Some(NtServiceId::SetsRegisters) => stops::registers(cx, me, call, Wish::Take),
         Some(NtServiceId::EndsThread) => Err(threads::end(cx, me, call)),
+        Some(NtServiceId::EndsOthers) => threads::end_others(cx, me, call),
         Some(NtServiceId::TellsThread) => threads::tell(cx, me, call),
         Some(NtServiceId::WaitsForOne) => waits::wait_for_one(cx, me, call),
         Some(NtServiceId::Sleeps) => waits::sleep(cx, me, call),
