@@ -66,6 +66,31 @@ pub fn land(
     stack: StackRange,
     program: &mut impl Program,
 ) -> Result<(), Lost> {
+    leaves(registers, Some(to), modules, stack, program)
+}
+/// Nobody has taken the exception, and the program ends. Before that each frame hears that it's left, up to the thread's first function
+/// (`handler_edges-nowhere.json`).
+///
+/// If it fails, the program ends all the same, and the other frames hear nothing.
+pub fn leave_all(
+    mut registers: Registers,
+    modules: &[Module<'_>],
+    stack: StackRange,
+    program: &mut impl Program,
+) -> Result<(), Lost> {
+    if wrong!(NobodyHearsOfTheEnd) {
+        return Ok(());
+    }
+    leaves(&mut registers, None, modules, stack, program)
+}
+/// Without a landing, all of them are left.
+fn leaves(
+    registers: &mut Registers,
+    to: Option<Landing>,
+    modules: &[Module<'_>],
+    stack: StackRange,
+    program: &mut impl Program,
+) -> Result<(), Lost> {
     let mut steps = Steps::for_a_search();
     let mut caller = registers.clone();
     let mut collided = false;
@@ -79,11 +104,15 @@ pub fn land(
             program,
             &mut steps,
         )?;
-        let lands_here = up.established == to.frame;
+        let missed = to.filter(|to| up.established > to.frame);
         // It isn't there, and all of these frames would be left for nothing.
-        if up.established > to.frame && !wrong!(TheLandingIsMissed) {
+        if let Some(to) = missed
+            && !wrong!(TheLandingIsMissed)
+        {
             return Err(Lost::Frame(to.frame));
         }
+        let lands = to.filter(|to| up.established == to.frame);
+        let lands_here = lands.is_some();
         if let Some((module, (function, handler, data))) = up.handler
             && !(lands_here && wrong!(TheLastFrameHearsNothing))
         {
@@ -108,7 +137,7 @@ pub fn land(
                 }
             }
         }
-        if lands_here {
+        if let Some(to) = lands {
             registers.pc = to.at;
             registers.set(Register::Rax, to.value);
             return Ok(());
@@ -121,7 +150,7 @@ pub fn land(
             registers.clone_from(&caller)
         }
         if registers.pc == CodeVa(0) {
-            return Err(Lost::Frame(to.frame));
+            return to.map_or(Ok(()), |to| Err(Lost::Frame(to.frame)));
         }
     }
 }

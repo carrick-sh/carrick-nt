@@ -18,7 +18,7 @@ fn recorded(name: &str) -> OracleReceipt {
     OracleReceipt::from_file(file.with_extension("json")).expect("what Windows did")
 }
 /// Lines that `docs/windows.md` names: what our kernel says, and what Windows recorded.
-const DIFFERENT_ON_PURPOSE: [[&str; 2]; 3] = [
+const DIFFERENT_ON_PURPOSE: [[&str; 2]; 4] = [
     // Windows' own libraries have left something there, before the thread's first step.
     [
         "  it begins with the last error 0x0\r\n",
@@ -33,6 +33,11 @@ const DIFFERENT_ON_PURPOSE: [[&str; 2]; 3] = [
     [
         "the data segments: ds 0x0 es 0x0 fs 0x0 gs 0x0\r\n",
         "the data segments: ds 0x2b es 0x2b fs 0x53 gs 0x2b\r\n",
+    ],
+    // The program says this only if it hears of the address that it chose. On Windows it's another one.
+    [
+        "    it's there, with 2 arguments: 0x8 0x100000000000000\r\n",
+        "",
     ],
 ];
 /// Only this very line changes. If ours says something else one day, the comparison fails.
@@ -205,6 +210,8 @@ fn handlers_have_the_edges_of_windows() {
         ("handler_edges-list-raises", How::Exited),
         ("handler_edges-mxcsr", How::Exited),
         ("handler_edges-no-stack", How::Faulted),
+        // Nobody takes the second exception, and each frame hears of the end.
+        ("handler_edges-nowhere", How::Faulted),
     ] {
         as_recorded_with(&HANDLER_EDGES, word, how)
     }

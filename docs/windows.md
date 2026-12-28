@@ -56,6 +56,7 @@ We chose these, and real Windows may do something else.
 - A frame that answers 3 each time is asked again each time, until the search has taken all of its steps. Then the program ends with the exception's own code. Windows was asked about a frame that answers 3 once (`handler_rules-answers-3.json`).
 - The name of a library or of a function has to end in the section where it begins. If it goes on in the next one, we refuse the file.
 - A handler can't change where the program lands, nor with which registers. The program has to say so when it takes the exception.
+- If nobody takes an exception, each frame hears that the program leaves it, and then the program ends. Windows does so if the filter says "ask the next one" (`handler_edges-nowhere.json`). We do the same if it says anything else but "go on", and without a filter. If a frame then answers what no page describes, the others hear nothing.
 - If there is no way up from a frame, the filter isn't asked. The continue handlers hear of the exception, and the program ends even if one of them says "go on". Windows was asked about a stack that isn't the thread's and about one with an odd address (`handler_rules.json`), and not about damaged unwind data. A frame on a page that nobody can read is the same for us: another thread may have taken it away.
 - If a handler fails too, and so on until the stack is used up, the program ends with the code of the last exception. Windows has no rule for it: the same program ended with that code in 10 of 20 runs, and with `0xc0000005` in the others (`handler_edges.exe fails-too`). We think that it depends on where the last round meets the end of the stack, and Windows begins a stack at another place each time. Nobody has proven that.
 - A jump to where `r8`, or one of `r10` to `r15`, says ends a function if it has the prefix. Windows was asked about `rax` and `r9`, and does the same for both.
@@ -67,7 +68,6 @@ None of these is meant to stay. Each is recorded, but for one.
 
 | What happens | Windows | We |
 |---|---|---|
-| Nobody takes an exception, and the filter says so (`nowhere`, `instead`) | Each frame hears then that the program leaves it | The program ends, and no frame hears of it. So its clean-up code doesn't run |
 | The filter raises an exception itself (`filter-raises`) | The frames hear that it's nested, the filter isn't asked again, and the program ends | It's a new exception, and the filter is asked again |
 | Somebody goes on after an exception that is final (`instead`) | The new exception is at another place, and its record leads to no other one | It's at the same place, and leads to the first one |
 | A frame answers 0, 2 or 4 when the program leaves it (`left-0`, `left-2`, `left-4`) | A new exception, `0xc0000026`. Everybody hears of it, and the program ends with it | The program ends with the first one's code |

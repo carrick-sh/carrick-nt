@@ -3,7 +3,7 @@
 use carrick_nt_user::{
     Another, Asked, BadUnwind, CodeVa, End, Exception, Functions, Image, Landing, Left, List, Lost,
     Module, Program, Register, Registers, Rva, Says, StackRange, StackVa, Turn, Verdict, dispatch,
-    land,
+    land, leave_all,
 };
 use carrick_wire::bytes_of;
 use std::{collections::BTreeMap, ops::Bound};
@@ -623,6 +623,29 @@ fn every_frame_on_the_way_is_left() {
     let (found, asked) = land_at(frames[0]);
     assert_eq!(asked, []);
     assert_eq!(found.expect("it's there").sp(), frames[0]);
+}
+/// `handler_edges-nowhere.json`: nobody has taken an exception.
+#[test]
+fn every_frame_hears_of_the_end() {
+    let functions = [1, 4, 3, 6, 2, 0];
+    let memory = memory();
+    let all = || {
+        let (mut notes, registers) = Notes::with_frames(&functions);
+        notes.frame_says.insert(6, FRAME_ASKS_ON);
+        (notes, registers)
+    };
+    let (mut notes, registers) = all();
+    let range = notes.range();
+    let found = leave_all(registers, &[module(&memory)], range, &mut notes);
+    let expected = [4, 6, 2, 0].map(|one| Leaves(one, 0x2));
+    assert_eq!(notes.asked, expected, "not every frame has heard");
+    assert_eq!(found, Ok(()));
+    // One of them says what no page describes.
+    let (mut notes, registers) = all();
+    notes.frame_says.insert(6, 4);
+    let found = leave_all(registers, &[module(&memory)], range, &mut notes);
+    assert_eq!(notes.asked, expected[..2]);
+    assert_eq!(found, Err(Lost::Answer(4)));
 }
 #[test]
 fn a_landing_that_isnt_there_is_refused() {

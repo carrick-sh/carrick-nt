@@ -17,9 +17,9 @@ use carrick_nt_abi::{
     LoadedImage, NtServiceId, NtStatus,
 };
 use carrick_nt_user::{
-    be_exact, dispatch, land, only_what_counts, Another, Asked, CodeVa, End, Exception, Functions,
-    Handles, Image, Landing, Left, List, Lost, Module, Program, Registers, Says, StackRange,
-    StackVa, Steps, Turn, Verdict,
+    be_exact, dispatch, land, leave_all, only_what_counts, Another, Asked, CodeVa, End, Exception,
+    Functions, Handles, Image, Landing, Left, List, Lost, Module, Program, Registers, Says,
+    StackRange, StackVa, Steps, Turn, Verdict,
 };
 use core::{
     arch::{asm, global_asm, naked_asm},
@@ -613,7 +613,13 @@ unsafe fn hears(
         }
         // It has no room for another one, and on real Windows its stack is used up then.
         Verdict::Lost(Lost::TooMany) => ends(NtStatus::STATUS_ACCESS_VIOLATION.as_u32()),
-        Verdict::NobodyTookIt | Verdict::Lost(_) => {}
+        Verdict::NobodyTookIt => {
+            let from = hearing.registers();
+            // If a frame can't be left, the program ends all the same.
+            let (Ok(()) | Err(_)) =
+                known.with_modules(|modules, stack| leave_all(from, modules, stack, &mut hearing));
+        }
+        Verdict::Lost(_) => {}
     }
     ends(hearing.code())
 }

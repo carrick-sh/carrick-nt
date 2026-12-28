@@ -21,7 +21,7 @@ pub use dispatch::{
     Another, Asked, Exception, Lost, Program, Says, StackRange, Steps, Verdict, dispatch,
 };
 pub use exact::be_exact;
-pub use land::{Landing, Left, land};
+pub use land::{Landing, Left, land, leave_all};
 pub use registers::{Register, Registers, Vector, VectorRegister, only_what_counts};
 pub use slots::{Change, Slots};
 pub use unwind::{BadUnwind, CodeVa, Frame, Function, Functions, Handles, Module, StackVa};
