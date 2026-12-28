@@ -155,6 +155,9 @@ impl<C: Copy> Setting<C> {
         }
         // This time is used up, so another call for it finds a later one.
         self.next = due.after(now);
+        if wrong!(TheLastTimeLeavesNoClock) && self.next.is_none() {
+            self.clock = None
+        }
         self.moves(place);
         true
     }
@@ -177,10 +180,10 @@ pub(crate) struct Timer<S: Sys> {
 pub(crate) struct There(u32);
 impl There {
     pub(crate) const NONE: There = There(0);
-    /// All of them may come at the same moment on one CPU, and then it lets all of them go in one hold. So there is a limit, and the number is our
-    /// own.
-    pub(crate) const MOST: u32 = 1024;
 }
+/// All of them may come at the same moment on one CPU, and then it lets all of them go in one hold. So there is a limit, and the number is our
+/// own.
+pub const MOST_TIMERS: u32 = 1024;
 impl Law for There {
     /// Nobody waits for one.
     fn settle<L: Level>(&mut self, _: &mut At<'_, L>) {}
@@ -211,21 +214,29 @@ impl<S: Sys> Timer<S> {
         after: After,
     ) -> Result<Option<Ref<Timer<S>>>, NoMemory> {
         let has_room = kind.timers_there.with(at, |there, _| {
-            let has_room = there.0 < There::MOST || wrong!(TimersHaveNoLimit);
+            let has_room = there.0 < MOST_TIMERS || wrong!(TimersHaveNoLimit);
             there.0 = there.0.saturating_add(has_room.into());
             has_room
         });
         if !has_room {
             return Ok(None);
         }
-        // If there's no memory for it, it's dropped, and doesn't count any more.
         let its = Timer {
             signal: Gate::new(Signal::new(Is::NotSet, after)),
             set: Locked::new(Setting::NOT_SET),
             node: Node::new(),
             kind,
         };
-        Ref::new(at, &kind.timers, its).map(Some)
+        let made = Ref::new(at, &kind.timers, its);
+        // Without memory it never was one, and nobody calls its `last`.
+        if made.is_err() && !wrong!(ATimerThatNeverWasCounts) {
+            Self::one_less(kind, at)
+        }
+        made.map(Some)
+    }
+    fn one_less<H: Level>(kind: &Nt<S>, at: &mut At<'_, H>) {
+        kind.timers_there
+            .with(at, |there, _| there.0 = there.0.saturating_sub(1))
     }
     /// Until its time comes, nobody is let go. If it only stops, and its time has come already, that stays so.
     pub(crate) fn sets<H: Level>(this: &Ref<Self>, at: &mut At<'_, H>, to: To) {
@@ -261,9 +272,7 @@ impl<S: Sys> Observer<Clock> for Timer<S> {
 }
 impl<S: Sys> Pooled for Timer<S> {
     fn last(&mut self, at: &mut At<'_, Drain>) {
-        self.kind
-            .timers_there
-            .with(at, |there, _| there.0 = there.0.saturating_sub(1))
+        Timer::one_less(self.kind, at)
     }
 }
 

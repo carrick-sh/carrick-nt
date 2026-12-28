@@ -37,7 +37,7 @@ A program sees something else here than on real Windows, and it's meant to be so
 
 ## Timers and clocks
 - **A timer for a date doesn't follow the host's clock.** How long it is until then is worked out once, when the timer is set. If somebody changes the host's clock afterwards, the timer still comes after that time. On Windows it comes when the clock says so. The core under us tells only threads that the clock has changed, and no timers.
-- **A timer never comes too early.** On Windows, two of 200 timers of 5 ms did, by the program's own counter. Exact timers and `Sleep` didn't.
+- **A timer never comes too early.** On Windows, two of 200 timers of 5 ms did, by the program's own counter. Exact timers and `Sleep` didn't. That is what one run of `timer_rules.exe early` said there. It changes from run to run, so there is no recording of it.
 - **All timers are exact**, also those without `CREATE_WAITABLE_TIMER_HIGH_RESOLUTION`. Windows may bring the others up to a tick of its clock later.
 - **There can be 1,024 timers in the whole machine.** They could all come at the same moment, and our kernel lets all who wait go before it does anything else. So there is a limit, and the number is our own. A program that wants one more hears `ERROR_NO_SYSTEM_RESOURCES`.
 - **A timer can't have a name, and can't call a function of the program's.** For both it says that nobody has written it.
@@ -48,6 +48,7 @@ A program sees something else here than on real Windows, and it's meant to be so
 We chose these, and real Windows may do something else.
 - A thread's stack is as long as the program's file says if `CreateThread` asks for less than 64 KiB. Windows does so for one byte, and for 64 KiB it doesn't (`thread_rules.json`). If the file says 0, a stack has 64 KiB.
 - `GetCurrentThread()` in a list for `WaitForMultipleObjects` is the thread itself, as in a wait for one object.
+- If nobody can read the address of the time that a program gives to `SetWaitableTimer`, the program has an exception there.
 - `CreateEventW` leaves the last error as it was if it works.
 - The lowest two bits of a handle say nothing in every call that takes one. Windows was asked about a wait for an event and about closing one (`small_answers.json`).
 - A wait goes on if another thread closes the handle that it began with, and ends as if the handle were still there. Microsoft's page calls it undefined.

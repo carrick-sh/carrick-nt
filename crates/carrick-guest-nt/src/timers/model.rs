@@ -8,7 +8,7 @@
 //! loom. They can't be used from outside carrick.
 extern crate std;
 use super::*;
-use std::{collections::BTreeSet, vec, vec::Vec};
+use std::{collections::BTreeSet, thread, vec, vec::Vec};
 
 type Cpu = usize;
 const CPUS: [Cpu; 2] = [0, 1];
@@ -253,8 +253,8 @@ impl State {
         assert_eq!(is_in_a_clock, left.is_some(), "is it in a clock");
     }
 }
-/// Every order of these calls, each on either CPU, and of all that happens beside them. Says how many states there were.
-fn every_order(calls: &[Calls]) -> usize {
+/// Every order of these calls, each on either CPU, and of all that happens beside them. Gives back every state that there was.
+fn every_order(calls: &[Calls]) -> BTreeSet<State> {
     let machine = Machine {
         now: 0,
         clocks: [0; 2],
@@ -302,14 +302,13 @@ fn every_order(calls: &[Calls]) -> usize {
             }
         }
     }
-    seen.len()
+    seen
 }
 
 #[test]
 fn every_order_of_two_cpus() {
     use Calls::{Sets, Stops};
-    let mut states = 0;
-    for calls in [
+    let lists = [
         &[Sets(2, 0)][..],
         &[Sets(1, 1)],
         &[Sets(1, 2), Stops],
@@ -317,11 +316,25 @@ fn every_order_of_two_cpus() {
         // Set again for this very moment, while a call for the time before is on its way.
         &[Sets(1, 1), Sets(0, 1)],
         &[Sets(1, 1), Sets(0, 0)],
+        // The call for the time before counts for the new one, which is the only one. So the timer has to leave its clock here too, and
+        // isn't in it any more as it's set once more.
+        &[Sets(1, 1), Sets(0, 0), Sets(1, 0)],
         &[Sets(1, 0), Stops, Sets(1, 2)],
         // Stopped while the clock still has the errand of the first time, and the second time has come after it.
         &[Sets(0, 0), Sets(1, 0), Stops],
-    ] {
-        states += every_order(calls)
-    }
-    assert!(states > 1000, "it has seen only {states} states")
+    ];
+    let seen: Vec<_> = thread::scope(|s| {
+        let searches = lists.map(|calls| s.spawn(move || every_order(calls)));
+        let seen = searches.into_iter().map(|search| search.join());
+        seen.map(|its| its.expect("a search has failed")).collect()
+    });
+    let has_seen = |what: fn(&Machine) -> bool| seen.iter().flatten().any(|its| what(&its.machine));
+    assert!(
+        has_seen(|its| matches!(its.stage, Stage::Again(..))),
+        "never is it in a clock while the errand of the time before is still listed"
+    );
+    assert!(
+        has_seen(|its| its.calls == [true; 2]),
+        "never do both CPUs call at once"
+    );
 }

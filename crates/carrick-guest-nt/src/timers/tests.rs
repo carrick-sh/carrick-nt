@@ -39,6 +39,8 @@ const LETS_GO: u8 = 4;
 const SETS_BY_THE_WALL: u8 = 5;
 /// Makes as many as there may be, all for the same time, and then one more.
 const MAKES_ALL: u8 = 6;
+/// Fills the memory, asks for as many timers as there may be, and lets go of everything.
+const FINDS_NO_MEMORY: u8 = 7;
 static CAME: Mutex<Vec<Came>> = Mutex::new(Vec::new());
 
 struct OurTimers {
@@ -99,12 +101,24 @@ impl Shared for OurTimers {
             }
             MAKES_ALL => {
                 let first = cx.kernel().moment_after(first);
-                for _ in 0..There::MOST {
+                for _ in 0..MOST_TIMERS {
                     let new = new(cx)?.expect("there is room for so many");
                     set(cx, &new, first);
                     self.its.lock().expect("nobody failed").push(new)
                 }
                 assert!(new(cx)?.is_none(), "there is no limit");
+            }
+            FINDS_NO_MEMORY => {
+                let memory = <S as Sys>::memory();
+                let mut frames = Vec::new();
+                while let Ok(frame) = memory.frames.take(&mut cx.at) {
+                    frames.push(frame)
+                }
+                let asks = || Timer::new(&self.nt, &mut cx.at, After::IsReset);
+                let asked = std::iter::repeat_with(asks).take(MOST_TIMERS as usize);
+                let asked: Vec<_> = asked.collect();
+                let refused = asked.iter().filter(|made| made.is_err()).count();
+                assert!(refused > 0, "there was memory for each");
             }
             _ => unreachable!("no such byte"),
         }
@@ -227,13 +241,26 @@ fn as_many_timers_as_there_may_be() {
             all.start(&[MAKES_ALL, 10, 0]);
             let before = calls();
             passes(&mut all, 10);
-            assert_eq!(calls() - before, There::MOST, "each comes once");
+            assert_eq!(calls() - before, MOST_TIMERS, "each comes once");
             let came = looks(&mut all);
-            assert_eq!(came.len(), There::MOST as usize);
+            assert_eq!(came.len(), MOST_TIMERS as usize);
             assert!(came.iter().all(|came| *came == Came::Object(0)));
             // Then there is room again.
             all.start(&[LETS_GO, 0, 0]);
         }
+        all.stop()
+    })
+}
+/// A timer that found no memory never was one, so it takes nobody's place.
+#[test]
+fn a_timer_that_never_was_doesnt_count() {
+    let name = "timers::tests::a_timer_that_never_was_doesnt_count";
+    alone(name, || {
+        let mut all = Processes::of::<OurTimers>(1);
+        all.stop_the_clock();
+        all.start(&[FINDS_NO_MEMORY, 0, 0]);
+        all.start(&[MAKES_ALL, 10, 0]);
+        all.start(&[LETS_GO, 0, 0]);
         all.stop()
     })
 }
