@@ -4,9 +4,10 @@ Rules for everybody who works here, people and agents. [CHARTER.md](CHARTER.md) 
 scope.
 
 [Carrick's AGENTS.md](https://github.com/carrick-sh/carrick/blob/main/AGENTS.md) holds
-here too, in full: read it first. The second section has its rules in short, so that
-nobody works without them. If the two differ there, Carrick's file wins. The other
-sections are about Windows, and only this file has them.
+here too: read it first. The second section has its rules in short, so that nobody works
+without them. If the two differ there, Carrick's file wins. The other sections are about
+this repository, and only this file has them. Three things of Carrick's don't exist here:
+batches, the tiers of checks, and `scripts/ask-linux.sh`.
 
 ## Clean room, for Windows
 
@@ -18,6 +19,7 @@ sections are about Windows, and only this file has them.
 - **What Windows does is learned in two ways:** from public documentation, such as
   Microsoft Learn and published specifications, and by asking real Windows from
   outside.
+- **The lists of imports and exports in a program file may be read.** Its code may not.
 - **No file of Microsoft's** goes into this repository, into a machine or into a test.
 
 ## Carrick's rules, in short
@@ -36,11 +38,18 @@ sections are about Windows, and only this file has them.
   before its review.
 - **Prove every claim.** Give the command, the commit and the output. If you didn't run
   it, say so.
-- **Types, not bare numbers or byte arrays,** in every signature and field.
+- **Types, not bare numbers or byte arrays,** in every signature and field. Nobody reads
+  bytes at an offset worked out by hand.
+- **Data is copied once at most.** A small record from a program is copied once and then
+  checked, because the program could change it in between.
 - **No counts by hand in a document.** A number that every change moves comes from a
   test or stays out.
 - **No speed-up without a measurement that asks for it,** and a trace of the running
-  program that shows where the time goes.
+  program that shows where the time goes. Every trace ends by itself. Its script and
+  output go into the issue or pull request.
+- **The pull request of a new test says how long the test takes.**
+- **The third mend of one rule is a decision first:** keep the rule, or change it.
+- **A second review round that finds a new P0 means stop and redesign.**
 - **Be honest about status.** This is an experiment.
 - **This repository is public.** No local paths, machine names, keys or personal data.
   Write for people: what happened, and what it means.
@@ -70,7 +79,7 @@ sections are about Windows, and only this file has them.
 - **If the core lacks something, don't build it here a second time,** and don't work
   around it. Write down the call that shows it, and give it to the director.
 - **What goes into Carrick has neutral words and a reason of its own.** Nothing there
-  says "Windows" or "NT". Nothing goes in for this repository before Carrick's step 4
+  says "Windows" or "NT". Nothing goes in for this repository before Carrick's slice 4
   has closed.
 
 ## Changes
@@ -78,6 +87,8 @@ sections are about Windows, and only this file has them.
 - **Each change is a pull request, and starts as a draft.** It names its issue. Somebody
   who didn't write it reviews it before it lands, and an author's own agent never counts
   as the reviewer.
+- **It lands once all four checks are green on GitHub and the review says so,** as a merge
+  that keeps its commits. A stack lands from the bottom up.
 - **Changes that need each other are a stack** of three layers at most, made with
   `gh stack`. Inside a stack you rebase, and never merge `main` in. A change that stands
   alone starts from `main`, and brings `main` in by merging.

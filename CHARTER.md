@@ -18,14 +18,16 @@ shaped like Linux by accident.
 
 ## Decided
 
-1. **One kernel, one owner.** Carrick's core owns every process, thread, address
-   space, wait and handle's object. This repository never builds a second one beside
-   it. It says what Windows' rules are, in terms of what the core has.
+1. **One kernel, one owner.** Carrick's core owns every process, thread, address space
+   and wait. This repository never builds a second one beside it. What a handle stands
+   for, such as an event, is built here from the core's parts.
 2. **The dependencies point one way: from here to Carrick.** The core never learns
    that Windows exists. If it lacks something, it gets it in neutral words, with a
    reason that holds without Windows.
 3. **Each personality can be built, tested and left out on its own.** A machine can
-   have Linux, Windows or both. (Owner, 2026-12-27)
+   have Linux, Windows or both. Today `carrick-kernel-both` and two tests here still
+   name Linux. They belong to the outer repository that is planned for both.
+   (Owner, 2026-12-27)
 4. **Our own libraries.** Windows programs talk to `ntdll`, `kernel32` and others, and
    we write those ourselves. No file of Microsoft's is in this repository or in a
    machine. (Owner, 2026-12-24)
@@ -36,13 +38,13 @@ shaped like Linux by accident.
    rules.
 7. **Whatever isn't there says so.** A function that nobody has written isn't
    exported, so a program that needs it doesn't start, and the error has its name.
-   What a function can't do yet is refused with an error. It never pretends to have
-   done it.
+   What a function can't do yet is refused with an error. The few places where a
+   program isn't told are on [docs/windows.md](docs/windows.md), each with its reason.
 8. **x86-64 first,** and programs for the console. Code that isn't about one CPU is
    written for both of Carrick's.
 9. **Linux doesn't wait for Windows.** If this work slows down Carrick's next step, it
-   gives way. Nothing goes into the core for it before Carrick's step 4, threads, has
-   closed. (Owner, 2026-12-27)
+   gives way. Nothing goes into the core for it before Carrick's slice 4, threads,
+   has closed. (Owner, 2026-12-27)
 
 ## Where it's going
 
@@ -67,17 +69,21 @@ A type or a test holds each of these wherever one can.
 
 - **Numbers and bytes have types.** A handle, an error, a status and an address each
   have their own. Records and file headers have one typed interface that knows their
-  layout. What a program sends becomes one of these at the door.
+  layout, and nobody reads bytes at an offset that they worked out by hand. What a
+  program sends becomes one of these at the door.
+- **Data is copied once at most.** A small record from a program is copied once and then
+  checked, because the program could change it in between.
 - **Nobody trusts a program file.** Reading one ends with an answer, whatever is in it,
-  and with a limit on time and memory.
+  and with a limit on its memory and on the length of each list.
 - **Each function that we export has been asked about on real Windows.** A test fails
   if one hasn't.
 - **Each difference on purpose is on one page,** [docs/windows.md](docs/windows.md),
   with its reason. So is what nobody has asked yet. Any other difference is a mistake.
 - **What Linux programs pay for Windows is measured.** A test counts it.
-- **Carrick's limits hold here too:** nothing is left behind, kernel stacks are measured,
-  and a hold of the kernel's lock has a limit, with the same numbers. Not each of them
-  has a test in this repository yet.
+- **Carrick's limits hold here too.** A kernel stack uses 12 of its 16 KiB at most. After
+  2,000 rounds of a workload the kernel has as much in use as after 1,000. Nobody keeps
+  the kernel's lock for more than 6,000 steps, because all others wait for it. Not each
+  of these has a test in this repository yet.
 
 ## Not decided yet
 
