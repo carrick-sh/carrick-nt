@@ -557,43 +557,78 @@ fn what_cant_be_is_refused() {
     })
 }
 
-// A whole program file: its heads, and one section with the code and the names of what it wants from `kernel32`. It has an event that is reset
-// by itself. The exit code has a digit for each call after the first: 1 if a wait got the event or a call worked, 2 if a wait's time was over.
-code!(
+/// A whole program file: its heads, and one section with this code and the names of what it wants from `kernel32`. The code begins at its first
+/// line. The addresses of the functions are at the labels 50 to 56, in the order of their names below.
+macro_rules! file {
+    ($name:ident, $($line:literal),+ $(,)?) => {
+        code!(
+            $name,
+            "10: .ascii \"MZ\"",
+            ".org 10b + 60, 0",
+            ".long 64",
+            ".ascii \"PE\\0\\0\"",
+            // x86-64, one section, the length of the optional heads, "it can run".
+            ".word 0x8664, 1",
+            ".long 0, 0, 0",
+            ".word 240, 2",
+            // PE32+.
+            ".word 0x20b, 0",
+            ".long 0, 0, 0",
+            // Where it begins, where its code is, and where all of it wants to be.
+            ".long 0x1000, 0x1000",
+            ".quad 0x140000000",
+            // A page in memory, a sector in the file.
+            ".long 0x1000, 0x200",
+            ".word 6, 0, 0, 0, 6, 0",
+            ".long 0",
+            // The whole length, the length of the heads, "console".
+            ".long 0x2000, 0x200, 0",
+            ".word 3, 0",
+            // The stack and the heap.
+            ".quad 0x100000, 0x1000, 0x100000, 0x1000",
+            // Sixteen directories. The second says what it imports.
+            ".long 0, 16",
+            ".quad 0",
+            ".long 0x1000 + (30f - 20f), 40",
+            ".fill 14, 8, 0",
+            // The section: it's read, and it runs.
+            ".ascii \".text\\0\\0\\0\"",
+            ".long 0x400, 0x1000, 0x400, 0x200, 0, 0, 0, 0x60000020",
+            ".org 10b + 0x200, 0",
+            "20:",
+            $($line,)+
+            ".balign 8",
+            // One library: the names, the library's name, and the addresses. Then an empty entry.
+            "30: .long 0x1000 + (40f - 20b), 0, 0, 0x1000 + (60f - 20b), 0x1000 + (50f - 20b)",
+            ".long 0, 0, 0, 0, 0",
+            "40: .quad 0x1000 + (61f - 20b), 0x1000 + (62f - 20b), 0x1000 + (63f - 20b)",
+            ".quad 0x1000 + (64f - 20b), 0x1000 + (65f - 20b), 0x1000 + (66f - 20b)",
+            ".quad 0x1000 + (67f - 20b), 0",
+            "50: .quad 0x1000 + (61f - 20b)",
+            "51: .quad 0x1000 + (62f - 20b)",
+            "52: .quad 0x1000 + (63f - 20b)",
+            "53: .quad 0x1000 + (64f - 20b)",
+            "54: .quad 0x1000 + (65f - 20b)",
+            "55: .quad 0x1000 + (66f - 20b)",
+            "56: .quad 0x1000 + (67f - 20b)",
+            ".quad 0",
+            "60: .asciz \"KERNEL32.dll\"",
+            "61: .asciz \"\\0\\0CreateEventW\"",
+            "62: .asciz \"\\0\\0SetEvent\"",
+            "63: .asciz \"\\0\\0ResetEvent\"",
+            "64: .asciz \"\\0\\0WaitForSingleObject\"",
+            "65: .asciz \"\\0\\0ExitProcess\"",
+            "66: .asciz \"\\0\\0WaitForMultipleObjects\"",
+            "67: .asciz \"\\0\\0GetLastError\"",
+            ".org 10b + 0x600, 0",
+        );
+    };
+}
+// It has an event that is reset by itself. The exit code has a digit for each call after the first: 1 if a wait got the event or a call worked,
+// 2 if a wait's time was over.
+file!(
     an_event_file,
-    "10: .ascii \"MZ\"",
-    ".org 10b + 60, 0",
-    ".long 64",
-    ".ascii \"PE\\0\\0\"",
-    // x86-64, one section, the length of the optional heads, "it can run".
-    ".word 0x8664, 1",
-    ".long 0, 0, 0",
-    ".word 240, 2",
-    // PE32+.
-    ".word 0x20b, 0",
-    ".long 0, 0, 0",
-    // Where it begins, where its code is, and where all of it wants to be.
-    ".long 0x1000, 0x1000",
-    ".quad 0x140000000",
-    // A page in memory, a sector in the file.
-    ".long 0x1000, 0x200",
-    ".word 6, 0, 0, 0, 6, 0",
-    ".long 0",
-    // The whole length, the length of the heads, "console".
-    ".long 0x2000, 0x200, 0",
-    ".word 3, 0",
-    // The stack and the heap.
-    ".quad 0x100000, 0x1000, 0x100000, 0x1000",
-    // Sixteen directories. The second says what it imports.
-    ".long 0, 16",
-    ".quad 0",
-    ".long 0x1000 + (30f - 20f), 40",
-    ".fill 14, 8, 0",
-    // The section: it's read, and it runs.
-    ".ascii \".text\\0\\0\\0\"",
-    ".long 0x400, 0x1000, 0x400, 0x200, 0, 0, 0, 0x60000020",
-    ".org 10b + 0x200, 0",
-    "20: sub rsp, 40",
+    "sub rsp, 40",
     // An event that is set.
     "xor ecx, ecx",
     "xor edx, edx",
@@ -641,24 +676,6 @@ code!(
     "or edi, eax",
     "add rsp, 40",
     "ret",
-    ".balign 8",
-    // One library: the names, the library's name, and the addresses. Then an empty entry.
-    "30: .long 0x1000 + (40f - 20b), 0, 0, 0x1000 + (60f - 20b), 0x1000 + (50f - 20b)",
-    ".long 0, 0, 0, 0, 0",
-    "40: .quad 0x1000 + (61f - 20b), 0x1000 + (62f - 20b), 0x1000 + (63f - 20b)",
-    ".quad 0x1000 + (64f - 20b), 0x1000 + (65f - 20b), 0",
-    "50: .quad 0x1000 + (61f - 20b)",
-    "51: .quad 0x1000 + (62f - 20b)",
-    "52: .quad 0x1000 + (63f - 20b)",
-    "53: .quad 0x1000 + (64f - 20b)",
-    "54: .quad 0x1000 + (65f - 20b), 0",
-    "60: .asciz \"KERNEL32.dll\"",
-    "61: .asciz \"\\0\\0CreateEventW\"",
-    "62: .asciz \"\\0\\0SetEvent\"",
-    "63: .asciz \"\\0\\0ResetEvent\"",
-    "64: .asciz \"\\0\\0WaitForSingleObject\"",
-    "65: .asciz \"\\0\\0ExitProcess\"",
-    ".org 10b + 0x600, 0",
 );
 /// It's set, and two look. It's set and reset, and one looks. It's set, and two look.
 #[test]
@@ -756,6 +773,121 @@ fn a_wait_for_several_looks_first() {
             ],
         );
         assert_eq!(found.more[4][0], 1, "which one it was");
+        nothing_is_left(machine);
+    })
+}
+
+// It waits for several events. The exit code has a digit for each wait: which event it was, 8 if the time was over, 9 for error 87, and 10 for
+// error 1, which stands for "nobody has written it".
+file!(
+    several_events_file,
+    // Two events that are reset by themselves. The second is set.
+    "sub rsp, 104",
+    "xor ecx, ecx",
+    "xor edx, edx",
+    "xor r8d, r8d",
+    "xor r9d, r9d",
+    "call qword ptr [rip + 50f]",
+    "mov r12, rax",
+    "xor ecx, ecx",
+    "xor edx, edx",
+    "mov r8d, 1",
+    "xor r9d, r9d",
+    "call qword ptr [rip + 50f]",
+    "mov r13, rax",
+    // The list has eight: the first one, but for the second place and the last.
+    "lea rbx, [rsp + 32]",
+    "xor eax, eax",
+    "21: mov [rbx + 8 * rax], r12",
+    "inc eax",
+    "cmp eax, 8",
+    "jne 21b",
+    "mov [rbx + 8], r13",
+    "mov [rbx + 56], r13",
+    "xor edi, edi",
+    // Any of two, twice.
+    "mov ecx, 2",
+    "xor r8d, r8d",
+    "call 25f",
+    "mov ecx, 2",
+    "xor r8d, r8d",
+    "call 25f",
+    // Both, and one of them is set. Then any of them.
+    "mov rcx, r12",
+    "call qword ptr [rip + 51f]",
+    "mov ecx, 2",
+    "mov r8d, 1",
+    "call 25f",
+    "mov ecx, 2",
+    "xor r8d, r8d",
+    "call 25f",
+    // All of one.
+    "mov rcx, r12",
+    "call qword ptr [rip + 51f]",
+    "mov ecx, 1",
+    "mov r8d, 1",
+    "call 25f",
+    // None, and more than there can be.
+    "xor ecx, ecx",
+    "xor r8d, r8d",
+    "call 25f",
+    "mov ecx, 65",
+    "xor r8d, r8d",
+    "call 25f",
+    // Any of eight, and only the last one is set.
+    "mov [rbx + 8], r12",
+    "mov rcx, r13",
+    "call qword ptr [rip + 51f]",
+    "mov ecx, 8",
+    "xor r8d, r8d",
+    "call 25f",
+    "mov ecx, edi",
+    "call qword ptr [rip + 54f]",
+    "ud2",
+    // A wait without a time.
+    "25: sub rsp, 40",
+    "mov rdx, rbx",
+    "xor r9d, r9d",
+    "call qword ptr [rip + 55f]",
+    "cmp eax, 8",
+    "jb 28f",
+    "mov ecx, 8",
+    "cmp eax, 0x102",
+    "je 27f",
+    "mov ecx, 15",
+    "cmp eax, -1",
+    "jne 27f",
+    "call qword ptr [rip + 56f]",
+    "mov ecx, 9",
+    "cmp eax, 87",
+    "je 27f",
+    "mov ecx, 10",
+    "cmp eax, 1",
+    "je 27f",
+    "mov ecx, 15",
+    "27: mov eax, ecx",
+    "28: shl edi, 4",
+    "or edi, eax",
+    "add rsp, 40",
+    "ret",
+);
+/// What only `kernel32` knows of a wait for several: its answers, and that it refuses to wait for all of them.
+#[test]
+fn a_wait_for_several_events_through_kernel32() {
+    alone(|| {
+        let machine = machine(1);
+        let what = Program::new(several_events_file().to_vec());
+        let end = run(&machine, what.try_into().expect("it can start")).end;
+        assert_eq!(end.how, How::Exited);
+        let [over, nonsense, unwritten] = [8, 9, 10];
+        // If a wait for both ended with one, that one wouldn't be there for the next wait.
+        let digits = [1, over, unwritten, 0, 0, nonsense, nonsense, 7];
+        let code = digits.into_iter().fold(0, |code, digit| code << 4 | digit);
+        assert_eq!(
+            end.code, code,
+            "a wait said something else: {:#x}",
+            end.code
+        );
         nothing_is_left(machine);
     })
 }
