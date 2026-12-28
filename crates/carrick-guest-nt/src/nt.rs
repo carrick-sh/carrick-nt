@@ -156,22 +156,16 @@ impl<S: Sys> NtProcess<S> {
         at: &mut At<'_, Top>,
         handle: NtHandle,
     ) -> Result<Option<Ref<Stream<S>>>, NtStatus> {
-        if wrong!(EveryHandleIsTheOutput) {
-            return self.output_at(at, NtHandle::FIRST_OUTPUT);
-        }
-        self.output_at(at, handle)
-    }
-    fn output_at(
-        &self,
-        at: &mut At<'_, Top>,
-        handle: NtHandle,
-    ) -> Result<Option<Ref<Stream<S>>>, NtStatus> {
-        match self.handles.with(at, |all, _| all.get(handle))? {
-            Object::Output(out) => Ok(out),
+        match self.handles.with(at, |all, _| all.get(handle)) {
+            Ok(Object::Output(out)) => Ok(out),
+            _ if wrong!(EveryHandleIsTheOutput) && handle != NtHandle::FIRST_OUTPUT => {
+                self.output(at, NtHandle::FIRST_OUTPUT)
+            }
             // Real Windows Server 2025 returns `STATUS_ACCESS_DENIED` when writing to the input handle
             // (`write_edges.json`, `write_to_pipes.json`).
-            Object::Input(_) => Err(NtStatus::STATUS_ACCESS_DENIED),
-            Object::Waitable(_) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
+            Ok(Object::Input(_)) => Err(NtStatus::STATUS_ACCESS_DENIED),
+            Ok(Object::Waitable(_)) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
+            Err(why) => Err(why),
         }
     }
     /// From now on it's nobody's handle. What it was for may still have others.

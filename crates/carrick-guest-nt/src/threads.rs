@@ -258,9 +258,9 @@ pub(crate) fn end<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: Call) -> E
     let [code, ..] = call.first;
     let code = low_half(code);
     (me.object).will_end(&mut cx.at, NtStatus::from_raw(code));
-    if wrong!(AnEndIsToldTooEarly) {
+    if wrong!(AnEndIsToldTooEarly) && me.memory.is_some() {
         me.object.has_ended(&mut cx.at);
-        // The others go on, and it's late.
+        // The first thread hears that and goes on, and this one is late.
         let late = core::time::Duration::from_millis(200);
         let limit = crate::waits::Limit::After(late);
         let (Ok(_) | Err(_)) = crate::waits::waits(cx, None, limit);
