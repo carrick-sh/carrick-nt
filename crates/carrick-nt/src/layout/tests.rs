@@ -1,4 +1,5 @@
 use super::*;
+use crate::launch::MOST;
 use carrick_nt_payload::Image;
 use carrick_wire::bytes_of;
 use std::{fs, path::Path};
@@ -196,6 +197,27 @@ fn what_cant_be_said_is_refused() {
         assert_eq!(refuses(bad), Some(BadProgram::Environment), "{name:?}");
     }
     assert!(matches!(laid_out(b"MZ"), Err(BadProgram::File(_))));
+}
+/// Whoever makes a launch hears that it can't be, before there is a machine. One zero less, and it fits.
+#[test]
+fn a_long_launch_is_refused() {
+    let with = |len| Parameters {
+        environment: vec![("a".into(), "x".repeat(len))],
+        ..Parameters::default()
+    };
+    let len = |of: Result<Vec<u8>, BadProgram>| of.expect("it can start").len();
+    let short = 1 << 10;
+    let rest = len(first(&hello(), &with(short))) - 2 * short;
+    // Each letter has two bytes, and a list ends at a multiple of 8.
+    let most = (MOST - rest) / 2;
+    let longest = len(first(&hello(), &with(most)));
+    assert!((MOST - 8..=MOST).contains(&longest), "{longest} bytes");
+    let more = first(&hello(), &with(most + 8));
+    assert_eq!(
+        more.err(),
+        Some(BadProgram::TooLong { most: MOST }),
+        "it has a launch"
+    );
 }
 /// Command and payload together may have 1 MiB. What is in the list depends on how many parts a program has and on what it's told, and
 /// not on how long the parts are.

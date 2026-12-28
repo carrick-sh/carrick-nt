@@ -287,6 +287,8 @@ pub(crate) fn says_how<S: Sys>(cx: &mut Cx<'_, S>, to: UserRange, len: usize) ->
 /// the stream (and concurrent writes to mapped pages may be observed). That race is the
 /// program's own doing.
 ///
+/// A place where something goes has the same rule for guard pages as [`probe_writable`].
+///
 /// Bare: an address and a count of bytes, as the program has written them.
 #[inline(never)]
 pub(crate) fn probe<S: Sys>(
@@ -304,8 +306,9 @@ pub(crate) fn probe<S: Sys>(
     let mut probed: usize = 0;
     loop {
         let va = UserVa::new(page).ok_or(nowhere)?;
-        let there = cx.space.resolve(&mut cx.at, &cx.me, va, access);
-        if let Err(why) = there {
+        if access == Access::Write && !wrong!(AnAnswersPagesHaveNoGuard) {
+            has_place(cx, va)?
+        } else if let Err(why) = cx.space.resolve(&mut cx.at, &cx.me, va, access) {
             may_try_again(cx, va, access, why)?;
             continue;
         }

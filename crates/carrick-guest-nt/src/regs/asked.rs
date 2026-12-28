@@ -4,8 +4,8 @@ use super::{
     told::{FRESH, NOWHERE, X87_AND_SSE, get, get_into, registers, regs, take_float, x87_and_sse},
 };
 use crate::{
-    door::{Early, not_copied, range},
-    stops::Question,
+    door::{Early, not_copied, probe_writable, range},
+    stops::{Question, Wish},
 };
 use carrick_arch::Arch;
 use carrick_kernel::Cx;
@@ -61,9 +61,12 @@ impl Parts {
 /// `CONTEXT` lies at a multiple of this.
 const ALIGNED: u64 = 16;
 /// What the program says in its record.
-pub(super) fn parts<S: Sys>(cx: &mut Cx<'_, S>, context: u64) -> Result<Parts, Early> {
+pub(super) fn parts<S: Sys>(cx: &mut Cx<'_, S>, context: u64, wish: Wish) -> Result<Parts, Early> {
     if !context.is_multiple_of(ALIGNED) {
         return Err(NtStatus::STATUS_DATATYPE_MISALIGNMENT.into());
+    }
+    if wish == Wish::Tell && !wrong!(ARecordHasNoGuard) {
+        probe_writable(cx, context, size_of::<Context>())?;
     }
     let at = context.saturating_add(offset_of!(Context, registers.parts) as u64);
     let at = range(at, size_of::<u32>()).ok_or(NtStatus::STATUS_ACCESS_VIOLATION)?;

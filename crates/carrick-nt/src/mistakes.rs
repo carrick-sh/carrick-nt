@@ -18,6 +18,8 @@ carrick_wire::mistakes! {
     DelayImportsAreIgnored => ["carrick-nt layout::tests::delay_imports_are_refused" says "delay imports were ignored"];
     /// A program's own path has a zero in it, or there is none, and it starts all the same.
     AnyPathWillDo => ["carrick-nt layout::tests::what_cant_be_said_is_refused" says "a path that can't be"];
+    /// A launch is longer than one may be, and only the machine says so.
+    ALongLaunchIsFoundLate => ["carrick-nt layout::tests::a_long_launch_is_refused" says "it has a launch"];
     /// Every part of a program has the bytes of the first one.
     EachPartGetsTheFirstBytes => ["carrick-nt a_program_longer_than_a_launch" says "its last bytes"];
     /// Each launch writes the program's bytes into a file of its own. The machine keeps all of them, and has no room for new ones in the end.

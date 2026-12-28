@@ -70,7 +70,7 @@ pub fn encode_environment_block<K: AsRef<str>, V: AsRef<str>>(vars: &[(K, V)]) -
 }
 
 /// Builder configuration for process and thread memory structures.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct ProcessMemoryConfig<'a> {
     pub teb_va: VirtualAddress,
     pub peb_va: VirtualAddress,
@@ -108,7 +108,7 @@ impl<'a> Default for ProcessMemoryConfig<'a> {
 }
 
 /// The constructed memory images for TEB, PEB, and Process Parameters.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct ProcessMemoryImage {
     /// Raw byte buffer for the TEB.
     pub teb_bytes: Vec<u8>,

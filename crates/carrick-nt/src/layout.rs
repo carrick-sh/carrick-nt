@@ -75,8 +75,8 @@ impl Program {
 }
 /// What a program is told as it starts.
 ///
-/// All of it has to go into one launch, and that may have 1 MiB. The machine refuses a longer one with [`carrick::Error::TooBig`].
-#[derive(Clone, Debug)]
+/// All of it has to go into one launch, and that may have 1 MiB. [`Program::launch`] refuses a longer one with [`BadProgram::TooLong`].
+#[derive(Clone)]
 pub struct Parameters {
     /// Where the program thinks that its file is, as Windows writes a path. Nobody looks there.
     pub path: String,
@@ -93,6 +93,17 @@ impl Default for Parameters {
             command_line: String::new(),
             environment: Vec::new(),
         }
+    }
+}
+/// The names in the environment, and how long the command line is.
+impl fmt::Debug for Parameters {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let names: Vec<_> = self.environment.iter().map(|(name, _)| name).collect();
+        f.debug_struct("Parameters")
+            .field("path", &self.path)
+            .field("command_line_bytes", &self.command_line.len())
+            .field("environment_names", &names)
+            .finish()
     }
 }
 /// Why a program can't start.
@@ -115,6 +126,11 @@ pub enum BadProgram {
     Path,
     /// A name or a value has a zero in it, or a name is empty or has a `=` in it.
     Environment,
+    /// All that it's told is longer than a launch may be, together with the list of its parts.
+    TooLong {
+        /// In bytes.
+        most: usize,
+    },
     /// The data that each of its threads should have (`.tls`) isn't in its file.
     ThreadLocal,
     /// It has delay-loaded imports, which are not supported yet.
@@ -153,6 +169,12 @@ impl fmt::Display for BadProgram {
             BadProgram::CommandLine => f.write_str("its command line is too long, or has a zero"),
             BadProgram::Path => f.write_str("its own path is empty or too long, or has a zero"),
             BadProgram::Environment => f.write_str("its environment has a name that can't be"),
+            BadProgram::TooLong { most } => {
+                write!(
+                    f,
+                    "a launch may have {most} bytes, and its environment and command line don't fit"
+                )
+            }
             BadProgram::ThreadLocal => {
                 f.write_str("its thread-local data (.tls) is not in its file")
             }

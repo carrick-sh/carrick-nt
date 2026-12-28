@@ -113,16 +113,39 @@ pub extern "system" fn WerSetFlags(flags: u32) -> u32 {
     DONE
 }
 
+/// Which bits of `MXCSR` a program may set. If the CPU says 0, it means `0xffbf` ("Guidelines for Writing to the MXCSR Register").
+///
+/// Bare: bits, as the CPU has them.
+fn mxcsr_bits() -> u32 {
+    let mut area = SavedArea([0; 128]);
+    // SAFETY: every x86-64 CPU has this instruction, and the area is as long as it needs, at a multiple of 16.
+    unsafe { core::arch::x86_64::_fxsave64(area.0.as_mut_ptr().cast()) }
+    match area.0[7] {
+        0 => 0xffbf,
+        some => some,
+    }
+}
+/// What FXSAVE writes, in words of 4 bytes.
+#[repr(C, align(16))]
+struct SavedArea([u32; 128]);
 /// Citations:
 /// - Microsoft Learn: IsProcessorFeaturePresent function
 #[no_mangle]
 pub extern "system" fn IsProcessorFeaturePresent(feature: u32) -> i32 {
     let one = __cpuid(1);
-    let seven = if __cpuid(0).eax >= 7 {
-        __cpuid_count(7, 0).ebx
-    } else {
-        0
-    };
+    let (mut seven, mut seven_more, mut extended) = ([0; 2], 0, [0; 2]);
+    if __cpuid(0).eax >= 7 {
+        let its = __cpuid_count(7, 0);
+        seven = [its.ebx, its.ecx];
+        // It says itself how many parts it has.
+        if its.eax >= 1 {
+            seven_more = __cpuid_count(7, 1).edx
+        }
+    }
+    if __cpuid(0x8000_0000).eax >= 0x8000_0001 {
+        let its = __cpuid(0x8000_0001);
+        extended = [its.ecx, its.edx]
+    }
     let mut kept = 0;
     if one.ecx & CpuSays::KEEPS != 0 {
         // SAFETY: the kernel has switched this instruction on, or the CPU wouldn't say so.
@@ -133,6 +156,9 @@ pub extern "system" fn IsProcessorFeaturePresent(feature: u32) -> i32 {
     let says = CpuSays {
         one: [one.ecx, one.edx],
         seven,
+        seven_more,
+        extended,
+        mxcsr: mxcsr_bits(),
         kept,
     };
     can(feature, says).into()

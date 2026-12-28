@@ -106,16 +106,22 @@ impl Reports {
     }
 }
 
-/// What the instruction CPUID says ("Intel 64 and IA-32 Architectures Software Developer's Manual"), and which registers the kernel keeps for
-/// a program.
+/// What the instruction CPUID says ("Intel 64 and IA-32 Architectures Software Developer's Manual", and AMD's for the extended leaves), and which
+/// registers the kernel keeps for a program. Our machine shows a CPU of its own there, with fewer features than the host's.
 ///
 /// Bare: bits, as the CPU has them.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct CpuSays {
     /// ECX and EDX of leaf 1.
     pub one: [u32; 2],
-    /// EBX of leaf 7.
-    pub seven: u32,
+    /// EBX and ECX of leaf 7.
+    pub seven: [u32; 2],
+    /// EDX of the second part of leaf 7.
+    pub seven_more: u32,
+    /// ECX and EDX of leaf 0x8000_0001.
+    pub extended: [u32; 2],
+    /// Which bits a program may set in `MXCSR`, as FXSAVE says it.
+    pub mxcsr: u32,
     /// The lower half of XCR0, or 0 if there is none.
     pub kept: u32,
 }
@@ -123,29 +129,54 @@ impl CpuSays {
     /// OSXSAVE, in ECX of leaf 1: a program can ask which registers the kernel keeps.
     pub const KEEPS: u32 = 1 << 27;
 }
-/// `IsProcessorFeaturePresent`, for the numbers that Microsoft's page has for x86-64. A longer vector register counts only if the kernel keeps it.
+/// `IsProcessorFeaturePresent`, for the numbers that Microsoft's page has for x86-64. A longer register counts only if the kernel keeps it.
 ///
 /// Bare: the number of a feature, as a program says it.
 pub fn can(feature: u32, says: CpuSays) -> bool {
-    let CpuSays { one, seven, kept } = says;
-    let [ecx, edx] = one;
+    let CpuSays {
+        one: [ecx, edx],
+        seven: [ebx, ecx_7],
+        seven_more,
+        extended: [ecx_ext, edx_ext],
+        mxcsr,
+        kept,
+    } = says;
     let has = |bits: u32, nth: u32| bits & (1 << nth) != 0;
     let keeps = |all: u32| kept & all == all || wrong!(NobodyKeepsThem);
     match feature {
         2 => has(edx, 8),
         3 => has(edx, 23),
         6 => has(edx, 25),
+        7 => has(edx_ext, 31),
         8 => has(edx, 4),
+        // "All x64 processors always return a nonzero value for this feature."
+        9 => !wrong!(OnlyOldFeaturesCount),
         10 => has(edx, 26),
+        // Denormals are zeros: bit 6 of `MXCSR`.
+        11 => has(mxcsr, 6),
+        12 => has(edx_ext, 20),
         13 => has(ecx, 0),
         14 => has(ecx, 13),
         17 => has(ecx, 27),
+        // The kernel lets programs use them wherever the CPU has them.
+        22 => has(ebx, 0),
+        // `int 0x29` is there on every Windows since 8.
+        23 => true,
+        28 => has(ecx, 30),
+        32 => has(edx_ext, 27),
+        33 => has(ecx_7, 22),
+        35 => has(ecx_ext, 29),
         36 => has(ecx, 9),
         37 => has(ecx, 19),
         38 => has(ecx, 20),
         39 => has(ecx, 28) && keeps(0b110),
-        40 => has(seven, 5) && keeps(0b110),
-        41 => has(seven, 16) && keeps(0b1110_0110),
+        40 => has(ebx, 5) && keeps(0b110),
+        41 => has(ebx, 16) && keeps(0b1110_0110),
+        42 => has(ebx, 9),
+        60 => has(ebx, 8),
+        61 => has(ecx_7, 28),
+        89 => has(ecx_7, 5),
+        90 => has(seven_more, 21) && keeps(1 << 19),
         _ => false,
     }
 }

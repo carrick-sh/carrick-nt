@@ -2,7 +2,7 @@
 use crate::{
     door::Early,
     exception::Exception,
-    stops::Question,
+    stops::{Question, Wish},
     threads::{Begins, ThreadNr},
 };
 use carrick_arch::{Arch, UserRegs, UserVa};
@@ -77,10 +77,11 @@ pub trait NtRegs: AskedRegs {
     fn goes_on<S: Sys>(cx: &mut Cx<'_, S>, context: u64, more: u64) -> Result<(), AccessError>
     where
         S::A: Arch<Regs = Self, Extra = Self::Extra>;
-    /// Which parts of its record a program means, for a question about a thread's registers. Whatever else is wrong with it, it's refused.
+    /// Which parts of its record a program means, for a question about a thread's registers. Whatever else is wrong with it, it's refused. If
+    /// the answer goes there, there is a place for all of it.
     ///
     /// Bare: the record's address, as the program has written it. So it is in the next two.
-    fn parts<S: Sys>(cx: &mut Cx<'_, S>, context: u64) -> Result<Parts, Early>
+    fn parts<S: Sys>(cx: &mut Cx<'_, S>, context: u64, wish: Wish) -> Result<Parts, Early>
     where
         S::A: Arch<Regs = Self, Extra = Self::Extra>;
     /// From the program's record into a question.
@@ -201,11 +202,11 @@ impl NtRegs for Regs {
     {
         told::goes_on(cx, context, more)
     }
-    fn parts<S: Sys>(cx: &mut Cx<'_, S>, context: u64) -> Result<Parts, Early>
+    fn parts<S: Sys>(cx: &mut Cx<'_, S>, context: u64, wish: Wish) -> Result<Parts, Early>
     where
         S::A: Arch<Regs = Regs, Extra = Extra>,
     {
-        asked::parts(cx, context)
+        asked::parts(cx, context, wish)
     }
     fn gets<S: Sys>(
         cx: &mut Cx<'_, S>,

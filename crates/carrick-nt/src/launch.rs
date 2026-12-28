@@ -8,7 +8,7 @@ use carrick_arch::{PAGE, Rights, VaRange};
 use carrick_guest_nt::NT;
 use carrick_nt_payload::{Image, Lie, PROGRAM, Part, Region, Start, Stretch};
 use carrick_wire::{
-    WallTime, bytes_of,
+    MOST_BYTES, WallTime, bytes_of,
     image::{Facts, NameNr, NodeNr, OwnerBytes, PackedHead, PackedName, PackedNode, Sizes},
     wrong,
 };
@@ -68,6 +68,10 @@ impl Parts {
         Ok(into)
     }
 }
+/// So long may a payload be. The kernel has no room for a longer one.
+///
+/// Bare: a count of bytes.
+pub(crate) const MOST: usize = MOST_BYTES as usize;
 /// The payload for a program whose parts are in a file and in `own`. [`BadProgram::Place`] if two of them have the same page, or if one is where
 /// no program can be.
 ///
@@ -75,7 +79,11 @@ impl Parts {
 pub(crate) fn list(start: Start, in_file: &[Part], own: &Parts) -> Result<Vec<u8>, BadProgram> {
     let mut all = [in_file, &own.all].concat();
     all.sort_by_key(|part| part.pages.start);
-    let mut into = vec![0; Image::len(&all, &own.bytes).ok_or(BadProgram::Place)?];
+    let len = Image::len(&all, &own.bytes).ok_or(BadProgram::Place)?;
+    if len > MOST && !wrong!(ALongLaunchIsFoundLate) {
+        return Err(BadProgram::TooLong { most: MOST });
+    }
+    let mut into = vec![0; len];
     Image::write(start, &all, &own.bytes, &mut into).ok_or(BadProgram::Place)?;
     Ok(into)
 }

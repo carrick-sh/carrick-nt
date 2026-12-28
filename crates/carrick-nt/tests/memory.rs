@@ -4,7 +4,7 @@
 mod common;
 #[macro_use]
 mod ours;
-use carrick::How;
+use carrick::{How, LaunchSpec, Stdin};
 use carrick_arch::PAGE;
 use carrick_nt_abi::{MemoryInformation, NtServiceId, NtStatus};
 use common::*;
@@ -291,6 +291,95 @@ fn a_write_from_a_guard_page() {
         assert_eq!(found.stdout, [0; 8]);
         let [before, after] = [0, 1].map(|nth| told(&found, nth)[4]);
         assert_eq!([before, after], [WRITE | GUARD, WRITE]);
+        nothing_is_left(machine);
+    })
+}
+/// Each page is a guard page as something goes there. The program hears of that, and finds an ordinary page the next time. Real Windows says so
+/// of the first and the third (`memory_pages.json`, `memory_rules.json`).
+#[test]
+fn an_answer_uses_a_guard_up() {
+    let port = 16;
+    let first = |nth| AT + nth * LEN;
+    let calls = [
+        ("VirtualQuery's answer", tell(CODE, first(0))),
+        (
+            "a list of packets",
+            asks(NtServiceId::TakesPackets, [port, first(1), 1, 0]),
+        ),
+        (
+            "what a read brings",
+            Asks {
+                number: NtServiceId::NtReadFile.as_u32().into(),
+                ..Asks::write(4, first(2), 8, BLOCKS)
+            },
+        ),
+        (
+            "a thread's registers",
+            asks(NtServiceId::TellsRegisters, [u64::MAX - 1, first(3)]),
+        ),
+    ];
+    alone(move || {
+        let machine = machine(1);
+        let mut all = vec![
+            asks(NtServiceId::MakesPort, []),
+            asks(NtServiceId::PutsPacket, [port, 1, 2, 3]),
+            allocate(AT, calls.len() as u64 * LEN, BOTH, WRITE | GUARD),
+        ];
+        let mut expected = vec![
+            (NtStatus::STATUS_SUCCESS, "a port"),
+            (NtStatus::STATUS_SUCCESS, "a packet"),
+            (NtStatus::STATUS_SUCCESS, "four guard pages"),
+        ];
+        for (what, call) in calls {
+            all.extend([call; 2]);
+            expected.extend([
+                (NtStatus::STATUS_GUARD_PAGE_VIOLATION, what),
+                (NtStatus::STATUS_SUCCESS, what),
+            ])
+        }
+        let what = LaunchSpec {
+            stdin: Stdin::Bytes(b"abcdefgh".to_vec()),
+            ..ours::calls(&all)
+        };
+        expect(&found(&all, run(&machine, what)), &expected);
+        nothing_is_left(machine);
+    })
+}
+/// `memory_pages.json` has each flag alone.
+#[test]
+fn a_flag_that_means_nothing() {
+    const WRONG: u64 = status(NtStatus::STATUS_INVALID_PARAMETER);
+    alone(|| {
+        let machine = machine(1);
+        let flags = [0x1, 0x20, 0x20_0000, 0x40, 0x4000_0000];
+        let all = flags.map(|flag| allocate(0, LEN, BOTH | flag, WRITE));
+        let found = found(&all, run(&machine, calls(&all)));
+        assert_eq!(
+            found.answers[..3],
+            [SUCCESS; 3],
+            "a flag that Windows doesn't mind"
+        );
+        assert_eq!(
+            found.answers[3..],
+            [WRONG; 2],
+            "a flag that isn't let through"
+        );
+        nothing_is_left(machine);
+    })
+}
+/// `memory_pages.json`.
+#[test]
+fn a_protection_may_take_its_own_answer_away() {
+    alone(|| {
+        let machine = machine(1);
+        let all = [
+            allocate(AT, LEN, BOTH, WRITE),
+            asks(NtServiceId::ProtectsMemory, [AT, LEN, READ, AT]),
+            tell(AT, answer(0)),
+        ];
+        let found = found(&all, run(&machine, calls(&all)));
+        assert_eq!(found.answers, [SUCCESS; 3], "it has worked all the same");
+        assert_eq!(told(&found, 0)[4], READ);
         nothing_is_left(machine);
     })
 }

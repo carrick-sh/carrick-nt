@@ -98,4 +98,6 @@ carrick_wire::mistakes! {
     TwoEndTheProgram => ["carrick-nt-user one_thread_ends_the_program" says "another thread is doing it"];
     /// The CPU can compute with longer registers, and a program uses them although nobody keeps them for it.
     NobodyKeepsThem => ["carrick-nt-user a_register_counts_if_somebody_keeps_it" says "the kernel doesn't keep it"];
+    /// Microsoft's page says that a feature is there on every x86-64 CPU, and a program hears no.
+    OnlyOldFeaturesCount => ["carrick-nt-user each_feature_has_its_bit" says "9 is always there"];
 }

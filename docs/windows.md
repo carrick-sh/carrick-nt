@@ -83,7 +83,7 @@ A program's file can say that each thread has some data of its own, and name fun
 - **`SetProcessPriorityBoost` says yes and changes nothing.** Our kernel has no such boost.
 - **`SetThreadPriority` says yes and changes nothing.** All threads get their turns alike. The kernel under us has no priorities yet.
 - **Nobody makes a report about a program that fails.** A program finds with `WerGetFlags` what it has set with `WerSetFlags`, and that's all.
-- **`IsProcessorFeaturePresent` says what the CPU of the host can do.** The recordings ask only about features that every x86-64 CPU has, and about numbers that mean nothing.
+- **`IsProcessorFeaturePresent` says what our machine's CPU can do.** The machine shows each program the same CPU, with AVX2 and without AVX-512, `RDRAND`, `RDTSCP` and fast `REP MOVSB`, also if the host has them. The recordings ask only about features that every x86-64 CPU has, and about numbers that mean nothing.
 - **Our Windows is 10.0.26100**, because all of our recordings come from that one.
 
 ## Completion ports
@@ -112,10 +112,14 @@ We chose these, and real Windows may do something else.
 - `GetModuleHandleW` with the name of the program's own `.exe` file says that there is no such library. With null it gives the program's place.
 - `FreeLibrary` says that there is no such library for an address where none begins.
 - `LoadLibraryExW` takes any mixture of the flags that say where to look, also one that Microsoft's page doesn't allow.
+- `MEM_COMMIT` works also below a thread's stack, on the pages that nobody may touch. A thread that needs more than its stack finds memory there then. Windows was asked about a page that the stack uses.
 - `MEM_COMMIT` for a page of a program's file is refused with error 5. Windows was asked about a page of code only (`memory_pages.json`).
-- If the place for an answer of the kernel is a guard page, the guard is used up, and the error has the number of the alarm, `0x80000001`. Windows was asked about `VirtualProtect` and `VirtualQuery` (`memory_pages.json`). Here it's the same for the status block of `NtWriteFile`.
+- If the place for an answer of the kernel is a guard page, the guard is used up, and the error has the number of the alarm, `0x80000001`. Windows was asked about `VirtualProtect`, `VirtualQuery` (`memory_pages.json`) and what `ReadFile` brings (`memory_rules.json`). Here it's the same for the status block of a read or a write, for the list of `GetQueuedCompletionStatusEx` and for the record of `GetThreadContext`. If the kernel only reads something there, such as the list of handles for `WaitForMultipleObjects` or the record of `SetThreadContext`, the call fails with error 998, and the guard stays.
+- `GetThreadContext` wants a place for the whole record, also if it's asked for a part.
 - `WriteConsoleW` to a device says the same as to a pipe, error 1. Windows was asked about a pipe.
-- `IsProcessorFeaturePresent` says that there is no feature for the numbers on Microsoft's page that are about other CPUs.
+- `IsProcessorFeaturePresent` says no for the numbers on Microsoft's page that are about other CPUs. It also does for the two about running a virtual machine (20 and 21), because a program can't do that here. It says yes for `__fastfail` (23). `int 0x29` is there, but it looks like a bad address, as said above.
+- `FreeEnvironmentStringsW` gives back whatever memory begins at that address, also some that came from `VirtualAlloc`. If the copy has gone already, it says no with error 487.
+- If nobody can read the record that a program gives to `RaiseFailFastException`, that is an ordinary exception, and the program's handlers are asked.
 - `RaiseFailFastException` looks at no flag, and ends the program with the record's code. Windows was asked only with the one that says where the exception was (`more_answers-fail-fast.json`, `more_answers-fail-fast-record.json`).
 - An input that nobody has given is a device from which nothing comes. `ReadFile` says yes for it, with 0 bytes.
 - If two things are wrong in one call of `NtQueryInformationFile`, it names the number of the property first, then the room for it, then the places, then the handle.

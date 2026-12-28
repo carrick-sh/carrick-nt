@@ -484,7 +484,7 @@ fn commit<S: Sys>(
     let (at, me) = (&mut cx.at, &cx.me);
     let done = cx.space.change(at, me, |all, at| {
         let (_, region) = regions.with(at, |its, _| its.with_all(pages))?;
-        // A stack's pages are there already, and may get another protection. A file's have theirs from the file.
+        // A stack's pages are there already, and may get another protection. Those below it aren't, and come. A file's have theirs from the file.
         if region.kind == Kind::File && !wrong!(AFilesPageIsOrdinary) {
             return Err(NtStatus::STATUS_ACCESS_DENIED.into());
         }
