@@ -87,7 +87,17 @@ fn compare_one(
     compare(all, what.into(), said.iter().map(|it| Some(&**it)));
 }
 
-/// The first of these runs, if all of them did the same, and how many they were. Only the time may differ.
+/// What a person sees of one run: how it ended, and how long it took. If the runs don't agree, nothing else says that.
+///
+/// Bare: the first run is 1.
+pub fn in_one_line(nth: usize, run: &OracleReceipt) -> String {
+    let code = run.execution.exit_code;
+    let took = run.metadata.took.first();
+    let took = took.map_or("nobody knows how long".into(), ToString::to_string);
+    format!("run {nth}: exit code {code} ({code:#x}), {took}")
+}
+
+/// The first of these runs, if all of them did the same, how many they were, and how long each took. Only the times may differ.
 pub fn agreed(mut runs: Vec<OracleReceipt>) -> Result<OracleReceipt, NoRule> {
     let count = NonZeroUsize::new(runs.len()).ok_or(NoRule::NoRuns)?;
     if wrong!(OneRunIsEnough) {
@@ -128,8 +138,16 @@ pub fn agreed(mut runs: Vec<OracleReceipt>) -> Result<OracleReceipt, NoRule> {
             })
         }
     }
+    if wrong!(ASlowRunIsAnother) {
+        compare_one(&mut all, "how long it took", &runs, |run| {
+            format!("{:?}", run.metadata.took)
+        })
+    }
     if all.is_empty() {
+        let took = runs.iter().flat_map(|run| run.metadata.took.clone());
+        let took = took.collect();
         let mut first = runs.swap_remove(0);
+        first.metadata.took = took;
         first.metadata.runs = Some(count);
         Ok(first)
     } else {

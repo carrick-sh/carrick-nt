@@ -1,8 +1,9 @@
 //! A program is recorded only if it says the same in every run.
 use carrick_conformance_nt::{
-    receipt::{OracleHostInfo, OracleReceipt},
-    runs::{agreed, NoRule},
+    receipt::{OracleHostInfo, OracleReceipt, Took},
+    runs::{agreed, in_one_line, NoRule},
 };
+use std::time::Duration;
 
 fn run(output: &[u8], code: i32) -> OracleReceipt {
     run_with(output, b"", code)
@@ -88,9 +89,28 @@ fn runs_that_agree_are_one_recording() {
     let first = run(b"one\n", 5);
     let mut later = first.clone();
     later.metadata.captured_at_utc = "later".into();
+    let [short, long] = [4_500, 132_007].map(|its| Took::from(Duration::from_millis(its)));
+    let mut first = first;
+    first.metadata.took = vec![short];
+    later.metadata.took = vec![long];
     let recorded = agreed(vec![first.clone(), later]).expect("they agree");
     assert_eq!(recorded.metadata.runs.map(usize::from), Some(2));
+    assert_eq!(recorded.metadata.took, [short, long]);
     assert_eq!(recorded.execution, first.execution);
     let again = OracleReceipt::from_json_str(&recorded.to_json_string_pretty().expect("text"));
     assert_eq!(again.expect("a recording"), recorded);
+}
+/// If the runs don't agree there is no recording, and only this says which of them took long.
+#[test]
+fn each_run_says_how_long_it_took() {
+    let mut one = run(b"", -1_073_740_940);
+    assert_eq!(
+        in_one_line(1, &one),
+        "run 1: exit code -1073740940 (0xc0000374), nobody knows how long"
+    );
+    one.metadata.took = vec![Duration::from_millis(132_007).into()];
+    assert_eq!(
+        in_one_line(20, &one),
+        "run 20: exit code -1073740940 (0xc0000374), 132.007 s"
+    );
 }

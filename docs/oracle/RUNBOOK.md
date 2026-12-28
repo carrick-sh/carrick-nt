@@ -59,7 +59,7 @@ cargo run -p carrick-conformance-nt --bin carrick-oracle-capture -- --dry-run
 
 The recordings are in `tests/oracle/receipts/`, each with the name of its program. If a program has several, one for each word that it can be given, the word is behind a `-`: `exceptions-fault.json`. `cargo test -p carrick-conformance-nt --test programs` says which program has none.
 
-A program is recorded only if it says the same twenty times. The tool runs it so often, unless `--runs` says another number, and writes the recording only if all runs agree. The recording says how many they were. If they don't, it prints each line that differs. Such a line is no rule. It leaves the program, or is said in another way. To re-capture them after changing a program's source (or to capture a new program):
+A program is recorded only if it says the same twenty times. The tool runs it so often, unless `--runs` says another number, and writes the recording only if all runs agree. The recording says how many they were. It also has how long each run took, and nobody compares that. While it works, the tool prints the exit code and the time of each run, so both are there if the runs don't agree. If they don't, it prints each line that differs. Such a line is no rule. It leaves the program, or is said in another way. To re-capture them after changing a program's source (or to capture a new program):
 
 ```bash
 capture() {
@@ -95,8 +95,15 @@ done
 capture pipe_rules --timeout 120
 capture pipe_rules --app-args close --timeout 120 --output tests/oracle/receipts/pipe_rules-close.json
 capture pipe_rules --app-args suspended --timeout 120 --output tests/oracle/receipts/pipe_rules-suspended.json
-for name in tls_rules heap_rules address_waits rust_asks file_opens rust_names what_follows; do
+for name in tls_rules heap_rules address_waits rust_asks file_opens rust_names what_follows folder_lists last_words; do
   capture $name --timeout 60
+done
+for word in makes twice; do
+  capture last_words --app-args $word --timeout 60 --output tests/oracle/receipts/last_words-$word.json
+done
+# Not with `size-freed`: 19 of 20 runs ended with 0xc0000374, and one said 136 and went on.
+for word in size-null size-middle again-freed again-middle long-twice; do
+  capture heap_wrong --app-args $word --output tests/oracle/receipts/heap_wrong-$word.json
 done
 capture tls_rules --app-args terminate --output tests/oracle/receipts/tls_rules-terminate.json
 # The end of the last thread can take up to two and a half minutes, as for thread_rules.
@@ -143,6 +150,10 @@ capture echo_cmdline_env --app-args "arg1 arg2" --env CARRICK_TEST=differential_
 | `rust_asks` | what else a program with Rust's standard library asks: text in UTF-8 that is damaged or doesn't fit, which error belongs to which status of `ntdll`, and libraries with names such as `api-ms-win-core-synch-l1-2-0.dll` |
 | `file_opens` | opening and reading a file as a Go program does: which names it finds, which error each mistake is, what a handle and a name say of a file and a folder, reading from a place and behind the end, and whole paths. It works in a folder of its own and takes it away again |
 | `what_follows` | what comes after something has gone wrong: where a file's next read begins after one that had no place for its bytes, and what two handles of one file share. With the word `leaves` a function of its file calls `ExitThread` while `ExitProcess` runs, with `stays` another thread is there too, and with `twice` it gives a block of the heap back twice |
+| `folder_lists` | the names of a folder through its handle, as `os.ReadDir` of a Go program asks: how they come in pieces, what too little room does, and where a list begins again. Also what a handle says of its volume. It works in a folder of its own and takes it away again |
+| `last_thread` | **no recording, a person runs it and reads it.** With which code a program ends whose last thread returns 5 from the entry point: 0 in 19 of 20 runs, and 5 in one. `carrick-oracle-capture --runs 40 --timeout 240` prints the code and the time of each run. A run can take more than two minutes |
+| `last_words` | what the function of a program's file finds when it hears that the program ends: whether three other threads have gone by then, and with which code. With `makes` it makes a new thread, and with `twice` it calls `ExitProcess` once more, with another code |
+| `heap_wrong` | what the heap says of a block that it doesn't have: `HeapSize` and `HeapReAlloc` of one that has been given back and of an address inside a block, `HeapSize` of nothing, and a long block that is given back twice. Each word is one question, because the program may end with it |
 | `rust_names` | what every program with Rust's standard library names, whether it uses it or not: a mutex with a name, which thread may let it go, a thread's own registers (`RtlCaptureContext`), and `NtReadFile` with one thing wrong after the other |
 | `handler_ends` | how a program ends when nobody takes its exception: which frames hear of it, whether the filter is asked again, and with which code it ends. Each word is another way |
 | `timer_rules` | when a timer is due, when it's due again, and what setting and cancelling it does. `timer_rules.exe early` counts what ends before its time. That is for a person to read, and no recording |
