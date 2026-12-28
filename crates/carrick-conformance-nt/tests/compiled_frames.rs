@@ -249,6 +249,8 @@ const NEVER_CALLED: &[(&str, &[u32])] = &[
     ("unwinding.exe", &[0x1080, 0x10c0, 0x10cd, 0x10da, 0x1121]),
     // They move to a stack that no unwind code knows about.
     ("handler_rules.exe", &[0x1022, 0x1035]),
+    // It asks `RtlCaptureContext` about registers that it has set by hand, and moves the stack to a multiple of 16 for that.
+    ("rust_names.exe", &[0x1e33]),
 ];
 
 /// How many places were looked at, and what was wrong at the others.
