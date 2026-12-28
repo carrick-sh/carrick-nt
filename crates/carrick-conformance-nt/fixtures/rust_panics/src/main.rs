@@ -2,7 +2,7 @@
 //! `_CxxThrowException` and `__CxxFrameHandler3`, and this program asks what these two do.
 //!
 //! Conforms strictly to AGENTS.md clean-room rules:
-//! - No proprietary Microsoft SDK or MSVC runtime dependencies: `start.rs` has what the kit would add, and `libs` has empty files.
+//! - No proprietary Microsoft SDK or MSVC runtime dependencies: `start.rs` has what the kit would add, and `build.rs` makes empty files.
 //! - It names functions of `vcruntime140.dll` and has none of them in it. That library comes with Microsoft's redistributable, and the machine that
 //!   records needs it.
 //! - Depends on `windows-sys` (MIT-licensed metadata) and on Rust's own library (MIT or Apache-2.0).
