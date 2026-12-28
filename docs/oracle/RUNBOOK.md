@@ -71,7 +71,7 @@ capture() {
     --output tests/oracle/receipts/$name.json "$@" # a later --output replaces this one
 }
 for name in hello_console start_state wide_exit returns faults write_edges write_to_pipes write_partial; do capture $name; done
-for name in exceptions exceptions_stack handler_rules image_rules memory_rules waits_many thread_control file_rules unwinding thread_rules timer_rules library_names small_answers thread_stops; do capture $name; done
+for name in exceptions exceptions_stack handler_rules image_rules memory_rules waits_many thread_control file_rules unwinding thread_rules timer_rules library_names small_answers thread_stops memory_pages; do capture $name; done
 for name in handler_edges completion_port completion_port_threads; do capture $name; done
 for word in list-raises filter-raises instead no-stack nowhere mxcsr \
   lands-nowhere left-0 left-2 left-3 left-4; do
@@ -108,6 +108,7 @@ capture echo_cmdline_env --app-args "arg1 arg2" --env CARRICK_TEST=differential_
 | `handler_rules` | the edges of handling an exception: a list of handlers that changes while it is asked, an exception that can't go on, answers that no handler may give, a stack pointer that is unusual, and which registers count when the program goes on |
 | `image_rules` | what Windows takes for a good program file: relocations at unusual places, tables that end with their section, and sizes that aren't right. It makes small files, loads each as a library and starts it as a program. |
 | `memory_rules` | where a reservation lies, what each call refuses, guard pages, views of a section, and the page with the clock |
+| `memory_pages` | `VirtualAlloc`, `VirtualFree`, `VirtualProtect` and `VirtualQuery`: where memory lies, what each call refuses, two regions side by side, what each protection allows, and guard pages |
 | `waits_many` | waiting for any or all of several objects: which index, what is taken, and mutexes whose owner has ended |
 | `thread_control` | suspending a thread, its registers, asynchronous procedure calls, and ending it |
 | `file_rules` | names without case, forbidden names, sharing, and deleting or renaming what is open |
