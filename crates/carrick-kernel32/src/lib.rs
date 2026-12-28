@@ -12,7 +12,11 @@
 #![cfg(windows)]
 #![no_std]
 
-use carrick_nt_abi::{GuestVa, IoStatusBlock, NtHandle, NtStatus, Peb, RtlUserProcessParameters};
+use carrick_nt_abi::{
+    GuestVa, IoStatusBlock, NtHandle, NtStatus, Peb, RtlUserProcessParameters, Teb, ThreadSlots,
+    Win32Error,
+};
+use carrick_nt_user::{Change, Slots};
 use core::panic::PanicInfo;
 
 // The compiler makes what the linker needs for this by itself.
@@ -35,6 +39,19 @@ extern "system" {
     fn carrick_add_handler(is_first: u32, at_the_front: u32, handler: GuestVa) -> GuestVa;
     fn carrick_remove_handler(is_first: u32, handle: GuestVa) -> u32;
     fn carrick_set_filter(filter: GuestVa) -> GuestVa;
+    fn carrick_close(handle: NtHandle) -> NtStatus;
+    fn carrick_wait(object: NtHandle, milliseconds: u32) -> NtStatus;
+    fn carrick_sleep(milliseconds: u32) -> NtStatus;
+    fn carrick_make_event(stays: u32, is_set: u32, to: *mut NtHandle) -> NtStatus;
+    fn carrick_set_event(event: NtHandle, is_set: u32) -> NtStatus;
+    fn carrick_make_thread(
+        runs: GuestVa,
+        argument: GuestVa,
+        stack: u64,
+        to: *mut [u64; 2],
+    ) -> NtStatus;
+    fn carrick_exit_thread(code: u32) -> !;
+    fn carrick_tell_thread(thread: NtHandle, to: *mut [u32; 2]) -> NtStatus;
 }
 // `in_ntdll` jumps to these. Nobody calls them from here, so their arguments are left out.
 #[link(name = "ntdll", kind = "raw-dylib")]
@@ -276,11 +293,7 @@ pub unsafe extern "system" fn WriteFile(
         *lp_number_of_bytes_written = iosb.information as u32;
     }
 
-    if status.is_success() {
-        1 // TRUE
-    } else {
-        0 // FALSE
-    }
+    says(status)
 }
 
 /// Ends the calling process and all its threads.
@@ -420,6 +433,303 @@ in_ntdll! {
     /// # Safety
     /// Everything that it's told about has to be there.
     RtlVirtualUnwind => carrick_step_up;
+}
+
+/// The block of this thread.
+unsafe fn thread() -> *mut Teb {
+    let its: *mut Teb;
+    core::arch::asm!("mov {}, gs:[0x30]", out(reg) its, options(pure, nomem, nostack));
+    its
+}
+/// A program hears yes or no, and finds the reason for a no with [`GetLastError`]. A yes leaves the last one alone.
+unsafe fn says(status: NtStatus) -> i32 {
+    match Win32Error::of(status) {
+        None => 1,
+        Some(why) => {
+            SetLastError(why);
+            0
+        }
+    }
+}
+/// Citations:
+/// - Microsoft Learn: GetLastError function
+#[no_mangle]
+pub extern "system" fn GetLastError() -> Win32Error {
+    // SAFETY: each thread begins with its block.
+    unsafe { (*thread()).last_error }
+}
+/// Citations:
+/// - Microsoft Learn: SetLastError function
+#[no_mangle]
+pub extern "system" fn SetLastError(error: Win32Error) {
+    // SAFETY: as above.
+    unsafe { (*thread()).last_error = error }
+}
+
+/// Citations:
+/// - Microsoft Learn: CloseHandle function
+///
+/// # Safety
+/// Whoever still uses this handle hears that it's wrong, or uses another object that has it now.
+#[no_mangle]
+pub unsafe extern "system" fn CloseHandle(handle: NtHandle) -> i32 {
+    says(carrick_close(handle))
+}
+
+/// "The stack size is rounded up to the nearest page", and what Windows really reserves is a multiple of 64 KiB ("Thread Stack Size").
+const STACK_STEP: u64 = 64 << 10;
+/// `STACK_SIZE_PARAM_IS_A_RESERVATION`: the size says how long the stack is, and not how much of it is there from the beginning.
+const SIZE_IS_ALL: u32 = 0x0001_0000;
+/// How long a new thread's stack is. `None` if no stack can be that long.
+///
+/// Our stacks have no part that comes later: each page comes with its first touch. So if the size says how much is there from the beginning, it
+/// counts only if it's more than the program's stacks have. "The reserve size is rounded up to the nearest multiple of 1 MB" then.
+///
+/// Bare: counts of bytes.
+fn stack_len(wants: u64, usual: u64, flags: u32) -> Option<u64> {
+    if wants == 0 {
+        Some(usual)
+    } else if flags & SIZE_IS_ALL != 0 {
+        wants.checked_next_multiple_of(STACK_STEP)
+    } else if wants > usual {
+        wants.checked_next_multiple_of(1 << 20)
+    } else {
+        Some(usual)
+    }
+}
+/// Makes a thread of this process.
+///
+/// Citations:
+/// - Microsoft Learn: CreateThread function
+///
+/// # Safety
+/// `runs` has to be a function for a thread. `id` may be null.
+#[no_mangle]
+pub unsafe extern "system" fn CreateThread(
+    _security: GuestVa,
+    stack: u64,
+    runs: GuestVa,
+    argument: GuestVa,
+    flags: u32,
+    id: *mut u32,
+) -> NtHandle {
+    if flags & !SIZE_IS_ALL != 0 {
+        // `CREATE_SUSPENDED` too: nobody can resume a thread yet.
+        says(NtStatus::STATUS_NOT_IMPLEMENTED);
+        return NtHandle::NULL;
+    }
+    let peb = (*thread()).process_environment_block.as_u64() as *const Peb;
+    let ours = (*peb).process_parameters.as_u64() as *const RtlUserProcessParameters;
+    let Some(stack) = stack_len(stack, (*ours).ours.stack_len, flags) else {
+        says(NtStatus::STATUS_NO_MEMORY);
+        return NtHandle::NULL;
+    };
+    let mut new = [0; 2];
+    if says(carrick_make_thread(runs, argument, stack, &mut new)) == 0 {
+        return NtHandle::NULL;
+    }
+    let [handle, number] = new;
+    // If nobody can write there, that's an exception. The thread is there all the same, as it would be if the program wrote it down itself.
+    if !id.is_null() {
+        id.write(number as u32)
+    }
+    NtHandle::from_raw(handle)
+}
+/// Citations:
+/// - Microsoft Learn: ExitThread function
+///
+/// # Safety
+/// This thread ends, and its stack goes with it.
+#[no_mangle]
+pub unsafe extern "system" fn ExitThread(code: u32) -> ! {
+    carrick_exit_thread(code)
+}
+/// What a thread has ended with, or 259 if it still runs.
+///
+/// Citations:
+/// - Microsoft Learn: GetExitCodeThread function
+///
+/// # Safety
+/// `code` has to be there.
+#[no_mangle]
+pub unsafe extern "system" fn GetExitCodeThread(thread: NtHandle, code: *mut u32) -> i32 {
+    let mut its = [0; 2];
+    let done = says(carrick_tell_thread(thread, &mut its));
+    if done != 0 {
+        code.write(its[0])
+    }
+    done
+}
+/// Citations:
+/// - Microsoft Learn: GetCurrentThread function
+#[no_mangle]
+pub extern "system" fn GetCurrentThread() -> NtHandle {
+    NtHandle::CURRENT_THREAD
+}
+/// Citations:
+/// - Microsoft Learn: GetCurrentThreadId function
+#[no_mangle]
+pub extern "system" fn GetCurrentThreadId() -> u32 {
+    // SAFETY: each thread begins with its block.
+    unsafe { (*thread()).number as u32 }
+}
+/// Citations:
+/// - Microsoft Learn: GetCurrentThreadStackLimits function
+///
+/// # Safety
+/// Both places have to be there.
+#[no_mangle]
+pub unsafe extern "system" fn GetCurrentThreadStackLimits(low: *mut GuestVa, high: *mut GuestVa) {
+    low.write((*thread()).stack_limit);
+    high.write((*thread()).stack_base)
+}
+/// Waits for an object, or until the time is over: 0, 258, or -1 and an error.
+///
+/// Citations:
+/// - Microsoft Learn: WaitForSingleObject function
+///
+/// # Safety
+/// It touches nothing of the program's.
+#[no_mangle]
+pub unsafe extern "system" fn WaitForSingleObject(object: NtHandle, milliseconds: u32) -> u32 {
+    match carrick_wait(object, milliseconds) {
+        its @ (NtStatus::STATUS_SUCCESS | NtStatus::STATUS_TIMEOUT) => its.as_u32(),
+        why => {
+            says(why);
+            u32::MAX
+        }
+    }
+}
+/// Citations:
+/// - Microsoft Learn: Sleep function
+///
+/// # Safety
+/// It touches nothing of the program's.
+#[no_mangle]
+pub unsafe extern "system" fn Sleep(milliseconds: u32) {
+    // It can't fail.
+    let _ = carrick_sleep(milliseconds);
+}
+
+/// Everybody else who is ready gets a turn. It always says that nobody was, because our kernel doesn't tell.
+///
+/// Citations:
+/// - Microsoft Learn: SwitchToThread function
+///
+/// # Safety
+/// It touches nothing of the program's.
+#[no_mangle]
+pub unsafe extern "system" fn SwitchToThread() -> i32 {
+    Sleep(0);
+    0
+}
+/// Makes an event without a name. One with a name would be there for other programs too, and nobody can find another program's yet.
+///
+/// Citations:
+/// - Microsoft Learn: CreateEventW function
+///
+/// # Safety
+/// It touches nothing of the program's.
+#[no_mangle]
+pub unsafe extern "system" fn CreateEventW(
+    _security: GuestVa,
+    stays: i32,
+    is_set: i32,
+    name: GuestVa,
+) -> NtHandle {
+    let mut event = NtHandle::NULL;
+    says(if name == GuestVa::NULL {
+        carrick_make_event((stays != 0).into(), (is_set != 0).into(), &mut event)
+    } else {
+        NtStatus::STATUS_NOT_IMPLEMENTED
+    });
+    event
+}
+/// Citations:
+/// - Microsoft Learn: SetEvent function
+///
+/// # Safety
+/// It touches nothing of the program's.
+#[no_mangle]
+pub unsafe extern "system" fn SetEvent(event: NtHandle) -> i32 {
+    says(carrick_set_event(event, 1))
+}
+/// Citations:
+/// - Microsoft Learn: ResetEvent function
+///
+/// # Safety
+/// It touches nothing of the program's.
+#[no_mangle]
+pub unsafe extern "system" fn ResetEvent(event: NtHandle) -> i32 {
+    says(carrick_set_event(event, 0))
+}
+
+/// Which slots for thread-local data this program has.
+static SLOTS: Slots = Slots::new();
+/// `TLS_OUT_OF_INDEXES`.
+const NO_SLOT: u32 = u32::MAX;
+/// Where this thread has its value of a slot, and the number that belongs to the value. `None` if there is no such slot.
+unsafe fn its_slot(index: u32) -> Option<(*mut u64, *mut u32)> {
+    let index = index as usize;
+    let its = thread().byte_add(ThreadSlots::AT).cast::<ThreadSlots>();
+    let value = match index.checked_sub(ThreadSlots::FIRST) {
+        None => (&raw mut (*its).first).cast::<u64>().add(index),
+        Some(more) if index < ThreadSlots::ALL => (&raw mut (*its).more).cast::<u64>().add(more),
+        Some(_) => return None,
+    };
+    Some((value, (&raw mut (*its).noted).cast::<u32>().add(index)))
+}
+/// Gives out a slot. Each thread finds 0 in it.
+///
+/// Citations:
+/// - Microsoft Learn: TlsAlloc function
+#[no_mangle]
+pub extern "system" fn TlsAlloc() -> u32 {
+    SLOTS.take().unwrap_or_else(|| {
+        SetLastError(Win32Error::NO_MORE_ITEMS);
+        NO_SLOT
+    })
+}
+/// Citations:
+/// - Microsoft Learn: TlsFree function
+#[no_mangle]
+pub extern "system" fn TlsFree(index: u32) -> i32 {
+    let done = SLOTS.back(index);
+    if !done {
+        SetLastError(Win32Error::INVALID_PARAMETER)
+    }
+    done.into()
+}
+/// "The TlsGetValue function calls SetLastError to clear a thread's last error when it succeeds", because 0 can be a value too.
+///
+/// Citations:
+/// - Microsoft Learn: TlsGetValue function
+#[no_mangle]
+pub extern "system" fn TlsGetValue(index: u32) -> u64 {
+    // SAFETY: each thread begins with its block, and nobody else touches it.
+    unsafe {
+        let (Some(now), Some((value, noted))) = (SLOTS.change(index), its_slot(index)) else {
+            SetLastError(Win32Error::INVALID_PARAMETER);
+            return 0;
+        };
+        SetLastError(Win32Error::NONE);
+        now.value_of(Change::of(*noted), *value)
+    }
+}
+/// Citations:
+/// - Microsoft Learn: TlsSetValue function
+#[no_mangle]
+pub extern "system" fn TlsSetValue(index: u32, new: u64) -> i32 {
+    // SAFETY: as above.
+    unsafe {
+        let (Some(now), Some((value, noted))) = (SLOTS.change(index), its_slot(index)) else {
+            SetLastError(Win32Error::INVALID_PARAMETER);
+            return 0;
+        };
+        *value = new;
+        *noted = now.as_u32();
+        1
+    }
 }
 
 #[panic_handler]

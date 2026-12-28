@@ -5,7 +5,7 @@ use crate::{
     load,
     objects::{Handles, Object, Room},
     regs::NtRegs,
-    threads::{ItsMemory, Numbers},
+    threads::{ItsMemory, Numbers, ThreadNr},
     waits::Waitable,
 };
 use carrick_arch::{Arch, UserVa};
@@ -58,9 +58,11 @@ where
             exceptions: image.start().exceptions,
         };
         let process = Ref::new(at, &self.processes, process)?;
+        let (object, number) = self.new_thread(at)?;
         let thread = NtThread {
             process: process.clone(),
-            object: self.new_thread(at)?,
+            object,
+            number,
             memory: None,
             #[cfg(carrick_planted)]
             maker: None,
@@ -97,6 +99,7 @@ pub(crate) struct NtThread<S: Sys> {
     pub(crate) process: Ref<NtProcess<S>>,
     /// What a handle of it is for.
     pub(crate) object: Ref<Waitable<S>>,
+    pub(crate) number: ThreadNr,
     /// Its stack and its block, which go with it. The first thread's belong to the program.
     pub(crate) memory: Option<ItsMemory>,
     /// Who has made it, for a mistake that waits for them to end.
@@ -127,7 +130,7 @@ where
     <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
 {
     fn load(&self, cx: &mut Cx<'_, S>, what: &Launch<S>) -> Result<(), StartError> {
-        load::load(cx, what, self.object.number)
+        load::load(cx, what, self.number)
     }
     fn syscall(&self, cx: &mut Cx<'_, S>, _: u16) {
         door::enter(cx, self)

@@ -6,7 +6,7 @@ use carrick_conformance_nt::{
     comparator::{ExecutionObservation, ReceiptComparator},
     programs::{
         ECHO_CMDLINE_ENV, EXCEPTIONS, FAULTS, HANDLER_EDGES, HANDLER_RULES, HELLO_CONSOLE, Kept,
-        RETURNS, START_STATE, UNWINDING, WIDE_EXIT, WRITE_EDGES, root,
+        RETURNS, START_STATE, THREAD_RULES, UNWINDING, WIDE_EXIT, WRITE_EDGES, root,
     },
     receipt::OracleReceipt,
 };
@@ -203,5 +203,21 @@ fn handlers_have_the_edges_of_windows() {
         ("handler_edges-no-stack", How::Faulted),
     ] {
         as_recorded_with(&HANDLER_EDGES, word, how)
+    }
+}
+/// How a thread begins and ends, how long its stack is, and its slots for thread-local data.
+#[test]
+fn threads_have_the_rules_of_windows() {
+    as_recorded(&THREAD_RULES, How::Exited)
+}
+/// The first thread ends alone, before another one, or while another one ends the process.
+#[test]
+fn the_last_thread_ends_a_program_as_on_windows() {
+    for word in [
+        "thread_rules-alone",
+        "thread_rules-last",
+        "thread_rules-other-exits",
+    ] {
+        as_recorded_with(&THREAD_RULES, word, How::Exited)
     }
 }

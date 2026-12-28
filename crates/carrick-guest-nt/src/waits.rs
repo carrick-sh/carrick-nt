@@ -5,11 +5,13 @@
 use crate::{
     door::Early,
     nt::{Nt, NtThread},
-    regs::Call,
+    objects::{Object, Room},
+    regs::{Call, NtRegs},
     threads::ThreadNr,
 };
+use carrick_arch::Arch;
 use carrick_kernel::Cx;
-use carrick_mem::{Pooled, Ref, Sys};
+use carrick_mem::{NoMemory, Pooled, Ref, Sys};
 use carrick_nt_abi::{NtHandle, NtStatus};
 use carrick_sync::{At, Drain, Ended, Gate, Level, ObjectL, State, Until, Watch, wait_any};
 use carrick_wire::{low_half, wrong};
@@ -20,9 +22,18 @@ enum Is {
     Set,
     NotSet,
 }
+/// What happens to an object when a wait for it has ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum After {
+    /// It stays set, for everybody who asks: the end of a thread, or a "manual-reset event object".
+    Stays,
+    /// It's reset at once, so it lets only one thread go: an "auto-reset event object".
+    IsReset,
+}
 /// Whether a wait for an object ends.
 struct Signal {
     is: Is,
+    after: After,
     /// What a thread ends with, as soon as somebody has said so. Nobody hears it before it has ended.
     code: Option<NtStatus>,
 }
@@ -34,19 +45,29 @@ impl State for Signal {
     fn ready(&self, _: &(), _: &()) -> bool {
         self.is == Is::Set
     }
-    /// The end of a thread is there for everybody who asks.
-    fn take(&mut self, _: &(), _: &()) {}
+    fn take(&mut self, _: &(), _: &()) {
+        if self.after == After::IsReset && !wrong!(AnEventLetsEveryoneGo) {
+            self.is = Is::NotSet
+        }
+    }
 }
-/// An object that a program can wait for. So far each is a thread, and its end is what they wait for.
+/// What it is, beside something to wait for.
+enum What<S: Sys> {
+    /// Its end is what others wait for. It has this number for as long as somebody has a handle of it.
+    Thread(ThreadNr, &'static Nt<S>),
+    Event,
+}
+/// An object that a program can wait for.
 pub(crate) struct Waitable<S: Sys> {
     signal: Gate<Signal, ObjectL, S>,
-    /// It has this number for as long as somebody has a handle of it.
-    pub(crate) number: ThreadNr,
-    kind: &'static Nt<S>,
+    what: What<S>,
 }
 impl<S: Sys> Pooled for Waitable<S> {
     fn last(&mut self, at: &mut At<'_, Drain>) {
-        drop((self.kind.numbers).with(at, |all, _| all.back(self.number)))
+        match self.what {
+            What::Thread(number, kind) => drop((kind.numbers).with(at, |all, _| all.back(number))),
+            What::Event => {}
+        }
     }
 }
 impl<S: Sys> Waitable<S> {
@@ -57,12 +78,30 @@ impl<S: Sys> Waitable<S> {
             } else {
                 Is::NotSet
             },
+            after: After::Stays,
             code: None,
         };
         Waitable {
             signal: Gate::new(signal),
-            number,
-            kind,
+            what: What::Thread(number, kind),
+        }
+    }
+    fn event(is: Is, after: After) -> Waitable<S> {
+        let signal = Signal {
+            is,
+            after,
+            code: None,
+        };
+        Waitable {
+            signal: Gate::new(signal),
+            what: What::Event,
+        }
+    }
+    /// Which thread it is.
+    pub(crate) fn number(&self) -> Result<ThreadNr, NtStatus> {
+        match self.what {
+            What::Thread(number, _) => Ok(number),
+            What::Event => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
         }
     }
     /// Somebody has said how it ends. The first one is right.
@@ -171,6 +210,50 @@ pub(crate) fn wait_for_one<S: Sys>(
         Came::TimeOver => Err(NtStatus::STATUS_TIMEOUT.into()),
     }
 }
+/// `CreateEvent`: whether it stays set, and whether it's set now. Its maker gets a handle.
+pub(crate) fn make_event<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    call: Call,
+) -> Result<(), Early>
+where
+    <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
+{
+    let [stays, is, ..] = call.first.map(low_half);
+    let after = if stays != 0 {
+        After::Stays
+    } else {
+        After::IsReset
+    };
+    let is = if is != 0 { Is::Set } else { Is::NotSet };
+    let none = |_: NoMemory| NtStatus::STATUS_NO_MEMORY;
+    let room = Room::new(&mut cx.at).map_err(none)?;
+    let event = Waitable::event(is, after);
+    let event = Ref::new(&mut cx.at, &me.process.kind.waitables, event).map_err(none)?;
+    let its = &me.process.handles;
+    let handle = its.with(&mut cx.at, |all, _| all.add(room, Object::Waitable(event)))?;
+    cx.regs().gives([handle.as_u64(), 0]);
+    Ok(())
+}
+/// `SetEvent` and `ResetEvent`: a handle, and whether it's set from now on.
+pub(crate) fn set_event<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    call: Call,
+) -> Result<(), Early> {
+    let [handle, is, ..] = call.first;
+    let event = me.waitable(&mut cx.at, NtHandle::from_raw(handle))?;
+    let What::Event = event.what else {
+        return Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH.into());
+    };
+    let is = if low_half(is) != 0 {
+        Is::Set
+    } else {
+        Is::NotSet
+    };
+    event.signal.with(&mut cx.at, |signal, _| signal.is = is);
+    Ok(())
+}
 /// `Sleep`: a time. If it's 0, everybody else who is ready gets a turn.
 pub(crate) fn sleep<S: Sys>(cx: &mut Cx<'_, S>, call: Call) -> Result<(), Early> {
     let [milliseconds, ..] = call.first;
@@ -183,5 +266,7 @@ pub(crate) fn sleep<S: Sys>(cx: &mut Cx<'_, S>, call: Call) -> Result<(), Early>
     }
 }
 
+#[cfg(test)]
+mod events;
 #[cfg(test)]
 mod tests;

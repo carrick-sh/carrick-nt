@@ -9,7 +9,7 @@ A program sees something else here than on real Windows, and it's meant to be so
 - **The upper halves of the vector registers lie in a place of our own.** `CONTEXT` has no room for them. Our kernel writes them beside it and takes them back from there. Real Windows has a form of its own for them, which programs can ask for. We don't have that yet.
 - **A stack that is used up is an ordinary bad address.** Windows has a code for it, `0xc00000fd`, and leaves the handlers some room. Our stacks don't grow yet.
 - **The second pass has the same limit on its steps.** Some frames have already heard then that the program leaves them, so there is no way back, and the program ends.
-- **A program can't leave all of its frames to end a thread.** Windows has `EXCEPTION_EXIT_UNWIND` for that. A program can't make a second thread here yet, so the first one ends with the process.
+- **A program can't leave all of its frames to end a thread.** Windows has `EXCEPTION_EXIT_UNWIND` for that. Nobody has asked for it yet.
 - **`RtlVirtualUnwind` doesn't say where on the stack each register was.** Whoever gives it a last argument finds nothing new there. Nobody has asked for it yet.
 - **A division through `fs`, `gs` or an address of 32 bits is always one by 0.** Windows says if the result was too large instead. The CPU says the same for both, and our library doesn't work out such an address.
 - **`int 0x29` looks like a bad address.** A program says with it that it's broken, and Windows ends it at once. The core under us doesn't tell us which interrupt it was.
@@ -18,11 +18,14 @@ A program sees something else here than on real Windows, and it's meant to be so
 - **What `ContextFlags` leaves out stays as it was when the exception came.** Windows says the same of `rbx`. The registers that a function needn't keep, such as `rax`, may have something else there.
 
 ## Threads
-Our kernel has them. A program can't make one yet: the functions for that come next.
 - **All of a stack is there from the first step.** Each of its pages comes with the first touch, so it costs no more memory than on Windows. A program's file also says how much of the stack Windows should have ready (`SizeOfStackCommit`), and that has no effect here.
 - **The first thread's stack may have 128 MiB at most.** A program whose file asks for more is refused before it starts. There has to be room for it before the next thing in memory.
 - **The first thread's stack and block stay until the process ends**, even if that thread has gone before.
 - **A program that returns from its entry point ends as soon as it has no other thread.** Windows takes up to two and a half minutes for that (`returns.json`), and maybe waits for threads of its own.
+- **`CreateThread` can't make a thread that waits to be started** (`CREATE_SUSPENDED`), and says that nobody has written it. Stopping a thread comes later, as a piece of its own.
+- **An event can't have a name.** Another program could find it by that, and here no program can find another one's objects yet.
+- **`SwitchToThread` always says that no other thread was ready.** Others do get their turn. Our kernel doesn't tell if there was one.
+- **A program that writes into its block at `0x1480` by itself finds the value there, and not with `TlsGetValue`.** A value counts for `TlsGetValue` only if `TlsSetValue` has put it there since the slot was given out. That is how a new slot is empty for every thread without going through all of them. Programs built by Go do both with their own instructions.
 
 ## Not asked yet
 We chose these, and real Windows may do something else.

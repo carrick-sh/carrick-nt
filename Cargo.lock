@@ -331,6 +331,7 @@ name = "carrick-kernel32"
 version = "0.1.0"
 dependencies = [
  "carrick-nt-abi",
+ "carrick-nt-user",
 ]
 
 [[package]]

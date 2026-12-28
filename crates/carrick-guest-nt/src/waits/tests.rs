@@ -23,7 +23,7 @@ struct Looks(Nt<S>);
 impl Shared for Looks {
     fn does(&'static self, cx: &mut Cx<'_, S>, _: &[u8]) -> Result<(), StartError> {
         let at = &mut cx.at;
-        let thread = self.0.new_thread(at)?;
+        let (thread, _) = self.0.new_thread(at)?;
         let [first, second] = [7, 8].map(NtStatus::from_raw);
         assert_eq!(thread.code(at), None, "it runs");
         thread.will_end(at, first);
@@ -85,7 +85,7 @@ impl Shared for OneThread {
         let handle = NtHandle::FIRST_INPUT;
         match *what {
             [BEGINS] => {
-                let its = self.nt.new_thread(&mut cx.at)?;
+                let (its, _) = self.nt.new_thread(&mut cx.at)?;
                 let room = Room::new(&mut cx.at)?;
                 let object = Object::Waitable(its.clone());
                 let added = (self.handles).with(&mut cx.at, |all, _| all.add(room, object));

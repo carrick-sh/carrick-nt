@@ -56,4 +56,8 @@ carrick_wire::mistakes! {
     HltIsABadAddress => ["carrick-nt-user only_hlt_is_privileged" says "left: (3221225477, 2)"];
     /// It also says the same if a division's result is too large.
     EveryDivisionIsByZero => ["carrick-nt-user a_division_says_by_what_it_divides" says "another divisor of div byte ptr"];
+    /// A slot is given out again, and a thread finds in it what it had there before.
+    AnOldValueCounts => ["carrick-nt-user an_old_value_is_gone" says "an old value"];
+    /// A slot that nobody has is taken back, and then the next two threads that ask get the same one.
+    ASlotIsTakenBackTwice => ["carrick-nt-user a_slot_is_taken_back_once" says "nobody has it"];
 }

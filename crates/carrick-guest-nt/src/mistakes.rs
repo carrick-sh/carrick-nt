@@ -50,6 +50,8 @@ carrick_wire::mistakes! {
     AnEndIsToldTooEarly => ["carrick-nt the_last_thread_says_how_the_process_ends" says "the code of another thread"];
     /// A thread has said what it ends with, and somebody hears that while it's still there.
     ACodeComesBeforeTheEnd => ["carrick-guest-nt waits::tests::nobody_hears_a_code_before_the_end" says "it's still there"];
+    /// Everybody who waits for an event comes back, though each time that it's set is for one.
+    AnEventLetsEveryoneGo => ["carrick-guest-nt waits::events::an_event_lets_one_go" says "how many came"];
     /// A thread has ended, and its stack is still there.
     AStackStays => ["carrick-nt what_a_thread_had_goes_with_it" says "it ran out of memory"];
     /// A wait looks at the time first. If that is over, it doesn't look at the object.

@@ -130,6 +130,37 @@ fn asks(service: NtServiceId, words: [u64; 4]) -> (NtStatus, [u64; 2]) {
     (NtStatus::from_raw(status), [second, third])
 }
 
+/// Our services with four arguments at most. The first one is `NtClose`.
+macro_rules! services {
+    ($($(#[$text:meta])* $name:ident($($argument:ident: $kind:ty),+) = $service:ident;)*) => {$(
+        $(#[$text])*
+        ///
+        /// # Safety
+        /// The kernel looks at each address itself, and says no to a wrong one.
+        #[no_mangle]
+        #[unsafe(naked)]
+        pub unsafe extern "system" fn $name($($argument: $kind),+) -> NtStatus {
+            core::arch::naked_asm!(
+                "mov r10, rcx",
+                "mov eax, {service}",
+                "syscall",
+                "ret",
+                service = const NtServiceId::$service.as_u32(),
+            );
+        }
+    )*};
+}
+services! {
+    /// `CloseHandle`.
+    carrick_close(_handle: NtHandle) = NtClose;
+    /// `WaitForSingleObject`.
+    carrick_wait(_object: NtHandle, _milliseconds: u32) = WaitsForOne;
+    /// `SetEvent` and `ResetEvent`: whether it's set from now on.
+    carrick_set_event(_event: NtHandle, _is_set: u32) = SetsEvent;
+    /// `Sleep`.
+    carrick_sleep(_milliseconds: u32) = Sleeps;
+}
+
 #[panic_handler]
 fn panic(_info: &PanicInfo) -> ! {
     unsafe {
