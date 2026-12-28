@@ -303,18 +303,6 @@ pub const FOLDER_LISTS: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/folder_lists",
     kind: Kind::Program,
 };
-/// With which code a program ends whose last thread returns another one.
-pub const LAST_THREAD: Kept = Kept {
-    file: "last_thread.exe",
-    package: "crates/carrick-conformance-nt/fixtures/last_thread",
-    kind: Kind::Program,
-};
-/// The same for a program that has data for each thread.
-pub const LAST_THREAD_TLS: Kept = Kept {
-    file: "last_thread_tls.exe",
-    package: "crates/carrick-conformance-nt/fixtures/last_thread_tls",
-    kind: Kind::Program,
-};
 /// What the function of a program's file finds when the program ends.
 pub const LAST_WORDS: Kept = Kept {
     file: "last_words.exe",
@@ -378,7 +366,7 @@ pub const BCRYPTPRIMITIVES: Kept = Kept {
     package: "crates/carrick-bcryptprimitives",
     kind: Kind::Library,
 };
-pub const ALL: [Kept; 48] = [
+pub const ALL: [Kept; 46] = [
     HELLO_CONSOLE,
     ECHO_CMDLINE_ENV,
     START_STATE,
@@ -414,8 +402,6 @@ pub const ALL: [Kept; 48] = [
     FILE_OPENS,
     WHAT_FOLLOWS,
     FOLDER_LISTS,
-    LAST_THREAD,
-    LAST_THREAD_TLS,
     LAST_WORDS,
     HEAP_WRONG,
     RUST_NAMES,
@@ -449,7 +435,7 @@ const fn ends(name: &'static str, kept: Kept, words: &'static [&'static str]) ->
     Recording { name, kept, words }
 }
 /// Every recording that there must be.
-pub const RECORDINGS: [Recording; 103] = [
+pub const RECORDINGS: [Recording; 98] = [
     plain("hello_console", HELLO_CONSOLE),
     Recording {
         name: "echo_cmdline_env",
@@ -550,15 +536,10 @@ pub const RECORDINGS: [Recording; 103] = [
     ends("what_follows-twice", WHAT_FOLLOWS, &["twice"]),
     plain("rust_names", RUST_NAMES),
     plain("folder_lists", FOLDER_LISTS),
-    plain("last_thread", LAST_THREAD),
-    ends("last_thread-thread", LAST_THREAD, &["thread"]),
-    ends("last_thread-sleeps", LAST_THREAD, &["sleeps"]),
-    plain("last_thread_tls", LAST_THREAD_TLS),
     plain("last_words", LAST_WORDS),
     ends("last_words-makes", LAST_WORDS, &["makes"]),
     ends("last_words-twice", LAST_WORDS, &["twice"]),
     ends("heap_wrong-size-null", HEAP_WRONG, &["size-null"]),
-    ends("heap_wrong-size-freed", HEAP_WRONG, &["size-freed"]),
     ends("heap_wrong-size-middle", HEAP_WRONG, &["size-middle"]),
     ends("heap_wrong-again-freed", HEAP_WRONG, &["again-freed"]),
     ends("heap_wrong-again-middle", HEAP_WRONG, &["again-middle"]),

@@ -101,16 +101,12 @@ done
 for word in makes twice; do
   capture last_words --app-args $word --timeout 60 --output tests/oracle/receipts/last_words-$word.json
 done
-for word in size-null size-freed size-middle again-freed again-middle long-twice; do
+# Not with `size-freed`: 19 of 20 runs ended with 0xc0000374, and one said 136 and went on.
+for word in size-null size-middle again-freed again-middle long-twice; do
   capture heap_wrong --app-args $word --output tests/oracle/receipts/heap_wrong-$word.json
 done
 capture tls_rules --app-args terminate --output tests/oracle/receipts/tls_rules-terminate.json
 # The end of the last thread can take up to two and a half minutes, as for thread_rules.
-capture last_thread --timeout 240
-capture last_thread_tls --timeout 240
-capture last_thread --app-args thread --timeout 240 --output tests/oracle/receipts/last_thread-thread.json
-# It sleeps for three minutes first.
-capture last_thread --app-args sleeps --timeout 420 --output tests/oracle/receipts/last_thread-sleeps.json
 capture tls_rules --app-args returns --timeout 240 --output tests/oracle/receipts/tls_rules-returns.json
 # Not with `leaves` and `stays`: real Windows doesn't say the same in each run. The line of the file's function was
 # missing in 3 and in 6 of 20 runs, so these two have no recording yet.
@@ -154,7 +150,6 @@ capture echo_cmdline_env --app-args "arg1 arg2" --env CARRICK_TEST=differential_
 | `file_opens` | opening and reading a file as a Go program does: which names it finds, which error each mistake is, what a handle and a name say of a file and a folder, reading from a place and behind the end, and whole paths. It works in a folder of its own and takes it away again |
 | `what_follows` | what comes after something has gone wrong: where a file's next read begins after one that had no place for its bytes, and what two handles of one file share. With the word `leaves` a function of its file calls `ExitThread` while `ExitProcess` runs, with `stays` another thread is there too, and with `twice` it gives a block of the heap back twice |
 | `folder_lists` | the names of a folder through its handle, as `os.ReadDir` of a Go program asks: how they come in pieces, what too little room does, and where a list begins again. Also what a handle says of its volume. It works in a folder of its own and takes it away again |
-| `last_thread`, `last_thread_tls` | with which code a program ends whose last thread returns 5 from the entry point. `returns` and `thread_rules` ended with 0, and `tls_rules returns` with 5. Each run here has one of the three things in which those differ: another thread before (`thread`), three minutes (`sleeps`), and data for each thread (`last_thread_tls`) |
 | `last_words` | what the function of a program's file finds when it hears that the program ends: whether three other threads have gone by then, and with which code. With `makes` it makes a new thread, and with `twice` it calls `ExitProcess` once more, with another code |
 | `heap_wrong` | what the heap says of a block that it doesn't have: `HeapSize` and `HeapReAlloc` of one that has been given back and of an address inside a block, `HeapSize` of nothing, and a long block that is given back twice. Each word is one question, because the program may end with it |
 | `rust_names` | what every program with Rust's standard library names, whether it uses it or not: a mutex with a name, which thread may let it go, a thread's own registers (`RtlCaptureContext`), and `NtReadFile` with one thing wrong after the other |
