@@ -23,7 +23,9 @@ handlers, and a frame can take an exception. A program from elsewhere won't run.
   covers what Windows recorded when only the first part of a buffer is mapped.
 - **`exceptions.exe fastfail`** ends with another code. The core under us doesn't
   say which interrupt an instruction asked for.
-- **`tls_rules.exe returns`** prints the same and ends with 0. Windows says 5.
+- **`tls_rules.exe returns`** prints the same and ends with 0. Windows said 5 in
+  all of its 20 runs. Another program that ends in this way got 0 there in 19 of
+  20 runs, and 5 in one.
 - **`exceptions_stack.exe`, `image_rules.exe`, `memory_rules.exe`,
   `waits_many.exe`, `thread_control.exe`, `file_rules.exe`,
   `pipes_and_words.exe`, `pipe_rules.exe`, `address_waits.exe`,
