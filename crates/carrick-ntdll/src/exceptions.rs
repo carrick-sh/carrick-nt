@@ -308,7 +308,9 @@ impl Program for Hearing {
         // SAFETY: the program has set this function for that.
         (filter != 0).then(|| unsafe { asks_the_filter(&self.pointers(), WHOLE_STACK.0, filter) })
     }
-    fn instead(&mut self, what: Another) {
+    fn instead(&mut self, what: Another, registers: &Registers) {
+        // SAFETY: they stay there for as long as handlers hear of them.
+        registers.put_into(unsafe { &mut *self.context });
         // It came from here, and not from the program.
         self.another = its_record(what, hears as *const () as u64);
         self.record = &mut self.another
