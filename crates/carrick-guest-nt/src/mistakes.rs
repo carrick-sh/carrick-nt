@@ -176,4 +176,12 @@ carrick_wire::mistakes! {
     ALateFaultIsATouch => ["carrick-guest-nt memory::tests::a_page_may_have_changed_meanwhile" says "the program hears of a page that it may touch"];
     /// A program's random bytes are the same each time.
     RandomIsTheSame => ["carrick-nt random_bytes_never_come_twice" says "16 bytes came twice"];
+    /// Nobody can stop a program before all of it is there, however long it is.
+    ALongProgramIsDeaf => ["carrick-guest-nt load::tests::a_long_program_can_be_stopped" says "all of it came, and nobody wants it"];
+    /// The file ends before the program does. The rest is zeros, and it starts.
+    ACutProgramStarts => ["carrick-nt a_program_without_all_of_its_bytes" says "a program that isn't all there"];
+    /// That a file is too short is only noticed once its last bytes are missing, and by then most of the program has its pages.
+    ACutIsFoundLate => ["carrick-guest-nt load::tests::a_cut_file_is_refused_first" says "nobody has looked how long the file is"];
+    /// The machine stops at a file that can't be read, with all of its programs.
+    ADamagedFileIsFatal => ["carrick-nt a_program_whose_file_is_damaged" says "it isn't the only one that ends"];
 }

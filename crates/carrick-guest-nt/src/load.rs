@@ -1,16 +1,18 @@
-//! How a program gets into its space. The host has laid it out: here is only a list of parts.
+//! How a program gets into its space. The host has laid it out: here is only a list of parts, and a file with their bytes.
 use crate::{
     door::range,
     memory::{self, Kept, Kind},
     regs::NtRegs,
     threads::ThreadNr,
 };
-use carrick_arch::{Arch, Rights};
+use carrick_arch::{Arch, Rights, UserVa};
+use carrick_files::{FileEnd, Name, Node, ReadEnd};
 use carrick_kernel::{Cx, Launch};
 use carrick_mem::{AccessError, Sys, Transfer};
 use carrick_nt_abi::{PageKind, Protection};
-use carrick_nt_payload::{Image, Part, Region};
-use carrick_wire::{StartError, wrong};
+use carrick_nt_payload::{FileLen, Image, PROGRAM, Part, Region, Stretch};
+use carrick_sync::Until;
+use carrick_wire::{StartError, check, index, wrong};
 
 /// While its bytes go there.
 const WRITE: Protection = Protection::of(PageKind::Write);
@@ -24,8 +26,10 @@ fn protection(rights: Option<Rights>) -> Protection {
         Some((true, true)) => PageKind::RunWrite,
     })
 }
-/// The kernel copies so many bytes, and then a kill is heard.
-const IN_A_STEP: usize = 512;
+/// The kernel copies so many bytes, and then others get a turn, and a kill is heard.
+const IN_A_STEP: u64 = 64 << 10;
+/// The list makes no sense, or its file does.
+const REFUSED: StartError = StartError::BadProgram;
 
 /// If it fails, some of the program may be there already. It goes with its space.
 pub(crate) fn load<S: Sys>(
@@ -37,17 +41,51 @@ pub(crate) fn load<S: Sys>(
 where
     <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
 {
-    let image = Image::read(&what.payload).ok_or(StartError::BadProgram)?;
+    let image = Image::read(&what.payload).ok_or(REFUSED)?;
+    let file = file(cx, what, &image)?;
     for part in image.parts() {
-        put(cx, regions, &part)?
+        put(cx, regions, &file, &part)?
     }
     let start = image.start();
     cx.extra(|extra| <S::A as Arch>::Regs::begins_with(extra, start.thread));
     *cx.regs() = NtRegs::begins(start, number);
     Ok(())
 }
+/// The one that has the bytes of all parts. Whether it's long enough is known before any page is there.
+fn file<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    what: &Launch<S>,
+    needs: &Image<'_>,
+) -> Result<Node<S>, StartError> {
+    let root = what.image.and_then(|image| Node::root_of(image).ok());
+    let root = root.ok_or(REFUSED)?;
+    let name = Name::new(PROGRAM.as_bytes()).map_err(|_| REFUSED)?;
+    let there = root.lookup(&mut cx.at, &cx.me, name, Until::default());
+    let file = there.map_err(refused)?.ok_or(StartError::NotFound)?;
+    let its = file.attr(&mut cx.at, &cx.me, Until::default());
+    let len = FileLen(its.map_err(refused)?.size);
+    if wrong!(ACutIsFoundLate) {
+        return Ok(file);
+    }
+    let all_there = needs.is_in(len) || wrong!(ACutProgramStarts);
+    all_there.then_some(file).ok_or(REFUSED)
+}
+/// Only this program ends, whatever is wrong with its file.
+fn refused(why: FileEnd) -> StartError {
+    check(!wrong!(ADamagedFileIsFatal), "every file can be read");
+    match why {
+        FileEnd::Ended(_) => StartError::Killed,
+        FileEnd::NoMemory => StartError::NoMemory,
+        FileEnd::Damaged | FileEnd::OtherKind => REFUSED,
+    }
+}
 /// Its bytes go there while it can be written to, and then it gets its own rights.
-fn put<S: Sys>(cx: &mut Cx<'_, S>, regions: &Kept<S>, part: &Part<'_>) -> Result<(), StartError> {
+fn put<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    regions: &Kept<S>,
+    file: &Node<S>,
+    part: &Part,
+) -> Result<(), StartError> {
     let its = protection(part.rights);
     let at_first = if part.bytes.is_empty() { its } else { WRITE };
     let begins = part.begins.map(|begins| match begins {
@@ -56,18 +94,47 @@ fn put<S: Sys>(cx: &mut Cx<'_, S>, regions: &Kept<S>, part: &Part<'_>) -> Result
         Region::Own | Region::Thread => Kind::Own,
     });
     memory::put(cx, regions, (part.pages, at_first), begins)?;
-    let place = range(part.pages.start.get(), part.bytes.len()).ok_or(StartError::BadProgram)?;
-    let mut to = Transfer::new(&cx.space, place);
-    for some in part.bytes.chunks(IN_A_STEP) {
-        to.put_bytes(&mut cx.at, &cx.me, some)
-            .map_err(|why| match why {
-                AccessError::Killed(_) => StartError::Killed,
-                AccessError::NoMemory => StartError::NoMemory,
-                AccessError::Fault { .. } => StartError::BadProgram,
-            })?;
+    if !part.bytes.is_empty() {
+        copy(cx, file, part.bytes, part.pages.start)?
     }
     if its != at_first {
         memory::becomes_ready(cx, part.pages, its)?
     }
     Ok(())
 }
+/// Straight from the file to the program. Nothing is held between two steps.
+fn copy<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    file: &Node<S>,
+    bytes: Stretch,
+    to: UserVa,
+) -> Result<(), StartError> {
+    let mut to = range(to.get(), index(bytes.len())).ok_or(REFUSED)?;
+    let mut bytes = bytes;
+    loop {
+        let (some, rest) = bytes.split(IN_A_STEP);
+        let len = index(some.len());
+        let (place, behind) = to.split_at(len).ok_or(REFUSED)?;
+        let mut into = Transfer::new(&cx.space, place);
+        let got = file.read(&mut cx.at, &cx.me, some.from(), &mut into, Until::default());
+        let got = got.map_err(|why| match why {
+            ReadEnd::File(why) => refused(why),
+            ReadEnd::Memory(AccessError::Killed(_)) => StartError::Killed,
+            ReadEnd::Memory(AccessError::NoMemory) => StartError::NoMemory,
+            ReadEnd::Memory(AccessError::Fault { .. }) => REFUSED,
+        })?;
+        // An image never gets shorter. Another kind of file could.
+        if got != len && !wrong!(ACutProgramStarts) {
+            return Err(REFUSED);
+        }
+        if rest.is_empty() {
+            return Ok(());
+        }
+        (bytes, to) = (rest, behind);
+        if !wrong!(ALongProgramIsDeaf) {
+            cx.breathe().map_err(|_| StartError::Killed)?
+        }
+    }
+}
+#[cfg(test)]
+mod tests;
