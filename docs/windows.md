@@ -206,6 +206,8 @@ We chose these, and real Windows may do something else.
 ## Windows has answered, and we differ for now
 None of these is meant to stay. Each is recorded, but for one.
 
+**Nobody sleeps on an address yet.** Programs find `WaitOnAddress` and both functions that end such a sleep, and a wrong length is refused as on Windows (`address_waits.exe`). With a right one the kernel says that it isn't written (error 1), whatever the value is, and a wake does nothing. So a thread that would sleep there goes on at once. Rust's `Mutex` and `Condvar` stand on this. A program in Rust doesn't start yet, because it also names a mutex and a pipe.
+
 **Program files** (`image_rules.exe`)
 
 | File | Windows | We |
