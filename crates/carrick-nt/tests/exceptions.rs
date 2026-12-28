@@ -733,3 +733,64 @@ fn a_program_that_steps_finds_its_frames_handler() {
         nothing_is_left(machine);
     })
 }
+
+// Its instruction fails with nothing on its stack. The first handler puts how far its stack pointer is below the one of the instruction into r12
+// of the registers that it is shown, and says "go on". The handler that hears of that does the same with r13. The program ends with both, 16 bits
+// each.
+file!(
+    room_for_a_handler_file,
+    [
+        50 "AddVectoredExceptionHandler",
+        51 "AddVectoredContinueHandler",
+        52 "ExitProcess",
+    ],
+    "sub rsp, 0x28",
+    "mov ecx, 1",
+    "lea rdx, [rip + 21f]",
+    "call qword ptr [rip + 50f]",
+    "mov ecx, 1",
+    "lea rdx, [rip + 22f]",
+    "call qword ptr [rip + 51f]",
+    "ud2",
+    "shl r13d, 16",
+    "lea ecx, [r13 + r12]",
+    "call qword ptr [rip + 52f]",
+    "ud2",
+    // The registers are behind the record. In them, rsp is at 0x98, r12 at 0xd8, r13 at 0xe0 and rip at 0xf8.
+    "21: mov rdx, [rcx + 8]",
+    "mov rax, [rdx + 0x98]",
+    "sub rax, rsp",
+    "mov [rdx + 0xd8], rax",
+    "add qword ptr [rdx + 0xf8], 2",
+    "mov eax, -1",
+    "ret",
+    "22: mov rdx, [rcx + 8]",
+    "mov rax, [rdx + 0x98]",
+    "sub rax, rsp",
+    "mov [rdx + 0xe0], rax",
+    "xor eax, eax",
+    "ret",
+);
+/// Handlers out of the lists run on the stack of whoever has the exception, and that may be short. A program built by Go keeps 4 KiB of each such
+/// stack free for all of this: what the kernel writes, our own frames, and the 400 bytes or so that its handler takes before it goes to
+/// another stack.
+#[test]
+fn a_handler_needs_little_of_the_stack() {
+    const GO_KEEPS: u32 = 4096;
+    const ITS_HANDLER: u32 = 400;
+    alone(|| {
+        let machine = machine(1);
+        let what = Program::new(room_for_a_handler_file()).expect("it can start");
+        let what = what.launch(&Parameters::default()).expect("it can start");
+        let end = run(&machine, what).end;
+        assert_eq!(end.how, How::Exited);
+        let (first, then) = (end.code & 0xffff, end.code >> 16);
+        assert!(first > 1000 && then > 1000, "{first} and {then} bytes");
+        let most = first.max(then);
+        assert!(
+            most <= GO_KEEPS - ITS_HANDLER,
+            "the first handler is {first} bytes further down, and the next {then}"
+        );
+        nothing_is_left(machine);
+    })
+}
