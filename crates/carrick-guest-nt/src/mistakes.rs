@@ -162,6 +162,14 @@ carrick_wire::mistakes! {
     AGuardIsAPage => ["carrick-nt a_guard_page_alarms_once" says "nobody hears of the first touch"];
     /// A guard page alarms at each touch.
     AGuardStays => ["carrick-nt a_guard_page_alarms_once" says "the second touch"];
+    /// `WriteFile` looks again at a page that can't come, because there is no memory. It never ends.
+    NoMemoryIsAGuard => ["carrick-guest-nt door::tests::a_buffer_without_memory" says "it looks again, and nothing has changed"];
+    /// A thread that goes round because of a guard page doesn't hear that it has been ended.
+    ARoundIsDeaf => ["carrick-guest-nt door::tests::a_buffer_without_memory" says "a thread that has been ended goes round"];
+    /// 0 bytes from the middle of a page have that page.
+    NothingHasAPage => ["carrick-nt a_region_comes_and_goes" says "a region of no bytes"];
+    /// The first thread's stack is memory like others, and the program can give it back while it's in use.
+    TheFirstStackIsOrdinary => ["carrick-nt a_program_cant_take_a_threads_memory" says "the first thread's stack has gone"];
     /// `WriteFile` says no to a guard page.
     AGuardStopsAWrite => ["carrick-nt a_write_from_a_guard_page" says "a write from a guard page"];
     /// An instruction has failed at a page that another thread has given back meanwhile, and nobody looks again.

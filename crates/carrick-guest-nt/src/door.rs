@@ -276,11 +276,7 @@ pub(crate) fn probe<S: Sys>(
         let va = UserVa::new(page).ok_or(nowhere)?;
         let there = cx.space.resolve(&mut cx.at, &cx.me, va, access);
         if let Err(why) = there {
-            // A guard page that is only read is used up, and nobody hears of it (`memory_rules.json`).
-            let guard = access == Access::Read && was_guarded(cx, va)?;
-            if !guard || wrong!(AGuardStopsAWrite) {
-                return Err(not_touched(cx, why));
-            }
+            may_try_again(cx, va, access, why)?;
             continue;
         }
         if page == last_page || wrong!(BufferProbeStopsAtFirstPage) {
@@ -295,6 +291,24 @@ pub(crate) fn probe<S: Sys>(
     }
 }
 
+/// A guard page that is only read is used up, and nobody hears of it (`memory_rules.json`). Whatever else has gone wrong would go wrong again.
+fn may_try_again<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    va: UserVa,
+    access: Access,
+    why: TouchError,
+) -> Result<(), Early> {
+    let is_refused = matches!(why, TouchError::Fault) || wrong!(NoMemoryIsAGuard);
+    let is_read = is_refused && access == Access::Read;
+    if !is_read || !was_guarded(cx, va)? || wrong!(AGuardStopsAWrite) {
+        return Err(not_touched(cx, why));
+    }
+    // Another thread can put a guard there each time, so this may take as long as that one likes.
+    if wrong!(ARoundIsDeaf) {
+        return Ok(());
+    }
+    cx.breathe().map_err(|_| Early::Dying)
+}
 /// Whether it was a guard page until now.
 fn was_guarded<S: Sys>(cx: &mut Cx<'_, S>, va: UserVa) -> Result<bool, Early> {
     match memory::touched(cx, va, Access::Read) {
@@ -415,3 +429,5 @@ pub(crate) fn out_of_memory<S: Sys>(cx: &mut Cx<'_, S>) -> Early {
     cx.process().end(&mut cx.at, Kill::OutOfMemory);
     Early::Dying
 }
+#[cfg(test)]
+mod tests;

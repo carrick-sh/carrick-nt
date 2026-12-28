@@ -112,6 +112,11 @@ fn below_the_stack_nobody_may_touch_anything() {
     let below = parts[stack - 1];
     assert_eq!(below.rights, None);
     assert_eq!(below.pages.end(), parts[stack].pages.start.get());
+    let block = parts
+        .iter()
+        .find(|part| part.pages.start.get() == THREAD_AT);
+    let whose = [below, parts[stack], *block.expect("the block")].map(|part| part.begins);
+    assert_eq!(whose, [Some(Region::Thread); 3], "they aren't the thread's");
 }
 /// "The stack size is rounded up", and a stack that no place has room for is refused.
 #[test]

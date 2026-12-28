@@ -47,11 +47,13 @@ impl BeginsWord {
     const GOES_ON: u64 = 0;
     const FILE: u64 = 1;
     const OWN: u64 = 2;
+    const THREAD: u64 = 3;
     fn begins(self) -> Option<Option<Region>> {
         match self.0 {
             Self::GOES_ON => Some(None),
             Self::FILE => Some(Some(Region::File)),
             Self::OWN => Some(Some(Region::Own)),
+            Self::THREAD => Some(Some(Region::Thread)),
             _ => None,
         }
     }
@@ -62,6 +64,7 @@ impl From<Option<Region>> for BeginsWord {
             None => Self::GOES_ON,
             Some(Region::File) => Self::FILE,
             Some(Region::Own) => Self::OWN,
+            Some(Region::Thread) => Self::THREAD,
         })
     }
 }
@@ -121,8 +124,10 @@ pub struct Start {
 pub enum Region {
     /// A program's file, or a library.
     File,
-    /// Memory that a program has for itself, such as a stack.
+    /// Memory that a program has for itself, such as its environment.
     Own,
+    /// The first thread's stack, or its block. The program can't give it back.
+    Thread,
 }
 /// Some of a program's pages.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -90,14 +90,18 @@ fn a_region_comes_and_goes() {
             // Any place will do, and twice.
             allocate(0, 1, COMMIT, WRITE),
             allocate(0, 1, BOTH, WRITE),
+            allocate(AT + 0x2345, 0, RESERVE, WRITE),
+            allocate(AT, 0, RESERVE, WRITE),
+            allocate(0, 0, BOTH, WRITE),
         ];
         let found = found(&all, run(&machine, calls(&all)));
         let its = &found.answers;
         assert_eq!(its[..3], [SUCCESS, SUCCESS, TAKEN]);
         assert_eq!(its[3], NOT_ITS_FIRST, "a region goes from its middle");
         let invalid = status(NtStatus::STATUS_INVALID_PARAMETER);
+        assert_eq!(its[11..], [invalid; 3], "a region of no bytes");
         assert_eq!(
-            its[4..],
+            its[4..11],
             [
                 invalid, SUCCESS, SUCCESS, NOBODYS, NOBODYS, SUCCESS, SUCCESS
             ]
@@ -192,7 +196,7 @@ fn a_new_protection_is_for_all_or_none() {
 }
 /// The first thread that a program makes has the highest place that there is. This is the lowest address of its stack.
 const STACKS: u64 = 0x7fff_fffd_0000;
-/// A thread's stack and its block are regions, and only the thread's end takes them.
+/// A thread's stack and its block are regions, and only the thread's end takes them. The first thread's stay as long as the process.
 #[test]
 fn a_program_cant_take_a_threads_memory() {
     alone(|| {
@@ -210,6 +214,15 @@ fn a_program_cant_take_a_threads_memory() {
         assert_eq!(found.answers, [SUCCESS, SUCCESS, UNWRITTEN, UNWRITTEN]);
         let state = MemoryInformation::COMMITTED.into();
         assert_eq!(told(&found, 0), [STACKS, STACKS, STEP, state, WRITE]);
+
+        let all = [
+            free(THREAD, 0, RELEASE),
+            free(STACK, LEN, DECOMMIT),
+            free(STACK, 0, RELEASE),
+        ];
+        let output = run(&machine, calls(&all));
+        assert_eq!(output.end, DONE, "the first thread's stack has gone");
+        assert_eq!(ours::found(&all, output).answers, [UNWRITTEN; 3]);
         nothing_is_left(machine);
     })
 }

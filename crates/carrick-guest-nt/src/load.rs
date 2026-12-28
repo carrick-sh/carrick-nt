@@ -10,7 +10,7 @@ use carrick_kernel::{Cx, Launch};
 use carrick_mem::{AccessError, Sys, Transfer};
 use carrick_nt_abi::{PageKind, Protection};
 use carrick_nt_payload::{Image, Part, Region};
-use carrick_wire::StartError;
+use carrick_wire::{StartError, wrong};
 
 /// While its bytes go there.
 const WRITE: Protection = Protection::of(PageKind::Write);
@@ -52,7 +52,8 @@ fn put<S: Sys>(cx: &mut Cx<'_, S>, regions: &Kept<S>, part: &Part<'_>) -> Result
     let at_first = if part.bytes.is_empty() { its } else { WRITE };
     let begins = part.begins.map(|begins| match begins {
         Region::File => Kind::File,
-        Region::Own => Kind::Own,
+        Region::Thread if !wrong!(TheFirstStackIsOrdinary) => Kind::Thread,
+        Region::Own | Region::Thread => Kind::Own,
     });
     memory::put(cx, regions, (part.pages, at_first), begins)?;
     let place = range(part.pages.start.get(), part.bytes.len()).ok_or(StartError::BadProgram)?;

@@ -208,17 +208,27 @@ fn payload(program: &Program) -> Result<Vec<u8>, BadProgram> {
         stack: (VirtualAddress::new(LOWEST), VirtualAddress::new(stack_end)),
     });
     let params = blocks.process_parameters_bytes;
-    for (at, len, bytes) in [
+    for (at, len, bytes, whose) in [
         // The slots for thread-local data begin with zeros.
-        (THREAD_AT, ThreadSlots::BLOCK_LEN, blocks.teb_bytes),
-        (PROCESS_AT, blocks.peb_bytes.len(), blocks.peb_bytes),
-        (PARAMETERS_AT, params.len(), params),
+        (
+            THREAD_AT,
+            ThreadSlots::BLOCK_LEN,
+            blocks.teb_bytes,
+            Region::Thread,
+        ),
+        (
+            PROCESS_AT,
+            blocks.peb_bytes.len(),
+            blocks.peb_bytes,
+            Region::Own,
+        ),
+        (PARAMETERS_AT, params.len(), params, Region::Own),
     ] {
         all.push(Piece {
             at,
             pages: pages_for(len),
             rights: Some(WRITE),
-            begins: Some(Region::Own),
+            begins: Some(whose),
             bytes,
         })
     }
@@ -227,7 +237,7 @@ fn payload(program: &Program) -> Result<Vec<u8>, BadProgram> {
             at,
             pages,
             rights,
-            begins: Some(Region::Own),
+            begins: Some(Region::Thread),
             bytes: Vec::new(),
         })
     };

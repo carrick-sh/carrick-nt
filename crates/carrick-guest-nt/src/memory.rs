@@ -379,6 +379,10 @@ where
     let how = How::from_raw(low_half(how))?;
     let its = Protection::from_raw(low_half(its)).filter(|its| is_for_own(*its));
     let its = its.ok_or(NtStatus::STATUS_INVALID_PAGE_PROTECTION)?;
+    // It's a question of its own, because a place may lie in the middle of a page, and then 0 bytes from there seem to have that page.
+    if bytes == 0 && !wrong!(NothingHasAPage) {
+        return Err(INVALID.into());
+    }
     let start = if how.reserves || place == 0 {
         reserve(cx, me, (place, bytes), how, its)?
     } else {
@@ -438,7 +442,9 @@ fn reserve<S: Sys>(
     });
     done.map_err(|why: Why| why.into())
 }
-/// The highest place at a multiple of 64 KiB. If the space is nearly full, it may say no to the last one that there is.
+/// A high place at a multiple of 64 KiB, and the same one in each run. It isn't always the highest that is free: the core is asked for some pages
+/// more, so that a multiple is among them, and a smaller hole is passed over. If the space is nearly full, it may say no to the last one that
+/// there is.
 pub(crate) fn anywhere<S: Sys>(
     all: &Mappings<'_, S>,
     at: &mut At<'_, ChangeL>,

@@ -59,7 +59,10 @@ fn five() -> [Part<'static>; 5] {
         ),
         of_a_file(None, part(pages(0x1_1000, 3), None, &[])),
         of_a_file(None, part(pages(0x1_4000, 2), Some(WRITE), &[7; PAGE + 1])),
-        part(pages(0x2_0000, 1), Some(READ), &[1; PAGE]),
+        of_a_file(
+            Some(Region::Thread),
+            part(pages(0x2_0000, 1), Some(READ), &[1; PAGE]),
+        ),
         part(pages(UserVa::END - PAGE as u64, 1), Some(BOTH), &[]),
     ]
 }

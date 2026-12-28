@@ -41,7 +41,7 @@ A program sees something else here than on real Windows, and it's meant to be so
 - **Committed pages can still be missing.** Windows says no at once if it hasn't enough memory for what a program commits. Here each page comes with its first touch, and if there is no memory for it then, the program ends. The kernel under us doesn't say yet how much is left.
 - **A program can't give back a part of its file, nor a thread's stack.** `VirtualFree` says that nobody has written it, but for a whole file: that is refused as on Windows.
 - **Only `MEM_RESERVE`, `MEM_COMMIT` and `MEM_TOP_DOWN` mean something for `VirtualAlloc`.** Bit 0 is let through, as on Windows (`memory_pages.json`). With any other flag it says that nobody has written it. `PAGE_NOCACHE` and `PAGE_WRITECOMBINE` are refused.
-- **A new region has the highest place that is free**, so it's the same one in each run. On Windows it's another one each time.
+- **A new region has a high place, and the same one in each run.** It isn't always the highest that is free, because a small hole may be passed over. On Windows it's another place each time.
 
 ## Timers and clocks
 - **A timer for a date doesn't follow the host's clock.** How long it is until then is worked out once, when the timer is set. If somebody changes the host's clock afterwards, the timer still comes after that time. On Windows it comes when the clock says so. The core under us tells only threads that the clock has changed, and no timers.
@@ -77,6 +77,10 @@ We chose these, and real Windows may do something else.
 - `GetCurrentThread()` in a list for `WaitForMultipleObjects` is the thread itself, as in a wait for one object.
 - A program's file is one region, with all that lies between two of its parts. Nobody may touch what is there.
 - `VirtualProtect` with write-copy for a page of a program's file says that nobody has written it. For other pages it's refused, and Windows was asked about those.
+- `VirtualAlloc` for 0 bytes is refused, wherever they are. Windows was asked with a null address only (`memory_pages.json`).
+- `MEM_COMMIT` for a page of a thread's stack or of a file is refused with error 487.
+- If the place for the old protection lies in the pages that `VirtualProtect` changes, and the program can't write there any more, the call fails with error 998. The pages have changed all the same.
+- Only the buffer of `WriteFile` uses up a guard page without a word. If an answer has to go to a guard page, the call fails, and the guard stays.
 - Without memory for the kernel's own list, `VirtualAlloc` may have committed some of the pages when it says no.
 - If an instruction fails because another thread has just changed a page, and the page allows it by the time that the kernel looks, the program goes on and hears nothing.
 - If nobody can read the address of the time that a program gives to `SetWaitableTimer`, the program has an exception there.
