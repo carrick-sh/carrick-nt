@@ -53,6 +53,9 @@ Before a push: `cargo test --workspace --locked --no-fail-fast`, `scripts/lint.s
 - `programs/` holds our own Windows programs and our own `ntdll.dll` and
   `kernel32.dll`, as built. `cargo xtask programs` makes them, and a test says
   whether they are still what their sources make. No file of Microsoft's is here.
+  `go_prints_a_line.exe` is a Go program of ours. `scripts/build-go-programs.sh`
+  builds it with one version of Go, and says whether it's still the same. It
+  doesn't run on Carrick yet.
 - **Our libraries export only what real Windows has been asked about.** A recorded
   program has to call each function (`every_export_has_its_question`). A program that
   wants another one doesn't start, and the error has its name. What begins with
@@ -63,3 +66,6 @@ Before a push: `cargo test --workspace --locked --no-fail-fast`, `scripts/lint.s
 Work is tracked on the org project board "Carrick shared kernel".
 
 Licensed under either of Apache License, Version 2.0 or MIT license, at your option.
+
+`programs/go_prints_a_line.exe` has a part from outside in it: Go's runtime and library, copyright
+The Go Authors, under the BSD license in `programs/LICENSE-go`.
