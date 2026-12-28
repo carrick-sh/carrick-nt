@@ -11,7 +11,7 @@ use carrick_kernel::{
 };
 use carrick_ladder::{
     fake_cpu::{FakeCpu, FakeExtra, FakeRegs, Host},
-    hosted::{Slow, boot_with, launch_as, launch_in, stop},
+    hosted::{Slow, boot_with, kill, launch_as, launch_in, stop},
 };
 use carrick_mem::{NoMemory, Pool, Pooled, Ref, as_dyn};
 use carrick_sync::{Alerts, At, Drain, Top};
@@ -180,6 +180,11 @@ impl Processes {
             News::NotStarted(why) if *job == self.job => Some(*why),
             News::Loaded | News::NotStarted(_) | News::Ended(_) => None,
         })
+    }
+    /// Ends the last one that was started, and comes back once all sleep or have gone.
+    pub(crate) fn kill(&mut self) {
+        kill(&mut self.host, self.job);
+        self.slow.serve(&mut self.host, |_, _| ())
     }
     /// Time only passes from here on when a test says so.
     pub(crate) fn stop_the_clock(&mut self) {

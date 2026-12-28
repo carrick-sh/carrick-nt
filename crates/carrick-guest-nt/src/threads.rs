@@ -10,18 +10,20 @@ use crate::{
     memory::{self, Kept, Kind, New},
     nt::{Nt, NtThread},
     objects::{Object, Room},
-    regs::{Call, NtRegs},
-    stops::Starts,
-    waits::{Code, Waitable},
+    regs::{AskedRegs, Call, NtRegs},
+    stops::{Starts, Stops},
+    waits::{Came, Code, Limit, Waitable, waits},
 };
 use carrick_arch::{Arch, Pages, UserVa, VaRange};
 use carrick_kernel::{Cx, ThreadRole};
 use carrick_mem::{Map, MapError, NoMemory, Ref, Row, Sys, Vacant, as_dyn};
 use carrick_nt_abi::{NtHandle, NtStatus, PageKind, Protection, ThreadSlots};
-use carrick_sync::{At, ChangeL, Current, Killed, Law, Level, MayWaitForever, Top};
+use carrick_sync::{
+    At, ChangeL, Current, Killed, Law, Level, Locked, MayWaitForever, ObjectL, Top,
+};
 #[cfg(carrick_planted)]
 use carrick_wire::must;
-use carrick_wire::{End, How, InARow, check, index, low_half, wrong};
+use carrick_wire::{End, How, InARow, check, index, low_half, stop, wrong};
 
 /// Which thread of this kernel it is. A program sees four times that, as on Windows, where each is a multiple of 4.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -87,7 +89,7 @@ impl Law for Ending {
 impl Ending {
     pub(crate) const NOT_YET: Ending = Ending(None);
     /// Whether this is the first one, and which code counts.
-    fn begins(&mut self, code: NtStatus) -> (bool, NtStatus) {
+    pub(crate) fn begins(&mut self, code: NtStatus) -> (bool, NtStatus) {
         let is_first = self.0.is_none();
         if wrong!(TheLastCodeCounts) {
             self.0 = Some(code)
@@ -499,6 +501,38 @@ where
     cx.regs().gives([is_first.into(), code.as_u32().into()]);
     Ok(())
 }
+/// What a thread has ended with.
+///
+/// If the program is ending and nobody knows its code yet, the thread that asks is one of those that have to go. The core tells only a few at
+/// once, so this one may not have heard. Then there is no answer for it, and it waits here until it hears. Whoever leaves tells the next few, so
+/// it will, and it has nothing that they wait for. The one that stays never comes here so early: it sets the code before it goes back to its
+/// program.
+pub(crate) fn code_of<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    mine: &Stops<S>,
+    its: &Waitable<S>,
+    ending: &Locked<Ending, ObjectL, S>,
+) -> Result<NtStatus, Early>
+where
+    <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
+{
+    match its.code(&mut cx.at) {
+        // "STILL_ACTIVE" is the same number.
+        Code::Runs => return Ok(NtStatus::STATUS_PENDING),
+        Code::Its(code) => return Ok(code),
+        Code::ItsProgram => {}
+    }
+    let Ending(code) = ending.with(&mut cx.at, |its, _| *its);
+    match code {
+        Some(_) if wrong!(AnEndedThreadHasNoCode) => Ok(NtStatus::STATUS_UNSUCCESSFUL),
+        Some(code) => Ok(code),
+        None if wrong!(WhoAsksTooEarlyHearsAnError) => Ok(NtStatus::STATUS_UNSUCCESSFUL),
+        None => match waits(cx, mine, &[], Limit::Never) {
+            Err(why) => Err(why),
+            Ok(Came::Object(_) | Came::TimeOver) => stop("a wait for nothing has ended"),
+        },
+    }
+}
 /// `GetExitCodeThread`, and the thread's number.
 pub(crate) fn tell<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) -> Result<(), Early>
 where
@@ -507,17 +541,7 @@ where
     let [handle, ..] = call.first;
     let its = me.waitable(&mut cx.at, NtHandle::from_raw(handle))?;
     let number = its.number()?;
-    let code = match its.code(&mut cx.at) {
-        // "STILL_ACTIVE" is the same number.
-        Code::Runs => NtStatus::STATUS_PENDING,
-        Code::Its(code) => code,
-        // Without a code of the program's, the one who asks has to go too, and never hears this.
-        Code::ItsProgram => {
-            let Ending(code) = me.process.ending(&mut cx.at);
-            code.filter(|_| !wrong!(AnEndedThreadHasNoCode))
-                .unwrap_or(NtStatus::STATUS_UNSUCCESSFUL)
-        }
-    };
+    let code = code_of(cx, me.stops(), &its, &me.process.ending)?;
     let more = [code.as_u32(), number.id()];
     cx.regs().gives(more.map(u64::from));
     Ok(())
