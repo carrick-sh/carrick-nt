@@ -1,0 +1,28 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "what_follows",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "3a699ad7b07a69fbf0e6222b483c2702f4865a361d0abb5355141a7b43929106",
+    "binary_hash_sha256": "edee6ae6ab00bcb2017b2e48e282e5479e2b03f19694d93b94e06c2224d078ba",
+    "captured_at_utc": "2026-12-28T16:59:01Z",
+    "runs": 20
+  },
+  "execution": {
+    "command": [
+      "what_follows.exe",
+      "stays"
+    ],
+    "exit_code": 5,
+    "stdout_raw": "the program ends with 5, and its function ends the thread with 7\r\n  the function hears that the program ends\r\n",
+    "stdout_base64": "dGhlIHByb2dyYW0gZW5kcyB3aXRoIDUsIGFuZCBpdHMgZnVuY3Rpb24gZW5kcyB0aGUgdGhyZWFkIHdpdGggNw0KICB0aGUgZnVuY3Rpb24gaGVhcnMgdGhhdCB0aGUgcHJvZ3JhbSBlbmRzDQo=",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

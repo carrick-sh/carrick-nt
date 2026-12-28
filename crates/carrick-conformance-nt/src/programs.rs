@@ -414,7 +414,7 @@ const fn ends(name: &'static str, kept: Kept, words: &'static [&'static str]) ->
     Recording { name, kept, words }
 }
 /// Every recording that there must be.
-pub const RECORDINGS: [Recording; 89] = [
+pub const RECORDINGS: [Recording; 91] = [
     plain("hello_console", HELLO_CONSOLE),
     Recording {
         name: "echo_cmdline_env",
@@ -512,6 +512,8 @@ pub const RECORDINGS: [Recording; 89] = [
     plain("rust_asks", RUST_ASKS),
     plain("file_opens", FILE_OPENS),
     plain("what_follows", WHAT_FOLLOWS),
+    ends("what_follows-leaves", WHAT_FOLLOWS, &["leaves"]),
+    ends("what_follows-stays", WHAT_FOLLOWS, &["stays"]),
     ends("what_follows-twice", WHAT_FOLLOWS, &["twice"]),
     plain("rust_names", RUST_NAMES),
     ends("tls_rules-terminate", TLS_RULES, &["terminate"]),
