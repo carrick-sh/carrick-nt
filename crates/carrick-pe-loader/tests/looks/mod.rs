@@ -1,5 +1,5 @@
 //! Which bytes of a file the reader may look at. The reader itself shows that: the file lies in memory that nobody may read. Whoever touches a
-//! page all the same is stopped by the CPU, the page is noted, and from then on it can be read.
+//! page all the same is stopped by the CPU, the page is noted, and from then on it can be read. Whoever writes there ends.
 use std::{
     io, ptr, slice,
     sync::{
@@ -24,14 +24,15 @@ extern "C" fn touched(signal: libc::c_int, what: *mut libc::siginfo_t, _: *mut l
     let (from, len, page) = (AT.load(SeqCst), LEN.load(SeqCst), PAGE.load(SeqCst));
     if let Some(offset) = at.checked_sub(from).filter(|offset| *offset < len) {
         let nth = offset / page;
-        TOUCHED[nth].store(true, SeqCst);
+        let was_noted = TOUCHED[nth].swap(true, SeqCst);
         let start = ptr::with_exposed_provenance_mut(from + nth * page);
+        // It can be read once it's noted, so then this was a write. Letting it run again would never end.
         // SAFETY: it's a page of our own mapping.
-        if unsafe { libc::mprotect(start, page, libc::PROT_READ) } == 0 {
+        if !was_noted && unsafe { libc::mprotect(start, page, libc::PROT_READ) } == 0 {
             return;
         }
     }
-    // It isn't about the file. The instruction runs again, and then it ends the test as it would have without us.
+    // It isn't a look at the file. The instruction runs again, and then it ends the test as it would have without us.
     // SAFETY: that is what the signal does without a handler.
     unsafe { libc::signal(signal, libc::SIG_DFL) };
 }
@@ -94,5 +95,32 @@ fn reads_at(file: &[u8], before: usize, page: usize, reads: &mut impl FnMut(&[u8
         reads(slice::from_raw_parts(its, file.len()));
         LEN.store(0, SeqCst);
         succeeds(libc::munmap(at, len));
+    }
+}
+
+/// How a process of its own ends in which `reads` gets the file: the signal.
+pub fn ends_with(file: &[u8], mut reads: impl FnMut(&[u8])) -> libc::c_int {
+    hears_of_faults();
+    // SAFETY: this only asks for a number.
+    let page = usize::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) }).expect("a page");
+    // SAFETY: the new process has one thread, and takes no lock that another thread may have had. If it would go on for ever, it ends with
+    // another signal after two seconds of its own.
+    unsafe {
+        let child = libc::fork();
+        assert!(child >= 0, "{}", io::Error::last_os_error());
+        if child == 0 {
+            let limit = libc::rlimit {
+                rlim_cur: 2,
+                rlim_max: 4,
+            };
+            if libc::setrlimit(libc::RLIMIT_CPU, &limit) == 0 {
+                reads_at(file, 0, page, &mut reads);
+            }
+            libc::_exit(1)
+        }
+        let mut how = 0;
+        assert_eq!(libc::waitpid(child, &mut how, 0), child);
+        assert!(libc::WIFSIGNALED(how), "it goes on");
+        libc::WTERMSIG(how)
     }
 }
