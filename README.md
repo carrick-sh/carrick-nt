@@ -23,14 +23,17 @@ handlers, and a frame can take an exception. A program from elsewhere won't run.
   covers what Windows recorded when only the first part of a buffer is mapped.
 - **`exceptions.exe fastfail`** ends with another code. The core under us doesn't
   say which interrupt an instruction asked for.
+- **`handler_ends.exe`** matches in seven of its ten runs. `docs/windows.md` says
+  what is different in the other three (`leaves-all`, `leaves-all-alone` and
+  `raises-when-left`).
+- **`tls_rules.exe returns`** prints the same and ends with 0. Windows says 5.
 - **`exceptions_stack.exe`, `image_rules.exe`, `memory_rules.exe`,
   `waits_many.exe`, `thread_control.exe`, `file_rules.exe`,
-  `pipes_and_words.exe`, `pipe_rules.exe`, `tls_rules.exe`, `heap_rules.exe`,
-  `address_waits.exe`, `rust_asks.exe`, `rust_names.exe`, `file_opens.exe`,
-  `what_follows.exe`, `handler_ends.exe` and `completion_port_threads.exe`** each
-  ask real Windows about one subject, and it has answered. No test runs them on
-  Carrick yet, and our `kernel32` doesn't have all of the functions that most of
-  them call.
+  `pipes_and_words.exe`, `pipe_rules.exe`, `address_waits.exe`,
+  `rust_asks.exe`, `rust_names.exe`, `file_opens.exe`, `what_follows.exe` and
+  `completion_port_threads.exe`** each ask real Windows about one subject, and it
+  has answered. No test runs them on Carrick yet, and our `kernel32` doesn't have
+  all of the functions that most of them call.
 - **`returns.exe` and `thread_rules.exe alone`** differ in timing. If a program's
   last thread ends, also by returning from the entry point, the process ends with
   `0` on real Windows Server 2025, whatever the thread's own code is, and only

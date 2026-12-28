@@ -94,7 +94,9 @@ pub unsafe extern "system" fn HeapReAlloc(
         return GuestVa::NULL;
     }
     if block.is_null() {
-        return or_no_memory(block);
+        // There's nothing to change. Windows gives no block either, and says that nothing went wrong (`heap_rules.json`).
+        SetLastError(Win32Error::NONE);
+        return block;
     }
     let (zeros, stays) = (how & ZERO_MEMORY, how & REALLOC_IN_PLACE_ONLY);
     or_no_memory(carrick_heap_change(block, bytes, zeros, stays))
