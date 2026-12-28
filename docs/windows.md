@@ -162,6 +162,8 @@ We chose these, and real Windows may do something else.
 - `nul` behind the path of any folder is the empty device. Windows was asked about `C:\nul`.
 - `LoadLibraryExW` refuses anything but null for its second argument, which Microsoft's page calls reserved.
 - `CreateThread` in a function that hears of the program's end leaves error 5. The recording shows only that there is no thread (`last_words-makes.json`).
+- If a function that hears of the program's end makes a mistake that nobody handles, the program ends with that exception's code, and not with the one it gave to `ExitProcess`.
+- A thread can ask for the code of another one that has just gone with the program, before it has heard itself that the program ends. It gets no answer, and goes too.
 - `TerminateProcess` in such a function ends the program with its own code, and not with that of `ExitProcess`.
 - If such a function asks for the code of a thread that was in the middle of `ExitThread` when the program ended, it gets that thread's own code.
 - `CreateEventW` leaves the last error as it was if it works.

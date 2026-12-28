@@ -5,6 +5,7 @@ use crate::{
     fake::{Processes, S, Shared, nobody_stops},
     nt::Nt,
     objects::{Handles, Object, Room},
+    threads::{Ending, code_of},
 };
 use carrick_ladder::{alone::alone, fake_cpu::FakeCpu};
 use carrick_sync::{Law, Locked, SignalsL, Top};
@@ -207,6 +208,52 @@ fn an_end_and_a_time_may_meet() {
         all.start(&[WAITS, 10]);
         assert_eq!(heard(), [ended], "the end after it is there");
         all.start(&[CLOSES]);
+        all.stop()
+    })
+}
+
+/// A thread that has gone with its program, and the program's code.
+struct GoneWithIt {
+    nt: Nt<S>,
+    ending: Locked<Ending, ObjectL, S>,
+}
+/// Whoever asks for its code. The code of the program comes before that, or never.
+const ASKS_EARLY: u8 = 0;
+const ASKS_LATE: u8 = 1;
+static TOLD: Mutex<Vec<Result<NtStatus, ()>>> = Mutex::new(Vec::new());
+impl Shared for GoneWithIt {
+    fn new(at: &mut At<'_, Top>) -> Result<Self, NoMemory> {
+        Ok(GoneWithIt {
+            nt: Nt::new(at)?,
+            ending: Locked::new(Ending::NOT_YET),
+        })
+    }
+    fn does(&'static self, cx: &mut Cx<'_, S>, what: &[u8]) -> Result<(), StartError> {
+        if what == [ASKS_LATE] {
+            let first = self.ending.with(&mut cx.at, |its, _| its.begins(CODE));
+            assert_eq!(first, (true, CODE));
+        }
+        let (its, _) = self.nt.new_thread(&mut cx.at, Starts::AtOnce)?;
+        its.has_ended(&mut cx.at);
+        let code = code_of(cx, &nobody_stops(), &its, &self.ending);
+        TOLD.lock().unwrap().push(code.map_err(|why| {
+            assert!(matches!(why, Early::Dying), "it's refused");
+        }));
+        Ok(())
+    }
+}
+/// The core tells only a few threads at once that the program ends. One that asks before it has heard goes no further, and leaves once it hears.
+#[test]
+fn who_asks_too_early_never_hears() {
+    alone("waits::tests::who_asks_too_early_never_hears", || {
+        let mut all = Processes::of::<GoneWithIt>(1);
+        let told = || core::mem::take(&mut *TOLD.lock().unwrap());
+        all.start(&[ASKS_EARLY]);
+        assert_eq!(told(), [], "it goes on with a code that nobody has said");
+        all.kill();
+        assert_eq!(told(), [Err(())], "it waits for ever");
+        all.start(&[ASKS_LATE]);
+        assert_eq!(told(), [Ok(CODE)], "the program's code is there");
         all.stop()
     })
 }

@@ -244,6 +244,8 @@ carrick_wire::mistakes! {
     AThreadComesAtTheEnd => ["carrick-nt a_program_ends_as_on_windows" says "a new thread is there: true"];
     /// A thread has been ended with its program, and whoever asks for its code hears of an error.
     AnEndedThreadHasNoCode => ["carrick-nt a_program_ends_as_on_windows" says "code 1 3221225473"];
+    /// A program with many threads ends, one that hasn't heard of it asks for the code of one that has gone, and gets an error's number.
+    WhoAsksTooEarlyHearsAnError => ["carrick-guest-nt waits::tests::who_asks_too_early_never_hears" says "it goes on with a code that nobody has said"];
     /// The program ends, its file ends it once more with another code, and that one counts.
     TheLastCodeCounts => ["carrick-nt a_program_ends_as_on_windows" says "expected 5 (oracle), got 9 (carrick)"];
     /// A thread that ends the program ends itself in the middle of that, and the program's own code is forgotten.
