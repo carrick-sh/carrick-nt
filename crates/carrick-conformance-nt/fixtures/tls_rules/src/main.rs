@@ -184,18 +184,18 @@ unsafe extern "system" fn second(image: *mut c_void, reason: u32, more: *mut c_v
     called(2, image, reason, more)
 }
 
+/// It doesn't say whether the bytes behind the data are zeros, though the directory asks for `ZEROS` of them: on Windows Server 2025 a new
+/// thread had them in 15 runs of 20 and not in 5. This program never writes there, so the answer is no rule.
 unsafe fn data(question: &str) {
     let its = mine();
     if its.is_null() {
         say!("{}: there is none", question);
         return;
     }
-    let zeros = core::slice::from_raw_parts(its.add(LEN), ZEROS);
     say!(
-        "{}: `{}`, zeros behind it {}, its place modulo 64 is {}",
+        "{}: `{}`, its place modulo 64 is {}",
         question,
         text(core::slice::from_raw_parts(its, LEN)),
-        zeros.iter().all(|byte| *byte == 0),
         its as usize % 64
     );
 }
