@@ -330,7 +330,6 @@ pub const RECORDINGS: [Recording; 52] = [
         &["filter-raises"],
     ),
     ends("handler_edges-instead", HANDLER_EDGES, &["instead"]),
-    ends("handler_edges-fails-too", HANDLER_EDGES, &["fails-too"]),
     ends("handler_edges-no-stack", HANDLER_EDGES, &["no-stack"]),
     ends("handler_edges-nowhere", HANDLER_EDGES, &["nowhere"]),
     ends("handler_edges-mxcsr", HANDLER_EDGES, &["mxcsr"]),

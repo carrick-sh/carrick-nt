@@ -26,7 +26,7 @@ We chose these, and real Windows may do something else.
 - While a program leaves its frames, an answer that no page describes ends it. So does a frame to land in that isn't there.
 - A handler can't change where the program lands, nor with which registers. The program has to say so when it takes the exception.
 - If there is no way up from a frame, the filter isn't asked. The continue handlers hear of the exception, and the program ends even if one of them says "go on". Windows was asked about a stack that isn't the thread's and about one with an odd address (`handler_rules.json`), and not about damaged unwind data.
-- If a handler fails too, and so on until the stack is used up, the program ends with the code of the last exception. If exceptions come one instead of the other without an end, Windows ends with `0xc0000005`, so this may be another code there too.
+- If a handler fails too, and so on until the stack is used up, the program ends with the code of the last exception. Windows has no rule for it: the same program ended with that code in 10 of 20 runs, and with `0xc0000005` in the others (`handler_edges.exe fails-too`). We think that it depends on where the last round meets the end of the stack, and Windows begins a stack at another place each time. Nobody has proven that.
 - A jump to where `r8`, or one of `r10` to `r15`, says ends a function if it has the prefix. Windows was asked about `rax` and `r9`, and does the same for both.
 - A handler begins with the program's own settings for x87 and SSE. If an x87 error is still pending, it's pending for the handler too.
 - `CONTEXT` has the data segments as the CPU has them here. They are 0 unless the program has loaded one.

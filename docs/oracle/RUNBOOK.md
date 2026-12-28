@@ -73,7 +73,7 @@ capture() {
 for name in hello_console start_state wide_exit returns faults write_edges write_to_pipes write_partial; do capture $name; done
 for name in exceptions exceptions_stack handler_rules image_rules memory_rules waits_many thread_control file_rules unwinding; do capture $name; done
 for name in handler_edges completion_port completion_port_threads; do capture $name; done
-for word in list-raises filter-raises instead fails-too no-stack nowhere mxcsr \
+for word in list-raises filter-raises instead no-stack nowhere mxcsr \
   lands-nowhere left-0 left-2 left-3 left-4; do
   capture handler_edges --app-args $word --output tests/oracle/receipts/handler_edges-$word.json
 done
@@ -106,7 +106,7 @@ capture echo_cmdline_env --app-args "arg1 arg2" --env CARRICK_TEST=differential_
 | `thread_control` | suspending a thread, its registers, asynchronous procedure calls, and ending it |
 | `file_rules` | names without case, forbidden names, sharing, and deleting or renaming what is open |
 | `unwinding` | what one step up from a frame does to the registers, what a handler hears about its frame, and what a frame gets back when it takes an exception. Also an exception while another one is on its way |
-| `handler_edges` | the settings with which a handler begins, a handler that fails or raises an exception itself, and a program that goes on, or lands, where it can't. With a word it ends in that way |
+| `handler_edges` | the settings with which a handler begins, a handler that fails or raises an exception itself, and a program that goes on, or lands, where it can't. With a word it ends in that way. Its word `fails-too` isn't recorded: a handler fails each time until the stack is full, and the program ended with `0xc0000094` in 10 of 20 runs and with `0xc0000005` in the others |
 | `completion_port` | a completion port without a file: the order of its packets, several at once, a time limit, and what each mistake is called |
 | `completion_port_threads` | the same with several threads: who wakes, and what a thread hears whose port is closed |
 | `image_ends` | **no recording, a person runs it once and reads it.** It starts a file whose last list has no end before the image's end, again and again, and says how each of them ends. Without a word that's the import directory, and with the word `names` a list of names. It takes up to twenty minutes |
