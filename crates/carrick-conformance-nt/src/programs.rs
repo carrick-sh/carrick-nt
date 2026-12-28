@@ -297,6 +297,30 @@ pub const WHAT_FOLLOWS: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/what_follows",
     kind: Kind::Program,
 };
+/// The names of a folder through its handle, and what a handle says of its volume.
+pub const FOLDER_LISTS: Kept = Kept {
+    file: "folder_lists.exe",
+    package: "crates/carrick-conformance-nt/fixtures/folder_lists",
+    kind: Kind::Program,
+};
+/// With which code a program ends whose last thread returns another one.
+pub const LAST_THREAD: Kept = Kept {
+    file: "last_thread.exe",
+    package: "crates/carrick-conformance-nt/fixtures/last_thread",
+    kind: Kind::Program,
+};
+/// What the function of a program's file finds when the program ends.
+pub const LAST_WORDS: Kept = Kept {
+    file: "last_words.exe",
+    package: "crates/carrick-conformance-nt/fixtures/last_words",
+    kind: Kind::Program,
+};
+/// What the heap says of a block that it doesn't have.
+pub const HEAP_WRONG: Kept = Kept {
+    file: "heap_wrong.exe",
+    package: "crates/carrick-conformance-nt/fixtures/heap_wrong",
+    kind: Kind::Program,
+};
 /// What every program with Rust's standard library names, whether it uses it or not.
 pub const RUST_NAMES: Kept = Kept {
     file: "rust_names.exe",
@@ -348,7 +372,7 @@ pub const BCRYPTPRIMITIVES: Kept = Kept {
     package: "crates/carrick-bcryptprimitives",
     kind: Kind::Library,
 };
-pub const ALL: [Kept; 43] = [
+pub const ALL: [Kept; 47] = [
     HELLO_CONSOLE,
     ECHO_CMDLINE_ENV,
     START_STATE,
@@ -383,6 +407,10 @@ pub const ALL: [Kept; 43] = [
     HANDLER_ENDS,
     FILE_OPENS,
     WHAT_FOLLOWS,
+    FOLDER_LISTS,
+    LAST_THREAD,
+    LAST_WORDS,
+    HEAP_WRONG,
     RUST_NAMES,
     THREAD_STOPS,
     MEMORY_PAGES,
@@ -414,7 +442,7 @@ const fn ends(name: &'static str, kept: Kept, words: &'static [&'static str]) ->
     Recording { name, kept, words }
 }
 /// Every recording that there must be.
-pub const RECORDINGS: [Recording; 89] = [
+pub const RECORDINGS: [Recording; 100] = [
     plain("hello_console", HELLO_CONSOLE),
     Recording {
         name: "echo_cmdline_env",
@@ -512,8 +540,19 @@ pub const RECORDINGS: [Recording; 89] = [
     plain("rust_asks", RUST_ASKS),
     plain("file_opens", FILE_OPENS),
     plain("what_follows", WHAT_FOLLOWS),
+    ends("what_follows-leaves", WHAT_FOLLOWS, &["leaves"]),
+    ends("what_follows-stays", WHAT_FOLLOWS, &["stays"]),
     ends("what_follows-twice", WHAT_FOLLOWS, &["twice"]),
     plain("rust_names", RUST_NAMES),
+    plain("folder_lists", FOLDER_LISTS),
+    plain("last_words", LAST_WORDS),
+    ends("last_words-makes", LAST_WORDS, &["makes"]),
+    ends("last_words-twice", LAST_WORDS, &["twice"]),
+    ends("heap_wrong-size-null", HEAP_WRONG, &["size-null"]),
+    ends("heap_wrong-size-middle", HEAP_WRONG, &["size-middle"]),
+    ends("heap_wrong-again-freed", HEAP_WRONG, &["again-freed"]),
+    ends("heap_wrong-again-middle", HEAP_WRONG, &["again-middle"]),
+    ends("heap_wrong-long-twice", HEAP_WRONG, &["long-twice"]),
     ends("tls_rules-terminate", TLS_RULES, &["terminate"]),
     ends("tls_rules-returns", TLS_RULES, &["returns"]),
     ends("handler_ends-no-filter", HANDLER_ENDS, &["no-filter"]),
@@ -574,12 +613,13 @@ pub const RECORDINGS: [Recording; 89] = [
     plain("completion_port_threads", COMPLETION_PORT_THREADS),
 ];
 /// Programs that a person runs and reads, and why no recording of them can be the same twice.
-pub const NEVER_RECORDED: [(Kept, &str); 2] = [
+pub const NEVER_RECORDED: [(Kept, &str); 3] = [
     (
         IMAGE_ENDS,
         "it counts how a race in Windows' own loader ends, and says how long that took",
     ),
     (CLOCK_STEPS, "it measures times"),
+    (LAST_THREAD, "Windows says 0 in most runs, and 5 in some"),
 ];
 impl Recording {
     pub fn path(&self) -> PathBuf {

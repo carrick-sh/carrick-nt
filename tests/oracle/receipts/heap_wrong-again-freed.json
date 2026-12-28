@@ -1,0 +1,28 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "heap_wrong",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "5209d32436eec4c6d46d794f6242c72a5a155e7b53cdb29aabca35d3150a2389",
+    "binary_hash_sha256": "9f75d51bfd0110ce9e630dacd7054ed21dc9e6351703dcff7674d62849c758e9",
+    "captured_at_utc": "2026-12-28T18:16:36Z",
+    "runs": 20
+  },
+  "execution": {
+    "command": [
+      "heap_wrong.exe",
+      "again-freed"
+    ],
+    "exit_code": -1073740940,
+    "stdout_raw": "a block is given back: 1\r\nHeapReAlloc is asked\r\n",
+    "stdout_base64": "YSBibG9jayBpcyBnaXZlbiBiYWNrOiAxDQpIZWFwUmVBbGxvYyBpcyBhc2tlZA0K",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}
