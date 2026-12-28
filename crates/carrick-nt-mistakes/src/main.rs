@@ -10,7 +10,7 @@ fn main() -> ExitCode {
 
 #[cfg(carrick_planted)]
 fn main() -> ExitCode {
-    use carrick_ladder::plant::{check, watch};
+    use carrick_ladder::plant::{How, check, watch};
     use carrick_wire::{Planted, Witness};
     use std::{env, process::Command, time::Duration};
 
@@ -63,7 +63,26 @@ fn main() -> ExitCode {
             Some(name) => cargo.env("CARRICK_PLANTED", name),
             None => cargo.env_remove("CARRICK_PLANTED"),
         };
-        watch(cargo, LIMIT)
+        let ran = watch(cargo, LIMIT);
+        // `check` judges, and gives its reasons at the end. A job that is stopped before that has said them here.
+        let as_wanted = match planted {
+            None => ran.how == How::Passed,
+            Some(name) => {
+                let of_it = all.iter().filter(|one| one.name == name);
+                let mut witnesses = of_it
+                    .flat_map(|one| one.tests)
+                    .filter(|one| one.test == test);
+                ran.how == How::Failed && witnesses.all(|one| ran.said.contains(one.says))
+            }
+        };
+        if !as_wanted {
+            let planted = planted.unwrap_or("nothing");
+            println!(
+                "UNEXPECTED with {planted} planted, `{test}` {}:\n{}",
+                ran.how, ran.said
+            )
+        }
+        ran
     });
     for why in &report.errors {
         eprintln!("ERROR: {why}")

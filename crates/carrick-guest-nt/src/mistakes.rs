@@ -216,7 +216,7 @@ carrick_wire::mistakes! {
     /// A read of 0 bytes is done before anybody looks whether there are any, or whether more can come.
     NoBytesNeedNoLook => [
         "carrick-nt a_read_takes_what_is_there" says "no bytes, at the end",
-        "carrick-nt a_stopped_read_goes_on_where_it_was" says "it never says that one waits",
+        "carrick-nt a_stopped_read_goes_on_where_it_was" says "a read is over, and no byte has come",
     ];
     /// `NtQueryInformationFile` writes what it knows, however little room there is.
     AModeNeedsNoRoom => ["carrick-nt what_a_program_hears_of_a_file" says "too little room"];
@@ -249,5 +249,5 @@ carrick_wire::mistakes! {
     /// A thread that ends the program ends itself in the middle of that, and the program's own code is forgotten.
     TheLastOneLeaves => ["carrick-nt whoever_ends_the_program_does_it" says "left: (Exited, 0)"];
     /// A thread that is stopped in the middle of a read ends with it.
-    AStoppedReadIsOver => ["carrick-nt a_stopped_read_goes_on_where_it_was" says "a byte has gone to the wrong thread, or to none"];
+    AStoppedReadIsOver => ["carrick-nt a_stopped_read_goes_on_where_it_was" says "a read is over, and no byte has come"];
 }
