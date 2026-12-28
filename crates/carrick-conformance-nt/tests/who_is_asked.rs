@@ -6,8 +6,8 @@
 //! one above it, those of the dispatcher too.
 use carrick_conformance_nt::{programs::root, receipt::OracleReceipt};
 use carrick_nt_user::{
-    dispatch, land, Another, Asked, CodeVa, Exception, Functions, Image, Landing, Left, List, Lost,
-    Module, Program, Register, Registers, Rva, Says, StackRange, StackVa, Turn, Vector,
+    dispatch, land, leave_all, Another, Asked, CodeVa, Exception, Functions, Image, Landing, Left,
+    List, Lost, Module, Program, Register, Registers, Rva, Says, StackRange, StackVa, Turn, Vector,
     VectorRegister, Verdict, WHOLE_STACK,
 };
 use carrick_wire::bytes_of;
@@ -154,6 +154,8 @@ enum Plan {
     /// A handler out of the list raises another exception, or the filter does.
     RaisesInTheList,
     RaisesInTheFilter,
+    /// While it's left, the inner frame wants to land in the outer one.
+    LandsWhenLeft,
 }
 
 /// The program goes on somewhere else, and whoever still waits for an answer never gets one. So nothing here returns either: it's thrown
@@ -170,6 +172,10 @@ struct Scene {
     plan: Plan,
     /// The outer frame takes every exception. Otherwise it answers with this.
     outer_says: Option<i32>,
+    filter_says: i32,
+    outer: StackVa,
+    /// Nobody has taken the exception, and the program leaves all frames.
+    ends: bool,
     /// Whom the dispatcher was asking, by its own frame.
     searching: BTreeMap<StackVa, StackVa>,
     leaving: BTreeMap<StackVa, Registers>,
@@ -191,6 +197,9 @@ impl Scene {
             flags: 0,
             plan,
             outer_says: None,
+            filter_says: GOES_ON,
+            outer: StackVa(0),
+            ends: false,
             searching: BTreeMap::new(),
             leaving: BTreeMap::new(),
             lists: [BTreeMap::new(), BTreeMap::new()],
@@ -199,6 +208,7 @@ impl Scene {
         };
         scene.calls(Main);
         scene.calls(Outer);
+        scene.outer = scene.now.sp();
         scene
     }
     /// A call. The caller's registers come back, for its return.
@@ -240,7 +250,7 @@ impl Scene {
             to: StackVa(STACK + 8 * WORDS as u64),
         }
     }
-    /// An instruction fails here, or somebody raises an exception.
+    /// An instruction fails here, or somebody raises an exception. If nobody takes it, the program is over.
     fn fails(&mut self, code: u32, flags: u32) -> Verdict {
         let before = self.calls(Fails);
         let was = (self.code, self.flags);
@@ -250,7 +260,13 @@ impl Scene {
         let exception = Exception {
             may_go_on: flags & FINAL == 0,
         };
-        let verdict = dispatch(exception, &[module()], self.range(), self);
+        let mut from = self.now.clone();
+        let verdict = dispatch(exception, &mut from, &[module()], self.range(), self);
+        if verdict == Verdict::NobodyTookIt {
+            self.ends = true;
+            assert_eq!(leave_all(from, &[module()], self.range(), self), Ok(()));
+            resume_unwind(Box::new(verdict))
+        }
         (self.code, self.flags) = was;
         self.shown = shown;
         self.now = before;
@@ -260,6 +276,7 @@ impl Scene {
     fn lands(&mut self, frame: StackVa) -> ! {
         let mut registers = self.now.clone();
         self.calls(Dispatches);
+        self.ends = false;
         let to = Landing {
             frame,
             at: CodeVa(LANDS),
@@ -285,6 +302,7 @@ impl Scene {
                 self.said.push("  frame 2 raises another".into());
                 self.fails(SECOND, RAISED);
             }
+            (2, Plan::LandsWhenLeft, true) => self.lands(self.outer),
             (2, Plan::GoesOn, false) => {
                 self.said.push("  frame 2 says: go on".into());
                 answer = FRAME_GOES_ON
@@ -381,7 +399,7 @@ impl Program for Scene {
                     its.established,
                     "another frame's registers"
                 );
-                assert_eq!(its.lands_here, who == 1);
+                assert_eq!(its.lands_here, who == 1 && !self.ends);
                 let before = self.calls(Leaves);
                 self.leaving.insert(self.now.sp(), its.registers.clone());
                 let answer = self.hears(who, its.established, its.flags());
@@ -401,7 +419,7 @@ impl Program for Scene {
             resume_unwind(Box::new(ended))
         }
         self.now = before;
-        Some(GOES_ON)
+        Some(self.filter_says)
     }
     fn instead(&mut self, what: Another) {
         assert_eq!(what, Another::MayNotGoOn);
@@ -536,5 +554,34 @@ fn an_exception_inside_a_listed_handler_is_a_new_one() {
         let ended = ended.unwrap_or_else(|ended| *ended.downcast().expect("no other panic"));
         assert_eq!(scene.noted, expected, "{plan:?}: others were asked");
         assert_eq!(ended, verdict, "{plan:?}");
+    }
+}
+
+/// Nobody takes an exception. While the program leaves the inner frame, its handler raises another one, or it lands in the outer frame after all.
+/// Nobody has asked Windows about that. Each frame hears of it, and nothing goes round in a circle.
+#[test]
+fn a_handler_does_more_than_listen_at_the_end() {
+    const NEW: u32 = 0x100 | RAISED;
+    const LEFT: u32 = 0x100 | LEAVES;
+    let nobody = [3, NEW, 3, NEW, FILTER];
+    // The frame that was being left hears that somebody has been there before.
+    let again = [3, LEFT | 0x40];
+    let raises = [&nobody[..], &[3, LEFT], &nobody, &again, &[3, LEFT]].concat();
+    let lands = [&nobody[..], &[3, LEFT], &again, &[3, LEFT | 0x20]].concat();
+    for (plan, expected) in [(Plan::RaisesWhenLeft, raises), (Plan::LandsWhenLeft, lands)] {
+        let mut scene = Scene::new(plan);
+        scene.outer_says = Some(FRAME_ASKS_ON);
+        scene.filter_says = ASKS_ON;
+        scene.calls(Inner);
+        let ended = catch_unwind(AssertUnwindSafe(|| scene.fails(FIRST, RAISED)));
+        let ended = ended.expect_err("the program is over, or it goes on elsewhere");
+        assert_eq!(scene.noted, expected, "{plan:?}: others were asked");
+        match plan {
+            Plan::LandsWhenLeft => {
+                let Landed(landed) = *ended.downcast().expect("it has landed");
+                assert_eq!((landed.pc, landed.sp()), (CodeVa(LANDS), scene.outer));
+            }
+            _ => assert_eq!(ended.downcast_ref(), Some(&Verdict::NobodyTookIt)),
+        }
     }
 }

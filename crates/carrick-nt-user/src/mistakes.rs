@@ -48,6 +48,8 @@ carrick_wire::mistakes! {
     NobodyMayMeetInTheSecondPass => ["carrick-nt-user a_frame_that_is_left_is_asked_again" says "after the answer 3"];
     /// The second pass can't go on, and the program ends with the first exception's code.
     ALostWayIsNoException => ["carrick-nt-user a_landing_that_isnt_there_is_refused" says "no other exception"];
+    /// A filter has looked through the stack with the registers that it was shown, and the frames below hear nothing of the end.
+    TheEndBeginsWhereTheFilterWas => ["carrick-nt-user a_filter_may_change_the_registers" says "not every frame has heard"];
     /// Nobody takes an exception. The program ends, and no frame can clean up before.
     NobodyHearsOfTheEnd => ["carrick-nt-user every_frame_hears_of_the_end" says "not every frame has heard"];
     /// The frame that should be the last one isn't there, and all others are left.

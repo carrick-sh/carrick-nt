@@ -619,8 +619,12 @@ unsafe fn hears(
         may_go_on: flags & FINAL == 0,
     };
     let known = Known::read();
-    let verdict =
-        known.with_modules(|modules, stack| dispatch(exception, modules, stack, &mut hearing));
+    let mut from = hearing.registers();
+    let verdict = known.with_modules(|modules, stack| {
+        dispatch(exception, &mut from, modules, stack, &mut hearing)
+    });
+    // The frames that are left hear of the record too, and it may be the program's own.
+    let code = hearing.code();
     match verdict {
         Verdict::GoesOn => {
             // SAFETY: the program has these registers, or its handlers have changed them.
@@ -632,14 +636,13 @@ unsafe fn hears(
         // It has no room for another one, and on real Windows its stack is used up then.
         Verdict::Lost(Lost::TooMany) => ends(NtStatus::STATUS_ACCESS_VIOLATION.as_u32()),
         Verdict::NobodyTookIt => {
-            let from = hearing.registers();
             // If a frame can't be left, the program ends all the same.
             let (Ok(()) | Err(_)) =
                 known.with_modules(|modules, stack| leave_all(from, modules, stack, &mut hearing));
         }
         Verdict::Lost(_) => {}
     }
-    ends(hearing.code())
+    ends(code)
 }
 /// # Safety
 /// As in [`hears`].
@@ -696,7 +699,6 @@ unsafe extern "system" fn unwinds(told: *mut Told) -> ! {
     let known = Known::read();
     let landed =
         known.with_modules(|modules, stack| land(&mut registers, to, modules, stack, &mut hearing));
-    let code = hearing.code();
     match landed.map_err(Lost::another) {
         Ok(()) => {
             registers.put_into(&mut its.context);
@@ -710,7 +712,7 @@ unsafe extern "system" fn unwinds(told: *mut Told) -> ! {
         }
         Err(None) => {}
     }
-    ends(code)
+    ends(hearing.code())
 }
 
 /// Our kernel gives the thread these registers. It only comes back if nobody can read them.

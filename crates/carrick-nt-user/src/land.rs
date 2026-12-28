@@ -69,7 +69,7 @@ pub fn land(
     leaves(registers, Some(to), modules, stack, program)
 }
 /// Nobody has taken the exception, and the program ends. Before that each frame hears that it's left, up to the thread's first function
-/// (`handler_edges-nowhere.json`).
+/// (`handler_edges-nowhere.json`). `registers` are where the way up of [`dispatch`](crate::dispatch) has begun.
 ///
 /// If it fails, the program ends all the same, and the other frames hear nothing.
 pub fn leave_all(

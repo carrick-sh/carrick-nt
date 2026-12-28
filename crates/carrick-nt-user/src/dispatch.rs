@@ -154,6 +154,7 @@ pub enum Verdict {
     /// The program goes on, with the registers as the handlers left them.
     GoesOn,
     /// Everybody was asked. The program ends with the exception's code, or with that of the last one that came [`instead`](Program::instead).
+    /// Before that, all frames [are left](crate::leave_all).
     NobodyTookIt,
     /// The search can't go on, so the filter isn't asked. The program ends with the exception's code too, unless there were
     /// [too many](Lost::TooMany).
@@ -234,8 +235,12 @@ enum Found {
 /// If a frame or the filter says that the program goes on after an exception that is final, that's another exception, and everybody is asked
 /// about that. A program can answer so each time. On real Windows each of them takes more of the stack, and in the end none is left. Here they
 /// take none, so they are counted. All of these searches also share their steps.
+///
+/// Afterwards `from` is where the last way up through the frames has begun. Whoever is asked can change the registers that they are shown, and
+/// a filter that looks through the stack with them leaves them at its end. All frames are there all the same.
 pub fn dispatch(
     exception: Exception,
+    from: &mut Registers,
     modules: &[Module<'_>],
     stack: StackRange,
     program: &mut impl Program,
@@ -247,7 +252,7 @@ pub fn dispatch(
         if wrong!(EachExceptionHasItsOwnSteps) {
             steps = Steps::for_a_search()
         }
-        let another = match search(modules, stack, program, &mut steps) {
+        let another = match search(from, modules, stack, program, &mut steps) {
             Err(why) => {
                 if wrong!(NobodyHearsOfALostWay) {
                     return Verdict::Lost(why);
@@ -289,18 +294,28 @@ pub fn dispatch(
 /// a thousand. Where exactly it ends on Windows depends on the frames of its dispatcher, which are its own business.
 const MOST_INSTEAD: u32 = 256;
 fn search(
+    from: &mut Registers,
     modules: &[Module<'_>],
     stack: StackRange,
     program: &mut impl Program,
     steps: &mut Steps,
 ) -> Result<Found, Lost> {
-    let before = wrong!(TheWayUpBeginsAtTheFault).then(|| program.registers());
+    if wrong!(TheWayUpBeginsAtTheFault) {
+        *from = program.registers()
+    }
     if asks_a_list(List::First, program, steps)? {
         return Ok(Found::ListGoesOn);
     }
     // The way up begins where those handlers have left the program.
-    let mut from = before.unwrap_or_else(|| program.registers());
-    way_up(&mut from, modules, stack, program, steps)
+    if !wrong!(TheWayUpBeginsAtTheFault) {
+        *from = program.registers()
+    }
+    let mut registers = from.clone();
+    let found = way_up(&mut registers, modules, stack, program, steps);
+    if wrong!(TheEndBeginsWhereTheFilterWas) {
+        *from = program.registers()
+    }
+    found
 }
 /// Asks the frames from there on, and then the filter.
 fn way_up(
