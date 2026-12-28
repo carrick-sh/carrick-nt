@@ -1,0 +1,28 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "handler_ends",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "3cdb9bd5bcea288a073685b7947219d6962e5e1817cd6c0a7640b833456983ac",
+    "binary_hash_sha256": "079e2ef2bb25251e0d64f48cbe0f15bb6dea79d949ecbf60086d7da5a8363dbc",
+    "captured_at_utc": "2026-12-28T16:01:27Z",
+    "runs": 20
+  },
+  "execution": {
+    "command": [
+      "handler_ends.exe",
+      "filter-changes-code"
+    ],
+    "exit_code": -536870708,
+    "stdout_raw": "frame 2 has an exception\r\n  the list hears 0xe0000001 flags 0x80\r\n  frame 2 hears 0xe0000001 flags 0x80\r\n  frame 1 hears 0xe0000001 flags 0x80\r\n  the filter hears 0xe0000001 flags 0x80\r\n  it writes another code\r\n  frame 2 hears 0xe00000cc flags 0x2\r\n  frame 1 hears 0xe00000cc flags 0x2\r\n",
+    "stdout_base64": "ZnJhbWUgMiBoYXMgYW4gZXhjZXB0aW9uDQogIHRoZSBsaXN0IGhlYXJzIDB4ZTAwMDAwMDEgZmxhZ3MgMHg4MA0KICBmcmFtZSAyIGhlYXJzIDB4ZTAwMDAwMDEgZmxhZ3MgMHg4MA0KICBmcmFtZSAxIGhlYXJzIDB4ZTAwMDAwMDEgZmxhZ3MgMHg4MA0KICB0aGUgZmlsdGVyIGhlYXJzIDB4ZTAwMDAwMDEgZmxhZ3MgMHg4MA0KICBpdCB3cml0ZXMgYW5vdGhlciBjb2RlDQogIGZyYW1lIDIgaGVhcnMgMHhlMDAwMDBjYyBmbGFncyAweDINCiAgZnJhbWUgMSBoZWFycyAweGUwMDAwMGNjIGZsYWdzIDB4Mg0K",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

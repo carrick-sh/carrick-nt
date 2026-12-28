@@ -1,0 +1,28 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "handler_ends",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "3cdb9bd5bcea288a073685b7947219d6962e5e1817cd6c0a7640b833456983ac",
+    "binary_hash_sha256": "079e2ef2bb25251e0d64f48cbe0f15bb6dea79d949ecbf60086d7da5a8363dbc",
+    "captured_at_utc": "2026-12-28T15:57:00Z",
+    "runs": 20
+  },
+  "execution": {
+    "command": [
+      "handler_ends.exe",
+      "nowhere"
+    ],
+    "exit_code": -1073741819,
+    "stdout_raw": "frame 2 has an exception\r\n  the list hears 0xc000001d flags 0x0\r\n  it goes on at a place that no address has\r\n  the list hears 0xc0000005 flags 0x0\r\n    its program counter: that place false, the first exception's false, 0 true, in this program false\r\n    the record's address: that place false, the first exception's false, 0 true, in this program false\r\n    the same stack pointer: true\r\n    arguments: 2\r\n      0x8\r\n      0x0\r\n  frame 2 hears 0xc0000005 flags 0x0\r\n  frame 1 hears 0xc0000005 flags 0x0\r\n  the filter hears 0xc0000005 flags 0x0\r\n  frame 2 hears 0xc0000005 flags 0x2\r\n  frame 1 hears 0xc0000005 flags 0x2\r\n",
+    "stdout_base64": "ZnJhbWUgMiBoYXMgYW4gZXhjZXB0aW9uDQogIHRoZSBsaXN0IGhlYXJzIDB4YzAwMDAwMWQgZmxhZ3MgMHgwDQogIGl0IGdvZXMgb24gYXQgYSBwbGFjZSB0aGF0IG5vIGFkZHJlc3MgaGFzDQogIHRoZSBsaXN0IGhlYXJzIDB4YzAwMDAwMDUgZmxhZ3MgMHgwDQogICAgaXRzIHByb2dyYW0gY291bnRlcjogdGhhdCBwbGFjZSBmYWxzZSwgdGhlIGZpcnN0IGV4Y2VwdGlvbidzIGZhbHNlLCAwIHRydWUsIGluIHRoaXMgcHJvZ3JhbSBmYWxzZQ0KICAgIHRoZSByZWNvcmQncyBhZGRyZXNzOiB0aGF0IHBsYWNlIGZhbHNlLCB0aGUgZmlyc3QgZXhjZXB0aW9uJ3MgZmFsc2UsIDAgdHJ1ZSwgaW4gdGhpcyBwcm9ncmFtIGZhbHNlDQogICAgdGhlIHNhbWUgc3RhY2sgcG9pbnRlcjogdHJ1ZQ0KICAgIGFyZ3VtZW50czogMg0KICAgICAgMHg4DQogICAgICAweDANCiAgZnJhbWUgMiBoZWFycyAweGMwMDAwMDA1IGZsYWdzIDB4MA0KICBmcmFtZSAxIGhlYXJzIDB4YzAwMDAwMDUgZmxhZ3MgMHgwDQogIHRoZSBmaWx0ZXIgaGVhcnMgMHhjMDAwMDAwNSBmbGFncyAweDANCiAgZnJhbWUgMiBoZWFycyAweGMwMDAwMDA1IGZsYWdzIDB4Mg0KICBmcmFtZSAxIGhlYXJzIDB4YzAwMDAwMDUgZmxhZ3MgMHgyDQo=",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

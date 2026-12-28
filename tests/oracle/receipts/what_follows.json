@@ -1,0 +1,27 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "what_follows",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "a8438e22792d98e92f917030a2c5a6f69d6fea40a050269dc1f77253d8865547",
+    "binary_hash_sha256": "3a4f58452a98f2d518c34731b314f8b3d070d9a2c3657792cb5e117d3b0ba915",
+    "captured_at_utc": "2026-12-28T16:35:29Z",
+    "runs": 20
+  },
+  "execution": {
+    "command": [
+      "what_follows.exe"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "8 bytes: 1 error 777 count 8, and the next one begins at 8\r\n8 to nowhere: 0 error 998 count 0, and the next one begins at 8\r\n8 to where nobody may write: 0 error 998 count 0, and the next one begins at 8\r\n8 to where one can only read: 0 error 998 count 0, and the next one begins at 8\r\n8, and only 4 have a place: 0 error 998 count 0, and the next one begins at 8\r\ntwo pages, and one has a place: 0 error 998 count 0, and the next one begins at 8\r\nno bytes to nowhere: 1 error 777 count 0, and the next one begins at 8\r\ntwo pages, and the second is a guard: 0 error 2147483649 count 0, and the next one begins at 8\r\nthe same again: 1 error 777 count 8192, and the next one begins at 8200\r\n8 after that: 1 error 777 count 8, and the next one begins at 8208\r\n  they are number 2050\r\nanother handle of its own: 1 error 777 count 4, and the next one begins at 4\r\na copy of that one: 1 error 777 count 4, and the next one begins at 8\r\nthat one again: 1 error 777 count 4, and the next one begins at 12\r\nthe copy, without the first: 1 error 777 count 4, and the next one begins at 16\r\n8, and 4 are left, and only they have a place: 0 error 998 count 0, and the next one begins at 20476\r\nat the end, to nowhere: 0 error 998 count 0, and the next one begins at 20480\r\nthe folder goes: 1\r\n",
+    "stdout_base64": "OCBieXRlczogMSBlcnJvciA3NzcgY291bnQgOCwgYW5kIHRoZSBuZXh0IG9uZSBiZWdpbnMgYXQgOA0KOCB0byBub3doZXJlOiAwIGVycm9yIDk5OCBjb3VudCAwLCBhbmQgdGhlIG5leHQgb25lIGJlZ2lucyBhdCA4DQo4IHRvIHdoZXJlIG5vYm9keSBtYXkgd3JpdGU6IDAgZXJyb3IgOTk4IGNvdW50IDAsIGFuZCB0aGUgbmV4dCBvbmUgYmVnaW5zIGF0IDgNCjggdG8gd2hlcmUgb25lIGNhbiBvbmx5IHJlYWQ6IDAgZXJyb3IgOTk4IGNvdW50IDAsIGFuZCB0aGUgbmV4dCBvbmUgYmVnaW5zIGF0IDgNCjgsIGFuZCBvbmx5IDQgaGF2ZSBhIHBsYWNlOiAwIGVycm9yIDk5OCBjb3VudCAwLCBhbmQgdGhlIG5leHQgb25lIGJlZ2lucyBhdCA4DQp0d28gcGFnZXMsIGFuZCBvbmUgaGFzIGEgcGxhY2U6IDAgZXJyb3IgOTk4IGNvdW50IDAsIGFuZCB0aGUgbmV4dCBvbmUgYmVnaW5zIGF0IDgNCm5vIGJ5dGVzIHRvIG5vd2hlcmU6IDEgZXJyb3IgNzc3IGNvdW50IDAsIGFuZCB0aGUgbmV4dCBvbmUgYmVnaW5zIGF0IDgNCnR3byBwYWdlcywgYW5kIHRoZSBzZWNvbmQgaXMgYSBndWFyZDogMCBlcnJvciAyMTQ3NDgzNjQ5IGNvdW50IDAsIGFuZCB0aGUgbmV4dCBvbmUgYmVnaW5zIGF0IDgNCnRoZSBzYW1lIGFnYWluOiAxIGVycm9yIDc3NyBjb3VudCA4MTkyLCBhbmQgdGhlIG5leHQgb25lIGJlZ2lucyBhdCA4MjAwDQo4IGFmdGVyIHRoYXQ6IDEgZXJyb3IgNzc3IGNvdW50IDgsIGFuZCB0aGUgbmV4dCBvbmUgYmVnaW5zIGF0IDgyMDgNCiAgdGhleSBhcmUgbnVtYmVyIDIwNTANCmFub3RoZXIgaGFuZGxlIG9mIGl0cyBvd246IDEgZXJyb3IgNzc3IGNvdW50IDQsIGFuZCB0aGUgbmV4dCBvbmUgYmVnaW5zIGF0IDQNCmEgY29weSBvZiB0aGF0IG9uZTogMSBlcnJvciA3NzcgY291bnQgNCwgYW5kIHRoZSBuZXh0IG9uZSBiZWdpbnMgYXQgOA0KdGhhdCBvbmUgYWdhaW46IDEgZXJyb3IgNzc3IGNvdW50IDQsIGFuZCB0aGUgbmV4dCBvbmUgYmVnaW5zIGF0IDEyDQp0aGUgY29weSwgd2l0aG91dCB0aGUgZmlyc3Q6IDEgZXJyb3IgNzc3IGNvdW50IDQsIGFuZCB0aGUgbmV4dCBvbmUgYmVnaW5zIGF0IDE2DQo4LCBhbmQgNCBhcmUgbGVmdCwgYW5kIG9ubHkgdGhleSBoYXZlIGEgcGxhY2U6IDAgZXJyb3IgOTk4IGNvdW50IDAsIGFuZCB0aGUgbmV4dCBvbmUgYmVnaW5zIGF0IDIwNDc2DQphdCB0aGUgZW5kLCB0byBub3doZXJlOiAwIGVycm9yIDk5OCBjb3VudCAwLCBhbmQgdGhlIG5leHQgb25lIGJlZ2lucyBhdCAyMDQ4MA0KdGhlIGZvbGRlciBnb2VzOiAxDQo=",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}
