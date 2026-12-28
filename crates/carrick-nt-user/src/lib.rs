@@ -29,8 +29,8 @@ mod words;
 pub use address::Width;
 pub use carrick_nt_abi::{End, Image, List, Rva, Turn};
 pub use dispatch::{
-    Another, Asked, Exception, Lost, Program, Says, StackRange, Steps, Verdict, WHOLE_STACK,
-    dispatch,
+    Another, Asked, Exception, Lost, Program, Rest, Says, StackRange, Steps, Verdict, WHOLE_STACK,
+    ask_the_list, dispatch,
 };
 pub use exact::be_exact;
 pub use heap::{
@@ -44,7 +44,7 @@ pub use opening::Opening;
 pub use own_data::{Reason, room, words_behind};
 pub use path::{DRIVE_LETTER, LONGEST_PATH, Spot, WholePath, is_a_name};
 pub use process::{ControlHandlers, CpuSays, ErrorMode, Reports, can, guarantee};
-pub use registers::{Register, Registers, Vector, VectorRegister, only_what_counts};
+pub use registers::{Before, Register, Registers, Vector, VectorRegister, only_what_counts};
 pub use slots::{Change, Slots};
 pub use texts::{CODE_PAGE, Into, Length, Rewrite};
 pub use unwind::{BadUnwind, CodeVa, Frame, Function, Functions, Handles, Module, StackVa};

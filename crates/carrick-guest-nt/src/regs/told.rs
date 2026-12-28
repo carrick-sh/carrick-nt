@@ -167,7 +167,13 @@ pub(super) fn regs(from: &Registers) -> Regs {
 ///
 /// Bare: whatever the program had in its register.
 fn below(sp: u64) -> Option<(UserVa, UserRange)> {
-    let lowest = sp.checked_sub(size_of::<Told>() as u64)?;
+    // Nothing more than that: the stack may be short, and the program's handlers need some of it too.
+    let more = if wrong!(AnExceptionHasMuchRoom) {
+        2048
+    } else {
+        0
+    };
+    let lowest = sp.checked_sub(size_of::<Told>() as u64 + more)?;
     let start = UserVa::new(lowest & !15)?;
     Some((start, range(start.get(), size_of::<Told>())?))
 }
