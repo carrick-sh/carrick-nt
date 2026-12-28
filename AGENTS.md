@@ -28,8 +28,11 @@ batches, the tiers of checks, and `scripts/ask-linux.sh`.
 - **One owner for every piece of state, and one waker for every wait.** "Not ready yet"
   is always a wait, never an error.
 - **No shims, second paths, polling, or retries to hide a race.**
-- **A plan before code** for anything that waits, wakes or locks. Somebody else reads it
-  first.
+- **A plan before code** for a new way to wait, wake or lock, or a change to an
+  existing one (owner, 2026-12-28). One page is enough: who owns the state, who
+  wakes whom, and what can go wrong. Somebody else reads it first, and a loom
+  model comes before the kernel's code. A mend that leaves the rule as it is needs
+  only its test. The plan replaces no test and no review.
 - **A test fails before its fix and passes after,** on the real entry point. A mistake
   that it must notice stays in the tree as a planted one (`scripts/mistakes.sh`).
 - **A flaky test is a defect.** Find the cause and file an issue. Never run it again
