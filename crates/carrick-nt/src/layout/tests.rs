@@ -11,6 +11,11 @@ fn kept(name: &str) -> Vec<u8> {
 fn hello() -> Vec<u8> {
     kept("hello_console.exe")
 }
+/// What each launch of it has.
+fn listed(layout: &Layout) -> (Start, Vec<Part>) {
+    let image = Image::read(&layout.list).expect("a list");
+    (image.start(), image.parts().collect())
+}
 /// The payload of its launch. Nobody makes a file for that.
 fn first(file: &[u8], told: &Parameters) -> Result<Vec<u8>, BadProgram> {
     laid_out(file)?.0.list(told)
@@ -53,8 +58,8 @@ fn every_part_of_a_file_lies_where_its_section_does() {
         // Its headers too.
         known += sections.len() + 1;
     }
-    // The stack and the pages below it, the three blocks, and the heap.
-    assert_eq!(parts.len(), known + 6);
+    // The stack and the pages below it, the three blocks, the heap, and the list of all this.
+    assert_eq!(parts.len(), known + 7);
 }
 /// `address_waits.exe` asks for `WaitOnAddress` as programs in Rust do, by the name of a set.
 #[test]
@@ -226,8 +231,12 @@ fn an_environment_is_in_the_order_of_windows() {
     let launch = first(&hello(), &told).expect("it can start");
     let wants = "A=1\0b=1\0P=1\0Path=1\0ä=1\0\0".encode_utf16();
     let wants: Vec<u8> = wants.flat_map(|unit| bytes_of(&unit).to_vec()).collect();
-    let is_there = launch.windows(wants.len()).any(|its| its == wants);
-    assert!(is_there, "its first list isn't in the order of Windows");
+    // Nobody sends the zeros at the end of a launch: the page has them.
+    let last = wants.iter().rposition(|byte| *byte != 0).expect("a letter");
+    assert!(
+        launch.ends_with(&wants[..=last]),
+        "its first list isn't in the order of Windows"
+    );
 }
 /// Whoever makes a launch hears that it can't be, before there is a machine. One zero less, and it fits.
 #[test]
@@ -292,15 +301,15 @@ fn with_thread_data(says: impl FnOnce(u64) -> [u64; 5]) -> Vec<u8> {
 fn a_threads_own_data_lies_above_its_stack() {
     let parts = |file: &[u8]| {
         let (layout, bytes) = laid_out(file).expect("it can start");
-        let stack = layout
-            .parts
-            .iter()
+        let stack = listed(&layout)
+            .1
+            .into_iter()
             .find(|part| part.pages.start.get() == LOWEST);
         let stack = stack.expect("a stack").pages.pages.bytes();
         (layout, bytes, stack)
     };
     let (plain, _, before) = parts(&hello());
-    assert_eq!(plain.thread_data, ThreadData::default());
+    assert_eq!(plain.ours.thread_data, ThreadData::default());
     let mut begins = 0;
     // 40 bytes, 0x10000 zeros, and a number behind the description.
     let file = with_thread_data(|at| {
@@ -308,15 +317,19 @@ fn a_threads_own_data_lies_above_its_stack() {
         [at, at + 40, at + 40, 0, 0x1_0000]
     });
     let (its, bytes, stack) = parts(&file);
-    assert_eq!(its.thread_data.first.as_u64(), begins);
-    assert_eq!(its.thread_data.copied, 40);
-    assert_eq!(its.thread_data.len, 0x1_0028);
-    assert_eq!(its.thread_data.takes, 0x2_0000);
+    assert_eq!(its.ours.thread_data.first.as_u64(), begins);
+    assert_eq!(its.ours.thread_data.copied, 40);
+    assert_eq!(its.ours.thread_data.len, 0x1_0028);
+    assert_eq!(its.ours.thread_data.takes, 0x2_0000);
     assert_eq!(stack, before + 0x2_0000, "the stack pays for the data");
-    assert_eq!(its.stack, plain.stack, "the program sees another stack");
-    assert_eq!(its.start.sp, plain.start.sp);
-    let part = its
-        .parts
+    let stack_len = plain.ours.stack_len;
+    assert_eq!(
+        its.ours.stack_len, stack_len,
+        "the program sees another stack"
+    );
+    let (start, parts) = listed(&its);
+    assert_eq!(start.sp, listed(&plain).0.sp);
+    let part = parts
         .iter()
         .find(|part| (part.pages.start.get()..part.pages.end()).contains(&begins));
     let part = part.expect("its section");
@@ -472,4 +485,49 @@ fn whatever_its_heads_say_there_is_an_answer() {
         first(&program, &Parameters::default()).is_ok(),
         "the file isn't as it was"
     );
+}
+/// The blocks of the thread and of the process are in the file, so they have the same bytes in each launch, whatever it's told.
+#[test]
+fn a_launch_brings_only_what_the_program_is_told() {
+    let program = Program::new(&hello()).expect("it can start");
+    let secret = Parameters {
+        path: r"C:\secret.exe".into(),
+        command_line: "secret line".into(),
+        environment: vec![("SECRET".into(), "value".into())],
+    };
+    let one = program.layout.list(&secret).expect("it can start");
+    let other = program.layout.list(&Parameters::default());
+    let other = other.expect("it can start");
+    let [one, other] = [&one, &other].map(|its| Image::read(its).expect("an image"));
+    assert_eq!(one.start(), other.start());
+    let shared = |its: &Image<'_>| -> Vec<_> {
+        let parts = its.parts();
+        parts.filter(|its| its.lie == Lie::InTheFile).collect()
+    };
+    let same = shared(&one);
+    assert_eq!(same, shared(&other), "a launch has a part of its own");
+    for at in [THREAD_AT, PROCESS_AT] {
+        let is_there = same.iter().any(|part| part.pages.start.get() == at);
+        assert!(is_there, "each launch brings {at:#x}");
+    }
+    for its in [one, other] {
+        let own: Vec<_> = its
+            .parts()
+            .filter(|its| its.lie == Lie::InTheLaunch)
+            .collect();
+        let places: Vec<_> = own.iter().map(|part| part.pages.start.get()).collect();
+        assert_eq!(places, [PARAMETERS_AT]);
+    }
+}
+/// It's for reading only. It names itself, and nothing that a launch has brought.
+#[test]
+fn a_program_has_the_list_of_its_own_parts() {
+    let (layout, bytes) = laid_out(&hello()).expect("it can start");
+    let (_, parts) = listed(&layout);
+    let list = parts.iter().find(|part| part.pages.start.get() == LIST_AT);
+    let list = list.expect("the list");
+    assert_eq!(list.rights, Some(READ), "the program can change it");
+    let there = bytes.get(list.bytes.from() as usize..).expect("its bytes");
+    assert_eq!(there.get(..list.bytes.len() as usize), Some(&*layout.list));
+    assert!(parts.iter().all(|part| part.lie == Lie::InTheFile));
 }

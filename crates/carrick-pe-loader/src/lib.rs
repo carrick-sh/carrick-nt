@@ -48,7 +48,6 @@ pub mod plan;
     clippy::unwrap_used,
     reason = "it writes what a new program finds in its memory, and reads nobody's file"
 )]
-pub mod process_memory;
 pub mod relocations;
 pub mod tls;
 
@@ -72,9 +71,6 @@ pub use mapper::PeLoader;
 pub use plan::{
     FileRange, ImportBinding, MappedRegion, MappingPlan, PageProtection, VirtualAddress,
     VirtualRange,
-};
-pub use process_memory::{
-    encode_command_line, encode_environment_block, ProcessMemoryConfig, ProcessMemoryImage,
 };
 pub use relocations::{Places, Relocations};
 pub use tls::TlsDirectoryInfo;
