@@ -1,0 +1,128 @@
+# How a program would load a library from a file
+
+A plan for reading, from 2026-12-29. Nothing of it is built. What Windows does here is from Microsoft's pages, listed at the end, and where it says "to
+ask", those pages leave it open.
+
+**Who needs it.** Every program that isn't built in one piece. An ordinary Rust or C++ program names `vcruntime140.dll` and `ucrtbase.dll`, and the image
+has them (charter, point 4). Chrome comes with `libEGL.dll`, `libGLESv2.dll` and others in its own folder. Go's programs need none of it.
+
+**Whether a program may bring a file of Microsoft's in its own folder isn't decided here.** That is the owner's.
+
+## In two steps
+
+1. **Libraries that a file names in its list of imports.** They are all known before the program starts. The host lays them out, as it does today with
+   the program and our four libraries. Nothing changes in our kernel, and nobody waits for anybody.
+2. **`LoadLibrary` while the program runs.** One thread runs a library's start function, and others have to wait for that. This is a new wait, so it gets a
+   plan of its own before any code, and only once a program on our way calls it for a library that isn't there from the start.
+
+The first step is enough for Rust and C++ programs. Its code comes after child processes for Go, and the questions about entry points are asked before it. Whether Chrome names its own libraries in its lists or loads them while it runs, I haven't looked.
+
+## Which file wins
+
+For a name without a folder, the first one that has it:
+
+1. **Ours:** `ntdll`, `kernel32`, `kernelbase`, `bcryptprimitives`, and each set of functions (`api-ms-win-…`) that we have. No file can take their place,
+   neither in the program's folder nor in the image. Windows has the same two rules, as "Known DLLs" and "API sets". The sets for C, `api-ms-win-crt-…`, all
+   mean `ucrtbase.dll`.
+2. A library with this name that is there already, whatever folder it's from.
+3. The folder of the program.
+4. `C:\Windows\System32` in the image, where Windows keeps its libraries.
+
+Windows looks in four more places: a folder for 16 bits, `C:\Windows`, the current folder, and those in `PATH`. We leave them out until a program needs
+one, and `docs/windows.md` says so. Large and small letters are the same. A library that names others looks for them in the same way, and never in its own
+folder first.
+
+**If nobody has it,** the program doesn't start, and the error has the name of the library and of the first function wanted. So it is today. It should then also say
+which file wanted it.
+
+## What is shared, and what isn't
+
+- **The bytes** lie once in the file that all launches of a program share. Each process gets a copy of them in its own memory, as today. The core can already
+  let processes share a file's pages until one of them writes (`Mapped::Private`). For that each part has to begin on a page of the file, and the kernel has
+  to map instead of copying. We do it when a trace shows that the copy costs something, and a large library such as Chrome's will be the first.
+- **A library's data** belongs to one process. A part of a file that says it's the same for all processes (`IMAGE_SCN_MEM_SHARED`) would have to be refused. Today nobody looks at that mark.
+- **Its place** is chosen when the program is laid out, and is the same in each launch. So addresses are put right once, on the host.
+
+## A damaged file
+
+The same reader looks at it that looks at programs (`carrick-pe-loader`), with the same tests in which every byte is changed. All files are read before the first one
+is laid out. So a damaged one means that the program doesn't start, and the error has the file's name and what is wrong. Nothing of it is in any memory. A file can't
+change between the look and the use, because the host has its own copy by then.
+
+`LoadLibrary` in the second step gives null instead, and leaves nothing behind. With which error for which damage: to ask.
+
+## Its start and its end
+
+- **Start.** After the first thread's data is there and before the program's own first instruction, that thread calls each library's entry point with
+  `DLL_PROCESS_ATTACH`, those that a library names before the library itself. If two name each other, each is still called once. In which order then: to ask.
+- **If one says no,** the program ends with an error. With which code, and who still hears of it: to ask.
+- **A new thread** calls all of them with `DLL_THREAD_ATTACH` before its own function, and with `DLL_THREAD_DETACH` when it returns or calls `ExitThread`. A thread that is
+  ended by another one doesn't.
+- **At the end** (`ExitProcess`) all other threads go first. Then the last one calls each entry point with `DLL_PROCESS_DETACH`. `TerminateProcess` calls nobody.
+
+Our `ntdll` does all of this already for the functions in a program's own `.tls` section (`own_data.rs`). The new part is a list of files instead of one. Whether a library's
+`.tls` functions come before its entry point, and in which order all hear of the end: to ask.
+
+`FreeLibrary` says yes and changes nothing, as today: a library that was there from the start stays to the end.
+
+## The data of each thread
+
+Each file with a `.tls` section gets a number, and each thread has a list with the place of its data for each number. Today only the program can have such data, so the number is
+always 0. In the first step all files are known before the first thread, so the room for a thread's data is known as well. It lies above its stack, as now.
+
+In the second step a library comes when threads are there already, and each of them needs a longer list. Who writes it, and when, is the hardest part of that plan.
+
+## Limits
+
+| What | Limit | Why |
+|---|---|---|
+| All of a program's files together | 16 GiB for a machine, as now | the core's room for them |
+| One file in memory | 64 MiB today | the host has it all in its memory while it lays it out. Chrome's largest library is longer, so this has to change first |
+| Functions that one file names | 4,096, as now | |
+| Libraries of one program | 256, new | somebody else's file must not make the host work without end |
+| The list of parts for one launch | 1 MiB, as now | the kernel's room for a launch |
+
+A program with too many of something doesn't start and hears which limit it was. That also holds for a library that names others in a circle: each name is looked up once.
+
+## What the core has for it, and what it lacks
+
+- **The first step needs nothing new.** Files of a launch, private pages and their rights are there.
+- **The second step** needs a thread that waits until another one has finished. One of our mutexes can do that, and it's
+  there. A thread that is ended in the middle is the case to think about.
+
+## The functions that Microsoft's libraries name
+
+`ucrtbase.dll` stands between a program and `kernel32`, and names functions of its own. Each name has to be there before a program starts (charter, point 7), and that stays so
+(decided on 2026-12-29).
+
+**`ucrtbase.dll` is counted.** On 2026-12-29 somebody read the names out of the file on our own Windows machine, version 10.0.26100.33438. Only the names left that machine. There are 143 functions in
+29 sets such as `api-ms-win-core-file-l1-1-0.dll`:
+
+- 77 are written, on `main` or on a branch that is on its way there. 66 are missing.
+- `node.exe` or `chrome-headless-shell.exe` name all but 8 of the missing ones themselves. So we need those on our way anyway.
+- On top come only `Beep`, `CreatePipe`, `GetConsoleCP`, `GetDiskFreeSpaceW`, `GetLogicalDrives`, `InterlockedFlushSList`, `PeekConsoleInputA` and `SetLocalTime`. Go needs `CreatePipe` too.
+
+**`vcruntime140.dll`, `vcruntime140_1.dll` and `msvcp140.dll` aren't counted,** because that machine doesn't have them. Whoever builds the first image with them counts them then.
+
+**A function that is there only because `ucrtbase.dll` names it,** and that no program on our way calls, may be the smallest honest thing: it refuses with the error that its page on Microsoft Learn gives for
+"not possible". It never says that something has worked if nothing has. `docs/windows.md` lists each of them.
+
+## What real Windows has to answer first
+
+Each question gets two or three small libraries of our own beside a program of our own, so no file of Microsoft's has a part in it. The program
+`entry_points` asks all of them. It makes the libraries itself, so our tool still copies only one file. Its recording isn't there yet.
+
+1. The order of all entry points at the start and at the end, with a library that two others name, and with two that name each other.
+2. What a start function's "no" does, and an exception in one.
+3. The order of `.tls` functions and the entry point, and what a new thread and a last thread call.
+4. Which file wins: the same name in the program's folder and in `System32`, and a file with the name `kernel32.dll` or `ucrtbase.dll` in the program's folder.
+5. How the program ends if a library, or one function in it, is missing or damaged.
+
+## Tests when it's built
+
+Each question becomes a program with its recording. Planted mistakes: the image wins over the program's folder, a file takes the place of `kernel32`, a library is called before the one that it names, a
+library is called twice, a thread's data has another file's number, and a damaged library is found only after the program has started.
+
+## Where Windows' part is from
+
+Microsoft Learn: "Dynamic-link library search order", "DllMain entry point", "Dynamic-Link Library Best Practices", "LoadLibraryExW function", "FreeLibrary function", and "PE Format".
