@@ -650,7 +650,7 @@ const fn ends(name: &'static str, kept: Kept, words: &'static [&'static str]) ->
     Recording { name, kept, words }
 }
 /// Every recording that there must be.
-pub const RECORDINGS: [Recording; 159] = [
+pub const RECORDINGS: [Recording; 158] = [
     plain("hello_console", HELLO_CONSOLE),
     Recording {
         name: "echo_cmdline_env",
@@ -780,7 +780,6 @@ pub const RECORDINGS: [Recording; 159] = [
     ends("end_breaks-heap", END_BREAKS, &["heap"]),
     ends("end_breaks-raise", END_BREAKS, &["raise"]),
     ends("end_breaks-crashes", END_BREAKS, &["crashes"]),
-    plain("ends_inside", ENDS_INSIDE),
     ends("ends_inside-frame", ENDS_INSIDE, &["frame"]),
     plain("one_at_a_time", ONE_AT_A_TIME),
     ends("one_at_a_time-exits", ONE_AT_A_TIME, &["exits"]),

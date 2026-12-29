@@ -169,7 +169,8 @@ impl Its {
 /// It's this thread's turn to call the functions. **Only whoever has taken it can give it on,** and never asks the list again: a function can change the
 /// list meanwhile.
 ///
-/// If a function ends its thread, leaves with a jump or fails, nobody gives it on here. The thread keeps it then until it ends, and our kernel gives it on.
+/// If a function ends its thread or leaves with a jump, nobody gives it on here. The thread keeps it then until it ends, and our kernel gives it on. If it fails as
+/// its thread ends, it gives it on like any other: the exception stays inside.
 #[must_use]
 struct Turn {
     /// Our kernel says no to only one thing: a thread that has taken it 2,147,483,648 times and never given it on. It goes on, and has nothing to give on.

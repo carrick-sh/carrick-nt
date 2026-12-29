@@ -105,9 +105,18 @@ fn an_exception_at_the_end_stays_there() {
         (Reason::ProcessBegins, Hears::Functions),
         (Reason::ThreadBegins, Hears::Functions),
         (Reason::ThreadBegins, Hears::EntryPoint),
-        (Reason::ThreadEnds, Hears::Functions),
-        (Reason::ThreadEnds, Hears::EntryPoint),
     ] {
         assert_eq!(if_it_fails(why, hears), IfItFails::GoesUp);
+    }
+}
+/// Otherwise a frame of the program could take it, and the thread would go on behind its own end.
+#[test]
+fn an_exception_at_an_end_stays_there() {
+    for hears in [Hears::Functions, Hears::EntryPoint] {
+        assert_eq!(
+            if_it_fails(Reason::ThreadEnds, hears),
+            IfItFails::Stays,
+            "a frame around `ExitThread` could take it"
+        );
     }
 }
