@@ -1,8 +1,10 @@
 //! Processes that never get as far as a program, on the fake CPU of the ladder. Each does one thing in the kernel, so a test decides the order.
 extern crate std;
 use crate::{
+    mutexes::Itself,
     regs::{AskedRegs, Parts},
     stops::{Starts, Stops},
+    threads::ThreadNr,
 };
 use carrick_arch::PAGE;
 use carrick_kernel::{
@@ -79,6 +81,10 @@ impl Middle {
 /// For a process that nobody stops.
 pub(crate) fn nobody_stops() -> Stops<S> {
     Stops::new(Starts::AtOnce)
+}
+/// The same, as somebody who waits.
+pub(crate) fn somebody() -> Itself<S> {
+    Itself::new(ThreadNr::FIRST, Starts::AtOnce)
 }
 /// What all processes of one test share.
 pub(crate) trait Shared: Sized + Send + Sync + 'static {

@@ -7,9 +7,9 @@ use carrick_conformance_nt::{
     programs::{
         ADDRESS_WAITS, COMPLETION_PORT, ECHO_CMDLINE_ENV, EXCEPTIONS, FAULTS, FILE_OPENS,
         HANDLER_EDGES, HANDLER_ENDS, HANDLER_RULES, HEAP_RULES, HELLO_CONSOLE, Kept, LAST_WORDS,
-        LIBRARY_NAMES, MEMORY_PAGES, MORE_ANSWERS, RETURNS, RUST_ASKS, SMALL_ANSWERS, START_STATE,
-        THREAD_RULES, THREAD_STOPS, TIMER_RULES, TLS_RULES, UNWINDING, WHAT_FOLLOWS, WIDE_EXIT,
-        WRITE_EDGES, root,
+        LIBRARY_NAMES, MEMORY_PAGES, MORE_ANSWERS, RETURNS, RUST_ASKS, RUST_NAMES, SMALL_ANSWERS,
+        START_STATE, THREAD_RULES, THREAD_STOPS, TIMER_RULES, TLS_RULES, UNWINDING, WHAT_FOLLOWS,
+        WIDE_EXIT, WRITE_EDGES, root,
     },
     receipt::OracleReceipt,
 };
@@ -21,7 +21,7 @@ fn recorded(name: &str) -> OracleReceipt {
     OracleReceipt::from_file(file.with_extension("json")).expect("what Windows did")
 }
 /// Lines that `docs/windows.md` names: what our kernel says, and what Windows recorded.
-const DIFFERENT_ON_PURPOSE: [[&str; 2]; 20] = [
+const DIFFERENT_ON_PURPOSE: [[&str; 2]; 21] = [
     // Windows' own libraries have left something there, before the thread's first step.
     [
         "  it begins with the last error 0x0\r\n",
@@ -41,6 +41,10 @@ const DIFFERENT_ON_PURPOSE: [[&str; 2]; 20] = [
     [
         "the data segments: ds 0x0 es 0x0 fs 0x0 gs 0x0\r\n",
         "the data segments: ds 0x2b es 0x2b fs 0x53 gs 0x2b\r\n",
+    ],
+    [
+        "  segments: cs 0x33 ss 0x2b ds 0x0 gs 0x0\r\n",
+        "  segments: cs 0x33 ss 0x2b ds 0x2b gs 0x2b\r\n",
     ],
     // All of a stack is there from the beginning.
     [
@@ -531,6 +535,44 @@ fn nobody_sleeps_on_an_address_yet() {
         ] {
             assert!(said.contains(line), "it says something else: {said}");
         }
+        nothing_is_left(machine);
+    })
+}
+/// Mutexes with and without a name, and a thread's own registers.
+///
+/// The rest of this program is about a pipe, and nobody can make one yet. So it asks for `ExitThread` where it would ask for `CreatePipe`, which
+/// has as many letters, and ends there. When pipes come, it runs whole.
+#[test]
+fn mutexes_have_the_rules_of_windows() {
+    alone(|| {
+        const BEFORE_THE_PIPE: &str = "a read of 4 bytes: ";
+        let mut file = RUST_NAMES.read();
+        let (name, other) = (b"\0CreatePipe\0", b"\0ExitThread\0");
+        let places = file.windows(name.len()).enumerate();
+        let places: Vec<_> = (places.filter(|(_, its)| its == name))
+            .map(|(at, _)| at)
+            .collect();
+        let [at] = places[..] else {
+            panic!("it names CreatePipe once")
+        };
+        file[at..at + other.len()].copy_from_slice(other);
+        let machine = machine(1);
+        let program = Program::new(&file).expect("it can start");
+        let what_it_is = program.launch(&Parameters::default()).expect("it starts");
+        let output = run(&machine, what_it_is);
+        assert_eq!(output.end.how, How::Exited, "{:?}", output.end);
+        let mut said = output.stdout.bytes;
+        for [ours, theirs] in DIFFERENT_ON_PURPOSE {
+            said = in_the_words_of_windows(said, ours, theirs)
+        }
+        let said = String::from_utf8(said).expect("its words");
+        let theirs = recorded("rust_names").decode_stdout().expect("its words");
+        let theirs = String::from_utf8(theirs).expect("its words");
+        let (theirs, _) = (theirs.split_once(BEFORE_THE_PIPE)).expect("it goes on with a pipe");
+        for (ours, theirs) in said.lines().zip(theirs.lines()) {
+            assert_eq!(ours, theirs, "Windows says something else")
+        }
+        assert_eq!(said.lines().count(), theirs.lines().count(), "{said}");
         nothing_is_left(machine);
     })
 }

@@ -8,10 +8,11 @@
 use crate::{
     door::Early,
     memory::{self, Kept, Kind, New},
+    mutexes::Itself,
     nt::{Nt, NtThread},
     objects::{Object, Room},
     regs::{AskedRegs, Call, NtRegs},
-    stops::{Starts, Stops},
+    stops::Starts,
     waits::{Came, Code, Limit, Waitable, waits},
 };
 use carrick_arch::{Arch, Pages, UserVa, VaRange};
@@ -29,7 +30,7 @@ use carrick_wire::{End, How, InARow, check, index, low_half, stop, wrong};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ThreadNr(u32);
 impl ThreadNr {
-    const FIRST: ThreadNr = ThreadNr(1);
+    pub(crate) const FIRST: ThreadNr = ThreadNr(1);
     const LAST: ThreadNr = ThreadNr((1 << 30) - 1);
     /// Bare: as a program sees it. It's never 0.
     pub const fn id(self) -> u32 {
@@ -329,7 +330,7 @@ where
         // It fails only if this process is ending.
         let thread = ready.commit(at, |_| Ok::<_, Killed>(()));
         let thread = thread.map_err(|_: Killed| Early::Dying)?;
-        object.stops()?.runs(at, &thread);
+        object.itself()?.stops.runs(at, &thread);
         Ok((all.put(room, free, Object::Waitable(object)), number))
     });
     #[cfg(carrick_planted)]
@@ -384,7 +385,7 @@ pub mod late {
         let mut to = Transfer::new(&cx.space, here);
         let written = sent(1u64, |from| to.put(&mut cx.at, &cx.me, from));
         check(written.is_ok(), "nobody can hear that this thread is here");
-        let ended = waits::waits(cx, me.stops(), &[], waits::Limit::Never);
+        let ended = waits::waits(cx, me.itself(), &[], waits::Limit::Never);
         check(
             ended.is_err(),
             "the thread goes on, and nobody has ended it",
@@ -445,11 +446,12 @@ where
     if wrong!(AnEndIsToldTooEarly)
         && let Some(maker) = &me.maker
     {
-        me.object.has_ended(&mut cx.at);
+        me.object
+            .has_ended(&mut cx.at, crate::mutexes::OwnsNothing::UNSEEN);
         // Its maker hears that and ends, and only then does this one.
         let maker = core::slice::from_ref(maker);
         let (Ok(_) | Err(_)) =
-            crate::waits::waits(cx, me.stops(), maker, crate::waits::Limit::Never);
+            crate::waits::waits(cx, me.itself(), maker, crate::waits::Limit::Never);
     }
     if let Some(memory) = me.memory {
         memory.goes(cx, &me.process.regions)
@@ -509,7 +511,7 @@ where
 /// program.
 pub(crate) fn code_of<S: Sys>(
     cx: &mut Cx<'_, S>,
-    mine: &Stops<S>,
+    mine: &Itself<S>,
     its: &Waitable<S>,
     ending: &Locked<Ending, ObjectL, S>,
 ) -> Result<NtStatus, Early>
@@ -529,7 +531,9 @@ where
         None if wrong!(WhoAsksTooEarlyHearsAnError) => Ok(NtStatus::STATUS_UNSUCCESSFUL),
         None => match waits(cx, mine, &[], Limit::Never) {
             Err(why) => Err(why),
-            Ok(Came::Object(_) | Came::TimeOver) => stop("a wait for nothing has ended"),
+            Ok(Came::Object(_) | Came::Left(_) | Came::TimeOver) => {
+                stop("a wait for nothing has ended")
+            }
         },
     }
 }
@@ -541,7 +545,7 @@ where
     let [handle, ..] = call.first;
     let its = me.waitable(&mut cx.at, NtHandle::from_raw(handle))?;
     let number = its.number()?;
-    let code = code_of(cx, me.stops(), &its, &me.process.ending)?;
+    let code = code_of(cx, me.itself(), &its, &me.process.ending)?;
     let more = [code.as_u32(), number.id()];
     cx.regs().gives(more.map(u64::from));
     Ok(())

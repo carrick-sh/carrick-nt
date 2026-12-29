@@ -76,6 +76,15 @@ impl NtStatus {
     /// STATUS_MEMORY_NOT_ALLOCATED (0xC00000A0): Nobody has allocated anything there.
     pub const STATUS_MEMORY_NOT_ALLOCATED: Self = Self(0xC000_00A0);
 
+    /// STATUS_MUTANT_NOT_OWNED (0xC0000046): a thread lets a mutex go that it doesn't have.
+    pub const STATUS_MUTANT_NOT_OWNED: Self = Self(0xC000_0046);
+
+    /// STATUS_MUTANT_LIMIT_EXCEEDED (0xC0000191): a thread has a mutex as often as it can.
+    pub const STATUS_MUTANT_LIMIT_EXCEEDED: Self = Self(0xC000_0191);
+
+    /// STATUS_NAME_TOO_LONG (0xC0000106): no object can have a name of so many letters.
+    pub const STATUS_NAME_TOO_LONG: Self = Self(0xC000_0106);
+
     /// STATUS_NO_MORE_ENTRIES (0x8000001A): There is no next one.
     pub const STATUS_NO_MORE_ENTRIES: Self = Self(0x8000_001A);
 

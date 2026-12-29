@@ -144,4 +144,8 @@ carrick_wire::mistakes! {
     ASetNeedsNoNumber => ["carrick-nt-user a_set_has_a_number" says "api-ms-win-core-synch-l1-2- is a set"];
     /// A thread wants to watch 8 bytes, and only the first 4 are.
     HalfOfItIsWatched => ["carrick-nt-user only_some_widths_can_be_watched" says "8 bytes"];
+    /// A name with a backslash too many is as good as any other.
+    ABackslashIsALetter => ["carrick-nt-user a_name_says_where_it_is_known" says "a backslash too many"];
+    /// A name for all sessions is taken for one of the program's own.
+    ANameIsOnlyLocal => ["carrick-nt-user a_name_says_where_it_is_known" says "for all sessions"];
 }

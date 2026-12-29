@@ -65,7 +65,7 @@ carrick_wire::mistakes! {
     /// A thread has just come, and whoever waits for its end hears of it.
     EveryThreadHasEnded => ["carrick-nt a_thread_that_runs_has_not_ended" says "a look at one that runs"];
     /// A thread tells others that it has ended, and only then its process. Meanwhile somebody else may have been the last one.
-    AnEndIsToldTooEarly => ["carrick-nt the_last_thread_says_how_the_process_ends" says "the code of another thread"];
+    AnEndIsToldTooEarly => ["carrick-nt the_last_thread_says_how_the_process_ends" says "the code of another thread", "carrick-nt a_mutex_is_free_before_its_owner_has_ended" says "its mutex isn't free yet"];
     /// The last thread's own code counts for its process, though our `ntdll` has said another one.
     AThreadsCodeIsItsProcesses => ["carrick-nt the_last_thread_ends_a_program_as_on_windows" says "expected 0 (oracle), got 3 (carrick)"];
     /// A thread has said what it ends with, and somebody hears that while it's still there.
@@ -254,4 +254,22 @@ carrick_wire::mistakes! {
     TheLastOneLeaves => ["carrick-nt whoever_ends_the_program_does_it" says "left: (Exited, 0)"];
     /// A thread that is stopped in the middle of a read ends with it.
     AStoppedReadIsOver => ["carrick-nt a_stopped_read_goes_on_where_it_was" says "a read is over, and no byte has come"];
+    /// Somebody has a mutex, and the next one gets it too.
+    TwoHaveAMutex => ["carrick-guest-nt mutexes::tests::only_one_has_a_mutex" says "two have it"];
+    /// A thread waits for a mutex that it has already, and that never ends.
+    AnOwnerWaitsForItself => ["carrick-guest-nt mutexes::tests::only_one_has_a_mutex" says "its owner waits for itself"];
+    /// The count of an owner goes over its top.
+    AMutexCountsOn => ["carrick-guest-nt mutexes::tests::a_mutex_counts_only_so_far" says "more often than it can count"];
+    /// An owner has ended in the middle of its work, and the next one thinks that all is well.
+    NobodyHearsOfALeftMutex => ["carrick-guest-nt mutexes::tests::who_waits_for_a_mutex_gets_it_when_its_owner_ends" says "they sleep for ever", "carrick-guest-nt mutexes::tests::each_end_of_an_owner_is_told_once" says "each end is told once"];
+    /// A thread lets a mutex go that another one has.
+    AnybodyLetsItGo => ["carrick-nt mutexes_have_the_rules_of_windows" says "Windows says something else"];
+    /// A thread has a mutex twice, and lets it go once. Then others get it.
+    TheFirstReleaseFreesIt => ["carrick-guest-nt mutexes::tests::only_one_has_a_mutex" says "it had it twice"];
+    /// A thread gets a mutex, and its list doesn't know that. So nobody gets it after its end.
+    AnOwnerForgetsItsMutex => ["carrick-guest-nt mutexes::tests::who_waits_for_a_mutex_gets_it_when_its_owner_ends" says "they sleep for ever", "carrick-guest-nt mutexes::tests::each_end_of_an_owner_is_told_once" says "somebody sleeps for ever"];
+    /// A thread is ended just as it gets a mutex, and goes before that is in its list.
+    AnEndComesBeforeTheList => ["carrick-guest-nt mutexes::tests::an_owner_may_be_ended_as_it_gets_a_mutex" says "it was given the mutex"];
+    /// All handles of a mutex are closed, and its name still finds it.
+    ANameOutlivesItsHandles => ["carrick-nt mutexes_have_the_rules_of_windows" says "Windows says something else"];
 }

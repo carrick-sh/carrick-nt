@@ -241,6 +241,8 @@ services! {
     carrick_wake_watchers(_address: GuestVa, _all: u32) = WakesWatchers;
     /// `SetEvent` and `ResetEvent`: whether it's set from now on.
     carrick_set_event(_event: NtHandle, _is_set: u32) = SetsEvent;
+    /// `ReleaseMutex`.
+    carrick_let_mutex_go(_mutex: NtHandle) = LetsMutexGo;
     /// `SetWaitableTimer`: when it comes, in units of 100 ns, and after how many milliseconds once more, or 0.
     carrick_set_timer(_timer: NtHandle, _first: i64, _period: u32) = SetsTimer;
     /// `CancelWaitableTimer`.

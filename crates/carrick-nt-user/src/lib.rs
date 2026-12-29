@@ -15,6 +15,7 @@ mod library;
 #[cfg(carrick_planted)]
 pub mod mistakes;
 mod names;
+mod object_name;
 mod opening;
 mod own_data;
 mod path;
@@ -40,6 +41,7 @@ pub use heap::{
 pub use land::{Landing, Left, Way, land, leave_all};
 pub use library::{BEHIND_THE_SETS, Library, fits, in_folder, is_a_set};
 pub use names::{fits_pattern, is_same_name, large_name};
+pub use object_name::ObjectName;
 pub use opening::Opening;
 pub use own_data::{Reason, room, words_behind};
 pub use path::{DRIVE_LETTER, LONGEST_PATH, Spot, WholePath, is_a_name};
