@@ -104,7 +104,9 @@ capture child_rules --timeout 120
 capture start_rules --timeout 120
 capture start_files --timeout 120
 capture one_at_a_time --timeout 120
-capture one_at_a_time --app-args exits --timeout 60 --output tests/oracle/receipts/one_at_a_time-exits.json
+for word in exits forever suspended itself leaves; do
+  capture one_at_a_time --app-args $word --timeout 60 --output tests/oracle/receipts/one_at_a_time-$word.json
+done
 capture pipe_rules --app-args close --timeout 120 --output tests/oracle/receipts/pipe_rules-close.json
 capture pipe_rules --app-args suspended --timeout 120 --output tests/oracle/receipts/pipe_rules-suspended.json
 for name in tls_rules heap_rules address_waits rust_asks text_rules file_opens null_device winsock_start rust_names what_follows folder_lists last_words end_edges environment_rules machine_says handler_looks left_twice calls_first mutex_edges; do
@@ -201,7 +203,7 @@ capture echo_cmdline_env --app-args "arg1 arg2" --env CARRICK_TEST=differential_
 | `pipe_and_end` | a program that ends while one of its threads waits in a write to a pipe. It starts itself again, reads what is left, and says how much that was. The second one ends by itself or with `TerminateProcess` |
 | `child_rules` | what a program hears of another one that it has started: its exit code before and after the end, which handles it has, whether a pipe that only it had is over as soon as its end is known, and whether it goes on when whoever started it has gone. It starts itself more than 200 times |
 | `odd_unwinds` | odd turns of an unwind: with `nowhere` a call of address 0x1000 and one of address 0 that a frame takes, with `keeps` which registers a frame has after an exception out of the function that is called first, with `changes`, `takes` and `puts` what follows if a frame between changes the record, and with `bad` what follows if the function gives back an address without code |
-| `one_at_a_time` | whether the functions that hear of a program's threads run one at a time, and who waits for them: other threads that begin or end, `GetModuleHandleW`, `GetProcAddress`, `LoadLibraryW`, or whoever makes a thread. With `exits`: whether `ExitProcess` waits for such a function in another thread. It takes up to 40 seconds |
+| `one_at_a_time` | whether the functions that hear of a program's threads run one at a time, and who waits for them: other threads that begin or end, `GetModuleHandleW`, `GetProcAddress`, `LoadLibraryW`, or whoever makes a thread. Each word is a case that may leave the program standing for good: `exits`, `forever`, `suspended` and `itself` ask whether `ExitProcess` waits for such a function in another thread, and `leaves` what follows if a function ends its own thread. A program that still waits after 30 seconds says so and ends with 9. Without a word it takes up to 40 seconds |
 | `start_files` | what `CreateProcessW` says of a file that is no program: empty, a text, or a program with one mistake, each with three last errors from before, with a list of attributes and without |
 | `start_rules` | how a program starts another one, as Go's `os/exec` does: with which error a file doesn't start, which command line, environment and folder the new one finds and how long the line may be, which times it has while it runs and after its end, and what the list of attributes and four flags do. It makes a folder of its own below the one for temporary files, with a copy of itself, and takes it away again |
 | `environment_rules` | the words of a program's environment: a name that isn't there, too little room, new, changed and empty ones, and which names there can be. It sets its own names and lists no others |

@@ -68,25 +68,43 @@ Our `ntdll` does all of this already for the functions in a program's own `.tls`
 ## One thread at a time
 
 Microsoft's "Dynamic-Link Library Best Practices" says that an entry point runs while a lock is held. So a library may rely on being called by one thread at a time, and ours need the same. Today the functions in
-a program's own `.tls` list run whenever a thread comes or goes, also several at once. `one_at_a_time.exe` asks Windows whether those wait too, and who else does. **What follows is only built as far as its recording says so.**
+a program's own `.tls` list run whenever a thread comes or goes, also several at once. `one_at_a_time.exe` asks Windows whether those wait too, and who else does. **What follows is only built as far as its recordings say so.**
 
-- **Who owns it.** Each program has one mutex for this, in our kernel. It is one of the kind that programs can make themselves, but it has no handle and no name, so nobody else can take it or close it. There is no new kind of wait.
-- **Who takes it.** A thread, before it calls the functions for its own beginning or its own end, and it keeps it until the last of them has come back. The first thread does so at the program's start, and the last one at the program's end.
-- **Who wakes whom.** Whoever lets it go gives it to the next one in line, in the same hold. If its owner ends while it has it, our kernel gives it on, as it does with every mutex.
-- **Who never takes it.** A program without any such function. None of the Go programs that we've built has a `.tls` section, so their threads cost nothing more. With such functions it is two calls of the kernel more when a thread begins, and two when it ends.
+**What Windows has said so far:** `ExitProcess` waits for a function that runs in another thread. That one comes to its end first, and then the functions hear of the program's end. The other answers are still missing. The program stood still for good somewhere, so each
+question after which that can happen now has a word of its own, and to stand still is an answer.
 
-What can go wrong:
+- **Who owns it.** Each program has one mutex for this, in our kernel, of the kind that programs can make themselves. There is no new kind of wait. **It's made with the process, before the first thread.** If there is no memory for it, the program doesn't start. To take it needs no
+  memory: its entry in the owner's list is there already, and whoever waits has a place in the line on its own stack. So no thread's beginning or end can fail for want of memory.
+- **Who takes it.** A thread, before it calls the functions for its own beginning or its own end, and it keeps it until the last of them has come back. `ExitProcess` takes it **first**. Then it ends all other threads, and then it calls the functions. The program's first thread takes it before the first function.
+- **Whether to take it is decided once,** by whoever takes it, before the first call. Whoever took it lets it go, whatever the list says by then: the list lies in the program's memory, and a function can change it. An empty list counts as none.
+- **Who wakes whom.** Whoever lets it go gives it to the next one in line, in the same hold. If its owner ends while it has it, our kernel gives it on, as it does with every mutex. The next one then hears `STATUS_ABANDONED_WAIT_0`. **That means "you have it", and is never an error.**
+- **Who never takes it.** A program without any such function. None of the Go programs that we've built has a `.tls` section, so their threads and their end cost nothing more. With such functions it is two calls of the kernel more when a thread begins, two when it ends, and one at the program's end.
+- **What a program can do to it.** It has no handle and no name, and no function of ours gives it to a program. But a program can make our kernel's calls itself, and then it can take it, keep it, or let it go too early. That harms only itself, and our kernel must not take it for a mistake of its own.
 
-| What | What happens |
+What can happen:
+
+| What | What follows |
 |---|---|
-| A function makes a thread and waits until it runs | Both stand still for good, as Microsoft's page warns. Whoever runs the program can end it |
-| A function ends its own thread | It has the mutex already and takes it a second time, so it doesn't wait for itself. Our kernel gives the mutex on when the thread has gone |
-| A function ends the program | All other threads go first, as today. It has the mutex, and each function hears of the end once |
-| `ExitProcess` while another thread is inside | The other threads go first, so nobody else has the mutex any more, and the end waits for nobody. The other thread's function doesn't come to its end. If Windows waits for it, the recording says so, and this line changes |
-| A thread is killed while it waits in line | It leaves the line, as with every mutex |
+| Two threads come at once | The first has it, and the other one gets it from that one |
+| A function makes a thread, or waits for one to run or to end | Both stand still for good, as Microsoft's page warns. Whoever runs the program can end it |
+| A function ends its own thread | It has the mutex already and takes it a second time, so it doesn't wait for itself. Our kernel gives it on when the thread has gone, and the next one hears that its owner has ended. *Open: whether Windows gives it on (`leaves`)* |
+| A function leaves with a jump and doesn't come back | Its thread keeps the mutex until it ends |
+| A function ends the program | It has the mutex. All other threads go, also those in the line, and each function hears of the end once |
+| `ExitProcess` while another thread is inside | It waits in the line until that function has come to its end. Only then are the others ended |
+| Meanwhile the function inside ends the program too | It has the mutex, so it's the one that ends the program, and with its code. The one in the line goes with all others. *Open: `itself`* |
+| The function inside never comes back | `ExitProcess` waits for good, and so does each thread that begins or ends. The machine can still end the program. *Open: `forever`* |
+| The thread inside is suspended | The same, until somebody lets it go on. *Open: `suspended`* |
+| `TerminateProcess`, an exception that nobody takes, or the end of the container | Nobody takes the mutex and no function is called, as today |
+| A thread is ended while it waits in the line | It leaves the line, as with every mutex |
+| A thread is ended just after the mutex was given to it | It's still in our kernel. It writes the mutex into its own list first and then goes through that list, so the mutex is given on |
+| `TerminateThread` | We don't have it. Whoever builds it asks Windows first whether the lock stays taken |
 
-Tests: `one_at_a_time.exe` against its recording, and two threads that begin at the same moment while a third one ends. Planted mistakes: nobody takes the mutex; it stays with a thread that has ended itself; the end of the program waits
-for it before the others have gone.
+**Before the code comes a test in the kernel:** one thread is inside, one is in the line, and a third ends the program. It tries every order of their steps, as the search in `timers/model.rs` does, and also ends the whole program from outside at each step. In each order one thread is inside at most, the third one gets
+the mutex, the functions hear of the program's end once, and nothing is left behind.
+
+Other tests: `one_at_a_time.exe` against its recordings, and a program with such functions that makes and ends threads for 2,000 rounds, after which our kernel has as much in use as after 1,000.
+
+Planted mistakes: nobody takes the mutex; it stays with a thread that has ended itself; a mutex whose owner has ended counts as an error; the program's end doesn't wait for the function inside; the list is asked a second time before the mutex is let go; the first thread that needs the mutex makes it.
 
 ## The data of each thread
 

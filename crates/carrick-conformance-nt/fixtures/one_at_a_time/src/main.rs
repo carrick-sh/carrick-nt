@@ -16,8 +16,18 @@
 //!
 //! Windows can have threads of its own in this program, and the functions hear of those too. They don't count: only threads with a task do something.
 //!
-//! Without a word all questions come but one. With `exits` the program ends while another thread is in such a function. That thread says so if it comes to its
-//! end there, and the function that hears of the program's end says so too.
+//! Without a word come all questions after which the program can go on. Each word is a question that may leave it standing:
+//!
+//! - `exits`: the program ends while another thread is in such a function. That thread says so if it comes to its end there.
+//! - `forever`: the same, and the function never comes to its end.
+//! - `suspended`: the same, and the other thread is suspended in its function.
+//! - `itself`: the same, and the other thread ends the program from inside its function, a little later and with a code of its own.
+//! - `leaves`: a function ends its own thread. Then another thread begins, and the program ends.
+//!
+//! With a word, the function that hears of the program's end says so.
+//!
+//! **To stand still for good is an answer too.** One more thread is there from the beginning, and only sleeps. If the program hasn't ended by itself after 30
+//! seconds, or 90 without a word, that thread says so and calls `TerminateProcess`, which asks no function. The code is 9 then.
 
 #![no_std]
 #![no_main]
@@ -33,8 +43,9 @@ use windows_sys::Win32::System::Console::{GetStdHandle, STD_OUTPUT_HANDLE};
 use windows_sys::Win32::System::Environment::GetCommandLineW;
 use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress, LoadLibraryW};
 use windows_sys::Win32::System::Threading::{
-    CreateEventW, CreateThread, ExitProcess, ExitThread, GetCurrentThreadId, GetExitCodeThread,
-    ResetEvent, ResumeThread, SetEvent, WaitForSingleObject, CREATE_SUSPENDED,
+    CreateEventW, CreateThread, ExitProcess, ExitThread, GetCurrentProcess, GetCurrentThreadId,
+    GetExitCodeThread, ResetEvent, ResumeThread, SetEvent, Sleep, SuspendThread, TerminateProcess,
+    WaitForSingleObject, CREATE_SUSPENDED, INFINITE,
 };
 
 /// One line of output, written with one call.
@@ -106,6 +117,11 @@ const PROGRAM_ENDS: u32 = 0;
 const STILL: u32 = 3_000;
 /// Only if something is wrong. Each other wait ends much sooner.
 const TOO_LONG: u32 = 20_000;
+/// So long the program may take in all, without a word and with one.
+const ALL_QUESTIONS: usize = 90_000;
+const ONE_QUESTION: usize = 30_000;
+/// How long somebody waits for a thread that may never run.
+const MAY_NOT_RUN: u32 = 5_000;
 
 /// What a function does for one thread and one reason.
 #[derive(Clone, Copy, PartialEq)]
@@ -121,6 +137,10 @@ enum Does {
     Leaves,
     /// It stands still, and says that it has come to its end.
     Says,
+    /// It stands still for good.
+    Stays,
+    /// It stands still, and then ends the program.
+    EndsTheProgram,
 }
 struct Task {
     thread: AtomicU32,
@@ -199,6 +219,13 @@ unsafe extern "system" fn hears(_: *mut c_void, reason: u32, _: *mut c_void) {
         } else if does == Does::Says as u32 {
             stands();
             say!("the other thread's function comes to its end")
+        } else if does == Does::Stays as u32 {
+            SetEvent(INSIDE.load(SeqCst));
+            WaitForSingleObject(DONE.load(SeqCst), INFINITE);
+        } else if does == Does::EndsTheProgram as u32 {
+            stands();
+            say!("the other thread's function ends the program");
+            ExitProcess(6)
         }
     }
 }
@@ -341,17 +368,64 @@ unsafe fn word() -> u16 {
     }
     0
 }
+unsafe extern "system" fn watches(most: *mut c_void) -> u32 {
+    SetEvent(DONE.load(SeqCst));
+    Sleep(most as usize as u32);
+    say!("it still waits");
+    TerminateProcess(GetCurrentProcess(), 9);
+    0
+}
+/// Another thread is in its function, and the program ends.
+unsafe fn ends_meanwhile(does: Does, is_suspended: bool) -> ! {
+    anew();
+    let a = made(0, BEGINS, does, null());
+    ResumeThread(a);
+    WaitForSingleObject(INSIDE.load(SeqCst), TOO_LONG);
+    if is_suspended {
+        let before = SuspendThread(a);
+        say!("the other thread is suspended, {before} times before")
+    }
+    say!("the program ends while another thread is in its function");
+    ExitProcess(5)
+}
+/// A function ends its own thread, and then another thread begins.
+unsafe fn leaves() -> ! {
+    anew();
+    let a = made(0, BEGINS, Does::Leaves, null());
+    ResumeThread(a);
+    let code = over(a);
+    let heard = HEARD_THE_END.load(SeqCst);
+    say!("a function ends its own thread: code {code}, {heard} hear of its end");
+    let b = made(1, BEGINS, Does::IsDone, null());
+    ResumeThread(b);
+    let its = WaitForSingleObject(DONE.load(SeqCst), MAY_NOT_RUN);
+    say!("the function of the next thread that begins: {}", in_time(its));
+    let its = WaitForSingleObject(b, MAY_NOT_RUN);
+    say!("and that thread ends: {}", in_time(its));
+    say!("the program ends");
+    ExitProcess(5)
+}
 #[no_mangle]
 pub extern "C" fn mainCRTStartup() -> ! {
     unsafe {
         started_is_over();
-        if word() != 0 {
-            anew();
-            let a = made(0, BEGINS, Does::Says, null());
-            ResumeThread(a);
-            WaitForSingleObject(INSIDE.load(SeqCst), TOO_LONG);
-            say!("the program ends while another thread is in its function");
-            ExitProcess(5)
+        let word = word();
+        let most = if word == 0 {
+            ALL_QUESTIONS
+        } else {
+            ONE_QUESTION
+        };
+        anew();
+        CreateThread(null(), 0, Some(watches), most as *const c_void, 0, null_mut());
+        // It has to run before a question begins, or it could wait behind that one's thread.
+        WaitForSingleObject(DONE.load(SeqCst), TOO_LONG);
+        match u8::try_from(word) {
+            Ok(b'e') => ends_meanwhile(Does::Says, false),
+            Ok(b'f') => ends_meanwhile(Does::Stays, false),
+            Ok(b's') => ends_meanwhile(Does::Stays, true),
+            Ok(b'i') => ends_meanwhile(Does::EndsTheProgram, false),
+            Ok(b'l') => leaves(),
+            _ => {}
         }
         let start = in_time(AT_THE_START.load(SeqCst));
         say!("the program begins, and a function starts a thread and waits until it runs: {start}");
@@ -373,14 +447,6 @@ pub extern "C" fn mainCRTStartup() -> ! {
         meanwhile("LoadLibraryW for one that is there", loads_library);
         meanwhile("LoadLibraryW for one that isn't", loads_nothing);
         meanwhile("CreateThread and ResumeThread", makes_thread);
-
-        anew();
-        let a = made(0, BEGINS, Does::Leaves, null());
-        ResumeThread(a);
-        let code = over(a);
-        let heard = HEARD_THE_END.load(SeqCst);
-        say!("a function ends its own thread: code {code}, {heard} hear of its end");
-        two("and after that, two more", BEGINS, BEGINS);
         ExitProcess(0)
     }
 }
