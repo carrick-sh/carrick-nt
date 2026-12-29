@@ -100,6 +100,10 @@ carrick_wire::mistakes! {
     ACodeComesBeforeTheEnd => ["carrick-guest-nt waits::tests::nobody_hears_a_code_before_the_end" says "it's still there"];
     /// Everybody who waits for an event comes back, though each time that it's set is for one.
     AnEventLetsEveryoneGo => ["carrick-guest-nt waits::events::an_event_lets_one_go" says "how many came"];
+    /// A semaphore lets everybody through, however many it was made for.
+    ASemaphoreCountsNobody => ["carrick-guest-nt waits::events::a_semaphore_lets_so_many_go" says "it has let more go"];
+    /// A program wants a semaphore that can't be, and gets one.
+    ASemaphoreCanBeAnything => ["carrick-nt a_semaphore_lets_so_many_through" says "no semaphore is like this"];
     /// A program asks for an event that is reset by itself, and gets one that stays set.
     EveryEventStays => ["carrick-nt an_event_that_is_reset_by_itself" says "a call said something else: 0x11112111"];
     /// A thread waits for several objects, and only the first one can let it go.

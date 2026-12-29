@@ -691,6 +691,55 @@ fn wait_for_any(count: u64, handles: u64, milliseconds: u64) -> Asks {
     let words = [up | count, handles, up | milliseconds];
     asks(NtServiceId::WaitsForAny, words)
 }
+/// `first_calls.json`. Nobody can give it more yet, so its second number only says which ones there can't be.
+#[test]
+fn a_semaphore_lets_so_many_through() {
+    alone(|| {
+        const NONSENSE: NtStatus = NtStatus::STATUS_INVALID_PARAMETER;
+        const NOBODY: &str = "no semaphore is like this";
+        let makes = |count: i32, most: i32| {
+            // The upper half of a register can be anything.
+            let up = 0xdead_beef_0000_0000;
+            let words = [count, most].map(|its| up | u64::from(its.cast_unsigned()));
+            asks(NtServiceId::MakesSemaphore, words)
+        };
+        let [one, none] = [16, 20];
+        let all = [
+            makes(1, 1),
+            makes(0, i32::MAX),
+            wait(one, 0),
+            wait(one, 0),
+            wait(none, 0),
+            asks(NtServiceId::SetsEvent, [one, 1]),
+            makes(2, 1),
+            makes(-1, 1),
+            makes(0, 0),
+            makes(0, -1),
+            close(one),
+            close(none),
+        ];
+        let machine = machine(1);
+        let found = found(&all, run(&machine, calls_with(&all, &[])));
+        expect(
+            &found,
+            &[
+                (OK, "it lets one through"),
+                (OK, "it lets nobody through"),
+                (OK, "the first one"),
+                (TIME_OVER, "nobody after that"),
+                (TIME_OVER, "nobody at all"),
+                (NtStatus::STATUS_OBJECT_TYPE_MISMATCH, "it's no event"),
+                (NONSENSE, NOBODY),
+                (NONSENSE, NOBODY),
+                (NONSENSE, NOBODY),
+                (NONSENSE, NOBODY),
+                (OK, "it's closed"),
+                (OK, "it's closed"),
+            ],
+        );
+        nothing_is_left(machine);
+    })
+}
 /// Which of several it was, and that nothing happens to any of them if one handle is wrong. Real Windows says the same (`waits_many.json`).
 #[test]
 fn a_wait_for_several_looks_first() {

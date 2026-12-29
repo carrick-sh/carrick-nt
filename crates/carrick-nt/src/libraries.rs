@@ -4,7 +4,7 @@
 //! ([`Left`]). Nobody lays out a part of any of them before all are found.
 use crate::{BadProgram, Folder};
 use carrick_arch::PAGE;
-use carrick_nt_user::{BEHIND_THE_SETS, is_a_set};
+use carrick_nt_user::{BEHIND_THE_SETS, is_a_set, socket_function};
 use carrick_pe_loader::{
     ExportDirectoryInfo, ExportProvider, ImportError, ImportSymbolRef, NamedLibrary, PeError,
     PeExportProvider, PeHeaders, VirtualAddress, Wanted, count_exports, parse_export_directory,
@@ -26,7 +26,7 @@ pub(crate) struct Ours {
     pub at: u64,
 }
 /// Each has 256 MiB for itself. One that names another comes after it.
-pub(crate) const OURS: [Ours; 5] = [
+pub(crate) const OURS: [Ours; 6] = [
     Ours {
         name: "ntdll.dll",
         file: include_bytes!("../../../programs/ntdll.dll"),
@@ -52,9 +52,14 @@ pub(crate) const OURS: [Ours; 5] = [
         file: include_bytes!("../../../programs/ws2_32.dll"),
         at: 0x7ffd_4000_0000,
     },
+    Ours {
+        name: "user32.dll",
+        file: include_bytes!("../../../programs/user32.dll"),
+        at: 0x7ffd_5000_0000,
+    },
 ];
 /// The libraries of others lie here, one behind the other. There is room for more than [`Left`] lets them have.
-const MORE_AT: u64 = 0x7ffd_5000_0000;
+const MORE_AT: u64 = 0x7ffd_6000_0000;
 /// "Allocation granularity": every place on Windows is a multiple of it.
 const STEP: u64 = 64 << 10;
 /// The pages of the functions that nobody has. Behind them is room for as many as there can be imports.
@@ -529,7 +534,12 @@ impl Libraries {
     /// One of ours. Their numbers aren't Windows' (`winsock_start.exe` has `WSAStartup`: 1 here, 115 there).
     pub(crate) fn ours(&mut self, its: &Ours) -> Result<(), BadProgram> {
         let headers = PeHeaders::parse(its.file)?;
-        self.0.gives_only_by_name(its.name);
+        let known = if its.name == "ws2_32.dll" {
+            socket_function
+        } else {
+            |_| None
+        };
+        self.0.gives_only_by_name(its.name, known);
         self.offers(its.name, VirtualAddress::new(its.at), &headers, its.file)
     }
     /// Somebody else's.

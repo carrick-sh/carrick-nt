@@ -54,12 +54,19 @@ fn test_guest_dlls_architecture_and_exports() {
     assert_eq!(
         names(&ntdll_exports),
         [
+            "NtDeviceIoControlFile",
+            "NtQueryDirectoryFile",
             "NtQueryInformationFile",
+            "NtQueryInformationProcess",
+            "NtQuerySystemInformation",
+            "NtQueryVolumeInformationFile",
             "NtReadFile",
+            "NtSetInformationFile",
             "NtWriteFile",
             "RtlGetCurrentPeb",
             "RtlGetVersion",
             "RtlNtStatusToDosError",
+            "VerSetConditionMask",
             "carrick_add_handler",
             "carrick_allocate",
             "carrick_capture",
@@ -86,6 +93,7 @@ fn test_guest_dlls_architecture_and_exports() {
             "carrick_make_event",
             "carrick_make_mutex",
             "carrick_make_port",
+            "carrick_make_semaphore",
             "carrick_make_thread",
             "carrick_make_timer",
             "carrick_move_in_file",
@@ -155,6 +163,7 @@ fn test_guest_dlls_architecture_and_exports() {
             "CreateIoCompletionPort",
             "CreateMutexA",
             "CreateMutexW",
+            "CreateSemaphoreA",
             "CreateThread",
             "CreateWaitableTimerA",
             "CreateWaitableTimerExW",
@@ -202,6 +211,7 @@ fn test_guest_dlls_architecture_and_exports() {
             "GetProcessHeap",
             "GetQueuedCompletionStatus",
             "GetQueuedCompletionStatusEx",
+            "GetStartupInfoW",
             "GetStdHandle",
             "GetSystemDirectoryA",
             "GetSystemDirectoryW",
@@ -215,9 +225,11 @@ fn test_guest_dlls_architecture_and_exports() {
             "HeapFree",
             "HeapReAlloc",
             "HeapSize",
+            "InitializeCriticalSection",
             "IsDebuggerPresent",
             "IsProcessorFeaturePresent",
             "LoadLibraryA",
+            "LoadLibraryExA",
             "LoadLibraryExW",
             "LoadLibraryW",
             "MultiByteToWideChar",
@@ -259,6 +271,7 @@ fn test_guest_dlls_architecture_and_exports() {
             "TlsFree",
             "TlsGetValue",
             "TlsSetValue",
+            "VerifyVersionInfoW",
             "VirtualAlloc",
             "VirtualFree",
             "VirtualProtect",
@@ -271,7 +284,7 @@ fn test_guest_dlls_architecture_and_exports() {
             "WideCharToMultiByte",
             "WriteConsoleW",
             "WriteFile",
-            "lstrlenW"
+            "lstrlenW",
         ]
     );
 
@@ -281,12 +294,17 @@ fn test_guest_dlls_architecture_and_exports() {
     let random = parse_export_directory(&random_headers, &random_bytes);
     let random = random.expect("a list").expect("it offers something");
     assert_eq!(names(&random), ["ProcessPrng"]);
-    // So has the one for sockets.
+    // The one for sockets has two, and the one for windows has one.
     let sockets = kept("ws2_32.dll");
     let headers = PeHeaders::parse(&sockets).expect("a library");
     let sockets = parse_export_directory(&headers, &sockets);
     let sockets = sockets.expect("a list").expect("it offers something");
-    assert_eq!(names(&sockets), ["WSAStartup"]);
+    assert_eq!(names(&sockets), ["WSAStartup", "socket"]);
+    let windows = kept("user32.dll");
+    let headers = PeHeaders::parse(&windows).expect("a library");
+    let windows = parse_export_directory(&headers, &windows);
+    let windows = windows.expect("a list").expect("it offers something");
+    assert_eq!(names(&windows), ["GetSystemMetrics"]);
 
     // 3. Verify kernel32 import graph: must contain ONLY ntdll.dll
     let mut provider = PeExportProvider::new();

@@ -13,6 +13,7 @@
 
 mod exceptions;
 mod files;
+mod found_by_name;
 mod heap;
 mod own_data;
 mod threads;

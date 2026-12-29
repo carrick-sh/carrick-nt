@@ -7,7 +7,7 @@ use crate::error::{ExportError, ImportError};
 use crate::headers::{PeHeaders, IMAGE_DIRECTORY_ENTRY_EXPORT};
 use crate::imports::{ExportProvider, ImportSymbolRef, MAX_IMPORT_NAME_LEN};
 use crate::plan::VirtualAddress;
-use alloc::collections::{BTreeMap, BTreeSet};
+use alloc::collections::BTreeMap;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use carrick_nt_abi::{exports::ExportDirectory, Image, NoText, Rva};
@@ -227,8 +227,8 @@ pub fn parse_export_directory(
 #[derive(Debug, Clone, Default)]
 pub struct PeExportProvider {
     modules: BTreeMap<String, (VirtualAddress, ExportDirectoryInfo)>,
-    /// Libraries whose functions nobody gets by a number, also not by way of another library.
-    only_by_name: BTreeSet<String>,
+    /// Libraries whose own numbers count for nothing, also not by way of another library. What a file means by a number is known only from here.
+    only_by_name: BTreeMap<String, KnownNumbers>,
     /// Which library somebody means who sends a function on to this name.
     other_names: Option<OtherNames>,
 }
@@ -236,13 +236,17 @@ pub struct PeExportProvider {
 ///
 /// Bare: names of libraries.
 pub type OtherNames = fn(&str) -> Option<&'static str>;
+/// The name of the function that a file means by this number, if anybody knows it.
+///
+/// Bare: a number in a file, and a function's name.
+pub type KnownNumbers = fn(u16) -> Option<&'static str>;
 
 impl PeExportProvider {
     /// Creates an empty PE export provider.
     pub fn new() -> Self {
         Self {
             modules: BTreeMap::new(),
-            only_by_name: BTreeSet::new(),
+            only_by_name: BTreeMap::new(),
             other_names: None,
         }
     }
@@ -254,9 +258,9 @@ impl PeExportProvider {
         }
     }
 
-    /// The numbers of this library's functions aren't what a file means by them.
-    pub fn gives_only_by_name(&mut self, dll: &str) {
-        self.only_by_name.insert(dll.to_ascii_lowercase());
+    /// The numbers of this library's functions aren't what a file means by them. These are, and a file that has another one is refused.
+    pub fn gives_only_by_name(&mut self, dll: &str, known: KnownNumbers) {
+        self.only_by_name.insert(dll.to_ascii_lowercase(), known);
     }
 
     /// Registers a module with its base virtual address and parsed export directory.
@@ -325,13 +329,17 @@ impl PeExportProvider {
                 },
             })?;
 
-        if let ImportSymbolRef::Ordinal(ordinal) = symbol {
-            let is_asked_too_much = self.only_by_name.contains(&dll.to_ascii_lowercase());
-            if is_asked_too_much && !wrong!(OurNumbersAreWindows) {
-                let dll = dll.into();
-                return Err(ImportError::OnlyByName { dll, ordinal });
+        let known = self.only_by_name.get(&dll.to_ascii_lowercase());
+        let symbol = match (symbol, known) {
+            (ImportSymbolRef::Ordinal(ordinal), Some(known)) if !wrong!(OurNumbersAreWindows) => {
+                let name = known(ordinal).ok_or_else(|| ImportError::OnlyByName {
+                    dll: dll.into(),
+                    ordinal,
+                })?;
+                ImportSymbolRef::Named(name)
             }
-        }
+            (symbol, _) => symbol,
+        };
 
         let entry = match symbol {
             ImportSymbolRef::Named(name) => {

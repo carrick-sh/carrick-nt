@@ -7,16 +7,16 @@ use carrick_conformance_nt::{
     programs::{
         ADDRESS_RULES, ADDRESS_WAITS, CALLS_FIRST, CAUGHT_ENDS, COMPLETION_PORT, ECHO_CMDLINE_ENV,
         END_ASKS, END_BREAKS, END_EDGES, ENDS_BELOW, ENVIRONMENT_RULES, EXCEPTIONS, FAULTS,
-        FILE_OPENS, HANDLER_EDGES, HANDLER_ENDS, HANDLER_LOOKS, HANDLER_RULES, HEAP_RULES,
-        HELLO_CONSOLE, Kept, LAST_WORDS, LEFT_TWICE, LIBRARY_NAMES, LIST_FAILS, MEMORY_PAGES,
-        MORE_ANSWERS, MUTEX_EDGES, NULL_DEVICE, ODD_UNWINDS, ONE_AT_A_TIME, RETURNS, RUST_ASKS,
-        RUST_NAMES, SMALL_ANSWERS, START_STATE, TEXT_RULES, THREAD_RULES, THREAD_STOPS,
+        FILE_OPENS, FIRST_CALLS, HANDLER_EDGES, HANDLER_ENDS, HANDLER_LOOKS, HANDLER_RULES,
+        HEAP_RULES, HELLO_CONSOLE, Kept, LAST_WORDS, LEFT_TWICE, LIBRARY_NAMES, LIST_FAILS,
+        MEMORY_PAGES, MORE_ANSWERS, MUTEX_EDGES, NULL_DEVICE, ODD_UNWINDS, ONE_AT_A_TIME, RETURNS,
+        RUST_ASKS, RUST_NAMES, SMALL_ANSWERS, START_STATE, TEXT_RULES, THREAD_RULES, THREAD_STOPS,
         TIMER_RULES, TLS_RULES, UNWINDING, WHAT_FOLLOWS, WIDE_EXIT, WINSOCK_START, WRITE_EDGES,
         root,
     },
     receipt::OracleReceipt,
 };
-use carrick_nt::{Folder, Parameters, Program};
+use carrick_nt::{Folder, IfMissing, Parameters, Program};
 use common::*;
 
 fn recorded(name: &str) -> OracleReceipt {
@@ -1038,6 +1038,41 @@ fn mutexes_have_the_rules_of_windows() {
             assert_eq!(ours, theirs, "Windows says something else")
         }
         assert_eq!(said.lines().count(), theirs.lines().count(), "{said}");
+        nothing_is_left(machine);
+    })
+}
+/// What libuv asks as it starts. Several functions of `first_calls.exe` aren't written, and it comes as far as the first of them. Until then it says what Windows says.
+#[test]
+fn a_program_comes_as_far_as_it_can() {
+    const FIRST: &str = "EnterCriticalSection";
+    const LAST_LINE: &str =
+        "  made: count -1 times 0 owner nobody semaphore true spins 0x20007d0\r\n";
+    alone(|| {
+        let path = r"C:\first_calls.exe";
+        let mut files = Folder::default();
+        files
+            .file("first_calls.exe", FIRST_CALLS.read())
+            .expect("a name");
+        let program = Program::from_files_if_missing(path, &files, IfMissing::EndsWhenCalled);
+        let program = program.expect("it can start");
+        assert!(program.missing().iter().any(|its| its.function == FIRST));
+        let machine = machine(1);
+        let told = Parameters {
+            path: path.into(),
+            ..Parameters::default()
+        };
+        let its = run(&machine, program.launch(&told).expect("it can start"));
+        let theirs = recorded("first_calls").execution.stdout_raw;
+        let (until_then, _) = theirs.split_once(LAST_LINE).expect("Windows says so");
+        let says = String::from_utf8(its.stdout.bytes).expect("a text");
+        assert_eq!(says, [until_then, LAST_LINE].concat());
+        let why = String::from_utf8(its.stderr.bytes).expect("a text");
+        assert!(
+            why.to_lowercase()
+                .starts_with(&format!("kernel32.dll: {FIRST} was called").to_lowercase()),
+            "{why}"
+        );
+        assert_eq!((its.end.how, its.end.code), (How::Exited, 0xc000_0139));
         nothing_is_left(machine);
     })
 }

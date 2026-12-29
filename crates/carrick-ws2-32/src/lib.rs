@@ -5,7 +5,7 @@
 #![cfg(windows)]
 #![no_std]
 
-use carrick_nt_abi::{SocketsBegin, SocketsVersion, Win32Error};
+use carrick_nt_abi::{SocketsBegin, SocketsVersion, Teb, Win32Error};
 use carrick_nt_user::{limits, speaks};
 use core::panic::PanicInfo;
 
@@ -64,6 +64,25 @@ pub unsafe extern "system" fn WSAStartup(wanted: u16, to: *mut SocketsBegin) -> 
     } else {
         Win32Error::SOCKETS_VERSION.as_u32() as i32
     }
+}
+
+/// Says of every address family that there are no sockets of it, as Windows does for one that doesn't exist (`first_calls.json`).
+///
+/// Who calls it: libuv asks for one as it starts, to learn something about it, and goes on without it (`deps/uv/src/win/winsock.c` in Node v26.15.1).
+///
+/// Citations:
+/// - Microsoft Learn: socket function
+#[no_mangle]
+pub extern "system" fn socket(_family: i32, _kind: i32, _protocol: i32) -> u64 {
+    // "INVALID_SOCKET".
+    const NONE: u64 = u64::MAX;
+    // SAFETY: each thread begins with its block there.
+    unsafe {
+        let block: *mut Teb;
+        core::arch::asm!("mov {}, gs:[0x30]", out(reg) block, options(pure, readonly, nostack, preserves_flags));
+        (*block).last_error = Win32Error::SOCKETS_NO_FAMILY
+    }
+    NONE
 }
 
 #[panic_handler]

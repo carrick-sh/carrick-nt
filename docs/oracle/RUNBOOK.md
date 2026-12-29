@@ -111,6 +111,7 @@ for word in begins ends; do
   capture ends_inside --app-args $word --timeout 300 --output tests/oracle/receipts/ends_inside-$word.json
 done
 capture ends_below --timeout 90
+for name in library_numbers version_plain version_manifest first_calls; do capture $name --timeout 60; done
 capture fails_inside --timeout 300
 capture one_at_a_time --timeout 120
 for word in exits forever suspended itself leaves; do
@@ -235,6 +236,9 @@ capture echo_cmdline_env --app-args "arg1 arg2" --env CARRICK_TEST=differential_
 | `rust_names` | what every program with Rust's standard library names, whether it uses it or not: a mutex with a name, which thread may let it go, a thread's own registers (`RtlCaptureContext`), and `NtReadFile` with one thing wrong after the other |
 | `handler_ends` | how a program ends when nobody takes its exception: which frames hear of it, whether the filter is asked again, and with which code it ends. Each word is another way |
 | `timer_rules` | when a timer is due, when it's due again, and what setting and cancelling it does. `timer_rules.exe early` counts what ends before its time. That is for a person to read, and no recording |
+| `library_numbers` | which numbers the documented functions of `ws2_32.dll` have. It calls none of them |
+| `version_plain`, `version_manifest` | which version `VerifyVersionInfoW` knows, without a manifest and with one that names Windows 10 |
+| `first_calls` | what libuv calls as it starts: how the program was started, a critical section, a semaphore, a library by its name, six functions of `ntdll.dll`, how Windows was started, and a socket that can't be |
 | `library_names` | how libraries and functions are found by their names, and what each mistake is called |
 | `more_answers` | what else a Go program asks: all of its environment at once, a line for a console, how errors are reported, what the CPU can do, a thread's priority, a timer without a name from the function for short letters (`CreateWaitableTimerA`), which Windows it is, and libraries by their whole paths. With a word it ends with `RaiseFailFastException`, and the exit code is the answer |
 | `small_answers` | small things that a Go program asks before its first line: error mode, kinds of handles, control handlers, and what a process is told about the machine |
