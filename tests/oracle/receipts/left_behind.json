@@ -1,0 +1,49 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "left_behind",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "b2be81d759a6bb0a9e16fe01cb3c6fde6fcdfaeb059c4f4721e9032335ee00ef",
+    "binary_hash_sha256": "21e2b1413d5b71ec274f5e17820bc4b8cf46aed09c60c1dcffd219b7c77df10b",
+    "captured_at_utc": "2026-12-29T20:38:21Z",
+    "runs": 20,
+    "took_ms": [
+      6949,
+      4309,
+      3943,
+      5080,
+      3913,
+      6034,
+      7522,
+      5855,
+      6969,
+      4873,
+      5439,
+      4770,
+      6403,
+      9356,
+      9851,
+      6687,
+      7779,
+      6604,
+      7290,
+      6510
+    ]
+  },
+  "execution": {
+    "command": [
+      "left_behind.exe"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "the lowest slot: 1\r\n  slot 0: null true error 87\r\n  slot 1: null true error 87\r\n  slot 2: null true error 87\r\n  slot 3: null true error 87\r\n  slot 4: null true error 87\r\n  slot 127: null true error 87\r\n  slot 128: null true error 87\r\n  slot 4079: null true error 87\r\n  slot 4080: null true error 87\r\n  slot 4095: null true error 87\r\n  slot 4096: null true error 87\r\nthe second slot has a higher number: true\r\na thread returns, and both slots have a value\r\n    the first slot's function hears 11 on another thread, both slots say 11 111\r\n    the second slot's function hears 111 on another thread, both slots say 0 111\r\n    the program's list hears that a thread ends, on another thread, both slots say 0 0\r\na thread calls ExitThread\r\n    the first slot's function hears 12 on another thread, both slots say 12 112\r\n    the second slot's function hears 112 on another thread, both slots say 0 112\r\n    the program's list hears that a thread ends, on another thread, both slots say 0 0\r\na thread ends, and the function sets the value again, three times\r\n    the first slot's function hears 13 on another thread, both slots say 13 113\r\n      it sets it again: 1\r\n    the second slot's function hears 113 on another thread, both slots say 0 113\r\n    the program's list hears that a thread ends, on another thread, both slots say 0 0\r\n  so many times are left: 2\r\na thread is ended with TerminateThread\r\ntwo more have a value and wait, and then this one sets its own\r\nthe first slot is given back\r\n    the first slot's function hears 20 on the first thread, both slots say 0 123\r\n    the first slot's function hears 21 on the first thread, both slots say 0 123\r\n    the first slot's function hears 22 on the first thread, both slots say 0 123\r\n    the first slot's function hears 23 on the first thread, both slots say 0 123\r\n  given back: 1 error 0\r\nboth threads go on\r\n    the second slot's function hears 121 on another thread, both slots say 0 121\r\n    the second slot's function hears 122 on another thread, both slots say 0 122\r\nthe second slot is given back, and only this thread has a value there\r\n    the second slot's function hears 120 on the first thread, both slots say 0 0\r\n    the second slot's function hears 123 on the first thread, both slots say 0 0\r\n  given back: 1 error 0\r\n",
+    "stdout_base64": "dGhlIGxvd2VzdCBzbG90OiAxDQogIHNsb3QgMDogbnVsbCB0cnVlIGVycm9yIDg3DQogIHNsb3QgMTogbnVsbCB0cnVlIGVycm9yIDg3DQogIHNsb3QgMjogbnVsbCB0cnVlIGVycm9yIDg3DQogIHNsb3QgMzogbnVsbCB0cnVlIGVycm9yIDg3DQogIHNsb3QgNDogbnVsbCB0cnVlIGVycm9yIDg3DQogIHNsb3QgMTI3OiBudWxsIHRydWUgZXJyb3IgODcNCiAgc2xvdCAxMjg6IG51bGwgdHJ1ZSBlcnJvciA4Nw0KICBzbG90IDQwNzk6IG51bGwgdHJ1ZSBlcnJvciA4Nw0KICBzbG90IDQwODA6IG51bGwgdHJ1ZSBlcnJvciA4Nw0KICBzbG90IDQwOTU6IG51bGwgdHJ1ZSBlcnJvciA4Nw0KICBzbG90IDQwOTY6IG51bGwgdHJ1ZSBlcnJvciA4Nw0KdGhlIHNlY29uZCBzbG90IGhhcyBhIGhpZ2hlciBudW1iZXI6IHRydWUNCmEgdGhyZWFkIHJldHVybnMsIGFuZCBib3RoIHNsb3RzIGhhdmUgYSB2YWx1ZQ0KICAgIHRoZSBmaXJzdCBzbG90J3MgZnVuY3Rpb24gaGVhcnMgMTEgb24gYW5vdGhlciB0aHJlYWQsIGJvdGggc2xvdHMgc2F5IDExIDExMQ0KICAgIHRoZSBzZWNvbmQgc2xvdCdzIGZ1bmN0aW9uIGhlYXJzIDExMSBvbiBhbm90aGVyIHRocmVhZCwgYm90aCBzbG90cyBzYXkgMCAxMTENCiAgICB0aGUgcHJvZ3JhbSdzIGxpc3QgaGVhcnMgdGhhdCBhIHRocmVhZCBlbmRzLCBvbiBhbm90aGVyIHRocmVhZCwgYm90aCBzbG90cyBzYXkgMCAwDQphIHRocmVhZCBjYWxscyBFeGl0VGhyZWFkDQogICAgdGhlIGZpcnN0IHNsb3QncyBmdW5jdGlvbiBoZWFycyAxMiBvbiBhbm90aGVyIHRocmVhZCwgYm90aCBzbG90cyBzYXkgMTIgMTEyDQogICAgdGhlIHNlY29uZCBzbG90J3MgZnVuY3Rpb24gaGVhcnMgMTEyIG9uIGFub3RoZXIgdGhyZWFkLCBib3RoIHNsb3RzIHNheSAwIDExMg0KICAgIHRoZSBwcm9ncmFtJ3MgbGlzdCBoZWFycyB0aGF0IGEgdGhyZWFkIGVuZHMsIG9uIGFub3RoZXIgdGhyZWFkLCBib3RoIHNsb3RzIHNheSAwIDANCmEgdGhyZWFkIGVuZHMsIGFuZCB0aGUgZnVuY3Rpb24gc2V0cyB0aGUgdmFsdWUgYWdhaW4sIHRocmVlIHRpbWVzDQogICAgdGhlIGZpcnN0IHNsb3QncyBmdW5jdGlvbiBoZWFycyAxMyBvbiBhbm90aGVyIHRocmVhZCwgYm90aCBzbG90cyBzYXkgMTMgMTEzDQogICAgICBpdCBzZXRzIGl0IGFnYWluOiAxDQogICAgdGhlIHNlY29uZCBzbG90J3MgZnVuY3Rpb24gaGVhcnMgMTEzIG9uIGFub3RoZXIgdGhyZWFkLCBib3RoIHNsb3RzIHNheSAwIDExMw0KICAgIHRoZSBwcm9ncmFtJ3MgbGlzdCBoZWFycyB0aGF0IGEgdGhyZWFkIGVuZHMsIG9uIGFub3RoZXIgdGhyZWFkLCBib3RoIHNsb3RzIHNheSAwIDANCiAgc28gbWFueSB0aW1lcyBhcmUgbGVmdDogMg0KYSB0aHJlYWQgaXMgZW5kZWQgd2l0aCBUZXJtaW5hdGVUaHJlYWQNCnR3byBtb3JlIGhhdmUgYSB2YWx1ZSBhbmQgd2FpdCwgYW5kIHRoZW4gdGhpcyBvbmUgc2V0cyBpdHMgb3duDQp0aGUgZmlyc3Qgc2xvdCBpcyBnaXZlbiBiYWNrDQogICAgdGhlIGZpcnN0IHNsb3QncyBmdW5jdGlvbiBoZWFycyAyMCBvbiB0aGUgZmlyc3QgdGhyZWFkLCBib3RoIHNsb3RzIHNheSAwIDEyMw0KICAgIHRoZSBmaXJzdCBzbG90J3MgZnVuY3Rpb24gaGVhcnMgMjEgb24gdGhlIGZpcnN0IHRocmVhZCwgYm90aCBzbG90cyBzYXkgMCAxMjMNCiAgICB0aGUgZmlyc3Qgc2xvdCdzIGZ1bmN0aW9uIGhlYXJzIDIyIG9uIHRoZSBmaXJzdCB0aHJlYWQsIGJvdGggc2xvdHMgc2F5IDAgMTIzDQogICAgdGhlIGZpcnN0IHNsb3QncyBmdW5jdGlvbiBoZWFycyAyMyBvbiB0aGUgZmlyc3QgdGhyZWFkLCBib3RoIHNsb3RzIHNheSAwIDEyMw0KICBnaXZlbiBiYWNrOiAxIGVycm9yIDANCmJvdGggdGhyZWFkcyBnbyBvbg0KICAgIHRoZSBzZWNvbmQgc2xvdCdzIGZ1bmN0aW9uIGhlYXJzIDEyMSBvbiBhbm90aGVyIHRocmVhZCwgYm90aCBzbG90cyBzYXkgMCAxMjENCiAgICB0aGUgc2Vjb25kIHNsb3QncyBmdW5jdGlvbiBoZWFycyAxMjIgb24gYW5vdGhlciB0aHJlYWQsIGJvdGggc2xvdHMgc2F5IDAgMTIyDQp0aGUgc2Vjb25kIHNsb3QgaXMgZ2l2ZW4gYmFjaywgYW5kIG9ubHkgdGhpcyB0aHJlYWQgaGFzIGEgdmFsdWUgdGhlcmUNCiAgICB0aGUgc2Vjb25kIHNsb3QncyBmdW5jdGlvbiBoZWFycyAxMjAgb24gdGhlIGZpcnN0IHRocmVhZCwgYm90aCBzbG90cyBzYXkgMCAwDQogICAgdGhlIHNlY29uZCBzbG90J3MgZnVuY3Rpb24gaGVhcnMgMTIzIG9uIHRoZSBmaXJzdCB0aHJlYWQsIGJvdGggc2xvdHMgc2F5IDAgMA0KICBnaXZlbiBiYWNrOiAxIGVycm9yIDANCg==",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}
