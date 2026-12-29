@@ -25,7 +25,8 @@ batches, the tiers of checks, and `scripts/ask-linux.sh`.
   that we ship. An image may have Microsoft's runtime libraries for C and C++, and
   whoever builds it puts them in (charter, point 4; owner, 2026-12-29).
 - **As few functions as we can.** Before you write one, name the program on our way
-  that calls it. What an image can bring, we don't write (charter, point 4).
+  that calls it. Microsoft's runtime libraries for C and C++ come with the image, so
+  we don't write them (charter, point 4).
 
 ## Carrick's rules, in short
 

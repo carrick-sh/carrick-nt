@@ -37,14 +37,18 @@ shaped like Linux by accident.
    (Owner, 2026-12-27)
 4. **As few libraries of our own as we can.** Whatever we write has to match Windows
    from then on, its mistakes included. So we write only what our kernel absolutely
-   needs. (Owner, 2026-12-29)
-   - **Ours:** the libraries that stand between a program and the kernel, such as
-     `ntdll` and `kernel32`. In them we write what a program on our way calls, and
-     nothing in advance. (Owner, 2026-12-24)
+   needs. In the meantime another solution will do, if it makes sense.
+   (Owner, 2026-12-29)
+   - **Ours:** `ntdll`, `kernel32` and others that stand between a program and the
+     kernel (owner, 2026-12-24). How we read "absolutely needs": a program on our way
+     calls the function, and nothing else can give it. Nothing is written in advance.
    - **Not ours:** Microsoft's runtime libraries for C and C++, such as
-     `vcruntime140.dll` and `ucrtbase.dll`. We depend on them and don't ship them. Whoever builds an image
-     gets them and puts them in. If one is missing, the program doesn't start, and the
-     error has its name. (Owner, 2026-12-29)
+     `vcruntime140.dll` and `ucrtbase.dll`. We depend on them and don't ship them.
+     Whoever builds an image gets them and puts them in. (Owner, 2026-12-29) Taking a
+     library from an image isn't built yet. Until then, and whenever one is missing,
+     point 7 holds: the program doesn't start, and the error has its name.
+   - **All others,** such as `dbghelp` or `crypt32`, are decided one by one, when a
+     program on our way needs them.
 
    No file of Microsoft's is in this repository or in anything that we ship.
 5. **Real Windows decides.** Our small programs ask it, and it answers in a recording.
@@ -68,6 +72,7 @@ Each step ends with programs that people know, not with a list of functions.
 
 1. **Our own small programs,** which each ask about one subject. Under way.
 2. **Programs in Go and Rust that people write themselves.** (Owner, 2026-12-25)
+   An ordinary Rust program needs an image with the runtime libraries of point 4.
 3. **Node's own test suite, with the `node.exe` that everybody downloads.** A share of
    the tests is enough. We count against those that pass ten times out of ten on real
    Windows, and 95 % of them is the number that we work with. A test that is skipped
