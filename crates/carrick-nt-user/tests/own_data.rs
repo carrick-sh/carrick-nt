@@ -1,5 +1,5 @@
 //! The data that each thread has of its own.
-use carrick_nt_user::{AboveStack, Hears, Reason, turns};
+use carrick_nt_user::{AboveStack, Hears, IfItFails, Reason, if_it_fails, turns};
 
 const STEP: u64 = 64 << 10;
 #[test]
@@ -80,5 +80,34 @@ fn an_end_is_told_the_other_way_round() {
         assert_eq!(said(why, "ab"), "bBaA", "it's told as a beginning");
         assert_eq!(said(why, "abp"), "bBaApP", "the program hears in between");
         assert_eq!(said(why, "p"), "pP");
+    }
+}
+/// Whoever ends a program sees the code of its end. So an exception on the way out never comes to a frame that thinks it's still running, and one in a library's
+/// entry point is what the program ends with.
+#[test]
+fn an_exception_at_the_end_stays_there() {
+    let at_the_end = |hears| if_it_fails(Reason::ProcessEnds, hears);
+    assert_eq!(
+        at_the_end(Hears::Functions),
+        IfItFails::Stays,
+        "a frame further up could take it"
+    );
+    assert_eq!(
+        at_the_end(Hears::EntryPoint),
+        IfItFails::Counts,
+        "whoever started it hears of a good end"
+    );
+    assert_eq!(
+        if_it_fails(Reason::ProcessBegins, Hears::EntryPoint),
+        IfItFails::CantBegin
+    );
+    for (why, hears) in [
+        (Reason::ProcessBegins, Hears::Functions),
+        (Reason::ThreadBegins, Hears::Functions),
+        (Reason::ThreadBegins, Hears::EntryPoint),
+        (Reason::ThreadEnds, Hears::Functions),
+        (Reason::ThreadEnds, Hears::EntryPoint),
+    ] {
+        assert_eq!(if_it_fails(why, hears), IfItFails::GoesUp);
     }
 }

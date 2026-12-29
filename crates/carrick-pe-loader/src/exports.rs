@@ -97,10 +97,15 @@ fn directory(image: Image<'_>, rva: Rva, size: u32) -> Result<ExportDirectory, E
     let mut its = its.ok_or(ExportError::DirectoryOutOfBounds { rva, size })?;
     // IMAGE_EXPORT_DIRECTORY is 40 bytes (0x28)
     let its: ExportDirectory = its.take().ok_or(ExportError::HeaderOutOfBounds { rva })?;
-    let is_too_many = |count: u32| count as usize > MOST;
-    if is_too_many(its.num_functions) && !wrong!(AnyNumberOfFunctions)
-        || is_too_many(its.num_names) && !wrong!(AnyNumberOfNames)
-    {
+    let mut functions = its.num_functions;
+    let mut names = its.num_names;
+    if wrong!(AnyNumberOfFunctions) {
+        functions = 0;
+    }
+    if wrong!(AnyNumberOfNames) {
+        names = 0;
+    }
+    if functions.max(names) as usize > MOST {
         return Err(ExportError::TooMany { limit: MOST });
     }
     Ok(its)

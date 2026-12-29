@@ -12,7 +12,7 @@ use carrick_nt_abi::{
     exception::{Context, Dispatcher, ExceptionRecord},
     AboveStacks, DataNumber, GuestVa, HearingFile, NtServiceId, OurParameters,
 };
-use carrick_nt_user::{turns, Hears, Reason};
+use carrick_nt_user::{if_it_fails, turns, Hears, IfItFails, Reason};
 use core::arch::{asm, naked_asm};
 
 /// Whoever hears of something, and what each thread has for it.
@@ -149,33 +149,39 @@ impl Its {
         counts as u32
     }
 }
-/// Tells a library's entry point (`DllMain`). If one says no as the program begins, or has an exception that it doesn't take itself, the program ends with a code of
-/// its own, and nobody hears more. If it has one as the program ends, that ends with the exception's code. What it says to anything else changes nothing. All
-/// of that is in `entry_points.json`.
-unsafe fn tells_entry(file: &HearingFile, why: Reason) {
-    if file.entry.is_null() {
-        return;
-    }
-    // It hears that way that the program begins or ends, and not that somebody loads the library or lets it go.
+/// Calls one of a file's functions, or its entry point (`DllMain`). `None` if nobody behind it hears anything.
+///
+/// If a library's entry point says no as the program begins, the program ends with a code of its own. What it says to anything else changes nothing
+/// (`entry_points.json`).
+unsafe fn tells(image: GuestVa, why: Reason, hears: Hears, function: GuestVa) -> Option<()> {
+    // It hears that way that the program begins or ends, and not that somebody loads the library or lets it go. For a function in a list, "the parameter
+    // `Reserved` should be set to zero."
     let is_the_programs = matches!(why, Reason::ProcessBegins | Reason::ProcessEnds);
-    let more = GuestVa::new(is_the_programs.into());
+    let more = GuestVa::new((is_the_programs && hears == Hears::EntryPoint).into());
+    let word = why as u32;
     // SAFETY: the function is the file's, and its page says what it takes.
     unsafe {
-        match why {
-            Reason::ThreadBegins | Reason::ThreadEnds => {
-                calls_it(file.image, why as u32, more, file.entry);
+        match if_it_fails(why, hears) {
+            IfItFails::GoesUp => {
+                calls_it(image, word, more, function);
             }
-            Reason::ProcessBegins => {
-                let says = calls_in_a_frame(file.image, why as u32, more, file.entry);
+            IfItFails::CantBegin => {
+                let says = calls_in_a_frame(image, word, more, function);
                 if says == 0 || says == STAYED {
                     carrick_ends_now(CANT_BEGIN)
                 }
             }
-            Reason::ProcessEnds => {
-                calls_or_breaks(file.image, why as u32, more, file.entry);
+            IfItFails::Stays => {
+                if calls_in_a_frame(image, word, more, function) == STAYED {
+                    return None;
+                }
+            }
+            IfItFails::Counts => {
+                calls_or_breaks(image, word, more, function);
             }
         }
     }
+    Some(())
 }
 /// `STATUS_DLL_INIT_FAILED`.
 const CANT_BEGIN: u32 = 0xc000_0142;
@@ -189,34 +195,36 @@ unsafe extern "system" fn calls_it(
 ) -> u32 {
     naked_asm!("jmp r9")
 }
-/// "The parameter `Reserved` should be set to zero."
 unsafe fn calls(its: Its, why: Reason) {
-    // SAFETY: each list is in its file, and our loader has seen its end. The functions are the file's.
+    for (nth, hears) in turns(why, its.libraries, its.files.len()) {
+        // SAFETY: each list is in its file, and our loader has seen its end. The functions are the file's.
+        let went_on = its
+            .files
+            .get(nth)
+            .and_then(|file| unsafe { tells_file(file, why, hears) });
+        if went_on.is_none() {
+            return;
+        }
+    }
+}
+/// The same for one file.
+unsafe fn tells_file(file: &HearingFile, why: Reason, hears: Hears) -> Option<()> {
+    // SAFETY: as above.
     unsafe {
-        for (nth, hears) in turns(why, its.libraries, its.files.len()) {
-            let Some(file) = its.files.get(nth) else {
-                return;
-            };
-            if hears == Hears::EntryPoint {
-                tells_entry(file, why);
-                continue;
-            }
-            let mut next = file.functions.as_u64() as *const GuestVa;
-            if next.is_null() {
-                continue;
-            }
-            while !(*next).is_null() {
-                let (image, why) = (file.image, why as u32);
-                if why != Reason::ProcessEnds as u32 {
-                    calls_it(image, why, GuestVa::NULL, *next);
-                } else if calls_in_a_frame(image, why, GuestVa::NULL, *next) == STAYED {
-                    // The program ends with the code that it has already, and those behind it hear nothing.
-                    return;
+        match hears {
+            Hears::EntryPoint if file.entry.is_null() => {}
+            Hears::EntryPoint => tells(file.image, why, hears, file.entry)?,
+            Hears::Functions if file.functions.is_null() => {}
+            Hears::Functions => {
+                let mut next = file.functions.as_u64() as *const GuestVa;
+                while !(*next).is_null() {
+                    tells(file.image, why, hears, *next)?;
+                    next = next.add(1)
                 }
-                next = next.add(1)
             }
         }
     }
+    Some(())
 }
 
 /// A function with a frame of 40 bytes that calls the one in its fourth argument with the other three. Its handler is asked about whatever the function's own

@@ -450,7 +450,8 @@ file!(
     "je 32f",
     "cmp eax, 3",
     "je 33f",
-    // 0: it reads where nothing is.
+    // 0: it reads where nothing is. The 0 is the address of its caller for whoever looks for frames, and there is no way up from there.
+    "mov qword ptr [rsp], 0",
     "mov eax, [0x1000]",
     "ud2",
     // `FAST_FAIL_FATAL_APP_EXIT` is 7.
@@ -468,6 +469,7 @@ file!(
     "call 34f",
     "call 34f",
     // Then it reads where nothing is: that doesn't count.
+    "mov qword ptr [rsp], 0",
     "mov eax, [0x1000]",
     "ud2",
     "33: xor ecx, ecx",
@@ -507,6 +509,62 @@ fn a_program_that_breaks_on_its_way_out_says_so() {
         });
         let says: Vec<_> = says.collect();
         assert_eq!(says, all, "whoever has started it hears of a good end");
+        nothing_is_left(machine);
+    })
+}
+
+// Its data keeps the stack of its beginning. It ends the program with 5, and the function that hears of it jumps out from there, with that stack. Then it reads
+// where nothing is. Its filter says that the program is broken.
+file!(
+    jumps_past_the_end_file,
+    [
+        50 "ExitProcess",
+        51 "SetUnhandledExceptionFilter",
+    ],
+    "jmp 21f",
+    ".balign 16",
+    // `IMAGE_TLS_DIRECTORY64`, at 0x1010: no first bytes, and 16 zeros.
+    ".quad 0, 0",
+    ".quad 0x140001000 + (73f - 20b), 0x140001000 + (74f - 20b)",
+    ".long 16, 0",
+    "73: .long 0, 0",
+    "74: .quad 0x140001000 + (25f - 20b), 0",
+    "21: mov rax, gs:[0x58]",
+    "mov rax, [rax]",
+    "mov [rax], rsp",
+    "sub rsp, 40",
+    "lea rcx, [rip + 24f]",
+    "call qword ptr [rip + 51f]",
+    "mov ecx, 5",
+    "call qword ptr [rip + 50f]",
+    "ud2",
+    // The filter. `FAST_FAIL_FATAL_APP_EXIT` is 7.
+    "24: mov ecx, 7",
+    "int 0x29",
+    "ud2",
+    "25: test edx, edx",
+    "jz 26f",
+    "ret",
+    "26: mov rax, gs:[0x58]",
+    "mov rax, [rax]",
+    "mov rsp, [rax]",
+    "mov eax, [0x1000]",
+    "ud2",
+);
+/// `docs/windows.md` says so: the program has left the function by itself and goes on, so its exceptions are ordinary ones again. If its filter weren't asked,
+/// it would end with the 5.
+#[test]
+fn a_program_that_jumps_past_its_end_still_has_its_filter() {
+    alone(|| {
+        let machine = machine(1);
+        let what = Program::new(&with_data(jumps_past_the_end_file())).expect("it can start");
+        let what = what.launch(&Parameters::default()).expect("it can start");
+        let End { how, code } = run(&machine, what).end;
+        assert_eq!(
+            (how, code),
+            (How::Faulted, 0xc000_0409),
+            "nobody has asked it"
+        );
         nothing_is_left(machine);
     })
 }

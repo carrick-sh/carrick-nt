@@ -49,6 +49,37 @@ pub fn turns(why: Reason, libraries: usize, files: usize) -> impl Iterator<Item 
     })
 }
 
+/// What follows if a function that hears of something has an exception that none of its own frames takes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IfItFails {
+    /// It's an exception like any other of the program's: the frames further up are asked, and then its filter.
+    GoesUp,
+    /// The program ends with `STATUS_DLL_INIT_FAILED`.
+    CantBegin,
+    /// The program ends with the code that it wanted to end with.
+    Stays,
+    /// The program ends with the exception's code.
+    Counts,
+}
+/// All of that is on Windows. In the last three nobody further up is asked, and those behind the function hear nothing (`entry_points.json`, `end_asks-crashes.json`,
+/// `caught_ends-filter.json`).
+pub fn if_it_fails(why: Reason, hears: Hears) -> IfItFails {
+    match (why, hears) {
+        (Reason::ProcessBegins, Hears::EntryPoint) => IfItFails::CantBegin,
+        (Reason::ProcessEnds, Hears::EntryPoint) if !wrong!(NoExceptionAtTheEndCounts) => {
+            IfItFails::Counts
+        }
+        (Reason::ProcessEnds, Hears::Functions) if wrong!(AnExceptionLeavesTheEnd) => {
+            IfItFails::GoesUp
+        }
+        (Reason::ProcessEnds, Hears::EntryPoint | Hears::Functions) => IfItFails::Stays,
+        (Reason::ProcessBegins, Hears::Functions)
+        | (Reason::ThreadBegins | Reason::ThreadEnds, Hears::EntryPoint | Hears::Functions) => {
+            IfItFails::GoesUp
+        }
+    }
+}
+
 /// A stack is a multiple of this, and so is all that a thread gets above it.
 const STEP: u64 = 64 << 10;
 /// Our own words begin at a multiple of this, and so does data that asks for nothing.

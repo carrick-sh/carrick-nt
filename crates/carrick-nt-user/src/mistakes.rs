@@ -146,6 +146,10 @@ carrick_wire::mistakes! {
     EveryEndGoesForward => ["carrick-nt-user an_end_is_told_the_other_way_round" says "it's told as a beginning"];
     /// As a program ends, its own functions hear of it before its libraries.
     TheProgramIsALibrary => ["carrick-nt-user an_end_is_told_the_other_way_round" says "the program hears in between"];
+    /// An exception of a function that hears of the program's end leads out of it, to a frame around `ExitProcess`.
+    AnExceptionLeavesTheEnd => ["carrick-nt-user an_exception_at_the_end_stays_there" says "a frame further up could take it"];
+    /// A library's entry point has an exception as the program ends, and the program ends as if nothing had been.
+    NoExceptionAtTheEndCounts => ["carrick-nt-user an_exception_at_the_end_stays_there" says "whoever started it hears of a good end"];
     /// A file asks for a place that can be divided by 64, for example, and gets any.
     DataLiesAnywhere => ["carrick-nt-user each_file_has_its_own_part_of_it" says "it asked for another place"];
     /// The CPU can compute with longer registers, and a program uses them although nobody keeps them for it.
