@@ -124,13 +124,12 @@ Linux could start `posix_spawn`'s child like this one day. I don't claim that it
 3. **The pipe's end.** It's there as soon as the wait for the program is over, and nothing that the program wrote is lost.
 4. **A child that outlives its parent.** It goes on, whether its parent ended by itself or was ended.
 
-`start_rules.exe` has asked about the errors for a wrong name, folder, environment and list of attributes, about how long a command line can be, and about `GetProcessTimes` (`start_rules.json`).
+`start_rules.exe` has asked about the errors for a wrong name, folder, environment and list of attributes, about how long a command line can be, and about `GetProcessTimes` (`start_rules.json`). `start_files.exe` has asked about files that are no programs: Windows starts nothing and sets no error, and ours says 193 (`docs/windows.md`).
 
 Nobody has asked these yet:
 
 1. A name with a space and without quotes in the command line, which Windows tries in several ways. Nobody on our way leaves the name out.
 2. What becomes of the others when the first program of a container ends.
-3. The error for a file that is no program. Windows said no, and left the last error as it was. We don't know when it says 193.
 
 ## Tests when it's built
 
