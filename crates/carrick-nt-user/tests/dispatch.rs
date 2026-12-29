@@ -1,9 +1,10 @@
 //! Who is asked about an exception. The program here has functions of the simplest kind, a stack that we fill, and handlers that only note
 //! that somebody has asked them.
+use carrick_nt_abi::{NtStatus, exception::ExceptionRecord};
 use carrick_nt_user::{
     Another, Asked, BadUnwind, CodeVa, End, Exception, Functions, HowFar, Image, Landing, Left,
     List, Lost, Module, Program, Register, Registers, Rva, Says, StackRange, StackVa, Turn,
-    Verdict, Way, dispatch, land, leave_all,
+    Verdict, Way, called_first, dispatch, land, leave_all,
 };
 use carrick_wire::bytes_of;
 use std::{collections::BTreeMap, ops::Bound};
@@ -672,7 +673,7 @@ fn every_frame_on_the_way_is_left() {
         let (mut notes, mut registers) = Notes::with_frames(&functions);
         let to = Landing {
             frame,
-            at: CodeVa(BASE + 0x1234),
+            at: Some(CodeVa(BASE + 0x1234)),
             value: 0x77,
         };
         let range = notes.range();
@@ -795,7 +796,7 @@ fn a_frame_that_is_left_is_asked_again() {
     let memory = memory();
     let to = Landing {
         frame: frames(&functions)[2],
-        at: CodeVa(BASE + 0x1234),
+        at: Some(CodeVa(BASE + 0x1234)),
         value: 0,
     };
     let (mut notes, mut registers) = Notes::with_frames(&functions);
@@ -831,7 +832,7 @@ fn a_handler_goes_on_where_it_was() {
     let memory = memory();
     let to = Landing {
         frame: frames[2],
-        at: CodeVa(BASE + 0x1234),
+        at: Some(CodeVa(BASE + 0x1234)),
         value: 0,
     };
     for was_ending in [false, true] {
@@ -882,6 +883,32 @@ fn a_search_finds_where_a_handler_was() {
         assert_eq!(next, (2, HowFar(0)), "{or}");
     }
 }
+/// "RtlRestoreContext", and `calls_first.exe`.
+#[test]
+fn a_record_names_who_is_called_first() {
+    let record = |code: NtStatus, count| ExceptionRecord {
+        code: code.as_u32(),
+        count,
+        arguments: [BASE; 15],
+        flags: 0,
+        before: 0,
+        address: BASE,
+        unused: 0,
+    };
+    let calls = |code, count| called_first(&record(code, count));
+    let its = NtStatus::STATUS_UNWIND_CONSOLIDATE;
+    assert_eq!(calls(its, 1), Some(CodeVa(BASE)));
+    assert_eq!(calls(its, 3), Some(CodeVa(BASE)));
+    let ordinary = calls(NtStatus::STATUS_ACCESS_VIOLATION, 2);
+    assert_eq!(ordinary, None, "an ordinary exception");
+    assert_eq!(calls(its, 0), None, "there is no argument");
+    let (target, frame) = (CodeVa(BASE + 1), StackVa(STACK));
+    let at = |code, count| Landing::of(&record(code, count), frame, target, 0).at;
+    assert_eq!(at(NtStatus::STATUS_UNWIND, 0), Some(target));
+    for count in [0, 1, 3] {
+        assert_eq!(at(its, count), None, "it stays where it was");
+    }
+}
 /// The number is for that one frame. The next one finds 0, however the search gets there.
 #[test]
 fn a_search_forgets_where_a_handler_was() {
@@ -923,7 +950,7 @@ fn a_landing_that_isnt_there_is_refused() {
         let (mut notes, mut registers) = Notes::with_frames(&functions);
         let to = Landing {
             frame,
-            at: CodeVa(0),
+            at: Some(CodeVa(0)),
             value: 0,
         };
         let range = notes.range();
@@ -945,7 +972,7 @@ fn a_landing_that_isnt_there_is_refused() {
         notes.frame_says.insert(4, answer);
         let to = Landing {
             frame: frames[3],
-            at: CodeVa(0),
+            at: Some(CodeVa(0)),
             value: 0,
         };
         let range = notes.range();

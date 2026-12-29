@@ -1,11 +1,12 @@
 //! What else a Go program names: all of its environment at once, a line for a console, how errors are reported, what the CPU can do, a
-//! thread's priority, a timer with a short name, and an end that nobody can stop.
+//! thread's priority, a timer with a short name, the machine's time zone, and an end that nobody can stop.
 use crate::{
     carrick_allocate, carrick_fail_fast, carrick_free, carrick_tell_handle, carrick_tell_thread,
     environment::reads, gives, says, CreateWaitableTimerExW, SetLastError,
 };
 use carrick_nt_abi::{
-    exception::ExceptionRecord, GuestVa, NtHandle, NtStatus, PageKind, Protection, Win32Error,
+    exception::ExceptionRecord, GuestVa, NtHandle, NtStatus, PageKind, Protection, TimeZone,
+    Win32Error,
 };
 use carrick_nt_user::{can, CpuSays, Reports};
 use core::arch::x86_64::{__cpuid, __cpuid_count};
@@ -227,4 +228,22 @@ pub unsafe extern "system" fn RaiseFailFastException(
         (*record).code
     };
     carrick_fail_fast(code)
+}
+
+/// A machine's clock is on UTC, and nobody can say another zone. The name is `UTC` and not Windows' own, because Go looks for that one in the registry.
+///
+/// Who calls it: Go's package `time`, for the first local time that a program asks for (`initLocal`, Go 1.27.5).
+///
+/// Citations:
+/// - Microsoft Learn: GetTimeZoneInformation function
+///
+/// # Safety
+/// The place for the answer has to be there.
+#[no_mangle]
+pub unsafe extern "system" fn GetTimeZoneInformation(to: *mut TimeZone) -> u32 {
+    gives(to, TimeZone::UTC);
+    // Windows leaves no error either (`machine_says.json`).
+    SetLastError(Win32Error::NONE);
+    // "TIME_ZONE_ID_UNKNOWN": the zone has no summer.
+    0
 }

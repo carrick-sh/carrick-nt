@@ -213,6 +213,12 @@ pub const LEFT_TWICE: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/left_twice",
     kind: Kind::Program,
 };
+/// An unwind that calls a function before the frames go.
+pub const CALLS_FIRST: Kept = Kept {
+    file: "calls_first.exe",
+    package: "crates/carrick-conformance-nt/fixtures/calls_first",
+    kind: Kind::Program,
+};
 /// How an exception goes through the frames of a program, and what one step up does to the registers.
 pub const UNWINDING: Kept = Kept {
     file: "unwinding.exe",
@@ -301,6 +307,12 @@ pub const TEXT_RULES: Kept = Kept {
 pub const HANDLER_ENDS: Kept = Kept {
     file: "handler_ends.exe",
     package: "crates/carrick-conformance-nt/fixtures/handler_ends",
+    kind: Kind::Program,
+};
+/// How a program begins its use of sockets.
+pub const WINSOCK_START: Kept = Kept {
+    file: "winsock_start.exe",
+    package: "crates/carrick-conformance-nt/fixtures/winsock_start",
     kind: Kind::Program,
 };
 /// `NUL`: which names mean it, how it's opened, and what each call says of it.
@@ -485,7 +497,12 @@ pub const BCRYPTPRIMITIVES: Kept = Kept {
     package: "crates/carrick-bcryptprimitives",
     kind: Kind::Library,
 };
-pub const ALL: [Kept; 66] = [
+pub const WS2_32: Kept = Kept {
+    file: "ws2_32.dll",
+    package: "crates/carrick-ws2-32",
+    kind: Kind::Library,
+};
+pub const ALL: [Kept; 69] = [
     HELLO_CONSOLE,
     ECHO_CMDLINE_ENV,
     START_STATE,
@@ -507,6 +524,7 @@ pub const ALL: [Kept; 66] = [
     FILE_RULES,
     UNWINDING,
     LEFT_TWICE,
+    CALLS_FIRST,
     THREAD_RULES,
     TIMER_RULES,
     LIBRARY_NAMES,
@@ -522,6 +540,7 @@ pub const ALL: [Kept; 66] = [
     TEXT_RULES,
     HANDLER_ENDS,
     FILE_OPENS,
+    WINSOCK_START,
     NULL_DEVICE,
     WHAT_FOLLOWS,
     FOLDER_LISTS,
@@ -552,6 +571,7 @@ pub const ALL: [Kept; 66] = [
     KERNEL32,
     KERNELBASE,
     BCRYPTPRIMITIVES,
+    WS2_32,
 ];
 
 /// What a recording is of: a kept program, and what it was told.
@@ -574,7 +594,7 @@ const fn ends(name: &'static str, kept: Kept, words: &'static [&'static str]) ->
     Recording { name, kept, words }
 }
 /// Every recording that there must be.
-pub const RECORDINGS: [Recording; 132] = [
+pub const RECORDINGS: [Recording; 134] = [
     plain("hello_console", HELLO_CONSOLE),
     Recording {
         name: "echo_cmdline_env",
@@ -637,6 +657,7 @@ pub const RECORDINGS: [Recording; 132] = [
     plain("file_rules", FILE_RULES),
     plain("unwinding", UNWINDING),
     plain("left_twice", LEFT_TWICE),
+    plain("calls_first", CALLS_FIRST),
     plain("thread_rules", THREAD_RULES),
     Recording {
         name: "thread_rules-alone",
@@ -684,6 +705,7 @@ pub const RECORDINGS: [Recording; 132] = [
     plain("rust_asks", RUST_ASKS),
     plain("text_rules", TEXT_RULES),
     plain("file_opens", FILE_OPENS),
+    plain("winsock_start", WINSOCK_START),
     plain("null_device", NULL_DEVICE),
     plain("what_follows", WHAT_FOLLOWS),
     ends("what_follows-leaves", WHAT_FOLLOWS, &["leaves"]),

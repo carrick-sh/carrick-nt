@@ -104,7 +104,7 @@ capture child_rules --timeout 120
 capture start_rules --timeout 120
 capture pipe_rules --app-args close --timeout 120 --output tests/oracle/receipts/pipe_rules-close.json
 capture pipe_rules --app-args suspended --timeout 120 --output tests/oracle/receipts/pipe_rules-suspended.json
-for name in tls_rules heap_rules address_waits rust_asks text_rules file_opens null_device rust_names what_follows folder_lists last_words end_edges environment_rules machine_says handler_looks left_twice mutex_edges; do
+for name in tls_rules heap_rules address_waits rust_asks text_rules file_opens null_device winsock_start rust_names what_follows folder_lists last_words end_edges environment_rules machine_says handler_looks left_twice calls_first mutex_edges; do
   capture $name --timeout 60
 done
 # It waits often, and takes about half a minute.
@@ -177,6 +177,7 @@ capture echo_cmdline_env --app-args "arg1 arg2" --env CARRICK_TEST=differential_
 | `text_rules` | more about texts in UTF-8: damaged ones that don't fit, bytes that no letter has, the other names of the code page, and places that aren't there |
 | `file_opens` | opening and reading a file as a Go program does: which names it finds, which error each mistake is, what a handle and a name say of a file and a folder, reading from a place and behind the end, and whole paths. It works in a folder of its own and takes it away again |
 | `null_device` | the device that takes everything and has nothing, `NUL`: which names mean it, how it can be opened, and what each call says of its handle, also with `OVERLAPPED` and a port |
+| `winsock_start` | how a program begins with sockets (`WSAStartup`): which version it gets for the one that it wants, and what the record says. It opens none and says nothing of the machine's network |
 | `what_follows` | what comes after something has gone wrong: where a file's next read begins after one that had no place for its bytes, and what two handles of one file share. With the word `leaves` a function of its file calls `ExitThread` while `ExitProcess` runs, with `stays` another thread is there too, and with `twice` it gives a block of the heap back twice |
 | `folder_lists` | the names of a folder through its handle, as `os.ReadDir` of a Go program asks: how they come in pieces, what too little room does, and where a list begins again. Also what a handle says of its volume. It works in a folder of its own and takes it away again |
 | `last_thread` | **no recording, a person runs it and reads it.** With which code a program ends whose last thread returns 5 from the entry point: 0 in 39 of 40 runs, after more than two minutes, and 5 in one, at once. So Windows has two answers to this question, and `last_one` asks a clearer one. `carrick-oracle-capture --runs 40 --timeout 240` prints the code and the time of each run |
@@ -194,6 +195,7 @@ capture echo_cmdline_env --app-args "arg1 arg2" --env CARRICK_TEST=differential_
 | `machine_says` | the machine's time zone (run it where the clock is on UTC), how long the computer's names are said to be, the list of processes, and the list of a program's libraries. The names themselves stay on the machine |
 | `handler_looks` | what a frame's handler sees of the flags and registers that the first handlers changed, which of them the program has afterwards, and how far below the failed instruction each handler begins |
 | `left_twice` | what a frame's handler finds in the word that it keeps for itself (`ScopeIndex`): when it's asked, when its frame is left, and both again after an exception has come out of it. With that word a `__finally` knows that it has run |
+| `calls_first` | an unwind whose record names a function (`STATUS_UNWIND_CONSOLIDATE`): when it's called, where the program goes on if it says so or if the record names none, and who hears of an exception that comes out of it |
 | `mutex_edges` | the edges of a mutex: its names and how long they can be, one that its owner left behind in a wait for several, and who gets it when three wait and the first of them is suspended, or all three are. It waits often, and takes some seconds |
 | `heap_wrong` | what the heap says of a block that it doesn't have: `HeapSize` and `HeapReAlloc` of one that has been given back and of an address inside a block, `HeapSize` of nothing, and a long block that is given back twice. Each word is one question, because the program may end with it |
 | `rust_names` | what every program with Rust's standard library names, whether it uses it or not: a mutex with a name, which thread may let it go, a thread's own registers (`RtlCaptureContext`), and `NtReadFile` with one thing wrong after the other |
