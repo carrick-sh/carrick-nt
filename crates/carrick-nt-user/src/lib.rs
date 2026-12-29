@@ -13,6 +13,7 @@ mod exact;
 mod heap;
 mod land;
 mod library;
+mod missing;
 #[cfg(carrick_planted)]
 pub mod mistakes;
 mod names;
@@ -43,6 +44,7 @@ pub use heap::{
 };
 pub use land::{Landing, LandingFrame, Left, Way, called_first, land, leave_all};
 pub use library::{BEHIND_THE_SETS, Library, fits, in_folder, is_a_set, means};
+pub use missing::touches;
 pub use names::{fits_pattern, is_same_name, large_name};
 pub use object_name::ObjectName;
 pub use opening::Opening;

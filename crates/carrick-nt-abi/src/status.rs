@@ -46,6 +46,9 @@ impl NtStatus {
     /// STATUS_IN_PAGE_ERROR (0xC0000006): The required data was not placed into memory because of an I/O error.
     pub const STATUS_IN_PAGE_ERROR: Self = Self(0xC000_0006);
 
+    /// STATUS_ENTRYPOINT_NOT_FOUND (0xC0000139): a library doesn't have a function that a program names.
+    pub const STATUS_ENTRYPOINT_NOT_FOUND: Self = Self(0xC000_0139);
+
     /// STATUS_STACK_BUFFER_OVERRUN (0xC0000409): a program has said with `int 0x29` that it's broken.
     pub const STATUS_STACK_BUFFER_OVERRUN: Self = Self(0xC000_0409);
 

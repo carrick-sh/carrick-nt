@@ -235,4 +235,8 @@ carrick_wire::mistakes! {
     WhoHasNotBegunHearsOfTheEnd => ["carrick-nt-user who_has_begun_hears_of_the_end" says "it hasn't begun"];
     /// The last thread returns. The functions in the lists have heard of its end, and then they hear of the program's.
     AListHearsOfTheLastThreadTwice => ["carrick-nt-user only_entry_points_hear_that_nobody_is_left" says "a list hears of it too"];
+    /// A program reads at the address of a function that nobody has, and hears of an ordinary exception.
+    OnlyACallTouchesIt => ["carrick-nt-user a_missing_function_is_known_by_its_page" says "a read is no answer either"];
+    /// Whatever fails above those pages counts as a missing function.
+    EverythingAboveIsMissing => ["carrick-nt-user a_missing_function_is_known_by_its_page" says "there is nothing behind the last one"];
 }

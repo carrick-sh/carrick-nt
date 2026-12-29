@@ -3,7 +3,7 @@
 mod common;
 mod small;
 use carrick::How;
-use carrick_nt::{Folder, Parameters, Program};
+use carrick_nt::{Folder, IfMissing, Parameters, Program};
 use common::*;
 use small::{
     ADDS_10, ANSWER_IS_FIRST, CALLS_ANSWER, Does, ENTERS, LEAVES, PLACE_IS_FIRST, SAYS,
@@ -100,4 +100,75 @@ fn a_number_in_a_library_of_its_own_is_not_written_yet() {
         ];
         ends_with(&wants, &does, error)
     }
+}
+/// "STATUS_ENTRYPOINT_NOT_FOUND": what a program ends with on Windows if a library doesn't have a function that it names.
+const NOT_THERE: u32 = 0xc000_0139;
+/// `mov eax, [rax]`.
+const READS_THERE: Does = Does::Raw(&[0x8b, 0x00]);
+/// `mov ecx, 1` and `mov rdx, rax`.
+const ASKS_IT_FIRST: Does = Does::Raw(&[0xb9, 1, 0, 0, 0, 0x48, 0x89, 0xc2]);
+/// The program calls a function that nobody has. It says which one, and ends, whatever handlers it has.
+#[test]
+fn a_missing_function_ends_the_program() {
+    let names = [
+        "GetModuleHandleA",
+        "GetProcAddress",
+        "AddVectoredExceptionHandler",
+    ];
+    let names: Vec<_> = names
+        .into_iter()
+        .chain(["ExitProcess", "Nobodys"])
+        .map(Wants::Name)
+        .collect();
+    let wants: [(&str, &[Wants]); 2] = [
+        ("KERNEL32.dll", &names),
+        (
+            "advapi32.dll",
+            &[Wants::Name("RegOpenKeyExW"), Wants::Number(7)],
+        ),
+    ];
+    // Each exception goes to `ExitProcess` first, and that never comes back.
+    let handler = [
+        ENTERS,
+        Does::First("kernel32.dll"),
+        Does::Calls(0),
+        PLACE_IS_FIRST,
+        Does::Second("ExitProcess"),
+        Does::Calls(1),
+        ASKS_IT_FIRST,
+        Does::Calls(2),
+    ];
+    let ends = [ANSWER_IS_FIRST, Does::Calls(3)];
+    let calls = |nth| [&handler[..], &[Does::Calls(nth)], &ends].concat();
+    let reads = [&handler[..], &[Does::Takes(4), READS_THERE], &ends].concat();
+    let cases = [
+        (reads, "KERNEL32.dll: Nobodys"),
+        (calls(4), "KERNEL32.dll: Nobodys"),
+        (calls(6), "advapi32.dll: RegOpenKeyExW"),
+        (calls(7), "advapi32.dll: #7"),
+    ];
+    let files = cases.map(|(does, says)| (beside(program(&wants, &does).file()), says));
+    alone(move || {
+        let machine = machine(2);
+        for (files, says) in files {
+            let program = Program::from_files_if_missing(AT, &files, IfMissing::EndsWhenCalled);
+            let program = program.expect("it can start");
+            let told = Parameters {
+                path: AT.into(),
+                ..Parameters::default()
+            };
+            let its = run(&machine, program.launch(&told).expect("it can start"));
+            let text = String::from_utf8_lossy(&its.stderr.bytes);
+            assert_eq!(
+                (its.end.how, its.end.code),
+                (How::Exited, NOT_THERE),
+                "it got an answer. {text}"
+            );
+            assert_eq!(
+                text,
+                format!("{says} was called, and nobody has it here. The program ends.\r\n")
+            );
+        }
+        nothing_is_left(machine);
+    })
 }

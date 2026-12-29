@@ -43,7 +43,7 @@ pub use carrick_guest_nt::NT;
 pub use folder::{BadPath, Folder};
 pub use launch::{Laid, launch_of, launch_with};
 pub use layout::{BadProgram, Parameters, Program};
-pub use libraries::Limit;
+pub use libraries::{IfMissing, Limit, MissingFunction};
 #[cfg(test)]
 #[path = "../tests/small/mod.rs"]
 mod small;

@@ -34,6 +34,11 @@ fn sections(file: &[u8], at: Option<u64>) -> Vec<(u64, u32)> {
 const MAY_RUN: u32 = 0x2000_0000;
 const MAY_WRITE: u32 = 0x8000_0000;
 
+/// Nobody has asked to start it without some functions.
+fn laid_out(file: &[u8], more: &[Found<'_>]) -> Result<(Layout, Vec<u8>), BadProgram> {
+    let its = super::laid_out(file, more, Gaps::default());
+    its.map(|(layout, bytes, _)| (layout, bytes))
+}
 #[test]
 fn every_part_of_a_file_lies_where_its_section_does() {
     let all = right(&hello());

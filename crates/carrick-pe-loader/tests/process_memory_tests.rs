@@ -1,7 +1,7 @@
 //! The three blocks of a process, and the texts in them. The offsets of what a page of Microsoft's has are checked in
 //! `carrick_nt_abi::wire`, as it is compiled.
 
-use carrick_nt_abi::{AboveStacks, GuestVa, NtHandle, OurParameters};
+use carrick_nt_abi::{AboveStacks, GuestVa, MissingFunctions, NtHandle, OurParameters};
 use carrick_pe_loader::plan::VirtualAddress;
 use carrick_pe_loader::process_memory::{ProcessMemoryConfig, ProcessMemoryImage};
 
@@ -15,6 +15,11 @@ fn test_process_memory_layout_conformance() {
         takes: 0x1_0000,
         list: 0x20,
         files: 2,
+    };
+    let missing = MissingFunctions {
+        pages: GuestVa::new(0x7300_0000),
+        words: GuestVa::new(0x7400_0000),
+        count: 6,
     };
     let config = ProcessMemoryConfig {
         teb_va,
@@ -33,6 +38,7 @@ fn test_process_memory_layout_conformance() {
         hears: GuestVa::new(0x7200_0000),
         hears_count: 5,
         heap: VirtualAddress::new(0x7000_0000),
+        missing,
     };
     let image = ProcessMemoryImage::build(&config);
 
@@ -54,7 +60,9 @@ fn test_process_memory_layout_conformance() {
         hears,
         hears_count,
         heap,
+        missing: said,
     } = params.ours;
+    assert_eq!(said, missing);
     assert_eq!((images.as_u64(), images_count), (0x7100_0000, 3));
     assert_eq!(stack_len, 0x8000);
     assert_eq!(above_stacks, its_data);

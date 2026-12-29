@@ -9,18 +9,20 @@
 //!
 //! **The lists of handlers are in our kernel**, which hands out one after the other. So nothing here has a lock, whatever other threads do.
 use crate::{
-    asks,
+    asks, carrick_ends_now,
     threads::{block, images, our_parameters},
+    NtWriteFile,
 };
 use carrick_nt_abi::{
     exception::{Context, Dispatcher, ExceptionRecord, Pointers, Told, UpperHalves},
-    Fails, GuestVa, LoadedImage, NtServiceId, NtStatus, OurParameters,
+    Fails, GuestVa, IoStatusBlock, LastWords, LoadedImage, NtHandle, NtServiceId, NtStatus,
+    OurParameters,
 };
 use carrick_nt_user::{
-    ask_the_list, be_exact, called_first, land, leave_all, only_what_counts, Another, Asked,
-    Before, Came, CodeVa, End, Exception, Functions, Handles, HowFar, Image, Landing, LandingFrame,
-    Left, List, Lost, Module, Modules, Program, Registers, Rest, Says, StackRange, StackVa, Steps,
-    Turn, Verdict, Way, WHOLE_STACK,
+    ask_the_list, be_exact, called_first, land, leave_all, only_what_counts, touches, Another,
+    Asked, Before, Came, CodeVa, End, Exception, Functions, Handles, HowFar, Image, Landing,
+    LandingFrame, Left, List, Lost, Module, Modules, Program, Registers, Rest, Says, StackRange,
+    StackVa, Steps, Turn, Verdict, Way, WHOLE_STACK,
 };
 use core::{
     arch::{asm, global_asm, naked_asm},
@@ -495,6 +497,7 @@ unsafe extern "system" fn failed(told: *mut Told) -> ! {
         // SAFETY: only the program counter is another one, and it's in the same function's place.
         unsafe { goes_on(&its.context, &its.upper) }
     }
+    ends_if_missing(&its.record);
     // The CPU has read all these bytes itself: the program's code, and for a division also what it divides by, which is data. Another thread
     // may have changed them since, or taken them away.
     be_exact(&mut its.record, &its.context, &mut byte_if_there);
@@ -504,6 +507,35 @@ unsafe extern "system" fn failed(told: *mut Told) -> ! {
     }
     // SAFETY: all three stay there until the program goes on.
     unsafe { hears(&mut its.record, &mut its.context, &its.upper) }
+}
+
+/// The program has touched a function that nobody has. It says which one, and ends. No handler of its own hears of that: one could take the exception, and then the
+/// program would go on as if the function had said something.
+fn ends_if_missing(record: &ExceptionRecord) {
+    // SAFETY: our loader has filled the block.
+    let ours = unsafe { &*our_parameters() };
+    let Some(nth) = touches(record, &ours.missing) else {
+        return;
+    };
+    // SAFETY: our loader has written that list and its texts into pages that can only be read, and there is one for each page.
+    unsafe {
+        let words = (ours.missing.words.as_u64() as *const LastWords).add(nth as usize);
+        let LastWords { at, len } = *words;
+        let mut done = IoStatusBlock::default();
+        // Whether anybody reads it doesn't matter any more.
+        let _ = NtWriteFile(
+            ours.standard_error,
+            NtHandle::NULL,
+            GuestVa::NULL,
+            GuestVa::NULL,
+            &raw mut done,
+            at.as_u64() as *const u8,
+            len as u32,
+            GuestVa::NULL,
+            core::ptr::null(),
+        );
+        carrick_ends_now(NtStatus::STATUS_ENTRYPOINT_NOT_FOUND.as_u32())
+    }
 }
 
 // A function that begins with this has all of its caller's registers in a [`Told`], in a frame of its own. The program counter there is the
