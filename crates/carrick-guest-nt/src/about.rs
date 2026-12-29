@@ -2,7 +2,7 @@
 use crate::{
     door::{Early, fifth, index_of, not_copied, probe_writable, says_how},
     nt::NtThread,
-    objects::{Object, Room},
+    objects::{MayEnd, Object, Room},
     regs::{Call, NtRegs},
 };
 use carrick_arch::Arch;
@@ -59,7 +59,7 @@ where
         // Whatever goes there is gone, and nothing ever comes: that is Windows' `NUL`.
         Object::Input(None) | Object::Output(None) => HandleKind::Device,
         Object::File(_) => HandleKind::File,
-        Object::Waitable(_) | Object::Port(_) => {
+        Object::Waitable(_) | Object::Process(..) | Object::Port(_) => {
             return Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH.into());
         }
     };
@@ -103,7 +103,7 @@ where
     let mode = match (me.process.handles).with(&mut cx.at, |all, _| all.get(handle))? {
         Object::File(its) if !its.waits() => Mode { mode: 0 },
         Object::Input(_) | Object::Output(_) | Object::File(_) => Mode::WAITS,
-        Object::Waitable(_) | Object::Port(_) => {
+        Object::Waitable(_) | Object::Process(..) | Object::Port(_) => {
             return Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH.into());
         }
     };
@@ -124,13 +124,11 @@ where
 {
     let [handle, ..] = call.first;
     let handle = NtHandle::from_raw(handle);
-    if handle == NtHandle::CURRENT_PROCESS {
-        // Nobody can do anything with a process's handle yet.
-        return Err(Early::Unwritten);
-    }
     let all = &me.process.handles;
     let its = if handle == NtHandle::CURRENT_THREAD {
         Object::Waitable(me.object.clone())
+    } else if handle == NtHandle::CURRENT_PROCESS {
+        Object::Process(me.process.object.clone(), MayEnd::Yes)
     } else {
         all.with(&mut cx.at, |all, _| all.get(handle))?
     };
@@ -141,5 +139,48 @@ where
     let room = Room::new(&mut cx.at).map_err(|_| NtStatus::STATUS_NO_MEMORY)?;
     let copy = all.with(&mut cx.at, |all, _| all.add(room, its))?;
     cx.regs().gives([copy.as_u64(), 0]);
+    Ok(())
+}
+/// `OpenProcess`: a program's number, and what the handle has to be good for. A program finds only itself, because nobody can start another one
+/// yet.
+pub(crate) fn open_process<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    call: &Call,
+) -> Result<(), Early>
+where
+    <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
+{
+    let [number, may, ..] = call.first.map(low_half);
+    if number != me.process.number.id() {
+        return Err(NtStatus::STATUS_INVALID_PARAMETER.into());
+    }
+    let may = if may != 0 || wrong!(EveryHandleEndsAProgram) {
+        MayEnd::Yes
+    } else {
+        MayEnd::No
+    };
+    let its = Object::Process(me.process.object.clone(), may);
+    let room = Room::new(&mut cx.at).map_err(|_| NtStatus::STATUS_NO_MEMORY)?;
+    let handle = (me.process.handles).with(&mut cx.at, |all, _| all.add(room, its))?;
+    cx.regs().gives([handle.as_u64(), 0]);
+    Ok(())
+}
+/// `GetExitCodeProcess` and `GetProcessId`: what a program has ended with, and its number.
+pub(crate) fn tell_process<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    call: &Call,
+) -> Result<(), Early>
+where
+    <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
+{
+    let [handle, ..] = call.first;
+    let (its, _) = me.program(&mut cx.at, NtHandle::from_raw(handle))?;
+    let code = its
+        .program_code(&mut cx.at)
+        .unwrap_or(NtStatus::STATUS_PENDING);
+    let more = [code.as_u32(), its.process_number()?.id()];
+    cx.regs().gives(more.map(u64::from));
     Ok(())
 }

@@ -760,6 +760,97 @@ fn a_wait_for_several_looks_first() {
     })
 }
 
+// It opens itself, once to look and once to end itself. The exit code has a digit for each answer.
+file!(
+    a_handle_of_itself_file,
+    [
+        50 "GetCurrentProcessId",
+        51 "OpenProcess",
+        52 "GetExitCodeProcess",
+        53 "GetProcessId",
+        54 "TerminateProcess",
+        55 "GetLastError",
+        56 "WaitForSingleObject",
+    ],
+    "sub rsp, 56",
+    "call qword ptr [rip + 50f]",
+    "mov esi, eax",
+    // PROCESS_QUERY_LIMITED_INFORMATION and SYNCHRONIZE.
+    "mov ecx, 0x101000",
+    "xor edx, edx",
+    "mov r8d, esi",
+    "call qword ptr [rip + 51f]",
+    "mov rbx, rax",
+    // 1: it says yes, and that the program runs.
+    "mov rcx, rbx",
+    "lea rdx, [rsp + 40]",
+    "call qword ptr [rip + 52f]",
+    "xor edi, edi",
+    "cmp dword ptr [rsp + 40], 259",
+    "jne 21f",
+    "mov edi, eax",
+    // 1: the number is its own.
+    "21: mov rcx, rbx",
+    "call qword ptr [rip + 53f]",
+    "shl edi, 4",
+    "cmp eax, esi",
+    "jne 22f",
+    "or edi, 1",
+    // 5: this handle can't end it.
+    "22: mov rcx, rbx",
+    "mov edx, 6",
+    "call qword ptr [rip + 54f]",
+    "call qword ptr [rip + 55f]",
+    "shl edi, 4",
+    "or edi, eax",
+    // 2: it hasn't ended, 0x102.
+    "mov rcx, rbx",
+    "xor edx, edx",
+    "call qword ptr [rip + 56f]",
+    "and eax, 15",
+    "shl edi, 4",
+    "or edi, eax",
+    // 0x57: nobody has the number 0, and there is no handle.
+    "mov ecx, 1",
+    "xor edx, edx",
+    "xor r8d, r8d",
+    "call qword ptr [rip + 51f]",
+    "mov rbx, rax",
+    "call qword ptr [rip + 55f]",
+    "shl edi, 8",
+    "or edi, eax",
+    "or rdi, rbx",
+    // And now with the right for it.
+    "mov ecx, 1",
+    "xor edx, edx",
+    "mov r8d, esi",
+    "call qword ptr [rip + 51f]",
+    "mov rcx, rax",
+    "mov edx, edi",
+    "call qword ptr [rip + 54f]",
+    "ud2",
+);
+/// The same, through our libraries. What a handle without the right says, and what each number means, real Windows has said for a child (`child_rules.json`).
+#[test]
+fn a_program_opens_itself_through_our_libraries() {
+    alone(|| {
+        let machine = machine(1);
+        let what = Program::new(a_handle_of_itself_file()).expect("it can start");
+        let what = what.launch(&Parameters::default()).expect("it can start");
+        let how = How::Exited;
+        let end = End {
+            how,
+            code: 0x11_5257,
+        };
+        assert_eq!(
+            run(&machine, what).end,
+            end,
+            "a digit for each answer: 1 it runs, 1 its number, 5 refused, 2 it hasn't ended, 57 nobody has the number 0"
+        );
+        nothing_is_left(machine);
+    })
+}
+
 // It waits for several events. The exit code has a digit for each wait: which event it was, 8 if the time was over, 9 for error 87, and 10 for
 // error 1, which stands for "nobody has written it".
 file!(
@@ -927,6 +1018,107 @@ fn a_copy_tells_of_the_end_of_its_thread() {
     })
 }
 
+/// It opens itself by its number, once to look and once to end it, and the copy of -1 is as good as that. While it runs, nobody hears of an end.
+#[test]
+fn a_program_has_a_handle_of_itself() {
+    alone(|| {
+        const OTHER: NtStatus = NtStatus::STATUS_OBJECT_TYPE_MISMATCH;
+        const REFUSED: NtStatus = NtStatus::STATUS_ACCESS_DENIED;
+        const NOBODY: NtStatus = NtStatus::STATUS_INVALID_HANDLE;
+        const ITSELF: u64 = u64::MAX;
+        const LOOKS: u64 = FIRST;
+        const ENDS: u64 = FIRST + 4;
+        const COPY: u64 = FIRST + 8;
+        const THREAD: u64 = FIRST + 12;
+        const CODE: u64 = 0x9000_0007;
+        // The first program of each machine has the same number.
+        let number = {
+            let (what, all) = beside(&[], fails(), || vec![asks(NtServiceId::TellsMachine, [])]);
+            found(&all, run(&machine(1), what)).more[0][1]
+        };
+        let program = |handle| asks(NtServiceId::TellsProcess, [handle]);
+        let open = |number, may| asks(NtServiceId::OpensProcess, [number, may]);
+        let end = |handle| asks(NtServiceId::NtTerminateProcess, [handle, CODE]);
+        let asked = || {
+            vec![
+                open(number, 0),
+                open(number, 1),
+                asks(NtServiceId::CopiesHandle, [ITSELF]),
+                asks(NtServiceId::CopiesHandle, [MYSELF]),
+                program(ITSELF),
+                program(LOOKS),
+                program(ENDS),
+                program(COPY),
+                wait(LOOKS, 0),
+                wait(ITSELF, 20),
+                program(THREAD),
+                program(8),
+                program(0),
+                tell(LOOKS),
+                asks(NtServiceId::TellsHandle, [LOOKS]),
+                open(number + 4, 0),
+                open(0, 0),
+                end(LOOKS),
+                end(8),
+                end(THREAD),
+                close(ENDS),
+                end(ENDS),
+            ]
+        };
+        let (what, all) = beside(&[], fails(), asked);
+        let first = machine(1);
+        let its = found(&all, run(&first, what));
+        nothing_is_left(first);
+        expect(
+            &its,
+            &[
+                (OK, "a handle that looks"),
+                (OK, "a handle that ends it"),
+                (OK, "a copy of -1"),
+                (OK, "a handle of its thread"),
+                (OK, "-1"),
+                (OK, "a handle that looks tells"),
+                (OK, "the one that ends it tells"),
+                (OK, "the copy tells"),
+                (TIME_OVER, "it runs"),
+                (TIME_OVER, "it still runs"),
+                (OTHER, "a thread is no program"),
+                (OTHER, "an output is no program"),
+                (NOBODY, "nothing"),
+                (OTHER, "a program is no thread"),
+                (OTHER, "a program is no file"),
+                (NtStatus::STATUS_INVALID_PARAMETER, "nobody has that number"),
+                (NtStatus::STATUS_INVALID_PARAMETER, "nobody has the 0"),
+                (REFUSED, "a handle that only looks"),
+                (OTHER, "the end of an output"),
+                (OTHER, "the end of a thread"),
+                (OK, "it goes"),
+                (NOBODY, "it has gone"),
+            ],
+        );
+        assert_eq!(
+            [its.more[0][0], its.more[1][0], its.more[2][0]],
+            [LOOKS, ENDS, COPY]
+        );
+        for told in &its.more[4..8] {
+            assert_eq!(*told, [RUNS.as_u32().into(), number], "what it tells");
+        }
+        for handle in [ENDS, COPY, ITSELF] {
+            let asked = || {
+                let mut all = asked();
+                all.truncate(3);
+                all.push(end(handle));
+                all
+            };
+            let (what, _) = beside(&[], fails(), asked);
+            let is = run(&machine(1), what).end;
+            let code = u32::try_from(CODE).expect("32 bits");
+            let how = How::Exited;
+            assert_eq!(is, End { how, code }, "it ends through {handle:#x}");
+        }
+    })
+}
+
 /// Its CPUs, its number, what its handles are for, and a second handle for the same thing.
 #[test]
 fn a_program_asks_about_itself() {
@@ -979,7 +1171,7 @@ fn a_program_asks_about_itself() {
                 (OK, "a real handle of this thread"),
                 (OK, "it tells of this thread"),
                 (NOBODY, "a copy of nothing"),
-                (NtStatus::STATUS_NOT_IMPLEMENTED, "a copy of this process"),
+                (OK, "a copy of this process"),
                 (OK, "the copy goes"),
                 (OK, "and this one"),
             ],

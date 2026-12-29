@@ -319,6 +319,31 @@ unsafe extern "system" fn carrick_copy_handle(handle: NtHandle, to: *mut NtHandl
     }
     status
 }
+/// `OpenProcess`: its number, and whether the handle has to be good for ending it.
+#[no_mangle]
+unsafe extern "system" fn carrick_open_process(
+    number: u32,
+    may_end: u32,
+    to: *mut NtHandle,
+) -> NtStatus {
+    let words = [number.into(), may_end.into(), 0, 0];
+    let (status, [handle, _]) = asks(NtServiceId::OpensProcess, words);
+    if status == NtStatus::STATUS_SUCCESS {
+        // SAFETY: as above.
+        unsafe { to.write(NtHandle::from_raw(handle)) }
+    }
+    status
+}
+/// `GetExitCodeProcess` and `GetProcessId`: the code, or 259 while it runs, and the number.
+#[no_mangle]
+unsafe extern "system" fn carrick_tell_process(process: NtHandle, to: *mut [u32; 2]) -> NtStatus {
+    let (status, both) = asks(NtServiceId::TellsProcess, [process.as_u64(), 0, 0, 0]);
+    if status == NtStatus::STATUS_SUCCESS {
+        // SAFETY: as above.
+        unsafe { to.write(both.map(|its| its as u32)) }
+    }
+    status
+}
 /// `CreateIoCompletionPort` without a file.
 #[no_mangle]
 unsafe extern "system" fn carrick_make_port(to: *mut NtHandle) -> NtStatus {

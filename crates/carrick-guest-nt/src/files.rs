@@ -388,9 +388,11 @@ impl<S: Sys> NtProcess<S> {
         let handle = NtHandle::from_raw(handle);
         match self.handles.with(&mut cx.at, |all, _| all.get(handle))? {
             Object::File(its) => Ok(its),
-            Object::Input(_) | Object::Output(_) | Object::Waitable(_) | Object::Port(_) => {
-                Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH)
-            }
+            Object::Input(_)
+            | Object::Output(_)
+            | Object::Waitable(_)
+            | Object::Process(..)
+            | Object::Port(_) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
         }
     }
 }

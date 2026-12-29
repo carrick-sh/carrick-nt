@@ -31,6 +31,13 @@ impl InARow for Slot {
     }
 }
 
+/// Whether a handle of a program is good for ending it. Everything else that one can do with a program, each of its handles can.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum MayEnd {
+    Yes,
+    /// Whoever opened the program hasn't asked for that (`child_rules.json`).
+    No,
+}
 /// What a handle is for.
 pub(crate) enum Object<S: Sys> {
     /// `None` is one where nothing ever comes.
@@ -39,6 +46,8 @@ pub(crate) enum Object<S: Sys> {
     Output(Option<Ref<Stream<S>>>),
     /// Whatever a program can wait for: a thread, an event, a timer or a mutex.
     Waitable(Ref<Waitable<S>>),
+    /// A program, and what this handle is good for.
+    Process(Ref<Waitable<S>>, MayEnd),
     /// It has one handle only, and ends with it.
     Port(Ref<Port<S>>),
     /// One that somebody has given the program.
@@ -50,6 +59,7 @@ impl<S: Sys> Clone for Object<S> {
             Object::Input(its) => Object::Input(its.clone()),
             Object::Output(its) => Object::Output(its.clone()),
             Object::Waitable(its) => Object::Waitable(its.clone()),
+            Object::Process(its, may) => Object::Process(its.clone(), *may),
             Object::Port(its) => Object::Port(its.clone()),
             Object::File(its) => Object::File(its.clone()),
         }

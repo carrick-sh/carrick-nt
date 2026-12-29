@@ -6,7 +6,7 @@ use crate::{
     load,
     memory::{self, Regions},
     mutexes::Itself,
-    objects::{Handles, Object, Room},
+    objects::{Handles, MayEnd, Object, Room},
     port::{self, Port},
     regs::NtRegs,
     shares::Share,
@@ -78,10 +78,11 @@ where
     ) -> Result<Roles<S>, StartError> {
         let image = Image::read(&what.payload).ok_or(StartError::BadProgram)?;
         let (number, share) = self.new_number(at)?;
+        let object = Ref::new(at, &self.waitables, Waitable::process(number, share))?;
         let process = NtProcess {
             kind: self,
+            object,
             number,
-            _share: share,
             handles: Locked::new(first_handles(at, what)?),
             handlers: Locked::new(Handlers::none()),
             regions: Locked::new(Regions::none()),
@@ -150,7 +151,25 @@ impl<S: Sys> NtThread<S> {
     pub(crate) fn itself(&self) -> &Itself<S> {
         must(self.object.itself().ok(), "a thread's object is a thread's")
     }
-    /// Something that it can wait for. It knows itself as the handle -2.
+    /// A program, and whether this handle is good for ending it. The program knows itself as the handle -1.
+    pub(crate) fn program(
+        &self,
+        at: &mut At<'_, Top>,
+        handle: NtHandle,
+    ) -> Result<(Ref<Waitable<S>>, MayEnd), NtStatus> {
+        if handle == NtHandle::CURRENT_PROCESS {
+            return Ok((self.process.object.clone(), MayEnd::Yes));
+        }
+        match self.process.handles.with(at, |all, _| all.get(handle))? {
+            Object::Process(its, may) => Ok((its, may)),
+            Object::Input(_)
+            | Object::Output(_)
+            | Object::Waitable(_)
+            | Object::Port(_)
+            | Object::File(_) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
+        }
+    }
+    /// Something that it can wait for. It knows itself as the handle -2, and its program as -1.
     pub(crate) fn waitable(
         &self,
         at: &mut At<'_, Top>,
@@ -159,8 +178,11 @@ impl<S: Sys> NtThread<S> {
         if handle == NtHandle::CURRENT_THREAD {
             return Ok(self.object.clone());
         }
+        if handle == NtHandle::CURRENT_PROCESS {
+            return Ok(self.process.object.clone());
+        }
         match self.process.handles.with(at, |all, _| all.get(handle))? {
-            Object::Waitable(its) => Ok(its),
+            Object::Waitable(its) | Object::Process(its, _) => Ok(its),
             Object::Input(_) | Object::Output(_) | Object::Port(_) | Object::File(_) => {
                 Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH)
             }
@@ -218,9 +240,9 @@ where
 const IN_ONE_STRETCH: usize = 64;
 pub(crate) struct NtProcess<S: Sys> {
     pub(crate) kind: &'static Nt<S>,
+    /// What a handle of it is for. It has the number, and stays for as long as anybody has a handle.
+    pub(crate) object: Ref<Waitable<S>>,
     pub(crate) number: ThreadNr,
-    /// Why nobody else has that number.
-    _share: Ref<Share<S>>,
     /// Its level comes before that of the threads of a process, because a new thread gets its handle in the hold in which it comes.
     pub(crate) handles: Locked<Handles<S>, SignalsL, S>,
     pub(crate) handlers: Locked<Handlers<S>, ObjectL, S>,
@@ -257,7 +279,9 @@ impl<S: Sys> NtProcess<S> {
             // (`write_edges.json`, `write_to_pipes.json`).
             // A file can only be read.
             Ok(Object::Input(_) | Object::File(_)) => Err(NtStatus::STATUS_ACCESS_DENIED),
-            Ok(Object::Waitable(_) | Object::Port(_)) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
+            Ok(Object::Waitable(_) | Object::Process(..) | Object::Port(_)) => {
+                Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH)
+            }
             Err(why) => Err(why),
         }
     }
@@ -271,7 +295,9 @@ impl<S: Sys> NtProcess<S> {
             Object::Input(its) => Ok(Readable::Input(its)),
             Object::File(its) => Ok(Readable::File(its)),
             Object::Output(_) => Err(NtStatus::STATUS_ACCESS_DENIED),
-            Object::Waitable(_) | Object::Port(_) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
+            Object::Waitable(_) | Object::Process(..) | Object::Port(_) => {
+                Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH)
+            }
         }
     }
     pub(crate) fn port(
@@ -281,9 +307,11 @@ impl<S: Sys> NtProcess<S> {
     ) -> Result<Ref<Port<S>>, NtStatus> {
         match self.handles.with(at, |all, _| all.get(handle))? {
             Object::Port(its) => Ok(its),
-            Object::Input(_) | Object::Output(_) | Object::Waitable(_) | Object::File(_) => {
-                Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH)
-            }
+            Object::Input(_)
+            | Object::Output(_)
+            | Object::Waitable(_)
+            | Object::Process(..)
+            | Object::File(_) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
         }
     }
     /// From now on it's nobody's handle. What it was for may still have others.
@@ -307,7 +335,9 @@ fn go<S: Sys>(last: &mut LastOut<'_, S>, all: impl Iterator) {
     }
 }
 impl<S: Sys> ProcessRole<S> for NtProcess<S> {
-    fn ending(&self, last: &mut LastOut<'_, S>, _: End) {
+    /// Whoever hears that the program is over finds nothing of it any more, such as an open end of a pipe (`child_rules.json`).
+    fn ending(&self, last: &mut LastOut<'_, S>, end: End) {
+        let code = NtStatus::from_raw(end.code);
         let its = self.handles.with(&mut last.at(), |its, _| {
             core::mem::replace(its, Handles::none())
         });
@@ -331,7 +361,8 @@ impl<S: Sys> ProcessRole<S> for NtProcess<S> {
         let its = (self.regions).with(&mut last.at(), |its, _| {
             core::mem::replace(its, Regions::none())
         });
-        go(last, its.apart())
+        go(last, its.apart());
+        self.object.is_over(&mut last.at(), code)
     }
     /// It can't be asked, only killed. NT would start a new thread in the process for it, and the kernel starts none by itself yet.
     fn ask(&self, _: &mut At<'_, Top>, _: Ask) {}

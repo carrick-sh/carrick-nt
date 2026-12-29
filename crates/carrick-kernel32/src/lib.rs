@@ -88,6 +88,8 @@ extern "system" {
     fn carrick_tell_machine(to: *mut [u64; 2]);
     fn carrick_tell_handle(handle: NtHandle, to: *mut u32) -> NtStatus;
     fn carrick_copy_handle(handle: NtHandle, to: *mut NtHandle) -> NtStatus;
+    fn carrick_open_process(number: u32, may_end: u32, to: *mut NtHandle) -> NtStatus;
+    fn carrick_tell_process(process: NtHandle, to: *mut [u32; 2]) -> NtStatus;
     fn carrick_make_port(to: *mut NtHandle) -> NtStatus;
     fn carrick_put_packet(port: NtHandle, bytes: u32, key: u64, overlapped: GuestVa) -> NtStatus;
     fn carrick_take_packets(
@@ -337,7 +339,7 @@ pub unsafe extern "system" fn ExitProcess(u_exit_code: u32) -> ! {
     carrick_exit_process(u_exit_code);
 }
 
-/// Ends a process, and `GetCurrentProcess` says which one we mean.
+/// Ends a process. It says no if whoever opened the handle hasn't asked for that right, and if the process has already ended.
 ///
 /// Citations:
 /// - Microsoft Learn: TerminateProcess function
@@ -346,7 +348,52 @@ pub unsafe extern "system" fn ExitProcess(u_exit_code: u32) -> ! {
 /// It can end the calling process.
 #[no_mangle]
 pub unsafe extern "system" fn TerminateProcess(process: NtHandle, exit_code: u32) -> i32 {
-    carrick_end_process(process, exit_code).is_success().into()
+    says(carrick_end_process(process, exit_code))
+}
+/// A handle of the process with this number. For now a program finds only itself.
+///
+/// Of the rights, only PROCESS_TERMINATE makes a difference here. Every other handle may do all the rest.
+///
+/// Citations:
+/// - Microsoft Learn: OpenProcess function, Process Security and Access Rights
+///
+/// # Safety
+/// It touches nothing of the program's.
+#[no_mangle]
+pub unsafe extern "system" fn OpenProcess(access: u32, _inherits: i32, number: u32) -> NtHandle {
+    const TERMINATES: u32 = 1; // PROCESS_TERMINATE
+    let mut its = NtHandle::NULL;
+    says(carrick_open_process(number, access & TERMINATES, &mut its));
+    its
+}
+/// What a process has ended with, or 259 if it still runs.
+///
+/// Citations:
+/// - Microsoft Learn: GetExitCodeProcess function
+///
+/// # Safety
+/// `code` has to be there.
+#[no_mangle]
+pub unsafe extern "system" fn GetExitCodeProcess(process: NtHandle, code: *mut u32) -> i32 {
+    let mut its = [0; 2];
+    let done = says(carrick_tell_process(process, &mut its));
+    if done != 0 {
+        code.write(its[0])
+    }
+    done
+}
+/// The number of a process, or 0 and an error.
+///
+/// Citations:
+/// - Microsoft Learn: GetProcessId function
+///
+/// # Safety
+/// It touches nothing of the program's.
+#[no_mangle]
+pub unsafe extern "system" fn GetProcessId(process: NtHandle) -> u32 {
+    let mut its = [0; 2];
+    says(carrick_tell_process(process, &mut its));
+    its[1]
 }
 /// The page says that it's a constant, and that it's -1 now.
 ///

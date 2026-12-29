@@ -133,6 +133,10 @@ pub enum NtServiceId {
     MakesMutex = 50,
     /// Our own: lets a mutex go, once. Its handle.
     LetsMutexGo = 51,
+    /// Our own: a handle of a program. Its number, and whether the handle is good for ending it (`OpenProcess`).
+    OpensProcess = 52,
+    /// Our own: gives back what a program has ended with, or `STATUS_PENDING` while it runs, and its number. Its handle.
+    TellsProcess = 53,
 }
 
 impl NtServiceId {
@@ -191,6 +195,8 @@ impl NtServiceId {
             49 => Some(Self::WakesWatchers),
             50 => Some(Self::MakesMutex),
             51 => Some(Self::LetsMutexGo),
+            52 => Some(Self::OpensProcess),
+            53 => Some(Self::TellsProcess),
             _ => None,
         }
     }
@@ -256,6 +262,8 @@ impl fmt::Debug for NtServiceId {
             Self::WakesWatchers => write!(f, "WakesWatchers (49)"),
             Self::MakesMutex => write!(f, "MakesMutex (50)"),
             Self::LetsMutexGo => write!(f, "LetsMutexGo (51)"),
+            Self::OpensProcess => write!(f, "OpensProcess (52)"),
+            Self::TellsProcess => write!(f, "TellsProcess (53)"),
         }
     }
 }
@@ -314,6 +322,8 @@ impl fmt::Display for NtServiceId {
             Self::WakesWatchers => write!(f, "WakesWatchers"),
             Self::MakesMutex => write!(f, "MakesMutex"),
             Self::LetsMutexGo => write!(f, "LetsMutexGo"),
+            Self::OpensProcess => write!(f, "OpensProcess"),
+            Self::TellsProcess => write!(f, "TellsProcess"),
         }
     }
 }

@@ -27,7 +27,7 @@ A program sees something else here than on real Windows, and it's meant to be so
 - **A new thread's last error is 0.** On Windows it's 50, which something in Windows' own libraries must have left there (`thread_rules.json`).
 - **Nobody can set a debug register of another thread** to anything but 0. `SetThreadContext` says then that nobody has written it. The reason is the same as for a handler, above.
 - **Whoever asks for a thread's registers waits until it has a CPU, also if it's suspended.** Only the thread itself touches them. If it's in a call that takes long, such as the look at a large buffer before a write, the answer comes after that. With more busy threads than CPUs, that takes as long as the turns of the others: some 10 to 40 ms for each time a Go program stops a goroutine. The kernel under us can't let one go first yet.
-- **Only threads, events, timers and mutexes can be waited for.** A wait for an input or an output is refused. Windows lets a program wait for a console's input and for a process, and ours can't do either yet.
+- **Only programs, threads, events, timers and mutexes can be waited for.** A wait for an input or an output is refused. Windows lets a program wait for a console's input, and ours can't do that yet.
 - **If an object is set at the very moment at which a wait's time is over, the time may win.** The object stays set, and the next wait finds it. Nobody can make that moment happen on real Windows, so no recording says what it does.
 - **An event can't have a name.** Another program could find it by that, and here no program can find another one's objects yet.
 - **The name of a mutex is known only inside of its process.** On Windows other programs find it too. A program here can't start another one yet, so nobody can see the difference. Before one can, the names move to something that all programs of a session share.
@@ -116,7 +116,9 @@ Whoever starts a program can give it files (`Program::with_files`). They lie on 
 - **`NtReadFile` and `NtWriteFile` take no event, no function to call and no key.** With one of them they say that nobody has written it (`STATUS_NOT_IMPLEMENTED`).
 - **For an input that waits, an `OVERLAPPED` says that nobody has written it.** A file can be read with one. Of the properties that `NtQueryInformationFile` knows there is only how it waits (`FileModeInformation`).
 - **Nobody can press Ctrl+C.** A program can add 64 handlers for it, and none is ever called.
-- **A copy of a handle allows all that the first one does.** `DuplicateHandle` without `DUPLICATE_SAME_ACCESS` says that nobody has written it, and so does a copy of a process's handle.
+- **A copy of a handle allows all that the first one does.** `DuplicateHandle` without `DUPLICATE_SAME_ACCESS` says that nobody has written it.
+- **A program can open only itself.** For any other number `OpenProcess` says that nobody has it, error 87. On Windows a program finds many others by their numbers.
+- **Of the rights that `OpenProcess` takes, only `PROCESS_TERMINATE` makes a difference.** Without it the handle can't end the program, error 5 (`child_rules.json`). Whatever else one can do with a program, each handle allows.
 - **A program's threads can run on every CPU of the machine.** Nobody can change that yet, so `GetProcessAffinityMask` gives the same set twice.
 - **`SetProcessPriorityBoost` says yes and changes nothing.** Our kernel has no such boost.
 - **`SetThreadPriority` says yes and changes nothing.** All threads get their turns alike. The kernel under us has no priorities yet.
@@ -141,6 +143,7 @@ We chose these, and real Windows may do something else.
 - If the page for the list of `GetQueuedCompletionStatusEx` goes away while the call waits, the packet that it has just taken is lost, and the program has an exception. Only another thread of the program can take the page away.
 - `DuplicateHandle` with null for the new handle makes it, and nobody hears of it. Microsoft's page allows that.
 - `DUPLICATE_CLOSE_SOURCE` closes the first handle also if there is no copy, as Microsoft's page says.
+- Rights such as `MAXIMUM_ALLOWED` and `GENERIC_ALL` don't bring `PROCESS_TERMINATE` along. Windows was asked only about a handle that was opened to look and to wait.
 - `SetConsoleCtrlHandler` with null always works, and changes nothing: nobody can press Ctrl+C here.
 - A thread's stack is as long as the program's file says if `CreateThread` asks for less than 64 KiB. Windows does so for one byte, and for 64 KiB it doesn't (`thread_rules.json`). If the file says 0, a stack has 64 KiB.
 - `GetCurrentThread()` in a list for `WaitForMultipleObjects` is the thread itself, as in a wait for one object.

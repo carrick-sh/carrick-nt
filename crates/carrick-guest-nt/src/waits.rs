@@ -102,6 +102,12 @@ enum What<S: Sys> {
         #[expect(dead_code, reason = "it's dropped")] Ref<Share<S>>,
         Itself<S>,
     ),
+    /// The same for a whole program: this is set once its last thread has gone and all of its handles are closed.
+    Process(
+        Gate<Signal<S>, ObjectL, S>,
+        #[expect(dead_code, reason = "it's dropped")] Ref<Share<S>>,
+        ThreadNr,
+    ),
     Event(Gate<Signal<S>, ObjectL, S>),
     /// One without a name, or with one.
     Mutex(Gate<Signal<S>, ObjectL, S>, Option<ObjectName<S>>),
@@ -113,7 +119,7 @@ pub(crate) struct Waitable<S: Sys>(What<S>);
 impl<S: Sys> Pooled for Waitable<S> {
     fn last(&mut self, at: &mut At<'_, Drain>) {
         match &self.0 {
-            What::Thread(..) | What::Event(_) | What::Mutex(..) => {}
+            What::Thread(..) | What::Process(..) | What::Event(_) | What::Mutex(..) => {}
             What::Timer(_) if wrong!(ATimerRunsForEver) => {}
             What::Timer(its) => Timer::sets(its, at, To::Stop),
         }
@@ -130,6 +136,27 @@ impl<S: Sys> Waitable<S> {
         let itself = Itself::new(number, starts);
         Waitable(What::Thread(Gate::new(signal), share, itself))
     }
+    /// A program that begins now.
+    pub(crate) fn process(number: ThreadNr, share: Ref<Share<S>>) -> Waitable<S> {
+        let signal = Signal::new(Is::NotSet, After::Stays);
+        Waitable(What::Process(Gate::new(signal), share, number))
+    }
+    /// A program's number. It has it for as long as somebody has a handle of it.
+    pub(crate) fn process_number(&self) -> Result<ThreadNr, NtStatus> {
+        match &self.0 {
+            What::Process(.., number) => Ok(*number),
+            What::Thread(..) | What::Event(_) | What::Timer(_) | What::Mutex(..) => {
+                Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH)
+            }
+        }
+    }
+    /// The program has ended with this code, and whoever waits hears that. Both come in one hold, so nobody finds one without the other.
+    pub(crate) fn is_over<H: Level>(&self, at: &mut At<'_, H>, code: NtStatus) {
+        self.signal().with(at, |signal, _| {
+            signal.code = Some(code);
+            signal.is = Is::Set
+        })
+    }
     pub(crate) fn mutex(its: Mutex<S>, name: Option<ObjectName<S>>) -> Waitable<S> {
         let signal = Signal {
             mutex: Some(its),
@@ -140,7 +167,7 @@ impl<S: Sys> Waitable<S> {
     pub(crate) fn name(&self) -> Option<&ObjectName<S>> {
         match &self.0 {
             What::Mutex(_, name) => name.as_ref(),
-            What::Thread(..) | What::Event(_) | What::Timer(_) => None,
+            What::Thread(..) | What::Process(..) | What::Event(_) | What::Timer(_) => None,
         }
     }
     pub(crate) fn event(is: Is, after: After) -> Waitable<S> {
@@ -149,7 +176,10 @@ impl<S: Sys> Waitable<S> {
     /// What a wait for it waits for.
     pub(crate) fn signal(&self) -> &Gate<Signal<S>, ObjectL, S> {
         match &self.0 {
-            What::Thread(signal, ..) | What::Event(signal) | What::Mutex(signal, _) => signal,
+            What::Thread(signal, ..)
+            | What::Process(signal, ..)
+            | What::Event(signal)
+            | What::Mutex(signal, _) => signal,
             What::Timer(its) => &its.signal,
         }
     }
@@ -164,7 +194,7 @@ impl<S: Sys> Waitable<S> {
     pub(crate) fn itself(&self) -> Result<&Itself<S>, NtStatus> {
         match &self.0 {
             What::Thread(.., its) => Ok(its),
-            What::Event(_) | What::Timer(_) | What::Mutex(..) => {
+            What::Process(..) | What::Event(_) | What::Timer(_) | What::Mutex(..) => {
                 Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH)
             }
         }
@@ -175,7 +205,7 @@ impl<S: Sys> Waitable<S> {
     pub(crate) fn timer(&self) -> Result<&Ref<Timer<S>>, NtStatus> {
         match &self.0 {
             What::Timer(its) => Ok(its),
-            What::Thread(..) | What::Event(_) | What::Mutex(..) => {
+            What::Thread(..) | What::Process(..) | What::Event(_) | What::Mutex(..) => {
                 Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH)
             }
         }
@@ -189,6 +219,10 @@ impl<S: Sys> Waitable<S> {
     /// It has ended, and whoever waits hears that.
     pub(crate) fn has_ended<H: Level>(&self, at: &mut At<'_, H>, _: OwnsNothing) {
         self.signal().with(at, |signal, _| signal.is = Is::Set)
+    }
+    /// What a program has ended with. `None` while it runs.
+    pub(crate) fn program_code<H: Level>(&self, at: &mut At<'_, H>) -> Option<NtStatus> {
+        self.signal().with(at, |signal, _| signal.code)
     }
     pub(crate) fn code<H: Level>(&self, at: &mut At<'_, H>) -> Code {
         self.signal().with(at, |signal, _| match signal.code {

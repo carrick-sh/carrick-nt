@@ -4,6 +4,7 @@ use crate::{
     memory::{self, Touched},
     mutexes,
     nt::NtThread,
+    objects::MayEnd,
     port, reads,
     regs::{AskedRegs, Call, NtRegs},
     stops::{self, Over, Starts, Stops, Wish},
@@ -42,7 +43,7 @@ where
     let call = &cx.regs().call();
     S::is_about(Doing::Call(call.number));
     let done = match NtServiceId::from_u32(call.number) {
-        Some(NtServiceId::NtTerminateProcess) => terminate_process(cx, call),
+        Some(NtServiceId::NtTerminateProcess) => terminate_process(cx, me, call),
         Some(NtServiceId::NtWriteFile) => write_file(cx, me, call),
         Some(NtServiceId::NtReadFile) => reads::read_file(cx, me, call),
         Some(NtServiceId::TellsFile) => about::tell_file(cx, me, call),
@@ -83,6 +84,8 @@ where
         }
         Some(NtServiceId::TellsHandle) => about::tell_handle(cx, me, call),
         Some(NtServiceId::CopiesHandle) => about::copy_handle(cx, me, call),
+        Some(NtServiceId::OpensProcess) => about::open_process(cx, me, call),
+        Some(NtServiceId::TellsProcess) => about::tell_process(cx, me, call),
         Some(NtServiceId::AllocatesMemory) => memory::allocate(cx, me, call),
         Some(NtServiceId::FreesMemory) => memory::free(cx, me, call),
         Some(NtServiceId::ProtectsMemory) => memory::protect(cx, me, call),
@@ -125,11 +128,15 @@ where
 }
 
 /// `ZwTerminateProcess`: "The NTSTATUS value that the operating system uses as the final status for the process". A program knows itself
-/// as the handle -1.
-fn terminate_process<S: Sys>(cx: &mut Cx<'_, S>, call: &Call) -> Result<(), Early> {
+/// as the handle -1. Nobody has a handle of another one yet.
+fn terminate_process<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    call: &Call,
+) -> Result<(), Early> {
     let [process, status, ..] = call.first;
-    if NtHandle::from_raw(process) != NtHandle::CURRENT_PROCESS {
-        return Err(Early::Unwritten);
+    if let (_, MayEnd::No) = me.program(&mut cx.at, NtHandle::from_raw(process))? {
+        return Err(NtStatus::STATUS_ACCESS_DENIED.into());
     }
     let mut code = low_half(status);
     if wrong!(ACodeHas8Bits) {
