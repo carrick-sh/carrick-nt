@@ -158,6 +158,8 @@ pub unsafe extern "system" fn CreateProcessW(
         let mut room = [0; PATH_ROOM];
         let folder = finds_folder(folder, &mut room)?;
         let environment = Environment::of(environment, flags)?;
+        // Windows makes copies of the caller's three then. Nobody on our way asks for that.
+        let standard = standard.ok_or(Win32Error::INVALID_FUNCTION)?;
         let started = starts(
             |ours| Told {
                 path,
@@ -174,12 +176,12 @@ pub unsafe extern "system" fn CreateProcessW(
     };
     yes(its())
 }
-/// What the new program is told of its handles, and which things go along.
+/// What the new program is told of its handles, and which things go along. `None` if it should have copies of the caller's.
 unsafe fn tells_handles(
     info: *const StartupInfo,
     flags: StartFlags,
     inherits: Inherits,
-) -> Result<(Standard, GoesAlong), Win32Error> {
+) -> Result<(Option<Standard>, GoesAlong), Win32Error> {
     let mut its = StartupInfo::default();
     let len = if flags.has_attributes() {
         size_of::<StartupInfo>()

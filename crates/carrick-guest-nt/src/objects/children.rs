@@ -11,7 +11,7 @@ const IN_ONE_STRETCH: usize = 64;
 pub(crate) enum Goes<'a> {
     /// All that are marked.
     Marked,
-    /// These, and each has to be marked.
+    /// These, and each has to be marked. Null means nothing.
     These(&'a [NtHandle]),
 }
 /// Adds handles to those that a new program begins with. Meanwhile other threads can open and close some, and Windows doesn't say either which of
@@ -50,6 +50,10 @@ pub(crate) fn goes_along<S: Sys>(
         }
         Goes::These(list) => {
             for &handle in list {
+                // Windows starts the program, and nothing goes along for it (`child_lists.json`).
+                if handle.is_null() && !wrong!(NullInAListIsAHandle) {
+                    continue;
+                }
                 let (slot, object) = ours.with(&mut cx.at, |all, _| all.listed(handle))?;
                 add(cx, slot, object)?
             }

@@ -187,12 +187,15 @@ impl StartupInfo {
     /// What the new program is told. `own` are the caller's, for one that says nothing about them.
     ///
     /// If no handle goes along, the numbers mean nothing there, and it's told that it has none (`child_rules.json`: "nothing goes along").
+    ///
+    /// `None` if the caller names none and no list or mark can take its own there. On Windows the new program then has handles of its own for the same
+    /// three things, under other numbers (`child_lists.json`: "nobody names them"). No program on our way starts another one like that.
     pub fn standard(
         &self,
         flags: StartFlags,
         goes_along: Inherits,
         own: Standard,
-    ) -> Result<Standard, Win32Error> {
+    ) -> Result<Option<Standard>, Win32Error> {
         let cb = if flags.has_attributes() {
             size_of::<StartupInfo>()
         } else {
@@ -206,19 +209,21 @@ impl StartupInfo {
         if more || self.flags & !Self::USES_HANDLES != 0 {
             return Err(Win32Error::INVALID_FUNCTION);
         }
-        Ok(
-            if goes_along == Inherits::Nothing && !wrong!(ANumberIsToldForNothing) {
-                Standard::default()
-            } else if self.flags & Self::USES_HANDLES != 0 {
-                Standard {
-                    input: self.input,
-                    output: self.output,
-                    error: self.error,
-                }
-            } else {
-                own
-            },
-        )
+        let nothing = goes_along == Inherits::Nothing;
+        if self.flags & Self::USES_HANDLES == 0 {
+            let has_list = flags.has_attributes() && !self.attributes.is_null();
+            let needs_copies = nothing || has_list;
+            return Ok((!needs_copies || wrong!(NobodyMissesItsHandles)).then_some(own));
+        }
+        Ok(Some(if nothing && !wrong!(ANumberIsToldForNothing) {
+            Standard::default()
+        } else {
+            Standard {
+                input: self.input,
+                output: self.output,
+                error: self.error,
+            }
+        }))
     }
 }
 

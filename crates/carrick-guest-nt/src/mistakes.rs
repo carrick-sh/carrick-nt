@@ -298,6 +298,8 @@ carrick_wire::mistakes! {
     TheKernelsTimeIsThePrograms => ["carrick-guest-nt life::tests::a_programs_times_stay_after_its_end" says "while it runs"];
     /// A list for a new program may name a handle once, and nobody looks at that.
     AListNamesOneTwice => ["carrick-guest-nt objects::tests::a_child_gets_what_is_marked" says "a free handle had an object"];
+    /// A program puts null into its list for a new one, and that isn't started.
+    NullInAListIsAHandle => ["carrick-guest-nt objects::tests::a_child_gets_what_is_marked" says "null in a list means nothing"];
     /// A program says that the description of a new one has more bytes than any may have, and the kernel begins with it.
     ADescriptionHasNoLimit => ["carrick-nt a_new_programs_description_is_looked_at_first" says "a byte too many"];
     /// All handles of a mutex are closed, and its name still finds it.

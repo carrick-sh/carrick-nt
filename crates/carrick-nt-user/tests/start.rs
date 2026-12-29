@@ -107,11 +107,24 @@ fn a_program_is_told_three_handles() {
         output: its.output,
         error: its.error,
     };
-    assert_eq!(its.standard(flags, Inherits::Marked, own), Ok(told));
+    assert_eq!(its.standard(flags, Inherits::Marked, own), Ok(Some(told)));
     let nothing = its.standard(flags, Inherits::Nothing, own);
-    assert_eq!(nothing, Ok(Standard::default()), "nothing goes along");
+    assert_eq!(nothing, Ok(Some(Standard::default())), "nothing goes along");
     let says_nothing = StartupInfo { flags: 0, ..its };
-    assert_eq!(says_nothing.standard(flags, Inherits::Marked, own), Ok(own));
+    let has_list = StartupInfo {
+        attributes: AT,
+        ..says_nothing
+    };
+    let says = |its: StartupInfo, goes| its.standard(flags, goes, own);
+    assert_eq!(says(says_nothing, Inherits::Marked), Ok(Some(own)));
+    // On Windows it then has three handles with numbers of their own (`child_lists.json`).
+    let nobody_does = "it is told of handles that it doesn't have";
+    assert_eq!(
+        says(says_nothing, Inherits::Nothing),
+        Ok(None),
+        "{nobody_does}"
+    );
+    assert_eq!(says(has_list, Inherits::Marked), Ok(None), "{nobody_does}");
 }
 /// A program must hear that nobody has done what it asked for.
 #[test]

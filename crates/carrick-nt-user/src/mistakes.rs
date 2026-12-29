@@ -216,6 +216,8 @@ carrick_wire::mistakes! {
     AWordNeedsNoValue => ["carrick-nt-user an_environment_is_taken_as_it_is_given" says "a=1\\0b\\0\\0"];
     /// A program asks for a child that begins suspended, and it runs at once.
     AFlagIsLeftOut => ["carrick-nt-user what_nobody_has_written_is_refused" says "0x4"];
+    /// Nobody names the standard handles of a new program, no handle goes along, and it's told numbers for which it has nothing.
+    NobodyMissesItsHandles => ["carrick-nt-user a_program_is_told_three_handles" says "it is told of handles that it doesn't have"];
     /// No handle goes along, and the new program is told the numbers of its maker's.
     ANumberIsToldForNothing => ["carrick-nt-user a_program_is_told_three_handles" says "nothing goes along"];
     /// A list of attributes gets the handles twice, and only the first ones count.

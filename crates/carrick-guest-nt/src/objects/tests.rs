@@ -96,7 +96,24 @@ impl Shared for Marks {
             gives(Goes::These(&list)),
             Ok(Vec::from([handle(5), handle(10)]))
         );
+        // `child_lists.json`.
+        for (list, all) in [
+            ([NtHandle::NULL, handle(5)], Vec::from([handle(5)])),
+            ([NtHandle::NULL, NtHandle::NULL], Vec::new()),
+        ] {
+            let its = gives(Goes::These(&list));
+            assert_eq!(its, Ok(all), "null in a list means nothing");
+        }
         let refused = Err(NtStatus::STATUS_INVALID_PARAMETER);
+        // The program itself is -1, and its thread is -2.
+        for pseudo in [u64::MAX, u64::MAX - 1] {
+            let list = [handle(5), NtHandle::from_raw(pseudo)];
+            assert_eq!(
+                gives(Goes::These(&list)),
+                refused,
+                "a list with {pseudo:#x}"
+            );
+        }
         let list = [handle(5), handle(6)];
         assert_eq!(
             gives(Goes::These(&list)),

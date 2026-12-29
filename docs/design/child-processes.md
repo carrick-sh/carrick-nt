@@ -126,11 +126,12 @@ Linux could start `posix_spawn`'s child like this one day. I don't claim that it
 
 `start_rules.exe` has asked about the errors for a wrong name, folder, environment and list of attributes, about how long a command line can be, and about `GetProcessTimes` (`start_rules.json`). `start_files.exe` has asked about files that are no programs: Windows starts nothing and sets no error, and ours says 193 (`docs/windows.md`).
 
+`child_lists.exe` has asked about odd lists of handles, and which standard handles a new program finds (`child_lists.json`). A list that names a handle twice is refused with error 87, and so is one with a closed handle, with the program itself or with its thread. Null in a list means nothing. Ours says the same.
+
 Nobody has asked these yet:
 
 1. A name with a space and without quotes in the command line, which Windows tries in several ways. Nobody on our way leaves the name out.
 2. What becomes of the others when the first program of a container ends.
-3. A list of handles that names one twice. Ours refuses it with error 87.
 
 ## Tests when it's built
 
