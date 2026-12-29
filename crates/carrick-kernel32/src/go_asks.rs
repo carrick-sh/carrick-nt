@@ -2,7 +2,7 @@
 //! thread's priority, a timer with a short name, and an end that nobody can stop.
 use crate::{
     carrick_allocate, carrick_fail_fast, carrick_free, carrick_tell_handle, carrick_tell_thread,
-    environment, gives, says, text, CreateWaitableTimerExW, SetLastError,
+    environment::reads, gives, says, CreateWaitableTimerExW, SetLastError,
 };
 use carrick_nt_abi::{
     exception::ExceptionRecord, GuestVa, NtHandle, NtStatus, PageKind, Protection, Win32Error,
@@ -24,24 +24,19 @@ const READ_WRITE: Protection = Protection::of(PageKind::Write);
 /// It touches nothing of the program's.
 #[no_mangle]
 pub unsafe extern "system" fn GetEnvironmentStringsW() -> *mut u16 {
-    let all = environment();
-    let mut len = 0;
-    while *all.add(len) != 0 {
-        len += text(all.add(len)).len() + 1
-    }
-    // One more zero is behind the last one, and an empty environment has two.
-    len += if len == 0 { 2 } else { 1 };
-    let mut to = GuestVa::NULL;
-    let bytes = 2 * len as u64;
-    let status = carrick_allocate(GuestVa::NULL, bytes, NEW, READ_WRITE.as_u32(), &mut to);
-    if says(status) == 0 {
-        return core::ptr::null_mut();
-    }
-    let to = to.as_u64() as *mut u16;
-    for nth in 0..len {
-        gives(to.add(nth), *all.add(nth))
-    }
-    to
+    reads(|all| {
+        let bytes = 2 * all.units().count() as u64;
+        let mut to = GuestVa::NULL;
+        let status = carrick_allocate(GuestVa::NULL, bytes, NEW, READ_WRITE.as_u32(), &mut to);
+        if says(status) == 0 {
+            return core::ptr::null_mut();
+        }
+        let to = to.as_u64() as *mut u16;
+        for (nth, unit) in all.units().enumerate() {
+            gives(to.add(nth), unit)
+        }
+        to
+    })
 }
 /// Citations:
 /// - Microsoft Learn: FreeEnvironmentStringsW function

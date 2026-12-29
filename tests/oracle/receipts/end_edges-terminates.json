@@ -1,0 +1,50 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "end_edges",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "5b16f273a063ecadd022b70d4db8a7c0fe4111c8b33f07e1c81dcc3e3c162788",
+    "binary_hash_sha256": "b9d7a80c9c99676efbd8b893d5f10d7c82a2c6df6b3d31300aa199e36ae8b8d6",
+    "captured_at_utc": "2026-12-28T21:38:51Z",
+    "runs": 20,
+    "took_ms": [
+      3234,
+      3877,
+      3340,
+      3325,
+      3097,
+      3978,
+      4048,
+      2842,
+      2866,
+      2873,
+      2928,
+      2950,
+      3301,
+      3405,
+      3645,
+      4945,
+      4565,
+      4574,
+      4239,
+      5012
+    ]
+  },
+  "execution": {
+    "command": [
+      "end_edges.exe",
+      "terminates"
+    ],
+    "exit_code": 9,
+    "stdout_raw": "the program ends with 5\r\nit calls TerminateProcess with 9\r\n",
+    "stdout_base64": "dGhlIHByb2dyYW0gZW5kcyB3aXRoIDUNCml0IGNhbGxzIFRlcm1pbmF0ZVByb2Nlc3Mgd2l0aCA5DQo=",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

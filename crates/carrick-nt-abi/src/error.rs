@@ -38,6 +38,8 @@ impl Win32Error {
     pub const BAD_NETPATH: Self = Self(53);
     /// ERROR_FILE_EXISTS (80).
     pub const FILE_EXISTS: Self = Self(80);
+    /// ERROR_ENVVAR_NOT_FOUND (203).
+    pub const ENVVAR_NOT_FOUND: Self = Self(203);
     /// ERROR_INVALID_PARAMETER (87).
     pub const INVALID_PARAMETER: Self = Self(87);
     /// ERROR_BROKEN_PIPE (109): nobody writes into the pipe any more, and all of it has been read.

@@ -1,0 +1,49 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "pipe_edges",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "244c8d1417f766029037fee64468df56a0a3a2958d18fbec95deaeaf184bb7ac",
+    "binary_hash_sha256": "d0ec18a492fef6676cb4e6592c945c2bf79f28033113f8fa6ba2750dcab4dc08",
+    "captured_at_utc": "2026-12-28T23:51:54Z",
+    "runs": 20,
+    "took_ms": [
+      11046,
+      13487,
+      12466,
+      13095,
+      12911,
+      12252,
+      13350,
+      11188,
+      11950,
+      9773,
+      10530,
+      10660,
+      10557,
+      10365,
+      10014,
+      10608,
+      11428,
+      11011,
+      12069,
+      11154
+    ]
+  },
+  "execution": {
+    "command": [
+      "pipe_edges.exe"
+    ],
+    "exit_code": -1073741819,
+    "stdout_raw": "a write of 1,000 bytes, and room for 100: it still waits\r\n  so many can be read: 1000\r\n  its bytes change: 1000 old ones come, and 0 new ones\r\n  the write: 1 error 777 count 1000\r\na write of 100,000 bytes, and room for 100: it still waits\r\n  so many can be read: 100000\r\n  its bytes change: 100000 old ones come, and 0 new ones\r\n  the write: 1 error 777 count 100000\r\na write of 4 MiB, and room for 100: it still waits\r\n  so many can be read: 4194304\r\n  its bytes change: 4194304 old ones come, and 0 new ones\r\n  the write: 1 error 777 count 4194304\r\n1000 bytes, and the writer is suspended: 1000 come\r\n  it goes on: 1 error 777 count 1000\r\n  and 0 more come\r\n1000000 bytes, and the writer is suspended: 1000000 come\r\n  it goes on: 1 error 777 count 1000000\r\n  and 0 more come\r\n4194304 bytes, and the writer is suspended: 4194304 come\r\n  it goes on: 1 error 777 count 4194304\r\n  and 0 more come\r\na size of 0x100000: 1 error 777\r\n  a write of 4 MiB: it still waits\r\na size of 0x1000000: 1 error 777\r\n  a write of 4 MiB: 1 error 777 count 4194304\r\na size of 0x40000000: 1 error 777\r\n  a write of 4 MiB: 1 error 777 count 4194304\r\na size of 0x7fffffff: 1 error 777\r\n  a write of 4 MiB: 1 error 777 count 4194304\r\na size of 0xffffffff: 1 error 777\r\n  a write of 4 MiB: 1 error 777 count 4194304\r\n",
+    "stdout_base64": "YSB3cml0ZSBvZiAxLDAwMCBieXRlcywgYW5kIHJvb20gZm9yIDEwMDogaXQgc3RpbGwgd2FpdHMNCiAgc28gbWFueSBjYW4gYmUgcmVhZDogMTAwMA0KICBpdHMgYnl0ZXMgY2hhbmdlOiAxMDAwIG9sZCBvbmVzIGNvbWUsIGFuZCAwIG5ldyBvbmVzDQogIHRoZSB3cml0ZTogMSBlcnJvciA3NzcgY291bnQgMTAwMA0KYSB3cml0ZSBvZiAxMDAsMDAwIGJ5dGVzLCBhbmQgcm9vbSBmb3IgMTAwOiBpdCBzdGlsbCB3YWl0cw0KICBzbyBtYW55IGNhbiBiZSByZWFkOiAxMDAwMDANCiAgaXRzIGJ5dGVzIGNoYW5nZTogMTAwMDAwIG9sZCBvbmVzIGNvbWUsIGFuZCAwIG5ldyBvbmVzDQogIHRoZSB3cml0ZTogMSBlcnJvciA3NzcgY291bnQgMTAwMDAwDQphIHdyaXRlIG9mIDQgTWlCLCBhbmQgcm9vbSBmb3IgMTAwOiBpdCBzdGlsbCB3YWl0cw0KICBzbyBtYW55IGNhbiBiZSByZWFkOiA0MTk0MzA0DQogIGl0cyBieXRlcyBjaGFuZ2U6IDQxOTQzMDQgb2xkIG9uZXMgY29tZSwgYW5kIDAgbmV3IG9uZXMNCiAgdGhlIHdyaXRlOiAxIGVycm9yIDc3NyBjb3VudCA0MTk0MzA0DQoxMDAwIGJ5dGVzLCBhbmQgdGhlIHdyaXRlciBpcyBzdXNwZW5kZWQ6IDEwMDAgY29tZQ0KICBpdCBnb2VzIG9uOiAxIGVycm9yIDc3NyBjb3VudCAxMDAwDQogIGFuZCAwIG1vcmUgY29tZQ0KMTAwMDAwMCBieXRlcywgYW5kIHRoZSB3cml0ZXIgaXMgc3VzcGVuZGVkOiAxMDAwMDAwIGNvbWUNCiAgaXQgZ29lcyBvbjogMSBlcnJvciA3NzcgY291bnQgMTAwMDAwMA0KICBhbmQgMCBtb3JlIGNvbWUNCjQxOTQzMDQgYnl0ZXMsIGFuZCB0aGUgd3JpdGVyIGlzIHN1c3BlbmRlZDogNDE5NDMwNCBjb21lDQogIGl0IGdvZXMgb246IDEgZXJyb3IgNzc3IGNvdW50IDQxOTQzMDQNCiAgYW5kIDAgbW9yZSBjb21lDQphIHNpemUgb2YgMHgxMDAwMDA6IDEgZXJyb3IgNzc3DQogIGEgd3JpdGUgb2YgNCBNaUI6IGl0IHN0aWxsIHdhaXRzDQphIHNpemUgb2YgMHgxMDAwMDAwOiAxIGVycm9yIDc3Nw0KICBhIHdyaXRlIG9mIDQgTWlCOiAxIGVycm9yIDc3NyBjb3VudCA0MTk0MzA0DQphIHNpemUgb2YgMHg0MDAwMDAwMDogMSBlcnJvciA3NzcNCiAgYSB3cml0ZSBvZiA0IE1pQjogMSBlcnJvciA3NzcgY291bnQgNDE5NDMwNA0KYSBzaXplIG9mIDB4N2ZmZmZmZmY6IDEgZXJyb3IgNzc3DQogIGEgd3JpdGUgb2YgNCBNaUI6IDEgZXJyb3IgNzc3IGNvdW50IDQxOTQzMDQNCmEgc2l6ZSBvZiAweGZmZmZmZmZmOiAxIGVycm9yIDc3Nw0KICBhIHdyaXRlIG9mIDQgTWlCOiAxIGVycm9yIDc3NyBjb3VudCA0MTk0MzA0DQo=",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

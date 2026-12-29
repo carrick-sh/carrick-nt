@@ -8,6 +8,7 @@
 
 mod address;
 mod dispatch;
+mod environment;
 mod exact;
 mod heap;
 mod land;
@@ -34,6 +35,7 @@ pub use dispatch::{
     Another, Asked, Came, Exception, Lost, Program, Rest, Says, StackRange, Steps, Verdict,
     WHOLE_STACK, ask_the_list, dispatch,
 };
+pub use environment::{Changed, Lists, Newest, Then, Which, Words};
 pub use exact::be_exact;
 pub use heap::{
     Blocks, Broken, Head, Lies, Moves, Place, REGION, Region, STEP, Shared64, Short, Word,

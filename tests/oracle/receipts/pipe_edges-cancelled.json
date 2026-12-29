@@ -1,0 +1,50 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "pipe_edges",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "244c8d1417f766029037fee64468df56a0a3a2958d18fbec95deaeaf184bb7ac",
+    "binary_hash_sha256": "d0ec18a492fef6676cb4e6592c945c2bf79f28033113f8fa6ba2750dcab4dc08",
+    "captured_at_utc": "2026-12-28T23:46:41Z",
+    "runs": 20,
+    "took_ms": [
+      9146,
+      8485,
+      8404,
+      10361,
+      10578,
+      9377,
+      9382,
+      8140,
+      7463,
+      9366,
+      8418,
+      8021,
+      8760,
+      8524,
+      7585,
+      8949,
+      7493,
+      7299,
+      6883,
+      7716
+    ]
+  },
+  "execution": {
+    "command": [
+      "pipe_edges.exe",
+      "cancelled"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "two read by one handle, and the second is cancelled: 0 error 1168\r\n  the first: it still waits\r\n  the second: it still waits\r\n  and the first: 1 error 777\r\n  the first: 0 error 995 count 0\r\n  the second: it still waits\r\n  1 byte comes\r\n  the first: 0 error 995 count 0\r\n  the second: 1 error 777 count 1\r\n  and 0 more can be read\r\na thread that has ended: 0 error 1168\r\na write of 1,000 bytes, with room for 100: 1 error 777\r\n  0 of them have been read before\r\n  the write: 0 error 995 count 0\r\n  then 0 more come\r\na write of 1,000 bytes, with room for 100: 1 error 777\r\n  500 of them have been read before\r\n  the write: 0 error 995 count 0\r\n  then 0 more come\r\na write of 1,000 bytes, with room for 100: 0 error 1168\r\n  950 of them have been read before\r\n  the write: 1 error 777 count 1000\r\n  then 50 more come\r\n",
+    "stdout_base64": "dHdvIHJlYWQgYnkgb25lIGhhbmRsZSwgYW5kIHRoZSBzZWNvbmQgaXMgY2FuY2VsbGVkOiAwIGVycm9yIDExNjgNCiAgdGhlIGZpcnN0OiBpdCBzdGlsbCB3YWl0cw0KICB0aGUgc2Vjb25kOiBpdCBzdGlsbCB3YWl0cw0KICBhbmQgdGhlIGZpcnN0OiAxIGVycm9yIDc3Nw0KICB0aGUgZmlyc3Q6IDAgZXJyb3IgOTk1IGNvdW50IDANCiAgdGhlIHNlY29uZDogaXQgc3RpbGwgd2FpdHMNCiAgMSBieXRlIGNvbWVzDQogIHRoZSBmaXJzdDogMCBlcnJvciA5OTUgY291bnQgMA0KICB0aGUgc2Vjb25kOiAxIGVycm9yIDc3NyBjb3VudCAxDQogIGFuZCAwIG1vcmUgY2FuIGJlIHJlYWQNCmEgdGhyZWFkIHRoYXQgaGFzIGVuZGVkOiAwIGVycm9yIDExNjgNCmEgd3JpdGUgb2YgMSwwMDAgYnl0ZXMsIHdpdGggcm9vbSBmb3IgMTAwOiAxIGVycm9yIDc3Nw0KICAwIG9mIHRoZW0gaGF2ZSBiZWVuIHJlYWQgYmVmb3JlDQogIHRoZSB3cml0ZTogMCBlcnJvciA5OTUgY291bnQgMA0KICB0aGVuIDAgbW9yZSBjb21lDQphIHdyaXRlIG9mIDEsMDAwIGJ5dGVzLCB3aXRoIHJvb20gZm9yIDEwMDogMSBlcnJvciA3NzcNCiAgNTAwIG9mIHRoZW0gaGF2ZSBiZWVuIHJlYWQgYmVmb3JlDQogIHRoZSB3cml0ZTogMCBlcnJvciA5OTUgY291bnQgMA0KICB0aGVuIDAgbW9yZSBjb21lDQphIHdyaXRlIG9mIDEsMDAwIGJ5dGVzLCB3aXRoIHJvb20gZm9yIDEwMDogMCBlcnJvciAxMTY4DQogIDk1MCBvZiB0aGVtIGhhdmUgYmVlbiByZWFkIGJlZm9yZQ0KICB0aGUgd3JpdGU6IDEgZXJyb3IgNzc3IGNvdW50IDEwMDANCiAgdGhlbiA1MCBtb3JlIGNvbWUNCg==",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

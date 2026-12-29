@@ -39,6 +39,7 @@ fn words(of: Win32Error) -> Option<&'static str> {
         Win32Error::MORE_DATA => "There is more than there is room for.",
         Win32Error::FILE_CORRUPT => "What is stored there makes no sense.",
         Win32Error::WAIT_TIMEOUT => "The time for the wait is over.",
+        Win32Error::ENVVAR_NOT_FOUND => "There is no word of this name in the environment.",
         Win32Error::MR_MID_NOT_FOUND => "There are no words for this error.",
         Win32Error::INVALID_ADDRESS => "The program has no such memory.",
         Win32Error::ABANDONED_WAIT_0 => "What the program waited for has been closed.",

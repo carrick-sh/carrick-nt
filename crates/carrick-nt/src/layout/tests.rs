@@ -216,6 +216,21 @@ fn what_cant_be_said_is_refused() {
     }
     assert!(matches!(laid_out(b"MZ"), Err(BadProgram::File(_))));
 }
+/// Whoever starts a program says its words in any order. Windows' page about them: "All strings in the environment block must be sorted
+/// alphabetically by name. The sort is case-insensitive, Unicode order, without regard to locale" (Changing Environment Variables).
+#[test]
+fn an_environment_is_in_the_order_of_windows() {
+    let words = ["b", "Path", "A", "ä", "P"];
+    let told = Parameters {
+        environment: words.map(|name| (name.into(), "1".into())).into(),
+        ..Parameters::default()
+    };
+    let launch = first(&hello(), &told).expect("it can start");
+    let wants = "A=1\0b=1\0P=1\0Path=1\0ä=1\0\0".encode_utf16();
+    let wants: Vec<u8> = wants.flat_map(|unit| bytes_of(&unit).to_vec()).collect();
+    let is_there = launch.windows(wants.len()).any(|its| its == wants);
+    assert!(is_there, "its first list isn't in the order of Windows");
+}
 /// Whoever makes a launch hears that it can't be, before there is a machine. One zero less, and it fits.
 #[test]
 fn a_long_launch_is_refused() {

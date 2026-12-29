@@ -273,10 +273,22 @@ pub const ADDRESS_WAITS: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/address_waits",
     kind: Kind::Program,
 };
+/// The same with the lengths that locks use, while a thread is suspended, and where nothing is.
+pub const ADDRESS_RULES: Kept = Kept {
+    file: "address_rules.exe",
+    package: "crates/carrick-conformance-nt/fixtures/address_rules",
+    kind: Kind::Program,
+};
 /// What else a program with Rust's standard library asks.
 pub const RUST_ASKS: Kept = Kept {
     file: "rust_asks.exe",
     package: "crates/carrick-conformance-nt/fixtures/rust_asks",
+    kind: Kind::Program,
+};
+/// Damaged texts in UTF-8 that don't fit, and places that aren't there.
+pub const TEXT_RULES: Kept = Kept {
+    file: "text_rules.exe",
+    package: "crates/carrick-conformance-nt/fixtures/text_rules",
     kind: Kind::Program,
 };
 /// How a program ends when nobody takes its exception.
@@ -319,6 +331,66 @@ pub const LAST_THREAD: Kept = Kept {
 pub const LAST_WORDS: Kept = Kept {
     file: "last_words.exe",
     package: "crates/carrick-conformance-nt/fixtures/last_words",
+    kind: Kind::Program,
+};
+/// Whose bytes a write has that waits at a pipe, which sizes a pipe can have, and who inherits its handles.
+pub const PIPE_EDGES: Kept = Kept {
+    file: "pipe_edges.exe",
+    package: "crates/carrick-conformance-nt/fixtures/pipe_edges",
+    kind: Kind::Program,
+};
+/// Who inherits a pipe's handles, and what one handle does for two readers.
+pub const PIPE_HANDLES: Kept = Kept {
+    file: "pipe_handles.exe",
+    package: "crates/carrick-conformance-nt/fixtures/pipe_handles",
+    kind: Kind::Program,
+};
+/// What becomes of a write that waits when its program ends.
+pub const PIPE_AND_END: Kept = Kept {
+    file: "pipe_and_end.exe",
+    package: "crates/carrick-conformance-nt/fixtures/pipe_and_end",
+    kind: Kind::Program,
+};
+/// What other threads can still hear of a program's end, and what happens if that function fails.
+pub const END_EDGES: Kept = Kept {
+    file: "end_edges.exe",
+    package: "crates/carrick-conformance-nt/fixtures/end_edges",
+    kind: Kind::Program,
+};
+/// Which names an environment can have, how a program sets them, and what it hears of one that isn't there.
+pub const ENVIRONMENT_RULES: Kept = Kept {
+    file: "environment_rules.exe",
+    package: "crates/carrick-conformance-nt/fixtures/environment_rules",
+    kind: Kind::Program,
+};
+/// A word of the environment is set in the middle of another call that reads it.
+pub const WORDS_MEET: Kept = Kept {
+    file: "words_meet.exe",
+    package: "crates/carrick-conformance-nt/fixtures/words_meet",
+    kind: Kind::Program,
+};
+/// What a machine says of its time zone, its names, its processes and a program's libraries.
+pub const MACHINE_SAYS: Kept = Kept {
+    file: "machine_says.exe",
+    package: "crates/carrick-conformance-nt/fixtures/machine_says",
+    kind: Kind::Program,
+};
+/// What a frame's handler sees of what the first handlers changed, and where each of them begins on the stack.
+pub const HANDLER_LOOKS: Kept = Kept {
+    file: "handler_looks.exe",
+    package: "crates/carrick-conformance-nt/fixtures/handler_looks",
+    kind: Kind::Program,
+};
+/// The names of a mutex, one that its owner left behind, and who gets it when several wait.
+pub const MUTEX_EDGES: Kept = Kept {
+    file: "mutex_edges.exe",
+    package: "crates/carrick-conformance-nt/fixtures/mutex_edges",
+    kind: Kind::Program,
+};
+/// With which code a program ends if its threads return, one after the other.
+pub const LAST_ONE: Kept = Kept {
+    file: "last_one.exe",
+    package: "crates/carrick-conformance-nt/fixtures/last_one",
     kind: Kind::Program,
 };
 /// What the heap says of a block that it doesn't have.
@@ -388,7 +460,7 @@ pub const WS2_32: Kept = Kept {
     package: "crates/carrick-ws2-32",
     kind: Kind::Library,
 };
-pub const ALL: [Kept; 50] = [
+pub const ALL: [Kept; 62] = [
     HELLO_CONSOLE,
     ECHO_CMDLINE_ENV,
     START_STATE,
@@ -419,7 +491,9 @@ pub const ALL: [Kept; 50] = [
     TLS_RULES,
     HEAP_RULES,
     ADDRESS_WAITS,
+    ADDRESS_RULES,
     RUST_ASKS,
+    TEXT_RULES,
     HANDLER_ENDS,
     FILE_OPENS,
     WINSOCK_START,
@@ -427,6 +501,16 @@ pub const ALL: [Kept; 50] = [
     FOLDER_LISTS,
     LAST_THREAD,
     LAST_WORDS,
+    END_EDGES,
+    PIPE_EDGES,
+    PIPE_HANDLES,
+    PIPE_AND_END,
+    ENVIRONMENT_RULES,
+    WORDS_MEET,
+    MACHINE_SAYS,
+    HANDLER_LOOKS,
+    MUTEX_EDGES,
+    LAST_ONE,
     HEAP_WRONG,
     RUST_NAMES,
     THREAD_STOPS,
@@ -461,7 +545,7 @@ const fn ends(name: &'static str, kept: Kept, words: &'static [&'static str]) ->
     Recording { name, kept, words }
 }
 /// Every recording that there must be.
-pub const RECORDINGS: [Recording; 101] = [
+pub const RECORDINGS: [Recording; 124] = [
     plain("hello_console", HELLO_CONSOLE),
     Recording {
         name: "echo_cmdline_env",
@@ -556,7 +640,19 @@ pub const RECORDINGS: [Recording; 101] = [
     plain("tls_rules", TLS_RULES),
     plain("heap_rules", HEAP_RULES),
     plain("address_waits", ADDRESS_WAITS),
+    plain("address_rules", ADDRESS_RULES),
+    ends(
+        "address_rules-value-nowhere",
+        ADDRESS_RULES,
+        &["value-nowhere"],
+    ),
+    ends(
+        "address_rules-other-nowhere",
+        ADDRESS_RULES,
+        &["other-nowhere"],
+    ),
     plain("rust_asks", RUST_ASKS),
+    plain("text_rules", TEXT_RULES),
     plain("file_opens", FILE_OPENS),
     plain("winsock_start", WINSOCK_START),
     plain("what_follows", WHAT_FOLLOWS),
@@ -568,6 +664,25 @@ pub const RECORDINGS: [Recording; 101] = [
     plain("last_words", LAST_WORDS),
     ends("last_words-makes", LAST_WORDS, &["makes"]),
     ends("last_words-twice", LAST_WORDS, &["twice"]),
+    plain("end_edges", END_EDGES),
+    ends("end_edges-makes", END_EDGES, &["makes"]),
+    ends("end_edges-crashes", END_EDGES, &["crashes"]),
+    ends("end_edges-terminates", END_EDGES, &["terminates"]),
+    plain("pipe_edges", PIPE_EDGES),
+    ends("pipe_edges-freed", PIPE_EDGES, &["freed"]),
+    ends("pipe_edges-cancelled", PIPE_EDGES, &["cancelled"]),
+    ends("pipe_edges-terminated", PIPE_EDGES, &["terminated"]),
+    ends("pipe_edges-readers", PIPE_EDGES, &["readers"]),
+    ends("pipe_edges-writers", PIPE_EDGES, &["writers"]),
+    plain("pipe_handles", PIPE_HANDLES),
+    plain("pipe_and_end", PIPE_AND_END),
+    plain("environment_rules", ENVIRONMENT_RULES),
+    plain("machine_says", MACHINE_SAYS),
+    plain("handler_looks", HANDLER_LOOKS),
+    plain("mutex_edges", MUTEX_EDGES),
+    plain("last_one", LAST_ONE),
+    ends("last_one-another", LAST_ONE, &["another"]),
+    ends("last_one-before", LAST_ONE, &["before"]),
     ends("heap_wrong-size-null", HEAP_WRONG, &["size-null"]),
     ends("heap_wrong-size-middle", HEAP_WRONG, &["size-middle"]),
     ends("heap_wrong-again-freed", HEAP_WRONG, &["again-freed"]),
@@ -633,12 +748,16 @@ pub const RECORDINGS: [Recording; 101] = [
     plain("completion_port_threads", COMPLETION_PORT_THREADS),
 ];
 /// Programs that a person runs and reads, and why no recording of them can be the same twice.
-pub const NEVER_RECORDED: [(Kept, &str); 3] = [
+pub const NEVER_RECORDED: [(Kept, &str); 4] = [
     (
         IMAGE_ENDS,
         "it counts how a race in Windows' own loader ends, and says how long that took",
     ),
     (CLOCK_STEPS, "it measures times"),
+    (
+        WORDS_MEET,
+        "it asks what our own library does with its memory",
+    ),
     (LAST_THREAD, "Windows says 0 in most runs, and 5 in some"),
 ];
 impl Recording {
