@@ -3,7 +3,7 @@
 //! The kernel makes a thread's memory and tells it all in registers. Here the thread fills its own block, before anything of the program's runs.
 use crate::{asks, own_data};
 use carrick_nt_abi::{
-    GuestVa, NtHandle, NtServiceId, NtStatus, OurParameters, OverlappedEntry, Peb,
+    GuestVa, LoadedImage, NtHandle, NtServiceId, NtStatus, OurParameters, OverlappedEntry, Peb,
     RtlUserProcessParameters, Teb, ThreadData, VersionInformation, Win32Error,
 };
 use carrick_nt_user::Reason;
@@ -29,6 +29,17 @@ pub(crate) fn our_parameters() -> *const OurParameters {
         let process = (*block()).process_environment_block.as_u64() as *const Peb;
         let parameters = (*process).process_parameters.as_u64() as *const RtlUserProcessParameters;
         &raw const (*parameters).ours
+    }
+}
+/// The program, and behind it each library.
+pub(crate) fn images(ours: &'static OurParameters) -> &'static [LoadedImage] {
+    // SAFETY: our loader has written this list where nobody can change it, and it stays.
+    #[expect(clippy::disallowed_methods, reason = "it is an address and a count")]
+    unsafe {
+        core::slice::from_raw_parts(
+            ours.images.as_u64() as *const LoadedImage,
+            ours.images_count as usize,
+        )
     }
 }
 /// Where the block of the process is, for threads that come later. The first one writes it before there is another.

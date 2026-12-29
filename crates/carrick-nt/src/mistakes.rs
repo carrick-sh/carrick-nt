@@ -8,8 +8,6 @@ carrick_wire::mistakes! {
     DataMayRun => ["carrick-nt layout::tests::only_code_may_run" says "may run, and has no code"];
     /// Nobody hears that a library doesn't have what the program wants.
     AMissingImportPasses => ["carrick-nt layout::tests::a_missing_import_is_named" says "it has been laid out"];
-    /// A program asks for `accept` by the number that it has on Windows, and gets `WSAStartup`.
-    OurNumbersAreWindows => ["carrick-nt layout::tests::a_function_of_ours_has_no_number" says "it has been laid out"];
     /// A file says that its threads' data begins somewhere where it has nothing.
     ItsDataMayLieAnywhere => ["carrick-nt layout::tests::thread_data_has_to_be_in_the_file" says "its data is somewhere else"];
     /// A thread's data begins between two parts of the file, where nobody can read. The program starts, and ends at once.
@@ -40,6 +38,22 @@ carrick_wire::mistakes! {
     TheEnvironmentHasNoOrder => ["carrick-nt layout::tests::an_environment_is_in_the_order_of_windows" says "its first list"];
     /// What stands in a program's environment is in the file with its bytes too.
     TheEnvironmentLiesInTheFile => ["carrick-nt a_program_with_two_environments" says "the file has more than the program"];
+    /// A library in Windows' folder counts more than the one that the program has brought along.
+    TheSystemComesFirst => ["carrick-nt libraries::tests::a_library_is_looked_for_in_this_order" says "the program's own comes first"];
+    /// A program brings a `kernel32.dll` along, and gets that instead of ours.
+    AFileTakesThePlaceOfOurs => ["carrick-nt libraries::tests::no_file_takes_the_place_of_ours" says "a file is taken for our kernel32.dll"];
+    /// Two libraries name each other, and each is laid out again and again.
+    ACircleHasNoEnd => ["carrick-nt libraries::tests::a_circle_has_an_end" says "each is there once"];
+    /// Each file is within the limits, and nobody adds them up.
+    EachFileHasItsOwnLimit => ["carrick-nt libraries::tests::all_files_have_one_limit" says "one library too many"];
+    /// A library has an entry point, and nobody says that it isn't called.
+    NobodyMissesAnEntryPoint => ["carrick-nt libraries::tests::nothing_is_left_out_without_a_word" says "nobody calls its entry point"];
+    /// A library says that it can only lie in one place, and lies in another one.
+    EveryLibraryCanMove => ["carrick-nt libraries::tests::nothing_is_left_out_without_a_word" says "it can't lie elsewhere"];
+    /// A part of a library should be the same for all processes, and each has one of its own.
+    ASharedPartIsAnyPart => ["carrick-nt libraries::tests::nothing_is_left_out_without_a_word" says "everybody has its own"];
+    /// A program is told another path than the one where its file is, and looks there for what lies beside it.
+    ItLiesAnywhere => ["carrick-nt libraries::tests::a_program_lies_among_its_files" says "it's told another path"];
     /// A program asks for a library by the name of a set of functions, and nobody knows which one that is.
     NobodyKnowsTheSets => ["carrick-nt layout::tests::a_set_is_a_library" says "a program of Rust's kind doesn't start"];
 }

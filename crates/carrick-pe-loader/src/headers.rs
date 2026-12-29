@@ -317,10 +317,33 @@ pub struct PeHeaders {
     pub sections: Vec<SectionHeader>,
 }
 
+/// What somebody wants a file for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Wanted {
+    /// It has to be one for a console.
+    Program,
+    /// It has to say that it's a library. Whether it's for a console only matters in a program ("Windows Subsystem").
+    Library,
+}
 impl PeHeaders {
     /// Parses PE headers from raw file bytes and validates all constraints.
     pub fn parse(bytes: &[u8]) -> Result<Self, PeError> {
+        Self::parse_as(bytes, Wanted::Program)
+    }
+    /// The same rules for a program and for a library, but for what [`Wanted`] says.
+    pub fn parse_as(bytes: &[u8], wanted: Wanted) -> Result<Self, PeError> {
         let headers = Self::parse_raw(bytes)?;
+        let subsystem = headers.optional.subsystem;
+        let kind = headers.coff.characteristics;
+        match wanted {
+            Wanted::Program if subsystem != IMAGE_SUBSYSTEM_WINDOWS_CUI => {
+                return Err(PeError::UnsupportedSubsystem(subsystem))
+            }
+            Wanted::Library if kind & IMAGE_FILE_DLL == 0 && !wrong!(AnyFileIsALibrary) => {
+                return Err(PeError::NotALibrary(kind))
+            }
+            Wanted::Program | Wanted::Library => {}
+        }
         headers.validate(bytes.len())?;
         Ok(headers)
     }
@@ -489,11 +512,6 @@ impl PeHeaders {
     /// Performs validation of alignments, bounds, and overlaps.
     pub fn validate(&self, file_len: usize) -> Result<(), PeError> {
         let opt = &self.optional;
-
-        // Subsystem: M1 milestone target is console CUI
-        if opt.subsystem != IMAGE_SUBSYSTEM_WINDOWS_CUI {
-            return Err(PeError::UnsupportedSubsystem(opt.subsystem));
-        }
 
         // Section alignment must be >= 4096 (standard x86_64 page size)
         if opt.section_alignment < 4096 || !opt.section_alignment.is_power_of_two() {

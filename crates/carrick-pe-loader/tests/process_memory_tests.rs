@@ -1,7 +1,7 @@
 //! The three blocks of a process, and the texts in them. The offsets of what a page of Microsoft's has are checked in
 //! `carrick_nt_abi::wire`, as it is compiled.
 
-use carrick_nt_abi::{GuestVa, LoadedImage, NtHandle, OurParameters, Rva, ThreadData};
+use carrick_nt_abi::{GuestVa, NtHandle, OurParameters, ThreadData};
 use carrick_pe_loader::plan::VirtualAddress;
 use carrick_pe_loader::process_memory::{ProcessMemoryConfig, ProcessMemoryImage};
 
@@ -11,15 +11,6 @@ fn test_process_memory_layout_conformance() {
     let peb_va = VirtualAddress::new(0x0000_7FFE_2000_0000);
     let params_va = VirtualAddress::new(0x0000_7FFE_3000_0000);
     let handles = [20, 24, 28].map(NtHandle::from_raw);
-    let loaded = LoadedImage {
-        base: GuestVa::new(0x1_4000_0000),
-        len: 0x3000,
-        functions: Rva(0x2000),
-        functions_len: 24,
-        exports: Rva(0x3000),
-        exports_len: 0x40,
-        _gap: 0,
-    };
     let its_data = ThreadData {
         first: GuestVa::new(0x1_4000_1000),
         copied: 8,
@@ -37,7 +28,8 @@ fn test_process_memory_layout_conformance() {
         standard_input: handles[0],
         standard_output: handles[1],
         standard_error: handles[2],
-        images: [loaded; OurParameters::IMAGES],
+        images: GuestVa::new(0x7100_0000),
+        images_count: 3,
         stack: (VirtualAddress::new(0x1000), VirtualAddress::new(0x9000)),
         thread_data: its_data,
         heap: VirtualAddress::new(0x7000_0000),
@@ -56,11 +48,12 @@ fn test_process_memory_layout_conformance() {
         standard_error,
         environment,
         images,
+        images_count,
         stack_len,
         thread_data,
         heap,
     } = params.ours;
-    assert_eq!(images, [loaded; OurParameters::IMAGES]);
+    assert_eq!((images.as_u64(), images_count), (0x7100_0000, 3));
     assert_eq!(stack_len, 0x8000);
     assert_eq!(thread_data, its_data);
     assert_eq!(heap.as_u64(), 0x7000_0000);

@@ -28,6 +28,9 @@ pub enum PeError {
     /// File is not marked as an executable image.
     /// PE Specification Section 3.3.2: Characteristics (IMAGE_FILE_EXECUTABLE_IMAGE = 0x0002).
     NotAnExecutableImage(u16),
+    /// A library was wanted, and the file isn't marked as one.
+    /// PE Specification Section 3.3.2: Characteristics (IMAGE_FILE_DLL = 0x2000).
+    NotALibrary(u16),
     /// Optional header magic mismatch (expected PE32+ 0x020B).
     /// PE Specification Section 3.4.1: Optional Header Standard Fields.
     UnsupportedOptionalHeaderMagic(u16),
@@ -80,6 +83,9 @@ pub enum PeError {
     /// Import directory or thunk resolution error.
     /// PE Specification Section 6.4: The .idata Section.
     Import(ImportError),
+    /// The list of what a library offers is damaged.
+    /// PE Specification Section 6.3: The .edata Section.
+    Export(ExportError),
     /// Thread Local Storage directory error.
     /// PE Specification Section 6.7: The .tls Section.
     Tls(TlsError),
@@ -215,6 +221,12 @@ impl From<ImportError> for PeError {
     }
 }
 
+impl From<ExportError> for PeError {
+    fn from(e: ExportError) -> Self {
+        PeError::Export(e)
+    }
+}
+
 impl From<TlsError> for PeError {
     fn from(e: TlsError) -> Self {
         PeError::Tls(e)
@@ -255,6 +267,12 @@ impl fmt::Display for PeError {
                 write!(
                     f,
                     "unsupported machine architecture: expected AMD64 (0x8664), got 0x{m:04x}"
+                )
+            }
+            PeError::NotALibrary(chars) => {
+                write!(
+                    f,
+                    "it isn't marked as a library (characteristics: 0x{chars:04x})"
                 )
             }
             PeError::NotAnExecutableImage(chars) => {
@@ -332,6 +350,7 @@ impl fmt::Display for PeError {
             PeError::Relocation(e) => write!(f, "relocation error: {e}"),
             PeError::Import(e) => write!(f, "import error: {e}"),
             PeError::Tls(e) => write!(f, "tls error: {e}"),
+            PeError::Export(e) => write!(f, "export error: {e}"),
             PeError::Mapping(e) => write!(f, "mapping error: {e}"),
         }
     }

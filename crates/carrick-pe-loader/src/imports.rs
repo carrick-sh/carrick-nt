@@ -345,11 +345,12 @@ impl<'a> Tables<'a> {
     }
 }
 
-/// Visits standard imports in `.idata` as they are read, with a limit on name length and count.
+/// Visits standard imports in `.idata` as they are read, with a limit on name length and count. Each library comes once without a function, and then
+/// with each of them.
 fn visit_import_directory(
     headers: &PeHeaders,
     file_bytes: &[u8],
-    mut on_import: impl FnMut(&str, Function<'_>) -> Result<(), ImportError>,
+    mut on_import: impl FnMut(&str, Option<Function<'_>>) -> Result<(), ImportError>,
 ) -> Result<(), ImportError> {
     let parts = headers.parts(file_bytes);
     let mut tables = Tables {
@@ -377,7 +378,10 @@ fn visit_import_directory(
         let library = tables.library(name_rva)?;
         // The list of names may be missing. Then the addresses' own places have them, until somebody writes there.
         let list = if names == Rva(0) { addresses } else { names };
-        tables.functions(list, addresses, |function| on_import(library, function))?;
+        on_import(library, None)?;
+        tables.functions(list, addresses, |function| {
+            on_import(library, Some(function))
+        })?;
     }
 }
 
@@ -390,6 +394,9 @@ pub fn parse_import_directory(
 ) -> Result<Vec<RawImport>, ImportError> {
     let mut imports = Vec::new();
     visit_import_directory(headers, file_bytes, |dll_name, function| {
+        let Some(function) = function else {
+            return Ok(());
+        };
         imports.push(RawImport {
             dll_name: String::from(dll_name),
             symbol: function.symbol.to_owned(),
@@ -400,6 +407,39 @@ pub fn parse_import_directory(
         Ok(())
     })?;
     Ok(imports)
+}
+
+/// A library that a file names in its list of imports.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NamedLibrary {
+    /// As it stands in the file.
+    pub name: String,
+    /// The first function that the file wants from it. A file can name a library and want nothing.
+    pub first: Option<ImportSymbol>,
+}
+/// Each library that a file names, in the order of its list, and how many libraries and functions there are together. One that it names twice is there twice.
+///
+/// Bare: a count.
+pub fn parse_named_libraries(
+    headers: &PeHeaders,
+    file_bytes: &[u8],
+) -> Result<(Vec<NamedLibrary>, usize), ImportError> {
+    let mut all: Vec<NamedLibrary> = Vec::new();
+    let mut count = 0usize;
+    visit_import_directory(headers, file_bytes, |name, function| {
+        count = count.saturating_add(1);
+        match (function, all.last_mut()) {
+            (Some(function), Some(its)) => {
+                its.first.get_or_insert_with(|| function.symbol.to_owned());
+            }
+            (_, _) => all.push(NamedLibrary {
+                name: String::from(name),
+                first: None,
+            }),
+        }
+        Ok(())
+    })?;
+    Ok((all, count))
 }
 
 /// Parses the delay-load import directory (.didat) without resolving symbols.
@@ -470,6 +510,9 @@ pub fn parse_and_resolve_imports<P: ExportProvider>(
 ) -> Result<Vec<ImportBinding>, ImportError> {
     let mut bindings = Vec::new();
     visit_import_directory(headers, file_bytes, |dll_name, function| {
+        let Some(function) = function else {
+            return Ok(());
+        };
         let resolved_va = provider.resolve(dll_name, function.symbol)?;
         let iat_rva = function.iat_rva;
         let iat_va = actual_base

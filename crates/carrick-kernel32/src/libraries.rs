@@ -1,10 +1,10 @@
 //! Libraries, and functions by their names.
 //!
-//! **All of our libraries are there from the program's beginning and stay to its end.** So nobody loads one or takes one away, and this only
-//! looks for it.
+//! **All libraries are there from the program's beginning and stay to its end:** ours, and those that a file names. So nobody loads one or takes one
+//! away, and this only looks for it.
 use crate::{gives, process, text, texts::wide_name, SetLastError};
-use carrick_nt_abi::{GuestVa, Image, LoadedImage, NtHandle, Win32Error};
-use carrick_nt_user::{fits, in_folder, is_a_set, Library, BEHIND_THE_SETS};
+use carrick_nt_abi::{GuestVa, Image, LoadedImage, NtHandle, Numbers, UnicodeString, Win32Error};
+use carrick_nt_user::{fits, in_folder, is_a_set, means, Library, BEHIND_THE_SETS};
 
 /// "C:\Windows\system32", as Windows writes it itself (`library_names.json`).
 const SYSTEM_FOLDER: &[u8] = br"C:\Windows\system32";
@@ -27,7 +27,26 @@ const NOT_WRITTEN: u32 = 0x1 | 0x2 | 0x10 | 0x20 | 0x40 | 0x80 | 0x2000;
 
 /// Everything that lies in memory. The program is the first one.
 unsafe fn images() -> &'static [LoadedImage] {
-    &(*process()).ours.images
+    let ours = &(*process()).ours;
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the list is an address and a count, and nobody can change it"
+    )]
+    core::slice::from_raw_parts(
+        ours.images.as_u64() as *const LoadedImage,
+        ours.images_count as usize,
+    )
+}
+/// Nobody can change it either.
+unsafe fn path(its: &UnicodeString) -> &'static [u16] {
+    if its.buffer == GuestVa::NULL {
+        return &[];
+    }
+    #[expect(clippy::disallowed_methods, reason = "it is an address and a length")]
+    core::slice::from_raw_parts(
+        its.buffer.as_u64() as *const u16,
+        usize::from(its.length) / size_of::<u16>(),
+    )
 }
 /// What it offers to others.
 unsafe fn library(its: &LoadedImage) -> Library<'static> {
@@ -40,16 +59,11 @@ unsafe fn library(its: &LoadedImage) -> Library<'static> {
 }
 unsafe fn by_its_name(name: *const u16) -> Option<GuestVa> {
     let name = text(name);
-    let after_folder = in_folder(name, SYSTEM_FOLDER);
-    let name = match after_folder {
-        Some(name) => name,
-        None if is_a_set(name) => &KERNELBASE,
-        None => name,
-    };
-    let mut all = images().iter().filter(|its| its.exports_len != 0);
-    let its = all.find(|its| library(its).is_called(name))?;
+    let wanted = if is_a_set(name) { &KERNELBASE } else { name };
+    let its = images().iter().find(|its| means(wanted, path(&its.path)))?;
     // `kernel32.dll` isn't in that folder, says the Windows of our recordings, and nobody has asked where it is (`more_answers.json`).
-    let is_elsewhere = after_folder.is_some() && library(its).is_called(&KERNEL32);
+    let is_elsewhere =
+        in_folder(name, SYSTEM_FOLDER).is_some() && means(&KERNEL32, path(&its.path));
     (!is_elsewhere).then_some(its.base)
 }
 /// Null, and the reason.
@@ -153,7 +167,7 @@ pub unsafe extern "system" fn FreeLibrary(library: GuestVa) -> i32 {
 /// Where a function is. Null, and the last error, if this library hasn't got it.
 ///
 /// "If this parameter is an ordinal value, it must be in the low-order word; the high-order word must be zero." Our functions have other numbers
-/// than Windows', so no number is right.
+/// than Windows', so no number is right there. The numbers in somebody else's file are, and nobody has written that yet.
 ///
 /// Citations:
 /// - Microsoft Learn: GetProcAddress function
@@ -173,7 +187,12 @@ pub unsafe extern "system" fn GetProcAddress(module: GuestVa, name: *const u8) -
         return no(Win32Error::MOD_NOT_FOUND);
     };
     if (name as u64) >> 16 == 0 {
-        return no(Win32Error::INVALID_ORDINAL);
+        let is_right = its.numbers == Numbers::OF_ITS_FILE;
+        return no(if is_right {
+            Win32Error::INVALID_FUNCTION
+        } else {
+            Win32Error::INVALID_ORDINAL
+        });
     }
     let mut len = 0;
     while *name.add(len) != 0 {

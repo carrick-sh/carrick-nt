@@ -15,6 +15,7 @@ use crate::handle::NtHandle;
 use crate::image::Rva;
 use crate::pointer::GuestVa;
 use crate::status::NtStatus;
+use carrick_wire::record;
 use core::mem::{align_of, offset_of, size_of};
 
 /// Clean-room NT `IO_STATUS_BLOCK` wire structure.
@@ -57,25 +58,26 @@ impl IoStatusBlock {
     }
 }
 
-/// Clean-room NT `UNICODE_STRING` wire structure.
-///
-/// On x86_64 Windows:
-/// - Offset 0: `Length` (USHORT, 2 bytes)
-/// - Offset 2: `MaximumLength` (USHORT, 2 bytes)
-/// - Offset 4: Padding (4 bytes)
-/// - Offset 8: `Buffer` (PWSTR, 8 bytes)
-/// - Size: 16 bytes, Align: 8 bytes
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
-pub struct UnicodeString {
-    /// Length of the string in bytes (not UTF-16 code units), excluding any null terminator.
-    pub length: u16,
-    /// Total allocation size of the buffer in bytes.
-    pub maximum_length: u16,
-    /// Explicit padding aligning `buffer` to 8 bytes.
-    pub _padding: u32,
-    /// Guest virtual address of the UTF-16 buffer.
-    pub buffer: GuestVa,
+record! {
+    /// Clean-room NT `UNICODE_STRING` wire structure.
+    ///
+    /// On x86_64 Windows:
+    /// - Offset 0: `Length` (USHORT, 2 bytes)
+    /// - Offset 2: `MaximumLength` (USHORT, 2 bytes)
+    /// - Offset 4: Padding (4 bytes)
+    /// - Offset 8: `Buffer` (PWSTR, 8 bytes)
+    /// - Size: 16 bytes, Align: 8 bytes
+    #[derive(Default)]
+    pub struct UnicodeString {
+        /// Length of the string in bytes (not UTF-16 code units), excluding any null terminator.
+        pub length: u16,
+        /// Total allocation size of the buffer in bytes.
+        pub maximum_length: u16,
+        /// Explicit padding aligning `buffer` to 8 bytes.
+        pub _padding: u32,
+        /// Guest virtual address of the UTF-16 buffer.
+        pub buffer: GuestVa,
+    }
 }
 
 impl UnicodeString {
@@ -177,8 +179,10 @@ pub struct OurParameters {
     pub standard_error: NtHandle,
     /// The variables, as `GetEnvironmentStringsW` gives them.
     pub environment: GuestVa,
-    /// The program and our libraries, until our `ntdll` loads libraries itself.
-    pub images: [LoadedImage; OurParameters::IMAGES],
+    /// The program, and behind it each library that is there from the start: a list of [`LoadedImage`]. Nobody can write to it.
+    pub images: GuestVa,
+    /// Bare: a count.
+    pub images_count: u64,
     /// How long a thread's stack is if its maker doesn't say. The program's file says so (`SizeOfStackReserve`).
     ///
     /// Bare: a count of bytes.
@@ -186,10 +190,6 @@ pub struct OurParameters {
     pub thread_data: ThreadData,
     /// Where the region of the process's heap begins. It's there before the first thread, and all of it is zeros.
     pub heap: GuestVa,
-}
-impl OurParameters {
-    /// Bare: a count.
-    pub const IMAGES: usize = 6;
 }
 /// Ours: the data that each thread has of its own because the program's file says so (its `.tls` section). All zeros if it doesn't.
 #[repr(C)]
@@ -210,21 +210,35 @@ pub struct ThreadData {
     /// The functions that hear of a thread's beginning and end: a list with a zero behind it, in the program itself. Null if there is none.
     pub functions: GuestVa,
 }
-/// Ours: where a program or a library lies, its list of functions with unwind data, and what it offers to others. A length of 0 says that there is
-/// none.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub struct LoadedImage {
-    pub base: GuestVa,
-    /// Bare: a count of bytes.
-    pub len: u32,
-    pub functions: Rva,
-    /// Bare: a count of bytes.
-    pub functions_len: u32,
-    pub exports: Rva,
-    /// Bare: a count of bytes.
-    pub exports_len: u32,
-    pub _gap: u32,
+record! {
+    /// Ours: where a program or a library lies, its list of functions with unwind data, and what it offers to others. A length of 0 says that there is
+    /// none.
+    pub struct LoadedImage {
+        pub base: GuestVa,
+        /// Bare: a count of bytes.
+        pub len: u32,
+        pub functions: Rva,
+        /// Bare: a count of bytes.
+        pub functions_len: u32,
+        pub exports: Rva,
+        /// Bare: a count of bytes.
+        pub exports_len: u32,
+        pub numbers: Numbers,
+        /// The whole path of its file. The program has none here: whoever starts it says one.
+        pub path: UnicodeString,
+    }
+}
+record! {
+    /// Ours: what the numbers of a library's functions are worth.
+    ///
+    /// Bare: a word of our own.
+    pub struct Numbers(pub u32);
+}
+impl Numbers {
+    /// It's one of our own libraries, and Windows has other numbers for the same functions.
+    pub const OURS: Numbers = Numbers(0);
+    /// Whoever has made the file has chosen them.
+    pub const OF_ITS_FILE: Numbers = Numbers(1);
 }
 impl Default for LoadedImage {
     /// None.
@@ -236,7 +250,8 @@ impl Default for LoadedImage {
             functions_len: 0,
             exports: Rva(0),
             exports_len: 0,
-            _gap: 0,
+            numbers: Numbers::OURS,
+            path: UnicodeString::empty(),
         }
     }
 }

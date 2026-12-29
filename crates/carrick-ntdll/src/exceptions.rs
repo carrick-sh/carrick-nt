@@ -10,7 +10,7 @@
 //! **The lists of handlers are in our kernel**, which hands out one after the other. So nothing here has a lock, whatever other threads do.
 use crate::{
     asks,
-    threads::{block, our_parameters},
+    threads::{block, images, our_parameters},
 };
 use carrick_nt_abi::{
     exception::{Context, Dispatcher, ExceptionRecord, Pointers, Told, UpperHalves},
@@ -91,7 +91,7 @@ impl Known {
             let into = at.checked_sub(its.base.as_u64());
             into.is_some_and(|into| into < its.len.into())
         };
-        self.ours.images.iter().find(has)
+        images(self.ours).iter().find(has)
     }
 }
 /// A file without the list has no frames with handlers, so it's as if nobody had the address.

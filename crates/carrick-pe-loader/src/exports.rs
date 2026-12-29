@@ -7,7 +7,7 @@ use crate::error::{ExportError, ImportError};
 use crate::headers::{PeHeaders, IMAGE_DIRECTORY_ENTRY_EXPORT};
 use crate::imports::{ExportProvider, ImportSymbolRef};
 use crate::plan::VirtualAddress;
-use alloc::collections::BTreeMap;
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use carrick_nt_abi::{exports::ExportDirectory, Image, NoText, Rva};
@@ -193,6 +193,8 @@ pub fn parse_export_directory(
 #[derive(Debug, Clone, Default)]
 pub struct PeExportProvider {
     modules: BTreeMap<String, (VirtualAddress, ExportDirectoryInfo)>,
+    /// Libraries whose functions nobody gets by a number, also not by way of another library.
+    only_by_name: BTreeSet<String>,
 }
 
 impl PeExportProvider {
@@ -200,12 +202,13 @@ impl PeExportProvider {
     pub fn new() -> Self {
         Self {
             modules: BTreeMap::new(),
+            only_by_name: BTreeSet::new(),
         }
     }
 
-    /// Whether a library with this name is registered.
-    pub fn has(&self, dll: &str) -> bool {
-        self.modules.contains_key(&dll.to_ascii_lowercase())
+    /// The numbers of this library's functions aren't what a file means by them.
+    pub fn gives_only_by_name(&mut self, dll: &str) {
+        self.only_by_name.insert(dll.to_ascii_lowercase());
     }
 
     /// Registers a module with its base virtual address and parsed export directory.
@@ -261,6 +264,14 @@ impl PeExportProvider {
                     ordinal: ord,
                 },
             })?;
+
+        if let ImportSymbolRef::Ordinal(ordinal) = symbol {
+            let is_asked_too_much = self.only_by_name.contains(&dll.to_ascii_lowercase());
+            if is_asked_too_much && !wrong!(OurNumbersAreWindows) {
+                let dll = dll.into();
+                return Err(ImportError::OnlyByName { dll, ordinal });
+            }
+        }
 
         let entry = match symbol {
             ImportSymbolRef::Named(name) => {
