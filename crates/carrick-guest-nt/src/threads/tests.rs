@@ -62,7 +62,7 @@ fn one_thread_is_the_last() {
     let mut seen = BTreeSet::new();
     let mut ends = 0;
     while let Some((all, busy)) = open.pop() {
-        if !seen.insert(all) {
+        if !seen.insert((all, busy)) {
             continue;
         }
         let next = steps(all, busy);

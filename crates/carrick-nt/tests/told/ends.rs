@@ -151,7 +151,8 @@ global_asm!(
     "mov rcx, rbx",
     "call qword ptr [rip + ends_all_begins + 56]",
     "mov rcx, rbx",
-    "mov edx, 5000",
+    // For as long as it takes. The recorded program waits five seconds at most, because on Windows somebody may stand still.
+    "mov edx, -1",
     "call qword ptr [rip + ends_all_begins + 24]",
     // Whether the wait was over in time stands where a function has its third argument.
     "mov r8d, eax",
