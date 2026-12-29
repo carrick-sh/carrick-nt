@@ -40,6 +40,8 @@ carrick_wire::mistakes! {
     TheEnvironmentLiesInTheFile => ["carrick-nt a_program_with_two_environments" says "the file has more than the program"];
     /// Two files have data for each thread, and both find that of the first one.
     AllFilesHaveOneNumber => ["carrick-nt layout::tests::each_file_with_data_has_a_number" says "another number, or another function"];
+    /// A file says where the data of each thread has to begin, and nobody listens.
+    NobodyAsksWhereItsDataLies => ["carrick-nt layout::tests::each_file_with_data_has_a_number" says "its data lies anywhere"];
     /// A library in Windows' folder counts more than the one that the program has brought along.
     TheSystemComesFirst => ["carrick-nt libraries::tests::a_library_is_looked_for_in_this_order" says "the program's own comes first"];
     /// A program brings a `kernel32.dll` along, and gets that instead of ours.

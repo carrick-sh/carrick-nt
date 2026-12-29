@@ -307,7 +307,7 @@ fn all_files_have_one_limit() {
         "256 libraries",
         "64 MiB",
         "4096 imports",
-        "131072 exported functions and names",
+        "131072 functions and names that its libraries export (its own don't count)",
         "4096 parts in memory",
     ];
     assert_eq!(text, says);

@@ -182,7 +182,7 @@ fn the_delayed_imports_have_an_end() {
 fn the_callbacks_have_a_place_and_an_end() {
     let file = made::with_tls(&hello());
     let good = load(&file).expect("a good file");
-    assert_eq!(good.tls.expect("its data").callbacks.len(), 2);
+    assert_eq!(good.tls.expect("its data").callbacks_count, 2);
     let file = made::with_callbacks(&hello(), 0x10_0000, &[], 40);
     let why = load(&file).expect_err("callbacks that lie nowhere were read");
     assert!(
@@ -208,13 +208,10 @@ fn the_data_of_a_thread_moves_with_its_file() {
     let was = was.tls.expect("its data");
     let all = |its: &TlsDirectoryInfo| {
         let data = its.raw_data_range;
-        let mut all = vec![data.start, data.end, its.index_va, its.callbacks_va];
-        all.extend(&its.callbacks);
-        all.into_iter()
-            .map(VirtualAddress::as_u64)
-            .collect::<Vec<_>>()
+        let all = [data.start, data.end, its.index_va, its.callbacks_va];
+        all.map(VirtualAddress::as_u64)
     };
-    let moved: Vec<_> = all(&was).into_iter().map(|at| at + by).collect();
+    let moved = all(&was).map(|at| at + by);
     assert_eq!(all(&its), moved, "it's looked for where the file isn't");
     // Whoever has no function has none there either.
     let file = made::with_directory(&hello(), 9, Some(40), |_| vec![0; 40]);
@@ -240,7 +237,7 @@ fn a_list_ends_with_its_section() {
         let said = |why| panic!("a legal file was refused, last section {last}: {why}");
         let file = more(&callbacks);
         let its = load(&file).unwrap_or_else(said);
-        let found = its.tls.expect("its data").callbacks.len();
+        let found = its.tls.expect("its data").callbacks_count;
         assert_eq!(found, 59, "a list has gone on in the next section");
         let file = more(&imports);
         let its = load(&file).unwrap_or_else(said);
@@ -252,7 +249,7 @@ fn a_list_ends_with_its_section() {
 fn an_empty_list_may_lie_behind_the_files_bytes() {
     let file = made::with_callbacks(&hello(), 1024, &[], 40);
     let its = load(&file).unwrap_or_else(|why| panic!("a legal file was refused: {why}"));
-    assert_eq!(its.tls.expect("its data").callbacks, []);
+    assert_eq!(its.tls.expect("its data").callbacks_count, 0);
 }
 /// The size in the directory isn't what ends the table: an empty entry does. Nobody has asked real Windows about that.
 #[test]

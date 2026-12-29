@@ -517,7 +517,12 @@ impl Hearing {
         if let Some(tls) = &plan.tls {
             let copied = first_bytes(plan, tls)?;
             let len = copied.len().checked_add(tls.size_of_zero_fill.into());
-            let at = len.and_then(|len| self.above.takes(len, tls.characteristics));
+            let is = if wrong!(NobodyAsksWhereItsDataLies) {
+                0
+            } else {
+                tls.characteristics
+            };
+            let at = len.and_then(|len| self.above.takes(len, is));
             its.at = at.ok_or(BadProgram::ThreadLocal)?;
             its.first = GuestVa::new(copied.start.as_u64());
             its.copied = copied.len();

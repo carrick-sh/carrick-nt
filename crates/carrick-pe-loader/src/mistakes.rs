@@ -18,6 +18,8 @@ carrick_wire::mistakes! {
     ANameForNothing => ["carrick-pe-loader a_name_belongs_to_a_function" says "a name for no function was read"];
     /// Nobody looks whether an entry for delayed imports is whole.
     ADelayedImportInPart => ["carrick-pe-loader a_delayed_import_is_whole" says "a delayed import without a place for the addresses was read"];
+    /// The list of callbacks is made into another one, and a file can make that as long as it likes.
+    CallbacksAreCollected => ["carrick-pe-loader callbacks_need_no_memory" says "a long list asks for more memory"];
     /// A list of callbacks that the file cuts off is taken for the whole list.
     CallbacksWithoutAnEnd => ["carrick-pe-loader the_callbacks_have_a_place_and_an_end" says "callbacks without an end were read"];
     /// A program asks for `accept` by the number that it has on Windows, and gets `WSAStartup`. A library can send it there too.

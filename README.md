@@ -56,6 +56,9 @@ Before a push: `cargo test --workspace --locked --no-fail-fast`, `scripts/lint.s
   `go_prints_a_line.exe` is a Go program of ours. `scripts/build-go-programs.sh`
   builds it with one version of Go, and says whether it's still the same. It
   doesn't run on Carrick yet.
+- **An image may bring its own runtime libraries,** such as `vcruntime140.dll` beside the
+  program and `ucrtbase.dll` in `C:\Windows\System32`. We ship none. A program that needs one
+  that isn't there doesn't start, and whoever starts it hears its name.
 - **Our libraries export only what real Windows has been asked about.** A recorded
   program has to call each function (`every_export_has_its_question`). A program that
   wants another one doesn't start, and the error has its name. What begins with

@@ -101,7 +101,7 @@ impl Ending {
 /// So many of a program's threads can still run something of it. Only one of them can count another one in, so nobody comes after the last has gone.
 ///
 /// Bare: a count of threads.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct Busy(u64);
 impl Law for Busy {
     /// Nobody waits for it.

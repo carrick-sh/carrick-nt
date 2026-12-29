@@ -33,8 +33,10 @@ pub struct TlsDirectoryInfo {
     pub index_va: VirtualAddress,
     /// Address of null-terminated array of TLS callback function pointers.
     pub callbacks_va: VirtualAddress,
-    /// Parsed array of TLS callback virtual addresses.
-    pub callbacks: Vec<VirtualAddress>,
+    /// How many functions the list has before its closing 0. It's only checked, not kept: our library reads it in the program's memory.
+    ///
+    /// Bare: a count.
+    pub callbacks_count: usize,
     /// Size in bytes of zero-fill beyond the raw data.
     pub size_of_zero_fill: u32,
     /// Reserved characteristics flags.
@@ -62,7 +64,7 @@ impl TlsDirectoryInfo {
             &mut self.index_va,
             &mut self.callbacks_va,
         ];
-        all.into_iter().chain(&mut self.callbacks).for_each(moves);
+        all.into_iter().for_each(moves);
         self
     }
 }
@@ -116,7 +118,8 @@ pub fn parse_tls_directory(
         end: VirtualAddress::new(end_raw_data),
     };
 
-    let mut callbacks = Vec::new();
+    let mut callbacks_count = 0_usize;
+    let mut kept = Vec::new();
 
     if address_of_callbacks != 0 {
         let lost = TlsError::UnmappedCallbackAddress(address_of_callbacks);
@@ -127,7 +130,12 @@ pub fn parse_tls_directory(
         loop {
             match list.take::<u64>() {
                 Some(0) => break,
-                Some(callback) => callbacks.push(VirtualAddress::new(callback)),
+                Some(callback) => {
+                    if wrong!(CallbacksAreCollected) {
+                        kept.push(callback)
+                    }
+                    callbacks_count = callbacks_count.saturating_add(1)
+                }
                 None if wrong!(CallbacksWithoutAnEnd) => break,
                 None => return Err(TlsError::NoEnd { rva }),
             }
@@ -138,7 +146,7 @@ pub fn parse_tls_directory(
         raw_data_range,
         index_va: VirtualAddress::new(address_of_index),
         callbacks_va: VirtualAddress::new(address_of_callbacks),
-        callbacks,
+        callbacks_count,
         size_of_zero_fill,
         characteristics,
     }))
