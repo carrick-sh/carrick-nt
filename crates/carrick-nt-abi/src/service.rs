@@ -36,7 +36,7 @@ pub enum NtServiceId {
     NextHandler = 8,
     /// Our own: sets the filter for what nobody handles. Its address, or 0. It gives back the one before.
     SetsFilter = 9,
-    /// Our own: gives back that filter's address, or 0.
+    /// Our own: gives back that filter's address, or 0, and whether the program is on its way out. Then nobody asks the filter, and the address is 0.
     TellsFilter = 10,
     /// Our own: makes a thread. Where it begins, two words for it, and how many bytes its stack has, a multiple of 64 KiB. It gives back a
     /// handle and the thread's number.
@@ -134,12 +134,14 @@ pub enum NtServiceId {
     MakesMutex = 50,
     /// Our own: lets a mutex go, once. Its handle.
     LetsMutexGo = 51,
+    /// Our own: opens the device that has nothing and takes everything, `NUL`. [`Opens`](crate::Opens). It gives back a handle.
+    OpensNothing = 52,
     /// Our own: a handle of a program. Its number, and which rights the handle has (`OpenProcess`).
-    OpensProcess = 52,
+    OpensProcess = 53,
     /// Our own: gives back what a program has ended with, or `STATUS_PENDING` while it runs, and its number. Its handle.
-    TellsProcess = 53,
+    TellsProcess = 54,
     /// Our own: whether a handle goes along to a program that this one starts (`SetHandleInformation`). Its handle, and 0 for no.
-    MarksHandle = 54,
+    MarksHandle = 55,
 }
 
 impl NtServiceId {
@@ -198,9 +200,10 @@ impl NtServiceId {
             49 => Some(Self::WakesWatchers),
             50 => Some(Self::MakesMutex),
             51 => Some(Self::LetsMutexGo),
-            52 => Some(Self::OpensProcess),
-            53 => Some(Self::TellsProcess),
-            54 => Some(Self::MarksHandle),
+            52 => Some(Self::OpensNothing),
+            53 => Some(Self::OpensProcess),
+            54 => Some(Self::TellsProcess),
+            55 => Some(Self::MarksHandle),
             _ => None,
         }
     }
@@ -266,9 +269,10 @@ impl fmt::Debug for NtServiceId {
             Self::WakesWatchers => write!(f, "WakesWatchers (49)"),
             Self::MakesMutex => write!(f, "MakesMutex (50)"),
             Self::LetsMutexGo => write!(f, "LetsMutexGo (51)"),
-            Self::OpensProcess => write!(f, "OpensProcess (52)"),
-            Self::TellsProcess => write!(f, "TellsProcess (53)"),
-            Self::MarksHandle => write!(f, "MarksHandle (54)"),
+            Self::OpensNothing => write!(f, "OpensNothing (52)"),
+            Self::OpensProcess => write!(f, "OpensProcess (53)"),
+            Self::TellsProcess => write!(f, "TellsProcess (54)"),
+            Self::MarksHandle => write!(f, "MarksHandle (55)"),
         }
     }
 }
@@ -327,6 +331,7 @@ impl fmt::Display for NtServiceId {
             Self::WakesWatchers => write!(f, "WakesWatchers"),
             Self::MakesMutex => write!(f, "MakesMutex"),
             Self::LetsMutexGo => write!(f, "LetsMutexGo"),
+            Self::OpensNothing => write!(f, "OpensNothing"),
             Self::OpensProcess => write!(f, "OpensProcess"),
             Self::TellsProcess => write!(f, "TellsProcess"),
             Self::MarksHandle => write!(f, "MarksHandle"),

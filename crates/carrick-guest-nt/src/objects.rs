@@ -2,7 +2,7 @@
 use crate::{files::File, mutexes::Names, port::Port, waits::Waitable};
 use carrick_kernel::Stream;
 use carrick_mem::{Apart, Map, Ref, Row, Sys, Vacant};
-use carrick_nt_abi::{NtHandle, NtStatus};
+use carrick_nt_abi::{NtHandle, NtStatus, Opens};
 use carrick_sync::{At, Law, Level};
 use carrick_wire::{InARow, check, wrong};
 
@@ -71,6 +71,8 @@ pub(crate) enum Object<S: Sys> {
     Port(Ref<Port<S>>),
     /// One that somebody has given the program.
     File(Ref<File<S>>),
+    /// The device that has nothing and takes everything: `NUL`. Nothing ever changes in it, so all that it knows is what this handle may do.
+    Nothing(Opens),
 }
 impl<S: Sys> Clone for Object<S> {
     fn clone(&self) -> Self {
@@ -81,6 +83,7 @@ impl<S: Sys> Clone for Object<S> {
             Object::Process(its, may) => Object::Process(its.clone(), *may),
             Object::Port(its) => Object::Port(its.clone()),
             Object::File(its) => Object::File(its.clone()),
+            Object::Nothing(how) => Object::Nothing(*how),
         }
     }
 }

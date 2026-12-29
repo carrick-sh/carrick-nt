@@ -2,11 +2,12 @@
 //!
 //! A region for the short blocks is there before the first thread: our loader makes it. A long block has memory of its own.
 //!
-//! If the program has broken its heap, it ends with `0xc0000374`: "STATUS_HEAP_CORRUPTION" in "NTSTATUS Values" ([MS-ERREF], 2.3.1).
+//! If the program has broken its heap, it ends with `0xc0000374`: "STATUS_HEAP_CORRUPTION" in "NTSTATUS Values" ([MS-ERREF], 2.3.1). If it's on its
+//! way out already, the call only fails, and the program goes on ([`whole`]).
 use crate::{
-    carrick_allocate, carrick_free, exceptions::carrick_fail_fast, threads::our_parameters,
+    asks, carrick_allocate, carrick_free, exceptions::carrick_fail_fast, threads::our_parameters,
 };
-use carrick_nt_abi::{GuestVa, NtStatus};
+use carrick_nt_abi::{GuestVa, NtServiceId, NtStatus};
 use carrick_nt_user::{
     with_its_head, Blocks, Broken, Head, Lies, Moves, Place, Region, Shared64, Short,
 };
@@ -45,9 +46,18 @@ fn words<'a>(at: GuestVa) -> &'a [Shared64; 2] {
     // SAFETY: a head is at a multiple of 16, everybody changes it only as these two words, and any bytes are right for them.
     unsafe { &*(at.as_u64() as *const [Shared64; 2]) }
 }
-fn whole<T>(what: Result<T, Broken>) -> T {
+/// `None`: the heap is broken, and the program is on its way out. Windows lets it go on then, and the program ends with its own code
+/// (`end_breaks-heap.json`). Before that a broken heap ends it here.
+fn whole<T>(what: Result<T, Broken>) -> Option<T> {
     const CORRUPTION: u32 = 0xc000_0374;
-    what.unwrap_or_else(|Broken| carrick_fail_fast(CORRUPTION))
+    if let Ok(its) = what {
+        return Some(its);
+    }
+    let (_, [_, is_ending]) = asks(NtServiceId::TellsFilter, [0; 4]);
+    if is_ending == 0 {
+        carrick_fail_fast(CORRUPTION)
+    }
+    None
 }
 
 /// `GetProcessHeap`.
@@ -64,7 +74,7 @@ extern "system" fn carrick_heap_take(len: u64, zeros: u32) -> GuestVa {
     let Some(short) = Short::of(len) else {
         return a_long_one(&region, len).unwrap_or(GuestVa::NULL);
     };
-    let Some(its) = whole(BLOCKS.take(&region, short)) else {
+    let Some(Some(its)) = whole(BLOCKS.take(&region, short)) else {
         return GuestVa::NULL;
     };
     let block = Lies::At(its).block(region.0);
@@ -96,35 +106,39 @@ fn a_long_one(region: &Whole, len: u64) -> Option<GuestVa> {
     Head::new(words(at), lies).is_a_long_one(len);
     Some(lies.block(region.0))
 }
-/// `HeapFree`.
+/// `HeapFree`. 0 if the program doesn't have this block, and is on its way out.
 #[no_mangle]
-extern "system" fn carrick_heap_back(block: GuestVa) {
+extern "system" fn carrick_heap_back(block: GuestVa) -> u32 {
+    whole(goes_back(&Whole::of_the_process(), block))
+        .is_some()
+        .into()
+}
+fn goes_back(region: &Whole, block: GuestVa) -> Result<(), Broken> {
     const RELEASE: u32 = 0x8000;
-    let region = Whole::of_the_process();
-    let (lies, head) = whole(region.before(block));
+    let (lies, head) = region.before(block)?;
     match lies {
-        Lies::At(place) => whole(BLOCKS.back(&region, place)),
+        Lies::At(place) => BLOCKS.back(region, place),
         Lies::Alone(at) => {
-            whole(head.ends_as_a_long_one());
+            head.ends_as_a_long_one()?;
             // SAFETY: of all who give it back, only one comes here.
             let done = unsafe { carrick_free(at, 0, RELEASE) };
-            if done != NtStatus::STATUS_SUCCESS {
-                whole(Err(Broken))
-            }
+            (done == NtStatus::STATUS_SUCCESS)
+                .then_some(())
+                .ok_or(Broken)
         }
     }
 }
-/// `HeapSize`.
+/// `HeapSize`. All bits are set if the program doesn't have this block, and is on its way out.
 ///
 /// Bare: a count of bytes.
 #[no_mangle]
 extern "system" fn carrick_heap_tell(block: GuestVa) -> u64 {
     let region = Whole::of_the_process();
-    let (_, head) = whole(region.before(block));
-    whole(head.wanted())
+    let len = region.before(block).and_then(|(_, head)| head.wanted());
+    whole(len).unwrap_or(u64::MAX)
 }
 /// `HeapReAlloc`: a block, how long it should be, whether the new bytes have to be 0, and whether it has to stay where it is. Null if there is no
-/// room, and then it's as before.
+/// room, and then it's as before. Also if the program doesn't have this block, and is on its way out.
 ///
 /// Bare: a count of bytes, and two words that are 0 or not.
 #[no_mangle]
@@ -134,32 +148,36 @@ extern "system" fn carrick_heap_change(
     zeros: u32,
     stays: u32,
 ) -> GuestVa {
+    whole(changes(block, len, zeros != 0, stays != 0)).unwrap_or(GuestVa::NULL)
+}
+/// Bare: a count of bytes.
+fn changes(block: GuestVa, len: u64, zeros: bool, stays: bool) -> Result<GuestVa, Broken> {
     let region = Whole::of_the_process();
-    let (_, head) = whole(region.before(block));
-    let was = whole(head.wanted());
-    let moves = if stays == 0 {
-        Moves::ItFitsBetter
-    } else {
+    let (_, head) = region.before(block)?;
+    let was = head.wanted()?;
+    let moves = if stays {
         Moves::ItHasNoRoom
+    } else {
+        Moves::ItFitsBetter
     };
     let mut its = block;
-    if !whole(head.becomes(len, moves)) {
-        if stays != 0 {
-            return GuestVa::NULL;
+    if !head.becomes(len, moves)? {
+        if stays {
+            return Ok(GuestVa::NULL);
         }
         its = carrick_heap_take(len, 0);
         if its.is_null() {
             // A shorter one can always stay.
-            let done = whole(head.becomes(len, Moves::ItHasNoRoom));
-            return if done { block } else { GuestVa::NULL };
+            let done = head.becomes(len, Moves::ItHasNoRoom)?;
+            return Ok(if done { block } else { GuestVa::NULL });
         }
         copies(block, its, was.min(len));
-        carrick_heap_back(block)
+        goes_back(&region, block)?
     }
-    if zeros != 0 && len > was {
+    if zeros && len > was {
         fills_with_zeros(its, was, len)
     }
-    its
+    Ok(its)
 }
 /// Bare: counts of bytes.
 fn fills_with_zeros(block: GuestVa, from: u64, to: u64) {

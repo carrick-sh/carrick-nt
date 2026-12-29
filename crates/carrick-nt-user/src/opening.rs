@@ -7,6 +7,9 @@ const READS: u32 = 0x8000_0000 | 0x1000_0000 | 0x0200_0000 | 1;
 /// `GENERIC_WRITE`, `GENERIC_ALL`, `WRITE_OWNER`, `WRITE_DAC`, `DELETE`, and all of `FILE_WRITE_DATA`, `FILE_APPEND_DATA`, `FILE_WRITE_EA`,
 /// `FILE_DELETE_CHILD` and `FILE_WRITE_ATTRIBUTES`.
 const WRITES: u32 = 0x4000_0000 | 0x1000_0000 | 0x000d_0000 | 0x0156;
+/// Those of them with which a handle can write: `GENERIC_WRITE`, `GENERIC_ALL`, `FILE_WRITE_DATA` and `FILE_APPEND_DATA`. Go's `O_APPEND` asks
+/// for the last one, and not for all writing.
+const WRITES_BYTES: u32 = 0x4000_0000 | 0x1000_0000 | 0x0006;
 
 /// `FILE_FLAG_OVERLAPPED`.
 const OVERLAPPED: u32 = 0x4000_0000;
@@ -42,13 +45,14 @@ pub struct Opening {
 impl Opening {
     /// Bare: three arguments of `CreateFileW`: the access, how to open, and the flags.
     pub fn of(access: u32, how: u32, flags: u32) -> Result<Opening, Win32Error> {
-        let writes = access & WRITES != 0;
+        let changes = access & WRITES != 0;
+        let writes = access & WRITES_BYTES != 0 || (changes && wrong!(WhoeverDeletesItWrites));
         let how = match how {
             1 => How::New,
             2 => How::Emptied,
             3 => How::There,
             4 => How::ThereOrNew,
-            5 if writes => How::ThereAndEmptied,
+            5 if changes => How::ThereAndEmptied,
             _ => return Err(Win32Error::INVALID_PARAMETER),
         };
         if flags & UNKNOWN != 0 {
@@ -58,6 +62,7 @@ impl Opening {
         let mut opens = Opens::TO_ASK;
         for (is_so, more) in [
             (access & READS != 0, Opens::TO_READ),
+            (writes, Opens::TO_WRITE),
             (flags & FOLDERS_TOO != 0, Opens::FOLDERS_TOO),
             (flags & OVERLAPPED != 0, Opens::WITHOUT_A_PLACE),
         ] {
@@ -67,7 +72,7 @@ impl Opening {
         }
         Ok(Opening {
             how,
-            changes_it: writes || flags & GOES_AT_THE_END != 0,
+            changes_it: changes || flags & GOES_AT_THE_END != 0,
             opens,
         })
     }
@@ -81,6 +86,19 @@ impl Opening {
             How::There | How::ThereOrNew | How::Emptied | How::ThereAndEmptied => {
                 Err(Win32Error::ACCESS_DENIED)
             }
+        }
+    }
+    /// It's the device that has nothing and takes everything. It's always there, and whoever wants a new one gets it too, with no word about that
+    /// (`null_device.json`). Nobody can empty it.
+    ///
+    /// A program that wants to say with each read where it begins hears that nobody has written that: none on our way opens the device so.
+    pub fn is_the_device(self) -> Result<Win32Error, Win32Error> {
+        let its_own_place = self.opens.has(Opens::WITHOUT_A_PLACE);
+        match self.how {
+            How::ThereAndEmptied => Err(Win32Error::INVALID_FUNCTION),
+            _ if its_own_place => Err(Win32Error::INVALID_FUNCTION),
+            How::New if wrong!(NobodyMakesANewNul) => Err(Win32Error::FILE_EXISTS),
+            How::There | How::New | How::Emptied | How::ThereOrNew => Ok(Win32Error::NONE),
         }
     }
     /// It can't be opened for this reason. If only its name isn't there, the program may want a new one, and that can't be.
