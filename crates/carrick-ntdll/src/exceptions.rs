@@ -920,7 +920,7 @@ fn ends(code: u32) -> ! {
 /// The program is broken and ends at once, also in the middle of its end. That code counts in any case.
 ///
 /// Bare: a code.
-fn breaks(code: u32) -> ! {
+pub(crate) fn breaks(code: u32) -> ! {
     fails(code, Fails::ItIsBroken)
 }
 fn fails(code: u32, why: Fails) -> ! {

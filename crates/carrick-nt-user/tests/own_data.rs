@@ -1,5 +1,5 @@
 //! The data that each thread has of its own.
-use carrick_nt_user::AboveStack;
+use carrick_nt_user::{AboveStack, Hears, Reason, turns};
 
 const STEP: u64 = 64 << 10;
 #[test]
@@ -59,4 +59,26 @@ fn each_file_has_its_own_part_of_it() {
     assert!(room.list >= end);
     assert_eq!(room.files, files.len() as u64);
     assert!(room.list + 8 * (room.files + 1) <= room.takes);
+}
+/// Three files, and the last one is the program's own. `entry_points.json` has these orders, letter by letter ("the program and both have one").
+#[test]
+fn an_end_is_told_the_other_way_round() {
+    let said = |why, files: &str| {
+        let libraries = files.trim_end_matches('p').len();
+        let turns = turns(why, libraries, files.len());
+        let said = turns.map(|(nth, hears)| match hears {
+            Hears::Functions => files[nth..=nth].to_owned(),
+            Hears::EntryPoint => files[nth..=nth].to_uppercase(),
+        });
+        said.collect::<String>()
+    };
+    for why in [Reason::ProcessBegins, Reason::ThreadBegins] {
+        assert_eq!(said(why, "abp"), "aAbBpP");
+        assert_eq!(said(why, "ab"), "aAbB");
+    }
+    for why in [Reason::ThreadEnds, Reason::ProcessEnds] {
+        assert_eq!(said(why, "ab"), "bBaA", "it's told as a beginning");
+        assert_eq!(said(why, "abp"), "bBaApP", "the program hears in between");
+        assert_eq!(said(why, "p"), "pP");
+    }
 }

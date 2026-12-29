@@ -96,6 +96,10 @@ where
         Some(NtServiceId::TakesPackets) => port::take(cx, me, call),
         Some(NtServiceId::OpensFile) => files::open(cx, me, call),
         Some(NtServiceId::OpensNothing) => files::open_nothing(cx, me, call),
+        Some(NtServiceId::HasDone) => {
+            threads::has_done(cx, me);
+            Ok(())
+        }
         Some(NtServiceId::MovesInFile) => files::moves(cx, me, call),
         Some(NtServiceId::TellsFacts) => files::tell(cx, me, call),
         Some(NtServiceId::ListsFolder) => files::list(cx, me, call),

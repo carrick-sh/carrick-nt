@@ -142,6 +142,10 @@ carrick_wire::mistakes! {
     TheWordsLieInTheData => ["carrick-nt-user a_threads_data_fits_above_its_stack" says "over the data's end"];
     /// Two files have data for each thread, and it lies in the same place.
     TwoFilesShareTheirData => ["carrick-nt-user each_file_has_its_own_part_of_it" says "one lies in the other"];
+    /// Whatever ends is told in the same order as its beginning.
+    EveryEndGoesForward => ["carrick-nt-user an_end_is_told_the_other_way_round" says "it's told as a beginning"];
+    /// As a program ends, its own functions hear of it before its libraries.
+    TheProgramIsALibrary => ["carrick-nt-user an_end_is_told_the_other_way_round" says "the program hears in between"];
     /// A file asks for a place that can be divided by 64, for example, and gets any.
     DataLiesAnywhere => ["carrick-nt-user each_file_has_its_own_part_of_it" says "it asked for another place"];
     /// The CPU can compute with longer registers, and a program uses them although nobody keeps them for it.

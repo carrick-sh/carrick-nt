@@ -32,8 +32,6 @@ carrick_wire::mistakes! {
     ASetIsNobodysName => ["carrick-nt libraries::tests::a_function_can_be_sent_on" says "to a set of ours"];
     /// A library sends a function on to a library that isn't there, and the program hears that this one hasn't got it.
     NobodySaysWhereItWasSent => ["carrick-nt libraries::tests::a_function_can_be_sent_on" says "to one that nobody names"];
-    /// Whatever has the heads of a program is taken for a library.
-    AnyFileIsALibrary => ["carrick-nt libraries::tests::nothing_is_left_out_without_a_word" says "it isn't marked as a library"];
     /// Libraries don't count towards the limit on imports.
     OnlyFunctionsCount => ["carrick-pe-loader libraries_count_towards_the_limit_on_imports" says "one library too many"];
     /// Whoever reads a list goes on through the file, and not only to the end of its section.

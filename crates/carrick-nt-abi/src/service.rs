@@ -135,6 +135,9 @@ pub enum NtServiceId {
     LetsMutexGo = 51,
     /// Our own: opens the device that has nothing and takes everything, `NUL`. [`Opens`](crate::Opens). It gives back a handle.
     OpensNothing = 52,
+    /// Our own: this thread runs nothing of the program's any more, but for the functions that hear of the program's end. It gives back whether no other thread
+    /// does either. Then this one is the last, and tells them.
+    HasDone = 58,
 }
 
 impl NtServiceId {
@@ -194,6 +197,7 @@ impl NtServiceId {
             50 => Some(Self::MakesMutex),
             51 => Some(Self::LetsMutexGo),
             52 => Some(Self::OpensNothing),
+            58 => Some(Self::HasDone),
             _ => None,
         }
     }
@@ -260,6 +264,7 @@ impl fmt::Debug for NtServiceId {
             Self::MakesMutex => write!(f, "MakesMutex (50)"),
             Self::LetsMutexGo => write!(f, "LetsMutexGo (51)"),
             Self::OpensNothing => write!(f, "OpensNothing (52)"),
+            Self::HasDone => write!(f, "HasDone (58)"),
         }
     }
 }
@@ -319,6 +324,7 @@ impl fmt::Display for NtServiceId {
             Self::MakesMutex => write!(f, "MakesMutex"),
             Self::LetsMutexGo => write!(f, "LetsMutexGo"),
             Self::OpensNothing => write!(f, "OpensNothing"),
+            Self::HasDone => write!(f, "HasDone"),
         }
     }
 }

@@ -11,7 +11,7 @@ use crate::{
     regs::NtRegs,
     shares::Share,
     stops::{Question, Starts, Stops},
-    threads::{Ending, ItsMemory, Numbers, ThreadNr},
+    threads::{Busy, Ending, ItsMemory, Numbers, ThreadNr},
     timers::{There, Timer},
     waits::Waitable,
 };
@@ -86,6 +86,7 @@ where
             handlers: Locked::new(Handlers::none()),
             regions: Locked::new(Regions::none()),
             ending: Locked::new(Ending::NOT_YET),
+            busy: Locked::new(Busy::FIRST),
             image: what.image.and_then(|image| Node::root_of(image).ok()),
             folder: Locked::new(CurrentFolder::FIRST),
             exceptions: image.start().exceptions,
@@ -229,6 +230,7 @@ pub(crate) struct NtProcess<S: Sys> {
     /// Which addresses belong together. Nobody changes them but in a change of its space.
     pub(crate) regions: memory::Kept<S>,
     pub(crate) ending: Locked<Ending, ObjectL, S>,
+    pub(crate) busy: Locked<Busy, ObjectL, S>,
     /// The root of the image that came along.
     pub(crate) image: Option<Node<S>>,
     pub(crate) folder: Locked<CurrentFolder, ObjectL, S>,

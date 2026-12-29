@@ -72,6 +72,8 @@ carrick_wire::mistakes! {
     AnEndIsToldTooEarly => ["carrick-nt the_last_thread_says_how_the_process_ends" says "the code of another thread", "carrick-nt a_mutex_is_free_before_its_owner_has_ended" says "its mutex isn't free yet"];
     /// The last thread ends with a code, and its program ends with 0.
     TheLastThreadsCodeIsLost => ["carrick-nt a_threads_own_data_has_the_rules_of_windows" says "expected 5 (oracle), got 0 (carrick)", "carrick-nt the_last_thread_says_how_the_process_ends" says "how: Exited, code: 0"];
+    /// The last thread returns, and the program's libraries never hear that it ends.
+    NobodyIsTheLast => ["carrick-nt libraries_hear_what_they_hear_on_windows" says "Windows says something else"];
     /// A program wants to end with 5, and a mistake in the middle of that gives it another code.
     AMistakeAtTheEndCounts => ["carrick-nt a_program_that_breaks_on_its_way_out_says_so" says "Faulted, 3221225477"];
     /// A program says on its way out that it's broken, and whoever has started it hears of a good end.

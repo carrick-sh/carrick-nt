@@ -4,15 +4,15 @@
 //! Citations:
 //! - Microsoft Learn: PE Format, "The .tls Section"
 use crate::{
-    asks,
-    exceptions::carrick_unwind,
-    threads::{block, hears, our_parameters},
+    asks, carrick_ends_now,
+    exceptions::{breaks, carrick_unwind},
+    threads::{block, hears, images, our_parameters},
 };
 use carrick_nt_abi::{
     exception::{Context, Dispatcher, ExceptionRecord},
     AboveStacks, DataNumber, GuestVa, HearingFile, NtServiceId, OurParameters,
 };
-use carrick_nt_user::Reason;
+use carrick_nt_user::{turns, Hears, Reason};
 use core::arch::{asm, naked_asm};
 
 /// Whoever hears of something, and what each thread has for it.
@@ -20,6 +20,10 @@ use core::arch::{asm, naked_asm};
 struct Its {
     files: &'static [HearingFile],
     above: &'static AboveStacks,
+    /// All files but the program's own.
+    ///
+    /// Bare: a count of them.
+    libraries: usize,
 }
 impl Its {
     /// `None` if no file says anything of it.
@@ -28,7 +32,17 @@ impl Its {
         let ours: &'static OurParameters = unsafe { &*our_parameters() };
         let files = hears(ours);
         let above = &ours.above_stacks;
-        (!files.is_empty()).then_some(Its { files, above })
+        let program = images(ours).first().map(|its| its.base);
+        let is_the_programs = |its: &HearingFile| Some(its.image) == program;
+        let libraries = files
+            .iter()
+            .position(is_the_programs)
+            .unwrap_or(files.len());
+        (!files.is_empty()).then_some(Its {
+            files,
+            above,
+            libraries,
+        })
     }
     /// The word behind this thread's list of data. It isn't 0 if the thread has called the functions for its end or the program's.
     ///
@@ -73,61 +87,131 @@ pub(crate) unsafe fn begins(why: Reason) {
 }
 /// This thread ends. If one of the functions ends it once more, that is all. If it's the one that ends the program, nobody hears anything, and our
 /// kernel knows the program's code.
-pub(crate) fn thread_ends() {
+///
+/// **If it's the last thread, the program ends with this code, and its libraries hear of that too** (`entry_points.json`, "the program returns"). The functions of the
+/// program's own file don't (`tls_rules-returns.json`).
+///
+/// Bare: what the program means by a code, only it knows.
+pub(crate) fn thread_ends(code: u32) {
     // SAFETY: `begins` has filled it.
     unsafe {
         let Some(its) = Its::get() else { return };
         let has_ended = its.has_ended();
-        if *has_ended == 0 {
-            *has_ended = 1;
-            calls(its, Reason::ThreadEnds)
+        if *has_ended != 0 {
+            return;
+        }
+        *has_ended = 1;
+        calls(its, Reason::ThreadEnds);
+        let libraries = Its {
+            files: its.files.get(..its.libraries).unwrap_or_default(),
+            ..its
+        };
+        if libraries.files.is_empty() {
+            return;
+        }
+        // Our kernel never refuses it.
+        let (_, [is_last, _]) = asks(NtServiceId::HasDone, [0; 4]);
+        if is_last != 0 {
+            carrick_ends_now(libraries.tells_the_end(code))
         }
     }
 }
-/// The program wants to end with this code. If a file has functions that hear of it, all other threads go first. Then there is nobody who could
-/// do the same meanwhile, and nobody for whom one of the functions could wait for good.
-///
-/// Gives back the code that counts. If one of the functions comes here again, that is the first one, and they don't hear of it twice.
+/// The program wants to end with this code. Gives back the one that counts.
 ///
 /// Bare: what the program means by a code, only it knows.
 pub(crate) fn process_ends(code: u32) -> u32 {
-    // SAFETY: `begins` has filled it.
-    unsafe {
+    match Its::get() {
+        // SAFETY: `begins` has filled this thread's block.
+        Some(its) => unsafe { its.tells_the_end(code) },
+        None => code,
+    }
+}
+impl Its {
+    /// If a file has functions that hear of the program's end, all other threads go first. Then there is nobody who could do the same meanwhile, and nobody for
+    /// whom one of the functions could wait for good.
+    ///
+    /// Gives back the code that counts. If one of the functions comes here again, that is the first one, and they don't hear of it twice.
+    ///
+    /// Bare: what the program means by a code, only it knows.
+    unsafe fn tells_the_end(self, code: u32) -> u32 {
         let hears = |its: &HearingFile| !its.functions.is_null() || !its.entry.is_null();
-        let Some(its) = Its::get().filter(|its| its.files.iter().any(hears)) else {
+        if !self.files.iter().any(hears) {
             return code;
-        };
+        }
         // Our kernel never refuses it. If this thread is the one that goes, it doesn't come back.
         let words = [code.into(), 0, 0, 0];
         let (_, [is_first, counts]) = asks(NtServiceId::EndsOthers, words);
         if is_first != 0 {
-            *its.has_ended() = 1;
-            calls(its, Reason::ProcessEnds)
+            *self.has_ended() = 1;
+            calls(self, Reason::ProcessEnds)
         }
         // It has 32 bits.
         counts as u32
     }
 }
-type Function = unsafe extern "system" fn(GuestVa, u32, GuestVa);
+/// Tells a library's entry point (`DllMain`). If one says no as the program begins, or has an exception that it doesn't take itself, the program ends with a code of
+/// its own, and nobody hears more. If it has one as the program ends, that ends with the exception's code. What it says to anything else changes nothing. All
+/// of that is in `entry_points.json`.
+unsafe fn tells_entry(file: &HearingFile, why: Reason) {
+    if file.entry.is_null() {
+        return;
+    }
+    // It hears that way that the program begins or ends, and not that somebody loads the library or lets it go.
+    let is_the_programs = matches!(why, Reason::ProcessBegins | Reason::ProcessEnds);
+    let more = GuestVa::new(is_the_programs.into());
+    // SAFETY: the function is the file's, and its page says what it takes.
+    unsafe {
+        match why {
+            Reason::ThreadBegins | Reason::ThreadEnds => {
+                calls_it(file.image, why as u32, more, file.entry);
+            }
+            Reason::ProcessBegins => {
+                let says = calls_in_a_frame(file.image, why as u32, more, file.entry);
+                if says == 0 || says == STAYED {
+                    carrick_ends_now(CANT_BEGIN)
+                }
+            }
+            Reason::ProcessEnds => {
+                calls_or_breaks(file.image, why as u32, more, file.entry);
+            }
+        }
+    }
+}
+/// `STATUS_DLL_INIT_FAILED`.
+const CANT_BEGIN: u32 = 0xc000_0142;
+/// Calls a function at this address, and gives back what it does.
+#[unsafe(naked)]
+unsafe extern "system" fn calls_it(
+    _image: GuestVa,
+    _why: u32,
+    _more: GuestVa,
+    _function: GuestVa,
+) -> u32 {
+    naked_asm!("jmp r9")
+}
 /// "The parameter `Reserved` should be set to zero."
 unsafe fn calls(its: Its, why: Reason) {
     // SAFETY: each list is in its file, and our loader has seen its end. The functions are the file's.
     unsafe {
-        for file in its.files {
-            let mut next = file.functions.as_u64() as *const Option<Function>;
+        for (nth, hears) in turns(why, its.libraries, its.files.len()) {
+            let Some(file) = its.files.get(nth) else {
+                return;
+            };
+            if hears == Hears::EntryPoint {
+                tells_entry(file, why);
+                continue;
+            }
+            let mut next = file.functions.as_u64() as *const GuestVa;
             if next.is_null() {
                 continue;
             }
-            while let Some(function) = *next {
-                match why {
-                    Reason::ProcessEnds => {
-                        if calls_at_the_end(file.image, why as u32, GuestVa::NULL, function) != 0 {
-                            return;
-                        }
-                    }
-                    Reason::ProcessBegins | Reason::ThreadBegins | Reason::ThreadEnds => {
-                        function(file.image, why as u32, GuestVa::NULL)
-                    }
+            while !(*next).is_null() {
+                let (image, why) = (file.image, why as u32);
+                if why != Reason::ProcessEnds as u32 {
+                    calls_it(image, why, GuestVa::NULL, *next);
+                } else if calls_in_a_frame(image, why, GuestVa::NULL, *next) == STAYED {
+                    // The program ends with the code that it has already, and those behind it hear nothing.
+                    return;
                 }
                 next = next.add(1)
             }
@@ -135,35 +219,60 @@ unsafe fn calls(its: Its, why: Reason) {
     }
 }
 
-/// Calls a function that hears of the program's end. If it has an exception that none of its own frames takes, this frame does, and gives back 1: the
-/// program ends then with the code that it has already. The functions behind it hear nothing, and nobody below this frame does either
-/// (`end_asks-crashes.json`, `caught_ends-filter.json`).
-#[unsafe(naked)]
-unsafe extern "system" fn calls_at_the_end(
-    _image: GuestVa,
-    _why: u32,
-    _reserved: GuestVa,
-    _function: Function,
-) -> u32 {
-    naked_asm!(
-        ".seh_proc {this}",
-        "sub rsp, 0x28",
-        ".seh_stackalloc 0x28",
-        ".seh_endprologue",
-        "call r9",
-        "xor eax, eax",
-        "add rsp, 0x28",
-        "ret",
-        ".seh_handler {handler}, @except",
-        ".seh_endproc",
-        this = sym calls_at_the_end,
-        handler = sym stays_here,
-    );
+/// A function with a frame of 40 bytes that calls the one in its fourth argument with the other three. Its handler is asked about whatever the function's own
+/// frames haven't taken.
+macro_rules! calls_in_frame {
+    ($(#[$meta:meta])* $name:ident, $handler:ident) => {
+        $(#[$meta])*
+        #[unsafe(naked)]
+        unsafe extern "system" fn $name(
+            _image: GuestVa,
+            _why: u32,
+            _more: GuestVa,
+            _function: GuestVa,
+        ) -> u64 {
+            naked_asm!(
+                ".seh_proc {this}",
+                "sub rsp, 0x28",
+                ".seh_stackalloc 0x28",
+                ".seh_endprologue",
+                "call r9",
+                "mov eax, eax",
+                "add rsp, 0x28",
+                "ret",
+                ".seh_handler {handler}, @except",
+                ".seh_endproc",
+                this = sym $name,
+                handler = sym $handler,
+            );
+        }
+    };
 }
-/// Where the program goes on then, in the frame of [`calls_at_the_end`].
+calls_in_frame! {
+    /// Calls a function, and gives back what it does, which has 32 bits. If it has an exception that none of its own frames takes, this frame does, and gives back
+    /// [`STAYED`]. Nobody below this frame hears of that (`end_asks-crashes.json`, `caught_ends-filter.json`).
+    calls_in_a_frame, stays_here
+}
+calls_in_frame! {
+    /// The same, but the program ends with the code of such an exception, whatever it wanted to end with.
+    calls_or_breaks, breaks_here
+}
+/// The handler of that frame.
+unsafe extern "system" fn breaks_here(
+    record: *mut ExceptionRecord,
+    _frame: u64,
+    _context: *mut Context,
+    _dispatcher: *mut Dispatcher,
+) -> i32 {
+    // SAFETY: our own search says the record.
+    breaks(unsafe { (*record).code })
+}
+/// The function had an exception. No function can give this back.
+const STAYED: u64 = 1 << 32;
+/// Where the program goes on then, in the frame of [`calls_in_a_frame`].
 #[unsafe(naked)]
 unsafe extern "system" fn has_stayed() {
-    naked_asm!("mov eax, 1", "add rsp, 0x28", "ret")
+    naked_asm!("mov rax, {stayed}", "add rsp, 0x28", "ret", stayed = const STAYED)
 }
 /// The handler of that frame. It's only asked in the first pass, because in the second one it's where the program goes on.
 unsafe extern "system" fn stays_here(

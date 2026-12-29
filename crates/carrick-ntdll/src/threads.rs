@@ -170,7 +170,7 @@ unsafe extern "system" fn carrick_make_thread(
 /// Bare: a code. Only the program knows what it means.
 #[no_mangle]
 extern "system" fn carrick_exit_thread(code: u32) -> ! {
-    own_data::thread_ends();
+    own_data::thread_ends(code);
     // SAFETY: the thread ends, and nothing of its stack is needed.
     unsafe {
         asm!(

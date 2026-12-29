@@ -18,6 +18,37 @@ pub enum Reason {
     ThreadEnds = 3,
 }
 
+/// What a file has that hears of something.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hears {
+    /// The functions in its `.tls` list, from the first to the last.
+    Functions,
+    /// Its entry point, if it's a library.
+    EntryPoint,
+}
+/// Who hears of it, one after the other: which file, and what of it. The libraries are counted in the order in which they hear that the program begins, and whatever
+/// ends is told in the other direction. The program's own file is behind them, and always the last to hear (`entry_points.json`).
+///
+/// Bare: a count of libraries, one of all files, and one of those before it.
+pub fn turns(why: Reason, libraries: usize, files: usize) -> impl Iterator<Item = (usize, Hears)> {
+    let ends = match why {
+        Reason::ProcessBegins | Reason::ThreadBegins => false,
+        Reason::ThreadEnds | Reason::ProcessEnds => true,
+    };
+    let backwards = ends && !wrong!(EveryEndGoesForward);
+    let libraries = if wrong!(TheProgramIsALibrary) {
+        files
+    } else {
+        libraries
+    };
+    (0..files).flat_map(move |nth| {
+        let last = libraries.saturating_sub(nth).saturating_sub(1);
+        let is_turned = backwards && nth < libraries;
+        let file = if is_turned { last } else { nth };
+        [(file, Hears::Functions), (file, Hears::EntryPoint)]
+    })
+}
+
 /// A stack is a multiple of this, and so is all that a thread gets above it.
 const STEP: u64 = 64 << 10;
 /// Our own words begin at a multiple of this, and so does data that asks for nothing.

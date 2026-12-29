@@ -168,6 +168,11 @@ pub enum BadProgram {
         /// Its name, or `#` and its number.
         function: String,
     },
+    /// It needs this library, and Windows takes that only from its own folder, `C:\Windows\System32`. There is none.
+    NotInTheSystem {
+        /// The name of its file.
+        library: String,
+    },
     /// One of its libraries sends a function on to this one of another library, and no list of imports names that library. Nobody has looked whether there is a file.
     SentOnToNobody {
         /// The other library.
@@ -211,8 +216,6 @@ pub enum BadProgram {
     },
     /// Its file lies somewhere else than it is told.
     Elsewhere,
-    /// A library has an entry point, or functions in a `.tls` list. They would have to hear when the program starts, and nobody tells them yet.
-    EntryPoint,
     /// A library has no list of the places in it that change if it lies elsewhere, or says that it has none.
     Fixed,
     /// A library names the program's own file in its list of imports.
@@ -291,6 +294,12 @@ impl fmt::Display for BadProgram {
                     "it needs function number {number} of {library}, and we know our functions only by name"
                 )
             }
+            BadProgram::NotInTheSystem { library } => {
+                write!(
+                    f,
+                    r"it needs {library}, which has to lie in C:\Windows\System32. One beside the program doesn't count"
+                )
+            }
             BadProgram::SentOnToNobody { library, function } => {
                 write!(
                     f,
@@ -328,9 +337,6 @@ impl fmt::Display for BadProgram {
             BadProgram::NoFile { path } => write!(f, "there is no file {path}"),
             BadProgram::Elsewhere => {
                 f.write_str("it's told another path than the one where its file is")
-            }
-            BadProgram::EntryPoint => {
-                f.write_str("it has an entry point, and nobody calls those of libraries yet")
             }
             BadProgram::SharedData => {
                 f.write_str("it has a part that all processes should share, and nobody can yet")
@@ -528,6 +534,10 @@ fn laid_out(file: &[u8], more: &[Found<'_>]) -> Result<(Layout, Vec<u8>), BadPro
             &its.path
         };
         images.push((image, path.clone()))
+    }
+    // The program itself has been the first one, and hears of the beginning after all libraries.
+    if own.tls.is_some() && !wrong!(TheProgramHearsFirst) {
+        hearing.all.rotate_left(1)
     }
     let numbers = Numbers::OF_ITS_FILE;
     images.insert(

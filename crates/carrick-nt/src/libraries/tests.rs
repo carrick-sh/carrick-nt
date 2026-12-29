@@ -88,6 +88,69 @@ fn no_file_takes_the_place_of_ours() {
     ];
     assert_eq!(starts(&all), Err(missing(set, "says")));
 }
+/// Windows takes its own `ucrtbase.dll`, also for the sets of functions that are parts of it, and any other library from the program's folder first. A name without an
+/// ending means a `.dll` (`entry_points.json`: "our own ucrtbase.dll", "our own vcruntime140.dll", "a name without its end").
+#[test]
+fn some_names_mean_another_file() {
+    let some = || library(&[], RETURNS).file();
+    let has = |name: &'static str, all: &[&str]| {
+        let mut files = vec![("app/p.exe", wants(&[name]).file())];
+        files.extend(all.iter().map(|path| (*path, some())));
+        assert_eq!(
+            starts(&files),
+            paths(&files).map(drop),
+            "its function isn't found"
+        );
+        paths(&files)
+    };
+    let (beside, system) = ("app/ucrtbase.dll", "Windows/System32/ucrtbase.dll");
+    for name in [
+        "ucrtbase.dll",
+        "UCRTBASE",
+        "api-ms-win-crt-runtime-l1-1-0.dll",
+        "API-MS-WIN-CRT-heap-l1-1-0.dll",
+    ] {
+        let its = vec![r"C:\Windows\System32\ucrtbase.dll".to_owned()];
+        assert_eq!(
+            has(name, &[beside, system]),
+            Ok(its),
+            "{name} is another one"
+        );
+        let why = has(name, &[beside]).expect_err("the one beside the program counts");
+        assert!(
+            matches!(&why, BadProgram::NotInTheSystem { library } if library.eq_ignore_ascii_case("ucrtbase.dll")),
+            "{why}"
+        );
+    }
+    let its = vec![r"C:\app\vcruntime140.dll".to_owned()];
+    let both = ["app/vcruntime140.dll", "Windows/System32/vcruntime140.dll"];
+    assert_eq!(has("vcruntime140.dll", &both), Ok(its));
+    let its = vec![r"C:\app\carrick_a.dll".to_owned()];
+    assert_eq!(has("carrick_a", &["app/carrick_a.dll"]), Ok(its));
+    // One set and the library itself are one file.
+    let all = [
+        (
+            "app/p.exe",
+            wants(&[
+                "api-ms-win-crt-heap-l1-1-0.dll",
+                "ucrtbase.dll",
+                "carrick_a.dll",
+            ])
+            .file(),
+        ),
+        (
+            "app/carrick_a.dll",
+            Small {
+                offers: Offers::Elsewhere("says", "api-ms-win-crt-math-l1-1-0.says"),
+                ..library(&[], RETURNS)
+            }
+            .file(),
+        ),
+        (system, some()),
+    ];
+    assert_eq!(paths(&all).map(|its| its.len()), Ok(2), "it's there twice");
+    assert_eq!(starts(&all), Ok(()), "a function is sent on to a set of it");
+}
 #[test]
 fn what_is_missing_has_a_name() {
     let own = ("app/p.exe", wants(&["carrick_a.dll"]).file());
@@ -119,7 +182,7 @@ fn what_is_missing_has_a_name() {
     };
     assert_eq!(why, Err(nobody));
     // A name that says where to look, or has no end, or letters that nobody has asked about.
-    for name in [r"app\carrick_a.dll", "carrick_a", "", "carrick_\u{e4}.dll"] {
+    for name in [r"app\carrick_a.dll", "", "carrick_\u{e4}.dll"] {
         let own = program(&[(name, &[SAYS])], RETURNS).file();
         let why = starts(&[("app/p.exe", own), a(&[])]);
         assert_eq!(why, Err(missing(name, "says")));
@@ -164,8 +227,10 @@ fn a_circle_has_an_end() {
         ("app/carrick_a.dll", of("carrick_b.dll")),
         ("app/carrick_b.dll", of("carrick_a.dll")),
     ];
-    let each = [r"C:\app\carrick_a.dll", r"C:\app\carrick_b.dll"].map(String::from);
-    assert_eq!(paths(&all), Ok(each.to_vec()), "each is there once");
+    // Whoever is reached first begins last.
+    let each = [r"C:\app\carrick_b.dll", r"C:\app\carrick_a.dll"].map(String::from);
+    let why = "each is there once, and in its order";
+    assert_eq!(paths(&all), Ok(each.to_vec()), "{why}");
     assert_eq!(starts(&all), Ok(()));
 }
 #[test]
@@ -235,24 +300,6 @@ fn nothing_is_left_out_without_a_word() {
     };
     let good = || library(&[], RETURNS);
     assert_eq!(of(good()), Ok(()));
-    let entry = Small {
-        has_entry: true,
-        ..good()
-    };
-    assert_eq!(
-        of(entry),
-        in_a(BadProgram::EntryPoint),
-        "nobody calls its entry point"
-    );
-    let data = Small {
-        has_thread_data: true,
-        ..good()
-    };
-    assert_eq!(
-        of(data),
-        in_a(BadProgram::EntryPoint),
-        "nobody fills its data"
-    );
     let stays = Small {
         characteristics: LIBRARY | 1,
         ..good()
@@ -281,12 +328,6 @@ fn nothing_is_left_out_without_a_word() {
         in_a(BadProgram::SharedData),
         "everybody has its own"
     );
-    let no_library = Small {
-        characteristics: 0x22,
-        ..good()
-    };
-    let why = BadProgram::File(PeError::NotALibrary(0x22));
-    assert_eq!(of(no_library), in_a(why), "it isn't marked as a library");
 }
 /// The numbers of a library's functions are its file's own, and those of ours aren't Windows'. So nobody comes to one of ours by a number, not even by way of
 /// somebody else's library.

@@ -78,6 +78,7 @@ fn the_list_of_images_is_for_reading() {
         // Any file that our reader takes for a library does.
         file: OURS[0].file,
         at: VirtualAddress::new(0x7ffd_5000_0000),
+        names: Vec::new(),
     };
     let (layout, bytes) = laid_out(&hello(), &[a]).expect("it can start");
     let list = layout
@@ -447,6 +448,7 @@ fn each_file_with_data_has_a_number() {
             name: "carrick.dll".into(),
             file,
             at: VirtualAddress::new(at),
+            names: Vec::new(),
         }
     });
     let (layout, bytes) = laid_out(&own, &more).expect("it can start");
@@ -465,10 +467,10 @@ fn each_file_with_data_has_a_number() {
     let says = all.map(|its| (its.number.0, is_there(its.entry), is_there(its.functions)));
     let none = DataNumber::NONE.0;
     let right = [
-        (0, false, true),
         (1, false, true),
         (none, true, false),
         (2, true, true),
+        (0, false, true),
     ];
     assert_eq!(says, right, "another number, or another function");
     for its in all.iter().filter(|its| its.number != DataNumber::NONE) {
@@ -485,7 +487,7 @@ fn each_file_with_data_has_a_number() {
         );
     }
     let mut places = all.map(|its| its.at);
-    places[2] = u64::MAX;
+    places[1] = u64::MAX;
     places.sort_unstable();
     assert!(
         places.windows(2).all(|two| two[1] - two[0] >= 8),
