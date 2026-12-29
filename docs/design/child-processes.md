@@ -48,6 +48,8 @@ reader of program files in the kernel. The bytes of our libraries lie in the ima
 
 - **A process has an object that others can wait for,** as a thread has one today, of the same kind. It is set once, when the last thread has gone, and has the exit code from then on. It lives as long
   as somebody has a handle of it, also after the process.
+- **Its first thread is over at the same moment.** Windows doesn't promise that. When a wait for a program was over there, its first thread often wasn't yet, and in one of 20 runs that
+  one's code was still 259 (an earlier `child_rules.exe`). So no program may count on it, and whoever needs the thread waits for it too.
 - **Each process has its own handles.** A handle has one new mark: "it can be inherited". The child gets those that are marked and named in the caller's list, with the same numbers. For each of them it's one more
   handle of the same thing. So a pipe ends only when both have closed it.
 - **The child's memory** is its own from the first page. Nothing is shared or copied, unlike with `fork`.
