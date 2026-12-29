@@ -12,7 +12,7 @@
 //! **After its last leave a thread never touches the section again, unless somebody still waits.** The program may have given the memory back by then.
 //!
 //! Nobody turns around waiting. How often somebody should is only kept, for whoever reads the field.
-use crate::heap::Word;
+use crate::heap::{Shared32, Shared64, Word};
 use carrick_nt_abi::Win32Error;
 use carrick_wire::wrong;
 
@@ -30,6 +30,7 @@ pub struct Section<C, W> {
     semaphore: W,
     spins: W,
 }
+const _: () = carrick_wire::laid_out(size_of::<Section<Shared32, Shared64>>() == 40);
 /// Where its threads sleep.
 pub trait Sleeps<W> {
     /// Until somebody wakes it, or for no reason. It doesn't sleep if the word isn't `was`, and that is asked in the same step that makes it one that can be woken.

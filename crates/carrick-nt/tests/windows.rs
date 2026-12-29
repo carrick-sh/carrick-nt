@@ -10,9 +10,9 @@ use carrick_conformance_nt::{
         FILE_OPENS, FIRST_CALLS, HANDLER_EDGES, HANDLER_ENDS, HANDLER_LOOKS, HANDLER_RULES,
         HEAP_RULES, HELLO_CONSOLE, Kept, LAST_WORDS, LEFT_TWICE, LIBRARY_NAMES, LIST_FAILS,
         MEMORY_PAGES, MORE_ANSWERS, MUTEX_EDGES, NULL_DEVICE, ODD_UNWINDS, ONE_AT_A_TIME, RETURNS,
-        RUST_ASKS, RUST_NAMES, SMALL_ANSWERS, START_STATE, TEXT_RULES, THREAD_RULES, THREAD_STOPS,
-        TIMER_RULES, TLS_RULES, UNWINDING, WHAT_FOLLOWS, WIDE_EXIT, WINSOCK_START, WRITE_EDGES,
-        root,
+        RUNTIME_CALLS, RUST_ASKS, RUST_NAMES, SECTION_WAITS, SMALL_ANSWERS, START_STATE,
+        TEXT_RULES, THREAD_RULES, THREAD_STOPS, TIMER_RULES, TLS_RULES, UNWINDING, WHAT_FOLLOWS,
+        WIDE_EXIT, WINSOCK_START, WRITE_EDGES, root,
     },
     receipt::OracleReceipt,
 };
@@ -1041,38 +1041,58 @@ fn mutexes_have_the_rules_of_windows() {
         nothing_is_left(machine);
     })
 }
-/// What libuv asks as it starts. Several functions of `first_calls.exe` aren't written, and it comes as far as the first of them. Until then it says what Windows says.
-#[test]
-fn a_program_comes_as_far_as_it_can() {
-    const FIRST: &str = "EnterCriticalSection";
-    const LAST_LINE: &str =
-        "  made: count -1 times 0 owner nobody semaphore true spins 0x20007d0\r\n";
-    alone(|| {
-        let path = r"C:\first_calls.exe";
+/// A program whose list names functions that nobody has written says what Windows says until it calls the first of them. This is the last line before that.
+fn comes_as_far(what: &'static Kept, first: &'static str, last_line: &'static str) {
+    alone(move || {
+        let path = format!(r"C:\{}", what.file);
         let mut files = Folder::default();
-        files
-            .file("first_calls.exe", FIRST_CALLS.read())
-            .expect("a name");
-        let program = Program::from_files_if_missing(path, &files, IfMissing::EndsWhenCalled);
+        files.file(what.file, what.read()).expect("a name");
+        let program = Program::from_files_if_missing(&path, &files, IfMissing::EndsWhenCalled);
         let program = program.expect("it can start");
-        assert!(program.missing().iter().any(|its| its.function == FIRST));
+        assert!(program.missing().iter().any(|its| its.function == first));
         let machine = machine(1);
         let told = Parameters {
-            path: path.into(),
+            path,
             ..Parameters::default()
         };
         let its = run(&machine, program.launch(&told).expect("it can start"));
-        let theirs = recorded("first_calls").execution.stdout_raw;
-        let (until_then, _) = theirs.split_once(LAST_LINE).expect("Windows says so");
+        let theirs = recorded(what.file.trim_end_matches(".exe"));
+        let theirs = theirs.execution.stdout_raw;
+        let (until_then, _) = theirs.split_once(last_line).expect("Windows says so");
         let says = String::from_utf8(its.stdout.bytes).expect("a text");
-        assert_eq!(says, [until_then, LAST_LINE].concat());
+        assert_eq!(says, [until_then, last_line].concat());
         let why = String::from_utf8(its.stderr.bytes).expect("a text");
         assert!(
             why.to_lowercase()
-                .starts_with(&format!("kernel32.dll: {FIRST} was called").to_lowercase()),
+                .starts_with(&format!("kernel32.dll: {first} was called").to_lowercase()),
             "{why}"
         );
         assert_eq!((its.end.how, its.end.code), (How::Exited, 0xc000_0139));
         nothing_is_left(machine);
     })
+}
+/// What libuv asks as it starts.
+#[test]
+fn a_program_comes_as_far_as_it_can() {
+    comes_as_far(&FIRST_CALLS, "ReleaseSemaphore", "  taken: 0x0 0x102\r\n")
+}
+/// Three ways to make a section, with every number of tries that somebody has asked about.
+#[test]
+fn a_section_is_made_as_on_windows() {
+    let last = "section with a flag that has no name, spins 0x0: 1 error 777, count -1 times 0 owner 0 semaphore 0 spins 0x20007d0, debug information: null false, all bits true\r\n  entered: count -2 times 1\r\n";
+    comes_as_far(&RUNTIME_CALLS, "FlsAlloc", last)
+}
+/// Three threads want it and get it in the order in which they came. The fields say so all the time.
+#[test]
+fn a_section_goes_from_one_to_the_next() {
+    as_recorded(&SECTION_WAITS, How::Exited)
+}
+/// A thread that has gone still has the section. Whoever wants to enter it then would wait for good, so the program ends right there, with the code that it has.
+#[test]
+fn nobody_waits_for_a_section_at_the_end() {
+    const NAME: &str = "section_waits-ends";
+    let theirs = recorded(NAME).execution;
+    assert!(theirs.stdout_raw.ends_with("  it enters\r\n"));
+    assert_eq!(theirs.exit_code, 7);
+    as_recorded_with(&SECTION_WAITS, NAME, How::Exited)
 }
