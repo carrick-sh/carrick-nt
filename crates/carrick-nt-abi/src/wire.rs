@@ -179,7 +179,7 @@ pub struct OurParameters {
     pub standard_error: NtHandle,
     /// The variables, as `GetEnvironmentStringsW` gives them.
     pub environment: GuestVa,
-    /// The program, and behind it each library that is there from the start: a list of [`LoadedImage`]. Nobody can write to it.
+    /// The program, and behind it each library that is there from the start: a list of [`LoadedImage`]. Its pages can only be read, until the program itself changes that.
     pub images: GuestVa,
     /// Bare: a count.
     pub images_count: u64,

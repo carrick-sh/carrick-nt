@@ -30,14 +30,14 @@ unsafe fn images() -> &'static [LoadedImage] {
     let ours = &(*process()).ours;
     #[expect(
         clippy::disallowed_methods,
-        reason = "the list is an address and a count, and nobody can change it"
+        reason = "the list is an address and a count, and only the program itself could change it"
     )]
     core::slice::from_raw_parts(
         ours.images.as_u64() as *const LoadedImage,
         ours.images_count as usize,
     )
 }
-/// Nobody can change it either.
+/// The same is true of it.
 unsafe fn path(its: &UnicodeString) -> &'static [u16] {
     if its.buffer == GuestVa::NULL {
         return &[];

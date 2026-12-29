@@ -5,13 +5,16 @@
 
 use crate::error::{ExportError, ImportError};
 use crate::headers::{PeHeaders, IMAGE_DIRECTORY_ENTRY_EXPORT};
-use crate::imports::{ExportProvider, ImportSymbolRef};
+use crate::imports::{ExportProvider, ImportSymbolRef, MAX_IMPORT_NAME_LEN};
 use crate::plan::VirtualAddress;
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use carrick_nt_abi::{exports::ExportDirectory, Image, NoText, Rva};
 use carrick_wire::{wrong, Cursor};
+
+/// A number has 16 bits, so nobody can use more functions than these. A function can have several names, but a list may not have more names than this either.
+const MOST: usize = 1 << 16;
 
 /// Target of an export table entry: either a direct function RVA or a forwarder string.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -32,7 +35,7 @@ pub struct ExportEntry {
 }
 
 /// Information parsed from a PE image's `IMAGE_EXPORT_DIRECTORY`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ExportDirectoryInfo {
     /// Internal ASCII DLL name recorded in the export header.
     pub dll_name: String,
@@ -58,7 +61,7 @@ impl ExportDirectoryInfo {
     }
 }
 
-/// Copies names out of the image, as long as all of them together are no longer than its file.
+/// Copies names out of the image. None is longer than one in a list of imports can be, and all of them together are no longer than its file.
 struct Names<'a> {
     image: Image<'a>,
     limit: usize,
@@ -71,8 +74,14 @@ impl Names<'_> {
         let too_long = ExportError::NamesTooLong { limit: self.limit };
         // The zero counts too.
         let most = self.left.checked_sub(1).ok_or(too_long.clone())?;
-        let text = its.text(most).map_err(|why| match why {
+        let limit = if wrong!(ExportedNamesHaveNoLimit) {
+            usize::MAX
+        } else {
+            MAX_IMPORT_NAME_LEN
+        };
+        let text = its.text(most.min(limit)).map_err(|why| match why {
             NoText::HasNoEnd => ExportError::InvalidString { rva },
+            NoText::IsTooLong if limit < most => ExportError::NameTooLong { rva, limit },
             NoText::IsTooLong => too_long,
         })?;
         if !wrong!(NamesAreForNothing) {
@@ -114,6 +123,11 @@ pub fn parse_export_directory(
     let address_table_rva = raw_export.functions;
     let name_pointer_rva = raw_export.names;
     let ordinal_table_rva = raw_export.ordinals;
+
+    let is_too_many = |count: u32| count as usize > MOST;
+    if (is_too_many(num_functions) || is_too_many(num_names)) && !wrong!(AnyNumberOfNames) {
+        return Err(ExportError::TooMany { limit: MOST });
+    }
 
     let mut names = Names {
         image,
@@ -195,7 +209,13 @@ pub struct PeExportProvider {
     modules: BTreeMap<String, (VirtualAddress, ExportDirectoryInfo)>,
     /// Libraries whose functions nobody gets by a number, also not by way of another library.
     only_by_name: BTreeSet<String>,
+    /// Which library somebody means who sends a function on to this name.
+    other_names: Option<OtherNames>,
 }
+/// The name of the library behind another name, if this is one.
+///
+/// Bare: names of libraries.
+pub type OtherNames = fn(&str) -> Option<&'static str>;
 
 impl PeExportProvider {
     /// Creates an empty PE export provider.
@@ -203,6 +223,14 @@ impl PeExportProvider {
         Self {
             modules: BTreeMap::new(),
             only_by_name: BTreeSet::new(),
+            other_names: None,
+        }
+    }
+    /// The same, and some libraries have more than one name.
+    pub fn with_other_names(other_names: OtherNames) -> Self {
+        Self {
+            other_names: Some(other_names),
+            ..Self::new()
         }
     }
 
@@ -244,17 +272,23 @@ impl PeExportProvider {
         depth: usize,
     ) -> Result<VirtualAddress, ImportError> {
         if depth > 16 {
-            return Err(ImportError::SymbolNotFound {
-                dll: dll.into(),
-                symbol: "forwarder recursion limit exceeded".into(),
-            });
+            return Err(ImportError::SentOnWithoutEnd { dll: dll.into() });
         }
+        let is_sent = depth != 0;
+        let other = self
+            .other_names
+            .filter(|_| is_sent && !wrong!(ASetIsNobodysName));
+        let dll = other.and_then(|other| other(dll)).unwrap_or(dll);
 
         let (_, (base_va, export_info)) = self
             .modules
             .iter()
             .find(|(k, _)| k.eq_ignore_ascii_case(dll))
             .ok_or_else(|| match symbol {
+                _ if is_sent && !wrong!(NobodySaysWhereItWasSent) => ImportError::SentOnToNobody {
+                    dll: dll.into(),
+                    symbol: symbol.to_owned().to_string(),
+                },
                 ImportSymbolRef::Named(name) => ImportError::SymbolNotFound {
                     dll: dll.into(),
                     symbol: name.into(),

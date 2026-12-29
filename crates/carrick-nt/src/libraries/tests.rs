@@ -113,7 +113,11 @@ fn what_is_missing_has_a_name() {
         ..library(&[], RETURNS)
     };
     let why = starts(&[own.clone(), ("app/carrick_a.dll", elsewhere.file())]);
-    assert_eq!(why, Err(missing("carrick_c.dll", "runs")));
+    let nobody = BadProgram::SentOnToNobody {
+        library: "carrick_c.dll".into(),
+        function: "runs".into(),
+    };
+    assert_eq!(why, Err(nobody));
     // A name that says where to look, or has no end, or letters that nobody has asked about.
     for name in [r"app\carrick_a.dll", "carrick_a", "", "carrick_\u{e4}.dll"] {
         let own = program(&[(name, &[SAYS])], RETURNS).file();
@@ -205,6 +209,16 @@ fn all_files_have_one_limit() {
     assert_eq!(all(&long, 2), Ok(()));
     let third = |what| Err(BadProgram::TooMuch(what).of_library("carrick_c.dll"));
     assert_eq!(all(&long, 3), third(Limit::Bytes), "too many bytes");
+    // The same in the file alone, behind all that the heads name.
+    let names = ["carrick_a.dll", "carrick_b.dll", "carrick_c.dll"];
+    let mut files = drive(&[("app/p.exe", wants(&names).file())]);
+    for name in names {
+        let mut file = library(&[], RETURNS).file();
+        file.resize(24 << 20, 0);
+        files.file(&format!("app/{name}"), file).expect("a name");
+    }
+    let why = Program::from_files(AT, &files).map(drop);
+    assert_eq!(why, third(Limit::Bytes), "too long on the drive");
     let many = vec![Wants::Name("WriteFile"); 1500];
     let many = library(&[("kernel32.dll", &many)], RETURNS);
     assert_eq!(all(&many, 2), Ok(()));
@@ -243,7 +257,21 @@ fn nothing_is_left_out_without_a_word() {
         characteristics: LIBRARY | 1,
         ..good()
     };
-    assert_eq!(of(stays), in_a(BadProgram::Place), "it can't lie elsewhere");
+    assert_eq!(of(stays), in_a(BadProgram::Fixed), "it can't lie elsewhere");
+    let says_nothing = Small {
+        says_what_moves: false,
+        ..good()
+    };
+    let why = of(says_nothing);
+    assert_eq!(
+        why,
+        in_a(BadProgram::Fixed),
+        "nobody knows what to change in it"
+    );
+    assert_eq!(
+        why.expect_err("it can't start").to_string(),
+        "carrick_a.dll can't be used: it has no list of relocations, so it can only lie at its own place, and nobody gives it that"
+    );
     let shared = Small {
         section: good().section | 0x1000_0000,
         ..good()
@@ -287,6 +315,71 @@ fn a_number_is_good_in_its_own_file() {
         Err(why),
         "a wrong function of ours"
     );
+}
+/// A library says that its function is one of another library's. Whoever wants it gets that one, or hears why not.
+#[test]
+fn a_function_can_be_sent_on() {
+    let own = || ("app/p.exe", wants(&["carrick_a.dll"]).file());
+    let to = |name, wants: &[(&'static str, &[Wants])]| {
+        let its = Small {
+            offers: Offers::Elsewhere("says", name),
+            ..library(wants, RETURNS)
+        };
+        its.file()
+    };
+    let one = |name| starts(&[own(), ("app/carrick_a.dll", to(name, &[]))]);
+    assert_eq!(one("KERNEL32.WriteFile"), Ok(()));
+    assert_eq!(
+        one("api-ms-win-core-synch-l1-2-0.WaitOnAddress"),
+        Ok(()),
+        "to a set of ours"
+    );
+    let nobody = BadProgram::SentOnToNobody {
+        library: "carrick_b.dll".into(),
+        function: "says".into(),
+    };
+    let text = nobody.to_string();
+    assert_eq!(
+        one("carrick_b.says"),
+        Err(nobody),
+        "to one that nobody names"
+    );
+    assert_eq!(
+        text,
+        "a function that it needs is sent on to `says` of carrick_b.dll, and no list of imports names that library"
+    );
+    // The other one is there, and hasn't got it, or offers nothing at all.
+    let nothing = Small {
+        offers: Offers::Nothing,
+        ..library(&[], RETURNS)
+    };
+    for b in [library(&[], RETURNS), nothing] {
+        let all = [
+            own(),
+            (
+                "app/carrick_a.dll",
+                to("carrick_b.runs", &[("carrick_b.dll", &[])]),
+            ),
+            ("app/carrick_b.dll", b.file()),
+        ];
+        assert_eq!(starts(&all), Err(missing("carrick_b.dll", "runs")));
+    }
+    let circle = BadProgram::SentOnWithoutEnd {
+        library: "carrick_a.dll".into(),
+    };
+    let text = circle.to_string();
+    assert_eq!(one("carrick_a.says"), Err(circle), "to itself");
+    assert_eq!(
+        text,
+        "a function that it needs is sent on from library to library without an end, and carrick_a.dll would be next"
+    );
+}
+#[test]
+fn a_library_can_name_the_program() {
+    let own = ("app/p.exe", wants(&["carrick_a.dll"]).file());
+    let a = library(&[("P.exe", &[SAYS])], RETURNS).file();
+    let why = starts(&[own, ("app/carrick_a.dll", a)]);
+    assert_eq!(why, in_a(BadProgram::NamesTheProgram));
 }
 /// Somebody else has made the file. Whatever is in it, there is an answer, and the same one twice.
 #[test]

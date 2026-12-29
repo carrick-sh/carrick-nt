@@ -33,7 +33,7 @@ const HEARS: &str = "carrick_exception";
 /// The heap's region has 64 GiB below all of them.
 const HEAP_AT: u64 = 0x7fe0_0000_0000;
 const PARAMETERS_AT: u64 = 0x7ffc_0000_0000;
-/// The list of all images. Nobody can write there. Behind these blocks come our libraries ([`OURS`]) and all others.
+/// The list of all images. Its pages can only be read. The program can change that for itself, as for any page of its own. Behind these blocks come our libraries ([`OURS`]) and all others.
 const IMAGES_AT: u64 = 0x7ffc_0400_0000;
 const PROCESS_AT: u64 = 0x7ffc_1000_0000;
 const THREAD_AT: u64 = 0x7ffc_2000_0000;
@@ -168,6 +168,18 @@ pub enum BadProgram {
         /// Its name, or `#` and its number.
         function: String,
     },
+    /// One of its libraries sends a function on to this one of another library, and no list of imports names that library. Nobody has looked whether there is a file.
+    SentOnToNobody {
+        /// The other library.
+        library: String,
+        /// Its name there, or `#` and its number.
+        function: String,
+    },
+    /// Its libraries send a function on and on, and this is where somebody has stopped.
+    SentOnWithoutEnd {
+        /// The library that would be next.
+        library: String,
+    },
     /// It wants a function of one of our libraries by its number. Ours have other numbers than Windows' own, so it would get a wrong one.
     ByNumber {
         /// The file, as the program calls it.
@@ -201,6 +213,10 @@ pub enum BadProgram {
     Elsewhere,
     /// A library has an entry point, or functions in a `.tls` list. They would have to hear when the program starts, and nobody tells them yet.
     EntryPoint,
+    /// A library has no list of the places in it that change if it lies elsewhere, or says that it has none.
+    Fixed,
+    /// A library names the program's own file in its list of imports.
+    NamesTheProgram,
     /// A library has a part that all processes should share. Each would have its own.
     SharedData,
     /// All files of the program together have too much of something.
@@ -242,6 +258,13 @@ impl From<PeError> for BadProgram {
                 library: dll,
                 number: ordinal,
             }
+        } else if let PeError::Import(ImportError::SentOnToNobody { dll, symbol }) = why {
+            BadProgram::SentOnToNobody {
+                library: dll,
+                function: symbol,
+            }
+        } else if let PeError::Import(ImportError::SentOnWithoutEnd { dll }) = why {
+            BadProgram::SentOnWithoutEnd { library: dll }
         } else {
             BadProgram::File(why)
         }
@@ -267,6 +290,24 @@ impl fmt::Display for BadProgram {
                     f,
                     "it needs function number {number} of {library}, and we know our functions only by name"
                 )
+            }
+            BadProgram::SentOnToNobody { library, function } => {
+                write!(
+                    f,
+                    "a function that it needs is sent on to `{function}` of {library}, and no list of imports names that library"
+                )
+            }
+            BadProgram::SentOnWithoutEnd { library } => {
+                write!(
+                    f,
+                    "a function that it needs is sent on from library to library without an end, and {library} would be next"
+                )
+            }
+            BadProgram::Fixed => f.write_str(
+                "it has no list of relocations, so it can only lie at its own place, and nobody gives it that",
+            ),
+            BadProgram::NamesTheProgram => {
+                f.write_str("it wants functions of the program itself, and nobody looks there yet")
             }
             BadProgram::Place => f.write_str("it wants to lie where it can't"),
             BadProgram::CommandLine => f.write_str("its command line is too long, or has a zero"),
@@ -370,10 +411,15 @@ fn list_of(
     }
     bytes.extend(hears.iter().flat_map(|its| bytes_of(its).to_vec()));
     bytes.extend(texts);
+    let rights = if wrong!(TheListCanBeWritten) {
+        WRITE
+    } else {
+        READ
+    };
     let its = Piece {
         at: IMAGES_AT,
         pages: pages_for(bytes.len()),
-        rights: Some(READ),
+        rights: Some(rights),
         begins: Some(Region::Own),
         bytes,
     };
@@ -466,12 +512,22 @@ fn laid_out(file: &[u8], more: &[Found<'_>]) -> Result<(Layout, Vec<u8>), BadPro
     let hears = Some(&mut hearing);
     let own = lay_out(file, None, Wanted::Program, &libraries, &mut all, hears)?;
     for its in more {
-        let (numbers, at) = (Numbers::OF_ITS_FILE, Some(its.at.as_u64()));
+        let numbers = if wrong!(AllNumbersAreOurs) {
+            Numbers::OURS
+        } else {
+            Numbers::OF_ITS_FILE
+        };
+        let at = Some(its.at.as_u64());
         let hears = Some(&mut hearing);
         let plan = lay_out(its.file, at, Wanted::Library, &libraries, &mut all, hears);
         let image = plan.and_then(|plan| loaded(its.file, Wanted::Library, numbers, &plan));
         let image = image.map_err(|why| why.of_library(&its.name))?;
-        images.push((image, its.path.clone()))
+        let path = if wrong!(ALibraryHasOnlyItsName) {
+            &its.name
+        } else {
+            &its.path
+        };
+        images.push((image, path.clone()))
     }
     let numbers = Numbers::OF_ITS_FILE;
     images.insert(
