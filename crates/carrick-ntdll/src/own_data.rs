@@ -12,7 +12,7 @@ use carrick_nt_abi::{
     exception::{Context, Dispatcher, ExceptionRecord},
     GuestVa, NtServiceId, NtStatus, ThreadData,
 };
-use carrick_nt_user::{words_behind, Reason};
+use carrick_nt_user::{if_it_fails, words_behind, IfItFails, Reason};
 use core::arch::{asm, naked_asm};
 
 /// Behind the thread's data. The block of the thread points here.
@@ -105,7 +105,8 @@ pub(crate) fn process_ends(code: u32) -> u32 {
 /// It's this thread's turn to call the functions. **Only whoever has taken it can give it on,** and never asks the list again: a function can change the
 /// list meanwhile.
 ///
-/// If a function ends its thread, leaves with a jump or fails, nobody gives it on here. The thread keeps it then until it ends, and our kernel gives it on.
+/// If a function ends its thread or leaves with a jump, nobody gives it on here. The thread keeps it then until it ends, and our kernel gives it on. If it fails as
+/// its thread ends, it gives it on like any other: the exception stays inside.
 #[must_use]
 struct Turn {
     /// Our kernel says no to only one thing: a thread that has taken it 2,147,483,648 times and never given it on. It goes on, and has nothing to give on.
@@ -144,24 +145,22 @@ unsafe fn calls(its: &ThreadData, why: Reason) {
             return;
         }
         while let Some(function) = *next {
-            match why {
-                Reason::ProcessEnds => {
+            match if_it_fails(why) {
+                IfItFails::Stays => {
                     if calls_at_the_end(image, why as u32, GuestVa::NULL, function) != 0 {
                         return;
                     }
                 }
-                Reason::ProcessBegins | Reason::ThreadBegins | Reason::ThreadEnds => {
-                    function(image, why as u32, GuestVa::NULL)
-                }
+                IfItFails::GoesUp => function(image, why as u32, GuestVa::NULL),
             }
             next = next.add(1)
         }
     }
 }
 
-/// Calls a function that hears of the program's end. If it has an exception that none of its own frames takes, this frame does, and gives back 1: the
-/// program ends then with the code that it has already. The functions behind it hear nothing, and nobody below this frame does either
-/// (`end_asks-crashes.json`, `caught_ends-filter.json`).
+/// Calls a function that hears of the program's end, or of its thread's. If it has an exception that none of its own frames takes, this frame does, and gives back 1: the
+/// program or the thread ends then with the code that it has already. The functions behind it hear nothing, and nobody below this frame does either
+/// (`end_asks-crashes.json`, `caught_ends-filter.json`, `ends_inside-frame.json`).
 #[unsafe(naked)]
 unsafe extern "system" fn calls_at_the_end(
     _image: GuestVa,

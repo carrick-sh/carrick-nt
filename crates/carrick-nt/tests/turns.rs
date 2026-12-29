@@ -126,6 +126,82 @@ fn a_thread_that_runs_has_no_turn() {
     })
 }
 
+// Two threads, one after the other. Each ends itself with 7, and the function reads where nothing is as it hears of that. Whoever is asked about exceptions that nobody
+// takes ends the program with 3. The program ends with the sum of what both waits say and of both codes.
+file!(
+    fails_at_an_end_file,
+    [
+        50 "CreateThread",
+        51 "ExitThread",
+        52 "GetExitCodeThread",
+        53 "SetUnhandledExceptionFilter",
+        54 "TerminateProcess",
+        56 "WaitForSingleObject",
+    ],
+    "jmp 21f",
+    ".balign 16",
+    // `IMAGE_TLS_DIRECTORY64`, at 0x1010: no first bytes, and 16 zeros.
+    ".quad 0, 0",
+    ".quad 0x140001000 + (73f - 20b), 0x140001000 + (74f - 20b)",
+    ".long 16, 0",
+    "73: .long 0, 0",
+    "74: .quad 0x140001000 + (25f - 20b), 0",
+    "21: sub rsp, 56",
+    "lea rcx, [rip + 23f]",
+    "call qword ptr [rip + 53f]",
+    "xor edi, edi",
+    "mov esi, 2",
+    "22: xor ecx, ecx",
+    "xor edx, edx",
+    "lea r8, [rip + 24f]",
+    "xor r9d, r9d",
+    "mov qword ptr [rsp + 32], 0",
+    "mov qword ptr [rsp + 40], 0",
+    "call qword ptr [rip + 50f]",
+    "mov rbx, rax",
+    "mov rcx, rax",
+    "mov edx, 20000",
+    "call qword ptr [rip + 56f]",
+    "add edi, eax",
+    "mov rcx, rbx",
+    "lea rdx, [rsp + 48]",
+    "call qword ptr [rip + 52f]",
+    "add edi, [rsp + 48]",
+    "dec esi",
+    "jnz 22b",
+    "mov edx, edi",
+    "26: mov rcx, -1",
+    "call qword ptr [rip + 54f]",
+    "ud2",
+    // Whoever is asked.
+    "23: sub rsp, 40",
+    "mov edx, 3",
+    "jmp 26b",
+    // What each of them runs.
+    "24: sub rsp, 40",
+    "mov ecx, 7",
+    "call qword ptr [rip + 51f]",
+    "ud2",
+    // The function that hears.
+    "25: cmp edx, 3",
+    "jne 27f",
+    "mov ecx, 0x1000",
+    "mov eax, [rcx]",
+    "27: ret",
+);
+/// The thread ends with its own code, nobody is asked about the exception, and the next one gets its turn, as on Windows (`ends_inside-frame.json`).
+#[test]
+fn a_function_that_fails_at_a_threads_end_stops_nobody() {
+    alone(|| {
+        let machine = machine(1);
+        let what = Program::new(&with_data(fails_at_an_end_file())).expect("it can start");
+        let what = what.launch(&Parameters::default()).expect("it can start");
+        let End { how, code } = run(&machine, what).end;
+        assert_eq!((how, code), (How::Exited, 14), "the exception went further");
+        nothing_is_left(machine);
+    })
+}
+
 // It makes 2,000 threads, waits for the end of each, and closes its handle. As every second one begins, the function ends it, so nobody gives that turn on. That thread's
 // code is 1 and the others' is 0, and the program ends with the sum.
 file!(
