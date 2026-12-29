@@ -17,10 +17,10 @@ use carrick_nt_abi::{
     LoadedImage, NtServiceId, NtStatus, OurParameters,
 };
 use carrick_nt_user::{
-    ask_the_list, be_exact, land, leave_all, only_what_counts, Another, Asked, Before, Came,
-    CodeVa, End, Exception, Functions, Handles, HowFar, Image, Landing, Left, List, Lost, Module,
-    Modules, Program, Register, Registers, Rest, Says, StackRange, StackVa, Steps, Turn,
-    VectorRegister, Verdict, Way, WHOLE_STACK,
+    ask_the_list, be_exact, called_first, land, leave_all, only_what_counts, Another, Asked,
+    Before, Came, CodeVa, End, Exception, Functions, Handles, HowFar, Image, Landing, Left, List,
+    Lost, Module, Modules, Program, Register, Registers, Rest, Says, StackRange, StackVa, Steps,
+    Turn, VectorRegister, Verdict, Way, WHOLE_STACK,
 };
 use core::{
     arch::{asm, global_asm, naked_asm},
@@ -792,12 +792,9 @@ unsafe extern "system" fn unwinds(told: *mut Told) -> ! {
         Ok(()) => {
             registers.put_into(&mut its.context);
             // SAFETY: as above.
-            let theirs = unsafe { &*hearing.record };
-            let calls_first =
-                NtStatus::STATUS_UNWIND_CONSOLIDATE.as_u32() == theirs.code && theirs.count != 0;
-            if calls_first {
+            if let Some(function) = called_first(unsafe { &*hearing.record }) {
                 // SAFETY: the record says that it wants this.
-                unsafe { calls_before_it_lands(theirs, &registers, its) }
+                unsafe { calls_before_it_lands(function, hearing.record, &registers, its) }
             }
             // SAFETY: the program has said that it goes on there.
             unsafe { goes_on(&its.context, &its.upper) }
@@ -841,7 +838,7 @@ const KEPT_REGISTERS: [Register; 8] = [
     Register::R15,
 ];
 /// "RtlRestoreContext function", for a record with the code `STATUS_UNWIND_CONSOLIDATE`: the frames have been left, and before the program goes on
-/// it calls the function that the record's first argument names, with the record. That one says where the program goes on.
+/// it calls this function with the record. That one says where the program goes on.
 ///
 /// The frames that were left are still there in memory while it runs, because what somebody has thrown lies in one of them. But nobody may come to
 /// them any more. So this function's frame looks as if the CPU had stopped the program where it lands, and whoever goes up from here comes there.
@@ -852,12 +849,11 @@ const KEPT_REGISTERS: [Register; 8] = [
 /// The record's function has to be one, and nobody comes back from here.
 #[inline(never)]
 unsafe fn calls_before_it_lands(
+    CodeVa(function): CodeVa,
     record: *const ExceptionRecord,
     lands_with: &Registers,
     told: &mut Told,
 ) -> ! {
-    // SAFETY: the caller has read it.
-    let [function, ..] = unsafe { (*record).arguments };
     let mut vectors = [[0; 2]; 10];
     for (to, number) in vectors.iter_mut().zip(6..) {
         if let Some(which) = VectorRegister::new(number) {

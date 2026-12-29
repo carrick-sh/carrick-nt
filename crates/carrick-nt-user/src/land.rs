@@ -6,6 +6,7 @@ use crate::{
     StackRange, StackVa, Steps,
     dispatch::{FRAME_ASKS_THE_NEXT, FRAME_SAYS_COLLIDED, Up},
 };
+use carrick_nt_abi::{NtStatus, exception::ExceptionRecord};
 use carrick_wire::wrong;
 
 /// Where a program goes on.
@@ -71,6 +72,18 @@ impl Left<'_, '_> {
         }
         flags
     }
+}
+
+/// "RtlRestoreContext": with this code, the record's first argument is a function. The program calls it after all frames have heard, and before it goes on. It
+/// says where that is.
+///
+/// Without arguments nobody is called. The page doesn't say so, and `calls_first.exe` asks Windows.
+pub fn called_first(record: &ExceptionRecord) -> Option<CodeVa> {
+    let [function, ..] = record.arguments;
+    let wants = record.code == NtStatus::STATUS_UNWIND_CONSOLIDATE.as_u32()
+        || wrong!(AnyCodeCallsAFunction);
+    let names_it = record.count != 0 || wrong!(ARecordWithoutArgumentsHasOne);
+    (wants && names_it).then_some(CodeVa(function))
 }
 
 /// Goes up from `registers` to the frame that has taken the exception. Afterwards they are those with which the program goes on there.

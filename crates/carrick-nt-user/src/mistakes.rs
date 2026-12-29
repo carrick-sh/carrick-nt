@@ -48,6 +48,10 @@ carrick_wire::mistakes! {
     AHandlerBeginsAgain => ["carrick-nt-user a_handler_goes_on_where_it_was" says "it begins again"];
     /// The handler of the frame above finds how far the one below has come, and leaves out parts of its own.
     TheNextHandlerGoesOnThere => ["carrick-nt-user a_handler_goes_on_where_it_was" says "the next one begins in the middle"];
+    /// An exception has arguments of its own, and the first one is taken for a function that the program calls before it goes on.
+    AnyCodeCallsAFunction => ["carrick-nt-user a_record_names_who_is_called_first" says "an ordinary exception"];
+    /// A record says that it has no arguments, and whatever lies there is called.
+    ARecordWithoutArgumentsHasOne => ["carrick-nt-user a_record_names_who_is_called_first" says "there is no argument"];
     /// The program goes on in the right place, and what the frames have kept for it on the stack stays there.
     ARegisterIsLostOnTheWay => ["carrick-conformance-nt both_passes_go_as_on_windows" says "it goes on with other registers"];
     /// The same for 3 while a frame is left.

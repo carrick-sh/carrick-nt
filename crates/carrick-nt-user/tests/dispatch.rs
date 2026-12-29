@@ -1,9 +1,10 @@
 //! Who is asked about an exception. The program here has functions of the simplest kind, a stack that we fill, and handlers that only note
 //! that somebody has asked them.
+use carrick_nt_abi::{NtStatus, exception::ExceptionRecord};
 use carrick_nt_user::{
     Another, Asked, BadUnwind, CodeVa, End, Exception, Functions, HowFar, Image, Landing, Left,
     List, Lost, Module, Program, Register, Registers, Rva, Says, StackRange, StackVa, Turn,
-    Verdict, Way, dispatch, land, leave_all,
+    Verdict, Way, called_first, dispatch, land, leave_all,
 };
 use carrick_wire::bytes_of;
 use std::{collections::BTreeMap, ops::Bound};
@@ -848,6 +849,28 @@ fn a_handler_goes_on_where_it_was() {
     assert_eq!(again, (6, HowFar(12)), "it begins again");
     assert_eq!(once_more, again, "it has said so itself");
     assert_eq!(next, (2, HowFar(0)), "the next one begins in the middle");
+}
+/// "RtlRestoreContext", and `calls_first.exe`.
+#[test]
+fn a_record_names_who_is_called_first() {
+    let calls = |code: NtStatus, count| {
+        let arguments = [BASE; 15];
+        called_first(&ExceptionRecord {
+            code: code.as_u32(),
+            count,
+            arguments,
+            flags: 0,
+            before: 0,
+            address: BASE,
+            unused: 0,
+        })
+    };
+    let its = NtStatus::STATUS_UNWIND_CONSOLIDATE;
+    assert_eq!(calls(its, 1), Some(CodeVa(BASE)));
+    assert_eq!(calls(its, 3), Some(CodeVa(BASE)));
+    let ordinary = calls(NtStatus::STATUS_ACCESS_VIOLATION, 2);
+    assert_eq!(ordinary, None, "an ordinary exception");
+    assert_eq!(calls(its, 0), None, "there is no argument");
 }
 #[test]
 fn a_landing_that_isnt_there_is_refused() {
