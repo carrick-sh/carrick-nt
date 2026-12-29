@@ -369,6 +369,12 @@ pub const SLOT_LEAVES: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/slot_leaves",
     kind: Kind::Program,
 };
+/// What happens if a slot's function ends its thread.
+pub const SLOT_EXITS: Kept = Kept {
+    file: "slot_exits.exe",
+    package: "crates/carrick-conformance-nt/fixtures/slot_exits",
+    kind: Kind::Program,
+};
 /// How a program begins its use of sockets.
 pub const WINSOCK_START: Kept = Kept {
     file: "winsock_start.exe",
@@ -633,7 +639,7 @@ pub const USER32: Kept = Kept {
     package: "crates/carrick-user32",
     kind: Kind::Library,
 };
-pub const ALL: [Kept; 91] = [
+pub const ALL: [Kept; 92] = [
     HELLO_CONSOLE,
     ECHO_CMDLINE_ENV,
     START_STATE,
@@ -682,6 +688,7 @@ pub const ALL: [Kept; 91] = [
     LEFT_TO_RUN,
     SLOT_FREES,
     SLOT_LEAVES,
+    SLOT_EXITS,
     NULL_DEVICE,
     WHAT_FOLLOWS,
     FOLDER_LISTS,
@@ -875,7 +882,7 @@ pub const RECORDINGS: [Recording; 185] = [
     plain("left_to_run", LEFT_TO_RUN),
     plain("slot_frees", SLOT_FREES),
     ends("slot_leaves-caught", SLOT_LEAVES, &["watch", "caught"]),
-    ends("slot_leaves-exits", SLOT_LEAVES, &["watch", "exits"]),
+    plain("slot_exits", SLOT_EXITS),
     ends("slot_leaves-itself", SLOT_LEAVES, &["watch", "itself"]),
     ends("slot_leaves-twice", SLOT_LEAVES, &["watch", "twice"]),
     ends("slot_leaves-both", SLOT_LEAVES, &["watch", "both"]),
