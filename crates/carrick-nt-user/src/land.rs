@@ -161,9 +161,10 @@ fn leaves<'a>(
                     continue;
                 }
                 Says::Answer(answer) => return Err(Lost::Answer(answer)),
-                Says::WasUnwinding(there, its) | Says::WasEnding(there, its) => {
+                says @ (Says::WasUnwinding(there, its) | Says::WasEnding(there, its)) => {
                     up.jump(there, registers, stack)?;
-                    if !wrong!(AHandlerBeginsAgain) {
+                    let ends = matches!(says, Says::WasEnding(..));
+                    if !wrong!(AHandlerBeginsAgain) && !(ends && wrong!(AnEndBeginsItAgain)) {
                         how_far = its
                     }
                     collided = true;

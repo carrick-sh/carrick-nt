@@ -431,6 +431,7 @@ fn way_up<'a>(
             program,
             steps,
         )?;
+        let is_asked = up.handler.is_some();
         if let Some(says) = up.asks(registers.pc, &caller, (was_asking, how_far), program) {
             match says {
                 Says::Answer(FRAME_GOES_ON) => return Ok(Found::GoesOn),
@@ -440,6 +441,9 @@ fn way_up<'a>(
                 }
                 Says::Answer(FRAME_SAYS_COLLIDED) if !wrong!(NobodyMaySayCollided) => {
                     asked_again = true;
+                    if wrong!(ASecondLookBeginsItAgain) {
+                        how_far = HowFar::default()
+                    }
                     continue;
                 }
                 Says::Answer(_) => return Ok(Found::Instead(Another::BadAnswer)),
@@ -458,7 +462,8 @@ fn way_up<'a>(
             }
         }
         registers.clone_from(&caller);
-        if !wrong!(TheSearchGoesOnInTheMiddle) {
+        // Also after a frame that wasn't asked, because its handler is only for the second pass.
+        if !wrong!(TheSearchGoesOnInTheMiddle) && (is_asked || !wrong!(ItGoesPastAFrame)) {
             how_far = HowFar::default()
         }
         if asked_again && registers.pc != CodeVa(0) {
