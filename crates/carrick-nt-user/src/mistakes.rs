@@ -261,4 +261,20 @@ carrick_wire::mistakes! {
     EachLeaveWakesOne => ["carrick-nt-user section::model::whoever_finds_it_taken_waits_again" says "deadlock"];
     /// A thread has left a section, and another one has given its memory back. Then the first one writes there.
     WhoLeavesTouchesItLater => ["carrick-nt-user section::model::nobody_touches_a_section_that_is_gone" says "somebody has touched it"];
+    /// A thread takes a small lock that somebody has.
+    ALockIsNeverTaken => ["carrick-nt-user small::model::one_has_a_lock_alone_or_all_share_it" says "two had it alone"];
+    /// Threads come and share a small lock all the time, and the one that waits to have it alone never gets it.
+    ASharerPassesWhoWaits => ["carrick-nt-user a_lock_says_who_may_share_it" says "one waits to have it alone"];
+    /// The last one gives a small lock back, and tells nobody.
+    ALockIsGivenBackInSilence => ["carrick-nt-user small::model::the_last_one_wakes_all_that_wait" says "deadlock"];
+    /// A thread has given back its lock and doesn't sleep yet. The wake comes just then, and the thread sleeps for good.
+    AWakeLeavesTheNumber => ["carrick-nt-user small::model::a_wake_before_the_sleep_isnt_lost" says "deadlock"];
+    /// Nobody waits for a condition any more, and it isn't 0.
+    AConditionStaysUsed => ["carrick-nt-user small::model::the_last_of_a_round_meets_the_first_of_the_next" says "the condition isn't as at the beginning"];
+    /// Two threads do the work that is done once.
+    TwoDoTheWork => ["carrick-nt-user small::model::work_is_done_once" says "nobody else can end it"];
+    /// The work has failed, and the next one hears that it's done.
+    FailedWorkIsDone => ["carrick-nt-user small::model::work_is_done_once" says "nobody has done it"];
+    /// The work is done, and those who wait for it sleep on.
+    WorkEndsInSilence => ["carrick-nt-user small::model::work_is_done_once" says "deadlock"];
 }

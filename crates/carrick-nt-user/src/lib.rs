@@ -25,6 +25,7 @@ mod process;
 mod registers;
 mod section;
 mod slots;
+mod small;
 mod sockets;
 mod texts;
 mod unwind;
@@ -58,6 +59,9 @@ pub use process::{ControlHandlers, CpuSays, ErrorMode, Reports, can, guarantee};
 pub use registers::{Before, Register, Registers, Vector, VectorRegister, only_what_counts};
 pub use section::{Section, Sleeps, Spins};
 pub use slots::{Change, Slots};
+pub use small::{
+    Alone, Awake, Begins, Condition, Flags, Holds, Naps, Once, Patience, Shares, SmallLock, Wakes,
+};
 pub use sockets::{limits, socket_function, speaks};
 pub use texts::{CODE_PAGE, Into, Length, Rewrite};
 pub use unwind::{
