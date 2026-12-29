@@ -161,6 +161,11 @@ We chose these, and real Windows may do something else.
 - `GetThreadContext` wants a place for the whole record, also if it's asked for a part.
 - `WriteConsoleW` to a device says the same as to a pipe, error 1. Windows was asked about a pipe.
 - `IsProcessorFeaturePresent` says no for the numbers on Microsoft's page that are about other CPUs. It also does for the two about running a virtual machine (20 and 21), because a program can't do that here. It says yes for `__fastfail` (23). `int 0x29` is there, but it looks like a bad address, as said above.
+- `GetEnvironmentVariableW` with null for the name says that there is no such one, error 203. With null for the buffer, though it says that there is room, it writes nothing and only says how long the value is.
+- `SetEnvironmentVariableW` says error 8 if there is no memory for the new list, and nothing has changed then.
+- If a program's buffer isn't there in the middle of `GetEnvironmentVariableW`, or a thread is ended there, the list that it was reading keeps its memory until the program ends. All other threads go on.
+- Two names in an environment are one if they are one as names of files. Windows was asked about small and large letters, and about `ä` (`environment_rules.json`).
+- An environment that has the same name twice keeps both. A program finds and changes the first one.
 - `FreeEnvironmentStringsW` gives back whatever memory begins at that address, also some that came from `VirtualAlloc`. If the copy has gone already, it says no with error 487.
 - If nobody can read the record that a program gives to `RaiseFailFastException`, that is an ordinary exception, and the program's handlers are asked.
 - `RaiseFailFastException` looks at no flag, and ends the program with the record's code. Windows was asked only with the one that says where the exception was (`more_answers-fail-fast.json`, `more_answers-fail-fast-record.json`).

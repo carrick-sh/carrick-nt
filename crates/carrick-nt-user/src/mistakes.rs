@@ -148,4 +148,14 @@ carrick_wire::mistakes! {
     ABackslashIsALetter => ["carrick-nt-user a_name_says_where_it_is_known" says "a backslash too many"];
     /// A name for all sessions is taken for one of the program's own.
     ANameIsOnlyLocal => ["carrick-nt-user a_name_says_where_it_is_known" says "for all sessions"];
+    /// Windows keeps names such as `=C:` itself, and a program can't set one.
+    NoNameBeginsWithEquals => ["carrick-nt-user a_name_may_only_begin_with_equals" says "Windows has it"];
+    /// A program sets `path`, and the name is written like that from now on.
+    ANameIsWrittenAnew => ["carrick-nt-user a_name_keeps_its_first_letters" says "as it was written first"];
+    /// A program sets a new word, and it's behind all others.
+    ANewWordIsTheLast => ["carrick-nt-user a_new_word_has_its_place" says "a new word in its place"];
+    /// A thread reads the environment, and another one that sets a word takes the memory away.
+    NobodyCountsTheReaders => ["carrick-nt-user a_list_stays_while_somebody_reads_it" says "nobody reads any more"];
+    /// Two threads set a word each at the same time, and one of the two is lost.
+    TheLastOneWins => ["carrick-nt-user two_threads_make_a_list_each" says "a word of one of them is lost"];
 }
