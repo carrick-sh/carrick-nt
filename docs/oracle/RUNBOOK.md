@@ -122,6 +122,7 @@ done
 capture left_to_run --timeout 60
 capture slot_frees --timeout 60
 capture slot_exits --timeout 60
+capture slot_others --timeout 60
 for word in caught itself twice both over; do
   capture slot_leaves --app-args "watch $word" --timeout 60 --output tests/oracle/receipts/slot_leaves-$word.json
 done
@@ -260,6 +261,7 @@ capture echo_cmdline_env --app-args "arg1 arg2" --env CARRICK_TEST=differential_
 | `slot_frees` | who waits for a slot's function (`FlsAlloc`): `FlsFree` while a thread that ends stands in it, and a thread's end while `FlsFree` stands in it. And who hears of a value that is set after the function has run |
 | `slot_leaves` | how a slot's function can be left, and what `FlsFree` does then. It starts itself with one of these words: `caught`, by an exception; `itself`, it gives its own slot back; `twice`, two threads give one slot back; `both`, two functions give back each other's slot; `over`, the program ends meanwhile. Its word `exits` isn't recorded: the function ends its thread and is called again until the stack is full, and how often that is differs from run to run |
 | `slot_exits` | what happens if a slot's function ends its thread, the first few times that it's called: how often it hears the value, what its slot says, what a second slot hears, and whether `FlsFree` waits |
+| `slot_others` | whether `FlsFree` waits for a thread that ends and stands in another slot's function, and what happens if that function gives another slot back |
 | `library_names` | how libraries and functions are found by their names, and what each mistake is called |
 | `more_answers` | what else a Go program asks: all of its environment at once, a line for a console, how errors are reported, what the CPU can do, a thread's priority, a timer without a name from the function for short letters (`CreateWaitableTimerA`), which Windows it is, and libraries by their whole paths. With a word it ends with `RaiseFailFastException`, and the exit code is the answer |
 | `small_answers` | small things that a Go program asks before its first line: error mode, kinds of handles, control handlers, and what a process is told about the machine |
