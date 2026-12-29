@@ -4,7 +4,7 @@
 mod common;
 #[macro_use]
 mod ours;
-use carrick::How;
+use carrick::{End, How};
 use carrick_nt::{Parameters, Program};
 use carrick_wire::Writer;
 use common::*;
@@ -411,6 +411,100 @@ fn all_threads_end_the_program_at_once() {
             assert_eq!(end.how, How::Exited, "{:#x}", end.code);
             assert!((0x10..=0x16).contains(&end.code), "{:#x}", end.code);
         }
+        nothing_is_left(machine);
+    })
+}
+
+// It ends with 0, and the function that hears of it does what the word at 75 says.
+file!(
+    breaks_at_the_end_file,
+    [
+        50 "ExitProcess",
+        51 "GetProcessHeap",
+        52 "HeapAlloc",
+        53 "HeapFree",
+        54 "RaiseFailFastException",
+    ],
+    "jmp 21f",
+    ".balign 16",
+    // `IMAGE_TLS_DIRECTORY64`, at 0x1010: no first bytes, and 16 zeros.
+    ".quad 0, 0",
+    ".quad 0x140001000 + (73f - 20b), 0x140001000 + (74f - 20b)",
+    ".long 16, 0",
+    "73: .long 0, 0",
+    "74: .quad 0x140001000 + (25f - 20b), 0",
+    // At 0x1050.
+    "75: .long 0, 0",
+    "21: sub rsp, 56",
+    "xor ecx, ecx",
+    "call qword ptr [rip + 50f]",
+    "ud2",
+    "25: test edx, edx",
+    "jz 26f",
+    "ret",
+    "26: sub rsp, 56",
+    "mov eax, [rip + 75b]",
+    "cmp eax, 1",
+    "je 31f",
+    "cmp eax, 2",
+    "je 32f",
+    "cmp eax, 3",
+    "je 33f",
+    // 0: it reads where nothing is.
+    "mov eax, [0x1000]",
+    "ud2",
+    // `FAST_FAIL_FATAL_APP_EXIT` is 7.
+    "31: mov ecx, 7",
+    "int 0x29",
+    "ud2",
+    // A block that is given back twice.
+    "32: call qword ptr [rip + 51f]",
+    "mov rbx, rax",
+    "mov rcx, rax",
+    "xor edx, edx",
+    "mov r8d, 64",
+    "call qword ptr [rip + 52f]",
+    "mov rsi, rax",
+    "call 34f",
+    "call 34f",
+    "ud2",
+    "33: xor ecx, ecx",
+    "xor edx, edx",
+    "xor r8d, r8d",
+    "call qword ptr [rip + 54f]",
+    "ud2",
+    "34: sub rsp, 40",
+    "mov rcx, rbx",
+    "xor edx, edx",
+    "mov r8, rsi",
+    "call qword ptr [rip + 53f]",
+    "add rsp, 40",
+    "ret",
+);
+/// Whoever has started a program and gets a 0 takes that for a good end. So the three ways to say that a program is broken count also in the middle
+/// of `ExitProcess(0)`. An ordinary mistake doesn't, as on Windows (`end_edges-crashes.json`).
+#[test]
+fn a_program_that_breaks_on_its_way_out_says_so() {
+    alone(|| {
+        let machine = machine(1);
+        let word = 0x200 + 0x50;
+        let all = [
+            ("a bad read", How::Exited, 0),
+            ("__fastfail", How::Faulted, 0xc000_0409),
+            ("a damaged heap", How::Faulted, 0xc000_0374),
+            ("RaiseFailFastException", How::Faulted, 0xc000_0602),
+        ];
+        let says = (0u32..).zip(all).map(|(does, (name, ..))| {
+            let mut file = with_data(breaks_at_the_end_file());
+            let mut to = Writer::new(&mut file[word..]);
+            to.put(&does).expect("it has room");
+            let what = Program::new(&file).expect("it can start");
+            let what = what.launch(&Parameters::default()).expect("it can start");
+            let End { how, code } = run(&machine, what).end;
+            (name, how, code)
+        });
+        let says: Vec<_> = says.collect();
+        assert_eq!(says, all, "whoever has started it hears of a good end");
         nothing_is_left(machine);
     })
 }

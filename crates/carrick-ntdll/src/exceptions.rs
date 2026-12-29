@@ -14,7 +14,7 @@ use crate::{
 };
 use carrick_nt_abi::{
     exception::{Context, Dispatcher, ExceptionRecord, Pointers, Told, UpperHalves},
-    LoadedImage, NtServiceId, NtStatus, OurParameters,
+    Fails, LoadedImage, NtServiceId, NtStatus, OurParameters,
 };
 use carrick_nt_user::{
     ask_the_list, be_exact, called_first, land, leave_all, only_what_counts, Another, Asked,
@@ -500,7 +500,7 @@ unsafe extern "system" fn failed(told: *mut Told) -> ! {
     be_exact(&mut its.record, &its.context, &mut byte_if_there);
     // "__fastfail" ends a program at once, and none of its handlers hears of it.
     if its.record.code == NtStatus::STATUS_STACK_BUFFER_OVERRUN.as_u32() {
-        ends(its.record.code)
+        breaks(its.record.code)
     }
     // SAFETY: all three stay there until the program goes on.
     unsafe { hears(&mut its.record, &mut its.context, &its.upper) }
@@ -947,10 +947,19 @@ unsafe fn goes_on(context: *const Context, upper: *const UpperHalves) {
         )
     }
 }
-/// Nobody has taken the exception.
+/// Nobody has taken the exception. A program that is ending already has another code.
 ///
 /// Bare: its code.
 fn ends(code: u32) -> ! {
+    fails(code, Fails::NobodyTookIt)
+}
+/// The program is broken and ends at once, also in the middle of its end. That code counts in any case.
+///
+/// Bare: a code.
+fn breaks(code: u32) -> ! {
+    fails(code, Fails::ItIsBroken)
+}
+fn fails(code: u32, why: Fails) -> ! {
     // SAFETY: the process ends.
     unsafe {
         asm!(
@@ -958,15 +967,16 @@ fn ends(code: u32) -> ! {
             "ud2",
             in("rax") 5u64, // NtServiceId::NobodyTookIt
             in("r10") u64::from(code),
+            in("rdx") u64::from(why.as_u32()),
             options(noreturn),
         )
     }
 }
 
-/// `RaiseFailFastException`: the process ends at once, and nobody is asked.
+/// `RaiseFailFastException`, and a damaged heap: the process ends at once, and nobody is asked.
 #[no_mangle]
 pub(crate) extern "system" fn carrick_fail_fast(code: u32) -> ! {
-    ends(code)
+    breaks(code)
 }
 
 /// `RtlLookupFunctionEntry`: where the list has the function with this address, or null. The image's address goes to `image`.

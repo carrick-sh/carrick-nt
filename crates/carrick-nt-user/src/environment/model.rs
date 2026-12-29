@@ -145,17 +145,23 @@ fn two_threads_read_one_list() {
 /// Whoever is slower makes its list once more, from the other one's. So no word is lost.
 #[test]
 fn two_threads_make_a_list_each() {
-    model(|| {
-        let memory = Memory::with(3);
-        let other = {
-            let memory = memory.clone();
-            thread::spawn(move || memory.sets(b'A'))
-        };
-        memory.sets(b'B');
-        other.join().expect("it ends");
-        assert_eq!(memory.reads(), "AB", "a word of one of them is lost");
-        memory.at_the_end();
-    })
+    // Nobody gives back the first list, and any other one has to go in the end. So they also begin with one that somebody has made.
+    for (made, says) in [(None, "AB"), (Some(b'C'), "ABC")] {
+        model(move || {
+            let memory = Memory::with(4);
+            if let Some(name) = made {
+                memory.sets(name)
+            }
+            let other = {
+                let memory = memory.clone();
+                thread::spawn(move || memory.sets(b'A'))
+            };
+            memory.sets(b'B');
+            other.join().expect("it ends");
+            assert_eq!(memory.reads(), says, "a word of one of them is lost");
+            memory.at_the_end();
+        })
+    }
 }
 /// So many threads were ended while they read that nobody can count them. The list stays for ever, and the next one is as any other.
 #[test]
@@ -191,5 +197,14 @@ fn a_list_with_too_many_readers_stays() {
         let left = memory.list(Which(1)).left.now();
         assert_eq!(left, 0, "nobody knows how many read it");
         assert_eq!(memory.newest.take(), Which(2));
+        let first = Now {
+            which: Which(2),
+            readers: 1,
+        };
+        let now = memory.newest.0.now();
+        assert!(
+            now == first.word(),
+            "the next one begins with its own count"
+        );
     })
 }

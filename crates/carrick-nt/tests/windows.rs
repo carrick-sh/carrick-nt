@@ -706,7 +706,8 @@ fn a_program_ends_as_on_windows() {
 }
 /// In such a function nobody gets a new thread, whoever has just begun to end keeps the program's code, and `TerminateProcess` has the last word.
 ///
-/// A mistake there that nobody handles ends the program at once, and with the code that it wanted.
+/// An exception there that nobody handles ends the program at once, and with the code that it wanted. The recording has one such function, and no
+/// filter.
 #[test]
 fn the_end_of_a_program_has_the_edges_of_windows() {
     for word in [

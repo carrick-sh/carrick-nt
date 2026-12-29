@@ -13,7 +13,7 @@ use crate::{
 use carrick_arch::{Access, Arch, UserFault, UserVa};
 use carrick_kernel::{Cx, Trouble};
 use carrick_mem::{AccessError, MapError, Sys};
-use carrick_nt_abi::{NtStatus, exception::ExceptionRecord};
+use carrick_nt_abi::{Fails, NtStatus, exception::ExceptionRecord};
 use carrick_wire::{End, How, low_half, wrong};
 
 /// Where the program is, as seen from the instruction that failed.
@@ -184,24 +184,30 @@ where
     done.map_err(|why| not_copied(cx, why))?;
     Err(Early::Moved)
 }
-/// `NobodyTookIt`: as if the kernel had never told anybody. A program that is ending has its code already, whatever goes wrong on its way out
-/// (`end_edges-crashes.json`).
+/// `NobodyTookIt`: as if the kernel had never told anybody. A program that is ending has its code already, and keeps it if nobody takes an
+/// exception on its way out (`end_edges-crashes.json`). If the program says that it's broken, that counts: a 0 would hide it from whoever has
+/// started the program. Nobody has asked Windows about the second yet.
 ///
-/// Bare: a status, as the program has written it.
+/// Bare: a status and why, as the program has written them.
 pub(crate) fn nobody_took_it<S: Sys>(
     cx: &mut Cx<'_, S>,
     me: &NtThread<S>,
     first: [u64; 4],
 ) -> Early {
-    let [code, ..] = first;
+    let [code, why, ..] = first.map(low_half);
+    let mut why = Fails::of(why);
+    if wrong!(AnEndHidesABrokenProgram) {
+        why = Fails::NobodyTookIt
+    }
     let Ending(its) = me.process.ending(&mut cx.at);
     if let Some(its) = its
+        && why == Fails::NobodyTookIt
         && !wrong!(AMistakeAtTheEndCounts)
     {
         let (how, code) = (How::Exited, its.as_u32());
         cx.end_process(End { how, code });
         return Early::Dying;
     }
-    ends(cx, NtStatus::from_raw(low_half(code)));
+    ends(cx, NtStatus::from_raw(code));
     Early::Dying
 }
