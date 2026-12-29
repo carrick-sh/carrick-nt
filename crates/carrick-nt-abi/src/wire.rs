@@ -200,7 +200,7 @@ record! {
 }
 impl OurParameters {
     /// Bare: a count.
-    pub const IMAGES: usize = 5;
+    pub const IMAGES: usize = 6;
 }
 record! {
     /// Ours: what a program says to our kernel that starts another one ([`NtServiceId::StartsProgram`](crate::NtServiceId::StartsProgram)).

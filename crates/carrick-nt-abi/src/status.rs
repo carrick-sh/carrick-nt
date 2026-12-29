@@ -132,6 +132,8 @@ impl NtStatus {
 
     /// STATUS_UNWIND (0xC0000027): A program leaves its frames without an exception.
     pub const STATUS_UNWIND: Self = Self(0xC000_0027);
+    /// STATUS_UNWIND_CONSOLIDATE (0x80000029): A program leaves its frames, and calls a function before they have gone.
+    pub const STATUS_UNWIND_CONSOLIDATE: Self = Self(0x8000_0029);
 
     /// STATUS_FLOAT_DENORMAL_OPERAND (0xC000008D): Floating-point denormal operand.
     pub const STATUS_FLOAT_DENORMAL_OPERAND: Self = Self(0xC000_008D);

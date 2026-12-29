@@ -14,13 +14,13 @@ use crate::{
 };
 use carrick_nt_abi::{
     exception::{Context, Dispatcher, ExceptionRecord, Pointers, Told, UpperHalves},
-    Fails, LoadedImage, NtServiceId, NtStatus, OurParameters,
+    Fails, GuestVa, LoadedImage, NtServiceId, NtStatus, OurParameters,
 };
 use carrick_nt_user::{
-    ask_the_list, be_exact, land, leave_all, only_what_counts, Another, Asked, Before, Came,
-    CodeVa, End, Exception, Functions, Handles, HowFar, Image, Landing, Left, List, Lost, Module,
-    Modules, Program, Registers, Rest, Says, StackRange, StackVa, Steps, Turn, Verdict, Way,
-    WHOLE_STACK,
+    ask_the_list, be_exact, called_first, land, leave_all, only_what_counts, Another, Asked,
+    Before, Came, CodeVa, End, Exception, Functions, Handles, HowFar, Image, Landing, LandingFrame,
+    Left, List, Lost, Module, Modules, Program, Registers, Rest, Says, StackRange, StackVa, Steps,
+    Turn, Verdict, Way, WHOLE_STACK,
 };
 use core::{
     arch::{asm, global_asm, naked_asm},
@@ -763,25 +763,22 @@ unsafe extern "system" fn unwinds(told: *mut Told) -> ! {
     let its = unsafe { &mut *told };
     fill(&mut its.context);
     let at = &its.context.registers;
-    // "If this parameter is NULL, the function performs an exit unwind."
-    let way = match at.rcx {
-        0 => Way::LeavesAll,
-        frame => Way::Lands(Landing {
-            frame: StackVa(frame),
-            at: CodeVa(at.rdx),
-            value: at.r9,
-        }),
-    };
-    let target = at.rdx;
     its.record = new_record(NtStatus::STATUS_UNWIND, 0, at.rip);
     let record = match at.r8 {
         0 => &raw mut its.record,
         theirs => theirs as *mut ExceptionRecord,
     };
+    let target = CodeVa(at.rdx);
+    // "If this parameter is NULL, the function performs an exit unwind."
+    let way = match at.rcx {
+        0 => Way::LeavesAll,
+        // SAFETY: the record is ours, or the program says that it's there.
+        frame => Way::Lands(unsafe { Landing::of(&*record, StackVa(frame), target, at.r9) }),
+    };
     let mut registers = Registers::of(&its.context);
-    // The record is ours, or the program says that it's there. The rest lies in the frame of `carrick_unwind`.
+    // The rest lies in the frame of `carrick_unwind`.
     let mut hearing = hearing(record, &mut its.context);
-    hearing.target = target;
+    hearing.target = target.0;
     let known = Known::read();
     let landed = land(&mut registers, way, &known, known.stack, &mut hearing);
     let landed = landed.map_err(Lost::another);
@@ -792,6 +789,11 @@ unsafe extern "system" fn unwinds(told: *mut Told) -> ! {
     match landed {
         Ok(()) => {
             registers.put_into(&mut its.context);
+            // SAFETY: as above.
+            if let Some(function) = called_first(unsafe { &*hearing.record }) {
+                // SAFETY: the record says that it wants this.
+                unsafe { calls_before_it_lands(function, hearing.record, &registers, its) }
+            }
             // SAFETY: the program has said that it goes on there.
             unsafe { goes_on(&its.context, &its.upper) }
         }
@@ -803,6 +805,86 @@ unsafe extern "system" fn unwinds(told: *mut Told) -> ! {
         Err(None) => {}
     }
     ends(hearing.code())
+}
+
+/// The frame of [`calls_from_the_landing`]. The stack is at a multiple of 16 for each call.
+#[repr(C, align(16))]
+struct Lands(LandingFrame);
+/// "RtlRestoreContext function", for a record with the code `STATUS_UNWIND_CONSOLIDATE`: the frames have been left, and before the program goes on
+/// it calls this function with the record. That one says where the program goes on.
+///
+/// The frames that were left are still there in memory while it runs, because what somebody has thrown lies in one of them. But nobody may come to
+/// them any more. So this function's frame looks as if the CPU had stopped the program where it lands, and whoever goes up from here comes there.
+///
+/// It's a function of its own, because whoever asks the handlers needs no place for this on the stack below them.
+///
+/// # Safety
+/// The record's function has to be one, and nobody comes back from here.
+#[inline(never)]
+unsafe fn calls_before_it_lands(
+    CodeVa(function): CodeVa,
+    record: *const ExceptionRecord,
+    lands_with: &Registers,
+    told: &mut Told,
+) -> ! {
+    let at = GuestVa(told as *mut Told as u64);
+    let lands = Lands(LandingFrame::new(lands_with, &told.context, at));
+    // SAFETY: the caller says so.
+    unsafe { calls_from_the_landing(&lands, record, function) }
+}
+/// Goes to that frame, and calls from there. What lies below it is this file's own, and nobody needs it any more.
+#[unsafe(naked)]
+unsafe extern "system" fn calls_from_the_landing(
+    _lands: *const Lands,
+    _record: *const ExceptionRecord,
+    _function: u64,
+) -> ! {
+    naked_asm!(
+        ".seh_proc {this}",
+        ".seh_pushframe",
+        ".seh_stackalloc {machine}",
+        ".seh_savereg rbx, {kept}",
+        ".seh_savereg rbp, {kept} + 8",
+        ".seh_savereg rsi, {kept} + 16",
+        ".seh_savereg rdi, {kept} + 24",
+        ".seh_savereg r12, {kept} + 32",
+        ".seh_savereg r13, {kept} + 40",
+        ".seh_savereg r14, {kept} + 48",
+        ".seh_savereg r15, {kept} + 56",
+        ".seh_savexmm xmm6, {vectors}",
+        ".seh_savexmm xmm7, {vectors} + 16",
+        ".seh_savexmm xmm8, {vectors} + 32",
+        ".seh_savexmm xmm9, {vectors} + 48",
+        ".seh_savexmm xmm10, {vectors} + 64",
+        ".seh_savexmm xmm11, {vectors} + 80",
+        ".seh_savexmm xmm12, {vectors} + 96",
+        ".seh_savexmm xmm13, {vectors} + 112",
+        ".seh_savexmm xmm14, {vectors} + 128",
+        ".seh_savexmm xmm15, {vectors} + 144",
+        ".seh_endprologue",
+        "mov rsp, rcx",
+        "mov rcx, rdx",
+        "call r8",
+        "mov rcx, [rsp + {told}]",
+        "mov rdx, rax",
+        "call {goes_on}",
+        "ud2",
+        ".seh_endproc",
+        this = sym calls_from_the_landing,
+        machine = const offset_of!(LandingFrame, rip),
+        kept = const offset_of!(LandingFrame, kept),
+        vectors = const offset_of!(LandingFrame, vectors),
+        told = const offset_of!(LandingFrame, told),
+        goes_on = sym goes_on_at,
+    )
+}
+unsafe extern "system" fn goes_on_at(told: *mut Told, rip: u64) -> ! {
+    // SAFETY: it lies in the frame of `carrick_unwind`, and whoever was called says that the program goes on there.
+    unsafe {
+        (*told).context.registers.rip = rip;
+        goes_on(&(*told).context, &(*told).upper);
+        ends((*told).record.code)
+    }
 }
 
 /// Our kernel gives the thread these registers. It only comes back if nobody can read them.

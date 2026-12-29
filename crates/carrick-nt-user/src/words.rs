@@ -29,6 +29,8 @@ fn words(of: Win32Error) -> Option<&'static str> {
         Win32Error::MOD_NOT_FOUND => "There is no such library.",
         Win32Error::PROC_NOT_FOUND => "The library has no function with this name.",
         Win32Error::SIGNAL_REFUSED => "The thread has been suspended too often.",
+        Win32Error::SOCKETS_FAULT => "There is no place for the answer.",
+        Win32Error::SOCKETS_VERSION => "There is no such old version of sockets.",
         Win32Error::NOT_OWNER => "The thread doesn't have the mutex.",
         Win32Error::MUTANT_LIMIT_EXCEEDED => "The thread has the mutex as often as it can.",
         Win32Error::FILENAME_EXCED_RANGE => "The name is too long.",
