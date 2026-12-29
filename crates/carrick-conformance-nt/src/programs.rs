@@ -285,6 +285,12 @@ pub const HANDLER_ENDS: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/handler_ends",
     kind: Kind::Program,
 };
+/// How a program begins its use of sockets.
+pub const WINSOCK_START: Kept = Kept {
+    file: "winsock_start.exe",
+    package: "crates/carrick-conformance-nt/fixtures/winsock_start",
+    kind: Kind::Program,
+};
 /// Opening and reading a file, and what a handle and a name say of it.
 pub const FILE_OPENS: Kept = Kept {
     file: "file_opens.exe",
@@ -377,7 +383,12 @@ pub const BCRYPTPRIMITIVES: Kept = Kept {
     package: "crates/carrick-bcryptprimitives",
     kind: Kind::Library,
 };
-pub const ALL: [Kept; 48] = [
+pub const WS2_32: Kept = Kept {
+    file: "ws2_32.dll",
+    package: "crates/carrick-ws2-32",
+    kind: Kind::Library,
+};
+pub const ALL: [Kept; 50] = [
     HELLO_CONSOLE,
     ECHO_CMDLINE_ENV,
     START_STATE,
@@ -411,6 +422,7 @@ pub const ALL: [Kept; 48] = [
     RUST_ASKS,
     HANDLER_ENDS,
     FILE_OPENS,
+    WINSOCK_START,
     WHAT_FOLLOWS,
     FOLDER_LISTS,
     LAST_THREAD,
@@ -426,6 +438,7 @@ pub const ALL: [Kept; 48] = [
     KERNEL32,
     KERNELBASE,
     BCRYPTPRIMITIVES,
+    WS2_32,
 ];
 
 /// What a recording is of: a kept program, and what it was told.
@@ -448,7 +461,7 @@ const fn ends(name: &'static str, kept: Kept, words: &'static [&'static str]) ->
     Recording { name, kept, words }
 }
 /// Every recording that there must be.
-pub const RECORDINGS: [Recording; 100] = [
+pub const RECORDINGS: [Recording; 101] = [
     plain("hello_console", HELLO_CONSOLE),
     Recording {
         name: "echo_cmdline_env",
@@ -545,6 +558,7 @@ pub const RECORDINGS: [Recording; 100] = [
     plain("address_waits", ADDRESS_WAITS),
     plain("rust_asks", RUST_ASKS),
     plain("file_opens", FILE_OPENS),
+    plain("winsock_start", WINSOCK_START),
     plain("what_follows", WHAT_FOLLOWS),
     ends("what_follows-leaves", WHAT_FOLLOWS, &["leaves"]),
     ends("what_follows-stays", WHAT_FOLLOWS, &["stays"]),

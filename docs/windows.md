@@ -57,11 +57,12 @@ A program sees something else here than on real Windows, and it's meant to be so
 
 ## Libraries
 - **All of our libraries are there from the program's first step, and stay to its end.** `LoadLibraryW` only looks for one, and `FreeLibrary` says yes and changes nothing. They are small, and this way nobody loads anything while the program runs. So `GetModuleHandleW` finds `bcryptprimitives.dll` at once. On Windows a program has to load it first (`more_answers.json`).
-- **There are only four: `ntdll.dll`, `kernel32.dll`, `kernelbase.dll` and `bcryptprimitives.dll`.** Windows has many more. For any other name a program hears that there is no such library.
+- **There are only five: `ntdll.dll`, `kernel32.dll`, `kernelbase.dll`, `bcryptprimitives.dll` and `ws2_32.dll`.** Windows has many more. For any other name a program hears that there is no such library.
 - **`kernelbase.dll` has only what sleeps on an address.** On Windows it also has most of what `kernel32.dll` has, such as `HeapAlloc` (`rust_asks.json`). Here a program finds those only in `kernel32.dll`.
 - **Three sets of functions have a name of their own,** and each means `kernelbase.dll`: `api-ms-win-core-synch-l1-2-0`, `api-ms-win-core-file-l1-1-0` and `api-ms-win-core-heap-l1-1-0`. The last number may be any, as on Windows (`rust_asks.json`). Windows has many more sets.
 - **`GetProcAddress` finds a function only by its name.** A number is refused as on Windows where none has it (`library_names.json`). Our functions have other numbers than Windows' own, so none is right.
 - **`RtlUnwindEx`, `RtlCaptureContext` and a few others have an address in `kernel32` only.** On Windows `ntdll` has them too, at the same address. Ours has them under names of its own, and `kernel32` jumps there.
+- **`ws2_32.dll` has only `WSAStartup`.** There are no sockets yet. A program that names the library can start, as every Go program with `net` does, and one that names any other function of it can't. Its calls leave the last error alone. On Windows the first one of a program sets it to 0, and so does one without a place for the answer (`winsock_start.json`). Go reads only what it returns.
 - **What begins with `carrick_` isn't found.** Our libraries use those functions between themselves.
 - **`LoadLibraryExW` takes only the flags that say where to look.** All of our libraries lie in one place, so none of them changes the answer. Every other flag on Microsoft's page says that nobody has written it.
 - **Only a path into `C:\Windows\system32` names a library.** A path into any other folder says that there is no such library. `kernel32.dll` isn't in that folder in our recordings (`more_answers.json`), so its path isn't known here either.
@@ -170,6 +171,7 @@ We chose these, and real Windows may do something else.
 - `FormatMessageW` with too little room writes as much as fits, with a zero behind it. The recording shows only that the first letter is there.
 - `ReadFile` for a file with a place in an `OVERLAPPED` sets its event also if it's at the end.
 - `nul` behind the path of any folder is the empty device. Windows was asked about `C:\nul`.
+- A program that wants version 1.0 of sockets hears of the same limits as one that wants 1.1. `WSAStartup` writes zeros behind both of its texts.
 - `LoadLibraryExW` refuses anything but null for its second argument, which Microsoft's page calls reserved.
 - `CreateThread` in a function that hears of the program's end leaves error 5. The recording shows only that there is no thread (`last_words-makes.json`).
 - If a function that hears of the program's end makes a mistake that nobody handles, the program ends with that exception's code, and not with the one it gave to `ExitProcess`.

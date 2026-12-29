@@ -43,6 +43,7 @@ fn every_part_of_a_file_lies_where_its_section_does() {
         (KERNEL32.to_vec(), Some(KERNEL32_AT)),
         (BCRYPTPRIMITIVES.to_vec(), Some(BCRYPTPRIMITIVES_AT)),
         (KERNELBASE.to_vec(), Some(KERNELBASE_AT)),
+        (WS2_32.to_vec(), Some(WS2_32_AT)),
     ] {
         let sections = sections(&file, at);
         assert!(!sections.is_empty());
@@ -79,6 +80,7 @@ fn only_code_may_run() {
     code.extend(sections(KERNEL32, Some(KERNEL32_AT)));
     code.extend(sections(BCRYPTPRIMITIVES, Some(BCRYPTPRIMITIVES_AT)));
     code.extend(sections(KERNELBASE, Some(KERNELBASE_AT)));
+    code.extend(sections(WS2_32, Some(WS2_32_AT)));
     let mut runs = 0;
     for part in image.parts() {
         let at = part.pages.start.get();
@@ -336,7 +338,7 @@ fn thread_data_has_to_be_in_the_file() {
     let long = refuses(|at| [at, at, at, 0, LONGEST_STACK]);
     assert_eq!(long, Some(BadProgram::Place));
     // Ours have none, and nobody would fill it.
-    for ours in [NTDLL, KERNEL32, KERNELBASE, BCRYPTPRIMITIVES] {
+    for ours in [NTDLL, KERNEL32, KERNELBASE, BCRYPTPRIMITIVES, WS2_32] {
         let heads = PeHeaders::parse(ours).expect("a library");
         assert!(heads.data_directory(9).is_none_or(|its| !its.is_present()));
     }

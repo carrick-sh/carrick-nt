@@ -21,6 +21,7 @@ pub mod pointer;
 pub mod port;
 pub mod service;
 pub mod slots;
+pub mod sockets;
 pub mod status;
 pub mod wire;
 
@@ -36,6 +37,7 @@ pub use pointer::{ByteCount, GuestPtr, GuestVa, UserLength};
 pub use port::OverlappedEntry;
 pub use service::NtServiceId;
 pub use slots::ThreadSlots;
+pub use sockets::{SocketsBegin, SocketsVersion};
 pub use status::NtStatus;
 pub use wire::{
     eq_ignore_ascii_case_utf16, find_environment_variable, IoStatusBlock, LoadedImage,

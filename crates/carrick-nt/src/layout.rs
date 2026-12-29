@@ -20,6 +20,7 @@ use std::{error::Error, fmt, io};
 const NTDLL: &[u8] = include_bytes!("../../../programs/ntdll.dll");
 const KERNEL32: &[u8] = include_bytes!("../../../programs/kernel32.dll");
 const KERNELBASE: &[u8] = include_bytes!("../../../programs/kernelbase.dll");
+const WS2_32: &[u8] = include_bytes!("../../../programs/ws2_32.dll");
 const BCRYPTPRIMITIVES: &[u8] = include_bytes!("../../../programs/bcryptprimitives.dll");
 /// Where a program's first thread begins, in our `ntdll`. It calls the entry point, and ends itself if that returns. The process ends with its
 /// last thread.
@@ -41,6 +42,7 @@ const KERNEL32_AT: u64 = 0x7ffd_0000_0000;
 const NTDLL_AT: u64 = 0x7ffd_1000_0000;
 const BCRYPTPRIMITIVES_AT: u64 = 0x7ffd_2000_0000;
 const KERNELBASE_AT: u64 = 0x7ffd_3000_0000;
+const WS2_32_AT: u64 = 0x7ffd_4000_0000;
 /// Nobody may touch the first pages of the stack's place, so a program that needs more than its stack ends there. They are 64 KiB.
 const GUARD: Pages = Pages(16);
 /// The longest first stack: there has to be room for it before the next thing.
@@ -264,6 +266,8 @@ fn laid_out(file: &[u8]) -> Result<(Layout, Vec<u8>), BadProgram> {
         &mut all,
     )?;
     libraries.add("bcryptprimitives.dll", BCRYPTPRIMITIVES, random.image_base)?;
+    let sockets = lay_out(WS2_32, Some(WS2_32_AT), &libraries, &mut all)?;
+    libraries.add("ws2_32.dll", WS2_32, sockets.image_base)?;
     let own = lay_out(file, None, &libraries, &mut all)?;
 
     let images = [
@@ -272,6 +276,7 @@ fn laid_out(file: &[u8]) -> Result<(Layout, Vec<u8>), BadProgram> {
         loaded(NTDLL, &ntdll)?,
         loaded(BCRYPTPRIMITIVES, &random)?,
         loaded(KERNELBASE, &base)?,
+        loaded(WS2_32, &sockets)?,
     ];
     let stack = stack_of(file)?;
     let stack_end = LOWEST.saturating_add(stack.bytes());
