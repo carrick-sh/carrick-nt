@@ -1,0 +1,50 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "section_waits",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "3ad0a54df8ffcf4f0213dd08839fbbca756f9a325745647447a854c734756a0b",
+    "binary_hash_sha256": "8f09b28e795162dc505540e172577c628d2dc63a26c5b5c9a0e1f97f9996dba3",
+    "captured_at_utc": "2026-12-29T18:36:24Z",
+    "runs": 20,
+    "took_ms": [
+      14238,
+      14968,
+      13145,
+      13777,
+      13656,
+      16248,
+      16284,
+      15460,
+      13728,
+      13373,
+      11171,
+      10560,
+      11800,
+      9348,
+      8953,
+      9101,
+      9375,
+      10083,
+      10472,
+      11118
+    ]
+  },
+  "execution": {
+    "command": [
+      "section_waits.exe",
+      "stops"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "thread 1 of two is suspended while it sleeps\r\n  suspended before: 0\r\n  the first thread has left: nobody has it\r\n    the fields: count -7 times 0 owner nobody, no semaphore false\r\n  the first thread tries: 1\r\n  it has left once more: nobody has it\r\n    the fields: count -7 times 0 owner nobody, no semaphore false\r\n  suspended until now: 1\r\n  it goes on: thread 1 has it\r\n    the fields: count -6 times 1 owner thread 1, no semaphore false\r\n  it goes on: thread 2 has it\r\n    the fields: count -2 times 1 owner thread 2, no semaphore false\r\n  all have left: count -1 times 0 owner nobody, no semaphore false\r\nthread 2 of two is suspended while it sleeps\r\n  suspended before: 0\r\n  the first thread has left: thread 1 has it\r\n    the fields: count -6 times 1 owner thread 1, no semaphore false\r\n  the first thread tries: 1\r\n  it has left once more: nobody has it\r\n    the fields: count -3 times 0 owner nobody, no semaphore false\r\n  suspended until now: 1\r\n  it goes on: thread 2 has it\r\n    the fields: count -2 times 1 owner thread 2, no semaphore false\r\n  all have left: count -1 times 0 owner nobody, no semaphore false\r\n",
+    "stdout_base64": "dGhyZWFkIDEgb2YgdHdvIGlzIHN1c3BlbmRlZCB3aGlsZSBpdCBzbGVlcHMNCiAgc3VzcGVuZGVkIGJlZm9yZTogMA0KICB0aGUgZmlyc3QgdGhyZWFkIGhhcyBsZWZ0OiBub2JvZHkgaGFzIGl0DQogICAgdGhlIGZpZWxkczogY291bnQgLTcgdGltZXMgMCBvd25lciBub2JvZHksIG5vIHNlbWFwaG9yZSBmYWxzZQ0KICB0aGUgZmlyc3QgdGhyZWFkIHRyaWVzOiAxDQogIGl0IGhhcyBsZWZ0IG9uY2UgbW9yZTogbm9ib2R5IGhhcyBpdA0KICAgIHRoZSBmaWVsZHM6IGNvdW50IC03IHRpbWVzIDAgb3duZXIgbm9ib2R5LCBubyBzZW1hcGhvcmUgZmFsc2UNCiAgc3VzcGVuZGVkIHVudGlsIG5vdzogMQ0KICBpdCBnb2VzIG9uOiB0aHJlYWQgMSBoYXMgaXQNCiAgICB0aGUgZmllbGRzOiBjb3VudCAtNiB0aW1lcyAxIG93bmVyIHRocmVhZCAxLCBubyBzZW1hcGhvcmUgZmFsc2UNCiAgaXQgZ29lcyBvbjogdGhyZWFkIDIgaGFzIGl0DQogICAgdGhlIGZpZWxkczogY291bnQgLTIgdGltZXMgMSBvd25lciB0aHJlYWQgMiwgbm8gc2VtYXBob3JlIGZhbHNlDQogIGFsbCBoYXZlIGxlZnQ6IGNvdW50IC0xIHRpbWVzIDAgb3duZXIgbm9ib2R5LCBubyBzZW1hcGhvcmUgZmFsc2UNCnRocmVhZCAyIG9mIHR3byBpcyBzdXNwZW5kZWQgd2hpbGUgaXQgc2xlZXBzDQogIHN1c3BlbmRlZCBiZWZvcmU6IDANCiAgdGhlIGZpcnN0IHRocmVhZCBoYXMgbGVmdDogdGhyZWFkIDEgaGFzIGl0DQogICAgdGhlIGZpZWxkczogY291bnQgLTYgdGltZXMgMSBvd25lciB0aHJlYWQgMSwgbm8gc2VtYXBob3JlIGZhbHNlDQogIHRoZSBmaXJzdCB0aHJlYWQgdHJpZXM6IDENCiAgaXQgaGFzIGxlZnQgb25jZSBtb3JlOiBub2JvZHkgaGFzIGl0DQogICAgdGhlIGZpZWxkczogY291bnQgLTMgdGltZXMgMCBvd25lciBub2JvZHksIG5vIHNlbWFwaG9yZSBmYWxzZQ0KICBzdXNwZW5kZWQgdW50aWwgbm93OiAxDQogIGl0IGdvZXMgb246IHRocmVhZCAyIGhhcyBpdA0KICAgIHRoZSBmaWVsZHM6IGNvdW50IC0yIHRpbWVzIDEgb3duZXIgdGhyZWFkIDIsIG5vIHNlbWFwaG9yZSBmYWxzZQ0KICBhbGwgaGF2ZSBsZWZ0OiBjb3VudCAtMSB0aW1lcyAwIG93bmVyIG5vYm9keSwgbm8gc2VtYXBob3JlIGZhbHNlDQo=",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

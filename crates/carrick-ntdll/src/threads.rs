@@ -399,3 +399,22 @@ unsafe extern "system" fn carrick_take_packets(
     }
     status
 }
+/// The sleep of a thread that wants a critical section: for as long as the word there is what it was. It may come back for no reason.
+///
+/// **If the program is ending, this thread is the last one, and nobody will ever leave the section.** So the program ends here, and keeps the code that it has
+/// (`section_waits-ends.json`). "EnterCriticalSection function" says the same: such a call ends the process at once.
+///
+/// Bare: what the word was.
+#[no_mangle]
+extern "system" fn carrick_waits_for_section(address: GuestVa, was: u64) {
+    const WHOLE_WORD: u64 = 8;
+    const FOR_EVER: u64 = u32::MAX as u64;
+    let (_, [_, is_ending]) = asks(NtServiceId::TellsFilter, [0; 4]);
+    if is_ending != 0 {
+        crate::exceptions::ends(0)
+    }
+    let _ = asks(
+        NtServiceId::WatchesValue,
+        [address.as_u64(), was, WHOLE_WORD, FOR_EVER],
+    );
+}

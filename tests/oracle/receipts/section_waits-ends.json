@@ -1,0 +1,50 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "section_waits",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "3ad0a54df8ffcf4f0213dd08839fbbca756f9a325745647447a854c734756a0b",
+    "binary_hash_sha256": "8f09b28e795162dc505540e172577c628d2dc63a26c5b5c9a0e1f97f9996dba3",
+    "captured_at_utc": "2026-12-29T18:32:39Z",
+    "runs": 20,
+    "took_ms": [
+      6666,
+      8817,
+      10578,
+      8713,
+      9290,
+      6469,
+      7037,
+      7652,
+      6349,
+      6021,
+      5924,
+      8159,
+      7594,
+      7149,
+      7421,
+      6797,
+      6900,
+      7496,
+      6504,
+      7064
+    ]
+  },
+  "execution": {
+    "command": [
+      "section_waits.exe",
+      "ends"
+    ],
+    "exit_code": 7,
+    "stdout_raw": "another thread has it: count -2 times 1 owner thread 1, no semaphore true\r\nthe program ends: the fields: count -2 times 1 owner thread 1, no semaphore true\r\n  it tries: 0\r\n  it enters\r\n",
+    "stdout_base64": "YW5vdGhlciB0aHJlYWQgaGFzIGl0OiBjb3VudCAtMiB0aW1lcyAxIG93bmVyIHRocmVhZCAxLCBubyBzZW1hcGhvcmUgdHJ1ZQ0KdGhlIHByb2dyYW0gZW5kczogdGhlIGZpZWxkczogY291bnQgLTIgdGltZXMgMSBvd25lciB0aHJlYWQgMSwgbm8gc2VtYXBob3JlIHRydWUNCiAgaXQgdHJpZXM6IDANCiAgaXQgZW50ZXJzDQo=",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

@@ -1,0 +1,49 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "section_waits",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "3ad0a54df8ffcf4f0213dd08839fbbca756f9a325745647447a854c734756a0b",
+    "binary_hash_sha256": "8f09b28e795162dc505540e172577c628d2dc63a26c5b5c9a0e1f97f9996dba3",
+    "captured_at_utc": "2026-12-29T18:28:17Z",
+    "runs": 20,
+    "took_ms": [
+      15691,
+      7971,
+      8074,
+      8523,
+      9309,
+      7185,
+      8803,
+      6926,
+      11622,
+      9701,
+      8789,
+      8742,
+      8760,
+      10181,
+      8536,
+      9619,
+      9752,
+      8124,
+      7202,
+      9686
+    ]
+  },
+  "execution": {
+    "command": [
+      "section_waits.exe"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "the first thread has entered twice: count -2 times 2 owner the first thread, no semaphore true\r\n  one more wants it: count -6 times 2 owner the first thread, no semaphore false\r\n  one more wants it: count -10 times 2 owner the first thread, no semaphore false\r\n  one more wants it: count -14 times 2 owner the first thread, no semaphore false\r\nit has left once: count -14 times 1 owner the first thread, no semaphore false\r\n  it enters again: 1\r\nit has left for good: error 777\r\n  thread 1 has it\r\n    the fields: count -10 times 1 owner thread 1, no semaphore false\r\n    another one tries: 0\r\n  thread 2 has it\r\n    the fields: count -6 times 1 owner thread 2, no semaphore false\r\n    another one tries: 0\r\n  thread 3 has it\r\n    the fields: count -2 times 1 owner thread 3, no semaphore false\r\n    another one tries: 0\r\n  thread 1: error 777 after it has entered, 777 after it has left\r\n  thread 2: error 777 after it has entered, 777 after it has left\r\n  thread 3: error 777 after it has entered, 777 after it has left\r\nall have left: count -1 times 0 owner nobody, no semaphore false\r\nthe first thread enters once more: count -2 times 1 owner the first thread, no semaphore false\r\nit's deleted: count 0 times 0 owner nobody, no semaphore true\r\n",
+    "stdout_base64": "dGhlIGZpcnN0IHRocmVhZCBoYXMgZW50ZXJlZCB0d2ljZTogY291bnQgLTIgdGltZXMgMiBvd25lciB0aGUgZmlyc3QgdGhyZWFkLCBubyBzZW1hcGhvcmUgdHJ1ZQ0KICBvbmUgbW9yZSB3YW50cyBpdDogY291bnQgLTYgdGltZXMgMiBvd25lciB0aGUgZmlyc3QgdGhyZWFkLCBubyBzZW1hcGhvcmUgZmFsc2UNCiAgb25lIG1vcmUgd2FudHMgaXQ6IGNvdW50IC0xMCB0aW1lcyAyIG93bmVyIHRoZSBmaXJzdCB0aHJlYWQsIG5vIHNlbWFwaG9yZSBmYWxzZQ0KICBvbmUgbW9yZSB3YW50cyBpdDogY291bnQgLTE0IHRpbWVzIDIgb3duZXIgdGhlIGZpcnN0IHRocmVhZCwgbm8gc2VtYXBob3JlIGZhbHNlDQppdCBoYXMgbGVmdCBvbmNlOiBjb3VudCAtMTQgdGltZXMgMSBvd25lciB0aGUgZmlyc3QgdGhyZWFkLCBubyBzZW1hcGhvcmUgZmFsc2UNCiAgaXQgZW50ZXJzIGFnYWluOiAxDQppdCBoYXMgbGVmdCBmb3IgZ29vZDogZXJyb3IgNzc3DQogIHRocmVhZCAxIGhhcyBpdA0KICAgIHRoZSBmaWVsZHM6IGNvdW50IC0xMCB0aW1lcyAxIG93bmVyIHRocmVhZCAxLCBubyBzZW1hcGhvcmUgZmFsc2UNCiAgICBhbm90aGVyIG9uZSB0cmllczogMA0KICB0aHJlYWQgMiBoYXMgaXQNCiAgICB0aGUgZmllbGRzOiBjb3VudCAtNiB0aW1lcyAxIG93bmVyIHRocmVhZCAyLCBubyBzZW1hcGhvcmUgZmFsc2UNCiAgICBhbm90aGVyIG9uZSB0cmllczogMA0KICB0aHJlYWQgMyBoYXMgaXQNCiAgICB0aGUgZmllbGRzOiBjb3VudCAtMiB0aW1lcyAxIG93bmVyIHRocmVhZCAzLCBubyBzZW1hcGhvcmUgZmFsc2UNCiAgICBhbm90aGVyIG9uZSB0cmllczogMA0KICB0aHJlYWQgMTogZXJyb3IgNzc3IGFmdGVyIGl0IGhhcyBlbnRlcmVkLCA3NzcgYWZ0ZXIgaXQgaGFzIGxlZnQNCiAgdGhyZWFkIDI6IGVycm9yIDc3NyBhZnRlciBpdCBoYXMgZW50ZXJlZCwgNzc3IGFmdGVyIGl0IGhhcyBsZWZ0DQogIHRocmVhZCAzOiBlcnJvciA3NzcgYWZ0ZXIgaXQgaGFzIGVudGVyZWQsIDc3NyBhZnRlciBpdCBoYXMgbGVmdA0KYWxsIGhhdmUgbGVmdDogY291bnQgLTEgdGltZXMgMCBvd25lciBub2JvZHksIG5vIHNlbWFwaG9yZSBmYWxzZQ0KdGhlIGZpcnN0IHRocmVhZCBlbnRlcnMgb25jZSBtb3JlOiBjb3VudCAtMiB0aW1lcyAxIG93bmVyIHRoZSBmaXJzdCB0aHJlYWQsIG5vIHNlbWFwaG9yZSBmYWxzZQ0KaXQncyBkZWxldGVkOiBjb3VudCAwIHRpbWVzIDAgb3duZXIgbm9ib2R5LCBubyBzZW1hcGhvcmUgdHJ1ZQ0K",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

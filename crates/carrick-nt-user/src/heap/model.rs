@@ -4,8 +4,6 @@ use super::*;
 use loom::{model, model::Builder, sync::Arc, sync::atomic::AtomicU64, thread};
 use std::vec::Vec;
 
-word!(AtomicU64);
-
 const LEN: u64 = 8;
 /// A heap with room for a few of the smallest blocks. Each takes two steps, one for its head and one for its bytes.
 struct Heap {

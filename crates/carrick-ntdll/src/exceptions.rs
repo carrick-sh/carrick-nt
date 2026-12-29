@@ -951,7 +951,7 @@ unsafe fn goes_on(context: *const Context, upper: *const UpperHalves) {
 /// Nobody has taken the exception. A program that is ending already has another code.
 ///
 /// Bare: its code.
-fn ends(code: u32) -> ! {
+pub(crate) fn ends(code: u32) -> ! {
     fails(code, Fails::NobodyTookIt)
 }
 /// The program is broken and ends at once, also in the middle of its end. That code counts in any case.

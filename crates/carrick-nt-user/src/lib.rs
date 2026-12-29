@@ -23,6 +23,7 @@ mod own_data;
 mod path;
 mod process;
 mod registers;
+mod section;
 mod slots;
 mod sockets;
 mod texts;
@@ -40,8 +41,8 @@ pub use dispatch::{
 pub use environment::{Changed, InBlock, Lists, Newest, Then, Which, Words};
 pub use exact::be_exact;
 pub use heap::{
-    Blocks, Broken, Head, Lies, Moves, Place, REGION, Region, STEP, Shared64, Short, Word,
-    with_its_head,
+    Blocks, Broken, Head, Lies, Moves, Place, REGION, Region, STEP, Shared32, Shared64, Short,
+    Word, with_its_head,
 };
 pub use land::{Landing, LandingFrame, Left, Way, called_first, land, leave_all};
 pub use library::{BEHIND_THE_SETS, Library, fits, in_folder, is_a_set, means};
@@ -55,6 +56,7 @@ pub use own_data::{
 pub use path::{DRIVE_LETTER, LONGEST_PATH, Spot, Wants, WholePath, is_a_name};
 pub use process::{ControlHandlers, CpuSays, ErrorMode, Reports, can, guarantee};
 pub use registers::{Before, Register, Registers, Vector, VectorRegister, only_what_counts};
+pub use section::{Section, Sleeps, Spins};
 pub use slots::{Change, Slots};
 pub use sockets::{limits, socket_function, speaks};
 pub use texts::{CODE_PAGE, Into, Length, Rewrite};

@@ -18,6 +18,7 @@ mod go_asks;
 mod heap;
 mod libraries;
 mod mutexes;
+mod sections;
 mod starts;
 mod texts;
 mod words;
@@ -844,11 +845,15 @@ pub unsafe extern "system" fn CreateSemaphoreA(
     name: GuestVa,
 ) -> NtHandle {
     let mut semaphore = NtHandle::NULL;
-    says(if name == GuestVa::NULL {
+    let done = says(if name == GuestVa::NULL {
         carrick_make_semaphore(count, most, &mut semaphore)
     } else {
         NtStatus::STATUS_NOT_IMPLEMENTED
     });
+    if done != 0 {
+        // Windows says that there was none with this name before, also if it has none (`first_calls.json`).
+        SetLastError(Win32Error::NONE)
+    }
     semaphore
 }
 /// Citations:
