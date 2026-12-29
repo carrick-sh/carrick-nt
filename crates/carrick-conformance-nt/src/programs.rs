@@ -341,6 +341,18 @@ pub const PIPE_HANDLES: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/pipe_handles",
     kind: Kind::Program,
 };
+/// `CancelIoEx` for a pipe's handle alone, as Go's `Close` calls it.
+pub const PIPE_CANCELS: Kept = Kept {
+    file: "pipe_cancels.exe",
+    package: "crates/carrick-conformance-nt/fixtures/pipe_cancels",
+    kind: Kind::Program,
+};
+/// What becomes of a write that waits when its program ends.
+pub const PIPE_AND_END: Kept = Kept {
+    file: "pipe_and_end.exe",
+    package: "crates/carrick-conformance-nt/fixtures/pipe_and_end",
+    kind: Kind::Program,
+};
 /// What other threads can still hear of a program's end, and what happens if that function fails.
 pub const END_EDGES: Kept = Kept {
     file: "end_edges.exe",
@@ -463,7 +475,7 @@ pub const BCRYPTPRIMITIVES: Kept = Kept {
     package: "crates/carrick-bcryptprimitives",
     kind: Kind::Library,
 };
-pub const ALL: [Kept; 62] = [
+pub const ALL: [Kept; 64] = [
     HELLO_CONSOLE,
     ECHO_CMDLINE_ENV,
     START_STATE,
@@ -506,6 +518,8 @@ pub const ALL: [Kept; 62] = [
     END_EDGES,
     PIPE_EDGES,
     PIPE_HANDLES,
+    PIPE_CANCELS,
+    PIPE_AND_END,
     ENVIRONMENT_RULES,
     MACHINE_SAYS,
     HANDLER_LOOKS,
@@ -548,7 +562,7 @@ const fn ends(name: &'static str, kept: Kept, words: &'static [&'static str]) ->
     Recording { name, kept, words }
 }
 /// Every recording that there must be.
-pub const RECORDINGS: [Recording; 147] = [
+pub const RECORDINGS: [Recording; 149] = [
     plain("hello_console", HELLO_CONSOLE),
     Recording {
         name: "echo_cmdline_env",
@@ -677,6 +691,8 @@ pub const RECORDINGS: [Recording; 147] = [
     ends("pipe_edges-readers", PIPE_EDGES, &["readers"]),
     ends("pipe_edges-writers", PIPE_EDGES, &["writers"]),
     plain("pipe_handles", PIPE_HANDLES),
+    plain("pipe_cancels", PIPE_CANCELS),
+    plain("pipe_and_end", PIPE_AND_END),
     plain("environment_rules", ENVIRONMENT_RULES),
     plain("machine_says", MACHINE_SAYS),
     plain("handler_looks", HANDLER_LOOKS),
