@@ -395,6 +395,12 @@ pub const CATCH_RULES: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/catch_rules",
     kind: Kind::Program,
 };
+/// What `__try` and `__finally` do, and who knows the present exception.
+pub const SEH_RULES: Kept = Kept {
+    file: "seh_rules.exe",
+    package: "crates/carrick-conformance-nt/fixtures/seh_rules",
+    kind: Kind::Program,
+};
 /// The four functions for bytes that every program in Rust or C names.
 pub const COPIES: Kept = Kept {
     file: "copies.exe",
@@ -475,7 +481,7 @@ pub const BCRYPTPRIMITIVES: Kept = Kept {
     package: "crates/carrick-bcryptprimitives",
     kind: Kind::Library,
 };
-pub const ALL: [Kept; 64] = [
+pub const ALL: [Kept; 65] = [
     HELLO_CONSOLE,
     ECHO_CMDLINE_ENV,
     START_STATE,
@@ -526,6 +532,7 @@ pub const ALL: [Kept; 64] = [
     MUTEX_EDGES,
     RUST_PANICS,
     CATCH_RULES,
+    SEH_RULES,
     COPIES,
     C_LIBRARY,
     LAST_ONE,
@@ -562,7 +569,7 @@ const fn ends(name: &'static str, kept: Kept, words: &'static [&'static str]) ->
     Recording { name, kept, words }
 }
 /// Every recording that there must be.
-pub const RECORDINGS: [Recording; 149] = [
+pub const RECORDINGS: [Recording; 151] = [
     plain("hello_console", HELLO_CONSOLE),
     Recording {
         name: "echo_cmdline_env",
@@ -706,7 +713,13 @@ pub const RECORDINGS: [Recording; 149] = [
     ends("rust_panics-drop-panics", RUST_PANICS, &["drop-panics"]),
     ends("rust_panics-cant-unwind", RUST_PANICS, &["cant-unwind"]),
     ends("rust_panics-which-library", RUST_PANICS, &["which-library"]),
+    ends(
+        "rust_panics-current-exception",
+        RUST_PANICS,
+        &["current-exception"],
+    ),
     plain("catch_rules", CATCH_RULES),
+    plain("seh_rules", SEH_RULES),
     plain("copies", COPIES),
     plain("c_library", C_LIBRARY),
     ends(

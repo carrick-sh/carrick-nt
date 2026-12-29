@@ -11,6 +11,8 @@
 //!
 //! Without a word it asks everything that it can survive, and ends with 7. With one it ends in another way, and the exit code is the answer:
 //! `nobody-takes-it`, `drop-panics`, `cant-unwind`. With `which-library` it says only which `vcruntime140.dll` it runs with.
+//! With `current-exception` it asks that library's `__current_exception` and `__current_exception_context` on the way of a panic. No page says what these
+//! two do, so it looks at what comes back as an address that may be wrong.
 
 mod start;
 
@@ -19,11 +21,12 @@ use std::panic::{catch_unwind, panic_any, resume_unwind, AssertUnwindSafe};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::SeqCst};
 use std::thread;
-use windows_sys::core::w;
+use windows_sys::core::{s, w, PCSTR};
 use windows_sys::Win32::System::Diagnostics::Debug::{
-    AddVectoredExceptionHandler, EXCEPTION_POINTERS,
+    AddVectoredExceptionHandler, ReadProcessMemory, EXCEPTION_POINTERS,
 };
-use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
+use windows_sys::Win32::System::Threading::GetCurrentProcess;
 
 /// Says its name when it goes, and whether that is because of a panic.
 struct Says(&'static str);
@@ -221,6 +224,81 @@ unsafe fn version_of(library: *const u8) -> Option<[u16; 4]> {
     Some([high, high << 16, low, low << 16].map(|its| (its >> 16) as u16))
 }
 
+/// Eight bytes from there, if there's anything.
+unsafe fn read(at: u64) -> Option<u64> {
+    let mut there = 0u64;
+    let to = (&raw mut there).cast();
+    let nobody = std::ptr::null_mut();
+    let done = ReadProcessMemory(GetCurrentProcess(), at as *const _, to, 8, nobody);
+    (done != 0).then_some(there)
+}
+/// What both say. They are found by their names, so the program starts without them too.
+fn current(when: &str) {
+    let says = |name: PCSTR| unsafe {
+        let library = GetModuleHandleW(w!("vcruntime140.dll"));
+        let Some(its) = GetProcAddress(library, name) else {
+            return "isn't there";
+        };
+        let its: extern "C" fn() -> u64 = std::mem::transmute(its);
+        match its() {
+            0 => "null",
+            place => match read(place) {
+                None => "unreadable",
+                Some(0) => "a place with 0",
+                // Any record of an exception begins with its code, and this is the one of a panic.
+                Some(there) => match read(there) {
+                    Some(first) if first as u32 == 0xe06d_7363 => "a place with a panic's record",
+                    Some(_) => "a place with an address",
+                    None => "a place with something else",
+                },
+            },
+        }
+    };
+    let (one, two) = (
+        says(s!("__current_exception")),
+        says(s!("__current_exception_context")),
+    );
+    println!("  {when}: {one}, {two}");
+}
+struct Asks(&'static str);
+impl Drop for Asks {
+    fn drop(&mut self) {
+        current(self.0)
+    }
+}
+fn the_current_one() {
+    struct AndCatches;
+    impl Drop for AndCatches {
+        fn drop(&mut self) {
+            asks("a second one meanwhile", || {
+                let _its = Asks("on its way");
+                panic!("the second")
+            });
+            current("the first is still on its way");
+        }
+    }
+    current("before all");
+    asks("a panic", || {
+        let _its = Asks("on its way");
+        panic!("the first")
+    });
+    current("afterwards");
+    asks("a panic", || {
+        let _its = AndCatches;
+        panic!("the first")
+    });
+    current("afterwards");
+    let other = thread::spawn(|| {
+        current("on another thread");
+        asks("a panic there", || {
+            let _its = Asks("on its way");
+            panic!("the first")
+        });
+        current("afterwards");
+    });
+    println!("  it came back: {}", other.join().is_ok());
+}
+
 fn main() -> ExitCode {
     // The words of a panic go elsewhere, with the place where it was.
     std::panic::set_hook(Box::new(|_| ()));
@@ -256,6 +334,10 @@ fn main() -> ExitCode {
                 }
                 None => println!("it doesn't say its version"),
             }
+            return ExitCode::SUCCESS;
+        }
+        Some("current-exception") => {
+            the_current_one();
             return ExitCode::SUCCESS;
         }
         Some(_) => return ExitCode::from(2),
