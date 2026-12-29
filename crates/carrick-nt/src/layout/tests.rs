@@ -225,7 +225,7 @@ fn an_environment_is_in_the_order_of_windows() {
     };
     let launch = first(&hello(), &told).expect("it can start");
     let wants = "A=1\0b=1\0P=1\0Path=1\0ä=1\0\0".encode_utf16();
-    let wants: Vec<u8> = wants.flat_map(u16::to_le_bytes).collect();
+    let wants: Vec<u8> = wants.flat_map(|unit| bytes_of(&unit).to_vec()).collect();
     let is_there = launch.windows(wants.len()).any(|its| its == wants);
     assert!(is_there, "its first list isn't in the order of Windows");
 }
