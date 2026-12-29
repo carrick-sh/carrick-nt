@@ -210,6 +210,9 @@ const TURN: u32 = 17;
 ///
 /// Bare: a random word that isn't 0.
 pub fn hides(its: GuestVa, secret: u64) -> GuestVa {
+    if wrong!(APointerIsntHidden) {
+        return its;
+    }
     GuestVa::new((its.as_u64() ^ secret).rotate_left(TURN))
 }
 /// `DecodePointer`.

@@ -9,7 +9,7 @@ use crate::heap::Word;
 use carrick_nt_abi::GuestVa;
 use carrick_wire::wrong;
 
-/// How many slots a program has with [`FiberSlots::FIRST`]. winnt.h names 4,080 (`FLS_MAXIMUM_AVAILABLE`).
+/// winnt.h names 4,080 (`FLS_MAXIMUM_AVAILABLE`). The first one, 0, is nobody's.
 ///
 /// Bare: a count.
 pub const FIBER_SLOTS: usize = 4_080;
@@ -24,10 +24,10 @@ const GOES_BACK: u64 = 1 << 63;
 #[derive(Debug)]
 pub struct FiberSlots<W, const N: usize = FIBER_SLOTS>([W; N]);
 impl<W, const N: usize> FiberSlots<W, N> {
-    /// The first one that a program gets.
+    /// The first one that a program gets. There is no slot 0 (`left_behind.json`).
     ///
     /// Bare: a slot's number.
-    pub const FIRST: usize = 0;
+    pub const FIRST: usize = 1;
     /// The program has none yet.
     pub const fn new(all: [W; N]) -> Self {
         FiberSlots(all)
@@ -51,7 +51,8 @@ impl<W: Word, const N: usize> FiberSlots<W, N> {
     /// Bare: as a program says it.
     pub fn number(&self, index: u32) -> Option<usize> {
         let index = usize::try_from(index).ok()?;
-        self.slot(index).map(|_| index)
+        self.slot(index).filter(|_| index >= Self::FIRST)?;
+        Some(index)
     }
     fn function(&self, index: usize) -> Option<GuestVa> {
         let word = self.slot(index)?.now() & !GOES_BACK;
@@ -82,6 +83,9 @@ impl<W: Word, const N: usize> FiberSlots<W, N> {
             {
                 tells(function, value)
             }
+            if wrong!(OnlyOneThreadIsTold) {
+                break;
+            }
         }
         slot.is(FREE);
         true
@@ -98,7 +102,9 @@ impl<W: Word, const N: usize> FiberSlots<W, N> {
                     row.shows_nothing()
                 }
             }
-            row.loses(index);
+            if !wrong!(ARowKeepsWhatIsSetLate) {
+                row.loses(index);
+            }
         }
     }
     /// Whether anybody would be told anything of this row.

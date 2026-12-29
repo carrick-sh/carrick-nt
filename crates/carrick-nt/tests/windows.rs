@@ -8,11 +8,11 @@ use carrick_conformance_nt::{
         ADDRESS_RULES, ADDRESS_WAITS, CALLS_FIRST, CAUGHT_ENDS, COMPLETION_PORT, ECHO_CMDLINE_ENV,
         END_ASKS, END_BREAKS, END_EDGES, ENDS_BELOW, ENVIRONMENT_RULES, EXCEPTIONS, FAULTS,
         FILE_OPENS, FIRST_CALLS, HANDLER_EDGES, HANDLER_ENDS, HANDLER_LOOKS, HANDLER_RULES,
-        HEAP_RULES, HELLO_CONSOLE, Kept, LAST_WORDS, LEFT_TWICE, LIBRARY_NAMES, LIST_FAILS,
-        MEMORY_PAGES, MORE_ANSWERS, MUTEX_EDGES, NULL_DEVICE, ODD_UNWINDS, ONE_AT_A_TIME, RETURNS,
-        RUNTIME_CALLS, RUST_ASKS, RUST_NAMES, SECTION_WAITS, SMALL_ANSWERS, START_STATE,
-        TEXT_RULES, THREAD_RULES, THREAD_STOPS, TIMER_RULES, TLS_RULES, UNWINDING, WHAT_FOLLOWS,
-        WIDE_EXIT, WINSOCK_START, WRITE_EDGES, root,
+        HEAP_RULES, HELLO_CONSOLE, Kept, LAST_WORDS, LEFT_BEHIND, LEFT_TWICE, LIBRARY_NAMES,
+        LIST_FAILS, MEMORY_PAGES, MORE_ANSWERS, MUTEX_EDGES, NULL_DEVICE, ODD_UNWINDS,
+        ONE_AT_A_TIME, RETURNS, RUNTIME_CALLS, RUST_ASKS, RUST_NAMES, SECTION_WAITS, SMALL_ANSWERS,
+        START_STATE, TEXT_RULES, THREAD_RULES, THREAD_STOPS, TIMER_RULES, TLS_RULES, UNWINDING,
+        WHAT_FOLLOWS, WIDE_EXIT, WINSOCK_START, WRITE_EDGES, root,
     },
     receipt::OracleReceipt,
 };
@@ -1043,6 +1043,14 @@ fn mutexes_have_the_rules_of_windows() {
 }
 /// A program whose list names functions that nobody has written says what Windows says until it calls the first of them. This is the last line before that.
 fn comes_as_far(what: &'static Kept, first: &'static str, last_line: &'static str) {
+    comes_as_far_but_for(what, first, last_line, &[])
+}
+fn comes_as_far_but_for(
+    what: &'static Kept,
+    first: &'static str,
+    last_line: &'static str,
+    exceptions: Exceptions,
+) {
     alone(move || {
         let path = format!(r"C:\{}", what.file);
         let mut files = Folder::default();
@@ -1060,7 +1068,9 @@ fn comes_as_far(what: &'static Kept, first: &'static str, last_line: &'static st
         let theirs = theirs.execution.stdout_raw;
         let (until_then, _) = theirs.split_once(last_line).expect("Windows says so");
         let says = String::from_utf8(its.stdout.bytes).expect("a text");
-        assert_eq!(says, [until_then, last_line].concat());
+        let theirs = [until_then, last_line].concat();
+        let theirs = but_for(theirs.as_bytes(), exceptions);
+        assert_eq!(says.as_bytes(), theirs);
         let why = String::from_utf8(its.stderr.bytes).expect("a text");
         assert!(
             why.to_lowercase()
@@ -1077,10 +1087,29 @@ fn a_program_comes_as_far_as_it_can() {
     comes_as_far(&FIRST_CALLS, "ReleaseSemaphore", "  taken: 0x0 0x102\r\n")
 }
 /// What the start of Node's program calls, in one program: three ways to make a section, slots with a function, the command line, code pages, a list, and hidden pointers.
+///
+/// On Windows 3 slots are gone already when the program asks how many there are, and each thread has set a value somewhere. We think that its libraries do both. Ours need no slots.
 #[test]
 fn the_start_of_a_program_goes_as_on_windows() {
+    const DIFFER: Exceptions = &[
+        ["  its value: 0 error 87", "  its value: 0 error 0"],
+        [
+            "  so many more: 4078 error 8",
+            "  so many more: 4075 error 8",
+        ],
+        [
+            "  another thread's value: 0 error 87",
+            "  another thread's value: 0 error 0",
+        ],
+    ];
     let last = "pointer to all bits: as it was false, null false, the same each time true, error 777; back: the same true, error 777\r\n";
-    comes_as_far(&RUNTIME_CALLS, "InitializeSRWLock", last)
+    comes_as_far_but_for(&RUNTIME_CALLS, "InitializeSRWLock", last, DIFFER)
+}
+/// Who hears of the values in slots with a function, when, and in which order. The rest of the program needs `TerminateThread`, and nobody has written that.
+#[test]
+fn a_slot_tells_its_values_as_on_windows() {
+    let last = "a thread is ended with TerminateThread\r\n";
+    comes_as_far(&LEFT_BEHIND, "TerminateThread", last)
 }
 /// Three threads want it and get it in the order in which they came. The fields say so all the time.
 #[test]

@@ -1,6 +1,6 @@
 //! Slots with a function, as `runtime_calls.json` and `left_behind.json` have them, without threads.
 use carrick_nt_abi::GuestVa;
-use carrick_nt_user::{FiberSlots, FiberValues, Shared64};
+use carrick_nt_user::{FiberSlots, FiberValues, Shared64, hides, shows};
 use std::cell::RefCell;
 
 const N: usize = 4;
@@ -27,8 +27,9 @@ fn a_slot_is_given_out_and_back() {
     row.is_set(plain, 12);
     assert_eq!(slots.takes(None), Some(plain), "the lowest one comes first");
     assert_eq!(row.value(plain), 12);
+    assert_eq!(slots.number(0), None);
     let more = std::iter::from_fn(|| slots.takes(None)).count();
-    assert_eq!(more, N - 1, "all others");
+    assert_eq!(more, N - 2, "all others, and there is no slot 0");
 }
 /// A thread ends. Both functions hear of its values, in the order of the slots, and each slot says its value to its own function.
 #[test]
@@ -69,4 +70,15 @@ fn a_slot_tells_the_values_of_all() {
     assert!(done);
     let expected = [(21, false, [0, 0, 23]), (23, false, [0, 0, 0])];
     assert_eq!(told, expected, "who is told what");
+}
+/// Null is hidden too, and each pointer comes back.
+#[test]
+fn a_hidden_pointer_comes_back() {
+    const SECRET: u64 = 0x1234_5678_9abc_def1;
+    for its in [0, 0x1000, 0x7fff_ffff_f123, u64::MAX].map(GuestVa::new) {
+        let hidden = hides(its, SECRET);
+        assert_ne!(hidden, its, "anybody can see it");
+        assert!(!hidden.is_null());
+        assert_eq!(shows(hidden, SECRET), its, "it leads somewhere else")
+    }
 }

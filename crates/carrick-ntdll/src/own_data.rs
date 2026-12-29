@@ -139,7 +139,7 @@ pub(crate) fn thread_ends(code: u32) {
 /// Bare: what the program means by a code, only it knows.
 pub(crate) fn process_ends(code: u32) -> u32 {
     let Some(its) = Its::get() else {
-        return others_go(code, told::program_ends, told::somebody_hears());
+        return only_slots_hear(code);
     };
     // SAFETY: `begins` has filled this thread's block.
     unsafe {
@@ -162,32 +162,34 @@ impl Its {
             !its.entry.is_null() || ends == Ends::IsAsked && !its.functions.is_null()
         };
         if !self.files.iter().any(hears) {
-            return others_go(code, told::program_ends, told::somebody_hears());
+            return only_slots_hear(code);
         }
-        others_go(
-            code,
-            || {
-                told::program_ends();
-                *self.has_ended() = IS_DONE;
-                let begun = BEGUN.load(Relaxed);
-                for (nth, hears) in turns_at_the_end(ends, begun, self.libraries, self.files.len())
-                {
-                    self.tells_file(nth, Reason::ProcessEnds, hears)
-                }
-            },
-            true,
-        )
+        others_go(code, || {
+            told::program_ends();
+            *self.has_ended() = IS_DONE;
+            let begun = BEGUN.load(Relaxed);
+            for (nth, hears) in turns_at_the_end(ends, begun, self.libraries, self.files.len()) {
+                self.tells_file(nth, Reason::ProcessEnds, hears)
+            }
+        })
     }
 }
-/// All other threads go, and then this one tells whoever hears of the program's end. If nobody hears, it does neither, and our kernel ends all at once.
+/// No file hears of the program's end. If no slot does either, nobody has to go first, and our kernel ends all at once.
+///
+/// Bare: what the program means by a code, only it knows.
+fn only_slots_hear(code: u32) -> u32 {
+    if told::somebody_hears() {
+        others_go(code, told::program_ends)
+    } else {
+        code
+    }
+}
+/// All other threads go, and then this one tells whoever hears of the program's end.
 ///
 /// If one of those who hear comes here again, that is the first one, and they don't hear of it twice.
 ///
 /// Bare: what the program means by a code, only it knows.
-fn others_go(code: u32, tells: impl FnOnce(), somebody_hears: bool) -> u32 {
-    if !somebody_hears {
-        return code;
-    }
+fn others_go(code: u32, tells: impl FnOnce()) -> u32 {
     // Our kernel never refuses it. If this thread is the one that goes, it doesn't come back.
     let words = [code.into(), 0, 0, 0];
     let (_, [is_first, counts]) = asks(NtServiceId::EndsOthers, words);

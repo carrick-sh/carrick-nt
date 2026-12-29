@@ -45,7 +45,7 @@ pub extern "system" fn FlsFree(index: u32) -> i32 {
     }
     1
 }
-/// The value, and the last error is 0 afterwards, as with `TlsGetValue` (`runtime_calls.json`).
+/// The value, and the last error is 0 afterwards, as with `TlsGetValue`. If this thread has never set a value in any slot, the error is 87 (`left_behind.json`), and the value 0 too.
 ///
 /// Who calls it: the start of Microsoft's C library in Node's program.
 ///

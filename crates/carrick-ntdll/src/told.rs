@@ -122,14 +122,14 @@ extern "system" fn carrick_give_slot_back(index: u32) -> u32 {
         .is_some_and(|index| SLOTS.goes_back(index, rows(), tells))
         .into()
 }
-/// `FlsGetValue`. 0 if there is no such slot.
+/// `FlsGetValue`. 0 if there is no such slot, and also if this thread has never set a value in any (`left_behind.json`).
 #[no_mangle]
 unsafe extern "system" fn carrick_tell_slot(index: u32, to: *mut u64) -> u32 {
-    let Some(index) = SLOTS.number(index) else {
+    let (Some(index), Some(its)) = (SLOTS.number(index), my_row()) else {
         return 0;
     };
     // SAFETY: our `kernel32` has it on its stack.
-    unsafe { to.write(my_row().map_or(0, |its| its.value(index))) }
+    unsafe { to.write(its.value(index)) }
     1
 }
 /// `FlsSetValue`. 0 if there is no such slot, and 2 if there is no memory.

@@ -265,4 +265,12 @@ carrick_wire::mistakes! {
     TwoAreToldOneValue => ["carrick-nt-user told::model::a_value_is_told_once" says "a value is told so often"];
     /// A thread ends, and the slot's function finds nothing in the slot.
     ASlotIsEmptyInItsFunction => ["carrick-nt-user a_thread_tells_its_values" says "who is told what"];
+    /// A slot goes back, and only the first thread's value in it is told.
+    OnlyOneThreadIsTold => ["carrick-nt-user a_slot_tells_the_values_of_all" says "who is told what"];
+    /// A slot's function sets the value again as its thread ends. It stays in the row, and the next thread that gets the row finds it.
+    ARowKeepsWhatIsSetLate => ["carrick-nt-user a_thread_tells_its_values" says "who is told what"];
+    /// `EncodePointer` gives back what it got.
+    APointerIsntHidden => ["carrick-nt-user a_hidden_pointer_comes_back" says "anybody can see it"];
+    /// A thread has entered a critical section twice and leaves once, and somebody else gets it.
+    AnInnerLeaveFreesASection => ["carrick-nt-user section::model::two_threads_never_have_one_section" says "two had it at once"];
 }

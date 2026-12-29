@@ -8,7 +8,7 @@ use loom::{
 };
 use std::sync::Arc;
 
-const N: usize = 2;
+const N: usize = 3;
 fn word() -> AtomicU64 {
     AtomicU64::new(0)
 }
