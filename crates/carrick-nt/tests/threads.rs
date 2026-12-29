@@ -851,6 +851,93 @@ fn a_program_opens_itself_through_our_libraries() {
     })
 }
 
+// It asks for its own times until it has run a millisecond longer than at first. The exit code has a digit for each answer.
+file!(
+    its_times_file,
+    [
+        50 "GetProcessTimes",
+        51 "GetSystemTimeAsFileTime",
+        52 "GetLastError",
+        53 "ExitProcess",
+    ],
+    "sub rsp, 104",
+    "mov rcx, -1",
+    "call 21f",
+    "mov edi, eax",
+    "mov rbx, [rsp + 40]",
+    "mov rsi, [rsp + 64]",
+    // 1: it began before now.
+    "lea rcx, [rsp + 72]",
+    "call qword ptr [rip + 51f]",
+    "shl edi, 4",
+    "test rbx, rbx",
+    "je 22f",
+    "cmp rbx, [rsp + 72]",
+    "ja 22f",
+    "or edi, 1",
+    "22:",
+    // 1: it hasn't ended.
+    "shl edi, 4",
+    "cmp qword ptr [rsp + 48], 0",
+    "jne 23f",
+    "or edi, 1",
+    "23:",
+    "add rsi, 10000",
+    "24:",
+    "mov rcx, -1",
+    "call 21f",
+    "cmp [rsp + 64], rsi",
+    "jb 24b",
+    // 1: it began when it began.
+    "shl edi, 4",
+    "cmp rbx, [rsp + 40]",
+    "jne 25f",
+    "or edi, 1",
+    "25:",
+    // 0 and then 6: there is no such handle.
+    "xor ecx, ecx",
+    "call 21f",
+    "shl edi, 4",
+    "or edi, eax",
+    "call qword ptr [rip + 52f]",
+    "shl edi, 4",
+    "or edi, eax",
+    "mov ecx, edi",
+    "call qword ptr [rip + 53f]",
+    "ud2",
+    // The four places, as whoever calls this sees them: from 40 on.
+    "21:",
+    "sub rsp, 56",
+    "lea rdx, [rsp + 104]",
+    "lea r8, [rsp + 112]",
+    "lea r9, [rsp + 120]",
+    "lea rax, [rsp + 128]",
+    "mov [rsp + 32], rax",
+    "call qword ptr [rip + 50f]",
+    "add rsp, 56",
+    "ret",
+);
+/// Go asks this for each program that it has waited for. What Windows says is in `start_rules.json`.
+#[test]
+fn a_program_knows_its_times() {
+    alone(|| {
+        let machine = machine(1);
+        let what = Program::new(its_times_file()).expect("it can start");
+        let what = what.launch(&Parameters::default()).expect("it can start");
+        let how = How::Exited;
+        let end = End {
+            how,
+            code: 0x11_1106,
+        };
+        assert_eq!(
+            run(&machine, what).end,
+            end,
+            "a digit for each answer: 1 yes, 1 it began before now, 1 it runs, 1 it began at the same time, 0 no handle, 6 the error"
+        );
+        nothing_is_left(machine);
+    })
+}
+
 // What Go does with the handles of a child, and how it ends one: it marks them, closes a copy into no program at all, and copies the handle that it
 // has for looking into one that may end the program. The exit code has a digit for each answer.
 file!(

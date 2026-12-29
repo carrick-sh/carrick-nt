@@ -5,6 +5,7 @@
 //! their turn.
 use crate::{
     door::{Early, OnTheStack, has_room, index_of, not_copied, probe_writable, range, says_how},
+    life::since_1601,
     nt::{NtProcess, NtThread},
     objects::{Object, Room as HandleRoom},
     regs::{AskedRegs, Call, NtRegs},
@@ -21,9 +22,7 @@ use carrick_nt_abi::{
 use carrick_nt_payload::DRIVE;
 use carrick_nt_user::is_same_name;
 use carrick_sync::{At, Current, Drain, Ended, Law, Level, Locked, ObjectL, Top, Until};
-use carrick_wire::{
-    Cursor, Racy, WallTime, bytes_of, index, laid_out, low_half, record, sent, wrong,
-};
+use carrick_wire::{Cursor, Racy, bytes_of, index, laid_out, low_half, record, sent, wrong};
 use core::{iter, mem::offset_of, ops::ControlFlow, str};
 
 /// So many names are looked at before others get a turn, however many folders they are in.
@@ -586,14 +585,6 @@ const _: () = {
     laid_out(offset_of!(Entry, takes) == offset_of!(FolderEntry, takes));
     laid_out(size_of::<Entry>() == offset_of!(FolderEntry, attributes));
 };
-/// In units of 100 ns since 1601.
-///
-/// Bare: as a program reads it.
-fn as_a_program_counts(time: WallTime) -> u64 {
-    const TO_1970: i64 = 116_444_736_000_000_000;
-    let since = time.0.div_euclid(100).saturating_add(TO_1970);
-    u64::try_from(since).unwrap_or(0)
-}
 /// Bare: bits, as a program reads them.
 fn attributes(of: &Attr) -> u32 {
     if of.kind == Kind::Folder {
@@ -610,7 +601,7 @@ pub(crate) fn tell<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) ->
     let facts = Facts {
         len: file.attr.size,
         number: file.attr.id.nr,
-        changed: as_a_program_counts(file.attr.modified),
+        changed: since_1601(file.attr.modified),
         attributes: attributes(&file.attr),
         links: if file.is_folder() { 1 } else { file.attr.links },
     };
@@ -660,7 +651,7 @@ impl Room {
             its.and_then(|at| range(at, len))
                 .ok_or(Pause::Memory(AccessError::Fault { done: 0 }))
         };
-        let changed = as_a_program_counts(attr.modified);
+        let changed = since_1601(attr.modified);
         let entry = Entry {
             next: 0,
             place: 0,

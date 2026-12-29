@@ -24,7 +24,7 @@ mod words;
 
 use carrick_nt_abi::{
     GuestVa, IoStatusBlock, MemoryInformation, NtHandle, NtStatus, OverlappedEntry, Peb,
-    RtlUserProcessParameters, SystemInfo, Teb, ThreadSlots, Win32Error,
+    ProgramTimes, RtlUserProcessParameters, SystemInfo, Teb, ThreadSlots, Win32Error,
 };
 use carrick_nt_user::{guarantee, Change, ControlHandlers, ErrorMode, Slots};
 use core::panic::PanicInfo;
@@ -98,6 +98,7 @@ extern "system" {
     fn carrick_mark_handle(handle: NtHandle, along: u32) -> NtStatus;
     fn carrick_open_process(number: u32, rights: u32, to: *mut NtHandle) -> NtStatus;
     fn carrick_tell_process(process: NtHandle, to: *mut [u32; 2]) -> NtStatus;
+    fn carrick_tell_times(process: NtHandle, to: *mut ProgramTimes) -> NtStatus;
     fn carrick_make_port(to: *mut NtHandle) -> NtStatus;
     fn carrick_put_packet(port: NtHandle, bytes: u32, key: u64, overlapped: GuestVa) -> NtStatus;
     fn carrick_take_packets(
@@ -386,6 +387,33 @@ pub unsafe extern "system" fn GetExitCodeProcess(process: NtHandle, code: *mut u
     let done = says(carrick_tell_process(process, &mut its));
     if done != 0 {
         code.write(its[0])
+    }
+    done
+}
+/// When a process began and ended, and how long it has had a CPU in the kernel and by itself. While it runs, its end is 0.
+///
+/// Go's `os/exec` asks this about each program that it has waited for.
+///
+/// Citations:
+/// - Microsoft Learn: GetProcessTimes function, FILETIME structure
+///
+/// # Safety
+/// All four places have to be there.
+#[no_mangle]
+pub unsafe extern "system" fn GetProcessTimes(
+    process: NtHandle,
+    began: *mut u64,
+    ended: *mut u64,
+    kernel: *mut u64,
+    user: *mut u64,
+) -> i32 {
+    let mut its = ProgramTimes::default();
+    let done = says(carrick_tell_times(process, &mut its));
+    if done != 0 {
+        gives(began, its.began);
+        gives(ended, its.ended);
+        gives(kernel, its.kernel);
+        gives(user, its.user)
     }
     done
 }

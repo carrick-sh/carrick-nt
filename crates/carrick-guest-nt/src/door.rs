@@ -108,6 +108,7 @@ where
         // The core has no sleepers by a key yet.
         Some(NtServiceId::WatchesValue | NtServiceId::WakesWatchers) => Err(Early::Unwritten),
         // And no program can start another one there yet.
+        Some(NtServiceId::TellsTimes) => about::tell_times(cx, me, call),
         Some(NtServiceId::StartsProgram) => Err(Early::Unwritten),
         None => Err(Early::Unwritten),
     };

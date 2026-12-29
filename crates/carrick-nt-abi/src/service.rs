@@ -145,6 +145,9 @@ pub enum NtServiceId {
     /// Our own: starts the caller's file once more, as a program of its own (`CreateProcessW`). A [`NewProgram`](crate::NewProgram). It gives back a
     /// handle of the new program and one of its first thread.
     StartsProgram = 56,
+    /// Our own: when a program began and ended, and how long it has had a CPU (`GetProcessTimes`). Its handle, and where a
+    /// [`ProgramTimes`](crate::ProgramTimes) goes.
+    TellsTimes = 57,
 }
 
 impl NtServiceId {
@@ -208,6 +211,7 @@ impl NtServiceId {
             54 => Some(Self::TellsProcess),
             55 => Some(Self::MarksHandle),
             56 => Some(Self::StartsProgram),
+            57 => Some(Self::TellsTimes),
             _ => None,
         }
     }
@@ -278,6 +282,7 @@ impl fmt::Debug for NtServiceId {
             Self::TellsProcess => write!(f, "TellsProcess (54)"),
             Self::MarksHandle => write!(f, "MarksHandle (55)"),
             Self::StartsProgram => write!(f, "StartsProgram (56)"),
+            Self::TellsTimes => write!(f, "TellsTimes (57)"),
         }
     }
 }
@@ -341,6 +346,7 @@ impl fmt::Display for NtServiceId {
             Self::TellsProcess => write!(f, "TellsProcess"),
             Self::MarksHandle => write!(f, "MarksHandle"),
             Self::StartsProgram => write!(f, "StartsProgram"),
+            Self::TellsTimes => write!(f, "TellsTimes"),
         }
     }
 }

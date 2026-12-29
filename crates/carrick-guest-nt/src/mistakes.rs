@@ -288,6 +288,10 @@ carrick_wire::mistakes! {
     AnOwnerForgetsItsMutex => ["carrick-guest-nt mutexes::tests::who_waits_for_a_mutex_gets_it_when_its_owner_ends" says "they sleep for ever", "carrick-guest-nt mutexes::tests::each_end_of_an_owner_is_told_once" says "somebody sleeps for ever"];
     /// A thread is ended just as it gets a mutex, and goes before that is in its list.
     AnEndComesBeforeTheList => ["carrick-guest-nt mutexes::tests::an_owner_may_be_ended_as_it_gets_a_mutex" says "it was given the mutex"];
+    /// A program has ended, and its times change with those of whoever asks.
+    AnEndedProgramRunsOn => ["carrick-guest-nt life::tests::a_programs_times_stay_after_its_end" says "it's over"];
+    /// What the kernel has done for a program is told as the program's own work.
+    TheKernelsTimeIsThePrograms => ["carrick-guest-nt life::tests::a_programs_times_stay_after_its_end" says "while it runs"];
     /// All handles of a mutex are closed, and its name still finds it.
     ANameOutlivesItsHandles => ["carrick-nt mutexes_have_the_rules_of_windows" says "Windows says something else"];
 }

@@ -8,7 +8,7 @@ use crate::{
 use carrick_arch::Arch;
 use carrick_kernel::Cx;
 use carrick_mem::{Sys, Transfer};
-use carrick_nt_abi::{HandleKind, IoStatusBlock, NtHandle, NtStatus};
+use carrick_nt_abi::{HandleKind, IoStatusBlock, NtHandle, NtStatus, ProgramTimes};
 use carrick_wire::{Cursor, Racy, bytes_of, low_half, must, record, wrong};
 
 /// On which CPUs its threads may run, a bit for each, and the process's number.
@@ -201,4 +201,20 @@ where
     let more = [code.as_u32(), its.process_number()?.id()];
     cx.regs().gives(more.map(u64::from));
     Ok(())
+}
+/// `GetProcessTimes`: when a program began and ended, and how long it has had a CPU.
+pub(crate) fn tell_times<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    call: &Call,
+) -> Result<(), Early> {
+    let [handle, to, ..] = call.first;
+    let to = probe_writable(cx, to, size_of::<ProgramTimes>())?;
+    let (its, _) = me.program(&mut cx.at, NtHandle::from_raw(handle))?;
+    // A program that still runs is the one that asks: nobody can have a handle of another one yet.
+    let until_now = cx.used_by_the_process();
+    let times = its.times(&mut cx.at, until_now)?;
+    let mut to = Transfer::new(&cx.space, to);
+    let done = to.put_bytes(&mut cx.at, &cx.me, bytes_of(&times));
+    done.map_err(|why| not_copied(cx, why))
 }

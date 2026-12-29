@@ -60,7 +60,7 @@ impl<S: Sys> Nt<S> {
     }
     /// What a handle of a program that begins now is for, and its number.
     #[inline(never)]
-    fn new_program(
+    pub(crate) fn new_program(
         &'static self,
         at: &mut At<'_, Top>,
     ) -> Result<(Ref<Waitable<S>>, ThreadNr), NoMemory> {
@@ -217,6 +217,8 @@ where
         }
     }
     fn load(&self, cx: &mut Cx<'_, S>, what: &Launch<S>) -> Result<(), StartError> {
+        let kernel = cx.kernel();
+        self.process.object.begins(&mut cx.at, kernel);
         load::load(cx, what, &self.process.regions, self.number)
     }
     fn syscall(&self, cx: &mut Cx<'_, S>, _: u16) {
@@ -382,7 +384,9 @@ impl<S: Sys> ProcessRole<S> for NtProcess<S> {
             core::mem::replace(its, Regions::none())
         });
         go(last, its.apart());
-        self.object.is_over(&mut last.at(), code)
+        // What this thread still does counts for nobody.
+        let used = last.spent().usage;
+        self.object.is_over(&mut last.at(), code, used)
     }
     /// It can't be asked, only killed. NT would start a new thread in the process for it, and the kernel starts none by itself yet.
     fn ask(&self, _: &mut At<'_, Top>, _: Ask) {}

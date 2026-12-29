@@ -3,7 +3,7 @@
 //! The kernel makes a thread's memory and tells it all in registers. Here the thread fills its own block, before anything of the program's runs.
 use crate::{asks, carrick_ends_now, carrick_keep_folder, own_data};
 use carrick_nt_abi::{
-    GuestVa, NtHandle, NtServiceId, NtStatus, OurParameters, OverlappedEntry, Peb,
+    GuestVa, NtHandle, NtServiceId, NtStatus, OurParameters, OverlappedEntry, Peb, ProgramTimes,
     RtlUserProcessParameters, Teb, ThreadData, VersionInformation, Win32Error,
 };
 use carrick_nt_user::Reason;
@@ -378,6 +378,11 @@ unsafe extern "system" fn carrick_tell_process(process: NtHandle, to: *mut [u32;
         unsafe { to.write(both.map(|its| its as u32)) }
     }
     status
+}
+/// `GetProcessTimes`: all four in one piece.
+#[no_mangle]
+unsafe extern "system" fn carrick_tell_times(process: NtHandle, to: *mut ProgramTimes) -> NtStatus {
+    asks(NtServiceId::TellsTimes, [process.as_u64(), to as u64, 0, 0]).0
 }
 /// `CreateIoCompletionPort` without a file.
 #[no_mangle]

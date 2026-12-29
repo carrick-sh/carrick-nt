@@ -19,6 +19,7 @@ mod exception;
 mod fake;
 mod files;
 mod handlers;
+mod life;
 mod load;
 mod memory;
 #[cfg(carrick_planted)]

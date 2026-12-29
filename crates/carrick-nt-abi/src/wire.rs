@@ -203,6 +203,20 @@ impl OurParameters {
     pub const IMAGES: usize = 6;
 }
 record! {
+    /// Ours: a program's times, as `GetProcessTimes` gives them. Each is in units of 100 ns.
+    ///
+    /// Bare: numbers for the program.
+    #[derive(Default)]
+    pub struct ProgramTimes {
+        /// Since 1601.
+        pub began: u64,
+        /// Since 1601, or 0 while it runs.
+        pub ended: u64,
+        /// How long the kernel has worked for it.
+        pub kernel: u64,
+        /// How long its own instructions have run.
+        pub user: u64,
+    }
     /// Ours: what a program says to our kernel that starts another one ([`NtServiceId::StartsProgram`](crate::NtServiceId::StartsProgram)).
     ///
     /// The kernel believes nothing of it. Which file the new program is, which container it's in and what it may do isn't here: all of that is its

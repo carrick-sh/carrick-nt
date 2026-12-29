@@ -42,7 +42,7 @@ pub use sockets::{SocketsBegin, SocketsVersion};
 pub use status::NtStatus;
 pub use wire::{
     Along, GoesAlong, IoStatusBlock, LoadedImage, NewProgram, ObjectAttributes, OurParameters, Peb,
-    RtlUserProcessParameters, Teb, ThreadData, UnicodeString,
+    ProgramTimes, RtlUserProcessParameters, Teb, ThreadData, UnicodeString,
 };
 pub use zone::TimeZone;
 

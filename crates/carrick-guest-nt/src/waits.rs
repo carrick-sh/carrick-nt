@@ -4,6 +4,7 @@
 //! So a wait for a time, for one object, for one of several and for the end of a thread are the same thing.
 use crate::{
     door::{self, Early},
+    life::Life,
     mutexes::{Got, Itself, LastOwner, Mutex, ObjectName, OwnsNothing},
     nt::NtThread,
     objects::{Object, Room},
@@ -14,9 +15,9 @@ use crate::{
     timers::{Due, First, Timer, To},
 };
 use carrick_arch::Arch;
-use carrick_kernel::Cx;
+use carrick_kernel::{Cx, Kernel, Usage};
 use carrick_mem::{NoMemory, Pooled, Ref, Sys, Transfer};
-use carrick_nt_abi::{NtHandle, NtStatus};
+use carrick_nt_abi::{NtHandle, NtStatus, ProgramTimes};
 use carrick_sync::{
     At, Drain, Ended, Gate, Level, ObjectL, State, Until, Watch, Watched, wait_any,
 };
@@ -58,6 +59,8 @@ pub(crate) struct Signal<S: Sys> {
     mutex: Option<Mutex<S>>,
     /// What a thread ends with, as soon as somebody has said so. Nobody hears it before it has ended.
     code: Option<NtStatus>,
+    /// Only a program has one, as soon as it loads.
+    life: Option<Life<S>>,
 }
 impl<S: Sys> Signal<S> {
     pub(crate) fn new(is: Is, after: After) -> Self {
@@ -66,6 +69,7 @@ impl<S: Sys> Signal<S> {
             after,
             mutex: None,
             code: None,
+            life: None,
         }
     }
     pub(crate) fn mutex_mut(&mut self) -> Result<&mut Mutex<S>, NtStatus> {
@@ -150,9 +154,29 @@ impl<S: Sys> Waitable<S> {
             }
         }
     }
-    /// The program has ended with this code, and whoever waits hears that. Both come in one hold, so nobody finds one without the other.
-    pub(crate) fn is_over<H: Level>(&self, at: &mut At<'_, H>, code: NtStatus) {
+    /// The program begins now.
+    pub(crate) fn begins<H: Level>(&self, at: &mut At<'_, H>, kernel: &'static Kernel<S>) {
+        let life = Life::new(kernel);
+        self.signal().with(at, |signal, _| signal.life = Some(life))
+    }
+    /// When it began and ended. `until_now` is what it has used if it still runs. After its end, only what it had used then counts.
+    pub(crate) fn times<H: Level>(
+        &self,
+        at: &mut At<'_, H>,
+        until_now: Usage,
+    ) -> Result<ProgramTimes, NtStatus> {
+        let its = (self.signal()).with(at, |signal, _| {
+            signal.life.as_ref().map(|its| its.times(until_now))
+        });
+        // Nobody can have a handle of a program that hasn't begun.
+        its.ok_or(NtStatus::STATUS_INVALID_HANDLE)
+    }
+    /// The program has ended with this code, and whoever waits hears that. All of it comes in one hold, so nobody finds one without the other.
+    pub(crate) fn is_over<H: Level>(&self, at: &mut At<'_, H>, code: NtStatus, used: Usage) {
         self.signal().with(at, |signal, _| {
+            if let Some(its) = &mut signal.life {
+                its.ends(used)
+            }
             signal.code = Some(code);
             signal.is = Is::Set
         })
