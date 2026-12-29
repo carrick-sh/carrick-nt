@@ -24,12 +24,12 @@ batches, the tiers of checks, and `scripts/ask-linux.sh`.
 - **No file of Microsoft's** goes into this repository, into a test or into anything
   that we ship. An image may have Microsoft's runtime libraries for C and C++, and
   whoever builds it puts them in (charter, point 4; owner, 2026-12-29).
-- **Node's official `node.exe` may be run, but only inside Carrick,** on a machine that is
-  there for this work alone. It comes from nodejs.org, and its checksum is compared
-  before each run. It goes into no repository, test or recording, and nobody reads its
-  code. A test that needs it is told where it is, and says so if it was left out. Any
-  other program that we download isn't run before the owner says so (owner,
-  2026-12-29).
+- **Node's official `node.exe` may be run, but only inside Carrick,** by the builder of
+  the Windows part, on a disposable machine. It comes from nodejs.org, and its checksum
+  is compared before a run. It goes into no repository and no test, and nobody takes it
+  apart (owner, 2026-12-29).
+- **Any other Windows program that we download** isn't run before the owner has said yes
+  to it. No downloaded program goes into a recording.
 - **As few functions as we can.** Before you write one, name the program on our way
   that calls it. Microsoft's runtime libraries for C and C++ come with the image, so
   we don't write them (charter, point 4).
