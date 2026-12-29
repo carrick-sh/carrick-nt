@@ -263,12 +263,12 @@ where
         let len = u64::from(room).saturating_mul(ENTRY);
         door::has_room(cx, entries, index(len))?
     }
-    let mut got = Some(waits(
-        cx,
-        me.stops(),
-        &port,
-        Limit::of(low_half(milliseconds)),
-    )?);
+    let limit = if wrong!(ACallLosesItsTime) {
+        Limit::Now
+    } else {
+        Limit::of(low_half(milliseconds))
+    };
+    let mut got = Some(waits(cx, me.stops(), &port, limit)?);
     let mut to = entries;
     let mut count = 0u32;
     while let Some(Got::Packet(packet, _)) = got {
