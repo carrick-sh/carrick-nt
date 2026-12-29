@@ -18,9 +18,9 @@ use carrick_nt_abi::{
 };
 use carrick_nt_user::{
     ask_the_list, be_exact, land, leave_all, only_what_counts, Another, Asked, Before, Came,
-    CodeVa, End, Exception, Functions, Handles, Image, Landing, Left, List, Lost, Module, Modules,
-    Program, Register, Registers, Rest, Says, StackRange, StackVa, Steps, Turn, VectorRegister,
-    Verdict, Way, WHOLE_STACK,
+    CodeVa, End, Exception, Functions, Handles, HowFar, Image, Landing, Left, List, Lost, Module,
+    Modules, Program, Register, Registers, Rest, Says, StackRange, StackVa, Steps, Turn,
+    VectorRegister, Verdict, Way, WHOLE_STACK,
 };
 use core::{
     arch::{asm, global_asm, naked_asm},
@@ -190,10 +190,6 @@ struct Hearing {
     another: ExceptionRecord,
     /// Where the program goes on, in the second pass.
     target: u64,
-    /// How far an earlier second pass has come in the frame that is asked next, as that frame's handler has said it.
-    ///
-    /// Bare: `ScopeIndex`.
-    scope: u32,
 }
 impl Hearing {
     /// Bare: the code that the program ends with.
@@ -232,7 +228,7 @@ impl Hearing {
         }
     }
     /// If this handler is one of ours, an earlier search was asking somebody from the frame.
-    fn is_ours<'p>(&mut self, handler: CodeVa, StackVa(established): StackVa) -> Option<Says<'p>> {
+    fn is_ours<'p>(handler: CodeVa, StackVa(established): StackVa) -> Option<Says<'p>> {
         // `searches` and `leaves` both keep a word there. A program that uses our handlers for a frame of its own only fools itself.
         let kept = || word_if_there(StackVa(established.wrapping_add(KEPT)));
         if handler == CodeVa(was_searching as *const () as u64) {
@@ -241,10 +237,10 @@ impl Hearing {
             // SAFETY: `leaves` has kept the address of what `ask_left` had in its frame, and that is still on the stack, with the registers.
             let its = unsafe { &*(kept()? as *const Leaving<'p>) };
             // SAFETY: it lies in the same frame. The handler that was asked may have written there.
-            self.scope = unsafe { (*its.told).scope };
+            let how_far = HowFar(unsafe { (*its.told).scope });
             Some(match its.way {
-                Way::Ends => Says::WasEnding(its.registers),
-                Way::Lands(_) | Way::LeavesAll => Says::WasUnwinding(its.registers),
+                Way::Ends => Says::WasEnding(its.registers, how_far),
+                Way::Lands(_) | Way::LeavesAll => Says::WasUnwinding(its.registers, how_far),
             })
         } else {
             None
@@ -271,7 +267,7 @@ impl Program for Hearing {
         unsafe { call(handler, &self.pointers()) }
     }
     fn ask_frame(&mut self, its: &Asked<'_, '_>) -> Says<'_> {
-        if let Some(says) = self.is_ours(its.handler, its.established) {
+        if let Some(says) = Self::is_ours(its.handler, its.established) {
             return says;
         }
         let about = (its.at, its.established, its.handler, its.data);
@@ -294,16 +290,14 @@ impl Program for Hearing {
         })
     }
     fn ask_left(&mut self, its: &Left<'_, '_>) -> Says<'_> {
-        if let Some(says) = self.is_ours(its.handler, its.established) {
+        if let Some(says) = Self::is_ours(its.handler, its.established) {
             return says;
         }
         let about = (its.registers.pc, its.established, its.handler, its.data);
         // SAFETY: as above.
         let mut of_the_frame = unsafe { *self.context };
         let mut dispatcher = self.tells(&mut of_the_frame, its.module, its.registers, about);
-        if its.collided {
-            dispatcher.scope = self.scope
-        }
+        dispatcher.scope = its.how_far.0;
         let told = &raw mut dispatcher;
         let keeps = Leaving {
             registers: its.registers,
@@ -753,7 +747,6 @@ fn hearing(record: *mut ExceptionRecord, context: *mut Context) -> Hearing {
         context,
         another: new_record(NtStatus::STATUS_SUCCESS, 0, 0),
         target: 0,
-        scope: 0,
     }
 }
 

@@ -21,7 +21,12 @@ batches, the tiers of checks, and `scripts/ask-linux.sh`.
   outside.
 - **The lists of imports and exports in a program file of Microsoft's may be read.** Its
   code may not.
-- **No file of Microsoft's** goes into this repository, into a machine or into a test.
+- **No file of Microsoft's** goes into this repository, into a test or into anything
+  that we ship. An image may have Microsoft's runtime libraries for C and C++, and
+  whoever builds it puts them in (charter, point 4; owner, 2026-12-29).
+- **As few functions as we can.** Before you write one, name the program on our way
+  that calls it. Microsoft's runtime libraries for C and C++ come with the image, so
+  we don't write them (charter, point 4).
 
 ## Carrick's rules, in short
 

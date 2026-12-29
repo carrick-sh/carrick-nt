@@ -9,8 +9,8 @@ decision of the owner, recorded here with its date.
 ## What it is
 
 It runs unmodified programs for Windows on Carrick's own kernel, inside the same small
-machine and beside Linux programs. There is no Windows in it: the libraries that a
-program calls are written here.
+machine and beside Linux programs. There is no Windows in it: the libraries that stand
+between a program and the kernel are written here.
 
 People should be able to test their own Windows programs on Linux without a Windows
 machine. It also keeps Carrick honest: a second personality shows where the core is
@@ -35,9 +35,22 @@ shaped like Linux by accident.
    have Linux, Windows or both. Today `carrick-kernel-both` and some tests here still
    name Linux. They belong to the outer repository that is planned for both.
    (Owner, 2026-12-27)
-4. **Our own libraries.** Windows programs talk to `ntdll`, `kernel32` and others, and
-   we write those ourselves. No file of Microsoft's is in this repository or in a
-   machine. (Owner, 2026-12-24)
+4. **As few libraries of our own as we can.** Whatever we write has to match Windows
+   from then on, its mistakes included. So we write only what our kernel absolutely
+   needs. In the meantime another solution will do, if it makes sense.
+   (Owner, 2026-12-29)
+   - **Ours:** `ntdll`, `kernel32` and others that stand between a program and the
+     kernel (owner, 2026-12-24). How we read "absolutely needs": a program on our way
+     calls the function, and nothing else can give it. Nothing is written in advance.
+   - **Not ours:** Microsoft's runtime libraries for C and C++, such as
+     `vcruntime140.dll` and `ucrtbase.dll`. We depend on them and don't ship them.
+     Whoever builds an image gets them and puts them in. (Owner, 2026-12-29) Taking a
+     library from an image isn't built yet. Until then, and whenever one is missing,
+     point 7 holds: the program doesn't start, and the error has its name.
+   - **All others,** such as `dbghelp` or `crypt32`, are decided one by one, when a
+     program on our way needs them.
+
+   No file of Microsoft's is in this repository or in anything that we ship.
 5. **Real Windows decides.** Our small programs ask it, and it answers in a recording.
    For now that is Windows Server 2025. A recording comes from the very same file that
    runs here.
@@ -59,6 +72,7 @@ Each step ends with programs that people know, not with a list of functions.
 
 1. **Our own small programs,** which each ask about one subject. Under way.
 2. **Programs in Go and Rust that people write themselves.** (Owner, 2026-12-25)
+   An ordinary Rust program needs an image with the runtime libraries of point 4.
 3. **Node's own test suite, with the `node.exe` that everybody downloads.** A share of
    the tests is enough. We count against those that pass ten times out of ten on real
    Windows, and 95 % of them is the number that we work with. A test that is skipped
