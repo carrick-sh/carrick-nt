@@ -4,7 +4,10 @@ use super::*;
 use crate::small::model::{Its, Queue};
 use loom::{
     model::Builder,
-    sync::atomic::{AtomicU32, AtomicU64, Ordering::SeqCst},
+    sync::{
+        Notify,
+        atomic::{AtomicU32, AtomicU64, Ordering::SeqCst},
+    },
     thread,
 };
 use std::{sync::Arc, vec::Vec};
@@ -24,6 +27,7 @@ struct Shared {
     told: AtomicU32,
     run: AtomicU32,
     is_back: AtomicU32,
+    goes_on: Notify,
 }
 impl Shared {
     /// Two slots with a function. The first thread has a value in the first one.
@@ -45,6 +49,7 @@ impl Shared {
             told: AtomicU32::new(0),
             run: AtomicU32::new(0),
             is_back: AtomicU32::new(0),
+            goes_on: Notify::new(),
         }
     }
     fn hears(&self, value: u64) {
@@ -69,6 +74,15 @@ impl Shared {
     fn ends(&self, me: usize, tells: impl FnMut(GuestVa, u64)) {
         let kernel = Its(me, &self.sleeps);
         self.slots.ends(&self.row, &kernel, tells)
+    }
+    /// The first thread begins to end ([`FiberSlots::ends`]), and never comes back from the slot's function.
+    fn never_comes_back(&self) {
+        self.row.comes_to(self.slot);
+        let value = self.row.loses(self.slot);
+        if value != 0 {
+            self.row.shows(value);
+            self.runs(value)
+        }
     }
     /// Its thread is gone.
     fn is_gone(&self, me: usize) {
@@ -111,7 +125,8 @@ fn thread_ends(me: usize, all: &Shared) {
 fn gives_back(me: usize, all: &Shared) {
     let done = all.goes_back(me, all.slot, |_, value| all.hears(value));
     assert!(done, "nobody has it");
-    assert_eq!(all.run.load(SeqCst), 0, "the function still runs");
+    let run = all.run.load(SeqCst);
+    assert_eq!(run, 0, "the function runs, and its slot is back already");
     all.is_back.store(1, SeqCst)
 }
 /// Whoever gives the slot back comes back when the function runs no more, and it never begins after that. This has every order of the two threads' steps.
@@ -156,11 +171,9 @@ fn another_slots_function_is_not_waited_for() {
 #[test]
 fn nobody_misses_a_function_that_begins_anew() {
     fn ends_twice(me: usize, all: &Shared) {
-        all.ends(me, |_, value| {
-            all.runs(value);
-            all.ends(me, |_, value| all.runs(value));
-            all.is_gone(me)
-        })
+        all.never_comes_back();
+        all.ends(me, |_, value| all.runs(value));
+        all.is_gone(me)
     }
     threads(Some(3), &[ends_twice, gives_back], |_| ())
 }
@@ -168,10 +181,8 @@ fn nobody_misses_a_function_that_begins_anew() {
 #[test]
 fn nobody_waits_for_a_thread_that_is_gone() {
     fn never_comes_back(me: usize, all: &Shared) {
-        all.ends(me, |_, value| {
-            all.runs(value);
-            all.is_gone(me)
-        })
+        all.never_comes_back();
+        all.is_gone(me)
     }
     threads(Some(4), &[never_comes_back, gives_back], |_| ())
 }
@@ -221,18 +232,14 @@ fn the_same_slot_goes_back_again_meanwhile() {
         let anew = all.slots.takes(Some(GuestVa::new(0x1000)));
         assert_eq!(anew, Some(all.slot), "it's the lowest one");
         all.row.is_set(all.slot, SEVEN);
-        all.goes_back(me, all.slot, |_, _| {
-            while all.is_back.load(SeqCst) == 0 {
-                thread::yield_now()
-            }
-        });
+        all.goes_back(me, all.slot, |_, _| all.goes_on.wait());
     }
     fn second(me: usize, all: &Shared) {
         while all.run.load(SeqCst) == 0 {
             thread::yield_now()
         }
         all.goes_back(me, all.slot, |_, _| ());
-        all.is_back.store(1, SeqCst)
+        all.goes_on.notify()
     }
     threads(Some(3), &[first, second], |_| ())
 }

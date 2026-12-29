@@ -329,10 +329,11 @@ impl<W: Word, const N: usize> FiberValues<W, N> {
             self.loses(index);
         }
     }
-    /// The slot of a function that never came back, and what the slot says.
+    /// The slot of a function that never came back, and what the slot says. If that is 0, there is nothing more to tell (`slot_exits-zero.json`).
     fn unfinished(&self) -> Option<(usize, u64)> {
         let index = self.used().find(|&index| is_in(&self.shown_in, index))?;
-        Some((index, self.shown.now())).filter(|_| !wrong!(AnUnfinishedValueIsLost))
+        let value = self.shown.now();
+        (value != 0 && !wrong!(AnUnfinishedValueIsLost)).then_some((index, value))
     }
     /// The value goes back to its place.
     fn keeps(&self, index: usize, value: u64) {
