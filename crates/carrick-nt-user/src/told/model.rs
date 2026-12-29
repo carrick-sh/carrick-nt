@@ -47,3 +47,41 @@ fn a_value_is_told_once() {
         assert_eq!(slots.takes(None), Some(slot), "the slot isn't free")
     })
 }
+/// A thread ends, and its slot's function sets another slot late. The next thread wants a row at any moment, and the slot goes back at any moment. Whoever gets the row finds nothing in it.
+#[test]
+fn the_next_thread_finds_an_empty_row() {
+    model(|| {
+        let all = Arc::new((
+            FiberSlots::new([(); N].map(|_| word())),
+            FiberValues::<AtomicU64, N>::default(),
+        ));
+        let (slots, row) = &*all;
+        let slot = slots
+            .takes(Some(GuestVa::new(0x1000)))
+            .expect("one is free");
+        let other = slots.takes(None).expect("another one is free");
+        assert!(row.is_mine_now(), "nobody has it");
+        row.is_set(slot, 7);
+        let ends = {
+            let all = all.clone();
+            thread::spawn(move || {
+                let (slots, row) = &*all;
+                slots.ends(row, |_, _| row.is_set(other, 8));
+                row.is_free_again()
+            })
+        };
+        let next = {
+            let all = all.clone();
+            thread::spawn(move || {
+                let (_, row) = &*all;
+                if row.is_mine_now() {
+                    let finds = [slot, other].map(|its| row.value(its));
+                    assert_eq!(finds, [0, 0], "it finds what a dead thread has left")
+                }
+            })
+        };
+        slots.goes_back(slot, [row].into_iter(), |_, value| assert_eq!(value, 7));
+        ends.join().expect("it ends");
+        next.join().expect("it ends")
+    })
+}
