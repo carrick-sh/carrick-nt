@@ -257,3 +257,169 @@ fn a_stretch_goes_in_steps() {
     assert_eq!(rest.split(6), (rest, bytes(15, 0)));
     assert_eq!(rest.split(7), (rest, bytes(15, 0)));
 }
+/// So many parts of a page each, side by side.
+fn row(count: u64) -> Vec<Part> {
+    let [first, ..] = all_from_the_file();
+    let one = |nth: u64| Part {
+        pages: pages(0x1_0000 + nth * PAGE as u64, 1),
+        bytes: Stretch::NOTHING,
+        ..first
+    };
+    (0..count).map(one).collect()
+}
+#[test]
+fn a_list_has_a_limit() {
+    let most = written(START, &row(Image::MOST_PARTS)).expect("an image");
+    assert!(Image::read(&most).is_some());
+    let more = written(START, &row(Image::MOST_PARTS + 1));
+    assert!(more.is_none(), "one part too many");
+}
+/// Whoever reads some at a time comes to the same end.
+#[test]
+fn a_list_can_be_read_in_portions() {
+    let all = written(START, &row(100)).expect("an image");
+    let mut reading = Reading::new(&all).expect("a head");
+    assert_eq!(reading.goes_on(64), Some(false), "there are 36 more");
+    assert!(reading.ends().is_none(), "nobody has seen the last ones");
+    assert_eq!(reading.goes_on(64), Some(true));
+    let image = reading.ends().expect("an image");
+    let whole = Image::read(&all).expect("an image");
+    assert!(image.parts().eq(whole.parts()));
+}
+/// The same numbers each time, so whatever fails once fails always.
+struct Dice(u64);
+impl Dice {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0
+    }
+    fn below(&mut self, n: usize) -> usize {
+        (self.next() % n as u64) as usize
+    }
+}
+/// What an image promises to the kernel, asked in another way than the reader does.
+fn keeps_the_rules(image: &Image<'_>, whole: &[u8]) {
+    let parts: Vec<_> = image.parts().collect();
+    assert!(parts.len() as u64 <= Image::MOST_PARTS);
+    let mut free = UserVa::LOWEST.get();
+    let mut brought = 0;
+    for part in &parts {
+        let (from, len) = (part.pages.start.get(), part.pages.pages.bytes());
+        assert!(from >= free && from.is_multiple_of(PAGE as u64) && len > 0);
+        free = from.checked_add(len).expect("an end");
+        assert!(free <= UserVa::END && part.bytes.len() <= len);
+        assert!(part.rights.is_some() || part.bytes.is_empty());
+        assert!(part.bytes.from().checked_add(part.bytes.len()).is_some());
+        brought += image.brought(part).map_or(0, <[u8]>::len);
+    }
+    let listed = Image::len(&parts, &[]).expect("a length");
+    assert_eq!(listed + brought, whole.len(), "some bytes are nobody's");
+}
+/// A program may write anything there. It's an image that keeps the rules, or none, and the same answer comes twice and in portions.
+#[test]
+fn whatever_a_program_writes_has_one_answer() {
+    let mut dice = Dice(0x5eed_1234_5678_9abc);
+    let good = written(START, &five()).expect("an image");
+    let long = written(START, &row(100)).expect("an image");
+    let words = [
+        0,
+        1,
+        7,
+        0xfff,
+        0x1000,
+        0x1_0000,
+        UserVa::END,
+        u64::MAX,
+        1 << 63,
+    ];
+    let mut images = 0;
+    for nth in 0..60_000 {
+        let mut all = if nth % 2 == 0 {
+            good.clone()
+        } else {
+            long.clone()
+        };
+        if nth % 10 == 0 {
+            // Nothing of it was ever an image.
+            all.truncate(dice.below(all.len()));
+            all.iter_mut().for_each(|byte| *byte = dice.next() as u8);
+        }
+        for _ in 0..dice.below(4) {
+            if all.len() < 16 {
+                break;
+            }
+            match dice.below(4) {
+                0 => {
+                    let at = dice.below(all.len());
+                    all[at] = dice.next() as u8
+                }
+                1 => {
+                    let at = dice.below(all.len() / 8) * 8;
+                    let word = words[dice.below(words.len())];
+                    Writer::new(&mut all[at..]).put(&word).expect("room")
+                }
+                2 => all.truncate(dice.below(all.len())),
+                _ => {
+                    let from = dice.below(all.len() - 8);
+                    let len = dice.below(all.len() - from).min(64);
+                    let to = dice.below(all.len() - len);
+                    all.copy_within(from..from + len, to)
+                }
+            }
+        }
+        let once = Image::read(&all);
+        let mut reading = Reading::new(&all);
+        let portion = 1 + dice.next() % 40;
+        let in_portions = loop {
+            let Some(mut its) = reading else { break None };
+            match its.goes_on(portion) {
+                None => break None,
+                Some(true) => break its.ends(),
+                Some(false) => reading = Some(its),
+            }
+        };
+        assert_eq!(once.is_some(), in_portions.is_some(), "another answer");
+        assert_eq!(once.is_some(), Image::read(&all).is_some());
+        if let Some(image) = once {
+            images += 1;
+            keeps_the_rules(&image, &all)
+        }
+    }
+    assert!(
+        (10_000..50_000).contains(&images),
+        "too few of one kind: {images}"
+    );
+}
+/// A list and what one program is told make a launch, wherever the new part lies.
+#[test]
+fn a_list_gets_one_more_part() {
+    let list = written(START, &all_from_the_file()).expect("an image");
+    let list = Image::read(&list).expect("an image");
+    let with = |of: &Image<'_>, at| {
+        let mut all = vec![0; of.len_with(b"told").expect("a length")];
+        let its = (pages(at, 1), WRITE, Region::Own);
+        let done = of.write_with(its, b"told", &mut all)?;
+        assert_eq!(done, all.len(), "`len_with` has said something else");
+        Some(all)
+    };
+    for (at, nth) in [
+        (UserVa::LOWEST.get() - PAGE as u64, None),
+        (0x1_f000, Some(3)),
+        (0x3_0000, Some(4)),
+    ] {
+        let all = with(&list, at);
+        assert_eq!(all.is_some(), nth.is_some(), "a part at {at:#x}");
+        let (Some(all), Some(nth)) = (all, nth) else {
+            continue;
+        };
+        let image = Image::read(&all).expect("an image");
+        let mut parts: Vec<_> = image.parts().collect();
+        assert_eq!(image.brought(&parts[nth]), Some(&b"told"[..]));
+        parts.remove(nth);
+        assert_eq!(parts, all_from_the_file(), "the others are as before");
+        assert!(with(&image, 0x4_0000).is_none(), "it has bytes of its own");
+    }
+    assert!(with(&list, 0x1_1000).is_none(), "somebody has this page");
+}
