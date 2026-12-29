@@ -33,4 +33,11 @@ impl TimeZone {
         }
     };
 }
-const _: () = carrick_wire::laid_out(size_of::<TimeZone>() == 172);
+const _: () = {
+    use carrick_wire::laid_out;
+    use core::mem::offset_of;
+    laid_out(size_of::<TimeZone>() == 172 && offset_of!(TimeZone, bias) == 0);
+    laid_out(offset_of!(TimeZone, name) == 4 && offset_of!(TimeZone, ends) == 68);
+    laid_out(offset_of!(TimeZone, usual) == 84 && offset_of!(TimeZone, name_in_summer) == 88);
+    laid_out(offset_of!(TimeZone, begins) == 152 && offset_of!(TimeZone, in_summer) == 168);
+};

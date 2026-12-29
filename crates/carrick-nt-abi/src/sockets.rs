@@ -44,6 +44,12 @@ pub struct SocketsBegin {
     pub state: [u8; 129],
     pub gap: [u8; 6],
 }
-const _: () = carrick_wire::laid_out(
-    size_of::<SocketsBegin>() == 408 && core::mem::offset_of!(SocketsBegin, what) == 16,
-);
+const _: () = {
+    use carrick_wire::laid_out;
+    use core::mem::offset_of;
+    laid_out(size_of::<SocketsBegin>() == 408 && offset_of!(SocketsBegin, version) == 0);
+    laid_out(offset_of!(SocketsBegin, highest) == 2 && offset_of!(SocketsBegin, maker) == 8);
+    laid_out(offset_of!(SocketsBegin, most_sockets) == 4);
+    laid_out(offset_of!(SocketsBegin, longest) == 6 && offset_of!(SocketsBegin, what) == 16);
+    laid_out(offset_of!(SocketsBegin, state) == 273 && offset_of!(SocketsBegin, gap) == 402);
+};

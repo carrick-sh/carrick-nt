@@ -9,6 +9,10 @@ fn a_program_gets_a_version_that_it_knows() {
         ((1, 1), Some((1, 1))),
         ((1, 0), Some((1, 0))),
         ((2, 0), Some((2, 0))),
+        // Between two of them it gets the lower one.
+        ((1, 2), Some((1, 1))),
+        ((2, 1), Some((2, 1))),
+        ((2, 3), Some((2, 2))),
         ((3, 0), Some((2, 2))),
         ((255, 255), Some((2, 2))),
         ((0, 0), None),

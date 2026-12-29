@@ -189,6 +189,54 @@ fn a_missing_import_is_named() {
         missing.to_string().to_lowercase()
     );
 }
+/// `WSAStartup` is number 1 in our library and 115 on Windows, where 1 is `accept`. A library that isn't there is missing, as before.
+#[test]
+fn a_function_of_ours_has_no_number() {
+    let file = kept("winsock_start.exe");
+    let name = b"WSAStartup\0";
+    let at = file.windows(name.len()).position(|its| its == name);
+    // Two bytes come before a name.
+    let at = at.expect("the import's name") - 2;
+    let heads = PeHeaders::parse(&file).expect("a program");
+    let part = heads.sections.iter().find(|part| {
+        let first = part.pointer_to_raw_data as usize;
+        (first..first + part.size_of_raw_data as usize).contains(&at)
+    });
+    let part = part.expect("its part");
+    let place = part.virtual_address.0 as usize + at - part.pointer_to_raw_data as usize;
+    let mut entry = [0; 8];
+    let mut to = carrick_wire::Writer::new(&mut entry);
+    to.put(&(place as u64)).expect("room");
+    let entries: Vec<_> = (0..file.len())
+        .step_by(8)
+        .filter(|at| file[*at..].starts_with(&entry))
+        .collect();
+    assert_eq!(entries.len(), 2, "the list, and the place for the address");
+    for number in [1, 115] {
+        let mut file = file.clone();
+        for at in &entries {
+            let mut to = carrick_wire::Writer::new(&mut file[*at..]);
+            to.put(&(1 << 63 | u64::from(number))).expect("room");
+        }
+        let why = laid_out(&file).map(drop).expect_err("it has been laid out");
+        let library = "ws2_32.dll".to_owned();
+        assert_eq!(
+            why.to_string(),
+            format!(
+                "it needs function number {number} of {library}, and we know our functions only by name"
+            )
+        );
+        assert_eq!(why, BadProgram::ByNumber { library, number });
+        let name = b"ws2_32.dll";
+        let at = file.windows(name.len()).position(|its| its == name);
+        file[at.expect("the library's name")] = b'x';
+        let missing = BadProgram::Missing {
+            library: "xs2_32.dll".into(),
+            function: format!("#{number}"),
+        };
+        assert_eq!(laid_out(&file).map(drop), Err(missing));
+    }
+}
 #[test]
 fn what_cant_be_said_is_refused() {
     let refuses = |told: Parameters| first(&hello(), &told).err();
