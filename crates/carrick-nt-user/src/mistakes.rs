@@ -64,6 +64,8 @@ carrick_wire::mistakes! {
     AnyCodeCallsAFunction => ["carrick-nt-user a_record_names_who_is_called_first" says "an ordinary exception"];
     /// A record says that it has no arguments, and whatever lies there is called.
     ARecordWithoutArgumentsHasOne => ["carrick-nt-user a_record_names_who_is_called_first" says "there is no argument"];
+    /// A program calls the address 0, and whoever goes up from there thinks that the thread's first function is that.
+    ACallOfNothingIsTheEnd => ["carrick-nt-user a_call_of_nothing_isnt_the_end" says "the frames above it"];
     /// A function of the program's will say where it goes on, and until then it looks as if the program were at the unwind's target.
     ItsAlreadyWhereItGoes => ["carrick-nt-user a_record_names_who_is_called_first" says "it stays where it was"];
     /// It comes to a frame that isn't asked in the search, and the next one is asked as if something had run there.

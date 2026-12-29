@@ -88,6 +88,16 @@ pub struct Frame {
     /// The function, its handler, and where the data for that begins. Only if the program was inside the function, and neither in its prologue nor in
     /// its epilogue.
     pub handler: Option<(Function, CodeVa, Rva)>,
+    /// How the program has left the next frame, the one above.
+    pub left_by: LeftBy,
+}
+/// How a program has come from one frame to the one below it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LeftBy {
+    /// By a call. Nobody has called a thread's first function, and Windows leaves 0 there as its return address.
+    ACall,
+    /// The CPU has stopped it there. Then it was at that address, even if that is 0.
+    AnException,
 }
 impl Frame {
     /// One step up from code that belongs to nobody. It can only be a function that keeps nothing on the stack, or a call that went wrong.
@@ -102,6 +112,7 @@ impl Frame {
         Ok(Frame {
             established,
             handler: None,
+            left_by: LeftBy::ACall,
         })
     }
 }
@@ -298,13 +309,14 @@ impl<'a> Module<'a> {
             return epilogue.finish(stack);
         }
         let established = entry.established(stack.registers, done)?;
-        let handler = self.undo_all(stack, handles, steps, entry, done)?;
+        let (handler, left_by) = self.undo_all(stack, handles, steps, entry, done)?;
         // Only if the program was behind the prologue.
         let handler = handler.filter(|_| done.is_none());
         let handler = handler.map(|(code, data)| (function, self.address(code), data));
         Ok(Frame {
             established,
             handler,
+            left_by,
         })
     }
     /// Undoes what has run of this entry's prologue, and all of those before it. The handler stands in the first one.
@@ -315,19 +327,22 @@ impl<'a> Module<'a> {
         steps: &mut Steps,
         mut entry: Entry<'a>,
         mut done: Option<u8>,
-    ) -> Result<Option<(Rva, Rva)>, BadUnwind> {
-        let mut interrupted = false;
+    ) -> Result<(Option<(Rva, Rva)>, LeftBy), BadUnwind> {
+        let mut left_by = LeftBy::ACall;
         for _ in 0..=LONGEST_CHAIN {
-            interrupted |= entry.undo(stack, done)?;
+            if entry.undo(stack, done)? {
+                left_by = LeftBy::AnException
+            }
             let Some(next) = entry.goes_on_in(self)? else {
-                if !interrupted {
-                    stack.returns()?
+                match left_by {
+                    LeftBy::ACall => stack.returns()?,
+                    LeftBy::AnException => {}
                 }
-                return entry.handler(self, handles);
+                return Ok((entry.handler(self, handles)?, left_by));
             };
             if wrong!(AChainIsCut) {
                 stack.returns()?;
-                return Ok(None);
+                return Ok((None, left_by));
             }
             // All of that one's prologue came before this one's.
             entry = Entry::read(self, next.unwinds)?;
@@ -648,6 +663,7 @@ impl<'a> Epilogue<'a> {
         Ok(Frame {
             established,
             handler: None,
+            left_by: LeftBy::ACall,
         })
     }
 }

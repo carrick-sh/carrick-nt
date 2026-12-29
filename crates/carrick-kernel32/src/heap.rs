@@ -1,8 +1,8 @@
 //! The heap of the process. All of it is in our `ntdll`: here are the flags and the errors.
 //!
 //! There is no other heap, because `HeapCreate` isn't written. So any other handle is no heap's.
-use crate::SetLastError;
-use carrick_nt_abi::{GuestVa, Win32Error};
+use crate::{says, SetLastError};
+use carrick_nt_abi::{GuestVa, NtStatus, Win32Error};
 
 #[link(name = "ntdll", kind = "raw-dylib")]
 extern "system" {
@@ -10,7 +10,13 @@ extern "system" {
     fn carrick_heap_take(len: u64, zeros: u32) -> GuestVa;
     fn carrick_heap_back(block: GuestVa) -> u32;
     fn carrick_heap_tell(block: GuestVa) -> u64;
-    fn carrick_heap_change(block: GuestVa, len: u64, zeros: u32, stays: u32) -> GuestVa;
+    fn carrick_heap_change(
+        block: GuestVa,
+        len: u64,
+        zeros: u32,
+        stays: u32,
+        to: *mut GuestVa,
+    ) -> NtStatus;
 }
 /// Every call may come from several threads at the same time, and none ever waits. So it says nothing here.
 const NO_SERIALIZE: u32 = 1;
@@ -111,9 +117,11 @@ pub unsafe extern "system" fn HeapReAlloc(
         return block;
     }
     let (zeros, stays) = (how & ZERO_MEMORY, how & REALLOC_IN_PLACE_ONLY);
-    or_no_memory(carrick_heap_change(block, bytes, zeros, stays))
+    let mut its = GuestVa::NULL;
+    says(carrick_heap_change(block, bytes, zeros, stays, &mut its));
+    its
 }
-/// How long the program wanted the block. All bits are set if that is no heap.
+/// How long the program wanted the block. All bits are set if that is no heap, or if the program doesn't have the block and is on its way out.
 ///
 /// Citations:
 /// - Microsoft Learn: HeapSize function
@@ -125,5 +133,9 @@ pub unsafe extern "system" fn HeapSize(heap: GuestVa, how: u32, block: GuestVa) 
     if !may(heap, how, 0) {
         return u64::MAX;
     }
-    carrick_heap_tell(block)
+    let its = carrick_heap_tell(block);
+    if its == u64::MAX {
+        SetLastError(Win32Error::INVALID_PARAMETER)
+    }
+    its
 }
