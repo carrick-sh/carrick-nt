@@ -27,6 +27,7 @@ mod slots;
 mod sockets;
 mod texts;
 mod unwind;
+mod version;
 mod words;
 
 // An image, and a place in it, as the reader of program files has them. The lists of handlers are in our kernel.
@@ -55,9 +56,10 @@ pub use path::{DRIVE_LETTER, LONGEST_PATH, Spot, Wants, WholePath, is_a_name};
 pub use process::{ControlHandlers, CpuSays, ErrorMode, Reports, can, guarantee};
 pub use registers::{Before, Register, Registers, Vector, VectorRegister, only_what_counts};
 pub use slots::{Change, Slots};
-pub use sockets::{limits, speaks};
+pub use sockets::{limits, socket_function, speaks};
 pub use texts::{CODE_PAGE, Into, Length, Rewrite};
 pub use unwind::{
     BadUnwind, CodeVa, Frame, Function, Functions, Handles, LeftBy, Module, Modules, StackVa,
 };
+pub use version::{adds_condition, is_wanted};
 pub use words::Message;

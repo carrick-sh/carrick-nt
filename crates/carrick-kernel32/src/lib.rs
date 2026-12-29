@@ -18,6 +18,7 @@ mod go_asks;
 mod heap;
 mod libraries;
 mod mutexes;
+mod starts;
 mod texts;
 mod words;
 
@@ -70,6 +71,7 @@ extern "system" {
         to: *mut u32,
     ) -> NtStatus;
     fn carrick_sleep(milliseconds: u32) -> NtStatus;
+    fn carrick_make_semaphore(count: i32, most: i32, to: *mut NtHandle) -> NtStatus;
     fn carrick_make_event(stays: u32, is_set: u32, to: *mut NtHandle) -> NtStatus;
     fn carrick_set_event(event: NtHandle, is_set: u32) -> NtStatus;
     fn carrick_make_mutex(
@@ -824,6 +826,30 @@ pub unsafe extern "system" fn CreateEventW(
         NtStatus::STATUS_NOT_IMPLEMENTED
     });
     event
+}
+/// Makes a semaphore without a name, as [`CreateEventW`] an event. Nobody has `ReleaseSemaphore` yet, so it never lets more waits through than it's made for.
+///
+/// Who calls it: libuv, for what several threads write to a console (`uv_sem_init` in `deps/uv/src/win/tty.c` in Node v26.15.1).
+///
+/// Citations:
+/// - Microsoft Learn: CreateSemaphoreA function
+///
+/// # Safety
+/// It touches nothing of the program's.
+#[no_mangle]
+pub unsafe extern "system" fn CreateSemaphoreA(
+    _security: GuestVa,
+    count: i32,
+    most: i32,
+    name: GuestVa,
+) -> NtHandle {
+    let mut semaphore = NtHandle::NULL;
+    says(if name == GuestVa::NULL {
+        carrick_make_semaphore(count, most, &mut semaphore)
+    } else {
+        NtStatus::STATUS_NOT_IMPLEMENTED
+    });
+    semaphore
 }
 /// Citations:
 /// - Microsoft Learn: SetEvent function

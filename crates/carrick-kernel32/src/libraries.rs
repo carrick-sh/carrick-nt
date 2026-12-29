@@ -148,6 +148,29 @@ pub unsafe extern "system" fn LoadLibraryExW(
     }
     by_its_name(name).unwrap_or_else(|| no(Win32Error::MOD_NOT_FOUND))
 }
+/// The same with a name in the letters of the code page.
+///
+/// Who calls it: libuv, which looks for some libraries that not every Windows has (`deps/uv/src/win/winapi.c` in Node v26.15.1).
+///
+/// Citations:
+/// - Microsoft Learn: LoadLibraryExA function
+///
+/// # Safety
+/// The name has to be there.
+#[no_mangle]
+pub unsafe extern "system" fn LoadLibraryExA(
+    name: *const u8,
+    file: NtHandle,
+    flags: u32,
+) -> GuestVa {
+    if name.is_null() {
+        return LoadLibraryExW(core::ptr::null(), file, flags);
+    }
+    wide_name(name).map_or_else(
+        || no(Win32Error::MOD_NOT_FOUND),
+        |name| LoadLibraryExW(name.as_ptr(), file, flags),
+    )
+}
 /// Says yes for each library that is there. It stays.
 ///
 /// Citations:

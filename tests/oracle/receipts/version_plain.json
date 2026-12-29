@@ -1,0 +1,49 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "version_plain",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "0c8849e9ca60504f9d744a365461961be42970c2c382f51c3532271998a67d17",
+    "binary_hash_sha256": "07391ead51556353ce749aa36dad699503b29f8c62761978eb89ecf68dc414af",
+    "captured_at_utc": "2026-12-29T17:27:31Z",
+    "runs": 20,
+    "took_ms": [
+      4357,
+      5250,
+      5357,
+      5867,
+      7414,
+      7765,
+      6800,
+      7038,
+      9105,
+      6790,
+      6777,
+      5974,
+      5835,
+      7101,
+      4486,
+      5438,
+      6416,
+      4322,
+      4256,
+      4192
+    ]
+  },
+  "execution": {
+    "command": [
+      "version_plain.exe"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "mask of nothing, major at least: 0x8000000000000018\r\nmask of nothing, minor equal: 0x8000000000000001\r\nmask of nothing, service pack at least: 0x8000000000018000\r\nmask of nothing, build greater: 0x8000000000000080\r\nmask of major at least, minor at least: 0x800000000000001b\r\nmask of major at least, major less: 0x8000000000000038\r\nmask of nothing, major and minor equal: 0x8000000000000008\r\nmask of nothing, no field: 0x0\r\nmask of nothing, major with 0: 0x8000000000000000\r\nmask of nothing, major with 9: 0x8000000000000008\r\nat least 10.0.0: 1 error 777\r\nat least 10.1.0: 0 error 1150\r\nat least 11.0.0: 0 error 1150\r\nat least 6.3.0: 1 error 777\r\nat least 6.2.0: 1 error 777\r\nat least 6.1.0: 1 error 777\r\nat least 5.1.0: 1 error 777\r\nequal 10.0.0: 1 error 777\r\ngreater 10.0.0: 1 error 777\r\nless 10.0.0: 1 error 777\r\nat most 10.0.0: 1 error 777\r\nequal 6.2.0: 0 error 1150\r\ngreater 6.2.0: 1 error 777\r\nless 6.2.0: 0 error 1150\r\nat most 6.2.0: 0 error 1150\r\nonly the minor one, at least 0.1.0: 0 error 1150\r\na build of at least 0.0.17763: 1 error 777\r\na build of at least 0.0.99999: 0 error 1150\r\nno field 10.0.0: 0 error 160\r\na field without a condition: 0 error 1150\r\na record without its length: 1 error 777\r\n",
+    "stdout_base64": "bWFzayBvZiBub3RoaW5nLCBtYWpvciBhdCBsZWFzdDogMHg4MDAwMDAwMDAwMDAwMDE4DQptYXNrIG9mIG5vdGhpbmcsIG1pbm9yIGVxdWFsOiAweDgwMDAwMDAwMDAwMDAwMDENCm1hc2sgb2Ygbm90aGluZywgc2VydmljZSBwYWNrIGF0IGxlYXN0OiAweDgwMDAwMDAwMDAwMTgwMDANCm1hc2sgb2Ygbm90aGluZywgYnVpbGQgZ3JlYXRlcjogMHg4MDAwMDAwMDAwMDAwMDgwDQptYXNrIG9mIG1ham9yIGF0IGxlYXN0LCBtaW5vciBhdCBsZWFzdDogMHg4MDAwMDAwMDAwMDAwMDFiDQptYXNrIG9mIG1ham9yIGF0IGxlYXN0LCBtYWpvciBsZXNzOiAweDgwMDAwMDAwMDAwMDAwMzgNCm1hc2sgb2Ygbm90aGluZywgbWFqb3IgYW5kIG1pbm9yIGVxdWFsOiAweDgwMDAwMDAwMDAwMDAwMDgNCm1hc2sgb2Ygbm90aGluZywgbm8gZmllbGQ6IDB4MA0KbWFzayBvZiBub3RoaW5nLCBtYWpvciB3aXRoIDA6IDB4ODAwMDAwMDAwMDAwMDAwMA0KbWFzayBvZiBub3RoaW5nLCBtYWpvciB3aXRoIDk6IDB4ODAwMDAwMDAwMDAwMDAwOA0KYXQgbGVhc3QgMTAuMC4wOiAxIGVycm9yIDc3Nw0KYXQgbGVhc3QgMTAuMS4wOiAwIGVycm9yIDExNTANCmF0IGxlYXN0IDExLjAuMDogMCBlcnJvciAxMTUwDQphdCBsZWFzdCA2LjMuMDogMSBlcnJvciA3NzcNCmF0IGxlYXN0IDYuMi4wOiAxIGVycm9yIDc3Nw0KYXQgbGVhc3QgNi4xLjA6IDEgZXJyb3IgNzc3DQphdCBsZWFzdCA1LjEuMDogMSBlcnJvciA3NzcNCmVxdWFsIDEwLjAuMDogMSBlcnJvciA3NzcNCmdyZWF0ZXIgMTAuMC4wOiAxIGVycm9yIDc3Nw0KbGVzcyAxMC4wLjA6IDEgZXJyb3IgNzc3DQphdCBtb3N0IDEwLjAuMDogMSBlcnJvciA3NzcNCmVxdWFsIDYuMi4wOiAwIGVycm9yIDExNTANCmdyZWF0ZXIgNi4yLjA6IDEgZXJyb3IgNzc3DQpsZXNzIDYuMi4wOiAwIGVycm9yIDExNTANCmF0IG1vc3QgNi4yLjA6IDAgZXJyb3IgMTE1MA0Kb25seSB0aGUgbWlub3Igb25lLCBhdCBsZWFzdCAwLjEuMDogMCBlcnJvciAxMTUwDQphIGJ1aWxkIG9mIGF0IGxlYXN0IDAuMC4xNzc2MzogMSBlcnJvciA3NzcNCmEgYnVpbGQgb2YgYXQgbGVhc3QgMC4wLjk5OTk5OiAwIGVycm9yIDExNTANCm5vIGZpZWxkIDEwLjAuMDogMCBlcnJvciAxNjANCmEgZmllbGQgd2l0aG91dCBhIGNvbmRpdGlvbjogMCBlcnJvciAxMTUwDQphIHJlY29yZCB3aXRob3V0IGl0cyBsZW5ndGg6IDEgZXJyb3IgNzc3DQo=",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

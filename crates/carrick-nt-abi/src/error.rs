@@ -90,6 +90,14 @@ impl Win32Error {
     pub const FILE_CORRUPT: Self = Self(1392);
     /// ERROR_NO_SYSTEM_RESOURCES (1450).
     pub const NO_SYSTEM_RESOURCES: Self = Self(1450);
+    /// ERROR_CALL_NOT_IMPLEMENTED (120).
+    pub const CALL_NOT_IMPLEMENTED: Self = Self(120);
+    /// ERROR_BAD_ARGUMENTS (160).
+    pub const BAD_ARGUMENTS: Self = Self(160);
+    /// ERROR_OLD_WIN_VERSION (1150): this isn't the Windows that a program wants.
+    pub const OLD_WIN_VERSION: Self = Self(1150);
+    /// WSAEAFNOSUPPORT (10047): there are no sockets of this address family.
+    pub const SOCKETS_NO_FAMILY: Self = Self(10047);
     /// WSAEFAULT (10014): there is no place for the answer.
     pub const SOCKETS_FAULT: Self = Self(10014);
     /// WSAVERNOTSUPPORTED (10092): a program wants an older version of sockets than there is.

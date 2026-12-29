@@ -54,6 +54,27 @@ fn a_program_calls_a_library_of_its_own() {
     let does = [ENTERS, calls, calls, calls, ends[0], ends[1]];
     ends_with(&wants, &does, 13)
 }
+/// `ws2_32.dll` by the numbers that Windows has, and two functions that only say no. The last error says why (`first_calls.json`).
+#[test]
+fn a_function_can_say_no() {
+    let names = ["GetLastError", "ExitProcess", "LoadLibraryExA"].map(Wants::Name);
+    let wants: [(&str, &[Wants]); 3] = [
+        ("KERNEL32.dll", &names),
+        ("ws2_32.dll", &[Wants::Number(23)]),
+        ("USER32.dll", &[Wants::Name("GetSystemMetrics")]),
+    ];
+    let ends = [Does::Calls(0), ANSWER_IS_FIRST, Does::Calls(1)];
+    // `xor edx, edx` and `xor r8d, r8d`: no file, and no flags.
+    const NOTHING_MORE: Does = Does::Raw(&[0x31, 0xd2, 0x45, 0x31, 0xc0]);
+    let no_library = [Does::First("nobody.dll"), NOTHING_MORE, Does::Calls(2)];
+    for (does, error) in [
+        (&[Does::Calls(4)][..], 10047),
+        (&[Does::Calls(6)], 120),
+        (&no_library, 126),
+    ] {
+        ends_with(&wants, &[&[ENTERS], does, &ends].concat(), error)
+    }
+}
 /// It finds a library by its name, and in that a function. The program doesn't name this one itself, and the name inside the file is another one.
 #[test]
 fn a_program_finds_a_library_that_is_there() {
