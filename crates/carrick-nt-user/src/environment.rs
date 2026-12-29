@@ -216,11 +216,6 @@ impl<W: Word> Newest<W> {
         loop {
             let now = Now::of(word);
             let more = now.with(now.readers.checked_add(1));
-            let more = if wrong!(NobodyCountsTheReaders) {
-                now
-            } else {
-                more
-            };
             match self.0.goes(word, more.word()) {
                 Ok(()) => return now.which,
                 Err(other) => word = other,
@@ -259,7 +254,11 @@ impl<W: Word> Newest<W> {
                 Ok(()) if now.readers == Now::MANY => return Some(Then::Stays),
                 Ok(()) => {
                     let others = now.readers.wrapping_sub(1);
-                    return Some(left.map_or(Then::Stays, |left| adds(left, others)));
+                    let then = left.map_or(Then::Stays, |left| adds(left, others));
+                    if left.is_some() && wrong!(TheReadersAreForgotten) {
+                        return Some(Then::Goes);
+                    }
+                    return Some(then);
                 }
                 Err(other) => word = other,
             }

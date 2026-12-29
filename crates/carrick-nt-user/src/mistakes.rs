@@ -154,8 +154,8 @@ carrick_wire::mistakes! {
     ANameIsWrittenAnew => ["carrick-nt-user a_name_keeps_its_first_letters" says "as it was written first"];
     /// A program sets a new word, and it's behind all others.
     ANewWordIsTheLast => ["carrick-nt-user a_new_word_has_its_place" says "a new word in its place"];
-    /// A thread reads the environment, and another one that sets a word takes the memory away.
-    NobodyCountsTheReaders => ["carrick-nt-user a_list_stays_while_somebody_reads_it" says "nobody reads any more"];
+    /// A thread that sets a word gives the old list's memory back while another one still reads it, and that one gives it back again.
+    TheReadersAreForgotten => ["carrick-nt-user environment::model::a_list_stays_while_somebody_reads_it" says "how often list 1 went"];
     /// Two threads set a word each at the same time, and one of the two is lost.
-    TheLastOneWins => ["carrick-nt-user two_threads_make_a_list_each" says "a word of one of them is lost"];
+    TheLastOneWins => ["carrick-nt-user environment::model::two_threads_make_a_list_each" says "a word of one of them is lost"];
 }
