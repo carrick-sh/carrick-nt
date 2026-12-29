@@ -9,9 +9,9 @@ use carrick_conformance_nt::{
         END_BREAKS, END_EDGES, ENVIRONMENT_RULES, EXCEPTIONS, FAULTS, FILE_OPENS, HANDLER_EDGES,
         HANDLER_ENDS, HANDLER_LOOKS, HANDLER_RULES, HEAP_RULES, HELLO_CONSOLE, Kept, LAST_WORDS,
         LEFT_TWICE, LIBRARY_NAMES, MEMORY_PAGES, MORE_ANSWERS, MUTEX_EDGES, NULL_DEVICE,
-        ODD_UNWINDS, RETURNS, RUST_ASKS, RUST_NAMES, SMALL_ANSWERS, START_STATE, TEXT_RULES,
-        THREAD_RULES, THREAD_STOPS, TIMER_RULES, TLS_RULES, UNWINDING, WHAT_FOLLOWS, WIDE_EXIT,
-        WINSOCK_START, WRITE_EDGES, root,
+        ODD_UNWINDS, ONE_AT_A_TIME, RETURNS, RUST_ASKS, RUST_NAMES, SMALL_ANSWERS, START_STATE,
+        TEXT_RULES, THREAD_RULES, THREAD_STOPS, TIMER_RULES, TLS_RULES, UNWINDING, WHAT_FOLLOWS,
+        WIDE_EXIT, WINSOCK_START, WRITE_EDGES, root,
     },
     receipt::OracleReceipt,
 };
@@ -360,6 +360,23 @@ const HANDLERS_DIFFER: Exceptions = &[
         "an exception that is raised: the first handler 8192, the frame's 8192, a continue handler 8192\r\n",
     ],
 ];
+/// On Windows `LoadLibraryW` waits for a library that isn't there. Ours has nothing to wait for, and says the same sooner.
+const TURNS_DIFFER: Exceptions = &[[
+    "LoadLibraryW for one that isn't: in time, it works true\r\n",
+    "LoadLibraryW for one that isn't: too late, it works true\r\n",
+]];
+/// A function ends its own thread, and Windows never gives its lock on. Ours does, as with every mutex whose owner has ended. `docs/windows.md` says why.
+const A_TURN_IS_GIVEN_ON: Exceptions = &[
+    [
+        "the function of the next thread that begins: in time\r\n",
+        "the function of the next thread that begins: too late\r\n",
+    ],
+    [
+        "and that thread ends: in time\r\n",
+        "and that thread ends: too late\r\n",
+    ],
+    ["the program's end is heard\r\n", "it still waits\r\n"],
+];
 /// What Windows wrote, with these lines as we write them. Each must be there, and behind the one before it.
 fn but_for(theirs: &[u8], exceptions: Exceptions) -> Vec<u8> {
     let mut rest = std::str::from_utf8(theirs).expect("a text");
@@ -374,7 +391,8 @@ fn but_for(theirs: &[u8], exceptions: Exceptions) -> Vec<u8> {
     all.into_bytes()
 }
 /// Our code, and the recorded one, which `docs/windows.md` names. Here the last thread is always the program's.
-const ENDS_DIFFERENTLY: [(&str, [i32; 2]); 3] = [
+const ENDS_DIFFERENTLY: [(&str, [i32; 2]); 4] = [
+    ("one_at_a_time-leaves", [5, 9]),
     ("returns", [7, 0]),
     ("thread_rules-alone", [3, 0]),
     ("thread_rules-last", [5, 0]),
@@ -840,6 +858,40 @@ fn an_exception_on_the_way_out_stays_there_as_on_windows() {
     ] {
         as_recorded_with(&CAUGHT_ENDS, word, How::Exited)
     }
+}
+/// The functions that hear of a program's threads run one at a time. Nobody else waits for them, and neither does a call of `CreateThread`.
+///
+/// It takes 20 seconds: whoever comes too late does so after three, in seven questions.
+#[test]
+fn one_thread_at_a_time_hears_as_on_windows() {
+    differs(&ONE_AT_A_TIME, "one_at_a_time", ALL_OF_THEM, TURNS_DIFFER)
+}
+/// `ExitProcess` waits for a function in another thread. That one may also end the program itself, and then its code counts.
+#[test]
+fn a_programs_end_waits_for_a_function_as_on_windows() {
+    for word in ["one_at_a_time-exits", "one_at_a_time-itself"] {
+        as_recorded_with(&ONE_AT_A_TIME, word, How::Exited)
+    }
+}
+/// The function never comes to its end. To stand still is the answer, so each of these two takes the 30 seconds after which the program ends itself.
+#[test]
+fn a_programs_end_waits_for_good_as_on_windows() {
+    as_recorded_with(&ONE_AT_A_TIME, "one_at_a_time-forever", How::Exited)
+}
+/// The same with a thread that is suspended in its function.
+#[test]
+fn a_programs_end_waits_for_a_suspended_thread_as_on_windows() {
+    as_recorded_with(&ONE_AT_A_TIME, "one_at_a_time-suspended", How::Exited)
+}
+/// A difference on purpose: on Windows this program stands still for good, and here everybody gets their turn.
+#[test]
+fn a_function_that_ends_its_thread_gives_its_turn_on() {
+    differs(
+        &ONE_AT_A_TIME,
+        "one_at_a_time-leaves",
+        ALL_OF_THEM,
+        A_TURN_IS_GIVEN_ON,
+    )
 }
 /// A call of address 0 that a frame takes, a frame that changes the record on the way up, and a function that raises an exception of its own before
 /// the program lands, or names a place without code.

@@ -10,7 +10,7 @@ use crate::{
 };
 use carrick_nt_abi::{
     exception::{Context, Dispatcher, ExceptionRecord},
-    AboveStacks, DataNumber, GuestVa, HearingFile, NtServiceId, OurParameters,
+    AboveStacks, DataNumber, GuestVa, HearingFile, NtServiceId, NtStatus, OurParameters,
 };
 use carrick_nt_user::{if_it_fails, turns, Hears, IfItFails, Reason};
 use core::arch::{asm, naked_asm};
@@ -44,7 +44,7 @@ impl Its {
             libraries,
         })
     }
-    /// The word behind this thread's list of data. It isn't 0 if the thread has called the functions for its end or the program's.
+    /// The word behind this thread's list of data: how far it is with its end.
     ///
     /// Its block may say something else of its stack by now: a program can have several for one thread. So the list is what counts.
     unsafe fn has_ended(self) -> *mut u64 {
@@ -55,6 +55,12 @@ impl Its {
         }
     }
 }
+/// The thread's word before its end.
+const GOES_ON: u64 = 0;
+/// The functions have heard that it ends, or one of them is hearing it now.
+const HAS_HEARD: u64 = 1;
+/// It has said so to our kernel, or it's the one that ends the program. Nobody hears of its end any more.
+const IS_DONE: u64 = 2;
 /// Before anything of the program's runs on this thread: fills its data, and says so.
 ///
 /// # Safety
@@ -82,7 +88,10 @@ pub(crate) unsafe fn begins(why: Reason) {
             *list.add(file.number.0 as usize) = GuestVa::new(data)
         }
         (*block()).thread_local = GuestVa::new(list as u64);
-        calls(its, why)
+        if let Some(turn) = Turn::takes(its) {
+            calls(its, why);
+            turn.gives_on()
+        }
     }
 }
 /// This thread ends. If one of the functions ends it once more, that is all. If it's the one that ends the program, nobody hears anything, and our
@@ -96,38 +105,46 @@ pub(crate) fn thread_ends(code: u32) {
     // SAFETY: `begins` has filled it.
     unsafe {
         let Some(its) = Its::get() else { return };
-        let has_ended = its.has_ended();
-        if *has_ended != 0 {
+        let Some(turn) = Turn::takes(its) else {
             return;
+        };
+        let has_ended = its.has_ended();
+        if *has_ended == GOES_ON {
+            *has_ended = HAS_HEARD;
+            calls(its, Reason::ThreadEnds)
         }
-        *has_ended = 1;
-        calls(its, Reason::ThreadEnds);
         let libraries = Its {
             files: its.files.get(..its.libraries).unwrap_or_default(),
             ..its
         };
-        if libraries.files.is_empty() {
-            return;
+        if *has_ended == HAS_HEARD && !libraries.files.is_empty() {
+            *has_ended = IS_DONE;
+            // In its turn, so two that end at once can't both be the last one. Our kernel never refuses it.
+            let (_, [is_last, _]) = asks(NtServiceId::HasDone, [0; 4]);
+            if is_last != 0 {
+                carrick_ends_now(libraries.tells_the_end(code))
+            }
         }
-        // Our kernel never refuses it.
-        let (_, [is_last, _]) = asks(NtServiceId::HasDone, [0; 4]);
-        if is_last != 0 {
-            carrick_ends_now(libraries.tells_the_end(code))
-        }
+        turn.gives_on()
     }
 }
-/// The program wants to end with this code. Gives back the one that counts.
+/// The program wants to end with this code. If a file has functions that hear of it, this thread waits for its turn first, so nobody is ended in the middle of such a
+/// function. Gives back the code that counts.
 ///
 /// Bare: what the program means by a code, only it knows.
 pub(crate) fn process_ends(code: u32) -> u32 {
-    match Its::get() {
-        // SAFETY: `begins` has filled this thread's block.
-        Some(its) => unsafe { its.tells_the_end(code) },
-        None => code,
+    let Some(its) = Its::get() else { return code };
+    // SAFETY: `begins` has filled this thread's block.
+    unsafe {
+        // It keeps its turn. The kernel gives it on if this thread ends, and that ends the program.
+        let Some(_turn) = Turn::takes(its) else {
+            return code;
+        };
+        its.tells_the_end(code)
     }
 }
 impl Its {
-    /// If a file has functions that hear of the program's end, all other threads go first. Then there is nobody who could do the same meanwhile, and nobody for
+    /// In this thread's turn. If a file has functions that hear of the program's end, all other threads go first. Then there is nobody who could do the same meanwhile, and nobody for
     /// whom one of the functions could wait for good.
     ///
     /// Gives back the code that counts. If one of the functions comes here again, that is the first one, and they don't hear of it twice.
@@ -142,11 +159,44 @@ impl Its {
         let words = [code.into(), 0, 0, 0];
         let (_, [is_first, counts]) = asks(NtServiceId::EndsOthers, words);
         if is_first != 0 {
-            *self.has_ended() = 1;
+            *self.has_ended() = IS_DONE;
             calls(self, Reason::ProcessEnds)
         }
         // It has 32 bits.
         counts as u32
+    }
+}
+/// It's this thread's turn to call the functions. **Only whoever has taken it can give it on,** and never asks the list again: a function can change the
+/// list meanwhile.
+///
+/// If a function ends its thread, leaves with a jump or fails, nobody gives it on here. The thread keeps it then until it ends, and our kernel gives it on.
+#[must_use]
+struct Turn {
+    /// Our kernel says no to only one thing: a thread that has taken it 2,147,483,648 times and never given it on. It goes on, and has nothing to give on.
+    is_taken: bool,
+}
+impl Turn {
+    /// `None` if there is no function, so nobody waits.
+    unsafe fn takes(its: Its) -> Option<Turn> {
+        let hears = |its: &HearingFile| {
+            let first = its.functions.as_u64() as *const GuestVa;
+            // SAFETY: as in `calls`.
+            let is_empty = first.is_null() || unsafe { (*first).is_null() };
+            !is_empty || !its.entry.is_null()
+        };
+        if !its.files.iter().any(hears) {
+            return None;
+        }
+        let (status, _) = asks(NtServiceId::TakesTurn, [0; 4]);
+        Some(Turn {
+            is_taken: status == NtStatus::STATUS_SUCCESS,
+        })
+    }
+    /// If it isn't this thread's any more, the program has given it on with a call of its own. Then there is nothing to do.
+    fn gives_on(self) {
+        if self.is_taken {
+            asks(NtServiceId::GivesTurn, [0; 4]);
+        }
     }
 }
 /// Calls one of a file's functions, or its entry point (`DllMain`). `None` if nobody behind it hears anything.

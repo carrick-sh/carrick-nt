@@ -1,6 +1,9 @@
 //! What a program's libraries hear, and when: the questions of `entry_points.exe`, with the same small files, against what real Windows said.
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 mod common;
+#[macro_use]
+mod ours;
+mod small;
 mod told;
 use carrick::Machine;
 use carrick_conformance_nt::{programs::root, receipt::OracleReceipt};
@@ -286,4 +289,86 @@ fn a_damaged_library_is_named() {
         let why = why.expect_err("a damaged file was taken").to_string();
         assert!(why.starts_with("carrick_a.dll can't be used: "), "{why}");
     }
+}
+
+// It makes a handle of its own first thread, and a second thread that is suspended. It lets that one go, and returns 1. The second one waits for the end of the first, and
+// returns 7. The addresses of the functions are at the beginning of its section, in the order of `LAST`.
+code!(
+    last_one_was_suspended,
+    "sub rsp, 72",
+    // All of it is in the first page of its section.
+    "lea rbx, [rip + 3f]",
+    "and rbx, -0x1000",
+    "mov rcx, -1",
+    "mov rdx, -2",
+    "mov r8, -1",
+    "lea r9, [rsp + 56]",
+    "mov qword ptr [rsp + 32], 0",
+    "mov qword ptr [rsp + 40], 0",
+    "mov qword ptr [rsp + 48], 2",
+    "call qword ptr [rbx]",
+    "mov rax, [rsp + 56]",
+    "mov [rip + 3f], rax",
+    "xor ecx, ecx",
+    "xor edx, edx",
+    "lea r8, [rip + 2f]",
+    "mov r9, rbx",
+    "mov qword ptr [rsp + 32], 4",
+    "mov qword ptr [rsp + 40], 0",
+    "call qword ptr [rbx + 8]",
+    "mov rcx, rax",
+    "call qword ptr [rbx + 16]",
+    "mov eax, 1",
+    "add rsp, 72",
+    "ret",
+    "2: sub rsp, 40",
+    "mov rax, rcx",
+    "mov rcx, [rip + 3f]",
+    "mov edx, -1",
+    "call qword ptr [rax + 24]",
+    "mov eax, 7",
+    "add rsp, 40",
+    "ret",
+    ".balign 8",
+    "3: .quad 0",
+);
+const LAST: [small::Wants; 4] = [
+    small::Wants::Name("DuplicateHandle"),
+    small::Wants::Name("CreateThread"),
+    small::Wants::Name("ResumeThread"),
+    small::Wants::Name("WaitForSingleObject"),
+];
+/// A thread counts from the moment in which it's made. So the first one isn't the last here, and the program goes on.
+#[test]
+fn a_thread_that_has_not_begun_is_not_forgotten() {
+    alone(|| {
+        let machine = machine(1);
+        let does = [small::Does::Raw(last_one_was_suspended())];
+        let its = small::program(&[("kernel32.dll", &LAST), (A, &[small::SAYS])], &does);
+        let mut files = Folder::default();
+        files.file("app/p.exe", its.file()).expect("a name");
+        files
+            .file("app/carrick_a.dll", a(&[]).file())
+            .expect("a name");
+        const AT: &str = r"C:\app\p.exe";
+        let program = Program::from_files(AT, &files).expect("it can start");
+        let told = Parameters {
+            path: AT.into(),
+            ..Parameters::default()
+        };
+        let what = program.launch(&told).expect("it can start");
+        let its = run(&machine, what);
+        assert_eq!(
+            (its.end.how, its.end.code),
+            (carrick::How::Exited, 7),
+            "the first one wasn't the last"
+        );
+        let text = String::from_utf8(its.stdout.bytes).expect("letters");
+        let mut heard: Vec<_> = heard(&text).iter().map(|line| line.reason).collect();
+        assert_eq!(heard.last(), Some(&'0'), "the end comes last: {text}");
+        // Whether the first thread ends before the second one begins is luck.
+        heard.sort_unstable();
+        assert_eq!(heard, ['0', '1', '2', '3', '3'], "{text}");
+        nothing_is_left(machine);
+    })
 }

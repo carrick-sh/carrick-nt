@@ -349,8 +349,10 @@ where
             thread.map(drop).map_err(|_: Killed| Early::Dying)?;
             return Ok((handle, number));
         }
-        // Whoever makes it is busy too. So it can't be the last one before it is counted.
-        (me.process.busy).with(at, |its, _| its.comes());
+        // It counts before it has begun, also if it never does. Whoever makes it is busy too, so that one can't be the last meanwhile.
+        if starts == Starts::AtOnce || !wrong!(WhoeverHasNotBegunIsForgotten) {
+            (me.process.busy).with(at, |its, _| its.comes())
+        }
         // It fails only if this process is ending.
         let thread = ready.commit(at, |_| Ok::<_, Killed>(()));
         let thread = thread.map_err(|_: Killed| Early::Dying)?;
@@ -584,3 +586,5 @@ where
     cx.regs().gives(more.map(u64::from));
     Ok(())
 }
+#[cfg(test)]
+mod tests;

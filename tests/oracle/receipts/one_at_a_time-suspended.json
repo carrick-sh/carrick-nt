@@ -1,0 +1,50 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "one_at_a_time",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "4dc7fdef377bc970f643ebee91fa2e15dfe91cb55fc2a0bbf1d4dd0ccc5aea73",
+    "binary_hash_sha256": "0171cb6b246874cad7a432c2441659e7cea05d1c4ef780ea25b3fec12eb7ede2",
+    "captured_at_utc": "2026-12-29T10:20:00Z",
+    "runs": 20,
+    "took_ms": [
+      35847,
+      36363,
+      37634,
+      37590,
+      36884,
+      36339,
+      37639,
+      36972,
+      36535,
+      36898,
+      36466,
+      38321,
+      38793,
+      38929,
+      38588,
+      36127,
+      35736,
+      36122,
+      36008,
+      35218
+    ]
+  },
+  "execution": {
+    "command": [
+      "one_at_a_time.exe",
+      "suspended"
+    ],
+    "exit_code": 9,
+    "stdout_raw": "the other thread is suspended, 0 times before\r\nthe program ends while another thread is in its function\r\nit still waits\r\n",
+    "stdout_base64": "dGhlIG90aGVyIHRocmVhZCBpcyBzdXNwZW5kZWQsIDAgdGltZXMgYmVmb3JlDQp0aGUgcHJvZ3JhbSBlbmRzIHdoaWxlIGFub3RoZXIgdGhyZWFkIGlzIGluIGl0cyBmdW5jdGlvbg0KaXQgc3RpbGwgd2FpdHMNCg==",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}
