@@ -2,7 +2,7 @@
 use crate::{
     door::{Early, fifth, index_of, not_copied, probe_writable, says_how},
     nt::NtThread,
-    objects::{MayEnd, Object, Room},
+    objects::{GoesAlong, MayEnd, Object, Room},
     regs::{Call, NtRegs},
 };
 use carrick_arch::Arch;
@@ -112,8 +112,8 @@ where
     done.map_err(|why| not_copied(cx, why))?;
     says_how(cx, block, len)
 }
-/// `DuplicateHandle`: a second handle for the same thing, in the same process. This thread knows itself without a handle, and gets a real one
-/// so.
+/// `DuplicateHandle`: a second handle for the same thing, in the same process. Whether it goes along, whether it has other rights than the first
+/// one, and which. A thread and its program know themselves without a handle, and get a real one so.
 pub(crate) fn copy_handle<S: Sys>(
     cx: &mut Cx<'_, S>,
     me: &NtThread<S>,
@@ -122,23 +122,42 @@ pub(crate) fn copy_handle<S: Sys>(
 where
     <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
 {
-    let [handle, ..] = call.first;
+    let [handle, along, has_others, rights] = call.first;
     let handle = NtHandle::from_raw(handle);
     let all = &me.process.handles;
-    let its = if handle == NtHandle::CURRENT_THREAD {
+    let mut its = if handle == NtHandle::CURRENT_THREAD {
         Object::Waitable(me.object.clone())
     } else if handle == NtHandle::CURRENT_PROCESS {
         Object::Process(me.process.object.clone(), MayEnd::Yes)
     } else {
         all.with(&mut cx.at, |all, _| all.get(handle))?
     };
-    if let Object::Port(_) = its {
-        // A port is closed with its handle, and nobody counts how many it has.
-        return Err(Early::Unwritten);
+    // A port is closed with its handle, and nobody counts how many it has. Only for a program does a right make a difference.
+    match &mut its {
+        Object::Port(_) => return Err(Early::Unwritten),
+        Object::Process(_, may) if low_half(has_others) != 0 => *may = MayEnd::of(low_half(rights)),
+        Object::Process(..) => {}
+        Object::Input(_) | Object::Output(_) | Object::Waitable(_) | Object::File(_) => {
+            if low_half(has_others) != 0 {
+                return Err(Early::Unwritten);
+            }
+        }
     }
     let room = Room::new(&mut cx.at).map_err(|_| NtStatus::STATUS_NO_MEMORY)?;
-    let copy = all.with(&mut cx.at, |all, _| all.add(room, its))?;
+    let along = GoesAlong::of(low_half(along));
+    let copy = all.with(&mut cx.at, |all, _| all.add_marked(room, its, along))?;
     cx.regs().gives([copy.as_u64(), 0]);
+    Ok(())
+}
+/// `SetHandleInformation`: whether the handle goes along to a program that this one starts.
+pub(crate) fn mark_handle<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    call: &Call,
+) -> Result<(), Early> {
+    let [handle, along, ..] = call.first;
+    let (handle, along) = (NtHandle::from_raw(handle), GoesAlong::of(low_half(along)));
+    (me.process.handles).with(&mut cx.at, |all, _| all.mark(handle, along))?;
     Ok(())
 }
 /// `OpenProcess`: a program's number, and what the handle has to be good for. A program finds only itself, because nobody can start another one
@@ -155,12 +174,7 @@ where
     if number != me.process.number.id() {
         return Err(NtStatus::STATUS_INVALID_PARAMETER.into());
     }
-    let may = if may != 0 || wrong!(EveryHandleEndsAProgram) {
-        MayEnd::Yes
-    } else {
-        MayEnd::No
-    };
-    let its = Object::Process(me.process.object.clone(), may);
+    let its = Object::Process(me.process.object.clone(), MayEnd::of(may));
     let room = Room::new(&mut cx.at).map_err(|_| NtStatus::STATUS_NO_MEMORY)?;
     let handle = (me.process.handles).with(&mut cx.at, |all, _| all.add(room, its))?;
     cx.regs().gives([handle.as_u64(), 0]);

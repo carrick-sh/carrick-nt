@@ -32,7 +32,7 @@ mod tests;
 pub(crate) struct Place(usize);
 impl Place {
     const FIRST: Place = Place(0);
-    fn of<S: Sys>(its: &Ref<Waitable<S>>) -> Place {
+    pub(crate) fn of<S: Sys>(its: &Ref<Waitable<S>>) -> Place {
         Place(ptr::from_ref::<Waitable<S>>(its).addr())
     }
 }

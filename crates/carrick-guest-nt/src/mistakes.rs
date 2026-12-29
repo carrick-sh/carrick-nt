@@ -65,7 +65,11 @@ carrick_wire::mistakes! {
     /// A thread has just come, and whoever waits for its end hears of it.
     EveryThreadHasEnded => ["carrick-nt a_thread_that_runs_has_not_ended" says "a look at one that runs"];
     /// Whoever has opened a program only to look at it can end it.
-    EveryHandleEndsAProgram => ["carrick-nt a_program_has_a_handle_of_itself" says "a handle that only looks"];
+    EveryHandleEndsAProgram => ["carrick-nt a_program_has_a_handle_of_itself" says "it hasn't said what it found: End { how: Exited, code: 2415919111 }"];
+    /// A new program gets every handle, also those that nobody has marked.
+    EveryHandleGoesAlong => ["carrick-guest-nt objects::tests::a_child_gets_what_is_marked" says "nobody has marked these"];
+    /// A handle on the list for a new program goes along also without a mark.
+    AListNeedsNoMarks => ["carrick-guest-nt objects::tests::a_child_gets_what_is_marked" says "a list with one that isn't marked"];
     /// A thread tells others that it has ended, and only then its process. Meanwhile somebody else may have been the last one.
     AnEndIsToldTooEarly => ["carrick-nt the_last_thread_says_how_the_process_ends" says "the code of another thread", "carrick-nt a_mutex_is_free_before_its_owner_has_ended" says "its mutex isn't free yet"];
     /// The last thread ends with a code, and its program ends with 0.

@@ -70,7 +70,8 @@ pub enum NtServiceId {
     TellsMachine = 23,
     /// Our own: what a handle is for ([`HandleKind`](crate::HandleKind)). The handle.
     TellsHandle = 24,
-    /// Our own: a second handle for the same thing. The first one. It gives back the new one.
+    /// Our own: a second handle for the same thing. The first one, whether the new one goes along to another program, whether it has other rights
+    /// than the first, and which. It gives back the new one.
     CopiesHandle = 25,
     /// Our own: makes a completion port. It gives back the handle.
     MakesPort = 26,
@@ -133,10 +134,12 @@ pub enum NtServiceId {
     MakesMutex = 50,
     /// Our own: lets a mutex go, once. Its handle.
     LetsMutexGo = 51,
-    /// Our own: a handle of a program. Its number, and whether the handle is good for ending it (`OpenProcess`).
+    /// Our own: a handle of a program. Its number, and which rights the handle has (`OpenProcess`).
     OpensProcess = 52,
     /// Our own: gives back what a program has ended with, or `STATUS_PENDING` while it runs, and its number. Its handle.
     TellsProcess = 53,
+    /// Our own: whether a handle goes along to a program that this one starts (`SetHandleInformation`). Its handle, and 0 for no.
+    MarksHandle = 54,
 }
 
 impl NtServiceId {
@@ -197,6 +200,7 @@ impl NtServiceId {
             51 => Some(Self::LetsMutexGo),
             52 => Some(Self::OpensProcess),
             53 => Some(Self::TellsProcess),
+            54 => Some(Self::MarksHandle),
             _ => None,
         }
     }
@@ -264,6 +268,7 @@ impl fmt::Debug for NtServiceId {
             Self::LetsMutexGo => write!(f, "LetsMutexGo (51)"),
             Self::OpensProcess => write!(f, "OpensProcess (52)"),
             Self::TellsProcess => write!(f, "TellsProcess (53)"),
+            Self::MarksHandle => write!(f, "MarksHandle (54)"),
         }
     }
 }
@@ -324,6 +329,7 @@ impl fmt::Display for NtServiceId {
             Self::LetsMutexGo => write!(f, "LetsMutexGo"),
             Self::OpensProcess => write!(f, "OpensProcess"),
             Self::TellsProcess => write!(f, "TellsProcess"),
+            Self::MarksHandle => write!(f, "MarksHandle"),
         }
     }
 }

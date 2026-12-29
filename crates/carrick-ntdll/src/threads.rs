@@ -309,24 +309,37 @@ unsafe extern "system" fn carrick_tell_handle(handle: NtHandle, to: *mut u32) ->
     }
     status
 }
-/// `DuplicateHandle` in the same process.
+/// `DuplicateHandle` in the same process: the first handle, whether the new one goes along to a program that this one starts, and whether it has
+/// other rights than the first one, and which.
 #[no_mangle]
-unsafe extern "system" fn carrick_copy_handle(handle: NtHandle, to: *mut NtHandle) -> NtStatus {
-    let (status, [copy, _]) = asks(NtServiceId::CopiesHandle, [handle.as_u64(), 0, 0, 0]);
+unsafe extern "system" fn carrick_copy_handle(
+    handle: NtHandle,
+    along: u32,
+    has_others: u32,
+    rights: u32,
+    to: *mut NtHandle,
+) -> NtStatus {
+    let words = [
+        handle.as_u64(),
+        along.into(),
+        has_others.into(),
+        rights.into(),
+    ];
+    let (status, [copy, _]) = asks(NtServiceId::CopiesHandle, words);
     if status == NtStatus::STATUS_SUCCESS {
         // SAFETY: as above.
         unsafe { to.write(NtHandle::from_raw(copy)) }
     }
     status
 }
-/// `OpenProcess`: its number, and whether the handle has to be good for ending it.
+/// `OpenProcess`: its number, and which rights the handle has.
 #[no_mangle]
 unsafe extern "system" fn carrick_open_process(
     number: u32,
-    may_end: u32,
+    rights: u32,
     to: *mut NtHandle,
 ) -> NtStatus {
-    let words = [number.into(), may_end.into(), 0, 0];
+    let words = [number.into(), rights.into(), 0, 0];
     let (status, [handle, _]) = asks(NtServiceId::OpensProcess, words);
     if status == NtStatus::STATUS_SUCCESS {
         // SAFETY: as above.

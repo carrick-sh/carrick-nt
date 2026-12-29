@@ -6,6 +6,14 @@ use carrick_nt_abi::{NtHandle, NtStatus};
 use carrick_sync::{At, Law, Level};
 use carrick_wire::{InARow, check, wrong};
 
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "no program can start another one yet")
+)]
+mod children;
+#[cfg(test)]
+mod tests;
+
 /// Where a handle stands in its process's list. The handle itself is four times that.
 ///
 /// The two lowest bits of a handle say nothing. Real Windows waits for one that has them, and closes it (`small_answers.json`).
@@ -38,6 +46,17 @@ pub(crate) enum MayEnd {
     /// Whoever opened the program hasn't asked for that (`child_rules.json`).
     No,
 }
+impl MayEnd {
+    /// Whoever opens a program or copies its handle says which rights the new one has. Only this one makes a difference here.
+    pub(crate) fn of(rights: u32) -> MayEnd {
+        const TERMINATES: u32 = 1; // PROCESS_TERMINATE
+        if rights & TERMINATES != 0 || wrong!(EveryHandleEndsAProgram) {
+            MayEnd::Yes
+        } else {
+            MayEnd::No
+        }
+    }
+}
 /// What a handle is for.
 pub(crate) enum Object<S: Sys> {
     /// `None` is one where nothing ever comes.
@@ -66,9 +85,30 @@ impl<S: Sys> Clone for Object<S> {
     }
 }
 
-type All<S> = Map<Slot, Object<S>, S, Row<Slot>>;
+/// Whether a program that this one starts can have the handle too, with the same number.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum GoesAlong {
+    Yes,
+    No,
+}
+impl GoesAlong {
+    /// As a program says it: 0 is no.
+    pub(crate) fn of(says: u32) -> GoesAlong {
+        if says == 0 {
+            GoesAlong::No
+        } else {
+            GoesAlong::Yes
+        }
+    }
+}
+/// A handle, as its process has it. The mark is the handle's own, so a copy can have another one (`child_rules.json`).
+pub(crate) struct Held<S: Sys> {
+    pub(crate) object: Object<S>,
+    goes_along: GoesAlong,
+}
+type All<S> = Map<Slot, Held<S>, S, Row<Slot>>;
 /// Memory for one more handle. Whoever makes one has this before it takes the list.
-pub(crate) type Room<S> = Vacant<Slot, Object<S>, S, Row<Slot>>;
+pub(crate) type Room<S> = Vacant<Slot, Held<S>, S, Row<Slot>>;
 /// All handles of one process, and the names that it knows.
 pub(crate) struct Handles<S: Sys> {
     all: All<S>,
@@ -93,20 +133,46 @@ impl<S: Sys> Handles<S> {
     }
     /// At a place that is [`free`](Self::free).
     pub(crate) fn put(&mut self, room: Room<S>, slot: Slot, object: Object<S>) -> NtHandle {
+        self.puts(room, slot, object, GoesAlong::No)
+    }
+    fn puts(&mut self, room: Room<S>, at: Slot, object: Object<S>, along: GoesAlong) -> NtHandle {
         self.names.one_more(&object);
-        let before = self.all.insert(room, slot, object);
+        let its = Held {
+            object,
+            goes_along: along,
+        };
+        let before = self.all.insert(room, at, its);
         check(before.is_none(), "a free handle had an object");
-        slot.handle()
+        at.handle()
     }
     /// Both at once.
     pub(crate) fn add(&mut self, room: Room<S>, object: Object<S>) -> Result<NtHandle, NtStatus> {
+        self.add_marked(room, object, GoesAlong::No)
+    }
+    /// The same, for whoever says if it goes along.
+    pub(crate) fn add_marked(
+        &mut self,
+        room: Room<S>,
+        object: Object<S>,
+        along: GoesAlong,
+    ) -> Result<NtHandle, NtStatus> {
         let slot = self.free()?;
-        Ok(self.put(room, slot, object))
+        Ok(self.puts(room, slot, object, along))
+    }
+    /// From now on it goes along, or it doesn't.
+    pub(crate) fn mark(&mut self, handle: NtHandle, to: GoesAlong) -> Result<(), NtStatus> {
+        let slot = Slot::of(handle);
+        let its = slot.and_then(|slot| self.all.get_mut(&slot));
+        its.ok_or(NtStatus::STATUS_INVALID_HANDLE)?.goes_along = to;
+        Ok(())
+    }
+    fn held(&self, handle: NtHandle) -> Result<(Slot, &Held<S>), NtStatus> {
+        let slot = Slot::of(handle).ok_or(NtStatus::STATUS_INVALID_HANDLE)?;
+        let its = self.all.get(&slot);
+        Ok((slot, its.ok_or(NtStatus::STATUS_INVALID_HANDLE)?))
     }
     pub(crate) fn get(&self, handle: NtHandle) -> Result<Object<S>, NtStatus> {
-        let slot = Slot::of(handle);
-        let its = slot.and_then(|slot| self.all.get(&slot));
-        its.cloned().ok_or(NtStatus::STATUS_INVALID_HANDLE)
+        Ok(self.held(handle)?.1.object.clone())
     }
     /// From now on it's nobody's handle.
     pub(crate) fn take(&mut self, handle: NtHandle) -> Result<Object<S>, NtStatus> {
@@ -115,12 +181,12 @@ impl<S: Sys> Handles<S> {
         }
         let slot = Slot::of(handle);
         let its = slot.and_then(|slot| self.all.remove(&slot));
-        let its = its.ok_or(NtStatus::STATUS_INVALID_HANDLE)?;
+        let its = its.ok_or(NtStatus::STATUS_INVALID_HANDLE)?.object;
         self.names.one_less(&its);
         Ok(its)
     }
     /// Each of them, as its process ends.
-    pub(crate) fn apart(self) -> (Apart<Slot, Object<S>, S, Row<Slot>>, impl Iterator) {
+    pub(crate) fn apart(self) -> (Apart<Slot, Held<S>, S, Row<Slot>>, impl Iterator) {
         (self.all.apart(), self.names.apart())
     }
 }

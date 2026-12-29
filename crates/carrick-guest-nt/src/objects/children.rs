@@ -1,0 +1,88 @@
+//! Which of its handles a program gives to one that it starts.
+use super::*;
+use crate::door::Early;
+use carrick_kernel::Cx;
+use carrick_sync::{Locked, SignalsL};
+
+/// So many handles are looked at before others get a turn.
+const IN_ONE_STRETCH: usize = 64;
+/// Which handles a new program gets. The numbers stay the same, and so does the mark.
+#[derive(Clone, Copy)]
+pub(crate) enum Goes<'a> {
+    Nothing,
+    /// All that are marked.
+    Marked,
+    /// Only these, and each has to be marked.
+    Only(&'a [NtHandle]),
+}
+/// The handles that a new program begins with. Meanwhile other threads can open and close some, and Windows doesn't say either which of them the
+/// new program gets then.
+pub(crate) fn for_a_child<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    ours: &Locked<Handles<S>, SignalsL, S>,
+    goes: Goes<'_>,
+) -> Result<Handles<S>, Early> {
+    let mut its = Handles::none();
+    let mut add = |cx: &mut Cx<'_, S>, slot, object| -> Result<(), Early> {
+        let room = Room::new(&mut cx.at).map_err(|_| NtStatus::STATUS_NO_MEMORY)?;
+        its.puts(room, slot, object, GoesAlong::Yes);
+        cx.breathe().map_err(|_| Early::Dying)
+    };
+    match goes {
+        Goes::Nothing => {}
+        Goes::Marked => {
+            let mut from = Some(Slot::FIRST);
+            while let Some(first) = from {
+                from = match ours.with(&mut cx.at, |all, _| all.next_along(first)) {
+                    Ok(None) => None,
+                    Ok(Some((slot, object))) => {
+                        add(cx, slot, object)?;
+                        slot.after()
+                    }
+                    Err(next) => {
+                        cx.breathe().map_err(|_| Early::Dying)?;
+                        Some(next)
+                    }
+                }
+            }
+        }
+        Goes::Only(list) => {
+            for &handle in list {
+                let (slot, object) = ours.with(&mut cx.at, |all, _| all.listed(handle))?;
+                add(cx, slot, object)?
+            }
+        }
+    }
+    Ok(its)
+}
+impl<S: Sys> Handles<S> {
+    /// One that a list for a new program names. "Each handle must be inheritable" (`UpdateProcThreadAttribute`).
+    fn listed(&self, handle: NtHandle) -> Result<(Slot, Object<S>), NtStatus> {
+        let refused = NtStatus::STATUS_INVALID_PARAMETER;
+        let (slot, its) = self.held(handle).map_err(|_| refused)?;
+        let goes = its.goes_along == GoesAlong::Yes || wrong!(AListNeedsNoMarks);
+        if !goes || matches!(its.object, Object::Port(_)) {
+            return Err(refused);
+        }
+        Ok((slot, its.object.clone()))
+    }
+    /// The first handle from this place on that goes along to a new program. `Err` says from where to look next, if many before that place
+    /// don't. A port has one handle only, so it never goes along.
+    fn next_along(&self, mut from: Slot) -> Result<Option<(Slot, Object<S>)>, Slot> {
+        for _ in 0..IN_ONE_STRETCH {
+            let Some((&slot, its)) = self.all.starting_at(&from) else {
+                return Ok(None);
+            };
+            let is_port = matches!(its.object, Object::Port(_));
+            let goes = its.goes_along == GoesAlong::Yes || wrong!(EveryHandleGoesAlong);
+            if goes && !is_port {
+                return Ok(Some((slot, its.object.clone())));
+            }
+            let Some(next) = slot.after() else {
+                return Ok(None);
+            };
+            from = next
+        }
+        Err(from)
+    }
+}

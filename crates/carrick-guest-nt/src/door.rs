@@ -84,6 +84,7 @@ where
         }
         Some(NtServiceId::TellsHandle) => about::tell_handle(cx, me, call),
         Some(NtServiceId::CopiesHandle) => about::copy_handle(cx, me, call),
+        Some(NtServiceId::MarksHandle) => about::mark_handle(cx, me, call),
         Some(NtServiceId::OpensProcess) => about::open_process(cx, me, call),
         Some(NtServiceId::TellsProcess) => about::tell_process(cx, me, call),
         Some(NtServiceId::AllocatesMemory) => memory::allocate(cx, me, call),

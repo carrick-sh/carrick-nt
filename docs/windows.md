@@ -116,7 +116,9 @@ Whoever starts a program can give it files (`Program::with_files`). They lie on 
 - **`NtReadFile` and `NtWriteFile` take no event, no function to call and no key.** With one of them they say that nobody has written it (`STATUS_NOT_IMPLEMENTED`).
 - **For an input that waits, an `OVERLAPPED` says that nobody has written it.** A file can be read with one. Of the properties that `NtQueryInformationFile` knows there is only how it waits (`FileModeInformation`).
 - **Nobody can press Ctrl+C.** A program can add 64 handlers for it, and none is ever called.
-- **A copy of a handle allows all that the first one does.** `DuplicateHandle` without `DUPLICATE_SAME_ACCESS` says that nobody has written it.
+- **A copy of a handle allows all that the first one does,** but for a program's. `DuplicateHandle` without `DUPLICATE_SAME_ACCESS` says that nobody has written it.
+- **The handle of a port never goes along to another program.** A port has one handle only. The mark for it says yes and does nothing.
+- **`HANDLE_FLAG_PROTECT_FROM_CLOSE` says that nobody has written it.**
 - **A program can open only itself.** For any other number `OpenProcess` says that nobody has it, error 87. On Windows a program finds many others by their numbers.
 - **Of the rights that `OpenProcess` takes, only `PROCESS_TERMINATE` makes a difference.** Without it the handle can't end the program, error 5 (`child_rules.json`). Whatever else one can do with a program, each handle allows.
 - **A program's threads can run on every CPU of the machine.** Nobody can change that yet, so `GetProcessAffinityMask` gives the same set twice.
@@ -143,6 +145,8 @@ We chose these, and real Windows may do something else.
 - If the page for the list of `GetQueuedCompletionStatusEx` goes away while the call waits, the packet that it has just taken is lost, and the program has an exception. Only another thread of the program can take the page away.
 - `DuplicateHandle` with null for the new handle makes it, and nobody hears of it. Microsoft's page allows that.
 - `DUPLICATE_CLOSE_SOURCE` closes the first handle also if there is no copy, as Microsoft's page says.
+- A copy of a program's handle has the right to end it if `DuplicateHandle` asks for that, also if the first one hasn't. Microsoft's page says that a copy can have more rights in some cases, and Go ends a child that way.
+- `DuplicateHandle` with `DUPLICATE_CLOSE_SOURCE` and null for the other program closes the handle and says yes, also if there was no such handle. Windows was asked only about one that was there (`child_rules.json`).
 - Rights such as `MAXIMUM_ALLOWED` and `GENERIC_ALL` don't bring `PROCESS_TERMINATE` along. Windows was asked only about a handle that was opened to look and to wait.
 - `SetConsoleCtrlHandler` with null always works, and changes nothing: nobody can press Ctrl+C here.
 - A thread's stack is as long as the program's file says if `CreateThread` asks for less than 64 KiB. Windows does so for one byte, and for 64 KiB it doesn't (`thread_rules.json`). If the file says 0, a stack has 64 KiB.

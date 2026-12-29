@@ -6,7 +6,7 @@ use crate::{
     load,
     memory::{self, Regions},
     mutexes::Itself,
-    objects::{Handles, MayEnd, Object, Room},
+    objects::{GoesAlong, Handles, MayEnd, Object, Room},
     port::{self, Port},
     regs::NtRegs,
     shares::Share,
@@ -124,7 +124,8 @@ where
     }
 }
 
-/// What a program has from its first step on: its input, its output, and one for errors.
+/// What a program has from its first step on: its input, its output, and one for errors. All three go along to a program that it starts
+/// (`pipe_handles.json`).
 #[inline(never)]
 fn first_handles<S: Sys>(at: &mut At<'_, Top>, what: &Launch<S>) -> Result<Handles<S>, StartError> {
     let [input, out, error] = what.stdio.clone();
@@ -134,7 +135,7 @@ fn first_handles<S: Sys>(at: &mut At<'_, Top>, what: &Launch<S>) -> Result<Handl
         (Object::Output(out), NtHandle::FIRST_OUTPUT),
         (Object::Output(error), NtHandle::FIRST_ERROR),
     ] {
-        let added = handles.add(Room::new(at)?, object);
+        let added = handles.add_marked(Room::new(at)?, object, GoesAlong::Yes);
         check(added == Ok(its), "a program begins with other handles");
     }
     Ok(handles)
@@ -357,8 +358,8 @@ impl<S: Sys> ProcessRole<S> for NtProcess<S> {
         }
         let (its, names) = its.apart();
         go(last, names);
-        for (nth, object) in its.enumerate() {
-            port::let_go_at_the_end(last, object);
+        for (nth, held) in its.enumerate() {
+            port::let_go_at_the_end(last, held.object);
             if nth % IN_ONE_STRETCH == IN_ONE_STRETCH - 1 {
                 last.pauses()
             }

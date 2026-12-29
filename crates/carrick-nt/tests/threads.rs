@@ -851,6 +851,107 @@ fn a_program_opens_itself_through_our_libraries() {
     })
 }
 
+// What Go does with the handles of a child, and how it ends one: it marks them, closes a copy into no program at all, and copies the handle that it
+// has for looking into one that may end the program. The exit code has a digit for each answer.
+file!(
+    as_go_does_file,
+    [
+        50 "GetCurrentProcessId",
+        51 "OpenProcess",
+        52 "SetHandleInformation",
+        53 "DuplicateHandle",
+        54 "TerminateProcess",
+        55 "GetLastError",
+        56 "CreateEventW",
+    ],
+    "sub rsp, 88",
+    "xor ecx, ecx",
+    "xor edx, edx",
+    "xor r8d, r8d",
+    "xor r9d, r9d",
+    "call qword ptr [rip + 56f]",
+    "mov rbx, rax",
+    "xor edi, edi",
+    // 1: its event goes along, and 1: it doesn't any more.
+    "mov rcx, rbx",
+    "mov edx, 1",
+    "mov r8d, 1",
+    "call 21f",
+    "mov rcx, rbx",
+    "mov edx, 1",
+    "xor r8d, r8d",
+    "call 21f",
+    // 1: a flag that nobody has.
+    "mov rcx, rbx",
+    "mov edx, 0x10",
+    "mov r8d, 0x10",
+    "call 21f",
+    // 0 and then 6: null has no mark.
+    "xor ecx, ecx",
+    "mov edx, 1",
+    "mov r8d, 1",
+    "call 21f",
+    "call qword ptr [rip + 55f]",
+    "shl edi, 4",
+    "or edi, eax",
+    // 1: DUPLICATE_CLOSE_SOURCE into no program. Then the handle has gone, 0.
+    "mov rcx, -1",
+    "mov rdx, rbx",
+    "xor r8d, r8d",
+    "xor r9d, r9d",
+    "mov qword ptr [rsp + 0x20], 0",
+    "mov qword ptr [rsp + 0x28], 0",
+    "mov qword ptr [rsp + 0x30], 1",
+    "call qword ptr [rip + 53f]",
+    "shl edi, 4",
+    "or edi, eax",
+    "mov rcx, rbx",
+    "mov edx, 1",
+    "mov r8d, 1",
+    "call 21f",
+    // A handle that only looks, and a copy of it with PROCESS_TERMINATE.
+    "call qword ptr [rip + 50f]",
+    "mov ecx, 0x1000",
+    "xor edx, edx",
+    "mov r8d, eax",
+    "call qword ptr [rip + 51f]",
+    "mov rcx, -1",
+    "mov rdx, rax",
+    "mov r8, -1",
+    "lea r9, [rsp + 0x40]",
+    "mov qword ptr [rsp + 0x20], 1",
+    "mov qword ptr [rsp + 0x28], 0",
+    "mov qword ptr [rsp + 0x30], 0",
+    "call qword ptr [rip + 53f]",
+    "shl edi, 4",
+    "or edi, eax",
+    "mov rcx, [rsp + 0x40]",
+    "mov edx, edi",
+    "call qword ptr [rip + 54f]",
+    "ud2",
+    "21: sub rsp, 40",
+    "call qword ptr [rip + 52f]",
+    "shl edi, 4",
+    "or edi, eax",
+    "add rsp, 40",
+    "ret",
+);
+#[test]
+fn a_program_treats_its_handles_as_go_does() {
+    alone(|| {
+        let machine = machine(1);
+        let what = Program::new(as_go_does_file()).expect("it can start");
+        let what = what.launch(&Parameters::default()).expect("it can start");
+        let how = How::Exited;
+        let end = End {
+            how,
+            code: 0x1110_6101,
+        };
+        assert_eq!(run(&machine, what).end, end, "a digit for each answer");
+        nothing_is_left(machine);
+    })
+}
+
 // It waits for several events. The exit code has a digit for each wait: which event it was, 8 if the time was over, 9 for error 87, and 10 for
 // error 1, which stands for "nobody has written it".
 file!(

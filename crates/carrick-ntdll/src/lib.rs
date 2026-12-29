@@ -233,6 +233,8 @@ macro_rules! services {
 services! {
     /// `CloseHandle`.
     carrick_close(_handle: NtHandle) = NtClose;
+    /// `SetHandleInformation`: whether it goes along to a program that this one starts.
+    carrick_mark_handle(_handle: NtHandle, _along: u32) = MarksHandle;
     /// `WaitForSingleObject`.
     carrick_wait(_object: NtHandle, _milliseconds: u32) = WaitsForOne;
     /// `WaitOnAddress`: what the value was, how many bytes of it count, and a time.

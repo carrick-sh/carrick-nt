@@ -87,8 +87,15 @@ extern "system" {
     fn carrick_tell_time(to: *mut [u64; 2]);
     fn carrick_tell_machine(to: *mut [u64; 2]);
     fn carrick_tell_handle(handle: NtHandle, to: *mut u32) -> NtStatus;
-    fn carrick_copy_handle(handle: NtHandle, to: *mut NtHandle) -> NtStatus;
-    fn carrick_open_process(number: u32, may_end: u32, to: *mut NtHandle) -> NtStatus;
+    fn carrick_copy_handle(
+        handle: NtHandle,
+        along: u32,
+        has_others: u32,
+        rights: u32,
+        to: *mut NtHandle,
+    ) -> NtStatus;
+    fn carrick_mark_handle(handle: NtHandle, along: u32) -> NtStatus;
+    fn carrick_open_process(number: u32, rights: u32, to: *mut NtHandle) -> NtStatus;
     fn carrick_tell_process(process: NtHandle, to: *mut [u32; 2]) -> NtStatus;
     fn carrick_make_port(to: *mut NtHandle) -> NtStatus;
     fn carrick_put_packet(port: NtHandle, bytes: u32, key: u64, overlapped: GuestVa) -> NtStatus;
@@ -361,9 +368,8 @@ pub unsafe extern "system" fn TerminateProcess(process: NtHandle, exit_code: u32
 /// It touches nothing of the program's.
 #[no_mangle]
 pub unsafe extern "system" fn OpenProcess(access: u32, _inherits: i32, number: u32) -> NtHandle {
-    const TERMINATES: u32 = 1; // PROCESS_TERMINATE
     let mut its = NtHandle::NULL;
-    says(carrick_open_process(number, access & TERMINATES, &mut its));
+    says(carrick_open_process(number, access, &mut its));
     its
 }
 /// What a process has ended with, or 259 if it still runs.
@@ -1047,9 +1053,11 @@ pub extern "system" fn GetConsoleMode(_handle: NtHandle, _to: *mut u32) -> i32 {
     SetLastError(Win32Error::INVALID_HANDLE);
     0
 }
-/// Gives a second handle for the same thing. Both processes have to be this one.
+/// Gives a second handle for the same thing. Both processes have to be this one. With DUPLICATE_CLOSE_SOURCE there needn't be another one: Go
+/// closes the copies that it has made for a new program that way.
 ///
-/// Our handles all allow the same, so nobody can have a copy that allows less, and it says so.
+/// Only for a program can the copy have other rights than the first one, and then it has them whatever the first one had. Go ends a program like
+/// that. "In some cases, the new handle can have more access rights than the original handle." All other handles allow the same.
 ///
 /// Citations:
 /// - Microsoft Learn: DuplicateHandle function
@@ -1062,8 +1070,8 @@ pub unsafe extern "system" fn DuplicateHandle(
     handle: NtHandle,
     into: NtHandle,
     to: *mut NtHandle,
-    _access: u32,
-    _inherits: i32,
+    access: u32,
+    inherits: i32,
     options: u32,
 ) -> i32 {
     const CLOSES_THE_FIRST: u32 = 1; // DUPLICATE_CLOSE_SOURCE
@@ -1073,14 +1081,16 @@ pub unsafe extern "system" fn DuplicateHandle(
     }
     let mut copy = NtHandle::NULL;
     let us = [from, into].map(|its| its == NtHandle::CURRENT_PROCESS);
-    let done = if us != [true; 2] {
-        NtStatus::STATUS_INVALID_HANDLE
-    } else if options & ALLOWS_THE_SAME == 0 {
-        NtStatus::STATUS_NOT_IMPLEMENTED
+    let closes = options & CLOSES_THE_FIRST != 0 && us[0];
+    let done = if us == [true; 2] {
+        let others = options & ALLOWS_THE_SAME == 0;
+        carrick_copy_handle(handle, inherits as u32, others.into(), access, &mut copy)
+    } else if into == NtHandle::NULL && closes {
+        NtStatus::STATUS_SUCCESS
     } else {
-        carrick_copy_handle(handle, &mut copy)
+        NtStatus::STATUS_INVALID_HANDLE
     };
-    if options & CLOSES_THE_FIRST != 0 && us[0] {
+    if closes {
         // "This occurs regardless of any error status returned."
         let _ = carrick_close(handle);
     }
@@ -1088,6 +1098,32 @@ pub unsafe extern "system" fn DuplicateHandle(
         gives(to, copy)
     }
     says(done)
+}
+/// Whether a handle goes along to a program that this one starts. Go and libuv take the mark away from what they keep for themselves.
+///
+/// There is no other flag here. Windows says yes for one that nobody has, and so do we. Of `HANDLE_FLAG_PROTECT_FROM_CLOSE` nothing is written.
+///
+/// Citations:
+/// - Microsoft Learn: SetHandleInformation function
+///
+/// # Safety
+/// It touches nothing of the program's.
+#[no_mangle]
+pub unsafe extern "system" fn SetHandleInformation(handle: NtHandle, mask: u32, to: u32) -> i32 {
+    const GOES_ALONG: u32 = 1; // HANDLE_FLAG_INHERIT
+    const STAYS_OPEN: u32 = 2; // HANDLE_FLAG_PROTECT_FROM_CLOSE
+    says(if mask & to & STAYS_OPEN != 0 {
+        NtStatus::STATUS_NOT_IMPLEMENTED
+    } else if mask & GOES_ALONG != 0 {
+        carrick_mark_handle(handle, to & GOES_ALONG)
+    } else {
+        // It only has to be there.
+        let mut kind = 0;
+        match carrick_tell_handle(handle, &mut kind) {
+            NtStatus::STATUS_OBJECT_TYPE_MISMATCH => NtStatus::STATUS_SUCCESS,
+            other => other,
+        }
+    })
 }
 /// Makes an event, as [`CreateEventW`]. Without a name, the two are the same.
 ///
