@@ -202,6 +202,24 @@ fn below_the_stack_nobody_may_touch_anything() {
     let whose = [below, parts[stack], *block.expect("the block")].map(|part| part.begins);
     assert_eq!(whose, [Some(Region::Thread); 3], "they aren't the thread's");
 }
+/// Node's own `node.exe` has 100,933,632 bytes in memory, and it isn't here to be asked. So this one says of itself how long it is.
+#[test]
+fn a_program_may_have_so_many_bytes() {
+    // Its heads have a page of their own.
+    const PAGE: usize = 0x1000;
+    let starts = |len: usize| {
+        let its = Small {
+            len: len - PAGE,
+            ..program(&[], &[ENTERS, LEAVES])
+        };
+        Program::new(&its.file()).map(drop)
+    };
+    assert_eq!(starts(100_933_632), Ok(()), "as long as Node's");
+    const MOST: usize = 128 << 20;
+    assert_eq!(starts(MOST), Ok(()), "as long as one may be");
+    let why = starts(MOST + PAGE);
+    assert_eq!(why, Err(BadProgram::Place), "one page too many");
+}
 /// "The stack size is rounded up", and a stack that no place has room for is refused.
 #[test]
 fn a_program_says_how_long_its_stack_is() {

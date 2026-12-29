@@ -155,7 +155,7 @@ In the second step a library comes when threads are there already, and each of t
 | What | Limit | Why |
 |---|---|---|
 | All of a program's files together | 16 GiB for a machine, as now | the core's room for them |
-| One file in memory | 64 MiB, and as much for all of a program's files together | the host has them all in its memory while it lays them out. Chrome's largest library is longer, so this has to change first |
+| One file in memory | 128 MiB, and as much for all of a program's files together | the host has them all in its memory while it lays them out. Chrome's largest library is longer, so this has to change first |
 | Functions that one file names | 4,096, and as many for all of a program's files together | |
 | Libraries of one program | 256 | somebody else's file must not make the host work without end |
 | The list of parts for one launch | 1 MiB, as now | the kernel's room for a launch |

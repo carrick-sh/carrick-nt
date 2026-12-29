@@ -25,6 +25,10 @@ const LETS_GO: u8 = 3;
 const WAKES_ITS_OWN: u8 = 4;
 /// It wants to know the registers of the one that sleeps.
 const ASKS: u8 = 5;
+/// The same, but the one that sleeps is woken before it can run.
+const ASKS_AND_WAKES: u8 = 6;
+/// It's suspended too, before it's asked.
+const SUSPENDS_ASKS_AND_WAKES: u8 = 7;
 const PLACE: u64 = 0x5000_0000;
 
 struct Sleep {
@@ -85,6 +89,25 @@ impl Shared for Sleep {
                 let question = question.expect("room for a question");
                 let answer = self.its.asks(cx, &mine, &question);
                 assert!(answer.is_ok(), "it doesn't answer");
+                mine.has_ended(&mut cx.at)
+            }
+            ASKS_AND_WAKES | SUSPENDS_ASKS_AND_WAKES => {
+                let mine = Stops::new(Starts::AtOnce);
+                let thread = cx.thread();
+                mine.runs(&mut cx.at, thread);
+                let new = || Question::new(Wish::Tell, Parts::ALL);
+                let question = Ref::made(&mut cx.at, &self.questions, new, |_| ());
+                let question = question.expect("room for a question");
+                if *what == SUSPENDS_ASKS_AND_WAKES {
+                    assert!(self.its.stop(&mut cx.at).is_ok(), "nobody can suspend it")
+                }
+                // There is one CPU, and it's this process's until it waits for the answer.
+                let is_asked = self.its.is_asked(cx, &mine, &question);
+                assert!(is_asked.is_ok(), "nobody can ask it");
+                let place = that_one.expect("somebody sleeps");
+                self.watchers.wake(cx, place, HowMany::ONE);
+                let answer = self.its.hears(cx, &mine, &question);
+                assert!(answer.is_ok(), "it never answers");
                 mine.has_ended(&mut cx.at)
             }
             WAKES_ITS_OWN => self.watchers.wake(cx, its_own, HowMany::ALL),
@@ -153,6 +176,39 @@ fn who_is_asked_misses_no_wake() {
         let mut done = done();
         done.sort_unstable();
         assert_eq!(done, [SLEEPS, ASKS], "its wake is lost");
+        all.stop()
+    })
+}
+/// The wake is there as the thread leaves the queue to answer. It takes that, and answers all the same.
+#[test]
+fn a_wake_hides_no_question() {
+    alone("watches::tests::a_wake_hides_no_question", || {
+        let mut all = Processes::of::<Sleep>(1);
+        all.start(from_ref(&SLEEPS));
+        all.start(from_ref(&ASKS_AND_WAKES));
+        let mut done = done();
+        done.sort_unstable();
+        assert_eq!(done, [SLEEPS, ASKS_AND_WAKES], "one of them never ends");
+        all.stop()
+    })
+}
+/// The same with a thread that is suspended. It answers, and stands still until somebody lets it go on.
+#[test]
+fn a_wake_hides_no_stop() {
+    alone("watches::tests::a_wake_hides_no_stop", || {
+        let mut all = Processes::of::<Sleep>(1);
+        all.start(from_ref(&SLEEPS));
+        all.start(from_ref(&SUSPENDS_ASKS_AND_WAKES));
+        let before = done();
+        assert_eq!(
+            before,
+            [SUSPENDS_ASKS_AND_WAKES],
+            "a suspended thread runs on"
+        );
+        all.start(from_ref(&LETS_GO));
+        let mut done = done();
+        done.sort_unstable();
+        assert_eq!(done, [SLEEPS, LETS_GO], "it stands still for good");
         all.stop()
     })
 }
