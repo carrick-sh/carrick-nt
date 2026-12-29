@@ -5,13 +5,13 @@ use carrick::{How, Machine};
 use carrick_conformance_nt::{
     comparator::{ExecutionObservation, ReceiptComparator},
     programs::{
-        ADDRESS_WAITS, CALLS_FIRST, COMPLETION_PORT, ECHO_CMDLINE_ENV, END_ASKS, END_BREAKS,
-        END_EDGES, ENVIRONMENT_RULES, EXCEPTIONS, FAULTS, FILE_OPENS, HANDLER_EDGES, HANDLER_ENDS,
-        HANDLER_LOOKS, HANDLER_RULES, HEAP_RULES, HELLO_CONSOLE, Kept, LAST_WORDS, LEFT_TWICE,
-        LIBRARY_NAMES, MEMORY_PAGES, MORE_ANSWERS, MUTEX_EDGES, NULL_DEVICE, ODD_UNWINDS, RETURNS,
-        RUST_ASKS, RUST_NAMES, SMALL_ANSWERS, START_STATE, TEXT_RULES, THREAD_RULES, THREAD_STOPS,
-        TIMER_RULES, TLS_RULES, UNWINDING, WHAT_FOLLOWS, WIDE_EXIT, WINSOCK_START, WRITE_EDGES,
-        root,
+        ADDRESS_WAITS, CALLS_FIRST, CAUGHT_ENDS, COMPLETION_PORT, ECHO_CMDLINE_ENV, END_ASKS,
+        END_BREAKS, END_EDGES, ENVIRONMENT_RULES, EXCEPTIONS, FAULTS, FILE_OPENS, HANDLER_EDGES,
+        HANDLER_ENDS, HANDLER_LOOKS, HANDLER_RULES, HEAP_RULES, HELLO_CONSOLE, Kept, LAST_WORDS,
+        LEFT_TWICE, LIBRARY_NAMES, MEMORY_PAGES, MORE_ANSWERS, MUTEX_EDGES, NULL_DEVICE,
+        ODD_UNWINDS, RETURNS, RUST_ASKS, RUST_NAMES, SMALL_ANSWERS, START_STATE, TEXT_RULES,
+        THREAD_RULES, THREAD_STOPS, TIMER_RULES, TLS_RULES, UNWINDING, WHAT_FOLLOWS, WIDE_EXIT,
+        WINSOCK_START, WRITE_EDGES, root,
     },
     receipt::OracleReceipt,
 };
@@ -825,6 +825,20 @@ fn a_program_breaks_on_its_way_out_as_on_windows() {
 fn a_mistake_on_the_way_out_is_told_as_on_windows() {
     for word in ["end_asks-heap", "end_asks-crashes", "end_asks-caught"] {
         as_recorded_with(&END_ASKS, word, How::Exited)
+    }
+}
+/// A function that hears of the end reads where nothing is, and none of its own frames takes that. So the program ends there, with its own code: the next
+/// function hears nothing, and neither does a frame of the program's around `ExitProcess`, whatever it would do then.
+#[test]
+fn an_exception_on_the_way_out_stays_there_as_on_windows() {
+    for word in [
+        "caught_ends-filter",
+        "caught_ends-heap",
+        "caught_ends-again",
+        "caught_ends-thread",
+        "caught_ends-returns",
+    ] {
+        as_recorded_with(&CAUGHT_ENDS, word, How::Exited)
     }
 }
 /// A call of address 0 that a frame takes, a frame that changes the record on the way up, and a function that raises an exception of its own before

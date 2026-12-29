@@ -1,0 +1,49 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "child_lists",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "0ad7c51de12c54746d03738a239fb698ae8d64f0ab3029316a2b56cbb4aebc53",
+    "binary_hash_sha256": "a650ce25bc2631ceaaa341b508eeceba31d9bb167c2ccac427cacd7d7a365e0b",
+    "captured_at_utc": "2026-12-29T08:25:42Z",
+    "runs": 20,
+    "took_ms": [
+      6448,
+      5800,
+      4168,
+      5745,
+      5347,
+      4959,
+      6495,
+      4474,
+      5428,
+      6350,
+      6195,
+      7086,
+      7018,
+      6407,
+      7455,
+      6875,
+      7044,
+      6971,
+      7527,
+      6352
+    ]
+  },
+  "execution": {
+    "command": [
+      "child_lists.exe"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "a list with one: it ends with 0x333\r\nwith two: it ends with 0x333\r\nwith one twice: it doesn't start, error 87\r\nwith one twice and another between: it doesn't start, error 87\r\nwith null alone: it ends with 0x333\r\nwith null and one: it ends with 0x333\r\nwith one and null: it ends with 0x333\r\nwith a closed one: it doesn't start, error 87\r\nwith the program itself, -1: it doesn't start, error 87\r\nwith the thread itself, -2: it doesn't start, error 87\r\n  the list isn't taken, error 24\r\nwith nothing in it: it ends with 0x333\r\nmy own three: null false false false, there true true true\r\nnobody names them, and handles go along: it ends with 0x111\r\nnobody names them, and nothing goes along: it ends with 0x888\r\nnobody names them, and there is a list: it ends with 0x888\r\nthree times null: it ends with 0x333\r\nthree times -1: it ends with 0x555\r\na pipe for the output: it ends with 0x393\r\na pipe for all three: it ends with 0x999\r\na pipe that isn't in the list: it ends with 0x111\r\na pipe, and nothing goes along: it ends with 0x222\r\n",
+    "stdout_base64": "YSBsaXN0IHdpdGggb25lOiBpdCBlbmRzIHdpdGggMHgzMzMNCndpdGggdHdvOiBpdCBlbmRzIHdpdGggMHgzMzMNCndpdGggb25lIHR3aWNlOiBpdCBkb2Vzbid0IHN0YXJ0LCBlcnJvciA4Nw0Kd2l0aCBvbmUgdHdpY2UgYW5kIGFub3RoZXIgYmV0d2VlbjogaXQgZG9lc24ndCBzdGFydCwgZXJyb3IgODcNCndpdGggbnVsbCBhbG9uZTogaXQgZW5kcyB3aXRoIDB4MzMzDQp3aXRoIG51bGwgYW5kIG9uZTogaXQgZW5kcyB3aXRoIDB4MzMzDQp3aXRoIG9uZSBhbmQgbnVsbDogaXQgZW5kcyB3aXRoIDB4MzMzDQp3aXRoIGEgY2xvc2VkIG9uZTogaXQgZG9lc24ndCBzdGFydCwgZXJyb3IgODcNCndpdGggdGhlIHByb2dyYW0gaXRzZWxmLCAtMTogaXQgZG9lc24ndCBzdGFydCwgZXJyb3IgODcNCndpdGggdGhlIHRocmVhZCBpdHNlbGYsIC0yOiBpdCBkb2Vzbid0IHN0YXJ0LCBlcnJvciA4Nw0KICB0aGUgbGlzdCBpc24ndCB0YWtlbiwgZXJyb3IgMjQNCndpdGggbm90aGluZyBpbiBpdDogaXQgZW5kcyB3aXRoIDB4MzMzDQpteSBvd24gdGhyZWU6IG51bGwgZmFsc2UgZmFsc2UgZmFsc2UsIHRoZXJlIHRydWUgdHJ1ZSB0cnVlDQpub2JvZHkgbmFtZXMgdGhlbSwgYW5kIGhhbmRsZXMgZ28gYWxvbmc6IGl0IGVuZHMgd2l0aCAweDExMQ0Kbm9ib2R5IG5hbWVzIHRoZW0sIGFuZCBub3RoaW5nIGdvZXMgYWxvbmc6IGl0IGVuZHMgd2l0aCAweDg4OA0Kbm9ib2R5IG5hbWVzIHRoZW0sIGFuZCB0aGVyZSBpcyBhIGxpc3Q6IGl0IGVuZHMgd2l0aCAweDg4OA0KdGhyZWUgdGltZXMgbnVsbDogaXQgZW5kcyB3aXRoIDB4MzMzDQp0aHJlZSB0aW1lcyAtMTogaXQgZW5kcyB3aXRoIDB4NTU1DQphIHBpcGUgZm9yIHRoZSBvdXRwdXQ6IGl0IGVuZHMgd2l0aCAweDM5Mw0KYSBwaXBlIGZvciBhbGwgdGhyZWU6IGl0IGVuZHMgd2l0aCAweDk5OQ0KYSBwaXBlIHRoYXQgaXNuJ3QgaW4gdGhlIGxpc3Q6IGl0IGVuZHMgd2l0aCAweDExMQ0KYSBwaXBlLCBhbmQgbm90aGluZyBnb2VzIGFsb25nOiBpdCBlbmRzIHdpdGggMHgyMjINCg==",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}
