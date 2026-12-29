@@ -25,7 +25,7 @@ pub enum NtServiceId {
     /// Our own: the thread goes on with the registers that lie at this address, a `CONTEXT`, and with the upper halves of its vector
     /// registers that lie at the second. It returns only if they can't be read.
     GoesOn = 4,
-    /// Our own: nobody has taken an exception, so the process ends with its code.
+    /// Our own: the process ends with the code of an exception. That code, and why ([`Fails`](crate::Fails)).
     NobodyTookIt = 5,
     /// Our own: puts a handler into one of the program's two lists. A [`List`](crate::List), an [`End`](crate::End) of it, and the
     /// handler's address. It gives back the handler's [`Turn`](crate::Turn).
@@ -41,7 +41,7 @@ pub enum NtServiceId {
     /// Our own: makes a thread. Where it begins, two words for it, and how many bytes its stack has, a multiple of 64 KiB. It gives back a
     /// handle and the thread's number.
     MakesThread = 11,
-    /// Our own: this thread ends, with this code (`ExitThread`). If it was the last one, the process ends with the second.
+    /// Our own: this thread ends, with this code (`ExitThread`). If it was the last one, the process ends with it too.
     EndsThread = 12,
     /// Our own: gives back what a thread has ended with, or `STATUS_PENDING` while it runs, and its number. Its handle.
     TellsThread = 13,
@@ -133,6 +133,8 @@ pub enum NtServiceId {
     MakesMutex = 50,
     /// Our own: lets a mutex go, once. Its handle.
     LetsMutexGo = 51,
+    /// Our own: opens the device that has nothing and takes everything, `NUL`. [`Opens`](crate::Opens). It gives back a handle.
+    OpensNothing = 52,
 }
 
 impl NtServiceId {
@@ -191,6 +193,7 @@ impl NtServiceId {
             49 => Some(Self::WakesWatchers),
             50 => Some(Self::MakesMutex),
             51 => Some(Self::LetsMutexGo),
+            52 => Some(Self::OpensNothing),
             _ => None,
         }
     }
@@ -256,6 +259,7 @@ impl fmt::Debug for NtServiceId {
             Self::WakesWatchers => write!(f, "WakesWatchers (49)"),
             Self::MakesMutex => write!(f, "MakesMutex (50)"),
             Self::LetsMutexGo => write!(f, "LetsMutexGo (51)"),
+            Self::OpensNothing => write!(f, "OpensNothing (52)"),
         }
     }
 }
@@ -314,6 +318,7 @@ impl fmt::Display for NtServiceId {
             Self::WakesWatchers => write!(f, "WakesWatchers"),
             Self::MakesMutex => write!(f, "MakesMutex"),
             Self::LetsMutexGo => write!(f, "LetsMutexGo"),
+            Self::OpensNothing => write!(f, "OpensNothing"),
         }
     }
 }

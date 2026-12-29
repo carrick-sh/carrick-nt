@@ -35,7 +35,7 @@ pub use dispatch::{
     Another, Asked, Came, Exception, HowFar, Lost, Program, Rest, Says, StackRange, Steps, Verdict,
     WHOLE_STACK, ask_the_list, dispatch,
 };
-pub use environment::{Changed, Lists, Newest, Then, Which, Words};
+pub use environment::{Changed, InBlock, Lists, Newest, Then, Which, Words};
 pub use exact::be_exact;
 pub use heap::{
     Blocks, Broken, Head, Lies, Moves, Place, REGION, Region, STEP, Shared64, Short, Word,
@@ -47,7 +47,7 @@ pub use names::{fits_pattern, is_same_name, large_name};
 pub use object_name::ObjectName;
 pub use opening::Opening;
 pub use own_data::{Reason, room, words_behind};
-pub use path::{DRIVE_LETTER, LONGEST_PATH, Spot, WholePath, is_a_name};
+pub use path::{DRIVE_LETTER, LONGEST_PATH, Spot, Wants, WholePath, is_a_name};
 pub use process::{ControlHandlers, CpuSays, ErrorMode, Reports, can, guarantee};
 pub use registers::{Before, Register, Registers, Vector, VectorRegister, only_what_counts};
 pub use slots::{Change, Slots};

@@ -309,6 +309,12 @@ pub const WINSOCK_START: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/winsock_start",
     kind: Kind::Program,
 };
+/// `NUL`: which names mean it, how it's opened, and what each call says of it.
+pub const NULL_DEVICE: Kept = Kept {
+    file: "null_device.exe",
+    package: "crates/carrick-conformance-nt/fixtures/null_device",
+    kind: Kind::Program,
+};
 /// Opening and reading a file, and what a handle and a name say of it.
 pub const FILE_OPENS: Kept = Kept {
     file: "file_opens.exe",
@@ -349,6 +355,12 @@ pub const PIPE_EDGES: Kept = Kept {
 pub const PIPE_HANDLES: Kept = Kept {
     file: "pipe_handles.exe",
     package: "crates/carrick-conformance-nt/fixtures/pipe_handles",
+    kind: Kind::Program,
+};
+/// `CancelIoEx` for a pipe's handle alone, as Go's `Close` calls it.
+pub const PIPE_CANCELS: Kept = Kept {
+    file: "pipe_cancels.exe",
+    package: "crates/carrick-conformance-nt/fixtures/pipe_cancels",
     kind: Kind::Program,
 };
 /// What becomes of a write that waits when its program ends.
@@ -466,7 +478,7 @@ pub const WS2_32: Kept = Kept {
     package: "crates/carrick-ws2-32",
     kind: Kind::Library,
 };
-pub const ALL: [Kept; 63] = [
+pub const ALL: [Kept; 65] = [
     HELLO_CONSOLE,
     ECHO_CMDLINE_ENV,
     START_STATE,
@@ -504,6 +516,7 @@ pub const ALL: [Kept; 63] = [
     HANDLER_ENDS,
     FILE_OPENS,
     WINSOCK_START,
+    NULL_DEVICE,
     WHAT_FOLLOWS,
     FOLDER_LISTS,
     LAST_THREAD,
@@ -511,6 +524,7 @@ pub const ALL: [Kept; 63] = [
     END_EDGES,
     PIPE_EDGES,
     PIPE_HANDLES,
+    PIPE_CANCELS,
     PIPE_AND_END,
     ENVIRONMENT_RULES,
     WORDS_MEET,
@@ -552,7 +566,7 @@ const fn ends(name: &'static str, kept: Kept, words: &'static [&'static str]) ->
     Recording { name, kept, words }
 }
 /// Every recording that there must be.
-pub const RECORDINGS: [Recording; 125] = [
+pub const RECORDINGS: [Recording; 127] = [
     plain("hello_console", HELLO_CONSOLE),
     Recording {
         name: "echo_cmdline_env",
@@ -663,6 +677,7 @@ pub const RECORDINGS: [Recording; 125] = [
     plain("text_rules", TEXT_RULES),
     plain("file_opens", FILE_OPENS),
     plain("winsock_start", WINSOCK_START),
+    plain("null_device", NULL_DEVICE),
     plain("what_follows", WHAT_FOLLOWS),
     ends("what_follows-leaves", WHAT_FOLLOWS, &["leaves"]),
     ends("what_follows-stays", WHAT_FOLLOWS, &["stays"]),
@@ -683,6 +698,7 @@ pub const RECORDINGS: [Recording; 125] = [
     ends("pipe_edges-readers", PIPE_EDGES, &["readers"]),
     ends("pipe_edges-writers", PIPE_EDGES, &["writers"]),
     plain("pipe_handles", PIPE_HANDLES),
+    plain("pipe_cancels", PIPE_CANCELS),
     plain("pipe_and_end", PIPE_AND_END),
     plain("environment_rules", ENVIRONMENT_RULES),
     plain("machine_says", MACHINE_SAYS),

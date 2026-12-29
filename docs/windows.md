@@ -11,7 +11,7 @@ A program sees something else here than on real Windows, and it's meant to be so
 - **The second pass has the same limit on its steps.** Some frames have already heard then that the program leaves them, so there is no way back, and the program ends.
 - **`RtlVirtualUnwind` doesn't say where on the stack each register was.** Whoever gives it a last argument finds nothing new there. Nobody has asked for it yet.
 - **A division through `fs`, `gs` or an address of 32 bits is always one by 0.** Windows says if the result was too large instead. The CPU says the same for both, and our library doesn't work out such an address.
-- **`int 0x29` needs room on the stack.** A program says with it that it's broken, and Windows ends it at once with `0xc0000409`. Here our `ntdll` does that, and none of the program's handlers is asked (`exceptions-fastfail.json`). For our kernel it's a bad address, because the core under us doesn't say which interrupt it was. So if there is no room for that on the stack, the program ends with `0xc0000005`.
+- **`int 0x29` needs room on the stack.** A program says with it that it's broken, and Windows ends it at once with `0xc0000409`. Here our `ntdll` does that, also in the middle of `ExitProcess`, and none of the program's handlers is asked (`exceptions-fastfail.json`). For our kernel it's a bad address, because the core under us doesn't say which interrupt it was. So if there is no room for that on the stack, the program ends with `0xc0000005`. The same goes for an `int 0x29` that nobody can read any more, because another thread has taken the page away: then it stays a bad address, and the handlers hear of it.
 - **A program can't change its debug registers.** For a handler they are always 0, and what it writes there is gone. Windows gives them back at the next exception (`handler_rules.json`, "debug registers, off"). Our kernel would have to keep them for each thread and share them with a debugger, and we have neither yet.
 - **After 256 exceptions, each one in place of the last, the program ends with `EXCEPTION_ACCESS_VIOLATION`.** This happens if a frame or the filter always says "go on" after an exception that is final. Windows ends with the same code (`handler_rules-final-frame-always.json`). The recording has only that code and the first exceptions. That each of them takes more of the stack there, until none is left, is what we conclude from it.
 - **What `ContextFlags` leaves out stays as it was when the exception came.** Windows says the same of `rbx`. The registers that a function needn't keep, such as `rax`, may have something else there.
@@ -23,7 +23,7 @@ A program sees something else here than on real Windows, and it's meant to be so
 - **All programs that a machine has ever run have room for 16 GiB together.** Each takes as much as its file and our libraries are long, and 2 MiB at least. However often the same one is started, it counts once, with every command line and every environment: those go with each launch, and not into the file. Whoever lays a program out again (`Program::new`) makes another one. The kernel under us gives nothing back before the machine stops, so after about 8,000 different short ones no new one starts.
 - **The first thread's stack may have 128 MiB at most.** A program whose file asks for more is refused before it starts. There has to be room for it before the next thing in memory.
 - **The first thread's stack and block stay until the process ends**, even if that thread has gone before.
-- **A program ends as soon as its last thread has.** Windows takes up to two and a half minutes for that (`returns.json`), and maybe waits for threads of its own. The program's exit code is 0 for both of us, whatever the last thread ended with (`thread_rules-alone.json`, `thread_rules-last.json`). Microsoft's page says that it's that thread's code. Windows has two answers for the same program (`last_thread.exe`): it only returned 5, and ended with 0 in 39 of 40 runs, after more than two minutes, and with 5 in one, at once. And `tls_rules.exe returns` ended with 5 in all of its 20 (`tls_rules-returns.json`), where we say 0. Nobody knows yet what makes the difference. Our guess is that the 5 counts if our thread is the last one, and that a thread of Windows' own often ends minutes later, with 0. `last_one.exe` asks that, and has no recording yet. Go and Rust programs end with `ExitProcess`, and that code always counts.
+- **A program ends as soon as its last thread has.** Windows takes up to two and a half minutes for that (`returns.json`), and maybe waits for threads of its own. Its exit code is that of the thread which ended last, as Microsoft's page says and as Windows does too (`last_one.json`, `tls_rules-returns.json`). These three end with 0 there, minutes later, and with their own thread's code here: `returns.json` (7), `thread_rules-alone.json` (3) and `thread_rules-last.json` (5). `last_one.exe` first waits until it has only one thread, and its code counted in all 60 runs. Another program got both answers: 0 in 39 of 40 runs, and 5 in one (`last_thread.exe`). From all that we conclude that the 0 comes from a thread of Windows' own that ends last. Nobody has seen that thread, and it doesn't say why `tls_rules.exe` got its 5 in all 20 runs. Go and Rust programs end with `ExitProcess`, and that code always counts.
 - **A new thread's last error is 0.** On Windows it's 50, which something in Windows' own libraries must have left there (`thread_rules.json`).
 - **Nobody can set a debug register of another thread** to anything but 0. `SetThreadContext` says then that nobody has written it. The reason is the same as for a handler, above.
 - **Whoever asks for a thread's registers waits until it has a CPU, also if it's suspended.** Only the thread itself touches them. If it's in a call that takes long, such as the look at a large buffer before a write, the answer comes after that. With more busy threads than CPUs, that takes as long as the turns of the others: some 10 to 40 ms for each time a Go program stops a goroutine. The kernel under us can't let one go first yet.
@@ -95,7 +95,14 @@ Whoever starts a program can give it files (`Program::with_files`). They lie on 
 - **Every file has the mark "only for reading",** `0x1`, and not `0x20`, which says that nobody has saved it elsewhere yet. A program can't take the mark away.
 - **A program that shares a file with nobody has it for itself on Windows,** and the next one that opens it hears error 32. Here that says nothing: all files stay as they are, so nobody can stand in anybody's way.
 - **A folder's names come in the order of their bytes:** `B` before `a`. Windows puts them in the order of their large letters. Microsoft's page promises no order.
-- **`nul` can't be opened,** and says error 2. Nobody has written an empty device yet.
+- **`NUL` can be opened, read, written and closed,** and `GetFileAttributesW` and `GetFileAttributesExW` say of its name what they say on Windows (`null_device.json`). Go's `os.Stat` relies on that. The rest differs, and we know of no program on our way that asks for it. `windows.rs` names each line.
+  - `NUL:`, `NUL` with a space behind it, and `\\?\NUL` aren't known, and give error 123, 2 and 3.
+  - `NUL` behind a folder that isn't there (`C:\nobody\NUL`) opens and has its attributes. Nobody looks at the folder. Windows does, and says error 3 for both.
+  - `DeleteFileW` says error 2 here and 5 there.
+  - `SetFilePointerEx`, `GetFileSizeEx`, `GetFileInformationByHandle` and `GetFileInformationByHandleEx` refuse its handle with error 6. On Windows a place can be set, the length is 0, and the third says error 1.
+  - With `FILE_FLAG_OVERLAPPED` it can't be opened, error 1.
+- **A write with an `OVERLAPPED` leaves it as it was, and sets no event.** `WriteFile` says yes, and the bytes have gone. A program that then waits for the event waits for ever. On Windows the event is set and the length is in it (`null_device.json`).
+- **`GetFinalPathNameByHandleW` isn't written for files,** and says error 1. For `NUL` it says 87, as on Windows.
 - **There are no other drives, no network, no second streams of a file and no links.** `C:\` has the mark of a folder and no others, and the length 0.
 - **No name is longer than 255 bytes in UTF-8.** Windows counts 255 units of UTF-16.
 - **The volume says that it's `carrick`, and not `NTFS`.** It keeps the case of names, has them in UTF-16, and nobody can write on it (`0x80006`). It doesn't have the many other things that NTFS says of itself, such as opening a file by its number, so a program doesn't go on to ask for them. Windows' answers are in `folder_lists.json`. That program makes its own files, so it can't run here yet.
@@ -165,8 +172,10 @@ We chose these, and real Windows may do something else.
 - `WriteConsoleW` to a device says the same as to a pipe, error 1. Windows was asked about a pipe.
 - `IsProcessorFeaturePresent` says no for the numbers on Microsoft's page that are about other CPUs. It also does for the two about running a virtual machine (20 and 21), because a program can't do that here. It says yes for `__fastfail` (23), and `int 0x29` ends the program.
 - `GetEnvironmentVariableW` with null for the name says that there is no such one, error 203. With null for the buffer, though it says that there is room, it writes nothing and only says how long the value is.
-- `SetEnvironmentVariableW` says error 8 if there is no memory for the new list, and nothing has changed then.
-- If a program's buffer isn't there in the middle of `GetEnvironmentVariableW`, or a thread is ended there, the list that it was reading keeps its memory until the program ends. All other threads go on.
+- `SetEnvironmentVariableW` says error 8 if there is no memory for the new list, and nothing has changed then. Taking a word away needs a new list too, so it can fail like that as well.
+- A name that can't be, such as an empty one or `A=B`, is error 87 also if the value is null. Windows was asked about such names only with a value.
+- There is no limit on the length of a name or a value but the program's memory. Windows was asked about values of up to 40,000 letters, and never about a long name.
+- If a program's buffer isn't there in the middle of `GetEnvironmentVariableW`, or a thread is ended there, the list that it was reading keeps its memory until the program ends. The same goes for `SetEnvironmentVariableW`, where it can be two lists: the old one, and the new one that never counted. All other threads go on.
 - Two names in an environment are one if they are one as names of files. Windows was asked about small and large letters, and about `ä` (`environment_rules.json`).
 - An environment that has the same name twice keeps both. A program finds and changes the first one.
 - `FreeEnvironmentStringsW` gives back whatever memory begins at that address, also some that came from `VirtualAlloc`. If the copy has gone already, it says no with error 487.
@@ -178,14 +187,10 @@ We chose these, and real Windows may do something else.
 - `FormatMessageW` says the same for every language but English as for German, where Windows has no words either (`pipes_and_words.json`).
 - `FormatMessageW` with too little room writes as much as fits, with a zero behind it. The recording shows only that the first letter is there.
 - `ReadFile` for a file with a place in an `OVERLAPPED` sets its event also if it's at the end.
-- `nul` behind the path of any folder is the empty device. Windows was asked about `C:\nul`.
 - A program can want any version of sockets, and Windows was asked about 0.0, 1.1, 2.2 and 3.0 only. By Microsoft's page there are 1.0, 1.1, 2.0, 2.1 and 2.2, and a program gets the highest one that isn't above its own: 1.1 for 1.2, and 2.2 for 2.3. With 0.1 it gets none. With 1.0 it hears of the same limits as with 1.1.
 - A place for the answer that isn't null and isn't there gives an exception. Microsoft's page has an error for it, and Windows was asked only about null. `WSAStartup` writes zeros behind both of its texts.
 - `LoadLibraryExW` refuses anything but null for its second argument, which Microsoft's page calls reserved.
-- `CreateThread` in a function that hears of the program's end leaves error 5. The recording shows only that there is no thread (`last_words-makes.json`).
-- If a function that hears of the program's end makes a mistake that nobody handles, the program ends with that exception's code, and not with the one it gave to `ExitProcess`.
 - A thread can ask for the code of another one that has just gone with the program, before it has heard itself that the program ends. It gets no answer, and goes too.
-- `TerminateProcess` in such a function ends the program with its own code, and not with that of `ExitProcess`.
 - If such a function asks for the code of a thread that was in the middle of `ExitThread` when the program ended, it gets that thread's own code.
 - `CreateEventW` leaves the last error as it was if it works.
 - The lowest two bits of a handle say nothing in every call that takes one. Windows was asked about a wait for an event and about closing one (`small_answers.json`).
@@ -193,12 +198,15 @@ We chose these, and real Windows may do something else.
 - A wait goes on if another thread closes the handle that it began with, and ends as if the handle were still there. Microsoft's page calls it undefined.
 - A thread can take a mutex that it has already 2,147,483,648 times. After that a wait for it fails with error 587, and nothing else happens. Microsoft's page for drivers names the number (`KeWaitForSingleObject`), and a program would need minutes to get there.
 - If all handles of a mutex are closed while a thread has it, the mutex stays until that thread ends. Nobody finds its name any more, and a new mutex can have it.
-- `Global\` before a mutex's name means another mutex than `Local\` or nothing before it. A program that runs without a session of its own may find the same one on Windows.
-- `Local\` or `Global\` with nothing behind it is refused with error 123. A name of 260 letters or more, its beginning included, is refused with error 206.
-- A suspended thread that waits for a mutex loses its place in the line, and waits again when it goes on. Meanwhile another thread can get the mutex.
 - A thread takes a handler out of a list while another thread has an exception. If that one has just got the handler from the list, it still asks it once. The program can't give back the handler's memory at once.
 - A frame that answers 3 each time is asked again each time, until the search has taken all of its steps. Then the program ends with the exception's own code. The same holds for a frame that the program leaves. Windows was asked about frames that answer 3 once (`handler_rules-answers-3.json`, `handler_edges-left-3.json`).
+- If a program says in the middle of `ExitProcess` that it's broken, that code counts, and not the one of `ExitProcess`: `int 0x29`, `RaiseFailFastException`, or a damaged heap. Windows was asked only about an ordinary exception there, and then the first code counted (`end_edges-crashes.json`).
+- After an exception that nobody handles in a function that hears of the program's end, the next such function isn't called. The program's filter is asked before that. Windows was asked with one function and without a filter.
+- If the stack has no room for such an exception, the program ends with the exception's code, also in the middle of `ExitProcess`.
+- If a program has caught an exception around its own `ExitProcess` and gone on, and later has one that nobody handles, it ends with the code from that `ExitProcess`.
 - A program ends because nobody took an exception, and another one comes out of a frame's handler as that frame is left. The handler then finds the word that it has kept (`ScopeIndex`), as it does if the program goes on elsewhere. Windows was asked about the second (`left_twice.json`).
+- An exception comes out of a frame's handler as that frame is left, and the search for whoever takes it asks the frame. If its handler changes `ScopeIndex` then, the second pass still begins with the number from before the search.
+- If a frame's handler changes `ScopeIndex` and answers 3, it's asked again with the number from before.
 - `GetThreadContext` gives back only those of the flags in `ContextFlags` that we know: the five parts, and that it's for this CPU.
 - `SetThreadContext` refuses a record at an address that can't be divided by 16. Windows was asked only about `GetThreadContext` (`thread_stops.json`).
 - Two threads can be in the functions that hear of a thread's beginning or end at the same time.
@@ -216,16 +224,33 @@ We chose these, and real Windows may do something else.
 - If a handler fails too, and so on until the stack is used up, the program ends with the code of the last exception. Windows has no rule for it: the same program ended with that code in 10 of 20 runs, and with `0xc0000005` in the others (`handler_edges.exe fails-too`). We think that it depends on where the last round meets the end of the stack, and Windows begins a stack at another place each time. Nobody has proven that.
 - A jump to where `r8`, or one of `r10` to `r15`, says ends a function if it has the prefix. Windows was asked about `rax` and `r9`, and does the same for both.
 
-- `MultiByteToWideChar` with a damaged text and too little room says that there is too little room (122). Windows was asked about each by itself.
-- These become as many damaged letters as the rule of the others gives: a letter that begins with `0xf5` or more, one with `0xe0` and then a byte below `0xa0`, one with `0xf0` and then a byte below `0x90`, and a letter of four bytes that ends after two or three. Windows was asked about `0xff`, `0xc0`, and the first byte `0xf4` and `0xed` with a second one that is too high.
-- Both of these functions refuse null for the text, null for the room if there is some, and the same place for both, with error 87. `lstrlenW` for a text that isn't there is an exception.
-- If a text needs more than 2,147,483,647 bytes or letters, both of them say error 87. `lstrlenW` counts no further than that.
-- `MultiByteToWideChar` and `WideCharToMultiByte` take the code pages 1 and 3 like 0, as names for the machine's own.
+- `lstrlenW` for a text that isn't there is an exception.
+- A letter of four bytes that ends after two becomes one damaged letter. Windows was asked about one that ends after three (`text_rules.json`).
+- `GetModuleHandleA` and `LoadLibraryA` find no library for a name with more than 259 letters. Windows was asked with names that nobody has, so the limit doesn't show.
+- If a text needs more than 2,147,483,647 bytes or letters, `MultiByteToWideChar` and `WideCharToMultiByte` say error 87. `lstrlenW` counts no further than that.
 - `C:\Windows\system32\kernelbase.dll` names our `kernelbase.dll`, and the same path with the name of a set, such as `api-ms-win-core-synch-l1-2-0.dll`, names nothing. Windows was asked for both by their names alone (`rust_asks.json`), and for `kernel32.dll` its answer about the path was another one than about the name.
-- `GetModuleHandleA` and `LoadLibraryA` find no library for a name with more than 259 letters. `LoadLibraryA` with null says error 87.
 - `GetVolumeInformationByHandleW` for a pipe or a device says what `GetFileInformationByHandle` says for it. If the room for the system's name is too short, the other answers have come already. If there is a place for a name and its room is 0, that's too short as well (error 24).
 - `SetThreadStackGuarantee` rounds up to whole pages, and refuses as much as the whole stack or more. Windows was asked about 0, 1, `0x5000` and 1 GiB.
 - `RtlNtStatusToDosError` knows the statuses that Windows was asked about, and those that our own calls give. For all others it says 317, as Windows does for a status that nobody has.
+
+## Windows has answered, and we differ
+No program on our way needs one of these. The libraries of Go and Rust use none of them. Nobody has looked through Node and Chrome for them yet. A test names each line that differs (`windows.rs`).
+
+**Texts** (`text_rules.json`)
+- `MB_PRECOMPOSED` and `WC_NO_BEST_FIT_CHARS` for UTF-8 are refused with error 1004. Windows takes them, and they change nothing. For a flag that nobody has (`0x4000`) and no bytes Windows says error 87, and we say 1004.
+- `WideCharToMultiByte` refuses a program's own letter for what can't be written, with error 87. Windows takes it, and says that it wasn't used.
+
+**Mutexes** (`mutex_edges.json`)
+- A name can have 259 letters, its beginning included. A longer one is refused with error 206, and never cut. Windows takes 40,000.
+- `Global\` before a name means another mutex than `Local\` or nothing. On that Windows they were the same. The program ran there without a session of its own.
+- `Local` alone is a name like others. Windows refuses it with error 6. A name that begins with a backslash is refused with error 3, and there with 161. An event with a name is refused with error 1, and there with 6 if a mutex has the name.
+- A wait for all of several objects isn't written, and is refused with error 1.
+- Three questions of that program aren't compared, because it only sleeps and hopes that all threads wait by then: three threads that wait one after the other, the same with the first one suspended, and with all three suspended. They ask who gets the mutex first. Here a suspended thread loses its place in the line, waits again when it goes on, and meanwhile another thread can get the mutex. Windows did the same in its recording.
+
+**What a handler sees** (`handler_looks.json`)
+- A frame's handler gets a second set of registers, those of its frame. `r10` and `xmm0` in it are the ones of the exception, and other ones on Windows. Neither has a rule: a called function may change them.
+- After `RaiseException` a handler sees the program's own `rbx`, `r10` and `xmm0`. On Windows they are whatever its library had there. If a handler changes `rbx` then, the program has the new one afterwards, and on Windows its own.
+- Before the first handler begins, we use up to 4 KiB of the stack after a failed instruction and 2 KiB after `RaiseException`. Before a frame's handler it's up to 8 KiB and 4 KiB. On Windows it's between 4 and 8 KiB each time.
 
 ## Windows has answered, and we differ for now
 None of these is meant to stay. Each is recorded, but for one.
@@ -245,3 +270,9 @@ The last one isn't recorded. Windows starts such a program, and its loader reads
 
 ## Limits of our own
 - Each library and each function that a program file names counts towards a limit of 4,096 imports.
+- `NUL` with a buffer that isn't there: a read and a write say error 998, as for a file.
+- `C:nul`, without a backslash, and `nul.`, with a point behind it, aren't `NUL` here, and nothing is found. `D:\nul` is, though there is no such drive.
+- A handle of `NUL` that was opened only to delete it or to change its attributes can't write.
+- `NUL` with `FILE_FLAG_DELETE_ON_CLOSE` opens, and nothing goes at the end.
+- `FindFirstFileW` and `SetCurrentDirectoryW` find nothing called `nul`.
+- `GetFileAttributesExW` says error 87 for every name that means `NUL`. Windows was asked about the short one.

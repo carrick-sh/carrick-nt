@@ -30,7 +30,7 @@ pub mod zone;
 pub use error::Win32Error;
 pub use file::{FileFacts, FolderEntry, Opens};
 pub use handle::NtHandle;
-pub use handlers::{End, List, Turn};
+pub use handlers::{End, Fails, List, Turn};
 pub use image::{Bytes, Image, NoText, Part, Rva};
 pub use machine::{HandleKind, SystemInfo, VersionInformation};
 pub use memory::{MemoryInformation, PageKind, Protection};

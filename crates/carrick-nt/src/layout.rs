@@ -100,7 +100,7 @@ pub struct Parameters {
     pub path: String,
     /// All of it, the program's own name too.
     pub command_line: String,
-    /// Names and values, in the order in which the program finds them.
+    /// Names and values, in any order. The program finds them sorted by their names.
     pub environment: Vec<(String, String)>,
 }
 impl Default for Parameters {

@@ -1,6 +1,6 @@
 //! From what a program says to a whole path. `file_opens.json` has what real Windows says to some of these.
 use carrick_nt_abi::Win32Error;
-use carrick_nt_user::{Spot, WholePath};
+use carrick_nt_user::{Spot, Wants, WholePath};
 
 fn units(text: &str) -> Vec<u16> {
     text.encode_utf16().collect()
@@ -61,11 +61,17 @@ fn a_path_has_a_place_or_an_error() {
         path.place().map(|its| match its {
             Spot::Made => None,
             Spot::Said(rest) => Some(String::from_utf16_lossy(rest)),
+            Spot::Nothing => Some("the empty device".to_owned()),
         })
     };
     let long = |n: usize| "n".repeat(n);
     for made in [r"C:\a", "a", ".", "C:/", r"a\", "\u{e4}", &long(256)] {
         assert_eq!(place(made), Ok(None), "{made}");
+    }
+    // The last two are how Go's `os` asks for it in its tests.
+    for its in ["nul", r"a\NUL", r"\\.\NUL", "./nul", "//./nul"] {
+        let is = Ok(Some("the empty device".to_owned()));
+        assert_eq!(place(its), is, "{its} is the empty device");
     }
     let mut cant_be: Vec<_> = r#"<>|"?*"#.chars().map(|its| format!("a{its}b")).collect();
     cant_be.extend(
@@ -95,8 +101,8 @@ fn a_path_has_a_place_or_an_error() {
         (&long(257), Win32Error::PATH_NOT_FOUND),
         (r"\\server\share\a", Win32Error::BAD_NETPATH),
         (r"\\.\pipe\a", Win32Error::FILE_NOT_FOUND),
-        ("nul", Win32Error::FILE_NOT_FOUND),
-        (r"a\NUL", Win32Error::FILE_NOT_FOUND),
+        (r"\\.\nul\a", Win32Error::FILE_NOT_FOUND),
+        (r"\\.\pipe\nul", Win32Error::FILE_NOT_FOUND),
     ] {
         assert_eq!(place(said), Err(why), "{said}");
     }
@@ -104,5 +110,25 @@ fn a_path_has_a_place_or_an_error() {
     let long = long(300);
     for rest in [r"a\..\b", r"a\b\", "a. ", "", &long] {
         assert_eq!(place(&format!(r"\\?\C:\{rest}")), Ok(Some(rest.to_owned())));
+    }
+}
+/// `null_device.json`: what `GetFileAttributesW` says, and `GetFileAttributesExW`.
+#[test]
+fn the_empty_device_says_little_by_its_name() {
+    let no = Some(Err(Win32Error::INVALID_PARAMETER));
+    for (said, attributes, all) in [
+        ("NUL", Some(Ok(0x20)), no),
+        (r"C:\NUL", Some(Ok(0x20)), no),
+        (r".\NUL", Some(Ok(0x20)), no),
+        (r"\\.\NUL", no, no),
+        ("//./nul", no, no),
+        ("NUL.txt", None, None),
+        (r"\\.\pipe\nul", None, None),
+    ] {
+        let units = units(said);
+        let path = WholePath::of(&units, &[]).expect("something was said");
+        let its = path.is_the_device(Wants::Attributes);
+        assert_eq!(its, attributes, "the attributes of {said}");
+        assert_eq!(path.is_the_device(Wants::All), all, "all of it: {said}");
     }
 }

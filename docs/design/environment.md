@@ -26,10 +26,13 @@ when it's done, maybe before that number is there. So the word comes to 0 exactl
 | What | What notices it |
 |---|---|
 | A list goes while somebody reads it, or it goes twice | the models with loom, `a_word_is_set_while_somebody_reads`, and `words_meet.exe` in our kernel |
-| A list stays for ever, or one that never counted does | the models, the two tests in `tests/environment.rs`, and `words_meet.exe` |
+| A list that has counted stays for ever | the models, the tests in `tests/environment.rs`, and `words_meet.exe` |
+| A list that never counted stays, because another thread was faster | the model `two_threads_make_a_list_each`, and `two_set_a_word_at_the_same_time` |
+| A list is longer than its block | `a_list_has_room_for_all_of_it`, and `words_meet.exe` |
 | Two set a word at the same time, and one is lost | `two_threads_make_a_list_each`, `two_set_a_word_at_the_same_time` |
 | A new list lies where an old one was, and a thread takes it for that one | It can't happen: a thread that compares the two still counts as a reader of the old one, so that memory isn't free yet |
 | A thread is ended while it reads | Its list stays until the program ends. That is on the page of differences |
+| A thread is ended while it sets a word, or the value's memory goes away while it's copied | Two lists can stay: the old one, and the new one that never counted. That is on the page of differences too |
 | Two million threads are ended like that, all with the same list | The count stops at its highest number, and that list stays (`a_list_with_too_many_readers_stays`) |
 
 **What it costs.** Each new word copies all of them. Nobody has measured a program that sets thousands.

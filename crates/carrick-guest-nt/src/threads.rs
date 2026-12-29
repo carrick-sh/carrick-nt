@@ -82,7 +82,7 @@ impl<S: Sys> Numbers<S> {
 ///
 /// Only the last thread sets it, asks for it or could still make a thread. So nobody can come in between.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Ending(Option<NtStatus>);
+pub(crate) struct Ending(pub(crate) Option<NtStatus>);
 impl Law for Ending {
     /// Nobody waits for it.
     fn settle<L: Level>(&mut self, _: &mut At<'_, L>) {}
@@ -425,22 +425,23 @@ pub mod late {
     }
 }
 
-/// `ExitThread`: a code, and what the process ends with if it was the last thread. A program that is ending has its code already. The thread's
+/// `ExitThread`: a code, and the process ends with it if this was the last thread (`last_one.json`). A program that is ending has its code already. The thread's
 /// memory goes while it's still there, so whoever hears of its end finds that gone. That it has ended, only [`ending`](ThreadRole::ending) says.
 pub(crate) fn end<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) -> Early
 where
     <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
 {
-    let [its, last, ..] = call.first;
-    let [its, mut code] = [its, last].map(low_half);
+    let [its, ..] = call.first;
+    let its = low_half(its);
+    let mut code = its;
+    if wrong!(TheLastThreadsCodeIsLost) {
+        code = 0
+    }
     (me.object).will_end(&mut cx.at, NtStatus::from_raw(its));
     if let Ending(Some(its)) = me.process.ending(&mut cx.at)
         && !wrong!(TheLastOneLeaves)
     {
         code = its.as_u32()
-    }
-    if wrong!(AThreadsCodeIsItsProcesses) {
-        code = its
     }
     #[cfg(carrick_planted)]
     if wrong!(AnEndIsToldTooEarly)
