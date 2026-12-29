@@ -122,6 +122,9 @@ done
 capture left_to_run --timeout 60
 capture condition_waits --timeout 60
 capture slot_frees --timeout 60
+for word in caught itself twice both over; do
+  capture slot_leaves --app-args "watch $word" --timeout 60 --output tests/oracle/receipts/slot_leaves-$word.json
+done
 capture left_to_run --app-args watch --timeout 60 --output tests/oracle/receipts/left_to_run-returns.json
 capture fails_inside --timeout 300
 capture one_at_a_time --timeout 120
@@ -256,6 +259,7 @@ capture echo_cmdline_env --app-args "arg1 arg2" --env CARRICK_TEST=differential_
 | `left_to_run` | one of two that sleep for a condition or a small lock is suspended before the wake: is it for the other one? With `watch`, whether a program ends whose only thread has ended itself, and what its slots hear of that |
 | `condition_waits` | how a thread waits for a condition with a critical section, also if it has entered twice, and with a small lock that it shares |
 | `slot_frees` | who waits for a slot's function (`FlsAlloc`): `FlsFree` while a thread that ends stands in it, and a thread's end while `FlsFree` stands in it. And who hears of a value that is set after the function has run |
+| `slot_leaves` | how a slot's function can be left, and what `FlsFree` does then. It starts itself with one of these words: `caught`, by an exception; `itself`, it gives its own slot back; `twice`, two threads give one slot back; `both`, two functions give back each other's slot; `over`, the program ends meanwhile. Its word `exits` isn't recorded: the function ends its thread and is called again until the stack is full, and how often that is differs from run to run |
 | `library_names` | how libraries and functions are found by their names, and what each mistake is called |
 | `more_answers` | what else a Go program asks: all of its environment at once, a line for a console, how errors are reported, what the CPU can do, a thread's priority, a timer without a name from the function for short letters (`CreateWaitableTimerA`), which Windows it is, and libraries by their whole paths. With a word it ends with `RaiseFailFastException`, and the exit code is the answer |
 | `small_answers` | small things that a Go program asks before its first line: error mode, kinds of handles, control handlers, and what a process is told about the machine |

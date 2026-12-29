@@ -1,0 +1,51 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "slot_leaves",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "10b5bbab8c17494ae70a352a12b66bb759d6d65a2561c365ae2f5ca8bf85675e",
+    "binary_hash_sha256": "d25b4531455e896eb63c9dcf95b9844bc0c0b120c2ac86a629f625060ebdcc49",
+    "captured_at_utc": "2026-12-29T22:43:33Z",
+    "runs": 20,
+    "took_ms": [
+      8194,
+      11014,
+      7801,
+      10605,
+      8932,
+      8886,
+      8843,
+      12875,
+      13306,
+      11060,
+      9904,
+      8640,
+      8529,
+      10399,
+      10561,
+      8885,
+      7857,
+      8511,
+      10114,
+      10885
+    ]
+  },
+  "execution": {
+    "command": [
+      "slot_leaves.exe",
+      "watch",
+      "twice"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "a thread stands in the function, and two others give the slot back, one after the other\r\n    the function hears 11\r\n  the first comes back before the function is done: false\r\n  the second comes back before the function is done: false\r\n    the function is done\r\n  the first: 1 error 777\r\n  the second: 1 error 777\r\nit has ended with 0x0\r\n",
+    "stdout_base64": "YSB0aHJlYWQgc3RhbmRzIGluIHRoZSBmdW5jdGlvbiwgYW5kIHR3byBvdGhlcnMgZ2l2ZSB0aGUgc2xvdCBiYWNrLCBvbmUgYWZ0ZXIgdGhlIG90aGVyDQogICAgdGhlIGZ1bmN0aW9uIGhlYXJzIDExDQogIHRoZSBmaXJzdCBjb21lcyBiYWNrIGJlZm9yZSB0aGUgZnVuY3Rpb24gaXMgZG9uZTogZmFsc2UNCiAgdGhlIHNlY29uZCBjb21lcyBiYWNrIGJlZm9yZSB0aGUgZnVuY3Rpb24gaXMgZG9uZTogZmFsc2UNCiAgICB0aGUgZnVuY3Rpb24gaXMgZG9uZQ0KICB0aGUgZmlyc3Q6IDEgZXJyb3IgNzc3DQogIHRoZSBzZWNvbmQ6IDEgZXJyb3IgNzc3DQppdCBoYXMgZW5kZWQgd2l0aCAweDANCg==",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}
