@@ -5,11 +5,11 @@ use carrick::{How, Machine};
 use carrick_conformance_nt::{
     comparator::{ExecutionObservation, ReceiptComparator},
     programs::{
-        ADDRESS_WAITS, COMPLETION_PORT, ECHO_CMDLINE_ENV, ENVIRONMENT_RULES, EXCEPTIONS, FAULTS,
-        FILE_OPENS, HANDLER_EDGES, HANDLER_ENDS, HANDLER_RULES, HEAP_RULES, HELLO_CONSOLE, Kept,
-        LAST_WORDS, LEFT_TWICE, LIBRARY_NAMES, MEMORY_PAGES, MORE_ANSWERS, RETURNS, RUST_ASKS,
-        RUST_NAMES, SMALL_ANSWERS, START_STATE, THREAD_RULES, THREAD_STOPS, TIMER_RULES, TLS_RULES,
-        UNWINDING, WHAT_FOLLOWS, WIDE_EXIT, WRITE_EDGES, root,
+        ADDRESS_WAITS, COMPLETION_PORT, ECHO_CMDLINE_ENV, END_EDGES, ENVIRONMENT_RULES, EXCEPTIONS,
+        FAULTS, FILE_OPENS, HANDLER_EDGES, HANDLER_ENDS, HANDLER_RULES, HEAP_RULES, HELLO_CONSOLE,
+        Kept, LAST_WORDS, LEFT_TWICE, LIBRARY_NAMES, MEMORY_PAGES, MORE_ANSWERS, RETURNS,
+        RUST_ASKS, RUST_NAMES, SMALL_ANSWERS, START_STATE, TEXT_RULES, THREAD_RULES, THREAD_STOPS,
+        TIMER_RULES, TLS_RULES, UNWINDING, WHAT_FOLLOWS, WIDE_EXIT, WRITE_EDGES, root,
     },
     receipt::OracleReceipt,
 };
@@ -494,6 +494,32 @@ fn a_program_ends_as_on_windows() {
     for word in ["last_words", "last_words-makes", "last_words-twice"] {
         as_recorded_with(&LAST_WORDS, word, How::Exited)
     }
+}
+/// In such a function nobody gets a new thread, whoever has just begun to end keeps the program's code, and `TerminateProcess` has the last word.
+///
+/// With `crashes` we differ (`docs/windows.md`).
+#[test]
+fn the_end_of_a_program_has_the_edges_of_windows() {
+    for word in ["end_edges", "end_edges-makes", "end_edges-terminates"] {
+        as_recorded_with(&END_EDGES, word, How::Exited)
+    }
+}
+/// Damaged texts in UTF-8 and UTF-16, too little room, other names of the code page, and places that aren't there.
+///
+/// Four lines don't count. We refuse more flags than Windows does, and a program can't choose a letter of its own (`docs/windows.md`).
+#[test]
+fn a_text_has_the_edges_of_windows() {
+    let counts: Counts = |line| {
+        let we_differ = [
+            "a flag for other code pages:",
+            "two things wrong: no bytes, and a flag:",
+            "with a letter of the program's instead:",
+            "  was it used:",
+        ];
+        !we_differ.iter().any(|name| line.starts_with(name))
+    };
+    let nothing = Folder::default();
+    in_part(&TEXT_RULES, "text_rules", How::Exited, &[], nothing, counts)
 }
 /// What each name is, what a program hears of a file, and where each read begins.
 ///

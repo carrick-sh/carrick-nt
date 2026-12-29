@@ -177,10 +177,7 @@ We chose these, and real Windows may do something else.
 - `ReadFile` for a file with a place in an `OVERLAPPED` sets its event also if it's at the end.
 - `nul` behind the path of any folder is the empty device. Windows was asked about `C:\nul`.
 - `LoadLibraryExW` refuses anything but null for its second argument, which Microsoft's page calls reserved.
-- `CreateThread` in a function that hears of the program's end leaves error 5. The recording shows only that there is no thread (`last_words-makes.json`).
-- If a function that hears of the program's end makes a mistake that nobody handles, the program ends with that exception's code, and not with the one it gave to `ExitProcess`.
 - A thread can ask for the code of another one that has just gone with the program, before it has heard itself that the program ends. It gets no answer, and goes too.
-- `TerminateProcess` in such a function ends the program with its own code, and not with that of `ExitProcess`.
 - If such a function asks for the code of a thread that was in the middle of `ExitThread` when the program ended, it gets that thread's own code.
 - `CreateEventW` leaves the last error as it was if it works.
 - The lowest two bits of a handle say nothing in every call that takes one. Windows was asked about a wait for an event and about closing one (`small_answers.json`).
@@ -188,9 +185,6 @@ We chose these, and real Windows may do something else.
 - A wait goes on if another thread closes the handle that it began with, and ends as if the handle were still there. Microsoft's page calls it undefined.
 - A thread can take a mutex that it has already 2,147,483,648 times. After that a wait for it fails with error 587, and nothing else happens. Microsoft's page for drivers names the number (`KeWaitForSingleObject`), and a program would need minutes to get there.
 - If all handles of a mutex are closed while a thread has it, the mutex stays until that thread ends. Nobody finds its name any more, and a new mutex can have it.
-- `Global\` before a mutex's name means another mutex than `Local\` or nothing before it. A program that runs without a session of its own may find the same one on Windows.
-- `Local\` or `Global\` with nothing behind it is refused with error 123. A name of 260 letters or more, its beginning included, is refused with error 206.
-- A suspended thread that waits for a mutex loses its place in the line, and waits again when it goes on. Meanwhile another thread can get the mutex.
 - A thread takes a handler out of a list while another thread has an exception. If that one has just got the handler from the list, it still asks it once. The program can't give back the handler's memory at once.
 - A frame that answers 3 each time is asked again each time, until the search has taken all of its steps. Then the program ends with the exception's own code. The same holds for a frame that the program leaves. Windows was asked about frames that answer 3 once (`handler_rules-answers-3.json`, `handler_edges-left-3.json`).
 - A program ends because nobody took an exception, and another one comes out of a frame's handler as that frame is left. The handler then finds the word that it has kept (`ScopeIndex`), as it does if the program goes on elsewhere. Windows was asked about the second (`left_twice.json`).
@@ -211,19 +205,25 @@ We chose these, and real Windows may do something else.
 - If a handler fails too, and so on until the stack is used up, the program ends with the code of the last exception. Windows has no rule for it: the same program ended with that code in 10 of 20 runs, and with `0xc0000005` in the others (`handler_edges.exe fails-too`). We think that it depends on where the last round meets the end of the stack, and Windows begins a stack at another place each time. Nobody has proven that.
 - A jump to where `r8`, or one of `r10` to `r15`, says ends a function if it has the prefix. Windows was asked about `rax` and `r9`, and does the same for both.
 
-- `MultiByteToWideChar` with a damaged text and too little room says that there is too little room (122). Windows was asked about each by itself.
-- These become as many damaged letters as the rule of the others gives: a letter that begins with `0xf5` or more, one with `0xe0` and then a byte below `0xa0`, one with `0xf0` and then a byte below `0x90`, and a letter of four bytes that ends after two or three. Windows was asked about `0xff`, `0xc0`, and the first byte `0xf4` and `0xed` with a second one that is too high.
-- Both of these functions refuse null for the text, null for the room if there is some, and the same place for both, with error 87. `lstrlenW` for a text that isn't there is an exception.
-- If a text needs more than 2,147,483,647 bytes or letters, both of them say error 87. `lstrlenW` counts no further than that.
-- `MultiByteToWideChar` and `WideCharToMultiByte` take the code pages 1 and 3 like 0, as names for the machine's own.
+- `lstrlenW` for a text that isn't there is an exception.
+- A letter of four bytes that ends after two becomes one damaged letter. Windows was asked about one that ends after three (`text_rules.json`).
+- `GetModuleHandleA` and `LoadLibraryA` find no library for a name with more than 259 letters. Windows was asked with names that nobody has, so the limit doesn't show.
+- If a text needs more than 2,147,483,647 bytes or letters, `MultiByteToWideChar` and `WideCharToMultiByte` say error 87. `lstrlenW` counts no further than that.
 - `C:\Windows\system32\kernelbase.dll` names our `kernelbase.dll`, and the same path with the name of a set, such as `api-ms-win-core-synch-l1-2-0.dll`, names nothing. Windows was asked for both by their names alone (`rust_asks.json`), and for `kernel32.dll` its answer about the path was another one than about the name.
-- `GetModuleHandleA` and `LoadLibraryA` find no library for a name with more than 259 letters. `LoadLibraryA` with null says error 87.
 - `GetVolumeInformationByHandleW` for a pipe or a device says what `GetFileInformationByHandle` says for it. If the room for the system's name is too short, the other answers have come already. If there is a place for a name and its room is 0, that's too short as well (error 24).
 - `SetThreadStackGuarantee` rounds up to whole pages, and refuses as much as the whole stack or more. Windows was asked about 0, 1, `0x5000` and 1 GiB.
 - `RtlNtStatusToDosError` knows the statuses that Windows was asked about, and those that our own calls give. For all others it says 317, as Windows does for a status that nobody has.
 
 ## Windows has answered, and we differ for now
 None of these is meant to stay. Each is recorded, but for one.
+
+**The end of a program.** If a function that hears of the program's end makes a mistake that nobody handles, the program ends here with that exception's code. On Windows it keeps the code that it gave to `ExitProcess` (`end_edges-crashes.json`).
+
+**Texts** (`text_rules.json`). `MB_PRECOMPOSED` and `WC_NO_BEST_FIT_CHARS` for UTF-8 are refused here with error 1004, and Windows takes them. `WideCharToMultiByte` refuses a program's own letter for what can't be written, and Windows takes it and says that it wasn't used. With a flag and no bytes Windows says error 87, and we 1004.
+
+**Mutexes** (`mutex_edges.json`). Windows takes names of 40,000 letters, and here 259 are the most. `Global\` and no beginning mean the same mutex on that Windows, and two here. The name `Local` alone, one that begins with a backslash, and one that an event has give other errors. A wait for all of several objects isn't written yet.
+
+**What a handler sees** (`handler_looks.json`). The second set of registers, that of the frame, shows other values on Windows in `r10` and `xmm0`. An exception from `RaiseException` shows the program's own `rbx`, `r10` and `xmm0` here, and not on Windows.
 
 **Nobody sleeps on an address yet.** Programs find `WaitOnAddress` and both functions that end such a sleep, and a wrong length is refused as on Windows (`address_waits.exe`). With a right one the kernel says that it isn't written (error 1), whatever the value is, and a wake does nothing. So a thread that would sleep there goes on at once. Rust's `Mutex` and `Condvar` stand on this. A program in Rust doesn't start yet, because it also names a mutex and a pipe.
 
