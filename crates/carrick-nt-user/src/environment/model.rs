@@ -1,70 +1,106 @@
-//! The lists taken through every order in which threads can use them, by loom. Only the words are loom's.
+//! The lists taken through every order in which threads can use them, by loom. The threads run [`Newest::reads`] and [`Newest::sets`], as a
+//! program does. Only the words that they share are loom's.
 extern crate std;
 use super::*;
 use loom::{
     model,
     model::Builder,
     sync::Arc,
-    sync::atomic::{AtomicU32, AtomicU64, Ordering::SeqCst},
+    sync::atomic::{
+        AtomicU32, AtomicU64,
+        Ordering::{Relaxed, SeqCst},
+    },
     thread,
 };
-use std::vec::Vec;
+use std::{string::String, sync::OnceLock, vec::Vec};
 
-/// A list has a word for its readers, and how often its memory was given back.
+struct List {
+    left: AtomicU64,
+    /// How often its memory was given back.
+    gone: AtomicU32,
+    units: OnceLock<Vec<u16>>,
+    /// Whether `units` are written. Only what the threads do with the newest list lets another thread see that, as with a program's memory.
+    is_written: AtomicU32,
+}
 struct Memory {
     newest: Newest<AtomicU64>,
-    lists: Vec<(AtomicU64, AtomicU32)>,
+    lists: Vec<List>,
 }
-impl Memory {
-    /// The one with this number is `Which(number)`. The first one is number 0, and nobody ever gives it back.
-    fn with(lists: u64) -> Arc<Memory> {
-        Arc::new(Memory {
-            newest: Newest::new(AtomicU64::new(0)),
-            lists: (0..=lists)
-                .map(|_| (AtomicU64::new(0), AtomicU32::new(0)))
-                .collect(),
-        })
-    }
-    fn list(&self, which: Which) -> &(AtomicU64, AtomicU32) {
-        &self.lists[usize::try_from(which.0).expect("a number")]
+impl Lists<AtomicU64> for Memory {
+    fn words(&self, which: Which) -> Words<'_> {
+        if which == Which::FIRST {
+            return Words::of(&[]);
+        }
+        assert_eq!(self.gone(which), 0, "a list is read after it has gone");
+        let its = self.list(which);
+        assert_eq!(its.is_written.load(Relaxed), 1, "its words aren't there");
+        Words::of(its.units.get().expect("a list that somebody has made"))
     }
     fn left(&self, which: Which) -> Option<&AtomicU64> {
-        (which != Which::FIRST).then(|| &self.list(which).0)
+        (which != Which::FIRST).then(|| &self.list(which).left)
+    }
+    fn makes(&self, units: impl Iterator<Item = u16> + Clone) -> Result<Which, Win32Error> {
+        let mut free = (1..).map(Which);
+        let which = free.find(|which| self.list(*which).units.set(units.clone().collect()).is_ok());
+        let which = which.expect("a free one");
+        self.list(which).is_written.store(1, Relaxed);
+        Ok(which)
+    }
+    fn gives_back(&self, which: Which) {
+        assert!(which != Which::FIRST, "nobody made the first one");
+        self.list(which).gone.fetch_add(1, SeqCst);
+    }
+}
+impl Memory {
+    /// With room for so many lists. The first one is number 0, and nobody ever gives it back.
+    fn with(lists: u64) -> Arc<Memory> {
+        let list = |_| List {
+            left: AtomicU64::new(0),
+            gone: AtomicU32::new(0),
+            units: OnceLock::new(),
+            is_written: AtomicU32::new(0),
+        };
+        Arc::new(Memory {
+            newest: Newest::new(AtomicU64::new(0)),
+            lists: (0..=lists).map(list).collect(),
+        })
+    }
+    fn list(&self, which: Which) -> &List {
+        &self.lists[usize::try_from(which.0).expect("a number")]
     }
     /// How often its memory was given back.
     fn gone(&self, which: Which) -> u32 {
-        self.list(which).1.load(SeqCst)
+        self.list(which).gone.load(SeqCst)
     }
-    fn then(&self, which: Which, then: Then) {
-        if then == Then::Goes {
-            self.list(which).1.fetch_add(1, SeqCst);
-        }
+    /// Sets a word whose name is one letter.
+    fn sets(&self, name: u8) {
+        let its = self.newest.sets(self, &[name.into()], Some(&[]));
+        assert_eq!(its, Ok(()), "there is room")
     }
-    /// A list that has gone never comes back. So it's enough to look once, right before this thread is done.
-    fn reads(&self) {
-        let its = self.newest.take();
-        assert_eq!(self.gone(its), 0, "somebody still reads it");
-        self.then(its, self.newest.back(its, self.left(its)))
-    }
-    /// Says how often another thread was faster.
-    fn makes(&self, new: Which) -> u32 {
-        for nth in 0.. {
-            let was = self.newest.take();
-            assert_eq!(self.gone(was), 0, "somebody still reads it");
-            if let Some(then) = self.newest.becomes(was, self.left(was), new) {
-                self.then(was, then);
-                return nth;
+    /// The names of all words, in their order.
+    fn reads(&self) -> String {
+        self.newest.reads(self, |words| {
+            let names = words.each().flat_map(|(_, word)| word.name);
+            let names = char::decode_utf16(names.copied()).map(|one| one.expect("a letter"));
+            let names = names.collect();
+            // A list that has gone never comes back. So it's enough to look once, right before this thread is done.
+            let is_this = |list: &&List| {
+                let units = list.units.get();
+                units.is_some_and(|units| core::ptr::eq(units.as_ptr(), words.0.as_ptr()))
+            };
+            if let Some(its) = self.lists.iter().find(is_this) {
+                assert_eq!(its.gone.load(SeqCst), 0, "somebody still reads it");
             }
-            self.then(was, self.newest.back(was, self.left(was)));
-        }
-        unreachable!("it counts for ever")
+            names
+        })
     }
     /// All are gone once but the newest one, and nobody reads that.
     fn at_the_end(&self) {
         let now = Now::of(self.newest.0.now());
         assert_eq!(now.readers, 0, "nobody reads any more");
         for which in (1..self.lists.len() as u64).map(Which) {
-            let gone = u32::from(which != now.which);
+            let is_made = self.list(which).units.get().is_some();
+            let gone = u32::from(is_made && which != now.which);
             assert_eq!(self.gone(which), gone, "how often list {} went", which.0);
         }
     }
@@ -79,10 +115,10 @@ fn a_list_stays_while_somebody_reads_it() {
             let memory = memory.clone();
             thread::spawn(move || memory.reads())
         };
-        for new in [1, 2] {
-            assert_eq!(memory.makes(Which(new)), 0, "nobody else makes one");
-        }
-        other.join().expect("it ends");
+        memory.sets(b'A');
+        memory.sets(b'B');
+        let names = other.join().expect("it ends");
+        assert!(["", "A", "AB"].contains(&&*names), "it has read {names}");
         memory.at_the_end();
     })
 }
@@ -93,45 +129,32 @@ fn two_threads_read_one_list() {
     few.preemption_bound = Some(2);
     few.check(|| {
         let memory = Memory::with(2);
-        assert_eq!(memory.makes(Which(1)), 0, "it's alone");
+        memory.sets(b'A');
         let others = [(); 2].map(|()| {
             let memory = memory.clone();
             thread::spawn(move || memory.reads())
         });
-        assert_eq!(memory.makes(Which(2)), 0, "nobody else makes one");
+        memory.sets(b'B');
         for other in others {
-            other.join().expect("it ends")
+            let names = other.join().expect("it ends");
+            assert!(["A", "AB"].contains(&&*names), "it has read {names}");
         }
         memory.at_the_end();
     })
 }
-/// Each makes its list from the one that counts then. So one of them is made from the other one, and no word is lost.
+/// Whoever is slower makes its list once more, from the other one's. So no word is lost.
 #[test]
 fn two_threads_make_a_list_each() {
     model(|| {
-        let memory = Memory::with(2);
+        let memory = Memory::with(3);
         let other = {
             let memory = memory.clone();
-            thread::spawn(move || {
-                let was = memory.newest.take();
-                let its = memory.newest.becomes(was, memory.left(was), Which(1));
-                match its {
-                    Some(then) => memory.then(was, then),
-                    None => memory.then(was, memory.newest.back(was, memory.left(was))),
-                }
-                (was, its.is_some())
-            })
+            thread::spawn(move || memory.sets(b'A'))
         };
-        let was = memory.newest.take();
-        let its = memory.newest.becomes(was, memory.left(was), Which(2));
-        match its {
-            Some(then) => memory.then(was, then),
-            None => memory.then(was, memory.newest.back(was, memory.left(was))),
-        }
-        let (others, other_did) = other.join().expect("it ends");
-        let both = its.is_some() && other_did;
-        assert!(!both || was != others, "a word of one of them is lost");
-        assert!(its.is_some() || other_did, "one of them is always faster");
+        memory.sets(b'B');
+        other.join().expect("it ends");
+        assert_eq!(memory.reads(), "AB", "a word of one of them is lost");
+        memory.at_the_end();
     })
 }
 /// So many threads were ended while they read that nobody can count them. The list stays for ever, and the next one is as any other.
@@ -165,6 +188,8 @@ fn a_list_with_too_many_readers_stays() {
             .newest
             .becomes(Which(1), memory.left(Which(1)), Which(2));
         assert_eq!(then, Some(Then::Stays));
+        let left = memory.list(Which(1)).left.now();
+        assert_eq!(left, 0, "nobody knows how many read it");
         assert_eq!(memory.newest.take(), Which(2));
     })
 }
