@@ -103,6 +103,7 @@ fn test_guest_dlls_architecture_and_exports() {
             "carrick_set_registers",
             "carrick_set_timer",
             "carrick_sleep",
+            "carrick_start_program",
             "carrick_step_up",
             "carrick_stop_thread",
             "carrick_stop_timer",

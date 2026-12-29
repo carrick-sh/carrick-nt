@@ -107,6 +107,8 @@ where
         Some(NtServiceId::TellsFolder) => files::tell_folder(cx, me, call),
         // The core has no sleepers by a key yet.
         Some(NtServiceId::WatchesValue | NtServiceId::WakesWatchers) => Err(Early::Unwritten),
+        // And no program can start another one there yet.
+        Some(NtServiceId::StartsProgram) => Err(Early::Unwritten),
         None => Err(Early::Unwritten),
     };
     let status = match done {

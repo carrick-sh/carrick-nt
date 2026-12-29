@@ -142,6 +142,9 @@ pub enum NtServiceId {
     TellsProcess = 54,
     /// Our own: whether a handle goes along to a program that this one starts (`SetHandleInformation`). Its handle, and 0 for no.
     MarksHandle = 55,
+    /// Our own: starts the caller's file once more, as a program of its own (`CreateProcessW`). A [`NewProgram`](crate::NewProgram). It gives back a
+    /// handle of the new program and one of its first thread.
+    StartsProgram = 56,
 }
 
 impl NtServiceId {
@@ -204,6 +207,7 @@ impl NtServiceId {
             53 => Some(Self::OpensProcess),
             54 => Some(Self::TellsProcess),
             55 => Some(Self::MarksHandle),
+            56 => Some(Self::StartsProgram),
             _ => None,
         }
     }
@@ -273,6 +277,7 @@ impl fmt::Debug for NtServiceId {
             Self::OpensProcess => write!(f, "OpensProcess (53)"),
             Self::TellsProcess => write!(f, "TellsProcess (54)"),
             Self::MarksHandle => write!(f, "MarksHandle (55)"),
+            Self::StartsProgram => write!(f, "StartsProgram (56)"),
         }
     }
 }
@@ -335,6 +340,7 @@ impl fmt::Display for NtServiceId {
             Self::OpensProcess => write!(f, "OpensProcess"),
             Self::TellsProcess => write!(f, "TellsProcess"),
             Self::MarksHandle => write!(f, "MarksHandle"),
+            Self::StartsProgram => write!(f, "StartsProgram"),
         }
     }
 }

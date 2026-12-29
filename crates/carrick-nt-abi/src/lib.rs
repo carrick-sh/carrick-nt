@@ -38,8 +38,8 @@ pub use service::NtServiceId;
 pub use slots::ThreadSlots;
 pub use status::NtStatus;
 pub use wire::{
-    IoStatusBlock, LoadedImage, ObjectAttributes, OurParameters, Peb, RtlUserProcessParameters,
-    Teb, ThreadData, UnicodeString,
+    Along, GoesAlong, IoStatusBlock, LoadedImage, NewProgram, ObjectAttributes, OurParameters, Peb,
+    RtlUserProcessParameters, Teb, ThreadData, UnicodeString,
 };
 
 #[cfg(test)]

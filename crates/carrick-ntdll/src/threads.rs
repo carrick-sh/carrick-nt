@@ -1,7 +1,7 @@
 //! Where each thread begins, and how it ends.
 //!
 //! The kernel makes a thread's memory and tells it all in registers. Here the thread fills its own block, before anything of the program's runs.
-use crate::{asks, own_data};
+use crate::{asks, carrick_ends_now, carrick_keep_folder, own_data};
 use carrick_nt_abi::{
     GuestVa, NtHandle, NtServiceId, NtStatus, OurParameters, OverlappedEntry, Peb,
     RtlUserProcessParameters, Teb, ThreadData, VersionInformation, Win32Error,
@@ -55,6 +55,14 @@ unsafe extern "system" fn carrick_process_start(
     unsafe {
         (*block()).number = number;
         PROCESS.store((*block()).process_environment_block.as_u64(), Relaxed);
+        let folder = (*our_parameters()).folder;
+        if folder.length != 0 {
+            let units = u64::from(folder.length) / size_of::<u16>() as u64;
+            let status = carrick_keep_folder(folder.buffer, units);
+            if status != NtStatus::STATUS_SUCCESS {
+                carrick_ends_now(status.as_u32())
+            }
+        }
         own_data::begins(Reason::ProcessBegins);
         carrick_exit_thread(entry())
     }
@@ -330,6 +338,19 @@ unsafe extern "system" fn carrick_copy_handle(
     if status == NtStatus::STATUS_SUCCESS {
         // SAFETY: as above.
         unsafe { to.write(NtHandle::from_raw(copy)) }
+    }
+    status
+}
+/// `CreateProcessW`: what the new program is, and where its two handles go.
+#[no_mangle]
+unsafe extern "system" fn carrick_start_program(
+    asks_for: GuestVa,
+    to: *mut [NtHandle; 2],
+) -> NtStatus {
+    let (status, handles) = asks(NtServiceId::StartsProgram, [asks_for.as_u64(), 0, 0, 0]);
+    if status == NtStatus::STATUS_SUCCESS {
+        // SAFETY: our `kernel32` has it on its stack.
+        unsafe { to.write(handles.map(NtHandle::from_raw)) }
     }
     status
 }

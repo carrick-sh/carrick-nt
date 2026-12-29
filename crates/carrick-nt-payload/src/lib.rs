@@ -18,6 +18,18 @@ use carrick_arch::{PAGE, Pages, Rights, UserVa, VaRange};
 use carrick_wire::{Cursor, Writer, index, must, record, wrong};
 use core::iter;
 
+/// The one part that only one launch has: what the program is told, at this address and so long. `None` if no program can have it there.
+///
+/// Bare: an address and a count of bytes, and this makes the types of them.
+pub fn told_at(at: u64, len: usize) -> Option<(VaRange, Rights, Region)> {
+    let start = UserVa::new(at).filter(|at| at.get().is_multiple_of(PAGE as u64))?;
+    let pages = Pages(len.div_ceil(PAGE));
+    let write = Rights {
+        write: true,
+        execute: false,
+    };
+    Some((VaRange { start, pages }, write, Region::Own))
+}
 /// What the program's own file is called in the image.
 pub const PROGRAM: &str = "program";
 /// Where a program finds the files that somebody has given it. It's a folder of the image, so nobody can get out of it to [`PROGRAM`].

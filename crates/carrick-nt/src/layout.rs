@@ -9,7 +9,7 @@ use carrick_nt_abi::{
     GuestVa, LoadedImage, NtHandle, OurParameters, Peb, Rva, Teb, ThreadData, ThreadSlots,
     UnicodeString,
 };
-use carrick_nt_payload::{Image, Lie, Part, Region, Start, Stretch};
+use carrick_nt_payload::{Image, Lie, Part, Region, Start, Stretch, told_at};
 use carrick_nt_user::{
     BEHIND_THE_SETS, Line, REGION as HEAP_LEN, Told, is_a_set, large_name, room,
 };
@@ -393,6 +393,8 @@ fn laid_out(file: &[u8]) -> Result<(Layout, Vec<u8>), BadProgram> {
         standard_error: NtHandle::FIRST_ERROR,
         environment: GuestVa::NULL,
         folder: UnicodeString::default(),
+        list: GuestVa::new(LIST_AT),
+        list_len: list.len() as u64,
         images,
         stack_len: stack.bytes(),
         thread_data,
@@ -455,15 +457,12 @@ impl Layout {
         // What is behind it is zero anyway.
         let last = bytes.iter().rposition(|byte| *byte != 0);
         let own = bytes.get(..=last.unwrap_or(0)).unwrap_or(&[]);
-        let place = VaRange {
-            start: UserVa::new(PARAMETERS_AT).ok_or(BadProgram::Place)?,
-            pages: pages_for(bytes.len()),
-        };
+        let one = told_at(PARAMETERS_AT, bytes.len()).ok_or(BadProgram::Place)?;
         let image = Image::read(&self.list).ok_or(BadProgram::Place)?;
         let len = image.len_with(own).ok_or(BadProgram::Place)?;
         fits(len)?;
         let mut all = vec![0; len];
-        let done = image.write_with((place, WRITE, Region::Own), own, &mut all);
+        let done = image.write_with(one, own, &mut all);
         done.map(|_| all).ok_or(BadProgram::Place)
     }
 }

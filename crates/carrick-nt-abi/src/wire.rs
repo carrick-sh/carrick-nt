@@ -183,6 +183,10 @@ record! {
         /// The folder in which it begins: what is behind `C:\`, without a backslash at its end. Our `ntdll` goes there before anything of the program's
         /// runs.
         pub folder: UnicodeString,
+        /// The list of all parts of the program that each launch has. Whoever starts the program once more gives it to our kernel.
+        pub list: GuestVa,
+        /// Bare: a count of bytes.
+        pub list_len: u64,
         /// The program and our libraries, until our `ntdll` loads libraries itself.
         pub images: [LoadedImage; OurParameters::IMAGES],
         /// How long a thread's stack is if its maker doesn't say. The program's file says so (`SizeOfStackReserve`).
@@ -197,6 +201,65 @@ record! {
 impl OurParameters {
     /// Bare: a count.
     pub const IMAGES: usize = 5;
+}
+record! {
+    /// Ours: what a program says to our kernel that starts another one ([`NtServiceId::StartsProgram`](crate::NtServiceId::StartsProgram)).
+    ///
+    /// The kernel believes nothing of it. Which file the new program is, which container it's in and what it may do isn't here: all of that is its
+    /// maker's.
+    pub struct NewProgram {
+        /// A list of parts, as our loader writes one, with what the new program is told.
+        pub payload: GuestVa,
+        /// Bare: a count of bytes.
+        pub len: u64,
+        pub along: GoesAlong,
+    }
+    /// Which of the maker's handles go along.
+    ///
+    /// Bare: a word of our own, and a count of handles.
+    pub struct GoesAlong {
+        which: u64,
+        list: GuestVa,
+        count: u64,
+    }
+}
+/// The same, as whoever reads it wants it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Along {
+    Nothing,
+    /// All that are marked.
+    Marked,
+    /// Those in a list, and each has to be marked.
+    ///
+    /// Bare: a count of handles.
+    Only {
+        list: GuestVa,
+        count: u64,
+    },
+}
+impl GoesAlong {
+    const NONE: u64 = 0;
+    const ALL: u64 = 1;
+    const SOME: u64 = 2;
+    pub const NOTHING: GoesAlong = Self::new(Self::NONE, GuestVa::NULL, 0);
+    pub const MARKED: GoesAlong = Self::new(Self::ALL, GuestVa::NULL, 0);
+    const fn new(which: u64, list: GuestVa, count: u64) -> GoesAlong {
+        GoesAlong { which, list, count }
+    }
+    /// Bare: a count of handles.
+    pub fn only(list: GuestVa, count: u64) -> GoesAlong {
+        Self::new(Self::SOME, list, count)
+    }
+    /// `None` if a program has written something else.
+    pub fn along(self) -> Option<Along> {
+        let GoesAlong { which, list, count } = self;
+        match which {
+            Self::NONE => Some(Along::Nothing),
+            Self::ALL => Some(Along::Marked),
+            Self::SOME => Some(Along::Only { list, count }),
+            _ => None,
+        }
+    }
 }
 record! {
     /// Ours: the data that each thread has of its own because the program's file says so (its `.tls` section). All zeros if it doesn't.

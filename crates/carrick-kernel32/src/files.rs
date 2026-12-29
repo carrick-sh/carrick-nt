@@ -44,11 +44,11 @@ macro_rules! windows_text {
     }};
 }
 
-const PATH_ROOM: usize = LONGEST_PATH + 1;
+pub const PATH_ROOM: usize = LONGEST_PATH + 1;
 /// `C:\` comes before what the kernel wants.
 const DRIVE_LEN: usize = 3;
 
-fn done(status: NtStatus) -> Result<(), Win32Error> {
+pub fn done(status: NtStatus) -> Result<(), Win32Error> {
     Win32Error::of(status).map_or(Ok(()), Err)
 }
 fn or_says<T>(its: Result<T, Win32Error>, no: T) -> T {
@@ -58,11 +58,11 @@ fn or_says<T>(its: Result<T, Win32Error>, no: T) -> T {
     })
 }
 /// Yes or no, and the reason for a no.
-fn yes(its: Result<(), Win32Error>) -> i32 {
+pub fn yes(its: Result<(), Win32Error>) -> i32 {
     or_says(its.map(|()| 1), 0)
 }
 /// A whole path of what a program has said, with the current folder of this moment.
-unsafe fn with_whole<R>(
+pub unsafe fn with_whole<R>(
     said: &[u16],
     then: impl FnOnce(WholePath<'_>) -> Result<R, Win32Error>,
 ) -> Result<R, Win32Error> {
@@ -136,6 +136,19 @@ unsafe fn facts_of(file: NtHandle) -> Result<FileFacts, Win32Error> {
     let mut facts = FileFacts::default();
     done(carrick_tell_facts(file, &mut facts))?;
     Ok(facts)
+}
+/// What is known of the file or folder with this path.
+unsafe fn facts_of_path(path: WholePath<'_>) -> Result<FileFacts, Win32Error> {
+    let file = with_spot(path, path.place()?, |below| {
+        open_below(below, Opens::FOLDERS_TOO)
+    })?;
+    let facts = facts_of(file);
+    done(carrick_close(file))?;
+    facts
+}
+/// Whether there is a folder with this path. An error if nothing is there.
+pub unsafe fn is_a_folder(path: WholePath<'_>) -> Result<bool, Win32Error> {
+    Ok(facts_of_path(path)?.attributes & FOLDER != 0)
 }
 /// What is known of the file or folder with this name.
 unsafe fn facts_by_name(name: *const u16) -> Result<FileFacts, Win32Error> {
@@ -549,7 +562,7 @@ pub unsafe extern "system" fn GetFullPathNameW(
     })
 }
 /// And a zero behind it.
-unsafe fn writes(path: WholePath<'_>, len: usize, to: *mut u16) {
+pub unsafe fn writes(path: WholePath<'_>, len: usize, to: *mut u16) {
     gives(to.add(len), 0);
     for (nth, unit) in path.units_backwards().enumerate() {
         gives(to.add(len - 1 - nth), unit)
@@ -583,18 +596,49 @@ pub unsafe extern "system" fn GetCurrentDirectoryW(room: u32, to: *mut u16) -> u
 /// The path has to end with a zero.
 #[no_mangle]
 pub unsafe extern "system" fn SetCurrentDirectoryW(name: *const u16) -> i32 {
-    yes(with_whole(text(name), |path| {
-        with_spot(path, path.place()?, |below| {
-            let folder = open_below(below, Opens::FOLDERS_TOO)?;
-            let facts = facts_of(folder);
-            done(carrick_close(folder))?;
-            if facts?.attributes & FOLDER == 0 {
-                return Err(Win32Error::DIRECTORY);
-            }
-            let below = below.strip_suffix(&[u16::from(b'\\')]).unwrap_or(below);
-            done(carrick_keep_folder(below.as_ptr(), below.len() as u64))
-        })
+    yes(with_folder(text(name), |below| {
+        done(carrick_keep_folder(below.as_ptr(), below.len() as u64))
     }))
+}
+/// What is behind `C:\` in the path of a folder, without a backslash at its end. An error if there is no such folder.
+unsafe fn with_folder<R>(
+    name: &[u16],
+    then: impl FnOnce(&[u16]) -> Result<R, Win32Error>,
+) -> Result<R, Win32Error> {
+    with_whole(name, |path| {
+        if !is_a_folder(path)? {
+            return Err(Win32Error::DIRECTORY);
+        }
+        with_spot(path, path.place()?, |below| {
+            then(below.strip_suffix(&[u16::from(b'\\')]).unwrap_or(below))
+        })
+    })
+}
+/// The folder in which a new program begins: the one with this name, or the caller's own if it says none. `start_rules.json` has the errors.
+///
+/// Bare: UTF-16.
+#[inline(never)]
+pub unsafe fn finds_folder<'r>(
+    name: *const u16,
+    to: &'r mut [u16; PATH_ROOM],
+) -> Result<&'r [u16], Win32Error> {
+    let len = if name.is_null() {
+        let mut len = 0;
+        done(carrick_tell_folder(to.as_mut_ptr(), &mut len))?;
+        len as usize
+    } else {
+        let name = text(name);
+        if name.is_empty() {
+            return Err(Win32Error::INVALID_NAME);
+        }
+        let its = with_folder(name, |below| {
+            let room = to.get_mut(..below.len());
+            room.ok_or(Win32Error::DIRECTORY)?.copy_from_slice(below);
+            Ok(below.len())
+        });
+        its.map_err(|_| Win32Error::DIRECTORY)?
+    };
+    Ok(to.get(..len).unwrap_or(&[]))
 }
 
 /// `WIN32_FIND_DATAW`. There are no short names here, and Windows leaves out most of them too.

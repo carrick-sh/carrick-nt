@@ -12,6 +12,7 @@
 #![cfg(windows)]
 #![no_std]
 
+mod children;
 mod environment;
 mod files;
 mod go_asks;
