@@ -70,6 +70,8 @@ carrick_wire::mistakes! {
     AnEpilogueHasOneFrame => ["carrick-nt-user an_epilogue_that_has_run_halfway" says "another frame before"];
     /// The CPU says the same for `hlt` as for an address that can't be, and nobody looks at the instruction.
     HltIsABadAddress => ["carrick-nt-user only_hlt_is_privileged" says "left: (3221225477, 2)"];
+    /// The same for `int 0x29`, with which a program says that it's broken. Its handlers hear of a bad address, and may go on.
+    ABrokenProgramGoesOn => ["carrick-nt-user only_hlt_is_privileged" says "int 0x29"];
     /// It also says the same if a division's result is too large.
     EveryDivisionIsByZero => ["carrick-nt-user a_division_says_by_what_it_divides" says "another divisor of div byte ptr"];
     /// A slot is given out again, and a thread finds in it what it had there before.

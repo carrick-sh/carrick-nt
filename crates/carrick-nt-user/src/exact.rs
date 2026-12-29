@@ -1,7 +1,9 @@
 //! The kernel knows what the CPU says, and Windows says more: whether a division was by 0 or its result too large, which floating-point error
-//! it was, and that an instruction isn't for programs. All of that is in the instruction and in the registers.
+//! it was, that an instruction isn't for programs, and that a program has said that it's broken. All of that is in the instruction and in the
+//! registers.
 //!
-//! The instructions are from the CPU's manuals: "Instruction Format", and "DIV", "IDIV" and "HLT".
+//! The instructions are from the CPU's manuals: "Instruction Format", and "DIV", "IDIV", "HLT" and "INT n". Which `int` it is that ends a program is
+//! on Microsoft's page about "__fastfail".
 use crate::{Register, Registers};
 use carrick_nt_abi::{
     NtStatus,
@@ -13,6 +15,9 @@ use carrick_wire::wrong;
 ///
 /// `read` reads a byte of the program's memory, and says `None` where nobody can. It's only asked about bytes that the CPU has read itself
 /// for this instruction, so they were there. Another thread may have taken them away since.
+///
+/// It's a function of its own, because the handlers are asked after it, and need the stack that its registers would take.
+#[inline(never)]
 pub fn be_exact(
     record: &mut ExceptionRecord,
     context: &Context,
@@ -26,9 +31,14 @@ pub fn be_exact(
     match NtStatus::from_raw(record.code) {
         // The CPU says the same for an address that can't be. A jump to a page without code says something else, and nobody can read there.
         NtStatus::STATUS_ACCESS_VIOLATION if matches!(record.arguments, [0, u64::MAX, ..]) => {
-            let its = Instruction::read(&mut bytes);
-            if its.is_some_and(|its| its.code == HLT) && !wrong!(HltIsABadAddress) {
-                becomes(record, NtStatus::STATUS_PRIVILEGED_INSTRUCTION, &[])
+            match Instruction::read(&mut bytes).map(|its| its.code) {
+                Some(HLT) if !wrong!(HltIsABadAddress) => {
+                    becomes(record, NtStatus::STATUS_PRIVILEGED_INSTRUCTION, &[])
+                }
+                Some(INT) if bytes.next() == Some(FAST_FAIL) && !wrong!(ABrokenProgramGoesOn) => {
+                    becomes(record, NtStatus::STATUS_STACK_BUFFER_OVERRUN, &[])
+                }
+                _ => {}
             }
         }
         NtStatus::STATUS_INTEGER_DIVIDE_BY_ZERO => {
@@ -114,6 +124,9 @@ impl<R: FnMut(u64) -> Option<u8>> Reader<'_, R> {
 }
 
 const HLT: u8 = 0xf4;
+/// "INT n", and its number for "__fastfail": a program says that it's broken.
+const INT: u8 = 0xcd;
+const FAST_FAIL: u8 = 0x29;
 /// As far as anybody here has to know it.
 #[derive(Clone, Copy)]
 struct Instruction {

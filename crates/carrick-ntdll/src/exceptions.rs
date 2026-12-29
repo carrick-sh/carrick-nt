@@ -489,6 +489,10 @@ unsafe extern "system" fn failed(told: *mut Told) -> ! {
     // The CPU has read all these bytes itself: the program's code, and for a division also what it divides by, which is data. Another thread
     // may have changed them since, or taken them away.
     be_exact(&mut its.record, &its.context, &mut byte_if_there);
+    // "__fastfail" ends a program at once, and none of its handlers hears of it.
+    if its.record.code == NtStatus::STATUS_STACK_BUFFER_OVERRUN.as_u32() {
+        ends(its.record.code)
+    }
     // SAFETY: all three stay there until the program goes on.
     unsafe { hears(&mut its.record, &mut its.context, &its.upper) }
 }

@@ -298,8 +298,6 @@ fn a_write_is_refused_as_on_windows() {
 }
 
 /// Each way in which `exceptions.exe` can end. The recording has the words that it was started with.
-///
-/// `fastfail` isn't there. The CPU tells our kernel only that the program may not do that, and not that it was `int 0x29`.
 #[test]
 fn an_exception_ends_a_program_as_on_windows() {
     for (word, how) in [
@@ -307,6 +305,7 @@ fn an_exception_ends_a_program_as_on_windows() {
         ("exceptions-break", How::Faulted),
         ("exceptions-raise", How::Faulted),
         ("exceptions-filter", How::Faulted),
+        ("exceptions-fastfail", How::Faulted),
         ("exceptions-terminate", How::Exited),
     ] {
         as_recorded_with(&EXCEPTIONS, word, how)
