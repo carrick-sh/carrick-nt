@@ -22,11 +22,12 @@ fn the_kept_programs_are_what_their_sources_make() {
 #[test]
 fn another_folder_makes_the_same_files() {
     let sources = Sources::copied_to("a-folder-with-another-name").expect("a copy");
-    let other = ALL.iter().filter(|one| {
-        one.build_from(&sources).expect("it builds") != one.build().expect("here too")
-    });
-    let other: Vec<_> = other.map(|one| one.file).collect();
-    assert_eq!(other, [""; 0], "another folder makes others of these");
+    // One is enough. To build all the others takes minutes, and more with each new program.
+    let other = ALL
+        .iter()
+        .find(|one| one.build_from(&sources).expect("it builds") != one.build().expect("here too"));
+    let other = other.map(|one| one.file);
+    assert_eq!(other, None, "another folder makes others of these");
 }
 
 /// Whoever has a copy keeps it until they are done, also from another test run.
