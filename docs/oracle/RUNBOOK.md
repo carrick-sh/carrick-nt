@@ -103,6 +103,8 @@ capture pipe_and_end --timeout 60
 capture child_rules --timeout 120
 capture start_rules --timeout 120
 capture start_files --timeout 120
+capture child_lists --timeout 120
+capture entry_points --timeout 300
 capture pipe_rules --app-args close --timeout 120 --output tests/oracle/receipts/pipe_rules-close.json
 capture pipe_rules --app-args suspended --timeout 120 --output tests/oracle/receipts/pipe_rules-suspended.json
 for name in tls_rules heap_rules address_waits rust_asks text_rules file_opens null_device winsock_start rust_names what_follows folder_lists last_words end_edges environment_rules machine_says handler_looks left_twice calls_first mutex_edges; do
@@ -124,6 +126,9 @@ for word in fastfail heap raise crashes; do
 done
 for word in heap crashes caught; do
   capture end_asks --app-args $word --timeout 60 --output tests/oracle/receipts/end_asks-$word.json
+done
+for word in filter heap again thread returns; do
+  capture caught_ends --app-args $word --timeout 60 --output tests/oracle/receipts/caught_ends-$word.json
 done
 for word in nowhere keeps changes takes puts bad; do
   capture odd_unwinds --app-args $word --timeout 60 --output tests/oracle/receipts/odd_unwinds-$word.json
@@ -198,6 +203,9 @@ capture echo_cmdline_env --app-args "arg1 arg2" --env CARRICK_TEST=differential_
 | `pipe_cancels` | what `CancelIoEx` does to the calls that wait at a pipe when it gets the handle alone, as from Go's `Close`: a write of which nothing, a half or nearly all has been read, and two reads by one handle |
 | `pipe_and_end` | a program that ends while one of its threads waits in a write to a pipe. It starts itself again, reads what is left, and says how much that was. The second one ends by itself or with `TerminateProcess` |
 | `child_rules` | what a program hears of another one that it has started: its exit code before and after the end, which handles it has, whether a pipe that only it had is over as soon as its end is known, and whether it goes on when whoever started it has gone. It starts itself more than 200 times |
+| `caught_ends` | what is left of a program's end if a frame around its `ExitProcess(5)` takes an exception out of it: with `filter` whether its filter is asked about the next exception, with `heap` whether a block that is given back twice ends it, with `again` who hears of a second `ExitProcess`, with `thread` whether a new thread runs, and with `returns` with which code it ends if its first function returns 8 |
+| `child_lists` | what follows if the list of handles for a new program is odd: one that comes twice, null, a closed one, the program or the thread itself, and an empty list. And which standard handles a new program finds if nobody names them, or names nothing. It starts itself about 20 times. The new program's exit code has a digit for each of the three: 1 for the number that it was told, 2 for null, 4 for -1, and 8 if there is something |
+| `entry_points` | when the libraries of a program hear of its start, of its threads and of its end, and in which order; what follows if one says no or fails; which file is taken for a name such as `version.dll` or `ucrtbase.dll` if one lies beside the program; and what a program ends with if a library is missing or damaged. It makes about 40 small programs and their libraries itself, starts each once, and takes them away again. Each question has a folder of its own below the one for temporary files |
 | `odd_unwinds` | odd turns of an unwind: with `nowhere` a call of address 0x1000 and one of address 0 that a frame takes, with `keeps` which registers a frame has after an exception out of the function that is called first, with `changes`, `takes` and `puts` what follows if a frame between changes the record, and with `bad` what follows if the function gives back an address without code |
 | `start_files` | what `CreateProcessW` says of a file that is no program: empty, a text, or a program with one mistake, each with three last errors from before, with a list of attributes and without |
 | `start_rules` | how a program starts another one, as Go's `os/exec` does: with which error a file doesn't start, which command line, environment and folder the new one finds and how long the line may be, which times it has while it runs and after its end, and what the list of attributes and four flags do. It makes a folder of its own below the one for temporary files, with a copy of itself, and takes it away again |
@@ -227,7 +235,8 @@ capture echo_cmdline_env --app-args "arg1 arg2" --env CARRICK_TEST=differential_
 - `pipes_and_words`: "error 50" after a read on another thread that worked. The thread never sets its last error before the read, and a new thread on Windows begins with 50 (`thread_rules.json`). So it's most likely left over from there, and `ReadFile` has set nothing.
 - `pipes_and_words` says at its top that it prints only how long the words are and how they end. There is one line more: with little room, it prints the first character that Windows left there, `0x54`.
 - `clock_steps`: with every CPU busy, the longest step was about 26 ms. The thread that measures shares its CPU then, and sees nothing while it waits for its turn. So this doesn't show that the clock stood still.
-- `start_files`, and "an empty file" and "a text" in `start_rules`: "error 777" is no error of Windows'. The program sets its last error before each call, and here Windows starts nothing and leaves that number as it was. So with 0 before, a program hears that nothing went wrong. It does that in our image for twelve files that are no programs. Only a library says 193, and a program for no subsystem 129.
+- `start_files`, and "an empty file" and "a text" in `start_rules`: "error 777" is no error of Windows'. The program sets its last error before each call, and here Windows starts nothing and leaves that number as it was. So with 0 before, a program hears that nothing went wrong. It does that in our image for twelve files that are no programs. Only a library says 193, and a program for no subsystem 129. An "error 5" there is such a number from before too, and no "access denied".
+- `end_asks-heap`: "error 777" is the number from before too. It stands beside a call that worked.
 - `odd_unwinds`: whose number a frame hears depends on who was before it. With `takes`, frame 2 hears 0x80000029 and frame 1 0xe0000001, because frame 2 has changed the record between the two.
 
 **For the next recordings**
