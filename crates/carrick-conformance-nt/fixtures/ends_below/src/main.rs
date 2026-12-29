@@ -7,7 +7,8 @@
 //! - Depends solely on `windows-sys` (MIT-licensed metadata).
 //! - Every function is a documented one, called through its public signature.
 //!
-//! `ends_inside.exe` was to ask this too. That program also starts others, which can't happen here yet, so it can't start here. This one has only what the question needs.
+//! `ends_inside.exe frame` asks the same with the same words (`ends_inside-frame.json`). That program also starts others, which can't happen here yet, so it can't start here. This
+//! one has only what the question needs.
 //!
 //! "Too late" means that it took more than five seconds. One more thread is there from the beginning, and ends the program with 9 if it stands still for good.
 #![no_std]

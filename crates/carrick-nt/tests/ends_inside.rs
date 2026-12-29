@@ -91,7 +91,7 @@ const PROGRAM_BEGINS: u32 = 1;
 const THREAD_BEGINS: u32 = 2;
 const THREAD_ENDS: u32 = 3;
 type Question = (&'static str, Vec<Made>);
-/// This word has no recording: Windows has two answers (`docs/windows.md`). This is the one in which the program ends.
+/// This word has no recording: Windows has two answers (`docs/windows.md`). This is the one if the program's own thread is the last.
 const RETURNS: &str = "returns";
 const IF_IT_ENDS: [&str; 2] = [
     "the program returns, and its library has only an entry point\r
