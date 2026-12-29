@@ -1,0 +1,50 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "one_at_a_time",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "4dc7fdef377bc970f643ebee91fa2e15dfe91cb55fc2a0bbf1d4dd0ccc5aea73",
+    "binary_hash_sha256": "0171cb6b246874cad7a432c2441659e7cea05d1c4ef780ea25b3fec12eb7ede2",
+    "captured_at_utc": "2026-12-29T10:06:31Z",
+    "runs": 20,
+    "took_ms": [
+      39485,
+      38611,
+      42760,
+      37019,
+      36987,
+      36383,
+      36720,
+      38643,
+      37963,
+      39633,
+      40563,
+      41601,
+      38686,
+      38058,
+      38656,
+      37757,
+      37679,
+      35553,
+      35475,
+      35689
+    ]
+  },
+  "execution": {
+    "command": [
+      "one_at_a_time.exe",
+      "forever"
+    ],
+    "exit_code": 9,
+    "stdout_raw": "the program ends while another thread is in its function\r\nit still waits\r\n",
+    "stdout_base64": "dGhlIHByb2dyYW0gZW5kcyB3aGlsZSBhbm90aGVyIHRocmVhZCBpcyBpbiBpdHMgZnVuY3Rpb24NCml0IHN0aWxsIHdhaXRzDQo=",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

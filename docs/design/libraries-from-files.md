@@ -71,7 +71,7 @@ Our `ntdll` does all of this already for the functions in a program's own `.tls`
 **Open. Nothing of this part is built, and it changes with the answers.** Libraries with an entry point stay refused until it is.
 
 Microsoft's "Dynamic-Link Library Best Practices" says that an entry point runs while a lock is held. So a library may rely on being called by one thread at a time, and ours need the same. Today the functions in
-a program's own `.tls` list run whenever a thread comes or goes, also several at once. A program of ours, `one_at_a_time.exe`, is asking Windows whether those wait too, and who else does. Most of its answers are still missing.
+a program's own `.tls` list run whenever a thread comes or goes, also several at once. A program of ours, `one_at_a_time.exe`, is asking Windows whether those wait too, and who else does. Two of its six recordings are here, `exits` and `forever`.
 Where a line below says *Open*, it names the question.
 
 - **Who owns it.** Each program has one mutex for this, in our kernel, of the kind that programs can make themselves. There is no new kind of wait. **It's made with the process, before the first thread.** If there is no memory for it, the program doesn't start. To take it needs no
@@ -91,9 +91,9 @@ What can happen:
 | A function ends its own thread | It has the mutex already and takes it a second time, so it doesn't wait for itself. Our kernel gives it on when the thread has gone, and the next one hears that its owner has ended. *Open: whether Windows gives it on (`leaves`)* |
 | A function leaves with a jump and doesn't come back | Its thread keeps the mutex until it ends |
 | A function ends the program | It has the mutex. All other threads go, also those in the line, and each function hears of the end once. *Open: `exits` has only asked about another thread's function* |
-| `ExitProcess` while another thread is inside | It waits in the line until that function has come to its end. Only then are the others ended. Windows has said so (`exits`) |
+| `ExitProcess` while another thread is inside | It waits in the line until that function has come to its end. Only then are the others ended. Windows does so (`exits`) |
 | Meanwhile the function inside ends the program too | It has the mutex, so it's the one that ends the program, and with its code. The one in the line goes with all others. *Open: `itself`* |
-| The function inside never comes back | `ExitProcess` waits for good, and so does each thread that begins or ends. The machine can still end the program. *Open: `forever`* |
+| The function inside never comes back | `ExitProcess` waits for good. In 20 of 20 runs it still did after the program's own time was over (`forever`). The machine can still end the program. *Open: whether each thread that begins or ends waits too (the program without a word)* |
 | The thread inside is suspended | The same, until somebody lets it go on. *Open: `suspended`* |
 | `TerminateProcess`, an exception that nobody takes, or the end of the container | Nobody takes the mutex and no function is called, as today |
 | A thread is ended while it waits in the line | It leaves the line, as with every mutex |
