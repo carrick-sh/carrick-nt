@@ -284,7 +284,7 @@ We chose these, and real Windows may do something else.
 - `RtlNtStatusToDosError` knows the statuses that Windows was asked about, and those that our own calls give. For all others it says 317, as Windows does for a status that nobody has.
 - If a slot goes back while another thread sets a value in it, that value stays there, and whoever gets the slot next finds it. The same happens with a slot that nobody has, and that is recorded (`runtime_calls.json`).
 - What a function sets in a slot whose own function has run already is told to nobody, as on Windows (`slot_frees.json`). Only if the thread ends itself once more after that, the slot's function hears of it.
-- If a slot's function is left with an exception or a jump, the slot says 0 on that thread afterwards. Its value has been told.
+- If a slot's function is left with an exception or a `longjmp`, the slot says 0 on that thread afterwards. Its value has been told. If a program leaves by setting its stack pointer itself, no frame hears of that. Then the slot says the old value once more if the thread asks from deeper on its stack than the function was.
 - An exception in a slot's function is one like any other of the program's. If such a function ends its thread, the slots behind it are told all the same.
 - A thread that leaves a critical section that it hasn't entered takes one entry away from whoever has it. If that was the last one, the section is free. Microsoft's page only says that this is an error.
 
