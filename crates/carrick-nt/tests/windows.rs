@@ -8,7 +8,7 @@ use carrick_conformance_nt::{
         ADDRESS_WAITS, CALLS_FIRST, CAUGHT_ENDS, COMPLETION_PORT, ECHO_CMDLINE_ENV, END_ASKS,
         END_BREAKS, END_EDGES, ENDS_BELOW, ENVIRONMENT_RULES, EXCEPTIONS, FAULTS, FILE_OPENS,
         HANDLER_EDGES, HANDLER_ENDS, HANDLER_LOOKS, HANDLER_RULES, HEAP_RULES, HELLO_CONSOLE, Kept,
-        LAST_WORDS, LEFT_TWICE, LIBRARY_NAMES, MEMORY_PAGES, MORE_ANSWERS, MUTEX_EDGES,
+        LAST_WORDS, LEFT_TWICE, LIBRARY_NAMES, LIST_FAILS, MEMORY_PAGES, MORE_ANSWERS, MUTEX_EDGES,
         NULL_DEVICE, ODD_UNWINDS, ONE_AT_A_TIME, RETURNS, RUST_ASKS, RUST_NAMES, SMALL_ANSWERS,
         START_STATE, TEXT_RULES, THREAD_RULES, THREAD_STOPS, TIMER_RULES, TLS_RULES, UNWINDING,
         WHAT_FOLLOWS, WIDE_EXIT, WINSOCK_START, WRITE_EDGES, root,
@@ -870,6 +870,11 @@ fn one_thread_at_a_time_hears_as_on_windows() {
 #[test]
 fn an_exception_at_a_threads_end_goes_as_on_windows() {
     as_recorded_with(&ENDS_BELOW, "ends_below", How::Exited)
+}
+/// The first of two functions in the program's own list fails. The second hears nothing that time, everything else goes on, and nobody asks the program's filter.
+#[test]
+fn a_function_that_fails_ends_its_own_list_as_on_windows() {
+    as_recorded_with(&LIST_FAILS, "list_fails", How::Exited)
 }
 /// `ExitProcess` waits for a function in another thread. That one may also end the program itself, and then its code counts.
 #[test]
