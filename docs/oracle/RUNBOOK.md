@@ -106,6 +106,7 @@ capture start_files --timeout 120
 capture child_lists --timeout 120
 capture entry_points --timeout 600
 capture ends_inside --timeout 900
+capture ends_below --timeout 90
 capture ends_inside --app-args frame --timeout 90 --output tests/oracle/receipts/ends_inside-frame.json
 capture one_at_a_time --timeout 120
 for word in exits forever suspended itself leaves; do
@@ -214,6 +215,7 @@ capture echo_cmdline_env --app-args "arg1 arg2" --env CARRICK_TEST=differential_
 | `entry_points` | when the libraries of a program hear of its start, of its threads and of its end, and in which order; what follows if one says no or fails; which file is taken for a name such as `version.dll` or `ucrtbase.dll` if one lies beside the program; and what a program ends with if a library is missing or damaged. It makes about 40 small programs and their libraries itself, starts them, and takes them away again. Each question has a folder of its own below the one for temporary files |
 | `odd_unwinds` | odd turns of an unwind: with `nowhere` a call of address 0x1000 and one of address 0 that a frame takes, with `keeps` which registers a frame has after an exception out of the function that is called first, with `changes`, `takes` and `puts` what follows if a frame between changes the record, and with `bad` what follows if the function gives back an address without code |
 | `ends_inside` | who still hears of anything if a function that hears of a program's start calls `ExitProcess`, or one that hears of a thread calls `ExitThread`, and who hears that a program ends which only returns. It makes small programs and libraries, as `entry_points` does. With `frame`: a thread calls `ExitThread` below a frame that takes exceptions, and the function that hears of it fails |
+| `ends_below` | the question of `ends_inside frame` in a program of its own, which starts no other and so can start here |
 | `one_at_a_time` | whether the functions that hear of a program's threads run one at a time, and who waits for them: other threads that begin or end, `GetModuleHandleW`, `GetProcAddress`, `LoadLibraryW`, or whoever makes a thread. Each word is a case that may leave the program standing for good: `exits`, `forever`, `suspended` and `itself` ask whether `ExitProcess` waits for such a function in another thread, and `leaves` what follows if a function ends its own thread. A program that still waits after 30 seconds says so and ends with 9. Without a word it takes up to 40 seconds |
 | `start_files` | what `CreateProcessW` says of a file that is no program: empty, a text, or a program with one mistake, each with three last errors from before, with a list of attributes and without |
 | `start_rules` | how a program starts another one, as Go's `os/exec` does: with which error a file doesn't start, which command line, environment and folder the new one finds and how long the line may be, which times it has while it runs and after its end, and what the list of attributes and four flags do. It makes a folder of its own below the one for temporary files, with a copy of itself, and takes it away again |
