@@ -44,6 +44,14 @@ carrick_wire::mistakes! {
     NobodySaysWhereItLands => ["carrick-nt-user every_frame_on_the_way_is_left" says "nobody says that it's the last"];
     /// It isn't even told that something happens.
     TheLastFrameHearsNothing => ["carrick-nt-user every_frame_on_the_way_is_left" says "not every frame has heard"];
+    /// An exception has come out of a part of a handler. When its frame is left again, the handler begins with its first part once more.
+    AHandlerBeginsAgain => ["carrick-nt-user a_handler_goes_on_where_it_was" says "it begins again"];
+    /// The handler of the frame above finds how far the one below has come, and leaves out parts of its own.
+    TheNextHandlerGoesOnThere => ["carrick-nt-user a_handler_goes_on_where_it_was" says "the next one begins in the middle"];
+    /// The same exception looks for somebody who takes it. The frame that it came out of is asked as if nothing had run there yet.
+    TheSearchBeginsAHandlerAgain => ["carrick-nt-user a_search_finds_where_a_handler_was" says "it's asked as if it were new"];
+    /// And the frame above it is asked as if something had.
+    TheSearchGoesOnInTheMiddle => ["carrick-nt-user a_search_finds_where_a_handler_was" says "the next one has done nothing yet"];
     /// The program goes on in the right place, and what the frames have kept for it on the stack stays there.
     ARegisterIsLostOnTheWay => ["carrick-conformance-nt both_passes_go_as_on_windows" says "it goes on with other registers"];
     /// The same for 3 while a frame is left.
@@ -70,6 +78,8 @@ carrick_wire::mistakes! {
     AnEpilogueHasOneFrame => ["carrick-nt-user an_epilogue_that_has_run_halfway" says "another frame before"];
     /// The CPU says the same for `hlt` as for an address that can't be, and nobody looks at the instruction.
     HltIsABadAddress => ["carrick-nt-user only_hlt_is_privileged" says "left: (3221225477, 2)"];
+    /// The same for `int 0x29`, with which a program says that it's broken. Its handlers hear of a bad address, and may go on.
+    ABrokenProgramGoesOn => ["carrick-nt-user only_hlt_is_privileged" says "int 0x29"];
     /// It also says the same if a division's result is too large.
     EveryDivisionIsByZero => ["carrick-nt-user a_division_says_by_what_it_divides" says "another divisor of div byte ptr"];
     /// A slot is given out again, and a thread finds in it what it had there before.
