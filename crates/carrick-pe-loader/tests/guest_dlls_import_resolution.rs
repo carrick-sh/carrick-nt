@@ -159,11 +159,13 @@ fn test_guest_dlls_architecture_and_exports() {
             "CreateIoCompletionPort",
             "CreateMutexA",
             "CreateMutexW",
+            "CreateProcessW",
             "CreateThread",
             "CreateWaitableTimerA",
             "CreateWaitableTimerExW",
             "CreateWaitableTimerW",
             "DeleteFileW",
+            "DeleteProcThreadAttributeList",
             "DuplicateHandle",
             "ExitProcess",
             "ExitThread",
@@ -221,6 +223,7 @@ fn test_guest_dlls_architecture_and_exports() {
             "HeapFree",
             "HeapReAlloc",
             "HeapSize",
+            "InitializeProcThreadAttributeList",
             "IsDebuggerPresent",
             "IsProcessorFeaturePresent",
             "LoadLibraryA",
@@ -267,6 +270,7 @@ fn test_guest_dlls_architecture_and_exports() {
             "TlsFree",
             "TlsGetValue",
             "TlsSetValue",
+            "UpdateProcThreadAttribute",
             "VirtualAlloc",
             "VirtualFree",
             "VirtualProtect",
@@ -279,7 +283,7 @@ fn test_guest_dlls_architecture_and_exports() {
             "WideCharToMultiByte",
             "WriteConsoleW",
             "WriteFile",
-            "lstrlenW"
+            "lstrlenW",
         ]
     );
 
