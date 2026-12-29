@@ -309,6 +309,30 @@ pub const HANDLER_ENDS: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/handler_ends",
     kind: Kind::Program,
 };
+/// Which numbers the functions of `ws2_32.dll` have.
+pub const LIBRARY_NUMBERS: Kept = Kept {
+    file: "library_numbers.exe",
+    package: "crates/carrick-conformance-nt/fixtures/library_numbers",
+    kind: Kind::Program,
+};
+/// Which version of Windows a program hears of that has no manifest.
+pub const VERSION_PLAIN: Kept = Kept {
+    file: "version_plain.exe",
+    package: "crates/carrick-conformance-nt/fixtures/version_plain",
+    kind: Kind::Program,
+};
+/// The same questions, from a program whose manifest names Windows 10.
+pub const VERSION_MANIFEST: Kept = Kept {
+    file: "version_manifest.exe",
+    package: "crates/carrick-conformance-nt/fixtures/version_manifest",
+    kind: Kind::Program,
+};
+/// What libuv calls as it starts.
+pub const FIRST_CALLS: Kept = Kept {
+    file: "first_calls.exe",
+    package: "crates/carrick-conformance-nt/fixtures/first_calls",
+    kind: Kind::Program,
+};
 /// How a program begins its use of sockets.
 pub const WINSOCK_START: Kept = Kept {
     file: "winsock_start.exe",
@@ -567,7 +591,7 @@ pub const WS2_32: Kept = Kept {
     package: "crates/carrick-ws2-32",
     kind: Kind::Library,
 };
-pub const ALL: [Kept; 80] = [
+pub const ALL: [Kept; 84] = [
     HELLO_CONSOLE,
     ECHO_CMDLINE_ENV,
     START_STATE,
@@ -606,6 +630,10 @@ pub const ALL: [Kept; 80] = [
     HANDLER_ENDS,
     FILE_OPENS,
     WINSOCK_START,
+    LIBRARY_NUMBERS,
+    VERSION_PLAIN,
+    VERSION_MANIFEST,
+    FIRST_CALLS,
     NULL_DEVICE,
     WHAT_FOLLOWS,
     FOLDER_LISTS,
@@ -670,7 +698,7 @@ const fn ends(name: &'static str, kept: Kept, words: &'static [&'static str]) ->
     Recording { name, kept, words }
 }
 /// Every recording that there must be.
-pub const RECORDINGS: [Recording; 163] = [
+pub const RECORDINGS: [Recording; 167] = [
     plain("hello_console", HELLO_CONSOLE),
     Recording {
         name: "echo_cmdline_env",
@@ -782,6 +810,10 @@ pub const RECORDINGS: [Recording; 163] = [
     plain("text_rules", TEXT_RULES),
     plain("file_opens", FILE_OPENS),
     plain("winsock_start", WINSOCK_START),
+    plain("library_numbers", LIBRARY_NUMBERS),
+    plain("version_plain", VERSION_PLAIN),
+    plain("version_manifest", VERSION_MANIFEST),
+    plain("first_calls", FIRST_CALLS),
     plain("null_device", NULL_DEVICE),
     plain("what_follows", WHAT_FOLLOWS),
     ends("what_follows-leaves", WHAT_FOLLOWS, &["leaves"]),
