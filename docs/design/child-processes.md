@@ -40,9 +40,11 @@ reader of program files in the kernel. The bytes of our libraries lie in the ima
    environment, current folder, and the three standard handles. It has the same form in which the host tells a first program.
 2. **The kernel** copies that once and checks it, as it checks a launch from the host. A child may be told 1 MiB, as a launch may.
 3. **It makes the child:** a process with an empty memory, a thread, and a list of handles. Whatever can fail comes first, and until the next step nobody can see the child.
-4. **In one hold** the child is in the container, and the caller gets its two handles.
-5. **The child's thread loads it,** as after a launch. **The caller waits until that is over,** so it can hear that there was no memory for it. If it went wrong, the caller gets the error and no handles. Windows doesn't promise this wait: there the call "returns before the process
-   has finished initialization", and a missing library shows only in the exit code. Here a program whose libraries are missing was refused by the host long before.
+4. **In one hold** the child is in the container, unless the container or the caller is ending. Nobody in the calling program knows of it yet, but the places for the caller's two handles are taken.
+5. **The child's thread loads it,** as after a launch. **The caller waits until that is over,** so it can hear that there was no memory for it. It holds no lock then, and can be stopped, asked and ended as in any other wait.
+   Windows doesn't promise this wait: there the call "returns before the process has finished initialization", and a missing library shows only in the exit code. Here a program whose libraries are missing was refused by the host long before.
+6. **Then the caller gets its handles.** Nothing can fail there any more. If the load went wrong, the caller also waits until the child has gone, so its files and its memory are back. Then it gets the error, and the two places are
+   free again. So no other thread of the caller ever sees a handle of a child that never ran.
 
 ## Who owns what
 
@@ -53,7 +55,7 @@ reader of program files in the kernel. The bytes of our libraries lie in the ima
 - **Each process has its own handles.** A handle has one new mark: "it can be inherited". The child gets those that are marked and named in the caller's list, with the same numbers. For each of them it's one more
   handle of the same thing. So a pipe ends only when both have closed it.
 - **The child's memory** is its own from the first page. Nothing is shared or copied, unlike with `fork`.
-- **A child belongs to nobody.** It goes on when its parent ends, as on Windows. Only when the *first* program of a launch ends do all others end too. That's the core's rule for each
+- **A child belongs to nobody.** It goes on when its parent ends, as on Windows, also if that happens while the parent waits for the load. Only when the *first* program of a launch ends do all others end too. That's the core's rule for each
   container, and a container on Windows does the same when its first program ends. To ask.
 
 ## Who waits, and who wakes
@@ -67,11 +69,12 @@ There is no new kind of wait and no new lock.
 
 **What can go wrong:**
 
-- *The caller is ended while it waits.* The child is there and goes on. Nobody has a handle of it.
+- *The caller is ended while it waits.* The child is there and goes on. Nobody has a handle of it. The two places go with the caller's own list, because here a thread is only ended with its program.
+- *Another thread closes one of the two places, or uses it.* It's nobody's handle yet, so that thread hears error 6.
 - *The child is ended before it has loaded.* The core says "killed" to the wait, and the caller gets an error.
 - *Two programs end each other in the same moment.* Ending somebody only tells them, and waits for nobody.
 - *The child's object is set before its handles are closed.* Then whoever hears of the end could still find a pipe open. So the handles go first. Whether Windows promises this: to ask.
-- *Memory runs out in the middle.* Until step 4 everything goes back by itself. After it, the child ends as any program does.
+- *Memory runs out in the middle.* Until step 4 everything goes back by itself. After it, the child ends as any program does, and the caller hears that there was no memory.
 - *A program that starts itself without end.* It counts for the machine's memory like any other. A limit for how many there may be is a limit for the container, which the core doesn't have yet.
 
 ## What the core would need
