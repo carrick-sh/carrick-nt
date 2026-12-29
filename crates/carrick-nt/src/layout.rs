@@ -19,7 +19,7 @@ use carrick_pe_loader::{
     VirtualAddress, VirtualRange, parse_export_directory,
 };
 use carrick_wire::{bytes_of, wrong};
-use std::{error::Error, fmt, io};
+use std::{error::Error, fmt, io, iter};
 
 /// Our own. `cargo xtask programs` makes them from their sources.
 const NTDLL: &[u8] = include_bytes!("../../../programs/ntdll.dll");
@@ -464,7 +464,8 @@ impl Layout {
         let each = |(name, value): &(&str, &str)| units(&format!("{name}={value}\0"));
         let mut environment: Vec<_> = environment.iter().flat_map(each).collect();
         // One zero behind the last, and two if there is none.
-        environment.resize(environment.len().max(1) + 1, 0);
+        let zeros = if environment.is_empty() { 2 } else { 1 };
+        environment.extend(iter::repeat_n(0, zeros));
         let (path, command_line) = (units(path), units(command_line));
         let told = Told {
             path: &path,
@@ -474,7 +475,7 @@ impl Layout {
             environment: &environment,
             ours: self.ours,
         };
-        let mut bytes = vec![0; told.len().ok_or(BadProgram::Place)?];
+        let mut bytes = vec![0; told.room().ok_or(BadProgram::Place)?];
         let done = told.write(GuestVa::new(PARAMETERS_AT), &mut bytes);
         done.ok_or(BadProgram::Place)?;
         // What is behind it is zero anyway.

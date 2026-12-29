@@ -41,13 +41,6 @@ pub mod mapper;
 #[cfg(carrick_planted)]
 pub mod mistakes;
 pub mod plan;
-#[expect(
-    clippy::arithmetic_side_effects,
-    clippy::cast_possible_truncation,
-    clippy::indexing_slicing,
-    clippy::unwrap_used,
-    reason = "it writes what a new program finds in its memory, and reads nobody's file"
-)]
 pub mod relocations;
 pub mod tls;
 

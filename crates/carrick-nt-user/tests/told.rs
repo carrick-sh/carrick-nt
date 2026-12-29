@@ -8,7 +8,7 @@ fn units(text: &str) -> Vec<u16> {
     text.encode_utf16().collect()
 }
 fn written(told: &Told<'_>) -> Vec<u8> {
-    let mut all = vec![0xff; told.len().expect("a length")];
+    let mut all = vec![0xff; told.room().expect("a length")];
     told.write(AT, &mut all).expect("there is room");
     all
 }
@@ -71,7 +71,7 @@ fn a_text_may_be_so_long_and_no_longer() {
     };
     let writes = |its: Told<'_>, room| its.write(AT, &mut vec![0; room]).is_some();
     let its = told(&long[1..]);
-    let len = its.len().expect("a length");
+    let len = its.room().expect("a length");
     assert!(writes(its, len));
     assert!(!writes(its, len - 1), "it has no room");
     assert!(

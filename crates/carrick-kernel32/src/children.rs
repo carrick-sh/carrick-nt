@@ -342,7 +342,7 @@ unsafe fn starts<'a>(
     let list = core::slice::from_raw_parts(ours.list.as_u64() as *const u8, ours.list_len as usize);
     let image = Image::read(list).ok_or(Win32Error::BAD_EXE_FORMAT)?;
     let told = told(ours);
-    let len = told.len().ok_or(NO_ROOM)?;
+    let len = told.room().ok_or(NO_ROOM)?;
     let mut words = Room::new(len)?;
     // The new program has it where the caller has its own.
     let at = GuestVa(own as u64);
