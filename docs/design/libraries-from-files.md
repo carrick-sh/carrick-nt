@@ -1,6 +1,6 @@
 # How a program would load a library from a file
 
-A plan for reading, from 2026-12-29. Nothing of it is built. What Windows does here is from Microsoft's pages, listed at the end, and where it says "to
+A plan for reading, from 2026-12-29. Nothing of it is on `main` yet. What Windows does here is from Microsoft's pages, listed at the end, and where it says "to
 ask", those pages leave it open.
 
 **Who needs it.** Every program that isn't built in one piece. An ordinary Rust or C++ program names `vcruntime140.dll` and `ucrtbase.dll`, and the image
@@ -64,6 +64,29 @@ Our `ntdll` does all of this already for the functions in a program's own `.tls`
 `.tls` functions come before its entry point, and in which order all hear of the end: to ask.
 
 `FreeLibrary` says yes and changes nothing, as today: a library that was there from the start stays to the end.
+
+## One thread at a time
+
+Microsoft's "Dynamic-Link Library Best Practices" says that an entry point runs while a lock is held. So a library may rely on being called by one thread at a time, and ours need the same. Today the functions in
+a program's own `.tls` list run whenever a thread comes or goes, also several at once. `one_at_a_time.exe` asks Windows whether those wait too, and who else does. **What follows is only built as far as its recording says so.**
+
+- **Who owns it.** Each program has one mutex for this, in our kernel. It is one of the kind that programs can make themselves, but it has no handle and no name, so nobody else can take it or close it. There is no new kind of wait.
+- **Who takes it.** A thread, before it calls the functions for its own beginning or its own end, and it keeps it until the last of them has come back. The first thread does so at the program's start, and the last one at the program's end.
+- **Who wakes whom.** Whoever lets it go gives it to the next one in line, in the same hold. If its owner ends while it has it, our kernel gives it on, as it does with every mutex.
+- **Who never takes it.** A program without any such function. None of the Go programs that we've built has a `.tls` section, so their threads cost nothing more. With such functions it is two calls of the kernel more when a thread begins, and two when it ends.
+
+What can go wrong:
+
+| What | What happens |
+|---|---|
+| A function makes a thread and waits until it runs | Both stand still for good, as Microsoft's page warns. Whoever runs the program can end it |
+| A function ends its own thread | It has the mutex already and takes it a second time, so it doesn't wait for itself. Our kernel gives the mutex on when the thread has gone |
+| A function ends the program | All other threads go first, as today. It has the mutex, and each function hears of the end once |
+| `ExitProcess` while another thread is inside | The other threads go first, so nobody else has the mutex any more, and the end waits for nobody. The other thread's function doesn't come to its end. If Windows waits for it, the recording says so, and this line changes |
+| A thread is killed while it waits in line | It leaves the line, as with every mutex |
+
+Tests: `one_at_a_time.exe` against its recording, and two threads that begin at the same moment while a third one ends. Planted mistakes: nobody takes the mutex; it stays with a thread that has ended itself; the end of the program waits
+for it before the others have gone.
 
 ## The data of each thread
 
