@@ -120,6 +120,7 @@ for word in lock once address; do
   capture left_behind --app-args "watch $word" --timeout 60 --output tests/oracle/receipts/left_behind-$word.json
 done
 capture left_to_run --timeout 60
+capture condition_waits --timeout 60
 capture left_to_run --app-args watch --timeout 60 --output tests/oracle/receipts/left_to_run-returns.json
 capture fails_inside --timeout 300
 capture one_at_a_time --timeout 120
@@ -252,6 +253,7 @@ capture echo_cmdline_env --app-args "arg1 arg2" --env CARRICK_TEST=differential_
 | `runtime_calls` | what Node's start calls: more ways to make a critical section, slots with a function that hears of a thread's end, the command line in short letters, code pages, small locks, conditions, work that is done once, and which library is where |
 | `left_behind` | what a thread leaves behind. Without a word: slots with a function (`FlsAlloc`), who hears of a value and in which order, and before or after the program's own list. `values`: the same as the program ends. `lock`, `once` and `address`: a thread that is gone has a small lock or has begun some work, or nobody will wake a sleeper, and the program wants it as it ends. The program starts itself for these three (`watch`), and says so if that never ends. Its words `returns`, `stops` and `back` have no recording. For `stops` Windows doesn't say the same each time, and the other two didn't end within 60 seconds |
 | `left_to_run` | one of two that sleep for a condition or a small lock is suspended before the wake: is it for the other one? With `watch`, whether a program ends whose only thread has ended itself, and what its slots hear of that |
+| `condition_waits` | how a thread waits for a condition with a critical section, also if it has entered twice, and with a small lock that it shares |
 | `library_names` | how libraries and functions are found by their names, and what each mistake is called |
 | `more_answers` | what else a Go program asks: all of its environment at once, a line for a console, how errors are reported, what the CPU can do, a thread's priority, a timer without a name from the function for short letters (`CreateWaitableTimerA`), which Windows it is, and libraries by their whole paths. With a word it ends with `RaiseFailFastException`, and the exit code is the answer |
 | `small_answers` | small things that a Go program asks before its first line: error mode, kinds of handles, control handlers, and what a process is told about the machine |

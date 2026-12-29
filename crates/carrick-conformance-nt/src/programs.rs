@@ -357,6 +357,12 @@ pub const LEFT_TO_RUN: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/left_to_run",
     kind: Kind::Program,
 };
+/// A condition, with a critical section and with a small lock that is shared.
+pub const CONDITION_WAITS: Kept = Kept {
+    file: "condition_waits.exe",
+    package: "crates/carrick-conformance-nt/fixtures/condition_waits",
+    kind: Kind::Program,
+};
 /// How a program begins its use of sockets.
 pub const WINSOCK_START: Kept = Kept {
     file: "winsock_start.exe",
@@ -621,7 +627,7 @@ pub const USER32: Kept = Kept {
     package: "crates/carrick-user32",
     kind: Kind::Library,
 };
-pub const ALL: [Kept; 89] = [
+pub const ALL: [Kept; 90] = [
     HELLO_CONSOLE,
     ECHO_CMDLINE_ENV,
     START_STATE,
@@ -668,6 +674,7 @@ pub const ALL: [Kept; 89] = [
     RUNTIME_CALLS,
     LEFT_BEHIND,
     LEFT_TO_RUN,
+    CONDITION_WAITS,
     NULL_DEVICE,
     WHAT_FOLLOWS,
     FOLDER_LISTS,
@@ -733,7 +740,7 @@ const fn ends(name: &'static str, kept: Kept, words: &'static [&'static str]) ->
     Recording { name, kept, words }
 }
 /// Every recording that there must be.
-pub const RECORDINGS: [Recording; 178] = [
+pub const RECORDINGS: [Recording; 179] = [
     plain("hello_console", HELLO_CONSOLE),
     Recording {
         name: "echo_cmdline_env",
@@ -859,6 +866,7 @@ pub const RECORDINGS: [Recording; 178] = [
     ends("left_behind-once", LEFT_BEHIND, &["watch", "once"]),
     ends("left_behind-address", LEFT_BEHIND, &["watch", "address"]),
     plain("left_to_run", LEFT_TO_RUN),
+    plain("condition_waits", CONDITION_WAITS),
     ends("left_to_run-returns", LEFT_TO_RUN, &["watch"]),
     plain("null_device", NULL_DEVICE),
     plain("what_follows", WHAT_FOLLOWS),
