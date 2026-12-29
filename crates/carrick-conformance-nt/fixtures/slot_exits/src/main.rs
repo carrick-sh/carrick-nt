@@ -10,7 +10,13 @@
 //! right.
 //!
 //! `slot_leaves.exe` with the word `exits` has shown that such a function is called again, until the stack is full. So each function here ends its thread only the first few times.
-//! How often it's called, what its slot says, with which code the thread ends, what a second slot hears, what counts if the function sets its slot before, and whether `FlsFree` waits for such a thread.
+//! How often it's called, what its slot says, with which code the thread ends, what a second slot hears, and whether `FlsFree` on another thread comes back after that.
+//!
+//! Each word is a run of its own, because a `FlsFree` that waits for good could hold up what comes after it:
+//! - `returns`: the function returns the first time.
+//! - `five`: it ends its thread five times, and returns the sixth time.
+//! - `zero` and `twelve`: the same, and it sets its slot to that number before.
+//! - `meanwhile`: it ends its thread once, and `FlsFree` comes during the second call.
 //!
 //! **"No" is an answer only for two seconds here:** nobody can see that something never comes.
 
@@ -25,6 +31,7 @@ use core::sync::atomic::{AtomicU32, AtomicUsize, Ordering::SeqCst};
 use windows_sys::Win32::Foundation::{GetLastError, SetLastError, HANDLE};
 use windows_sys::Win32::Storage::FileSystem::WriteFile;
 use windows_sys::Win32::System::Console::{GetStdHandle, STD_OUTPUT_HANDLE};
+use windows_sys::Win32::System::Environment::GetCommandLineW;
 use windows_sys::Win32::System::Threading::{
     CreateEventW, CreateThread, ExitProcess, ExitThread, FlsAlloc, FlsFree, FlsGetValue,
     FlsSetValue, GetCurrentProcess, GetExitCodeThread, SetEvent, TerminateProcess,
@@ -149,59 +156,73 @@ unsafe fn ends(thread: HANDLE) {
     let is_over = WaitForSingleObject(thread, A_WHILE) == 0;
     let mut code = 0;
     GetExitCodeThread(thread, &mut code);
-    say!(
-        "  the thread ends: {}, with {}, after {} calls",
-        is_over,
-        code,
-        CALLS.load(SeqCst)
-    )
+    let calls = CALLS.load(SeqCst);
+    say!("  the thread ends: {}", is_over);
+    say!("  its code is {}, and so many calls: {}", code, calls)
 }
-unsafe fn gives_back() {
-    for nth in 0..2 {
-        let (done, error) = after!(FlsFree(slot(nth)));
-        say!("  slot {} is given back: {} error {}", nth + 1, done, error)
-    }
-}
+/// What `FlsFree` has said, and the error above it.
+static ANSWER: AtomicUsize = AtomicUsize::new(0);
 unsafe extern "system" fn gives_the_first_back(_: *mut c_void) -> u32 {
     let (done, error) = after!(FlsFree(slot(0)));
-    say!("  slot 1 is given back: {} error {}", done, error);
+    ANSWER.store((error as usize) << 32 | done as usize, SeqCst);
+    0
+}
+unsafe fn gives_back() -> HANDLE {
+    CreateThread(null(), 0, Some(gives_the_first_back), null(), 0, null_mut())
+}
+unsafe fn is_given_back(gives: HANDLE) {
+    let is_back = WaitForSingleObject(gives, A_WHILE) == 0;
+    say!("  FlsFree comes back: {}", is_back);
+    if is_back {
+        let its = ANSWER.load(SeqCst);
+        say!("  it says {} error {}", its as u32, its >> 32)
+    }
+}
+unsafe fn meanwhile() {
+    for its in [&STANDS, &GOES_ON] {
+        its.store(CreateEventW(null(), 0, 0, null()) as usize, SeqCst)
+    }
+    let thread = begins(1, LEAVES_IT, 2);
+    if WaitForSingleObject(event(&STANDS), A_WHILE) != 0 {
+        say!("  there is no second call")
+    }
+    let gives = gives_back();
+    let is_back = WaitForSingleObject(gives, A_WHILE) == 0;
+    say!("  FlsFree is back before the function is done: {}", is_back);
+    SetEvent(event(&GOES_ON));
+    ends(thread);
+    is_given_back(gives)
+}
+/// The first letter of the program's first word, or 0.
+unsafe fn word() -> u8 {
+    let line = GetCommandLineW();
+    let mut at = 0;
+    while *line.add(at) != 0 {
+        if *line.add(at) == b' '.into() && *line.add(at + 1) > b' '.into() {
+            return *line.add(at + 1) as u8;
+        }
+        at += 1
+    }
     0
 }
 
 #[no_mangle]
 pub extern "C" fn mainCRTStartup() -> ! {
     unsafe {
-        say!("the function returns the first time");
-        ends(begins(0, LEAVES_IT, 0));
-        gives_back();
-
-        say!("it ends its thread five times");
-        ends(begins(5, LEAVES_IT, 0));
-        gives_back();
-
-        say!("it sets its slot to 0 before, up to five times");
-        ends(begins(5, 0, 0));
-        gives_back();
-
-        say!("it sets its slot to 12 before, up to five times");
-        ends(begins(5, 12, 0));
-        gives_back();
-
-        say!("it ends its thread once, and FlsFree comes during the second call");
-        for its in [&STANDS, &GOES_ON] {
-            its.store(CreateEventW(null(), 0, 0, null()) as usize, SeqCst)
+        let (exits, sets) = match word() {
+            b'r' => (0, LEAVES_IT),
+            b'f' => (5, LEAVES_IT),
+            b'z' => (5, 0),
+            b't' => (5, 12),
+            _ => (1, LEAVES_IT),
+        };
+        if word() == b'm' {
+            meanwhile()
+        } else {
+            ends(begins(exits, sets, 0));
+            is_given_back(gives_back())
         }
-        let thread = begins(1, LEAVES_IT, 2);
-        if WaitForSingleObject(event(&STANDS), A_WHILE) != 0 {
-            say!("  there is no second call")
-        }
-        let gives = CreateThread(null(), 0, Some(gives_the_first_back), null(), 0, null_mut());
-        let is_back = WaitForSingleObject(gives, A_WHILE) == 0;
-        say!("  FlsFree is back before the function is done: {}", is_back);
-        SetEvent(event(&GOES_ON));
-        ends(thread);
-        comes(gives);
-
+        // Somebody may wait for good.
         TerminateProcess(GetCurrentProcess(), 0);
         ExitProcess(0)
     }
