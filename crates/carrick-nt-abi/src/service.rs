@@ -25,7 +25,7 @@ pub enum NtServiceId {
     /// Our own: the thread goes on with the registers that lie at this address, a `CONTEXT`, and with the upper halves of its vector
     /// registers that lie at the second. It returns only if they can't be read.
     GoesOn = 4,
-    /// Our own: nobody has taken an exception, so the process ends with its code.
+    /// Our own: the process ends with the code of an exception. That code, and why ([`Fails`](crate::Fails)).
     NobodyTookIt = 5,
     /// Our own: puts a handler into one of the program's two lists. A [`List`](crate::List), an [`End`](crate::End) of it, and the
     /// handler's address. It gives back the handler's [`Turn`](crate::Turn).

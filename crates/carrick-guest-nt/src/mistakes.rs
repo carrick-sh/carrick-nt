@@ -76,6 +76,8 @@ carrick_wire::mistakes! {
     TheLastThreadsCodeIsLost => ["carrick-nt a_threads_own_data_has_the_rules_of_windows" says "expected 5 (oracle), got 0 (carrick)", "carrick-nt the_last_thread_says_how_the_process_ends" says "how: Exited, code: 0"];
     /// A program wants to end with 5, and a mistake in the middle of that gives it another code.
     AMistakeAtTheEndCounts => ["carrick-nt the_end_of_a_program_has_the_edges_of_windows" says "how: Faulted, code: 3221225477"];
+    /// A program says on its way out that it's broken, and whoever has started it hears of a good end.
+    AnEndHidesABrokenProgram => ["carrick-nt a_program_that_breaks_on_its_way_out_says_so" says "whoever has started it hears of a good end"];
     /// A thread has said what it ends with, and somebody hears that while it's still there.
     ACodeComesBeforeTheEnd => ["carrick-guest-nt waits::tests::nobody_hears_a_code_before_the_end" says "it's still there"];
     /// Everybody who waits for an event comes back, though each time that it's set is for one.

@@ -141,8 +141,9 @@ unsafe extern "system" fn carrick_make_thread(
 }
 /// `ExitThread`. The functions that the program's file names hear of it first.
 ///
-/// **If it was the last thread, the process ends with its code,** as the page says and as real Windows does (`last_one.json`). There a thread of Windows'
-/// own can be the last one, minutes later, and then the program ends with 0 (`thread_rules-alone.json`). We have no such threads.
+/// **If it was the last thread, the process ends with its code,** as the page says and as real Windows does (`last_one.json`). Other
+/// programs end with 0 there, minutes later (`thread_rules-alone.json`). We conclude that a thread of Windows' own ends last then, and nobody has seen
+/// it. We have no such threads.
 ///
 /// Bare: a code. Only the program knows what it means.
 #[no_mangle]
