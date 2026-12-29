@@ -111,7 +111,13 @@ for word in begins ends; do
   capture ends_inside --app-args $word --timeout 300 --output tests/oracle/receipts/ends_inside-$word.json
 done
 capture ends_below --timeout 90
-for name in library_numbers version_plain version_manifest first_calls; do capture $name --timeout 60; done
+for name in library_numbers version_plain version_manifest first_calls left_behind; do capture $name --timeout 60; done
+for word in values back returns stops; do
+  capture left_behind --app-args $word --timeout 60 --output tests/oracle/receipts/left_behind-$word.json
+done
+for word in lock once address; do
+  capture left_behind --app-args "watch $word" --timeout 60 --output tests/oracle/receipts/left_behind-$word.json
+done
 capture fails_inside --timeout 300
 capture one_at_a_time --timeout 120
 for word in exits forever suspended itself leaves; do
@@ -239,6 +245,7 @@ capture echo_cmdline_env --app-args "arg1 arg2" --env CARRICK_TEST=differential_
 | `library_numbers` | which numbers the documented functions of `ws2_32.dll` have. It calls none of them |
 | `version_plain`, `version_manifest` | which version `VerifyVersionInfoW` knows, without a manifest and with one that names Windows 10 |
 | `first_calls` | what libuv calls as it starts: how the program was started, a critical section, a semaphore, a library by its name, six functions of `ntdll.dll`, how Windows was started, and a socket that can't be |
+| `left_behind` | what a thread leaves behind. Without a word: slots with a function (`FlsAlloc`), who hears of a value and in which order, and before or after the program's own list. `values` and `returns`: the same as the program ends. `back`: such a function gives its slot back. `lock`, `once` and `address`: a thread that is gone has a small lock or has begun some work, or nobody will wake a sleeper, and the program wants it as it ends. The program starts itself for these three (`watch`), and says so if that never ends. `stops`: one of two that sleep for a condition or a small lock is suspended before the wake |
 | `library_names` | how libraries and functions are found by their names, and what each mistake is called |
 | `more_answers` | what else a Go program asks: all of its environment at once, a line for a console, how errors are reported, what the CPU can do, a thread's priority, a timer without a name from the function for short letters (`CreateWaitableTimerA`), which Windows it is, and libraries by their whole paths. With a word it ends with `RaiseFailFastException`, and the exit code is the answer |
 | `small_answers` | small things that a Go program asks before its first line: error mode, kinds of handles, control handlers, and what a process is told about the machine |
