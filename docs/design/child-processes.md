@@ -52,11 +52,13 @@ reader of program files in the kernel. The bytes of our libraries lie in the ima
   as somebody has a handle of it, also after the process.
 - **Its first thread is over at the same moment.** Windows doesn't promise that. When a wait for a program was over there, its first thread often wasn't yet, and in one of 20 runs that
   one's code was still 259 (an earlier `child_rules.exe`). So no program may count on it, and whoever needs the thread waits for it too.
-- **Each process has its own handles.** A handle has one new mark: "it can be inherited". The child gets those that are marked and named in the caller's list, with the same numbers. For each of them it's one more
-  handle of the same thing. So a pipe ends only when both have closed it.
+- **Each process has its own handles.** A handle has one new mark: "it can be inherited". The child gets those that are marked, with the same numbers, and they are marked there too. If the caller gives a list,
+  only those in it go along. One in the list that isn't marked is refused with error 87, and so is a list without "handles are inherited" (`child_rules.json`). For each of them it's one more handle of the same thing. So a pipe ends only when both have closed it.
+- **A handle says what may be done with it,** at least whether it may end its program. One that `OpenProcess` gave only for looking can't, error 5. The one from `CreateProcessW` can. Until now all of our handles allow the same.
+- **The three standard handles** are numbers that the child is told. If the thing itself doesn't go along because it isn't marked, the number is still the same, and a write to it fails. If nothing is inherited at all, it's told another number.
 - **The child's memory** is its own from the first page. Nothing is shared or copied, unlike with `fork`.
 - **A child belongs to nobody.** It goes on when its parent ends, as on Windows, also if that happens while the parent waits for the load. Only when the *first* program of a launch ends do all others end too. That's the core's rule for each
-  container, and a container on Windows does the same when its first program ends. To ask.
+  container. Whether a container on Windows does the same: to ask.
 
 ## Who waits, and who wakes
 
@@ -73,7 +75,7 @@ There is no new kind of wait and no new lock.
 - *Another thread closes one of the two places, or uses it.* It's nobody's handle yet, so that thread hears error 6.
 - *The child is ended before it has loaded.* The core says "killed" to the wait, and the caller gets an error.
 - *Two programs end each other in the same moment.* Ending somebody only tells them, and waits for nobody.
-- *The child's object is set before its handles are closed.* Then whoever hears of the end could still find a pipe open. So the handles go first. Whether Windows promises this: to ask.
+- *The child's object is set before its handles are closed.* Then whoever hears of the end could still find a pipe open. So the handles go first. On Windows it was so for each of 200 programs in 20 runs, also with threads that slept and with an end from outside (`child_rules.json`).
 - *Memory runs out in the middle.* Until step 4 everything goes back by itself. After it, the child ends as any program does, and the caller hears that there was no memory.
 - *A program that starts itself without end.* It counts for the machine's memory like any other. A limit for how many there may be is a limit for the container, which the core doesn't have yet.
 
@@ -98,16 +100,21 @@ Linux could start `posix_spawn`'s child like this one day. I don't claim that it
 
 ## What real Windows has to answer first
 
-One program of ours that starts itself, `child_rules`:
+`child_rules.exe` starts itself again and again. It has asked these, 20 runs, all alike (`child_rules.json`):
 
-1. The exit code, before and after the end, and what `GetExitCodeProcess` says while it runs.
-2. Which handles the child has: marked and in the list, marked and not in the list, in the list and not marked. The standard handles without any inheriting.
-3. Whether a pipe's end is there as soon as the process's object is set.
-4. The errors for a file that isn't there, one that's no program, an empty one, a folder, and a name without `.exe`.
-5. A name with a space and without quotes in the command line, which Windows tries in several ways.
-6. The current folder and the environment, given and not given, and one that isn't in order.
-7. `TerminateProcess` twice, for one that has ended, and through a handle without the right.
-8. A child that outlives its parent.
+1. **The code.** 259 while the program runs, and also after its end if it ended with 259. Only the wait tells the two apart. `TerminateProcess` for one that has ended is refused with error 5, and its code stays. Another handle of the
+   same program knows the code too, also when the first one is closed.
+2. **Which handles the child has.** As above.
+3. **The pipe's end.** It's there as soon as the wait for the program is over, and nothing that the program wrote is lost.
+4. **A child that outlives its parent.** It goes on, whether its parent ended by itself or was ended.
+
+Nobody has asked these yet:
+
+1. The errors for a file that isn't there, one that's no program, an empty one, a folder, and a name without `.exe`.
+2. A name with a space and without quotes in the command line, which Windows tries in several ways.
+3. The current folder and the environment, given and not given, and one that isn't in order.
+4. What becomes of the others when the first program of a container ends.
+5. `GetProcessTimes`: which times there are while a program runs, and which after its end.
 
 ## Tests when it's built
 
