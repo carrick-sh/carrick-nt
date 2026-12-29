@@ -64,13 +64,18 @@ fn file<S: Sys>(
     let by = Asker::nobody(&cx.me);
     let there = root.lookup(&mut cx.at, &by, name, Until::default());
     let file = there.map_err(refused)?.ok_or(StartError::NotFound)?;
-    let its = file.attr(&mut cx.at, &by, Until::default());
-    let len = FileLen(its.map_err(refused)?.size);
+    let len = len_of(cx, &file)?;
     if wrong!(ACutIsFoundLate) {
         return Ok(file);
     }
     let all_there = needs.is_in(len) || wrong!(ACutProgramStarts);
     all_there.then_some(file).ok_or(REFUSED)
+}
+/// A function of its own, because all that is known of a file is on the stack meanwhile.
+#[inline(never)]
+fn len_of<S: Sys>(cx: &mut Cx<'_, S>, file: &Node<S>) -> Result<FileLen, StartError> {
+    let its = file.attr(&mut cx.at, &Asker::nobody(&cx.me), Until::default());
+    Ok(FileLen(its.map_err(refused)?.size))
 }
 /// The program's own memory isn't as the list says.
 fn not_there(why: AccessError) -> StartError {
