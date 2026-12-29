@@ -187,8 +187,10 @@ record! {
         pub list: GuestVa,
         /// Bare: a count of bytes.
         pub list_len: u64,
-        /// The program and our libraries, until our `ntdll` loads libraries itself.
-        pub images: [LoadedImage; OurParameters::IMAGES],
+        /// The program, and behind it each library that is there from the start: a list of [`LoadedImage`]. Its pages can only be read, until the program itself changes that.
+        pub images: GuestVa,
+        /// Bare: a count.
+        pub images_count: u64,
         /// How long a thread's stack is if its maker doesn't say. The program's file says so (`SizeOfStackReserve`).
         ///
         /// Bare: a count of bytes.
@@ -197,10 +199,6 @@ record! {
         /// Where the region of the process's heap begins. It's there before the first thread, and all of it is zeros.
         pub heap: GuestVa,
     }
-}
-impl OurParameters {
-    /// Bare: a count.
-    pub const IMAGES: usize = 6;
 }
 record! {
     /// Ours: a program's times, as `GetProcessTimes` gives them. Each is in units of 100 ns.
@@ -308,8 +306,22 @@ record! {
         pub exports: Rva,
         /// Bare: a count of bytes.
         pub exports_len: u32,
-        pub _gap: u32,
+        pub numbers: Numbers,
+        /// The whole path of its file. The program has none here: whoever starts it says one.
+        pub path: UnicodeString,
     }
+}
+record! {
+    /// Ours: what the numbers of a library's functions are worth.
+    ///
+    /// Bare: a word of our own.
+    pub struct Numbers(pub u32);
+}
+impl Numbers {
+    /// It's one of our own libraries, and Windows has other numbers for the same functions.
+    pub const OURS: Numbers = Numbers(0);
+    /// Whoever has made the file has chosen them.
+    pub const OF_ITS_FILE: Numbers = Numbers(1);
 }
 impl Default for LoadedImage {
     /// None.
@@ -321,7 +333,8 @@ impl Default for LoadedImage {
             functions_len: 0,
             exports: Rva(0),
             exports_len: 0,
-            _gap: 0,
+            numbers: Numbers::OURS,
+            path: UnicodeString::empty(),
         }
     }
 }

@@ -79,11 +79,9 @@ carrick_wire::mistakes! {
     /// The last thread ends with a code, and its program ends with 0.
     TheLastThreadsCodeIsLost => ["carrick-nt a_threads_own_data_has_the_rules_of_windows" says "expected 5 (oracle), got 0 (carrick)", "carrick-nt the_last_thread_says_how_the_process_ends" says "how: Exited, code: 0"];
     /// A program wants to end with 5, and a mistake in the middle of that gives it another code.
-    AMistakeAtTheEndCounts => ["carrick-nt the_end_of_a_program_has_the_edges_of_windows" says "how: Faulted, code: 3221225477"];
+    AMistakeAtTheEndCounts => ["carrick-nt a_program_that_breaks_on_its_way_out_says_so" says "Faulted, 3221225477"];
     /// A program says on its way out that it's broken, and whoever has started it hears of a good end.
     AnEndHidesABrokenProgram => ["carrick-nt a_program_that_breaks_on_its_way_out_says_so" says "whoever has started it hears of a good end"];
-    /// A program breaks on its way out, and its filter is asked once more.
-    TheFilterIsAskedAtTheEnd => ["carrick-nt a_program_breaks_on_its_way_out_as_on_windows" says "the filter is asked about 0xc0000005"];
     /// A program gives a block back twice on its way out, and ends with another code than its own.
     ABrokenHeapCountsAtTheEnd => ["carrick-nt a_program_breaks_on_its_way_out_as_on_windows" says "how: Faulted, code: 3221226356"];
     /// A thread has said what it ends with, and somebody hears that while it's still there.

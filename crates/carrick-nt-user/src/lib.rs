@@ -44,7 +44,7 @@ pub use heap::{
     with_its_head,
 };
 pub use land::{Landing, LandingFrame, Left, Way, called_first, land, leave_all};
-pub use library::{BEHIND_THE_SETS, Library, fits, in_folder, is_a_set};
+pub use library::{BEHIND_THE_SETS, Library, fits, in_folder, is_a_set, means};
 pub use names::{fits_pattern, is_same_name, large_name};
 pub use object_name::ObjectName;
 pub use opening::Opening;

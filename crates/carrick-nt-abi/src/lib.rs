@@ -41,8 +41,8 @@ pub use slots::ThreadSlots;
 pub use sockets::{SocketsBegin, SocketsVersion};
 pub use status::NtStatus;
 pub use wire::{
-    Along, GoesAlong, IoStatusBlock, LoadedImage, NewProgram, ObjectAttributes, OurParameters, Peb,
-    ProgramTimes, RtlUserProcessParameters, Teb, ThreadData, UnicodeString,
+    Along, GoesAlong, IoStatusBlock, LoadedImage, NewProgram, Numbers, ObjectAttributes,
+    OurParameters, Peb, ProgramTimes, RtlUserProcessParameters, Teb, ThreadData, UnicodeString,
 };
 pub use zone::TimeZone;
 

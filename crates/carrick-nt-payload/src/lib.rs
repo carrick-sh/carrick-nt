@@ -391,11 +391,11 @@ impl<'a> Image<'a> {
     ///
     /// Bare: a count of bytes.
     pub const MOST_LEN: usize = MOST_BYTES as usize;
-    /// A file has at most 96 sections, and there may be a hole behind each. Six files that have so many wouldn't fit, and only the program's own
-    /// can: our libraries have about five each.
+    /// A program can bring 256 libraries along. An ordinary one has fewer than ten parts, so all of them fit. A file can have 96 sections with a hole behind
+    /// each, and 256 of that kind don't.
     ///
     /// Bare: a count of parts.
-    pub const MOST_PARTS: u64 = 512;
+    pub const MOST_PARTS: u64 = 4096;
     /// All of it at once, for whoever has nobody waiting. [`Reading`] says what is refused.
     ///
     /// Whether the program can run, only the program finds out.

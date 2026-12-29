@@ -329,12 +329,12 @@ fn each_relocation_adds_the_distance() {
     assert_eq!(word(1, 0x10000), was.wrapping_add(0x10000));
     assert_eq!(word(3, 0x10000), was.wrapping_add(0x30000));
 }
-/// A thousand functions, and the name of each is the same text, which is nearly as long as the file.
+/// A thousand functions, and the name of each is the same text. A single one of them is short enough.
 #[test]
 fn a_name_counts_as_often_as_it_is_used() {
     const FUNCTIONS: u32 = 1000;
     let hello = common::kept("hello_console.exe");
-    let file = made::with_exports(&hello, FUNCTIONS, |_| 0, &[b'a'; 60_000]);
+    let file = made::with_exports(&hello, FUNCTIONS, |_| 0, &[b'a'; 1000]);
     assert_eq!(trouble(&file), None);
     let heads = PeHeaders::parse(&file).expect("good heads");
     let why = parse_export_directory(&heads, &file).expect_err("a long name was copied each time");

@@ -43,7 +43,7 @@ The list comes out of a program's memory, so the program may have written anythi
 2. **Every byte may be wrong.** The reader refuses a list with too many parts, parts that overlap or aren't in rising order, an end behind every number, a place outside of a program's half, bytes behind the end of the file, and
    bytes that belong to no part. It does so before anybody can see the child, and never with a panic. The texts are for the child alone: the kernel never reads them. Where the first thread begins has to be in the program's half. If nothing is there, the child
    fails at its first instruction, as any program does that jumps there.
-3. **The work has a limit.** A list has at most 512 parts, and is at most 1 MiB long with all that the child is told. Both are looked at first. The kernel then reads 64 parts at a time, and others get a turn in between.
+3. **The work has a limit.** A list has at most 4,096 parts, which is enough for 256 ordinary libraries, and is at most 1 MiB long with all that the child is told. Both are looked at first. The kernel then reads 64 parts at a time, and others get a turn in between.
 4. **It's copied once, and then read.** Other threads of the caller can change their memory meanwhile, and that changes nothing in the copy. The copy counts for the caller's container, and goes back on every way out.
 
 The list in the program's memory can only be read, and holds nothing but the places of its own image's parts. What the caller was told itself, such as its environment, isn't in it, and is in no page that two programs share.

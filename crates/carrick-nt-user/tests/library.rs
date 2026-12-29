@@ -1,6 +1,6 @@
 //! Libraries and functions by their names. `library_names.exe` compares the same with real Windows.
 use carrick_nt_abi::exports::ExportDirectory;
-use carrick_nt_user::{Image, Library, Rva, fits, in_folder, is_a_set};
+use carrick_nt_user::{Image, Library, Rva, fits, in_folder, is_a_set, means};
 use carrick_wire::bytes_of;
 
 /// Where its list of functions lies, and how long that is.
@@ -61,10 +61,26 @@ fn wide(text: &str) -> Vec<u16> {
 
 #[test]
 fn a_library_has_two_names() {
-    let all = some_library();
-    let its = Library::new(Image::in_memory(&all), EXPORTS, LEN);
-    for name in ["Some.dll", "some.dll", "SOME.DLL", "some", "Some"] {
-        assert!(its.is_called(&wide(name)), "it's called {name}, too");
+    let path = wide(r"C:\app.d\Some.dll");
+    for name in [
+        "Some.dll",
+        "some.dll",
+        "SOME.DLL",
+        "some",
+        "Some",
+        r"C:\app.d\Some.dll",
+        r"c:\APP.d\some",
+    ] {
+        assert!(means(&wide(name), &path), "it's called {name}, too");
+    }
+    for name in [
+        r"C:\Some.dll",
+        r"app.d\some.dll",
+        r"\some.dll",
+        r"C:\app.d\",
+    ] {
+        let is = means(&wide(name), &path);
+        assert!(!is, "it isn't in this folder: {name}");
     }
     for name in [
         "",
@@ -74,14 +90,20 @@ fn a_library_has_two_names() {
         "som",
         ".dll",
         "some.dll.dll",
-        "C:\\some.dll",
+        "C:/app.d/some.dll",
         "s\u{f8}me",
     ] {
-        assert!(!its.is_called(&wide(name)), "it isn't called {name}");
+        assert!(!means(&wide(name), &path), "it isn't called {name}");
     }
-    // A file that offers nothing has no name.
+    // The program itself has no path here.
+    for name in ["", ".dll", "some"] {
+        assert!(!means(&wide(name), &[]), "{name} is the program");
+    }
+    // Letters of other alphabets are large and small too.
+    assert!(means(&wide("\u{e4}.x"), &wide("C:\\\u{c4}.X")));
+    // A file that offers nothing.
+    let all = some_library();
     let none = Library::new(Image::in_memory(&all), Rva(0x1000), LEN);
-    assert!(!none.is_called(&wide("some")));
     assert_eq!(none.function(b"Runs"), None);
 }
 /// `rust_asks.exe` has asked real Windows about most of these.
@@ -149,7 +171,6 @@ fn any_changed_byte_has_an_answer() {
         for bit in 0..8 {
             all[at] = was ^ (1 << bit);
             let its = Library::new(Image::in_memory(&all), EXPORTS, LEN);
-            its.is_called(&wide("some"));
             for name in ["Runs", "Missing"] {
                 its.function(name.as_bytes());
             }

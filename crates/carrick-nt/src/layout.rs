@@ -1,32 +1,24 @@
 //! Lays a program out in memory: its own file, our libraries, a stack, and the three blocks that they look for.
 use crate::{
-    Folder,
+    Folder, Limit,
     launch::{Laid, Parts, Shared, fits, list},
+    libraries::{Found, Installed, Left, Libraries, OURS},
 };
 use carrick::LaunchSpec;
 use carrick_arch::{PAGE, Pages, Rights, UserVa, VaRange};
 use carrick_nt_abi::{
-    GuestVa, LoadedImage, NtHandle, OurParameters, Peb, Rva, Teb, ThreadData, ThreadSlots,
+    GuestVa, LoadedImage, NtHandle, Numbers, OurParameters, Peb, Rva, Teb, ThreadData, ThreadSlots,
     UnicodeString,
 };
 use carrick_nt_payload::{Image, Lie, Part, Region, Start, Stretch, told_at};
-use carrick_nt_user::{
-    BEHIND_THE_SETS, Line, REGION as HEAP_LEN, Told, is_a_set, large_name, room,
-};
+use carrick_nt_user::{Line, REGION as HEAP_LEN, Told, large_name, room};
 use carrick_pe_loader::{
-    ExportError, ExportProvider, ExportTarget, ImportError, ImportSymbolRef, MappedRegion,
-    MappingError, MappingPlan, PageProtection, PeError, PeExportProvider, PeHeaders, PeLoader,
-    VirtualAddress, VirtualRange, parse_export_directory,
+    ExportProvider, ImportError, ImportSymbolRef, MappedRegion, MappingError, MappingPlan,
+    PageProtection, PeError, PeHeaders, PeLoader, VirtualAddress, VirtualRange, Wanted,
 };
 use carrick_wire::{bytes_of, wrong};
 use std::{error::Error, fmt, io, iter};
 
-/// Our own. `cargo xtask programs` makes them from their sources.
-const NTDLL: &[u8] = include_bytes!("../../../programs/ntdll.dll");
-const KERNEL32: &[u8] = include_bytes!("../../../programs/kernel32.dll");
-const KERNELBASE: &[u8] = include_bytes!("../../../programs/kernelbase.dll");
-const WS2_32: &[u8] = include_bytes!("../../../programs/ws2_32.dll");
-const BCRYPTPRIMITIVES: &[u8] = include_bytes!("../../../programs/bcryptprimitives.dll");
 /// Where a program's first thread begins, in our `ntdll`. It calls the entry point, and ends itself if that returns. The process ends with its
 /// last thread.
 const BEGINS: &str = "carrick_process_start";
@@ -40,17 +32,14 @@ const HEARS: &str = "carrick_exception";
 /// The heap's region has 64 GiB below all of them.
 const HEAP_AT: u64 = 0x7fe0_0000_0000;
 const PARAMETERS_AT: u64 = 0x7ffc_0000_0000;
+/// The list of all images. Its pages can only be read. The program can change that for itself, as for any page of its own. Behind these blocks come our libraries ([`OURS`]) and all others.
+const IMAGES_AT: u64 = 0x7ffc_0400_0000;
 /// The list of all parts that each launch has. A program that starts itself once more gives it to the kernel, with what the new one is told
 /// ([`Told`]).
 const LIST_AT: u64 = 0x7ffc_0800_0000;
 const PROCESS_AT: u64 = 0x7ffc_1000_0000;
 const THREAD_AT: u64 = 0x7ffc_2000_0000;
 const STACK_AT: u64 = 0x7ffc_3000_0000;
-const KERNEL32_AT: u64 = 0x7ffd_0000_0000;
-const NTDLL_AT: u64 = 0x7ffd_1000_0000;
-const BCRYPTPRIMITIVES_AT: u64 = 0x7ffd_2000_0000;
-const KERNELBASE_AT: u64 = 0x7ffd_3000_0000;
-const WS2_32_AT: u64 = 0x7ffd_4000_0000;
 /// Nobody may touch the first pages of the stack's place, so a program that needs more than its stack ends there. They are 64 KiB.
 const GUARD: Pages = Pages(16);
 /// The longest first stack: there has to be room for it before the next thing.
@@ -76,28 +65,65 @@ const LONGEST_PATH: usize = 32_766;
 pub struct Program {
     layout: Layout,
     file: Shared,
+    /// Where its file lies, if it's one of its files.
+    path: Option<String>,
 }
 impl Program {
     /// Bare: somebody's program, all of its file, and nobody has looked at it yet.
     pub fn new(file: &[u8]) -> Result<Program, BadProgram> {
         Program::with_files(file, &Folder::default())
     }
-    /// The same for a program that finds these files on its drive `C:`. It can read them, and nobody can change them.
+    /// The same for a program that finds these files on its drive `C:`. It can read them, and nobody can change them. A library among them isn't one of the
+    /// program's: [`from_files`](Program::from_files) is for that.
     ///
     /// They are in the same file as the program. So a program with other files counts as another program for the room that a machine has.
     ///
     /// Bare: as for [`new`](Program::new).
     pub fn with_files(file: &[u8], files: &Folder) -> Result<Program, BadProgram> {
-        let (layout, bytes) = laid_out(file)?;
+        Program::of(file, &[], files, None)
+    }
+    /// The program whose file lies at this path among these files, such as `C:\app\hello.exe`. **It can name libraries that aren't ours.**
+    ///
+    /// A library that a file names in its list of imports is looked for in this order:
+    ///
+    /// 1. Ours. No file can take their place.
+    /// 2. The folder of the program.
+    /// 3. `C:\Windows\System32`.
+    ///
+    /// All of them are found and laid out here, and lie there from the program's first step to its end. If one is missing or damaged, the error names it, and says
+    /// which file wanted it. One with an entry point is refused, because nobody calls that yet.
+    ///
+    /// [`Parameters::path`] has to say the same path at each launch.
+    pub fn from_files(path: &str, files: &Folder) -> Result<Program, BadProgram> {
+        let its = Installed::of(path, files)?;
+        Program::of(its.file, &its.needs()?, files, Some(path.into()))
+    }
+    /// Bare: a program's file.
+    fn of(
+        file: &[u8],
+        more: &[Found<'_>],
+        files: &Folder,
+        path: Option<String>,
+    ) -> Result<Program, BadProgram> {
+        let (layout, bytes) = laid_out(file, more)?;
         // Whether there's a place for all of it doesn't depend on what it's told.
         layout.list(&Parameters::default())?;
         let file = Shared::of(&bytes, files)?;
-        Ok(Program { layout, file })
+        Ok(Program { layout, file, path })
     }
     /// One more launch. What the program is told goes with it, and not into the file. Nobody hears what the program says, unless you say so.
     pub fn launch(&self, told: &Parameters) -> Result<LaunchSpec, BadProgram> {
+        // It would look for its own file where it isn't.
+        let is_there = |path: &String| large(path).eq(large(&told.path));
+        if !self.path.as_ref().is_none_or(is_there) && !wrong!(ItLiesAnywhere) {
+            return Err(BadProgram::Elsewhere);
+        }
         Ok(self.file.launch(self.layout.list(told)?))
     }
+}
+/// Bare: units of UTF-16.
+fn large(text: &str) -> impl Iterator<Item = u16> {
+    large_name(text.encode_utf16())
 }
 /// What a program is told as it starts.
 ///
@@ -144,6 +170,18 @@ pub enum BadProgram {
         /// Its name, or `#` and its number.
         function: String,
     },
+    /// One of its libraries sends a function on to this one of another library, and no list of imports names that library. Nobody has looked whether there is a file.
+    SentOnToNobody {
+        /// The other library.
+        library: String,
+        /// Its name there, or `#` and its number.
+        function: String,
+    },
+    /// Its libraries send a function on and on, and this is where somebody has stopped.
+    SentOnWithoutEnd {
+        /// The library that would be next.
+        library: String,
+    },
     /// It wants a function of one of our libraries by its number. Ours have other numbers than Windows' own, so it would get a wrong one.
     ByNumber {
         /// The file, as the program calls it.
@@ -168,10 +206,42 @@ pub enum BadProgram {
     ThreadLocal,
     /// It has delay-loaded imports, which are not supported yet.
     DelayImports,
+    /// There is no such file among those that it was given.
+    NoFile {
+        /// Where it was looked for.
+        path: String,
+    },
+    /// Its file lies somewhere else than it is told.
+    Elsewhere,
+    /// A library has an entry point, or functions in a `.tls` list. They would have to hear when the program starts, and nobody tells them yet.
+    EntryPoint,
+    /// A library has no list of the places in it that change if it lies elsewhere, or says that it has none.
+    Fixed,
+    /// A library names the program's own file in its list of imports.
+    NamesTheProgram,
+    /// A library has a part that all processes should share. Each would have its own.
+    SharedData,
+    /// All files of the program together have too much of something.
+    TooMuch(Limit),
+    /// Something is wrong with a library, and not with the program itself.
+    Library {
+        /// The file, as whoever wants it calls it.
+        name: String,
+        /// What is wrong with it.
+        why: Box<BadProgram>,
+    },
     /// The program is copied to a file without a name, where `TMPDIR` says, and that went wrong.
     NoRoom(io::ErrorKind),
     /// The program and its files have more than 16 GiB together.
     TooLarge,
+}
+impl BadProgram {
+    pub(crate) fn of_library(self, name: &str) -> BadProgram {
+        BadProgram::Library {
+            name: name.into(),
+            why: self.into(),
+        }
+    }
 }
 impl From<io::Error> for BadProgram {
     fn from(why: io::Error) -> Self {
@@ -190,6 +260,13 @@ impl From<PeError> for BadProgram {
                 library: dll,
                 number: ordinal,
             }
+        } else if let PeError::Import(ImportError::SentOnToNobody { dll, symbol }) = why {
+            BadProgram::SentOnToNobody {
+                library: dll,
+                function: symbol,
+            }
+        } else if let PeError::Import(ImportError::SentOnWithoutEnd { dll }) = why {
+            BadProgram::SentOnWithoutEnd { library: dll }
         } else {
             BadProgram::File(why)
         }
@@ -216,6 +293,24 @@ impl fmt::Display for BadProgram {
                     "it needs function number {number} of {library}, and we know our functions only by name"
                 )
             }
+            BadProgram::SentOnToNobody { library, function } => {
+                write!(
+                    f,
+                    "a function that it needs is sent on to `{function}` of {library}, and no list of imports names that library"
+                )
+            }
+            BadProgram::SentOnWithoutEnd { library } => {
+                write!(
+                    f,
+                    "a function that it needs is sent on from library to library without an end, and {library} would be next"
+                )
+            }
+            BadProgram::Fixed => f.write_str(
+                "it has no list of relocations, so it can only lie at its own place, and nobody gives it that",
+            ),
+            BadProgram::NamesTheProgram => {
+                f.write_str("it wants functions of the program itself, and nobody looks there yet")
+            }
             BadProgram::Place => f.write_str("it wants to lie where it can't"),
             BadProgram::CommandLine => f.write_str("its command line is too long, or has a zero"),
             BadProgram::Path => f.write_str("its own path is empty or too long, or has a zero"),
@@ -232,6 +327,20 @@ impl fmt::Display for BadProgram {
             BadProgram::DelayImports => {
                 f.write_str("it has delay-loaded imports, which are not supported")
             }
+            BadProgram::NoFile { path } => write!(f, "there is no file {path}"),
+            BadProgram::Elsewhere => {
+                f.write_str("it's told another path than the one where its file is")
+            }
+            BadProgram::EntryPoint => {
+                f.write_str("it has an entry point, and nobody calls those of libraries yet")
+            }
+            BadProgram::SharedData => {
+                f.write_str("it has a part that all processes should share, and nobody can yet")
+            }
+            BadProgram::TooMuch(what) => {
+                write!(f, "a program and its libraries may have {what} together")
+            }
+            BadProgram::Library { name, why } => write!(f, "{name} can't be used: {why}"),
             BadProgram::NoRoom(why) => write!(f, "there is no file for its bytes: {why}"),
             BadProgram::TooLarge => {
                 let most = carrick_wire::image::MOST >> 30;
@@ -306,6 +415,12 @@ fn blocks(stack: (u64, u64)) -> [Piece; 2] {
 ///
 /// Bare: that list, and what goes into the file.
 fn with_its_list(start: Start, mut parts: Parts) -> Result<(Vec<u8>, Vec<u8>), BadProgram> {
+    // The list itself is one more, and what the program is told is another.
+    let count = parts.all.len().saturating_add(2);
+    if !wrong!(NobodyCountsTheParts) {
+        let mut left = Left::ALL;
+        left.takes(Limit::Parts, count)?
+    }
     let none = Part {
         pages: VaRange {
             start: UserVa::new(LIST_AT).ok_or(BadProgram::Place)?,
@@ -330,37 +445,96 @@ fn with_its_list(start: Start, mut parts: Parts) -> Result<(Vec<u8>, Vec<u8>), B
     parts.bytes.extend_from_slice(&list);
     Ok((list, parts.bytes))
 }
+/// What our libraries know of each image, and the paths behind that list.
+fn list_of(images: Vec<(LoadedImage, String)>) -> Result<Piece, BadProgram> {
+    let mut texts = Vec::new();
+    let mut bytes = Vec::new();
+    let len = images.len().checked_mul(size_of::<LoadedImage>());
+    let texts_at = len.and_then(|len| IMAGES_AT.checked_add(len as u64));
+    let texts_at = texts_at.ok_or(BadProgram::Place)?;
+    for (mut image, path) in images {
+        let units: Vec<u16> = path.encode_utf16().collect();
+        let len = u16::try_from(size_of_val(&units[..])).map_err(|_| BadProgram::Path)?;
+        if len != 0 {
+            let at = texts_at.checked_add(texts.len() as u64);
+            let at = GuestVa::new(at.ok_or(BadProgram::Place)?);
+            image.path = UnicodeString::new(len, len, at)
+        }
+        bytes.extend_from_slice(bytes_of(&image));
+        texts.extend(units.iter().flat_map(|unit| bytes_of(unit).to_vec()))
+    }
+    bytes.extend(texts);
+    let rights = if wrong!(TheListCanBeWritten) {
+        WRITE
+    } else {
+        READ
+    };
+    Ok(Piece {
+        at: IMAGES_AT,
+        pages: pages_for(bytes.len()),
+        rights: Some(rights),
+        begins: Some(Region::Own),
+        bytes,
+    })
+}
 /// The second one is what goes into the file.
 ///
 /// Bare: a program's file, and the bytes of all parts.
-fn laid_out(file: &[u8]) -> Result<(Layout, Vec<u8>), BadProgram> {
+fn laid_out(file: &[u8], more: &[Found<'_>]) -> Result<(Layout, Vec<u8>), BadProgram> {
     let mut all = Vec::new();
     let mut libraries = Libraries::default();
-    let ntdll = lay_out(NTDLL, Some(NTDLL_AT), &libraries, &mut all)?;
-    let [begins, hears] = libraries.add("ntdll.dll", NTDLL, ntdll.image_base)?;
-    let kernel32 = lay_out(KERNEL32, Some(KERNEL32_AT), &libraries, &mut all)?;
-    libraries.add("kernel32.dll", KERNEL32, kernel32.image_base)?;
-    let base = lay_out(KERNELBASE, Some(KERNELBASE_AT), &libraries, &mut all)?;
-    libraries.add(BEHIND_THE_SETS, KERNELBASE, base.image_base)?;
-    let random = lay_out(
-        BCRYPTPRIMITIVES,
-        Some(BCRYPTPRIMITIVES_AT),
-        &libraries,
-        &mut all,
-    )?;
-    libraries.add("bcryptprimitives.dll", BCRYPTPRIMITIVES, random.image_base)?;
-    let sockets = lay_out(WS2_32, Some(WS2_32_AT), &libraries, &mut all)?;
-    libraries.add("ws2_32.dll", WS2_32, sockets.image_base)?;
-    let own = lay_out(file, None, &libraries, &mut all)?;
-
-    let images = [
-        loaded(file, &own)?,
-        loaded(KERNEL32, &kernel32)?,
-        loaded(NTDLL, &ntdll)?,
-        loaded(BCRYPTPRIMITIVES, &random)?,
-        loaded(KERNELBASE, &base)?,
-        loaded(WS2_32, &sockets)?,
-    ];
+    let mut images = Vec::new();
+    for its in &OURS {
+        let numbers = Numbers::OURS;
+        let plan = lay_out(
+            its.file,
+            Some(its.at),
+            Wanted::Program,
+            &libraries,
+            &mut all,
+        )?;
+        images.push((
+            loaded(its.file, Wanted::Program, numbers, &plan)?,
+            format!(r"C:\Windows\system32\{}", its.name),
+        ));
+        libraries.ours(its)?
+    }
+    // They can name each other, so all are known before the first is laid out.
+    for its in more {
+        libraries
+            .found(its)
+            .map_err(|why| why.of_library(&its.name))?
+    }
+    for its in more {
+        let numbers = if wrong!(AllNumbersAreOurs) {
+            Numbers::OURS
+        } else {
+            Numbers::OF_ITS_FILE
+        };
+        let at = Some(its.at.as_u64());
+        let plan = lay_out(its.file, at, Wanted::Library, &libraries, &mut all);
+        let image = plan.and_then(|plan| loaded(its.file, Wanted::Library, numbers, &plan));
+        let image = image.map_err(|why| why.of_library(&its.name))?;
+        let path = if wrong!(ALibraryHasOnlyItsName) {
+            &its.name
+        } else {
+            &its.path
+        };
+        images.push((image, path.clone()))
+    }
+    let own = lay_out(file, None, Wanted::Program, &libraries, &mut all)?;
+    let numbers = Numbers::OF_ITS_FILE;
+    images.insert(
+        0,
+        (loaded(file, Wanted::Program, numbers, &own)?, String::new()),
+    );
+    let images_count = images.len() as u64;
+    all.push(list_of(images)?);
+    let of_ntdll = |function| {
+        let its = (&libraries).resolve("ntdll.dll", ImportSymbolRef::Named(function));
+        its.map_err(PeError::Import).map(VirtualAddress::as_u64)
+    };
+    let (begins, hears) = (of_ntdll(BEGINS)?, of_ntdll(HEARS)?);
     let stack = stack_of(file)?;
     let stack_end = LOWEST.saturating_add(stack.bytes());
     let thread_data = thread_data(&own)?;
@@ -401,11 +575,11 @@ fn laid_out(file: &[u8]) -> Result<(Layout, Vec<u8>), BadProgram> {
     }
     let place = |at| UserVa::new(at).ok_or(BadProgram::Place);
     let start = Start {
-        pc: place(begins.ok_or(BadProgram::Place)?.as_u64())?,
+        pc: place(begins)?,
         sp: place(sp)?,
         entry: place(own.entry_point.as_u64())?,
         thread: place(THREAD_AT)?,
-        exceptions: place(hears.ok_or(BadProgram::Place)?.as_u64())?,
+        exceptions: place(hears)?,
     };
     all.sort_by_key(|piece| piece.at);
     let parts = parts_of(&all, Lie::InTheFile)?;
@@ -418,7 +592,8 @@ fn laid_out(file: &[u8]) -> Result<(Layout, Vec<u8>), BadProgram> {
         folder: UnicodeString::default(),
         list: GuestVa::new(LIST_AT),
         list_len: list.len() as u64,
-        images,
+        images: GuestVa::new(IMAGES_AT),
+        images_count,
         stack_len: stack.bytes(),
         thread_data,
         heap: GuestVa::new(HEAP_AT),
@@ -562,8 +737,13 @@ fn number_data(plan: &MappingPlan<'_>, whole: &mut [u8]) -> Result<(), BadProgra
     Ok(())
 }
 /// What our `ntdll` has to know of a file that lies there, to find its functions.
-fn loaded(file: &[u8], plan: &MappingPlan<'_>) -> Result<LoadedImage, BadProgram> {
-    let heads = PeHeaders::parse(file)?;
+fn loaded(
+    file: &[u8],
+    wanted: Wanted,
+    numbers: Numbers,
+    plan: &MappingPlan<'_>,
+) -> Result<LoadedImage, BadProgram> {
+    let heads = PeHeaders::parse_as(file, wanted)?;
     // "Exception Table" in "Optional header data directories".
     let functions = heads.data_directory(3);
     // "Export Table", in the same list.
@@ -575,7 +755,8 @@ fn loaded(file: &[u8], plan: &MappingPlan<'_>) -> Result<LoadedImage, BadProgram
         functions_len: functions.map_or(0, |its| its.size),
         exports: exports.map_or(Rva(0), |its| its.virtual_address),
         exports_len: exports.map_or(0, |its| its.size),
-        _gap: 0,
+        numbers,
+        path: UnicodeString::empty(),
     })
 }
 fn parts_of(all: &[Piece], lie: Lie) -> Result<Parts, BadProgram> {
@@ -603,69 +784,15 @@ fn parts_of(all: &[Piece], lie: Lie) -> Result<Parts, BadProgram> {
     Parts::of(&parts.ok_or(BadProgram::Place)?, lie)
 }
 
-/// What a file can find by its name when it's laid out.
-#[derive(Default)]
-struct Libraries(PeExportProvider);
-impl Libraries {
-    /// Returns where a thread begins, and where it hears of an exception, if this library has that.
-    fn add(
-        &mut self,
-        name: &str,
-        file: &[u8],
-        base: VirtualAddress,
-    ) -> Result<[Option<VirtualAddress>; 2], BadProgram> {
-        let headers = PeHeaders::parse(file)?;
-        let none = |_: ExportError| BadProgram::Missing {
-            library: name.into(),
-            function: "anything".into(),
-        };
-        let exports = parse_export_directory(&headers, file).map_err(none)?;
-        let exports = exports.ok_or(BadProgram::Place)?;
-        let ours = [BEGINS, HEARS].map(|name| match exports.find_by_name(name)?.target {
-            ExportTarget::Rva(rva) => base.place(rva),
-            ExportTarget::Forwarder(_) => None,
-        });
-        self.0.register_module(name, base, exports);
-        Ok(ours)
-    }
-}
-impl ExportProvider for &Libraries {
-    fn resolve(
-        &self,
-        dll: &str,
-        symbol: ImportSymbolRef<'_>,
-    ) -> Result<VirtualAddress, ImportError> {
-        let name: Vec<_> = dll.encode_utf16().collect();
-        let is_a_set = is_a_set(&name) && !wrong!(NobodyKnowsTheSets);
-        let its = if is_a_set { BEHIND_THE_SETS } else { dll };
-        // Only our own libraries are in here, and their numbers aren't Windows' (`winsock_start.exe` has `WSAStartup`: 1 here, 115 there).
-        if let ImportSymbolRef::Ordinal(ordinal) = symbol
-            && self.0.has(its)
-            && !wrong!(OurNumbersAreWindows)
-        {
-            let dll = dll.into();
-            return Err(ImportError::OnlyByName { dll, ordinal });
-        }
-        // A program that misses something hears the name that it has in its file.
-        let mut found = self.0.resolve(its, symbol);
-        if let Err(ImportError::SymbolNotFound { dll: named, .. }) = &mut found {
-            *named = dll.into()
-        }
-        if wrong!(AMissingImportPasses) {
-            return found.or(Ok(VirtualAddress::new(NTDLL_AT)));
-        }
-        found
-    }
-}
-
 /// Adds the parts of a file, each with its own rights. Without a place it goes where its file wants to be.
 fn lay_out<'f>(
     file: &'f [u8],
     at: Option<u64>,
+    wanted: Wanted,
     libraries: &Libraries,
     all: &mut Vec<Piece>,
 ) -> Result<MappingPlan<'f>, BadProgram> {
-    let mut loader = PeLoader::new(libraries);
+    let mut loader = PeLoader::new(libraries).wanted(wanted);
     if let Some(at) = at {
         loader = loader.with_base(VirtualAddress::new(at))
     }
@@ -715,6 +842,14 @@ fn lay_out<'f>(
         })
     }
     Ok(plan)
+}
+/// Only for a test: each of these is laid out, and nothing comes of it.
+#[cfg(test)]
+pub(crate) fn looks_at(more: &[Found<'_>], libraries: &Libraries) -> Result<(), BadProgram> {
+    more.iter().try_for_each(|its| {
+        let at = Some(its.at.as_u64());
+        lay_out(its.file, at, Wanted::Library, libraries, &mut Vec::new()).map(drop)
+    })
 }
 /// Its heads may say any length, and here all of it lies in our own memory for a while. No program has asked for more yet.
 const LARGEST: usize = 64 << 20;
