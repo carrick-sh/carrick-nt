@@ -6,7 +6,7 @@
 use crate::{
     asks,
     exceptions::carrick_unwind,
-    threads::{block, our_parameters},
+    threads::{block, images, our_parameters},
 };
 use carrick_nt_abi::{
     exception::{Context, Dispatcher, ExceptionRecord},
@@ -99,7 +99,9 @@ type Function = unsafe extern "system" fn(GuestVa, u32, GuestVa);
 unsafe fn calls(its: &ThreadData, why: Reason) {
     // SAFETY: the list is in the program, and our loader has seen its end. The functions are the program's.
     unsafe {
-        let image = (*our_parameters()).images[0].base;
+        let image = images(&*our_parameters())
+            .first()
+            .map_or(GuestVa::NULL, |its| its.base);
         let mut next = its.functions.as_u64() as *const Option<Function>;
         if next.is_null() {
             return;

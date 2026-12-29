@@ -108,6 +108,39 @@ fn the_list_of_names_lies_in_the_file() {
     }
 }
 
+/// Nobody can ask for a longer name than an import has, or for more functions than there are numbers.
+#[test]
+fn a_list_of_exports_has_limits() {
+    let named = |len: usize| {
+        let mut names = vec![b'a'; len];
+        names.push(0);
+        exports(&made::with_named(&hello(), 1, 1, &[(0, 0)], &names))
+    };
+    let its = named(1024).expect("the longest name");
+    assert!(its.find_by_name(&"a".repeat(1024)).is_some());
+    for len in [1025, 100_000] {
+        let why = named(len).expect_err("a name with 1,025 bytes");
+        assert!(
+            matches!(why, ExportError::NameTooLong { limit: 1024, .. }),
+            "{why}"
+        );
+    }
+    let many = |count: usize| {
+        exports(&made::with_named(
+            &hello(),
+            1,
+            1,
+            &vec![(0, 0); count],
+            b"\0",
+        ))
+    };
+    assert!(many(1 << 16).is_ok());
+    let why = many((1 << 16) + 1).expect_err("more names than numbers");
+    assert!(
+        matches!(why, ExportError::TooMany { limit: 65_536 }),
+        "{why}"
+    );
+}
 #[test]
 fn a_delayed_import_is_whole() {
     let file = made::with_delayed(&hello());

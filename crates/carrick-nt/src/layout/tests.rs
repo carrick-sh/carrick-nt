@@ -1,7 +1,8 @@
 use super::*;
 use crate::launch::MOST;
+use crate::libraries::Ours;
 use carrick_nt_payload::Image;
-use carrick_wire::bytes_of;
+use carrick_wire::{Cursor, bytes_of};
 use std::{fs, path::Path};
 
 fn kept(name: &str) -> Vec<u8> {
@@ -13,7 +14,7 @@ fn hello() -> Vec<u8> {
 }
 /// The payload of its launch. Nobody makes a file for that.
 fn first(file: &[u8], told: &Parameters) -> Result<Vec<u8>, BadProgram> {
-    laid_out(file)?.0.list(told)
+    laid_out(file, &[])?.0.list(told)
 }
 fn right(file: &[u8]) -> Vec<u8> {
     first(file, &Parameters::default()).expect("it can start")
@@ -37,14 +38,8 @@ fn every_part_of_a_file_lies_where_its_section_does() {
     let image = Image::read(&all).expect("an image");
     let parts: Vec<_> = image.parts().collect();
     let mut known = 0;
-    for (file, at) in [
-        (kept("hello_console.exe"), None),
-        (NTDLL.to_vec(), Some(NTDLL_AT)),
-        (KERNEL32.to_vec(), Some(KERNEL32_AT)),
-        (BCRYPTPRIMITIVES.to_vec(), Some(BCRYPTPRIMITIVES_AT)),
-        (KERNELBASE.to_vec(), Some(KERNELBASE_AT)),
-        (WS2_32.to_vec(), Some(WS2_32_AT)),
-    ] {
+    let ours = OURS.iter().map(|its| (its.file.to_vec(), Some(its.at)));
+    for (file, at) in ours.chain([(kept("hello_console.exe"), None)]) {
         let sections = sections(&file, at);
         assert!(!sections.is_empty());
         for (at, _) in &sections {
@@ -54,8 +49,8 @@ fn every_part_of_a_file_lies_where_its_section_does() {
         // Its headers too.
         known += sections.len() + 1;
     }
-    // The stack and the pages below it, the three blocks, and the heap.
-    assert_eq!(parts.len(), known + 6);
+    // The stack and the pages below it, the three blocks, the list of images, and the heap.
+    assert_eq!(parts.len(), known + 7);
 }
 /// `address_waits.exe` asks for `WaitOnAddress` as programs in Rust do, by the name of a set.
 #[test]
@@ -68,19 +63,62 @@ fn a_set_is_a_library() {
         asks.any(|one| one.dll_name == SET),
         "it asks by another name"
     );
-    let program = laid_out(&file).map(|_| ());
+    let program = laid_out(&file, &[]).map(|_| ());
     assert_eq!(program, Ok(()), "a program of Rust's kind doesn't start");
+}
+/// The program can only read the list from its first step on. It says of each library where its file lies, and what the numbers of its functions are worth.
+#[test]
+fn the_list_of_images_is_for_reading() {
+    const PATH: &str = r"C:\app\more\carrick_a.dll";
+    let a = Found {
+        path: PATH.into(),
+        name: "CARRICK_A.dll".into(),
+        // Any file that our reader takes for a library does.
+        file: OURS[0].file,
+        at: VirtualAddress::new(0x7ffd_5000_0000),
+    };
+    let (layout, bytes) = laid_out(&hello(), &[a]).expect("it can start");
+    let list = layout
+        .parts
+        .iter()
+        .find(|its| its.pages.start.get() == IMAGES_AT);
+    let list = list.expect("the list");
+    assert_eq!(list.rights, Some(READ), "it can be written to");
+    let from = usize::try_from(list.bytes.from()).expect("a place");
+    let len = usize::try_from(list.bytes.len()).expect("a length");
+    let bytes = &bytes[from..from + len];
+    let mut all = Cursor::new(bytes);
+    let all: Vec<LoadedImage> = (0..layout.images_count)
+        .map(|_| all.take().expect("an image"))
+        .collect();
+    let its = all.last().expect("the library");
+    assert_eq!(
+        its.numbers,
+        Numbers::OF_ITS_FILE,
+        "its numbers are its file's"
+    );
+    let ours = &all[1..=OURS.len()];
+    assert!(ours.iter().all(|its| its.numbers == Numbers::OURS));
+    let at = usize::try_from(its.path.buffer.as_u64() - IMAGES_AT).expect("a place");
+    let path = PATH
+        .encode_utf16()
+        .flat_map(|unit| bytes_of(&unit).to_vec());
+    let path: Vec<u8> = path.collect();
+    assert_eq!(
+        usize::from(its.path.length),
+        path.len(),
+        "its path isn't whole"
+    );
+    // Zeros at the end of the list are in no file, and the last letter's second byte is one.
+    let end = bytes.len().min(at + path.len());
+    assert_eq!(bytes[at..end], path[..end - at], "its path isn't whole");
 }
 #[test]
 fn only_code_may_run() {
     let all = right(&hello());
     let image = Image::read(&all).expect("an image");
     let mut code = sections(&kept("hello_console.exe"), None);
-    code.extend(sections(NTDLL, Some(NTDLL_AT)));
-    code.extend(sections(KERNEL32, Some(KERNEL32_AT)));
-    code.extend(sections(BCRYPTPRIMITIVES, Some(BCRYPTPRIMITIVES_AT)));
-    code.extend(sections(KERNELBASE, Some(KERNELBASE_AT)));
-    code.extend(sections(WS2_32, Some(WS2_32_AT)));
+    code.extend(OURS.iter().flat_map(|its| sections(its.file, Some(its.at))));
     let mut runs = 0;
     for part in image.parts() {
         let at = part.pages.start.get();
@@ -116,8 +154,8 @@ fn it_begins_as_if_it_were_called() {
             parts.find(|part| (part.pages.start..).contains(&at) && part.pages.end() > at.get());
         part.expect("a part").pages.start.get()
     };
-    assert_eq!(begins_in(start.pc), NTDLL_AT + 0x1000);
-    assert_eq!(begins_in(start.exceptions), NTDLL_AT + 0x1000);
+    assert_eq!(begins_in(start.pc), OURS[0].at + 0x1000);
+    assert_eq!(begins_in(start.exceptions), OURS[0].at + 0x1000);
     assert_ne!(start.exceptions, start.pc, "both are the same function");
     assert_eq!(begins_in(start.entry), 0x1_4000_1000);
     assert_eq!(begins_in(start.thread), THREAD_AT);
@@ -178,7 +216,7 @@ fn a_missing_import_is_named() {
     let at = file.windows(name.len()).position(|its| its == name);
     let at = at.expect("the import's name");
     file[at..at + 5].copy_from_slice(b"Erase");
-    let done = laid_out(&file).map(drop);
+    let done = laid_out(&file, &[]).map(drop);
     let why = done.expect_err("it has been laid out");
     let missing = BadProgram::Missing {
         library: "KERNEL32.dll".into(),
@@ -218,7 +256,9 @@ fn a_function_of_ours_has_no_number() {
             let mut to = carrick_wire::Writer::new(&mut file[*at..]);
             to.put(&(1 << 63 | u64::from(number))).expect("room");
         }
-        let why = laid_out(&file).map(drop).expect_err("it has been laid out");
+        let why = laid_out(&file, &[])
+            .map(drop)
+            .expect_err("it has been laid out");
         let library = "ws2_32.dll".to_owned();
         assert_eq!(
             why.to_string(),
@@ -234,7 +274,7 @@ fn a_function_of_ours_has_no_number() {
             library: "xs2_32.dll".into(),
             function: format!("#{number}"),
         };
-        assert_eq!(laid_out(&file).map(drop), Err(missing));
+        assert_eq!(laid_out(&file, &[]).map(drop), Err(missing));
     }
 }
 #[test]
@@ -262,7 +302,7 @@ fn what_cant_be_said_is_refused() {
         };
         assert_eq!(refuses(bad), Some(BadProgram::Environment), "{name:?}");
     }
-    assert!(matches!(laid_out(b"MZ"), Err(BadProgram::File(_))));
+    assert!(matches!(laid_out(b"MZ", &[]), Err(BadProgram::File(_))));
 }
 /// Whoever starts a program says its words in any order. Windows' page about them: "All strings in the environment block must be sorted
 /// alphabetically by name. The sort is case-insensitive, Unicode order, without regard to locale" (Changing Environment Variables).
@@ -341,7 +381,7 @@ fn with_thread_data(says: impl FnOnce(u64) -> [u64; 5]) -> Vec<u8> {
 #[test]
 fn a_threads_own_data_lies_above_its_stack() {
     let parts = |file: &[u8]| {
-        let (layout, bytes) = laid_out(file).expect("it can start");
+        let (layout, bytes) = laid_out(file, &[]).expect("it can start");
         let stack = layout
             .parts
             .iter()
@@ -377,7 +417,8 @@ fn a_threads_own_data_lies_above_its_stack() {
 }
 #[test]
 fn thread_data_has_to_be_in_the_file() {
-    let refuses = |says: fn(u64) -> [u64; 5]| laid_out(&with_thread_data(says)).map(drop).err();
+    let refuses =
+        |says: fn(u64) -> [u64; 5]| laid_out(&with_thread_data(says), &[]).map(drop).err();
     let no = Some(BadProgram::ThreadLocal);
     assert_eq!(
         refuses(|at| [0, 0, at, 0, 0]),
@@ -401,7 +442,7 @@ fn thread_data_has_to_be_in_the_file() {
     let long = refuses(|at| [at, at, at, 0, LONGEST_STACK]);
     assert_eq!(long, Some(BadProgram::Place));
     // Ours have none, and nobody would fill it.
-    for ours in [NTDLL, KERNEL32, KERNELBASE, BCRYPTPRIMITIVES, WS2_32] {
+    for Ours { file: ours, .. } in OURS {
         let heads = PeHeaders::parse(ours).expect("a library");
         assert!(heads.data_directory(9).is_none_or(|its| !its.is_present()));
     }
@@ -416,7 +457,7 @@ fn a_part_can_be_called_headers() {
     for nth in 0..heads.sections.len() {
         file[sections + 40 * nth..][..8].copy_from_slice(b"headers\0")
     }
-    let end = laid_out(&file).map(drop).err();
+    let end = laid_out(&file, &[]).map(drop).err();
     assert_eq!(end, None, "a part was taken for the heads");
 }
 
@@ -441,7 +482,7 @@ fn thread_data_isnt_in_a_gap() {
         // The list of its functions is in the last part.
         let functions = heads.data_directory(3).expect("its functions");
         moves(optional + 112 + 3 * 8, functions.virtual_address.0);
-        laid_out(&file).map(drop).err()
+        laid_out(&file, &[]).map(drop).err()
     };
     let no = Some(BadProgram::ThreadLocal);
     assert_eq!(laid_out_with(&|at| [at, at + 8, at, 0, 0]), None);
@@ -497,7 +538,7 @@ fn delay_imports_are_refused() {
     writer.put(&base_rva).expect("rva fits");
     writer.put(&64u32).expect("size fits");
 
-    let why = laid_out(&file)
+    let why = laid_out(&file, &[])
         .map(drop)
         .expect_err("delay imports were ignored");
     assert_eq!(why, BadProgram::DelayImports);

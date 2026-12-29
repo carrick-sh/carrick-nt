@@ -1,12 +1,11 @@
 //! How a program finds a library, and a function in it, by their names (`library_names.json`).
+use crate::large_name;
 use carrick_nt_abi::{
     Image, Rva,
     exports::{ExportDirectory, OURS},
 };
 use carrick_wire::wrong;
 
-/// Longer than any name of ours. Somebody else's file may have no zero for a long time.
-const LONGEST_NAME: usize = 260;
 const POINT: u16 = b'.' as u16;
 
 /// A library that lies in memory.
@@ -31,24 +30,8 @@ impl<'a> Library<'a> {
     fn says(&self) -> Option<ExportDirectory> {
         self.image.at(self.exports)?.take()
     }
-    /// Whether a program means this one. Small and large letters are the same. If the name has no point, it means a `.dll`.
-    ///
-    /// A path is no name, and here nobody has it.
-    ///
-    /// Bare: what a program has written, in UTF-16.
-    pub fn is_called(&self, wanted: &[u16]) -> bool {
-        let its = self.says().and_then(|its| self.image.at(its.name));
-        let Some(Ok(its)) = its.map(|its| its.text(LONGEST_NAME)) else {
-            return false;
-        };
-        let has_point = wanted.contains(&POINT) || wrong!(EveryNameIsWhole);
-        let ending: &[u8] = if has_point { b"" } else { b".dll" };
-        let wanted = wanted.iter().copied().map(small);
-        let wanted = wanted.chain(ending.iter().map(|byte| u16::from(*byte)));
-        wanted.eq(its.iter().map(|byte| small(u16::from(*byte))))
-    }
     /// Where a function begins. "The spelling and case" must be the library's. What is only for ourselves isn't there, and neither is one that
-    /// lives in another library: ours have none, and a program's own file can't say so yet.
+    /// lives in another library: nobody goes on to that one yet.
     ///
     /// Bare: what a program has written.
     pub fn function(&self, wanted: &[u8]) -> Option<Rva> {
@@ -75,6 +58,39 @@ impl<'a> Library<'a> {
         }
         None
     }
+}
+/// Whether a program means the library whose file has this path. Small and large letters are the same, as in any name of a file.
+///
+/// It can say the name alone, or the whole path. If the name has no point, it means a `.dll`.
+///
+/// Bare: both are in UTF-16, and `wanted` is what a program has written.
+pub fn means(wanted: &[u16], path: &[u16]) -> bool {
+    const BACKSLASH: u16 = b'\\' as u16;
+    let name = |its: &[u16]| {
+        let behind = its.iter().rposition(|letter| *letter == BACKSLASH);
+        behind.map_or(0, |at| at.saturating_add(1))
+    };
+    let at = name(wanted);
+    let is_a_path = at != 0 && !wrong!(OnlyTheNameCounts);
+    let its = if is_a_path {
+        Some(path)
+    } else {
+        path.get(name(path)..)
+    };
+    let has_point = wanted.get(at..).is_some_and(|name| name.contains(&POINT));
+    let ending: &[u8] = if has_point || wrong!(EveryNameIsWhole) {
+        b""
+    } else {
+        b".dll"
+    };
+    let ending = ending.iter().map(|byte| u16::from(*byte));
+    let wanted = if is_a_path {
+        wanted
+    } else {
+        wanted.get(at..).unwrap_or_default()
+    };
+    let wanted = large_name(wanted.iter().copied().chain(ending));
+    its.is_some_and(|its| !its.is_empty() && wanted.eq(large_name(its.iter().copied())))
 }
 /// What is behind each of the names that [`is_a_set`] knows.
 pub const BEHIND_THE_SETS: &str = "kernelbase.dll";

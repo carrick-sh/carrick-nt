@@ -20,6 +20,18 @@ carrick_wire::mistakes! {
     ADelayedImportInPart => ["carrick-pe-loader a_delayed_import_is_whole" says "a delayed import without a place for the addresses was read"];
     /// A list of callbacks that the file cuts off is taken for the whole list.
     CallbacksWithoutAnEnd => ["carrick-pe-loader the_callbacks_have_a_place_and_an_end" says "callbacks without an end were read"];
+    /// A program asks for `accept` by the number that it has on Windows, and gets `WSAStartup`. A library can send it there too.
+    OurNumbersAreWindows => ["carrick-nt layout::tests::a_function_of_ours_has_no_number" says "it has been laid out"];
+    /// An exported name may be as long as the file.
+    ExportedNamesHaveNoLimit => ["carrick-pe-loader a_list_of_exports_has_limits" says "a name with 1,025 bytes"];
+    /// A list of exports may have any number of names.
+    AnyNumberOfNames => ["carrick-pe-loader a_list_of_exports_has_limits" says "more names than numbers"];
+    /// A library sends a function on to a set of functions, and nobody knows that name.
+    ASetIsNobodysName => ["carrick-nt libraries::tests::a_function_can_be_sent_on" says "to a set of ours"];
+    /// A library sends a function on to a library that isn't there, and the program hears that this one hasn't got it.
+    NobodySaysWhereItWasSent => ["carrick-nt libraries::tests::a_function_can_be_sent_on" says "to one that nobody names"];
+    /// Whatever has the heads of a program is taken for a library.
+    AnyFileIsALibrary => ["carrick-nt libraries::tests::nothing_is_left_out_without_a_word" says "it isn't marked as a library"];
     /// Libraries don't count towards the limit on imports.
     OnlyFunctionsCount => ["carrick-pe-loader libraries_count_towards_the_limit_on_imports" says "one library too many"];
     /// Whoever reads a list goes on through the file, and not only to the end of its section.

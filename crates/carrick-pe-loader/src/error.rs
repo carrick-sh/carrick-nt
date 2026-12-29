@@ -28,6 +28,9 @@ pub enum PeError {
     /// File is not marked as an executable image.
     /// PE Specification Section 3.3.2: Characteristics (IMAGE_FILE_EXECUTABLE_IMAGE = 0x0002).
     NotAnExecutableImage(u16),
+    /// A library was wanted, and the file isn't marked as one.
+    /// PE Specification Section 3.3.2: Characteristics (IMAGE_FILE_DLL = 0x2000).
+    NotALibrary(u16),
     /// Optional header magic mismatch (expected PE32+ 0x020B).
     /// PE Specification Section 3.4.1: Optional Header Standard Fields.
     UnsupportedOptionalHeaderMagic(u16),
@@ -80,6 +83,9 @@ pub enum PeError {
     /// Import directory or thunk resolution error.
     /// PE Specification Section 6.4: The .idata Section.
     Import(ImportError),
+    /// The list of what a library offers is damaged.
+    /// PE Specification Section 6.3: The .edata Section.
+    Export(ExportError),
     /// Thread Local Storage directory error.
     /// PE Specification Section 6.7: The .tls Section.
     Tls(TlsError),
@@ -137,6 +143,10 @@ pub enum ImportError {
     OrdinalNotFound { dll: String, ordinal: u16 },
     /// The library is there, and whoever provides it gives its functions only by their names.
     OnlyByName { dll: String, ordinal: u16 },
+    /// A library sends the function on to this one of another library, and no list of imports names that. Whether there is a file nobody has looked.
+    SentOnToNobody { dll: String, symbol: String },
+    /// A function is sent on and on, and the last one would be in this library.
+    SentOnWithoutEnd { dll: String },
     /// An import DLL or symbol name exceeds the configured length limit.
     NameTooLong { rva: Rva, limit: usize },
     /// The import table exceeds the configured import count limit.
@@ -163,6 +173,10 @@ pub enum ExportError {
     InvalidString { rva: Rva },
     /// All names together are longer than the file, so some of them share their text. No linker writes that.
     NamesTooLong { limit: usize },
+    /// A name, or the text of a function that is sent on, is longer than any name in a list of imports can be.
+    NameTooLong { rva: Rva, limit: usize },
+    /// There are more functions or more names than there are numbers for them.
+    TooMany { limit: usize },
     /// A name is for the function with this place in the list, and there is none.
     NameWithoutFunction { index: u16 },
     /// Some functions have a number of more than 16 bits. The first number is `base`.
@@ -215,6 +229,12 @@ impl From<ImportError> for PeError {
     }
 }
 
+impl From<ExportError> for PeError {
+    fn from(e: ExportError) -> Self {
+        PeError::Export(e)
+    }
+}
+
 impl From<TlsError> for PeError {
     fn from(e: TlsError) -> Self {
         PeError::Tls(e)
@@ -255,6 +275,12 @@ impl fmt::Display for PeError {
                 write!(
                     f,
                     "unsupported machine architecture: expected AMD64 (0x8664), got 0x{m:04x}"
+                )
+            }
+            PeError::NotALibrary(chars) => {
+                write!(
+                    f,
+                    "it isn't marked as a library (characteristics: 0x{chars:04x})"
                 )
             }
             PeError::NotAnExecutableImage(chars) => {
@@ -332,6 +358,7 @@ impl fmt::Display for PeError {
             PeError::Relocation(e) => write!(f, "relocation error: {e}"),
             PeError::Import(e) => write!(f, "import error: {e}"),
             PeError::Tls(e) => write!(f, "tls error: {e}"),
+            PeError::Export(e) => write!(f, "export error: {e}"),
             PeError::Mapping(e) => write!(f, "mapping error: {e}"),
         }
     }
@@ -408,6 +435,18 @@ impl fmt::Display for ImportError {
             ImportError::OrdinalNotFound { dll, ordinal } => {
                 write!(f, "ordinal #{ordinal} from '{dll}' could not be resolved")
             }
+            ImportError::SentOnToNobody { dll, symbol } => {
+                write!(
+                    f,
+                    "a function is sent on to '{symbol}' of '{dll}', and nobody has named that library"
+                )
+            }
+            ImportError::SentOnWithoutEnd { dll } => {
+                write!(
+                    f,
+                    "a function is sent on without an end, and '{dll}' would be next"
+                )
+            }
             ImportError::OnlyByName { dll, ordinal } => {
                 write!(
                     f,
@@ -478,6 +517,12 @@ impl fmt::Display for ExportError {
             }
             ExportError::InvalidString { rva } => {
                 write!(f, "export string at RVA {rva} is not null-terminated")
+            }
+            ExportError::NameTooLong { rva, limit } => {
+                write!(f, "export string at RVA {rva} is longer than {limit} bytes")
+            }
+            ExportError::TooMany { limit } => {
+                write!(f, "there are more than {limit} functions or names")
             }
             ExportError::NameWithoutFunction { index } => {
                 write!(
