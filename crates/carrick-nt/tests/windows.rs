@@ -10,9 +10,9 @@ use carrick_conformance_nt::{
         FILE_OPENS, FIRST_CALLS, HANDLER_EDGES, HANDLER_ENDS, HANDLER_LOOKS, HANDLER_RULES,
         HEAP_RULES, HELLO_CONSOLE, Kept, LAST_WORDS, LEFT_BEHIND, LEFT_TWICE, LIBRARY_NAMES,
         LIST_FAILS, MEMORY_PAGES, MORE_ANSWERS, MUTEX_EDGES, NULL_DEVICE, ODD_UNWINDS,
-        ONE_AT_A_TIME, RETURNS, RUNTIME_CALLS, RUST_ASKS, RUST_NAMES, SECTION_WAITS, SMALL_ANSWERS,
-        START_STATE, TEXT_RULES, THREAD_RULES, THREAD_STOPS, TIMER_RULES, TLS_RULES, UNWINDING,
-        WHAT_FOLLOWS, WIDE_EXIT, WINSOCK_START, WRITE_EDGES, root,
+        ONE_AT_A_TIME, RETURNS, RUNTIME_CALLS, RUST_ASKS, RUST_NAMES, SECTION_WAITS, SLOT_FREES,
+        SMALL_ANSWERS, START_STATE, TEXT_RULES, THREAD_RULES, THREAD_STOPS, TIMER_RULES, TLS_RULES,
+        UNWINDING, WHAT_FOLLOWS, WIDE_EXIT, WINSOCK_START, WRITE_EDGES, root,
     },
     receipt::OracleReceipt,
 };
@@ -1124,4 +1124,13 @@ fn nobody_waits_for_a_section_at_the_end() {
     assert!(theirs.stdout_raw.ends_with("  it enters\r\n"));
     assert_eq!(theirs.exit_code, 7);
     as_recorded_with(&SECTION_WAITS, NAME, How::Exited)
+}
+/// Who waits for a slot's function, and who hears of a value that is set after it has run. `FlsFree` doesn't wait here yet.
+#[test]
+fn a_value_that_is_set_late_is_told_to_nobody() {
+    const DIFFER: Exceptions = &[[
+        "  it comes back before the function is done: true\r\n",
+        "  it comes back before the function is done: false\r\n",
+    ]];
+    differs(&SLOT_FREES, "slot_frees", ALL_OF_THEM, DIFFER)
 }
