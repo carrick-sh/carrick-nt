@@ -251,17 +251,36 @@ pub struct Image<'a> {
     /// The launch's own.
     own: Cursor<'a>,
 }
-impl<'a> Image<'a> {
-    /// `None` if anything is missing or left over, if a place is outside of a program's half, if the parts aren't in rising
-    /// order, each behind the one before, if a region goes on somewhere else, if a stretch ends
-    /// behind every number, or if the launch's own bytes don't belong to the parts one after the other. Every number may be wrong, and that costs no more than to look through `from` once.
-    ///
-    /// Whether the program can run, only the program finds out.
-    ///
-    /// Bare: the host's bytes, and this makes the type of them.
-    pub fn read(from: &'a [u8]) -> Option<Image<'a>> {
+/// Looks through bytes that anybody may have written, some parts at a time, so that others get a turn in between. A host has written them, or a
+/// program that starts another one. Nobody may change them meanwhile.
+///
+/// Refused is whatever is missing or left over, a place outside of a program's half, parts that aren't in rising order, each behind the one
+/// before, a region that goes on somewhere else, a stretch that ends behind every number, and bytes of the launch that don't belong to its parts
+/// one after the other. Also a list of more than [`Image::MOST_PARTS`] parts, and nobody looks at one of those then.
+#[derive(Clone, Copy, Debug)]
+pub struct Reading<'a> {
+    start: Start,
+    /// Bare: a count of parts.
+    count: u64,
+    /// Bare: a count of parts that nobody has looked at yet.
+    left: u64,
+    /// At the first part.
+    parts: Cursor<'a>,
+    /// At the next one.
+    at: Cursor<'a>,
+    /// Bare: the lowest address that the next part may have.
+    free: u64,
+    /// Bare: so many of the launch's own bytes belong to a part already.
+    own: u64,
+}
+impl<'a> Reading<'a> {
+    /// Bare: the bytes, and this makes the type of them.
+    pub fn new(from: &'a [u8]) -> Option<Reading<'a>> {
         let mut at = Cursor::new(from);
         let head: Head = at.take()?;
+        if head.parts > Image::MOST_PARTS && !wrong!(AListIsAsLongAsItSays) {
+            return None;
+        }
         let start = Start {
             pc: UserVa::new(head.pc)?,
             sp: UserVa::new(head.sp)?,
@@ -269,43 +288,78 @@ impl<'a> Image<'a> {
             thread: UserVa::new(head.thread)?,
             exceptions: UserVa::new(head.exceptions)?,
         };
-        let parts = at;
-        let mut free = UserVa::LOWEST.get();
-        let mut is_first = true;
-        let mut own = 0u64;
-        // Each takes some of `from`, so this ends with it, whatever the number says.
-        for _ in 0..head.parts {
-            let Part {
-                pages,
-                begins,
-                bytes,
-                lie,
-                ..
-            } = part(&mut at)?;
-            if pages.start.get() < free && !wrong!(PartsMayOverlap) {
-                return None;
-            }
-            let goes_on = begins.is_none();
-            if goes_on && (is_first || pages.start.get() != free) && !wrong!(ARegionHasHoles) {
-                return None;
-            }
-            is_first = false;
-            free = pages.end();
-            if lie == Lie::InTheLaunch {
-                if bytes.from != own && !wrong!(PartsShareTheirBytes) {
-                    return None;
-                }
-                own = own.checked_add(bytes.len)?
-            }
-        }
-        let there = at.rest().len() as u64;
-        let all = there == own || there > own && wrong!(LeftOverPasses);
-        all.then_some(Image {
+        Some(Reading {
             start,
             count: head.parts,
-            parts,
-            own: at,
+            left: head.parts,
+            parts: at,
+            at,
+            free: UserVa::LOWEST.get(),
+            own: 0,
         })
+    }
+    /// Looks at so many more, or at all that are left. Then it says whether it has seen all.
+    ///
+    /// Bare: a count of parts.
+    pub fn goes_on(&mut self, most: u64) -> Option<bool> {
+        for _ in 0..self.left.min(most) {
+            self.next_one()?
+        }
+        self.left = self.left.saturating_sub(most);
+        Some(self.left == 0)
+    }
+    fn next_one(&mut self) -> Option<()> {
+        let is_first = self.at.rest().len() == self.parts.rest().len();
+        let Part {
+            pages,
+            begins,
+            bytes,
+            lie,
+            ..
+        } = part(&mut self.at)?;
+        if pages.start.get() < self.free && !wrong!(PartsMayOverlap) {
+            return None;
+        }
+        let goes_on = begins.is_none();
+        if goes_on && (is_first || pages.start.get() != self.free) && !wrong!(ARegionHasHoles) {
+            return None;
+        }
+        self.free = pages.end();
+        if lie == Lie::InTheLaunch {
+            if bytes.from != self.own && !wrong!(PartsShareTheirBytes) {
+                return None;
+            }
+            self.own = self.own.checked_add(bytes.len)?
+        }
+        Some(())
+    }
+    /// `None` too if it hasn't seen all of them.
+    pub fn ends(self) -> Option<Image<'a>> {
+        let there = self.at.rest().len() as u64;
+        let all = there == self.own || there > self.own && wrong!(LeftOverPasses);
+        (self.left == 0 && all).then_some(Image {
+            start: self.start,
+            count: self.count,
+            parts: self.parts,
+            own: self.at,
+        })
+    }
+}
+impl<'a> Image<'a> {
+    /// A file has at most 96 sections, and there may be a hole behind each. Six files that have so many wouldn't fit, and only the program's own
+    /// can: our libraries have about five each.
+    ///
+    /// Bare: a count of parts.
+    pub const MOST_PARTS: u64 = 512;
+    /// All of it at once, for whoever has nobody waiting. [`Reading`] says what is refused.
+    ///
+    /// Whether the program can run, only the program finds out.
+    ///
+    /// Bare: as there.
+    pub fn read(from: &'a [u8]) -> Option<Image<'a>> {
+        let mut reading = Reading::new(from)?;
+        reading.goes_on(u64::MAX)?;
+        reading.ends()
     }
     /// The bytes of one of its parts, if the launch has brought them. `None`: they are in the file.
     ///
@@ -348,31 +402,77 @@ impl<'a> Image<'a> {
     ///
     /// Bare: the launch's own bytes, room for all, and a count of bytes.
     pub fn write(start: Start, parts: &[Part], own: &[u8], into: &mut [u8]) -> Option<usize> {
-        let mut to = Writer::new(into);
-        to.put(&Head {
-            pc: start.pc.get(),
-            sp: start.sp.get(),
-            entry: start.entry.get(),
-            thread: start.thread.get(),
-            exceptions: start.exceptions.get(),
-            parts: u64::try_from(parts.len()).ok()?,
-        })?;
-        for part in parts {
-            to.put(&PartHead {
-                start: part.pages.start.get(),
-                pages: u64::try_from(part.pages.pages.0).ok()?,
-                from: part.bytes.from,
-                len: part.bytes.len,
-                rights: part.rights.into(),
-                begins: part.begins.into(),
-                lie: part.lie.into(),
-                nothing: 0,
-            })?;
-        }
-        to.bytes(own)?;
-        let len = to.len();
-        Image::read(into.get(..len)?).map(|_| len)
+        let count = u64::try_from(parts.len()).ok()?;
+        write_all(start, count, parts.iter().copied(), own, into)
     }
+    /// How many bytes [`write_with`](Image::write_with) needs.
+    ///
+    /// Bare: the bytes of the new part, and a count of bytes.
+    pub fn len_with(&self, own: &[u8]) -> Option<usize> {
+        let parts = index(self.count).checked_add(1)?;
+        let parts = parts.checked_mul(size_of::<PartHead>())?;
+        parts.checked_add(size_of::<Head>())?.checked_add(own.len())
+    }
+    /// The same program for one more launch, which has this part for itself. As [`write`](Image::write), and `None` too if this image has bytes of a
+    /// launch already.
+    ///
+    /// Bare: as there.
+    pub fn write_with(
+        &self,
+        (pages, rights, region): (VaRange, Rights, Region),
+        own: &[u8],
+        into: &mut [u8],
+    ) -> Option<usize> {
+        let more = Part {
+            pages,
+            rights: Some(rights),
+            begins: Some(region),
+            bytes: Stretch::new(0, u64::try_from(own.len()).ok()?)?,
+            lie: Lie::InTheLaunch,
+        };
+        let is_before = |part: &Part| part.pages.start < pages.start;
+        let before = self.parts().take_while(is_before);
+        let behind = self.parts().skip_while(is_before);
+        let all = before.chain(iter::once(more)).chain(behind);
+        let count = self.count.checked_add(1)?;
+        self.own
+            .rest()
+            .is_empty()
+            .then(|| write_all(self.start, count, all, own, into))?
+    }
+}
+/// Bare: as for [`Image::write`], and a count of parts.
+fn write_all(
+    start: Start,
+    count: u64,
+    parts: impl Iterator<Item = Part>,
+    own: &[u8],
+    into: &mut [u8],
+) -> Option<usize> {
+    let mut to = Writer::new(into);
+    to.put(&Head {
+        pc: start.pc.get(),
+        sp: start.sp.get(),
+        entry: start.entry.get(),
+        thread: start.thread.get(),
+        exceptions: start.exceptions.get(),
+        parts: count,
+    })?;
+    for part in parts {
+        to.put(&PartHead {
+            start: part.pages.start.get(),
+            pages: u64::try_from(part.pages.pages.0).ok()?,
+            from: part.bytes.from,
+            len: part.bytes.len,
+            rights: part.rights.into(),
+            begins: part.begins.into(),
+            lie: part.lie.into(),
+            nothing: 0,
+        })?;
+    }
+    to.bytes(own)?;
+    let len = to.len();
+    Image::read(into.get(..len)?).map(|_| len)
 }
 fn part(at: &mut Cursor<'_>) -> Option<Part> {
     let head: PartHead = at.take()?;

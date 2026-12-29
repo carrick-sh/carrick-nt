@@ -1,5 +1,7 @@
 //! What can go wrong in this crate, and who notices.
 carrick_wire::mistakes! {
+    /// A program says that its child has a million parts, and the kernel looks at each.
+    AListIsAsLongAsItSays => ["carrick-nt-payload tests::a_list_has_a_limit" says "one part too many"];
     /// Two parts may have the same page.
     PartsMayOverlap => ["carrick-nt-payload tests::parts_come_one_behind_the_other" says "a part begins inside of another"];
     /// What follows the last part is nobody's, and nobody says so.
