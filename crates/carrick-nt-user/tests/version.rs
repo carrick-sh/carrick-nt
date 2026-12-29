@@ -116,6 +116,21 @@ fn a_version_is_compared_as_on_windows() {
     assert_eq!(none, Err(Win32Error::OLD_WIN_VERSION));
     recorded("a field without a condition: 0 error 1150");
 }
+/// This Windows has no service pack. Nobody has asked real Windows for one, and Microsoft's page says how fields are compared.
+#[test]
+fn a_service_pack_counts_after_the_version() {
+    let fields = MAJOR | MINOR | PACK;
+    let mask = [MAJOR, MINOR, PACK]
+        .into_iter()
+        .fold(0, |mask, field| adds_condition(mask, field, AT_LEAST));
+    let with_pack = |version| VersionWanted {
+        pack_major: 1,
+        ..wanted(version)
+    };
+    let too_old = Err(Win32Error::OLD_WIN_VERSION);
+    assert_eq!(is_wanted(&with_pack([10, 0, 0]), fields, mask), too_old);
+    assert_eq!(is_wanted(&with_pack([6, 1, 0]), fields, mask), Ok(()));
+}
 /// What no recording has. A program hears that nobody has written it, and no yes or no.
 #[test]
 fn what_nobody_has_asked_is_refused() {
@@ -124,8 +139,25 @@ fn what_nobody_has_asked_is_refused() {
     assert_eq!(asks(ours, PLATFORM, EQUAL), no);
     assert_eq!(asks(ours, MAJOR | BUILD, AT_LEAST), no);
     assert_eq!(asks(ours, BUILD, EQUAL), no);
+    // "Greater" and "less" have a recording for the major version with the minor one, and for nothing else.
     for how in [GREATER, LESS] {
-        assert_eq!(asks(ours, MAJOR, how), no, "one field that doesn't differ");
+        for fields in [
+            MAJOR,
+            MINOR,
+            PACK,
+            BUILD,
+            MAJOR | PACK,
+            MINOR | PACK,
+            MAJOR | MINOR | PACK,
+        ] {
+            for version in [ours, [6, 2, 0], [11, 1, 0]] {
+                let said = asks(version, fields, how);
+                assert_eq!(said, no, "nobody has asked Windows: {fields:#x} {how}")
+            }
+        }
+    }
+    for how in [EQUAL, AT_LEAST] {
+        assert_eq!(asks(ours, MAJOR | PLATFORM, how), no);
     }
     let two = adds_condition(adds_condition(0, MAJOR, AT_LEAST), MINOR, EQUAL);
     assert_eq!(is_wanted(&wanted(ours), MAJOR | MINOR, two), no);

@@ -144,7 +144,7 @@ pub enum NtServiceId {
     /// does either. Then this one is the last, and tells them.
     HasDone = 55,
     /// Our own: makes a semaphore without a name. How many waits it lets through as it begins, and how many it may ever have, both with a sign. It gives back a handle.
-    MakesSemaphore = 61,
+    MakesSemaphore = 56,
 }
 
 impl NtServiceId {
@@ -207,7 +207,7 @@ impl NtServiceId {
             53 => Some(Self::TakesTurn),
             54 => Some(Self::GivesTurn),
             55 => Some(Self::HasDone),
-            61 => Some(Self::MakesSemaphore),
+            56 => Some(Self::MakesSemaphore),
             _ => None,
         }
     }
@@ -277,7 +277,7 @@ impl fmt::Debug for NtServiceId {
             Self::TakesTurn => write!(f, "TakesTurn (53)"),
             Self::GivesTurn => write!(f, "GivesTurn (54)"),
             Self::HasDone => write!(f, "HasDone (55)"),
-            Self::MakesSemaphore => write!(f, "MakesSemaphore (61)"),
+            Self::MakesSemaphore => write!(f, "MakesSemaphore (56)"),
         }
     }
 }
