@@ -239,3 +239,27 @@ fn what_a_function_sets_is_what_it_hears_next() {
         assert_eq!(told.into_inner(), hears, "it hears another value again");
     }
 }
+/// A function ends its thread. Whoever gives the slot back waits, for as long as the thread is there. Once it's gone, the slot's next owner hears nothing of its value.
+#[test]
+fn the_next_owner_of_a_slot_hears_nothing_of_an_old_value() {
+    let begins = || {
+        let (slots, row) = (slots(), Row::default());
+        let slot = slots.takes(Some(FIRST)).expect("one is free");
+        assert!(row.is_mine_now());
+        row.is_set(slot, 11);
+        never_comes_back(&slots, &row, || ());
+        (slots, row, slot)
+    };
+    let nobody = |_: GuestVa, _: u64| panic!("somebody is told");
+    let (slots, row, slot) = begins();
+    waits_for_good(|| {
+        slots.goes_back(slot, [&row].into_iter(), &Nobody, nobody);
+    });
+    let (slots, row, slot) = begins();
+    row.is_free_again(&Nobody);
+    assert!(slots.goes_back(slot, [&row].into_iter(), &Nobody, nobody));
+    assert_eq!(slots.takes(Some(SECOND)), Some(slot));
+    assert!(row.is_mine_now(), "the next thread");
+    assert_eq!(row.value(slot), 0);
+    slots.ends(&row, &Nobody, nobody)
+}

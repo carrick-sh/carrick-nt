@@ -1,7 +1,8 @@
 //! Slots whose values are told to a function of the program's (`FlsAlloc`; `runtime_calls.json`, `left_behind.json`).
 //!
-//! **A value is told once,** as its thread ends or as its slot is given back, whichever comes first. Whoever tells it takes it out of its place before, in one step. A thread that ends is **in** the
-//! slot's function until that has come back, or until the thread is gone, and its row says so. Whoever gives that slot back waits for it. Nobody else ever waits here.
+//! **Only one thread tells a value:** the one that has set it, as it ends, or whoever gives the slot back, whichever comes first. Whoever tells it takes it out of its place before, in one step. A
+//! thread that ends is **in** the slot's function until that has come back, or until the thread is gone, and its row says so. Whoever gives that slot back waits for it. Nobody else ever waits here.
+//! If the function ends its thread instead of coming back, it hears the value once more.
 //!
 //! **Each thread that has set a value has a row of its own,** and all rows of a program hang one behind the other. A row stays when its thread ends, and the next thread takes it.
 //! A thread that is ended from outside never gives its row back. So its values are still there when a slot is given back, and they are told then, as on Windows.

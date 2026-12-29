@@ -16,6 +16,8 @@ const N: usize = 3;
 type Slots = FiberSlots<AtomicU64, N>;
 type Row = FiberValues<AtomicU64, N>;
 const SEVEN: u64 = 7;
+const FUNCTION: GuestVa = GuestVa::new(0x1000);
+const ANOTHER: GuestVa = GuestVa::new(0x2000);
 struct Shared {
     slots: Slots,
     /// The first thread's. It's the only one.
@@ -34,7 +36,7 @@ impl Shared {
     fn new() -> Shared {
         let word = || AtomicU64::new(0);
         let slots = Slots::new([(); N].map(|_| FiberSlot::new(word(), word())));
-        let function = Some(GuestVa::new(0x1000));
+        let function = Some(FUNCTION);
         let slot = slots.takes(function).expect("one is free");
         let other = slots.takes(function).expect("another one is free");
         let row = Row::default();
@@ -84,6 +86,13 @@ impl Shared {
             self.runs(value)
         }
     }
+    /// Afterwards the thread's end begins anew.
+    fn ends_anew(&self, me: usize) {
+        self.ends(me, |function, value| {
+            assert_eq!(function, FUNCTION, "the slot's next owner hears it");
+            self.runs(value)
+        })
+    }
     /// Its thread is gone.
     fn is_gone(&self, me: usize) {
         self.row.is_free_again(&Its(me, &self.sleeps))
@@ -129,6 +138,11 @@ fn gives_back(me: usize, all: &Shared) {
     assert_eq!(run, 0, "the function runs, and its slot is back already");
     all.is_back.store(1, SeqCst)
 }
+/// Whoever takes the slot next has another function.
+fn gives_back_and_takes_anew(me: usize, all: &Shared) {
+    gives_back(me, all);
+    assert_eq!(all.slots.takes(Some(ANOTHER)), Some(all.slot))
+}
 /// Whoever gives the slot back comes back when the function runs no more, and it never begins after that. This has every order of the two threads' steps.
 #[test]
 fn a_value_is_told_once() {
@@ -167,15 +181,15 @@ fn another_slots_function_is_not_waited_for() {
         assert_eq!(all.told.load(SeqCst), 1, "a value is told so often")
     })
 }
-/// The function ends its thread, the thread's end begins anew, and the function hears the value again. Whoever gives the slot back comes at any moment, and waits for that too.
+/// The function ends its thread, the thread's end begins anew, and the function hears the value again. Whoever gives the slot back comes at any moment, and waits for that too. Then somebody else gets the slot, and that one's function hears nothing of the old value.
 #[test]
 fn nobody_misses_a_function_that_begins_anew() {
     fn ends_twice(me: usize, all: &Shared) {
         all.never_comes_back();
-        all.ends(me, |_, value| all.runs(value));
+        all.ends_anew(me);
         all.is_gone(me)
     }
-    threads(Some(3), &[ends_twice, gives_back], |_| ())
+    threads(Some(3), &[ends_twice, gives_back_and_takes_anew], |_| ())
 }
 /// The function ends its thread, and the thread is gone without telling the value again. Whoever gives the slot back doesn't wait for good, whether it comes before that, meanwhile or later.
 #[test]
@@ -184,7 +198,9 @@ fn nobody_waits_for_a_thread_that_is_gone() {
         all.never_comes_back();
         all.is_gone(me)
     }
-    threads(Some(4), &[never_comes_back, gives_back], |_| ())
+    let nothing_is_left = |all: &Shared| assert_eq!(all.row.value(all.slot), 0, "it's still there");
+    let each = &[never_comes_back, gives_back_and_takes_anew];
+    threads(Some(4), each, nothing_is_left)
 }
 /// Two give the slot back, and a thread ends. Whoever comes while the other one is at it waits until that is done. Both come back after the function.
 #[test]
