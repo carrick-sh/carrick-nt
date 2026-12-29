@@ -15,6 +15,7 @@ use crate::handle::NtHandle;
 use crate::image::Rva;
 use crate::pointer::GuestVa;
 use crate::status::NtStatus;
+use carrick_wire::record;
 use core::mem::{align_of, offset_of, size_of};
 
 /// Clean-room NT `IO_STATUS_BLOCK` wire structure.
@@ -57,25 +58,26 @@ impl IoStatusBlock {
     }
 }
 
-/// Clean-room NT `UNICODE_STRING` wire structure.
-///
-/// On x86_64 Windows:
-/// - Offset 0: `Length` (USHORT, 2 bytes)
-/// - Offset 2: `MaximumLength` (USHORT, 2 bytes)
-/// - Offset 4: Padding (4 bytes)
-/// - Offset 8: `Buffer` (PWSTR, 8 bytes)
-/// - Size: 16 bytes, Align: 8 bytes
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
-pub struct UnicodeString {
-    /// Length of the string in bytes (not UTF-16 code units), excluding any null terminator.
-    pub length: u16,
-    /// Total allocation size of the buffer in bytes.
-    pub maximum_length: u16,
-    /// Explicit padding aligning `buffer` to 8 bytes.
-    pub _padding: u32,
-    /// Guest virtual address of the UTF-16 buffer.
-    pub buffer: GuestVa,
+record! {
+    /// Clean-room NT `UNICODE_STRING` wire structure.
+    ///
+    /// On x86_64 Windows:
+    /// - Offset 0: `Length` (USHORT, 2 bytes)
+    /// - Offset 2: `MaximumLength` (USHORT, 2 bytes)
+    /// - Offset 4: Padding (4 bytes)
+    /// - Offset 8: `Buffer` (PWSTR, 8 bytes)
+    /// - Size: 16 bytes, Align: 8 bytes
+    #[derive(Default)]
+    pub struct UnicodeString {
+        /// Length of the string in bytes (not UTF-16 code units), excluding any null terminator.
+        pub length: u16,
+        /// Total allocation size of the buffer in bytes.
+        pub maximum_length: u16,
+        /// Explicit padding aligning `buffer` to 8 bytes.
+        pub _padding: u32,
+        /// Guest virtual address of the UTF-16 buffer.
+        pub buffer: GuestVa,
+    }
 }
 
 impl UnicodeString {
@@ -152,79 +154,82 @@ impl ObjectAttributes {
     }
 }
 
-/// Where a process finds its command line, and what our libraries need beside it.
-///
-/// Microsoft's page for `RTL_USER_PROCESS_PARAMETERS` (winternl.h) has the first four fields, and calls the first two reserved:
-/// <https://learn.microsoft.com/en-us/windows/win32/api/winternl/ns-winternl-rtl_user_process_parameters>.
-/// The rest is [`OurParameters`].
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
-pub struct RtlUserProcessParameters {
-    pub reserved1: [u8; 16],
-    pub reserved2: [GuestVa; 10],
-    pub image_path_name: UnicodeString,
-    pub command_line: UnicodeString,
-    pub ours: OurParameters,
+record! {
+    /// Where a process finds its command line, and what our libraries need beside it.
+    ///
+    /// Microsoft's page for `RTL_USER_PROCESS_PARAMETERS` (winternl.h) has the first four fields, and calls the first two reserved:
+    /// <https://learn.microsoft.com/en-us/windows/win32/api/winternl/ns-winternl-rtl_user_process_parameters>.
+    /// The rest is [`OurParameters`].
+    #[derive(Default)]
+    pub struct RtlUserProcessParameters {
+        pub reserved1: [u8; 16],
+        pub reserved2: [GuestVa; 10],
+        pub image_path_name: UnicodeString,
+        pub command_line: UnicodeString,
+        pub ours: OurParameters,
+    }
 }
 
-/// Ours. Our loader writes them and our `kernel32` reads them, and nobody else may. No public page says where Windows keeps
-/// such things, so they lie behind everything that a page has, and the order is our own.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
-pub struct OurParameters {
-    pub standard_input: NtHandle,
-    pub standard_output: NtHandle,
-    pub standard_error: NtHandle,
-    /// The variables, as `GetEnvironmentStringsW` gives them.
-    pub environment: GuestVa,
-    /// The program and our libraries, until our `ntdll` loads libraries itself.
-    pub images: [LoadedImage; OurParameters::IMAGES],
-    /// How long a thread's stack is if its maker doesn't say. The program's file says so (`SizeOfStackReserve`).
-    ///
-    /// Bare: a count of bytes.
-    pub stack_len: u64,
-    pub thread_data: ThreadData,
-    /// Where the region of the process's heap begins. It's there before the first thread, and all of it is zeros.
-    pub heap: GuestVa,
+record! {
+    /// Ours. Our loader writes them and our `kernel32` reads them, and nobody else may. No public page says where Windows keeps
+    /// such things, so they lie behind everything that a page has, and the order is our own.
+    #[derive(Default)]
+    pub struct OurParameters {
+        pub standard_input: NtHandle,
+        pub standard_output: NtHandle,
+        pub standard_error: NtHandle,
+        /// The variables, as `GetEnvironmentStringsW` gives them.
+        pub environment: GuestVa,
+        /// The program and our libraries, until our `ntdll` loads libraries itself.
+        pub images: [LoadedImage; OurParameters::IMAGES],
+        /// How long a thread's stack is if its maker doesn't say. The program's file says so (`SizeOfStackReserve`).
+        ///
+        /// Bare: a count of bytes.
+        pub stack_len: u64,
+        pub thread_data: ThreadData,
+        /// Where the region of the process's heap begins. It's there before the first thread, and all of it is zeros.
+        pub heap: GuestVa,
+    }
 }
 impl OurParameters {
     /// Bare: a count.
     pub const IMAGES: usize = 5;
 }
-/// Ours: the data that each thread has of its own because the program's file says so (its `.tls` section). All zeros if it doesn't.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
-pub struct ThreadData {
-    /// What each thread's data begins with, in the program itself.
-    pub first: GuestVa,
-    /// So much of it is copied from there. The rest is zeros.
-    ///
-    /// Bare: a count of bytes.
-    pub copied: u64,
-    /// Bare: a count of bytes, with the zeros.
-    pub len: u64,
-    /// So much room is for it above each stack. It's 0 only if the file says nothing.
-    ///
-    /// Bare: a count of bytes.
-    pub takes: u64,
-    /// The functions that hear of a thread's beginning and end: a list with a zero behind it, in the program itself. Null if there is none.
-    pub functions: GuestVa,
+record! {
+    /// Ours: the data that each thread has of its own because the program's file says so (its `.tls` section). All zeros if it doesn't.
+    #[derive(Default)]
+    pub struct ThreadData {
+        /// What each thread's data begins with, in the program itself.
+        pub first: GuestVa,
+        /// So much of it is copied from there. The rest is zeros.
+        ///
+        /// Bare: a count of bytes.
+        pub copied: u64,
+        /// Bare: a count of bytes, with the zeros.
+        pub len: u64,
+        /// So much room is for it above each stack. It's 0 only if the file says nothing.
+        ///
+        /// Bare: a count of bytes.
+        pub takes: u64,
+        /// The functions that hear of a thread's beginning and end: a list with a zero behind it, in the program itself. Null if there is none.
+        pub functions: GuestVa,
+    }
 }
-/// Ours: where a program or a library lies, its list of functions with unwind data, and what it offers to others. A length of 0 says that there is
-/// none.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub struct LoadedImage {
-    pub base: GuestVa,
-    /// Bare: a count of bytes.
-    pub len: u32,
-    pub functions: Rva,
-    /// Bare: a count of bytes.
-    pub functions_len: u32,
-    pub exports: Rva,
-    /// Bare: a count of bytes.
-    pub exports_len: u32,
-    pub _gap: u32,
+record! {
+    /// Ours: where a program or a library lies, its list of functions with unwind data, and what it offers to others. A length of 0 says that there is
+    /// none.
+    pub struct LoadedImage {
+        pub base: GuestVa,
+        /// Bare: a count of bytes.
+        pub len: u32,
+        pub functions: Rva,
+        /// Bare: a count of bytes.
+        pub functions_len: u32,
+        pub exports: Rva,
+        /// Bare: a count of bytes.
+        pub exports_len: u32,
+        pub _gap: u32,
+    }
 }
 impl Default for LoadedImage {
     /// None.
@@ -241,57 +246,59 @@ impl Default for LoadedImage {
     }
 }
 
-/// The beginning of the block of a process.
-///
-/// All of it is from Microsoft's page for `PEB` (winternl.h):
-/// <https://learn.microsoft.com/en-us/windows/win32/api/winternl/ns-winternl-peb>. What the page calls reserved is zero here.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
-pub struct Peb {
-    pub reserved1: [u8; 2],
-    pub being_debugged: u8,
-    pub reserved2: [u8; 1],
-    /// The compiler would leave this gap too, because a pointer comes next.
-    pub _gap: u32,
-    pub reserved3: [GuestVa; 2],
-    pub ldr: GuestVa,
-    pub process_parameters: GuestVa,
+record! {
+    /// The beginning of the block of a process.
+    ///
+    /// All of it is from Microsoft's page for `PEB` (winternl.h):
+    /// <https://learn.microsoft.com/en-us/windows/win32/api/winternl/ns-winternl-peb>. What the page calls reserved is zero here.
+    #[derive(Default)]
+    pub struct Peb {
+        pub reserved1: [u8; 2],
+        pub being_debugged: u8,
+        pub reserved2: [u8; 1],
+        /// The compiler would leave this gap too, because a pointer comes next.
+        pub _gap: u32,
+        pub reserved3: [GuestVa; 2],
+        pub ldr: GuestVa,
+        pub process_parameters: GuestVa,
+    }
 }
 
-/// The beginning of the block of a thread. GS points to it.
-///
-/// Microsoft's page for `TEB` (winternl.h) has twelve reserved pointers, and then the one to the [`Peb`]:
-/// <https://learn.microsoft.com/en-us/windows/win32/api/winternl/ns-winternl-teb>. That GS points to it is in the table of
-/// registers in "Overview of ARM64EC ABI conventions".
-///
-/// The first seven are the `NT_TIB` of Microsoft's header `winnt.h`, where programs find their stack.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
-pub struct Teb {
-    pub exceptions: GuestVa,
-    /// The first address above the stack.
-    pub stack_base: GuestVa,
-    /// The lowest address of the stack. All of it is there from the first step on.
-    pub stack_limit: GuestVa,
-    pub sub_system: GuestVa,
-    pub fiber: GuestVa,
-    /// Programs may have something of their own here.
-    pub arbitrary: GuestVa,
-    /// Where this block is.
-    pub itself: GuestVa,
-    pub reserved1: [GuestVa; 2],
-    /// Ours, in one of the pointers that the page calls reserved: the number that `GetCurrentThreadId` says.
-    pub number: u64,
-    pub reserved2: GuestVa,
-    /// Where the thread's own data is, for each file that has some: a list, and the program has the first place in it. The page calls this
-    /// reserved too. Programs built with LLVM read it here by themselves (`llvm/lib/Target/X86/X86ISelLowering.cpp`, Apache-2.0 with
-    /// LLVM exceptions).
-    pub thread_local: GuestVa,
-    pub process_environment_block: GuestVa,
-    /// What `GetLastError` says. The page calls this reserved too. Programs built by Go read it here by themselves, without a call
-    /// (its runtime for Windows on x86-64, which has a BSD licence).
-    pub last_error: Win32Error,
-    pub _gap: u32,
+record! {
+    /// The beginning of the block of a thread. GS points to it.
+    ///
+    /// Microsoft's page for `TEB` (winternl.h) has twelve reserved pointers, and then the one to the [`Peb`]:
+    /// <https://learn.microsoft.com/en-us/windows/win32/api/winternl/ns-winternl-teb>. That GS points to it is in the table of
+    /// registers in "Overview of ARM64EC ABI conventions".
+    ///
+    /// The first seven are the `NT_TIB` of Microsoft's header `winnt.h`, where programs find their stack.
+    #[derive(Default)]
+    pub struct Teb {
+        pub exceptions: GuestVa,
+        /// The first address above the stack.
+        pub stack_base: GuestVa,
+        /// The lowest address of the stack. All of it is there from the first step on.
+        pub stack_limit: GuestVa,
+        pub sub_system: GuestVa,
+        pub fiber: GuestVa,
+        /// Programs may have something of their own here.
+        pub arbitrary: GuestVa,
+        /// Where this block is.
+        pub itself: GuestVa,
+        pub reserved1: [GuestVa; 2],
+        /// Ours, in one of the pointers that the page calls reserved: the number that `GetCurrentThreadId` says.
+        pub number: u64,
+        pub reserved2: GuestVa,
+        /// Where the thread's own data is, for each file that has some: a list, and the program has the first place in it. The page calls this
+        /// reserved too. Programs built with LLVM read it here by themselves (`llvm/lib/Target/X86/X86ISelLowering.cpp`, Apache-2.0 with
+        /// LLVM exceptions).
+        pub thread_local: GuestVa,
+        pub process_environment_block: GuestVa,
+        /// What `GetLastError` says. The page calls this reserved too. Programs built by Go read it here by themselves, without a call
+        /// (its runtime for Windows on x86-64, which has a BSD licence).
+        pub last_error: Win32Error,
+        pub _gap: u32,
+    }
 }
 
 // ============================================================================

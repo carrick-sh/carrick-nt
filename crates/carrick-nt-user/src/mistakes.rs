@@ -188,4 +188,6 @@ carrick_wire::mistakes! {
     AFullCountIsTrue => ["carrick-nt-user environment::model::a_list_with_too_many_readers_stays" says "nobody knows how many read it"];
     /// Somebody prints a program's words, and a secret is among them.
     AValueIsPrinted => ["carrick-nt-user nobody_prints_a_value" says "secret is in"];
+    /// What a program is told says that its texts have no zero behind them.
+    ATextHasNoZero => ["carrick-nt-user each_text_is_where_the_block_says" says "its zero doesn't count"];
 }

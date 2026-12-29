@@ -4,10 +4,11 @@
 //! - Microsoft Learn: "System Error Codes (0-499)" and "(500-999)"
 use crate::NtStatus;
 
-/// An error as Win32 names it.
-#[repr(transparent)]
-#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
-pub struct Win32Error(u32);
+carrick_wire::record! {
+    /// An error as Win32 names it.
+    #[derive(Default)]
+    pub struct Win32Error(u32);
+}
 
 impl Win32Error {
     /// ERROR_SUCCESS (0).
