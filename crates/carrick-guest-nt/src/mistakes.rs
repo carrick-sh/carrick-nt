@@ -72,6 +72,10 @@ carrick_wire::mistakes! {
     AMistakeAtTheEndCounts => ["carrick-nt the_end_of_a_program_has_the_edges_of_windows" says "how: Faulted, code: 3221225477"];
     /// A program says on its way out that it's broken, and whoever has started it hears of a good end.
     AnEndHidesABrokenProgram => ["carrick-nt a_program_that_breaks_on_its_way_out_says_so" says "whoever has started it hears of a good end"];
+    /// A program breaks on its way out, and its filter is asked once more.
+    TheFilterIsAskedAtTheEnd => ["carrick-nt a_program_breaks_on_its_way_out_as_on_windows" says "the filter is asked about 0xc0000005"];
+    /// A program gives a block back twice on its way out, and ends with another code than its own.
+    ABrokenHeapCountsAtTheEnd => ["carrick-nt a_program_breaks_on_its_way_out_as_on_windows" says "how: Faulted, code: 3221226356"];
     /// A thread has said what it ends with, and somebody hears that while it's still there.
     ACodeComesBeforeTheEnd => ["carrick-guest-nt waits::tests::nobody_hears_a_code_before_the_end" says "it's still there"];
     /// Everybody who waits for an event comes back, though each time that it's set is for one.

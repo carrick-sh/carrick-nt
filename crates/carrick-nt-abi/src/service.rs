@@ -36,7 +36,7 @@ pub enum NtServiceId {
     NextHandler = 8,
     /// Our own: sets the filter for what nobody handles. Its address, or 0. It gives back the one before.
     SetsFilter = 9,
-    /// Our own: gives back that filter's address, or 0.
+    /// Our own: gives back that filter's address, or 0, and whether the program is on its way out. Then nobody asks the filter, and the address is 0.
     TellsFilter = 10,
     /// Our own: makes a thread. Where it begins, two words for it, and how many bytes its stack has, a multiple of 64 KiB. It gives back a
     /// handle and the thread's number.

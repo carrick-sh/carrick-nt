@@ -5,12 +5,12 @@ use carrick::{How, Machine};
 use carrick_conformance_nt::{
     comparator::{ExecutionObservation, ReceiptComparator},
     programs::{
-        ADDRESS_WAITS, COMPLETION_PORT, ECHO_CMDLINE_ENV, END_EDGES, ENVIRONMENT_RULES, EXCEPTIONS,
-        FAULTS, FILE_OPENS, HANDLER_EDGES, HANDLER_ENDS, HANDLER_LOOKS, HANDLER_RULES, HEAP_RULES,
-        HELLO_CONSOLE, Kept, LAST_WORDS, LEFT_TWICE, LIBRARY_NAMES, MEMORY_PAGES, MORE_ANSWERS,
-        MUTEX_EDGES, NULL_DEVICE, RETURNS, RUST_ASKS, RUST_NAMES, SMALL_ANSWERS, START_STATE,
-        TEXT_RULES, THREAD_RULES, THREAD_STOPS, TIMER_RULES, TLS_RULES, UNWINDING, WHAT_FOLLOWS,
-        WIDE_EXIT, WRITE_EDGES, root,
+        ADDRESS_WAITS, COMPLETION_PORT, ECHO_CMDLINE_ENV, END_BREAKS, END_EDGES, ENVIRONMENT_RULES,
+        EXCEPTIONS, FAULTS, FILE_OPENS, HANDLER_EDGES, HANDLER_ENDS, HANDLER_LOOKS, HANDLER_RULES,
+        HEAP_RULES, HELLO_CONSOLE, Kept, LAST_WORDS, LEFT_TWICE, LIBRARY_NAMES, MEMORY_PAGES,
+        MORE_ANSWERS, MUTEX_EDGES, NULL_DEVICE, RETURNS, RUST_ASKS, RUST_NAMES, SMALL_ANSWERS,
+        START_STATE, TEXT_RULES, THREAD_RULES, THREAD_STOPS, TIMER_RULES, TLS_RULES, UNWINDING,
+        WHAT_FOLLOWS, WIDE_EXIT, WRITE_EDGES, root,
     },
     receipt::OracleReceipt,
 };
@@ -788,6 +788,19 @@ fn the_end_of_a_program_has_the_edges_of_windows() {
         "end_edges-terminates",
     ] {
         as_recorded_with(&END_EDGES, word, How::Exited)
+    }
+}
+/// A program breaks in a function that hears of its end. If it says so itself, that code counts. A bad read and a block that is given back twice
+/// don't, and nobody asks its filter. After the block it goes on, and the next function hears of the end.
+#[test]
+fn a_program_breaks_on_its_way_out_as_on_windows() {
+    for (word, how) in [
+        ("end_breaks-crashes", How::Exited),
+        ("end_breaks-heap", How::Exited),
+        ("end_breaks-fastfail", How::Faulted),
+        ("end_breaks-raise", How::Faulted),
+    ] {
+        as_recorded_with(&END_BREAKS, word, how)
     }
 }
 /// Damaged texts in UTF-8 and UTF-16, too little room, other names of the code page, and places that aren't there.
