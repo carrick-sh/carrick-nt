@@ -313,7 +313,7 @@ impl fmt::Display for BadProgram {
                 )
             }
             BadProgram::Fixed => f.write_str(
-                "it has no list of relocations, so it can only lie at its own place, and nobody gives it that",
+                "it can only lie at its own place, and nobody gives it that: its file says so, or has no list of what changes elsewhere",
             ),
             BadProgram::NamesTheProgram => {
                 f.write_str("it wants functions of the program itself, and nobody looks there yet")

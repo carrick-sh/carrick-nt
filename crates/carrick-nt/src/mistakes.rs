@@ -48,6 +48,8 @@ carrick_wire::mistakes! {
     ACircleHasNoEnd => ["carrick-nt libraries::tests::a_circle_has_an_end" says "each is there once"];
     /// Each file is within the limits, and nobody adds them up.
     EachFileHasItsOwnLimit => ["carrick-nt libraries::tests::all_files_have_one_limit" says "one library too many"];
+    /// A library names the program, and that is laid out once more.
+    TheProgramIsALibraryOfItsOwn => ["carrick-nt libraries::tests::a_library_can_name_the_program" says "it lies there twice"];
     /// The library that is named first begins first, whatever it needs itself.
     WhoeverIsNamedFirstBegins => ["carrick-nt libraries::tests::a_circle_has_an_end" says "each is there once, and in its order"];
     /// The program's own functions hear before its libraries have begun.

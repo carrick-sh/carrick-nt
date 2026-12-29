@@ -6,7 +6,8 @@ use crate::{BadProgram, Folder};
 use carrick_nt_user::{BEHIND_THE_SETS, is_a_set};
 use carrick_pe_loader::{
     ExportProvider, ImportError, ImportSymbolRef, NamedLibrary, PeError, PeExportProvider,
-    PeHeaders, VirtualAddress, Wanted, parse_export_directory, parse_named_libraries,
+    PeHeaders, VirtualAddress, Wanted, count_exports, parse_export_directory,
+    parse_named_libraries,
 };
 use carrick_wire::wrong;
 use std::{borrow::Cow, fmt};
@@ -62,6 +63,8 @@ pub enum Limit {
     Bytes,
     /// So many libraries and functions in all lists of imports. One that is named twice counts twice.
     Imports,
+    /// So many functions and names of functions that all its libraries offer.
+    Exports,
 }
 impl Limit {
     /// Bare: a count of whatever it is.
@@ -70,6 +73,7 @@ impl Limit {
             Limit::Libraries => 256,
             Limit::Bytes => 64 << 20,
             Limit::Imports => carrick_pe_loader::MAX_IMPORTS,
+            Limit::Exports => 128 << 10,
         }
     }
 }
@@ -79,6 +83,7 @@ impl fmt::Display for Limit {
             Limit::Libraries => write!(f, "{} libraries", self.most()),
             Limit::Bytes => write!(f, "{} MiB", self.most() >> 20),
             Limit::Imports => write!(f, "{} imports", self.most()),
+            Limit::Exports => write!(f, "{} exported functions and names", self.most()),
         }
     }
 }
@@ -87,12 +92,14 @@ struct Left {
     libraries: usize,
     bytes: usize,
     imports: usize,
+    exports: usize,
 }
 impl Left {
     const ALL: Left = Left {
         libraries: Limit::Libraries.most(),
         bytes: Limit::Bytes.most(),
         imports: Limit::Imports.most(),
+        exports: Limit::Exports.most(),
     };
     /// Bare: a count of whatever it is.
     fn takes(&mut self, of: Limit, count: usize) -> Result<(), BadProgram> {
@@ -100,6 +107,7 @@ impl Left {
             Limit::Libraries => &mut self.libraries,
             Limit::Bytes => &mut self.bytes,
             Limit::Imports => &mut self.imports,
+            Limit::Exports => &mut self.exports,
         };
         let now = left.checked_sub(count);
         if now.is_none() && !wrong!(EachFileHasItsOwnLimit) {
@@ -221,7 +229,7 @@ impl<'f> Installed<'f> {
                         BadProgram::Missing { library, function }
                     })
                 })?;
-                if core::ptr::eq(file, self.file) {
+                if core::ptr::eq(file, self.file) && !wrong!(TheProgramIsALibraryOfItsOwn) {
                     return Err(its(BadProgram::NamesTheProgram));
                 }
                 left.takes(Limit::Libraries, 1).map_err(its)?;
@@ -241,6 +249,10 @@ impl<'f> Installed<'f> {
                 return Ok(start_order(&first, all));
             };
             (heads, file) = (library(next.file, &next.name)?, next.file);
+            let of_next = |why: BadProgram| why.of_library(&next.name);
+            let count = count_exports(&heads, file).map_err(PeError::Export);
+            let count = count.map_err(|why| of_next(why.into()))?;
+            left.takes(Limit::Exports, count).map_err(of_next)?;
             // Nobody reaches an end here: all of them together have a limit.
             next.at = VirtualAddress::new(next_at);
             let len = u64::from(heads.optional.size_of_image);

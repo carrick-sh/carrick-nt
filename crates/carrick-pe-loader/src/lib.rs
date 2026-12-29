@@ -56,7 +56,8 @@ pub mod tls;
 pub use carrick_nt_abi::Rva;
 pub use error::{ExportError, ImportError, MappingError, PeError, RelocationError, TlsError};
 pub use exports::{
-    parse_export_directory, ExportDirectoryInfo, ExportEntry, ExportTarget, PeExportProvider,
+    count_exports, parse_export_directory, ExportDirectoryInfo, ExportEntry, ExportTarget,
+    PeExportProvider,
 };
 pub use headers::{
     DataDirectory, DosHeader, OptionalHeader64, PeHeaders, SectionHeader, Wanted,

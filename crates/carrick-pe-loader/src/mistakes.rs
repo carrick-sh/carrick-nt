@@ -28,6 +28,10 @@ carrick_wire::mistakes! {
     ExportedNamesHaveNoLimit => ["carrick-pe-loader a_list_of_exports_has_limits" says "a name with 1,025 bytes"];
     /// A list of exports may have any number of names.
     AnyNumberOfNames => ["carrick-pe-loader a_list_of_exports_has_limits" says "more names than numbers"];
+    /// A list of exports may have any number of functions.
+    AnyNumberOfFunctions => ["carrick-pe-loader a_list_of_exports_has_limits" says "the number of functions has no limit"];
+    /// A function is sent on in a circle, and the one that wants it hears that it isn't there.
+    ACircleIsNothingSpecial => ["carrick-nt libraries::tests::a_function_can_be_sent_on" says "to itself"];
     /// A library sends a function on to a set of functions, and nobody knows that name.
     ASetIsNobodysName => ["carrick-nt libraries::tests::a_function_can_be_sent_on" says "to a set of ours"];
     /// A library sends a function on to a library that isn't there, and the program hears that this one hasn't got it.

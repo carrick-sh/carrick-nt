@@ -140,6 +140,13 @@ fn a_list_of_exports_has_limits() {
         matches!(why, ExportError::TooMany { limit: 65_536 }),
         "{why}"
     );
+    let many = |count| exports(&made::with_named(&hello(), 0, count, &[], b""));
+    assert!(many(1 << 16).is_ok());
+    let why = many((1 << 16) + 1).expect_err("more functions than numbers");
+    assert!(
+        matches!(why, ExportError::TooMany { limit: 65_536 }),
+        "the number of functions has no limit: {why}"
+    );
 }
 #[test]
 fn a_delayed_import_is_whole() {

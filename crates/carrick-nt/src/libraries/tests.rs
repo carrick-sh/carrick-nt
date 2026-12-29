@@ -284,12 +284,31 @@ fn all_files_have_one_limit() {
     }
     let why = Program::from_files(AT, &files).map(drop);
     assert_eq!(why, third(Limit::Bytes), "too long on the drive");
+    // No library has too many exports by itself.
+    let many = Small {
+        more_names: 50_000,
+        ..library(&[], RETURNS)
+    };
+    assert_eq!(all(&many, 2), Ok(()));
+    assert_eq!(all(&many, 3), third(Limit::Exports), "too many exports");
     let many = vec![Wants::Name("WriteFile"); 1500];
     let many = library(&[("kernel32.dll", &many)], RETURNS);
     assert_eq!(all(&many, 2), Ok(()));
     assert_eq!(all(&many, 3), third(Limit::Imports), "too many imports");
-    let text = [Limit::Libraries, Limit::Bytes, Limit::Imports].map(|its| its.to_string());
-    assert_eq!(text, ["256 libraries", "64 MiB", "4096 imports"]);
+    let text = [
+        Limit::Libraries,
+        Limit::Bytes,
+        Limit::Imports,
+        Limit::Exports,
+    ];
+    let text = text.map(|its| its.to_string());
+    let says = [
+        "256 libraries",
+        "64 MiB",
+        "4096 imports",
+        "131072 exported functions and names",
+    ];
+    assert_eq!(text, says);
 }
 /// Whatever would have to be done for a library and isn't, the program doesn't start, and the error says what it is.
 #[test]
@@ -317,7 +336,7 @@ fn nothing_is_left_out_without_a_word() {
     );
     assert_eq!(
         why.expect_err("it can't start").to_string(),
-        "carrick_a.dll can't be used: it has no list of relocations, so it can only lie at its own place, and nobody gives it that"
+        "carrick_a.dll can't be used: it can only lie at its own place, and nobody gives it that: its file says so, or has no list of what changes elsewhere"
     );
     let shared = Small {
         section: good().section | 0x1000_0000,
@@ -420,7 +439,11 @@ fn a_library_can_name_the_program() {
     let own = ("app/p.exe", wants(&["carrick_a.dll"]).file());
     let a = library(&[("P.exe", &[SAYS])], RETURNS).file();
     let why = starts(&[own, ("app/carrick_a.dll", a)]);
-    assert_eq!(why, in_a(BadProgram::NamesTheProgram));
+    assert_eq!(
+        why,
+        in_a(BadProgram::NamesTheProgram),
+        "it lies there twice"
+    );
 }
 /// Somebody else has made the file. Whatever is in it, there is an answer, and the same one twice.
 #[test]
