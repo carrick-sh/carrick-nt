@@ -137,18 +137,28 @@ extern "system" fn carrick_heap_tell(block: GuestVa) -> u64 {
     let len = region.before(block).and_then(|(_, head)| head.wanted());
     whole(len).unwrap_or(u64::MAX)
 }
-/// `HeapReAlloc`: a block, how long it should be, whether the new bytes have to be 0, and whether it has to stay where it is. Null if there is no
-/// room, and then it's as before. Also if the program doesn't have this block, and is on its way out.
+/// `HeapReAlloc`: a block, how long it should be, whether the new bytes have to be 0, whether it has to stay where it is, and where the block's new
+/// address goes. If there is no room, it's as before. If the program doesn't have this block and is on its way out, Windows says that it can't write
+/// there (`end_asks-heap.json`).
 ///
 /// Bare: a count of bytes, and two words that are 0 or not.
 #[no_mangle]
-extern "system" fn carrick_heap_change(
+unsafe extern "system" fn carrick_heap_change(
     block: GuestVa,
     len: u64,
     zeros: u32,
     stays: u32,
-) -> GuestVa {
-    whole(changes(block, len, zeros != 0, stays != 0)).unwrap_or(GuestVa::NULL)
+    to: *mut GuestVa,
+) -> NtStatus {
+    match whole(changes(block, len, zeros != 0, stays != 0)) {
+        None => NtStatus::STATUS_ACCESS_VIOLATION,
+        Some(GuestVa::NULL) => NtStatus::STATUS_NO_MEMORY,
+        Some(its) => {
+            // SAFETY: our `kernel32` has it on its stack.
+            unsafe { to.write(its) }
+            NtStatus::STATUS_SUCCESS
+        }
+    }
 }
 /// Bare: a count of bytes.
 fn changes(block: GuestVa, len: u64, zeros: bool, stays: bool) -> Result<GuestVa, Broken> {

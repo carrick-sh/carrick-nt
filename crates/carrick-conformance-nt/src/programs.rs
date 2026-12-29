@@ -393,6 +393,24 @@ pub const END_BREAKS: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/end_breaks",
     kind: Kind::Program,
 };
+/// What `CreateProcessW` says of a file that is no program.
+pub const START_FILES: Kept = Kept {
+    file: "start_files.exe",
+    package: "crates/carrick-conformance-nt/fixtures/start_files",
+    kind: Kind::Program,
+};
+/// Odd turns of an unwind: a call of address 0, and a function that is called first and gives back something else.
+pub const ODD_UNWINDS: Kept = Kept {
+    file: "odd_unwinds.exe",
+    package: "crates/carrick-conformance-nt/fixtures/odd_unwinds",
+    kind: Kind::Program,
+};
+/// What the heap and the handlers say while a program ends.
+pub const END_ASKS: Kept = Kept {
+    file: "end_asks.exe",
+    package: "crates/carrick-conformance-nt/fixtures/end_asks",
+    kind: Kind::Program,
+};
 /// What other threads can still hear of a program's end, and what happens if that function fails.
 pub const END_EDGES: Kept = Kept {
     file: "end_edges.exe",
@@ -502,7 +520,7 @@ pub const WS2_32: Kept = Kept {
     package: "crates/carrick-ws2-32",
     kind: Kind::Library,
 };
-pub const ALL: [Kept; 69] = [
+pub const ALL: [Kept; 72] = [
     HELLO_CONSOLE,
     ECHO_CMDLINE_ENV,
     START_STATE,
@@ -548,12 +566,15 @@ pub const ALL: [Kept; 69] = [
     LAST_WORDS,
     END_EDGES,
     END_BREAKS,
+    END_ASKS,
+    ODD_UNWINDS,
     PIPE_EDGES,
     PIPE_HANDLES,
     PIPE_CANCELS,
     PIPE_AND_END,
     CHILD_RULES,
     START_RULES,
+    START_FILES,
     ENVIRONMENT_RULES,
     WORDS_MEET,
     MACHINE_SAYS,
@@ -594,7 +615,7 @@ const fn ends(name: &'static str, kept: Kept, words: &'static [&'static str]) ->
     Recording { name, kept, words }
 }
 /// Every recording that there must be.
-pub const RECORDINGS: [Recording; 134] = [
+pub const RECORDINGS: [Recording; 144] = [
     plain("hello_console", HELLO_CONSOLE),
     Recording {
         name: "echo_cmdline_env",
@@ -724,6 +745,15 @@ pub const RECORDINGS: [Recording; 134] = [
     ends("end_breaks-heap", END_BREAKS, &["heap"]),
     ends("end_breaks-raise", END_BREAKS, &["raise"]),
     ends("end_breaks-crashes", END_BREAKS, &["crashes"]),
+    ends("end_asks-heap", END_ASKS, &["heap"]),
+    ends("end_asks-crashes", END_ASKS, &["crashes"]),
+    ends("end_asks-caught", END_ASKS, &["caught"]),
+    ends("odd_unwinds-nowhere", ODD_UNWINDS, &["nowhere"]),
+    ends("odd_unwinds-keeps", ODD_UNWINDS, &["keeps"]),
+    ends("odd_unwinds-changes", ODD_UNWINDS, &["changes"]),
+    ends("odd_unwinds-takes", ODD_UNWINDS, &["takes"]),
+    ends("odd_unwinds-puts", ODD_UNWINDS, &["puts"]),
+    ends("odd_unwinds-bad", ODD_UNWINDS, &["bad"]),
     plain("pipe_edges", PIPE_EDGES),
     ends("pipe_edges-freed", PIPE_EDGES, &["freed"]),
     ends("pipe_edges-cancelled", PIPE_EDGES, &["cancelled"]),
@@ -735,6 +765,7 @@ pub const RECORDINGS: [Recording; 134] = [
     plain("pipe_and_end", PIPE_AND_END),
     plain("child_rules", CHILD_RULES),
     plain("start_rules", START_RULES),
+    plain("start_files", START_FILES),
     plain("environment_rules", ENVIRONMENT_RULES),
     plain("machine_says", MACHINE_SAYS),
     plain("handler_looks", HANDLER_LOOKS),

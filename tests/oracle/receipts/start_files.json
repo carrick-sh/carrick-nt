@@ -1,0 +1,49 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "start_files",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "f6efbf2bd1e95009a9540d1582166d522fa3aa934f5dd750bc031d86407d4bfd",
+    "binary_hash_sha256": "ffea72fd65a0797a1dd8172f12b6cca35387ff9f7008c231d40f96f60b9fc852",
+    "captured_at_utc": "2026-12-29T07:04:27Z",
+    "runs": 20,
+    "took_ms": [
+      12204,
+      8115,
+      8770,
+      8952,
+      9158,
+      7761,
+      8443,
+      7616,
+      8138,
+      11198,
+      7345,
+      7527,
+      8284,
+      6904,
+      8478,
+      7617,
+      6700,
+      8903,
+      9046,
+      11103
+    ]
+  },
+  "execution": {
+    "command": [
+      "start_files.exe"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "an empty file\r\n  with a list, 0 before: error 0\r\n  with a list, 5 before: error 5\r\n  with a list, 777 before: error 777\r\n  without, 0 before: error 0\r\n  without, 5 before: error 5\r\n  without, 777 before: error 777\r\na text\r\n  with a list, 0 before: error 0\r\n  with a list, 5 before: error 5\r\n  with a list, 777 before: error 777\r\n  without, 0 before: error 0\r\n  without, 5 before: error 5\r\n  without, 777 before: error 777\r\nMZ and nothing more\r\n  with a list, 0 before: error 0\r\n  with a list, 5 before: error 5\r\n  with a list, 777 before: error 777\r\n  without, 0 before: error 0\r\n  without, 5 before: error 5\r\n  without, 777 before: error 777\r\nMZ and 64 zeros\r\n  with a list, 0 before: error 0\r\n  with a list, 5 before: error 5\r\n  with a list, 777 before: error 777\r\n  without, 0 before: error 0\r\n  without, 5 before: error 5\r\n  without, 777 before: error 777\r\nthis program\r\n  with a list, 0 before: it ends with 0x5\r\n  with a list, 5 before: it ends with 0x5\r\n  with a list, 777 before: it ends with 0x5\r\n  without, 0 before: it ends with 0x5\r\n  without, 5 before: it ends with 0x5\r\n  without, 777 before: it ends with 0x5\r\nit begins with something else\r\n  with a list, 0 before: error 0\r\n  with a list, 5 before: error 5\r\n  with a list, 777 before: error 777\r\n  without, 0 before: error 0\r\n  without, 5 before: error 5\r\n  without, 777 before: error 777\r\nits second head is behind its end\r\n  with a list, 0 before: error 0\r\n  with a list, 5 before: error 5\r\n  with a list, 777 before: error 777\r\n  without, 0 before: error 0\r\n  without, 5 before: error 5\r\n  without, 777 before: error 777\r\nits second head begins with something else\r\n  with a list, 0 before: error 0\r\n  with a list, 5 before: error 5\r\n  with a list, 777 before: error 777\r\n  without, 0 before: error 0\r\n  without, 5 before: error 5\r\n  without, 777 before: error 777\r\nit's for a CPU that nobody knows\r\n  with a list, 0 before: error 0\r\n  with a list, 5 before: error 5\r\n  with a list, 777 before: error 777\r\n  without, 0 before: error 0\r\n  without, 5 before: error 5\r\n  without, 777 before: error 777\r\nits optional heads are of no kind\r\n  with a list, 0 before: error 0\r\n  with a list, 5 before: error 5\r\n  with a list, 777 before: error 777\r\n  without, 0 before: error 0\r\n  without, 5 before: error 5\r\n  without, 777 before: error 777\r\nnobody says that it can run\r\n  with a list, 0 before: error 0\r\n  with a list, 5 before: error 5\r\n  with a list, 777 before: error 777\r\n  without, 0 before: error 0\r\n  without, 5 before: error 5\r\n  without, 777 before: error 777\r\nit says that it's a library\r\n  with a list, 0 before: error 193\r\n  with a list, 5 before: error 193\r\n  with a list, 777 before: error 193\r\n  without, 0 before: error 193\r\n  without, 5 before: error 193\r\n  without, 777 before: error 193\r\nit's for no subsystem\r\n  with a list, 0 before: error 129\r\n  with a list, 5 before: error 129\r\n  with a list, 777 before: error 129\r\n  without, 0 before: error 129\r\n  without, 5 before: error 129\r\n  without, 777 before: error 129\r\nit ends in its heads\r\n  with a list, 0 before: error 0\r\n  with a list, 5 before: error 5\r\n  with a list, 777 before: error 777\r\n  without, 0 before: error 0\r\n  without, 5 before: error 5\r\n  without, 777 before: error 777\r\nit ends behind its heads\r\n  with a list, 0 before: error 0\r\n  with a list, 5 before: error 5\r\n  with a list, 777 before: error 777\r\n  without, 0 before: error 0\r\n  without, 5 before: error 5\r\n  without, 777 before: error 777\r\n",
+    "stdout_base64": "YW4gZW1wdHkgZmlsZQ0KICB3aXRoIGEgbGlzdCwgMCBiZWZvcmU6IGVycm9yIDANCiAgd2l0aCBhIGxpc3QsIDUgYmVmb3JlOiBlcnJvciA1DQogIHdpdGggYSBsaXN0LCA3NzcgYmVmb3JlOiBlcnJvciA3NzcNCiAgd2l0aG91dCwgMCBiZWZvcmU6IGVycm9yIDANCiAgd2l0aG91dCwgNSBiZWZvcmU6IGVycm9yIDUNCiAgd2l0aG91dCwgNzc3IGJlZm9yZTogZXJyb3IgNzc3DQphIHRleHQNCiAgd2l0aCBhIGxpc3QsIDAgYmVmb3JlOiBlcnJvciAwDQogIHdpdGggYSBsaXN0LCA1IGJlZm9yZTogZXJyb3IgNQ0KICB3aXRoIGEgbGlzdCwgNzc3IGJlZm9yZTogZXJyb3IgNzc3DQogIHdpdGhvdXQsIDAgYmVmb3JlOiBlcnJvciAwDQogIHdpdGhvdXQsIDUgYmVmb3JlOiBlcnJvciA1DQogIHdpdGhvdXQsIDc3NyBiZWZvcmU6IGVycm9yIDc3Nw0KTVogYW5kIG5vdGhpbmcgbW9yZQ0KICB3aXRoIGEgbGlzdCwgMCBiZWZvcmU6IGVycm9yIDANCiAgd2l0aCBhIGxpc3QsIDUgYmVmb3JlOiBlcnJvciA1DQogIHdpdGggYSBsaXN0LCA3NzcgYmVmb3JlOiBlcnJvciA3NzcNCiAgd2l0aG91dCwgMCBiZWZvcmU6IGVycm9yIDANCiAgd2l0aG91dCwgNSBiZWZvcmU6IGVycm9yIDUNCiAgd2l0aG91dCwgNzc3IGJlZm9yZTogZXJyb3IgNzc3DQpNWiBhbmQgNjQgemVyb3MNCiAgd2l0aCBhIGxpc3QsIDAgYmVmb3JlOiBlcnJvciAwDQogIHdpdGggYSBsaXN0LCA1IGJlZm9yZTogZXJyb3IgNQ0KICB3aXRoIGEgbGlzdCwgNzc3IGJlZm9yZTogZXJyb3IgNzc3DQogIHdpdGhvdXQsIDAgYmVmb3JlOiBlcnJvciAwDQogIHdpdGhvdXQsIDUgYmVmb3JlOiBlcnJvciA1DQogIHdpdGhvdXQsIDc3NyBiZWZvcmU6IGVycm9yIDc3Nw0KdGhpcyBwcm9ncmFtDQogIHdpdGggYSBsaXN0LCAwIGJlZm9yZTogaXQgZW5kcyB3aXRoIDB4NQ0KICB3aXRoIGEgbGlzdCwgNSBiZWZvcmU6IGl0IGVuZHMgd2l0aCAweDUNCiAgd2l0aCBhIGxpc3QsIDc3NyBiZWZvcmU6IGl0IGVuZHMgd2l0aCAweDUNCiAgd2l0aG91dCwgMCBiZWZvcmU6IGl0IGVuZHMgd2l0aCAweDUNCiAgd2l0aG91dCwgNSBiZWZvcmU6IGl0IGVuZHMgd2l0aCAweDUNCiAgd2l0aG91dCwgNzc3IGJlZm9yZTogaXQgZW5kcyB3aXRoIDB4NQ0KaXQgYmVnaW5zIHdpdGggc29tZXRoaW5nIGVsc2UNCiAgd2l0aCBhIGxpc3QsIDAgYmVmb3JlOiBlcnJvciAwDQogIHdpdGggYSBsaXN0LCA1IGJlZm9yZTogZXJyb3IgNQ0KICB3aXRoIGEgbGlzdCwgNzc3IGJlZm9yZTogZXJyb3IgNzc3DQogIHdpdGhvdXQsIDAgYmVmb3JlOiBlcnJvciAwDQogIHdpdGhvdXQsIDUgYmVmb3JlOiBlcnJvciA1DQogIHdpdGhvdXQsIDc3NyBiZWZvcmU6IGVycm9yIDc3Nw0KaXRzIHNlY29uZCBoZWFkIGlzIGJlaGluZCBpdHMgZW5kDQogIHdpdGggYSBsaXN0LCAwIGJlZm9yZTogZXJyb3IgMA0KICB3aXRoIGEgbGlzdCwgNSBiZWZvcmU6IGVycm9yIDUNCiAgd2l0aCBhIGxpc3QsIDc3NyBiZWZvcmU6IGVycm9yIDc3Nw0KICB3aXRob3V0LCAwIGJlZm9yZTogZXJyb3IgMA0KICB3aXRob3V0LCA1IGJlZm9yZTogZXJyb3IgNQ0KICB3aXRob3V0LCA3NzcgYmVmb3JlOiBlcnJvciA3NzcNCml0cyBzZWNvbmQgaGVhZCBiZWdpbnMgd2l0aCBzb21ldGhpbmcgZWxzZQ0KICB3aXRoIGEgbGlzdCwgMCBiZWZvcmU6IGVycm9yIDANCiAgd2l0aCBhIGxpc3QsIDUgYmVmb3JlOiBlcnJvciA1DQogIHdpdGggYSBsaXN0LCA3NzcgYmVmb3JlOiBlcnJvciA3NzcNCiAgd2l0aG91dCwgMCBiZWZvcmU6IGVycm9yIDANCiAgd2l0aG91dCwgNSBiZWZvcmU6IGVycm9yIDUNCiAgd2l0aG91dCwgNzc3IGJlZm9yZTogZXJyb3IgNzc3DQppdCdzIGZvciBhIENQVSB0aGF0IG5vYm9keSBrbm93cw0KICB3aXRoIGEgbGlzdCwgMCBiZWZvcmU6IGVycm9yIDANCiAgd2l0aCBhIGxpc3QsIDUgYmVmb3JlOiBlcnJvciA1DQogIHdpdGggYSBsaXN0LCA3NzcgYmVmb3JlOiBlcnJvciA3NzcNCiAgd2l0aG91dCwgMCBiZWZvcmU6IGVycm9yIDANCiAgd2l0aG91dCwgNSBiZWZvcmU6IGVycm9yIDUNCiAgd2l0aG91dCwgNzc3IGJlZm9yZTogZXJyb3IgNzc3DQppdHMgb3B0aW9uYWwgaGVhZHMgYXJlIG9mIG5vIGtpbmQNCiAgd2l0aCBhIGxpc3QsIDAgYmVmb3JlOiBlcnJvciAwDQogIHdpdGggYSBsaXN0LCA1IGJlZm9yZTogZXJyb3IgNQ0KICB3aXRoIGEgbGlzdCwgNzc3IGJlZm9yZTogZXJyb3IgNzc3DQogIHdpdGhvdXQsIDAgYmVmb3JlOiBlcnJvciAwDQogIHdpdGhvdXQsIDUgYmVmb3JlOiBlcnJvciA1DQogIHdpdGhvdXQsIDc3NyBiZWZvcmU6IGVycm9yIDc3Nw0Kbm9ib2R5IHNheXMgdGhhdCBpdCBjYW4gcnVuDQogIHdpdGggYSBsaXN0LCAwIGJlZm9yZTogZXJyb3IgMA0KICB3aXRoIGEgbGlzdCwgNSBiZWZvcmU6IGVycm9yIDUNCiAgd2l0aCBhIGxpc3QsIDc3NyBiZWZvcmU6IGVycm9yIDc3Nw0KICB3aXRob3V0LCAwIGJlZm9yZTogZXJyb3IgMA0KICB3aXRob3V0LCA1IGJlZm9yZTogZXJyb3IgNQ0KICB3aXRob3V0LCA3NzcgYmVmb3JlOiBlcnJvciA3NzcNCml0IHNheXMgdGhhdCBpdCdzIGEgbGlicmFyeQ0KICB3aXRoIGEgbGlzdCwgMCBiZWZvcmU6IGVycm9yIDE5Mw0KICB3aXRoIGEgbGlzdCwgNSBiZWZvcmU6IGVycm9yIDE5Mw0KICB3aXRoIGEgbGlzdCwgNzc3IGJlZm9yZTogZXJyb3IgMTkzDQogIHdpdGhvdXQsIDAgYmVmb3JlOiBlcnJvciAxOTMNCiAgd2l0aG91dCwgNSBiZWZvcmU6IGVycm9yIDE5Mw0KICB3aXRob3V0LCA3NzcgYmVmb3JlOiBlcnJvciAxOTMNCml0J3MgZm9yIG5vIHN1YnN5c3RlbQ0KICB3aXRoIGEgbGlzdCwgMCBiZWZvcmU6IGVycm9yIDEyOQ0KICB3aXRoIGEgbGlzdCwgNSBiZWZvcmU6IGVycm9yIDEyOQ0KICB3aXRoIGEgbGlzdCwgNzc3IGJlZm9yZTogZXJyb3IgMTI5DQogIHdpdGhvdXQsIDAgYmVmb3JlOiBlcnJvciAxMjkNCiAgd2l0aG91dCwgNSBiZWZvcmU6IGVycm9yIDEyOQ0KICB3aXRob3V0LCA3NzcgYmVmb3JlOiBlcnJvciAxMjkNCml0IGVuZHMgaW4gaXRzIGhlYWRzDQogIHdpdGggYSBsaXN0LCAwIGJlZm9yZTogZXJyb3IgMA0KICB3aXRoIGEgbGlzdCwgNSBiZWZvcmU6IGVycm9yIDUNCiAgd2l0aCBhIGxpc3QsIDc3NyBiZWZvcmU6IGVycm9yIDc3Nw0KICB3aXRob3V0LCAwIGJlZm9yZTogZXJyb3IgMA0KICB3aXRob3V0LCA1IGJlZm9yZTogZXJyb3IgNQ0KICB3aXRob3V0LCA3NzcgYmVmb3JlOiBlcnJvciA3NzcNCml0IGVuZHMgYmVoaW5kIGl0cyBoZWFkcw0KICB3aXRoIGEgbGlzdCwgMCBiZWZvcmU6IGVycm9yIDANCiAgd2l0aCBhIGxpc3QsIDUgYmVmb3JlOiBlcnJvciA1DQogIHdpdGggYSBsaXN0LCA3NzcgYmVmb3JlOiBlcnJvciA3NzcNCiAgd2l0aG91dCwgMCBiZWZvcmU6IGVycm9yIDANCiAgd2l0aG91dCwgNSBiZWZvcmU6IGVycm9yIDUNCiAgd2l0aG91dCwgNzc3IGJlZm9yZTogZXJyb3IgNzc3DQo=",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}
