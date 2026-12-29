@@ -31,7 +31,7 @@ mod words;
 pub use address::Width;
 pub use carrick_nt_abi::{End, Image, List, Rva, Turn};
 pub use dispatch::{
-    Another, Asked, Came, Exception, Lost, Program, Rest, Says, StackRange, Steps, Verdict,
+    Another, Asked, Came, Exception, HowFar, Lost, Program, Rest, Says, StackRange, Steps, Verdict,
     WHOLE_STACK, ask_the_list, dispatch,
 };
 pub use environment::{Changed, Lists, Newest, Then, Which, Words};
@@ -51,5 +51,7 @@ pub use process::{ControlHandlers, CpuSays, ErrorMode, Reports, can, guarantee};
 pub use registers::{Before, Register, Registers, Vector, VectorRegister, only_what_counts};
 pub use slots::{Change, Slots};
 pub use texts::{CODE_PAGE, Into, Length, Rewrite};
-pub use unwind::{BadUnwind, CodeVa, Frame, Function, Functions, Handles, Module, StackVa};
+pub use unwind::{
+    BadUnwind, CodeVa, Frame, Function, Functions, Handles, Module, Modules, StackVa,
+};
 pub use words::Message;
