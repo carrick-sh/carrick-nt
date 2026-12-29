@@ -51,6 +51,12 @@ impl<S: Sys> Watchers<S> {
     pub(crate) fn new(at: &mut At<'_, Top>, secret: Secret) -> Result<Self, NoMemory> {
         Sleepers::new(secret, || rack(at)).map(Watchers)
     }
+    /// There is one for each kernel.
+    #[inline(never)]
+    pub(crate) fn kept(at: &mut At<'_, Top>, secret: Secret) -> Result<&'static Self, NoMemory> {
+        let its = Self::new(at, secret)?;
+        S::memory().keep(at, its)
+    }
     /// Those who have slept there for the longest time look again, so many of them at most.
     pub(crate) fn wake(&self, cx: &mut Cx<'_, S>, key: Place, most: HowMany) {
         self.0

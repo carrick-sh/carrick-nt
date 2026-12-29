@@ -58,6 +58,10 @@ pub unsafe extern "system" fn WaitOnAddress(
     let watched = address.as_u64() as *const u8;
     let last = usize::from(width.bytes()).saturating_sub(1);
     for at in [watched, watched.wrapping_add(last)] {
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "the program's own address, and only its fault counts"
+        )]
         let _: u8 = at.read_volatile();
     }
     let mut its = 0u64;
