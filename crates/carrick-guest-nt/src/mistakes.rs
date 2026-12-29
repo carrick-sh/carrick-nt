@@ -184,6 +184,8 @@ carrick_wire::mistakes! {
     RandomIsTheSame => ["carrick-nt random_bytes_never_come_twice" says "16 bytes came twice"];
     /// Nobody can stop a program before all of it is there, however long it is.
     ALongProgramIsDeaf => ["carrick-guest-nt load::tests::a_long_program_can_be_stopped" says "all of it came, and nobody wants it"];
+    /// A list has many parts, and nobody else gets a turn while they are looked at.
+    AListIsOneStep => ["carrick-guest-nt load::tests::a_long_list_is_more_than_one_step" says "all of it was read, and nobody wants it"];
     /// Others get a turn only between two steps of the same part, and a program may have many short ones.
     AShortPartIsNoStep => ["carrick-guest-nt load::tests::a_short_part_is_a_step_too" says "all of it came, and nobody wants it"];
     /// The same for a part that has no bytes, such as a stack.

@@ -14,7 +14,7 @@ use carrick_ladder::{
 use carrick_mem::NoMemory;
 use carrick_nt_payload::{Lie, Start};
 use carrick_sync::{At, Locked, Top};
-use std::vec;
+use std::{vec, vec::Vec};
 
 /// So long is a long program, but not always its file.
 const LEN: u64 = 3 * IN_A_STEP;
@@ -45,20 +45,66 @@ impl Shared for Loads {
         end
     }
 }
+/// It reads a list of more parts than anybody looks at in one step, and has to end already.
+struct Reads;
+impl Shared for Reads {
+    fn new(_: &mut At<'_, Top>) -> Result<Self, NoMemory> {
+        Ok(Reads)
+    }
+    fn does(&'static self, cx: &mut Cx<'_, S>, what: &[u8]) -> Result<(), StartError> {
+        assert!(list_of(cx, what).is_ok(), "it's a good list");
+        cx.process().end(&mut cx.at, Kill::Asked);
+        let end = list_of(cx, what).map(|_| ());
+        assert_eq!(
+            end,
+            Err(StartError::Killed),
+            "all of it was read, and nobody wants it"
+        );
+        end
+    }
+}
+#[test]
+fn a_long_list_is_more_than_one_step() {
+    alone("load::tests::a_long_list_is_more_than_one_step", || {
+        let one = |nth| Part {
+            pages: VaRange {
+                start: UserVa::new(0x5000_0000 + nth * PAGE as u64).expect("a place"),
+                pages: Pages(1),
+            },
+            rights: None,
+            begins: Some(Region::Own),
+            bytes: Stretch::NOTHING,
+            lie: Lie::InTheFile,
+        };
+        let parts: Vec<_> = (0..=PORTION).map(one).collect();
+        let mut list = vec![0; Image::len(&parts, &[]).expect("a length")];
+        Image::write(START, &parts, &[], &mut list).expect("a list");
+        let mut all = Processes::of::<Reads>(1);
+        let nothing = image_of(vec![runs(PROGRAM, vec![])]);
+        assert_eq!(
+            all.start_with(nothing.file(), &list),
+            Some(StartError::Killed)
+        );
+        all.stop()
+    })
+}
 /// One process with a program of `len` bytes, and a file with `file`.
 fn loads(len: u64, file: u64) -> Option<StartError> {
     loads_a_part(len, file, Lie::InTheFile)
 }
-/// Its only part has `len` bytes, and they lie there.
-fn loads_a_part(len: u64, file: u64, lie: Lie) -> Option<StartError> {
-    let at = UserVa::new(0x5000_0000).expect("a place");
-    let start = Start {
+const START: Start = {
+    let at = UserVa::LOWEST;
+    Start {
         pc: at,
         sp: at,
         entry: at,
         thread: at,
         exceptions: at,
-    };
+    }
+};
+/// Its only part has `len` bytes, and they lie there.
+fn loads_a_part(len: u64, file: u64, lie: Lie) -> Option<StartError> {
+    let at = START.pc;
     let part = Part {
         pages: VaRange {
             start: at,
@@ -77,7 +123,7 @@ fn loads_a_part(len: u64, file: u64, lie: Lie) -> Option<StartError> {
         Lie::InTheLaunch => vec![7; index(len)],
     };
     let mut list = vec![0; Image::len(&[part], &own).expect("a length")];
-    Image::write(start, &[part], &own, &mut list).expect("a list");
+    Image::write(START, &[part], &own, &mut list).expect("a list");
     let image = image_of(vec![runs(PROGRAM, vec![7; index(file)])]);
     let mut all = Processes::of::<Loads>(1);
     let end = all.start_with(image.file(), &list);
