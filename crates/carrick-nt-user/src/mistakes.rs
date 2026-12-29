@@ -34,6 +34,8 @@ carrick_wire::mistakes! {
     ASearchHasNoEnd => ["carrick-nt-user a_search_has_an_end" says "the search has no end"];
     /// A handler can say "go on" to a final exception each time. Each new exception is searched as if it were the first one.
     EachExceptionHasItsOwnSteps => ["carrick-nt-user a_search_has_an_end" says "the search has no end"];
+    /// The first list has used up nearly all steps, and the frames after it can take as many again.
+    TheFramesHaveTheirOwnSteps => ["carrick-nt-user a_search_has_an_end" says "the steps began anew"];
     /// A handler hears of an exception that happened inside itself, and nobody tells it.
     NobodySaysNested => ["carrick-conformance-nt both_passes_go_as_on_windows" says "another one while frame 2 is asked"];
     /// Something went wrong while a frame was left. It hears that it's left once more, but not why.
