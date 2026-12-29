@@ -187,7 +187,7 @@ impl<C: Word<u32>, W: Word> Section<C, W> {
     pub fn leaves(&self, kernel: &impl Sleeps<W>) {
         let left = self.times.now().saturating_sub(1);
         self.times.is(left);
-        if left != 0 {
+        if left != 0 && !wrong!(AnInnerLeaveFreesASection) {
             return;
         }
         self.owner.is(0);

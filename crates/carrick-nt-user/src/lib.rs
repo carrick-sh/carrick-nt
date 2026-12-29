@@ -28,6 +28,7 @@ mod slots;
 mod small;
 mod sockets;
 mod texts;
+mod told;
 mod unwind;
 mod version;
 mod words;
@@ -46,7 +47,7 @@ pub use heap::{
     Word, with_its_head,
 };
 pub use land::{Landing, LandingFrame, Left, Way, called_first, land, leave_all};
-pub use library::{BEHIND_THE_SETS, Library, fits, in_folder, is_a_set, means};
+pub use library::{BEHIND_THE_SETS, Finds, Library, fits, in_folder, is_a_set, means};
 pub use missing::touches;
 pub use names::{fits_pattern, is_same_name, large_name};
 pub use object_name::ObjectName;
@@ -55,7 +56,9 @@ pub use own_data::{
     AboveStack, Ends, Hears, IfItFails, Reason, Room, if_it_fails, turns, turns_at_the_end,
 };
 pub use path::{DRIVE_LETTER, LONGEST_PATH, Spot, Wants, WholePath, is_a_name};
-pub use process::{ControlHandlers, CpuSays, ErrorMode, Reports, can, guarantee};
+pub use process::{
+    ControlHandlers, CpuSays, ErrorMode, Reports, can, guarantee, hides, is_a_code_page, shows,
+};
 pub use registers::{Before, Register, Registers, Vector, VectorRegister, only_what_counts};
 pub use section::{Section, Sleeps, Spins};
 pub use slots::{Change, Slots};
@@ -64,6 +67,7 @@ pub use small::{
 };
 pub use sockets::{limits, socket_function, speaks};
 pub use texts::{CODE_PAGE, Into, Length, Rewrite};
+pub use told::{FIBER_SLOTS, FiberSlots, FiberValues};
 pub use unwind::{
     BadUnwind, CodeVa, Frame, Function, Functions, Handles, LeftBy, Module, Modules, StackVa,
 };

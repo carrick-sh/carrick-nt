@@ -1,8 +1,8 @@
 //! What libuv and Node call as they start (`deps/uv/src/win` and `src/node_main.cc` in Node v26.15.1). `first_calls.json` and `version_plain.json` have what Windows
 //! says.
-use crate::{process, SetLastError};
+use crate::{process, texts::WideCharToMultiByte, GetCommandLineW, SetLastError};
 use carrick_nt_abi::{GuestVa, StartupInfo, VersionWanted};
-use carrick_nt_user::is_wanted;
+use carrick_nt_user::{hides, is_a_code_page, is_wanted, shows, Shared64, Word};
 
 /// Whether this Windows is as the program wants it.
 ///
@@ -56,4 +56,108 @@ pub unsafe extern "system" fn GetStartupInfoW(to: *mut StartupInfo) {
             standard_error: ours.standard_error,
         },
     )
+}
+
+#[link(name = "ntdll", kind = "raw-dylib")]
+extern "system" {
+    fn carrick_give_random(to: *mut [u64; 2]);
+}
+/// The command line for functions that want bytes. The first one that asks makes it, and it stays.
+///
+/// Who calls it: the start of Microsoft's C library in Node's program.
+///
+/// Citations:
+/// - Microsoft Learn: GetCommandLineA function
+///
+/// # Safety
+/// It needs nothing.
+#[no_mangle]
+pub unsafe extern "system" fn GetCommandLineA() -> *const u8 {
+    static ITS: Shared64 = Shared64::new(0);
+    /// `CP_ACP`.
+    const OF_THE_SYSTEM: u32 = 0;
+    let before = ITS.now();
+    if before != 0 {
+        return before as *const u8;
+    }
+    let (wide, none) = (GetCommandLineW(), GuestVa::NULL);
+    let into =
+        |to: *mut u8, room| WideCharToMultiByte(OF_THE_SYSTEM, 0, wide, -1, to, room, none, none);
+    let error = crate::GetLastError();
+    let len = into(core::ptr::null_mut(), 0);
+    let bytes = u64::try_from(len).unwrap_or(0);
+    let heap = crate::heap::GetProcessHeap();
+    let to = crate::heap::HeapAlloc(heap, 0, bytes).as_u64() as *mut u8;
+    if to.is_null() || into(to, len) != len {
+        return core::ptr::null();
+    }
+    SetLastError(error);
+    match ITS.goes(0, to as u64) {
+        Ok(()) => to,
+        // Another thread was faster, and all have to see the same one.
+        Err(other) => {
+            crate::heap::HeapFree(heap, 0, GuestVa::new(to as u64));
+            other as *const u8
+        }
+    }
+}
+/// Whether Windows knows this code page. **That doesn't say that ours can use it:** `WideCharToMultiByte` knows only one.
+///
+/// Who calls it: the start of Microsoft's C library in Node's program.
+///
+/// Citations:
+/// - Microsoft Learn: IsValidCodePage function
+#[no_mangle]
+pub extern "system" fn IsValidCodePage(page: u32) -> i32 {
+    is_a_code_page(page).into()
+}
+/// An empty list: `SLIST_HEADER`, which is two words.
+///
+/// Who calls it: the start of Microsoft's C library in Node's program.
+///
+/// Citations:
+/// - Microsoft Learn: InitializeSListHead function
+///
+/// # Safety
+/// There has to be room for it.
+#[no_mangle]
+pub unsafe extern "system" fn InitializeSListHead(to: *mut [u64; 2]) {
+    to.write([0; 2])
+}
+/// What our pointers are hidden with. It's another one in each program, and the same for as long as the program runs.
+fn secret() -> u64 {
+    static ITS: Shared64 = Shared64::new(0);
+    let before = ITS.now();
+    if before != 0 {
+        return before;
+    }
+    let mut random = [0; 2];
+    // SAFETY: it's on our stack.
+    unsafe { carrick_give_random(&mut random) }
+    // It isn't 0, so nobody asks again.
+    let mine = random[0] | 1;
+    match ITS.goes(0, mine) {
+        Ok(()) => mine,
+        Err(other) => other,
+    }
+}
+/// Hides a pointer, so that nobody who overwrites it can choose where it leads.
+///
+/// Who calls it: the start of Microsoft's C library in Node's program.
+///
+/// Citations:
+/// - Microsoft Learn: EncodePointer function
+#[no_mangle]
+pub extern "system" fn EncodePointer(its: GuestVa) -> GuestVa {
+    hides(its, secret())
+}
+/// The pointer that somebody has hidden.
+///
+/// Who calls it: as above.
+///
+/// Citations:
+/// - Microsoft Learn: DecodePointer function
+#[no_mangle]
+pub extern "system" fn DecodePointer(its: GuestVa) -> GuestVa {
+    shows(its, secret())
 }

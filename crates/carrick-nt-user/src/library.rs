@@ -1,7 +1,7 @@
 //! How a program finds a library, and a function in it, by their names (`library_names.json`).
 use crate::large_name;
 use carrick_nt_abi::{
-    Image, Rva,
+    Image, Rva, Win32Error,
     exports::{ExportDirectory, OURS},
 };
 use carrick_wire::wrong;
@@ -152,5 +152,31 @@ pub fn fits(len: usize, room: u32) -> Result<u32, u32> {
         Ok(len)
     } else {
         Err(len.saturating_add(1))
+    }
+}
+
+/// What a program looks for with `GetModuleHandleExW`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Finds {
+    /// The library with this name.
+    AName,
+    /// The one that has this address.
+    AnAddress,
+}
+impl Finds {
+    /// `GET_MODULE_HANDLE_EX_FLAG_PIN` and `GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT`: only one of them (`runtime_calls.json`).
+    const STAYS: [u32; 3] = [0, 1, 2];
+    /// `GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS`.
+    const BY_ADDRESS: u32 = 4;
+    /// Bare: bits, as a program says them.
+    pub fn of(flags: u32) -> Result<Finds, Win32Error> {
+        if !Self::STAYS.contains(&(flags & !Self::BY_ADDRESS)) && !wrong!(AnyFlagFindsALibrary) {
+            return Err(Win32Error::INVALID_PARAMETER);
+        }
+        Ok(if flags & Self::BY_ADDRESS != 0 {
+            Finds::AnAddress
+        } else {
+            Finds::AName
+        })
     }
 }

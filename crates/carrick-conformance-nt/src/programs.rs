@@ -345,6 +345,18 @@ pub const RUNTIME_CALLS: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/runtime_calls",
     kind: Kind::Program,
 };
+/// What a thread leaves behind: values in slots, a small lock, work that is done once, and a place in a queue.
+pub const LEFT_BEHIND: Kept = Kept {
+    file: "left_behind.exe",
+    package: "crates/carrick-conformance-nt/fixtures/left_behind",
+    kind: Kind::Program,
+};
+/// Who goes on after a suspended thread has missed its turn, and after the only thread has ended itself.
+pub const LEFT_TO_RUN: Kept = Kept {
+    file: "left_to_run.exe",
+    package: "crates/carrick-conformance-nt/fixtures/left_to_run",
+    kind: Kind::Program,
+};
 /// How a program begins its use of sockets.
 pub const WINSOCK_START: Kept = Kept {
     file: "winsock_start.exe",
@@ -609,7 +621,7 @@ pub const USER32: Kept = Kept {
     package: "crates/carrick-user32",
     kind: Kind::Library,
 };
-pub const ALL: [Kept; 87] = [
+pub const ALL: [Kept; 89] = [
     HELLO_CONSOLE,
     ECHO_CMDLINE_ENV,
     START_STATE,
@@ -654,6 +666,8 @@ pub const ALL: [Kept; 87] = [
     FIRST_CALLS,
     SECTION_WAITS,
     RUNTIME_CALLS,
+    LEFT_BEHIND,
+    LEFT_TO_RUN,
     NULL_DEVICE,
     WHAT_FOLLOWS,
     FOLDER_LISTS,
@@ -719,7 +733,7 @@ const fn ends(name: &'static str, kept: Kept, words: &'static [&'static str]) ->
     Recording { name, kept, words }
 }
 /// Every recording that there must be.
-pub const RECORDINGS: [Recording; 171] = [
+pub const RECORDINGS: [Recording; 178] = [
     plain("hello_console", HELLO_CONSOLE),
     Recording {
         name: "echo_cmdline_env",
@@ -839,6 +853,13 @@ pub const RECORDINGS: [Recording; 171] = [
     ends("section_waits-ends", SECTION_WAITS, &["ends"]),
     ends("section_waits-stops", SECTION_WAITS, &["stops"]),
     plain("runtime_calls", RUNTIME_CALLS),
+    plain("left_behind", LEFT_BEHIND),
+    ends("left_behind-values", LEFT_BEHIND, &["values"]),
+    ends("left_behind-lock", LEFT_BEHIND, &["watch", "lock"]),
+    ends("left_behind-once", LEFT_BEHIND, &["watch", "once"]),
+    ends("left_behind-address", LEFT_BEHIND, &["watch", "address"]),
+    plain("left_to_run", LEFT_TO_RUN),
+    ends("left_to_run-returns", LEFT_TO_RUN, &["watch"]),
     plain("null_device", NULL_DEVICE),
     plain("what_follows", WHAT_FOLLOWS),
     ends("what_follows-leaves", WHAT_FOLLOWS, &["leaves"]),

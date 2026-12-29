@@ -1,4 +1,5 @@
 //! Where a thread keeps its values for `TlsGetValue`: behind the part of its block that Microsoft's page for `TEB` describes.
+use crate::GuestVa;
 use core::mem::{offset_of, size_of};
 
 /// What a thread has in each of its process's slots. It begins with zeros.
@@ -20,6 +21,9 @@ pub struct ThreadSlots {
     /// How much of its stack the thread was promised for the worst case (`SetThreadStackGuarantee`).
     pub guarantee: u32,
     pub unused: u32,
+    /// Where its values for `FlsGetValue` are, or null as long as it has none. They lie somewhere else, because they are told to a function of the program's, and that can happen after
+    /// the thread's end.
+    pub told: GuestVa,
 }
 impl ThreadSlots {
     /// "The constant TLS_MINIMUM_AVAILABLE defines the minimum number of TLS indexes": 64.

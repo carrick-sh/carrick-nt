@@ -15,24 +15,43 @@ pub type Once = carrick_nt_user::Once<Shared64>;
 #[link(name = "ntdll", kind = "raw-dylib")]
 extern "system" {
     fn carrick_watch(address: GuestVa, was: u64, len: u32, milliseconds: u32) -> NtStatus;
+    fn carrick_waits_for_lock(address: GuestVa, was: u64, len: u32);
     fn carrick_wake_watchers(address: GuestVa, all: u32) -> NtStatus;
 }
-struct Kernel;
+/// The lower half of a word comes first in memory.
+const HALF: u32 = 4;
 fn place(of: &Shared64) -> GuestVa {
     GuestVa::new(core::ptr::from_ref(of) as u64)
 }
+fn wakes(at: &Shared64, whom: Wakes) {
+    // SAFETY: only the address counts, and nobody touches what is there.
+    let _ = unsafe { carrick_wake_watchers(place(at), (whom == Wakes::All).into()) };
+}
+/// Where a thread sleeps that waits for a condition or for work. **It does so for good if nobody is left who could wake it,** also while the program ends, and Windows does the same
+/// (`left_behind-once.json`, `left_behind-address.json`). Whoever runs the program can always end it.
+struct Kernel;
 impl Naps<Shared64> for Kernel {
     fn naps(&self, at: &Shared64, was: u32, patience: Patience) -> Awake {
-        const HALF: u32 = 4;
-        // SAFETY: the word is there for as long as somebody waits for it. The lower half comes first in memory.
+        // SAFETY: the word is there for as long as somebody waits for it.
         match unsafe { carrick_watch(place(at), was.into(), HALF, patience.as_u32()) } {
             NtStatus::STATUS_TIMEOUT => Awake::IsLate,
             _ => Awake::LooksAgain,
         }
     }
     fn wakes(&self, at: &Shared64, whom: Wakes) {
-        // SAFETY: only the address counts, and nobody touches what is there.
-        let _ = unsafe { carrick_wake_watchers(place(at), (whom == Wakes::All).into()) };
+        wakes(at, whom)
+    }
+}
+/// And where one sleeps that wants a small lock. If the program is ending, it ends right there (`left_behind-lock.json`).
+struct Locks;
+impl Naps<Shared64> for Locks {
+    fn naps(&self, at: &Shared64, was: u32, _: Patience) -> Awake {
+        // SAFETY: as above.
+        unsafe { carrick_waits_for_lock(place(at), was.into(), HALF) }
+        Awake::LooksAgain
+    }
+    fn wakes(&self, at: &Shared64, whom: Wakes) {
+        wakes(at, whom)
     }
 }
 
@@ -60,7 +79,7 @@ pub unsafe extern "system" fn InitializeSRWLock(to: *const SmallLock) {
 /// It has to be a lock.
 #[no_mangle]
 pub unsafe extern "system" fn AcquireSRWLockExclusive(its: *const SmallLock) {
-    (*its).takes_alone(&Kernel)
+    (*its).takes_alone(&Locks)
 }
 /// Waits until this thread shares it.
 ///
@@ -73,7 +92,7 @@ pub unsafe extern "system" fn AcquireSRWLockExclusive(its: *const SmallLock) {
 /// As above.
 #[no_mangle]
 pub unsafe extern "system" fn AcquireSRWLockShared(its: *const SmallLock) {
-    (*its).takes_shared(&Kernel)
+    (*its).takes_shared(&Locks)
 }
 /// The same without waiting. It says whether this thread has it now.
 ///
@@ -112,7 +131,7 @@ pub unsafe extern "system" fn TryAcquireSRWLockShared(its: *const SmallLock) -> 
 /// As above, and this thread has it alone.
 #[no_mangle]
 pub unsafe extern "system" fn ReleaseSRWLockExclusive(its: *const SmallLock) {
-    (*its).gives_alone(&Kernel)
+    (*its).gives_alone(&Locks)
 }
 /// This thread doesn't share it any more.
 ///
@@ -125,7 +144,7 @@ pub unsafe extern "system" fn ReleaseSRWLockExclusive(its: *const SmallLock) {
 /// As above, and this thread shares it.
 #[no_mangle]
 pub unsafe extern "system" fn ReleaseSRWLockShared(its: *const SmallLock) {
-    (*its).gives_shared(&Kernel)
+    (*its).gives_shared(&Locks)
 }
 
 /// Makes a condition that nobody waits for.
@@ -200,8 +219,8 @@ pub unsafe extern "system" fn SleepConditionVariableSRW(
     const SHARED: u32 = 1;
     let patience = Patience::of(milliseconds);
     says(match flags {
-        0 => (*its).sleeps(&Alone(&*lock, &Kernel), patience, &Kernel),
-        SHARED => (*its).sleeps(&Shares(&*lock, &Kernel), patience, &Kernel),
+        0 => (*its).sleeps(&Alone(&*lock, &Locks), patience, &Kernel),
+        SHARED => (*its).sleeps(&Shares(&*lock, &Locks), patience, &Kernel),
         // There is no other one, and nobody has asked.
         _ => {
             SetLastError(Win32Error::INVALID_PARAMETER);

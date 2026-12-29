@@ -1,6 +1,6 @@
 //! Libraries and functions by their names. `library_names.exe` compares the same with real Windows.
-use carrick_nt_abi::exports::ExportDirectory;
-use carrick_nt_user::{Image, Library, Rva, fits, in_folder, is_a_set, means};
+use carrick_nt_abi::{Win32Error, exports::ExportDirectory};
+use carrick_nt_user::{Finds, Image, Library, Rva, fits, in_folder, is_a_set, means};
 use carrick_wire::bytes_of;
 
 /// Where its list of functions lies, and how long that is.
@@ -205,5 +205,18 @@ fn a_path_names_a_file_in_a_folder() {
         r"D:\Windows\system32\some.dll",
     ] {
         assert_eq!(of(no), None, "{no}");
+    }
+}
+
+/// `GetModuleHandleExW` (`runtime_calls.json`).
+#[test]
+fn a_library_is_looked_for_as_on_windows() {
+    for flags in [0, 1, 2] {
+        assert_eq!(Finds::of(flags), Ok(Finds::AName));
+        assert_eq!(Finds::of(flags | 4), Ok(Finds::AnAddress))
+    }
+    for flags in [3, 7, 8] {
+        let refused = Err(Win32Error::INVALID_PARAMETER);
+        assert_eq!(Finds::of(flags), refused, "nobody can mean that")
     }
 }

@@ -13,6 +13,7 @@
 #![no_std]
 
 mod environment;
+mod fibers;
 mod files;
 mod go_asks;
 mod heap;
