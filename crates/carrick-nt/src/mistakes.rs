@@ -38,6 +38,8 @@ carrick_wire::mistakes! {
     TheEnvironmentHasNoOrder => ["carrick-nt layout::tests::an_environment_is_in_the_order_of_windows" says "its first list"];
     /// What stands in a program's environment is in the file with its bytes too.
     TheEnvironmentLiesInTheFile => ["carrick-nt a_program_with_two_environments" says "the file has more than the program"];
+    /// Two files have data for each thread, and both find that of the first one.
+    AllFilesHaveOneNumber => ["carrick-nt layout::tests::each_file_with_data_has_a_number" says "another number, or another function"];
     /// A library in Windows' folder counts more than the one that the program has brought along.
     TheSystemComesFirst => ["carrick-nt libraries::tests::a_library_is_looked_for_in_this_order" says "the program's own comes first"];
     /// A program brings a `kernel32.dll` along, and gets that instead of ours.

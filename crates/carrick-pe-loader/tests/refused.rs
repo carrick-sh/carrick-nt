@@ -7,8 +7,8 @@ mod made;
 use carrick_nt_abi::Rva;
 use carrick_pe_loader::{
     parse_export_directory, ExportDirectoryInfo, ExportError, ExportTarget, ImportError,
-    MappingPlan, PeError, PeHeaders, PeLoader, RelocationError, StubExportProvider, TlsError,
-    VirtualAddress, MAX_IMPORTS,
+    MappingPlan, PeError, PeHeaders, PeLoader, RelocationError, StubExportProvider,
+    TlsDirectoryInfo, TlsError, VirtualAddress, MAX_IMPORTS,
 };
 
 fn hello() -> Vec<u8> {
@@ -153,6 +153,34 @@ fn the_callbacks_have_a_place_and_an_end() {
     let file = made::with_callbacks(&hello(), 40, &[0x1000; 507], made::PAGE);
     let why = load(&file).expect_err("callbacks without an end were read");
     assert!(matches!(why, PeError::Tls(TlsError::NoEnd { .. })), "{why}");
+}
+
+/// All of its addresses are for the place where the file wants to be, and it lies somewhere else.
+#[test]
+fn the_data_of_a_thread_moves_with_its_file() {
+    let file = made::with_tls(&hello());
+    let was = load(&file).expect("a good file");
+    let by = 0x7000_0000;
+    let to = VirtualAddress::new(was.image_base.as_u64() + by);
+    let loader = PeLoader::new(StubExportProvider::with_synthetic_fallback(1 << 32));
+    let its = loader.with_base(to).load(&file);
+    let its = its.expect("it can lie there").tls.expect("its data");
+    let was = was.tls.expect("its data");
+    let all = |its: &TlsDirectoryInfo| {
+        let data = its.raw_data_range;
+        let mut all = vec![data.start, data.end, its.index_va, its.callbacks_va];
+        all.extend(&its.callbacks);
+        all.into_iter()
+            .map(VirtualAddress::as_u64)
+            .collect::<Vec<_>>()
+    };
+    let moved: Vec<_> = all(&was).into_iter().map(|at| at + by).collect();
+    assert_eq!(all(&its), moved, "it's looked for where the file isn't");
+    // Whoever has no function has none there either.
+    let file = made::with_directory(&hello(), 9, Some(40), |_| vec![0; 40]);
+    let its = PeLoader::new(StubExportProvider::with_synthetic_fallback(1 << 32));
+    let its = its.with_base(to).load(&file).expect("a good file").tls;
+    assert_eq!(its.expect("its data").callbacks_va, VirtualAddress::new(0));
 }
 
 /// A section's bytes end, and in memory zeros follow. In the file the next section does, and that isn't a part of the list.

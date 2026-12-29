@@ -1,9 +1,6 @@
 use super::*;
+use crate::small::{Does, ENTERS, LEAVES, LIBRARY, Offers, SAYS, Small, Wants, library, program};
 use crate::{Parameters, Program};
-use small::{Does, ENTERS, LEAVES, LIBRARY, Offers, SAYS, Small, Wants, library, program};
-
-#[path = "../../tests/small/mod.rs"]
-mod small;
 
 const RETURNS: &[Does] = &[ENTERS, LEAVES];
 const AT: &str = r"C:\app\p.exe";

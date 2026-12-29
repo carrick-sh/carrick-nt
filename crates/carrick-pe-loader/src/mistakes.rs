@@ -22,6 +22,8 @@ carrick_wire::mistakes! {
     CallbacksWithoutAnEnd => ["carrick-pe-loader the_callbacks_have_a_place_and_an_end" says "callbacks without an end were read"];
     /// A program asks for `accept` by the number that it has on Windows, and gets `WSAStartup`. A library can send it there too.
     OurNumbersAreWindows => ["carrick-nt layout::tests::a_function_of_ours_has_no_number" says "it has been laid out"];
+    /// A library lies somewhere else than it wants to, and its data for each thread is looked for where it wanted to be.
+    TheDataStaysBehind => ["carrick-pe-loader the_data_of_a_thread_moves_with_its_file" says "it's looked for where the file isn't"];
     /// Whatever has the heads of a program is taken for a library.
     AnyFileIsALibrary => ["carrick-nt libraries::tests::nothing_is_left_out_without_a_word" says "it isn't marked as a library"];
     /// Libraries don't count towards the limit on imports.

@@ -1,10 +1,10 @@
-//! The data that each thread has of its own because the program's file says so: "The .tls Section" in "PE Format".
+//! The data that each thread has of its own because files say so: "The .tls Section" in "PE Format". And which functions of a file hear of what.
 //!
 //! **It lies right above the thread's stack.** So nobody has to find memory for it, it's gone with the stack, and a program that asks for a stack
 //! of a certain length gets that.
 use carrick_wire::wrong;
 
-/// Why a function of the file is called: `DLL_PROCESS_DETACH` and the others.
+/// Why a function of a file is called: `DLL_PROCESS_DETACH` and the others.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]
 pub enum Reason {
@@ -18,24 +18,72 @@ pub enum Reason {
     ThreadEnds = 3,
 }
 
-/// A stack is a multiple of this, and so is all that a thread gets above it. So the data can begin at any multiple that a file can ask for.
+/// A stack is a multiple of this, and so is all that a thread gets above it.
 const STEP: u64 = 64 << 10;
-/// Behind the data are two words of ours: where the data is, and whether the thread is ending.
+/// Our own words begin at a multiple of this, and so does data that asks for nothing.
 const WORDS: u64 = 16;
-/// How far behind the data's beginning our two words are.
-///
-/// Bare: counts of bytes.
-pub fn words_behind(len: u64) -> Option<u64> {
-    if wrong!(TheWordsLieInTheData) {
-        return Some(len & !(WORDS - 1));
-    }
-    len.checked_next_multiple_of(WORDS)
+/// A place in our list, and our own word behind it.
+const WORD: u64 = 8;
+
+/// What a thread gets above its stack while the files are laid out: the data of one behind that of the other.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AboveStack {
+    len: u64,
+    files: u64,
 }
-/// How much room a thread needs above its stack. `None` if no thread can have so much.
-///
-/// Bare: counts of bytes.
-pub fn room(len: u64) -> Option<u64> {
-    words_behind(len)?
-        .checked_add(WORDS)?
-        .checked_next_multiple_of(STEP)
+/// The room that a thread needs above its stack.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Room {
+    /// Where our list is: for each file with data the place of this thread's, and then a word that says whether the thread is ending.
+    ///
+    /// Bare: a count of bytes from the stack's end.
+    pub list: u64,
+    /// Bare: a count of files.
+    pub files: u64,
+    /// Bare: a count of bytes, a multiple of 64 KiB.
+    pub takes: u64,
+}
+impl AboveStack {
+    /// The data of one more file. It gives back where that begins. `None` if no thread can have so much.
+    ///
+    /// `characteristics` is what the file says of it: bits 20 to 23 are "the alignment", as for a section, where 1 means 1 byte and 14 means 8,192. 0 means nothing.
+    ///
+    /// Bare: a count of bytes, and one from the stack's end.
+    pub fn takes(&mut self, len: u64, characteristics: u32) -> Option<u64> {
+        let asked = characteristics.checked_shr(20).unwrap_or(0) & 0xf;
+        let step = match asked.checked_sub(1) {
+            None => WORDS,
+            // There is no 15, and a file that says it gets the most that there is.
+            Some(power) => 1u64.checked_shl(power.min(13))?.max(WORDS),
+        };
+        let step = if wrong!(DataLiesAnywhere) {
+            WORDS
+        } else {
+            step
+        };
+        let at = self.len.checked_next_multiple_of(step)?;
+        let end = at.checked_add(len)?;
+        self.len = if wrong!(TwoFilesShareTheirData) && self.files != 0 {
+            self.len
+        } else {
+            end
+        };
+        self.files = self.files.checked_add(1)?;
+        Some(at)
+    }
+    /// All files have said what they need. `None` if no thread can have so much.
+    pub fn room(self) -> Option<Room> {
+        let list = if wrong!(TheWordsLieInTheData) {
+            self.len & !(WORDS - 1)
+        } else {
+            self.len.checked_next_multiple_of(WORDS)?
+        };
+        let words = self.files.checked_add(1)?.checked_mul(WORD)?;
+        let takes = list.checked_add(words)?.checked_next_multiple_of(STEP)?;
+        Some(Room {
+            list,
+            files: self.files,
+            takes,
+        })
+    }
 }

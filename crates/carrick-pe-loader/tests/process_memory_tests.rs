@@ -1,7 +1,7 @@
 //! The three blocks of a process, and the texts in them. The offsets of what a page of Microsoft's has are checked in
 //! `carrick_nt_abi::wire`, as it is compiled.
 
-use carrick_nt_abi::{GuestVa, NtHandle, OurParameters, ThreadData};
+use carrick_nt_abi::{AboveStacks, GuestVa, NtHandle, OurParameters};
 use carrick_pe_loader::plan::VirtualAddress;
 use carrick_pe_loader::process_memory::{ProcessMemoryConfig, ProcessMemoryImage};
 
@@ -11,12 +11,10 @@ fn test_process_memory_layout_conformance() {
     let peb_va = VirtualAddress::new(0x0000_7FFE_2000_0000);
     let params_va = VirtualAddress::new(0x0000_7FFE_3000_0000);
     let handles = [20, 24, 28].map(NtHandle::from_raw);
-    let its_data = ThreadData {
-        first: GuestVa::new(0x1_4000_1000),
-        copied: 8,
-        len: 24,
+    let its_data = AboveStacks {
         takes: 0x1_0000,
-        functions: GuestVa::new(0x1_4000_1010),
+        list: 0x20,
+        files: 2,
     };
     let config = ProcessMemoryConfig {
         teb_va,
@@ -31,7 +29,9 @@ fn test_process_memory_layout_conformance() {
         images: GuestVa::new(0x7100_0000),
         images_count: 3,
         stack: (VirtualAddress::new(0x1000), VirtualAddress::new(0x9000)),
-        thread_data: its_data,
+        above_stacks: its_data,
+        hears: GuestVa::new(0x7200_0000),
+        hears_count: 5,
         heap: VirtualAddress::new(0x7000_0000),
     };
     let image = ProcessMemoryImage::build(&config);
@@ -50,12 +50,15 @@ fn test_process_memory_layout_conformance() {
         images,
         images_count,
         stack_len,
-        thread_data,
+        above_stacks,
+        hears,
+        hears_count,
         heap,
     } = params.ours;
     assert_eq!((images.as_u64(), images_count), (0x7100_0000, 3));
     assert_eq!(stack_len, 0x8000);
-    assert_eq!(thread_data, its_data);
+    assert_eq!(above_stacks, its_data);
+    assert_eq!((hears.as_u64(), hears_count), (0x7200_0000, 5));
     assert_eq!(heap.as_u64(), 0x7000_0000);
     let block = image.teb_header();
     let stack = [block.stack_limit, block.stack_base].map(GuestVa::as_u64);

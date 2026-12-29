@@ -140,6 +140,10 @@ carrick_wire::mistakes! {
     AResultHasNoWords => ["carrick-nt-user an_error_has_words_of_ours" says "as an HRESULT"];
     /// A thread's own data has an odd length, and what lies behind it is written over its end.
     TheWordsLieInTheData => ["carrick-nt-user a_threads_data_fits_above_its_stack" says "over the data's end"];
+    /// Two files have data for each thread, and it lies in the same place.
+    TwoFilesShareTheirData => ["carrick-nt-user each_file_has_its_own_part_of_it" says "one lies in the other"];
+    /// A file asks for a place that can be divided by 64, for example, and gets any.
+    DataLiesAnywhere => ["carrick-nt-user each_file_has_its_own_part_of_it" says "it asked for another place"];
     /// The CPU can compute with longer registers, and a program uses them although nobody keeps them for it.
     NobodyKeepsThem => ["carrick-nt-user a_register_counts_if_somebody_keeps_it" says "the kernel doesn't keep it"];
     /// Microsoft's page says that a feature is there on every x86-64 CPU, and a program hears no.

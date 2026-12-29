@@ -7,14 +7,15 @@ use crate::{
 use carrick::LaunchSpec;
 use carrick_arch::{PAGE, Pages, Rights, UserVa, VaRange};
 use carrick_nt_abi::{
-    GuestVa, LoadedImage, NtHandle, Numbers, Rva, ThreadData, ThreadSlots, UnicodeString,
+    AboveStacks, DataNumber, GuestVa, HearingFile, LoadedImage, NtHandle, Numbers, Rva,
+    ThreadSlots, UnicodeString,
 };
 use carrick_nt_payload::{Lie, Part, Region, Start};
-use carrick_nt_user::{REGION as HEAP_LEN, large_name, room};
+use carrick_nt_user::{AboveStack, REGION as HEAP_LEN, large_name};
 use carrick_pe_loader::{
     ExportProvider, ImportError, ImportSymbolRef, MappedRegion, MappingError, MappingPlan,
     PageProtection, PeError, PeHeaders, PeLoader, ProcessMemoryConfig, ProcessMemoryImage,
-    VirtualAddress, VirtualRange, Wanted,
+    TlsDirectoryInfo, VirtualAddress, VirtualRange, Wanted,
 };
 use carrick_wire::{bytes_of, wrong};
 use std::{error::Error, fmt, io};
@@ -336,15 +337,26 @@ struct Layout {
     /// Bare: a count.
     images_count: u64,
     stack: (VirtualAddress, VirtualAddress),
-    thread_data: ThreadData,
+    above_stacks: AboveStacks,
+    hears: GuestVa,
+    /// Bare: a count.
+    hears_count: u64,
 }
-/// What our libraries know of each image, and the paths behind that list.
-fn list_of(images: Vec<(LoadedImage, String)>) -> Result<Piece, BadProgram> {
+/// What our libraries know of each image, and behind that list the one of those that hear of something, and the paths. The second one is where that other list
+/// begins.
+fn list_of(
+    images: Vec<(LoadedImage, String)>,
+    hears: &[HearingFile],
+) -> Result<(Piece, GuestVa), BadProgram> {
     let mut texts = Vec::new();
     let mut bytes = Vec::new();
-    let len = images.len().checked_mul(size_of::<LoadedImage>());
-    let texts_at = len.and_then(|len| IMAGES_AT.checked_add(len as u64));
-    let texts_at = texts_at.ok_or(BadProgram::Place)?;
+    let behind = |at: u64, len: Option<usize>| {
+        let at = len.and_then(|len| at.checked_add(len as u64));
+        at.ok_or(BadProgram::Place)
+    };
+    let hears_at = images.len().checked_mul(size_of::<LoadedImage>());
+    let hears_at = behind(IMAGES_AT, hears_at)?;
+    let texts_at = behind(hears_at, Some(size_of_val(hears)))?;
     for (mut image, path) in images {
         let units: Vec<u16> = path.encode_utf16().collect();
         let len = u16::try_from(size_of_val(&units[..])).map_err(|_| BadProgram::Path)?;
@@ -356,14 +368,70 @@ fn list_of(images: Vec<(LoadedImage, String)>) -> Result<Piece, BadProgram> {
         bytes.extend_from_slice(bytes_of(&image));
         texts.extend(units.iter().flat_map(|unit| bytes_of(unit).to_vec()))
     }
+    bytes.extend(hears.iter().flat_map(|its| bytes_of(its).to_vec()));
     bytes.extend(texts);
-    Ok(Piece {
+    let its = Piece {
         at: IMAGES_AT,
         pages: pages_for(bytes.len()),
         rights: Some(READ),
         begins: Some(Region::Own),
         bytes,
-    })
+    };
+    Ok((its, GuestVa::new(hears_at)))
+}
+/// Who hears of what, while the files are laid out.
+#[derive(Default)]
+struct Hearing {
+    above: AboveStack,
+    /// Bare: a count of files with data.
+    with_data: u32,
+    all: Vec<HearingFile>,
+}
+impl Hearing {
+    /// One more file. It gives back which number its data has, if it has any.
+    fn adds(&mut self, plan: &MappingPlan<'_>, wanted: Wanted) -> Result<Option<u32>, BadProgram> {
+        let is_library = wanted == Wanted::Library;
+        let entry = Some(plan.entry_point).filter(|at| is_library && *at != plan.image_base);
+        let mut its = HearingFile {
+            image: GuestVa::new(plan.image_base.as_u64()),
+            entry: entry.map_or(GuestVa::NULL, |at| GuestVa::new(at.as_u64())),
+            number: DataNumber::NONE,
+            ..HearingFile::default()
+        };
+        let mut number = None;
+        if let Some(tls) = &plan.tls {
+            let copied = first_bytes(plan, tls)?;
+            let len = copied.len().checked_add(tls.size_of_zero_fill.into());
+            let at = len.and_then(|len| self.above.takes(len, tls.characteristics));
+            its.at = at.ok_or(BadProgram::ThreadLocal)?;
+            its.first = GuestVa::new(copied.start.as_u64());
+            its.copied = copied.len();
+            its.functions = GuestVa::new(tls.callbacks_va.as_u64());
+            let own = if wrong!(AllFilesHaveOneNumber) {
+                0
+            } else {
+                self.with_data
+            };
+            its.number = DataNumber(own.into());
+            number = Some(own);
+            self.with_data = self.with_data.checked_add(1).ok_or(BadProgram::Place)?
+        }
+        if entry.is_some() || number.is_some() {
+            self.all.push(its)
+        }
+        Ok(number)
+    }
+    fn above_stacks(&self) -> Result<AboveStacks, BadProgram> {
+        if self.all.is_empty() {
+            return Ok(AboveStacks::default());
+        }
+        let room = self.above.room().ok_or(BadProgram::ThreadLocal)?;
+        Ok(AboveStacks {
+            takes: room.takes,
+            list: room.list,
+            files: room.files,
+        })
+    }
 }
 /// The second one is what goes into the file.
 ///
@@ -372,6 +440,7 @@ fn laid_out(file: &[u8], more: &[Found<'_>]) -> Result<(Layout, Vec<u8>), BadPro
     let mut all = Vec::new();
     let mut libraries = Libraries::default();
     let mut images = Vec::new();
+    let mut hearing = Hearing::default();
     for its in &OURS {
         let numbers = Numbers::OURS;
         let plan = lay_out(
@@ -380,6 +449,7 @@ fn laid_out(file: &[u8], more: &[Found<'_>]) -> Result<(Layout, Vec<u8>), BadPro
             Wanted::Program,
             &libraries,
             &mut all,
+            None,
         )?;
         images.push((
             loaded(its.file, Wanted::Program, numbers, &plan)?,
@@ -393,21 +463,24 @@ fn laid_out(file: &[u8], more: &[Found<'_>]) -> Result<(Layout, Vec<u8>), BadPro
             .found(its)
             .map_err(|why| why.of_library(&its.name))?
     }
+    let hears = Some(&mut hearing);
+    let own = lay_out(file, None, Wanted::Program, &libraries, &mut all, hears)?;
     for its in more {
         let (numbers, at) = (Numbers::OF_ITS_FILE, Some(its.at.as_u64()));
-        let plan = lay_out(its.file, at, Wanted::Library, &libraries, &mut all);
+        let hears = Some(&mut hearing);
+        let plan = lay_out(its.file, at, Wanted::Library, &libraries, &mut all, hears);
         let image = plan.and_then(|plan| loaded(its.file, Wanted::Library, numbers, &plan));
         let image = image.map_err(|why| why.of_library(&its.name))?;
         images.push((image, its.path.clone()))
     }
-    let own = lay_out(file, None, Wanted::Program, &libraries, &mut all)?;
     let numbers = Numbers::OF_ITS_FILE;
     images.insert(
         0,
         (loaded(file, Wanted::Program, numbers, &own)?, String::new()),
     );
     let images_count = images.len() as u64;
-    all.push(list_of(images)?);
+    let (list, hears_at) = list_of(images, &hearing.all)?;
+    all.push(list);
     let of_ntdll = |function| {
         let its = (&libraries).resolve("ntdll.dll", ImportSymbolRef::Named(function));
         its.map_err(PeError::Import).map(VirtualAddress::as_u64)
@@ -415,8 +488,8 @@ fn laid_out(file: &[u8], more: &[Found<'_>]) -> Result<(Layout, Vec<u8>), BadPro
     let (begins, hears) = (of_ntdll(BEGINS)?, of_ntdll(HEARS)?);
     let stack = stack_of(file)?;
     let stack_end = LOWEST.saturating_add(stack.bytes());
-    let thread_data = thread_data(&own)?;
-    let above = usize::try_from(thread_data.takes).map_err(|_| BadProgram::Place)?;
+    let above_stacks = hearing.above_stacks()?;
+    let above = usize::try_from(above_stacks.takes).map_err(|_| BadProgram::Place)?;
     let mut with_data = Pages(stack.0.saturating_add(pages_for(above).0));
     if wrong!(TheStackPaysForTheData) {
         with_data = stack
@@ -463,7 +536,9 @@ fn laid_out(file: &[u8], more: &[Found<'_>]) -> Result<(Layout, Vec<u8>), BadPro
         parts,
         images_count,
         stack: (VirtualAddress::new(LOWEST), VirtualAddress::new(stack_end)),
-        thread_data,
+        above_stacks,
+        hears: hears_at,
+        hears_count: hearing.all.len() as u64,
     };
     Ok((layout, bytes))
 }
@@ -515,7 +590,9 @@ impl Layout {
             images: GuestVa::new(IMAGES_AT),
             images_count: self.images_count,
             stack: self.stack,
-            thread_data: self.thread_data,
+            above_stacks: self.above_stacks,
+            hears: self.hears,
+            hears_count: self.hears_count,
             heap: VirtualAddress::new(HEAP_AT),
         });
         // The slots for thread-local data begin with zeros.
@@ -559,12 +636,8 @@ fn stack_of(file: &[u8]) -> Result<Pages, BadProgram> {
     let whole = whole.and_then(|len| usize::try_from(len).ok());
     Ok(pages_for(whole.ok_or(BadProgram::Place)?))
 }
-/// What each thread of the program has of its own, as our `ntdll` has to know it. Its first bytes stay in the program: a thread finds there
-/// whatever the program has made of them by then.
-fn thread_data(plan: &MappingPlan<'_>) -> Result<ThreadData, BadProgram> {
-    let Some(its) = &plan.tls else {
-        return Ok(ThreadData::default());
-    };
+/// What each thread's data begins with. It stays in the file: a thread finds there whatever the program has made of it by then.
+fn first_bytes(plan: &MappingPlan<'_>, its: &TlsDirectoryInfo) -> Result<VirtualRange, BadProgram> {
     let copied = its.raw_data_range;
     // Whoever has no first bytes can say anything of where they are.
     let mut is_there = plan.is_all_in(copied, |its| its.protection.is_readable());
@@ -576,18 +649,7 @@ fn thread_data(plan: &MappingPlan<'_>) -> Result<ThreadData, BadProgram> {
     if !is_there && !wrong!(ItsDataMayLieAnywhere) {
         return Err(BadProgram::ThreadLocal);
     }
-    let len = copied.len().checked_add(its.size_of_zero_fill.into());
-    let takes = len.and_then(room);
-    let (Some(len), Some(takes)) = (len, takes) else {
-        return Err(BadProgram::ThreadLocal);
-    };
-    Ok(ThreadData {
-        first: GuestVa::new(copied.start.as_u64()),
-        copied: copied.len(),
-        len,
-        takes,
-        functions: GuestVa::new(its.callbacks_va.as_u64()),
-    })
+    Ok(copied)
 }
 /// How far it is from where the program begins. `None` if it's before that.
 ///
@@ -595,10 +657,10 @@ fn thread_data(plan: &MappingPlan<'_>) -> Result<ThreadData, BadProgram> {
 fn image_place(plan: &MappingPlan<'_>, at: VirtualAddress) -> Option<u64> {
     at.as_u64().checked_sub(plan.image_base.as_u64())
 }
-/// Only the program has such data, so its number is 0. Whatever its file has there doesn't count.
+/// Writes the number of its data into a file. Whatever it has there itself doesn't count.
 ///
-/// Bare: all of the program, as it lies in memory.
-fn number_data(plan: &MappingPlan<'_>, whole: &mut [u8]) -> Result<(), BadProgram> {
+/// Bare: a number of ours, and all of the file, as it lies in memory.
+fn number_data(plan: &MappingPlan<'_>, own: u32, whole: &mut [u8]) -> Result<(), BadProgram> {
     let Some(its) = &plan.tls else { return Ok(()) };
     let at = image_place(plan, its.index_va).and_then(|at| usize::try_from(at).ok());
     let place = at.and_then(|at| whole.get_mut(at..at.checked_add(size_of::<u32>())?));
@@ -614,7 +676,7 @@ fn number_data(plan: &MappingPlan<'_>, whole: &mut [u8]) -> Result<(), BadProgra
         return Err(BadProgram::ThreadLocal);
     }
     if !wrong!(TheFileSaysItsNumber) {
-        place.fill(0)
+        place.copy_from_slice(bytes_of(&own))
     }
     Ok(())
 }
@@ -666,13 +728,14 @@ fn parts_of(all: &[Piece], lie: Lie) -> Result<Parts, BadProgram> {
     Parts::of(&parts.ok_or(BadProgram::Place)?, lie)
 }
 
-/// Adds the parts of a file, each with its own rights. Without a place it goes where its file wants to be.
+/// Adds the parts of a file, each with its own rights. Without a place it goes where its file wants to be. Ours hear of nothing.
 fn lay_out<'f>(
     file: &'f [u8],
     at: Option<u64>,
     wanted: Wanted,
     libraries: &Libraries,
     all: &mut Vec<Piece>,
+    hears: Option<&mut Hearing>,
 ) -> Result<MappingPlan<'f>, BadProgram> {
     let mut loader = PeLoader::new(libraries).wanted(wanted);
     if let Some(at) = at {
@@ -686,7 +749,11 @@ fn lay_out<'f>(
     let len = len.filter(|len| *len <= LARGEST).ok_or(BadProgram::Place)?;
     let mut whole = vec![0; len];
     plan.apply_to_buffer(file, &mut whole)?;
-    number_data(&plan, &mut whole)?;
+    if let Some(hears) = hears
+        && let Some(number) = hears.adds(&plan, wanted)?
+    {
+        number_data(&plan, number, &mut whole)?
+    }
     let mut regions: Vec<_> = plan.regions.iter().collect();
     regions.sort_by_key(|region| region.virtual_range.start);
     let mut end = None;
@@ -730,7 +797,16 @@ fn lay_out<'f>(
 pub(crate) fn looks_at(more: &[Found<'_>], libraries: &Libraries) -> Result<(), BadProgram> {
     more.iter().try_for_each(|its| {
         let at = Some(its.at.as_u64());
-        lay_out(its.file, at, Wanted::Library, libraries, &mut Vec::new()).map(drop)
+        let hears = &mut Hearing::default();
+        lay_out(
+            its.file,
+            at,
+            Wanted::Library,
+            libraries,
+            &mut Vec::new(),
+            Some(hears),
+        )
+        .map(drop)
     })
 }
 /// Its heads may say any length, and here all of it lies in our own memory for a while. No program has asked for more yet.

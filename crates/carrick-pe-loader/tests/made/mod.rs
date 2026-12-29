@@ -19,7 +19,7 @@ pub const PAGE: usize = 0x1000;
 
 /// Adds a section with these bytes at the end of the program, and lets one of the heads' directories point to it. `data` gets the place
 /// where the section will be. The directory is as long as `table` says, or as all the bytes.
-fn with_directory(
+pub fn with_directory(
     base: &[u8],
     entry: usize,
     table: Option<u32>,

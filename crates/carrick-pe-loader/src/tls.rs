@@ -41,6 +41,32 @@ pub struct TlsDirectoryInfo {
     pub characteristics: u32,
 }
 
+impl TlsDirectoryInfo {
+    /// The file has the addresses for the place where it wants to be. These are the ones for where it lies. An address outside of the image stays as it is:
+    /// whoever needs it to be inside finds that it isn't.
+    pub(crate) fn lies_at(mut self, base: VirtualAddress, headers: &PeHeaders) -> Self {
+        if wrong!(TheDataStaysBehind) {
+            return self;
+        }
+        let wants = headers.optional.image_base;
+        let len = u64::from(headers.optional.size_of_image);
+        let moves = |at: &mut VirtualAddress| {
+            let inside = at.as_u64().checked_sub(wants).filter(|its| *its <= len);
+            if let Some(to) = inside.and_then(|its| base.checked_add(its)) {
+                *at = to
+            }
+        };
+        let all = [
+            &mut self.raw_data_range.start,
+            &mut self.raw_data_range.end,
+            &mut self.index_va,
+            &mut self.callbacks_va,
+        ];
+        all.into_iter().chain(&mut self.callbacks).for_each(moves);
+        self
+    }
+}
+
 /// Parses the TLS directory table if present in the image.
 pub fn parse_tls_directory(
     headers: &PeHeaders,

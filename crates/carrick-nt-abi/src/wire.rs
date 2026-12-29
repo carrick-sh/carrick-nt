@@ -187,28 +187,63 @@ pub struct OurParameters {
     ///
     /// Bare: a count of bytes.
     pub stack_len: u64,
-    pub thread_data: ThreadData,
+    pub above_stacks: AboveStacks,
+    /// Those that hear of something: a list of [`HearingFile`], in the order in which they hear that the program begins. Nobody can write to it.
+    pub hears: GuestVa,
+    /// Bare: a count.
+    pub hears_count: u64,
     /// Where the region of the process's heap begins. It's there before the first thread, and all of it is zeros.
     pub heap: GuestVa,
 }
-/// Ours: the data that each thread has of its own because the program's file says so (its `.tls` section). All zeros if it doesn't.
+/// Ours: what each thread has above its stack because files ask for it (their `.tls` sections). All zeros if no file has such data or a function that hears of
+/// anything.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
-pub struct ThreadData {
-    /// What each thread's data begins with, in the program itself.
-    pub first: GuestVa,
-    /// So much of it is copied from there. The rest is zeros.
-    ///
-    /// Bare: a count of bytes.
-    pub copied: u64,
-    /// Bare: a count of bytes, with the zeros.
-    pub len: u64,
-    /// So much room is for it above each stack. It's 0 only if the file says nothing.
+pub struct AboveStacks {
+    /// So much room is there.
     ///
     /// Bare: a count of bytes.
     pub takes: u64,
-    /// The functions that hear of a thread's beginning and end: a list with a zero behind it, in the program itself. Null if there is none.
-    pub functions: GuestVa,
+    /// Where the thread's list is: the place of its data for each file, and a word of ours behind them.
+    ///
+    /// Bare: a count of bytes from the stack's end.
+    pub list: u64,
+    /// Bare: a count of files with data.
+    pub files: u64,
+}
+record! {
+    /// Ours: a file with data for each thread, or with functions that hear of the beginning and end of threads and of the program.
+    #[derive(Default)]
+    pub struct HearingFile {
+        /// Where the file lies. Each of its functions is told that.
+        pub image: GuestVa,
+        /// A library's entry point. Null if it has none, and for the program: its entry point is no such function.
+        pub entry: GuestVa,
+        /// The other functions: a list with a zero behind it, in the file itself. Null if there is none.
+        pub functions: GuestVa,
+        /// What each thread's data begins with, in the file itself.
+        pub first: GuestVa,
+        /// So much of it is copied from there. The rest is zeros.
+        ///
+        /// Bare: a count of bytes.
+        pub copied: u64,
+        /// Where the data is.
+        ///
+        /// Bare: a count of bytes from the stack's end.
+        pub at: u64,
+        pub number: DataNumber,
+    }
+}
+record! {
+    /// Which place in a thread's list is a file's. The file itself has this number too, and finds its data by it.
+    ///
+    /// Bare: a word of our own.
+    #[derive(Default)]
+    pub struct DataNumber(pub u64);
+}
+impl DataNumber {
+    /// The file has no data.
+    pub const NONE: DataNumber = DataNumber(u64::MAX);
 }
 record! {
     /// Ours: where a program or a library lies, its list of functions with unwind data, and what it offers to others. A length of 0 says that there is
