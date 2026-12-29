@@ -136,18 +136,26 @@ pub enum NtServiceId {
     LetsMutexGo = 51,
     /// Our own: opens the device that has nothing and takes everything, `NUL`. [`Opens`](crate::Opens). It gives back a handle.
     OpensNothing = 52,
+    /// Our own: waits until it's this thread's turn to hear that a thread or the program begins or ends. Only one thread at a time has its turn. If the last
+    /// one has ended with it, it's this one's all the same.
+    TakesTurn = 53,
+    /// Our own: gives the turn on, to the next one that waits.
+    GivesTurn = 54,
+    /// Our own: this thread runs nothing of the program's any more, but for the functions that hear of the program's end. It gives back whether no other thread
+    /// does either. Then this one is the last, and tells them.
+    HasDone = 55,
     /// Our own: a handle of a program. Its number, and which rights the handle has (`OpenProcess`).
-    OpensProcess = 53,
+    OpensProcess = 56,
     /// Our own: gives back what a program has ended with, or `STATUS_PENDING` while it runs, and its number. Its handle.
-    TellsProcess = 54,
+    TellsProcess = 57,
     /// Our own: whether a handle goes along to a program that this one starts (`SetHandleInformation`). Its handle, and 0 for no.
-    MarksHandle = 55,
+    MarksHandle = 58,
     /// Our own: starts the caller's file once more, as a program of its own (`CreateProcessW`). A [`NewProgram`](crate::NewProgram). It gives back a
     /// handle of the new program and one of its first thread.
-    StartsProgram = 56,
+    StartsProgram = 59,
     /// Our own: when a program began and ended, and how long it has had a CPU (`GetProcessTimes`). Its handle, and where a
     /// [`ProgramTimes`](crate::ProgramTimes) goes.
-    TellsTimes = 57,
+    TellsTimes = 60,
 }
 
 impl NtServiceId {
@@ -207,11 +215,14 @@ impl NtServiceId {
             50 => Some(Self::MakesMutex),
             51 => Some(Self::LetsMutexGo),
             52 => Some(Self::OpensNothing),
-            53 => Some(Self::OpensProcess),
-            54 => Some(Self::TellsProcess),
-            55 => Some(Self::MarksHandle),
-            56 => Some(Self::StartsProgram),
-            57 => Some(Self::TellsTimes),
+            53 => Some(Self::TakesTurn),
+            54 => Some(Self::GivesTurn),
+            55 => Some(Self::HasDone),
+            56 => Some(Self::OpensProcess),
+            57 => Some(Self::TellsProcess),
+            58 => Some(Self::MarksHandle),
+            59 => Some(Self::StartsProgram),
+            60 => Some(Self::TellsTimes),
             _ => None,
         }
     }
@@ -278,11 +289,14 @@ impl fmt::Debug for NtServiceId {
             Self::MakesMutex => write!(f, "MakesMutex (50)"),
             Self::LetsMutexGo => write!(f, "LetsMutexGo (51)"),
             Self::OpensNothing => write!(f, "OpensNothing (52)"),
-            Self::OpensProcess => write!(f, "OpensProcess (53)"),
-            Self::TellsProcess => write!(f, "TellsProcess (54)"),
-            Self::MarksHandle => write!(f, "MarksHandle (55)"),
-            Self::StartsProgram => write!(f, "StartsProgram (56)"),
-            Self::TellsTimes => write!(f, "TellsTimes (57)"),
+            Self::TakesTurn => write!(f, "TakesTurn (53)"),
+            Self::GivesTurn => write!(f, "GivesTurn (54)"),
+            Self::HasDone => write!(f, "HasDone (55)"),
+            Self::OpensProcess => write!(f, "OpensProcess (56)"),
+            Self::TellsProcess => write!(f, "TellsProcess (57)"),
+            Self::MarksHandle => write!(f, "MarksHandle (58)"),
+            Self::StartsProgram => write!(f, "StartsProgram (59)"),
+            Self::TellsTimes => write!(f, "TellsTimes (60)"),
         }
     }
 }
@@ -342,6 +356,9 @@ impl fmt::Display for NtServiceId {
             Self::MakesMutex => write!(f, "MakesMutex"),
             Self::LetsMutexGo => write!(f, "LetsMutexGo"),
             Self::OpensNothing => write!(f, "OpensNothing"),
+            Self::TakesTurn => write!(f, "TakesTurn"),
+            Self::GivesTurn => write!(f, "GivesTurn"),
+            Self::HasDone => write!(f, "HasDone"),
             Self::OpensProcess => write!(f, "OpensProcess"),
             Self::TellsProcess => write!(f, "TellsProcess"),
             Self::MarksHandle => write!(f, "MarksHandle"),

@@ -3,8 +3,9 @@
 //! The kernel makes a thread's memory and tells it all in registers. Here the thread fills its own block, before anything of the program's runs.
 use crate::{asks, carrick_ends_now, carrick_keep_folder, own_data};
 use carrick_nt_abi::{
-    GuestVa, LoadedImage, NtHandle, NtServiceId, NtStatus, OurParameters, OverlappedEntry, Peb,
-    ProgramTimes, RtlUserProcessParameters, Teb, ThreadData, VersionInformation, Win32Error,
+    AboveStacks, GuestVa, HearingFile, LoadedImage, NtHandle, NtServiceId, NtStatus, OurParameters,
+    OverlappedEntry, Peb, ProgramTimes, RtlUserProcessParameters, Teb, VersionInformation,
+    Win32Error,
 };
 use carrick_nt_user::Reason;
 use core::{
@@ -29,6 +30,17 @@ pub(crate) fn our_parameters() -> *const OurParameters {
         let process = (*block()).process_environment_block.as_u64() as *const Peb;
         let parameters = (*process).process_parameters.as_u64() as *const RtlUserProcessParameters;
         &raw const (*parameters).ours
+    }
+}
+/// Those files that hear of something, in the order in which they hear that the program begins.
+pub(crate) fn hears(ours: &'static OurParameters) -> &'static [HearingFile] {
+    // SAFETY: as below.
+    #[expect(clippy::disallowed_methods, reason = "it is an address and a count")]
+    unsafe {
+        core::slice::from_raw_parts(
+            ours.hears.as_u64() as *const HearingFile,
+            ours.hears_count as usize,
+        )
     }
 }
 /// The program, and behind it each library.
@@ -105,8 +117,8 @@ unsafe extern "system" fn begins(_runs: u64, _argument: u64, _number: u64, _bloc
         process = sym PROCESS,
         parameters = const offset_of!(Peb, process_parameters),
         takes = const offset_of!(RtlUserProcessParameters, ours)
-            + offset_of!(OurParameters, thread_data)
-            + offset_of!(ThreadData, takes),
+            + offset_of!(OurParameters, above_stacks)
+            + offset_of!(AboveStacks, takes),
         runs = sym runs,
     )
 }
@@ -142,7 +154,7 @@ unsafe extern "system" fn carrick_make_thread(
 ) -> NtStatus {
     let begins = begins as *const () as u64;
     // SAFETY: nobody changes it.
-    let takes = unsafe { (*our_parameters()).thread_data.takes };
+    let takes = unsafe { (*our_parameters()).above_stacks.takes };
     let stack = stack.saturating_add(takes);
     let words = [begins, runs.as_u64(), argument.as_u64(), stack];
     let service = if waits == 0 {
@@ -167,7 +179,7 @@ unsafe extern "system" fn carrick_make_thread(
 /// Bare: a code. Only the program knows what it means.
 #[no_mangle]
 extern "system" fn carrick_exit_thread(code: u32) -> ! {
-    own_data::thread_ends();
+    own_data::thread_ends(code);
     // SAFETY: the thread ends, and nothing of its stack is needed.
     unsafe {
         asm!(

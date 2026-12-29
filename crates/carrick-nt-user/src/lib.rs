@@ -48,7 +48,9 @@ pub use library::{BEHIND_THE_SETS, Library, fits, in_folder, is_a_set, means};
 pub use names::{fits_pattern, is_same_name, large_name};
 pub use object_name::ObjectName;
 pub use opening::Opening;
-pub use own_data::{Reason, room, words_behind};
+pub use own_data::{
+    AboveStack, Ends, Hears, IfItFails, Reason, Room, if_it_fails, turns, turns_at_the_end,
+};
 pub use path::{DRIVE_LETTER, LONGEST_PATH, Spot, Wants, WholePath, is_a_name};
 pub use process::{ControlHandlers, CpuSays, ErrorMode, Reports, can, guarantee};
 pub use registers::{Before, Register, Registers, Vector, VectorRegister, only_what_counts};

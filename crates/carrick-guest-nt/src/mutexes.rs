@@ -440,6 +440,10 @@ fn made<S: Sys, H: MayAllocate>(
     let (its, entry) = Mutex::new(Entry::new(at)?, owner);
     Ok((Waitable::mutex(its, name), entry))
 }
+/// One that nobody has yet, and that has no name.
+pub(crate) fn free<S: Sys, H: MayAllocate>(at: &mut At<'_, H>) -> Result<Waitable<S>, NoMemory> {
+    made(at, None, None).map(|(its, _)| its)
+}
 /// `ReleaseMutex`: a handle.
 pub(crate) fn let_go<S: Sys>(
     cx: &mut Cx<'_, S>,

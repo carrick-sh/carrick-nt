@@ -91,6 +91,38 @@ impl Names<'_> {
     }
 }
 
+/// What the list says of itself, if it doesn't say that it has more functions or names than anybody can use.
+fn directory(image: Image<'_>, rva: Rva, size: u32) -> Result<ExportDirectory, ExportError> {
+    let its = image.at(rva);
+    let mut its = its.ok_or(ExportError::DirectoryOutOfBounds { rva, size })?;
+    // IMAGE_EXPORT_DIRECTORY is 40 bytes (0x28)
+    let its: ExportDirectory = its.take().ok_or(ExportError::HeaderOutOfBounds { rva })?;
+    let mut functions = its.num_functions;
+    let mut names = its.num_names;
+    if wrong!(AnyNumberOfFunctions) {
+        functions = 0;
+    }
+    if wrong!(AnyNumberOfNames) {
+        names = 0;
+    }
+    if functions.max(names) as usize > MOST {
+        return Err(ExportError::TooMany { limit: MOST });
+    }
+    Ok(its)
+}
+/// So many functions and names a library says that it has. Nobody has read any of them yet.
+///
+/// Bare: a file, and a count.
+pub fn count_exports(headers: &PeHeaders, file: &[u8]) -> Result<usize, ExportError> {
+    let its = headers.data_directory(IMAGE_DIRECTORY_ENTRY_EXPORT);
+    let Some(its) = its.filter(|its| its.is_present()) else {
+        return Ok(0);
+    };
+    let parts = headers.parts(file);
+    let its = directory(Image::in_file(&parts), its.virtual_address, its.size)?;
+    Ok((its.num_functions as usize).saturating_add(its.num_names as usize))
+}
+
 /// Parses the export directory table from a PE image.
 ///
 /// Conforms to PE Specification Section 6.3: The .edata Section.
@@ -108,14 +140,7 @@ pub fn parse_export_directory(
 
     let parts = headers.parts(file_bytes);
     let image = Image::in_file(&parts);
-    let mut its = image.at(dir_rva).ok_or(ExportError::DirectoryOutOfBounds {
-        rva: dir_rva,
-        size: dir_size,
-    })?;
-    // IMAGE_EXPORT_DIRECTORY is 40 bytes (0x28)
-    let raw_export: ExportDirectory = its
-        .take()
-        .ok_or(ExportError::HeaderOutOfBounds { rva: dir_rva })?;
+    let raw_export = directory(image, dir_rva, dir_size)?;
     let name_rva = raw_export.name;
     let ordinal_base = raw_export.ordinal_base;
     let num_functions = raw_export.num_functions;
@@ -123,11 +148,6 @@ pub fn parse_export_directory(
     let address_table_rva = raw_export.functions;
     let name_pointer_rva = raw_export.names;
     let ordinal_table_rva = raw_export.ordinals;
-
-    let is_too_many = |count: u32| count as usize > MOST;
-    if (is_too_many(num_functions) || is_too_many(num_names)) && !wrong!(AnyNumberOfNames) {
-        return Err(ExportError::TooMany { limit: MOST });
-    }
 
     let mut names = Names {
         image,
@@ -272,7 +292,13 @@ impl PeExportProvider {
         depth: usize,
     ) -> Result<VirtualAddress, ImportError> {
         if depth > 16 {
-            return Err(ImportError::SentOnWithoutEnd { dll: dll.into() });
+            let dll = dll.into();
+            return Err(if wrong!(ACircleIsNothingSpecial) {
+                let symbol = symbol.to_owned().to_string();
+                ImportError::SymbolNotFound { dll, symbol }
+            } else {
+                ImportError::SentOnWithoutEnd { dll }
+            });
         }
         let is_sent = depth != 0;
         let other = self

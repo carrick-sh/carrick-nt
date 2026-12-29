@@ -1,4 +1,6 @@
 use super::*;
+use crate::small::{Does, ENTERS, LEAVES, Small, library, program};
+
 use crate::launch::MOST;
 use crate::libraries::Ours;
 use carrick_nt_payload::Image;
@@ -81,6 +83,7 @@ fn the_list_of_images_is_for_reading() {
         // Any file that our reader takes for a library does.
         file: OURS[0].file,
         at: VirtualAddress::new(0x7ffd_5000_0000),
+        names: Vec::new(),
     };
     let (layout, bytes) = laid_out(&hello(), &[a]).expect("it can start");
     let list = listed(&layout)
@@ -399,7 +402,8 @@ fn a_threads_own_data_lies_above_its_stack() {
         (layout, bytes, stack)
     };
     let (plain, _, before) = parts(&hello());
-    assert_eq!(plain.ours.thread_data, ThreadData::default());
+    assert_eq!(plain.ours.above_stacks, AboveStacks::default());
+    assert_eq!(plain.ours.hears_count, 0);
     let mut begins = 0;
     // 40 bytes, 0x10000 zeros, and a number behind the description.
     let file = with_thread_data(|at| {
@@ -407,10 +411,12 @@ fn a_threads_own_data_lies_above_its_stack() {
         [at, at + 40, at + 40, 0, 0x1_0000]
     });
     let (its, bytes, stack) = parts(&file);
-    assert_eq!(its.ours.thread_data.first.as_u64(), begins);
-    assert_eq!(its.ours.thread_data.copied, 40);
-    assert_eq!(its.ours.thread_data.len, 0x1_0028);
-    assert_eq!(its.ours.thread_data.takes, 0x2_0000);
+    let above = AboveStacks {
+        takes: 0x2_0000,
+        list: 0x1_0030,
+        files: 1,
+    };
+    assert_eq!((its.ours.above_stacks, its.ours.hears_count), (above, 1));
     assert_eq!(stack, before + 0x2_0000, "the stack pays for the data");
     let stack_len = plain.ours.stack_len;
     assert_eq!(
@@ -427,6 +433,81 @@ fn a_threads_own_data_lies_above_its_stack() {
     let number = bytes.get(off as usize..off as usize + 8).unwrap_or(&[]);
     // It has 32 bits, and what is behind that stays.
     assert_eq!(number, [0, 0, 0, 0, 255, 255, 255, 255], "another number");
+}
+/// Each file finds its data by its number, so no two may have the same. One without data has none, and hears all the same.
+#[test]
+fn each_file_with_data_has_a_number() {
+    const RETURNS: &[Does] = &[ENTERS, LEAVES];
+    let with_data = |its| Small {
+        has_thread_data: true,
+        ..its
+    };
+    let a = with_data(library(&[], RETURNS)).file();
+    let b = Small {
+        has_entry: true,
+        ..library(&[], RETURNS)
+    };
+    let c = Small {
+        has_entry: true,
+        ..with_data(library(&[], RETURNS))
+    };
+    let (b, c) = (b.file(), c.file());
+    let own = with_data(program(&[], RETURNS)).file();
+    let mut at = 0x7ffd_5000_0000;
+    let more = [&a, &b, &c].map(|file| {
+        at += 0x1_0000;
+        Found {
+            path: String::new(),
+            name: "carrick.dll".into(),
+            file,
+            at: VirtualAddress::new(at),
+            names: Vec::new(),
+        }
+    });
+    let (layout, bytes) = laid_out(&own, &more).expect("it can start");
+    let parts = listed(&layout).1;
+    let read = |at: GuestVa| {
+        let at = at.as_u64();
+        let mut parts = parts.iter();
+        let part = parts.find(|part| (part.pages.start.get()..part.pages.end()).contains(&at));
+        let part = part.expect("a part");
+        let off = part.bytes.from() + (at - part.pages.start.get());
+        bytes.get(off as usize..).unwrap_or(&[])
+    };
+    assert_eq!(layout.ours.hears_count, 4);
+    let mut list = carrick_wire::Cursor::new(read(layout.ours.hears));
+    let all: [HearingFile; 4] = std::array::from_fn(|_| list.take().expect("a file"));
+    let is_there = |its: GuestVa| its != GuestVa::NULL;
+    let says = all.map(|its| (its.number.0, is_there(its.entry), is_there(its.functions)));
+    let none = DataNumber::NONE.0;
+    let right = [
+        (1, false, true),
+        (none, true, false),
+        (2, true, true),
+        (0, false, true),
+    ];
+    assert_eq!(says, right, "another number, or another function");
+    for its in all.iter().filter(|its| its.number != DataNumber::NONE) {
+        // The file's own word for it lies behind its first bytes, and those are 8.
+        assert_eq!(its.copied, 8);
+        let number = GuestVa::new(its.first.as_u64() + 8);
+        assert_eq!(
+            read(number).first().copied().unwrap_or(0),
+            its.number.0 as u8
+        );
+        assert!(
+            its.first.as_u64() - its.image.as_u64() < 0x1_0000,
+            "it is in another file"
+        );
+    }
+    let mut places = all.map(|its| its.at);
+    places[1] = u64::MAX;
+    places.sort_unstable();
+    assert!(
+        places.windows(2).all(|two| two[1] - two[0] >= 8),
+        "{places:?}"
+    );
+    assert_eq!(layout.ours.above_stacks.files, 3);
 }
 #[test]
 fn thread_data_has_to_be_in_the_file() {

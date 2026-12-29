@@ -98,6 +98,28 @@ impl Ending {
         (is_first, *self.0.get_or_insert(code))
     }
 }
+/// So many of a program's threads can still run something of it. Only one of them can count another one in, so nobody comes after the last has gone.
+///
+/// Bare: a count of threads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Busy(u64);
+impl Law for Busy {
+    /// Nobody waits for it.
+    fn settle<L: Level>(&mut self, _: &mut At<'_, L>) {}
+}
+impl Busy {
+    pub(crate) const FIRST: Busy = Busy(1);
+    /// Before it can run.
+    fn comes(&mut self) {
+        self.0 = self.0.saturating_add(1)
+    }
+    /// Whether it was the last. A program that says it too often hears that once only, and harms nobody else.
+    fn goes(&mut self) -> bool {
+        let is_last = self.0 == 1;
+        self.0 = self.0.saturating_sub(1);
+        is_last
+    }
+}
 impl<S: Sys> Nt<S> {
     /// The object of a thread that isn't there yet.
     pub(crate) fn new_thread<H: MayWaitForever>(
@@ -327,6 +349,10 @@ where
             thread.map(drop).map_err(|_: Killed| Early::Dying)?;
             return Ok((handle, number));
         }
+        // It counts before it has begun, also if it never does. Whoever makes it is busy too, so that one can't be the last meanwhile.
+        if starts == Starts::AtOnce || !wrong!(WhoeverHasNotBegunIsForgotten) {
+            (me.process.busy).with(at, |its, _| its.comes())
+        }
         // It fails only if this process is ending.
         let thread = ready.commit(at, |_| Ok::<_, Killed>(()));
         let thread = thread.map_err(|_: Killed| Early::Dying)?;
@@ -461,6 +487,15 @@ where
     cx.end_thread(End { how, code });
     Early::Dying
 }
+/// This thread runs nothing of the program's any more, and hears whether it's the last one. If two say so at once, one of them is the later one.
+pub(crate) fn has_done<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>)
+where
+    <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
+{
+    let is_last = me.process.busy.with(&mut cx.at, |its, _| its.goes());
+    let is_last = is_last && !wrong!(NobodyIsTheLast);
+    cx.regs().gives([is_last.into(), 0])
+}
 /// `ExitProcess`, before the program's file hears of it. All other threads have gone when this comes back, and whoever waits for one of them hears
 /// that. The caller says the program's code, and gets back whether it's the first one to do so, and the code that counts.
 ///
@@ -551,3 +586,5 @@ where
     cx.regs().gives(more.map(u64::from));
     Ok(())
 }
+#[cfg(test)]
+mod tests;

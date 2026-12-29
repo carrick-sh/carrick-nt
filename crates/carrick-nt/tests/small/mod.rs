@@ -58,6 +58,8 @@ pub struct Small<'a> {
     pub len: usize,
     pub wants: Vec<(&'a str, Vec<Wants>)>,
     pub offers: Offers,
+    /// Its function has so many names more. Each is the same text.
+    pub more_names: usize,
     pub does: &'a [Does],
 }
 /// "It can run", "it knows large addresses", "a library".
@@ -81,6 +83,7 @@ pub fn library<'a>(wants: &[(&'a str, &[Wants])], does: &'a [Does]) -> Small<'a>
             .map(|(library, all)| (*library, all.to_vec()))
             .collect(),
         offers: Offers::Name("says"),
+        more_names: 0,
         does,
     }
 }
@@ -254,11 +257,13 @@ impl Small<'_> {
             Offers::Name(name) => (name, None),
             Offers::Elsewhere(name, to) => (name, Some(to)),
         };
-        let at = its.words(&[0; 14]);
+        let at = its.words(&[0; 11]);
         let own = its.text("the name inside says nothing");
         let name = its.text(name);
         let to = elsewhere.map_or(code, |to| its.text(to));
-        let table = |nth: usize| rva(at + 4 * nth);
+        let names = 1 + self.more_names;
+        let pointers = its.words(&vec![rva(name); names]);
+        let numbers = its.adds(&vec![0; 2 * names]);
         let words = [
             0,
             0,
@@ -266,14 +271,11 @@ impl Small<'_> {
             rva(own),
             7,
             1,
-            1,
-            table(10),
-            table(11),
-            table(12),
+            names as u32,
+            rva(at + 40),
+            rva(pointers),
+            rva(numbers),
             rva(to),
-            rva(name),
-            0,
-            0,
         ];
         its.puts(at, bytes_of(&words));
         Some(at)

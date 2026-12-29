@@ -405,6 +405,12 @@ pub const ODD_UNWINDS: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/odd_unwinds",
     kind: Kind::Program,
 };
+/// Whether the functions that hear of threads run one at a time, and who waits for them.
+pub const ONE_AT_A_TIME: Kept = Kept {
+    file: "one_at_a_time.exe",
+    package: "crates/carrick-conformance-nt/fixtures/one_at_a_time",
+    kind: Kind::Program,
+};
 /// What the heap and the handlers say while a program ends.
 pub const END_ASKS: Kept = Kept {
     file: "end_asks.exe",
@@ -427,6 +433,29 @@ pub const CHILD_LISTS: Kept = Kept {
 pub const ENTRY_POINTS: Kept = Kept {
     file: "entry_points.exe",
     package: "crates/carrick-conformance-nt/fixtures/entry_points",
+    kind: Kind::Program,
+};
+/// Who still hears of anything if somebody ends a thread or the program from inside such a function, or if the program only returns.
+pub const ENDS_INSIDE: Kept = Kept {
+    file: "ends_inside.exe",
+    package: "crates/carrick-conformance-nt/fixtures/ends_inside",
+    kind: Kind::Program,
+};
+/// A thread ends below a frame that takes exceptions, and the function that hears of it fails.
+pub const ENDS_BELOW: Kept = Kept {
+    file: "ends_below.exe",
+    package: "crates/carrick-conformance-nt/fixtures/ends_below",
+    kind: Kind::Program,
+};
+/// The first of two functions in the program's own `.tls` list fails.
+pub const LIST_FAILS: Kept = Kept {
+    file: "list_fails.exe",
+    package: "crates/carrick-conformance-nt/fixtures/list_fails",
+    kind: Kind::Program,
+};
+pub const FAILS_INSIDE: Kept = Kept {
+    file: "fails_inside.exe",
+    package: "crates/carrick-conformance-nt/fixtures/fails_inside",
     kind: Kind::Program,
 };
 /// What other threads can still hear of a program's end, and what happens if that function fails.
@@ -538,7 +567,7 @@ pub const WS2_32: Kept = Kept {
     package: "crates/carrick-ws2-32",
     kind: Kind::Library,
 };
-pub const ALL: [Kept; 75] = [
+pub const ALL: [Kept; 80] = [
     HELLO_CONSOLE,
     ECHO_CMDLINE_ENV,
     START_STATE,
@@ -588,6 +617,11 @@ pub const ALL: [Kept; 75] = [
     CAUGHT_ENDS,
     CHILD_LISTS,
     ENTRY_POINTS,
+    ONE_AT_A_TIME,
+    ENDS_INSIDE,
+    ENDS_BELOW,
+    LIST_FAILS,
+    FAILS_INSIDE,
     ODD_UNWINDS,
     PIPE_EDGES,
     PIPE_HANDLES,
@@ -636,7 +670,7 @@ const fn ends(name: &'static str, kept: Kept, words: &'static [&'static str]) ->
     Recording { name, kept, words }
 }
 /// Every recording that there must be.
-pub const RECORDINGS: [Recording; 151] = [
+pub const RECORDINGS: [Recording; 163] = [
     plain("hello_console", HELLO_CONSOLE),
     Recording {
         name: "echo_cmdline_env",
@@ -766,6 +800,18 @@ pub const RECORDINGS: [Recording; 151] = [
     ends("end_breaks-heap", END_BREAKS, &["heap"]),
     ends("end_breaks-raise", END_BREAKS, &["raise"]),
     ends("end_breaks-crashes", END_BREAKS, &["crashes"]),
+    plain("ends_below", ENDS_BELOW),
+    plain("list_fails", LIST_FAILS),
+    plain("ends_inside", ENDS_INSIDE),
+    ends("ends_inside-begins", ENDS_INSIDE, &["begins"]),
+    ends("ends_inside-ends", ENDS_INSIDE, &["ends"]),
+    plain("fails_inside", FAILS_INSIDE),
+    plain("one_at_a_time", ONE_AT_A_TIME),
+    ends("one_at_a_time-exits", ONE_AT_A_TIME, &["exits"]),
+    ends("one_at_a_time-forever", ONE_AT_A_TIME, &["forever"]),
+    ends("one_at_a_time-suspended", ONE_AT_A_TIME, &["suspended"]),
+    ends("one_at_a_time-itself", ONE_AT_A_TIME, &["itself"]),
+    ends("one_at_a_time-leaves", ONE_AT_A_TIME, &["leaves"]),
     ends("end_asks-heap", END_ASKS, &["heap"]),
     ends("end_asks-crashes", END_ASKS, &["crashes"]),
     ends("end_asks-caught", END_ASKS, &["caught"]),

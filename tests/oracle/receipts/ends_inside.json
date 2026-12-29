@@ -1,0 +1,49 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "ends_inside",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "02cfdd37d714067a41fe9384b4adac2d62a6cbe72ef7984bae073e5aa1e57549",
+    "binary_hash_sha256": "4767f9e39d3800de40ba51f22c574daf32a0cb76ba575756047926a9b7eeed25",
+    "captured_at_utc": "2026-12-29T14:27:02Z",
+    "runs": 20,
+    "took_ms": [
+      2892,
+      2713,
+      2759,
+      2360,
+      2406,
+      2464,
+      2416,
+      2717,
+      2660,
+      2436,
+      2424,
+      2589,
+      2778,
+      2858,
+      2995,
+      2897,
+      3097,
+      2710,
+      2936,
+      3131
+    ]
+  },
+  "execution": {
+    "command": [
+      "ends_inside.exe"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "the first library's function ends the program as it starts\r\n  a tls   1 third 0, the first thread\r\n  p tls   0 third 0, the first thread\r\n  a wait 0x0, and it ends with 6\r\nthe first library's entry point\r\n  a tls   1 third 0, the first thread\r\n  a entry 1 third 1, the first thread\r\n  p tls   0 third 0, the first thread\r\n  a wait 0x0, and it ends with 6\r\nthe second library's function\r\n  a tls   1 third 0, the first thread\r\n  a entry 1 third 1, the first thread\r\n  b tls   1 third 0, the first thread\r\n  a tls   0 third 0, the first thread\r\n  a entry 0 third 1, the first thread\r\n  p tls   0 third 0, the first thread\r\n  a wait 0x0, and it ends with 6\r\nthe second library's entry point\r\n  a tls   1 third 0, the first thread\r\n  a entry 1 third 1, the first thread\r\n  b tls   1 third 0, the first thread\r\n  b entry 1 third 1, the first thread\r\n  a tls   0 third 0, the first thread\r\n  a entry 0 third 1, the first thread\r\n  p tls   0 third 0, the first thread\r\n  a wait 0x0, and it ends with 6\r\nthe program's own function\r\n  a tls   1 third 0, the first thread\r\n  a entry 1 third 1, the first thread\r\n  b tls   1 third 0, the first thread\r\n  b entry 1 third 1, the first thread\r\n  p tls   1 third 0, the first thread\r\n  b tls   0 third 0, the first thread\r\n  b entry 0 third 1, the first thread\r\n  a tls   0 third 0, the first thread\r\n  a entry 0 third 1, the first thread\r\n  p tls   0 third 0, the first thread\r\n  a wait 0x0, and it ends with 6\r\n",
+    "stdout_base64": "dGhlIGZpcnN0IGxpYnJhcnkncyBmdW5jdGlvbiBlbmRzIHRoZSBwcm9ncmFtIGFzIGl0IHN0YXJ0cw0KICBhIHRscyAgIDEgdGhpcmQgMCwgdGhlIGZpcnN0IHRocmVhZA0KICBwIHRscyAgIDAgdGhpcmQgMCwgdGhlIGZpcnN0IHRocmVhZA0KICBhIHdhaXQgMHgwLCBhbmQgaXQgZW5kcyB3aXRoIDYNCnRoZSBmaXJzdCBsaWJyYXJ5J3MgZW50cnkgcG9pbnQNCiAgYSB0bHMgICAxIHRoaXJkIDAsIHRoZSBmaXJzdCB0aHJlYWQNCiAgYSBlbnRyeSAxIHRoaXJkIDEsIHRoZSBmaXJzdCB0aHJlYWQNCiAgcCB0bHMgICAwIHRoaXJkIDAsIHRoZSBmaXJzdCB0aHJlYWQNCiAgYSB3YWl0IDB4MCwgYW5kIGl0IGVuZHMgd2l0aCA2DQp0aGUgc2Vjb25kIGxpYnJhcnkncyBmdW5jdGlvbg0KICBhIHRscyAgIDEgdGhpcmQgMCwgdGhlIGZpcnN0IHRocmVhZA0KICBhIGVudHJ5IDEgdGhpcmQgMSwgdGhlIGZpcnN0IHRocmVhZA0KICBiIHRscyAgIDEgdGhpcmQgMCwgdGhlIGZpcnN0IHRocmVhZA0KICBhIHRscyAgIDAgdGhpcmQgMCwgdGhlIGZpcnN0IHRocmVhZA0KICBhIGVudHJ5IDAgdGhpcmQgMSwgdGhlIGZpcnN0IHRocmVhZA0KICBwIHRscyAgIDAgdGhpcmQgMCwgdGhlIGZpcnN0IHRocmVhZA0KICBhIHdhaXQgMHgwLCBhbmQgaXQgZW5kcyB3aXRoIDYNCnRoZSBzZWNvbmQgbGlicmFyeSdzIGVudHJ5IHBvaW50DQogIGEgdGxzICAgMSB0aGlyZCAwLCB0aGUgZmlyc3QgdGhyZWFkDQogIGEgZW50cnkgMSB0aGlyZCAxLCB0aGUgZmlyc3QgdGhyZWFkDQogIGIgdGxzICAgMSB0aGlyZCAwLCB0aGUgZmlyc3QgdGhyZWFkDQogIGIgZW50cnkgMSB0aGlyZCAxLCB0aGUgZmlyc3QgdGhyZWFkDQogIGEgdGxzICAgMCB0aGlyZCAwLCB0aGUgZmlyc3QgdGhyZWFkDQogIGEgZW50cnkgMCB0aGlyZCAxLCB0aGUgZmlyc3QgdGhyZWFkDQogIHAgdGxzICAgMCB0aGlyZCAwLCB0aGUgZmlyc3QgdGhyZWFkDQogIGEgd2FpdCAweDAsIGFuZCBpdCBlbmRzIHdpdGggNg0KdGhlIHByb2dyYW0ncyBvd24gZnVuY3Rpb24NCiAgYSB0bHMgICAxIHRoaXJkIDAsIHRoZSBmaXJzdCB0aHJlYWQNCiAgYSBlbnRyeSAxIHRoaXJkIDEsIHRoZSBmaXJzdCB0aHJlYWQNCiAgYiB0bHMgICAxIHRoaXJkIDAsIHRoZSBmaXJzdCB0aHJlYWQNCiAgYiBlbnRyeSAxIHRoaXJkIDEsIHRoZSBmaXJzdCB0aHJlYWQNCiAgcCB0bHMgICAxIHRoaXJkIDAsIHRoZSBmaXJzdCB0aHJlYWQNCiAgYiB0bHMgICAwIHRoaXJkIDAsIHRoZSBmaXJzdCB0aHJlYWQNCiAgYiBlbnRyeSAwIHRoaXJkIDEsIHRoZSBmaXJzdCB0aHJlYWQNCiAgYSB0bHMgICAwIHRoaXJkIDAsIHRoZSBmaXJzdCB0aHJlYWQNCiAgYSBlbnRyeSAwIHRoaXJkIDEsIHRoZSBmaXJzdCB0aHJlYWQNCiAgcCB0bHMgICAwIHRoaXJkIDAsIHRoZSBmaXJzdCB0aHJlYWQNCiAgYSB3YWl0IDB4MCwgYW5kIGl0IGVuZHMgd2l0aCA2DQo=",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

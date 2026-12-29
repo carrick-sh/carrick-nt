@@ -8,7 +8,7 @@ use crate::{
     port, reads,
     regs::{AskedRegs, Call, NtRegs},
     stops::{self, Over, Starts, Stops, Wish},
-    threads, timers, waits,
+    threads, timers, turns, waits,
 };
 use carrick_arch::{Access, Arch, PAGE, Pages, UserVa, VaRange};
 use carrick_kernel::{Cx, Kill, Stream, StreamEnd};
@@ -71,6 +71,8 @@ where
         Some(NtServiceId::WaitsForAny) => waits::wait_for_any(cx, me, call),
         Some(NtServiceId::MakesMutex) => mutexes::make(cx, me, call),
         Some(NtServiceId::LetsMutexGo) => mutexes::let_go(cx, me, call),
+        Some(NtServiceId::TakesTurn) => turns::take(cx, me),
+        Some(NtServiceId::GivesTurn) => turns::give_on(cx, me),
         Some(NtServiceId::MakesTimer) => waits::make_timer(cx, me, call),
         Some(NtServiceId::SetsTimer) => waits::set_timer(cx, me, call),
         Some(NtServiceId::StopsTimer) => waits::stop_timer(cx, me, call),
@@ -100,6 +102,10 @@ where
         Some(NtServiceId::TakesPackets) => port::take(cx, me, call),
         Some(NtServiceId::OpensFile) => files::open(cx, me, call),
         Some(NtServiceId::OpensNothing) => files::open_nothing(cx, me, call),
+        Some(NtServiceId::HasDone) => {
+            threads::has_done(cx, me);
+            Ok(())
+        }
         Some(NtServiceId::MovesInFile) => files::moves(cx, me, call),
         Some(NtServiceId::TellsFacts) => files::tell(cx, me, call),
         Some(NtServiceId::ListsFolder) => files::list(cx, me, call),
