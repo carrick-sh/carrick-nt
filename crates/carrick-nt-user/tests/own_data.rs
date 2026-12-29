@@ -100,7 +100,7 @@ fn who_has_begun_hears_of_the_end() {
         assert_eq!(said, who, "it hasn't begun");
     }
 }
-/// `ends_inside-returns.json`. An entry point of the program's own file is none of a library: our loader never writes one down.
+/// `tls_rules-returns.json`, and `docs/windows.md` for the libraries. An entry point of the program's own file is none of a library: our loader never writes one down.
 #[test]
 fn only_entry_points_hear_that_nobody_is_left() {
     let said = |begun| letters(turns_at_the_end(Ends::HasNobodyLeft, begun, 2, 2), "ab");

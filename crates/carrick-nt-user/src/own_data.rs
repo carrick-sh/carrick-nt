@@ -60,7 +60,7 @@ pub enum Ends {
 /// Who hears that the program ends, as [`turns`] has it for everything else.
 ///
 /// Only a library that has come to the end of its own beginning hears of it, and the program's own list always does, even if it has never heard of the beginning (`ends_inside.json`). If the last
-/// thread has just ended, no list hears of it, only the entry points (`ends_inside-returns.json`, `tls_rules-returns.json`).
+/// thread has just ended, no list hears of it, only the entry points (`tls_rules-returns.json`, and `docs/windows.md`).
 ///
 /// Bare: a count of libraries that have begun, one of all libraries, and one of all files.
 pub fn turns_at_the_end(

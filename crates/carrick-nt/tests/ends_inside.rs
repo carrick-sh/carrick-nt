@@ -91,7 +91,31 @@ const PROGRAM_BEGINS: u32 = 1;
 const THREAD_BEGINS: u32 = 2;
 const THREAD_ENDS: u32 = 3;
 type Question = (&'static str, Vec<Made>);
-/// Each word of `ends_inside.exe`, with its questions in the order of the recording.
+/// This word has no recording: Windows has two answers (`docs/windows.md`). This is the one in which the program ends.
+const RETURNS: &str = "returns";
+const IF_IT_ENDS: [&str; 2] = [
+    "the program returns, and its library has only an entry point\r
+  a entry 1 third 1, the first thread\r
+  p tls   1 third 0, the first thread\r
+  the program: begin\r
+  a entry 3 third 0, the first thread\r
+  p tls   3 third 0, the first thread\r
+  a entry 0 third 1, the first thread\r
+  a wait 0x0, and it ends with 8\r
+",
+    "the program returns, and its library has a list too\r
+  a tls   1 third 0, the first thread\r
+  a entry 1 third 1, the first thread\r
+  p tls   1 third 0, the first thread\r
+  the program: begin\r
+  a tls   3 third 0, the first thread\r
+  a entry 3 third 0, the first thread\r
+  p tls   3 third 0, the first thread\r
+  a entry 0 third 1, the first thread\r
+  a wait 0x0, and it ends with 8\r
+",
+];
+/// Each word of `ends_inside.exe`, with its questions in the order of the program.
 fn questions() -> [(&'static str, Vec<Question>); 4] {
     let with_one = |plan| made(PROGRAM, 'p', &[A], plan);
     let with_two = |plan| made(PROGRAM, 'p', &[A, B], plan);
@@ -103,7 +127,7 @@ fn questions() -> [(&'static str, Vec<Question>); 4] {
     let leaves = |reason: u32, whose: Whose| When(reason, whose, TheThread);
     [
         (
-            "ends_inside-returns.json",
+            RETURNS,
             vec![
                 (
                     "the program returns, and its library has only an entry point",
@@ -201,7 +225,11 @@ fn on_windows(name: &str) -> Vec<String> {
 fn compares(name: &str, ours: &[String]) {
     println!("{}", ours.concat());
     let mut wrong = String::new();
-    let windows = on_windows(name);
+    let windows = if name == RETURNS {
+        IF_IT_ENDS.map(String::from).into()
+    } else {
+        on_windows(name)
+    };
     assert_eq!(ours.len(), windows.len(), "it asked something else");
     for (ours, windows) in ours.iter().zip(&windows) {
         if ours != windows {

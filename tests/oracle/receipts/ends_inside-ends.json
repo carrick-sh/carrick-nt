@@ -1,0 +1,50 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "ends_inside",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "02cfdd37d714067a41fe9384b4adac2d62a6cbe72ef7984bae073e5aa1e57549",
+    "binary_hash_sha256": "4767f9e39d3800de40ba51f22c574daf32a0cb76ba575756047926a9b7eeed25",
+    "captured_at_utc": "2026-12-29T14:40:33Z",
+    "runs": 20,
+    "took_ms": [
+      33113,
+      32767,
+      32816,
+      32603,
+      31845,
+      32289,
+      32638,
+      32635,
+      32331,
+      32261,
+      32003,
+      32535,
+      33082,
+      32826,
+      33246,
+      32800,
+      34356,
+      34807,
+      34094,
+      32763
+    ]
+  },
+  "execution": {
+    "command": [
+      "ends_inside.exe",
+      "ends"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "the library's function ends a thread as it ends\r\n  a tls   1 third 0, the first thread\r\n  a entry 1 third 1, the first thread\r\n  p tls   1 third 0, the first thread\r\n  the program: begin\r\n  a tls   2 third 0, its thread\r\n  a entry 2 third 0, its thread\r\n  p tls   2 third 0, its thread\r\n  the program: runs \r\n  a tls   3 third 0, its thread\r\n  a tls   3 third 0, its thread\r\n  a entry 3 third 0, its thread\r\n  p tls   3 third 0, its thread\r\n  the program: ends, and its thread is over: true\r\n  a wait 0x102, and it ends with 259\r\nthe library's entry point\r\n  a tls   1 third 0, the first thread\r\n  a entry 1 third 1, the first thread\r\n  p tls   1 third 0, the first thread\r\n  the program: begin\r\n  a tls   2 third 0, its thread\r\n  a entry 2 third 0, its thread\r\n  p tls   2 third 0, its thread\r\n  the program: runs \r\n  a tls   3 third 0, its thread\r\n  a entry 3 third 0, its thread\r\n  a tls   3 third 0, its thread\r\n  a entry 3 third 0, its thread\r\n  p tls   3 third 0, its thread\r\n  the program: ends, and its thread is over: true\r\n  a wait 0x102, and it ends with 259\r\nthe program's own function\r\n  a tls   1 third 0, the first thread\r\n  a entry 1 third 1, the first thread\r\n  p tls   1 third 0, the first thread\r\n  the program: begin\r\n  a tls   2 third 0, its thread\r\n  a entry 2 third 0, its thread\r\n  p tls   2 third 0, its thread\r\n  the program: runs \r\n  a tls   3 third 0, its thread\r\n  a entry 3 third 0, its thread\r\n  p tls   3 third 0, its thread\r\n  a tls   3 third 0, its thread\r\n  a entry 3 third 0, its thread\r\n  p tls   3 third 0, its thread\r\n  the program: ends, and its thread is over: true\r\n  a wait 0x102, and it ends with 259\r\n",
+    "stdout_base64": "dGhlIGxpYnJhcnkncyBmdW5jdGlvbiBlbmRzIGEgdGhyZWFkIGFzIGl0IGVuZHMNCiAgYSB0bHMgICAxIHRoaXJkIDAsIHRoZSBmaXJzdCB0aHJlYWQNCiAgYSBlbnRyeSAxIHRoaXJkIDEsIHRoZSBmaXJzdCB0aHJlYWQNCiAgcCB0bHMgICAxIHRoaXJkIDAsIHRoZSBmaXJzdCB0aHJlYWQNCiAgdGhlIHByb2dyYW06IGJlZ2luDQogIGEgdGxzICAgMiB0aGlyZCAwLCBpdHMgdGhyZWFkDQogIGEgZW50cnkgMiB0aGlyZCAwLCBpdHMgdGhyZWFkDQogIHAgdGxzICAgMiB0aGlyZCAwLCBpdHMgdGhyZWFkDQogIHRoZSBwcm9ncmFtOiBydW5zIA0KICBhIHRscyAgIDMgdGhpcmQgMCwgaXRzIHRocmVhZA0KICBhIHRscyAgIDMgdGhpcmQgMCwgaXRzIHRocmVhZA0KICBhIGVudHJ5IDMgdGhpcmQgMCwgaXRzIHRocmVhZA0KICBwIHRscyAgIDMgdGhpcmQgMCwgaXRzIHRocmVhZA0KICB0aGUgcHJvZ3JhbTogZW5kcywgYW5kIGl0cyB0aHJlYWQgaXMgb3ZlcjogdHJ1ZQ0KICBhIHdhaXQgMHgxMDIsIGFuZCBpdCBlbmRzIHdpdGggMjU5DQp0aGUgbGlicmFyeSdzIGVudHJ5IHBvaW50DQogIGEgdGxzICAgMSB0aGlyZCAwLCB0aGUgZmlyc3QgdGhyZWFkDQogIGEgZW50cnkgMSB0aGlyZCAxLCB0aGUgZmlyc3QgdGhyZWFkDQogIHAgdGxzICAgMSB0aGlyZCAwLCB0aGUgZmlyc3QgdGhyZWFkDQogIHRoZSBwcm9ncmFtOiBiZWdpbg0KICBhIHRscyAgIDIgdGhpcmQgMCwgaXRzIHRocmVhZA0KICBhIGVudHJ5IDIgdGhpcmQgMCwgaXRzIHRocmVhZA0KICBwIHRscyAgIDIgdGhpcmQgMCwgaXRzIHRocmVhZA0KICB0aGUgcHJvZ3JhbTogcnVucyANCiAgYSB0bHMgICAzIHRoaXJkIDAsIGl0cyB0aHJlYWQNCiAgYSBlbnRyeSAzIHRoaXJkIDAsIGl0cyB0aHJlYWQNCiAgYSB0bHMgICAzIHRoaXJkIDAsIGl0cyB0aHJlYWQNCiAgYSBlbnRyeSAzIHRoaXJkIDAsIGl0cyB0aHJlYWQNCiAgcCB0bHMgICAzIHRoaXJkIDAsIGl0cyB0aHJlYWQNCiAgdGhlIHByb2dyYW06IGVuZHMsIGFuZCBpdHMgdGhyZWFkIGlzIG92ZXI6IHRydWUNCiAgYSB3YWl0IDB4MTAyLCBhbmQgaXQgZW5kcyB3aXRoIDI1OQ0KdGhlIHByb2dyYW0ncyBvd24gZnVuY3Rpb24NCiAgYSB0bHMgICAxIHRoaXJkIDAsIHRoZSBmaXJzdCB0aHJlYWQNCiAgYSBlbnRyeSAxIHRoaXJkIDEsIHRoZSBmaXJzdCB0aHJlYWQNCiAgcCB0bHMgICAxIHRoaXJkIDAsIHRoZSBmaXJzdCB0aHJlYWQNCiAgdGhlIHByb2dyYW06IGJlZ2luDQogIGEgdGxzICAgMiB0aGlyZCAwLCBpdHMgdGhyZWFkDQogIGEgZW50cnkgMiB0aGlyZCAwLCBpdHMgdGhyZWFkDQogIHAgdGxzICAgMiB0aGlyZCAwLCBpdHMgdGhyZWFkDQogIHRoZSBwcm9ncmFtOiBydW5zIA0KICBhIHRscyAgIDMgdGhpcmQgMCwgaXRzIHRocmVhZA0KICBhIGVudHJ5IDMgdGhpcmQgMCwgaXRzIHRocmVhZA0KICBwIHRscyAgIDMgdGhpcmQgMCwgaXRzIHRocmVhZA0KICBhIHRscyAgIDMgdGhpcmQgMCwgaXRzIHRocmVhZA0KICBhIGVudHJ5IDMgdGhpcmQgMCwgaXRzIHRocmVhZA0KICBwIHRscyAgIDMgdGhpcmQgMCwgaXRzIHRocmVhZA0KICB0aGUgcHJvZ3JhbTogZW5kcywgYW5kIGl0cyB0aHJlYWQgaXMgb3ZlcjogdHJ1ZQ0KICBhIHdhaXQgMHgxMDIsIGFuZCBpdCBlbmRzIHdpdGggMjU5DQo=",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}
