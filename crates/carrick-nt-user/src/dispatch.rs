@@ -5,7 +5,8 @@
 //!
 //! The handlers are a program's own, and so are its stack and its unwind data. Whatever they say, the search ends.
 use crate::{
-    BadUnwind, CodeVa, Frame, Function, Handles, Left, Module, Modules, Registers, Rva, StackVa,
+    BadUnwind, CodeVa, Frame, Function, Handles, Left, LeftBy, Module, Modules, Registers, Rva,
+    StackVa,
 };
 use carrick_nt_abi::{List, Turn};
 use carrick_wire::wrong;
@@ -466,12 +467,12 @@ fn way_up<'a>(
         if !wrong!(TheSearchGoesOnInTheMiddle) && !goes_past {
             how_far = HowFar::default()
         }
-        if asked_again && registers.pc != CodeVa(0) {
-            leaves_out(registers, modules, stack, program, steps)?
+        let mut is_over = up.was_the_first(registers);
+        if asked_again && !is_over {
+            is_over = leaves_out(registers, modules, stack, program, steps)?
         }
         asked_again = false;
-        // Nobody has called a thread's first function. Only here, because a program can also call this address.
-        if registers.pc == CodeVa(0) {
+        if is_over {
             if was_asking.is_some_and(|there| registers.sp() <= there) {
                 return Err(Lost::Nested);
             }
@@ -485,16 +486,17 @@ fn way_up<'a>(
         }
     }
 }
-/// One frame up, and nobody asks that frame. A function of its own, so that this step isn't on the stack below a program's handlers.
+/// One frame up, and nobody asks that frame. Says whether it was the thread's first one. A function of its own, so that this step isn't on the stack below a program's handlers.
 fn leaves_out<'a>(
     registers: &mut Registers,
     modules: &impl Modules<'a>,
     stack: StackRange,
     program: &mut impl Program,
     steps: &mut Steps,
-) -> Result<(), Lost> {
+) -> Result<bool, Lost> {
     let kind = Handles::Exceptions;
-    Up::go(registers, kind, modules, stack, program, steps).map(|_| ())
+    let up = Up::go(registers, kind, modules, stack, program, steps)?;
+    Ok(up.was_the_first(registers))
 }
 fn asks_a_list(list: List, program: &mut impl Program, steps: &mut Steps) -> Result<bool, Lost> {
     let mut last = None;
@@ -513,8 +515,15 @@ pub(crate) struct Up<'a> {
     /// The frame's handler, if it has one that wants to hear of this pass.
     pub(crate) handler: Option<(Module<'a>, (Function, CodeVa, Rva))>,
     before: StackVa,
+    left_by: LeftBy,
 }
 impl<'a> Up<'a> {
+    /// Whether that was the thread's first function. A program can also call the address 0, and then the CPU stops it there: that's a frame like any
+    /// other (`odd_unwinds-nowhere.json`). `caller` is what [`go`](Up::go) has left.
+    pub(crate) fn was_the_first(&self, caller: &Registers) -> bool {
+        let by_a_call = self.left_by == LeftBy::ACall || wrong!(ACallOfNothingIsTheEnd);
+        caller.pc == CodeVa(0) && by_a_call
+    }
     /// `registers` are those of the caller afterwards.
     pub(crate) fn go(
         registers: &mut Registers,
@@ -530,6 +539,7 @@ impl<'a> Up<'a> {
         let Frame {
             established,
             handler,
+            left_by,
         } = match &its {
             Some(module) => module.unwind(registers, handles, steps, &mut read)?,
             None => Frame::without_a_module(registers, steps, &mut read)?,
@@ -546,6 +556,7 @@ impl<'a> Up<'a> {
             established,
             handler,
             before,
+            left_by,
         })
     }
     /// Asks the frame's handler, if it has one.
