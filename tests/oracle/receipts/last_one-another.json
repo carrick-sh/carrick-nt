@@ -1,0 +1,50 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "last_one",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "c28b09a78c3878bb6bb8c680f7a0728764a47545a03359b7063b9bba1d6528dc",
+    "binary_hash_sha256": "e24ecde17b299e483a3ac57999fe16333789ed1424d807e085159a8eb6dbda0d",
+    "captured_at_utc": "2026-12-29T00:54:39Z",
+    "runs": 20,
+    "took_ms": [
+      143087,
+      141297,
+      144549,
+      142145,
+      142007,
+      141369,
+      139496,
+      142565,
+      140120,
+      142981,
+      140065,
+      140628,
+      141422,
+      142172,
+      140406,
+      138957,
+      138257,
+      138944,
+      138358,
+      141431
+    ]
+  },
+  "execution": {
+    "command": [
+      "last_one.exe",
+      "another"
+    ],
+    "exit_code": 6,
+    "stdout_raw": "it has only one thread\r\nthis one returns 5, and another one returns 6 after it\r\n",
+    "stdout_base64": "aXQgaGFzIG9ubHkgb25lIHRocmVhZA0KdGhpcyBvbmUgcmV0dXJucyA1LCBhbmQgYW5vdGhlciBvbmUgcmV0dXJucyA2IGFmdGVyIGl0DQo=",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

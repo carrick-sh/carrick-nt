@@ -38,8 +38,8 @@ pub use service::NtServiceId;
 pub use slots::ThreadSlots;
 pub use status::NtStatus;
 pub use wire::{
-    eq_ignore_ascii_case_utf16, find_environment_variable, IoStatusBlock, LoadedImage,
-    ObjectAttributes, OurParameters, Peb, RtlUserProcessParameters, Teb, ThreadData, UnicodeString,
+    IoStatusBlock, LoadedImage, ObjectAttributes, OurParameters, Peb, RtlUserProcessParameters,
+    Teb, ThreadData, UnicodeString,
 };
 
 #[cfg(test)]
@@ -114,48 +114,5 @@ mod tests {
             offset_of!(ObjectAttributes, security_quality_of_service),
             40
         );
-    }
-
-    #[test]
-    fn test_environment_variable_lookup() {
-        // Build sample UTF-16 environment block:
-        // "PATH=C:\\bin\0FOO=BarBaz\0=C:=C:\\\0\0"
-        let mut env: [u16; 34] = [0; 34];
-        let entries = "PATH=C:\\bin\0FOO=BarBaz\0=C:=C:\\\0\0";
-        for (i, c) in entries.encode_utf16().enumerate() {
-            env[i] = c;
-        }
-
-        let path_name: [u16; 4] = ['p' as u16, 'A' as u16, 't' as u16, 'H' as u16];
-        let val = find_environment_variable(&env, &path_name);
-        assert!(val.is_some());
-        let expected_val: [u16; 6] = [
-            'C' as u16,
-            ':' as u16,
-            '\\' as u16,
-            'b' as u16,
-            'i' as u16,
-            'n' as u16,
-        ];
-        assert_eq!(val.unwrap(), &expected_val);
-
-        let foo_name: [u16; 3] = ['f' as u16, 'o' as u16, 'o' as u16];
-        let val = find_environment_variable(&env, &foo_name);
-        assert!(val.is_some());
-        let expected_foo: [u16; 6] = [
-            'B' as u16, 'a' as u16, 'r' as u16, 'B' as u16, 'a' as u16, 'z' as u16,
-        ];
-        assert_eq!(val.unwrap(), &expected_foo);
-
-        // Not found
-        let missing: [u16; 4] = ['N' as u16, 'O' as u16, 'P' as u16, 'E' as u16];
-        assert!(find_environment_variable(&env, &missing).is_none());
-
-        // Empty environment
-        let empty_env: [u16; 2] = [0, 0];
-        assert!(find_environment_variable(&empty_env, &path_name).is_none());
-
-        // Empty variable name
-        assert!(find_environment_variable(&env, &[]).is_none());
     }
 }

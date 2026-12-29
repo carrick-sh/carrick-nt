@@ -5,11 +5,11 @@ use carrick::{How, Machine};
 use carrick_conformance_nt::{
     comparator::{ExecutionObservation, ReceiptComparator},
     programs::{
-        ADDRESS_WAITS, COMPLETION_PORT, ECHO_CMDLINE_ENV, EXCEPTIONS, FAULTS, FILE_OPENS,
-        HANDLER_EDGES, HANDLER_ENDS, HANDLER_RULES, HEAP_RULES, HELLO_CONSOLE, Kept, LAST_WORDS,
-        LIBRARY_NAMES, MEMORY_PAGES, MORE_ANSWERS, NULL_DEVICE, RETURNS, RUST_ASKS, RUST_NAMES,
-        SMALL_ANSWERS, START_STATE, THREAD_RULES, THREAD_STOPS, TIMER_RULES, TLS_RULES, UNWINDING,
-        WHAT_FOLLOWS, WIDE_EXIT, WRITE_EDGES, root,
+        ADDRESS_WAITS, COMPLETION_PORT, ECHO_CMDLINE_ENV, ENVIRONMENT_RULES, EXCEPTIONS, FAULTS,
+        FILE_OPENS, HANDLER_EDGES, HANDLER_ENDS, HANDLER_RULES, HEAP_RULES, HELLO_CONSOLE, Kept,
+        LAST_WORDS, LIBRARY_NAMES, MEMORY_PAGES, MORE_ANSWERS, NULL_DEVICE, RETURNS, RUST_ASKS,
+        RUST_NAMES, SMALL_ANSWERS, START_STATE, THREAD_RULES, THREAD_STOPS, TIMER_RULES, TLS_RULES,
+        UNWINDING, WHAT_FOLLOWS, WIDE_EXIT, WRITE_EDGES, root,
     },
     receipt::OracleReceipt,
 };
@@ -560,6 +560,12 @@ fn a_go_program_has_the_answers_of_windows() {
         // The recording says only that there are some, and that each is found by its name.
         &[("ONE", "1"), ("TWO", "a=b")],
     )
+}
+/// Which names an environment can have, how a program asks for one with too little room, and in which order they are. Its last question is about
+/// no name at all, and that ends it.
+#[test]
+fn an_environment_has_the_rules_of_windows() {
+    as_recorded(&ENVIRONMENT_RULES, How::Faulted)
 }
 /// Nobody is asked, neither a handler nor the filter.
 #[test]

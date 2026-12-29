@@ -36,6 +36,16 @@ unsafe fn or_no_memory(block: GuestVa) -> GuestVa {
     }
     block
 }
+/// A block for our own library. Null if there is no room. The last error stays.
+///
+/// Bare: a count of bytes.
+pub unsafe fn takes(bytes: u64) -> GuestVa {
+    carrick_heap_take(bytes, 0)
+}
+/// One of these isn't needed any more.
+pub unsafe fn back(block: GuestVa) {
+    carrick_heap_back(block)
+}
 /// The heap that every process has.
 ///
 /// Citations:

@@ -1,0 +1,50 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "end_edges",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "5b16f273a063ecadd022b70d4db8a7c0fe4111c8b33f07e1c81dcc3e3c162788",
+    "binary_hash_sha256": "b9d7a80c9c99676efbd8b893d5f10d7c82a2c6df6b3d31300aa199e36ae8b8d6",
+    "captured_at_utc": "2026-12-28T21:33:47Z",
+    "runs": 20,
+    "took_ms": [
+      2902,
+      2976,
+      3261,
+      3694,
+      5081,
+      3777,
+      4529,
+      3856,
+      3201,
+      3604,
+      3359,
+      3203,
+      3391,
+      3415,
+      3726,
+      5548,
+      3344,
+      3905,
+      4159,
+      5441
+    ]
+  },
+  "execution": {
+    "command": [
+      "end_edges.exe",
+      "makes"
+    ],
+    "exit_code": 5,
+    "stdout_raw": "the program ends with 5\r\na new thread is there: false, error 5\r\n",
+    "stdout_base64": "dGhlIHByb2dyYW0gZW5kcyB3aXRoIDUNCmEgbmV3IHRocmVhZCBpcyB0aGVyZTogZmFsc2UsIGVycm9yIDUNCg==",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

@@ -147,26 +147,27 @@ fn test_encoder_environment_pairs_and_double_nul_termination() {
     assert_eq!(u16_units[u16_units.len() - 1], 0);
     assert_eq!(u16_units[u16_units.len() - 2], 0);
 
-    // Use carrick-nt-abi's find_environment_variable to query
+    // Our `kernel32` finds them there.
+    let all = carrick_nt_user::Words::of(&u16_units);
     let var1_name: Vec<u16> = "var1".encode_utf16().collect();
-    let val1 = carrick_nt_abi::find_environment_variable(&u16_units, &var1_name);
+    let val1 = all.value(&var1_name);
     assert!(val1.is_some());
     let expected_val1: Vec<u16> = "VALUE1".encode_utf16().collect();
     assert_eq!(val1.unwrap(), &expected_val1[..]);
 
     let key_two_name: Vec<u16> = "Key_Two".encode_utf16().collect();
-    let val2 = carrick_nt_abi::find_environment_variable(&u16_units, &key_two_name);
+    let val2 = all.value(&key_two_name);
     assert!(val2.is_some());
     let expected_val2: Vec<u16> = "VALUE_TWO".encode_utf16().collect();
     assert_eq!(val2.unwrap(), &expected_val2[..]);
 
     let empty_name: Vec<u16> = "EMPTY".encode_utf16().collect();
-    let val_empty = carrick_nt_abi::find_environment_variable(&u16_units, &empty_name);
+    let val_empty = all.value(&empty_name);
     assert!(val_empty.is_some());
     assert_eq!(val_empty.unwrap(), &[]);
 
     let missing_name: Vec<u16> = "NONEXISTENT".encode_utf16().collect();
-    assert!(carrick_nt_abi::find_environment_variable(&u16_units, &missing_name).is_none());
+    assert!(all.value(&missing_name).is_none());
 }
 
 #[test]
