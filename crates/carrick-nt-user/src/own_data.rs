@@ -26,7 +26,7 @@ pub enum IfItFails {
     /// The thread or the program ends with the code that it wanted to end with. Nobody further up is asked, and the functions behind it hear nothing.
     Stays,
 }
-/// As on Windows: `end_asks-crashes.json` and `caught_ends-filter.json` for the program's end, and `ends_inside-frame.json` for a thread's. There the program had only one
+/// As on Windows: `end_asks-crashes.json` and `caught_ends-filter.json` for the program's end, and `ends_below.json` for a thread's. There the program had only one
 /// such function, so nobody has asked whether those behind it hear of a thread's end.
 pub fn if_it_fails(why: Reason) -> IfItFails {
     match why {

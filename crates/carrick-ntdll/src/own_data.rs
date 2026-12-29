@@ -160,7 +160,7 @@ unsafe fn calls(its: &ThreadData, why: Reason) {
 
 /// Calls a function that hears of the program's end, or of its thread's. If it has an exception that none of its own frames takes, this frame does, and gives back 1: the
 /// program or the thread ends then with the code that it has already. The functions behind it hear nothing, and nobody below this frame does either
-/// (`end_asks-crashes.json`, `caught_ends-filter.json`, `ends_inside-frame.json`).
+/// (`end_asks-crashes.json`, `caught_ends-filter.json`, `ends_below.json`).
 #[unsafe(naked)]
 unsafe extern "system" fn calls_at_the_end(
     _image: GuestVa,

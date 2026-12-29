@@ -189,7 +189,7 @@ file!(
     "mov eax, [rcx]",
     "27: ret",
 );
-/// The thread ends with its own code, nobody is asked about the exception, and the next one gets its turn, as on Windows (`ends_inside-frame.json`).
+/// The thread ends with its own code, nobody is asked about the exception, and the next one gets its turn, as on Windows (`ends_below.json`).
 #[test]
 fn a_function_that_fails_at_a_threads_end_stops_nobody() {
     alone(|| {
