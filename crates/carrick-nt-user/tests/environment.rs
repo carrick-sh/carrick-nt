@@ -91,8 +91,8 @@ fn all_words_are_copied() {
 }
 #[test]
 fn a_list_has_room_for_all_of_it() {
-    // An empty list, and then all lengths up to the next multiple of 16 bytes.
-    for len in 2..=10u64 {
+    // An empty list, then all lengths up to the next multiple of 16 bytes, and a few long ones.
+    for len in (2..=10u64).chain([11, 100, 4_097, 40_000]) {
         let list = || InBlock((0..len).map(|_| 7u16));
         let places: Vec<_> = list().each().map(|(at, _)| at).collect();
         assert_eq!(places.first(), Some(&16), "its own word has its place");
