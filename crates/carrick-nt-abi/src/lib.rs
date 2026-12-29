@@ -24,6 +24,7 @@ pub mod slots;
 pub mod sockets;
 pub mod status;
 pub mod wire;
+pub mod zone;
 
 // Re-export primary types for ease of use
 pub use error::Win32Error;
@@ -43,6 +44,7 @@ pub use wire::{
     IoStatusBlock, LoadedImage, ObjectAttributes, OurParameters, Peb, RtlUserProcessParameters,
     Teb, ThreadData, UnicodeString,
 };
+pub use zone::TimeZone;
 
 #[cfg(test)]
 mod tests {

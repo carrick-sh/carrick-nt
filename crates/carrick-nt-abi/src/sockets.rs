@@ -44,7 +44,6 @@ pub struct SocketsBegin {
     pub state: [u8; 129],
     pub gap: [u8; 6],
 }
-const _: () = assert!(
+const _: () = carrick_wire::laid_out(
     size_of::<SocketsBegin>() == 408 && core::mem::offset_of!(SocketsBegin, what) == 16,
-    "as in the public header"
 );
