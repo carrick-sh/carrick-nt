@@ -6,11 +6,15 @@
 //! **No wake is lost, though a value is read in parts.** The CPU gives 4 bytes in one step, and a program may watch 8, or bytes on both sides of a page's end.
 //! A thread reads all parts in the hold that puts it into the queue. Another one stores a new value, and only then wakes. If a part still was the old one,
 //! it was read before that store. So the wake comes after this hold, and finds the thread. Which parts were read first doesn't matter.
+//!
+//! **That needs a wake after each store to the value, if it lies in two parts.** Somebody wants to sleep while both halves are 0. The value is (0, 1), and the first half is
+//! read. Now it becomes (1, 0) in one step, and nobody is woken, because nobody can sleep on (0, 1). The second half is read, and the thread sleeps, although the value never was
+//! (0, 0). A count that only goes up can't come to that.
 use crate::{
     door::{self, Early},
     nt::NtThread,
     regs::{AskedRegs, Call, NtRegs},
-    stops::{Over, Stops},
+    stops::{ALook, Over, Stops},
     waits::Limit,
 };
 use carrick_arch::{Arch, UserOp, UserVa};
@@ -83,7 +87,7 @@ impl<S: Sys> Watchers<S> {
         let until = limit.until(cx);
         loop {
             let mut was_there = false;
-            let mut has_heard = false;
+            let mut look = ALook::NotOwed;
             let done = mine.waits(cx, until, |cx, until| {
                 if was_there && !wrong!(AWakePassesAThreadThatIsAsked) {
                     return Ok(Ok(()));
@@ -96,8 +100,7 @@ impl<S: Sys> Watchers<S> {
                     until,
                     || value.is_still::<S>(),
                     |at, ended| match ended {
-                        Ended::Attention(_) if mine.sleeps_on(at, &cx.me) => {
-                            has_heard = true;
+                        Ended::Attention(_) if mine.sleeps_on(at, &cx.me, &mut look) => {
                             ControlFlow::Continue(until.deadline)
                         }
                         Ended::Attention(_) | Ended::TimedOut | Ended::Killed(_) => {
@@ -115,8 +118,8 @@ impl<S: Sys> Watchers<S> {
                     Err(Awake::Refused) => Ok(Err(NotThere)),
                 }
             });
-            // It has taken its alert, so nobody else tells it to stand still.
-            if has_heard && !wrong!(ASleeperIsNeverStopped) {
+            // It has taken its alert, so nobody else tells it to stand still or to answer.
+            if look == ALook::Owed && !wrong!(ASleeperIsNeverStopped) {
                 mine.looks(cx).map_err(|_| Early::Dying)?
             }
             match done {
