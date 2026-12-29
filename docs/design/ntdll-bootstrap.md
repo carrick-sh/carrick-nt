@@ -1,6 +1,9 @@
 # Clean-Room NTDLL Bootstrap and Console Execution Architecture
 
-- **Status:** Proposed Design Document
+- **Status:** Replaced by `docs/design/NT-TRIAL.md` in carrick, which follows the core as it is now. This document is
+  kept for its reasons. Where it gives a field of the TEB, the PEB or the process parameters a name that Microsoft's
+  pages don't have, such as `ClientId` or `ImageBaseAddress`, don't follow it: `carrick-nt-abi` says what a page has
+  and what is ours.
 - **Target Workload:** Unmodified x86_64 Windows PE console executable (`hello_console.exe`) invoking `WriteFile` or `WriteConsole` on `stdout` and terminating via `ExitProcess`.
 - **Target Architecture:** x86_64 guest running under Carrick CPL0 shared kernel on Linux/KVM (and Hypervisor backends).
 - **Repository:** `carrick-sh/carrick-nt`
@@ -593,11 +596,11 @@ Nothing in Carrick may name NT or this repository. The following four seams are 
 
 ### 5.1 Differential Oracle Harness (Windows Server 2025)
 
-In accordance with `AGENTS.md`, real Windows is the sole behavioral oracle. The oracle environment is hosted on willow VM 106 running Windows Server 2025 with Docker and Windows Containers enabled.
+In accordance with `AGENTS.md`, real Windows is the sole behavioral oracle. The oracle environment is hosted on the Windows oracle VM running Windows Server 2025 with Docker and Windows Containers enabled.
 
 ```
 +-------------------------------------------------------------------------+
-| Oracle Capture Phase (Runs on Willow VM 106 - Gated Director Run)        |
+| Oracle Capture Phase (Runs on Windows Oracle VM - Gated Director Run)   |
 |                                                                         |
 |  Clean-Room Test Program Source (tests/oracle/fixtures/hello_console.rs)|
 |                               |                                         |
@@ -647,7 +650,8 @@ Oracle observations are recorded in structured, immutable JSON files committed u
     },
     "source_hash_sha256": "4b227777d4dd1fc61c6f884f48641d02b4d121d3fd328cb08b5531fcacdabf8a",
     "binary_hash_sha256": "8f3b2c1e7a6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e0f",
-    "captured_at_utc": "2026-10-10T22:00:00Z"
+    "captured_at_utc": "2026-10-10T22:00:00Z",
+    "runs": 20
   },
   "execution": {
     "command": ["hello_console.exe"],
@@ -778,8 +782,8 @@ We specify two clean-room compilation paths:
 - **Lane:** `nt`
 - **Body:**
   - **Why:** Differential testing requires executing test binaries in real Windows environments to capture authoritative stdout, stderr, and exit codes.
-  - **What:** Create the automated oracle recording harness for willow VM 106. The harness deploys test binaries into a Windows container (`mcr.microsoft.com/windows/nanoserver:ltsc2025`), executes them, captures binary hashes, exit codes, and output streams, and generates structured JSON receipts adhering to `oracle-receipt-v1.json`.
-  - **Verified:** Run the harness against `hello_console.exe` on willow VM 106; verify generated receipt captures exit code 0 and exact stdout bytes `"Hello, Carrick NT!\r\n"`.
+  - **What:** Create the automated oracle recording harness for the Windows oracle VM. The harness deploys test binaries into a Windows container (`mcr.microsoft.com/windows/nanoserver:ltsc2025`), executes them, captures binary hashes, exit codes, and output streams, and generates structured JSON receipts adhering to `oracle-receipt-v1.json`.
+  - **Verified:** Run the harness against `hello_console.exe` on the Windows oracle VM; verify generated receipt captures exit code 0 and exact stdout bytes `"Hello, Carrick NT!\r\n"`.
 - **Acceptance Criteria:**
   - Harness runs non-interactively via automated runner.
   - Generates valid `oracle-receipt-v1.json` files with SHA-256 hashes and base64 stream encodings.

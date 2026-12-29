@@ -22,14 +22,74 @@ impl NtStatus {
     /// STATUS_SUCCESS (0x00000000): The operation completed successfully.
     pub const STATUS_SUCCESS: Self = Self(0x0000_0000);
 
+    /// STATUS_ABANDONED_WAIT_0 (0x00000080): What a thread waited for has gone.
+    pub const STATUS_ABANDONED_WAIT_0: Self = Self(0x0000_0080);
+
+    /// STATUS_TIMEOUT (0x00000102): A time limit is over.
+    pub const STATUS_TIMEOUT: Self = Self(0x0000_0102);
+
     /// STATUS_UNSUCCESSFUL (0xC0000001): The requested operation was unsuccessful.
     pub const STATUS_UNSUCCESSFUL: Self = Self(0xC000_0001);
 
     /// STATUS_NOT_IMPLEMENTED (0xC0000002): The requested operation is not implemented.
     pub const STATUS_NOT_IMPLEMENTED: Self = Self(0xC000_0002);
 
+    /// STATUS_INVALID_INFO_CLASS (0xC0000003): Nobody can ask by this number.
+    pub const STATUS_INVALID_INFO_CLASS: Self = Self(0xC000_0003);
+
+    /// STATUS_INFO_LENGTH_MISMATCH (0xC0000004): The answer is longer than the room for it.
+    pub const STATUS_INFO_LENGTH_MISMATCH: Self = Self(0xC000_0004);
+
     /// STATUS_ACCESS_VIOLATION (0xC0000005): The instruction at 0x%p referenced memory at 0x%p. The memory could not be %s.
     pub const STATUS_ACCESS_VIOLATION: Self = Self(0xC000_0005);
+
+    /// STATUS_IN_PAGE_ERROR (0xC0000006): The required data was not placed into memory because of an I/O error.
+    pub const STATUS_IN_PAGE_ERROR: Self = Self(0xC000_0006);
+
+    /// STATUS_FAIL_FAST_EXCEPTION (0xC0000602): a program has ended itself, and nobody was asked.
+    pub const STATUS_FAIL_FAST_EXCEPTION: Self = Self(0xC000_0602);
+
+    /// STATUS_PENDING (0x00000103): It isn't over yet. `STILL_ACTIVE` is the same number.
+    pub const STATUS_PENDING: Self = Self(0x0000_0103);
+
+    /// STATUS_NO_MEMORY (0xC0000017): There isn't enough memory, or not enough addresses.
+    pub const STATUS_NO_MEMORY: Self = Self(0xC000_0017);
+
+    /// STATUS_GUARD_PAGE_VIOLATION (0x80000001): A page that marks the end of something was touched, and is a normal page from now on.
+    pub const STATUS_GUARD_PAGE_VIOLATION: Self = Self(0x8000_0001);
+
+    /// STATUS_CONFLICTING_ADDRESSES (0xC0000018): The addresses belong to something else.
+    pub const STATUS_CONFLICTING_ADDRESSES: Self = Self(0xC000_0018);
+
+    /// STATUS_UNABLE_TO_FREE_VM (0xC000001A): This memory can't be given back like that.
+    pub const STATUS_UNABLE_TO_FREE_VM: Self = Self(0xC000_001A);
+
+    /// STATUS_NOT_COMMITTED (0xC000002D): There are no pages, only addresses.
+    pub const STATUS_NOT_COMMITTED: Self = Self(0xC000_002D);
+
+    /// STATUS_INVALID_PAGE_PROTECTION (0xC0000045): No page can have this protection.
+    pub const STATUS_INVALID_PAGE_PROTECTION: Self = Self(0xC000_0045);
+
+    /// STATUS_FREE_VM_NOT_AT_BASE (0xC000009F): Only a whole region can be given back, from its first page on.
+    pub const STATUS_FREE_VM_NOT_AT_BASE: Self = Self(0xC000_009F);
+
+    /// STATUS_MEMORY_NOT_ALLOCATED (0xC00000A0): Nobody has allocated anything there.
+    pub const STATUS_MEMORY_NOT_ALLOCATED: Self = Self(0xC000_00A0);
+
+    /// STATUS_MUTANT_NOT_OWNED (0xC0000046): a thread lets a mutex go that it doesn't have.
+    pub const STATUS_MUTANT_NOT_OWNED: Self = Self(0xC000_0046);
+
+    /// STATUS_MUTANT_LIMIT_EXCEEDED (0xC0000191): a thread has a mutex as often as it can.
+    pub const STATUS_MUTANT_LIMIT_EXCEEDED: Self = Self(0xC000_0191);
+
+    /// STATUS_NAME_TOO_LONG (0xC0000106): no object can have a name of so many letters.
+    pub const STATUS_NAME_TOO_LONG: Self = Self(0xC000_0106);
+
+    /// STATUS_NO_MORE_ENTRIES (0x8000001A): There is no next one.
+    pub const STATUS_NO_MORE_ENTRIES: Self = Self(0x8000_001A);
+
+    /// STATUS_INSUFFICIENT_RESOURCES (0xC000009A): The kernel has no room for it.
+    pub const STATUS_INSUFFICIENT_RESOURCES: Self = Self(0xC000_009A);
 
     /// STATUS_INVALID_HANDLE (0xC0000008): An invalid handle was specified.
     pub const STATUS_INVALID_HANDLE: Self = Self(0xC000_0008);
@@ -39,6 +99,9 @@ impl NtStatus {
 
     /// STATUS_END_OF_FILE (0xC0000011): The end-of-file marker was reached.
     pub const STATUS_END_OF_FILE: Self = Self(0xC000_0011);
+
+    /// STATUS_ILLEGAL_INSTRUCTION (0xC000001D): An attempt was made to execute an illegal instruction.
+    pub const STATUS_ILLEGAL_INSTRUCTION: Self = Self(0xC000_001D);
 
     /// STATUS_ACCESS_DENIED (0xC0000022): Access is denied.
     pub const STATUS_ACCESS_DENIED: Self = Self(0xC000_0022);
@@ -51,6 +114,95 @@ impl NtStatus {
 
     /// STATUS_OBJECT_NAME_NOT_FOUND (0xC0000034): The object name does not exist.
     pub const STATUS_OBJECT_NAME_NOT_FOUND: Self = Self(0xC000_0034);
+
+    /// STATUS_NONCONTINUABLE_EXCEPTION (0xC0000025): A program wants to go on after an exception that is final.
+    pub const STATUS_NONCONTINUABLE_EXCEPTION: Self = Self(0xC000_0025);
+
+    /// STATUS_BAD_FUNCTION_TABLE (0xC00000FF): a program has left all of its frames, and there's nowhere to go on.
+    pub const STATUS_BAD_FUNCTION_TABLE: Self = Self(0xC000_00FF);
+
+    /// STATUS_BAD_STACK (0xC0000028): A program wants to go on in a frame that isn't there.
+    pub const STATUS_BAD_STACK: Self = Self(0xC000_0028);
+
+    /// STATUS_INVALID_DISPOSITION (0xC0000026): An exception handler gave an answer that isn't one.
+    pub const STATUS_INVALID_DISPOSITION: Self = Self(0xC000_0026);
+
+    /// STATUS_UNWIND (0xC0000027): A program leaves its frames without an exception.
+    pub const STATUS_UNWIND: Self = Self(0xC000_0027);
+
+    /// STATUS_FLOAT_DENORMAL_OPERAND (0xC000008D): Floating-point denormal operand.
+    pub const STATUS_FLOAT_DENORMAL_OPERAND: Self = Self(0xC000_008D);
+
+    /// STATUS_FLOAT_DIVIDE_BY_ZERO (0xC000008E): Floating-point division by zero.
+    pub const STATUS_FLOAT_DIVIDE_BY_ZERO: Self = Self(0xC000_008E);
+
+    /// STATUS_FLOAT_INEXACT_RESULT (0xC000008F): Floating-point inexact result.
+    pub const STATUS_FLOAT_INEXACT_RESULT: Self = Self(0xC000_008F);
+
+    /// STATUS_FLOAT_INVALID_OPERATION (0xC0000090): Floating-point invalid operation.
+    pub const STATUS_FLOAT_INVALID_OPERATION: Self = Self(0xC000_0090);
+
+    /// STATUS_FLOAT_OVERFLOW, STATUS_FLOAT_STACK_CHECK and STATUS_FLOAT_UNDERFLOW (0xC0000091 to 0xC0000093).
+    pub const STATUS_FLOAT_OVERFLOW: Self = Self(0xC000_0091);
+    pub const STATUS_FLOAT_STACK_CHECK: Self = Self(0xC000_0092);
+    pub const STATUS_FLOAT_UNDERFLOW: Self = Self(0xC000_0093);
+
+    /// STATUS_INTEGER_OVERFLOW (0xC0000095): Integer overflow, also of a division.
+    pub const STATUS_INTEGER_OVERFLOW: Self = Self(0xC000_0095);
+
+    /// STATUS_PRIVILEGED_INSTRUCTION (0xC0000096): Privileged instruction.
+    pub const STATUS_PRIVILEGED_INSTRUCTION: Self = Self(0xC000_0096);
+
+    /// STATUS_INTEGER_DIVIDE_BY_ZERO (0xC0000094): Integer division by zero.
+    pub const STATUS_INTEGER_DIVIDE_BY_ZERO: Self = Self(0xC000_0094);
+
+    /// STATUS_SUSPEND_COUNT_EXCEEDED (0xC000004A): a thread is suspended as often as it can be.
+    pub const STATUS_SUSPEND_COUNT_EXCEEDED: Self = Self(0xC000_004A);
+
+    /// STATUS_THREAD_IS_TERMINATING (0xC000004B): it has ended, or is about to.
+    pub const STATUS_THREAD_IS_TERMINATING: Self = Self(0xC000_004B);
+
+    /// STATUS_PIPE_CLOSING (0xC00000B1): The specified named pipe is in the closing state.
+    pub const STATUS_PIPE_CLOSING: Self = Self(0xC000_00B1);
+
+    /// STATUS_PIPE_BROKEN (0xC000014B): The pipe operation has failed because the other end of the pipe has been closed.
+    pub const STATUS_PIPE_BROKEN: Self = Self(0xC000_014B);
+
+    /// STATUS_DATATYPE_MISALIGNMENT (0x80000002): A data type misalignment was detected in a load or store instruction.
+    pub const STATUS_DATATYPE_MISALIGNMENT: Self = Self(0x8000_0002);
+
+    /// STATUS_BREAKPOINT (0x80000003): A breakpoint has been reached.
+    pub const STATUS_BREAKPOINT: Self = Self(0x8000_0003);
+
+    /// STATUS_SINGLE_STEP (0x80000004): A single step or trace operation has just been completed.
+    pub const STATUS_SINGLE_STEP: Self = Self(0x8000_0004);
+
+    /// STATUS_NO_MORE_FILES (0x80000006): a list of a folder is at its end.
+    pub const STATUS_NO_MORE_FILES: Self = Self(0x8000_0006);
+
+    /// STATUS_BUFFER_OVERFLOW (0x80000005): not even one entry has room.
+    pub const STATUS_BUFFER_OVERFLOW: Self = Self(0x8000_0005);
+
+    /// STATUS_INVALID_DEVICE_REQUEST (0xC0000010): nothing of this kind can do that.
+    pub const STATUS_INVALID_DEVICE_REQUEST: Self = Self(0xC000_0010);
+
+    /// STATUS_OBJECT_NAME_INVALID (0xC0000033): no file can have this name.
+    pub const STATUS_OBJECT_NAME_INVALID: Self = Self(0xC000_0033);
+
+    /// STATUS_OBJECT_PATH_NOT_FOUND (0xC000003A): a folder on the way to it isn't there.
+    pub const STATUS_OBJECT_PATH_NOT_FOUND: Self = Self(0xC000_003A);
+
+    /// STATUS_PROCESS_IS_TERMINATING (0xC000010A): the program is ending, and nothing new begins in it.
+    pub const STATUS_PROCESS_IS_TERMINATING: Self = Self(0xC000_010A);
+
+    /// STATUS_FILE_IS_A_DIRECTORY (0xC00000BA).
+    pub const STATUS_FILE_IS_A_DIRECTORY: Self = Self(0xC000_00BA);
+
+    /// STATUS_NOT_A_DIRECTORY (0xC0000103): a file has a backslash behind its name.
+    pub const STATUS_NOT_A_DIRECTORY: Self = Self(0xC000_0103);
+
+    /// STATUS_FILE_CORRUPT_ERROR (0xC0000102): what somebody has stored makes no sense.
+    pub const STATUS_FILE_CORRUPT_ERROR: Self = Self(0xC000_0102);
 
     /// Creates an `NtStatus` from a raw `u32`.
     #[inline]

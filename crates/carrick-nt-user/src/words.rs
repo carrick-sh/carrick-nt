@@ -1,0 +1,139 @@
+//! The words for an error (`FormatMessageW`). **They are our own, and not Windows'.** Only errors that our libraries give have some.
+use carrick_nt_abi::Win32Error;
+use carrick_wire::wrong;
+
+/// One sentence of ASCII letters. `None` if we never give this error, so a program shows its number instead.
+fn words(of: Win32Error) -> Option<&'static str> {
+    Some(match of {
+        Win32Error::NONE => "Nothing has gone wrong.",
+        Win32Error::INVALID_FUNCTION => "Carrick can't do this yet.",
+        Win32Error::FILE_NOT_FOUND => "There is no such file or folder.",
+        Win32Error::PATH_NOT_FOUND => "A folder on the way to it isn't there.",
+        Win32Error::NO_MORE_FILES => "There are no more files.",
+        Win32Error::BAD_NETPATH => "There is no such machine.",
+        Win32Error::FILE_EXISTS => "There is a file with this name already.",
+        Win32Error::NEGATIVE_SEEK => "That is before the file's beginning.",
+        Win32Error::DIRECTORY => "That isn't a folder.",
+        Win32Error::ACCESS_DENIED => "The program isn't allowed to do this.",
+        Win32Error::INVALID_HANDLE => "There is nothing with this handle that can do it.",
+        Win32Error::NOT_ENOUGH_MEMORY => "There isn't enough memory.",
+        Win32Error::BAD_LENGTH => "The answer is longer than the room for it.",
+        Win32Error::GEN_FAILURE => "It has failed, and there is no closer reason.",
+        Win32Error::HANDLE_EOF => "There is nothing more to read.",
+        Win32Error::NOT_SUPPORTED => "This machine can't do that.",
+        Win32Error::INVALID_PARAMETER => "The call was made with a wrong value.",
+        Win32Error::BROKEN_PIPE => "Nobody is at the other end of the pipe any more.",
+        Win32Error::INSUFFICIENT_BUFFER => "The room for the answer is too small.",
+        Win32Error::INVALID_NAME => "No file can have this name.",
+        Win32Error::MOD_NOT_FOUND => "There is no such library.",
+        Win32Error::PROC_NOT_FOUND => "The library has no function with this name.",
+        Win32Error::SIGNAL_REFUSED => "The thread has been suspended too often.",
+        Win32Error::NOT_OWNER => "The thread doesn't have the mutex.",
+        Win32Error::MUTANT_LIMIT_EXCEEDED => "The thread has the mutex as often as it can.",
+        Win32Error::FILENAME_EXCED_RANGE => "The name is too long.",
+        Win32Error::INVALID_ORDINAL => "The library has no function with this number.",
+        Win32Error::NO_DATA => "Nobody reads from the pipe any more.",
+        Win32Error::ALREADY_EXISTS => "It is there already.",
+        Win32Error::MORE_DATA => "There is more than there is room for.",
+        Win32Error::FILE_CORRUPT => "What is stored there makes no sense.",
+        Win32Error::WAIT_TIMEOUT => "The time for the wait is over.",
+        Win32Error::MR_MID_NOT_FOUND => "There are no words for this error.",
+        Win32Error::INVALID_ADDRESS => "The program has no such memory.",
+        Win32Error::ABANDONED_WAIT_0 => "What the program waited for has been closed.",
+        Win32Error::INVALID_FLAGS => "The call was made with a flag that it doesn't know.",
+        Win32Error::NO_UNICODE_TRANSLATION => "The text has letters that can't be any.",
+        Win32Error::NOACCESS => "The program can't use the memory at this address.",
+        Win32Error::NO_SYSTEM_RESOURCES => "The machine has no room for one more.",
+        Win32Error::MUI_FILE_NOT_FOUND => "There are no words in this language.",
+        Win32Error::MUI_FILE_NOT_LOADED => "There are no words for this error, in no language.",
+        Win32Error::GUARD_PAGE => {
+            "The memory marks the end of something. It can be used the next time."
+        }
+        _ => return None,
+    })
+}
+
+/// What a program gets for an error's number, and it begins with a sentence of ours.
+///
+/// Its letters are ASCII. A program finds a zero behind them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Message {
+    /// Bare: a sentence, as a program shows it.
+    sentence: &'static str,
+    end: LineEnd,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum LineEnd {
+    /// The line ends, as it does on Windows.
+    Line,
+    /// A space instead, so that something else can follow.
+    Space,
+}
+impl Message {
+    /// `FORMAT_MESSAGE_ALLOCATE_BUFFER`, `_FROM_STRING`, `_FROM_HMODULE`, and `_FROM_SYSTEM`. `FORMAT_MESSAGE_IGNORE_INSERTS` and
+    /// `_ARGUMENT_ARRAY` change nothing, because no sentence of ours has a place for anything.
+    const ALLOCATES: u32 = 0x100;
+    const FROM_STRING: u32 = 0x400;
+    const FROM_MODULE: u32 = 0x800;
+    const FROM_SYSTEM: u32 = 0x1000;
+    /// How long a line may be, and `FORMAT_MESSAGE_MAX_WIDTH_MASK`: as long as it likes.
+    const WIDTH: u32 = 0xff;
+    /// `FACILITY_WIN32`, with "it has failed" (`HRESULT_FROM_WIN32`).
+    const FROM_WIN32: u32 = 0x8007_0000;
+    /// `FormatMessageW` for an error of the system. The numbers are those of `pipes_and_words.json`.
+    ///
+    /// Bare: as a program passes them.
+    pub fn of(how: u32, code: u32, language: u32) -> Result<Message, Win32Error> {
+        if how & (Self::FROM_STRING | Self::FROM_MODULE | Self::ALLOCATES) != 0 {
+            return Err(Win32Error::INVALID_FUNCTION);
+        }
+        if how & Self::FROM_SYSTEM == 0 {
+            return Err(Win32Error::INVALID_PARAMETER);
+        }
+        let end = match how & Self::WIDTH {
+            0 => LineEnd::Line,
+            Self::WIDTH => LineEnd::Space,
+            _ => return Err(Win32Error::INVALID_FUNCTION),
+        };
+        let is_ours = code & 0xffff_0000 == Self::FROM_WIN32 && !wrong!(AResultHasNoWords);
+        let code = if is_ours { code & 0xffff } else { code };
+        let sentence = words(Win32Error::from_raw(code));
+        let found = sentence.map(|sentence| Message { sentence, end });
+        match Language::of(language) {
+            Language::English => found.ok_or(Win32Error::MR_MID_NOT_FOUND),
+            Language::Another if found.is_some() => Err(Win32Error::MUI_FILE_NOT_FOUND),
+            Language::Another => Err(Win32Error::MUI_FILE_NOT_LOADED),
+            Language::Nobodys => Err(Win32Error::INVALID_PARAMETER),
+        }
+    }
+    /// Bare: a count of letters.
+    pub fn count(&self) -> usize {
+        self.letters().count()
+    }
+    /// Bare: UTF-16, without a zero.
+    pub fn letters(&self) -> impl Iterator<Item = u16> {
+        let end = match self.end {
+            LineEnd::Line => "\r\n",
+            LineEnd::Space => " ",
+        };
+        self.sentence.bytes().chain(end.bytes()).map(u16::from)
+    }
+}
+/// Whose words a program wants.
+enum Language {
+    /// Or any at all.
+    English,
+    /// We have no words in it. The Windows of our recordings has none either.
+    Another,
+    Nobodys,
+}
+impl Language {
+    /// Bare: a `LANGID`, as a program passes it. The lower 10 bits are the language, and the others say where it's spoken.
+    fn of(id: u32) -> Language {
+        match id & 0x3ff {
+            0 | 9 => Language::English,
+            0x3ff => Language::Nobodys,
+            _ => Language::Another,
+        }
+    }
+}

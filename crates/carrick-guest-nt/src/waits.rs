@@ -1,0 +1,560 @@
+//! What a program can wait for, and each wait for it.
+//!
+//! **There is one type for all such objects, and one function for all waits**: [`waits`]. Only it knows how the kernel waits for several things.
+//! So a wait for a time, for one object, for one of several and for the end of a thread are the same thing.
+use crate::{
+    door::{self, Early},
+    mutexes::{Got, Itself, LastOwner, Mutex, ObjectName, OwnsNothing},
+    nt::NtThread,
+    objects::{Object, Room},
+    regs::{AskedRegs, Call, NtRegs},
+    shares::Share,
+    stops::{Over, Starts, Stops},
+    threads::ThreadNr,
+    timers::{Due, First, Timer, To},
+};
+use carrick_arch::Arch;
+use carrick_kernel::Cx;
+use carrick_mem::{NoMemory, Pooled, Ref, Sys, Transfer};
+use carrick_nt_abi::{NtHandle, NtStatus};
+use carrick_sync::{
+    At, Drain, Ended, Gate, Level, ObjectL, State, Until, Watch, Watched, wait_any,
+};
+use carrick_wire::{index, low_half, must, received, record, wrong};
+use core::{
+    array,
+    pin::{Pin, pin},
+    time::Duration,
+};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Is {
+    Set,
+    NotSet,
+}
+/// What happens to an object when a wait for it has ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum After {
+    /// It stays set, for everybody who asks: the end of a thread, or a "manual-reset event object".
+    Stays,
+    /// It's reset at once, so it lets only one thread go: an "auto-reset event object".
+    IsReset,
+}
+/// What a thread has ended with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Code {
+    /// It hasn't.
+    Runs,
+    /// Somebody has said so.
+    Its(NtStatus),
+    /// Another thread has ended it with the program, whose code it is (`last_words.json`). [`Ending`](crate::threads::Ending) knows that.
+    ItsProgram,
+}
+/// Whether a wait for an object ends.
+pub(crate) struct Signal<S: Sys> {
+    pub(crate) is: Is,
+    after: After,
+    /// Then this alone says who may have it.
+    mutex: Option<Mutex<S>>,
+    /// What a thread ends with, as soon as somebody has said so. Nobody hears it before it has ended.
+    code: Option<NtStatus>,
+}
+impl<S: Sys> Signal<S> {
+    pub(crate) fn new(is: Is, after: After) -> Self {
+        Signal {
+            is,
+            after,
+            mutex: None,
+            code: None,
+        }
+    }
+    pub(crate) fn mutex_mut(&mut self) -> Result<&mut Mutex<S>, NtStatus> {
+        (self.mutex.as_mut()).ok_or(NtStatus::STATUS_OBJECT_TYPE_MISMATCH)
+    }
+}
+impl<S: Sys> State for Signal<S> {
+    type Shared = ();
+    /// Who waits. Only a mutex looks at that.
+    type Want = ThreadNr;
+    type Got = Got<S>;
+    const NAME: &'static str = "an object";
+    fn ready(&self, _: &(), who: &ThreadNr) -> bool {
+        match &self.mutex {
+            Some(its) => its.may_have(*who),
+            None => self.is == Is::Set,
+        }
+    }
+    fn take(&mut self, _: &(), who: &ThreadNr) -> Got<S> {
+        if let Some(its) = &mut self.mutex {
+            return its.goes_to(*who);
+        }
+        if self.after == After::IsReset && !wrong!(AnEventLetsEveryoneGo) {
+            self.is = Is::NotSet
+        }
+        Got::Done
+    }
+}
+/// What it is, beside something to wait for.
+enum What<S: Sys> {
+    /// Its end is what others wait for. It has this number for as long as somebody has a handle of it, and who has one can stop it.
+    Thread(
+        Gate<Signal<S>, ObjectL, S>,
+        #[expect(dead_code, reason = "it's dropped")] Ref<Share<S>>,
+        Itself<S>,
+    ),
+    Event(Gate<Signal<S>, ObjectL, S>),
+    /// One without a name, or with one.
+    Mutex(Gate<Signal<S>, ObjectL, S>, Option<ObjectName<S>>),
+    /// [`timers`](crate::timers) says why it's an object of its own.
+    Timer(Ref<Timer<S>>),
+}
+/// An object that a program can wait for.
+pub(crate) struct Waitable<S: Sys>(What<S>);
+impl<S: Sys> Pooled for Waitable<S> {
+    fn last(&mut self, at: &mut At<'_, Drain>) {
+        match &self.0 {
+            What::Thread(..) | What::Event(_) | What::Mutex(..) => {}
+            What::Timer(_) if wrong!(ATimerRunsForEver) => {}
+            What::Timer(its) => Timer::sets(its, at, To::Stop),
+        }
+    }
+}
+impl<S: Sys> Waitable<S> {
+    pub(crate) fn thread(number: ThreadNr, share: Ref<Share<S>>, starts: Starts) -> Waitable<S> {
+        let is = if wrong!(EveryThreadHasEnded) {
+            Is::Set
+        } else {
+            Is::NotSet
+        };
+        let signal = Signal::new(is, After::Stays);
+        let itself = Itself::new(number, starts);
+        Waitable(What::Thread(Gate::new(signal), share, itself))
+    }
+    pub(crate) fn mutex(its: Mutex<S>, name: Option<ObjectName<S>>) -> Waitable<S> {
+        let signal = Signal {
+            mutex: Some(its),
+            ..Signal::new(Is::NotSet, After::IsReset)
+        };
+        Waitable(What::Mutex(Gate::new(signal), name))
+    }
+    pub(crate) fn name(&self) -> Option<&ObjectName<S>> {
+        match &self.0 {
+            What::Mutex(_, name) => name.as_ref(),
+            What::Thread(..) | What::Event(_) | What::Timer(_) => None,
+        }
+    }
+    pub(crate) fn event(is: Is, after: After) -> Waitable<S> {
+        Waitable(What::Event(Gate::new(Signal::new(is, after))))
+    }
+    /// What a wait for it waits for.
+    pub(crate) fn signal(&self) -> &Gate<Signal<S>, ObjectL, S> {
+        match &self.0 {
+            What::Thread(signal, ..) | What::Event(signal) | What::Mutex(signal, _) => signal,
+            What::Timer(its) => &its.signal,
+        }
+    }
+    /// Which thread it is.
+    pub(crate) fn number(&self) -> Result<ThreadNr, NtStatus> {
+        Ok(self.itself()?.number)
+    }
+    /// How a thread is stopped, and asked.
+    pub(crate) fn stops(&self) -> Result<&Stops<S>, NtStatus> {
+        Ok(&self.itself()?.stops)
+    }
+    pub(crate) fn itself(&self) -> Result<&Itself<S>, NtStatus> {
+        match &self.0 {
+            What::Thread(.., its) => Ok(its),
+            What::Event(_) | What::Timer(_) | What::Mutex(..) => {
+                Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH)
+            }
+        }
+    }
+    pub(crate) fn of(timer: Ref<Timer<S>>) -> Waitable<S> {
+        Waitable(What::Timer(timer))
+    }
+    pub(crate) fn timer(&self) -> Result<&Ref<Timer<S>>, NtStatus> {
+        match &self.0 {
+            What::Timer(its) => Ok(its),
+            What::Thread(..) | What::Event(_) | What::Mutex(..) => {
+                Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH)
+            }
+        }
+    }
+    /// Somebody has said how it ends. The first one is right.
+    pub(crate) fn will_end<H: Level>(&self, at: &mut At<'_, H>, code: NtStatus) {
+        self.signal().with(at, |signal, _| {
+            signal.code.get_or_insert(code);
+        })
+    }
+    /// It has ended, and whoever waits hears that.
+    pub(crate) fn has_ended<H: Level>(&self, at: &mut At<'_, H>, _: OwnsNothing) {
+        self.signal().with(at, |signal, _| signal.is = Is::Set)
+    }
+    pub(crate) fn code<H: Level>(&self, at: &mut At<'_, H>) -> Code {
+        self.signal().with(at, |signal, _| match signal.code {
+            Some(its) if signal.is == Is::Set || wrong!(ACodeComesBeforeTheEnd) => Code::Its(its),
+            None if signal.is == Is::Set => Code::ItsProgram,
+            Some(_) | None => Code::Runs,
+        })
+    }
+}
+
+/// How a wait has ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Came {
+    /// Which one of the list.
+    Object(usize),
+    /// The same, and it's a mutex whose last owner has ended with it.
+    Left(usize),
+    TimeOver,
+}
+/// How long a program wants to wait.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Limit {
+    /// It only looks.
+    Now,
+    After(Duration),
+    Never,
+}
+impl Limit {
+    /// "INFINITE".
+    const FOR_EVER: u32 = u32::MAX;
+    /// Bare: as a program says it.
+    pub(crate) fn of(milliseconds: u32) -> Limit {
+        match milliseconds {
+            0 => Limit::Now,
+            Self::FOR_EVER => Limit::Never,
+            some => Limit::After(Duration::from_millis(some.into())),
+        }
+    }
+    /// For a wait that begins now.
+    pub(crate) fn until<S: Sys>(self, cx: &Cx<'_, S>) -> Until {
+        let deadline = match self {
+            Limit::Never => None,
+            Limit::Now => cx
+                .kernel()
+                .deadline(cx.kernel().moment_after(Duration::ZERO)),
+            Limit::After(some) => cx.kernel().deadline(cx.kernel().moment_after(some)),
+        };
+        Until {
+            deadline,
+            ..Until::default()
+        }
+    }
+}
+/// Every wait of a program's: until one of these is set, or the time is over. Without an object, only the time ends it. The answer is where in
+/// the list that object stands.
+///
+/// What is there already counts, however short the time is. If several are, the first one in the list does. Nothing happens to the others. If an
+/// object is set at the very moment at which the time is over, the time may win. Then the object keeps what it has, and the next look finds it.
+#[inline(never)]
+pub(crate) fn waits<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    mine: &Itself<S>,
+    all: &[Ref<Waitable<S>>],
+    limit: Limit,
+) -> Result<Came, Early>
+where
+    <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
+{
+    if limit == Limit::Now {
+        let there = all
+            .iter()
+            .enumerate()
+            .find_map(|(nth, its)| Some((nth, its.signal().try_now(&mut cx.at, &mine.number)?)));
+        let there = there.filter(|_| !wrong!(TheClockIsAskedFirst));
+        return match there {
+            Some(which) => came_for(cx, mine, all, which),
+            None => Ok(Came::TimeOver),
+        };
+    }
+    let until = limit.until(cx);
+    let who = mine.number;
+    let came = mine.stops.waits(cx, until, |cx, until| match all {
+        [] => wait_any(&mut cx.at, &cx.me, &[], until).map(|which| (which, Got::Done)),
+        [one] => {
+            let watch = pin!(Watch::new(one.signal(), &cx.me, who));
+            let which = wait_any(&mut cx.at, &cx.me, &[watch.as_ref()], until)?;
+            Ok((which, must(watch.as_ref().got(), "it's this one")))
+        }
+        [first, ..] => waits_for_several(cx, all, (first, who), until),
+    });
+    match came {
+        Ok(which) => came_for(cx, mine, all, which),
+        Err(Over::Time) => Ok(Came::TimeOver),
+        Err(Over::Dying) => Err(Early::Dying),
+    }
+}
+/// A wait has ended with this one. If it's a mutex that the thread didn't have, that goes into its list, and nothing comes before that: not even
+/// the end of the thread.
+#[inline(never)]
+fn came_for<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    mine: &Itself<S>,
+    all: &[Ref<Waitable<S>>],
+    (which, got): (usize, Got<S>),
+) -> Result<Came, Early> {
+    match got {
+        Got::Done => Ok(Came::Object(which)),
+        Got::TooOften => Err(NtStatus::STATUS_MUTANT_LIMIT_EXCEEDED.into()),
+        Got::Mutex(entry, last) => {
+            if wrong!(AnEndComesBeforeTheList) && cx.breathe().is_err() {
+                return Err(Early::Dying);
+            }
+            let its = must(all.get(which), "it's one of these");
+            mine.has(&mut cx.at, its, entry);
+            Ok(match last {
+                LastOwner::LetItGo => Came::Object(which),
+                LastOwner::HasEnded => Came::Left(which),
+            })
+        }
+    }
+}
+/// So many objects can one thread wait for. Each needs a place on the kernel's stack for as long as the wait takes.
+const SEVERAL: usize = 8;
+/// A function of its own, so that only such a wait has all these places on its stack.
+#[inline(never)]
+fn waits_for_several<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    all: &[Ref<Waitable<S>>],
+    (first, who): (&Ref<Waitable<S>>, ThreadNr),
+    until: Until,
+) -> Result<(usize, Got<S>), Ended> {
+    // The places that nobody needs watch the first one again, and never get into its queue.
+    let nth = |nth| Watch::new(all.get(nth).unwrap_or(first).signal(), &cx.me, who);
+    let own = [
+        pin!(nth(0)),
+        pin!(nth(1)),
+        pin!(nth(2)),
+        pin!(nth(3)),
+        pin!(nth(4)),
+        pin!(nth(5)),
+        pin!(nth(6)),
+        pin!(nth(7)),
+    ];
+    let places: [Pin<&dyn Watched<S>>; SEVERAL] = own.each_ref().map(|its| its.as_ref() as _);
+    let these = if wrong!(OnlyTheFirstCounts) {
+        places.get(..1)
+    } else {
+        places.get(..all.len())
+    };
+    let these = must(these, "nobody waits for more than there are places");
+    let which = wait_any(&mut cx.at, &cx.me, these, until)?;
+    let got = own.get(which).and_then(|its| its.as_ref().got());
+    Ok((which, must(got, "it's this one")))
+}
+
+/// `WaitForSingleObject`: a handle, and a time.
+pub(crate) fn wait_for_one<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    call: &Call,
+) -> Result<(), Early>
+where
+    <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
+{
+    let [handle, milliseconds, ..] = call.first;
+    let object = me.waitable(&mut cx.at, NtHandle::from_raw(handle))?;
+    match waits(
+        cx,
+        me.itself(),
+        &[object],
+        Limit::of(low_half(milliseconds)),
+    )? {
+        Came::Object(_) => Ok(()),
+        Came::Left(_) => Err(NtStatus::STATUS_ABANDONED_WAIT_0.into()),
+        Came::TimeOver => Err(NtStatus::STATUS_TIMEOUT.into()),
+    }
+}
+record! {
+    /// One of the list for [`wait_for_any`].
+    ///
+    /// Bare: a handle.
+    struct Listed {
+        handle: u64,
+    }
+}
+/// `WaitForMultipleObjects` for any of them: how many there are, where their handles are, and a time. The answer is which one it was.
+///
+/// It looks at every handle before it waits. So if one is wrong, nothing has happened to the others.
+pub(crate) fn wait_for_any<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    call: &Call,
+) -> Result<(), Early>
+where
+    <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
+{
+    /// "MAXIMUM_WAIT_OBJECTS".
+    const MOST: usize = 64;
+    let [count, handles, milliseconds, _] = call.first;
+    let count = index(low_half(count).into());
+    if count == 0 || count > MOST {
+        return Err(NtStatus::STATUS_INVALID_PARAMETER.into());
+    }
+    if count > SEVERAL {
+        return Err(NtStatus::STATUS_NOT_IMPLEMENTED.into());
+    }
+    let first = object_at(cx, me, handles)?;
+    if wrong!(AWaitBeginsTooEarly) {
+        let (Ok(_) | Err(_)) = waits(cx, me.itself(), core::slice::from_ref(&first), Limit::Now);
+    }
+    let mut all: [Ref<Waitable<S>>; SEVERAL] = array::from_fn(|_| first.clone());
+    let mut from = handles;
+    for its in all.iter_mut().take(count).skip(1) {
+        from = from.saturating_add(size_of::<Listed>() as u64);
+        *its = object_at(cx, me, from)?
+    }
+    let these = must(all.get(..count), "there are as many places");
+    match waits(cx, me.itself(), these, Limit::of(low_half(milliseconds)))? {
+        Came::Object(which) => {
+            cx.regs().gives([which as u64, 0]);
+            Ok(())
+        }
+        Came::Left(which) => {
+            cx.regs().gives([which as u64, 0]);
+            Err(NtStatus::STATUS_ABANDONED_WAIT_0.into())
+        }
+        Came::TimeOver => Err(NtStatus::STATUS_TIMEOUT.into()),
+    }
+}
+/// What the handle at this address is for.
+#[inline(never)]
+fn object_at<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    from: u64,
+) -> Result<Ref<Waitable<S>>, Early> {
+    let nowhere = NtStatus::STATUS_ACCESS_VIOLATION;
+    let from = door::range(from, size_of::<Listed>()).ok_or(nowhere)?;
+    let mut from = Transfer::new(&cx.space, from);
+    let its: Result<Listed, _> = received(|to| from.get(&mut cx.at, &cx.me, to));
+    let its = its.map_err(|why| door::not_copied(cx, why))?;
+    Ok(me.waitable(&mut cx.at, NtHandle::from_raw(its.handle))?)
+}
+/// `CreateEvent`: whether it stays set, and whether it's set now. Its maker gets a handle.
+pub(crate) fn make_event<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    call: &Call,
+) -> Result<(), Early>
+where
+    <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
+{
+    let [stays, is, ..] = call.first.map(low_half);
+    let after = if stays != 0 || wrong!(EveryEventStays) {
+        After::Stays
+    } else {
+        After::IsReset
+    };
+    let is = if is != 0 { Is::Set } else { Is::NotSet };
+    gets_a_handle(cx, me, Waitable::event(is, after))
+}
+fn gets_a_handle<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    its: Waitable<S>,
+) -> Result<(), Early>
+where
+    <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
+{
+    let none = |_: NoMemory| NtStatus::STATUS_NO_MEMORY;
+    let its = Ref::new(&mut cx.at, &me.process.kind.waitables, its).map_err(none)?;
+    let room = Room::new(&mut cx.at).map_err(none)?;
+    let all = &me.process.handles;
+    let handle = all.with(&mut cx.at, |all, _| all.add(room, Object::Waitable(its)))?;
+    cx.regs().gives([handle.as_u64(), 0]);
+    Ok(())
+}
+/// `CreateWaitableTimer`: whether it stays set once its time has come. Its maker gets a handle.
+pub(crate) fn make_timer<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    call: &Call,
+) -> Result<(), Early>
+where
+    <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
+{
+    let [stays, ..] = call.first.map(low_half);
+    let after = if stays != 0 {
+        After::Stays
+    } else {
+        After::IsReset
+    };
+    let its = Timer::new(me.process.kind, &mut cx.at, after);
+    let its = its.map_err(|_| NtStatus::STATUS_NO_MEMORY)?;
+    let its = its.ok_or(NtStatus::STATUS_INSUFFICIENT_RESOURCES)?;
+    gets_a_handle(cx, me, Waitable::of(its))
+}
+/// `SetWaitableTimer`: a handle, when it comes, and how many milliseconds later once more. "The time is in 100 nanosecond intervals. Positive
+/// values indicate absolute time. Negative values indicate relative time."
+///
+/// An absolute time is worked out here, once. If somebody sets the host's clock afterwards, the timer doesn't follow.
+pub(crate) fn set_timer<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    call: &Call,
+) -> Result<(), Early> {
+    let [handle, first, period, _] = call.first;
+    let its = me.waitable(&mut cx.at, NtHandle::from_raw(handle))?;
+    let timer = its.timer()?;
+    let kernel = cx.kernel();
+    let first = match First::of(first) {
+        First::In(time) => kernel.moment_after(time),
+        First::At(wall) => kernel.moment_on_the_wall(wall),
+    };
+    let period = Duration::from_millis(low_half(period).into());
+    // If the counter never gets there, it never comes.
+    let to = Due::new(kernel, first, period).map_or(To::Never, To::Come);
+    Timer::sets(timer, &mut cx.at, to);
+    Ok(())
+}
+/// `CancelWaitableTimer`: a handle. "It does not change the signaled state of the timer."
+pub(crate) fn stop_timer<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    call: &Call,
+) -> Result<(), Early> {
+    let [handle, ..] = call.first;
+    let its = me.waitable(&mut cx.at, NtHandle::from_raw(handle))?;
+    Timer::sets(its.timer()?, &mut cx.at, To::Stop);
+    Ok(())
+}
+/// `SetEvent` and `ResetEvent`: a handle, and whether it's set from now on.
+pub(crate) fn set_event<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    call: &Call,
+) -> Result<(), Early> {
+    let [handle, is, ..] = call.first;
+    let event = me.waitable(&mut cx.at, NtHandle::from_raw(handle))?;
+    let What::Event(signal) = &event.0 else {
+        return Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH.into());
+    };
+    let is = if low_half(is) != 0 {
+        Is::Set
+    } else {
+        Is::NotSet
+    };
+    signal.with(&mut cx.at, |signal, _| signal.is = is);
+    Ok(())
+}
+/// `Sleep`: a time. If it's 0, everybody else who is ready gets a turn.
+pub(crate) fn sleep<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) -> Result<(), Early>
+where
+    <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
+{
+    let [milliseconds, ..] = call.first;
+    match Limit::of(low_half(milliseconds)) {
+        Limit::Now => {
+            cx.give_way();
+            Ok(())
+        }
+        limit @ (Limit::After(_) | Limit::Never) => waits(cx, me.itself(), &[], limit).map(|_| ()),
+    }
+}
+
+#[cfg(test)]
+mod events;
+#[cfg(test)]
+mod tests;

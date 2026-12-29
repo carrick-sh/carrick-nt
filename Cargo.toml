@@ -1,15 +1,119 @@
 [workspace]
 members = [
+    "crates/carrick-bcryptprimitives",
     "crates/carrick-conformance-nt",
+    "crates/carrick-guest-nt",
+    "crates/carrick-kernel-both",
+    "crates/carrick-kernel32",
+    "crates/carrick-kernelbase",
+    "crates/carrick-nt",
     "crates/carrick-nt-abi",
+    "crates/carrick-nt-mistakes",
+    "crates/carrick-nt-payload",
+    "crates/carrick-nt-user",
+    "crates/carrick-ntdll",
     "crates/carrick-pe-loader",
-    "crates/carrick-personality-nt",
     "xtask",
 ]
 exclude = [
     "crates/carrick-conformance-nt/fixtures/hello_console",
     "crates/carrick-conformance-nt/fixtures/echo_cmdline_env",
-    "crates/carrick-ntdll",
-    "crates/carrick-kernel32",
 ]
 resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+# One commit of carrick, for all of its crates. A later change there can break what is here without anybody hearing of it, so
+# somebody has to raise this now and then and run the tests.
+[workspace.dependencies]
+carrick = { git = "https://github.com/carrick-sh/carrick", rev = "91fdb2aa3d41acc45e7778b132220a8c77e5ca37" }
+carrick-arch = { git = "https://github.com/carrick-sh/carrick", rev = "91fdb2aa3d41acc45e7778b132220a8c77e5ca37" }
+carrick-bare = { git = "https://github.com/carrick-sh/carrick", rev = "91fdb2aa3d41acc45e7778b132220a8c77e5ca37" }
+carrick-cpu-x86 = { git = "https://github.com/carrick-sh/carrick", rev = "91fdb2aa3d41acc45e7778b132220a8c77e5ca37" }
+carrick-files = { git = "https://github.com/carrick-sh/carrick", rev = "91fdb2aa3d41acc45e7778b132220a8c77e5ca37" }
+carrick-guest-linux = { git = "https://github.com/carrick-sh/carrick", rev = "91fdb2aa3d41acc45e7778b132220a8c77e5ca37" }
+carrick-kernel = { git = "https://github.com/carrick-sh/carrick", rev = "91fdb2aa3d41acc45e7778b132220a8c77e5ca37" }
+carrick-ladder = { git = "https://github.com/carrick-sh/carrick", rev = "91fdb2aa3d41acc45e7778b132220a8c77e5ca37" }
+carrick-elf = { git = "https://github.com/carrick-sh/carrick", rev = "91fdb2aa3d41acc45e7778b132220a8c77e5ca37" }
+carrick-linux = { git = "https://github.com/carrick-sh/carrick", rev = "91fdb2aa3d41acc45e7778b132220a8c77e5ca37" }
+carrick-linux-abi = { git = "https://github.com/carrick-sh/carrick", rev = "91fdb2aa3d41acc45e7778b132220a8c77e5ca37" }
+carrick-mem = { git = "https://github.com/carrick-sh/carrick", rev = "91fdb2aa3d41acc45e7778b132220a8c77e5ca37" }
+carrick-sync = { git = "https://github.com/carrick-sh/carrick", rev = "91fdb2aa3d41acc45e7778b132220a8c77e5ca37" }
+carrick-wire = { git = "https://github.com/carrick-sh/carrick", rev = "91fdb2aa3d41acc45e7778b132220a8c77e5ca37" }
+loom = { git = "https://github.com/carrick-sh/carrick", rev = "91fdb2aa3d41acc45e7778b132220a8c77e5ca37" }
+carrick-guest-nt = { path = "crates/carrick-guest-nt" }
+carrick-kernel-both = { path = "crates/carrick-kernel-both" }
+carrick-nt = { path = "crates/carrick-nt" }
+carrick-nt-abi = { path = "crates/carrick-nt-abi" }
+carrick-nt-payload = { path = "crates/carrick-nt-payload" }
+carrick-nt-user = { path = "crates/carrick-nt-user" }
+carrick-pe-loader = { path = "crates/carrick-pe-loader" }
+
+# From here on this is from carrick's own `Cargo.toml`, at the same commit. A workspace elsewhere can't inherit any of it. The
+# comments there say what each is for.
+
+# Code that only a planted mistake switches on.
+[workspace.lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(carrick_planted)"] }
+
+[workspace.lints.clippy]
+todo = "warn"
+disallowed_types = "allow"
+disallowed_macros = "allow"
+little_endian_bytes = "warn"
+host_endian_bytes = "warn"
+big_endian_bytes = "warn"
+indexing_slicing = "warn"
+cast_possible_truncation = "warn"
+cast_possible_wrap = "warn"
+cast_sign_loss = "warn"
+unwrap_used = "warn"
+wildcard_enum_match_arm = "warn"
+let_underscore_must_use = "warn"
+unused_result_ok = "warn"
+undocumented_unsafe_blocks = "warn"
+mem_forget = "warn"
+fn_params_excessive_bools = "warn"
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
+ignore_without_reason = "warn"
+
+# Our two libraries for Windows' programs. They are members of this workspace, and not workspaces of their own, because their files are kept:
+# cargo names a part inside of the workspace by its place there, and one outside by its whole path. Then each folder would make another file.
+[profile.library]
+inherits = "release"
+panic = "abort"
+opt-level = "z"
+lto = true
+codegen-units = 1
+overflow-checks = false
+
+[profile.release]
+overflow-checks = true
+strip = "debuginfo"
+
+# The kernel that the tests start: as fast as the product, and it stops when something that must be spent is dropped.
+[profile.checked]
+inherits = "release"
+debug-assertions = true
+
+# The reader of program files is asked millions of times about files with one wrong byte (`every_byte.rs`). With all of its checks for
+# numbers that wrap, but optimized: without that, one look at a file with thousands of relocations takes 2.5 ms.
+[profile.dev.package.carrick-pe-loader]
+opt-level = 3
+[profile.dev.package.carrick-nt-abi]
+opt-level = 3
+[profile.dev.package.carrick-wire]
+opt-level = 3
+
+# The model of the heap goes through every order of a few threads (`heap/model.rs`).
+[profile.dev.package.loom]
+opt-level = 3
+[profile.dev.package.generator]
+opt-level = 3
+[profile.dev.package.carrick-nt-user]
+opt-level = 3

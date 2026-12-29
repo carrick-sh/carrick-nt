@@ -9,6 +9,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
 use std::time::Duration;
+use std::time::Instant;
 use thiserror::Error;
 
 /// Pinned base image digest for Windows Server 2025 Nano Server:
@@ -253,7 +254,9 @@ pub fn execute_capture(config: &CaptureConfig) -> Result<OracleReceipt, HarnessE
     let ps_cmd = format_ps_invocation(config, &remote_ps1, &remote_bin);
     ssh_run.arg(&config.ssh_host).arg(ps_cmd);
 
+    let began = Instant::now();
     let output = ssh_run.output()?;
+    let took = began.elapsed().into();
     let stdout_str = String::from_utf8_lossy(&output.stdout).into_owned();
     let stderr_str = String::from_utf8_lossy(&output.stderr).into_owned();
 
@@ -306,6 +309,8 @@ pub fn execute_capture(config: &CaptureConfig) -> Result<OracleReceipt, HarnessE
                 output.status
             )));
         }
+
+        receipt.metadata.took = vec![took];
 
         // Add source hash if known
         if let Some(sb) = source_bytes {

@@ -17,7 +17,7 @@ Per `AGENTS.md`:
 
 ## 2. Oracle Host & Container Configuration
 
-- **Oracle Host:** Willow VM 106 running **Windows Server 2025 Datacenter** (`build: 10.0.26100.x`).
+- **Oracle Host:** Windows oracle VM running **Windows Server 2025 Datacenter** (`build: 10.0.26100.x`).
 - **Access Protocol:** OpenSSH server running on Windows Server 2025, authenticated via SSH key as `administrator`.
   > **Note:** Never store SSH keys, passwords, or credentials in files or git commits. Use standard SSH agent or director-managed keys.
 - **Pinned Container Image:**
@@ -32,19 +32,16 @@ Per `AGENTS.md`:
 
 ---
 
-## 3. Preparation: Build & Verify Fixtures (on Linux / Worker)
+## 3. Preparation: The Programs
 
-Before initiating capture, ensure the clean-room test binary is compiled and verified:
+The programs are kept in `programs/`, and what is recorded is always one of those files. After a change to a source,
+make them again:
 
 ```bash
-# Compile clean-room x86_64 console PE fixture
-cargo xtask build-fixtures
-
-# Verify PE headers (AMD64, CUI subsystem, KERNEL32 imports only)
-cargo xtask verify-pe
+cargo xtask programs
 ```
 
-Artifact staged at: `tests/oracle/fixtures/hello_console.exe`.
+`cargo test -p carrick-conformance-nt --test programs` says whether they are what their sources make.
 
 ---
 
@@ -58,13 +55,141 @@ Verify commands and plans without making network connections:
 cargo run -p carrick-conformance-nt --bin carrick-oracle-capture -- --dry-run
 ```
 
-### 4.2 Live Capture Run
+### 4.2 Capturing or refreshing all kept programs
+
+The recordings are in `tests/oracle/receipts/`, each with the name of its program. If a program has several, one for each word that it can be given, the word is behind a `-`: `exceptions-fault.json`. `cargo test -p carrick-conformance-nt --test programs` says which program has none.
+
+A program is recorded only if it says the same twenty times. The tool runs it so often, unless `--runs` says another number, and writes the recording only if all runs agree. The recording says how many they were. It also has how long each run took, and nobody compares that. While it works, the tool prints the exit code and the time of each run, so both are there if the runs don't agree. If they don't, it prints each line that differs. Such a line is no rule. It leaves the program, or is said in another way. To re-capture them after changing a program's source (or to capture a new program):
+
+```bash
+capture() {
+  name=$1; shift
+  cargo run -p carrick-conformance-nt --bin carrick-oracle-capture -- \
+    --host administrator@<oracle-vm-host-or-ip> --timeout 60 \
+    --binary programs/$name.exe \
+    --source crates/carrick-conformance-nt/fixtures/$name/src/main.rs \
+    --output tests/oracle/receipts/$name.json "$@" # a later --output replaces this one
+}
+for name in hello_console start_state wide_exit returns faults write_edges write_to_pipes write_partial; do capture $name; done
+for name in exceptions exceptions_stack handler_rules image_rules memory_rules waits_many thread_control file_rules unwinding thread_rules timer_rules library_names small_answers more_answers pipes_and_words thread_stops memory_pages; do capture $name; done
+for name in handler_edges completion_port completion_port_threads; do capture $name; done
+for word in list-raises filter-raises instead no-stack nowhere mxcsr \
+  lands-nowhere left-0 left-2 left-3 left-4; do
+  capture handler_edges --app-args $word --output tests/oracle/receipts/handler_edges-$word.json
+done
+for word in fault break raise filter fastfail terminate; do
+  capture exceptions --app-args $word --output tests/oracle/receipts/exceptions-$word.json
+done
+capture exceptions_stack --app-args overflow --output tests/oracle/receipts/exceptions_stack-overflow.json
+for word in final-list final-list-always final-frame-always final-filter final-filter-always \
+  answers-2 answers-3 answers-4 answers-minus-1 outside odd segments; do
+  capture handler_rules --app-args $word --output tests/oracle/receipts/handler_rules-$word.json
+done
+for word in alone last other-exits; do
+  capture thread_rules --app-args $word --timeout 240 --output tests/oracle/receipts/thread_rules-$word.json
+done
+for word in fail-fast fail-fast-record; do
+  capture more_answers --app-args $word --output tests/oracle/receipts/more_answers-$word.json
+done
+# It waits often, and takes about half a minute.
+capture pipe_rules --timeout 120
+capture pipe_rules --app-args close --timeout 120 --output tests/oracle/receipts/pipe_rules-close.json
+capture pipe_rules --app-args suspended --timeout 120 --output tests/oracle/receipts/pipe_rules-suspended.json
+for name in tls_rules heap_rules address_waits rust_asks file_opens rust_names what_follows folder_lists last_words; do
+  capture $name --timeout 60
+done
+for word in makes twice; do
+  capture last_words --app-args $word --timeout 60 --output tests/oracle/receipts/last_words-$word.json
+done
+# Not with `size-freed`: 19 of 20 runs ended with 0xc0000374, and one said 136 and went on.
+for word in size-null size-middle again-freed again-middle long-twice; do
+  capture heap_wrong --app-args $word --output tests/oracle/receipts/heap_wrong-$word.json
+done
+capture tls_rules --app-args terminate --output tests/oracle/receipts/tls_rules-terminate.json
+# The end of the last thread can take up to two and a half minutes, as for thread_rules.
+capture tls_rules --app-args returns --timeout 240 --output tests/oracle/receipts/tls_rules-returns.json
+# The thread that ends the program ends itself, so these may take as long.
+for word in leaves stays twice; do
+  capture what_follows --app-args $word --timeout 240 --output tests/oracle/receipts/what_follows-$word.json
+done
+for word in no-filter filter-asks filter-takes nowhere raises-when-left filter-changes-code \
+  frame-changes-code filter-changes-registers leaves-all leaves-all-alone; do
+  capture handler_ends --app-args $word --output tests/oracle/receipts/handler_ends-$word.json
+done
+for word in wait vectors; do
+  capture thread_stops --app-args $word --output tests/oracle/receipts/thread_stops-$word.json
+done
+capture echo_cmdline_env --app-args "arg1 arg2" --env CARRICK_TEST=differential_witness
+```
+
+| Program | What it asks |
+|---|---|
+| `start_state` | the registers at the entry point |
+| `wide_exit` | whether all 32 bits of an exit code arrive, and with which sign |
+| `returns` | whether a process ends with what its entry point returns |
+| `faults` | the exit code after a fault that nobody handles, and whether anything goes to the error output |
+| `write_edges` | what `NtWriteFile` answers if something is wrong, in which order it looks, and when it writes the status block |
+| `write_to_pipes` | the same for a pipe that nobody reads, and for the end that is only for reading. Our own libraries can't run this one yet |
+| `write_partial` | what `NtWriteFile` answers when only the first part of the buffer is mapped, on a file and on a pipe. Our own libraries can't run this one yet |
+| `exceptions` | what a program hears of its own faults: the record, the registers, and who is asked in which order. With a word it ends in that way, and the exit code is the answer |
+| `exceptions_stack` | what happens if a program writes far down its stack, or uses all of it. With `overflow` it ends there |
+| `handler_rules` | the edges of handling an exception: a list of handlers that changes while it is asked, an exception that can't go on, answers that no handler may give, a stack pointer that is unusual, and which registers count when the program goes on |
+| `image_rules` | what Windows takes for a good program file: relocations at unusual places, tables that end with their section, and sizes that aren't right. It makes small files, loads each as a library and starts it as a program. |
+| `memory_rules` | where a reservation lies, what each call refuses, guard pages, views of a section, and the page with the clock |
+| `memory_pages` | `VirtualAlloc`, `VirtualFree`, `VirtualProtect` and `VirtualQuery`: where memory lies, what each call refuses, two regions side by side, what each protection allows, guard pages, each bit that can go with `MEM_RESERVE` and `MEM_COMMIT`, and an answer that lies in the page that changes |
+| `waits_many` | waiting for any or all of several objects: which index, what is taken, and mutexes whose owner has ended |
+| `thread_control` | suspending a thread, its registers, asynchronous procedure calls, and ending it |
+| `file_rules` | names without case, forbidden names, sharing, and deleting or renaming what is open |
+| `unwinding` | what one step up from a frame does to the registers, what a handler hears about its frame, and what a frame gets back when it takes an exception. Also an exception while another one is on its way |
+| `thread_rules` | what a thread begins with, how large its stack is, its exit code, and its slots for thread-local data. With a word it ends the first thread before the process, and the exit code is the answer |
+| `pipes_and_words` | reading from a pipe, also where nothing is yet and where nobody writes any more, how a file was opened, the current folder, and whether an error has words. The words are Microsoft's, so it prints only how long they are and how they end |
+| `pipe_rules` | how much goes into a pipe while nobody reads, what a write hears that is longer than that, whether two long writes mix, which of two readers goes first, and an end with two handles. With the word `close` somebody closes the handle on which a thread waits. With `suspended` a thread is suspended in the middle of a long write, and another one writes to the same pipe |
+| `tls_rules` | the data that each thread has of its own because the program's file says so: what it begins with, where it lies, and which functions of the program hear of a thread's beginning and end. With the word `terminate` the program ends itself, and with `returns` its entry point returns |
+| `heap_rules` | blocks from the heap of the process: where they lie, how long they are, what stays when one becomes longer or shorter, and what is refused |
+| `address_waits` | a thread that waits until somebody says that a value has changed: which lengths and places are allowed, who wakes whom, and in which order. It waits often, and takes some seconds |
+| `rust_asks` | what else a program with Rust's standard library asks: text in UTF-8 that is damaged or doesn't fit, which error belongs to which status of `ntdll`, and libraries with names such as `api-ms-win-core-synch-l1-2-0.dll` |
+| `file_opens` | opening and reading a file as a Go program does: which names it finds, which error each mistake is, what a handle and a name say of a file and a folder, reading from a place and behind the end, and whole paths. It works in a folder of its own and takes it away again |
+| `what_follows` | what comes after something has gone wrong: where a file's next read begins after one that had no place for its bytes, and what two handles of one file share. With the word `leaves` a function of its file calls `ExitThread` while `ExitProcess` runs, with `stays` another thread is there too, and with `twice` it gives a block of the heap back twice |
+| `folder_lists` | the names of a folder through its handle, as `os.ReadDir` of a Go program asks: how they come in pieces, what too little room does, and where a list begins again. Also what a handle says of its volume. It works in a folder of its own and takes it away again |
+| `last_thread` | **no recording, a person runs it and reads it.** With which code a program ends whose last thread returns 5 from the entry point: 0 in 19 of 20 runs, and 5 in one. `carrick-oracle-capture --runs 40 --timeout 240` prints the code and the time of each run. A run can take more than two minutes |
+| `last_words` | what the function of a program's file finds when it hears that the program ends: whether three other threads have gone by then, and with which code. With `makes` it makes a new thread, and with `twice` it calls `ExitProcess` once more, with another code |
+| `heap_wrong` | what the heap says of a block that it doesn't have: `HeapSize` and `HeapReAlloc` of one that has been given back and of an address inside a block, `HeapSize` of nothing, and a long block that is given back twice. Each word is one question, because the program may end with it |
+| `rust_names` | what every program with Rust's standard library names, whether it uses it or not: a mutex with a name, which thread may let it go, a thread's own registers (`RtlCaptureContext`), and `NtReadFile` with one thing wrong after the other |
+| `handler_ends` | how a program ends when nobody takes its exception: which frames hear of it, whether the filter is asked again, and with which code it ends. Each word is another way |
+| `timer_rules` | when a timer is due, when it's due again, and what setting and cancelling it does. `timer_rules.exe early` counts what ends before its time. That is for a person to read, and no recording |
+| `library_names` | how libraries and functions are found by their names, and what each mistake is called |
+| `more_answers` | what else a Go program asks: all of its environment at once, a line for a console, how errors are reported, what the CPU can do, a thread's priority, a timer without a name from the function for short letters (`CreateWaitableTimerA`), which Windows it is, and libraries by their whole paths. With a word it ends with `RaiseFailFastException`, and the exit code is the answer |
+| `small_answers` | small things that a Go program asks before its first line: error mode, kinds of handles, control handlers, and what a process is told about the machine |
+| `thread_stops` | what another thread can do to a suspended one: which parts of its registers a question fills in, which a change touches, what is refused, and calling a function in the middle of a loop, as a Go program does. With `wait` it moves a thread that is in a wait. With `vectors` it asks about the upper halves of the long vector registers, so the machine needs a CPU with AVX |
+| `handler_edges` | the settings with which a handler begins, a handler that fails or raises an exception itself, and a program that goes on, or lands, where it can't. With a word it ends in that way. Its word `fails-too` isn't recorded: a handler fails each time until the stack is full, and the program ended with `0xc0000094` in 10 of 20 runs and with `0xc0000005` in the others |
+| `completion_port` | a completion port without a file: the order of its packets, several at once, a time limit, and what each mistake is called |
+| `completion_port_threads` | the same with several threads: who wakes, and what a thread hears whose port is closed |
+| `clock_steps` | **no recording, a person runs it once and reads it.** It measures how often the clock moves in the page that every program can read, and how far: alone, with every CPU busy, and with a period of 1 ms if this Windows has that. It takes about a minute |
+| `image_ends` | **no recording, a person runs it once and reads it.** It starts a file whose last list has no end before the image's end, again and again, and says how each of them ends. Without a word that's the import directory, and with the word `names` a list of names. It takes up to twenty minutes |
+
+**What is easily misread in these recordings**
+- Some answers are facts about the one image that all of them come from, and no rules of Windows: the version `10.0.26100`, `C:\` as the current folder, that there are no German words for an error, how many characters the English ones have, and which libraries lie in the system's folder.
+- `more_answers`: "a library that nobody has loaded" was there already. The program itself had loaded it a moment before, by its whole path. So the lines below that one say nothing about a new library.
+- `pipes_and_words`: "error 50" after a read on another thread that worked. The thread never sets its last error before the read, and a new thread on Windows begins with 50 (`thread_rules.json`). So it's most likely left over from there, and `ReadFile` has set nothing.
+- `pipes_and_words` says at its top that it prints only how long the words are and how they end. There is one line more: with little room, it prints the first character that Windows left there, `0x54`.
+- `clock_steps`: with every CPU busy, the longest step was about 26 ms. The thread that measures shares its CPU then, and sees nothing while it waits for its turn. So this doesn't show that the clock stood still.
+
+**For the next recordings**
+- A library that really nobody has loaded: asked first, before any path.
+- With little room for the words of an error: only whether something is there, and not what.
+- `GetModuleHandleW` with the name of the program's own `.exe` file, `FreeLibrary` with an address where no library begins, and `LoadLibraryExW` with a mixture of the flags that say where to look.
+
+Our own libraries can't run all of them yet. `crates/carrick-nt/tests/windows.rs` has those that they do.
+
+`cargo test --no-fail-fast -p carrick-conformance-nt --test programs` verifies that every committed receipt matches the kept binary and its source, and `cargo test --no-fail-fast -p carrick-nt --test windows` checks Carrick's kernel against the recordings. If a test fails after a new recording, Windows is right and our kernel must be updated to match.
+
+### 4.3 Live Capture Run
 Execute against the Windows oracle VM:
 ```bash
 cargo run -p carrick-conformance-nt --bin carrick-oracle-capture -- \
   --host administrator@<oracle-vm-host-or-ip> \
-  --binary tests/oracle/fixtures/hello_console.exe \
-  --source tests/oracle/fixtures/hello_console.rs \
+  --binary programs/hello_console.exe \
+  --source crates/carrick-conformance-nt/fixtures/hello_console/src/main.rs \
   --output tests/oracle/receipts/hello_console.json \
   --timeout 30
 ```
@@ -92,7 +217,7 @@ If running without the Rust CLI harness, the director can run the underlying ste
 ssh administrator@<oracle-vm> "powershell -Command New-Item -ItemType Directory -Path C:\carrick-oracle -Force"
 
 # 2. Copy binary and runner script
-scp tests/oracle/fixtures/hello_console.exe scripts/oracle_runner.ps1 administrator@<oracle-vm>:C:\carrick-oracle\
+scp programs/hello_console.exe scripts/oracle_runner.ps1 administrator@<oracle-vm>:C:\carrick-oracle\
 
 # 3. Run capture script over SSH
 ssh administrator@<oracle-vm> "powershell -NoProfile -ExecutionPolicy Bypass -File C:\carrick-oracle\oracle_runner.ps1 -ExePath C:\carrick-oracle\hello_console.exe -TimeoutSeconds 30" > tests/oracle/receipts/hello_console.json
@@ -109,7 +234,7 @@ Once `tests/oracle/receipts/hello_console.json` is generated:
 
 ```bash
 # Verify receipt matches schema and comparator passes
-cargo test -p carrick-conformance-nt
+cargo test --no-fail-fast -p carrick-conformance-nt
 
 # Commit receipt (NT-003)
 git add tests/oracle/receipts/hello_console.json

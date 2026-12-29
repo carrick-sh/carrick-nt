@@ -1,0 +1,53 @@
+//! What our own `ntdll` and `kernel32` know that needs no kernel. So all of it can be tested on Linux.
+//!
+//! Everything here comes from Microsoft's public pages and from what real Windows has answered.
+#![no_std]
+#![forbid(unsafe_code)]
+#![deny(clippy::todo)]
+#![deny(missing_docs)]
+
+mod address;
+mod dispatch;
+mod exact;
+mod heap;
+mod land;
+mod library;
+#[cfg(carrick_planted)]
+pub mod mistakes;
+mod names;
+mod object_name;
+mod opening;
+mod own_data;
+mod path;
+mod process;
+mod registers;
+mod slots;
+mod texts;
+mod unwind;
+mod words;
+
+// An image, and a place in it, as the reader of program files has them. The lists of handlers are in our kernel.
+pub use address::Width;
+pub use carrick_nt_abi::{End, Image, List, Rva, Turn};
+pub use dispatch::{
+    Another, Asked, Came, Exception, Lost, Program, Rest, Says, StackRange, Steps, Verdict,
+    WHOLE_STACK, ask_the_list, dispatch,
+};
+pub use exact::be_exact;
+pub use heap::{
+    Blocks, Broken, Head, Lies, Moves, Place, REGION, Region, STEP, Shared64, Short, Word,
+    with_its_head,
+};
+pub use land::{Landing, Left, Way, land, leave_all};
+pub use library::{BEHIND_THE_SETS, Library, fits, in_folder, is_a_set};
+pub use names::{fits_pattern, is_same_name, large_name};
+pub use object_name::ObjectName;
+pub use opening::Opening;
+pub use own_data::{Reason, room, words_behind};
+pub use path::{DRIVE_LETTER, LONGEST_PATH, Spot, WholePath, is_a_name};
+pub use process::{ControlHandlers, CpuSays, ErrorMode, Reports, can, guarantee};
+pub use registers::{Before, Register, Registers, Vector, VectorRegister, only_what_counts};
+pub use slots::{Change, Slots};
+pub use texts::{CODE_PAGE, Into, Length, Rewrite};
+pub use unwind::{BadUnwind, CodeVa, Frame, Function, Functions, Handles, Module, StackVa};
+pub use words::Message;

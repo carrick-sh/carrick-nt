@@ -1,0 +1,578 @@
+//! Our programs do on carrick what real Windows recorded. No file of Microsoft's has a part in that: `ntdll` and `kernel32` are ours.
+#![cfg(all(target_os = "linux", target_arch = "x86_64"))]
+mod common;
+use carrick::{How, Machine};
+use carrick_conformance_nt::{
+    comparator::{ExecutionObservation, ReceiptComparator},
+    programs::{
+        ADDRESS_WAITS, COMPLETION_PORT, ECHO_CMDLINE_ENV, EXCEPTIONS, FAULTS, FILE_OPENS,
+        HANDLER_EDGES, HANDLER_ENDS, HANDLER_RULES, HEAP_RULES, HELLO_CONSOLE, Kept, LAST_WORDS,
+        LIBRARY_NAMES, MEMORY_PAGES, MORE_ANSWERS, RETURNS, RUST_ASKS, RUST_NAMES, SMALL_ANSWERS,
+        START_STATE, THREAD_RULES, THREAD_STOPS, TIMER_RULES, TLS_RULES, UNWINDING, WHAT_FOLLOWS,
+        WIDE_EXIT, WRITE_EDGES, root,
+    },
+    receipt::OracleReceipt,
+};
+use carrick_nt::{Folder, Parameters, Program};
+use common::*;
+
+fn recorded(name: &str) -> OracleReceipt {
+    let file = root().join("tests/oracle/receipts").join(name);
+    OracleReceipt::from_file(file.with_extension("json")).expect("what Windows did")
+}
+/// Lines that `docs/windows.md` names: what our kernel says, and what Windows recorded.
+const DIFFERENT_ON_PURPOSE: [[&str; 2]; 21] = [
+    // Windows' own libraries have left something there, before the thread's first step.
+    [
+        "  it begins with the last error 0x0\r\n",
+        "  it begins with the last error 0x32\r\n",
+    ],
+    // Null is no handle here either. For Windows it may be the console of whoever started the program.
+    [
+        "the console mode of null: 0 error 6 mode 0xa1\r\n",
+        "the console mode of null: 1 error 212 mode 0x7\r\n",
+    ],
+    // Our kernel doesn't give a program the debug registers.
+    [
+        "  told after: dr0 is ours: false dr6 0x0 dr7 0x0\r\n",
+        "  told after: dr0 is ours: true dr6 0xffff0ff0 dr7 0x401\r\n",
+    ],
+    // The CPU has nothing in these registers here.
+    [
+        "the data segments: ds 0x0 es 0x0 fs 0x0 gs 0x0\r\n",
+        "the data segments: ds 0x2b es 0x2b fs 0x53 gs 0x2b\r\n",
+    ],
+    [
+        "  segments: cs 0x33 ss 0x2b ds 0x0 gs 0x0\r\n",
+        "  segments: cs 0x33 ss 0x2b ds 0x2b gs 0x2b\r\n",
+    ],
+    // All of a stack is there from the beginning.
+    [
+        "  its lowest page: state 0x1000 protect 0x4\r\n",
+        "  its lowest page: state 0x2000 protect 0x0\r\n",
+    ],
+    // `kernel32` jumps to a function of `ntdll` that has another name.
+    [
+        "a function that lives in ntdll: two addresses\r\n",
+        "a function that lives in ntdll: the same address\r\n",
+    ],
+    // These libraries and functions aren't written yet.
+    [
+        "winmm.dll: is there: false, error 0x7e\r\n",
+        "winmm.dll: is there: true, error 0xd4\r\n",
+    ],
+    [
+        "powrprof.dll: is there: false, error 0x7e\r\n",
+        "powrprof.dll: is there: true, error 0x0\r\n",
+    ],
+    [
+        "ws2_32.dll: is there: false, error 0x7e\r\n",
+        "ws2_32.dll: is there: true, error 0xd4\r\n",
+    ],
+    [
+        "advapi32.dll: is there: false, error 0x7e\r\n",
+        "advapi32.dll: is there: true, error 0xd4\r\n",
+    ],
+    [
+        "NtCreateWaitCompletionPacket: found: false\r\nNtAssociateWaitCompletionPacket: found: false\r\n",
+        "NtCreateWaitCompletionPacket: found: true\r\nNtAssociateWaitCompletionPacket: found: true\r\n",
+    ],
+    [
+        "NtCancelWaitCompletionPacket: found: false\r\n",
+        "NtCancelWaitCompletionPacket: found: true\r\n",
+    ],
+    // All of our libraries are there from the beginning.
+    [
+        "bcryptprimitives.dll by its whole path: is there: true error 777\r\n",
+        "bcryptprimitives.dll by its whole path: is there: false error 126\r\n",
+    ],
+    // Nobody can make, change or delete a file. So each has the mark of one that is only for reading, and no other.
+    [
+        "make a file: there false, error 80\r\nread what is open for writing: 0 error 6 ",
+        "make a file: there true, error 0\r\nread what is open for writing: 0 error 5 ",
+    ],
+    [
+        "  its attributes: 0x1 error 777, and with more 1 error 777 attributes 0x1 length 12\r\n",
+        "  its attributes: 0x20 error 777, and with more 1 error 777 attributes 0x20 length 12\r\n",
+    ],
+    [
+        "  all of it: 1 error 777 attributes 0x1 length 12 ",
+        "  all of it: 1 error 777 attributes 0x20 length 12 ",
+    ],
+    [
+        "  basic: 1 attributes 0x1, ",
+        "  basic: 1 attributes 0x20, ",
+    ],
+    [
+        "  tag: 1 attributes 0x1 tag 0x0\r\n",
+        "  tag: 1 attributes 0x20 tag 0x0\r\n",
+    ],
+    ["the folder goes: 0\r\n", "the folder goes: 1\r\n"],
+    // There is no empty device yet, and the drive is a folder like others.
+    [
+        "open nul: there false, error 2\r\nthe drive: 0x10 error 777, and with more 1 error 777 attributes 0x10 length 0\r\n",
+        "open nul: there true, error 0\r\nthe drive: 0x16 error 777, and with more 1 error 777 attributes 0x16 length 4096\r\n",
+    ],
+];
+/// Our code, and the recorded one, which `docs/windows.md` names. Windows says 0 in three other recordings, as we always do.
+const ENDS_DIFFERENTLY: (&str, [i32; 2]) = ("tls_rules-returns", [0, 5]);
+/// Only this very line changes. If ours says something else one day, the comparison fails.
+fn in_the_words_of_windows(output: Vec<u8>, ours: &str, theirs: &str) -> Vec<u8> {
+    match String::from_utf8(output) {
+        Ok(text) => text.replace(ours, theirs).into_bytes(),
+        Err(why) => why.into_bytes(),
+    }
+}
+/// Which of a program's questions count, by the line with which each begins. The lines that belong to it begin with two spaces.
+type Counts = fn(&str) -> bool;
+const ALL_OF_THEM: Counts = |_| true;
+fn those_that_count(output: Vec<u8>, counts: Counts) -> Vec<u8> {
+    let mut it_does = true;
+    let lines = output.split_inclusive(|byte| *byte == b'\n');
+    let some = lines.filter(|line| {
+        if !line.starts_with(b"  ") {
+            it_does = counts(&String::from_utf8_lossy(line))
+        }
+        it_does
+    });
+    some.flatten().copied().collect()
+}
+/// Runs it as it was recorded, and compares its output, its error output and its exit code with that.
+///
+/// Whether it's also the same file, `carrick-conformance-nt` checks in `the_recorded_program_is_the_one_we_keep`.
+fn as_on_windows(
+    machine: &Machine,
+    what: &Kept,
+    (program, told): (&Program, &Parameters),
+    receipt: &OracleReceipt,
+    how: How,
+    counts: Counts,
+) {
+    let what_it_is = program.launch(told).expect("it can start");
+    let output = run(machine, what_it_is);
+    assert_eq!(output.end.how, how, "{}: {:?}", what.file, output.end);
+    // The recording has a signed number, and the program 32 bits.
+    let code = output.end.code.cast_signed();
+    let mut stdout = output.stdout.bytes;
+    for [ours, theirs] in DIFFERENT_ON_PURPOSE {
+        stdout = in_the_words_of_windows(stdout, ours, theirs)
+    }
+    let its = receipt.decode_stdout().expect("what Windows wrote");
+    let theirs = those_that_count(its.clone(), counts);
+    assert_eq!(its.is_empty(), theirs.is_empty(), "nothing is compared");
+    let mut receipt = receipt.clone();
+    receipt.writes(&theirs);
+    let ours = those_that_count(stdout, counts);
+    let did = ExecutionObservation::new(code, ours, output.stderr.bytes);
+    if let Err(why) = ReceiptComparator::assert_matches(&receipt, &did) {
+        panic!("{} isn't as on Windows: {why}", what.file)
+    }
+}
+
+/// The result of the whole trial. It prints its line and ends with 0.
+#[test]
+fn hello_console_does_what_windows_recorded() {
+    alone(|| {
+        let machine = machine(2);
+        let receipt = recorded("hello_console");
+        let hello = Program::new(&HELLO_CONSOLE.read()).expect("it can start");
+        let told = Parameters {
+            command_line: receipt.execution.command.join(" "),
+            ..Parameters::default()
+        };
+        for _ in 0..20 {
+            as_on_windows(
+                &machine,
+                &HELLO_CONSOLE,
+                (&hello, &told),
+                &receipt,
+                How::Exited,
+                ALL_OF_THEM,
+            );
+        }
+        nothing_is_left(machine);
+    })
+}
+/// It prints its command line, a character at a time, and a variable.
+#[test]
+fn echo_cmdline_env_does_what_windows_recorded() {
+    alone(|| {
+        let machine = machine(2);
+        let receipt = recorded("echo_cmdline_env");
+        // Docker gave the program its whole path, and this variable. The recording has both in the output only.
+        let echo = Program::new(&ECHO_CMDLINE_ENV.read()).expect("it can start");
+        let told = Parameters {
+            command_line: r"C:\app\echo_cmdline_env.exe arg1 arg2".into(),
+            environment: vec![("CARRICK_TEST".into(), "differential_witness".into())],
+            ..Parameters::default()
+        };
+        as_on_windows(
+            &machine,
+            &ECHO_CMDLINE_ENV,
+            (&echo, &told),
+            &receipt,
+            How::Exited,
+            ALL_OF_THEM,
+        );
+        nothing_is_left(machine);
+    })
+}
+
+/// A program that needs no words.
+fn as_recorded(what: &'static Kept, how: How) {
+    as_recorded_with(what, what.file.trim_end_matches(".exe"), how)
+}
+fn as_recorded_with(what: &'static Kept, name: &'static str, how: How) {
+    as_recorded_in(what, name, how, &[])
+}
+/// With these variables.
+fn as_recorded_in(
+    what: &'static Kept,
+    name: &'static str,
+    how: How,
+    variables: &'static [(&str, &str)],
+) {
+    as_recorded_among(what, name, how, variables, Folder::default())
+}
+/// And with these files.
+fn as_recorded_among(
+    what: &'static Kept,
+    name: &'static str,
+    how: How,
+    variables: &'static [(&str, &str)],
+    files: Folder,
+) {
+    in_part(what, name, how, variables, files, ALL_OF_THEM)
+}
+/// And only some of its questions.
+fn in_part(
+    what: &'static Kept,
+    name: &'static str,
+    how: How,
+    variables: &'static [(&str, &str)],
+    files: Folder,
+    counts: Counts,
+) {
+    alone(move || {
+        let mut receipt = recorded(name);
+        let (other, [ours, theirs]) = ENDS_DIFFERENTLY;
+        if name == other {
+            assert_eq!(receipt.execution.exit_code, theirs);
+            receipt.execution.exit_code = ours;
+        }
+        let machine = machine(1);
+        let program = Program::with_files(&what.read(), &files).expect("it can start");
+        let told = Parameters {
+            path: format!(r"C:\app\{}", what.file),
+            command_line: receipt.execution.command.join(" "),
+            environment: variables
+                .iter()
+                .map(|(name, value)| (name.to_string(), value.to_string()))
+                .collect(),
+        };
+        as_on_windows(&machine, what, (&program, &told), &receipt, how, counts);
+        nothing_is_left(machine);
+    })
+}
+#[test]
+fn a_program_starts_as_on_windows() {
+    as_recorded(&START_STATE, How::Exited)
+}
+#[test]
+fn an_exit_code_is_as_wide_as_on_windows() {
+    as_recorded(&WIDE_EXIT, How::Exited)
+}
+/// Returning 7 from the entry point gives 0 on real Windows Server 2025, after up to two and a half minutes. Here it's at once. The README has
+/// more about that.
+#[test]
+fn an_entry_point_returns_as_on_windows() {
+    as_recorded(&RETURNS, How::Exited)
+}
+#[test]
+fn a_fault_ends_a_program_as_on_windows() {
+    as_recorded(&FAULTS, How::Faulted)
+}
+#[test]
+fn a_write_is_refused_as_on_windows() {
+    as_recorded(&WRITE_EDGES, How::Exited)
+}
+
+/// Each way in which `exceptions.exe` can end. The recording has the words that it was started with.
+///
+/// `fastfail` isn't there. The CPU tells our kernel only that the program may not do that, and not that it was `int 0x29`.
+#[test]
+fn an_exception_ends_a_program_as_on_windows() {
+    for (word, how) in [
+        ("exceptions-fault", How::Faulted),
+        ("exceptions-break", How::Faulted),
+        ("exceptions-raise", How::Faulted),
+        ("exceptions-filter", How::Faulted),
+        ("exceptions-terminate", How::Exited),
+    ] {
+        as_recorded_with(&EXCEPTIONS, word, how)
+    }
+}
+/// What a program hears of each kind of fault, whom it can ask, and how it goes on.
+#[test]
+fn a_program_handles_exceptions_as_on_windows() {
+    as_recorded(&EXCEPTIONS, How::Exited)
+}
+/// One step up from a frame, both passes, and exceptions inside a handler.
+#[test]
+fn a_program_leaves_its_frames_as_on_windows() {
+    as_recorded(&UNWINDING, How::Exited)
+}
+/// A list that changes while it's asked, registers that a handler changes, and which of them count.
+#[test]
+fn handlers_have_the_rules_of_windows() {
+    as_recorded(&HANDLER_RULES, How::Exited)
+}
+/// The ways in which `handler_rules.exe` can end: an exception that is final, answers that no handler should give, and stacks without a way up.
+#[test]
+fn a_handlers_answer_ends_a_program_as_on_windows() {
+    for (word, how) in [
+        ("handler_rules-final-list", How::Exited),
+        ("handler_rules-final-list-always", How::Exited),
+        ("handler_rules-final-frame-always", How::Faulted),
+        ("handler_rules-final-filter", How::Faulted),
+        ("handler_rules-final-filter-always", How::Faulted),
+        ("handler_rules-answers-2", How::Faulted),
+        ("handler_rules-answers-3", How::Faulted),
+        ("handler_rules-answers-4", How::Faulted),
+        ("handler_rules-answers-minus-1", How::Faulted),
+        ("handler_rules-outside", How::Faulted),
+        ("handler_rules-odd", How::Faulted),
+        ("handler_rules-segments", How::Exited),
+    ] {
+        as_recorded_with(&HANDLER_RULES, word, how)
+    }
+}
+/// What a handler begins with, handlers that raise an exception themselves, answers that can't be, and places where no program can go on.
+#[test]
+fn handlers_have_the_edges_of_windows() {
+    for (word, how) in [
+        ("handler_edges", How::Exited),
+        ("handler_edges-list-raises", How::Exited),
+        ("handler_edges-mxcsr", How::Exited),
+        ("handler_edges-no-stack", How::Faulted),
+        ("handler_edges-filter-raises", How::Faulted),
+        ("handler_edges-instead", How::Faulted),
+        ("handler_edges-lands-nowhere", How::Faulted),
+        ("handler_edges-left-0", How::Faulted),
+        ("handler_edges-left-2", How::Faulted),
+        ("handler_edges-left-3", How::Exited),
+        ("handler_edges-left-4", How::Faulted),
+        // Nobody takes the second exception, and each frame hears of the end.
+        ("handler_edges-nowhere", How::Faulted),
+    ] {
+        as_recorded_with(&HANDLER_EDGES, word, how)
+    }
+}
+/// How a thread begins and ends, how long its stack is, and its slots for thread-local data.
+#[test]
+fn threads_have_the_rules_of_windows() {
+    as_recorded(&THREAD_RULES, How::Exited)
+}
+/// The first thread ends alone, before another one, or while another one ends the process.
+#[test]
+fn the_last_thread_ends_a_program_as_on_windows() {
+    for word in [
+        "thread_rules-alone",
+        "thread_rules-last",
+        "thread_rules-other-exits",
+    ] {
+        as_recorded_with(&THREAD_RULES, word, How::Exited)
+    }
+}
+/// When a timer comes, how often, and who takes it.
+#[test]
+fn timers_come_as_on_windows() {
+    as_recorded(&TIMER_RULES, How::Exited)
+}
+/// What a Go program asks before its first line: its CPUs, its output, its handles and so on.
+#[test]
+fn small_questions_have_the_answers_of_windows() {
+    as_recorded(&SMALL_ANSWERS, How::Exited)
+}
+/// Packets, their order, a time limit, and what each mistake is called.
+#[test]
+fn a_completion_port_has_the_rules_of_windows() {
+    as_recorded(&COMPLETION_PORT, How::Exited)
+}
+/// Suspending a thread, a look at a part of its registers, and a change of some. Its run with `wait` isn't here, because it only hopes that a
+/// thread is in its wait after 200 ms. `stops/tests.rs` in `carrick-guest-nt` makes sure of that.
+#[test]
+fn a_thread_is_stopped_and_moved_as_on_windows() {
+    as_recorded(&THREAD_STOPS, How::Exited)
+}
+/// Whoever changes a thread's registers doesn't touch the upper halves of its vector registers. This needs a CPU with AVX, as the recording
+/// did, and says so on another one.
+#[test]
+fn the_upper_halves_stay_as_on_windows() {
+    as_recorded_with(&THREAD_STOPS, "thread_stops-vectors", How::Exited)
+}
+/// Regions, their pages, what each protection allows, guard pages, and what `VirtualQuery` says of a stack and of a program's file.
+#[test]
+fn memory_has_the_rules_of_windows() {
+    as_recorded(&MEMORY_PAGES, How::Exited)
+}
+/// What a Go program asks beside all that: its whole environment, a line for a console, the flags for reports, what the CPU can do, a thread's
+/// priority, which Windows it is, and libraries by their paths.
+#[test]
+fn a_go_program_has_the_answers_of_windows() {
+    as_recorded_in(
+        &MORE_ANSWERS,
+        "more_answers",
+        How::Exited,
+        // The recording says only that there are some, and that each is found by its name.
+        &[("ONE", "1"), ("TWO", "a=b")],
+    )
+}
+/// Nobody is asked, neither a handler nor the filter.
+#[test]
+fn nobody_stops_a_program_that_fails_fast() {
+    for word in ["more_answers-fail-fast", "more_answers-fail-fast-record"] {
+        as_recorded_with(&MORE_ANSWERS, word, How::Faulted)
+    }
+}
+/// How a program finds libraries and functions, what each mistake is called, and random bytes.
+#[test]
+fn libraries_have_the_names_of_windows() {
+    as_recorded(&LIBRARY_NAMES, How::Exited)
+}
+/// How long a block is, where it lies, how it changes, and the last error after each call.
+#[test]
+fn a_heap_has_the_rules_of_windows() {
+    as_recorded(&HEAP_RULES, How::Exited)
+}
+/// What a thread's own data begins with, and what the program's functions hear of each thread and of the program's end.
+#[test]
+fn a_threads_own_data_has_the_rules_of_windows() {
+    for word in ["tls_rules", "tls_rules-returns", "tls_rules-terminate"] {
+        as_recorded_with(&TLS_RULES, word, How::Exited)
+    }
+}
+/// An exception that nobody takes: what each frame hears, also if a filter or a frame changes the record, raises another one or leaves all
+/// frames, and the end.
+#[test]
+fn an_exception_that_nobody_takes_goes_the_way_of_windows() {
+    for word in [
+        "handler_ends-no-filter",
+        "handler_ends-filter-asks",
+        "handler_ends-filter-takes",
+        "handler_ends-filter-changes-code",
+        "handler_ends-filter-changes-registers",
+        "handler_ends-frame-changes-code",
+        "handler_ends-nowhere",
+        "handler_ends-raises-when-left",
+        "handler_ends-leaves-all",
+        "handler_ends-leaves-all-alone",
+    ] {
+        as_recorded_with(&HANDLER_ENDS, word, How::Faulted)
+    }
+}
+/// A block that is given back twice ends the program there too.
+#[test]
+fn a_broken_heap_ends_a_program_as_on_windows() {
+    as_recorded_with(&WHAT_FOLLOWS, "what_follows-twice", How::Faulted)
+}
+/// A function of the file hears that the program ends: all other threads have ended with the program's code, nobody can make a new one, and whoever
+/// ends the program once more changes nothing.
+#[test]
+fn a_program_ends_as_on_windows() {
+    for word in ["last_words", "last_words-makes", "last_words-twice"] {
+        as_recorded_with(&LAST_WORDS, word, How::Exited)
+    }
+}
+/// What each name is, what a program hears of a file, and where each read begins.
+///
+/// The program makes its file itself on Windows. Here it's there already.
+#[test]
+fn a_file_opens_as_on_windows() {
+    let mut files = Folder::default();
+    let folder = "temp/carrick_file_opens";
+    files
+        .file(&format!("{folder}/hello.txt"), b"twelve bytes".as_slice())
+        .expect("a name");
+    files.folder(&format!("{folder}/folder")).expect("a name");
+    let variables = &[("TMP", r"C:\temp")];
+    as_recorded_among(&FILE_OPENS, "file_opens", How::Exited, variables, files)
+}
+/// What a program with Rust's standard library asks beside all that: texts in UTF-8, the error for each status, and small things.
+///
+/// Its questions about the libraries of C, which we don't have yet, don't count, and neither does what our `kernelbase` lacks.
+#[test]
+fn a_rust_program_has_the_answers_of_windows() {
+    let counts: Counts = |line| {
+        let libraries = [
+            "api-ms-win-crt-",
+            "vcruntime140.dll:",
+            "ucrtbase.dll:",
+            "HeapAlloc:",
+            "Sleep:",
+        ];
+        !libraries.iter().any(|name| line.starts_with(name))
+    };
+    let nothing = Folder::default();
+    in_part(&RUST_ASKS, "rust_asks", How::Exited, &[], nothing, counts)
+}
+/// The way of `WaitOnAddress` to the kernel is there, and the kernel says that it isn't written. A wrong length is refused before, as on Windows.
+///
+/// When threads can sleep there, this becomes a comparison with the recording.
+#[test]
+fn nobody_sleeps_on_an_address_yet() {
+    alone(|| {
+        let machine = machine(1);
+        let program = Program::new(&ADDRESS_WAITS.read()).expect("it can start");
+        let what_it_is = program.launch(&Parameters::default()).expect("it starts");
+        let output = run(&machine, what_it_is);
+        assert_eq!(output.end.how, How::Exited, "{:?}", output.end);
+        let said = String::from_utf8(output.stdout.bytes).expect("its words");
+        for line in [
+            "the same value, and no time: 0 error 1\r\n",
+            "a value of 0 bytes: 0 error 87\r\n  1: 0 error 1\r\n  2: 0 error 1\r\n  3: 0 error 87\r\n  4: 0 error 1\r\n  8: 0 error 1\r\n  16: 0 error 87\r\n",
+            "a wake where nothing is: error 777\r\n",
+        ] {
+            assert!(said.contains(line), "it says something else: {said}");
+        }
+        nothing_is_left(machine);
+    })
+}
+/// Mutexes with and without a name, and a thread's own registers.
+///
+/// The rest of this program is about a pipe, and nobody can make one yet. So it asks for `ExitThread` where it would ask for `CreatePipe`, which
+/// has as many letters, and ends there. When pipes come, it runs whole.
+#[test]
+fn mutexes_have_the_rules_of_windows() {
+    alone(|| {
+        const BEFORE_THE_PIPE: &str = "a read of 4 bytes: ";
+        let mut file = RUST_NAMES.read();
+        let (name, other) = (b"\0CreatePipe\0", b"\0ExitThread\0");
+        let places = file.windows(name.len()).enumerate();
+        let places: Vec<_> = (places.filter(|(_, its)| its == name))
+            .map(|(at, _)| at)
+            .collect();
+        let [at] = places[..] else {
+            panic!("it names CreatePipe once")
+        };
+        file[at..at + other.len()].copy_from_slice(other);
+        let machine = machine(1);
+        let program = Program::new(&file).expect("it can start");
+        let what_it_is = program.launch(&Parameters::default()).expect("it starts");
+        let output = run(&machine, what_it_is);
+        assert_eq!(output.end.how, How::Exited, "{:?}", output.end);
+        let mut said = output.stdout.bytes;
+        for [ours, theirs] in DIFFERENT_ON_PURPOSE {
+            said = in_the_words_of_windows(said, ours, theirs)
+        }
+        let said = String::from_utf8(said).expect("its words");
+        let theirs = recorded("rust_names").decode_stdout().expect("its words");
+        let theirs = String::from_utf8(theirs).expect("its words");
+        let (theirs, _) = (theirs.split_once(BEFORE_THE_PIPE)).expect("it goes on with a pipe");
+        for (ours, theirs) in said.lines().zip(theirs.lines()) {
+            assert_eq!(ours, theirs, "Windows says something else")
+        }
+        assert_eq!(said.lines().count(), theirs.lines().count(), "{said}");
+        nothing_is_left(machine);
+    })
+}

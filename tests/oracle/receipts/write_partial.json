@@ -1,0 +1,26 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "write_partial",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "03061eacee8d33fab5f50c63da89c7c7077ece2b167724418f131d88584edddb",
+    "binary_hash_sha256": "95575d22cbd828f22067f78149393d5737376fc49f89699bc262560beecd0b22",
+    "captured_at_utc": "2026-12-26T22:46:05Z"
+  },
+  "execution": {
+    "command": [
+      "write_partial.exe"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "partial 10+6: c0000005, block aaaaaaaa aaaaaaaa\r\npartial 4096+1: c0000005, block aaaaaaaa aaaaaaaa\r\npipe partial 10+6: c0000005, block aaaaaaaa aaaaaaaa\r\npipe avail after 10+6: 00000000\r\npipe partial 4096+1: c0000005, block aaaaaaaa aaaaaaaa\r\npipe avail after 4096+1: 00000000\r\n",
+    "stdout_base64": "cGFydGlhbCAxMCs2OiBjMDAwMDAwNSwgYmxvY2sgYWFhYWFhYWEgYWFhYWFhYWENCnBhcnRpYWwgNDA5NisxOiBjMDAwMDAwNSwgYmxvY2sgYWFhYWFhYWEgYWFhYWFhYWENCnBpcGUgcGFydGlhbCAxMCs2OiBjMDAwMDAwNSwgYmxvY2sgYWFhYWFhYWEgYWFhYWFhYWENCnBpcGUgYXZhaWwgYWZ0ZXIgMTArNjogMDAwMDAwMDANCnBpcGUgcGFydGlhbCA0MDk2KzE6IGMwMDAwMDA1LCBibG9jayBhYWFhYWFhYSBhYWFhYWFhYQ0KcGlwZSBhdmFpbCBhZnRlciA0MDk2KzE6IDAwMDAwMDAwDQo=",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

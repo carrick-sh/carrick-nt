@@ -1,18 +1,20 @@
 //! Typed memory mapping plan representation.
 //!
 //! Replaces raw u64s with typed VirtualAddress, VirtualRange, FileRange,
-//! PageProtection, and structured regions, import bindings, and relocation deltas.
+//! PageProtection, and structured regions, import bindings, and relocations.
 //!
 //! Conforms to Microsoft PE and COFF Specification (Rev 11.0) Section 4 (Section Table)
 //! and Section 3.4 (Optional Header).
 
 use crate::error::MappingError;
 use crate::headers::{IMAGE_SCN_MEM_EXECUTE, IMAGE_SCN_MEM_READ, IMAGE_SCN_MEM_WRITE};
-use crate::imports::ImportSymbol;
-use crate::relocations::RelocationType;
+use crate::imports::RawImport;
+use crate::relocations::Relocations;
 use crate::tls::TlsDirectoryInfo;
 use alloc::string::String;
 use alloc::vec::Vec;
+use carrick_nt_abi::Rva;
+use carrick_wire::{wrong, Cursor, Writer};
 use core::fmt;
 
 /// Strongly typed guest virtual address.
@@ -42,34 +44,33 @@ impl VirtualAddress {
         self.0.checked_add(offset).map(Self)
     }
 
+    /// Where a place in an image is, if the image begins at this address.
+    #[inline]
+    pub fn place(self, Rva(at): Rva) -> Option<Self> {
+        self.checked_add(at.into())
+    }
+
     /// Adds a signed delta to this address.
     #[inline]
     pub fn offset(self, delta: i64) -> Option<Self> {
-        if delta >= 0 {
-            self.0.checked_add(delta as u64).map(Self)
-        } else {
-            let abs = delta.unsigned_abs();
-            self.0.checked_sub(abs).map(Self)
-        }
+        self.0.checked_add_signed(delta).map(Self)
     }
 
     /// Aligns this address up to the specified power-of-two alignment.
     #[inline]
     pub fn align_up(self, alignment: u64) -> Self {
-        if alignment == 0 {
+        let Some(mask) = alignment.checked_sub(1) else {
             return self;
-        }
-        let mask = alignment - 1;
+        };
         Self((self.0.saturating_add(mask)) & !mask)
     }
 
     /// Checks if this address is aligned to the specified power-of-two alignment.
     #[inline]
     pub fn is_aligned(self, alignment: u64) -> bool {
-        if alignment == 0 {
-            return true;
-        }
-        (self.0 & (alignment - 1)) == 0
+        alignment
+            .checked_sub(1)
+            .is_none_or(|mask| (self.0 & mask) == 0)
     }
 }
 
@@ -122,7 +123,7 @@ impl VirtualRange {
     /// Returns the length in bytes of the virtual range.
     #[inline]
     pub fn len(&self) -> u64 {
-        self.end.as_u64() - self.start.as_u64()
+        self.end.as_u64().saturating_sub(self.start.as_u64())
     }
 
     /// Returns true if the range length is 0.
@@ -162,13 +163,9 @@ impl FileRange {
 
     /// Reads this file range as a byte slice from file data.
     pub fn as_slice<'a>(&self, bytes: &'a [u8]) -> Option<&'a [u8]> {
-        let start = self.offset as usize;
-        let end = start.checked_add(self.size as usize)?;
-        if end <= bytes.len() {
-            Some(&bytes[start..end])
-        } else {
-            None
-        }
+        let start = usize::try_from(self.offset).ok()?;
+        let end = start.checked_add(usize::try_from(self.size).ok()?)?;
+        bytes.get(start..end)
     }
 }
 
@@ -252,44 +249,21 @@ pub struct MappedRegion {
 /// A resolved import entry to be written to the Import Address Table (IAT).
 ///
 /// Microsoft PE and COFF Specification (Rev 11.0) Section 6.4: The .idata Section.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ImportBinding {
-    /// Name of the imported DLL (e.g. "KERNEL32.dll").
-    pub dll_name: String,
-    /// The imported symbol (named function or ordinal).
-    pub symbol: ImportSymbol,
     /// RVA within the image of the IAT slot.
-    pub iat_rva: u32,
+    pub iat_rva: Rva,
     /// Virtual address within the mapped image of the IAT slot.
     pub iat_va: VirtualAddress,
     /// Resolved target virtual address of the exported function.
     pub resolved_va: VirtualAddress,
 }
 
-/// A base relocation fixup applied when loaded at an address other than ImageBase.
-///
-/// Microsoft PE and COFF Specification (Rev 11.0) Section 6.6: The .reloc Section.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RelocationDelta {
-    /// RVA of the fixup location in the image.
-    pub target_rva: u32,
-    /// Virtual address where the relocation is applied.
-    pub target_va: VirtualAddress,
-    /// Type of relocation (e.g. DIR64 = 10).
-    pub relocation_type: RelocationType,
-    /// Delta added: `actual_base - preferred_image_base`.
-    pub delta: i64,
-    /// Original pointer value found at this target before relocation.
-    pub original_value: u64,
-    /// Adjusted pointer value after applying delta.
-    pub relocated_value: u64,
-}
-
 /// Complete typed mapping plan for an executable PE image.
 ///
 /// Can be verifiedVM-free, and later executed by Carrick CPL0 kernel seams.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct MappingPlan {
+pub struct MappingPlan<'f> {
     /// Actual base virtual address where the image is planned to be mapped.
     pub image_base: VirtualAddress,
     /// Preferred ImageBase declared in the PE optional header.
@@ -302,13 +276,15 @@ pub struct MappingPlan {
     pub regions: Vec<MappedRegion>,
     /// List of resolved import bindings to be written into the IAT.
     pub import_bindings: Vec<ImportBinding>,
-    /// List of base relocations to be applied (empty if loaded at preferred ImageBase).
-    pub relocations: Vec<RelocationDelta>,
+    /// The places to change if the program doesn't lie where it wants to be. They are read from the file.
+    pub relocations: Relocations<'f>,
     /// Thread Local Storage configuration if present.
     pub tls: Option<TlsDirectoryInfo>,
+    /// Delay-load imports declared in the image, if any.
+    pub delay_imports: Vec<RawImport>,
 }
 
-impl MappingPlan {
+impl MappingPlan<'_> {
     /// Applies the mapping plan into a contiguous target memory buffer.
     ///
     /// This simulates Carrick guest memory initialization in host unit tests:
@@ -322,82 +298,101 @@ impl MappingPlan {
         file_bytes: &[u8],
         target: &mut [u8],
     ) -> Result<(), MappingError> {
-        let req_len = self.total_virtual_size as usize;
-        if target.len() < req_len {
-            return Err(MappingError::BufferTooSmall {
-                required: req_len,
-                actual: target.len(),
-            });
-        }
+        let target_len = target.len();
+        let too_small = |required| MappingError::BufferTooSmall {
+            required,
+            actual: target_len,
+        };
+        let req_len = usize::try_from(self.total_virtual_size).unwrap_or(usize::MAX);
 
         // Initialize target with zeros
-        target[..req_len].fill(0);
+        target.get_mut(..req_len).ok_or(too_small(req_len))?.fill(0);
 
         // Copy regions
         for region in &self.regions {
-            let reg_offset =
-                (region.virtual_range.start.as_u64() - self.image_base.as_u64()) as usize;
+            let out_of_bounds = || MappingError::RegionOutOfBounds {
+                name: region.name.clone(),
+                va: region.virtual_range.start.as_u64(),
+                size: region.virtual_range.len(),
+            };
             if let Some(file_range) = region.file_range {
                 if file_range.size > 0 {
                     let src = file_range.as_slice(file_bytes).ok_or_else(|| {
                         MappingError::RawDataExceedsFile {
                             name: region.name.clone(),
-                            offset: file_range.offset as u32,
-                            size: file_range.size as u32,
+                            offset: file_range.offset,
+                            size: file_range.size,
                             file_len: file_bytes.len(),
                         }
                     })?;
-                    let copy_len = src.len();
-                    let dst_end = reg_offset.checked_add(copy_len).ok_or_else(|| {
-                        MappingError::RegionOutOfBounds {
-                            name: region.name.clone(),
-                            va: region.virtual_range.start.as_u64(),
-                            size: region.virtual_range.len(),
-                        }
-                    })?;
-                    if dst_end > target.len() {
-                        return Err(MappingError::BufferTooSmall {
-                            required: dst_end,
-                            actual: target.len(),
-                        });
-                    }
-                    target[reg_offset..dst_end].copy_from_slice(src);
+                    // What a section has in the file beyond its own pages belongs to nobody.
+                    let len = usize::try_from(region.virtual_range.len()).unwrap_or(usize::MAX);
+                    let src = src.get(..len).unwrap_or(src);
+                    let start = region.virtual_range.start.as_u64();
+                    let to = start
+                        .checked_sub(self.image_base.as_u64())
+                        .and_then(|at| usize::try_from(at).ok())
+                        .and_then(|at| target.get_mut(at..)?.get_mut(..src.len()))
+                        .ok_or_else(out_of_bounds)?;
+                    to.copy_from_slice(src);
                 }
             }
         }
 
-        // Apply base relocations
-        for reloc in &self.relocations {
-            let offset = reloc.target_rva as usize;
-            if offset + 8 > target.len() {
-                return Err(MappingError::BufferTooSmall {
-                    required: offset + 8,
-                    actual: target.len(),
-                });
-            }
-            let bytes = reloc.relocated_value.to_le_bytes();
-            target[offset..offset + 8].copy_from_slice(&bytes);
+        // Each place gets the distance added, as the table is read.
+        let distance = self.distance();
+        for place in self.relocations.iter() {
+            let offset = place.map_err(MappingError::Relocation)?.0 as usize;
+            let too_small = || too_small(offset.saturating_add(size_of::<u64>()));
+            let its = target.get_mut(offset..).ok_or_else(too_small)?;
+            let was: u64 = Cursor::new(its).take().ok_or_else(too_small)?;
+            Writer::new(its)
+                .put(&was.wrapping_add(distance))
+                .ok_or_else(too_small)?;
         }
 
         // Write resolved IAT bindings
         for import in &self.import_bindings {
-            let offset = import.iat_rva as usize;
-            if offset + 8 > target.len() {
-                return Err(MappingError::BufferTooSmall {
-                    required: offset + 8,
-                    actual: target.len(),
-                });
-            }
-            let bytes = import.resolved_va.as_u64().to_le_bytes();
-            target[offset..offset + 8].copy_from_slice(&bytes);
+            let offset = import.iat_rva.0 as usize;
+            let dst = target
+                .get_mut(offset..)
+                .ok_or(too_small(offset.saturating_add(size_of::<u64>())))?;
+            let resolved = import.resolved_va.as_u64();
+            Writer::new(dst)
+                .put(&resolved)
+                .ok_or(too_small(offset.saturating_add(size_of::<u64>())))?;
         }
 
         Ok(())
     }
 
+    /// How far the program is from where it wants to be. That can be more than a signed number says, and less than nothing. Only the sum
+    /// counts, and it comes out right all the same.
+    fn distance(&self) -> u64 {
+        let [is, wanted] = [self.image_base, self.preferred_image_base].map(|at| at.as_u64());
+        if wrong!(TheDistanceFits) {
+            #[expect(clippy::arithmetic_side_effects, reason = "it's the mistake")]
+            let distance = is.cast_signed() - wanted.cast_signed();
+            distance.cast_unsigned()
+        } else {
+            is.wrapping_sub(wanted)
+        }
+    }
+
     /// Finds a mapped region by section name.
     pub fn find_region_by_name(&self, name: &str) -> Option<&MappedRegion> {
         self.regions.iter().find(|r| r.name == name)
+    }
+
+    /// Whether each byte of a range lies in some part of the file that satisfies `is_right`. Between two parts there may be a gap.
+    pub fn is_all_in(&self, range: VirtualRange, is_right: impl Fn(&MappedRegion) -> bool) -> bool {
+        let mut at = range.start;
+        while at < range.end {
+            let there = self.find_region_for_va(at).filter(|its| is_right(its));
+            let Some(there) = there else { return false };
+            at = there.virtual_range.end
+        }
+        true
     }
 
     /// Finds the mapped region enclosing the specified virtual address.

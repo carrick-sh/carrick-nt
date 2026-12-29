@@ -4,9 +4,10 @@
 
 mod common;
 
-use carrick_pe_loader::imports::{ImportSymbol, StubExportProvider};
+use carrick_pe_loader::imports::StubExportProvider;
 use carrick_pe_loader::mapper::PeLoader;
-use carrick_pe_loader::plan::{PageProtection, VirtualAddress};
+use carrick_pe_loader::plan::{MappingPlan, PageProtection, VirtualAddress};
+use carrick_pe_loader::Rva;
 use common::{create_pe_with_relocations, get_hello_console_bytes};
 
 #[test]
@@ -55,21 +56,17 @@ fn test_load_real_hello_console_fixture() {
 
     // 4. Verify Import Bindings
     assert_eq!(plan.import_bindings.len(), 3);
+    let mut resolved: Vec<VirtualAddress> =
+        plan.import_bindings.iter().map(|b| b.resolved_va).collect();
+    resolved.sort();
+    let mut expected = vec![exit_process_va, get_std_handle_va, write_file_va];
+    expected.sort();
+    assert_eq!(resolved, expected);
     for binding in &plan.import_bindings {
-        assert_eq!(binding.dll_name.to_ascii_lowercase(), "kernel32.dll");
-        match &binding.symbol {
-            ImportSymbol::Named(name) => match name.as_str() {
-                "ExitProcess" => assert_eq!(binding.resolved_va, exit_process_va),
-                "GetStdHandle" => assert_eq!(binding.resolved_va, get_std_handle_va),
-                "WriteFile" => assert_eq!(binding.resolved_va, write_file_va),
-                other => panic!("Unexpected symbol: {other}"),
-            },
-            ImportSymbol::Ordinal(ord) => panic!("Unexpected ordinal: #{ord}"),
-        }
-        assert!(binding.iat_rva > 0);
+        assert!(binding.iat_rva.0 > 0);
         assert_eq!(
             binding.iat_va.as_u64(),
-            plan.image_base.as_u64() + binding.iat_rva as u64
+            plan.image_base.as_u64() + binding.iat_rva.0 as u64
         );
     }
 
@@ -80,7 +77,7 @@ fn test_load_real_hello_console_fixture() {
 
     // Verify IAT entries written in guest memory buffer
     for binding in &plan.import_bindings {
-        let iat_off = binding.iat_rva as usize;
+        let iat_off = binding.iat_rva.0 as usize;
         let written_va = u64::from_le_bytes(guest_memory[iat_off..iat_off + 8].try_into().unwrap());
         assert_eq!(written_va, binding.resolved_va.as_u64());
     }
@@ -114,33 +111,28 @@ fn test_rebase_and_relocate_image() {
 
     // Relocate to an alternate base address (e.g. ASLR target)
     let alternate_base = VirtualAddress::new(0x0000_7FF6_2000_0000);
+    let loader_at_home = PeLoader::new(provider.clone());
     let loader = PeLoader::new(provider).with_base(alternate_base);
     let plan = loader
         .load(&bytes)
         .expect("failed to load with alternate base");
 
     assert_eq!(plan.image_base, alternate_base);
-    let expected_delta = alternate_base.as_u64() as i64 - plan.preferred_image_base.as_u64() as i64;
+    let places: Vec<_> = plan.relocations.iter().collect();
+    let place = reloc_page + u32::from(reloc_offset);
+    assert_eq!(places, [Ok(Rva(place))]);
 
-    assert_eq!(plan.relocations.len(), 1, "expected 1 base relocation");
-    let reloc = &plan.relocations[0];
-    assert_eq!(reloc.target_rva, reloc_page + reloc_offset as u32);
-    assert_eq!(reloc.delta, expected_delta);
-    assert_eq!(
-        reloc.relocated_value,
-        reloc.original_value.wrapping_add(expected_delta as u64)
-    );
-    assert_eq!(
-        reloc.target_va.as_u64(),
-        alternate_base.as_u64() + reloc.target_rva as u64
-    );
-
-    // Apply to memory buffer and verify relocated pointer values
-    let mut guest_memory = vec![0u8; plan.total_virtual_size as usize];
-    plan.apply_to_buffer(&bytes, &mut guest_memory)
-        .expect("apply_to_buffer failed for relocated image");
-
-    let off = reloc.target_rva as usize;
-    let mem_val = u64::from_le_bytes(guest_memory[off..off + 8].try_into().unwrap());
-    assert_eq!(mem_val, reloc.relocated_value);
+    // The same program where it wants to be has the address as the file has it.
+    let at_home = loader_at_home.load(&bytes).expect("a good program");
+    let word = |plan: &MappingPlan<'_>| {
+        let mut memory = vec![0u8; plan.total_virtual_size as usize];
+        plan.apply_to_buffer(&bytes, &mut memory).expect("it fits");
+        let off = place as usize;
+        u64::from_le_bytes(memory[off..off + 8].try_into().unwrap())
+    };
+    let distance = alternate_base
+        .as_u64()
+        .wrapping_sub(plan.preferred_image_base.as_u64());
+    assert_ne!(distance, 0);
+    assert_eq!(word(&plan), word(&at_home).wrapping_add(distance));
 }

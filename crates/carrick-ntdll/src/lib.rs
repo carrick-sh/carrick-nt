@@ -2,27 +2,32 @@
 //!
 //! Citations:
 //! - docs/design/ntdll-bootstrap.md Section 2.3: "The Carrick NT Hypercall / System Call Contract"
-//! - Microsoft Learn: WDK Native APIs (NtWriteFile, NtTerminateProcess, NtClose)
-//! - Microsoft Learn: Winternl.h (RtlExitUserProcess)
+//! - Microsoft Learn: WDK Native APIs (NtWriteFile, NtTerminateProcess)
 //! - Clean-Room Rules: No Wine/ReactOS, no leaked Microsoft code.
+//!
+//! **A function is exported only if real Windows has been asked about it.** What begins with `carrick_` is our own, for our kernel and our
+//! other library, and Windows has nothing with that name. A test reads the exports of the built file: `every_export_has_its_question`.
 
+#![cfg(windows)]
 #![no_std]
 
-use carrick_nt_abi::{GuestVa, IoStatusBlock, NtHandle, NtStatus};
+mod exceptions;
+mod files;
+mod heap;
+mod own_data;
+mod threads;
+
+use carrick_nt_abi::{GuestVa, IoStatusBlock, NtHandle, NtServiceId, NtStatus};
 use core::panic::PanicInfo;
 
-/// DLL Entry Point for NTDLL.dll.
-///
-/// # Safety
-/// Called by the PE loader during DLL initialization or detachment.
-#[no_mangle]
-pub unsafe extern "system" fn DllMain(
-    _hinst_dll: *mut core::ffi::c_void,
-    _fdw_reason: u32,
-    _lp_reserved: *mut core::ffi::c_void,
-) -> i32 {
-    1 // TRUE
-}
+// Where a library begins and ends. The linker looks for it. It is assembler because a Rust function with a name of its own would be
+// exported too, and no program may call this one.
+core::arch::global_asm!(
+    ".globl DllMain",
+    "DllMain:",
+    "mov eax, 1", // TRUE
+    "ret",
+);
 
 /// Issues Carrick NT syscall 2 (`NtWriteFile`).
 ///
@@ -61,6 +66,58 @@ pub unsafe extern "system" fn NtWriteFile(
     );
 }
 
+/// Issues Carrick NT syscall 39 (`NtReadFile`). Its arguments lie where those of [`NtWriteFile`] do.
+///
+/// Citations:
+/// - Microsoft Learn: NtReadFile function
+///
+/// # Safety
+/// The buffer has to have so many bytes.
+#[no_mangle]
+#[unsafe(naked)]
+pub unsafe extern "system" fn NtReadFile(
+    _file_handle: NtHandle,
+    _event: NtHandle,
+    _apc_routine: GuestVa,
+    _apc_context: GuestVa,
+    _io_status_block: *mut IoStatusBlock,
+    _buffer: *mut u8,
+    _length: u32,
+    _byte_offset: GuestVa,
+    _key: *const u32,
+) -> NtStatus {
+    core::arch::naked_asm!(
+        "mov r10, rcx",
+        "mov eax, 39", // NtServiceId::NtReadFile
+        "syscall",
+        "ret",
+    );
+}
+
+/// Issues Carrick NT syscall 40 (`NtQueryInformationFile`).
+///
+/// Citations:
+/// - Microsoft Learn: NtQueryInformationFile function
+///
+/// # Safety
+/// There has to be room for so many bytes.
+#[no_mangle]
+#[unsafe(naked)]
+pub unsafe extern "system" fn NtQueryInformationFile(
+    _file_handle: NtHandle,
+    _io_status_block: *mut IoStatusBlock,
+    _to: GuestVa,
+    _length: u32,
+    _class: u32,
+) -> NtStatus {
+    core::arch::naked_asm!(
+        "mov r10, rcx",
+        "mov eax, 40", // NtServiceId::TellsFile
+        "syscall",
+        "ret",
+    );
+}
+
 /// Issues Carrick NT syscall 1 (`NtTerminateProcess`).
 ///
 /// On x86_64 Microsoft calling convention:
@@ -70,9 +127,8 @@ pub unsafe extern "system" fn NtWriteFile(
 ///
 /// # Safety
 /// Terminates execution of the target process.
-#[no_mangle]
 #[unsafe(naked)]
-pub unsafe extern "system" fn NtTerminateProcess(
+unsafe extern "system" fn terminate_process(
     _process_handle: NtHandle,
     _exit_status: NtStatus,
 ) -> NtStatus {
@@ -84,63 +140,136 @@ pub unsafe extern "system" fn NtTerminateProcess(
     );
 }
 
-/// Issues Carrick NT syscall 3 (`NtClose`).
-///
-/// On x86_64 Microsoft calling convention:
-/// - `rcx`: `handle` -> moved to `r10` for `syscall`
-/// - `eax`: holds Carrick `NtServiceId::NtClose` (3)
-///
-/// # Safety
-/// Closes the specified handle.
-#[no_mangle]
-#[unsafe(naked)]
-pub unsafe extern "system" fn NtClose(_handle: NtHandle) -> NtStatus {
-    core::arch::naked_asm!(
-        "mov r10, rcx",
-        "mov eax, 3", // NtServiceId::NtClose
-        "syscall",
-        "ret",
-    );
-}
-
-/// Clean-room NT runtime process exit helper.
-///
-/// Invokes `NtTerminateProcess` on the current process and halts.
+/// `ExitProcess`: the functions that the program's file names hear of it, and then the process ends with this code, or with the first one that somebody has said.
 ///
 /// # Safety
 /// Terminates the calling process and does not return.
 #[no_mangle]
-pub unsafe extern "system" fn RtlExitUserProcess(exit_status: u32) -> ! {
-    let _ = NtTerminateProcess(NtHandle::CURRENT_PROCESS, NtStatus::from_raw(exit_status));
+pub unsafe extern "system" fn carrick_exit_process(exit_status: u32) -> ! {
+    carrick_ends_now(own_data::process_ends(exit_status))
+}
+/// The process ends, and none of the program's functions hears of it.
+#[no_mangle]
+unsafe extern "system" fn carrick_ends_now(exit_status: u32) -> ! {
+    let _ = terminate_process(NtHandle::CURRENT_PROCESS, NtStatus::from_raw(exit_status));
     loop {
         core::arch::asm!("pause", options(nomem, nostack));
     }
 }
 
-/// Carrick-specific process start entry point.
-///
-/// Entered by Carrick's NT personality kernel with the mapped PE image's
-/// `AddressOfEntryPoint` and process parameter context. Calls the entry point
-/// and forwards the return value to `RtlExitUserProcess`.
+/// `TerminateProcess`. It only comes back if this is no handle of a process.
 ///
 /// # Safety
-/// Caller must ensure `entry_point` points to executable code or is None.
+/// It can end the calling process.
 #[no_mangle]
-pub unsafe extern "system" fn carrick_process_start(
-    entry_point: Option<unsafe extern "system" fn() -> u32>,
-    _context: usize,
-) -> ! {
-    let exit_code = if let Some(entry) = entry_point {
-        entry()
-    } else {
-        0
-    };
-    RtlExitUserProcess(exit_code);
+pub unsafe extern "system" fn carrick_end_process(process: NtHandle, exit_status: u32) -> NtStatus {
+    terminate_process(process, NtStatus::from_raw(exit_status))
+}
+
+/// A call that gives back two words beside its status, or none.
+///
+/// Bare: the words of a call. Only the call knows what they are.
+fn asks(service: NtServiceId, words: [u64; 4]) -> (NtStatus, [u64; 2]) {
+    let status: u32;
+    let [first, mut second, mut third, fourth] = words;
+    // SAFETY: the kernel keeps every register but these, and looks at each address itself. What it does to the program's memory, whoever
+    // calls this wants.
+    unsafe {
+        core::arch::asm!(
+            "syscall",
+            inout("eax") service.as_u32() => status,
+            in("r10") first,
+            inout("rdx") second,
+            inout("r8") third,
+            in("r9") fourth,
+            out("rcx") _,
+            out("r11") _,
+            options(nostack),
+        )
+    }
+    (NtStatus::from_raw(status), [second, third])
+}
+
+/// `VirtualAlloc`: where, how many bytes, how, a protection, and where the address goes.
+///
+/// # Safety
+/// `to` is on the stack of our `kernel32`.
+#[no_mangle]
+pub unsafe extern "system" fn carrick_allocate(
+    at: GuestVa,
+    bytes: u64,
+    how: u32,
+    protection: u32,
+    to: *mut GuestVa,
+) -> NtStatus {
+    let words = [at.as_u64(), bytes, how.into(), protection.into()];
+    let (status, [start, _]) = asks(NtServiceId::AllocatesMemory, words);
+    if status == NtStatus::STATUS_SUCCESS {
+        to.write(GuestVa::new(start))
+    }
+    status
+}
+
+/// Our services with four arguments at most. The first one is `NtClose`.
+macro_rules! services {
+    ($($(#[$text:meta])* $name:ident($($argument:ident: $kind:ty),+) = $service:ident;)*) => {$(
+        $(#[$text])*
+        ///
+        /// # Safety
+        /// The kernel looks at each address itself, and says no to a wrong one.
+        #[no_mangle]
+        #[unsafe(naked)]
+        pub unsafe extern "system" fn $name($($argument: $kind),+) -> NtStatus {
+            core::arch::naked_asm!(
+                "mov r10, rcx",
+                "mov eax, {service}",
+                "syscall",
+                "ret",
+                service = const NtServiceId::$service.as_u32(),
+            );
+        }
+    )*};
+}
+services! {
+    /// `CloseHandle`.
+    carrick_close(_handle: NtHandle) = NtClose;
+    /// `WaitForSingleObject`.
+    carrick_wait(_object: NtHandle, _milliseconds: u32) = WaitsForOne;
+    /// `WaitOnAddress`: what the value was, how many bytes of it count, and a time.
+    carrick_watch(_address: GuestVa, _was: u32, _len: u32, _milliseconds: u32) = WatchesValue;
+    /// `WakeByAddressSingle` and `WakeByAddressAll`: whether it's all.
+    carrick_wake_watchers(_address: GuestVa, _all: u32) = WakesWatchers;
+    /// `SetEvent` and `ResetEvent`: whether it's set from now on.
+    carrick_set_event(_event: NtHandle, _is_set: u32) = SetsEvent;
+    /// `ReleaseMutex`.
+    carrick_let_mutex_go(_mutex: NtHandle) = LetsMutexGo;
+    /// `SetWaitableTimer`: when it comes, in units of 100 ns, and after how many milliseconds once more, or 0.
+    carrick_set_timer(_timer: NtHandle, _first: i64, _period: u32) = SetsTimer;
+    /// `CancelWaitableTimer`.
+    carrick_stop_timer(_timer: NtHandle) = StopsTimer;
+    /// `PostQueuedCompletionStatus`.
+    carrick_put_packet(_port: NtHandle, _bytes: u32, _key: u64, _overlapped: GuestVa) = PutsPacket;
+    /// `GetThreadContext`: a `CONTEXT`, whose flags say which parts of it are filled in.
+    carrick_tell_registers(_thread: NtHandle, _context: GuestVa) = TellsRegisters;
+    /// `SetThreadContext`: the same, and the thread has them from now on.
+    carrick_set_registers(_thread: NtHandle, _context: GuestVa) = SetsRegisters;
+    /// `VirtualFree`: where, how many bytes, and how.
+    carrick_free(_at: GuestVa, _bytes: u64, _how: u32) = FreesMemory;
+    /// `VirtualProtect`: where, how many bytes, the new protection, and where the old one goes.
+    carrick_protect(_at: GuestVa, _bytes: u64, _protection: u32, _old: GuestVa) = ProtectsMemory;
+    /// `VirtualQuery`: an address, and where the answer goes.
+    carrick_tell_memory(_at: GuestVa, _to: GuestVa) = TellsMemory;
+    /// What `GetFileInformationByHandle` and others say of a file.
+    carrick_tell_facts(_file: NtHandle, _to: GuestVa) = TellsFacts;
+    /// `SetCurrentDirectoryW`: a path below the drive, and how many units it has.
+    carrick_keep_folder(_path: GuestVa, _units: u64) = KeepsFolder;
+    /// `Sleep`.
+    carrick_sleep(_milliseconds: u32) = Sleeps;
 }
 
 #[panic_handler]
 fn panic(_info: &PanicInfo) -> ! {
     unsafe {
-        RtlExitUserProcess(1);
+        carrick_ends_now(1);
     }
 }

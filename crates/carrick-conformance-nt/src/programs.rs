@@ -1,0 +1,742 @@
+//! The programs that this repository keeps in `programs/`, and how each is made from its source.
+//!
+//! They are our own code. Tests read the kept files, and one test makes them again and compares. So whoever has only Linux and no
+//! Windows can run every test, and everybody runs the very same programs.
+use crate::receipt::{compute_sha256, OracleReceipt};
+use carrick_wire::wrong;
+use std::{
+    env,
+    fs::{self, File},
+    io,
+    path::{Path, PathBuf},
+    process::Command,
+};
+
+/// What the linker makes of a source.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// For a console.
+    Program,
+    Library,
+}
+
+/// A folder with the sources of this repository, and where what is made of them goes.
+#[derive(Debug)]
+pub struct Sources {
+    folder: PathBuf,
+    into: PathBuf,
+    /// Nobody else makes a copy with this name while it's locked. `None` for the sources that are here anyway.
+    _held: Option<File>,
+}
+impl Sources {
+    pub fn here() -> Sources {
+        Sources {
+            folder: root(),
+            into: root().join("target/programs"),
+            _held: None,
+        }
+    }
+    /// The same sources once more, in a folder with this name. Whatever was there from the last time goes, but not what was made of it.
+    ///
+    /// Two test runs in one folder need the same copy. The second one waits until the first has let go of it.
+    pub fn copied_to(name: &str) -> io::Result<Sources> {
+        let elsewhere = root().join("target/elsewhere");
+        fs::create_dir_all(&elsewhere)?;
+        let held = Sources::lock_of(name)?;
+        if !wrong!(TwoMakeTheSameCopy) {
+            held.lock()?
+        }
+        let its = Sources {
+            folder: elsewhere.join(name),
+            into: elsewhere.join(name).with_extension("made"),
+            _held: Some(held),
+        };
+        if its.folder.exists() {
+            fs::remove_dir_all(&its.folder)?
+        }
+        fs::create_dir_all(&its.folder)?;
+        for one in ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml"] {
+            fs::copy(root().join(one), its.folder.join(one))?;
+        }
+        for one in ["crates", "xtask"] {
+            copy_folder(&root().join(one), &its.folder.join(one))?
+        }
+        Ok(its)
+    }
+    /// The file that whoever makes or uses the copy with this name has locked.
+    pub fn lock_of(name: &str) -> io::Result<File> {
+        let path = root()
+            .join("target/elsewhere")
+            .join(name)
+            .with_extension("lock");
+        let mut how = File::options();
+        how.create(true).truncate(false).write(true).open(path)
+    }
+}
+/// Without what cargo has made there.
+fn copy_folder(from: &Path, to: &Path) -> io::Result<()> {
+    fs::create_dir(to)?;
+    for one in fs::read_dir(from)? {
+        let one = one?;
+        let to = to.join(one.file_name());
+        if !one.file_type()?.is_dir() {
+            fs::copy(one.path(), to)?;
+        } else if one.file_name() != "target" {
+            copy_folder(&one.path(), &to)?
+        }
+    }
+    Ok(())
+}
+
+/// One kept file, and the package that it is made from.
+#[derive(Clone, Copy, Debug)]
+pub struct Kept {
+    pub file: &'static str,
+    pub package: &'static str,
+    pub kind: Kind,
+}
+
+pub const HELLO_CONSOLE: Kept = Kept {
+    file: "hello_console.exe",
+    package: "crates/carrick-conformance-nt/fixtures/hello_console",
+    kind: Kind::Program,
+};
+pub const ECHO_CMDLINE_ENV: Kept = Kept {
+    file: "echo_cmdline_env.exe",
+    package: "crates/carrick-conformance-nt/fixtures/echo_cmdline_env",
+    kind: Kind::Program,
+};
+/// What a program finds in its registers.
+pub const START_STATE: Kept = Kept {
+    file: "start_state.exe",
+    package: "crates/carrick-conformance-nt/fixtures/start_state",
+    kind: Kind::Program,
+};
+pub const WIDE_EXIT: Kept = Kept {
+    file: "wide_exit.exe",
+    package: "crates/carrick-conformance-nt/fixtures/wide_exit",
+    kind: Kind::Program,
+};
+pub const RETURNS: Kept = Kept {
+    file: "returns.exe",
+    package: "crates/carrick-conformance-nt/fixtures/returns",
+    kind: Kind::Program,
+};
+pub const FAULTS: Kept = Kept {
+    file: "faults.exe",
+    package: "crates/carrick-conformance-nt/fixtures/faults",
+    kind: Kind::Program,
+};
+/// What `NtWriteFile` answers if something is wrong.
+pub const WRITE_EDGES: Kept = Kept {
+    file: "write_edges.exe",
+    package: "crates/carrick-conformance-nt/fixtures/write_edges",
+    kind: Kind::Program,
+};
+/// Only Windows can run this one: our `kernel32` makes no pipes.
+pub const WRITE_TO_PIPES: Kept = Kept {
+    file: "write_to_pipes.exe",
+    package: "crates/carrick-conformance-nt/fixtures/write_to_pipes",
+    kind: Kind::Program,
+};
+/// Only Windows can run this one: our `kernel32` has no `VirtualAlloc` or `CreatePipe`.
+pub const WRITE_PARTIAL: Kept = Kept {
+    file: "write_partial.exe",
+    package: "crates/carrick-conformance-nt/fixtures/write_partial",
+    kind: Kind::Program,
+};
+/// What a program hears of its own faults. Without an argument it asks everything that it can survive. With a word, as
+/// [`RECORDINGS`] has them, it ends in one way, and its exit code is the answer.
+pub const EXCEPTIONS: Kept = Kept {
+    file: "exceptions.exe",
+    package: "crates/carrick-conformance-nt/fixtures/exceptions",
+    kind: Kind::Program,
+};
+/// What happens far down a stack, and at its end. With [`RECORDINGS`]' word the program ends there.
+pub const EXCEPTIONS_STACK: Kept = Kept {
+    file: "exceptions_stack.exe",
+    package: "crates/carrick-conformance-nt/fixtures/exceptions_stack",
+    kind: Kind::Program,
+};
+/// The edges of handling an exception: a list that changes, answers that aren't allowed, and which registers count at "go on". Without
+/// an argument it asks what it can survive. Each word of [`RECORDINGS`] asks for one thing that it may not.
+pub const HANDLER_RULES: Kept = Kept {
+    file: "handler_rules.exe",
+    package: "crates/carrick-conformance-nt/fixtures/handler_rules",
+    kind: Kind::Program,
+};
+/// What Windows takes for a good program file. It makes the files itself.
+pub const IMAGE_RULES: Kept = Kept {
+    file: "image_rules.exe",
+    package: "crates/carrick-conformance-nt/fixtures/image_rules",
+    kind: Kind::Program,
+};
+/// A closer look at two of these files. It tells of times and of a race, so it's no recording.
+pub const IMAGE_ENDS: Kept = Kept {
+    file: "image_ends.exe",
+    package: "crates/carrick-conformance-nt/fixtures/image_ends",
+    kind: Kind::Program,
+};
+/// How often the clock moves in the page that every program can read. It's a measurement.
+pub const CLOCK_STEPS: Kept = Kept {
+    file: "clock_steps.exe",
+    package: "crates/carrick-conformance-nt/fixtures/clock_steps",
+    kind: Kind::Program,
+};
+/// Reserving, committing, guard pages, views of a section, and the page with the clock.
+pub const MEMORY_RULES: Kept = Kept {
+    file: "memory_rules.exe",
+    package: "crates/carrick-conformance-nt/fixtures/memory_rules",
+    kind: Kind::Program,
+};
+/// Waiting for any or all of several objects.
+pub const WAITS_MANY: Kept = Kept {
+    file: "waits_many.exe",
+    package: "crates/carrick-conformance-nt/fixtures/waits_many",
+    kind: Kind::Program,
+};
+/// How one thread stops, changes, interrupts and ends another.
+pub const THREAD_CONTROL: Kept = Kept {
+    file: "thread_control.exe",
+    package: "crates/carrick-conformance-nt/fixtures/thread_control",
+    kind: Kind::Program,
+};
+/// Names without case, sharing, deleting and renaming what is open.
+pub const FILE_RULES: Kept = Kept {
+    file: "file_rules.exe",
+    package: "crates/carrick-conformance-nt/fixtures/file_rules",
+    kind: Kind::Program,
+};
+/// How an exception goes through the frames of a program, and what one step up does to the registers.
+pub const UNWINDING: Kept = Kept {
+    file: "unwinding.exe",
+    package: "crates/carrick-conformance-nt/fixtures/unwinding",
+    kind: Kind::Program,
+};
+/// What a thread begins with, how it ends, and its slots for thread-local data.
+pub const THREAD_RULES: Kept = Kept {
+    file: "thread_rules.exe",
+    package: "crates/carrick-conformance-nt/fixtures/thread_rules",
+    kind: Kind::Program,
+};
+/// When timers end.
+pub const TIMER_RULES: Kept = Kept {
+    file: "timer_rules.exe",
+    package: "crates/carrick-conformance-nt/fixtures/timer_rules",
+    kind: Kind::Program,
+};
+/// How libraries and functions are found by name.
+pub const LIBRARY_NAMES: Kept = Kept {
+    file: "library_names.exe",
+    package: "crates/carrick-conformance-nt/fixtures/library_names",
+    kind: Kind::Program,
+};
+/// Small things that a Go program asks before its first line.
+pub const SMALL_ANSWERS: Kept = Kept {
+    file: "small_answers.exe",
+    package: "crates/carrick-conformance-nt/fixtures/small_answers",
+    kind: Kind::Program,
+};
+/// What else a Go program asks, and how it ends if nobody can go on.
+pub const MORE_ANSWERS: Kept = Kept {
+    file: "more_answers.exe",
+    package: "crates/carrick-conformance-nt/fixtures/more_answers",
+    kind: Kind::Program,
+};
+/// Reading from a pipe, how a file was opened, the current folder, and whether an error has words.
+pub const PIPES_AND_WORDS: Kept = Kept {
+    file: "pipes_and_words.exe",
+    package: "crates/carrick-conformance-nt/fixtures/pipes_and_words",
+    kind: Kind::Program,
+};
+/// How much goes into a pipe, and what a read or a write hears that has to wait.
+pub const PIPE_RULES: Kept = Kept {
+    file: "pipe_rules.exe",
+    package: "crates/carrick-conformance-nt/fixtures/pipe_rules",
+    kind: Kind::Program,
+};
+/// The data that each thread has of its own, and the functions that a program's file names for it.
+pub const TLS_RULES: Kept = Kept {
+    file: "tls_rules.exe",
+    package: "crates/carrick-conformance-nt/fixtures/tls_rules",
+    kind: Kind::Program,
+};
+/// Blocks of memory from the heap of the process.
+pub const HEAP_RULES: Kept = Kept {
+    file: "heap_rules.exe",
+    package: "crates/carrick-conformance-nt/fixtures/heap_rules",
+    kind: Kind::Program,
+};
+/// Waiting until somebody says that a value has changed.
+pub const ADDRESS_WAITS: Kept = Kept {
+    file: "address_waits.exe",
+    package: "crates/carrick-conformance-nt/fixtures/address_waits",
+    kind: Kind::Program,
+};
+/// What else a program with Rust's standard library asks.
+pub const RUST_ASKS: Kept = Kept {
+    file: "rust_asks.exe",
+    package: "crates/carrick-conformance-nt/fixtures/rust_asks",
+    kind: Kind::Program,
+};
+/// How a program ends when nobody takes its exception.
+pub const HANDLER_ENDS: Kept = Kept {
+    file: "handler_ends.exe",
+    package: "crates/carrick-conformance-nt/fixtures/handler_ends",
+    kind: Kind::Program,
+};
+/// Opening and reading a file, and what a handle and a name say of it.
+pub const FILE_OPENS: Kept = Kept {
+    file: "file_opens.exe",
+    package: "crates/carrick-conformance-nt/fixtures/file_opens",
+    kind: Kind::Program,
+};
+/// What follows after something has gone wrong: with a read's place, in the middle of the program's end, and in its heap.
+pub const WHAT_FOLLOWS: Kept = Kept {
+    file: "what_follows.exe",
+    package: "crates/carrick-conformance-nt/fixtures/what_follows",
+    kind: Kind::Program,
+};
+/// The names of a folder through its handle, and what a handle says of its volume.
+pub const FOLDER_LISTS: Kept = Kept {
+    file: "folder_lists.exe",
+    package: "crates/carrick-conformance-nt/fixtures/folder_lists",
+    kind: Kind::Program,
+};
+/// With which code a program ends whose last thread returns another one.
+pub const LAST_THREAD: Kept = Kept {
+    file: "last_thread.exe",
+    package: "crates/carrick-conformance-nt/fixtures/last_thread",
+    kind: Kind::Program,
+};
+/// What the function of a program's file finds when the program ends.
+pub const LAST_WORDS: Kept = Kept {
+    file: "last_words.exe",
+    package: "crates/carrick-conformance-nt/fixtures/last_words",
+    kind: Kind::Program,
+};
+/// What the heap says of a block that it doesn't have.
+pub const HEAP_WRONG: Kept = Kept {
+    file: "heap_wrong.exe",
+    package: "crates/carrick-conformance-nt/fixtures/heap_wrong",
+    kind: Kind::Program,
+};
+/// What every program with Rust's standard library names, whether it uses it or not.
+pub const RUST_NAMES: Kept = Kept {
+    file: "rust_names.exe",
+    package: "crates/carrick-conformance-nt/fixtures/rust_names",
+    kind: Kind::Program,
+};
+/// What a program can do with its own memory, but for views of a section.
+pub const MEMORY_PAGES: Kept = Kept {
+    file: "memory_pages.exe",
+    package: "crates/carrick-conformance-nt/fixtures/memory_pages",
+    kind: Kind::Program,
+};
+/// What a program can do to the registers of a thread that it has suspended.
+pub const THREAD_STOPS: Kept = Kept {
+    file: "thread_stops.exe",
+    package: "crates/carrick-conformance-nt/fixtures/thread_stops",
+    kind: Kind::Program,
+};
+/// Handlers that fail themselves, and a program that goes on where it can't.
+pub const HANDLER_EDGES: Kept = Kept {
+    file: "handler_edges.exe",
+    package: "crates/carrick-conformance-nt/fixtures/handler_edges",
+    kind: Kind::Program,
+};
+/// A completion port without a file, and one thread.
+pub const COMPLETION_PORT: Kept = Kept {
+    file: "completion_port.exe",
+    package: "crates/carrick-conformance-nt/fixtures/completion_port",
+    kind: Kind::Program,
+};
+/// Several threads at a completion port.
+pub const COMPLETION_PORT_THREADS: Kept = Kept {
+    file: "completion_port_threads.exe",
+    package: "crates/carrick-conformance-nt/fixtures/completion_port_threads",
+    kind: Kind::Program,
+};
+pub const NTDLL: Kept = Kept {
+    file: "ntdll.dll",
+    package: "crates/carrick-ntdll",
+    kind: Kind::Library,
+};
+pub const KERNEL32: Kept = Kept {
+    file: "kernel32.dll",
+    package: "crates/carrick-kernel32",
+    kind: Kind::Library,
+};
+pub const KERNELBASE: Kept = Kept {
+    file: "kernelbase.dll",
+    package: "crates/carrick-kernelbase",
+    kind: Kind::Library,
+};
+pub const BCRYPTPRIMITIVES: Kept = Kept {
+    file: "bcryptprimitives.dll",
+    package: "crates/carrick-bcryptprimitives",
+    kind: Kind::Library,
+};
+pub const ALL: [Kept; 48] = [
+    HELLO_CONSOLE,
+    ECHO_CMDLINE_ENV,
+    START_STATE,
+    WIDE_EXIT,
+    RETURNS,
+    FAULTS,
+    WRITE_EDGES,
+    WRITE_TO_PIPES,
+    WRITE_PARTIAL,
+    EXCEPTIONS,
+    EXCEPTIONS_STACK,
+    HANDLER_RULES,
+    IMAGE_RULES,
+    IMAGE_ENDS,
+    CLOCK_STEPS,
+    MEMORY_RULES,
+    WAITS_MANY,
+    THREAD_CONTROL,
+    FILE_RULES,
+    UNWINDING,
+    THREAD_RULES,
+    TIMER_RULES,
+    LIBRARY_NAMES,
+    SMALL_ANSWERS,
+    MORE_ANSWERS,
+    PIPES_AND_WORDS,
+    PIPE_RULES,
+    TLS_RULES,
+    HEAP_RULES,
+    ADDRESS_WAITS,
+    RUST_ASKS,
+    HANDLER_ENDS,
+    FILE_OPENS,
+    WHAT_FOLLOWS,
+    FOLDER_LISTS,
+    LAST_THREAD,
+    LAST_WORDS,
+    HEAP_WRONG,
+    RUST_NAMES,
+    THREAD_STOPS,
+    MEMORY_PAGES,
+    HANDLER_EDGES,
+    COMPLETION_PORT,
+    COMPLETION_PORT_THREADS,
+    NTDLL,
+    KERNEL32,
+    KERNELBASE,
+    BCRYPTPRIMITIVES,
+];
+
+/// What a recording is of: a kept program, and what it was told.
+#[derive(Clone, Copy, Debug)]
+pub struct Recording {
+    /// Its file in `tests/oracle/receipts`, without `.json`.
+    pub name: &'static str,
+    pub kept: Kept,
+    pub words: &'static [&'static str],
+}
+const fn plain(name: &'static str, kept: Kept) -> Recording {
+    Recording {
+        name,
+        kept,
+        words: &[],
+    }
+}
+/// A program with a word. It asks for one thing, and may end with it.
+const fn ends(name: &'static str, kept: Kept, words: &'static [&'static str]) -> Recording {
+    Recording { name, kept, words }
+}
+/// Every recording that there must be.
+pub const RECORDINGS: [Recording; 100] = [
+    plain("hello_console", HELLO_CONSOLE),
+    Recording {
+        name: "echo_cmdline_env",
+        kept: ECHO_CMDLINE_ENV,
+        words: &["arg1", "arg2"],
+    },
+    plain("start_state", START_STATE),
+    plain("wide_exit", WIDE_EXIT),
+    plain("returns", RETURNS),
+    plain("faults", FAULTS),
+    plain("write_edges", WRITE_EDGES),
+    plain("write_to_pipes", WRITE_TO_PIPES),
+    plain("write_partial", WRITE_PARTIAL),
+    plain("exceptions", EXCEPTIONS),
+    ends("exceptions-fault", EXCEPTIONS, &["fault"]),
+    ends("exceptions-break", EXCEPTIONS, &["break"]),
+    ends("exceptions-raise", EXCEPTIONS, &["raise"]),
+    ends("exceptions-filter", EXCEPTIONS, &["filter"]),
+    ends("exceptions-fastfail", EXCEPTIONS, &["fastfail"]),
+    ends("exceptions-terminate", EXCEPTIONS, &["terminate"]),
+    plain("exceptions_stack", EXCEPTIONS_STACK),
+    ends("exceptions_stack-overflow", EXCEPTIONS_STACK, &["overflow"]),
+    plain("handler_rules", HANDLER_RULES),
+    ends("handler_rules-final-list", HANDLER_RULES, &["final-list"]),
+    ends(
+        "handler_rules-final-list-always",
+        HANDLER_RULES,
+        &["final-list-always"],
+    ),
+    ends(
+        "handler_rules-final-frame-always",
+        HANDLER_RULES,
+        &["final-frame-always"],
+    ),
+    ends(
+        "handler_rules-final-filter",
+        HANDLER_RULES,
+        &["final-filter"],
+    ),
+    ends(
+        "handler_rules-final-filter-always",
+        HANDLER_RULES,
+        &["final-filter-always"],
+    ),
+    ends("handler_rules-answers-2", HANDLER_RULES, &["answers-2"]),
+    ends("handler_rules-answers-3", HANDLER_RULES, &["answers-3"]),
+    ends("handler_rules-answers-4", HANDLER_RULES, &["answers-4"]),
+    ends(
+        "handler_rules-answers-minus-1",
+        HANDLER_RULES,
+        &["answers-minus-1"],
+    ),
+    ends("handler_rules-outside", HANDLER_RULES, &["outside"]),
+    ends("handler_rules-odd", HANDLER_RULES, &["odd"]),
+    ends("handler_rules-segments", HANDLER_RULES, &["segments"]),
+    plain("image_rules", IMAGE_RULES),
+    plain("memory_rules", MEMORY_RULES),
+    plain("waits_many", WAITS_MANY),
+    plain("thread_control", THREAD_CONTROL),
+    plain("file_rules", FILE_RULES),
+    plain("unwinding", UNWINDING),
+    plain("thread_rules", THREAD_RULES),
+    Recording {
+        name: "thread_rules-alone",
+        kept: THREAD_RULES,
+        words: &["alone"],
+    },
+    Recording {
+        name: "thread_rules-last",
+        kept: THREAD_RULES,
+        words: &["last"],
+    },
+    Recording {
+        name: "thread_rules-other-exits",
+        kept: THREAD_RULES,
+        words: &["other-exits"],
+    },
+    plain("timer_rules", TIMER_RULES),
+    plain("library_names", LIBRARY_NAMES),
+    plain("small_answers", SMALL_ANSWERS),
+    plain("more_answers", MORE_ANSWERS),
+    ends("more_answers-fail-fast", MORE_ANSWERS, &["fail-fast"]),
+    ends(
+        "more_answers-fail-fast-record",
+        MORE_ANSWERS,
+        &["fail-fast-record"],
+    ),
+    plain("pipes_and_words", PIPES_AND_WORDS),
+    plain("pipe_rules", PIPE_RULES),
+    ends("pipe_rules-close", PIPE_RULES, &["close"]),
+    ends("pipe_rules-suspended", PIPE_RULES, &["suspended"]),
+    plain("tls_rules", TLS_RULES),
+    plain("heap_rules", HEAP_RULES),
+    plain("address_waits", ADDRESS_WAITS),
+    plain("rust_asks", RUST_ASKS),
+    plain("file_opens", FILE_OPENS),
+    plain("what_follows", WHAT_FOLLOWS),
+    ends("what_follows-leaves", WHAT_FOLLOWS, &["leaves"]),
+    ends("what_follows-stays", WHAT_FOLLOWS, &["stays"]),
+    ends("what_follows-twice", WHAT_FOLLOWS, &["twice"]),
+    plain("rust_names", RUST_NAMES),
+    plain("folder_lists", FOLDER_LISTS),
+    plain("last_words", LAST_WORDS),
+    ends("last_words-makes", LAST_WORDS, &["makes"]),
+    ends("last_words-twice", LAST_WORDS, &["twice"]),
+    ends("heap_wrong-size-null", HEAP_WRONG, &["size-null"]),
+    ends("heap_wrong-size-middle", HEAP_WRONG, &["size-middle"]),
+    ends("heap_wrong-again-freed", HEAP_WRONG, &["again-freed"]),
+    ends("heap_wrong-again-middle", HEAP_WRONG, &["again-middle"]),
+    ends("heap_wrong-long-twice", HEAP_WRONG, &["long-twice"]),
+    ends("tls_rules-terminate", TLS_RULES, &["terminate"]),
+    ends("tls_rules-returns", TLS_RULES, &["returns"]),
+    ends("handler_ends-no-filter", HANDLER_ENDS, &["no-filter"]),
+    ends("handler_ends-filter-asks", HANDLER_ENDS, &["filter-asks"]),
+    ends("handler_ends-filter-takes", HANDLER_ENDS, &["filter-takes"]),
+    ends("handler_ends-nowhere", HANDLER_ENDS, &["nowhere"]),
+    ends(
+        "handler_ends-raises-when-left",
+        HANDLER_ENDS,
+        &["raises-when-left"],
+    ),
+    ends(
+        "handler_ends-filter-changes-code",
+        HANDLER_ENDS,
+        &["filter-changes-code"],
+    ),
+    ends(
+        "handler_ends-frame-changes-code",
+        HANDLER_ENDS,
+        &["frame-changes-code"],
+    ),
+    ends(
+        "handler_ends-filter-changes-registers",
+        HANDLER_ENDS,
+        &["filter-changes-registers"],
+    ),
+    ends("handler_ends-leaves-all", HANDLER_ENDS, &["leaves-all"]),
+    ends(
+        "handler_ends-leaves-all-alone",
+        HANDLER_ENDS,
+        &["leaves-all-alone"],
+    ),
+    plain("thread_stops", THREAD_STOPS),
+    plain("memory_pages", MEMORY_PAGES),
+    ends("thread_stops-wait", THREAD_STOPS, &["wait"]),
+    ends("thread_stops-vectors", THREAD_STOPS, &["vectors"]),
+    plain("handler_edges", HANDLER_EDGES),
+    ends("handler_edges-list-raises", HANDLER_EDGES, &["list-raises"]),
+    ends(
+        "handler_edges-filter-raises",
+        HANDLER_EDGES,
+        &["filter-raises"],
+    ),
+    ends("handler_edges-instead", HANDLER_EDGES, &["instead"]),
+    ends("handler_edges-no-stack", HANDLER_EDGES, &["no-stack"]),
+    ends("handler_edges-nowhere", HANDLER_EDGES, &["nowhere"]),
+    ends("handler_edges-mxcsr", HANDLER_EDGES, &["mxcsr"]),
+    ends(
+        "handler_edges-lands-nowhere",
+        HANDLER_EDGES,
+        &["lands-nowhere"],
+    ),
+    ends("handler_edges-left-0", HANDLER_EDGES, &["left-0"]),
+    ends("handler_edges-left-2", HANDLER_EDGES, &["left-2"]),
+    ends("handler_edges-left-3", HANDLER_EDGES, &["left-3"]),
+    ends("handler_edges-left-4", HANDLER_EDGES, &["left-4"]),
+    plain("completion_port", COMPLETION_PORT),
+    plain("completion_port_threads", COMPLETION_PORT_THREADS),
+];
+/// Programs that a person runs and reads, and why no recording of them can be the same twice.
+pub const NEVER_RECORDED: [(Kept, &str); 3] = [
+    (
+        IMAGE_ENDS,
+        "it counts how a race in Windows' own loader ends, and says how long that took",
+    ),
+    (CLOCK_STEPS, "it measures times"),
+    (LAST_THREAD, "Windows says 0 in most runs, and 5 in some"),
+];
+impl Recording {
+    pub fn path(&self) -> PathBuf {
+        let folder = root().join("tests/oracle/receipts");
+        folder.join(self.name).with_extension("json")
+    }
+    /// Is this what Windows did with the program that we keep, and with these words? Whoever changes a program has to have it
+    /// recorded again.
+    pub fn check(&self, receipt: &OracleReceipt) -> Result<(), String> {
+        let file = self.kept.file;
+        let ran = &receipt.metadata;
+        if ran.binary_hash_sha256 != compute_sha256(&self.kept.read())
+            && !wrong!(ARecordOfAnotherBuild)
+        {
+            return Err(format!("{}: Windows ran another {file}", self.name));
+        }
+        let source = self.kept.source();
+        let source = fs::read(&source).map_err(|why| format!("no {}: {why}", source.display()))?;
+        if ran.source_hash_sha256 != Some(compute_sha256(&source)) {
+            return Err(format!("{}: {file} had another source", self.name));
+        }
+        let told: Vec<_> = [file]
+            .into_iter()
+            .chain(self.words.iter().copied())
+            .collect();
+        if receipt.execution.command != told {
+            let did = &receipt.execution.command;
+            return Err(format!(
+                "{}: it ran as {did:?}, and not as {told:?}",
+                self.name
+            ));
+        }
+        Ok(())
+    }
+}
+
+const TARGET: &str = "x86_64-pc-windows-msvc";
+
+/// The folder of this repository.
+pub fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+impl Kept {
+    pub fn path(&self) -> PathBuf {
+        root().join("programs").join(self.file)
+    }
+    /// The kept file. If it isn't there, nobody has seen anything, and that is no success.
+    pub fn read(&self) -> Vec<u8> {
+        let path = self.path();
+        fs::read(&path).unwrap_or_else(|why| panic!("no program at {}: {why}", path.display()))
+    }
+    /// The source of a program. If it has other files, the kept program says whether they are still the same.
+    pub fn source(&self) -> PathBuf {
+        root().join(self.package).join("src/main.rs")
+    }
+    /// Makes it from its source.
+    pub fn build(&self) -> Result<Vec<u8>, String> {
+        self.build_from(&Sources::here())
+    }
+    pub fn build_from(&self, sources: &Sources) -> Result<Vec<u8>, String> {
+        let mut flags = vec![
+            "-Cpanic=abort",
+            // Rust brings this one along.
+            "-Clinker=rust-lld",
+            // A list of names for a debugger has the folder in it where this was built, and the program has a hash of
+            // that list.
+            "-Clink-arg=/debug:none",
+            "-Clink-arg=/nodefaultlib",
+            "-Clink-arg=/subsystem:console",
+        ];
+        // Otherwise the linker writes the time into the file, and no two builds are the same.
+        if !wrong!(TheClockIsInTheFile) {
+            flags.push("-Clink-arg=/Brepro")
+        }
+        flags.push(match self.kind {
+            Kind::Program => "-Clink-arg=/entry:mainCRTStartup",
+            Kind::Library => "-Clink-arg=/entry:DllMain",
+        });
+        // The folder counts in this one, as it does for a part that lies outside of its workspace.
+        let folder = format!("-Cmetadata={}", sources.folder.display());
+        if wrong!(TheFolderIsInTheFile) {
+            flags.push(&folder)
+        }
+        // The profile of our libraries is in `Cargo.toml`. A program has one of its own.
+        let profile = match self.kind {
+            Kind::Program => "release",
+            Kind::Library => "library",
+        };
+        let built = Command::new(env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
+            .args([
+                "build",
+                "--quiet",
+                "--locked",
+                "--profile",
+                profile,
+                "--target",
+                TARGET,
+            ])
+            .arg("--manifest-path")
+            .arg(sources.folder.join(self.package).join("Cargo.toml"))
+            .arg("--target-dir")
+            .arg(&sources.into)
+            .env("CARGO_ENCODED_RUSTFLAGS", flags.join("\u{1f}"))
+            .output()
+            .map_err(|why| format!("can't start cargo: {why}"))?;
+        if !built.status.success() {
+            let said = String::from_utf8_lossy(&built.stderr);
+            return Err(format!("{} can't be built:\n{said}", self.file));
+        }
+        let made = sources.into.join(TARGET).join(profile).join(self.file);
+        fs::read(&made).map_err(|why| format!("no {}: {why}", made.display()))
+    }
+}

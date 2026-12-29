@@ -3,7 +3,7 @@
 //! Conforms strictly to:
 //! - Microsoft PE and COFF Specification (Rev 11.0)
 //! - Microsoft Learn: x64 Software Conventions
-//! - Microsoft Learn: Winternl.h (PEB, TEB, RTL_USER_PROCESS_PARAMETERS)
+//! - Microsoft Learn: the pages about PEB, TEB and RTL_USER_PROCESS_PARAMETERS
 //!
 //! Provides a pure, host-testable library (VM-free) that:
 //! 1. Parses and validates DOS, COFF, Optional PE32+, and Section headers.
@@ -14,6 +14,22 @@
 //! 6. Constructs initial user-mode runtime memory structures (TEB, PEB, Process Parameters).
 
 #![cfg_attr(not(feature = "std"), no_std)]
+// This crate reads somebody's file. Nothing may panic, wrap or lose bits, whatever the file says, and `scripts/lint.sh` lets no warning
+// pass. A module that needs an exception says so where it's declared.
+#![warn(
+    clippy::arithmetic_side_effects,
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    clippy::cast_sign_loss,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    clippy::string_slice,
+    clippy::todo,
+    clippy::unimplemented,
+    clippy::unreachable,
+    clippy::unwrap_used
+)]
 
 extern crate alloc;
 
@@ -22,12 +38,22 @@ pub mod exports;
 pub mod headers;
 pub mod imports;
 pub mod mapper;
+#[cfg(carrick_planted)]
+pub mod mistakes;
 pub mod plan;
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::cast_possible_truncation,
+    clippy::indexing_slicing,
+    clippy::unwrap_used,
+    reason = "it writes what a new program finds in its memory, and reads nobody's file"
+)]
 pub mod process_memory;
 pub mod relocations;
 pub mod tls;
 
 // Re-export primary types for ease of use
+pub use carrick_nt_abi::Rva;
 pub use error::{ExportError, ImportError, MappingError, PeError, RelocationError, TlsError};
 pub use exports::{
     parse_export_directory, ExportDirectoryInfo, ExportEntry, ExportTarget, PeExportProvider,
@@ -39,18 +65,16 @@ pub use headers::{
 };
 pub use imports::{
     parse_all_imports, parse_and_resolve_imports, parse_delay_import_directory,
-    parse_import_directory, ExportProvider, ImportKind, ImportSymbol, RawImport,
-    StubExportProvider,
+    parse_import_directory, ExportProvider, ImportKind, ImportSymbol, ImportSymbolRef, RawImport,
+    StubExportProvider, MAX_IMPORTS, MAX_IMPORT_NAME_LEN,
 };
 pub use mapper::PeLoader;
 pub use plan::{
-    FileRange, ImportBinding, MappedRegion, MappingPlan, PageProtection, RelocationDelta,
-    VirtualAddress, VirtualRange,
+    FileRange, ImportBinding, MappedRegion, MappingPlan, PageProtection, VirtualAddress,
+    VirtualRange,
 };
 pub use process_memory::{
     encode_command_line, encode_environment_block, ProcessMemoryConfig, ProcessMemoryImage,
-    STD_ERROR_HANDLE_VAL, STD_INPUT_HANDLE_VAL, STD_OUTPUT_HANDLE_VAL, TEB_OFFSET_CLIENT_ID,
-    TEB_OFFSET_PEB, TEB_OFFSET_SELF,
 };
-pub use relocations::{BaseRelocationBlock, RelocationType};
+pub use relocations::{Places, Relocations};
 pub use tls::TlsDirectoryInfo;

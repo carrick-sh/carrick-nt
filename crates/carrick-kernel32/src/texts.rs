@@ -1,0 +1,129 @@
+//! Texts in the letters of a code page, which is UTF-8, and in UTF-16.
+//!
+//! What a text becomes is in `carrick-nt-user`, where it can be tested. Here are the calls.
+use crate::{gives, taken, text, SetLastError};
+use carrick_nt_abi::{GuestVa, Win32Error};
+use carrick_nt_user::{Into, Length, ObjectName, Rewrite, CODE_PAGE};
+
+/// Each unit of a text, as it lies there. A program may change it at the same time, so each is read only once.
+///
+/// # Safety
+/// So many of them have to be there, or a zero.
+unsafe fn units<T: Copy + Default + PartialEq>(
+    from: *const T,
+    length: Length,
+) -> impl Iterator<Item = T> {
+    let (mut nth, mut is_over) = (0, false);
+    core::iter::from_fn(move || {
+        if is_over || length == Length::Units(nth) {
+            return None;
+        }
+        // SAFETY: as above.
+        let its = unsafe { taken(from.wrapping_add(nth)) };
+        is_over = length == Length::ToItsZero && its == T::default();
+        nth += 1;
+        Some(its)
+    })
+}
+fn or_none(count: Result<i32, Win32Error>) -> i32 {
+    count.unwrap_or_else(|why| {
+        SetLastError(why);
+        0
+    })
+}
+/// Whether both places can be right.
+fn places<A, B>(from: *const A, to: *mut B, room: i32) -> Result<(), Win32Error> {
+    let is_wrong = from.is_null() || room != 0 && (to.is_null() || to.addr() == from.addr());
+    if is_wrong {
+        return Err(Win32Error::INVALID_PARAMETER);
+    }
+    Ok(())
+}
+
+/// Citations:
+/// - Microsoft Learn: MultiByteToWideChar function
+///
+/// # Safety
+/// The text has to be there, and the room.
+#[no_mangle]
+pub unsafe extern "system" fn MultiByteToWideChar(
+    page: u32,
+    how: u32,
+    from: *const u8,
+    len: i32,
+    to: *mut u16,
+    room: i32,
+) -> i32 {
+    let ask = places(from, to, room).and_then(|()| Rewrite::of(Into::Wide, page, how, len, room));
+    or_none(
+        ask.and_then(|ask| ask.widens(units(from, ask.length), |at, unit| gives(to.add(at), unit))),
+    )
+}
+/// "For the CP_UTF7 and CP_UTF8 settings for CodePage, this parameter must be set to NULL" stands there for each of the last two.
+///
+/// Citations:
+/// - Microsoft Learn: WideCharToMultiByte function
+///
+/// # Safety
+/// As above.
+#[no_mangle]
+pub unsafe extern "system" fn WideCharToMultiByte(
+    page: u32,
+    how: u32,
+    from: *const u16,
+    len: i32,
+    to: *mut u8,
+    room: i32,
+    instead: GuestVa,
+    was_instead: GuestVa,
+) -> i32 {
+    if instead != GuestVa::NULL || was_instead != GuestVa::NULL {
+        return or_none(Err(Win32Error::INVALID_PARAMETER));
+    }
+    let ask = places(from, to, room).and_then(|()| Rewrite::of(Into::Narrow, page, how, len, room));
+    or_none(
+        ask.and_then(|ask| {
+            ask.narrows(units(from, ask.length), |at, byte| gives(to.add(at), byte))
+        }),
+    )
+}
+/// Citations:
+/// - Microsoft Learn: GetACP function
+#[no_mangle]
+pub extern "system" fn GetACP() -> u32 {
+    CODE_PAGE
+}
+/// Nothing is a console here, and Windows gives a program without one the same answer.
+///
+/// Citations:
+/// - Microsoft Learn: GetConsoleOutputCP function
+#[no_mangle]
+pub extern "system" fn GetConsoleOutputCP() -> u32 {
+    CODE_PAGE
+}
+/// Citations:
+/// - Microsoft Learn: lstrlenW function
+///
+/// # Safety
+/// The text has to be there, or null.
+#[no_mangle]
+pub unsafe extern "system" fn lstrlenW(its: *const u16) -> i32 {
+    if its.is_null() {
+        return 0;
+    }
+    i32::try_from(text(its).len()).unwrap_or(i32::MAX)
+}
+
+/// Room for a name: `MAX_PATH`.
+const NAME: usize = ObjectName::ROOM;
+/// The name of a library or a mutex, for the functions that want UTF-16. `None` if it's longer than any that is there.
+///
+/// # Safety
+/// It has to be there, up to its zero.
+pub(crate) unsafe fn wide_name(name: *const u8) -> Option<[u16; NAME]> {
+    let mut its = [0; NAME];
+    let ask = Rewrite::of(Into::Wide, CODE_PAGE, 0, -1, NAME as i32).ok()?;
+    ask.widens(units(name, ask.length), |at, unit| its[at] = unit)
+        .ok()?;
+    Some(its)
+}

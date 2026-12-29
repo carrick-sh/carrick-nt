@@ -1,0 +1,28 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "handler_edges",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "5b76adce45a972b73671c63511d58eb15696ee2116e7248c697bdacd2f5315fc",
+    "binary_hash_sha256": "3e40c6057579f05da9e16149d0dc6c61817507a90fc11448734a130400228115",
+    "captured_at_utc": "2026-12-28T01:24:04Z",
+    "runs": 20
+  },
+  "execution": {
+    "command": [
+      "handler_edges.exe",
+      "left-2"
+    ],
+    "exit_code": -1073741786,
+    "stdout_raw": "frame 2 answers while it's left\r\n  the list hears 0xe0000001 flags 0x80\r\n  frame 2 hears 0xe0000001 flags 0x80\r\n  frame 1 hears 0xe0000001 flags 0x80\r\n  it takes it\r\n  frame 2 hears 0xe0000001 flags 0x2\r\n  it says: 2\r\n  the list hears 0xc0000026 flags 0x81\r\n  frame 2 hears 0xc0000026 flags 0x91\r\n  frame 1 hears 0xc0000026 flags 0x91\r\n  the filter hears 0xc0000026 flags 0x81\r\n  frame 2 hears 0xc0000026 flags 0x2\r\n  frame 1 hears 0xc0000026 flags 0x2\r\n",
+    "stdout_base64": "ZnJhbWUgMiBhbnN3ZXJzIHdoaWxlIGl0J3MgbGVmdA0KICB0aGUgbGlzdCBoZWFycyAweGUwMDAwMDAxIGZsYWdzIDB4ODANCiAgZnJhbWUgMiBoZWFycyAweGUwMDAwMDAxIGZsYWdzIDB4ODANCiAgZnJhbWUgMSBoZWFycyAweGUwMDAwMDAxIGZsYWdzIDB4ODANCiAgaXQgdGFrZXMgaXQNCiAgZnJhbWUgMiBoZWFycyAweGUwMDAwMDAxIGZsYWdzIDB4Mg0KICBpdCBzYXlzOiAyDQogIHRoZSBsaXN0IGhlYXJzIDB4YzAwMDAwMjYgZmxhZ3MgMHg4MQ0KICBmcmFtZSAyIGhlYXJzIDB4YzAwMDAwMjYgZmxhZ3MgMHg5MQ0KICBmcmFtZSAxIGhlYXJzIDB4YzAwMDAwMjYgZmxhZ3MgMHg5MQ0KICB0aGUgZmlsdGVyIGhlYXJzIDB4YzAwMDAwMjYgZmxhZ3MgMHg4MQ0KICBmcmFtZSAyIGhlYXJzIDB4YzAwMDAwMjYgZmxhZ3MgMHgyDQogIGZyYW1lIDEgaGVhcnMgMHhjMDAwMDAyNiBmbGFncyAweDINCg==",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

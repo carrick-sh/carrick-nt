@@ -1,0 +1,17 @@
+[package]
+name = "carrick-nt-user"
+description = "What our own ntdll and kernel32 know that needs no kernel"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+carrick-nt-abi.workspace = true
+carrick-wire.workspace = true
+
+[dev-dependencies]
+loom.workspace = true

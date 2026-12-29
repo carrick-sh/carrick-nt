@@ -3,24 +3,17 @@
 use carrick_pe_loader::headers::{
     IMAGE_SCN_CNT_INITIALIZED_DATA, IMAGE_SCN_MEM_DISCARDABLE, IMAGE_SCN_MEM_READ,
 };
-use std::fs;
-use std::path::{Path, PathBuf};
+use std::{fs, path::Path};
 
-pub fn get_workspace_root() -> PathBuf {
-    let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
-    if manifest
-        .join("tests/oracle/fixtures/hello_console.exe")
-        .exists()
-    {
-        manifest.to_path_buf()
-    } else {
-        manifest.parent().unwrap().parent().unwrap().to_path_buf()
-    }
+/// One of the programs that this repository keeps. `carrick-conformance-nt` checks that they are what their sources make.
+pub fn kept(file: &str) -> Vec<u8> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../programs")
+        .join(file);
+    fs::read(&path).unwrap_or_else(|why| panic!("no program at {}: {why}", path.display()))
 }
-
 pub fn get_hello_console_bytes() -> Vec<u8> {
-    let path = get_workspace_root().join("tests/oracle/fixtures/hello_console.exe");
-    fs::read(&path).expect("failed to read hello_console.exe fixture")
+    kept("hello_console.exe")
 }
 
 /// Constructs a valid PE binary with a synthetic .reloc section added.

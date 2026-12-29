@@ -7,6 +7,21 @@ use crate::error::TlsError;
 use crate::headers::{PeHeaders, IMAGE_DIRECTORY_ENTRY_TLS};
 use crate::plan::{VirtualAddress, VirtualRange};
 use alloc::vec::Vec;
+use carrick_nt_abi::{Image, Rva};
+use carrick_wire::{laid_out, record, wrong};
+
+record! {
+    /// On-disk `IMAGE_TLS_DIRECTORY64` (40 bytes).
+    struct RawTlsDirectory64 {
+        start_raw_data: u64,
+        end_raw_data: u64,
+        address_of_index: u64,
+        address_of_callbacks: u64,
+        size_of_zero_fill: u32,
+        characteristics: u32,
+    }
+}
+const _: () = laid_out(size_of::<RawTlsDirectory64>() == 40);
 
 /// Parsed information from `IMAGE_TLS_DIRECTORY64`.
 /// Microsoft PE and COFF Specification (Rev 11.0) Section 6.7.1: The TLS Directory.
@@ -46,30 +61,22 @@ pub fn parse_tls_directory(
         });
     }
 
-    let dir_offset = headers
-        .rva_to_file_offset(dir_rva, file_bytes.len())
-        .map_err(|_| TlsError::DirectoryOutOfBounds {
-            rva: dir_rva,
-            size: tls_dir.size,
-        })?;
-
-    if dir_offset
-        .checked_add(40)
-        .is_none_or(|end| end > file_bytes.len())
-    {
-        return Err(TlsError::DirectoryOutOfBounds {
-            rva: dir_rva,
-            size: tls_dir.size,
-        });
-    }
-
-    let raw = &file_bytes[dir_offset..dir_offset + 40];
-    let start_raw_data = u64::from_le_bytes(raw[0..8].try_into().unwrap());
-    let end_raw_data = u64::from_le_bytes(raw[8..16].try_into().unwrap());
-    let address_of_index = u64::from_le_bytes(raw[16..24].try_into().unwrap());
-    let address_of_callbacks = u64::from_le_bytes(raw[24..32].try_into().unwrap());
-    let size_of_zero_fill = u32::from_le_bytes(raw[32..36].try_into().unwrap());
-    let characteristics = u32::from_le_bytes(raw[36..40].try_into().unwrap());
+    let parts = headers.parts(file_bytes);
+    let image = Image::in_file(&parts);
+    let raw: RawTlsDirectory64 =
+        image
+            .at(dir_rva)
+            .and_then(|mut its| its.take())
+            .ok_or(TlsError::DirectoryOutOfBounds {
+                rva: dir_rva,
+                size: tls_dir.size,
+            })?;
+    let start_raw_data = raw.start_raw_data;
+    let end_raw_data = raw.end_raw_data;
+    let address_of_index = raw.address_of_index;
+    let address_of_callbacks = raw.address_of_callbacks;
+    let size_of_zero_fill = raw.size_of_zero_fill;
+    let characteristics = raw.characteristics;
 
     if start_raw_data > end_raw_data {
         return Err(TlsError::InvalidRawDataRange {
@@ -84,22 +91,19 @@ pub fn parse_tls_directory(
     };
 
     let mut callbacks = Vec::new();
-    let preferred_base = headers.optional.image_base;
 
     if address_of_callbacks != 0 {
-        // If the callbacks address falls inside preferred image base
-        if address_of_callbacks >= preferred_base {
-            let cb_rva = (address_of_callbacks - preferred_base) as u32;
-            if let Ok(mut cb_off) = headers.rva_to_file_offset(cb_rva, file_bytes.len()) {
-                while cb_off + 8 <= file_bytes.len() {
-                    let fn_ptr =
-                        u64::from_le_bytes(file_bytes[cb_off..cb_off + 8].try_into().unwrap());
-                    if fn_ptr == 0 {
-                        break;
-                    }
-                    callbacks.push(VirtualAddress::new(fn_ptr));
-                    cb_off += 8;
-                }
+        let lost = TlsError::UnmappedCallbackAddress(address_of_callbacks);
+        let rva = address_of_callbacks.checked_sub(headers.optional.image_base);
+        let rva = rva.and_then(|rva| u32::try_from(rva).ok()).map(Rva);
+        let rva = rva.ok_or(lost.clone())?;
+        let mut list = image.at(rva).ok_or(lost)?;
+        loop {
+            match list.take::<u64>() {
+                Some(0) => break,
+                Some(callback) => callbacks.push(VirtualAddress::new(callback)),
+                None if wrong!(CallbacksWithoutAnEnd) => break,
+                None => return Err(TlsError::NoEnd { rva }),
             }
         }
     }

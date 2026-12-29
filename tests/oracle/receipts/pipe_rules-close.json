@@ -1,0 +1,28 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "pipe_rules",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "3943cc1f15dff670c9e8152ebaa790379727d6ffc699ef516fe0f178b547adc2",
+    "binary_hash_sha256": "b7b36e9fe4241a4f9384e2790d84f754f8589f1c49ed00041b98206137d7b4c1",
+    "captured_at_utc": "2026-12-28T16:21:50Z",
+    "runs": 20
+  },
+  "execution": {
+    "command": [
+      "pipe_rules.exe",
+      "close"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "the handle of a waiting read is closed: that waits too true\r\n  the read: it still waits\r\n  2 bytes come: the read: 1 error 777 count 2\r\n  the close still waits false\r\n",
+    "stdout_base64": "dGhlIGhhbmRsZSBvZiBhIHdhaXRpbmcgcmVhZCBpcyBjbG9zZWQ6IHRoYXQgd2FpdHMgdG9vIHRydWUNCiAgdGhlIHJlYWQ6IGl0IHN0aWxsIHdhaXRzDQogIDIgYnl0ZXMgY29tZTogdGhlIHJlYWQ6IDEgZXJyb3IgNzc3IGNvdW50IDINCiAgdGhlIGNsb3NlIHN0aWxsIHdhaXRzIGZhbHNlDQo=",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

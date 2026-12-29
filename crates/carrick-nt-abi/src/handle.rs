@@ -24,14 +24,11 @@ impl NtHandle {
     /// Current thread pseudo-handle (NtCurrentThread, -2 as u64).
     pub const CURRENT_THREAD: Self = Self(0xFFFF_FFFF_FFFF_FFFE);
 
-    /// Standard Input pseudo-handle (STD_INPUT_HANDLE, -10 as u64).
-    pub const STD_INPUT: Self = Self(0xFFFF_FFFF_FFFF_FFF6);
-
-    /// Standard Output pseudo-handle (STD_OUTPUT_HANDLE, -11 as u64).
-    pub const STD_OUTPUT: Self = Self(0xFFFF_FFFF_FFFF_FFF5);
-
-    /// Standard Error pseudo-handle (STD_ERROR_HANDLE, -12 as u64).
-    pub const STD_ERROR: Self = Self(0xFFFF_FFFF_FFFF_FFF4);
+    /// What a process has when it begins: its input, its output and its error output. The numbers are ours. A program gets them
+    /// from `GetStdHandle`, whose arguments -10, -11 and -12 are no handles.
+    pub const FIRST_INPUT: Self = Self(4);
+    pub const FIRST_OUTPUT: Self = Self(8);
+    pub const FIRST_ERROR: Self = Self(12);
 
     /// Creates an `NtHandle` from a raw 64-bit value.
     #[inline]
@@ -76,12 +73,12 @@ impl fmt::Debug for NtHandle {
             write!(f, "NtHandle(CURRENT_PROCESS)")
         } else if *self == Self::CURRENT_THREAD {
             write!(f, "NtHandle(CURRENT_THREAD)")
-        } else if *self == Self::STD_INPUT {
-            write!(f, "NtHandle(STD_INPUT)")
-        } else if *self == Self::STD_OUTPUT {
-            write!(f, "NtHandle(STD_OUTPUT)")
-        } else if *self == Self::STD_ERROR {
-            write!(f, "NtHandle(STD_ERROR)")
+        } else if *self == Self::FIRST_INPUT {
+            write!(f, "NtHandle(FIRST_INPUT)")
+        } else if *self == Self::FIRST_OUTPUT {
+            write!(f, "NtHandle(FIRST_OUTPUT)")
+        } else if *self == Self::FIRST_ERROR {
+            write!(f, "NtHandle(FIRST_ERROR)")
         } else if *self == Self::NULL {
             write!(f, "NtHandle(NULL)")
         } else {

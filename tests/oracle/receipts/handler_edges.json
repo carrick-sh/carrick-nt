@@ -1,0 +1,27 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "handler_edges",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "5b76adce45a972b73671c63511d58eb15696ee2116e7248c697bdacd2f5315fc",
+    "binary_hash_sha256": "3e40c6057579f05da9e16149d0dc6c61817507a90fc11448734a130400228115",
+    "captured_at_utc": "2026-12-28T00:50:02Z",
+    "runs": 20
+  },
+  "execution": {
+    "command": [
+      "handler_edges.exe"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "the program has settings of its own\r\n  the handler begins with control 0x0a7f status 0x0000 mxcsr 0x7f80\r\n  the program has mxcsr 0x7f80 again\r\nthe program has an error pending\r\n  the handler begins with control 0x037b status 0x8084 mxcsr 0x1f80\r\n  the program has mxcsr 0x1f80 again\r\nthe data segments: ds 0x2b es 0x2b fs 0x53 gs 0x2b\r\n",
+    "stdout_base64": "dGhlIHByb2dyYW0gaGFzIHNldHRpbmdzIG9mIGl0cyBvd24NCiAgdGhlIGhhbmRsZXIgYmVnaW5zIHdpdGggY29udHJvbCAweDBhN2Ygc3RhdHVzIDB4MDAwMCBteGNzciAweDdmODANCiAgdGhlIHByb2dyYW0gaGFzIG14Y3NyIDB4N2Y4MCBhZ2Fpbg0KdGhlIHByb2dyYW0gaGFzIGFuIGVycm9yIHBlbmRpbmcNCiAgdGhlIGhhbmRsZXIgYmVnaW5zIHdpdGggY29udHJvbCAweDAzN2Igc3RhdHVzIDB4ODA4NCBteGNzciAweDFmODANCiAgdGhlIHByb2dyYW0gaGFzIG14Y3NyIDB4MWY4MCBhZ2Fpbg0KdGhlIGRhdGEgc2VnbWVudHM6IGRzIDB4MmIgZXMgMHgyYiBmcyAweDUzIGdzIDB4MmINCg==",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

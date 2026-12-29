@@ -8,20 +8,38 @@
 
 #![no_std]
 
+pub mod error;
+pub mod exception;
+pub mod exports;
+pub mod file;
 pub mod handle;
+pub mod handlers;
+pub mod image;
+pub mod machine;
+pub mod memory;
 pub mod pointer;
+pub mod port;
 pub mod service;
+pub mod slots;
 pub mod status;
 pub mod wire;
 
 // Re-export primary types for ease of use
+pub use error::Win32Error;
+pub use file::{FileFacts, FolderEntry, Opens};
 pub use handle::NtHandle;
+pub use handlers::{End, List, Turn};
+pub use image::{Bytes, Image, NoText, Part, Rva};
+pub use machine::{HandleKind, SystemInfo, VersionInformation};
+pub use memory::{MemoryInformation, PageKind, Protection};
 pub use pointer::{ByteCount, GuestPtr, GuestVa, UserLength};
+pub use port::OverlappedEntry;
 pub use service::NtServiceId;
+pub use slots::ThreadSlots;
 pub use status::NtStatus;
 pub use wire::{
-    eq_ignore_ascii_case_utf16, find_environment_variable, ClientId, CurDir, IoStatusBlock,
-    ObjectAttributes, Peb, RtlUserProcessParameters, Teb, UnicodeString,
+    eq_ignore_ascii_case_utf16, find_environment_variable, IoStatusBlock, LoadedImage,
+    ObjectAttributes, OurParameters, Peb, RtlUserProcessParameters, Teb, ThreadData, UnicodeString,
 };
 
 #[cfg(test)]
@@ -51,9 +69,9 @@ mod tests {
         assert!(NtHandle::INVALID.is_invalid());
         assert!(NtHandle::CURRENT_PROCESS.is_pseudo());
         assert!(NtHandle::CURRENT_THREAD.is_pseudo());
-        assert!(NtHandle::STD_OUTPUT.is_pseudo());
+        assert!(!NtHandle::FIRST_OUTPUT.is_pseudo());
         assert_eq!(NtHandle::CURRENT_PROCESS.as_u64(), 0xFFFF_FFFF_FFFF_FFFF);
-        assert_eq!(NtHandle::STD_OUTPUT.as_u64(), 0xFFFF_FFFF_FFFF_FFF5);
+        assert_eq!(NtHandle::FIRST_OUTPUT.as_u64(), 8);
     }
 
     #[test]
@@ -65,7 +83,10 @@ mod tests {
         assert_eq!(NtServiceId::from_u32(2), Some(NtServiceId::NtWriteFile));
         assert_eq!(NtServiceId::from_u32(3), Some(NtServiceId::NtClose));
         assert_eq!(NtServiceId::from_u32(0), None);
-        assert_eq!(NtServiceId::from_u32(4), None);
+        // One behind the other from 1 on, and each number is its own.
+        let is_one = |nr: &u32| NtServiceId::from_u32(*nr).is_some_and(|its| its as u32 == *nr);
+        let behind = (1..).find(|nr| !is_one(nr)).expect("it ends");
+        assert!((behind..behind + 1000).all(|nr| NtServiceId::from_u32(nr).is_none()));
     }
 
     #[test]
@@ -93,47 +114,6 @@ mod tests {
             offset_of!(ObjectAttributes, security_quality_of_service),
             40
         );
-
-        assert_eq!(size_of::<ClientId>(), 16);
-        assert_eq!(align_of::<ClientId>(), 8);
-        assert_eq!(offset_of!(ClientId, unique_process), 0);
-        assert_eq!(offset_of!(ClientId, unique_thread), 8);
-
-        assert_eq!(size_of::<CurDir>(), 24);
-        assert_eq!(align_of::<CurDir>(), 8);
-        assert_eq!(offset_of!(CurDir, dos_path), 0);
-        assert_eq!(offset_of!(CurDir, handle), 16);
-
-        assert_eq!(size_of::<RtlUserProcessParameters>(), 136);
-        assert_eq!(align_of::<RtlUserProcessParameters>(), 8);
-        assert_eq!(offset_of!(RtlUserProcessParameters, maximum_length), 0);
-        assert_eq!(offset_of!(RtlUserProcessParameters, length), 4);
-        assert_eq!(offset_of!(RtlUserProcessParameters, flags), 8);
-        assert_eq!(offset_of!(RtlUserProcessParameters, debug_flags), 12);
-        assert_eq!(offset_of!(RtlUserProcessParameters, console_handle), 16);
-        assert_eq!(offset_of!(RtlUserProcessParameters, console_flags), 24);
-        assert_eq!(offset_of!(RtlUserProcessParameters, standard_input), 32);
-        assert_eq!(offset_of!(RtlUserProcessParameters, standard_output), 40);
-        assert_eq!(offset_of!(RtlUserProcessParameters, standard_error), 48);
-        assert_eq!(offset_of!(RtlUserProcessParameters, current_directory), 56);
-        assert_eq!(offset_of!(RtlUserProcessParameters, dll_path), 80);
-        assert_eq!(offset_of!(RtlUserProcessParameters, image_path_name), 96);
-        assert_eq!(offset_of!(RtlUserProcessParameters, command_line), 112);
-        assert_eq!(offset_of!(RtlUserProcessParameters, environment), 128);
-
-        assert_eq!(size_of::<Peb>(), 40);
-        assert_eq!(align_of::<Peb>(), 8);
-        assert_eq!(offset_of!(Peb, being_debugged), 2);
-        assert_eq!(offset_of!(Peb, mutant), 8);
-        assert_eq!(offset_of!(Peb, image_base_address), 16);
-        assert_eq!(offset_of!(Peb, loader_data), 24);
-        assert_eq!(offset_of!(Peb, process_parameters), 32);
-
-        assert_eq!(size_of::<Teb>(), 104);
-        assert_eq!(align_of::<Teb>(), 8);
-        assert_eq!(offset_of!(Teb, teb_self), 48);
-        assert_eq!(offset_of!(Teb, client_id), 64);
-        assert_eq!(offset_of!(Teb, process_environment_block), 96);
     }
 
     #[test]

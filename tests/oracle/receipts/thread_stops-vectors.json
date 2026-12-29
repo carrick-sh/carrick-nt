@@ -1,0 +1,28 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "thread_stops",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "e5dfeb958edff1501fb2fcb70eff889e790165a973d29d49ffa8530abc6a8f2a",
+    "binary_hash_sha256": "4fa6ade6f5bda36b9b87bb4afb44ae87530b962e3b1d1ffd9a7dcb98ccbf0692",
+    "captured_at_utc": "2026-12-28T04:33:42Z",
+    "runs": 20
+  },
+  "execution": {
+    "command": [
+      "thread_stops.exe",
+      "vectors"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "set control: 1 error 777\r\n  asked again, it's there: true\r\n  it ends with: 42\r\n  its stack is the new one: true\r\n  changed: nothing\r\nset integer, rip and rsp are 0: 1 error 777\r\n  it ends with: 42\r\n  changed: rax 0x2a r15 0x2b\r\nset floating point: 1 error 777\r\n  changed: xmm5 0x2c 0x1010101010101115\r\nset no part: 1 error 777\r\n  changed: nothing\r\nset no flags: 1 error 777\r\n  changed: nothing\r\n",
+    "stdout_base64": "c2V0IGNvbnRyb2w6IDEgZXJyb3IgNzc3DQogIGFza2VkIGFnYWluLCBpdCdzIHRoZXJlOiB0cnVlDQogIGl0IGVuZHMgd2l0aDogNDINCiAgaXRzIHN0YWNrIGlzIHRoZSBuZXcgb25lOiB0cnVlDQogIGNoYW5nZWQ6IG5vdGhpbmcNCnNldCBpbnRlZ2VyLCByaXAgYW5kIHJzcCBhcmUgMDogMSBlcnJvciA3NzcNCiAgaXQgZW5kcyB3aXRoOiA0Mg0KICBjaGFuZ2VkOiByYXggMHgyYSByMTUgMHgyYg0Kc2V0IGZsb2F0aW5nIHBvaW50OiAxIGVycm9yIDc3Nw0KICBjaGFuZ2VkOiB4bW01IDB4MmMgMHgxMDEwMTAxMDEwMTAxMTE1DQpzZXQgbm8gcGFydDogMSBlcnJvciA3NzcNCiAgY2hhbmdlZDogbm90aGluZw0Kc2V0IG5vIGZsYWdzOiAxIGVycm9yIDc3Nw0KICBjaGFuZ2VkOiBub3RoaW5nDQo=",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "exceptions_stack",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "cbd5d6c829cdbaee5e56eb8b8b814122ca6e0c2b85aa16a2bf77742a4ef38184",
+    "binary_hash_sha256": "47981a4a3bc38ada8ce15545d87772295fa5df073c1b7f094beb066cc1eca0b9",
+    "captured_at_utc": "2026-12-27T20:56:50Z",
+    "runs": 20
+  },
+  "execution": {
+    "command": [
+      "exceptions_stack.exe"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "write the stack 512 KiB further down: 0xc0000005 flags 0x0 eflags 0x10246\r\n  address at+0 rip at+0\r\n  2 arguments: 0x1 rsp-0x80000\r\nuse the whole stack, page by page: 0xc00000fd\r\n  arguments: 2\r\n",
+    "stdout_base64": "d3JpdGUgdGhlIHN0YWNrIDUxMiBLaUIgZnVydGhlciBkb3duOiAweGMwMDAwMDA1IGZsYWdzIDB4MCBlZmxhZ3MgMHgxMDI0Ng0KICBhZGRyZXNzIGF0KzAgcmlwIGF0KzANCiAgMiBhcmd1bWVudHM6IDB4MSByc3AtMHg4MDAwMA0KdXNlIHRoZSB3aG9sZSBzdGFjaywgcGFnZSBieSBwYWdlOiAweGMwMDAwMGZkDQogIGFyZ3VtZW50czogMg0K",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

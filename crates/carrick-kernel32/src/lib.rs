@@ -2,16 +2,34 @@
 //!
 //! Citations:
 //! - docs/design/ntdll-bootstrap.md Section 2.3 & 3.8: Standard Handles & Console Initialization
-//! - Microsoft Learn: Win32 Console & Process APIs (GetStdHandle, WriteFile, WriteConsole, ExitProcess)
+//! - Microsoft Learn: Win32 Console & Process APIs (GetStdHandle, WriteFile, ExitProcess)
 //! - Microsoft Learn: winternl.h (PEB, RTL_USER_PROCESS_PARAMETERS)
 //! - Clean-Room Rules: No Wine/ReactOS, no leaked Microsoft code.
+//!
+//! **A function is exported only if real Windows has been asked about it.** A program that wants another one doesn't start, and hears its
+//! name. A test reads the exports of the built file: `every_export_has_its_question`.
 
+#![cfg(windows)]
 #![no_std]
 
-use carrick_nt_abi::{GuestVa, IoStatusBlock, NtHandle, NtStatus, Peb, RtlUserProcessParameters};
-use core::panic::PanicInfo;
+mod files;
+mod go_asks;
+mod heap;
+mod libraries;
+mod mutexes;
+mod texts;
+mod words;
 
-#[link(name = "ntdll")]
+use carrick_nt_abi::{
+    GuestVa, IoStatusBlock, MemoryInformation, NtHandle, NtStatus, OverlappedEntry, Peb,
+    RtlUserProcessParameters, SystemInfo, Teb, ThreadSlots, Win32Error,
+};
+use carrick_nt_user::{guarantee, Change, ControlHandlers, ErrorMode, Slots};
+use core::panic::PanicInfo;
+use files::{read_from, Overlapped};
+
+// The compiler makes what the linker needs for this by itself.
+#[link(name = "ntdll", kind = "raw-dylib")]
 extern "system" {
     fn NtWriteFile(
         file_handle: NtHandle,
@@ -25,21 +43,136 @@ extern "system" {
         key: *const u32,
     ) -> NtStatus;
 
-    fn RtlExitUserProcess(exit_status: u32) -> !;
+    fn NtReadFile(
+        file_handle: NtHandle,
+        event: NtHandle,
+        apc_routine: GuestVa,
+        apc_context: GuestVa,
+        io_status_block: *mut IoStatusBlock,
+        buffer: *mut u8,
+        length: u32,
+        byte_offset: GuestVa,
+        key: *const u32,
+    ) -> NtStatus;
+    fn carrick_exit_process(exit_status: u32) -> !;
+    fn carrick_ends_now(exit_status: u32) -> !;
+    fn carrick_end_process(process: NtHandle, exit_status: u32) -> NtStatus;
+    fn carrick_add_handler(is_first: u32, at_the_front: u32, handler: GuestVa) -> GuestVa;
+    fn carrick_remove_handler(is_first: u32, handle: GuestVa) -> u32;
+    fn carrick_set_filter(filter: GuestVa) -> GuestVa;
+    fn carrick_close(handle: NtHandle) -> NtStatus;
+    fn carrick_wait(object: NtHandle, milliseconds: u32) -> NtStatus;
+    fn carrick_wait_for_any(
+        count: u32,
+        handles: *const NtHandle,
+        milliseconds: u32,
+        to: *mut u32,
+    ) -> NtStatus;
+    fn carrick_sleep(milliseconds: u32) -> NtStatus;
+    fn carrick_make_event(stays: u32, is_set: u32, to: *mut NtHandle) -> NtStatus;
+    fn carrick_set_event(event: NtHandle, is_set: u32) -> NtStatus;
+    fn carrick_make_mutex(
+        is_owned: u32,
+        name: *const u16,
+        units: u32,
+        is_global: u32,
+        to: *mut NtHandle,
+        was_there: *mut u32,
+    ) -> NtStatus;
+    fn carrick_let_mutex_go(mutex: NtHandle) -> NtStatus;
+    fn carrick_make_timer(stays: u32, to: *mut NtHandle) -> NtStatus;
+    fn carrick_set_timer(timer: NtHandle, first: i64, period: u32) -> NtStatus;
+    fn carrick_stop_timer(timer: NtHandle) -> NtStatus;
+    fn carrick_tell_time(to: *mut [u64; 2]);
+    fn carrick_tell_machine(to: *mut [u64; 2]);
+    fn carrick_tell_handle(handle: NtHandle, to: *mut u32) -> NtStatus;
+    fn carrick_copy_handle(handle: NtHandle, to: *mut NtHandle) -> NtStatus;
+    fn carrick_make_port(to: *mut NtHandle) -> NtStatus;
+    fn carrick_put_packet(port: NtHandle, bytes: u32, key: u64, overlapped: GuestVa) -> NtStatus;
+    fn carrick_take_packets(
+        port: NtHandle,
+        entries: *mut OverlappedEntry,
+        room: u32,
+        milliseconds: u32,
+        to: *mut u32,
+    ) -> NtStatus;
+    fn carrick_make_thread(
+        runs: GuestVa,
+        argument: GuestVa,
+        stack: u64,
+        to: *mut [u64; 2],
+        waits: u32,
+    ) -> NtStatus;
+    fn carrick_stop_thread(thread: NtHandle, to: *mut u32) -> NtStatus;
+    fn carrick_let_thread_go(thread: NtHandle, to: *mut u32) -> NtStatus;
+    fn carrick_tell_registers(thread: NtHandle, context: GuestVa) -> NtStatus;
+    fn carrick_set_registers(thread: NtHandle, context: GuestVa) -> NtStatus;
+    fn carrick_allocate(
+        at: GuestVa,
+        bytes: u64,
+        how: u32,
+        protection: u32,
+        to: *mut GuestVa,
+    ) -> NtStatus;
+    fn carrick_free(at: GuestVa, bytes: u64, how: u32) -> NtStatus;
+    fn carrick_protect(at: GuestVa, bytes: u64, protection: u32, old: GuestVa) -> NtStatus;
+    fn carrick_tell_memory(at: GuestVa, to: GuestVa) -> NtStatus;
+    fn carrick_exit_thread(code: u32) -> !;
+    fn carrick_fail_fast(code: u32) -> !;
+    fn carrick_tell_thread(thread: NtHandle, to: *mut [u32; 2]) -> NtStatus;
+}
+// `in_ntdll` jumps to these. Nobody calls them from here, so their arguments are left out.
+#[link(name = "ntdll", kind = "raw-dylib")]
+extern "system" {
+    fn carrick_capture();
+    fn carrick_raise();
+    fn carrick_unwind();
+    fn carrick_function_entry();
+    fn carrick_step_up();
 }
 
-/// DLL Entry Point for KERNEL32.dll.
-///
-/// # Safety
-/// Called by the PE loader during DLL initialization or detachment.
-#[no_mangle]
-pub unsafe extern "system" fn DllMain(
-    _hinst_dll: *mut core::ffi::c_void,
-    _fdw_reason: u32,
-    _lp_reserved: *mut core::ffi::c_void,
-) -> i32 {
-    1 // TRUE
-}
+// Where a library begins and ends, for the linker, and what the compiler calls for memory and texts. They are assembler because a Rust function
+// with a name of its own would be exported too, and no program may call these.
+core::arch::global_asm!(
+    ".globl DllMain",
+    "DllMain:",
+    "mov eax, 1", // TRUE
+    "ret",
+    // `rcx` is where it goes, `rdx` where it comes from, `r8` how many bytes. It returns `rcx`.
+    ".globl memcpy",
+    "memcpy:",
+    "mov rax, rcx",
+    "2: test r8, r8",
+    "jz 3f",
+    "dec r8",
+    "mov r9b, [rdx + r8]",
+    "mov [rcx + r8], r9b",
+    "jmp 2b",
+    "3: ret",
+    // How long the text at `rcx` is, without its zero.
+    ".globl strlen",
+    "strlen:",
+    "xor eax, eax",
+    "2: cmp byte ptr [rcx + rax], 0",
+    "je 3f",
+    "inc rax",
+    "jmp 2b",
+    "3: ret",
+    // 0 if the `r8` bytes at `rcx` and `rdx` are the same. If not, it's below or above 0, as the first of them that differs.
+    ".globl memcmp",
+    "memcmp:",
+    "xor r9d, r9d",
+    "2: cmp r9, r8",
+    "je 3f",
+    "movzx eax, byte ptr [rcx + r9]",
+    "movzx r10d, byte ptr [rdx + r9]",
+    "inc r9",
+    "sub eax, r10d",
+    "jz 2b",
+    "ret",
+    "3: xor eax, eax",
+    "ret",
+);
 
 /// Win32 Standard Handle IDs
 pub const STD_INPUT_HANDLE: u32 = 0xFFFF_FFF6; // ((DWORD)-10)
@@ -50,7 +183,7 @@ pub const STD_ERROR_HANDLE: u32 = 0xFFFF_FFF4; // ((DWORD)-12)
 ///
 /// Citations:
 /// - Microsoft Learn: GetStdHandle function
-/// - Microsoft Learn: winternl.h / PEB and RTL_USER_PROCESS_PARAMETERS
+/// - Where the handles lie is ours: `carrick_nt_abi::OurParameters`
 ///
 /// Implementation reads `PEB.ProcessParameters` via `GS:[0x60]` and returns the corresponding handle.
 ///
@@ -74,9 +207,9 @@ pub unsafe extern "system" fn GetStdHandle(n_std_handle: u32) -> NtHandle {
 
     // 3. Read handle from typed RTL_USER_PROCESS_PARAMETERS struct
     match n_std_handle {
-        STD_INPUT_HANDLE => (*proc_params).standard_input,
-        STD_OUTPUT_HANDLE => (*proc_params).standard_output,
-        STD_ERROR_HANDLE => (*proc_params).standard_error,
+        STD_INPUT_HANDLE => (*proc_params).ours.standard_input,
+        STD_OUTPUT_HANDLE => (*proc_params).ours.standard_output,
+        STD_ERROR_HANDLE => (*proc_params).ours.standard_error,
         _ => NtHandle::INVALID,
     }
 }
@@ -108,19 +241,13 @@ pub unsafe extern "system" fn GetCommandLineW() -> *const u16 {
     (*proc_params).command_line.buffer.as_u64() as *const u16
 }
 
-/// Retrieves the environment variables for the current process.
+/// The environment: names and values in UTF-16, each with a zero at its end, and one more zero at the end of all.
 ///
-/// Citations:
-/// - Microsoft Learn: GetEnvironmentStringsW function
-///   https://learn.microsoft.com/en-us/windows/win32/api/processenv/nf-processenv-getenvironmentstringsw
-/// - winternl.h / Microsoft Learn: RTL_USER_PROCESS_PARAMETERS.Environment
-///
-/// Returns a pointer to the double-null-terminated UTF-16 environment block in `PEB->ProcessParameters->Environment`.
+/// Where it lies is ours: `carrick_nt_abi::OurParameters`.
 ///
 /// # Safety
 /// Requires valid `GS` base pointer initialized to current thread's TEB.
-#[no_mangle]
-pub unsafe extern "system" fn GetEnvironmentStringsW() -> *const u16 {
+unsafe fn environment() -> *const u16 {
     let peb: *const Peb;
     core::arch::asm!("mov {}, gs:[0x60]", out(reg) peb, options(pure, nomem, nostack));
     if peb.is_null() {
@@ -132,20 +259,23 @@ pub unsafe extern "system" fn GetEnvironmentStringsW() -> *const u16 {
         return core::ptr::null();
     }
 
-    (*proc_params).environment.as_u64() as *const u16
+    (*proc_params).ours.environment.as_u64() as *const u16
 }
 
-/// Frees a block of environment strings allocated by `GetEnvironmentStringsW`.
-///
-/// Citations:
-/// - Microsoft Learn: FreeEnvironmentStringsW function
-///   https://learn.microsoft.com/en-us/windows/win32/api/processenv/nf-processenv-freeenvironmentstringsw
+/// All of a text up to its null.
 ///
 /// # Safety
-/// `penv` must point to an environment block returned by `GetEnvironmentStringsW`, or may be null.
-#[no_mangle]
-pub unsafe extern "system" fn FreeEnvironmentStringsW(_penv: *const u16) -> i32 {
-    1 // TRUE
+/// It has to be there for as long as the slice is used, and to have a null.
+unsafe fn text<'a>(at: *const u16) -> &'a [u16] {
+    let mut len = 0;
+    while *at.add(len) != 0 {
+        len += 1;
+    }
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a program's text is an address, and ends with a null"
+    )]
+    core::slice::from_raw_parts(at, len)
 }
 
 /// Retrieves the contents of the specified variable from the environment block of the calling process.
@@ -176,30 +306,20 @@ pub unsafe extern "system" fn GetEnvironmentVariableW(
         return 0;
     }
 
-    let env_ptr = GetEnvironmentStringsW();
+    let env_ptr = environment();
     if env_ptr.is_null() {
         return 0;
     }
 
-    // Determine length of lp_name
-    let mut name_len = 0;
-    while *lp_name.add(name_len) != 0 {
-        name_len += 1;
-    }
-    if name_len == 0 {
+    let name = text(lp_name);
+    if name.is_empty() {
         return 0;
     }
-    let name_slice = core::slice::from_raw_parts(lp_name, name_len);
 
     // Scan double-null terminated environment block
     let mut curr = env_ptr;
     while *curr != 0 {
-        let mut entry_len = 0;
-        while *curr.add(entry_len) != 0 {
-            entry_len += 1;
-        }
-
-        let entry = core::slice::from_raw_parts(curr, entry_len);
+        let entry = text(curr);
         if let Some(eq_pos) = entry
             .iter()
             .enumerate()
@@ -208,10 +328,14 @@ pub unsafe extern "system" fn GetEnvironmentVariableW(
             let var_name = &entry[..eq_pos];
             let var_val = &entry[eq_pos + 1..];
 
-            if carrick_nt_abi::wire::eq_ignore_ascii_case_utf16(var_name, name_slice) {
+            if carrick_nt_abi::wire::eq_ignore_ascii_case_utf16(var_name, name) {
                 let val_len = var_val.len() as u32;
                 if n_size > val_len {
                     if !lp_buffer.is_null() {
+                        #[expect(
+                            clippy::disallowed_methods,
+                            reason = "a program's buffer is an address and a length"
+                        )]
                         core::ptr::copy_nonoverlapping(var_val.as_ptr(), lp_buffer, var_val.len());
                         *lp_buffer.add(var_val.len()) = 0;
                     }
@@ -222,26 +346,10 @@ pub unsafe extern "system" fn GetEnvironmentVariableW(
             }
         }
 
-        curr = curr.add(entry_len + 1);
+        curr = curr.add(entry.len() + 1);
     }
 
     0
-}
-
-/// Sets the value of an environment variable for the current process.
-///
-/// Citations:
-/// - Microsoft Learn: SetEnvironmentVariableW function
-///   https://learn.microsoft.com/en-us/windows/win32/api/processenv/nf-processenv-setenvironmentvariablew
-///
-/// # Safety
-/// `lp_name` and `lp_value` must be valid null-terminated UTF-16 strings if non-null.
-#[no_mangle]
-pub unsafe extern "system" fn SetEnvironmentVariableW(
-    _lp_name: *const u16,
-    _lp_value: *const u16,
-) -> i32 {
-    1 // TRUE stub
 }
 
 /// Writes data to the specified file or input/output (I/O) device.
@@ -277,106 +385,1152 @@ pub unsafe extern "system" fn WriteFile(
         *lp_number_of_bytes_written = iosb.information as u32;
     }
 
-    if status.is_success() {
-        1 // TRUE
-    } else {
-        0 // FALSE
-    }
+    says(status)
 }
 
-/// Writes a character string to a console screen buffer beginning at the current cursor location.
+/// Reads what is there, and waits if there is nothing yet. 0 bytes are the end of a file, and no error.
+///
+/// Citations:
+/// - Microsoft Learn: ReadFile function
 ///
 /// # Safety
-/// `lp_buffer` must point to readable bytes.
+/// The buffer has to have so many bytes. The place for the count can be null.
 #[no_mangle]
-pub unsafe extern "system" fn WriteConsoleA(
-    h_console_output: NtHandle,
-    lp_buffer: *const u8,
-    n_number_of_chars_to_write: u32,
-    lp_number_of_chars_written: *mut u32,
-    lp_reserved: *mut core::ffi::c_void,
+pub unsafe extern "system" fn ReadFile(
+    file: NtHandle,
+    buffer: *mut u8,
+    len: u32,
+    count: *mut u32,
+    overlapped: *mut Overlapped,
 ) -> i32 {
-    WriteFile(
-        h_console_output,
-        lp_buffer,
-        n_number_of_chars_to_write,
-        lp_number_of_chars_written,
-        lp_reserved,
-    )
-}
-
-/// Writes a wide character string to a console screen buffer.
-///
-/// # Safety
-/// `lp_buffer` must point to readable UTF-16 code units.
-#[no_mangle]
-pub unsafe extern "system" fn WriteConsoleW(
-    h_console_output: NtHandle,
-    lp_buffer: *const u16,
-    n_number_of_chars_to_write: u32,
-    lp_number_of_chars_written: *mut u32,
-    lp_reserved: *mut core::ffi::c_void,
-) -> i32 {
-    let byte_count = n_number_of_chars_to_write.saturating_mul(2);
-    let mut bytes_written = 0u32;
-
-    let res = WriteFile(
-        h_console_output,
-        lp_buffer as *const u8,
-        byte_count,
-        &mut bytes_written,
-        lp_reserved,
-    );
-
-    if !lp_number_of_chars_written.is_null() {
-        *lp_number_of_chars_written = bytes_written / 2;
+    if !overlapped.is_null() {
+        return read_from(file, buffer, len, count, overlapped);
     }
-
-    res
+    let mut block = IoStatusBlock::default();
+    let none = GuestVa::NULL;
+    let nobody = NtHandle::NULL;
+    let key = core::ptr::null();
+    let status = NtReadFile(file, nobody, none, none, &mut block, buffer, len, none, key);
+    if !count.is_null() {
+        gives(count, block.information as u32)
+    }
+    if status == NtStatus::STATUS_END_OF_FILE {
+        return 1;
+    }
+    says(status)
 }
 
 /// Ends the calling process and all its threads.
 ///
-/// Forwards to NTDLL `RtlExitUserProcess`.
+/// Forwards to `carrick_exit_process` in our `ntdll`.
 ///
 /// # Safety
 /// Immediately terminates process execution and never returns.
 #[no_mangle]
 pub unsafe extern "system" fn ExitProcess(u_exit_code: u32) -> ! {
-    RtlExitUserProcess(u_exit_code);
+    carrick_exit_process(u_exit_code);
 }
 
-/// Freestanding memcpy implementation for /nodefaultlib linking.
+/// Ends a process, and `GetCurrentProcess` says which one we mean.
+///
+/// Citations:
+/// - Microsoft Learn: TerminateProcess function
 ///
 /// # Safety
-/// `dest` and `src` must point to valid memory buffers of at least `n` bytes.
+/// It can end the calling process.
 #[no_mangle]
-pub unsafe extern "C" fn memcpy(dest: *mut u8, src: *const u8, n: usize) -> *mut u8 {
-    let mut i = 0;
-    while i < n {
-        core::ptr::write_volatile(dest.add(i), core::ptr::read_volatile(src.add(i)));
-        i += 1;
-    }
-    dest
+pub unsafe extern "system" fn TerminateProcess(process: NtHandle, exit_code: u32) -> i32 {
+    carrick_end_process(process, exit_code).is_success().into()
+}
+/// The page says that it's a constant, and that it's -1 now.
+///
+/// Citations:
+/// - Microsoft Learn: GetCurrentProcess function
+#[no_mangle]
+pub extern "system" fn GetCurrentProcess() -> NtHandle {
+    NtHandle::CURRENT_PROCESS
 }
 
-/// Freestanding memset implementation for /nodefaultlib linking.
+/// Puts a handler into the list of those who are asked first.
+///
+/// Citations:
+/// - Microsoft Learn: AddVectoredExceptionHandler function
 ///
 /// # Safety
-/// `dest` must point to a valid writable buffer of at least `n` bytes.
+/// `handler` has to be one.
 #[no_mangle]
-pub unsafe extern "C" fn memset(dest: *mut u8, c: i32, n: usize) -> *mut u8 {
-    let mut i = 0;
-    while i < n {
-        core::ptr::write_volatile(dest.add(i), c as u8);
-        i += 1;
+pub unsafe extern "system" fn AddVectoredExceptionHandler(
+    at_the_front: u32,
+    handler: GuestVa,
+) -> GuestVa {
+    carrick_add_handler(1, at_the_front, handler)
+}
+/// Puts a handler into the list of those who hear that the program goes on.
+///
+/// Citations:
+/// - Microsoft Learn: AddVectoredContinueHandler function
+///
+/// # Safety
+/// `handler` has to be one.
+#[no_mangle]
+pub unsafe extern "system" fn AddVectoredContinueHandler(
+    at_the_front: u32,
+    handler: GuestVa,
+) -> GuestVa {
+    carrick_add_handler(0, at_the_front, handler)
+}
+/// Citations:
+/// - Microsoft Learn: RemoveVectoredExceptionHandler function
+///
+/// # Safety
+/// Whoever is taken out isn't asked any more.
+#[no_mangle]
+pub unsafe extern "system" fn RemoveVectoredExceptionHandler(handle: GuestVa) -> u32 {
+    carrick_remove_handler(1, handle)
+}
+/// Citations:
+/// - Microsoft Learn: RemoveVectoredContinueHandler function
+///
+/// # Safety
+/// Whoever is taken out isn't asked any more.
+#[no_mangle]
+pub unsafe extern "system" fn RemoveVectoredContinueHandler(handle: GuestVa) -> u32 {
+    carrick_remove_handler(0, handle)
+}
+/// Sets who is asked if nobody has handled an exception, and returns who was asked before.
+///
+/// Citations:
+/// - Microsoft Learn: SetUnhandledExceptionFilter function
+///
+/// # Safety
+/// `filter` has to be one, or null.
+#[no_mangle]
+pub unsafe extern "system" fn SetUnhandledExceptionFilter(filter: GuestVa) -> GuestVa {
+    carrick_set_filter(filter)
+}
+
+// These only go on in our `ntdll`. With a jump, their arguments and their caller's registers stay as they are, and they have no frame that a
+// search could come through.
+macro_rules! in_ntdll {
+    ($($(#[$text:meta])* $name:ident => $there:ident;)*) => {$(
+        $(#[$text])*
+        #[no_mangle]
+        #[unsafe(naked)]
+        pub unsafe extern "system" fn $name() {
+            core::arch::naked_asm!(
+                "jmp {there}",
+                there = sym $there,
+            )
+        }
+    )*};
+}
+in_ntdll! {
+    /// Raises an exception: a code, flags, a count of arguments, and where they are.
+    ///
+    /// Citations:
+    /// - Microsoft Learn: RaiseException function
+    ///
+    /// # Safety
+    /// The arguments have to be there.
+    RaiseException => carrick_raise;
+    /// Its caller's registers.
+    ///
+    /// Citations:
+    /// - Microsoft Learn: RtlCaptureContext function
+    ///
+    /// # Safety
+    /// There has to be room for them, at a multiple of 16.
+    RtlCaptureContext => carrick_capture;
+    /// Leaves all frames up to one, and goes on there.
+    ///
+    /// Citations:
+    /// - Microsoft Learn: RtlUnwindEx function
+    ///
+    /// # Safety
+    /// It never returns, unless the program goes on right behind it.
+    RtlUnwindEx => carrick_unwind;
+    /// Finds the entry of the function that has an address.
+    ///
+    /// Citations:
+    /// - Microsoft Learn: RtlLookupFunctionEntry function
+    ///
+    /// # Safety
+    /// There has to be room for the image's address.
+    RtlLookupFunctionEntry => carrick_function_entry;
+    /// One step up from a frame.
+    ///
+    /// Citations:
+    /// - Microsoft Learn: RtlVirtualUnwind function
+    ///
+    /// # Safety
+    /// Everything that it's told about has to be there.
+    RtlVirtualUnwind => carrick_step_up;
+}
+
+/// What a program has been told when it was started.
+unsafe fn process() -> *const RtlUserProcessParameters {
+    let its = (*thread()).process_environment_block.as_u64() as *const Peb;
+    (*its).process_parameters.as_u64() as *const RtlUserProcessParameters
+}
+/// The block of this thread.
+unsafe fn thread() -> *mut Teb {
+    let its: *mut Teb;
+    core::arch::asm!("mov {}, gs:[0x30]", out(reg) its, options(pure, nomem, nostack));
+    its
+}
+/// A program hears yes or no, and finds the reason for a no with [`GetLastError`]. A yes leaves the last one alone.
+unsafe fn says(status: NtStatus) -> i32 {
+    match Win32Error::of(status) {
+        None => 1,
+        Some(why) => {
+            SetLastError(why);
+            0
+        }
     }
-    dest
+}
+/// Citations:
+/// - Microsoft Learn: GetLastError function
+#[no_mangle]
+pub extern "system" fn GetLastError() -> Win32Error {
+    // SAFETY: each thread begins with its block.
+    unsafe { (*thread()).last_error }
+}
+/// Citations:
+/// - Microsoft Learn: SetLastError function
+#[no_mangle]
+pub extern "system" fn SetLastError(error: Win32Error) {
+    // SAFETY: as above.
+    unsafe { (*thread()).last_error = error }
+}
+
+/// Citations:
+/// - Microsoft Learn: CloseHandle function
+///
+/// # Safety
+/// Whoever still uses this handle hears that it's wrong, or uses another object that has it now.
+#[no_mangle]
+pub unsafe extern "system" fn CloseHandle(handle: NtHandle) -> i32 {
+    says(carrick_close(handle))
+}
+
+/// "The stack size is rounded up to the nearest page", and what Windows really reserves is a multiple of 64 KiB ("Thread Stack Size").
+const STACK_STEP: u64 = 64 << 10;
+/// `STACK_SIZE_PARAM_IS_A_RESERVATION`: the size says how long the stack is, and not how much of it is there from the beginning.
+const SIZE_IS_ALL: u32 = 0x0001_0000;
+/// `CREATE_SUSPENDED`.
+const WAITS_TO_BE_STARTED: u32 = 4;
+/// How long a new thread's stack is. `None` if a program has no room for one that long, whatever else it has.
+///
+/// Our stacks have no part that comes later: each page comes with its first touch. So if the size says how much is there from the beginning, it
+/// counts only if it's more than the program's stacks have. "The reserve size is rounded up to the nearest multiple of 1 MB" then.
+///
+/// Real Windows takes a size of 1 as if there were none, also with the flag (`thread_rules.json`). Up to where it does so, nobody has asked. We
+/// do it below the shortest stack that there is.
+///
+/// Bare: counts of bytes.
+fn stack_len(wants: u64, usual: u64, flags: u32) -> Option<u64> {
+    let len = if wants < STACK_STEP {
+        usual
+    } else if flags & SIZE_IS_ALL != 0 {
+        wants.checked_next_multiple_of(STACK_STEP)?
+    } else if wants > usual {
+        wants.checked_next_multiple_of(1 << 20)?
+    } else {
+        usual
+    };
+    // A program's addresses have 47 bits.
+    (len < 1 << 47).then_some(len)
+}
+/// Makes a thread of this process. Flags that nobody knows mean nothing, as on real Windows (`thread_rules.json`).
+///
+/// Citations:
+/// - Microsoft Learn: CreateThread function
+///
+/// # Safety
+/// `runs` has to be a function for a thread. `id` may be null.
+#[no_mangle]
+pub unsafe extern "system" fn CreateThread(
+    _security: GuestVa,
+    stack: u64,
+    runs: GuestVa,
+    argument: GuestVa,
+    flags: u32,
+    id: *mut u32,
+) -> NtHandle {
+    let peb = (*thread()).process_environment_block.as_u64() as *const Peb;
+    let ours = (*peb).process_parameters.as_u64() as *const RtlUserProcessParameters;
+    let Some(stack) = stack_len(stack, (*ours).ours.stack_len, flags) else {
+        says(NtStatus::STATUS_INVALID_PARAMETER);
+        return NtHandle::NULL;
+    };
+    let mut new = [0; 2];
+    let waits = flags & WAITS_TO_BE_STARTED;
+    if says(carrick_make_thread(runs, argument, stack, &mut new, waits)) == 0 {
+        return NtHandle::NULL;
+    }
+    let [handle, number] = new;
+    // If nobody can write there, that's an exception. The thread is there all the same, as it would be if the program wrote it down itself.
+    if !id.is_null() {
+        id.write(number as u32)
+    }
+    NtHandle::from_raw(handle)
+}
+/// Citations:
+/// - Microsoft Learn: ExitThread function
+///
+/// # Safety
+/// This thread ends, and its stack goes with it.
+#[no_mangle]
+pub unsafe extern "system" fn ExitThread(code: u32) -> ! {
+    carrick_exit_thread(code)
+}
+/// What a thread has ended with, or 259 if it still runs.
+///
+/// Citations:
+/// - Microsoft Learn: GetExitCodeThread function
+///
+/// # Safety
+/// `code` has to be there.
+#[no_mangle]
+pub unsafe extern "system" fn GetExitCodeThread(thread: NtHandle, code: *mut u32) -> i32 {
+    let mut its = [0; 2];
+    let done = says(carrick_tell_thread(thread, &mut its));
+    if done != 0 {
+        code.write(its[0])
+    }
+    done
+}
+/// A thread stops before its next instruction. The answer is how often it was suspended before, or -1 and an error.
+///
+/// Citations:
+/// - Microsoft Learn: SuspendThread function
+///
+/// # Safety
+/// What the thread holds, such as a lock, it holds until somebody resumes it.
+#[no_mangle]
+pub unsafe extern "system" fn SuspendThread(thread: NtHandle) -> u32 {
+    let mut before = 0;
+    how_often(carrick_stop_thread(thread, &mut before), before)
+}
+/// One of those is taken back. The answer is the same.
+///
+/// Citations:
+/// - Microsoft Learn: ResumeThread function
+///
+/// # Safety
+/// The thread goes on where it was, or where somebody has put it.
+#[no_mangle]
+pub unsafe extern "system" fn ResumeThread(thread: NtHandle) -> u32 {
+    let mut before = 0;
+    how_often(carrick_let_thread_go(thread, &mut before), before)
+}
+unsafe fn how_often(status: NtStatus, before: u32) -> u32 {
+    if says(status) == 0 {
+        u32::MAX
+    } else {
+        before
+    }
+}
+/// What a thread has in the registers that `context` asks for. The rest of it stays as it is.
+///
+/// Citations:
+/// - Microsoft Learn: GetThreadContext function
+///
+/// # Safety
+/// The kernel looks at `context` itself.
+#[no_mangle]
+pub unsafe extern "system" fn GetThreadContext(thread: NtHandle, context: GuestVa) -> i32 {
+    says(carrick_tell_registers(thread, context))
+}
+/// A thread has these from now on, as far as `context` names them.
+///
+/// Citations:
+/// - Microsoft Learn: SetThreadContext function
+///
+/// # Safety
+/// The thread goes on with whatever is there.
+#[no_mangle]
+pub unsafe extern "system" fn SetThreadContext(thread: NtHandle, context: GuestVa) -> i32 {
+    says(carrick_set_registers(thread, context))
+}
+/// Citations:
+/// - Microsoft Learn: GetCurrentThread function
+#[no_mangle]
+pub extern "system" fn GetCurrentThread() -> NtHandle {
+    NtHandle::CURRENT_THREAD
+}
+/// Citations:
+/// - Microsoft Learn: GetCurrentThreadId function
+#[no_mangle]
+pub extern "system" fn GetCurrentThreadId() -> u32 {
+    // SAFETY: each thread begins with its block.
+    unsafe { (*thread()).number as u32 }
+}
+/// Citations:
+/// - Microsoft Learn: GetCurrentThreadStackLimits function
+///
+/// # Safety
+/// Both places have to be there.
+#[no_mangle]
+pub unsafe extern "system" fn GetCurrentThreadStackLimits(low: *mut GuestVa, high: *mut GuestVa) {
+    low.write((*thread()).stack_limit);
+    high.write((*thread()).stack_base)
+}
+/// How much of its stack a thread has free if it runs over the end. It gets back what it had before, also if that much isn't there.
+///
+/// Citations:
+/// - Microsoft Learn: SetThreadStackGuarantee function
+///
+/// # Safety
+/// The number has to be there.
+#[no_mangle]
+pub unsafe extern "system" fn SetThreadStackGuarantee(bytes: *mut u32) -> i32 {
+    let wants = taken(bytes);
+    let all = (*thread()).stack_base.as_u64() - (*thread()).stack_limit.as_u64();
+    let its = &mut (*thread().byte_add(ThreadSlots::AT).cast::<ThreadSlots>()).guarantee;
+    let before = *its;
+    gives(bytes, before);
+    let Some(now) = guarantee(before, wants, all) else {
+        SetLastError(Win32Error::INVALID_PARAMETER);
+        return 0;
+    };
+    *its = now;
+    1
+}
+/// Nobody can look into a program here.
+///
+/// Citations:
+/// - Microsoft Learn: IsDebuggerPresent function
+#[no_mangle]
+pub extern "system" fn IsDebuggerPresent() -> i32 {
+    0
+}
+/// Waits for an object, or until the time is over: 0, 258, or -1 and an error. 128 is a mutex whose owner has ended with it, and the caller has it
+/// now.
+///
+/// Citations:
+/// - Microsoft Learn: WaitForSingleObject function
+///
+/// # Safety
+/// It touches nothing of the program's.
+#[no_mangle]
+pub unsafe extern "system" fn WaitForSingleObject(object: NtHandle, milliseconds: u32) -> u32 {
+    match carrick_wait(object, milliseconds) {
+        its @ (NtStatus::STATUS_SUCCESS
+        | NtStatus::STATUS_TIMEOUT
+        | NtStatus::STATUS_ABANDONED_WAIT_0) => its.as_u32(),
+        why => {
+            says(why);
+            u32::MAX
+        }
+    }
+}
+/// The same. Nobody here can call a function in a thread that waits, so it's no matter whether that would be allowed.
+///
+/// Citations:
+/// - Microsoft Learn: WaitForSingleObjectEx function
+///
+/// # Safety
+/// It touches nothing of the program's.
+#[no_mangle]
+pub unsafe extern "system" fn WaitForSingleObjectEx(
+    object: NtHandle,
+    milliseconds: u32,
+    _may_be_called: i32,
+) -> u32 {
+    WaitForSingleObject(object, milliseconds)
+}
+/// Waits until one of several objects is set, or until the time is over: which one, 258, or -1 and an error. If it's a mutex whose
+/// owner has ended with it, 128 is added.
+///
+/// It can't wait until all of them are.
+///
+/// Citations:
+/// - Microsoft Learn: WaitForMultipleObjects function
+///
+/// # Safety
+/// The kernel looks at `handles` itself.
+#[no_mangle]
+pub unsafe extern "system" fn WaitForMultipleObjects(
+    count: u32,
+    handles: *const NtHandle,
+    all: i32,
+    milliseconds: u32,
+) -> u32 {
+    let mut which = 0;
+    let status = if all != 0 && (2..=64).contains(&count) {
+        NtStatus::STATUS_NOT_IMPLEMENTED
+    } else {
+        carrick_wait_for_any(count, handles, milliseconds, &mut which)
+    };
+    match status {
+        NtStatus::STATUS_SUCCESS => which,
+        // At most 63 is added.
+        NtStatus::STATUS_ABANDONED_WAIT_0 => status.as_u32() | which,
+        NtStatus::STATUS_TIMEOUT => status.as_u32(),
+        why => {
+            says(why);
+            u32::MAX
+        }
+    }
+}
+/// Citations:
+/// - Microsoft Learn: Sleep function
+///
+/// # Safety
+/// It touches nothing of the program's.
+#[no_mangle]
+pub unsafe extern "system" fn Sleep(milliseconds: u32) {
+    // It can't fail.
+    let _ = carrick_sleep(milliseconds);
+}
+
+/// Everybody else who is ready gets a turn. It always says that nobody was, because our kernel doesn't tell.
+///
+/// Citations:
+/// - Microsoft Learn: SwitchToThread function
+///
+/// # Safety
+/// It touches nothing of the program's.
+#[no_mangle]
+pub unsafe extern "system" fn SwitchToThread() -> i32 {
+    Sleep(0);
+    0
+}
+/// Makes an event without a name. One with a name would be there for other programs too, and nobody can find another program's yet.
+///
+/// Citations:
+/// - Microsoft Learn: CreateEventW function
+///
+/// # Safety
+/// It touches nothing of the program's.
+#[no_mangle]
+pub unsafe extern "system" fn CreateEventW(
+    _security: GuestVa,
+    stays: i32,
+    is_set: i32,
+    name: GuestVa,
+) -> NtHandle {
+    let mut event = NtHandle::NULL;
+    says(if name == GuestVa::NULL {
+        carrick_make_event((stays != 0).into(), (is_set != 0).into(), &mut event)
+    } else {
+        NtStatus::STATUS_NOT_IMPLEMENTED
+    });
+    event
+}
+/// Citations:
+/// - Microsoft Learn: SetEvent function
+///
+/// # Safety
+/// It touches nothing of the program's.
+#[no_mangle]
+pub unsafe extern "system" fn SetEvent(event: NtHandle) -> i32 {
+    says(carrick_set_event(event, 1))
+}
+/// Citations:
+/// - Microsoft Learn: ResetEvent function
+///
+/// # Safety
+/// It touches nothing of the program's.
+#[no_mangle]
+pub unsafe extern "system" fn ResetEvent(event: NtHandle) -> i32 {
+    says(carrick_set_event(event, 0))
+}
+
+/// What a program has at an address of its own choice. If nobody can read there, that's an exception of the program's.
+#[expect(clippy::disallowed_methods, reason = "a program's address may be odd")]
+unsafe fn taken<T: Copy>(from: *const T) -> T {
+    from.read_unaligned()
+}
+/// The same, to write there.
+#[expect(clippy::disallowed_methods, reason = "as above")]
+unsafe fn gives<T: Copy>(to: *mut T, its: T) {
+    to.write_unaligned(its)
+}
+/// Whether [`gives`] will work there: if not, it's the same exception, and nothing has been taken for it yet. It writes back what is there, in one
+/// step, so another thread loses nothing.
+unsafe fn has_place<T>(to: *mut T) {
+    let last = to.cast::<u8>().wrapping_add(size_of::<T>() - 1);
+    for byte in [to.cast::<u8>(), last] {
+        core::arch::asm!("lock or byte ptr [{}], 0", in(reg) byte, options(nostack));
+    }
+}
+
+/// `CREATE_WAITABLE_TIMER_MANUAL_RESET`.
+const TIMER_STAYS: u32 = 1;
+/// `CREATE_WAITABLE_TIMER_HIGH_RESOLUTION`. Ours are all as exact as the machine's clock.
+const TIMER_IS_EXACT: u32 = 2;
+/// Makes a timer without a name, as with an event. If it's done, the last error is 0.
+///
+/// Citations:
+/// - Microsoft Learn: CreateWaitableTimerExW function
+///
+/// # Safety
+/// It touches nothing of the program's.
+#[no_mangle]
+pub unsafe extern "system" fn CreateWaitableTimerExW(
+    _security: GuestVa,
+    name: GuestVa,
+    flags: u32,
+    _access: u32,
+) -> NtHandle {
+    let mut timer = NtHandle::NULL;
+    let status = if flags & !(TIMER_STAYS | TIMER_IS_EXACT) != 0 {
+        NtStatus::STATUS_INVALID_PARAMETER
+    } else if name != GuestVa::NULL {
+        NtStatus::STATUS_NOT_IMPLEMENTED
+    } else {
+        carrick_make_timer(flags & TIMER_STAYS, &mut timer)
+    };
+    if says(status) != 0 {
+        SetLastError(Win32Error::NONE)
+    }
+    timer
+}
+/// Sets a timer. If it's done, the last error is 0.
+///
+/// "If the system does not support a restore, the call succeeds, but GetLastError returns ERROR_NOT_SUPPORTED." Here nothing sleeps that a
+/// timer could wake up.
+///
+/// Citations:
+/// - Microsoft Learn: SetWaitableTimer function
+///
+/// # Safety
+/// The time has to be there.
+#[no_mangle]
+pub unsafe extern "system" fn SetWaitableTimer(
+    timer: NtHandle,
+    first: *const i64,
+    period: i32,
+    calls: GuestVa,
+    _argument: GuestVa,
+    wakes: i32,
+) -> i32 {
+    let status = match u32::try_from(period) {
+        Err(_) => NtStatus::STATUS_INVALID_PARAMETER,
+        Ok(_) if calls != GuestVa::NULL => NtStatus::STATUS_NOT_IMPLEMENTED,
+        Ok(period) => carrick_set_timer(timer, taken(first), period),
+    };
+    let done = says(status);
+    if done != 0 {
+        SetLastError(if wakes != 0 {
+            Win32Error::NOT_SUPPORTED
+        } else {
+            Win32Error::NONE
+        })
+    }
+    done
+}
+/// Citations:
+/// - Microsoft Learn: CancelWaitableTimer function
+///
+/// # Safety
+/// It touches nothing of the program's.
+#[no_mangle]
+pub unsafe extern "system" fn CancelWaitableTimer(timer: NtHandle) -> i32 {
+    says(carrick_stop_timer(timer))
+}
+/// How long the machine's counter has run, in units of 100 ns, and how many of them it is since 1601.
+unsafe fn time() -> [u64; 2] {
+    let mut its = [0; 2];
+    carrick_tell_time(&mut its);
+    its
+}
+/// Citations:
+/// - Microsoft Learn: QueryPerformanceCounter function
+///
+/// # Safety
+/// The place for it has to be there.
+#[no_mangle]
+pub unsafe extern "system" fn QueryPerformanceCounter(to: *mut u64) -> i32 {
+    let [run, _] = time();
+    gives(to, run);
+    1
+}
+/// Citations:
+/// - Microsoft Learn: QueryPerformanceFrequency function
+/// - What Windows says: `timer_rules.json`
+///
+/// # Safety
+/// The place for it has to be there.
+#[no_mangle]
+pub unsafe extern "system" fn QueryPerformanceFrequency(to: *mut u64) -> i32 {
+    gives(to, 10_000_000);
+    1
+}
+/// Two numbers of 32 bits, the lower one first. That is a number of 64 bits at an address that needn't be a multiple of 8.
+///
+/// Citations:
+/// - Microsoft Learn: GetSystemTimeAsFileTime function, FILETIME structure
+///
+/// # Safety
+/// The place for it has to be there.
+#[no_mangle]
+pub unsafe extern "system" fn GetSystemTimeAsFileTime(to: *mut u64) {
+    let [_, now] = time();
+    gives(to, now)
+}
+
+/// What a handle is for: a pipe, or a device where everything is gone.
+///
+/// Citations:
+/// - Microsoft Learn: GetFileType function
+///
+/// # Safety
+/// It touches nothing of the program's.
+#[no_mangle]
+pub unsafe extern "system" fn GetFileType(handle: NtHandle) -> u32 {
+    let mut kind = 0; // FILE_TYPE_UNKNOWN
+    says(carrick_tell_handle(handle, &mut kind));
+    kind
+}
+/// Nothing here is a console.
+///
+/// Citations:
+/// - Microsoft Learn: GetConsoleMode function
+#[no_mangle]
+pub extern "system" fn GetConsoleMode(_handle: NtHandle, _to: *mut u32) -> i32 {
+    SetLastError(Win32Error::INVALID_HANDLE);
+    0
+}
+/// Gives a second handle for the same thing. Both processes have to be this one.
+///
+/// Our handles all allow the same, so nobody can have a copy that allows less, and it says so.
+///
+/// Citations:
+/// - Microsoft Learn: DuplicateHandle function
+///
+/// # Safety
+/// The place for it has to be there, or it's null. Then nobody hears of the second handle.
+#[no_mangle]
+pub unsafe extern "system" fn DuplicateHandle(
+    from: NtHandle,
+    handle: NtHandle,
+    into: NtHandle,
+    to: *mut NtHandle,
+    _access: u32,
+    _inherits: i32,
+    options: u32,
+) -> i32 {
+    const CLOSES_THE_FIRST: u32 = 1; // DUPLICATE_CLOSE_SOURCE
+    const ALLOWS_THE_SAME: u32 = 2; // DUPLICATE_SAME_ACCESS
+    if !to.is_null() {
+        has_place(to)
+    }
+    let mut copy = NtHandle::NULL;
+    let us = [from, into].map(|its| its == NtHandle::CURRENT_PROCESS);
+    let done = if us != [true; 2] {
+        NtStatus::STATUS_INVALID_HANDLE
+    } else if options & ALLOWS_THE_SAME == 0 {
+        NtStatus::STATUS_NOT_IMPLEMENTED
+    } else {
+        carrick_copy_handle(handle, &mut copy)
+    };
+    if options & CLOSES_THE_FIRST != 0 && us[0] {
+        // "This occurs regardless of any error status returned."
+        let _ = carrick_close(handle);
+    }
+    if !to.is_null() {
+        gives(to, copy)
+    }
+    says(done)
+}
+/// Makes an event, as [`CreateEventW`]. Without a name, the two are the same.
+///
+/// Citations:
+/// - Microsoft Learn: CreateEventA function
+///
+/// # Safety
+/// It touches nothing of the program's.
+#[no_mangle]
+pub unsafe extern "system" fn CreateEventA(
+    security: GuestVa,
+    stays: i32,
+    is_set: i32,
+    name: GuestVa,
+) -> NtHandle {
+    CreateEventW(security, stays, is_set, name)
+}
+
+static ERROR_MODE: ErrorMode = ErrorMode::new();
+/// Citations:
+/// - Microsoft Learn: GetErrorMode function
+#[no_mangle]
+pub extern "system" fn GetErrorMode() -> u32 {
+    ERROR_MODE.now()
+}
+/// Citations:
+/// - Microsoft Learn: SetErrorMode function
+#[no_mangle]
+pub extern "system" fn SetErrorMode(to: u32) -> u32 {
+    ERROR_MODE.sets(to)
+}
+static CONTROL_HANDLERS: ControlHandlers = ControlHandlers::new();
+/// Adds a handler for Ctrl+C, or takes one out. Without a handler, the program only says whether it wants to hear of Ctrl+C at all, and nobody
+/// can press it here.
+///
+/// Citations:
+/// - Microsoft Learn: SetConsoleCtrlHandler function
+#[no_mangle]
+pub extern "system" fn SetConsoleCtrlHandler(handler: GuestVa, adds: i32) -> i32 {
+    let its = handler.as_u64();
+    let why = if its == 0 {
+        return 1;
+    } else if adds != 0 {
+        if CONTROL_HANDLERS.add(its) {
+            return 1;
+        }
+        Win32Error::NOT_ENOUGH_MEMORY
+    } else {
+        if CONTROL_HANDLERS.remove(its) {
+            return 1;
+        }
+        Win32Error::INVALID_PARAMETER
+    };
+    SetLastError(why);
+    0
+}
+
+/// On which CPUs a program may run, a bit for each, and its number.
+unsafe fn machine() -> [u64; 2] {
+    let mut its = [0; 2];
+    carrick_tell_machine(&mut its);
+    its
+}
+/// Citations:
+/// - Microsoft Learn: GetCurrentProcessId function
+///
+/// # Safety
+/// It touches nothing of the program's.
+#[no_mangle]
+pub unsafe extern "system" fn GetCurrentProcessId() -> u32 {
+    let [_, number] = machine();
+    number as u32
+}
+/// On which CPUs this program may run, and which there are. Here that's the same.
+///
+/// Citations:
+/// - Microsoft Learn: GetProcessAffinityMask function
+///
+/// # Safety
+/// Both places have to be there.
+#[no_mangle]
+pub unsafe extern "system" fn GetProcessAffinityMask(
+    process: NtHandle,
+    mine: *mut u64,
+    all: *mut u64,
+) -> i32 {
+    if process != NtHandle::CURRENT_PROCESS {
+        return says(NtStatus::STATUS_INVALID_HANDLE);
+    }
+    let [cpus, _] = machine();
+    gives(mine, cpus);
+    gives(all, cpus);
+    1
+}
+/// Says yes, and changes nothing: whoever has waited gets no turn ahead of others here anyway.
+///
+/// Citations:
+/// - Microsoft Learn: SetProcessPriorityBoost function
+///
+/// # Safety
+/// It touches nothing of the program's.
+#[no_mangle]
+pub unsafe extern "system" fn SetProcessPriorityBoost(process: NtHandle, _off: i32) -> i32 {
+    says(if process == NtHandle::CURRENT_PROCESS {
+        NtStatus::STATUS_SUCCESS
+    } else {
+        NtStatus::STATUS_INVALID_HANDLE
+    })
+}
+/// Reserves addresses, or commits pages, or both. Null, and the last error, if it can't.
+///
+/// Citations:
+/// - Microsoft Learn: VirtualAlloc function
+///
+/// # Safety
+/// Pages that are there already may have another protection from now on.
+#[no_mangle]
+pub unsafe extern "system" fn VirtualAlloc(
+    at: GuestVa,
+    bytes: u64,
+    how: u32,
+    protection: u32,
+) -> GuestVa {
+    let mut start = GuestVa::NULL;
+    says(carrick_allocate(at, bytes, how, protection, &mut start));
+    start
+}
+/// Takes pages back, or a whole region.
+///
+/// Citations:
+/// - Microsoft Learn: VirtualFree function
+///
+/// # Safety
+/// Nobody uses them any more.
+#[no_mangle]
+pub unsafe extern "system" fn VirtualFree(at: GuestVa, bytes: u64, how: u32) -> i32 {
+    says(carrick_free(at, bytes, how))
+}
+/// Pages have another protection from now on. `old` hears which one the first of them had, and "nothing" if it can't be.
+///
+/// Citations:
+/// - Microsoft Learn: VirtualProtect function
+///
+/// # Safety
+/// Whoever uses them has to do without what they don't allow any more. The kernel looks at `old` itself.
+#[no_mangle]
+pub unsafe extern "system" fn VirtualProtect(
+    at: GuestVa,
+    bytes: u64,
+    protection: u32,
+    old: GuestVa,
+) -> i32 {
+    says(carrick_protect(at, bytes, protection, old))
+}
+/// What is there, and how much more of it. It gives back the length of the answer, or 0.
+///
+/// Citations:
+/// - Microsoft Learn: VirtualQuery function
+///
+/// # Safety
+/// The kernel looks at `to` itself.
+#[no_mangle]
+pub unsafe extern "system" fn VirtualQuery(at: GuestVa, to: GuestVa, room: u64) -> u64 {
+    const LEN: u64 = size_of::<MemoryInformation>() as u64;
+    if room < LEN {
+        SetLastError(Win32Error::BAD_LENGTH);
+        return 0;
+    }
+    if says(carrick_tell_memory(at, to)) == 0 {
+        0
+    } else {
+        LEN
+    }
+}
+/// Citations:
+/// - Microsoft Learn: GetSystemInfo function, SYSTEM_INFO structure
+/// - The addresses are those of `small_answers.json`
+///
+/// # Safety
+/// The place for it has to be there.
+#[no_mangle]
+pub unsafe extern "system" fn GetSystemInfo(to: *mut SystemInfo) {
+    let [cpus, _] = machine();
+    // "Intel 64 and IA-32 Architectures Software Developer's Manual", CPUID with EAX = 1. Every CPU of 64 bits has it.
+    let cpu = core::arch::x86_64::__cpuid(1).eax;
+    let part = |from: u32, bits: u32| cpu >> from & ((1 << bits) - 1);
+    let mut family = part(8, 4);
+    let model = part(16, 4) << 4 | part(4, 4);
+    if family == 15 {
+        family += part(20, 8)
+    }
+    let (architecture, kind) = SystemInfo::AMD64;
+    let its = SystemInfo {
+        architecture,
+        reserved: 0,
+        page_size: 0x1000,
+        lowest: GuestVa::new(0x1_0000),
+        highest: GuestVa::new(0x7fff_fffe_ffff),
+        cpus,
+        count: cpus.count_ones(),
+        kind,
+        granularity: 0x1_0000,
+        level: family as u16,
+        revision: (model << 8 | part(0, 4)) as u16,
+    };
+    gives(to, its)
+}
+
+/// Which slots for thread-local data this program has.
+static SLOTS: Slots = Slots::new();
+/// `TLS_OUT_OF_INDEXES`.
+const NO_SLOT: u32 = u32::MAX;
+/// Where this thread has its value of a slot, and the number that belongs to the value. `None` if there is no such slot.
+unsafe fn its_slot(index: u32) -> Option<(*mut u64, *mut u32)> {
+    let index = index as usize;
+    let its = thread().byte_add(ThreadSlots::AT).cast::<ThreadSlots>();
+    let value = match index.checked_sub(ThreadSlots::FIRST) {
+        None => (&raw mut (*its).first).cast::<u64>().add(index),
+        Some(more) if index < ThreadSlots::ALL => (&raw mut (*its).more).cast::<u64>().add(more),
+        Some(_) => return None,
+    };
+    Some((value, (&raw mut (*its).noted).cast::<u32>().add(index)))
+}
+/// Gives out a slot. Each thread finds 0 in it.
+///
+/// Citations:
+/// - Microsoft Learn: TlsAlloc function
+#[no_mangle]
+pub extern "system" fn TlsAlloc() -> u32 {
+    SLOTS.take().unwrap_or_else(|| {
+        SetLastError(Win32Error::NOT_ENOUGH_MEMORY);
+        NO_SLOT
+    })
+}
+/// Citations:
+/// - Microsoft Learn: TlsFree function
+#[no_mangle]
+pub extern "system" fn TlsFree(index: u32) -> i32 {
+    let done = SLOTS.back(index);
+    if !done {
+        SetLastError(Win32Error::INVALID_PARAMETER)
+    }
+    done.into()
+}
+/// "The TlsGetValue function calls SetLastError to clear a thread's last error when it succeeds", because 0 can be a value too.
+///
+/// Citations:
+/// - Microsoft Learn: TlsGetValue function
+#[no_mangle]
+pub extern "system" fn TlsGetValue(index: u32) -> u64 {
+    // SAFETY: each thread begins with its block, and nobody else touches it.
+    unsafe {
+        let (Some(now), Some((value, noted))) = (SLOTS.change(index), its_slot(index)) else {
+            SetLastError(Win32Error::INVALID_PARAMETER);
+            return 0;
+        };
+        SetLastError(Win32Error::NONE);
+        now.value_of(Change::of(*noted), *value)
+    }
+}
+/// Citations:
+/// - Microsoft Learn: TlsSetValue function
+#[no_mangle]
+pub extern "system" fn TlsSetValue(index: u32, new: u64) -> i32 {
+    // SAFETY: as above.
+    unsafe {
+        let (Some(now), Some((value, noted))) = (SLOTS.change(index), its_slot(index)) else {
+            SetLastError(Win32Error::INVALID_PARAMETER);
+            return 0;
+        };
+        *value = new;
+        *noted = now.as_u32();
+        1
+    }
+}
+
+/// Makes a port, if there is no file. No file can be bound to one yet.
+///
+/// Citations:
+/// - Microsoft Learn: CreateIoCompletionPort function
+///
+/// # Safety
+/// It touches nothing of the program's.
+#[no_mangle]
+pub unsafe extern "system" fn CreateIoCompletionPort(
+    file: NtHandle,
+    existing: NtHandle,
+    _key: u64,
+    _threads: u32,
+) -> NtHandle {
+    let mut port = NtHandle::NULL;
+    let status = if file != NtHandle::INVALID {
+        // A handle that nobody has is a wrong one. For every other one we'd have to have files.
+        match carrick_tell_handle(file, &mut 0) {
+            NtStatus::STATUS_INVALID_HANDLE => NtStatus::STATUS_INVALID_HANDLE,
+            _ => NtStatus::STATUS_NOT_IMPLEMENTED,
+        }
+    } else if existing != NtHandle::NULL {
+        // "If a value other than NULL is specified, FileHandle must be a valid file handle"
+        NtStatus::STATUS_INVALID_PARAMETER
+    } else {
+        carrick_make_port(&mut port)
+    };
+    says(status);
+    port
+}
+
+/// Puts a packet into a port.
+///
+/// Citations:
+/// - Microsoft Learn: PostQueuedCompletionStatus function
+///
+/// # Safety
+/// Nobody looks at `overlapped`.
+#[no_mangle]
+pub unsafe extern "system" fn PostQueuedCompletionStatus(
+    port: NtHandle,
+    bytes: u32,
+    key: u64,
+    overlapped: GuestVa,
+) -> i32 {
+    says(carrick_put_packet(port, bytes, key, overlapped))
+}
+
+/// Waits for one packet. If none comes, `overlapped` is null, and the other two stay as they are.
+///
+/// Citations:
+/// - Microsoft Learn: GetQueuedCompletionStatus function
+///
+/// # Safety
+/// The three places have to be there.
+#[no_mangle]
+pub unsafe extern "system" fn GetQueuedCompletionStatus(
+    port: NtHandle,
+    bytes: *mut u32,
+    key: *mut u64,
+    overlapped: *mut GuestVa,
+    milliseconds: u32,
+) -> i32 {
+    let mut packet = OverlappedEntry::default();
+    // A bad address fails before a packet is gone.
+    has_place(bytes);
+    has_place(key);
+    // The page says that it's null if there is no packet.
+    gives(overlapped, GuestVa::NULL);
+    let done = says(carrick_take_packets(
+        port,
+        &mut packet,
+        1,
+        milliseconds,
+        &mut 0,
+    ));
+    if done != 0 {
+        gives(bytes, packet.bytes);
+        gives(key, packet.key);
+        gives(overlapped, packet.overlapped);
+    }
+    done
+}
+
+/// Waits for a packet, and takes as many as there are then.
+///
+/// Citations:
+/// - Microsoft Learn: GetQueuedCompletionStatusEx function
+///
+/// # Safety
+/// `count` has to be there. The kernel looks at `entries` itself.
+#[no_mangle]
+pub unsafe extern "system" fn GetQueuedCompletionStatusEx(
+    port: NtHandle,
+    entries: *mut OverlappedEntry,
+    room: u32,
+    count: *mut u32,
+    milliseconds: u32,
+    _alertable: i32,
+) -> i32 {
+    let mut its = 0;
+    let status = if entries.is_null() {
+        // Every other address that can't be is `ERROR_NOACCESS`.
+        NtStatus::STATUS_INVALID_PARAMETER
+    } else {
+        has_place(count);
+        carrick_take_packets(port, entries, room, milliseconds, &mut its)
+    };
+    // Windows says 0 if there was a wait and nothing has come, and nothing at all if somebody has asked in a wrong way.
+    if matches!(
+        status,
+        NtStatus::STATUS_SUCCESS | NtStatus::STATUS_TIMEOUT | NtStatus::STATUS_ABANDONED_WAIT_0
+    ) {
+        gives(count, its)
+    }
+    says(status)
 }
 
 #[panic_handler]
 fn panic(_info: &PanicInfo) -> ! {
-    unsafe {
-        ExitProcess(1);
-    }
+    // SAFETY: it only ends the program. The functions of its file don't hear of it, as with a panic in `ntdll`: nobody knows what still works.
+    unsafe { carrick_ends_now(1) }
 }

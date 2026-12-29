@@ -6,8 +6,10 @@
 use base64::prelude::*;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::fs;
+use std::num::NonZeroUsize;
 use std::path::Path;
+use std::time::Duration;
+use std::{fmt, fs};
 
 pub const ORACLE_RECEIPT_SCHEMA_V1: &str = "https://carrick.dev/schemas/oracle-receipt-v1.json";
 
@@ -32,6 +34,28 @@ pub struct ReceiptMetadata {
     pub source_hash_sha256: Option<String>,
     pub binary_hash_sha256: String,
     pub captured_at_utc: String,
+    /// How often it ran, and said the same every time. The first recordings don't say it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runs: Option<NonZeroUsize>,
+    /// How long each run took, in their order. Nobody compares it: it's another time in each. Older recordings don't say it.
+    #[serde(default, rename = "took_ms", skip_serializing_if = "Vec::is_empty")]
+    pub took: Vec<Took>,
+}
+
+/// How long one run took, in milliseconds: from the call to the machine with Windows until its answer. So a new container is in it too, which
+/// takes some seconds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Took(u64);
+impl From<Duration> for Took {
+    fn from(its: Duration) -> Self {
+        Took(its.as_millis().try_into().unwrap_or(u64::MAX))
+    }
+}
+impl fmt::Display for Took {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}.{:03} s", self.0 / 1000, self.0 % 1000)
+    }
 }
 
 /// Environmental details of the Windows oracle host and container runtime.
@@ -89,6 +113,8 @@ impl OracleReceipt {
                 source_hash_sha256,
                 binary_hash_sha256,
                 captured_at_utc: captured_at_utc.into(),
+                runs: None,
+                took: Vec::new(),
             },
             execution: ReceiptExecution {
                 command,
@@ -139,6 +165,12 @@ impl OracleReceipt {
     /// Decodes the base64-encoded standard output bytes.
     pub fn decode_stdout(&self) -> Result<Vec<u8>, base64::DecodeError> {
         BASE64_STANDARD.decode(&self.execution.stdout_base64)
+    }
+
+    /// The same recording with another output, so that a part of it can be compared.
+    pub fn writes(&mut self, stdout: &[u8]) {
+        self.execution.stdout_base64 = BASE64_STANDARD.encode(stdout);
+        self.execution.stdout_raw = String::from_utf8_lossy(stdout).into_owned();
     }
 
     /// Decodes the base64-encoded standard error bytes.

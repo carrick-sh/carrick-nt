@@ -1,0 +1,41 @@
+//! What can go wrong in this crate, and who notices.
+carrick_wire::mistakes! {
+    /// The stack pointer is a multiple of 16 at the first instruction, as at the first of a Linux program.
+    TheStackIsStraight => ["carrick-nt layout::tests::it_begins_as_if_it_were_called" says "the stack isn't as after a call"];
+    /// Each program's stack is as long as the linker makes it by itself, whatever the file says.
+    EveryStackIsTheSame => ["carrick-nt layout::tests::a_program_says_how_long_its_stack_is" says "a stack of 0x10000"];
+    /// Whatever a program can write, it can run.
+    DataMayRun => ["carrick-nt layout::tests::only_code_may_run" says "may run, and has no code"];
+    /// Nobody hears that a library doesn't have what the program wants.
+    AMissingImportPasses => ["carrick-nt layout::tests::a_missing_import_is_named" says "it has been laid out"];
+    /// A file says that its threads' data begins somewhere where it has nothing.
+    ItsDataMayLieAnywhere => ["carrick-nt layout::tests::thread_data_has_to_be_in_the_file" says "its data is somewhere else"];
+    /// A thread's data begins between two parts of the file, where nobody can read. The program starts, and ends at once.
+    AGapHasItsData => ["carrick-nt layout::tests::thread_data_isnt_in_a_gap" says "nobody can read there"];
+    /// The file wants the number of its data in its heads, or between two parts.
+    TheHeadsHaveRoom => ["carrick-nt layout::tests::thread_data_isnt_in_a_gap" says "no place for a number"];
+    /// A section is taken for the heads because it's called so.
+    ANameSaysWhatAPartIs => ["carrick-nt layout::tests::a_part_can_be_called_headers" says "a part was taken for the heads"];
+    /// The program looks for its threads' data under a number that its file has there by chance.
+    TheFileSaysItsNumber => ["carrick-nt layout::tests::a_threads_own_data_lies_above_its_stack" says "another number"];
+    /// The room for a thread's own data comes off its stack.
+    TheStackPaysForTheData => ["carrick-nt layout::tests::a_threads_own_data_lies_above_its_stack" says "the stack pays for the data"];
+    /// Delay-loaded imports in a program file are ignored without a word.
+    DelayImportsAreIgnored => ["carrick-nt layout::tests::delay_imports_are_refused" says "delay imports were ignored"];
+    /// A program's own path has a zero in it, or there is none, and it starts all the same.
+    AnyPathWillDo => ["carrick-nt layout::tests::what_cant_be_said_is_refused" says "a path that can't be"];
+    /// A launch is longer than one may be, and only the machine says so.
+    ALongLaunchIsFoundLate => ["carrick-nt layout::tests::a_long_launch_is_refused" says "it has a launch"];
+    /// Two files have one name for Windows, and a program finds only the later one.
+    TwoFilesHaveOneName => ["carrick-nt folder::tests::a_name_is_there_once" says "is there twice"];
+    /// Folders are inside each other without an end, and whoever drops them has no stack left.
+    FoldersHaveNoDeepestOne => ["carrick-nt folder::tests::a_folder_has_a_deepest_one" says "257 folders"];
+    /// Every part of a program has the bytes of the first one.
+    EachPartGetsTheFirstBytes => ["carrick-nt a_program_longer_than_a_launch" says "its last bytes"];
+    /// Each launch writes the program's bytes into a file of its own. The machine keeps all of them, and has no room for new ones in the end.
+    EachLaunchHasItsOwnImage => ["carrick-nt all_launches_of_a_program_share_its_file" says "each launch has a file of its own"];
+    /// What stands in a program's environment is in the file with its bytes too.
+    TheEnvironmentLiesInTheFile => ["carrick-nt a_program_with_two_environments" says "the file has more than the program"];
+    /// A program asks for a library by the name of a set of functions, and nobody knows which one that is.
+    NobodyKnowsTheSets => ["carrick-nt layout::tests::a_set_is_a_library" says "a program of Rust's kind doesn't start"];
+}

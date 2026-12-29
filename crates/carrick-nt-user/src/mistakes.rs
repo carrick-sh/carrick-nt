@@ -1,0 +1,151 @@
+//! What can go wrong in this crate, and who notices.
+carrick_wire::mistakes! {
+    /// A function has its stack pointer somewhere else, and nobody asks the register that knows the way back.
+    AFramePointerIsForgotten => ["carrick-nt-user each_code_alone" says "no way up from"];
+    /// The program is in the middle of a prologue, and all of it is undone.
+    TheWholePrologueHasRun => ["carrick-nt-user a_prologue_that_has_run_halfway" says "no way up after"];
+    /// Half of an epilogue has run, and all of the prologue is undone.
+    AnEpilogueIsAsTheRest => ["carrick-nt-user an_epilogue_that_has_run_halfway" says "a handler before"];
+    /// A function ends with a jump through a word of its library, as a call of an imported function does, and it's taken for its body.
+    AJumpThroughAWordIsNoEnd => ["carrick-nt-user an_epilogue_that_has_run_halfway" says "a handler before"];
+    /// Unwind data goes on in another entry, and nobody looks there.
+    AChainIsCut => ["carrick-nt-user a_chain_is_undone_to_its_first_part" says "no way up through a chain"];
+    /// The program goes on, and those who want to hear of that don't.
+    ContinueHandlersAreForgotten => ["carrick-conformance-nt everybody_is_asked_in_the_order_of_windows" says "asked in another order"];
+    /// A program says that it can't go on after an exception, and it does.
+    EveryExceptionIsOver => ["carrick-nt-user a_final_exception_stays_final" says "it went on after a final exception"];
+    /// A handler out of the list says "go on" after a final exception. The program does, and isn't told of another exception.
+    TheListMayNotGoOn => ["carrick-nt-user a_final_exception_stays_final" says "asked in another order"];
+    /// A handler has moved the program to another place, and the frames are looked for at the old one.
+    TheWayUpBeginsAtTheFault => ["carrick-nt-user the_way_up_begins_where_the_list_has_left_the_program" says "another frame was asked first"];
+    /// The handler of a frame may answer 2, and it's taken for an answer that nobody knows.
+    NobodyMaySayNested => ["carrick-nt-user a_frame_says_that_it_is_nested" says "after the answer 2"];
+    /// The same for 3.
+    NobodyMaySayCollided => ["carrick-nt-user a_frame_says_that_two_searches_met" says "after the answer 3"];
+    /// The stack pointer isn't a multiple of 8, and somebody goes up from there all the same.
+    AStackMayBeOdd => ["carrick-nt-user a_stack_pointer_that_is_odd_ends_the_search" says "a frame of an odd stack was asked"];
+    /// There is no way up, and only those who were asked before have heard of the exception.
+    NobodyHearsOfALostWay => ["carrick-nt-user a_frame_that_goes_down_ends_the_search" says "the continue handlers haven't heard"];
+    /// A handler says which registers count, and all of them do.
+    EveryRegisterCounts => ["carrick-nt-user only_what_a_handler_names_counts" says "rbx doesn't count"];
+    /// A frame's caller may lie below it, or be the frame itself.
+    AFrameMayGoDown => ["carrick-nt-user a_frame_that_goes_down_ends_the_search" says "a frame that isn't above the last one was asked"];
+    /// Nobody counts the steps of a search.
+    ASearchHasNoEnd => ["carrick-nt-user a_search_has_an_end" says "the search has no end"];
+    /// A handler can say "go on" to a final exception each time. Each new exception is searched as if it were the first one.
+    EachExceptionHasItsOwnSteps => ["carrick-nt-user a_search_has_an_end" says "the search has no end"];
+    /// The first list has used up nearly all steps, and the frames after it can take as many again.
+    TheFramesHaveTheirOwnSteps => ["carrick-nt-user a_search_has_an_end" says "the steps began anew"];
+    /// A handler hears of an exception that happened inside itself, and nobody tells it.
+    NobodySaysNested => ["carrick-conformance-nt both_passes_go_as_on_windows" says "another one while frame 2 is asked"];
+    /// Something went wrong while a frame was left. It hears that it's left once more, but not why.
+    NobodySaysCollided => ["carrick-conformance-nt both_passes_go_as_on_windows" says "another one while frame 2 is unwound"];
+    /// The frame where the program goes on isn't told that it's the one.
+    NobodySaysWhereItLands => ["carrick-nt-user every_frame_on_the_way_is_left" says "nobody says that it's the last"];
+    /// It isn't even told that something happens.
+    TheLastFrameHearsNothing => ["carrick-nt-user every_frame_on_the_way_is_left" says "not every frame has heard"];
+    /// The program goes on in the right place, and what the frames have kept for it on the stack stays there.
+    ARegisterIsLostOnTheWay => ["carrick-conformance-nt both_passes_go_as_on_windows" says "it goes on with other registers"];
+    /// The same for 3 while a frame is left.
+    NobodyMayMeetInTheSecondPass => ["carrick-nt-user a_frame_that_is_left_is_asked_again" says "after the answer 3"];
+    /// The second pass can't go on, and the program ends with the first exception's code.
+    ALostWayIsNoException => ["carrick-nt-user a_landing_that_isnt_there_is_refused" says "no other exception"];
+    /// A filter has looked through the stack with the registers that it was shown, and the frames below hear nothing of the end.
+    TheEndBeginsWhereTheFilterWas => ["carrick-nt-user a_filter_may_change_the_registers" says "not every frame has heard"];
+    /// It does the same and says "go on" to a final exception. The frames below hear nothing of the one that comes instead.
+    AnotherBeginsWhereTheFilterWas => ["carrick-nt-user a_filter_may_go_up_and_say_go_on" says "the frames below haven't heard"];
+    /// Nobody takes an exception. The program ends, and no frame can clean up before.
+    NobodyHearsOfTheEnd => ["carrick-nt-user every_frame_hears_of_the_end" says "not every frame has heard"];
+    /// The program was ending already when a frame raised another exception. Nobody takes that one either, and the frames hear of the end again.
+    TheEndIsToldTwice => ["carrick-conformance-nt a_handler_does_more_than_listen_at_the_end" says "RaisesWhenLeft: others were asked"];
+    /// A program leaves all of its frames, and they hear only that they are left.
+    NobodySaysThatAllAreLeft => ["carrick-nt-user a_program_may_leave_all_of_its_frames" says "nobody says that all are left"];
+    /// The frame that should be the last one isn't there, and all others are left.
+    TheLandingIsMissed => ["carrick-nt-user a_landing_that_isnt_there_is_refused" says "frames were left for nothing"];
+    /// The later part of a function doesn't say that the first one has set the frame pointer, and nobody thinks of it.
+    ALaterPartHasNoFrame => ["carrick-nt-user a_later_part_counts_from_the_frame_pointer" says "another frame"];
+    /// Unwind data ends with its codes and says so, and somebody still looks for more behind them.
+    SomethingAlwaysFollows => ["carrick-nt-user unwind_data_may_end_with_the_image" says "nothing has to follow"];
+    /// In an epilogue, a function with a frame pointer has its frame where every other one has it.
+    AnEpilogueHasOneFrame => ["carrick-nt-user an_epilogue_that_has_run_halfway" says "another frame before"];
+    /// The CPU says the same for `hlt` as for an address that can't be, and nobody looks at the instruction.
+    HltIsABadAddress => ["carrick-nt-user only_hlt_is_privileged" says "left: (3221225477, 2)"];
+    /// It also says the same if a division's result is too large.
+    EveryDivisionIsByZero => ["carrick-nt-user a_division_says_by_what_it_divides" says "another divisor of div byte ptr"];
+    /// A slot is given out again, and a thread finds in it what it had there before.
+    AnOldValueCounts => ["carrick-nt-user an_old_value_is_gone" says "an old value"];
+    /// A slot that nobody has is taken back, and then the next two threads that ask get the same one.
+    ASlotIsTakenBackTwice => ["carrick-nt-user a_slot_is_taken_back_once" says "nobody has it"];
+    /// A program sets another error mode, and the one bit that has to stay goes with the others.
+    EveryErrorBitGoes => ["carrick-nt-user one_bit_of_the_error_mode_stays" says "this bit stays"];
+    /// A program takes out a control handler that it never added, and hears that it's done.
+    AnyHandlerCanBeTakenOut => ["carrick-nt-user a_control_handler_is_taken_out_once_for_each_time_that_it_was_added" says "it isn't there"];
+    /// A library is asked for without `.dll`, and nobody finds it.
+    EveryNameIsWhole => ["carrick-nt-user a_library_has_two_names" says "it's called some, too"];
+    /// A program looks up what is only for our own libraries.
+    OurOwnFunctionsAreFound => ["carrick-nt-user a_function_has_its_exact_name" says "it's only for ourselves"];
+    /// A function lives in another library, and the program jumps to the name of that.
+    ATextIsAFunction => ["carrick-nt-user a_function_has_its_exact_name" says "a text is no function"];
+    /// A name belongs to a function behind the last one.
+    ATableHasNoEnd => ["carrick-nt-user a_function_has_its_exact_name" says "there is no such number"];
+    /// A text has as many letters as there is room for, and its zero is written behind that.
+    TheZeroNeedsNoRoom => ["carrick-nt-user a_text_needs_room_for_its_zero" says "with its zero"];
+    /// A path that only begins like the folder is a path into it.
+    AFolderEndsAnywhere => ["carrick-nt-user a_path_names_a_file_in_a_folder" says "another folder"];
+    /// A program that has set no flags for reports finds 0, as if it had.
+    NoFlagsAreFlags => ["carrick-nt-user reports_begin_without_flags" says "nobody has set any"];
+    /// A program asks for a file with a name that none can have, and only hears that it isn't there.
+    AnyNameIsAName => ["carrick-nt-user a_path_has_a_place_or_an_error" says "no file can be called"];
+    /// `..` doesn't take back the name before it.
+    TwoPointsAreSkipped => ["carrick-nt-user a_whole_path_has_no_points" says "the whole path of"];
+    /// A program asks for `hello.txt.`, and it's another file than `hello.txt`.
+    APointAtTheEndStays => ["carrick-nt-user a_whole_path_has_no_points" says "the whole path of"];
+    /// An error that a program has in an `HRESULT` has no words.
+    AResultHasNoWords => ["carrick-nt-user an_error_has_words_of_ours" says "as an HRESULT"];
+    /// A thread's own data has an odd length, and what lies behind it is written over its end.
+    TheWordsLieInTheData => ["carrick-nt-user a_threads_data_fits_above_its_stack" says "over the data's end"];
+    /// The CPU can compute with longer registers, and a program uses them although nobody keeps them for it.
+    NobodyKeepsThem => ["carrick-nt-user a_register_counts_if_somebody_keeps_it" says "the kernel doesn't keep it"];
+    /// Microsoft's page says that a feature is there on every x86-64 CPU, and a program hears no.
+    OnlyOldFeaturesCount => ["carrick-nt-user each_feature_has_its_bit" says "9 is always there"];
+    /// The front of a list is the same block as before, and nobody sees that the list behind it is another one.
+    NobodyCountsTheChanges => ["carrick-nt-user heap::model::a_block_comes_back_while_another_looks" says "nobody has written over a head"];
+    /// Two threads give back the same block, and both put it into the list.
+    TwoGiveBackOneBlock => ["carrick-nt-user heap::model::two_give_back_one_block" says "one of them has to hear that it's wrong"];
+    /// An address that no block can have is taken for a long one, and our library reads and writes 16 bytes before it.
+    ALongBlockBeginsAnywhere => ["carrick-nt-user heap::tests::a_block_says_where_its_head_is" says "in the middle of a long one"];
+    /// Whoever takes a block from a list doesn't look whether somebody has it.
+    AListIsAlwaysRight => ["carrick-nt-user heap::tests::a_list_with_a_block_of_somebody" says "somebody has it already"];
+    /// A block begins in the region, and ends behind it.
+    ARegionHasNoEnd => ["carrick-nt-user heap::model::the_last_block_of_the_region" says "there is room for one"];
+    /// The room ends in the middle of a letter, and its first bytes are there. No program could read them.
+    HalfALetterFits => ["carrick-nt-user a_letter_comes_whole_or_not_at_all" says "half a letter has come"];
+    /// The room ends in the middle of a pair, and its first half isn't there. On Windows it is, though half a letter in UTF-8 never comes.
+    APairComesWhole => ["carrick-nt-user half_of_a_pair_may_come" says "the first half is missing"];
+    /// A program only asks how much room it needs, and gets the text all the same, at null.
+    AQuestionForRoomWrites => ["carrick-nt-user a_question_for_the_room_writes_nothing" says "it has written"];
+    /// A text is so long that the count doesn't fit into the program's `int`.
+    ACountMayBeNegative => ["carrick-nt-user a_count_is_never_negative" says "a count that no program understands"];
+    /// A program wants to hear of a damaged text, and doesn't.
+    ADamagedTextIsFine => ["carrick-nt-user a_damaged_letter_is_as_long_as_on_windows" says "a damaged text passes"];
+    /// The second byte says that this is no letter, and all bytes that could belong to it are gone at once.
+    ADamagedLetterGoesOn => ["carrick-nt-user a_damaged_letter_is_as_long_as_on_windows" says "becomes something else"];
+    /// A thread wants less of its stack kept free than before, and gets that.
+    AGuaranteeShrinks => ["carrick-nt-user a_thread_keeps_what_it_was_promised" says "it was promised more"];
+    /// A program asks for `readme.txt`, and doesn't find `README.TXT`.
+    TheSizeOfALetterCounts => ["carrick-nt-user windows_says_which_names_are_the_same" says "are one name"];
+    /// Two letters have the same large one, and are taken for the same.
+    AnyLargeLetterWillDo => ["carrick-nt-user windows_says_which_names_are_the_same" says "are two names"];
+    /// A pattern that goes on behind the name's end fits it.
+    APatternMayGoOn => ["carrick-nt-user a_pattern_fits_or_not" says "doesn't fit"];
+    /// Whoever wants to write to a file gets a handle, and hears only later that it can't.
+    AWriterMayOpen => ["carrick-nt-user what_a_program_wants_of_a_file" says "nobody can write"];
+    /// A set of functions is found without the number that belongs to its name.
+    ASetNeedsNoNumber => ["carrick-nt-user a_set_has_a_number" says "api-ms-win-core-synch-l1-2- is a set"];
+    /// A thread wants to watch 8 bytes, and only the first 4 are.
+    HalfOfItIsWatched => ["carrick-nt-user only_some_widths_can_be_watched" says "8 bytes"];
+    /// A name with a backslash too many is as good as any other.
+    ABackslashIsALetter => ["carrick-nt-user a_name_says_where_it_is_known" says "a backslash too many"];
+    /// A name for all sessions is taken for one of the program's own.
+    ANameIsOnlyLocal => ["carrick-nt-user a_name_says_where_it_is_known" says "for all sessions"];
+}

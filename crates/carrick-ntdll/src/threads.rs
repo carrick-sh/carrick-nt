@@ -1,0 +1,356 @@
+//! Where each thread begins, and how it ends.
+//!
+//! The kernel makes a thread's memory and tells it all in registers. Here the thread fills its own block, before anything of the program's runs.
+use crate::{asks, own_data};
+use carrick_nt_abi::{
+    GuestVa, NtHandle, NtServiceId, NtStatus, OurParameters, OverlappedEntry, Peb,
+    RtlUserProcessParameters, Teb, ThreadData, VersionInformation, Win32Error,
+};
+use carrick_nt_user::Reason;
+use core::{
+    arch::{asm, naked_asm},
+    mem::offset_of,
+    sync::atomic::Ordering::Relaxed,
+};
+
+/// The block of this thread.
+pub(crate) fn block() -> *mut Teb {
+    let its: *mut Teb;
+    // SAFETY: each thread begins with its block there.
+    unsafe {
+        asm!("mov {}, gs:[0x30]", out(reg) its, options(pure, readonly, nostack, preserves_flags))
+    }
+    its
+}
+/// What our loader has written for our libraries. Nobody changes it.
+pub(crate) fn our_parameters() -> *const OurParameters {
+    // SAFETY: our loader has filled both blocks.
+    unsafe {
+        let process = (*block()).process_environment_block.as_u64() as *const Peb;
+        let parameters = (*process).process_parameters.as_u64() as *const RtlUserProcessParameters;
+        &raw const (*parameters).ours
+    }
+}
+/// Where the block of the process is, for threads that come later. The first one writes it before there is another.
+static PROCESS: Address = Address::new(0);
+#[expect(
+    clippy::disallowed_types,
+    reason = "the first thread writes it once, and each later one is made after that, by a call that orders the two"
+)]
+type Address = core::sync::atomic::AtomicU64;
+
+/// The first thread begins here, with the program's entry point and with its own number. Its block is there already, but for the number.
+///
+/// **If the entry point returns, only this thread ends.** The process goes on for as long as it has others. [`carrick_exit_thread`] says how it
+/// ends then.
+///
+/// # Safety
+/// Only our kernel starts here, once for each process.
+#[no_mangle]
+unsafe extern "system" fn carrick_process_start(
+    entry: unsafe extern "system" fn() -> u32,
+    number: u64,
+) -> ! {
+    // SAFETY: the block is there, and nobody else knows it yet.
+    unsafe {
+        (*block()).number = number;
+        PROCESS.store((*block()).process_environment_block.as_u64(), Relaxed);
+        own_data::begins(Reason::ProcessBegins);
+        carrick_exit_thread(entry())
+    }
+}
+
+/// Every later thread begins here: what the program wants to run, its argument, the thread's number, its block, and in `r10` the lowest address
+/// of its stack. The stack ends where the block begins, or below the thread's own data if the program's file asks for that.
+#[unsafe(naked)]
+unsafe extern "system" fn begins(_runs: u64, _argument: u64, _number: u64, _block: u64) -> ! {
+    naked_asm!(
+        "mov [r9 + {itself}], r9",
+        "mov [r9 + {limit}], r10",
+        "mov [r9 + {number}], r8",
+        "mov rax, [rip + {process}]",
+        "mov [r9 + {its_process}], rax",
+        "mov rax, [rax + {parameters}]",
+        "mov rax, [rax + {takes}]",
+        "sub rsp, rax",
+        "mov r11, r9",
+        "sub r11, rax",
+        "mov [r9 + {base}], r11",
+        // It returns to nobody, as the stack says.
+        "jmp {runs}",
+        itself = const offset_of!(Teb, itself),
+        base = const offset_of!(Teb, stack_base),
+        limit = const offset_of!(Teb, stack_limit),
+        number = const offset_of!(Teb, number),
+        its_process = const offset_of!(Teb, process_environment_block),
+        process = sym PROCESS,
+        parameters = const offset_of!(Peb, process_parameters),
+        takes = const offset_of!(RtlUserProcessParameters, ours)
+            + offset_of!(OurParameters, thread_data)
+            + offset_of!(ThreadData, takes),
+        runs = sym runs,
+    )
+}
+/// "ExitThread is called implicitly" with what the function returns.
+unsafe extern "system" fn runs(
+    its: unsafe extern "system" fn(GuestVa) -> u32,
+    argument: GuestVa,
+) -> ! {
+    // SAFETY: the program has said that this is its function, and nothing of it has run on this thread.
+    let code = unsafe {
+        own_data::begins(Reason::ThreadBegins);
+        its(argument)
+    };
+    carrick_exit_thread(code)
+}
+
+/// A new thread's handle and its number.
+#[repr(C)]
+struct NewThread {
+    handle: NtHandle,
+    number: u64,
+}
+/// `CreateThread`: what it runs, an argument, how long its stack is, where the handle and the number go, and whether it comes suspended.
+///
+/// The stack is a multiple of 64 KiB. What the thread needs for its own data comes on top.
+#[no_mangle]
+unsafe extern "system" fn carrick_make_thread(
+    runs: GuestVa,
+    argument: GuestVa,
+    stack: u64,
+    to: *mut NewThread,
+    waits: u32,
+) -> NtStatus {
+    let begins = begins as *const () as u64;
+    // SAFETY: nobody changes it.
+    let takes = unsafe { (*our_parameters()).thread_data.takes };
+    let stack = stack.saturating_add(takes);
+    let words = [begins, runs.as_u64(), argument.as_u64(), stack];
+    let service = if waits == 0 {
+        NtServiceId::MakesThread
+    } else {
+        NtServiceId::MakesStoppedThread
+    };
+    let (status, [handle, number]) = asks(service, words);
+    if status == NtStatus::STATUS_SUCCESS {
+        let handle = NtHandle::from_raw(handle);
+        // SAFETY: our `kernel32` has it on its stack.
+        unsafe { to.write(NewThread { handle, number }) }
+    }
+    status
+}
+/// `ExitThread`. The functions that the program's file names hear of it first.
+///
+/// **If it was the last thread, the process ends with 0,** whatever the thread's code is. Real Windows does the same (`thread_rules-alone.json`,
+/// `thread_rules-last.json`, `returns.json`), though its pages say that the process has the code of its last thread. There it takes up to two and a
+/// half minutes. Why, nobody knows: maybe Windows has threads of its own there, and they are the last ones. We have none, so there is nobody to
+/// wait for.
+///
+/// Bare: a code. Only the program knows what it means.
+#[no_mangle]
+extern "system" fn carrick_exit_thread(code: u32) -> ! {
+    own_data::thread_ends();
+    // SAFETY: the thread ends, and nothing of its stack is needed.
+    unsafe {
+        asm!(
+            "syscall",
+            "ud2",
+            in("eax") NtServiceId::EndsThread.as_u32(),
+            in("r10") u64::from(code),
+            in("rdx") 0u64,
+            options(noreturn),
+        )
+    }
+}
+/// `GetExitCodeThread`, and the thread's number behind it.
+#[no_mangle]
+unsafe extern "system" fn carrick_tell_thread(thread: NtHandle, to: *mut [u32; 2]) -> NtStatus {
+    let (status, more) = asks(NtServiceId::TellsThread, [thread.as_u64(), 0, 0, 0]);
+    if status == NtStatus::STATUS_SUCCESS {
+        // SAFETY: our `kernel32` has it on its stack. Each of the two has 32 bits.
+        unsafe { to.write(more.map(|one| one as u32)) }
+    }
+    status
+}
+/// `SuspendThread`. `to` says how often it was suspended before.
+#[no_mangle]
+unsafe extern "system" fn carrick_stop_thread(thread: NtHandle, to: *mut u32) -> NtStatus {
+    how_often(NtServiceId::StopsThread, thread, to)
+}
+/// `ResumeThread`, and the same.
+#[no_mangle]
+unsafe extern "system" fn carrick_let_thread_go(thread: NtHandle, to: *mut u32) -> NtStatus {
+    how_often(NtServiceId::LetsThreadGo, thread, to)
+}
+unsafe fn how_often(service: NtServiceId, thread: NtHandle, to: *mut u32) -> NtStatus {
+    let (status, [before, _]) = asks(service, [thread.as_u64(), 0, 0, 0]);
+    if status == NtStatus::STATUS_SUCCESS {
+        // SAFETY: our `kernel32` has it on its stack. It's 127 at most.
+        unsafe { to.write(before as u32) }
+    }
+    status
+}
+/// `WaitForMultipleObjects` for any of them. If one was there, `to` says which.
+#[no_mangle]
+unsafe extern "system" fn carrick_wait_for_any(
+    count: u32,
+    handles: *const NtHandle,
+    milliseconds: u32,
+    to: *mut u32,
+) -> NtStatus {
+    let words = [count.into(), handles as u64, milliseconds.into(), 0];
+    let (status, [which, _]) = asks(NtServiceId::WaitsForAny, words);
+    if [NtStatus::STATUS_SUCCESS, NtStatus::STATUS_ABANDONED_WAIT_0].contains(&status) {
+        // SAFETY: our `kernel32` has it on its stack.
+        unsafe { to.write(which as u32) }
+    }
+    status
+}
+/// `CreateEvent`: whether it stays set for everybody, and whether it's set now.
+#[no_mangle]
+unsafe extern "system" fn carrick_make_event(
+    stays: u32,
+    is_set: u32,
+    to: *mut NtHandle,
+) -> NtStatus {
+    let words = [stays.into(), is_set.into(), 0, 0];
+    let (status, [handle, _]) = asks(NtServiceId::MakesEvent, words);
+    if status == NtStatus::STATUS_SUCCESS {
+        // SAFETY: our `kernel32` has it on its stack.
+        unsafe { to.write(NtHandle::from_raw(handle)) }
+    }
+    status
+}
+/// `CreateMutex`: whether its maker has it, and its name: how many units, or 0, and whether it's for all sessions. It says whether the name was
+/// there already.
+#[no_mangle]
+unsafe extern "system" fn carrick_make_mutex(
+    is_owned: u32,
+    name: *const u16,
+    units: u32,
+    is_global: u32,
+    to: *mut NtHandle,
+    was_there: *mut u32,
+) -> NtStatus {
+    let words = [is_owned.into(), name as u64, units.into(), is_global.into()];
+    let (status, [handle, was]) = asks(NtServiceId::MakesMutex, words);
+    if status == NtStatus::STATUS_SUCCESS {
+        // SAFETY: our `kernel32` has both on its stack.
+        unsafe {
+            to.write(NtHandle::from_raw(handle));
+            was_there.write(was as u32)
+        }
+    }
+    status
+}
+/// `CreateWaitableTimerEx`: whether it stays set for everybody.
+#[no_mangle]
+unsafe extern "system" fn carrick_make_timer(stays: u32, to: *mut NtHandle) -> NtStatus {
+    let (status, [handle, _]) = asks(NtServiceId::MakesTimer, [stays.into(), 0, 0, 0]);
+    if status == NtStatus::STATUS_SUCCESS {
+        // SAFETY: our `kernel32` has it on its stack.
+        unsafe { to.write(NtHandle::from_raw(handle)) }
+    }
+    status
+}
+/// What time it is, in units of 100 ns: how long the machine's counter has run, and since 1601.
+///
+/// Each look is a call of the kernel. Windows has a page for it that every program can read, and ours comes later.
+#[no_mangle]
+unsafe extern "system" fn carrick_tell_time(to: *mut [u64; 2]) {
+    let (_, both) = asks(NtServiceId::TellsTime, [0; 4]);
+    // SAFETY: our `kernel32` has it on its stack.
+    unsafe { to.write(both) }
+}
+/// The CPUs, a bit for each, and the process's number.
+#[no_mangle]
+unsafe extern "system" fn carrick_tell_machine(to: *mut [u64; 2]) {
+    let (_, both) = asks(NtServiceId::TellsMachine, [0; 4]);
+    // SAFETY: our `kernel32` has it on its stack.
+    unsafe { to.write(both) }
+}
+/// 16 random bytes that nobody else gets.
+#[no_mangle]
+unsafe extern "system" fn carrick_give_random(to: *mut [u64; 2]) {
+    let (_, both) = asks(NtServiceId::GivesRandom, [0; 4]);
+    // SAFETY: our `bcryptprimitives` has it on its stack.
+    unsafe { to.write(both) }
+}
+/// The error of Win32 that belongs to a status. It leaves the thread's last error as it is.
+///
+/// Citations:
+/// - Microsoft Learn: RtlNtStatusToDosError function
+#[no_mangle]
+extern "system" fn RtlNtStatusToDosError(status: NtStatus) -> Win32Error {
+    Win32Error::told_for(status)
+}
+/// Citations:
+/// - Microsoft Learn: RtlGetVersion function
+///
+/// # Safety
+/// The place for it has to be there.
+#[no_mangle]
+unsafe extern "system" fn RtlGetVersion(to: *mut VersionInformation) -> NtStatus {
+    // SAFETY: the caller says so.
+    unsafe { (*to).says_ours() }
+    NtStatus::STATUS_SUCCESS
+}
+/// The block of the process. No page of Microsoft's describes this function. We know it from Go's own source (BSD licence):
+/// `src/runtime/os_windows.go`.
+#[no_mangle]
+extern "system" fn RtlGetCurrentPeb() -> GuestVa {
+    // SAFETY: each thread begins with its block.
+    unsafe { (*block()).process_environment_block }
+}
+/// `GetFileType`: what this handle is for.
+#[no_mangle]
+unsafe extern "system" fn carrick_tell_handle(handle: NtHandle, to: *mut u32) -> NtStatus {
+    let (status, [kind, _]) = asks(NtServiceId::TellsHandle, [handle.as_u64(), 0, 0, 0]);
+    if status == NtStatus::STATUS_SUCCESS {
+        // SAFETY: our `kernel32` has it on its stack.
+        unsafe { to.write(kind as u32) }
+    }
+    status
+}
+/// `DuplicateHandle` in the same process.
+#[no_mangle]
+unsafe extern "system" fn carrick_copy_handle(handle: NtHandle, to: *mut NtHandle) -> NtStatus {
+    let (status, [copy, _]) = asks(NtServiceId::CopiesHandle, [handle.as_u64(), 0, 0, 0]);
+    if status == NtStatus::STATUS_SUCCESS {
+        // SAFETY: as above.
+        unsafe { to.write(NtHandle::from_raw(copy)) }
+    }
+    status
+}
+/// `CreateIoCompletionPort` without a file.
+#[no_mangle]
+unsafe extern "system" fn carrick_make_port(to: *mut NtHandle) -> NtStatus {
+    let (status, [handle, _]) = asks(NtServiceId::MakesPort, [0; 4]);
+    if status == NtStatus::STATUS_SUCCESS {
+        // SAFETY: as above.
+        unsafe { to.write(NtHandle::from_raw(handle)) }
+    }
+    status
+}
+/// `GetQueuedCompletionStatusEx`. If some have come, `to` says how many.
+#[no_mangle]
+unsafe extern "system" fn carrick_take_packets(
+    port: NtHandle,
+    entries: *mut OverlappedEntry,
+    room: u32,
+    milliseconds: u32,
+    to: *mut u32,
+) -> NtStatus {
+    let words = [
+        port.as_u64(),
+        entries as u64,
+        room.into(),
+        milliseconds.into(),
+    ];
+    let (status, [count, _]) = asks(NtServiceId::TakesPackets, words);
+    if status == NtStatus::STATUS_SUCCESS {
+        // SAFETY: as above.
+        unsafe { to.write(count as u32) }
+    }
+    status
+}

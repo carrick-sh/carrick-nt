@@ -1,0 +1,27 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "waits_many",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "5ae3455870ddfb3faf5390546dc448159980077ccf51ab104d1c0b0abadb438a",
+    "binary_hash_sha256": "3ba92d9cb51e96410197bd49f314ca988d772e229a7577c96f5a9e0eead6a5ed",
+    "captured_at_utc": "2026-12-27T19:03:40Z",
+    "runs": 20
+  },
+  "execution": {
+    "command": [
+      "waits_many.exe"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "any, both set: 0x0\r\n  then a, b: 0x102 0x0\r\nany, both set, b first: 0x0\r\n  then a, b: 0x0 0x102\r\nall, only a set: 0x102\r\n  then a, b: 0x0 0x102\r\nall, both set: 0x0\r\n  then a, b: 0x102 0x102\r\nall, one handle twice: 0xffffffff error 87\r\nany, one handle twice: 0x0\r\nall, two handles of one auto event: 0xffffffff\r\n  error 87\r\n  then a: 0x0\r\nany, second handle may not wait: 0xffffffff error 5\r\n  then b: 0x0\r\nany, second handle closed: 0xffffffff error 6\r\n  then b: 0x0\r\nall of 64: 0x0\r\nall of 65: 0xffffffff error 87\r\nall of none: 0xffffffff error 87\r\nany of 64, first not set: 0x1\r\nabandoned mutex, first wait: 0x80\r\n  second wait by the owner: 0x0\r\n  releases: 1 1\r\n  one release too many: 0 error 288\r\n  wait after that: 0x0\r\nrelease by a thread that is no owner: error 288\r\nany, abandoned mutex second: 0x0\r\nall, abandoned mutex second: 0x80\r\nall, two abandoned mutexes: 0x80\r\nsemaphore over its limit: 0 error 298 count -1\r\nsemaphore within its limit: 1 count 1\r\nsemaphore taken: 0x0 0x0 0x102\r\nset and reset, waiter for any: 0x0\r\na set and reset, then b set, waiter for all: 0xdead0000\r\npulse, waiter for all, other set: 0xdead0000\r\n  then a: 0x102\r\npulse, waiter for all, other not set: 0xdead0000\r\npulse of an auto event without a waiter: 0x102\r\na set, alone after all: alone 0x0\r\n  all 0xdead0000\r\n  b set: all 0xdead0000\r\n  a set again: all 0x0\r\n  then a, b: 0x102 0x102\r\nfour waiters came out as: 1 2 3 4\r\nended thread: 0x0\r\nended thread, again: 0x0\r\nits exit code: 7\r\nall, ended thread and its mutex: 0x80\r\n",
+    "stdout_base64": "YW55LCBib3RoIHNldDogMHgwDQogIHRoZW4gYSwgYjogMHgxMDIgMHgwDQphbnksIGJvdGggc2V0LCBiIGZpcnN0OiAweDANCiAgdGhlbiBhLCBiOiAweDAgMHgxMDINCmFsbCwgb25seSBhIHNldDogMHgxMDINCiAgdGhlbiBhLCBiOiAweDAgMHgxMDINCmFsbCwgYm90aCBzZXQ6IDB4MA0KICB0aGVuIGEsIGI6IDB4MTAyIDB4MTAyDQphbGwsIG9uZSBoYW5kbGUgdHdpY2U6IDB4ZmZmZmZmZmYgZXJyb3IgODcNCmFueSwgb25lIGhhbmRsZSB0d2ljZTogMHgwDQphbGwsIHR3byBoYW5kbGVzIG9mIG9uZSBhdXRvIGV2ZW50OiAweGZmZmZmZmZmDQogIGVycm9yIDg3DQogIHRoZW4gYTogMHgwDQphbnksIHNlY29uZCBoYW5kbGUgbWF5IG5vdCB3YWl0OiAweGZmZmZmZmZmIGVycm9yIDUNCiAgdGhlbiBiOiAweDANCmFueSwgc2Vjb25kIGhhbmRsZSBjbG9zZWQ6IDB4ZmZmZmZmZmYgZXJyb3IgNg0KICB0aGVuIGI6IDB4MA0KYWxsIG9mIDY0OiAweDANCmFsbCBvZiA2NTogMHhmZmZmZmZmZiBlcnJvciA4Nw0KYWxsIG9mIG5vbmU6IDB4ZmZmZmZmZmYgZXJyb3IgODcNCmFueSBvZiA2NCwgZmlyc3Qgbm90IHNldDogMHgxDQphYmFuZG9uZWQgbXV0ZXgsIGZpcnN0IHdhaXQ6IDB4ODANCiAgc2Vjb25kIHdhaXQgYnkgdGhlIG93bmVyOiAweDANCiAgcmVsZWFzZXM6IDEgMQ0KICBvbmUgcmVsZWFzZSB0b28gbWFueTogMCBlcnJvciAyODgNCiAgd2FpdCBhZnRlciB0aGF0OiAweDANCnJlbGVhc2UgYnkgYSB0aHJlYWQgdGhhdCBpcyBubyBvd25lcjogZXJyb3IgMjg4DQphbnksIGFiYW5kb25lZCBtdXRleCBzZWNvbmQ6IDB4MA0KYWxsLCBhYmFuZG9uZWQgbXV0ZXggc2Vjb25kOiAweDgwDQphbGwsIHR3byBhYmFuZG9uZWQgbXV0ZXhlczogMHg4MA0Kc2VtYXBob3JlIG92ZXIgaXRzIGxpbWl0OiAwIGVycm9yIDI5OCBjb3VudCAtMQ0Kc2VtYXBob3JlIHdpdGhpbiBpdHMgbGltaXQ6IDEgY291bnQgMQ0Kc2VtYXBob3JlIHRha2VuOiAweDAgMHgwIDB4MTAyDQpzZXQgYW5kIHJlc2V0LCB3YWl0ZXIgZm9yIGFueTogMHgwDQphIHNldCBhbmQgcmVzZXQsIHRoZW4gYiBzZXQsIHdhaXRlciBmb3IgYWxsOiAweGRlYWQwMDAwDQpwdWxzZSwgd2FpdGVyIGZvciBhbGwsIG90aGVyIHNldDogMHhkZWFkMDAwMA0KICB0aGVuIGE6IDB4MTAyDQpwdWxzZSwgd2FpdGVyIGZvciBhbGwsIG90aGVyIG5vdCBzZXQ6IDB4ZGVhZDAwMDANCnB1bHNlIG9mIGFuIGF1dG8gZXZlbnQgd2l0aG91dCBhIHdhaXRlcjogMHgxMDINCmEgc2V0LCBhbG9uZSBhZnRlciBhbGw6IGFsb25lIDB4MA0KICBhbGwgMHhkZWFkMDAwMA0KICBiIHNldDogYWxsIDB4ZGVhZDAwMDANCiAgYSBzZXQgYWdhaW46IGFsbCAweDANCiAgdGhlbiBhLCBiOiAweDEwMiAweDEwMg0KZm91ciB3YWl0ZXJzIGNhbWUgb3V0IGFzOiAxIDIgMyA0DQplbmRlZCB0aHJlYWQ6IDB4MA0KZW5kZWQgdGhyZWFkLCBhZ2FpbjogMHgwDQppdHMgZXhpdCBjb2RlOiA3DQphbGwsIGVuZGVkIHRocmVhZCBhbmQgaXRzIG11dGV4OiAweDgwDQo=",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

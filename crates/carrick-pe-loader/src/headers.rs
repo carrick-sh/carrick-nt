@@ -5,6 +5,84 @@
 use crate::error::PeError;
 use alloc::string::String;
 use alloc::vec::Vec;
+use carrick_nt_abi::{Part, Rva};
+use carrick_wire::{laid_out, record, wrong, Cursor};
+
+record! {
+    /// On-disk DOS header (64 bytes).
+    struct RawDosHeader {
+        e_magic: u16,
+        _reserved: [u8; 58],
+        e_lfanew: u32,
+    }
+    /// On-disk COFF file header (20 bytes).
+    struct RawCoffHeader {
+        machine: u16,
+        number_of_sections: u16,
+        time_date_stamp: u32,
+        pointer_to_symbol_table: u32,
+        number_of_symbols: u32,
+        size_of_optional_header: u16,
+        characteristics: u16,
+    }
+    /// On-disk PE32+ Optional Header standard + Windows fields (112 bytes).
+    struct RawOptionalHeader64 {
+        magic: u16,
+        major_linker_version: u8,
+        minor_linker_version: u8,
+        size_of_code: u32,
+        size_of_initialized_data: u32,
+        size_of_uninitialized_data: u32,
+        address_of_entry_point: Rva,
+        base_of_code: Rva,
+        image_base: u64,
+        section_alignment: u32,
+        file_alignment: u32,
+        major_operating_system_version: u16,
+        minor_operating_system_version: u16,
+        major_image_version: u16,
+        minor_image_version: u16,
+        major_subsystem_version: u16,
+        minor_subsystem_version: u16,
+        win32_version_value: u32,
+        size_of_image: u32,
+        size_of_headers: u32,
+        check_sum: u32,
+        subsystem: u16,
+        dll_characteristics: u16,
+        size_of_stack_reserve: u64,
+        size_of_stack_commit: u64,
+        size_of_heap_reserve: u64,
+        size_of_heap_commit: u64,
+        loader_flags: u32,
+        number_of_rva_and_sizes: u32,
+    }
+    /// On-disk data directory entry (8 bytes).
+    struct RawDataDirectory {
+        virtual_address: Rva,
+        size: u32,
+    }
+    /// On-disk section header (40 bytes).
+    struct RawSectionHeader {
+        name: [u8; 8],
+        virtual_size: u32,
+        virtual_address: Rva,
+        size_of_raw_data: u32,
+        pointer_to_raw_data: u32,
+        pointer_to_relocations: u32,
+        pointer_to_linenumbers: u32,
+        number_of_relocations: u16,
+        number_of_linenumbers: u16,
+        characteristics: u32,
+    }
+}
+const _: () = {
+    laid_out(size_of::<RawDosHeader>() == 0x40);
+    laid_out(size_of::<RawCoffHeader>() == 20);
+    laid_out(size_of::<RawOptionalHeader64>() == 112);
+    laid_out(size_of::<RawDataDirectory>() == 8);
+    laid_out(size_of::<RawSectionHeader>() == 40);
+};
 
 /// Microsoft PE and COFF Specification (Rev 11.0) Section 3.1: MS-DOS 2.0 Compatible EXE Header.
 pub const IMAGE_DOS_SIGNATURE: u16 = 0x5A4D; // 'MZ'
@@ -64,6 +142,9 @@ pub const IMAGE_SCN_MEM_EXECUTE: u32 = 0x2000_0000;
 pub const IMAGE_SCN_MEM_READ: u32 = 0x4000_0000;
 pub const IMAGE_SCN_MEM_WRITE: u32 = 0x8000_0000;
 
+/// Microsoft's page about `IMAGE_FILE_HEADER`: "the Windows loader limits the number of sections to 96".
+pub const MAX_SECTIONS: u16 = 96;
+
 /// Parsed DOS header.
 /// Microsoft PE and COFF Specification (Rev 11.0) Section 3.1: MS-DOS 2.0 Compatible EXE Header.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -96,19 +177,23 @@ pub struct CoffHeader {
 
 /// A data directory entry pointing to an image table.
 /// Microsoft PE and COFF Specification (Rev 11.0) Section 3.4.3: Optional Header Data Directories.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DataDirectory {
     /// Relative Virtual Address (RVA) of the table.
-    pub virtual_address: u32,
+    pub virtual_address: Rva,
     /// Size of the table in bytes.
     pub size: u32,
 }
 
 impl DataDirectory {
+    const NONE: DataDirectory = DataDirectory {
+        virtual_address: Rva(0),
+        size: 0,
+    };
     /// Returns true if the data directory is present (non-zero RVA and size).
     #[inline]
     pub fn is_present(&self) -> bool {
-        self.virtual_address != 0 && self.size != 0
+        self.virtual_address != Rva(0) && self.size != 0
     }
 }
 
@@ -129,9 +214,9 @@ pub struct OptionalHeader64 {
     /// Size of the uninitialized data section (.bss).
     pub size_of_uninitialized_data: u32,
     /// Address of the entry point function RVA.
-    pub address_of_entry_point: u32,
+    pub address_of_entry_point: Rva,
     /// Address of the beginning-of-code section RVA.
-    pub base_of_code: u32,
+    pub base_of_code: Rva,
     /// Preferred base virtual address of the image when loaded.
     pub image_base: u64,
     /// Alignment of sections in virtual memory (must be power of 2, typically 4096).
@@ -184,10 +269,11 @@ pub struct OptionalHeader64 {
 pub struct SectionHeader {
     /// An 8-byte, null-padded UTF-8 / ASCII string.
     pub name: String,
-    /// Total size of the section when loaded into memory.
+    /// Total size of the section when loaded into memory. If the file says 0, it's the size of the bytes in the file: Windows takes it so
+    /// (`image_rules.json`, "a section says that it has no size").
     pub virtual_size: u32,
     /// Virtual address of the section relative to ImageBase (RVA).
-    pub virtual_address: u32,
+    pub virtual_address: Rva,
     /// Size of initialized data on disk.
     pub size_of_raw_data: u32,
     /// File pointer to the first page of the section within the COFF file.
@@ -241,255 +327,159 @@ impl PeHeaders {
 
     /// Internal raw parser without cross-section and alignment validation.
     pub fn parse_raw(bytes: &[u8]) -> Result<Self, PeError> {
-        if bytes.len() < 0x40 {
-            return Err(PeError::FileTooSmall {
-                expected: 0x40,
-                actual: bytes.len(),
-            });
-        }
-
         // 1. DOS Header
-        let e_magic = u16::from_le_bytes([bytes[0], bytes[1]]);
-        if e_magic != IMAGE_DOS_SIGNATURE {
-            return Err(PeError::InvalidDosSignature(e_magic));
+        let raw_dos: RawDosHeader = Cursor::new(bytes).take().ok_or(PeError::FileTooSmall {
+            expected: size_of::<RawDosHeader>(),
+            actual: bytes.len(),
+        })?;
+        if raw_dos.e_magic != IMAGE_DOS_SIGNATURE {
+            return Err(PeError::InvalidDosSignature(raw_dos.e_magic));
         }
 
-        let e_lfanew = u32::from_le_bytes(bytes[0x3C..0x40].try_into().unwrap());
-        let pe_offset = e_lfanew as usize;
-        if pe_offset < 0x40
-            || pe_offset
-                .checked_add(4 + 20)
-                .is_none_or(|end| end > bytes.len())
-        {
+        let pe_offset = raw_dos.e_lfanew as usize;
+        if pe_offset < size_of::<RawDosHeader>() {
             return Err(PeError::InvalidPeOffset(pe_offset));
         }
 
-        // 2. PE Signature
-        let pe_sig = &bytes[pe_offset..pe_offset + 4];
+        // 2. PE Signature & 3. COFF File Header (4 + 20 bytes)
+        let mut cursor =
+            Cursor::starting(bytes, pe_offset).ok_or(PeError::InvalidPeOffset(pe_offset))?;
+        let pe_sig: [u8; 4] = cursor.take().ok_or(PeError::InvalidPeOffset(pe_offset))?;
+        let raw_coff: RawCoffHeader = cursor.take().ok_or(PeError::InvalidPeOffset(pe_offset))?;
         if pe_sig != IMAGE_NT_SIGNATURE {
-            return Err(PeError::InvalidPeSignature([
-                pe_sig[0], pe_sig[1], pe_sig[2], pe_sig[3],
-            ]));
+            return Err(PeError::InvalidPeSignature(pe_sig));
         }
 
-        // 3. COFF File Header (20 bytes)
-        let coff_off = pe_offset + 4;
-        let machine = u16::from_le_bytes(bytes[coff_off..coff_off + 2].try_into().unwrap());
-        let number_of_sections =
-            u16::from_le_bytes(bytes[coff_off + 2..coff_off + 4].try_into().unwrap());
-        let time_date_stamp =
-            u32::from_le_bytes(bytes[coff_off + 4..coff_off + 8].try_into().unwrap());
-        let pointer_to_symbol_table =
-            u32::from_le_bytes(bytes[coff_off + 8..coff_off + 12].try_into().unwrap());
-        let number_of_symbols =
-            u32::from_le_bytes(bytes[coff_off + 12..coff_off + 16].try_into().unwrap());
-        let size_of_optional_header =
-            u16::from_le_bytes(bytes[coff_off + 16..coff_off + 18].try_into().unwrap());
-        let characteristics =
-            u16::from_le_bytes(bytes[coff_off + 18..coff_off + 20].try_into().unwrap());
-
-        if machine != IMAGE_FILE_MACHINE_AMD64 {
-            return Err(PeError::UnsupportedMachine(machine));
+        if raw_coff.machine != IMAGE_FILE_MACHINE_AMD64 {
+            return Err(PeError::UnsupportedMachine(raw_coff.machine));
         }
 
-        if (characteristics & IMAGE_FILE_EXECUTABLE_IMAGE) == 0 {
-            return Err(PeError::NotAnExecutableImage(characteristics));
+        if (raw_coff.characteristics & IMAGE_FILE_EXECUTABLE_IMAGE) == 0 {
+            return Err(PeError::NotAnExecutableImage(raw_coff.characteristics));
         }
 
         let coff = CoffHeader {
-            machine,
-            number_of_sections,
-            time_date_stamp,
-            pointer_to_symbol_table,
-            number_of_symbols,
-            size_of_optional_header,
-            characteristics,
+            machine: raw_coff.machine,
+            number_of_sections: raw_coff.number_of_sections,
+            time_date_stamp: raw_coff.time_date_stamp,
+            pointer_to_symbol_table: raw_coff.pointer_to_symbol_table,
+            number_of_symbols: raw_coff.number_of_symbols,
+            size_of_optional_header: raw_coff.size_of_optional_header,
+            characteristics: raw_coff.characteristics,
         };
 
         // 4. Optional Header (PE32+)
-        let opt_off = coff_off + 20;
-        let opt_size = size_of_optional_header as usize;
-        // Standard PE32+ header without data directories is 112 bytes
-        if opt_size < 112
-            || opt_off
-                .checked_add(opt_size)
-                .is_none_or(|end| end > bytes.len())
-        {
-            return Err(PeError::OptionalHeaderTooSmall {
-                expected: 112,
+        let opt_size = raw_coff.size_of_optional_header as usize;
+        let opt_bytes = cursor
+            .bytes(opt_size)
+            .ok_or(PeError::OptionalHeaderTooSmall {
+                expected: size_of::<RawOptionalHeader64>(),
                 actual: opt_size,
-            });
+            })?;
+        let mut opt_cursor = Cursor::new(opt_bytes);
+        let raw_opt: RawOptionalHeader64 =
+            opt_cursor.take().ok_or(PeError::OptionalHeaderTooSmall {
+                expected: size_of::<RawOptionalHeader64>(),
+                actual: opt_size,
+            })?;
+        if raw_opt.magic != IMAGE_NT_OPTIONAL_HDR64_MAGIC {
+            return Err(PeError::UnsupportedOptionalHeaderMagic(raw_opt.magic));
         }
-
-        let magic = u16::from_le_bytes(bytes[opt_off..opt_off + 2].try_into().unwrap());
-        if magic != IMAGE_NT_OPTIONAL_HDR64_MAGIC {
-            return Err(PeError::UnsupportedOptionalHeaderMagic(magic));
-        }
-
-        let major_linker_version = bytes[opt_off + 2];
-        let minor_linker_version = bytes[opt_off + 3];
-        let size_of_code = u32::from_le_bytes(bytes[opt_off + 4..opt_off + 8].try_into().unwrap());
-        let size_of_initialized_data =
-            u32::from_le_bytes(bytes[opt_off + 8..opt_off + 12].try_into().unwrap());
-        let size_of_uninitialized_data =
-            u32::from_le_bytes(bytes[opt_off + 12..opt_off + 16].try_into().unwrap());
-        let address_of_entry_point =
-            u32::from_le_bytes(bytes[opt_off + 16..opt_off + 20].try_into().unwrap());
-        let base_of_code =
-            u32::from_le_bytes(bytes[opt_off + 20..opt_off + 24].try_into().unwrap());
-
-        // Windows-Specific Fields (PE32+)
-        let image_base = u64::from_le_bytes(bytes[opt_off + 24..opt_off + 32].try_into().unwrap());
-        let section_alignment =
-            u32::from_le_bytes(bytes[opt_off + 32..opt_off + 36].try_into().unwrap());
-        let file_alignment =
-            u32::from_le_bytes(bytes[opt_off + 36..opt_off + 40].try_into().unwrap());
-        let major_operating_system_version =
-            u16::from_le_bytes(bytes[opt_off + 40..opt_off + 42].try_into().unwrap());
-        let minor_operating_system_version =
-            u16::from_le_bytes(bytes[opt_off + 42..opt_off + 44].try_into().unwrap());
-        let major_image_version =
-            u16::from_le_bytes(bytes[opt_off + 44..opt_off + 46].try_into().unwrap());
-        let minor_image_version =
-            u16::from_le_bytes(bytes[opt_off + 46..opt_off + 48].try_into().unwrap());
-        let major_subsystem_version =
-            u16::from_le_bytes(bytes[opt_off + 48..opt_off + 50].try_into().unwrap());
-        let minor_subsystem_version =
-            u16::from_le_bytes(bytes[opt_off + 50..opt_off + 52].try_into().unwrap());
-        let win32_version_value =
-            u32::from_le_bytes(bytes[opt_off + 52..opt_off + 56].try_into().unwrap());
-        let size_of_image =
-            u32::from_le_bytes(bytes[opt_off + 56..opt_off + 60].try_into().unwrap());
-        let size_of_headers =
-            u32::from_le_bytes(bytes[opt_off + 60..opt_off + 64].try_into().unwrap());
-        let check_sum = u32::from_le_bytes(bytes[opt_off + 64..opt_off + 68].try_into().unwrap());
-        let subsystem = u16::from_le_bytes(bytes[opt_off + 68..opt_off + 70].try_into().unwrap());
-        let dll_characteristics =
-            u16::from_le_bytes(bytes[opt_off + 70..opt_off + 72].try_into().unwrap());
-        let size_of_stack_reserve =
-            u64::from_le_bytes(bytes[opt_off + 72..opt_off + 80].try_into().unwrap());
-        let size_of_stack_commit =
-            u64::from_le_bytes(bytes[opt_off + 80..opt_off + 88].try_into().unwrap());
-        let size_of_heap_reserve =
-            u64::from_le_bytes(bytes[opt_off + 88..opt_off + 96].try_into().unwrap());
-        let size_of_heap_commit =
-            u64::from_le_bytes(bytes[opt_off + 96..opt_off + 104].try_into().unwrap());
-        let loader_flags =
-            u32::from_le_bytes(bytes[opt_off + 104..opt_off + 108].try_into().unwrap());
-        let number_of_rva_and_sizes =
-            u32::from_le_bytes(bytes[opt_off + 108..opt_off + 112].try_into().unwrap());
 
         // Parse Data Directories (up to 16)
-        let mut data_directories = [DataDirectory::default(); IMAGE_NUMBEROF_DIRECTORY_ENTRIES];
-        let num_dirs = (number_of_rva_and_sizes as usize).min(IMAGE_NUMBEROF_DIRECTORY_ENTRIES);
-        let dirs_off = opt_off + 112;
-
-        for (i, dir) in data_directories.iter_mut().enumerate().take(num_dirs) {
-            let entry_off = dirs_off + i * 8;
-            if entry_off + 8 <= opt_off + opt_size && entry_off + 8 <= bytes.len() {
-                let rva = u32::from_le_bytes(bytes[entry_off..entry_off + 4].try_into().unwrap());
-                let sz =
-                    u32::from_le_bytes(bytes[entry_off + 4..entry_off + 8].try_into().unwrap());
-                *dir = DataDirectory {
-                    virtual_address: rva,
-                    size: sz,
-                };
-            }
+        let mut data_directories = [DataDirectory::NONE; IMAGE_NUMBEROF_DIRECTORY_ENTRIES];
+        let num_dirs =
+            (raw_opt.number_of_rva_and_sizes as usize).min(IMAGE_NUMBEROF_DIRECTORY_ENTRIES);
+        for dir in data_directories.iter_mut().take(num_dirs) {
+            let Some(raw_dir) = opt_cursor.take::<RawDataDirectory>() else {
+                break;
+            };
+            *dir = DataDirectory {
+                virtual_address: raw_dir.virtual_address,
+                size: raw_dir.size,
+            };
         }
 
         let optional = OptionalHeader64 {
-            magic,
-            major_linker_version,
-            minor_linker_version,
-            size_of_code,
-            size_of_initialized_data,
-            size_of_uninitialized_data,
-            address_of_entry_point,
-            base_of_code,
-            image_base,
-            section_alignment,
-            file_alignment,
-            major_operating_system_version,
-            minor_operating_system_version,
-            major_image_version,
-            minor_image_version,
-            major_subsystem_version,
-            minor_subsystem_version,
-            win32_version_value,
-            size_of_image,
-            size_of_headers,
-            check_sum,
-            subsystem,
-            dll_characteristics,
-            size_of_stack_reserve,
-            size_of_stack_commit,
-            size_of_heap_reserve,
-            size_of_heap_commit,
-            loader_flags,
-            number_of_rva_and_sizes,
+            magic: raw_opt.magic,
+            major_linker_version: raw_opt.major_linker_version,
+            minor_linker_version: raw_opt.minor_linker_version,
+            size_of_code: raw_opt.size_of_code,
+            size_of_initialized_data: raw_opt.size_of_initialized_data,
+            size_of_uninitialized_data: raw_opt.size_of_uninitialized_data,
+            address_of_entry_point: raw_opt.address_of_entry_point,
+            base_of_code: raw_opt.base_of_code,
+            image_base: raw_opt.image_base,
+            section_alignment: raw_opt.section_alignment,
+            file_alignment: raw_opt.file_alignment,
+            major_operating_system_version: raw_opt.major_operating_system_version,
+            minor_operating_system_version: raw_opt.minor_operating_system_version,
+            major_image_version: raw_opt.major_image_version,
+            minor_image_version: raw_opt.minor_image_version,
+            major_subsystem_version: raw_opt.major_subsystem_version,
+            minor_subsystem_version: raw_opt.minor_subsystem_version,
+            win32_version_value: raw_opt.win32_version_value,
+            size_of_image: raw_opt.size_of_image,
+            size_of_headers: raw_opt.size_of_headers,
+            check_sum: raw_opt.check_sum,
+            subsystem: raw_opt.subsystem,
+            dll_characteristics: raw_opt.dll_characteristics,
+            size_of_stack_reserve: raw_opt.size_of_stack_reserve,
+            size_of_stack_commit: raw_opt.size_of_stack_commit,
+            size_of_heap_reserve: raw_opt.size_of_heap_reserve,
+            size_of_heap_commit: raw_opt.size_of_heap_commit,
+            loader_flags: raw_opt.loader_flags,
+            number_of_rva_and_sizes: raw_opt.number_of_rva_and_sizes,
             data_directories,
         };
 
         // 5. Section Table (40 bytes each)
-        let section_table_offset = opt_off + opt_size;
-        let mut sections = Vec::with_capacity(number_of_sections as usize);
+        if coff.number_of_sections > MAX_SECTIONS && !wrong!(AnyNumberOfSections) {
+            return Err(PeError::TooManySections {
+                count: coff.number_of_sections,
+                limit: MAX_SECTIONS,
+            });
+        }
+        let count = usize::from(coff.number_of_sections);
+        let corrupt = PeError::CorruptSectionTable {
+            offset: pe_offset
+                .saturating_add(4)
+                .saturating_add(size_of::<RawCoffHeader>())
+                .saturating_add(opt_size),
+            count: coff.number_of_sections,
+        };
+        let mut sections = Vec::with_capacity(count);
 
-        for i in 0..number_of_sections as usize {
-            let sec_off = match section_table_offset.checked_add(i * 40) {
-                Some(off) => off,
-                None => {
-                    return Err(PeError::CorruptSectionTable {
-                        offset: section_table_offset,
-                        count: number_of_sections,
-                    })
-                }
-            };
-            if sec_off + 40 > bytes.len() {
-                return Err(PeError::CorruptSectionTable {
-                    offset: sec_off,
-                    count: number_of_sections,
-                });
-            }
+        for _ in 0..count {
+            let raw_sec: RawSectionHeader = cursor.take().ok_or(corrupt.clone())?;
 
-            let name_raw = &bytes[sec_off..sec_off + 8];
-            let name_end = name_raw.iter().position(|&b| b == 0).unwrap_or(8);
-            let name = String::from_utf8_lossy(&name_raw[..name_end]).into_owned();
+            let name = raw_sec.name.split(|&b| b == 0).next().unwrap_or_default();
+            let name = String::from_utf8_lossy(name).into_owned();
 
-            let virtual_size =
-                u32::from_le_bytes(bytes[sec_off + 8..sec_off + 12].try_into().unwrap());
-            let virtual_address =
-                u32::from_le_bytes(bytes[sec_off + 12..sec_off + 16].try_into().unwrap());
-            let size_of_raw_data =
-                u32::from_le_bytes(bytes[sec_off + 16..sec_off + 20].try_into().unwrap());
-            let pointer_to_raw_data =
-                u32::from_le_bytes(bytes[sec_off + 20..sec_off + 24].try_into().unwrap());
-            let pointer_to_relocations =
-                u32::from_le_bytes(bytes[sec_off + 24..sec_off + 28].try_into().unwrap());
-            let pointer_to_linenumbers =
-                u32::from_le_bytes(bytes[sec_off + 28..sec_off + 32].try_into().unwrap());
-            let number_of_relocations =
-                u16::from_le_bytes(bytes[sec_off + 32..sec_off + 34].try_into().unwrap());
-            let number_of_linenumbers =
-                u16::from_le_bytes(bytes[sec_off + 34..sec_off + 36].try_into().unwrap());
-            let characteristics =
-                u32::from_le_bytes(bytes[sec_off + 36..sec_off + 40].try_into().unwrap());
-
+            let has_no_size = raw_sec.virtual_size == 0 && !wrong!(NoSizeIsNoSection);
             sections.push(SectionHeader {
                 name,
-                virtual_size,
-                virtual_address,
-                size_of_raw_data,
-                pointer_to_raw_data,
-                pointer_to_relocations,
-                pointer_to_linenumbers,
-                number_of_relocations,
-                number_of_linenumbers,
-                characteristics,
+                virtual_size: if has_no_size {
+                    raw_sec.size_of_raw_data
+                } else {
+                    raw_sec.virtual_size
+                },
+                virtual_address: raw_sec.virtual_address,
+                size_of_raw_data: raw_sec.size_of_raw_data,
+                pointer_to_raw_data: raw_sec.pointer_to_raw_data,
+                pointer_to_relocations: raw_sec.pointer_to_relocations,
+                pointer_to_linenumbers: raw_sec.pointer_to_linenumbers,
+                number_of_relocations: raw_sec.number_of_relocations,
+                number_of_linenumbers: raw_sec.number_of_linenumbers,
+                characteristics: raw_sec.characteristics,
             });
         }
 
         Ok(PeHeaders {
-            dos: DosHeader { e_magic, e_lfanew },
+            dos: DosHeader {
+                e_magic: raw_dos.e_magic,
+                e_lfanew: raw_dos.e_lfanew,
+            },
             coff,
             optional,
             sections,
@@ -541,7 +531,9 @@ impl PeHeaders {
         }
 
         // Entry point RVA check: if non-zero, must be within SizeOfImage
-        if opt.address_of_entry_point != 0 && opt.address_of_entry_point >= opt.size_of_image {
+        if opt.address_of_entry_point != Rva(0)
+            && opt.address_of_entry_point >= Rva(opt.size_of_image)
+        {
             return Err(PeError::OutOfBoundsRva {
                 rva: opt.address_of_entry_point,
                 context: "AddressOfEntryPoint exceeds SizeOfImage",
@@ -549,12 +541,11 @@ impl PeHeaders {
         }
 
         // Validate sections and detect overlaps
-        let mut sorted_indices: Vec<usize> = (0..self.sections.len()).collect();
-        sorted_indices.sort_by_key(|&idx| self.sections[idx].virtual_address);
+        let mut sorted: Vec<_> = self.sections.iter().collect();
+        sorted.sort_by_key(|sec| sec.virtual_address);
+        let after = sorted.iter().skip(1).map(Some).chain([None]);
 
-        for (order, &idx) in sorted_indices.iter().enumerate() {
-            let sec = &self.sections[idx];
-
+        for (sec, next_sec) in sorted.iter().zip(after) {
             // Section raw data check
             if sec.size_of_raw_data > 0 {
                 let raw_end = (sec.pointer_to_raw_data as usize)
@@ -565,7 +556,7 @@ impl PeHeaders {
                         virtual_size: sec.virtual_size,
                         raw_size: sec.size_of_raw_data,
                     })?;
-                if raw_end > file_len {
+                if raw_end > file_len && !wrong!(ASectionGoesPastTheFile) {
                     return Err(PeError::InvalidSectionBounds {
                         name: sec.name.clone(),
                         rva: sec.virtual_address,
@@ -576,7 +567,7 @@ impl PeHeaders {
             }
 
             // Virtual span check: section cannot overlap headers
-            if sec.virtual_address < opt.size_of_headers {
+            if sec.virtual_address < Rva(opt.size_of_headers) {
                 return Err(PeError::HeaderSectionOverlap {
                     section: sec.name.clone(),
                     sec_rva: sec.virtual_address,
@@ -586,16 +577,17 @@ impl PeHeaders {
 
             // Virtual span must not overflow or exceed SizeOfImage
             let span = sec.aligned_virtual_span(opt.section_alignment);
-            let sec_end = sec.virtual_address.checked_add(span).ok_or_else(|| {
-                PeError::InvalidSectionBounds {
-                    name: sec.name.clone(),
-                    rva: sec.virtual_address,
-                    virtual_size: sec.virtual_size,
-                    raw_size: sec.size_of_raw_data,
-                }
-            })?;
+            let sec_end =
+                sec.virtual_address
+                    .behind(span)
+                    .ok_or_else(|| PeError::InvalidSectionBounds {
+                        name: sec.name.clone(),
+                        rva: sec.virtual_address,
+                        virtual_size: sec.virtual_size,
+                        raw_size: sec.size_of_raw_data,
+                    })?;
 
-            if sec_end > opt.size_of_image {
+            if sec_end > Rva(opt.size_of_image) {
                 return Err(PeError::InvalidSectionBounds {
                     name: sec.name.clone(),
                     rva: sec.virtual_address,
@@ -605,17 +597,16 @@ impl PeHeaders {
             }
 
             // Check overlap with next sorted section
-            if order + 1 < sorted_indices.len() {
-                let next_sec = &self.sections[sorted_indices[order + 1]];
+            if let Some(next_sec) = next_sec {
                 if sec_end > next_sec.virtual_address {
                     let next_span = next_sec.aligned_virtual_span(opt.section_alignment);
                     return Err(PeError::OverlappingSections {
                         first: sec.name.clone(),
                         second: next_sec.name.clone(),
-                        first_span: (sec.virtual_address, sec_end),
+                        first_span: (sec.virtual_address.0, sec_end.0),
                         second_span: (
-                            next_sec.virtual_address,
-                            next_sec.virtual_address.saturating_add(next_span),
+                            next_sec.virtual_address.0,
+                            next_sec.virtual_address.0.saturating_add(next_span),
                         ),
                     });
                 }
@@ -627,9 +618,9 @@ impl PeHeaders {
             if dir.is_present() {
                 let dir_end = dir
                     .virtual_address
-                    .checked_add(dir.size)
+                    .behind(dir.size)
                     .ok_or(PeError::MalformedDataDirectory { entry: i })?;
-                if dir_end > opt.size_of_image {
+                if dir_end > Rva(opt.size_of_image) {
                     return Err(PeError::MalformedDataDirectory { entry: i });
                 }
             }
@@ -638,45 +629,31 @@ impl PeHeaders {
         Ok(())
     }
 
-    /// Resolves an RVA to a file offset using the section table.
-    pub fn rva_to_file_offset(&self, rva: u32, file_len: usize) -> Result<usize, PeError> {
-        // If RVA is within headers
-        if rva < self.optional.size_of_headers {
-            let offset = rva as usize;
-            if offset <= file_len {
-                return Ok(offset);
-            }
-            return Err(PeError::UnmappedRva(rva));
-        }
-
-        for sec in &self.sections {
-            // Raw data covers [virtual_address .. virtual_address + size_of_raw_data)
-            if rva >= sec.virtual_address
-                && rva < sec.virtual_address.saturating_add(sec.size_of_raw_data)
-            {
-                let delta = (rva - sec.virtual_address) as usize;
-                let file_offset = (sec.pointer_to_raw_data as usize)
-                    .checked_add(delta)
-                    .ok_or(PeError::UnmappedRva(rva))?;
-                if file_offset <= file_len {
-                    return Ok(file_offset);
-                }
-            }
-        }
-        Err(PeError::UnmappedRva(rva))
-    }
-
-    /// Reads a null-terminated ASCII string starting at the given RVA.
-    pub fn read_null_terminated_ascii(&self, bytes: &[u8], rva: u32) -> Result<String, PeError> {
-        let offset = self.rva_to_file_offset(rva, bytes.len())?;
-        let mut end = offset;
-        while end < bytes.len() && bytes[end] != 0 {
-            end += 1;
-        }
-        if end >= bytes.len() {
-            return Err(PeError::InvalidString { offset });
-        }
-        Ok(String::from_utf8_lossy(&bytes[offset..end]).into_owned())
+    /// The parts of the program, for [`Image::in_file`](carrick_nt_abi::Image::in_file): the heads and each section. `file` is what these heads were read from.
+    pub fn parts<'a>(&self, file: &'a [u8]) -> Vec<Part<'a>> {
+        let piece = |from: u32, len: u32| {
+            let rest = file.get(from as usize..).unwrap_or_default();
+            let goes_on = wrong!(AListGoesOnInTheNextSection);
+            rest.get(..len as usize)
+                .filter(|_| !goes_on)
+                .unwrap_or(rest)
+        };
+        let heads = self.optional.size_of_headers;
+        let heads = Part {
+            at: Rva(0),
+            len: heads,
+            file: piece(0, heads),
+        };
+        let sections = self.sections.iter().map(|sec| Part {
+            at: sec.virtual_address,
+            len: if wrong!(NoZerosFollow) {
+                sec.size_of_raw_data
+            } else {
+                sec.aligned_virtual_span(self.optional.section_alignment)
+            },
+            file: piece(sec.pointer_to_raw_data, sec.size_of_raw_data),
+        });
+        core::iter::once(heads).chain(sections).collect()
     }
 
     /// Returns a reference to the specified data directory.
@@ -684,32 +661,22 @@ impl PeHeaders {
     pub fn data_directory(&self, entry: usize) -> Option<&DataDirectory> {
         self.optional.data_directories.get(entry)
     }
-
-    /// Finds the section containing the given RVA, if any.
-    pub fn find_section_by_rva(&self, rva: u32) -> Option<&SectionHeader> {
-        self.sections.iter().find(|sec| {
-            let span = sec.aligned_virtual_span(self.optional.section_alignment);
-            rva >= sec.virtual_address && rva < sec.virtual_address.saturating_add(span)
-        })
-    }
 }
 
 /// Helper function to align up a u32 value to an alignment (power of 2).
 #[inline]
 pub fn align_up_u32(val: u32, alignment: u32) -> u32 {
-    if alignment == 0 {
+    let Some(mask) = alignment.checked_sub(1) else {
         return val;
-    }
-    let mask = alignment - 1;
+    };
     (val.saturating_add(mask)) & !mask
 }
 
 /// Helper function to align up a u64 value to an alignment (power of 2).
 #[inline]
 pub fn align_up_u64(val: u64, alignment: u64) -> u64 {
-    if alignment == 0 {
+    let Some(mask) = alignment.checked_sub(1) else {
         return val;
-    }
-    let mask = alignment - 1;
+    };
     (val.saturating_add(mask)) & !mask
 }

@@ -22,6 +22,117 @@ pub enum NtServiceId {
     NtWriteFile = 2,
     /// Closes an open object handle (`NtClose`).
     NtClose = 3,
+    /// Our own: the thread goes on with the registers that lie at this address, a `CONTEXT`, and with the upper halves of its vector
+    /// registers that lie at the second. It returns only if they can't be read.
+    GoesOn = 4,
+    /// Our own: nobody has taken an exception, so the process ends with its code.
+    NobodyTookIt = 5,
+    /// Our own: puts a handler into one of the program's two lists. A [`List`](crate::List), an [`End`](crate::End) of it, and the
+    /// handler's address. It gives back the handler's [`Turn`](crate::Turn).
+    AddsHandler = 6,
+    /// Our own: takes a handler out of a list again. The list, and the handler's turn.
+    RemovesHandler = 7,
+    /// Our own: whose turn is next. A list, and the turn that was the last one, or 0. It gives back a turn and an address.
+    NextHandler = 8,
+    /// Our own: sets the filter for what nobody handles. Its address, or 0. It gives back the one before.
+    SetsFilter = 9,
+    /// Our own: gives back that filter's address, or 0.
+    TellsFilter = 10,
+    /// Our own: makes a thread. Where it begins, two words for it, and how many bytes its stack has, a multiple of 64 KiB. It gives back a
+    /// handle and the thread's number.
+    MakesThread = 11,
+    /// Our own: this thread ends, with this code (`ExitThread`). If it was the last one, the process ends with the second.
+    EndsThread = 12,
+    /// Our own: gives back what a thread has ended with, or `STATUS_PENDING` while it runs, and its number. Its handle.
+    TellsThread = 13,
+    /// Our own: waits for an object. Its handle, and a time in milliseconds (`WaitForSingleObject`).
+    WaitsForOne = 14,
+    /// Our own: waits for a time, in milliseconds (`Sleep`).
+    Sleeps = 15,
+    /// Our own: makes an event. Whether it stays set for everybody, and whether it's set now. It gives back a handle.
+    MakesEvent = 16,
+    /// Our own: sets an event, or resets it. Its handle, and which of both (`SetEvent`, `ResetEvent`).
+    SetsEvent = 17,
+    /// Our own: waits for one of several objects. How many there are, the address of their handles, and a time in milliseconds. It gives back
+    /// which one it was, counted from 0.
+    WaitsForAny = 18,
+    /// Our own: makes a timer. Whether it stays set once its time has come. It gives back a handle.
+    MakesTimer = 19,
+    /// Our own: sets a timer. Its handle, when it comes, in units of 100 ns as Windows counts them, and after how many
+    /// milliseconds once more, or 0.
+    SetsTimer = 20,
+    /// Our own: a timer doesn't come any more. Its handle.
+    StopsTimer = 21,
+    /// Our own: what time it is. How long the machine's counter has run, and what the wall clock says, both in units of
+    /// 100 ns. The second one counts from 1601.
+    TellsTime = 22,
+    /// Our own: on which CPUs this process's threads may run, a bit for each, and the process's number.
+    TellsMachine = 23,
+    /// Our own: what a handle is for ([`HandleKind`](crate::HandleKind)). The handle.
+    TellsHandle = 24,
+    /// Our own: a second handle for the same thing. The first one. It gives back the new one.
+    CopiesHandle = 25,
+    /// Our own: makes a completion port. It gives back the handle.
+    MakesPort = 26,
+    /// Our own: puts a packet into a port. Its handle, a count of bytes, a key, and an address that nobody looks at.
+    PutsPacket = 27,
+    /// Our own: waits at a port. Its handle, where the packets go, for how many there is room, and a time in milliseconds. It gives back how
+    /// many have come.
+    TakesPackets = 28,
+    /// Our own: a thread stops before its next instruction, and gives back how often it was suspended before (`SuspendThread`).
+    StopsThread = 29,
+    /// Our own: one of those is taken back (`ResumeThread`).
+    LetsThreadGo = 30,
+    /// Our own: what a thread has in the registers that a `CONTEXT` asks for (`GetThreadContext`).
+    TellsRegisters = 31,
+    /// Our own: a thread has those from now on (`SetThreadContext`).
+    SetsRegisters = 32,
+    /// Our own: like [`MakesThread`](Self::MakesThread), and it comes suspended ("CREATE_SUSPENDED").
+    MakesStoppedThread = 33,
+    /// Our own: reserves addresses, or commits pages, or both (`VirtualAlloc`). Where, how many bytes, how, and a protection. It gives back
+    /// where it begins.
+    AllocatesMemory = 34,
+    /// Our own: takes pages or a whole region back (`VirtualFree`). Where, how many bytes, and how.
+    FreesMemory = 35,
+    /// Our own: pages have another protection (`VirtualProtect`). Where, how many bytes, and the protection. It gives back the old one of the
+    /// first page.
+    ProtectsMemory = 36,
+    /// Our own: what is there (`VirtualQuery`). An address, and where the [`MemoryInformation`](crate::MemoryInformation) goes.
+    TellsMemory = 37,
+    /// Our own: 16 random bytes that nobody else gets.
+    GivesRandom = 38,
+    /// Reads from an open file or device (`NtReadFile`).
+    NtReadFile = 39,
+    /// What a program can hear of an open file (`NtQueryInformationFile`).
+    TellsFile = 40,
+    /// Our own: opens a file for reading (`CreateFileW`). Its path below the drive, in how many units, and [`Opens`](crate::Opens). It gives back a
+    /// handle.
+    OpensFile = 41,
+    /// Our own: where the next read of a file begins (`SetFilePointerEx`). A handle, how far, and from where. It gives back the new place.
+    MovesInFile = 42,
+    /// Our own: a handle, and where its [`FileFacts`](crate::FileFacts) go.
+    TellsFacts = 43,
+    /// Our own: the next names of a folder, each as a [`FolderEntry`](crate::FolderEntry). A handle, where they go, how many bytes there are, and
+    /// whether it begins again. It gives back how many bytes have come.
+    ListsFolder = 44,
+    /// Our own: the program's current folder has this path from now on. Where it is, and how many units it has. The kernel only keeps it.
+    KeepsFolder = 45,
+    /// Our own: that path, for whoever has room for the longest one. It gives back how many units it has.
+    TellsFolder = 46,
+    /// Our own: ends all other threads of the process, whose code this is (`ExitProcess`). When it comes back, they have gone. If two threads want
+    /// this at once, only one of them comes back. It gives back whether it's the first one, and which code counts.
+    EndsOthers = 47,
+    /// Our own: sleeps for as long as a value is what it was (`WaitOnAddress`). Its address, what it was, how many bytes of it count, and a time in
+    /// milliseconds.
+    WatchesValue = 48,
+    /// Our own: whoever sleeps there looks again. The value's address, and whether all do or only the first (`WakeByAddressAll`,
+    /// `WakeByAddressSingle`).
+    WakesWatchers = 49,
+    /// Our own: makes a mutex. Whether its maker has it from the beginning, the address of its name, how many units the name has, or 0 if it has
+    /// none, and whether the name is for all sessions. It gives back a handle, and whether something had this name already.
+    MakesMutex = 50,
+    /// Our own: lets a mutex go, once. Its handle.
+    LetsMutexGo = 51,
 }
 
 impl NtServiceId {
@@ -32,6 +143,54 @@ impl NtServiceId {
             1 => Some(Self::NtTerminateProcess),
             2 => Some(Self::NtWriteFile),
             3 => Some(Self::NtClose),
+            4 => Some(Self::GoesOn),
+            5 => Some(Self::NobodyTookIt),
+            6 => Some(Self::AddsHandler),
+            7 => Some(Self::RemovesHandler),
+            8 => Some(Self::NextHandler),
+            9 => Some(Self::SetsFilter),
+            10 => Some(Self::TellsFilter),
+            11 => Some(Self::MakesThread),
+            12 => Some(Self::EndsThread),
+            13 => Some(Self::TellsThread),
+            14 => Some(Self::WaitsForOne),
+            15 => Some(Self::Sleeps),
+            16 => Some(Self::MakesEvent),
+            17 => Some(Self::SetsEvent),
+            18 => Some(Self::WaitsForAny),
+            19 => Some(Self::MakesTimer),
+            20 => Some(Self::SetsTimer),
+            21 => Some(Self::StopsTimer),
+            22 => Some(Self::TellsTime),
+            23 => Some(Self::TellsMachine),
+            24 => Some(Self::TellsHandle),
+            25 => Some(Self::CopiesHandle),
+            26 => Some(Self::MakesPort),
+            27 => Some(Self::PutsPacket),
+            28 => Some(Self::TakesPackets),
+            29 => Some(Self::StopsThread),
+            30 => Some(Self::LetsThreadGo),
+            31 => Some(Self::TellsRegisters),
+            32 => Some(Self::SetsRegisters),
+            33 => Some(Self::MakesStoppedThread),
+            34 => Some(Self::AllocatesMemory),
+            35 => Some(Self::FreesMemory),
+            36 => Some(Self::ProtectsMemory),
+            37 => Some(Self::TellsMemory),
+            38 => Some(Self::GivesRandom),
+            39 => Some(Self::NtReadFile),
+            40 => Some(Self::TellsFile),
+            41 => Some(Self::OpensFile),
+            42 => Some(Self::MovesInFile),
+            43 => Some(Self::TellsFacts),
+            44 => Some(Self::ListsFolder),
+            45 => Some(Self::KeepsFolder),
+            46 => Some(Self::TellsFolder),
+            47 => Some(Self::EndsOthers),
+            48 => Some(Self::WatchesValue),
+            49 => Some(Self::WakesWatchers),
+            50 => Some(Self::MakesMutex),
+            51 => Some(Self::LetsMutexGo),
             _ => None,
         }
     }
@@ -49,6 +208,54 @@ impl fmt::Debug for NtServiceId {
             Self::NtTerminateProcess => write!(f, "NtTerminateProcess (1)"),
             Self::NtWriteFile => write!(f, "NtWriteFile (2)"),
             Self::NtClose => write!(f, "NtClose (3)"),
+            Self::GoesOn => write!(f, "GoesOn (4)"),
+            Self::NobodyTookIt => write!(f, "NobodyTookIt (5)"),
+            Self::AddsHandler => write!(f, "AddsHandler (6)"),
+            Self::RemovesHandler => write!(f, "RemovesHandler (7)"),
+            Self::NextHandler => write!(f, "NextHandler (8)"),
+            Self::SetsFilter => write!(f, "SetsFilter (9)"),
+            Self::TellsFilter => write!(f, "TellsFilter (10)"),
+            Self::MakesThread => write!(f, "MakesThread (11)"),
+            Self::EndsThread => write!(f, "EndsThread (12)"),
+            Self::TellsThread => write!(f, "TellsThread (13)"),
+            Self::WaitsForOne => write!(f, "WaitsForOne (14)"),
+            Self::Sleeps => write!(f, "Sleeps (15)"),
+            Self::MakesEvent => write!(f, "MakesEvent (16)"),
+            Self::SetsEvent => write!(f, "SetsEvent (17)"),
+            Self::WaitsForAny => write!(f, "WaitsForAny (18)"),
+            Self::MakesTimer => write!(f, "MakesTimer (19)"),
+            Self::SetsTimer => write!(f, "SetsTimer (20)"),
+            Self::StopsTimer => write!(f, "StopsTimer (21)"),
+            Self::TellsTime => write!(f, "TellsTime (22)"),
+            Self::TellsMachine => write!(f, "TellsMachine (23)"),
+            Self::TellsHandle => write!(f, "TellsHandle (24)"),
+            Self::CopiesHandle => write!(f, "CopiesHandle (25)"),
+            Self::MakesPort => write!(f, "MakesPort (26)"),
+            Self::PutsPacket => write!(f, "PutsPacket (27)"),
+            Self::TakesPackets => write!(f, "TakesPackets (28)"),
+            Self::StopsThread => write!(f, "StopsThread (29)"),
+            Self::LetsThreadGo => write!(f, "LetsThreadGo (30)"),
+            Self::TellsRegisters => write!(f, "TellsRegisters (31)"),
+            Self::SetsRegisters => write!(f, "SetsRegisters (32)"),
+            Self::MakesStoppedThread => write!(f, "MakesStoppedThread (33)"),
+            Self::AllocatesMemory => write!(f, "AllocatesMemory (34)"),
+            Self::FreesMemory => write!(f, "FreesMemory (35)"),
+            Self::ProtectsMemory => write!(f, "ProtectsMemory (36)"),
+            Self::TellsMemory => write!(f, "TellsMemory (37)"),
+            Self::GivesRandom => write!(f, "GivesRandom (38)"),
+            Self::NtReadFile => write!(f, "NtReadFile (39)"),
+            Self::TellsFile => write!(f, "TellsFile (40)"),
+            Self::OpensFile => write!(f, "OpensFile (41)"),
+            Self::MovesInFile => write!(f, "MovesInFile (42)"),
+            Self::TellsFacts => write!(f, "TellsFacts (43)"),
+            Self::ListsFolder => write!(f, "ListsFolder (44)"),
+            Self::KeepsFolder => write!(f, "KeepsFolder (45)"),
+            Self::TellsFolder => write!(f, "TellsFolder (46)"),
+            Self::EndsOthers => write!(f, "EndsOthers (47)"),
+            Self::WatchesValue => write!(f, "WatchesValue (48)"),
+            Self::WakesWatchers => write!(f, "WakesWatchers (49)"),
+            Self::MakesMutex => write!(f, "MakesMutex (50)"),
+            Self::LetsMutexGo => write!(f, "LetsMutexGo (51)"),
         }
     }
 }
@@ -59,6 +266,54 @@ impl fmt::Display for NtServiceId {
             Self::NtTerminateProcess => write!(f, "NtTerminateProcess"),
             Self::NtWriteFile => write!(f, "NtWriteFile"),
             Self::NtClose => write!(f, "NtClose"),
+            Self::GoesOn => write!(f, "GoesOn"),
+            Self::NobodyTookIt => write!(f, "NobodyTookIt"),
+            Self::AddsHandler => write!(f, "AddsHandler"),
+            Self::RemovesHandler => write!(f, "RemovesHandler"),
+            Self::NextHandler => write!(f, "NextHandler"),
+            Self::SetsFilter => write!(f, "SetsFilter"),
+            Self::TellsFilter => write!(f, "TellsFilter"),
+            Self::MakesThread => write!(f, "MakesThread"),
+            Self::EndsThread => write!(f, "EndsThread"),
+            Self::TellsThread => write!(f, "TellsThread"),
+            Self::WaitsForOne => write!(f, "WaitsForOne"),
+            Self::Sleeps => write!(f, "Sleeps"),
+            Self::MakesEvent => write!(f, "MakesEvent"),
+            Self::SetsEvent => write!(f, "SetsEvent"),
+            Self::WaitsForAny => write!(f, "WaitsForAny"),
+            Self::MakesTimer => write!(f, "MakesTimer"),
+            Self::SetsTimer => write!(f, "SetsTimer"),
+            Self::StopsTimer => write!(f, "StopsTimer"),
+            Self::TellsTime => write!(f, "TellsTime"),
+            Self::TellsMachine => write!(f, "TellsMachine"),
+            Self::TellsHandle => write!(f, "TellsHandle"),
+            Self::CopiesHandle => write!(f, "CopiesHandle"),
+            Self::MakesPort => write!(f, "MakesPort"),
+            Self::PutsPacket => write!(f, "PutsPacket"),
+            Self::TakesPackets => write!(f, "TakesPackets"),
+            Self::StopsThread => write!(f, "StopsThread"),
+            Self::LetsThreadGo => write!(f, "LetsThreadGo"),
+            Self::TellsRegisters => write!(f, "TellsRegisters"),
+            Self::SetsRegisters => write!(f, "SetsRegisters"),
+            Self::MakesStoppedThread => write!(f, "MakesStoppedThread"),
+            Self::AllocatesMemory => write!(f, "AllocatesMemory"),
+            Self::FreesMemory => write!(f, "FreesMemory"),
+            Self::ProtectsMemory => write!(f, "ProtectsMemory"),
+            Self::TellsMemory => write!(f, "TellsMemory"),
+            Self::GivesRandom => write!(f, "GivesRandom"),
+            Self::NtReadFile => write!(f, "NtReadFile"),
+            Self::TellsFile => write!(f, "TellsFile"),
+            Self::OpensFile => write!(f, "OpensFile"),
+            Self::MovesInFile => write!(f, "MovesInFile"),
+            Self::TellsFacts => write!(f, "TellsFacts"),
+            Self::ListsFolder => write!(f, "ListsFolder"),
+            Self::KeepsFolder => write!(f, "KeepsFolder"),
+            Self::TellsFolder => write!(f, "TellsFolder"),
+            Self::EndsOthers => write!(f, "EndsOthers"),
+            Self::WatchesValue => write!(f, "WatchesValue"),
+            Self::WakesWatchers => write!(f, "WakesWatchers"),
+            Self::MakesMutex => write!(f, "MakesMutex"),
+            Self::LetsMutexGo => write!(f, "LetsMutexGo"),
         }
     }
 }

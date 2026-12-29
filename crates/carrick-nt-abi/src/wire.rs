@@ -2,15 +2,17 @@
 //!
 //! Citations:
 //! - Microsoft Learn: `IO_STATUS_BLOCK` (WDK)
-//!   https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/wdm/ns-wdm-_io_status_block
+//!   <https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/wdm/ns-wdm-_io_status_block>
 //! - Microsoft Learn: `UNICODE_STRING` (Subauth)
-//!   https://learn.microsoft.com/en-us/windows/win32/api/subauth/ns-subauth-unicode_string
+//!   <https://learn.microsoft.com/en-us/windows/win32/api/subauth/ns-subauth-unicode_string>
 //! - Microsoft Learn: `OBJECT_ATTRIBUTES` (WDK)
-//!   https://learn.microsoft.com/en-us/windows/win32/api/ntdef/ns-ntdef-_object_attributes
+//!   <https://learn.microsoft.com/en-us/windows/win32/api/ntdef/ns-ntdef-_object_attributes>
 //! - Microsoft Learn: `CLIENT_ID` (Winternl.h)
-//!   https://learn.microsoft.com/en-us/windows/win32/api/winternl/ns-winternl-teb
+//!   <https://learn.microsoft.com/en-us/windows/win32/api/winternl/ns-winternl-teb>
 
+use crate::error::Win32Error;
 use crate::handle::NtHandle;
+use crate::image::Rva;
 use crate::pointer::GuestVa;
 use crate::status::NtStatus;
 use core::mem::{align_of, offset_of, size_of};
@@ -150,151 +152,146 @@ impl ObjectAttributes {
     }
 }
 
-/// Clean-room NT `CLIENT_ID` wire structure.
+/// Where a process finds its command line, and what our libraries need beside it.
 ///
-/// On x86_64 Windows:
-/// - Offset 0: `UniqueProcess` (HANDLE, 8 bytes)
-/// - Offset 8: `UniqueThread` (HANDLE, 8 bytes)
-/// - Size: 16 bytes, Align: 8 bytes
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
-pub struct ClientId {
-    /// Process identifier (PID) represented as an NT handle.
-    pub unique_process: NtHandle,
-    /// Thread identifier (TID) represented as an NT handle.
-    pub unique_thread: NtHandle,
-}
-
-impl ClientId {
-    /// Creates a `ClientId` from numeric process and thread identifiers.
-    #[inline]
-    pub const fn new(pid: u64, tid: u64) -> Self {
-        Self {
-            unique_process: NtHandle::from_raw(pid),
-            unique_thread: NtHandle::from_raw(tid),
-        }
-    }
-}
-
-/// Clean-room NT `CURDIR` wire structure representing the current directory.
-///
-/// On x86_64 Windows:
-/// - Offset 0: `DosPath` (`UNICODE_STRING`, 16 bytes)
-/// - Offset 16: `Handle` (`NtHandle`, 8 bytes)
-/// - Size: 24 bytes, Align: 8 bytes
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
-pub struct CurDir {
-    pub dos_path: UnicodeString,
-    pub handle: NtHandle,
-}
-
-impl CurDir {
-    /// Creates an empty `CurDir`.
-    #[inline]
-    pub const fn empty() -> Self {
-        Self {
-            dos_path: UnicodeString::empty(),
-            handle: NtHandle::NULL,
-        }
-    }
-}
-
-/// Clean-room NT `RTL_USER_PROCESS_PARAMETERS` wire structure.
-///
-/// Citations:
-/// - Microsoft Learn: RTL_USER_PROCESS_PARAMETERS (winternl.h)
-///   https://learn.microsoft.com/en-us/windows/win32/api/winternl/ns-winternl-rtl_user_process_parameters
-///
-/// On x86_64 Windows:
-/// - Offset 0x00: `MaximumLength` (ULONG, 4 bytes)
-/// - Offset 0x04: `Length` (ULONG, 4 bytes)
-/// - Offset 0x08: `Flags` (ULONG, 4 bytes)
-/// - Offset 0x0C: `DebugFlags` (ULONG, 4 bytes)
-/// - Offset 0x10: `ConsoleHandle` (HANDLE, 8 bytes)
-/// - Offset 0x18: `ConsoleFlags` (ULONG_PTR, 8 bytes)
-/// - Offset 0x20: `StandardInput` (HANDLE, 8 bytes)
-/// - Offset 0x28: `StandardOutput` (HANDLE, 8 bytes)
-/// - Offset 0x30: `StandardError` (HANDLE, 8 bytes)
-/// - Offset 0x38: `CurrentDirectory` (CURDIR, 24 bytes)
-/// - Offset 0x50: `DllPath` (UNICODE_STRING, 16 bytes)
-/// - Offset 0x60: `ImagePathName` (UNICODE_STRING, 16 bytes)
-/// - Offset 0x70: `CommandLine` (UNICODE_STRING, 16 bytes)
-/// - Offset 0x80: `Environment` (PVOID, 8 bytes)
-/// - Total size: 136 bytes (0x88), Align: 8 bytes
+/// Microsoft's page for `RTL_USER_PROCESS_PARAMETERS` (winternl.h) has the first four fields, and calls the first two reserved:
+/// <https://learn.microsoft.com/en-us/windows/win32/api/winternl/ns-winternl-rtl_user_process_parameters>.
+/// The rest is [`OurParameters`].
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
 pub struct RtlUserProcessParameters {
-    pub maximum_length: u32,
-    pub length: u32,
-    pub flags: u32,
-    pub debug_flags: u32,
-    pub console_handle: NtHandle,
-    pub console_flags: u64,
+    pub reserved1: [u8; 16],
+    pub reserved2: [GuestVa; 10],
+    pub image_path_name: UnicodeString,
+    pub command_line: UnicodeString,
+    pub ours: OurParameters,
+}
+
+/// Ours. Our loader writes them and our `kernel32` reads them, and nobody else may. No public page says where Windows keeps
+/// such things, so they lie behind everything that a page has, and the order is our own.
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub struct OurParameters {
     pub standard_input: NtHandle,
     pub standard_output: NtHandle,
     pub standard_error: NtHandle,
-    pub current_directory: CurDir,
-    pub dll_path: UnicodeString,
-    pub image_path_name: UnicodeString,
-    pub command_line: UnicodeString,
+    /// The variables, as `GetEnvironmentStringsW` gives them.
     pub environment: GuestVa,
+    /// The program and our libraries, until our `ntdll` loads libraries itself.
+    pub images: [LoadedImage; OurParameters::IMAGES],
+    /// How long a thread's stack is if its maker doesn't say. The program's file says so (`SizeOfStackReserve`).
+    ///
+    /// Bare: a count of bytes.
+    pub stack_len: u64,
+    pub thread_data: ThreadData,
+    /// Where the region of the process's heap begins. It's there before the first thread, and all of it is zeros.
+    pub heap: GuestVa,
+}
+impl OurParameters {
+    /// Bare: a count.
+    pub const IMAGES: usize = 5;
+}
+/// Ours: the data that each thread has of its own because the program's file says so (its `.tls` section). All zeros if it doesn't.
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub struct ThreadData {
+    /// What each thread's data begins with, in the program itself.
+    pub first: GuestVa,
+    /// So much of it is copied from there. The rest is zeros.
+    ///
+    /// Bare: a count of bytes.
+    pub copied: u64,
+    /// Bare: a count of bytes, with the zeros.
+    pub len: u64,
+    /// So much room is for it above each stack. It's 0 only if the file says nothing.
+    ///
+    /// Bare: a count of bytes.
+    pub takes: u64,
+    /// The functions that hear of a thread's beginning and end: a list with a zero behind it, in the program itself. Null if there is none.
+    pub functions: GuestVa,
+}
+/// Ours: where a program or a library lies, its list of functions with unwind data, and what it offers to others. A length of 0 says that there is
+/// none.
+#[repr(C)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct LoadedImage {
+    pub base: GuestVa,
+    /// Bare: a count of bytes.
+    pub len: u32,
+    pub functions: Rva,
+    /// Bare: a count of bytes.
+    pub functions_len: u32,
+    pub exports: Rva,
+    /// Bare: a count of bytes.
+    pub exports_len: u32,
+    pub _gap: u32,
+}
+impl Default for LoadedImage {
+    /// None.
+    fn default() -> Self {
+        LoadedImage {
+            base: GuestVa::NULL,
+            len: 0,
+            functions: Rva(0),
+            functions_len: 0,
+            exports: Rva(0),
+            exports_len: 0,
+            _gap: 0,
+        }
+    }
 }
 
-/// Clean-room NT `PEB` (Process Environment Block) wire structure prefix.
+/// The beginning of the block of a process.
 ///
-/// Citations:
-/// - Microsoft Learn: PEB structure (winternl.h)
-///   https://learn.microsoft.com/en-us/windows/win32/api/winternl/ns-winternl-peb
-///
-/// On x86_64 Windows:
-/// - Offset 0x00: `Reserved1` (BYTE[2], 2 bytes)
-/// - Offset 0x02: `BeingDebugged` (BYTE, 1 byte)
-/// - Offset 0x03: `Reserved2` (BYTE[1], 1 byte)
-/// - Offset 0x04: Padding (4 bytes)
-/// - Offset 0x08: `Mutant` (PVOID, 8 bytes)
-/// - Offset 0x10: `ImageBaseAddress` (PVOID, 8 bytes)
-/// - Offset 0x18: `LoaderData` (PVOID, 8 bytes)
-/// - Offset 0x20: `ProcessParameters` (PVOID / PRTL_USER_PROCESS_PARAMETERS, 8 bytes)
-/// - Size: 40 bytes (0x28), Align: 8 bytes
+/// All of it is from Microsoft's page for `PEB` (winternl.h):
+/// <https://learn.microsoft.com/en-us/windows/win32/api/winternl/ns-winternl-peb>. What the page calls reserved is zero here.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
 pub struct Peb {
     pub reserved1: [u8; 2],
     pub being_debugged: u8,
     pub reserved2: [u8; 1],
-    pub _padding: u32,
-    pub mutant: GuestVa,
-    pub image_base_address: GuestVa,
-    pub loader_data: GuestVa,
+    /// The compiler would leave this gap too, because a pointer comes next.
+    pub _gap: u32,
+    pub reserved3: [GuestVa; 2],
+    pub ldr: GuestVa,
     pub process_parameters: GuestVa,
 }
 
-/// Clean-room NT `TEB` (Thread Environment Block) wire structure prefix.
+/// The beginning of the block of a thread. GS points to it.
 ///
-/// Citations:
-/// - Microsoft Learn: TEB structure (winternl.h)
-///   https://learn.microsoft.com/en-us/windows/win32/api/winternl/ns-winternl-teb
+/// Microsoft's page for `TEB` (winternl.h) has twelve reserved pointers, and then the one to the [`Peb`]:
+/// <https://learn.microsoft.com/en-us/windows/win32/api/winternl/ns-winternl-teb>. That GS points to it is in the table of
+/// registers in "Overview of ARM64EC ABI conventions".
 ///
-/// On x86_64 Windows:
-/// - Offset 0x00: `Reserved1` (PVOID[6], 48 bytes)
-/// - Offset 0x30: `Self` (PVOID, 8 bytes)
-/// - Offset 0x38: `ReservedSubsystem` (PVOID, 8 bytes)
-/// - Offset 0x40: `ClientId` (CLIENT_ID, 16 bytes: PID at 0x40, TID at 0x48)
-/// - Offset 0x50: `ReservedRpc` (PVOID, 8 bytes)
-/// - Offset 0x58: `ReservedTls` (PVOID, 8 bytes)
-/// - Offset 0x60: `ProcessEnvironmentBlock` (PPEB, 8 bytes)
-/// - Size: 104 bytes (0x68), Align: 8 bytes
+/// The first seven are the `NT_TIB` of Microsoft's header `winnt.h`, where programs find their stack.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
 pub struct Teb {
-    pub reserved1: [GuestVa; 6],
-    pub teb_self: GuestVa,
-    pub reserved_subsystem: GuestVa,
-    pub client_id: ClientId,
-    pub reserved_rpc: GuestVa,
-    pub reserved_tls: GuestVa,
+    pub exceptions: GuestVa,
+    /// The first address above the stack.
+    pub stack_base: GuestVa,
+    /// The lowest address of the stack. All of it is there from the first step on.
+    pub stack_limit: GuestVa,
+    pub sub_system: GuestVa,
+    pub fiber: GuestVa,
+    /// Programs may have something of their own here.
+    pub arbitrary: GuestVa,
+    /// Where this block is.
+    pub itself: GuestVa,
+    pub reserved1: [GuestVa; 2],
+    /// Ours, in one of the pointers that the page calls reserved: the number that `GetCurrentThreadId` says.
+    pub number: u64,
+    pub reserved2: GuestVa,
+    /// Where the thread's own data is, for each file that has some: a list, and the program has the first place in it. The page calls this
+    /// reserved too. Programs built with LLVM read it here by themselves (`llvm/lib/Target/X86/X86ISelLowering.cpp`, Apache-2.0 with
+    /// LLVM exceptions).
+    pub thread_local: GuestVa,
     pub process_environment_block: GuestVa,
+    /// What `GetLastError` says. The page calls this reserved too. Programs built by Go read it here by themselves, without a call
+    /// (its runtime for Windows on x86-64, which has a BSD licence).
+    pub last_error: Win32Error,
+    pub _gap: u32,
 }
 
 /// Searches a double-null-terminated UTF-16 environment block for a variable by name.
@@ -388,49 +385,24 @@ const _: () = {
     assert!(offset_of!(ObjectAttributes, security_descriptor) == 32);
     assert!(offset_of!(ObjectAttributes, security_quality_of_service) == 40);
 
-    // CLIENT_ID
-    assert!(size_of::<ClientId>() == 16);
-    assert!(align_of::<ClientId>() == 8);
-    assert!(offset_of!(ClientId, unique_process) == 0);
-    assert!(offset_of!(ClientId, unique_thread) == 8);
-
-    // CURDIR
-    assert!(size_of::<CurDir>() == 24);
-    assert!(align_of::<CurDir>() == 8);
-    assert!(offset_of!(CurDir, dos_path) == 0);
-    assert!(offset_of!(CurDir, handle) == 16);
-
-    // RTL_USER_PROCESS_PARAMETERS
-    assert!(size_of::<RtlUserProcessParameters>() == 136);
+    // RTL_USER_PROCESS_PARAMETERS, and ours behind it
     assert!(align_of::<RtlUserProcessParameters>() == 8);
-    assert!(offset_of!(RtlUserProcessParameters, maximum_length) == 0);
-    assert!(offset_of!(RtlUserProcessParameters, length) == 4);
-    assert!(offset_of!(RtlUserProcessParameters, flags) == 8);
-    assert!(offset_of!(RtlUserProcessParameters, debug_flags) == 12);
-    assert!(offset_of!(RtlUserProcessParameters, console_handle) == 16);
-    assert!(offset_of!(RtlUserProcessParameters, console_flags) == 24);
-    assert!(offset_of!(RtlUserProcessParameters, standard_input) == 32);
-    assert!(offset_of!(RtlUserProcessParameters, standard_output) == 40);
-    assert!(offset_of!(RtlUserProcessParameters, standard_error) == 48);
-    assert!(offset_of!(RtlUserProcessParameters, current_directory) == 56);
-    assert!(offset_of!(RtlUserProcessParameters, dll_path) == 80);
-    assert!(offset_of!(RtlUserProcessParameters, image_path_name) == 96);
-    assert!(offset_of!(RtlUserProcessParameters, command_line) == 112);
-    assert!(offset_of!(RtlUserProcessParameters, environment) == 128);
+    assert!(offset_of!(RtlUserProcessParameters, image_path_name) == 16 + 10 * 8);
+    assert!(offset_of!(RtlUserProcessParameters, command_line) == 16 + 10 * 8 + 16);
+    assert!(offset_of!(RtlUserProcessParameters, ours) == 16 + 10 * 8 + 2 * 16);
 
     // PEB
-    assert!(size_of::<Peb>() == 40);
     assert!(align_of::<Peb>() == 8);
     assert!(offset_of!(Peb, being_debugged) == 2);
-    assert!(offset_of!(Peb, mutant) == 8);
-    assert!(offset_of!(Peb, image_base_address) == 16);
-    assert!(offset_of!(Peb, loader_data) == 24);
-    assert!(offset_of!(Peb, process_parameters) == 32);
+    assert!(offset_of!(Peb, ldr) == 8 + 2 * 8);
+    assert!(offset_of!(Peb, process_parameters) == 8 + 3 * 8);
 
     // TEB
-    assert!(size_of::<Teb>() == 104);
     assert!(align_of::<Teb>() == 8);
-    assert!(offset_of!(Teb, teb_self) == 48);
-    assert!(offset_of!(Teb, client_id) == 64);
-    assert!(offset_of!(Teb, process_environment_block) == 96);
+    assert!(offset_of!(Teb, stack_base) == 8);
+    assert!(offset_of!(Teb, stack_limit) == 2 * 8);
+    assert!(offset_of!(Teb, itself) == 6 * 8);
+    assert!(offset_of!(Teb, thread_local) == 11 * 8);
+    assert!(offset_of!(Teb, process_environment_block) == 12 * 8);
+    assert!(offset_of!(Teb, last_error) == 13 * 8);
 };

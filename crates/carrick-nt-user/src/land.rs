@@ -1,0 +1,183 @@
+//! The second pass: a frame has taken an exception, and the program goes on there. "x64 exception handling" and "RtlUnwindEx".
+//!
+//! Each frame on the way hears that the program leaves it, so that it can clean up. The one that has taken the exception hears it, too.
+use crate::{
+    CodeVa, Function, Handles, Lost, Module, Program, Register, Registers, Says, StackRange,
+    StackVa, Steps,
+    dispatch::{FRAME_ASKS_THE_NEXT, FRAME_SAYS_COLLIDED, Up},
+};
+use carrick_wire::wrong;
+
+/// Where a program goes on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Landing {
+    /// The frame that has taken the exception.
+    pub frame: StackVa,
+    /// The place in its function.
+    pub at: CodeVa,
+    /// What it finds in `rax`.
+    ///
+    /// Bare: whatever the program wants there.
+    pub value: u64,
+}
+
+/// Why the program leaves its frames.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Way {
+    /// One of them has taken an exception, and the program goes on there.
+    Lands(Landing),
+    /// Nobody has, and the program ends.
+    Ends,
+    /// It wants to leave all of them, and has named none where it goes on (`RtlUnwindEx`).
+    LeavesAll,
+}
+/// A frame that the program leaves, as its handler has to hear of it.
+#[derive(Clone, Copy, Debug)]
+pub struct Left<'a, 'm> {
+    /// The program or the library that it was in.
+    pub module: &'m Module<'a>,
+    /// And the function.
+    pub function: Function,
+    /// The frame itself.
+    pub established: StackVa,
+    /// Its handler.
+    pub handler: CodeVa,
+    /// The handler's own data.
+    pub data: CodeVa,
+    /// The registers of this frame, and not of its caller. In the first pass it's the other way round, and real Windows does the same.
+    pub registers: &'m Registers,
+    /// Why it's left.
+    pub way: Way,
+    /// It's the frame where the program goes on.
+    pub lands_here: bool,
+    /// An earlier second pass was asking this frame as something went wrong in there. The new pass goes on in its place.
+    pub collided: bool,
+}
+impl Left<'_, '_> {
+    /// Bare: what the handler finds in the record's flags. What the exception had there is gone, and real Windows does the same.
+    pub fn flags(&self) -> u32 {
+        // `EXCEPTION_UNWINDING`, `EXCEPTION_EXIT_UNWIND`, `EXCEPTION_TARGET_UNWIND` and `EXCEPTION_COLLIDED_UNWIND`.
+        let mut flags = 0x2;
+        if self.way == Way::LeavesAll && !wrong!(NobodySaysThatAllAreLeft) {
+            flags |= 0x4
+        }
+        if self.lands_here && !wrong!(NobodySaysWhereItLands) {
+            flags |= 0x20
+        }
+        if self.collided && !wrong!(NobodySaysCollided) {
+            flags |= 0x40
+        }
+        flags
+    }
+}
+
+/// Goes up from `registers` to the frame that has taken the exception. Afterwards they are those with which the program goes on there.
+///
+/// Without a landing it goes up to the thread's first function, and there is nowhere to go on. The program hears that as
+/// [`Another::NoFrameLeft`](crate::Another::NoFrameLeft) (`handler_ends-leaves-all.json`).
+///
+/// If it fails, they are good for nothing. Some of the frames may have heard already that the program leaves them, so there is no way back.
+pub fn land(
+    registers: &mut Registers,
+    way: Way,
+    modules: &[Module<'_>],
+    stack: StackRange,
+    program: &mut impl Program,
+) -> Result<(), Lost> {
+    leaves(registers, way, modules, stack, program)
+}
+/// Nobody has taken the exception, and the program ends. Before that each frame hears that it's left, up to the thread's first function
+/// (`handler_edges-nowhere.json`). `registers` are where the way up of [`dispatch`](crate::dispatch) has begun.
+///
+/// If it fails, the program ends all the same, and the other frames hear nothing.
+pub fn leave_all(
+    mut registers: Registers,
+    modules: &[Module<'_>],
+    stack: StackRange,
+    program: &mut impl Program,
+) -> Result<(), Lost> {
+    if wrong!(NobodyHearsOfTheEnd) {
+        return Ok(());
+    }
+    leaves(&mut registers, Way::Ends, modules, stack, program)
+}
+fn leaves(
+    registers: &mut Registers,
+    way: Way,
+    modules: &[Module<'_>],
+    stack: StackRange,
+    program: &mut impl Program,
+) -> Result<(), Lost> {
+    let to = match way {
+        Way::Lands(to) => Some(to),
+        Way::Ends | Way::LeavesAll => None,
+    };
+    let mut steps = Steps::for_a_search();
+    let mut caller = registers.clone();
+    let mut collided = false;
+    loop {
+        caller.clone_from(registers);
+        let up = Up::go(
+            &mut caller,
+            Handles::Unwinding,
+            modules,
+            stack,
+            program,
+            &mut steps,
+        )?;
+        let missed = to.filter(|to| up.established > to.frame);
+        // It isn't there, and all of these frames would be left for nothing.
+        if let Some(to) = missed
+            && !wrong!(TheLandingIsMissed)
+        {
+            return Err(Lost::Frame(to.frame));
+        }
+        let lands = to.filter(|to| up.established == to.frame);
+        let lands_here = lands.is_some();
+        if let Some((module, (function, handler, data))) = up.handler
+            && !(lands_here && wrong!(TheLastFrameHearsNothing))
+        {
+            let its = Left {
+                module,
+                function,
+                established: up.established,
+                handler,
+                data: module.address(data),
+                registers,
+                way,
+                lands_here,
+                collided,
+            };
+            match program.ask_left(&its) {
+                // An earlier search went through here, and nobody waits for its end any more.
+                Says::Answer(FRAME_ASKS_THE_NEXT) | Says::WasAsking(_) => {}
+                // It's asked once more (`handler_edges-left-3.json`). Each time is a step, so this ends.
+                Says::Answer(FRAME_SAYS_COLLIDED) if !wrong!(NobodyMayMeetInTheSecondPass) => {
+                    collided = true;
+                    continue;
+                }
+                Says::Answer(answer) => return Err(Lost::Answer(answer)),
+                Says::WasUnwinding(there) | Says::WasEnding(there) => {
+                    up.jump(there, registers, stack)?;
+                    collided = true;
+                    continue;
+                }
+            }
+        }
+        if let Some(to) = lands {
+            registers.pc = to.at;
+            registers.set(Register::Rax, to.value);
+            return Ok(());
+        }
+        collided = false;
+        if wrong!(ARegisterIsLostOnTheWay) {
+            registers.pc = caller.pc;
+            registers.set(Register::Rsp, caller.sp().0)
+        } else {
+            registers.clone_from(&caller)
+        }
+        if registers.pc == CodeVa(0) {
+            return to.map_or(Ok(()), |to| Err(Lost::Frame(to.frame)));
+        }
+    }
+}
