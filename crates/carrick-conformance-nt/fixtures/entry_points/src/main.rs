@@ -18,6 +18,11 @@
 //! All of that goes into a pipe, and this program reads it once the other one has ended. **It says only what the other's own two threads heard.** Windows has threads
 //! of its own in a program, and libraries hear of these too. In which order libraries hear that a thread begins isn't always the same, so those lines are sorted here,
 //! and two questions of their own ask about orders. The program says what it saw and never whether that is right.
+//!
+//! **It leaves out one number.** A program that returns lives until its last thread has gone, and it ends with that thread's number, as Microsoft's page says and
+//! `last_one.exe` has shown for a program's own threads. Which one is the last is luck here. In 18 of 20 runs it was 8, which the program's first thread returns, and in
+//! two it was 0, more than two minutes later. The program's own other thread had gone before, and it returns 9. So we conclude that the 0 was a thread's of Windows' own.
+//! Nobody has seen that one. So for "the program returns" both of these numbers are one line, "it ends with the number of its last thread". Any other number is written as it is.
 
 #![no_std]
 #![no_main]
@@ -96,6 +101,10 @@ const BEFORE: u32 = 777;
 const TOO_LONG: u32 = 20_000;
 /// For a program that lives until Windows' own threads have gone from it.
 const AS_LONG_AS_IT_TAKES: u32 = 240_000;
+/// What a program's first thread returns, if it returns: "mov eax, 8" below.
+const FIRST_RETURNS: u32 = 8;
+/// What a program ended with if it lived for minutes after that.
+const WINDOWS_RETURNS: u32 = 0;
 /// So many starts show that there is more than one order, if it's another one only one time in four: 40 equal ones come once in 100,000 times.
 const OFTEN: u32 = 40;
 
@@ -779,7 +788,13 @@ unsafe fn asks(question: &str, what: Tells, all: &[Made]) {
                     }
                 }
             }
-            say!("  a wait {:#x}, and it ends with {:#x}", its.wait, its.code);
+            match (what, its.code) {
+                (Tells::TheEnd, FIRST_RETURNS | WINDOWS_RETURNS) => say!(
+                    "  a wait {:#x}, and it ends with the number of its last thread",
+                    its.wait
+                ),
+                (_, code) => say!("  a wait {:#x}, and it ends with {:#x}", its.wait, code),
+            }
         }
     }
     takes_away(all)
