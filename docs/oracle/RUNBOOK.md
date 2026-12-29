@@ -227,6 +227,8 @@ capture echo_cmdline_env --app-args "arg1 arg2" --env CARRICK_TEST=differential_
 - `pipes_and_words`: "error 50" after a read on another thread that worked. The thread never sets its last error before the read, and a new thread on Windows begins with 50 (`thread_rules.json`). So it's most likely left over from there, and `ReadFile` has set nothing.
 - `pipes_and_words` says at its top that it prints only how long the words are and how they end. There is one line more: with little room, it prints the first character that Windows left there, `0x54`.
 - `clock_steps`: with every CPU busy, the longest step was about 26 ms. The thread that measures shares its CPU then, and sees nothing while it waits for its turn. So this doesn't show that the clock stood still.
+- `start_files`, and "an empty file" and "a text" in `start_rules`: "error 777" is no error of Windows'. The program sets its last error before each call, and here Windows starts nothing and leaves that number as it was. So with 0 before, a program hears that nothing went wrong. It does that in our image for twelve files that are no programs. Only a library says 193, and a program for no subsystem 129.
+- `odd_unwinds`: whose number a frame hears depends on who was before it. With `takes`, frame 2 hears 0x80000029 and frame 1 0xe0000001, because frame 2 has changed the record between the two.
 
 **For the next recordings**
 - A library that really nobody has loaded: asked first, before any path.
