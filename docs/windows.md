@@ -170,6 +170,7 @@ We chose these, and real Windows may do something else.
 - `FormatMessageW` with too little room writes as much as fits, with a zero behind it. The recording shows only that the first letter is there.
 - `ReadFile` for a file with a place in an `OVERLAPPED` sets its event also if it's at the end.
 - `nul` behind the path of any folder is the empty device. Windows was asked about `C:\nul`.
+- `//./nul` is the empty device too. Whoever wants a new `NUL` hears error 80, and whoever opens it or makes one if it isn't there finds error 183 and has it. Windows was asked only with a program that opens it for reading. `null_device` asks the rest.
 - `LoadLibraryExW` refuses anything but null for its second argument, which Microsoft's page calls reserved.
 - `CreateThread` in a function that hears of the program's end leaves error 5. The recording shows only that there is no thread (`last_words-makes.json`).
 - If a function that hears of the program's end makes a mistake that nobody handles, the program ends with that exception's code, and not with the one it gave to `ExitProcess`.
