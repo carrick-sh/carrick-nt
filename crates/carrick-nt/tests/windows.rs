@@ -10,7 +10,7 @@ use carrick_conformance_nt::{
         HELLO_CONSOLE, Kept, LAST_WORDS, LEFT_TWICE, LIBRARY_NAMES, MEMORY_PAGES, MORE_ANSWERS,
         MUTEX_EDGES, NULL_DEVICE, RETURNS, RUST_ASKS, RUST_NAMES, SMALL_ANSWERS, START_STATE,
         TEXT_RULES, THREAD_RULES, THREAD_STOPS, TIMER_RULES, TLS_RULES, UNWINDING, WHAT_FOLLOWS,
-        WIDE_EXIT, WRITE_EDGES, root,
+        WIDE_EXIT, WINSOCK_START, WRITE_EDGES, root,
     },
     receipt::OracleReceipt,
 };
@@ -22,7 +22,7 @@ fn recorded(name: &str) -> OracleReceipt {
     OracleReceipt::from_file(file.with_extension("json")).expect("what Windows did")
 }
 /// Lines that `docs/windows.md` names: what our kernel says, and what Windows recorded.
-const DIFFERENT_ON_PURPOSE: [[&str; 2]; 21] = [
+const DIFFERENT_ON_PURPOSE: [[&str; 2]; 22] = [
     // Windows' own libraries have left something there, before the thread's first step.
     [
         "  it begins with the last error 0x0\r\n",
@@ -66,9 +66,14 @@ const DIFFERENT_ON_PURPOSE: [[&str; 2]; 21] = [
         "powrprof.dll: is there: false, error 0x7e\r\n",
         "powrprof.dll: is there: true, error 0x0\r\n",
     ],
+    // Windows loads the library for the first call. Ours is there, and leaves the last error alone.
     [
-        "ws2_32.dll: is there: false, error 0x7e\r\n",
-        "ws2_32.dll: is there: true, error 0xd4\r\n",
+        "version 2.2: 0 error 777, version 0x0202 highest 0x0202\r\n",
+        "version 2.2: 0 error 0, version 0x0202 highest 0x0202\r\n",
+    ],
+    [
+        "no place for the answer: 10014 error 777\r\n",
+        "no place for the answer: 10014 error 0\r\n",
     ],
     [
         "advapi32.dll: is there: false, error 0x7e\r\n",
@@ -766,6 +771,11 @@ fn a_program_ends_as_on_windows() {
     for word in ["last_words", "last_words-makes", "last_words-twice"] {
         as_recorded_with(&LAST_WORDS, word, How::Exited)
     }
+}
+/// Which version of sockets a program gets, and what else it hears then.
+#[test]
+fn sockets_begin_as_on_windows() {
+    as_recorded(&WINSOCK_START, How::Exited)
 }
 /// Which names mean the device that takes everything, how it's opened, and what each handle of it may do.
 ///

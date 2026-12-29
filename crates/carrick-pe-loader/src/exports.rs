@@ -203,6 +203,11 @@ impl PeExportProvider {
         }
     }
 
+    /// Whether a library with this name is registered.
+    pub fn has(&self, dll: &str) -> bool {
+        self.modules.contains_key(&dll.to_ascii_lowercase())
+    }
+
     /// Registers a module with its base virtual address and parsed export directory.
     pub fn register_module(
         &mut self,

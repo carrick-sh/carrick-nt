@@ -23,6 +23,7 @@ mod path;
 mod process;
 mod registers;
 mod slots;
+mod sockets;
 mod texts;
 mod unwind;
 mod words;
@@ -50,6 +51,7 @@ pub use path::{DRIVE_LETTER, LONGEST_PATH, Spot, Wants, WholePath, is_a_name};
 pub use process::{ControlHandlers, CpuSays, ErrorMode, Reports, can, guarantee};
 pub use registers::{Before, Register, Registers, Vector, VectorRegister, only_what_counts};
 pub use slots::{Change, Slots};
+pub use sockets::{limits, speaks};
 pub use texts::{CODE_PAGE, Into, Length, Rewrite};
 pub use unwind::{
     BadUnwind, CodeVa, Frame, Function, Functions, Handles, Module, Modules, StackVa,
