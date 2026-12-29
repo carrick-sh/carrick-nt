@@ -15,7 +15,9 @@ use carrick_arch::Arch;
 use carrick_kernel::{Cx, Finding, Thread};
 use carrick_mem::{NoMemory, Pooled, Ref, Sys};
 use carrick_nt_abi::{NtHandle, NtStatus};
-use carrick_sync::{Alert, Alerts, At, Drain, Ended, Gate, Killed, Level, ObjectL, State, Until};
+use carrick_sync::{
+    Alert, Alerts, At, Current, Drain, Ended, Gate, Killed, Level, ObjectL, State, Until,
+};
 use carrick_wire::{must, wrong};
 use core::{mem, ops::Deref, ptr};
 
@@ -139,7 +141,7 @@ impl<S: Sys> Pooled for Question<S> {
     fn last(&mut self, _: &mut At<'_, Drain>) {}
 }
 impl<S: Sys> Question<S> {
-    fn new(wish: Wish, parts: Parts) -> Question<S> {
+    pub(crate) fn new(wish: Wish, parts: Parts) -> Question<S> {
         Question {
             wish,
             parts,
@@ -274,6 +276,21 @@ impl<S: Sys> Stops<S> {
             }
         }
     }
+    /// For a sleep whose place in its queue counts. The thread has had an alert, and still has that place. **If it's only suspended, it sleeps on there:** a thread that
+    /// sleeps does nothing anyway. If somebody asks, it has to leave, because it can't answer from there.
+    ///
+    /// After such a sleep the thread has to [`look`](Self::looks), because the alert is gone.
+    pub(crate) fn sleeps_on<H: Level>(&self, at: &mut At<'_, H>, me: &Current<'_, S>) -> bool {
+        if wrong!(ASuspendedThreadLosesItsPlace) {
+            return false;
+        }
+        // As in `looks`: the alert goes first.
+        me.word().take_alert(LOOK);
+        (self.0).with(at, |control, _| match control.place {
+            Place::Free | Place::Kept => true,
+            Place::Asked(_) => false,
+        })
+    }
     /// If somebody asks. The place is free for the next one before the answer is there.
     fn answers(&self, cx: &mut Cx<'_, S>)
     where
@@ -331,7 +348,7 @@ impl<S: Sys> Stops<S> {
     }
     /// The thread of `mine` asks this one, and comes back with the answer. It may be the same thread: then it hears its own alert in the wait
     /// for the answer.
-    fn asks(
+    pub(crate) fn asks(
         &self,
         cx: &mut Cx<'_, S>,
         mine: &Stops<S>,

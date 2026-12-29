@@ -192,6 +192,8 @@ carrick_wire::mistakes! {
     ASetNeedsNoNumber => ["carrick-nt-user a_set_has_a_number" says "api-ms-win-core-synch-l1-2- is a set"];
     /// A thread wants to watch 8 bytes, and only the first 4 are.
     HalfOfItIsWatched => ["carrick-nt-user only_some_widths_can_be_watched" says "8 bytes"];
+    /// A value of 8 bytes changes in its upper half, and whoever watches it sleeps on.
+    OnlyTheFirstPartCounts => ["carrick-nt-user only_its_own_bytes_count" says "8 bytes at 0, and byte 4"];
     /// A program knows only version 1.1 of sockets, and is told to use 2.2.
     AnyVersionIsTheHighest => ["carrick-nt-user a_program_gets_a_version_that_it_knows" says "version 1.1"];
     /// A program that knows only version 1.1 hears that it may open no socket.

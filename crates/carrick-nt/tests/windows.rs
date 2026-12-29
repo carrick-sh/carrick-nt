@@ -5,13 +5,14 @@ use carrick::{How, Machine};
 use carrick_conformance_nt::{
     comparator::{ExecutionObservation, ReceiptComparator},
     programs::{
-        ADDRESS_WAITS, CALLS_FIRST, CAUGHT_ENDS, COMPLETION_PORT, ECHO_CMDLINE_ENV, END_ASKS,
-        END_BREAKS, END_EDGES, ENDS_BELOW, ENVIRONMENT_RULES, EXCEPTIONS, FAULTS, FILE_OPENS,
-        HANDLER_EDGES, HANDLER_ENDS, HANDLER_LOOKS, HANDLER_RULES, HEAP_RULES, HELLO_CONSOLE, Kept,
-        LAST_WORDS, LEFT_TWICE, LIBRARY_NAMES, LIST_FAILS, MEMORY_PAGES, MORE_ANSWERS, MUTEX_EDGES,
-        NULL_DEVICE, ODD_UNWINDS, ONE_AT_A_TIME, RETURNS, RUST_ASKS, RUST_NAMES, SMALL_ANSWERS,
-        START_STATE, TEXT_RULES, THREAD_RULES, THREAD_STOPS, TIMER_RULES, TLS_RULES, UNWINDING,
-        WHAT_FOLLOWS, WIDE_EXIT, WINSOCK_START, WRITE_EDGES, root,
+        ADDRESS_RULES, ADDRESS_WAITS, CALLS_FIRST, CAUGHT_ENDS, COMPLETION_PORT, ECHO_CMDLINE_ENV,
+        END_ASKS, END_BREAKS, END_EDGES, ENDS_BELOW, ENVIRONMENT_RULES, EXCEPTIONS, FAULTS,
+        FILE_OPENS, HANDLER_EDGES, HANDLER_ENDS, HANDLER_LOOKS, HANDLER_RULES, HEAP_RULES,
+        HELLO_CONSOLE, Kept, LAST_WORDS, LEFT_TWICE, LIBRARY_NAMES, LIST_FAILS, MEMORY_PAGES,
+        MORE_ANSWERS, MUTEX_EDGES, NULL_DEVICE, ODD_UNWINDS, ONE_AT_A_TIME, RETURNS, RUST_ASKS,
+        RUST_NAMES, SMALL_ANSWERS, START_STATE, TEXT_RULES, THREAD_RULES, THREAD_STOPS,
+        TIMER_RULES, TLS_RULES, UNWINDING, WHAT_FOLLOWS, WIDE_EXIT, WINSOCK_START, WRITE_EDGES,
+        root,
     },
     receipt::OracleReceipt,
 };
@@ -985,27 +986,22 @@ fn a_rust_program_has_the_answers_of_windows() {
     let nothing = Folder::default();
     in_part(&RUST_ASKS, "rust_asks", How::Exited, &[], nothing, counts)
 }
-/// The way of `WaitOnAddress` to the kernel is there, and the kernel says that it isn't written. A wrong length is refused before, as on Windows.
-///
-/// When threads can sleep there, this becomes a comparison with the recording.
+/// A thread sleeps until somebody says that a value has changed.
 #[test]
-fn nobody_sleeps_on_an_address_yet() {
-    alone(|| {
-        let machine = machine(1);
-        let program = Program::new(&ADDRESS_WAITS.read()).expect("it can start");
-        let what_it_is = program.launch(&Parameters::default()).expect("it starts");
-        let output = run(&machine, what_it_is);
-        assert_eq!(output.end.how, How::Exited, "{:?}", output.end);
-        let said = String::from_utf8(output.stdout.bytes).expect("its words");
-        for line in [
-            "the same value, and no time: 0 error 1\r\n",
-            "a value of 0 bytes: 0 error 87\r\n  1: 0 error 1\r\n  2: 0 error 1\r\n  3: 0 error 87\r\n  4: 0 error 1\r\n  8: 0 error 1\r\n  16: 0 error 87\r\n",
-            "a wake where nothing is: error 777\r\n",
-        ] {
-            assert!(said.contains(line), "it says something else: {said}");
-        }
-        nothing_is_left(machine);
-    })
+fn threads_sleep_on_an_address_as_on_windows() {
+    as_recorded(&ADDRESS_WAITS, How::Exited)
+}
+/// Most of its time is the program's own: it looks for a while whether somebody still sleeps.
+#[test]
+fn a_suspended_sleeper_keeps_its_place() {
+    as_recorded(&ADDRESS_RULES, How::Exited)
+}
+/// Whoever has no value there gets an exception, and hears of no error.
+#[test]
+fn a_value_that_isnt_there_is_an_exception() {
+    for name in ["address_rules-value-nowhere", "address_rules-other-nowhere"] {
+        as_recorded_with(&ADDRESS_RULES, name, How::Faulted)
+    }
 }
 /// Mutexes with and without a name, and a thread's own registers.
 ///

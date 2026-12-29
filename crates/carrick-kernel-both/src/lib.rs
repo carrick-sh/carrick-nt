@@ -27,7 +27,8 @@ where
     if wrong!(NobodyAddsNt) {
         return Ok(());
     }
-    let nt = Nt::new(at)?;
+    let secret = kinds.random(at);
+    let nt = Nt::new(at, secret)?;
     kinds.add(at, nt)
 }
 

@@ -64,6 +64,8 @@ impl Win32Error {
     pub const ALREADY_EXISTS: Self = Self(183);
     /// ERROR_MORE_DATA (234): there is more than there is room for.
     pub const MORE_DATA: Self = Self(234);
+    /// ERROR_TIMEOUT (1460): the time of a call is over.
+    pub const TIMEOUT: Self = Self(1460);
     /// WAIT_TIMEOUT (258).
     pub const WAIT_TIMEOUT: Self = Self(258);
     /// ERROR_MR_MID_NOT_FOUND (317): there are no words for an error with this number.

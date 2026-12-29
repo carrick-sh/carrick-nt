@@ -2,7 +2,7 @@
 extern crate std;
 use super::*;
 use crate::{
-    fake::{Processes, S, Shared, somebody},
+    fake::{Processes, S, SECRET, Shared, somebody},
     waits::{Came, Limit, Waitable, waits},
 };
 use carrick_kernel::{Cx, Finding};
@@ -50,7 +50,7 @@ struct OurTimers {
 impl Shared for OurTimers {
     fn new(at: &mut At<'_, Top>) -> Result<Self, NoMemory> {
         Ok(OurTimers {
-            nt: Nt::new(at)?,
+            nt: Nt::new(at, SECRET)?,
             its: Mutex::new(Vec::new()),
         })
     }

@@ -2,7 +2,7 @@
 extern crate std;
 use super::*;
 use crate::{
-    fake::{Processes, S, Shared, somebody},
+    fake::{Processes, S, SECRET, Shared, somebody},
     nt::Nt,
     objects::{Handles, Object, Room},
     threads::{Ending, code_of},
@@ -24,7 +24,7 @@ static DONE: AtomicU32 = AtomicU32::new(0);
 struct Looks(Nt<S>);
 impl Shared for Looks {
     fn new(at: &mut At<'_, Top>) -> Result<Self, NoMemory> {
-        Nt::new(at).map(Looks)
+        Nt::new(at, SECRET).map(Looks)
     }
     fn does(&'static self, cx: &mut Cx<'_, S>, _: &[u8]) -> Result<(), StartError> {
         let at = &mut cx.at;
@@ -87,7 +87,7 @@ fn heard() -> Vec<(Came, Code)> {
 impl Shared for OneThread {
     fn new(at: &mut At<'_, Top>) -> Result<Self, NoMemory> {
         Ok(OneThread {
-            nt: Nt::new(at)?,
+            nt: Nt::new(at, SECRET)?,
             itself: Locked::new(Itself::default()),
             handles: Locked::new(Handles::none()),
         })
@@ -227,7 +227,7 @@ static TOLD: Mutex<Vec<Result<NtStatus, ()>>> = Mutex::new(Vec::new());
 impl Shared for GoneWithIt {
     fn new(at: &mut At<'_, Top>) -> Result<Self, NoMemory> {
         Ok(GoneWithIt {
-            nt: Nt::new(at)?,
+            nt: Nt::new(at, SECRET)?,
             ending: Locked::new(Ending::NOT_YET),
         })
     }

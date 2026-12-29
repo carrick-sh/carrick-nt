@@ -1,7 +1,7 @@
 //! What no program can make happen for certain: the memory ends just after somebody has got a number.
 extern crate std;
 use crate::{
-    fake::{Processes, S, Shared},
+    fake::{Processes, S, SECRET, Shared},
     nt::Nt,
     stops::Starts,
     waits::{After, Is, Waitable},
@@ -21,7 +21,7 @@ const TIMES: u32 = 50;
 struct Numbered(Nt<S>);
 impl Shared for Numbered {
     fn new(at: &mut At<'_, Top>) -> Result<Self, NoMemory> {
-        Ok(Numbered(Nt::new(at)?))
+        Ok(Numbered(Nt::new(at, SECRET)?))
     }
     fn does(&'static self, cx: &mut Cx<'_, S>, what: &[u8]) -> Result<(), StartError> {
         let nt = &self.0;

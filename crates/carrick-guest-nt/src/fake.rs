@@ -9,7 +9,7 @@ use crate::{
 use carrick_arch::PAGE;
 use carrick_kernel::{
     AllIdle, Ask, Cx, Exiting, Finding, LastOut, Launch, Personality, ProcessRole, Real, Roles,
-    StallReport, ThreadRole, Trouble, run,
+    Secret, StallReport, ThreadRole, Trouble, run,
 };
 use carrick_ladder::{
     fake_cpu::{FakeCpu, FakeExtra, FakeRegs, Host},
@@ -86,6 +86,8 @@ pub(crate) fn nobody_stops() -> Stops<S> {
 pub(crate) fn somebody() -> Itself<S> {
     Itself::new(ThreadNr::FIRST, Starts::AtOnce)
 }
+/// Any will do.
+pub(crate) const SECRET: Secret = Secret::new([1, 2]);
 /// What all processes of one test share.
 pub(crate) trait Shared: Sized + Send + Sync + 'static {
     fn new(at: &mut At<'_, Top>) -> Result<Self, NoMemory>;
