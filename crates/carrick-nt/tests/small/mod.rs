@@ -10,6 +10,8 @@ pub enum Does {
     Raw(&'static [u8]),
     /// Calls the function behind this address of the list. Behind those of each library there is a 0, which counts too.
     Calls(usize),
+    /// `mov rax`: that function's address.
+    Takes(usize),
     /// `lea rcx` and `lea rdx`: one of the file's own texts.
     First(&'static str),
     Second(&'static str),
@@ -204,7 +206,7 @@ impl Small<'_> {
     fn code(&self, its: &mut Section, words: usize) -> usize {
         let texts = self.does.iter().map(|does| match does {
             Does::First(text) | Does::Second(text) => its.text(text),
-            Does::Raw(_) | Does::Calls(_) | Does::Counts => 0,
+            Does::Raw(_) | Does::Calls(_) | Does::Takes(_) | Does::Counts => 0,
         });
         let texts: Vec<_> = texts.collect();
         let code = its.here();
@@ -217,6 +219,7 @@ impl Small<'_> {
             let bytes = match does {
                 Does::Raw(bytes) => bytes.to_vec(),
                 Does::Calls(nth) => far(its, &[0xff, 0x15], 8 * nth),
+                Does::Takes(nth) => far(its, &[0x48, 0x8b, 0x05], 8 * nth),
                 Does::First(_) => far(its, &[0x48, 0x8d, 0x0d], text),
                 Does::Second(_) => far(its, &[0x48, 0x8d, 0x15], text),
                 Does::Counts => {

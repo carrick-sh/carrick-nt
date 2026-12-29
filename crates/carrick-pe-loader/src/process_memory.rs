@@ -7,8 +7,8 @@ use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 use carrick_nt_abi::{
-    AboveStacks, GuestVa, NtHandle, OurParameters, Peb, RtlUserProcessParameters, Teb,
-    UnicodeString,
+    AboveStacks, GuestVa, MissingFunctions, NtHandle, OurParameters, Peb, RtlUserProcessParameters,
+    Teb, UnicodeString,
 };
 use carrick_wire::bytes_of;
 
@@ -95,6 +95,8 @@ pub struct ProcessMemoryConfig<'a> {
     pub hears_count: u64,
     /// Where the region for the process's heap is.
     pub heap: VirtualAddress,
+    /// The functions that nobody has.
+    pub missing: MissingFunctions,
 }
 
 impl<'a> Default for ProcessMemoryConfig<'a> {
@@ -116,6 +118,7 @@ impl<'a> Default for ProcessMemoryConfig<'a> {
             hears: GuestVa::NULL,
             hears_count: 0,
             heap: VirtualAddress::new(0),
+            missing: MissingFunctions::default(),
         }
     }
 }
@@ -214,6 +217,7 @@ impl ProcessMemoryImage {
                 hears: config.hears,
                 hears_count: config.hears_count,
                 heap: GuestVa::new(config.heap.as_u64()),
+                missing: config.missing,
             },
         };
 

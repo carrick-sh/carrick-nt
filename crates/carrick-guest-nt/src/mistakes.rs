@@ -208,6 +208,8 @@ carrick_wire::mistakes! {
     ADamagedFileIsFatal => ["carrick-nt a_program_whose_file_is_damaged" says "it isn't the only one that ends"];
     /// `VirtualAlloc` lets every flag through.
     AnyFlagWillDo => ["carrick-nt a_flag_that_means_nothing" says "a flag that isn't let through"];
+    /// A program opens the page of a function that nobody has, and reads a 0 there.
+    NobodysPagesCanBeOpened => ["carrick-nt nobody_opens_the_page_of_a_missing_function" says "it got an answer"];
     /// A page of the program's file can be committed like others.
     AFilesPageIsOrdinary => ["carrick-nt memory_has_the_rules_of_windows" says "memory_pages.exe isn't as on Windows"];
     /// `VirtualProtect` says no because its answer has no place any more, and the pages have changed.

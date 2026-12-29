@@ -8,6 +8,18 @@ carrick_wire::mistakes! {
     DataMayRun => ["carrick-nt layout::tests::only_code_may_run" says "may run, and has no code"];
     /// Nobody hears that a library doesn't have what the program wants.
     AMissingImportPasses => ["carrick-nt layout::tests::a_missing_import_is_named" says "it has been laid out"];
+    /// Nobody has asked for it, and a program starts without a function that it needs.
+    TheSwitchIsOnByItself => ["carrick-nt libraries::tests::a_program_can_start_without_some_functions" says "nobody has asked for that"];
+    /// A program lacks two functions of one library, and the list has only one of them.
+    TheListHidesOne => ["carrick-nt libraries::tests::a_program_can_start_without_some_functions" says "one isn't on the list"];
+    /// A program names one library in two ways, and the list has its function twice.
+    AnotherSpellingIsAnotherLibrary => ["carrick-nt libraries::tests::each_function_is_there_once" says "it isn't there once"];
+    /// A file has very long names, and the program says all of them.
+    ALongNameIsSaidWhole => ["carrick-nt layout::tests::last_words_are_short" says "a long name isn't cut"];
+    /// A program calls a function that nobody has, and gets a 0.
+    AMissingFunctionAnswers0 => ["carrick-nt a_missing_function_ends_the_program" says "it got an answer"];
+    /// A name out of somebody's file goes to a terminal as it is, and that does what the name says.
+    ANameTalksToTheTerminal => ["carrick-nt libraries::tests::a_name_is_only_a_name" says "it isn't only text"];
     /// A file says that its threads' data begins somewhere where it has nothing.
     ItsDataMayLieAnywhere => ["carrick-nt layout::tests::thread_data_has_to_be_in_the_file" says "its data is somewhere else"];
     /// A thread's data begins between two parts of the file, where nobody can read. The program starts, and ends at once.

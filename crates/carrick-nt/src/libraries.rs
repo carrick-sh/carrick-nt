@@ -3,14 +3,20 @@
 //! **Somebody else has made all of them.** So a library is read with the same rules as a program, and all files of one program together have one limit
 //! ([`Left`]). Nobody lays out a part of any of them before all are found.
 use crate::{BadProgram, Folder};
+use carrick_arch::PAGE;
 use carrick_nt_user::{BEHIND_THE_SETS, is_a_set};
 use carrick_pe_loader::{
-    ExportProvider, ImportError, ImportSymbolRef, NamedLibrary, PeError, PeExportProvider,
-    PeHeaders, VirtualAddress, Wanted, count_exports, parse_export_directory,
+    ExportDirectoryInfo, ExportProvider, ImportError, ImportSymbolRef, NamedLibrary, PeError,
+    PeExportProvider, PeHeaders, VirtualAddress, Wanted, count_exports, parse_export_directory,
     parse_named_libraries,
 };
 use carrick_wire::wrong;
-use std::{borrow::Cow, fmt};
+use std::{
+    borrow::Cow,
+    cell::RefCell,
+    collections::{BTreeMap, BTreeSet},
+    fmt,
+};
 
 /// One of ours, which `cargo xtask programs` makes from its source.
 pub(crate) struct Ours {
@@ -51,13 +57,15 @@ pub(crate) const OURS: [Ours; 5] = [
 const MORE_AT: u64 = 0x7ffd_5000_0000;
 /// "Allocation granularity": every place on Windows is a multiple of it.
 const STEP: u64 = 64 << 10;
+/// The pages of the functions that nobody has. Behind them is room for as many as there can be imports.
+pub(crate) const MISSING_AT: u64 = 0x7ffc_5000_0000;
 /// Where Windows has its libraries, below its drive. Nothing is said about large and small letters here.
 const SYSTEM: [&str; 2] = ["Windows", "System32"];
 
 /// All that a program's files may have together. Whoever has made them chooses how much work they are, and all of that is done before the program starts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Limit {
-    /// So many libraries, without ours.
+    /// So many libraries, without ours. One that isn't there counts too.
     Libraries,
     /// So many bytes. A file counts with its length on the drive or in memory, whichever is longer.
     Bytes,
@@ -185,7 +193,9 @@ impl<'f> Installed<'f> {
         })
     }
     /// Each library that the program needs, once, in the order in which they hear that the program begins ([`start_order`]).
-    pub(crate) fn needs(&self) -> Result<Vec<Found<'f>>, BadProgram> {
+    ///
+    /// One that nobody has goes to `gaps`, if the program may start without it.
+    pub(crate) fn needs(&self, gaps: &mut Gaps) -> Result<Vec<Found<'f>>, BadProgram> {
         let mut all: Vec<Found<'f>> = Vec::new();
         let mut left = Left::ALL;
         let mut next_at = MORE_AT;
@@ -216,15 +226,22 @@ impl<'f> Installed<'f> {
             for NamedLibrary { name, first } in named {
                 let name = file_name(&name).into_owned();
                 let is = |found: &Found<'_>| found.name.eq_ignore_ascii_case(&name);
-                if is_ours(&name).is_some() {
+                if is_ours(&name).is_some() || gaps.has_library(&name) {
                     continue;
                 }
                 let is_there = all.iter().position(is).filter(|_| !wrong!(ACircleHasNoEnd));
-                names.push(is_there.unwrap_or(all.len()));
-                if is_there.is_some() {
+                if let Some(nth) = is_there {
+                    names.push(nth);
                     continue;
                 }
-                let (path, file) = self.finds(&name).ok_or_else(|| {
+                let found = self.finds(&name);
+                if found.is_none() && gaps.if_missing == IfMissing::EndsWhenCalled {
+                    left.takes(Limit::Libraries, 1).map_err(its)?;
+                    gaps.libraries.insert(name.to_ascii_lowercase());
+                    continue;
+                }
+                names.push(all.len());
+                let (path, file) = found.ok_or_else(|| {
                     let function = first.map_or("anything".into(), |its| its.to_string());
                     let library = name.clone();
                     its(if library.eq_ignore_ascii_case(RUNTIME) {
@@ -366,6 +383,141 @@ fn sent_to(name: &str) -> Option<&'static str> {
     is_ours(name).or_else(|| (file_name(name) == RUNTIME).then_some(RUNTIME))
 }
 
+/// What happens if a program or a library of its own names a function that nobody has, or a library.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum IfMissing {
+    /// It doesn't start, and the error says what is missing. Windows does the same.
+    #[default]
+    StopsTheStart,
+    /// It starts, and [`Program::missing`](crate::Program::missing) has the list. **When the program calls one of those functions, it ends** with the code
+    /// `0xc0000139`, and says on its standard error which one it was. None of its handlers hears of it. No function ever gives an answer that nobody has thought about.
+    ///
+    /// Reading or writing at the function's address ends the program too. A program that only asks whether a function is there (`GetProcAddress`) hears that it isn't.
+    EndsWhenCalled,
+}
+/// A function that a program names and nobody has.
+///
+/// **Both names are what somebody's file says, letter by letter.** Whoever prints one of them has to escape it first. As text (`to_string`) it's `library: function`, without anything that a terminal would do something about.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MissingFunction {
+    /// As the file calls it that names it.
+    pub library: String,
+    /// Its name, or `#` and its number.
+    pub function: String,
+}
+impl fmt::Display for MissingFunction {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let MissingFunction { library, function } = self;
+        write!(f, "{}: {}", shown(library), shown(function))
+    }
+}
+/// Without anything that a terminal would do something about.
+///
+/// Bare: a name in somebody's file.
+fn shown(name: &str) -> String {
+    if wrong!(ANameTalksToTheTerminal) {
+        return name.into();
+    }
+    name.escape_default().to_string()
+}
+/// The same with an end, for what the program says itself.
+///
+/// Bare: as for [`shown`].
+pub(crate) fn cut(name: &str) -> String {
+    /// Bare: a count of letters.
+    const MOST: usize = 200;
+    let its = shown(name);
+    match its.char_indices().nth(MOST) {
+        Some((end, _)) if !wrong!(ALongNameIsSaidWhole) => its[..end].to_owned() + "...",
+        _ => its,
+    }
+}
+/// Every way to write the name of one library becomes this one.
+///
+/// Bare: names of libraries.
+fn really_meant(library: &str) -> String {
+    if wrong!(AnotherSpellingIsAnotherLibrary) {
+        return library.into();
+    }
+    let whole = file_name(library);
+    is_ours(&whole).unwrap_or(&whole).to_ascii_lowercase()
+}
+/// Everything that one program's files name and nobody has.
+#[derive(Default)]
+pub(crate) struct Gaps {
+    if_missing: IfMissing,
+    /// In small letters.
+    libraries: BTreeSet<String>,
+    functions: RefCell<Functions>,
+}
+/// Each is there once, in the order in which the files name them.
+#[derive(Default)]
+struct Functions {
+    all: Vec<MissingFunction>,
+    /// Which one it is, by the library that is really meant and its name.
+    ///
+    /// Bare: places in the list.
+    places: BTreeMap<(String, String), usize>,
+}
+impl Gaps {
+    pub(crate) fn new(if_missing: IfMissing) -> Gaps {
+        Gaps {
+            if_missing,
+            ..Gaps::default()
+        }
+    }
+    fn has_library(&self, name: &str) -> bool {
+        self.libraries.contains(&name.to_ascii_lowercase())
+    }
+    pub(crate) fn functions(self) -> Vec<MissingFunction> {
+        self.functions.into_inner().all
+    }
+    /// The page of this one.
+    fn page(&self, its: MissingFunction) -> Result<VirtualAddress, ImportError> {
+        let mut functions = self.functions.borrow_mut();
+        let Functions { all, places } = &mut *functions;
+        let function = if wrong!(TheListHidesOne) {
+            String::new()
+        } else {
+            its.function.clone()
+        };
+        let next = all.len();
+        let nth = places.entry((really_meant(&its.library), function));
+        let nth = *nth.or_insert(next);
+        if nth == next {
+            all.push(its)
+        }
+        // There are at most as many as imports.
+        let place = (nth as u64).checked_mul(PAGE as u64);
+        let place = place.and_then(|place| MISSING_AT.checked_add(place));
+        let place = place.ok_or(ImportError::TooManyImports {
+            limit: Limit::Imports.most(),
+        })?;
+        Ok(VirtualAddress::new(place))
+    }
+}
+/// What the files of a program find: a function, or the page of one that nobody has.
+pub(crate) struct OrMissing<'a>(pub &'a Libraries, pub &'a Gaps);
+impl ExportProvider for &OrMissing<'_> {
+    fn resolve(
+        &self,
+        dll: &str,
+        symbol: ImportSymbolRef<'_>,
+    ) -> Result<VirtualAddress, ImportError> {
+        let OrMissing(libraries, gaps) = self;
+        let found = libraries.resolve(dll, symbol);
+        if gaps.if_missing == IfMissing::StopsTheStart {
+            return found;
+        }
+        let (library, function) = match found {
+            Err(ImportError::SymbolNotFound { dll, symbol }) => (dll, symbol),
+            Err(ImportError::OrdinalNotFound { dll, ordinal }) => (dll, format!("#{ordinal}")),
+            other => return other,
+        };
+        gaps.page(MissingFunction { library, function })
+    }
+}
+
 /// What a file can find by its name when it's laid out.
 pub(crate) struct Libraries(PeExportProvider);
 impl Default for Libraries {
@@ -384,6 +536,13 @@ impl Libraries {
     pub(crate) fn found(&mut self, its: &Found<'_>) -> Result<(), BadProgram> {
         let headers = PeHeaders::parse_as(its.file, Wanted::Library)?;
         self.offers(&its.name, its.at, &headers, its.file)
+    }
+    /// Nobody has it, so it offers nothing.
+    pub(crate) fn lacks(&mut self, gaps: &Gaps) {
+        for name in &gaps.libraries {
+            let (nowhere, nothing) = (VirtualAddress::new(0), ExportDirectoryInfo::default());
+            self.0.register_module(name, nowhere, nothing)
+        }
     }
     fn offers(
         &mut self,

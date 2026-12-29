@@ -59,6 +59,8 @@ Before a push: `cargo test --workspace --locked --no-fail-fast`, `scripts/lint.s
 - **An image may bring its own runtime libraries,** such as `vcruntime140.dll` beside the
   program and `ucrtbase.dll` in `C:\Windows\System32`. We ship none. A program that needs one
   that isn't there doesn't start, and whoever starts it hears its name.
+  Whoever wants can let a program start without some functions. It ends when it calls
+  one, and says which (`IfMissing`).
 - **Our libraries export only what real Windows has been asked about.** A recorded
   program has to call each function (`every_export_has_its_question`). A program that
   wants another one doesn't start, and the error has its name. What begins with
