@@ -365,6 +365,12 @@ pub const ENVIRONMENT_RULES: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/environment_rules",
     kind: Kind::Program,
 };
+/// A word of the environment is set in the middle of another call that reads it.
+pub const WORDS_MEET: Kept = Kept {
+    file: "words_meet.exe",
+    package: "crates/carrick-conformance-nt/fixtures/words_meet",
+    kind: Kind::Program,
+};
 /// What a machine says of its time zone, its names, its processes and a program's libraries.
 pub const MACHINE_SAYS: Kept = Kept {
     file: "machine_says.exe",
@@ -475,7 +481,7 @@ pub const BCRYPTPRIMITIVES: Kept = Kept {
     package: "crates/carrick-bcryptprimitives",
     kind: Kind::Library,
 };
-pub const ALL: [Kept; 64] = [
+pub const ALL: [Kept; 65] = [
     HELLO_CONSOLE,
     ECHO_CMDLINE_ENV,
     START_STATE,
@@ -521,6 +527,7 @@ pub const ALL: [Kept; 64] = [
     PIPE_CANCELS,
     PIPE_AND_END,
     ENVIRONMENT_RULES,
+    WORDS_MEET,
     MACHINE_SAYS,
     HANDLER_LOOKS,
     MUTEX_EDGES,
@@ -802,12 +809,16 @@ pub const RECORDINGS: [Recording; 149] = [
     plain("completion_port_threads", COMPLETION_PORT_THREADS),
 ];
 /// Programs that a person runs and reads, and why no recording of them can be the same twice.
-pub const NEVER_RECORDED: [(Kept, &str); 3] = [
+pub const NEVER_RECORDED: [(Kept, &str); 4] = [
     (
         IMAGE_ENDS,
         "it counts how a race in Windows' own loader ends, and says how long that took",
     ),
     (CLOCK_STEPS, "it measures times"),
+    (
+        WORDS_MEET,
+        "it asks what our own library does with its memory",
+    ),
     (LAST_THREAD, "Windows says 0 in most runs, and 5 in some"),
 ];
 impl Recording {

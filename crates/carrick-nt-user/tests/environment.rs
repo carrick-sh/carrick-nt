@@ -1,6 +1,7 @@
 //! The words of an environment. `environment_rules.exe` compares what a program sees of them with real Windows.
 use carrick_nt_abi::Win32Error;
-use carrick_nt_user::{Which, Words};
+use carrick_nt_user::{Lists, Newest, Shared64, Which, Words};
+use std::cell::{Cell, OnceCell};
 
 fn units(text: &str) -> Vec<u16> {
     text.encode_utf16().collect()
@@ -97,4 +98,147 @@ fn a_list_lies_where_a_program_can_have_one() {
     for at in [0, 8, highest + 16, u64::MAX - 15] {
         assert_eq!(Which::at(at), None, "{at:#x}");
     }
+}
+
+/// A secret can be in there. So only the names are ever printed.
+#[test]
+fn nobody_prints_a_value() {
+    let all = units("KEY=secret\0PATH=here\0\0");
+    let all = Words::of(&all);
+    let (name, value) = (units("NEW"), units("hidden"));
+    let changed = all.with(&name, Some(&value)).expect("a good name");
+    let said = format!("{all:?} {changed:?}");
+    for name in ["KEY", "PATH", "NEW"] {
+        assert!(said.contains(name), "no {name} in {said}");
+    }
+    for value in ["secret", "here", "hidden", "115", "104"] {
+        assert!(!said.contains(value), "{value} is in {said}");
+    }
+}
+
+/// The lists of a program, and what another thread does while one is made.
+struct Program {
+    newest: Newest<Shared64>,
+    lists: [OnceCell<List>; 8],
+    first: Vec<u16>,
+    meanwhile: Cell<Option<(&'static str, &'static str)>>,
+    is_full: Cell<bool>,
+}
+struct List {
+    words: Vec<u16>,
+    left: Shared64,
+    is_gone: Cell<bool>,
+}
+impl Program {
+    fn new() -> Program {
+        Program {
+            newest: Newest::new(Shared64::new(0)),
+            lists: Default::default(),
+            first: units("FIRST=1\0\0"),
+            meanwhile: Cell::new(None),
+            is_full: Cell::new(false),
+        }
+    }
+    fn list(&self, which: Which) -> Option<&List> {
+        let nth = usize::try_from(which.address() / 16).expect("a number");
+        Some(self.lists[nth.checked_sub(1)?].get().expect("a list"))
+    }
+    fn sets(&self, name: &str, value: &str) -> Result<(), Win32Error> {
+        let (name, value) = (units(name), units(value));
+        self.newest.sets(self, &name, Some(&value))
+    }
+    fn value(&self, name: &str) -> Option<String> {
+        let name = units(name);
+        let its = |all: Words<'_>| all.value(&name).map(String::from_utf16_lossy);
+        self.newest.reads(self, its)
+    }
+    /// Which of the lists that somebody has made are still there.
+    fn there(&self) -> Vec<usize> {
+        let all = self.lists.iter().enumerate();
+        all.filter(|(_, one)| one.get().is_some_and(|its| !its.is_gone.get()))
+            .map(|(nth, _)| nth + 1)
+            .collect()
+    }
+}
+impl Lists<Shared64> for Program {
+    fn words(&self, which: Which) -> Words<'_> {
+        Words::of(match self.list(which) {
+            None => &self.first,
+            Some(its) => {
+                assert!(!its.is_gone.get(), "a list is read after it has gone");
+                &its.words
+            }
+        })
+    }
+    fn left(&self, which: Which) -> Option<&Shared64> {
+        self.list(which).map(|its| &its.left)
+    }
+    fn makes(&self, words: impl Iterator<Item = u16> + Clone) -> Result<Which, Win32Error> {
+        if let Some((name, value)) = self.meanwhile.take() {
+            self.sets(name, value).expect("the other thread is faster")
+        }
+        if self.is_full.get() {
+            return Err(Win32Error::NOT_ENOUGH_MEMORY);
+        }
+        let free = self.lists.iter().position(|one| one.get().is_none());
+        let nth = free.expect("few lists");
+        let new = self.lists[nth].set(List {
+            words: words.collect(),
+            left: Shared64::new(0),
+            is_gone: Cell::new(false),
+        });
+        assert!(new.is_ok(), "it was free");
+        Ok(Which::at(16 * (nth as u64 + 1)).expect("a place"))
+    }
+    fn gives_back(&self, which: Which) {
+        let its = self.list(which).expect("the first one never goes");
+        assert!(!its.is_gone.replace(true), "it goes twice");
+    }
+}
+/// The other thread comes while this one has the words, and that's no matter of luck: whoever reads calls it.
+#[test]
+fn a_word_is_set_while_somebody_reads() {
+    let program = Program::new();
+    program.sets("A", "one").expect("there is room");
+    assert_eq!(program.there(), [1]);
+    program.newest.reads(&program, |words| {
+        program.sets("A", "two").expect("there is room");
+        assert_eq!(program.there(), [1, 2], "it goes while somebody reads it");
+        assert_eq!(program.value("A").as_deref(), Some("two"));
+        let its = words.value(&units("A")).map(String::from_utf16_lossy);
+        assert_eq!(its.as_deref(), Some("one"), "the words have changed");
+    });
+    assert_eq!(program.there(), [2], "it stays after its last reader");
+    program.sets("A", "three").expect("there is room");
+    assert_eq!(program.there(), [3], "nobody reads the one before");
+}
+/// Another thread sets a word after this one has read the list, and before its own is ready. So this one begins again.
+#[test]
+fn two_set_a_word_at_the_same_time() {
+    let program = Program::new();
+    program.sets("A", "one").expect("there is room");
+    program.meanwhile.set(Some(("B", "theirs")));
+    program.sets("A", "ours").expect("there is room");
+    let both = ["A", "B", "FIRST"].map(|name| program.value(name));
+    assert_eq!(
+        both,
+        ["ours", "theirs", "1"].map(|its| Some(its.to_string()))
+    );
+    // Its first try was number 3, because the other thread's was ready before that.
+    assert_eq!(program.there(), [4], "a list that nobody has seen stays");
+}
+/// Neither no memory, nor a name that can't be, nor one that isn't there leaves a list with a reader for ever.
+#[test]
+fn what_fails_leaves_nothing_behind() {
+    let program = Program::new();
+    program.sets("A", "one").expect("there is room");
+    program.is_full.set(true);
+    assert_eq!(program.sets("A", "two"), Err(Win32Error::NOT_ENOUGH_MEMORY));
+    program.is_full.set(false);
+    assert_eq!(program.sets("A=B", "x"), Err(Win32Error::INVALID_PARAMETER));
+    let none = program.newest.sets(&program, &units("NOBODY"), None);
+    assert_eq!(none, Ok(()));
+    assert_eq!(program.value("A").as_deref(), Some("one"));
+    program.sets("A", "three").expect("there is room");
+    assert_eq!(program.there(), [2], "somebody still counts as a reader");
 }

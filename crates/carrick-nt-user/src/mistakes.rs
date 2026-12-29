@@ -158,4 +158,12 @@ carrick_wire::mistakes! {
     TheReadersAreForgotten => ["carrick-nt-user environment::model::a_list_stays_while_somebody_reads_it" says "how often list 1 went"];
     /// Two threads set a word each at the same time, and one of the two is lost.
     TheLastOneWins => ["carrick-nt-user environment::model::two_threads_make_a_list_each" says "a word of one of them is lost"];
+    /// A thread says that it's done with a list, and reads it only then.
+    AListGoesBeforeItsRead => ["carrick-nt-user a_word_is_set_while_somebody_reads" says "it goes while somebody reads it"];
+    /// A list isn't the newest one any more, and its last reader gives nothing back.
+    TheLastReaderKeepsIt => ["carrick-nt-user a_word_is_set_while_somebody_reads" says "it stays after its last reader"];
+    /// Another thread was faster, and the list that this one has made for nothing stays.
+    ASlowListStays => ["carrick-nt-user two_set_a_word_at_the_same_time" says "a list that nobody has seen stays"];
+    /// Somebody prints a program's words, and a secret is among them.
+    AValueIsPrinted => ["carrick-nt-user nobody_prints_a_value" says "secret is in"];
 }

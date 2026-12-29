@@ -7,15 +7,37 @@
 use crate::{heap::Word, large_name};
 use carrick_nt_abi::Win32Error;
 use carrick_wire::wrong;
-use core::iter::{once, repeat_n};
+use core::{
+    fmt,
+    iter::{once, repeat_n},
+};
 
 const EQUALS: u16 = b'=' as u16;
 
 /// All words that count at one time.
 ///
 /// Bare: names and values in UTF-16. Each word has its zero, and the last zero of all is left out.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy)]
 pub struct Words<'a>(&'a [u16]);
+/// Only the names. A value can be a secret.
+impl fmt::Debug for Words<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if wrong!(AValueIsPrinted) {
+            return Letters(self.0).fmt(f);
+        }
+        f.debug_list()
+            .entries(self.each().map(|(_, word)| Letters(word.name)))
+            .finish()
+    }
+}
+struct Letters<'a>(&'a [u16]);
+impl fmt::Debug for Letters<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let all = char::decode_utf16(self.0.iter().copied());
+        all.map(|one| one.unwrap_or(char::REPLACEMENT_CHARACTER))
+            .try_for_each(|one| fmt::Write::write_char(f, one))
+    }
+}
 impl<'a> Words<'a> {
     /// What lies behind the first empty word doesn't belong to them.
     ///
@@ -120,11 +142,21 @@ impl<'a> One<'a> {
     }
 }
 /// A list that has one word more, one less or another one than the list before it.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy)]
 pub struct Changed<'a> {
     before: &'a [u16],
     word: Option<(&'a [u16], &'a [u16])>,
     behind: &'a [u16],
+}
+/// As with [`Words`].
+impl fmt::Debug for Changed<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Changed")
+            .field("before", &Words(self.before))
+            .field("word", &self.word.map(|(name, _)| Letters(name)))
+            .field("behind", &Words(self.behind))
+            .finish()
+    }
 }
 impl<'a> Changed<'a> {
     /// All of its units, with every zero. An empty list has two.
@@ -262,6 +294,75 @@ impl<W: Word> Newest<W> {
                 }
                 Err(other) => word = other,
             }
+        }
+    }
+}
+/// Where the lists lie. A program's are in its heap, and a test keeps its own.
+pub trait Lists<W> {
+    /// The words of a list that this thread has taken.
+    fn words(&self, which: Which) -> Words<'_>;
+    /// Its own word. `None` for the first one.
+    fn left(&self, which: Which) -> Option<&W>;
+    /// Makes a list. Nobody else knows it yet, and its own word is 0.
+    fn makes(&self, units: impl Iterator<Item = u16> + Clone) -> Result<Which, Win32Error>;
+    /// Gives its memory back. Nobody has it any more.
+    fn gives_back(&self, which: Which);
+}
+impl<W: Word> Newest<W> {
+    /// Does something with the words that count now. They stay as they are meanwhile, also if another thread sets one.
+    pub fn reads<T>(&self, lists: &impl Lists<W>, does: impl FnOnce(Words<'_>) -> T) -> T {
+        let which = self.take();
+        if wrong!(AListGoesBeforeItsRead) {
+            self.is_done(lists, which);
+            return does(lists.words(which));
+        }
+        let its = does(lists.words(which));
+        self.is_done(lists, which);
+        its
+    }
+    fn is_done(&self, lists: &impl Lists<W>, which: Which) {
+        if self.back(which, lists.left(which)) == Then::Goes && !wrong!(TheLastReaderKeepsIt) {
+            lists.gives_back(which)
+        }
+    }
+    /// Gives a name another value, or takes it away.
+    ///
+    /// Bare: UTF-16, without a zero.
+    pub fn sets(
+        &self,
+        lists: &impl Lists<W>,
+        name: &[u16],
+        value: Option<&[u16]>,
+    ) -> Result<(), Win32Error> {
+        loop {
+            let was = self.take();
+            let changed = lists.words(was).with(name, value);
+            let new = match changed {
+                Ok(Some(changed)) => lists.makes(changed.units()),
+                Ok(None) => {
+                    self.is_done(lists, was);
+                    return Ok(());
+                }
+                Err(why) => Err(why),
+            };
+            let new = match new {
+                Ok(new) => new,
+                Err(why) => {
+                    self.is_done(lists, was);
+                    return Err(why);
+                }
+            };
+            if let Some(then) = self.becomes(was, lists.left(was), new) {
+                if then == Then::Goes {
+                    lists.gives_back(was)
+                }
+                return Ok(());
+            }
+            // Another thread has set a word meanwhile. This one is set in that thread's list.
+            if !wrong!(ASlowListStays) {
+                lists.gives_back(new)
+            }
+            self.is_done(lists, was)
         }
     }
 }
