@@ -395,7 +395,9 @@ pub enum IfMissing {
     /// Reading or writing at the function's address ends the program too. A program that only asks whether a function is there (`GetProcAddress`) hears that it isn't.
     EndsWhenCalled,
 }
-/// A function that a program names and nobody has. As text it's `library: function`, without anything that a terminal would do something about.
+/// A function that a program names and nobody has.
+///
+/// **Both names are what somebody's file says, letter by letter.** Whoever prints one of them has to escape it first. As text (`to_string`) it's `library: function`, without anything that a terminal would do something about.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MissingFunction {
     /// As the file calls it that names it.
@@ -406,12 +408,39 @@ pub struct MissingFunction {
 impl fmt::Display for MissingFunction {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let MissingFunction { library, function } = self;
-        if wrong!(ANameTalksToTheTerminal) {
-            return write!(f, "{library}: {function}");
-        }
-        let [library, function] = [library, function].map(|its| its.escape_default());
-        write!(f, "{library}: {function}")
+        write!(f, "{}: {}", shown(library), shown(function))
     }
+}
+/// Without anything that a terminal would do something about.
+///
+/// Bare: a name in somebody's file.
+fn shown(name: &str) -> String {
+    if wrong!(ANameTalksToTheTerminal) {
+        return name.into();
+    }
+    name.escape_default().to_string()
+}
+/// The same with an end, for what the program says itself.
+///
+/// Bare: as for [`shown`].
+pub(crate) fn cut(name: &str) -> String {
+    /// Bare: a count of letters.
+    const MOST: usize = 200;
+    let its = shown(name);
+    match its.char_indices().nth(MOST) {
+        Some((end, _)) if !wrong!(ALongNameIsSaidWhole) => its[..end].to_owned() + "...",
+        _ => its,
+    }
+}
+/// Every way to write the name of one library becomes this one.
+///
+/// Bare: names of libraries.
+fn really_meant(library: &str) -> String {
+    if wrong!(AnotherSpellingIsAnotherLibrary) {
+        return library.into();
+    }
+    let whole = file_name(library);
+    is_ours(&whole).unwrap_or(&whole).to_ascii_lowercase()
 }
 /// Everything that one program's files name and nobody has.
 #[derive(Default)]
@@ -425,7 +454,7 @@ pub(crate) struct Gaps {
 #[derive(Default)]
 struct Functions {
     all: Vec<MissingFunction>,
-    /// Which one it is, by the library in small letters and its name.
+    /// Which one it is, by the library that is really meant and its name.
     ///
     /// Bare: places in the list.
     places: BTreeMap<(String, String), usize>,
@@ -453,7 +482,7 @@ impl Gaps {
             its.function.clone()
         };
         let next = all.len();
-        let nth = places.entry((its.library.to_ascii_lowercase(), function));
+        let nth = places.entry((really_meant(&its.library), function));
         let nth = *nth.or_insert(next);
         if nth == next {
             all.push(its)

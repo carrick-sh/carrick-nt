@@ -15,8 +15,8 @@ use crate::{
 };
 use carrick_nt_abi::{
     exception::{Context, Dispatcher, ExceptionRecord, Pointers, Told, UpperHalves},
-    Fails, GuestVa, IoStatusBlock, LastWords, LoadedImage, NtHandle, NtServiceId, NtStatus,
-    OurParameters,
+    Fails, GuestVa, IoStatusBlock, LastWord, LastWords, LoadedImage, NtHandle, NtServiceId,
+    NtStatus, OurParameters,
 };
 use carrick_nt_user::{
     ask_the_list, be_exact, called_first, land, leave_all, only_what_counts, touches, Another,
@@ -520,21 +520,26 @@ fn ends_if_missing(record: &ExceptionRecord) {
     // SAFETY: our loader has written that list and its texts into pages that can only be read, and there is one for each page.
     unsafe {
         let words = (ours.missing.words.as_u64() as *const LastWords).add(nth as usize);
-        let LastWords { at, len } = *words;
-        let mut done = IoStatusBlock::default();
-        // Whether anybody reads it doesn't matter any more.
-        let _ = NtWriteFile(
-            ours.standard_error,
-            NtHandle::NULL,
-            GuestVa::NULL,
-            GuestVa::NULL,
-            &raw mut done,
-            at.as_u64() as *const u8,
-            len as u32,
-            GuestVa::NULL,
-            core::ptr::null(),
-        );
-        carrick_ends_now(NtStatus::STATUS_ENTRYPOINT_NOT_FOUND.as_u32())
+        let LastWords { library, rest } = *words;
+        let code = NtStatus::STATUS_ENTRYPOINT_NOT_FOUND.as_u32();
+        // From here on no other thread can end the program with a code of its own. If one has already begun to, this one doesn't come back.
+        asks(NtServiceId::EndsOthers, [code.into(), 0, 0, 0]);
+        for LastWord { at, len } in [library, rest] {
+            let mut done = IoStatusBlock::default();
+            // Whether anybody reads it doesn't matter any more.
+            let _ = NtWriteFile(
+                ours.standard_error,
+                NtHandle::NULL,
+                GuestVa::NULL,
+                GuestVa::NULL,
+                &raw mut done,
+                at.as_u64() as *const u8,
+                len as u32,
+                GuestVa::NULL,
+                core::ptr::null(),
+            );
+        }
+        carrick_ends_now(code)
     }
 }
 

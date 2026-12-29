@@ -101,6 +101,7 @@ fn put<S: Sys>(
         Region::File => Kind::File,
         Region::Thread if !wrong!(TheFirstStackIsOrdinary) => Kind::Thread,
         Region::Own | Region::Thread => Kind::Own,
+        Region::Nobody => Kind::Nobody,
     });
     memory::put(cx, regions, (part.pages, at_first), begins)?;
     fill(cx, file, (image, part))?;

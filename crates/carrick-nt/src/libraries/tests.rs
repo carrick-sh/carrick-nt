@@ -528,6 +528,34 @@ fn a_program_can_start_without_some_functions() {
     let its = Program::from_files_if_missing(AT, &files, IfMissing::EndsWhenCalled);
     assert_eq!(its.expect("it can start").missing(), []);
 }
+/// A file can name one library in several ways, and still lacks a function only once. Two libraries that lack the same name are two.
+#[test]
+fn each_function_is_there_once() {
+    let lacks = |library| (library, &[Wants::Name("Nobodys")][..]);
+    let own = [
+        "KERNEL32.dll",
+        "kernel32",
+        "gdi32.dll",
+        "GDI32",
+        "api-ms-win-crt-heap-l1-1-0.dll",
+        "ucrtbase.dll",
+        "api-ms-win-crt-math-l1-1-0.dll",
+        "api-ms-win-core-synch-l1-2-0.dll",
+        "kernelbase.dll",
+    ];
+    let own = program(&own.map(lacks), RETURNS).file();
+    let files = drive(&[("app/p.exe", own)]);
+    let its = Program::from_files_if_missing(AT, &files, IfMissing::EndsWhenCalled);
+    let its = its.expect("it can start");
+    let list: Vec<_> = its.missing().iter().map(|its| &*its.library).collect();
+    let all = [
+        "KERNEL32.dll",
+        "gdi32.dll",
+        "api-ms-win-crt-heap-l1-1-0.dll",
+        "api-ms-win-core-synch-l1-2-0.dll",
+    ];
+    assert_eq!(list, all, "it isn't there once");
+}
 /// Whatever else is wrong stops the start as before, and so does a number in a library of ours: nobody knows which function it is.
 #[test]
 fn only_what_is_missing_can_be_missing() {

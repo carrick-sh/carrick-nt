@@ -4,13 +4,14 @@ use crate::{
     launch::{Laid, Parts, Shared, list},
     libraries::{
         Found, Gaps, IfMissing, Installed, Libraries, MISSING_AT, MissingFunction, OURS, OrMissing,
+        cut,
     },
 };
 use carrick::LaunchSpec;
 use carrick_arch::{PAGE, Pages, Rights, UserVa, VaRange};
 use carrick_nt_abi::{
-    AboveStacks, DataNumber, GuestVa, HearingFile, LastWords, LoadedImage, MissingFunctions,
-    NtHandle, Numbers, Rva, ThreadSlots, UnicodeString,
+    AboveStacks, DataNumber, GuestVa, HearingFile, LastWord, LastWords, LoadedImage,
+    MissingFunctions, NtHandle, Numbers, Rva, ThreadSlots, UnicodeString,
 };
 use carrick_nt_payload::{Lie, Part, Region, Start};
 use carrick_nt_user::{AboveStack, REGION as HEAP_LEN, large_name};
@@ -20,7 +21,11 @@ use carrick_pe_loader::{
     TlsDirectoryInfo, VirtualAddress, VirtualRange, Wanted,
 };
 use carrick_wire::{bytes_of, wrong};
-use std::{error::Error, fmt, io};
+use std::{
+    collections::{BTreeMap, btree_map::Entry},
+    error::Error,
+    fmt, io,
+};
 
 /// Where a program's first thread begins, in our `ntdll`. It calls the entry point, and ends itself if that returns. The process ends with its
 /// last thread.
@@ -420,10 +425,6 @@ struct Layout {
     hears_count: u64,
     missing: MissingFunctions,
 }
-/// What the program says as it ends because of this one.
-fn last_words(its: &MissingFunction) -> String {
-    format!("{its} was called, and nobody has it here. The program ends.\r\n")
-}
 /// What our libraries know of each image, and behind that list the one of those that hear of something, the one of last words, and all texts. The other two are
 /// where those two lists begin.
 fn list_of(
@@ -454,14 +455,24 @@ fn list_of(
         texts.extend(units.iter().flat_map(|unit| bytes_of(unit).to_vec()))
     }
     bytes.extend(hears.iter().flat_map(|its| bytes_of(its).to_vec()));
-    for its in missing {
-        let text = last_words(its);
-        let its = LastWords {
-            at: GuestVa::new(behind(texts_at, Some(texts.len()))?),
-            len: text.len() as u64,
+    let mut says = |text: String| {
+        let at = GuestVa::new(behind(texts_at, Some(texts.len()))?);
+        texts.extend_from_slice(text.as_bytes());
+        let len = text.len() as u64;
+        Ok::<_, BadProgram>(LastWord { at, len })
+    };
+    // What the program says as it ends because of one of them. Each library's name is there once.
+    let mut libraries = BTreeMap::new();
+    for MissingFunction { library, function } in missing {
+        let library = match libraries.entry(library) {
+            Entry::Occupied(its) => *its.get(),
+            Entry::Vacant(its) => *its.insert(says(cut(library))?),
         };
-        bytes.extend_from_slice(bytes_of(&its));
-        texts.extend_from_slice(text.as_bytes())
+        let function = cut(function);
+        let rest =
+            format!(": {function} was called, and nobody has it here. The program ends.\r\n");
+        let rest = says(rest)?;
+        bytes.extend_from_slice(bytes_of(&LastWords { library, rest }))
     }
     bytes.extend(texts);
     let rights = if wrong!(TheListCanBeWritten) {
@@ -683,7 +694,7 @@ fn pages_of(missing: &[MissingFunction]) -> Piece {
         at: MISSING_AT,
         pages: Pages(missing.len()),
         rights: None,
-        begins: Some(Region::Own),
+        begins: Some(Region::Nobody),
         bytes: Vec::new(),
     };
     if !wrong!(AMissingFunctionAnswers0) {

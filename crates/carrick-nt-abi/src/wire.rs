@@ -210,8 +210,16 @@ pub struct MissingFunctions {
     pub count: u64,
 }
 record! {
-    /// Ours: a text in UTF-8 that a program ends with.
+    /// Ours: what a program says as it ends, in UTF-8: one text right behind the other.
     pub struct LastWords {
+        /// All functions of one library have the same one.
+        pub library: LastWord,
+        pub rest: LastWord,
+    }
+}
+record! {
+    /// Ours: one of the two texts of [`LastWords`].
+    pub struct LastWord {
         pub at: GuestVa,
         /// Bare: a count of bytes.
         pub len: u64,

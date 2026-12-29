@@ -36,6 +36,8 @@ pub(crate) enum Kind {
     Own,
     /// A thread's stack and block. They go with the thread.
     Thread,
+    /// Nobody may touch it, and the program can't change that. It goes with the process.
+    Nobody,
 }
 /// Two regions that touch have different ones, so their mappings never become one. A new region has two neighbours at most, so there is always
 /// one left.
@@ -215,7 +217,7 @@ pub(crate) fn put<S: Sys>(
         let made_with = match kind {
             // What Windows says of every file. Nobody can ask for it.
             Kind::File => Protection::of(PageKind::RunCopy),
-            Kind::Own | Kind::Thread => its,
+            Kind::Own | Kind::Thread | Kind::Nobody => its,
         };
         let new = New {
             at: pages,
@@ -484,6 +486,7 @@ fn commit<S: Sys>(
     let (at, me) = (&mut cx.at, &cx.me);
     let done = cx.space.change(at, me, |all, at| {
         let (_, region) = regions.with(at, |its, _| its.with_all(pages))?;
+        may_change(region)?;
         // A stack's pages are there already, and may get another protection. Those below it aren't, and come. A file's have theirs from the file.
         if region.kind == Kind::File && !wrong!(AFilesPageIsOrdinary) {
             return Err(NtStatus::STATUS_ACCESS_DENIED.into());
@@ -522,10 +525,19 @@ fn begins_at(its: VaRange, page: UserVa) -> Result<(), NtStatus> {
         .then_some(())
         .ok_or(NtStatus::STATUS_FREE_VM_NOT_AT_BASE)
 }
+/// Nothing changes where nobody may touch anything. Otherwise a program could open such a page, and find zeros in it.
+fn may_change(region: Region) -> Result<(), NtStatus> {
+    let is_nobodys = region.kind == Kind::Nobody && !wrong!(NobodysPagesCanBeOpened);
+    if is_nobodys {
+        Err(NtStatus::STATUS_ACCESS_DENIED)
+    } else {
+        Ok(())
+    }
+}
 /// What a thread has goes with the thread, and nobody has asked Windows what a program can take away of it.
 fn is_no_threads(region: Region) -> Result<(), Early> {
     match region.kind {
-        Kind::Own | Kind::File => Ok(()),
+        Kind::Own | Kind::File | Kind::Nobody => Ok(()),
         Kind::Thread => Err(Early::Unwritten),
     }
 }
@@ -537,6 +549,7 @@ fn release<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, place: u64) -> Result<(
     let done = cx.space.change(at, me, |all, at| {
         let (its, region) = regions.with(at, |its, _| its.with_all(page))?;
         begins_at(its, page.start)?;
+        may_change(region)?;
         if region.kind == Kind::File {
             return Err(NtStatus::STATUS_UNABLE_TO_FREE_VM.into());
         }
@@ -564,6 +577,7 @@ fn decommit<S: Sys>(
     let (at, me) = (&mut cx.at, &cx.me);
     let done = cx.space.change(at, me, |all, at| {
         let (its, region) = regions.with(at, |its, _| its.with_all(first))?;
+        may_change(region)?;
         let pages = match pages {
             Some(pages) => pages,
             None => {
@@ -642,10 +656,13 @@ fn protect_pages<S: Sys>(
     let (at, me) = (&mut cx.at, &cx.me);
     let done = cx.space.change(at, me, |all, at| {
         let (_, region) = regions.with(at, |its, _| its.with_all(pages))?;
+        may_change(region)?;
         if !is_for_own(its) {
             return match region.kind {
                 Kind::File => Ok(Err(Early::Unwritten)),
-                Kind::Own | Kind::Thread => Err(NtStatus::STATUS_INVALID_PAGE_PROTECTION.into()),
+                Kind::Own | Kind::Thread | Kind::Nobody => {
+                    Err(NtStatus::STATUS_INVALID_PAGE_PROTECTION.into())
+                }
             };
         }
         let (mut old, mut has_gap) = (None, false);
@@ -727,7 +744,7 @@ fn look<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, page: UserVa) -> Result<To
         told.made_with = region.made_with.as_u32().into();
         told.kind = match region.kind {
             Kind::File => Is::IMAGE,
-            Kind::Own | Kind::Thread => Is::PRIVATE,
+            Kind::Own | Kind::Thread | Kind::Nobody => Is::PRIVATE,
         };
         let behind = page.get().saturating_sub(whole.start.get()) >> PAGE.ilog2();
         let pages = Pages(region.pages.0.saturating_sub(index(behind)));

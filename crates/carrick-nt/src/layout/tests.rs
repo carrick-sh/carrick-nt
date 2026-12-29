@@ -39,6 +39,22 @@ fn laid_out(file: &[u8], more: &[Found<'_>]) -> Result<(Layout, Vec<u8>), BadPro
     let its = super::laid_out(file, more, Gaps::default());
     its.map(|(layout, bytes, _)| (layout, bytes))
 }
+/// Names in a file can be long, and several can share their letters. What the program may say about them stays short, and has each library's name once.
+#[test]
+fn last_words_are_short() {
+    let lacks = |function: String| MissingFunction {
+        library: "l".repeat(1000),
+        function,
+    };
+    let missing = [lacks("a".repeat(1000)), lacks("b".repeat(200))];
+    let (list, ..) = list_of(vec![], &[], &missing).expect("there is room");
+    let text = String::from_utf8_lossy(&list.bytes);
+    let of = |letter| text.matches(letter).count();
+    let says = |name: String| text.contains(&format!(": {name} was called"));
+    assert!(says("a".repeat(200) + "..."), "a long name isn't cut");
+    assert!(says("b".repeat(200)), "this one isn't long");
+    assert_eq!(of(&*"l".repeat(200)), 1, "a library's name is there twice");
+}
 #[test]
 fn every_part_of_a_file_lies_where_its_section_does() {
     let all = right(&hello());
