@@ -17,6 +17,9 @@
 //! Nothing depends on who is faster: whoever has to wait gets an event or a byte. Where Windows may do a thing sooner or later, it's asked in many
 //! rounds, and the line says whether it was the same in all of them.
 //!
+//! An earlier one also asked whether a program's first thread is over as soon as a wait for the program is. Windows doesn't promise that: in 20 runs of 200
+//! programs each it was so for some and not for others, and once the thread's code was still 259 then. So this one waits for the thread too before it asks.
+//!
 //! Each line of output is `question: answer`. The program says what it saw and never whether that is right.
 
 #![no_std]
@@ -268,14 +271,15 @@ unsafe fn codes() {
         );
         SetEvent(go);
         let code = ends(&child);
+        let thread = WaitForSingleObject(child.hThread, TOO_LONG);
         let mut threads = BEFORE;
         GetExitCodeThread(child.hThread, &mut threads);
         say!(
-            "  after its end: code {:#x}, a wait {}, its thread's code {:#x}, a wait for that {}",
+            "  after its end: code {:#x}, a wait {}. A longer wait for its thread {}, and then that one's code {:#x}",
             code,
             WaitForSingleObject(child.hProcess, 0),
-            threads,
-            WaitForSingleObject(child.hThread, 0)
+            thread,
+            threads
         );
         SetLastError(BEFORE);
         let ended = TerminateProcess(child.hProcess, 9);
@@ -452,7 +456,7 @@ unsafe fn pipes() {
         ("it's ended from outside", Does::Stays, 0),
         ("the same with three threads", Does::Stays, 3),
     ] {
-        let (mut over, mut thread_over, mut bytes) = (0, 0, 0);
+        let (mut over, mut bytes) = (0, 0);
         for _ in 0..ROUNDS {
             let its = pipe();
             let there = event();
@@ -473,7 +477,6 @@ unsafe fn pipes() {
             if WaitForSingleObject(child.hProcess, TOO_LONG) != 0 {
                 gives_up("it doesn't end")
             }
-            thread_over += u32::from(WaitForSingleObject(child.hThread, 0) == 0);
             // What it has written stays until somebody reads it. The pipe is over behind that.
             while let Ok(1..) = looks_into(its.reads) {
                 bytes += reads(its.reads, 8).unwrap_or(0)
@@ -488,11 +491,6 @@ unsafe fn pipes() {
             question,
             over == ROUNDS,
             over == 0
-        );
-        say!(
-            "  its first thread is over too: in all {}, in none {}",
-            thread_over == ROUNDS,
-            thread_over == 0
         );
         say!("  nothing that it wrote is lost: {}", bytes == 3 * ROUNDS);
     }
