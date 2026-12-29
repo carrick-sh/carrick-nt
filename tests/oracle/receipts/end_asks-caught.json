@@ -1,0 +1,50 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "end_asks",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "fa60182dc5ef1f2d3135e749c02174a6cf9959a03c568fb45082df598e082e72",
+    "binary_hash_sha256": "f0b21e7ac339df7b7e304ab5ca2aaecae61b9dc46711842f50c7f6bf31b4efb4",
+    "captured_at_utc": "2026-12-29T07:15:18Z",
+    "runs": 20,
+    "took_ms": [
+      3400,
+      4604,
+      4414,
+      4075,
+      3666,
+      3150,
+      3332,
+      3272,
+      3753,
+      3640,
+      4121,
+      4212,
+      5049,
+      6242,
+      5947,
+      7251,
+      6859,
+      7874,
+      7221,
+      7164
+    ]
+  },
+  "execution": {
+    "command": [
+      "end_asks.exe",
+      "caught"
+    ],
+    "exit_code": 5,
+    "stdout_raw": "it reads where nothing is\r\n  the vectored handler hears 0xc0000005\r\n  the frame hears 0xc0000005 flags 0x0\r\n  and takes it\r\n  the frame hears 0xc0000005 flags 0x22\r\n  it goes on with 0x77\r\nthe second function hears of the end\r\n",
+    "stdout_base64": "aXQgcmVhZHMgd2hlcmUgbm90aGluZyBpcw0KICB0aGUgdmVjdG9yZWQgaGFuZGxlciBoZWFycyAweGMwMDAwMDA1DQogIHRoZSBmcmFtZSBoZWFycyAweGMwMDAwMDA1IGZsYWdzIDB4MA0KICBhbmQgdGFrZXMgaXQNCiAgdGhlIGZyYW1lIGhlYXJzIDB4YzAwMDAwMDUgZmxhZ3MgMHgyMg0KICBpdCBnb2VzIG9uIHdpdGggMHg3Nw0KdGhlIHNlY29uZCBmdW5jdGlvbiBoZWFycyBvZiB0aGUgZW5kDQo=",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}
