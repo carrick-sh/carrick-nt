@@ -104,23 +104,23 @@ fn whoever_waits_is_let_go() {
 fn a_wait_at_a_port_lasts_its_time() {
     alone("port::tests::a_wait_at_a_port_lasts_its_time", || {
         let late = || std::mem::take(&mut *LATE.lock().expect("nobody failed"));
-        let a_part = Ticks(FakeCpu::HZ / 1000);
-        let the_rest = Ticks(FakeCpu::HZ / 100 - a_part.0);
+        let all_of_it = Ticks(FakeCpu::HZ / 100);
+        let the_last = Ticks(1);
         let mut all = Processes::of::<OnePort>(1);
         all.stop_the_clock();
         assert_eq!(then(&mut all, WAITS_A_WHILE, 1), [], "no packet is there");
         assert!(late().is_empty(), "it didn't wait");
-        all.time_passes(a_part);
+        all.time_passes(Ticks(all_of_it.0 - the_last.0));
         all.alarms();
         assert!(late().is_empty(), "its time isn't over yet");
-        all.time_passes(the_rest);
+        all.time_passes(the_last);
         all.alarms();
         assert_eq!(late(), [1], "it waits too long");
         // A packet comes in time, and the clock says nothing afterwards.
         assert_eq!(then(&mut all, WAITS_A_WHILE, 2), [], "no packet is there");
         assert_eq!(then(&mut all, PUTS, 10), [(2, Some(10))]);
-        all.time_passes(the_rest);
-        all.time_passes(the_rest);
+        all.time_passes(all_of_it);
+        all.time_passes(all_of_it);
         all.alarms();
         assert!(late().is_empty(), "it had its packet");
         all.stop()
