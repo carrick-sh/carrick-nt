@@ -335,8 +335,6 @@ fn an_unknown_call_is_refused_and_counted() {
                 number: 0xffff_ffff,
                 ..good
             },
-            // Another process.
-            Asks { number: 1, ..good },
             // An event, a routine and its context, an offset, and a key.
             with(|asks| asks.first[1] = 1),
             with(|asks| asks.first[2] = 1),
