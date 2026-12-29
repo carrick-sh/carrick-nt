@@ -102,6 +102,7 @@ capture pipe_cancels --timeout 60
 capture pipe_and_end --timeout 60
 capture child_rules --timeout 120
 capture start_rules --timeout 120
+capture start_files --timeout 120
 capture pipe_rules --app-args close --timeout 120 --output tests/oracle/receipts/pipe_rules-close.json
 capture pipe_rules --app-args suspended --timeout 120 --output tests/oracle/receipts/pipe_rules-suspended.json
 for name in tls_rules heap_rules address_waits rust_asks text_rules file_opens null_device winsock_start rust_names what_follows folder_lists last_words end_edges environment_rules machine_says handler_looks left_twice calls_first mutex_edges; do
@@ -120,6 +121,12 @@ for word in makes crashes terminates; do
 done
 for word in fastfail heap raise crashes; do
   capture end_breaks --app-args $word --timeout 60 --output tests/oracle/receipts/end_breaks-$word.json
+done
+for word in heap crashes caught; do
+  capture end_asks --app-args $word --timeout 60 --output tests/oracle/receipts/end_asks-$word.json
+done
+for word in nowhere keeps changes takes puts bad; do
+  capture odd_unwinds --app-args $word --timeout 60 --output tests/oracle/receipts/odd_unwinds-$word.json
 done
 # Each run waits until Windows' own threads have left the program.
 capture last_one --timeout 400
@@ -184,12 +191,15 @@ capture echo_cmdline_env --app-args "arg1 arg2" --env CARRICK_TEST=differential_
 | `last_one` | with which code a program ends if its threads return. It first waits until it has only one thread, because Windows seems to have some of its own in a new program, and that takes some minutes. Without a word the only thread returns 5, with `another` a second one returns 6 after it, and with `before` a second one returns 6 first |
 | `last_words` | what the function of a program's file finds when it hears that the program ends: whether three other threads have gone by then, and with which code. With `makes` it makes a new thread, and with `twice` it calls `ExitProcess` once more, with another code |
 | `end_edges` | the edges of a program's end: whether one of 40 threads hears that another one has ended with the program, and with which code. With `makes` the function of the program's file makes a thread then, with `crashes` it reads where nothing is, and with `terminates` it calls `TerminateProcess` |
+| `end_asks` | who hears what if something goes wrong while a program ends: with `heap` what the heap's calls give back for blocks that they don't have, with `crashes` whether a vectored handler, a frame and the filter are asked, and with `caught` what follows if the frame takes the exception |
 | `end_breaks` | with which code a program ends that breaks on its way out of `ExitProcess(5)`: with `fastfail` it says `int 0x29`, with `heap` it gives a block back twice, with `raise` it calls `RaiseFailFastException`, and with `crashes` it reads where nothing is. The lines say whether its filter and the next function are asked |
 | `pipe_edges` | the edges of a pipe: whether a waiting write has its bytes in the program's memory or already in the pipe, which sizes a pipe can have, how a handle says that a child inherits it, and two readers with one handle. With `freed` the memory of a waiting write is given back, with `cancelled` its thread is told to stop (`CancelSynchronousIo`), and with `terminated` the thread is ended, and a waiting reader's too. With `readers` the first of two readers is suspended, and with `writers` a write waits behind another one. Without a word it ends with 0xc0000005, where it asks for a pipe without a place for the second handle |
 | `pipe_handles` | what `pipe_edges` asks behind that: who inherits a pipe's handles and how that is changed, a write of no bytes at a full pipe, and two readers with one handle |
 | `pipe_cancels` | what `CancelIoEx` does to the calls that wait at a pipe when it gets the handle alone, as from Go's `Close`: a write of which nothing, a half or nearly all has been read, and two reads by one handle |
 | `pipe_and_end` | a program that ends while one of its threads waits in a write to a pipe. It starts itself again, reads what is left, and says how much that was. The second one ends by itself or with `TerminateProcess` |
 | `child_rules` | what a program hears of another one that it has started: its exit code before and after the end, which handles it has, whether a pipe that only it had is over as soon as its end is known, and whether it goes on when whoever started it has gone. It starts itself more than 200 times |
+| `odd_unwinds` | odd turns of an unwind: with `nowhere` a call of address 0x1000 and one of address 0 that a frame takes, with `keeps` which registers a frame has after an exception out of the function that is called first, with `changes`, `takes` and `puts` what follows if a frame between changes the record, and with `bad` what follows if the function gives back an address without code |
+| `start_files` | what `CreateProcessW` says of a file that is no program: empty, a text, or a program with one mistake, each with three last errors from before, with a list of attributes and without |
 | `start_rules` | how a program starts another one, as Go's `os/exec` does: with which error a file doesn't start, which command line, environment and folder the new one finds and how long the line may be, which times it has while it runs and after its end, and what the list of attributes and four flags do. It makes a folder of its own below the one for temporary files, with a copy of itself, and takes it away again |
 | `environment_rules` | the words of a program's environment: a name that isn't there, too little room, new, changed and empty ones, and which names there can be. It sets its own names and lists no others |
 | `machine_says` | the machine's time zone (run it where the clock is on UTC), how long the computer's names are said to be, the list of processes, and the list of a program's libraries. The names themselves stay on the machine |
