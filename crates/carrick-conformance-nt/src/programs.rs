@@ -351,6 +351,12 @@ pub const CHILD_RULES: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/child_rules",
     kind: Kind::Program,
 };
+/// How a program starts another one: which files start, which line, environment and folder the new one finds, and which times it has.
+pub const START_RULES: Kept = Kept {
+    file: "start_rules.exe",
+    package: "crates/carrick-conformance-nt/fixtures/start_rules",
+    kind: Kind::Program,
+};
 /// `CancelIoEx` for a pipe's handle alone, as Go's `Close` calls it.
 pub const PIPE_CANCELS: Kept = Kept {
     file: "pipe_cancels.exe",
@@ -361,6 +367,12 @@ pub const PIPE_CANCELS: Kept = Kept {
 pub const PIPE_AND_END: Kept = Kept {
     file: "pipe_and_end.exe",
     package: "crates/carrick-conformance-nt/fixtures/pipe_and_end",
+    kind: Kind::Program,
+};
+/// With which code a program ends that breaks on its way out of `ExitProcess`.
+pub const END_BREAKS: Kept = Kept {
+    file: "end_breaks.exe",
+    package: "crates/carrick-conformance-nt/fixtures/end_breaks",
     kind: Kind::Program,
 };
 /// What other threads can still hear of a program's end, and what happens if that function fails.
@@ -467,7 +479,7 @@ pub const BCRYPTPRIMITIVES: Kept = Kept {
     package: "crates/carrick-bcryptprimitives",
     kind: Kind::Library,
 };
-pub const ALL: [Kept; 63] = [
+pub const ALL: [Kept; 65] = [
     HELLO_CONSOLE,
     ECHO_CMDLINE_ENV,
     START_STATE,
@@ -509,11 +521,13 @@ pub const ALL: [Kept; 63] = [
     LAST_THREAD,
     LAST_WORDS,
     END_EDGES,
+    END_BREAKS,
     PIPE_EDGES,
     PIPE_HANDLES,
     PIPE_CANCELS,
     PIPE_AND_END,
     CHILD_RULES,
+    START_RULES,
     ENVIRONMENT_RULES,
     WORDS_MEET,
     MACHINE_SAYS,
@@ -553,7 +567,7 @@ const fn ends(name: &'static str, kept: Kept, words: &'static [&'static str]) ->
     Recording { name, kept, words }
 }
 /// Every recording that there must be.
-pub const RECORDINGS: [Recording; 126] = [
+pub const RECORDINGS: [Recording; 131] = [
     plain("hello_console", HELLO_CONSOLE),
     Recording {
         name: "echo_cmdline_env",
@@ -676,6 +690,10 @@ pub const RECORDINGS: [Recording; 126] = [
     ends("end_edges-makes", END_EDGES, &["makes"]),
     ends("end_edges-crashes", END_EDGES, &["crashes"]),
     ends("end_edges-terminates", END_EDGES, &["terminates"]),
+    ends("end_breaks-fastfail", END_BREAKS, &["fastfail"]),
+    ends("end_breaks-heap", END_BREAKS, &["heap"]),
+    ends("end_breaks-raise", END_BREAKS, &["raise"]),
+    ends("end_breaks-crashes", END_BREAKS, &["crashes"]),
     plain("pipe_edges", PIPE_EDGES),
     ends("pipe_edges-freed", PIPE_EDGES, &["freed"]),
     ends("pipe_edges-cancelled", PIPE_EDGES, &["cancelled"]),
@@ -686,6 +704,7 @@ pub const RECORDINGS: [Recording; 126] = [
     plain("pipe_cancels", PIPE_CANCELS),
     plain("pipe_and_end", PIPE_AND_END),
     plain("child_rules", CHILD_RULES),
+    plain("start_rules", START_RULES),
     plain("environment_rules", ENVIRONMENT_RULES),
     plain("machine_says", MACHINE_SAYS),
     plain("handler_looks", HANDLER_LOOKS),
