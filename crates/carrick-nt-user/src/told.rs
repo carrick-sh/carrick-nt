@@ -173,8 +173,10 @@ impl<W: Word, const N: usize> FiberValues<W, N> {
         if let Some(its) = self.used().find(is_its).and_then(|index| self.place(index))
             && !wrong!(AnUnfinishedValueIsLost)
         {
-            // Another value than 0 is newer.
-            let _ = its.goes(0, self.shown.now());
+            // Only this thread sets one here.
+            if its.now() == 0 {
+                its.is(self.shown.now())
+            }
         }
         self.shows_nothing()
     }
