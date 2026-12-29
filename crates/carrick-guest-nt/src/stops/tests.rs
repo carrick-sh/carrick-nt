@@ -190,8 +190,7 @@ impl Threads {
             }
             TellsMark => Some(Mark(cx.regs().turns)),
             StaysOn => {
-                let thread = cx.thread();
-                let done = thread.restrict(&mut cx.at, CpuSet::only(CpuId(with.into())));
+                let done = cx.may_run_on(CpuSet::only(CpuId(with.into())));
                 assert!(done, "there is no such CPU");
                 None
             }
