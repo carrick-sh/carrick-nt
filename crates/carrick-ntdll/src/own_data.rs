@@ -10,7 +10,7 @@ use crate::{
 };
 use carrick_nt_abi::{
     exception::{Context, Dispatcher, ExceptionRecord},
-    GuestVa, NtServiceId, ThreadData,
+    GuestVa, NtServiceId, NtStatus, ThreadData,
 };
 use carrick_nt_user::{words_behind, Reason};
 use core::arch::{asm, naked_asm};
@@ -52,7 +52,10 @@ pub(crate) unsafe fn begins(why: Reason) {
         let words = (data.as_u64() + behind) as *mut Words;
         (*words).data = data;
         (*block()).thread_local = GuestVa::new(words as u64);
-        calls(its, why)
+        if let Some(turn) = Turn::takes(its) {
+            calls(its, why);
+            turn.gives_on()
+        }
     }
 }
 /// This thread ends. If one of the functions ends it once more, that is all. If it's the one that ends the program, nobody hears anything, and our
@@ -66,12 +69,15 @@ pub(crate) fn thread_ends() {
         let words = (*block()).thread_local.as_u64() as *mut Words;
         if (*words).has_ended == 0 {
             (*words).has_ended = 1;
-            calls(its, Reason::ThreadEnds)
+            if let Some(turn) = Turn::takes(its) {
+                calls(its, Reason::ThreadEnds);
+                turn.gives_on()
+            }
         }
     }
 }
-/// The program wants to end with this code. If its file has functions that hear of it, all other threads go first. Then there is nobody who could
-/// do the same meanwhile, and nobody for whom one of the functions could wait for good.
+/// The program wants to end with this code. If its file has functions that hear of it, this thread waits for its turn first, so nobody is ended in the
+/// middle of such a function. Then all other threads go. So there is nobody who could do the same meanwhile, and nobody for whom one of the functions could wait for good.
 ///
 /// Gives back the code that counts. If one of the functions comes here again, that is the first one, and they don't hear of it twice.
 ///
@@ -79,7 +85,9 @@ pub(crate) fn thread_ends() {
 pub(crate) fn process_ends(code: u32) -> u32 {
     // SAFETY: `begins` has filled it.
     unsafe {
-        let Some(its) = its().filter(|its| !its.functions.is_null()) else {
+        let Some(its) = its() else { return code };
+        // It keeps its turn. The kernel gives it on if this thread ends, and that ends the program.
+        let Some(_turn) = Turn::takes(its) else {
             return code;
         };
         // Our kernel never refuses it. If this thread is the one that goes, it doesn't come back.
@@ -92,6 +100,35 @@ pub(crate) fn process_ends(code: u32) -> u32 {
         }
         // It has 32 bits.
         counts as u32
+    }
+}
+/// It's this thread's turn to call the functions. **Only whoever has taken it can give it on,** and never asks the list again: a function can change the
+/// list meanwhile.
+///
+/// If a function ends its thread, leaves with a jump or fails, nobody gives it on here. The thread keeps it then until it ends, and our kernel gives it on.
+#[must_use]
+struct Turn {
+    /// Our kernel says no to only one thing: a thread that has taken it 2,147,483,648 times and never given it on. It goes on, and has nothing to give on.
+    is_taken: bool,
+}
+impl Turn {
+    /// `None` if there is no function, so nobody waits.
+    unsafe fn takes(its: &ThreadData) -> Option<Turn> {
+        let first = its.functions.as_u64() as *const Option<Function>;
+        // SAFETY: as in `calls`.
+        if first.is_null() || unsafe { (*first).is_none() } {
+            return None;
+        }
+        let (status, _) = asks(NtServiceId::TakesTurn, [0; 4]);
+        Some(Turn {
+            is_taken: status == NtStatus::STATUS_SUCCESS,
+        })
+    }
+    /// If it isn't this thread's any more, the program has given it on with a call of its own. Then there is nothing to do.
+    fn gives_on(self) {
+        if self.is_taken {
+            asks(NtServiceId::GivesTurn, [0; 4]);
+        }
     }
 }
 type Function = unsafe extern "system" fn(GuestVa, u32, GuestVa);
