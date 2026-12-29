@@ -161,10 +161,15 @@ fn leaves<'a>(
                     continue;
                 }
                 Says::Answer(answer) => return Err(Lost::Answer(answer)),
-                says @ (Says::WasUnwinding(there, its) | Says::WasEnding(there, its)) => {
+                #[cfg(carrick_planted)]
+                Says::WasEnding(there, _) if wrong!(AnEndBeginsItAgain) => {
                     up.jump(there, registers, stack)?;
-                    let is_lost = wrong!(AnEndBeginsItAgain) && matches!(says, Says::WasEnding(..));
-                    if !wrong!(AHandlerBeginsAgain) && !is_lost {
+                    collided = true;
+                    continue;
+                }
+                Says::WasUnwinding(there, its) | Says::WasEnding(there, its) => {
+                    up.jump(there, registers, stack)?;
+                    if !wrong!(AHandlerBeginsAgain) {
                         how_far = its
                     }
                     collided = true;
