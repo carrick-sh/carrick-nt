@@ -1,0 +1,49 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "environment_rules",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "e5dc7e0a58801e7405d25cbe751ac97ae302fae03357a8630e663f0449a860bf",
+    "binary_hash_sha256": "e8a9b9a8d91be86baf237ac4fcb8cf4859c3ece691d19671f01fcbed39ffacb7",
+    "captured_at_utc": "2026-12-28T23:57:15Z",
+    "runs": 20,
+    "took_ms": [
+      5982,
+      3645,
+      3929,
+      4285,
+      4706,
+      3986,
+      4533,
+      4957,
+      3704,
+      5313,
+      4889,
+      4216,
+      4328,
+      2975,
+      3449,
+      3436,
+      3623,
+      3653,
+      3571,
+      4358
+    ]
+  },
+  "execution": {
+    "command": [
+      "environment_rules.exe"
+    ],
+    "exit_code": -1073741819,
+    "stdout_raw": "a name that isn't there: 0 error 203 ------------\r\n  and no room: 0 error 203 ------------\r\n  take it away: 1 error 777\r\na new one: 1 error 777\r\n  what is it: 4 error 777 four\r\n  with no room: 5 error 777 ------------\r\n  with room for its letters alone: 5 error 777 \r\n  with room for the zero too: 4 error 777 four\r\n  in small letters: 4 error 777 four\r\n  set it in small letters: 1 error 777\r\n  what is it: 5 error 777 five5\r\n  how is it written now\r\n  CARRICK_ONE=five5\r\n  and in a copy from before\r\n  CARRICK_ONE=four\r\n  set it to nothing: 1 error 777\r\n  what is it: 0 error 777 \r\n  with no room: 1 error 777 ------------\r\n  with room for one: 0 error 777 \r\n  is it still in the list\r\n  CARRICK_ONE=\r\n  take it away: 1 error 777\r\n  what is it: 0 error 203 ------------\r\n  take it away again: 1 error 777\r\na name without a letter: 0 error 87\r\n  what is it: 0 error 203 ------------\r\na name with = inside: 0 error 87\r\n  what is it: 0 error 203 ------------\r\n  and the part before it: 0 error 203 ------------\r\na name that begins with =: 1 error 777\r\n  what is it: 1 error 777 v\r\nonly =: 1 error 777\r\n  what is it: 1 error 777 v\r\na value with =: 1 error 777\r\n  what is it: 3 error 777 a=b\r\na name with a space behind: 1 error 777\r\n  is it the same as without: 3 error 777 a=b\r\na letter with two dots: 1 error 777\r\n  as a large letter: 1 error 777 v\r\none more: 1 error 777\r\n  and one: 1 error 777\r\nin which order are they\r\n  CARRICK_B=v\r\n  CARRICK_D=a=b\r\n  CARRICK_D =v\r\n  CARRICK_Z=v\r\n  CARRICK_<e4>=v\r\na value of 32766 letters: 1 error 777\r\n  how much room does it need: 32767 error 777 ------------\r\n  and with room for 32: 32767 error 777 \r\n  of 32767: 1 error 777\r\n  how much room does it need: 32768 error 777 ------------\r\n  and with room for 32: 32768 error 777 \r\n  of 40000: 1 error 777\r\n  how much room does it need: 40001 error 777 ------------\r\n  and with room for 32: 40001 error 777 \r\n",
+    "stdout_base64": "YSBuYW1lIHRoYXQgaXNuJ3QgdGhlcmU6IDAgZXJyb3IgMjAzIC0tLS0tLS0tLS0tLQ0KICBhbmQgbm8gcm9vbTogMCBlcnJvciAyMDMgLS0tLS0tLS0tLS0tDQogIHRha2UgaXQgYXdheTogMSBlcnJvciA3NzcNCmEgbmV3IG9uZTogMSBlcnJvciA3NzcNCiAgd2hhdCBpcyBpdDogNCBlcnJvciA3NzcgZm91cg0KICB3aXRoIG5vIHJvb206IDUgZXJyb3IgNzc3IC0tLS0tLS0tLS0tLQ0KICB3aXRoIHJvb20gZm9yIGl0cyBsZXR0ZXJzIGFsb25lOiA1IGVycm9yIDc3NyANCiAgd2l0aCByb29tIGZvciB0aGUgemVybyB0b286IDQgZXJyb3IgNzc3IGZvdXINCiAgaW4gc21hbGwgbGV0dGVyczogNCBlcnJvciA3NzcgZm91cg0KICBzZXQgaXQgaW4gc21hbGwgbGV0dGVyczogMSBlcnJvciA3NzcNCiAgd2hhdCBpcyBpdDogNSBlcnJvciA3NzcgZml2ZTUNCiAgaG93IGlzIGl0IHdyaXR0ZW4gbm93DQogIENBUlJJQ0tfT05FPWZpdmU1DQogIGFuZCBpbiBhIGNvcHkgZnJvbSBiZWZvcmUNCiAgQ0FSUklDS19PTkU9Zm91cg0KICBzZXQgaXQgdG8gbm90aGluZzogMSBlcnJvciA3NzcNCiAgd2hhdCBpcyBpdDogMCBlcnJvciA3NzcgDQogIHdpdGggbm8gcm9vbTogMSBlcnJvciA3NzcgLS0tLS0tLS0tLS0tDQogIHdpdGggcm9vbSBmb3Igb25lOiAwIGVycm9yIDc3NyANCiAgaXMgaXQgc3RpbGwgaW4gdGhlIGxpc3QNCiAgQ0FSUklDS19PTkU9DQogIHRha2UgaXQgYXdheTogMSBlcnJvciA3NzcNCiAgd2hhdCBpcyBpdDogMCBlcnJvciAyMDMgLS0tLS0tLS0tLS0tDQogIHRha2UgaXQgYXdheSBhZ2FpbjogMSBlcnJvciA3NzcNCmEgbmFtZSB3aXRob3V0IGEgbGV0dGVyOiAwIGVycm9yIDg3DQogIHdoYXQgaXMgaXQ6IDAgZXJyb3IgMjAzIC0tLS0tLS0tLS0tLQ0KYSBuYW1lIHdpdGggPSBpbnNpZGU6IDAgZXJyb3IgODcNCiAgd2hhdCBpcyBpdDogMCBlcnJvciAyMDMgLS0tLS0tLS0tLS0tDQogIGFuZCB0aGUgcGFydCBiZWZvcmUgaXQ6IDAgZXJyb3IgMjAzIC0tLS0tLS0tLS0tLQ0KYSBuYW1lIHRoYXQgYmVnaW5zIHdpdGggPTogMSBlcnJvciA3NzcNCiAgd2hhdCBpcyBpdDogMSBlcnJvciA3Nzcgdg0Kb25seSA9OiAxIGVycm9yIDc3Nw0KICB3aGF0IGlzIGl0OiAxIGVycm9yIDc3NyB2DQphIHZhbHVlIHdpdGggPTogMSBlcnJvciA3NzcNCiAgd2hhdCBpcyBpdDogMyBlcnJvciA3NzcgYT1iDQphIG5hbWUgd2l0aCBhIHNwYWNlIGJlaGluZDogMSBlcnJvciA3NzcNCiAgaXMgaXQgdGhlIHNhbWUgYXMgd2l0aG91dDogMyBlcnJvciA3NzcgYT1iDQphIGxldHRlciB3aXRoIHR3byBkb3RzOiAxIGVycm9yIDc3Nw0KICBhcyBhIGxhcmdlIGxldHRlcjogMSBlcnJvciA3Nzcgdg0Kb25lIG1vcmU6IDEgZXJyb3IgNzc3DQogIGFuZCBvbmU6IDEgZXJyb3IgNzc3DQppbiB3aGljaCBvcmRlciBhcmUgdGhleQ0KICBDQVJSSUNLX0I9dg0KICBDQVJSSUNLX0Q9YT1iDQogIENBUlJJQ0tfRCA9dg0KICBDQVJSSUNLX1o9dg0KICBDQVJSSUNLXzxlND49dg0KYSB2YWx1ZSBvZiAzMjc2NiBsZXR0ZXJzOiAxIGVycm9yIDc3Nw0KICBob3cgbXVjaCByb29tIGRvZXMgaXQgbmVlZDogMzI3NjcgZXJyb3IgNzc3IC0tLS0tLS0tLS0tLQ0KICBhbmQgd2l0aCByb29tIGZvciAzMjogMzI3NjcgZXJyb3IgNzc3IA0KICBvZiAzMjc2NzogMSBlcnJvciA3NzcNCiAgaG93IG11Y2ggcm9vbSBkb2VzIGl0IG5lZWQ6IDMyNzY4IGVycm9yIDc3NyAtLS0tLS0tLS0tLS0NCiAgYW5kIHdpdGggcm9vbSBmb3IgMzI6IDMyNzY4IGVycm9yIDc3NyANCiAgb2YgNDAwMDA6IDEgZXJyb3IgNzc3DQogIGhvdyBtdWNoIHJvb20gZG9lcyBpdCBuZWVkOiA0MDAwMSBlcnJvciA3NzcgLS0tLS0tLS0tLS0tDQogIGFuZCB3aXRoIHJvb20gZm9yIDMyOiA0MDAwMSBlcnJvciA3NzcgDQo=",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

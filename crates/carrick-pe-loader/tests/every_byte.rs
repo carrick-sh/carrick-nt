@@ -71,15 +71,25 @@ fn elsewhere() -> PeLoader {
 }
 /// All that the reader can be asked about a file.
 fn read(file: &[u8]) {
+    read_and(file, |plan| {
+        // Whoever makes room for a program looks first how much that is.
+        if plan.total_virtual_size <= ROOM as u64 {
+            ROOMS.with_borrow_mut(|room| {
+                let _answer = plan.apply_to_buffer(file, room);
+            })
+        }
+    })
+}
+/// The same, but the program isn't copied into its place. A copy takes all bytes as they are, and so no answer depends on them. Only the table of
+/// what has to be moved is read once more on the way.
+fn read_without_a_copy(file: &[u8]) {
+    read_and(file, |plan| {
+        let _moved = plan.relocations.iter().count();
+    })
+}
+fn read_and(file: &[u8], then: impl Fn(&MappingPlan<'_>)) {
     for loader in [loader(), elsewhere()] {
-        let _answer = loader.load(file).map(|plan| {
-            // Whoever makes room for a program looks first how much that is.
-            if plan.total_virtual_size <= ROOM as u64 {
-                ROOMS.with_borrow_mut(|room| {
-                    let _answer = plan.apply_to_buffer(file, room);
-                })
-            }
-        });
+        let _answer = loader.load(file).map(|plan| then(&plan));
     }
     if let Ok(heads) = PeHeaders::parse(file) {
         let _answer = parse_export_directory(&heads, file);
@@ -137,16 +147,15 @@ fn files() -> Vec<(String, Vec<u8>)> {
 /// A file up to this length has each of its bytes changed.
 const SMALL: usize = 64 << 10;
 /// Which bytes of a file are changed: all of a small one. Of a large one it's all that the reader looks at, and what lies close between them.
-/// It never sees the others, so its answer can't depend on them.
-/// A program that needs more than `ROOM` is planned here and never copied into its place, and a copy wouldn't look at what the bytes say.
+/// It never sees the others, or only copies them, so its answer can't depend on them. Each changed file is read with everything all the same.
 fn which(name: &str, file: &[u8]) -> Vec<usize> {
     if file.len() <= SMALL {
         return (0..file.len()).collect();
     }
-    let looked = looks::looked_at(file, read);
+    let looked = looks::looked_at(file, read_without_a_copy);
     let (len, left_out) = (file.len(), file.len() - looked.len());
     println!(
-        "{name}: the reader never looks at {left_out} of {len} bytes, so they stay as they are"
+        "{name}: the reader never looks at what {left_out} of {len} bytes say, so they stay as they are"
     );
     looked
 }

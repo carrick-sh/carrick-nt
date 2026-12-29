@@ -12,6 +12,7 @@
 #![cfg(windows)]
 #![no_std]
 
+mod environment;
 mod files;
 mod go_asks;
 mod heap;
@@ -241,27 +242,6 @@ pub unsafe extern "system" fn GetCommandLineW() -> *const u16 {
     (*proc_params).command_line.buffer.as_u64() as *const u16
 }
 
-/// The environment: names and values in UTF-16, each with a zero at its end, and one more zero at the end of all.
-///
-/// Where it lies is ours: `carrick_nt_abi::OurParameters`.
-///
-/// # Safety
-/// Requires valid `GS` base pointer initialized to current thread's TEB.
-unsafe fn environment() -> *const u16 {
-    let peb: *const Peb;
-    core::arch::asm!("mov {}, gs:[0x60]", out(reg) peb, options(pure, nomem, nostack));
-    if peb.is_null() {
-        return core::ptr::null();
-    }
-
-    let proc_params = (*peb).process_parameters.as_u64() as *const RtlUserProcessParameters;
-    if proc_params.is_null() {
-        return core::ptr::null();
-    }
-
-    (*proc_params).ours.environment.as_u64() as *const u16
-}
-
 /// All of a text up to its null.
 ///
 /// # Safety
@@ -276,80 +256,6 @@ unsafe fn text<'a>(at: *const u16) -> &'a [u16] {
         reason = "a program's text is an address, and ends with a null"
     )]
     core::slice::from_raw_parts(at, len)
-}
-
-/// Retrieves the contents of the specified variable from the environment block of the calling process.
-///
-/// Citations:
-/// - Microsoft Learn: GetEnvironmentVariableW function
-///   https://learn.microsoft.com/en-us/windows/win32/api/processenv/nf-processenv-getenvironmentvariablew
-///
-/// Behavior:
-/// - Case-insensitive match on variable name.
-/// - If `lp_name` is found:
-///   - If `n_size` is greater than the value length: copies value + null terminator to `lp_buffer`,
-///     and returns the number of characters stored (excluding terminating null).
-///   - If `n_size` is not large enough (including `n_size == 0` when probing size):
-///     returns required buffer size in characters (including terminating null).
-/// - If `lp_name` is not found or null: returns 0.
-///
-/// # Safety
-/// Caller must ensure `lp_name` is a valid null-terminated UTF-16 string and `lp_buffer` is writable
-/// for at least `n_size` UTF-16 elements.
-#[no_mangle]
-pub unsafe extern "system" fn GetEnvironmentVariableW(
-    lp_name: *const u16,
-    lp_buffer: *mut u16,
-    n_size: u32,
-) -> u32 {
-    if lp_name.is_null() {
-        return 0;
-    }
-
-    let env_ptr = environment();
-    if env_ptr.is_null() {
-        return 0;
-    }
-
-    let name = text(lp_name);
-    if name.is_empty() {
-        return 0;
-    }
-
-    // Scan double-null terminated environment block
-    let mut curr = env_ptr;
-    while *curr != 0 {
-        let entry = text(curr);
-        if let Some(eq_pos) = entry
-            .iter()
-            .enumerate()
-            .position(|(i, &c)| i > 0 && c == b'=' as u16)
-        {
-            let var_name = &entry[..eq_pos];
-            let var_val = &entry[eq_pos + 1..];
-
-            if carrick_nt_abi::wire::eq_ignore_ascii_case_utf16(var_name, name) {
-                let val_len = var_val.len() as u32;
-                if n_size > val_len {
-                    if !lp_buffer.is_null() {
-                        #[expect(
-                            clippy::disallowed_methods,
-                            reason = "a program's buffer is an address and a length"
-                        )]
-                        core::ptr::copy_nonoverlapping(var_val.as_ptr(), lp_buffer, var_val.len());
-                        *lp_buffer.add(var_val.len()) = 0;
-                    }
-                    return val_len;
-                } else {
-                    return val_len + 1;
-                }
-            }
-        }
-
-        curr = curr.add(entry.len() + 1);
-    }
-
-    0
 }
 
 /// Writes data to the specified file or input/output (I/O) device.
