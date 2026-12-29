@@ -143,6 +143,10 @@ pub enum ImportError {
     OrdinalNotFound { dll: String, ordinal: u16 },
     /// The library is there, and whoever provides it gives its functions only by their names.
     OnlyByName { dll: String, ordinal: u16 },
+    /// A library sends the function on to this one of another library, and no list of imports names that. Whether there is a file nobody has looked.
+    SentOnToNobody { dll: String, symbol: String },
+    /// A function is sent on and on, and the last one would be in this library.
+    SentOnWithoutEnd { dll: String },
     /// An import DLL or symbol name exceeds the configured length limit.
     NameTooLong { rva: Rva, limit: usize },
     /// The import table exceeds the configured import count limit.
@@ -169,6 +173,10 @@ pub enum ExportError {
     InvalidString { rva: Rva },
     /// All names together are longer than the file, so some of them share their text. No linker writes that.
     NamesTooLong { limit: usize },
+    /// A name, or the text of a function that is sent on, is longer than any name in a list of imports can be.
+    NameTooLong { rva: Rva, limit: usize },
+    /// There are more functions or more names than there are numbers for them.
+    TooMany { limit: usize },
     /// A name is for the function with this place in the list, and there is none.
     NameWithoutFunction { index: u16 },
     /// Some functions have a number of more than 16 bits. The first number is `base`.
@@ -427,6 +435,18 @@ impl fmt::Display for ImportError {
             ImportError::OrdinalNotFound { dll, ordinal } => {
                 write!(f, "ordinal #{ordinal} from '{dll}' could not be resolved")
             }
+            ImportError::SentOnToNobody { dll, symbol } => {
+                write!(
+                    f,
+                    "a function is sent on to '{symbol}' of '{dll}', and nobody has named that library"
+                )
+            }
+            ImportError::SentOnWithoutEnd { dll } => {
+                write!(
+                    f,
+                    "a function is sent on without an end, and '{dll}' would be next"
+                )
+            }
             ImportError::OnlyByName { dll, ordinal } => {
                 write!(
                     f,
@@ -497,6 +517,12 @@ impl fmt::Display for ExportError {
             }
             ExportError::InvalidString { rva } => {
                 write!(f, "export string at RVA {rva} is not null-terminated")
+            }
+            ExportError::NameTooLong { rva, limit } => {
+                write!(f, "export string at RVA {rva} is longer than {limit} bytes")
+            }
+            ExportError::TooMany { limit } => {
+                write!(f, "there are more than {limit} functions or names")
             }
             ExportError::NameWithoutFunction { index } => {
                 write!(

@@ -6,8 +6,8 @@ use carrick::How;
 use carrick_nt::{Folder, Parameters, Program};
 use common::*;
 use small::{
-    ADDS_10, ANSWER_IS_FIRST, CALLS_ANSWER, Does, ENTERS, LEAVES, PLACE_IS_FIRST, SAYS, Wants,
-    library, program,
+    ADDS_10, ANSWER_IS_FIRST, CALLS_ANSWER, Does, ENTERS, LEAVES, PLACE_IS_FIRST, SAYS,
+    SEVEN_IS_SECOND, Wants, library, program,
 };
 
 const AT: &str = r"C:\app\p.exe";
@@ -72,5 +72,32 @@ fn a_program_finds_a_library_that_is_there() {
             Does::Calls(2),
         ];
         ends_with(&wants, &does, 1)
+    }
+}
+/// A library that the program has brought along has numbers of its own, and nobody has written yet how to find a function by one. So the error is another
+/// one than for a library of ours, where no number is right.
+#[test]
+fn a_number_in_a_library_of_its_own_is_not_written_yet() {
+    let names = [
+        "GetModuleHandleA",
+        "GetProcAddress",
+        "GetLastError",
+        "ExitProcess",
+    ];
+    let names = names.map(Wants::Name);
+    let wants: [(&str, &[Wants]); 2] = [("KERNEL32.dll", &names), ("carrick_a.dll", &[])];
+    for (name, error) in [("carrick_a.dll", 1), ("kernel32.dll", 182)] {
+        let does = [
+            ENTERS,
+            Does::First(name),
+            Does::Calls(0),
+            PLACE_IS_FIRST,
+            SEVEN_IS_SECOND,
+            Does::Calls(1),
+            Does::Calls(2),
+            ANSWER_IS_FIRST,
+            Does::Calls(3),
+        ];
+        ends_with(&wants, &does, error)
     }
 }

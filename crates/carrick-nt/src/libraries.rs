@@ -183,7 +183,11 @@ impl<'f> Installed<'f> {
                 None => why,
             };
             let takes = usize::try_from(heads.optional.size_of_image).unwrap_or(usize::MAX);
-            let takes = takes.max(file.len());
+            let takes = if wrong!(OnlyMemoryCounts) {
+                takes
+            } else {
+                takes.max(file.len())
+            };
             left.takes(Limit::Bytes, takes).map_err(its)?;
             let named = parse_named_libraries(&heads, file).map_err(PeError::Import);
             let (named, count) = named.map_err(|why| its(why.into()))?;
@@ -201,6 +205,9 @@ impl<'f> Installed<'f> {
                         function,
                     })
                 })?;
+                if core::ptr::eq(file, self.file) {
+                    return Err(its(BadProgram::NamesTheProgram));
+                }
                 left.takes(Limit::Libraries, 1).map_err(its)?;
                 all.push(Found {
                     path,
@@ -232,6 +239,8 @@ fn library(file: &[u8], name: &str) -> Result<PeHeaders, BadProgram> {
     /// "IMAGE_SCN_MEM_SHARED": "The section can be shared in memory."
     const SHARED: u32 = 0x1000_0000;
     const THREAD_LOCAL: usize = 9;
+    /// "Base Relocation Table". A file without one may just have no such places, and nobody can tell.
+    const RELOCATIONS: usize = 5;
     let its = |why: BadProgram| why.of_library(name);
     let heads = PeHeaders::parse_as(file, Wanted::Library).map_err(|why| its(why.into()))?;
     let has_its_own_data = heads.data_directory(THREAD_LOCAL);
@@ -240,8 +249,11 @@ fn library(file: &[u8], name: &str) -> Result<PeHeaders, BadProgram> {
     if hears && !wrong!(NobodyMissesAnEntryPoint) {
         return Err(its(BadProgram::EntryPoint));
     }
-    if heads.coff.characteristics & STAYS != 0 && !wrong!(EveryLibraryCanMove) {
-        return Err(its(BadProgram::Place));
+    let says_so = heads.coff.characteristics & STAYS != 0 && !wrong!(EveryLibraryCanMove);
+    let has_list = heads.data_directory(RELOCATIONS);
+    let has_list = has_list.is_some_and(|its| its.is_present()) || wrong!(NoListSaysNothing);
+    if says_so || !has_list {
+        return Err(its(BadProgram::Fixed));
     }
     let mut sections = heads.sections.iter();
     if sections.any(|its| its.characteristics & SHARED != 0) && !wrong!(ASharedPartIsAnyPart) {
@@ -263,8 +275,12 @@ fn is_ours(name: &str) -> Option<&'static str> {
 }
 
 /// What a file can find by its name when it's laid out.
-#[derive(Default)]
 pub(crate) struct Libraries(PeExportProvider);
+impl Default for Libraries {
+    fn default() -> Libraries {
+        Libraries(PeExportProvider::with_other_names(is_ours))
+    }
+}
 impl Libraries {
     /// One of ours. Their numbers aren't Windows' (`winsock_start.exe` has `WSAStartup`: 1 here, 115 there).
     pub(crate) fn ours(&mut self, its: &Ours) -> Result<(), BadProgram> {
@@ -286,9 +302,8 @@ impl Libraries {
     ) -> Result<(), BadProgram> {
         let its = parse_export_directory(headers, file).map_err(PeError::Export)?;
         // A library can offer nothing. Whoever wants something of it hears that it isn't there.
-        if let Some(its) = its {
-            self.0.register_module(name, at, its)
-        }
+        let its = its.unwrap_or_default();
+        self.0.register_module(name, at, its);
         Ok(())
     }
 }

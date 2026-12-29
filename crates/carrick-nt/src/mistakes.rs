@@ -50,6 +50,16 @@ carrick_wire::mistakes! {
     NobodyMissesAnEntryPoint => ["carrick-nt libraries::tests::nothing_is_left_out_without_a_word" says "nobody calls its entry point"];
     /// A library says that it can only lie in one place, and lies in another one.
     EveryLibraryCanMove => ["carrick-nt libraries::tests::nothing_is_left_out_without_a_word" says "it can't lie elsewhere"];
+    /// A library has no list of relocations and doesn't say so, and lies elsewhere without a word.
+    NoListSaysNothing => ["carrick-nt libraries::tests::nothing_is_left_out_without_a_word" says "nobody knows what to change in it"];
+    /// A file that is short in memory and long on the drive counts as a short one.
+    OnlyMemoryCounts => ["carrick-nt libraries::tests::all_files_have_one_limit" says "too long on the drive"];
+    /// A program can write to the list of its images from the first step on.
+    TheListCanBeWritten => ["carrick-nt layout::tests::the_list_of_images_is_for_reading" says "it can be written to"];
+    /// A library has no path in that list, and a program doesn't find it by one.
+    ALibraryHasOnlyItsName => ["carrick-nt layout::tests::the_list_of_images_is_for_reading" says "its path isn't whole"];
+    /// The numbers in somebody else's library count as ours, and a program hears that none is right.
+    AllNumbersAreOurs => ["carrick-nt layout::tests::the_list_of_images_is_for_reading" says "its numbers are its file's"];
     /// A part of a library should be the same for all processes, and each has one of its own.
     ASharedPartIsAnyPart => ["carrick-nt libraries::tests::nothing_is_left_out_without_a_word" says "everybody has its own"];
     /// A program is told another path than the one where its file is, and looks there for what lies beside it.

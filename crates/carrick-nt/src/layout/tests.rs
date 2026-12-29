@@ -2,7 +2,7 @@ use super::*;
 use crate::launch::MOST;
 use crate::libraries::Ours;
 use carrick_nt_payload::Image;
-use carrick_wire::bytes_of;
+use carrick_wire::{Cursor, bytes_of};
 use std::{fs, path::Path};
 
 fn kept(name: &str) -> Vec<u8> {
@@ -65,6 +65,53 @@ fn a_set_is_a_library() {
     );
     let program = laid_out(&file, &[]).map(|_| ());
     assert_eq!(program, Ok(()), "a program of Rust's kind doesn't start");
+}
+/// The program can only read the list from its first step on. It says of each library where its file lies, and what the numbers of its functions are worth.
+#[test]
+fn the_list_of_images_is_for_reading() {
+    const PATH: &str = r"C:\app\more\carrick_a.dll";
+    let a = Found {
+        path: PATH.into(),
+        name: "CARRICK_A.dll".into(),
+        // Any file that our reader takes for a library does.
+        file: OURS[0].file,
+        at: VirtualAddress::new(0x7ffd_5000_0000),
+    };
+    let (layout, bytes) = laid_out(&hello(), &[a]).expect("it can start");
+    let list = layout
+        .parts
+        .iter()
+        .find(|its| its.pages.start.get() == IMAGES_AT);
+    let list = list.expect("the list");
+    assert_eq!(list.rights, Some(READ), "it can be written to");
+    let from = usize::try_from(list.bytes.from()).expect("a place");
+    let len = usize::try_from(list.bytes.len()).expect("a length");
+    let bytes = &bytes[from..from + len];
+    let mut all = Cursor::new(bytes);
+    let all: Vec<LoadedImage> = (0..layout.images_count)
+        .map(|_| all.take().expect("an image"))
+        .collect();
+    let its = all.last().expect("the library");
+    assert_eq!(
+        its.numbers,
+        Numbers::OF_ITS_FILE,
+        "its numbers are its file's"
+    );
+    let ours = &all[1..=OURS.len()];
+    assert!(ours.iter().all(|its| its.numbers == Numbers::OURS));
+    let at = usize::try_from(its.path.buffer.as_u64() - IMAGES_AT).expect("a place");
+    let path = PATH
+        .encode_utf16()
+        .flat_map(|unit| bytes_of(&unit).to_vec());
+    let path: Vec<u8> = path.collect();
+    assert_eq!(
+        usize::from(its.path.length),
+        path.len(),
+        "its path isn't whole"
+    );
+    // Zeros at the end of the list are in no file, and the last letter's second byte is one.
+    let end = bytes.len().min(at + path.len());
+    assert_eq!(bytes[at..end], path[..end - at], "its path isn't whole");
 }
 #[test]
 fn only_code_may_run() {

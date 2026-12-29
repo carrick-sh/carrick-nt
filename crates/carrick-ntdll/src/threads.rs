@@ -33,7 +33,7 @@ pub(crate) fn our_parameters() -> *const OurParameters {
 }
 /// The program, and behind it each library.
 pub(crate) fn images(ours: &'static OurParameters) -> &'static [LoadedImage] {
-    // SAFETY: our loader has written this list where nobody can change it, and it stays.
+    // SAFETY: our loader has written this list into pages that can only be read, and it stays. A program that changes that harms only itself.
     #[expect(clippy::disallowed_methods, reason = "it is an address and a count")]
     unsafe {
         core::slice::from_raw_parts(

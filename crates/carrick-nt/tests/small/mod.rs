@@ -25,6 +25,8 @@ pub const ADDS_10: Does = Does::Raw(&[0x83, 0xc0, 10]);
 pub const ANSWER_IS_FIRST: Does = Does::Raw(&[0x89, 0xc1]);
 /// `mov rcx, rax`.
 pub const PLACE_IS_FIRST: Does = Does::Raw(&[0x48, 0x89, 0xc1]);
+/// `mov edx, 7`.
+pub const SEVEN_IS_SECOND: Does = Does::Raw(&[0xba, 7, 0, 0, 0]);
 /// `call rax`.
 pub const CALLS_ANSWER: Does = Does::Raw(&[0xff, 0xd0]);
 
@@ -50,6 +52,8 @@ pub struct Small<'a> {
     pub section: u32,
     pub has_entry: bool,
     pub has_thread_data: bool,
+    /// Whether its list of relocations has a place in the heads.
+    pub says_what_moves: bool,
     /// So many bytes in memory at least.
     pub len: usize,
     pub wants: Vec<(&'a str, Vec<Wants>)>,
@@ -70,6 +74,7 @@ pub fn library<'a>(wants: &[(&'a str, &[Wants])], does: &'a [Does]) -> Small<'a>
         section: SECTION,
         has_entry: false,
         has_thread_data: false,
+        says_what_moves: true,
         len: 0,
         wants: wants
             .iter()
@@ -173,7 +178,9 @@ impl Small<'_> {
             directory(0, exports, its.0.len() - exports)
         }
         directory(1, imports, 20 * (self.wants.len() + 1));
-        directory(5, places, 12);
+        if self.says_what_moves {
+            directory(5, places, 12)
+        }
         if self.has_thread_data {
             directory(9, data, 40)
         }
