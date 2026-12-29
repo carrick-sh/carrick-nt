@@ -1,0 +1,49 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "end_edges",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "5b16f273a063ecadd022b70d4db8a7c0fe4111c8b33f07e1c81dcc3e3c162788",
+    "binary_hash_sha256": "b9d7a80c9c99676efbd8b893d5f10d7c82a2c6df6b3d31300aa199e36ae8b8d6",
+    "captured_at_utc": "2026-12-28T21:29:37Z",
+    "runs": 20,
+    "took_ms": [
+      11463,
+      14482,
+      14518,
+      13396,
+      14981,
+      13322,
+      9427,
+      11669,
+      11453,
+      11175,
+      10070,
+      10764,
+      9223,
+      7988,
+      7733,
+      7687,
+      7358,
+      7011,
+      5371,
+      7024
+    ]
+  },
+  "execution": {
+    "command": [
+      "end_edges.exe"
+    ],
+    "exit_code": 5,
+    "stdout_raw": "the program ends with 5\r\nsomebody has heard that the thread ended: false\r\n  with another code than 5: 777\r\n",
+    "stdout_base64": "dGhlIHByb2dyYW0gZW5kcyB3aXRoIDUNCnNvbWVib2R5IGhhcyBoZWFyZCB0aGF0IHRoZSB0aHJlYWQgZW5kZWQ6IGZhbHNlDQogIHdpdGggYW5vdGhlciBjb2RlIHRoYW4gNTogNzc3DQo=",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

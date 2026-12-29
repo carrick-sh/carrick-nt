@@ -145,11 +145,6 @@ impl Machine {
         let (to, from) = rest.split_once(", ").unwrap_or((rest, ""));
         let sp = self.sp();
         match (name, to) {
-            // A number, which it takes off again: `push 4` and `pop rcx` are shorter than one `mov`.
-            ("push", _) if register(to).is_none() => {
-                self.now.set(Register::Rsp, sp - 8);
-                self.stack.insert(sp - 8, 0);
-            }
             ("push", _) => {
                 let which = register(to).expect("a whole register");
                 self.now.set(Register::Rsp, sp - 8);
@@ -204,7 +199,7 @@ impl Machine {
                     self.kept.push(which)
                 }
             }
-            ("movaps" | "movups" | "movdqa", _) if in_prologue && to.contains('[') => {
+            ("movaps" | "movups", _) if in_prologue && to.contains('[') => {
                 if let (Some(at), Some(which)) = (self.address(to), vector(from)) {
                     let its = self.now.vector(which);
                     self.stack.extend([(at, its.low), (at + 8, its.high)]);
@@ -219,7 +214,7 @@ impl Machine {
                     self.now.set(which, its)
                 }
             }
-            ("movaps" | "movups" | "movdqa", _) => {
+            ("movaps" | "movups", _) => {
                 let its = self.address(from).and_then(|at| {
                     let low = *self.stack.get(&at)?;
                     let high = *self.stack.get(&(at + 8))?;

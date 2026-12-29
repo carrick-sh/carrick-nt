@@ -1,0 +1,50 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "pipe_edges",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "244c8d1417f766029037fee64468df56a0a3a2958d18fbec95deaeaf184bb7ac",
+    "binary_hash_sha256": "d0ec18a492fef6676cb4e6592c945c2bf79f28033113f8fa6ba2750dcab4dc08",
+    "captured_at_utc": "2026-12-28T23:50:08Z",
+    "runs": 20,
+    "took_ms": [
+      5563,
+      3117,
+      3375,
+      3484,
+      3500,
+      3803,
+      3690,
+      3487,
+      3568,
+      3414,
+      3233,
+      3650,
+      3590,
+      3862,
+      3751,
+      4525,
+      4054,
+      3931,
+      4505,
+      4655
+    ]
+  },
+  "execution": {
+    "command": [
+      "pipe_edges.exe",
+      "freed"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "a write waits: it still waits\r\n  its 1000 bytes are freed: 1 error 777\r\n  1000 come, and 0 others\r\n  the write: 1 error 777 count 1000\r\na write waits: it still waits\r\n  its 1000000 bytes are freed: 1 error 777\r\n  1000000 come, and 0 others\r\n  the write: 1 error 777 count 1000000\r\n",
+    "stdout_base64": "YSB3cml0ZSB3YWl0czogaXQgc3RpbGwgd2FpdHMNCiAgaXRzIDEwMDAgYnl0ZXMgYXJlIGZyZWVkOiAxIGVycm9yIDc3Nw0KICAxMDAwIGNvbWUsIGFuZCAwIG90aGVycw0KICB0aGUgd3JpdGU6IDEgZXJyb3IgNzc3IGNvdW50IDEwMDANCmEgd3JpdGUgd2FpdHM6IGl0IHN0aWxsIHdhaXRzDQogIGl0cyAxMDAwMDAwIGJ5dGVzIGFyZSBmcmVlZDogMSBlcnJvciA3NzcNCiAgMTAwMDAwMCBjb21lLCBhbmQgMCBvdGhlcnMNCiAgdGhlIHdyaXRlOiAxIGVycm9yIDc3NyBjb3VudCAxMDAwMDAwDQo=",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

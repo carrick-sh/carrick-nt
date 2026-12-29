@@ -1,0 +1,49 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "pipe_and_end",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "20dd927bcb32fa92baf8ff262addce45190856e1745486ce8091875fbd9e2390",
+    "binary_hash_sha256": "ca71fac66f1926ea22e6d7bd3d33ff4a00cc246fad09460f6979eb3baaedc09c",
+    "captured_at_utc": "2026-12-29T02:46:33Z",
+    "runs": 20,
+    "took_ms": [
+      6210,
+      3836,
+      4245,
+      5028,
+      3878,
+      3820,
+      3413,
+      3634,
+      3515,
+      3333,
+      2925,
+      3765,
+      3890,
+      3522,
+      3101,
+      3272,
+      3630,
+      3841,
+      4070,
+      3037
+    ]
+  },
+  "execution": {
+    "command": [
+      "pipe_and_end.exe"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "100 bytes, with room for 100: it ends by itself\r\n  it still waits for its end: false\r\n  100 more come, and then error 109\r\n  it ended with 5\r\n100 bytes, with room for 100: it's ended\r\n  it still waits for its end: false\r\n  100 more come, and then error 109\r\n  it ended with 6\r\n10000 bytes, with room for 100: it ends by itself\r\n  it still waits for its end: false\r\n  0 more come, and then error 109\r\n  it ended with 5\r\n10000 bytes, with room for 100: it's ended\r\n  it still waits for its end: false\r\n  0 more come, and then error 109\r\n  it ended with 6\r\n10000 bytes, with room for 100: it ends by itself\r\n  5000 are read before\r\n  it still waits for its end: false\r\n  0 more come, and then error 109\r\n  it ended with 5\r\n10000 bytes, with room for 100: it's ended\r\n  5000 are read before\r\n  it still waits for its end: false\r\n  0 more come, and then error 109\r\n  it ended with 6\r\n10000 bytes, with room for 100: it ends by itself\r\n  9950 are read before\r\n  it still waits for its end: false\r\n  50 more come, and then error 109\r\n  it ended with 5\r\n10000 bytes, with room for 100: it's ended\r\n  9950 are read before\r\n  it still waits for its end: false\r\n  50 more come, and then error 109\r\n  it ended with 6\r\n",
+    "stdout_base64": "MTAwIGJ5dGVzLCB3aXRoIHJvb20gZm9yIDEwMDogaXQgZW5kcyBieSBpdHNlbGYNCiAgaXQgc3RpbGwgd2FpdHMgZm9yIGl0cyBlbmQ6IGZhbHNlDQogIDEwMCBtb3JlIGNvbWUsIGFuZCB0aGVuIGVycm9yIDEwOQ0KICBpdCBlbmRlZCB3aXRoIDUNCjEwMCBieXRlcywgd2l0aCByb29tIGZvciAxMDA6IGl0J3MgZW5kZWQNCiAgaXQgc3RpbGwgd2FpdHMgZm9yIGl0cyBlbmQ6IGZhbHNlDQogIDEwMCBtb3JlIGNvbWUsIGFuZCB0aGVuIGVycm9yIDEwOQ0KICBpdCBlbmRlZCB3aXRoIDYNCjEwMDAwIGJ5dGVzLCB3aXRoIHJvb20gZm9yIDEwMDogaXQgZW5kcyBieSBpdHNlbGYNCiAgaXQgc3RpbGwgd2FpdHMgZm9yIGl0cyBlbmQ6IGZhbHNlDQogIDAgbW9yZSBjb21lLCBhbmQgdGhlbiBlcnJvciAxMDkNCiAgaXQgZW5kZWQgd2l0aCA1DQoxMDAwMCBieXRlcywgd2l0aCByb29tIGZvciAxMDA6IGl0J3MgZW5kZWQNCiAgaXQgc3RpbGwgd2FpdHMgZm9yIGl0cyBlbmQ6IGZhbHNlDQogIDAgbW9yZSBjb21lLCBhbmQgdGhlbiBlcnJvciAxMDkNCiAgaXQgZW5kZWQgd2l0aCA2DQoxMDAwMCBieXRlcywgd2l0aCByb29tIGZvciAxMDA6IGl0IGVuZHMgYnkgaXRzZWxmDQogIDUwMDAgYXJlIHJlYWQgYmVmb3JlDQogIGl0IHN0aWxsIHdhaXRzIGZvciBpdHMgZW5kOiBmYWxzZQ0KICAwIG1vcmUgY29tZSwgYW5kIHRoZW4gZXJyb3IgMTA5DQogIGl0IGVuZGVkIHdpdGggNQ0KMTAwMDAgYnl0ZXMsIHdpdGggcm9vbSBmb3IgMTAwOiBpdCdzIGVuZGVkDQogIDUwMDAgYXJlIHJlYWQgYmVmb3JlDQogIGl0IHN0aWxsIHdhaXRzIGZvciBpdHMgZW5kOiBmYWxzZQ0KICAwIG1vcmUgY29tZSwgYW5kIHRoZW4gZXJyb3IgMTA5DQogIGl0IGVuZGVkIHdpdGggNg0KMTAwMDAgYnl0ZXMsIHdpdGggcm9vbSBmb3IgMTAwOiBpdCBlbmRzIGJ5IGl0c2VsZg0KICA5OTUwIGFyZSByZWFkIGJlZm9yZQ0KICBpdCBzdGlsbCB3YWl0cyBmb3IgaXRzIGVuZDogZmFsc2UNCiAgNTAgbW9yZSBjb21lLCBhbmQgdGhlbiBlcnJvciAxMDkNCiAgaXQgZW5kZWQgd2l0aCA1DQoxMDAwMCBieXRlcywgd2l0aCByb29tIGZvciAxMDA6IGl0J3MgZW5kZWQNCiAgOTk1MCBhcmUgcmVhZCBiZWZvcmUNCiAgaXQgc3RpbGwgd2FpdHMgZm9yIGl0cyBlbmQ6IGZhbHNlDQogIDUwIG1vcmUgY29tZSwgYW5kIHRoZW4gZXJyb3IgMTA5DQogIGl0IGVuZGVkIHdpdGggNg0K",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

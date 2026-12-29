@@ -74,6 +74,3 @@ Licensed under either of Apache License, Version 2.0 or MIT license, at your opt
 
 `programs/go_prints_a_line.exe` has a part from outside in it: Go's runtime and library, copyright
 The Go Authors, under the BSD license in `programs/LICENSE-go`.
-
-`programs/rust_panics.exe` has a part from outside in it: Rust's standard library, copyright The Rust Project
-Contributors, under the Apache License, Version 2.0 or the MIT license, as this repository itself.

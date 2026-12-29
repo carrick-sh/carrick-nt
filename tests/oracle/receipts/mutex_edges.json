@@ -1,0 +1,49 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "mutex_edges",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "76972d457a175b5c42d66eb0ed4efaa8584dc34124c47d77e23d0f79870f437e",
+    "binary_hash_sha256": "de13427ae0c9166211361fd88e147a1a66c639fb8c7f43d21d10200fc3de31d6",
+    "captured_at_utc": "2026-12-29T02:35:14Z",
+    "runs": 20,
+    "took_ms": [
+      8580,
+      8277,
+      8901,
+      9656,
+      8251,
+      8192,
+      7799,
+      6961,
+      7698,
+      6582,
+      6211,
+      6597,
+      9042,
+      9811,
+      8908,
+      7832,
+      10195,
+      11705,
+      11302,
+      11045
+    ]
+  },
+  "execution": {
+    "command": [
+      "mutex_edges.exe"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "a name without a place: there true error 0\r\n  with Local before it: there true error 183\r\n  with Global before it: there true error 183\r\n  with local in small letters: there false error 3\r\n  in large letters: there true error 0\r\n  an event with this name: there false error 6\r\none that its maker has: there true error 0\r\n  every handle is closed, and the name again: there true error 0\r\n  another thread takes it: 0x0 error 777\r\n  its first maker takes it: 0x80 error 777\r\n  and lets it go: 1 error 777\r\n  and again: 0 error 288\r\na name without a letter: there true error 0\r\n  the same once more: there true error 0\r\n  take the first: 0x0 error 777\r\n  another thread takes it: 0x0 error 777\r\n  let it go: 1 error 777\r\nonly Local and a backslash: there false error 123\r\nonly Global and a backslash: there false error 123\r\nonly Local: there false error 6\r\na backslash first: there false error 161\r\na backslash last: there false error 3\r\na place that nobody knows: there false error 3\r\na slash: there true error 0\r\nLocal, a slash: there true error 0\r\na space: there true error 0\r\na name of 259 letters: there true error 0\r\n  of 260: there true error 0\r\n  of 261: there true error 0\r\n  of 1000: there true error 0\r\n  of 32700: there true error 0\r\n  of 32767: there true error 0\r\n  of 40000: there true error 0\r\nLocal, a backslash and 259 letters: there true error 0\r\n  and 260: there true error 0\r\na name of 259 bytes: there true error 0\r\n  of 260: there true error 0\r\n  of 300: there true error 0\r\na thread ends and has the mutex\r\n  one of an event and it: 0x81 error 777\r\n  take it again: 0x0 error 777\r\n  let it go: 1 error 777\r\n  and again: 1 error 777\r\n  and once more: 0 error 288\r\n  one of a ready event and it: 0x0 error 777\r\n  both, and the event isn't ready: 0x102 error 777\r\n  both, and the event is ready: 0x80 error 777\r\n  both once more: 0x0 error 777\r\n  let it go: 1 error 777\r\n  and again: 1 error 777\r\n  one of two that were left: 0x80 error 777\r\n  both of them: 0x80 error 777\r\n  both once more: 0x0 error 777\r\n  both, and only the second was left: 0x80 error 777\r\n  two threads after each other left it: 0x80 error 777\r\n  let it go: 1 error 777\r\nthe same one twice, one of them: 0x0 error 777\r\n  let it go: 1 error 777\r\n  both of them: 0xffffffff error 87\r\n  let it go: 0 error 288\r\nthree threads wait one after the other: let it go: 1 error 777\r\n  who got it: 123\r\nthe first of three is suspended: 0\r\n  let it go: 1 error 777\r\n  who got it: 23\r\n  take it: 0x0 error 777\r\n  the first goes on: 1\r\n  who got it: 23\r\n  and in the end: 231\r\nthree wait and are suspended: let it go and take it at once: 0x0 error 777\r\n",
+    "stdout_base64": "YSBuYW1lIHdpdGhvdXQgYSBwbGFjZTogdGhlcmUgdHJ1ZSBlcnJvciAwDQogIHdpdGggTG9jYWwgYmVmb3JlIGl0OiB0aGVyZSB0cnVlIGVycm9yIDE4Mw0KICB3aXRoIEdsb2JhbCBiZWZvcmUgaXQ6IHRoZXJlIHRydWUgZXJyb3IgMTgzDQogIHdpdGggbG9jYWwgaW4gc21hbGwgbGV0dGVyczogdGhlcmUgZmFsc2UgZXJyb3IgMw0KICBpbiBsYXJnZSBsZXR0ZXJzOiB0aGVyZSB0cnVlIGVycm9yIDANCiAgYW4gZXZlbnQgd2l0aCB0aGlzIG5hbWU6IHRoZXJlIGZhbHNlIGVycm9yIDYNCm9uZSB0aGF0IGl0cyBtYWtlciBoYXM6IHRoZXJlIHRydWUgZXJyb3IgMA0KICBldmVyeSBoYW5kbGUgaXMgY2xvc2VkLCBhbmQgdGhlIG5hbWUgYWdhaW46IHRoZXJlIHRydWUgZXJyb3IgMA0KICBhbm90aGVyIHRocmVhZCB0YWtlcyBpdDogMHgwIGVycm9yIDc3Nw0KICBpdHMgZmlyc3QgbWFrZXIgdGFrZXMgaXQ6IDB4ODAgZXJyb3IgNzc3DQogIGFuZCBsZXRzIGl0IGdvOiAxIGVycm9yIDc3Nw0KICBhbmQgYWdhaW46IDAgZXJyb3IgMjg4DQphIG5hbWUgd2l0aG91dCBhIGxldHRlcjogdGhlcmUgdHJ1ZSBlcnJvciAwDQogIHRoZSBzYW1lIG9uY2UgbW9yZTogdGhlcmUgdHJ1ZSBlcnJvciAwDQogIHRha2UgdGhlIGZpcnN0OiAweDAgZXJyb3IgNzc3DQogIGFub3RoZXIgdGhyZWFkIHRha2VzIGl0OiAweDAgZXJyb3IgNzc3DQogIGxldCBpdCBnbzogMSBlcnJvciA3NzcNCm9ubHkgTG9jYWwgYW5kIGEgYmFja3NsYXNoOiB0aGVyZSBmYWxzZSBlcnJvciAxMjMNCm9ubHkgR2xvYmFsIGFuZCBhIGJhY2tzbGFzaDogdGhlcmUgZmFsc2UgZXJyb3IgMTIzDQpvbmx5IExvY2FsOiB0aGVyZSBmYWxzZSBlcnJvciA2DQphIGJhY2tzbGFzaCBmaXJzdDogdGhlcmUgZmFsc2UgZXJyb3IgMTYxDQphIGJhY2tzbGFzaCBsYXN0OiB0aGVyZSBmYWxzZSBlcnJvciAzDQphIHBsYWNlIHRoYXQgbm9ib2R5IGtub3dzOiB0aGVyZSBmYWxzZSBlcnJvciAzDQphIHNsYXNoOiB0aGVyZSB0cnVlIGVycm9yIDANCkxvY2FsLCBhIHNsYXNoOiB0aGVyZSB0cnVlIGVycm9yIDANCmEgc3BhY2U6IHRoZXJlIHRydWUgZXJyb3IgMA0KYSBuYW1lIG9mIDI1OSBsZXR0ZXJzOiB0aGVyZSB0cnVlIGVycm9yIDANCiAgb2YgMjYwOiB0aGVyZSB0cnVlIGVycm9yIDANCiAgb2YgMjYxOiB0aGVyZSB0cnVlIGVycm9yIDANCiAgb2YgMTAwMDogdGhlcmUgdHJ1ZSBlcnJvciAwDQogIG9mIDMyNzAwOiB0aGVyZSB0cnVlIGVycm9yIDANCiAgb2YgMzI3Njc6IHRoZXJlIHRydWUgZXJyb3IgMA0KICBvZiA0MDAwMDogdGhlcmUgdHJ1ZSBlcnJvciAwDQpMb2NhbCwgYSBiYWNrc2xhc2ggYW5kIDI1OSBsZXR0ZXJzOiB0aGVyZSB0cnVlIGVycm9yIDANCiAgYW5kIDI2MDogdGhlcmUgdHJ1ZSBlcnJvciAwDQphIG5hbWUgb2YgMjU5IGJ5dGVzOiB0aGVyZSB0cnVlIGVycm9yIDANCiAgb2YgMjYwOiB0aGVyZSB0cnVlIGVycm9yIDANCiAgb2YgMzAwOiB0aGVyZSB0cnVlIGVycm9yIDANCmEgdGhyZWFkIGVuZHMgYW5kIGhhcyB0aGUgbXV0ZXgNCiAgb25lIG9mIGFuIGV2ZW50IGFuZCBpdDogMHg4MSBlcnJvciA3NzcNCiAgdGFrZSBpdCBhZ2FpbjogMHgwIGVycm9yIDc3Nw0KICBsZXQgaXQgZ286IDEgZXJyb3IgNzc3DQogIGFuZCBhZ2FpbjogMSBlcnJvciA3NzcNCiAgYW5kIG9uY2UgbW9yZTogMCBlcnJvciAyODgNCiAgb25lIG9mIGEgcmVhZHkgZXZlbnQgYW5kIGl0OiAweDAgZXJyb3IgNzc3DQogIGJvdGgsIGFuZCB0aGUgZXZlbnQgaXNuJ3QgcmVhZHk6IDB4MTAyIGVycm9yIDc3Nw0KICBib3RoLCBhbmQgdGhlIGV2ZW50IGlzIHJlYWR5OiAweDgwIGVycm9yIDc3Nw0KICBib3RoIG9uY2UgbW9yZTogMHgwIGVycm9yIDc3Nw0KICBsZXQgaXQgZ286IDEgZXJyb3IgNzc3DQogIGFuZCBhZ2FpbjogMSBlcnJvciA3NzcNCiAgb25lIG9mIHR3byB0aGF0IHdlcmUgbGVmdDogMHg4MCBlcnJvciA3NzcNCiAgYm90aCBvZiB0aGVtOiAweDgwIGVycm9yIDc3Nw0KICBib3RoIG9uY2UgbW9yZTogMHgwIGVycm9yIDc3Nw0KICBib3RoLCBhbmQgb25seSB0aGUgc2Vjb25kIHdhcyBsZWZ0OiAweDgwIGVycm9yIDc3Nw0KICB0d28gdGhyZWFkcyBhZnRlciBlYWNoIG90aGVyIGxlZnQgaXQ6IDB4ODAgZXJyb3IgNzc3DQogIGxldCBpdCBnbzogMSBlcnJvciA3NzcNCnRoZSBzYW1lIG9uZSB0d2ljZSwgb25lIG9mIHRoZW06IDB4MCBlcnJvciA3NzcNCiAgbGV0IGl0IGdvOiAxIGVycm9yIDc3Nw0KICBib3RoIG9mIHRoZW06IDB4ZmZmZmZmZmYgZXJyb3IgODcNCiAgbGV0IGl0IGdvOiAwIGVycm9yIDI4OA0KdGhyZWUgdGhyZWFkcyB3YWl0IG9uZSBhZnRlciB0aGUgb3RoZXI6IGxldCBpdCBnbzogMSBlcnJvciA3NzcNCiAgd2hvIGdvdCBpdDogMTIzDQp0aGUgZmlyc3Qgb2YgdGhyZWUgaXMgc3VzcGVuZGVkOiAwDQogIGxldCBpdCBnbzogMSBlcnJvciA3NzcNCiAgd2hvIGdvdCBpdDogMjMNCiAgdGFrZSBpdDogMHgwIGVycm9yIDc3Nw0KICB0aGUgZmlyc3QgZ29lcyBvbjogMQ0KICB3aG8gZ290IGl0OiAyMw0KICBhbmQgaW4gdGhlIGVuZDogMjMxDQp0aHJlZSB3YWl0IGFuZCBhcmUgc3VzcGVuZGVkOiBsZXQgaXQgZ28gYW5kIHRha2UgaXQgYXQgb25jZTogMHgwIGVycm9yIDc3Nw0K",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

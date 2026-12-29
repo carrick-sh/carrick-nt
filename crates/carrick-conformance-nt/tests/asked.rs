@@ -1,10 +1,8 @@
 //! Nothing in our libraries is a guess: real Windows has been asked about each function that they offer.
 use carrick_conformance_nt::{
     asked::{asks_about, offered, unasked, Function},
-    programs::{root, C_LIBRARY, HELLO_CONSOLE, KERNEL32, NTDLL},
-    CensusReport,
+    programs::{HELLO_CONSOLE, KERNEL32, NTDLL},
 };
-use std::{collections::BTreeSet, fs};
 
 #[test]
 fn every_export_has_its_question() {
@@ -33,20 +31,4 @@ fn it_sees_what_is_there() {
     let asked: Vec<_> = asked.into_iter().collect();
     let names = ["ExitProcess", "GetStdHandle", "WriteFile"];
     assert_eq!(asked, names.map(|name| function("kernel32.dll", name)));
-}
-/// `docs/census/import-census.json` has four ordinary programs of Rust's, and `c_library` asks about all that they name. The compiler knows some of these
-/// functions, and leaves out a call that changes nothing.
-#[test]
-fn c_library_asks_about_all_that_rust_programs_name() {
-    let census = fs::read(root().join("docs/census/import-census.json")).expect("the census");
-    let census: CensusReport = serde_json::from_slice(&census).expect("the census");
-    let its = census.ranked_imports.into_iter().filter(|one| {
-        let is_rusts = one.programs.iter().any(|name| name.starts_with("rust_"));
-        is_rusts && one.module_or_contract.starts_with("api-ms-win-crt-")
-    });
-    let named: BTreeSet<_> = its.map(|one| one.symbol).collect();
-    assert!(!named.is_empty(), "the census names nothing");
-    let asked = asks_about(&C_LIBRARY).expect("it can be read").into_iter();
-    let asked = asked.filter(|one| one.library.starts_with("api-ms-win-crt-"));
-    assert_eq!(asked.map(|one| one.name).collect::<BTreeSet<_>>(), named);
 }

@@ -98,7 +98,6 @@ for word in freed cancelled terminated readers writers; do
   capture pipe_edges --app-args $word --timeout 60 --output tests/oracle/receipts/pipe_edges-$word.json
 done
 capture pipe_handles
-capture pipe_cancels --timeout 60
 capture pipe_and_end --timeout 60
 capture pipe_rules --app-args close --timeout 120 --output tests/oracle/receipts/pipe_rules-close.json
 capture pipe_rules --app-args suspended --timeout 120 --output tests/oracle/receipts/pipe_rules-suspended.json
@@ -116,23 +115,10 @@ done
 for word in makes crashes terminates; do
   capture end_edges --app-args $word --timeout 60 --output tests/oracle/receipts/end_edges-$word.json
 done
-capture c_library
-capture c_library --app-args "args one two *.exe" --output tests/oracle/receipts/c_library-args.json
-for word in argv-3 new-mode-2 locale-3 fmode-1 terminate exit exit-minus-1 exit-now exit-process exit-on-a-thread exit-twice one-more many cexit c_exit callback-twice; do
-  capture c_library --app-args $word --output tests/oracle/receipts/c_library-$word.json
-done
 # Each run waits until Windows' own threads have left the program.
 capture last_one --timeout 400
 for word in another before; do
   capture last_one --app-args $word --timeout 400 --output tests/oracle/receipts/last_one-$word.json
-done
-# These three need `vcruntime140.dll`, which comes with Microsoft's redistributable. Only where that is already: nothing is installed for this, and no byte of it is
-# taken away. If the usual image lacks it, `--image` names another one.
-capture rust_panics --timeout 60
-capture catch_rules
-capture copies
-for word in nobody-takes-it drop-panics cant-unwind which-library; do
-  capture rust_panics --app-args $word --timeout 60 --output tests/oracle/receipts/rust_panics-$word.json
 done
 # Not with `size-freed`: 19 of 20 runs ended with 0xc0000374, and one said 136 and went on.
 for word in size-null size-middle again-freed again-middle long-twice; do
@@ -187,21 +173,16 @@ capture echo_cmdline_env --app-args "arg1 arg2" --env CARRICK_TEST=differential_
 | `what_follows` | what comes after something has gone wrong: where a file's next read begins after one that had no place for its bytes, and what two handles of one file share. With the word `leaves` a function of its file calls `ExitThread` while `ExitProcess` runs, with `stays` another thread is there too, and with `twice` it gives a block of the heap back twice |
 | `folder_lists` | the names of a folder through its handle, as `os.ReadDir` of a Go program asks: how they come in pieces, what too little room does, and where a list begins again. Also what a handle says of its volume. It works in a folder of its own and takes it away again |
 | `last_thread` | **no recording, a person runs it and reads it.** With which code a program ends whose last thread returns 5 from the entry point: 0 in 39 of 40 runs, after more than two minutes, and 5 in one, at once. So Windows has two answers to this question, and `last_one` asks a clearer one. `carrick-oracle-capture --runs 40 --timeout 240` prints the code and the time of each run |
-| `c_library` | the 24 functions of the C library that every ordinary Rust program names, in `ucrtbase.dll`: what each answers, and how a program ends with it. With `args` it says how its line comes apart. Each other word is one way to end, or one wrong value, because the program may end with it. It needs no other library than Windows' own |
 | `last_one` | with which code a program ends if its threads return. It first waits until it has only one thread, because Windows seems to have some of its own in a new program, and that takes some minutes. Without a word the only thread returns 5, with `another` a second one returns 6 after it, and with `before` a second one returns 6 first |
 | `last_words` | what the function of a program's file finds when it hears that the program ends: whether three other threads have gone by then, and with which code. With `makes` it makes a new thread, and with `twice` it calls `ExitProcess` once more, with another code |
 | `end_edges` | the edges of a program's end: whether one of 40 threads hears that another one has ended with the program, and with which code. With `makes` the function of the program's file makes a thread then, with `crashes` it reads where nothing is, and with `terminates` it calls `TerminateProcess` |
 | `pipe_edges` | the edges of a pipe: whether a waiting write has its bytes in the program's memory or already in the pipe, which sizes a pipe can have, how a handle says that a child inherits it, and two readers with one handle. With `freed` the memory of a waiting write is given back, with `cancelled` its thread is told to stop (`CancelSynchronousIo`), and with `terminated` the thread is ended, and a waiting reader's too. With `readers` the first of two readers is suspended, and with `writers` a write waits behind another one. Without a word it ends with 0xc0000005, where it asks for a pipe without a place for the second handle |
 | `pipe_handles` | what `pipe_edges` asks behind that: who inherits a pipe's handles and how that is changed, a write of no bytes at a full pipe, and two readers with one handle |
-| `pipe_cancels` | what `CancelIoEx` does to the calls that wait at a pipe when it gets the handle alone, as from Go's `Close`: a write of which nothing, a half or nearly all has been read, and two reads by one handle |
 | `pipe_and_end` | a program that ends while one of its threads waits in a write to a pipe. It starts itself again, reads what is left, and says how much that was. The second one ends by itself or with `TerminateProcess` |
 | `environment_rules` | the words of a program's environment: a name that isn't there, too little room, new, changed and empty ones, and which names there can be. It sets its own names and lists no others |
 | `machine_says` | the machine's time zone (run it where the clock is on UTC), how long the computer's names are said to be, the list of processes, and the list of a program's libraries. The names themselves stay on the machine |
 | `handler_looks` | what a frame's handler sees of the flags and registers that the first handlers changed, which of them the program has afterwards, and how far below the failed instruction each handler begins |
 | `mutex_edges` | the edges of a mutex: its names and how long they can be, one that its owner left behind in a wait for several, and who gets it when three wait and the first of them is suspended, or all three are. It waits often, and takes some seconds |
-| `rust_panics` | a Rust program with its whole standard library that panics in many ways: what each frame does as it's left, panics while another one is on its way, and panics in threads. Rust finds its way back with two functions of `vcruntime140.dll`, and the machine needs that library. With `nobody-takes-it`, `drop-panics` and `cant-unwind` it ends, and the exit code is the answer. With `which-library` it says the version of `vcruntime140.dll`, for the record alone: ours is another library |
-| `catch_rules` | one function with a `try` inside of a `try` and another one in its `catch`. It throws at each place in turn, and says who takes the exception, what goes on the way, and when each object is dropped. It needs `vcruntime140.dll` too |
-| `copies` | `memcpy`, `memmove`, `memset` and `memcmp`: many lengths, places that lie in each other, and which byte is more than another. The third program that needs `vcruntime140.dll` |
 | `heap_wrong` | what the heap says of a block that it doesn't have: `HeapSize` and `HeapReAlloc` of one that has been given back and of an address inside a block, `HeapSize` of nothing, and a long block that is given back twice. Each word is one question, because the program may end with it |
 | `rust_names` | what every program with Rust's standard library names, whether it uses it or not: a mutex with a name, which thread may let it go, a thread's own registers (`RtlCaptureContext`), and `NtReadFile` with one thing wrong after the other |
 | `handler_ends` | how a program ends when nobody takes its exception: which frames hear of it, whether the filter is asked again, and with which code it ends. Each word is another way |

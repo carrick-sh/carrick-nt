@@ -17,8 +17,6 @@ use std::{
 pub enum Kind {
     /// For a console.
     Program,
-    /// The same with Rust's whole standard library, whose panics find their way back.
-    RustProgram,
     Library,
 }
 
@@ -341,12 +339,6 @@ pub const PIPE_HANDLES: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/pipe_handles",
     kind: Kind::Program,
 };
-/// `CancelIoEx` for a pipe's handle alone, as Go's `Close` calls it.
-pub const PIPE_CANCELS: Kept = Kept {
-    file: "pipe_cancels.exe",
-    package: "crates/carrick-conformance-nt/fixtures/pipe_cancels",
-    kind: Kind::Program,
-};
 /// What becomes of a write that waits when its program ends.
 pub const PIPE_AND_END: Kept = Kept {
     file: "pipe_and_end.exe",
@@ -387,30 +379,6 @@ pub const HANDLER_LOOKS: Kept = Kept {
 pub const MUTEX_EDGES: Kept = Kept {
     file: "mutex_edges.exe",
     package: "crates/carrick-conformance-nt/fixtures/mutex_edges",
-    kind: Kind::Program,
-};
-/// A Rust program with its standard library that panics in many ways.
-pub const RUST_PANICS: Kept = Kept {
-    file: "rust_panics.exe",
-    package: "crates/carrick-conformance-nt/fixtures/rust_panics",
-    kind: Kind::RustProgram,
-};
-/// Who takes an exception that comes out of a `catch`, and what runs on the way.
-pub const CATCH_RULES: Kept = Kept {
-    file: "catch_rules.exe",
-    package: "crates/carrick-conformance-nt/fixtures/catch_rules",
-    kind: Kind::Program,
-};
-/// The four functions for bytes that every program in Rust or C names.
-pub const COPIES: Kept = Kept {
-    file: "copies.exe",
-    package: "crates/carrick-conformance-nt/fixtures/copies",
-    kind: Kind::Program,
-};
-/// What an ordinary program asks of the C library before its `main`, and at its end.
-pub const C_LIBRARY: Kept = Kept {
-    file: "c_library.exe",
-    package: "crates/carrick-conformance-nt/fixtures/c_library",
     kind: Kind::Program,
 };
 /// With which code a program ends if its threads return, one after the other.
@@ -481,7 +449,7 @@ pub const BCRYPTPRIMITIVES: Kept = Kept {
     package: "crates/carrick-bcryptprimitives",
     kind: Kind::Library,
 };
-pub const ALL: [Kept; 65] = [
+pub const ALL: [Kept; 60] = [
     HELLO_CONSOLE,
     ECHO_CMDLINE_ENV,
     START_STATE,
@@ -524,17 +492,12 @@ pub const ALL: [Kept; 65] = [
     END_EDGES,
     PIPE_EDGES,
     PIPE_HANDLES,
-    PIPE_CANCELS,
     PIPE_AND_END,
     ENVIRONMENT_RULES,
     WORDS_MEET,
     MACHINE_SAYS,
     HANDLER_LOOKS,
     MUTEX_EDGES,
-    RUST_PANICS,
-    CATCH_RULES,
-    COPIES,
-    C_LIBRARY,
     LAST_ONE,
     HEAP_WRONG,
     RUST_NAMES,
@@ -569,7 +532,7 @@ const fn ends(name: &'static str, kept: Kept, words: &'static [&'static str]) ->
     Recording { name, kept, words }
 }
 /// Every recording that there must be.
-pub const RECORDINGS: [Recording; 149] = [
+pub const RECORDINGS: [Recording; 123] = [
     plain("hello_console", HELLO_CONSOLE),
     Recording {
         name: "echo_cmdline_env",
@@ -698,49 +661,11 @@ pub const RECORDINGS: [Recording; 149] = [
     ends("pipe_edges-readers", PIPE_EDGES, &["readers"]),
     ends("pipe_edges-writers", PIPE_EDGES, &["writers"]),
     plain("pipe_handles", PIPE_HANDLES),
-    plain("pipe_cancels", PIPE_CANCELS),
     plain("pipe_and_end", PIPE_AND_END),
     plain("environment_rules", ENVIRONMENT_RULES),
     plain("machine_says", MACHINE_SAYS),
     plain("handler_looks", HANDLER_LOOKS),
     plain("mutex_edges", MUTEX_EDGES),
-    plain("rust_panics", RUST_PANICS),
-    ends(
-        "rust_panics-nobody-takes-it",
-        RUST_PANICS,
-        &["nobody-takes-it"],
-    ),
-    ends("rust_panics-drop-panics", RUST_PANICS, &["drop-panics"]),
-    ends("rust_panics-cant-unwind", RUST_PANICS, &["cant-unwind"]),
-    ends("rust_panics-which-library", RUST_PANICS, &["which-library"]),
-    plain("catch_rules", CATCH_RULES),
-    plain("copies", COPIES),
-    plain("c_library", C_LIBRARY),
-    ends(
-        "c_library-args",
-        C_LIBRARY,
-        &["args", "one", "two", "*.exe"],
-    ),
-    ends("c_library-argv-3", C_LIBRARY, &["argv-3"]),
-    ends("c_library-new-mode-2", C_LIBRARY, &["new-mode-2"]),
-    ends("c_library-locale-3", C_LIBRARY, &["locale-3"]),
-    ends("c_library-fmode-1", C_LIBRARY, &["fmode-1"]),
-    ends("c_library-terminate", C_LIBRARY, &["terminate"]),
-    ends("c_library-exit", C_LIBRARY, &["exit"]),
-    ends("c_library-exit-minus-1", C_LIBRARY, &["exit-minus-1"]),
-    ends("c_library-exit-now", C_LIBRARY, &["exit-now"]),
-    ends("c_library-exit-process", C_LIBRARY, &["exit-process"]),
-    ends(
-        "c_library-exit-on-a-thread",
-        C_LIBRARY,
-        &["exit-on-a-thread"],
-    ),
-    ends("c_library-exit-twice", C_LIBRARY, &["exit-twice"]),
-    ends("c_library-one-more", C_LIBRARY, &["one-more"]),
-    ends("c_library-many", C_LIBRARY, &["many"]),
-    ends("c_library-cexit", C_LIBRARY, &["cexit"]),
-    ends("c_library-c_exit", C_LIBRARY, &["c_exit"]),
-    ends("c_library-callback-twice", C_LIBRARY, &["callback-twice"]),
     plain("last_one", LAST_ONE),
     ends("last_one-another", LAST_ONE, &["another"]),
     ends("last_one-before", LAST_ONE, &["before"]),
@@ -882,10 +807,7 @@ impl Kept {
     }
     pub fn build_from(&self, sources: &Sources) -> Result<Vec<u8>, String> {
         let mut flags = vec![
-            match self.kind {
-                Kind::RustProgram => "-Cpanic=unwind",
-                Kind::Program | Kind::Library => "-Cpanic=abort",
-            },
+            "-Cpanic=abort",
             // Rust brings this one along.
             "-Clinker=rust-lld",
             // A list of names for a debugger has the folder in it where this was built, and the program has a hash of
@@ -899,7 +821,7 @@ impl Kept {
             flags.push("-Clink-arg=/Brepro")
         }
         flags.push(match self.kind {
-            Kind::Program | Kind::RustProgram => "-Clink-arg=/entry:mainCRTStartup",
+            Kind::Program => "-Clink-arg=/entry:mainCRTStartup",
             Kind::Library => "-Clink-arg=/entry:DllMain",
         });
         // The folder counts in this one, as it does for a part that lies outside of its workspace.
@@ -909,7 +831,7 @@ impl Kept {
         }
         // The profile of our libraries is in `Cargo.toml`. A program has one of its own.
         let profile = match self.kind {
-            Kind::Program | Kind::RustProgram => "release",
+            Kind::Program => "release",
             Kind::Library => "library",
         };
         let built = Command::new(env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
