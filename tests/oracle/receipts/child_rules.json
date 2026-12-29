@@ -1,0 +1,49 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "child_rules",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "9139138d1221ec54ca25e2146154d73dc7d6af2409b5d0acf5b33de92fbecf9d",
+    "binary_hash_sha256": "c01a390af47fdd67d2650c436bd276a6aab01c2f78b43b6ed711369514b1e33f",
+    "captured_at_utc": "2026-12-29T04:11:08Z",
+    "runs": 20,
+    "took_ms": [
+      27981,
+      18466,
+      18421,
+      17623,
+      26226,
+      23363,
+      24189,
+      29620,
+      36118,
+      20004,
+      18987,
+      17599,
+      23400,
+      21288,
+      18531,
+      19271,
+      19563,
+      19091,
+      15828,
+      22730
+    ]
+  },
+  "execution": {
+    "command": [
+      "child_rules.exe"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "it ends with 0\r\n  while it runs: 1 error 777 code 259, a wait 258\r\n  after its end: code 0x0, a wait 0. A longer wait for its thread 0, and then that one's code 0x0\r\n  end it again: 0 error 5, and then its code is 0x0\r\nwith 5\r\n  while it runs: 1 error 777 code 259, a wait 258\r\n  after its end: code 0x5, a wait 0. A longer wait for its thread 0, and then that one's code 0x5\r\n  end it again: 0 error 5, and then its code is 0x5\r\nwith 259, which means that it runs\r\n  while it runs: 1 error 777 code 259, a wait 258\r\n  after its end: code 0x103, a wait 0. A longer wait for its thread 0, and then that one's code 0x103\r\n  end it again: 0 error 5, and then its code is 0x103\r\nwith 0xffffffff\r\n  while it runs: 1 error 777 code 259, a wait 258\r\n  after its end: code 0xffffffff, a wait 0. A longer wait for its thread 0, and then that one's code 0xffffffff\r\n  end it again: 0 error 5, and then its code is 0xffffffff\r\nit has a number: true\r\n  another handle by its number: true\r\n  end it through that one: 0 error 5\r\n  through the first one: 1 error 777\r\n  its code: 6\r\n  through the other handle: 6, a wait 0\r\n  the first one is closed: 1 code 6\r\neverything that is marked: marked and first true, marked true, not marked false\r\n  they are the same events: true true false\r\n  marked there too: true true false\r\nnothing: marked and first false, marked false, not marked false\r\n  they are the same events: false false false\r\n  marked there too: false false false\r\na list with the marked one: marked and first true, marked false, not marked false\r\n  they are the same events: true false false\r\n  marked there too: true false false\r\na list with both: it doesn't start, error 87\r\na list, and nothing goes along: it doesn't start, error 87\r\nan output that goes along: its number there is the same true, a write works true, and Ok(1) bytes are there\r\nin a list: its number there is the same true, a write works true, and Ok(1) bytes are there\r\nnothing goes along: its number there is the same false, a write works false, and Ok(0) bytes are there\r\nit isn't marked: its number there is the same true, a write works false, and Ok(0) bytes are there\r\na copy that goes along: 1 error 777, its mark 1, the first one's 0\r\n  nobody wants another: 1 error 777\r\n  the copy is still there: 0 error 6\r\n  and the first one: 1\r\nit writes and ends: the pipe is over in all rounds true, in none false\r\n  nothing that it wrote is lost: true\r\nwith three threads that sleep: the pipe is over in all rounds true, in none false\r\n  nothing that it wrote is lost: true\r\nit's ended from outside: the pipe is over in all rounds true, in none false\r\n  nothing that it wrote is lost: true\r\nthe same with three threads: the pipe is over in all rounds true, in none false\r\n  nothing that it wrote is lost: true\r\nwhoever started it has ended: code 7, the third one was there Ok(1)\r\n  its pipe isn't over: Ok(0)\r\n  it goes on and writes: Ok(2)\r\n  and then it's over: Err(109)\r\nand was ended from outside: code 6, the third one was there Ok(1)\r\n  its pipe isn't over: Ok(0)\r\n  it goes on and writes: Ok(2)\r\n  and then it's over: Err(109)\r\n",
+    "stdout_base64": "aXQgZW5kcyB3aXRoIDANCiAgd2hpbGUgaXQgcnVuczogMSBlcnJvciA3NzcgY29kZSAyNTksIGEgd2FpdCAyNTgNCiAgYWZ0ZXIgaXRzIGVuZDogY29kZSAweDAsIGEgd2FpdCAwLiBBIGxvbmdlciB3YWl0IGZvciBpdHMgdGhyZWFkIDAsIGFuZCB0aGVuIHRoYXQgb25lJ3MgY29kZSAweDANCiAgZW5kIGl0IGFnYWluOiAwIGVycm9yIDUsIGFuZCB0aGVuIGl0cyBjb2RlIGlzIDB4MA0Kd2l0aCA1DQogIHdoaWxlIGl0IHJ1bnM6IDEgZXJyb3IgNzc3IGNvZGUgMjU5LCBhIHdhaXQgMjU4DQogIGFmdGVyIGl0cyBlbmQ6IGNvZGUgMHg1LCBhIHdhaXQgMC4gQSBsb25nZXIgd2FpdCBmb3IgaXRzIHRocmVhZCAwLCBhbmQgdGhlbiB0aGF0IG9uZSdzIGNvZGUgMHg1DQogIGVuZCBpdCBhZ2FpbjogMCBlcnJvciA1LCBhbmQgdGhlbiBpdHMgY29kZSBpcyAweDUNCndpdGggMjU5LCB3aGljaCBtZWFucyB0aGF0IGl0IHJ1bnMNCiAgd2hpbGUgaXQgcnVuczogMSBlcnJvciA3NzcgY29kZSAyNTksIGEgd2FpdCAyNTgNCiAgYWZ0ZXIgaXRzIGVuZDogY29kZSAweDEwMywgYSB3YWl0IDAuIEEgbG9uZ2VyIHdhaXQgZm9yIGl0cyB0aHJlYWQgMCwgYW5kIHRoZW4gdGhhdCBvbmUncyBjb2RlIDB4MTAzDQogIGVuZCBpdCBhZ2FpbjogMCBlcnJvciA1LCBhbmQgdGhlbiBpdHMgY29kZSBpcyAweDEwMw0Kd2l0aCAweGZmZmZmZmZmDQogIHdoaWxlIGl0IHJ1bnM6IDEgZXJyb3IgNzc3IGNvZGUgMjU5LCBhIHdhaXQgMjU4DQogIGFmdGVyIGl0cyBlbmQ6IGNvZGUgMHhmZmZmZmZmZiwgYSB3YWl0IDAuIEEgbG9uZ2VyIHdhaXQgZm9yIGl0cyB0aHJlYWQgMCwgYW5kIHRoZW4gdGhhdCBvbmUncyBjb2RlIDB4ZmZmZmZmZmYNCiAgZW5kIGl0IGFnYWluOiAwIGVycm9yIDUsIGFuZCB0aGVuIGl0cyBjb2RlIGlzIDB4ZmZmZmZmZmYNCml0IGhhcyBhIG51bWJlcjogdHJ1ZQ0KICBhbm90aGVyIGhhbmRsZSBieSBpdHMgbnVtYmVyOiB0cnVlDQogIGVuZCBpdCB0aHJvdWdoIHRoYXQgb25lOiAwIGVycm9yIDUNCiAgdGhyb3VnaCB0aGUgZmlyc3Qgb25lOiAxIGVycm9yIDc3Nw0KICBpdHMgY29kZTogNg0KICB0aHJvdWdoIHRoZSBvdGhlciBoYW5kbGU6IDYsIGEgd2FpdCAwDQogIHRoZSBmaXJzdCBvbmUgaXMgY2xvc2VkOiAxIGNvZGUgNg0KZXZlcnl0aGluZyB0aGF0IGlzIG1hcmtlZDogbWFya2VkIGFuZCBmaXJzdCB0cnVlLCBtYXJrZWQgdHJ1ZSwgbm90IG1hcmtlZCBmYWxzZQ0KICB0aGV5IGFyZSB0aGUgc2FtZSBldmVudHM6IHRydWUgdHJ1ZSBmYWxzZQ0KICBtYXJrZWQgdGhlcmUgdG9vOiB0cnVlIHRydWUgZmFsc2UNCm5vdGhpbmc6IG1hcmtlZCBhbmQgZmlyc3QgZmFsc2UsIG1hcmtlZCBmYWxzZSwgbm90IG1hcmtlZCBmYWxzZQ0KICB0aGV5IGFyZSB0aGUgc2FtZSBldmVudHM6IGZhbHNlIGZhbHNlIGZhbHNlDQogIG1hcmtlZCB0aGVyZSB0b286IGZhbHNlIGZhbHNlIGZhbHNlDQphIGxpc3Qgd2l0aCB0aGUgbWFya2VkIG9uZTogbWFya2VkIGFuZCBmaXJzdCB0cnVlLCBtYXJrZWQgZmFsc2UsIG5vdCBtYXJrZWQgZmFsc2UNCiAgdGhleSBhcmUgdGhlIHNhbWUgZXZlbnRzOiB0cnVlIGZhbHNlIGZhbHNlDQogIG1hcmtlZCB0aGVyZSB0b286IHRydWUgZmFsc2UgZmFsc2UNCmEgbGlzdCB3aXRoIGJvdGg6IGl0IGRvZXNuJ3Qgc3RhcnQsIGVycm9yIDg3DQphIGxpc3QsIGFuZCBub3RoaW5nIGdvZXMgYWxvbmc6IGl0IGRvZXNuJ3Qgc3RhcnQsIGVycm9yIDg3DQphbiBvdXRwdXQgdGhhdCBnb2VzIGFsb25nOiBpdHMgbnVtYmVyIHRoZXJlIGlzIHRoZSBzYW1lIHRydWUsIGEgd3JpdGUgd29ya3MgdHJ1ZSwgYW5kIE9rKDEpIGJ5dGVzIGFyZSB0aGVyZQ0KaW4gYSBsaXN0OiBpdHMgbnVtYmVyIHRoZXJlIGlzIHRoZSBzYW1lIHRydWUsIGEgd3JpdGUgd29ya3MgdHJ1ZSwgYW5kIE9rKDEpIGJ5dGVzIGFyZSB0aGVyZQ0Kbm90aGluZyBnb2VzIGFsb25nOiBpdHMgbnVtYmVyIHRoZXJlIGlzIHRoZSBzYW1lIGZhbHNlLCBhIHdyaXRlIHdvcmtzIGZhbHNlLCBhbmQgT2soMCkgYnl0ZXMgYXJlIHRoZXJlDQppdCBpc24ndCBtYXJrZWQ6IGl0cyBudW1iZXIgdGhlcmUgaXMgdGhlIHNhbWUgdHJ1ZSwgYSB3cml0ZSB3b3JrcyBmYWxzZSwgYW5kIE9rKDApIGJ5dGVzIGFyZSB0aGVyZQ0KYSBjb3B5IHRoYXQgZ29lcyBhbG9uZzogMSBlcnJvciA3NzcsIGl0cyBtYXJrIDEsIHRoZSBmaXJzdCBvbmUncyAwDQogIG5vYm9keSB3YW50cyBhbm90aGVyOiAxIGVycm9yIDc3Nw0KICB0aGUgY29weSBpcyBzdGlsbCB0aGVyZTogMCBlcnJvciA2DQogIGFuZCB0aGUgZmlyc3Qgb25lOiAxDQppdCB3cml0ZXMgYW5kIGVuZHM6IHRoZSBwaXBlIGlzIG92ZXIgaW4gYWxsIHJvdW5kcyB0cnVlLCBpbiBub25lIGZhbHNlDQogIG5vdGhpbmcgdGhhdCBpdCB3cm90ZSBpcyBsb3N0OiB0cnVlDQp3aXRoIHRocmVlIHRocmVhZHMgdGhhdCBzbGVlcDogdGhlIHBpcGUgaXMgb3ZlciBpbiBhbGwgcm91bmRzIHRydWUsIGluIG5vbmUgZmFsc2UNCiAgbm90aGluZyB0aGF0IGl0IHdyb3RlIGlzIGxvc3Q6IHRydWUNCml0J3MgZW5kZWQgZnJvbSBvdXRzaWRlOiB0aGUgcGlwZSBpcyBvdmVyIGluIGFsbCByb3VuZHMgdHJ1ZSwgaW4gbm9uZSBmYWxzZQ0KICBub3RoaW5nIHRoYXQgaXQgd3JvdGUgaXMgbG9zdDogdHJ1ZQ0KdGhlIHNhbWUgd2l0aCB0aHJlZSB0aHJlYWRzOiB0aGUgcGlwZSBpcyBvdmVyIGluIGFsbCByb3VuZHMgdHJ1ZSwgaW4gbm9uZSBmYWxzZQ0KICBub3RoaW5nIHRoYXQgaXQgd3JvdGUgaXMgbG9zdDogdHJ1ZQ0Kd2hvZXZlciBzdGFydGVkIGl0IGhhcyBlbmRlZDogY29kZSA3LCB0aGUgdGhpcmQgb25lIHdhcyB0aGVyZSBPaygxKQ0KICBpdHMgcGlwZSBpc24ndCBvdmVyOiBPaygwKQ0KICBpdCBnb2VzIG9uIGFuZCB3cml0ZXM6IE9rKDIpDQogIGFuZCB0aGVuIGl0J3Mgb3ZlcjogRXJyKDEwOSkNCmFuZCB3YXMgZW5kZWQgZnJvbSBvdXRzaWRlOiBjb2RlIDYsIHRoZSB0aGlyZCBvbmUgd2FzIHRoZXJlIE9rKDEpDQogIGl0cyBwaXBlIGlzbid0IG92ZXI6IE9rKDApDQogIGl0IGdvZXMgb24gYW5kIHdyaXRlczogT2soMikNCiAgYW5kIHRoZW4gaXQncyBvdmVyOiBFcnIoMTA5KQ0K",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}
