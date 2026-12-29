@@ -10,7 +10,7 @@ use carrick_conformance_nt::{programs::root, receipt::OracleReceipt};
 use carrick_nt::{Folder, Parameters, Program};
 use common::*;
 use std::fmt::Write;
-use told::{Damage, Made, OFFERS, PROGRAM, Plan};
+use told::{Code, Damage, Made, OFFERS, PROGRAM, Plan};
 
 /// One line, as a file here writes it.
 struct Heard<'a> {
@@ -58,7 +58,7 @@ fn heard(text: &str) -> Vec<Heard<'_>> {
 #[derive(Clone, Copy)]
 enum Tells {
     All,
-    Code,
+    OnlyTheCode,
     TheEnd,
 }
 /// A question's lines, as that program writes them. Here a program has no threads but its own two.
@@ -90,7 +90,7 @@ fn answers(machine: &Machine, question: &str, tells: Tells, all: &[Made]) -> Str
             }
         };
         match tells {
-            Tells::Code => {}
+            Tells::OnlyTheCode => {}
             Tells::TheEnd => {
                 if line.reason == '0' && !line.is_the_programs() {
                     said += &line.says("")
@@ -132,6 +132,7 @@ fn on_windows(question: &str) -> String {
 }
 fn library(name: &str, letter: char, names: &[&str]) -> Made {
     Made {
+        code: Code::EntryPoints,
         name: name.into(),
         letter,
         names: names.iter().map(|its| ((*its).into(), OFFERS)).collect(),
@@ -168,7 +169,7 @@ type Question = (&'static str, Tells, Vec<Made>);
 /// All of them that a program can start with here. The others are about files that Windows doesn't take either, or about `LoadLibrary`.
 fn questions() -> Vec<Question> {
     use Plan::{Fails, No, Nothing, Returns};
-    use Tells::{All, Code, TheEnd};
+    use Tells::{All, OnlyTheCode, TheEnd};
     let two = |first, second| vec![p(&[A, B]), with(first, a(&[])), with(second, b(&[]))];
     vec![
         (
@@ -228,7 +229,11 @@ fn questions() -> Vec<Question> {
             All,
             two(Nothing, Fails(1)),
         ),
-        ("one fails as a thread begins", Code, two(Fails(2), Nothing)),
+        (
+            "one fails as a thread begins",
+            OnlyTheCode,
+            two(Fails(2), Nothing),
+        ),
         ("one fails at the end", All, two(Nothing, Fails(0))),
         (
             "one by two names",

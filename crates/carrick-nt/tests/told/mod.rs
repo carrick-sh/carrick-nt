@@ -1,7 +1,11 @@
 //! The small programs and libraries of `entry_points.exe`, which that program makes itself on real Windows. It can't run here before a program can start another
 //! one, so a test makes the same files and starts them. What they write is the same, byte for byte.
 //!
+//! `ends_inside.exe` makes its files in the same way, with other instructions ([`Code`]).
+//!
 //! The instructions are those of the program's source (`fixtures/entry_points/src/main.rs`), and so is where each thing lies in a file.
+#![allow(dead_code, reason = "each file with tests uses some of it")]
+mod ends;
 use carrick_wire::bytes_of;
 use core::arch::global_asm;
 
@@ -142,6 +146,7 @@ unsafe extern "C" {
 }
 /// How far these places are behind the first instruction.
 struct Places {
+    begins: *const u8,
     len: usize,
     letter: usize,
     plan: usize,
@@ -151,9 +156,10 @@ struct Places {
     offers: usize,
 }
 fn places() -> Places {
-    let begins = (&raw const all_begins).addr();
-    let within = |at: *const u8| at.addr() - begins;
+    let begins = &raw const all_begins;
+    let within = |at: *const u8| at.addr() - begins.addr();
     Places {
+        begins,
         len: within(&raw const all_ends),
         letter: within(&raw const its_letter),
         plan: within(&raw const its_plan),
@@ -174,6 +180,27 @@ pub enum Plan {
     Fails(u32),
     /// A program returns from its entry point, and doesn't call `ExitProcess`.
     Returns,
+    /// Somebody ends something when this reason is heard. Only [`Code::EndsInside`] has that.
+    When(u32, Whose, Ends),
+}
+/// Who does something.
+#[derive(Clone, Copy)]
+#[repr(u32)]
+pub enum Whose {
+    Function = 1,
+    EntryPoint,
+}
+#[derive(Clone, Copy)]
+#[repr(u32)]
+pub enum Ends {
+    TheProgram = 1,
+    TheThread,
+}
+/// Which program makes such a file.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Code {
+    EntryPoints,
+    EndsInside,
 }
 /// Which part of a good file is there.
 #[derive(Clone, Copy, PartialEq)]
@@ -190,6 +217,7 @@ pub enum Damage {
 /// A library, or the program, which has the letter `p`.
 #[derive(Clone)]
 pub struct Made {
+    pub code: Code,
     pub name: String,
     pub letter: char,
     /// Which libraries it names, and one function of each.
@@ -208,7 +236,7 @@ const LONG: usize = 0xa00;
 // What lies where in the section. The instructions come first.
 const LISTS: usize = 0x400;
 const KERNEL_NAMES: usize = 0x480;
-const PAIRS: usize = 0x4c0;
+const PAIRS: usize = 0x4e0;
 const TEXTS: usize = 0x560;
 const EXPORTS: usize = 0x780;
 const TLS: usize = 0x800;
@@ -241,6 +269,10 @@ impl File {
         self.words(IN_FILE + at, &[name, 0])
     }
     fn lists(&mut self, made: &Made) {
+        let functions = match made.code {
+            Code::EntryPoints => 6,
+            Code::EndsInside => 8,
+        };
         for (nth, name) in [
             "GetStdHandle",
             "WriteFile",
@@ -248,15 +280,18 @@ impl File {
             "WaitForSingleObject",
             "ExitProcess",
             "GetCurrentThreadId",
+            "ExitThread",
+            "ResumeThread",
         ]
         .iter()
         .enumerate()
+        .take(functions)
         {
             self.function(KERNEL_NAMES + 8 * nth, name)
         }
         // Until the program starts, both lists say the same.
-        self.bytes
-            .copy_within(IN_FILE + KERNEL_NAMES..IN_FILE + KERNEL_NAMES + 56, IN_FILE);
+        let list = IN_FILE + KERNEL_NAMES;
+        self.bytes.copy_within(list..list + 8 * functions, IN_FILE);
         let name = self.text(0, "kernel32.dll");
         self.words(IN_FILE + LISTS, &[rva(KERNEL_NAMES), 0, 0, name, rva(0)]);
         for (nth, (from, function)) in made.names.iter().enumerate() {
@@ -347,7 +382,10 @@ impl File {
 }
 impl Made {
     pub fn file(&self) -> Vec<u8> {
-        let its = places();
+        let its = match self.code {
+            Code::EntryPoints => places(),
+            Code::EndsInside => ends::places(),
+        };
         let mut file = File {
             bytes: vec![0; IN_FILE + LONG],
             texts: TEXTS,
@@ -355,16 +393,23 @@ impl Made {
         assert!(its.len <= LISTS, "the instructions lie in the lists");
         // SAFETY: they lie between the two names, and nobody writes there.
         #[expect(clippy::disallowed_methods, reason = "it is a place and a length")]
-        let all = unsafe { core::slice::from_raw_parts(&raw const all_begins, its.len) };
+        let all = unsafe { core::slice::from_raw_parts(its.begins, its.len) };
         file.put(IN_FILE, all);
         file.put(IN_FILE + its.letter, &[self.letter as u8]);
-        let plan = match self.plan {
-            Plan::Nothing => [9, 0],
-            Plan::No(when) => [when, 1],
-            Plan::Fails(when) => [when, 2],
-            Plan::Returns => [9, 1],
+        let plan: &[u32] = match (self.code, self.plan) {
+            (Code::EntryPoints, Plan::Nothing) => &[9, 0],
+            (Code::EntryPoints, Plan::No(when)) => &[when, 1],
+            (Code::EntryPoints, Plan::Fails(when)) => &[when, 2],
+            (Code::EntryPoints, Plan::Returns) => &[9, 1],
+            (Code::EndsInside, Plan::Nothing) => &[0, 9, 0],
+            (Code::EndsInside, Plan::Returns) => &[0, 9, 3],
+            (Code::EndsInside, Plan::When(when, whose, what)) => &[whose as u32, when, what as u32],
+            (Code::EntryPoints, Plan::When(..))
+            | (Code::EndsInside, Plan::No(_) | Plan::Fails(_)) => {
+                panic!("these instructions have no such plan")
+            }
         };
-        file.words(IN_FILE + its.plan, &plan);
+        file.words(IN_FILE + its.plan, plan);
         let base = 0x1_4000_0000 + u64::from(self.letter) * 0x10_0000;
         file.lists(self);
         file.exports(self, its.offers);
