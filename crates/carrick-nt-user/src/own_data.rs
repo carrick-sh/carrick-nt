@@ -62,7 +62,7 @@ pub enum IfItFails {
     Counts,
 }
 /// All of that is on Windows. In the last three nobody further up is asked, and those behind the function hear nothing (`entry_points.json`, `end_asks-crashes.json`,
-/// `caught_ends-filter.json`).
+/// `caught_ends-filter.json`). A thread's end is `ends_inside-frame.json`.
 pub fn if_it_fails(why: Reason, hears: Hears) -> IfItFails {
     match (why, hears) {
         (Reason::ProcessBegins, Hears::EntryPoint) => IfItFails::CantBegin,
@@ -72,11 +72,12 @@ pub fn if_it_fails(why: Reason, hears: Hears) -> IfItFails {
         (Reason::ProcessEnds, Hears::Functions) if wrong!(AnExceptionLeavesTheEnd) => {
             IfItFails::GoesUp
         }
-        (Reason::ProcessEnds, Hears::EntryPoint | Hears::Functions) => IfItFails::Stays,
-        (Reason::ProcessBegins, Hears::Functions)
-        | (Reason::ThreadBegins | Reason::ThreadEnds, Hears::EntryPoint | Hears::Functions) => {
-            IfItFails::GoesUp
+        (Reason::ThreadEnds, _) if wrong!(AnExceptionLeavesAThreadsEnd) => IfItFails::GoesUp,
+        (Reason::ThreadEnds | Reason::ProcessEnds, Hears::EntryPoint | Hears::Functions) => {
+            IfItFails::Stays
         }
+        (Reason::ProcessBegins, Hears::Functions)
+        | (Reason::ThreadBegins, Hears::EntryPoint | Hears::Functions) => IfItFails::GoesUp,
     }
 }
 

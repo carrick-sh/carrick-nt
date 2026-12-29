@@ -435,6 +435,12 @@ pub const ENTRY_POINTS: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/entry_points",
     kind: Kind::Program,
 };
+/// Who still hears of anything if somebody ends a thread or the program from inside such a function, or if the program only returns.
+pub const ENDS_INSIDE: Kept = Kept {
+    file: "ends_inside.exe",
+    package: "crates/carrick-conformance-nt/fixtures/ends_inside",
+    kind: Kind::Program,
+};
 /// What other threads can still hear of a program's end, and what happens if that function fails.
 pub const END_EDGES: Kept = Kept {
     file: "end_edges.exe",
@@ -544,7 +550,7 @@ pub const WS2_32: Kept = Kept {
     package: "crates/carrick-ws2-32",
     kind: Kind::Library,
 };
-pub const ALL: [Kept; 76] = [
+pub const ALL: [Kept; 77] = [
     HELLO_CONSOLE,
     ECHO_CMDLINE_ENV,
     START_STATE,
@@ -595,6 +601,7 @@ pub const ALL: [Kept; 76] = [
     CHILD_LISTS,
     ENTRY_POINTS,
     ONE_AT_A_TIME,
+    ENDS_INSIDE,
     ODD_UNWINDS,
     PIPE_EDGES,
     PIPE_HANDLES,
@@ -643,7 +650,7 @@ const fn ends(name: &'static str, kept: Kept, words: &'static [&'static str]) ->
     Recording { name, kept, words }
 }
 /// Every recording that there must be.
-pub const RECORDINGS: [Recording; 157] = [
+pub const RECORDINGS: [Recording; 158] = [
     plain("hello_console", HELLO_CONSOLE),
     Recording {
         name: "echo_cmdline_env",
@@ -773,6 +780,7 @@ pub const RECORDINGS: [Recording; 157] = [
     ends("end_breaks-heap", END_BREAKS, &["heap"]),
     ends("end_breaks-raise", END_BREAKS, &["raise"]),
     ends("end_breaks-crashes", END_BREAKS, &["crashes"]),
+    ends("ends_inside-frame", ENDS_INSIDE, &["frame"]),
     plain("one_at_a_time", ONE_AT_A_TIME),
     ends("one_at_a_time-exits", ONE_AT_A_TIME, &["exits"]),
     ends("one_at_a_time-forever", ONE_AT_A_TIME, &["forever"]),

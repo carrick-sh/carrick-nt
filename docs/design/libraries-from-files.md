@@ -104,7 +104,8 @@ What can happen:
 | A function makes a thread, or waits for one to run or to end | Both stand still for good, as Microsoft's page warns. Whoever runs the program can end it |
 | A function ends its own thread | It has the mutex already and takes it a second time, so it doesn't wait for itself. Our kernel gives it on when the thread has gone, and the next one hears that its owner has ended. Windows doesn't give it on (`leaves`), and we do on purpose |
 | A function leaves with a jump and doesn't come back | Its thread keeps the mutex until it ends |
-| A function fails as its thread ends, and a frame of the program around `ExitThread` takes that | The thread goes on and keeps the mutex until it ends. Until then no other thread begins or ends. What Windows does, `ends_inside-frame` asks |
+| A function fails as its thread ends | The exception stays inside, as at the program's end: no frame around `ExitThread` hears of it, the thread ends with its own code and lets the mutex go like any other. As on Windows (`ends_inside-frame`). So no exception leaves the mutex with a thread that goes on |
+| A function fails as its thread or the program begins | Nobody of the program is below it yet. If its filter takes the exception, the function goes on, still in its turn. Otherwise the program ends |
 | A function ends the program | It has the mutex. All other threads go, also those in the line, and each function hears of the end once. |
 | Two threads call `ExitProcess` | The first one in the line ends the other one with all others, and its code counts |
 | `ExitProcess` while another thread is inside | It waits in the line until that function has come to its end. Only then are the others ended. Windows does so (`exits`) |
@@ -117,7 +118,7 @@ What can happen:
 | `TerminateThread` | We don't have it. Whoever builds it asks Windows first whether the lock stays taken |
 
 **A test in the kernel comes before the code,** and it's there: `whoever_ends_a_program_gets_its_turn` in `mutexes/tests.rs`. Two threads come for their turn and two more want to end the program. Whoever has its turn comes back, or ends its own thread or the
-program in the middle. The test goes through every order of these steps on the kernel's own mutex. After each step it also ends the whole program from outside, once with whoever has its turn as the last one, and once as the first one. One thread has its turn at most, whoever ends the program gets it and still has it when all others have been
+program in the middle. The test goes through every order of these steps on the kernel's own mutex. A function that fails is no step of its own: its thread lets the mutex go as if it had come back. After each step it also ends the whole program from outside, once with whoever has its turn as the last one, and once as the first one. One thread has its turn at most, whoever ends the program gets it and still has it when all others have been
 ended, and nothing is left behind.
 
 **Who is the last thread?** A library's entry point hears that the program ends also if nobody calls `ExitProcess` and the last thread just returns (`entry_points.json`). A program's own `.tls` functions don't. So a thread that ends has to know whether it's the last one, and
@@ -127,7 +128,7 @@ two that end at once must not both say yes, or both no. **Our kernel owns the an
 - **It's done once it says so, in its turn.** That comes after its functions have heard of its end, and before it lets the mutex go. The kernel takes one off the count and says in the same hold whether that was the last one. Each thread says it once, and our `ntdll` says it only while the thread has the mutex.
 - **"You are the last one" stays true.** Only a thread can make another one. If the count is at 0, no thread is left that could, but the one that has just heard it. That one tells the kernel that the program is ending, as `ExitProcess` does, before it calls anything. From then on nobody gets a new thread, not even that one.
 - **Then that thread calls the entry points for the program's end,** still in its turn, and ends the program with its own code.
-- **If a function fails as the thread ends and the thread goes on,** it hasn't said that it's done, so it still counts. It says so when it really ends.
+- **If a function fails as the thread ends,** the thread says that it's done all the same.
 
 `one_thread_is_the_last` in `threads/tests.rs` goes through every order in which up to four threads come and go, with some that are made in the middle and some that never begin. Exactly one is the last, and nobody comes after it. `a_thread_that_has_not_begun_is_not_forgotten` asks it of a real program.
 
@@ -136,7 +137,7 @@ Microsoft's page speaks of entry points.
 
 Other tests: `one_at_a_time.exe` against its recordings, but for `leaves`, where the test expects our answer and names the difference, and a program with such functions that makes and ends threads for 2,000 rounds, after which our kernel has as much in use as after 1,000.
 
-Planted mistakes: nobody takes the mutex, so the program's end doesn't wait either; nobody lets it go; it stays with a thread that has ended itself; a mutex whose owner has ended counts as an error.
+Planted mistakes: nobody takes the mutex, so the program's end doesn't wait either; nobody lets it go; it stays with a thread that has ended itself; a mutex whose owner has ended counts as an error; an exception leaves a thread's end.
 
 Two more can't be planted. That the list is asked a second time would be a mistake in our `ntdll`, and that one is kept as it's built. `a_thread_that_runs_has_no_turn` has a function that empties the list, and fails then. That the first thread which needs the mutex makes it can't be written:
 a process has its mutex as a field that is never empty.
