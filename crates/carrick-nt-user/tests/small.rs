@@ -1,7 +1,7 @@
 //! What the words say while nobody sleeps (`runtime_calls.json`). `small::model` has the threads.
 use carrick_nt_abi::Win32Error;
 use carrick_nt_user::{
-    Awake, Begins, Condition, Flags, Naps, Once, Patience, Shared64, SmallLock, Wakes, Word,
+    Awake, Begins, Condition, Flags, Naps, Once, Patience, Shared64, SmallLock, Wakes,
 };
 use std::cell::Cell;
 
@@ -69,6 +69,27 @@ fn a_lock_says_who_may_share_it() {
     );
     assert_eq!(nobody.0.get(), 0, "somebody is woken for nothing");
     lock.gives_shared(&nobody);
+    assert_eq!(nobody.0.get(), 1, "nobody is woken");
+    assert_eq!(others_get_it(&lock), (true, true), "all have given it back");
+}
+/// The word is another one with each that comes to wait, and a program can see that. Beyond that the count changes nothing.
+#[test]
+fn a_lock_counts_who_comes_to_wait() {
+    let nobody = Nobody::default();
+    let lock = Lock::default();
+    lock.takes_alone(&nobody);
+    let word = || format!("{lock:?}");
+    let mut before = word();
+    // More than 16 bits can count.
+    for nth in 0..0x1_0001 {
+        let waits = std::panic::AssertUnwindSafe(|| lock.takes_shared(&GivesUp));
+        assert!(std::panic::catch_unwind(waits).is_err(), "it doesn't wait");
+        let now = word();
+        assert_ne!(before, now, "nobody sees that number {nth} waits");
+        before = now
+    }
+    assert_eq!(others_get_it(&lock), (false, false), "one has it alone");
+    lock.gives_alone(&nobody);
     assert_eq!(nobody.0.get(), 1, "nobody is woken");
     assert_eq!(others_get_it(&lock), (true, true), "all have given it back");
 }

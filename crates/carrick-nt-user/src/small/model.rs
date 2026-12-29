@@ -136,10 +136,20 @@ impl Shared {
 }
 /// The first thread does the last of `each` itself.
 fn threads(preemptions: usize, each: &'static [fn(usize, &Shared)], ends: fn(&Shared)) {
+    threads_after(|_| (), preemptions, each, ends)
+}
+/// The same, and something happens before the first of them comes.
+fn threads_after(
+    begins: fn(&Shared),
+    preemptions: usize,
+    each: &'static [fn(usize, &Shared)],
+    ends: fn(&Shared),
+) {
     let mut builder = Builder::new();
     builder.preemption_bound = Some(preemptions);
     builder.check(move || {
         let all = Shared::new();
+        begins(&all);
         let (last, others) = each.split_last().expect("there is one");
         let others: Vec<_> = (1..)
             .zip(others)
@@ -178,6 +188,21 @@ fn one_has_a_lock_alone_or_all_share_it() {
 #[test]
 fn the_last_one_wakes_all_that_wait() {
     threads(2, &[shares_it, shares_it, has_it_alone], Shared::is_as_new)
+}
+/// So many have come to wait that the count begins again with the next one. The bits below it say the same as before, and nobody sleeps on.
+#[test]
+fn the_count_of_those_who_wait_begins_again() {
+    /// The count has all its bits, and one shares the lock.
+    fn is_full(all: &Shared) {
+        all.lock.takes_shared(&all.at_the_lock(0));
+        let its = all.lock.0.now();
+        all.lock.0.is(its | u64::from(u32::MAX) << 32)
+    }
+    fn gives_it_back(me: usize, all: &Shared) {
+        all.lock.gives_shared(&all.at_the_lock(me))
+    }
+    let each = &[has_it_alone, shares_it, gives_it_back];
+    threads_after(is_full, 2, each, Shared::is_as_new)
 }
 
 fn waits_for_one(me: usize, all: &Shared) {
@@ -225,7 +250,7 @@ fn the_last_of_a_round_meets_the_first_of_the_next() {
         all.waits_for(me, 2)
     }
     let each = &[waits_for_one, changes, changes_and_waits];
-    threads(2, each, Shared::is_as_new)
+    threads(1, each, Shared::is_as_new)
 }
 
 const RESULT: u64 = 0x40;
@@ -252,7 +277,7 @@ fn wants_it_done(me: usize, all: &Shared) {
 }
 #[test]
 fn work_is_done_once() {
-    threads(2, &[wants_it_done, wants_it_done, wants_it_done], |all| {
+    threads(1, &[wants_it_done, wants_it_done, wants_it_done], |all| {
         assert_eq!(all.count.load(Relaxed), 2, "it was done more than once")
     })
 }

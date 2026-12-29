@@ -262,9 +262,11 @@ carrick_wire::mistakes! {
     /// A thread has left a section, and another one has given its memory back. Then the first one writes there.
     WhoLeavesTouchesItLater => ["carrick-nt-user section::model::nobody_touches_a_section_that_is_gone" says "somebody has touched it"];
     /// A thread takes a small lock that somebody has.
-    ALockIsNeverTaken => ["carrick-nt-user small::model::one_has_a_lock_alone_or_all_share_it" says "two had it alone"];
+    ALockIsNeverTaken => ["carrick-nt-user small::model::one_has_a_lock_alone_or_all_share_it" says "somebody has it alone, and it's shared"];
     /// Threads come and share a small lock all the time, and the one that waits to have it alone never gets it.
     ASharerPassesWhoWaits => ["carrick-nt-user a_lock_says_who_may_share_it" says "one waits to have it alone"];
+    /// The count of those who have come to wait is taken for some that share a small lock, so nobody is the last one.
+    ACountKeepsALock => ["carrick-nt-user small::model::the_last_one_wakes_all_that_wait" says "deadlock"];
     /// The last one gives a small lock back, and tells nobody.
     ALockIsGivenBackInSilence => ["carrick-nt-user small::model::the_last_one_wakes_all_that_wait" says "deadlock"];
     /// A thread has given back its lock and doesn't sleep yet. The wake comes just then, and the thread sleeps for good.

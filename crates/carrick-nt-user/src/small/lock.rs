@@ -4,6 +4,7 @@ use super::*;
 /// `SRWLOCK`. **Nobody has a turn.** Whoever gives back the last of it wakes all that wait, and they try again.
 ///
 /// While somebody waits to have it alone, nobody new shares it. So those who share it can't keep that one out for good.
+/// A small lock has no time that could be over, so nobody who waits gives up, and no sharer waits for one that isn't there any more.
 #[repr(transparent)]
 #[derive(Debug, Default)]
 pub struct SmallLock<W>(pub(super) W);
@@ -15,6 +16,8 @@ const SOMEBODY_WAITS: u64 = 2;
 const WANTS_ALONE: u64 = 4;
 /// One that shares it. The bits from here on count them.
 const ONE: u64 = 8;
+/// The upper half counts how often a thread has come to wait, and only programs look at it. On Windows the word is another one with each thread that waits, and `runtime_calls.exe` sees by that how many there are.
+const ONE_MORE_WAITS: u64 = 1 << 32;
 /// How a thread wants it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Wants {
@@ -29,15 +32,18 @@ impl Wants {
             Wants::Alone => None,
             Wants::Shared if was & ALONE != 0 => None,
             Wants::Shared if was & WANTS_ALONE != 0 && !wrong!(ASharerPassesWhoWaits) => None,
-            // The upper half stays 0 this way: nobody has so many threads.
+            // This never comes to the upper half: nobody has so many threads.
             Wants::Shared => was.checked_add(ONE),
         }
     }
-    fn waits(self) -> u64 {
-        match self {
+    /// What the word is while this thread waits.
+    fn waits(self, was: u64) -> u64 {
+        let says = match self {
             Wants::Alone => SOMEBODY_WAITS | WANTS_ALONE,
             Wants::Shared => SOMEBODY_WAITS,
-        }
+        };
+        // The lower half stays as it is when the count begins again.
+        was.wrapping_add(ONE_MORE_WAITS) | says
     }
 }
 impl<W: Word> SmallLock<W> {
@@ -60,7 +66,7 @@ impl<W: Word> SmallLock<W> {
         loop {
             // Either it has the lock, or the word says that it waits. The word isn't 0 then, so somebody will give it back and see that.
             let done = goes(&self.0, |was| {
-                how.takes(was).or_else(|| Some(was | how.waits()))
+                how.takes(was).or_else(|| Some(how.waits(was)))
             });
             let (Ok((was, now)) | Err((was, now))) = done.map_err(|was| (was, was));
             if how.takes(was).is_some() {
@@ -87,7 +93,12 @@ impl<W: Word> SmallLock<W> {
     pub fn gives_shared(&self, kernel: &impl Naps<W>) {
         let one_less = |was: u64| {
             let left = was.saturating_sub(ONE);
-            if left < ONE { 0 } else { left }
+            let sharers = if wrong!(ACountKeepsALock) {
+                left
+            } else {
+                low_half(left).into()
+            };
+            if sharers < ONE { 0 } else { left }
         };
         self.gives(one_less, kernel)
     }

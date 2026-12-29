@@ -1,0 +1,49 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "condition_waits",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "5143202640deec92cf4c1c24574a15eab3deb33ce545078df24c77517d1bef94",
+    "binary_hash_sha256": "9586d314c6ff3ed3cc338a69718e7c9a5d0d951f5e279aca59340c5acf603a00",
+    "captured_at_utc": "2026-12-29T21:39:58Z",
+    "runs": 20,
+    "took_ms": [
+      14402,
+      6287,
+      6881,
+      7305,
+      7362,
+      6977,
+      5448,
+      6446,
+      6184,
+      8647,
+      10977,
+      8457,
+      10708,
+      5748,
+      7311,
+      7431,
+      10926,
+      10218,
+      8969,
+      7704
+    ]
+  },
+  "execution": {
+    "command": [
+      "condition_waits.exe"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "a section, and it waits 0 ms: 0 error 1460, entered 1\r\na section, and it waits 20 ms: 0 error 1460, entered 1\r\ntwo threads wait, each with one entry\r\n  the condition is zero: false\r\n    number 1 comes out: 1 error 0, 1\r\n  one was woken: error 777\r\n    number 2 comes out: 1 error 0, 1\r\n  all were woken: error 777\r\n  at the end the condition is zero: true\r\na thread waits, and has entered twice\r\n  another one tries: 0\r\n    number 1 comes out: 1 error 0, 2\r\na lock that it shares, and it waits 0 ms: 0 error 1460\r\n  it still shares it: true\r\n  nobody has it afterwards: true\r\none thread shares it and waits: 10 would be alone, 1 is shared\r\n    number 1 comes out: 1 error 0, 1\r\n  at the end the condition is zero: true\r\n",
+    "stdout_base64": "YSBzZWN0aW9uLCBhbmQgaXQgd2FpdHMgMCBtczogMCBlcnJvciAxNDYwLCBlbnRlcmVkIDENCmEgc2VjdGlvbiwgYW5kIGl0IHdhaXRzIDIwIG1zOiAwIGVycm9yIDE0NjAsIGVudGVyZWQgMQ0KdHdvIHRocmVhZHMgd2FpdCwgZWFjaCB3aXRoIG9uZSBlbnRyeQ0KICB0aGUgY29uZGl0aW9uIGlzIHplcm86IGZhbHNlDQogICAgbnVtYmVyIDEgY29tZXMgb3V0OiAxIGVycm9yIDAsIDENCiAgb25lIHdhcyB3b2tlbjogZXJyb3IgNzc3DQogICAgbnVtYmVyIDIgY29tZXMgb3V0OiAxIGVycm9yIDAsIDENCiAgYWxsIHdlcmUgd29rZW46IGVycm9yIDc3Nw0KICBhdCB0aGUgZW5kIHRoZSBjb25kaXRpb24gaXMgemVybzogdHJ1ZQ0KYSB0aHJlYWQgd2FpdHMsIGFuZCBoYXMgZW50ZXJlZCB0d2ljZQ0KICBhbm90aGVyIG9uZSB0cmllczogMA0KICAgIG51bWJlciAxIGNvbWVzIG91dDogMSBlcnJvciAwLCAyDQphIGxvY2sgdGhhdCBpdCBzaGFyZXMsIGFuZCBpdCB3YWl0cyAwIG1zOiAwIGVycm9yIDE0NjANCiAgaXQgc3RpbGwgc2hhcmVzIGl0OiB0cnVlDQogIG5vYm9keSBoYXMgaXQgYWZ0ZXJ3YXJkczogdHJ1ZQ0Kb25lIHRocmVhZCBzaGFyZXMgaXQgYW5kIHdhaXRzOiAxMCB3b3VsZCBiZSBhbG9uZSwgMSBpcyBzaGFyZWQNCiAgICBudW1iZXIgMSBjb21lcyBvdXQ6IDEgZXJyb3IgMCwgMQ0KICBhdCB0aGUgZW5kIHRoZSBjb25kaXRpb24gaXMgemVybzogdHJ1ZQ0K",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

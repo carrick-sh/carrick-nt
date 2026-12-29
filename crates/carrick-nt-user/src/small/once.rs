@@ -1,7 +1,7 @@
 //! Work that one thread does, and all others wait for.
 use super::*;
 
-/// `INIT_ONCE`. Its lower two bits say how far the work is, and the others are its result: "The low-order INIT_ONCE_CTX_RESERVED_BITS of lpContext must be zero", and that is 2.
+/// `INIT_ONCE`. Its lower two bits say how far the work is, and the others are its result. So a result has to have zeros there (`INIT_ONCE_CTX_RESERVED_BITS`, "InitOnceComplete function").
 #[repr(transparent)]
 #[derive(Debug, Default)]
 pub struct Once<W>(W);
@@ -52,12 +52,11 @@ impl<W: Word> Once<W> {
             }
             if flags == Flags::BESIDE_OTHERS {
                 // Nobody on our way does that. One thread alone and several beside each other don't go together.
-                let is_free = was == 0;
-                let why = [
-                    Win32Error::INVALID_PARAMETER,
-                    Win32Error::CALL_NOT_IMPLEMENTED,
-                ];
-                return Err(why[usize::from(is_free)]);
+                return Err(if was == 0 {
+                    Win32Error::CALL_NOT_IMPLEMENTED
+                } else {
+                    Win32Error::INVALID_PARAMETER
+                });
             }
             if was == 0 || wrong!(TwoDoTheWork) {
                 if self.0.goes(was, BEGUN).is_ok() {
