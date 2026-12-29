@@ -366,7 +366,8 @@ impl<S: Sys> Object<S> {
             | Object::Output(_)
             | Object::Process(..)
             | Object::Port(_)
-            | Object::File(_) => None,
+            | Object::File(_)
+            | Object::Nothing(_) => None,
         }
     }
 }

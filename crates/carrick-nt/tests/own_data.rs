@@ -467,6 +467,8 @@ file!(
     "mov rsi, rax",
     "call 34f",
     "call 34f",
+    // Then it reads where nothing is: that doesn't count.
+    "mov eax, [0x1000]",
     "ud2",
     "33: xor ecx, ecx",
     "xor edx, edx",
@@ -481,8 +483,8 @@ file!(
     "add rsp, 40",
     "ret",
 );
-/// Whoever has started a program and gets a 0 takes that for a good end. So the three ways to say that a program is broken count also in the middle
-/// of `ExitProcess(0)`. An ordinary mistake doesn't, as on Windows (`end_edges-crashes.json`).
+/// Whoever has started a program and gets a 0 takes that for a good end. So the two ways to say that a program is broken count also in the middle
+/// of `ExitProcess(0)`. An ordinary mistake doesn't, and neither does a block that is given back twice, as on Windows (`end_breaks-heap.json`).
 #[test]
 fn a_program_that_breaks_on_its_way_out_says_so() {
     alone(|| {
@@ -491,7 +493,7 @@ fn a_program_that_breaks_on_its_way_out_says_so() {
         let all = [
             ("a bad read", How::Exited, 0),
             ("__fastfail", How::Faulted, 0xc000_0409),
-            ("a damaged heap", How::Faulted, 0xc000_0374),
+            ("a damaged heap", How::Exited, 0),
             ("RaiseFailFastException", How::Faulted, 0xc000_0602),
         ];
         let says = (0u32..).zip(all).map(|(does, (name, ..))| {

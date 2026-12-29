@@ -84,6 +84,7 @@ Every process has one, and `HeapCreate` isn't written.
 - **A block that the program doesn't have ends the program with `0xc0000374`,** and none of its handlers is asked. Windows says the same for one that is given back twice (`what_follows-twice.json`). If `HeapSize` is asked about a block that has been given back, Windows ended 19 of 20 runs with this code too, and one run got a length and went on. We notice a block that is given back twice, an address in the middle of one, and a length that the program has written over. One wrong head in 65,536 looks right. If a block longer than 128 KiB is given back twice, that is an ordinary access violation as long as nothing else lies there. If another block of the same length has come to that place meanwhile, the second call takes that one away, and nobody notices. Nobody has asked Windows about such a long one yet.
 - **A thread that stands still in the middle of a call for exactly 2^32 changes** of its class's list takes a wrong next block. The next one who gets that block notices it if somebody has it, and ends the program.
 - **`HEAP_GENERATE_EXCEPTIONS` and every other flag that we don't know** say that nobody has written it. `HEAP_NO_SERIALIZE` changes nothing: no call ever waits for another one.
+- **Once a program is on its way out of `ExitProcess`, a block that it doesn't have ends nothing.** Windows lets it go on after a block that is given back twice, and it ends with its own code (`end_breaks-heap.json`). What the calls say there nobody has asked. Here they fail: `HeapFree` gives 0 and error 87, `HeapSize` all bits, and the other two null.
 - **An address that isn't our heap's says error 6** in every call. Nobody has asked Windows about that.
 
 ## Files
@@ -92,7 +93,14 @@ Whoever starts a program can give it files (`Program::with_files`). They lie on 
 - **Every file has the mark "only for reading",** `0x1`, and not `0x20`, which says that nobody has saved it elsewhere yet. A program can't take the mark away.
 - **A program that shares a file with nobody has it for itself on Windows,** and the next one that opens it hears error 32. Here that says nothing: all files stay as they are, so nobody can stand in anybody's way.
 - **A folder's names come in the order of their bytes:** `B` before `a`. Windows puts them in the order of their large letters. Microsoft's page promises no order.
-- **`nul` can't be opened,** and says error 2. Nobody has written an empty device yet.
+- **`NUL` can be opened, read, written and closed,** and `GetFileAttributesW` and `GetFileAttributesExW` say of its name what they say on Windows (`null_device.json`). Go's `os.Stat` relies on that. The rest differs, and we know of no program on our way that asks for it. `windows.rs` names each line.
+  - `NUL:`, `NUL` with a space behind it, and `\\?\NUL` aren't known, and give error 123, 2 and 3.
+  - `NUL` behind a folder that isn't there (`C:\nobody\NUL`) opens and has its attributes. Nobody looks at the folder. Windows does, and says error 3 for both.
+  - `DeleteFileW` says error 2 here and 5 there.
+  - `SetFilePointerEx`, `GetFileSizeEx`, `GetFileInformationByHandle` and `GetFileInformationByHandleEx` refuse its handle with error 6. On Windows a place can be set, the length is 0, and the third says error 1.
+  - With `FILE_FLAG_OVERLAPPED` it can't be opened, error 1.
+- **A write with an `OVERLAPPED` leaves it as it was, and sets no event.** `WriteFile` says yes, and the bytes have gone. A program that then waits for the event waits for ever. On Windows the event is set and the length is in it (`null_device.json`).
+- **`GetFinalPathNameByHandleW` isn't written for files,** and says error 1. For `NUL` it says 87, as on Windows.
 - **There are no other drives, no network, no second streams of a file and no links.** `C:\` has the mark of a folder and no others, and the length 0.
 - **No name is longer than 255 bytes in UTF-8.** Windows counts 255 units of UTF-16.
 - **The volume says that it's `carrick`, and not `NTFS`.** It keeps the case of names, has them in UTF-16, and nobody can write on it (`0x80006`). It doesn't have the many other things that NTFS says of itself, such as opening a file by its number, so a program doesn't go on to ask for them. Windows' answers are in `folder_lists.json`. That program makes its own files, so it can't run here yet.
@@ -184,7 +192,6 @@ We chose these, and real Windows may do something else.
 - `FormatMessageW` says the same for every language but English as for German, where Windows has no words either (`pipes_and_words.json`).
 - `FormatMessageW` with too little room writes as much as fits, with a zero behind it. The recording shows only that the first letter is there.
 - `ReadFile` for a file with a place in an `OVERLAPPED` sets its event also if it's at the end.
-- `nul` behind the path of any folder is the empty device. Windows was asked about `C:\nul`.
 - `LoadLibraryExW` refuses anything but null for its second argument, which Microsoft's page calls reserved.
 - A thread can ask for the code of another one that has just gone with the program, before it has heard itself that the program ends. It gets no answer, and goes too.
 - If such a function asks for the code of a thread that was in the middle of `ExitThread` when the program ended, it gets that thread's own code.
@@ -196,8 +203,7 @@ We chose these, and real Windows may do something else.
 - If all handles of a mutex are closed while a thread has it, the mutex stays until that thread ends. Nobody finds its name any more, and a new mutex can have it.
 - A thread takes a handler out of a list while another thread has an exception. If that one has just got the handler from the list, it still asks it once. The program can't give back the handler's memory at once.
 - A frame that answers 3 each time is asked again each time, until the search has taken all of its steps. Then the program ends with the exception's own code. The same holds for a frame that the program leaves. Windows was asked about frames that answer 3 once (`handler_rules-answers-3.json`, `handler_edges-left-3.json`).
-- If a program says in the middle of `ExitProcess` that it's broken, that code counts, and not the one of `ExitProcess`: `int 0x29`, `RaiseFailFastException`, or a damaged heap. Windows was asked only about an ordinary exception there, and then the first code counted (`end_edges-crashes.json`).
-- After an exception that nobody handles in a function that hears of the program's end, the next such function isn't called. The program's filter is asked before that. Windows was asked with one function and without a filter.
+- After an exception that nobody handles in a function that hears of the program's end, the next such function isn't called, and the program's filter isn't asked, both as on Windows (`end_breaks-crashes.json`). The handlers in the program's two lists and the frames are asked before that, and nobody has asked Windows about those.
 - If the stack has no room for such an exception, the program ends with the exception's code, also in the middle of `ExitProcess`.
 - If a program has caught an exception around its own `ExitProcess` and gone on, and later has one that nobody handles, it ends with the code from that `ExitProcess`.
 - A program ends because nobody took an exception, and another one comes out of a frame's handler as that frame is left. The handler then finds the word that it has kept (`ScopeIndex`), as it does if the program goes on elsewhere. Windows was asked about the second (`left_twice.json`).
@@ -266,3 +272,9 @@ The last one isn't recorded. Windows starts such a program, and its loader reads
 
 ## Limits of our own
 - Each library and each function that a program file names counts towards a limit of 4,096 imports.
+- `NUL` with a buffer that isn't there: a read and a write say error 998, as for a file.
+- `C:nul`, without a backslash, and `nul.`, with a point behind it, aren't `NUL` here, and nothing is found. `D:\nul` is, though there is no such drive.
+- A handle of `NUL` that was opened only to delete it or to change its attributes can't write.
+- `NUL` with `FILE_FLAG_DELETE_ON_CLOSE` opens, and nothing goes at the end.
+- `FindFirstFileW` and `SetCurrentDirectoryW` find nothing called `nul`.
+- `GetFileAttributesExW` says error 87 for every name that means `NUL`. Windows was asked about the short one.
