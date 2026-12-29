@@ -104,7 +104,7 @@ What can happen:
 | A function makes a thread, or waits for one to run or to end | Both stand still for good, as Microsoft's page warns. Whoever runs the program can end it |
 | A function ends its own thread | It has the mutex already and takes it a second time, so it doesn't wait for itself. Our kernel gives it on when the thread has gone, and the next one hears that its owner has ended. Windows doesn't give it on (`leaves`), and we do on purpose |
 | A function leaves with a jump and doesn't come back | Its thread keeps the mutex until it ends |
-| A function fails as its thread ends | The exception stays inside, as at the program's end: no frame around `ExitThread` hears of it, the thread ends with its own code and lets the mutex go like any other. As on Windows (`ends_inside-frame`). So no exception leaves the mutex with a thread that goes on |
+| A function fails as its thread ends | The exception stays inside, as at the program's end: no frame around `ExitThread` hears of it, the thread ends with its own code and lets the mutex go like any other. As on Windows (`ends_below`). So no exception leaves the mutex with a thread that goes on |
 | A function fails as its thread or the program begins | Nobody of the program is below it yet. If its filter takes the exception, the function goes on, still in its turn. Otherwise the program ends |
 | A function ends the program | It has the mutex. All other threads go, also those in the line, and each function hears of the end once. |
 | Two threads call `ExitProcess` | The first one in the line ends the other one with all others, and its code counts |
