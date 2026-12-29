@@ -207,6 +207,12 @@ pub const FILE_RULES: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/file_rules",
     kind: Kind::Program,
 };
+/// What a frame's handler finds in its own word when its frame is left a second time.
+pub const LEFT_TWICE: Kept = Kept {
+    file: "left_twice.exe",
+    package: "crates/carrick-conformance-nt/fixtures/left_twice",
+    kind: Kind::Program,
+};
 /// How an exception goes through the frames of a program, and what one step up does to the registers.
 pub const UNWINDING: Kept = Kept {
     file: "unwinding.exe",
@@ -460,7 +466,7 @@ pub const WS2_32: Kept = Kept {
     package: "crates/carrick-ws2-32",
     kind: Kind::Library,
 };
-pub const ALL: [Kept; 62] = [
+pub const ALL: [Kept; 63] = [
     HELLO_CONSOLE,
     ECHO_CMDLINE_ENV,
     START_STATE,
@@ -481,6 +487,7 @@ pub const ALL: [Kept; 62] = [
     THREAD_CONTROL,
     FILE_RULES,
     UNWINDING,
+    LEFT_TWICE,
     THREAD_RULES,
     TIMER_RULES,
     LIBRARY_NAMES,
@@ -545,7 +552,7 @@ const fn ends(name: &'static str, kept: Kept, words: &'static [&'static str]) ->
     Recording { name, kept, words }
 }
 /// Every recording that there must be.
-pub const RECORDINGS: [Recording; 124] = [
+pub const RECORDINGS: [Recording; 125] = [
     plain("hello_console", HELLO_CONSOLE),
     Recording {
         name: "echo_cmdline_env",
@@ -607,6 +614,7 @@ pub const RECORDINGS: [Recording; 124] = [
     plain("thread_control", THREAD_CONTROL),
     plain("file_rules", FILE_RULES),
     plain("unwinding", UNWINDING),
+    plain("left_twice", LEFT_TWICE),
     plain("thread_rules", THREAD_RULES),
     Recording {
         name: "thread_rules-alone",

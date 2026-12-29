@@ -60,8 +60,7 @@ impl From<Trouble> for Exception {
             Trouble::Cpu(UserFault::OutOfReach { va, access }) => {
                 (Is::STATUS_ACCESS_VIOLATION, touched(va, access), at)
             }
-            // So is `int 0x29`, with which a program says that it's broken. NT ends it at once then, and the core doesn't say which
-            // interrupt it was.
+            // `int 0x29` comes here too, with which a program says that it's broken. Our `ntdll` finds out that it was that.
             Trouble::Cpu(UserFault::GeneralProtection | UserFault::Stack) => {
                 let arguments = touched(NOBODY_KNOWS_WHERE, Access::Read);
                 (Is::STATUS_ACCESS_VIOLATION, arguments, at)

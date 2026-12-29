@@ -887,7 +887,7 @@ fn a_frames_handler_needs_more_of_the_stack() {
         let (searched, ended) = (end.code & 0xffff, end.code >> 16);
         println!("{searched} and {ended} bytes");
         assert!(
-            (4000..=7000).contains(&searched) && (4000..=9000).contains(&ended),
+            (4000..=6200).contains(&searched) && (4000..=8500).contains(&ended),
             "it begins {searched} bytes further down, and {ended} at the end"
         );
         nothing_is_left(machine);

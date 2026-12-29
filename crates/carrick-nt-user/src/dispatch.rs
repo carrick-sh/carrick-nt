@@ -4,7 +4,9 @@
 //! This is the first pass. Whoever takes the exception starts the second one, which is [`land`](crate::land).
 //!
 //! The handlers are a program's own, and so are its stack and its unwind data. Whatever they say, the search ends.
-use crate::{BadUnwind, CodeVa, Frame, Function, Handles, Left, Module, Registers, Rva, StackVa};
+use crate::{
+    BadUnwind, CodeVa, Frame, Function, Handles, Left, Module, Modules, Registers, Rva, StackVa,
+};
 use carrick_nt_abi::{List, Turn};
 use carrick_wire::wrong;
 use core::fmt;
@@ -67,6 +69,8 @@ pub struct Asked<'a, 'm> {
     pub caller: &'m Registers,
     /// An earlier exception was asking this frame, or one below it, as the new one came. So this one happened inside a handler.
     pub nested: bool,
+    /// The program was leaving this frame as the new exception came out of its handler, and that had come so far (`left_twice.exe`).
+    pub how_far: HowFar,
 }
 impl Asked<'_, '_> {
     /// Bare: what the handler finds in the record's flags beside its own: `EXCEPTION_NESTED_CALL`.
@@ -87,10 +91,15 @@ pub enum Says<'p> {
     /// It's no frame of the program's. An earlier search was asking a handler from there as the new exception came.
     WasAsking(StackVa),
     /// The same for the second pass. These are the registers of the frame that it was asking, and all below it are done with.
-    WasUnwinding(&'p Registers),
+    WasUnwinding(&'p Registers, HowFar),
     /// The same, and the program was leaving all of its frames because nobody had taken an exception.
-    WasEnding(&'p Registers),
+    WasEnding(&'p Registers, HowFar),
 }
+/// What a frame's handler has written down for itself, about which of its parts have run (`ScopeIndex`). Nobody else knows what it means.
+///
+/// Bare: the handler's own number. It's 0 when a frame is asked for the first time.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct HowFar(pub u32);
 /// Another exception, because somebody has answered what can't be.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Another {
@@ -246,10 +255,10 @@ enum Found {
 ///
 /// Afterwards `from` is where the last way up through the frames has begun. Whoever is asked can change the registers that they are shown, and
 /// a filter that looks through the stack with them leaves them at its end. All frames are there all the same.
-pub fn dispatch(
+pub fn dispatch<'a>(
     exception: Exception,
     from: &mut Registers,
-    modules: &[Module<'_>],
+    modules: &impl Modules<'a>,
     stack: StackRange,
     program: &mut impl Program,
 ) -> Verdict {
@@ -326,10 +335,10 @@ impl Came {
 }
 impl Rest {
     /// The frames, and the filter. If somebody makes another exception of it, everybody is asked about that, from the first list on.
-    pub fn goes_up(
+    pub fn goes_up<'a>(
         self,
         from: &mut Registers,
-        modules: &[Module<'_>],
+        modules: &impl Modules<'a>,
         stack: StackRange,
         program: &mut impl Program,
     ) -> Came {
@@ -380,9 +389,9 @@ impl Rest {
 /// So many exceptions may come instead of the first one. Each `CONTEXT` alone has more than 1 KiB, so a stack of 1 MiB doesn't have room for
 /// a thousand. Where exactly it ends on Windows depends on the frames of its dispatcher, which are its own business.
 const MOST_INSTEAD: u32 = 256;
-fn search(
+fn search<'a>(
     from: &mut Registers,
-    modules: &[Module<'_>],
+    modules: &impl Modules<'a>,
     stack: StackRange,
     program: &mut impl Program,
     steps: &mut Steps,
@@ -399,9 +408,9 @@ fn search(
     found
 }
 /// Asks the frames from there on, and then the filter.
-fn way_up(
+fn way_up<'a>(
     registers: &mut Registers,
-    modules: &[Module<'_>],
+    modules: &impl Modules<'a>,
     stack: StackRange,
     program: &mut impl Program,
     steps: &mut Steps,
@@ -411,6 +420,7 @@ fn way_up(
     let mut was_asking = None;
     let mut asked_again = false;
     let mut was_ending = false;
+    let mut how_far = HowFar::default();
     loop {
         caller.clone_from(registers);
         let up = Up::go(
@@ -421,19 +431,8 @@ fn way_up(
             program,
             steps,
         )?;
-        if let Some((module, (function, handler, data))) = up.handler {
-            let established = up.established;
-            let its = Asked {
-                at: registers.pc,
-                module,
-                function,
-                established,
-                handler,
-                data: module.address(data),
-                caller: &caller,
-                nested: was_asking.is_some_and(|there| established <= there),
-            };
-            match program.ask_frame(&its) {
+        if let Some(says) = up.asks(registers.pc, &caller, (was_asking, how_far), program) {
+            match says {
                 Says::Answer(FRAME_GOES_ON) => return Ok(Found::GoesOn),
                 Says::Answer(FRAME_ASKS_THE_NEXT) => {}
                 Says::Answer(FRAME_SAYS_NESTED) if !wrong!(NobodyMaySayNested) => {
@@ -445,21 +444,25 @@ fn way_up(
                 }
                 Says::Answer(_) => return Ok(Found::Instead(Another::BadAnswer)),
                 Says::WasAsking(there) => was_asking = was_asking.max(Some(there)),
-                Says::WasUnwinding(there) => {
+                Says::WasUnwinding(there, its) => {
                     up.jump(there, registers, stack)?;
+                    how_far = its;
                     continue;
                 }
-                Says::WasEnding(there) => {
+                Says::WasEnding(there, its) => {
                     was_ending = !wrong!(TheEndIsToldTwice);
                     up.jump(there, registers, stack)?;
+                    how_far = its;
                     continue;
                 }
             }
         }
         registers.clone_from(&caller);
+        if !wrong!(TheSearchGoesOnInTheMiddle) {
+            how_far = HowFar::default()
+        }
         if asked_again && registers.pc != CodeVa(0) {
-            let kind = Handles::Exceptions;
-            Up::go(registers, kind, modules, stack, program, steps)?;
+            leaves_out(registers, modules, stack, program, steps)?
         }
         asked_again = false;
         // Nobody has called a thread's first function. Only here, because a program can also call this address.
@@ -477,6 +480,17 @@ fn way_up(
         }
     }
 }
+/// One frame up, and nobody asks that frame. A function of its own, so that this step isn't on the stack below a program's handlers.
+fn leaves_out<'a>(
+    registers: &mut Registers,
+    modules: &impl Modules<'a>,
+    stack: StackRange,
+    program: &mut impl Program,
+    steps: &mut Steps,
+) -> Result<(), Lost> {
+    let kind = Handles::Exceptions;
+    Up::go(registers, kind, modules, stack, program, steps).map(|_| ())
+}
 fn asks_a_list(list: List, program: &mut impl Program, steps: &mut Steps) -> Result<bool, Lost> {
     let mut last = None;
     while let Some((turn, handler)) = program.next(list, last) {
@@ -489,29 +503,29 @@ fn asks_a_list(list: List, program: &mut impl Program, steps: &mut Steps) -> Res
     Ok(false)
 }
 /// One step up, as both passes take it.
-pub(crate) struct Up<'a, 'm> {
+pub(crate) struct Up<'a> {
     pub(crate) established: StackVa,
     /// The frame's handler, if it has one that wants to hear of this pass.
-    pub(crate) handler: Option<(&'m Module<'a>, (Function, CodeVa, Rva))>,
+    pub(crate) handler: Option<(Module<'a>, (Function, CodeVa, Rva))>,
     before: StackVa,
 }
-impl<'a, 'm> Up<'a, 'm> {
+impl<'a> Up<'a> {
     /// `registers` are those of the caller afterwards.
     pub(crate) fn go(
         registers: &mut Registers,
         handles: Handles,
-        modules: &'m [Module<'a>],
+        modules: &impl Modules<'a>,
         stack: StackRange,
         program: &mut impl Program,
         steps: &mut Steps,
-    ) -> Result<Up<'a, 'm>, Lost> {
+    ) -> Result<Up<'a>, Lost> {
         let (at, before) = (registers.pc, registers.sp());
         let mut read = |at| stack.has_word(at).then(|| program.read(at))?;
-        let its = modules.iter().find(|module| module.place(at).is_some());
+        let its = modules.with(at);
         let Frame {
             established,
             handler,
-        } = match its {
+        } = match &its {
             Some(module) => module.unwind(registers, handles, steps, &mut read)?,
             None => Frame::without_a_module(registers, steps, &mut read)?,
         };
@@ -528,6 +542,33 @@ impl<'a, 'm> Up<'a, 'm> {
             handler,
             before,
         })
+    }
+    /// Asks the frame's handler, if it has one.
+    ///
+    /// **A function of its own keeps what is asked off the stack while the search goes on:** a program's handler runs on top of that.
+    fn asks<'p, P: Program>(
+        &self,
+        at: CodeVa,
+        caller: &Registers,
+        (was_asking, how_far): (Option<StackVa>, HowFar),
+        program: &'p mut P,
+    ) -> Option<Says<'p>> {
+        let (module, (function, handler, data)) = self.handler.as_ref()?;
+        Some(program.ask_frame(&Asked {
+            at,
+            module,
+            function: *function,
+            established: self.established,
+            handler: *handler,
+            data: module.address(*data),
+            caller,
+            nested: was_asking.is_some_and(|there| self.established <= there),
+            how_far: if wrong!(TheSearchBeginsAHandlerAgain) {
+                HowFar::default()
+            } else {
+                how_far
+            },
+        }))
     }
     /// To the frame that an earlier second pass was asking. What lies between is done with.
     pub(crate) fn jump(

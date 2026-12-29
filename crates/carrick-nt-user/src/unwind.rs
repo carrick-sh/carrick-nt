@@ -143,6 +143,17 @@ pub struct Functions {
     /// Bare: a count of bytes, as the head has it.
     pub len: u32,
 }
+/// All programs and libraries that lie in memory. Whoever goes up through the frames asks for one after the other and keeps no list, because it does
+/// so on the stack of the program, below each handler that it calls.
+pub trait Modules<'a> {
+    /// The one that has this address.
+    fn with(&self, at: CodeVa) -> Option<Module<'a>>;
+}
+impl<'a, const N: usize> Modules<'a> for [Module<'a>; N] {
+    fn with(&self, at: CodeVa) -> Option<Module<'a>> {
+        self.iter().find(|its| its.place(at).is_some()).copied()
+    }
+}
 /// A program or a library that lies in memory, with its functions.
 #[derive(Clone, Copy, Debug)]
 pub struct Module<'a> {
