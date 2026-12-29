@@ -411,6 +411,24 @@ pub const END_ASKS: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/end_asks",
     kind: Kind::Program,
 };
+/// Whether a program can catch an exception on its own way out.
+pub const CAUGHT_ENDS: Kept = Kept {
+    file: "caught_ends.exe",
+    package: "crates/carrick-conformance-nt/fixtures/caught_ends",
+    kind: Kind::Program,
+};
+/// Odd lists of handles for a new program, and its three standard handles.
+pub const CHILD_LISTS: Kept = Kept {
+    file: "child_lists.exe",
+    package: "crates/carrick-conformance-nt/fixtures/child_lists",
+    kind: Kind::Program,
+};
+/// When a program's libraries hear of its start, its threads and its end, and which file is taken for a name.
+pub const ENTRY_POINTS: Kept = Kept {
+    file: "entry_points.exe",
+    package: "crates/carrick-conformance-nt/fixtures/entry_points",
+    kind: Kind::Program,
+};
 /// What other threads can still hear of a program's end, and what happens if that function fails.
 pub const END_EDGES: Kept = Kept {
     file: "end_edges.exe",
@@ -520,7 +538,7 @@ pub const WS2_32: Kept = Kept {
     package: "crates/carrick-ws2-32",
     kind: Kind::Library,
 };
-pub const ALL: [Kept; 72] = [
+pub const ALL: [Kept; 75] = [
     HELLO_CONSOLE,
     ECHO_CMDLINE_ENV,
     START_STATE,
@@ -567,6 +585,9 @@ pub const ALL: [Kept; 72] = [
     END_EDGES,
     END_BREAKS,
     END_ASKS,
+    CAUGHT_ENDS,
+    CHILD_LISTS,
+    ENTRY_POINTS,
     ODD_UNWINDS,
     PIPE_EDGES,
     PIPE_HANDLES,
@@ -615,7 +636,7 @@ const fn ends(name: &'static str, kept: Kept, words: &'static [&'static str]) ->
     Recording { name, kept, words }
 }
 /// Every recording that there must be.
-pub const RECORDINGS: [Recording; 144] = [
+pub const RECORDINGS: [Recording; 151] = [
     plain("hello_console", HELLO_CONSOLE),
     Recording {
         name: "echo_cmdline_env",
@@ -748,6 +769,13 @@ pub const RECORDINGS: [Recording; 144] = [
     ends("end_asks-heap", END_ASKS, &["heap"]),
     ends("end_asks-crashes", END_ASKS, &["crashes"]),
     ends("end_asks-caught", END_ASKS, &["caught"]),
+    ends("caught_ends-filter", CAUGHT_ENDS, &["filter"]),
+    ends("caught_ends-heap", CAUGHT_ENDS, &["heap"]),
+    ends("caught_ends-again", CAUGHT_ENDS, &["again"]),
+    ends("caught_ends-thread", CAUGHT_ENDS, &["thread"]),
+    ends("caught_ends-returns", CAUGHT_ENDS, &["returns"]),
+    plain("child_lists", CHILD_LISTS),
+    plain("entry_points", ENTRY_POINTS),
     ends("odd_unwinds-nowhere", ODD_UNWINDS, &["nowhere"]),
     ends("odd_unwinds-keeps", ODD_UNWINDS, &["keeps"]),
     ends("odd_unwinds-changes", ODD_UNWINDS, &["changes"]),
