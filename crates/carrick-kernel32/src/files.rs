@@ -813,6 +813,32 @@ pub unsafe extern "system" fn FlushFileBuffers(file: NtHandle) -> i32 {
         })
     }))
 }
+/// The path behind a handle, after all links. Go's `filepath.EvalSymlinks` and `os.Readlink` ask for it, and Node's `fs.realpath`.
+///
+/// So far it only knows what has no path: the device that takes everything (`null_device.json`). For a file it's not written.
+///
+/// Citations:
+/// - Microsoft Learn: GetFinalPathNameByHandleW function
+///
+/// # Safety
+/// It writes nothing yet.
+#[no_mangle]
+pub unsafe extern "system" fn GetFinalPathNameByHandleW(
+    file: NtHandle,
+    _to: *mut u16,
+    _room: u32,
+    _flags: u32,
+) -> u32 {
+    let mut kind = 0;
+    let its = done(carrick_tell_handle(file, &mut kind)).and({
+        Err(if kind == HandleKind::Device.as_u32() {
+            Win32Error::INVALID_PARAMETER
+        } else {
+            Win32Error::INVALID_FUNCTION
+        })
+    });
+    or_says(its, 0)
+}
 /// Where a program may put files for a while: what `TMP`, `TEMP` or `USERPROFILE` says, the first one that is there, or else the folder of Windows.
 /// "The function does not verify that the path exists".
 ///

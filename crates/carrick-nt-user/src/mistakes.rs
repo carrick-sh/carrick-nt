@@ -1,5 +1,7 @@
 //! What can go wrong in this crate, and who notices.
 carrick_wire::mistakes! {
+    /// `NUL` is there, so whoever wants a new one hears that it exists.
+    NobodyMakesANewNul => ["carrick-nt-user everybody_may_write_to_the_empty_device" says "0x40000000 1 0x80"];
     /// `//./nul` is one more way to say `NUL`, and a program finds nothing there.
     OnlyTheShortNameIsNul => ["carrick-nt-user a_path_has_a_place_or_an_error" says "the empty device"];
     /// A function has its stack pointer somewhere else, and nobody asks the register that knows the way back.

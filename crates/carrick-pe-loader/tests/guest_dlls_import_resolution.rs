@@ -190,6 +190,7 @@ fn test_guest_dlls_architecture_and_exports() {
             "GetFileInformationByHandleEx",
             "GetFileSizeEx",
             "GetFileType",
+            "GetFinalPathNameByHandleW",
             "GetFullPathNameW",
             "GetLastError",
             "GetModuleFileNameW",

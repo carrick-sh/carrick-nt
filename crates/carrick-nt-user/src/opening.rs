@@ -84,17 +84,17 @@ impl Opening {
             }
         }
     }
-    /// It's the device that has nothing and takes everything. It's always there, nobody makes a new one, and a program may write to it.
+    /// It's the device that has nothing and takes everything. It's always there, and whoever wants a new one gets it too, with no word about that
+    /// (`null_device.json`). Nobody can empty it.
     ///
     /// A program that wants to say with each read where it begins hears that nobody has written that: none on our way opens the device so.
     pub fn is_the_device(self) -> Result<Win32Error, Win32Error> {
-        if self.opens.has(Opens::WITHOUT_A_PLACE) {
-            return Err(Win32Error::INVALID_FUNCTION);
-        }
+        let its_own_place = self.opens.has(Opens::WITHOUT_A_PLACE);
         match self.how {
-            How::New => Err(Win32Error::FILE_EXISTS),
-            How::ThereOrNew => Ok(Win32Error::ALREADY_EXISTS),
-            How::There | How::Emptied | How::ThereAndEmptied => Ok(Win32Error::NONE),
+            How::ThereAndEmptied => Err(Win32Error::INVALID_FUNCTION),
+            _ if its_own_place => Err(Win32Error::INVALID_FUNCTION),
+            How::New if wrong!(NobodyMakesANewNul) => Err(Win32Error::FILE_EXISTS),
+            How::There | How::New | How::Emptied | How::ThereOrNew => Ok(Win32Error::NONE),
         }
     }
     /// It can't be opened for this reason. If only its name isn't there, the program may want a new one, and that can't be.

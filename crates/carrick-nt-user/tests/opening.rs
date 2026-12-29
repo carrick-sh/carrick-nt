@@ -49,14 +49,18 @@ fn what_a_program_wants_of_a_file() {
         .with(Opens::WITHOUT_A_PLACE);
     assert_eq!(opens(READ, 0x4200_0080), Ok(all));
 }
-/// It's always there, and nobody makes a new one. For Go's `os/exec` and the tests of its `os`.
+/// It's always there, also for whoever wants a new one (`null_device.json`). For Go's `os/exec` and the tests of its `os`.
 #[test]
 fn everybody_may_write_to_the_empty_device() {
     for (access, how, flags, its) in [
         (READ, 3, 0x0200_0080, Ok(Win32Error::NONE)),
         (READ | WRITE, 3, 0x80, Ok(Win32Error::NONE)),
         // `os.OpenFile` with `O_CREATE`.
-        (WRITE, 4, 0x80, Ok(Win32Error::ALREADY_EXISTS)),
+        (WRITE, 4, 0x80, Ok(Win32Error::NONE)),
+        // `os.Create`, and with `O_EXCL`.
+        (READ | WRITE, 2, 0x80, Ok(Win32Error::NONE)),
+        (WRITE, 1, 0x80, Ok(Win32Error::NONE)),
+        (WRITE, 5, 0x80, Err(Win32Error::INVALID_FUNCTION)),
         (READ, 3, 0x4000_0000, Err(Win32Error::INVALID_FUNCTION)),
     ] {
         let wants = Opening::of(access, how, flags).expect("a way to open");

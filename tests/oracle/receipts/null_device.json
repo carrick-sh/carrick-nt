@@ -1,0 +1,50 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "null_device",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "asked_on": "our own Windows machine",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "52a6bc10268f53374d4a1b5e63e60966fa0a865004a25c6c5b75a7d978095afa",
+    "binary_hash_sha256": "6444b712334a6ac569565e005a5b2b64e08de1722b98fa29e22935210e7f1a4e",
+    "captured_at_utc": "2026-12-29T02:58:39Z",
+    "runs": 20,
+    "took_ms": [
+      13446,
+      7201,
+      6580,
+      8172,
+      7443,
+      5468,
+      6572,
+      5315,
+      4281,
+      4464,
+      7189,
+      10528,
+      5050,
+      7869,
+      3754,
+      3598,
+      4992,
+      3859,
+      5302,
+      4508
+    ]
+  },
+  "execution": {
+    "command": [
+      "null_device.exe"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "NUL: there true error 0 kind 2\r\n  its whole path: error 777 `\\\\.\\NUL` true\r\n  its attributes: 0x20 error 777\r\nnul: there true error 0 kind 2\r\n  its whole path: error 777 `\\\\.\\nul` true\r\n  its attributes: 0x20 error 777\r\nNUL:: there true error 0 kind 2\r\n  its whole path: error 777 `\\\\.\\NUL` true\r\n  its attributes: 0x20 error 777\r\nNUL and a space: there true error 0 kind 2\r\n  its whole path: error 777 `\\\\.\\NUL` true\r\n  its attributes: 0x20 error 777\r\nNUL.txt: there false error 2 kind 0\r\n  its whole path: error 777 `` false\r\n  its attributes: 0xffffffff error 2\r\nNULL: there false error 2 kind 0\r\n  its whole path: error 777 `` false\r\n  its attributes: 0xffffffff error 2\r\n\\\\.\\NUL: there true error 0 kind 2\r\n  its whole path: error 777 `\\\\.\\NUL` true\r\n  its attributes: 0xffffffff error 87\r\n\\\\.\\nul: there true error 0 kind 2\r\n  its whole path: error 777 `\\\\.\\nul` true\r\n  its attributes: 0xffffffff error 87\r\n\\\\?\\NUL: there true error 0 kind 2\r\n  its whole path: error 777 `\\\\?\\NUL` true\r\n  its attributes: 0xffffffff error 87\r\n//./NUL: there true error 0 kind 2\r\n  its whole path: error 777 `\\\\.\\NUL` true\r\n  its attributes: 0xffffffff error 87\r\n.\\NUL: there true error 0 kind 2\r\n  its whole path: error 777 `\\\\.\\NUL` true\r\n  its attributes: 0x20 error 777\r\nC:\\NUL: there true error 0 kind 2\r\n  its whole path: error 777 `\\\\.\\NUL` true\r\n  its attributes: 0x20 error 777\r\nC:\\Windows\\NUL: there true error 0 kind 2\r\n  its whole path: error 777 `\\\\.\\NUL` true\r\n  its attributes: 0x20 error 777\r\nC:\\nobody\\NUL: there false error 3 kind 0\r\n  its whole path: error 777 `\\\\.\\NUL` true\r\n  its attributes: 0xffffffff error 3\r\na new one: there true error 0 kind 2\r\nalways a new one: there true error 0 kind 2\r\nopen or make: there true error 0 kind 2\r\nopen and empty: there false error 1 kind 0\r\nfor nothing: there true error 0 kind 2\r\n  a read: 0 error 5 count 0, nothing written true\r\n  a write: 0 error 5 count 0\r\nfor writing: there true error 0 kind 2\r\n  a read: 0 error 5 count 0, nothing written true\r\n  a write: 1 error 777 count 5\r\nas a folder: there true error 0 kind 2\r\n  a read: 1 error 777 count 0, nothing written true\r\n  a write: 0 error 5 count 0\r\nfor both: there true error 0 kind 2\r\n  a read: 1 error 777 count 0, nothing written true\r\n  a read of nothing: 1 error 777 count 0, nothing written true\r\n  a write: 1 error 777 count 5\r\n  a write of nothing: 1 error 777 count 0\r\n  a read after that: 1 error 777 count 0, nothing written true\r\n  to 100: 1 error 777 now 100\r\n  7 further: 1 error 777 now 107\r\n  the end: 1 error 777 now 0\r\n  before the beginning: 0 error 131 now -77\r\n  its size: 1 error 777\r\n    0\r\n  all is written: 0 error 1\r\n  a console's mode: 0 error 6\r\n    77\r\n  about it: 0 error 1\r\n    attributes 0x0 links 0\r\n  more: 1 error 777\r\n    end 0 links 1 folder 0\r\n  its last path: 0 error 87 ``\r\n  it's closed: 1 error 777\r\nattributes and more: 0 error 87\r\n  0x0 length 0\r\ndelete it: 0 error 5\r\noverlapped: there true error 0 kind 2\r\n  a read: 0 error 38 count 0\r\n    in the end: 0 error 996 count 77\r\n    status 0x103 length 0\r\n  a write: 1 error 777 count 8\r\n    in the end: 1 error 0 count 8\r\n    status 0x0 length 8\r\n  with a port: true error 777\r\n  a read: 0 error 38\r\n    a packet: 0 error 258 count 77 key 77 ours false\r\n  a write: 1 error 777\r\n    a packet: 1 error 777 count 8 key 5 ours true\r\n",
+    "stdout_base64": "TlVMOiB0aGVyZSB0cnVlIGVycm9yIDAga2luZCAyDQogIGl0cyB3aG9sZSBwYXRoOiBlcnJvciA3NzcgYFxcLlxOVUxgIHRydWUNCiAgaXRzIGF0dHJpYnV0ZXM6IDB4MjAgZXJyb3IgNzc3DQpudWw6IHRoZXJlIHRydWUgZXJyb3IgMCBraW5kIDINCiAgaXRzIHdob2xlIHBhdGg6IGVycm9yIDc3NyBgXFwuXG51bGAgdHJ1ZQ0KICBpdHMgYXR0cmlidXRlczogMHgyMCBlcnJvciA3NzcNCk5VTDo6IHRoZXJlIHRydWUgZXJyb3IgMCBraW5kIDINCiAgaXRzIHdob2xlIHBhdGg6IGVycm9yIDc3NyBgXFwuXE5VTGAgdHJ1ZQ0KICBpdHMgYXR0cmlidXRlczogMHgyMCBlcnJvciA3NzcNCk5VTCBhbmQgYSBzcGFjZTogdGhlcmUgdHJ1ZSBlcnJvciAwIGtpbmQgMg0KICBpdHMgd2hvbGUgcGF0aDogZXJyb3IgNzc3IGBcXC5cTlVMYCB0cnVlDQogIGl0cyBhdHRyaWJ1dGVzOiAweDIwIGVycm9yIDc3Nw0KTlVMLnR4dDogdGhlcmUgZmFsc2UgZXJyb3IgMiBraW5kIDANCiAgaXRzIHdob2xlIHBhdGg6IGVycm9yIDc3NyBgYCBmYWxzZQ0KICBpdHMgYXR0cmlidXRlczogMHhmZmZmZmZmZiBlcnJvciAyDQpOVUxMOiB0aGVyZSBmYWxzZSBlcnJvciAyIGtpbmQgMA0KICBpdHMgd2hvbGUgcGF0aDogZXJyb3IgNzc3IGBgIGZhbHNlDQogIGl0cyBhdHRyaWJ1dGVzOiAweGZmZmZmZmZmIGVycm9yIDINClxcLlxOVUw6IHRoZXJlIHRydWUgZXJyb3IgMCBraW5kIDINCiAgaXRzIHdob2xlIHBhdGg6IGVycm9yIDc3NyBgXFwuXE5VTGAgdHJ1ZQ0KICBpdHMgYXR0cmlidXRlczogMHhmZmZmZmZmZiBlcnJvciA4Nw0KXFwuXG51bDogdGhlcmUgdHJ1ZSBlcnJvciAwIGtpbmQgMg0KICBpdHMgd2hvbGUgcGF0aDogZXJyb3IgNzc3IGBcXC5cbnVsYCB0cnVlDQogIGl0cyBhdHRyaWJ1dGVzOiAweGZmZmZmZmZmIGVycm9yIDg3DQpcXD9cTlVMOiB0aGVyZSB0cnVlIGVycm9yIDAga2luZCAyDQogIGl0cyB3aG9sZSBwYXRoOiBlcnJvciA3NzcgYFxcP1xOVUxgIHRydWUNCiAgaXRzIGF0dHJpYnV0ZXM6IDB4ZmZmZmZmZmYgZXJyb3IgODcNCi8vLi9OVUw6IHRoZXJlIHRydWUgZXJyb3IgMCBraW5kIDINCiAgaXRzIHdob2xlIHBhdGg6IGVycm9yIDc3NyBgXFwuXE5VTGAgdHJ1ZQ0KICBpdHMgYXR0cmlidXRlczogMHhmZmZmZmZmZiBlcnJvciA4Nw0KLlxOVUw6IHRoZXJlIHRydWUgZXJyb3IgMCBraW5kIDINCiAgaXRzIHdob2xlIHBhdGg6IGVycm9yIDc3NyBgXFwuXE5VTGAgdHJ1ZQ0KICBpdHMgYXR0cmlidXRlczogMHgyMCBlcnJvciA3NzcNCkM6XE5VTDogdGhlcmUgdHJ1ZSBlcnJvciAwIGtpbmQgMg0KICBpdHMgd2hvbGUgcGF0aDogZXJyb3IgNzc3IGBcXC5cTlVMYCB0cnVlDQogIGl0cyBhdHRyaWJ1dGVzOiAweDIwIGVycm9yIDc3Nw0KQzpcV2luZG93c1xOVUw6IHRoZXJlIHRydWUgZXJyb3IgMCBraW5kIDINCiAgaXRzIHdob2xlIHBhdGg6IGVycm9yIDc3NyBgXFwuXE5VTGAgdHJ1ZQ0KICBpdHMgYXR0cmlidXRlczogMHgyMCBlcnJvciA3NzcNCkM6XG5vYm9keVxOVUw6IHRoZXJlIGZhbHNlIGVycm9yIDMga2luZCAwDQogIGl0cyB3aG9sZSBwYXRoOiBlcnJvciA3NzcgYFxcLlxOVUxgIHRydWUNCiAgaXRzIGF0dHJpYnV0ZXM6IDB4ZmZmZmZmZmYgZXJyb3IgMw0KYSBuZXcgb25lOiB0aGVyZSB0cnVlIGVycm9yIDAga2luZCAyDQphbHdheXMgYSBuZXcgb25lOiB0aGVyZSB0cnVlIGVycm9yIDAga2luZCAyDQpvcGVuIG9yIG1ha2U6IHRoZXJlIHRydWUgZXJyb3IgMCBraW5kIDINCm9wZW4gYW5kIGVtcHR5OiB0aGVyZSBmYWxzZSBlcnJvciAxIGtpbmQgMA0KZm9yIG5vdGhpbmc6IHRoZXJlIHRydWUgZXJyb3IgMCBraW5kIDINCiAgYSByZWFkOiAwIGVycm9yIDUgY291bnQgMCwgbm90aGluZyB3cml0dGVuIHRydWUNCiAgYSB3cml0ZTogMCBlcnJvciA1IGNvdW50IDANCmZvciB3cml0aW5nOiB0aGVyZSB0cnVlIGVycm9yIDAga2luZCAyDQogIGEgcmVhZDogMCBlcnJvciA1IGNvdW50IDAsIG5vdGhpbmcgd3JpdHRlbiB0cnVlDQogIGEgd3JpdGU6IDEgZXJyb3IgNzc3IGNvdW50IDUNCmFzIGEgZm9sZGVyOiB0aGVyZSB0cnVlIGVycm9yIDAga2luZCAyDQogIGEgcmVhZDogMSBlcnJvciA3NzcgY291bnQgMCwgbm90aGluZyB3cml0dGVuIHRydWUNCiAgYSB3cml0ZTogMCBlcnJvciA1IGNvdW50IDANCmZvciBib3RoOiB0aGVyZSB0cnVlIGVycm9yIDAga2luZCAyDQogIGEgcmVhZDogMSBlcnJvciA3NzcgY291bnQgMCwgbm90aGluZyB3cml0dGVuIHRydWUNCiAgYSByZWFkIG9mIG5vdGhpbmc6IDEgZXJyb3IgNzc3IGNvdW50IDAsIG5vdGhpbmcgd3JpdHRlbiB0cnVlDQogIGEgd3JpdGU6IDEgZXJyb3IgNzc3IGNvdW50IDUNCiAgYSB3cml0ZSBvZiBub3RoaW5nOiAxIGVycm9yIDc3NyBjb3VudCAwDQogIGEgcmVhZCBhZnRlciB0aGF0OiAxIGVycm9yIDc3NyBjb3VudCAwLCBub3RoaW5nIHdyaXR0ZW4gdHJ1ZQ0KICB0byAxMDA6IDEgZXJyb3IgNzc3IG5vdyAxMDANCiAgNyBmdXJ0aGVyOiAxIGVycm9yIDc3NyBub3cgMTA3DQogIHRoZSBlbmQ6IDEgZXJyb3IgNzc3IG5vdyAwDQogIGJlZm9yZSB0aGUgYmVnaW5uaW5nOiAwIGVycm9yIDEzMSBub3cgLTc3DQogIGl0cyBzaXplOiAxIGVycm9yIDc3Nw0KICAgIDANCiAgYWxsIGlzIHdyaXR0ZW46IDAgZXJyb3IgMQ0KICBhIGNvbnNvbGUncyBtb2RlOiAwIGVycm9yIDYNCiAgICA3Nw0KICBhYm91dCBpdDogMCBlcnJvciAxDQogICAgYXR0cmlidXRlcyAweDAgbGlua3MgMA0KICBtb3JlOiAxIGVycm9yIDc3Nw0KICAgIGVuZCAwIGxpbmtzIDEgZm9sZGVyIDANCiAgaXRzIGxhc3QgcGF0aDogMCBlcnJvciA4NyBgYA0KICBpdCdzIGNsb3NlZDogMSBlcnJvciA3NzcNCmF0dHJpYnV0ZXMgYW5kIG1vcmU6IDAgZXJyb3IgODcNCiAgMHgwIGxlbmd0aCAwDQpkZWxldGUgaXQ6IDAgZXJyb3IgNQ0Kb3ZlcmxhcHBlZDogdGhlcmUgdHJ1ZSBlcnJvciAwIGtpbmQgMg0KICBhIHJlYWQ6IDAgZXJyb3IgMzggY291bnQgMA0KICAgIGluIHRoZSBlbmQ6IDAgZXJyb3IgOTk2IGNvdW50IDc3DQogICAgc3RhdHVzIDB4MTAzIGxlbmd0aCAwDQogIGEgd3JpdGU6IDEgZXJyb3IgNzc3IGNvdW50IDgNCiAgICBpbiB0aGUgZW5kOiAxIGVycm9yIDAgY291bnQgOA0KICAgIHN0YXR1cyAweDAgbGVuZ3RoIDgNCiAgd2l0aCBhIHBvcnQ6IHRydWUgZXJyb3IgNzc3DQogIGEgcmVhZDogMCBlcnJvciAzOA0KICAgIGEgcGFja2V0OiAwIGVycm9yIDI1OCBjb3VudCA3NyBrZXkgNzcgb3VycyBmYWxzZQ0KICBhIHdyaXRlOiAxIGVycm9yIDc3Nw0KICAgIGEgcGFja2V0OiAxIGVycm9yIDc3NyBjb3VudCA4IGtleSA1IG91cnMgdHJ1ZQ0K",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

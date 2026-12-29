@@ -91,7 +91,13 @@ Whoever starts a program can give it files (`Program::with_files`). They lie on 
 - **Every file has the mark "only for reading",** `0x1`, and not `0x20`, which says that nobody has saved it elsewhere yet. A program can't take the mark away.
 - **A program that shares a file with nobody has it for itself on Windows,** and the next one that opens it hears error 32. Here that says nothing: all files stay as they are, so nobody can stand in anybody's way.
 - **A folder's names come in the order of their bytes:** `B` before `a`. Windows puts them in the order of their large letters. Microsoft's page promises no order.
-- **`NUL` can be opened, read, written and closed,** and that is all: nobody has written `GetFileAttributesW` or the length for it yet, and who opens it with `FILE_FLAG_OVERLAPPED` hears error 1.
+- **`NUL` can be opened, read, written and closed,** and the rest differs (`null_device.json`). No program on our way needs it: Go's `os/exec` and the tests of its `os` and `html/template` only open, read and write it. `windows.rs` names each line.
+  - `NUL:`, `NUL` with a space behind it, and `\\?\NUL` aren't known, and give error 123, 2 and 3.
+  - `NUL` behind a folder that isn't there opens. Windows says error 3.
+  - `GetFileAttributesW` and `GetFileAttributesExW` find nothing under the name, error 2. Windows gives the first one `0x20` for the short names, and says error 87 otherwise. `DeleteFileW` says 2 here and 5 there.
+  - `SetFilePointerEx`, `GetFileSizeEx`, `GetFileInformationByHandle` and `GetFileInformationByHandleEx` refuse its handle with error 6. On Windows a place can be set, the length is 0, and the third says error 1.
+  - With `FILE_FLAG_OVERLAPPED` it can't be opened, error 1.
+- **`GetFinalPathNameByHandleW` isn't written for files,** and says error 1. For `NUL` it says 87, as on Windows.
 - **There are no other drives, no network, no second streams of a file and no links.** `C:\` has the mark of a folder and no others, and the length 0.
 - **No name is longer than 255 bytes in UTF-8.** Windows counts 255 units of UTF-16.
 - **The volume says that it's `carrick`, and not `NTFS`.** It keeps the case of names, has them in UTF-16, and nobody can write on it (`0x80006`). It doesn't have the many other things that NTFS says of itself, such as opening a file by its number, so a program doesn't go on to ask for them. Windows' answers are in `folder_lists.json`. That program makes its own files, so it can't run here yet.
@@ -169,8 +175,6 @@ We chose these, and real Windows may do something else.
 - `FormatMessageW` says the same for every language but English as for German, where Windows has no words either (`pipes_and_words.json`).
 - `FormatMessageW` with too little room writes as much as fits, with a zero behind it. The recording shows only that the first letter is there.
 - `ReadFile` for a file with a place in an `OVERLAPPED` sets its event also if it's at the end.
-- `nul` behind the path of any folder is the empty device. Windows was asked about `C:\nul`.
-- `//./nul` is the empty device too. Whoever wants a new `NUL` hears error 80, and whoever opens it or makes one if it isn't there finds error 183 and has it. Windows was asked only with a program that opens it for reading. `null_device` asks the rest.
 - `LoadLibraryExW` refuses anything but null for its second argument, which Microsoft's page calls reserved.
 - `CreateThread` in a function that hears of the program's end leaves error 5. The recording shows only that there is no thread (`last_words-makes.json`).
 - If a function that hears of the program's end makes a mistake that nobody handles, the program ends with that exception's code, and not with the one it gave to `ExitProcess`.

@@ -285,6 +285,12 @@ pub const HANDLER_ENDS: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/handler_ends",
     kind: Kind::Program,
 };
+/// `NUL`: which names mean it, how it's opened, and what each call says of it.
+pub const NULL_DEVICE: Kept = Kept {
+    file: "null_device.exe",
+    package: "crates/carrick-conformance-nt/fixtures/null_device",
+    kind: Kind::Program,
+};
 /// Opening and reading a file, and what a handle and a name say of it.
 pub const FILE_OPENS: Kept = Kept {
     file: "file_opens.exe",
@@ -377,7 +383,7 @@ pub const BCRYPTPRIMITIVES: Kept = Kept {
     package: "crates/carrick-bcryptprimitives",
     kind: Kind::Library,
 };
-pub const ALL: [Kept; 48] = [
+pub const ALL: [Kept; 49] = [
     HELLO_CONSOLE,
     ECHO_CMDLINE_ENV,
     START_STATE,
@@ -411,6 +417,7 @@ pub const ALL: [Kept; 48] = [
     RUST_ASKS,
     HANDLER_ENDS,
     FILE_OPENS,
+    NULL_DEVICE,
     WHAT_FOLLOWS,
     FOLDER_LISTS,
     LAST_THREAD,
@@ -448,7 +455,7 @@ const fn ends(name: &'static str, kept: Kept, words: &'static [&'static str]) ->
     Recording { name, kept, words }
 }
 /// Every recording that there must be.
-pub const RECORDINGS: [Recording; 100] = [
+pub const RECORDINGS: [Recording; 101] = [
     plain("hello_console", HELLO_CONSOLE),
     Recording {
         name: "echo_cmdline_env",
@@ -545,6 +552,7 @@ pub const RECORDINGS: [Recording; 100] = [
     plain("address_waits", ADDRESS_WAITS),
     plain("rust_asks", RUST_ASKS),
     plain("file_opens", FILE_OPENS),
+    plain("null_device", NULL_DEVICE),
     plain("what_follows", WHAT_FOLLOWS),
     ends("what_follows-leaves", WHAT_FOLLOWS, &["leaves"]),
     ends("what_follows-stays", WHAT_FOLLOWS, &["stays"]),
