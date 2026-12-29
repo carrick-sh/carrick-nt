@@ -7,7 +7,7 @@ use crate::{
     threads::ThreadNr,
 };
 use carrick_arch::{Arch, Rights, UserVa};
-use carrick_files::{FileEnd, Name, Node, ReadEnd};
+use carrick_files::{Asker, FileEnd, Name, Node, ReadEnd};
 use carrick_kernel::{Cx, Launch};
 use carrick_mem::{AccessError, Sys, Transfer};
 use carrick_nt_abi::{PageKind, Protection};
@@ -61,15 +61,21 @@ fn file<S: Sys>(
     let root = what.image.and_then(|image| Node::root_of(image).ok());
     let root = root.ok_or(REFUSED)?;
     let name = Name::new(PROGRAM.as_bytes()).map_err(|_| REFUSED)?;
-    let there = root.lookup(&mut cx.at, &cx.me, name, Until::default());
+    let by = Asker::nobody(&cx.me);
+    let there = root.lookup(&mut cx.at, &by, name, Until::default());
     let file = there.map_err(refused)?.ok_or(StartError::NotFound)?;
-    let its = file.attr(&mut cx.at, &cx.me, Until::default());
-    let len = FileLen(its.map_err(refused)?.size);
+    let len = len_of(cx, &file)?;
     if wrong!(ACutIsFoundLate) {
         return Ok(file);
     }
     let all_there = needs.is_in(len) || wrong!(ACutProgramStarts);
     all_there.then_some(file).ok_or(REFUSED)
+}
+/// A function of its own, because all that is known of a file is on the stack meanwhile.
+#[inline(never)]
+fn len_of<S: Sys>(cx: &mut Cx<'_, S>, file: &Node<S>) -> Result<FileLen, StartError> {
+    let its = file.attr(&mut cx.at, &Asker::nobody(&cx.me), Until::default());
+    Ok(FileLen(its.map_err(refused)?.size))
 }
 /// The program's own memory isn't as the list says.
 fn not_there(why: AccessError) -> StartError {
@@ -85,7 +91,7 @@ fn refused(why: FileEnd) -> StartError {
     match why {
         FileEnd::Ended(_) => StartError::Killed,
         FileEnd::NoMemory => StartError::NoMemory,
-        FileEnd::Damaged | FileEnd::OtherKind => REFUSED,
+        FileEnd::Damaged | FileEnd::OtherKind | FileEnd::Gone => REFUSED,
     }
 }
 /// Its bytes go there while it can be written to, and then it gets its own rights.

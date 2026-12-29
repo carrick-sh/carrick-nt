@@ -7,7 +7,7 @@ use crate::{
     port, reads,
     regs::{AskedRegs, Call, NtRegs},
     stops::{self, Over, Starts, Stops, Wish},
-    threads, timers, turns, waits,
+    threads, timers, turns, waits, watches,
 };
 use carrick_arch::{Access, Arch, PAGE, Pages, UserVa, VaRange};
 use carrick_kernel::{Cx, Kill, Stream, StreamEnd};
@@ -108,8 +108,11 @@ where
         Some(NtServiceId::ListsFolder) => files::list(cx, me, call),
         Some(NtServiceId::KeepsFolder) => files::keep_folder(cx, me, call),
         Some(NtServiceId::TellsFolder) => files::tell_folder(cx, me, call),
-        // The core has no sleepers by a key yet.
-        Some(NtServiceId::WatchesValue | NtServiceId::WakesWatchers) => Err(Early::Unwritten),
+        Some(NtServiceId::WatchesValue) => watches::watch(cx, me, call),
+        Some(NtServiceId::WakesWatchers) => {
+            watches::wake(cx, me, call);
+            Ok(())
+        }
         None => Err(Early::Unwritten),
     };
     let status = match done {

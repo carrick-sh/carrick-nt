@@ -35,6 +35,7 @@ mod threads;
 mod timers;
 mod turns;
 mod waits;
+mod watches;
 
 pub use exception::{Exception, Stopped};
 pub use nt::{NT, Nt};

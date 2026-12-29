@@ -1045,3 +1045,49 @@ fn a_program_asks_about_itself() {
         nothing_is_left(machine);
     })
 }
+/// `WaitOnAddress` with a page that nobody has touched yet, with a value on both sides of a page's end, and where nothing is. No time passes for any of them.
+#[test]
+fn a_value_may_lie_anywhere() {
+    alone(|| {
+        const PLACE: u64 = 0x5000_0000;
+        const RESERVES_AND_COMMITS: u64 = 0x3000;
+        const MAY_WRITE: u64 = 4;
+        const NOWHERE: NtStatus = NtStatus::STATUS_ACCESS_VIOLATION;
+        const UNTOUCHED: &str = "a page that nobody has touched";
+        let watch = |at, was, len| asks(NtServiceId::WatchesValue, [at, was, len, 0]);
+        let two = [PLACE, 0x2000, RESERVES_AND_COMMITS, MAY_WRITE];
+        let end = PLACE + 0x2000;
+        let all = [
+            asks(NtServiceId::AllocatesMemory, two),
+            watch(PLACE + 8, 0, 8),
+            watch(PLACE + 0xffc, 0, 8),
+            watch(PLACE + 0xffc, 1 << 32, 8),
+            watch(PLACE + 0xfff, 0, 2),
+            watch(end - 4, 0, 8),
+            watch(end - 8, 0, 8),
+            watch(end, 0, 1),
+            watch(u64::MAX - 3, 0, 8),
+            watch(0, 0, 4),
+            watch(PLACE, 0, 3),
+        ];
+        let machine = machine(1);
+        let found = found(&all, run(&machine, calls_with(&all, &[])));
+        expect(
+            &found,
+            &[
+                (OK, "two pages"),
+                (TIME_OVER, UNTOUCHED),
+                (TIME_OVER, "one half in the next page"),
+                (OK, "the upper half is another one"),
+                (TIME_OVER, "one byte in each page"),
+                (NOWHERE, "its second half is behind the last page"),
+                (TIME_OVER, "the last 8 bytes"),
+                (NOWHERE, "a page that isn't there"),
+                (NOWHERE, "it ends behind the last address"),
+                (NOWHERE, "nowhere"),
+                (NtStatus::STATUS_INVALID_PARAMETER, "3 bytes"),
+            ],
+        );
+        nothing_is_left(machine);
+    })
+}

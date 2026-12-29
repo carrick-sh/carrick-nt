@@ -15,6 +15,7 @@ use crate::{
     timers::{There, Timer},
     turns,
     waits::Waitable,
+    watches::Watchers,
 };
 use carrick_arch::{Arch, UserVa};
 use carrick_files::Node;
@@ -43,9 +44,12 @@ pub struct Nt<S: Sys> {
     /// Each that runs is in a CPU's clock, and [`Personality::audit`] shows it there.
     pub(crate) timers: Pool<Timer<S>>,
     pub(crate) timers_there: Locked<There, ObjectL, S>,
+    /// Kept for ever, as this is, and not in here: all of this is on the stack while it's made.
+    watchers: &'static Watchers<S>,
 }
 impl<S: Sys> Nt<S> {
-    pub fn new(at: &mut At<'_, Top>) -> Result<Self, NoMemory> {
+    /// It keeps the secret, so that no program can choose with whom it shares a queue.
+    pub fn new(at: &mut At<'_, Top>, secret: Secret) -> Result<Self, NoMemory> {
         Ok(Nt {
             threads: Pool::listed::<S, _>(at)?,
             processes: Pool::new::<S>(),
@@ -57,6 +61,7 @@ impl<S: Sys> Nt<S> {
             numbers: Locked::new(Numbers::none()),
             timers: Pool::listed::<S, _>(at)?,
             timers_there: Locked::new(There::NONE),
+            watchers: Watchers::kept(at, secret)?,
         })
     }
     /// It has no thread yet. A function of its own, because each part of it is on the stack before it's in its place.
@@ -160,6 +165,10 @@ impl<S: Sys> NtThread<S> {
     /// How others stop it, and ask it.
     pub(crate) fn stops(&self) -> &Stops<S> {
         &self.itself().stops
+    }
+    /// Those who sleep on an address.
+    pub(crate) fn watchers(&self) -> &Watchers<S> {
+        self.process.kind.watchers
     }
     /// As somebody who waits, and who has mutexes.
     pub(crate) fn itself(&self) -> &Itself<S> {

@@ -26,6 +26,22 @@ carrick_wire::mistakes! {
     UpperHalvesAreForgotten => ["carrick-nt it_goes_on_with_what_a_handler_chose" says "the upper half"];
     /// A handle has been closed, and it's still good.
     AClosedHandleStays => ["carrick-nt a_thread_comes_and_goes" says "a closed handle"];
+    /// Two threads sleep on two bytes of one word, and a wake for one byte ends both sleeps.
+    TheNextByteIsTheSame => ["carrick-nt threads_sleep_on_an_address_as_on_windows" says "address_waits.exe isn't as on Windows"];
+    /// `WakeByAddressSingle` wakes all.
+    OneWakeIsForAll => ["carrick-nt threads_sleep_on_an_address_as_on_windows" says "address_waits.exe isn't as on Windows"];
+    /// Two programs have something at the same address, and a wake in one of them ends a sleep in the other.
+    AnAddressIsEverybodys => ["carrick-guest-nt watches::tests::a_wake_stays_in_its_program" says "somebody else has woken it"];
+    /// A thread sleeps on an address and is asked for its registers. The wake comes just then, and the thread sleeps for good.
+    AWakePassesAThreadThatIsAsked => ["carrick-guest-nt watches::tests::who_is_asked_misses_no_wake" says "its wake is lost"];
+    /// Two threads sleep on an address, and the first is suspended. The next wake is for the second one.
+    ASuspendedThreadLosesItsPlace => ["carrick-nt a_suspended_sleeper_keeps_its_place" says "address_rules.exe isn't as on Windows"];
+    /// A sleeper is asked for its registers and woken before it has run. It takes the wake, and the question is lost.
+    AWakeHidesAQuestion => ["carrick-guest-nt watches::tests::a_wake_hides_no_question" says "it never answers", "carrick-guest-nt watches::tests::a_wake_hides_no_stop" says "it never answers"];
+    /// A thread is suspended while it sleeps on an address, and somebody wakes it. It runs on, and nobody has let it go.
+    ASleeperIsNeverStopped => ["carrick-nt a_suspended_sleeper_keeps_its_place" says "address_rules.exe isn't as on Windows"];
+    /// Nobody has touched a page yet, and whoever watches a value there hears that it can't be read.
+    APageThatIsntThereIsAFault => ["carrick-nt a_value_may_lie_anywhere" says "a page that nobody has touched"];
     /// A port gives out the packet that came last.
     TheNewestPacketComesFirst => ["carrick-nt packets_come_out_in_order" says "the first of three"];
     /// There are several packets and room for all, and only one comes.

@@ -39,7 +39,10 @@ A program sees something else here than on real Windows, and it's meant to be so
 - **A program that writes into its block at `0x1480` by itself finds the value there, and not with `TlsGetValue`.** A value counts for `TlsGetValue` only if `TlsSetValue` has put it there since the slot was given out. That is how a new slot is empty for every thread without going through all of them. Programs built by Go do both with their own instructions.
 - **A program that reads its block at `0x1480 + 8 * slot` by itself may find an old value.** If a slot was given back and given out again, `TlsGetValue` says 0 for it, and the old value still lies there until the thread sets a new one. A program that asks for its slots once and keeps them never sees that.
 - **Whether a value is an old one is known by a number that begins again after 2^32 changes of a slot.** A thread that has kept a value from exactly that long ago would find it again.
-- **`WaitOnAddress` watches 1, 2 or 4 bytes.** With 8 it says that nobody has written it (error 1), and Windows takes those too (`address_waits.json`). The kernel under us reads 4 bytes in one step and not 8. With two steps a wake could be lost. What Windows does with 8 bytes in other cases, nobody has asked yet.
+- **A thread that sleeps in `WaitOnAddress` comes back from it if another thread asks for its registers or changes them** (`GetThreadContext`, `SetThreadContext`). It can't answer in its sleep, and a wake could pass it meanwhile. Microsoft's page says that the function may return for no reason, so each program looks again. What Windows does then, nobody has asked. A thread that is only suspended sleeps on in its place, as on Windows (`address_rules.json`).
+- **If the time of such a sleep is over while its thread is suspended, the thread has no place there any more.** The next wake for one is for the next sleeper. Nobody has asked Windows.
+- **A value of 8 bytes for `WaitOnAddress` needs a wake after each change.** We read it in two halves. Suppose a program changes it from (0, 1) to (1, 0) and wakes nobody, because nobody can sleep on (0, 1). Then a thread that comes just now can find a 0 in both halves and sleep on that. A value that lies in one word of 4 bytes never has that, and neither does a count that only goes up.
+- **If another thread takes the value's memory away just as `WaitOnAddress` begins, it may say error 998.** Nobody has asked Windows. If nothing is there from the beginning, that's an exception, as on Windows.
 
 ## Memory
 - **Committed pages can still be missing.** Windows says no at once if it hasn't enough memory for what a program commits. Here each page comes with its first touch, and if there is no memory for it then, the program ends. The kernel under us doesn't say yet how much is left.
@@ -289,8 +292,6 @@ No program on our way needs one of these. The libraries of Go and Rust use none 
 
 ## Windows has answered, and we differ for now
 None of these is meant to stay. Each is recorded, but for one.
-
-**Nobody sleeps on an address yet.** Programs find `WaitOnAddress` and both functions that end such a sleep, and a wrong length is refused as on Windows (`address_waits.exe`). With a right one the kernel says that it isn't written (error 1), whatever the value is, and a wake does nothing. So a thread that would sleep there goes on at once. Rust's `Mutex` and `Condvar` stand on this. A program in Rust doesn't start yet, because it also names a mutex and a pipe.
 
 **Program files** (`image_rules.exe`)
 

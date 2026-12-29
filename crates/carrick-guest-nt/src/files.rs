@@ -11,7 +11,7 @@ use crate::{
     stops::{Over, Stops},
 };
 use carrick_arch::Arch;
-use carrick_files::{Attr, FileEnd, Kind, Mark, Name, Node, ReadEnd};
+use carrick_files::{Asker, Attr, FileEnd, Kind, ListedEnd, Mark, Name, Node, ReadEnd};
 use carrick_kernel::Cx;
 use carrick_mem::{AccessError, Pooled, Ref, Space, Sys, Transfer, UserRange};
 use carrick_nt_abi::{
@@ -122,6 +122,8 @@ fn no_file(why: FileEnd) -> Early {
         FileEnd::NoMemory => NtStatus::STATUS_NO_MEMORY.into(),
         FileEnd::Damaged => NtStatus::STATUS_FILE_CORRUPT_ERROR.into(),
         FileEnd::OtherKind => NtStatus::STATUS_INVALID_DEVICE_REQUEST.into(),
+        // Nothing in an image goes away.
+        FileEnd::Gone => NtStatus::STATUS_OBJECT_NAME_NOT_FOUND.into(),
     }
 }
 const BACKSLASH: u16 = b'\\' as u16;
@@ -201,12 +203,12 @@ where
     let mut after = Mark::default();
     loop {
         let got = asks(cx, mine, |cx, until| {
-            let me = &cx.me;
-            let found = above.list(&mut cx.at, me, after, until, |at, one| {
+            let by = &Asker::nobody(&cx.me);
+            let found = above.list(&mut cx.at, by, after, until, |at, one| {
                 let its = str::from_utf8(one.name.bytes()).ok();
                 let units = its.into_iter().flat_map(str::encode_utf16);
                 if its.is_some() && is_same_name(units, wanted.iter().copied()) {
-                    return ControlFlow::Break(Some(above.lookup(at, me, one.name, until)));
+                    return ControlFlow::Break(Some(above.lookup(at, by, one.name, until)));
                 }
                 after = one.mark;
                 *looked = looked.saturating_add(1);
@@ -216,9 +218,13 @@ where
                 ControlFlow::Continue(())
             })?;
             Ok(match found {
-                ControlFlow::Continue(()) => ControlFlow::Break(None),
-                ControlFlow::Break(Some(found)) => ControlFlow::Break(found?),
-                ControlFlow::Break(None) => ControlFlow::Continue(()),
+                ListedEnd::Done => ControlFlow::Break(None),
+                ListedEnd::Break(Some(found)) => ControlFlow::Break(found?),
+                ListedEnd::Break(None) => ControlFlow::Continue(()),
+                ListedEnd::More(mark) => {
+                    after = mark;
+                    ControlFlow::Continue(())
+                }
             })
         })?;
         match got {
@@ -238,7 +244,7 @@ where
     let image = me.process.image.as_ref().ok_or(no_drive)?;
     let drive = Name::new(DRIVE.as_bytes()).map_err(|_| no_drive)?;
     let drive = asks(cx, mine, |cx, until| {
-        image.lookup(&mut cx.at, &cx.me, drive, until)
+        image.lookup(&mut cx.at, &Asker::nobody(&cx.me), drive, until)
     })?;
     goes_down(cx, mine, drive.ok_or(no_drive)?, path)
 }
@@ -247,7 +253,9 @@ fn about<S: Sys>(cx: &mut Cx<'_, S>, mine: &Stops<S>, node: &Node<S>) -> Result<
 where
     <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
 {
-    asks(cx, mine, |cx, until| node.attr(&mut cx.at, &cx.me, until))
+    asks(cx, mine, |cx, until| {
+        node.attr(&mut cx.at, &Asker::nobody(&cx.me), until)
+    })
 }
 /// How far a path has gone.
 struct Here<S: Sys> {
@@ -790,10 +798,11 @@ where
     let mut looked = 0u32;
     asks(cx, mine, |cx, until| {
         let (me, space) = (&cx.me, &*cx.space);
+        let by = &Asker::nobody(me);
         let after = Mark(next.saturating_sub(DOTS));
-        file.node.list(&mut cx.at, me, after, until, |at, one| {
-            let its = file.node.lookup(at, me, one.name, until);
-            let attr = its.and_then(|its| its.ok_or(FileEnd::Damaged)?.attr(at, me, until));
+        let ended = file.node.list(&mut cx.at, by, after, until, |at, one| {
+            let its = file.node.lookup(at, by, one.name, until);
+            let attr = its.and_then(|its| its.ok_or(FileEnd::Damaged)?.attr(at, by, until));
             let attr = match attr {
                 Ok(attr) => attr,
                 Err(why) => return ControlFlow::Break(Pause::File(why)),
@@ -808,6 +817,14 @@ where
                 return ControlFlow::Break(Pause::Turn);
             }
             ControlFlow::Continue(())
+        })?;
+        Ok(match ended {
+            ListedEnd::Done => ControlFlow::Continue(()),
+            ListedEnd::Break(why) => ControlFlow::Break(why),
+            ListedEnd::More(mark) => {
+                *next = mark.0.saturating_add(DOTS);
+                ControlFlow::Break(Pause::Turn)
+            }
         })
     })
 }
