@@ -129,6 +129,10 @@ Whoever starts a program can give it files (`Program::with_files`). They lie on 
 - **`HANDLE_FLAG_PROTECT_FROM_CLOSE` says that nobody has written it.**
 - **A program can open only itself.** For any other number `OpenProcess` says that nobody has it, error 87. On Windows a program finds many others by their numbers.
 - **Of the rights that `OpenProcess` takes, only `PROCESS_TERMINATE` makes a difference.** Without it the handle can't end the program, error 5 (`child_rules.json`). Whatever else one can do with a program, each handle allows.
+- **No program can start another one yet.** `CreateProcessW` says what is wrong with a call as Windows does. A good call says that nobody has written it, error 1. Once it works, a program can start only its own file. For any other file that is there it says error 193.
+- **`CreateProcessW` takes only what Go and Rust use.** These say that nobody has written them, error 1: a call without the program's name, a flag other than `CREATE_UNICODE_ENVIRONMENT` and `EXTENDED_STARTUPINFO_PRESENT`, a security descriptor, a field of `STARTUPINFOW` other than the three handles, and variables that aren't in UTF-16. The desktop and the title are left alone: there are no windows here.
+- **The variables of a new program have at most 524,288 units together.** Whoever gives more hears error 8. All that a program is told has to fit into 1 MiB.
+- **A container has no limit of its own for how many programs run in it.** Only the memory that they take has one.
 - **A program's threads can run on every CPU of the machine.** Nobody can change that yet, so `GetProcessAffinityMask` gives the same set twice.
 - **`SetProcessPriorityBoost` says yes and changes nothing.** Our kernel has no such boost.
 - **`SetThreadPriority` says yes and changes nothing.** All threads get their turns alike. The kernel under us has no priorities yet.
@@ -149,6 +153,9 @@ Whoever starts a program can give it files (`Program::with_files`). They lie on 
 
 ## Not asked yet
 We chose these, and real Windows may do something else.
+- `CreateProcessW` says error 193 for a file that is no program. Windows didn't start an empty one or a text either, but left the last error as it was (`start_rules.json`). We don't know whether it always does. That question is open.
+- A program that starts another one, lets handles go along and doesn't name the three standard ones (`STARTF_USESTDHANDLES`) gives its own numbers to it.
+- A list of attributes takes the handles only, and says error 50 for any other attribute, also for one that Windows has.
 - `GetQueuedCompletionStatus` and `GetQueuedCompletionStatusEx` look at each place for an answer before they take a packet, and `DuplicateHandle` does before it makes a handle. If a place isn't there, the program has an exception, and nothing is lost.
 - If the page for the list of `GetQueuedCompletionStatusEx` goes away while the call waits, the packet that it has just taken is lost, and the program has an exception. Only another thread of the program can take the page away.
 - `DuplicateHandle` with null for the new handle makes it, and nobody hears of it. Microsoft's page allows that.
