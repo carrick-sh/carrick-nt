@@ -138,7 +138,7 @@ fn leaves<'a>(
     stack: StackRange,
     program: &mut impl Program,
 ) -> Result<(), Lost> {
-    let to = match way {
+    let to = match &way {
         Way::Lands(to) => Some(to),
         Way::Ends | Way::LeavesAll => None,
     };
