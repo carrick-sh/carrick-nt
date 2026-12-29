@@ -201,7 +201,7 @@ impl Machine {
                     self.kept.push(which)
                 }
             }
-            ("movaps" | "movups", _) if in_prologue && to.contains('[') => {
+            ("movaps" | "movups" | "movdqa" | "movdqu", _) if in_prologue && to.contains('[') => {
                 if let (Some(at), Some(which)) = (self.address(to), vector(from)) {
                     let its = self.now.vector(which);
                     self.stack.extend([(at, its.low), (at + 8, its.high)]);
@@ -216,7 +216,7 @@ impl Machine {
                     self.now.set(which, its)
                 }
             }
-            ("movaps" | "movups", _) => {
+            ("movaps" | "movups" | "movdqa" | "movdqu", _) => {
                 let its = self.address(from).and_then(|at| {
                     let low = *self.stack.get(&at)?;
                     let high = *self.stack.get(&(at + 8))?;
