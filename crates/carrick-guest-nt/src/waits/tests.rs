@@ -260,3 +260,15 @@ fn who_asks_too_early_never_hears() {
         all.stop()
     })
 }
+
+/// 0 only looks, and "INFINITE" has no end.
+#[test]
+fn a_program_counts_in_milliseconds() {
+    assert!(matches!(Limit::of(0), Limit::Now), "none of them");
+    assert!(matches!(Limit::of(u32::MAX), Limit::Never), "no end");
+    for n in [1, 500, u32::MAX - 1] {
+        let time = Duration::from_millis(n.into());
+        let is_it = matches!(Limit::of(n), Limit::After(its) if its == time);
+        assert!(is_it, "{n} of them");
+    }
+}

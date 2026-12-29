@@ -258,6 +258,7 @@ impl Limit {
         match milliseconds {
             0 => Limit::Now,
             Self::FOR_EVER => Limit::Never,
+            some if wrong!(AMillisecondIsShort) => Limit::After(Duration::from_micros(some.into())),
             some => Limit::After(Duration::from_millis(some.into())),
         }
     }
