@@ -83,12 +83,14 @@ impl BeginsWord {
     const FILE: u64 = 1;
     const OWN: u64 = 2;
     const THREAD: u64 = 3;
+    const NOBODY: u64 = 4;
     fn begins(self) -> Option<Option<Region>> {
         match self.0 {
             Self::GOES_ON => Some(None),
             Self::FILE => Some(Some(Region::File)),
             Self::OWN => Some(Some(Region::Own)),
             Self::THREAD => Some(Some(Region::Thread)),
+            Self::NOBODY => Some(Some(Region::Nobody)),
             _ => None,
         }
     }
@@ -100,6 +102,7 @@ impl From<Option<Region>> for BeginsWord {
             Some(Region::File) => Self::FILE,
             Some(Region::Own) => Self::OWN,
             Some(Region::Thread) => Self::THREAD,
+            Some(Region::Nobody) => Self::NOBODY,
         })
     }
 }
@@ -163,6 +166,8 @@ pub enum Region {
     Own,
     /// The first thread's stack, or its block. The program can't give it back.
     Thread,
+    /// Addresses that nobody may touch. They stay as they are until the program ends, whatever it asks for.
+    Nobody,
 }
 /// Where a part's bytes are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
