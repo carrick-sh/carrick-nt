@@ -11,9 +11,9 @@ use carrick_conformance_nt::{
         HANDLER_RULES, HEAP_RULES, HELLO_CONSOLE, Kept, LAST_WORDS, LEFT_BEHIND, LEFT_TO_RUN,
         LEFT_TWICE, LIBRARY_NAMES, LIST_FAILS, MEMORY_PAGES, MORE_ANSWERS, MUTEX_EDGES,
         NULL_DEVICE, ODD_UNWINDS, ONE_AT_A_TIME, RETURNS, RUNTIME_CALLS, RUST_ASKS, RUST_NAMES,
-        SECTION_WAITS, SMALL_ANSWERS, START_STATE, TEXT_RULES, THREAD_RULES, THREAD_STOPS,
-        TIMER_RULES, TLS_RULES, UNWINDING, WHAT_FOLLOWS, WIDE_EXIT, WINSOCK_START, WRITE_EDGES,
-        root,
+        SECTION_WAITS, SLOT_FREES, SMALL_ANSWERS, START_STATE, TEXT_RULES, THREAD_RULES,
+        THREAD_STOPS, TIMER_RULES, TLS_RULES, UNWINDING, WHAT_FOLLOWS, WIDE_EXIT, WINSOCK_START,
+        WRITE_EDGES, root,
     },
     receipt::OracleReceipt,
 };
@@ -1217,4 +1217,13 @@ fn the_only_threads_end_is_told_as_on_windows() {
         assert_eq!((its.end.how, its.end.code), (How::Exited, 7));
         nothing_is_left(machine);
     })
+}
+/// Who waits for a slot's function, and who hears of a value that is set after it has run. `FlsFree` doesn't wait here yet.
+#[test]
+fn a_value_that_is_set_late_is_told_to_nobody() {
+    const DIFFER: Exceptions = &[[
+        "  it comes back before the function is done: true\r\n",
+        "  it comes back before the function is done: false\r\n",
+    ]];
+    differs(&SLOT_FREES, "slot_frees", ALL_OF_THEM, DIFFER)
 }

@@ -168,6 +168,10 @@ impl<W: Word, const N: usize> FiberValues<W, N> {
             self.loses(index);
         }
     }
+    /// The function that hears a value has been left, and never comes back to where it was called.
+    pub fn is_left(&self) {
+        self.shows_nothing()
+    }
     /// Its thread is about to tell its values, and this lies in its stack above all that the functions use there.
     pub fn tells_from(&self, here: GuestVa) {
         self.shown_from.is(here.as_u64())
