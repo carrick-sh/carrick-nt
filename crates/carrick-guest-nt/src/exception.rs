@@ -6,7 +6,9 @@
 use crate::{
     door::{Early, not_copied, out_of_memory},
     memory::{self, Touched},
+    nt::NtThread,
     regs::NtRegs,
+    threads::Ending,
 };
 use carrick_arch::{Access, Arch, UserFault, UserVa};
 use carrick_kernel::{Cx, Trouble};
@@ -182,11 +184,24 @@ where
     done.map_err(|why| not_copied(cx, why))?;
     Err(Early::Moved)
 }
-/// `NobodyTookIt`: as if the kernel had never told anybody.
+/// `NobodyTookIt`: as if the kernel had never told anybody. A program that is ending has its code already, whatever goes wrong on its way out
+/// (`end_edges-crashes.json`).
 ///
 /// Bare: a status, as the program has written it.
-pub(crate) fn nobody_took_it<S: Sys>(cx: &mut Cx<'_, S>, first: [u64; 4]) -> Early {
+pub(crate) fn nobody_took_it<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    first: [u64; 4],
+) -> Early {
     let [code, ..] = first;
+    let Ending(its) = me.process.ending(&mut cx.at);
+    if let Some(its) = its
+        && !wrong!(AMistakeAtTheEndCounts)
+    {
+        let (how, code) = (How::Exited, its.as_u32());
+        cx.end_process(End { how, code });
+        return Early::Dying;
+    }
     ends(cx, NtStatus::from_raw(low_half(code)));
     Early::Dying
 }

@@ -23,7 +23,7 @@ A program sees something else here than on real Windows, and it's meant to be so
 - **All programs that a machine has ever run have room for 16 GiB together.** Each takes as much as its file and our libraries are long, and 2 MiB at least. However often the same one is started, it counts once, with every command line and every environment: those go with each launch, and not into the file. Whoever lays a program out again (`Program::new`) makes another one. The kernel under us gives nothing back before the machine stops, so after about 8,000 different short ones no new one starts.
 - **The first thread's stack may have 128 MiB at most.** A program whose file asks for more is refused before it starts. There has to be room for it before the next thing in memory.
 - **The first thread's stack and block stay until the process ends**, even if that thread has gone before.
-- **A program ends as soon as its last thread has.** Windows takes up to two and a half minutes for that (`returns.json`), and maybe waits for threads of its own. The program's exit code is 0 for both of us, whatever the last thread ended with (`thread_rules-alone.json`, `thread_rules-last.json`). Microsoft's page says that it's that thread's code. Windows has two answers for the same program (`last_thread.exe`): it only returned 5, and ended with 0 in 39 of 40 runs, after more than two minutes, and with 5 in one, at once. And `tls_rules.exe returns` ended with 5 in all of its 20 (`tls_rules-returns.json`), where we say 0. Nobody knows yet what makes the difference. Our guess is that the 5 counts if our thread is the last one, and that a thread of Windows' own often ends minutes later, with 0. `last_one.exe` asks that, and has no recording yet. Go and Rust programs end with `ExitProcess`, and that code always counts.
+- **A program ends as soon as its last thread has.** Windows takes up to two and a half minutes for that (`returns.json`), and maybe waits for threads of its own. Its exit code is that of the thread which ended last, as Microsoft's page says and as Windows does too (`last_one.json`, `tls_rules-returns.json`). But on Windows the last one may be a thread of Windows' own, minutes later, and then the code is 0. So these three end with 0 there and with their own thread's code here: `returns.json` (7), `thread_rules-alone.json` (3) and `thread_rules-last.json` (5). `last_one.exe` waits until Windows' own threads have gone, and its code counted in all 60 runs. Go and Rust programs end with `ExitProcess`, and that code always counts.
 - **A new thread's last error is 0.** On Windows it's 50, which something in Windows' own libraries must have left there (`thread_rules.json`).
 - **Nobody can set a debug register of another thread** to anything but 0. `SetThreadContext` says then that nobody has written it. The reason is the same as for a handler, above.
 - **Whoever asks for a thread's registers waits until it has a CPU, also if it's suspended.** Only the thread itself touches them. If it's in a call that takes long, such as the look at a large buffer before a write, the answer comes after that. With more busy threads than CPUs, that takes as long as the turns of the others: some 10 to 40 ms for each time a Go program stops a goroutine. The kernel under us can't let one go first yet.
@@ -214,16 +214,26 @@ We chose these, and real Windows may do something else.
 - `SetThreadStackGuarantee` rounds up to whole pages, and refuses as much as the whole stack or more. Windows was asked about 0, 1, `0x5000` and 1 GiB.
 - `RtlNtStatusToDosError` knows the statuses that Windows was asked about, and those that our own calls give. For all others it says 317, as Windows does for a status that nobody has.
 
+## Windows has answered, and we differ
+No program on our way needs one of these. The libraries of Go and Rust use none of them. Nobody has looked through Node and Chrome for them yet. A test names each line that differs (`windows.rs`).
+
+**Texts** (`text_rules.json`)
+- `MB_PRECOMPOSED` and `WC_NO_BEST_FIT_CHARS` for UTF-8 are refused with error 1004. Windows takes them, and they change nothing. With such a flag and no bytes Windows says error 87, and we say 1004.
+- `WideCharToMultiByte` refuses a program's own letter for what can't be written, with error 87. Windows takes it, and says that it wasn't used.
+
+**Mutexes** (`mutex_edges.json`)
+- A name can have 259 letters, its beginning included. A longer one is refused with error 206, and never cut. Windows takes 40,000.
+- `Global\` before a name means another mutex than `Local\` or nothing. On that Windows they were the same. The program ran there without a session of its own.
+- `Local` alone is a name like others. Windows refuses it with error 6. A name that begins with a backslash is refused with error 3, and there with 161. An event with a name is refused with error 1, and there with 6 if a mutex has the name.
+- A wait for all of several objects isn't written, and is refused with error 1.
+
+**What a handler sees** (`handler_looks.json`)
+- A frame's handler gets a second set of registers, those of its frame. `r10` and `xmm0` in it are the ones of the exception, and other ones on Windows. Neither has a rule: a called function may change them.
+- After `RaiseException` a handler sees the program's own `rbx`, `r10` and `xmm0`. On Windows they are whatever its library had there. If a handler changes `rbx` then, the program has the new one afterwards, and on Windows its own.
+- Before the first handler begins, we use up to 4 KiB of the stack after a failed instruction and 2 KiB after `RaiseException`. Before a frame's handler it's up to 8 KiB and 4 KiB. On Windows it's between 4 and 8 KiB each time.
+
 ## Windows has answered, and we differ for now
 None of these is meant to stay. Each is recorded, but for one.
-
-**The end of a program.** If a function that hears of the program's end makes a mistake that nobody handles, the program ends here with that exception's code. On Windows it keeps the code that it gave to `ExitProcess` (`end_edges-crashes.json`).
-
-**Texts** (`text_rules.json`). `MB_PRECOMPOSED` and `WC_NO_BEST_FIT_CHARS` for UTF-8 are refused here with error 1004, and Windows takes them. `WideCharToMultiByte` refuses a program's own letter for what can't be written, and Windows takes it and says that it wasn't used. With a flag and no bytes Windows says error 87, and we 1004.
-
-**Mutexes** (`mutex_edges.json`). Windows takes names of 40,000 letters, and here 259 are the most. `Global\` and no beginning mean the same mutex on that Windows, and two here. The name `Local` alone, one that begins with a backslash, and one that an event has give other errors. A wait for all of several objects isn't written yet.
-
-**What a handler sees** (`handler_looks.json`). The second set of registers, that of the frame, shows other values on Windows in `r10` and `xmm0`. An exception from `RaiseException` shows the program's own `rbx`, `r10` and `xmm0` here, and not on Windows.
 
 **Nobody sleeps on an address yet.** Programs find `WaitOnAddress` and both functions that end such a sleep, and a wrong length is refused as on Windows (`address_waits.exe`). With a right one the kernel says that it isn't written (error 1), whatever the value is, and a wake does nothing. So a thread that would sleep there goes on at once. Rust's `Mutex` and `Condvar` stand on this. A program in Rust doesn't start yet, because it also names a mutex and a pipe.
 

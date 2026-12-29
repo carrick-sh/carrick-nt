@@ -66,8 +66,10 @@ carrick_wire::mistakes! {
     EveryThreadHasEnded => ["carrick-nt a_thread_that_runs_has_not_ended" says "a look at one that runs"];
     /// A thread tells others that it has ended, and only then its process. Meanwhile somebody else may have been the last one.
     AnEndIsToldTooEarly => ["carrick-nt the_last_thread_says_how_the_process_ends" says "the code of another thread", "carrick-nt a_mutex_is_free_before_its_owner_has_ended" says "its mutex isn't free yet"];
-    /// The last thread's own code counts for its process, though our `ntdll` has said another one.
-    AThreadsCodeIsItsProcesses => ["carrick-nt the_last_thread_ends_a_program_as_on_windows" says "expected 0 (oracle), got 3 (carrick)"];
+    /// The last thread ends with a code, and its program ends with 0.
+    TheLastThreadsCodeIsLost => ["carrick-nt a_threads_own_data_has_the_rules_of_windows" says "expected 5 (oracle), got 0 (carrick)", "carrick-nt the_last_thread_says_how_the_process_ends" says "left: 0"];
+    /// A program wants to end with 5, and a mistake in the middle of that gives it another code.
+    AMistakeAtTheEndCounts => ["carrick-nt the_end_of_a_program_has_the_edges_of_windows" says "expected 5 (oracle), got -1073741819 (carrick)"];
     /// A thread has said what it ends with, and somebody hears that while it's still there.
     ACodeComesBeforeTheEnd => ["carrick-guest-nt waits::tests::nobody_hears_a_code_before_the_end" says "it's still there"];
     /// Everybody who waits for an event comes back, though each time that it's set is for one.

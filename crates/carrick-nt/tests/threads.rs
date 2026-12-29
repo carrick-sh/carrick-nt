@@ -5,6 +5,7 @@ mod common;
 #[macro_use]
 mod ours;
 use carrick::{End, How};
+use carrick_conformance_nt::{programs::root, receipt::OracleReceipt};
 use carrick_nt::{Parameters, Program};
 use carrick_nt_abi::{NtServiceId, NtStatus};
 use carrick_wire::bytes_of;
@@ -254,6 +255,58 @@ fn a_thread_begins_with_its_own_registers() {
     })
 }
 
+// It waits for its first word, which is a thread's handle, and ends with the second.
+code!(
+    ends_after_another,
+    "mov rbx, rdx",
+    "mov r10, rcx",
+    "mov edx, -1",
+    "mov eax, 14",
+    "syscall",
+    "mov r10, rbx",
+    "mov eax, 12",
+    "syscall",
+    "ud2",
+);
+fn ends(code: u64) -> Asks {
+    asks(NtServiceId::EndsThread, [code])
+}
+/// A handle of the same thing.
+fn copy(handle: u64) -> Asks {
+    asks(NtServiceId::CopiesHandle, [handle])
+}
+/// The program ends with the code of the thread that ends last: its only one, one that another thread has outlived, and one that ends after another.
+///
+/// `last_one.exe` asks Windows how many threads there are, and nobody has written that here. So this makes the same three ends by itself, and compares
+/// with what Windows recorded.
+#[test]
+fn a_program_has_the_code_of_its_last_thread() {
+    let recorded = |name: &str| {
+        let file = root().join("tests/oracle/receipts").join(name);
+        let its = OracleReceipt::from_file(file.with_extension("json"));
+        its.expect("what Windows did").execution.exit_code
+    };
+    alone(move || {
+        let machine = machine(1);
+        let says = |thread: &[u8], all: fn() -> Vec<Asks>, or: &str, name: &str| {
+            let (what, _) = beside(&[], thread, all);
+            let is = run(&machine, what).end;
+            let code = u32::try_from(recorded(name)).expect("a small one");
+            let how = How::Exited;
+            assert_eq!(is, End { how, code }, "{or}");
+        };
+        let alone = || vec![ends(5)];
+        says(&[], alone, "its only thread", "last_one");
+        // The other one gets a handle of the first, and ends when that has.
+        let another = || vec![copy(MYSELF), make([FIRST, 6]), ends(5)];
+        let or = "another one ends after it";
+        says(ends_after_another(), another, or, "last_one-another");
+        let before = || vec![make([DATA, 6]), wait(FIRST, FOR_EVER), ends(5)];
+        let or = "another one has ended before";
+        says(waits_for_a_word(), before, or, "last_one-before");
+        nothing_is_left(machine);
+    })
+}
 /// The first thread hears that another one has ended, and only then it ends itself.
 #[test]
 fn the_last_thread_says_how_the_process_ends() {
@@ -262,7 +315,7 @@ fn the_last_thread_says_how_the_process_ends() {
             vec![
                 make([DATA, 7]),
                 wait(FIRST, FOR_EVER),
-                asks(NtServiceId::EndsThread, [9, 5]),
+                asks(NtServiceId::EndsThread, [5]),
             ]
         });
         let machine = machine(2);
