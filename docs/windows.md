@@ -170,6 +170,7 @@ Whoever starts a program can give it files (`Program::with_files`). They lie on 
 - **`NtReadFile` and `NtWriteFile` take no event, no function to call and no key.** With one of them they say that nobody has written it (`STATUS_NOT_IMPLEMENTED`).
 - **For an input that waits, an `OVERLAPPED` says that nobody has written it.** A file can be read with one. Of the properties that `NtQueryInformationFile` knows there is only how it waits (`FileModeInformation`).
 - **Nobody can press Ctrl+C.** A program can add 64 handlers for it, and none is ever called.
+- **Nobody keeps whether a handle goes along to another program (`HANDLE_FLAG_INHERIT`).** `SetHandleInformation` says yes, as on Windows, and nothing changes: a program can't start another one here yet, and `GetHandleInformation` isn't written. It says error 1 for `HANDLE_FLAG_PROTECT_FROM_CLOSE`.
 - **A copy of a handle allows all that the first one does.** `DuplicateHandle` without `DUPLICATE_SAME_ACCESS` says that nobody has written it, and so does a copy of a process's handle.
 - **A program's threads can run on every CPU of the machine.** Nobody can change that yet, so `GetProcessAffinityMask` gives the same set twice.
 - **`SetProcessPriorityBoost` says yes and changes nothing.** Our kernel has no such boost.
