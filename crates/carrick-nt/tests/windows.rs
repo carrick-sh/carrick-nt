@@ -8,9 +8,9 @@ use carrick_conformance_nt::{
         ADDRESS_WAITS, COMPLETION_PORT, ECHO_CMDLINE_ENV, END_EDGES, ENVIRONMENT_RULES, EXCEPTIONS,
         FAULTS, FILE_OPENS, HANDLER_EDGES, HANDLER_ENDS, HANDLER_LOOKS, HANDLER_RULES, HEAP_RULES,
         HELLO_CONSOLE, Kept, LAST_WORDS, LEFT_TWICE, LIBRARY_NAMES, MEMORY_PAGES, MORE_ANSWERS,
-        MUTEX_EDGES, RETURNS, RUST_ASKS, RUST_NAMES, SMALL_ANSWERS, START_STATE, TEXT_RULES,
-        THREAD_RULES, THREAD_STOPS, TIMER_RULES, TLS_RULES, UNWINDING, WHAT_FOLLOWS, WIDE_EXIT,
-        WRITE_EDGES, root,
+        MUTEX_EDGES, NULL_DEVICE, RETURNS, RUST_ASKS, RUST_NAMES, SMALL_ANSWERS, START_STATE,
+        TEXT_RULES, THREAD_RULES, THREAD_STOPS, TIMER_RULES, TLS_RULES, UNWINDING, WHAT_FOLLOWS,
+        WIDE_EXIT, WRITE_EDGES, root,
     },
     receipt::OracleReceipt,
 };
@@ -109,14 +109,82 @@ const DIFFERENT_ON_PURPOSE: [[&str; 2]; 21] = [
         "  tag: 1 attributes 0x20 tag 0x0\r\n",
     ],
     ["the folder goes: 0\r\n", "the folder goes: 1\r\n"],
-    // There is no empty device yet, and the drive is a folder like others.
+    // The drive is a folder like others.
     [
-        "open nul: there false, error 2\r\nthe drive: 0x10 error 777, and with more 1 error 777 attributes 0x10 length 0\r\n",
-        "open nul: there true, error 0\r\nthe drive: 0x16 error 777, and with more 1 error 777 attributes 0x16 length 4096\r\n",
+        "the drive: 0x10 error 777, and with more 1 error 777 attributes 0x10 length 0\r\n",
+        "the drive: 0x16 error 777, and with more 1 error 777 attributes 0x16 length 4096\r\n",
     ],
 ];
 /// Our line, and the recorded one, in the order in which the program writes them. `docs/windows.md` has the reason for each.
 type Exceptions = &'static [[&'static str; 2]];
+/// Three rare names, a folder that isn't there, and what can be asked of the device by its name or a handle.
+const NUL_DIFFERS: Exceptions = &[
+    [
+        "NUL:: there false error 123 kind 0\r\n",
+        "NUL:: there true error 0 kind 2\r\n",
+    ],
+    [
+        "  its whole path: error 777 `C:\\NUL:` true\r\n",
+        "  its whole path: error 777 `\\\\.\\NUL` true\r\n",
+    ],
+    [
+        "  its attributes: 0xffffffff error 123\r\n",
+        "  its attributes: 0x20 error 777\r\n",
+    ],
+    [
+        "NUL and a space: there false error 2 kind 0\r\n",
+        "NUL and a space: there true error 0 kind 2\r\n",
+    ],
+    [
+        "  its whole path: error 777 `` false\r\n",
+        "  its whole path: error 777 `\\\\.\\NUL` true\r\n",
+    ],
+    [
+        "  its attributes: 0xffffffff error 2\r\n",
+        "  its attributes: 0x20 error 777\r\n",
+    ],
+    [
+        "\\\\?\\NUL: there false error 3 kind 0\r\n",
+        "\\\\?\\NUL: there true error 0 kind 2\r\n",
+    ],
+    [
+        "  its attributes: 0xffffffff error 3\r\n",
+        "  its attributes: 0xffffffff error 87\r\n",
+    ],
+    [
+        "C:\\nobody\\NUL: there true error 0 kind 2\r\n",
+        "C:\\nobody\\NUL: there false error 3 kind 0\r\n",
+    ],
+    [
+        "  its attributes: 0x20 error 777\r\n",
+        "  its attributes: 0xffffffff error 3\r\n",
+    ],
+    [
+        "  to 100: 0 error 6 now -77\r\n",
+        "  to 100: 1 error 777 now 100\r\n",
+    ],
+    [
+        "  7 further: 0 error 6 now -77\r\n",
+        "  7 further: 1 error 777 now 107\r\n",
+    ],
+    [
+        "  the end: 0 error 6 now -77\r\n",
+        "  the end: 1 error 777 now 0\r\n",
+    ],
+    [
+        "  before the beginning: 0 error 6 now -77\r\n",
+        "  before the beginning: 0 error 131 now -77\r\n",
+    ],
+    ["  its size: 0 error 6\r\n", "  its size: 1 error 777\r\n"],
+    ["    -77\r\n", "    0\r\n"],
+    ["  about it: 0 error 6\r\n", "  about it: 0 error 1\r\n"],
+    ["  more: 0 error 6\r\n", "  more: 1 error 777\r\n"],
+    [
+        "    end 0 links 0 folder 0\r\n",
+        "    end 0 links 1 folder 0\r\n",
+    ],
+    ["delete it: 0 error 2\r\n", "delete it: 0 error 5\r\n"],
+];
 /// Two flags for other code pages, and a letter of the program's own.
 const TEXTS_DIFFER: Exceptions = &[
     [
@@ -698,6 +766,14 @@ fn a_program_ends_as_on_windows() {
     for word in ["last_words", "last_words-makes", "last_words-twice"] {
         as_recorded_with(&LAST_WORDS, word, How::Exited)
     }
+}
+/// Which names mean the device that takes everything, how it's opened, and what each handle of it may do.
+///
+/// It can't be opened here for reads that say where they begin, so that question doesn't count.
+#[test]
+fn nul_is_as_on_windows() {
+    let counts: Counts = |line| !line.starts_with("overlapped:");
+    differs(&NULL_DEVICE, "null_device", counts, NUL_DIFFERS)
 }
 /// In such a function nobody gets a new thread, whoever has just begun to end keeps the program's code, and `TerminateProcess` has the last word.
 ///

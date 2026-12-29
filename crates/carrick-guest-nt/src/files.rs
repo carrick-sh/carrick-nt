@@ -383,14 +383,35 @@ where
     cx.regs().gives([handle.as_u64(), 0]);
     Ok(())
 }
+/// Opens the device that has nothing and takes everything. It's always there, whatever a program was given.
+///
+/// Go's `os/exec` opens it for each child that has no input or output of its own.
+pub(crate) fn open_nothing<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    call: &Call,
+) -> Result<(), Early>
+where
+    <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
+{
+    let [how, ..] = call.first;
+    let how = Opens::from_u32(low_half(how));
+    let room = HandleRoom::new(&mut cx.at).map_err(|_| NtStatus::STATUS_NO_MEMORY)?;
+    let all = &me.process.handles;
+    let handle = all.with(&mut cx.at, |all, _| all.add(room, Object::Nothing(how)))?;
+    cx.regs().gives([handle.as_u64(), 0]);
+    Ok(())
+}
 impl<S: Sys> NtProcess<S> {
     fn file(&self, cx: &mut Cx<'_, S>, handle: u64) -> Result<Ref<File<S>>, NtStatus> {
         let handle = NtHandle::from_raw(handle);
         match self.handles.with(&mut cx.at, |all, _| all.get(handle))? {
             Object::File(its) => Ok(its),
-            Object::Input(_) | Object::Output(_) | Object::Waitable(_) | Object::Port(_) => {
-                Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH)
-            }
+            Object::Input(_)
+            | Object::Output(_)
+            | Object::Waitable(_)
+            | Object::Port(_)
+            | Object::Nothing(_) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
         }
     }
 }

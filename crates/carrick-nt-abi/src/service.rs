@@ -133,6 +133,8 @@ pub enum NtServiceId {
     MakesMutex = 50,
     /// Our own: lets a mutex go, once. Its handle.
     LetsMutexGo = 51,
+    /// Our own: opens the device that has nothing and takes everything, `NUL`. [`Opens`](crate::Opens). It gives back a handle.
+    OpensNothing = 52,
 }
 
 impl NtServiceId {
@@ -191,6 +193,7 @@ impl NtServiceId {
             49 => Some(Self::WakesWatchers),
             50 => Some(Self::MakesMutex),
             51 => Some(Self::LetsMutexGo),
+            52 => Some(Self::OpensNothing),
             _ => None,
         }
     }
@@ -256,6 +259,7 @@ impl fmt::Debug for NtServiceId {
             Self::WakesWatchers => write!(f, "WakesWatchers (49)"),
             Self::MakesMutex => write!(f, "MakesMutex (50)"),
             Self::LetsMutexGo => write!(f, "LetsMutexGo (51)"),
+            Self::OpensNothing => write!(f, "OpensNothing (52)"),
         }
     }
 }
@@ -314,6 +318,7 @@ impl fmt::Display for NtServiceId {
             Self::WakesWatchers => write!(f, "WakesWatchers"),
             Self::MakesMutex => write!(f, "MakesMutex"),
             Self::LetsMutexGo => write!(f, "LetsMutexGo"),
+            Self::OpensNothing => write!(f, "OpensNothing"),
         }
     }
 }
