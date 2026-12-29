@@ -9,27 +9,29 @@ const IN_ONE_STRETCH: usize = 64;
 /// Which handles a new program gets. The numbers stay the same, and so does the mark.
 #[derive(Clone, Copy)]
 pub(crate) enum Goes<'a> {
-    Nothing,
     /// All that are marked.
     Marked,
-    /// Only these, and each has to be marked.
-    Only(&'a [NtHandle]),
+    /// These, and each has to be marked.
+    These(&'a [NtHandle]),
 }
-/// The handles that a new program begins with. Meanwhile other threads can open and close some, and Windows doesn't say either which of them the
-/// new program gets then.
-pub(crate) fn for_a_child<S: Sys>(
+/// Adds handles to those that a new program begins with. Meanwhile other threads can open and close some, and Windows doesn't say either which of
+/// them the new program gets then. After an error the new ones are good for nothing.
+pub(crate) fn goes_along<S: Sys>(
     cx: &mut Cx<'_, S>,
     ours: &Locked<Handles<S>, SignalsL, S>,
     goes: Goes<'_>,
-) -> Result<Handles<S>, Early> {
-    let mut its = Handles::none();
+    its: &mut Handles<S>,
+) -> Result<(), Early> {
     let mut add = |cx: &mut Cx<'_, S>, slot, object| -> Result<(), Early> {
+        // Only a list can name one twice.
+        if its.all.get(&slot).is_some() && !wrong!(AListNamesOneTwice) {
+            return Err(NtStatus::STATUS_INVALID_PARAMETER.into());
+        }
         let room = Room::new(&mut cx.at).map_err(|_| NtStatus::STATUS_NO_MEMORY)?;
         its.puts(room, slot, object, GoesAlong::Yes);
         cx.breathe().map_err(|_| Early::Dying)
     };
     match goes {
-        Goes::Nothing => {}
         Goes::Marked => {
             let mut from = Some(Slot::FIRST);
             while let Some(first) = from {
@@ -46,14 +48,14 @@ pub(crate) fn for_a_child<S: Sys>(
                 }
             }
         }
-        Goes::Only(list) => {
+        Goes::These(list) => {
             for &handle in list {
                 let (slot, object) = ours.with(&mut cx.at, |all, _| all.listed(handle))?;
                 add(cx, slot, object)?
             }
         }
     }
-    Ok(its)
+    Ok(())
 }
 impl<S: Sys> Handles<S> {
     /// One that a list for a new program names. "Each handle must be inheritable" (`UpdateProcThreadAttribute`).

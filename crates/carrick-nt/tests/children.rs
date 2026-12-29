@@ -6,8 +6,10 @@ mod common;
 mod ours;
 use carrick::{End, How};
 use carrick_nt::{Folder, Parameters, Program};
+use carrick_nt_abi::{NtServiceId, NtStatus};
 use carrick_wire::Writer;
 use common::*;
+use ours::*;
 
 // It makes one call, and ends with the error, or with 0 if there was none. The numbers and the texts are written into it: at 71 whether handles go
 // along, the flags, and how long the startup information says it is, and at 72 four places for texts, each with a word that says whether
@@ -198,6 +200,84 @@ fn a_program_hears_why_another_one_doesnt_start() {
                 "{what}"
             );
         }
+        nothing_is_left(machine);
+    })
+}
+/// What our `kernel32` never says, but a program can call the kernel by itself. A good one comes as far as the core, which can't start a program inside of a
+/// container yet.
+#[test]
+fn a_new_programs_description_is_looked_at_first() {
+    alone(|| {
+        const MOST: u64 = 1 << 20;
+        const NOWHERE: NtStatus = NtStatus::STATUS_ACCESS_VIOLATION;
+        const REFUSED: NtStatus = NtStatus::STATUS_INVALID_PARAMETER;
+        const UNWRITTEN: NtStatus = NtStatus::STATUS_NOT_IMPLEMENTED;
+        const TOO_LONG: NtStatus = NtStatus::STATUS_NO_MEMORY;
+        // The first two handles that it makes. Only the first one is marked.
+        const MARKED: u64 = 16;
+        const OTHER: u64 = 20;
+        const LISTS: u64 = BLOCKS + 5 * 8 * 14;
+        let top = u64::MAX - 7;
+        let all = [
+            ([DATA, 64, 0, 0, 0], UNWRITTEN, "nothing goes along"),
+            (
+                [DATA, MOST, 1, 0, 0],
+                UNWRITTEN,
+                "what is marked goes along",
+            ),
+            ([DATA, MOST + 1, 1, 0, 0], TOO_LONG, "a byte too many"),
+            (
+                [DATA, u64::MAX, 1, 0, 0],
+                TOO_LONG,
+                "as many as there are numbers",
+            ),
+            ([top, 64, 1, 0, 0], NOWHERE, "it ends behind every address"),
+            ([1 << 47, 64, 1, 0, 0], NOWHERE, "it's the kernel's"),
+            ([DATA, 64, 3, 0, 0], REFUSED, "a word without a meaning"),
+            ([DATA, 64, 2, LISTS, 0], UNWRITTEN, "a list without handles"),
+            ([DATA, 64, 2, LISTS, 1], UNWRITTEN, "a list with one"),
+            (
+                [DATA, 64, 2, LISTS, 2],
+                REFUSED,
+                "a list that names one twice",
+            ),
+            (
+                [DATA, 64, 2, LISTS + 8, 2],
+                REFUSED,
+                "the second one isn't marked",
+            ),
+            ([DATA, 64, 2, LISTS + 16, 1], REFUSED, "it isn't marked"),
+            (
+                [DATA, 64, 2, 0, u64::MAX],
+                NOWHERE,
+                "a list that is nowhere",
+            ),
+            (
+                [DATA, 64, 2, top, 2],
+                NOWHERE,
+                "a list behind every address",
+            ),
+        ];
+        let mut asked = vec![
+            asks(NtServiceId::MakesEvent, [0, 0]),
+            asks(NtServiceId::MakesEvent, [0, 0]),
+            asks(NtServiceId::MarksHandle, [MARKED, 1]),
+        ];
+        let mut expected = vec![(NtStatus::STATUS_SUCCESS, "its handles"); 3];
+        let mut blocks = vec![];
+        for (its, status, what) in all {
+            let at = BLOCKS + 8 * blocks.len() as u64;
+            asked.push(asks(NtServiceId::StartsProgram, [at]));
+            expected.push((status, what));
+            blocks.extend(its)
+        }
+        asked.push(asks(NtServiceId::StartsProgram, [1 << 47]));
+        expected.push((NOWHERE, "it isn't in the program"));
+        assert_eq!(BLOCKS + 8 * blocks.len() as u64, LISTS);
+        blocks.extend([MARKED, MARKED, OTHER]);
+        let machine = machine(1);
+        let its = found(&asked, run(&machine, calls_with(&asked, &blocks)));
+        expect(&its, &expected);
         nothing_is_left(machine);
     })
 }

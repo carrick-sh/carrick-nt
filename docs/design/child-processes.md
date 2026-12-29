@@ -130,6 +130,7 @@ Nobody has asked these yet:
 
 1. A name with a space and without quotes in the command line, which Windows tries in several ways. Nobody on our way leaves the name out.
 2. What becomes of the others when the first program of a container ends.
+3. A list of handles that names one twice. Ours refuses it with error 87.
 
 ## Tests when it's built
 

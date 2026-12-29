@@ -6,11 +6,7 @@ use carrick_nt_abi::{NtHandle, NtStatus, Opens};
 use carrick_sync::{At, Law, Level};
 use carrick_wire::{InARow, check, wrong};
 
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "no program can start another one yet")
-)]
-mod children;
+pub(crate) mod children;
 #[cfg(test)]
 mod tests;
 

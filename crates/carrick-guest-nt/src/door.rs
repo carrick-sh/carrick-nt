@@ -1,6 +1,6 @@
 //! What each call does. Every number that isn't here is counted and refused.
 use crate::{
-    about, exception, files, handlers,
+    about, children, exception, files, handlers,
     memory::{self, Touched},
     mutexes,
     nt::NtThread,
@@ -108,8 +108,7 @@ where
         // The core has no sleepers by a key yet.
         Some(NtServiceId::WatchesValue | NtServiceId::WakesWatchers) => Err(Early::Unwritten),
         Some(NtServiceId::TellsTimes) => about::tell_times(cx, me, call),
-        // And no program can start another one there yet.
-        Some(NtServiceId::StartsProgram) => Err(Early::Unwritten),
+        Some(NtServiceId::StartsProgram) => children::starts(cx, me, call),
         None => Err(Early::Unwritten),
     };
     let status = match done {

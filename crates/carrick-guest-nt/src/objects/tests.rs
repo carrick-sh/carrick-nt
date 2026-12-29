@@ -1,7 +1,7 @@
 //! What a program that starts another one gives to it. No program can do that yet, so the kernel does it here.
 extern crate std;
 use super::{
-    children::{Goes, for_a_child},
+    children::{Goes, goes_along},
     *,
 };
 use crate::{
@@ -77,32 +77,43 @@ impl Shared for Marks {
         }
         let handle = |nth: u32| NtHandle::from_raw(u64::from(nth) * 4);
         let mut gives = |goes: Goes<'_>| {
-            let its = for_a_child(cx, &ours, goes).map_err(|why| match why {
+            let mut its = Handles::none();
+            goes_along(cx, &ours, goes, &mut its).map_err(|why| match why {
                 Early::Refused(why) => why,
                 Early::Unwritten | Early::Dying | Early::Moved => panic!("nobody kills it"),
             })?;
             Ok(numbers(cx, &ours, &its))
         };
         let marked: Vec<_> = (1..=MANY).filter(|&nth| has(nth)).map(handle).collect();
-        assert_eq!(gives(Goes::Nothing), Ok(Vec::new()), "nothing goes along");
+        assert_eq!(
+            gives(Goes::These(&[])),
+            Ok(Vec::new()),
+            "nothing goes along"
+        );
         assert_eq!(gives(Goes::Marked), Ok(marked), "nobody has marked these");
         let list = [handle(10), handle(5)];
         assert_eq!(
-            gives(Goes::Only(&list)),
+            gives(Goes::These(&list)),
             Ok(Vec::from([handle(5), handle(10)]))
         );
         let refused = Err(NtStatus::STATUS_INVALID_PARAMETER);
         let list = [handle(5), handle(6)];
         assert_eq!(
-            gives(Goes::Only(&list)),
+            gives(Goes::These(&list)),
             refused,
             "a list with one that isn't marked"
         );
         let list = [handle(5), handle(MANY + 1)];
         assert_eq!(
-            gives(Goes::Only(&list)),
+            gives(Goes::These(&list)),
             refused,
             "a list with one that nobody has"
+        );
+        let list = [handle(5), handle(10), handle(5)];
+        assert_eq!(
+            gives(Goes::These(&list)),
+            refused,
+            "a list that names one twice"
         );
         DONE.fetch_add(1, SeqCst);
         Ok(())

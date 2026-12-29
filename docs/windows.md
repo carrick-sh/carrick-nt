@@ -164,6 +164,7 @@ We chose these, and real Windows may do something else.
 - `DuplicateHandle` with null for the new handle makes it, and nobody hears of it. Microsoft's page allows that.
 - `DUPLICATE_CLOSE_SOURCE` closes the first handle also if there is no copy, as Microsoft's page says.
 - A copy of a program's handle has the right to end it if `DuplicateHandle` asks for that, also if the first one hasn't. Microsoft's page says that a copy can have more rights in some cases, and Go ends a child that way.
+- `CreateProcessW` with a list that names one handle twice says error 87.
 - `DuplicateHandle` with `DUPLICATE_CLOSE_SOURCE` and null for the other program closes the handle and says yes, also if there was no such handle. Windows was asked only about one that was there (`child_rules.json`).
 - Rights such as `MAXIMUM_ALLOWED` and `GENERIC_ALL` don't bring `PROCESS_TERMINATE` along. Windows was asked only about a handle that was opened to look and to wait.
 - `SetConsoleCtrlHandler` with null always works, and changes nothing: nobody can press Ctrl+C here.

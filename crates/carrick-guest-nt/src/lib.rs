@@ -13,6 +13,7 @@
 #![deny(clippy::todo)]
 
 mod about;
+mod children;
 mod door;
 mod exception;
 #[cfg(test)]
