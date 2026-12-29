@@ -2,7 +2,7 @@
 //!
 //! Each frame on the way hears that the program leaves it, so that it can clean up. The one that has taken the exception hears it, too.
 use crate::{
-    CodeVa, Function, Handles, Lost, Module, Modules, Program, Register, Registers, Says,
+    CodeVa, Function, Handles, HowFar, Lost, Module, Modules, Program, Register, Registers, Says,
     StackRange, StackVa, Steps,
     dispatch::{FRAME_ASKS_THE_NEXT, FRAME_SAYS_COLLIDED, Up},
 };
@@ -52,6 +52,8 @@ pub struct Left<'a, 'm> {
     pub lands_here: bool,
     /// An earlier second pass was asking this frame as something went wrong in there. The new pass goes on in its place.
     pub collided: bool,
+    /// How far its handler had come then. An exception may come out of one of its parts, and that part isn't run again (`left_twice.exe`).
+    pub how_far: HowFar,
 }
 impl Left<'_, '_> {
     /// Bare: what the handler finds in the record's flags. What the exception had there is gone, and real Windows does the same.
@@ -115,6 +117,7 @@ fn leaves<'a>(
     let mut steps = Steps::for_a_search();
     let mut caller = registers.clone();
     let mut collided = false;
+    let mut how_far = HowFar::default();
     loop {
         caller.clone_from(registers);
         let up = Up::go(
@@ -147,6 +150,7 @@ fn leaves<'a>(
                 way,
                 lands_here,
                 collided,
+                how_far,
             };
             match program.ask_left(&its) {
                 // An earlier search went through here, and nobody waits for its end any more.
@@ -157,8 +161,11 @@ fn leaves<'a>(
                     continue;
                 }
                 Says::Answer(answer) => return Err(Lost::Answer(answer)),
-                Says::WasUnwinding(there) | Says::WasEnding(there) => {
+                Says::WasUnwinding(there, its) | Says::WasEnding(there, its) => {
                     up.jump(there, registers, stack)?;
+                    if !wrong!(AHandlerBeginsAgain) {
+                        how_far = its
+                    }
                     collided = true;
                     continue;
                 }
@@ -170,6 +177,9 @@ fn leaves<'a>(
             return Ok(());
         }
         collided = false;
+        if !wrong!(TheNextHandlerGoesOnThere) {
+            how_far = HowFar::default()
+        }
         if wrong!(ARegisterIsLostOnTheWay) {
             registers.pc = caller.pc;
             registers.set(Register::Rsp, caller.sp().0)

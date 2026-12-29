@@ -1,9 +1,9 @@
 //! Who is asked about an exception. The program here has functions of the simplest kind, a stack that we fill, and handlers that only note
 //! that somebody has asked them.
 use carrick_nt_user::{
-    Another, Asked, BadUnwind, CodeVa, End, Exception, Functions, Image, Landing, Left, List, Lost,
-    Module, Program, Register, Registers, Rva, Says, StackRange, StackVa, Turn, Verdict, Way,
-    dispatch, land, leave_all,
+    Another, Asked, BadUnwind, CodeVa, End, Exception, Functions, HowFar, Image, Landing, Left,
+    List, Lost, Module, Program, Register, Registers, Rva, Says, StackRange, StackVa, Turn,
+    Verdict, Way, dispatch, land, leave_all,
 };
 use carrick_wire::bytes_of;
 use std::{collections::BTreeMap, ops::Bound};
@@ -93,6 +93,10 @@ struct Notes {
     frame_says: BTreeMap<u32, i32>,
     /// The same for the first time only.
     once: BTreeMap<u32, i32>,
+    /// An earlier second pass was asking a frame out of this one, and its handler had come so far.
+    was_leaving: Option<(u32, Registers, HowFar)>,
+    /// What each handler finds there when its frame is left.
+    found: Vec<(u32, HowFar)>,
     /// It says the same after each exception that comes instead of another one.
     never_ends: bool,
     filter: Option<i32>,
@@ -136,6 +140,8 @@ impl Notes {
             says: BTreeMap::new(),
             frame_says: BTreeMap::new(),
             once: BTreeMap::new(),
+            was_leaving: None,
+            found: vec![],
             never_ends: false,
             filter: None,
             asked: vec![],
@@ -225,6 +231,12 @@ impl Program for Notes {
         assert_eq!(its.registers.pc, CodeVa(inside(number)));
         assert_eq!(its.registers.sp(), its.established);
         self.asked.push(Leaves(number, its.flags()));
+        self.found.push((number, its.how_far));
+        if let Some((from, there, how_far)) = &self.was_leaving
+            && *from == number
+        {
+            return Says::WasUnwinding(there, *how_far);
+        }
         if let Some(says) = self.once.remove(&number) {
             return Says::Answer(says);
         }
@@ -802,6 +814,40 @@ fn a_frame_that_is_left_is_asked_again() {
         &mut notes,
     );
     assert_eq!(found, Err(Lost::TooLong));
+}
+/// An exception came out of the handler of function 6, as its frame was left, and now the frame is left again. `left_twice.exe` asks Windows.
+#[test]
+fn a_handler_goes_on_where_it_was() {
+    let functions = [4, 6, 2];
+    let frames = frames(&functions);
+    let memory = memory();
+    let to = Landing {
+        frame: frames[2],
+        at: CodeVa(BASE + 0x1234),
+        value: 0,
+    };
+    let (mut notes, mut registers) = Notes::with_frames(&functions);
+    let mut there = Registers::new(CodeVa(inside(6)));
+    there.set(Register::Rsp, frames[1].0);
+    notes.was_leaving = Some((4, there, HowFar(12)));
+    // It may also say itself that it wants to be asked again.
+    notes.once.insert(6, 3);
+    let range = notes.range();
+    let found = land(
+        &mut registers,
+        Way::Lands(to),
+        &[module(&memory)],
+        range,
+        &mut notes,
+    );
+    assert_eq!(found, Ok(()));
+    let [first, again, once_more, next] = notes.found[..] else {
+        panic!("another way: {:?}", notes.asked)
+    };
+    assert_eq!(first, (4, HowFar(0)));
+    assert_eq!(again, (6, HowFar(12)), "it begins again");
+    assert_eq!(once_more, again, "it has said so itself");
+    assert_eq!(next, (2, HowFar(0)), "the next one begins in the middle");
 }
 #[test]
 fn a_landing_that_isnt_there_is_refused() {

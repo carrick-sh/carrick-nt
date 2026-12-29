@@ -89,10 +89,15 @@ pub enum Says<'p> {
     /// It's no frame of the program's. An earlier search was asking a handler from there as the new exception came.
     WasAsking(StackVa),
     /// The same for the second pass. These are the registers of the frame that it was asking, and all below it are done with.
-    WasUnwinding(&'p Registers),
+    WasUnwinding(&'p Registers, HowFar),
     /// The same, and the program was leaving all of its frames because nobody had taken an exception.
-    WasEnding(&'p Registers),
+    WasEnding(&'p Registers, HowFar),
 }
+/// What a frame's handler has written down for itself, about which of its parts have run (`ScopeIndex`). Nobody else knows what it means.
+///
+/// Bare: the handler's own number. It's 0 when a frame is asked for the first time.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct HowFar(pub u32);
 /// Another exception, because somebody has answered what can't be.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Another {
@@ -436,11 +441,11 @@ fn way_up<'a>(
                 }
                 Says::Answer(_) => return Ok(Found::Instead(Another::BadAnswer)),
                 Says::WasAsking(there) => was_asking = was_asking.max(Some(there)),
-                Says::WasUnwinding(there) => {
+                Says::WasUnwinding(there, _) => {
                     up.jump(there, registers, stack)?;
                     continue;
                 }
-                Says::WasEnding(there) => {
+                Says::WasEnding(there, _) => {
                     was_ending = !wrong!(TheEndIsToldTwice);
                     up.jump(there, registers, stack)?;
                     continue;

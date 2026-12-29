@@ -44,6 +44,10 @@ carrick_wire::mistakes! {
     NobodySaysWhereItLands => ["carrick-nt-user every_frame_on_the_way_is_left" says "nobody says that it's the last"];
     /// It isn't even told that something happens.
     TheLastFrameHearsNothing => ["carrick-nt-user every_frame_on_the_way_is_left" says "not every frame has heard"];
+    /// An exception has come out of a part of a handler. When its frame is left again, the handler begins with its first part once more.
+    AHandlerBeginsAgain => ["carrick-nt-user a_handler_goes_on_where_it_was" says "it begins again"];
+    /// The handler of the frame above finds how far the one below has come, and leaves out parts of its own.
+    TheNextHandlerGoesOnThere => ["carrick-nt-user a_handler_goes_on_where_it_was" says "the next one begins in the middle"];
     /// The program goes on in the right place, and what the frames have kept for it on the stack stays there.
     ARegisterIsLostOnTheWay => ["carrick-conformance-nt both_passes_go_as_on_windows" says "it goes on with other registers"];
     /// The same for 3 while a frame is left.
