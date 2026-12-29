@@ -63,7 +63,7 @@ pub enum Limit {
     Bytes,
     /// So many libraries and functions in all lists of imports. One that is named twice counts twice.
     Imports,
-    /// So many functions and names of functions that all its libraries offer.
+    /// So many functions and names of functions that all its libraries offer. The program's own don't count: nobody looks for functions in its file.
     Exports,
 }
 impl Limit {
@@ -83,7 +83,11 @@ impl fmt::Display for Limit {
             Limit::Libraries => write!(f, "{} libraries", self.most()),
             Limit::Bytes => write!(f, "{} MiB", self.most() >> 20),
             Limit::Imports => write!(f, "{} imports", self.most()),
-            Limit::Exports => write!(f, "{} exported functions and names", self.most()),
+            Limit::Exports => write!(
+                f,
+                "{} functions and names that its libraries export (its own don't count)",
+                self.most()
+            ),
         }
     }
 }

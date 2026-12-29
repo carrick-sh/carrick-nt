@@ -52,6 +52,8 @@ pub struct Small<'a> {
     pub section: u32,
     pub has_entry: bool,
     pub has_thread_data: bool,
+    /// What the file says of its thread data in "Characteristics": bits 20 to 23 are its alignment.
+    pub thread_data_is: u32,
     /// Whether its list of relocations has a place in the heads.
     pub says_what_moves: bool,
     /// So many bytes in memory at least.
@@ -76,6 +78,7 @@ pub fn library<'a>(wants: &[(&'a str, &[Wants])], does: &'a [Does]) -> Small<'a>
         section: SECTION,
         has_entry: false,
         has_thread_data: false,
+        thread_data_is: 0,
         says_what_moves: true,
         len: 0,
         wants: wants
@@ -147,6 +150,9 @@ impl Small<'_> {
             };
             bytes_of(&its).to_vec()
         });
+        let mut data = data;
+        // No zeros follow its bytes, and that number has 32 bits. "Characteristics" are the other 32.
+        data[4] = bytes_of(&[0, self.thread_data_is]).to_vec();
         let data = its.adds(&data.concat());
         let len = its.here().next_multiple_of(0x200);
         its.0.resize(len, 0);

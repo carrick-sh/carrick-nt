@@ -434,8 +434,10 @@ fn each_file_with_data_has_a_number() {
         has_entry: true,
         ..library(&[], RETURNS)
     };
+    // Its data wants to begin at a multiple of 8,192, and another file's lies before it.
     let c = Small {
         has_entry: true,
+        thread_data_is: 14 << 20,
         ..with_data(library(&[], RETURNS))
     };
     let (b, c) = (b.file(), c.file());
@@ -486,6 +488,8 @@ fn each_file_with_data_has_a_number() {
             "it is in another file"
         );
     }
+    assert_ne!(all[2].at, 0, "it would lie right by chance");
+    assert_eq!(all[2].at % 8192, 0, "its data lies anywhere");
     let mut places = all.map(|its| its.at);
     places[1] = u64::MAX;
     places.sort_unstable();

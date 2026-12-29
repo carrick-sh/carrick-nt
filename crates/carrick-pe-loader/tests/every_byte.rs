@@ -216,7 +216,7 @@ fn the_files_have_all_that_can_be_read() {
     assert_eq!(plan(&its).delay_imports.len(), 1);
     let its = made::with_tls(&hello);
     let its = plan(&its).tls.expect("its data");
-    assert_eq!(its.callbacks.len(), 2);
+    assert_eq!(its.callbacks_count, 2);
 }
 /// Each bit alone, and the values at the ends. That finds a check that is missing: too large, too small, zero, or with another sign.
 #[test]
@@ -304,6 +304,19 @@ fn relocations_need_no_memory() {
         asked(100_000),
         "a long table asks for more memory"
     );
+}
+/// The list is only checked: does it end in the file? So its length costs no memory either.
+#[test]
+fn callbacks_need_no_memory() {
+    let hello = common::kept("hello_console.exe");
+    let asked = |count| {
+        let file = made::with_callbacks(&hello, 40, &vec![0x1000; count], 48 + 8 * count);
+        most_during(|| {
+            let plan = elsewhere().load(&file).expect("a good program");
+            assert_eq!(plan.tls.expect("its data").callbacks_count, count);
+        })
+    };
+    assert_eq!(asked(2), asked(100_000), "a long list asks for more memory");
 }
 /// The specification says that the distance is added to what is at the place, and so it's added as often as the table says.
 #[test]
