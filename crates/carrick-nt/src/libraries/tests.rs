@@ -268,7 +268,7 @@ fn all_files_have_one_limit() {
         Program::from_files(AT, &files).map(drop)
     };
     let long = Small {
-        len: 24 << 20,
+        len: 48 << 20,
         ..library(&[], RETURNS)
     };
     assert_eq!(all(&long, 2), Ok(()));
@@ -279,7 +279,7 @@ fn all_files_have_one_limit() {
     let mut files = drive(&[("app/p.exe", wants(&names).file())]);
     for name in names {
         let mut file = library(&[], RETURNS).file();
-        file.resize(24 << 20, 0);
+        file.resize(48 << 20, 0);
         files.file(&format!("app/{name}"), file).expect("a name");
     }
     let why = Program::from_files(AT, &files).map(drop);
@@ -304,7 +304,7 @@ fn all_files_have_one_limit() {
     let text = text.map(|its| its.to_string());
     let says = [
         "256 libraries",
-        "64 MiB",
+        "128 MiB",
         "4096 imports",
         "131072 functions and names that its libraries export (its own don't count)",
     ];
