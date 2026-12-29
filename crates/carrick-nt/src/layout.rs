@@ -1,4 +1,7 @@
 //! Lays a program out in memory: its own file, our libraries, a stack, and the three blocks that they look for.
+mod stretches;
+use stretches::stretches;
+
 use crate::{
     Folder, Limit,
     launch::{Laid, Parts, Shared, list},
@@ -950,14 +953,27 @@ fn lay_out<'f, P: ExportProvider>(
         let pages = pages_for(bytes.len());
         let begins = end.is_none().then_some(Region::File);
         end = Some(start.saturating_add(pages.bytes()));
-        all.push(Piece {
-            at: start,
-            pages,
-            rights,
-            begins,
+        if rights.is_none() {
             // Nobody can read what nobody may touch.
-            bytes: rights.map_or(Vec::new(), |_| bytes.to_vec()),
-        })
+            all.push(Piece {
+                at: start,
+                pages,
+                rights,
+                begins,
+                bytes: Vec::new(),
+            });
+            continue;
+        }
+        // The kernel has zeros enough, so long runs of them needn't go along.
+        for (nth, its) in stretches(bytes).into_iter().enumerate() {
+            all.push(Piece {
+                at: start.checked_add(its.at as u64).ok_or(BadProgram::Place)?,
+                pages: its.pages,
+                rights,
+                begins: begins.filter(|_| nth == 0),
+                bytes: its.bytes.to_vec(),
+            })
+        }
     }
     Ok(plan)
 }
