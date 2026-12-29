@@ -372,7 +372,8 @@ unsafe fn asks_for_the_settings() {
     __setusermatherr(None);
     say(b"__setusermatherr came back");
     SetLastError(1234);
-    free(null_mut());
+    // The compiler knows a function with this name, and would leave the call out.
+    core::hint::black_box(free as unsafe extern "C" fn(*mut c_void))(null_mut());
     says(
         b"free of nothing, and then GetLastError",
         GetLastError() as i32,
