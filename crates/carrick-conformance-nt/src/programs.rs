@@ -333,6 +333,12 @@ pub const FIRST_CALLS: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/first_calls",
     kind: Kind::Program,
 };
+/// A critical section that several threads want.
+pub const SECTION_WAITS: Kept = Kept {
+    file: "section_waits.exe",
+    package: "crates/carrick-conformance-nt/fixtures/section_waits",
+    kind: Kind::Program,
+};
 /// How a program begins its use of sockets.
 pub const WINSOCK_START: Kept = Kept {
     file: "winsock_start.exe",
@@ -597,7 +603,7 @@ pub const USER32: Kept = Kept {
     package: "crates/carrick-user32",
     kind: Kind::Library,
 };
-pub const ALL: [Kept; 85] = [
+pub const ALL: [Kept; 86] = [
     HELLO_CONSOLE,
     ECHO_CMDLINE_ENV,
     START_STATE,
@@ -640,6 +646,7 @@ pub const ALL: [Kept; 85] = [
     VERSION_PLAIN,
     VERSION_MANIFEST,
     FIRST_CALLS,
+    SECTION_WAITS,
     NULL_DEVICE,
     WHAT_FOLLOWS,
     FOLDER_LISTS,
@@ -705,7 +712,7 @@ const fn ends(name: &'static str, kept: Kept, words: &'static [&'static str]) ->
     Recording { name, kept, words }
 }
 /// Every recording that there must be.
-pub const RECORDINGS: [Recording; 167] = [
+pub const RECORDINGS: [Recording; 170] = [
     plain("hello_console", HELLO_CONSOLE),
     Recording {
         name: "echo_cmdline_env",
@@ -821,6 +828,9 @@ pub const RECORDINGS: [Recording; 167] = [
     plain("version_plain", VERSION_PLAIN),
     plain("version_manifest", VERSION_MANIFEST),
     plain("first_calls", FIRST_CALLS),
+    plain("section_waits", SECTION_WAITS),
+    ends("section_waits-ends", SECTION_WAITS, &["ends"]),
+    ends("section_waits-stops", SECTION_WAITS, &["stops"]),
     plain("null_device", NULL_DEVICE),
     plain("what_follows", WHAT_FOLLOWS),
     ends("what_follows-leaves", WHAT_FOLLOWS, &["leaves"]),
