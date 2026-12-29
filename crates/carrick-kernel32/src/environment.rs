@@ -2,14 +2,12 @@
 //! [`carrick_nt_user::Newest`] know. Here is their memory.
 //!
 //! The first list comes with the program (`carrick_nt_abi::OurParameters`). Every other one is a block of the program's heap: 16 bytes of ours, and
-//! then the words.
+//! then the words ([`carrick_nt_user::InBlock`]).
 use crate::{gives, heap, text, SetLastError};
 use carrick_nt_abi::{GuestVa, Peb, RtlUserProcessParameters, Win32Error};
-use carrick_nt_user::{fits, Lists, Newest, Shared64, Which, Words};
+use carrick_nt_user::{fits, InBlock, Lists, Newest, Shared64, Which, Words};
 
 static NEWEST: Newest<Shared64> = Newest::new(Shared64::new(0));
-/// Bare: a count of bytes. The words behind them begin at a multiple of 16 too.
-const HEAD: u64 = 16;
 
 /// The program's memory. Whoever makes one of these has to be in a program that our loader has laid out.
 struct Memory;
@@ -17,7 +15,7 @@ impl Memory {
     /// Where the words of a list begin.
     fn words_of(which: Which) -> *const u16 {
         if which != Which::FIRST {
-            return (which.address() + HEAD) as *const u16;
+            return (which.address() + Which::HEAD) as *const u16;
         }
         // SAFETY: the loader has written all three, and nobody writes there again.
         unsafe {
@@ -49,15 +47,14 @@ impl Lists<Shared64> for Memory {
         (which != Which::FIRST).then(|| unsafe { &*(which.address() as *const Shared64) })
     }
     fn makes(&self, units: impl Iterator<Item = u16> + Clone) -> Result<Which, Win32Error> {
-        let bytes = HEAD + 2 * units.clone().count() as u64;
+        let list = InBlock(units);
         // SAFETY: the block is new, and has room for all of them.
         unsafe {
-            let block = heap::takes(bytes);
+            let block = heap::takes(list.bytes());
             let which = Which::at(block.as_u64()).ok_or(Win32Error::NOT_ENOUGH_MEMORY)?;
             gives(block.as_u64() as *mut [u64; 2], [0; 2]);
-            let to = Memory::words_of(which).cast_mut();
-            for (nth, unit) in units.enumerate() {
-                gives(to.add(nth), unit)
+            for (at, unit) in list.each() {
+                gives((block.as_u64() + at) as *mut u16, unit)
             }
             Ok(which)
         }
@@ -89,7 +86,7 @@ pub unsafe fn says(name: &[u16], to: *mut u16, room: u32) -> Option<u32> {
                 len
             }
             Err(needs) => {
-                // It's an empty text then, and nothing else changes.
+                // It's an empty text then. We leave the rest alone, and nobody has asked Windows about that.
                 if room > 0 && !to.is_null() {
                     gives(to, 0)
                 }

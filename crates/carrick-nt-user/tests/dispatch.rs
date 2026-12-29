@@ -155,6 +155,21 @@ impl Notes {
         };
         (notes, registers)
     }
+    /// What its handler answers. If this was the last frame below one that an earlier pass was asking, the dispatcher's own frame speaks instead.
+    fn answers(&mut self, number: u32) -> Says<'_> {
+        let is_below = |(from, ..): &(u32, _, _)| *from == number;
+        if !self.was_leaving.as_ref().is_some_and(is_below) {
+            let once = self.once.remove(&number);
+            let always = self.frame_says.get(&number).copied();
+            return Says::Answer(once.or(always).unwrap_or(FRAME_ASKS_ON));
+        }
+        let (_, there, how_far) = self.was_leaving.as_ref().expect("this one");
+        if self.was_ending {
+            Says::WasEnding(there, *how_far)
+        } else {
+            Says::WasUnwinding(there, *how_far)
+        }
+    }
     fn range(&self) -> StackRange {
         StackRange {
             from: StackVa(STACK),
@@ -224,20 +239,7 @@ impl Program for Notes {
             assert_eq!(its.flags(), 0, "no search was there before");
         }
         self.found.push((number, its.how_far));
-        if let Some((from, there, how_far)) = &self.was_leaving
-            && *from == number
-        {
-            let says = if self.was_ending {
-                Says::WasEnding
-            } else {
-                Says::WasUnwinding
-            };
-            return says(there, *how_far);
-        }
-        if let Some(says) = self.once.remove(&number) {
-            return Says::Answer(says);
-        }
-        Says::Answer(*self.frame_says.get(&number).unwrap_or(&FRAME_ASKS_ON))
+        self.answers(number)
     }
     fn ask_left(&mut self, its: &Left<'_, '_>) -> Says<'_> {
         let number = (its.function.begins.0 - CODE) / LONG;
@@ -246,15 +248,7 @@ impl Program for Notes {
         assert_eq!(its.registers.sp(), its.established);
         self.asked.push(Leaves(number, its.flags()));
         self.found.push((number, its.how_far));
-        if let Some((from, there, how_far)) = &self.was_leaving
-            && *from == number
-        {
-            return Says::WasUnwinding(there, *how_far);
-        }
-        if let Some(says) = self.once.remove(&number) {
-            return Says::Answer(says);
-        }
-        Says::Answer(*self.frame_says.get(&number).unwrap_or(&FRAME_ASKS_ON))
+        self.answers(number)
     }
     fn ask_filter(&mut self) -> Option<i32> {
         if let Some(change) = self.changes.take() {
@@ -840,28 +834,32 @@ fn a_handler_goes_on_where_it_was() {
         at: CodeVa(BASE + 0x1234),
         value: 0,
     };
-    let (mut notes, mut registers) = Notes::with_frames(&functions);
-    let mut there = Registers::new(CodeVa(inside(6)));
-    there.set(Register::Rsp, frames[1].0);
-    notes.was_leaving = Some((4, there, HowFar(12)));
-    // It may also say itself that it wants to be asked again.
-    notes.once.insert(6, 3);
-    let range = notes.range();
-    let found = land(
-        &mut registers,
-        Way::Lands(to),
-        &[module(&memory)],
-        range,
-        &mut notes,
-    );
-    assert_eq!(found, Ok(()));
-    let [first, again, once_more, next] = notes.found[..] else {
-        panic!("another way: {:?}", notes.asked)
-    };
-    assert_eq!(first, (4, HowFar(0)));
-    assert_eq!(again, (6, HowFar(12)), "it begins again");
-    assert_eq!(once_more, again, "it has said so itself");
-    assert_eq!(next, (2, HowFar(0)), "the next one begins in the middle");
+    for was_ending in [false, true] {
+        let (mut notes, mut registers) = Notes::with_frames(&functions);
+        let mut there = Registers::new(CodeVa(inside(6)));
+        there.set(Register::Rsp, frames[1].0);
+        notes.was_leaving = Some((4, there, HowFar(12)));
+        notes.was_ending = was_ending;
+        // It may also say itself that it wants to be asked again.
+        notes.once.insert(6, 3);
+        let range = notes.range();
+        let found = land(
+            &mut registers,
+            Way::Lands(to),
+            &[module(&memory)],
+            range,
+            &mut notes,
+        );
+        assert_eq!(found, Ok(()));
+        let [first, again, once_more, next] = notes.found[..] else {
+            panic!("another way: {:?}", notes.asked)
+        };
+        assert_eq!(first, (4, HowFar(0)));
+        let again_and = "it begins again, and was ending";
+        assert_eq!(again, (6, HowFar(12)), "{again_and}: {was_ending}");
+        assert_eq!(once_more, again, "it has said so itself");
+        assert_eq!(next, (2, HowFar(0)), "the next one begins in the middle");
+    }
 }
 /// The search for whoever takes that exception comes to the same frame first, and its handler finds the same number there (`left_twice.json`).
 #[test]
@@ -883,6 +881,32 @@ fn a_search_finds_where_a_handler_was() {
         let or = "the next one has done nothing yet";
         assert_eq!(next, (2, HowFar(0)), "{or}");
     }
+}
+/// The number is for that one frame. The next one finds 0, however the search gets there.
+#[test]
+fn a_search_forgets_where_a_handler_was() {
+    let finds = |functions: &[u32], once: Option<i32>| {
+        let (mut notes, registers) = Notes::with_frames(functions);
+        let mut there = Registers::new(CodeVa(inside(functions[1])));
+        there.set(Register::Rsp, frames(functions)[1].0);
+        notes.was_leaving = Some((4, there, HowFar(12)));
+        // Then the program doesn't leave its frames afterwards.
+        notes.was_ending = true;
+        notes.once.extend(once.map(|says| (functions[1], says)));
+        notes.run(&registers);
+        notes.found
+    };
+    // A function with nothing but a `__finally` has a handler for the second pass alone.
+    let between = "the frame between them has no handler";
+    let found = finds(&[4, 5, 2], None);
+    assert_eq!(found, [(4, HowFar(0)), (2, HowFar(0))], "{between}");
+    // After an answer of 3 the same frame is asked again, and the one above it isn't.
+    let [_, first, again, next] = finds(&[4, 6, 1, 2], Some(3))[..] else {
+        panic!("another way")
+    };
+    assert_eq!(first, (6, HowFar(12)));
+    assert_eq!(again, first, "it has asked for that itself");
+    assert_eq!(next, (2, HowFar(0)));
 }
 #[test]
 fn a_landing_that_isnt_there_is_refused() {

@@ -47,7 +47,7 @@ where
         Some(NtServiceId::NtReadFile) => reads::read_file(cx, me, call),
         Some(NtServiceId::TellsFile) => about::tell_file(cx, me, call),
         Some(NtServiceId::GoesOn) => exception::goes_on(cx, call.first),
-        Some(NtServiceId::NobodyTookIt) => Err(exception::nobody_took_it(cx, call.first)),
+        Some(NtServiceId::NobodyTookIt) => Err(exception::nobody_took_it(cx, me, call.first)),
         Some(NtServiceId::NtClose) => close(cx, me, call),
         Some(NtServiceId::AddsHandler) => handlers::add(cx, me, call),
         Some(NtServiceId::RemovesHandler) => handlers::remove(cx, me, call),

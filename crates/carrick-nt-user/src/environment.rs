@@ -181,6 +181,10 @@ impl Which {
     /// The one that the process begins with. Nobody ever gives its memory back.
     pub const FIRST: Which = Which(0);
     const BITS: u32 = 43;
+    /// How far behind a block's beginning a list's units begin, so that they lie at a multiple of 16 too.
+    ///
+    /// Bare: a count of bytes.
+    pub const HEAD: u64 = 16;
     /// `None` if no list of a program can lie there.
     ///
     /// Bare: an address.
@@ -283,7 +287,9 @@ impl<W: Word> Newest<W> {
                 readers: 0,
             };
             match self.0.goes(word, next.word()) {
-                Ok(()) if now.readers == Now::MANY => return Some(Then::Stays),
+                Ok(()) if now.readers == Now::MANY && !wrong!(AFullCountIsTrue) => {
+                    return Some(Then::Stays);
+                }
                 Ok(()) => {
                     let others = now.readers.wrapping_sub(1);
                     let then = left.map_or(Then::Stays, |left| adds(left, others));
@@ -295,6 +301,32 @@ impl<W: Word> Newest<W> {
                 Err(other) => word = other,
             }
         }
+    }
+}
+/// How a list lies in a block of memory: its own word, 8 bytes that nobody uses, and then its units.
+///
+/// Bare: UTF-16.
+pub struct InBlock<I>(pub I);
+impl<I: Iterator<Item = u16> + Clone> InBlock<I> {
+    /// How long the block has to be.
+    ///
+    /// Bare: a count of bytes.
+    pub fn bytes(&self) -> u64 {
+        let all = (0u64..).zip(self.0.clone()).map(|(nth, _)| nth);
+        let all = all.last().map_or(0, |last| last.saturating_add(1));
+        let all = if wrong!(TheLastZeroHasNoRoom) {
+            all.saturating_sub(1)
+        } else {
+            all
+        };
+        all.saturating_mul(2).saturating_add(Which::HEAD)
+    }
+    /// Each unit, and how far behind the block's beginning it lies.
+    ///
+    /// Bare: a count of bytes, and UTF-16.
+    pub fn each(self) -> impl Iterator<Item = (u64, u16)> {
+        let places = (0u64..).map(|nth| nth.saturating_mul(2).saturating_add(Which::HEAD));
+        places.zip(self.0)
     }
 }
 /// Where the lists lie. A program's are in its heap, and a test keeps its own.

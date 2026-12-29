@@ -7,6 +7,8 @@
 //! - Depends solely on `windows-sys` (MIT-licensed metadata).
 //! - Every function is a documented one, called through its public signature.
 //!
+//! It also sets words of eight lengths, one after the other. Each list lies right before a block of the program's, and nothing of it may come in there.
+//!
 //! Each line of output is `question: answer`. The program says what it saw and never whether that is
 //! right.
 //! It's about the memory of our own `kernel32`, so nobody asks real Windows.
@@ -14,6 +16,7 @@
 #![no_std]
 #![no_main]
 
+use core::ffi::c_void;
 use core::fmt::Write;
 use core::panic::PanicInfo;
 use core::ptr::{null, null_mut};
@@ -27,8 +30,8 @@ use windows_sys::Win32::System::Diagnostics::Debug::{
 };
 use windows_sys::Win32::System::Environment::{GetEnvironmentVariableW, SetEnvironmentVariableW};
 use windows_sys::Win32::System::Memory::{
-    GetProcessHeap, HeapAlloc, HeapFree, VirtualAlloc, VirtualProtect, MEM_COMMIT, MEM_RESERVE,
-    PAGE_GUARD, PAGE_READWRITE,
+    GetProcessHeap, HeapAlloc, HeapFree, HeapSize, VirtualAlloc, VirtualProtect, MEM_COMMIT,
+    MEM_RESERVE, PAGE_GUARD, PAGE_READWRITE,
 };
 use windows_sys::Win32::System::Threading::ExitProcess;
 
@@ -107,6 +110,45 @@ unsafe fn new_block() -> usize {
     block as usize
 }
 
+/// Whether the program's block is as it was, after a list of this length has come right before it. `None` if the list lies somewhere else.
+unsafe fn is_left_alone(letters: usize) -> Option<bool> {
+    // The list has `NAME=value` with a zero, and one zero more. Before it are 16 bytes of `kernel32`'s own.
+    let bytes = 16 + 2 * ("CARRICK=".len() + letters + 2);
+    let heap = GetProcessHeap();
+    let mut blocks = [null_mut(); 8];
+    for block in &mut blocks {
+        *block = HeapAlloc(heap, 0, bytes);
+        for at in 0..bytes {
+            (*block).cast::<u8>().add(at).write_volatile(b'x')
+        }
+    }
+    // A block, and the next one behind it, with the heap's own 16 bytes between them.
+    let step = bytes.next_multiple_of(16) + 16;
+    let next = |one: &*mut c_void| {
+        let at = *one as usize + step;
+        Some([*one, *blocks.iter().find(|other| **other as usize == at)?])
+    };
+    let two = blocks.iter().find_map(next);
+    let its = two.map(|two| {
+        HeapFree(heap, 0, two[0]);
+        let mut value = [b'v' as u16; 17];
+        value[letters] = 0;
+        if SetEnvironmentVariableW(w!("CARRICK"), value.as_ptr()) == 0 {
+            ExitProcess(103)
+        }
+        let is_there = *two[0].cast::<u8>().add(16).cast::<u16>() == b'C' as u16;
+        let mut all = (0..bytes).map(|at| *two[1].cast::<u8>().add(at));
+        let is_same = HeapSize(heap, 0, two[1]) == bytes && all.all(|byte| byte == b'x');
+        is_there.then_some(is_same)
+    });
+    for block in blocks {
+        if two.is_none_or(|two| two[0] != block) {
+            HeapFree(heap, 0, block);
+        }
+    }
+    its.flatten()
+}
+
 #[no_mangle]
 pub extern "C" fn mainCRTStartup() -> ! {
     unsafe {
@@ -144,6 +186,20 @@ pub extern "C" fn mainCRTStartup() -> ! {
         say!(
             "a new block after 2000 rounds lies {} bytes from the one after 1000",
             places[1].abs_diff(places[0])
+        );
+        let mut lie_before = 0;
+        let mut left_alone = 0;
+        // The list before is of another class, so it isn't in the way.
+        for letters in 8..16 {
+            sets(0);
+            let its = is_left_alone(letters);
+            lie_before += u32::from(its.is_some());
+            left_alone += u32::from(its == Some(true));
+        }
+        say!(
+            "lists right before a block: {}, and it was left alone: {}",
+            lie_before,
+            left_alone
         );
         ExitProcess(0)
     }
