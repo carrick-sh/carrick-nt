@@ -193,3 +193,58 @@ fn a_missing_function_ends_the_program() {
         nothing_is_left(machine);
     })
 }
+/// `mov rcx, rax` and `mov edx, 0x1000`: that page, all of it.
+const THAT_PAGE: Does = Does::Raw(&[0x48, 0x89, 0xc1, 0xba, 0, 0x10, 0, 0]);
+/// `mov r8d, 4` and `lea r9, [rsp+0x20]`: it can be written to, and the old protection goes there.
+const OPENS: Does = Does::Raw(&[0x41, 0xb8, 4, 0, 0, 0, 0x4c, 0x8d, 0x4c, 0x24, 0x20]);
+/// `mov r8d, 0x1000` and `mov r9d, 4`: MEM_COMMIT.
+const COMMITS: Does = Does::Raw(&[0x41, 0xb8, 0, 0x10, 0, 0, 0x41, 0xb9, 4, 0, 0, 0]);
+/// The same with 0x3000: MEM_RESERVE too.
+const TAKES_IT: Does = Does::Raw(&[0x41, 0xb8, 0, 0x30, 0, 0, 0x41, 0xb9, 4, 0, 0, 0]);
+/// `xor edx, edx` and `mov r8d, 0x8000`: MEM_RELEASE.
+const RELEASES: Does = Does::Raw(&[0x31, 0xd2, 0x41, 0xb8, 0, 0x80, 0, 0]);
+/// `mov r8d, 0x4000`: MEM_DECOMMIT.
+const DECOMMITS: Does = Does::Raw(&[0x41, 0xb8, 0, 0x40, 0, 0]);
+/// A program wants to open the page of a function that nobody has, in each way that there is, and then reads there. It gets no answer.
+#[test]
+fn nobody_opens_the_page_of_a_missing_function() {
+    let names = [
+        "Nobodys",
+        "VirtualProtect",
+        "VirtualAlloc",
+        "VirtualFree",
+        "ExitProcess",
+    ];
+    let wants: [(&str, &[Wants]); 1] = [("KERNEL32.dll", &names.map(Wants::Name))];
+    let calls = |how, nth| [Does::Takes(0), THAT_PAGE, how, Does::Calls(nth)];
+    let (commits, takes_it) = (calls(COMMITS, 2), calls(TAKES_IT, 2));
+    let ways = [
+        calls(OPENS, 1).to_vec(),
+        commits.to_vec(),
+        [calls(RELEASES, 3), takes_it].concat(),
+        [calls(DECOMMITS, 3), commits].concat(),
+    ];
+    let reads = [Does::Takes(0), READS_THERE, ANSWER_IS_FIRST, Does::Calls(4)];
+    let files = ways.map(|way| {
+        let does = [&[ENTERS][..], &way, &reads].concat();
+        beside(program(&wants, &does).file())
+    });
+    alone(move || {
+        let machine = machine(2);
+        for files in files {
+            let program = Program::from_files_if_missing(AT, &files, IfMissing::EndsWhenCalled);
+            let program = program.expect("it can start");
+            let told = Parameters {
+                path: AT.into(),
+                ..Parameters::default()
+            };
+            let its = run(&machine, program.launch(&told).expect("it can start"));
+            assert_eq!(
+                (its.end.how, its.end.code),
+                (How::Exited, NOT_THERE),
+                "it got an answer"
+            );
+        }
+        nothing_is_left(machine);
+    })
+}

@@ -12,6 +12,10 @@ carrick_wire::mistakes! {
     TheSwitchIsOnByItself => ["carrick-nt libraries::tests::a_program_can_start_without_some_functions" says "nobody has asked for that"];
     /// A program lacks two functions of one library, and the list has only one of them.
     TheListHidesOne => ["carrick-nt libraries::tests::a_program_can_start_without_some_functions" says "one isn't on the list"];
+    /// A program names one library in two ways, and the list has its function twice.
+    AnotherSpellingIsAnotherLibrary => ["carrick-nt libraries::tests::each_function_is_there_once" says "it isn't there once"];
+    /// A file has very long names, and the program says all of them.
+    ALongNameIsSaidWhole => ["carrick-nt layout::tests::last_words_are_short" says "a long name isn't cut"];
     /// A program calls a function that nobody has, and gets a 0.
     AMissingFunctionAnswers0 => ["carrick-nt a_missing_function_ends_the_program" says "it got an answer"];
     /// A name out of somebody's file goes to a terminal as it is, and that does what the name says.

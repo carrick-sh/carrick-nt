@@ -54,17 +54,17 @@ fn written_with(start: Start, parts: &[Part], own: &[u8]) -> Option<Vec<u8>> {
 fn bytes(from: u64, len: usize) -> Stretch {
     Stretch::new(from, len as u64).expect("a place in a file")
 }
-fn five() -> [Part; 5] {
-    let [first, second, third, fourth, last] = all_from_the_file();
+fn six() -> [Part; 6] {
+    let [first, second, third, fourth, nobodys, last] = all_from_the_file();
     let own = |bytes, its| Part {
         bytes,
         lie: Lie::InTheLaunch,
         ..its
     };
     let (fourth, last) = (own(bytes(0, 3), fourth), own(bytes(3, 4), last));
-    [first, second, third, fourth, last]
+    [first, second, third, fourth, nobodys, last]
 }
-fn all_from_the_file() -> [Part; 5] {
+fn all_from_the_file() -> [Part; 6] {
     let part = |pages, rights, bytes| Part {
         pages,
         rights,
@@ -87,6 +87,10 @@ fn all_from_the_file() -> [Part; 5] {
             Some(Region::Thread),
             part(pages(0x2_0000, 1), Some(READ), bytes(9, PAGE)),
         ),
+        of_a_file(
+            Some(Region::Nobody),
+            part(pages(0x3_0000, 2), None, Stretch::NOTHING),
+        ),
         part(
             pages(UserVa::END - PAGE as u64, 1),
             Some(BOTH),
@@ -104,19 +108,20 @@ fn what_is_written_is_read_back() {
         thread: va(0x2_0000),
         exceptions: va(0x1_0002),
     };
-    let all = written(start, &five()).expect("an image");
+    let all = written(start, &six()).expect("an image");
     let image = Image::read(&all).expect("an image");
     assert_eq!(image.start(), start);
     let parts: Vec<_> = image.parts().collect();
-    assert_eq!(parts, five());
+    assert_eq!(parts, six());
     let brought = parts.iter().map(|part| image.brought(part));
-    let own = [None, None, None, Some(&b"abc"[..]), Some(&b"defg"[..])];
+    let (fourth, last) = (Some(&b"abc"[..]), Some(&b"defg"[..]));
+    let own = [None, None, None, fourth, None, last];
     assert!(brought.eq(own), "a part has other bytes");
 }
 /// Every byte that a launch has brought belongs to one part.
 #[test]
 fn the_launchs_bytes_have_one_part_each() {
-    let [.., fourth, last] = five();
+    let [.., fourth, _, last] = six();
     assert!(written(START, &[fourth, last]).is_some());
     for (from, len) in [(0, 4), (2, 4), (4, 4), (3, 3), (3, 5)] {
         let last = Part {
@@ -129,7 +134,7 @@ fn the_launchs_bytes_have_one_part_each() {
 }
 #[test]
 fn any_cut_is_no_image() {
-    let mut all = written(START, &five()).expect("an image");
+    let mut all = written(START, &six()).expect("an image");
     for len in 0..all.len() {
         assert!(Image::read(&all[..len]).is_none(), "cut to {len} bytes");
     }
@@ -139,7 +144,7 @@ fn any_cut_is_no_image() {
 /// Whatever comes, the kernel goes on: it's an image that keeps the rules, or none.
 #[test]
 fn any_changed_byte_is_refused_or_keeps_the_rules() {
-    let good = written(START, &five()).expect("an image");
+    let good = written(START, &six()).expect("an image");
     for at in 0..good.len() {
         for value in [0, 1, 0x10, 0x7f, 0x80, 0xff] {
             let mut all = good.clone();
@@ -174,7 +179,7 @@ fn any_changed_byte_is_refused_or_keeps_the_rules() {
 }
 #[test]
 fn parts_come_one_behind_the_other() {
-    let [first, second, ..] = five();
+    let [first, second, ..] = six();
     // Each is a region of its own, so only their order counts.
     let second = Part {
         begins: Some(Region::Own),
@@ -195,7 +200,7 @@ fn parts_come_one_behind_the_other() {
 }
 #[test]
 fn a_region_goes_on_right_behind() {
-    let [first, second, third, ..] = five();
+    let [first, second, third, ..] = six();
     let image = |parts: &[Part]| written(START, parts).is_some();
     assert!(image(&[first, second, third]));
     assert!(!image(&[first, third]), "a region goes on somewhere else");
@@ -203,7 +208,7 @@ fn a_region_goes_on_right_behind() {
 }
 #[test]
 fn a_part_that_makes_no_sense_is_refused() {
-    let [good, ..] = five();
+    let [good, ..] = six();
     let refused = |part: Part| written(START, &[part]).is_none();
     assert!(!refused(good));
     let below = pages(0xf000, 1);
