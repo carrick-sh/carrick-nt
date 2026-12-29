@@ -193,6 +193,7 @@ We chose these, and real Windows may do something else.
 - A suspended thread that waits for a mutex loses its place in the line, and waits again when it goes on. Meanwhile another thread can get the mutex.
 - A thread takes a handler out of a list while another thread has an exception. If that one has just got the handler from the list, it still asks it once. The program can't give back the handler's memory at once.
 - A frame that answers 3 each time is asked again each time, until the search has taken all of its steps. Then the program ends with the exception's own code. The same holds for a frame that the program leaves. Windows was asked about frames that answer 3 once (`handler_rules-answers-3.json`, `handler_edges-left-3.json`).
+- A program ends because nobody took an exception, and another one comes out of a frame's handler as that frame is left. The handler then finds the word that it has kept (`ScopeIndex`), as it does if the program goes on elsewhere. Windows was asked about the second (`left_twice.json`).
 - `GetThreadContext` gives back only those of the flags in `ContextFlags` that we know: the five parts, and that it's for this CPU.
 - `SetThreadContext` refuses a record at an address that can't be divided by 16. Windows was asked only about `GetThreadContext` (`thread_stops.json`).
 - Two threads can be in the functions that hear of a thread's beginning or end at the same time.

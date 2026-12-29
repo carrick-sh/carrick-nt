@@ -274,6 +274,7 @@ impl Program for Hearing {
         // SAFETY: they stay there for as long as handlers hear of them. The parts that no frame has are as the program has them.
         let mut of_the_frame = unsafe { *self.context };
         let mut dispatcher = self.tells(&mut of_the_frame, its.module, its.caller, about);
+        dispatcher.scope = its.how_far.0;
         // SAFETY: the unwind data of the program says that this is the frame's handler.
         Says::Answer(unsafe {
             let own = (*self.record).flags;
