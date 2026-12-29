@@ -55,8 +55,8 @@ pub use registers::{Before, Register, Registers, Vector, VectorRegister, only_wh
 pub use slots::{Change, Slots};
 pub use sockets::{limits, speaks};
 pub use start::{
-    Attribute, AttributesHead, HandlesAt, LONGEST_ENVIRONMENT, LONGEST_LINE, Line, Standard,
-    StartFlags, StartupInfo, environment_len,
+    Attribute, AttributesHead, HandlesAt, Inherits, LONGEST_ENVIRONMENT, LONGEST_LINE, Line,
+    Standard, StartFlags, StartupInfo, environment_len,
 };
 pub use texts::{CODE_PAGE, Into, Length, Rewrite};
 pub use told::Told;

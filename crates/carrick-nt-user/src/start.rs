@@ -96,7 +96,7 @@ pub fn environment_len(all: impl IntoIterator<Item = u16>) -> Result<usize, Win3
 record! {
     /// `STARTUPINFOEXW`, from Microsoft's page on it and on `STARTUPINFOW`.
     ///
-    /// Bare: `cb` is a count of bytes, the eight numbers from `x` on are for windows, and `reserved_len` belongs to `reserved_2`.
+    /// Bare: `cb` is a count of bytes, `looks` and `show` are for windows, and `reserved_len` belongs to `reserved_2`.
     #[derive(Default)]
     pub struct StartupInfo {
         /// How long it is.
@@ -109,20 +109,8 @@ record! {
         pub desktop: GuestVa,
         /// What a console window is called.
         pub title: GuestVa,
-        /// Where a window begins.
-        pub x: u32,
-        /// And how far down.
-        pub y: u32,
-        /// How wide it is.
-        pub width: u32,
-        /// And how high.
-        pub height: u32,
-        /// How many letters a line of the console has.
-        pub letters_across: u32,
-        /// And how many lines there are.
-        pub letters_down: u32,
-        /// The colours of a console.
-        pub fill: u32,
+        /// Where a window begins and how large it is, how many letters a console has, and its colours.
+        pub looks: [u32; 7],
         /// Which fields count.
         pub flags: u32,
         /// How a window is shown.
@@ -177,6 +165,14 @@ impl StartFlags {
         self.0 & Self::UNICODE_ENVIRONMENT != 0
     }
 }
+/// Whether handles go along to a new program (`bInheritHandles`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Inherits {
+    /// None does, whatever its mark says.
+    Nothing,
+    /// Those that are marked, or some of them if there is a list.
+    Marked,
+}
 /// The three standard handles of a new program: the numbers that it's told. Whether the things themselves go along is another question.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Standard {
@@ -194,7 +190,7 @@ impl StartupInfo {
     pub fn standard(
         &self,
         flags: StartFlags,
-        goes_along: bool,
+        goes_along: Inherits,
         own: Standard,
     ) -> Result<Standard, Win32Error> {
         let cb = if flags.has_attributes() {
@@ -210,17 +206,19 @@ impl StartupInfo {
         if more || self.flags & !Self::USES_HANDLES != 0 {
             return Err(Win32Error::INVALID_FUNCTION);
         }
-        Ok(if !goes_along && !wrong!(ANumberIsToldForNothing) {
-            Standard::default()
-        } else if self.flags & Self::USES_HANDLES != 0 {
-            Standard {
-                input: self.input,
-                output: self.output,
-                error: self.error,
-            }
-        } else {
-            own
-        })
+        Ok(
+            if goes_along == Inherits::Nothing && !wrong!(ANumberIsToldForNothing) {
+                Standard::default()
+            } else if self.flags & Self::USES_HANDLES != 0 {
+                Standard {
+                    input: self.input,
+                    output: self.output,
+                    error: self.error,
+                }
+            } else {
+                own
+            },
+        )
     }
 }
 
@@ -318,7 +316,7 @@ impl AttributesHead {
         let its = self.all(list).find(|its| its.which == Attribute::HANDLES)?;
         Some(HandlesAt {
             at: its.at,
-            count: its.len / size_of::<NtHandle>() as u64,
+            count: its.len.checked_div(size_of::<NtHandle>() as u64)?,
         })
     }
 }

@@ -15,7 +15,7 @@ use carrick_nt_abi::{
 };
 use carrick_nt_payload::{told_at, Image};
 use carrick_nt_user::{
-    environment_len, is_same_name, Attribute, AttributesHead, HandlesAt, Line, Standard,
+    environment_len, is_same_name, Attribute, AttributesHead, HandlesAt, Inherits, Line, Standard,
     StartFlags, StartupInfo, Told,
 };
 
@@ -145,7 +145,12 @@ pub unsafe extern "system" fn CreateProcessW(
         if name.is_null() || !process_security.is_null() || !thread_security.is_null() {
             return Err(Win32Error::INVALID_FUNCTION);
         }
-        let (standard, along) = tells_handles(info, flags, inherits != 0)?;
+        let inherits = if inherits == 0 {
+            Inherits::Nothing
+        } else {
+            Inherits::Marked
+        };
+        let (standard, along) = tells_handles(info, flags, inherits)?;
         let name = text(name);
         let line = Line::of(if line.is_null() { &[] } else { text(line) }, name)?;
         let mut path = [0; PATH_ROOM];
@@ -173,7 +178,7 @@ pub unsafe extern "system" fn CreateProcessW(
 unsafe fn tells_handles(
     info: *const StartupInfo,
     flags: StartFlags,
-    inherits: bool,
+    inherits: Inherits,
 ) -> Result<(Standard, GoesAlong), Win32Error> {
     let mut its = StartupInfo::default();
     let len = if flags.has_attributes() {
@@ -200,10 +205,10 @@ unsafe fn tells_handles(
         head.handles(all)
     };
     let along = match (only, inherits) {
-        (None, false) => GoesAlong::NOTHING,
-        (None, true) => GoesAlong::MARKED,
-        (Some(HandlesAt { at, count }), true) => GoesAlong::only(at, count),
-        (Some(_), false) => return Err(Win32Error::INVALID_PARAMETER),
+        (None, Inherits::Nothing) => GoesAlong::NOTHING,
+        (None, Inherits::Marked) => GoesAlong::MARKED,
+        (Some(HandlesAt { at, count }), Inherits::Marked) => GoesAlong::only(at, count),
+        (Some(_), Inherits::Nothing) => return Err(Win32Error::INVALID_PARAMETER),
     };
     Ok((standard, along))
 }

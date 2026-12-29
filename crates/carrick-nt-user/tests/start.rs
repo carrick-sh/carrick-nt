@@ -1,8 +1,8 @@
 //! What a program hears that starts another one, as in `start_rules.json` and `child_rules.json`.
 use carrick_nt_abi::{GuestVa, NtHandle, Win32Error};
 use carrick_nt_user::{
-    Attribute, AttributesHead, HandlesAt, LONGEST_ENVIRONMENT, Line, Standard, StartFlags,
-    StartupInfo, environment_len,
+    Attribute, AttributesHead, HandlesAt, Inherits, LONGEST_ENVIRONMENT, Line, Standard,
+    StartFlags, StartupInfo, environment_len,
 };
 use carrick_wire::{Cursor, bytes_of};
 
@@ -107,11 +107,11 @@ fn a_program_is_told_three_handles() {
         output: its.output,
         error: its.error,
     };
-    assert_eq!(its.standard(flags, true, own), Ok(told));
-    let nothing = its.standard(flags, false, own);
+    assert_eq!(its.standard(flags, Inherits::Marked, own), Ok(told));
+    let nothing = its.standard(flags, Inherits::Nothing, own);
     assert_eq!(nothing, Ok(Standard::default()), "nothing goes along");
     let says_nothing = StartupInfo { flags: 0, ..its };
-    assert_eq!(says_nothing.standard(flags, true, own), Ok(own));
+    assert_eq!(says_nothing.standard(flags, Inherits::Marked, own), Ok(own));
 }
 /// A program must hear that nobody has done what it asked for.
 #[test]
@@ -154,16 +154,23 @@ fn what_nobody_has_written_is_refused() {
             },
         ),
     ] {
-        assert_eq!(its.standard(flags, true, own).map(|_| ()), no, "{what}");
+        assert_eq!(
+            its.standard(flags, Inherits::Marked, own).map(|_| ()),
+            no,
+            "{what}"
+        );
     }
     for (cb, flags) in [(104, GO), (0, GO), (112, 0x400), (120, GO)] {
         let flags = StartFlags::of(flags).expect("flags");
-        let is = StartupInfo { cb, ..its }.standard(flags, true, own);
+        let is = StartupInfo { cb, ..its }.standard(flags, Inherits::Marked, own);
         assert_eq!(is.map(|_| ()), Err(Win32Error::INVALID_PARAMETER), "{cb}");
     }
     let short = StartupInfo { cb: 104, ..its };
     let flags = StartFlags::of(0x400).expect("flags");
-    assert!(short.standard(flags, true, own).is_ok(), "no list");
+    assert!(
+        short.standard(flags, Inherits::Marked, own).is_ok(),
+        "no list"
+    );
 }
 /// Microsoft's pages have the fields one by one, and these are the places that follow for a program with 64 bits.
 #[test]

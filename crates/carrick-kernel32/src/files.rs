@@ -618,10 +618,10 @@ unsafe fn with_folder<R>(
 ///
 /// Bare: UTF-16.
 #[inline(never)]
-pub unsafe fn finds_folder<'r>(
+pub unsafe fn finds_folder(
     name: *const u16,
-    to: &'r mut [u16; PATH_ROOM],
-) -> Result<&'r [u16], Win32Error> {
+    to: &mut [u16; PATH_ROOM],
+) -> Result<&[u16], Win32Error> {
     let len = if name.is_null() {
         let mut len = 0;
         done(carrick_tell_folder(to.as_mut_ptr(), &mut len))?;
