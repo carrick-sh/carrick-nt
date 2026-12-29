@@ -21,23 +21,18 @@ handlers, and a frame can take an exception. A program from elsewhere won't run.
   not implemented in our `kernel32`. Another test
   (`a_partially_mapped_buffer_writes_nothing` in `crates/carrick-nt/tests/calls.rs`)
   covers what Windows recorded when only the first part of a buffer is mapped.
-- **`exceptions.exe fastfail`** ends with another code. The core under us doesn't
-  say which interrupt an instruction asked for.
-- **`tls_rules.exe returns`** prints the same and ends with 0. Windows said 5 in
-  all of its 20 runs. Another program that ends in this way got 0 there in 19 of
-  20 runs, and 5 in one.
 - **`exceptions_stack.exe`, `image_rules.exe`, `memory_rules.exe`,
   `waits_many.exe`, `thread_control.exe`, `file_rules.exe`,
   `pipes_and_words.exe`, `pipe_rules.exe`, `address_waits.exe`,
-  `rust_asks.exe`, `rust_names.exe`, `what_follows.exe` and
-  `completion_port_threads.exe`** each ask real Windows about one subject, and it
+  `address_rules.exe`,
+  `machine_says.exe`, `last_one.exe`, `pipe_edges.exe`, `pipe_handles.exe`,
+  `pipe_and_end.exe` and `completion_port_threads.exe`** each ask real Windows about one subject, and it
   has answered. No test runs them on Carrick yet, and our `kernel32` doesn't have
   all of the functions that most of them call.
-- **`returns.exe` and `thread_rules.exe alone`** differ in timing. If a program's
-  last thread ends, also by returning from the entry point, the process ends with
-  `0` on real Windows Server 2025, whatever the thread's own code is, and only
-  after up to two and a half minutes. Here it ends with `0` at once. Why Windows
-  waits is unproven. It may have threads of its own there that end last.
+- **`returns.exe` and `thread_rules.exe alone` and `last`** end with 0 on real Windows Server
+  2025, after up to two and a half minutes, and here at once with the code of their
+  last thread. Windows does the same for a program that first waits until it has only
+  one thread (`last_one.json`).
 
 | Crate | What it is |
 |---|---|

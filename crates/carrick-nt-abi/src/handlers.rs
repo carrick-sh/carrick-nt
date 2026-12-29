@@ -85,3 +85,27 @@ impl Turn {
         Turn(handle.cast_signed())
     }
 }
+/// Why a program ends with the code of an exception.
+#[repr(u32)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fails {
+    /// An exception came, and nobody took it. If the program is ending already, it has its code from `ExitProcess`, and that one counts
+    /// (`end_edges-crashes.json`).
+    NobodyTookIt = 0,
+    /// It's broken, and somebody has said so and asked nobody: `__fastfail`, `RaiseFailFastException`, or our own heap. That code always
+    /// counts.
+    ItIsBroken = 1,
+}
+impl Fails {
+    /// Bare: whatever the program has said. Anything but 0 says that it's broken, so no such end is lost.
+    pub const fn of(said: u32) -> Fails {
+        match said {
+            0 => Fails::NobodyTookIt,
+            _ => Fails::ItIsBroken,
+        }
+    }
+    /// Bare: a word of a call.
+    pub const fn as_u32(self) -> u32 {
+        self as u32
+    }
+}

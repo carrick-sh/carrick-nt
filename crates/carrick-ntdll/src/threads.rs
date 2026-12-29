@@ -141,10 +141,9 @@ unsafe extern "system" fn carrick_make_thread(
 }
 /// `ExitThread`. The functions that the program's file names hear of it first.
 ///
-/// **If it was the last thread, the process ends with 0,** whatever the thread's code is. Real Windows does the same (`thread_rules-alone.json`,
-/// `thread_rules-last.json`, `returns.json`), though its pages say that the process has the code of its last thread. There it takes up to two and a
-/// half minutes. Why, nobody knows: maybe Windows has threads of its own there, and they are the last ones. We have none, so there is nobody to
-/// wait for.
+/// **If it was the last thread, the process ends with its code,** as the page says and as real Windows does (`last_one.json`). Other
+/// programs end with 0 there, minutes later (`thread_rules-alone.json`). We conclude that a thread of Windows' own ends last then, and nobody has seen
+/// it. We have no such threads.
 ///
 /// Bare: a code. Only the program knows what it means.
 #[no_mangle]
@@ -157,7 +156,6 @@ extern "system" fn carrick_exit_thread(code: u32) -> ! {
             "ud2",
             in("eax") NtServiceId::EndsThread.as_u32(),
             in("r10") u64::from(code),
-            in("rdx") 0u64,
             options(noreturn),
         )
     }

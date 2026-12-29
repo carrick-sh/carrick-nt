@@ -35,7 +35,7 @@ pub fn be_exact(
                 Some(HLT) if !wrong!(HltIsABadAddress) => {
                     becomes(record, NtStatus::STATUS_PRIVILEGED_INSTRUCTION, &[])
                 }
-                Some(INT) if bytes.next() == Some(FAST_FAIL) && !wrong!(ABrokenProgramGoesOn) => {
+                Some(INT) if is_fast_fail(bytes.next()) && !wrong!(ABrokenProgramGoesOn) => {
                     becomes(record, NtStatus::STATUS_STACK_BUFFER_OVERRUN, &[])
                 }
                 _ => {}
@@ -127,6 +127,10 @@ const HLT: u8 = 0xf4;
 /// "INT n", and its number for "__fastfail": a program says that it's broken.
 const INT: u8 = 0xcd;
 const FAST_FAIL: u8 = 0x29;
+/// Bare: a byte. `None` if nobody can read it.
+fn is_fast_fail(number: Option<u8>) -> bool {
+    number.map_or(wrong!(ACutIntIsIt), |its| its == FAST_FAIL)
+}
 /// As far as anybody here has to know it.
 #[derive(Clone, Copy)]
 struct Instruction {
