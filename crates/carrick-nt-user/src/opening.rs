@@ -7,6 +7,9 @@ const READS: u32 = 0x8000_0000 | 0x1000_0000 | 0x0200_0000 | 1;
 /// `GENERIC_WRITE`, `GENERIC_ALL`, `WRITE_OWNER`, `WRITE_DAC`, `DELETE`, and all of `FILE_WRITE_DATA`, `FILE_APPEND_DATA`, `FILE_WRITE_EA`,
 /// `FILE_DELETE_CHILD` and `FILE_WRITE_ATTRIBUTES`.
 const WRITES: u32 = 0x4000_0000 | 0x1000_0000 | 0x000d_0000 | 0x0156;
+/// Those of them with which a handle can write: `GENERIC_WRITE`, `GENERIC_ALL`, `FILE_WRITE_DATA` and `FILE_APPEND_DATA`. Go's `O_APPEND` asks
+/// for the last one, and not for all writing.
+const WRITES_BYTES: u32 = 0x4000_0000 | 0x1000_0000 | 0x0006;
 
 /// `FILE_FLAG_OVERLAPPED`.
 const OVERLAPPED: u32 = 0x4000_0000;
@@ -42,13 +45,14 @@ pub struct Opening {
 impl Opening {
     /// Bare: three arguments of `CreateFileW`: the access, how to open, and the flags.
     pub fn of(access: u32, how: u32, flags: u32) -> Result<Opening, Win32Error> {
-        let writes = access & WRITES != 0;
+        let changes = access & WRITES != 0;
+        let writes = access & WRITES_BYTES != 0 || (changes && wrong!(WhoeverDeletesItWrites));
         let how = match how {
             1 => How::New,
             2 => How::Emptied,
             3 => How::There,
             4 => How::ThereOrNew,
-            5 if writes => How::ThereAndEmptied,
+            5 if changes => How::ThereAndEmptied,
             _ => return Err(Win32Error::INVALID_PARAMETER),
         };
         if flags & UNKNOWN != 0 {
@@ -68,7 +72,7 @@ impl Opening {
         }
         Ok(Opening {
             how,
-            changes_it: writes || flags & GOES_AT_THE_END != 0,
+            changes_it: changes || flags & GOES_AT_THE_END != 0,
             opens,
         })
     }

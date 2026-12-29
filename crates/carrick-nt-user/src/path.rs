@@ -179,6 +179,22 @@ impl<'p> WholePath<'p> {
                 .all(|unit| STARS.contains(unit) || is_a_name(&[*unit]))
         })
     }
+    /// What Windows says of the empty device if a program asks for its attributes by name. `None` if the name means something else.
+    ///
+    /// A short name such as `NUL` or `C:\NUL` has some, and one that begins with `\\.\` has none (`null_device.json`). Nobody gets all that there is
+    /// to know: Go's `os.Stat` opens the device then.
+    ///
+    /// Bare: the attributes are bits of Microsoft's.
+    pub fn is_the_device(self, wants: Wants) -> Option<Result<u32, Win32Error>> {
+        if self.place() != Ok(Spot::Nothing) {
+            return None;
+        }
+        Some(match (wants, self.root) {
+            (Wants::All, _) if wrong!(NobodyFindsNul) => Err(Win32Error::FILE_NOT_FOUND),
+            (Wants::Attributes, Root::Nothing) => Ok(OF_THE_DEVICE),
+            (Wants::Attributes | Wants::All, _) => Err(Win32Error::INVALID_PARAMETER),
+        })
+    }
     fn place_of(self, last_is_right: impl Fn(&[u16]) -> bool) -> Result<Spot<'p>, Win32Error> {
         match self.root {
             Root::Drive(letter) if is_the_drive(letter) => {
@@ -217,6 +233,16 @@ impl<'p> WholePath<'p> {
             },
         }
     }
+}
+/// `FILE_ATTRIBUTE_ARCHIVE`, of all things.
+const OF_THE_DEVICE: u32 = 0x20;
+/// What a program wants to know of a file that it names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Wants {
+    /// `GetFileAttributesW`
+    Attributes,
+    /// Its times and its length too: `GetFileAttributesExW`.
+    All,
 }
 /// Where the kernel finds the path below the drive.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -7,7 +7,7 @@ use carrick_nt_abi::{
     FileFacts, FolderEntry, GuestVa, HandleKind, IoStatusBlock, NtHandle, NtStatus, Opens,
     Win32Error,
 };
-use carrick_nt_user::{fits, fits_pattern, Opening, Spot, WholePath, LONGEST_PATH};
+use carrick_nt_user::{fits, fits_pattern, Opening, Spot, Wants, WholePath, LONGEST_PATH};
 
 #[link(name = "ntdll", kind = "raw-dylib")]
 extern "system" {
@@ -144,6 +144,14 @@ unsafe fn facts_by_name(name: *const u16) -> Result<FileFacts, Win32Error> {
     let facts = facts_of(file);
     done(carrick_close(file))?;
     facts
+}
+/// What is known of the device that takes everything. `None` if the name means something else.
+unsafe fn device_by_name(name: *const u16, wants: Wants) -> Option<Result<u32, Win32Error>> {
+    if name.is_null() {
+        return None;
+    }
+    let its = with_whole(text(name), |path| Ok(path.is_the_device(wants)));
+    its.ok().flatten()
 }
 
 /// Opens a file to read it. Nobody can write to one or make one yet, and whoever wants that hears `ERROR_ACCESS_DENIED`. `NUL` takes
@@ -472,7 +480,8 @@ const NO_ATTRIBUTES: u32 = u32::MAX;
 /// The name has to end with a zero.
 #[no_mangle]
 pub unsafe extern "system" fn GetFileAttributesW(name: *const u16) -> u32 {
-    let its = facts_by_name(name).map(|facts| facts.attributes);
+    let its = device_by_name(name, Wants::Attributes)
+        .unwrap_or_else(|| facts_by_name(name).map(|facts| facts.attributes));
     or_says(its, NO_ATTRIBUTES)
 }
 /// `WIN32_FILE_ATTRIBUTE_DATA`.
@@ -497,6 +506,9 @@ pub unsafe extern "system" fn GetFileAttributesExW(
 ) -> i32 {
     if level != 0 {
         return yes(Err(Win32Error::INVALID_PARAMETER));
+    }
+    if let Some(its) = device_by_name(name, Wants::All) {
+        return yes(its.map(|_| ()));
     }
     yes(facts_by_name(name).map(|facts| {
         let [len, high] = halves(facts.len);
@@ -813,7 +825,7 @@ pub unsafe extern "system" fn FlushFileBuffers(file: NtHandle) -> i32 {
         })
     }))
 }
-/// The path behind a handle, after all links. Go's `filepath.EvalSymlinks` and `os.Readlink` ask for it, and Node's `fs.realpath`.
+/// The path behind a handle, after all links. Go's `os.Readlink` asks for it if a link leads to a volume, and Node's `fs.realpath`.
 ///
 /// So far it only knows what has no path: the device that takes everything (`null_device.json`). For a file it's not written.
 ///

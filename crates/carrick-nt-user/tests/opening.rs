@@ -55,9 +55,9 @@ fn everybody_may_write_to_the_empty_device() {
     for (access, how, flags, its) in [
         (READ, 3, 0x0200_0080, Ok(Win32Error::NONE)),
         (READ | WRITE, 3, 0x80, Ok(Win32Error::NONE)),
-        // `os.OpenFile` with `O_CREATE`.
+        // `os.OpenFile` with `O_CREATE`, and `os.Create`, which looks at the last error then.
         (WRITE, 4, 0x80, Ok(Win32Error::NONE)),
-        // `os.Create`, and with `O_EXCL`.
+        // For whoever wants an empty one, and `os.OpenFile` with `O_EXCL`.
         (READ | WRITE, 2, 0x80, Ok(Win32Error::NONE)),
         (WRITE, 1, 0x80, Ok(Win32Error::NONE)),
         (WRITE, 5, 0x80, Err(Win32Error::INVALID_FUNCTION)),
@@ -66,5 +66,27 @@ fn everybody_may_write_to_the_empty_device() {
         let wants = Opening::of(access, how, flags).expect("a way to open");
         assert_eq!(wants.is_the_device(), its, "{access:#x} {how} {flags:#x}");
         assert_eq!(wants.opens.has(Opens::TO_WRITE), access & WRITE != 0);
+    }
+}
+/// Go's `O_APPEND` asks for `FILE_APPEND_DATA` and not for `GENERIC_WRITE`. Whoever wants to delete it or to change its attributes can't write.
+#[test]
+fn a_handle_writes_if_it_was_opened_for_that() {
+    for (access, writes) in [
+        (WRITE, true),
+        (0x1000_0000, true),
+        (0x2, true),
+        (0x4, true),
+        // What `os.OpenFile` wants with `O_APPEND` and `O_WRONLY`.
+        (0x0012_0114, true),
+        (READ, false),
+        (0x10, false),
+        (0x100, false),
+        (0x1_0000, false),
+        (0x4_0000, false),
+        (0x8_0000, false),
+    ] {
+        let wants = Opening::of(access, 3, 0).expect("a way to open");
+        assert_eq!(wants.opens.has(Opens::TO_WRITE), writes, "{access:#x}");
+        assert_eq!(wants.is_the_device(), Ok(Win32Error::NONE), "{access:#x}");
     }
 }

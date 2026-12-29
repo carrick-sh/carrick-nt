@@ -120,14 +120,6 @@ type Exceptions = &'static [[&'static str; 2]];
 /// Three rare names, a folder that isn't there, and what can be asked of the device by its name or a handle.
 const NUL_DIFFERS: Exceptions = &[
     [
-        "  its attributes: 0xffffffff error 2\r\n",
-        "  its attributes: 0x20 error 777\r\n",
-    ],
-    [
-        "  its attributes: 0xffffffff error 2\r\n",
-        "  its attributes: 0x20 error 777\r\n",
-    ],
-    [
         "NUL:: there false error 123 kind 0\r\n",
         "NUL:: there true error 0 kind 2\r\n",
     ],
@@ -152,14 +144,6 @@ const NUL_DIFFERS: Exceptions = &[
         "  its attributes: 0x20 error 777\r\n",
     ],
     [
-        "  its attributes: 0xffffffff error 2\r\n",
-        "  its attributes: 0xffffffff error 87\r\n",
-    ],
-    [
-        "  its attributes: 0xffffffff error 2\r\n",
-        "  its attributes: 0xffffffff error 87\r\n",
-    ],
-    [
         "\\\\?\\NUL: there false error 3 kind 0\r\n",
         "\\\\?\\NUL: there true error 0 kind 2\r\n",
     ],
@@ -168,27 +152,11 @@ const NUL_DIFFERS: Exceptions = &[
         "  its attributes: 0xffffffff error 87\r\n",
     ],
     [
-        "  its attributes: 0xffffffff error 2\r\n",
-        "  its attributes: 0xffffffff error 87\r\n",
-    ],
-    [
-        "  its attributes: 0xffffffff error 2\r\n",
-        "  its attributes: 0x20 error 777\r\n",
-    ],
-    [
-        "  its attributes: 0xffffffff error 2\r\n",
-        "  its attributes: 0x20 error 777\r\n",
-    ],
-    [
-        "  its attributes: 0xffffffff error 2\r\n",
-        "  its attributes: 0x20 error 777\r\n",
-    ],
-    [
         "C:\\nobody\\NUL: there true error 0 kind 2\r\n",
         "C:\\nobody\\NUL: there false error 3 kind 0\r\n",
     ],
     [
-        "  its attributes: 0xffffffff error 2\r\n",
+        "  its attributes: 0x20 error 777\r\n",
         "  its attributes: 0xffffffff error 3\r\n",
     ],
     [
@@ -214,10 +182,6 @@ const NUL_DIFFERS: Exceptions = &[
     [
         "    end 0 links 0 folder 0\r\n",
         "    end 0 links 1 folder 0\r\n",
-    ],
-    [
-        "attributes and more: 0 error 2\r\n",
-        "attributes and more: 0 error 87\r\n",
     ],
     ["delete it: 0 error 2\r\n", "delete it: 0 error 5\r\n"],
 ];
