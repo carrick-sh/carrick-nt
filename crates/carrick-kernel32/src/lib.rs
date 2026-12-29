@@ -19,6 +19,7 @@ mod heap;
 mod libraries;
 mod mutexes;
 mod sections;
+mod small;
 mod starts;
 mod texts;
 mod words;
