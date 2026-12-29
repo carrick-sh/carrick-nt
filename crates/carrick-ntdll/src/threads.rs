@@ -332,7 +332,7 @@ unsafe extern "system" fn RtlGetVersion(to: *mut VersionInformation) -> NtStatus
 }
 /// One more condition for `VerifyVersionInfoW`.
 ///
-/// Who calls it: libuv, which asks whether it's Windows 10 (`deps/uv/src/win` in Node v26.15.1).
+/// Who calls it: Node itself, which asks whether it's Windows 10 (`src/node_main.cc` in Node v26.15.1).
 ///
 /// Citations:
 /// - Microsoft Learn: VerSetConditionMask function

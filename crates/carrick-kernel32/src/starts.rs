@@ -1,5 +1,5 @@
-//! What libuv calls as it starts, before a program that is built on it does anything (`deps/uv/src/win` in Node v26.15.1). `first_calls.json` and `version_plain.json` have what
-//! Windows says.
+//! What libuv and Node call as they start (`deps/uv/src/win` and `src/node_main.cc` in Node v26.15.1). `first_calls.json` and `version_plain.json` have what Windows
+//! says.
 use crate::{process, SetLastError};
 use carrick_nt_abi::{GuestVa, StartupInfo, VersionWanted};
 use carrick_nt_user::is_wanted;

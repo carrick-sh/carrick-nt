@@ -66,7 +66,7 @@ pub fn adds_condition(mask: u64, fields: u32, how: u8) -> u64 {
 /// differs, the answer is yes, also for "greater" and "less".** That's what Windows says for two fields, and nobody knows why.
 ///
 /// What no recording has says that nobody has written it: other fields, the build with another condition or together with others, different conditions at once, and
-/// "greater" or "less" for one field alone that doesn't differ.
+/// "greater" or "less" for any fields but the major version with the minor one.
 ///
 /// Bare: bits, as the program puts them together.
 pub fn is_wanted(wanted: &VersionWanted, fields: u32, mask: u64) -> Result<(), Win32Error> {
@@ -101,15 +101,17 @@ pub fn is_wanted(wanted: &VersionWanted, fields: u32, mask: u64) -> Result<(), W
             NOT_WRITTEN
         });
     };
-    if conditions.any(|other| other != Some(how)) || (fields == BUILD && how != How::AtLeast) {
+    let is_recorded = match how {
+        How::AtLeast => true,
+        How::Equal | How::AtMost => fields != BUILD,
+        How::Greater | How::Less => fields == MAJOR | MINOR || wrong!(GreaterIsAskedOfAll),
+    };
+    if conditions.any(|other| other != Some(how)) || !is_recorded {
         return Err(NOT_WRITTEN);
     }
     let differs = |(_, ours, wanted): &&(u32, u32, u32)| ours != wanted;
     let holds = match asked.find(differs) {
         Some((_, ours, wanted)) => how.holds(ours.cmp(wanted)),
-        None if fields.is_power_of_two() && !how.holds(Ordering::Equal) => {
-            return Err(NOT_WRITTEN);
-        }
         None if wrong!(TheSameIsNeverGreater) => how.holds(Ordering::Equal),
         None => true,
     };
