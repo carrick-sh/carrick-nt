@@ -276,8 +276,8 @@ carrick_wire::mistakes! {
     ];
     /// A slot's function ends its thread, and the next thread that gets the row still sees the value that was being told.
     ADeadThreadsValueIsShown => ["carrick-nt-user a_function_that_never_comes_back" says "the next thread finds the value of one that is gone"];
-    /// A thread leaves a slot's function with an exception and goes on, and its slot still says the value.
-    AValueStaysAfterAJump => ["carrick-nt-user a_value_is_gone_once_its_function_is_left" says "the slot says it above the function too"];
+    /// A slot's function ends its thread, and the value isn't told again when the thread's end begins anew.
+    AnUnfinishedValueIsLost => ["carrick-nt-user a_function_that_never_comes_back" says "who is told what"];
     /// `EncodePointer` gives back what it got.
     APointerIsntHidden => ["carrick-nt-user a_hidden_pointer_comes_back" says "anybody can see it"];
     /// A thread has entered a critical section twice and leaves once, and somebody else gets it.

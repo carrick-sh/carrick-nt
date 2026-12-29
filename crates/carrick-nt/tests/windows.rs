@@ -11,8 +11,9 @@ use carrick_conformance_nt::{
         HEAP_RULES, HELLO_CONSOLE, Kept, LAST_WORDS, LEFT_BEHIND, LEFT_TWICE, LIBRARY_NAMES,
         LIST_FAILS, MEMORY_PAGES, MORE_ANSWERS, MUTEX_EDGES, NULL_DEVICE, ODD_UNWINDS,
         ONE_AT_A_TIME, RETURNS, RUNTIME_CALLS, RUST_ASKS, RUST_NAMES, SECTION_WAITS, SLOT_FREES,
-        SMALL_ANSWERS, START_STATE, TEXT_RULES, THREAD_RULES, THREAD_STOPS, TIMER_RULES, TLS_RULES,
-        UNWINDING, WHAT_FOLLOWS, WIDE_EXIT, WINSOCK_START, WRITE_EDGES, root,
+        SLOT_LEAVES, SMALL_ANSWERS, START_STATE, TEXT_RULES, THREAD_RULES, THREAD_STOPS,
+        TIMER_RULES, TLS_RULES, UNWINDING, WHAT_FOLLOWS, WIDE_EXIT, WINSOCK_START, WRITE_EDGES,
+        root,
     },
     receipt::OracleReceipt,
 };
@@ -1133,4 +1134,32 @@ fn a_value_that_is_set_late_is_told_to_nobody() {
         "  it comes back before the function is done: false\r\n",
     ]];
     differs(&SLOT_FREES, "slot_frees", ALL_OF_THEM, DIFFER)
+}
+/// A slot's function is left with an exception, and its slot goes on saying the value, however deep the thread is on its stack. What Windows says after that is about `FlsFree`, which doesn't wait here yet.
+///
+/// On Windows the program starts itself with this word. Nobody has written that here, so it gets the word directly.
+#[test]
+fn a_slot_keeps_a_value_that_an_exception_leaves_as_on_windows() {
+    alone(|| {
+        let theirs = recorded("slot_leaves-caught").execution.stdout_raw;
+        let (until_then, _) = theirs.split_once("  FlsFree").expect("it says so");
+        let path = r"C:\slot_leaves.exe".to_string();
+        let mut files = Folder::default();
+        files
+            .file("slot_leaves.exe", SLOT_LEAVES.read())
+            .expect("a name");
+        let program = Program::from_files_if_missing(&path, &files, IfMissing::EndsWhenCalled);
+        let told = Parameters {
+            path,
+            command_line: "slot_leaves.exe caught".into(),
+            ..Parameters::default()
+        };
+        let what = program.expect("it can start").launch(&told);
+        let machine = machine(1);
+        let its = run(&machine, what.expect("it can start"));
+        let ours = String::from_utf8(its.stdout.bytes).expect("a text");
+        let (ours, _) = ours.split_once("  FlsFree").expect("it says so");
+        assert_eq!(ours, until_then);
+        nothing_is_left(machine);
+    })
 }

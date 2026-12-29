@@ -1,0 +1,51 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "slot_leaves",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "10b5bbab8c17494ae70a352a12b66bb759d6d65a2561c365ae2f5ca8bf85675e",
+    "binary_hash_sha256": "d25b4531455e896eb63c9dcf95b9844bc0c0b120c2ac86a629f625060ebdcc49",
+    "captured_at_utc": "2026-12-29T22:47:46Z",
+    "runs": 20,
+    "took_ms": [
+      10398,
+      9760,
+      10385,
+      10081,
+      10367,
+      9103,
+      10269,
+      11362,
+      9650,
+      9990,
+      8210,
+      7731,
+      9116,
+      8928,
+      9856,
+      8194,
+      7444,
+      8368,
+      8850,
+      9694
+    ]
+  },
+  "execution": {
+    "command": [
+      "slot_leaves.exe",
+      "watch",
+      "both"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "two threads end, and each stands in one slot's function and gives the other slot back\r\n  both stand in their functions at once: true\r\n  each thread ends: false false\r\n  so many have given the other slot back: 0\r\nit has ended with 0x0\r\n",
+    "stdout_base64": "dHdvIHRocmVhZHMgZW5kLCBhbmQgZWFjaCBzdGFuZHMgaW4gb25lIHNsb3QncyBmdW5jdGlvbiBhbmQgZ2l2ZXMgdGhlIG90aGVyIHNsb3QgYmFjaw0KICBib3RoIHN0YW5kIGluIHRoZWlyIGZ1bmN0aW9ucyBhdCBvbmNlOiB0cnVlDQogIGVhY2ggdGhyZWFkIGVuZHM6IGZhbHNlIGZhbHNlDQogIHNvIG1hbnkgaGF2ZSBnaXZlbiB0aGUgb3RoZXIgc2xvdCBiYWNrOiAwDQppdCBoYXMgZW5kZWQgd2l0aCAweDANCg==",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

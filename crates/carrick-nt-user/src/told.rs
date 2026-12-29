@@ -90,11 +90,11 @@ impl<W: Word, const N: usize> FiberSlots<W, N> {
         slot.is(FREE);
         true
     }
-    /// Its thread ends: each of its values that has a function is told, in the order of the slots. While that happens its slot still says it. Afterwards nothing is left in the row, also
-    /// not what a function has set meanwhile, in any slot.
+    /// Its thread ends: each of its values that has a function is told, in the order of the slots. Its slot says it until the function has come back (`slot_leaves-caught.json`). So if the function ends
+    /// its thread, or is left with an exception, the value is still there, and it's told again when the thread's end begins anew. Afterwards nothing is left in the row, also not what a function has set
+    /// meanwhile, in any slot.
     pub fn ends(&self, row: &FiberValues<W, N>, mut tells: impl FnMut(GuestVa, u64)) {
-        // A function that never came back can have left something there.
-        row.shows_nothing();
+        row.is_told_again();
         for index in row.used() {
             if let Some(function) = self.function(index) {
                 let value = row.loses(index);
@@ -114,7 +114,7 @@ impl<W: Word, const N: usize> FiberSlots<W, N> {
     }
     /// Whether anybody would be told anything of this row.
     pub fn has_somebody_for(&self, row: &FiberValues<W, N>) -> bool {
-        let is_there = |index| row.place(index).is_some_and(|its| its.now() != 0);
+        let is_there = |index| row.value(index) != 0;
         row.used()
             .any(|index| is_there(index) && self.function(index).is_some())
     }
@@ -128,11 +128,9 @@ pub struct FiberValues<W, const N: usize = FIBER_SLOTS> {
     pub next: W,
     /// Whether a thread has this row.
     is_taken: W,
-    /// The value that is being told, and one more than its slot's number. Only the row's own thread touches these three.
+    /// The value that is being told, and one more than its slot's number, until the function has come back. Only the row's own thread touches these.
     shown: W,
     shown_in: W,
-    /// Where on the thread's stack the function was called.
-    shown_from: W,
     /// One more than the highest slot that has ever been set here. So nobody touches what lies behind that, and it needs no memory.
     reach: W,
     all: [W; N],
@@ -144,7 +142,6 @@ impl<W: Default, const N: usize> Default for FiberValues<W, N> {
             is_taken: W::default(),
             shown: W::default(),
             shown_in: W::default(),
-            shown_from: W::default(),
             reach: W::default(),
             all: core::array::from_fn(|_| W::default()),
         }
@@ -162,36 +159,33 @@ impl<W: Word, const N: usize> FiberValues<W, N> {
     }
     /// Whoever gives a slot back can take a value out at the same time.
     fn is_emptied(&self) {
-        self.shows_nothing();
+        if !wrong!(ADeadThreadsValueIsShown) {
+            self.shows_nothing()
+        }
         // As far as it reaches by now: a function can have set a slot that this thread never had.
         for index in self.used() {
             self.loses(index);
         }
     }
-    /// The function that hears a value has been left, and never comes back to where it was called.
-    pub fn is_left(&self) {
+    /// A function that never came back has left its value here. It goes to where it was, if nobody has set another one there since.
+    fn is_told_again(&self) {
+        let is_its = |index: &usize| is_in(&self.shown_in, *index);
+        if let Some(its) = self.used().find(is_its).and_then(|index| self.place(index))
+            && !wrong!(AnUnfinishedValueIsLost)
+        {
+            // Another value than 0 is newer.
+            let _ = its.goes(0, self.shown.now());
+        }
         self.shows_nothing()
-    }
-    /// Its thread is about to tell its values, and this lies in its stack above all that the functions use there.
-    pub fn tells_from(&self, here: GuestVa) {
-        self.shown_from.is(here.as_u64())
     }
     fn used(&self) -> core::ops::Range<usize> {
         0..usize::try_from(self.reach.now()).unwrap_or(N).min(N)
     }
-    /// What the slot says to its thread, wherever that is on its stack.
+    /// What the slot says to its thread.
     ///
     /// Bare: only the program knows what it means.
     pub fn value(&self, index: usize) -> u64 {
-        self.value_from(index, GuestVa::NULL)
-    }
-    /// What the slot says to its thread when that asks from here on its stack. The value that is being told is there only below the place from where the function was called. If the thread asks
-    /// from above, the function has been left with an exception or a jump, and the value is gone. For a thread that is on another stack, `here` is null.
-    ///
-    /// Bare: the same.
-    pub fn value_from(&self, index: usize, here: GuestVa) -> u64 {
-        let is_left = here.as_u64() > self.shown_from.now() && !wrong!(AValueStaysAfterAJump);
-        if is_in(&self.shown_in, index) && !is_left {
+        if is_in(&self.shown_in, index) {
             return self.shown.now();
         }
         self.place(index).map_or(0, W::now)
@@ -237,9 +231,7 @@ impl<W: Word, const N: usize> FiberValues<W, N> {
         self.shown_in.is(nth(index))
     }
     fn shows_nothing(&self) {
-        if !wrong!(ADeadThreadsValueIsShown) {
-            self.shown_in.is(0)
-        }
+        self.shown_in.is(0)
     }
 }
 fn nth(index: usize) -> u64 {

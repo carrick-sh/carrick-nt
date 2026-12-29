@@ -2,10 +2,7 @@
 //!
 //! **Order:** the slots' functions hear before anything that a file has for the end of a thread or of the program (`left_behind.json`, `left_behind-values.json`).
 use crate::{carrick_allocate, threads::block};
-use carrick_nt_abi::{
-    exception::{Context, Dispatcher, ExceptionRecord},
-    GuestVa, NtStatus, ThreadSlots,
-};
+use carrick_nt_abi::{GuestVa, NtStatus, ThreadSlots};
 use carrick_nt_user::{FiberSlots, FiberValues, Shared64, Word, FIBER_SLOTS};
 use core::arch::naked_asm;
 
@@ -88,62 +85,11 @@ fn tells(function: GuestVa, value: u64) {
     // SAFETY: the program has said that this is its function.
     unsafe { calls(value, function) }
 }
-/// The same for one of this thread's own values, as it ends. Its slot says the value meanwhile. If the function is left with an exception or a `longjmp`, this frame hears of it, and the slot
-/// doesn't say it any more, however deep the thread is on its stack later.
-#[unsafe(naked)]
-unsafe extern "system" fn calls_in_a_frame(_value: u64, _function: GuestVa) {
-    naked_asm!(
-        ".seh_proc {this}",
-        "sub rsp, 0x28",
-        ".seh_stackalloc 0x28",
-        ".seh_endprologue",
-        "call rdx",
-        "nop",
-        "add rsp, 0x28",
-        "ret",
-        ".seh_handler {handler}, @unwind",
-        ".seh_endproc",
-        this = sym calls_in_a_frame,
-        handler = sym is_left,
-    )
-}
-/// The handler of that frame. It's asked only as the frame is left.
-unsafe extern "system" fn is_left(
-    _record: *mut ExceptionRecord,
-    _frame: u64,
-    _context: *mut Context,
-    _dispatcher: *mut Dispatcher,
-) -> i32 {
-    /// `ExceptionContinueSearch`.
-    const GOES_ON: i32 = 1;
-    if let Some(its) = my_row() {
-        its.is_left()
-    }
-    GOES_ON
-}
-fn tells_its_own(function: GuestVa, value: u64) {
-    // SAFETY: as above.
-    unsafe { calls_in_a_frame(value, function) }
-}
-/// Where this thread is on its stack, or null if it's on another one than its block says.
-fn here(on_the_stack: &u64) -> GuestVa {
-    let at = GuestVa::new(core::ptr::from_ref(on_the_stack) as u64);
-    // SAFETY: as in `its_place`.
-    let above = unsafe { (*block()).stack_base };
-    if at.as_u64() < above.as_u64() {
-        at
-    } else {
-        GuestVa::NULL
-    }
-}
 /// This thread ends, or the program does on this one. No other thread's values are told (`left_behind-values.json`). Its row stays its own: what hears of the end after the slots can still
 /// ask for a value, and set one.
-#[inline(never)]
 pub(crate) fn hear_of_the_end() {
     let Some(its) = my_row() else { return };
-    let below = 0;
-    its.tells_from(here(&below));
-    SLOTS.ends(its, tells_its_own)
+    SLOTS.ends(its, tells)
 }
 /// Nothing of the program's runs on this thread any more. Its row is for the next one, and what was set after the slots had heard is told to nobody.
 pub(crate) fn has_ended() {
@@ -181,8 +127,7 @@ unsafe extern "system" fn carrick_tell_slot(index: u32, to: *mut u64) -> u32 {
     let (Some(index), Some(its)) = (SLOTS.number(index), my_row()) else {
         return 0;
     };
-    let below = 0;
-    let value = its.value_from(index, here(&below));
+    let value = its.value(index);
     // SAFETY: our `kernel32` has it on its stack.
     unsafe { to.write(value) }
     1
