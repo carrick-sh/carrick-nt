@@ -550,7 +550,7 @@ enum Next {
     Comes(u8),
     /// Whoever has its turn is done.
     IsDone,
-    /// The same, but it has ended itself in the middle.
+    /// It ends itself in the middle. Its functions hear of that too, so it takes the mutex a second time before.
     Leaves,
 }
 const ONE: u8 = 1;
@@ -611,13 +611,19 @@ impl Turns {
             }
             Next::Leaves => {
                 let who = self.line.remove(0);
+                let again = then(all, &[WAITS, who, MUTEX]);
+                assert_eq!(again, [(who, TAKEN)], "it waits for itself");
                 expected.push((who, Ended(1)));
                 self.was_left = true;
                 expected.extend(self.gets_it());
                 [ENDS, who, MUTEX]
             }
         };
-        assert_eq!(then(all, &what), expected, "{next:?}");
+        assert_eq!(
+            then(all, &what),
+            expected,
+            "whose turn it is after {next:?}"
+        );
     }
     /// All go that wait, from the last to the first. Whoever has its turn keeps it, and nobody else gets it. Then it goes too.
     fn all_go(mut self, all: &mut Processes) {
@@ -634,7 +640,7 @@ impl Turns {
         }
         let heard = then(all, &[LOOKS, NOBODY, MUTEX]);
         let last = if self.was_left { LEFT } else { TAKEN };
-        assert_eq!(heard, [(NOBODY, last)]);
+        assert_eq!(heard, [(NOBODY, last)], "nobody hears that it was left");
         let heard = then(all, &[LETS_GO, NOBODY, MUTEX]);
         assert_eq!(heard, [(NOBODY, LetGo(None))])
     }
