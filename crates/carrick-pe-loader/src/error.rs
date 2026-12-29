@@ -135,6 +135,8 @@ pub enum ImportError {
     SymbolNotFound { dll: String, symbol: String },
     /// Ordinal could not be resolved by the export provider.
     OrdinalNotFound { dll: String, ordinal: u16 },
+    /// The library is there, and whoever provides it gives its functions only by their names.
+    OnlyByName { dll: String, ordinal: u16 },
     /// An import DLL or symbol name exceeds the configured length limit.
     NameTooLong { rva: Rva, limit: usize },
     /// The import table exceeds the configured import count limit.
@@ -405,6 +407,12 @@ impl fmt::Display for ImportError {
             }
             ImportError::OrdinalNotFound { dll, ordinal } => {
                 write!(f, "ordinal #{ordinal} from '{dll}' could not be resolved")
+            }
+            ImportError::OnlyByName { dll, ordinal } => {
+                write!(
+                    f,
+                    "'{dll}' gives no function by its number, and #{ordinal} is wanted"
+                )
             }
             ImportError::NameTooLong { rva, limit } => {
                 write!(f, "import name at RVA {rva} exceeds limit of {limit} bytes")

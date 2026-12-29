@@ -8,6 +8,8 @@ carrick_wire::mistakes! {
     DataMayRun => ["carrick-nt layout::tests::only_code_may_run" says "may run, and has no code"];
     /// Nobody hears that a library doesn't have what the program wants.
     AMissingImportPasses => ["carrick-nt layout::tests::a_missing_import_is_named" says "it has been laid out"];
+    /// A program asks for `accept` by the number that it has on Windows, and gets `WSAStartup`.
+    OurNumbersAreWindows => ["carrick-nt layout::tests::a_function_of_ours_has_no_number" says "it has been laid out"];
     /// A file says that its threads' data begins somewhere where it has nothing.
     ItsDataMayLieAnywhere => ["carrick-nt layout::tests::thread_data_has_to_be_in_the_file" says "its data is somewhere else"];
     /// A thread's data begins between two parts of the file, where nobody can read. The program starts, and ends at once.

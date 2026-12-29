@@ -154,6 +154,66 @@ fn a_program_copies_its_input() {
     })
 }
 
+// It asks for its time zone. Its output has the answer with its 172 bytes, then what the call has returned and the last error.
+file!(
+    zone_file,
+    [
+        50 "GetTimeZoneInformation",
+        51 "GetLastError",
+        52 "GetStdHandle",
+        53 "WriteFile",
+        54 "SetLastError",
+        55 "ExitProcess",
+    ],
+    "sub rsp, 0x128",
+    // Nobody has written there yet.
+    "lea rdi, [rsp + 0x60]",
+    "mov ecx, 0xb4",
+    "mov al, 0x2d",
+    "rep stosb",
+    "mov ecx, 777",
+    "call qword ptr [rip + 54f]",
+    "lea rcx, [rsp + 0x60]",
+    "call qword ptr [rip + 50f]",
+    "mov [rsp + 0x10c], eax",
+    "call qword ptr [rip + 51f]",
+    "mov [rsp + 0x110], eax",
+    "mov ecx, -11",
+    "call qword ptr [rip + 52f]",
+    "mov rcx, rax",
+    "lea rdx, [rsp + 0x60]",
+    "mov r8d, 0xb4",
+    "lea r9, [rsp + 0x50]",
+    "mov qword ptr [rsp + 0x20], 0",
+    "call qword ptr [rip + 53f]",
+    "xor ecx, ecx",
+    "call qword ptr [rip + 55f]",
+    "ud2",
+);
+/// The machine's clock is on UTC, all year. The names are in the places that the public header has. No error is left, as on real Windows, which was
+/// in another zone when it was asked (`machine_says.json`).
+#[test]
+fn a_program_is_on_utc() {
+    alone(|| {
+        let machine = machine(1);
+        let what = Program::new(zone_file()).expect("it can start");
+        let what = LaunchSpec {
+            stdout: ALL,
+            ..what.launch(&Parameters::default()).expect("it can start")
+        };
+        let output = run(&machine, what);
+        assert_eq!((output.end.how, output.end.code), (How::Exited, 0));
+        let mut expected = [0; 180];
+        for name in [4, 88] {
+            for (nth, letter) in b"UTC".iter().enumerate() {
+                expected[name + 2 * nth] = *letter
+            }
+        }
+        assert_eq!(output.stdout.bytes, expected, "no minutes, no summer, UTC");
+        nothing_is_left(machine);
+    })
+}
+
 // It asks for the words of error 2, once with enough room and once for four letters, and for its folder. Its output has them with their zeros,
 // 256 bytes for each, and then what each call has returned and the last error.
 file!(

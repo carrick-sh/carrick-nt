@@ -13,6 +13,7 @@ members = [
     "crates/carrick-nt-user",
     "crates/carrick-ntdll",
     "crates/carrick-pe-loader",
+    "crates/carrick-ws2-32",
     "xtask",
 ]
 exclude = [

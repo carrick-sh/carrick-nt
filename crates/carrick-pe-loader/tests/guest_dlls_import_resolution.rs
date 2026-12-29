@@ -209,6 +209,7 @@ fn test_guest_dlls_architecture_and_exports() {
             "GetSystemTimeAsFileTime",
             "GetTempPathW",
             "GetThreadContext",
+            "GetTimeZoneInformation",
             "GetVolumeInformationByHandleW",
             "HeapAlloc",
             "HeapFree",
@@ -280,6 +281,12 @@ fn test_guest_dlls_architecture_and_exports() {
     let random = parse_export_directory(&random_headers, &random_bytes);
     let random = random.expect("a list").expect("it offers something");
     assert_eq!(names(&random), ["ProcessPrng"]);
+    // So has the one for sockets.
+    let sockets = kept("ws2_32.dll");
+    let headers = PeHeaders::parse(&sockets).expect("a library");
+    let sockets = parse_export_directory(&headers, &sockets);
+    let sockets = sockets.expect("a list").expect("it offers something");
+    assert_eq!(names(&sockets), ["WSAStartup"]);
 
     // 3. Verify kernel32 import graph: must contain ONLY ntdll.dll
     let mut provider = PeExportProvider::new();
