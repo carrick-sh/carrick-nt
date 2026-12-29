@@ -3,22 +3,42 @@
 //! Each frame on the way hears that the program leaves it, so that it can clean up. The one that has taken the exception hears it, too.
 use crate::{
     CodeVa, Function, Handles, HowFar, Lost, Module, Modules, Program, Register, Registers, Says,
-    StackRange, StackVa, Steps,
+    StackRange, StackVa, Steps, VectorRegister,
     dispatch::{FRAME_ASKS_THE_NEXT, FRAME_SAYS_COLLIDED, Up},
 };
-use carrick_wire::wrong;
+use carrick_nt_abi::{
+    GuestVa, NtStatus,
+    exception::{Context, ExceptionRecord},
+};
+use carrick_wire::{record, wrong};
 
 /// Where a program goes on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Landing {
     /// The frame that has taken the exception.
     pub frame: StackVa,
-    /// The place in its function.
-    pub at: CodeVa,
+    /// The place in its function. `None` if the program stays where it called the next frame from.
+    pub at: Option<CodeVa>,
     /// What it finds in `rax`.
     ///
     /// Bare: whatever the program wants there.
     pub value: u64,
+}
+
+/// With such a record the program goes where a function of its own says (`calls_first.json`).
+fn asks_a_function(record: &ExceptionRecord) -> bool {
+    record.code == NtStatus::STATUS_UNWIND_CONSOLIDATE.as_u32()
+}
+impl Landing {
+    /// As `RtlUnwindEx` gets it. If a function of the program's says where it goes on, `at` counts for nothing: until then the program is where it was in
+    /// that frame. That's what another exception finds if it comes out of that function, and there the program stays if the record names none.
+    ///
+    /// Bare: a value for `rax`.
+    pub fn of(record: &ExceptionRecord, frame: StackVa, at: CodeVa, value: u64) -> Landing {
+        let stays = asks_a_function(record) && !wrong!(ItsAlreadyWhereItGoes);
+        let at = (!stays).then_some(at);
+        Landing { frame, at, value }
+    }
 }
 
 /// Why the program leaves its frames.
@@ -73,6 +93,88 @@ impl Left<'_, '_> {
     }
 }
 
+/// "RtlRestoreContext": with this code, the record's first argument is a function. The program calls it after all frames have heard, and before it goes on. It
+/// says where that is.
+///
+/// Without arguments nobody is called. The page doesn't say so, but `calls_first.json` does.
+pub fn called_first(record: &ExceptionRecord) -> Option<CodeVa> {
+    let [function, ..] = record.arguments;
+    let wants = asks_a_function(record) || wrong!(AnyCodeCallsAFunction);
+    let names_it = record.count != 0 || wrong!(ARecordWithoutArgumentsHasOne);
+    (wants && names_it).then_some(CodeVa(function))
+}
+
+record! {
+    /// The frame from which our `ntdll` calls that function. It looks as if the CPU had stopped the program where it lands, so whoever goes up from here
+    /// comes there: "UWOP_PUSH_MACHFRAME" has the five last words, as the CPU writes them when an instruction fails. The unwind data of the function that
+    /// calls says where each of the others is.
+    ///
+    /// Bare: registers, as the frame in which the program lands has them, and an address.
+    #[derive(Default)]
+    pub struct LandingFrame {
+        /// Of whoever is called.
+        pub home: [u64; 4],
+        /// Our own: with what the program goes on afterwards.
+        pub told: u64,
+        /// Nothing.
+        pub nothing: u64,
+        /// `rbx`, `rbp`, `rsi`, `rdi`, and `r12` to `r15`.
+        pub kept: [u64; 8],
+        /// `xmm6` to `xmm15`.
+        pub vectors: [[u64; 2]; 10],
+        /// Where the program lands.
+        pub rip: u64,
+        /// Its segment.
+        pub cs: u64,
+        /// Its flags.
+        pub eflags: u64,
+        /// Its stack.
+        pub rsp: u64,
+        /// And the segment of that.
+        pub ss: u64,
+    }
+}
+/// "x64 calling convention": what a function gives back as it was, with the vector registers from `xmm6` on.
+const KEPT_REGISTERS: [Register; 8] = [
+    Register::Rbx,
+    Register::Rbp,
+    Register::Rsi,
+    Register::Rdi,
+    Register::R12,
+    Register::R13,
+    Register::R14,
+    Register::R15,
+];
+impl LandingFrame {
+    /// `lands` are the registers of the frame in which the program lands, and `context` has its flags and segments.
+    pub fn new(lands: &Registers, context: &Context, GuestVa(told): GuestVa) -> LandingFrame {
+        let mut vectors = [[0; 2]; 10];
+        let first = if wrong!(ALandingKeepsTheWrongVectors) {
+            5
+        } else {
+            6
+        };
+        for (to, number) in vectors.iter_mut().zip(first..) {
+            if let Some(which) = VectorRegister::new(number) {
+                let its = lands.vector(which);
+                *to = [its.low, its.high]
+            }
+        }
+        let its = &context.registers;
+        LandingFrame {
+            told,
+            kept: KEPT_REGISTERS.map(|which| lands.get(which)),
+            vectors,
+            rip: lands.pc.0,
+            cs: its.cs.into(),
+            eflags: its.eflags.into(),
+            rsp: lands.sp().0,
+            ss: its.ss.into(),
+            ..LandingFrame::default()
+        }
+    }
+}
+
 /// Goes up from `registers` to the frame that has taken the exception. Afterwards they are those with which the program goes on there.
 ///
 /// Without a landing it goes up to the thread's first function, and there is nowhere to go on. The program hears that as
@@ -110,7 +212,7 @@ fn leaves<'a>(
     stack: StackRange,
     program: &mut impl Program,
 ) -> Result<(), Lost> {
-    let to = match way {
+    let to = match &way {
         Way::Lands(to) => Some(to),
         Way::Ends | Way::LeavesAll => None,
     };
@@ -178,7 +280,9 @@ fn leaves<'a>(
             }
         }
         if let Some(to) = lands {
-            registers.pc = to.at;
+            if let Some(at) = to.at {
+                registers.pc = at
+            }
             registers.set(Register::Rax, to.value);
             return Ok(());
         }

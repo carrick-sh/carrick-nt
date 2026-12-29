@@ -60,6 +60,12 @@ carrick_wire::mistakes! {
     TheSearchBeginsAHandlerAgain => ["carrick-nt-user a_search_finds_where_a_handler_was" says "it's asked as if it were new"];
     /// And the frame above it is asked as if something had.
     TheSearchGoesOnInTheMiddle => ["carrick-nt-user a_search_finds_where_a_handler_was" says "the next one has done nothing yet"];
+    /// An exception has arguments of its own, and the first one is taken for a function that the program calls before it goes on.
+    AnyCodeCallsAFunction => ["carrick-nt-user a_record_names_who_is_called_first" says "an ordinary exception"];
+    /// A record says that it has no arguments, and whatever lies there is called.
+    ARecordWithoutArgumentsHasOne => ["carrick-nt-user a_record_names_who_is_called_first" says "there is no argument"];
+    /// A function of the program's will say where it goes on, and until then it looks as if the program were at the unwind's target.
+    ItsAlreadyWhereItGoes => ["carrick-nt-user a_record_names_who_is_called_first" says "it stays where it was"];
     /// It comes to a frame that isn't asked in the search, and the next one is asked as if something had run there.
     ItGoesPastAFrame => ["carrick-nt-user a_search_forgets_where_a_handler_was" says "the frame between them has no handler"];
     /// The frame says that it wants to be asked once more, and is asked as if nothing had run there.
@@ -170,6 +176,10 @@ carrick_wire::mistakes! {
     ASetNeedsNoNumber => ["carrick-nt-user a_set_has_a_number" says "api-ms-win-core-synch-l1-2- is a set"];
     /// A thread wants to watch 8 bytes, and only the first 4 are.
     HalfOfItIsWatched => ["carrick-nt-user only_some_widths_can_be_watched" says "8 bytes"];
+    /// A program knows only version 1.1 of sockets, and is told to use 2.2.
+    AnyVersionIsTheHighest => ["carrick-nt-user a_program_gets_a_version_that_it_knows" says "version 1.1"];
+    /// A program that knows only version 1.1 hears that it may open no socket.
+    AnOldProgramHasNoSockets => ["carrick-nt-user a_program_gets_a_version_that_it_knows" says "may open none"];
     /// A name with a backslash too many is as good as any other.
     ABackslashIsALetter => ["carrick-nt-user a_name_says_where_it_is_known" says "a backslash too many"];
     /// A name for all sessions is taken for one of the program's own.
@@ -198,4 +208,6 @@ carrick_wire::mistakes! {
     AValueIsPrinted => ["carrick-nt-user nobody_prints_a_value" says "secret is in"];
     /// What a program is told says that its texts have no zero behind them.
     ATextHasNoZero => ["carrick-nt-user each_text_is_where_the_block_says" says "its zero doesn't count"];
+    /// The frame from which a function is called before the program goes on has xmm5 to xmm14 where xmm6 to xmm15 belong.
+    ALandingKeepsTheWrongVectors => ["carrick-conformance-nt a_landing_can_be_found_from_the_function_that_is_called_first" says "nobody comes to the landing"];
 }

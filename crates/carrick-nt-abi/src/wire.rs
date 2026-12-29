@@ -193,7 +193,7 @@ record! {
 }
 impl OurParameters {
     /// Bare: a count.
-    pub const IMAGES: usize = 5;
+    pub const IMAGES: usize = 6;
 }
 record! {
     /// Ours: the data that each thread has of its own because the program's file says so (its `.tls` section). All zeros if it doesn't.
