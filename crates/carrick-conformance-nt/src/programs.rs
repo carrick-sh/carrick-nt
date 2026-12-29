@@ -411,7 +411,7 @@ pub const END_ASKS: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/end_asks",
     kind: Kind::Program,
 };
-/// What a program can still do after it has caught its own end.
+/// Whether a program can catch an exception on its own way out.
 pub const CAUGHT_ENDS: Kept = Kept {
     file: "caught_ends.exe",
     package: "crates/carrick-conformance-nt/fixtures/caught_ends",
