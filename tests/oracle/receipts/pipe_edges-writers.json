@@ -1,0 +1,50 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "pipe_edges",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "244c8d1417f766029037fee64468df56a0a3a2958d18fbec95deaeaf184bb7ac",
+    "binary_hash_sha256": "d0ec18a492fef6676cb4e6592c945c2bf79f28033113f8fa6ba2750dcab4dc08",
+    "captured_at_utc": "2026-12-28T23:40:30Z",
+    "runs": 20,
+    "took_ms": [
+      18372,
+      19473,
+      20748,
+      16879,
+      16472,
+      16340,
+      17730,
+      17625,
+      18060,
+      16587,
+      16429,
+      17728,
+      18080,
+      17470,
+      15648,
+      14627,
+      15599,
+      14949,
+      15800,
+      16235
+    ]
+  },
+  "execution": {
+    "command": [
+      "pipe_edges.exe",
+      "writers"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "room for 100, one waits for 10,000, and 10,000 come: the write: 1 error 777 count 10000\r\n  the read: 1 error 777 count 10000\r\n  and 0 more can be read\r\nroom for 100, and 10,000 wait: it still waits\r\n  one read wants 5,000: 1 error 777 count 5000\r\n  and 5000 more can be read\r\n  the write: it still waits\r\n1,000 bytes wait, with room for 100: it still waits\r\n  another write of 0, by a copy of the handle: false\r\n  it: it still waits\r\n  500 are read, and the last one is `a`\r\n    the first: it still waits\r\n    the second: it still waits\r\n  400 are read, and the last one is `a`\r\n    the first: 1 error 777 count 1000\r\n    the second: 1 error 777 count 0\r\n  the rest: 100 of the first, and 0 of the second\r\n    the second: 1 error 777 count 0\r\n1,000 bytes wait, with room for 100: it still waits\r\n  another write of 1, by a copy of the handle: false\r\n  it: it still waits\r\n  500 are read, and the last one is `a`\r\n    the first: it still waits\r\n    the second: it still waits\r\n  400 are read, and the last one is `a`\r\n    the first: 1 error 777 count 1000\r\n    the second: it still waits\r\n  the rest: 100 of the first, and 1 of the second\r\n    the second: 1 error 777 count 1\r\n1,000 bytes wait, with room for 100: it still waits\r\n  another write of 50, by a copy of the handle: false\r\n  it: it still waits\r\n  500 are read, and the last one is `a`\r\n    the first: it still waits\r\n    the second: it still waits\r\n  400 are read, and the last one is `a`\r\n    the first: 1 error 777 count 1000\r\n    the second: it still waits\r\n  the rest: 100 of the first, and 50 of the second\r\n    the second: 1 error 777 count 50\r\n1,000 bytes wait, with room for 100: it still waits\r\n  another write of 0, by a copy of the handle: true\r\n  it: it still waits\r\n  500 are read, and the last one is `a`\r\n    the first: it still waits\r\n    the second: it still waits\r\n  400 are read, and the last one is `a`\r\n    the first: 1 error 777 count 1000\r\n    the second: 1 error 777 count 0\r\n  the rest: 100 of the first, and 0 of the second\r\n    the second: 1 error 777 count 0\r\n1,000 bytes wait, with room for 100: it still waits\r\n  another write of 1, by a copy of the handle: true\r\n  it: it still waits\r\n  500 are read, and the last one is `a`\r\n    the first: it still waits\r\n    the second: it still waits\r\n  400 are read, and the last one is `a`\r\n    the first: 1 error 777 count 1000\r\n    the second: it still waits\r\n  the rest: 100 of the first, and 1 of the second\r\n    the second: 1 error 777 count 1\r\n1,000 bytes wait, with room for 100: it still waits\r\n  another write of 50, by a copy of the handle: true\r\n  it: it still waits\r\n  500 are read, and the last one is `a`\r\n    the first: it still waits\r\n    the second: it still waits\r\n  400 are read, and the last one is `a`\r\n    the first: 1 error 777 count 1000\r\n    the second: it still waits\r\n  the rest: 100 of the first, and 50 of the second\r\n    the second: 1 error 777 count 50\r\na read waits, and another handle for its end is closed: that waits too false\r\n  1 byte comes: the read: 1 error 777 count 1\r\n  the close still waits false\r\na read waits, and another handle for its end is closed: that waits too false\r\n  1 byte comes: the read: 1 error 777 count 1\r\n  the close still waits false\r\n",
+    "stdout_base64": "cm9vbSBmb3IgMTAwLCBvbmUgd2FpdHMgZm9yIDEwLDAwMCwgYW5kIDEwLDAwMCBjb21lOiB0aGUgd3JpdGU6IDEgZXJyb3IgNzc3IGNvdW50IDEwMDAwDQogIHRoZSByZWFkOiAxIGVycm9yIDc3NyBjb3VudCAxMDAwMA0KICBhbmQgMCBtb3JlIGNhbiBiZSByZWFkDQpyb29tIGZvciAxMDAsIGFuZCAxMCwwMDAgd2FpdDogaXQgc3RpbGwgd2FpdHMNCiAgb25lIHJlYWQgd2FudHMgNSwwMDA6IDEgZXJyb3IgNzc3IGNvdW50IDUwMDANCiAgYW5kIDUwMDAgbW9yZSBjYW4gYmUgcmVhZA0KICB0aGUgd3JpdGU6IGl0IHN0aWxsIHdhaXRzDQoxLDAwMCBieXRlcyB3YWl0LCB3aXRoIHJvb20gZm9yIDEwMDogaXQgc3RpbGwgd2FpdHMNCiAgYW5vdGhlciB3cml0ZSBvZiAwLCBieSBhIGNvcHkgb2YgdGhlIGhhbmRsZTogZmFsc2UNCiAgaXQ6IGl0IHN0aWxsIHdhaXRzDQogIDUwMCBhcmUgcmVhZCwgYW5kIHRoZSBsYXN0IG9uZSBpcyBgYWANCiAgICB0aGUgZmlyc3Q6IGl0IHN0aWxsIHdhaXRzDQogICAgdGhlIHNlY29uZDogaXQgc3RpbGwgd2FpdHMNCiAgNDAwIGFyZSByZWFkLCBhbmQgdGhlIGxhc3Qgb25lIGlzIGBhYA0KICAgIHRoZSBmaXJzdDogMSBlcnJvciA3NzcgY291bnQgMTAwMA0KICAgIHRoZSBzZWNvbmQ6IDEgZXJyb3IgNzc3IGNvdW50IDANCiAgdGhlIHJlc3Q6IDEwMCBvZiB0aGUgZmlyc3QsIGFuZCAwIG9mIHRoZSBzZWNvbmQNCiAgICB0aGUgc2Vjb25kOiAxIGVycm9yIDc3NyBjb3VudCAwDQoxLDAwMCBieXRlcyB3YWl0LCB3aXRoIHJvb20gZm9yIDEwMDogaXQgc3RpbGwgd2FpdHMNCiAgYW5vdGhlciB3cml0ZSBvZiAxLCBieSBhIGNvcHkgb2YgdGhlIGhhbmRsZTogZmFsc2UNCiAgaXQ6IGl0IHN0aWxsIHdhaXRzDQogIDUwMCBhcmUgcmVhZCwgYW5kIHRoZSBsYXN0IG9uZSBpcyBgYWANCiAgICB0aGUgZmlyc3Q6IGl0IHN0aWxsIHdhaXRzDQogICAgdGhlIHNlY29uZDogaXQgc3RpbGwgd2FpdHMNCiAgNDAwIGFyZSByZWFkLCBhbmQgdGhlIGxhc3Qgb25lIGlzIGBhYA0KICAgIHRoZSBmaXJzdDogMSBlcnJvciA3NzcgY291bnQgMTAwMA0KICAgIHRoZSBzZWNvbmQ6IGl0IHN0aWxsIHdhaXRzDQogIHRoZSByZXN0OiAxMDAgb2YgdGhlIGZpcnN0LCBhbmQgMSBvZiB0aGUgc2Vjb25kDQogICAgdGhlIHNlY29uZDogMSBlcnJvciA3NzcgY291bnQgMQ0KMSwwMDAgYnl0ZXMgd2FpdCwgd2l0aCByb29tIGZvciAxMDA6IGl0IHN0aWxsIHdhaXRzDQogIGFub3RoZXIgd3JpdGUgb2YgNTAsIGJ5IGEgY29weSBvZiB0aGUgaGFuZGxlOiBmYWxzZQ0KICBpdDogaXQgc3RpbGwgd2FpdHMNCiAgNTAwIGFyZSByZWFkLCBhbmQgdGhlIGxhc3Qgb25lIGlzIGBhYA0KICAgIHRoZSBmaXJzdDogaXQgc3RpbGwgd2FpdHMNCiAgICB0aGUgc2Vjb25kOiBpdCBzdGlsbCB3YWl0cw0KICA0MDAgYXJlIHJlYWQsIGFuZCB0aGUgbGFzdCBvbmUgaXMgYGFgDQogICAgdGhlIGZpcnN0OiAxIGVycm9yIDc3NyBjb3VudCAxMDAwDQogICAgdGhlIHNlY29uZDogaXQgc3RpbGwgd2FpdHMNCiAgdGhlIHJlc3Q6IDEwMCBvZiB0aGUgZmlyc3QsIGFuZCA1MCBvZiB0aGUgc2Vjb25kDQogICAgdGhlIHNlY29uZDogMSBlcnJvciA3NzcgY291bnQgNTANCjEsMDAwIGJ5dGVzIHdhaXQsIHdpdGggcm9vbSBmb3IgMTAwOiBpdCBzdGlsbCB3YWl0cw0KICBhbm90aGVyIHdyaXRlIG9mIDAsIGJ5IGEgY29weSBvZiB0aGUgaGFuZGxlOiB0cnVlDQogIGl0OiBpdCBzdGlsbCB3YWl0cw0KICA1MDAgYXJlIHJlYWQsIGFuZCB0aGUgbGFzdCBvbmUgaXMgYGFgDQogICAgdGhlIGZpcnN0OiBpdCBzdGlsbCB3YWl0cw0KICAgIHRoZSBzZWNvbmQ6IGl0IHN0aWxsIHdhaXRzDQogIDQwMCBhcmUgcmVhZCwgYW5kIHRoZSBsYXN0IG9uZSBpcyBgYWANCiAgICB0aGUgZmlyc3Q6IDEgZXJyb3IgNzc3IGNvdW50IDEwMDANCiAgICB0aGUgc2Vjb25kOiAxIGVycm9yIDc3NyBjb3VudCAwDQogIHRoZSByZXN0OiAxMDAgb2YgdGhlIGZpcnN0LCBhbmQgMCBvZiB0aGUgc2Vjb25kDQogICAgdGhlIHNlY29uZDogMSBlcnJvciA3NzcgY291bnQgMA0KMSwwMDAgYnl0ZXMgd2FpdCwgd2l0aCByb29tIGZvciAxMDA6IGl0IHN0aWxsIHdhaXRzDQogIGFub3RoZXIgd3JpdGUgb2YgMSwgYnkgYSBjb3B5IG9mIHRoZSBoYW5kbGU6IHRydWUNCiAgaXQ6IGl0IHN0aWxsIHdhaXRzDQogIDUwMCBhcmUgcmVhZCwgYW5kIHRoZSBsYXN0IG9uZSBpcyBgYWANCiAgICB0aGUgZmlyc3Q6IGl0IHN0aWxsIHdhaXRzDQogICAgdGhlIHNlY29uZDogaXQgc3RpbGwgd2FpdHMNCiAgNDAwIGFyZSByZWFkLCBhbmQgdGhlIGxhc3Qgb25lIGlzIGBhYA0KICAgIHRoZSBmaXJzdDogMSBlcnJvciA3NzcgY291bnQgMTAwMA0KICAgIHRoZSBzZWNvbmQ6IGl0IHN0aWxsIHdhaXRzDQogIHRoZSByZXN0OiAxMDAgb2YgdGhlIGZpcnN0LCBhbmQgMSBvZiB0aGUgc2Vjb25kDQogICAgdGhlIHNlY29uZDogMSBlcnJvciA3NzcgY291bnQgMQ0KMSwwMDAgYnl0ZXMgd2FpdCwgd2l0aCByb29tIGZvciAxMDA6IGl0IHN0aWxsIHdhaXRzDQogIGFub3RoZXIgd3JpdGUgb2YgNTAsIGJ5IGEgY29weSBvZiB0aGUgaGFuZGxlOiB0cnVlDQogIGl0OiBpdCBzdGlsbCB3YWl0cw0KICA1MDAgYXJlIHJlYWQsIGFuZCB0aGUgbGFzdCBvbmUgaXMgYGFgDQogICAgdGhlIGZpcnN0OiBpdCBzdGlsbCB3YWl0cw0KICAgIHRoZSBzZWNvbmQ6IGl0IHN0aWxsIHdhaXRzDQogIDQwMCBhcmUgcmVhZCwgYW5kIHRoZSBsYXN0IG9uZSBpcyBgYWANCiAgICB0aGUgZmlyc3Q6IDEgZXJyb3IgNzc3IGNvdW50IDEwMDANCiAgICB0aGUgc2Vjb25kOiBpdCBzdGlsbCB3YWl0cw0KICB0aGUgcmVzdDogMTAwIG9mIHRoZSBmaXJzdCwgYW5kIDUwIG9mIHRoZSBzZWNvbmQNCiAgICB0aGUgc2Vjb25kOiAxIGVycm9yIDc3NyBjb3VudCA1MA0KYSByZWFkIHdhaXRzLCBhbmQgYW5vdGhlciBoYW5kbGUgZm9yIGl0cyBlbmQgaXMgY2xvc2VkOiB0aGF0IHdhaXRzIHRvbyBmYWxzZQ0KICAxIGJ5dGUgY29tZXM6IHRoZSByZWFkOiAxIGVycm9yIDc3NyBjb3VudCAxDQogIHRoZSBjbG9zZSBzdGlsbCB3YWl0cyBmYWxzZQ0KYSByZWFkIHdhaXRzLCBhbmQgYW5vdGhlciBoYW5kbGUgZm9yIGl0cyBlbmQgaXMgY2xvc2VkOiB0aGF0IHdhaXRzIHRvbyBmYWxzZQ0KICAxIGJ5dGUgY29tZXM6IHRoZSByZWFkOiAxIGVycm9yIDc3NyBjb3VudCAxDQogIHRoZSBjbG9zZSBzdGlsbCB3YWl0cyBmYWxzZQ0K",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

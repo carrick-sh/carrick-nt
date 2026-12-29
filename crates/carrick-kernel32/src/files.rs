@@ -801,7 +801,8 @@ pub unsafe extern "system" fn GetTempPathW(room: u32, to: *mut u16) -> u32 {
         windows_text!("TEMP"),
         windows_text!("USERPROFILE"),
     ] {
-        let its = crate::GetEnvironmentVariableW(name.as_ptr(), said.as_mut_ptr(), 260) as usize;
+        let its = crate::environment::says(crate::text(name.as_ptr()), said.as_mut_ptr(), 260);
+        let its = its.map_or(0, |its| its as usize);
         if its > 0 && its < said.len() {
             len = its;
             break;

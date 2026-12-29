@@ -14,12 +14,28 @@ use carrick_wire::wrong;
 pub struct Landing {
     /// The frame that has taken the exception.
     pub frame: StackVa,
-    /// The place in its function.
-    pub at: CodeVa,
+    /// The place in its function. `None` if the program stays where it called the next frame from.
+    pub at: Option<CodeVa>,
     /// What it finds in `rax`.
     ///
     /// Bare: whatever the program wants there.
     pub value: u64,
+}
+
+/// With such a record the program goes where a function of its own says (`calls_first.json`).
+fn asks_a_function(record: &ExceptionRecord) -> bool {
+    record.code == NtStatus::STATUS_UNWIND_CONSOLIDATE.as_u32()
+}
+impl Landing {
+    /// As `RtlUnwindEx` gets it. If a function of the program's says where it goes on, `at` counts for nothing: until then the program is where it was in
+    /// that frame. That's what another exception finds if it comes out of that function, and there the program stays if the record names none.
+    ///
+    /// Bare: a value for `rax`.
+    pub fn of(record: &ExceptionRecord, frame: StackVa, at: CodeVa, value: u64) -> Landing {
+        let stays = asks_a_function(record) && !wrong!(ItsAlreadyWhereItGoes);
+        let at = (!stays).then_some(at);
+        Landing { frame, at, value }
+    }
 }
 
 /// Why the program leaves its frames.
@@ -77,11 +93,10 @@ impl Left<'_, '_> {
 /// "RtlRestoreContext": with this code, the record's first argument is a function. The program calls it after all frames have heard, and before it goes on. It
 /// says where that is.
 ///
-/// Without arguments nobody is called. The page doesn't say so, and `calls_first.exe` asks Windows.
+/// Without arguments nobody is called. The page doesn't say so, but `calls_first.json` does.
 pub fn called_first(record: &ExceptionRecord) -> Option<CodeVa> {
     let [function, ..] = record.arguments;
-    let wants = record.code == NtStatus::STATUS_UNWIND_CONSOLIDATE.as_u32()
-        || wrong!(AnyCodeCallsAFunction);
+    let wants = asks_a_function(record) || wrong!(AnyCodeCallsAFunction);
     let names_it = record.count != 0 || wrong!(ARecordWithoutArgumentsHasOne);
     (wants && names_it).then_some(CodeVa(function))
 }
@@ -185,7 +200,9 @@ fn leaves<'a>(
             }
         }
         if let Some(to) = lands {
-            registers.pc = to.at;
+            if let Some(at) = to.at {
+                registers.pc = at
+            }
             registers.set(Register::Rax, to.value);
             return Ok(());
         }

@@ -1,0 +1,50 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "calls_first",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "asked_on": "our own Windows machine",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "4cfab5ce19d8a483e27823fc44135a382690865530dc511ab4fc934c6951068a",
+    "binary_hash_sha256": "e9465299d17478345739ad9314183dc5866f1d2bb816e9b40b85e4abfd4957c5",
+    "captured_at_utc": "2026-12-29T03:06:36Z",
+    "runs": 20,
+    "took_ms": [
+      5432,
+      6735,
+      6267,
+      6217,
+      6621,
+      6098,
+      3788,
+      4348,
+      5135,
+      5383,
+      7070,
+      5695,
+      4886,
+      5984,
+      6379,
+      6918,
+      6841,
+      6298,
+      6803,
+      5236
+    ]
+  },
+  "execution": {
+    "command": [
+      "calls_first.exe"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "it's called, and says the same place\r\n  frame 3 hears 0xe0000001 flags 0x80\r\n  frame 2 hears 0xe0000001 flags 0x80\r\n  frame 1 hears 0xe0000001 flags 0x80\r\n    it's after its call\r\n  frame 1 takes it\r\n  frame 3 hears 0x80000029 flags 0x2\r\n  frame 2 hears 0x80000029 flags 0x2\r\n  frame 1 hears 0x80000029 flags 0x22\r\n    it's after its call\r\n    called: 0x80000029 with 3 arguments, the last 0x99\r\n      it runs below frame 3: true, and there is still 0x7777\r\n  it goes on at place 1: rax as the unwind said rbx 0x1111\r\nit says another place\r\n  frame 3 hears 0xe0000001 flags 0x80\r\n  frame 2 hears 0xe0000001 flags 0x80\r\n  frame 1 hears 0xe0000001 flags 0x80\r\n    it's after its call\r\n  frame 1 takes it\r\n  frame 3 hears 0x80000029 flags 0x2\r\n  frame 2 hears 0x80000029 flags 0x2\r\n  frame 1 hears 0x80000029 flags 0x22\r\n    it's after its call\r\n    called: 0x80000029 with 3 arguments, the last 0x99\r\n      it runs below frame 3: true, and there is still 0x7777\r\n  it goes on at place 2: rax as the unwind said rbx 0x1111\r\nthe record has no arguments\r\n  frame 3 hears 0xe0000001 flags 0x80\r\n  frame 2 hears 0xe0000001 flags 0x80\r\n  frame 1 hears 0xe0000001 flags 0x80\r\n    it's after its call\r\n  frame 1 takes it\r\n  frame 3 hears 0x80000029 flags 0x2\r\n  frame 2 hears 0x80000029 flags 0x2\r\n  frame 1 hears 0x80000029 flags 0x22\r\n    it's after its call\r\n  it goes on at place 0: rax as the unwind said rbx 0x1111\r\nan exception comes out of it\r\n  frame 3 hears 0xe0000001 flags 0x80\r\n  frame 2 hears 0xe0000001 flags 0x80\r\n  frame 1 hears 0xe0000001 flags 0x80\r\n    it's after its call\r\n  frame 1 takes it\r\n  frame 3 hears 0x80000029 flags 0x2\r\n  frame 2 hears 0x80000029 flags 0x2\r\n  frame 1 hears 0x80000029 flags 0x22\r\n    it's after its call\r\n    called: 0x80000029 with 3 arguments, the last 0x99\r\n      it runs below frame 3: true, and there is still 0x7777\r\n      it raises another\r\n  frame 1 hears 0xe0000002 flags 0x80\r\n    it's after its call\r\n  frame 1 takes it\r\n  frame 1 hears 0x80000029 flags 0x22\r\n    it's after its call\r\n    called: 0x80000029 with 3 arguments, the last 0x99\r\n      it runs below frame 3: true, and there is still 0x7777\r\n  it goes on at place 1: rax as the unwind said rbx 0x1111\r\n  and another one out of the next\r\n  frame 3 hears 0xe0000001 flags 0x80\r\n  frame 2 hears 0xe0000001 flags 0x80\r\n  frame 1 hears 0xe0000001 flags 0x80\r\n    it's after its call\r\n  frame 1 takes it\r\n  frame 3 hears 0x80000029 flags 0x2\r\n  frame 2 hears 0x80000029 flags 0x2\r\n  frame 1 hears 0x80000029 flags 0x22\r\n    it's after its call\r\n    called: 0x80000029 with 3 arguments, the last 0x99\r\n      it runs below frame 3: true, and there is still 0x7777\r\n      it raises another\r\n  frame 1 hears 0xe0000002 flags 0x80\r\n    it's after its call\r\n  frame 1 takes it\r\n  frame 1 hears 0x80000029 flags 0x22\r\n    it's after its call\r\n    called: 0x80000029 with 3 arguments, the last 0x99\r\n      it runs below frame 3: true, and there is still 0x7777\r\n      it raises another\r\n  frame 1 hears 0xe0000003 flags 0x80\r\n    it's after its call\r\n  frame 1 takes it\r\n  frame 1 hears 0x80000029 flags 0x22\r\n    it's after its call\r\n    called: 0x80000029 with 3 arguments, the last 0x99\r\n      it runs below frame 3: true, and there is still 0x7777\r\n  it goes on at place 1: rax as the unwind said rbx 0x1111\r\n",
+    "stdout_base64": "aXQncyBjYWxsZWQsIGFuZCBzYXlzIHRoZSBzYW1lIHBsYWNlDQogIGZyYW1lIDMgaGVhcnMgMHhlMDAwMDAwMSBmbGFncyAweDgwDQogIGZyYW1lIDIgaGVhcnMgMHhlMDAwMDAwMSBmbGFncyAweDgwDQogIGZyYW1lIDEgaGVhcnMgMHhlMDAwMDAwMSBmbGFncyAweDgwDQogICAgaXQncyBhZnRlciBpdHMgY2FsbA0KICBmcmFtZSAxIHRha2VzIGl0DQogIGZyYW1lIDMgaGVhcnMgMHg4MDAwMDAyOSBmbGFncyAweDINCiAgZnJhbWUgMiBoZWFycyAweDgwMDAwMDI5IGZsYWdzIDB4Mg0KICBmcmFtZSAxIGhlYXJzIDB4ODAwMDAwMjkgZmxhZ3MgMHgyMg0KICAgIGl0J3MgYWZ0ZXIgaXRzIGNhbGwNCiAgICBjYWxsZWQ6IDB4ODAwMDAwMjkgd2l0aCAzIGFyZ3VtZW50cywgdGhlIGxhc3QgMHg5OQ0KICAgICAgaXQgcnVucyBiZWxvdyBmcmFtZSAzOiB0cnVlLCBhbmQgdGhlcmUgaXMgc3RpbGwgMHg3Nzc3DQogIGl0IGdvZXMgb24gYXQgcGxhY2UgMTogcmF4IGFzIHRoZSB1bndpbmQgc2FpZCByYnggMHgxMTExDQppdCBzYXlzIGFub3RoZXIgcGxhY2UNCiAgZnJhbWUgMyBoZWFycyAweGUwMDAwMDAxIGZsYWdzIDB4ODANCiAgZnJhbWUgMiBoZWFycyAweGUwMDAwMDAxIGZsYWdzIDB4ODANCiAgZnJhbWUgMSBoZWFycyAweGUwMDAwMDAxIGZsYWdzIDB4ODANCiAgICBpdCdzIGFmdGVyIGl0cyBjYWxsDQogIGZyYW1lIDEgdGFrZXMgaXQNCiAgZnJhbWUgMyBoZWFycyAweDgwMDAwMDI5IGZsYWdzIDB4Mg0KICBmcmFtZSAyIGhlYXJzIDB4ODAwMDAwMjkgZmxhZ3MgMHgyDQogIGZyYW1lIDEgaGVhcnMgMHg4MDAwMDAyOSBmbGFncyAweDIyDQogICAgaXQncyBhZnRlciBpdHMgY2FsbA0KICAgIGNhbGxlZDogMHg4MDAwMDAyOSB3aXRoIDMgYXJndW1lbnRzLCB0aGUgbGFzdCAweDk5DQogICAgICBpdCBydW5zIGJlbG93IGZyYW1lIDM6IHRydWUsIGFuZCB0aGVyZSBpcyBzdGlsbCAweDc3NzcNCiAgaXQgZ29lcyBvbiBhdCBwbGFjZSAyOiByYXggYXMgdGhlIHVud2luZCBzYWlkIHJieCAweDExMTENCnRoZSByZWNvcmQgaGFzIG5vIGFyZ3VtZW50cw0KICBmcmFtZSAzIGhlYXJzIDB4ZTAwMDAwMDEgZmxhZ3MgMHg4MA0KICBmcmFtZSAyIGhlYXJzIDB4ZTAwMDAwMDEgZmxhZ3MgMHg4MA0KICBmcmFtZSAxIGhlYXJzIDB4ZTAwMDAwMDEgZmxhZ3MgMHg4MA0KICAgIGl0J3MgYWZ0ZXIgaXRzIGNhbGwNCiAgZnJhbWUgMSB0YWtlcyBpdA0KICBmcmFtZSAzIGhlYXJzIDB4ODAwMDAwMjkgZmxhZ3MgMHgyDQogIGZyYW1lIDIgaGVhcnMgMHg4MDAwMDAyOSBmbGFncyAweDINCiAgZnJhbWUgMSBoZWFycyAweDgwMDAwMDI5IGZsYWdzIDB4MjINCiAgICBpdCdzIGFmdGVyIGl0cyBjYWxsDQogIGl0IGdvZXMgb24gYXQgcGxhY2UgMDogcmF4IGFzIHRoZSB1bndpbmQgc2FpZCByYnggMHgxMTExDQphbiBleGNlcHRpb24gY29tZXMgb3V0IG9mIGl0DQogIGZyYW1lIDMgaGVhcnMgMHhlMDAwMDAwMSBmbGFncyAweDgwDQogIGZyYW1lIDIgaGVhcnMgMHhlMDAwMDAwMSBmbGFncyAweDgwDQogIGZyYW1lIDEgaGVhcnMgMHhlMDAwMDAwMSBmbGFncyAweDgwDQogICAgaXQncyBhZnRlciBpdHMgY2FsbA0KICBmcmFtZSAxIHRha2VzIGl0DQogIGZyYW1lIDMgaGVhcnMgMHg4MDAwMDAyOSBmbGFncyAweDINCiAgZnJhbWUgMiBoZWFycyAweDgwMDAwMDI5IGZsYWdzIDB4Mg0KICBmcmFtZSAxIGhlYXJzIDB4ODAwMDAwMjkgZmxhZ3MgMHgyMg0KICAgIGl0J3MgYWZ0ZXIgaXRzIGNhbGwNCiAgICBjYWxsZWQ6IDB4ODAwMDAwMjkgd2l0aCAzIGFyZ3VtZW50cywgdGhlIGxhc3QgMHg5OQ0KICAgICAgaXQgcnVucyBiZWxvdyBmcmFtZSAzOiB0cnVlLCBhbmQgdGhlcmUgaXMgc3RpbGwgMHg3Nzc3DQogICAgICBpdCByYWlzZXMgYW5vdGhlcg0KICBmcmFtZSAxIGhlYXJzIDB4ZTAwMDAwMDIgZmxhZ3MgMHg4MA0KICAgIGl0J3MgYWZ0ZXIgaXRzIGNhbGwNCiAgZnJhbWUgMSB0YWtlcyBpdA0KICBmcmFtZSAxIGhlYXJzIDB4ODAwMDAwMjkgZmxhZ3MgMHgyMg0KICAgIGl0J3MgYWZ0ZXIgaXRzIGNhbGwNCiAgICBjYWxsZWQ6IDB4ODAwMDAwMjkgd2l0aCAzIGFyZ3VtZW50cywgdGhlIGxhc3QgMHg5OQ0KICAgICAgaXQgcnVucyBiZWxvdyBmcmFtZSAzOiB0cnVlLCBhbmQgdGhlcmUgaXMgc3RpbGwgMHg3Nzc3DQogIGl0IGdvZXMgb24gYXQgcGxhY2UgMTogcmF4IGFzIHRoZSB1bndpbmQgc2FpZCByYnggMHgxMTExDQogIGFuZCBhbm90aGVyIG9uZSBvdXQgb2YgdGhlIG5leHQNCiAgZnJhbWUgMyBoZWFycyAweGUwMDAwMDAxIGZsYWdzIDB4ODANCiAgZnJhbWUgMiBoZWFycyAweGUwMDAwMDAxIGZsYWdzIDB4ODANCiAgZnJhbWUgMSBoZWFycyAweGUwMDAwMDAxIGZsYWdzIDB4ODANCiAgICBpdCdzIGFmdGVyIGl0cyBjYWxsDQogIGZyYW1lIDEgdGFrZXMgaXQNCiAgZnJhbWUgMyBoZWFycyAweDgwMDAwMDI5IGZsYWdzIDB4Mg0KICBmcmFtZSAyIGhlYXJzIDB4ODAwMDAwMjkgZmxhZ3MgMHgyDQogIGZyYW1lIDEgaGVhcnMgMHg4MDAwMDAyOSBmbGFncyAweDIyDQogICAgaXQncyBhZnRlciBpdHMgY2FsbA0KICAgIGNhbGxlZDogMHg4MDAwMDAyOSB3aXRoIDMgYXJndW1lbnRzLCB0aGUgbGFzdCAweDk5DQogICAgICBpdCBydW5zIGJlbG93IGZyYW1lIDM6IHRydWUsIGFuZCB0aGVyZSBpcyBzdGlsbCAweDc3NzcNCiAgICAgIGl0IHJhaXNlcyBhbm90aGVyDQogIGZyYW1lIDEgaGVhcnMgMHhlMDAwMDAwMiBmbGFncyAweDgwDQogICAgaXQncyBhZnRlciBpdHMgY2FsbA0KICBmcmFtZSAxIHRha2VzIGl0DQogIGZyYW1lIDEgaGVhcnMgMHg4MDAwMDAyOSBmbGFncyAweDIyDQogICAgaXQncyBhZnRlciBpdHMgY2FsbA0KICAgIGNhbGxlZDogMHg4MDAwMDAyOSB3aXRoIDMgYXJndW1lbnRzLCB0aGUgbGFzdCAweDk5DQogICAgICBpdCBydW5zIGJlbG93IGZyYW1lIDM6IHRydWUsIGFuZCB0aGVyZSBpcyBzdGlsbCAweDc3NzcNCiAgICAgIGl0IHJhaXNlcyBhbm90aGVyDQogIGZyYW1lIDEgaGVhcnMgMHhlMDAwMDAwMyBmbGFncyAweDgwDQogICAgaXQncyBhZnRlciBpdHMgY2FsbA0KICBmcmFtZSAxIHRha2VzIGl0DQogIGZyYW1lIDEgaGVhcnMgMHg4MDAwMDAyOSBmbGFncyAweDIyDQogICAgaXQncyBhZnRlciBpdHMgY2FsbA0KICAgIGNhbGxlZDogMHg4MDAwMDAyOSB3aXRoIDMgYXJndW1lbnRzLCB0aGUgbGFzdCAweDk5DQogICAgICBpdCBydW5zIGJlbG93IGZyYW1lIDM6IHRydWUsIGFuZCB0aGVyZSBpcyBzdGlsbCAweDc3NzcNCiAgaXQgZ29lcyBvbiBhdCBwbGFjZSAxOiByYXggYXMgdGhlIHVud2luZCBzYWlkIHJieCAweDExMTENCg==",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

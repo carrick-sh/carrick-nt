@@ -1,0 +1,50 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "pipe_edges",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "244c8d1417f766029037fee64468df56a0a3a2958d18fbec95deaeaf184bb7ac",
+    "binary_hash_sha256": "d0ec18a492fef6676cb4e6592c945c2bf79f28033113f8fa6ba2750dcab4dc08",
+    "captured_at_utc": "2026-12-28T23:32:16Z",
+    "runs": 20,
+    "took_ms": [
+      16933,
+      8130,
+      8318,
+      6065,
+      6583,
+      7304,
+      8780,
+      8772,
+      9296,
+      9916,
+      11571,
+      11058,
+      13066,
+      11396,
+      11340,
+      10546,
+      9451,
+      8192,
+      10434,
+      7664
+    ]
+  },
+  "execution": {
+    "command": [
+      "pipe_edges.exe",
+      "terminated"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "a writer is ended, and 0 of 1,000 were read: 1\r\n  it has gone: true\r\n  then 0 more come\r\n  somebody else writes 1 byte: 1 error 777 count 1\r\na writer is ended, and 500 of 1,000 were read: 1\r\n  it has gone: true\r\n  then 0 more come\r\n  somebody else writes 1 byte: 1 error 777 count 1\r\na reader is ended, and has gone: true\r\n  `abcd` comes\r\n  by the same handle\r\n  a second one reads: 1 error 777 count 4\r\n    it has `abcd----`, and the first one `--------`\r\n  2 more come\r\n  the second one: 1 error 777 count 4\r\n    it has `abcd----`, and the first one `--------`\r\n  2 more come\r\n  the second one: 1 error 777 count 4\r\n    it has `abcd----`, and the first one `--------`\r\n  and 4 more can be read\r\na reader is ended, and has gone: true\r\n  `abcd` comes\r\n  by a copy of the handle\r\n  a second one reads: 1 error 777 count 4\r\n    it has `abcd----`, and the first one `--------`\r\n  2 more come\r\n  the second one: 1 error 777 count 4\r\n    it has `abcd----`, and the first one `--------`\r\n  2 more come\r\n  the second one: 1 error 777 count 4\r\n    it has `abcd----`, and the first one `--------`\r\n  and 4 more can be read\r\n",
+    "stdout_base64": "YSB3cml0ZXIgaXMgZW5kZWQsIGFuZCAwIG9mIDEsMDAwIHdlcmUgcmVhZDogMQ0KICBpdCBoYXMgZ29uZTogdHJ1ZQ0KICB0aGVuIDAgbW9yZSBjb21lDQogIHNvbWVib2R5IGVsc2Ugd3JpdGVzIDEgYnl0ZTogMSBlcnJvciA3NzcgY291bnQgMQ0KYSB3cml0ZXIgaXMgZW5kZWQsIGFuZCA1MDAgb2YgMSwwMDAgd2VyZSByZWFkOiAxDQogIGl0IGhhcyBnb25lOiB0cnVlDQogIHRoZW4gMCBtb3JlIGNvbWUNCiAgc29tZWJvZHkgZWxzZSB3cml0ZXMgMSBieXRlOiAxIGVycm9yIDc3NyBjb3VudCAxDQphIHJlYWRlciBpcyBlbmRlZCwgYW5kIGhhcyBnb25lOiB0cnVlDQogIGBhYmNkYCBjb21lcw0KICBieSB0aGUgc2FtZSBoYW5kbGUNCiAgYSBzZWNvbmQgb25lIHJlYWRzOiAxIGVycm9yIDc3NyBjb3VudCA0DQogICAgaXQgaGFzIGBhYmNkLS0tLWAsIGFuZCB0aGUgZmlyc3Qgb25lIGAtLS0tLS0tLWANCiAgMiBtb3JlIGNvbWUNCiAgdGhlIHNlY29uZCBvbmU6IDEgZXJyb3IgNzc3IGNvdW50IDQNCiAgICBpdCBoYXMgYGFiY2QtLS0tYCwgYW5kIHRoZSBmaXJzdCBvbmUgYC0tLS0tLS0tYA0KICAyIG1vcmUgY29tZQ0KICB0aGUgc2Vjb25kIG9uZTogMSBlcnJvciA3NzcgY291bnQgNA0KICAgIGl0IGhhcyBgYWJjZC0tLS1gLCBhbmQgdGhlIGZpcnN0IG9uZSBgLS0tLS0tLS1gDQogIGFuZCA0IG1vcmUgY2FuIGJlIHJlYWQNCmEgcmVhZGVyIGlzIGVuZGVkLCBhbmQgaGFzIGdvbmU6IHRydWUNCiAgYGFiY2RgIGNvbWVzDQogIGJ5IGEgY29weSBvZiB0aGUgaGFuZGxlDQogIGEgc2Vjb25kIG9uZSByZWFkczogMSBlcnJvciA3NzcgY291bnQgNA0KICAgIGl0IGhhcyBgYWJjZC0tLS1gLCBhbmQgdGhlIGZpcnN0IG9uZSBgLS0tLS0tLS1gDQogIDIgbW9yZSBjb21lDQogIHRoZSBzZWNvbmQgb25lOiAxIGVycm9yIDc3NyBjb3VudCA0DQogICAgaXQgaGFzIGBhYmNkLS0tLWAsIGFuZCB0aGUgZmlyc3Qgb25lIGAtLS0tLS0tLWANCiAgMiBtb3JlIGNvbWUNCiAgdGhlIHNlY29uZCBvbmU6IDEgZXJyb3IgNzc3IGNvdW50IDQNCiAgICBpdCBoYXMgYGFiY2QtLS0tYCwgYW5kIHRoZSBmaXJzdCBvbmUgYC0tLS0tLS0tYA0KICBhbmQgNCBtb3JlIGNhbiBiZSByZWFkDQo=",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

@@ -96,6 +96,8 @@ struct Notes {
     once: BTreeMap<u32, i32>,
     /// An earlier second pass was asking a frame out of this one, and its handler had come so far.
     was_leaving: Option<(u32, Registers, HowFar)>,
+    /// It left all of its frames, because it was ending.
+    was_ending: bool,
     /// What each handler finds there when its frame is left.
     found: Vec<(u32, HowFar)>,
     /// It says the same after each exception that comes instead of another one.
@@ -142,6 +144,7 @@ impl Notes {
             frame_says: BTreeMap::new(),
             once: BTreeMap::new(),
             was_leaving: None,
+            was_ending: false,
             found: vec![],
             never_ends: false,
             filter: None,
@@ -220,6 +223,17 @@ impl Program for Notes {
             *self.asked.last_mut().expect("this frame") = Nested(number)
         } else {
             assert_eq!(its.flags(), 0, "no search was there before");
+        }
+        self.found.push((number, its.how_far));
+        if let Some((from, there, how_far)) = &self.was_leaving
+            && *from == number
+        {
+            let says = if self.was_ending {
+                Says::WasEnding
+            } else {
+                Says::WasUnwinding
+            };
+            return says(there, *how_far);
         }
         if let Some(says) = self.once.remove(&number) {
             return Says::Answer(says);
@@ -665,7 +679,7 @@ fn every_frame_on_the_way_is_left() {
         let (mut notes, mut registers) = Notes::with_frames(&functions);
         let to = Landing {
             frame,
-            at: CodeVa(BASE + 0x1234),
+            at: Some(CodeVa(BASE + 0x1234)),
             value: 0x77,
         };
         let range = notes.range();
@@ -788,7 +802,7 @@ fn a_frame_that_is_left_is_asked_again() {
     let memory = memory();
     let to = Landing {
         frame: frames(&functions)[2],
-        at: CodeVa(BASE + 0x1234),
+        at: Some(CodeVa(BASE + 0x1234)),
         value: 0,
     };
     let (mut notes, mut registers) = Notes::with_frames(&functions);
@@ -824,7 +838,7 @@ fn a_handler_goes_on_where_it_was() {
     let memory = memory();
     let to = Landing {
         frame: frames[2],
-        at: CodeVa(BASE + 0x1234),
+        at: Some(CodeVa(BASE + 0x1234)),
         value: 0,
     };
     let (mut notes, mut registers) = Notes::with_frames(&functions);
@@ -850,27 +864,52 @@ fn a_handler_goes_on_where_it_was() {
     assert_eq!(once_more, again, "it has said so itself");
     assert_eq!(next, (2, HowFar(0)), "the next one begins in the middle");
 }
+/// The search for whoever takes that exception comes to the same frame first, and its handler finds the same number there (`left_twice.json`).
+#[test]
+fn a_search_finds_where_a_handler_was() {
+    let functions = [4, 6, 2];
+    for was_ending in [false, true] {
+        let (mut notes, registers) = Notes::with_frames(&functions);
+        let mut there = Registers::new(CodeVa(inside(6)));
+        there.set(Register::Rsp, frames(&functions)[1].0);
+        notes.was_leaving = Some((4, there, HowFar(12)));
+        notes.was_ending = was_ending;
+        notes.run(&registers);
+        // If nobody takes it, a program that isn't ending already leaves its frames. That's another pass.
+        let [first, again, next, ..] = notes.found[..] else {
+            panic!("another way: {:?}", notes.asked)
+        };
+        assert_eq!(first, (4, HowFar(0)));
+        assert_eq!(again, (6, HowFar(12)), "it's asked as if it were new");
+        let or = "the next one has done nothing yet";
+        assert_eq!(next, (2, HowFar(0)), "{or}");
+    }
+}
 /// "RtlRestoreContext", and `calls_first.exe`.
 #[test]
 fn a_record_names_who_is_called_first() {
-    let calls = |code: NtStatus, count| {
-        let arguments = [BASE; 15];
-        called_first(&ExceptionRecord {
-            code: code.as_u32(),
-            count,
-            arguments,
-            flags: 0,
-            before: 0,
-            address: BASE,
-            unused: 0,
-        })
+    let record = |code: NtStatus, count| ExceptionRecord {
+        code: code.as_u32(),
+        count,
+        arguments: [BASE; 15],
+        flags: 0,
+        before: 0,
+        address: BASE,
+        unused: 0,
     };
+    let calls = |code, count| called_first(&record(code, count));
     let its = NtStatus::STATUS_UNWIND_CONSOLIDATE;
     assert_eq!(calls(its, 1), Some(CodeVa(BASE)));
     assert_eq!(calls(its, 3), Some(CodeVa(BASE)));
     let ordinary = calls(NtStatus::STATUS_ACCESS_VIOLATION, 2);
     assert_eq!(ordinary, None, "an ordinary exception");
     assert_eq!(calls(its, 0), None, "there is no argument");
+    let (target, frame) = (CodeVa(BASE + 1), StackVa(STACK));
+    let at = |code, count| Landing::of(&record(code, count), frame, target, 0).at;
+    assert_eq!(at(NtStatus::STATUS_UNWIND, 0), Some(target));
+    for count in [0, 1, 3] {
+        assert_eq!(at(its, count), None, "it stays where it was");
+    }
 }
 #[test]
 fn a_landing_that_isnt_there_is_refused() {
@@ -887,7 +926,7 @@ fn a_landing_that_isnt_there_is_refused() {
         let (mut notes, mut registers) = Notes::with_frames(&functions);
         let to = Landing {
             frame,
-            at: CodeVa(0),
+            at: Some(CodeVa(0)),
             value: 0,
         };
         let range = notes.range();
@@ -909,7 +948,7 @@ fn a_landing_that_isnt_there_is_refused() {
         notes.frame_says.insert(4, answer);
         let to = Landing {
             frame: frames[3],
-            at: CodeVa(0),
+            at: Some(CodeVa(0)),
             value: 0,
         };
         let range = notes.range();

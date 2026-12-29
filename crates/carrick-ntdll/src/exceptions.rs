@@ -274,6 +274,7 @@ impl Program for Hearing {
         // SAFETY: they stay there for as long as handlers hear of them. The parts that no frame has are as the program has them.
         let mut of_the_frame = unsafe { *self.context };
         let mut dispatcher = self.tells(&mut of_the_frame, its.module, its.caller, about);
+        dispatcher.scope = its.how_far.0;
         // SAFETY: the unwind data of the program says that this is the frame's handler.
         Says::Answer(unsafe {
             let own = (*self.record).flags;
@@ -762,25 +763,22 @@ unsafe extern "system" fn unwinds(told: *mut Told) -> ! {
     let its = unsafe { &mut *told };
     fill(&mut its.context);
     let at = &its.context.registers;
-    // "If this parameter is NULL, the function performs an exit unwind."
-    let way = match at.rcx {
-        0 => Way::LeavesAll,
-        frame => Way::Lands(Landing {
-            frame: StackVa(frame),
-            at: CodeVa(at.rdx),
-            value: at.r9,
-        }),
-    };
-    let target = at.rdx;
     its.record = new_record(NtStatus::STATUS_UNWIND, 0, at.rip);
     let record = match at.r8 {
         0 => &raw mut its.record,
         theirs => theirs as *mut ExceptionRecord,
     };
+    let target = CodeVa(at.rdx);
+    // "If this parameter is NULL, the function performs an exit unwind."
+    let way = match at.rcx {
+        0 => Way::LeavesAll,
+        // SAFETY: the record is ours, or the program says that it's there.
+        frame => Way::Lands(unsafe { Landing::of(&*record, StackVa(frame), target, at.r9) }),
+    };
     let mut registers = Registers::of(&its.context);
-    // The record is ours, or the program says that it's there. The rest lies in the frame of `carrick_unwind`.
+    // The rest lies in the frame of `carrick_unwind`.
     let mut hearing = hearing(record, &mut its.context);
-    hearing.target = target;
+    hearing.target = target.0;
     let known = Known::read();
     let landed = land(&mut registers, way, &known, known.stack, &mut hearing);
     let landed = landed.map_err(Lost::another);

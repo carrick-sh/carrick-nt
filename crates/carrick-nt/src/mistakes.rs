@@ -34,6 +34,8 @@ carrick_wire::mistakes! {
     EachPartGetsTheFirstBytes => ["carrick-nt a_program_longer_than_a_launch" says "its last bytes"];
     /// Each launch writes the program's bytes into a file of its own. The machine keeps all of them, and has no room for new ones in the end.
     EachLaunchHasItsOwnImage => ["carrick-nt all_launches_of_a_program_share_its_file" says "each launch has a file of its own"];
+    /// A program finds its environment in the order in which whoever started it has said it.
+    TheEnvironmentHasNoOrder => ["carrick-nt layout::tests::an_environment_is_in_the_order_of_windows" says "its first list"];
     /// What stands in a program's environment is in the file with its bytes too.
     TheEnvironmentLiesInTheFile => ["carrick-nt a_program_with_two_environments" says "the file has more than the program"];
     /// A program asks for a library by the name of a set of functions, and nobody knows which one that is.

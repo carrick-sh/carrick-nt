@@ -69,6 +69,8 @@ pub struct Asked<'a, 'm> {
     pub caller: &'m Registers,
     /// An earlier exception was asking this frame, or one below it, as the new one came. So this one happened inside a handler.
     pub nested: bool,
+    /// The program was leaving this frame as the new exception came out of its handler, and that had come so far (`left_twice.exe`).
+    pub how_far: HowFar,
 }
 impl Asked<'_, '_> {
     /// Bare: what the handler finds in the record's flags beside its own: `EXCEPTION_NESTED_CALL`.
@@ -418,6 +420,7 @@ fn way_up<'a>(
     let mut was_asking = None;
     let mut asked_again = false;
     let mut was_ending = false;
+    let mut how_far = HowFar::default();
     loop {
         caller.clone_from(registers);
         let up = Up::go(
@@ -428,7 +431,7 @@ fn way_up<'a>(
             program,
             steps,
         )?;
-        if let Some(says) = up.asks(registers.pc, &caller, was_asking, program) {
+        if let Some(says) = up.asks(registers.pc, &caller, (was_asking, how_far), program) {
             match says {
                 Says::Answer(FRAME_GOES_ON) => return Ok(Found::GoesOn),
                 Says::Answer(FRAME_ASKS_THE_NEXT) => {}
@@ -441,18 +444,23 @@ fn way_up<'a>(
                 }
                 Says::Answer(_) => return Ok(Found::Instead(Another::BadAnswer)),
                 Says::WasAsking(there) => was_asking = was_asking.max(Some(there)),
-                Says::WasUnwinding(there, _) => {
+                Says::WasUnwinding(there, its) => {
                     up.jump(there, registers, stack)?;
+                    how_far = its;
                     continue;
                 }
-                Says::WasEnding(there, _) => {
+                Says::WasEnding(there, its) => {
                     was_ending = !wrong!(TheEndIsToldTwice);
                     up.jump(there, registers, stack)?;
+                    how_far = its;
                     continue;
                 }
             }
         }
         registers.clone_from(&caller);
+        if !wrong!(TheSearchGoesOnInTheMiddle) {
+            how_far = HowFar::default()
+        }
         if asked_again && registers.pc != CodeVa(0) {
             leaves_out(registers, modules, stack, program, steps)?
         }
@@ -542,7 +550,7 @@ impl<'a> Up<'a> {
         &self,
         at: CodeVa,
         caller: &Registers,
-        was_asking: Option<StackVa>,
+        (was_asking, how_far): (Option<StackVa>, HowFar),
         program: &'p mut P,
     ) -> Option<Says<'p>> {
         let (module, (function, handler, data)) = self.handler.as_ref()?;
@@ -555,6 +563,11 @@ impl<'a> Up<'a> {
             data: module.address(*data),
             caller,
             nested: was_asking.is_some_and(|there| self.established <= there),
+            how_far: if wrong!(TheSearchBeginsAHandlerAgain) {
+                HowFar::default()
+            } else {
+                how_far
+            },
         }))
     }
     /// To the frame that an earlier second pass was asking. What lies between is done with.

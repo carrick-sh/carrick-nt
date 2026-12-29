@@ -48,10 +48,16 @@ carrick_wire::mistakes! {
     AHandlerBeginsAgain => ["carrick-nt-user a_handler_goes_on_where_it_was" says "it begins again"];
     /// The handler of the frame above finds how far the one below has come, and leaves out parts of its own.
     TheNextHandlerGoesOnThere => ["carrick-nt-user a_handler_goes_on_where_it_was" says "the next one begins in the middle"];
+    /// The same exception looks for somebody who takes it. The frame that it came out of is asked as if nothing had run there yet.
+    TheSearchBeginsAHandlerAgain => ["carrick-nt-user a_search_finds_where_a_handler_was" says "it's asked as if it were new"];
+    /// And the frame above it is asked as if something had.
+    TheSearchGoesOnInTheMiddle => ["carrick-nt-user a_search_finds_where_a_handler_was" says "the next one has done nothing yet"];
     /// An exception has arguments of its own, and the first one is taken for a function that the program calls before it goes on.
     AnyCodeCallsAFunction => ["carrick-nt-user a_record_names_who_is_called_first" says "an ordinary exception"];
     /// A record says that it has no arguments, and whatever lies there is called.
     ARecordWithoutArgumentsHasOne => ["carrick-nt-user a_record_names_who_is_called_first" says "there is no argument"];
+    /// A function of the program's will say where it goes on, and until then it looks as if the program were at the unwind's target.
+    ItsAlreadyWhereItGoes => ["carrick-nt-user a_record_names_who_is_called_first" says "it stays where it was"];
     /// The program goes on in the right place, and what the frames have kept for it on the stack stays there.
     ARegisterIsLostOnTheWay => ["carrick-conformance-nt both_passes_go_as_on_windows" says "it goes on with other registers"];
     /// The same for 3 while a frame is left.
@@ -158,4 +164,22 @@ carrick_wire::mistakes! {
     ABackslashIsALetter => ["carrick-nt-user a_name_says_where_it_is_known" says "a backslash too many"];
     /// A name for all sessions is taken for one of the program's own.
     ANameIsOnlyLocal => ["carrick-nt-user a_name_says_where_it_is_known" says "for all sessions"];
+    /// Windows keeps names such as `=C:` itself, and a program can't set one.
+    NoNameBeginsWithEquals => ["carrick-nt-user a_name_may_only_begin_with_equals" says "Windows has it"];
+    /// A program sets `path`, and the name is written like that from now on.
+    ANameIsWrittenAnew => ["carrick-nt-user a_name_keeps_its_first_letters" says "as it was written first"];
+    /// A program sets a new word, and it's behind all others.
+    ANewWordIsTheLast => ["carrick-nt-user a_new_word_has_its_place" says "a new word in its place"];
+    /// A thread that sets a word gives the old list's memory back while another one still reads it, and that one gives it back again.
+    TheReadersAreForgotten => ["carrick-nt-user environment::model::a_list_stays_while_somebody_reads_it" says "how often list 1 went"];
+    /// Two threads set a word each at the same time, and one of the two is lost.
+    TheLastOneWins => ["carrick-nt-user environment::model::two_threads_make_a_list_each" says "a word of one of them is lost"];
+    /// A thread says that it's done with a list, and reads it only then.
+    AListGoesBeforeItsRead => ["carrick-nt-user a_word_is_set_while_somebody_reads" says "it goes while somebody reads it"];
+    /// A list isn't the newest one any more, and its last reader gives nothing back.
+    TheLastReaderKeepsIt => ["carrick-nt-user a_word_is_set_while_somebody_reads" says "it stays after its last reader"];
+    /// Another thread was faster, and the list that this one has made for nothing stays.
+    ASlowListStays => ["carrick-nt-user two_set_a_word_at_the_same_time" says "a list that nobody has seen stays"];
+    /// Somebody prints a program's words, and a secret is among them.
+    AValueIsPrinted => ["carrick-nt-user nobody_prints_a_value" says "secret is in"];
 }
