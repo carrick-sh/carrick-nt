@@ -60,26 +60,16 @@ impl Told<'_> {
     /// How much room it needs. `None` if there is no such number.
     ///
     /// Bare: a count of bytes.
-    pub fn len(&self) -> Option<usize> {
+    pub fn room(&self) -> Option<usize> {
         self.places().map(|its| its.end)
     }
     /// Writes all of it for a program that has it at `at`. `None` if there is no room for it, or if a text is longer than 32,766 units.
     ///
-    /// Bare: room for so many bytes as [`len`](Told::len) says.
+    /// Bare: room for so many bytes as [`room`](Told::room) says.
     pub fn write(&self, at: GuestVa, into: &mut [u8]) -> Option<()> {
         let places = self.places()?;
-        let there = |place: usize| at.checked_add(u64::try_from(place).ok()?);
-        let head = RtlUserProcessParameters {
-            image_path_name: text(self.path, there(places.path)?)?,
-            command_line: text(self.command_line, there(places.command_line)?)?,
-            ours: OurParameters {
-                environment: there(places.environment)?,
-                ..self.ours
-            },
-            ..RtlUserProcessParameters::default()
-        };
         let mut to = Writer::new(into);
-        to.put(&head)?;
+        self.write_head(at, &places, &mut to)?;
         for (its, zero, end) in [
             (self.path, &[0][..], places.command_line),
             (self.command_line, &[0], places.environment),
@@ -93,6 +83,19 @@ impl Told<'_> {
             }
         }
         Some(())
+    }
+    /// What comes before the texts, and says where they are.
+    fn write_head(&self, at: GuestVa, places: &Places, to: &mut Writer<'_>) -> Option<()> {
+        let there = |place: usize| at.checked_add(u64::try_from(place).ok()?);
+        let mut head = RtlUserProcessParameters {
+            reserved1: [0; 16],
+            reserved2: [GuestVa::NULL; 10],
+            image_path_name: text(self.path, there(places.path)?)?,
+            command_line: text(self.command_line, there(places.command_line)?)?,
+            ours: self.ours,
+        };
+        head.ours.environment = there(places.environment)?;
+        to.put(&head)
     }
 }
 /// Nobody prints a program's words: a secret may be among them.
