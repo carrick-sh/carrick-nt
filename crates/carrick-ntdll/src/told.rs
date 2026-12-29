@@ -1,0 +1,146 @@
+//! Slots whose values are told to a function of the program's (`FlsAlloc`). Who hears what is in `carrick-nt-user`. Here are the threads' rows, and the calls.
+//!
+//! **Order:** the slots' functions hear before anything that a file has for the end of a thread or of the program (`left_behind.json`, `left_behind-values.json`).
+use crate::{carrick_allocate, threads::block};
+use carrick_nt_abi::{GuestVa, NtStatus, ThreadSlots};
+use carrick_nt_user::{FiberSlots, FiberValues, Shared64, Word, FIBER_SLOTS};
+
+static SLOTS: FiberSlots<Shared64> = FiberSlots::new([const { Shared64::new(0) }; FIBER_SLOTS]);
+type Row = FiberValues<Shared64>;
+/// Where the first row is, or 0.
+static ROWS: Shared64 = Shared64::new(0);
+
+fn row_at(place: &Shared64) -> Option<&'static Row> {
+    let at = place.now() as *const Row;
+    // SAFETY: a row that hangs here once stays for as long as the program.
+    unsafe { at.as_ref() }
+}
+/// All rows, from the oldest to the newest.
+fn rows() -> impl Iterator<Item = &'static Row> {
+    core::iter::successors(row_at(&ROWS), |its| row_at(&its.next))
+}
+/// Where this thread's block says which row it has.
+fn its_place() -> *mut GuestVa {
+    // SAFETY: each thread begins with its block, and nobody else touches it.
+    unsafe {
+        let slots = block().byte_add(ThreadSlots::AT).cast::<ThreadSlots>();
+        &raw mut (*slots).told
+    }
+}
+fn my_row() -> Option<&'static Row> {
+    // SAFETY: as above. What stands there is null or a row.
+    unsafe { ((*its_place()).as_u64() as *const Row).as_ref() }
+}
+/// This thread's row. If it has none, it takes one of a thread that is gone, or a new one goes behind all others. `None` if there is no memory for it.
+fn my_row_or_a_new_one() -> Option<&'static Row> {
+    if let Some(its) = my_row() {
+        return Some(its);
+    }
+    let its = match rows().find(|its| its.is_mine_now()) {
+        Some(its) => its,
+        None => hangs(new_row()?),
+    };
+    // SAFETY: as above.
+    unsafe { *its_place() = place(its) }
+    Some(its)
+}
+fn place(of: &Row) -> GuestVa {
+    GuestVa::new(core::ptr::from_ref(of) as u64)
+}
+/// Pages come with their first touch, so a row needs only as much memory as its thread uses.
+fn new_row() -> Option<&'static Row> {
+    const COMMIT_AND_RESERVE: u32 = 0x3000;
+    const READ_AND_WRITE: u32 = 4;
+    let mut at = GuestVa::NULL;
+    let bytes = size_of::<Row>() as u64;
+    // SAFETY: it's a new region. Zeros are a row that nobody has.
+    unsafe {
+        let how = (COMMIT_AND_RESERVE, READ_AND_WRITE);
+        let done = carrick_allocate(GuestVa::NULL, bytes, how.0, how.1, &mut at);
+        (done == NtStatus::STATUS_SUCCESS).then(|| &*(at.as_u64() as *const Row))
+    }
+}
+/// It's this thread's already, and now others find it.
+fn hangs(its: &'static Row) -> &'static Row {
+    let is_mine = its.is_mine_now();
+    debug_assert!(is_mine);
+    let mut last = &ROWS;
+    loop {
+        match last.goes(0, place(its).as_u64()) {
+            Ok(()) => return its,
+            // Another one hangs here.
+            Err(_) => match row_at(last) {
+                Some(other) => last = &other.next,
+                None => return its,
+            },
+        }
+    }
+}
+/// The program's function: `PFLS_CALLBACK_FUNCTION`.
+fn tells(function: GuestVa, value: u64) {
+    // SAFETY: the program has said that this is its function.
+    unsafe {
+        let function: unsafe extern "system" fn(u64) =
+            core::mem::transmute(function.as_u64() as *const ());
+        function(value)
+    }
+}
+/// This thread ends, and its row is for the next one.
+pub(crate) fn thread_ends() {
+    let Some(its) = my_row() else { return };
+    SLOTS.ends(its, tells);
+    // SAFETY: as above.
+    unsafe { *its_place() = GuestVa::NULL }
+    its.is_free_again()
+}
+/// The program ends on this thread. No other thread's values are told (`left_behind-values.json`).
+pub(crate) fn program_ends() {
+    if let Some(its) = my_row() {
+        SLOTS.ends(its, tells)
+    }
+}
+/// Whether somebody would hear of the program's end on this thread.
+pub(crate) fn somebody_hears() -> bool {
+    my_row().is_some_and(|its| SLOTS.has_somebody_for(its))
+}
+
+/// `TLS_OUT_OF_INDEXES`, which this page calls `FLS_OUT_OF_INDEXES`.
+const NO_SLOT: u32 = u32::MAX;
+/// `FlsAlloc`: a function or null.
+#[no_mangle]
+extern "system" fn carrick_take_slot(function: GuestVa) -> u32 {
+    let function = (!function.is_null()).then_some(function);
+    let its = SLOTS.takes(function);
+    its.and_then(|index| u32::try_from(index).ok())
+        .unwrap_or(NO_SLOT)
+}
+/// `FlsFree`. 0 if the program doesn't have it.
+#[no_mangle]
+extern "system" fn carrick_give_slot_back(index: u32) -> u32 {
+    let index = SLOTS.number(index);
+    index
+        .is_some_and(|index| SLOTS.goes_back(index, rows(), tells))
+        .into()
+}
+/// `FlsGetValue`. 0 if there is no such slot.
+#[no_mangle]
+unsafe extern "system" fn carrick_tell_slot(index: u32, to: *mut u64) -> u32 {
+    let Some(index) = SLOTS.number(index) else {
+        return 0;
+    };
+    // SAFETY: our `kernel32` has it on its stack.
+    unsafe { to.write(my_row().map_or(0, |its| its.value(index))) }
+    1
+}
+/// `FlsSetValue`. 0 if there is no such slot, and 2 if there is no memory.
+#[no_mangle]
+extern "system" fn carrick_set_slot(index: u32, value: u64) -> u32 {
+    let Some(index) = SLOTS.number(index) else {
+        return 0;
+    };
+    let Some(its) = my_row_or_a_new_one() else {
+        return 2;
+    };
+    its.is_set(index, value);
+    1
+}

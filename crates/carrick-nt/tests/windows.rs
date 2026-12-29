@@ -1076,11 +1076,11 @@ fn comes_as_far(what: &'static Kept, first: &'static str, last_line: &'static st
 fn a_program_comes_as_far_as_it_can() {
     comes_as_far(&FIRST_CALLS, "ReleaseSemaphore", "  taken: 0x0 0x102\r\n")
 }
-/// Three ways to make a section, with every number of tries that somebody has asked about.
+/// What the start of Node's program calls, in one program: three ways to make a section, slots with a function, the command line, code pages, a list, and hidden pointers.
 #[test]
-fn a_section_is_made_as_on_windows() {
-    let last = "section with a flag that has no name, spins 0x0: 1 error 777, count -1 times 0 owner 0 semaphore 0 spins 0x20007d0, debug information: null false, all bits true\r\n  entered: count -2 times 1\r\n";
-    comes_as_far(&RUNTIME_CALLS, "FlsAlloc", last)
+fn the_start_of_a_program_goes_as_on_windows() {
+    let last = "pointer to all bits: as it was false, null false, the same each time true, error 777; back: the same true, error 777\r\n";
+    comes_as_far(&RUNTIME_CALLS, "InitializeSRWLock", last)
 }
 /// Three threads want it and get it in the order in which they came. The fields say so all the time.
 #[test]

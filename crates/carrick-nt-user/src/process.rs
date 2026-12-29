@@ -1,4 +1,6 @@
 //! Small things that a program can set for all of itself.
+use crate::CODE_PAGE;
+use carrick_nt_abi::GuestVa;
 use carrick_wire::{low_half, wrong};
 use core::sync::atomic::Ordering::{AcqRel, Acquire, Release};
 
@@ -194,4 +196,25 @@ pub fn guarantee(before: u32, wants: u32, stack: u64) -> Option<u32> {
     } else {
         wants.max(before)
     })
+}
+
+/// Whether Windows knows this code page (`runtime_calls.json`). The recording has these seven, and nobody has asked for any other. It says no to 0, although that names the system's own one.
+///
+/// Bare: a number that Microsoft gave.
+pub fn is_a_code_page(page: u32) -> bool {
+    [437, 850, 932, 1252, 20127, 65000, CODE_PAGE].contains(&page)
+}
+/// How far a hidden pointer is turned, so that its lowest bits aren't those of the pointer.
+const TURN: u32 = 17;
+/// `EncodePointer`.
+///
+/// Bare: a random word that isn't 0.
+pub fn hides(its: GuestVa, secret: u64) -> GuestVa {
+    GuestVa::new((its.as_u64() ^ secret).rotate_left(TURN))
+}
+/// `DecodePointer`.
+///
+/// Bare: the same word.
+pub fn shows(its: GuestVa, secret: u64) -> GuestVa {
+    GuestVa::new(its.as_u64().rotate_right(TURN) ^ secret)
 }
