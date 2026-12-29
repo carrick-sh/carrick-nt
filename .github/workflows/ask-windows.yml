@@ -1,0 +1,41 @@
+# Asks real Windows about some programs of ours, and does nothing else. It's only for the questions about `vcruntime140.dll`: GitHub's machine has that
+# library from the start, and our own Windows machine doesn't. All other questions go to our own. `docs/oracle/RUNBOOK.md` says how the recordings are made
+# of its log. It writes nothing anywhere, and only somebody who may write to this repository can start it.
+#
+# It is always started on `main`, and runs the programs of `commit`, which is somebody's branch. So it has no secrets, and no cache: what a branch put into
+# one here, a job of `main` could take out again.
+name: ask-windows
+run-name: "ask Windows about ${{ inputs.recordings }} at ${{ inputs.commit }}"
+on:
+  workflow_dispatch:
+    inputs:
+      recordings:
+        description: Names of recordings, with spaces between them, such as rust_panics-drop-panics
+        required: true
+        type: string
+      commit:
+        description: The commit that has these programs, with all its 40 digits
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  ask:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      # The name of a branch could be another commit by the time that it's looked up. And never write an input into a command itself: a shell would read it.
+      - shell: pwsh
+        run: |
+          if ($env:COMMIT -cnotmatch '\A[0-9a-f]{40}\z') { throw "this is no commit with all its 40 digits: $env:COMMIT" }
+        env:
+          COMMIT: ${{ inputs.commit }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.commit }}
+          persist-credentials: false
+      # The programs are kept as built, so nothing is built here.
+      - shell: pwsh
+        run: scripts/ask_windows.ps1 -Names $env:RECORDINGS
+        env:
+          RECORDINGS: ${{ inputs.recordings }}
