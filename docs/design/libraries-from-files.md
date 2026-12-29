@@ -23,11 +23,12 @@ The first step is enough for Rust and C++ programs. Whether Chrome names its own
 For a name without a folder, the first one that has it:
 
 1. **Ours:** `ntdll`, `kernel32`, `kernelbase`, `bcryptprimitives`, and each set of functions (`api-ms-win-…`) that we have. No file can take their place,
-   neither in the program's folder nor in the image. Windows has the same two rules, as "Known DLLs" and "API sets". The sets for C, `api-ms-win-crt-…`, all
-   mean `ucrtbase.dll`.
-2. A library with this name that is there already, whatever folder it's from.
-3. The folder of the program.
-4. `C:\Windows\System32` in the image, where Windows keeps its libraries.
+   neither in the program's folder nor in the image. Windows has the same two rules, as "Known DLLs" and "API sets".
+2. **`ucrtbase.dll` only from `C:\Windows\System32` in the image.** The sets for C, `api-ms-win-crt-…`, all mean this file. One beside the program doesn't count, as on Windows
+   (`entry_points.json`). If the image has none, the program doesn't start, and the error says so.
+3. A library with this name that is there already, whatever folder it's from.
+4. The folder of the program. Windows takes `vcruntime140.dll` and `version.dll` from there (`entry_points.json`). It may have more names that it always takes from its own folder, and nobody has asked about those.
+5. `C:\Windows\System32` in the image, where Windows keeps its libraries.
 
 Windows looks in four more places: a folder for 16 bits, `C:\Windows`, the current folder, and those in `PATH`. We leave them out until a program needs
 one, and `docs/windows.md` says so. Large and small letters are the same. A library that names others looks for them in the same way, and never in its own
