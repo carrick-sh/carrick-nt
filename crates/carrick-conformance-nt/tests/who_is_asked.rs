@@ -5,6 +5,7 @@
 //! Its stack is real: whoever calls a function puts a frame there. So a handler that raises another exception has all frames of the first
 //! one above it, those of the dispatcher too.
 use carrick_conformance_nt::{programs::root, receipt::OracleReceipt};
+use carrick_nt_abi::exception::ExceptionRecord;
 use carrick_nt_user::{
     dispatch, land, leave_all, Another, Asked, CodeVa, Exception, Functions, HowFar, Image,
     Landing, Left, List, Lost, Module, Program, Register, Registers, Rva, Says, StackRange,
@@ -283,7 +284,7 @@ impl Scene {
         self.ends = false;
         let to = Landing {
             frame,
-            at: Some(CodeVa(LANDS)),
+            at: CodeVa(LANDS),
             value: RETURNED,
         };
         let found = land(
@@ -294,6 +295,16 @@ impl Scene {
             self,
         );
         found.expect("a way to the outer frame");
+        let record = ExceptionRecord {
+            code: self.code,
+            flags: 0,
+            before: 0,
+            address: 0,
+            count: 0,
+            unused: 0,
+            arguments: [0; 15],
+        };
+        to.lands(&record, &mut registers);
         resume_unwind(Box::new(Landed(registers)))
     }
     fn was_leaving(&self, dispatcher: StackVa) -> Says<'_> {
