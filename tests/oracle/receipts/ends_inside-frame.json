@@ -1,0 +1,50 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "ends_inside",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "a9ffb23237ed964ea1ff915d3257c4178f1ddb33626c09abd9d31eba9c243ec2",
+    "binary_hash_sha256": "8418028e31cd3d73b89f4ea8b27a629c3d48ef96e434bd76c807f17eaba1a186",
+    "captured_at_utc": "2026-12-29T11:46:35Z",
+    "runs": 20,
+    "took_ms": [
+      8633,
+      4239,
+      4821,
+      7739,
+      6663,
+      8498,
+      11536,
+      11191,
+      6334,
+      5416,
+      6447,
+      6289,
+      5557,
+      4023,
+      4260,
+      4009,
+      3285,
+      3571,
+      3952,
+      3581
+    ]
+  },
+  "execution": {
+    "command": [
+      "ends_inside.exe",
+      "frame"
+    ],
+    "exit_code": 5,
+    "stdout_raw": "a thread ends below a frame that takes exceptions\r\nthe function hears that the thread ends, 0 times before\r\nit has gone\r\nanother thread begins: in time\r\n  and it ends: in time, code 9\r\none that was there before ends: in time, code 9\r\nthe thread itself ends: in time, code 7\r\nafter that another one begins: in time\r\n  and it ends: in time, code 9\r\nthe program ends\r\nthe program's end is heard\r\n",
+    "stdout_base64": "YSB0aHJlYWQgZW5kcyBiZWxvdyBhIGZyYW1lIHRoYXQgdGFrZXMgZXhjZXB0aW9ucw0KdGhlIGZ1bmN0aW9uIGhlYXJzIHRoYXQgdGhlIHRocmVhZCBlbmRzLCAwIHRpbWVzIGJlZm9yZQ0KaXQgaGFzIGdvbmUNCmFub3RoZXIgdGhyZWFkIGJlZ2luczogaW4gdGltZQ0KICBhbmQgaXQgZW5kczogaW4gdGltZSwgY29kZSA5DQpvbmUgdGhhdCB3YXMgdGhlcmUgYmVmb3JlIGVuZHM6IGluIHRpbWUsIGNvZGUgOQ0KdGhlIHRocmVhZCBpdHNlbGYgZW5kczogaW4gdGltZSwgY29kZSA3DQphZnRlciB0aGF0IGFub3RoZXIgb25lIGJlZ2luczogaW4gdGltZQ0KICBhbmQgaXQgZW5kczogaW4gdGltZSwgY29kZSA5DQp0aGUgcHJvZ3JhbSBlbmRzDQp0aGUgcHJvZ3JhbSdzIGVuZCBpcyBoZWFyZA0K",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}
