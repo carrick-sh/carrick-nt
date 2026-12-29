@@ -115,11 +115,13 @@ fn we_say(name: &str, file: &[u8]) -> Vec<String> {
     }
     if let Some(tls) = &plan.tls {
         let range = tls.raw_data_range;
+        // They have moved with the file, and the other side reads where they would be.
+        let wanted = |at: VirtualAddress| at.as_u64() - elsewhere.as_u64() + its.image_base;
         all.extend([
-            format!("StartAddressOfRawData: 0x{:X}", range.start.as_u64()),
-            format!("EndAddressOfRawData: 0x{:X}", range.end.as_u64()),
-            format!("AddressOfIndex: 0x{:X}", tls.index_va.as_u64()),
-            format!("AddressOfCallBacks: 0x{:X}", tls.callbacks_va.as_u64()),
+            format!("StartAddressOfRawData: 0x{:X}", wanted(range.start)),
+            format!("EndAddressOfRawData: 0x{:X}", wanted(range.end)),
+            format!("AddressOfIndex: 0x{:X}", wanted(tls.index_va)),
+            format!("AddressOfCallBacks: 0x{:X}", wanted(tls.callbacks_va)),
             format!("SizeOfZeroFill: 0x{:X}", tls.size_of_zero_fill),
         ])
     }

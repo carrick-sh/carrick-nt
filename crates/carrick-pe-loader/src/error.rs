@@ -28,9 +28,6 @@ pub enum PeError {
     /// File is not marked as an executable image.
     /// PE Specification Section 3.3.2: Characteristics (IMAGE_FILE_EXECUTABLE_IMAGE = 0x0002).
     NotAnExecutableImage(u16),
-    /// A library was wanted, and the file isn't marked as one.
-    /// PE Specification Section 3.3.2: Characteristics (IMAGE_FILE_DLL = 0x2000).
-    NotALibrary(u16),
     /// Optional header magic mismatch (expected PE32+ 0x020B).
     /// PE Specification Section 3.4.1: Optional Header Standard Fields.
     UnsupportedOptionalHeaderMagic(u16),
@@ -275,12 +272,6 @@ impl fmt::Display for PeError {
                 write!(
                     f,
                     "unsupported machine architecture: expected AMD64 (0x8664), got 0x{m:04x}"
-                )
-            }
-            PeError::NotALibrary(chars) => {
-                write!(
-                    f,
-                    "it isn't marked as a library (characteristics: 0x{chars:04x})"
                 )
             }
             PeError::NotAnExecutableImage(chars) => {

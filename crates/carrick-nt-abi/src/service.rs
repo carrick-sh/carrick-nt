@@ -140,6 +140,9 @@ pub enum NtServiceId {
     TakesTurn = 53,
     /// Our own: gives the turn on, to the next one that waits.
     GivesTurn = 54,
+    /// Our own: this thread runs nothing of the program's any more, but for the functions that hear of the program's end. It gives back whether no other thread
+    /// does either. Then this one is the last, and tells them.
+    HasDone = 55,
 }
 
 impl NtServiceId {
@@ -201,6 +204,7 @@ impl NtServiceId {
             52 => Some(Self::OpensNothing),
             53 => Some(Self::TakesTurn),
             54 => Some(Self::GivesTurn),
+            55 => Some(Self::HasDone),
             _ => None,
         }
     }
@@ -269,6 +273,7 @@ impl fmt::Debug for NtServiceId {
             Self::OpensNothing => write!(f, "OpensNothing (52)"),
             Self::TakesTurn => write!(f, "TakesTurn (53)"),
             Self::GivesTurn => write!(f, "GivesTurn (54)"),
+            Self::HasDone => write!(f, "HasDone (55)"),
         }
     }
 }
@@ -330,6 +335,7 @@ impl fmt::Display for NtServiceId {
             Self::OpensNothing => write!(f, "OpensNothing"),
             Self::TakesTurn => write!(f, "TakesTurn"),
             Self::GivesTurn => write!(f, "GivesTurn"),
+            Self::HasDone => write!(f, "HasDone"),
         }
     }
 }

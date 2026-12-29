@@ -72,6 +72,10 @@ carrick_wire::mistakes! {
     AnEndIsToldTooEarly => ["carrick-nt the_last_thread_says_how_the_process_ends" says "the code of another thread", "carrick-nt a_mutex_is_free_before_its_owner_has_ended" says "its mutex isn't free yet"];
     /// The last thread ends with a code, and its program ends with 0.
     TheLastThreadsCodeIsLost => ["carrick-nt a_threads_own_data_has_the_rules_of_windows" says "expected 5 (oracle), got 0 (carrick)", "carrick-nt the_last_thread_says_how_the_process_ends" says "how: Exited, code: 0"];
+    /// The last thread returns, and the program's libraries never hear that it ends.
+    NobodyIsTheLast => ["carrick-nt libraries_hear_what_they_hear_on_windows" says "Windows says something else"];
+    /// A thread was made suspended, and doesn't count until it begins. Another one ends, and takes itself for the last.
+    WhoeverHasNotBegunIsForgotten => ["carrick-nt a_thread_that_has_not_begun_is_not_forgotten" says "the first one wasn't the last"];
     /// A program wants to end with 5, and a mistake in the middle of that gives it another code.
     AMistakeAtTheEndCounts => ["carrick-nt a_program_that_breaks_on_its_way_out_says_so" says "Faulted, 3221225477"];
     /// A program says on its way out that it's broken, and whoever has started it hears of a good end.
@@ -277,7 +281,7 @@ carrick_wire::mistakes! {
     /// A thread lets a mutex go that another one has.
     AnybodyLetsItGo => ["carrick-nt mutexes_have_the_rules_of_windows" says "Windows says something else"];
     /// A thread has a mutex twice, and lets it go once. Then others get it.
-    TheFirstReleaseFreesIt => ["carrick-guest-nt mutexes::tests::only_one_has_a_mutex" says "it had it twice"];
+    TheFirstReleaseFreesIt => ["carrick-guest-nt mutexes::tests::only_one_has_a_mutex" says "it had it twice", "carrick-guest-nt mutexes::tests::whoever_ends_a_program_gets_its_turn" says "whose turn it is after Leaves"];
     /// A thread gets a mutex, and its list doesn't know that. So nobody gets it after its end.
     AnOwnerForgetsItsMutex => ["carrick-guest-nt mutexes::tests::who_waits_for_a_mutex_gets_it_when_its_owner_ends" says "they sleep for ever", "carrick-guest-nt mutexes::tests::each_end_of_an_owner_is_told_once" says "somebody sleeps for ever", "carrick-guest-nt mutexes::tests::whoever_ends_a_program_gets_its_turn" says "whose turn it is"];
     /// A thread is ended just as it gets a mutex, and goes before that is in its list.

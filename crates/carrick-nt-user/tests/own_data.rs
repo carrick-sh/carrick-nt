@@ -1,9 +1,11 @@
 //! The data that each thread has of its own.
-use carrick_nt_user::{IfItFails, Reason, if_it_fails, room, words_behind};
+use carrick_nt_user::{
+    AboveStack, Ends, Hears, IfItFails, Reason, if_it_fails, turns, turns_at_the_end,
+};
 
+const STEP: u64 = 64 << 10;
 #[test]
 fn a_threads_data_fits_above_its_stack() {
-    const STEP: u64 = 64 << 10;
     for len in [
         0,
         1,
@@ -17,28 +19,130 @@ fn a_threads_data_fits_above_its_stack() {
         STEP,
         1 << 24,
     ] {
-        let words = words_behind(len).expect("there is such a place");
-        assert!(words >= len, "over the data's end: {words:#x} of {len:#x}");
-        assert!(words - len < 16, "{len:#x}: it wastes room");
-        assert_eq!(words % 16, 0, "{len:#x}");
-        let room = room(len).expect("there is room");
-        assert_eq!(room % STEP, 0, "{len:#x}");
-        assert!(words + 16 <= room, "{len:#x}: our words don't fit");
-        assert!(room - words - 16 < STEP, "{len:#x}: it takes too much");
+        let mut all = AboveStack::default();
+        assert_eq!(all.takes(len, 0), Some(0));
+        let room = all.room().expect("there is room");
+        let list = room.list;
+        assert!(list >= len, "over the data's end: {list:#x} of {len:#x}");
+        assert!(list - len < 16, "{len:#x}: it wastes room");
+        assert_eq!((list % 16, room.takes % STEP, room.files), (0, 0, 1));
+        assert!(list + 16 <= room.takes, "{len:#x}: our words don't fit");
+        assert!(room.takes - list - 16 < STEP, "{len:#x}: it takes too much");
     }
-    assert_eq!(room(u64::MAX), None);
-    assert_eq!(room(u64::MAX - 40), None);
+    for len in [u64::MAX, u64::MAX - 40] {
+        let mut all = AboveStack::default();
+        assert_eq!(all.takes(len, 0).and_then(|_| all.room()), None);
+    }
+    let nothing = AboveStack::default().room().expect("there is room");
+    assert_eq!((nothing.list, nothing.files, nothing.takes), (0, 0, STEP));
 }
-/// Otherwise a frame of the program could take it, and the thread or the program would go on behind its own end.
+#[test]
+fn each_file_has_its_own_part_of_it() {
+    // How long it is, what it says of its place, and which multiple that means.
+    let files = [
+        (1, 0, 16),
+        (40, 1 << 20, 16),
+        (8, 7 << 20, 64),
+        (0, 0, 16),
+        (100, 14 << 20, 8192),
+        // Nobody has said what this means, and it must not be less than it can be.
+        (3, 15 << 20, 8192),
+        (24, !(0xf << 20), 16),
+    ];
+    let mut all = AboveStack::default();
+    let mut end = 0;
+    for (len, says, step) in files {
+        let at = all.takes(len, says).expect("there is room");
+        assert!(at >= end, "one lies in the other: {at:#x} before {end:#x}");
+        assert_eq!(at % step, 0, "it asked for another place: {says:#x}");
+        end = at + len;
+    }
+    let room = all.room().expect("there is room");
+    assert!(room.list >= end);
+    assert_eq!(room.files, files.len() as u64);
+    assert!(room.list + 8 * (room.files + 1) <= room.takes);
+}
+/// Three files, and the last one is the program's own. `entry_points.json` has these orders, letter by letter ("the program and both have one").
+#[test]
+fn an_end_is_told_the_other_way_round() {
+    let said = |why, files: &str| {
+        let libraries = files.trim_end_matches('p').len();
+        let turns = turns(why, libraries, files.len());
+        let said = turns.map(|(nth, hears)| match hears {
+            Hears::Functions => files[nth..=nth].to_owned(),
+            Hears::EntryPoint => files[nth..=nth].to_uppercase(),
+        });
+        said.collect::<String>()
+    };
+    for why in [Reason::ProcessBegins, Reason::ThreadBegins] {
+        assert_eq!(said(why, "abp"), "aAbBpP");
+        assert_eq!(said(why, "ab"), "aAbB");
+    }
+    for why in [Reason::ThreadEnds, Reason::ProcessEnds] {
+        assert_eq!(said(why, "ab"), "bBaA", "it's told as a beginning");
+        assert_eq!(said(why, "abp"), "bBaApP", "the program hears in between");
+        assert_eq!(said(why, "p"), "pP");
+    }
+}
+/// A letter for each of them, large for an entry point. The last file is the program's own.
+fn letters(turns: impl Iterator<Item = (usize, Hears)>, files: &str) -> String {
+    let said = turns.map(|(nth, hears)| match hears {
+        Hears::Functions => files[nth..=nth].to_owned(),
+        Hears::EntryPoint => files[nth..=nth].to_uppercase(),
+    });
+    said.collect()
+}
+/// `ends_inside.json`: somebody ends the program as it starts.
+#[test]
+fn who_has_begun_hears_of_the_end() {
+    for (begun, who) in [(0, "pP"), (1, "aApP"), (2, "bBaApP")] {
+        let said = letters(turns_at_the_end(Ends::IsAsked, begun, 2, 3), "abp");
+        assert_eq!(said, who, "it hasn't begun");
+    }
+}
+/// `tls_rules-returns.json`, and `docs/windows.md` for the libraries. An entry point of the program's own file is none of a library: our loader never writes one down.
+#[test]
+fn only_entry_points_hear_that_nobody_is_left() {
+    let said = |begun| letters(turns_at_the_end(Ends::HasNobodyLeft, begun, 2, 2), "ab");
+    assert_eq!(said(2), "BA", "a list hears of it too");
+    assert_eq!(said(1), "A");
+}
+/// Whoever ends a program sees the code of its end. So an exception on the way out never comes to a frame that thinks it's still running, and one in a library's
+/// entry point is what the program ends with.
+#[test]
+fn an_exception_at_the_end_stays_there() {
+    assert_eq!(
+        if_it_fails(Reason::ProcessEnds, Hears::Functions),
+        IfItFails::SkipsItsList,
+        "a frame further up could take it"
+    );
+    for why in [Reason::ProcessEnds, Reason::ThreadEnds] {
+        assert_eq!(
+            if_it_fails(why, Hears::EntryPoint),
+            IfItFails::Counts,
+            "whoever started it hears of a good end"
+        );
+    }
+}
+/// Otherwise a frame of the program could take it, and the thread would go on behind its own end.
 #[test]
 fn an_exception_at_an_end_stays_there() {
     assert_eq!(
-        if_it_fails(Reason::ThreadEnds),
-        IfItFails::Stays,
+        if_it_fails(Reason::ThreadEnds, Hears::Functions),
+        IfItFails::SkipsItsList,
         "a frame around `ExitThread` could take it"
     );
-    assert_eq!(if_it_fails(Reason::ProcessEnds), IfItFails::Stays);
+}
+#[test]
+fn a_list_that_fails_stops_nobody_else() {
     for why in [Reason::ProcessBegins, Reason::ThreadBegins] {
-        assert_eq!(if_it_fails(why), IfItFails::GoesUp, "{why:?}")
+        assert_eq!(
+            if_it_fails(why, Hears::Functions),
+            IfItFails::SkipsItsList,
+            "the program goes on without it"
+        );
     }
+    let entry = |why| if_it_fails(why, Hears::EntryPoint);
+    assert_eq!(entry(Reason::ProcessBegins), IfItFails::CantBegin);
+    assert_eq!(entry(Reason::ThreadBegins), IfItFails::GoesUp);
 }

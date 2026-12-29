@@ -10,19 +10,21 @@
 //! Who needs it: every program with a library that has an entry point. `docs/design/libraries-from-files.md`, "One thread at a time", has a lock for these functions, and
 //! somebody has to know who is the last thread and who has heard of the start.
 //!
-//! **Without a word it makes small programs and libraries,** as `entry_points.exe` does, starts them, and takes them away again. The code that makes the files is that
+//! **It makes small programs and libraries,** as `entry_points.exe` does, starts them, and takes them away again. The code that makes the files is that
 //! program's. In each question the program has a function in a `.tls` list, and so have the libraries unless it says otherwise. They hear in this order: a library's function, its
 //! entry point, and the program's function last.
 //!
-//! - The program returns from its entry point, and has no other thread. One of Windows' own can still be there and be the last one, so nothing says who told of the end, or with which number
-//!   the program ended.
+//! - The program returns from its entry point, and has no other thread.
 //! - Somebody calls `ExitProcess(6)` as the program starts, and the others behind it haven't heard of the start yet.
 //! - Somebody calls `ExitThread(4)` as a thread begins or ends. Only one library is there, because several hear in no fixed order that a thread begins. A program that
-//!   doesn't end within 20 seconds is ended, and its number is 259 then.
+//!   doesn't end within 10 seconds is ended, and its number is 259 then.
 //!
-//! **With the word `frame` it asks about itself:** a thread calls `ExitThread` below a frame that takes exceptions, and the function that hears of the thread's end reads where
-//! nothing is. Does the thread go on, and can others begin and end? "Too late" means that it took more than five seconds. One more thread is there from the beginning, and ends the program with
-//! 9 if it stands still for good.
+//! **Each word is a part of it,** so a run is short: `returns`, `begins` and `ends` for a thread's beginning and end, and without a word the program's start. A thread that ends below a frame of
+//! its own is in `ends_below.exe`.
+//!
+//! **Which thread is the last isn't left to luck.** In 14 of 20 runs of a first version, something else than the program's own thread was still there as it returned. The program lived more than
+//! two minutes longer then, and its own `.tls` function heard of the end. In the other six it didn't. We think that this was a thread of Windows' own. So a program that hasn't ended after
+//! three seconds is ended and started again, and only one whose own first thread told of the end is written down.
 #![no_std]
 #![no_main]
 
@@ -101,9 +103,10 @@ macro_rules! say {
 /// No call leaves this there by itself.
 const BEFORE: u32 = 777;
 /// So long a program may take.
-const TOO_LONG: u32 = 20_000;
-/// For a program that lives until Windows' own threads have gone from it.
-const AS_LONG_AS_IT_TAKES: u32 = 240_000;
+const TOO_LONG: u32 = 10_000;
+/// So long a program may take that only returns, and how often it's started again.
+const RETURNS_IN: u32 = 3_000;
+const TRIES: u32 = 40;
 
 global_asm!(
     ".globl all_begins",
@@ -675,17 +678,6 @@ unsafe fn tells(first: u32, all: &[Heard]) {
         }
     }
 }
-/// The same for a program that returns. Who tells of its end is luck, so that isn't said.
-unsafe fn tells_the_end(first: u32, all: &[Heard]) {
-    for line in all {
-        let is_the_programs = line.is(b"begin");
-        if line.reason == b'0' && !is_the_programs {
-            line.say("")
-        } else if line.thread() == first {
-            line.say(", the first thread")
-        }
-    }
-}
 /// How it ended, and what it wrote.
 struct Ended {
     wait: u32,
@@ -751,21 +743,28 @@ unsafe fn takes_away(all: &[Made]) {
     }
     RemoveDirectoryW(Path::question().at());
 }
+/// Starts it until its own first thread is the last one, and tells of the end.
+unsafe fn returns_alone() -> Result<Ended, u32> {
+    for _ in 0..TRIES {
+        let its = starts(RETURNS_IN)?;
+        let mut ends = (its.heard.iter()).filter(|line| line.reason == b'0' && !line.is(b"begin"));
+        if its.wait == 0 && ends.all(|line| line.thread() == its.first) {
+            return Ok(its);
+        }
+    }
+    say!("  its own thread is never the last");
+    starts(RETURNS_IN)
+}
 #[inline(never)]
 unsafe fn asks(question: &str, all: &[Made]) {
     makes(question, all);
-    let returns = matches!(all[0].plan, Returns);
-    let wait = if returns {
-        AS_LONG_AS_IT_TAKES
+    let its = if matches!(all[0].plan, Returns) {
+        returns_alone()
     } else {
-        TOO_LONG
+        starts(TOO_LONG)
     };
-    match starts(wait) {
+    match its {
         Err(error) => say!("  it doesn't start, error {error}"),
-        Ok(its) if returns => {
-            tells_the_end(its.first, its.heard);
-            say!("  a wait {:#x}", its.wait)
-        }
         Ok(its) => {
             tells(its.first, its.heard);
             say!("  a wait {:#x}, and it ends with {}", its.wait, its.code)
@@ -845,278 +844,72 @@ unsafe fn at_the_start() {
     );
 }
 #[inline(never)]
-unsafe fn of_a_thread() {
+unsafe fn as_a_thread_begins() {
     let p = |plan| program(&[A], plan);
-    let ends = |reason, whose| When(reason, whose, TheThread);
+    let ends = |whose| When(THREAD_BEGINS, whose, TheThread);
     asks(
         "the library's function ends a thread as it begins",
-        &[p(Nothing), a(ends(THREAD_BEGINS, Function))],
+        &[p(Nothing), a(ends(Function))],
     );
     asks(
         "the library's entry point",
-        &[p(Nothing), a(ends(THREAD_BEGINS, EntryPoint))],
+        &[p(Nothing), a(ends(EntryPoint))],
     );
     asks(
         "the program's own function",
-        &[p(ends(THREAD_BEGINS, Function)), a(Nothing)],
+        &[p(ends(Function)), a(Nothing)],
     );
+}
+#[inline(never)]
+unsafe fn as_a_thread_ends() {
+    let p = |plan| program(&[A], plan);
+    let ends = |whose| When(THREAD_ENDS, whose, TheThread);
     asks(
         "the library's function ends a thread as it ends",
-        &[p(Nothing), a(ends(THREAD_ENDS, Function))],
+        &[p(Nothing), a(ends(Function))],
     );
     asks(
         "the library's entry point",
-        &[p(Nothing), a(ends(THREAD_ENDS, EntryPoint))],
+        &[p(Nothing), a(ends(EntryPoint))],
     );
     asks(
         "the program's own function",
-        &[p(ends(THREAD_ENDS, Function)), a(Nothing)],
+        &[p(ends(Function)), a(Nothing)],
     );
 }
 
-/// `IMAGE_TLS_DIRECTORY64`.
-#[repr(C)]
-struct Directory {
-    begins: *const u8,
-    ends: *const u8,
-    index: *const AtomicU32,
-    callbacks: *const [Option<Callback>; 2],
-    zeros: u32,
-    kind: u32,
-}
-unsafe impl Sync for Directory {}
-type Callback = unsafe extern "system" fn(*mut c_void, u32, *mut c_void);
-#[link_section = ".data"]
-static mut FIRST: [u8; 8] = [1; 8];
-static INDEX: AtomicU32 = AtomicU32::new(0);
-static CALLBACKS: [Option<Callback>; 2] = [Some(hears), None];
-/// The linker looks for this name.
-#[no_mangle]
-#[used]
-static _tls_used: Directory = Directory {
-    begins: (&raw const FIRST).cast(),
-    ends: unsafe { (&raw const FIRST).cast::<u8>().add(8) },
-    index: &INDEX,
-    callbacks: &CALLBACKS,
-    zeros: 0,
-    kind: 0,
-};
-
-/// The thread that ends below a frame, and one whose beginning somebody waits for. Without the word nobody has such a number.
-static THE_ONE: AtomicU32 = AtomicU32::new(0);
-static BEGINS_NOW: AtomicU32 = AtomicU32::new(0);
-/// How often the function has heard that the first one ends.
-static ENDS_HEARD: AtomicU32 = AtomicU32::new(0);
-/// The first thread goes on, somebody has begun, and somebody may go on.
-static LANDED: AtomicPtr<c_void> = AtomicPtr::new(null_mut());
-static HAS_BEGUN: AtomicPtr<c_void> = AtomicPtr::new(null_mut());
-/// How long somebody waits for what may never come, and the whole program.
-const MAY_NOT_COME: u32 = 5_000;
-const ALL_OF_IT: u32 = 60_000;
-
-/// No program has anything in its first 64 KiB: `VirtualAlloc`, "null-pointer assignments".
-unsafe fn reads_nowhere() {
-    asm!("mov eax, [{}]", in(reg) 0x1000usize, out("eax") _)
-}
-unsafe extern "system" fn hears(_: *mut c_void, reason: u32, _: *mut c_void) {
-    let me = GetCurrentThreadId();
-    if reason == 0 && THE_ONE.load(SeqCst) != 0 {
-        say!("the program's end is heard")
-    } else if reason == THREAD_ENDS && THE_ONE.load(SeqCst) == me {
-        let nth = ENDS_HEARD.fetch_add(1, SeqCst);
-        say!("the function hears that the thread ends, {nth} times before");
-        if nth == 0 {
-            reads_nowhere()
-        }
-    } else if reason == THREAD_BEGINS && BEGINS_NOW.load(SeqCst) == me {
-        SetEvent(HAS_BEGUN.load(SeqCst));
-    }
-}
-
-global_asm!(
-    ".globl ends_below_a_frame",
-    ".seh_proc ends_below_a_frame",
-    "ends_below_a_frame:",
-    "sub rsp, 0x28",
-    ".seh_stackalloc 0x28",
-    ".seh_endprologue",
-    "call {ends}",
-    "nop",
-    ".globl lands_here",
-    "lands_here:",
-    "add rsp, 0x28",
-    "ret",
-    ".seh_handler takes, @except, @unwind",
-    ".seh_handlerdata",
-    ".long 0",
-    ".text",
-    ".seh_endproc",
-    ends = sym ends,
-);
-unsafe extern "system" fn ends() -> ! {
-    ExitThread(7)
-}
-extern "system" {
-    fn ends_below_a_frame();
-    fn lands_here();
-}
-#[no_mangle]
-unsafe extern "system" fn takes(
-    record: *mut EXCEPTION_RECORD,
-    frame: *mut c_void,
-    _context: *mut CONTEXT,
-    told: *mut DISPATCHER_CONTEXT,
-) -> u32 {
-    let (code, flags) = ((*record).ExceptionCode, (*record).ExceptionFlags);
-    say!("  the frame hears {:#x} flags {:#x}", code as u32, flags);
-    // "EXCEPTION_UNWINDING" and "EXCEPTION_EXIT_UNWIND".
-    if flags & 6 == 0 {
-        say!("  and takes it");
-        let told = &*told;
-        RtlUnwindEx(
-            frame,
-            lands_here as *const c_void,
-            record,
-            null(),
-            told.ContextRecord,
-            told.HistoryTable,
-        )
-    }
-    // "ExceptionContinueSearch".
-    1
-}
-
-/// It ends below its frame. If it goes on there, it says so, and returns once it may.
-unsafe extern "system" fn the_one(may_go: *mut c_void) -> u32 {
-    ends_below_a_frame();
-    say!("  the thread goes on behind its end");
-    SetEvent(LANDED.load(SeqCst));
-    WaitForSingleObject(may_go, ALL_OF_IT);
-    8
-}
-unsafe extern "system" fn returns_at_once(_: *mut c_void) -> u32 {
-    9
-}
-/// It returns once it may, and says that it runs.
-unsafe extern "system" fn returns_later(both: *mut c_void) -> u32 {
-    let [runs, may_go] = *both.cast::<[HANDLE; 2]>();
-    SetEvent(runs);
-    WaitForSingleObject(may_go, ALL_OF_IT);
-    9
-}
-unsafe extern "system" fn watches(_: *mut c_void) -> u32 {
-    SetEvent(HAS_BEGUN.load(SeqCst));
-    Sleep(ALL_OF_IT);
-    say!("it still waits");
-    TerminateProcess(GetCurrentProcess(), 9);
-    0
-}
-unsafe fn event() -> HANDLE {
-    CreateEventW(null(), 0, 0, null())
-}
-unsafe fn comes(its: HANDLE) -> &'static str {
-    match WaitForSingleObject(its, MAY_NOT_COME) {
-        0 => "in time",
-        0x102 => "too late",
-        _ => "no wait",
-    }
-}
-unsafe fn over(question: &str, thread: HANDLE) {
-    let is = comes(thread);
-    let mut code = BEFORE;
-    GetExitCodeThread(thread, &mut code);
-    say!("{question}: {is}, code {code}")
-}
-/// A new thread: does its function hear that it begins, and does it end?
-unsafe fn another(question: &str) {
-    let mut number = 0;
-    let its = CreateThread(
-        null(),
-        0,
-        Some(returns_at_once),
-        null(),
-        CREATE_SUSPENDED,
-        &mut number,
-    );
-    BEGINS_NOW.store(number, SeqCst);
-    ResumeThread(its);
-    say!("{question} begins: {}", comes(HAS_BEGUN.load(SeqCst)));
-    over("  and it ends", its)
-}
-unsafe fn frame() -> ! {
-    LANDED.store(event(), SeqCst);
-    HAS_BEGUN.store(event(), SeqCst);
-    CreateThread(null(), 0, Some(watches), null(), 0, null_mut());
-    // It has to run before the question begins, or it could wait behind somebody.
-    WaitForSingleObject(HAS_BEGUN.load(SeqCst), TOO_LONG);
-    let both = [event(), event()];
-    let before = CreateThread(
-        null(),
-        0,
-        Some(returns_later),
-        (&raw const both).cast(),
-        0,
-        null_mut(),
-    );
-    WaitForSingleObject(both[0], TOO_LONG);
-
-    let may_go = event();
-    let mut number = 0;
-    let its = CreateThread(
-        null(),
-        0,
-        Some(the_one),
-        may_go,
-        CREATE_SUSPENDED,
-        &mut number,
-    );
-    THE_ONE.store(number, SeqCst);
-    say!("a thread ends below a frame that takes exceptions");
-    ResumeThread(its);
-    let either = [LANDED.load(SeqCst), its];
-    match WaitForMultipleObjects(2, either.as_ptr(), 0, MAY_NOT_COME) {
-        0 => say!("it's there"),
-        1 => say!("it has gone"),
-        _ => say!("neither of both in time"),
-    }
-    another("another thread");
-    SetEvent(both[1]);
-    over("one that was there before ends", before);
-    SetEvent(may_go);
-    over("the thread itself ends", its);
-    another("after that another one");
-    say!("the program ends");
-    ExitProcess(5)
-}
-
-/// Does the program have a word?
-unsafe fn has_word() -> bool {
+/// The first letter of the program's word, or 0.
+unsafe fn word() -> u16 {
     let line = GetCommandLineW();
     let mut at = 0;
     while *line.add(at) != 0 {
         if *line.add(at) == b' ' as u16 && *line.add(at + 1) > b' ' as u16 {
-            return true;
+            return *line.add(at + 1);
         }
         at += 1
     }
-    false
+    0
 }
 #[no_mangle]
 pub extern "C" fn mainCRTStartup() -> ! {
     unsafe {
         // Nobody can answer a window. New programs inherit this.
         SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
-        if has_word() {
-            frame()
-        }
         CreateDirectoryW(Path::folder().at(), null());
-        returns();
-        at_the_start();
-        of_a_thread();
+        match word() {
+            RETURNS => returns(),
+            THREAD => as_a_thread_begins(),
+            LEAVES => as_a_thread_ends(),
+            _ => at_the_start(),
+        }
         RemoveDirectoryW(Path::folder().at());
         ExitProcess(0)
     }
 }
+/// `returns`, `begins` and `ends`.
+const RETURNS: u16 = b'r' as u16;
+const THREAD: u16 = b'b' as u16;
+const LEAVES: u16 = b'e' as u16;
 
 #[panic_handler]
 fn panic(_info: &PanicInfo) -> ! {

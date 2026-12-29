@@ -11,7 +11,7 @@ use crate::{
     regs::NtRegs,
     shares::Share,
     stops::{Question, Starts, Stops},
-    threads::{Ending, ItsMemory, Numbers, ThreadNr},
+    threads::{Busy, Ending, ItsMemory, Numbers, ThreadNr},
     timers::{There, Timer},
     turns,
     waits::Waitable,
@@ -79,6 +79,7 @@ impl<S: Sys> Nt<S> {
             handlers: Locked::new(Handlers::none()),
             regions: Locked::new(Regions::none()),
             ending: Locked::new(Ending::NOT_YET),
+            busy: Locked::new(Busy::FIRST),
             turn: turns::new(at, &self.waitables)?,
             image: what.image.and_then(|image| Node::root_of(image).ok()),
             folder: Locked::new(CurrentFolder::FIRST),
@@ -243,6 +244,7 @@ pub(crate) struct NtProcess<S: Sys> {
     /// Which addresses belong together. Nobody changes them but in a change of its space.
     pub(crate) regions: memory::Kept<S>,
     pub(crate) ending: Locked<Ending, ObjectL, S>,
+    pub(crate) busy: Locked<Busy, ObjectL, S>,
     /// A mutex. Whoever has it may hear that a thread or the program begins or ends ([`turns`]).
     pub(crate) turn: Ref<Waitable<S>>,
     /// The root of the image that came along.

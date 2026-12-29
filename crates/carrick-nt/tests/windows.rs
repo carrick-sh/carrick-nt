@@ -6,12 +6,12 @@ use carrick_conformance_nt::{
     comparator::{ExecutionObservation, ReceiptComparator},
     programs::{
         ADDRESS_WAITS, CALLS_FIRST, CAUGHT_ENDS, COMPLETION_PORT, ECHO_CMDLINE_ENV, END_ASKS,
-        END_BREAKS, END_EDGES, ENVIRONMENT_RULES, EXCEPTIONS, FAULTS, FILE_OPENS, HANDLER_EDGES,
-        HANDLER_ENDS, HANDLER_LOOKS, HANDLER_RULES, HEAP_RULES, HELLO_CONSOLE, Kept, LAST_WORDS,
-        LEFT_TWICE, LIBRARY_NAMES, MEMORY_PAGES, MORE_ANSWERS, MUTEX_EDGES, NULL_DEVICE,
-        ODD_UNWINDS, ONE_AT_A_TIME, RETURNS, RUST_ASKS, RUST_NAMES, SMALL_ANSWERS, START_STATE,
-        TEXT_RULES, THREAD_RULES, THREAD_STOPS, TIMER_RULES, TLS_RULES, UNWINDING, WHAT_FOLLOWS,
-        WIDE_EXIT, WINSOCK_START, WRITE_EDGES, root,
+        END_BREAKS, END_EDGES, ENDS_BELOW, ENVIRONMENT_RULES, EXCEPTIONS, FAULTS, FILE_OPENS,
+        HANDLER_EDGES, HANDLER_ENDS, HANDLER_LOOKS, HANDLER_RULES, HEAP_RULES, HELLO_CONSOLE, Kept,
+        LAST_WORDS, LEFT_TWICE, LIBRARY_NAMES, LIST_FAILS, MEMORY_PAGES, MORE_ANSWERS, MUTEX_EDGES,
+        NULL_DEVICE, ODD_UNWINDS, ONE_AT_A_TIME, RETURNS, RUST_ASKS, RUST_NAMES, SMALL_ANSWERS,
+        START_STATE, TEXT_RULES, THREAD_RULES, THREAD_STOPS, TIMER_RULES, TLS_RULES, UNWINDING,
+        WHAT_FOLLOWS, WIDE_EXIT, WINSOCK_START, WRITE_EDGES, root,
     },
     receipt::OracleReceipt,
 };
@@ -865,6 +865,16 @@ fn an_exception_on_the_way_out_stays_there_as_on_windows() {
 #[test]
 fn one_thread_at_a_time_hears_as_on_windows() {
     differs(&ONE_AT_A_TIME, "one_at_a_time", ALL_OF_THEM, TURNS_DIFFER)
+}
+/// A frame around `ExitThread` hears nothing of an exception in the function that hears of the thread's end. The thread ends with its own code, and others still begin and end.
+#[test]
+fn an_exception_at_a_threads_end_goes_as_on_windows() {
+    as_recorded_with(&ENDS_BELOW, "ends_below", How::Exited)
+}
+/// The first of two functions in the program's own list fails. The second hears nothing that time, everything else goes on, and nobody asks the program's filter.
+#[test]
+fn a_function_that_fails_ends_its_own_list_as_on_windows() {
+    as_recorded_with(&LIST_FAILS, "list_fails", How::Exited)
 }
 /// `ExitProcess` waits for a function in another thread. That one may also end the program itself, and then its code counts.
 #[test]

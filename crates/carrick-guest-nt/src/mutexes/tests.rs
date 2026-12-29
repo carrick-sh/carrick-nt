@@ -550,7 +550,8 @@ enum Next {
     Comes(u8),
     /// Whoever has its turn is done.
     IsDone,
-    /// It ends itself in the middle. Its functions hear of that too, so it takes the mutex a second time before.
+    /// It ends itself in the middle. Its functions hear of that too, so it takes the mutex a second time before, and lets it go once. It still has it then until it
+    /// has ended.
     Leaves,
     /// It calls `ExitProcess` in the middle, and takes the mutex a second time for that.
     EndsAll,
@@ -626,6 +627,8 @@ impl Turns {
                 let who = self.line.remove(0);
                 let again = then(all, &[WAITS, who, MUTEX]);
                 assert_eq!(again, [(who, TAKEN)], "it waits for itself");
+                let once = then(all, &[LETS_GO, who, MUTEX]);
+                assert_eq!(once, [(who, LetGo(None))], "it had its turn twice");
                 expected.push((who, Ended(1)));
                 self.was_left = true;
                 expected.extend(self.gets_it());

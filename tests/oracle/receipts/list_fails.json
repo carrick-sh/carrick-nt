@@ -1,0 +1,49 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "list_fails",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "3402f4202ca3a65f35b75359fb54e7ee5e2de92d9dbf9a63c31403307b5b510c",
+    "binary_hash_sha256": "c11b5d52c0be5e84e2f3145aa4dd1c73bb74cf54d62a40ce5be296ad7b3f5d83",
+    "captured_at_utc": "2026-12-29T13:31:00Z",
+    "runs": 20,
+    "took_ms": [
+      5924,
+      3678,
+      3731,
+      5086,
+      4073,
+      6253,
+      6296,
+      8668,
+      7530,
+      8346,
+      7739,
+      9446,
+      8549,
+      6760,
+      5187,
+      5168,
+      4679,
+      6052,
+      5097,
+      3595
+    ]
+  },
+  "execution": {
+    "command": [
+      "list_fails.exe"
+    ],
+    "exit_code": 5,
+    "stdout_raw": "the first function fails as the program starts\r\n  the first function hears 1\r\n  the program runs\r\nit fails as a thread begins\r\n  the first function hears 2\r\n  the thread runs\r\n  the first function hears 3\r\n  the second one hears 3\r\n  the thread ends in time, code 9\r\nit fails as a thread ends\r\n  the first function hears 2\r\n  the second one hears 2\r\n  the thread runs\r\n  the first function hears 3\r\n  the thread ends in time, code 9\r\nnobody fails\r\n  the first function hears 2\r\n  the second one hears 2\r\n  the thread runs\r\n  the first function hears 3\r\n  the second one hears 3\r\n  the thread ends in time, code 9\r\nthe program ends\r\n  the first function hears 0\r\n  the second one hears 0\r\n",
+    "stdout_base64": "dGhlIGZpcnN0IGZ1bmN0aW9uIGZhaWxzIGFzIHRoZSBwcm9ncmFtIHN0YXJ0cw0KICB0aGUgZmlyc3QgZnVuY3Rpb24gaGVhcnMgMQ0KICB0aGUgcHJvZ3JhbSBydW5zDQppdCBmYWlscyBhcyBhIHRocmVhZCBiZWdpbnMNCiAgdGhlIGZpcnN0IGZ1bmN0aW9uIGhlYXJzIDINCiAgdGhlIHRocmVhZCBydW5zDQogIHRoZSBmaXJzdCBmdW5jdGlvbiBoZWFycyAzDQogIHRoZSBzZWNvbmQgb25lIGhlYXJzIDMNCiAgdGhlIHRocmVhZCBlbmRzIGluIHRpbWUsIGNvZGUgOQ0KaXQgZmFpbHMgYXMgYSB0aHJlYWQgZW5kcw0KICB0aGUgZmlyc3QgZnVuY3Rpb24gaGVhcnMgMg0KICB0aGUgc2Vjb25kIG9uZSBoZWFycyAyDQogIHRoZSB0aHJlYWQgcnVucw0KICB0aGUgZmlyc3QgZnVuY3Rpb24gaGVhcnMgMw0KICB0aGUgdGhyZWFkIGVuZHMgaW4gdGltZSwgY29kZSA5DQpub2JvZHkgZmFpbHMNCiAgdGhlIGZpcnN0IGZ1bmN0aW9uIGhlYXJzIDINCiAgdGhlIHNlY29uZCBvbmUgaGVhcnMgMg0KICB0aGUgdGhyZWFkIHJ1bnMNCiAgdGhlIGZpcnN0IGZ1bmN0aW9uIGhlYXJzIDMNCiAgdGhlIHNlY29uZCBvbmUgaGVhcnMgMw0KICB0aGUgdGhyZWFkIGVuZHMgaW4gdGltZSwgY29kZSA5DQp0aGUgcHJvZ3JhbSBlbmRzDQogIHRoZSBmaXJzdCBmdW5jdGlvbiBoZWFycyAwDQogIHRoZSBzZWNvbmQgb25lIGhlYXJzIDANCg==",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

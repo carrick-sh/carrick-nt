@@ -7,7 +7,8 @@ use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 use carrick_nt_abi::{
-    GuestVa, NtHandle, OurParameters, Peb, RtlUserProcessParameters, Teb, ThreadData, UnicodeString,
+    AboveStacks, GuestVa, NtHandle, OurParameters, Peb, RtlUserProcessParameters, Teb,
+    UnicodeString,
 };
 use carrick_wire::bytes_of;
 
@@ -86,8 +87,12 @@ pub struct ProcessMemoryConfig<'a> {
     pub images_count: u64,
     /// The lowest address of the first thread's stack, and the first one above it.
     pub stack: (VirtualAddress, VirtualAddress),
-    /// It lies above each stack.
-    pub thread_data: ThreadData,
+    /// What lies above each stack.
+    pub above_stacks: AboveStacks,
+    /// The list of files that hear of something.
+    pub hears: GuestVa,
+    /// Bare: a count.
+    pub hears_count: u64,
     /// Where the region for the process's heap is.
     pub heap: VirtualAddress,
 }
@@ -107,7 +112,9 @@ impl<'a> Default for ProcessMemoryConfig<'a> {
             images: GuestVa::NULL,
             images_count: 0,
             stack: (VirtualAddress::new(0), VirtualAddress::new(0)),
-            thread_data: ThreadData::default(),
+            above_stacks: AboveStacks::default(),
+            hears: GuestVa::NULL,
+            hears_count: 0,
             heap: VirtualAddress::new(0),
         }
     }
@@ -203,7 +210,9 @@ impl ProcessMemoryImage {
                     .1
                     .as_u64()
                     .saturating_sub(config.stack.0.as_u64()),
-                thread_data: config.thread_data,
+                above_stacks: config.above_stacks,
+                hears: config.hears,
+                hears_count: config.hears_count,
                 heap: GuestVa::new(config.heap.as_u64()),
             },
         };

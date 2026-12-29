@@ -334,14 +334,11 @@ impl PeHeaders {
     pub fn parse_as(bytes: &[u8], wanted: Wanted) -> Result<Self, PeError> {
         let headers = Self::parse_raw(bytes)?;
         let subsystem = headers.optional.subsystem;
-        let kind = headers.coff.characteristics;
         match wanted {
             Wanted::Program if subsystem != IMAGE_SUBSYSTEM_WINDOWS_CUI => {
                 return Err(PeError::UnsupportedSubsystem(subsystem))
             }
-            Wanted::Library if kind & IMAGE_FILE_DLL == 0 && !wrong!(AnyFileIsALibrary) => {
-                return Err(PeError::NotALibrary(kind))
-            }
+            // Whether it's marked as one makes no difference on Windows when a program starts (`entry_points.json`).
             Wanted::Program | Wanted::Library => {}
         }
         headers.validate(bytes.len())?;

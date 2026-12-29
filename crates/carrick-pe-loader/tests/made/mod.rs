@@ -19,7 +19,7 @@ pub const PAGE: usize = 0x1000;
 
 /// Adds a section with these bytes at the end of the program, and lets one of the heads' directories point to it. `data` gets the place
 /// where the section will be. The directory is as long as `table` says, or as all the bytes.
-fn with_directory(
+pub fn with_directory(
     base: &[u8],
     entry: usize,
     table: Option<u32>,
@@ -158,8 +158,9 @@ pub fn with_named(
         let (places, pointers) = (at + 40, at + 40 + functions * 4);
         let numbers = pointers + count * 4;
         let text = numbers + count * 2;
+        let own = text + names.len() as u32 + 1;
         let head = [
-            0, 0, 0, text, first, functions, count, places, pointers, numbers,
+            0, 0, 0, own, first, functions, count, places, pointers, numbers,
         ];
         let places = (0..functions).map(|n| 0x1000 + n % 0x100);
         let pointers = list.iter().map(|(name, _)| text + name);
@@ -167,7 +168,7 @@ pub fn with_named(
         let mut data: Vec<_> = words.flat_map(u32::to_le_bytes).collect();
         data.extend(list.iter().flat_map(|(_, function)| function.to_le_bytes()));
         data.extend(names);
-        data.push(0);
+        data.extend(b"\0made.dll\0");
         data
     })
 }

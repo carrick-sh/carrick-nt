@@ -129,6 +129,7 @@ impl<P: ExportProvider> PeLoader<P> {
 
         // 4. Parse TLS and delay-load imports
         let tls = parse_tls_directory(&headers, file_bytes)?;
+        let tls = tls.map(|its| its.lies_at(actual_base, &headers));
         let delay_imports = parse_delay_import_directory(&headers, file_bytes)?;
 
         // 5. Entry point address

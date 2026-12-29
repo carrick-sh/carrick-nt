@@ -3,14 +3,14 @@
 //! **Somebody else has made all of them.** So a library is read with the same rules as a program, and all files of one program together have one limit
 //! ([`Left`]). Nobody lays out a part of any of them before all are found.
 use crate::{BadProgram, Folder};
-use carrick_nt_abi::Rva;
 use carrick_nt_user::{BEHIND_THE_SETS, is_a_set};
 use carrick_pe_loader::{
     ExportProvider, ImportError, ImportSymbolRef, NamedLibrary, PeError, PeExportProvider,
-    PeHeaders, VirtualAddress, Wanted, parse_export_directory, parse_named_libraries,
+    PeHeaders, VirtualAddress, Wanted, count_exports, parse_export_directory,
+    parse_named_libraries,
 };
 use carrick_wire::wrong;
-use std::fmt;
+use std::{borrow::Cow, fmt};
 
 /// One of ours, which `cargo xtask programs` makes from its source.
 pub(crate) struct Ours {
@@ -63,6 +63,8 @@ pub enum Limit {
     Bytes,
     /// So many libraries and functions in all lists of imports. One that is named twice counts twice.
     Imports,
+    /// So many functions and names of functions that all its libraries offer.
+    Exports,
 }
 impl Limit {
     /// Bare: a count of whatever it is.
@@ -71,6 +73,7 @@ impl Limit {
             Limit::Libraries => 256,
             Limit::Bytes => 64 << 20,
             Limit::Imports => carrick_pe_loader::MAX_IMPORTS,
+            Limit::Exports => 128 << 10,
         }
     }
 }
@@ -80,6 +83,7 @@ impl fmt::Display for Limit {
             Limit::Libraries => write!(f, "{} libraries", self.most()),
             Limit::Bytes => write!(f, "{} MiB", self.most() >> 20),
             Limit::Imports => write!(f, "{} imports", self.most()),
+            Limit::Exports => write!(f, "{} exported functions and names", self.most()),
         }
     }
 }
@@ -88,12 +92,14 @@ struct Left {
     libraries: usize,
     bytes: usize,
     imports: usize,
+    exports: usize,
 }
 impl Left {
     const ALL: Left = Left {
         libraries: Limit::Libraries.most(),
         bytes: Limit::Bytes.most(),
         imports: Limit::Imports.most(),
+        exports: Limit::Exports.most(),
     };
     /// Bare: a count of whatever it is.
     fn takes(&mut self, of: Limit, count: usize) -> Result<(), BadProgram> {
@@ -101,6 +107,7 @@ impl Left {
             Limit::Libraries => &mut self.libraries,
             Limit::Bytes => &mut self.bytes,
             Limit::Imports => &mut self.imports,
+            Limit::Exports => &mut self.exports,
         };
         let now = left.checked_sub(count);
         if now.is_none() && !wrong!(EachFileHasItsOwnLimit) {
@@ -121,6 +128,10 @@ pub(crate) struct Found<'f> {
     /// Bare: somebody's file.
     pub file: &'f [u8],
     pub at: VirtualAddress,
+    /// Which others its list of imports names, in the order in which it does.
+    ///
+    /// Bare: places in the list of all of them.
+    pub names: Vec<usize>,
 }
 /// A program's file, and the folders in which its libraries can be.
 pub(crate) struct Installed<'f> {
@@ -151,14 +162,17 @@ impl<'f> Installed<'f> {
             let begins = name.get(..set.len());
             begins.is_some_and(|its| its.eq_ignore_ascii_case(set))
         });
-        let is_a_name = name.is_ascii() && name.contains('.') && !name.contains(['\\', '/', ':']);
+        let is_a_name = name.is_ascii() && !name.contains(['\\', '/', ':']);
         if is_a_set || !is_a_name {
             return None;
         }
-        let mut folders = [&self.folder[..], &SYSTEM];
-        if wrong!(TheSystemComesFirst) {
-            folders.reverse()
-        }
+        let both = [&self.folder[..], &SYSTEM];
+        let is_windows = name.eq_ignore_ascii_case(RUNTIME) && !wrong!(ARuntimeBesideItCounts);
+        let folders = if is_windows || wrong!(TheSystemComesFirst) {
+            &both[1..]
+        } else {
+            &both[..]
+        };
         folders.iter().find_map(|folder| {
             let (its, file) = self.files.get(folder, name)?;
             let whole = folder.iter().chain([&its]);
@@ -166,7 +180,7 @@ impl<'f> Installed<'f> {
             Some((whole, file))
         })
     }
-    /// Each library that the program needs, once, in the order in which they are named. Those that a library names come after all that the file before it names.
+    /// Each library that the program needs, once, in the order in which they hear that the program begins ([`start_order`]).
     pub(crate) fn needs(&self) -> Result<Vec<Found<'f>>, BadProgram> {
         let mut all: Vec<Found<'f>> = Vec::new();
         let mut left = Left::ALL;
@@ -174,6 +188,8 @@ impl<'f> Installed<'f> {
         let mut heads = PeHeaders::parse(self.file)?;
         let mut file = self.file;
         let mut done = 0usize;
+        // Which ones the program itself names.
+        let mut first = Vec::new();
         loop {
             // The one whose list is read now. The program is no library.
             let whose = done.checked_sub(1).and_then(|nth| all.get(nth));
@@ -192,20 +208,28 @@ impl<'f> Installed<'f> {
             let named = parse_named_libraries(&heads, file).map_err(PeError::Import);
             let (named, count) = named.map_err(|why| its(why.into()))?;
             left.takes(Limit::Imports, count).map_err(its)?;
+            let mut names = Vec::new();
             for NamedLibrary { name, first } in named {
+                let name = file_name(&name).into_owned();
                 let is = |found: &Found<'_>| found.name.eq_ignore_ascii_case(&name);
-                let is_there = is_ours(&name).is_some() || all.iter().any(is);
-                if is_there && !wrong!(ACircleHasNoEnd) {
+                if is_ours(&name).is_some() {
+                    continue;
+                }
+                let is_there = all.iter().position(is).filter(|_| !wrong!(ACircleHasNoEnd));
+                names.push(is_there.unwrap_or(all.len()));
+                if is_there.is_some() {
                     continue;
                 }
                 let (path, file) = self.finds(&name).ok_or_else(|| {
                     let function = first.map_or("anything".into(), |its| its.to_string());
-                    its(BadProgram::Missing {
-                        library: name.clone(),
-                        function,
+                    let library = name.clone();
+                    its(if library.eq_ignore_ascii_case(RUNTIME) {
+                        BadProgram::NotInTheSystem { library }
+                    } else {
+                        BadProgram::Missing { library, function }
                     })
                 })?;
-                if core::ptr::eq(file, self.file) {
+                if core::ptr::eq(file, self.file) && !wrong!(TheProgramIsALibraryOfItsOwn) {
                     return Err(its(BadProgram::NamesTheProgram));
                 }
                 left.takes(Limit::Libraries, 1).map_err(its)?;
@@ -214,12 +238,21 @@ impl<'f> Installed<'f> {
                     name,
                     file,
                     at: VirtualAddress::new(0),
+                    names: Vec::new(),
                 })
             }
+            match done.checked_sub(1).and_then(|nth| all.get_mut(nth)) {
+                Some(its) => its.names = names,
+                None => first = names,
+            }
             let Some(next) = all.get_mut(done) else {
-                return Ok(all);
+                return Ok(start_order(&first, all));
             };
             (heads, file) = (library(next.file, &next.name)?, next.file);
+            let of_next = |why: BadProgram| why.of_library(&next.name);
+            let count = count_exports(&heads, file).map_err(PeError::Export);
+            let count = count.map_err(|why| of_next(why.into()))?;
+            left.takes(Limit::Exports, count).map_err(of_next)?;
             // Nobody reaches an end here: all of them together have a limit.
             next.at = VirtualAddress::new(next_at);
             let len = u64::from(heads.optional.size_of_image);
@@ -230,6 +263,43 @@ impl<'f> Installed<'f> {
         }
     }
 }
+/// A library begins after those that it names (`entry_points.json`): from the program on, each goes to the ones that its file names, from the first to the last,
+/// and has its turn when it comes back from them. If two name each other, whoever is reached first comes last.
+///
+/// Bare: places in the list.
+fn start_order<'f>(first: &[usize], all: Vec<Found<'f>>) -> Vec<Found<'f>> {
+    let mut left: Vec<_> = all.into_iter().map(Some).collect();
+    let mut order = Vec::with_capacity(left.len());
+    // Those whose own names are being looked at, and which of them comes next. Each is there once at most.
+    let mut open: Vec<(Found<'f>, usize)> = Vec::new();
+    for &from in first {
+        let mut next = Some(from);
+        loop {
+            // Whoever isn't there any more has been reached already.
+            if let Some(its) = next
+                .and_then(|nth| left.get_mut(nth))
+                .and_then(Option::take)
+            {
+                if wrong!(WhoeverIsNamedFirstBegins) {
+                    order.push(its.clone())
+                }
+                open.push((its, 0))
+            }
+            let Some((its, nth)) = open.last_mut() else {
+                break;
+            };
+            next = its.names.get(*nth).copied();
+            *nth = nth.saturating_add(1);
+            if next.is_none()
+                && let Some((its, _)) = open.pop()
+                && !wrong!(WhoeverIsNamedFirstBegins)
+            {
+                order.push(its)
+            }
+        }
+    }
+    order
+}
 /// The heads of a library, if there is nothing in it that would have to be done and isn't.
 ///
 /// Bare: somebody's file.
@@ -238,17 +308,10 @@ fn library(file: &[u8], name: &str) -> Result<PeHeaders, BadProgram> {
     const STAYS: u16 = 1;
     /// "IMAGE_SCN_MEM_SHARED": "The section can be shared in memory."
     const SHARED: u32 = 0x1000_0000;
-    const THREAD_LOCAL: usize = 9;
     /// "Base Relocation Table". A file without one may just have no such places, and nobody can tell.
     const RELOCATIONS: usize = 5;
     let its = |why: BadProgram| why.of_library(name);
     let heads = PeHeaders::parse_as(file, Wanted::Library).map_err(|why| its(why.into()))?;
-    let has_its_own_data = heads.data_directory(THREAD_LOCAL);
-    let has_its_own_data = has_its_own_data.is_some_and(|its| its.virtual_address != Rva(0));
-    let hears = heads.optional.address_of_entry_point != Rva(0) || has_its_own_data;
-    if hears && !wrong!(NobodyMissesAnEntryPoint) {
-        return Err(its(BadProgram::EntryPoint));
-    }
     let says_so = heads.coff.characteristics & STAYS != 0 && !wrong!(EveryLibraryCanMove);
     let has_list = heads.data_directory(RELOCATIONS);
     let has_list = has_list.is_some_and(|its| its.is_present()) || wrong!(NoListSaysNothing);
@@ -260,6 +323,26 @@ fn library(file: &[u8], name: &str) -> Result<PeHeaders, BadProgram> {
         return Err(its(BadProgram::SharedData));
     }
     Ok(heads)
+}
+const ENDING: &str = ".dll";
+/// Microsoft's library for C. Whoever builds an image puts it into [`SYSTEM`]. One beside the program doesn't count (`entry_points.json`).
+const RUNTIME: &str = "ucrtbase.dll";
+/// Every set of functions that begins so is a part of [`RUNTIME`].
+const RUNTIME_SETS: &str = "api-ms-win-crt-";
+/// The name of the file that is meant. One without an ending gets [`ENDING`] (`entry_points.json`).
+///
+/// Bare: names of libraries.
+fn file_name(name: &str) -> Cow<'_, str> {
+    let begins = name.get(..RUNTIME_SETS.len());
+    if begins.is_some_and(|its| its.eq_ignore_ascii_case(RUNTIME_SETS))
+        && !wrong!(TheRuntimeHasNoSets)
+    {
+        return RUNTIME.into();
+    }
+    if name.contains('.') || name.is_empty() || wrong!(ANameNeedsItsEnding) {
+        return name.into();
+    }
+    [name, ENDING].concat().into()
 }
 /// The name of the file that we have for it.
 fn is_ours(name: &str) -> Option<&'static str> {
@@ -274,11 +357,16 @@ fn is_ours(name: &str) -> Option<&'static str> {
     its.map(|its| its.name)
 }
 
+/// The same for a library that another one sends a function on to. Its name has an ending there already.
+fn sent_to(name: &str) -> Option<&'static str> {
+    is_ours(name).or_else(|| (file_name(name) == RUNTIME).then_some(RUNTIME))
+}
+
 /// What a file can find by its name when it's laid out.
 pub(crate) struct Libraries(PeExportProvider);
 impl Default for Libraries {
     fn default() -> Libraries {
-        Libraries(PeExportProvider::with_other_names(is_ours))
+        Libraries(PeExportProvider::with_other_names(sent_to))
     }
 }
 impl Libraries {
@@ -313,7 +401,8 @@ impl ExportProvider for &Libraries {
         dll: &str,
         symbol: ImportSymbolRef<'_>,
     ) -> Result<VirtualAddress, ImportError> {
-        let its = is_ours(dll).unwrap_or(dll);
+        let whole = file_name(dll);
+        let its = is_ours(&whole).unwrap_or(&whole);
         // A program that misses something hears the name that it has in its file. If that library has sent it on to another one, it hears of that.
         let mut found = self.0.resolve(its, symbol);
         if let Err(

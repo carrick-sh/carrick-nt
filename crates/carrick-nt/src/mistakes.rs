@@ -38,6 +38,8 @@ carrick_wire::mistakes! {
     TheEnvironmentHasNoOrder => ["carrick-nt layout::tests::an_environment_is_in_the_order_of_windows" says "its first list"];
     /// What stands in a program's environment is in the file with its bytes too.
     TheEnvironmentLiesInTheFile => ["carrick-nt a_program_with_two_environments" says "the file has more than the program"];
+    /// Two files have data for each thread, and both find that of the first one.
+    AllFilesHaveOneNumber => ["carrick-nt layout::tests::each_file_with_data_has_a_number" says "another number, or another function"];
     /// A library in Windows' folder counts more than the one that the program has brought along.
     TheSystemComesFirst => ["carrick-nt libraries::tests::a_library_is_looked_for_in_this_order" says "the program's own comes first"];
     /// A program brings a `kernel32.dll` along, and gets that instead of ours.
@@ -46,8 +48,18 @@ carrick_wire::mistakes! {
     ACircleHasNoEnd => ["carrick-nt libraries::tests::a_circle_has_an_end" says "each is there once"];
     /// Each file is within the limits, and nobody adds them up.
     EachFileHasItsOwnLimit => ["carrick-nt libraries::tests::all_files_have_one_limit" says "one library too many"];
-    /// A library has an entry point, and nobody says that it isn't called.
-    NobodyMissesAnEntryPoint => ["carrick-nt libraries::tests::nothing_is_left_out_without_a_word" says "nobody calls its entry point"];
+    /// A library names the program, and that is laid out once more.
+    TheProgramIsALibraryOfItsOwn => ["carrick-nt libraries::tests::a_library_can_name_the_program" says "it lies there twice"];
+    /// The library that is named first begins first, whatever it needs itself.
+    WhoeverIsNamedFirstBegins => ["carrick-nt libraries::tests::a_circle_has_an_end" says "each is there once, and in its order"];
+    /// The program's own functions hear before its libraries have begun.
+    TheProgramHearsFirst => ["carrick-nt libraries_hear_what_they_hear_on_windows" says "Windows says something else"];
+    /// A `ucrtbase.dll` beside the program counts.
+    ARuntimeBesideItCounts => ["carrick-nt libraries::tests::some_names_mean_another_file" says "is another one"];
+    /// Nobody knows the sets that `ucrtbase.dll` stands behind.
+    TheRuntimeHasNoSets => ["carrick-nt libraries::tests::some_names_mean_another_file" says "api-ms-win-crt-runtime-l1-1-0.dll is another one"];
+    /// A library is only found by its whole name.
+    ANameNeedsItsEnding => ["carrick-nt libraries::tests::some_names_mean_another_file" says "UCRTBASE is another one"];
     /// A library says that it can only lie in one place, and lies in another one.
     EveryLibraryCanMove => ["carrick-nt libraries::tests::nothing_is_left_out_without_a_word" says "it can't lie elsewhere"];
     /// A library has no list of relocations and doesn't say so, and lies elsewhere without a word.
