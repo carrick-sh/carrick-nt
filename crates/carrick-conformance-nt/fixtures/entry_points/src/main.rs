@@ -12,9 +12,12 @@
 //! **It makes each library and each program itself,** byte by byte as "PE Format" on Microsoft Learn says, in a folder for each question below the one for temporary files,
 //! and takes them away again. So there is only one file to copy. All of them have the same few instructions, which are below. A library writes a line whenever
 //! somebody calls it: its letter, whether that's its entry point or the function in its `.tls` list, the reason (1 the program starts, 2 a thread begins, 3 it ends,
-//! 0 the program ends), and whether the third argument is something. A program says that it begins, makes a thread, waits for it and ends.
+//! 0 the program ends), whether the third argument is something, and the number of the thread. A program says that it begins, makes a thread, waits for it and
+//! ends.
 //!
-//! Whoever has started a program waits until it has ended, so the lines have one order. The program says what it saw and never whether that is right.
+//! All of that goes into a pipe, and this program reads it once the other one has ended. **It says only what the other's own two threads heard.** Windows has threads
+//! of its own in a program, and libraries hear of these too. In which order libraries hear that a thread begins isn't always the same, so those lines are sorted here,
+//! and two questions of their own ask about orders. The program says what it saw and never whether that is right.
 
 #![no_std]
 #![no_main]
@@ -28,18 +31,20 @@ use windows_sys::Win32::Foundation::{
     CloseHandle, FreeLibrary, GetLastError, SetLastError, GENERIC_WRITE, HANDLE,
     INVALID_HANDLE_VALUE,
 };
+use windows_sys::Win32::Security::SECURITY_ATTRIBUTES;
 use windows_sys::Win32::Storage::FileSystem::{
-    CreateDirectoryW, CreateFileW, DeleteFileW, GetTempPathW, RemoveDirectoryW, WriteFile,
-    CREATE_ALWAYS,
+    CreateDirectoryW, CreateFileW, DeleteFileW, GetTempPathW, ReadFile, RemoveDirectoryW,
+    WriteFile, CREATE_ALWAYS,
 };
-use windows_sys::Win32::System::Console::{GetStdHandle, STD_OUTPUT_HANDLE};
+use windows_sys::Win32::System::Console::{GetStdHandle, SetStdHandle, STD_OUTPUT_HANDLE};
 use windows_sys::Win32::System::Diagnostics::Debug::{
     SetErrorMode, SEM_FAILCRITICALERRORS, SEM_NOGPFAULTERRORBOX,
 };
 use windows_sys::Win32::System::LibraryLoader::{LoadLibraryExW, LOAD_WITH_ALTERED_SEARCH_PATH};
+use windows_sys::Win32::System::Pipes::CreatePipe;
 use windows_sys::Win32::System::Threading::{
-    CreateProcessW, ExitProcess, GetCurrentProcessId, GetExitCodeProcess, WaitForSingleObject,
-    PROCESS_INFORMATION, STARTF_USESTDHANDLES, STARTUPINFOW,
+    CreateProcessW, ExitProcess, GetCurrentProcessId, GetCurrentThreadId, GetExitCodeProcess,
+    TerminateProcess, WaitForSingleObject, PROCESS_INFORMATION, STARTF_USESTDHANDLES, STARTUPINFOW,
 };
 
 // The compiler may call these two, and there is no library that has them.
@@ -89,6 +94,10 @@ macro_rules! say {
 const BEFORE: u32 = 777;
 /// Only if something is wrong. Each wait here ends much sooner.
 const TOO_LONG: u32 = 20_000;
+/// For a program that lives until Windows' own threads have gone from it.
+const AS_LONG_AS_IT_TAKES: u32 = 240_000;
+/// So many starts show that there is more than one order, if it's another one only one time in four: 40 equal ones come once in 100,000 times.
+const OFTEN: u32 = 40;
 
 global_asm!(
     ".globl all_begins",
@@ -102,49 +111,52 @@ global_asm!(
     ".balign 16",
     // Everything between the two names is copied into each file. It finds itself by its distance alone.
     "all_begins:",
-    // Windows puts the addresses of five functions here, and a 0 is behind them: GetStdHandle, WriteFile, CreateThread, WaitForSingleObject, ExitProcess.
-    ".zero 48",
+    // Windows puts the addresses of six functions here, and a 0 is behind them: GetStdHandle, WriteFile, CreateThread, WaitForSingleObject, ExitProcess, GetCurrentThreadId.
+    ".zero 56",
     "its_letter: .quad 0",
     // At which reason, and what then: 1 says no, 2 reads where nothing is. For a program: 1 returns.
     "its_plan: .long 9, 0",
-    "20: .ascii \"x entry 0 third 0\\r\\n\"",
-    "21: .ascii \"x tls   0 third 0\\r\\n\"",
-    "22: .ascii \"  the program begins\\r\\n\"",
-    "23: .ascii \"  its thread runs\\r\\n\"",
-    "24: .ascii \"  the program ends\\r\\n\"",
+    // Each line has 28 bytes. The last eight before its end are the thread's number.
+    "20: .ascii \"x entry 0 third 0 00000000\\r\\n\"",
+    "21: .ascii \"x tls   0 third 0 00000000\\r\\n\"",
+    "22: .ascii \"x begin 0 third 0 00000000\\r\\n\"",
+    "23: .ascii \"x runs  0 third 0 00000000\\r\\n\"",
+    "24: .ascii \"x ends  0 third 0 00000000\\r\\n\"",
     ".balign 16",
-    // Writes so many bytes, r8, from rdx.
-    "30:",
-    "sub rsp, 0x48",
-    "mov [rsp + 0x30], rdx",
-    "mov [rsp + 0x38], r8",
+    // Writes one line: its text at rax, the reason in edx, and the third argument in r8.
+    "31:",
+    "sub rsp, 0x68",
+    "movups xmm0, [rax]",
+    "movups [rsp + 0x30], xmm0",
+    "movups xmm0, [rax + 12]",
+    "movups [rsp + 0x3c], xmm0",
+    "mov al, byte ptr [rip + its_letter]",
+    "mov [rsp + 0x30], al",
+    "add [rsp + 0x38], dl",
+    "test r8, r8",
+    "setnz al",
+    "add [rsp + 0x40], al",
+    "call qword ptr [rip + all_begins + 40]",
+    "mov ecx, 7",
+    "32: mov edx, eax",
+    "and edx, 15",
+    "cmp edx, 10",
+    "jb 33f",
+    "add edx, 39",
+    "33: add edx, 48",
+    "mov [rsp + rcx + 0x42], dl",
+    "shr eax, 4",
+    "dec ecx",
+    "jns 32b",
     "mov ecx, -11",
     "call qword ptr [rip + all_begins]",
     "mov rcx, rax",
-    "mov rdx, [rsp + 0x30]",
-    "mov r8, [rsp + 0x38]",
-    "lea r9, [rsp + 0x40]",
+    "lea rdx, [rsp + 0x30]",
+    "mov r8d, 28",
+    "lea r9, [rsp + 0x50]",
     "mov qword ptr [rsp + 0x20], 0",
     "call qword ptr [rip + all_begins + 8]",
-    "add rsp, 0x48",
-    "ret",
-    // One line about a call: its text at rax, the reason in edx, and the third argument in r8.
-    "31:",
-    "sub rsp, 0x48",
-    "movups xmm0, [rax]",
-    "movups [rsp + 0x20], xmm0",
-    "mov eax, [rax + 15]",
-    "mov [rsp + 0x2f], eax",
-    "mov al, byte ptr [rip + its_letter]",
-    "mov [rsp + 0x20], al",
-    "add [rsp + 0x28], dl",
-    "test r8, r8",
-    "setnz al",
-    "add [rsp + 0x30], al",
-    "lea rdx, [rsp + 0x20]",
-    "mov r8d, 19",
-    "call 30b",
-    "add rsp, 0x48",
+    "add rsp, 0x68",
     "ret",
     "library_entry:",
     "push rbx",
@@ -175,17 +187,19 @@ global_asm!(
     "ret",
     "40:",
     "sub rsp, 0x28",
-    "lea rdx, [rip + 23b]",
-    "mov r8d, 19",
-    "call 30b",
+    "lea rax, [rip + 23b]",
+    "xor edx, edx",
+    "xor r8d, r8d",
+    "call 31b",
     "mov eax, 9",
     "add rsp, 0x28",
     "ret",
     "program_entry:",
     "sub rsp, 0x38",
-    "lea rdx, [rip + 22b]",
-    "mov r8d, 22",
-    "call 30b",
+    "lea rax, [rip + 22b]",
+    "xor edx, edx",
+    "xor r8d, r8d",
+    "call 31b",
     "xor ecx, ecx",
     "xor edx, edx",
     "lea r8, [rip + 40b]",
@@ -196,9 +210,10 @@ global_asm!(
     "mov rcx, rax",
     "mov edx, 10000",
     "call qword ptr [rip + all_begins + 24]",
-    "lea rdx, [rip + 24b]",
-    "mov r8d, 20",
-    "call 30b",
+    "lea rax, [rip + 24b]",
+    "xor edx, edx",
+    "xor r8d, r8d",
+    "call 31b",
     "cmp dword ptr [rip + its_plan + 4], 1",
     "je 5f",
     "mov ecx, 7",
@@ -364,6 +379,7 @@ impl File {
             "CreateThread",
             "WaitForSingleObject",
             "ExitProcess",
+            "GetCurrentThreadId",
         ]
         .iter()
         .enumerate()
@@ -372,7 +388,7 @@ impl File {
         }
         // Until the program starts, both lists say the same.
         self.bytes
-            .copy_within(IN_FILE + KERNEL_NAMES..IN_FILE + KERNEL_NAMES + 48, IN_FILE);
+            .copy_within(IN_FILE + KERNEL_NAMES..IN_FILE + KERNEL_NAMES + 56, IN_FILE);
         let name = self.text(0, "kernel32.dll");
         self.words(
             IN_FILE + LISTS,
@@ -537,13 +553,158 @@ unsafe fn writes(made: &Made) {
     );
     CloseHandle(to);
 }
+/// Whatever is written while this is there. No program here writes as much as the pipe holds, so none waits for a reader.
+struct Pipe {
+    from: HANDLE,
+    to: HANDLE,
+}
+static mut HEARD: [u8; 8192] = [0; 8192];
+impl Pipe {
+    unsafe fn new() -> Pipe {
+        let mut its = Pipe {
+            from: null_mut(),
+            to: null_mut(),
+        };
+        let goes_along = SECURITY_ATTRIBUTES {
+            nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
+            lpSecurityDescriptor: null_mut(),
+            bInheritHandle: 1,
+        };
+        if CreatePipe(&mut its.from, &mut its.to, &goes_along, 65536) == 0 {
+            say!("  no pipe, error {}", GetLastError())
+        }
+        its
+    }
+    /// All of it. Whoever wrote has ended.
+    unsafe fn read(self) -> &'static [Heard] {
+        CloseHandle(self.to);
+        let room = &mut *addr_of_mut!(HEARD);
+        let mut len = 0;
+        while len < room.len() {
+            let mut more = 0;
+            let left = (room.len() - len) as u32;
+            let at = room.as_mut_ptr().add(len);
+            if ReadFile(self.from, at, left, &mut more, null_mut()) == 0 || more == 0 {
+                break;
+            }
+            len += more as usize
+        }
+        CloseHandle(self.from);
+        if len % size_of::<Heard>() != 0 {
+            say!("  not only whole lines")
+        }
+        core::slice::from_raw_parts(room.as_ptr().cast(), len / size_of::<Heard>())
+    }
+}
+/// One line, as a file here writes it.
+#[repr(C)]
+struct Heard {
+    letter: u8,
+    _space: u8,
+    /// `entry`, `tls`, or a word of the program's own.
+    what: [u8; 5],
+    _one_more: u8,
+    reason: u8,
+    third: [u8; 8],
+    _and: u8,
+    thread: [u8; 8],
+    _end: [u8; 2],
+}
+/// Which thread it was. Windows has threads of its own in a program, and how many there are and how long is luck.
+#[derive(Clone, Copy, PartialEq)]
+enum Who {
+    First,
+    /// The one that the program makes.
+    Its,
+    Another,
+}
+impl Heard {
+    fn thread(&self) -> u32 {
+        self.thread.iter().fold(0, |its, &digit| {
+            its << 4 | u32::from(if digit > b'9' { digit - 87 } else { digit - 48 })
+        })
+    }
+    fn who(&self, first: u32, all: &[Heard]) -> Who {
+        let is_its = |line: &&Heard| line.what[0] == b'r';
+        match self.thread() {
+            its if its == first => Who::First,
+            its if all
+                .iter()
+                .find(is_its)
+                .is_some_and(|line| line.thread() == its) =>
+            {
+                Who::Its
+            }
+            _ => Who::Another,
+        }
+    }
+    fn is_the_programs(&self) -> bool {
+        // `begin`, `runs` and `ends`, and neither `entry` nor `tls`.
+        matches!(self.what[2], b'g' | b'n' | b'd')
+    }
+    unsafe fn say(&self, who: &str) {
+        let text = |its| core::str::from_utf8_unchecked(its);
+        if self.is_the_programs() {
+            return say!("  the program: {}", text(&self.what));
+        }
+        let [letter, reason] = [self.letter, self.reason].map(char::from);
+        let third = char::from(self.third[7]);
+        say!(
+            "  {} {} {} third {}{}",
+            letter,
+            text(&self.what),
+            reason,
+            third,
+            who
+        )
+    }
+}
+/// How much of a program's lines is an answer.
+#[derive(Clone, Copy)]
+enum Tells {
+    /// What its own two threads heard. The libraries hear of a new thread in one order today and in another tomorrow, so these lines are sorted by letter.
+    All,
+    /// Only the number that it ends with.
+    Code,
+    /// It lives until the last thread has gone, and that may be one of Windows'. So: that number, and what was heard of the end by whomever.
+    TheEnd,
+}
+unsafe fn tells(first: u32, all: &[Heard]) {
+    let mut has_begun = false;
+    for line in all {
+        let name = match line.who(first, all) {
+            Who::First => ", the first thread",
+            Who::Its => ", its thread",
+            Who::Another => continue,
+        };
+        if line.reason != b'2' {
+            line.say(name)
+        } else if !has_begun {
+            has_begun = true;
+            let its = |line: &&Heard| line.reason == b'2' && line.who(first, all) != Who::Another;
+            for letter in b'a'..=b'p' {
+                for line in all.iter().filter(its).filter(|line| line.letter == letter) {
+                    line.say(name)
+                }
+            }
+        }
+    }
+}
+/// How it ended, and what it wrote.
+struct Ended {
+    wait: u32,
+    code: u32,
+    first: u32,
+    heard: &'static [Heard],
+}
 /// A program of ours, and its folder is this one's.
-unsafe fn starts() -> Result<HANDLE, u32> {
+unsafe fn starts(wait: u32) -> Result<Ended, u32> {
     let path = Path::of(PROGRAM);
+    let pipe = Pipe::new();
     let mut how: STARTUPINFOW = zeroed();
     how.cb = size_of::<STARTUPINFOW>() as u32;
     how.dwFlags = STARTF_USESTDHANDLES;
-    how.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE);
+    how.hStdOutput = pipe.to;
     let mut child: PROCESS_INFORMATION = zeroed();
     SetLastError(BEFORE);
     let started = CreateProcessW(
@@ -559,58 +720,136 @@ unsafe fn starts() -> Result<HANDLE, u32> {
         &mut child,
     );
     if started == 0 {
-        return Err(GetLastError());
+        let error = GetLastError();
+        pipe.read();
+        return Err(error);
     }
     CloseHandle(child.hThread);
-    Ok(child.hProcess)
+    let mut its = Ended {
+        wait: WaitForSingleObject(child.hProcess, wait),
+        code: BEFORE,
+        first: child.dwThreadId,
+        heard: &[],
+    };
+    GetExitCodeProcess(child.hProcess, &mut its.code);
+    if its.wait != 0 {
+        TerminateProcess(child.hProcess, 1);
+        WaitForSingleObject(child.hProcess, TOO_LONG);
+    }
+    CloseHandle(child.hProcess);
+    its.heard = pipe.read();
+    Ok(its)
 }
-/// Makes all of them, runs the program, and takes them away.
-#[inline(never)]
-unsafe fn runs(question: &str, all: &[Made]) {
+/// Makes all of them in a folder for this question.
+unsafe fn makes(question: &str, all: &[Made]) {
     say!("{}", question);
     QUESTION += 1;
     CreateDirectoryW(Path::question().at(), null());
     for its in all {
         writes(its)
     }
-    match starts() {
-        Err(error) => say!("  it doesn't start, error {}", error),
-        Ok(child) => {
-            let mut code = BEFORE;
-            let is = WaitForSingleObject(child, TOO_LONG);
-            GetExitCodeProcess(child, &mut code);
-            say!("  a wait {:#x}, and it ends with {:#x}", is, code);
-            CloseHandle(child);
-        }
-    }
+}
+unsafe fn takes_away(all: &[Made]) {
     for its in all {
         DeleteFileW(Path::of(its.name).at());
     }
     RemoveDirectoryW(Path::question().at());
+}
+unsafe fn runs(question: &str, all: &[Made]) {
+    asks(question, Tells::All, all)
+}
+/// Makes all of them, runs the program, and takes them away.
+#[inline(never)]
+unsafe fn asks(question: &str, what: Tells, all: &[Made]) {
+    makes(question, all);
+    let wait = match what {
+        Tells::TheEnd => AS_LONG_AS_IT_TAKES,
+        Tells::All | Tells::Code => TOO_LONG,
+    };
+    match starts(wait) {
+        Err(error) => say!("  it doesn't start, error {}", error),
+        Ok(its) => {
+            match what {
+                Tells::All => tells(its.first, its.heard),
+                Tells::Code => {}
+                Tells::TheEnd => {
+                    let is = |line: &&Heard| line.reason == b'0' && !line.is_the_programs();
+                    for line in its.heard.iter().filter(is) {
+                        line.say("")
+                    }
+                }
+            }
+            say!("  a wait {:#x}, and it ends with {:#x}", its.wait, its.code);
+        }
+    }
+    takes_away(all)
+}
+/// Who heard of one reason, one after the other: a small letter for an entry point, and a large one for a function in a `.tls` list.
+type Order = [u8; 16];
+/// Starts the same program often, and says for each reason in which order the program's own two threads told the libraries, if that is always the same.
+#[inline(never)]
+unsafe fn often(question: &str, all: &[Made]) {
+    const REASONS: [u8; 4] = *b"1230";
+    makes(question, all);
+    let mut before: [Option<Order>; 4] = [None; 4];
+    let mut same = [true; 4];
+    for _ in 0..OFTEN {
+        let its = match starts(TOO_LONG) {
+            Ok(its) if its.wait == 0 => its,
+            _ => return say!("  one doesn't start or end"),
+        };
+        for (nth, reason) in REASONS.iter().enumerate() {
+            let is = |line: &&Heard| {
+                line.reason == *reason
+                    && !line.is_the_programs()
+                    && line.who(its.first, its.heard) != Who::Another
+            };
+            let mut order = [b' '; 16];
+            for (to, line) in order.iter_mut().zip(its.heard.iter().filter(is)) {
+                *to = match line.what[0] {
+                    b't' => line.letter.to_ascii_uppercase(),
+                    _ => line.letter,
+                }
+            }
+            same[nth] &= *before[nth].get_or_insert(order) == order
+        }
+    }
+    for (nth, reason) in REASONS.iter().enumerate() {
+        let order = before[nth].unwrap_or([b'?'; 16]);
+        let order = match same[nth] {
+            true => core::str::from_utf8_unchecked(&order).trim_end(),
+            false => "not always in one order",
+        };
+        say!("  reason {}: {}", char::from(*reason), order)
+    }
+    takes_away(all)
 }
 /// This program loads the first one itself, and lets it go again.
 #[inline(never)]
 unsafe fn loads(question: &str, all: &[Made]) {
-    say!("{}", question);
-    QUESTION += 1;
-    CreateDirectoryW(Path::question().at(), null());
-    for its in all {
-        writes(its)
-    }
+    makes(question, all);
     let path = Path::of(all[0].name);
+    let pipe = Pipe::new();
+    let ours = GetStdHandle(STD_OUTPUT_HANDLE);
+    SetStdHandle(STD_OUTPUT_HANDLE, pipe.to);
     SetLastError(BEFORE);
     let its = LoadLibraryExW(path.at(), null_mut(), LOAD_WITH_ALTERED_SEARCH_PATH);
     let error = GetLastError();
-    say!("  loaded {} error {}", !its.is_null(), error);
-    if !its.is_null() {
+    let is_there = !its.is_null();
+    let mut goes = 0;
+    let mut after = 0;
+    if is_there {
         SetLastError(BEFORE);
-        let is = FreeLibrary(its);
-        say!("  it goes {} error {}", is, GetLastError())
+        goes = FreeLibrary(its);
+        after = GetLastError()
     }
-    for its in all {
-        DeleteFileW(Path::of(its.name).at());
+    SetStdHandle(STD_OUTPUT_HANDLE, ours);
+    tells(GetCurrentThreadId(), pipe.read());
+    say!("  loaded {} error {}", is_there, error);
+    if is_there {
+        say!("  it goes {} error {}", goes, after)
     }
-    RemoveDirectoryW(Path::question().at());
+    takes_away(all)
 }
 
 const A: (&str, &str) = ("carrick_a.dll", OFFERS);
@@ -646,7 +885,23 @@ unsafe fn orders() {
         plan: Returns,
         ..program(&[A, B])
     };
-    runs("the program returns", &[returns, a(&[]), b(&[])]);
+    asks(
+        "the program returns",
+        Tells::TheEnd,
+        &[returns, a(&[]), b(&[])],
+    );
+    often(
+        "forty times: two, and both name a third",
+        &[program(&[A, B]), a(&[C]), b(&[C]), c()],
+    );
+    let tls = |its| Made {
+        tls: Tls::With,
+        ..its
+    };
+    often(
+        "forty times: one names the next, and all have a .tls list",
+        &[tls(program(&[A])), tls(a(&[B])), tls(b(&[C])), tls(c())],
+    );
 }
 #[inline(never)]
 unsafe fn with_data() {
@@ -693,8 +948,10 @@ unsafe fn answers() {
         "the second one fails as it starts",
         &[p(), a(Nothing), b(Fails(1))],
     );
-    runs(
+    // Who hears of it first is luck, and the others hear nothing any more.
+    asks(
         "one fails as a thread begins",
+        Tells::Code,
         &[p(), a(Fails(2)), b(Nothing)],
     );
     runs("one fails at the end", &[p(), a(Nothing), b(Fails(0))]);
