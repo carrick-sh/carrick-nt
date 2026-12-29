@@ -1,11 +1,12 @@
 //! What else a Go program names: all of its environment at once, a line for a console, how errors are reported, what the CPU can do, a
-//! thread's priority, a timer with a short name, and an end that nobody can stop.
+//! thread's priority, a timer with a short name, the machine's time zone, and an end that nobody can stop.
 use crate::{
     carrick_allocate, carrick_fail_fast, carrick_free, carrick_tell_handle, carrick_tell_thread,
-    environment, gives, says, text, CreateWaitableTimerExW, SetLastError,
+    environment::reads, gives, says, CreateWaitableTimerExW, SetLastError,
 };
 use carrick_nt_abi::{
-    exception::ExceptionRecord, GuestVa, NtHandle, NtStatus, PageKind, Protection, Win32Error,
+    exception::ExceptionRecord, GuestVa, NtHandle, NtStatus, PageKind, Protection, TimeZone,
+    Win32Error,
 };
 use carrick_nt_user::{can, CpuSays, Reports};
 use core::arch::x86_64::{__cpuid, __cpuid_count};
@@ -24,24 +25,19 @@ const READ_WRITE: Protection = Protection::of(PageKind::Write);
 /// It touches nothing of the program's.
 #[no_mangle]
 pub unsafe extern "system" fn GetEnvironmentStringsW() -> *mut u16 {
-    let all = environment();
-    let mut len = 0;
-    while *all.add(len) != 0 {
-        len += text(all.add(len)).len() + 1
-    }
-    // One more zero is behind the last one, and an empty environment has two.
-    len += if len == 0 { 2 } else { 1 };
-    let mut to = GuestVa::NULL;
-    let bytes = 2 * len as u64;
-    let status = carrick_allocate(GuestVa::NULL, bytes, NEW, READ_WRITE.as_u32(), &mut to);
-    if says(status) == 0 {
-        return core::ptr::null_mut();
-    }
-    let to = to.as_u64() as *mut u16;
-    for nth in 0..len {
-        gives(to.add(nth), *all.add(nth))
-    }
-    to
+    reads(|all| {
+        let bytes = 2 * all.units().count() as u64;
+        let mut to = GuestVa::NULL;
+        let status = carrick_allocate(GuestVa::NULL, bytes, NEW, READ_WRITE.as_u32(), &mut to);
+        if says(status) == 0 {
+            return core::ptr::null_mut();
+        }
+        let to = to.as_u64() as *mut u16;
+        for (nth, unit) in all.units().enumerate() {
+            gives(to.add(nth), unit)
+        }
+        to
+    })
 }
 /// Citations:
 /// - Microsoft Learn: FreeEnvironmentStringsW function
@@ -232,4 +228,22 @@ pub unsafe extern "system" fn RaiseFailFastException(
         (*record).code
     };
     carrick_fail_fast(code)
+}
+
+/// A machine's clock is on UTC, and nobody can say another zone. The name is `UTC` and not Windows' own, because Go looks for that one in the registry.
+///
+/// Who calls it: Go's package `time`, for the first local time that a program asks for (`initLocal`, Go 1.27.5).
+///
+/// Citations:
+/// - Microsoft Learn: GetTimeZoneInformation function
+///
+/// # Safety
+/// The place for the answer has to be there.
+#[no_mangle]
+pub unsafe extern "system" fn GetTimeZoneInformation(to: *mut TimeZone) -> u32 {
+    gives(to, TimeZone::UTC);
+    // Windows leaves no error either (`machine_says.json`).
+    SetLastError(Win32Error::NONE);
+    // "TIME_ZONE_ID_UNKNOWN": the zone has no summer.
+    0
 }

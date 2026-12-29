@@ -5,11 +5,13 @@ use carrick::{How, Machine};
 use carrick_conformance_nt::{
     comparator::{ExecutionObservation, ReceiptComparator},
     programs::{
-        ADDRESS_WAITS, COMPLETION_PORT, ECHO_CMDLINE_ENV, EXCEPTIONS, FAULTS, FILE_OPENS,
-        HANDLER_EDGES, HANDLER_ENDS, HANDLER_RULES, HEAP_RULES, HELLO_CONSOLE, Kept, LAST_WORDS,
-        LIBRARY_NAMES, MEMORY_PAGES, MORE_ANSWERS, RETURNS, RUST_ASKS, RUST_NAMES, SMALL_ANSWERS,
-        START_STATE, THREAD_RULES, THREAD_STOPS, TIMER_RULES, TLS_RULES, UNWINDING, WHAT_FOLLOWS,
-        WIDE_EXIT, WRITE_EDGES, root,
+        ADDRESS_WAITS, CALLS_FIRST, COMPLETION_PORT, ECHO_CMDLINE_ENV, END_BREAKS, END_EDGES,
+        ENVIRONMENT_RULES, EXCEPTIONS, FAULTS, FILE_OPENS, HANDLER_EDGES, HANDLER_ENDS,
+        HANDLER_LOOKS, HANDLER_RULES, HEAP_RULES, HELLO_CONSOLE, Kept, LAST_WORDS, LEFT_TWICE,
+        LIBRARY_NAMES, MEMORY_PAGES, MORE_ANSWERS, MUTEX_EDGES, NULL_DEVICE, RETURNS, RUST_ASKS,
+        RUST_NAMES, SMALL_ANSWERS, START_STATE, TEXT_RULES, THREAD_RULES, THREAD_STOPS,
+        TIMER_RULES, TLS_RULES, UNWINDING, WHAT_FOLLOWS, WIDE_EXIT, WINSOCK_START, WRITE_EDGES,
+        root,
     },
     receipt::OracleReceipt,
 };
@@ -21,7 +23,7 @@ fn recorded(name: &str) -> OracleReceipt {
     OracleReceipt::from_file(file.with_extension("json")).expect("what Windows did")
 }
 /// Lines that `docs/windows.md` names: what our kernel says, and what Windows recorded.
-const DIFFERENT_ON_PURPOSE: [[&str; 2]; 21] = [
+const DIFFERENT_ON_PURPOSE: [[&str; 2]; 22] = [
     // Windows' own libraries have left something there, before the thread's first step.
     [
         "  it begins with the last error 0x0\r\n",
@@ -65,9 +67,14 @@ const DIFFERENT_ON_PURPOSE: [[&str; 2]; 21] = [
         "powrprof.dll: is there: false, error 0x7e\r\n",
         "powrprof.dll: is there: true, error 0x0\r\n",
     ],
+    // Windows loads the library for the first call. Ours is there, and leaves the last error alone.
     [
-        "ws2_32.dll: is there: false, error 0x7e\r\n",
-        "ws2_32.dll: is there: true, error 0xd4\r\n",
+        "version 2.2: 0 error 777, version 0x0202 highest 0x0202\r\n",
+        "version 2.2: 0 error 0, version 0x0202 highest 0x0202\r\n",
+    ],
+    [
+        "no place for the answer: 10014 error 777\r\n",
+        "no place for the answer: 10014 error 0\r\n",
     ],
     [
         "advapi32.dll: is there: false, error 0x7e\r\n",
@@ -108,14 +115,270 @@ const DIFFERENT_ON_PURPOSE: [[&str; 2]; 21] = [
         "  tag: 1 attributes 0x20 tag 0x0\r\n",
     ],
     ["the folder goes: 0\r\n", "the folder goes: 1\r\n"],
-    // There is no empty device yet, and the drive is a folder like others.
+    // The drive is a folder like others.
     [
-        "open nul: there false, error 2\r\nthe drive: 0x10 error 777, and with more 1 error 777 attributes 0x10 length 0\r\n",
-        "open nul: there true, error 0\r\nthe drive: 0x16 error 777, and with more 1 error 777 attributes 0x16 length 4096\r\n",
+        "the drive: 0x10 error 777, and with more 1 error 777 attributes 0x10 length 0\r\n",
+        "the drive: 0x16 error 777, and with more 1 error 777 attributes 0x16 length 4096\r\n",
     ],
 ];
-/// Our code, and the recorded one, which `docs/windows.md` names. Windows says 0 in three other recordings, as we always do.
-const ENDS_DIFFERENTLY: (&str, [i32; 2]) = ("tls_rules-returns", [0, 5]);
+/// Our line, and the recorded one, in the order in which the program writes them. `docs/windows.md` has the reason for each.
+type Exceptions = &'static [[&'static str; 2]];
+/// Three rare names, a folder that isn't there, and what can be asked of the device by its name or a handle.
+const NUL_DIFFERS: Exceptions = &[
+    [
+        "NUL:: there false error 123 kind 0\r\n",
+        "NUL:: there true error 0 kind 2\r\n",
+    ],
+    [
+        "  its whole path: error 777 `C:\\NUL:` true\r\n",
+        "  its whole path: error 777 `\\\\.\\NUL` true\r\n",
+    ],
+    [
+        "  its attributes: 0xffffffff error 123\r\n",
+        "  its attributes: 0x20 error 777\r\n",
+    ],
+    [
+        "NUL and a space: there false error 2 kind 0\r\n",
+        "NUL and a space: there true error 0 kind 2\r\n",
+    ],
+    [
+        "  its whole path: error 777 `` false\r\n",
+        "  its whole path: error 777 `\\\\.\\NUL` true\r\n",
+    ],
+    [
+        "  its attributes: 0xffffffff error 2\r\n",
+        "  its attributes: 0x20 error 777\r\n",
+    ],
+    [
+        "\\\\?\\NUL: there false error 3 kind 0\r\n",
+        "\\\\?\\NUL: there true error 0 kind 2\r\n",
+    ],
+    [
+        "  its attributes: 0xffffffff error 3\r\n",
+        "  its attributes: 0xffffffff error 87\r\n",
+    ],
+    [
+        "C:\\nobody\\NUL: there true error 0 kind 2\r\n",
+        "C:\\nobody\\NUL: there false error 3 kind 0\r\n",
+    ],
+    [
+        "  its attributes: 0x20 error 777\r\n",
+        "  its attributes: 0xffffffff error 3\r\n",
+    ],
+    [
+        "  to 100: 0 error 6 now -77\r\n",
+        "  to 100: 1 error 777 now 100\r\n",
+    ],
+    [
+        "  7 further: 0 error 6 now -77\r\n",
+        "  7 further: 1 error 777 now 107\r\n",
+    ],
+    [
+        "  the end: 0 error 6 now -77\r\n",
+        "  the end: 1 error 777 now 0\r\n",
+    ],
+    [
+        "  before the beginning: 0 error 6 now -77\r\n",
+        "  before the beginning: 0 error 131 now -77\r\n",
+    ],
+    ["  its size: 0 error 6\r\n", "  its size: 1 error 777\r\n"],
+    ["    -77\r\n", "    0\r\n"],
+    ["  about it: 0 error 6\r\n", "  about it: 0 error 1\r\n"],
+    ["  more: 0 error 6\r\n", "  more: 1 error 777\r\n"],
+    [
+        "    end 0 links 0 folder 0\r\n",
+        "    end 0 links 1 folder 0\r\n",
+    ],
+    ["delete it: 0 error 2\r\n", "delete it: 0 error 5\r\n"],
+];
+/// Two flags for other code pages, and a letter of the program's own.
+const TEXTS_DIFFER: Exceptions = &[
+    [
+        "a flag for other code pages: 0 error 1004 [2d, 2d, 2d, 2d, 2d, 2d, 2d, 2d]\r\n",
+        "a flag for other code pages: 2 error 777 [61, e9, 2d, 2d, 2d, 2d, 2d, 2d]\r\n",
+    ],
+    [
+        "two things wrong: no bytes, and a flag: 0 error 1004 [2d, 2d, 2d, 2d, 2d, 2d, 2d, 2d]\r\n",
+        "two things wrong: no bytes, and a flag: 0 error 87 [2d, 2d, 2d, 2d, 2d, 2d, 2d, 2d]\r\n",
+    ],
+    [
+        "a flag for other code pages: 0 error 1004 [2d, 2d, 2d, 2d, 2d, 2d, 2d, 2d, 2d, 2d, 2d, 2d]\r\n",
+        "a flag for other code pages: 1 error 777 [61, 2d, 2d, 2d, 2d, 2d, 2d, 2d, 2d, 2d, 2d, 2d]\r\n",
+    ],
+    [
+        "with a letter of the program's instead: 0 error 87\r\n",
+        "with a letter of the program's instead: 1 error 777\r\n",
+    ],
+    [
+        "  was it used: 0 error 87, 7\r\n",
+        "  was it used: 1 error 777, 0\r\n",
+    ],
+];
+/// Names that are long or odd, and a wait for all of several objects.
+const MUTEXES_DIFFER: Exceptions = &[
+    [
+        "  with Global before it: there true error 0\r\n",
+        "  with Global before it: there true error 183\r\n",
+    ],
+    [
+        "  an event with this name: there false error 1\r\n",
+        "  an event with this name: there false error 6\r\n",
+    ],
+    [
+        "only Local: there true error 0\r\n",
+        "only Local: there false error 6\r\n",
+    ],
+    [
+        "a backslash first: there false error 3\r\n",
+        "a backslash first: there false error 161\r\n",
+    ],
+    [
+        "  of 260: there false error 206\r\n",
+        "  of 260: there true error 0\r\n",
+    ],
+    [
+        "  of 261: there false error 206\r\n",
+        "  of 261: there true error 0\r\n",
+    ],
+    [
+        "  of 1000: there false error 206\r\n",
+        "  of 1000: there true error 0\r\n",
+    ],
+    [
+        "  of 32700: there false error 206\r\n",
+        "  of 32700: there true error 0\r\n",
+    ],
+    [
+        "  of 32767: there false error 206\r\n",
+        "  of 32767: there true error 0\r\n",
+    ],
+    [
+        "  of 40000: there false error 206\r\n",
+        "  of 40000: there true error 0\r\n",
+    ],
+    [
+        "Local, a backslash and 259 letters: there false error 206\r\n",
+        "Local, a backslash and 259 letters: there true error 0\r\n",
+    ],
+    [
+        "  and 260: there false error 206\r\n",
+        "  and 260: there true error 0\r\n",
+    ],
+    [
+        "  of 260: there false error 206\r\n",
+        "  of 260: there true error 0\r\n",
+    ],
+    [
+        "  of 300: there false error 206\r\n",
+        "  of 300: there true error 0\r\n",
+    ],
+    [
+        "  both, and the event isn't ready: 0xffffffff error 1\r\n",
+        "  both, and the event isn't ready: 0x102 error 777\r\n",
+    ],
+    [
+        "  both, and the event is ready: 0xffffffff error 1\r\n",
+        "  both, and the event is ready: 0x80 error 777\r\n",
+    ],
+    [
+        "  both once more: 0xffffffff error 1\r\n",
+        "  both once more: 0x0 error 777\r\n",
+    ],
+    [
+        "  let it go: 0 error 288\r\n",
+        "  let it go: 1 error 777\r\n",
+    ],
+    [
+        "  and again: 0 error 288\r\n",
+        "  and again: 1 error 777\r\n",
+    ],
+    [
+        "  both of them: 0xffffffff error 1\r\n",
+        "  both of them: 0x80 error 777\r\n",
+    ],
+    [
+        "  both once more: 0xffffffff error 1\r\n",
+        "  both once more: 0x0 error 777\r\n",
+    ],
+    [
+        "  both, and only the second was left: 0xffffffff error 1\r\n",
+        "  both, and only the second was left: 0x80 error 777\r\n",
+    ],
+    [
+        "  both of them: 0xffffffff error 1\r\n",
+        "  both of them: 0xffffffff error 87\r\n",
+    ],
+];
+/// Registers that nobody may count on, and how much of the stack we use before a handler begins.
+const HANDLERS_DIFFER: Exceptions = &[
+    [
+        "    rbx another, r10 the program's, xmm6 another, xmm0 the program's\r\n",
+        "    rbx another, r10 another, xmm6 another, xmm0 another\r\n",
+    ],
+    [
+        "    rbx another, r10 the first handler's, xmm6 another, xmm0 the first handler's\r\n",
+        "    rbx another, r10 another, xmm6 another, xmm0 another\r\n",
+    ],
+    [
+        "    rbx another, r10 the first handler's, xmm6 another, xmm0 the first handler's\r\n",
+        "    rbx another, r10 another, xmm6 another, xmm0 another\r\n",
+    ],
+    [
+        "    rbx another, r10 the program's, xmm6 another, xmm0 the program's\r\n",
+        "    rbx another, r10 another, xmm6 another, xmm0 another\r\n",
+    ],
+    [
+        "    rbx the program's, r10 the program's, xmm6 the program's, xmm0 the program's\r\n",
+        "    rbx another, r10 another, xmm6 the program's, xmm0 another\r\n",
+    ],
+    [
+        "    rbx the program's, r10 the program's, xmm6 the program's, xmm0 the program's\r\n",
+        "    rbx another, r10 another, xmm6 the program's, xmm0 another\r\n",
+    ],
+    [
+        "    rbx another, r10 the program's, xmm6 another, xmm0 the program's\r\n",
+        "    rbx another, r10 another, xmm6 another, xmm0 another\r\n",
+    ],
+    [
+        "    rbx the program's, r10 the program's, xmm6 the program's, xmm0 the program's\r\n",
+        "    rbx another, r10 another, xmm6 the program's, xmm0 another\r\n",
+    ],
+    [
+        "    rbx another, r10 the first handler's, xmm6 another, xmm0 the first handler's\r\n",
+        "    rbx another, r10 another, xmm6 another, xmm0 another\r\n",
+    ],
+    [
+        "  the program has rbx the first handler's, xmm6 the first handler's\r\n",
+        "  the program has rbx the program's, xmm6 the first handler's\r\n",
+    ],
+    [
+        "a failed instruction: the first handler 4096, the frame's 8192, a continue handler 4096\r\n",
+        "a failed instruction: the first handler 8192, the frame's 8192, a continue handler 8192\r\n",
+    ],
+    [
+        "an exception that is raised: the first handler 2048, the frame's 4096, a continue handler 2048\r\n",
+        "an exception that is raised: the first handler 8192, the frame's 8192, a continue handler 8192\r\n",
+    ],
+];
+/// What Windows wrote, with these lines as we write them. Each must be there, and behind the one before it.
+fn but_for(theirs: &[u8], exceptions: Exceptions) -> Vec<u8> {
+    let mut rest = std::str::from_utf8(theirs).expect("a text");
+    let mut all = String::new();
+    for [ours, its] in exceptions {
+        let (before, after) = rest.split_once(its).expect(its);
+        all.push_str(before);
+        all.push_str(ours);
+        rest = after
+    }
+    all.push_str(rest);
+    all.into_bytes()
+}
+/// Our code, and the recorded one, which `docs/windows.md` names. Here the last thread is always the program's.
+const ENDS_DIFFERENTLY: [(&str, [i32; 2]); 3] = [
+    ("returns", [7, 0]),
+    ("thread_rules-alone", [3, 0]),
+    ("thread_rules-last", [5, 0]),
+];
 /// Only this very line changes. If ours says something else one day, the comparison fails.
 fn in_the_words_of_windows(output: Vec<u8>, ours: &str, theirs: &str) -> Vec<u8> {
     match String::from_utf8(output) {
@@ -253,12 +516,27 @@ fn in_part(
     files: Folder,
     counts: Counts,
 ) {
+    in_part_but_for(what, name, how, variables, files, counts, &[])
+}
+/// And these lines are others here.
+fn in_part_but_for(
+    what: &'static Kept,
+    name: &'static str,
+    how: How,
+    variables: &'static [(&str, &str)],
+    files: Folder,
+    counts: Counts,
+    exceptions: Exceptions,
+) {
     alone(move || {
         let mut receipt = recorded(name);
-        let (other, [ours, theirs]) = ENDS_DIFFERENTLY;
-        if name == other {
-            assert_eq!(receipt.execution.exit_code, theirs);
-            receipt.execution.exit_code = ours;
+        let its = receipt.decode_stdout().expect("what Windows wrote");
+        receipt.writes(&but_for(&its, exceptions));
+        for (other, [ours, theirs]) in ENDS_DIFFERENTLY {
+            if name == other {
+                assert_eq!(receipt.execution.exit_code, theirs);
+                receipt.execution.exit_code = ours;
+            }
         }
         let machine = machine(1);
         let program = Program::with_files(&what.read(), &files).expect("it can start");
@@ -282,8 +560,8 @@ fn a_program_starts_as_on_windows() {
 fn an_exit_code_is_as_wide_as_on_windows() {
     as_recorded(&WIDE_EXIT, How::Exited)
 }
-/// Returning 7 from the entry point gives 0 on real Windows Server 2025, after up to two and a half minutes. Here it's at once. The README has
-/// more about that.
+/// Returning 7 from the entry point gives 0 on real Windows Server 2025, after up to two and a half minutes. Here it's 7, and at once. The README
+/// has more about that.
 #[test]
 fn an_entry_point_returns_as_on_windows() {
     as_recorded(&RETURNS, How::Exited)
@@ -298,8 +576,6 @@ fn a_write_is_refused_as_on_windows() {
 }
 
 /// Each way in which `exceptions.exe` can end. The recording has the words that it was started with.
-///
-/// `fastfail` isn't there. The CPU tells our kernel only that the program may not do that, and not that it was `int 0x29`.
 #[test]
 fn an_exception_ends_a_program_as_on_windows() {
     for (word, how) in [
@@ -307,6 +583,7 @@ fn an_exception_ends_a_program_as_on_windows() {
         ("exceptions-break", How::Faulted),
         ("exceptions-raise", How::Faulted),
         ("exceptions-filter", How::Faulted),
+        ("exceptions-fastfail", How::Faulted),
         ("exceptions-terminate", How::Exited),
     ] {
         as_recorded_with(&EXCEPTIONS, word, how)
@@ -321,6 +598,17 @@ fn a_program_handles_exceptions_as_on_windows() {
 #[test]
 fn a_program_leaves_its_frames_as_on_windows() {
     as_recorded(&UNWINDING, How::Exited)
+}
+/// A frame's handler writes down how far it has come, and an exception comes out of what it does then. When the frame is left once more, the handler
+/// finds its word again.
+#[test]
+fn a_frame_that_is_left_twice_goes_on_as_on_windows() {
+    as_recorded(&LEFT_TWICE, How::Exited)
+}
+/// An unwind calls a function before the frames go. That one says where the program goes on, and an exception may come out of it.
+#[test]
+fn an_unwind_calls_a_function_first_as_on_windows() {
+    as_recorded(&CALLS_FIRST, How::Exited)
 }
 /// A list that changes while it's asked, registers that a handler changes, and which of them count.
 #[test]
@@ -428,6 +716,12 @@ fn a_go_program_has_the_answers_of_windows() {
         &[("ONE", "1"), ("TWO", "a=b")],
     )
 }
+/// Which names an environment can have, how a program asks for one with too little room, and in which order they are. Its last question is about
+/// no name at all, and that ends it.
+#[test]
+fn an_environment_has_the_rules_of_windows() {
+    as_recorded(&ENVIRONMENT_RULES, How::Faulted)
+}
 /// Nobody is asked, neither a handler nor the filter.
 #[test]
 fn nobody_stops_a_program_that_fails_fast() {
@@ -483,6 +777,82 @@ fn a_program_ends_as_on_windows() {
     for word in ["last_words", "last_words-makes", "last_words-twice"] {
         as_recorded_with(&LAST_WORDS, word, How::Exited)
     }
+}
+/// Which version of sockets a program gets, and what else it hears then.
+#[test]
+fn sockets_begin_as_on_windows() {
+    as_recorded(&WINSOCK_START, How::Exited)
+}
+/// Which names mean the device that takes everything, how it's opened, and what each handle of it may do.
+///
+/// It can't be opened here for reads that say where they begin, so that question doesn't count.
+#[test]
+fn nul_is_as_on_windows() {
+    let counts: Counts = |line| !line.starts_with("overlapped:");
+    differs(&NULL_DEVICE, "null_device", counts, NUL_DIFFERS)
+}
+/// In such a function nobody gets a new thread, whoever has just begun to end keeps the program's code, and `TerminateProcess` has the last word.
+///
+/// An exception there that nobody handles ends the program at once, and with the code that it wanted. The recording has one such function, and no
+/// filter.
+#[test]
+fn the_end_of_a_program_has_the_edges_of_windows() {
+    for word in [
+        "end_edges",
+        "end_edges-makes",
+        "end_edges-crashes",
+        "end_edges-terminates",
+    ] {
+        as_recorded_with(&END_EDGES, word, How::Exited)
+    }
+}
+/// A program breaks in a function that hears of its end. If it says so itself, that code counts. A bad read and a block that is given back twice
+/// don't, and nobody asks its filter. After the block it goes on, and the next function hears of the end.
+#[test]
+fn a_program_breaks_on_its_way_out_as_on_windows() {
+    for (word, how) in [
+        ("end_breaks-crashes", How::Exited),
+        ("end_breaks-heap", How::Exited),
+        ("end_breaks-fastfail", How::Faulted),
+        ("end_breaks-raise", How::Faulted),
+    ] {
+        as_recorded_with(&END_BREAKS, word, how)
+    }
+}
+/// Damaged texts in UTF-8 and UTF-16, too little room, other names of the code page, and places that aren't there.
+#[test]
+fn a_text_has_the_edges_of_windows() {
+    differs(&TEXT_RULES, "text_rules", ALL_OF_THEM, TEXTS_DIFFER)
+}
+/// Which names a mutex can have, who gets it after its owner has gone, and how often it's let go.
+///
+/// Who comes first when several threads wait isn't compared: the program only sleeps for a while and hopes that they wait by then.
+#[test]
+fn a_mutex_has_the_edges_of_windows() {
+    let counts: Counts = |line| {
+        let hopes = [
+            "three threads wait one after the other",
+            "the first of three is suspended",
+            "three wait and are suspended",
+        ];
+        !hopes.iter().any(|name| line.starts_with(name))
+    };
+    differs(&MUTEX_EDGES, "mutex_edges", counts, MUTEXES_DIFFER)
+}
+/// What a frame's handler finds of the registers that the first handler changed, and which of them the program has afterwards.
+#[test]
+fn a_handler_sees_what_it_sees_on_windows() {
+    differs(
+        &HANDLER_LOOKS,
+        "handler_looks",
+        ALL_OF_THEM,
+        HANDLERS_DIFFER,
+    )
+}
+/// It has no files and no variables, and ends by itself.
+fn differs(what: &'static Kept, name: &'static str, counts: Counts, exceptions: Exceptions) {
+    let files = Folder::default();
+    in_part_but_for(what, name, How::Exited, &[], files, counts, exceptions)
 }
 /// What each name is, what a program hears of a file, and where each read begins.
 ///

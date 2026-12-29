@@ -1,0 +1,49 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "pipe_handles",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "3f0c2e31e5aa6ba89e836e32774ae127588db8d19eda712525e874ab2c4676d2",
+    "binary_hash_sha256": "0fd9bb91ec70582c737f04fc9c4186b5998a08b3190e61a4410419f19e8896fb",
+    "captured_at_utc": "2026-12-29T02:38:53Z",
+    "runs": 20,
+    "took_ms": [
+      10258,
+      9722,
+      10590,
+      8283,
+      8982,
+      9161,
+      9900,
+      8032,
+      6516,
+      8551,
+      5594,
+      7818,
+      6686,
+      9018,
+      8088,
+      9471,
+      6632,
+      9088,
+      7276,
+      8212
+    ]
+  },
+  "execution": {
+    "command": [
+      "pipe_handles.exe"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "no bytes are written, and it's full: 1 error 777 count 0\r\n  and nobody reads any more: 0 error 232 count 0\r\na pipe that nobody inherits: 1 error 777\r\n  the reading end: 1 error 777 flags 0x0\r\n  the writing end: 1 error 777 flags 0x0\r\n  it's changed to no: 1 error 777\r\n    the reading end: 1 error 777 flags 0x0\r\n  and to yes: 1 error 777\r\n    the reading end: 1 error 777 flags 0x1\r\n  a flag that isn't in the mask: 1 error 777\r\n    the reading end: 1 error 777 flags 0x1\r\n  a flag that nobody has: 1 error 777\r\n    the reading end: 1 error 777 flags 0x1\r\n  a copy of the writing end: 1 error 777 flags 0x0\r\n  a copy of the writing end: 1 error 777 flags 0x1\r\none that a child inherits: 1 error 777\r\n  the reading end: 1 error 777 flags 0x1\r\n  the writing end: 1 error 777 flags 0x1\r\n  it's changed to no: 1 error 777\r\n    the reading end: 1 error 777 flags 0x0\r\n  and to yes: 1 error 777\r\n    the reading end: 1 error 777 flags 0x1\r\n  a flag that isn't in the mask: 1 error 777\r\n    the reading end: 1 error 777 flags 0x1\r\n  a flag that nobody has: 1 error 777\r\n    the reading end: 1 error 777 flags 0x1\r\n  a copy of the writing end: 1 error 777 flags 0x0\r\n  a copy of the writing end: 1 error 777 flags 0x1\r\none with another number for yes: 1 error 777\r\n  the reading end: 1 error 777 flags 0x1\r\n  the writing end: 1 error 777 flags 0x1\r\n  it's changed to no: 1 error 777\r\n    the reading end: 1 error 777 flags 0x0\r\n  and to yes: 1 error 777\r\n    the reading end: 1 error 777 flags 0x1\r\n  a flag that isn't in the mask: 1 error 777\r\n    the reading end: 1 error 777 flags 0x1\r\n  a flag that nobody has: 1 error 777\r\n    the reading end: 1 error 777 flags 0x1\r\n  a copy of the writing end: 1 error 777 flags 0x0\r\n  a copy of the writing end: 1 error 777 flags 0x1\r\none whose record has no length: 1 error 777\r\n  the reading end: 1 error 777 flags 0x1\r\n  the writing end: 1 error 777 flags 0x1\r\n  it's changed to no: 1 error 777\r\n    the reading end: 1 error 777 flags 0x0\r\n  and to yes: 1 error 777\r\n    the reading end: 1 error 777 flags 0x1\r\n  a flag that isn't in the mask: 1 error 777\r\n    the reading end: 1 error 777 flags 0x1\r\n  a flag that nobody has: 1 error 777\r\n    the reading end: 1 error 777 flags 0x1\r\n  a copy of the writing end: 1 error 777 flags 0x0\r\n  a copy of the writing end: 1 error 777 flags 0x1\r\nnull: 0 error 6 flags 0x309\r\nmy output: 1 error 777 flags 0x1\r\ntwo read by one handle, and 1 byte comes\r\n  the first: 1 error 777 count 1\r\n  the second: it still waits\r\ntwo read by one handle, and another one\r\n  the first: 1 error 777 count 1\r\n  the second: 1 error 777 count 1\r\n",
+    "stdout_base64": "bm8gYnl0ZXMgYXJlIHdyaXR0ZW4sIGFuZCBpdCdzIGZ1bGw6IDEgZXJyb3IgNzc3IGNvdW50IDANCiAgYW5kIG5vYm9keSByZWFkcyBhbnkgbW9yZTogMCBlcnJvciAyMzIgY291bnQgMA0KYSBwaXBlIHRoYXQgbm9ib2R5IGluaGVyaXRzOiAxIGVycm9yIDc3Nw0KICB0aGUgcmVhZGluZyBlbmQ6IDEgZXJyb3IgNzc3IGZsYWdzIDB4MA0KICB0aGUgd3JpdGluZyBlbmQ6IDEgZXJyb3IgNzc3IGZsYWdzIDB4MA0KICBpdCdzIGNoYW5nZWQgdG8gbm86IDEgZXJyb3IgNzc3DQogICAgdGhlIHJlYWRpbmcgZW5kOiAxIGVycm9yIDc3NyBmbGFncyAweDANCiAgYW5kIHRvIHllczogMSBlcnJvciA3NzcNCiAgICB0aGUgcmVhZGluZyBlbmQ6IDEgZXJyb3IgNzc3IGZsYWdzIDB4MQ0KICBhIGZsYWcgdGhhdCBpc24ndCBpbiB0aGUgbWFzazogMSBlcnJvciA3NzcNCiAgICB0aGUgcmVhZGluZyBlbmQ6IDEgZXJyb3IgNzc3IGZsYWdzIDB4MQ0KICBhIGZsYWcgdGhhdCBub2JvZHkgaGFzOiAxIGVycm9yIDc3Nw0KICAgIHRoZSByZWFkaW5nIGVuZDogMSBlcnJvciA3NzcgZmxhZ3MgMHgxDQogIGEgY29weSBvZiB0aGUgd3JpdGluZyBlbmQ6IDEgZXJyb3IgNzc3IGZsYWdzIDB4MA0KICBhIGNvcHkgb2YgdGhlIHdyaXRpbmcgZW5kOiAxIGVycm9yIDc3NyBmbGFncyAweDENCm9uZSB0aGF0IGEgY2hpbGQgaW5oZXJpdHM6IDEgZXJyb3IgNzc3DQogIHRoZSByZWFkaW5nIGVuZDogMSBlcnJvciA3NzcgZmxhZ3MgMHgxDQogIHRoZSB3cml0aW5nIGVuZDogMSBlcnJvciA3NzcgZmxhZ3MgMHgxDQogIGl0J3MgY2hhbmdlZCB0byBubzogMSBlcnJvciA3NzcNCiAgICB0aGUgcmVhZGluZyBlbmQ6IDEgZXJyb3IgNzc3IGZsYWdzIDB4MA0KICBhbmQgdG8geWVzOiAxIGVycm9yIDc3Nw0KICAgIHRoZSByZWFkaW5nIGVuZDogMSBlcnJvciA3NzcgZmxhZ3MgMHgxDQogIGEgZmxhZyB0aGF0IGlzbid0IGluIHRoZSBtYXNrOiAxIGVycm9yIDc3Nw0KICAgIHRoZSByZWFkaW5nIGVuZDogMSBlcnJvciA3NzcgZmxhZ3MgMHgxDQogIGEgZmxhZyB0aGF0IG5vYm9keSBoYXM6IDEgZXJyb3IgNzc3DQogICAgdGhlIHJlYWRpbmcgZW5kOiAxIGVycm9yIDc3NyBmbGFncyAweDENCiAgYSBjb3B5IG9mIHRoZSB3cml0aW5nIGVuZDogMSBlcnJvciA3NzcgZmxhZ3MgMHgwDQogIGEgY29weSBvZiB0aGUgd3JpdGluZyBlbmQ6IDEgZXJyb3IgNzc3IGZsYWdzIDB4MQ0Kb25lIHdpdGggYW5vdGhlciBudW1iZXIgZm9yIHllczogMSBlcnJvciA3NzcNCiAgdGhlIHJlYWRpbmcgZW5kOiAxIGVycm9yIDc3NyBmbGFncyAweDENCiAgdGhlIHdyaXRpbmcgZW5kOiAxIGVycm9yIDc3NyBmbGFncyAweDENCiAgaXQncyBjaGFuZ2VkIHRvIG5vOiAxIGVycm9yIDc3Nw0KICAgIHRoZSByZWFkaW5nIGVuZDogMSBlcnJvciA3NzcgZmxhZ3MgMHgwDQogIGFuZCB0byB5ZXM6IDEgZXJyb3IgNzc3DQogICAgdGhlIHJlYWRpbmcgZW5kOiAxIGVycm9yIDc3NyBmbGFncyAweDENCiAgYSBmbGFnIHRoYXQgaXNuJ3QgaW4gdGhlIG1hc2s6IDEgZXJyb3IgNzc3DQogICAgdGhlIHJlYWRpbmcgZW5kOiAxIGVycm9yIDc3NyBmbGFncyAweDENCiAgYSBmbGFnIHRoYXQgbm9ib2R5IGhhczogMSBlcnJvciA3NzcNCiAgICB0aGUgcmVhZGluZyBlbmQ6IDEgZXJyb3IgNzc3IGZsYWdzIDB4MQ0KICBhIGNvcHkgb2YgdGhlIHdyaXRpbmcgZW5kOiAxIGVycm9yIDc3NyBmbGFncyAweDANCiAgYSBjb3B5IG9mIHRoZSB3cml0aW5nIGVuZDogMSBlcnJvciA3NzcgZmxhZ3MgMHgxDQpvbmUgd2hvc2UgcmVjb3JkIGhhcyBubyBsZW5ndGg6IDEgZXJyb3IgNzc3DQogIHRoZSByZWFkaW5nIGVuZDogMSBlcnJvciA3NzcgZmxhZ3MgMHgxDQogIHRoZSB3cml0aW5nIGVuZDogMSBlcnJvciA3NzcgZmxhZ3MgMHgxDQogIGl0J3MgY2hhbmdlZCB0byBubzogMSBlcnJvciA3NzcNCiAgICB0aGUgcmVhZGluZyBlbmQ6IDEgZXJyb3IgNzc3IGZsYWdzIDB4MA0KICBhbmQgdG8geWVzOiAxIGVycm9yIDc3Nw0KICAgIHRoZSByZWFkaW5nIGVuZDogMSBlcnJvciA3NzcgZmxhZ3MgMHgxDQogIGEgZmxhZyB0aGF0IGlzbid0IGluIHRoZSBtYXNrOiAxIGVycm9yIDc3Nw0KICAgIHRoZSByZWFkaW5nIGVuZDogMSBlcnJvciA3NzcgZmxhZ3MgMHgxDQogIGEgZmxhZyB0aGF0IG5vYm9keSBoYXM6IDEgZXJyb3IgNzc3DQogICAgdGhlIHJlYWRpbmcgZW5kOiAxIGVycm9yIDc3NyBmbGFncyAweDENCiAgYSBjb3B5IG9mIHRoZSB3cml0aW5nIGVuZDogMSBlcnJvciA3NzcgZmxhZ3MgMHgwDQogIGEgY29weSBvZiB0aGUgd3JpdGluZyBlbmQ6IDEgZXJyb3IgNzc3IGZsYWdzIDB4MQ0KbnVsbDogMCBlcnJvciA2IGZsYWdzIDB4MzA5DQpteSBvdXRwdXQ6IDEgZXJyb3IgNzc3IGZsYWdzIDB4MQ0KdHdvIHJlYWQgYnkgb25lIGhhbmRsZSwgYW5kIDEgYnl0ZSBjb21lcw0KICB0aGUgZmlyc3Q6IDEgZXJyb3IgNzc3IGNvdW50IDENCiAgdGhlIHNlY29uZDogaXQgc3RpbGwgd2FpdHMNCnR3byByZWFkIGJ5IG9uZSBoYW5kbGUsIGFuZCBhbm90aGVyIG9uZQ0KICB0aGUgZmlyc3Q6IDEgZXJyb3IgNzc3IGNvdW50IDENCiAgdGhlIHNlY29uZDogMSBlcnJvciA3NzcgY291bnQgMQ0K",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

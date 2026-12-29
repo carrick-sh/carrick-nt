@@ -8,6 +8,7 @@
 
 mod address;
 mod dispatch;
+mod environment;
 mod exact;
 mod heap;
 mod land;
@@ -22,6 +23,7 @@ mod path;
 mod process;
 mod registers;
 mod slots;
+mod sockets;
 mod texts;
 mod unwind;
 mod words;
@@ -30,24 +32,28 @@ mod words;
 pub use address::Width;
 pub use carrick_nt_abi::{End, Image, List, Rva, Turn};
 pub use dispatch::{
-    Another, Asked, Came, Exception, Lost, Program, Rest, Says, StackRange, Steps, Verdict,
+    Another, Asked, Came, Exception, HowFar, Lost, Program, Rest, Says, StackRange, Steps, Verdict,
     WHOLE_STACK, ask_the_list, dispatch,
 };
+pub use environment::{Changed, InBlock, Lists, Newest, Then, Which, Words};
 pub use exact::be_exact;
 pub use heap::{
     Blocks, Broken, Head, Lies, Moves, Place, REGION, Region, STEP, Shared64, Short, Word,
     with_its_head,
 };
-pub use land::{Landing, Left, Way, land, leave_all};
+pub use land::{Landing, LandingFrame, Left, Way, called_first, land, leave_all};
 pub use library::{BEHIND_THE_SETS, Library, fits, in_folder, is_a_set};
 pub use names::{fits_pattern, is_same_name, large_name};
 pub use object_name::ObjectName;
 pub use opening::Opening;
 pub use own_data::{Reason, room, words_behind};
-pub use path::{DRIVE_LETTER, LONGEST_PATH, Spot, WholePath, is_a_name};
+pub use path::{DRIVE_LETTER, LONGEST_PATH, Spot, Wants, WholePath, is_a_name};
 pub use process::{ControlHandlers, CpuSays, ErrorMode, Reports, can, guarantee};
 pub use registers::{Before, Register, Registers, Vector, VectorRegister, only_what_counts};
 pub use slots::{Change, Slots};
+pub use sockets::{limits, speaks};
 pub use texts::{CODE_PAGE, Into, Length, Rewrite};
-pub use unwind::{BadUnwind, CodeVa, Frame, Function, Functions, Handles, Module, StackVa};
+pub use unwind::{
+    BadUnwind, CodeVa, Frame, Function, Functions, Handles, Module, Modules, StackVa,
+};
 pub use words::Message;

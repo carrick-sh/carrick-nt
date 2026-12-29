@@ -3,11 +3,13 @@
 //!
 //! It follows each function from its first byte to its last, and doesn't jump. After an epilogue the function goes on as before it.
 use carrick_conformance_nt::programs::ALL;
+use carrick_nt_abi::{exception::Context, GuestVa};
 use carrick_nt_user::{
-    CodeVa, Functions, Handles, Image, Module, Register, Registers, StackVa, Steps, Vector,
-    VectorRegister,
+    CodeVa, Functions, Handles, Image, LandingFrame, Module, Register, Registers, StackVa, Steps,
+    Vector, VectorRegister,
 };
 use carrick_pe_loader::{PeHeaders, PeLoader, StubExportProvider};
+use carrick_wire::{bytes_of, Cursor};
 use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
@@ -355,4 +357,63 @@ fn both_find_the_same_caller() {
         found.places,
         found.wrong
     );
+}
+
+/// Our `ntdll` calls a function for the program before that goes on. An exception that comes out of there goes up to the frame in which the program
+/// lands. Its registers lie where the unwind data of our function says, and all that the frame's function has to keep are right there.
+///
+/// Our `ntdll` has other functions that the CPU seems to have begun, and only one leads there.
+#[test]
+fn a_landing_can_be_found_from_the_function_that_is_called_first() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../programs/ntdll.dll");
+    let file = std::fs::read(path).expect("our library");
+    let loader = PeLoader::new(StubExportProvider::with_synthetic_fallback(1 << 32));
+    let plan = loader.load(&file).expect("a good library");
+    let mut memory = vec![0; usize::try_from(plan.total_virtual_size).expect("small")];
+    plan.apply_to_buffer(&file, &mut memory).expect("it fits");
+    let heads = PeHeaders::parse(&file).expect("good heads");
+    let list = heads.data_directory(3).expect("a directory");
+    let functions = Functions {
+        at: list.virtual_address,
+        len: list.size,
+    };
+    let base = CodeVa(heads.optional.image_base);
+    let module = Module::new(base, Image::in_memory(&memory), functions);
+    let module = module.expect("a list of functions");
+
+    let mut lands = Machine::called().now;
+    lands.pc = CodeVa(BACK);
+    let none = vec![0; size_of::<Context>()];
+    let none: Context = Cursor::new(&none).take().expect("zeros");
+    let frame = LandingFrame::new(&lands, &none, GuestVa(1));
+    const AT: u64 = 0x2000_0000;
+    /// Three instructions of three bytes: the stack, the argument, and the call.
+    const BEHIND_ITS_CALL: u64 = 9;
+    let mut read = |StackVa(at)| {
+        let place = usize::try_from(at.checked_sub(AT)?).ok()?;
+        Cursor::starting(bytes_of(&frame), place)?.take()
+    };
+    let mut leads_there = |begins: u32| {
+        let mut registers = Registers::new(CodeVa(base.0 + u64::from(begins) + BEHIND_ITS_CALL));
+        registers.set(Register::Rsp, AT);
+        let steps = &mut Steps::for_a_search();
+        let up = module.unwind(&mut registers, Handles::Exceptions, steps, &mut read);
+        let same = |which: Register| registers.get(which) == lands.get(which);
+        up.is_ok()
+            && registers.pc == lands.pc
+            && registers.sp() == lands.sp()
+            && KEPT.into_iter().all(same)
+            && (6..16).all(|number| {
+                let which = VectorRegister::new(number).expect("one of sixteen");
+                registers.vector(which) == lands.vector(which)
+            })
+    };
+    let all = 0..list.size / 12;
+    let begins = all.map(|index| {
+        let at = usize::try_from(list.virtual_address.0 + 12 * index).expect("a place");
+        let mut from = Cursor::starting(&memory, at).expect("a function");
+        from.take::<u32>().expect("where it begins")
+    });
+    let count = begins.filter(|begins| leads_there(*begins)).count();
+    assert_eq!(count, 1, "nobody comes to the landing, or too many do");
 }

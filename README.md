@@ -21,23 +21,18 @@ handlers, and a frame can take an exception. A program from elsewhere won't run.
   not implemented in our `kernel32`. Another test
   (`a_partially_mapped_buffer_writes_nothing` in `crates/carrick-nt/tests/calls.rs`)
   covers what Windows recorded when only the first part of a buffer is mapped.
-- **`exceptions.exe fastfail`** ends with another code. The core under us doesn't
-  say which interrupt an instruction asked for.
-- **`tls_rules.exe returns`** prints the same and ends with 0. Windows said 5 in
-  all of its 20 runs. Another program that ends in this way got 0 there in 19 of
-  20 runs, and 5 in one.
 - **`exceptions_stack.exe`, `image_rules.exe`, `memory_rules.exe`,
   `waits_many.exe`, `thread_control.exe`, `file_rules.exe`,
   `pipes_and_words.exe`, `pipe_rules.exe`, `address_waits.exe`,
-  `rust_asks.exe`, `rust_names.exe`, `what_follows.exe` and
-  `completion_port_threads.exe`** each ask real Windows about one subject, and it
+  `address_rules.exe`,
+  `machine_says.exe`, `last_one.exe`, `pipe_edges.exe`, `pipe_handles.exe`,
+  `pipe_and_end.exe` and `completion_port_threads.exe`** each ask real Windows about one subject, and it
   has answered. No test runs them on Carrick yet, and our `kernel32` doesn't have
   all of the functions that most of them call.
-- **`returns.exe` and `thread_rules.exe alone`** differ in timing. If a program's
-  last thread ends, also by returning from the entry point, the process ends with
-  `0` on real Windows Server 2025, whatever the thread's own code is, and only
-  after up to two and a half minutes. Here it ends with `0` at once. Why Windows
-  waits is unproven. It may have threads of its own there that end last.
+- **`returns.exe` and `thread_rules.exe alone` and `last`** end with 0 on real Windows Server
+  2025, after up to two and a half minutes, and here at once with the code of their
+  last thread. Windows does the same for a program that first waits until it has only
+  one thread (`last_one.json`).
 
 | Crate | What it is |
 |---|---|
@@ -46,7 +41,7 @@ handlers, and a frame can take an exception. A program from elsewhere won't run.
 | `carrick-guest-nt` | The personality. It runs in the kernel |
 | `carrick-kernel-both` | The kernel file that knows Linux and Windows programs |
 | `carrick-pe-loader`, `carrick-nt-abi` | Program files, and Windows' numbers and records |
-| `carrick-ntdll`, `carrick-kernel32`, `carrick-kernelbase`, `carrick-bcryptprimitives` | Our own libraries |
+| `carrick-ntdll`, `carrick-kernel32`, `carrick-kernelbase`, `carrick-bcryptprimitives`, `carrick-ws2-32` | Our own libraries |
 | `carrick-nt-user` | What those know that needs no kernel, tested on Linux. So far: who is asked about an exception, what a failed instruction was, which slots for thread-local data a program has, where a thread's own data lies, how a library and a function are found by their names, and the words for an error |
 | `carrick-conformance-nt` | The programs, what real Windows did with them, and how to compare |
 
@@ -56,7 +51,7 @@ Before a push: `cargo test --workspace --locked --no-fail-fast`, `scripts/lint.s
 - Dependencies point one way, NT -> Carrick. Nothing in `carrick` names this
   repository. Carrick keeps the neutral core, and each personality is a crate beside it.
 - `programs/` holds our own Windows programs and our own `ntdll.dll`,
-  `kernel32.dll`, `kernelbase.dll` and `bcryptprimitives.dll`, as built. `cargo xtask programs` makes them, and a test says
+  `kernel32.dll`, `kernelbase.dll`, `bcryptprimitives.dll` and `ws2_32.dll`, as built. `cargo xtask programs` makes them, and a test says
   whether they are still what their sources make. No file of Microsoft's is here.
   `go_prints_a_line.exe` is a Go program of ours. `scripts/build-go-programs.sh`
   builds it with one version of Go, and says whether it's still the same. It

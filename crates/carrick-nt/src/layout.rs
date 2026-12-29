@@ -7,7 +7,7 @@ use carrick::LaunchSpec;
 use carrick_arch::{PAGE, Pages, Rights, UserVa, VaRange};
 use carrick_nt_abi::{GuestVa, LoadedImage, NtHandle, OurParameters, Rva, ThreadData, ThreadSlots};
 use carrick_nt_payload::{Lie, Part, Region, Start};
-use carrick_nt_user::{BEHIND_THE_SETS, REGION as HEAP_LEN, is_a_set, room};
+use carrick_nt_user::{BEHIND_THE_SETS, REGION as HEAP_LEN, is_a_set, large_name, room};
 use carrick_pe_loader::{
     ExportError, ExportProvider, ExportTarget, ImportError, ImportSymbolRef, MappedRegion,
     MappingError, MappingPlan, PageProtection, PeError, PeExportProvider, PeHeaders, PeLoader,
@@ -20,6 +20,7 @@ use std::{error::Error, fmt, io};
 const NTDLL: &[u8] = include_bytes!("../../../programs/ntdll.dll");
 const KERNEL32: &[u8] = include_bytes!("../../../programs/kernel32.dll");
 const KERNELBASE: &[u8] = include_bytes!("../../../programs/kernelbase.dll");
+const WS2_32: &[u8] = include_bytes!("../../../programs/ws2_32.dll");
 const BCRYPTPRIMITIVES: &[u8] = include_bytes!("../../../programs/bcryptprimitives.dll");
 /// Where a program's first thread begins, in our `ntdll`. It calls the entry point, and ends itself if that returns. The process ends with its
 /// last thread.
@@ -41,6 +42,7 @@ const KERNEL32_AT: u64 = 0x7ffd_0000_0000;
 const NTDLL_AT: u64 = 0x7ffd_1000_0000;
 const BCRYPTPRIMITIVES_AT: u64 = 0x7ffd_2000_0000;
 const KERNELBASE_AT: u64 = 0x7ffd_3000_0000;
+const WS2_32_AT: u64 = 0x7ffd_4000_0000;
 /// Nobody may touch the first pages of the stack's place, so a program that needs more than its stack ends there. They are 64 KiB.
 const GUARD: Pages = Pages(16);
 /// The longest first stack: there has to be room for it before the next thing.
@@ -98,7 +100,7 @@ pub struct Parameters {
     pub path: String,
     /// All of it, the program's own name too.
     pub command_line: String,
-    /// Names and values, in the order in which the program finds them.
+    /// Names and values, in any order. The program finds them sorted by their names.
     pub environment: Vec<(String, String)>,
 }
 impl Default for Parameters {
@@ -134,6 +136,13 @@ pub enum BadProgram {
         /// Its name, or `#` and its number.
         function: String,
     },
+    /// It wants a function of one of our libraries by its number. Ours have other numbers than Windows' own, so it would get a wrong one.
+    ByNumber {
+        /// The file, as the program calls it.
+        library: String,
+        /// The number that the function has on Windows.
+        number: u16,
+    },
     /// It wants to lie where something else is, or where no program can be.
     Place,
     /// The command line is longer than Windows allows, or it has a zero in it.
@@ -168,6 +177,11 @@ impl From<PeError> for BadProgram {
             missing(dll, symbol)
         } else if let PeError::Import(ImportError::OrdinalNotFound { dll, ordinal }) = why {
             missing(dll, format!("#{ordinal}"))
+        } else if let PeError::Import(ImportError::OnlyByName { dll, ordinal }) = why {
+            BadProgram::ByNumber {
+                library: dll,
+                number: ordinal,
+            }
         } else {
             BadProgram::File(why)
         }
@@ -186,6 +200,12 @@ impl fmt::Display for BadProgram {
                 write!(
                     f,
                     "it needs `{function}` from {library}, and we have no such function"
+                )
+            }
+            BadProgram::ByNumber { library, number } => {
+                write!(
+                    f,
+                    "it needs function number {number} of {library}, and we know our functions only by name"
                 )
             }
             BadProgram::Place => f.write_str("it wants to lie where it can't"),
@@ -264,6 +284,8 @@ fn laid_out(file: &[u8]) -> Result<(Layout, Vec<u8>), BadProgram> {
         &mut all,
     )?;
     libraries.add("bcryptprimitives.dll", BCRYPTPRIMITIVES, random.image_base)?;
+    let sockets = lay_out(WS2_32, Some(WS2_32_AT), &libraries, &mut all)?;
+    libraries.add("ws2_32.dll", WS2_32, sockets.image_base)?;
     let own = lay_out(file, None, &libraries, &mut all)?;
 
     let images = [
@@ -272,6 +294,7 @@ fn laid_out(file: &[u8]) -> Result<(Layout, Vec<u8>), BadProgram> {
         loaded(NTDLL, &ntdll)?,
         loaded(BCRYPTPRIMITIVES, &random)?,
         loaded(KERNELBASE, &base)?,
+        loaded(WS2_32, &sockets)?,
     ];
     let stack = stack_of(file)?;
     let stack_end = LOWEST.saturating_add(stack.bytes());
@@ -352,10 +375,16 @@ impl Layout {
         if environment.iter().any(bad) {
             return Err(BadProgram::Environment);
         }
-        let environment: Vec<_> = environment
+        let mut environment: Vec<_> = environment
             .iter()
             .map(|(name, value)| (&**name, &**value))
             .collect();
+        // As on Windows, where a program finds them in the order of their large letters and puts a new one into its place.
+        if !wrong!(TheEnvironmentHasNoOrder) {
+            environment.sort_by_cached_key(|(name, _)| -> Vec<u16> {
+                large_name(name.encode_utf16()).collect()
+            });
+        }
         let blocks = ProcessMemoryImage::build(&ProcessMemoryConfig {
             teb_va: VirtualAddress::new(THREAD_AT),
             peb_va: VirtualAddress::new(PROCESS_AT),
@@ -548,6 +577,14 @@ impl ExportProvider for &Libraries {
         let name: Vec<_> = dll.encode_utf16().collect();
         let is_a_set = is_a_set(&name) && !wrong!(NobodyKnowsTheSets);
         let its = if is_a_set { BEHIND_THE_SETS } else { dll };
+        // Only our own libraries are in here, and their numbers aren't Windows' (`winsock_start.exe` has `WSAStartup`: 1 here, 115 there).
+        if let ImportSymbolRef::Ordinal(ordinal) = symbol
+            && self.0.has(its)
+            && !wrong!(OurNumbersAreWindows)
+        {
+            let dll = dll.into();
+            return Err(ImportError::OnlyByName { dll, ordinal });
+        }
         // A program that misses something hears the name that it has in its file.
         let mut found = self.0.resolve(its, symbol);
         if let Err(ImportError::SymbolNotFound { dll: named, .. }) = &mut found {

@@ -8,7 +8,7 @@ use carrick_nt_abi::{GuestVa, Win32Error};
 extern "system" {
     fn carrick_heap() -> GuestVa;
     fn carrick_heap_take(len: u64, zeros: u32) -> GuestVa;
-    fn carrick_heap_back(block: GuestVa);
+    fn carrick_heap_back(block: GuestVa) -> u32;
     fn carrick_heap_tell(block: GuestVa) -> u64;
     fn carrick_heap_change(block: GuestVa, len: u64, zeros: u32, stays: u32) -> GuestVa;
 }
@@ -36,6 +36,17 @@ unsafe fn or_no_memory(block: GuestVa) -> GuestVa {
     }
     block
 }
+/// A block for our own library. Null if there is no room. The last error stays.
+///
+/// Bare: a count of bytes.
+pub unsafe fn takes(bytes: u64) -> GuestVa {
+    carrick_heap_take(bytes, 0)
+}
+/// One of these isn't needed any more.
+pub unsafe fn back(block: GuestVa) {
+    // If that isn't possible, the program is broken and on its way out. Nobody here can do anything about it.
+    let _ = carrick_heap_back(block);
+}
 /// The heap that every process has.
 ///
 /// Citations:
@@ -59,7 +70,7 @@ pub unsafe extern "system" fn HeapAlloc(heap: GuestVa, how: u32, bytes: u64) -> 
     }
     or_no_memory(carrick_heap_take(bytes, how & ZERO_MEMORY))
 }
-/// Gives a block back. If the program doesn't have it, that ends the program.
+/// Gives a block back. If the program doesn't have it, that ends the program. If it's on its way out already, the call only fails.
 ///
 /// Citations:
 /// - Microsoft Learn: HeapFree function
@@ -71,8 +82,9 @@ pub unsafe extern "system" fn HeapFree(heap: GuestVa, how: u32, block: GuestVa) 
     if !may(heap, how, 0) {
         return 0;
     }
-    if !block.is_null() {
-        carrick_heap_back(block)
+    if !block.is_null() && carrick_heap_back(block) == 0 {
+        SetLastError(Win32Error::INVALID_PARAMETER);
+        return 0;
     }
     1
 }

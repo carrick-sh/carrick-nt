@@ -1,9 +1,10 @@
 //! Who is asked about an exception. The program here has functions of the simplest kind, a stack that we fill, and handlers that only note
 //! that somebody has asked them.
+use carrick_nt_abi::{NtStatus, exception::ExceptionRecord};
 use carrick_nt_user::{
-    Another, Asked, BadUnwind, CodeVa, End, Exception, Functions, Image, Landing, Left, List, Lost,
-    Module, Program, Register, Registers, Rva, Says, StackRange, StackVa, Turn, Verdict, Way,
-    dispatch, land, leave_all,
+    Another, Asked, BadUnwind, CodeVa, End, Exception, Functions, HowFar, Image, Landing, Left,
+    List, Lost, Module, Program, Register, Registers, Rva, Says, StackRange, StackVa, Turn,
+    Verdict, Way, called_first, dispatch, land, leave_all,
 };
 use carrick_wire::bytes_of;
 use std::{collections::BTreeMap, ops::Bound};
@@ -93,6 +94,12 @@ struct Notes {
     frame_says: BTreeMap<u32, i32>,
     /// The same for the first time only.
     once: BTreeMap<u32, i32>,
+    /// An earlier second pass was asking a frame out of this one, and its handler had come so far.
+    was_leaving: Option<(u32, Registers, HowFar)>,
+    /// It left all of its frames, because it was ending.
+    was_ending: bool,
+    /// What each handler finds there when its frame is left.
+    found: Vec<(u32, HowFar)>,
     /// It says the same after each exception that comes instead of another one.
     never_ends: bool,
     filter: Option<i32>,
@@ -136,6 +143,9 @@ impl Notes {
             says: BTreeMap::new(),
             frame_says: BTreeMap::new(),
             once: BTreeMap::new(),
+            was_leaving: None,
+            was_ending: false,
+            found: vec![],
             never_ends: false,
             filter: None,
             asked: vec![],
@@ -145,6 +155,21 @@ impl Notes {
             then_says: ASKS_ON,
         };
         (notes, registers)
+    }
+    /// What its handler answers. If this was the last frame below one that an earlier pass was asking, the dispatcher's own frame speaks instead.
+    fn answers(&mut self, number: u32) -> Says<'_> {
+        let is_below = |(from, ..): &(u32, _, _)| *from == number;
+        if !self.was_leaving.as_ref().is_some_and(is_below) {
+            let once = self.once.remove(&number);
+            let always = self.frame_says.get(&number).copied();
+            return Says::Answer(once.or(always).unwrap_or(FRAME_ASKS_ON));
+        }
+        let (_, there, how_far) = self.was_leaving.as_ref().expect("this one");
+        if self.was_ending {
+            Says::WasEnding(there, *how_far)
+        } else {
+            Says::WasUnwinding(there, *how_far)
+        }
     }
     fn range(&self) -> StackRange {
         StackRange {
@@ -214,10 +239,8 @@ impl Program for Notes {
         } else {
             assert_eq!(its.flags(), 0, "no search was there before");
         }
-        if let Some(says) = self.once.remove(&number) {
-            return Says::Answer(says);
-        }
-        Says::Answer(*self.frame_says.get(&number).unwrap_or(&FRAME_ASKS_ON))
+        self.found.push((number, its.how_far));
+        self.answers(number)
     }
     fn ask_left(&mut self, its: &Left<'_, '_>) -> Says<'_> {
         let number = (its.function.begins.0 - CODE) / LONG;
@@ -225,10 +248,8 @@ impl Program for Notes {
         assert_eq!(its.registers.pc, CodeVa(inside(number)));
         assert_eq!(its.registers.sp(), its.established);
         self.asked.push(Leaves(number, its.flags()));
-        if let Some(says) = self.once.remove(&number) {
-            return Says::Answer(says);
-        }
-        Says::Answer(*self.frame_says.get(&number).unwrap_or(&FRAME_ASKS_ON))
+        self.found.push((number, its.how_far));
+        self.answers(number)
     }
     fn ask_filter(&mut self) -> Option<i32> {
         if let Some(change) = self.changes.take() {
@@ -652,7 +673,7 @@ fn every_frame_on_the_way_is_left() {
         let (mut notes, mut registers) = Notes::with_frames(&functions);
         let to = Landing {
             frame,
-            at: CodeVa(BASE + 0x1234),
+            at: Some(CodeVa(BASE + 0x1234)),
             value: 0x77,
         };
         let range = notes.range();
@@ -775,7 +796,7 @@ fn a_frame_that_is_left_is_asked_again() {
     let memory = memory();
     let to = Landing {
         frame: frames(&functions)[2],
-        at: CodeVa(BASE + 0x1234),
+        at: Some(CodeVa(BASE + 0x1234)),
         value: 0,
     };
     let (mut notes, mut registers) = Notes::with_frames(&functions);
@@ -803,6 +824,117 @@ fn a_frame_that_is_left_is_asked_again() {
     );
     assert_eq!(found, Err(Lost::TooLong));
 }
+/// An exception came out of the handler of function 6, as its frame was left, and now the frame is left again. `left_twice.exe` asks Windows.
+#[test]
+fn a_handler_goes_on_where_it_was() {
+    let functions = [4, 6, 2];
+    let frames = frames(&functions);
+    let memory = memory();
+    let to = Landing {
+        frame: frames[2],
+        at: Some(CodeVa(BASE + 0x1234)),
+        value: 0,
+    };
+    for was_ending in [false, true] {
+        let (mut notes, mut registers) = Notes::with_frames(&functions);
+        let mut there = Registers::new(CodeVa(inside(6)));
+        there.set(Register::Rsp, frames[1].0);
+        notes.was_leaving = Some((4, there, HowFar(12)));
+        notes.was_ending = was_ending;
+        // It may also say itself that it wants to be asked again.
+        notes.once.insert(6, 3);
+        let range = notes.range();
+        let found = land(
+            &mut registers,
+            Way::Lands(to),
+            &[module(&memory)],
+            range,
+            &mut notes,
+        );
+        assert_eq!(found, Ok(()));
+        let [first, again, once_more, next] = notes.found[..] else {
+            panic!("another way: {:?}", notes.asked)
+        };
+        assert_eq!(first, (4, HowFar(0)));
+        let again_and = "it begins again, and was ending";
+        assert_eq!(again, (6, HowFar(12)), "{again_and}: {was_ending}");
+        assert_eq!(once_more, again, "it has said so itself");
+        assert_eq!(next, (2, HowFar(0)), "the next one begins in the middle");
+    }
+}
+/// The search for whoever takes that exception comes to the same frame first, and its handler finds the same number there (`left_twice.json`).
+#[test]
+fn a_search_finds_where_a_handler_was() {
+    let functions = [4, 6, 2];
+    for was_ending in [false, true] {
+        let (mut notes, registers) = Notes::with_frames(&functions);
+        let mut there = Registers::new(CodeVa(inside(6)));
+        there.set(Register::Rsp, frames(&functions)[1].0);
+        notes.was_leaving = Some((4, there, HowFar(12)));
+        notes.was_ending = was_ending;
+        notes.run(&registers);
+        // If nobody takes it, a program that isn't ending already leaves its frames. That's another pass.
+        let [first, again, next, ..] = notes.found[..] else {
+            panic!("another way: {:?}", notes.asked)
+        };
+        assert_eq!(first, (4, HowFar(0)));
+        assert_eq!(again, (6, HowFar(12)), "it's asked as if it were new");
+        let or = "the next one has done nothing yet";
+        assert_eq!(next, (2, HowFar(0)), "{or}");
+    }
+}
+/// "RtlRestoreContext", and `calls_first.exe`.
+#[test]
+fn a_record_names_who_is_called_first() {
+    let record = |code: NtStatus, count| ExceptionRecord {
+        code: code.as_u32(),
+        count,
+        arguments: [BASE; 15],
+        flags: 0,
+        before: 0,
+        address: BASE,
+        unused: 0,
+    };
+    let calls = |code, count| called_first(&record(code, count));
+    let its = NtStatus::STATUS_UNWIND_CONSOLIDATE;
+    assert_eq!(calls(its, 1), Some(CodeVa(BASE)));
+    assert_eq!(calls(its, 3), Some(CodeVa(BASE)));
+    let ordinary = calls(NtStatus::STATUS_ACCESS_VIOLATION, 2);
+    assert_eq!(ordinary, None, "an ordinary exception");
+    assert_eq!(calls(its, 0), None, "there is no argument");
+    let (target, frame) = (CodeVa(BASE + 1), StackVa(STACK));
+    let at = |code, count| Landing::of(&record(code, count), frame, target, 0).at;
+    assert_eq!(at(NtStatus::STATUS_UNWIND, 0), Some(target));
+    for count in [0, 1, 3] {
+        assert_eq!(at(its, count), None, "it stays where it was");
+    }
+}
+/// The number is for that one frame. The next one finds 0, however the search gets there.
+#[test]
+fn a_search_forgets_where_a_handler_was() {
+    let finds = |functions: &[u32], once: Option<i32>| {
+        let (mut notes, registers) = Notes::with_frames(functions);
+        let mut there = Registers::new(CodeVa(inside(functions[1])));
+        there.set(Register::Rsp, frames(functions)[1].0);
+        notes.was_leaving = Some((4, there, HowFar(12)));
+        // Then the program doesn't leave its frames afterwards.
+        notes.was_ending = true;
+        notes.once.extend(once.map(|says| (functions[1], says)));
+        notes.run(&registers);
+        notes.found
+    };
+    // A function with nothing but a `__finally` has a handler for the second pass alone.
+    let between = "the frame between them has no handler";
+    let found = finds(&[4, 5, 2], None);
+    assert_eq!(found, [(4, HowFar(0)), (2, HowFar(0))], "{between}");
+    // After an answer of 3 the same frame is asked again, and the one above it isn't.
+    let [_, first, again, next] = finds(&[4, 6, 1, 2], Some(3))[..] else {
+        panic!("another way")
+    };
+    assert_eq!(first, (6, HowFar(12)));
+    assert_eq!(again, first, "it has asked for that itself");
+    assert_eq!(next, (2, HowFar(0)));
+}
 #[test]
 fn a_landing_that_isnt_there_is_refused() {
     let functions = [1, 4, 6, 2];
@@ -818,7 +950,7 @@ fn a_landing_that_isnt_there_is_refused() {
         let (mut notes, mut registers) = Notes::with_frames(&functions);
         let to = Landing {
             frame,
-            at: CodeVa(0),
+            at: Some(CodeVa(0)),
             value: 0,
         };
         let range = notes.range();
@@ -840,7 +972,7 @@ fn a_landing_that_isnt_there_is_refused() {
         notes.frame_says.insert(4, answer);
         let to = Landing {
             frame: frames[3],
-            at: CodeVa(0),
+            at: Some(CodeVa(0)),
             value: 0,
         };
         let range = notes.range();

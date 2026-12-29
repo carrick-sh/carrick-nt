@@ -33,7 +33,11 @@ carrick_wire::mistakes! {
     /// A thread takes a packet, and only then hears that there's no place for it.
     APacketIsTakenForNowhere => ["carrick-nt no_packet_is_lost_for_a_bad_address" says "the packet has gone"];
     /// Whoever finds no packet never waits for one.
-    NobodyWaits => ["carrick-nt a_time_limit_ends_a_wait_at_a_port" says "it didn't wait"];
+    NobodyWaits => ["carrick-guest-nt port::tests::a_wait_at_a_port_lasts_its_time" says "it didn't wait"];
+    /// A program says how long it wants to wait for a packet, and the call only looks.
+    ACallLosesItsTime => ["carrick-nt a_time_limit_ends_a_wait_at_a_port" says "it didn't wait"];
+    /// A program says how many milliseconds it wants to wait, and somebody takes them for microseconds.
+    AMillisecondIsShort => ["carrick-guest-nt waits::tests::a_program_counts_in_milliseconds" says "1 of them"];
     /// A port is closed while a thread waits there, and nobody tells it.
     AClosedPortTellsNobody => ["carrick-guest-nt port::tests::whoever_waits_is_let_go" says "nobody told them that the port is closed"];
     /// A thousand threads wait at a port, and whoever closes it lets all of them go before anybody else gets a turn.
@@ -66,8 +70,16 @@ carrick_wire::mistakes! {
     EveryThreadHasEnded => ["carrick-nt a_thread_that_runs_has_not_ended" says "a look at one that runs"];
     /// A thread tells others that it has ended, and only then its process. Meanwhile somebody else may have been the last one.
     AnEndIsToldTooEarly => ["carrick-nt the_last_thread_says_how_the_process_ends" says "the code of another thread", "carrick-nt a_mutex_is_free_before_its_owner_has_ended" says "its mutex isn't free yet"];
-    /// The last thread's own code counts for its process, though our `ntdll` has said another one.
-    AThreadsCodeIsItsProcesses => ["carrick-nt the_last_thread_ends_a_program_as_on_windows" says "expected 0 (oracle), got 3 (carrick)"];
+    /// The last thread ends with a code, and its program ends with 0.
+    TheLastThreadsCodeIsLost => ["carrick-nt a_threads_own_data_has_the_rules_of_windows" says "expected 5 (oracle), got 0 (carrick)", "carrick-nt the_last_thread_says_how_the_process_ends" says "how: Exited, code: 0"];
+    /// A program wants to end with 5, and a mistake in the middle of that gives it another code.
+    AMistakeAtTheEndCounts => ["carrick-nt the_end_of_a_program_has_the_edges_of_windows" says "how: Faulted, code: 3221225477"];
+    /// A program says on its way out that it's broken, and whoever has started it hears of a good end.
+    AnEndHidesABrokenProgram => ["carrick-nt a_program_that_breaks_on_its_way_out_says_so" says "whoever has started it hears of a good end"];
+    /// A program breaks on its way out, and its filter is asked once more.
+    TheFilterIsAskedAtTheEnd => ["carrick-nt a_program_breaks_on_its_way_out_as_on_windows" says "the filter is asked about 0xc0000005"];
+    /// A program gives a block back twice on its way out, and ends with another code than its own.
+    ABrokenHeapCountsAtTheEnd => ["carrick-nt a_program_breaks_on_its_way_out_as_on_windows" says "how: Faulted, code: 3221226356"];
     /// A thread has said what it ends with, and somebody hears that while it's still there.
     ACodeComesBeforeTheEnd => ["carrick-guest-nt waits::tests::nobody_hears_a_code_before_the_end" says "it's still there"];
     /// Everybody who waits for an event comes back, though each time that it's set is for one.
@@ -248,10 +260,12 @@ carrick_wire::mistakes! {
     AnEndedThreadHasNoCode => ["carrick-nt a_program_ends_as_on_windows" says "code 1 3221225473"];
     /// A program with many threads ends, one that hasn't heard of it asks for the code of one that has gone, and gets an error's number.
     WhoAsksTooEarlyHearsAnError => ["carrick-guest-nt waits::tests::who_asks_too_early_never_hears" says "it goes on with a code that nobody has said"];
+    /// A program has opened `NUL` only for writing, and it can read from it.
+    ANulForWritingIsRead => ["carrick-nt nul_takes_everything_and_has_nothing" says "a read, but it's for writing"];
     /// The program ends, its file ends it once more with another code, and that one counts.
     TheLastCodeCounts => ["carrick-nt a_program_ends_as_on_windows" says "expected 5 (oracle), got 9 (carrick)"];
     /// A thread that ends the program ends itself in the middle of that, and the program's own code is forgotten.
-    TheLastOneLeaves => ["carrick-nt whoever_ends_the_program_does_it" says "left: (Exited, 0)"];
+    TheLastOneLeaves => ["carrick-nt whoever_ends_the_program_does_it" says "left: (Exited, 7)"];
     /// A thread that is stopped in the middle of a read ends with it.
     AStoppedReadIsOver => ["carrick-nt a_stopped_read_goes_on_where_it_was" says "a read is over, and no byte has come"];
     /// Somebody has a mutex, and the next one gets it too.

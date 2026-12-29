@@ -8,6 +8,8 @@ carrick_wire::mistakes! {
     DataMayRun => ["carrick-nt layout::tests::only_code_may_run" says "may run, and has no code"];
     /// Nobody hears that a library doesn't have what the program wants.
     AMissingImportPasses => ["carrick-nt layout::tests::a_missing_import_is_named" says "it has been laid out"];
+    /// A program asks for `accept` by the number that it has on Windows, and gets `WSAStartup`.
+    OurNumbersAreWindows => ["carrick-nt layout::tests::a_function_of_ours_has_no_number" says "it has been laid out"];
     /// A file says that its threads' data begins somewhere where it has nothing.
     ItsDataMayLieAnywhere => ["carrick-nt layout::tests::thread_data_has_to_be_in_the_file" says "its data is somewhere else"];
     /// A thread's data begins between two parts of the file, where nobody can read. The program starts, and ends at once.
@@ -34,6 +36,8 @@ carrick_wire::mistakes! {
     EachPartGetsTheFirstBytes => ["carrick-nt a_program_longer_than_a_launch" says "its last bytes"];
     /// Each launch writes the program's bytes into a file of its own. The machine keeps all of them, and has no room for new ones in the end.
     EachLaunchHasItsOwnImage => ["carrick-nt all_launches_of_a_program_share_its_file" says "each launch has a file of its own"];
+    /// A program finds its environment in the order in which whoever started it has said it.
+    TheEnvironmentHasNoOrder => ["carrick-nt layout::tests::an_environment_is_in_the_order_of_windows" says "its first list"];
     /// What stands in a program's environment is in the file with its bytes too.
     TheEnvironmentLiesInTheFile => ["carrick-nt a_program_with_two_environments" says "the file has more than the program"];
     /// A program asks for a library by the name of a set of functions, and nobody knows which one that is.

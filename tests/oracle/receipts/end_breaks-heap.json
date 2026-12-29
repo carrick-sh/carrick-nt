@@ -1,0 +1,50 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "end_breaks",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "d045f38f8e344ba09e597857bc088213e636d18cf356316c1e346e0d01900830",
+    "binary_hash_sha256": "ba1a4a968ac8c38cc299dcbcc3dc81c3d212372489a1289c78ad8b123d772835",
+    "captured_at_utc": "2026-12-29T05:38:43Z",
+    "runs": 20,
+    "took_ms": [
+      4311,
+      6837,
+      5388,
+      5761,
+      6696,
+      5269,
+      6385,
+      8098,
+      7007,
+      8636,
+      8624,
+      7908,
+      8951,
+      8359,
+      7268,
+      6822,
+      7140,
+      8493,
+      8115,
+      6742
+    ]
+  },
+  "execution": {
+    "command": [
+      "end_breaks.exe",
+      "heap"
+    ],
+    "exit_code": 5,
+    "stdout_raw": "it gives a block back twice\r\n  and goes on\r\nthe second function hears of the end\r\n",
+    "stdout_base64": "aXQgZ2l2ZXMgYSBibG9jayBiYWNrIHR3aWNlDQogIGFuZCBnb2VzIG9uDQp0aGUgc2Vjb25kIGZ1bmN0aW9uIGhlYXJzIG9mIHRoZSBlbmQNCg==",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

@@ -1,5 +1,13 @@
 //! What can go wrong in this crate, and who notices.
 carrick_wire::mistakes! {
+    /// `NUL` is there, so whoever wants a new one hears that it exists.
+    NobodyMakesANewNul => ["carrick-nt-user everybody_may_write_to_the_empty_device" says "0x40000000 1 0x80"];
+    /// Go's `os.Stat` asks for all that there is to know of `NUL`. It hears that there is no such file, and doesn't open it.
+    NobodyFindsNul => ["carrick-nt-user the_empty_device_says_little_by_its_name" says "all of it"];
+    /// A program opens `NUL` only to delete it, and its handle can write.
+    WhoeverDeletesItWrites => ["carrick-nt-user a_handle_writes_if_it_was_opened_for_that" says "0x10"];
+    /// `//./nul` is one more way to say `NUL`, and a program finds nothing there.
+    OnlyTheShortNameIsNul => ["carrick-nt-user a_path_has_a_place_or_an_error" says "the empty device"];
     /// A function has its stack pointer somewhere else, and nobody asks the register that knows the way back.
     AFramePointerIsForgotten => ["carrick-nt-user each_code_alone" says "no way up from"];
     /// The program is in the middle of a prologue, and all of it is undone.
@@ -44,6 +52,26 @@ carrick_wire::mistakes! {
     NobodySaysWhereItLands => ["carrick-nt-user every_frame_on_the_way_is_left" says "nobody says that it's the last"];
     /// It isn't even told that something happens.
     TheLastFrameHearsNothing => ["carrick-nt-user every_frame_on_the_way_is_left" says "not every frame has heard"];
+    /// An exception has come out of a part of a handler. When its frame is left again, the handler begins with its first part once more.
+    AHandlerBeginsAgain => ["carrick-nt-user a_handler_goes_on_where_it_was" says "it begins again, and was ending: false"];
+    /// The handler of the frame above finds how far the one below has come, and leaves out parts of its own.
+    TheNextHandlerGoesOnThere => ["carrick-nt-user a_handler_goes_on_where_it_was" says "the next one begins in the middle"];
+    /// The same exception looks for somebody who takes it. The frame that it came out of is asked as if nothing had run there yet.
+    TheSearchBeginsAHandlerAgain => ["carrick-nt-user a_search_finds_where_a_handler_was" says "it's asked as if it were new"];
+    /// And the frame above it is asked as if something had.
+    TheSearchGoesOnInTheMiddle => ["carrick-nt-user a_search_finds_where_a_handler_was" says "the next one has done nothing yet"];
+    /// An exception has arguments of its own, and the first one is taken for a function that the program calls before it goes on.
+    AnyCodeCallsAFunction => ["carrick-nt-user a_record_names_who_is_called_first" says "an ordinary exception"];
+    /// A record says that it has no arguments, and whatever lies there is called.
+    ARecordWithoutArgumentsHasOne => ["carrick-nt-user a_record_names_who_is_called_first" says "there is no argument"];
+    /// A function of the program's will say where it goes on, and until then it looks as if the program were at the unwind's target.
+    ItsAlreadyWhereItGoes => ["carrick-nt-user a_record_names_who_is_called_first" says "it stays where it was"];
+    /// It comes to a frame that isn't asked in the search, and the next one is asked as if something had run there.
+    ItGoesPastAFrame => ["carrick-nt-user a_search_forgets_where_a_handler_was" says "the frame between them has no handler"];
+    /// The frame says that it wants to be asked once more, and is asked as if nothing had run there.
+    ASecondLookBeginsItAgain => ["carrick-nt-user a_search_forgets_where_a_handler_was" says "it has asked for that itself"];
+    /// The program was ending when the exception came out of a handler, and that handler begins with its first part once more.
+    AnEndBeginsItAgain => ["carrick-nt-user a_handler_goes_on_where_it_was" says "it begins again, and was ending: true"];
     /// The program goes on in the right place, and what the frames have kept for it on the stack stays there.
     ARegisterIsLostOnTheWay => ["carrick-conformance-nt both_passes_go_as_on_windows" says "it goes on with other registers"];
     /// The same for 3 while a frame is left.
@@ -70,6 +98,10 @@ carrick_wire::mistakes! {
     AnEpilogueHasOneFrame => ["carrick-nt-user an_epilogue_that_has_run_halfway" says "another frame before"];
     /// The CPU says the same for `hlt` as for an address that can't be, and nobody looks at the instruction.
     HltIsABadAddress => ["carrick-nt-user only_hlt_is_privileged" says "left: (3221225477, 2)"];
+    /// The same for `int 0x29`, with which a program says that it's broken. Its handlers hear of a bad address, and may go on.
+    ABrokenProgramGoesOn => ["carrick-nt-user only_hlt_is_privileged" says "int 0x29"];
+    /// A page ends in the middle of an `int`, and the program ends as if it had said that it's broken.
+    ACutIntIsIt => ["carrick-nt-user only_hlt_is_privileged" says "an int without its number"];
     /// It also says the same if a division's result is too large.
     EveryDivisionIsByZero => ["carrick-nt-user a_division_says_by_what_it_divides" says "another divisor of div byte ptr"];
     /// A slot is given out again, and a thread finds in it what it had there before.
@@ -144,8 +176,36 @@ carrick_wire::mistakes! {
     ASetNeedsNoNumber => ["carrick-nt-user a_set_has_a_number" says "api-ms-win-core-synch-l1-2- is a set"];
     /// A thread wants to watch 8 bytes, and only the first 4 are.
     HalfOfItIsWatched => ["carrick-nt-user only_some_widths_can_be_watched" says "8 bytes"];
+    /// A program knows only version 1.1 of sockets, and is told to use 2.2.
+    AnyVersionIsTheHighest => ["carrick-nt-user a_program_gets_a_version_that_it_knows" says "version 1.1"];
+    /// A program that knows only version 1.1 hears that it may open no socket.
+    AnOldProgramHasNoSockets => ["carrick-nt-user a_program_gets_a_version_that_it_knows" says "may open none"];
     /// A name with a backslash too many is as good as any other.
     ABackslashIsALetter => ["carrick-nt-user a_name_says_where_it_is_known" says "a backslash too many"];
     /// A name for all sessions is taken for one of the program's own.
     ANameIsOnlyLocal => ["carrick-nt-user a_name_says_where_it_is_known" says "for all sessions"];
+    /// Windows keeps names such as `=C:` itself, and a program can't set one.
+    NoNameBeginsWithEquals => ["carrick-nt-user a_name_may_only_begin_with_equals" says "Windows has it"];
+    /// A program sets `path`, and the name is written like that from now on.
+    ANameIsWrittenAnew => ["carrick-nt-user a_name_keeps_its_first_letters" says "as it was written first"];
+    /// A program sets a new word, and it's behind all others.
+    ANewWordIsTheLast => ["carrick-nt-user a_new_word_has_its_place" says "a new word in its place"];
+    /// A thread that sets a word gives the old list's memory back while another one still reads it, and that one gives it back again.
+    TheReadersAreForgotten => ["carrick-nt-user environment::model::a_list_stays_while_somebody_reads_it" says "how often list 1 went"];
+    /// Two threads set a word each at the same time, and one of the two is lost.
+    TheLastOneWins => ["carrick-nt-user environment::model::two_threads_make_a_list_each" says "a word of one of them is lost"];
+    /// A thread says that it's done with a list, and reads it only then.
+    AListGoesBeforeItsRead => ["carrick-nt-user a_word_is_set_while_somebody_reads" says "it goes while somebody reads it"];
+    /// A list isn't the newest one any more, and its last reader gives nothing back.
+    TheLastReaderKeepsIt => ["carrick-nt-user a_word_is_set_while_somebody_reads" says "it stays after its last reader"];
+    /// Another thread was faster, and the list that this one has made for nothing stays.
+    ASlowListStays => ["carrick-nt-user two_set_a_word_at_the_same_time" says "a list that nobody has seen stays"];
+    /// A list's block is as long as the list without its last zero, and that one is written into the next block.
+    TheLastZeroHasNoRoom => ["carrick-nt-user a_list_has_room_for_all_of_it" says "the block is too short"];
+    /// Nobody knows how many still read a list, and whoever makes the next one believes the count.
+    AFullCountIsTrue => ["carrick-nt-user environment::model::a_list_with_too_many_readers_stays" says "nobody knows how many read it"];
+    /// Somebody prints a program's words, and a secret is among them.
+    AValueIsPrinted => ["carrick-nt-user nobody_prints_a_value" says "secret is in"];
+    /// The frame from which a function is called before the program goes on has xmm5 to xmm14 where xmm6 to xmm15 belong.
+    ALandingKeepsTheWrongVectors => ["carrick-conformance-nt a_landing_can_be_found_from_the_function_that_is_called_first" says "nobody comes to the landing"];
 }

@@ -8,7 +8,7 @@ use carrick_nt::{Parameters, Program};
 use carrick_nt_abi::{NtServiceId, NtStatus};
 use common::*;
 use ours::*;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 const SUCCESS: u64 = 0;
 const fn status(of: NtStatus) -> u64 {
@@ -169,16 +169,23 @@ fn a_port_is_no_file_and_a_file_no_port() {
     })
 }
 
+/// The program looks at the clock right before the call and right behind it, so a slow start doesn't count.
+///
+/// Whoever takes its CPU away between the two for as long as that can still hide a wait that didn't happen. `a_wait_at_a_port_lasts_its_time` is
+/// certain: there the test moves the clock.
 #[test]
 fn a_time_limit_ends_a_wait_at_a_port() {
     alone(|| {
         let machine = machine(1);
         const TIME: Duration = Duration::from_millis(50);
-        let all = [make(), take(PORT, ENTRIES, 1, TIME.as_millis() as u64)];
-        let begins = Instant::now();
+        let time = asks(NtServiceId::TellsTime, []);
+        let waits = take(PORT, ENTRIES, 1, TIME.as_millis() as u64);
+        let all = [make(), time, waits, time];
         let found = found(&all, run(&machine, calls(&all)));
-        let took = begins.elapsed();
-        assert_eq!(found.answers, [SUCCESS, TIMEOUT]);
+        assert_eq!(found.answers, [SUCCESS, SUCCESS, TIMEOUT, SUCCESS]);
+        // In units of 100 ns.
+        let [begins, ends] = [1, 3].map(|nth: usize| found.more[nth][0]);
+        let took = Duration::from_nanos(100 * (ends - begins));
         assert!(took >= TIME, "it didn't wait: {took:?} for {TIME:?}");
         nothing_is_left(machine);
     })

@@ -458,6 +458,7 @@ fn it_goes_on_with_what_a_handler_chose() {
 }
 
 code!(has_another_stack, "mov rsp, [rcx]", "ud2");
+code!(breaks_without_a_stack, "mov rsp, [rcx]", "int 0x29", "ud2");
 #[test]
 fn without_a_stack_it_ends_with_the_last_code() {
     alone(|| {
@@ -484,6 +485,22 @@ fn without_a_stack_it_ends_with_the_last_code() {
             assert_eq!(says.end, end, "another code: {what}");
             assert_eq!(says.stderr.bytes, b"", "{what}");
         }
+        // Only our `ntdll` knows that `int 0x29` is more than a bad address, and it can't begin here.
+        let nowhere = bytes_of(&0x5000_0000u64);
+        let hears_of_it = says_what_it_heard();
+        let what = program_that_hears(
+            breaks_without_a_stack(),
+            hears_of_it,
+            DATA,
+            THREAD,
+            nowhere,
+            1,
+        );
+        let bad = End {
+            how: How::Faulted,
+            code: NtStatus::STATUS_ACCESS_VIOLATION.as_u32(),
+        };
+        assert_eq!(run(&machine, what).end, bad, "`int 0x29` without a stack");
         // The program fails once. Its handler fails in another way each time that it's told, until the stack is used up.
         let output = run(&machine, hears(isnt_code(), divides(), DATA));
         let last = End {
@@ -887,7 +904,7 @@ fn a_frames_handler_needs_more_of_the_stack() {
         let (searched, ended) = (end.code & 0xffff, end.code >> 16);
         println!("{searched} and {ended} bytes");
         assert!(
-            (4000..=7000).contains(&searched) && (4000..=9000).contains(&ended),
+            (4000..=6200).contains(&searched) && (4000..=8500).contains(&ended),
             "it begins {searched} bytes further down, and {ended} at the end"
         );
         nothing_is_left(machine);

@@ -1,0 +1,73 @@
+//! Clean-room in-guest ws2_32.dll for Carrick NT: how a program begins with sockets. There are no sockets yet.
+//!
+//! **A function is exported only if a program on our way calls it, and real Windows has been asked about it** (`every_export_has_its_question`).
+
+#![cfg(windows)]
+#![no_std]
+
+use carrick_nt_abi::{SocketsBegin, SocketsVersion, Win32Error};
+use carrick_nt_user::{limits, speaks};
+use core::panic::PanicInfo;
+
+#[link(name = "ntdll", kind = "raw-dylib")]
+extern "system" {
+    fn carrick_ends_now(exit_status: u32) -> !;
+}
+
+// Where a library begins and ends. The linker looks for it. It is assembler because a Rust function with a name of its own would be
+// exported too, and no program may call this one.
+core::arch::global_asm!(
+    ".globl DllMain",
+    "DllMain:",
+    "mov eax, 1", // TRUE
+    "ret",
+);
+
+/// The rest is zeros.
+const fn text<const LEN: usize>(its: &str) -> [u8; LEN] {
+    let mut all = [0; LEN];
+    let (mut at, its) = (0, its.as_bytes());
+    while at < its.len() {
+        all[at] = its[at];
+        at += 1
+    }
+    all
+}
+/// Says which version of sockets the program should use. Nothing is kept: whatever a socket needs comes with the socket.
+///
+/// Who calls it: Go's package `net`, when any program begins that names it (`InitWSA` in `internal/poll`, Go 1.27.5).
+///
+/// Citations:
+/// - Microsoft Learn: WSAStartup function
+///
+/// # Safety
+/// There has to be room for the answer, or null. If a place isn't there, that's an exception of the program's, as with any write.
+#[no_mangle]
+pub unsafe extern "system" fn WSAStartup(wanted: u16, to: *mut SocketsBegin) -> i32 {
+    if to.is_null() {
+        return Win32Error::SOCKETS_FAULT.as_u32() as i32;
+    }
+    // Whoever wants a version that is too old hears so, and the record says what there is.
+    let version = speaks(SocketsVersion::from_raw(wanted));
+    let is_there = version.is_some();
+    let version = version.unwrap_or(SocketsVersion::V2_2);
+    let [most_sockets, longest] = limits(version);
+    // Field by field, because Windows leaves the one for the maker alone.
+    (&raw mut (*to).version).write(version);
+    (&raw mut (*to).highest).write(SocketsVersion::V2_2);
+    (&raw mut (*to).most_sockets).write(most_sockets);
+    (&raw mut (*to).longest).write(longest);
+    (&raw mut (*to).what).write(text("WinSock 2.0"));
+    (&raw mut (*to).state).write(text("Running"));
+    if is_there {
+        0
+    } else {
+        Win32Error::SOCKETS_VERSION.as_u32() as i32
+    }
+}
+
+#[panic_handler]
+fn panic(_info: &PanicInfo) -> ! {
+    // SAFETY: it only ends the program, as with a panic in `ntdll`.
+    unsafe { carrick_ends_now(1) }
+}

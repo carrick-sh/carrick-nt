@@ -163,6 +163,15 @@ fn only_hlt_is_privileged() {
     assert_eq!(bad(&[0xf4], NOWHERE), privileged);
     assert_eq!(bad(&[0x66, 0x48, 0xf4], NOWHERE), privileged);
     assert_eq!(bad(&[0x8a], NOWHERE), stays);
+    // "__fastfail", and the numbers beside it.
+    let broken = (NtStatus::STATUS_STACK_BUFFER_OVERRUN.as_u32(), 0);
+    assert_eq!(bad(&[0xcd, 0x29], NOWHERE), broken, "int 0x29");
+    assert_eq!(bad(&[0xcd, 0x28], NOWHERE), stays);
+    assert_eq!(bad(&[0xcd, 0x2a], NOWHERE), stays);
+    // The page ends behind its first byte.
+    let mut cut = record(NtStatus::STATUS_ACCESS_VIOLATION, &NOWHERE);
+    be_exact(&mut cut, &context(), &mut |at| (at == AT).then_some(0xcd));
+    assert_eq!((cut.code, cut.count), stays, "an int without its number");
     // A jump went there, and nobody can read it.
     assert_eq!(bad(&[], [8, AT]), stays);
 }

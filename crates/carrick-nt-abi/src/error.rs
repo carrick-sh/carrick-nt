@@ -38,6 +38,8 @@ impl Win32Error {
     pub const BAD_NETPATH: Self = Self(53);
     /// ERROR_FILE_EXISTS (80).
     pub const FILE_EXISTS: Self = Self(80);
+    /// ERROR_ENVVAR_NOT_FOUND (203).
+    pub const ENVVAR_NOT_FOUND: Self = Self(203);
     /// ERROR_INVALID_PARAMETER (87).
     pub const INVALID_PARAMETER: Self = Self(87);
     /// ERROR_BROKEN_PIPE (109): nobody writes into the pipe any more, and all of it has been read.
@@ -88,6 +90,10 @@ impl Win32Error {
     pub const FILE_CORRUPT: Self = Self(1392);
     /// ERROR_NO_SYSTEM_RESOURCES (1450).
     pub const NO_SYSTEM_RESOURCES: Self = Self(1450);
+    /// WSAEFAULT (10014): there is no place for the answer.
+    pub const SOCKETS_FAULT: Self = Self(10014);
+    /// WSAVERNOTSUPPORTED (10092): a program wants an older version of sockets than there is.
+    pub const SOCKETS_VERSION: Self = Self(10092);
     /// ERROR_MUI_FILE_NOT_FOUND (15100): there are no words in this language.
     pub const MUI_FILE_NOT_FOUND: Self = Self(15100);
     /// ERROR_MUI_FILE_NOT_LOADED (15105): nor would there be any in another one.

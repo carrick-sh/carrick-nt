@@ -7,11 +7,12 @@ use carrick_nt_abi::{
     FileFacts, FolderEntry, GuestVa, HandleKind, IoStatusBlock, NtHandle, NtStatus, Opens,
     Win32Error,
 };
-use carrick_nt_user::{fits, fits_pattern, Opening, Spot, WholePath, LONGEST_PATH};
+use carrick_nt_user::{fits, fits_pattern, Opening, Spot, Wants, WholePath, LONGEST_PATH};
 
 #[link(name = "ntdll", kind = "raw-dylib")]
 extern "system" {
     fn carrick_open_file(path: *const u16, units: u64, how: Opens, to: *mut NtHandle) -> NtStatus;
+    fn carrick_open_nothing(how: Opens, to: *mut NtHandle) -> NtStatus;
     fn carrick_move_in_file(file: NtHandle, by: i64, from: u32, to: *mut u64) -> NtStatus;
     fn carrick_tell_facts(file: NtHandle, to: *mut FileFacts) -> NtStatus;
     fn carrick_list_folder(
@@ -25,7 +26,6 @@ extern "system" {
     fn carrick_tell_folder(path: *mut u16, to: *mut u64) -> NtStatus;
     fn carrick_close(handle: NtHandle) -> NtStatus;
     fn carrick_heap_take(len: u64, zeros: u32) -> GuestVa;
-    fn carrick_heap_back(block: GuestVa);
 }
 
 /// A name in UTF-16, with a zero.
@@ -90,6 +90,8 @@ unsafe fn with_spot<R>(
             }
             then(whole.get(DRIVE_LEN..len).unwrap_or(&[]))
         }
+        // Only `CreateFileW` knows it.
+        Spot::Nothing => Err(Win32Error::FILE_NOT_FOUND),
     }
 }
 unsafe fn open_below(below: &[u16], how: Opens) -> Result<NtHandle, Win32Error> {
@@ -101,6 +103,26 @@ unsafe fn open_below(below: &[u16], how: Opens) -> Result<NtHandle, Win32Error> 
         &mut file,
     ))?;
     Ok(file)
+}
+/// The device that has nothing and takes everything, for Go's `os/exec`: each child without an input or output of its own gets it.
+///
+/// `None` if the name means something else.
+unsafe fn open_nothing(
+    name: *const u16,
+    wants: Opening,
+) -> Option<Result<(NtHandle, Win32Error), Win32Error>> {
+    if name.is_null() {
+        return None;
+    }
+    let is_it = with_whole(text(name), |path| {
+        Ok(matches!(path.place(), Ok(Spot::Nothing)))
+    });
+    (is_it == Ok(true)).then(|| {
+        let also = wants.is_the_device()?;
+        let mut its = NtHandle::NULL;
+        done(carrick_open_nothing(wants.opens, &mut its))?;
+        Ok((its, also))
+    })
 }
 unsafe fn open(name: *const u16, how: Opens) -> Result<NtHandle, Win32Error> {
     if name.is_null() {
@@ -122,8 +144,17 @@ unsafe fn facts_by_name(name: *const u16) -> Result<FileFacts, Win32Error> {
     done(carrick_close(file))?;
     facts
 }
+/// What is known of the device that takes everything. `None` if the name means something else.
+unsafe fn device_by_name(name: *const u16, wants: Wants) -> Option<Result<u32, Win32Error>> {
+    if name.is_null() {
+        return None;
+    }
+    let its = with_whole(text(name), |path| Ok(path.is_the_device(wants)));
+    its.ok().flatten()
+}
 
-/// Opens a file to read it. Nobody can write to one or make one yet, and whoever wants that hears `ERROR_ACCESS_DENIED`.
+/// Opens a file to read it. Nobody can write to one or make one yet, and whoever wants that hears `ERROR_ACCESS_DENIED`. `NUL` takes
+/// everything.
 ///
 /// Sharing changes nothing: whoever only reads never stands in another one's way.
 ///
@@ -143,6 +174,11 @@ pub unsafe extern "system" fn CreateFileW(
     _like: NtHandle,
 ) -> NtHandle {
     let opened = Opening::of(access, how, flags).and_then(|wants| {
+        if let Some(its) = open_nothing(name, wants) {
+            let (its, also) = its?;
+            SetLastError(also);
+            return Ok(its);
+        }
         let file = open(name, wants.opens).map_err(|why| wants.is_missing(why))?;
         match wants.is_there() {
             Ok(also) => {
@@ -443,7 +479,8 @@ const NO_ATTRIBUTES: u32 = u32::MAX;
 /// The name has to end with a zero.
 #[no_mangle]
 pub unsafe extern "system" fn GetFileAttributesW(name: *const u16) -> u32 {
-    let its = facts_by_name(name).map(|facts| facts.attributes);
+    let its = device_by_name(name, Wants::Attributes)
+        .unwrap_or_else(|| facts_by_name(name).map(|facts| facts.attributes));
     or_says(its, NO_ATTRIBUTES)
 }
 /// `WIN32_FILE_ATTRIBUTE_DATA`.
@@ -468,6 +505,9 @@ pub unsafe extern "system" fn GetFileAttributesExW(
 ) -> i32 {
     if level != 0 {
         return yes(Err(Win32Error::INVALID_PARAMETER));
+    }
+    if let Some(its) = device_by_name(name, Wants::All) {
+        return yes(its.map(|_| ()));
     }
     yes(facts_by_name(name).map(|facts| {
         let [len, high] = halves(facts.len);
@@ -662,7 +702,7 @@ pub unsafe extern "system" fn FindFirstFileW(name: *const u16, to: *mut Found) -
             }
             search.next(to).map_err(|why| {
                 carrick_close(folder);
-                carrick_heap_back(its);
+                crate::heap::back(its);
                 match why {
                     Win32Error::NO_MORE_FILES => Win32Error::FILE_NOT_FOUND,
                     // It's a file, and has no list.
@@ -699,7 +739,7 @@ pub unsafe extern "system" fn FindNextFileW(handle: GuestVa, to: *mut Found) -> 
 pub unsafe extern "system" fn FindClose(handle: GuestVa) -> i32 {
     yes(search(handle).and_then(|its| {
         let closed = done(carrick_close(its.folder));
-        carrick_heap_back(handle);
+        crate::heap::back(handle);
         closed
     }))
 }
@@ -784,6 +824,32 @@ pub unsafe extern "system" fn FlushFileBuffers(file: NtHandle) -> i32 {
         })
     }))
 }
+/// The path behind a handle, after all links. Go's `os.Readlink` asks for it if a link leads to a volume, and Node's `fs.realpath`.
+///
+/// So far it only knows what has no path: the device that takes everything (`null_device.json`). For a file it's not written.
+///
+/// Citations:
+/// - Microsoft Learn: GetFinalPathNameByHandleW function
+///
+/// # Safety
+/// It writes nothing yet.
+#[no_mangle]
+pub unsafe extern "system" fn GetFinalPathNameByHandleW(
+    file: NtHandle,
+    _to: *mut u16,
+    _room: u32,
+    _flags: u32,
+) -> u32 {
+    let mut kind = 0;
+    let its = done(carrick_tell_handle(file, &mut kind)).and({
+        Err(if kind == HandleKind::Device.as_u32() {
+            Win32Error::INVALID_PARAMETER
+        } else {
+            Win32Error::INVALID_FUNCTION
+        })
+    });
+    or_says(its, 0)
+}
 /// Where a program may put files for a while: what `TMP`, `TEMP` or `USERPROFILE` says, the first one that is there, or else the folder of Windows.
 /// "The function does not verify that the path exists".
 ///
@@ -801,7 +867,8 @@ pub unsafe extern "system" fn GetTempPathW(room: u32, to: *mut u16) -> u32 {
         windows_text!("TEMP"),
         windows_text!("USERPROFILE"),
     ] {
-        let its = crate::GetEnvironmentVariableW(name.as_ptr(), said.as_mut_ptr(), 260) as usize;
+        let its = crate::environment::says(crate::text(name.as_ptr()), said.as_mut_ptr(), 260);
+        let its = its.map_or(0, |its| its as usize);
         if its > 0 && its < said.len() {
             len = its;
             break;

@@ -1,0 +1,50 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "address_rules",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "aa9aaafdace6b000175174a116f5b010ccbae2b2d58444b5f4a0c1f52f092139",
+    "binary_hash_sha256": "2b9da80eb076e788fd4ccb9d06e4231d74834a21436db03cbee6bc24d66d1427",
+    "captured_at_utc": "2026-12-28T21:46:59Z",
+    "runs": 20,
+    "took_ms": [
+      10886,
+      11307,
+      12639,
+      12069,
+      9288,
+      10838,
+      9729,
+      11835,
+      9503,
+      10683,
+      10823,
+      11355,
+      11248,
+      16766,
+      15435,
+      17316,
+      15176,
+      11284,
+      12065,
+      9869
+    ]
+  },
+  "execution": {
+    "command": [
+      "address_rules.exe",
+      "value-nowhere"
+    ],
+    "exit_code": -1073741819,
+    "stdout_raw": "",
+    "stdout_base64": "",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

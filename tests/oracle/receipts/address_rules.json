@@ -1,0 +1,49 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "address_rules",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "aa9aaafdace6b000175174a116f5b010ccbae2b2d58444b5f4a0c1f52f092139",
+    "binary_hash_sha256": "2b9da80eb076e788fd4ccb9d06e4231d74834a21436db03cbee6bc24d66d1427",
+    "captured_at_utc": "2026-12-28T21:40:48Z",
+    "runs": 20,
+    "took_ms": [
+      14546,
+      14219,
+      15217,
+      14780,
+      13824,
+      14153,
+      13721,
+      12849,
+      13493,
+      12858,
+      13421,
+      14282,
+      16479,
+      18063,
+      19898,
+      21995,
+      19106,
+      18251,
+      19645,
+      18112
+    ]
+  },
+  "execution": {
+    "command": [
+      "address_rules.exe"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "another value is there: 1 error 777\r\n  and there is no time limit: 1 error 777\r\nthe same value, and no time: 0 error 1460\r\n  50 ms: 0 error 1460\r\n1 byte counts, and the next ones differ: 0 error 1460\r\n  2 count: 1 error 777\r\n  another byte is there: 1 error 777\r\n4 bytes at an odd place: it still waits\r\n  somebody wakes that place: 1 error 777\r\n4 bytes in two words of 8: it still waits\r\n  somebody wakes that place: 1 error 777\r\n2 bytes in two words of 4: it still waits\r\n  somebody wakes that place: 1 error 777\r\nthe value changes, and nobody says so: it still waits\r\n  somebody wakes the next word: it still waits\r\n  somebody wakes it, and the value is as before: 1 error 777\r\nfour wait, the third elsewhere: 0 have ended\r\n  one is woken: 1 have ended\r\n    the first: 1 error 777\r\n  the third is woken: 1 error 777\r\n  all are woken: 4 have ended\r\nit waits and is suspended: before 0\r\n  it goes on: before 1\r\n  nobody has woken it, and the value is the same: it still waits\r\n  woken, and the value is as before: 1 error 777\r\nwoken while it's suspended: it still waits\r\n  it goes on, and the value is as before: 1 error 777\r\n  woken once more: 1 error 777\r\ntwo wait, the first is suspended, one is woken: the second: it still waits\r\n  the first goes on: 1 error 777\r\n  all are woken: 2 have ended\r\nits time is over while it's suspended: it still waits\r\n  it goes on: 0 error 1460\r\n8 bytes:\r\n  4 behind a multiple of 8: 0 error 1460\r\n  another value there: 1 error 777\r\n  somebody wakes its second half: it still waits\r\n  somebody wakes it: 1 error 777\r\n3 bytes where nothing is: 0 error 87\r\n",
+    "stdout_base64": "YW5vdGhlciB2YWx1ZSBpcyB0aGVyZTogMSBlcnJvciA3NzcNCiAgYW5kIHRoZXJlIGlzIG5vIHRpbWUgbGltaXQ6IDEgZXJyb3IgNzc3DQp0aGUgc2FtZSB2YWx1ZSwgYW5kIG5vIHRpbWU6IDAgZXJyb3IgMTQ2MA0KICA1MCBtczogMCBlcnJvciAxNDYwDQoxIGJ5dGUgY291bnRzLCBhbmQgdGhlIG5leHQgb25lcyBkaWZmZXI6IDAgZXJyb3IgMTQ2MA0KICAyIGNvdW50OiAxIGVycm9yIDc3Nw0KICBhbm90aGVyIGJ5dGUgaXMgdGhlcmU6IDEgZXJyb3IgNzc3DQo0IGJ5dGVzIGF0IGFuIG9kZCBwbGFjZTogaXQgc3RpbGwgd2FpdHMNCiAgc29tZWJvZHkgd2FrZXMgdGhhdCBwbGFjZTogMSBlcnJvciA3NzcNCjQgYnl0ZXMgaW4gdHdvIHdvcmRzIG9mIDg6IGl0IHN0aWxsIHdhaXRzDQogIHNvbWVib2R5IHdha2VzIHRoYXQgcGxhY2U6IDEgZXJyb3IgNzc3DQoyIGJ5dGVzIGluIHR3byB3b3JkcyBvZiA0OiBpdCBzdGlsbCB3YWl0cw0KICBzb21lYm9keSB3YWtlcyB0aGF0IHBsYWNlOiAxIGVycm9yIDc3Nw0KdGhlIHZhbHVlIGNoYW5nZXMsIGFuZCBub2JvZHkgc2F5cyBzbzogaXQgc3RpbGwgd2FpdHMNCiAgc29tZWJvZHkgd2FrZXMgdGhlIG5leHQgd29yZDogaXQgc3RpbGwgd2FpdHMNCiAgc29tZWJvZHkgd2FrZXMgaXQsIGFuZCB0aGUgdmFsdWUgaXMgYXMgYmVmb3JlOiAxIGVycm9yIDc3Nw0KZm91ciB3YWl0LCB0aGUgdGhpcmQgZWxzZXdoZXJlOiAwIGhhdmUgZW5kZWQNCiAgb25lIGlzIHdva2VuOiAxIGhhdmUgZW5kZWQNCiAgICB0aGUgZmlyc3Q6IDEgZXJyb3IgNzc3DQogIHRoZSB0aGlyZCBpcyB3b2tlbjogMSBlcnJvciA3NzcNCiAgYWxsIGFyZSB3b2tlbjogNCBoYXZlIGVuZGVkDQppdCB3YWl0cyBhbmQgaXMgc3VzcGVuZGVkOiBiZWZvcmUgMA0KICBpdCBnb2VzIG9uOiBiZWZvcmUgMQ0KICBub2JvZHkgaGFzIHdva2VuIGl0LCBhbmQgdGhlIHZhbHVlIGlzIHRoZSBzYW1lOiBpdCBzdGlsbCB3YWl0cw0KICB3b2tlbiwgYW5kIHRoZSB2YWx1ZSBpcyBhcyBiZWZvcmU6IDEgZXJyb3IgNzc3DQp3b2tlbiB3aGlsZSBpdCdzIHN1c3BlbmRlZDogaXQgc3RpbGwgd2FpdHMNCiAgaXQgZ29lcyBvbiwgYW5kIHRoZSB2YWx1ZSBpcyBhcyBiZWZvcmU6IDEgZXJyb3IgNzc3DQogIHdva2VuIG9uY2UgbW9yZTogMSBlcnJvciA3NzcNCnR3byB3YWl0LCB0aGUgZmlyc3QgaXMgc3VzcGVuZGVkLCBvbmUgaXMgd29rZW46IHRoZSBzZWNvbmQ6IGl0IHN0aWxsIHdhaXRzDQogIHRoZSBmaXJzdCBnb2VzIG9uOiAxIGVycm9yIDc3Nw0KICBhbGwgYXJlIHdva2VuOiAyIGhhdmUgZW5kZWQNCml0cyB0aW1lIGlzIG92ZXIgd2hpbGUgaXQncyBzdXNwZW5kZWQ6IGl0IHN0aWxsIHdhaXRzDQogIGl0IGdvZXMgb246IDAgZXJyb3IgMTQ2MA0KOCBieXRlczoNCiAgNCBiZWhpbmQgYSBtdWx0aXBsZSBvZiA4OiAwIGVycm9yIDE0NjANCiAgYW5vdGhlciB2YWx1ZSB0aGVyZTogMSBlcnJvciA3NzcNCiAgc29tZWJvZHkgd2FrZXMgaXRzIHNlY29uZCBoYWxmOiBpdCBzdGlsbCB3YWl0cw0KICBzb21lYm9keSB3YWtlcyBpdDogMSBlcnJvciA3NzcNCjMgYnl0ZXMgd2hlcmUgbm90aGluZyBpczogMCBlcnJvciA4Nw0K",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

@@ -1,0 +1,50 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "end_breaks",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "d045f38f8e344ba09e597857bc088213e636d18cf356316c1e346e0d01900830",
+    "binary_hash_sha256": "ba1a4a968ac8c38cc299dcbcc3dc81c3d212372489a1289c78ad8b123d772835",
+    "captured_at_utc": "2026-12-29T05:42:18Z",
+    "runs": 20,
+    "took_ms": [
+      11892,
+      10641,
+      11652,
+      11013,
+      9372,
+      8350,
+      9789,
+      11092,
+      8197,
+      9688,
+      8659,
+      10211,
+      7679,
+      8328,
+      9557,
+      10858,
+      9600,
+      6413,
+      8464,
+      9021
+    ]
+  },
+  "execution": {
+    "command": [
+      "end_breaks.exe",
+      "raise"
+    ],
+    "exit_code": -1073740286,
+    "stdout_raw": "it calls RaiseFailFastException\r\n",
+    "stdout_base64": "aXQgY2FsbHMgUmFpc2VGYWlsRmFzdEV4Y2VwdGlvbg0K",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

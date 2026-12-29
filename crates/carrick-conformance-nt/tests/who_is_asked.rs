@@ -6,9 +6,9 @@
 //! one above it, those of the dispatcher too.
 use carrick_conformance_nt::{programs::root, receipt::OracleReceipt};
 use carrick_nt_user::{
-    dispatch, land, leave_all, Another, Asked, CodeVa, Exception, Functions, Image, Landing, Left,
-    List, Lost, Module, Program, Register, Registers, Rva, Says, StackRange, StackVa, Turn, Vector,
-    VectorRegister, Verdict, Way, WHOLE_STACK,
+    dispatch, land, leave_all, Another, Asked, CodeVa, Exception, Functions, HowFar, Image,
+    Landing, Left, List, Lost, Module, Program, Register, Registers, Rva, Says, StackRange,
+    StackVa, Turn, Vector, VectorRegister, Verdict, Way, WHOLE_STACK,
 };
 use carrick_wire::bytes_of;
 use std::{
@@ -283,7 +283,7 @@ impl Scene {
         self.ends = false;
         let to = Landing {
             frame,
-            at: CodeVa(LANDS),
+            at: Some(CodeVa(LANDS)),
             value: RETURNED,
         };
         let found = land(
@@ -298,8 +298,8 @@ impl Scene {
     }
     fn was_leaving(&self, dispatcher: StackVa) -> Says<'_> {
         match &self.leaving[&dispatcher] {
-            (there, true) => Says::WasEnding(there),
-            (there, false) => Says::WasUnwinding(there),
+            (there, true) => Says::WasEnding(there, HowFar::default()),
+            (there, false) => Says::WasUnwinding(there, HowFar::default()),
         }
     }
     /// The handler of both frames. It runs in a frame of its own.

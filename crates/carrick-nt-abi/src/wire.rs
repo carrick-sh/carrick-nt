@@ -189,7 +189,7 @@ pub struct OurParameters {
 }
 impl OurParameters {
     /// Bare: a count.
-    pub const IMAGES: usize = 5;
+    pub const IMAGES: usize = 6;
 }
 /// Ours: the data that each thread has of its own because the program's file says so (its `.tls` section). All zeros if it doesn't.
 #[repr(C)]
@@ -292,69 +292,6 @@ pub struct Teb {
     /// (its runtime for Windows on x86-64, which has a BSD licence).
     pub last_error: Win32Error,
     pub _gap: u32,
-}
-
-/// Searches a double-null-terminated UTF-16 environment block for a variable by name.
-///
-/// The comparison is case-insensitive for ASCII letters per Windows standard behavior.
-/// Returns `Some(&[u16])` with the variable's value (excluding terminating null) if found,
-/// or `None` if not present.
-pub fn find_environment_variable<'a>(env_block: &'a [u16], name: &[u16]) -> Option<&'a [u16]> {
-    if name.is_empty() || env_block.is_empty() {
-        return None;
-    }
-
-    let mut offset = 0;
-    while offset < env_block.len() && env_block[offset] != 0 {
-        let start = offset;
-        while offset < env_block.len() && env_block[offset] != 0 {
-            offset += 1;
-        }
-        let entry = &env_block[start..offset];
-        if offset < env_block.len() {
-            offset += 1; // skip null terminator of current entry
-        }
-
-        // In Windows, an entry can start with '=' for drive-letter hidden variables (e.g. "=C:=C:\dir")
-        // We search for '=' after index 0.
-        if let Some(eq_pos) = entry
-            .iter()
-            .enumerate()
-            .position(|(i, &c)| i > 0 && c == b'=' as u16)
-        {
-            let var_name = &entry[..eq_pos];
-            let var_val = &entry[eq_pos + 1..];
-
-            if eq_ignore_ascii_case_utf16(var_name, name) {
-                return Some(var_val);
-            }
-        }
-    }
-
-    None
-}
-
-/// Case-insensitive ASCII equality comparison for UTF-16 slices.
-pub fn eq_ignore_ascii_case_utf16(a: &[u16], b: &[u16]) -> bool {
-    if a.len() != b.len() {
-        return false;
-    }
-    for (&x, &y) in a.iter().zip(b.iter()) {
-        let x_norm = if (b'a' as u16..=b'z' as u16).contains(&x) {
-            x - 32
-        } else {
-            x
-        };
-        let y_norm = if (b'a' as u16..=b'z' as u16).contains(&y) {
-            y - 32
-        } else {
-            y
-        };
-        if x_norm != y_norm {
-            return false;
-        }
-    }
-    true
 }
 
 // ============================================================================

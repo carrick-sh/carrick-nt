@@ -1,0 +1,50 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "pipe_edges",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "244c8d1417f766029037fee64468df56a0a3a2958d18fbec95deaeaf184bb7ac",
+    "binary_hash_sha256": "d0ec18a492fef6676cb4e6592c945c2bf79f28033113f8fa6ba2750dcab4dc08",
+    "captured_at_utc": "2026-12-28T23:36:22Z",
+    "runs": 20,
+    "took_ms": [
+      10271,
+      12841,
+      11753,
+      11560,
+      10703,
+      10516,
+      11564,
+      10679,
+      9277,
+      9385,
+      10150,
+      9450,
+      8730,
+      8735,
+      8658,
+      8108,
+      8175,
+      9124,
+      10788,
+      10785
+    ]
+  },
+  "execution": {
+    "command": [
+      "pipe_edges.exe",
+      "readers"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "two read by one handle, and the first is suspended: it was so 0 times before\r\n  `x` comes: the second: it still waits\r\n  `y` comes: the second: 1 error 777 count 1\r\n  the first goes on: 1 error 777 count 1\r\n  the second: 1 error 777 count 1\r\n  they have `x` and `y`\r\n  and 0 more can be read\r\ntwo read by a handle and its copy, and the first is suspended: it was so 0 times before\r\n  `x` comes: the second: it still waits\r\n  `y` comes: the second: 1 error 777 count 1\r\n  the first goes on: 1 error 777 count 1\r\n  the second: 1 error 777 count 1\r\n  they have `x` and `y`\r\n  and 0 more can be read\r\na reader is suspended: it was so 0 times before\r\n  `abcd` comes\r\n  by the same handle\r\n  a second one reads: it still waits\r\n    it has `--------`, and the first one `abcd----`\r\n  2 more come\r\n  the second one: 1 error 777 count 2\r\n    it has `ef------`, and the first one `abcd----`\r\n  2 more come\r\n  the second one: 1 error 777 count 2\r\n    it has `ef------`, and the first one `abcd----`\r\n  the first one goes on: 1 error 777 count 4\r\n    it has `abcd----`\r\n  the second one: 1 error 777 count 2\r\n    it has `ef------`\r\n  and 2 more can be read\r\na reader is suspended: it was so 0 times before\r\n  `abcd` comes\r\n  by a copy of the handle\r\n  a second one reads: it still waits\r\n    it has `--------`, and the first one `abcd----`\r\n  2 more come\r\n  the second one: 1 error 777 count 2\r\n    it has `ef------`, and the first one `abcd----`\r\n  2 more come\r\n  the second one: 1 error 777 count 2\r\n    it has `ef------`, and the first one `abcd----`\r\n  the first one goes on: 1 error 777 count 4\r\n    it has `abcd----`\r\n  the second one: 1 error 777 count 2\r\n    it has `ef------`\r\n  and 2 more can be read\r\na reader waits, and another thread writes `x` and reads, by a copy: false\r\n  the first: 1 error 777 count 1\r\n  the other thread: it still waits\r\n    they have `x-------` and `--------`\r\n  and once `y` has come: the first: 1 error 777 count 1\r\n  the other thread: 1 error 777 count 1\r\n    they have `x-------` and `y-------`\r\na reader waits, and another thread writes `x` and reads, by a copy: true\r\n  the first: 1 error 777 count 1\r\n  the other thread: it still waits\r\n    they have `x-------` and `--------`\r\n  and once `y` has come: the first: 1 error 777 count 1\r\n  the other thread: 1 error 777 count 1\r\n    they have `x-------` and `y-------`\r\n",
+    "stdout_base64": "dHdvIHJlYWQgYnkgb25lIGhhbmRsZSwgYW5kIHRoZSBmaXJzdCBpcyBzdXNwZW5kZWQ6IGl0IHdhcyBzbyAwIHRpbWVzIGJlZm9yZQ0KICBgeGAgY29tZXM6IHRoZSBzZWNvbmQ6IGl0IHN0aWxsIHdhaXRzDQogIGB5YCBjb21lczogdGhlIHNlY29uZDogMSBlcnJvciA3NzcgY291bnQgMQ0KICB0aGUgZmlyc3QgZ29lcyBvbjogMSBlcnJvciA3NzcgY291bnQgMQ0KICB0aGUgc2Vjb25kOiAxIGVycm9yIDc3NyBjb3VudCAxDQogIHRoZXkgaGF2ZSBgeGAgYW5kIGB5YA0KICBhbmQgMCBtb3JlIGNhbiBiZSByZWFkDQp0d28gcmVhZCBieSBhIGhhbmRsZSBhbmQgaXRzIGNvcHksIGFuZCB0aGUgZmlyc3QgaXMgc3VzcGVuZGVkOiBpdCB3YXMgc28gMCB0aW1lcyBiZWZvcmUNCiAgYHhgIGNvbWVzOiB0aGUgc2Vjb25kOiBpdCBzdGlsbCB3YWl0cw0KICBgeWAgY29tZXM6IHRoZSBzZWNvbmQ6IDEgZXJyb3IgNzc3IGNvdW50IDENCiAgdGhlIGZpcnN0IGdvZXMgb246IDEgZXJyb3IgNzc3IGNvdW50IDENCiAgdGhlIHNlY29uZDogMSBlcnJvciA3NzcgY291bnQgMQ0KICB0aGV5IGhhdmUgYHhgIGFuZCBgeWANCiAgYW5kIDAgbW9yZSBjYW4gYmUgcmVhZA0KYSByZWFkZXIgaXMgc3VzcGVuZGVkOiBpdCB3YXMgc28gMCB0aW1lcyBiZWZvcmUNCiAgYGFiY2RgIGNvbWVzDQogIGJ5IHRoZSBzYW1lIGhhbmRsZQ0KICBhIHNlY29uZCBvbmUgcmVhZHM6IGl0IHN0aWxsIHdhaXRzDQogICAgaXQgaGFzIGAtLS0tLS0tLWAsIGFuZCB0aGUgZmlyc3Qgb25lIGBhYmNkLS0tLWANCiAgMiBtb3JlIGNvbWUNCiAgdGhlIHNlY29uZCBvbmU6IDEgZXJyb3IgNzc3IGNvdW50IDINCiAgICBpdCBoYXMgYGVmLS0tLS0tYCwgYW5kIHRoZSBmaXJzdCBvbmUgYGFiY2QtLS0tYA0KICAyIG1vcmUgY29tZQ0KICB0aGUgc2Vjb25kIG9uZTogMSBlcnJvciA3NzcgY291bnQgMg0KICAgIGl0IGhhcyBgZWYtLS0tLS1gLCBhbmQgdGhlIGZpcnN0IG9uZSBgYWJjZC0tLS1gDQogIHRoZSBmaXJzdCBvbmUgZ29lcyBvbjogMSBlcnJvciA3NzcgY291bnQgNA0KICAgIGl0IGhhcyBgYWJjZC0tLS1gDQogIHRoZSBzZWNvbmQgb25lOiAxIGVycm9yIDc3NyBjb3VudCAyDQogICAgaXQgaGFzIGBlZi0tLS0tLWANCiAgYW5kIDIgbW9yZSBjYW4gYmUgcmVhZA0KYSByZWFkZXIgaXMgc3VzcGVuZGVkOiBpdCB3YXMgc28gMCB0aW1lcyBiZWZvcmUNCiAgYGFiY2RgIGNvbWVzDQogIGJ5IGEgY29weSBvZiB0aGUgaGFuZGxlDQogIGEgc2Vjb25kIG9uZSByZWFkczogaXQgc3RpbGwgd2FpdHMNCiAgICBpdCBoYXMgYC0tLS0tLS0tYCwgYW5kIHRoZSBmaXJzdCBvbmUgYGFiY2QtLS0tYA0KICAyIG1vcmUgY29tZQ0KICB0aGUgc2Vjb25kIG9uZTogMSBlcnJvciA3NzcgY291bnQgMg0KICAgIGl0IGhhcyBgZWYtLS0tLS1gLCBhbmQgdGhlIGZpcnN0IG9uZSBgYWJjZC0tLS1gDQogIDIgbW9yZSBjb21lDQogIHRoZSBzZWNvbmQgb25lOiAxIGVycm9yIDc3NyBjb3VudCAyDQogICAgaXQgaGFzIGBlZi0tLS0tLWAsIGFuZCB0aGUgZmlyc3Qgb25lIGBhYmNkLS0tLWANCiAgdGhlIGZpcnN0IG9uZSBnb2VzIG9uOiAxIGVycm9yIDc3NyBjb3VudCA0DQogICAgaXQgaGFzIGBhYmNkLS0tLWANCiAgdGhlIHNlY29uZCBvbmU6IDEgZXJyb3IgNzc3IGNvdW50IDINCiAgICBpdCBoYXMgYGVmLS0tLS0tYA0KICBhbmQgMiBtb3JlIGNhbiBiZSByZWFkDQphIHJlYWRlciB3YWl0cywgYW5kIGFub3RoZXIgdGhyZWFkIHdyaXRlcyBgeGAgYW5kIHJlYWRzLCBieSBhIGNvcHk6IGZhbHNlDQogIHRoZSBmaXJzdDogMSBlcnJvciA3NzcgY291bnQgMQ0KICB0aGUgb3RoZXIgdGhyZWFkOiBpdCBzdGlsbCB3YWl0cw0KICAgIHRoZXkgaGF2ZSBgeC0tLS0tLS1gIGFuZCBgLS0tLS0tLS1gDQogIGFuZCBvbmNlIGB5YCBoYXMgY29tZTogdGhlIGZpcnN0OiAxIGVycm9yIDc3NyBjb3VudCAxDQogIHRoZSBvdGhlciB0aHJlYWQ6IDEgZXJyb3IgNzc3IGNvdW50IDENCiAgICB0aGV5IGhhdmUgYHgtLS0tLS0tYCBhbmQgYHktLS0tLS0tYA0KYSByZWFkZXIgd2FpdHMsIGFuZCBhbm90aGVyIHRocmVhZCB3cml0ZXMgYHhgIGFuZCByZWFkcywgYnkgYSBjb3B5OiB0cnVlDQogIHRoZSBmaXJzdDogMSBlcnJvciA3NzcgY291bnQgMQ0KICB0aGUgb3RoZXIgdGhyZWFkOiBpdCBzdGlsbCB3YWl0cw0KICAgIHRoZXkgaGF2ZSBgeC0tLS0tLS1gIGFuZCBgLS0tLS0tLS1gDQogIGFuZCBvbmNlIGB5YCBoYXMgY29tZTogdGhlIGZpcnN0OiAxIGVycm9yIDc3NyBjb3VudCAxDQogIHRoZSBvdGhlciB0aHJlYWQ6IDEgZXJyb3IgNzc3IGNvdW50IDENCiAgICB0aGV5IGhhdmUgYHgtLS0tLS0tYCBhbmQgYHktLS0tLS0tYA0K",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

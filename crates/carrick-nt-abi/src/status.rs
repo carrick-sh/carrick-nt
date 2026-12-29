@@ -46,6 +46,9 @@ impl NtStatus {
     /// STATUS_IN_PAGE_ERROR (0xC0000006): The required data was not placed into memory because of an I/O error.
     pub const STATUS_IN_PAGE_ERROR: Self = Self(0xC000_0006);
 
+    /// STATUS_STACK_BUFFER_OVERRUN (0xC0000409): a program has said with `int 0x29` that it's broken.
+    pub const STATUS_STACK_BUFFER_OVERRUN: Self = Self(0xC000_0409);
+
     /// STATUS_FAIL_FAST_EXCEPTION (0xC0000602): a program has ended itself, and nobody was asked.
     pub const STATUS_FAIL_FAST_EXCEPTION: Self = Self(0xC000_0602);
 
@@ -129,6 +132,8 @@ impl NtStatus {
 
     /// STATUS_UNWIND (0xC0000027): A program leaves its frames without an exception.
     pub const STATUS_UNWIND: Self = Self(0xC000_0027);
+    /// STATUS_UNWIND_CONSOLIDATE (0x80000029): A program leaves its frames, and calls a function before they have gone.
+    pub const STATUS_UNWIND_CONSOLIDATE: Self = Self(0x8000_0029);
 
     /// STATUS_FLOAT_DENORMAL_OPERAND (0xC000008D): Floating-point denormal operand.
     pub const STATUS_FLOAT_DENORMAL_OPERAND: Self = Self(0xC000_008D);
