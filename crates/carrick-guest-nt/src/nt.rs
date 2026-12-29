@@ -20,7 +20,7 @@ use carrick_files::Node;
 use carrick_kernel::*;
 use carrick_mem::{NoMemory, Pool, Pooled, Ref, Sys, as_dyn};
 use carrick_nt_abi::{NtHandle, NtStatus, Opens};
-use carrick_nt_payload::Image;
+use carrick_nt_payload::Start;
 use carrick_sync::{Alerts, At, Drain, Locked, ObjectL, SignalsL, Top};
 use carrick_wire::{End, PersonalityName, StartError, check, must, wrong};
 use core::fmt::Write;
@@ -80,13 +80,13 @@ where
     fn name(&self) -> PersonalityName {
         NT
     }
-    /// The payload is looked at here once, so that a bad one never gets a thread, and again as it's loaded.
+    /// Only the head of the payload is looked at here. Its thread reads all of it, and others get a turn meanwhile.
     fn admit(
         &'static self,
         at: &mut At<'_, Top>,
         what: &Launch<S>,
     ) -> Result<Roles<S>, StartError> {
-        let image = Image::read(&what.payload).ok_or(StartError::BadProgram)?;
+        let start = Start::of(&what.payload).ok_or(StartError::BadProgram)?;
         let (object, number) = self.new_program(at)?;
         let process = NtProcess {
             kind: self,
@@ -98,7 +98,7 @@ where
             ending: Locked::new(Ending::NOT_YET),
             image: what.image.and_then(|image| Node::root_of(image).ok()),
             folder: Locked::new(CurrentFolder::FIRST),
-            exceptions: image.start().exceptions,
+            exceptions: start.exceptions,
         };
         let process = Ref::new(at, &self.processes, process)?;
         let (object, number) = self.new_thread(at, Starts::AtOnce)?;

@@ -85,7 +85,7 @@ fn all_from_the_file() -> [Part; 5] {
         ),
         of_a_file(
             Some(Region::Thread),
-            part(pages(0x2_0000, 1), Some(READ), bytes(9, PAGE)),
+            part(pages(0x2_0000, 1), Some(READ), bytes(9 + PAGE as u64, PAGE)),
         ),
         part(
             pages(UserVa::END - PAGE as u64, 1),
@@ -245,10 +245,19 @@ fn a_part_that_makes_no_sense_is_refused() {
 fn a_file_has_all_bytes_or_not() {
     let all = written(START, &all_from_the_file()).expect("an image");
     let image = Image::read(&all).expect("an image");
-    let len = 9 + PAGE as u64;
+    let len = 9 + 2 * PAGE as u64;
     assert!(image.is_in(FileLen(len)));
     assert!(!image.is_in(FileLen(len - 1)), "the last byte isn't there");
     assert!(!image.is_in(FileLen(0)));
+    let [first, ..] = all_from_the_file();
+    let next = Part {
+        pages: pages(0x1_1000, 1),
+        ..first
+    };
+    let twice = written(START, &[first, next]).expect("an image");
+    let twice = Image::read(&twice).expect("an image");
+    assert!(twice.is_in(FileLen(4)), "the file is long enough for both");
+    assert!(!twice.is_in(FileLen(3)), "the same bytes twice");
 }
 #[test]
 fn a_stretch_goes_in_steps() {
@@ -273,16 +282,33 @@ fn a_list_has_a_limit() {
     assert!(Image::read(&most).is_some());
     let more = written(START, &row(Image::MOST_PARTS + 1));
     assert!(more.is_none(), "one part too many");
+
+    let [first, ..] = five();
+    let with = |more: usize| {
+        let own = vec![7; Image::MOST_LEN - 48 - 56 + more];
+        let part = Part {
+            pages: pages(0x1_0000, 1 + Image::MOST_LEN / PAGE),
+            bytes: bytes(0, own.len()),
+            lie: Lie::InTheLaunch,
+            ..first
+        };
+        written_with(START, &[part], &own)
+    };
+    assert_eq!(with(0).map(|all| all.len()), Some(1 << 20));
+    assert!(with(1).is_none(), "a byte too many");
 }
 /// Whoever reads some at a time comes to the same end.
 #[test]
 fn a_list_can_be_read_in_portions() {
     let all = written(START, &row(100)).expect("an image");
-    let mut reading = Reading::new(&all).expect("a head");
-    assert_eq!(reading.goes_on(64), Some(false), "there are 36 more");
-    assert!(reading.ends().is_none(), "nobody has seen the last ones");
-    assert_eq!(reading.goes_on(64), Some(true));
-    let image = reading.ends().expect("an image");
+    let reading = Reading::new(&all).expect("a head");
+    assert_eq!(Start::of(&all), Some(START));
+    let Some(Read::More(reading)) = reading.goes_on(64) else {
+        panic!("there are 36 more");
+    };
+    let Some(Read::All(image)) = reading.goes_on(64) else {
+        panic!("that was all");
+    };
     let whole = Image::read(&all).expect("an image");
     assert!(image.parts().eq(whole.parts()));
 }
@@ -316,6 +342,141 @@ fn keeps_the_rules(image: &Image<'_>, whole: &[u8]) {
     }
     let listed = Image::len(&parts, &[]).expect("a length");
     assert_eq!(listed + brought, whole.len(), "some bytes are nobody's");
+}
+/// The numbers of a part in the order in which they lie there: where it is, how many pages, from where, how many bytes, its rights, its region, and
+/// where its bytes are.
+type Numbers = [u64; 7];
+/// A second reader. It has nothing of the first one, only the rules: they are written down once more here, with numbers that can't wrap.
+fn by_the_rules(all: &[u8]) -> Option<Vec<Numbers>> {
+    const LOWEST: u128 = 0x1_0000;
+    const END: u128 = 0x7fff_ffff_f000;
+    let word = |nth: usize| Cursor::starting(all, nth * 8)?.take::<u64>();
+    if all.len() > 1 << 20 {
+        return None;
+    }
+    for nth in 0..5 {
+        let at = u128::from(word(nth)?);
+        if at >= END {
+            return None;
+        }
+    }
+    let count = usize::try_from(word(5)?)
+        .ok()
+        .filter(|count| *count <= 512)?;
+    let (mut free, mut own) = (LOWEST, 0);
+    let mut parts = vec![];
+    for nth in 0..count {
+        let mut its = [0; 7];
+        for (field, to) in its.iter_mut().enumerate() {
+            *to = word(6 + 7 * nth + field)?
+        }
+        let [start, pages, from, len, rights, begins, lie] = its;
+        let end = u128::from(start) + u128::from(pages) * 4096;
+        let place = start % 4096 == 0 && u128::from(start) >= free && end <= END && pages > 0;
+        // The last word has a half that is always 0.
+        let words = [0, 1, 3, 5, 7].contains(&rights) && begins < 4 && lie < 2;
+        let room = if rights == 0 {
+            0
+        } else {
+            u128::from(pages) * 4096
+        };
+        let bytes = u128::from(len) <= room && u128::from(from) + u128::from(len) < 1 << 64;
+        let goes_on = begins != 0 || nth > 0 && u128::from(start) == free;
+        let follows = lie == 0 || u128::from(from) == own;
+        if !(place && words && bytes && goes_on && follows) {
+            return None;
+        }
+        own += u128::from(lie * len);
+        free = end;
+        parts.push(its)
+    }
+    let behind = all.len() - 8 * (6 + 7 * count);
+    (behind as u128 == own).then_some(parts)
+}
+/// What the first one has found, in the same numbers.
+fn said(image: Image<'_>) -> Vec<Numbers> {
+    let numbers = |its: Part| {
+        let rights = match its.rights.map(|its| (its.write, its.execute)) {
+            None => 0,
+            Some((write, execute)) => 1 + 2 * u64::from(write) + 4 * u64::from(execute),
+        };
+        let begins = match its.begins {
+            None => 0,
+            Some(Region::File) => 1,
+            Some(Region::Own) => 2,
+            Some(Region::Thread) => 3,
+        };
+        let lie = u64::from(its.lie == Lie::InTheLaunch);
+        let (bytes, pages) = (its.bytes, its.pages);
+        [
+            pages.start.get(),
+            pages.pages.0 as u64,
+            bytes.from(),
+            bytes.len(),
+            rights,
+            begins,
+            lie,
+        ]
+    };
+    image.parts().map(numbers).collect()
+}
+/// Each word of some good lists is once each number at which something ends.
+#[test]
+fn a_second_reader_gives_the_same_answer() {
+    let page = PAGE as u64;
+    let edges = [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        page - 1,
+        page,
+        page + 1,
+        0xffff,
+        0x1_0000,
+        0x1_1000,
+        0x1_1001,
+        0x1_4000,
+        0x2_0000,
+        1 << 20,
+        1 << 31,
+        1 << 32,
+        1 << 35,
+        1 << 51,
+        1 << 52,
+        UserVa::END - page,
+        UserVa::END - 1,
+        UserVa::END,
+        1 << 47,
+        1 << 63,
+        0xffff_8000_0000_0000,
+        u64::MAX - page + 1,
+        u64::MAX - 1,
+        u64::MAX,
+    ];
+    let mut images = 0;
+    for good in [&five()[..], &all_from_the_file(), &row(3), &[]] {
+        let good = written(START, good).expect("an image");
+        for at in (0..good.len() - 7).step_by(4) {
+            for edge in edges {
+                let mut all = good.clone();
+                Writer::new(&mut all[at..]).put(&edge).expect("room");
+                let (its, rules) = (Image::read(&all).map(said), by_the_rules(&all));
+                images += usize::from(rules.is_some());
+                assert_eq!(
+                    its, rules,
+                    "the rules say something else: {edge:#x} at {at}"
+                )
+            }
+        }
+    }
+    assert!(images > 1000, "only {images} are programs");
 }
 /// A program may write anything there. It's an image that keeps the rules, or none, and the same answer comes twice and in portions.
 #[test]
@@ -373,15 +534,15 @@ fn whatever_a_program_writes_has_one_answer() {
         let mut reading = Reading::new(&all);
         let portion = 1 + dice.next() % 40;
         let in_portions = loop {
-            let Some(mut its) = reading else { break None };
-            match its.goes_on(portion) {
+            match reading.and_then(|its| its.goes_on(portion)) {
                 None => break None,
-                Some(true) => break its.ends(),
-                Some(false) => reading = Some(its),
+                Some(Read::All(image)) => break Some(image),
+                Some(Read::More(its)) => reading = Some(its),
             }
         };
         assert_eq!(once.is_some(), in_portions.is_some(), "another answer");
         assert_eq!(once.is_some(), Image::read(&all).is_some());
+        assert_eq!(once.map(said), by_the_rules(&all));
         if let Some(image) = once {
             images += 1;
             keeps_the_rules(&image, &all)

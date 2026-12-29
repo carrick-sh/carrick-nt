@@ -11,7 +11,7 @@ use carrick_files::{FileEnd, Name, Node, ReadEnd};
 use carrick_kernel::{Cx, Launch};
 use carrick_mem::{AccessError, Sys, Transfer};
 use carrick_nt_abi::{PageKind, Protection};
-use carrick_nt_payload::{FileLen, Image, PROGRAM, Part, Reading, Region, Stretch};
+use carrick_nt_payload::{FileLen, Image, PROGRAM, Part, Read, Reading, Region, Stretch};
 use carrick_sync::Until;
 use carrick_wire::{StartError, check, index, wrong};
 
@@ -57,10 +57,15 @@ const PORTION: u64 = 64;
 /// Bare: a payload, as anybody may have written it.
 fn list_of<'a, S: Sys>(cx: &mut Cx<'_, S>, payload: &'a [u8]) -> Result<Image<'a>, StartError> {
     let mut reading = Reading::new(payload).ok_or(REFUSED)?;
-    while !reading.goes_on(PORTION).ok_or(REFUSED)? {
-        cx.breathe().map_err(|_| StartError::Killed)?
+    loop {
+        match reading.goes_on(PORTION).ok_or(REFUSED)? {
+            Read::All(image) => return Ok(image),
+            Read::More(its) => reading = its,
+        }
+        if !wrong!(AListIsOneStep) {
+            cx.breathe().map_err(|_| StartError::Killed)?
+        }
     }
-    reading.ends().ok_or(REFUSED)
 }
 /// The one that has the bytes that all launches share. Whether it's long enough is known before any page is there.
 fn file<S: Sys>(
