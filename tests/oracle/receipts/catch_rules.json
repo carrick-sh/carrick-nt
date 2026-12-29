@@ -1,0 +1,55 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "catch_rules",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Datacenter",
+      "build": "26100.34034",
+      "asked_on": "GitHub's Windows machine",
+      "machine_image": "win25-vs2026 20261213.340.1",
+      "library": {
+        "file": "vcruntime140.dll",
+        "version": "14.52.37029.0",
+        "hash_sha256": "eb1ee979bf02324712346e5bdbfc59c785388bc50d18cc2688aae4b0734915a0"
+      }
+    },
+    "source_hash_sha256": "eb3fa6811e64a8b7800699ec9c895096117a3e559fce6b35f1e3c6b54755ee06",
+    "binary_hash_sha256": "07e438c18f278c5d4a0a7be0e4a8bd7f2fed0384490995a216ae55b44fd9f047",
+    "captured_at_utc": "2026-12-29T01:00:42Z",
+    "runs": 20,
+    "took_ms": [
+      19,
+      15,
+      15,
+      13,
+      12,
+      12,
+      11,
+      11,
+      12,
+      11,
+      12,
+      14,
+      14,
+      16,
+      14,
+      14,
+      14,
+      15,
+      12,
+      12
+    ]
+  },
+  "execution": {
+    "command": [
+      "catch_rules.exe"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "plan => 1 6 8 end\r\nplan 1:One => 1 c gets1 2 3 5 d drops1 6 8 end\r\nplan 1:Two => 1 c b gets1 7 drops1 8 end\r\nplan 6:One => 1 6 b a drops6 out\r\nplan 6:Two => 1 6 b gets6 7 drops6 8 end\r\nplan 8:One => 1 6 8 a drops8 out\r\nplan 8:Two => 1 6 8 a drops8 out\r\nplan 1:One 2:One => 1 c gets1 2 drops1 b a drops2 out\r\nplan 1:One 3:One => 1 c gets1 2 3 4 drops3 5 d drops1 6 8 end\r\nplan 1:One 5:One => 1 c gets1 2 3 5 d drops1 b a drops5 out\r\nplan 1:One 3:One 4:One => 1 c gets1 2 3 4 drops3 d drops1 b a drops4 out\r\nplan 1:One 3:Two 5:One => 1 c gets1 2 3 4 drops3 5 d drops1 b a drops5 out\r\nplan 1:One 2:Two => 1 c gets1 2 drops1 b gets2 7 drops2 8 end\r\nplan 1:One 3:Two => 1 c gets1 2 3 4 drops3 5 d drops1 6 8 end\r\nplan 1:One 5:Two => 1 c gets1 2 3 5 d drops1 b gets5 7 drops5 8 end\r\nplan 1:One 3:One 4:Two => 1 c gets1 2 3 4 drops3 d drops1 b gets4 7 drops4 8 end\r\nplan 1:One 3:Two 5:Two => 1 c gets1 2 3 4 drops3 5 d drops1 b gets5 7 drops5 8 end\r\nplan 1:One 6:One => 1 c gets1 2 3 5 d drops1 6 b a drops6 out\r\nplan 1:One 3:One 6:One => 1 c gets1 2 3 4 drops3 5 d drops1 6 b a drops6 out\r\nplan 1:Two 7:One => 1 c b gets1 7 drops1 a drops7 out\r\nplan 1:Two 8:One => 1 c b gets1 7 drops1 8 a drops8 out\r\nplan 1:One 2:Two 7:One => 1 c gets1 2 drops1 b gets2 7 drops2 a drops7 out\r\nplan 1:One 3:One 4:Two 7:One => 1 c gets1 2 3 4 drops3 d drops1 b gets4 7 drops4 a drops7 out\r\nplan 1:One 3:One 4:Two 8:One => 1 c gets1 2 3 4 drops3 d drops1 b gets4 7 drops4 8 a drops8 out\r\nplan 1:One 6:Two => 1 c gets1 2 3 5 d drops1 6 b gets6 7 drops6 8 end\r\nplan 1:One 3:One 6:Two => 1 c gets1 2 3 4 drops3 5 d drops1 6 b gets6 7 drops6 8 end\r\nplan 1:Two 7:Two => 1 c b gets1 7 drops1 a drops7 out\r\nplan 1:Two 8:Two => 1 c b gets1 7 drops1 8 a drops8 out\r\nplan 1:One 2:Two 7:Two => 1 c gets1 2 drops1 b gets2 7 drops2 a drops7 out\r\nplan 1:One 3:One 4:Two 7:Two => 1 c gets1 2 3 4 drops3 d drops1 b gets4 7 drops4 a drops7 out\r\nplan 1:One 3:One 4:Two 8:Two => 1 c gets1 2 3 4 drops3 d drops1 b gets4 7 drops4 8 a drops8 out\r\nplan 1:One 3:One 4:Two 7:Two => 1 c gets1 2 3 4 drops3 d drops1 b gets4 7 drops4 a drops7 out\r\n",
+    "stdout_base64": "cGxhbiA9PiAxIDYgOCBlbmQNCnBsYW4gMTpPbmUgPT4gMSBjIGdldHMxIDIgMyA1IGQgZHJvcHMxIDYgOCBlbmQNCnBsYW4gMTpUd28gPT4gMSBjIGIgZ2V0czEgNyBkcm9wczEgOCBlbmQNCnBsYW4gNjpPbmUgPT4gMSA2IGIgYSBkcm9wczYgb3V0DQpwbGFuIDY6VHdvID0+IDEgNiBiIGdldHM2IDcgZHJvcHM2IDggZW5kDQpwbGFuIDg6T25lID0+IDEgNiA4IGEgZHJvcHM4IG91dA0KcGxhbiA4OlR3byA9PiAxIDYgOCBhIGRyb3BzOCBvdXQNCnBsYW4gMTpPbmUgMjpPbmUgPT4gMSBjIGdldHMxIDIgZHJvcHMxIGIgYSBkcm9wczIgb3V0DQpwbGFuIDE6T25lIDM6T25lID0+IDEgYyBnZXRzMSAyIDMgNCBkcm9wczMgNSBkIGRyb3BzMSA2IDggZW5kDQpwbGFuIDE6T25lIDU6T25lID0+IDEgYyBnZXRzMSAyIDMgNSBkIGRyb3BzMSBiIGEgZHJvcHM1IG91dA0KcGxhbiAxOk9uZSAzOk9uZSA0Ok9uZSA9PiAxIGMgZ2V0czEgMiAzIDQgZHJvcHMzIGQgZHJvcHMxIGIgYSBkcm9wczQgb3V0DQpwbGFuIDE6T25lIDM6VHdvIDU6T25lID0+IDEgYyBnZXRzMSAyIDMgNCBkcm9wczMgNSBkIGRyb3BzMSBiIGEgZHJvcHM1IG91dA0KcGxhbiAxOk9uZSAyOlR3byA9PiAxIGMgZ2V0czEgMiBkcm9wczEgYiBnZXRzMiA3IGRyb3BzMiA4IGVuZA0KcGxhbiAxOk9uZSAzOlR3byA9PiAxIGMgZ2V0czEgMiAzIDQgZHJvcHMzIDUgZCBkcm9wczEgNiA4IGVuZA0KcGxhbiAxOk9uZSA1OlR3byA9PiAxIGMgZ2V0czEgMiAzIDUgZCBkcm9wczEgYiBnZXRzNSA3IGRyb3BzNSA4IGVuZA0KcGxhbiAxOk9uZSAzOk9uZSA0OlR3byA9PiAxIGMgZ2V0czEgMiAzIDQgZHJvcHMzIGQgZHJvcHMxIGIgZ2V0czQgNyBkcm9wczQgOCBlbmQNCnBsYW4gMTpPbmUgMzpUd28gNTpUd28gPT4gMSBjIGdldHMxIDIgMyA0IGRyb3BzMyA1IGQgZHJvcHMxIGIgZ2V0czUgNyBkcm9wczUgOCBlbmQNCnBsYW4gMTpPbmUgNjpPbmUgPT4gMSBjIGdldHMxIDIgMyA1IGQgZHJvcHMxIDYgYiBhIGRyb3BzNiBvdXQNCnBsYW4gMTpPbmUgMzpPbmUgNjpPbmUgPT4gMSBjIGdldHMxIDIgMyA0IGRyb3BzMyA1IGQgZHJvcHMxIDYgYiBhIGRyb3BzNiBvdXQNCnBsYW4gMTpUd28gNzpPbmUgPT4gMSBjIGIgZ2V0czEgNyBkcm9wczEgYSBkcm9wczcgb3V0DQpwbGFuIDE6VHdvIDg6T25lID0+IDEgYyBiIGdldHMxIDcgZHJvcHMxIDggYSBkcm9wczggb3V0DQpwbGFuIDE6T25lIDI6VHdvIDc6T25lID0+IDEgYyBnZXRzMSAyIGRyb3BzMSBiIGdldHMyIDcgZHJvcHMyIGEgZHJvcHM3IG91dA0KcGxhbiAxOk9uZSAzOk9uZSA0OlR3byA3Ok9uZSA9PiAxIGMgZ2V0czEgMiAzIDQgZHJvcHMzIGQgZHJvcHMxIGIgZ2V0czQgNyBkcm9wczQgYSBkcm9wczcgb3V0DQpwbGFuIDE6T25lIDM6T25lIDQ6VHdvIDg6T25lID0+IDEgYyBnZXRzMSAyIDMgNCBkcm9wczMgZCBkcm9wczEgYiBnZXRzNCA3IGRyb3BzNCA4IGEgZHJvcHM4IG91dA0KcGxhbiAxOk9uZSA2OlR3byA9PiAxIGMgZ2V0czEgMiAzIDUgZCBkcm9wczEgNiBiIGdldHM2IDcgZHJvcHM2IDggZW5kDQpwbGFuIDE6T25lIDM6T25lIDY6VHdvID0+IDEgYyBnZXRzMSAyIDMgNCBkcm9wczMgNSBkIGRyb3BzMSA2IGIgZ2V0czYgNyBkcm9wczYgOCBlbmQNCnBsYW4gMTpUd28gNzpUd28gPT4gMSBjIGIgZ2V0czEgNyBkcm9wczEgYSBkcm9wczcgb3V0DQpwbGFuIDE6VHdvIDg6VHdvID0+IDEgYyBiIGdldHMxIDcgZHJvcHMxIDggYSBkcm9wczggb3V0DQpwbGFuIDE6T25lIDI6VHdvIDc6VHdvID0+IDEgYyBnZXRzMSAyIGRyb3BzMSBiIGdldHMyIDcgZHJvcHMyIGEgZHJvcHM3IG91dA0KcGxhbiAxOk9uZSAzOk9uZSA0OlR3byA3OlR3byA9PiAxIGMgZ2V0czEgMiAzIDQgZHJvcHMzIGQgZHJvcHMxIGIgZ2V0czQgNyBkcm9wczQgYSBkcm9wczcgb3V0DQpwbGFuIDE6T25lIDM6T25lIDQ6VHdvIDg6VHdvID0+IDEgYyBnZXRzMSAyIDMgNCBkcm9wczMgZCBkcm9wczEgYiBnZXRzNCA3IGRyb3BzNCA4IGEgZHJvcHM4IG91dA0KcGxhbiAxOk9uZSAzOk9uZSA0OlR3byA3OlR3byA9PiAxIGMgZ2V0czEgMiAzIDQgZHJvcHMzIGQgZHJvcHMxIGIgZ2V0czQgNyBkcm9wczQgYSBkcm9wczcgb3V0DQo=",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

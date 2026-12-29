@@ -1,0 +1,55 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "rust_panics",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Datacenter",
+      "build": "26100.34034",
+      "asked_on": "GitHub's Windows machine",
+      "machine_image": "win25-vs2026 20261213.340.1",
+      "library": {
+        "file": "vcruntime140.dll",
+        "version": "14.52.37029.0",
+        "hash_sha256": "eb1ee979bf02324712346e5bdbfc59c785388bc50d18cc2688aae4b0734915a0"
+      }
+    },
+    "source_hash_sha256": "6405803b0949f55cb3bf1bec7874782ff4d20bd0aefb5f669eb48ea24759b697",
+    "binary_hash_sha256": "63dc424142de02cc2a0f216e392a5c2918cbbe510c40d332f805b61f0cd0d4c7",
+    "captured_at_utc": "2026-12-29T01:00:38Z",
+    "runs": 20,
+    "took_ms": [
+      32,
+      16,
+      15,
+      14,
+      15,
+      14,
+      14,
+      15,
+      15,
+      17,
+      15,
+      15,
+      15,
+      15,
+      15,
+      15,
+      17,
+      16,
+      15,
+      14
+    ]
+  },
+  "execution": {
+    "command": [
+      "rust_panics.exe"
+    ],
+    "exit_code": 7,
+    "stdout_raw": "how it looks\n  Windows hears 0xe06d7363 flags 0x81 with 4: 0x19930520, something true, a table true, the program true\n  one goes, panicking: true\n  caught a text, one\nnothing happens\n  it came back\na text\n  caught a text, one\na string\n  caught a text, two 2\nfive numbers\n  caught five numbers, [1, 2, 3, 4, 5]\nthree go\n  three goes, panicking: false\n  four goes, panicking: true\n  two goes, panicking: true\n  one goes, panicking: true\n  caught a text, and then\na loop\n  first goes, panicking: false\n  second goes, panicking: true\n  caught a text, in the second\nan index\n  caught a string, index out of bounds: the len is 0 but the index is 1\n300 deep\n  caught a text, at the bottom\n  301 went\nmuch on the stack\n  much goes, panicking: true\n  caught a text, with much on the stack\ncaught, and another one\n  one goes, panicking: true\n  two goes, panicking: true\n  caught a string, after a text, the first\ncaught, and the same one goes on\n  two goes, panicking: true\n  caught five numbers, [9, 9, 9, 9, 9]\ncaught while another one is on its way\n  the inner one goes, panicking: true\n  while it goes: true, panicking: true\n  the outer one goes, panicking: true\n  caught a text, the first\na thousand: 499500\n  one goes, panicking: true\n  a thread's own goes, panicking: false\na thread: a text, in a thread\nfour threads at once: [100, 100, 100, 100]\n",
+    "stdout_base64": "aG93IGl0IGxvb2tzCiAgV2luZG93cyBoZWFycyAweGUwNmQ3MzYzIGZsYWdzIDB4ODEgd2l0aCA0OiAweDE5OTMwNTIwLCBzb21ldGhpbmcgdHJ1ZSwgYSB0YWJsZSB0cnVlLCB0aGUgcHJvZ3JhbSB0cnVlCiAgb25lIGdvZXMsIHBhbmlja2luZzogdHJ1ZQogIGNhdWdodCBhIHRleHQsIG9uZQpub3RoaW5nIGhhcHBlbnMKICBpdCBjYW1lIGJhY2sKYSB0ZXh0CiAgY2F1Z2h0IGEgdGV4dCwgb25lCmEgc3RyaW5nCiAgY2F1Z2h0IGEgdGV4dCwgdHdvIDIKZml2ZSBudW1iZXJzCiAgY2F1Z2h0IGZpdmUgbnVtYmVycywgWzEsIDIsIDMsIDQsIDVdCnRocmVlIGdvCiAgdGhyZWUgZ29lcywgcGFuaWNraW5nOiBmYWxzZQogIGZvdXIgZ29lcywgcGFuaWNraW5nOiB0cnVlCiAgdHdvIGdvZXMsIHBhbmlja2luZzogdHJ1ZQogIG9uZSBnb2VzLCBwYW5pY2tpbmc6IHRydWUKICBjYXVnaHQgYSB0ZXh0LCBhbmQgdGhlbgphIGxvb3AKICBmaXJzdCBnb2VzLCBwYW5pY2tpbmc6IGZhbHNlCiAgc2Vjb25kIGdvZXMsIHBhbmlja2luZzogdHJ1ZQogIGNhdWdodCBhIHRleHQsIGluIHRoZSBzZWNvbmQKYW4gaW5kZXgKICBjYXVnaHQgYSBzdHJpbmcsIGluZGV4IG91dCBvZiBib3VuZHM6IHRoZSBsZW4gaXMgMCBidXQgdGhlIGluZGV4IGlzIDEKMzAwIGRlZXAKICBjYXVnaHQgYSB0ZXh0LCBhdCB0aGUgYm90dG9tCiAgMzAxIHdlbnQKbXVjaCBvbiB0aGUgc3RhY2sKICBtdWNoIGdvZXMsIHBhbmlja2luZzogdHJ1ZQogIGNhdWdodCBhIHRleHQsIHdpdGggbXVjaCBvbiB0aGUgc3RhY2sKY2F1Z2h0LCBhbmQgYW5vdGhlciBvbmUKICBvbmUgZ29lcywgcGFuaWNraW5nOiB0cnVlCiAgdHdvIGdvZXMsIHBhbmlja2luZzogdHJ1ZQogIGNhdWdodCBhIHN0cmluZywgYWZ0ZXIgYSB0ZXh0LCB0aGUgZmlyc3QKY2F1Z2h0LCBhbmQgdGhlIHNhbWUgb25lIGdvZXMgb24KICB0d28gZ29lcywgcGFuaWNraW5nOiB0cnVlCiAgY2F1Z2h0IGZpdmUgbnVtYmVycywgWzksIDksIDksIDksIDldCmNhdWdodCB3aGlsZSBhbm90aGVyIG9uZSBpcyBvbiBpdHMgd2F5CiAgdGhlIGlubmVyIG9uZSBnb2VzLCBwYW5pY2tpbmc6IHRydWUKICB3aGlsZSBpdCBnb2VzOiB0cnVlLCBwYW5pY2tpbmc6IHRydWUKICB0aGUgb3V0ZXIgb25lIGdvZXMsIHBhbmlja2luZzogdHJ1ZQogIGNhdWdodCBhIHRleHQsIHRoZSBmaXJzdAphIHRob3VzYW5kOiA0OTk1MDAKICBvbmUgZ29lcywgcGFuaWNraW5nOiB0cnVlCiAgYSB0aHJlYWQncyBvd24gZ29lcywgcGFuaWNraW5nOiBmYWxzZQphIHRocmVhZDogYSB0ZXh0LCBpbiBhIHRocmVhZApmb3VyIHRocmVhZHMgYXQgb25jZTogWzEwMCwgMTAwLCAxMDAsIDEwMF0K",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

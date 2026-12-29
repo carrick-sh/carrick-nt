@@ -1,0 +1,55 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "seh_rules",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Datacenter",
+      "build": "26100.34034",
+      "asked_on": "GitHub's Windows machine",
+      "machine_image": "win25-vs2026 20261213.340.1",
+      "library": {
+        "file": "vcruntime140.dll",
+        "version": "14.52.37029.0",
+        "hash_sha256": "eb1ee979bf02324712346e5bdbfc59c785388bc50d18cc2688aae4b0734915a0"
+      }
+    },
+    "source_hash_sha256": "e3e7e1f4ee6764059b127d8934f14d3d0f29fbdee1cc2d3226b4f4e4eeaf978c",
+    "binary_hash_sha256": "8ef650ab0416c6d2c855ff2f6e8fcc181cd036fb112d39e5feb7fc60187e0725",
+    "captured_at_utc": "2026-12-29T01:00:42Z",
+    "runs": 20,
+    "took_ms": [
+      19,
+      12,
+      12,
+      12,
+      11,
+      13,
+      15,
+      14,
+      15,
+      15,
+      15,
+      12,
+      11,
+      11,
+      11,
+      11,
+      11,
+      11,
+      11,
+      11
+    ]
+  },
+  "execution": {
+    "command": [
+      "seh_rules.exe"
+    ],
+    "exit_code": 7,
+    "stdout_raw": "nothing fails: 1 2 finally0 3 whole\r\n1, the inner one takes it: 1 inner?0xe0000001 inner takes 0xe0000001 2 finally0 3 whole\r\n1, the outer one takes it: 1 inner?0xe0000001 outer?0xe0000001 outer takes 0xe0000001\r\n1, neither takes it: 1 inner?0xe0000001 outer?0xe0000001 guard takes 0xe0000001\r\n1, the inner one goes on: 1 inner?0xe0000001 and goes on 2 finally0 3 whole\r\n1, the outer one goes on: 1 inner?0xe0000001 outer?0xe0000001 and goes on 2 finally0 3 whole\r\n2, the outer one takes it: 1 2 outer?0xe0000002 finally1 outer takes 0xe0000002\r\n2, nobody takes it: 1 2 outer?0xe0000002 finally1 guard takes 0xe0000002\r\n2, the outer one goes on: 1 2 outer?0xe0000002 and goes on finally0 3 whole\r\n3, the outer one takes it: 1 2 finally0 3 outer?0xe0000003 outer takes 0xe0000003\r\n1 and then 2: 1 inner?0xe0000001 inner takes 0xe0000001 2 outer?0xe0000002 finally1 outer takes 0xe0000002\r\n1 reads nowhere: 1 inner?0xc0000005 inner takes 0xc0000005 2 finally0 3 whole\r\nthe inner one answers 2: 1 inner?0xe0000001 inner takes 0xe0000001 2 finally0 3 whole\r\nthe inner one answers -2: 1 inner?0xe0000001 and goes on 2 finally0 3 whole\r\nthe inner one answers the highest number: 1 inner?0xe0000001 inner takes 0xe0000001 2 finally0 3 whole\r\nthe inner one answers the lowest number: 1 inner?0xe0000001 and goes on 2 finally0 3 whole\r\nit can't go on, and does: 1 inner?0xe0000001 inner?0xc0000025 outer?0xc0000025 outer takes 0xc0000025\r\nthe finally fails too: 1 2 outer?0xe0000002 finally1 outer?0xe0000004 outer takes 0xe0000004\r\n  and nobody takes either: 1 2 outer?0xe0000002 finally1 outer?0xe0000004 guard takes 0xe0000004\r\nthe outer filter fails too: 1 inner?0xe0000001 outer?0xe0000001 inner?0xe0000005 outer?0xe0000005 outer takes 0xe0000005\r\nonly the finally fails: 1 2 finally0 outer?0xe0000004 outer takes 0xe0000004\r\nthe current one, before all: (a place with 0, a place with 0)\r\n  the same places again: yes\r\n  1, the inner one takes it: 1 inner?0xe0000001 (a place with 0, a place with 0) inner takes 0xe0000001 (a place with 0, a place with 0) 2 finally0 (a place with 0, a place with 0) 3 whole\r\n  2, the outer one takes it: 1 2 outer?0xe0000002 (a place with 0, a place with 0) finally1 (a place with 0, a place with 0) outer takes 0xe0000002 (a place with 0, a place with 0)\r\n  1, the inner one goes on: 1 inner?0xe0000001 (a place with 0, a place with 0) and goes on 2 finally0 (a place with 0, a place with 0) 3 whole\r\n  and afterwards: (a place with 0, a place with 0)\r\non another thread: (a place with 0, a place with 0)\r\n  the same places as on the first: no no\r\n  1, the inner one takes it: 1 inner?0xe0000001 (a place with 0, a place with 0) inner takes 0xe0000001 (a place with 0, a place with 0) 2 finally0 (a place with 0, a place with 0) 3 whole\r\n",
+    "stdout_base64": "bm90aGluZyBmYWlsczogMSAyIGZpbmFsbHkwIDMgd2hvbGUNCjEsIHRoZSBpbm5lciBvbmUgdGFrZXMgaXQ6IDEgaW5uZXI/MHhlMDAwMDAwMSBpbm5lciB0YWtlcyAweGUwMDAwMDAxIDIgZmluYWxseTAgMyB3aG9sZQ0KMSwgdGhlIG91dGVyIG9uZSB0YWtlcyBpdDogMSBpbm5lcj8weGUwMDAwMDAxIG91dGVyPzB4ZTAwMDAwMDEgb3V0ZXIgdGFrZXMgMHhlMDAwMDAwMQ0KMSwgbmVpdGhlciB0YWtlcyBpdDogMSBpbm5lcj8weGUwMDAwMDAxIG91dGVyPzB4ZTAwMDAwMDEgZ3VhcmQgdGFrZXMgMHhlMDAwMDAwMQ0KMSwgdGhlIGlubmVyIG9uZSBnb2VzIG9uOiAxIGlubmVyPzB4ZTAwMDAwMDEgYW5kIGdvZXMgb24gMiBmaW5hbGx5MCAzIHdob2xlDQoxLCB0aGUgb3V0ZXIgb25lIGdvZXMgb246IDEgaW5uZXI/MHhlMDAwMDAwMSBvdXRlcj8weGUwMDAwMDAxIGFuZCBnb2VzIG9uIDIgZmluYWxseTAgMyB3aG9sZQ0KMiwgdGhlIG91dGVyIG9uZSB0YWtlcyBpdDogMSAyIG91dGVyPzB4ZTAwMDAwMDIgZmluYWxseTEgb3V0ZXIgdGFrZXMgMHhlMDAwMDAwMg0KMiwgbm9ib2R5IHRha2VzIGl0OiAxIDIgb3V0ZXI/MHhlMDAwMDAwMiBmaW5hbGx5MSBndWFyZCB0YWtlcyAweGUwMDAwMDAyDQoyLCB0aGUgb3V0ZXIgb25lIGdvZXMgb246IDEgMiBvdXRlcj8weGUwMDAwMDAyIGFuZCBnb2VzIG9uIGZpbmFsbHkwIDMgd2hvbGUNCjMsIHRoZSBvdXRlciBvbmUgdGFrZXMgaXQ6IDEgMiBmaW5hbGx5MCAzIG91dGVyPzB4ZTAwMDAwMDMgb3V0ZXIgdGFrZXMgMHhlMDAwMDAwMw0KMSBhbmQgdGhlbiAyOiAxIGlubmVyPzB4ZTAwMDAwMDEgaW5uZXIgdGFrZXMgMHhlMDAwMDAwMSAyIG91dGVyPzB4ZTAwMDAwMDIgZmluYWxseTEgb3V0ZXIgdGFrZXMgMHhlMDAwMDAwMg0KMSByZWFkcyBub3doZXJlOiAxIGlubmVyPzB4YzAwMDAwMDUgaW5uZXIgdGFrZXMgMHhjMDAwMDAwNSAyIGZpbmFsbHkwIDMgd2hvbGUNCnRoZSBpbm5lciBvbmUgYW5zd2VycyAyOiAxIGlubmVyPzB4ZTAwMDAwMDEgaW5uZXIgdGFrZXMgMHhlMDAwMDAwMSAyIGZpbmFsbHkwIDMgd2hvbGUNCnRoZSBpbm5lciBvbmUgYW5zd2VycyAtMjogMSBpbm5lcj8weGUwMDAwMDAxIGFuZCBnb2VzIG9uIDIgZmluYWxseTAgMyB3aG9sZQ0KdGhlIGlubmVyIG9uZSBhbnN3ZXJzIHRoZSBoaWdoZXN0IG51bWJlcjogMSBpbm5lcj8weGUwMDAwMDAxIGlubmVyIHRha2VzIDB4ZTAwMDAwMDEgMiBmaW5hbGx5MCAzIHdob2xlDQp0aGUgaW5uZXIgb25lIGFuc3dlcnMgdGhlIGxvd2VzdCBudW1iZXI6IDEgaW5uZXI/MHhlMDAwMDAwMSBhbmQgZ29lcyBvbiAyIGZpbmFsbHkwIDMgd2hvbGUNCml0IGNhbid0IGdvIG9uLCBhbmQgZG9lczogMSBpbm5lcj8weGUwMDAwMDAxIGlubmVyPzB4YzAwMDAwMjUgb3V0ZXI/MHhjMDAwMDAyNSBvdXRlciB0YWtlcyAweGMwMDAwMDI1DQp0aGUgZmluYWxseSBmYWlscyB0b286IDEgMiBvdXRlcj8weGUwMDAwMDAyIGZpbmFsbHkxIG91dGVyPzB4ZTAwMDAwMDQgb3V0ZXIgdGFrZXMgMHhlMDAwMDAwNA0KICBhbmQgbm9ib2R5IHRha2VzIGVpdGhlcjogMSAyIG91dGVyPzB4ZTAwMDAwMDIgZmluYWxseTEgb3V0ZXI/MHhlMDAwMDAwNCBndWFyZCB0YWtlcyAweGUwMDAwMDA0DQp0aGUgb3V0ZXIgZmlsdGVyIGZhaWxzIHRvbzogMSBpbm5lcj8weGUwMDAwMDAxIG91dGVyPzB4ZTAwMDAwMDEgaW5uZXI/MHhlMDAwMDAwNSBvdXRlcj8weGUwMDAwMDA1IG91dGVyIHRha2VzIDB4ZTAwMDAwMDUNCm9ubHkgdGhlIGZpbmFsbHkgZmFpbHM6IDEgMiBmaW5hbGx5MCBvdXRlcj8weGUwMDAwMDA0IG91dGVyIHRha2VzIDB4ZTAwMDAwMDQNCnRoZSBjdXJyZW50IG9uZSwgYmVmb3JlIGFsbDogKGEgcGxhY2Ugd2l0aCAwLCBhIHBsYWNlIHdpdGggMCkNCiAgdGhlIHNhbWUgcGxhY2VzIGFnYWluOiB5ZXMNCiAgMSwgdGhlIGlubmVyIG9uZSB0YWtlcyBpdDogMSBpbm5lcj8weGUwMDAwMDAxIChhIHBsYWNlIHdpdGggMCwgYSBwbGFjZSB3aXRoIDApIGlubmVyIHRha2VzIDB4ZTAwMDAwMDEgKGEgcGxhY2Ugd2l0aCAwLCBhIHBsYWNlIHdpdGggMCkgMiBmaW5hbGx5MCAoYSBwbGFjZSB3aXRoIDAsIGEgcGxhY2Ugd2l0aCAwKSAzIHdob2xlDQogIDIsIHRoZSBvdXRlciBvbmUgdGFrZXMgaXQ6IDEgMiBvdXRlcj8weGUwMDAwMDAyIChhIHBsYWNlIHdpdGggMCwgYSBwbGFjZSB3aXRoIDApIGZpbmFsbHkxIChhIHBsYWNlIHdpdGggMCwgYSBwbGFjZSB3aXRoIDApIG91dGVyIHRha2VzIDB4ZTAwMDAwMDIgKGEgcGxhY2Ugd2l0aCAwLCBhIHBsYWNlIHdpdGggMCkNCiAgMSwgdGhlIGlubmVyIG9uZSBnb2VzIG9uOiAxIGlubmVyPzB4ZTAwMDAwMDEgKGEgcGxhY2Ugd2l0aCAwLCBhIHBsYWNlIHdpdGggMCkgYW5kIGdvZXMgb24gMiBmaW5hbGx5MCAoYSBwbGFjZSB3aXRoIDAsIGEgcGxhY2Ugd2l0aCAwKSAzIHdob2xlDQogIGFuZCBhZnRlcndhcmRzOiAoYSBwbGFjZSB3aXRoIDAsIGEgcGxhY2Ugd2l0aCAwKQ0Kb24gYW5vdGhlciB0aHJlYWQ6IChhIHBsYWNlIHdpdGggMCwgYSBwbGFjZSB3aXRoIDApDQogIHRoZSBzYW1lIHBsYWNlcyBhcyBvbiB0aGUgZmlyc3Q6IG5vIG5vDQogIDEsIHRoZSBpbm5lciBvbmUgdGFrZXMgaXQ6IDEgaW5uZXI/MHhlMDAwMDAwMSAoYSBwbGFjZSB3aXRoIDAsIGEgcGxhY2Ugd2l0aCAwKSBpbm5lciB0YWtlcyAweGUwMDAwMDAxIChhIHBsYWNlIHdpdGggMCwgYSBwbGFjZSB3aXRoIDApIDIgZmluYWxseTAgKGEgcGxhY2Ugd2l0aCAwLCBhIHBsYWNlIHdpdGggMCkgMyB3aG9sZQ0K",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

@@ -1,0 +1,56 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "rust_panics",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Datacenter",
+      "build": "26100.34034",
+      "asked_on": "GitHub's Windows machine",
+      "machine_image": "win25-vs2026 20261213.340.1",
+      "library": {
+        "file": "vcruntime140.dll",
+        "version": "14.52.37029.0",
+        "hash_sha256": "eb1ee979bf02324712346e5bdbfc59c785388bc50d18cc2688aae4b0734915a0"
+      }
+    },
+    "source_hash_sha256": "6405803b0949f55cb3bf1bec7874782ff4d20bd0aefb5f669eb48ea24759b697",
+    "binary_hash_sha256": "63dc424142de02cc2a0f216e392a5c2918cbbe510c40d332f805b61f0cd0d4c7",
+    "captured_at_utc": "2026-12-29T01:00:41Z",
+    "runs": 20,
+    "took_ms": [
+      17,
+      11,
+      11,
+      12,
+      11,
+      11,
+      12,
+      12,
+      11,
+      11,
+      11,
+      11,
+      11,
+      12,
+      11,
+      12,
+      11,
+      12,
+      11,
+      11
+    ]
+  },
+  "execution": {
+    "command": [
+      "rust_panics.exe",
+      "current-exception"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "  before all: a place with 0, a place with 0\na panic\n  on its way: a place with 0, a place with 0\n  caught a text, the first\n  afterwards: a place with 0, a place with 0\na panic\na second one meanwhile\n  on its way: a place with 0, a place with 0\n  caught a text, the second\n  the first is still on its way: a place with 0, a place with 0\n  caught a text, the first\n  afterwards: a place with 0, a place with 0\n  on another thread: a place with 0, a place with 0\na panic there\n  on its way: a place with 0, a place with 0\n  caught a text, the first\n  afterwards: a place with 0, a place with 0\n  it came back: true\n",
+    "stdout_base64": "ICBiZWZvcmUgYWxsOiBhIHBsYWNlIHdpdGggMCwgYSBwbGFjZSB3aXRoIDAKYSBwYW5pYwogIG9uIGl0cyB3YXk6IGEgcGxhY2Ugd2l0aCAwLCBhIHBsYWNlIHdpdGggMAogIGNhdWdodCBhIHRleHQsIHRoZSBmaXJzdAogIGFmdGVyd2FyZHM6IGEgcGxhY2Ugd2l0aCAwLCBhIHBsYWNlIHdpdGggMAphIHBhbmljCmEgc2Vjb25kIG9uZSBtZWFud2hpbGUKICBvbiBpdHMgd2F5OiBhIHBsYWNlIHdpdGggMCwgYSBwbGFjZSB3aXRoIDAKICBjYXVnaHQgYSB0ZXh0LCB0aGUgc2Vjb25kCiAgdGhlIGZpcnN0IGlzIHN0aWxsIG9uIGl0cyB3YXk6IGEgcGxhY2Ugd2l0aCAwLCBhIHBsYWNlIHdpdGggMAogIGNhdWdodCBhIHRleHQsIHRoZSBmaXJzdAogIGFmdGVyd2FyZHM6IGEgcGxhY2Ugd2l0aCAwLCBhIHBsYWNlIHdpdGggMAogIG9uIGFub3RoZXIgdGhyZWFkOiBhIHBsYWNlIHdpdGggMCwgYSBwbGFjZSB3aXRoIDAKYSBwYW5pYyB0aGVyZQogIG9uIGl0cyB3YXk6IGEgcGxhY2Ugd2l0aCAwLCBhIHBsYWNlIHdpdGggMAogIGNhdWdodCBhIHRleHQsIHRoZSBmaXJzdAogIGFmdGVyd2FyZHM6IGEgcGxhY2Ugd2l0aCAwLCBhIHBsYWNlIHdpdGggMAogIGl0IGNhbWUgYmFjazogdHJ1ZQo=",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

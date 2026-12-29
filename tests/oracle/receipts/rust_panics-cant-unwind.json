@@ -1,0 +1,56 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "rust_panics",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Datacenter",
+      "build": "26100.34034",
+      "asked_on": "GitHub's Windows machine",
+      "machine_image": "win25-vs2026 20261213.340.1",
+      "library": {
+        "file": "vcruntime140.dll",
+        "version": "14.52.37029.0",
+        "hash_sha256": "eb1ee979bf02324712346e5bdbfc59c785388bc50d18cc2688aae4b0734915a0"
+      }
+    },
+    "source_hash_sha256": "6405803b0949f55cb3bf1bec7874782ff4d20bd0aefb5f669eb48ea24759b697",
+    "binary_hash_sha256": "63dc424142de02cc2a0f216e392a5c2918cbbe510c40d332f805b61f0cd0d4c7",
+    "captured_at_utc": "2026-12-29T01:00:40Z",
+    "runs": 20,
+    "took_ms": [
+      86,
+      52,
+      52,
+      60,
+      56,
+      49,
+      49,
+      49,
+      48,
+      50,
+      56,
+      49,
+      55,
+      56,
+      51,
+      50,
+      49,
+      49,
+      54,
+      53
+    ]
+  },
+  "execution": {
+    "command": [
+      "rust_panics.exe",
+      "cant-unwind"
+    ],
+    "exit_code": -1073740791,
+    "stdout_raw": "through a function of C\n  one goes, panicking: true\n",
+    "stdout_base64": "dGhyb3VnaCBhIGZ1bmN0aW9uIG9mIEMKICBvbmUgZ29lcywgcGFuaWNraW5nOiB0cnVlCg==",
+    "stderr_raw": "thread caused non-unwinding panic. aborting.\n",
+    "stderr_base64": "dGhyZWFkIGNhdXNlZCBub24tdW53aW5kaW5nIHBhbmljLiBhYm9ydGluZy4K"
+  }
+}

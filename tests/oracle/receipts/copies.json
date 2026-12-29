@@ -1,0 +1,55 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "copies",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Datacenter",
+      "build": "26100.34034",
+      "asked_on": "GitHub's Windows machine",
+      "machine_image": "win25-vs2026 20261213.340.1",
+      "library": {
+        "file": "vcruntime140.dll",
+        "version": "14.52.37029.0",
+        "hash_sha256": "eb1ee979bf02324712346e5bdbfc59c785388bc50d18cc2688aae4b0734915a0"
+      }
+    },
+    "source_hash_sha256": "a21fddc8611f4f02eb323f0da27b11bbf9f168d573f4614018741d62f1e981d6",
+    "binary_hash_sha256": "f91722c4bfbeb79efbe233aa9fe68e7e1b5bdc6434b0b3545a9899917dc359d9",
+    "captured_at_utc": "2026-12-29T01:00:42Z",
+    "runs": 20,
+    "took_ms": [
+      24,
+      16,
+      15,
+      15,
+      15,
+      15,
+      15,
+      15,
+      15,
+      15,
+      19,
+      21,
+      18,
+      18,
+      20,
+      17,
+      17,
+      16,
+      17,
+      16
+    ]
+  },
+  "execution": {
+    "command": [
+      "copies.exe"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "memcpy: 171 times, wrong 0, another address 0\r\nmemmove: 408 times, wrong 0, another address 0\r\nmemset: 120 times, wrong 0, another address 0\r\nmemcmp: 308 times, wrong 0\r\nnothing at null: 0\r\n",
+    "stdout_base64": "bWVtY3B5OiAxNzEgdGltZXMsIHdyb25nIDAsIGFub3RoZXIgYWRkcmVzcyAwDQptZW1tb3ZlOiA0MDggdGltZXMsIHdyb25nIDAsIGFub3RoZXIgYWRkcmVzcyAwDQptZW1zZXQ6IDEyMCB0aW1lcywgd3JvbmcgMCwgYW5vdGhlciBhZGRyZXNzIDANCm1lbWNtcDogMzA4IHRpbWVzLCB3cm9uZyAwDQpub3RoaW5nIGF0IG51bGw6IDANCg==",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

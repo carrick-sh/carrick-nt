@@ -1,0 +1,56 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "rust_panics",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Datacenter",
+      "build": "26100.34034",
+      "asked_on": "GitHub's Windows machine",
+      "machine_image": "win25-vs2026 20261213.340.1",
+      "library": {
+        "file": "vcruntime140.dll",
+        "version": "14.52.37029.0",
+        "hash_sha256": "eb1ee979bf02324712346e5bdbfc59c785388bc50d18cc2688aae4b0734915a0"
+      }
+    },
+    "source_hash_sha256": "6405803b0949f55cb3bf1bec7874782ff4d20bd0aefb5f669eb48ea24759b697",
+    "binary_hash_sha256": "63dc424142de02cc2a0f216e392a5c2918cbbe510c40d332f805b61f0cd0d4c7",
+    "captured_at_utc": "2026-12-29T01:00:38Z",
+    "runs": 20,
+    "took_ms": [
+      20,
+      11,
+      10,
+      11,
+      10,
+      11,
+      11,
+      15,
+      14,
+      14,
+      15,
+      14,
+      16,
+      15,
+      13,
+      12,
+      11,
+      12,
+      11,
+      11
+    ]
+  },
+  "execution": {
+    "command": [
+      "rust_panics.exe",
+      "nobody-takes-it"
+    ],
+    "exit_code": 101,
+    "stdout_raw": "  one goes, panicking: true\n",
+    "stdout_base64": "ICBvbmUgZ29lcywgcGFuaWNraW5nOiB0cnVlCg==",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}
