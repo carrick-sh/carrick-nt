@@ -4,6 +4,7 @@ mod common;
 mod small;
 use carrick::How;
 use carrick_nt::{Folder, IfMissing, Parameters, Program};
+use carrick_wire::bytes_of;
 use common::*;
 use small::{
     ADDS_10, ANSWER_IS_FIRST, CALLS_ANSWER, Does, ENTERS, LEAVES, PLACE_IS_FIRST, SAYS,
@@ -53,6 +54,38 @@ fn a_program_calls_a_library_of_its_own() {
     let ends = [ANSWER_IS_FIRST, Does::Calls(2)];
     let does = [ENTERS, calls, calls, calls, ends[0], ends[1]];
     ends_with(&wants, &does, 13)
+}
+/// Nearly as long as Node's own `node.exe`, and it needs its last four bytes: they are its code.
+#[test]
+fn a_long_program_has_its_last_bytes() {
+    const LEN: usize = 96 << 20;
+    const CODE: u32 = 0x1234_5678;
+    // Where the small file says how long its one part is on the drive, and where that part begins there.
+    const HOW_LONG: usize = 0x158;
+    const HEADS: usize = 0x400;
+    /// `mov ecx, [rip + ...]`, with a distance that is filled in below.
+    const TAKES_THE_END: [u8; 6] = [0x8b, 0x0d, 0x5a, 0xa5, 0x5a, 0xa5];
+    let wants: [(&str, &[Wants]); 1] = [("KERNEL32.dll", &[Wants::Name("ExitProcess")])];
+    let mut its = program(&wants, &[ENTERS, Does::Raw(&TAKES_THE_END), Does::Calls(0)]);
+    its.len = LEN;
+    let mut file = its.file();
+    let at = file.windows(6).position(|its| its == TAKES_THE_END);
+    let at = at.expect("the instruction is there");
+    file.resize(HEADS + LEN, 0);
+    let end = file.len() - 4;
+    file[end..].copy_from_slice(bytes_of(&CODE));
+    file[HOW_LONG..][..4].copy_from_slice(bytes_of(&(LEN as u32)));
+    // Both lie in the same part, so the distance is the same in the file.
+    let far = (end - (at + 6)) as u32;
+    file[at + 2..at + 6].copy_from_slice(bytes_of(&far));
+    alone(move || {
+        let program = Program::new(&file).expect("it can start");
+        let machine = machine(1);
+        let what = program.launch(&Parameters::default());
+        let end = run(&machine, what.expect("it can start")).end;
+        assert_eq!((end.how, end.code), (How::Exited, CODE));
+        nothing_is_left(machine);
+    })
 }
 /// `ws2_32.dll` by the numbers that Windows has, and two functions that only say no. The last error says why (`first_calls.json`).
 #[test]
