@@ -213,6 +213,12 @@ pub const LEFT_TWICE: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/left_twice",
     kind: Kind::Program,
 };
+/// An unwind that calls a function before the frames go.
+pub const CALLS_FIRST: Kept = Kept {
+    file: "calls_first.exe",
+    package: "crates/carrick-conformance-nt/fixtures/calls_first",
+    kind: Kind::Program,
+};
 /// How an exception goes through the frames of a program, and what one step up does to the registers.
 pub const UNWINDING: Kept = Kept {
     file: "unwinding.exe",
@@ -383,7 +389,7 @@ pub const BCRYPTPRIMITIVES: Kept = Kept {
     package: "crates/carrick-bcryptprimitives",
     kind: Kind::Library,
 };
-pub const ALL: [Kept; 49] = [
+pub const ALL: [Kept; 50] = [
     HELLO_CONSOLE,
     ECHO_CMDLINE_ENV,
     START_STATE,
@@ -405,6 +411,7 @@ pub const ALL: [Kept; 49] = [
     FILE_RULES,
     UNWINDING,
     LEFT_TWICE,
+    CALLS_FIRST,
     THREAD_RULES,
     TIMER_RULES,
     LIBRARY_NAMES,
@@ -455,7 +462,7 @@ const fn ends(name: &'static str, kept: Kept, words: &'static [&'static str]) ->
     Recording { name, kept, words }
 }
 /// Every recording that there must be.
-pub const RECORDINGS: [Recording; 101] = [
+pub const RECORDINGS: [Recording; 102] = [
     plain("hello_console", HELLO_CONSOLE),
     Recording {
         name: "echo_cmdline_env",
@@ -518,6 +525,7 @@ pub const RECORDINGS: [Recording; 101] = [
     plain("file_rules", FILE_RULES),
     plain("unwinding", UNWINDING),
     plain("left_twice", LEFT_TWICE),
+    plain("calls_first", CALLS_FIRST),
     plain("thread_rules", THREAD_RULES),
     Recording {
         name: "thread_rules-alone",

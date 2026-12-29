@@ -5,11 +5,11 @@ use carrick::{How, Machine};
 use carrick_conformance_nt::{
     comparator::{ExecutionObservation, ReceiptComparator},
     programs::{
-        ADDRESS_WAITS, COMPLETION_PORT, ECHO_CMDLINE_ENV, EXCEPTIONS, FAULTS, FILE_OPENS,
-        HANDLER_EDGES, HANDLER_ENDS, HANDLER_RULES, HEAP_RULES, HELLO_CONSOLE, Kept, LAST_WORDS,
-        LEFT_TWICE, LIBRARY_NAMES, MEMORY_PAGES, MORE_ANSWERS, RETURNS, RUST_ASKS, RUST_NAMES,
-        SMALL_ANSWERS, START_STATE, THREAD_RULES, THREAD_STOPS, TIMER_RULES, TLS_RULES, UNWINDING,
-        WHAT_FOLLOWS, WIDE_EXIT, WRITE_EDGES, root,
+        ADDRESS_WAITS, CALLS_FIRST, COMPLETION_PORT, ECHO_CMDLINE_ENV, EXCEPTIONS, FAULTS,
+        FILE_OPENS, HANDLER_EDGES, HANDLER_ENDS, HANDLER_RULES, HEAP_RULES, HELLO_CONSOLE, Kept,
+        LAST_WORDS, LEFT_TWICE, LIBRARY_NAMES, MEMORY_PAGES, MORE_ANSWERS, RETURNS, RUST_ASKS,
+        RUST_NAMES, SMALL_ANSWERS, START_STATE, THREAD_RULES, THREAD_STOPS, TIMER_RULES, TLS_RULES,
+        UNWINDING, WHAT_FOLLOWS, WIDE_EXIT, WRITE_EDGES, root,
     },
     receipt::OracleReceipt,
 };
@@ -326,6 +326,11 @@ fn a_program_leaves_its_frames_as_on_windows() {
 #[test]
 fn a_frame_that_is_left_twice_goes_on_as_on_windows() {
     as_recorded(&LEFT_TWICE, How::Exited)
+}
+/// An unwind calls a function before the frames go. That one says where the program goes on, and an exception may come out of it.
+#[test]
+fn an_unwind_calls_a_function_first_as_on_windows() {
+    as_recorded(&CALLS_FIRST, How::Exited)
 }
 /// A list that changes while it's asked, registers that a handler changes, and which of them count.
 #[test]
