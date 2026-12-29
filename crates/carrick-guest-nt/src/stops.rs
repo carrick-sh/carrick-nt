@@ -164,6 +164,12 @@ impl<S: Sys> Question<S> {
     }
 }
 
+/// Whether a thread has taken an alert out of its word, and hasn't looked yet what it was for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ALook {
+    NotOwed,
+    Owed,
+}
 /// Why a program's wait has no result.
 pub(crate) enum Over {
     Time,
@@ -279,17 +285,27 @@ impl<S: Sys> Stops<S> {
     /// For a sleep whose place in its queue counts. The thread has had an alert, and still has that place. **If it's only suspended, it sleeps on there:** a thread that
     /// sleeps does nothing anyway. If somebody asks, it has to leave, because it can't answer from there.
     ///
-    /// After such a sleep the thread has to [`look`](Self::looks), because the alert is gone.
-    pub(crate) fn sleeps_on<H: Level>(&self, at: &mut At<'_, H>, me: &Current<'_, S>) -> bool {
+    /// **After each call the thread has to [`look`](Self::looks), also if it doesn't sleep on.** The alert is gone in both cases, and a wake can still come before the thread
+    /// has left its queue. Then the sleep ends well, and nothing else tells the thread that somebody asks or has suspended it. `owes` says so from here on.
+    pub(crate) fn sleeps_on<H: Level>(
+        &self,
+        at: &mut At<'_, H>,
+        me: &Current<'_, S>,
+        owes: &mut ALook,
+    ) -> bool {
         if wrong!(ASuspendedThreadLosesItsPlace) {
             return false;
         }
         // As in `looks`: the alert goes first.
         me.word().take_alert(LOOK);
-        (self.0).with(at, |control, _| match control.place {
+        let sleeps_on = (self.0).with(at, |control, _| match control.place {
             Place::Free | Place::Kept => true,
             Place::Asked(_) => false,
-        })
+        });
+        if sleeps_on || !wrong!(AWakeHidesAQuestion) {
+            *owes = ALook::Owed
+        }
+        sleeps_on
     }
     /// If somebody asks. The place is free for the next one before the answer is there.
     fn answers(&self, cx: &mut Cx<'_, S>)
@@ -363,7 +379,7 @@ impl<S: Sys> Stops<S> {
     /// Windows says something else than for a thread that can't be stopped (`thread_stops.json`).
     const ENDED: Early = Early::Refused(NtStatus::STATUS_UNSUCCESSFUL);
     /// Once this comes back, the thread has the question and an alert for it.
-    fn is_asked(
+    pub(crate) fn is_asked(
         &self,
         cx: &mut Cx<'_, S>,
         mine: &Stops<S>,
@@ -396,7 +412,7 @@ impl<S: Sys> Stops<S> {
         Ok(())
     }
     /// The answer to a question that this one has.
-    fn hears(
+    pub(crate) fn hears(
         &self,
         cx: &mut Cx<'_, S>,
         mine: &Stops<S>,

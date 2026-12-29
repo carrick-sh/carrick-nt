@@ -36,6 +36,8 @@ carrick_wire::mistakes! {
     AWakePassesAThreadThatIsAsked => ["carrick-guest-nt watches::tests::who_is_asked_misses_no_wake" says "its wake is lost"];
     /// Two threads sleep on an address, and the first is suspended. The next wake is for the second one.
     ASuspendedThreadLosesItsPlace => ["carrick-nt a_suspended_sleeper_keeps_its_place" says "address_rules.exe isn't as on Windows"];
+    /// A sleeper is asked for its registers and woken before it has run. It takes the wake, and the question is lost.
+    AWakeHidesAQuestion => ["carrick-guest-nt watches::tests::a_wake_hides_no_question" says "it never answers", "carrick-guest-nt watches::tests::a_wake_hides_no_stop" says "it never answers"];
     /// A thread is suspended while it sleeps on an address, and somebody wakes it. It runs on, and nobody has let it go.
     ASleeperIsNeverStopped => ["carrick-nt a_suspended_sleeper_keeps_its_place" says "address_rules.exe isn't as on Windows"];
     /// Nobody has touched a page yet, and whoever watches a value there hears that it can't be read.
