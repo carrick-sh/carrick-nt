@@ -4,6 +4,7 @@
 use crate::{carrick_allocate, threads::block};
 use carrick_nt_abi::{GuestVa, NtStatus, ThreadSlots};
 use carrick_nt_user::{FiberSlots, FiberValues, Shared64, Word, FIBER_SLOTS};
+use core::arch::naked_asm;
 
 static SLOTS: FiberSlots<Shared64> = FiberSlots::new([const { Shared64::new(0) }; FIBER_SLOTS]);
 type Row = FiberValues<Shared64>;
@@ -47,7 +48,7 @@ fn my_row_or_a_new_one() -> Option<&'static Row> {
 fn place(of: &Row) -> GuestVa {
     GuestVa::new(core::ptr::from_ref(of) as u64)
 }
-/// Pages come with their first touch, so a row needs only as much memory as its thread uses.
+/// It's this thread's from the beginning. Pages come with their first touch, so a row needs only as much memory as its thread uses.
 fn new_row() -> Option<&'static Row> {
     const COMMIT_AND_RESERVE: u32 = 0x3000;
     const READ_AND_WRITE: u32 = 4;
@@ -57,13 +58,12 @@ fn new_row() -> Option<&'static Row> {
     unsafe {
         let how = (COMMIT_AND_RESERVE, READ_AND_WRITE);
         let done = carrick_allocate(GuestVa::NULL, bytes, how.0, how.1, &mut at);
-        (done == NtStatus::STATUS_SUCCESS).then(|| &*(at.as_u64() as *const Row))
+        let its = (done == NtStatus::STATUS_SUCCESS).then(|| &*(at.as_u64() as *const Row));
+        its.filter(|its: &&Row| its.is_mine_now())
     }
 }
-/// It's this thread's already, and now others find it.
+/// From now on others find it.
 fn hangs(its: &'static Row) -> &'static Row {
-    let is_mine = its.is_mine_now();
-    debug_assert!(is_mine);
     let mut last = &ROWS;
     loop {
         match last.goes(0, place(its).as_u64()) {
@@ -76,14 +76,14 @@ fn hangs(its: &'static Row) -> &'static Row {
         }
     }
 }
-/// The program's function: `PFLS_CALLBACK_FUNCTION`.
+/// Calls the program's function: `PFLS_CALLBACK_FUNCTION`.
+#[unsafe(naked)]
+unsafe extern "system" fn calls(_value: u64, _function: GuestVa) {
+    naked_asm!("jmp rdx")
+}
 fn tells(function: GuestVa, value: u64) {
     // SAFETY: the program has said that this is its function.
-    unsafe {
-        let function: unsafe extern "system" fn(u64) =
-            core::mem::transmute(function.as_u64() as *const ());
-        function(value)
-    }
+    unsafe { calls(value, function) }
 }
 /// This thread ends, and its row is for the next one.
 pub(crate) fn thread_ends() {
