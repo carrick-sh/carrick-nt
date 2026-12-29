@@ -1,11 +1,12 @@
 //! The small programs and libraries of `entry_points.exe`, which that program makes itself on real Windows. It can't run here before a program can start another
 //! one, so a test makes the same files and starts them. What they write is the same, byte for byte.
 //!
-//! `ends_inside.exe` makes its files in the same way, with other instructions ([`Code`]).
+//! `ends_inside.exe` and `fails_inside.exe` make their files in the same way, with other instructions ([`Code`]).
 //!
 //! The instructions are those of the program's source (`fixtures/entry_points/src/main.rs`), and so is where each thing lies in a file.
 #![allow(dead_code, reason = "each file with tests uses some of it")]
 mod ends;
+mod fails;
 use carrick_wire::bytes_of;
 use core::arch::global_asm;
 
@@ -182,6 +183,8 @@ pub enum Plan {
     Returns,
     /// Somebody ends something when this reason is heard. Only [`Code::EndsInside`] has that.
     When(u32, Whose, Ends),
+    /// Somebody reads where nothing is when this reason is heard for the first time. Only [`Code::FailsInside`] has that.
+    FailsOnce(u32, Whose),
 }
 /// Who does something.
 #[derive(Clone, Copy)]
@@ -201,6 +204,7 @@ pub enum Ends {
 pub enum Code {
     EntryPoints,
     EndsInside,
+    FailsInside,
 }
 /// Which part of a good file is there.
 #[derive(Clone, Copy, PartialEq)]
@@ -271,7 +275,7 @@ impl File {
     fn lists(&mut self, made: &Made) {
         let functions = match made.code {
             Code::EntryPoints => 6,
-            Code::EndsInside => 8,
+            Code::EndsInside | Code::FailsInside => 8,
         };
         for (nth, name) in [
             "GetStdHandle",
@@ -385,6 +389,7 @@ impl Made {
         let its = match self.code {
             Code::EntryPoints => places(),
             Code::EndsInside => ends::places(),
+            Code::FailsInside => fails::places(),
         };
         let mut file = File {
             bytes: vec![0; IN_FILE + LONG],
@@ -404,8 +409,11 @@ impl Made {
             (Code::EndsInside, Plan::Nothing) => &[0, 9, 0],
             (Code::EndsInside, Plan::Returns) => &[0, 9, 3],
             (Code::EndsInside, Plan::When(when, whose, what)) => &[whose as u32, when, what as u32],
-            (Code::EntryPoints, Plan::When(..))
-            | (Code::EndsInside, Plan::No(_) | Plan::Fails(_)) => {
+            (Code::FailsInside, Plan::Nothing) => &[0, 9],
+            (Code::FailsInside, Plan::FailsOnce(when, whose)) => &[whose as u32, when],
+            (Code::EntryPoints, Plan::When(..) | Plan::FailsOnce(..))
+            | (Code::EndsInside, Plan::No(_) | Plan::Fails(_) | Plan::FailsOnce(..))
+            | (Code::FailsInside, Plan::No(_) | Plan::Fails(_) | Plan::Returns | Plan::When(..)) => {
                 panic!("these instructions have no such plan")
             }
         };

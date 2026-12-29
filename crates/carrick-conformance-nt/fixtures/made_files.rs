@@ -5,10 +5,12 @@
 //!
 //! Citations:
 //! - Microsoft Learn: PE Format
-use core::arch::global_asm;
+#[path = "made_code.rs"]
+mod made_code;
 use core::fmt::Write;
 use core::mem::{size_of, zeroed};
 use core::ptr::{addr_of_mut, null, null_mut};
+use made_code::*;
 use windows_sys::Win32::Foundation::{
     CloseHandle, GetLastError, SetLastError, GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE,
 };
@@ -66,193 +68,6 @@ pub unsafe fn says(text: core::fmt::Arguments) {
 const BEFORE: u32 = 777;
 /// So long a program may take.
 pub const TOO_LONG: u32 = 20_000;
-
-global_asm!(
-    ".globl all_begins",
-    ".globl all_ends",
-    ".globl its_letter",
-    ".globl its_plan",
-    ".globl library_entry",
-    ".globl tls_function",
-    ".globl program_entry",
-    ".globl offers",
-    ".balign 16",
-    // Everything between the two names is copied into each file. It finds itself by its distance alone.
-    "all_begins:",
-    // Windows puts the addresses of eight functions here, and a 0 is behind them: GetStdHandle, WriteFile, CreateThread, WaitForSingleObject, ExitProcess, GetCurrentThreadId,
-    // ExitThread, ResumeThread.
-    ".zero 72",
-    "its_letter: .quad 0",
-    // Who fails: 1 its function, 2 its entry point. And at which reason.
-    "its_plan: .long 0, 9",
-    // The number of the program's first own thread. Windows' threads and the second one hear of themselves too, and nobody fails for those.
-    "its_thread: .long 0",
-    ".balign 8",
-    // Each line has 28 bytes. The last eight before its end are the thread's number.
-    "20: .ascii \"x entry 0 third 0 00000000\\r\\n\"",
-    "21: .ascii \"x tls   0 third 0 00000000\\r\\n\"",
-    "22: .ascii \"x begin 0 third 0 00000000\\r\\n\"",
-    "23: .ascii \"x runs  0 third 0 00000000\\r\\n\"",
-    "24: .ascii \"x ends  0 third 0 00000000\\r\\n\"",
-    "25: .ascii \"x makes 0 third 0 00000000\\r\\n\"",
-    ".balign 16",
-    // Writes one line: its text at rax, the reason in edx, the third argument in r8, and a thread's number in r9d, or 0 for this one.
-    "31:",
-    "sub rsp, 0x68",
-    "movups xmm0, [rax]",
-    "movups [rsp + 0x30], xmm0",
-    "movups xmm0, [rax + 12]",
-    "movups [rsp + 0x3c], xmm0",
-    "mov al, byte ptr [rip + its_letter]",
-    "mov [rsp + 0x30], al",
-    "add [rsp + 0x38], dl",
-    "test r8, r8",
-    "setnz al",
-    "add [rsp + 0x40], al",
-    "mov eax, r9d",
-    "test eax, eax",
-    "jnz 34f",
-    "call qword ptr [rip + all_begins + 40]",
-    "34: mov ecx, 7",
-    "32: mov edx, eax",
-    "and edx, 15",
-    "cmp edx, 10",
-    "jb 33f",
-    "add edx, 39",
-    "33: add edx, 48",
-    "mov [rsp + rcx + 0x42], dl",
-    "shr eax, 4",
-    "dec ecx",
-    "jns 32b",
-    "mov ecx, -11",
-    "call qword ptr [rip + all_begins]",
-    "mov rcx, rax",
-    "lea rdx, [rsp + 0x30]",
-    "mov r8d, 28",
-    "lea r9, [rsp + 0x50]",
-    "mov qword ptr [rsp + 0x20], 0",
-    "call qword ptr [rip + all_begins + 8]",
-    "add rsp, 0x68",
-    "ret",
-    "tls_function:",
-    "push rbx",
-    "push rsi",
-    "sub rsp, 0x28",
-    "mov ebx, edx",
-    "mov esi, 1",
-    "lea rax, [rip + 21b]",
-    "jmp 41f",
-    "library_entry:",
-    "push rbx",
-    "push rsi",
-    "sub rsp, 0x28",
-    "mov ebx, edx",
-    "mov esi, 2",
-    "lea rax, [rip + 20b]",
-    "41: xor r9d, r9d",
-    "call 31b",
-    "cmp esi, dword ptr [rip + its_plan]",
-    "jne 44f",
-    "cmp ebx, dword ptr [rip + its_plan + 4]",
-    "jne 44f",
-    "cmp ebx, 2",
-    "jb 43f",
-    "call qword ptr [rip + all_begins + 40]",
-    "cmp eax, dword ptr [rip + its_thread]",
-    "jne 44f",
-    // It does so once, and keeps nothing on the stack then, so nobody needs unwind data for it. No program has anything in its first 64 KiB: "null-pointer
-    // assignments" (`VirtualAlloc`).
-    "43: mov dword ptr [rip + its_plan], 0",
-    "add rsp, 0x28",
-    "pop rsi",
-    "pop rbx",
-    "mov ecx, 0x1000",
-    "mov eax, [rcx]",
-    "ret",
-    "44: mov eax, 1",
-    "add rsp, 0x28",
-    "pop rsi",
-    "pop rbx",
-    "ret",
-    // What the program's own threads run.
-    "40:",
-    "sub rsp, 0x28",
-    "lea rax, [rip + 23b]",
-    "xor edx, edx",
-    "xor r8d, r8d",
-    "xor r9d, r9d",
-    "call 31b",
-    "mov eax, 9",
-    "add rsp, 0x28",
-    "ret",
-    "program_entry:",
-    "push rbx",
-    "push rsi",
-    "sub rsp, 0x48",
-    "lea rax, [rip + 22b]",
-    "xor edx, edx",
-    "xor r8d, r8d",
-    "xor r9d, r9d",
-    "call 31b",
-    // Two threads, one after the other.
-    "mov esi, 2",
-    "5: xor ecx, ecx",
-    "xor edx, edx",
-    "lea r8, [rip + 40b]",
-    "xor r9d, r9d",
-    // "CREATE_SUSPENDED", so its number is known before anybody hears of it.
-    "mov qword ptr [rsp + 0x20], 4",
-    "lea rax, [rsp + 0x30]",
-    "mov [rsp + 0x28], rax",
-    "call qword ptr [rip + all_begins + 16]",
-    "mov rbx, rax",
-    "lea rax, [rip + 25b]",
-    "xor edx, edx",
-    "xor r8d, r8d",
-    "mov r9d, [rsp + 0x30]",
-    "call 31b",
-    // Both libraries know the first one. Their functions are the first ones behind their names: `PAIRS + 16`, and 32 bytes more for the second.
-    "cmp esi, 2",
-    "jne 6f",
-    "mov ecx, [rsp + 0x30]",
-    "call qword ptr [rip + all_begins + 0x4f0]",
-    "mov ecx, [rsp + 0x30]",
-    "call qword ptr [rip + all_begins + 0x510]",
-    "6: mov rcx, rbx",
-    "call qword ptr [rip + all_begins + 56]",
-    "mov rcx, rbx",
-    "mov edx, 5000",
-    "call qword ptr [rip + all_begins + 24]",
-    // Whether the wait was over in time stands where a function has its third argument.
-    "mov r8d, eax",
-    "lea rax, [rip + 24b]",
-    "xor edx, edx",
-    "xor r9d, r9d",
-    "call 31b",
-    "dec esi",
-    "jnz 5b",
-    "mov ecx, 7",
-    "call qword ptr [rip + all_begins + 32]",
-    "add rsp, 0x48",
-    "pop rsi",
-    "pop rbx",
-    "ret",
-    // The one function that a library offers: it's told a thread's number.
-    "offers:",
-    "mov dword ptr [rip + its_thread], ecx",
-    "ret",
-    "all_ends:",
-);
-extern "C" {
-    static all_begins: u8;
-    static all_ends: u8;
-    static its_letter: u8;
-    static its_plan: u8;
-    static library_entry: u8;
-    static tls_function: u8;
-    static program_entry: u8;
-    static offers: u8;
-}
 
 /// Who fails.
 #[derive(Clone, Copy)]
@@ -330,31 +145,31 @@ impl File {
         let its = &mut *addr_of_mut!(FILE);
         its.bytes.fill(0);
         its.texts = TEXTS;
-        let begins = &raw const all_begins;
+        let begins = &raw const made_all_begins;
         let within = |at: *const u8| at as usize - begins as usize;
-        let len = within(&raw const all_ends);
+        let len = within(&raw const made_all_ends);
         if len > LISTS {
             ExitProcess(102)
         }
         for nth in 0..len {
             its.bytes[IN_FILE + nth] = *begins.add(nth)
         }
-        its.bytes[IN_FILE + within(&raw const its_letter)] = made.letter;
+        its.bytes[IN_FILE + within(&raw const made_its_letter)] = made.letter;
         let plan = match made.plan {
             Plan::Nothing => [0, 9],
             Plan::Fails(reason, whose) => [whose as u32, reason],
         };
-        its.words(IN_FILE + within(&raw const its_plan), &plan);
+        its.words(IN_FILE + within(&raw const made_its_plan), &plan);
         let is_program = made.letter == b'p';
         // Each library wants another place, so nobody has to move.
         let base = 0x1_4000_0000 + u64::from(made.letter) * 0x10_0000;
         its.lists(made);
-        its.exports(made, within(&raw const offers));
-        its.tls(base, within(&raw const tls_function));
+        its.exports(made, within(&raw const made_offers));
+        its.tls(base, within(&raw const made_tls_function));
         let entry = if is_program {
-            &raw const program_entry
+            &raw const made_program_entry
         } else {
-            &raw const library_entry
+            &raw const made_library_entry
         };
         its.heads(made, base, Self::rva(within(entry)), is_program);
         its

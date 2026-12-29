@@ -1,5 +1,5 @@
-//! Who still hears of anything if a function that hears of a thread or of the program ends one of them: the questions of `ends_inside.exe`, with the same small files,
-//! against what real Windows said.
+//! Who still hears of anything if a function that hears of a thread or of the program ends one of them, or fails: the questions of `ends_inside.exe` and of
+//! `fails_inside.exe`, with the same small files, against what real Windows said.
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 mod common;
 mod told;
@@ -11,7 +11,7 @@ use told::{
     Code, Damage,
     Ends::{self, TheProgram, TheThread},
     Made, OFFERS, PROGRAM,
-    Plan::{self, Nothing, Returns, When},
+    Plan::{self, FailsOnce, Nothing, Returns, When},
     Whose::{self, EntryPoint, Function},
 };
 
@@ -50,8 +50,8 @@ impl Heard<'_> {
         }
     }
 }
-/// A question's lines, as that program writes them. Here a program has no threads but its own two.
-fn answers(machine: &Machine, question: &str, all: &[Made]) -> String {
+/// How it ended, and what it wrote. Here a program has no threads but its own.
+fn ends(machine: &Machine, question: &str, all: &[Made]) -> (u32, String) {
     let mut files = Folder::default();
     for its in all {
         let path = format!("app/{}", its.name);
@@ -65,6 +65,11 @@ fn answers(machine: &Machine, question: &str, all: &[Made]) -> String {
     };
     let its = run(machine, program.launch(&told).expect("it can start"));
     let text = String::from_utf8(its.stdout.bytes).expect("letters");
+    (its.end.code, text)
+}
+/// A question's lines, as `ends_inside.exe` writes them.
+fn answers(machine: &Machine, question: &str, all: &[Made]) -> String {
+    let (code, text) = ends(machine, question, all);
     let lines: Vec<_> = text.lines().map(Heard::of).collect();
     // The first thread writes before there is another.
     let first = lines.first().map_or("", |line| line.thread);
@@ -82,7 +87,7 @@ fn answers(machine: &Machine, question: &str, all: &[Made]) -> String {
     said + &if returns {
         "  a wait 0x0\r\n".to_owned()
     } else {
-        format!("  a wait 0x0, and it ends with {}\r\n", its.end.code)
+        format!("  a wait 0x0, and it ends with {code}\r\n")
     }
 }
 fn made(name: &str, letter: char, names: &[&str], plan: Plan) -> Made {
@@ -104,6 +109,7 @@ fn a(plan: Plan) -> Made {
 fn b(plan: Plan) -> Made {
     made(B, 'b', &[], plan)
 }
+const PROGRAM_ENDS: u32 = 0;
 const PROGRAM_BEGINS: u32 = 1;
 const THREAD_BEGINS: u32 = 2;
 const THREAD_ENDS: u32 = 3;
@@ -181,8 +187,8 @@ fn questions() -> Vec<(&'static str, Vec<Made>)> {
     ]
 }
 /// The recording, question by question. Each begins with a line without spaces before it.
-fn on_windows() -> Vec<String> {
-    let file = root().join("tests/oracle/receipts/ends_inside.json");
+fn on_windows(name: &str) -> Vec<String> {
+    let file = root().join("tests/oracle/receipts").join(name);
     let its = OracleReceipt::from_file(file).expect("a recording");
     let mut all: Vec<String> = Vec::new();
     for line in its.execution.stdout_raw.split_inclusive('\n') {
@@ -193,18 +199,15 @@ fn on_windows() -> Vec<String> {
     }
     all
 }
-#[test]
-fn whoever_ends_something_inside_a_function_does_as_on_windows() {
-    alone(|| {
+/// Asks all of them here, and compares each with the recording.
+fn compares(name: &'static str, ask: impl FnOnce(&Machine) -> Vec<String> + Send + 'static) {
+    alone(move || {
         let machine = machine(2);
-        let ours: Vec<_> = questions()
-            .iter()
-            .map(|(question, all)| answers(&machine, question, all))
-            .collect();
+        let ours = ask(&machine);
         nothing_is_left(machine);
         println!("{}", ours.concat());
         let mut wrong = String::new();
-        let windows = on_windows();
+        let windows = on_windows(name);
         assert_eq!(ours.len(), windows.len(), "it asked something else");
         for (ours, windows) in ours.iter().zip(&windows) {
             if ours != windows {
@@ -212,5 +215,94 @@ fn whoever_ends_something_inside_a_function_does_as_on_windows() {
             }
         }
         assert!(wrong.is_empty(), "Windows says something else\n{wrong}");
+    })
+}
+#[test]
+fn whoever_ends_something_inside_a_function_does_as_on_windows() {
+    compares("ends_inside.json", move |machine| {
+        let all = questions();
+        let ask = |(question, all): &(&str, Vec<Made>)| answers(machine, question, all);
+        all.iter().map(ask).collect()
+    })
+}
+
+/// The lines as `fails_inside.exe` writes them. Several files hear of a thread's beginning in no fixed order there, so those lines come by letter.
+fn tells(text: &str) -> String {
+    let lines: Vec<_> = text.lines().map(Heard::of).collect();
+    let first = lines.first().map_or("", |line| line.thread);
+    let made: Vec<_> = lines.iter().filter(|line| line.what == "makes").collect();
+    let who = |line: &Heard| match made.iter().position(|its| its.thread == line.thread) {
+        _ if line.thread == first => ", the first thread",
+        Some(0) => ", its thread",
+        Some(_) => ", its second one",
+        None => ", another thread",
+    };
+    let mut said = String::new();
+    let mut begins: Vec<&Heard> = Vec::new();
+    for line in &lines {
+        if line.reason == "2" {
+            begins.push(line);
+            continue;
+        }
+        begins.sort_by_key(|its| its.letter);
+        said.extend(begins.drain(..).map(|its| its.says(who(its))));
+        if line.what != "makes" {
+            said += &line.says(who(line))
+        }
+    }
+    begins.sort_by_key(|its| its.letter);
+    said.extend(begins.drain(..).map(|its| its.says(who(its))));
+    said
+}
+#[test]
+fn whoever_fails_inside_a_function_does_as_on_windows() {
+    let ask = |machine: &Machine, question: &str, first: Plan, second: Plan| {
+        let file = |its: Made| Made {
+            code: Code::FailsInside,
+            ..its
+        };
+        let program = made(PROGRAM, 'p', &[A, B], Nothing);
+        let all = [program, a(first), b(second)].map(file);
+        let (code, text) = ends(machine, question, &all);
+        // Which of them have heard before is luck there.
+        let said = if matches!(first, FailsOnce(THREAD_BEGINS, _)) {
+            String::new()
+        } else {
+            tells(&text)
+        };
+        format!("{question}\r\n{said}  a wait 0x0, and it ends with {code:#x}\r\n")
+    };
+    let questions = [
+        ("nobody fails", Nothing, Nothing),
+        (
+            "the second library's function fails as a thread ends",
+            Nothing,
+            FailsOnce(THREAD_ENDS, Function),
+        ),
+        (
+            "its entry point",
+            Nothing,
+            FailsOnce(THREAD_ENDS, EntryPoint),
+        ),
+        (
+            "the first library's function fails as a thread begins",
+            FailsOnce(THREAD_BEGINS, Function),
+            Nothing,
+        ),
+        (
+            "the first library's function fails as the program starts",
+            FailsOnce(PROGRAM_BEGINS, Function),
+            Nothing,
+        ),
+        (
+            "the second library's function fails as the program ends",
+            Nothing,
+            FailsOnce(PROGRAM_ENDS, Function),
+        ),
+    ];
+    compares("fails_inside.json", move |machine| {
+        questions
+            .map(|(question, first, second)| ask(machine, question, first, second))
+            .to_vec()
     })
 }
