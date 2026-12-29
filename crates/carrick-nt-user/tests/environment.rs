@@ -1,6 +1,6 @@
 //! The words of an environment. `environment_rules.exe` compares what a program sees of them with real Windows.
 use carrick_nt_abi::Win32Error;
-use carrick_nt_user::{Lists, Newest, Shared64, Which, Words};
+use carrick_nt_user::{InBlock, Lists, Newest, Shared64, Which, Words};
 use std::cell::{Cell, OnceCell};
 
 fn units(text: &str) -> Vec<u16> {
@@ -87,6 +87,18 @@ fn all_words_are_copied() {
     for all in ["A=1\0B=2\0\0", "\0\0"] {
         let all = units(all);
         assert_eq!(Words::of(&all).units().collect::<Vec<_>>(), all);
+    }
+}
+#[test]
+fn a_list_has_room_for_all_of_it() {
+    // An empty list, and then all lengths up to the next multiple of 16 bytes.
+    for len in 2..=10u64 {
+        let list = || InBlock((0..len).map(|_| 7u16));
+        let places: Vec<_> = list().each().map(|(at, _)| at).collect();
+        assert_eq!(places.first(), Some(&16), "its own word has its place");
+        assert!(places.windows(2).all(|two| two[1] == two[0] + 2));
+        let ends = places.last().expect("it isn't empty") + 2;
+        assert_eq!(list().bytes(), ends, "the block is too short");
     }
 }
 #[test]

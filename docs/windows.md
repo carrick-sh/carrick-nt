@@ -162,8 +162,10 @@ We chose these, and real Windows may do something else.
 - `WriteConsoleW` to a device says the same as to a pipe, error 1. Windows was asked about a pipe.
 - `IsProcessorFeaturePresent` says no for the numbers on Microsoft's page that are about other CPUs. It also does for the two about running a virtual machine (20 and 21), because a program can't do that here. It says yes for `__fastfail` (23), and `int 0x29` ends the program.
 - `GetEnvironmentVariableW` with null for the name says that there is no such one, error 203. With null for the buffer, though it says that there is room, it writes nothing and only says how long the value is.
-- `SetEnvironmentVariableW` says error 8 if there is no memory for the new list, and nothing has changed then.
-- If a program's buffer isn't there in the middle of `GetEnvironmentVariableW`, or a thread is ended there, the list that it was reading keeps its memory until the program ends. All other threads go on.
+- `SetEnvironmentVariableW` says error 8 if there is no memory for the new list, and nothing has changed then. Taking a word away needs a new list too, so it can fail like that as well.
+- A name that can't be, such as an empty one or `A=B`, is error 87 also if the value is null. Windows was asked about such names only with a value.
+- There is no limit on the length of a name or a value but the program's memory. Windows was asked about values of up to 40,000 letters, and never about a long name.
+- If a program's buffer isn't there in the middle of `GetEnvironmentVariableW`, or a thread is ended there, the list that it was reading keeps its memory until the program ends. The same goes for `SetEnvironmentVariableW`, where it can be two lists: the old one, and the new one that never counted. All other threads go on.
 - Two names in an environment are one if they are one as names of files. Windows was asked about small and large letters, and about `ä` (`environment_rules.json`).
 - An environment that has the same name twice keeps both. A program finds and changes the first one.
 - `FreeEnvironmentStringsW` gives back whatever memory begins at that address, also some that came from `VirtualAlloc`. If the copy has gone already, it says no with error 487.
