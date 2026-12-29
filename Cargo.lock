@@ -575,6 +575,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "carrick-user32"
+version = "0.1.0"
+dependencies = [
+ "carrick-nt-abi",
+]
+
+[[package]]
 name = "carrick-wire"
 version = "0.0.0"
 source = "git+https://github.com/carrick-sh/carrick?rev=be9fcffb59f205dc70c1cba279e9b58314997a66#be9fcffb59f205dc70c1cba279e9b58314997a66"

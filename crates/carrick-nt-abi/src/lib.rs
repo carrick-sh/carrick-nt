@@ -32,7 +32,7 @@ pub use file::{FileFacts, FolderEntry, Opens};
 pub use handle::NtHandle;
 pub use handlers::{End, Fails, List, Turn};
 pub use image::{Bytes, Image, NoText, Part, Rva};
-pub use machine::{HandleKind, SystemInfo, VersionInformation};
+pub use machine::{HandleKind, StartupInfo, SystemInfo, VersionInformation, VersionWanted};
 pub use memory::{MemoryInformation, PageKind, Protection};
 pub use pointer::{ByteCount, GuestPtr, GuestVa, UserLength};
 pub use port::OverlappedEntry;

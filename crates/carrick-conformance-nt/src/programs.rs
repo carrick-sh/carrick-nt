@@ -591,7 +591,13 @@ pub const WS2_32: Kept = Kept {
     package: "crates/carrick-ws2-32",
     kind: Kind::Library,
 };
-pub const ALL: [Kept; 84] = [
+/// Our own `user32`, with one function.
+pub const USER32: Kept = Kept {
+    file: "user32.dll",
+    package: "crates/carrick-user32",
+    kind: Kind::Library,
+};
+pub const ALL: [Kept; 85] = [
     HELLO_CONSOLE,
     ECHO_CMDLINE_ENV,
     START_STATE,
@@ -676,6 +682,7 @@ pub const ALL: [Kept; 84] = [
     KERNELBASE,
     BCRYPTPRIMITIVES,
     WS2_32,
+    USER32,
 ];
 
 /// What a recording is of: a kept program, and what it was told.

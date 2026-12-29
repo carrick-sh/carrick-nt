@@ -321,7 +321,7 @@ impl fmt::Display for BadProgram {
             BadProgram::ByNumber { library, number } => {
                 write!(
                     f,
-                    "it needs function number {number} of {library}, and we know our functions only by name"
+                    "it needs function number {number} of {library}, and nobody has told us which one that is"
                 )
             }
             BadProgram::NotInTheSystem { library } => {

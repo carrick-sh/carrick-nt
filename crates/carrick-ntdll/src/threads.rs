@@ -241,6 +241,21 @@ unsafe extern "system" fn carrick_make_event(
     }
     status
 }
+/// `CreateSemaphore`: how many waits it lets through, and how many it may ever have.
+#[no_mangle]
+unsafe extern "system" fn carrick_make_semaphore(
+    count: i32,
+    most: i32,
+    to: *mut NtHandle,
+) -> NtStatus {
+    let words = [count, most].map(|its| u64::from(its.cast_unsigned()));
+    let (status, [handle, _]) = asks(NtServiceId::MakesSemaphore, [words[0], words[1], 0, 0]);
+    if status == NtStatus::STATUS_SUCCESS {
+        // SAFETY: our `kernel32` has it on its stack.
+        unsafe { to.write(NtHandle::from_raw(handle)) }
+    }
+    status
+}
 /// `CreateMutex`: whether its maker has it, and its name: how many units, or 0, and whether it's for all sessions. It says whether the name was
 /// there already.
 #[no_mangle]
@@ -314,6 +329,16 @@ unsafe extern "system" fn RtlGetVersion(to: *mut VersionInformation) -> NtStatus
     // SAFETY: the caller says so.
     unsafe { (*to).says_ours() }
     NtStatus::STATUS_SUCCESS
+}
+/// One more condition for `VerifyVersionInfoW`.
+///
+/// Who calls it: libuv, which asks whether it's Windows 10 (`deps/uv/src/win` in Node v26.15.1).
+///
+/// Citations:
+/// - Microsoft Learn: VerSetConditionMask function
+#[no_mangle]
+extern "system" fn VerSetConditionMask(mask: u64, fields: u32, how: u8) -> u64 {
+    carrick_nt_user::adds_condition(mask, fields, how)
 }
 /// The block of the process. No page of Microsoft's describes this function. We know it from Go's own source (BSD licence):
 /// `src/runtime/os_windows.go`.

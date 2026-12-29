@@ -82,7 +82,7 @@ fn the_list_of_images_is_for_reading() {
         name: "CARRICK_A.dll".into(),
         // Any file that our reader takes for a library does.
         file: OURS[0].file,
-        at: VirtualAddress::new(0x7ffd_5000_0000),
+        at: VirtualAddress::new(0x7ffd_6000_0000),
         names: Vec::new(),
     };
     let (layout, bytes) = laid_out(&hello(), &[a]).expect("it can start");
@@ -141,7 +141,7 @@ fn only_code_may_run() {
         }
         runs += usize::from(may_run)
     }
-    assert_eq!(runs, 6, "one for each file");
+    assert_eq!(runs, 7, "one for each file");
 }
 /// "The stack pointer is a multiple of 16 before each call", so it's 8 less after one, and 32 bytes above the return address are
 /// the function's own.
@@ -235,9 +235,9 @@ fn a_missing_import_is_named() {
         missing.to_string().to_lowercase()
     );
 }
-/// `WSAStartup` is number 1 in our library and 115 on Windows, where 1 is `accept`. A library that isn't there is missing, as before.
+/// `WSAStartup` is number 1 in our library and 115 on Windows, where 1 is `accept` (`library_numbers.json`). A library that isn't there is missing, as before.
 #[test]
-fn a_function_of_ours_has_no_number() {
+fn a_number_is_the_one_that_windows_has() {
     let file = kept("winsock_start.exe");
     let name = b"WSAStartup\0";
     let at = file.windows(name.len()).position(|its| its == name);
@@ -258,23 +258,39 @@ fn a_function_of_ours_has_no_number() {
         .filter(|at| file[*at..].starts_with(&entry))
         .collect();
     assert_eq!(entries.len(), 2, "the list, and the place for the address");
-    for number in [1, 115] {
+    let library = || "ws2_32.dll".to_owned();
+    for number in [1, 115, 125] {
         let mut file = file.clone();
         for at in &entries {
             let mut to = carrick_wire::Writer::new(&mut file[*at..]);
             to.put(&(1 << 63 | u64::from(number))).expect("room");
         }
-        let why = laid_out(&file, &[])
-            .map(drop)
-            .expect_err("it has been laid out");
-        let library = "ws2_32.dll".to_owned();
-        assert_eq!(
-            why.to_string(),
-            format!(
-                "it needs function number {number} of {library}, and we know our functions only by name"
-            )
-        );
-        assert_eq!(why, BadProgram::ByNumber { library, number });
+        let done = laid_out(&file, &[]).map(drop);
+        // Windows' own `WSAStartup`. Nobody knows what 125 is.
+        if number == 115 {
+            assert_eq!(done, Ok(()));
+        } else {
+            let why = done.expect_err("it has been laid out");
+            let (its, says) = if number == 1 {
+                let (library, function) = (library(), "accept".into());
+                let its = BadProgram::Missing { library, function };
+                (
+                    its,
+                    "it needs `accept` from ws2_32.dll, and we have no such function",
+                )
+            } else {
+                let its = BadProgram::ByNumber {
+                    library: library(),
+                    number,
+                };
+                (
+                    its,
+                    "it needs function number 125 of ws2_32.dll, and nobody has told us which one that is",
+                )
+            };
+            assert_eq!(why.to_string(), says);
+            assert_eq!(why, its);
+        }
         let name = b"ws2_32.dll";
         let at = file.windows(name.len()).position(|its| its == name);
         file[at.expect("the library's name")] = b'x';
@@ -447,7 +463,7 @@ fn each_file_with_data_has_a_number() {
     };
     let (b, c) = (b.file(), c.file());
     let own = with_data(program(&[], RETURNS)).file();
-    let mut at = 0x7ffd_5000_0000;
+    let mut at = 0x7ffd_6000_0000;
     let more = [&a, &b, &c].map(|file| {
         at += 0x1_0000;
         Found {

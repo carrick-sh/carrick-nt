@@ -1,0 +1,49 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "first_calls",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "571dc26d6c80f026006d251c5c251e00feb65cbe67d6c1ffc26a5d158a5e4b57",
+    "binary_hash_sha256": "e5f6a44fe4b56675e4ad9bc6f205dfc218d55fe72c01d193a68d9b4f1c0a6bfe",
+    "captured_at_utc": "2026-12-29T17:33:01Z",
+    "runs": 20,
+    "took_ms": [
+      8017,
+      7336,
+      6133,
+      4945,
+      6521,
+      5918,
+      6574,
+      6512,
+      4825,
+      4772,
+      3736,
+      4458,
+      3908,
+      4319,
+      4935,
+      3723,
+      4395,
+      4983,
+      3796,
+      4134
+    ]
+  },
+  "execution": {
+    "command": [
+      "first_calls.exe"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "startup: error 777, 104 of 104 bytes\r\n  flags 0x100 show 0 reserved bytes 0, place 0 0 0 0\r\n  null: reserved false desktop false title false reserved2 true\r\n  its handles are the standard ones: true true true\r\n  its handles are null: false false false\r\nsection: error 777, null: no debug information false\r\n  made: count -1 times 0 owner nobody semaphore true spins 0x20007d0\r\n  entered: count -2 times 1 owner this thread semaphore true spins 0x20007d0\r\n  error 777\r\n  another thread tries: 0, wait 0x0\r\n  entered twice: count -2 times 2 owner this thread semaphore true spins 0x20007d0\r\n  left once: count -2 times 1 owner this thread semaphore true spins 0x20007d0\r\n  another thread tries: 0, wait 0x0\r\n  left twice: count -1 times 0 owner nobody semaphore true spins 0x20007d0\r\n  error 777\r\n  another thread tries: 1, wait 0x0\r\n  it tries itself: 1 error 777\r\n  deleted: count 0 times 0 owner nobody semaphore true spins 0x0\r\n  error 777\r\nsemaphore with 1 of 1: null false error 0\r\nsemaphore with 0 of 1: null false error 0\r\nsemaphore with 2 of 1: null true error 87\r\nsemaphore with -1 of 1: null true error 87\r\nsemaphore with 0 of 0: null true error 87\r\nsemaphore with 0 of 2147483647: null false error 0\r\nsemaphore with 0 of -1: null true error 87\r\n  taken: 0x0 0x102\r\n  given 0: 0 error 87 before 777\r\n  given -1: 0 error 87 before 777\r\n  given 2: 0 error 298 before 777\r\n  given 1: 1 error 777 before 0\r\n  given 1: 0 error 298 before 777\r\n  given 1, and nobody wants the count: 0 error 298\r\n  no semaphore: 0 error 6\r\nlibrary kernel32.dll, flags 0x0: null false error 777, kernel32's true\r\nlibrary kernel32.dll, flags 0x800: null false error 777, kernel32's true\r\nlibrary KERNEL32, flags 0x0: null false error 777, kernel32's true\r\nlibrary KERNEL32, flags 0x800: null false error 777, kernel32's true\r\nlibrary ntdll.dll, flags 0x0: null false error 777, kernel32's false\r\nlibrary ntdll.dll, flags 0x800: null false error 777, kernel32's false\r\nlibrary nobody.dll, flags 0x0: null true error 126, kernel32's false\r\nlibrary nobody.dll, flags 0x800: null true error 126, kernel32's false\r\nlibrary an empty name, flags 0x0: null true error 87, kernel32's false\r\nlibrary an empty name, flags 0x800: null true error 87, kernel32's false\r\nlibrary no name, flags 0x0: null true error 87, kernel32's false\r\nlibrary no name, flags 0x800: null true error 87, kernel32's false\r\nlibrary with a file: null true error 87\r\nNtDeviceIoControlFile, no file: 0xc0000008 error 777\r\nNtSetInformationFile, no file, no class: 0xc0000003 error 777\r\nNtQueryVolumeInformationFile, no file, no class: 0xc0000003 error 777\r\nNtQueryDirectoryFile, no file: 0xc0000004 error 777\r\nNtQuerySystemInformation, no class: 0xc0000003 error 777\r\nNtQueryInformationProcess, no process, no class: 0xc0000003 error 777\r\nVerSetConditionMask: ntdll true kernel32 true the same place true\r\nRtlUnwindEx: ntdll true kernel32 true the same place true\r\nmetrics, a clean start: 0 error 120\r\nmetrics, no number: 0 error 120\r\nmetrics, below 0: 0 error 120\r\na socket before anybody has begun: none true error 10093\r\nWSAStartup: 0\r\na socket of no family: none true error 10047, 10047\r\na socket of no kind: none true error 10044, 10044\r\n",
+    "stdout_base64": "c3RhcnR1cDogZXJyb3IgNzc3LCAxMDQgb2YgMTA0IGJ5dGVzDQogIGZsYWdzIDB4MTAwIHNob3cgMCByZXNlcnZlZCBieXRlcyAwLCBwbGFjZSAwIDAgMCAwDQogIG51bGw6IHJlc2VydmVkIGZhbHNlIGRlc2t0b3AgZmFsc2UgdGl0bGUgZmFsc2UgcmVzZXJ2ZWQyIHRydWUNCiAgaXRzIGhhbmRsZXMgYXJlIHRoZSBzdGFuZGFyZCBvbmVzOiB0cnVlIHRydWUgdHJ1ZQ0KICBpdHMgaGFuZGxlcyBhcmUgbnVsbDogZmFsc2UgZmFsc2UgZmFsc2UNCnNlY3Rpb246IGVycm9yIDc3NywgbnVsbDogbm8gZGVidWcgaW5mb3JtYXRpb24gZmFsc2UNCiAgbWFkZTogY291bnQgLTEgdGltZXMgMCBvd25lciBub2JvZHkgc2VtYXBob3JlIHRydWUgc3BpbnMgMHgyMDAwN2QwDQogIGVudGVyZWQ6IGNvdW50IC0yIHRpbWVzIDEgb3duZXIgdGhpcyB0aHJlYWQgc2VtYXBob3JlIHRydWUgc3BpbnMgMHgyMDAwN2QwDQogIGVycm9yIDc3Nw0KICBhbm90aGVyIHRocmVhZCB0cmllczogMCwgd2FpdCAweDANCiAgZW50ZXJlZCB0d2ljZTogY291bnQgLTIgdGltZXMgMiBvd25lciB0aGlzIHRocmVhZCBzZW1hcGhvcmUgdHJ1ZSBzcGlucyAweDIwMDA3ZDANCiAgbGVmdCBvbmNlOiBjb3VudCAtMiB0aW1lcyAxIG93bmVyIHRoaXMgdGhyZWFkIHNlbWFwaG9yZSB0cnVlIHNwaW5zIDB4MjAwMDdkMA0KICBhbm90aGVyIHRocmVhZCB0cmllczogMCwgd2FpdCAweDANCiAgbGVmdCB0d2ljZTogY291bnQgLTEgdGltZXMgMCBvd25lciBub2JvZHkgc2VtYXBob3JlIHRydWUgc3BpbnMgMHgyMDAwN2QwDQogIGVycm9yIDc3Nw0KICBhbm90aGVyIHRocmVhZCB0cmllczogMSwgd2FpdCAweDANCiAgaXQgdHJpZXMgaXRzZWxmOiAxIGVycm9yIDc3Nw0KICBkZWxldGVkOiBjb3VudCAwIHRpbWVzIDAgb3duZXIgbm9ib2R5IHNlbWFwaG9yZSB0cnVlIHNwaW5zIDB4MA0KICBlcnJvciA3NzcNCnNlbWFwaG9yZSB3aXRoIDEgb2YgMTogbnVsbCBmYWxzZSBlcnJvciAwDQpzZW1hcGhvcmUgd2l0aCAwIG9mIDE6IG51bGwgZmFsc2UgZXJyb3IgMA0Kc2VtYXBob3JlIHdpdGggMiBvZiAxOiBudWxsIHRydWUgZXJyb3IgODcNCnNlbWFwaG9yZSB3aXRoIC0xIG9mIDE6IG51bGwgdHJ1ZSBlcnJvciA4Nw0Kc2VtYXBob3JlIHdpdGggMCBvZiAwOiBudWxsIHRydWUgZXJyb3IgODcNCnNlbWFwaG9yZSB3aXRoIDAgb2YgMjE0NzQ4MzY0NzogbnVsbCBmYWxzZSBlcnJvciAwDQpzZW1hcGhvcmUgd2l0aCAwIG9mIC0xOiBudWxsIHRydWUgZXJyb3IgODcNCiAgdGFrZW46IDB4MCAweDEwMg0KICBnaXZlbiAwOiAwIGVycm9yIDg3IGJlZm9yZSA3NzcNCiAgZ2l2ZW4gLTE6IDAgZXJyb3IgODcgYmVmb3JlIDc3Nw0KICBnaXZlbiAyOiAwIGVycm9yIDI5OCBiZWZvcmUgNzc3DQogIGdpdmVuIDE6IDEgZXJyb3IgNzc3IGJlZm9yZSAwDQogIGdpdmVuIDE6IDAgZXJyb3IgMjk4IGJlZm9yZSA3NzcNCiAgZ2l2ZW4gMSwgYW5kIG5vYm9keSB3YW50cyB0aGUgY291bnQ6IDAgZXJyb3IgMjk4DQogIG5vIHNlbWFwaG9yZTogMCBlcnJvciA2DQpsaWJyYXJ5IGtlcm5lbDMyLmRsbCwgZmxhZ3MgMHgwOiBudWxsIGZhbHNlIGVycm9yIDc3Nywga2VybmVsMzIncyB0cnVlDQpsaWJyYXJ5IGtlcm5lbDMyLmRsbCwgZmxhZ3MgMHg4MDA6IG51bGwgZmFsc2UgZXJyb3IgNzc3LCBrZXJuZWwzMidzIHRydWUNCmxpYnJhcnkgS0VSTkVMMzIsIGZsYWdzIDB4MDogbnVsbCBmYWxzZSBlcnJvciA3NzcsIGtlcm5lbDMyJ3MgdHJ1ZQ0KbGlicmFyeSBLRVJORUwzMiwgZmxhZ3MgMHg4MDA6IG51bGwgZmFsc2UgZXJyb3IgNzc3LCBrZXJuZWwzMidzIHRydWUNCmxpYnJhcnkgbnRkbGwuZGxsLCBmbGFncyAweDA6IG51bGwgZmFsc2UgZXJyb3IgNzc3LCBrZXJuZWwzMidzIGZhbHNlDQpsaWJyYXJ5IG50ZGxsLmRsbCwgZmxhZ3MgMHg4MDA6IG51bGwgZmFsc2UgZXJyb3IgNzc3LCBrZXJuZWwzMidzIGZhbHNlDQpsaWJyYXJ5IG5vYm9keS5kbGwsIGZsYWdzIDB4MDogbnVsbCB0cnVlIGVycm9yIDEyNiwga2VybmVsMzIncyBmYWxzZQ0KbGlicmFyeSBub2JvZHkuZGxsLCBmbGFncyAweDgwMDogbnVsbCB0cnVlIGVycm9yIDEyNiwga2VybmVsMzIncyBmYWxzZQ0KbGlicmFyeSBhbiBlbXB0eSBuYW1lLCBmbGFncyAweDA6IG51bGwgdHJ1ZSBlcnJvciA4Nywga2VybmVsMzIncyBmYWxzZQ0KbGlicmFyeSBhbiBlbXB0eSBuYW1lLCBmbGFncyAweDgwMDogbnVsbCB0cnVlIGVycm9yIDg3LCBrZXJuZWwzMidzIGZhbHNlDQpsaWJyYXJ5IG5vIG5hbWUsIGZsYWdzIDB4MDogbnVsbCB0cnVlIGVycm9yIDg3LCBrZXJuZWwzMidzIGZhbHNlDQpsaWJyYXJ5IG5vIG5hbWUsIGZsYWdzIDB4ODAwOiBudWxsIHRydWUgZXJyb3IgODcsIGtlcm5lbDMyJ3MgZmFsc2UNCmxpYnJhcnkgd2l0aCBhIGZpbGU6IG51bGwgdHJ1ZSBlcnJvciA4Nw0KTnREZXZpY2VJb0NvbnRyb2xGaWxlLCBubyBmaWxlOiAweGMwMDAwMDA4IGVycm9yIDc3Nw0KTnRTZXRJbmZvcm1hdGlvbkZpbGUsIG5vIGZpbGUsIG5vIGNsYXNzOiAweGMwMDAwMDAzIGVycm9yIDc3Nw0KTnRRdWVyeVZvbHVtZUluZm9ybWF0aW9uRmlsZSwgbm8gZmlsZSwgbm8gY2xhc3M6IDB4YzAwMDAwMDMgZXJyb3IgNzc3DQpOdFF1ZXJ5RGlyZWN0b3J5RmlsZSwgbm8gZmlsZTogMHhjMDAwMDAwNCBlcnJvciA3NzcNCk50UXVlcnlTeXN0ZW1JbmZvcm1hdGlvbiwgbm8gY2xhc3M6IDB4YzAwMDAwMDMgZXJyb3IgNzc3DQpOdFF1ZXJ5SW5mb3JtYXRpb25Qcm9jZXNzLCBubyBwcm9jZXNzLCBubyBjbGFzczogMHhjMDAwMDAwMyBlcnJvciA3NzcNClZlclNldENvbmRpdGlvbk1hc2s6IG50ZGxsIHRydWUga2VybmVsMzIgdHJ1ZSB0aGUgc2FtZSBwbGFjZSB0cnVlDQpSdGxVbndpbmRFeDogbnRkbGwgdHJ1ZSBrZXJuZWwzMiB0cnVlIHRoZSBzYW1lIHBsYWNlIHRydWUNCm1ldHJpY3MsIGEgY2xlYW4gc3RhcnQ6IDAgZXJyb3IgMTIwDQptZXRyaWNzLCBubyBudW1iZXI6IDAgZXJyb3IgMTIwDQptZXRyaWNzLCBiZWxvdyAwOiAwIGVycm9yIDEyMA0KYSBzb2NrZXQgYmVmb3JlIGFueWJvZHkgaGFzIGJlZ3VuOiBub25lIHRydWUgZXJyb3IgMTAwOTMNCldTQVN0YXJ0dXA6IDANCmEgc29ja2V0IG9mIG5vIGZhbWlseTogbm9uZSB0cnVlIGVycm9yIDEwMDQ3LCAxMDA0Nw0KYSBzb2NrZXQgb2Ygbm8ga2luZDogbm9uZSB0cnVlIGVycm9yIDEwMDQ0LCAxMDA0NA0K",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

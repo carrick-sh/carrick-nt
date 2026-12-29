@@ -203,3 +203,48 @@ fn a_wait_for_several_takes_one() {
         all.stop()
     })
 }
+
+/// One that lets two through. Nobody can give it more.
+struct ASemaphore {
+    all: Pool<Waitable<S>>,
+    its: Mutex<Option<Ref<Waitable<S>>>>,
+}
+impl Shared for ASemaphore {
+    fn new(_: &mut At<'_, Top>) -> Result<Self, NoMemory> {
+        Ok(ASemaphore {
+            all: Pool::new::<S>(),
+            its: Mutex::new(None),
+        })
+    }
+    fn does(&'static self, cx: &mut Cx<'_, S>, what: &[u8]) -> Result<(), StartError> {
+        let &[does, who] = what else {
+            return Err(StartError::BadProgram);
+        };
+        if does == LETS_GO {
+            drop(self.its.lock().expect("nobody failed").take());
+            return Ok(());
+        }
+        let mut its = self.its.lock().expect("nobody failed");
+        if its.is_none() {
+            *its = Some(Ref::new(&mut cx.at, &self.all, Waitable::semaphore(2))?)
+        }
+        let semaphore = its.clone().ok_or(StartError::BadProgram)?;
+        drop(its);
+        let came = waits(cx, &somebody(), from_ref(&semaphore), Limit::Now);
+        let came = came.map_err(|_| StartError::BadProgram)?;
+        CAME.lock().expect("nobody failed").push((who, came));
+        Ok(())
+    }
+}
+#[test]
+fn a_semaphore_lets_so_many_go() {
+    use Came::{Object, TimeOver};
+    alone("waits::events::a_semaphore_lets_so_many_go", || {
+        let mut all = Processes::of::<ASemaphore>(2);
+        let came = after(&mut all, &[1, 2, 3, 4].map(|who| [LOOKS, who]));
+        let two = [(1, Object(0)), (2, Object(0)), (3, TimeOver), (4, TimeOver)];
+        assert_eq!(came, two, "it has let more go");
+        all.start(&[LETS_GO, 0]);
+        all.stop()
+    })
+}

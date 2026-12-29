@@ -39,6 +39,10 @@ pub(crate) enum After {
     Stays,
     /// It's reset at once, so it lets only one thread go: an "auto-reset event object".
     IsReset,
+    /// It lets so many more go, and is reset after the last: a "semaphore object".
+    ///
+    /// Bare: a count of waits.
+    LetsMoreGo(u32),
 }
 /// What a thread has ended with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -88,8 +92,15 @@ impl<S: Sys> State for Signal<S> {
         if let Some(its) = &mut self.mutex {
             return its.goes_to(*who);
         }
-        if self.after == After::IsReset && !wrong!(AnEventLetsEveryoneGo) {
-            self.is = Is::NotSet
+        match self.after {
+            After::Stays => {}
+            After::IsReset if wrong!(AnEventLetsEveryoneGo) => {}
+            After::LetsMoreGo(_) if wrong!(ASemaphoreCountsNobody) => {}
+            After::IsReset => self.is = Is::NotSet,
+            After::LetsMoreGo(more) => match more.checked_sub(1) {
+                Some(more) => self.after = After::LetsMoreGo(more),
+                None => self.is = Is::NotSet,
+            },
         }
         Got::Done
     }
@@ -103,6 +114,7 @@ enum What<S: Sys> {
         Itself<S>,
     ),
     Event(Gate<Signal<S>, ObjectL, S>),
+    Semaphore(Gate<Signal<S>, ObjectL, S>),
     /// One without a name, or with one.
     Mutex(Gate<Signal<S>, ObjectL, S>, Option<ObjectName<S>>),
     /// [`timers`](crate::timers) says why it's an object of its own.
@@ -113,7 +125,7 @@ pub(crate) struct Waitable<S: Sys>(What<S>);
 impl<S: Sys> Pooled for Waitable<S> {
     fn last(&mut self, at: &mut At<'_, Drain>) {
         match &self.0 {
-            What::Thread(..) | What::Event(_) | What::Mutex(..) => {}
+            What::Thread(..) | What::Event(_) | What::Semaphore(_) | What::Mutex(..) => {}
             What::Timer(_) if wrong!(ATimerRunsForEver) => {}
             What::Timer(its) => Timer::sets(its, at, To::Stop),
         }
@@ -140,16 +152,29 @@ impl<S: Sys> Waitable<S> {
     pub(crate) fn name(&self) -> Option<&ObjectName<S>> {
         match &self.0 {
             What::Mutex(_, name) => name.as_ref(),
-            What::Thread(..) | What::Event(_) | What::Timer(_) => None,
+            What::Thread(..) | What::Event(_) | What::Semaphore(_) | What::Timer(_) => None,
         }
     }
     pub(crate) fn event(is: Is, after: After) -> Waitable<S> {
         Waitable(What::Event(Gate::new(Signal::new(is, after))))
     }
+    /// It lets so many waits through.
+    ///
+    /// Bare: a count of waits.
+    pub(crate) fn semaphore(count: u32) -> Waitable<S> {
+        let signal = match count.checked_sub(1) {
+            Some(more) => Signal::new(Is::Set, After::LetsMoreGo(more)),
+            None => Signal::new(Is::NotSet, After::LetsMoreGo(0)),
+        };
+        Waitable(What::Semaphore(Gate::new(signal)))
+    }
     /// What a wait for it waits for.
     pub(crate) fn signal(&self) -> &Gate<Signal<S>, ObjectL, S> {
         match &self.0 {
-            What::Thread(signal, ..) | What::Event(signal) | What::Mutex(signal, _) => signal,
+            What::Thread(signal, ..)
+            | What::Event(signal)
+            | What::Semaphore(signal)
+            | What::Mutex(signal, _) => signal,
             What::Timer(its) => &its.signal,
         }
     }
@@ -164,7 +189,7 @@ impl<S: Sys> Waitable<S> {
     pub(crate) fn itself(&self) -> Result<&Itself<S>, NtStatus> {
         match &self.0 {
             What::Thread(.., its) => Ok(its),
-            What::Event(_) | What::Timer(_) | What::Mutex(..) => {
+            What::Event(_) | What::Semaphore(_) | What::Timer(_) | What::Mutex(..) => {
                 Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH)
             }
         }
@@ -175,7 +200,7 @@ impl<S: Sys> Waitable<S> {
     pub(crate) fn timer(&self) -> Result<&Ref<Timer<S>>, NtStatus> {
         match &self.0 {
             What::Timer(its) => Ok(its),
-            What::Thread(..) | What::Event(_) | What::Mutex(..) => {
+            What::Thread(..) | What::Event(_) | What::Semaphore(_) | What::Mutex(..) => {
                 Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH)
             }
         }
@@ -450,6 +475,26 @@ where
     };
     let is = if is != 0 { Is::Set } else { Is::NotSet };
     gets_a_handle(cx, me, Waitable::event(is, after))
+}
+/// `CreateSemaphore`: how many waits it lets through, and how many it may ever have. "This value must be greater than or equal to zero and less than or equal to
+/// lMaximumCount", and that one "must be greater than zero". Its maker gets a handle.
+///
+/// Nobody can give it more yet, so nothing keeps the second number.
+pub(crate) fn make_semaphore<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    call: &Call,
+) -> Result<(), Early>
+where
+    <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
+{
+    let [count, most, ..] = call.first.map(low_half);
+    let [count, most] = [count, most].map(u32::cast_signed);
+    let is_right = 0 <= count && count <= most && most > 0;
+    if !is_right && !wrong!(ASemaphoreCanBeAnything) {
+        return Err(NtStatus::STATUS_INVALID_PARAMETER.into());
+    }
+    gets_a_handle(cx, me, Waitable::semaphore(count.cast_unsigned()))
 }
 fn gets_a_handle<S: Sys>(
     cx: &mut Cx<'_, S>,

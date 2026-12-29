@@ -480,13 +480,15 @@ fn a_program_can_start_without_some_functions() {
         names(&["Nobodys", "WriteFile", "NobodysToo"]),
         names(&["says", "runs"]),
     );
-    let own: [(&str, &[Wants]); 5] = [
+    let own: [(&str, &[Wants]); 6] = [
         ("KERNEL32.dll", &ours),
         ("carrick_a.dll", &theirs),
         (
             "advapi32.dll",
             &[Wants::Number(7), Wants::Name("RegOpenKeyExW")],
         ),
+        // `connect`, which our library doesn't have.
+        ("WS2_32.dll", &[Wants::Number(4)]),
         // Once more, in other letters.
         ("AdvAPI32.dll", &[Wants::Name("RegOpenKeyExW")]),
         ("api-ms-win-nobody-l1-1-0.dll", &[SAYS]),
@@ -520,6 +522,7 @@ fn a_program_can_start_without_some_functions() {
         "carrick_a.dll: runs",
         "advapi32.dll: #7",
         "advapi32.dll: RegOpenKeyExW",
+        "WS2_32.dll: connect",
         "api-ms-win-nobody-l1-1-0.dll: says",
     ];
     assert_eq!(list, all, "one isn't on the list");
@@ -539,10 +542,10 @@ fn only_what_is_missing_can_be_missing() {
             .collect();
         Program::from_files_if_missing(AT, &drive(&all), IfMissing::EndsWhenCalled).map(drop)
     };
-    let number: [(&str, &[Wants]); 1] = [("ws2_32.dll", &[Wants::Number(115)])];
+    let number: [(&str, &[Wants]); 1] = [("ws2_32.dll", &[Wants::Number(125)])];
     let why = BadProgram::ByNumber {
         library: "ws2_32.dll".into(),
-        number: 115,
+        number: 125,
     };
     assert_eq!(with(&number, &[]), Err(why), "nobody knows this number");
     let a: [(&str, &[Wants]); 1] = [("carrick_a.dll", &[SAYS])];

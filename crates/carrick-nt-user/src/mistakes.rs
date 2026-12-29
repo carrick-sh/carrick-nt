@@ -239,4 +239,12 @@ carrick_wire::mistakes! {
     OnlyACallTouchesIt => ["carrick-nt-user a_missing_function_is_known_by_its_page" says "a read is no answer either"];
     /// Whatever fails above those pages counts as a missing function.
     EverythingAboveIsMissing => ["carrick-nt-user a_missing_function_is_known_by_its_page" says "there is nothing behind the last one"];
+    /// A file names a function of `ws2_32.dll` by its number, and gets the one before it in our list.
+    ANumberIsItsNeighbour => ["carrick-nt-user a_number_is_what_windows_says" says "another function"];
+    /// A condition for two fields at once goes to the lower one.
+    TheLowerFieldCounts => ["carrick-nt-user a_version_is_compared_as_on_windows" says "mask of nothing, major and minor equal"];
+    /// A program asks for Windows 11 at least, and hears yes.
+    EveryVersionIsRight => ["carrick-nt-user a_version_is_compared_as_on_windows" says "at least 10.1.0"];
+    /// This Windows is 10.0, and a program that asks whether it's greater than that hears no. That would make sense, and Windows says yes.
+    TheSameIsNeverGreater => ["carrick-nt-user a_version_is_compared_as_on_windows" says "greater 10.0.0"];
 }
