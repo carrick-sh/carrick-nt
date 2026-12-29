@@ -82,3 +82,94 @@ fn a_hidden_pointer_comes_back() {
         assert_eq!(shows(hidden, SECRET), its, "it leads somewhere else")
     }
 }
+/// The function ends its thread, and never comes back. The end begins once more, nothing is told twice, and the next thread that gets the row finds nothing.
+#[test]
+fn a_function_that_never_comes_back() {
+    let slots = slots();
+    let row = Row::default();
+    let slot = slots.takes(Some(FIRST)).expect("one is free");
+    assert!(row.is_mine_now());
+    row.is_set(slot, 11);
+    // It ends its thread, so the thread's end begins once more from the start, and this one never comes back.
+    let once = std::panic::AssertUnwindSafe(|| {
+        slots.ends(&row, |_, _| std::panic::resume_unwind(Box::new(())))
+    });
+    assert!(std::panic::catch_unwind(once).is_err());
+    slots.ends(&row, |_, _| panic!("told twice"));
+    row.is_free_again();
+    assert!(row.is_mine_now(), "the next thread");
+    assert_eq!(
+        row.value(slot),
+        0,
+        "the next thread finds the value of one that is gone"
+    );
+}
+/// The first slot has been told when the second one's function sets it.
+#[test]
+fn a_later_function_sets_an_earlier_slot() {
+    let slots = slots();
+    let row = Row::default();
+    let first = slots.takes(Some(FIRST)).expect("one is free");
+    let second = slots.takes(Some(SECOND)).expect("one is free");
+    row.is_set(first, 11);
+    row.is_set(second, 111);
+    slots.ends(&row, |function, _| {
+        if function == SECOND {
+            row.is_set(first, 12)
+        }
+    });
+    assert_eq!(
+        row.value(first),
+        0,
+        "the next thread finds what a later function has set"
+    );
+}
+/// The slot is behind all that this thread has ever set.
+#[test]
+fn a_function_sets_a_slot_that_was_never_set() {
+    let slots = slots();
+    let row = Row::default();
+    let first = slots.takes(Some(FIRST)).expect("one is free");
+    let second = slots.takes(Some(SECOND)).expect("one is free");
+    row.is_set(first, 11);
+    slots.ends(&row, |function, _| {
+        if function == FIRST {
+            row.is_set(second, 99)
+        }
+    });
+    assert_eq!(
+        row.value(second),
+        0,
+        "the next thread finds what was set behind the reach"
+    );
+}
+/// The function is left with an exception or a jump, and the thread goes on above it. The value was told, and it's gone. On another stack nobody can say that the function is left.
+#[test]
+fn a_value_is_gone_once_its_function_is_left() {
+    const CALLED_FROM: u64 = 0x5000;
+    let slots = slots();
+    let row = Row::default();
+    let slot = slots.takes(Some(FIRST)).expect("one is free");
+    row.is_set(slot, 11);
+    row.tells_from(GuestVa::new(CALLED_FROM));
+    let from = |at| row.value_from(slot, GuestVa::new(at));
+    let once = std::panic::AssertUnwindSafe(|| {
+        slots.ends(&row, |_, _| {
+            assert_eq!(
+                [from(CALLED_FROM - 8), from(0)],
+                [11, 11],
+                "in its function"
+            );
+            std::panic::resume_unwind(Box::new(()))
+        })
+    });
+    assert!(std::panic::catch_unwind(once).is_err());
+    assert_eq!(
+        from(CALLED_FROM + 8),
+        0,
+        "the slot says it above the function too"
+    );
+    row.is_set(slot, 12);
+    assert_eq!(from(CALLED_FROM + 8), 12, "set anew");
+    assert!(slots.has_somebody_for(&row));
+}

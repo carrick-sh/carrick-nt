@@ -287,6 +287,15 @@ carrick_wire::mistakes! {
     OnlyOneThreadIsTold => ["carrick-nt-user a_slot_tells_the_values_of_all" says "who is told what"];
     /// A slot's function sets the value again as its thread ends. It stays in the row, and the next thread that gets the row finds it.
     ARowKeepsWhatIsSetLate => ["carrick-nt-user a_thread_tells_its_values" says "who is told what"];
+    /// A slot's function sets a slot whose function has run already, or one that this thread never had. The next thread finds it.
+    AnEarlierSlotKeepsWhatIsSet => [
+        "carrick-nt-user a_later_function_sets_an_earlier_slot" says "the next thread finds what a later function has set",
+        "carrick-nt-user a_function_sets_a_slot_that_was_never_set" says "the next thread finds what was set behind the reach",
+    ];
+    /// A slot's function ends its thread, and the next thread that gets the row still sees the value that was being told.
+    ADeadThreadsValueIsShown => ["carrick-nt-user a_function_that_never_comes_back" says "the next thread finds the value of one that is gone"];
+    /// A thread leaves a slot's function with an exception and goes on, and its slot still says the value.
+    AValueStaysAfterAJump => ["carrick-nt-user a_value_is_gone_once_its_function_is_left" says "the slot says it above the function too"];
     /// `EncodePointer` gives back what it got.
     APointerIsntHidden => ["carrick-nt-user a_hidden_pointer_comes_back" says "anybody can see it"];
     /// A thread has entered a critical section twice and leaves once, and somebody else gets it.
