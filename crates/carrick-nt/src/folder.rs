@@ -93,6 +93,23 @@ impl Folder {
     pub fn folder(&mut self, path: &str) -> Result<(), BadPath> {
         self.goes(path).map(drop)
     }
+    /// The file with this name in the folder that these names lead to, and how its name is written. Large and small letters are the same.
+    ///
+    /// Bare: what is in the file.
+    pub(crate) fn get(&self, folders: &[&str], name: &str) -> Option<(&str, &[u8])> {
+        let mut here = self;
+        for name in folders {
+            let (_, what) = here.all.get(&key(name).ok()?)?;
+            let Entry::Folder(next) = what else {
+                return None;
+            };
+            here = next
+        }
+        match here.all.get(&key(name).ok()?)? {
+            (name, Entry::File(bytes)) => Some((name, bytes)),
+            (_, Entry::Folder(_)) => None,
+        }
+    }
     /// Only the outermost folder is ever asked.
     fn goes(&mut self, path: &str) -> Result<&mut Self, BadPath> {
         let names = path.split(['/', '\\']);

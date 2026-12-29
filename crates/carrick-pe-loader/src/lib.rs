@@ -59,14 +59,14 @@ pub use exports::{
     parse_export_directory, ExportDirectoryInfo, ExportEntry, ExportTarget, PeExportProvider,
 };
 pub use headers::{
-    DataDirectory, DosHeader, OptionalHeader64, PeHeaders, SectionHeader, IMAGE_DOS_SIGNATURE,
-    IMAGE_FILE_MACHINE_AMD64, IMAGE_NT_OPTIONAL_HDR64_MAGIC, IMAGE_NT_SIGNATURE,
-    IMAGE_SUBSYSTEM_WINDOWS_CUI,
+    DataDirectory, DosHeader, OptionalHeader64, PeHeaders, SectionHeader, Wanted,
+    IMAGE_DOS_SIGNATURE, IMAGE_FILE_MACHINE_AMD64, IMAGE_NT_OPTIONAL_HDR64_MAGIC,
+    IMAGE_NT_SIGNATURE, IMAGE_SUBSYSTEM_WINDOWS_CUI,
 };
 pub use imports::{
     parse_all_imports, parse_and_resolve_imports, parse_delay_import_directory,
-    parse_import_directory, ExportProvider, ImportKind, ImportSymbol, ImportSymbolRef, RawImport,
-    StubExportProvider, MAX_IMPORTS, MAX_IMPORT_NAME_LEN,
+    parse_import_directory, parse_named_libraries, ExportProvider, ImportKind, ImportSymbol,
+    ImportSymbolRef, NamedLibrary, RawImport, StubExportProvider, MAX_IMPORTS, MAX_IMPORT_NAME_LEN,
 };
 pub use mapper::PeLoader;
 pub use plan::{

@@ -103,6 +103,8 @@ capture pipe_and_end --timeout 60
 capture child_rules --timeout 120
 capture start_rules --timeout 120
 capture start_files --timeout 120
+capture child_lists --timeout 120
+capture entry_points --timeout 600
 capture one_at_a_time --timeout 120
 for word in exits forever suspended itself leaves; do
   capture one_at_a_time --app-args $word --timeout 60 --output tests/oracle/receipts/one_at_a_time-$word.json
@@ -128,6 +130,9 @@ for word in fastfail heap raise crashes; do
 done
 for word in heap crashes caught; do
   capture end_asks --app-args $word --timeout 60 --output tests/oracle/receipts/end_asks-$word.json
+done
+for word in filter heap again thread returns; do
+  capture caught_ends --app-args $word --timeout 60 --output tests/oracle/receipts/caught_ends-$word.json
 done
 for word in nowhere keeps changes takes puts bad; do
   capture odd_unwinds --app-args $word --timeout 60 --output tests/oracle/receipts/odd_unwinds-$word.json
@@ -202,6 +207,9 @@ capture echo_cmdline_env --app-args "arg1 arg2" --env CARRICK_TEST=differential_
 | `pipe_cancels` | what `CancelIoEx` does to the calls that wait at a pipe when it gets the handle alone, as from Go's `Close`: a write of which nothing, a half or nearly all has been read, and two reads by one handle |
 | `pipe_and_end` | a program that ends while one of its threads waits in a write to a pipe. It starts itself again, reads what is left, and says how much that was. The second one ends by itself or with `TerminateProcess` |
 | `child_rules` | what a program hears of another one that it has started: its exit code before and after the end, which handles it has, whether a pipe that only it had is over as soon as its end is known, and whether it goes on when whoever started it has gone. It starts itself more than 200 times |
+| `caught_ends` | whether a frame around `ExitProcess` can take an exception out of a function that hears of the end. It can't: with each of the five words the program ends there with 5. So what the words were meant to ask, the filter, the heap, a second `ExitProcess`, a new thread and an ordinary return after that, never comes |
+| `child_lists` | what follows if the list of handles for a new program is odd: one that comes twice, null, a closed one, the program or the thread itself, and an empty list. And which standard handles a new program finds if nobody names them, or names nothing. It starts itself about 20 times. The new program's exit code has a digit for each of the three: 1 for the number that it was told, 2 for null, 4 for -1, and 8 if there is something |
+| `entry_points` | when the libraries of a program hear of its start, of its threads and of its end, and in which order; what follows if one says no or fails; which file is taken for a name such as `version.dll` or `ucrtbase.dll` if one lies beside the program; and what a program ends with if a library is missing or damaged. It makes about 40 small programs and their libraries itself, starts them, and takes them away again. Each question has a folder of its own below the one for temporary files |
 | `odd_unwinds` | odd turns of an unwind: with `nowhere` a call of address 0x1000 and one of address 0 that a frame takes, with `keeps` which registers a frame has after an exception out of the function that is called first, with `changes`, `takes` and `puts` what follows if a frame between changes the record, and with `bad` what follows if the function gives back an address without code |
 | `one_at_a_time` | whether the functions that hear of a program's threads run one at a time, and who waits for them: other threads that begin or end, `GetModuleHandleW`, `GetProcAddress`, `LoadLibraryW`, or whoever makes a thread. Each word is a case that may leave the program standing for good: `exits`, `forever`, `suspended` and `itself` ask whether `ExitProcess` waits for such a function in another thread, and `leaves` what follows if a function ends its own thread. A program that still waits after 30 seconds says so and ends with 9. Without a word it takes up to 40 seconds |
 | `start_files` | what `CreateProcessW` says of a file that is no program: empty, a text, or a program with one mistake, each with three last errors from before, with a list of attributes and without |
@@ -232,7 +240,9 @@ capture echo_cmdline_env --app-args "arg1 arg2" --env CARRICK_TEST=differential_
 - `pipes_and_words`: "error 50" after a read on another thread that worked. The thread never sets its last error before the read, and a new thread on Windows begins with 50 (`thread_rules.json`). So it's most likely left over from there, and `ReadFile` has set nothing.
 - `pipes_and_words` says at its top that it prints only how long the words are and how they end. There is one line more: with little room, it prints the first character that Windows left there, `0x54`.
 - `clock_steps`: with every CPU busy, the longest step was about 26 ms. The thread that measures shares its CPU then, and sees nothing while it waits for its turn. So this doesn't show that the clock stood still.
-- `start_files`, and "an empty file" and "a text" in `start_rules`: "error 777" is no error of Windows'. The program sets its last error before each call, and here Windows starts nothing and leaves that number as it was. So with 0 before, a program hears that nothing went wrong. It does that in our image for twelve files that are no programs. Only a library says 193, and a program for no subsystem 129.
+- `start_files`, and "an empty file" and "a text" in `start_rules`: "error 777" is no error of Windows'. The program sets its last error before each call, and here Windows starts nothing and leaves that number as it was. So with 0 before, a program hears that nothing went wrong. It does that in our image for twelve files that are no programs. Only a library says 193, and a program for no subsystem 129. An "error 5" there is such a number from before too, and no "access denied".
+- `end_asks-heap`: "error 777" is the number from before too. It stands beside a call that worked.
+- `entry_points`: Windows has threads of its own in each new program, and the libraries hear of those too. How many there are is luck, so the program leaves out what they heard. The program's own new thread is told to the libraries in an order that isn't always the same: in 19 of 20 runs it varied within 40 starts, and in one it didn't. So these lines are sorted by letter, and nothing is said about that order. The two questions that begin with "forty times" say the orders at the program's start, at a thread's end and at the program's end: a small letter is an entry point, and a large one a function in a `.tls` list. "The program returns" can take minutes, because the program lives until Windows' own threads have gone. It ends with the number of its last thread, and which one that is is luck: 8 in 18 of 20 runs, and 0 in two that took two and a half minutes. So the program writes one sentence for these two numbers, and any other number as it is.
 - `odd_unwinds`: whose number a frame hears depends on who was before it. With `takes`, frame 2 hears 0x80000029 and frame 1 0xe0000001, because frame 2 has changed the record between the two.
 
 **For the next recordings**

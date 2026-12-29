@@ -3,7 +3,7 @@
 //! Conforms strictly to Microsoft PE and COFF Specification (Rev 11.0).
 
 use crate::error::PeError;
-use crate::headers::PeHeaders;
+use crate::headers::{PeHeaders, Wanted};
 use crate::imports::{
     parse_and_resolve_imports, parse_delay_import_directory, ExportProvider, StubExportProvider,
 };
@@ -21,6 +21,7 @@ use carrick_wire::wrong;
 pub struct PeLoader<P = StubExportProvider> {
     export_provider: P,
     override_base: Option<VirtualAddress>,
+    wanted: Wanted,
 }
 
 impl Default for PeLoader<StubExportProvider> {
@@ -35,6 +36,7 @@ impl<P: ExportProvider> PeLoader<P> {
         Self {
             export_provider: provider,
             override_base: None,
+            wanted: Wanted::Program,
         }
     }
 
@@ -44,10 +46,16 @@ impl<P: ExportProvider> PeLoader<P> {
         self
     }
 
+    /// What the file is wanted for. Without this it's a program.
+    pub fn wanted(mut self, wanted: Wanted) -> Self {
+        self.wanted = wanted;
+        self
+    }
+
     /// Parses the PE binary, resolves its imports, computes base relocations,
     /// and generates a complete, typed MappingPlan.
     pub fn load<'f>(&self, file_bytes: &'f [u8]) -> Result<MappingPlan<'f>, PeError> {
-        let headers = PeHeaders::parse(file_bytes)?;
+        let headers = PeHeaders::parse_as(file_bytes, self.wanted)?;
 
         let actual_base = self
             .override_base

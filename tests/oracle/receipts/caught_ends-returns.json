@@ -1,0 +1,50 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "caught_ends",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "e40c4e68438d2444c2721c36fa950341f41f11a6a5f29375a2d62967d76edc2c",
+    "binary_hash_sha256": "15671d636b235f44d9b3898c0c7f79dd9f3dbe45817d9144ecd0d917a592eed5",
+    "captured_at_utc": "2026-12-29T08:37:07Z",
+    "runs": 20,
+    "took_ms": [
+      2855,
+      3715,
+      4187,
+      4314,
+      4343,
+      4238,
+      4308,
+      3523,
+      3549,
+      5482,
+      4505,
+      3615,
+      2754,
+      2865,
+      3370,
+      2605,
+      2885,
+      2872,
+      2951,
+      3658
+    ]
+  },
+  "execution": {
+    "command": [
+      "caught_ends.exe",
+      "returns"
+    ],
+    "exit_code": 5,
+    "stdout_raw": "the first function hears of the end, 0 times before\r\n",
+    "stdout_base64": "dGhlIGZpcnN0IGZ1bmN0aW9uIGhlYXJzIG9mIHRoZSBlbmQsIDAgdGltZXMgYmVmb3JlDQo=",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

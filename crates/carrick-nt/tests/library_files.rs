@@ -1,0 +1,103 @@
+//! Programs that bring libraries along. Each test makes all of them itself.
+#![cfg(all(target_os = "linux", target_arch = "x86_64"))]
+mod common;
+mod small;
+use carrick::How;
+use carrick_nt::{Folder, Parameters, Program};
+use common::*;
+use small::{
+    ADDS_10, ANSWER_IS_FIRST, CALLS_ANSWER, Does, ENTERS, LEAVES, PLACE_IS_FIRST, SAYS,
+    SEVEN_IS_SECOND, Wants, library, program,
+};
+
+const AT: &str = r"C:\app\p.exe";
+/// `carrick_a.dll` gives back 10 more than `carrick_b.dll`, and that one counts how often it's called. It lies where Windows has its own.
+fn beside(own: Vec<u8>) -> Folder {
+    let a = [ENTERS, Does::Calls(0), ADDS_10, LEAVES];
+    let a = library(&[("carrick_b.dll", &[SAYS])], &a).file();
+    let b = library(&[], &[ENTERS, Does::Counts, LEAVES]).file();
+    let mut files = Folder::default();
+    for (path, file) in [
+        ("app/p.exe", own),
+        ("app/carrick_a.dll", a),
+        ("Windows/System32/carrick_b.dll", b),
+    ] {
+        files.file(path, file).expect("a name")
+    }
+    files
+}
+/// It ends with this code, however often it's started: no process sees what another one has counted.
+fn ends_with(wants: &[(&str, &[Wants])], does: &[Does], code: u32) {
+    let files = beside(program(wants, does).file());
+    alone(move || {
+        let machine = machine(2);
+        let program = Program::from_files(AT, &files).expect("it can start");
+        let told = Parameters {
+            path: AT.into(),
+            ..Parameters::default()
+        };
+        for _ in 0..3 {
+            let end = run(&machine, program.launch(&told).expect("it can start")).end;
+            assert_eq!((end.how, end.code), (How::Exited, code));
+        }
+        nothing_is_left(machine);
+    })
+}
+#[test]
+fn a_program_calls_a_library_of_its_own() {
+    let wants: [(&str, &[Wants]); 2] = [
+        ("carrick_a.dll", &[SAYS]),
+        ("KERNEL32.dll", &[Wants::Name("ExitProcess")]),
+    ];
+    let calls = Does::Calls(0);
+    let ends = [ANSWER_IS_FIRST, Does::Calls(2)];
+    let does = [ENTERS, calls, calls, calls, ends[0], ends[1]];
+    ends_with(&wants, &does, 13)
+}
+/// It finds a library by its name, and in that a function. The program doesn't name this one itself, and the name inside the file is another one.
+#[test]
+fn a_program_finds_a_library_that_is_there() {
+    let names = ["GetModuleHandleA", "GetProcAddress", "ExitProcess"].map(Wants::Name);
+    let wants: [(&str, &[Wants]); 2] = [("KERNEL32.dll", &names), ("carrick_a.dll", &[])];
+    for name in ["CARRICK_B", r"c:\windows\system32\carrick_b.dll"] {
+        let does = [
+            ENTERS,
+            Does::First(name),
+            Does::Calls(0),
+            PLACE_IS_FIRST,
+            Does::Second("says"),
+            Does::Calls(1),
+            CALLS_ANSWER,
+            ANSWER_IS_FIRST,
+            Does::Calls(2),
+        ];
+        ends_with(&wants, &does, 1)
+    }
+}
+/// A library that the program has brought along has numbers of its own, and nobody has written yet how to find a function by one. So the error is another
+/// one than for a library of ours, where no number is right.
+#[test]
+fn a_number_in_a_library_of_its_own_is_not_written_yet() {
+    let names = [
+        "GetModuleHandleA",
+        "GetProcAddress",
+        "GetLastError",
+        "ExitProcess",
+    ];
+    let names = names.map(Wants::Name);
+    let wants: [(&str, &[Wants]); 2] = [("KERNEL32.dll", &names), ("carrick_a.dll", &[])];
+    for (name, error) in [("carrick_a.dll", 1), ("kernel32.dll", 182)] {
+        let does = [
+            ENTERS,
+            Does::First(name),
+            Does::Calls(0),
+            PLACE_IS_FIRST,
+            SEVEN_IS_SECOND,
+            Does::Calls(1),
+            Does::Calls(2),
+            ANSWER_IS_FIRST,
+            Does::Calls(3),
+        ];
+        ends_with(&wants, &does, error)
+    }
+}

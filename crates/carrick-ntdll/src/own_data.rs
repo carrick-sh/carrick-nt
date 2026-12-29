@@ -5,11 +5,15 @@
 //! - Microsoft Learn: PE Format, "The .tls Section"
 use crate::{
     asks,
-    threads::{block, our_parameters},
+    exceptions::carrick_unwind,
+    threads::{block, images, our_parameters},
 };
-use carrick_nt_abi::{GuestVa, NtServiceId, ThreadData};
+use carrick_nt_abi::{
+    exception::{Context, Dispatcher, ExceptionRecord},
+    GuestVa, NtServiceId, ThreadData,
+};
 use carrick_nt_user::{words_behind, Reason};
-use core::arch::asm;
+use core::arch::{asm, naked_asm};
 
 /// Behind the thread's data. The block of the thread points here.
 #[repr(C)]
@@ -95,14 +99,79 @@ type Function = unsafe extern "system" fn(GuestVa, u32, GuestVa);
 unsafe fn calls(its: &ThreadData, why: Reason) {
     // SAFETY: the list is in the program, and our loader has seen its end. The functions are the program's.
     unsafe {
-        let image = (*our_parameters()).images[0].base;
+        let image = images(&*our_parameters())
+            .first()
+            .map_or(GuestVa::NULL, |its| its.base);
         let mut next = its.functions.as_u64() as *const Option<Function>;
         if next.is_null() {
             return;
         }
         while let Some(function) = *next {
-            function(image, why as u32, GuestVa::NULL);
+            match why {
+                Reason::ProcessEnds => {
+                    if calls_at_the_end(image, why as u32, GuestVa::NULL, function) != 0 {
+                        return;
+                    }
+                }
+                Reason::ProcessBegins | Reason::ThreadBegins | Reason::ThreadEnds => {
+                    function(image, why as u32, GuestVa::NULL)
+                }
+            }
             next = next.add(1)
         }
     }
+}
+
+/// Calls a function that hears of the program's end. If it has an exception that none of its own frames takes, this frame does, and gives back 1: the
+/// program ends then with the code that it has already. The functions behind it hear nothing, and nobody below this frame does either
+/// (`end_asks-crashes.json`, `caught_ends-filter.json`).
+#[unsafe(naked)]
+unsafe extern "system" fn calls_at_the_end(
+    _image: GuestVa,
+    _why: u32,
+    _reserved: GuestVa,
+    _function: Function,
+) -> u32 {
+    naked_asm!(
+        ".seh_proc {this}",
+        "sub rsp, 0x28",
+        ".seh_stackalloc 0x28",
+        ".seh_endprologue",
+        "call r9",
+        "xor eax, eax",
+        "add rsp, 0x28",
+        "ret",
+        ".seh_handler {handler}, @except",
+        ".seh_endproc",
+        this = sym calls_at_the_end,
+        handler = sym stays_here,
+    );
+}
+/// Where the program goes on then, in the frame of [`calls_at_the_end`].
+#[unsafe(naked)]
+unsafe extern "system" fn has_stayed() {
+    naked_asm!("mov eax, 1", "add rsp, 0x28", "ret")
+}
+/// The handler of that frame. It's only asked in the first pass, because in the second one it's where the program goes on.
+unsafe extern "system" fn stays_here(
+    record: *mut ExceptionRecord,
+    frame: u64,
+    context: *mut Context,
+    _dispatcher: *mut Dispatcher,
+) -> i32 {
+    // SAFETY: our own search says the frame and the record.
+    unsafe { unwinds(frame, has_stayed as *const () as u64, record, 0, context, 0) }
+}
+/// `RtlUnwindEx` with the types of its arguments: a frame, where to go on in it, a record, what is in `rax` then, and two more that it doesn't look at. It
+/// goes there as if it had been called at once.
+#[unsafe(naked)]
+unsafe extern "system" fn unwinds(
+    _frame: u64,
+    _at: u64,
+    _record: *mut ExceptionRecord,
+    _value: u64,
+    _context: *mut Context,
+    _history: u64,
+) -> ! {
+    naked_asm!("jmp {its}", its = sym carrick_unwind)
 }

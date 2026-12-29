@@ -116,6 +116,8 @@ carrick_wire::mistakes! {
     AnyHandlerCanBeTakenOut => ["carrick-nt-user a_control_handler_is_taken_out_once_for_each_time_that_it_was_added" says "it isn't there"];
     /// A library is asked for without `.dll`, and nobody finds it.
     EveryNameIsWhole => ["carrick-nt-user a_library_has_two_names" says "it's called some, too"];
+    /// A program asks for a library in one folder, and gets one with the same name from another.
+    OnlyTheNameCounts => ["carrick-nt-user a_library_has_two_names" says "it isn't in this folder"];
     /// A program looks up what is only for our own libraries.
     OurOwnFunctionsAreFound => ["carrick-nt-user a_function_has_its_exact_name" says "it's only for ourselves"];
     /// A function lives in another library, and the program jumps to the name of that.

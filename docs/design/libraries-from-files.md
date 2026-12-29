@@ -1,12 +1,13 @@
 # How a program would load a library from a file
 
-A plan for reading, from 2026-12-29. Nothing of it is on `main` yet. What Windows does here is from Microsoft's pages, listed at the end, and where it says "to
-ask", those pages leave it open.
+A plan, from 2026-12-29. **What is built:** the host reads the files that a program names and lays them out (`carrick-nt/src/libraries.rs`). A library with an entry point or with data for each
+thread is still refused, so a compiler's ordinary library can't be used yet. The other parts are plans. What Windows does is from its recordings (`entry_points.json`) or from Microsoft's pages, listed at the end.
+Where it says "open", neither has the answer.
 
 **Who needs it.** Every program that isn't built in one piece. An ordinary Rust or C++ program names `vcruntime140.dll` and `ucrtbase.dll`, and the image
 has them (charter, point 4). Chrome comes with `libEGL.dll`, `libGLESv2.dll` and others in its own folder. Go's programs need none of it.
 
-**Whether a program may bring a file of Microsoft's in its own folder isn't decided here.** That is the owner's.
+**No file of Microsoft's comes from us.** Whoever builds an image gets them and puts them in (charter, point 4).
 
 ## In two steps
 
@@ -15,7 +16,7 @@ has them (charter, point 4). Chrome comes with `libEGL.dll`, `libGLESv2.dll` and
 2. **`LoadLibrary` while the program runs.** One thread runs a library's start function, and others have to wait for that. This is a new wait, so it gets a
    plan of its own before any code, and only once a program on our way calls it for a library that isn't there from the start.
 
-The first step is enough for Rust and C++ programs. Its code comes after child processes for Go, and the questions about entry points are asked before it. Whether Chrome names its own libraries in its lists or loads them while it runs, I haven't looked.
+The first step is enough for Rust and C++ programs. Whether Chrome names its own libraries in its lists or loads them while it runs, I haven't looked.
 
 ## Which file wins
 
@@ -32,7 +33,7 @@ Windows looks in four more places: a folder for 16 bits, `C:\Windows`, the curre
 one, and `docs/windows.md` says so. Large and small letters are the same. A library that names others looks for them in the same way, and never in its own
 folder first.
 
-**If nobody has it,** the program doesn't start, and the error has the name of the library and of the first function wanted. So it is today. It should then also say
+**If nobody has it,** the program doesn't start, and the error has the name of the library and of the first function wanted. So it is today. It also says
 which file wanted it.
 
 ## What is shared, and what isn't
@@ -40,8 +41,8 @@ which file wanted it.
 - **The bytes** lie once in the file that all launches of a program share. Each process gets a copy of them in its own memory, as today. The core can already
   let processes share a file's pages until one of them writes (`Mapped::Private`). For that each part has to begin on a page of the file, and the kernel has
   to map instead of copying. We do it when a trace shows that the copy costs something, and a large library such as Chrome's will be the first.
-- **A library's data** belongs to one process. A part of a file that says it's the same for all processes (`IMAGE_SCN_MEM_SHARED`) would have to be refused. Today nobody looks at that mark.
-- **Its place** is chosen when the program is laid out, and is the same in each launch. So addresses are put right once, on the host.
+- **A library's data** belongs to one process. A part of a file that says it's the same for all processes (`IMAGE_SCN_MEM_SHARED`) is refused.
+- **Its place** is chosen when the program is laid out, and is the same in each launch. So addresses are put right once, on the host. That's why a library that can only lie at its own place is refused.
 
 ## A damaged file
 
@@ -49,29 +50,29 @@ The same reader looks at it that looks at programs (`carrick-pe-loader`), with t
 is laid out. So a damaged one means that the program doesn't start, and the error has the file's name and what is wrong. Nothing of it is in any memory. A file can't
 change between the look and the use, because the host has its own copy by then.
 
-`LoadLibrary` in the second step gives null instead, and leaves nothing behind. With which error for which damage: to ask.
+`LoadLibrary` in the second step gives null instead, and leaves nothing behind. The error is 126 if a file isn't there, 127 if a function isn't, 193 for any damage, and 1114 if the library says no or fails.
 
 ## Its start and its end
 
 - **Start.** After the first thread's data is there and before the program's own first instruction, that thread calls each library's entry point with
-  `DLL_PROCESS_ATTACH`, those that a library names before the library itself. If two name each other, each is still called once. In which order then: to ask.
-- **If one says no,** the program ends with an error. With which code, and who still hears of it: to ask.
+  `DLL_PROCESS_ATTACH`, those that a library names before the library itself. If two name each other, each is still called once, and if the program names only one of them, that one comes last.
+  A library's own `.tls` functions come right before its entry point. The program's own come after all libraries.
+- **If one says no or fails at the start,** the program ends with 0xc0000142. The libraries after it hear nothing, and none hears of an end. A "no" to anything else counts for nothing.
 - **A new thread** calls all of them with `DLL_THREAD_ATTACH` before its own function, and with `DLL_THREAD_DETACH` when it returns or calls `ExitThread`. A thread that is
   ended by another one doesn't.
-- **At the end** (`ExitProcess`) all other threads go first. Then the last one calls each entry point with `DLL_PROCESS_DETACH`. `TerminateProcess` calls nobody.
+- **At the end** (`ExitProcess`) all other threads go first. Then the last one calls each entry point with `DLL_PROCESS_DETACH`, in the reverse order of the start. The program's own `.tls` functions come last here too. `TerminateProcess` calls nobody.
 
-Our `ntdll` does all of this already for the functions in a program's own `.tls` section (`own_data.rs`). The new part is a list of files instead of one. Whether a library's
-`.tls` functions come before its entry point, and in which order all hear of the end: to ask.
+Our `ntdll` does all of this already for the functions in a program's own `.tls` section (`own_data.rs`). The new part is a list of files instead of one.
 
 `FreeLibrary` says yes and changes nothing, as today: a library that was there from the start stays to the end.
 
 ## One thread at a time
 
-Microsoft's "Dynamic-Link Library Best Practices" says that an entry point runs while a lock is held. So a library may rely on being called by one thread at a time, and ours need the same. Today the functions in
-a program's own `.tls` list run whenever a thread comes or goes, also several at once. `one_at_a_time.exe` asks Windows whether those wait too, and who else does. **What follows is only built as far as its recordings say so.**
+**Open. Nothing of this part is built, and it changes with the answers.** Libraries with an entry point stay refused until it is.
 
-**What Windows has said so far:** `ExitProcess` waits for a function that runs in another thread. That one comes to its end first, and then the functions hear of the program's end. The other answers are still missing. The program stood still for good somewhere, so each
-question after which that can happen now has a word of its own, and to stand still is an answer.
+Microsoft's "Dynamic-Link Library Best Practices" says that an entry point runs while a lock is held. So a library may rely on being called by one thread at a time, and ours need the same. Today the functions in
+a program's own `.tls` list run whenever a thread comes or goes, also several at once. A program of ours, `one_at_a_time.exe`, is asking Windows whether those wait too, and who else does. Most of its answers are still missing.
+Where a line below says *Open*, it names the question.
 
 - **Who owns it.** Each program has one mutex for this, in our kernel, of the kind that programs can make themselves. There is no new kind of wait. **It's made with the process, before the first thread.** If there is no memory for it, the program doesn't start. To take it needs no
   memory: its entry in the owner's list is there already, and whoever waits has a place in the line on its own stack. So no thread's beginning or end can fail for want of memory.
@@ -89,8 +90,8 @@ What can happen:
 | A function makes a thread, or waits for one to run or to end | Both stand still for good, as Microsoft's page warns. Whoever runs the program can end it |
 | A function ends its own thread | It has the mutex already and takes it a second time, so it doesn't wait for itself. Our kernel gives it on when the thread has gone, and the next one hears that its owner has ended. *Open: whether Windows gives it on (`leaves`)* |
 | A function leaves with a jump and doesn't come back | Its thread keeps the mutex until it ends |
-| A function ends the program | It has the mutex. All other threads go, also those in the line, and each function hears of the end once |
-| `ExitProcess` while another thread is inside | It waits in the line until that function has come to its end. Only then are the others ended |
+| A function ends the program | It has the mutex. All other threads go, also those in the line, and each function hears of the end once. *Open: `exits` has only asked about another thread's function* |
+| `ExitProcess` while another thread is inside | It waits in the line until that function has come to its end. Only then are the others ended. Windows has said so (`exits`) |
 | Meanwhile the function inside ends the program too | It has the mutex, so it's the one that ends the program, and with its code. The one in the line goes with all others. *Open: `itself`* |
 | The function inside never comes back | `ExitProcess` waits for good, and so does each thread that begins or ends. The machine can still end the program. *Open: `forever`* |
 | The thread inside is suspended | The same, until somebody lets it go on. *Open: `suspended`* |
@@ -118,9 +119,9 @@ In the second step a library comes when threads are there already, and each of t
 | What | Limit | Why |
 |---|---|---|
 | All of a program's files together | 16 GiB for a machine, as now | the core's room for them |
-| One file in memory | 64 MiB today | the host has it all in its memory while it lays it out. Chrome's largest library is longer, so this has to change first |
-| Functions that one file names | 4,096, as now | |
-| Libraries of one program | 256, new | somebody else's file must not make the host work without end |
+| One file in memory | 64 MiB, and as much for all of a program's files together | the host has them all in its memory while it lays them out. Chrome's largest library is longer, so this has to change first |
+| Functions that one file names | 4,096, and as many for all of a program's files together | |
+| Libraries of one program | 256 | somebody else's file must not make the host work without end |
 | The list of parts for one launch | 1 MiB, as now | the kernel's room for a launch |
 
 A program with too many of something doesn't start and hears which limit it was. That also holds for a library that names others in a circle: each name is looked up once.
@@ -148,10 +149,10 @@ A program with too many of something doesn't start and hears which limit it was.
 **A function that is there only because `ucrtbase.dll` names it,** and that no program on our way calls, may be the smallest honest thing: it refuses with the error that its page on Microsoft Learn gives for
 "not possible". It never says that something has worked if nothing has. `docs/windows.md` lists each of them.
 
-## What real Windows has to answer first
+## What real Windows was asked
 
-Each question gets two or three small libraries of our own beside a program of our own, so no file of Microsoft's has a part in it. The program
-`entry_points` asks all of them. It makes the libraries itself, so our tool still copies only one file. Its recording isn't there yet.
+Each question got two or three small libraries of our own beside a program of our own, so no file of Microsoft's has a part in it. The program
+`entry_points` asked all of them, and its recording has the answers. It makes the libraries itself, so our tool still copies only one file.
 
 1. The order of all entry points at the start and at the end, with a library that two others name, and with two that name each other.
 2. What a start function's "no" does, and an exception in one.

@@ -2,6 +2,7 @@
 //!
 //! Follows Carrick's typed-domain rules: no bare `u64` across semantic boundaries.
 
+use carrick_wire::Record;
 use core::fmt;
 use core::marker::PhantomData;
 
@@ -9,6 +10,8 @@ use core::marker::PhantomData;
 #[repr(transparent)]
 #[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
 pub struct GuestVa(pub u64);
+// SAFETY: it is a number and nothing else, so it has no gaps, and any bytes are one.
+unsafe impl Record for GuestVa {}
 
 impl GuestVa {
     /// Null virtual address.
