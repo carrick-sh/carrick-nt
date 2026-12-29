@@ -85,26 +85,39 @@ fn tells(function: GuestVa, value: u64) {
     // SAFETY: the program has said that this is its function.
     unsafe { calls(value, function) }
 }
-/// This thread ends, and its row is for the next one.
-pub(crate) fn thread_ends() {
+/// Where this thread is on its stack, or null if it's on another one than its block says.
+fn here(on_the_stack: &u64) -> GuestVa {
+    let at = GuestVa::new(core::ptr::from_ref(on_the_stack) as u64);
+    // SAFETY: as in `its_place`.
+    let above = unsafe { (*block()).stack_base };
+    if at.as_u64() < above.as_u64() {
+        at
+    } else {
+        GuestVa::NULL
+    }
+}
+/// This thread ends, or the program does on this one. No other thread's values are told (`left_behind-values.json`). Its row stays its own: what hears of the end after the slots can still
+/// ask for a value, and set one.
+#[inline(never)]
+pub(crate) fn hear_of_the_end() {
     let Some(its) = my_row() else { return };
-    SLOTS.ends(its, tells);
+    let below = 0;
+    its.tells_from(here(&below));
+    SLOTS.ends(its, tells)
+}
+/// Nothing of the program's runs on this thread any more. Its row is for the next one, and what was set after the slots had heard is told to nobody.
+pub(crate) fn has_ended() {
+    let Some(its) = my_row() else { return };
     // SAFETY: as above.
     unsafe { *its_place() = GuestVa::NULL }
     its.is_free_again()
-}
-/// The program ends on this thread. No other thread's values are told (`left_behind-values.json`).
-pub(crate) fn program_ends() {
-    if let Some(its) = my_row() {
-        SLOTS.ends(its, tells)
-    }
 }
 /// Whether somebody would hear of the program's end on this thread.
 pub(crate) fn somebody_hears() -> bool {
     my_row().is_some_and(|its| SLOTS.has_somebody_for(its))
 }
 
-/// `TLS_OUT_OF_INDEXES`, which this page calls `FLS_OUT_OF_INDEXES`.
+/// What `FlsAlloc` says if there is none: `FLS_OUT_OF_INDEXES`.
 const NO_SLOT: u32 = u32::MAX;
 /// `FlsAlloc`: a function or null.
 #[no_mangle]
@@ -128,8 +141,10 @@ unsafe extern "system" fn carrick_tell_slot(index: u32, to: *mut u64) -> u32 {
     let (Some(index), Some(its)) = (SLOTS.number(index), my_row()) else {
         return 0;
     };
+    let below = 0;
+    let value = its.value_from(index, here(&below));
     // SAFETY: our `kernel32` has it on its stack.
-    unsafe { to.write(its.value(index)) }
+    unsafe { to.write(value) }
     1
 }
 /// `FlsSetValue`. 0 if there is no such slot, and 2 if there is no memory.

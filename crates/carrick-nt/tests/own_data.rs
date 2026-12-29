@@ -572,3 +572,199 @@ fn a_program_that_jumps_past_its_end_still_has_its_filter() {
         nothing_is_left(machine);
     })
 }
+
+// Slots with a function (`FlsAlloc`) in a program whose file has data for each thread and no function: its list is there and empty. The slot's function hears 0x77 as the program ends, and
+// ends it with that. If nobody hears, the program ends with 5.
+file!(
+    slots_and_an_empty_list_file,
+    [
+        50 "FlsAlloc",
+        51 "FlsSetValue",
+        52 "ExitProcess",
+        53 "TerminateProcess",
+    ],
+    "jmp 21f",
+    ".balign 16",
+    // `IMAGE_TLS_DIRECTORY64`, at 0x1010: no first bytes, and 16 zeros.
+    ".quad 0, 0",
+    ".quad 0x140001000 + (73f - 20b), 0x140001000 + (74f - 20b)",
+    ".long 16, 0",
+    "73: .long 0, 0",
+    "74: .quad 0",
+    "21: sub rsp, 40",
+    "lea rcx, [rip + 24f]",
+    "call qword ptr [rip + 50f]",
+    "mov ecx, eax",
+    "mov edx, 0x77",
+    "call qword ptr [rip + 51f]",
+    "mov ecx, 5",
+    "call qword ptr [rip + 52f]",
+    "ud2",
+    // The slot's function.
+    "24: sub rsp, 40",
+    "mov edx, ecx",
+    "mov rcx, -1",
+    "call qword ptr [rip + 53f]",
+    "ud2",
+);
+#[test]
+fn a_slot_hears_of_the_end_also_beside_an_empty_list() {
+    alone(|| {
+        let machine = machine(1);
+        let what = Program::new(&with_data(slots_and_an_empty_list_file())).expect("it can start");
+        let what = what.launch(&Parameters::default()).expect("it can start");
+        let end = run(&machine, what).end;
+        assert_eq!((end.how, end.code), (How::Exited, 0x77), "nobody hears");
+        nothing_is_left(machine);
+    })
+}
+
+// Two threads, one after the other. Each looks what its slot says, sets it to 1 and ends. The slot's function adds up what it hears. After it, a function in the program's list sets the slot
+// to 0x10. Nobody hears of that: not the next thread, and not whoever gives the slot back. The program ends with the sum, and 0x100 for each value that a thread has found at its beginning.
+file!(
+    sets_it_late_file,
+    [
+        50 "FlsAlloc",
+        51 "FlsSetValue",
+        52 "ExitProcess",
+        53 "FlsGetValue",
+        54 "CreateThread",
+        55 "WaitForSingleObject",
+        56 "FlsFree",
+    ],
+    "jmp 21f",
+    ".balign 16",
+    // `IMAGE_TLS_DIRECTORY64`, at 0x1010: no first bytes, and 16 zeros.
+    ".quad 0, 0",
+    ".quad 0x140001000 + (73f - 20b), 0x140001000 + (74f - 20b)",
+    ".long 16, 0",
+    "73: .long 0, 0",
+    "74: .quad 0x140001000 + (25f - 20b), 0",
+    // The first thread's data has the sum and the slot, and `rdi` is where they are. The other threads get the address.
+    "21: sub rsp, 56",
+    "lea rcx, [rip + 26f]",
+    "call qword ptr [rip + 50f]",
+    "mov rdi, gs:[0x58]",
+    "mov rdi, [rdi]",
+    "mov [rdi + 4], eax",
+    "mov esi, 2",
+    "22: xor ecx, ecx",
+    "xor edx, edx",
+    "lea r8, [rip + 24f]",
+    "mov r9, rdi",
+    "mov qword ptr [rsp + 32], 0",
+    "mov qword ptr [rsp + 40], 0",
+    "call qword ptr [rip + 54f]",
+    "mov rcx, rax",
+    "mov edx, -1",
+    "call qword ptr [rip + 55f]",
+    "dec esi",
+    "jnz 22b",
+    "mov ecx, [rdi + 4]",
+    "call qword ptr [rip + 56f]",
+    "mov ecx, [rdi]",
+    "call qword ptr [rip + 52f]",
+    "ud2",
+    // A thread. Its own data says where the first one's is.
+    "24: push rbx",
+    "sub rsp, 32",
+    "mov rbx, rcx",
+    "mov rax, gs:[0x58]",
+    "mov rax, [rax]",
+    "mov [rax + 8], rcx",
+    "mov ecx, [rbx + 4]",
+    "call qword ptr [rip + 53f]",
+    "shl eax, 8",
+    "add [rbx], eax",
+    "mov ecx, [rbx + 4]",
+    "mov edx, 1",
+    "call qword ptr [rip + 51f]",
+    "add rsp, 32",
+    "pop rbx",
+    "ret",
+    // The program's list hears, and a thread's end is 3.
+    "25: cmp edx, 3",
+    "jne 27f",
+    "mov rax, gs:[0x58]",
+    "mov rax, [rax]",
+    "mov rcx, [rax + 8]",
+    "mov ecx, [rcx + 4]",
+    "mov edx, 0x10",
+    "sub rsp, 40",
+    "call qword ptr [rip + 51f]",
+    "add rsp, 40",
+    "27: ret",
+    // The slot's function hears a value, on a thread or on the first one.
+    "26: mov rax, gs:[0x58]",
+    "mov rax, [rax]",
+    "mov rdx, [rax + 8]",
+    "test rdx, rdx",
+    "cmovz rdx, rax",
+    "add [rdx], ecx",
+    "ret",
+);
+#[test]
+fn nobody_finds_what_is_set_after_a_threads_end() {
+    alone(|| {
+        let machine = machine(1);
+        let what = Program::new(&with_data(sets_it_late_file())).expect("it can start");
+        let what = what.launch(&Parameters::default()).expect("it can start");
+        let end = run(&machine, what).end;
+        assert_eq!(end.how, How::Exited, "{:#x}", end.code);
+        assert_eq!(end.code, 2, "each thread tells 1: {:#x}", end.code);
+        nothing_is_left(machine);
+    })
+}
+
+// The slot's function hears 0x66 as its thread ends, and leaves with a jump to where the thread was before. The slot says 0 there. The program ends with what the slot says in the function, and in the lowest byte what it says after the jump.
+file!(
+    leaves_its_function_file,
+    [
+        50 "FlsAlloc",
+        51 "FlsSetValue",
+        52 "ExitProcess",
+        53 "FlsGetValue",
+        54 "ExitThread",
+    ],
+    "sub rsp, 40",
+    "lea rcx, [rip + 24f]",
+    "call qword ptr [rip + 50f]",
+    "mov [rsp + 32], eax",
+    "mov ecx, eax",
+    "mov edx, 0x66",
+    "call qword ptr [rip + 51f]",
+    // `NT_TIB` has a word that programs may use (`ArbitraryUserPointer`).
+    "mov gs:[0x28], rsp",
+    "mov ecx, 9",
+    "call qword ptr [rip + 54f]",
+    "ud2",
+    // The slot's function. In it, the slot says the value.
+    "24: sub rsp, 40",
+    "mov rax, gs:[0x28]",
+    "mov ecx, [rax + 32]",
+    "call qword ptr [rip + 53f]",
+    "mov esi, eax",
+    "mov rsp, gs:[0x28]",
+    "mov ecx, [rsp + 32]",
+    "call qword ptr [rip + 53f]",
+    "shl esi, 8",
+    "lea ecx, [rsi + rax]",
+    "call qword ptr [rip + 52f]",
+    "ud2",
+);
+#[test]
+fn a_slot_says_nothing_once_its_function_is_left() {
+    alone(|| {
+        let machine = machine(1);
+        let what = Program::new(leaves_its_function_file()).expect("it can start");
+        let what = what.launch(&Parameters::default()).expect("it can start");
+        let end = run(&machine, what).end;
+        assert_eq!(end.how, How::Exited, "{:#x}", end.code);
+        assert_eq!(
+            end.code, 0x6600,
+            "0x66 in the function, 0 above it: {:#x}",
+            end.code
+        );
+        nothing_is_left(machine);
+    })
+}

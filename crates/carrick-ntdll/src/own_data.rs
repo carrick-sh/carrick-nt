@@ -110,7 +110,7 @@ pub(crate) unsafe fn begins(why: Reason) {
 ///
 /// Bare: what the program means by a code, only it knows.
 pub(crate) fn thread_ends(code: u32) {
-    told::thread_ends();
+    told::hear_of_the_end();
     // SAFETY: `begins` has filled it.
     unsafe {
         let Some(its) = Its::get() else { return };
@@ -145,7 +145,8 @@ pub(crate) fn process_ends(code: u32) -> u32 {
     unsafe {
         // It keeps its turn. The kernel gives it on if this thread ends, and that ends the program.
         let Some(_turn) = Turn::takes(its) else {
-            return code;
+            // The files have data and no functions.
+            return only_slots_hear(code);
         };
         its.tells_the_end(Ends::IsAsked, code)
     }
@@ -165,7 +166,7 @@ impl Its {
             return only_slots_hear(code);
         }
         others_go(code, || {
-            told::program_ends();
+            told::hear_of_the_end();
             *self.has_ended() = IS_DONE;
             let begun = BEGUN.load(Relaxed);
             for (nth, hears) in turns_at_the_end(ends, begun, self.libraries, self.files.len()) {
@@ -179,7 +180,7 @@ impl Its {
 /// Bare: what the program means by a code, only it knows.
 fn only_slots_hear(code: u32) -> u32 {
     if told::somebody_hears() {
-        others_go(code, told::program_ends)
+        others_go(code, told::hear_of_the_end)
     } else {
         code
     }
