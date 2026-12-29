@@ -914,7 +914,8 @@ fn lay_out<'f, P: ExportProvider>(
         return Err(BadProgram::DelayImports);
     }
     let len = usize::try_from(plan.total_virtual_size).ok();
-    let len = len.filter(|len| *len <= LARGEST).ok_or(BadProgram::Place)?;
+    let fits = |len: &usize| *len <= LARGEST || wrong!(AnyLengthIsLaidOut);
+    let len = len.filter(fits).ok_or(BadProgram::Place)?;
     let mut whole = vec![0; len];
     plan.apply_to_buffer(file, &mut whole)?;
     if let Some(hears) = hears
@@ -977,8 +978,8 @@ pub(crate) fn looks_at(more: &[Found<'_>], libraries: &Libraries) -> Result<(), 
         .map(drop)
     })
 }
-/// Its heads may say any length, and here all of it lies in our own memory for a while. No program has asked for more yet.
-const LARGEST: usize = 64 << 20;
+/// Its heads may say any length, and here all of it lies in our own memory for a while. Node's own `node.exe` has 96.3 MiB, and no program has asked for more yet.
+const LARGEST: usize = 128 << 20;
 fn rights(protection: PageProtection) -> Option<Rights> {
     match protection {
         PageProtection::ReadOnly => Some(READ),

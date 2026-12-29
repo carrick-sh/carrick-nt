@@ -84,7 +84,7 @@ impl Limit {
     pub(crate) const fn most(self) -> usize {
         match self {
             Limit::Libraries => 256,
-            Limit::Bytes => 64 << 20,
+            Limit::Bytes => 128 << 20,
             Limit::Imports => carrick_pe_loader::MAX_IMPORTS,
             Limit::Exports => 128 << 10,
         }

@@ -4,6 +4,8 @@ carrick_wire::mistakes! {
     TheStackIsStraight => ["carrick-nt layout::tests::it_begins_as_if_it_were_called" says "the stack isn't as after a call"];
     /// Each program's stack is as long as the linker makes it by itself, whatever the file says.
     EveryStackIsTheSame => ["carrick-nt layout::tests::a_program_says_how_long_its_stack_is" says "a stack of 0x10000"];
+    /// A program's file says that it's longer in memory than one may be, and the host finds room for all of it.
+    AnyLengthIsLaidOut => ["carrick-nt layout::tests::a_program_may_have_so_many_bytes" says "one page too many"];
     /// Whatever a program can write, it can run.
     DataMayRun => ["carrick-nt layout::tests::only_code_may_run" says "may run, and has no code"];
     /// Nobody hears that a library doesn't have what the program wants.
