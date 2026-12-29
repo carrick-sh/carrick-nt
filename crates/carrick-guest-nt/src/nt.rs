@@ -13,6 +13,7 @@ use crate::{
     stops::{Question, Starts, Stops},
     threads::{Ending, ItsMemory, Numbers, ThreadNr},
     timers::{There, Timer},
+    turns,
     waits::Waitable,
 };
 use carrick_arch::{Arch, UserVa};
@@ -58,6 +59,33 @@ impl<S: Sys> Nt<S> {
             timers_there: Locked::new(There::NONE),
         })
     }
+    /// It has no thread yet. A function of its own, because each part of it is on the stack before it's in its place.
+    #[inline(never)]
+    fn new_process(
+        &'static self,
+        at: &mut At<'_, Top>,
+        what: &Launch<S>,
+    ) -> Result<Ref<NtProcess<S>>, StartError>
+    where
+        <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
+    {
+        let image = Image::read(&what.payload).ok_or(StartError::BadProgram)?;
+        let (number, share) = self.new_number(at)?;
+        let process = NtProcess {
+            kind: self,
+            number,
+            _share: share,
+            handles: Locked::new(first_handles(at, what)?),
+            handlers: Locked::new(Handlers::none()),
+            regions: Locked::new(Regions::none()),
+            ending: Locked::new(Ending::NOT_YET),
+            turn: turns::new(at, &self.waitables)?,
+            image: what.image.and_then(|image| Node::root_of(image).ok()),
+            folder: Locked::new(CurrentFolder::FIRST),
+            exceptions: image.start().exceptions,
+        };
+        Ok(Ref::new(at, &self.processes, process)?)
+    }
     /// Its timers wait, each in a CPU's clock.
     pub(crate) fn shows(&self, idle: &mut AllIdle<'_, S>) -> Result<(), Finding> {
         idle.each(&self.timers, |timer, idle| timer.shows(idle))
@@ -76,21 +104,7 @@ where
         at: &mut At<'_, Top>,
         what: &Launch<S>,
     ) -> Result<Roles<S>, StartError> {
-        let image = Image::read(&what.payload).ok_or(StartError::BadProgram)?;
-        let (number, share) = self.new_number(at)?;
-        let process = NtProcess {
-            kind: self,
-            number,
-            _share: share,
-            handles: Locked::new(first_handles(at, what)?),
-            handlers: Locked::new(Handlers::none()),
-            regions: Locked::new(Regions::none()),
-            ending: Locked::new(Ending::NOT_YET),
-            image: what.image.and_then(|image| Node::root_of(image).ok()),
-            folder: Locked::new(CurrentFolder::FIRST),
-            exceptions: image.start().exceptions,
-        };
-        let process = Ref::new(at, &self.processes, process)?;
+        let process = self.new_process(at, what)?;
         let (object, number) = self.new_thread(at, Starts::AtOnce)?;
         let thread = NtThread {
             process: process.clone(),
@@ -229,6 +243,8 @@ pub(crate) struct NtProcess<S: Sys> {
     /// Which addresses belong together. Nobody changes them but in a change of its space.
     pub(crate) regions: memory::Kept<S>,
     pub(crate) ending: Locked<Ending, ObjectL, S>,
+    /// A mutex. Whoever has it may hear that a thread or the program begins or ends ([`turns`]).
+    pub(crate) turn: Ref<Waitable<S>>,
     /// The root of the image that came along.
     pub(crate) image: Option<Node<S>>,
     pub(crate) folder: Locked<CurrentFolder, ObjectL, S>,

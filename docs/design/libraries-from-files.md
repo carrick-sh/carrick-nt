@@ -68,16 +68,17 @@ Our `ntdll` does all of this already for the functions in a program's own `.tls`
 
 ## One thread at a time
 
-**Nothing of this part is built yet.** Libraries with an entry point stay refused until it is.
+**It's built for the functions in a program's `.tls` list** (`crates/carrick-guest-nt/src/turns.rs`). Libraries with an entry point stay refused until their entry points take part as well.
+"Such a function" means both here: one in a `.tls` list, and the entry point of any library of the program.
 
-A library may rely on being called by one thread at a time. Microsoft's "Dynamic-Link Library Best Practices" says that an entry point runs while a lock is held. On Windows the same lock holds for the functions in a program's `.tls` list. Ours run whenever a
-thread comes or goes, also several at once. `one_at_a_time.exe` has asked Windows, 20 times for each word (`one_at_a_time.json`, and one recording for each word):
+A library may rely on being called by one thread at a time. Microsoft's "Dynamic-Link Library Best Practices" says that an entry point runs while a lock is held. On Windows the same lock holds for the functions in a program's `.tls` list. Before there was a lock, ours ran whenever a
+thread came or went, also several at once. `one_at_a_time.exe` has asked Windows, 20 times for each word (`one_at_a_time.json`, and one recording for each word):
 
-- **There is one lock for all beginnings and ends.** While a function hears that a thread begins or ends, no other thread's function runs, whichever of the two it's about. It's held at the program's start too: a function that starts a thread there and waits for it waits in vain.
-- **`ExitProcess` waits for a function that runs in another thread.** That one comes to its end first, and then the functions hear of the program's end (`exits`). If it never does, or its thread is suspended, `ExitProcess` waits for good (`forever`, `suspended`).
+- **There is one lock for all beginnings and ends.** While a function hears that a thread begins or ends, no other thread's function runs, whichever of the two it's about. It's held at the program's start too: a function that starts a thread there and waits until it runs waits in vain. Nobody has asked the same for a thread's end.
+- **`ExitProcess` waits for a function that runs in another thread.** That one comes to its end first, and then the functions hear of the program's end (`exits`). If it never does, or its thread is suspended, `ExitProcess` still waits after 30 seconds, and then our program gave up (`forever`, `suspended`).
 - **If the function inside ends the program itself, that counts,** with its code, and the functions hear of the end once (`itself`).
-- **If a function ends its own thread, Windows never gives the lock on.** The function hears once that its thread ends. After that no thread begins or ends any more, and the program's end waits for good (`leaves`).
-- **Whoever makes or resumes a thread doesn't wait,** and neither do `GetModuleHandleW`, `GetProcAddress` or `LoadLibraryW` for a library that is there. `LoadLibraryW` for one that isn't there waits.
+- **If a function ends its own thread, Windows never gives the lock on.** The function hears once that its thread ends. After that one more thread was made, and within five seconds it neither began nor ended. The program's end still waited after 30 seconds (`leaves`). How a thread ends that was there before, nobody has asked.
+- **Whoever makes or resumes a thread doesn't wait,** and neither do `GetModuleHandleW`, `LoadLibraryW` for a library that is there, or `GetProcAddress`, which was asked only for a name that the program's own file doesn't have. `LoadLibraryW` for a library that isn't there waits.
 
 Two things we do otherwise, on purpose:
 
@@ -91,6 +92,8 @@ Two things we do otherwise, on purpose:
 - **Who wakes whom.** Whoever lets it go gives it to the next one in line, in the same hold. If its owner ends while it has it, our kernel gives it on, as it does with every mutex. The next one then hears `STATUS_ABANDONED_WAIT_0`. **That means "you have it", and is never an error.**
 - **Who never takes it.** A program without any such function. None of the Go programs that we've built has a `.tls` section, so their threads and their end cost nothing more. With such functions it is two calls of the kernel more when a thread begins, two when it ends, and one at the program's end.
 - **What a program can do to it.** It has no handle and no name, and no function of ours gives it to a program. But a program can make our kernel's calls itself, and then it can take it, keep it, or let it go too early. That harms only itself, and our kernel must not take it for a mistake of its own.
+- **What our `ntdll` does if the kernel says no.** It goes on, and never tries again. There are two such answers. Whoever has taken the mutex 2,147,483,648 times and never let it go hears that this is too often
+  (`STATUS_MUTANT_LIMIT_EXCEEDED`). It has its turn anyway, and lets go one time less. Whoever lets go a mutex that isn't its own hears `STATUS_MUTANT_NOT_OWNED`. The program has let it go itself then, and nothing is left to do.
 
 What can happen:
 
@@ -100,7 +103,10 @@ What can happen:
 | A function makes a thread, or waits for one to run or to end | Both stand still for good, as Microsoft's page warns. Whoever runs the program can end it |
 | A function ends its own thread | It has the mutex already and takes it a second time, so it doesn't wait for itself. Our kernel gives it on when the thread has gone, and the next one hears that its owner has ended. Windows doesn't give it on (`leaves`), and we do on purpose |
 | A function leaves with a jump and doesn't come back | Its thread keeps the mutex until it ends |
+| A function fails as its thread ends | The exception stays inside, as at the program's end: no frame around `ExitThread` hears of it, the thread ends with its own code and lets the mutex go like any other. As on Windows (`ends_inside-frame`). So no exception leaves the mutex with a thread that goes on |
+| A function fails as its thread or the program begins | Nobody of the program is below it yet. If its filter takes the exception, the function goes on, still in its turn. Otherwise the program ends |
 | A function ends the program | It has the mutex. All other threads go, also those in the line, and each function hears of the end once. |
+| Two threads call `ExitProcess` | The first one in the line ends the other one with all others, and its code counts |
 | `ExitProcess` while another thread is inside | It waits in the line until that function has come to its end. Only then are the others ended. Windows does so (`exits`) |
 | Meanwhile the function inside ends the program too | It has the mutex, so it's the one that ends the program, and with its code. The one in the line goes with all others. As on Windows (`itself`) |
 | The function inside never comes back | `ExitProcess` waits for good, as on Windows (`forever`), and so does each thread that begins or ends. The machine can still end the program |
@@ -110,16 +116,30 @@ What can happen:
 | A thread is ended just after the mutex was given to it | It's still in our kernel. It writes the mutex into its own list first and then goes through that list, so the mutex is given on |
 | `TerminateThread` | We don't have it. Whoever builds it asks Windows first whether the lock stays taken |
 
-**A test in the kernel comes before the code,** and it's there: `whoever_ends_a_program_gets_its_turn` in `mutexes/tests.rs`. Two threads come for their turn and a third wants to end the program. Whoever has its turn comes back, or ends its own thread in the
-middle. The test goes through every order of these steps on the kernel's own mutex, and after each step it also ends the whole program from outside. One thread has its turn at most, the third one always gets it and still has it when all others have been
+**A test in the kernel comes before the code,** and it's there: `whoever_ends_a_program_gets_its_turn` in `mutexes/tests.rs`. Two threads come for their turn and two more want to end the program. Whoever has its turn comes back, or ends its own thread or the
+program in the middle. The test goes through every order of these steps on the kernel's own mutex. A function that fails is no step of its own: its thread lets the mutex go as if it had come back. After each step it also ends the whole program from outside, once with whoever has its turn as the last one, and once as the first one. One thread has its turn at most, whoever ends the program gets it and still has it when all others have been
 ended, and nothing is left behind.
 
-**What nobody has asked Windows:** which thread's turn comes first if several wait. Ours goes by the order in which they came. No recording has a program of which a library's entry point, and not a function in a `.tls` list, stands still. We take the lock to be the same, because
+**Who is the last thread?** A library's entry point hears that the program ends also if nobody calls `ExitProcess` and the last thread just returns (`entry_points.json`). A program's own `.tls` functions don't. So a thread that ends has to know whether it's the last one, and
+two that end at once must not both say yes, or both no. This comes with the entry points. **Our kernel owns the answer: a count of the program's threads that haven't said yet that they are done.**
+
+- **A thread counts from the hold in which it comes,** before it has begun, and also if it was made suspended and never begins. While it's there, nobody is the last one. The program goes on as well, as on Windows.
+- **It's done once it says so, in its turn.** That comes after its functions have heard of its end, and before it lets the mutex go. The kernel takes one off the count and says in the same hold whether that was the last one. Each thread says it once, and our `ntdll` says it only while the thread has the mutex.
+- **"You are the last one" stays true.** Only a thread can make another one. If the count is at 0, no thread is left that could, but the one that has just heard it. That one tells the kernel that the program is ending, as `ExitProcess` does, before it calls anything. From then on nobody gets a new thread, not even that one.
+- **Then that thread calls the entry points for the program's end,** still in its turn, and ends the program with its own code.
+- **If a function fails as the thread ends,** the thread says that it's done all the same.
+
+The search gets this count, with a thread that is made in the middle and one that never begins, before the entry points' code.
+
+**What nobody has asked Windows:** which thread's turn comes first if several wait. Ours goes by the order in which they came. No recording has a program in which a library's entry point stands still, and not a function in a `.tls` list. We take the lock to be the same, because
 Microsoft's page speaks of entry points.
 
 Other tests: `one_at_a_time.exe` against its recordings, but for `leaves`, where the test expects our answer and names the difference, and a program with such functions that makes and ends threads for 2,000 rounds, after which our kernel has as much in use as after 1,000.
 
-Planted mistakes: nobody takes the mutex; it stays with a thread that has ended itself; a mutex whose owner has ended counts as an error; the program's end doesn't wait for the function inside; the list is asked a second time before the mutex is let go; the first thread that needs the mutex makes it.
+Planted mistakes: nobody takes the mutex, so the program's end doesn't wait either; nobody lets it go; it stays with a thread that has ended itself; a mutex whose owner has ended counts as an error; an exception leaves a thread's end.
+
+Two more can't be planted. That the list is asked a second time would be a mistake in our `ntdll`, and that one is kept as it's built. `a_thread_that_runs_has_no_turn` has a function that empties the list, and fails then. That the first thread which needs the mutex makes it can't be written:
+a process has its mutex as a field that is never empty.
 
 ## The data of each thread
 

@@ -552,11 +552,21 @@ enum Next {
     IsDone,
     /// It ends itself in the middle. Its functions hear of that too, so it takes the mutex a second time before.
     Leaves,
+    /// It calls `ExitProcess` in the middle, and takes the mutex a second time for that.
+    EndsAll,
 }
 const ONE: u8 = 1;
 const TWO: u8 = 2;
-/// It calls `ExitProcess`.
-const LAST_ONE: u8 = 3;
+/// These two call `ExitProcess`.
+const LAST_ONES: [u8; 2] = [3, 4];
+/// Who goes first if somebody ends the whole program from outside.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum First {
+    /// The last one that came, and whoever has its turn goes last.
+    TheLine,
+    /// Whoever has its turn. Then the next one gets it, and goes too.
+    TheOwner,
+}
 /// Who has its turn and who waits, as it has to be.
 #[derive(Default)]
 struct Turns {
@@ -565,23 +575,26 @@ struct Turns {
     came: Vec<u8>,
     /// The last one whose turn it was has ended in the middle, and nobody has heard that yet.
     was_left: bool,
+    /// The one whose turn it is ends the program from inside its function.
+    ends_all: bool,
 }
 impl Turns {
-    /// The one that ends the program has its turn.
+    /// Somebody that ends the program has its turn.
     fn is_the_end(&self) -> bool {
-        self.line.first() == Some(&LAST_ONE)
+        self.ends_all || (self.line.first()).is_some_and(|first| LAST_ONES.contains(first))
     }
     fn next(&self) -> Vec<Next> {
         if self.is_the_end() {
             return Vec::new();
         }
-        let mut all: Vec<_> = [ONE, TWO, LAST_ONE]
+        let mut all: Vec<_> = [ONE, TWO]
             .into_iter()
+            .chain(LAST_ONES)
             .filter(|who| !self.came.contains(who))
             .map(Next::Comes)
             .collect();
         if !self.line.is_empty() {
-            all.extend([Next::IsDone, Next::Leaves])
+            all.extend([Next::IsDone, Next::Leaves, Next::EndsAll])
         }
         all
     }
@@ -618,6 +631,13 @@ impl Turns {
                 expected.extend(self.gets_it());
                 [ENDS, who, MUTEX]
             }
+            Next::EndsAll => {
+                let who = *must(self.line.first(), "somebody has its turn");
+                let again = then(all, &[WAITS, who, MUTEX]);
+                assert_eq!(again, [(who, TAKEN)], "it waits for itself");
+                self.ends_all = true;
+                return;
+            }
         };
         assert_eq!(
             then(all, &what),
@@ -625,18 +645,31 @@ impl Turns {
             "whose turn it is after {next:?}"
         );
     }
-    /// All go that wait, from the last to the first. Whoever has its turn keeps it, and nobody else gets it. Then it goes too.
-    fn all_go(mut self, all: &mut Processes) {
+    /// All go, wherever they are. As long as whoever has its turn stays, nobody else gets it.
+    fn all_go(mut self, all: &mut Processes, first: First) {
         const NOBODY: u8 = 0;
-        for who in self.line.drain(1.min(self.line.len())..).rev() {
-            let heard = then(all, &[ENDS_ANOTHER, NOBODY, who]);
-            assert_eq!(heard, [(who, Dying(0))], "it had its turn too")
+        if first == First::TheLine {
+            for who in self.line.drain(1.min(self.line.len())..).rev() {
+                let heard = then(all, &[ENDS_ANOTHER, NOBODY, who]);
+                assert_eq!(heard, [(who, Dying(0))], "it had its turn too")
+            }
+            if let [who] = self.line[..] {
+                let heard = then(all, &[LOOKS, NOBODY, MUTEX]);
+                assert_eq!(
+                    heard,
+                    [(NOBODY, NOT_YET)],
+                    "nobody has its turn any more: {who}"
+                );
+            }
         }
-        if let Some(who) = self.line.pop() {
-            let heard = then(all, &[LOOKS, NOBODY, MUTEX]);
-            assert_eq!(heard, [(NOBODY, NOT_YET)], "nobody has its turn any more");
-            assert_eq!(then(all, &[ENDS, who]), [(who, Ended(1))]);
-            self.was_left = true
+        while !self.line.is_empty() {
+            let who = self.line.remove(0);
+            self.was_left = true;
+            let is_free = self.line.is_empty();
+            let mut expected = vec![(who, Ended(1))];
+            expected.extend(self.gets_it());
+            assert_eq!(then(all, &[ENDS, who]), expected, "whose turn it is now");
+            self.was_left = is_free
         }
         let heard = then(all, &[LOOKS, NOBODY, MUTEX]);
         let last = if self.was_left { LEFT } else { TAKEN };
@@ -645,9 +678,9 @@ impl Turns {
         assert_eq!(heard, [(NOBODY, LetGo(None))])
     }
 }
-/// **Two threads want their turn, and a third wants to end the program, in every order.** Whoever has its turn comes back from its functions, or ends itself in the
-/// middle. The third one gets its turn in each of them. Then all others go, wherever they are, and it still has its turn. The whole program can also go before that, after
-/// any of the steps.
+/// **Two threads want their turn, and two more want to end the program, in every order.** Whoever has its turn comes back from its functions, or ends itself or the
+/// program in the middle. Then all others go, wherever they are, and it still has its turn. The whole program can also go before that, after any of the steps, and then
+/// whoever has its turn goes last or first.
 #[test]
 fn whoever_ends_a_program_gets_its_turn() {
     alone(
@@ -658,15 +691,19 @@ fn whoever_ends_a_program_gets_its_turn() {
             // Each is a way that the machine goes from the beginning.
             let mut open = vec![Vec::new()];
             while let Some(way) = open.pop() {
-                let mut turns = Turns::default();
-                for next in &way {
-                    turns.does(&mut all, *next)
+                for first in [First::TheLine, First::TheOwner] {
+                    let mut turns = Turns::default();
+                    for next in &way {
+                        turns.does(&mut all, *next)
+                    }
+                    if first == First::TheLine {
+                        for next in turns.next() {
+                            open.push([&way[..], &[next]].concat())
+                        }
+                        ends_of_programs += u32::from(turns.is_the_end());
+                    }
+                    turns.all_go(&mut all, first)
                 }
-                for next in turns.next() {
-                    open.push([&way[..], &[next]].concat())
-                }
-                ends_of_programs += u32::from(turns.is_the_end());
-                turns.all_go(&mut all)
             }
             // Alone at first, behind one or two that had their turn, or in the line behind them.
             assert!(ends_of_programs > 50, "only {ends_of_programs}");

@@ -1,5 +1,5 @@
 //! The data that each thread has of its own.
-use carrick_nt_user::{room, words_behind};
+use carrick_nt_user::{IfItFails, Reason, if_it_fails, room, words_behind};
 
 #[test]
 fn a_threads_data_fits_above_its_stack() {
@@ -28,4 +28,17 @@ fn a_threads_data_fits_above_its_stack() {
     }
     assert_eq!(room(u64::MAX), None);
     assert_eq!(room(u64::MAX - 40), None);
+}
+/// Otherwise a frame of the program could take it, and the thread or the program would go on behind its own end.
+#[test]
+fn an_exception_at_an_end_stays_there() {
+    assert_eq!(
+        if_it_fails(Reason::ThreadEnds),
+        IfItFails::Stays,
+        "a frame around `ExitThread` could take it"
+    );
+    assert_eq!(if_it_fails(Reason::ProcessEnds), IfItFails::Stays);
+    for why in [Reason::ProcessBegins, Reason::ThreadBegins] {
+        assert_eq!(if_it_fails(why), IfItFails::GoesUp, "{why:?}")
+    }
 }
