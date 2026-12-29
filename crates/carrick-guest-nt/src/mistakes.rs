@@ -33,7 +33,7 @@ carrick_wire::mistakes! {
     /// A thread takes a packet, and only then hears that there's no place for it.
     APacketIsTakenForNowhere => ["carrick-nt no_packet_is_lost_for_a_bad_address" says "the packet has gone"];
     /// Whoever finds no packet never waits for one.
-    NobodyWaits => ["carrick-nt a_time_limit_ends_a_wait_at_a_port" says "it didn't wait"];
+    NobodyWaits => ["carrick-guest-nt port::tests::a_wait_at_a_port_lasts_its_time" says "it didn't wait"];
     /// A port is closed while a thread waits there, and nobody tells it.
     AClosedPortTellsNobody => ["carrick-guest-nt port::tests::whoever_waits_is_let_go" says "nobody told them that the port is closed"];
     /// A thousand threads wait at a port, and whoever closes it lets all of them go before anybody else gets a turn.
@@ -252,6 +252,8 @@ carrick_wire::mistakes! {
     AnEndedThreadHasNoCode => ["carrick-nt a_program_ends_as_on_windows" says "code 1 3221225473"];
     /// A program with many threads ends, one that hasn't heard of it asks for the code of one that has gone, and gets an error's number.
     WhoAsksTooEarlyHearsAnError => ["carrick-guest-nt waits::tests::who_asks_too_early_never_hears" says "it goes on with a code that nobody has said"];
+    /// A program has opened `NUL` only for writing, and it can read from it.
+    ANulForWritingIsRead => ["carrick-nt nul_takes_everything_and_has_nothing" says "a read, but it's for writing"];
     /// The program ends, its file ends it once more with another code, and that one counts.
     TheLastCodeCounts => ["carrick-nt a_program_ends_as_on_windows" says "expected 5 (oracle), got 9 (carrick)"];
     /// A thread that ends the program ends itself in the middle of that, and the program's own code is forgotten.

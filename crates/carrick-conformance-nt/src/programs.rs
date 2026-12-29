@@ -309,6 +309,18 @@ pub const HANDLER_ENDS: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/handler_ends",
     kind: Kind::Program,
 };
+/// How a program begins its use of sockets.
+pub const WINSOCK_START: Kept = Kept {
+    file: "winsock_start.exe",
+    package: "crates/carrick-conformance-nt/fixtures/winsock_start",
+    kind: Kind::Program,
+};
+/// `NUL`: which names mean it, how it's opened, and what each call says of it.
+pub const NULL_DEVICE: Kept = Kept {
+    file: "null_device.exe",
+    package: "crates/carrick-conformance-nt/fixtures/null_device",
+    kind: Kind::Program,
+};
 /// Opening and reading a file, and what a handle and a name say of it.
 pub const FILE_OPENS: Kept = Kept {
     file: "file_opens.exe",
@@ -467,7 +479,12 @@ pub const BCRYPTPRIMITIVES: Kept = Kept {
     package: "crates/carrick-bcryptprimitives",
     kind: Kind::Library,
 };
-pub const ALL: [Kept; 63] = [
+pub const WS2_32: Kept = Kept {
+    file: "ws2_32.dll",
+    package: "crates/carrick-ws2-32",
+    kind: Kind::Library,
+};
+pub const ALL: [Kept; 66] = [
     HELLO_CONSOLE,
     ECHO_CMDLINE_ENV,
     START_STATE,
@@ -505,6 +522,8 @@ pub const ALL: [Kept; 63] = [
     TEXT_RULES,
     HANDLER_ENDS,
     FILE_OPENS,
+    WINSOCK_START,
+    NULL_DEVICE,
     WHAT_FOLLOWS,
     FOLDER_LISTS,
     LAST_THREAD,
@@ -531,6 +550,7 @@ pub const ALL: [Kept; 63] = [
     KERNEL32,
     KERNELBASE,
     BCRYPTPRIMITIVES,
+    WS2_32,
 ];
 
 /// What a recording is of: a kept program, and what it was told.
@@ -553,7 +573,7 @@ const fn ends(name: &'static str, kept: Kept, words: &'static [&'static str]) ->
     Recording { name, kept, words }
 }
 /// Every recording that there must be.
-pub const RECORDINGS: [Recording; 126] = [
+pub const RECORDINGS: [Recording; 128] = [
     plain("hello_console", HELLO_CONSOLE),
     Recording {
         name: "echo_cmdline_env",
@@ -664,6 +684,8 @@ pub const RECORDINGS: [Recording; 126] = [
     plain("rust_asks", RUST_ASKS),
     plain("text_rules", TEXT_RULES),
     plain("file_opens", FILE_OPENS),
+    plain("winsock_start", WINSOCK_START),
+    plain("null_device", NULL_DEVICE),
     plain("what_follows", WHAT_FOLLOWS),
     ends("what_follows-leaves", WHAT_FOLLOWS, &["leaves"]),
     ends("what_follows-stays", WHAT_FOLLOWS, &["stays"]),

@@ -1,5 +1,13 @@
 //! What can go wrong in this crate, and who notices.
 carrick_wire::mistakes! {
+    /// `NUL` is there, so whoever wants a new one hears that it exists.
+    NobodyMakesANewNul => ["carrick-nt-user everybody_may_write_to_the_empty_device" says "0x40000000 1 0x80"];
+    /// Go's `os.Stat` asks for all that there is to know of `NUL`. It hears that there is no such file, and doesn't open it.
+    NobodyFindsNul => ["carrick-nt-user the_empty_device_says_little_by_its_name" says "all of it"];
+    /// A program opens `NUL` only to delete it, and its handle can write.
+    WhoeverDeletesItWrites => ["carrick-nt-user a_handle_writes_if_it_was_opened_for_that" says "0x10"];
+    /// `//./nul` is one more way to say `NUL`, and a program finds nothing there.
+    OnlyTheShortNameIsNul => ["carrick-nt-user a_path_has_a_place_or_an_error" says "the empty device"];
     /// A function has its stack pointer somewhere else, and nobody asks the register that knows the way back.
     AFramePointerIsForgotten => ["carrick-nt-user each_code_alone" says "no way up from"];
     /// The program is in the middle of a prologue, and all of it is undone.
@@ -168,6 +176,10 @@ carrick_wire::mistakes! {
     ASetNeedsNoNumber => ["carrick-nt-user a_set_has_a_number" says "api-ms-win-core-synch-l1-2- is a set"];
     /// A thread wants to watch 8 bytes, and only the first 4 are.
     HalfOfItIsWatched => ["carrick-nt-user only_some_widths_can_be_watched" says "8 bytes"];
+    /// A program knows only version 1.1 of sockets, and is told to use 2.2.
+    AnyVersionIsTheHighest => ["carrick-nt-user a_program_gets_a_version_that_it_knows" says "version 1.1"];
+    /// A program that knows only version 1.1 hears that it may open no socket.
+    AnOldProgramHasNoSockets => ["carrick-nt-user a_program_gets_a_version_that_it_knows" says "may open none"];
     /// A name with a backslash too many is as good as any other.
     ABackslashIsALetter => ["carrick-nt-user a_name_says_where_it_is_known" says "a backslash too many"];
     /// A name for all sessions is taken for one of the program's own.

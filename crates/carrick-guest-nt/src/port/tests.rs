@@ -2,10 +2,10 @@
 extern crate std;
 use super::*;
 use crate::fake::{Processes, S, Shared, nobody_stops};
-use carrick_ladder::alone::alone;
+use carrick_ladder::{alone::alone, fake_cpu::FakeCpu};
 use carrick_sync::Top;
-use carrick_wire::StartError;
-use std::{sync::Mutex, vec::Vec};
+use carrick_wire::{StartError, Ticks};
+use std::{sync::Mutex, time::Duration, vec::Vec};
 
 /// What a process does, by its first byte.
 const WAITS: u8 = 0;
@@ -13,10 +13,15 @@ const PUTS: u8 = 1;
 /// More than go in one stretch.
 const PUTS_MANY: u8 = 2;
 const CLOSES: u8 = 3;
+/// For [`A_WHILE`] at most.
+const WAITS_A_WHILE: u8 = 4;
 const MANY: u32 = 200;
+const A_WHILE: Duration = Duration::from_millis(10);
 
 /// Who has come back, and with which packet.
 static CAME: Mutex<Vec<(u8, Option<u32>)>> = Mutex::new(Vec::new());
+/// Whose time was over.
+static LATE: Mutex<Vec<u8>> = Mutex::new(Vec::new());
 struct OnePort(Port<S>);
 impl Shared for OnePort {
     fn new(_: &mut At<'_, Top>) -> Result<Self, NoMemory> {
@@ -34,11 +39,21 @@ impl Shared for OnePort {
         };
         let came = |with| CAME.lock().expect("nobody failed").push((who, with));
         match does {
-            WAITS => match waits(cx, &nobody_stops(), port, Limit::Never) {
-                Ok(Got::Packet(packet, _)) => came(Some(packet.bytes)),
-                Ok(Got::Closed) => came(None),
-                Err(_) => return Err(StartError::BadProgram),
-            },
+            WAITS | WAITS_A_WHILE => {
+                let limit = if does == WAITS {
+                    Limit::Never
+                } else {
+                    Limit::After(A_WHILE)
+                };
+                match waits(cx, &nobody_stops(), port, limit) {
+                    Ok(Got::Packet(packet, _)) => came(Some(packet.bytes)),
+                    Ok(Got::Closed) => came(None),
+                    Err(Early::Refused(NtStatus::STATUS_TIMEOUT)) => {
+                        LATE.lock().expect("nobody failed").push(who)
+                    }
+                    Err(_) => return Err(StartError::BadProgram),
+                }
+            }
             PUTS => assert!(port.put(&mut cx.at, packet(who.into())).is_ok()),
             PUTS_MANY => {
                 for nth in 0..MANY {
@@ -81,6 +96,33 @@ fn whoever_waits_is_let_go() {
         let told = [(2, None), (3, None), (4, Some(1))];
         assert_eq!(both, told, "nobody told them that the port is closed");
         assert_eq!(then(&mut all, WAITS, 5), [(5, None)], "it stays closed");
+        all.stop()
+    })
+}
+/// Time only passes here when the test says so, so a slow machine changes nothing.
+#[test]
+fn a_wait_at_a_port_lasts_its_time() {
+    alone("port::tests::a_wait_at_a_port_lasts_its_time", || {
+        let late = || std::mem::take(&mut *LATE.lock().expect("nobody failed"));
+        let a_part = Ticks(FakeCpu::HZ / 1000);
+        let the_rest = Ticks(FakeCpu::HZ / 100 - a_part.0);
+        let mut all = Processes::of::<OnePort>(1);
+        all.stop_the_clock();
+        assert_eq!(then(&mut all, WAITS_A_WHILE, 1), [], "no packet is there");
+        assert!(late().is_empty(), "it didn't wait");
+        all.time_passes(a_part);
+        all.alarms();
+        assert!(late().is_empty(), "its time isn't over yet");
+        all.time_passes(the_rest);
+        all.alarms();
+        assert_eq!(late(), [1], "it waits too long");
+        // A packet comes in time, and the clock says nothing afterwards.
+        assert_eq!(then(&mut all, WAITS_A_WHILE, 2), [], "no packet is there");
+        assert_eq!(then(&mut all, PUTS, 10), [(2, Some(10))]);
+        all.time_passes(the_rest);
+        all.time_passes(the_rest);
+        all.alarms();
+        assert!(late().is_empty(), "it had its packet");
         all.stop()
     })
 }

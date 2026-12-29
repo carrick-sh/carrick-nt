@@ -54,15 +54,18 @@ A program sees something else here than on real Windows, and it's meant to be so
 - **There can be 1,024 timers in the whole machine.** They could all come at the same moment, and our kernel lets all who wait go before it does anything else. So there is a limit, and the number is our own. A program that wants one more hears `ERROR_NO_SYSTEM_RESOURCES`.
 - **A timer can't have a name, and can't call a function of the program's.** For both it says that nobody has written it.
 - **Nothing sleeps that a timer could wake up.** `SetWaitableTimer` then says yes, and its last error is `ERROR_NOT_SUPPORTED`, as Microsoft's page describes it for such a computer.
+- **The machine is on UTC, and the zone is called `UTC`.** Whoever starts a machine can't say another zone yet. Windows has a longer name for each zone (`machine_says.json`). Go would look for that one in the registry, which isn't there, and knows ours at once.
 - **Each look at a clock is a call of the kernel.** On Windows a program reads the time from a page. That costs time and changes no answer. Go reads that page by itself and doesn't run here yet.
 
 ## Libraries
 - **All of our libraries are there from the program's first step, and stay to its end.** `LoadLibraryW` only looks for one, and `FreeLibrary` says yes and changes nothing. They are small, and this way nobody loads anything while the program runs. So `GetModuleHandleW` finds `bcryptprimitives.dll` at once. On Windows a program has to load it first (`more_answers.json`).
-- **There are only four: `ntdll.dll`, `kernel32.dll`, `kernelbase.dll` and `bcryptprimitives.dll`.** Windows has many more. For any other name a program hears that there is no such library.
+- **There are only five: `ntdll.dll`, `kernel32.dll`, `kernelbase.dll`, `bcryptprimitives.dll` and `ws2_32.dll`.** Windows has many more. For any other name a program hears that there is no such library.
 - **`kernelbase.dll` has only what sleeps on an address.** On Windows it also has most of what `kernel32.dll` has, such as `HeapAlloc` (`rust_asks.json`). Here a program finds those only in `kernel32.dll`.
 - **Three sets of functions have a name of their own,** and each means `kernelbase.dll`: `api-ms-win-core-synch-l1-2-0`, `api-ms-win-core-file-l1-1-0` and `api-ms-win-core-heap-l1-1-0`. The last number may be any, as on Windows (`rust_asks.json`). Windows has many more sets.
 - **`GetProcAddress` finds a function only by its name.** A number is refused as on Windows where none has it (`library_names.json`). Our functions have other numbers than Windows' own, so none is right.
+- **A program whose file asks for a function of ours by its number can't start.** It hears which number of which library. On Windows `ws2_32.dll` has `accept` as number 1 and `WSAStartup` as 115, and ours would give another function without a word. A library that a program brings along has its own numbers, but nobody can bring one yet.
 - **`RtlUnwindEx`, `RtlCaptureContext` and a few others have an address in `kernel32` only.** On Windows `ntdll` has them too, at the same address. Ours has them under names of its own, and `kernel32` jumps there.
+- **`ws2_32.dll` has only `WSAStartup`.** There are no sockets yet. A program whose file names any other function of it can't start. Go doesn't name the library in its file, but looks for it as it runs: its package `net` calls `WSAStartup` before `main` begins (`net/fd_windows.go`, Go 1.27.5). So a Go program that opens a socket starts, and stops at the first function that isn't there. Its calls leave the last error alone. On Windows the first one of a program sets it to 0, and so does one without a place for the answer (`winsock_start.json`). Go reads only what it returns.
 - **What begins with `carrick_` isn't found.** Our libraries use those functions between themselves.
 - **`LoadLibraryExW` takes only the flags that say where to look.** All of our libraries lie in one place, so none of them changes the answer. Every other flag on Microsoft's page says that nobody has written it.
 - **Only a path into `C:\Windows\system32` names a library.** A path into any other folder says that there is no such library. `kernel32.dll` isn't in that folder in our recordings (`more_answers.json`), so its path isn't known here either.
@@ -92,7 +95,14 @@ Whoever starts a program can give it files (`Program::with_files`). They lie on 
 - **Every file has the mark "only for reading",** `0x1`, and not `0x20`, which says that nobody has saved it elsewhere yet. A program can't take the mark away.
 - **A program that shares a file with nobody has it for itself on Windows,** and the next one that opens it hears error 32. Here that says nothing: all files stay as they are, so nobody can stand in anybody's way.
 - **A folder's names come in the order of their bytes:** `B` before `a`. Windows puts them in the order of their large letters. Microsoft's page promises no order.
-- **`nul` can't be opened,** and says error 2. Nobody has written an empty device yet.
+- **`NUL` can be opened, read, written and closed,** and `GetFileAttributesW` and `GetFileAttributesExW` say of its name what they say on Windows (`null_device.json`). Go's `os.Stat` relies on that. The rest differs, and we know of no program on our way that asks for it. `windows.rs` names each line.
+  - `NUL:`, `NUL` with a space behind it, and `\\?\NUL` aren't known, and give error 123, 2 and 3.
+  - `NUL` behind a folder that isn't there (`C:\nobody\NUL`) opens and has its attributes. Nobody looks at the folder. Windows does, and says error 3 for both.
+  - `DeleteFileW` says error 2 here and 5 there.
+  - `SetFilePointerEx`, `GetFileSizeEx`, `GetFileInformationByHandle` and `GetFileInformationByHandleEx` refuse its handle with error 6. On Windows a place can be set, the length is 0, and the third says error 1.
+  - With `FILE_FLAG_OVERLAPPED` it can't be opened, error 1.
+- **A write with an `OVERLAPPED` leaves it as it was, and sets no event.** `WriteFile` says yes, and the bytes have gone. A program that then waits for the event waits for ever. On Windows the event is set and the length is in it (`null_device.json`).
+- **`GetFinalPathNameByHandleW` isn't written for files,** and says error 1. For `NUL` it says 87, as on Windows.
 - **There are no other drives, no network, no second streams of a file and no links.** `C:\` has the mark of a folder and no others, and the length 0.
 - **No name is longer than 255 bytes in UTF-8.** Windows counts 255 units of UTF-16.
 - **The volume says that it's `carrick`, and not `NTFS`.** It keeps the case of names, has them in UTF-16, and nobody can write on it (`0x80006`). It doesn't have the many other things that NTFS says of itself, such as opening a file by its number, so a program doesn't go on to ask for them. Windows' answers are in `folder_lists.json`. That program makes its own files, so it can't run here yet.
@@ -177,7 +187,8 @@ We chose these, and real Windows may do something else.
 - `FormatMessageW` says the same for every language but English as for German, where Windows has no words either (`pipes_and_words.json`).
 - `FormatMessageW` with too little room writes as much as fits, with a zero behind it. The recording shows only that the first letter is there.
 - `ReadFile` for a file with a place in an `OVERLAPPED` sets its event also if it's at the end.
-- `nul` behind the path of any folder is the empty device. Windows was asked about `C:\nul`.
+- A program can want any version of sockets, and Windows was asked about 0.0, 1.1, 2.2 and 3.0 only. By Microsoft's page there are 1.0, 1.1, 2.0, 2.1 and 2.2, and a program gets the highest one that isn't above its own: 1.1 for 1.2, and 2.2 for 2.3. With 0.1 it gets none. With 1.0 it hears of the same limits as with 1.1.
+- A place for the answer that isn't null and isn't there gives an exception. Microsoft's page has an error for it, and Windows was asked only about null. `WSAStartup` writes zeros behind both of its texts.
 - `LoadLibraryExW` refuses anything but null for its second argument, which Microsoft's page calls reserved.
 - A thread can ask for the code of another one that has just gone with the program, before it has heard itself that the program ends. It gets no answer, and goes too.
 - If such a function asks for the code of a thread that was in the middle of `ExitThread` when the program ended, it gets that thread's own code.
@@ -259,3 +270,9 @@ The last one isn't recorded. Windows starts such a program, and its loader reads
 
 ## Limits of our own
 - Each library and each function that a program file names counts towards a limit of 4,096 imports.
+- `NUL` with a buffer that isn't there: a read and a write say error 998, as for a file.
+- `C:nul`, without a backslash, and `nul.`, with a point behind it, aren't `NUL` here, and nothing is found. `D:\nul` is, though there is no such drive.
+- A handle of `NUL` that was opened only to delete it or to change its attributes can't write.
+- `NUL` with `FILE_FLAG_DELETE_ON_CLOSE` opens, and nothing goes at the end.
+- `FindFirstFileW` and `SetCurrentDirectoryW` find nothing called `nul`.
+- `GetFileAttributesExW` says error 87 for every name that means `NUL`. Windows was asked about the short one.

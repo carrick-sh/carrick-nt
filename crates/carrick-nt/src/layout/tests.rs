@@ -43,6 +43,7 @@ fn every_part_of_a_file_lies_where_its_section_does() {
         (KERNEL32.to_vec(), Some(KERNEL32_AT)),
         (BCRYPTPRIMITIVES.to_vec(), Some(BCRYPTPRIMITIVES_AT)),
         (KERNELBASE.to_vec(), Some(KERNELBASE_AT)),
+        (WS2_32.to_vec(), Some(WS2_32_AT)),
     ] {
         let sections = sections(&file, at);
         assert!(!sections.is_empty());
@@ -79,6 +80,7 @@ fn only_code_may_run() {
     code.extend(sections(KERNEL32, Some(KERNEL32_AT)));
     code.extend(sections(BCRYPTPRIMITIVES, Some(BCRYPTPRIMITIVES_AT)));
     code.extend(sections(KERNELBASE, Some(KERNELBASE_AT)));
+    code.extend(sections(WS2_32, Some(WS2_32_AT)));
     let mut runs = 0;
     for part in image.parts() {
         let at = part.pages.start.get();
@@ -93,7 +95,7 @@ fn only_code_may_run() {
         }
         runs += usize::from(may_run)
     }
-    assert_eq!(runs, 5, "one for each file");
+    assert_eq!(runs, 6, "one for each file");
 }
 /// "The stack pointer is a multiple of 16 before each call", so it's 8 less after one, and 32 bytes above the return address are
 /// the function's own.
@@ -186,6 +188,54 @@ fn a_missing_import_is_named() {
         why.to_string().to_lowercase(),
         missing.to_string().to_lowercase()
     );
+}
+/// `WSAStartup` is number 1 in our library and 115 on Windows, where 1 is `accept`. A library that isn't there is missing, as before.
+#[test]
+fn a_function_of_ours_has_no_number() {
+    let file = kept("winsock_start.exe");
+    let name = b"WSAStartup\0";
+    let at = file.windows(name.len()).position(|its| its == name);
+    // Two bytes come before a name.
+    let at = at.expect("the import's name") - 2;
+    let heads = PeHeaders::parse(&file).expect("a program");
+    let part = heads.sections.iter().find(|part| {
+        let first = part.pointer_to_raw_data as usize;
+        (first..first + part.size_of_raw_data as usize).contains(&at)
+    });
+    let part = part.expect("its part");
+    let place = part.virtual_address.0 as usize + at - part.pointer_to_raw_data as usize;
+    let mut entry = [0; 8];
+    let mut to = carrick_wire::Writer::new(&mut entry);
+    to.put(&(place as u64)).expect("room");
+    let entries: Vec<_> = (0..file.len())
+        .step_by(8)
+        .filter(|at| file[*at..].starts_with(&entry))
+        .collect();
+    assert_eq!(entries.len(), 2, "the list, and the place for the address");
+    for number in [1, 115] {
+        let mut file = file.clone();
+        for at in &entries {
+            let mut to = carrick_wire::Writer::new(&mut file[*at..]);
+            to.put(&(1 << 63 | u64::from(number))).expect("room");
+        }
+        let why = laid_out(&file).map(drop).expect_err("it has been laid out");
+        let library = "ws2_32.dll".to_owned();
+        assert_eq!(
+            why.to_string(),
+            format!(
+                "it needs function number {number} of {library}, and we know our functions only by name"
+            )
+        );
+        assert_eq!(why, BadProgram::ByNumber { library, number });
+        let name = b"ws2_32.dll";
+        let at = file.windows(name.len()).position(|its| its == name);
+        file[at.expect("the library's name")] = b'x';
+        let missing = BadProgram::Missing {
+            library: "xs2_32.dll".into(),
+            function: format!("#{number}"),
+        };
+        assert_eq!(laid_out(&file).map(drop), Err(missing));
+    }
 }
 #[test]
 fn what_cant_be_said_is_refused() {
@@ -351,7 +401,7 @@ fn thread_data_has_to_be_in_the_file() {
     let long = refuses(|at| [at, at, at, 0, LONGEST_STACK]);
     assert_eq!(long, Some(BadProgram::Place));
     // Ours have none, and nobody would fill it.
-    for ours in [NTDLL, KERNEL32, KERNELBASE, BCRYPTPRIMITIVES] {
+    for ours in [NTDLL, KERNEL32, KERNELBASE, BCRYPTPRIMITIVES, WS2_32] {
         let heads = PeHeaders::parse(ours).expect("a library");
         assert!(heads.data_directory(9).is_none_or(|its| !its.is_present()));
     }
