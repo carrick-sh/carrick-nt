@@ -1,0 +1,50 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "odd_unwinds",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "a613ebfeb8a6320de45dbea9ea5520168601591449ffc0be5821f096a58b3101",
+    "binary_hash_sha256": "1c46c2c3efc80a17323acfdd5ab31f9f9736e9c2e76ebed41c9735576bd57fd8",
+    "captured_at_utc": "2026-12-29T07:25:23Z",
+    "runs": 20,
+    "took_ms": [
+      5509,
+      5990,
+      5210,
+      4866,
+      4045,
+      4961,
+      6180,
+      4524,
+      4065,
+      5138,
+      5884,
+      6298,
+      4115,
+      4443,
+      5559,
+      5495,
+      3671,
+      5361,
+      4920,
+      4209
+    ]
+  },
+  "execution": {
+    "command": [
+      "odd_unwinds.exe",
+      "takes"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "it raises one\r\n  frame 2 hears 0xe0000001 flags 0x80\r\n  frame 1 hears 0xe0000001 flags 0x80\r\n  frame 1 takes it\r\n  frame 2 hears 0x80000029 flags 0x2\r\n  frame 1 hears 0xe0000001 flags 0x22\r\n  frame 1 goes on at place 1, and 18 of 18 registers are its own\r\n",
+    "stdout_base64": "aXQgcmFpc2VzIG9uZQ0KICBmcmFtZSAyIGhlYXJzIDB4ZTAwMDAwMDEgZmxhZ3MgMHg4MA0KICBmcmFtZSAxIGhlYXJzIDB4ZTAwMDAwMDEgZmxhZ3MgMHg4MA0KICBmcmFtZSAxIHRha2VzIGl0DQogIGZyYW1lIDIgaGVhcnMgMHg4MDAwMDAyOSBmbGFncyAweDINCiAgZnJhbWUgMSBoZWFycyAweGUwMDAwMDAxIGZsYWdzIDB4MjINCiAgZnJhbWUgMSBnb2VzIG9uIGF0IHBsYWNlIDEsIGFuZCAxOCBvZiAxOCByZWdpc3RlcnMgYXJlIGl0cyBvd24NCg==",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

@@ -772,8 +772,11 @@ unsafe extern "system" fn unwinds(told: *mut Told) -> ! {
     // "If this parameter is NULL, the function performs an exit unwind."
     let way = match at.rcx {
         0 => Way::LeavesAll,
-        // SAFETY: the record is ours, or the program says that it's there.
-        frame => Way::Lands(unsafe { Landing::of(&*record, StackVa(frame), target, at.r9) }),
+        frame => Way::Lands(Landing {
+            frame: StackVa(frame),
+            at: target,
+            value: at.r9,
+        }),
     };
     let mut registers = Registers::of(&its.context);
     // The rest lies in the frame of `carrick_unwind`.
@@ -788,6 +791,10 @@ unsafe extern "system" fn unwinds(told: *mut Told) -> ! {
     });
     match landed {
         Ok(()) => {
+            if let Way::Lands(to) = way {
+                // SAFETY: the record is ours, or the program says that it's there.
+                to.lands(unsafe { &*hearing.record }, &mut registers)
+            }
             registers.put_into(&mut its.context);
             // SAFETY: as above.
             if let Some(function) = called_first(unsafe { &*hearing.record }) {

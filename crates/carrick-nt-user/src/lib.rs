@@ -56,6 +56,6 @@ pub use sockets::{limits, speaks};
 pub use texts::{CODE_PAGE, Into, Length, Rewrite};
 pub use told::Told;
 pub use unwind::{
-    BadUnwind, CodeVa, Frame, Function, Functions, Handles, Module, Modules, StackVa,
+    BadUnwind, CodeVa, Frame, Function, Functions, Handles, LeftBy, Module, Modules, StackVa,
 };
 pub use words::Message;

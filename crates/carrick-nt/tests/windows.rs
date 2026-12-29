@@ -5,11 +5,11 @@ use carrick::{How, Machine};
 use carrick_conformance_nt::{
     comparator::{ExecutionObservation, ReceiptComparator},
     programs::{
-        ADDRESS_WAITS, CALLS_FIRST, COMPLETION_PORT, ECHO_CMDLINE_ENV, END_BREAKS, END_EDGES,
-        ENVIRONMENT_RULES, EXCEPTIONS, FAULTS, FILE_OPENS, HANDLER_EDGES, HANDLER_ENDS,
+        ADDRESS_WAITS, CALLS_FIRST, COMPLETION_PORT, ECHO_CMDLINE_ENV, END_ASKS, END_BREAKS,
+        END_EDGES, ENVIRONMENT_RULES, EXCEPTIONS, FAULTS, FILE_OPENS, HANDLER_EDGES, HANDLER_ENDS,
         HANDLER_LOOKS, HANDLER_RULES, HEAP_RULES, HELLO_CONSOLE, Kept, LAST_WORDS, LEFT_TWICE,
-        LIBRARY_NAMES, MEMORY_PAGES, MORE_ANSWERS, MUTEX_EDGES, NULL_DEVICE, RETURNS, RUST_ASKS,
-        RUST_NAMES, SMALL_ANSWERS, START_STATE, TEXT_RULES, THREAD_RULES, THREAD_STOPS,
+        LIBRARY_NAMES, MEMORY_PAGES, MORE_ANSWERS, MUTEX_EDGES, NULL_DEVICE, ODD_UNWINDS, RETURNS,
+        RUST_ASKS, RUST_NAMES, SMALL_ANSWERS, START_STATE, TEXT_RULES, THREAD_RULES, THREAD_STOPS,
         TIMER_RULES, TLS_RULES, UNWINDING, WHAT_FOLLOWS, WIDE_EXIT, WINSOCK_START, WRITE_EDGES,
         root,
     },
@@ -817,6 +817,29 @@ fn a_program_breaks_on_its_way_out_as_on_windows() {
         ("end_breaks-raise", How::Faulted),
     ] {
         as_recorded_with(&END_BREAKS, word, how)
+    }
+}
+/// The same with what the heap's calls say then, and with who hears of a bad read: the first list and the frames, but no filter. If a frame takes it,
+/// the program goes on, and the next function hears of the end.
+#[test]
+fn a_mistake_on_the_way_out_is_told_as_on_windows() {
+    for word in ["end_asks-heap", "end_asks-crashes", "end_asks-caught"] {
+        as_recorded_with(&END_ASKS, word, How::Exited)
+    }
+}
+/// A call of address 0 that a frame takes, a frame that changes the record on the way up, and a function that raises an exception of its own before
+/// the program lands, or names a place without code.
+#[test]
+fn an_odd_unwind_goes_as_on_windows() {
+    for word in [
+        "odd_unwinds-nowhere",
+        "odd_unwinds-keeps",
+        "odd_unwinds-changes",
+        "odd_unwinds-takes",
+        "odd_unwinds-puts",
+        "odd_unwinds-bad",
+    ] {
+        as_recorded_with(&ODD_UNWINDS, word, How::Exited)
     }
 }
 /// Damaged texts in UTF-8 and UTF-16, too little room, other names of the code page, and places that aren't there.
