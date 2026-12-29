@@ -11,9 +11,9 @@ use carrick_conformance_nt::{
         HANDLER_RULES, HEAP_RULES, HELLO_CONSOLE, Kept, LAST_WORDS, LEFT_BEHIND, LEFT_TO_RUN,
         LEFT_TWICE, LIBRARY_NAMES, LIST_FAILS, MEMORY_PAGES, MORE_ANSWERS, MUTEX_EDGES,
         NULL_DEVICE, ODD_UNWINDS, ONE_AT_A_TIME, RETURNS, RUNTIME_CALLS, RUST_ASKS, RUST_NAMES,
-        SECTION_WAITS, SLOT_FREES, SLOT_LEAVES, SMALL_ANSWERS, START_STATE, TEXT_RULES,
-        THREAD_RULES, THREAD_STOPS, TIMER_RULES, TLS_RULES, UNWINDING, WHAT_FOLLOWS, WIDE_EXIT,
-        WINSOCK_START, WRITE_EDGES, root,
+        SECTION_WAITS, SLOT_EXITS, SLOT_FREES, SLOT_LEAVES, SLOT_OTHERS, SMALL_ANSWERS,
+        START_STATE, TEXT_RULES, THREAD_RULES, THREAD_STOPS, TIMER_RULES, TLS_RULES, UNWINDING,
+        WHAT_FOLLOWS, WIDE_EXIT, WINSOCK_START, WRITE_EDGES, root,
     },
     receipt::OracleReceipt,
 };
@@ -1218,28 +1218,65 @@ fn the_only_threads_end_is_told_as_on_windows() {
         nothing_is_left(machine);
     })
 }
-/// Who waits for a slot's function, and who hears of a value that is set after it has run. `FlsFree` doesn't wait here yet.
+/// Who waits for a slot's function, and who hears of a value that is set after it has run.
 #[test]
 fn a_value_that_is_set_late_is_told_to_nobody() {
-    const DIFFER: Exceptions = &[[
-        "  it comes back before the function is done: true\r\n",
-        "  it comes back before the function is done: false\r\n",
-    ]];
-    differs(&SLOT_FREES, "slot_frees", ALL_OF_THEM, DIFFER)
+    as_recorded(&SLOT_FREES, How::Exited)
 }
-/// A slot's function is left with an exception, and its slot goes on saying the value, however deep the thread is on its stack. What Windows says after that is about `FlsFree`, which doesn't wait here yet.
+/// Nobody waits for another slot's function, and exactly one tells each value.
+#[test]
+fn a_slot_goes_back_during_another_ones_function_as_on_windows() {
+    as_recorded(&SLOT_OTHERS, How::Exited)
+}
+/// A slot's function ends its thread. It hears again what its slot says then, and nothing if that is 0. Whoever gives the slot back waits while it runs.
 ///
-/// On Windows the program starts itself with this word. Nobody has written that here, so it gets the word directly.
+/// Once the thread is gone, nobody waits for it here. On Windows that never ends (`docs/windows.md`).
+#[test]
+fn a_function_that_ends_its_thread_hears_it_again_as_on_windows() {
+    as_recorded_with(&SLOT_EXITS, "slot_exits-returns", How::Exited);
+    const COMES_BACK: Exceptions = &[[
+        "  FlsFree comes back: true\r\n  it says 1 error 777\r\n",
+        "  FlsFree comes back: false\r\n",
+    ]];
+    for name in [
+        "slot_exits-five",
+        "slot_exits-zero",
+        "slot_exits-twelve",
+        "slot_exits-meanwhile",
+    ] {
+        differs(&SLOT_EXITS, name, ALL_OF_THEM, COMES_BACK)
+    }
+}
+/// How a slot's function can be left, and who stands still for good: a function that gives its own slot back, and two with each other's slot. Two that give back one slot both wait for its function.
+/// If the program ends meanwhile, whoever gives the slot back ends it right there.
+///
+/// On Windows the program starts itself with each word. Nobody has written that here, so it gets the word directly.
+#[test]
+fn a_slots_function_is_left_as_on_windows() {
+    alone(|| {
+        let machine = machine(3);
+        for (word, code) in [("itself", 0), ("twice", 0), ("both", 0), ("over", 7)] {
+            let ends = format!("it has ended with {code:#x}");
+            let theirs = until_it_ends(&format!("slot_leaves-{word}"), &ends);
+            let its = run(&machine, with_a_word(&SLOT_LEAVES, word));
+            assert_eq!(String::from_utf8(its.stdout.bytes).expect("a text"), theirs);
+            assert_eq!((its.end.how, its.end.code), (How::Exited, code));
+        }
+        nothing_is_left(machine);
+    })
+}
+/// The function is left with an exception. Its slot goes on saying the value, however deep the thread is on its stack, and whoever gives the slot back waits. Then that thread ends. Windows says nothing any
+/// more and never ends. Here the function hears the value again, and nobody takes its second exception.
 #[test]
 fn a_slot_keeps_a_value_that_an_exception_leaves_as_on_windows() {
     alone(|| {
-        let theirs = recorded("slot_leaves-caught").execution.stdout_raw;
-        let (until_then, _) = theirs.split_once("  FlsFree").expect("it says so");
+        let theirs = until_it_ends("slot_leaves-caught", GOES_ON_FOR_GOOD);
         let machine = machine(1);
         let its = run(&machine, with_a_word(&SLOT_LEAVES, "caught"));
         let ours = String::from_utf8(its.stdout.bytes).expect("a text");
-        let (ours, _) = ours.split_once("  FlsFree").expect("it says so");
-        assert_eq!(ours, until_then);
+        let once_more = "    the function hears 11, and raises an exception\r\n";
+        assert_eq!(ours, theirs + once_more);
+        assert_eq!((its.end.how, its.end.code), (How::Faulted, 0xe000_0001));
         nothing_is_left(machine);
     })
 }

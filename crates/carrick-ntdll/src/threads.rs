@@ -407,7 +407,7 @@ unsafe extern "system" fn carrick_take_packets(
 ///
 /// Bare: what was there, and a count of bytes.
 #[no_mangle]
-extern "system" fn carrick_waits_for_lock(address: GuestVa, was: u64, len: u32) {
+pub(crate) extern "system" fn carrick_waits_for_lock(address: GuestVa, was: u64, len: u32) {
     const FOR_EVER: u64 = u32::MAX as u64;
     let (_, [_, is_ending]) = asks(NtServiceId::TellsFilter, [0; 4]);
     if is_ending != 0 {
