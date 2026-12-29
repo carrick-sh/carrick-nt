@@ -26,7 +26,6 @@ extern "system" {
     fn carrick_tell_folder(path: *mut u16, to: *mut u64) -> NtStatus;
     fn carrick_close(handle: NtHandle) -> NtStatus;
     fn carrick_heap_take(len: u64, zeros: u32) -> GuestVa;
-    fn carrick_heap_back(block: GuestVa);
 }
 
 /// A name in UTF-16, with a zero.
@@ -703,7 +702,7 @@ pub unsafe extern "system" fn FindFirstFileW(name: *const u16, to: *mut Found) -
             }
             search.next(to).map_err(|why| {
                 carrick_close(folder);
-                carrick_heap_back(its);
+                crate::heap::back(its);
                 match why {
                     Win32Error::NO_MORE_FILES => Win32Error::FILE_NOT_FOUND,
                     // It's a file, and has no list.
@@ -740,7 +739,7 @@ pub unsafe extern "system" fn FindNextFileW(handle: GuestVa, to: *mut Found) -> 
 pub unsafe extern "system" fn FindClose(handle: GuestVa) -> i32 {
     yes(search(handle).and_then(|its| {
         let closed = done(carrick_close(its.folder));
-        carrick_heap_back(handle);
+        crate::heap::back(handle);
         closed
     }))
 }
