@@ -60,6 +60,12 @@ carrick_wire::mistakes! {
     TheSearchBeginsAHandlerAgain => ["carrick-nt-user a_search_finds_where_a_handler_was" says "it's asked as if it were new"];
     /// And the frame above it is asked as if something had.
     TheSearchGoesOnInTheMiddle => ["carrick-nt-user a_search_finds_where_a_handler_was" says "the next one has done nothing yet"];
+    /// An exception has arguments of its own, and the first one is taken for a function that the program calls before it goes on.
+    AnyCodeCallsAFunction => ["carrick-nt-user a_record_names_who_is_called_first" says "an ordinary exception"];
+    /// A record says that it has no arguments, and whatever lies there is called.
+    ARecordWithoutArgumentsHasOne => ["carrick-nt-user a_record_names_who_is_called_first" says "there is no argument"];
+    /// A function of the program's will say where it goes on, and until then it looks as if the program were at the unwind's target.
+    ItsAlreadyWhereItGoes => ["carrick-nt-user a_record_names_who_is_called_first" says "it stays where it was"];
     /// It comes to a frame that isn't asked in the search, and the next one is asked as if something had run there.
     ItGoesPastAFrame => ["carrick-nt-user a_search_forgets_where_a_handler_was" says "the frame between them has no handler"];
     /// The frame says that it wants to be asked once more, and is asked as if nothing had run there.
@@ -200,4 +206,6 @@ carrick_wire::mistakes! {
     AFullCountIsTrue => ["carrick-nt-user environment::model::a_list_with_too_many_readers_stays" says "nobody knows how many read it"];
     /// Somebody prints a program's words, and a secret is among them.
     AValueIsPrinted => ["carrick-nt-user nobody_prints_a_value" says "secret is in"];
+    /// The frame from which a function is called before the program goes on has xmm5 to xmm14 where xmm6 to xmm15 belong.
+    ALandingKeepsTheWrongVectors => ["carrick-conformance-nt a_landing_can_be_found_from_the_function_that_is_called_first" says "nobody comes to the landing"];
 }
