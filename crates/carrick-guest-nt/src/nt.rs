@@ -5,6 +5,7 @@ use crate::{
     handlers::Handlers,
     load,
     memory::{self, Regions},
+    mutexes::Itself,
     objects::{Handles, Object, Room},
     port::{self, Port},
     regs::NtRegs,
@@ -143,7 +144,11 @@ pub(crate) struct NtThread<S: Sys> {
 impl<S: Sys> NtThread<S> {
     /// How others stop it, and ask it.
     pub(crate) fn stops(&self) -> &Stops<S> {
-        must(self.object.stops().ok(), "a thread's object is a thread's")
+        &self.itself().stops
+    }
+    /// As somebody who waits, and who has mutexes.
+    pub(crate) fn itself(&self) -> &Itself<S> {
+        must(self.object.itself().ok(), "a thread's object is a thread's")
     }
     /// Something that it can wait for. It knows itself as the handle -2.
     pub(crate) fn waitable(
@@ -192,12 +197,24 @@ where
     }
     /// **Only here does anybody hear that a thread has ended.** It has already said so in its process. So if whoever hears it ends too, that one
     /// is the later one, and its code is the process's.
+    ///
+    /// Its mutexes are free before that, so whoever hears of its end finds them.
     fn ending(&self, exiting: &mut Exiting<'_, S>) {
-        self.stops().has_ended(&mut exiting.at());
-        self.object.has_ended(&mut exiting.at())
+        let itself = self.itself();
+        for nth in 1usize.. {
+            if !itself.leaves_one(&mut exiting.at()) {
+                break;
+            }
+            if nth.is_multiple_of(IN_ONE_STRETCH) {
+                exiting.pauses()
+            }
+        }
+        let owns = itself.owns_nothing(&mut exiting.at());
+        itself.stops.has_ended(&mut exiting.at());
+        self.object.has_ended(&mut exiting.at(), owns)
     }
 }
-/// So many handles, handlers or regions of an ended process go before others get a turn.
+/// So many handles, names, mutexes, handlers or regions of an ended process go before others get a turn.
 const IN_ONE_STRETCH: usize = 64;
 pub(crate) struct NtProcess<S: Sys> {
     pub(crate) kind: &'static Nt<S>,
@@ -299,7 +316,9 @@ impl<S: Sys> ProcessRole<S> for NtProcess<S> {
             core::mem::forget(its);
             return;
         }
-        for (nth, object) in its.apart().enumerate() {
+        let (its, names) = its.apart();
+        go(last, names);
+        for (nth, object) in its.enumerate() {
             port::let_go_at_the_end(last, object);
             if nth % IN_ONE_STRETCH == IN_ONE_STRETCH - 1 {
                 last.pauses()

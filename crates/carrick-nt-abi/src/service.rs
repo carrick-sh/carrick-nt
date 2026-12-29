@@ -128,6 +128,11 @@ pub enum NtServiceId {
     /// Our own: whoever sleeps there looks again. The value's address, and whether all do or only the first (`WakeByAddressAll`,
     /// `WakeByAddressSingle`).
     WakesWatchers = 49,
+    /// Our own: makes a mutex. Whether its maker has it from the beginning, the address of its name, how many units the name has, or 0 if it has
+    /// none, and whether the name is for all sessions. It gives back a handle, and whether something had this name already.
+    MakesMutex = 50,
+    /// Our own: lets a mutex go, once. Its handle.
+    LetsMutexGo = 51,
 }
 
 impl NtServiceId {
@@ -184,6 +189,8 @@ impl NtServiceId {
             47 => Some(Self::EndsOthers),
             48 => Some(Self::WatchesValue),
             49 => Some(Self::WakesWatchers),
+            50 => Some(Self::MakesMutex),
+            51 => Some(Self::LetsMutexGo),
             _ => None,
         }
     }
@@ -247,6 +254,8 @@ impl fmt::Debug for NtServiceId {
             Self::EndsOthers => write!(f, "EndsOthers (47)"),
             Self::WatchesValue => write!(f, "WatchesValue (48)"),
             Self::WakesWatchers => write!(f, "WakesWatchers (49)"),
+            Self::MakesMutex => write!(f, "MakesMutex (50)"),
+            Self::LetsMutexGo => write!(f, "LetsMutexGo (51)"),
         }
     }
 }
@@ -303,6 +312,8 @@ impl fmt::Display for NtServiceId {
             Self::EndsOthers => write!(f, "EndsOthers"),
             Self::WatchesValue => write!(f, "WatchesValue"),
             Self::WakesWatchers => write!(f, "WakesWatchers"),
+            Self::MakesMutex => write!(f, "MakesMutex"),
+            Self::LetsMutexGo => write!(f, "LetsMutexGo"),
         }
     }
 }

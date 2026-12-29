@@ -200,7 +200,7 @@ unsafe extern "system" fn carrick_wait_for_any(
 ) -> NtStatus {
     let words = [count.into(), handles as u64, milliseconds.into(), 0];
     let (status, [which, _]) = asks(NtServiceId::WaitsForAny, words);
-    if status == NtStatus::STATUS_SUCCESS {
+    if [NtStatus::STATUS_SUCCESS, NtStatus::STATUS_ABANDONED_WAIT_0].contains(&status) {
         // SAFETY: our `kernel32` has it on its stack.
         unsafe { to.write(which as u32) }
     }
@@ -218,6 +218,28 @@ unsafe extern "system" fn carrick_make_event(
     if status == NtStatus::STATUS_SUCCESS {
         // SAFETY: our `kernel32` has it on its stack.
         unsafe { to.write(NtHandle::from_raw(handle)) }
+    }
+    status
+}
+/// `CreateMutex`: whether its maker has it, and its name: how many units, or 0, and whether it's for all sessions. It says whether the name was
+/// there already.
+#[no_mangle]
+unsafe extern "system" fn carrick_make_mutex(
+    is_owned: u32,
+    name: *const u16,
+    units: u32,
+    is_global: u32,
+    to: *mut NtHandle,
+    was_there: *mut u32,
+) -> NtStatus {
+    let words = [is_owned.into(), name as u64, units.into(), is_global.into()];
+    let (status, [handle, was]) = asks(NtServiceId::MakesMutex, words);
+    if status == NtStatus::STATUS_SUCCESS {
+        // SAFETY: our `kernel32` has both on its stack.
+        unsafe {
+            to.write(NtHandle::from_raw(handle));
+            was_there.write(was as u32)
+        }
     }
     status
 }

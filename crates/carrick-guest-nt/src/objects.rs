@@ -1,5 +1,5 @@
 //! What a process has handles of. A handle is a number of four bytes that a program gets and gives back, and only its process knows it.
-use crate::{files::File, port::Port, waits::Waitable};
+use crate::{files::File, mutexes::Names, port::Port, waits::Waitable};
 use carrick_kernel::Stream;
 use carrick_mem::{Apart, Map, Ref, Row, Sys, Vacant};
 use carrick_nt_abi::{NtHandle, NtStatus};
@@ -37,7 +37,7 @@ pub(crate) enum Object<S: Sys> {
     Input(Option<Ref<Stream<S>>>),
     /// `None` is one that nobody wants.
     Output(Option<Ref<Stream<S>>>),
-    /// Whatever a program can wait for: a thread or an event.
+    /// Whatever a program can wait for: a thread, an event, a timer or a mutex.
     Waitable(Ref<Waitable<S>>),
     /// It has one handle only, and ends with it.
     Port(Ref<Port<S>>),
@@ -59,8 +59,11 @@ impl<S: Sys> Clone for Object<S> {
 type All<S> = Map<Slot, Object<S>, S, Row<Slot>>;
 /// Memory for one more handle. Whoever makes one has this before it takes the list.
 pub(crate) type Room<S> = Vacant<Slot, Object<S>, S, Row<Slot>>;
-/// All handles of one process.
-pub(crate) struct Handles<S: Sys>(All<S>);
+/// All handles of one process, and the names that it knows.
+pub(crate) struct Handles<S: Sys> {
+    all: All<S>,
+    pub(crate) names: Names<S>,
+}
 impl<S: Sys> Law for Handles<S> {
     /// Nobody waits for one.
     fn settle<L: Level>(&mut self, _: &mut At<'_, L>) {}
@@ -68,16 +71,20 @@ impl<S: Sys> Law for Handles<S> {
 impl<S: Sys> Handles<S> {
     /// As it begins, and after its end.
     pub(crate) fn none() -> Self {
-        Handles(Map::default())
+        Handles {
+            all: Map::default(),
+            names: Names::none(),
+        }
     }
     /// The lowest one that is free. It stays so for as long as the caller has the list.
     pub(crate) fn free(&self) -> Result<Slot, NtStatus> {
-        let slot = self.0.lowest_free(Slot::FIRST);
+        let slot = self.all.lowest_free(Slot::FIRST);
         slot.ok_or(NtStatus::STATUS_INSUFFICIENT_RESOURCES)
     }
     /// At a place that is [`free`](Self::free).
     pub(crate) fn put(&mut self, room: Room<S>, slot: Slot, object: Object<S>) -> NtHandle {
-        let before = self.0.insert(room, slot, object);
+        self.names.one_more(&object);
+        let before = self.all.insert(room, slot, object);
         check(before.is_none(), "a free handle had an object");
         slot.handle()
     }
@@ -88,7 +95,7 @@ impl<S: Sys> Handles<S> {
     }
     pub(crate) fn get(&self, handle: NtHandle) -> Result<Object<S>, NtStatus> {
         let slot = Slot::of(handle);
-        let its = slot.and_then(|slot| self.0.get(&slot));
+        let its = slot.and_then(|slot| self.all.get(&slot));
         its.cloned().ok_or(NtStatus::STATUS_INVALID_HANDLE)
     }
     /// From now on it's nobody's handle.
@@ -97,11 +104,13 @@ impl<S: Sys> Handles<S> {
             return self.get(handle);
         }
         let slot = Slot::of(handle);
-        let its = slot.and_then(|slot| self.0.remove(&slot));
-        its.ok_or(NtStatus::STATUS_INVALID_HANDLE)
+        let its = slot.and_then(|slot| self.all.remove(&slot));
+        let its = its.ok_or(NtStatus::STATUS_INVALID_HANDLE)?;
+        self.names.one_less(&its);
+        Ok(its)
     }
     /// Each of them, as its process ends.
-    pub(crate) fn apart(self) -> Apart<Slot, Object<S>, S, Row<Slot>> {
-        self.0.apart()
+    pub(crate) fn apart(self) -> (Apart<Slot, Object<S>, S, Row<Slot>>, impl Iterator) {
+        (self.all.apart(), self.names.apart())
     }
 }

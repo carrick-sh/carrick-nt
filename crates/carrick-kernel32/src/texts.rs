@@ -3,7 +3,7 @@
 //! What a text becomes is in `carrick-nt-user`, where it can be tested. Here are the calls.
 use crate::{gives, taken, text, SetLastError};
 use carrick_nt_abi::{GuestVa, Win32Error};
-use carrick_nt_user::{Into, Length, Rewrite, CODE_PAGE};
+use carrick_nt_user::{Into, Length, ObjectName, Rewrite, CODE_PAGE};
 
 /// Each unit of a text, as it lies there. A program may change it at the same time, so each is read only once.
 ///
@@ -114,13 +114,13 @@ pub unsafe extern "system" fn lstrlenW(its: *const u16) -> i32 {
     i32::try_from(text(its).len()).unwrap_or(i32::MAX)
 }
 
-/// Room for the name of a library: `MAX_PATH`.
-const NAME: usize = 260;
-/// A library's name, for the functions that want UTF-16. `None` if it's longer than any that is there.
+/// Room for a name: `MAX_PATH`.
+const NAME: usize = ObjectName::ROOM;
+/// The name of a library or a mutex, for the functions that want UTF-16. `None` if it's longer than any that is there.
 ///
 /// # Safety
 /// It has to be there, up to its zero.
-pub(crate) unsafe fn library_name(name: *const u8) -> Option<[u16; NAME]> {
+pub(crate) unsafe fn wide_name(name: *const u8) -> Option<[u16; NAME]> {
     let mut its = [0; NAME];
     let ask = Rewrite::of(Into::Wide, CODE_PAGE, 0, -1, NAME as i32).ok()?;
     ask.widens(units(name, ask.length), |at, unit| its[at] = unit)

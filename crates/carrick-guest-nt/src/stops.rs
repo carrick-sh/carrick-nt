@@ -206,7 +206,7 @@ impl<S: Sys> Stops<S> {
         }
     }
     /// One more. Gives back how many there were.
-    fn stop<H: Level>(&self, at: &mut At<'_, H>) -> Result<Count, NtStatus> {
+    pub(crate) fn stop<H: Level>(&self, at: &mut At<'_, H>) -> Result<Count, NtStatus> {
         let (before, thread) = self.0.with(at, |control, _| {
             let thread = match &control.its {
                 Its::Runs(thread) => thread.clone(),
@@ -226,7 +226,7 @@ impl<S: Sys> Stops<S> {
         Ok(before)
     }
     /// One less, if there is any. Gives back how many there were.
-    fn let_go<H: Level>(&self, at: &mut At<'_, H>) -> Count {
+    pub(crate) fn let_go<H: Level>(&self, at: &mut At<'_, H>) -> Count {
         self.0.with(at, |control, _| {
             let before = control.count;
             control.count = if wrong!(OneResumeIsEnough) {

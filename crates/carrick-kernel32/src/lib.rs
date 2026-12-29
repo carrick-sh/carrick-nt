@@ -16,6 +16,7 @@ mod files;
 mod go_asks;
 mod heap;
 mod libraries;
+mod mutexes;
 mod texts;
 mod words;
 
@@ -70,6 +71,15 @@ extern "system" {
     fn carrick_sleep(milliseconds: u32) -> NtStatus;
     fn carrick_make_event(stays: u32, is_set: u32, to: *mut NtHandle) -> NtStatus;
     fn carrick_set_event(event: NtHandle, is_set: u32) -> NtStatus;
+    fn carrick_make_mutex(
+        is_owned: u32,
+        name: *const u16,
+        units: u32,
+        is_global: u32,
+        to: *mut NtHandle,
+        was_there: *mut u32,
+    ) -> NtStatus;
+    fn carrick_let_mutex_go(mutex: NtHandle) -> NtStatus;
     fn carrick_make_timer(stays: u32, to: *mut NtHandle) -> NtStatus;
     fn carrick_set_timer(timer: NtHandle, first: i64, period: u32) -> NtStatus;
     fn carrick_stop_timer(timer: NtHandle) -> NtStatus;
@@ -795,7 +805,8 @@ pub unsafe extern "system" fn SetThreadStackGuarantee(bytes: *mut u32) -> i32 {
 pub extern "system" fn IsDebuggerPresent() -> i32 {
     0
 }
-/// Waits for an object, or until the time is over: 0, 258, or -1 and an error.
+/// Waits for an object, or until the time is over: 0, 258, or -1 and an error. 128 is a mutex whose owner has ended with it, and the caller has it
+/// now.
 ///
 /// Citations:
 /// - Microsoft Learn: WaitForSingleObject function
@@ -805,7 +816,9 @@ pub extern "system" fn IsDebuggerPresent() -> i32 {
 #[no_mangle]
 pub unsafe extern "system" fn WaitForSingleObject(object: NtHandle, milliseconds: u32) -> u32 {
     match carrick_wait(object, milliseconds) {
-        its @ (NtStatus::STATUS_SUCCESS | NtStatus::STATUS_TIMEOUT) => its.as_u32(),
+        its @ (NtStatus::STATUS_SUCCESS
+        | NtStatus::STATUS_TIMEOUT
+        | NtStatus::STATUS_ABANDONED_WAIT_0) => its.as_u32(),
         why => {
             says(why);
             u32::MAX
@@ -827,7 +840,8 @@ pub unsafe extern "system" fn WaitForSingleObjectEx(
 ) -> u32 {
     WaitForSingleObject(object, milliseconds)
 }
-/// Waits until one of several objects is set, or until the time is over: which one, 258, or -1 and an error.
+/// Waits until one of several objects is set, or until the time is over: which one, 258, or -1 and an error. If it's a mutex whose
+/// owner has ended with it, 128 is added.
 ///
 /// It can't wait until all of them are.
 ///
@@ -851,6 +865,8 @@ pub unsafe extern "system" fn WaitForMultipleObjects(
     };
     match status {
         NtStatus::STATUS_SUCCESS => which,
+        // At most 63 is added.
+        NtStatus::STATUS_ABANDONED_WAIT_0 => status.as_u32() | which,
         NtStatus::STATUS_TIMEOUT => status.as_u32(),
         why => {
             says(why);

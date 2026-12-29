@@ -170,7 +170,7 @@ impl<C> Law for Setting<C> {
 
 pub(crate) struct Timer<S: Sys> {
     /// What others wait for.
-    pub(crate) signal: Gate<Signal, ObjectL, S>,
+    pub(crate) signal: Gate<Signal<S>, ObjectL, S>,
     set: Locked<Setting<&'static Timers<S>>, MembersL, S>,
     node: Node<Clock, TimerL, S>,
     /// Its place among those that there may be.
