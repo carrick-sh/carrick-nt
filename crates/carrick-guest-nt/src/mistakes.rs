@@ -33,7 +33,7 @@ carrick_wire::mistakes! {
     /// A thread takes a packet, and only then hears that there's no place for it.
     APacketIsTakenForNowhere => ["carrick-nt no_packet_is_lost_for_a_bad_address" says "the packet has gone"];
     /// Whoever finds no packet never waits for one.
-    NobodyWaits => ["carrick-nt a_time_limit_ends_a_wait_at_a_port" says "it didn't wait"];
+    NobodyWaits => ["carrick-guest-nt port::tests::a_wait_at_a_port_lasts_its_time" says "it didn't wait"];
     /// A port is closed while a thread waits there, and nobody tells it.
     AClosedPortTellsNobody => ["carrick-guest-nt port::tests::whoever_waits_is_let_go" says "nobody told them that the port is closed"];
     /// A thousand threads wait at a port, and whoever closes it lets all of them go before anybody else gets a turn.
