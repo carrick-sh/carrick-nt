@@ -17,8 +17,8 @@ use carrick_wire::{record, wrong};
 pub struct Landing {
     /// The frame that has taken the exception.
     pub frame: StackVa,
-    /// The place in its function. `None` if the program stays where it called the next frame from.
-    pub at: Option<CodeVa>,
+    /// The place in its function.
+    pub at: CodeVa,
     /// What it finds in `rax`.
     ///
     /// Bare: whatever the program wants there.
@@ -30,14 +30,17 @@ fn asks_a_function(record: &ExceptionRecord) -> bool {
     record.code == NtStatus::STATUS_UNWIND_CONSOLIDATE.as_u32()
 }
 impl Landing {
-    /// As `RtlUnwindEx` gets it. If a function of the program's says where it goes on, `at` counts for nothing: until then the program is where it was in
-    /// that frame. That's what another exception finds if it comes out of that function, and there the program stays if the record names none.
+    /// All frames have heard, and `registers` are those of the one that has taken the exception. Afterwards the program goes on with them.
     ///
-    /// Bare: a value for `rax`.
-    pub fn of(record: &ExceptionRecord, frame: StackVa, at: CodeVa, value: u64) -> Landing {
-        let stays = asks_a_function(record) && !wrong!(ItsAlreadyWhereItGoes);
-        let at = (!stays).then_some(at);
-        Landing { frame, at, value }
+    /// If a function of the program's says where it goes on, `at` counts for nothing: until then the program is where it was in that frame. That's what
+    /// another exception finds if it comes out of that function, and there the program stays if the record names none.
+    ///
+    /// **The record counts as it is now.** A frame on the way may have changed it (`odd_unwinds-takes.json`, `odd_unwinds-puts.json`).
+    pub fn lands(&self, record: &ExceptionRecord, registers: &mut Registers) {
+        if !asks_a_function(record) || wrong!(ItsAlreadyWhereItGoes) {
+            registers.pc = self.at
+        }
+        registers.set(Register::Rax, self.value)
     }
 }
 
@@ -175,7 +178,7 @@ impl LandingFrame {
     }
 }
 
-/// Goes up from `registers` to the frame that has taken the exception. Afterwards they are those with which the program goes on there.
+/// Goes up from `registers` to the frame that has taken the exception. Afterwards they are those of that frame, and [`Landing::lands`] is next.
 ///
 /// Without a landing it goes up to the thread's first function, and there is nowhere to go on. The program hears that as
 /// [`Another::NoFrameLeft`](crate::Another::NoFrameLeft) (`handler_ends-leaves-all.json`).
@@ -279,11 +282,7 @@ fn leaves<'a>(
                 }
             }
         }
-        if let Some(to) = lands {
-            if let Some(at) = to.at {
-                registers.pc = at
-            }
-            registers.set(Register::Rax, to.value);
+        if lands_here {
             return Ok(());
         }
         collided = false;
@@ -296,7 +295,7 @@ fn leaves<'a>(
         } else {
             registers.clone_from(&caller)
         }
-        if registers.pc == CodeVa(0) {
+        if up.was_the_first(registers) {
             return to.map_or(Ok(()), |to| Err(Lost::Frame(to.frame)));
         }
     }

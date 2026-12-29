@@ -673,7 +673,7 @@ fn every_frame_on_the_way_is_left() {
         let (mut notes, mut registers) = Notes::with_frames(&functions);
         let to = Landing {
             frame,
-            at: Some(CodeVa(BASE + 0x1234)),
+            at: CodeVa(BASE + 0x1234),
             value: 0x77,
         };
         let range = notes.range();
@@ -692,8 +692,7 @@ fn every_frame_on_the_way_is_left() {
     assert_eq!(asked[0], Leaves(4, 0x2));
     assert_eq!(asked[1], Leaves(6, 0x22), "nobody says that it's the last");
     let found = found.expect("the frame is there");
-    assert_eq!(found.pc, CodeVa(BASE + 0x1234));
-    assert_eq!(found.get(Register::Rax), 0x77);
+    assert_eq!(found.pc, CodeVa(inside(6)), "it's still where it was there");
     assert_eq!(found.sp(), frames[3]);
     // It may have no handler, or be the first one.
     let (found, asked) = land_at(frames[2]);
@@ -742,6 +741,40 @@ fn a_program_may_leave_all_of_its_frames() {
     let expected = [4, 6, 2, 0].map(|one| Leaves(one, 0x6));
     assert_eq!(notes.asked, expected, "nobody says that all are left");
     assert_eq!(found, Ok(()));
+}
+/// `odd_unwinds-nowhere.json`: a program calls the address 0. Its handlers run above our dispatcher's frame, and from there the way up comes to 0 again.
+#[test]
+fn a_call_of_nothing_isnt_the_end() {
+    let mut memory = memory();
+    // Function 1 is the dispatcher: the CPU has stopped the program in the next frame ("UWOP_PUSH_MACHFRAME").
+    let data = (DATA + 0x20) as usize;
+    memory[data..data + 6].copy_from_slice(&[1, 0, 1, 0, 0, 10]);
+    let there = || {
+        let (mut notes, mut registers) = Notes::with_frames(&[4, 2]);
+        registers.pc = CodeVa(inside(1));
+        // Where it was, and its stack. That has nothing but the address behind the call.
+        let below = [0, 0x33, 0x202, STACK + 40, 0x2b, inside(4)];
+        notes.stack.splice(0..0, below);
+        notes.shown.clone_from(&registers);
+        (notes, registers)
+    };
+    let modules = [module(&memory)];
+    let (mut notes, mut registers) = there();
+    let range = notes.range();
+    let exception = Exception { may_go_on: true };
+    let verdict = dispatch(exception, &mut registers, &modules, range, &mut notes);
+    assert_eq!(notes.asked, [Frame(4), Frame(2)], "the frames above it");
+    assert_eq!(verdict, Verdict::NobodyTookIt);
+    let (mut notes, mut registers) = there();
+    let frame = StackVa(STACK + 48 + 8 * (words(4) as u64 + 1));
+    let to = Landing {
+        frame,
+        at: CodeVa(BASE),
+        value: 0,
+    };
+    let found = land(&mut registers, Way::Lands(to), &modules, range, &mut notes);
+    assert_eq!(notes.asked, [Leaves(4, 0x2), Leaves(2, 0x22)]);
+    assert_eq!((found, registers.sp()), (Ok(()), frame));
 }
 /// A crash reporter goes up the stack with the registers that it's shown, up to the end, and then says "ask the next one".
 #[test]
@@ -796,7 +829,7 @@ fn a_frame_that_is_left_is_asked_again() {
     let memory = memory();
     let to = Landing {
         frame: frames(&functions)[2],
-        at: Some(CodeVa(BASE + 0x1234)),
+        at: CodeVa(BASE + 0x1234),
         value: 0,
     };
     let (mut notes, mut registers) = Notes::with_frames(&functions);
@@ -832,7 +865,7 @@ fn a_handler_goes_on_where_it_was() {
     let memory = memory();
     let to = Landing {
         frame: frames[2],
-        at: Some(CodeVa(BASE + 0x1234)),
+        at: CodeVa(BASE + 0x1234),
         value: 0,
     };
     for was_ending in [false, true] {
@@ -903,10 +936,21 @@ fn a_record_names_who_is_called_first() {
     assert_eq!(ordinary, None, "an ordinary exception");
     assert_eq!(calls(its, 0), None, "there is no argument");
     let (target, frame) = (CodeVa(BASE + 1), StackVa(STACK));
-    let at = |code, count| Landing::of(&record(code, count), frame, target, 0).at;
-    assert_eq!(at(NtStatus::STATUS_UNWIND, 0), Some(target));
+    let there = CodeVa(BASE + 2);
+    let at = |code, count| {
+        let mut registers = Registers::new(there);
+        let to = Landing {
+            frame,
+            at: target,
+            value: 0x77,
+        };
+        to.lands(&record(code, count), &mut registers);
+        assert_eq!(registers.get(Register::Rax), 0x77);
+        registers.pc
+    };
+    assert_eq!(at(NtStatus::STATUS_UNWIND, 0), target);
     for count in [0, 1, 3] {
-        assert_eq!(at(its, count), None, "it stays where it was");
+        assert_eq!(at(its, count), there, "it stays where it was");
     }
 }
 /// The number is for that one frame. The next one finds 0, however the search gets there.
@@ -950,7 +994,7 @@ fn a_landing_that_isnt_there_is_refused() {
         let (mut notes, mut registers) = Notes::with_frames(&functions);
         let to = Landing {
             frame,
-            at: Some(CodeVa(0)),
+            at: CodeVa(0),
             value: 0,
         };
         let range = notes.range();
@@ -972,7 +1016,7 @@ fn a_landing_that_isnt_there_is_refused() {
         notes.frame_says.insert(4, answer);
         let to = Landing {
             frame: frames[3],
-            at: Some(CodeVa(0)),
+            at: CodeVa(0),
             value: 0,
         };
         let range = notes.range();

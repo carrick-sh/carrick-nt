@@ -1,0 +1,50 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "end_asks",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "fa60182dc5ef1f2d3135e749c02174a6cf9959a03c568fb45082df598e082e72",
+    "binary_hash_sha256": "f0b21e7ac339df7b7e304ab5ca2aaecae61b9dc46711842f50c7f6bf31b4efb4",
+    "captured_at_utc": "2026-12-29T07:08:21Z",
+    "runs": 20,
+    "took_ms": [
+      5706,
+      5617,
+      6583,
+      6813,
+      7881,
+      7641,
+      6473,
+      6974,
+      7427,
+      7285,
+      7851,
+      5021,
+      5440,
+      7557,
+      7155,
+      6545,
+      6174,
+      6031,
+      7763,
+      10418
+    ]
+  },
+  "execution": {
+    "command": [
+      "end_asks.exe",
+      "heap"
+    ],
+    "exit_code": 5,
+    "stdout_raw": "the middle of a block goes: 0 error 87\r\n  its length: 0xffffffffffffffff error 87\r\n  it gets longer: null true error 998\r\nthe block itself goes: 1 error 777\r\n  and once more: 0 error 87\r\nnothing goes: 1 error 777\r\nthere is still memory: true\r\nthe second function hears of the end\r\n",
+    "stdout_base64": "dGhlIG1pZGRsZSBvZiBhIGJsb2NrIGdvZXM6IDAgZXJyb3IgODcNCiAgaXRzIGxlbmd0aDogMHhmZmZmZmZmZmZmZmZmZmZmIGVycm9yIDg3DQogIGl0IGdldHMgbG9uZ2VyOiBudWxsIHRydWUgZXJyb3IgOTk4DQp0aGUgYmxvY2sgaXRzZWxmIGdvZXM6IDEgZXJyb3IgNzc3DQogIGFuZCBvbmNlIG1vcmU6IDAgZXJyb3IgODcNCm5vdGhpbmcgZ29lczogMSBlcnJvciA3NzcNCnRoZXJlIGlzIHN0aWxsIG1lbW9yeTogdHJ1ZQ0KdGhlIHNlY29uZCBmdW5jdGlvbiBoZWFycyBvZiB0aGUgZW5kDQo=",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}
