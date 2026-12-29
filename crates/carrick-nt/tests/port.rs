@@ -169,6 +169,8 @@ fn a_port_is_no_file_and_a_file_no_port() {
     })
 }
 
+/// On a busy machine all that comes before the wait can take as long as the wait should. So this can't tell for certain if it has waited, and
+/// `a_wait_at_a_port_lasts_its_time` can: there the test moves the clock.
 #[test]
 fn a_time_limit_ends_a_wait_at_a_port() {
     alone(|| {
