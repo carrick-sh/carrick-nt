@@ -206,4 +206,6 @@ carrick_wire::mistakes! {
     AFullCountIsTrue => ["carrick-nt-user environment::model::a_list_with_too_many_readers_stays" says "nobody knows how many read it"];
     /// Somebody prints a program's words, and a secret is among them.
     AValueIsPrinted => ["carrick-nt-user nobody_prints_a_value" says "secret is in"];
+    /// The frame from which a function is called before the program goes on has xmm5 to xmm14 where xmm6 to xmm15 belong.
+    ALandingKeepsTheWrongVectors => ["carrick-conformance-nt a_landing_can_be_found_from_the_function_that_is_called_first" says "nobody comes to the landing"];
 }

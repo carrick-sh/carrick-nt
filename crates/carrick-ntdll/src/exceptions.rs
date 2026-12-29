@@ -14,13 +14,13 @@ use crate::{
 };
 use carrick_nt_abi::{
     exception::{Context, Dispatcher, ExceptionRecord, Pointers, Told, UpperHalves},
-    Fails, LoadedImage, NtServiceId, NtStatus, OurParameters,
+    Fails, GuestVa, LoadedImage, NtServiceId, NtStatus, OurParameters,
 };
 use carrick_nt_user::{
     ask_the_list, be_exact, called_first, land, leave_all, only_what_counts, Another, Asked,
-    Before, Came, CodeVa, End, Exception, Functions, Handles, HowFar, Image, Landing, Left, List,
-    Lost, Module, Modules, Program, Register, Registers, Rest, Says, StackRange, StackVa, Steps,
-    Turn, VectorRegister, Verdict, Way, WHOLE_STACK,
+    Before, Came, CodeVa, End, Exception, Functions, Handles, HowFar, Image, Landing, LandingFrame,
+    Left, List, Lost, Module, Modules, Program, Registers, Rest, Says, StackRange, StackVa, Steps,
+    Turn, Verdict, Way, WHOLE_STACK,
 };
 use core::{
     arch::{asm, global_asm, naked_asm},
@@ -807,34 +807,9 @@ unsafe extern "system" fn unwinds(told: *mut Told) -> ! {
     ends(hearing.code())
 }
 
-/// The frame of [`calls_from_the_landing`]. It's a whole one, because the machine's words at its end say where the next frame is.
-///
-/// Bare: registers, as the frame that the program lands in has them.
+/// The frame of [`calls_from_the_landing`]. The stack is at a multiple of 16 for each call.
 #[repr(C, align(16))]
-struct Lands {
-    /// Of whoever is called.
-    home: [u64; 4],
-    told: *mut Told,
-    unused: u64,
-    kept: [u64; 8],
-    vectors: [[u64; 2]; 10],
-    /// "UWOP_PUSH_MACHFRAME": as the CPU writes them when an instruction fails.
-    rip: u64,
-    cs: u64,
-    eflags: u64,
-    rsp: u64,
-    ss: u64,
-}
-const KEPT_REGISTERS: [Register; 8] = [
-    Register::Rbx,
-    Register::Rbp,
-    Register::Rsi,
-    Register::Rdi,
-    Register::R12,
-    Register::R13,
-    Register::R14,
-    Register::R15,
-];
+struct Lands(LandingFrame);
 /// "RtlRestoreContext function", for a record with the code `STATUS_UNWIND_CONSOLIDATE`: the frames have been left, and before the program goes on
 /// it calls this function with the record. That one says where the program goes on.
 ///
@@ -852,26 +827,8 @@ unsafe fn calls_before_it_lands(
     lands_with: &Registers,
     told: &mut Told,
 ) -> ! {
-    let mut vectors = [[0; 2]; 10];
-    for (to, number) in vectors.iter_mut().zip(6..) {
-        if let Some(which) = VectorRegister::new(number) {
-            let its = lands_with.vector(which);
-            *to = [its.low, its.high]
-        }
-    }
-    let at = &told.context.registers;
-    let lands = Lands {
-        home: [0; 4],
-        unused: 0,
-        kept: KEPT_REGISTERS.map(|which| lands_with.get(which)),
-        vectors,
-        rip: at.rip,
-        cs: at.cs.into(),
-        eflags: at.eflags.into(),
-        rsp: at.rsp,
-        ss: at.ss.into(),
-        told,
-    };
+    let at = GuestVa(told as *mut Told as u64);
+    let lands = Lands(LandingFrame::new(lands_with, &told.context, at));
     // SAFETY: the caller says so.
     unsafe { calls_from_the_landing(&lands, record, function) }
 }
@@ -914,10 +871,10 @@ unsafe extern "system" fn calls_from_the_landing(
         "ud2",
         ".seh_endproc",
         this = sym calls_from_the_landing,
-        machine = const offset_of!(Lands, rip),
-        kept = const offset_of!(Lands, kept),
-        vectors = const offset_of!(Lands, vectors),
-        told = const offset_of!(Lands, told),
+        machine = const offset_of!(LandingFrame, rip),
+        kept = const offset_of!(LandingFrame, kept),
+        vectors = const offset_of!(LandingFrame, vectors),
+        told = const offset_of!(LandingFrame, told),
         goes_on = sym goes_on_at,
     )
 }
