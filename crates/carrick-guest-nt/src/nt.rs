@@ -19,7 +19,7 @@ use carrick_arch::{Arch, UserVa};
 use carrick_files::Node;
 use carrick_kernel::*;
 use carrick_mem::{NoMemory, Pool, Pooled, Ref, Sys, as_dyn};
-use carrick_nt_abi::{NtHandle, NtStatus};
+use carrick_nt_abi::{NtHandle, NtStatus, Opens};
 use carrick_nt_payload::Image;
 use carrick_sync::{Alerts, At, Drain, Locked, ObjectL, SignalsL, Top};
 use carrick_wire::{End, PersonalityName, StartError, check, must, wrong};
@@ -176,7 +176,8 @@ impl<S: Sys> NtThread<S> {
             | Object::Output(_)
             | Object::Waitable(_)
             | Object::Port(_)
-            | Object::File(_) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
+            | Object::File(_)
+            | Object::Nothing(_) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
         }
     }
     /// Something that it can wait for. It knows itself as the handle -2, and its program as -1.
@@ -193,9 +194,11 @@ impl<S: Sys> NtThread<S> {
         }
         match self.process.handles.with(at, |all, _| all.get(handle))? {
             Object::Waitable(its) | Object::Process(its, _) => Ok(its),
-            Object::Input(_) | Object::Output(_) | Object::Port(_) | Object::File(_) => {
-                Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH)
-            }
+            Object::Input(_)
+            | Object::Output(_)
+            | Object::Port(_)
+            | Object::File(_)
+            | Object::Nothing(_) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
         }
     }
 }
@@ -282,13 +285,16 @@ impl<S: Sys> NtProcess<S> {
     ) -> Result<Option<Ref<Stream<S>>>, NtStatus> {
         match self.handles.with(at, |all, _| all.get(handle)) {
             Ok(Object::Output(out)) => Ok(out),
+            Ok(Object::Nothing(how)) if how.has(Opens::TO_WRITE) => Ok(None),
             _ if wrong!(EveryHandleIsTheOutput) && handle != NtHandle::FIRST_OUTPUT => {
                 self.output(at, NtHandle::FIRST_OUTPUT)
             }
             // Real Windows Server 2025 returns `STATUS_ACCESS_DENIED` when writing to the input handle
             // (`write_edges.json`, `write_to_pipes.json`).
             // A file can only be read.
-            Ok(Object::Input(_) | Object::File(_)) => Err(NtStatus::STATUS_ACCESS_DENIED),
+            Ok(Object::Input(_) | Object::File(_) | Object::Nothing(_)) => {
+                Err(NtStatus::STATUS_ACCESS_DENIED)
+            }
             Ok(Object::Waitable(_) | Object::Process(..) | Object::Port(_)) => {
                 Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH)
             }
@@ -304,7 +310,10 @@ impl<S: Sys> NtProcess<S> {
         match self.handles.with(at, |all, _| all.get(handle))? {
             Object::Input(its) => Ok(Readable::Input(its)),
             Object::File(its) => Ok(Readable::File(its)),
-            Object::Output(_) => Err(NtStatus::STATUS_ACCESS_DENIED),
+            Object::Nothing(how) if how.has(Opens::TO_READ) || wrong!(ANulForWritingIsRead) => {
+                Ok(Readable::Input(None))
+            }
+            Object::Output(_) | Object::Nothing(_) => Err(NtStatus::STATUS_ACCESS_DENIED),
             Object::Waitable(_) | Object::Process(..) | Object::Port(_) => {
                 Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH)
             }
@@ -321,7 +330,8 @@ impl<S: Sys> NtProcess<S> {
             | Object::Output(_)
             | Object::Waitable(_)
             | Object::Process(..)
-            | Object::File(_) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
+            | Object::File(_)
+            | Object::Nothing(_) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
         }
     }
     /// From now on it's nobody's handle. What it was for may still have others.

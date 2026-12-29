@@ -78,6 +78,10 @@ carrick_wire::mistakes! {
     AMistakeAtTheEndCounts => ["carrick-nt the_end_of_a_program_has_the_edges_of_windows" says "how: Faulted, code: 3221225477"];
     /// A program says on its way out that it's broken, and whoever has started it hears of a good end.
     AnEndHidesABrokenProgram => ["carrick-nt a_program_that_breaks_on_its_way_out_says_so" says "whoever has started it hears of a good end"];
+    /// A program breaks on its way out, and its filter is asked once more.
+    TheFilterIsAskedAtTheEnd => ["carrick-nt a_program_breaks_on_its_way_out_as_on_windows" says "the filter is asked about 0xc0000005"];
+    /// A program gives a block back twice on its way out, and ends with another code than its own.
+    ABrokenHeapCountsAtTheEnd => ["carrick-nt a_program_breaks_on_its_way_out_as_on_windows" says "how: Faulted, code: 3221226356"];
     /// A thread has said what it ends with, and somebody hears that while it's still there.
     ACodeComesBeforeTheEnd => ["carrick-guest-nt waits::tests::nobody_hears_a_code_before_the_end" says "it's still there"];
     /// Everybody who waits for an event comes back, though each time that it's set is for one.
@@ -258,6 +262,8 @@ carrick_wire::mistakes! {
     AnEndedThreadHasNoCode => ["carrick-nt a_program_ends_as_on_windows" says "code 1 3221225473"];
     /// A program with many threads ends, one that hasn't heard of it asks for the code of one that has gone, and gets an error's number.
     WhoAsksTooEarlyHearsAnError => ["carrick-guest-nt waits::tests::who_asks_too_early_never_hears" says "it goes on with a code that nobody has said"];
+    /// A program has opened `NUL` only for writing, and it can read from it.
+    ANulForWritingIsRead => ["carrick-nt nul_takes_everything_and_has_nothing" says "a read, but it's for writing"];
     /// The program ends, its file ends it once more with another code, and that one counts.
     TheLastCodeCounts => ["carrick-nt a_program_ends_as_on_windows" says "expected 5 (oracle), got 9 (carrick)"];
     /// A thread that ends the program ends itself in the middle of that, and the program's own code is forgotten.

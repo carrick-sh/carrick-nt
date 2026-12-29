@@ -24,6 +24,8 @@ impl Opens {
     pub const FOLDERS_TOO: Opens = Opens(2);
     /// `FILE_FLAG_OVERLAPPED`: each read says from where, and the file has no place of its own.
     pub const WITHOUT_A_PLACE: Opens = Opens(4);
+    /// `FILE_WRITE_DATA`. Only [`NtServiceId::OpensNothing`](crate::NtServiceId::OpensNothing) knows it: nobody can write to a file yet.
+    pub const TO_WRITE: Opens = Opens(8);
     /// Both.
     #[must_use]
     pub const fn with(self, other: Opens) -> Opens {

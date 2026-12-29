@@ -112,6 +112,51 @@ fn a_path_has_a_longest_length() {
     })
 }
 
+/// `NUL`: whatever goes there is gone, and nothing comes. Each handle of it does only what it was opened for.
+#[test]
+fn nul_takes_everything_and_has_nothing() {
+    alone(|| {
+        let null = |how: Opens| asks(NtServiceId::OpensNothing, [how.as_u32().into(), 0, 0]);
+        let [both, writes, none] = [
+            Opens::TO_READ.with(Opens::TO_WRITE),
+            Opens::TO_WRITE,
+            Opens::TO_ASK,
+        ];
+        let write = |handle| Asks::write(handle, BLOCKS, 5, BLOCKS + 64);
+        let [first, second, third] = [FIRST, FIRST + 4, FIRST + 8];
+        let denied = NtStatus::STATUS_ACCESS_DENIED;
+        let end = NtStatus::STATUS_END_OF_FILE;
+        let bad = NtStatus::STATUS_ACCESS_VIOLATION;
+        let all = [
+            (null(both), OK, "the device is always there"),
+            (null(writes), OK, "once more"),
+            (null(none), OK, "for nothing"),
+            (read(first, TO, 8, 0), end, "a read"),
+            (write(first), OK, "a write"),
+            (
+                read(second, TO, 8, 0),
+                denied,
+                "a read, but it's for writing",
+            ),
+            (write(second), OK, "a write to the second one"),
+            (write(third), denied, "a write, but it's for nothing"),
+            (
+                Asks::write(first, 0x5000_0000, 5, BLOCKS + 64),
+                bad,
+                "from nowhere",
+            ),
+        ];
+        let calls: Vec<_> = all.iter().map(|(ask, ..)| *ask).collect();
+        let machine = machine(1);
+        let files = Folder::default();
+        let found = found(&calls, run(&machine, calls_with_files(&calls, &[], &files)));
+        let expected: Vec<_> = all.iter().map(|(_, is, or)| (*is, *or)).collect();
+        expect(&found, &expected);
+        assert_eq!(found.block(BLOCKS + 64), [0, 5], "all of it has gone");
+        nothing_is_left(machine);
+    })
+}
+
 /// A read from a wrong place, or to one, takes nothing.
 #[test]
 fn a_wrong_read_moves_nothing() {
