@@ -1,5 +1,5 @@
 //! What else a Go program names: all of its environment at once, a line for a console, how errors are reported, what the CPU can do, a
-//! thread's priority, a timer with a short name, and an end that nobody can stop.
+//! thread's priority, a timer with a short name, the machine's time zone, and an end that nobody can stop.
 use crate::{
     carrick_allocate, carrick_fail_fast, carrick_free, carrick_tell_handle, carrick_tell_thread,
     environment::reads, gives, says, CreateWaitableTimerExW, SetLastError,
@@ -227,4 +227,51 @@ pub unsafe extern "system" fn RaiseFailFastException(
         (*record).code
     };
     carrick_fail_fast(code)
+}
+
+/// `TIME_ZONE_INFORMATION`.
+///
+/// Bare: minutes, names in UTF-16, and eight numbers for a day each.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Zone {
+    bias: i32,
+    name: [u16; 32],
+    ends: [u16; 8],
+    usual: i32,
+    name_in_summer: [u16; 32],
+    begins: [u16; 8],
+    in_summer: i32,
+}
+const _: () = assert!(
+    core::mem::size_of::<Zone>() == 172,
+    "as in the public header"
+);
+/// A machine's clock is on UTC, and nobody can say another zone. The name is `UTC` and not Windows' own, because Go looks for that one in the registry.
+///
+/// Who calls it: Go's package `time`, for the first local time that a program asks for (`initLocal`, Go 1.27.5).
+///
+/// Citations:
+/// - Microsoft Learn: GetTimeZoneInformation function
+///
+/// # Safety
+/// The place for the answer has to be there.
+#[no_mangle]
+pub unsafe extern "system" fn GetTimeZoneInformation(to: *mut Zone) -> u32 {
+    let mut name = [0; 32];
+    name[..3].copy_from_slice(&[b'U' as u16, b'T' as u16, b'C' as u16]);
+    let its = Zone {
+        bias: 0,
+        name,
+        ends: [0; 8],
+        usual: 0,
+        name_in_summer: name,
+        begins: [0; 8],
+        in_summer: 0,
+    };
+    gives(to, its);
+    // Windows leaves no error either (`machine_says.json`).
+    SetLastError(Win32Error::NONE);
+    // "TIME_ZONE_ID_UNKNOWN": the zone has no summer.
+    0
 }

@@ -207,6 +207,7 @@ fn test_guest_dlls_architecture_and_exports() {
             "GetSystemTimeAsFileTime",
             "GetTempPathW",
             "GetThreadContext",
+            "GetTimeZoneInformation",
             "GetVolumeInformationByHandleW",
             "HeapAlloc",
             "HeapFree",

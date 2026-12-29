@@ -54,6 +54,7 @@ A program sees something else here than on real Windows, and it's meant to be so
 - **There can be 1,024 timers in the whole machine.** They could all come at the same moment, and our kernel lets all who wait go before it does anything else. So there is a limit, and the number is our own. A program that wants one more hears `ERROR_NO_SYSTEM_RESOURCES`.
 - **A timer can't have a name, and can't call a function of the program's.** For both it says that nobody has written it.
 - **Nothing sleeps that a timer could wake up.** `SetWaitableTimer` then says yes, and its last error is `ERROR_NOT_SUPPORTED`, as Microsoft's page describes it for such a computer.
+- **The machine is on UTC, and the zone is called `UTC`.** Whoever starts a machine can't say another zone yet. Windows has a longer name for each zone (`machine_says.json`). Go would look for that one in the registry, which isn't there, and knows ours at once.
 - **Each look at a clock is a call of the kernel.** On Windows a program reads the time from a page. That costs time and changes no answer. Go reads that page by itself and doesn't run here yet.
 
 ## Libraries
