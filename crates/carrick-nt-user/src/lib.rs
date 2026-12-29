@@ -49,5 +49,7 @@ pub use process::{ControlHandlers, CpuSays, ErrorMode, Reports, can, guarantee};
 pub use registers::{Before, Register, Registers, Vector, VectorRegister, only_what_counts};
 pub use slots::{Change, Slots};
 pub use texts::{CODE_PAGE, Into, Length, Rewrite};
-pub use unwind::{BadUnwind, CodeVa, Frame, Function, Functions, Handles, Module, StackVa};
+pub use unwind::{
+    BadUnwind, CodeVa, Frame, Function, Functions, Handles, Module, Modules, StackVa,
+};
 pub use words::Message;

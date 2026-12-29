@@ -7,9 +7,9 @@ use carrick_conformance_nt::{
     programs::{
         ADDRESS_WAITS, COMPLETION_PORT, ECHO_CMDLINE_ENV, EXCEPTIONS, FAULTS, FILE_OPENS,
         HANDLER_EDGES, HANDLER_ENDS, HANDLER_RULES, HEAP_RULES, HELLO_CONSOLE, Kept, LAST_WORDS,
-        LIBRARY_NAMES, MEMORY_PAGES, MORE_ANSWERS, RETURNS, RUST_ASKS, RUST_NAMES, SMALL_ANSWERS,
-        START_STATE, THREAD_RULES, THREAD_STOPS, TIMER_RULES, TLS_RULES, UNWINDING, WHAT_FOLLOWS,
-        WIDE_EXIT, WRITE_EDGES, root,
+        LEFT_TWICE, LIBRARY_NAMES, MEMORY_PAGES, MORE_ANSWERS, RETURNS, RUST_ASKS, RUST_NAMES,
+        SMALL_ANSWERS, START_STATE, THREAD_RULES, THREAD_STOPS, TIMER_RULES, TLS_RULES, UNWINDING,
+        WHAT_FOLLOWS, WIDE_EXIT, WRITE_EDGES, root,
     },
     receipt::OracleReceipt,
 };
@@ -320,6 +320,12 @@ fn a_program_handles_exceptions_as_on_windows() {
 #[test]
 fn a_program_leaves_its_frames_as_on_windows() {
     as_recorded(&UNWINDING, How::Exited)
+}
+/// A frame's handler writes down how far it has come, and an exception comes out of what it does then. When the frame is left once more, the handler
+/// finds its word again.
+#[test]
+fn a_frame_that_is_left_twice_goes_on_as_on_windows() {
+    as_recorded(&LEFT_TWICE, How::Exited)
 }
 /// A list that changes while it's asked, registers that a handler changes, and which of them count.
 #[test]
