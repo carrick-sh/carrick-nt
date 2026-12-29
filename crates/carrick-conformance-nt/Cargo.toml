@@ -22,6 +22,10 @@ name = "carrick-oracle-capture"
 path = "src/bin/oracle_capture.rs"
 
 [[bin]]
+name = "carrick-take-answers"
+path = "src/bin/take_answers.rs"
+
+[[bin]]
 name = "carrick-import-census"
 path = "src/bin/import_census.rs"
 

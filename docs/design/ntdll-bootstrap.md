@@ -664,6 +664,8 @@ Oracle observations are recorded in structured, immutable JSON files committed u
 }
 ```
 
+`oracle_host` also says whose machine it was (`asked_on`). A recording that doesn't say is older than 2026-12-29 and comes from our own Windows machine. One from GitHub's machine has no container. It names the machine's image and the library that was asked about instead (`machine_image`, `library`).
+
 The conformance test harness (`carrick-conformance-nt`) parses the receipt, executes the identical binary on Carrick's NT carrier, and asserts:
 1. `carrick.exit_code == oracle.execution.exit_code`
 2. `carrick.stdout == base64_decode(oracle.execution.stdout_base64)`

@@ -58,12 +58,51 @@ impl fmt::Display for Took {
     }
 }
 
+/// Whose machine with Windows it was.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AskedOn {
+    /// In a container. A recording that doesn't say is older than 2026-12-29, and all of those come from here.
+    #[default]
+    #[serde(rename = "our own Windows machine")]
+    Ours,
+    /// Without a container, and only for the questions about a library that ours doesn't have. `.github/workflows/ask-windows.yml` runs there.
+    #[serde(rename = "GitHub's Windows machine")]
+    GitHubs,
+}
+/// A library that Windows doesn't bring along. The answers are those of this file, so another one may say something else.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AskedLibrary {
+    pub file: String,
+    pub version: String,
+    pub hash_sha256: String,
+}
 /// Environmental details of the Windows oracle host and container runtime.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OracleHostInfo {
     pub os: String,
     pub build: String,
-    pub container_image: String,
+    #[serde(default)]
+    pub asked_on: AskedOn,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub container_image: Option<String>,
+    /// What GitHub calls the machine's own image, and which version of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub machine_image: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub library: Option<AskedLibrary>,
+}
+impl OracleHostInfo {
+    /// Our own machine, with this image for the container.
+    pub fn ours(os: &str, build: &str, container_image: &str) -> OracleHostInfo {
+        OracleHostInfo {
+            os: os.into(),
+            build: build.into(),
+            asked_on: AskedOn::Ours,
+            container_image: Some(container_image.into()),
+            machine_image: None,
+            library: None,
+        }
+    }
 }
 
 /// Exact execution results captured from the Windows container.

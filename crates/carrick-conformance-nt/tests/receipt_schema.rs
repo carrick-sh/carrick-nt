@@ -55,11 +55,11 @@ fn test_deserialize_doc_example_receipt() {
 
 #[test]
 fn test_roundtrip_serialization() {
-    let host = OracleHostInfo {
-        os: "Windows Server 2025 Datacenter".to_string(),
-        build: "10.0.26100.1742".to_string(),
-        container_image: "mcr.microsoft.com/windows/nanoserver:ltsc2025".to_string(),
-    };
+    let host = OracleHostInfo::ours(
+        "Windows Server 2025 Datacenter",
+        "10.0.26100.1742",
+        "mcr.microsoft.com/windows/nanoserver:ltsc2025",
+    );
 
     let source = b"// source code";
     let binary = b"\x4d\x5a\x90\x00";

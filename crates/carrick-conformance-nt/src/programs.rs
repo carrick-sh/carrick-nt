@@ -2,7 +2,8 @@
 //!
 //! They are our own code. Tests read the kept files, and one test makes them again and compares. So whoever has only Linux and no
 //! Windows can run every test, and everybody runs the very same programs.
-use crate::receipt::{compute_sha256, OracleReceipt};
+use crate::receipt::{compute_sha256, AskedOn, OracleReceipt};
+use carrick_pe_loader::{parse_all_imports, PeHeaders};
 use carrick_wire::wrong;
 use std::{
     env,
@@ -854,9 +855,25 @@ impl Recording {
                 self.name
             ));
         }
+        self.comes_from_its_machine(receipt)
+    }
+    /// Only GitHub's machine has [`NOT_OURS`], and it's asked about nothing else.
+    fn comes_from_its_machine(&self, receipt: &OracleReceipt) -> Result<(), String> {
+        let host = &receipt.metadata.oracle_host;
+        let library = host.library.as_ref().map(|its| its.file.as_str());
+        let is_right = match (self.kept.names(NOT_OURS)?, host.asked_on) {
+            (true, AskedOn::GitHubs) => library == Some(NOT_OURS) && host.machine_image.is_some(),
+            (false, AskedOn::Ours) => library.is_none() && host.container_image.is_some(),
+            _ => false,
+        };
+        if !is_right && !wrong!(AnyMachineMayAnswer) {
+            return Err(format!("{}: another machine has to answer this", self.name));
+        }
         Ok(())
     }
 }
+/// It comes with Microsoft's redistributable, and we install nothing on our own Windows machine.
+const NOT_OURS: &str = "vcruntime140.dll";
 
 const TARGET: &str = "x86_64-pc-windows-msvc";
 
@@ -873,6 +890,16 @@ impl Kept {
     pub fn read(&self) -> Vec<u8> {
         let path = self.path();
         fs::read(&path).unwrap_or_else(|why| panic!("no program at {}: {why}", path.display()))
+    }
+    /// Whether it asks for functions of this library when it's loaded.
+    fn names(&self, library: &str) -> Result<bool, String> {
+        let file = self.read();
+        let no = |why: String| format!("{}: {why}", self.file);
+        let heads = PeHeaders::parse(&file).map_err(|why| no(why.to_string()))?;
+        let all = parse_all_imports(&heads, &file).map_err(|why| no(why.to_string()))?;
+        Ok(all
+            .iter()
+            .any(|one| one.dll_name.eq_ignore_ascii_case(library)))
     }
     /// The source of a program. If it has other files, the kept program says whether they are still the same.
     pub fn source(&self) -> PathBuf {

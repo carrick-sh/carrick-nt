@@ -5,9 +5,11 @@
 //! - `comparator`: differential conformance evaluator comparing Carrick runs against receipts.
 //! - `harness`: automated Windows container test capture harness.
 //! - `runs`: whether several runs of a program said the same.
+//! - `answers`: the recordings that GitHub's Windows machine makes.
 //! - `beside`: whether two kernels did the same for a program, if the clock cut one of them.
 //! - `asked`: whether real Windows has been asked about each function that our libraries offer.
 
+pub mod answers;
 pub mod asked;
 pub mod beside;
 pub mod census;

@@ -126,14 +126,6 @@ capture last_one --timeout 400
 for word in another before; do
   capture last_one --app-args $word --timeout 400 --output tests/oracle/receipts/last_one-$word.json
 done
-# These three need `vcruntime140.dll`, which comes with Microsoft's redistributable. Only where that is already: nothing is installed for this, and no byte of it is
-# taken away. If the usual image lacks it, `--image` names another one.
-capture rust_panics --timeout 60
-capture catch_rules
-capture copies
-for word in nobody-takes-it drop-panics cant-unwind which-library; do
-  capture rust_panics --app-args $word --timeout 60 --output tests/oracle/receipts/rust_panics-$word.json
-done
 # Not with `size-freed`: 19 of 20 runs ended with 0xc0000374, and one said 136 and went on.
 for word in size-null size-middle again-freed again-middle long-twice; do
   capture heap_wrong --app-args $word --output tests/oracle/receipts/heap_wrong-$word.json
@@ -199,9 +191,10 @@ capture echo_cmdline_env --app-args "arg1 arg2" --env CARRICK_TEST=differential_
 | `machine_says` | the machine's time zone (run it where the clock is on UTC), how long the computer's names are said to be, the list of processes, and the list of a program's libraries. The names themselves stay on the machine |
 | `handler_looks` | what a frame's handler sees of the flags and registers that the first handlers changed, which of them the program has afterwards, and how far below the failed instruction each handler begins |
 | `mutex_edges` | the edges of a mutex: its names and how long they can be, one that its owner left behind in a wait for several, and who gets it when three wait and the first of them is suspended, or all three are. It waits often, and takes some seconds |
-| `rust_panics` | a Rust program with its whole standard library that panics in many ways: what each frame does as it's left, panics while another one is on its way, and panics in threads. Rust finds its way back with two functions of `vcruntime140.dll`, and the machine needs that library. With `nobody-takes-it`, `drop-panics` and `cant-unwind` it ends, and the exit code is the answer. With `which-library` it says the version of `vcruntime140.dll`, for the record alone: ours is another library |
+| `rust_panics` | a Rust program with its whole standard library that panics in many ways: what each frame does as it's left, panics while another one is on its way, and panics in threads. Rust finds its way back with two functions of `vcruntime140.dll`, and the machine needs that library. With `nobody-takes-it`, `drop-panics` and `cant-unwind` it ends, and the exit code is the answer. With `which-library` it says the version of `vcruntime140.dll`, for the record alone: ours is another library. With `current-exception` it asks that library's `__current_exception` and `__current_exception_context` on the way of a panic |
 | `catch_rules` | one function with a `try` inside of a `try` and another one in its `catch`. It throws at each place in turn, and says who takes the exception, what goes on the way, and when each object is dropped. It needs `vcruntime140.dll` too |
-| `copies` | `memcpy`, `memmove`, `memset` and `memcmp`: many lengths, places that lie in each other, and which byte is more than another. The third program that needs `vcruntime140.dll` |
+| `seh_rules` | what `__C_specific_handler` does with `__try`, `__except` and `__finally`: who takes an exception, in which order all are asked, answers that no page names, and another exception in a `__finally` or in a filter. Then what `__current_exception` and `__current_exception_context` say before, meanwhile and afterwards. It needs `vcruntime140.dll` too |
+| `copies` | `memcpy`, `memmove`, `memset` and `memcmp`: many lengths, places that lie in each other, and which byte is more than another. It needs `vcruntime140.dll` too |
 | `heap_wrong` | what the heap says of a block that it doesn't have: `HeapSize` and `HeapReAlloc` of one that has been given back and of an address inside a block, `HeapSize` of nothing, and a long block that is given back twice. Each word is one question, because the program may end with it |
 | `rust_names` | what every program with Rust's standard library names, whether it uses it or not: a mutex with a name, which thread may let it go, a thread's own registers (`RtlCaptureContext`), and `NtReadFile` with one thing wrong after the other |
 | `handler_ends` | how a program ends when nobody takes its exception: which frames hear of it, whether the filter is asked again, and with which code it ends. Each word is another way |
@@ -232,7 +225,25 @@ Our own libraries can't run all of them yet. `crates/carrick-nt/tests/windows.rs
 
 `cargo test --no-fail-fast -p carrick-conformance-nt --test programs` verifies that every committed receipt matches the kept binary and its source, and `cargo test --no-fail-fast -p carrick-nt --test windows` checks Carrick's kernel against the recordings. If a test fails after a new recording, Windows is right and our kernel must be updated to match.
 
-### 4.3 Live Capture Run
+
+### 4.3 The questions about `vcruntime140.dll`
+
+That library comes with Microsoft's redistributable, not with Windows. Our own Windows machine doesn't have it, and nothing is installed there. GitHub's Windows machines have it from the start, so these programs run there, and **no other question goes there**. A recording says whose machine it's from, and `cargo test -p carrick-conformance-nt --test programs` refuses one from the wrong machine. It also has the build of Windows, the version of the machine's image, and the version and the hash of the library. If a later answer is another one, look at those first.
+
+`.github/workflows/ask-windows.yml` does it. Somebody who may write to this repository starts it, for one commit that is pushed. It prints each run into its log and writes nothing. If the library isn't there, it's red. Then the tool makes the recordings of the log, with the same rule as above: twenty runs that say the same.
+
+```bash
+gh workflow run ask-windows --field commit=$(git rev-parse HEAD) --field recordings="rust_panics \
+  rust_panics-nobody-takes-it rust_panics-drop-panics rust_panics-cant-unwind rust_panics-which-library \
+  rust_panics-current-exception catch_rules seh_rules copies"
+gh run list --workflow ask-windows --limit 1
+gh run view <the run's number> --log |
+  cargo run --locked -p carrick-conformance-nt --bin carrick-take-answers
+```
+
+Make the recordings with the same commit that was asked about: they are refused if a program or its source is another one.
+
+### 4.4 Live Capture Run
 Execute against the Windows oracle VM:
 ```bash
 cargo run -p carrick-conformance-nt --bin carrick-oracle-capture -- \

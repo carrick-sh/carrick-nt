@@ -9,11 +9,7 @@ fn run(output: &[u8], code: i32) -> OracleReceipt {
     run_with(output, b"", code)
 }
 fn run_with(output: &[u8], error_output: &[u8], code: i32) -> OracleReceipt {
-    let host = OracleHostInfo {
-        os: "Windows".into(),
-        build: "1".into(),
-        container_image: "one".into(),
-    };
+    let host = OracleHostInfo::ours("Windows", "1", "one");
     let command = vec!["asks.exe".into()];
     OracleReceipt::new(
         "asks",

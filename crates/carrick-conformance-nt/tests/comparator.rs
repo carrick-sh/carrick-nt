@@ -9,11 +9,11 @@ fn make_test_receipt(exit_code: i32, stdout: &[u8], stderr: &[u8]) -> OracleRece
     OracleReceipt::new(
         "hello_console",
         "x86_64",
-        OracleHostInfo {
-            os: "Windows Server 2025 Datacenter".to_string(),
-            build: "10.0.26100.1742".to_string(),
-            container_image: "mcr.microsoft.com/windows/nanoserver:ltsc2025".to_string(),
-        },
+        OracleHostInfo::ours(
+            "Windows Server 2025 Datacenter",
+            "10.0.26100.1742",
+            "mcr.microsoft.com/windows/nanoserver:ltsc2025",
+        ),
         None,
         b"fake-binary",
         "2026-10-10T22:00:00Z",

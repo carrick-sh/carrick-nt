@@ -12,6 +12,10 @@ carrick_wire::mistakes! {
     ErrorOutputIsForgotten => ["carrick-conformance-nt error_output_counts_too" says "a line that differs was recorded"];
     /// Somebody has built a program again, and its recording is of the one before.
     ARecordOfAnotherBuild => ["carrick-conformance-nt a_recording_of_something_else_is_refused" says "a recording of another program passes"];
+    /// The answers to all questions may come from GitHub's machine, or nobody says which library it had.
+    AnyMachineMayAnswer => ["carrick-conformance-nt each_machine_has_its_questions" says "GitHub's machine was asked about something else"];
+    /// A log has fewer runs than there must be, and what it has counts.
+    ALogMayLackRuns => ["carrick-conformance-nt a_log_has_all_runs" says "a log without its last run"];
     /// A library of ours offers a function, and what it does is a guess.
     AnExportNobodyAskedFor => ["carrick-conformance-nt every_export_has_its_question" says "Beep in "];
     /// A thread was cut, and then nobody asks why there were so many switches.
