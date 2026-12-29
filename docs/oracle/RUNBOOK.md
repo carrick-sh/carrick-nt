@@ -111,7 +111,10 @@ for word in begins ends; do
   capture ends_inside --app-args $word --timeout 300 --output tests/oracle/receipts/ends_inside-$word.json
 done
 capture ends_below --timeout 90
-for name in library_numbers version_plain version_manifest first_calls; do capture $name --timeout 60; done
+for name in library_numbers version_plain version_manifest first_calls section_waits runtime_calls; do capture $name --timeout 60; done
+for word in ends stops; do
+  capture section_waits --app-args $word --timeout 60 --output tests/oracle/receipts/section_waits-$word.json
+done
 capture fails_inside --timeout 300
 capture one_at_a_time --timeout 120
 for word in exits forever suspended itself leaves; do
@@ -239,6 +242,8 @@ capture echo_cmdline_env --app-args "arg1 arg2" --env CARRICK_TEST=differential_
 | `library_numbers` | which numbers the documented functions of `ws2_32.dll` have. It calls none of them |
 | `version_plain`, `version_manifest` | which version `VerifyVersionInfoW` knows, without a manifest and with one that names Windows 10 |
 | `first_calls` | what libuv calls as it starts: how the program was started, a critical section, a semaphore, a library by its name, six functions of `ntdll.dll`, how Windows was started, and a socket that can't be |
+| `section_waits` | a critical section that several threads want: what its fields say meanwhile, who goes first, and the last error. With `ends` another thread has it as the program ends, and the program wants to enter it then. With `stops` one of two that sleep is suspended before the section is free |
+| `runtime_calls` | what Node's start calls: more ways to make a critical section, slots with a function that hears of a thread's end, the command line in short letters, code pages, small locks, conditions, work that is done once, and which library is where |
 | `library_names` | how libraries and functions are found by their names, and what each mistake is called |
 | `more_answers` | what else a Go program asks: all of its environment at once, a line for a console, how errors are reported, what the CPU can do, a thread's priority, a timer without a name from the function for short letters (`CreateWaitableTimerA`), which Windows it is, and libraries by their whole paths. With a word it ends with `RaiseFailFastException`, and the exit code is the answer |
 | `small_answers` | small things that a Go program asks before its first line: error mode, kinds of handles, control handlers, and what a process is told about the machine |
