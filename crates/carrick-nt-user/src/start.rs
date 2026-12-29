@@ -29,7 +29,7 @@ impl<'a> Line<'a> {
         let is_a_name = line.is_empty();
         let text = if is_a_name { name } else { line };
         let its = Line { text, is_a_name };
-        if its.len() > LONGEST_LINE && !wrong!(ALineIsAsLongAsItIs) {
+        if its.count() > LONGEST_LINE && !wrong!(ALineIsAsLongAsItIs) {
             return Err(Win32Error::FILENAME_EXCED_RANGE);
         }
         Ok(its)
@@ -42,7 +42,7 @@ impl<'a> Line<'a> {
         Line { text, is_a_name }
     }
     /// Bare: a count of units.
-    pub fn len(&self) -> usize {
+    pub fn count(&self) -> usize {
         let quotes = if self.is_a_name { 2 } else { 0 };
         self.text.len().saturating_add(quotes)
     }

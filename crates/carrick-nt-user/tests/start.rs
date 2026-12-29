@@ -18,7 +18,7 @@ fn a_program_without_a_line_gets_its_name() {
         let (line, name) = (units(line), units("other.exe"));
         let its = Line::of(&line, &name).expect("a line");
         let all: Vec<_> = its.units().collect();
-        assert_eq!(all.len(), its.len());
+        assert_eq!(all.len(), its.count());
         String::from_utf16(&all).expect("letters")
     };
     assert_eq!(line(""), "\"other.exe\"");
@@ -27,14 +27,14 @@ fn a_program_without_a_line_gets_its_name() {
 #[test]
 fn a_line_may_be_so_long_and_no_longer() {
     let long = vec![u16::from(b'x'); 32_767];
-    let of = |len: usize| Line::of(&long[..len], &[]).map(|its| its.len());
+    let of = |len: usize| Line::of(&long[..len], &[]).map(|its| its.count());
     assert_eq!(of(32_766), Ok(32_766));
     assert_eq!(
         of(32_767),
         Err(Win32Error::FILENAME_EXCED_RANGE),
         "one more"
     );
-    let of = |len: usize| Line::of(&[], &long[..len]).map(|its| its.len());
+    let of = |len: usize| Line::of(&[], &long[..len]).map(|its| its.count());
     assert_eq!(of(32_764), Ok(32_766), "a name in quotes");
     assert_eq!(of(32_765), Err(Win32Error::FILENAME_EXCED_RANGE));
 }

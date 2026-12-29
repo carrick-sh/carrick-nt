@@ -52,7 +52,7 @@ impl Told<'_> {
     fn places(&self) -> Option<Places> {
         let path = size_of::<RtlUserProcessParameters>();
         let command_line = behind(path, self.path.len(), 1)?;
-        let folder = behind(command_line, self.command_line.len(), 1)?;
+        let folder = behind(command_line, self.command_line.count(), 1)?;
         let environment = behind(folder, self.folder.len(), 1)?;
         let end = behind(environment, self.environment.len(), 0)?;
         Some(Places {
@@ -77,7 +77,7 @@ impl Told<'_> {
         let there = |place: usize| at.checked_add(u64::try_from(place).ok()?);
         let head = RtlUserProcessParameters {
             image_path_name: text(self.path.len(), there(places.path)?)?,
-            command_line: text(self.command_line.len(), there(places.command_line)?)?,
+            command_line: text(self.command_line.count(), there(places.command_line)?)?,
             ours: OurParameters {
                 environment: there(places.environment)?,
                 folder: text(self.folder.len(), there(places.folder)?)?,
@@ -110,7 +110,7 @@ impl core::fmt::Debug for Told<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("Told")
             .field("path_units", &self.path.len())
-            .field("command_line_units", &self.command_line.len())
+            .field("command_line_units", &self.command_line.count())
             .field("environment_units", &self.environment.len())
             .finish()
     }
