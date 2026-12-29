@@ -18,7 +18,7 @@
    - 2.1 [The NT System Call Volatility Problem](#21-the-nt-system-call-volatility-problem)
    - 2.2 [Evaluation of Alternative Architectural Boundaries](#22-evaluation-of-alternative-architectural-boundaries)
    - 2.3 [The Chosen Architecture: Clean-Room In-Guest DLLs with Carrick Hypercall Seam](#23-the-chosen-architecture-clean-room-in-guest-dlls-with-carrick-hypercall-seam)
-   - 2.4 [Clean-Room Provenance & Legal Hygiene](#24-clean-room-provenance--legal-hygiene)
+   - 2.4 [Clean-Room Provenance](#24-clean-room-provenance)
 3. [PE/COFF Loader & Process Memory Initialization](#3-pecoff-loader--process-memory-initialization)
    - 3.1 [Specification Standards & Citation Registry](#31-specification-standards--citation-registry)
    - 3.2 [Header Hierarchy & Image Validation](#32-header-hierarchy--image-validation)
@@ -147,7 +147,7 @@ In our guest userland:
   - `[rsp + 0x28]`, `[rsp + 0x30]`, ...: 5th and subsequent arguments passed on the user stack (accounting for the 32-byte shadow space and return address).
 - Execution of `syscall` transitions control to Carrick's CPL0 entry point, where the x86 hardware frame is captured and passed to `Personality<X86_64Arch>::decode`.
 
-### 2.4 Clean-Room Provenance & Legal Hygiene
+### 2.4 Clean-Room Provenance
 
 In strict adherence to `AGENTS.md`:
 1. **Zero Excluded Code:** No code, comments, structures, or test assets from Wine, ReactOS, or leaked/decompiled Microsoft code are consulted, referenced, or imported.
@@ -671,7 +671,7 @@ The conformance test harness (`carrick-conformance-nt`) parses the receipt, exec
 
 ### 5.3 Clean-Room Test Program Toolchain (Zero Proprietary SDKs)
 
-To prevent any intellectual property contamination or redistribution violations, test programs must be built without proprietary Microsoft Visual C++ headers (`windows.h`) or proprietary import libraries (`kernel32.lib`).
+Test programs are built without proprietary Microsoft Visual C++ headers (`windows.h`) or proprietary import libraries (`kernel32.lib`).
 
 We specify two clean-room compilation paths:
 
