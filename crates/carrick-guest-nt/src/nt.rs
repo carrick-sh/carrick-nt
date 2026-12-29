@@ -58,6 +58,16 @@ impl<S: Sys> Nt<S> {
             timers_there: Locked::new(There::NONE),
         })
     }
+    /// What a handle of a program that begins now is for, and its number.
+    #[inline(never)]
+    fn new_program(
+        &'static self,
+        at: &mut At<'_, Top>,
+    ) -> Result<(Ref<Waitable<S>>, ThreadNr), NoMemory> {
+        let (number, share) = self.new_number(at)?;
+        let object = Ref::new(at, &self.waitables, Waitable::process(number, share))?;
+        Ok((object, number))
+    }
     /// Its timers wait, each in a CPU's clock.
     pub(crate) fn shows(&self, idle: &mut AllIdle<'_, S>) -> Result<(), Finding> {
         idle.each(&self.timers, |timer, idle| timer.shows(idle))
@@ -77,8 +87,7 @@ where
         what: &Launch<S>,
     ) -> Result<Roles<S>, StartError> {
         let image = Image::read(&what.payload).ok_or(StartError::BadProgram)?;
-        let (number, share) = self.new_number(at)?;
-        let object = Ref::new(at, &self.waitables, Waitable::process(number, share))?;
+        let (object, number) = self.new_program(at)?;
         let process = NtProcess {
             kind: self,
             object,
