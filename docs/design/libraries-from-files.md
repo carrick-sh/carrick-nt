@@ -109,8 +109,8 @@ A program with too many of something doesn't start and hears which limit it was.
 
 ## What real Windows has to answer first
 
-Each question gets two or three small libraries of our own beside a program of our own, so no file of Microsoft's has a part in it. Our tool copies only one file to the Windows machine now, and has to
-learn to bring more.
+Each question gets two or three small libraries of our own beside a program of our own, so no file of Microsoft's has a part in it. The program
+`entry_points` asks all of them. It makes the libraries itself, so our tool still copies only one file. Its recording isn't there yet.
 
 1. The order of all entry points at the start and at the end, with a library that two others name, and with two that name each other.
 2. What a start function's "no" does, and an exception in one.
