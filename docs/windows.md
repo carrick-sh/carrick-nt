@@ -69,6 +69,7 @@ A program sees something else here than on real Windows, and it's meant to be so
 - **What begins with `carrick_` isn't found.** Our libraries use those functions between themselves.
 - **`LoadLibraryExW` takes only the flags that say where to look.** All of our libraries lie in one place, so none of them changes the answer. Every other flag on Microsoft's page says that nobody has written it.
 - **Only a path into `C:\Windows\system32` names a library.** A path into any other folder says that there is no such library. `kernel32.dll` isn't in that folder in our recordings (`more_answers.json`), so its path isn't known here either.
+- **In which order libraries hear that a thread begins isn't fixed on Windows.** `entry_points.exe` started the same files 40 times in each of 20 runs. In 19 runs there was more than one order, and in one run there was only one. The program doesn't write that down, so no recording has it. No library of ours hears of threads yet. Once one can, all of them hear it in the order of the program's start.
 - **`GetModuleFileNameW` knows only the program's own path**, which whoever starts it chooses. For a library it says that nobody has written it.
 
 ## A thread's own data (`.tls`)

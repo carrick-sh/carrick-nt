@@ -16,8 +16,12 @@
 //! ends.
 //!
 //! All of that goes into a pipe, and this program reads it once the other one has ended. **It says only what the other's own two threads heard.** Windows has threads
-//! of its own in a program, and libraries hear of these too. In which order libraries hear that a thread begins isn't always the same, so those lines are sorted here,
-//! and two questions of their own ask about orders. The program says what it saw and never whether that is right.
+//! of its own in a program, and libraries hear of these too. When a thread has gone, a later one can get its number. So of the lines with the number of the program's
+//! own new thread, only those count that belong to the time in which it ran. The program says what it saw and never whether that is right.
+//!
+//! **It doesn't say in which order libraries hear that a thread begins,** and sorts those lines. There is no order that always holds, and no program can show that
+//! without luck: in 19 of 20 runs, 40 starts of the same files had more than one order, and in one run all 40 had the same. Two questions ask forty times about the
+//! orders at the program's start, at a thread's end and at the program's end. Those were the same each time.
 //!
 //! **It leaves out one number.** A program that returns lives until its last thread has gone, and it ends with that thread's number, as Microsoft's page says and
 //! `last_one.exe` has shown for a program's own threads. Which one is the last is luck here. In 18 of 20 runs it was 8, which the program's first thread returns, and in
@@ -105,7 +109,7 @@ const AS_LONG_AS_IT_TAKES: u32 = 240_000;
 const FIRST_RETURNS: u32 = 8;
 /// What a program ended with if it lived for minutes after that.
 const WINDOWS_RETURNS: u32 = 0;
-/// So many starts show that there is more than one order, if it's another one only one time in four: 40 equal ones come once in 100,000 times.
+/// Starts of the same files. They aren't independent of each other: whatever decides an order can stay the same for all of them. The runs of this program are.
 const OFTEN: u32 = 40;
 
 global_asm!(
@@ -633,18 +637,34 @@ impl Heard {
             its << 4 | u32::from(if digit > b'9' { digit - 87 } else { digit - 48 })
         })
     }
+    /// The first thread is there from the first line to the last, so nobody else can have its number.
     fn who(&self, first: u32, all: &[Heard]) -> Who {
-        let is_its = |line: &&Heard| line.what[0] == b'r';
-        match self.thread() {
-            its if its == first => Who::First,
-            its if all
-                .iter()
-                .find(is_its)
-                .is_some_and(|line| line.thread() == its) =>
-            {
-                Who::Its
-            }
-            _ => Who::Another,
+        let its = self.thread();
+        if its == first {
+            return Who::First;
+        }
+        let is = |line: &Heard, what: &Heard| core::ptr::eq(line, what);
+        let runs = all.iter().position(|line| line.what[0] == b'r');
+        let me = all.iter().position(|line| is(line, self));
+        let (Some(runs), Some(me)) = (runs, me) else {
+            return Who::Another;
+        };
+        if all[runs].thread() != its {
+            return Who::Another;
+        }
+        // Between this line and the one that says "it runs", nobody with this number may have come to an end or begun anew.
+        let of_its = |line: &&Heard| line.thread() == its;
+        let is_its = if me <= runs {
+            let mut between = all[me..runs].iter().filter(of_its);
+            between.all(|line| line.reason == b'2')
+        } else {
+            let mut between = all[runs + 1..=me].iter().filter(of_its);
+            between.all(|line| line.reason != b'2')
+        };
+        if is_its {
+            Who::Its
+        } else {
+            Who::Another
         }
     }
     fn is_the_programs(&self) -> bool {
@@ -801,13 +821,14 @@ unsafe fn asks(question: &str, what: Tells, all: &[Made]) {
 }
 /// Who heard of one reason, one after the other: a small letter for an entry point, and a large one for a function in a `.tls` list.
 type Order = [u8; 16];
-/// Starts the same program often, and says for each reason in which order the program's own two threads told the libraries, if that is always the same.
+/// Starts the same program often, and says for each reason but one in which order the program's own two threads told the libraries, if that is always the same.
 #[inline(never)]
 unsafe fn often(question: &str, all: &[Made]) {
-    const REASONS: [u8; 4] = *b"1230";
+    // Not `2`: see above.
+    const REASONS: [u8; 3] = *b"130";
     makes(question, all);
-    let mut before: [Option<Order>; 4] = [None; 4];
-    let mut same = [true; 4];
+    let mut before: [Option<Order>; 3] = [None; 3];
+    let mut same = [true; 3];
     for _ in 0..OFTEN {
         let its = match starts(TOO_LONG) {
             Ok(its) if its.wait == 0 => its,
