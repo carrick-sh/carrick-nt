@@ -15,7 +15,7 @@
 pub mod mistakes;
 
 use carrick_arch::{PAGE, Pages, Rights, UserVa, VaRange};
-use carrick_wire::{Cursor, Writer, index, must, record, wrong};
+use carrick_wire::{Cursor, MOST_BYTES, Writer, index, must, record, wrong};
 use core::iter;
 
 /// The one part that only one launch has: what the program is told, at this address and so long. `None` if no program can have it there.
@@ -56,6 +56,7 @@ record! {
         rights: RightsWord,
         begins: BeginsWord,
         lie: LieWord,
+        /// Always 0, so that it can mean something one day.
         nothing: u32,
     }
 }
@@ -72,7 +73,7 @@ impl LieWord {
         match self.0 {
             Self::FILE => Some(Lie::InTheFile),
             Self::LAUNCH => Some(Lie::InTheLaunch),
-            _ => None,
+            _ => wrong!(AnUnknownWordIsKnown).then_some(Lie::InTheFile),
         }
     }
 }
@@ -101,7 +102,7 @@ impl BeginsWord {
             Self::FILE => Some(Some(Region::File)),
             Self::OWN => Some(Some(Region::Own)),
             Self::THREAD => Some(Some(Region::Thread)),
-            _ => None,
+            _ => wrong!(AnUnknownWordIsKnown).then_some(Some(Region::Own)),
         }
     }
 }
@@ -135,6 +136,7 @@ impl RightsWord {
             Self::WRITE => (true, false),
             Self::EXECUTE => (false, true),
             Self::BOTH => (true, true),
+            _ if wrong!(AnUnknownWordIsKnown) => (false, false),
             _ => return None,
         };
         Some(Some(Rights { write, execute }))
@@ -165,6 +167,14 @@ pub struct Start {
     pub thread: UserVa,
     /// Where it goes on when one of its instructions has failed. It finds what has happened at its stack pointer.
     pub exceptions: UserVa,
+}
+impl Start {
+    /// What the head of a list says, and nobody has looked at its parts yet. `None`: [`Reading::new`] refuses it too.
+    ///
+    /// Bare: what lies in the program's memory.
+    pub fn of(list: &[u8]) -> Option<Start> {
+        Reading::new(list).map(|its| its.start)
+    }
 }
 /// Parts that belong together, one right behind the other. A program can ask where the whole of it begins.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -267,8 +277,11 @@ pub struct Image<'a> {
 /// program that starts another one. Nobody may change them meanwhile.
 ///
 /// Refused is whatever is missing or left over, a place outside of a program's half, parts that aren't in rising order, each behind the one
-/// before, a region that goes on somewhere else, a stretch that ends behind every number, and bytes of the launch that don't belong to its parts
-/// one after the other. Also a list of more than [`Image::MOST_PARTS`] parts, and nobody looks at one of those then.
+/// before, a region that goes on somewhere else, a stretch that ends behind every number, a word that means nothing, and bytes of the launch that
+/// don't belong to its parts one after the other. Also a list of more than [`Image::MOST_PARTS`] parts or [`Image::MOST_LEN`] bytes, and nobody
+/// looks at a part of one of those.
+///
+/// **Whoever has been refused has no reader any more,** and only one that has seen all parts gives an image.
 #[derive(Clone, Copy, Debug)]
 pub struct Reading<'a> {
     start: Start,
@@ -288,17 +301,21 @@ pub struct Reading<'a> {
 impl<'a> Reading<'a> {
     /// Bare: the bytes, and this makes the type of them.
     pub fn new(from: &'a [u8]) -> Option<Reading<'a>> {
+        if from.len() > Image::MOST_LEN && !wrong!(AListIsAsLongAsItLikes) {
+            return None;
+        }
         let mut at = Cursor::new(from);
         let head: Head = at.take()?;
         if head.parts > Image::MOST_PARTS && !wrong!(AListIsAsLongAsItSays) {
             return None;
         }
+        let place = |at| UserVa::new(at).or(wrong!(ItBeginsAnywhere).then_some(UserVa::LOWEST));
         let start = Start {
-            pc: UserVa::new(head.pc)?,
-            sp: UserVa::new(head.sp)?,
-            entry: UserVa::new(head.entry)?,
-            thread: UserVa::new(head.thread)?,
-            exceptions: UserVa::new(head.exceptions)?,
+            pc: place(head.pc)?,
+            sp: place(head.sp)?,
+            entry: place(head.entry)?,
+            thread: place(head.thread)?,
+            exceptions: place(head.exceptions)?,
         };
         Some(Reading {
             start,
@@ -310,15 +327,18 @@ impl<'a> Reading<'a> {
             own: 0,
         })
     }
-    /// Looks at so many more, or at all that are left. Then it says whether it has seen all.
+    /// Looks at so many more, or at all that are left.
     ///
     /// Bare: a count of parts.
-    pub fn goes_on(&mut self, most: u64) -> Option<bool> {
+    pub fn goes_on(mut self, most: u64) -> Option<Read<'a>> {
         for _ in 0..self.left.min(most) {
             self.next_one()?
         }
         self.left = self.left.saturating_sub(most);
-        Some(self.left == 0)
+        if self.left > 0 {
+            return Some(Read::More(self));
+        }
+        self.ends().map(Read::All)
     }
     fn next_one(&mut self) -> Option<()> {
         let is_first = self.at.rest().len() == self.parts.rest().len();
@@ -333,7 +353,8 @@ impl<'a> Reading<'a> {
             return None;
         }
         let goes_on = begins.is_none();
-        if goes_on && (is_first || pages.start.get() != self.free) && !wrong!(ARegionHasHoles) {
+        let has_begun = !is_first || wrong!(TheFirstPartGoesOn);
+        if goes_on && (!has_begun || pages.start.get() != self.free) && !wrong!(ARegionHasHoles) {
             return None;
         }
         self.free = pages.end();
@@ -345,11 +366,11 @@ impl<'a> Reading<'a> {
         }
         Some(())
     }
-    /// `None` too if it hasn't seen all of them.
-    pub fn ends(self) -> Option<Image<'a>> {
+    /// It has seen all parts, and behind them there are the launch's own bytes, and no others.
+    fn ends(self) -> Option<Image<'a>> {
         let there = self.at.rest().len() as u64;
         let all = there == self.own || there > self.own && wrong!(LeftOverPasses);
-        (self.left == 0 && all).then_some(Image {
+        all.then_some(Image {
             start: self.start,
             count: self.count,
             parts: self.parts,
@@ -357,7 +378,19 @@ impl<'a> Reading<'a> {
         })
     }
 }
+/// What [`Reading::goes_on`] has come to.
+#[derive(Clone, Copy, Debug)]
+pub enum Read<'a> {
+    /// There are more parts.
+    More(Reading<'a>),
+    /// That was all, and it's a program.
+    All(Image<'a>),
+}
 impl<'a> Image<'a> {
+    /// The longest list, with all that a launch brings along: as much as a host may send.
+    ///
+    /// Bare: a count of bytes.
+    pub const MOST_LEN: usize = MOST_BYTES as usize;
     /// A file has at most 96 sections, and there may be a hole behind each. Six files that have so many wouldn't fit, and only the program's own
     /// can: our libraries have about five each.
     ///
@@ -369,9 +402,11 @@ impl<'a> Image<'a> {
     ///
     /// Bare: as there.
     pub fn read(from: &'a [u8]) -> Option<Image<'a>> {
-        let mut reading = Reading::new(from)?;
-        reading.goes_on(u64::MAX)?;
-        reading.ends()
+        match Reading::new(from)?.goes_on(u64::MAX)? {
+            Read::All(image) => Some(image),
+            // Nobody has so many parts.
+            Read::More(_) => None,
+        }
     }
     /// The bytes of one of its parts, if the launch has brought them. `None`: they are in the file.
     ///
@@ -385,10 +420,21 @@ impl<'a> Image<'a> {
             }
         }
     }
-    /// Whether a file that is so long has the bytes of all parts that lie there.
+    /// Whether a file that is so long has the bytes of all parts that lie there. All of them together have no more than the file: each byte of a
+    /// program is in one place, and a list that names some again and again would be work without a limit.
     pub fn is_in(&self, file: FileLen) -> bool {
-        let mut theirs = self.parts().filter(|part| part.lie == Lie::InTheFile);
-        theirs.all(|part| part.bytes.is_in(file))
+        let mut left = file.0;
+        for part in self.parts().filter(|part| part.lie == Lie::InTheFile) {
+            if !part.bytes.is_in(file) {
+                return false;
+            }
+            match left.checked_sub(part.bytes.len()) {
+                Some(less) => left = less,
+                None if wrong!(AFilesBytesComeAgain) => {}
+                None => return false,
+            }
+        }
+        true
     }
     /// How its first thread begins.
     pub fn start(&self) -> Start {
@@ -488,6 +534,9 @@ fn write_all(
 }
 fn part(at: &mut Cursor<'_>) -> Option<Part> {
     let head: PartHead = at.take()?;
+    if head.nothing != 0 && !wrong!(NobodysWordPasses) {
+        return None;
+    }
     let start = UserVa::new(head.start).filter(|start| start.get().is_multiple_of(PAGE as u64))?;
     let len = head.pages.checked_mul(PAGE as u64)?;
     let end = start.get().checked_add(len)?;
