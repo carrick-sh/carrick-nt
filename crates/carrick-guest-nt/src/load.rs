@@ -7,7 +7,7 @@ use crate::{
     threads::ThreadNr,
 };
 use carrick_arch::{Arch, Rights, UserVa};
-use carrick_files::{FileEnd, Name, Node, ReadEnd};
+use carrick_files::{Asker, FileEnd, Name, Node, ReadEnd};
 use carrick_kernel::{Cx, Launch};
 use carrick_mem::{AccessError, Sys, Transfer};
 use carrick_nt_abi::{PageKind, Protection};
@@ -61,9 +61,10 @@ fn file<S: Sys>(
     let root = what.image.and_then(|image| Node::root_of(image).ok());
     let root = root.ok_or(REFUSED)?;
     let name = Name::new(PROGRAM.as_bytes()).map_err(|_| REFUSED)?;
-    let there = root.lookup(&mut cx.at, &cx.me, name, Until::default());
+    let by = Asker::nobody(&cx.me);
+    let there = root.lookup(&mut cx.at, &by, name, Until::default());
     let file = there.map_err(refused)?.ok_or(StartError::NotFound)?;
-    let its = file.attr(&mut cx.at, &cx.me, Until::default());
+    let its = file.attr(&mut cx.at, &by, Until::default());
     let len = FileLen(its.map_err(refused)?.size);
     if wrong!(ACutIsFoundLate) {
         return Ok(file);
@@ -85,7 +86,7 @@ fn refused(why: FileEnd) -> StartError {
     match why {
         FileEnd::Ended(_) => StartError::Killed,
         FileEnd::NoMemory => StartError::NoMemory,
-        FileEnd::Damaged | FileEnd::OtherKind => REFUSED,
+        FileEnd::Damaged | FileEnd::OtherKind | FileEnd::Gone => REFUSED,
     }
 }
 /// Its bytes go there while it can be written to, and then it gets its own rights.
