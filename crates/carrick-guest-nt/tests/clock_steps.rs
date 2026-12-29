@@ -60,6 +60,9 @@ impl RawLock for Lock {
     unsafe fn hold<R>(&self, f: impl FnOnce() -> R) -> R {
         f()
     }
+    fn has_a_line(&self) -> bool {
+        false
+    }
 }
 struct Counts;
 // SAFETY: each test has one thread, with objects and a list of its own, and nobody sleeps.
@@ -67,7 +70,7 @@ unsafe impl Platform for Counts {
     type U64 = AtomicU64;
     type Ptr<T> = AtomicPtr<T>;
     type Cell<T> = Counted<T>;
-    type Lock = Lock;
+    type Lock<L: Spin> = Lock;
     type Seat = ();
     unsafe fn switch_away<H: MaySleep>(_: &(), _: &mut At<'_, H>, _: impl FnOnce() -> bool) {
         unreachable!("nobody sleeps")

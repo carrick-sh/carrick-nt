@@ -26,6 +26,8 @@ carrick_wire::mistakes! {
     CutsNeedNoTime => ["carrick-conformance-nt beside::tests::a_cut_excuses_nothing_else" says "a cut excuses more cuts than fit in the time"];
     /// A thread was cut, and any number of yields may be missing.
     ACutExcusesYields => ["carrick-conformance-nt beside::tests::a_cut_changes_one_yield_and_one_sleep" says "a cut takes two yields"];
+    /// A CPU refuses one write twice because of an old entry of its own, and the other kernel is said to do more.
+    ACpusOldEntryIsWork => ["carrick-conformance-nt beside::tests::a_cpu_may_refuse_a_write_twice" says "the CPU's own old entry"];
     /// Two runs of a program did the same, and one took longer. So it's never recorded.
     ASlowRunIsAnother => ["carrick-conformance-nt runs_that_agree_are_one_recording" says "they agree"];
     /// A thread was cut, and a number may differ that no cut changes.

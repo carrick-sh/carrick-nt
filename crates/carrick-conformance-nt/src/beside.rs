@@ -5,7 +5,12 @@
 //! these programs, and [`carrick_ladder::rounds`] says why. Its rule is used here, and none of its numbers is written down again.
 //!
 //! **If neither was cut, each count is the same,** but for the alarms. If one was, only what the ladder names may differ.
-use carrick_ladder::rounds::{as_if_the_parent_was_first, Cut, Cuts, Did, TELLS_OF_A_RIGHT};
+//!
+//! A CPU may also refuse one write twice after a page has got its right back, and the kernel counts that by its own name. Which and how many, the
+//! ladder says too (`old_entries`). Such a fault is the CPU's, whoever wrote the kernel.
+use carrick_ladder::rounds::{
+    as_if_the_parent_was_first, without_old_entries, Cut, Cuts, Did, TELLS_OF_A_RIGHT,
+};
 use carrick_wire::{wrong, Count};
 use std::time::Duration;
 
@@ -98,6 +103,13 @@ impl Life {
 pub fn did_the_same(work: &TakesTurns, [one, other]: [&Life; 2]) -> Result<(), String> {
     let all = |why: String| format!("{why}\n one: {one:?}\n other: {other:?}");
     one.is_right().and(other.is_right()).map_err(all)?;
+    let [one, other] = &[one, other].map(|life| {
+        let mut life = *life;
+        if !wrong!(ACpusOldEntryIsWork) {
+            life.counts = without_old_entries(&life.counts)
+        }
+        life
+    });
     let cut = one.cuts() + other.cuts() > 0;
     let [left, right] = if cut {
         [one.fair(work).map_err(all)?, other.fair(work).map_err(all)?]
@@ -163,7 +175,7 @@ mod tests {
     const NOT_CUT: Life = Life {
         counts: [
             503, 0, 0, 1007, 202, 0, 8, 4, 8, 400, 600, 1674, 1674, 3348, 3348, 101, 101, 312, 0,
-            200, 0, 202, 0, 0, 0, 2, 1, 100,
+            200, 0, 202, 0, 0, 0, 2, 1, 100, 0, 0, 0,
         ],
         took: Duration::from_millis(60),
     };
@@ -256,6 +268,16 @@ mod tests {
             let both = did_the_same(&FORK, [&NOT_CUT, &other]);
             assert!(both.is_err(), "count {n} differs without a cut");
         }
+    }
+
+    /// After a right that has come back, a CPU may refuse the write once more. Any other fault more is one.
+    #[test]
+    fn a_cpu_may_refuse_a_write_twice() {
+        let twice = with(NOT_CUT, &[(Count::Fault, 1), (Count::StaleRefusal, 1)]);
+        let same = did_the_same(&FORK, [&NOT_CUT, &twice]);
+        assert_eq!(same, Ok(()), "the CPU's own old entry");
+        let more = with(twice, &[(Count::Fault, 1)]);
+        assert!(did_the_same(&FORK, [&NOT_CUT, &more]).is_err());
     }
 
     #[test]
