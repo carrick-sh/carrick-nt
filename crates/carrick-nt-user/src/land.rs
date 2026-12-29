@@ -189,6 +189,12 @@ fn leaves<'a>(
                     continue;
                 }
                 Says::Answer(answer) => return Err(Lost::Answer(answer)),
+                #[cfg(carrick_planted)]
+                Says::WasEnding(there, _) if wrong!(AnEndBeginsItAgain) => {
+                    up.jump(there, registers, stack)?;
+                    collided = true;
+                    continue;
+                }
                 Says::WasUnwinding(there, its) | Says::WasEnding(there, its) => {
                     up.jump(there, registers, stack)?;
                     if !wrong!(AHandlerBeginsAgain) {

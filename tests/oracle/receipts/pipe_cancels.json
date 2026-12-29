@@ -1,0 +1,49 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "pipe_cancels",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "cf97e5f540f581b8512534d35e2f779fa537c8bed6a76c83706b0caf81c30dd8",
+    "binary_hash_sha256": "40cb496666c96d6fe98e201fa6cce49dc99434f6015b48ca93e61ffd5b8fcc1a",
+    "captured_at_utc": "2026-12-29T04:02:52Z",
+    "runs": 20,
+    "took_ms": [
+      15785,
+      14221,
+      14093,
+      14702,
+      15135,
+      14592,
+      11623,
+      12426,
+      14718,
+      12472,
+      10658,
+      12670,
+      13021,
+      13728,
+      14456,
+      19880,
+      18578,
+      11930,
+      11852,
+      11342
+    ]
+  },
+  "execution": {
+    "command": [
+      "pipe_cancels.exe"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "nobody waits, the reading end: 0 error 1168 count 777\r\nnobody waits, the writing end: 0 error 1168 count 777\r\n  5 bytes are written: 1 error 777 count 5\r\n  and again the writing end: 0 error 1168 count 777\r\n  and 5 can be read\r\na write of 1000 bytes, with room for 100, and 0 are read\r\n  the write: it still waits\r\n  by a copy of the handle: false\r\n  CancelIoEx: 1 error 777 count 777\r\n  the write: 0 error 995 count 0\r\n  and 0 can be read\r\n  one more byte is written: 1 error 777 count 1\r\n  and 1 can be read\r\na write of 1000 bytes, with room for 100, and 0 are read\r\n  the write: it still waits\r\n  by a copy of the handle: true\r\n  CancelIoEx: 1 error 777 count 777\r\n  the write: 0 error 995 count 0\r\n  and 0 can be read\r\n  one more byte is written: 1 error 777 count 1\r\n  and 1 can be read\r\na write of 1000 bytes, with room for 100, and 0 are read\r\n  the write: it still waits\r\n  by a copy of the handle: false\r\n  CancelIoEx: 1 error 777 count 777\r\n  the write: 0 error 995 count 0\r\n  the writing end is closed: 1 error 777 count 777\r\n  the next read: 0 error 109 count 0\r\na write of 1000 bytes, with room for 100, and 500 are read\r\n  the write: it still waits\r\n  the read: 1 error 777 count 500\r\n  by a copy of the handle: false\r\n  CancelIoEx: 1 error 777 count 777\r\n  the write: 0 error 995 count 0\r\n  and 0 can be read\r\n  one more byte is written: 1 error 777 count 1\r\n  and 1 can be read\r\na write of 1000 bytes, with room for 100, and 500 are read\r\n  the write: it still waits\r\n  the read: 1 error 777 count 500\r\n  by a copy of the handle: true\r\n  CancelIoEx: 1 error 777 count 777\r\n  the write: 0 error 995 count 0\r\n  and 0 can be read\r\n  one more byte is written: 1 error 777 count 1\r\n  and 1 can be read\r\na write of 1000 bytes, with room for 100, and 500 are read\r\n  the write: it still waits\r\n  the read: 1 error 777 count 500\r\n  by a copy of the handle: false\r\n  CancelIoEx: 1 error 777 count 777\r\n  the write: 0 error 995 count 0\r\n  the writing end is closed: 1 error 777 count 777\r\n  the next read: 0 error 109 count 0\r\na write of 1000 bytes, with room for 100, and 950 are read\r\n  the write: it still waits\r\n  the read: 1 error 777 count 950\r\n  by a copy of the handle: false\r\n  CancelIoEx: 0 error 1168 count 777\r\n  the write: 1 error 777 count 1000\r\n  and 50 can be read\r\n  one more byte is written: 1 error 777 count 1\r\n  and 51 can be read\r\na write of 1000 bytes, with room for 100, and 950 are read\r\n  the write: it still waits\r\n  the read: 1 error 777 count 950\r\n  by a copy of the handle: true\r\n  CancelIoEx: 0 error 1168 count 777\r\n  the write: 1 error 777 count 1000\r\n  and 50 can be read\r\n  one more byte is written: 1 error 777 count 1\r\n  and 51 can be read\r\na write of 1000 bytes, with room for 100, and 950 are read\r\n  the write: it still waits\r\n  the read: 1 error 777 count 950\r\n  by a copy of the handle: false\r\n  CancelIoEx: 0 error 1168 count 777\r\n  the write: 1 error 777 count 1000\r\n  the writing end is closed: 1 error 777 count 777\r\n  the next read: 1 error 777 count 50\r\ntwo reads by one handle, the first of 8 bytes\r\n  the first: it still waits\r\n  the second: it still waits\r\n  CancelIoEx: 1 error 777 count 777\r\n  the first: 0 error 995 count 0\r\n  cancelled until it's over, the second: 0 error 995 count 0\r\n  a byte is written: 1 error 777 count 1\r\n  and 1 can be read\r\ntwo reads by one handle, the first of 0 bytes\r\n  the first: it still waits\r\n  the second: it still waits\r\n  CancelIoEx: 1 error 777 count 777\r\n  the first: 0 error 995 count 0\r\n  cancelled until it's over, the second: 0 error 995 count 0\r\n  a byte is written: 1 error 777 count 1\r\n  and 1 can be read\r\n",
+    "stdout_base64": "bm9ib2R5IHdhaXRzLCB0aGUgcmVhZGluZyBlbmQ6IDAgZXJyb3IgMTE2OCBjb3VudCA3NzcNCm5vYm9keSB3YWl0cywgdGhlIHdyaXRpbmcgZW5kOiAwIGVycm9yIDExNjggY291bnQgNzc3DQogIDUgYnl0ZXMgYXJlIHdyaXR0ZW46IDEgZXJyb3IgNzc3IGNvdW50IDUNCiAgYW5kIGFnYWluIHRoZSB3cml0aW5nIGVuZDogMCBlcnJvciAxMTY4IGNvdW50IDc3Nw0KICBhbmQgNSBjYW4gYmUgcmVhZA0KYSB3cml0ZSBvZiAxMDAwIGJ5dGVzLCB3aXRoIHJvb20gZm9yIDEwMCwgYW5kIDAgYXJlIHJlYWQNCiAgdGhlIHdyaXRlOiBpdCBzdGlsbCB3YWl0cw0KICBieSBhIGNvcHkgb2YgdGhlIGhhbmRsZTogZmFsc2UNCiAgQ2FuY2VsSW9FeDogMSBlcnJvciA3NzcgY291bnQgNzc3DQogIHRoZSB3cml0ZTogMCBlcnJvciA5OTUgY291bnQgMA0KICBhbmQgMCBjYW4gYmUgcmVhZA0KICBvbmUgbW9yZSBieXRlIGlzIHdyaXR0ZW46IDEgZXJyb3IgNzc3IGNvdW50IDENCiAgYW5kIDEgY2FuIGJlIHJlYWQNCmEgd3JpdGUgb2YgMTAwMCBieXRlcywgd2l0aCByb29tIGZvciAxMDAsIGFuZCAwIGFyZSByZWFkDQogIHRoZSB3cml0ZTogaXQgc3RpbGwgd2FpdHMNCiAgYnkgYSBjb3B5IG9mIHRoZSBoYW5kbGU6IHRydWUNCiAgQ2FuY2VsSW9FeDogMSBlcnJvciA3NzcgY291bnQgNzc3DQogIHRoZSB3cml0ZTogMCBlcnJvciA5OTUgY291bnQgMA0KICBhbmQgMCBjYW4gYmUgcmVhZA0KICBvbmUgbW9yZSBieXRlIGlzIHdyaXR0ZW46IDEgZXJyb3IgNzc3IGNvdW50IDENCiAgYW5kIDEgY2FuIGJlIHJlYWQNCmEgd3JpdGUgb2YgMTAwMCBieXRlcywgd2l0aCByb29tIGZvciAxMDAsIGFuZCAwIGFyZSByZWFkDQogIHRoZSB3cml0ZTogaXQgc3RpbGwgd2FpdHMNCiAgYnkgYSBjb3B5IG9mIHRoZSBoYW5kbGU6IGZhbHNlDQogIENhbmNlbElvRXg6IDEgZXJyb3IgNzc3IGNvdW50IDc3Nw0KICB0aGUgd3JpdGU6IDAgZXJyb3IgOTk1IGNvdW50IDANCiAgdGhlIHdyaXRpbmcgZW5kIGlzIGNsb3NlZDogMSBlcnJvciA3NzcgY291bnQgNzc3DQogIHRoZSBuZXh0IHJlYWQ6IDAgZXJyb3IgMTA5IGNvdW50IDANCmEgd3JpdGUgb2YgMTAwMCBieXRlcywgd2l0aCByb29tIGZvciAxMDAsIGFuZCA1MDAgYXJlIHJlYWQNCiAgdGhlIHdyaXRlOiBpdCBzdGlsbCB3YWl0cw0KICB0aGUgcmVhZDogMSBlcnJvciA3NzcgY291bnQgNTAwDQogIGJ5IGEgY29weSBvZiB0aGUgaGFuZGxlOiBmYWxzZQ0KICBDYW5jZWxJb0V4OiAxIGVycm9yIDc3NyBjb3VudCA3NzcNCiAgdGhlIHdyaXRlOiAwIGVycm9yIDk5NSBjb3VudCAwDQogIGFuZCAwIGNhbiBiZSByZWFkDQogIG9uZSBtb3JlIGJ5dGUgaXMgd3JpdHRlbjogMSBlcnJvciA3NzcgY291bnQgMQ0KICBhbmQgMSBjYW4gYmUgcmVhZA0KYSB3cml0ZSBvZiAxMDAwIGJ5dGVzLCB3aXRoIHJvb20gZm9yIDEwMCwgYW5kIDUwMCBhcmUgcmVhZA0KICB0aGUgd3JpdGU6IGl0IHN0aWxsIHdhaXRzDQogIHRoZSByZWFkOiAxIGVycm9yIDc3NyBjb3VudCA1MDANCiAgYnkgYSBjb3B5IG9mIHRoZSBoYW5kbGU6IHRydWUNCiAgQ2FuY2VsSW9FeDogMSBlcnJvciA3NzcgY291bnQgNzc3DQogIHRoZSB3cml0ZTogMCBlcnJvciA5OTUgY291bnQgMA0KICBhbmQgMCBjYW4gYmUgcmVhZA0KICBvbmUgbW9yZSBieXRlIGlzIHdyaXR0ZW46IDEgZXJyb3IgNzc3IGNvdW50IDENCiAgYW5kIDEgY2FuIGJlIHJlYWQNCmEgd3JpdGUgb2YgMTAwMCBieXRlcywgd2l0aCByb29tIGZvciAxMDAsIGFuZCA1MDAgYXJlIHJlYWQNCiAgdGhlIHdyaXRlOiBpdCBzdGlsbCB3YWl0cw0KICB0aGUgcmVhZDogMSBlcnJvciA3NzcgY291bnQgNTAwDQogIGJ5IGEgY29weSBvZiB0aGUgaGFuZGxlOiBmYWxzZQ0KICBDYW5jZWxJb0V4OiAxIGVycm9yIDc3NyBjb3VudCA3NzcNCiAgdGhlIHdyaXRlOiAwIGVycm9yIDk5NSBjb3VudCAwDQogIHRoZSB3cml0aW5nIGVuZCBpcyBjbG9zZWQ6IDEgZXJyb3IgNzc3IGNvdW50IDc3Nw0KICB0aGUgbmV4dCByZWFkOiAwIGVycm9yIDEwOSBjb3VudCAwDQphIHdyaXRlIG9mIDEwMDAgYnl0ZXMsIHdpdGggcm9vbSBmb3IgMTAwLCBhbmQgOTUwIGFyZSByZWFkDQogIHRoZSB3cml0ZTogaXQgc3RpbGwgd2FpdHMNCiAgdGhlIHJlYWQ6IDEgZXJyb3IgNzc3IGNvdW50IDk1MA0KICBieSBhIGNvcHkgb2YgdGhlIGhhbmRsZTogZmFsc2UNCiAgQ2FuY2VsSW9FeDogMCBlcnJvciAxMTY4IGNvdW50IDc3Nw0KICB0aGUgd3JpdGU6IDEgZXJyb3IgNzc3IGNvdW50IDEwMDANCiAgYW5kIDUwIGNhbiBiZSByZWFkDQogIG9uZSBtb3JlIGJ5dGUgaXMgd3JpdHRlbjogMSBlcnJvciA3NzcgY291bnQgMQ0KICBhbmQgNTEgY2FuIGJlIHJlYWQNCmEgd3JpdGUgb2YgMTAwMCBieXRlcywgd2l0aCByb29tIGZvciAxMDAsIGFuZCA5NTAgYXJlIHJlYWQNCiAgdGhlIHdyaXRlOiBpdCBzdGlsbCB3YWl0cw0KICB0aGUgcmVhZDogMSBlcnJvciA3NzcgY291bnQgOTUwDQogIGJ5IGEgY29weSBvZiB0aGUgaGFuZGxlOiB0cnVlDQogIENhbmNlbElvRXg6IDAgZXJyb3IgMTE2OCBjb3VudCA3NzcNCiAgdGhlIHdyaXRlOiAxIGVycm9yIDc3NyBjb3VudCAxMDAwDQogIGFuZCA1MCBjYW4gYmUgcmVhZA0KICBvbmUgbW9yZSBieXRlIGlzIHdyaXR0ZW46IDEgZXJyb3IgNzc3IGNvdW50IDENCiAgYW5kIDUxIGNhbiBiZSByZWFkDQphIHdyaXRlIG9mIDEwMDAgYnl0ZXMsIHdpdGggcm9vbSBmb3IgMTAwLCBhbmQgOTUwIGFyZSByZWFkDQogIHRoZSB3cml0ZTogaXQgc3RpbGwgd2FpdHMNCiAgdGhlIHJlYWQ6IDEgZXJyb3IgNzc3IGNvdW50IDk1MA0KICBieSBhIGNvcHkgb2YgdGhlIGhhbmRsZTogZmFsc2UNCiAgQ2FuY2VsSW9FeDogMCBlcnJvciAxMTY4IGNvdW50IDc3Nw0KICB0aGUgd3JpdGU6IDEgZXJyb3IgNzc3IGNvdW50IDEwMDANCiAgdGhlIHdyaXRpbmcgZW5kIGlzIGNsb3NlZDogMSBlcnJvciA3NzcgY291bnQgNzc3DQogIHRoZSBuZXh0IHJlYWQ6IDEgZXJyb3IgNzc3IGNvdW50IDUwDQp0d28gcmVhZHMgYnkgb25lIGhhbmRsZSwgdGhlIGZpcnN0IG9mIDggYnl0ZXMNCiAgdGhlIGZpcnN0OiBpdCBzdGlsbCB3YWl0cw0KICB0aGUgc2Vjb25kOiBpdCBzdGlsbCB3YWl0cw0KICBDYW5jZWxJb0V4OiAxIGVycm9yIDc3NyBjb3VudCA3NzcNCiAgdGhlIGZpcnN0OiAwIGVycm9yIDk5NSBjb3VudCAwDQogIGNhbmNlbGxlZCB1bnRpbCBpdCdzIG92ZXIsIHRoZSBzZWNvbmQ6IDAgZXJyb3IgOTk1IGNvdW50IDANCiAgYSBieXRlIGlzIHdyaXR0ZW46IDEgZXJyb3IgNzc3IGNvdW50IDENCiAgYW5kIDEgY2FuIGJlIHJlYWQNCnR3byByZWFkcyBieSBvbmUgaGFuZGxlLCB0aGUgZmlyc3Qgb2YgMCBieXRlcw0KICB0aGUgZmlyc3Q6IGl0IHN0aWxsIHdhaXRzDQogIHRoZSBzZWNvbmQ6IGl0IHN0aWxsIHdhaXRzDQogIENhbmNlbElvRXg6IDEgZXJyb3IgNzc3IGNvdW50IDc3Nw0KICB0aGUgZmlyc3Q6IDAgZXJyb3IgOTk1IGNvdW50IDANCiAgY2FuY2VsbGVkIHVudGlsIGl0J3Mgb3ZlciwgdGhlIHNlY29uZDogMCBlcnJvciA5OTUgY291bnQgMA0KICBhIGJ5dGUgaXMgd3JpdHRlbjogMSBlcnJvciA3NzcgY291bnQgMQ0KICBhbmQgMSBjYW4gYmUgcmVhZA0K",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

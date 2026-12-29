@@ -98,6 +98,7 @@ for word in freed cancelled terminated readers writers; do
   capture pipe_edges --app-args $word --timeout 60 --output tests/oracle/receipts/pipe_edges-$word.json
 done
 capture pipe_handles
+capture pipe_cancels --timeout 60
 capture pipe_and_end --timeout 60
 capture pipe_rules --app-args close --timeout 120 --output tests/oracle/receipts/pipe_rules-close.json
 capture pipe_rules --app-args suspended --timeout 120 --output tests/oracle/receipts/pipe_rules-suspended.json
@@ -178,6 +179,7 @@ capture echo_cmdline_env --app-args "arg1 arg2" --env CARRICK_TEST=differential_
 | `end_edges` | the edges of a program's end: whether one of 40 threads hears that another one has ended with the program, and with which code. With `makes` the function of the program's file makes a thread then, with `crashes` it reads where nothing is, and with `terminates` it calls `TerminateProcess` |
 | `pipe_edges` | the edges of a pipe: whether a waiting write has its bytes in the program's memory or already in the pipe, which sizes a pipe can have, how a handle says that a child inherits it, and two readers with one handle. With `freed` the memory of a waiting write is given back, with `cancelled` its thread is told to stop (`CancelSynchronousIo`), and with `terminated` the thread is ended, and a waiting reader's too. With `readers` the first of two readers is suspended, and with `writers` a write waits behind another one. Without a word it ends with 0xc0000005, where it asks for a pipe without a place for the second handle |
 | `pipe_handles` | what `pipe_edges` asks behind that: who inherits a pipe's handles and how that is changed, a write of no bytes at a full pipe, and two readers with one handle |
+| `pipe_cancels` | what `CancelIoEx` does to the calls that wait at a pipe when it gets the handle alone, as from Go's `Close`: a write of which nothing, a half or nearly all has been read, and two reads by one handle |
 | `pipe_and_end` | a program that ends while one of its threads waits in a write to a pipe. It starts itself again, reads what is left, and says how much that was. The second one ends by itself or with `TerminateProcess` |
 | `environment_rules` | the words of a program's environment: a name that isn't there, too little room, new, changed and empty ones, and which names there can be. It sets its own names and lists no others |
 | `machine_says` | the machine's time zone (run it where the clock is on UTC), how long the computer's names are said to be, the list of processes, and the list of a program's libraries. The names themselves stay on the machine |
