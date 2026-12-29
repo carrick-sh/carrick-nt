@@ -182,8 +182,7 @@ where
     cx.regs().gives([before.as_u64(), 0]);
     Ok(())
 }
-/// On a program's way out Windows doesn't ask the filter any more (`end_breaks-crashes.json`), and a block that is given back twice ends nothing
-/// (`end_breaks-heap.json`). So whoever asks hears of the way out too.
+/// On a program's way out a block that is given back twice ends nothing (`end_breaks-heap.json`). So whoever asks hears of the way out too.
 pub(crate) fn tell_filter<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>) -> Result<(), Early>
 where
     <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
@@ -191,11 +190,6 @@ where
     let its = &me.process.handlers;
     let filter = its.with(&mut cx.at, |all, _| all.filter);
     let Ending(code) = me.process.ending(&mut cx.at);
-    let filter = if code.is_some() && !wrong!(TheFilterIsAskedAtTheEnd) {
-        GuestVa::NULL
-    } else {
-        filter
-    };
     let is_ending = code.is_some() && !wrong!(ABrokenHeapCountsAtTheEnd);
     cx.regs().gives([filter.as_u64(), is_ending.into()]);
     Ok(())

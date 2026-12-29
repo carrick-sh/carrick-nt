@@ -755,7 +755,7 @@ fn hearing(record: *mut ExceptionRecord, context: *mut Context) -> Hearing {
 /// for registers, and a history.
 #[no_mangle]
 #[unsafe(naked)]
-unsafe extern "system" fn carrick_unwind() {
+pub(crate) unsafe extern "system" fn carrick_unwind() {
     with_all_registers!(carrick_unwind, unwinds)
 }
 unsafe extern "system" fn unwinds(told: *mut Told) -> ! {
