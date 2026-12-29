@@ -225,5 +225,8 @@ carrick_wire::mistakes! {
     /// The frame from which a function is called before the program goes on has xmm5 to xmm14 where xmm6 to xmm15 belong.
     ALandingKeepsTheWrongVectors => ["carrick-conformance-nt a_landing_can_be_found_from_the_function_that_is_called_first" says "nobody comes to the landing"];
     /// A function fails as its thread ends, and a frame around `ExitThread` takes that. The thread goes on, and nobody else gets a turn.
+    ///
+    /// This is a mistake in the rule alone. The kept `ntdll.dll` never has it: a mistake is chosen while a test runs, and a library in a program knows nothing of that. The kept file
+    /// also is the one that everybody gets, so there is no second one with mistakes. What it does with such an exception, `turns.rs` and `windows.rs` look at on KVM.
     AnExceptionLeavesAThreadsEnd => ["carrick-nt-user an_exception_at_an_end_stays_there" says "a frame around `ExitThread` could take it"];
 }
