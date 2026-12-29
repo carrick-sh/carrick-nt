@@ -441,7 +441,7 @@ pub const ENDS_INSIDE: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/ends_inside",
     kind: Kind::Program,
 };
-/// A thread ends below a frame that takes exceptions, and the function that hears of it fails. `ENDS_INSIDE` asks that too, and can't start here.
+/// A thread ends below a frame that takes exceptions, and the function that hears of it fails.
 pub const ENDS_BELOW: Kept = Kept {
     file: "ends_below.exe",
     package: "crates/carrick-conformance-nt/fixtures/ends_below",
@@ -451,6 +451,11 @@ pub const ENDS_BELOW: Kept = Kept {
 pub const LIST_FAILS: Kept = Kept {
     file: "list_fails.exe",
     package: "crates/carrick-conformance-nt/fixtures/list_fails",
+    kind: Kind::Program,
+};
+pub const FAILS_INSIDE: Kept = Kept {
+    file: "fails_inside.exe",
+    package: "crates/carrick-conformance-nt/fixtures/fails_inside",
     kind: Kind::Program,
 };
 /// What other threads can still hear of a program's end, and what happens if that function fails.
@@ -562,7 +567,7 @@ pub const WS2_32: Kept = Kept {
     package: "crates/carrick-ws2-32",
     kind: Kind::Library,
 };
-pub const ALL: [Kept; 79] = [
+pub const ALL: [Kept; 80] = [
     HELLO_CONSOLE,
     ECHO_CMDLINE_ENV,
     START_STATE,
@@ -616,6 +621,7 @@ pub const ALL: [Kept; 79] = [
     ENDS_INSIDE,
     ENDS_BELOW,
     LIST_FAILS,
+    FAILS_INSIDE,
     ODD_UNWINDS,
     PIPE_EDGES,
     PIPE_HANDLES,
@@ -664,7 +670,7 @@ const fn ends(name: &'static str, kept: Kept, words: &'static [&'static str]) ->
     Recording { name, kept, words }
 }
 /// Every recording that there must be.
-pub const RECORDINGS: [Recording; 163] = [
+pub const RECORDINGS: [Recording; 164] = [
     plain("hello_console", HELLO_CONSOLE),
     Recording {
         name: "echo_cmdline_env",
@@ -800,6 +806,7 @@ pub const RECORDINGS: [Recording; 163] = [
     ends("ends_inside-returns", ENDS_INSIDE, &["returns"]),
     ends("ends_inside-begins", ENDS_INSIDE, &["begins"]),
     ends("ends_inside-ends", ENDS_INSIDE, &["ends"]),
+    plain("fails_inside", FAILS_INSIDE),
     plain("one_at_a_time", ONE_AT_A_TIME),
     ends("one_at_a_time-exits", ONE_AT_A_TIME, &["exits"]),
     ends("one_at_a_time-forever", ONE_AT_A_TIME, &["forever"]),
