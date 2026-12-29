@@ -15,7 +15,7 @@ has them (charter, point 4). Chrome comes with `libEGL.dll`, `libGLESv2.dll` and
 2. **`LoadLibrary` while the program runs.** One thread runs a library's start function, and others have to wait for that. This is a new wait, so it gets a
    plan of its own before any code, and only once a program on our way calls it for a library that isn't there from the start.
 
-The first step is enough for Rust and C++ programs. Whether Chrome names its own libraries in its lists or loads them while it runs, I haven't looked.
+The first step is enough for Rust and C++ programs. Its code comes after child processes for Go, and the questions about entry points are asked before it. Whether Chrome names its own libraries in its lists or loads them while it runs, I haven't looked.
 
 ## Which file wins
 
@@ -90,19 +90,22 @@ A program with too many of something doesn't start and hears which limit it was.
 - **The second step** needs a thread that waits until another one has finished. One of our mutexes can do that, and it's
   there. A thread that is ended in the middle is the case to think about.
 
-## The largest risk
+## The functions that Microsoft's libraries name
 
-`ucrtbase.dll` stands between a program and `kernel32`, and names functions of its own. Today every name has to be there before a program starts (charter, point 7). So with the
-first ordinary program we'd have to write each function that Microsoft's libraries name, and not only those that somebody calls. That can be hundreds, and I haven't counted them: we have no file
-of Microsoft's, and don't want one. Whoever builds an image can run `carrick-import-census` on its libraries and give us only the list of names.
+`ucrtbase.dll` stands between a program and `kernel32`, and names functions of its own. Each name has to be there before a program starts (charter, point 7), and that stays so
+(decided on 2026-12-29).
 
-There are two ways:
+**`ucrtbase.dll` is counted.** On 2026-12-29 somebody read the names out of the file on our own Windows machine, version 10.0.26100.33438. Only the names left that machine. There are 143 functions in
+29 sets such as `api-ms-win-core-file-l1-1-0.dll`:
 
-- **A. As now:** a missing name means that the program doesn't start. It's clear, and it asks for the most functions.
-- **B. A name that is missing in a library of the image** gets a place that ends the program with the function's name when somebody calls it. We write only what is really called. But the program
-  starts and may end later, which goes against point 7, so the charter would have to say it.
+- 77 are written, on `main` or on a branch that is on its way there. 66 are missing.
+- `node.exe` or `chrome-headless-shell.exe` name all but 8 of the missing ones themselves. So we need those on our way anyway.
+- On top come only `Beep`, `CreatePipe`, `GetConsoleCP`, `GetDiskFreeSpaceW`, `GetLogicalDrives`, `InterlockedFlushSList`, `PeekConsoleInputA` and `SetLocalTime`. Go needs `CreatePipe` too.
 
-I'd count first, and then ask the owner. If it's a few dozen, A is right.
+**`vcruntime140.dll`, `vcruntime140_1.dll` and `msvcp140.dll` aren't counted,** because that machine doesn't have them. Whoever builds the first image with them counts them then.
+
+**A function that is there only because `ucrtbase.dll` names it,** and that no program on our way calls, may be the smallest honest thing: it refuses with the error that its page on Microsoft Learn gives for
+"not possible". It never says that something has worked if nothing has. `docs/windows.md` lists each of them.
 
 ## What real Windows has to answer first
 
