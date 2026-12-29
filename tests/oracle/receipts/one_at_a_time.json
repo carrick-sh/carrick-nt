@@ -1,0 +1,49 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "one_at_a_time",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "4dc7fdef377bc970f643ebee91fa2e15dfe91cb55fc2a0bbf1d4dd0ccc5aea73",
+    "binary_hash_sha256": "0171cb6b246874cad7a432c2441659e7cea05d1c4ef780ea25b3fec12eb7ede2",
+    "captured_at_utc": "2026-12-29T10:49:40Z",
+    "runs": 20,
+    "took_ms": [
+      26163,
+      26443,
+      26560,
+      26834,
+      26390,
+      26466,
+      28602,
+      27809,
+      27541,
+      25006,
+      24009,
+      23374,
+      23668,
+      23881,
+      24439,
+      24620,
+      23624,
+      26143,
+      25755,
+      25175
+    ]
+  },
+  "execution": {
+    "command": [
+      "one_at_a_time.exe"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "the program begins, and a function starts a thread and waits until it runs: too late\r\none begins while another one begins: too late, codes 5 5\r\none begins while another one ends: too late, codes 5 5\r\none ends while another one begins: too late, codes 5 5\r\none ends while another one ends: too late, codes 5 5\r\na thread begins, and its function starts another one and waits until it runs: too late\r\nGetModuleHandleW meanwhile: in time, it works true\r\nGetProcAddress for a name that isn't there: in time, it works true\r\nLoadLibraryW for one that is there: in time, it works true\r\nLoadLibraryW for one that isn't: too late, it works true\r\nCreateThread and ResumeThread: in time, it works true\r\n",
+    "stdout_base64": "dGhlIHByb2dyYW0gYmVnaW5zLCBhbmQgYSBmdW5jdGlvbiBzdGFydHMgYSB0aHJlYWQgYW5kIHdhaXRzIHVudGlsIGl0IHJ1bnM6IHRvbyBsYXRlDQpvbmUgYmVnaW5zIHdoaWxlIGFub3RoZXIgb25lIGJlZ2luczogdG9vIGxhdGUsIGNvZGVzIDUgNQ0Kb25lIGJlZ2lucyB3aGlsZSBhbm90aGVyIG9uZSBlbmRzOiB0b28gbGF0ZSwgY29kZXMgNSA1DQpvbmUgZW5kcyB3aGlsZSBhbm90aGVyIG9uZSBiZWdpbnM6IHRvbyBsYXRlLCBjb2RlcyA1IDUNCm9uZSBlbmRzIHdoaWxlIGFub3RoZXIgb25lIGVuZHM6IHRvbyBsYXRlLCBjb2RlcyA1IDUNCmEgdGhyZWFkIGJlZ2lucywgYW5kIGl0cyBmdW5jdGlvbiBzdGFydHMgYW5vdGhlciBvbmUgYW5kIHdhaXRzIHVudGlsIGl0IHJ1bnM6IHRvbyBsYXRlDQpHZXRNb2R1bGVIYW5kbGVXIG1lYW53aGlsZTogaW4gdGltZSwgaXQgd29ya3MgdHJ1ZQ0KR2V0UHJvY0FkZHJlc3MgZm9yIGEgbmFtZSB0aGF0IGlzbid0IHRoZXJlOiBpbiB0aW1lLCBpdCB3b3JrcyB0cnVlDQpMb2FkTGlicmFyeVcgZm9yIG9uZSB0aGF0IGlzIHRoZXJlOiBpbiB0aW1lLCBpdCB3b3JrcyB0cnVlDQpMb2FkTGlicmFyeVcgZm9yIG9uZSB0aGF0IGlzbid0OiB0b28gbGF0ZSwgaXQgd29ya3MgdHJ1ZQ0KQ3JlYXRlVGhyZWFkIGFuZCBSZXN1bWVUaHJlYWQ6IGluIHRpbWUsIGl0IHdvcmtzIHRydWUNCg==",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}
