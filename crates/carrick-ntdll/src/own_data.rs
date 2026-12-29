@@ -12,8 +12,11 @@ use carrick_nt_abi::{
     exception::{Context, Dispatcher, ExceptionRecord},
     AboveStacks, DataNumber, GuestVa, HearingFile, NtServiceId, NtStatus, OurParameters,
 };
-use carrick_nt_user::{if_it_fails, turns, Hears, IfItFails, Reason};
-use core::arch::{asm, naked_asm};
+use carrick_nt_user::{if_it_fails, turns, turns_at_the_end, Ends, Hears, IfItFails, Reason};
+use core::{
+    arch::{asm, naked_asm},
+    sync::atomic::Ordering::Relaxed,
+};
 
 /// Whoever hears of something, and what each thread has for it.
 #[derive(Clone, Copy)]
@@ -57,10 +60,15 @@ impl Its {
 }
 /// The thread's word before its end.
 const GOES_ON: u64 = 0;
-/// The functions have heard that it ends, or one of them is hearing it now.
-const HAS_HEARD: u64 = 1;
 /// It has said so to our kernel, or it's the one that ends the program. Nobody hears of its end any more.
-const IS_DONE: u64 = 2;
+const IS_DONE: u64 = 1;
+/// How many libraries have come to the end of their beginning. Only the first thread changes it, in its turn, before anything else of the program's runs.
+static BEGUN: Count = Count::new(0);
+#[expect(
+    clippy::disallowed_types,
+    reason = "partner: nobody. Whoever reads or writes it has the turn, and our kernel's mutex orders the two"
+)]
+type Count = core::sync::atomic::AtomicUsize;
 /// Before anything of the program's runs on this thread: fills its data, and says so.
 ///
 /// # Safety
@@ -94,11 +102,10 @@ pub(crate) unsafe fn begins(why: Reason) {
         }
     }
 }
-/// This thread ends. If one of the functions ends it once more, that is all. If it's the one that ends the program, nobody hears anything, and our
-/// kernel knows the program's code.
+/// This thread ends. If one of the functions ends it once more, all of them hear of it from the beginning, as on Windows (`ends_inside-ends.json`). If it's the one that ends the program,
+/// nobody hears anything, and our kernel knows the program's code.
 ///
-/// **If it's the last thread, the program ends with this code, and its libraries hear of that too** (`entry_points.json`, "the program returns"). The functions of the
-/// program's own file don't (`tls_rules-returns.json`).
+/// **If it's the last thread, the program ends with this code, and the entry points of its libraries hear of that too** (`entry_points.json`, "the program returns"). No function in a list does.
 ///
 /// Bare: what the program means by a code, only it knows.
 pub(crate) fn thread_ends(code: u32) {
@@ -110,19 +117,15 @@ pub(crate) fn thread_ends(code: u32) {
         };
         let has_ended = its.has_ended();
         if *has_ended == GOES_ON {
-            *has_ended = HAS_HEARD;
             calls(its, Reason::ThreadEnds)
         }
-        let libraries = Its {
-            files: its.files.get(..its.libraries).unwrap_or_default(),
-            ..its
-        };
-        if *has_ended == HAS_HEARD && !libraries.files.is_empty() {
+        // One of the functions can have changed it.
+        if *has_ended == GOES_ON && its.libraries != 0 {
             *has_ended = IS_DONE;
             // In its turn, so two that end at once can't both be the last one. Our kernel never refuses it.
             let (_, [is_last, _]) = asks(NtServiceId::HasDone, [0; 4]);
             if is_last != 0 {
-                carrick_ends_now(libraries.tells_the_end(code))
+                carrick_ends_now(its.tells_the_end(Ends::HasNobodyLeft, code))
             }
         }
         turn.gives_on()
@@ -140,7 +143,7 @@ pub(crate) fn process_ends(code: u32) -> u32 {
         let Some(_turn) = Turn::takes(its) else {
             return code;
         };
-        its.tells_the_end(code)
+        its.tells_the_end(Ends::IsAsked, code)
     }
 }
 impl Its {
@@ -150,8 +153,10 @@ impl Its {
     /// Gives back the code that counts. If one of the functions comes here again, that is the first one, and they don't hear of it twice.
     ///
     /// Bare: what the program means by a code, only it knows.
-    unsafe fn tells_the_end(self, code: u32) -> u32 {
-        let hears = |its: &HearingFile| !its.functions.is_null() || !its.entry.is_null();
+    unsafe fn tells_the_end(self, ends: Ends, code: u32) -> u32 {
+        let hears = |its: &HearingFile| {
+            !its.entry.is_null() || ends == Ends::IsAsked && !its.functions.is_null()
+        };
         if !self.files.iter().any(hears) {
             return code;
         }
@@ -160,7 +165,10 @@ impl Its {
         let (_, [is_first, counts]) = asks(NtServiceId::EndsOthers, words);
         if is_first != 0 {
             *self.has_ended() = IS_DONE;
-            calls(self, Reason::ProcessEnds)
+            let begun = BEGUN.load(Relaxed);
+            for (nth, hears) in turns_at_the_end(ends, begun, self.libraries, self.files.len()) {
+                self.tells_file(nth, Reason::ProcessEnds, hears)
+            }
         }
         // It has 32 bits.
         counts as u32
@@ -200,7 +208,7 @@ impl Turn {
         }
     }
 }
-/// Calls one of a file's functions, or its entry point (`DllMain`). `None` if nobody behind it hears anything.
+/// Calls one of a file's functions, or its entry point (`DllMain`). `None` if the rest of its list hears nothing.
 ///
 /// If a library's entry point says no as the program begins, the program ends with a code of its own. What it says to anything else changes nothing
 /// (`entry_points.json`).
@@ -222,7 +230,7 @@ unsafe fn tells(image: GuestVa, why: Reason, hears: Hears, function: GuestVa) ->
                     carrick_ends_now(CANT_BEGIN)
                 }
             }
-            IfItFails::Stays => {
+            IfItFails::SkipsItsList => {
                 if calls_in_a_frame(image, word, more, function) == STAYED {
                     return None;
                 }
@@ -248,34 +256,36 @@ unsafe extern "system" fn calls_it(
 }
 unsafe fn calls(its: Its, why: Reason) {
     for (nth, hears) in turns(why, its.libraries, its.files.len()) {
-        // SAFETY: each list is in its file, and our loader has seen its end. The functions are the file's.
-        let went_on = its
-            .files
-            .get(nth)
-            .and_then(|file| unsafe { tells_file(file, why, hears) });
-        if went_on.is_none() {
-            return;
+        // SAFETY: as below.
+        unsafe { its.tells_file(nth, why, hears) };
+        if why == Reason::ProcessBegins && hears == Hears::EntryPoint && nth < its.libraries {
+            BEGUN.fetch_add(1, Relaxed);
         }
     }
 }
-/// The same for one file.
-unsafe fn tells_file(file: &HearingFile, why: Reason, hears: Hears) -> Option<()> {
-    // SAFETY: as above.
-    unsafe {
-        match hears {
-            Hears::EntryPoint if file.entry.is_null() => {}
-            Hears::EntryPoint => tells(file.image, why, hears, file.entry)?,
-            Hears::Functions if file.functions.is_null() => {}
-            Hears::Functions => {
-                let mut next = file.functions.as_u64() as *const GuestVa;
-                while !(*next).is_null() {
-                    tells(file.image, why, hears, *next)?;
-                    next = next.add(1)
+impl Its {
+    /// Calls the entry point of one file, or the functions in its list, until one of them fails.
+    unsafe fn tells_file(self, nth: usize, why: Reason, hears: Hears) {
+        let Some(file) = self.files.get(nth) else {
+            return;
+        };
+        // SAFETY: each list is in its file, and our loader has seen its end. The functions are the file's.
+        unsafe {
+            match hears {
+                Hears::EntryPoint if file.entry.is_null() => {}
+                Hears::EntryPoint => {
+                    tells(file.image, why, hears, file.entry);
+                }
+                Hears::Functions if file.functions.is_null() => {}
+                Hears::Functions => {
+                    let mut next = file.functions.as_u64() as *const GuestVa;
+                    while !(*next).is_null() && tells(file.image, why, hears, *next).is_some() {
+                        next = next.add(1)
+                    }
                 }
             }
         }
     }
-    Some(())
 }
 
 /// A function with a frame of 40 bytes that calls the one in its fourth argument with the other three. Its handler is asked about whatever the function's own

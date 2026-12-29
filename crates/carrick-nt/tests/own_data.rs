@@ -10,7 +10,7 @@ use carrick_wire::Writer;
 use common::*;
 
 // Each thread's data is a count, which begins with 0x10, a word, and 128 KiB of zeros. The one function counts how often it's called. When a
-// thread ends, it ends the thread once more, with the count. When the program ends, it terminates that, with both counts.
+// thread ends, it ends the thread twice more, with the count. When the program ends, it terminates that, with both counts.
 //
 // A second thread looks whether its stack is as long as the file says, with the data above it. If not, the program ends with 1, 2 or 3. It has
 // another stack for all that its block says when it ends.
@@ -90,17 +90,20 @@ file!(
     "test edx, edx",
     "je 27f",
     "ret",
-    "26: sub rsp, 40",
-    "mov ecx, [rax]",
+    "26: mov ecx, [rax]",
+    "cmp ecx, 0x14",
+    "jae 28f",
+    "sub rsp, 40",
     "call qword ptr [rip + 53f]",
     "ud2",
+    "28: ret",
     "27: sub rsp, 40",
     "mov edx, [rax + 4]",
     "test edx, edx",
-    "jz 28f",
+    "jz 29f",
     "shl edx, 8",
     "or edx, [rax]",
-    "28: mov rcx, -1",
+    "29: mov rcx, -1",
     "call qword ptr [rip + 56f]",
     "ud2",
 );
@@ -112,7 +115,8 @@ fn with_data(file: &[u8]) -> Vec<u8> {
     entry.put(&40u32).expect("it has room");
     file
 }
-/// Each of the two threads counts from 0x10, and hears twice.
+/// Each of the two threads counts from 0x10. The second hears of its beginning, and three times of its end: each `ExitThread` tells it anew, as on Windows (`ends_inside-ends.json`). The last one's
+/// code counts. The first one hears of the program's beginning and end.
 #[test]
 fn a_function_that_hears_of_an_end_can_end_it() {
     alone(|| {
@@ -122,7 +126,7 @@ fn a_function_that_hears_of_an_end_can_end_it() {
         let end = run(&machine, what).end;
         assert_eq!(end.how, How::Exited, "{:#x}", end.code);
         assert_eq!(
-            end.code, 0x1212,
+            end.code, 0x1312,
             "another count, or another stack: {:#x}",
             end.code
         );

@@ -67,29 +67,6 @@ fn ends(machine: &Machine, question: &str, all: &[Made]) -> (u32, String) {
     let text = String::from_utf8(its.stdout.bytes).expect("letters");
     (its.end.code, text)
 }
-/// A question's lines, as `ends_inside.exe` writes them.
-fn answers(machine: &Machine, question: &str, all: &[Made]) -> String {
-    let (code, text) = ends(machine, question, all);
-    let lines: Vec<_> = text.lines().map(Heard::of).collect();
-    // The first thread writes before there is another.
-    let first = lines.first().map_or("", |line| line.thread);
-    let returns = matches!(all[0].plan, Returns);
-    let mut said = format!("{question}\r\n");
-    for line in &lines {
-        let is_the_end = line.reason == "0" && line.what != "begin";
-        said += &match line.what {
-            "makes" => String::new(),
-            _ if returns && is_the_end => line.says(""),
-            _ if line.thread == first => line.says(", the first thread"),
-            _ => line.says(", its thread"),
-        }
-    }
-    said + &if returns {
-        "  a wait 0x0\r\n".to_owned()
-    } else {
-        format!("  a wait 0x0, and it ends with {code}\r\n")
-    }
-}
 fn made(name: &str, letter: char, names: &[&str], plan: Plan) -> Made {
     Made {
         code: Code::EndsInside,
@@ -113,8 +90,9 @@ const PROGRAM_ENDS: u32 = 0;
 const PROGRAM_BEGINS: u32 = 1;
 const THREAD_BEGINS: u32 = 2;
 const THREAD_ENDS: u32 = 3;
-/// All of them, in the order of the recording.
-fn questions() -> Vec<(&'static str, Vec<Made>)> {
+type Question = (&'static str, Vec<Made>);
+/// Each word of `ends_inside.exe`, with its questions in the order of the recording.
+fn questions() -> [(&'static str, Vec<Question>); 4] {
     let with_one = |plan| made(PROGRAM, 'p', &[A], plan);
     let with_two = |plan| made(PROGRAM, 'p', &[A, B], plan);
     let only_an_entry = Made {
@@ -123,66 +101,86 @@ fn questions() -> Vec<(&'static str, Vec<Made>)> {
     };
     let ends = |whose: Whose, what: Ends| When(PROGRAM_BEGINS, whose, what);
     let leaves = |reason: u32, whose: Whose| When(reason, whose, TheThread);
-    vec![
+    [
         (
-            "the program returns, and its library has only an entry point",
-            vec![with_one(Returns), only_an_entry],
-        ),
-        (
-            "the program returns, and its library has a list too",
-            vec![with_one(Returns), a(Nothing)],
-        ),
-        (
-            "the first library's function ends the program as it starts",
-            vec![with_two(Nothing), a(ends(Function, TheProgram)), b(Nothing)],
-        ),
-        (
-            "the first library's entry point",
+            "ends_inside-returns.json",
             vec![
-                with_two(Nothing),
-                a(ends(EntryPoint, TheProgram)),
-                b(Nothing),
+                (
+                    "the program returns, and its library has only an entry point",
+                    vec![with_one(Returns), only_an_entry],
+                ),
+                (
+                    "the program returns, and its library has a list too",
+                    vec![with_one(Returns), a(Nothing)],
+                ),
             ],
         ),
         (
-            "the second library's function",
-            vec![with_two(Nothing), a(Nothing), b(ends(Function, TheProgram))],
-        ),
-        (
-            "the second library's entry point",
+            "ends_inside.json",
             vec![
-                with_two(Nothing),
-                a(Nothing),
-                b(ends(EntryPoint, TheProgram)),
+                (
+                    "the first library's function ends the program as it starts",
+                    vec![with_two(Nothing), a(ends(Function, TheProgram)), b(Nothing)],
+                ),
+                (
+                    "the first library's entry point",
+                    vec![
+                        with_two(Nothing),
+                        a(ends(EntryPoint, TheProgram)),
+                        b(Nothing),
+                    ],
+                ),
+                (
+                    "the second library's function",
+                    vec![with_two(Nothing), a(Nothing), b(ends(Function, TheProgram))],
+                ),
+                (
+                    "the second library's entry point",
+                    vec![
+                        with_two(Nothing),
+                        a(Nothing),
+                        b(ends(EntryPoint, TheProgram)),
+                    ],
+                ),
+                (
+                    "the program's own function",
+                    vec![with_two(ends(Function, TheProgram)), a(Nothing), b(Nothing)],
+                ),
             ],
         ),
         (
-            "the program's own function",
-            vec![with_two(ends(Function, TheProgram)), a(Nothing), b(Nothing)],
+            "ends_inside-begins.json",
+            vec![
+                (
+                    "the library's function ends a thread as it begins",
+                    vec![with_one(Nothing), a(leaves(THREAD_BEGINS, Function))],
+                ),
+                (
+                    "the library's entry point",
+                    vec![with_one(Nothing), a(leaves(THREAD_BEGINS, EntryPoint))],
+                ),
+                (
+                    "the program's own function",
+                    vec![with_one(leaves(THREAD_BEGINS, Function)), a(Nothing)],
+                ),
+            ],
         ),
         (
-            "the library's function ends a thread as it begins",
-            vec![with_one(Nothing), a(leaves(THREAD_BEGINS, Function))],
-        ),
-        (
-            "the library's entry point",
-            vec![with_one(Nothing), a(leaves(THREAD_BEGINS, EntryPoint))],
-        ),
-        (
-            "the program's own function",
-            vec![with_one(leaves(THREAD_BEGINS, Function)), a(Nothing)],
-        ),
-        (
-            "the library's function ends a thread as it ends",
-            vec![with_one(Nothing), a(leaves(THREAD_ENDS, Function))],
-        ),
-        (
-            "the library's entry point",
-            vec![with_one(Nothing), a(leaves(THREAD_ENDS, EntryPoint))],
-        ),
-        (
-            "the program's own function",
-            vec![with_one(leaves(THREAD_ENDS, Function)), a(Nothing)],
+            "ends_inside-ends.json",
+            vec![
+                (
+                    "the library's function ends a thread as it ends",
+                    vec![with_one(Nothing), a(leaves(THREAD_ENDS, Function))],
+                ),
+                (
+                    "the library's entry point",
+                    vec![with_one(Nothing), a(leaves(THREAD_ENDS, EntryPoint))],
+                ),
+                (
+                    "the program's own function",
+                    vec![with_one(leaves(THREAD_ENDS, Function)), a(Nothing)],
+                ),
+            ],
         ),
     ]
 }
@@ -200,33 +198,56 @@ fn on_windows(name: &str) -> Vec<String> {
     all
 }
 /// Asks all of them here, and compares each with the recording.
-fn compares(name: &'static str, ask: impl FnOnce(&Machine) -> Vec<String> + Send + 'static) {
-    alone(move || {
-        let machine = machine(2);
-        let ours = ask(&machine);
-        nothing_is_left(machine);
-        println!("{}", ours.concat());
-        let mut wrong = String::new();
-        let windows = on_windows(name);
-        assert_eq!(ours.len(), windows.len(), "it asked something else");
-        for (ours, windows) in ours.iter().zip(&windows) {
-            if ours != windows {
-                wrong += &format!("ours:\n{ours}windows:\n{windows}")
-            }
+fn compares(name: &str, ours: &[String]) {
+    println!("{}", ours.concat());
+    let mut wrong = String::new();
+    let windows = on_windows(name);
+    assert_eq!(ours.len(), windows.len(), "it asked something else");
+    for (ours, windows) in ours.iter().zip(&windows) {
+        if ours != windows {
+            wrong += &format!("ours:\n{ours}windows:\n{windows}")
         }
-        assert!(wrong.is_empty(), "Windows says something else\n{wrong}");
-    })
+    }
+    assert!(wrong.is_empty(), "Windows says something else\n{wrong}");
 }
+/// The one difference is on purpose (`docs/windows.md`): on Windows a function that ends its own thread keeps the turn for good, and the program stands still at its end. Here the thread's
+/// end gives it on. So the program's end is told, and it ends.
+const STANDS_STILL: &str = "  a wait 0x102, and it ends with 259\r\n";
+const GOES_ON: &str = "  a tls   0 third 0, the first thread\r
+  a entry 0 third 1, the first thread\r
+  p tls   0 third 0, the first thread\r
+  a wait 0x0, and it ends with 7\r
+";
 #[test]
 fn whoever_ends_something_inside_a_function_does_as_on_windows() {
-    compares("ends_inside.json", move |machine| {
-        let all = questions();
-        let ask = |(question, all): &(&str, Vec<Made>)| answers(machine, question, all);
-        all.iter().map(ask).collect()
+    alone(|| {
+        let machine = machine(2);
+        let ask = |(question, all): &Question| {
+            let (code, text) = ends(&machine, question, all);
+            format!(
+                "{question}\r\n{}  a wait 0x0, and it ends with {code}\r\n",
+                tells(&text)
+            )
+        };
+        let ours = questions().map(|(name, all)| {
+            let gives_on = ["ends_inside-begins.json", "ends_inside-ends.json"].contains(&name);
+            let said = all
+                .iter()
+                .map(ask)
+                .map(|its| match its.strip_suffix(GOES_ON) {
+                    Some(before) if gives_on => format!("{before}{STANDS_STILL}"),
+                    Some(_) | None => its,
+                });
+            (name, said.collect::<Vec<_>>())
+        });
+        nothing_is_left(machine);
+        for (name, ours) in ours {
+            compares(name, &ours)
+        }
     })
 }
 
-/// The lines as `fails_inside.exe` writes them. Several files hear of a thread's beginning in no fixed order there, so those lines come by letter.
+/// The lines as both programs write them. In `fails_inside.exe` several files hear of a thread's beginning in no fixed order, so those lines come by letter.
 fn tells(text: &str) -> String {
     let lines: Vec<_> = text.lines().map(Heard::of).collect();
     let first = lines.first().map_or("", |line| line.thread);
@@ -300,9 +321,11 @@ fn whoever_fails_inside_a_function_does_as_on_windows() {
             FailsOnce(PROGRAM_ENDS, Function),
         ),
     ];
-    compares("fails_inside.json", move |machine| {
-        questions
-            .map(|(question, first, second)| ask(machine, question, first, second))
-            .to_vec()
+    alone(move || {
+        let machine = machine(2);
+        let ours =
+            questions.map(|(question, first, second)| ask(&machine, question, first, second));
+        nothing_is_left(machine);
+        compares("fails_inside.json", &ours)
     })
 }

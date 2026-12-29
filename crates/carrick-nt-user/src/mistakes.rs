@@ -229,4 +229,10 @@ carrick_wire::mistakes! {
     /// This is a mistake in the rule alone. The kept `ntdll.dll` never has it: a mistake is chosen while a test runs, and a library in a program knows nothing of that. The kept file
     /// also is the one that everybody gets, so there is no second one with mistakes. What it does with such an exception, `turns.rs` and `windows.rs` look at on KVM.
     AnExceptionLeavesAThreadsEnd => ["carrick-nt-user an_exception_at_an_end_stays_there" says "a frame around `ExitThread` could take it"];
+    /// A function fails as the program or a thread begins, and that ends the program.
+    ABadBeginningEndsTheProgram => ["carrick-nt-user a_list_that_fails_stops_nobody_else" says "the program goes on without it"];
+    /// The program ends in the middle of its start, and a library hears of that although it has never begun.
+    WhoHasNotBegunHearsOfTheEnd => ["carrick-nt-user who_has_begun_hears_of_the_end" says "it hasn't begun"];
+    /// The last thread returns. The functions in the lists have heard of its end, and then they hear of the program's.
+    AListHearsOfTheLastThreadTwice => ["carrick-nt-user only_entry_points_hear_that_nobody_is_left" says "a list hears of it too"];
 }

@@ -1,5 +1,7 @@
 //! The data that each thread has of its own.
-use carrick_nt_user::{AboveStack, Hears, IfItFails, Reason, if_it_fails, turns};
+use carrick_nt_user::{
+    AboveStack, Ends, Hears, IfItFails, Reason, if_it_fails, turns, turns_at_the_end,
+};
 
 const STEP: u64 = 64 << 10;
 #[test]
@@ -82,41 +84,65 @@ fn an_end_is_told_the_other_way_round() {
         assert_eq!(said(why, "p"), "pP");
     }
 }
+/// A letter for each of them, large for an entry point. The last file is the program's own.
+fn letters(turns: impl Iterator<Item = (usize, Hears)>, files: &str) -> String {
+    let said = turns.map(|(nth, hears)| match hears {
+        Hears::Functions => files[nth..=nth].to_owned(),
+        Hears::EntryPoint => files[nth..=nth].to_uppercase(),
+    });
+    said.collect()
+}
+/// `ends_inside.json`: somebody ends the program as it starts.
+#[test]
+fn who_has_begun_hears_of_the_end() {
+    for (begun, who) in [(0, "pP"), (1, "aApP"), (2, "bBaApP")] {
+        let said = letters(turns_at_the_end(Ends::IsAsked, begun, 2, 3), "abp");
+        assert_eq!(said, who, "it hasn't begun");
+    }
+}
+/// `ends_inside-returns.json`. An entry point of the program's own file is none of a library: our loader never writes one down.
+#[test]
+fn only_entry_points_hear_that_nobody_is_left() {
+    let said = |begun| letters(turns_at_the_end(Ends::HasNobodyLeft, begun, 2, 2), "ab");
+    assert_eq!(said(2), "BA", "a list hears of it too");
+    assert_eq!(said(1), "A");
+}
 /// Whoever ends a program sees the code of its end. So an exception on the way out never comes to a frame that thinks it's still running, and one in a library's
 /// entry point is what the program ends with.
 #[test]
 fn an_exception_at_the_end_stays_there() {
-    let at_the_end = |hears| if_it_fails(Reason::ProcessEnds, hears);
     assert_eq!(
-        at_the_end(Hears::Functions),
-        IfItFails::Stays,
+        if_it_fails(Reason::ProcessEnds, Hears::Functions),
+        IfItFails::SkipsItsList,
         "a frame further up could take it"
     );
-    assert_eq!(
-        at_the_end(Hears::EntryPoint),
-        IfItFails::Counts,
-        "whoever started it hears of a good end"
-    );
-    assert_eq!(
-        if_it_fails(Reason::ProcessBegins, Hears::EntryPoint),
-        IfItFails::CantBegin
-    );
-    for (why, hears) in [
-        (Reason::ProcessBegins, Hears::Functions),
-        (Reason::ThreadBegins, Hears::Functions),
-        (Reason::ThreadBegins, Hears::EntryPoint),
-    ] {
-        assert_eq!(if_it_fails(why, hears), IfItFails::GoesUp);
+    for why in [Reason::ProcessEnds, Reason::ThreadEnds] {
+        assert_eq!(
+            if_it_fails(why, Hears::EntryPoint),
+            IfItFails::Counts,
+            "whoever started it hears of a good end"
+        );
     }
 }
 /// Otherwise a frame of the program could take it, and the thread would go on behind its own end.
 #[test]
 fn an_exception_at_an_end_stays_there() {
-    for hears in [Hears::Functions, Hears::EntryPoint] {
+    assert_eq!(
+        if_it_fails(Reason::ThreadEnds, Hears::Functions),
+        IfItFails::SkipsItsList,
+        "a frame around `ExitThread` could take it"
+    );
+}
+#[test]
+fn a_list_that_fails_stops_nobody_else() {
+    for why in [Reason::ProcessBegins, Reason::ThreadBegins] {
         assert_eq!(
-            if_it_fails(Reason::ThreadEnds, hears),
-            IfItFails::Stays,
-            "a frame around `ExitThread` could take it"
+            if_it_fails(why, Hears::Functions),
+            IfItFails::SkipsItsList,
+            "the program goes on without it"
         );
     }
+    let entry = |why| if_it_fails(why, Hears::EntryPoint);
+    assert_eq!(entry(Reason::ProcessBegins), IfItFails::CantBegin);
+    assert_eq!(entry(Reason::ThreadBegins), IfItFails::GoesUp);
 }

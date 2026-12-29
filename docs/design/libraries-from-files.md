@@ -62,6 +62,7 @@ change between the look and the use, because the host has its own copy by then.
 - **A new thread** calls all of them with `DLL_THREAD_ATTACH` before its own function, and with `DLL_THREAD_DETACH` when it returns or calls `ExitThread`. A thread that is
   ended by another one doesn't.
 - **At the end** (`ExitProcess`) all other threads go first. Then the last one calls each entry point with `DLL_PROCESS_DETACH`, in the reverse order of the start. The program's own `.tls` functions come last here too. `TerminateProcess` calls nobody.
+- **If the program ends in the middle of its start,** only libraries that have come to the end of their own beginning hear of it, and the program's own list always (`ends_inside`). Our `ntdll` counts them in the first thread's turn.
 
 Our `ntdll` does all of this already for the functions in a program's own `.tls` section (`own_data.rs`). The new part is a list of files instead of one.
 
@@ -104,8 +105,9 @@ What can happen:
 | A function makes a thread, or waits for one to run or to end | Both stand still for good, as Microsoft's page warns. Whoever runs the program can end it |
 | A function ends its own thread | It has the mutex already and takes it a second time, so it doesn't wait for itself. Our kernel gives it on when the thread has gone, and the next one hears that its owner has ended. Windows doesn't give it on (`leaves`), and we do on purpose |
 | A function leaves with a jump and doesn't come back | Its thread keeps the mutex until it ends |
-| A function fails as its thread ends | The exception stays inside, as at the program's end: no frame around `ExitThread` hears of it, the thread ends with its own code and lets the mutex go like any other. As on Windows (`ends_below`). So no exception leaves the mutex with a thread that goes on |
-| A function fails as its thread or the program begins | Nobody of the program is below it yet. If its filter takes the exception, the function goes on, still in its turn. Otherwise the program ends |
+| A function fails | The exception stays inside, and only the rest of its own list hears nothing. Everything else goes on: the entry point of its file, all other files, the thread or the program, and its thread lets the mutex go like any other. As on Windows (`fails_inside`, `ends_below`, `end_asks-crashes`). So no exception leaves the mutex with a thread that goes on |
+| An entry point fails | As the program starts, it ends with 0xc0000142, and as a thread or the program ends, with the exception's code (`entry_points`, `fails_inside`). As a thread begins, the program's filter is asked. If that takes it, the function goes on, still in its turn |
+| A function ends its thread while that ends | All hear of the end once more, from the first on (`ends_inside-ends`). The thread says only once that it's done |
 | A function ends the program | It has the mutex. All other threads go, also those in the line, and each function hears of the end once. |
 | Two threads call `ExitProcess` | The first one in the line ends the other one with all others, and its code counts |
 | `ExitProcess` while another thread is inside | It waits in the line until that function has come to its end. Only then are the others ended. Windows does so (`exits`) |
@@ -127,7 +129,7 @@ two that end at once must not both say yes, or both no. **Our kernel owns the an
 - **A thread counts from the hold in which it comes,** before it has begun, and also if it was made suspended and never begins. While it's there, nobody is the last one. The program goes on as well, as on Windows.
 - **It's done once it says so, in its turn.** That comes after its functions have heard of its end, and before it lets the mutex go. The kernel takes one off the count and says in the same hold whether that was the last one. Each thread says it once, and our `ntdll` says it only while the thread has the mutex.
 - **"You are the last one" stays true.** Only a thread can make another one. If the count is at 0, no thread is left that could, but the one that has just heard it. That one tells the kernel that the program is ending, as `ExitProcess` does, before it calls anything. From then on nobody gets a new thread, not even that one.
-- **Then that thread calls the entry points for the program's end,** still in its turn, and ends the program with its own code.
+- **Then that thread calls the entry points of the libraries for the program's end,** and no list, still in its turn, and ends the program with its own code.
 - **If a function fails as the thread ends,** the thread says that it's done all the same.
 
 `one_thread_is_the_last` in `threads/tests.rs` goes through every order in which up to four threads come and go, with some that are made in the middle and some that never begin. Exactly one is the last, and nobody comes after it. `a_thread_that_has_not_begun_is_not_forgotten` asks it of a real program.
@@ -137,7 +139,7 @@ Microsoft's page speaks of entry points.
 
 Other tests: `one_at_a_time.exe` against its recordings, but for `leaves`, where the test expects our answer and names the difference, and a program with such functions that makes and ends threads for 2,000 rounds, after which our kernel has as much in use as after 1,000.
 
-Planted mistakes: nobody takes the mutex, so the program's end doesn't wait either; nobody lets it go; it stays with a thread that has ended itself; a mutex whose owner has ended counts as an error; an exception leaves a thread's end.
+Planted mistakes: nobody takes the mutex, so the program's end doesn't wait either; nobody lets it go; it stays with a thread that has ended itself; a mutex whose owner has ended counts as an error; an exception leaves a thread's end or the program's; a list that fails at a beginning ends the program; a library that hasn't begun hears of the end; the lists hear of the program's end when nobody is left.
 
 Two more can't be planted. That the list is asked a second time would be a mistake in our `ntdll`, and that one is kept as it's built. `a_thread_that_runs_has_no_turn` has a function that empties the list, and fails then. That the first thread which needs the mutex makes it can't be written:
 a process has its mutex as a field that is never empty.

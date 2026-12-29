@@ -49,6 +49,39 @@ pub fn turns(why: Reason, libraries: usize, files: usize) -> impl Iterator<Item 
     })
 }
 
+/// How a program ends that tells its files of it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ends {
+    /// Somebody calls `ExitProcess`.
+    IsAsked,
+    /// Its last thread has ended. Every list has heard of that already.
+    HasNobodyLeft,
+}
+/// Who hears that the program ends, as [`turns`] has it for everything else.
+///
+/// Only a library that has come to the end of its own beginning hears of it, and the program's own list always does, even if it has never heard of the beginning (`ends_inside.json`). If the last
+/// thread has just ended, no list hears of it, only the entry points (`ends_inside-returns.json`, `tls_rules-returns.json`).
+///
+/// Bare: a count of libraries that have begun, one of all libraries, and one of all files.
+pub fn turns_at_the_end(
+    ends: Ends,
+    begun: usize,
+    libraries: usize,
+    files: usize,
+) -> impl Iterator<Item = (usize, Hears)> {
+    turns(Reason::ProcessEnds, libraries, files).filter(move |&(nth, hears)| {
+        let is_there = nth < begun || nth >= libraries || wrong!(WhoHasNotBegunHearsOfTheEnd);
+        is_there
+            && match (ends, hears) {
+                (Ends::IsAsked, Hears::Functions | Hears::EntryPoint)
+                | (Ends::HasNobodyLeft, Hears::EntryPoint) => true,
+                (Ends::HasNobodyLeft, Hears::Functions) => {
+                    wrong!(AListHearsOfTheLastThreadTwice)
+                }
+            }
+    })
+}
+
 /// What follows if a function that hears of something has an exception that none of its own frames takes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum IfItFails {
@@ -56,28 +89,36 @@ pub enum IfItFails {
     GoesUp,
     /// The program ends with `STATUS_DLL_INIT_FAILED`.
     CantBegin,
-    /// The program ends with the code that it wanted to end with.
-    Stays,
+    /// The rest of its own list hears nothing. The entry point of its file does, and so do all other files, and nothing else follows.
+    SkipsItsList,
     /// The program ends with the exception's code.
     Counts,
 }
-/// All of that is on Windows. In the last three nobody further up is asked, and those behind the function hear nothing (`entry_points.json`, `end_asks-crashes.json`,
-/// `caught_ends-filter.json`). A thread's end is `ends_inside-frame.json`.
+/// All of that is on Windows. In the last three no frame further up is asked. For a list: `end_asks-crashes.json`, `caught_ends-filter.json`, `ends_below.json`, `list_fails.json` and
+/// `fails_inside.json`. For an entry point: `entry_points.json`, and `fails_inside.json` for a thread's end.
 pub fn if_it_fails(why: Reason, hears: Hears) -> IfItFails {
     match (why, hears) {
-        (Reason::ProcessBegins, Hears::EntryPoint) => IfItFails::CantBegin,
-        (Reason::ProcessEnds, Hears::EntryPoint) if !wrong!(NoExceptionAtTheEndCounts) => {
-            IfItFails::Counts
-        }
         (Reason::ProcessEnds, Hears::Functions) if wrong!(AnExceptionLeavesTheEnd) => {
             IfItFails::GoesUp
         }
         (Reason::ThreadEnds, _) if wrong!(AnExceptionLeavesAThreadsEnd) => IfItFails::GoesUp,
-        (Reason::ThreadEnds | Reason::ProcessEnds, Hears::EntryPoint | Hears::Functions) => {
-            IfItFails::Stays
+        (Reason::ProcessBegins | Reason::ThreadBegins, Hears::Functions)
+            if wrong!(ABadBeginningEndsTheProgram) =>
+        {
+            IfItFails::GoesUp
         }
-        (Reason::ProcessBegins, Hears::Functions)
-        | (Reason::ThreadBegins, Hears::EntryPoint | Hears::Functions) => IfItFails::GoesUp,
+        (
+            Reason::ProcessBegins | Reason::ThreadBegins | Reason::ThreadEnds | Reason::ProcessEnds,
+            Hears::Functions,
+        ) => IfItFails::SkipsItsList,
+        (Reason::ProcessBegins, Hears::EntryPoint) => IfItFails::CantBegin,
+        (Reason::ThreadBegins, Hears::EntryPoint) => IfItFails::GoesUp,
+        (Reason::ThreadEnds | Reason::ProcessEnds, Hears::EntryPoint)
+            if wrong!(NoExceptionAtTheEndCounts) =>
+        {
+            IfItFails::SkipsItsList
+        }
+        (Reason::ThreadEnds | Reason::ProcessEnds, Hears::EntryPoint) => IfItFails::Counts,
     }
 }
 
