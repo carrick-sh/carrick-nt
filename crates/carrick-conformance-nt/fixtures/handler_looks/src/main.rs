@@ -64,9 +64,10 @@ const CONTINUE_SEARCH: i32 = 0;
 /// What a frame's handler answers.
 const GO_ON: u32 = 0;
 const ASK_THE_NEXT: u32 = 1;
-/// The carry flag, and the one for the sign.
-const FLAGS: u32 = 0x81;
-/// As a program begins with it, and with the two bits that say how it rounds.
+/// The carry flag, the one for zero and the one for the sign. No sum is zero and below it, so nobody but our handler sets all of them.
+const FLAGS: u32 = 0xc1;
+/// As a program begins with it, and then with the two bits that say how it rounds.
+const AS_IT_BEGINS: u32 = 0x1f80;
 const ROUNDS_UP: u32 = 0x5f80;
 const ROUNDS_DOWN: u32 = 0x3f80;
 const UNDEFINED: i32 = 0xc000_001d_u32 as i32;
@@ -148,17 +149,52 @@ unsafe extern "system" fn raises() {
     RaiseException(0xe000_0001, 0, 0, null());
 }
 
+/// Whose value it is, and never the value: Windows' own can be an address, and that is another one in each run.
+fn whose(value: u64, ours: [u64; 3]) -> &'static str {
+    let [program, first, second] = ours;
+    if value == program {
+        "the program's"
+    } else if value == first {
+        "the first handler's"
+    } else if value == second {
+        "the second handler's"
+    } else {
+        "another"
+    }
+}
+/// No register has it.
+const NOBODYS: u64 = 0x5555;
+fn mxcsr(value: u32) -> &'static str {
+    let ours = [AS_IT_BEGINS, ROUNDS_UP, ROUNDS_DOWN];
+    whose(value.into(), ours.map(u64::from))
+}
+fn rbx(value: u64) -> &'static str {
+    whose(value, [0x1111, 0xaaaa, NOBODYS])
+}
+fn r10(value: u64) -> &'static str {
+    whose(value, [0x2222, 0xbbbb, NOBODYS])
+}
+fn xmm6(value: u64) -> &'static str {
+    whose(value, [0x3333, 0xcccc, NOBODYS])
+}
+fn xmm0(value: u64) -> &'static str {
+    whose(value, [0x4444, 0xdddd, NOBODYS])
+}
+
 unsafe fn sees(who: &str, its: &CONTEXT) {
     say!(
-        "  {} sees flags {:#x} mxcsr {:#x} {:#x} rbx {:#x} r10 {:#x} xmm6 {:#x} xmm0 {:#x}",
+        "  {} sees the first one's flags: {}, mxcsr {} and {}",
         who,
-        its.EFlags & FLAGS,
-        its.MxCsr,
-        its.Anonymous.FltSave.MxCsr,
-        its.Rbx,
-        its.R10,
-        its.Anonymous.Anonymous.Xmm6.Low,
-        its.Anonymous.Anonymous.Xmm0.Low
+        its.EFlags & FLAGS == FLAGS,
+        mxcsr(its.MxCsr),
+        mxcsr(its.Anonymous.FltSave.MxCsr)
+    );
+    say!(
+        "    rbx {}, r10 {}, xmm6 {}, xmm0 {}",
+        rbx(its.Rbx),
+        r10(its.R10),
+        xmm6(its.Anonymous.Anonymous.Xmm6.Low),
+        xmm0(its.Anonymous.Anonymous.Xmm0.Low)
     );
 }
 #[no_mangle]
@@ -231,17 +267,24 @@ unsafe fn asks(question: &str, changes: [bool; 2], raises: u32) {
     let has = |nth: usize| HAS[nth].load(SeqCst);
     if raises == 0 {
         say!(
-            "  the program has flags {:#x} mxcsr {:#x} rbx {:#x} r10 {:#x} xmm6 {:#x} xmm0 {:#x}",
-            has(0) & u64::from(FLAGS),
-            has(1),
-            has(2),
-            has(3),
-            has(4),
-            has(5)
+            "  the program has the first one's flags: {}, mxcsr {}",
+            has(0) & u64::from(FLAGS) == u64::from(FLAGS),
+            mxcsr(has(1) as u32)
+        );
+        say!(
+            "    rbx {}, r10 {}, xmm6 {}, xmm0 {}",
+            rbx(has(2)),
+            r10(has(3)),
+            xmm6(has(4)),
+            xmm0(has(5))
         );
     } else {
         // The other registers are the function's own, which raises it.
-        say!("  the program has rbx {:#x} xmm6 {:#x}", has(2), has(4));
+        say!(
+            "  the program has rbx {}, xmm6 {}",
+            rbx(has(2)),
+            xmm6(has(4))
+        );
     }
 }
 unsafe fn distances(question: &str, raises: u32) {

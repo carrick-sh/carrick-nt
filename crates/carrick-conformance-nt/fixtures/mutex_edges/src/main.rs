@@ -307,10 +307,17 @@ unsafe fn line() {
     say!("  and in the end: {}", ORDER.load(SeqCst));
 
     WaitForSingleObject(its, INFINITE);
+    // With a thread that runs it would depend on who is faster: on real Windows the one that lets go got it back in 17 of 20 runs.
     let threads = waiting(its);
+    threads.map(|thread| SuspendThread(thread));
+    Sleep(A_WHILE);
     ReleaseMutex(its);
-    takes("three wait: let it go and take it at once", its);
+    takes(
+        "three wait and are suspended: let it go and take it at once",
+        its,
+    );
     ReleaseMutex(its);
+    threads.map(|thread| ResumeThread(thread));
     threads.map(|thread| ends(thread));
 }
 

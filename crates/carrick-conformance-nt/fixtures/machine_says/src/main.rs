@@ -197,8 +197,9 @@ unsafe fn processes() {
             found += 1;
             parent = its.th32ParentProcessID;
             say!(
-                "  the program: {} threads, priority {}, flags {}, name {}",
-                its.cntThreads,
+                "  the program: at least one thread: {}, priority {}, flags {}, name {}",
+                // Windows may have helpers of its own in it, now one more and now one less.
+                its.cntThreads >= 1,
                 its.pcPriClassBase,
                 its.dwFlags,
                 Units(&its.szExeFile)
