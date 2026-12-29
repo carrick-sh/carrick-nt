@@ -7,7 +7,7 @@ use carrick::LaunchSpec;
 use carrick_arch::{PAGE, Pages, Rights, UserVa, VaRange};
 use carrick_nt_abi::{GuestVa, LoadedImage, NtHandle, OurParameters, Rva, ThreadData, ThreadSlots};
 use carrick_nt_payload::{Lie, Part, Region, Start};
-use carrick_nt_user::{BEHIND_THE_SETS, REGION as HEAP_LEN, is_a_set, room};
+use carrick_nt_user::{BEHIND_THE_SETS, REGION as HEAP_LEN, is_a_set, large_name, room};
 use carrick_pe_loader::{
     ExportError, ExportProvider, ExportTarget, ImportError, ImportSymbolRef, MappedRegion,
     MappingError, MappingPlan, PageProtection, PeError, PeExportProvider, PeHeaders, PeLoader,
@@ -352,10 +352,16 @@ impl Layout {
         if environment.iter().any(bad) {
             return Err(BadProgram::Environment);
         }
-        let environment: Vec<_> = environment
+        let mut environment: Vec<_> = environment
             .iter()
             .map(|(name, value)| (&**name, &**value))
             .collect();
+        // As on Windows, where a program finds them in the order of their large letters and puts a new one into its place.
+        if !wrong!(TheEnvironmentHasNoOrder) {
+            environment.sort_by_cached_key(|(name, _)| -> Vec<u16> {
+                large_name(name.encode_utf16()).collect()
+            });
+        }
         let blocks = ProcessMemoryImage::build(&ProcessMemoryConfig {
             teb_va: VirtualAddress::new(THREAD_AT),
             peb_va: VirtualAddress::new(PROCESS_AT),
