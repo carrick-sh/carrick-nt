@@ -180,6 +180,9 @@ record! {
         pub standard_error: NtHandle,
         /// The variables, as `GetEnvironmentStringsW` gives them.
         pub environment: GuestVa,
+        /// The folder in which it begins: what is behind `C:\`, without a backslash at its end. Our `ntdll` goes there before anything of the program's
+        /// runs.
+        pub folder: UnicodeString,
         /// The program and our libraries, until our `ntdll` loads libraries itself.
         pub images: [LoadedImage; OurParameters::IMAGES],
         /// How long a thread's stack is if its maker doesn't say. The program's file says so (`SizeOfStackReserve`).

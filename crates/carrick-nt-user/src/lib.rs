@@ -23,6 +23,7 @@ mod path;
 mod process;
 mod registers;
 mod slots;
+mod start;
 mod texts;
 mod told;
 mod unwind;
@@ -51,6 +52,10 @@ pub use path::{DRIVE_LETTER, LONGEST_PATH, Spot, WholePath, is_a_name};
 pub use process::{ControlHandlers, CpuSays, ErrorMode, Reports, can, guarantee};
 pub use registers::{Before, Register, Registers, Vector, VectorRegister, only_what_counts};
 pub use slots::{Change, Slots};
+pub use start::{
+    Attribute, AttributesHead, HandlesAt, LONGEST_ENVIRONMENT, LONGEST_LINE, Line, Standard,
+    StartFlags, StartupInfo, environment_len,
+};
 pub use texts::{CODE_PAGE, Into, Length, Rewrite};
 pub use told::Told;
 pub use unwind::{

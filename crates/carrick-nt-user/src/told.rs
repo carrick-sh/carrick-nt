@@ -1,5 +1,6 @@
 //! What a program is told as it starts, as it lies in its memory. The host writes that for the first program, and our `kernel32` for one that a
 //! program starts.
+use crate::Line;
 use carrick_nt_abi::{GuestVa, OurParameters, RtlUserProcessParameters, UnicodeString};
 use carrick_wire::{Writer, wrong};
 
@@ -12,10 +13,12 @@ pub struct Told<'a> {
     /// Where the program thinks that its file is. Without a zero.
     pub path: &'a [u16],
     /// All of it, the program's own name too. Without a zero.
-    pub command_line: &'a [u16],
+    pub command_line: Line<'a>,
+    /// The folder in which it begins: what is behind `C:\`, without a backslash at its end.
+    pub folder: &'a [u16],
     /// Every variable with its zero, and one more zero behind the last, as `GetEnvironmentStringsW` gives them.
     pub environment: &'a [u16],
-    /// What our libraries need. Where the environment lies, [`write`](Told::write) knows, so that doesn't count here.
+    /// What our libraries need. Where the environment and the folder lie, [`write`](Told::write) knows, so that doesn't count here.
     pub ours: OurParameters,
 }
 /// Where each thing lies, counted from the beginning.
@@ -24,35 +27,38 @@ pub struct Told<'a> {
 struct Places {
     path: usize,
     command_line: usize,
+    folder: usize,
     environment: usize,
     end: usize,
 }
-/// Where the next text begins, behind one with so many units and `more` behind them.
+/// Where the next text begins, behind one of `units` and `more` behind them.
 ///
 /// Bare: counts of bytes and units.
-fn behind(from: usize, text: &[u16], more: usize) -> Option<usize> {
-    let units = text.len().checked_add(more)?;
+fn behind(from: usize, units: usize, more: usize) -> Option<usize> {
+    let units = units.checked_add(more)?;
     let end = from.checked_add(units.checked_mul(size_of::<u16>())?)?;
     end.checked_next_multiple_of(STEP)
 }
 /// `None` if it's longer than such a text can say.
 ///
-/// Bare: a text in UTF-16.
-fn text(its: &[u16], at: GuestVa) -> Option<UnicodeString> {
+/// Bare: a count of units, without the zero.
+fn text(units: usize, at: GuestVa) -> Option<UnicodeString> {
     let zero = if wrong!(ATextHasNoZero) { 0 } else { 1 };
     let bytes = |units: usize| u16::try_from(units.checked_mul(size_of::<u16>())?).ok();
-    let all = bytes(its.len().checked_add(zero)?)?;
-    Some(UnicodeString::new(bytes(its.len())?, all, at))
+    let all = bytes(units.checked_add(zero)?)?;
+    Some(UnicodeString::new(bytes(units)?, all, at))
 }
 impl Told<'_> {
     fn places(&self) -> Option<Places> {
         let path = size_of::<RtlUserProcessParameters>();
-        let command_line = behind(path, self.path, 1)?;
-        let environment = behind(command_line, self.command_line, 1)?;
-        let end = behind(environment, self.environment, 0)?;
+        let command_line = behind(path, self.path.len(), 1)?;
+        let folder = behind(command_line, self.command_line.len(), 1)?;
+        let environment = behind(folder, self.folder.len(), 1)?;
+        let end = behind(environment, self.environment.len(), 0)?;
         Some(Places {
             path,
             command_line,
+            folder,
             environment,
             end,
         })
@@ -70,30 +76,34 @@ impl Told<'_> {
         let places = self.places()?;
         let there = |place: usize| at.checked_add(u64::try_from(place).ok()?);
         let head = RtlUserProcessParameters {
-            image_path_name: text(self.path, there(places.path)?)?,
-            command_line: text(self.command_line, there(places.command_line)?)?,
+            image_path_name: text(self.path.len(), there(places.path)?)?,
+            command_line: text(self.command_line.len(), there(places.command_line)?)?,
             ours: OurParameters {
                 environment: there(places.environment)?,
+                folder: text(self.folder.len(), there(places.folder)?)?,
                 ..self.ours
             },
             ..RtlUserProcessParameters::default()
         };
         let mut to = Writer::new(into);
         to.put(&head)?;
-        for (its, zero, end) in [
-            (self.path, &[0][..], places.command_line),
-            (self.command_line, &[0], places.environment),
-            (self.environment, &[], places.end),
-        ] {
-            for unit in its.iter().chain(zero) {
-                to.put(unit)?
-            }
-            while to.len() < end {
-                to.put(&0u16)?
-            }
-        }
-        Some(())
+        puts(&mut to, Line::said(self.path).units(), places.command_line)?;
+        puts(&mut to, self.command_line.units(), places.folder)?;
+        puts(&mut to, Line::said(self.folder).units(), places.environment)?;
+        puts(&mut to, Line::said(self.environment).units(), places.end)
     }
+}
+/// A text, and zeros up to `end`.
+///
+/// Bare: UTF-16, and a place.
+fn puts(to: &mut Writer<'_>, text: impl Iterator<Item = u16>, end: usize) -> Option<()> {
+    for unit in text {
+        to.put(&unit)?
+    }
+    while to.len() < end {
+        to.put(&0u16)?
+    }
+    Some(())
 }
 /// Nobody prints a program's words: a secret may be among them.
 impl core::fmt::Debug for Told<'_> {

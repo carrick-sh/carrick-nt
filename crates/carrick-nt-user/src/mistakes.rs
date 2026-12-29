@@ -190,4 +190,14 @@ carrick_wire::mistakes! {
     AValueIsPrinted => ["carrick-nt-user nobody_prints_a_value" says "secret is in"];
     /// What a program is told says that its texts have no zero behind them.
     ATextHasNoZero => ["carrick-nt-user each_text_is_where_the_block_says" says "its zero doesn't count"];
+    /// A command line has 32,767 units, and the kernel gets it.
+    ALineIsAsLongAsItIs => ["carrick-nt-user a_line_may_be_so_long_and_no_longer" says "one more"];
+    /// A new program's environment has a word without a `=`.
+    AWordNeedsNoValue => ["carrick-nt-user an_environment_is_taken_as_it_is_given" says "a=1\\0b\\0\\0"];
+    /// A program asks for a child that begins suspended, and it runs at once.
+    AFlagIsLeftOut => ["carrick-nt-user what_nobody_has_written_is_refused" says "0x4"];
+    /// No handle goes along, and the new program is told the numbers of its maker's.
+    ANumberIsToldForNothing => ["carrick-nt-user a_program_is_told_three_handles" says "nothing goes along"];
+    /// A list of attributes gets the handles twice, and only the first ones count.
+    AnAttributeTwiceCounts => ["carrick-nt-user a_list_takes_the_handles_once" says "the same once more"];
 }

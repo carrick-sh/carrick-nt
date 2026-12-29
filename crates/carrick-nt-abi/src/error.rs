@@ -61,6 +61,8 @@ impl Win32Error {
     pub const INVALID_ORDINAL: Self = Self(182);
     /// ERROR_NEGATIVE_SEEK (131): nobody can read from before a file's beginning.
     pub const NEGATIVE_SEEK: Self = Self(131);
+    /// ERROR_BAD_EXE_FORMAT (193): that file is no program for this machine.
+    pub const BAD_EXE_FORMAT: Self = Self(193);
     /// ERROR_ALREADY_EXISTS (183).
     pub const ALREADY_EXISTS: Self = Self(183);
     /// ERROR_MORE_DATA (234): there is more than there is room for.

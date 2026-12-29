@@ -7,9 +7,12 @@ use carrick::LaunchSpec;
 use carrick_arch::{PAGE, Pages, Rights, UserVa, VaRange};
 use carrick_nt_abi::{
     GuestVa, LoadedImage, NtHandle, OurParameters, Peb, Rva, Teb, ThreadData, ThreadSlots,
+    UnicodeString,
 };
 use carrick_nt_payload::{Image, Lie, Part, Region, Start, Stretch};
-use carrick_nt_user::{BEHIND_THE_SETS, REGION as HEAP_LEN, Told, is_a_set, large_name, room};
+use carrick_nt_user::{
+    BEHIND_THE_SETS, Line, REGION as HEAP_LEN, Told, is_a_set, large_name, room,
+};
 use carrick_pe_loader::{
     ExportError, ExportProvider, ExportTarget, ImportError, ImportSymbolRef, MappedRegion,
     MappingError, MappingPlan, PageProtection, PeError, PeExportProvider, PeHeaders, PeLoader,
@@ -389,6 +392,7 @@ fn laid_out(file: &[u8]) -> Result<(Layout, Vec<u8>), BadProgram> {
         standard_output: NtHandle::FIRST_OUTPUT,
         standard_error: NtHandle::FIRST_ERROR,
         environment: GuestVa::NULL,
+        folder: UnicodeString::default(),
         images,
         stack_len: stack.bytes(),
         thread_data,
@@ -439,7 +443,9 @@ impl Layout {
         let (path, command_line) = (units(path), units(command_line));
         let told = Told {
             path: &path,
-            command_line: &command_line,
+            command_line: Line::said(&command_line),
+            // Nobody can say another one yet.
+            folder: &[],
             environment: &environment,
             ours: self.ours,
         };
