@@ -30,8 +30,8 @@ mod words;
 pub use address::Width;
 pub use carrick_nt_abi::{End, Image, List, Rva, Turn};
 pub use dispatch::{
-    Another, Asked, Exception, Lost, Program, Rest, Says, StackRange, Steps, Verdict, WHOLE_STACK,
-    ask_the_list, dispatch,
+    Another, Asked, Came, Exception, Lost, Program, Rest, Says, StackRange, Steps, Verdict,
+    WHOLE_STACK, ask_the_list, dispatch,
 };
 pub use exact::be_exact;
 pub use heap::{

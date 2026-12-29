@@ -17,9 +17,9 @@ use carrick_nt_abi::{
     LoadedImage, NtServiceId, NtStatus, OurParameters,
 };
 use carrick_nt_user::{
-    ask_the_list, be_exact, land, leave_all, only_what_counts, Another, Asked, Before, CodeVa, End,
-    Exception, Functions, Handles, Image, Landing, Left, List, Lost, Module, Program, Registers,
-    Rest, Says, StackRange, StackVa, Steps, Turn, Verdict, Way, WHOLE_STACK,
+    ask_the_list, be_exact, land, leave_all, only_what_counts, Another, Asked, Before, Came,
+    CodeVa, End, Exception, Functions, Handles, Image, Landing, Left, List, Lost, Module, Program,
+    Registers, Rest, Says, StackRange, StackVa, Steps, Turn, Verdict, Way, WHOLE_STACK,
 };
 use core::{
     arch::{asm, global_asm, naked_asm},
@@ -691,10 +691,11 @@ unsafe fn hears(
     let exception = Exception {
         may_go_on: flags & FINAL == 0,
     };
-    let verdict = match ask_the_list(exception, &mut hearing) {
-        Ok(verdict) => verdict,
+    let came = match ask_the_list(exception, &mut hearing) {
+        Ok(came) => came,
         Err(rest) => goes_up(rest, &mut hearing),
     };
+    let verdict = came.heard_by(&mut hearing);
     let code = hearing.code();
     match verdict {
         Verdict::GoesOn => {
@@ -712,22 +713,22 @@ unsafe fn hears(
 }
 /// Nobody out of the first list has taken it, so the frames are next. If nobody takes it at all, the program leaves them, and only its end is left.
 ///
-/// It has some 3 KiB on the stack. The handlers out of the lists have run before that was there, because the stack of whoever has the exception may
-/// be short.
+/// It has some 3 KiB on the stack. The first list was asked before that was there, and the continue handlers are asked after it's gone, because the
+/// stack of whoever has the exception may be short.
 #[inline(never)]
-fn goes_up(rest: Rest, hearing: &mut Hearing) -> Verdict {
+fn goes_up(rest: Rest, hearing: &mut Hearing) -> Came {
     let known = Known::read();
     let mut from = hearing.registers();
     known.with_modules(|modules, stack| {
-        let verdict = rest.goes_up(&mut from, modules, stack, hearing);
-        if verdict == Verdict::NobodyTookIt {
+        let came = rest.goes_up(&mut from, modules, stack, hearing);
+        if came.verdict() == Verdict::NobodyTookIt {
             // The frames that are left hear of the record too, and it may be the program's own.
             let code = hearing.code();
             // If a frame can't be left, the program ends all the same.
             let (Ok(()) | Err(_)) = leave_all(from, modules, stack, hearing);
             ends(code)
         }
-        verdict
+        came
     })
 }
 fn hearing(record: *mut ExceptionRecord, context: *mut Context) -> Hearing {

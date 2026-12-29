@@ -771,25 +771,124 @@ file!(
     "xor eax, eax",
     "ret",
 );
+// The same on a stack that the program has made itself, which isn't the one in the thread's block. The first handler says "go on searching", so no frame
+// is found. The handler that hears of that ends the program with both counts.
+file!(
+    room_on_another_stack_file,
+    [
+        50 "AddVectoredExceptionHandler",
+        51 "AddVectoredContinueHandler",
+        52 "ExitProcess",
+        53 "VirtualAlloc",
+    ],
+    "sub rsp, 0x28",
+    "mov ecx, 1",
+    "lea rdx, [rip + 21f]",
+    "call qword ptr [rip + 50f]",
+    "mov ecx, 1",
+    "lea rdx, [rip + 22f]",
+    "call qword ptr [rip + 51f]",
+    // 64 KiB: `MEM_COMMIT | MEM_RESERVE`, `PAGE_READWRITE`.
+    "xor ecx, ecx",
+    "mov edx, 0x10000",
+    "mov r8d, 0x3000",
+    "mov r9d, 4",
+    "call qword ptr [rip + 53f]",
+    "lea rsp, [rax + 0x10000]",
+    "ud2",
+    "21: mov rdx, [rcx + 8]",
+    "mov rax, [rdx + 0x98]",
+    "sub rax, rsp",
+    "mov [rdx + 0xd8], rax",
+    "xor eax, eax",
+    "ret",
+    "22: mov rdx, [rcx + 8]",
+    "mov rcx, [rdx + 0x98]",
+    "sub rcx, rsp",
+    "shl ecx, 16",
+    "add ecx, [rdx + 0xd8]",
+    "sub rsp, 0x28",
+    "call qword ptr [rip + 52f]",
+    "ud2",
+);
 /// Handlers out of the lists run on the stack of whoever has the exception, and that may be short. A program built by Go keeps 4 KiB of each such
-/// stack free for all of this: what the kernel writes, our own frames, and the 400 bytes or so that its handler takes before it goes to
-/// another stack.
+/// stack free for all of this: what the kernel writes, our own frames, and what its handler takes before it goes to another stack. In Go 1.27.5 that is
+/// 344 bytes (`sigtramp` in `runtime/sys_windows_amd64.s`, and the frame of `sigtrampgo` in a program that it has built), and some more for a call.
 #[test]
 fn a_handler_needs_little_of_the_stack() {
     const GO_KEEPS: u32 = 4096;
     const ITS_HANDLER: u32 = 400;
     alone(|| {
         let machine = machine(1);
-        let what = Program::new(room_for_a_handler_file()).expect("it can start");
-        let what = what.launch(&Parameters::default()).expect("it can start");
-        let end = run(&machine, what).end;
+        for (which, file) in [
+            ("one of them goes on", room_for_a_handler_file()),
+            ("nobody takes it", room_on_another_stack_file()),
+        ] {
+            let what = Program::new(file).expect("it can start");
+            let what = what.launch(&Parameters::default()).expect("it can start");
+            let end = run(&machine, what).end;
+            assert_eq!(end.how, How::Exited, "{which}");
+            let (first, then) = (end.code & 0xffff, end.code >> 16);
+            println!("{which}: {first} and {then} bytes");
+            assert!(first > 1000 && then > 1000, "{first} and {then} bytes");
+            let most = first.max(then);
+            assert!(
+                most <= GO_KEEPS - ITS_HANDLER,
+                "{which}: the first handler is {first} bytes further down, and the next {then}"
+            );
+        }
+        nothing_is_left(machine);
+    })
+}
+
+code!(
+    fails_with_a_frame,
+    "sub rsp, 0x28",
+    "ud2",
+    ".p2align 2, 0xcc"
+);
+// The frame's handler keeps in its frame how far below that it begins, and asks the next one. When it hears that the program ends, it does the same
+// again and ends it with both counts, 16 bits each.
+code!(
+    says_how_far_down_it_is,
+    "mov rax, rdx",
+    "sub rax, rsp",
+    "test dword ptr [rcx + 4], 6",
+    "jnz 2f",
+    "mov [rdx + 0x20], rax",
+    "mov eax, 1",
+    "ret",
+    "2: shl eax, 16",
+    "add eax, [rdx + 0x20]",
+    "mov edx, eax",
+    "mov r10, -1",
+    "mov eax, 1",
+    "syscall",
+    "ud2",
+);
+/// The handler of a frame begins further down than one out of the lists, because the search for frames runs on the same stack. When the program ends,
+/// it's further still. `docs/windows.md` has both numbers.
+#[test]
+fn a_frames_handler_needs_more_of_the_stack() {
+    alone(|| {
+        let file = EXCEPTIONS.read();
+        let heads = PeHeaders::parse(&file).expect("good heads");
+        let mut code = fails_with_a_frame().to_vec();
+        let handler = heads.optional.address_of_entry_point.0 + code.len() as u32;
+        code.extend(says_how_far_down_it_is());
+        // As above, and its handler hears of both passes.
+        let mut unwind = vec![1 | 3 << 3, 4, 1, 0, 4, 0x42, 0, 0];
+        unwind.extend(bytes_of(&handler));
+        let file = a_program_of_one_function(&EXCEPTIONS, &code, &unwind);
+        let machine = machine(1);
+        let what = Program::new(&file).and_then(|its| its.launch(&Parameters::default()));
+        let end = run(&machine, what.expect("it can start")).end;
         assert_eq!(end.how, How::Exited);
-        let (first, then) = (end.code & 0xffff, end.code >> 16);
-        assert!(first > 1000 && then > 1000, "{first} and {then} bytes");
-        let most = first.max(then);
+        let (searched, ended) = (end.code & 0xffff, end.code >> 16);
+        println!("{searched} and {ended} bytes");
         assert!(
-            most <= GO_KEEPS - ITS_HANDLER,
-            "the first handler is {first} bytes further down, and the next {then}"
+            (4000..=7000).contains(&searched) && (4000..=9000).contains(&ended),
+            "it begins {searched} bytes further down, and {ended} at the end"
         );
         nothing_is_left(machine);
     })
