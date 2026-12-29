@@ -248,6 +248,8 @@ carrick_wire::mistakes! {
     AnEndedThreadHasNoCode => ["carrick-nt a_program_ends_as_on_windows" says "code 1 3221225473"];
     /// A program with many threads ends, one that hasn't heard of it asks for the code of one that has gone, and gets an error's number.
     WhoAsksTooEarlyHearsAnError => ["carrick-guest-nt waits::tests::who_asks_too_early_never_hears" says "it goes on with a code that nobody has said"];
+    /// A program has opened `NUL` only for writing, and it can read from it.
+    ANulForWritingIsRead => ["carrick-nt nul_takes_everything_and_has_nothing" says "a read, but it's for writing"];
     /// The program ends, its file ends it once more with another code, and that one counts.
     TheLastCodeCounts => ["carrick-nt a_program_ends_as_on_windows" says "expected 5 (oracle), got 9 (carrick)"];
     /// A thread that ends the program ends itself in the middle of that, and the program's own code is forgotten.

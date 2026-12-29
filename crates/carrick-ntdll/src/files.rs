@@ -24,6 +24,13 @@ unsafe extern "system" fn carrick_open_file(
     let words = [path as u64, units, how.as_u32().into(), 0];
     gives(asks(NtServiceId::OpensFile, words), to, NtHandle::from_raw)
 }
+/// `CreateFileW` for `NUL`.
+#[no_mangle]
+unsafe extern "system" fn carrick_open_nothing(how: Opens, to: *mut NtHandle) -> NtStatus {
+    let words = [how.as_u32().into(), 0, 0, 0];
+    let done = asks(NtServiceId::OpensNothing, words);
+    gives(done, to, NtHandle::from_raw)
+}
 /// `SetFilePointerEx`: how far, from where, and where it's then.
 #[no_mangle]
 unsafe extern "system" fn carrick_move_in_file(

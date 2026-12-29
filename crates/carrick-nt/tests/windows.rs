@@ -110,8 +110,8 @@ const DIFFERENT_ON_PURPOSE: [[&str; 2]; 21] = [
     ["the folder goes: 0\r\n", "the folder goes: 1\r\n"],
     // There is no empty device yet, and the drive is a folder like others.
     [
-        "open nul: there false, error 2\r\nthe drive: 0x10 error 777, and with more 1 error 777 attributes 0x10 length 0\r\n",
-        "open nul: there true, error 0\r\nthe drive: 0x16 error 777, and with more 1 error 777 attributes 0x16 length 4096\r\n",
+        "the drive: 0x10 error 777, and with more 1 error 777 attributes 0x10 length 0\r\n",
+        "the drive: 0x16 error 777, and with more 1 error 777 attributes 0x16 length 4096\r\n",
     ],
 ];
 /// Our code, and the recorded one, which `docs/windows.md` names. Windows says 0 in three other recordings, as we always do.

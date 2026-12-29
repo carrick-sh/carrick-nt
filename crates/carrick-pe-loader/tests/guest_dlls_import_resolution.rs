@@ -90,6 +90,7 @@ fn test_guest_dlls_architecture_and_exports() {
             "carrick_make_timer",
             "carrick_move_in_file",
             "carrick_open_file",
+            "carrick_open_nothing",
             "carrick_process_start",
             "carrick_protect",
             "carrick_put_packet",

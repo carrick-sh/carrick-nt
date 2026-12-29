@@ -58,6 +58,7 @@ impl Opening {
         let mut opens = Opens::TO_ASK;
         for (is_so, more) in [
             (access & READS != 0, Opens::TO_READ),
+            (writes, Opens::TO_WRITE),
             (flags & FOLDERS_TOO != 0, Opens::FOLDERS_TOO),
             (flags & OVERLAPPED != 0, Opens::WITHOUT_A_PLACE),
         ] {
@@ -81,6 +82,19 @@ impl Opening {
             How::There | How::ThereOrNew | How::Emptied | How::ThereAndEmptied => {
                 Err(Win32Error::ACCESS_DENIED)
             }
+        }
+    }
+    /// It's the device that has nothing and takes everything. It's always there, nobody makes a new one, and a program may write to it.
+    ///
+    /// A program that wants to say with each read where it begins hears that nobody has written that: none on our way opens the device so.
+    pub fn is_the_device(self) -> Result<Win32Error, Win32Error> {
+        if self.opens.has(Opens::WITHOUT_A_PLACE) {
+            return Err(Win32Error::INVALID_FUNCTION);
+        }
+        match self.how {
+            How::New => Err(Win32Error::FILE_EXISTS),
+            How::ThereOrNew => Ok(Win32Error::ALREADY_EXISTS),
+            How::There | How::Emptied | How::ThereAndEmptied => Ok(Win32Error::NONE),
         }
     }
     /// It can't be opened for this reason. If only its name isn't there, the program may want a new one, and that can't be.

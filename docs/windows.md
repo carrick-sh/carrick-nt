@@ -91,7 +91,7 @@ Whoever starts a program can give it files (`Program::with_files`). They lie on 
 - **Every file has the mark "only for reading",** `0x1`, and not `0x20`, which says that nobody has saved it elsewhere yet. A program can't take the mark away.
 - **A program that shares a file with nobody has it for itself on Windows,** and the next one that opens it hears error 32. Here that says nothing: all files stay as they are, so nobody can stand in anybody's way.
 - **A folder's names come in the order of their bytes:** `B` before `a`. Windows puts them in the order of their large letters. Microsoft's page promises no order.
-- **`nul` can't be opened,** and says error 2. Nobody has written an empty device yet.
+- **`NUL` can be opened, read, written and closed,** and that is all: nobody has written `GetFileAttributesW` or the length for it yet, and who opens it with `FILE_FLAG_OVERLAPPED` hears error 1.
 - **There are no other drives, no network, no second streams of a file and no links.** `C:\` has the mark of a folder and no others, and the length 0.
 - **No name is longer than 255 bytes in UTF-8.** Windows counts 255 units of UTF-16.
 - **The volume says that it's `carrick`, and not `NTFS`.** It keeps the case of names, has them in UTF-16, and nobody can write on it (`0x80006`). It doesn't have the many other things that NTFS says of itself, such as opening a file by its number, so a program doesn't go on to ask for them. Windows' answers are in `folder_lists.json`. That program makes its own files, so it can't run here yet.

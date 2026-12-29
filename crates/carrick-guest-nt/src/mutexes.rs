@@ -362,7 +362,11 @@ impl<S: Sys> Object<S> {
     fn name(&self) -> Option<&ObjectName<S>> {
         match self {
             Object::Waitable(its) => its.name(),
-            Object::Input(_) | Object::Output(_) | Object::Port(_) | Object::File(_) => None,
+            Object::Input(_)
+            | Object::Output(_)
+            | Object::Port(_)
+            | Object::File(_)
+            | Object::Nothing(_) => None,
         }
     }
 }

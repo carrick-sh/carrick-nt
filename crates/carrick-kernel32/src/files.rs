@@ -12,6 +12,7 @@ use carrick_nt_user::{fits, fits_pattern, Opening, Spot, WholePath, LONGEST_PATH
 #[link(name = "ntdll", kind = "raw-dylib")]
 extern "system" {
     fn carrick_open_file(path: *const u16, units: u64, how: Opens, to: *mut NtHandle) -> NtStatus;
+    fn carrick_open_nothing(how: Opens, to: *mut NtHandle) -> NtStatus;
     fn carrick_move_in_file(file: NtHandle, by: i64, from: u32, to: *mut u64) -> NtStatus;
     fn carrick_tell_facts(file: NtHandle, to: *mut FileFacts) -> NtStatus;
     fn carrick_list_folder(
@@ -90,6 +91,8 @@ unsafe fn with_spot<R>(
             }
             then(whole.get(DRIVE_LEN..len).unwrap_or(&[]))
         }
+        // Only `CreateFileW` knows it.
+        Spot::Nothing => Err(Win32Error::FILE_NOT_FOUND),
     }
 }
 unsafe fn open_below(below: &[u16], how: Opens) -> Result<NtHandle, Win32Error> {
@@ -101,6 +104,26 @@ unsafe fn open_below(below: &[u16], how: Opens) -> Result<NtHandle, Win32Error> 
         &mut file,
     ))?;
     Ok(file)
+}
+/// The device that has nothing and takes everything, for Go's `os/exec`: each child without an input or output of its own gets it.
+///
+/// `None` if the name means something else.
+unsafe fn open_nothing(
+    name: *const u16,
+    wants: Opening,
+) -> Option<Result<(NtHandle, Win32Error), Win32Error>> {
+    if name.is_null() {
+        return None;
+    }
+    let is_it = with_whole(text(name), |path| {
+        Ok(matches!(path.place(), Ok(Spot::Nothing)))
+    });
+    (is_it == Ok(true)).then(|| {
+        let also = wants.is_the_device()?;
+        let mut its = NtHandle::NULL;
+        done(carrick_open_nothing(wants.opens, &mut its))?;
+        Ok((its, also))
+    })
 }
 unsafe fn open(name: *const u16, how: Opens) -> Result<NtHandle, Win32Error> {
     if name.is_null() {
@@ -123,7 +146,8 @@ unsafe fn facts_by_name(name: *const u16) -> Result<FileFacts, Win32Error> {
     facts
 }
 
-/// Opens a file to read it. Nobody can write to one or make one yet, and whoever wants that hears `ERROR_ACCESS_DENIED`.
+/// Opens a file to read it. Nobody can write to one or make one yet, and whoever wants that hears `ERROR_ACCESS_DENIED`. `NUL` takes
+/// everything.
 ///
 /// Sharing changes nothing: whoever only reads never stands in another one's way.
 ///
@@ -143,6 +167,11 @@ pub unsafe extern "system" fn CreateFileW(
     _like: NtHandle,
 ) -> NtHandle {
     let opened = Opening::of(access, how, flags).and_then(|wants| {
+        if let Some(its) = open_nothing(name, wants) {
+            let (its, also) = its?;
+            SetLastError(also);
+            return Ok(its);
+        }
         let file = open(name, wants.opens).map_err(|why| wants.is_missing(why))?;
         match wants.is_there() {
             Ok(also) => {

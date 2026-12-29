@@ -31,7 +31,7 @@ enum Root<'p> {
     Share(&'p [u16]),
     /// `\\.`
     Device,
-    /// `\\.\nul`, where nothing ever is.
+    /// `\\.\nul`, the device that has nothing and takes everything.
     Nothing,
     /// `\\?`
     AsItIs,
@@ -195,7 +195,13 @@ impl<'p> WholePath<'p> {
             }
             Root::Drive(_) => Err(Win32Error::PATH_NOT_FOUND),
             Root::Share(_) => Err(Win32Error::BAD_NETPATH),
-            Root::Device | Root::Nothing => Err(Win32Error::FILE_NOT_FOUND),
+            Root::Nothing => Ok(Spot::Nothing),
+            Root::Device => {
+                let is_it = is_the_empty_device(self.said) && !wrong!(OnlyTheShortNameIsNul);
+                is_it
+                    .then_some(Spot::Nothing)
+                    .ok_or(Win32Error::FILE_NOT_FOUND)
+            }
             Root::AsItIs => match self.said {
                 [letter, COLON, BACKSLASH, rest @ ..] if is_the_drive(*letter) => {
                     // One backslash at the end only says that it's a folder.
@@ -221,6 +227,8 @@ pub enum Spot<'p> {
     ///
     /// Bare: what is behind `C:\`, in UTF-16.
     Said(&'p [u16]),
+    /// It isn't on the drive. It's the device that has nothing and takes everything.
+    Nothing,
 }
 
 fn is_the_drive(letter: u16) -> bool {

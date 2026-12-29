@@ -61,11 +61,17 @@ fn a_path_has_a_place_or_an_error() {
         path.place().map(|its| match its {
             Spot::Made => None,
             Spot::Said(rest) => Some(String::from_utf16_lossy(rest)),
+            Spot::Nothing => Some("the empty device".to_owned()),
         })
     };
     let long = |n: usize| "n".repeat(n);
     for made in [r"C:\a", "a", ".", "C:/", r"a\", "\u{e4}", &long(256)] {
         assert_eq!(place(made), Ok(None), "{made}");
+    }
+    // The last two are how Go's `os` asks for it in its tests.
+    for its in ["nul", r"a\NUL", r"\\.\NUL", "./nul", "//./nul"] {
+        let is = Ok(Some("the empty device".to_owned()));
+        assert_eq!(place(its), is, "{its} is the empty device");
     }
     let mut cant_be: Vec<_> = r#"<>|"?*"#.chars().map(|its| format!("a{its}b")).collect();
     cant_be.extend(
@@ -95,8 +101,7 @@ fn a_path_has_a_place_or_an_error() {
         (&long(257), Win32Error::PATH_NOT_FOUND),
         (r"\\server\share\a", Win32Error::BAD_NETPATH),
         (r"\\.\pipe\a", Win32Error::FILE_NOT_FOUND),
-        ("nul", Win32Error::FILE_NOT_FOUND),
-        (r"a\NUL", Win32Error::FILE_NOT_FOUND),
+        (r"\\.\nul\a", Win32Error::FILE_NOT_FOUND),
     ] {
         assert_eq!(place(said), Err(why), "{said}");
     }
