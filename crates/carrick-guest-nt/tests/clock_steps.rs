@@ -78,6 +78,7 @@ unsafe impl Platform for Counts {
     unsafe fn queue(_: *const (), _: &mut At<'_, Drain>) {
         unreachable!("nobody sleeps")
     }
+    fn pauses_in_a_wait(_: &mut At<'_, Top>) {}
     fn nudge(_: &()) {
         unreachable!("nobody sleeps")
     }
@@ -92,6 +93,7 @@ unsafe impl Platform for Counts {
         unreachable!("nobody wants a sleeping lock")
     }
 }
+#[expect(clippy::disallowed_methods, reason = "each call is a CPU of its own")]
 fn top() -> At<'static, Top> {
     // SAFETY: no thread here holds a lock between two calls.
     unsafe { At::enter() }
@@ -100,9 +102,13 @@ fn top() -> At<'static, Top> {
 struct Timer {
     node: Node<Clock, TimerL, Counts>,
 }
-impl Observer<Clock> for Timer {
+impl Timed for Timer {
+    type P = Counts;
     type Ref = Shared;
-    fn granted(_: &Shared, _: &mut At<'_, Drain>, (): ()) {}
+    fn owed(&self) -> Option<&Owed<Counts>> {
+        None
+    }
+    fn time_is_over(_: &Shared, _: &mut At<'_, Drain>, _: Ticks) {}
 }
 #[derive(Clone)]
 struct Shared(Arc<Timer>);
@@ -137,8 +143,9 @@ fn steps(what: &str, does: impl FnOnce()) -> u32 {
 /// The longest hold with so many timers in one clock.
 fn longest(timers: u32) -> u32 {
     let clock = Timers::<Counts>::new(Clock::new(Ticks(0)));
-    let joins =
-        |timer: &Shared, at| clock.enrol(&mut top(), timer, |its: &Timer| &its.node, Ticks(at));
+    let joins = |timer: &Shared, at| {
+        clock.enrol_timer(&mut top(), timer, |its: &Timer| &its.node, Ticks(at))
+    };
     let all: Vec<_> = (0..timers)
         .map(|_| Shared(Arc::new(Timer { node: Node::new() })))
         .collect();

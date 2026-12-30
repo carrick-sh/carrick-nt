@@ -82,7 +82,10 @@ fn watches(machine: &Machine, ended: &Receiver<()>) -> Result<(), String> {
     let mut gets_on = GetsOn::new(limits, Instant::now(), Work::of(machine));
     while ended.recv_timeout(LOOKS) == Err(RecvTimeoutError::Timeout) {
         if let Some(stuck) = gets_on.looks(Instant::now(), Work::of(machine)) {
-            return Err(format!("it still ran {stuck}\n{}", machine.give_up()));
+            return Err(format!(
+                "it still ran {stuck}\n{}",
+                machine.give_up(ANSWERS.time())
+            ));
         }
     }
     Ok(())
@@ -134,7 +137,7 @@ fn does(case: &Case, hello: &Program) -> Result<u32, String> {
     }
     let counts = nothing_is_left(machine);
     let count = |what| counts.kernel[what as usize];
-    let gaps = count(Count::UnknownCall) + count(Count::HandlerMissed);
+    let gaps = count(Count::UnknownCall);
     if gaps != does_without(case, HOST) {
         return Err(format!("{gaps} of its calls are unwritten"));
     }
@@ -144,7 +147,7 @@ fn does(case: &Case, hello: &Program) -> Result<u32, String> {
     Ok(rounds)
 }
 fn every_program(form: Form) {
-    carrick_bare::alone(IN_ALL, move || {
+    alone_within(IN_ALL, move || {
         let hello = Program::new(&HELLO_CONSOLE.read()).expect("it can start");
         let lacks: Vec<_> = unfinished(HOST, form).collect();
         let (mut wrong, mut ran, mut rounds) = (Vec::new(), 0, 0);

@@ -51,33 +51,35 @@ impl From<Trouble> for Exception {
         let nothing = [None; 3];
         let at = Stopped::At;
         let (code, arguments, stopped) = match trouble {
-            Trouble::Memory { va, access } => {
+            Trouble::Memory { va, access, .. } => {
                 (Is::STATUS_ACCESS_VIOLATION, touched(va.get(), access), at)
             }
-            Trouble::PastTheEnd { va, access } => {
+            Trouble::PastTheEnd { va, access, .. } => {
                 let why = Some(Is::STATUS_END_OF_FILE.as_u32().into());
                 let arguments = [Some(kind_of(access)), Some(va.get()), why];
                 (Is::STATUS_IN_PAGE_ERROR, arguments, at)
             }
-            Trouble::Cpu(UserFault::OutOfReach { va, access }) => {
+            Trouble::Cpu(UserFault::OutOfReach { va, access }, _) => {
                 (Is::STATUS_ACCESS_VIOLATION, touched(va, access), at)
             }
             // `int 0x29` comes here too, with which a program says that it's broken. Our `ntdll` finds out that it was that.
-            Trouble::Cpu(UserFault::GeneralProtection | UserFault::Stack) => {
+            Trouble::Cpu(UserFault::GeneralProtection | UserFault::Stack, _) => {
                 let arguments = touched(NOBODY_KNOWS_WHERE, Access::Read);
                 (Is::STATUS_ACCESS_VIOLATION, arguments, at)
             }
-            Trouble::Cpu(UserFault::Undefined | UserFault::ReadsId(_)) => {
+            Trouble::Cpu(UserFault::Undefined | UserFault::ReadsId(_), _) => {
                 (Is::STATUS_ILLEGAL_INSTRUCTION, nothing, at)
             }
-            Trouble::Cpu(UserFault::Breakpoint) => {
+            Trouble::Cpu(UserFault::Breakpoint, _) => {
                 let arguments = [Some(0), None, None];
                 (Is::STATUS_BREAKPOINT, arguments, Stopped::ForADebugger)
             }
-            Trouble::Cpu(UserFault::Step) => (Is::STATUS_SINGLE_STEP, nothing, Stopped::AfterAStep),
-            Trouble::Cpu(UserFault::Divide) => (Is::STATUS_INTEGER_DIVIDE_BY_ZERO, nothing, at),
-            Trouble::Cpu(UserFault::Float) => (Is::STATUS_FLOAT_INVALID_OPERATION, nothing, at),
-            Trouble::Cpu(UserFault::Unaligned { .. }) => {
+            Trouble::Cpu(UserFault::Step, _) => {
+                (Is::STATUS_SINGLE_STEP, nothing, Stopped::AfterAStep)
+            }
+            Trouble::Cpu(UserFault::Divide, _) => (Is::STATUS_INTEGER_DIVIDE_BY_ZERO, nothing, at),
+            Trouble::Cpu(UserFault::Float, _) => (Is::STATUS_FLOAT_INVALID_OPERATION, nothing, at),
+            Trouble::Cpu(UserFault::Unaligned { .. }, _) => {
                 (Is::STATUS_DATATYPE_MISALIGNMENT, nothing, at)
             }
         };
@@ -129,7 +131,7 @@ where
     <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
 {
     let mut what = Exception::from(trouble);
-    if let Trouble::Memory { va, access } = trouble {
+    if let Trouble::Memory { va, access, .. } = trouble {
         match memory::touched(cx, va, access) {
             Ok(Touched::Never) => {}
             Ok(Touched::AGuard) => what.code = NtStatus::STATUS_GUARD_PAGE_VIOLATION,

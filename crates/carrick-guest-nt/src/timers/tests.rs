@@ -2,11 +2,12 @@
 extern crate std;
 use super::*;
 use crate::{
-    fake::{Processes, S, SECRET, Shared, somebody},
+    fake::{Processes, S, Shared, somebody},
     waits::{Came, Limit, Waitable, waits},
 };
-use carrick_kernel::{Cx, Finding};
+use carrick_kernel::{Cx, Finding, Kinds};
 use carrick_ladder::{alone::alone, fake_cpu::FakeCpu};
+use carrick_mem::TakeError;
 use carrick_sync::Top;
 use carrick_wire::StartError;
 use core::slice::from_ref;
@@ -48,9 +49,9 @@ struct OurTimers {
     its: Mutex<Vec<Ref<Waitable<S>>>>,
 }
 impl Shared for OurTimers {
-    fn new(at: &mut At<'_, Top>) -> Result<Self, NoMemory> {
+    fn new(kinds: &Kinds<S>, at: &mut At<'_, Top>) -> Result<Self, TakeError> {
         Ok(OurTimers {
-            nt: Nt::new(at, SECRET)?,
+            nt: Nt::new(kinds, at)?,
             its: Mutex::new(Vec::new()),
         })
     }

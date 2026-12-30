@@ -6,12 +6,12 @@ use crate::{
     memory::Regions,
 };
 use carrick_arch::{PAGE, Pages, VaRange};
-use carrick_kernel::Kill;
+use carrick_kernel::{Kill, Kinds};
 use carrick_ladder::{
     alone::alone,
     run::{image_of, runs},
 };
-use carrick_mem::NoMemory;
+use carrick_mem::TakeError;
 use carrick_nt_payload::{Lie, Start};
 use carrick_sync::{At, Locked, Top};
 use std::vec;
@@ -22,7 +22,7 @@ const LEN: u64 = 3 * IN_A_STEP;
 /// One process, so its regions may as well be here.
 struct Loads(Kept<S>);
 impl Shared for Loads {
-    fn new(_: &mut At<'_, Top>) -> Result<Self, NoMemory> {
+    fn new(_: &Kinds<S>, _: &mut At<'_, Top>) -> Result<Self, TakeError> {
         Ok(Loads(Locked::new(Regions::none())))
     }
     fn does(&'static self, _: &mut Cx<'_, S>, _: &[u8]) -> Result<(), StartError> {

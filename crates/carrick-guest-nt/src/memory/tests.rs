@@ -2,7 +2,9 @@
 extern crate std;
 use super::*;
 use crate::fake::{Processes, S, Shared};
+use carrick_kernel::Kinds;
 use carrick_ladder::alone::alone;
+use carrick_mem::TakeError;
 use carrick_sync::Top;
 use carrick_wire::StartError;
 use std::vec::Vec;
@@ -25,7 +27,7 @@ impl OneProcess {
     }
 }
 impl Shared for OneProcess {
-    fn new(_: &mut At<'_, Top>) -> Result<Self, NoMemory> {
+    fn new(_: &Kinds<S>, _: &mut At<'_, Top>) -> Result<Self, TakeError> {
         Ok(OneProcess(Locked::new(Regions::none())))
     }
     fn does(&'static self, cx: &mut Cx<'_, S>, what: &[u8]) -> Result<(), StartError> {

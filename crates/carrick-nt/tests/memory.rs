@@ -6,6 +6,7 @@ mod common;
 mod ours;
 use carrick::{How, LaunchSpec, Stdin};
 use carrick_arch::PAGE;
+use carrick_mem::POCKET_CAP;
 use carrick_nt_abi::{MemoryInformation, NtServiceId, NtStatus};
 use common::*;
 use ours::*;
@@ -367,15 +368,22 @@ fn a_flag_that_means_nothing() {
         nothing_is_left(machine);
     })
 }
-/// The program touches each of its pages, and from then on so much less is free.
+/// The program touches each of its pages, and from then on so much less is free. But a CPU may have had a few of them ready, and those counted as
+/// taken before.
 #[test]
 fn a_program_hears_what_it_has_taken() {
-    const PAGES: u64 = 32;
+    const PAGES: u64 = 64;
+    const READY: u64 = POCKET_CAP.bytes();
     alone(|| {
         let machine = machine(1);
         let free = asks(NtServiceId::TellsFreeMemory, [0; 3]);
         let mut all = vec![allocate(AT, PAGES * LEN, BOTH, WRITE), free];
-        all.extend((0..PAGES).map(|nth| tell(AT, AT + nth * LEN)));
+        // Each answer lies on two pages.
+        all.extend(
+            (1..PAGES)
+                .step_by(2)
+                .map(|nth| tell(AT, AT + nth * LEN - TOLD / 2)),
+        );
         all.push(asks(NtServiceId::TellsFreeMemory, [0; 3]));
         let found = found(&all, run(&machine, calls(&all)));
         assert!(found.answers.iter().all(|its| *its == SUCCESS));
@@ -385,8 +393,8 @@ fn a_program_hears_what_it_has_taken() {
         assert!(before < memory, "all of it is free");
         let less = before.saturating_sub(after);
         assert!(
-            less >= PAGES * LEN,
-            "it took 128 KiB, and {less} bytes are gone"
+            less >= PAGES * LEN - READY,
+            "it took 256 KiB, and {less} bytes are gone"
         );
         nothing_is_left(machine);
     })

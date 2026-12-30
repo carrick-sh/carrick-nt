@@ -15,19 +15,10 @@ workspace = true
 name = "carrick-kernel-both"
 test = false
 
-[lib]
-test = false
-doctest = false
-
 [dependencies]
-carrick-arch.workspace = true
 carrick-guest-linux.workspace = true
 carrick-guest-nt.workspace = true
 carrick-kernel.workspace = true
-carrick-linux-abi.workspace = true
-carrick-mem.workspace = true
-carrick-sync.workspace = true
-carrick-wire.workspace = true
 
 [target.'cfg(all(target_os = "none", target_arch = "x86_64"))'.dependencies]
 carrick-cpu-x86.workspace = true

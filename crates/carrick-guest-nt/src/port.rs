@@ -14,7 +14,7 @@ use crate::{
 };
 use carrick_arch::Arch;
 use carrick_kernel::{Cx, LastOut};
-use carrick_mem::{Apart, Map, NoMemory, Pooled, Ref, Sys, Transfer, Vacant};
+use carrick_mem::{Apart, Map, Pooled, Ref, Sys, TakeError, Transfer, Vacant};
 use carrick_nt_abi::{NtHandle, NtStatus, OverlappedEntry};
 use carrick_sync::{At, Drain, Gate, Level, MayAllocate, ObjectL, State};
 use carrick_wire::{check, index, laid_out, low_half, record, sent, wrong};
@@ -111,10 +111,15 @@ pub(crate) enum Refused {
     /// It has [`Port::MOST`].
     Full,
     NoMemory,
+    /// Somebody has ended the thread that brings it.
+    Dying,
 }
-impl From<NoMemory> for Refused {
-    fn from(_: NoMemory) -> Self {
-        Refused::NoMemory
+impl From<TakeError> for Refused {
+    fn from(why: TakeError) -> Self {
+        match why {
+            TakeError::NoMemory => Refused::NoMemory,
+            TakeError::Killed(_) => Refused::Dying,
+        }
     }
 }
 impl<S: Sys> Port<S> {
@@ -240,9 +245,8 @@ pub(crate) fn make<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>) -> Result<(), E
 where
     <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
 {
-    let none = |_: NoMemory| NtStatus::STATUS_NO_MEMORY;
-    let room = Room::new(&mut cx.at).map_err(none)?;
-    let port = Ref::new(&mut cx.at, &me.process.kind.ports, Port::new()).map_err(none)?;
+    let room = Room::new(&mut cx.at)?;
+    let port = Ref::new(&mut cx.at, &me.process.kind.ports, Port::new())?;
     let its = &me.process.handles;
     let handle = its.with(&mut cx.at, |all, _| all.add(room, Object::Port(port)))?;
     cx.regs().gives([handle.as_u64(), 0]);
@@ -259,6 +263,7 @@ pub(crate) fn put<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) -> 
     };
     let refused = match port.put(&mut cx.at, packet) {
         Ok(()) => return Ok(()),
+        Err(Refused::Dying) => return Err(Early::Dying),
         Err(Refused::Closed) => NtStatus::STATUS_INVALID_HANDLE,
         Err(Refused::Full | Refused::NoMemory) => NtStatus::STATUS_INSUFFICIENT_RESOURCES,
     };

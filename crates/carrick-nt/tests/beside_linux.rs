@@ -198,7 +198,9 @@ impl Worker {
     }
     /// It never ends by itself, so what ends it now was us, or something is wrong.
     fn still_ran(self) {
-        self.running.kill().expect("the machine is there");
+        self.running
+            .kill(ANSWERS.time())
+            .expect("the machine is there");
         let end = self.running.wait().expect("the machine is there");
         assert_eq!(end, KILLED, "{} had ended by itself", self.who);
         self.hears.join().expect("it only reads");
@@ -240,7 +242,7 @@ fn each_keeps_its_thread_pointer() {
                 let now = total_said();
                 if now > last_total {
                     let other = machine.run(launch(&NOTHING, &[])).expect("it starts");
-                    other.kill().expect("the machine is there");
+                    other.kill(ANSWERS.time()).expect("the machine is there");
                     match other.wait() {
                         Ok(_) | Err(Error::NotStarted(StartError::Killed)) => {}
                         Err(why) => panic!("the machine is there: {why:?}"),
@@ -315,7 +317,7 @@ fn one_dies_the_other_goes_on() {
             let running = machine.run(what).expect(who);
             running.loaded().expect(who);
             if end == KILLED {
-                running.kill().expect("the machine is there")
+                running.kill(ANSWERS.time()).expect("the machine is there")
             }
             let its = running.wait().expect("the machine is there");
             assert_eq!(its, end, "{who}");
@@ -344,7 +346,7 @@ fn a_linux_program_cant_reach_it() {
         let says = String::from_utf8(output.stderr.bytes).expect("numbers");
         let nobody = "-3\n".repeat(asks.len() - 2);
         assert_eq!(says, format!("0\n0\n{nobody}"), "somebody else is there");
-        before.kill().expect("the machine is there");
+        before.kill(ANSWERS.time()).expect("the machine is there");
         assert_eq!(before.wait().expect("the machine is there"), KILLED);
         windows.still_ran();
         nothing_is_left(machine);

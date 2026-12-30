@@ -12,7 +12,7 @@ use crate::{
 };
 use carrick_arch::{Access, Arch, PAGE, Pages, UserVa, VaRange};
 use carrick_kernel::{Cx, Kill, Stream, StreamEnd};
-use carrick_mem::{AccessError, MapError, Sys, TouchError, Transfer, UserRange};
+use carrick_mem::{AccessError, MapError, Sys, TakeError, TouchError, Transfer, UserRange};
 use carrick_nt_abi::{IoStatusBlock, NtHandle, NtServiceId, NtStatus};
 use carrick_sync::{Ended, Until};
 use carrick_wire::{
@@ -29,6 +29,15 @@ pub enum Early {
     Dying,
     /// Nor here: it has registers of its own choice now.
     Moved,
+}
+/// Whoever is killed while it stands in line for memory hears nothing of whether there would have been any.
+impl From<TakeError> for Early {
+    fn from(why: TakeError) -> Self {
+        match why {
+            TakeError::NoMemory => NtStatus::STATUS_NO_MEMORY.into(),
+            TakeError::Killed(_) => Early::Dying,
+        }
+    }
 }
 impl From<NtStatus> for Early {
     fn from(why: NtStatus) -> Self {
@@ -409,7 +418,7 @@ fn may_try_again<S: Sys>(
     access: Access,
     why: TouchError,
 ) -> Result<(), Early> {
-    let is_refused = matches!(why, TouchError::Fault) || wrong!(NoMemoryIsAGuard);
+    let is_refused = matches!(why, TouchError::Fault(_)) || wrong!(NoMemoryIsAGuard);
     let is_read = is_refused && access == Access::Read;
     if !is_read || !was_guarded(cx, va)? || wrong!(AGuardStopsAWrite) {
         return Err(not_touched(cx, why));
@@ -467,7 +476,7 @@ fn has_place<S: Sys>(cx: &mut Cx<'_, S>, va: UserVa) -> Result<(), Early> {
             Ok(_) => return Ok(()),
             Err(why) => why,
         };
-        if !matches!(why, TouchError::Fault) {
+        if !matches!(why, TouchError::Fault(_)) {
             return Err(not_touched(cx, why));
         }
         match memory::touched(cx, va, Access::Write) {
@@ -544,7 +553,7 @@ pub(crate) fn not_copied<S: Sys>(cx: &mut Cx<'_, S>, why: AccessError) -> Early 
 }
 fn not_touched<S: Sys>(cx: &mut Cx<'_, S>, why: TouchError) -> Early {
     match why {
-        TouchError::Fault | TouchError::PastTheEnd => NtStatus::STATUS_ACCESS_VIOLATION.into(),
+        TouchError::Fault(_) | TouchError::PastTheEnd => NtStatus::STATUS_ACCESS_VIOLATION.into(),
         TouchError::Killed(_) => Early::Dying,
         TouchError::NoMemory => out_of_memory(cx),
     }

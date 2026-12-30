@@ -7,12 +7,12 @@ use crate::{
     memory::{self, Kept, Kind as Region, Regions},
 };
 use carrick_arch::{Pages, UserVa, VaRange};
-use carrick_kernel::{Kill, Launch};
+use carrick_kernel::{Kill, Kinds, Launch};
 use carrick_ladder::{
     alone::alone,
     run::{image_of, runs},
 };
-use carrick_mem::NoMemory;
+use carrick_mem::TakeError;
 use carrick_nt_abi::{PageKind, Protection};
 use carrick_sync::At;
 use carrick_wire::StartError;
@@ -24,7 +24,7 @@ const LONG: usize = 2 * BYTES_IN_ONE_STRETCH;
 /// One process, so its regions may as well be here.
 struct Asks(Kept<S>);
 impl Shared for Asks {
-    fn new(_: &mut At<'_, Top>) -> Result<Self, NoMemory> {
+    fn new(_: &Kinds<S>, _: &mut At<'_, Top>) -> Result<Self, TakeError> {
         Ok(Asks(Locked::new(Regions::none())))
     }
     fn does(&'static self, _: &mut Cx<'_, S>, _: &[u8]) -> Result<(), StartError> {

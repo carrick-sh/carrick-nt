@@ -3,9 +3,9 @@
 extern crate std;
 use super::*;
 use crate::fake::{MIDDLE, Processes, S, Shared};
-use carrick_kernel::CpuSet;
+use carrick_kernel::{CpuSet, Kinds};
 use carrick_ladder::alone::alone;
-use carrick_mem::Pool;
+use carrick_mem::{Pool, TakeError};
 use carrick_sync::Top;
 use carrick_wire::{CpuId, StartError};
 use std::{sync::Mutex, vec::Vec};
@@ -86,7 +86,7 @@ struct Threads {
 }
 static HEARD: Mutex<Vec<(u8, Heard)>> = Mutex::new(Vec::new());
 impl Shared for Threads {
-    fn new(_: &mut At<'_, Top>) -> Result<Self, NoMemory> {
+    fn new(_: &Kinds<S>, _: &mut At<'_, Top>) -> Result<Self, TakeError> {
         Ok(Threads {
             its: core::array::from_fn(|_| Stops::new(Starts::AtOnce)),
             events: core::array::from_fn(|_| Gate::new(Comes(false))),

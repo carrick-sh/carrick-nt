@@ -91,7 +91,7 @@ fn refused(why: FileEnd) -> StartError {
     match why {
         FileEnd::Ended(_) => StartError::Killed,
         FileEnd::NoMemory => StartError::NoMemory,
-        FileEnd::Damaged | FileEnd::OtherKind | FileEnd::Gone => REFUSED,
+        FileEnd::Damaged | FileEnd::OtherKind | FileEnd::Gone | FileEnd::Perm => REFUSED,
     }
 }
 /// Its bytes go there while it can be written to, and then it gets its own rights.
