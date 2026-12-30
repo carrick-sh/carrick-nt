@@ -347,6 +347,8 @@ impl Program for Hearing {
             answer
         })
     }
+    /// Together with whoever calls it, it takes less of the stack than on its own.
+    #[inline(always)]
     fn ask_left(&mut self, its: &Left<'_, '_>, lands_with: &mut Registers) -> Says<'_> {
         if let Some(says) = Self::is_ours(its.handler, its.established) {
             return says;
@@ -375,7 +377,7 @@ impl Program for Hearing {
             )
         };
         if its.lands_here {
-            *lands_with = Registers::of(&of_the_frame)
+            takes(lands_with, &of_the_frame)
         }
         Says::Answer(answer)
     }
@@ -391,6 +393,11 @@ impl Program for Hearing {
         self.another = its_record(what, hears as *const () as u64);
         self.record = &mut self.another
     }
+}
+/// A function of its own, so that what it puts on the stack isn't there yet while a handler runs.
+#[inline(never)]
+fn takes(to: &mut Registers, from: &Context) {
+    *to = Registers::of(from)
 }
 fn its_record(what: Another, address: u64) -> ExceptionRecord {
     let code = match what {
