@@ -147,6 +147,10 @@ capture own_code --timeout 60
 for word in gone three short empty within backwards odd many none; do
   capture own_code --app-args $word --timeout 60 --output tests/oracle/receipts/own_code-$word.json
 done
+capture step_edges --timeout 60
+for word in three changes jumps parts; do
+  capture step_edges --app-args $word --timeout 60 --output tests/oracle/receipts/step_edges-$word.json
+done
 capture late_wakes --timeout 60
 for word in failed denies leaves end; do
   capture late_wakes --app-args $word --timeout 60 --output tests/oracle/receipts/late_wakes-$word.json
@@ -291,6 +295,7 @@ capture echo_cmdline_env --app-args "arg1 arg2" --env CARRICK_TEST=differential_
 | `node_reads` | what Node's program asks once its script comes from a file: what a handle says of its file (`FileAllInformation`) and of the volume below it. `folder`: what is in a folder, as libuv lists it. `pipes`: what the ends of a pipe say of themselves. `zone`: the time zone and the user's country, as ICU asks. `memory`: how much memory the program has, and what it has read and written |
 | `node_spends` | what Node's program asks for a date, for what it has used, and for names: a list that threads share (`InterlockedPushEntrySList`), the day that a count of time means, the time of the process, and the processor. `title`: the title of a console, for a program without one. `host`: the machine's name. `path`: the whole path of an open file. Two belong to exceptions and threads: `depth`, how much of the stack an exception takes before the first handler, and `elsewhere`, what a thread has in its registers that was put elsewhere while it waited |
 | `own_code` | code that a program has written itself, with a table of its functions (`RtlAddGrowableFunctionTable`): who is found in it, which ranges can have a table beside another one, and how a stack is walked, an exception is raised and a frame is left with such code in the middle. With a word, one more question that may end the program. `gone`: the memory goes back while its table is still there. `three`: a table with three functions. `short`: a range that ends before its function does. `empty`, `within`, `backwards`, `odd`, `many` and `none`: a second table with something odd about it |
+| `step_edges` | unwind data of version 2, step by step through an epilogue. `three`: a version that nobody has. `changes`: a handler changes registers of the frame that stays. `jumps`: `RtlRestoreContext` with the code for a long jump. `parts`: whom `RtlLookupFunctionEntry` finds in a later part of a function. Its words `depth` and `elsewhere` say something else in each run, so they have no recording, and `node_spends` asks the same in another way |
 | `late_wakes` | work that is done once (`InitOnceExecuteOnce`) and says itself that it's done. `failed` and `denies`: it says one thing and returns the other. `leaves`: an exception leaves the work. `end`: the program ends while a thread sleeps for a condition, and a function of the program uses the condition once more |
 | `text_flags` | which flags `MultiByteToWideChar` and `WideCharToMultiByte` take for the program's own code page, UTF-8 and Western European, with a good and a damaged text |
 | `slot_frees` | who waits for a slot's function (`FlsAlloc`): `FlsFree` while a thread that ends stands in it, and a thread's end while `FlsFree` stands in it. And who hears of a value that is set after the function has run |

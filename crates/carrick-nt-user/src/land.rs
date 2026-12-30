@@ -242,6 +242,7 @@ fn leaves<'a>(
         }
         let lands = to.filter(|to| up.established == to.frame);
         let lands_here = lands.is_some();
+        let asked = up.handler.is_some();
         if let Some((module, (function, handler, data))) = up.handler
             && !(lands_here && wrong!(TheLastFrameHearsNothing))
         {
@@ -257,7 +258,10 @@ fn leaves<'a>(
                 collided,
                 how_far,
             };
-            match program.ask_left(&its) {
+            if lands_here {
+                caller.clone_from(registers)
+            }
+            match program.ask_left(&its, &mut caller) {
                 // An earlier search went through here, and nobody waits for its end any more.
                 Says::Answer(FRAME_ASKS_THE_NEXT) | Says::WasAsking(_) => {}
                 // It's asked once more (`handler_edges-left-3.json`). Each time is a step, so this ends.
@@ -283,6 +287,9 @@ fn leaves<'a>(
             }
         }
         if lands_here {
+            if asked && !wrong!(AChangedRegisterIsLost) {
+                registers.clone_from(&caller)
+            }
             return Ok(());
         }
         collided = false;

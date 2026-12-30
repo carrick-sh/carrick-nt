@@ -387,6 +387,12 @@ pub const NODE_READS: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/node_reads",
     kind: Kind::Program,
 };
+/// The edges of a step up a stack, and of putting a thread elsewhere.
+pub const STEP_EDGES: Kept = Kept {
+    file: "step_edges.exe",
+    package: "crates/carrick-conformance-nt/fixtures/step_edges",
+    kind: Kind::Program,
+};
 /// What Node's program asks for a date, for what it has used, and for names.
 pub const NODE_SPENDS: Kept = Kept {
     file: "node_spends.exe",
@@ -711,7 +717,7 @@ pub const WINMM: Kept = Kept {
     package: "crates/carrick-winmm",
     kind: Kind::Library,
 };
-pub const ALL: [Kept; 104] = [
+pub const ALL: [Kept; 105] = [
     HELLO_CONSOLE,
     ECHO_CMDLINE_ENV,
     START_STATE,
@@ -770,6 +776,7 @@ pub const ALL: [Kept; 104] = [
     NODE_READS,
     NODE_SPENDS,
     OWN_CODE,
+    STEP_EDGES,
     LATE_WAKES,
     NULL_DEVICE,
     WHAT_FOLLOWS,
@@ -838,7 +845,7 @@ const fn ends(name: &'static str, kept: Kept, words: &'static [&'static str]) ->
     Recording { name, kept, words }
 }
 /// Every recording that there must be.
-pub const RECORDINGS: [Recording; 225] = [
+pub static RECORDINGS: [Recording; 230] = [
     plain("hello_console", HELLO_CONSOLE),
     Recording {
         name: "echo_cmdline_env",
@@ -1007,6 +1014,11 @@ pub const RECORDINGS: [Recording; 225] = [
     ends("own_code-odd", OWN_CODE, &["odd"]),
     ends("own_code-many", OWN_CODE, &["many"]),
     ends("own_code-none", OWN_CODE, &["none"]),
+    plain("step_edges", STEP_EDGES),
+    ends("step_edges-three", STEP_EDGES, &["three"]),
+    ends("step_edges-changes", STEP_EDGES, &["changes"]),
+    ends("step_edges-jumps", STEP_EDGES, &["jumps"]),
+    ends("step_edges-parts", STEP_EDGES, &["parts"]),
     plain("late_wakes", LATE_WAKES),
     ends("late_wakes-failed", LATE_WAKES, &["failed"]),
     ends("late_wakes-denies", LATE_WAKES, &["denies"]),

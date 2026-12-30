@@ -112,6 +112,8 @@ struct Notes {
     changes: Option<fn(&mut Notes)>,
     /// What the first handler answers to an exception that came instead of another one.
     then_says: i32,
+    /// What the handler of the last frame leaves in this register.
+    leaves_in_rbx: u64,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Who {
@@ -153,6 +155,7 @@ impl Notes {
             shown: registers.clone(),
             changes: None,
             then_says: ASKS_ON,
+            leaves_in_rbx: 0,
         };
         (notes, registers)
     }
@@ -242,12 +245,16 @@ impl Program for Notes {
         self.found.push((number, its.how_far));
         self.answers(number)
     }
-    fn ask_left(&mut self, its: &Left<'_, '_>) -> Says<'_> {
+    fn ask_left(&mut self, its: &Left<'_, '_>, lands_with: &mut Registers) -> Says<'_> {
         let number = (its.function.begins.0 - CODE) / LONG;
         // Its own registers, and not those of its caller.
         assert_eq!(its.registers.pc, CodeVa(inside(number)));
         assert_eq!(its.registers.sp(), its.established);
         self.asked.push(Leaves(number, its.flags()));
+        if its.lands_here {
+            assert_eq!(lands_with, its.registers, "the frame's own");
+            lands_with.set(Register::Rbx, self.leaves_in_rbx)
+        }
         self.found.push((number, its.how_far));
         self.answers(number)
     }
@@ -597,7 +604,7 @@ fn a_search_has_an_end() {
         fn ask_frame(&mut self, _: &Asked<'_, '_>) -> Says<'_> {
             Says::Answer(FRAME_ASKS_ON)
         }
-        fn ask_left(&mut self, _: &Left<'_, '_>) -> Says<'_> {
+        fn ask_left(&mut self, _: &Left<'_, '_>, _: &mut Registers) -> Says<'_> {
             Says::Answer(FRAME_ASKS_ON)
         }
         fn instead(&mut self, _: Another, _: &Registers) {
@@ -666,11 +673,13 @@ fn frames(functions: &[u32]) -> Vec<StackVa> {
 }
 #[test]
 fn every_frame_on_the_way_is_left() {
+    const LEFT_IN_RBX: u64 = 0xa2;
     let functions = [1, 4, 3, 6, 2, 0];
     let frames = frames(&functions);
     let memory = memory();
     let land_at = |frame| {
         let (mut notes, mut registers) = Notes::with_frames(&functions);
+        notes.leaves_in_rbx = LEFT_IN_RBX;
         let to = Landing {
             frame,
             at: CodeVa(BASE + 0x1234),
@@ -694,6 +703,8 @@ fn every_frame_on_the_way_is_left() {
     let found = found.expect("the frame is there");
     assert_eq!(found.pc, CodeVa(inside(6)), "it's still where it was there");
     assert_eq!(found.sp(), frames[3]);
+    let rbx = found.get(Register::Rbx);
+    assert_eq!(rbx, LEFT_IN_RBX, "what its handler has changed");
     // It may have no handler, or be the first one.
     let (found, asked) = land_at(frames[2]);
     assert_eq!(asked, [Leaves(4, 0x2)]);

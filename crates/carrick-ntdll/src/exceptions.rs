@@ -347,7 +347,9 @@ impl Program for Hearing {
             answer
         })
     }
-    fn ask_left(&mut self, its: &Left<'_, '_>) -> Says<'_> {
+    /// Together with whoever calls it, it takes less of the stack than on its own.
+    #[inline(always)]
+    fn ask_left(&mut self, its: &Left<'_, '_>, lands_with: &mut Registers) -> Says<'_> {
         if let Some(says) = Self::is_ours(its.handler, its.established) {
             return says;
         }
@@ -363,7 +365,7 @@ impl Program for Hearing {
             told,
         };
         // SAFETY: as above.
-        Says::Answer(unsafe {
+        let answer = unsafe {
             (*self.record).flags = its.flags();
             leaves(
                 self.record,
@@ -373,7 +375,11 @@ impl Program for Hearing {
                 its.handler.0,
                 &keeps,
             )
-        })
+        };
+        if its.lands_here {
+            takes(lands_with, &of_the_frame)
+        }
+        Says::Answer(answer)
     }
     fn ask_filter(&mut self) -> Option<i32> {
         let (_, [filter, _]) = asks(NtServiceId::TellsFilter, [0; 4]);
@@ -387,6 +393,11 @@ impl Program for Hearing {
         self.another = its_record(what, hears as *const () as u64);
         self.record = &mut self.another
     }
+}
+/// A function of its own, so that what it puts on the stack isn't there yet while a handler runs.
+#[inline(never)]
+fn takes(to: &mut Registers, from: &Context) {
+    *to = Registers::of(from)
 }
 fn its_record(what: Another, address: u64) -> ExceptionRecord {
     let code = match what {
@@ -1119,7 +1130,8 @@ unsafe extern "system" fn carrick_step_up(
         // Code that the program has written itself is only known by the function.
         let module = known.with(CodeVa(at)).or_else(|| known.with(base));
         let module = module.filter(|its| its.base() == base);
-        let found = module.and_then(|module| {
+        let one = || Module::of_one(base, function, |CodeVa(at)| byte_if_there(at));
+        let found = Some(module.unwrap_or_else(one)).and_then(|module| {
             let frame = module.unwind_in(function, &mut registers, kind, steps, &mut read);
             let frame = frame.ok()?;
             let handler = frame.handler.filter(|_| handles & 3 != 0);

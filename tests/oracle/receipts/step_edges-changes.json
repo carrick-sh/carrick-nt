@@ -1,0 +1,50 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "step_edges",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "c924c68ea0f834909e71eeb3b7aadce49e434c9b6654c6303ed279af6d4415b8",
+    "binary_hash_sha256": "37d81de473304c746a596019084773c36451b00b5eecad2ae8ffd339a94cab23",
+    "captured_at_utc": "2026-12-30T04:08:13Z",
+    "runs": 20,
+    "took_ms": [
+      4327,
+      4912,
+      4345,
+      3970,
+      5189,
+      5825,
+      6973,
+      5672,
+      3345,
+      4647,
+      5680,
+      6467,
+      7229,
+      6015,
+      7247,
+      7436,
+      5566,
+      4432,
+      6019,
+      3683
+    ]
+  },
+  "execution": {
+    "command": [
+      "step_edges.exe",
+      "changes"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "a handler changes registers of the frame that stays\r\n  the frame hears of it, and it's the one that stays: true\r\n  it goes on with: rax 0x777 rbx 0xa2 rbp 0x102 rsi 0xa3 r12 0xa4\r\n    rdx as set true, r9 true, xmm3 true\r\n",
+    "stdout_base64": "YSBoYW5kbGVyIGNoYW5nZXMgcmVnaXN0ZXJzIG9mIHRoZSBmcmFtZSB0aGF0IHN0YXlzDQogIHRoZSBmcmFtZSBoZWFycyBvZiBpdCwgYW5kIGl0J3MgdGhlIG9uZSB0aGF0IHN0YXlzOiB0cnVlDQogIGl0IGdvZXMgb24gd2l0aDogcmF4IDB4Nzc3IHJieCAweGEyIHJicCAweDEwMiByc2kgMHhhMyByMTIgMHhhNA0KICAgIHJkeCBhcyBzZXQgdHJ1ZSwgcjkgdHJ1ZSwgeG1tMyB0cnVlDQo=",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}
