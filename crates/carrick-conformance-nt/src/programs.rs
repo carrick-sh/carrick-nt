@@ -723,13 +723,34 @@ pub const WINMM: Kept = Kept {
     package: "crates/carrick-winmm",
     kind: Kind::Library,
 };
+/// What Windows does with the `.tls` list of a library that a program loads while it runs.
+pub const LATE_DATA: Kept = Kept {
+    file: "late_data.exe",
+    package: "crates/carrick-conformance-nt/fixtures/late_data",
+    kind: Kind::Program,
+};
+/// What a library's file needs so that Windows takes care of its `.tls` list, if a program loads it while it runs.
+pub const LATE_LINKED: Kept = Kept {
+    file: "late_linked.exe",
+    package: "crates/carrick-conformance-nt/fixtures/late_linked",
+    kind: Kind::Program,
+};
 /// What Windows says of libraries that a program loads while it runs.
 pub const LATE_LIBRARIES: Kept = Kept {
     file: "late_libraries.exe",
     package: "crates/carrick-conformance-nt/fixtures/late_libraries",
     kind: Kind::Program,
 };
-pub const ALL: [Kept; 107] = [
+/// In which order libraries begin and go if one loads another one as it begins, and somebody says no.
+pub const LATE_ORDERS: Kept = Kept {
+    file: "late_orders.exe",
+    package: "crates/carrick-conformance-nt/fixtures/late_orders",
+    kind: Kind::Program,
+};
+pub const ALL: [Kept; 110] = [
+    LATE_ORDERS,
+    LATE_LINKED,
+    LATE_DATA,
     LATE_LIBRARIES,
     HELLO_CONSOLE,
     ECHO_CMDLINE_ENV,
@@ -859,7 +880,11 @@ const fn ends(name: &'static str, kept: Kept, words: &'static [&'static str]) ->
     Recording { name, kept, words }
 }
 /// Every recording that there must be.
-pub static RECORDINGS: [Recording; 232] = [
+pub static RECORDINGS: [Recording; 236] = [
+    plain("late_orders", LATE_ORDERS),
+    ends("late_orders-exits", LATE_ORDERS, &["exits"]),
+    plain("late_linked", LATE_LINKED),
+    plain("late_data", LATE_DATA),
     plain("late_libraries", LATE_LIBRARIES),
     plain("hello_console", HELLO_CONSOLE),
     Recording {

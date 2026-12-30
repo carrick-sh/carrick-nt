@@ -1,0 +1,49 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "late_orders",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "0e6bf42cda3d437435e331baf5bf66bf08b5d81eb23d3e4c218be1a07e9727a8",
+    "binary_hash_sha256": "dcba768c221a578f13f12191509dcb869758bf376e808f8d6694fa7783fafc62",
+    "captured_at_utc": "2026-12-30T11:04:56Z",
+    "runs": 20,
+    "took_ms": [
+      10653,
+      5028,
+      6201,
+      5753,
+      5262,
+      6137,
+      6172,
+      6563,
+      5324,
+      5917,
+      5531,
+      5535,
+      3671,
+      3564,
+      3235,
+      3142,
+      2799,
+      2914,
+      3082,
+      3319
+    ]
+  },
+  "execution": {
+    "command": [
+      "late_orders.exe"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "q loads s.dll as it begins\r\n  p.dll: loaded\r\n  q hears that it starts\r\n  q loads s.dll\r\n  s hears that it starts\r\n  q has s.dll, error 777\r\n  r hears that it starts\r\n  p hears that it starts\r\n  p.dll is there\r\n  q.dll is there\r\n  r.dll is there\r\n  s.dll is there\r\n  what q has loaded is freed: 1 error 777\r\n  s hears that it goes\r\n  p.dll is freed: 1 error 777\r\n  p hears that it goes\r\n  q hears that it goes\r\n  r hears that it goes\r\nq loads w.dll as it begins\r\n  p.dll: loaded\r\n  q hears that it starts\r\n  q loads w.dll\r\n  r hears that it starts\r\n  w hears that it starts\r\n  q has w.dll, error 777\r\n  p hears that it starts\r\n  p.dll is there\r\n  q.dll is there\r\n  r.dll is there\r\n  w.dll is there\r\n  what q has loaded is freed: 1 error 777\r\n  w hears that it goes\r\n  p.dll is freed: 1 error 777\r\n  p hears that it goes\r\n  q hears that it goes\r\n  r hears that it goes\r\nq loads p.dll as it begins, and q says no\r\n  p.dll: not loaded, error 1114\r\n  q hears that it starts\r\n  q loads p.dll\r\n  r hears that it starts\r\n  q has p.dll, error 777\r\n  q says no\r\n  r.dll is there\r\n  what q has loaded is freed: 1 error 777\r\n  q hears that it goes\r\n  r hears that it goes\r\nq loads w.dll as it begins, and q says no\r\n  p.dll: not loaded, error 1114\r\n  q hears that it starts\r\n  q loads w.dll\r\n  r hears that it starts\r\n  w hears that it starts\r\n  q has w.dll, error 777\r\n  q says no\r\n  r.dll is there\r\n  w.dll is there\r\n  what q has loaded is freed: 1 error 777\r\n  w hears that it goes\r\n  q hears that it goes\r\n  r hears that it goes\r\nq loads p.dll as it begins, and r says no\r\n  p.dll: not loaded, error 1114\r\n  q hears that it starts\r\n  q loads p.dll\r\n  r hears that it starts\r\n  r says no\r\n  q hasn't got p.dll, error 1114\r\n  q hears that it goes\r\n  r hears that it goes\r\nq loads s.dll as it begins, and r says no\r\n  p.dll: not loaded, error 1114\r\n  q hears that it starts\r\n  q loads s.dll\r\n  s hears that it starts\r\n  q has s.dll, error 777\r\n  r hears that it starts\r\n  r says no\r\n  q hears that it goes\r\n  r hears that it goes\r\n  s.dll is there\r\n  what q has loaded is freed: 1 error 777\r\n  s hears that it goes\r\nq loads s.dll as it begins, and s says no\r\n  p.dll: loaded\r\n  q hears that it starts\r\n  q loads s.dll\r\n  s hears that it starts\r\n  s says no\r\n  s hears that it goes\r\n  q hasn't got s.dll, error 1114\r\n  r hears that it starts\r\n  p hears that it starts\r\n  p.dll is there\r\n  q.dll is there\r\n  r.dll is there\r\n  p.dll is freed: 1 error 777\r\n  p hears that it goes\r\n  q hears that it goes\r\n  r hears that it goes\r\nq loads s.dll as it begins, and q says no\r\n  p.dll: not loaded, error 1114\r\n  q hears that it starts\r\n  q loads s.dll\r\n  s hears that it starts\r\n  q has s.dll, error 777\r\n  q says no\r\n  q hears that it goes\r\n  s.dll is there\r\n  what q has loaded is freed: 1 error 777\r\n  s hears that it goes\r\na.b.says, and both is there\r\n  nothing, error 127\r\n  nobody hears anything\r\na.b.says, and only a.dll is there\r\n  nothing, error 127\r\n  nobody hears anything\r\na.b.says, and only a.b.dll is there\r\n  nothing, error 127\r\n  nobody hears anything\r\n",
+    "stdout_base64": "cSBsb2FkcyBzLmRsbCBhcyBpdCBiZWdpbnMNCiAgcC5kbGw6IGxvYWRlZA0KICBxIGhlYXJzIHRoYXQgaXQgc3RhcnRzDQogIHEgbG9hZHMgcy5kbGwNCiAgcyBoZWFycyB0aGF0IGl0IHN0YXJ0cw0KICBxIGhhcyBzLmRsbCwgZXJyb3IgNzc3DQogIHIgaGVhcnMgdGhhdCBpdCBzdGFydHMNCiAgcCBoZWFycyB0aGF0IGl0IHN0YXJ0cw0KICBwLmRsbCBpcyB0aGVyZQ0KICBxLmRsbCBpcyB0aGVyZQ0KICByLmRsbCBpcyB0aGVyZQ0KICBzLmRsbCBpcyB0aGVyZQ0KICB3aGF0IHEgaGFzIGxvYWRlZCBpcyBmcmVlZDogMSBlcnJvciA3NzcNCiAgcyBoZWFycyB0aGF0IGl0IGdvZXMNCiAgcC5kbGwgaXMgZnJlZWQ6IDEgZXJyb3IgNzc3DQogIHAgaGVhcnMgdGhhdCBpdCBnb2VzDQogIHEgaGVhcnMgdGhhdCBpdCBnb2VzDQogIHIgaGVhcnMgdGhhdCBpdCBnb2VzDQpxIGxvYWRzIHcuZGxsIGFzIGl0IGJlZ2lucw0KICBwLmRsbDogbG9hZGVkDQogIHEgaGVhcnMgdGhhdCBpdCBzdGFydHMNCiAgcSBsb2FkcyB3LmRsbA0KICByIGhlYXJzIHRoYXQgaXQgc3RhcnRzDQogIHcgaGVhcnMgdGhhdCBpdCBzdGFydHMNCiAgcSBoYXMgdy5kbGwsIGVycm9yIDc3Nw0KICBwIGhlYXJzIHRoYXQgaXQgc3RhcnRzDQogIHAuZGxsIGlzIHRoZXJlDQogIHEuZGxsIGlzIHRoZXJlDQogIHIuZGxsIGlzIHRoZXJlDQogIHcuZGxsIGlzIHRoZXJlDQogIHdoYXQgcSBoYXMgbG9hZGVkIGlzIGZyZWVkOiAxIGVycm9yIDc3Nw0KICB3IGhlYXJzIHRoYXQgaXQgZ29lcw0KICBwLmRsbCBpcyBmcmVlZDogMSBlcnJvciA3NzcNCiAgcCBoZWFycyB0aGF0IGl0IGdvZXMNCiAgcSBoZWFycyB0aGF0IGl0IGdvZXMNCiAgciBoZWFycyB0aGF0IGl0IGdvZXMNCnEgbG9hZHMgcC5kbGwgYXMgaXQgYmVnaW5zLCBhbmQgcSBzYXlzIG5vDQogIHAuZGxsOiBub3QgbG9hZGVkLCBlcnJvciAxMTE0DQogIHEgaGVhcnMgdGhhdCBpdCBzdGFydHMNCiAgcSBsb2FkcyBwLmRsbA0KICByIGhlYXJzIHRoYXQgaXQgc3RhcnRzDQogIHEgaGFzIHAuZGxsLCBlcnJvciA3NzcNCiAgcSBzYXlzIG5vDQogIHIuZGxsIGlzIHRoZXJlDQogIHdoYXQgcSBoYXMgbG9hZGVkIGlzIGZyZWVkOiAxIGVycm9yIDc3Nw0KICBxIGhlYXJzIHRoYXQgaXQgZ29lcw0KICByIGhlYXJzIHRoYXQgaXQgZ29lcw0KcSBsb2FkcyB3LmRsbCBhcyBpdCBiZWdpbnMsIGFuZCBxIHNheXMgbm8NCiAgcC5kbGw6IG5vdCBsb2FkZWQsIGVycm9yIDExMTQNCiAgcSBoZWFycyB0aGF0IGl0IHN0YXJ0cw0KICBxIGxvYWRzIHcuZGxsDQogIHIgaGVhcnMgdGhhdCBpdCBzdGFydHMNCiAgdyBoZWFycyB0aGF0IGl0IHN0YXJ0cw0KICBxIGhhcyB3LmRsbCwgZXJyb3IgNzc3DQogIHEgc2F5cyBubw0KICByLmRsbCBpcyB0aGVyZQ0KICB3LmRsbCBpcyB0aGVyZQ0KICB3aGF0IHEgaGFzIGxvYWRlZCBpcyBmcmVlZDogMSBlcnJvciA3NzcNCiAgdyBoZWFycyB0aGF0IGl0IGdvZXMNCiAgcSBoZWFycyB0aGF0IGl0IGdvZXMNCiAgciBoZWFycyB0aGF0IGl0IGdvZXMNCnEgbG9hZHMgcC5kbGwgYXMgaXQgYmVnaW5zLCBhbmQgciBzYXlzIG5vDQogIHAuZGxsOiBub3QgbG9hZGVkLCBlcnJvciAxMTE0DQogIHEgaGVhcnMgdGhhdCBpdCBzdGFydHMNCiAgcSBsb2FkcyBwLmRsbA0KICByIGhlYXJzIHRoYXQgaXQgc3RhcnRzDQogIHIgc2F5cyBubw0KICBxIGhhc24ndCBnb3QgcC5kbGwsIGVycm9yIDExMTQNCiAgcSBoZWFycyB0aGF0IGl0IGdvZXMNCiAgciBoZWFycyB0aGF0IGl0IGdvZXMNCnEgbG9hZHMgcy5kbGwgYXMgaXQgYmVnaW5zLCBhbmQgciBzYXlzIG5vDQogIHAuZGxsOiBub3QgbG9hZGVkLCBlcnJvciAxMTE0DQogIHEgaGVhcnMgdGhhdCBpdCBzdGFydHMNCiAgcSBsb2FkcyBzLmRsbA0KICBzIGhlYXJzIHRoYXQgaXQgc3RhcnRzDQogIHEgaGFzIHMuZGxsLCBlcnJvciA3NzcNCiAgciBoZWFycyB0aGF0IGl0IHN0YXJ0cw0KICByIHNheXMgbm8NCiAgcSBoZWFycyB0aGF0IGl0IGdvZXMNCiAgciBoZWFycyB0aGF0IGl0IGdvZXMNCiAgcy5kbGwgaXMgdGhlcmUNCiAgd2hhdCBxIGhhcyBsb2FkZWQgaXMgZnJlZWQ6IDEgZXJyb3IgNzc3DQogIHMgaGVhcnMgdGhhdCBpdCBnb2VzDQpxIGxvYWRzIHMuZGxsIGFzIGl0IGJlZ2lucywgYW5kIHMgc2F5cyBubw0KICBwLmRsbDogbG9hZGVkDQogIHEgaGVhcnMgdGhhdCBpdCBzdGFydHMNCiAgcSBsb2FkcyBzLmRsbA0KICBzIGhlYXJzIHRoYXQgaXQgc3RhcnRzDQogIHMgc2F5cyBubw0KICBzIGhlYXJzIHRoYXQgaXQgZ29lcw0KICBxIGhhc24ndCBnb3Qgcy5kbGwsIGVycm9yIDExMTQNCiAgciBoZWFycyB0aGF0IGl0IHN0YXJ0cw0KICBwIGhlYXJzIHRoYXQgaXQgc3RhcnRzDQogIHAuZGxsIGlzIHRoZXJlDQogIHEuZGxsIGlzIHRoZXJlDQogIHIuZGxsIGlzIHRoZXJlDQogIHAuZGxsIGlzIGZyZWVkOiAxIGVycm9yIDc3Nw0KICBwIGhlYXJzIHRoYXQgaXQgZ29lcw0KICBxIGhlYXJzIHRoYXQgaXQgZ29lcw0KICByIGhlYXJzIHRoYXQgaXQgZ29lcw0KcSBsb2FkcyBzLmRsbCBhcyBpdCBiZWdpbnMsIGFuZCBxIHNheXMgbm8NCiAgcC5kbGw6IG5vdCBsb2FkZWQsIGVycm9yIDExMTQNCiAgcSBoZWFycyB0aGF0IGl0IHN0YXJ0cw0KICBxIGxvYWRzIHMuZGxsDQogIHMgaGVhcnMgdGhhdCBpdCBzdGFydHMNCiAgcSBoYXMgcy5kbGwsIGVycm9yIDc3Nw0KICBxIHNheXMgbm8NCiAgcSBoZWFycyB0aGF0IGl0IGdvZXMNCiAgcy5kbGwgaXMgdGhlcmUNCiAgd2hhdCBxIGhhcyBsb2FkZWQgaXMgZnJlZWQ6IDEgZXJyb3IgNzc3DQogIHMgaGVhcnMgdGhhdCBpdCBnb2VzDQphLmIuc2F5cywgYW5kIGJvdGggaXMgdGhlcmUNCiAgbm90aGluZywgZXJyb3IgMTI3DQogIG5vYm9keSBoZWFycyBhbnl0aGluZw0KYS5iLnNheXMsIGFuZCBvbmx5IGEuZGxsIGlzIHRoZXJlDQogIG5vdGhpbmcsIGVycm9yIDEyNw0KICBub2JvZHkgaGVhcnMgYW55dGhpbmcNCmEuYi5zYXlzLCBhbmQgb25seSBhLmIuZGxsIGlzIHRoZXJlDQogIG5vdGhpbmcsIGVycm9yIDEyNw0KICBub2JvZHkgaGVhcnMgYW55dGhpbmcNCg==",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}
