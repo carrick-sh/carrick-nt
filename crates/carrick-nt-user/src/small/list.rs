@@ -4,6 +4,9 @@ use super::*;
 /// The part of an `SLIST_HEADER` that says where the first entry is, or 0. The entries lie in the program's memory, and each begins with the address of the next one.
 ///
 /// Nobody takes one entry alone here. That would have to read an entry that another thread may have taken already, and no program on our way asks for it.
+///
+/// An entry that has been taken may come again while another thread adds one that shall lead to it. The list then begins with the same address as before, and that is
+/// still the right one to lead to. So nobody counts how often the list has changed.
 #[repr(transparent)]
 #[derive(Debug, Default)]
 pub struct Chain<W>(W);

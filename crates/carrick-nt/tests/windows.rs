@@ -1474,7 +1474,7 @@ fn a_thread_that_waits_is_put_elsewhere() {
     ]];
     spends_as_on_windows("node_spends-elsewhere", RCX_DIFFERS)
 }
-/// The program's question about a console's title needs two functions that nobody has here. Without that word it never calls them.
+/// The program's question about a console's title needs three functions that nobody has here. Without that word it never calls them.
 fn spends_as_on_windows(name: &'static str, exceptions: Exceptions) {
     alone(move || {
         let path = format!(r"C:\{}", NODE_SPENDS.file);
