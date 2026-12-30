@@ -723,7 +723,14 @@ pub const WINMM: Kept = Kept {
     package: "crates/carrick-winmm",
     kind: Kind::Library,
 };
-pub const ALL: [Kept; 106] = [
+/// What Windows says of libraries that a program loads while it runs.
+pub const LATE_LIBRARIES: Kept = Kept {
+    file: "late_libraries.exe",
+    package: "crates/carrick-conformance-nt/fixtures/late_libraries",
+    kind: Kind::Program,
+};
+pub const ALL: [Kept; 107] = [
+    LATE_LIBRARIES,
     HELLO_CONSOLE,
     ECHO_CMDLINE_ENV,
     START_STATE,
@@ -852,7 +859,8 @@ const fn ends(name: &'static str, kept: Kept, words: &'static [&'static str]) ->
     Recording { name, kept, words }
 }
 /// Every recording that there must be.
-pub static RECORDINGS: [Recording; 231] = [
+pub static RECORDINGS: [Recording; 232] = [
+    plain("late_libraries", LATE_LIBRARIES),
     plain("hello_console", HELLO_CONSOLE),
     Recording {
         name: "echo_cmdline_env",
