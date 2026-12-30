@@ -284,6 +284,7 @@ We chose these, and real Windows may do something else.
 - While a library's `DllMain` begins, it may load one that needs this very library. It hears yes, and that one begins later (`late_data.json`). If the first library then says no, the other one never begins, and its handle means nothing.
 - A `DllMain` loads another library as it begins. That load begins only what it wants and what that needs, and nothing else of the load further out.
 - `ExitProcess` waits until a load of another thread is over. So a library that is just beginning finishes that, and then hears of the program's end.
+- A library can say that its function is another library's, as in `other.function`. We cut that text at its first point, for a program's list of imports and for `GetProcAddress` alike. So nobody can be sent on to a library whose own name has a point.
 - `LoadLibraryExW` refuses anything but null for its second argument, which Microsoft's page calls reserved.
 - A thread can ask for the code of another one that has just gone with the program, before it has heard itself that the program ends. It gets no answer, and goes too.
 - If such a function asks for the code of a thread that was in the middle of `ExitThread` when the program ended, it gets that thread's own code.
