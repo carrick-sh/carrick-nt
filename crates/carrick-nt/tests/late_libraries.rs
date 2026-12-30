@@ -826,3 +826,80 @@ fn a_library_that_has_gone_has_no_functions() {
     ];
     ends_with_these(&does, vec![("it.dll", file)], 0, "what went wrong")
 }
+// The second thread asks for a function that isn't there, again and again, and reads all names for that. The word at `rbx` says how often. The first one loads the library, waits until the
+// other one has read in it once and is at it again, and frees it. That's twenty times.
+code!(
+    asks_and_frees,
+    "push rbx",
+    "push r15",
+    "mov r9, rsp",
+    "sub rsp, 0x30",
+    "xor ecx, ecx",
+    "xor edx, edx",
+    "lea r8, [rip + 10f]",
+    "mov [rsp + 0x20], rdx",
+    "mov [rsp + 0x28], rdx",
+    "call [r15 + 48]",
+    "mov r12, rax",
+    "mov edi, 20",
+    "2: lea rcx, [rip + 40f]",
+    "xor edx, edx",
+    "xor r8d, r8d",
+    "call [r15]",
+    "mov ecx, 1",
+    "test rax, rax",
+    "jz 9f",
+    "mov rsi, rax",
+    "mov ecx, [rbx]",
+    "3: pause",
+    "cmp [rbx], ecx",
+    "je 3b",
+    "mov rcx, rsi",
+    "call [r15 + 40]",
+    "mov ecx, 2",
+    "test eax, eax",
+    "jz 9f",
+    "dec edi",
+    "jnz 2b",
+    "mov dword ptr [rbx + 4], 1",
+    "mov rcx, r12",
+    "mov edx, -1",
+    "call [r15 + 56]",
+    "xor ecx, ecx",
+    "9: call [r15 + 24]",
+    "10: sub rsp, 0x28",
+    "mov r15, [rcx]",
+    "mov rbx, [rcx + 8]",
+    "11: lea rcx, [rip + 40f]",
+    "call [r15 + 32]",
+    "test rax, rax",
+    "jz 12f",
+    "mov rcx, rax",
+    "lea rdx, [rip + 41f]",
+    "call [r15 + 8]",
+    "inc dword ptr [rbx]",
+    "12: cmp dword ptr [rbx + 4], 0",
+    "je 11b",
+    "xor eax, eax",
+    "add rsp, 0x28",
+    "ret",
+    "40: .asciz \"many.dll\"",
+    "41: .asciz \"sayt\"",
+);
+/// A thread reads a library's 60,000 names while another one frees it for the last time. The library stays until all of them are read.
+#[test]
+fn a_question_meets_the_last_free() {
+    let many = Small {
+        more_names: 60_000,
+        ..with_entry(&[], COUNTS)
+    };
+    let [asks, count] = its_count();
+    let does = [
+        ENTERS,
+        Does::Table,
+        asks,
+        count,
+        Does::Raw(asks_and_frees()),
+    ];
+    ends_with_these(&does, vec![("many.dll", many.file())], 0, "what went wrong")
+}
