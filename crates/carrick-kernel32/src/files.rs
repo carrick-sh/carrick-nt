@@ -1,7 +1,9 @@
 //! Files, and the folder in which a program is. All files lie on the drive `C:`, and nobody can change them.
 //!
 //! What a path means and what a program wants of a file is in `carrick-nt-user`, where it can be tested. Here are the calls.
-use crate::{carrick_tell_handle, gives, says, taken, text, NtReadFile, SetEvent, SetLastError};
+use crate::{
+    carrick_tell_handle, gives, marked, says, taken, text, NtReadFile, SetEvent, SetLastError,
+};
 use carrick_nt_abi::{
     file::{FOLDER, READ_ONLY},
     FileFacts, FolderEntry, GuestVa, HandleKind, IoStatusBlock, Lists, NtHandle, NtStatus, Opens,
@@ -181,7 +183,7 @@ pub unsafe extern "system" fn CreateFileW(
     name: *const u16,
     access: u32,
     _shares: u32,
-    _security: GuestVa,
+    security: GuestVa,
     how: u32,
     flags: u32,
     _like: NtHandle,
@@ -204,7 +206,7 @@ pub unsafe extern "system" fn CreateFileW(
             }
         }
     });
-    or_says(opened, NtHandle::INVALID)
+    marked(security, or_says(opened, NtHandle::INVALID))
 }
 /// `OVERLAPPED`. The kernel writes the first part of it as the answer to a read.
 ///

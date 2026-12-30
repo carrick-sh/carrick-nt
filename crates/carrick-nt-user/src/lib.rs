@@ -84,7 +84,7 @@ pub use small::{
 pub use sockets::{limits, socket_function, speaks};
 pub use start::{
     Attribute, AttributesHead, HandlesAt, Inherits, LONGEST_ENVIRONMENT, LONGEST_LINE, Line,
-    Standard, StartFlags, StartupInfo, environment_len,
+    SecurityAttributes, Standard, StartFlags, StartupInfo, environment_len,
 };
 pub use texts::{CODE_PAGE, Into, Length, Rewrite};
 pub use told::{FIBER_SLOTS, FiberSlot, FiberSlots, FiberValues};

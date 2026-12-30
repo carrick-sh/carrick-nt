@@ -33,7 +33,7 @@ use carrick_nt_abi::{
     GuestVa, IoStatusBlock, MemoryInformation, NtHandle, NtStatus, OverlappedEntry, Peb,
     ProgramTimes, RtlUserProcessParameters, SystemInfo, Teb, ThreadSlots, Win32Error,
 };
-use carrick_nt_user::{guarantee, Change, ControlHandlers, ErrorMode, Slots};
+use carrick_nt_user::{guarantee, Change, ControlHandlers, ErrorMode, SecurityAttributes, Slots};
 use core::panic::PanicInfo;
 use files::{read_from, Overlapped};
 
@@ -379,9 +379,11 @@ pub unsafe extern "system" fn TerminateProcess(process: NtHandle, exit_code: u32
 /// # Safety
 /// It touches nothing of the program's.
 #[no_mangle]
-pub unsafe extern "system" fn OpenProcess(access: u32, _inherits: i32, number: u32) -> NtHandle {
+pub unsafe extern "system" fn OpenProcess(access: u32, inherits: i32, number: u32) -> NtHandle {
     let mut its = NtHandle::NULL;
-    says(carrick_open_process(number, access, &mut its));
+    if says(carrick_open_process(number, access, &mut its)) != 0 && inherits != 0 {
+        let _ = carrick_mark_handle(its, 1);
+    }
     its
 }
 /// What a process has ended with, or 259 if it still runs.
@@ -649,7 +651,7 @@ fn stack_len(wants: u64, usual: u64, flags: u32) -> Option<u64> {
 /// `runs` has to be a function for a thread. `id` may be null.
 #[no_mangle]
 pub unsafe extern "system" fn CreateThread(
-    _security: GuestVa,
+    security: GuestVa,
     stack: u64,
     runs: GuestVa,
     argument: GuestVa,
@@ -672,7 +674,7 @@ pub unsafe extern "system" fn CreateThread(
     if !id.is_null() {
         id.write(number as u32)
     }
-    NtHandle::from_raw(handle)
+    marked(security, NtHandle::from_raw(handle))
 }
 /// Citations:
 /// - Microsoft Learn: ExitThread function
@@ -905,7 +907,7 @@ pub unsafe extern "system" fn SwitchToThread() -> i32 {
 /// It touches nothing of the program's.
 #[no_mangle]
 pub unsafe extern "system" fn CreateEventW(
-    _security: GuestVa,
+    security: GuestVa,
     stays: i32,
     is_set: i32,
     name: GuestVa,
@@ -916,7 +918,7 @@ pub unsafe extern "system" fn CreateEventW(
     } else {
         NtStatus::STATUS_NOT_IMPLEMENTED
     });
-    event
+    marked(security, event)
 }
 /// Makes a semaphore without a name, as [`CreateEventW`] an event.
 ///
@@ -929,7 +931,7 @@ pub unsafe extern "system" fn CreateEventW(
 /// It touches nothing of the program's.
 #[no_mangle]
 pub unsafe extern "system" fn CreateSemaphoreA(
-    _security: GuestVa,
+    security: GuestVa,
     count: i32,
     most: i32,
     name: GuestVa,
@@ -944,7 +946,7 @@ pub unsafe extern "system" fn CreateSemaphoreA(
         // Windows says that there was none with this name before, also if it has none (`first_calls.json`).
         SetLastError(Win32Error::NONE)
     }
-    semaphore
+    marked(security, semaphore)
 }
 /// Lets so many more waits for a semaphore through, or none if that is more than it may ever have. Whoever calls it can hear how many it would have let through before.
 ///
@@ -992,6 +994,20 @@ pub unsafe extern "system" fn ResetEvent(event: NtHandle) -> i32 {
 unsafe fn taken<T: Copy>(from: *const T) -> T {
     from.read_unaligned()
 }
+/// Whether a new handle goes along to a program that this one starts, as `SECURITY_ATTRIBUTES` says it. Null says no.
+///
+/// If another thread starts a program between the two calls, the handle doesn't go along to that one.
+unsafe fn marked(security: GuestVa, handle: NtHandle) -> NtHandle {
+    if security.is_null() || handle.is_null() || handle == NtHandle::INVALID {
+        return handle;
+    }
+    let its = taken(security.as_u64() as *const SecurityAttributes);
+    if its.inherits != 0 {
+        // Another thread can have closed it already. Then there is nothing to mark.
+        let _ = carrick_mark_handle(handle, 1);
+    }
+    handle
+}
 /// The same, to write there.
 #[expect(clippy::disallowed_methods, reason = "as above")]
 unsafe fn gives<T: Copy>(to: *mut T, its: T) {
@@ -1019,7 +1035,7 @@ const TIMER_IS_EXACT: u32 = 2;
 /// It touches nothing of the program's.
 #[no_mangle]
 pub unsafe extern "system" fn CreateWaitableTimerExW(
-    _security: GuestVa,
+    security: GuestVa,
     name: GuestVa,
     flags: u32,
     _access: u32,
@@ -1035,7 +1051,7 @@ pub unsafe extern "system" fn CreateWaitableTimerExW(
     if says(status) != 0 {
         SetLastError(Win32Error::NONE)
     }
-    timer
+    marked(security, timer)
 }
 /// Sets a timer. If it's done, the last error is 0.
 ///

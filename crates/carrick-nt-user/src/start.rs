@@ -94,6 +94,21 @@ pub fn environment_len(all: impl IntoIterator<Item = u16>) -> Result<usize, Win3
 }
 
 record! {
+    /// `SECURITY_ATTRIBUTES`. Nobody reads the descriptor here: whatever is in a container belongs to one user.
+    ///
+    /// Bare: `len` is a count of bytes, and `inherits` a yes or a no.
+    pub struct SecurityAttributes {
+        /// `nLength`.
+        pub len: u32,
+        /// Nothing.
+        pub empty: u32,
+        /// `lpSecurityDescriptor`.
+        pub descriptor: GuestVa,
+        /// `bInheritHandle`.
+        pub inherits: u32,
+        /// Nothing.
+        pub also_empty: u32,
+    }
     /// `STARTUPINFOEXW`, from Microsoft's page on it and on `STARTUPINFOW`.
     ///
     /// Bare: `cb` is a count of bytes, `looks` and `show` are for windows, and `reserved_len` belongs to `reserved_2`.
