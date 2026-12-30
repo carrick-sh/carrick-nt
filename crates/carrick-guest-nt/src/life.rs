@@ -1,8 +1,8 @@
 //! When a program began and ended, and how long it has had a CPU.
 //!
 //! The object of the program has it, and so whoever has a handle can ask, also when nothing else of the program is there any more.
-use carrick_kernel::{Kernel, Usage};
-use carrick_mem::Sys;
+use carrick_kernel::{Kernel, Process, Usage};
+use carrick_mem::{Ref, Sys};
 use carrick_nt_abi::ProgramTimes;
 use carrick_wire::{WallTime, wrong};
 use core::time::Duration;
@@ -10,13 +10,16 @@ use core::time::Duration;
 pub(crate) struct Life<S: Sys> {
     /// It knows how long a tick is.
     kernel: &'static Kernel<S>,
+    /// For whoever has a handle of the program and ends it, or asks what it has used. It has this object too, so at its end this goes.
+    process: Option<Ref<Process<S>>>,
     began: WallTime,
     over: Option<ProgramTimes>,
 }
 impl<S: Sys> Life<S> {
-    pub(crate) fn new(kernel: &'static Kernel<S>) -> Self {
+    pub(crate) fn new(kernel: &'static Kernel<S>, process: Ref<Process<S>>) -> Self {
         Life {
             kernel,
+            process: Some(process),
             began: kernel.now().wall,
             over: None,
         }
@@ -28,11 +31,21 @@ impl<S: Sys> Life<S> {
             Some(_) | None => self.with(until_now),
         }
     }
-    pub(crate) fn ends(&mut self, used: Usage) {
+    /// `None` after its end.
+    pub(crate) fn runs(&self) -> Option<Ref<Process<S>>> {
+        self.process.clone()
+    }
+    /// What it gives back goes after the hold.
+    #[must_use = "it's dropped after the hold"]
+    pub(crate) fn ends(&mut self, used: Usage) -> Option<Ref<Process<S>>> {
         self.over = Some(ProgramTimes {
             ended: since_1601(self.kernel.now().wall),
             ..self.with(used)
-        })
+        });
+        if wrong!(AProgramKeepsItself) {
+            return None;
+        }
+        self.process.take()
     }
     fn with(&self, used: Usage) -> ProgramTimes {
         let [mut kernel, mut user] =

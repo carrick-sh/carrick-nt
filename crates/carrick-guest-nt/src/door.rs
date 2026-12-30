@@ -164,22 +164,33 @@ where
 }
 
 /// `ZwTerminateProcess`: "The NTSTATUS value that the operating system uses as the final status for the process". A program knows itself
-/// as the handle -1. Nobody has a handle of another one yet.
+/// as the handle -1. Another one hears of it, and whoever wants to know when it's over waits for that. One that is over keeps its code
+/// (`child_rules.json`).
 fn terminate_process<S: Sys>(
     cx: &mut Cx<'_, S>,
     me: &NtThread<S>,
     call: &Call,
 ) -> Result<(), Early> {
     let [process, status, ..] = call.first;
-    if let (_, MayEnd::No) = me.program(&mut cx.at, NtHandle::from_raw(process))? {
+    let (its, may) = me.program(&mut cx.at, NtHandle::from_raw(process))?;
+    if may == MayEnd::No {
         return Err(NtStatus::STATUS_ACCESS_DENIED.into());
     }
     let mut code = low_half(status);
     if wrong!(ACodeHas8Bits) {
         code &= 0xff
     }
-    let how = How::Exited;
-    cx.end_process(End { how, code });
+    let end = End {
+        how: How::Exited,
+        code,
+    };
+    if its.process_number()? != me.process.number && !wrong!(WhoeverEndsAnotherEndsItself) {
+        let other = its.runs(&mut cx.at);
+        let other = other.ok_or(NtStatus::STATUS_ACCESS_DENIED)?;
+        other.end_as(&mut cx.at, end);
+        return Ok(());
+    }
+    cx.end_process(end);
     Err(Early::Dying)
 }
 

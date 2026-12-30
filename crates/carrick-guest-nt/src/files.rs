@@ -475,7 +475,7 @@ fn file_of<S: Sys>(its: Object<S>) -> Result<Ref<File<S>>, NtStatus> {
         Object::File(its) => Ok(its),
         Object::Input(_)
         | Object::Output(_)
-        | Object::Waitable(_)
+        | Object::Waitable(..)
         | Object::Process(..)
         | Object::Port(_)
         | Object::Nothing(_)

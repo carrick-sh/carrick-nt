@@ -5,7 +5,7 @@
 use crate::{
     door::{self, Early},
     life::Life,
-    mutexes::{Got, Itself, LastOwner, Mutex, ObjectName, OwnsNothing},
+    mutexes::{Got, Itself, LastOwner, Mutex, OwnsNothing},
     nt::NtThread,
     objects::{Object, Room},
     regs::{AskedRegs, Call, NtRegs},
@@ -15,7 +15,7 @@ use crate::{
     timers::{Due, First, Timer, To},
 };
 use carrick_arch::Arch;
-use carrick_kernel::{Cx, Kernel, Usage};
+use carrick_kernel::{Cx, Kernel, Process, Usage};
 use carrick_mem::{Pooled, Ref, Sys, Transfer};
 use carrick_nt_abi::{NtHandle, NtStatus, ProgramTimes};
 use carrick_sync::{
@@ -156,11 +156,13 @@ impl<S: Sys> State for Signal<S> {
 }
 /// What it is, beside something to wait for.
 enum What<S: Sys> {
-    /// Its end is what others wait for. It has this number for as long as somebody has a handle of it, and who has one can stop it.
+    /// Its end is what others wait for. It has this number for as long as somebody has a handle of it, and who has one can stop it. The last one
+    /// is its program.
     Thread(
         Gate<Signal<S>, ObjectL, S>,
         #[expect(dead_code, reason = "it's dropped")] Ref<Share<S>>,
         Itself<S>,
+        Ref<Waitable<S>>,
     ),
     /// The same for a whole program: this is set once its last thread has gone and all of its handles are closed.
     Process(
@@ -170,8 +172,7 @@ enum What<S: Sys> {
     ),
     Event(Gate<Signal<S>, ObjectL, S>),
     Semaphore(Gate<Signal<S>, ObjectL, S>),
-    /// One without a name, or with one.
-    Mutex(Gate<Signal<S>, ObjectL, S>, Option<ObjectName<S>>),
+    Mutex(Gate<Signal<S>, ObjectL, S>),
     /// [`timers`](crate::timers) says why it's an object of its own.
     Timer(Ref<Timer<S>>),
 }
@@ -184,14 +185,19 @@ impl<S: Sys> Pooled for Waitable<S> {
             | What::Process(..)
             | What::Event(_)
             | What::Semaphore(_)
-            | What::Mutex(..) => {}
+            | What::Mutex(_) => {}
             What::Timer(_) if wrong!(ATimerRunsForEver) => {}
             What::Timer(its) => Timer::sets(its, at, To::Stop),
         }
     }
 }
 impl<S: Sys> Waitable<S> {
-    pub(crate) fn thread(number: ThreadNr, share: Ref<Share<S>>, starts: Starts) -> Waitable<S> {
+    pub(crate) fn thread(
+        number: ThreadNr,
+        share: Ref<Share<S>>,
+        starts: Starts,
+        program: Ref<Waitable<S>>,
+    ) -> Waitable<S> {
         let is = if wrong!(EveryThreadHasEnded) {
             Is::Set
         } else {
@@ -199,7 +205,7 @@ impl<S: Sys> Waitable<S> {
         };
         let signal = Signal::new(is, After::Stays);
         let itself = Itself::new(number, starts);
-        Waitable(What::Thread(Gate::new(signal), share, itself))
+        Waitable(What::Thread(Gate::new(signal), share, itself, program))
     }
     /// A program that begins now.
     pub(crate) fn process(number: ThreadNr, share: Ref<Share<S>>) -> Waitable<S> {
@@ -214,13 +220,23 @@ impl<S: Sys> Waitable<S> {
             | What::Event(_)
             | What::Semaphore(_)
             | What::Timer(_)
-            | What::Mutex(..) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
+            | What::Mutex(_) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
         }
     }
     /// The program begins now.
-    pub(crate) fn begins<H: Level>(&self, at: &mut At<'_, H>, kernel: &'static Kernel<S>) {
-        let life = Life::new(kernel);
+    pub(crate) fn begins<H: Level>(
+        &self,
+        at: &mut At<'_, H>,
+        kernel: &'static Kernel<S>,
+        process: Ref<Process<S>>,
+    ) {
+        let life = Life::new(kernel, process);
         self.signal().with(at, |signal, _| signal.life = Some(life))
+    }
+    /// The program itself, unless it's over.
+    pub(crate) fn runs<H: Level>(&self, at: &mut At<'_, H>) -> Option<Ref<Process<S>>> {
+        self.signal()
+            .with(at, |signal, _| signal.life.as_ref().and_then(Life::runs))
     }
     /// When it began and ended. `until_now` is what it has used if it still runs. After its end, only what it had used then counts.
     pub(crate) fn times<H: Level>(
@@ -236,30 +252,18 @@ impl<S: Sys> Waitable<S> {
     }
     /// The program has ended with this code, and whoever waits hears that. All of it comes in one hold, so nobody finds one without the other.
     pub(crate) fn is_over<H: Level>(&self, at: &mut At<'_, H>, code: NtStatus, used: Usage) {
-        self.signal().with(at, |signal, _| {
-            if let Some(its) = &mut signal.life {
-                its.ends(used)
-            }
+        let _process = self.signal().with(at, |signal, _| {
             signal.code = Some(code);
-            signal.is = Is::Set
-        })
+            signal.is = Is::Set;
+            signal.life.as_mut().and_then(|its| its.ends(used))
+        });
     }
-    pub(crate) fn mutex(its: Mutex<S>, name: Option<ObjectName<S>>) -> Waitable<S> {
+    pub(crate) fn mutex(its: Mutex<S>) -> Waitable<S> {
         let signal = Signal {
             mutex: Some(its),
             ..Signal::new(Is::NotSet, After::IsReset)
         };
-        Waitable(What::Mutex(Gate::new(signal), name))
-    }
-    pub(crate) fn name(&self) -> Option<&ObjectName<S>> {
-        match &self.0 {
-            What::Mutex(_, name) => name.as_ref(),
-            What::Thread(..)
-            | What::Process(..)
-            | What::Event(_)
-            | What::Semaphore(_)
-            | What::Timer(_) => None,
-        }
+        Waitable(What::Mutex(Gate::new(signal)))
     }
     pub(crate) fn event(is: Is, after: After) -> Waitable<S> {
         Waitable(What::Event(Gate::new(Signal::new(is, after))))
@@ -276,7 +280,7 @@ impl<S: Sys> Waitable<S> {
             | What::Process(signal, ..)
             | What::Event(signal)
             | What::Semaphore(signal)
-            | What::Mutex(signal, _) => signal,
+            | What::Mutex(signal) => signal,
             What::Timer(its) => &its.signal,
         }
     }
@@ -290,12 +294,23 @@ impl<S: Sys> Waitable<S> {
     }
     pub(crate) fn itself(&self) -> Result<&Itself<S>, NtStatus> {
         match &self.0 {
+            What::Thread(_, _, its, _) => Ok(its),
+            What::Process(..)
+            | What::Event(_)
+            | What::Semaphore(_)
+            | What::Timer(_)
+            | What::Mutex(_) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
+        }
+    }
+    /// Which program a thread belongs to.
+    pub(crate) fn program(&self) -> Result<&Ref<Waitable<S>>, NtStatus> {
+        match &self.0 {
             What::Thread(.., its) => Ok(its),
             What::Process(..)
             | What::Event(_)
             | What::Semaphore(_)
             | What::Timer(_)
-            | What::Mutex(..) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
+            | What::Mutex(_) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
         }
     }
     pub(crate) fn of(timer: Ref<Timer<S>>) -> Waitable<S> {
@@ -308,7 +323,7 @@ impl<S: Sys> Waitable<S> {
             | What::Process(..)
             | What::Event(_)
             | What::Semaphore(_)
-            | What::Mutex(..) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
+            | What::Mutex(_) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
         }
     }
     /// Somebody has said how it ends. The first one is right.
@@ -627,7 +642,9 @@ where
     let its = Ref::new(&mut cx.at, &me.process.kind.waitables, its)?;
     let room = Room::new(&mut cx.at)?;
     let all = &me.process.handles;
-    let handle = all.with(&mut cx.at, |all, _| all.add(room, Object::Waitable(its)))?;
+    let handle = all.with(&mut cx.at, |all, _| {
+        all.add(room, Object::Waitable(its, None))
+    })?;
     cx.regs().gives([handle.as_u64(), 0]);
     Ok(())
 }

@@ -166,6 +166,7 @@ impl Win32Error {
                 Self::INVALID_HANDLE
             }
             NtStatus::STATUS_NO_MEMORY => Self::NOT_ENOUGH_MEMORY,
+            NtStatus::STATUS_INVALID_IMAGE_FORMAT => Self::BAD_EXE_FORMAT,
             NtStatus::STATUS_INVALID_PARAMETER
             | NtStatus::STATUS_UNABLE_TO_FREE_VM
             | NtStatus::STATUS_INVALID_PAGE_PROTECTION

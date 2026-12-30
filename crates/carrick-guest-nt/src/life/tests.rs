@@ -52,7 +52,8 @@ impl Shared for Lives {
                 "it hasn't begun"
             );
             let kernel = cx.kernel();
-            new.begins(&mut cx.at, kernel);
+            let process = cx.process().clone();
+            new.begins(&mut cx.at, kernel, process);
             *its = Some(new);
             return Ok(());
         }

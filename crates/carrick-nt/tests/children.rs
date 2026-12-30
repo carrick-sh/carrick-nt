@@ -4,12 +4,15 @@
 mod common;
 #[macro_use]
 mod ours;
-use carrick::{End, How};
+use carrick::{End, How, LaunchSpec, Stdio};
+use carrick_arch::{PAGE, Rights};
 use carrick_nt::{Folder, Parameters, Program};
 use carrick_nt_abi::{NtServiceId, NtStatus};
-use carrick_wire::Writer;
+use carrick_nt_payload::{Image, Lie, Part, Region, Start, Stretch};
+use carrick_wire::{Writer, bytes_of};
 use common::*;
 use ours::*;
+use std::io::Read;
 
 // It makes one call, and ends with the error, or with 0 if there was none. The numbers and the texts are written into it: at 71 whether handles go
 // along, the flags, and how long the startup information says it is, and at 72 four places for texts, each with a word that says whether
@@ -83,7 +86,7 @@ struct Call<'t> {
 /// Go's call.
 const GOOD: Call<'static> = Call {
     texts: [Some(r"C:\program.exe"), None, None, None],
-    inherits: 0,
+    inherits: 1,
     flags: 0x8_0400,
     len: 112,
 };
@@ -107,11 +110,11 @@ impl Call<'_> {
     }
 }
 
-/// The errors of `CreateProcessW` for a wrong name, folder or environment, and for whatever nobody has written. A good call comes to the kernel, and there
-/// nobody can start a program yet.
+/// The errors of `CreateProcessW` for a wrong name, folder or environment, and for whatever nobody has written. A good call starts the program once more, and that
+/// one does the same. The first one doesn't wait for it, and all of them end with the first.
 #[test]
 fn a_program_hears_why_another_one_doesnt_start() {
-    const COMES_TO_THE_KERNEL: u32 = 1;
+    const IT_STARTS: u32 = 0;
     let name = |its| Call {
         texts: [its, None, None, None],
         ..GOOD
@@ -125,21 +128,13 @@ fn a_program_hears_why_another_one_doesnt_start() {
         ..GOOD
     };
     let all = [
-        ("itself", GOOD, COMES_TO_THE_KERNEL),
-        (
-            "its name alone",
-            name(Some("program.exe")),
-            COMES_TO_THE_KERNEL,
-        ),
-        (
-            "large letters",
-            name(Some("PROGRAM.EXE")),
-            COMES_TO_THE_KERNEL,
-        ),
+        ("itself", GOOD, IT_STARTS),
+        ("its name alone", name(Some("program.exe")), IT_STARTS),
+        ("large letters", name(Some("PROGRAM.EXE")), IT_STARTS),
         (
             "a point and a slash",
             name(Some("./program.exe.")),
-            COMES_TO_THE_KERNEL,
+            IT_STARTS,
         ),
         ("a file that isn't there", name(Some("nobody.exe")), 2),
         ("a name without its end", name(Some("program")), 2),
@@ -147,18 +142,10 @@ fn a_program_hears_why_another_one_doesnt_start() {
         ("an empty name", name(Some("")), 3),
         ("a folder", name(Some("sub")), 5),
         ("a text", name(Some("other.txt")), 193),
-        (
-            "words",
-            environment("b=1\0A=2\0=C:=C:\\x\0a=\0"),
-            COMES_TO_THE_KERNEL,
-        ),
-        ("no words", environment(""), COMES_TO_THE_KERNEL),
+        ("words", environment("b=1\0A=2\0=C:=C:\\x\0a=\0"), IT_STARTS),
+        ("no words", environment(""), IT_STARTS),
         ("a word without a value", environment("b=1\0a\0"), 87),
-        (
-            "a folder to begin in",
-            folder(r"C:\sub\"),
-            COMES_TO_THE_KERNEL,
-        ),
+        ("a folder to begin in", folder(r"C:\sub\"), IT_STARTS),
         ("that isn't there", folder("nobody"), 267),
         ("that is a file", folder("other.txt"), 267),
         ("with an empty name", folder(""), 123),
@@ -179,7 +166,7 @@ fn a_program_hears_why_another_one_doesnt_start() {
                 len: 104,
                 ..GOOD
             },
-            COMES_TO_THE_KERNEL,
+            IT_STARTS,
         ),
     ];
     alone(move || {
@@ -203,15 +190,15 @@ fn a_program_hears_why_another_one_doesnt_start() {
         nothing_is_left(machine);
     })
 }
-/// What our `kernel32` never says, but a program can call the kernel by itself. A good one comes as far as the core, which can't start a program inside of a
-/// container yet.
+/// What our `kernel32` never says, but a program can call the kernel by itself. Behind these numbers is no list, so a call whose numbers are good is refused
+/// for that.
 #[test]
 fn a_new_programs_description_is_looked_at_first() {
     alone(|| {
         const MOST: u64 = 1 << 20;
         const NOWHERE: NtStatus = NtStatus::STATUS_ACCESS_VIOLATION;
         const REFUSED: NtStatus = NtStatus::STATUS_INVALID_PARAMETER;
-        const UNWRITTEN: NtStatus = NtStatus::STATUS_NOT_IMPLEMENTED;
+        const NO_LIST: NtStatus = NtStatus::STATUS_INVALID_IMAGE_FORMAT;
         const TOO_LONG: NtStatus = NtStatus::STATUS_NO_MEMORY;
         // The first two handles that it makes. Only the first one is marked.
         const MARKED: u64 = 16;
@@ -219,11 +206,11 @@ fn a_new_programs_description_is_looked_at_first() {
         const LISTS: u64 = BLOCKS + 5 * 8 * 14;
         let top = u64::MAX - 7;
         let all = [
-            ([DATA, 64, 0, 0, 0], UNWRITTEN, "nothing goes along"),
+            ([DATA, 64, 0, 0, 0], NO_LIST, "nothing goes along"),
             (
                 [DATA, MOST, 1, 0, 0],
-                UNWRITTEN,
-                "what is marked goes along",
+                NOWHERE,
+                "the longest one, and its end isn't there",
             ),
             ([DATA, MOST + 1, 1, 0, 0], TOO_LONG, "a byte too many"),
             (
@@ -234,8 +221,8 @@ fn a_new_programs_description_is_looked_at_first() {
             ([top, 64, 1, 0, 0], NOWHERE, "it ends behind every address"),
             ([1 << 47, 64, 1, 0, 0], NOWHERE, "it's the kernel's"),
             ([DATA, 64, 3, 0, 0], REFUSED, "a word without a meaning"),
-            ([DATA, 64, 2, LISTS, 0], UNWRITTEN, "a list without handles"),
-            ([DATA, 64, 2, LISTS, 1], UNWRITTEN, "a list with one"),
+            ([DATA, 64, 2, LISTS, 0], NO_LIST, "a list without handles"),
+            ([DATA, 64, 2, LISTS, 1], NO_LIST, "a list with one"),
             (
                 [DATA, 64, 2, LISTS, 2],
                 REFUSED,
@@ -278,6 +265,481 @@ fn a_new_programs_description_is_looked_at_first() {
         let machine = machine(1);
         let its = found(&asked, run(&machine, calls_with(&asked, &blocks)));
         expect(&its, &expected);
+        nothing_is_left(machine);
+    })
+}
+
+/// The first two handles that a program gets, after its own three.
+const FIRST: u64 = 16;
+const SECOND: u64 = 20;
+/// Where the caller has the list for the new program.
+const LIST: u64 = DATA + 8 * PAGE as u64;
+const WAITS_LONG: u64 = 60_000;
+/// A program that makes these calls, as the list that another one gives to the kernel. Nothing of it is in the caller's file.
+fn list_of(all: &[Asks]) -> Vec<u8> {
+    let of_a_page = |mut bytes: Vec<u8>| {
+        bytes.resize(bytes.len().next_multiple_of(PAGE), 0);
+        bytes
+    };
+    let block = [0u64, 0, 0, 0, 0, 0, THREAD];
+    let its = [
+        (CODE, 1, false, of_a_page(makes_calls().to_vec())),
+        (STACK, 16, true, Vec::new()),
+        (THREAD, 1, true, of_a_page(bytes_of(&block).to_vec())),
+        (DATA, 4, true, of_a_page(the_calls(all))),
+    ];
+    let mut own = Vec::new();
+    let parts = its.map(|(at, count, write, bytes)| {
+        let from = own.len() as u64;
+        own.extend(&bytes);
+        Part {
+            pages: pages(at, count),
+            rights: Some(Rights {
+                write,
+                execute: !write,
+            }),
+            begins: Some(Region::Own),
+            bytes: Stretch::new(from, bytes.len() as u64).expect("a place in the list"),
+            lie: if bytes.is_empty() {
+                Lie::InTheFile
+            } else {
+                Lie::InTheLaunch
+            },
+        }
+    });
+    with_parts(&parts, &own)
+}
+fn with_parts(parts: &[Part], own: &[u8]) -> Vec<u8> {
+    let start = Start {
+        pc: place(CODE),
+        sp: place(FIRST_SP),
+        entry: place(DATA),
+        thread: place(THREAD),
+        exceptions: place(CODE),
+    };
+    let mut all = vec![0; Image::len(parts, own).expect("a length")];
+    Image::write(start, parts, own, &mut all).expect("a good list");
+    all
+}
+/// A program that makes these calls and has this list. Whoever starts the new one gives [`BLOCKS`] to the kernel: handles that are marked go along.
+fn with_a_list(all: &[Asks], list: &[u8]) -> LaunchSpec {
+    let mut data = the_calls(all);
+    data.resize((BLOCKS - DATA) as usize, 0);
+    data.extend([LIST, list.len() as u64, 1, 0, 0].iter().flat_map(bytes_of));
+    data.resize((LIST - DATA) as usize, 0);
+    data.extend(list);
+    program(makes_calls(), DATA, THREAD, &data)
+}
+fn starts() -> Asks {
+    asks(NtServiceId::StartsProgram, [BLOCKS])
+}
+fn waits_for(handle: u64) -> Asks {
+    asks(NtServiceId::WaitsForOne, [handle, WAITS_LONG])
+}
+fn ends(handle: u64, code: u64) -> Asks {
+    asks(NtServiceId::NtTerminateProcess, [handle, code])
+}
+/// It never comes back: nobody sets a program's own end while it runs.
+fn sleeps() -> Asks {
+    asks(NtServiceId::WaitsForOne, [u64::MAX, u32::MAX.into()])
+}
+const GOOD_CALL: NtStatus = NtStatus::STATUS_SUCCESS;
+const OVER: NtStatus = NtStatus::STATUS_ACCESS_DENIED;
+
+/// The first new program sleeps until the caller ends it with a code. The second one ends by itself. The caller hears of both, and of their threads, and
+/// nobody can end either once more.
+#[test]
+fn a_program_starts_and_ends_another() {
+    alone(|| {
+        let machine = machine(2);
+        for (child, code) in [(vec![sleeps()], 5), (vec![], 77)] {
+            let sleeps = !child.is_empty();
+            let list = list_of(&child);
+            let mut all = vec![starts()];
+            if sleeps {
+                all.push(ends(FIRST, code))
+            }
+            all.extend([
+                waits_for(FIRST),
+                asks(NtServiceId::TellsProcess, [FIRST]),
+                asks(NtServiceId::TellsThread, [SECOND]),
+                ends(FIRST, 9),
+                asks(NtServiceId::TellsProcess, [FIRST]),
+            ]);
+            let mut output = run(&machine, with_a_list(&all, &list));
+            // What the new program has found comes first, if it has got as far.
+            if !sleeps {
+                output.stderr.bytes.drain(..PAGE);
+            }
+            let its = found(&all, output);
+            assert_eq!(its.end, DONE);
+            assert_eq!(its.more[0], [FIRST, SECOND], "its handles");
+            let from = usize::from(sleeps);
+            let mut expected = vec![(GOOD_CALL, "it starts")];
+            if sleeps {
+                expected.push((GOOD_CALL, "it's ended"))
+            }
+            expected.extend([
+                (GOOD_CALL, "somebody waits for ever"),
+                (GOOD_CALL, "it has a code"),
+                (GOOD_CALL, "so has its thread"),
+                (OVER, "it's ended twice"),
+                (GOOD_CALL, "it still has a code"),
+            ]);
+            expect(&its, &expected);
+            assert_eq!(its.more[from + 2][0], code, "the program's code");
+            assert_eq!(its.more[from + 3][0], code, "its thread's code");
+            assert_eq!(its.more[from + 5][0], code, "a code stays");
+        }
+        nothing_is_left(machine);
+    })
+}
+/// The list is good, and the caller's file is too short for it. That is found when the new program loads. The caller hears it from the call itself, and
+/// has no handle more than before.
+#[test]
+fn a_program_that_cannot_load_never_was() {
+    alone(|| {
+        let machine = machine(2);
+        let part = Part {
+            pages: pages(CODE, 1),
+            rights: Some(Rights {
+                write: false,
+                execute: true,
+            }),
+            begins: Some(Region::Own),
+            bytes: Stretch::new(1 << 40, PAGE as u64).expect("a place in a file"),
+            lie: Lie::InTheFile,
+        };
+        let all = [
+            starts(),
+            asks(NtServiceId::MakesEvent, [0, 0]),
+            asks(NtServiceId::MakesEvent, [0, 0]),
+        ];
+        let its = found(
+            &all,
+            run(&machine, with_a_list(&all, &with_parts(&[part], &[]))),
+        );
+        expect(
+            &its,
+            &[
+                (
+                    NtStatus::STATUS_INVALID_IMAGE_FORMAT,
+                    "its file is too short",
+                ),
+                (GOOD_CALL, "an event"),
+                (GOOD_CALL, "and another"),
+            ],
+        );
+        assert_eq!([its.more[1][0], its.more[2][0]], [FIRST, SECOND]);
+        nothing_is_left(machine);
+    })
+}
+/// The new program alone has the end for writing: its caller has closed its own. Once somebody hears that the program is over, a read of the pipe says so too.
+/// The program has 40 more handles, which take a while to go.
+#[test]
+fn a_pipe_is_over_with_its_program() {
+    alone(|| {
+        let machine = machine(2);
+        const CHILD: u64 = 24;
+        let child = vec![asks(NtServiceId::MakesEvent, [0, 0]); 40];
+        // It says nothing of what it has found: its errors aren't marked.
+        let mut all = vec![
+            asks(NtServiceId::MarksHandle, [12, 0]),
+            asks(NtServiceId::MakesPipe, [0]),
+            asks(NtServiceId::MarksHandle, [SECOND, 1]),
+            starts(),
+            asks(NtServiceId::NtClose, [SECOND]),
+            waits_for(CHILD),
+        ];
+        let mut read = Asks::write(FIRST, ROOM + 3000, 1, ROOM + 3008);
+        read.number = NtServiceId::NtReadFile.as_u32().into();
+        all.push(read);
+        for _ in 0..20 {
+            let output = run(&machine, with_a_list(&all, &list_of(&child)));
+            let its = found(&all, output);
+            assert_eq!(its.more[1], [FIRST, SECOND]);
+            assert_eq!(its.more[3][0], CHILD, "the lowest that is free");
+            let mut expected = vec![(GOOD_CALL, "it goes well"); 6];
+            expected.push((
+                NtStatus::STATUS_PIPE_BROKEN,
+                "somebody still has the other end",
+            ));
+            expect(&its, &expected);
+        }
+        nothing_is_left(machine);
+    })
+}
+/// Both programs have the end for writing, and its handle has the same number in both. The new one writes more than the pipe has room for. Once the caller has read
+/// some of that, the write is under way for sure, and it can't end. Then the caller has nothing to cancel, and it doesn't wait as it closes its own handle.
+#[test]
+fn a_pipes_call_is_its_programs() {
+    alone(|| {
+        const CHILD: u64 = 24;
+        let machine = machine(2);
+        let child = [Asks::write(SECOND, DATA, 3 * PAGE as u64, ROOM + 3008)];
+        let mut read = Asks::write(FIRST, ROOM + 3000, 1, ROOM + 3008);
+        read.number = NtServiceId::NtReadFile.as_u32().into();
+        let all = [
+            asks(NtServiceId::MakesPipe, [1]),
+            asks(NtServiceId::MarksHandle, [SECOND, 1]),
+            starts(),
+            read,
+            asks(NtServiceId::CancelsCall, [SECOND]),
+            asks(NtServiceId::NtClose, [SECOND]),
+            asks(NtServiceId::NtClose, [FIRST]),
+            waits_for(CHILD),
+        ];
+        let mut output = run(&machine, with_a_list(&all, &list_of(&child)));
+        let page = output.stderr.bytes.drain(..PAGE).collect::<Vec<_>>();
+        let its = word(&page) as u32;
+        assert_eq!(
+            its,
+            NtStatus::STATUS_PIPE_BROKEN.0,
+            "the write has ended otherwise"
+        );
+        let its = found(&all, output);
+        assert_eq!(its.more[0], [FIRST, SECOND]);
+        assert_eq!(its.more[2][0], CHILD);
+        let mut expected = vec![(GOOD_CALL, "it goes well"); all.len()];
+        expected[4] = (NtStatus::STATUS_NOT_FOUND, "another program's call is over");
+        expect(&its, &expected);
+        nothing_is_left(machine);
+    })
+}
+/// The caller makes a mutex with a name, and the new program makes one with the same name. That one gets the caller's, and the name goes with the last handle of
+/// both. Another container never finds it.
+#[test]
+fn a_name_is_known_to_all_programs_of_a_container() {
+    alone(|| {
+        let machine = machine(2);
+        // The name's words are somewhere in both programs: the text of the calls' own numbers will do, and it's the same at the same place.
+        let name = |at| asks(NtServiceId::MakesMutex, [0, at, 4, 0]);
+        let at = CODE;
+        let child = [name(at)];
+        let all = [
+            name(at),
+            starts(),
+            waits_for(SECOND),
+            asks(NtServiceId::NtClose, [FIRST]),
+            name(at),
+        ];
+        for _ in 0..2 {
+            let mut output = run(&machine, with_a_list(&all, &list_of(&child)));
+            let page = output.stderr.bytes.drain(..PAGE).collect::<Vec<_>>();
+            assert_eq!(word(&page), 0, "the other program's mutex");
+            assert_eq!(word(&page[16..]), 1, "the other program finds it");
+            let its = found(&all, output);
+            assert_eq!(its.more[0], [FIRST, 0], "nobody has it yet");
+            assert_eq!(its.more[1][0], SECOND);
+            assert_eq!(its.more[4], [FIRST, 0], "its last handle has gone");
+        }
+        nothing_is_left(machine);
+    })
+}
+/// Any byte of a list may be wrong. The new program is refused, or it does something else, and in the end it's gone. Its caller and a neighbour go on, and
+/// at last a good list still starts a program.
+#[test]
+fn a_damaged_list_harms_nobody_else() {
+    alone(|| {
+        const IN_ONE_PROGRAM: u64 = 8;
+        const PROGRAMS: u64 = 120;
+        let machine = machine(2);
+        let good = list_of(&[]);
+        let len = good.len() as u64;
+        let (mut refused, mut started) = (0, 0);
+        let (running, mut neighbour) = waits_for_a_reader(&machine);
+        let mut state = 1u64;
+        let mut random = |below: u64| {
+            // Any numbers will do, and they are the same each time.
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            (state >> 33) % below
+        };
+        for _ in 0..PROGRAMS {
+            let mut lists = Vec::new();
+            let mut blocks = Vec::new();
+            let mut all = vec![asks(NtServiceId::MarksHandle, [12, 0])];
+            for nth in 0..=IN_ONE_PROGRAM {
+                let mut list = good.clone();
+                if nth < IN_ONE_PROGRAM {
+                    // Mostly in its head and its parts: what comes behind them is the new program's own matter.
+                    for _ in 0..=random(3) {
+                        let below = if random(4) == 0 { len } else { 400 };
+                        list[random(below) as usize] = random(256) as u8
+                    }
+                }
+                all.push(asks(NtServiceId::StartsProgram, [BLOCKS + nth * 40]));
+                blocks.extend([LIST + nth * len, len, 1, 0, 0]);
+                lists.extend(list);
+                if nth < IN_ONE_PROGRAM {
+                    all.push(ends(FIRST, 1))
+                }
+                all.extend([
+                    waits_for(FIRST),
+                    asks(NtServiceId::NtClose, [FIRST]),
+                    asks(NtServiceId::NtClose, [SECOND]),
+                ])
+            }
+            let mut data = the_calls(&all);
+            data.resize((BLOCKS - DATA) as usize, 0);
+            data.extend(blocks.iter().flat_map(bytes_of));
+            data.resize((LIST - DATA) as usize, 0);
+            data.extend(lists);
+            let output = run(&machine, program(makes_calls(), DATA, THREAD, &data));
+            let its = found(&all, output);
+            assert_eq!(its.end, DONE, "the caller goes on");
+            let starts = its.answers[1..].iter().step_by(5);
+            for answer in starts.take(IN_ONE_PROGRAM as usize) {
+                if *answer == 0 {
+                    started += 1
+                } else {
+                    refused += 1
+                }
+            }
+            let last = its.answers.len() - 4;
+            assert_eq!(its.answers[last..], [0; 4], "a good list starts a program");
+        }
+        assert!(
+            refused > 100 && started > 100,
+            "{refused} refused, {started} started"
+        );
+        let mut rest = Vec::new();
+        neighbour.read_to_end(&mut rest).expect("its output");
+        assert_eq!(rest.len(), UNREAD);
+        assert_eq!(
+            running.wait().expect("it ends"),
+            DONE,
+            "the neighbour goes on"
+        );
+        nothing_is_left(machine);
+    })
+}
+
+const ROUNDS: u32 = 4000;
+// So many new programs, one after the other, and it notes how much memory the machine has left. After as many more it looks again, until no more than 32 pages
+// are missing: what an ended program had goes a moment after others hear of its end. After 5,000 looks it ends with 1,000 and the pages that are still missing,
+// and with 7 if a call fails.
+code!(
+    starts_many,
+    "mov rbx, rcx",
+    "xor r14d, r14d",
+    "mov r13d, 5000",
+    "2: mov r12d, [rbx + 28]",
+    "3: mov r10, [rbx]",
+    "mov eax, [rbx + 8]",
+    "syscall",
+    "test eax, eax",
+    "jnz 9f",
+    "mov rsi, rdx",
+    "mov rdi, r8",
+    "mov r10, rsi",
+    "mov edx, 60000",
+    "mov eax, [rbx + 12]",
+    "syscall",
+    "test eax, eax",
+    "jnz 9f",
+    "mov r10, rsi",
+    "mov eax, [rbx + 16]",
+    "syscall",
+    "mov r10, rdi",
+    "mov eax, [rbx + 16]",
+    "syscall",
+    "dec r12d",
+    "jnz 3b",
+    "test r14, r14",
+    "jnz 5f",
+    "mov eax, [rbx + 20]",
+    "syscall",
+    "mov r14, r8",
+    "sub r14, 32 * 4096",
+    "jmp 2b",
+    // A millisecond, and it looks again.
+    "5: mov eax, [rbx + 20]",
+    "syscall",
+    "cmp r8, r14",
+    "jae 6f",
+    "dec r13d",
+    "jz 7f",
+    "mov r10d, 1",
+    "mov eax, [rbx + 24]",
+    "syscall",
+    "jmp 5b",
+    "7: mov rdx, r14",
+    "sub rdx, r8",
+    "shr rdx, 12",
+    "add edx, 1000",
+    "jmp 8f",
+    "6: mov edx, 77",
+    "jmp 8f",
+    "9: mov edx, 7",
+    "8: mov r10, -1",
+    "mov eax, 1",
+    "syscall",
+    "ud2",
+);
+/// `along` is 1 if the new ones get its handles.
+fn starts_so_many(rounds: u32, along: u64) -> LaunchSpec {
+    let list = list_of(&[]);
+    let number = |its: NtServiceId| its.as_u32();
+    let mut data: Vec<u8> = bytes_of(&BLOCKS).to_vec();
+    data.extend(
+        [
+            NtServiceId::StartsProgram,
+            NtServiceId::WaitsForOne,
+            NtServiceId::NtClose,
+            NtServiceId::TellsFreeMemory,
+            NtServiceId::Sleeps,
+        ]
+        .map(number)
+        .iter()
+        .flat_map(bytes_of),
+    );
+    data.extend(bytes_of(&rounds));
+    data.resize((BLOCKS - DATA) as usize, 0);
+    data.extend(
+        [LIST, list.len() as u64, along, 0, 0]
+            .iter()
+            .flat_map(bytes_of),
+    );
+    data.resize((LIST - DATA) as usize, 0);
+    data.extend(&list);
+    program(starts_many(), DATA, THREAD, &data)
+}
+/// The caller starts one program after another, and each says that it runs. Once so many have said so, the caller is ended. It is about to start the next one
+/// then, or waits for one to load. It ends, and neither of the two leaves anything behind.
+#[test]
+fn a_caller_can_be_ended_while_it_waits() {
+    alone(|| {
+        let machine = machine(2);
+        for nth in 1..=60 {
+            let what = LaunchSpec {
+                stderr: Stdio::Piped,
+                ..starts_so_many(u32::MAX, 1)
+            };
+            let mut running = machine.run(what).expect("it starts");
+            let mut says = running.take_stderr().expect("what they say");
+            says.read_exact(&mut vec![0; nth * PAGE])
+                .expect("so many have run");
+            running.kill(ANSWERS.time()).expect("the machine is there");
+            let end = running.wait().expect("the machine is there");
+            assert_eq!(end.how, How::Killed, "{nth}: it ends by itself");
+        }
+        nothing_is_left(machine);
+    })
+}
+/// Nothing of a program stays when it has ended and nobody has a handle of it, also while its caller goes on. The new programs get nothing of the caller's.
+///
+/// Each CPU keeps a few pages at hand, 16 as we have seen, however many programs there were. If each program left 64 bytes, that would be 62.
+#[test]
+fn programs_that_have_gone_leave_nothing() {
+    alone(|| {
+        let machine = machine(2);
+        let output = run(&machine, starts_so_many(ROUNDS, 0));
+        assert_eq!(
+            output.end, DONE,
+            "a new program doesn't start, or isn't over"
+        );
         nothing_is_left(machine);
     })
 }

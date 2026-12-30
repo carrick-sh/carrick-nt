@@ -68,7 +68,7 @@ where
         // Whatever goes there is gone, and nothing ever comes: that is Windows' `NUL`.
         Object::Input(None) | Object::Output(None) | Object::Nothing(_) => HandleKind::Device,
         Object::File(_) => HandleKind::File,
-        Object::Waitable(_) | Object::Process(..) | Object::Port(_) => {
+        Object::Waitable(..) | Object::Process(..) | Object::Port(_) => {
             return Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH.into());
         }
     };
@@ -304,7 +304,7 @@ impl OfAHandle {
         let refused = |why: NtStatus| Err(why.into());
         match (self, its) {
             // So the functions below never see one of these.
-            (_, Object::Waitable(_) | Object::Process(..) | Object::Port(_)) => {
+            (_, Object::Waitable(..) | Object::Process(..) | Object::Port(_)) => {
                 refused(NtStatus::STATUS_OBJECT_TYPE_MISMATCH)
             }
             // Nobody has asked Windows this of an end that a program has made itself.
@@ -346,7 +346,7 @@ fn mode_of<S: Sys>(its: &Object<S>) -> u32 {
         | Object::Nothing(_)
         | Object::ReadEnd(_)
         | Object::WriteEnd(_) => WAITS,
-        Object::Waitable(_) | Object::Process(..) | Object::Port(_) => 0,
+        Object::Waitable(..) | Object::Process(..) | Object::Port(_) => 0,
     }
 }
 /// Bare: `FILE_ACCESS_INFORMATION`.
@@ -357,7 +357,7 @@ fn rights_of<S: Sys>(its: &Object<S>) -> u32 {
         Object::Output(_) => rights(Opens::TO_WRITE) & !ASKS,
         Object::Nothing(how) => rights(*how),
         Object::File(its) => rights(its.how()),
-        Object::Waitable(_)
+        Object::Waitable(..)
         | Object::Process(..)
         | Object::Port(_)
         | Object::ReadEnd(_)
@@ -399,7 +399,7 @@ fn device_of<S: Sys>(its: &Object<S>) -> Device {
         Object::Input(Some(_)) | Object::Output(Some(_)) => (0x11, 0x2_0000),
         Object::Input(None) | Object::Output(None) | Object::Nothing(_) => (0x15, 0x100),
         Object::File(_) => (0x7, 0x2_0020),
-        Object::Waitable(_)
+        Object::Waitable(..)
         | Object::Process(..)
         | Object::Port(_)
         | Object::ReadEnd(_)
@@ -476,7 +476,7 @@ where
     let handle = NtHandle::from_raw(handle);
     let all = &me.process.handles;
     let mut its = if handle == NtHandle::CURRENT_THREAD {
-        Object::Waitable(me.object.clone())
+        Object::Waitable(me.object.clone(), None)
     } else if handle == NtHandle::CURRENT_PROCESS {
         Object::Process(me.process.object.clone(), MayEnd::Yes)
     } else {
@@ -489,7 +489,7 @@ where
         Object::Process(..) => {}
         Object::Input(_)
         | Object::Output(_)
-        | Object::Waitable(_)
+        | Object::Waitable(..)
         | Object::File(_)
         | Object::Nothing(_)
         | Object::ReadEnd(_)
@@ -563,8 +563,13 @@ pub(crate) fn tell_times<S: Sys>(
     let [handle, to, ..] = call.first;
     let to = probe_writable(cx, to, size_of::<ProgramTimes>())?;
     let (its, _) = me.program(&mut cx.at, NtHandle::from_raw(handle))?;
-    // A program that still runs is the one that asks: nobody can have a handle of another one yet.
-    let until_now = cx.used_by_the_process();
+    let until_now = match its.runs(&mut cx.at) {
+        Some(other) if its.process_number()? != me.process.number => {
+            cx.kernel().used(&other, &mut cx.at.lend())
+        }
+        // It's the one that asks. Or it's over, and then nobody looks at this.
+        Some(_) | None => cx.used_by_the_process(),
+    };
     let times = its.times(&mut cx.at, until_now)?;
     let mut to = Transfer::new(&cx.space, to);
     let done = to.put_bytes(&mut cx.at, &cx.me, bytes_of(&times));

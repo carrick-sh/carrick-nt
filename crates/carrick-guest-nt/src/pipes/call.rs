@@ -7,6 +7,7 @@
 //! pages, and has so many that a full one has more bytes in it than the size.
 //!
 //! `model.rs` takes this file through every order of a few calls.
+use crate::threads::ThreadNr;
 use carrick_nt_abi::NtHandle;
 use carrick_wire::wrong;
 
@@ -35,12 +36,26 @@ enum Mark {
     None,
     Cancelled,
 }
+/// By which handle a call comes, or which one is closed. Another program may well have the same number, and for the same end: a new program gets its maker's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct By {
+    pub(crate) program: ThreadNr,
+    pub(crate) handle: NtHandle,
+}
+impl By {
+    fn is(self, other: By) -> bool {
+        self.handle == other.handle && self.has(other.program)
+    }
+    fn has(self, program: ThreadNr) -> bool {
+        self.program == program || wrong!(AHandleIsOfAnyProgram)
+    }
+}
 /// `W` is the thread, and `E` is where whoever waits for the call's end hears of it.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct Call<W, E> {
     number: Number,
     who: W,
-    by: NtHandle,
+    by: By,
     mark: Mark,
     heard_by: Option<E>,
 }
@@ -77,7 +92,7 @@ impl<W: Clone, E: Clone> Calls<W, E> {
         }
     }
     /// The end's turn is this thread's, and here is its call.
-    pub(crate) fn begins(&mut self, who: W, by: NtHandle) {
+    pub(crate) fn begins(&mut self, who: W, by: By) {
         let number = self.next;
         self.next = Number(number.0.saturating_add(1));
         self.now = Some(Call {
@@ -91,9 +106,10 @@ impl<W: Clone, E: Clone> Calls<W, E> {
     pub(crate) fn is_cancelled(&self) -> bool {
         (self.now.as_ref()).is_some_and(|call| call.mark == Mark::Cancelled)
     }
-    /// Which one there is.
-    pub(crate) fn number(&self) -> Option<Number> {
-        self.now.as_ref().map(|call| call.number)
+    /// Which one there is, if it is one of this program. Nobody cancels another program's.
+    pub(crate) fn number(&self, program: ThreadNr) -> Option<Number> {
+        let its = self.now.as_ref().filter(|call| call.by.has(program))?;
+        Some(its.number)
     }
     /// If it's still this one. `place` is the caller's, and nobody uses it if somebody else waits for the same end already.
     pub(crate) fn cancels(&mut self, number: Number, place: E) -> Cancels<W, E> {
@@ -110,8 +126,8 @@ impl<W: Clone, E: Clone> Calls<W, E> {
         }
     }
     /// Somebody closes this handle. If the call came by it, whoever closes waits for the call's end.
-    pub(crate) fn closes(&mut self, by: NtHandle, place: E) -> Option<E> {
-        let call = self.now.as_mut().filter(|call| call.by == by)?;
+    pub(crate) fn closes(&mut self, by: By, place: E) -> Option<E> {
+        let call = self.now.as_mut().filter(|call| call.by.is(by))?;
         if wrong!(ACloseWaitsForNobody) {
             return None;
         }
@@ -185,7 +201,7 @@ impl<W: Clone, E: Clone> Writes<W, E> {
     /// Says no if nobody reads any more. Then there is no call.
     ///
     /// Bare: `len` counts bytes.
-    pub(crate) fn begins(&mut self, who: W, by: NtHandle, len: u64) -> bool {
+    pub(crate) fn begins(&mut self, who: W, by: By, len: u64) -> bool {
         if self.nobody_reads {
             return false;
         }
@@ -235,11 +251,11 @@ impl<W: Clone, E: Clone> Writes<W, E> {
         };
         Next::Over(how, self.ends(how, put))
     }
-    /// Somebody wants to cancel what is written now. A call that will end by itself isn't cancelled, also if its thread is suspended.
-    pub(crate) fn cancels(&mut self, place: E) -> Cancels<W, E> {
+    /// This program wants to cancel what is written now, and that is one of its own calls. A call that will end by itself isn't cancelled, also if its thread is suspended.
+    pub(crate) fn cancels(&mut self, program: ThreadNr, place: E) -> Cancels<W, E> {
         let ends_anyway = self.nobody_reads || self.how_far == In::All && self.is_over();
         let ends_anyway = ends_anyway && !wrong!(ACancelWaitsForWhatIsOver);
-        match self.calls.number() {
+        match self.calls.number(program) {
             Some(number) if !ends_anyway || self.calls.is_cancelled() => {
                 self.calls.cancels(number, place)
             }

@@ -1,7 +1,7 @@
 //! What a process has handles of. A handle is a number of four bytes that a program gets and gives back, and only its process knows it.
 use crate::{
     files::File,
-    mutexes::Names,
+    mutexes::Known,
     pipes::{ReadEnd, WriteEnd},
     port::Port,
     waits::Waitable,
@@ -10,7 +10,7 @@ use carrick_kernel::Stream;
 use carrick_mem::{Apart, Map, Ref, Row, Sys, Vacant};
 use carrick_nt_abi::{NtHandle, NtStatus, Opens};
 use carrick_sync::{At, Law, Level};
-use carrick_wire::{InARow, check, wrong};
+use carrick_wire::{InARow, check, must, wrong};
 
 pub(crate) mod children;
 #[cfg(test)]
@@ -65,8 +65,8 @@ pub(crate) enum Object<S: Sys> {
     Input(Option<Ref<Stream<S>>>),
     /// `None` is one that nobody wants.
     Output(Option<Ref<Stream<S>>>),
-    /// Whatever a program can wait for: a thread, an event, a timer or a mutex.
-    Waitable(Ref<Waitable<S>>),
+    /// Whatever a program can wait for: a thread, an event, a timer or a mutex. If it has a name, each of its handles keeps that.
+    Waitable(Ref<Waitable<S>>, Option<Ref<Known<S>>>),
     /// A program, and what this handle is good for.
     Process(Ref<Waitable<S>>, MayEnd),
     /// It has one handle only, and ends with it.
@@ -84,7 +84,7 @@ impl<S: Sys> Clone for Object<S> {
         match self {
             Object::Input(its) => Object::Input(its.clone()),
             Object::Output(its) => Object::Output(its.clone()),
-            Object::Waitable(its) => Object::Waitable(its.clone()),
+            Object::Waitable(its, name) => Object::Waitable(its.clone(), name.clone()),
             Object::Process(its, may) => Object::Process(its.clone(), *may),
             Object::Port(its) => Object::Port(its.clone()),
             Object::File(its) => Object::File(its.clone()),
@@ -119,10 +119,17 @@ pub(crate) struct Held<S: Sys> {
 type All<S> = Map<Slot, Held<S>, S, Row<Slot>>;
 /// Memory for one more handle. Whoever makes one has this before it takes the list.
 pub(crate) type Room<S> = Vacant<Slot, Held<S>, S, Row<Slot>>;
-/// All handles of one process, and the names that it knows.
+/// All handles of one process.
 pub(crate) struct Handles<S: Sys> {
     all: All<S>,
-    pub(crate) names: Names<S>,
+    /// So many handles there are.
+    ///
+    /// Bare: a count of handles.
+    there: u32,
+    /// So many more will come for certain, so nobody else gets their places.
+    ///
+    /// Bare: a count of handles.
+    promised: u32,
 }
 impl<S: Sys> Law for Handles<S> {
     /// Nobody waits for one.
@@ -133,26 +140,55 @@ impl<S: Sys> Handles<S> {
     pub(crate) fn none() -> Self {
         Handles {
             all: Map::default(),
-            names: Names::none(),
+            there: 0,
+            promised: 0,
         }
     }
     /// The lowest one that is free. It stays so for as long as the caller has the list.
     pub(crate) fn free(&self) -> Result<Slot, NtStatus> {
-        let slot = self.all.lowest_free(Slot::FIRST);
-        slot.ok_or(NtStatus::STATUS_INSUFFICIENT_RESOURCES)
+        let full = NtStatus::STATUS_INSUFFICIENT_RESOURCES;
+        if self.there.saturating_add(self.promised) >= Slot::LAST.0 && !wrong!(APromisedPlaceIsFree)
+        {
+            return Err(full);
+        }
+        self.all.lowest_free(Slot::FIRST).ok_or(full)
+    }
+    /// For a new program and its thread: both places, before it's there. If they are free, they stay so until [`keeps`](Self::keeps) or [`drops`](Self::drops).
+    pub(crate) fn promises_two(&mut self) -> Result<(), NtStatus> {
+        let more = self.promised.saturating_add(2);
+        if self.there.saturating_add(more) > Slot::LAST.0 {
+            return Err(NtStatus::STATUS_INSUFFICIENT_RESOURCES);
+        }
+        self.promised = more;
+        Ok(())
+    }
+    /// It has come.
+    pub(crate) fn keeps(&mut self, two: [(Room<S>, Object<S>); 2]) -> [NtHandle; 2] {
+        self.drops();
+        two.map(|(room, object)| {
+            let handle = self.add(room, object);
+            must(handle.ok(), "a promised place is taken")
+        })
+    }
+    /// It never comes.
+    pub(crate) fn drops(&mut self) {
+        if wrong!(APromiseNeverEnds) {
+            return;
+        }
+        self.promised = self.promised.saturating_sub(2)
     }
     /// At a place that is [`free`](Self::free).
     pub(crate) fn put(&mut self, room: Room<S>, slot: Slot, object: Object<S>) -> NtHandle {
         self.puts(room, slot, object, GoesAlong::No)
     }
     fn puts(&mut self, room: Room<S>, at: Slot, object: Object<S>, along: GoesAlong) -> NtHandle {
-        self.names.one_more(&object);
         let its = Held {
             object,
             goes_along: along,
         };
         let before = self.all.insert(room, at, its);
         check(before.is_none(), "a free handle had an object");
+        self.there = self.there.saturating_add(1);
         at.handle()
     }
     /// Both at once.
@@ -192,11 +228,11 @@ impl<S: Sys> Handles<S> {
         let slot = Slot::of(handle);
         let its = slot.and_then(|slot| self.all.remove(&slot));
         let its = its.ok_or(NtStatus::STATUS_INVALID_HANDLE)?.object;
-        self.names.one_less(&its);
+        self.there = self.there.saturating_sub(1);
         Ok(its)
     }
     /// Each of them, as its process ends.
-    pub(crate) fn apart(self) -> (Apart<Slot, Held<S>, S, Row<Slot>>, impl Iterator) {
-        (self.all.apart(), self.names.apart())
+    pub(crate) fn apart(self) -> Apart<Slot, Held<S>, S, Row<Slot>> {
+        self.all.apart()
     }
 }

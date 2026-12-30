@@ -45,7 +45,7 @@ fn numbers(
             &held.object,
             ours.with(&mut cx.at, |all, _| all.get(slot.handle())),
         ) {
-            (Object::Waitable(its), Ok(Object::Waitable(ours))) => {
+            (Object::Waitable(its, _), Ok(Object::Waitable(ours, _))) => {
                 Place::of(its) == Place::of(&ours)
             }
             _ => false,
@@ -71,7 +71,7 @@ impl Shared for Marks {
             } else {
                 GoesAlong::No
             };
-            let its = Object::Waitable(event);
+            let its = Object::Waitable(event, None);
             let added = ours.with(&mut cx.at, |all, _| all.add_marked(room, its, along));
             assert_eq!(added, Ok(NtHandle::from_raw(u64::from(nth) * 4)));
         }
@@ -144,4 +144,24 @@ fn a_child_gets_what_is_marked() {
         assert_eq!(DONE.load(SeqCst), 1, "nobody looked");
         all.stop()
     })
+}
+/// No test can open so many handles, so it says how many there are.
+#[test]
+fn a_promised_place_is_nobodys() {
+    let mut its = Handles::<S>::none();
+    let full = NtStatus::STATUS_INSUFFICIENT_RESOURCES;
+    its.there = Slot::LAST.0 - 2;
+    assert_eq!(its.free(), Ok(Slot::FIRST), "there are two");
+    assert_eq!(its.promises_two(), Ok(()), "both are free");
+    assert_eq!(its.free(), Err(full), "both are promised");
+    assert_eq!(its.promises_two(), Err(full), "they are promised once");
+    its.drops();
+    assert_eq!(
+        its.free(),
+        Ok(Slot::FIRST),
+        "the new program hasn't come, and its places are gone"
+    );
+    its.there = Slot::LAST.0 - 1;
+    assert_eq!(its.promises_two(), Err(full), "one is too few");
+    assert_eq!(its.free(), Ok(Slot::FIRST), "nobody has the last one");
 }

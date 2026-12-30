@@ -63,7 +63,10 @@ where
 /// So many parts are looked at, and then others get a turn.
 const PORTION: u64 = 64;
 /// Bare: a payload, as anybody may have written it.
-fn list_of<'a, S: Sys>(cx: &mut Cx<'_, S>, payload: &'a [u8]) -> Result<Image<'a>, StartError> {
+pub(crate) fn list_of<'a, S: Sys>(
+    cx: &mut Cx<'_, S>,
+    payload: &'a [u8],
+) -> Result<Image<'a>, StartError> {
     let mut reading = Reading::new(payload).ok_or(REFUSED)?;
     loop {
         match reading.goes_on(PORTION).ok_or(REFUSED)? {

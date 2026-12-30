@@ -5,26 +5,30 @@
 //! is checked before anybody works by it.
 use crate::{
     door::{Early, not_copied, range},
-    nt::NtThread,
+    load,
+    mutexes::Session,
+    nt::{BeginsWith, Begun, NtThread},
     objects::{
-        Handles,
+        Handles, MayEnd, Object, Room,
         children::{Goes, goes_along},
     },
-    regs::Call,
+    regs::{Call, NtRegs},
+    stops::Over,
 };
-use carrick_kernel::Cx;
-use carrick_mem::{Sys, Transfer};
+use carrick_arch::{Arch, UserVa};
+use carrick_kernel::{Cx, Description, Forked};
+use carrick_mem::{Bytes, Held, NoFork, NotTaken, Ref, Sys, Transfer, UserRange};
 use carrick_nt_abi::{Along, NewProgram, NtHandle, NtStatus};
 use carrick_nt_payload::Image;
-use carrick_wire::{received, wrong};
+use carrick_sync::{Killed, Until};
+use carrick_wire::{StartError, received, stop, wrong};
 
 /// `CreateProcessW`: the last step, after our `kernel32` has put the list together.
 #[inline(never)]
-pub(crate) fn starts<S: Sys>(
-    cx: &mut Cx<'_, S>,
-    me: &NtThread<S>,
-    call: &Call,
-) -> Result<(), Early> {
+pub(crate) fn starts<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) -> Result<(), Early>
+where
+    <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
+{
     let nowhere = NtStatus::STATUS_ACCESS_VIOLATION;
     let [at, ..] = call.first;
     let from = range(at, size_of::<NewProgram>()).ok_or(nowhere)?;
@@ -35,12 +39,182 @@ pub(crate) fn starts<S: Sys>(
     let len = usize::try_from(asks.len).ok();
     let len = len.filter(|len| *len <= Image::MOST_LEN || wrong!(ADescriptionHasNoLimit));
     let len = len.ok_or(NtStatus::STATUS_NO_MEMORY)?;
-    let _list = range(asks.payload.as_u64(), len).ok_or(nowhere)?;
+    let list = range(asks.payload.as_u64(), len).ok_or(nowhere)?;
     let along = asks.along.along();
     let along = along.ok_or(NtStatus::STATUS_INVALID_PARAMETER)?;
-    let _handles = handles(cx, me, along)?;
-    // The core can't start a program inside of a container yet.
-    Err(Early::Unwritten)
+    let mut its = Handles::none();
+    let gone = handles(cx, me, along, &mut its);
+    let made = gone.and_then(|()| makes(cx, me, list, &mut its));
+    // What nobody has taken goes here, and others get a turn meanwhile.
+    leaves(cx, its);
+    let child = made?;
+    comes(cx, me, child)
+}
+/// A new program that nobody can see yet, and room for the caller's two handles. Nothing after this needs memory.
+struct Child<S: Sys> {
+    ready: Begun<S>,
+    what: Description<S>,
+    rooms: [Room<S>; 2],
+}
+/// The caller's list, copied once. The caller may change its own from now on.
+struct Copied<S: Sys> {
+    bytes: Bytes<S>,
+    exceptions: UserVa,
+    /// It counts for the container before anybody takes its pages, and until the description counts for itself.
+    held: Held<S>,
+}
+/// All of it is looked at before anybody makes a program of it.
+fn copied<S: Sys>(cx: &mut Cx<'_, S>, list: UserRange) -> Result<Copied<S>, Early> {
+    let mut held = Held::nothing(cx.process().container().tally().clone());
+    if !wrong!(ACopyCountsForNobody) {
+        held.more(Bytes::<S>::pages_of(list.len()))
+    }
+    let bytes = cx.bytes_from(list).map_err(|why| match why {
+        NotTaken::Access(why) => not_copied(cx, why),
+        NotTaken::TooLong | NotTaken::NoRoom => NtStatus::STATUS_NO_MEMORY.into(),
+    })?;
+    let exceptions = match load::list_of(cx, &bytes) {
+        Ok(image) => image.start().exceptions,
+        Err(why) => return Err(not_loaded(why)),
+    };
+    Ok(Copied {
+        bytes,
+        exceptions,
+        held,
+    })
+}
+/// What the core gets of it, and what the new program does with an exception.
+#[inline(never)]
+fn described<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    list: UserRange,
+) -> Result<(Description<S>, UserVa), Early> {
+    let Copied {
+        bytes,
+        exceptions,
+        held,
+    } = copied(cx, list)?;
+    let what = Description::of(cx, bytes)?;
+    drop(held);
+    Ok((what, exceptions))
+}
+/// Copies the list, looks at all of it, and makes the program. It takes `its` handles as the last thing that can fail.
+#[inline(never)]
+fn makes<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    list: UserRange,
+    its: &mut Handles<S>,
+) -> Result<Child<S>, Early>
+where
+    <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
+{
+    let (what, exceptions) = described(cx, list)?;
+    let at = &mut cx.at;
+    let rooms = [Room::new(at)?, Room::new(at)?];
+    let ours = &me.process;
+    let has = BeginsWith {
+        handles: core::mem::replace(its, Handles::none()),
+        clock: ours.clock.clone(),
+        session: if wrong!(NamesAreForOneProgram) {
+            Ref::new(at, &ours.kind.sessions, Session::new())?
+        } else {
+            ours.session.clone()
+        },
+        image: ours.image.clone(),
+        exceptions,
+    };
+    let ready = ours.kind.begins(at, has)?;
+    Ok(Child { ready, what, rooms })
+}
+/// **Nobody in the calling program knows of the new one before it has loaded.** Only the two places for its handles are kept free. If it can't load, the
+/// caller hears why, and by then nothing of the new one is left.
+///
+/// **Who waits for whom.** The caller waits for the first thread of the new program, which needs nothing of the caller's: it has its own memory, its
+/// own handles and its own copy of the list. The core wakes the caller. If the caller is ended meanwhile, the new program goes on, as on Windows
+/// (`child_rules.json`).
+#[inline(never)]
+fn comes<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, child: Child<S>) -> Result<(), Early>
+where
+    <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
+{
+    let Child { ready, what, rooms } = child;
+    let Begun {
+        process,
+        thread,
+        roles,
+    } = ready;
+    let handles = &me.process.handles;
+    let launched = cx.launch_inside(roles, what).map_err(|why| match why {
+        NoFork::NoMemory => NtStatus::STATUS_NO_MEMORY.into(),
+        NoFork::Killed(_) => Early::Dying,
+    });
+    let there = launched.and_then(|ready| {
+        handles.with(&mut cx.at, |all, at| {
+            all.promises_two()?;
+            // It fails only if this process is ending, or the container.
+            let there = ready.commit(at, |_| Ok::<_, Killed>(()));
+            there.map_err(|_: Killed| Early::Dying)
+        })
+    });
+    let there = match there {
+        Ok(Forked { process, .. }) => process,
+        Err(why) => {
+            // It never was, so nobody else takes its handles away.
+            let its = (process.handles).with(&mut cx.at, |its, _| {
+                core::mem::replace(its, Handles::none())
+            });
+            leaves(cx, its);
+            return Err(why);
+        }
+    };
+    let loaded = me.stops().waits(cx, Until::default(), |cx, until| {
+        if wrong!(NobodyWaitsForTheLoad) {
+            return Ok(Ok(()));
+        }
+        there.loaded_or_gone(&mut cx.at, &cx.me, until)
+    });
+    let loaded = loaded.map_err(|why| match why {
+        Over::Dying => Early::Dying,
+        Over::Time => stop("a wait without an end is over"),
+    })?;
+    let two = handles.with(&mut cx.at, |all, _| {
+        if let Err(why) = loaded {
+            all.drops();
+            return Err(not_loaded(why));
+        }
+        let [first, second] = rooms;
+        Ok(all.keeps([
+            (first, Object::Process(process.object.clone(), MayEnd::Yes)),
+            (second, Object::Waitable(thread, None)),
+        ]))
+    })?;
+    cx.regs().gives(two.map(NtHandle::as_u64));
+    Ok(())
+}
+/// What the caller hears if its list is wrong, or the program can't load.
+fn not_loaded(why: StartError) -> Early {
+    match why {
+        StartError::NoMemory => NtStatus::STATUS_NO_MEMORY.into(),
+        StartError::BadProgram
+        | StartError::NoPersonality
+        | StartError::NotFound
+        | StartError::SharedPage => NtStatus::STATUS_INVALID_IMAGE_FORMAT.into(),
+        // Only what ends the whole container, and so the caller too, or a kill of the caller itself.
+        StartError::Killed => NtStatus::STATUS_PROCESS_IS_TERMINATING.into(),
+    }
+}
+/// So many handles go before others get a turn.
+const IN_ONE_STRETCH: usize = 64;
+/// The handles of a program that never was.
+fn leaves<S: Sys>(cx: &mut Cx<'_, S>, its: Handles<S>) {
+    for (nth, held) in its.apart().enumerate() {
+        drop(held);
+        if nth % IN_ONE_STRETCH == IN_ONE_STRETCH - 1 {
+            // If this thread is ended meanwhile, the others still have to go.
+            let (Ok(()) | Err(_)) = cx.breathe();
+        }
+    }
 }
 /// Those that the new program begins with. A handle of a list is looked at as soon as it's there, and others get a turn after each.
 #[inline(never)]
@@ -48,22 +222,22 @@ fn handles<S: Sys>(
     cx: &mut Cx<'_, S>,
     me: &NtThread<S>,
     along: Along,
-) -> Result<Handles<S>, Early> {
+    its: &mut Handles<S>,
+) -> Result<(), Early> {
     let ours = &me.process.handles;
-    let mut its = Handles::none();
     match along {
         Along::Nothing => {}
-        Along::Marked => goes_along(cx, ours, Goes::Marked, &mut its)?,
+        Along::Marked => goes_along(cx, ours, Goes::Marked, its)?,
         Along::Only { list, count } => {
             for nth in 0..count {
                 let at = nth.checked_mul(size_of::<NtHandle>() as u64);
                 let at = at.and_then(|at| list.as_u64().checked_add(at));
                 let one = listed(cx, at.ok_or(NtStatus::STATUS_ACCESS_VIOLATION)?)?;
-                goes_along(cx, ours, Goes::These(&[one]), &mut its)?
+                goes_along(cx, ours, Goes::These(&[one]), its)?
             }
         }
     }
-    Ok(its)
+    Ok(())
 }
 /// Bare: an address, as the program has said it.
 fn listed<S: Sys>(cx: &mut Cx<'_, S>, at: u64) -> Result<NtHandle, Early> {
@@ -72,3 +246,5 @@ fn listed<S: Sys>(cx: &mut Cx<'_, S>, at: u64) -> Result<NtHandle, Early> {
     let its = received(|to| from.get(&mut cx.at, &cx.me, to));
     its.map_err(|why| not_copied(cx, why))
 }
+#[cfg(test)]
+mod tests;

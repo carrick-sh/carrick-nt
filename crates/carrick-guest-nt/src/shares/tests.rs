@@ -27,6 +27,7 @@ impl Shared for Numbered {
         let nt = &self.0;
         match what {
             [ASKS_WITHOUT_MEMORY] => {
+                let (program, _) = nt.new_program(&mut cx.at)?;
                 let (before, share) = nt.new_number(&mut cx.at)?;
                 let memory = <S as Sys>::memory();
                 let mut frames = Vec::new();
@@ -42,11 +43,11 @@ impl Shared for Numbered {
                 drop(share);
                 for _ in 0..TIMES {
                     assert!(
-                        nt.new_thread(&mut cx.at, Starts::AtOnce).is_err(),
+                        nt.new_thread(&mut cx.at, Starts::AtOnce, &program).is_err(),
                         "there was memory"
                     )
                 }
-                drop((frames, others));
+                drop((frames, others, program));
                 let (after, _share) = nt.new_number(&mut cx.at)?;
                 let given = (after.id() - before.id()) / 4 - 1;
                 assert_eq!(given, TIMES, "each has a number, and gives it back");

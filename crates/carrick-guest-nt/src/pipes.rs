@@ -25,6 +25,7 @@ use carrick_wire::{must, stop, wrong};
 use core::pin::pin;
 
 mod call;
+pub(crate) use call::By;
 use call::{Calls, Cancels, How, In, Next, Writes};
 #[cfg(test)]
 mod model;
@@ -319,7 +320,7 @@ pub(crate) fn write<S: Sys>(
     cx: &mut Cx<'_, S>,
     me: &NtThread<S>,
     end: &WriteEnd<S>,
-    by: NtHandle,
+    handle: NtHandle,
     data: UserRange,
 ) -> Result<(), Early>
 where
@@ -327,7 +328,7 @@ where
 {
     let (between, mine) = (&*end.between, me.stops());
     takes(cx, mine, &between.writing)?;
-    let who = cx.thread().clone();
+    let (who, by) = (cx.thread().clone(), me.by(handle));
     let len = data.len() as u64;
     let begins = (between.written).with(&mut cx.at, |its, _| its.0.begins(who, by, len));
     if !begins {
@@ -412,7 +413,7 @@ pub(crate) fn read<S: Sys>(
     cx: &mut Cx<'_, S>,
     me: &NtThread<S>,
     end: &ReadEnd<S>,
-    by: NtHandle,
+    handle: NtHandle,
     room: UserRange,
 ) -> Result<usize, Early>
 where
@@ -420,7 +421,7 @@ where
 {
     let (between, mine) = (&*end.between, me.stops());
     takes(cx, mine, &between.reading)?;
-    let who = cx.thread().clone();
+    let (who, by) = (cx.thread().clone(), me.by(handle));
     (between.read).with(&mut cx.at, |its, _| its.0.begins(who, by));
     let mut got = 0;
     let step = mine.waits(cx, Until::default(), |cx, until| {
@@ -481,7 +482,7 @@ fn reads_on<S: Sys>(
     }
 }
 
-/// `CancelIoEx` without a record: the call that the handle's end is busy with, whichever handle it came by. One that only waits for its turn goes on
+/// `CancelIoEx` without a record: the call that the handle's end is busy with, whichever of this program's handles it came by. Another program's call goes on. One that only waits for its turn goes on
 /// (`pipe_cancels.json`). It comes back once the call has ended.
 pub(crate) fn cancel<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) -> Result<(), Early>
 where
@@ -490,11 +491,14 @@ where
     let [handle, ..] = call.first;
     let handle = NtHandle::from_raw(handle);
     let nothing = Early::Refused(NtStatus::STATUS_NOT_FOUND);
+    let program = me.process.number;
     let object = (me.process.handles).with(&mut cx.at, |all, _| all.get(handle))?;
     let asked = match &object {
         Object::ReadEnd(end) => {
             let read = &end.between.read;
-            let now = read.with(&mut cx.at, |its, _| (its.0.number(), its.0.is_cancelled()));
+            let now = read.with(&mut cx.at, |its, _| {
+                (its.0.number(program), its.0.is_cancelled())
+            });
             let (Some(number), is_cancelled) = now else {
                 return Err(nothing);
             };
@@ -509,13 +513,13 @@ where
         }
         Object::WriteEnd(end) => {
             let place = me.process.kind.pipes.ending(cx)?;
-            (end.between.written).with(&mut cx.at, |its, _| its.0.cancels(place))
+            (end.between.written).with(&mut cx.at, |its, _| its.0.cancels(program, place))
         }
         // Nobody else can wait for what a thread does with one of these.
         Object::File(_) | Object::Nothing(_) => return Err(nothing),
         // A read of a program's input may well wait, and nobody can end that yet.
         Object::Input(_) | Object::Output(_) => return Err(Early::Unwritten),
-        Object::Waitable(_) | Object::Process(..) | Object::Port(_) => {
+        Object::Waitable(..) | Object::Process(..) | Object::Port(_) => {
             return Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH.into());
         }
     };
@@ -540,7 +544,7 @@ where
     how.map_err(|_: Over| Early::Dying)
 }
 
-/// `NtClose`: from now on it's nobody's handle. If an end of a pipe is busy with a call that came by this very handle, whoever closes it waits until that is over
+/// `NtClose`: from now on it's nobody's handle. If an end of a pipe is busy with a call of this program that came by this very handle, whoever closes it waits until that is over
 /// (`pipe_rules-close.json`).
 pub(crate) fn close<S: Sys>(
     cx: &mut Cx<'_, S>,
@@ -556,20 +560,21 @@ where
         Object::ReadEnd(_) | Object::WriteEnd(_) => Some(me.process.kind.pipes.ending(cx)?),
         Object::Input(_)
         | Object::Output(_)
-        | Object::Waitable(_)
+        | Object::Waitable(..)
         | Object::Process(..)
         | Object::Port(_)
         | Object::File(_)
         | Object::Nothing(_) => None,
     };
     let object = me.process.takes_back(&mut cx.at, handle)?;
+    let by = me.by(handle);
     // Another thread may have closed it meanwhile, and got it again for something else. Then nobody waits here.
     let place = match (&object, place) {
         (Object::ReadEnd(end), Some(place)) => {
-            (end.between.read).with(&mut cx.at, |its, _| its.0.closes(handle, place))
+            (end.between.read).with(&mut cx.at, |its, _| its.0.closes(by, place))
         }
         (Object::WriteEnd(end), Some(place)) => {
-            (end.between.written).with(&mut cx.at, |its, _| its.0.calls.closes(handle, place))
+            (end.between.written).with(&mut cx.at, |its, _| its.0.calls.closes(by, place))
         }
         (_, None | Some(_)) => None,
     };
