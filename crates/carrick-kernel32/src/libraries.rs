@@ -1,30 +1,33 @@
 //! Libraries, and functions by their names.
 //!
-//! **All libraries are there from the program's beginning and stay to its end:** ours, and those that a file names. So nobody loads one or takes one
-//! away, and this only looks for it.
-use crate::{
-    gives, process, text,
-    texts::{wide_name, NAME},
-    SetLastError,
-};
-use carrick_nt_abi::{GuestVa, Image, LoadedImage, NtHandle, UnicodeString, Win32Error};
-use carrick_nt_user::{fits, in_folder, is_a_set, means, Called, Finds, Library, BEHIND_THE_SETS};
+//! Which ones there are our `ntdll` knows, and it loads and frees them. Here are the names that a program says, and the files.
+use crate::{files, gives, process, text, texts::wide_name, SetLastError};
+use carrick_nt_abi::{GuestVa, LoadedImage, NtHandle, Win32Error};
+use carrick_nt_user::{fits, Finds, SYSTEM_FOLDER};
 
-/// "C:\Windows\system32", as Windows writes it itself (`library_names.json`).
-const SYSTEM_FOLDER: &[u8] = br"C:\Windows\system32";
-const KERNEL32: [u16; 12] = wide("kernel32.dll");
-const KERNELBASE: [u16; BEHIND_THE_SETS.len()] = wide(BEHIND_THE_SETS);
-const fn wide<const LEN: usize>(text: &str) -> [u16; LEN] {
-    let mut name = [0; LEN];
-    let mut at = 0;
-    while at < LEN {
-        name[at] = text.as_bytes()[at] as u16;
-        at += 1
-    }
-    name
+#[link(name = "ntdll", kind = "raw-dylib")]
+extern "system" {
+    fn carrick_find_library(name: *const u16, units: u64, how: u32) -> GuestVa;
+    fn carrick_library_with(at: GuestVa, how: u32) -> GuestVa;
+    fn carrick_free_library(at: GuestVa) -> u32;
+    fn carrick_find_function(
+        module: GuestVa,
+        name: *const u8,
+        len: u64,
+        to: *mut GuestVa,
+    ) -> Win32Error;
+    fn carrick_load_library(
+        file: NtHandle,
+        path: *const u16,
+        units: u64,
+        to: *mut GuestVa,
+    ) -> Win32Error;
 }
+/// What somebody wants of a library that is there: nothing, or that it stays until it's freed.
+const LOOKS: u32 = 0;
+const COUNTS: u32 = 1;
 /// The flags of `LoadLibraryExW` that only say where to look, from `LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR` to `LOAD_LIBRARY_SEARCH_DEFAULT_DIRS`,
-/// and `LOAD_WITH_ALTERED_SEARCH_PATH`. All that there is lies in one place here.
+/// and `LOAD_WITH_ALTERED_SEARCH_PATH`. They change nothing here: what a late library needs has to be there already.
 const WHERE_TO_LOOK: u32 = 0x1f00 | 8;
 /// All other flags that Microsoft's page has. Each wants something else than a library that runs.
 const NOT_WRITTEN: u32 = 0x1 | 0x2 | 0x10 | 0x20 | 0x40 | 0x80 | 0x2000;
@@ -41,41 +44,11 @@ unsafe fn images() -> &'static [LoadedImage] {
         ours.images_count as usize,
     )
 }
-/// The same is true of it.
-unsafe fn path(its: &UnicodeString) -> &'static [u16] {
-    if its.buffer == GuestVa::NULL {
-        return &[];
-    }
-    #[expect(clippy::disallowed_methods, reason = "it is an address and a length")]
-    core::slice::from_raw_parts(
-        its.buffer.as_u64() as *const u16,
-        usize::from(its.length) / size_of::<u16>(),
-    )
-}
-/// What it offers to others.
-unsafe fn library(its: &LoadedImage) -> Library<'static> {
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "an image is an address and a length"
-    )]
-    let bytes = core::slice::from_raw_parts(its.base.as_u64() as *const u8, its.len as usize);
-    Library::new(
-        Image::in_memory(bytes),
-        its.exports,
-        its.exports_len,
-        its.numbers,
-    )
-}
-unsafe fn by_its_name(name: *const u16) -> Option<GuestVa> {
-    with_the_name(text(name)).map(|its| its.base)
-}
-unsafe fn with_the_name(name: &[u16]) -> Option<&'static LoadedImage> {
-    let wanted = if is_a_set(name) { &KERNELBASE } else { name };
-    let its = images().iter().find(|its| means(wanted, path(&its.path)))?;
-    // `kernel32.dll` isn't in that folder, says the Windows of our recordings, and nobody has asked where it is (`more_answers.json`).
-    let is_elsewhere =
-        in_folder(name, SYSTEM_FOLDER).is_some() && means(&KERNEL32, path(&its.path));
-    (!is_elsewhere).then_some(its)
+/// A library with this name, if it's there. A name alone finds the one that came first.
+unsafe fn by_its_name(name: *const u16, how: u32) -> Option<GuestVa> {
+    let name = text(name);
+    let its = carrick_find_library(name.as_ptr(), name.len() as u64, how);
+    (its != GuestVa::NULL).then_some(its)
 }
 /// Null, and the reason.
 fn no(why: Win32Error) -> GuestVa {
@@ -95,9 +68,9 @@ pub unsafe extern "system" fn GetModuleHandleW(name: *const u16) -> GuestVa {
     if name.is_null() {
         return images().first().map_or(GuestVa::NULL, |its| its.base);
     }
-    by_its_name(name).unwrap_or_else(|| no(Win32Error::MOD_NOT_FOUND))
+    by_its_name(name, LOOKS).unwrap_or_else(|| no(Win32Error::MOD_NOT_FOUND))
 }
-/// The same, and also the library that has an address. How long a library stays, which two of the flags are about, doesn't matter here: all of them stay.
+/// The same, and also the library that has an address. It counts like a load, unless a flag says something else.
 ///
 /// Who calls it: Node's program finds it by its name before its first line.
 ///
@@ -112,21 +85,19 @@ pub unsafe extern "system" fn GetModuleHandleExW(
     name: *const u16,
     to: *mut GuestVa,
 ) -> i32 {
+    let how = Finds::counts(flags);
     let found = match Finds::of(flags) {
         _ if to.is_null() => Err(Win32Error::INVALID_PARAMETER),
         Err(why) => Err(why),
         Ok(Finds::AnAddress) if name.is_null() => Err(Win32Error::INVALID_PARAMETER),
         Ok(Finds::AnAddress) => {
-            let at = name as u64;
-            let has_it = |its: &&LoadedImage| {
-                let into = at.checked_sub(its.base.as_u64());
-                into.is_some_and(|into| into < its.len.into())
-            };
-            let its = images().iter().find(has_it).map(|its| its.base);
-            its.ok_or(Win32Error::MOD_NOT_FOUND)
+            let its = carrick_library_with(GuestVa::new(name as u64), how);
+            Some(its)
+                .filter(|its| *its != GuestVa::NULL)
+                .ok_or(Win32Error::MOD_NOT_FOUND)
         }
         Ok(Finds::AName) if name.is_null() => Ok(GetModuleHandleW(name)),
-        Ok(Finds::AName) => by_its_name(name).ok_or(Win32Error::MOD_NOT_FOUND),
+        Ok(Finds::AName) => by_its_name(name, how).ok_or(Win32Error::MOD_NOT_FOUND),
     };
     if !to.is_null() {
         gives(to, found.unwrap_or(GuestVa::NULL))
@@ -180,6 +151,10 @@ pub unsafe extern "system" fn LoadLibraryA(name: *const u8) -> GuestVa {
 pub unsafe extern "system" fn LoadLibraryW(name: *const u16) -> GuestVa {
     LoadLibraryExW(name, NtHandle::NULL, 0)
 }
+/// A library that is there already only counts once more. Another one is read from its file and begins. It can need only libraries that are there from the start.
+///
+/// Who calls it: libuv, for each of Node's addons (`uv_dlopen` in `deps/uv/src/win/dl.c`, Node v26.15.1).
+///
 /// Citations:
 /// - Microsoft Learn: LoadLibraryExW function
 ///
@@ -199,7 +174,20 @@ pub unsafe extern "system" fn LoadLibraryExW(
     if flags & NOT_WRITTEN != 0 {
         return no(Win32Error::INVALID_FUNCTION);
     }
-    by_its_name(name).unwrap_or_else(|| no(Win32Error::MOD_NOT_FOUND))
+    if let Some(its) = by_its_name(name, COUNTS) {
+        return its;
+    }
+    let mut its = GuestVa::NULL;
+    let loaded = files::with_library(name, |file, path| {
+        match carrick_load_library(file, path.as_ptr(), path.len() as u64, &mut its) {
+            Win32Error::NONE => Ok(()),
+            why => Err(why),
+        }
+    });
+    match loaded {
+        Ok(()) => its,
+        Err(why) => no(why),
+    }
 }
 /// The same with a name in the letters of the code page.
 ///
@@ -224,7 +212,7 @@ pub unsafe extern "system" fn LoadLibraryExA(
         |name| LoadLibraryExW(name.as_ptr(), file, flags),
     )
 }
-/// Says yes for each library that is there. It stays.
+/// One load less. A library from the start stays, and hears a yes too. Any other one goes with its last load, if nobody else needs it.
 ///
 /// Citations:
 /// - Microsoft Learn: FreeLibrary function
@@ -233,8 +221,7 @@ pub unsafe extern "system" fn LoadLibraryExA(
 /// It touches nothing of the program's.
 #[no_mangle]
 pub unsafe extern "system" fn FreeLibrary(library: GuestVa) -> i32 {
-    let is_there = images().iter().any(|its| its.base == library);
-    if library == GuestVa::NULL || !is_there {
+    if library == GuestVa::NULL || carrick_free_library(library) == 0 {
         SetLastError(Win32Error::MOD_NOT_FOUND);
         return 0;
     }
@@ -254,45 +241,17 @@ pub unsafe extern "system" fn FreeLibrary(library: GuestVa) -> i32 {
 /// The name has to be there.
 #[no_mangle]
 pub unsafe extern "system" fn GetProcAddress(module: GuestVa, name: *const u8) -> GuestVa {
-    // Without a library, it's about the program's own file.
-    let mut all = images().iter();
-    let its = if module == GuestVa::NULL {
-        all.next()
-    } else {
-        all.find(|its| its.base == module)
-    };
-    let Some(its) = its else {
-        return no(Win32Error::MOD_NOT_FOUND);
-    };
-    let wanted = match u16::try_from(name as u64) {
-        Ok(number) => Called::Number(number),
-        Err(_) => {
-            let mut len = 0;
-            while *name.add(len) != 0 {
-                len += 1;
-            }
-            #[expect(
-                clippy::disallowed_methods,
-                reason = "a program's text is an address, and ends with a null"
-            )]
-            Called::Name(core::slice::from_raw_parts(name, len))
+    let mut len = 0;
+    // A number isn't a place, and has no letters.
+    if u16::try_from(name as u64).is_err() {
+        while *name.add(len) != 0 {
+            len += 1;
         }
-    };
-    let found = library(its).follows(its, wanted, |name| {
-        let mut wide = [0; NAME];
-        let to = wide.get_mut(..name.len())?;
-        for (to, letter) in to.iter_mut().zip(name) {
-            *to = u16::from(*letter)
-        }
-        let its = with_the_name(to)?;
-        Some((its, library(its)))
-    });
-    match found {
-        Ok((its, at)) => {
-            let place = its.base.checked_add(at.0.into());
-            place.unwrap_or_else(|| no(Win32Error::PROC_NOT_FOUND))
-        }
-        Err(why) => no(why),
+    }
+    let mut at = GuestVa::NULL;
+    match carrick_find_function(module, name, len as u64, &mut at) {
+        Win32Error::NONE => at,
+        why => no(why),
     }
 }
 
@@ -349,10 +308,10 @@ unsafe fn copies<T: Copy + Default>(text: impl Iterator<Item = T>, to: *mut T) {
 /// There has to be room for so many letters.
 #[no_mangle]
 pub unsafe extern "system" fn GetModuleFileNameW(module: GuestVa, to: *mut u16, room: u32) -> u32 {
-    let its = images().iter().position(|its| its.base == module);
-    if module != GuestVa::NULL && its != Some(0) {
+    let is_the_program = images().first().is_some_and(|its| its.base == module);
+    if module != GuestVa::NULL && !is_the_program {
         // Nobody has asked Windows what the paths of its libraries are.
-        SetLastError(if its.is_some() {
+        SetLastError(if carrick_library_with(module, LOOKS) == module {
             Win32Error::INVALID_FUNCTION
         } else {
             Win32Error::MOD_NOT_FOUND

@@ -17,3 +17,4 @@ name = "ntdll"
 [dependencies]
 carrick-nt-abi.workspace = true
 carrick-nt-user.workspace = true
+carrick-pe-loader = { path = "../carrick-pe-loader", default-features = false }

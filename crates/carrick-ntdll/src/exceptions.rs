@@ -9,7 +9,7 @@
 //!
 //! **The lists of handlers are in our kernel**, which hands out one after the other. So nothing here has a lock, whatever other threads do.
 use crate::{
-    asks, carrick_ends_now,
+    asks, carrick_ends_now, libraries,
     threads::{block, images, our_parameters},
     NtWriteFile,
 };
@@ -101,18 +101,22 @@ impl Modules<'static> for Known {
     fn with(&self, at: CodeVa) -> Option<Module<'static>> {
         match self.image(at) {
             Some(its) => module(*its),
-            None => written(at),
+            None => written(at, libraries::functions_at(at.0)),
         }
     }
 }
-/// Code that the program has written itself. The kernel knows whether there is a table for it, and the list lies in the program's memory.
+/// Code that the program has written itself, or a library that came late (`late`): that one can go at any moment, so it's read in the same careful way. For the other, the kernel knows whether there is a table for it, and the list lies in the program's memory.
 #[inline(never)]
-fn written(at: CodeVa) -> Option<Module<'static>> {
+fn written(at: CodeVa, late: Option<FunctionTable>) -> Option<Module<'static>> {
+    let byte = |CodeVa(at): CodeVa| byte_if_there(at);
+    if let Some(its) = late {
+        return Module::written(&its, at, byte);
+    }
     let mut its = FunctionTable::new(GuestVa::NULL, 0, (GuestVa::NULL, GuestVa::NULL));
     let what = [at.0, &raw mut its as u64, 0, 0];
     let (status, _) = asks(NtServiceId::FindsTable, what);
     let found = status == NtStatus::STATUS_SUCCESS;
-    found.then(|| Module::written(&its, at, |CodeVa(at)| byte_if_there(at)))?
+    found.then(|| Module::written(&its, at, byte))?
 }
 
 /// Tells of code that the program has written itself, and where the list of its functions is.
@@ -1167,6 +1171,19 @@ global_asm!(
     "jmp 2b",
     "3: ret",
     // The byte is in `dl`.
+    ".globl memcmp",
+    "memcmp:",
+    "xor r9d, r9d",
+    "21: cmp r9, r8",
+    "je 22f",
+    "movzx eax, byte ptr [rcx + r9]",
+    "movzx r10d, byte ptr [rdx + r9]",
+    "inc r9",
+    "sub eax, r10d",
+    "jz 21b",
+    "ret",
+    "22: xor eax, eax",
+    "ret",
     ".globl memset",
     "memset:",
     "mov rax, rcx",

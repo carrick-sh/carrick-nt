@@ -568,6 +568,7 @@ version = "0.1.0"
 dependencies = [
  "carrick-nt-abi",
  "carrick-nt-user",
+ "carrick-pe-loader",
 ]
 
 [[package]]

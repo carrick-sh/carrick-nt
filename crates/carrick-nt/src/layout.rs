@@ -3,8 +3,8 @@ use crate::{
     Folder, Limit,
     launch::{Laid, Parts, Shared, list},
     libraries::{
-        Found, Gaps, IfMissing, Installed, Libraries, MISSING_AT, MissingFunction, Needs, OURS,
-        OrMissing, cut,
+        Gaps, IfMissing, Installed, Libraries, MISSING_AT, MissingFunction, Needs, OURS, OrMissing,
+        cut,
     },
 };
 use carrick::LaunchSpec;
@@ -976,7 +976,10 @@ fn lay_out<'f, P: ExportProvider>(
 }
 /// Only for a test: each of these is laid out, and nothing comes of it.
 #[cfg(test)]
-pub(crate) fn looks_at(more: &[Found<'_>], libraries: &Libraries) -> Result<(), BadProgram> {
+pub(crate) fn looks_at(
+    more: &[crate::libraries::Found<'_>],
+    libraries: &Libraries,
+) -> Result<(), BadProgram> {
     more.iter().try_for_each(|its| {
         let at = Some(its.at.as_u64());
         let hears = &mut Hearing::default();

@@ -557,7 +557,8 @@ impl PeHeaders {
 
         // Validate sections and detect overlaps
         let mut sorted: Vec<_> = self.sections.iter().collect();
-        sorted.sort_by_key(|sec| sec.virtual_address);
+        // It sorts in place: a program has at most 96, and our `ntdll` has no room on its stack for more. Two at one place keep their order.
+        sorted.sort_unstable_by_key(|sec| (sec.virtual_address, core::ptr::from_ref(*sec)));
         let after = sorted.iter().skip(1).map(Some).chain([None]);
 
         for (sec, next_sec) in sorted.iter().zip(after) {

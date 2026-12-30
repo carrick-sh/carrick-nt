@@ -287,6 +287,16 @@ impl Finds {
     const STAYS: [u32; 3] = [0, 1, 2];
     /// `GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS`.
     const BY_ADDRESS: u32 = 4;
+    /// What that is for our `ntdll`: 0 only looks, 1 counts, and 2 is a pin.
+    ///
+    /// Bare: bits, as a program says them, and a word of ours.
+    pub fn counts(flags: u32) -> u32 {
+        match flags & !Self::BY_ADDRESS {
+            1 => 2,
+            2 if !wrong!(EveryLookCounts) => 0,
+            _ => 1,
+        }
+    }
     /// Bare: bits, as a program says them.
     pub fn of(flags: u32) -> Result<Finds, Win32Error> {
         if !Self::STAYS.contains(&(flags & !Self::BY_ADDRESS)) && !wrong!(AnyFlagFindsALibrary) {

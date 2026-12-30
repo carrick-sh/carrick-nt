@@ -3,9 +3,9 @@
 //! **Order:** the slots' functions hear before anything that a file has for the end of a thread or of the program (`left_behind.json`, `left_behind-values.json`).
 use crate::{
     carrick_allocate, carrick_wake_watchers,
-    threads::{block, carrick_waits_for_lock},
+    threads::{carrick_waits_for_lock, slots},
 };
-use carrick_nt_abi::{GuestVa, NtStatus, ThreadSlots};
+use carrick_nt_abi::{GuestVa, NtStatus};
 use carrick_nt_user::{
     Awake, FiberSlot, FiberSlots, FiberValues, Naps, Patience, Shared64, Wakes, Word, FIBER_SLOTS,
 };
@@ -50,7 +50,7 @@ fn at_word(its: &Shared64) -> GuestVa {
 fn its_place() -> *mut GuestVa {
     // SAFETY: each thread begins with its block, and nobody else touches it.
     unsafe {
-        let slots = block().byte_add(ThreadSlots::AT).cast::<ThreadSlots>();
+        let slots = slots();
         &raw mut (*slots).told
     }
 }

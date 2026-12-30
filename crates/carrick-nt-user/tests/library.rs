@@ -307,3 +307,12 @@ fn a_library_for_c_is_windows_own() {
     assert_eq!(ending("addon.node"), b"", "its name is whole");
     assert_eq!(ending("a"), b".dll")
 }
+/// `GetModuleHandleExW` (`late_libraries.json`): without a flag it counts like a load, and a pin is for good.
+#[test]
+fn a_look_does_not_count() {
+    for by_address in [0, 4] {
+        assert_eq!(Finds::counts(by_address), 1);
+        assert_eq!(Finds::counts(1 | by_address), 2);
+        assert_eq!(Finds::counts(2 | by_address), 0, "it only looks");
+    }
+}

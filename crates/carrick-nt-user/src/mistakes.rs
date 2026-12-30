@@ -126,6 +126,8 @@ carrick_wire::mistakes! {
     ATableHasNoEnd => ["carrick-nt-user a_function_has_its_exact_name" says "there is no such number"];
     /// A library's first function has the number 5, and whoever asks for 5 gets the sixth.
     NumbersBeginAtNothing => ["carrick-nt-user a_function_has_a_number" says "the number is the library's own"];
+    /// `GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT` changes the count.
+    EveryLookCounts => ["carrick-nt-user a_look_does_not_count" says "it only looks"];
     /// A program loads a library for C that lies in its own folder, and gets it.
     ALateRuntimeBesideItCounts => ["carrick-nt-user a_library_for_c_is_windows_own" says "only Windows' own folder has it"];
     /// A library sends a program on to one that sends it on again.
