@@ -324,3 +324,34 @@ fn work_is_done_once() {
         assert_eq!(all.count.load(Relaxed), 2, "it was done more than once")
     })
 }
+
+/// Two threads add an entry each while a third one takes all there are. Whoever is taken leads to the one that was there before it.
+#[test]
+fn no_entry_is_lost_and_none_comes_twice() {
+    Builder::new().check(|| {
+        let list = Arc::new(Chain::<AtomicU64>::default());
+        // The entries 1 and 2 have their next one here.
+        const NOWHERE: u64 = 99;
+        let next = Arc::new([(); 3].map(|()| AtomicU64::new(NOWHERE)));
+        let both = [1u64, 2].map(|new| {
+            let (list, next) = (list.clone(), next.clone());
+            thread::spawn(move || list.adds(new, |to| next[new as usize].store(to, Relaxed)))
+        });
+        let all_from = |mut at: u64| {
+            let mut all = Vec::new();
+            while at != 0 {
+                all.push(at);
+                at = next[at as usize].load(Relaxed);
+                assert_ne!(at, NOWHERE, "an entry leads nowhere yet");
+            }
+            all
+        };
+        let mut found = all_from(list.takes_all());
+        for one in both {
+            one.join().expect("it adds one");
+        }
+        found.extend(all_from(list.takes_all()));
+        found.sort_unstable();
+        assert_eq!(found, [1, 2], "each comes once");
+    })
+}

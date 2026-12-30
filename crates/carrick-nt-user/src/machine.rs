@@ -1,6 +1,9 @@
 //! What a program hears of its machine: how much memory there is, which processors belong together, which language is spoken, and which keys the registry has (`node_prints.json`).
 use crate::is_same_name;
-use carrick_nt_abi::{MemoryStatus, ProcessorInformation, SystemInfo, Win32Error};
+use carrick_nt_abi::{
+    MemoryCounters, MemoryStatus, MoreMemoryCounters, ProcessUse, ProcessorInformation, SystemInfo,
+    Win32Error,
+};
 use carrick_wire::wrong;
 
 /// `GlobalMemoryStatusEx`. We have no file for pages, so no more can be committed than there is memory.
@@ -126,5 +129,53 @@ pub fn pipe_becomes(mode: u32, rights: u32) -> Result<(), Win32Error> {
         NEVER_WAITS => Err(Win32Error::INVALID_FUNCTION),
         // `PIPE_READMODE_MESSAGE` is only for a pipe that was made for messages. No other bit has a meaning.
         _ => Err(Win32Error::INVALID_PARAMETER),
+    }
+}
+
+/// `GetProcessMemoryInfo`: what a program has of the memory. The kernel's own two pools have no counterpart here, so they say 0, and nobody knows the most that a program has taken: that says what it has now.
+pub fn memory_counters(used: &ProcessUse) -> MoreMemoryCounters {
+    let its = MemoryCounters {
+        len: 0,
+        faults: u32::try_from(used.brought).unwrap_or(u32::MAX),
+        most_there: used.most_there,
+        there: if wrong!(AllThatWasThereIsThere) {
+            used.most_there
+        } else {
+            used.there
+        },
+        most_paged: 0,
+        paged: 0,
+        most_unpaged: 0,
+        unpaged: 0,
+        taken: used.holds,
+        most_taken: used.holds,
+    };
+    MoreMemoryCounters {
+        its,
+        own: used.holds,
+    }
+}
+
+/// `GetUserGeoID`: where the user is. Nobody has said it, and Windows calls that the whole world until somebody does (`node_reads-zone.json`). `None` if it's no kind of place.
+///
+/// Bare: a kind of place, as a program says it, and the place's number.
+pub fn place_of_user(kind: u32) -> Option<i32> {
+    /// `GEOCLASS_NATION`, `GEOCLASS_REGION` and `GEOCLASS_ALL`.
+    const KINDS: [u32; 3] = [16, 14, 0];
+    KINDS.contains(&kind).then_some(THE_WORLD)
+}
+const THE_WORLD: i32 = 39070;
+/// `GetGeoInfoW` with `GEO_ISO2`: the two letters of a place. Ours has no list of all countries, and knows only the one that it gives itself.
+///
+/// Bare: a place, and a kind of question, as a program says them. A text in ASCII.
+pub fn letters_of_place(place: i32, kind: u32) -> Result<&'static str, Win32Error> {
+    const TWO_LETTERS: u32 = 4;
+    if kind != TWO_LETTERS {
+        return Err(Win32Error::INVALID_FLAGS);
+    }
+    if place == THE_WORLD || wrong!(EveryPlaceIsTheWorld) {
+        Ok("XX")
+    } else {
+        Err(Win32Error::INVALID_PARAMETER)
     }
 }

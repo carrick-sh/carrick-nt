@@ -6,8 +6,8 @@ mod ours;
 use carrick::{End, How};
 use carrick_arch::PAGE;
 use carrick_nt::{Folder, Parameters, Program};
-use carrick_nt_abi::{NtServiceId, NtStatus, Opens};
-use carrick_wire::bytes_of;
+use carrick_nt_abi::{Lists, NtServiceId, NtStatus, Opens};
+use carrick_wire::{Cursor, bytes_of};
 use common::*;
 use ours::*;
 
@@ -480,6 +480,132 @@ fn a_closed_file_leaves_nothing() {
         let what = program_with(opens_and_closes(), hears, DATA, THREAD, &data, 1, &files);
         assert_eq!(run(&machine, what).end, DONE);
         nothing_is_left(machine);
+    })
+}
+
+/// Opens these, as a program does it, and then makes the calls. Handle by handle they are [`FIRST`], and 4 more for each.
+fn opened(files: &Folder, paths: &[&str], then: &[Asks]) -> Found {
+    let how = Opens::TO_READ.with(Opens::FOLDERS_TOO);
+    let mut words = vec![];
+    let mut all = vec![];
+    for path in paths {
+        let mut units: Vec<u16> = path.encode_utf16().collect();
+        all.push(open(BLOCKS + 8 * words.len() as u64, units.len(), how));
+        units.resize(units.len().next_multiple_of(4).max(4), 0);
+        let bytes: Vec<u8> = units.iter().flat_map(bytes_of).copied().collect();
+        words.extend(bytes.chunks(8).map(word));
+    }
+    assert!(words.len() * 8 <= PATHS, "the answers begin behind them");
+    all.extend(then);
+    let machine = machine(1);
+    let mut its = found(&all, run(&machine, calls_with_files(&all, &words, files)));
+    nothing_is_left(machine);
+    let opened = its.answers.drain(..paths.len());
+    assert!(opened.eq(paths.iter().map(|_| u64::from(OK.as_u32()))));
+    its.more.drain(..paths.len());
+    its
+}
+/// So many bytes at [`BLOCKS`] are for paths.
+const PATHS: usize = 256;
+const ANSWERS: u64 = BLOCKS + PATHS as u64;
+/// `FileAllInformation` has room for two letters of a name. Our kernel knows no more of it, and says so by its length.
+#[test]
+fn a_file_says_how_its_name_begins() {
+    alone(|| {
+        /// `FileAllInformation`, and how long it is with two letters.
+        const ALL: (u64, u64) = (18, 104);
+        let mut files = Folder::default();
+        for name in ["a", "temp/one", "temp/two"] {
+            files.file(name, b"some bytes".as_slice()).expect("a name");
+        }
+        let cut = NtStatus::STATUS_BUFFER_OVERFLOW;
+        let expected = [
+            ("", OK, "\\", 1),
+            ("a", OK, "\\a", 2),
+            ("temp", cut, "\\t", 5),
+            ("temp\\", cut, "\\t", 5),
+            ("temp\\two", cut, "\\t", 9),
+        ];
+        let paths = expected.map(|(path, ..)| path);
+        let at = |nth: usize| ANSWERS + 128 * nth as u64;
+        let handle = |nth: usize| FIRST + 4 * nth as u64;
+        // One of them has given its list before. It has no place in bytes all the same.
+        let mut then = vec![asks(NtServiceId::ListsFolder, [handle(2), TO, 4096, 0])];
+        then.extend((0..paths.len()).map(|nth| Asks {
+            first: [handle(nth), at(nth), at(nth) + 16, ALL.1],
+            more: [ALL.0, 0, 0, 0, 0],
+            ..asks(NtServiceId::TellsFile, [])
+        }));
+        let found = opened(&files, &paths, &then);
+        for (nth, (path, status, begins, letters)) in expected.into_iter().enumerate() {
+            let status = u64::from(status.as_u32());
+            assert_eq!(
+                found.answers[nth + 1],
+                status,
+                "a name of {letters}: `{path}`"
+            );
+            let head = 100;
+            let len = head + 2 * (begins.len() as u64);
+            assert_eq!(found.block(at(nth)), [status, len], "the block of `{path}`");
+            let bytes = usize::try_from(at(nth) + 16 - ROOM).expect("in the room");
+            let its = |from: usize| word(&found.room[bytes + from..]);
+            assert_eq!(its(80), 0, "the place of `{path}`");
+            let mut name = begins.encode_utf16().chain([0]);
+            let mut unit = || u64::from(name.next().expect("two of them"));
+            let expected = (2 * letters) | (unit() << 32) | (unit() << 48);
+            assert_eq!(its(96), expected, "how the name of `{path}` begins");
+        }
+    })
+}
+/// libuv has some room and asks again and again, until there are no more names. Each comes once.
+#[test]
+fn a_plain_list_goes_on_where_it_was_full() {
+    alone(|| {
+        const NAMES: [&str; 6] = ["a", "bcd", "efghijk", "l", "mnopqrstuvw", "xy"];
+        /// For two short names, and never for three.
+        const LEN: u64 = 160;
+        let mut files = Folder::default();
+        for name in NAMES {
+            files
+                .file(&format!("some/{name}"), b"".as_slice())
+                .expect("a name");
+        }
+        let lists = |to, len| {
+            let how = Lists::PLAIN.as_u32().into();
+            asks(NtServiceId::ListsFolder, [FIRST, to, len, how])
+        };
+        // The first one has no room for even one name, and takes none away.
+        let mut then = vec![lists(TO, 64)];
+        then.extend((0..8).map(|nth| lists(ANSWERS + LEN * nth, LEN)));
+        let found = opened(&files, &["some"], &then);
+        let status = |its: NtStatus| u64::from(its.as_u32());
+        let unwritten = status(NtStatus::STATUS_NOT_IMPLEMENTED);
+        assert_eq!(found.answers[0], unwritten, "no room for a name");
+        let mut names = vec![];
+        let mut lists = 0;
+        for (nth, answer) in found.answers[1..].iter().enumerate() {
+            if *answer == status(NtStatus::STATUS_NO_MORE_FILES) {
+                continue;
+            }
+            assert_eq!(*answer, status(OK), "list {nth}");
+            assert_eq!(lists, nth, "a list behind the last one");
+            lists += 1;
+            let begins = ANSWERS - ROOM + LEN * nth as u64;
+            let mut entry = &found.room[usize::try_from(begins).expect("in the room")..];
+            loop {
+                let next: u32 = Cursor::new(entry).take().expect("the next");
+                let mut name = Cursor::starting(entry, 60).expect("a name");
+                let len: u32 = name.take().expect("its length");
+                let units = (0..len / 2).map(|_| name.take::<u16>().expect("a letter"));
+                names.push(String::from_utf16(&units.collect::<Vec<_>>()).expect("a text"));
+                if next == 0 {
+                    break;
+                }
+                entry = &entry[next as usize..]
+            }
+        }
+        assert!(lists > 3, "{lists} lists are no list in pieces");
+        assert_eq!(names, [&[".", ".."], &NAMES[..]].concat(), "each once");
     })
 }
 

@@ -391,6 +391,37 @@ fn a_program_hears_what_it_has_taken() {
         nothing_is_left(machine);
     })
 }
+/// It takes 32 pages and gives them back. They were there at most, and they aren't there now.
+#[test]
+fn a_program_hears_what_it_has_used() {
+    const PAGES: u64 = 32;
+    alone(|| {
+        let machine = machine(1);
+        let used = |nth: u64| asks(NtServiceId::TellsUse, [answer(2 * nth)]);
+        let mut all = vec![allocate(AT, PAGES * LEN, BOTH, WRITE), used(0)];
+        all.extend((0..PAGES).map(|nth| tell(AT, AT + nth * LEN)));
+        all.extend([used(1), free(AT, 0, RELEASE), used(2)]);
+        all.push(asks(NtServiceId::TellsUse, [AT]));
+        let found = found(&all, run(&machine, calls(&all)));
+        let (nowhere, others) = found.answers.split_last().expect("the last one");
+        assert!(others.iter().all(|its| *its == SUCCESS));
+        assert_eq!(*nowhere, status(NtStatus::STATUS_ACCESS_VIOLATION));
+        let [before, with, after] = [0, 1, 2].map(|nth| {
+            let at = answer(2 * nth);
+            let ([there, most], [holds, brought]) = (found.block(at), found.block(at + 16));
+            assert!(most >= there, "less than there is now");
+            (there, most, holds, brought)
+        });
+        let more = PAGES * LEN;
+        assert!(with.0 >= before.0 + more, "32 pages are there");
+        assert!(with.2 >= before.2 + more, "it holds them");
+        // Here the kernel itself touches all of them. The program's own first steps are another matter.
+        assert!(before.3 > 0, "somebody has brought its first pages");
+        assert!(after.0 + more <= with.0, "they are gone");
+        assert!(after.1 >= with.0, "and they were there");
+        nothing_is_left(machine);
+    })
+}
 /// `memory_pages.json`.
 #[test]
 fn a_protection_may_take_its_own_answer_away() {

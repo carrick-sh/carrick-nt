@@ -842,6 +842,85 @@ fn a_stack_that_nobody_can_read_is_refused() {
         assert_eq!(found, Err(BadUnwind::Stack(StackVa(at))));
     }
 }
+/// `pop rbx`, `pop rbp`, `ret`, and what they undo.
+const SHORT: ([Step; 2], [u8; 3]) = (
+    [Push(Register::Rbp), Push(Register::Rbx)],
+    [0x5b, 0x5d, 0xc3],
+);
+/// A function that has its epilogue at `epilogue`, and its unwind data at `data_at`.
+fn short_one(epilogue: u32, data_at: u32, flags: u8, more: &[u32]) -> (Vec<u8>, Machine) {
+    let (steps, last) = SHORT;
+    let mut memory = image_of(&steps, 0, &[]);
+    entry(&mut memory, 0, epilogue - 0x10, epilogue + 3, data_at);
+    data(&mut memory, data_at, flags, &steps, more);
+    put(&mut memory, epilogue, &last);
+    let mut machine = Machine::called();
+    steps.iter().for_each(|step| machine.run(*step));
+    machine.uses_its_registers();
+    (memory, machine)
+}
+/// A program that writes code itself may put it right behind what it says of it.
+#[test]
+fn code_may_be_close_to_its_data() {
+    let its_caller = caller(&SHORT.0);
+    // One of them, 0x20 away, and all up to where the longest data would end.
+    for far in 0x20..0x220 {
+        let (memory, machine) = short_one(BEGINS + far, BEGINS, 0, &[]);
+        let mut machine = machine;
+        for (at, popped) in [Register::Rbx, Register::Rbp].into_iter().enumerate() {
+            let at = BEGINS + far + at as u32;
+            let (found, _) = up(&memory, &machine, at).expect("one step up");
+            assert_eq!(found, its_caller, "another caller {far:#x} behind the data");
+            let sp = machine.sp();
+            machine.now.set(popped, machine.stack[&sp]);
+            machine.now.set(Register::Rsp, sp + 8);
+        }
+    }
+    // The last byte of the data is the first one of the epilogue too: the handler's address ends with it. This is the case that holds the rule that code
+    // comes only from the code's copy: since no copy is longer than it has to be, all others above are right without it.
+    let handler = 0x5b90_9090;
+    let (memory, machine) = short_one(BEGINS + 11, BEGINS, 1, &[handler]);
+    let (found, _) = up(&memory, &machine, BEGINS + 11).expect("one step up");
+    assert_eq!(found, its_caller, "another caller where both have a byte");
+}
+thread_local! {
+    /// Every place that somebody has read, from `BASE` on.
+    static ASKED: RefCell<Vec<u32>> = const { RefCell::new(vec![]) };
+}
+fn reads_and_notes(at: CodeVa) -> Option<u8> {
+    let place = u32::try_from(at.0 - BASE).expect("in the image");
+    ASKED.with_borrow_mut(|all| all.push(place));
+    reads(at)
+}
+/// Behind both, a program can have memory that nobody may touch: a guard page would be used up.
+#[test]
+fn nobody_reads_behind_the_data_or_the_code() {
+    let (code, data) = (BEGINS + 0x100, BEGINS);
+    // Two codes, and with a handler its address.
+    for (flags, more, len) in [(0, &[][..], 8), (1, &[0x1100], 12), (4, &[], 8)] {
+        let (memory, machine) = short_one(code, data, flags, more);
+        WRITTEN.replace(memory);
+        let place = |far: u32| GuestVa::new(BASE + u64::from(far));
+        let table = FunctionTable::new(place(LIST), 1, (place(0), place(MEMORY as u32)));
+        for at in [code, code + 2] {
+            let pc = CodeVa(BASE + u64::from(at));
+            let module = Module::written(&table, pc, reads_and_notes).expect("a function");
+            ASKED.take();
+            let mut registers = machine.now.clone();
+            registers.pc = pc;
+            let steps = &mut Steps::for_a_search();
+            let mut read = |StackVa(at)| machine.stack.get(&at).copied();
+            let found = module.unwind(&mut registers, Handles::Exceptions, steps, &mut read);
+            assert!(found.is_ok(), "no way up from {at:#x}: {found:?}");
+            let asked = ASKED.take();
+            let (of_code, of_data): (Vec<u32>, Vec<u32>) =
+                asked.iter().partition(|at| **at >= code);
+            let ends = |all: &[u32]| all.iter().max().map(|last| last + 1);
+            assert_eq!(ends(&of_data), Some(data + len), "behind the data");
+            assert_eq!(ends(&of_code), Some(code + 3), "behind the function");
+        }
+    }
+}
 /// Whatever is in an image, there is an answer, and it doesn't take long.
 #[test]
 fn each_changed_byte_gets_an_answer() {

@@ -157,6 +157,10 @@ pub enum NtServiceId {
     FindsTable = 61,
     /// What a program can hear of the volume below an open file (`NtQueryVolumeInformationFile`).
     TellsVolume = 62,
+    /// What the process has used until now ([`ProcessUse`](crate::ProcessUse)).
+    ///
+    /// First: where the answer goes.
+    TellsUse = 63,
 }
 
 impl NtServiceId {
@@ -226,6 +230,7 @@ impl NtServiceId {
             60 => Some(Self::RemovesTable),
             61 => Some(Self::FindsTable),
             62 => Some(Self::TellsVolume),
+            63 => Some(Self::TellsUse),
             _ => None,
         }
     }
@@ -302,6 +307,7 @@ impl fmt::Debug for NtServiceId {
             Self::RemovesTable => write!(f, "RemovesTable (60)"),
             Self::FindsTable => write!(f, "FindsTable (61)"),
             Self::TellsVolume => write!(f, "TellsVolume (62)"),
+            Self::TellsUse => write!(f, "TellsUse (63)"),
         }
     }
 }
@@ -371,6 +377,7 @@ impl fmt::Display for NtServiceId {
             Self::RemovesTable => write!(f, "RemovesTable"),
             Self::FindsTable => write!(f, "FindsTable"),
             Self::TellsVolume => write!(f, "TellsVolume"),
+            Self::TellsUse => write!(f, "TellsUse"),
         }
     }
 }

@@ -40,6 +40,27 @@ impl Law for Place {
     /// Nobody waits for it.
     fn settle<L: Level>(&mut self, _: &mut At<'_, L>) {}
 }
+/// What the kernel keeps of the path by which a program has opened something: how it begins, and how long it is.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct PathOf {
+    /// Bare: a letter in UTF-16, as the program has written it. 0 for the drive's own folder.
+    pub(crate) letter: u16,
+    /// Bare: how many letters it has, each name with the backslash before it. One at the end doesn't count.
+    names: u32,
+}
+impl PathOf {
+    fn goes_down(&mut self, name: &OneName) {
+        if self.names == 0 {
+            self.letter = name.units.first().copied().unwrap_or(0)
+        }
+        let its = low_half(name.len as u64).saturating_add(1);
+        self.names = self.names.saturating_add(its)
+    }
+    /// Bare: how many letters it has, from the drive's backslash on.
+    pub(crate) fn letters(self) -> u32 {
+        self.names.max(1)
+    }
+}
 /// An open file or folder. It goes with the last handle of it.
 pub(crate) struct File<S: Sys> {
     node: Node<S>,
@@ -47,8 +68,7 @@ pub(crate) struct File<S: Sys> {
     how: Opens,
     /// The drive's own folder. A list of any other one begins with `.` and `..`.
     is_the_drive: bool,
-    /// Bare: how many letters its path has, from the drive's backslash on.
-    path_len: u32,
+    path: PathOf,
     next: Locked<Place, ObjectL, S>,
 }
 impl<S: Sys> Pooled for File<S> {
@@ -63,13 +83,18 @@ impl<S: Sys> File<S> {
     pub(crate) fn how(&self) -> Opens {
         self.how
     }
-    /// Bare: as [`Self::path_len`].
-    pub(crate) fn path_len(&self) -> u32 {
-        self.path_len
+    pub(crate) fn path(&self) -> PathOf {
+        self.path
     }
-    /// Bare: where the next read begins.
+    /// Where the next read begins. Nobody reads a folder, so that has none. What it has listed is no place that a program could use.
+    ///
+    /// Bare: a count of bytes.
     pub(crate) fn place(&self, at: &mut At<'_, Top>) -> u64 {
-        self.next.with(at, |next, _| next.0)
+        if self.is_folder() && !wrong!(AListMovesAFolder) {
+            0
+        } else {
+            self.next.with(at, |next, _| next.0)
+        }
     }
     pub(crate) fn facts(&self) -> FileFacts {
         FileFacts {
@@ -286,6 +311,7 @@ struct Here<S: Sys> {
     attr: Attr,
     /// It's still the folder where it began.
     is_the_drive: bool,
+    path: PathOf,
     /// Bare: how many names this call has looked at.
     looked: u32,
 }
@@ -319,6 +345,7 @@ where
     here.node = next.ok_or(not_there)?;
     here.attr = about(cx, mine, &here.node)?;
     here.is_the_drive = false;
+    here.path.goes_down(name);
     Ok(())
 }
 #[inline(never)]
@@ -335,6 +362,7 @@ where
         attr: about(cx, mine, &drive)?,
         node: drive,
         is_the_drive: true,
+        path: PathOf::default(),
         looked: 0,
     };
     walks(cx, mine, &mut here, path)?;
@@ -404,7 +432,7 @@ where
         attr: its.attr,
         how,
         is_the_drive: its.is_the_drive,
-        path_len: low_half(units as u64).saturating_add(1),
+        path: its.path,
         next: Locked::new(Place(0)),
     };
     let file = Ref::new(&mut cx.at, &me.process.kind.files, file);
@@ -437,14 +465,17 @@ where
 impl<S: Sys> NtProcess<S> {
     fn file(&self, cx: &mut Cx<'_, S>, handle: u64) -> Result<Ref<File<S>>, NtStatus> {
         let handle = NtHandle::from_raw(handle);
-        match self.handles.with(&mut cx.at, |all, _| all.get(handle))? {
-            Object::File(its) => Ok(its),
-            Object::Input(_)
-            | Object::Output(_)
-            | Object::Waitable(_)
-            | Object::Port(_)
-            | Object::Nothing(_) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
-        }
+        file_of(self.handles.with(&mut cx.at, |all, _| all.get(handle))?)
+    }
+}
+fn file_of<S: Sys>(its: Object<S>) -> Result<Ref<File<S>>, NtStatus> {
+    match its {
+        Object::File(its) => Ok(its),
+        Object::Input(_)
+        | Object::Output(_)
+        | Object::Waitable(_)
+        | Object::Port(_)
+        | Object::Nothing(_) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
     }
 }
 
@@ -482,6 +513,7 @@ where
     }
     let (rest, _) = room.split_at(some).ok_or(nowhere)?;
     copy(cx, me.stops(), &file.node, from, rest)?;
+    (me.process.moved).with(&mut cx.at, |moved, _| moved.has_read(some));
     says_how(cx, to, some)
 }
 /// Bare: a place in the file.
@@ -759,7 +791,13 @@ where
         how if how.has(Lists::ANEW) => Lists::ANEW,
         _ => Lists::ON,
     };
-    let file = me.process.file(cx, handle)?;
+    let its = NtHandle::from_raw(handle);
+    let its = (me.process.handles).with(&mut cx.at, |all, _| all.get(its))?;
+    if let Object::Nothing(_) = its {
+        // `node_reads-folder.json`.
+        return Err(NtStatus::STATUS_INVALID_DEVICE_REQUEST.into());
+    }
+    let file = file_of(its)?;
     if !file.is_folder() {
         return Err(NtStatus::STATUS_INVALID_PARAMETER.into());
     }
@@ -800,11 +838,16 @@ where
     }
     file.next.with(&mut cx.at, |place, _| place.0 = next);
     if room.used == 0 {
-        return Err(if is_full {
-            NtStatus::STATUS_BUFFER_OVERFLOW.into()
-        } else {
-            NtStatus::STATUS_NO_MORE_FILES.into()
-        });
+        return Err(
+            if is_full && how.has(Lists::PLAIN) && !wrong!(AFullListSaysNothing) {
+                // Windows cuts such a name. Nobody has asked it about this kind of entry, and libuv always has room for one.
+                Early::Unwritten
+            } else if is_full {
+                NtStatus::STATUS_BUFFER_OVERFLOW.into()
+            } else {
+                NtStatus::STATUS_NO_MORE_FILES.into()
+            },
+        );
     }
     cx.regs().gives([room.used as u64, 0]);
     Ok(())

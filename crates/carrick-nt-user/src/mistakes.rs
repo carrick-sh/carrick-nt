@@ -341,6 +341,14 @@ carrick_wire::mistakes! {
     NoFrameIsSkipped => ["carrick-nt-user a_program_says_which_part_it_wants" says "without the first 1"];
     /// A frame's caller lies below it, and the way up goes round in a circle until it has taken too many steps.
     ATraceMayGoDown => ["carrick-nt-user a_stack_that_goes_round_ends_it" says "it went round"];
+    /// `GetProcessMemoryInfo` says what was there at most, and not what is there now.
+    AllThatWasThereIsThere => ["carrick-nt-user a_program_hears_what_it_has_of_the_memory" says "what is there"];
+    /// Every fourth year has a 29th of February.
+    ACenturyHasALeapDay => ["carrick-nt-user a_count_of_time_is_a_day" says "after a February without a leap day"];
+    /// A new entry is in the list before it says which one comes next.
+    AnEntryIsSeenTooEarly => ["carrick-nt-user small::model::no_entry_is_lost_and_none_comes_twice" says "an entry leads nowhere yet"];
+    /// Every place has the two letters of the world.
+    EveryPlaceIsTheWorld => ["carrick-nt-user nobody_has_said_where_the_user_is" says "another country"];
     /// Half of the memory is in use, and a program hears how much is free instead.
     TheLoadIsWhatIsFree => ["carrick-nt-user a_program_hears_how_much_memory_there_is" says "a quarter is in use"];
     /// The first processor isn't in the list of cores.
@@ -363,4 +371,10 @@ carrick_wire::mistakes! {
     ATraceGoesThroughWrittenCode => ["carrick-nt-user a_program_sees_nobody_behind_its_own_code" says "it goes on"];
     /// Whoever goes up from code that a program has written looks only at what is said of the function, and never at its instructions. So nobody knows an epilogue.
     NobodyCopiesTheCode => ["carrick-nt-user each_changed_byte_gets_an_answer" says "another way up from code that it has written"];
+    /// Whoever goes up from code that a program has written looks for its instructions in what is said of the function first.
+    CodeIsReadFromTheData => ["carrick-nt-user code_may_be_close_to_its_data" says "another way up from code that it has written"];
+    /// What is said of a function is copied up to the longest that it can be, and not up to its end.
+    DataIsCopiedPastItsEnd => ["carrick-nt-user nobody_reads_behind_the_data_or_the_code" says "behind the data"];
+    /// The instructions are copied past the end of their function.
+    CodeIsCopiedPastItsEnd => ["carrick-nt-user nobody_reads_behind_the_data_or_the_code" says "behind the function"];
 }

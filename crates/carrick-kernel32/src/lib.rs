@@ -24,6 +24,7 @@ mod sections;
 mod small;
 mod starts;
 mod texts;
+mod uses;
 mod words;
 
 use carrick_nt_abi::{

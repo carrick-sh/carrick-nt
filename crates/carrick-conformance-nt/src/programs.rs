@@ -387,6 +387,12 @@ pub const NODE_READS: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/node_reads",
     kind: Kind::Program,
 };
+/// What Node's program asks for a date, for what it has used, and for names.
+pub const NODE_SPENDS: Kept = Kept {
+    file: "node_spends.exe",
+    package: "crates/carrick-conformance-nt/fixtures/node_spends",
+    kind: Kind::Program,
+};
 /// Code that a program has written itself, and the table with which it tells Windows about its functions.
 pub const OWN_CODE: Kept = Kept {
     file: "own_code.exe",
@@ -705,7 +711,7 @@ pub const WINMM: Kept = Kept {
     package: "crates/carrick-winmm",
     kind: Kind::Library,
 };
-pub const ALL: [Kept; 103] = [
+pub const ALL: [Kept; 104] = [
     HELLO_CONSOLE,
     ECHO_CMDLINE_ENV,
     START_STATE,
@@ -762,6 +768,7 @@ pub const ALL: [Kept; 103] = [
     TEXT_FLAGS,
     NODE_PRINTS,
     NODE_READS,
+    NODE_SPENDS,
     OWN_CODE,
     LATE_WAKES,
     NULL_DEVICE,
@@ -831,7 +838,7 @@ const fn ends(name: &'static str, kept: Kept, words: &'static [&'static str]) ->
     Recording { name, kept, words }
 }
 /// Every recording that there must be.
-pub const RECORDINGS: [Recording; 219] = [
+pub const RECORDINGS: [Recording; 225] = [
     plain("hello_console", HELLO_CONSOLE),
     Recording {
         name: "echo_cmdline_env",
@@ -984,6 +991,12 @@ pub const RECORDINGS: [Recording; 219] = [
     ends("node_reads-pipes", NODE_READS, &["pipes"]),
     ends("node_reads-zone", NODE_READS, &["zone"]),
     ends("node_reads-memory", NODE_READS, &["memory"]),
+    plain("node_spends", NODE_SPENDS),
+    ends("node_spends-title", NODE_SPENDS, &["title"]),
+    ends("node_spends-host", NODE_SPENDS, &["host"]),
+    ends("node_spends-path", NODE_SPENDS, &["path"]),
+    ends("node_spends-depth", NODE_SPENDS, &["depth"]),
+    ends("node_spends-elsewhere", NODE_SPENDS, &["elsewhere"]),
     plain("own_code", OWN_CODE),
     ends("own_code-gone", OWN_CODE, &["gone"]),
     ends("own_code-three", OWN_CODE, &["three"]),

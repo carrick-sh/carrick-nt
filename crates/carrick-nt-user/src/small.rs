@@ -12,11 +12,13 @@ use carrick_nt_abi::Win32Error;
 use carrick_wire::{low_half, wrong};
 
 mod condition;
+mod list;
 mod lock;
 #[cfg(test)]
 pub(crate) mod model;
 mod once;
 pub use condition::{Alone, Condition, Holds, Shares};
+pub use list::Chain;
 pub use lock::SmallLock;
 pub use once::{After, Begins, Flags, Once};
 
@@ -76,4 +78,5 @@ const _: () = {
     carrick_wire::laid_out(size_of::<SmallLock<Shared64>>() == 8);
     carrick_wire::laid_out(size_of::<Condition<Shared64>>() == 8);
     carrick_wire::laid_out(size_of::<Once<Shared64>>() == 8);
+    carrick_wire::laid_out(size_of::<Chain<Shared64>>() == 8);
 };

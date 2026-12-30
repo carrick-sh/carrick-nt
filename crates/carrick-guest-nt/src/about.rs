@@ -10,10 +10,10 @@ use carrick_arch::{Arch, PAGE, Pages};
 use carrick_kernel::Cx;
 use carrick_mem::{Sys, Transfer};
 use carrick_nt_abi::{
-    HandleKind, IoStatusBlock, NtHandle, NtStatus, Opens, VOLUME_NUMBER, file::FOLDER,
+    HandleKind, IoStatusBlock, NtHandle, NtStatus, Opens, ProcessUse, VOLUME_NUMBER, file::FOLDER,
 };
 use carrick_sync::{At, Top};
-use carrick_wire::{Cursor, Racy, bytes_of, low_half, must, record, wrong};
+use carrick_wire::{Cursor, Racy, bytes_of, laid_out, low_half, must, record, wrong};
 
 /// On which CPUs its threads may run, a bit for each, and the process's number.
 ///
@@ -86,14 +86,69 @@ where
         |its: Pages| u64::try_from(its.0).map_or(u64::MAX, |its| its.saturating_mul(PAGE as u64));
     cx.regs().gives([bytes(all), bytes(free)])
 }
+/// What the process has used until now.
+pub(crate) fn tell_use<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    call: &Call,
+) -> Result<(), Early> {
+    let [to, ..] = call.first;
+    let to = probe_writable(cx, to, size_of::<Uses>())?;
+    let used = cx.used_by_the_process();
+    let moved = me.process.moved.with(&mut cx.at, |moved, _| *moved);
+    let bytes =
+        |its: Pages| u64::try_from(its.0).map_or(u64::MAX, |its| its.saturating_mul(PAGE as u64));
+    // More than that is 58,000 years.
+    let time = |ticks| {
+        let its = cx.kernel().time_of(ticks);
+        u64::try_from(its.as_nanos() / 100).unwrap_or(u64::MAX)
+    };
+    let there = cx.space.pages_now();
+    let its = Uses {
+        there: bytes(there),
+        // Another thread may bring one more between the two looks.
+        most_there: bytes(if wrong!(TheMostIsForgotten) {
+            Pages(0)
+        } else {
+            cx.space.most_pages().max(there)
+        }),
+        holds: bytes(cx.space.holds()),
+        brought: used.faults.0,
+        in_program: time(used.time.program),
+        in_kernel: time(used.time.kernel),
+        reads: moved.reads,
+        writes: moved.writes,
+        read: moved.read,
+        written: moved.written,
+    };
+    let mut to = Transfer::new(&cx.space, to);
+    let done = to.put_bytes(&mut cx.at, &cx.me, bytes_of(&its));
+    done.map_err(|why| not_copied(cx, why))
+}
+const _: () = laid_out(size_of::<Uses>() == size_of::<ProcessUse>());
 record! {
+    /// [`ProcessUse`].
+    ///
+    /// Bare: as there.
+    struct Uses {
+        there: u64,
+        most_there: u64,
+        holds: u64,
+        brought: u64,
+        in_program: u64,
+        in_kernel: u64,
+        reads: u64,
+        writes: u64,
+        read: u64,
+        written: u64,
+    }
     /// `FILE_MODE_INFORMATION` and `FILE_ACCESS_INFORMATION`: both are one number.
     ///
     /// Bare: bits, as the pages have them.
     struct Bits {
         its: u32,
     }
-    /// `FILE_ALL_INFORMATION` with the first letter of the name, and the two bytes behind it.
+    /// `FILE_ALL_INFORMATION` with the first two letters of the name.
     ///
     /// Bare: numbers for programs, as the page has them. Times are in units of 100 ns since 1601.
     struct All {
@@ -116,7 +171,8 @@ record! {
         aligned: u32,
         /// In bytes.
         name_len: u32,
-        name: u32,
+        backslash: u16,
+        letter: u16,
     }
     /// `FILE_FS_VOLUME_INFORMATION` without a name.
     ///
@@ -182,15 +238,15 @@ impl Says {
             Says::Volume(_) => return Ok((NtStatus::STATUS_SUCCESS, VOLUME_LEN)),
             Says::Bits(_) | Says::Device(_) => return Ok((NtStatus::STATUS_SUCCESS, bytes)),
         };
-        // One letter of the name, and what the compiler puts behind it.
-        let head = bytes.saturating_sub(size_of::<u32>());
+        // Two letters of the name.
+        let head = bytes.saturating_sub(size_of::<[u16; 2]>());
         let whole = head.saturating_add(index_of(its.name_len.into()));
         if whole > room && !wrong!(ACutNameLooksWhole) {
             Ok((NtStatus::STATUS_BUFFER_OVERFLOW, bytes))
         } else if whole <= bytes || wrong!(ACutNameLooksWhole) {
             Ok((NtStatus::STATUS_SUCCESS, whole))
         } else {
-            // The kernel knows only how long the name is.
+            // The kernel knows only how the name begins and how long it is.
             Err(Early::Unwritten)
         }
     }
@@ -246,7 +302,8 @@ impl OfAHandle {
             (OfAHandle::Volume, Object::Nothing(_)) => {
                 refused(NtStatus::STATUS_INVALID_DEVICE_REQUEST)
             }
-            // What Windows says of a pipe is in `node_reads-pipes.json`. No program can make one here yet.
+            // What Windows says of a pipe is in `node_reads-pipes.json`. Here only a program's input and output are pipes, and nobody on our way
+            // asks this of them.
             (OfAHandle::All | OfAHandle::Volume, _) => Err(Early::Unwritten),
         }
     }
@@ -273,7 +330,7 @@ fn rights_of<S: Sys>(its: &Object<S>) -> u32 {
     }
 }
 fn all_of<S: Sys>(at: &mut At<'_, Top>, file: &File<S>, its: &Object<S>) -> All {
-    let facts = file.facts();
+    let (facts, path) = (file.facts(), file.path());
     let is_folder = facts.attributes & FOLDER != 0;
     All {
         made: facts.changed,
@@ -292,11 +349,16 @@ fn all_of<S: Sys>(at: &mut At<'_, Top>, file: &File<S>, its: &Object<S>) -> All 
         place: file.place(at),
         mode: mode_of(its),
         aligned: 0,
-        name_len: file.path_len().saturating_mul(2),
-        name: u32::from(b'\\'),
+        name_len: path.letters().saturating_mul(2),
+        backslash: u16::from(b'\\'),
+        letter: if wrong!(ANameIsOnlyABackslash) {
+            0
+        } else {
+            path.letter
+        },
     }
 }
-/// The kinds are `FILE_DEVICE_NAMED_PIPE`, `FILE_DEVICE_NULL` and `FILE_DEVICE_DISK`. The other numbers are what Windows says of them (`node_reads.json`).
+/// The kinds are `FILE_DEVICE_NAMED_PIPE`, `FILE_DEVICE_NULL` and `FILE_DEVICE_DISK`. The other numbers are what Windows says of them (`node_reads.json`, and of a pipe `node_reads-pipes.json`).
 fn device_of<S: Sys>(its: &Object<S>) -> Device {
     let (kind, characteristics) = match its {
         Object::Input(Some(_)) | Object::Output(Some(_)) => (0x11, 0x2_0000),
