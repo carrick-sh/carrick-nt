@@ -2,8 +2,9 @@
 extern crate std;
 use super::*;
 use crate::fake::{Processes, S, Shared, somebody};
+use carrick_kernel::Kinds;
 use carrick_ladder::alone::alone;
-use carrick_mem::Pool;
+use carrick_mem::{Pool, TakeError};
 use carrick_sync::Top;
 use carrick_wire::StartError;
 use core::slice::from_ref;
@@ -24,7 +25,7 @@ struct OneEvent<const STAYS: bool> {
     its: Mutex<Option<Ref<Waitable<S>>>>,
 }
 impl<const STAYS: bool> Shared for OneEvent<STAYS> {
-    fn new(_: &mut At<'_, Top>) -> Result<Self, NoMemory> {
+    fn new(_: &Kinds<S>, _: &mut At<'_, Top>) -> Result<Self, TakeError> {
         Ok(OneEvent {
             all: Pool::new::<S>(),
             its: Mutex::new(None),
@@ -116,7 +117,7 @@ struct Four {
     its: Mutex<Vec<Ref<Waitable<S>>>>,
 }
 impl Shared for Four {
-    fn new(_: &mut At<'_, Top>) -> Result<Self, NoMemory> {
+    fn new(_: &Kinds<S>, _: &mut At<'_, Top>) -> Result<Self, TakeError> {
         Ok(Four {
             all: Pool::new::<S>(),
             its: Mutex::new(Vec::new()),
@@ -210,7 +211,7 @@ struct ASemaphore {
     its: Mutex<Option<Ref<Waitable<S>>>>,
 }
 impl Shared for ASemaphore {
-    fn new(_: &mut At<'_, Top>) -> Result<Self, NoMemory> {
+    fn new(_: &Kinds<S>, _: &mut At<'_, Top>) -> Result<Self, TakeError> {
         Ok(ASemaphore {
             all: Pool::new::<S>(),
             its: Mutex::new(None),

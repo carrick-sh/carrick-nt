@@ -179,6 +179,12 @@ impl NtStatus {
     /// STATUS_PIPE_BROKEN (0xC000014B): The pipe operation has failed because the other end of the pipe has been closed.
     pub const STATUS_PIPE_BROKEN: Self = Self(0xC000_014B);
 
+    /// STATUS_CANCELLED (0xC0000120): somebody has ended a read or a write before it was done.
+    pub const STATUS_CANCELLED: Self = Self(0xC000_0120);
+
+    /// STATUS_NOT_FOUND (0xC0000225): there is nothing to cancel.
+    pub const STATUS_NOT_FOUND: Self = Self(0xC000_0225);
+
     /// STATUS_DATATYPE_MISALIGNMENT (0x80000002): A data type misalignment was detected in a load or store instruction.
     pub const STATUS_DATATYPE_MISALIGNMENT: Self = Self(0x8000_0002);
 

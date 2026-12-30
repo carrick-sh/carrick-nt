@@ -5,8 +5,9 @@ use crate::{
     fake::{Processes, S, Shared},
     memory::{self, Kept, Kind, Regions},
 };
+use carrick_kernel::Kinds;
 use carrick_ladder::alone::alone;
-use carrick_mem::NoMemory;
+use carrick_mem::{NoAccess, TakeError};
 use carrick_nt_abi::{PageKind, Protection};
 use carrick_sync::{At, Locked, Top};
 use carrick_wire::StartError;
@@ -17,7 +18,7 @@ const PLACE: u64 = 0x5000_0000;
 /// One process, so its regions may as well be here.
 struct Writes(Kept<S>);
 impl Shared for Writes {
-    fn new(_: &mut At<'_, Top>) -> Result<Self, NoMemory> {
+    fn new(_: &Kinds<S>, _: &mut At<'_, Top>) -> Result<Self, TakeError> {
         Ok(Writes(Locked::new(Regions::none())))
     }
     fn does(&'static self, cx: &mut Cx<'_, S>, _: &[u8]) -> Result<(), StartError> {
@@ -39,7 +40,12 @@ impl Shared for Writes {
             "it looks again, and nothing has changed"
         );
         // That has ended the process. Had another thread changed the page in the meantime, this one could go on.
-        let end = may_try_again(cx, start, Access::Read, TouchError::Fault);
+        let end = may_try_again(
+            cx,
+            start,
+            Access::Read,
+            TouchError::Fault(NoAccess::NotAllowed),
+        );
         assert!(
             matches!(end, Err(Early::Dying)),
             "a thread that has been ended goes round"

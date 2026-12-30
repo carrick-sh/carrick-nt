@@ -133,13 +133,13 @@ pub const WRITE_EDGES: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/write_edges",
     kind: Kind::Program,
 };
-/// Only Windows can run this one: our `kernel32` makes no pipes.
+/// A write to a pipe whose reading end is closed.
 pub const WRITE_TO_PIPES: Kept = Kept {
     file: "write_to_pipes.exe",
     package: "crates/carrick-conformance-nt/fixtures/write_to_pipes",
     kind: Kind::Program,
 };
-/// Only Windows can run this one: our `kernel32` has no `VirtualAlloc` or `CreatePipe`.
+/// A write of a buffer whose end isn't there. Our `kernel32` has no `PeekNamedPipe`, so only its first half runs here.
 pub const WRITE_PARTIAL: Kept = Kept {
     file: "write_partial.exe",
     package: "crates/carrick-conformance-nt/fixtures/write_partial",
@@ -513,6 +513,12 @@ pub const PIPE_CANCELS: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/pipe_cancels",
     kind: Kind::Program,
 };
+/// What a read or a write of a pipe says if its thread is suspended and somebody cancels it.
+pub const PIPE_STOPS: Kept = Kept {
+    file: "pipe_stops.exe",
+    package: "crates/carrick-conformance-nt/fixtures/pipe_stops",
+    kind: Kind::Program,
+};
 /// What becomes of a write that waits when its program ends.
 pub const PIPE_AND_END: Kept = Kept {
     file: "pipe_and_end.exe",
@@ -717,7 +723,7 @@ pub const WINMM: Kept = Kept {
     package: "crates/carrick-winmm",
     kind: Kind::Library,
 };
-pub const ALL: [Kept; 105] = [
+pub const ALL: [Kept; 106] = [
     HELLO_CONSOLE,
     ECHO_CMDLINE_ENV,
     START_STATE,
@@ -798,6 +804,7 @@ pub const ALL: [Kept; 105] = [
     PIPE_EDGES,
     PIPE_HANDLES,
     PIPE_CANCELS,
+    PIPE_STOPS,
     PIPE_AND_END,
     CHILD_RULES,
     START_RULES,
@@ -845,7 +852,7 @@ const fn ends(name: &'static str, kept: Kept, words: &'static [&'static str]) ->
     Recording { name, kept, words }
 }
 /// Every recording that there must be.
-pub static RECORDINGS: [Recording; 230] = [
+pub static RECORDINGS: [Recording; 231] = [
     plain("hello_console", HELLO_CONSOLE),
     Recording {
         name: "echo_cmdline_env",
@@ -1078,6 +1085,7 @@ pub static RECORDINGS: [Recording; 230] = [
     ends("pipe_edges-writers", PIPE_EDGES, &["writers"]),
     plain("pipe_handles", PIPE_HANDLES),
     plain("pipe_cancels", PIPE_CANCELS),
+    plain("pipe_stops", PIPE_STOPS),
     plain("pipe_and_end", PIPE_AND_END),
     plain("child_rules", CHILD_RULES),
     plain("start_rules", START_RULES),

@@ -94,6 +94,10 @@ impl Win32Error {
     pub const FILE_CORRUPT: Self = Self(1392);
     /// ERROR_NO_SYSTEM_RESOURCES (1450).
     pub const NO_SYSTEM_RESOURCES: Self = Self(1450);
+    /// ERROR_OPERATION_ABORTED (995): somebody has cancelled it.
+    pub const OPERATION_ABORTED: Self = Self(995);
+    /// ERROR_NOT_FOUND (1168): there is nothing to cancel.
+    pub const NOT_FOUND: Self = Self(1168);
     /// ERROR_CALL_NOT_IMPLEMENTED (120).
     pub const CALL_NOT_IMPLEMENTED: Self = Self(120);
     /// ERROR_BAD_ARGUMENTS (160).
@@ -182,6 +186,8 @@ impl Win32Error {
             NtStatus::STATUS_PIPE_CLOSING => Self::NO_DATA,
             NtStatus::STATUS_GUARD_PAGE_VIOLATION => Self::GUARD_PAGE,
             NtStatus::STATUS_PIPE_BROKEN => Self::BROKEN_PIPE,
+            NtStatus::STATUS_CANCELLED => Self::OPERATION_ABORTED,
+            NtStatus::STATUS_NOT_FOUND => Self::NOT_FOUND,
             NtStatus::STATUS_END_OF_FILE => Self::HANDLE_EOF,
             NtStatus::STATUS_NOT_IMPLEMENTED | NtStatus::STATUS_INVALID_DEVICE_REQUEST => {
                 Self::INVALID_FUNCTION
@@ -221,12 +227,10 @@ impl Win32Error {
             0xc000_00b0 => 233,    // STATUS_PIPE_DISCONNECTED
             0xc000_00bb => 50,     // STATUS_NOT_SUPPORTED
             0xc000_0101 => 145,    // STATUS_DIRECTORY_NOT_EMPTY
-            0xc000_0120 => 995,    // STATUS_CANCELLED
             0xc000_0121 => 5,      // STATUS_CANNOT_DELETE
             0xc000_0135 => 126,    // STATUS_DLL_NOT_FOUND
             0xc000_0139 => 127,    // STATUS_ENTRYPOINT_NOT_FOUND
             0xc000_0194 => 1131,   // STATUS_POSSIBLE_DEADLOCK
-            0xc000_0225 => 1168,   // STATUS_NOT_FOUND
             0xc000_0602 => 1653,   // STATUS_FAIL_FAST_EXCEPTION
             _ => return None,
         }))

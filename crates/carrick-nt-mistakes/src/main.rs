@@ -32,7 +32,6 @@ fn main() -> ExitCode {
     let lists = [
         carrick_conformance_nt::mistakes::MISTAKES,
         carrick_guest_nt::mistakes::MISTAKES,
-        carrick_kernel_both::mistakes::MISTAKES,
         carrick_nt::mistakes::MISTAKES,
         carrick_nt_payload::mistakes::MISTAKES,
         carrick_nt_user::mistakes::MISTAKES,

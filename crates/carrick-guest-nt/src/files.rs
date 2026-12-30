@@ -170,6 +170,8 @@ fn no_file(why: FileEnd) -> Early {
         FileEnd::NoMemory => NtStatus::STATUS_NO_MEMORY.into(),
         FileEnd::Damaged => NtStatus::STATUS_FILE_CORRUPT_ERROR.into(),
         FileEnd::OtherKind => NtStatus::STATUS_INVALID_DEVICE_REQUEST.into(),
+        // Nothing in an image is like that.
+        FileEnd::Perm => NtStatus::STATUS_ACCESS_DENIED.into(),
         // Nothing in an image goes away.
         FileEnd::Gone => NtStatus::STATUS_OBJECT_NAME_NOT_FOUND.into(),
     }
@@ -435,9 +437,8 @@ where
         path: its.path,
         next: Locked::new(Place(0)),
     };
-    let file = Ref::new(&mut cx.at, &me.process.kind.files, file);
-    let file = file.map_err(|_| NtStatus::STATUS_NO_MEMORY)?;
-    let room = HandleRoom::new(&mut cx.at).map_err(|_| NtStatus::STATUS_NO_MEMORY)?;
+    let file = Ref::new(&mut cx.at, &me.process.kind.files, file)?;
+    let room = HandleRoom::new(&mut cx.at)?;
     let all = &me.process.handles;
     let handle = all.with(&mut cx.at, |all, _| all.add(room, Object::File(file)))?;
     cx.regs().gives([handle.as_u64(), 0]);
@@ -456,7 +457,7 @@ where
 {
     let [how, ..] = call.first;
     let how = Opens::from_u32(low_half(how));
-    let room = HandleRoom::new(&mut cx.at).map_err(|_| NtStatus::STATUS_NO_MEMORY)?;
+    let room = HandleRoom::new(&mut cx.at)?;
     let all = &me.process.handles;
     let handle = all.with(&mut cx.at, |all, _| all.add(room, Object::Nothing(how)))?;
     cx.regs().gives([handle.as_u64(), 0]);
@@ -475,7 +476,9 @@ fn file_of<S: Sys>(its: Object<S>) -> Result<Ref<File<S>>, NtStatus> {
         | Object::Output(_)
         | Object::Waitable(_)
         | Object::Port(_)
-        | Object::Nothing(_) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
+        | Object::Nothing(_)
+        | Object::ReadEnd(_)
+        | Object::WriteEnd(_) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
     }
 }
 
