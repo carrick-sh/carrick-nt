@@ -52,7 +52,9 @@ pub use heap::{
     Word, with_its_head,
 };
 pub use land::{Landing, LandingFrame, Left, Way, called_first, land, leave_all};
-pub use library::{BEHIND_THE_SETS, Finds, Library, fits, in_folder, is_a_set, means};
+pub use library::{
+    BEHIND_THE_SETS, Called, Finds, Found, Library, fits, in_folder, is_a_set, means,
+};
 pub use machine::{
     Speaks, has_room, language, letters_of_place, memory_counters, memory_status, opens_key,
     pipe_becomes, place_of_user, processors,
