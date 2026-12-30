@@ -85,6 +85,9 @@ impl NtStatus {
     /// STATUS_MUTANT_NOT_OWNED (0xC0000046): a thread lets a mutex go that it doesn't have.
     pub const STATUS_MUTANT_NOT_OWNED: Self = Self(0xC000_0046);
 
+    /// STATUS_SEMAPHORE_LIMIT_EXCEEDED (0xC0000047): a semaphore would let more waits through than it ever may.
+    pub const STATUS_SEMAPHORE_LIMIT_EXCEEDED: Self = Self(0xC000_0047);
+
     /// STATUS_MUTANT_LIMIT_EXCEEDED (0xC0000191): a thread has a mutex as often as it can.
     pub const STATUS_MUTANT_LIMIT_EXCEEDED: Self = Self(0xC000_0191);
 

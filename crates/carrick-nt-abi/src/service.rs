@@ -145,6 +145,8 @@ pub enum NtServiceId {
     HasDone = 55,
     /// Our own: makes a semaphore without a name. How many waits it lets through as it begins, and how many it may ever have, both with a sign. It gives back a handle.
     MakesSemaphore = 56,
+    /// Our own: lets more waits for a semaphore through. Its handle, and how many, with a sign. It gives back how many it would have let through before.
+    LetsMoreThrough = 57,
 }
 
 impl NtServiceId {
@@ -208,6 +210,7 @@ impl NtServiceId {
             54 => Some(Self::GivesTurn),
             55 => Some(Self::HasDone),
             56 => Some(Self::MakesSemaphore),
+            57 => Some(Self::LetsMoreThrough),
             _ => None,
         }
     }
@@ -278,6 +281,7 @@ impl fmt::Debug for NtServiceId {
             Self::GivesTurn => write!(f, "GivesTurn (54)"),
             Self::HasDone => write!(f, "HasDone (55)"),
             Self::MakesSemaphore => write!(f, "MakesSemaphore (56)"),
+            Self::LetsMoreThrough => write!(f, "LetsMoreThrough (57)"),
         }
     }
 }
@@ -341,6 +345,7 @@ impl fmt::Display for NtServiceId {
             Self::GivesTurn => write!(f, "GivesTurn"),
             Self::HasDone => write!(f, "HasDone"),
             Self::MakesSemaphore => write!(f, "MakesSemaphore"),
+            Self::LetsMoreThrough => write!(f, "LetsMoreThrough"),
         }
     }
 }
