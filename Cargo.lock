@@ -178,6 +178,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "carrick-advapi32"
+version = "0.1.0"
+dependencies = [
+ "carrick-nt-abi",
+ "carrick-nt-user",
+ "carrick-wire",
+]
+
+[[package]]
 name = "carrick-arch"
 version = "0.0.0"
 source = "git+https://github.com/carrick-sh/carrick?rev=f9c6ef2408ab590adb9d2d5e417c94a176634f4e#f9c6ef2408ab590adb9d2d5e417c94a176634f4e"
@@ -580,6 +589,10 @@ version = "0.1.0"
 dependencies = [
  "carrick-nt-abi",
 ]
+
+[[package]]
+name = "carrick-winmm"
+version = "0.1.0"
 
 [[package]]
 name = "carrick-wire"

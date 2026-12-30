@@ -669,7 +669,19 @@ pub const USER32: Kept = Kept {
     package: "crates/carrick-user32",
     kind: Kind::Library,
 };
-pub const ALL: [Kept; 97] = [
+/// Our own `advapi32`: random bytes the old way, and events that nobody listens to.
+pub const ADVAPI32: Kept = Kept {
+    file: "advapi32.dll",
+    package: "crates/carrick-advapi32",
+    kind: Kind::Library,
+};
+/// Our own `winmm`, with one clock.
+pub const WINMM: Kept = Kept {
+    file: "winmm.dll",
+    package: "crates/carrick-winmm",
+    kind: Kind::Library,
+};
+pub const ALL: [Kept; 99] = [
     HELLO_CONSOLE,
     ECHO_CMDLINE_ENV,
     START_STATE,
@@ -767,6 +779,8 @@ pub const ALL: [Kept; 97] = [
     BCRYPTPRIMITIVES,
     WS2_32,
     USER32,
+    ADVAPI32,
+    WINMM,
 ];
 
 /// What a recording is of: a kept program, and what it was told.

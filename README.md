@@ -41,7 +41,7 @@ handlers, and a frame can take an exception. A program from elsewhere won't run.
 | `carrick-guest-nt` | The personality. It runs in the kernel |
 | `carrick-kernel-both` | The kernel file that knows Linux and Windows programs |
 | `carrick-pe-loader`, `carrick-nt-abi` | Program files, and Windows' numbers and records |
-| `carrick-ntdll`, `carrick-kernel32`, `carrick-kernelbase`, `carrick-bcryptprimitives`, `carrick-ws2-32`, `carrick-user32` | Our own libraries |
+| `carrick-ntdll`, `carrick-kernel32`, `carrick-kernelbase`, `carrick-bcryptprimitives`, `carrick-ws2-32`, `carrick-user32`, `carrick-advapi32`, `carrick-winmm` | Our own libraries |
 | `carrick-nt-user` | What those know that needs no kernel, tested on Linux. So far: who is asked about an exception, what a failed instruction was, which slots for thread-local data a program has, where a thread's own data lies, how a library and a function are found by their names, and the words for an error |
 | `carrick-conformance-nt` | The programs, what real Windows did with them, and how to compare |
 
@@ -51,7 +51,7 @@ Before a push: `cargo test --workspace --locked --no-fail-fast`, `scripts/lint.s
 - Dependencies point one way, NT -> Carrick. Nothing in `carrick` names this
   repository. Carrick keeps the neutral core, and each personality is a crate beside it.
 - `programs/` holds our own Windows programs and our own `ntdll.dll`,
-  `kernel32.dll`, `kernelbase.dll`, `bcryptprimitives.dll`, `ws2_32.dll` and `user32.dll`, as built. `cargo xtask programs` makes them, and a test says
+  `kernel32.dll`, `kernelbase.dll`, `bcryptprimitives.dll`, `ws2_32.dll`, `user32.dll`, `advapi32.dll` and `winmm.dll`, as built. `cargo xtask programs` makes them, and a test says
   whether they are still what their sources make. No file of Microsoft's is here.
   `go_prints_a_line.exe` is a Go program of ours. `scripts/build-go-programs.sh`
   builds it with one version of Go, and says whether it's still the same. It

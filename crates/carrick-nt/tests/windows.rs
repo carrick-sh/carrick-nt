@@ -10,10 +10,11 @@ use carrick_conformance_nt::{
         EXCEPTIONS, FAULTS, FILE_OPENS, FIRST_CALLS, HANDLER_EDGES, HANDLER_ENDS, HANDLER_LOOKS,
         HANDLER_RULES, HEAP_RULES, HELLO_CONSOLE, Kept, LAST_WORDS, LEFT_BEHIND, LEFT_TO_RUN,
         LEFT_TWICE, LIBRARY_NAMES, LIST_FAILS, MEMORY_PAGES, MORE_ANSWERS, MUTEX_EDGES,
-        NULL_DEVICE, ODD_UNWINDS, ONE_AT_A_TIME, RETURNS, RUNTIME_CALLS, RUST_ASKS, RUST_NAMES,
-        SECTION_WAITS, SLOT_ENDS, SLOT_EXITS, SLOT_FREES, SLOT_LEAVES, SLOT_OTHERS, SMALL_ANSWERS,
-        START_STATE, TEXT_FLAGS, TEXT_RULES, THREAD_RULES, THREAD_STOPS, TIMER_RULES, TLS_RULES,
-        UNWINDING, WHAT_FOLLOWS, WIDE_EXIT, WINSOCK_START, WRITE_EDGES, root,
+        NODE_PRINTS, NULL_DEVICE, ODD_UNWINDS, ONE_AT_A_TIME, RETURNS, RUNTIME_CALLS, RUST_ASKS,
+        RUST_NAMES, SECTION_WAITS, SLOT_ENDS, SLOT_EXITS, SLOT_FREES, SLOT_LEAVES, SLOT_OTHERS,
+        SMALL_ANSWERS, START_STATE, TEXT_FLAGS, TEXT_RULES, THREAD_RULES, THREAD_STOPS,
+        TIMER_RULES, TLS_RULES, UNWINDING, WHAT_FOLLOWS, WIDE_EXIT, WINSOCK_START, WRITE_EDGES,
+        root,
     },
     receipt::OracleReceipt,
 };
@@ -1278,6 +1279,30 @@ fn a_slot_keeps_a_value_that_an_exception_leaves_as_on_windows() {
         let once_more = "    the function hears 11, and raises an exception\r\n";
         assert_eq!(ours, theirs + once_more);
         assert_eq!((its.end.how, its.end.code), (How::Faulted, 0xe000_0001));
+        nothing_is_left(machine);
+    })
+}
+/// What Node's program calls until it has printed an answer: the old way to random bytes, a provider of events, its own stack, and a clock.
+#[test]
+fn a_program_has_what_node_asks_first() {
+    comes_as_far(
+        &NODE_PRINTS,
+        "GlobalMemoryStatusEx",
+        "  after 50 ms: at least 40 true, and no minute true\r\n",
+    )
+}
+/// It uses both kinds of provider after it has given them back.
+#[test]
+fn a_provider_that_is_gone_is_nobodys() {
+    alone(|| {
+        let machine = machine(1);
+        let its = run(&machine, with_a_word(&NODE_PRINTS, "gone"));
+        let theirs = recorded("node_prints-gone").execution;
+        assert_eq!(
+            String::from_utf8(its.stdout.bytes).expect("a text"),
+            theirs.stdout_raw
+        );
+        assert_eq!((its.end.how, its.end.code), (How::Exited, 0));
         nothing_is_left(machine);
     })
 }

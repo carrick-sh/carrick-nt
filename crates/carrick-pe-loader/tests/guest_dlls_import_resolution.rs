@@ -63,6 +63,7 @@ fn test_guest_dlls_architecture_and_exports() {
             "NtReadFile",
             "NtSetInformationFile",
             "NtWriteFile",
+            "RtlCaptureStackBackTrace",
             "RtlGetCurrentPeb",
             "RtlGetVersion",
             "RtlNtStatusToDosError",
@@ -351,6 +352,28 @@ fn test_guest_dlls_architecture_and_exports() {
     let windows = parse_export_directory(&headers, &windows);
     let windows = windows.expect("a list").expect("it offers something");
     assert_eq!(names(&windows), ["GetSystemMetrics"]);
+    // Random bytes and events are in one, and a clock is in the last.
+    for (library, expected) in [
+        (
+            "advapi32.dll",
+            &[
+                "CryptAcquireContextW",
+                "CryptGenRandom",
+                "CryptReleaseContext",
+                "EventRegister",
+                "EventSetInformation",
+                "EventUnregister",
+                "EventWriteTransfer",
+            ][..],
+        ),
+        ("winmm.dll", &["timeGetTime"]),
+    ] {
+        let its = kept(library);
+        let headers = PeHeaders::parse(&its).expect("a library");
+        let its = parse_export_directory(&headers, &its);
+        let its = its.expect("a list").expect("it offers something");
+        assert_eq!(names(&its), expected, "{library}")
+    }
 
     // 3. Verify kernel32 import graph: must contain ONLY ntdll.dll
     let mut provider = PeExportProvider::new();

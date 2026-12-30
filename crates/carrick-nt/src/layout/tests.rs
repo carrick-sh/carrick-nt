@@ -98,7 +98,7 @@ fn the_list_of_images_is_for_reading() {
         name: "CARRICK_A.dll".into(),
         // Any file that our reader takes for a library does.
         file: OURS[0].file,
-        at: VirtualAddress::new(0x7ffd_6000_0000),
+        at: VirtualAddress::new(0x7ffd_8000_0000),
         names: Vec::new(),
     };
     let (layout, bytes) = laid_out(&hello(), &[a]).expect("it can start");
@@ -497,7 +497,7 @@ fn each_file_with_data_has_a_number() {
     };
     let (b, c) = (b.file(), c.file());
     let own = with_data(program(&[], RETURNS)).file();
-    let mut at = 0x7ffd_6000_0000;
+    let mut at = 0x7ffd_8000_0000;
     let more = [&a, &b, &c].map(|file| {
         at += 0x1_0000;
         Found {

@@ -3,7 +3,9 @@
 //! What a library offers is in its file, and what a program asks about is in its own: it imports the function. Only for what a program
 //! finds by its name there is a short list, `FOUND_BY_NAME`, and each name in it has to be in that program. The question counts once Windows
 //! has answered it, so the program has to have a recording.
-use crate::programs::{root, Kept, Kind, ALL, FIRST_CALLS, LIBRARY_NAMES, MORE_ANSWERS};
+use crate::programs::{
+    root, Kept, Kind, ALL, FIRST_CALLS, LIBRARY_NAMES, MORE_ANSWERS, NODE_PRINTS,
+};
 use carrick_nt_abi::exports::OURS;
 use carrick_nt_user::{is_a_set, BEHIND_THE_SETS};
 use carrick_pe_loader::{parse_all_imports, parse_export_directory, ImportSymbol, PeHeaders};
@@ -19,7 +21,7 @@ pub struct Function {
 }
 
 /// What a program finds by its name and calls then. That isn't in its list of imports.
-const FOUND_BY_NAME: [(Kept, &str, &str); 11] = [
+const FOUND_BY_NAME: [(Kept, &str, &str); 12] = [
     (LIBRARY_NAMES, "bcryptprimitives.dll", "ProcessPrng"),
     (MORE_ANSWERS, "ntdll.dll", "RtlGetVersion"),
     (MORE_ANSWERS, "ntdll.dll", "RtlGetCurrentPeb"),
@@ -31,6 +33,7 @@ const FOUND_BY_NAME: [(Kept, &str, &str); 11] = [
     (FIRST_CALLS, "ntdll.dll", "NtQueryInformationProcess"),
     (FIRST_CALLS, "ntdll.dll", "VerSetConditionMask"),
     (FIRST_CALLS, "user32.dll", "GetSystemMetrics"),
+    (NODE_PRINTS, "ntdll.dll", "RtlCaptureStackBackTrace"),
 ];
 
 /// All that one of our libraries offers to a program.
