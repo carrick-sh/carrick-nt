@@ -14,6 +14,8 @@
 //! `late/model.rs` takes these very functions through every order of a few threads.
 use carrick_wire::wrong;
 
+pub mod data;
+
 /// How far a library in the table is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Stage {

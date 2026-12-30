@@ -172,8 +172,20 @@ carrick_wire::mistakes! {
     TheEndHasOnlyTheTurn => ["carrick-nt-user late::model::a_function_asks_for_others_at_the_end" says "it looks as if somebody has left it"];
     /// One that can never begin is taken for one that a thread has left behind, and nobody can free it.
     WhoeverCanNeverBeginIsLeft => ["carrick-nt-user late::model::an_inner_load_and_somebody_says_no" says "it's there and nobody wants it"];
-    /// Three counts lie in one word, and one that is full runs into the next.
+    /// Two counts lie in one word, and one that is full runs into the next.
     ACountRunsIntoItsNeighbour => ["carrick-nt-user late::model::each_count_has_an_end" says "the others stay as they are"];
+    /// A load finds no memory for one thread's data, and the blocks for the threads before that one stay.
+    AFailedLoadKeepsItsBlocks => ["carrick-nt-user late::data::model::a_load_with_data_fails" says "a list has something for a free number"];
+    /// A block goes back, and the thread's list still says where it was.
+    AWordOutlivesItsBlock => ["carrick-nt-user late::data::model::threads_and_libraries_come_and_go" says "a list has something for a free number"];
+    /// A thread that begins later has data only for the file from the start.
+    ANewThreadHasOnlyTheFirstData => ["carrick-nt-user late::data::model::threads_and_libraries_come_and_go" says "a thread has no data for a library that is there"];
+    /// A thread is on its way, and a load doesn't find its list.
+    ANewListHangsNowhere => ["carrick-nt-user late::data::model::threads_and_libraries_come_and_go" says "a list hangs nowhere"];
+    /// A thread has ended, and its list is still in the chain.
+    AListOutlivesItsThread => ["carrick-nt-user late::data::model::threads_and_libraries_come_and_go" says "a list that has gone is still in the chain"];
+    /// A library's bytes go while its number is still given. A thread that comes just then copies from there.
+    TheMemoryGoesBeforeTheNumber => ["carrick-nt-user late::data::model::a_load_with_data_fails" says "it copies from a library that has gone"];
     /// A text has as many letters as there is room for, and its zero is written behind that.
     TheZeroNeedsNoRoom => ["carrick-nt-user a_text_needs_room_for_its_zero" says "with its zero"];
     /// A path that only begins like the folder is a path into it.
