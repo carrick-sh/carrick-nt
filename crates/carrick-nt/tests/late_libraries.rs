@@ -12,6 +12,7 @@ use carrick_conformance_nt::{
 };
 use carrick_nt::{Folder, Parameters, Program};
 use carrick_pe_loader::{PeHeaders, Wanted};
+use carrick_wire::{Cursor, bytes_of};
 use common::*;
 use small::{
     ANSWER_IS_FIRST, CALLS_ANSWER, Does, ENTERS, LEAVES, PLACE_IS_FIRST, SAYS, Small, Wants,
@@ -357,11 +358,7 @@ code!(
 );
 /// `sub rsp, 0x28`, `xor ecx, ecx`, `call [r15 + 32]`, and `lea rbx, [rax + count]`: where the program has its count.
 fn its_count() -> [Does; 2] {
-    let its = [
-        &[0x48, 0x8d, 0x98][..],
-        &count_of(NAMES.len()).to_le_bytes(),
-    ]
-    .concat();
+    let its = [&[0x48, 0x8d, 0x98][..], bytes_of(&count_of(NAMES.len()))].concat();
     [Does::Raw(&[0x31, 0xc9, 0x41, 0xff, 0x57, 0x20]), made(its)]
 }
 /// A library whose entry point has 0x20 bytes for others, `r15` and in `rbx` the program's count. Its reason is in `esi`.
@@ -812,11 +809,13 @@ fn a_library_that_has_gone_has_no_functions() {
         .virtual_address;
     let section = heads.sections.iter().find(|its| its.name == ".pdata");
     let at = section.expect("it's the section").pointer_to_raw_data as usize;
-    let function = u32::from_le_bytes([0, 1, 2, 3].map(|nth| file[at + nth]));
+    let function = Cursor::starting(&file, at)
+        .and_then(|mut its| its.take::<u32>())
+        .expect("its first entry");
     // Without an entry point nothing of it runs.
     let head = usize::from(file[0x3c]) + 256 * usize::from(file[0x3d]);
     file[head + 40..head + 44].fill(0);
-    let number = |mov: [u8; 2], its: u32| made([&mov[..], &its.to_le_bytes()].concat());
+    let number = |mov: [u8; 2], its: u32| made([&mov[..], bytes_of(&its)].concat());
     let does = [
         number([0x41, 0xbe], function),
         number([0x41, 0xbd], table.0),

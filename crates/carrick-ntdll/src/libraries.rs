@@ -75,10 +75,8 @@ impl PartialEq for Its {
         core::ptr::eq(self.0, other.0)
     }
 }
-/// As many as one program may have at all.
-static TABLE: [Shared64; Limit::Libraries.most()] =
-    [const { Shared64::new(0) }; Limit::Libraries.most()];
-const _: () = assert!(TABLE.len() <= MOST);
+/// As many as one program may have at all. The rule of who begins reads just as many, or this is no table.
+static TABLE: [Shared64; MOST] = [const { Shared64::new(0) }; Limit::Libraries.most()];
 /// How many have come. Only whoever has the turn changes it.
 static COME: Shared64 = Shared64::new(0);
 const STAGES: [Stage; 5] = [

@@ -41,7 +41,7 @@ const ENDING: &str = ".dll";
 pub const RUNTIME: &str = "ucrtbase.dll";
 /// Every set of functions that begins so is a part of [`RUNTIME`].
 const RUNTIME_SETS: &str = "api-ms-win-crt-";
-/// The name of the file that is meant. One without an ending gets [`ENDING`] (`entry_points.json`).
+/// The name of the file that is meant. One without an ending gets `.dll` (`entry_points.json`).
 ///
 /// Bare: names of libraries.
 pub fn file_name(name: &str) -> Cow<'_, str> {
