@@ -317,7 +317,7 @@ impl State {
                 let found = self.finds(name).filter(|_| who == Who::Anybody);
                 match found.map(|its| (its, up(&mut then.view(), its, For::TheProgram, who))) {
                     Some((its, Counted::Yes)) => then.has(me, Some(its)),
-                    Some((_, Counted::Gone | Counted::TakeTheLock)) | None => {
+                    Some((_, Counted::Gone | Counted::TakeTheLock | Counted::Full)) | None => {
                         then.becomes(me, Frame::Loads(name, At::Locks))
                     }
                 }
@@ -368,6 +368,7 @@ impl State {
                 Counted::TakeTheLock => then.becomes(me, Frame::Frees(its, what, At::Locks)),
                 // Only one that nobody has loaded, or an address that nobody has any more.
                 Counted::Gone => then.returns(me),
+                Counted::Full => panic!("nobody counts that far here"),
             },
             Frame::Frees(its, what, At::Again) => {
                 let counted = down(&mut then.view(), its, what, who);
@@ -383,6 +384,7 @@ impl State {
                 Counted::Yes => then.becomes(me, Frame::Reads(its)),
                 Counted::Gone => then.returns(me),
                 Counted::TakeTheLock => then.becomes(me, Frame::Asks(its, At::Locks)),
+                Counted::Full => panic!("nobody counts that far here"),
             },
             // Under the lock it needs no count, if it's still there.
             Frame::Asks(its, At::Again) => {
@@ -760,6 +762,86 @@ fn the_program_ends() {
     let (states, last) = all_orders(&case);
     std::println!("{states} states, {} ends", last.len());
     assert!(last.iter().all(|its| its.is_over), "it doesn't end");
+}
+
+/// One library that has begun, and nobody else is there.
+struct Alone(Count);
+impl Table for Alone {
+    type Its = ();
+    fn all(&self) -> impl Iterator<Item = ()> {
+        core::iter::once(())
+    }
+    fn born(&self, (): ()) -> Born {
+        Born(0)
+    }
+    fn stage(&self, (): ()) -> Stage {
+        Stage::Begun
+    }
+    fn moves(&mut self, (): (), _: Stage) {}
+    fn count(&self, (): ()) -> Count {
+        self.0
+    }
+    fn swaps(&mut self, (): (), from: Count, to: Count) -> bool {
+        // As the machine has it: one word.
+        let is_it = self.0 == from;
+        if is_it {
+            self.0 = Count::of(to.word())
+        }
+        is_it
+    }
+}
+/// A program can load one library as often as it likes. A count that is full stays there or refuses, and the other two don't change.
+#[test]
+fn each_count_has_an_end() {
+    let but_one = Count {
+        loads: u32::MAX - 1,
+        needed: u16::MAX - 1,
+        readers: u16::MAX - 1,
+    };
+    assert_eq!(Count::of(but_one.word()), but_one);
+    let ends = [
+        (For::TheProgram, Counted::Yes),
+        (For::Another, Counted::Full),
+        (For::Reading, Counted::TakeTheLock),
+    ];
+    for (what, at_the_end) in ends {
+        let mut table = Alone(but_one);
+        let table = &mut table;
+        assert_eq!(up(table, (), what, Who::Anybody), Counted::Yes);
+        let full = table.0;
+        for _ in 0..3 {
+            let said = up(table, (), what, Who::Anybody);
+            assert_eq!(table.0, full, "the others stay as they are");
+            assert_eq!(said, at_the_end)
+        }
+        assert_eq!(down(table, (), what, Who::Anybody), Counted::Yes);
+        // Nobody knows any more how often it was loaded, so it stays.
+        let stays = Count {
+            loads: if what == For::TheProgram {
+                u32::MAX
+            } else {
+                but_one.loads
+            },
+            ..but_one
+        };
+        assert_eq!(table.0, stays)
+    }
+    // Nothing goes below 0 either, and takes nothing from the others.
+    for what in [For::TheProgram, For::Another, For::Reading] {
+        let mut its = Count {
+            loads: 1,
+            needed: 1,
+            readers: 1,
+        };
+        match what {
+            For::TheProgram => its.loads = 0,
+            For::Another => its.needed = 0,
+            For::Reading => its.readers = 0,
+        }
+        let mut table = Alone(its);
+        assert_eq!(down(&mut table, (), what, Who::Anybody), Counted::Yes);
+        assert_eq!(table.0, its, "the others stay as they are")
+    }
 }
 
 /// One library, with loom's own words, and loom's mutex as the lock. Here a look and a change are two steps.

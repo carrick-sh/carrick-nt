@@ -148,6 +148,8 @@ carrick_wire::mistakes! {
     NobodyLooksWhatIsLeft => ["carrick-nt-user late::model::a_thread_ends_in_the_middle" says "none is left behind"];
     /// A library's function loads one that needs this library, and then says no.
     ALoadNeedsWhatHasNotBegun => ["carrick-nt-user late::model::a_function_loads_another_one" says "it goes on without what it needs"];
+    /// Three counts lie in one word, and one that is full runs into the next.
+    ACountRunsIntoItsNeighbour => ["carrick-nt-user late::model::each_count_has_an_end" says "the others stay as they are"];
     /// A text has as many letters as there is room for, and its zero is written behind that.
     TheZeroNeedsNoRoom => ["carrick-nt-user a_text_needs_room_for_its_zero" says "with its zero"];
     /// A path that only begins like the folder is a path into it.

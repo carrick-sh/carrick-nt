@@ -36,6 +36,9 @@ pub struct Born(pub u32);
 ///
 /// **A program's loads don't count together with what other libraries need.** A program may free one more often than it has loaded it. It hears that this worked, and the library stays as
 /// long as another one needs it (`late_libraries.json`).
+///
+/// **Each of the three has an end, and never runs into its neighbour.** The program's stays at the top. A load that would be one too many for a library that others need is refused, and
+/// a reader too many waits for the lock.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Count {
     /// How often the program has loaded it. At the top it has a pin, and is never freed.
@@ -114,6 +117,8 @@ pub enum Counted {
     Gone,
     /// Only the lock's owner knows.
     TakeTheLock,
+    /// So many others need it that nobody can count one more. The load is refused.
+    Full,
 }
 /// One more wants it to stay.
 pub fn up<T: Table>(table: &mut T, its: T::Its, what: For, who: Who) -> Counted {
@@ -127,28 +132,31 @@ pub fn up<T: Table>(table: &mut T, its: T::Its, what: For, who: Who) -> Counted 
             return Counted::TakeTheLock;
         }
         let mut more = count;
-        let has_room = match what {
-            // At the top it stays there for good.
-            For::TheProgram => {
-                more.loads = count.loads.saturating_add(1);
-                true
+        match what {
+            _ if wrong!(ACountRunsIntoItsNeighbour) => {
+                let one = match what {
+                    For::TheProgram => 1,
+                    For::Another => 1 << 32,
+                    For::Reading => 1 << 48,
+                };
+                more = Count::of(count.word().wrapping_add(one))
             }
-            For::Another => add(&mut more.needed),
-            For::Reading => add(&mut more.readers),
-        };
-        if !has_room {
-            // Whoever has the lock needs no count to read.
-            return Counted::TakeTheLock;
+            // At the top it stays there for good.
+            For::TheProgram => more.loads = count.loads.saturating_add(1),
+            For::Another => match count.needed.checked_add(1) {
+                Some(needed) => more.needed = needed,
+                None => return Counted::Full,
+            },
+            For::Reading => match count.readers.checked_add(1) {
+                Some(readers) => more.readers = readers,
+                // Whoever has the lock needs no count to read.
+                None => return Counted::TakeTheLock,
+            },
         }
         if table.swaps(its, count, more) {
             return Counted::Yes;
         }
     }
-}
-fn add(count: &mut u16) -> bool {
-    let more = count.checked_add(1);
-    *count = more.unwrap_or(*count);
-    more.is_some()
 }
 /// One less wants it to stay. If that was the last one, the lock's owner has work to do ([`next`]).
 pub fn down<T: Table>(table: &mut T, its: T::Its, what: For, who: Who) -> Counted {
