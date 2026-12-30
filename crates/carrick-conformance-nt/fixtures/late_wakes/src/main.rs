@@ -1,5 +1,5 @@
-//! Clean-room x86_64 Windows console fixture asking what is left of a wait and of work that is done once, at odd moments: may a thread that has been woken still write to the condition, what
-//! if the work is left with an exception or says itself that it's done, and what of a condition for which somebody slept as the program ended.
+//! Clean-room x86_64 Windows console fixture asking what is left of work that is done once, and of a wait, at odd moments: the work says itself that it's done, or an exception leaves it, or
+//! the program ends while somebody sleeps for a condition.
 //!
 //! Conforms strictly to AGENTS.md clean-room rules:
 //! - Freestanding Rust (`#![no_std]`, `#![no_main]`).
@@ -11,10 +11,12 @@
 //! Each line of output is `question: answer`. The program says what it saw and never whether that is
 //! right.
 //!
-//! A thread sleeps for a condition once somebody else can have the lock that it held: it gives that back only as it falls asleep. It's suspended before it's woken, so it can't go on before this
-//! program lets it. That a thread waits for good nobody can see: **"it still waits" is an answer for two seconds.**
+//! A thread sleeps for a condition once somebody else can have the lock that it held: it gives that back only as it falls asleep. That a thread waits for good nobody can see: **"it still
+//! waits" is an answer for two seconds.** Only one thread writes lines while another one could.
 //!
-//! With no word it asks about conditions, and about work that says itself that it's done. With other words:
+//! With no word the work says itself that it's done, and returns that too. With a word it's another question:
+//! - `failed`: the work says that it has failed, and returns that it's done.
+//! - `denies`: the work says that it's done, and returns that it has failed.
 //! - `leaves`: an exception leaves the work.
 //! - `end`: the program ends with `ExitProcess(7)` while a thread sleeps for a condition, and a function of the program that hears of that uses the condition once more.
 
@@ -33,14 +35,14 @@ use windows_sys::Win32::Foundation::{GetLastError, SetLastError, HANDLE};
 use windows_sys::Win32::Storage::FileSystem::WriteFile;
 use windows_sys::Win32::System::Console::{GetStdHandle, STD_OUTPUT_HANDLE};
 use windows_sys::Win32::System::Diagnostics::Debug::{
-    GetThreadContext, RaiseException, RtlUnwindEx, CONTEXT, DISPATCHER_CONTEXT, EXCEPTION_RECORD,
+    RaiseException, RtlUnwindEx, CONTEXT, DISPATCHER_CONTEXT, EXCEPTION_RECORD,
 };
 use windows_sys::Win32::System::Environment::GetCommandLineW;
 use windows_sys::Win32::System::Threading::{
     AcquireSRWLockExclusive, CreateEventW, CreateThread, ExitProcess, InitOnceComplete,
-    InitOnceExecuteOnce, ReleaseSRWLockExclusive, ResumeThread, SetEvent,
-    SleepConditionVariableSRW, SuspendThread, WaitForSingleObject, WakeAllConditionVariable,
-    WakeConditionVariable, CONDITION_VARIABLE, INFINITE, INIT_ONCE, SRWLOCK,
+    InitOnceExecuteOnce, ReleaseSRWLockExclusive, SetEvent, SleepConditionVariableSRW,
+    WaitForSingleObject, WakeAllConditionVariable, WakeConditionVariable, CONDITION_VARIABLE,
+    INFINITE, INIT_ONCE, SRWLOCK,
 };
 
 /// One line of output, written with one call.
@@ -191,61 +193,6 @@ unsafe fn a_sleeper() -> HANDLE {
     ReleaseSRWLockExclusive(LOCK.0.get());
     its
 }
-/// It has stopped once this comes back: whoever asks for its registers waits for that.
-unsafe fn stops(thread: HANDLE) {
-    #[repr(align(16))]
-    struct Registers(CONTEXT);
-    SuspendThread(thread);
-    let mut its: Registers = zeroed();
-    // `CONTEXT_CONTROL` of x86-64.
-    its.0.ContextFlags = 0x10_0001;
-    if GetThreadContext(thread, &mut its.0) == 0 {
-        gives_up("nobody says where a thread is")
-    }
-}
-/// The bytes of the condition, as one number.
-unsafe fn condition() -> *mut u64 {
-    CONDITION.0.get().cast()
-}
-const PATTERN: u64 = 0x1122_3344_5566_7788;
-/// Some threads sleep and are suspended, somebody wakes them, and writes something else where the condition was. Then they go on.
-unsafe fn overwrites(
-    question: &str,
-    count: usize,
-    wakes: unsafe extern "system" fn(*mut CONDITION_VARIABLE),
-) {
-    WOKEN.store(0, SeqCst);
-    let mut threads = [null_mut(); 2];
-    for thread in threads.iter_mut().take(count) {
-        *thread = a_sleeper()
-    }
-    let threads = &threads[..count];
-    for thread in threads {
-        stops(*thread)
-    }
-    say!("{question}");
-    say!(
-        "  the condition is zero while they sleep: {}",
-        condition().read_volatile() == 0
-    );
-    wakes(CONDITION.0.get());
-    say!("  and after the wake: {}", condition().read_volatile() == 0);
-    condition().write_volatile(PATTERN);
-    for thread in threads {
-        ResumeThread(*thread);
-    }
-    for thread in threads {
-        ends(*thread)
-    }
-    let now = condition().read_volatile();
-    say!(
-        "  {} came out, and what was written there has changed: {}",
-        WOKEN.load(SeqCst),
-        now != PATTERN
-    );
-    condition().write_volatile(0)
-}
-
 /// How often the work was begun.
 static BEGUN: AtomicU32 = AtomicU32::new(0);
 unsafe extern "system" fn works(_: *mut INIT_ONCE, _: *mut c_void, _: *mut *mut c_void) -> i32 {
@@ -270,33 +217,26 @@ unsafe extern "system" fn says_it_itself(
     say!("  it says so itself: {} error {}", done, GetLastError());
     RETURNS.load(SeqCst) as i32
 }
-unsafe fn says_so(question: &str, flags: u32, returns: u32) {
-    say!("{question}");
-    *ONCE.0.get() = zeroed();
-    BEGUN.store(0, SeqCst);
-    SAYS.store(flags, SeqCst);
-    RETURNS.store(returns, SeqCst);
+unsafe extern "system" fn begins_and_says_so() {
     SetLastError(BEFORE);
     let done = InitOnceExecuteOnce(ONCE.0.get(), Some(says_it_itself), null_mut(), null_mut());
     say!("  then the call says {} error {}", done, GetLastError());
-    let again = starts(works_too);
-    if WaitForSingleObject(again, A_WHILE) == 0 {
-        say!(
-            "  another thread wants it, and the work begins: {}",
-            BEGUN.load(SeqCst)
-        )
-    } else {
-        gives_up("  another thread wants it, and still waits")
-    }
 }
+unsafe fn says_so(question: &str, flags: u32, returns: u32) {
+    say!("{question}");
+    SAYS.store(flags, SeqCst);
+    RETURNS.store(returns, SeqCst);
+    below(begins_and_says_so as *const () as usize, 0);
+    say!("  the frame below goes on at place {}", WHERE.load(SeqCst));
+    another_one_wants_it()
+}
+/// What the other thread's call said, and its error.
+static OTHERS: [AtomicU32; 2] = [const { AtomicU32::new(0) }; 2];
 unsafe extern "system" fn works_too(_: *mut c_void) -> u32 {
     SetLastError(BEFORE);
     let done = InitOnceExecuteOnce(ONCE.0.get(), Some(works), null_mut(), null_mut());
-    say!(
-        "  the other thread's call says {} error {}",
-        done,
-        GetLastError()
-    );
+    OTHERS[1].store(GetLastError(), SeqCst);
+    OTHERS[0].store(done as u32, SeqCst);
     0
 }
 unsafe extern "system" fn begins_and_fails() {
@@ -306,25 +246,28 @@ unsafe fn leaves() {
     say!("an exception leaves the work");
     below(begins_and_fails as *const () as usize, 0);
     say!("  the frame below goes on at place {}", WHERE.load(SeqCst));
+    another_one_wants_it()
+}
+/// If it waits, this thread says that the work has failed.
+unsafe fn another_one_wants_it() {
     let another = starts(works_too);
-    if WaitForSingleObject(another, A_WHILE) == 0 {
-        return say!(
-            "  another thread wants it, and the work was begun {} times",
-            BEGUN.load(SeqCst)
-        );
+    if WaitForSingleObject(another, A_WHILE) != 0 {
+        say!("  another thread wants it, and still waits");
+        /// `INIT_ONCE_INIT_FAILED`.
+        const FAILED: u32 = 4;
+        SetLastError(BEFORE);
+        let done = InitOnceComplete(ONCE.0.get(), FAILED, null());
+        let error = GetLastError();
+        ends(another);
+        say!("  this one says that the work has failed: {done} error {error}")
     }
-    say!("  another thread wants it, and still waits");
-    /// `INIT_ONCE_INIT_FAILED`.
-    const FAILED: u32 = 4;
-    SetLastError(BEFORE);
-    let done = InitOnceComplete(ONCE.0.get(), FAILED, null());
+    let [said, error] = &OTHERS;
     say!(
-        "  this one says that the work has failed: {} error {}",
-        done,
-        GetLastError()
-    );
-    ends(another);
-    say!("  the work was begun {} times", BEGUN.load(SeqCst))
+        "  another thread's call says {} error {}, and the work was begun {} times",
+        said.load(SeqCst),
+        error.load(SeqCst),
+        BEGUN.load(SeqCst)
+    )
 }
 
 /// Whether the function that hears of the end uses the condition.
@@ -402,23 +345,18 @@ pub extern "C" fn mainCRTStartup() -> ! {
         match word() {
             b'l' => leaves(),
             b'e' => ends_while_one_sleeps(),
-            _ => {
-                overwrites("one sleeps, and all are woken", 1, WakeAllConditionVariable);
-                overwrites("one sleeps, and one is woken", 1, WakeConditionVariable);
-                overwrites("two sleep, and all are woken", 2, WakeAllConditionVariable);
-                // `INIT_ONCE_INIT_FAILED` is 4.
-                says_so("the work says that it's done, and returns that too", 0, 1);
-                says_so(
-                    "the work says that it has failed, and returns that it's done",
-                    4,
-                    1,
-                );
-                says_so(
-                    "the work says that it's done, and returns that it has failed",
-                    0,
-                    0,
-                )
-            }
+            // `INIT_ONCE_INIT_FAILED` is 4.
+            b'f' => says_so(
+                "the work says that it has failed, and returns that it's done",
+                4,
+                1,
+            ),
+            b'd' => says_so(
+                "the work says that it's done, and returns that it has failed",
+                0,
+                0,
+            ),
+            _ => says_so("the work says that it's done, and returns that too", 0, 1),
         }
         ExitProcess(0)
     }

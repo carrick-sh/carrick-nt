@@ -817,7 +817,7 @@ const fn ends(name: &'static str, kept: Kept, words: &'static [&'static str]) ->
     Recording { name, kept, words }
 }
 /// Every recording that there must be.
-pub const RECORDINGS: [Recording; 203] = [
+pub const RECORDINGS: [Recording; 213] = [
     plain("hello_console", HELLO_CONSOLE),
     Recording {
         name: "echo_cmdline_env",
@@ -966,7 +966,17 @@ pub const RECORDINGS: [Recording; 203] = [
     ends("node_prints-names", NODE_PRINTS, &["names"]),
     plain("own_code", OWN_CODE),
     ends("own_code-gone", OWN_CODE, &["gone"]),
+    ends("own_code-three", OWN_CODE, &["three"]),
+    ends("own_code-short", OWN_CODE, &["short"]),
+    ends("own_code-empty", OWN_CODE, &["empty"]),
+    ends("own_code-within", OWN_CODE, &["within"]),
+    ends("own_code-backwards", OWN_CODE, &["backwards"]),
+    ends("own_code-odd", OWN_CODE, &["odd"]),
+    ends("own_code-many", OWN_CODE, &["many"]),
+    ends("own_code-none", OWN_CODE, &["none"]),
     plain("late_wakes", LATE_WAKES),
+    ends("late_wakes-failed", LATE_WAKES, &["failed"]),
+    ends("late_wakes-denies", LATE_WAKES, &["denies"]),
     ends("late_wakes-leaves", LATE_WAKES, &["leaves"]),
     ends("late_wakes-end", LATE_WAKES, &["end"]),
     plain("null_device", NULL_DEVICE),

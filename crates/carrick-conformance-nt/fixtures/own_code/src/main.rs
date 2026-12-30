@@ -13,7 +13,9 @@
 //! Each line of output is `question: answer`. The program says what it saw and never whether that is
 //! right. It has one thread.
 //!
-//! With the word `gone` it gives the memory back while the table is still there, and asks once more. That may end the program.
+//! With a word it asks one more thing, and that may end the program. `gone`: the memory goes back while the table is still there. `three`: a table with three functions. `short`: a range
+//! that ends before its function does. All others are a second table that is odd: `empty` has a range without a byte, `within` such a one in the middle of the first table, `backwards` one
+//! that ends before it begins, `odd` one that begins at an odd address, `many` has more functions than it may ever have, and `none` may never have one.
 
 #![no_std]
 #![no_main]
@@ -21,7 +23,7 @@
 use core::arch::global_asm;
 use core::ffi::c_void;
 use core::fmt::Write;
-use core::mem::{size_of, transmute, zeroed};
+use core::mem::{size_of, transmute};
 use core::panic::PanicInfo;
 use core::ptr::{null, null_mut};
 use core::sync::atomic::{AtomicU32, AtomicUsize, Ordering::SeqCst};
@@ -360,7 +362,9 @@ impl Tables {
         }
     }
 }
-unsafe fn asks(gone: bool) {
+/// How many functions a table has, and how many it may ever have.
+const ONE: (u32, u32) = (1, 1);
+unsafe fn asks(word: Word) {
     let ntdll = GetModuleHandleW(w!("ntdll.dll"));
     let find = |name| GetProcAddress(ntdll, name);
     let (Some(adds), Some(deletes)) = (
@@ -375,14 +379,39 @@ unsafe fn asks(gone: bool) {
     };
     let base = makes_code();
     AddVectoredExceptionHandler(1, Some(vectored));
-    const ONE: (u32, u32) = (1, 1);
 
     tables.finds("before there is a table", CALLS);
     let table = tables.adds("a table that can't grow", ONE, 0, 4 * PAGE);
-    if gone {
-        VirtualFree(base as *mut c_void, 0, RELEASE);
-        say!("its memory is gone");
-        return tables.finds("where it was", CALLS);
+    let odd = |question, how_many, from, to| tables.tries(question, how_many, from, to);
+    match word {
+        Word::No => {}
+        Word::Gone => {
+            VirtualFree(base as *mut c_void, 0, RELEASE);
+            say!("its memory is gone");
+            return tables.finds("where it was", CALLS);
+        }
+        Word::Three => return three(&tables, base, table),
+        Word::Short => return short(&tables),
+        Word::Empty => return odd("one without a byte", ONE, 12 * PAGE, 12 * PAGE),
+        Word::Within => return odd("one without a byte, in its middle", ONE, PAGE, PAGE),
+        Word::Backwards => {
+            return odd(
+                "one from the end to the beginning",
+                ONE,
+                13 * PAGE,
+                12 * PAGE,
+            )
+        }
+        Word::Odd => return odd("one with an odd beginning", ONE, 8 * PAGE + 1, 9 * PAGE),
+        Word::Many => {
+            return odd(
+                "one with more functions than it may ever have",
+                (2, 1),
+                8 * PAGE,
+                9 * PAGE,
+            )
+        }
+        Word::Never => return odd("one that may never have one", (0, 0), 8 * PAGE, 9 * PAGE),
     }
     tables.finds("its first byte", 0);
     tables.finds("in the middle", CALLS);
@@ -408,18 +437,16 @@ unsafe fn asks(gone: bool) {
     tables.tries("  in its middle", ONE, PAGE, 2 * PAGE);
     tables.tries("  the same once more", ONE, 0, 4 * PAGE);
     tables.tries("  all around it", ONE, 0, 8 * PAGE);
-    tables.tries("  without a byte", ONE, 12 * PAGE, 12 * PAGE);
-    tables.tries("  without a byte, in its middle", ONE, PAGE, PAGE);
-    tables.tries("  from the end to the beginning", ONE, 13 * PAGE, 12 * PAGE);
-    tables.tries("  with an odd beginning", ONE, 8 * PAGE + 1, 9 * PAGE);
-    tables.tries(
-        "  with more functions than it may ever have",
-        (2, 1),
-        8 * PAGE,
-        9 * PAGE,
-    );
-    tables.tries("  that may never have one", (0, 0), 8 * PAGE, 9 * PAGE);
-
+    if !table.is_null() {
+        (tables.deletes)(table)
+    }
+    say!("the first one is gone");
+    tables.finds("in the middle", CALLS);
+    tables.tries("the same table once more", ONE, 0, 4 * PAGE);
+    VirtualFree(base as *mut c_void, 0, RELEASE);
+}
+/// A range that ends before its function does.
+unsafe fn short(tables: &Tables) {
     // Its function goes on for four pages, and the range has two.
     let short = tables.adds(
         "a table for two pages, and its function has four",
@@ -434,13 +461,12 @@ unsafe fn asks(gone: bool) {
         (tables.deletes)(short)
     }
     tables.finds("in its second page, once it's gone", 9 * PAGE);
-    if !table.is_null() {
-        (tables.deletes)(table)
+}
+/// Three functions with gaps, in a table of their own.
+unsafe fn three(tables: &Tables, base: usize, first: *mut c_void) {
+    if !first.is_null() {
+        (tables.deletes)(first)
     }
-    say!("the first one is gone");
-    tables.finds("in the middle", CALLS);
-    tables.tries("the same table once more", ONE, 0, 4 * PAGE);
-
     // A list in the order of its addresses, with a gap.
     let list = (base + LIST) as *mut IMAGE_RUNTIME_FUNCTION_ENTRY;
     for (nth, begins) in [0x1000, 0x1100, 0x1200].into_iter().enumerate() {
@@ -457,25 +483,48 @@ unsafe fn asks(gone: bool) {
     if !table.is_null() {
         (tables.deletes)(table)
     }
-    VirtualFree(base as *mut c_void, 0, RELEASE);
 }
-/// Whether the program has a word.
-unsafe fn has_a_word() -> bool {
+/// What the program is asked for.
+enum Word {
+    No,
+    Gone,
+    Three,
+    Short,
+    Empty,
+    Within,
+    Backwards,
+    Odd,
+    Many,
+    Never,
+}
+/// The program's word goes by its first letter.
+unsafe fn word() -> Word {
     let line = GetCommandLineW();
     let mut at = 0;
     while *line.add(at) != 0 {
         if *line.add(at) == b' ' as u16 && *line.add(at + 1) > b' ' as u16 {
-            return true;
+            return match *line.add(at + 1) as u8 {
+                b'g' => Word::Gone,
+                b't' => Word::Three,
+                b's' => Word::Short,
+                b'e' => Word::Empty,
+                b'w' => Word::Within,
+                b'b' => Word::Backwards,
+                b'o' => Word::Odd,
+                b'm' => Word::Many,
+                b'n' => Word::Never,
+                _ => Word::No,
+            };
         }
         at += 1
     }
-    false
+    Word::No
 }
 
 #[no_mangle]
 pub extern "C" fn mainCRTStartup() -> ! {
     unsafe {
-        asks(has_a_word());
+        asks(word());
         ExitProcess(0)
     }
 }
