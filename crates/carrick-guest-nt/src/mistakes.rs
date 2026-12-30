@@ -56,6 +56,10 @@ carrick_wire::mistakes! {
     AMillisecondIsShort => ["carrick-guest-nt waits::tests::a_program_counts_in_milliseconds" says "1 of them"];
     /// A port is closed while a thread waits there, and nobody tells it.
     AClosedPortTellsNobody => ["carrick-guest-nt port::tests::whoever_waits_is_let_go" says "nobody told them that the port is closed"];
+    /// A port takes packets as long as there is memory.
+    APortHasNoLimit => ["carrick-guest-nt port::tests::a_port_has_a_limit" says "another limit"];
+    /// A packet goes, and its place in the port doesn't come back.
+    APacketsPlaceIsLost => ["carrick-guest-nt port::tests::a_port_has_a_limit" says "is_ok"];
     /// A thousand threads wait at a port, and whoever closes it lets all of them go before anybody else gets a turn.
     AllHearOfItAtOnce => ["carrick-guest-nt port::tests::many_may_wait_at_a_port_that_is_closed" says "all of them, and in stretches"];
     /// A program has put a mark into the lowest bits of a handle, and nobody finds what it stands for.
