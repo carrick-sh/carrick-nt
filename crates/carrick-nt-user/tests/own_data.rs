@@ -1,6 +1,6 @@
 //! The data that each thread has of its own.
 use carrick_nt_user::{
-    AboveStack, Ends, Hears, IfItFails, Reason, if_it_fails, turns, turns_at_the_end,
+    AboveStack, Ends, Hears, IfItFails, Reason, Whose, if_it_fails, third, turns, turns_at_the_end,
 };
 
 const STEP: u64 = 64 << 10;
@@ -26,15 +26,15 @@ fn a_threads_data_fits_above_its_stack() {
         assert!(list >= len, "over the data's end: {list:#x} of {len:#x}");
         assert!(list - len < 16, "{len:#x}: it wastes room");
         assert_eq!((list % 16, room.takes % STEP, room.files), (0, 0, 1));
-        assert!(list + 16 <= room.takes, "{len:#x}: our words don't fit");
-        assert!(room.takes - list - 16 < STEP, "{len:#x}: it takes too much");
+        assert!(list + 8 <= room.takes, "{len:#x}: our list doesn't fit");
+        assert!(room.takes - list - 8 < STEP, "{len:#x}: it takes too much");
     }
     for len in [u64::MAX, u64::MAX - 40] {
         let mut all = AboveStack::default();
         assert_eq!(all.takes(len, 0).and_then(|_| all.room()), None);
     }
     let nothing = AboveStack::default().room().expect("there is room");
-    assert_eq!((nothing.list, nothing.files, nothing.takes), (0, 0, STEP));
+    assert_eq!((nothing.list, nothing.files, nothing.takes), (0, 0, 0));
 }
 #[test]
 fn each_file_has_its_own_part_of_it() {
@@ -60,7 +60,7 @@ fn each_file_has_its_own_part_of_it() {
     let room = all.room().expect("there is room");
     assert!(room.list >= end);
     assert_eq!(room.files, files.len() as u64);
-    assert!(room.list + 8 * (room.files + 1) <= room.takes);
+    assert!(room.list + 8 * room.files <= room.takes);
 }
 /// Three files, and the last one is the program's own. `entry_points.json` has these orders, letter by letter ("the program and both have one").
 #[test]
@@ -106,6 +106,25 @@ fn only_entry_points_hear_that_nobody_is_left() {
     let said = |begun| letters(turns_at_the_end(Ends::HasNobodyLeft, begun, 2, 2), "ab");
     assert_eq!(said(2), "BA", "a list hears of it too");
     assert_eq!(said(1), "A");
+}
+/// `late_libraries.json` and `entry_points.json`: a library sees whether the whole program begins or ends, or only the library comes or goes.
+#[test]
+fn a_library_hears_whose_end_it_is() {
+    let says = |why, whose| third(why, Hears::EntryPoint, whose);
+    let (its_own, the_programs) = (Whose::ItsOwn, Whose::ThePrograms);
+    assert_eq!(
+        says(Reason::ProcessEnds, the_programs),
+        1,
+        "the program ends"
+    );
+    assert_eq!(says(Reason::ProcessBegins, the_programs), 1, "it begins");
+    for why in [Reason::ProcessEnds, Reason::ProcessBegins] {
+        assert_eq!(says(why, its_own), 0, "it comes or goes alone");
+        assert_eq!(third(why, Hears::Functions, the_programs), 0, "a list");
+    }
+    for why in [Reason::ThreadBegins, Reason::ThreadEnds] {
+        assert_eq!(says(why, the_programs), 0, "it's only a thread")
+    }
 }
 /// Whoever ends a program sees the code of its end. So an exception on the way out never comes to a frame that thinks it's still running, and one in a library's
 /// entry point is what the program ends with.

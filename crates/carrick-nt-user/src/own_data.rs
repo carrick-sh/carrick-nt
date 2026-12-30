@@ -82,6 +82,36 @@ pub fn turns_at_the_end(
     })
 }
 
+/// Whose beginning or end a function hears of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Whose {
+    /// The program begins or ends, and each file hears of that.
+    ThePrograms,
+    /// This library alone comes while the program runs, or goes.
+    ItsOwn,
+}
+/// The third argument of `DllMain`: "if `fdwReason` is `DLL_PROCESS_ATTACH`, `lpvReserved` is NULL for dynamic loads and non-NULL for static loads. If `fdwReason` is `DLL_PROCESS_DETACH`,
+/// `lpvReserved` is NULL if `FreeLibrary` has been called or the DLL load failed and non-NULL if the process is terminating." For a thread it's 0, and for a function in a list "the parameter
+/// `Reserved` should be set to zero." On Windows it's 1 (`late_libraries.json`).
+///
+/// Bare: whatever isn't 0 says yes.
+///
+/// Citations:
+/// - Microsoft Learn: DllMain entry point
+/// - Microsoft Learn: PE Format, "TLS Callback Functions"
+pub fn third(why: Reason, hears: Hears, whose: Whose) -> u64 {
+    let is_it = match (why, hears, whose) {
+        (Reason::ProcessEnds, Hears::EntryPoint, Whose::ThePrograms) => {
+            !wrong!(TheProgramsEndLooksLikeAFree)
+        }
+        (Reason::ProcessBegins, Hears::EntryPoint, Whose::ThePrograms) => true,
+        (Reason::ThreadBegins | Reason::ThreadEnds, _, _)
+        | (_, Hears::Functions, _)
+        | (_, _, Whose::ItsOwn) => false,
+    };
+    is_it.into()
+}
+
 /// What follows if a function that hears of something has an exception that none of its own frames takes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum IfItFails {
@@ -124,9 +154,9 @@ pub fn if_it_fails(why: Reason, hears: Hears) -> IfItFails {
 
 /// A stack is a multiple of this, and so is all that a thread gets above it.
 const STEP: u64 = 64 << 10;
-/// Our own words begin at a multiple of this, and so does data that asks for nothing.
+/// Our list begins at a multiple of this, and so does data that asks for nothing.
 const WORDS: u64 = 16;
-/// A place in our list, and our own word behind it.
+/// A place in our list.
 const WORD: u64 = 8;
 
 /// What a thread gets above its stack while the files are laid out: the data of one behind that of the other.
@@ -138,7 +168,7 @@ pub struct AboveStack {
 /// The room that a thread needs above its stack.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Room {
-    /// Where our list is: for each file with data the place of this thread's, and then a word that says whether the thread is ending.
+    /// Where our list is: for each file with data the place of this thread's.
     ///
     /// Bare: a count of bytes from the stack's end.
     pub list: u64,
@@ -182,7 +212,7 @@ impl AboveStack {
         } else {
             self.len.checked_next_multiple_of(WORDS)?
         };
-        let words = self.files.checked_add(1)?.checked_mul(WORD)?;
+        let words = self.files.checked_mul(WORD)?;
         let takes = list.checked_add(words)?.checked_next_multiple_of(STEP)?;
         Some(Room {
             list,

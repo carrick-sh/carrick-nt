@@ -56,6 +56,10 @@ impl Win32Error {
     pub const MOD_NOT_FOUND: Self = Self(126);
     /// ERROR_PROC_NOT_FOUND (127): the library has no function of this name.
     pub const PROC_NOT_FOUND: Self = Self(127);
+    /// ERROR_BAD_EXE_FORMAT (193): the file is no library that this program could use.
+    pub const BAD_EXE_FORMAT: Self = Self(193);
+    /// ERROR_DLL_INIT_FAILED (1114): a library has said no as it began.
+    pub const DLL_INIT_FAILED: Self = Self(1114);
     /// ERROR_INVALID_ORDINAL (182): a function by a number that none has.
     pub const INVALID_ORDINAL: Self = Self(182);
     /// ERROR_NEGATIVE_SEEK (131): nobody can read from before a file's beginning.

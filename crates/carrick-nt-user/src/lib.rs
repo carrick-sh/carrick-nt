@@ -13,6 +13,7 @@ mod environment;
 mod exact;
 mod heap;
 mod land;
+pub mod late;
 mod library;
 mod machine;
 mod missing;
@@ -53,7 +54,8 @@ pub use heap::{
 };
 pub use land::{Landing, LandingFrame, Left, Way, called_first, land, leave_all};
 pub use library::{
-    BEHIND_THE_SETS, Called, Finds, Found, Library, fits, in_folder, is_a_set, means,
+    BEHIND_THE_SETS, Called, Finds, Found, Library, SYSTEM_FOLDER, fits, in_folder, is_a_set,
+    its_ending, may_lie_beside, means,
 };
 pub use machine::{
     Speaks, has_room, language, letters_of_place, memory_counters, memory_status, opens_key,
@@ -64,7 +66,8 @@ pub use names::{fits_pattern, is_same_name, large_name};
 pub use object_name::ObjectName;
 pub use opening::Opening;
 pub use own_data::{
-    AboveStack, Ends, Hears, IfItFails, Reason, Room, if_it_fails, turns, turns_at_the_end,
+    AboveStack, Ends, Hears, IfItFails, Reason, Room, Whose, if_it_fails, third, turns,
+    turns_at_the_end,
 };
 pub use path::{DRIVE_LETTER, LONGEST_PATH, Spot, Wants, WholePath, is_a_name};
 pub use process::{

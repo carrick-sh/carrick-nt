@@ -557,7 +557,8 @@ impl PeHeaders {
 
         // Validate sections and detect overlaps
         let mut sorted: Vec<_> = self.sections.iter().collect();
-        sorted.sort_by_key(|sec| sec.virtual_address);
+        // It sorts in place: a program has at most 96, and our `ntdll` has no room on its stack for more. Two at one place keep their order.
+        sorted.sort_unstable_by_key(|sec| (sec.virtual_address, core::ptr::from_ref(*sec)));
         let after = sorted.iter().skip(1).map(Some).chain([None]);
 
         for (sec, next_sec) in sorted.iter().zip(after) {
@@ -587,6 +588,18 @@ impl PeHeaders {
                     section: sec.name.clone(),
                     sec_rva: sec.virtual_address,
                     size_of_headers: opt.size_of_headers,
+                });
+            }
+
+            // "They must be a multiple of the SectionAlignment value in the optional header" ("Section Table (Section Headers)"). Otherwise two of them could share a page, and with it its rights.
+            if !sec.virtual_address.0.is_multiple_of(opt.section_alignment)
+                && !wrong!(ASectionBeginsAnywhere)
+            {
+                return Err(PeError::InvalidSectionBounds {
+                    name: sec.name.clone(),
+                    rva: sec.virtual_address,
+                    virtual_size: sec.virtual_size,
+                    raw_size: sec.size_of_raw_data,
                 });
             }
 

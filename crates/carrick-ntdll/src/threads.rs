@@ -4,7 +4,8 @@
 use crate::{asks, own_data, told};
 use carrick_nt_abi::{
     AboveStacks, GuestVa, HearingFile, LoadedImage, NtHandle, NtServiceId, NtStatus, OurParameters,
-    OverlappedEntry, Peb, RtlUserProcessParameters, Teb, VersionInformation, Win32Error,
+    OverlappedEntry, Peb, RtlUserProcessParameters, Teb, ThreadSlots, VersionInformation,
+    Win32Error,
 };
 use carrick_nt_user::Reason;
 use core::{
@@ -21,6 +22,11 @@ pub(crate) fn block() -> *mut Teb {
         asm!("mov {}, gs:[0x30]", out(reg) its, options(pure, readonly, nostack, preserves_flags))
     }
     its
+}
+/// The slots of this thread, and what else we keep for it.
+pub(crate) fn slots() -> *mut ThreadSlots {
+    // SAFETY: each thread begins with its block.
+    unsafe { block().byte_add(ThreadSlots::AT).cast::<ThreadSlots>() }
 }
 /// What our loader has written for our libraries. Nobody changes it.
 pub(crate) fn our_parameters() -> *const OurParameters {

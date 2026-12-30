@@ -6,7 +6,7 @@ use crate::{
     Folder, Limit,
     launch::{Laid, Parts, Shared, list},
     libraries::{
-        Found, Gaps, IfMissing, Installed, Libraries, MISSING_AT, MissingFunction, OURS, OrMissing,
+        Gaps, IfMissing, Installed, Libraries, MISSING_AT, MissingFunction, Needs, OURS, OrMissing,
         cut,
     },
 };
@@ -19,7 +19,7 @@ use carrick_nt_abi::{
 use carrick_nt_payload::{Lie, Part, Region, Start};
 use carrick_nt_user::{AboveStack, REGION as HEAP_LEN, large_name};
 use carrick_pe_loader::{
-    ExportProvider, ImportError, ImportSymbolRef, MappedRegion, MappingError, MappingPlan,
+    ExportProvider, ImportError, ImportSymbolRef, Left, MappedRegion, MappingError, MappingPlan,
     PageProtection, PeError, PeHeaders, PeLoader, ProcessMemoryConfig, ProcessMemoryImage,
     TlsDirectoryInfo, VirtualAddress, VirtualRange, Wanted,
 };
@@ -89,7 +89,11 @@ impl Program {
     ///
     /// Bare: as for [`new`](Program::new).
     pub fn with_files(file: &[u8], files: &Folder) -> Result<Program, BadProgram> {
-        Program::of(file, &[], files, None, Gaps::default())
+        let alone = Needs {
+            all: Vec::new(),
+            left: Left::ALL,
+        };
+        Program::of(file, &alone, files, None, Gaps::default())
     }
     /// The program whose file lies at this path among these files, such as `C:\app\hello.exe`. **It can name libraries that aren't ours.**
     ///
@@ -100,7 +104,9 @@ impl Program {
     /// 3. `C:\Windows\System32`.
     ///
     /// All of them are found and laid out here, and lie there from the program's first step to its end. If one is missing or damaged, the error names it, and says
-    /// which file wanted it. One with an entry point is refused, because nobody calls that yet.
+    /// which file wanted it.
+    ///
+    /// The program can load others of its files while it runs (`LoadLibraryExW`), if they need only libraries that are there by then. Nobody looks at those files here.
     ///
     /// [`Parameters::path`] has to say the same path at each launch.
     pub fn from_files(path: &str, files: &Folder) -> Result<Program, BadProgram> {
@@ -131,7 +137,7 @@ impl Program {
     /// Bare: a program's file.
     fn of(
         file: &[u8],
-        more: &[Found<'_>],
+        more: &Needs<'_>,
         files: &Folder,
         path: Option<String>,
         gaps: Gaps,
@@ -311,6 +317,11 @@ impl From<PeError> for BadProgram {
         }
     }
 }
+impl From<Limit> for BadProgram {
+    fn from(of: Limit) -> Self {
+        BadProgram::TooMuch(of)
+    }
+}
 impl From<MappingError> for BadProgram {
     fn from(why: MappingError) -> Self {
         BadProgram::File(why.into())
@@ -427,6 +438,7 @@ struct Layout {
     /// Bare: a count.
     hears_count: u64,
     missing: MissingFunctions,
+    left: Left,
 }
 /// What our libraries know of each image, and behind that list the one of those that hear of something, the one of last words, and all texts. The other two are
 /// where those two lists begin.
@@ -556,9 +568,10 @@ impl Hearing {
 /// Bare: a program's file, and the bytes of all parts.
 fn laid_out(
     file: &[u8],
-    more: &[Found<'_>],
+    more: &Needs<'_>,
     gaps: Gaps,
 ) -> Result<(Layout, Vec<u8>, Vec<MissingFunction>), BadProgram> {
+    let (left, more) = (more.left, &more.all);
     let mut all = Vec::new();
     let mut libraries = Libraries::default();
     let mut images = Vec::new();
@@ -688,6 +701,7 @@ fn laid_out(
         hears: hears_at,
         hears_count: hearing.all.len() as u64,
         missing: its_missing,
+        left,
     };
     Ok((layout, bytes, missing))
 }
@@ -764,6 +778,7 @@ impl Layout {
             hears: self.hears,
             hears_count: self.hears_count,
             missing: self.missing,
+            left: self.left.words(),
             heap: VirtualAddress::new(HEAP_AT),
         });
         // The slots for thread-local data begin with zeros.
@@ -979,7 +994,10 @@ fn lay_out<'f, P: ExportProvider>(
 }
 /// Only for a test: each of these is laid out, and nothing comes of it.
 #[cfg(test)]
-pub(crate) fn looks_at(more: &[Found<'_>], libraries: &Libraries) -> Result<(), BadProgram> {
+pub(crate) fn looks_at(
+    more: &[crate::libraries::Found<'_>],
+    libraries: &Libraries,
+) -> Result<(), BadProgram> {
     more.iter().try_for_each(|its| {
         let at = Some(its.at.as_u64());
         let hears = &mut Hearing::default();

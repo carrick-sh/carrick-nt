@@ -30,6 +30,8 @@ fn words(of: Win32Error) -> Option<&'static str> {
         Win32Error::SOCKETS_NO_FAMILY => "There are no sockets for this kind of address.",
         Win32Error::INVALID_NAME => "No file can have this name.",
         Win32Error::MOD_NOT_FOUND => "There is no such library.",
+        Win32Error::BAD_EXE_FORMAT => "The file is no library for this program.",
+        Win32Error::DLL_INIT_FAILED => "A library couldn't begin.",
         Win32Error::PROC_NOT_FOUND => "The library has no function with this name.",
         Win32Error::SIGNAL_REFUSED => "The thread has been suspended too often.",
         Win32Error::SOCKETS_FAULT => "There is no place for the answer.",

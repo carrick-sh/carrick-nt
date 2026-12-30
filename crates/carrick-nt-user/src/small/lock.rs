@@ -47,6 +47,10 @@ impl Wants {
     }
 }
 impl<W: Word> SmallLock<W> {
+    /// One of our own. All zeros is a lock that nobody has.
+    pub const fn new(word: W) -> SmallLock<W> {
+        SmallLock(word)
+    }
     /// `InitializeSRWLock`. It needn't have been a lock before.
     pub fn is_made(&self) {
         self.0.is(0)

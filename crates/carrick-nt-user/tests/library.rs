@@ -1,7 +1,8 @@
 //! Libraries and functions by their names. `library_names.exe` compares the same with real Windows.
 use carrick_nt_abi::{Numbers, Win32Error, exports::ExportDirectory};
 use carrick_nt_user::{
-    Called, Finds, Found, Image, Library, Rva, fits, in_folder, is_a_set, means,
+    Called, Finds, Found, Image, Library, Rva, fits, in_folder, is_a_set, its_ending,
+    may_lie_beside, means,
 };
 use carrick_wire::bytes_of;
 
@@ -164,6 +165,23 @@ fn a_function_has_its_exact_name() {
     assert_eq!(asks(ELSEWHERE.0), Some(elsewhere), "a text is no function");
     assert_eq!(asks(NONE), None, "there is no such number");
 }
+/// `late_ends.json`: `a.b.says` is `says` in the file `a.b`.
+#[test]
+fn the_last_point_divides() {
+    for (text, library) in [
+        ("a.b.Runs", "a.b"),
+        ("a.Runs", "a"),
+        ("a.b.c.Runs", "a.b.c"),
+    ] {
+        let all = sends_to(text);
+        let found = its(&all).function(Called::Name(ELSEWHERE.0.as_bytes()));
+        let elsewhere = Found::Elsewhere {
+            library: library.as_bytes(),
+            wanted: Called::Name(b"Runs"),
+        };
+        assert_eq!(found, Some(elsewhere), "it stands before the last point")
+    }
+}
 /// The first one has the number that the library says, and that is 5 here.
 #[test]
 fn a_function_has_a_number() {
@@ -289,5 +307,29 @@ fn a_library_is_looked_for_as_on_windows() {
     for flags in [3, 7, 8] {
         let refused = Err(Win32Error::INVALID_PARAMETER);
         assert_eq!(Finds::of(flags), refused, "nobody can mean that")
+    }
+}
+/// The same rule as for a file's list of imports.
+#[test]
+fn a_library_for_c_is_windows_own() {
+    let wide = |name: &str| name.encode_utf16().collect::<Vec<_>>();
+    for name in ["ucrtbase.dll", "UCRTBASE.DLL", "UcrtBase"] {
+        let may = may_lie_beside(&wide(name));
+        assert!(!may, "only Windows' own folder has it: {name}")
+    }
+    for name in ["ucrtbase2.dll", "addon.node", "a"] {
+        assert!(may_lie_beside(&wide(name)), "{name}")
+    }
+    let ending = |name: &str| its_ending(&wide(name));
+    assert_eq!(ending("addon.node"), b"", "its name is whole");
+    assert_eq!(ending("a"), b".dll")
+}
+/// `GetModuleHandleExW` (`late_libraries.json`): without a flag it counts like a load, and a pin is for good.
+#[test]
+fn a_look_does_not_count() {
+    for by_address in [0, 4] {
+        assert_eq!(Finds::counts(by_address), 1);
+        assert_eq!(Finds::counts(1 | by_address), 2);
+        assert_eq!(Finds::counts(2 | by_address), 0, "it only looks");
     }
 }

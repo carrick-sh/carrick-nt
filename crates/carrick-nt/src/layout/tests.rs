@@ -2,7 +2,7 @@ use super::*;
 use crate::small::{Does, ENTERS, LEAVES, Small, library, program};
 
 use crate::launch::MOST;
-use crate::libraries::Ours;
+use crate::libraries::{Found, Ours};
 use carrick_nt_payload::Image;
 use carrick_wire::{Cursor, bytes_of};
 use std::{fs, path::Path};
@@ -36,7 +36,11 @@ const MAY_WRITE: u32 = 0x8000_0000;
 
 /// Nobody has asked to start it without some functions.
 fn laid_out(file: &[u8], more: &[Found<'_>]) -> Result<(Layout, Vec<u8>), BadProgram> {
-    let its = super::laid_out(file, more, Gaps::default());
+    let more = Needs {
+        all: more.to_vec(),
+        left: Left::ALL,
+    };
+    let its = super::laid_out(file, &more, Gaps::default());
     its.map(|(layout, bytes, _)| (layout, bytes))
 }
 /// Names in a file can be long, and several can share their letters. What the program may say about them stays short, and has each library's name once.
