@@ -257,6 +257,21 @@ unsafe extern "system" fn carrick_make_semaphore(
     }
     status
 }
+/// `ReleaseSemaphore`: how many more waits it lets through. It says how many it would have let through before.
+#[no_mangle]
+unsafe extern "system" fn carrick_let_more_through(
+    semaphore: NtHandle,
+    more: i32,
+    before: *mut u32,
+) -> NtStatus {
+    let words = [semaphore.as_u64(), more.cast_unsigned().into(), 0, 0];
+    let (status, [was, _]) = asks(NtServiceId::LetsMoreThrough, words);
+    if status == NtStatus::STATUS_SUCCESS {
+        // SAFETY: our `kernel32` has it on its stack.
+        unsafe { before.write(was as u32) }
+    }
+    status
+}
 /// `CreateMutex`: whether its maker has it, and its name: how many units, or 0, and whether it's for all sessions. It says whether the name was
 /// there already.
 #[no_mangle]

@@ -110,6 +110,10 @@ carrick_wire::mistakes! {
     ASemaphoreCountsNobody => ["carrick-guest-nt waits::events::a_semaphore_lets_so_many_go" says "it has let more go"];
     /// A program wants a semaphore that can't be, and gets one.
     ASemaphoreCanBeAnything => ["carrick-nt a_semaphore_lets_so_many_through" says "no semaphore is like this"];
+    /// A program lets no more waits through, or fewer than none, and hears that all is well.
+    ASemaphoreTakesNothing => ["carrick-nt a_program_lets_more_through_a_semaphore" says "none and fewer are nonsense"];
+    /// A semaphore lets more waits through than it ever may.
+    ASemaphoreHasNoMost => ["carrick-nt a_program_lets_more_through_a_semaphore" says "that would be too many"];
     /// A program asks for an event that is reset by itself, and gets one that stays set.
     EveryEventStays => ["carrick-nt an_event_that_is_reset_by_itself" says "a call said something else: 0x11112111"];
     /// A thread waits for several objects, and only the first one can let it go.

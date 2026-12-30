@@ -206,6 +206,49 @@ const TEXTS_DIFFER: Exceptions = &[
         "  was it used: 1 error 777, 0\r\n",
     ],
 ];
+/// Functions of `ntdll` that nobody has written, two that Windows has in both libraries, and sockets.
+const STARTS_DIFFER: Exceptions = &[
+    [
+        "NtDeviceIoControlFile, no file: 0xc0000002 ",
+        "NtDeviceIoControlFile, no file: 0xc0000008 ",
+    ],
+    [
+        "NtSetInformationFile, no file, no class: 0xc0000002 ",
+        "NtSetInformationFile, no file, no class: 0xc0000003 ",
+    ],
+    [
+        "NtQueryVolumeInformationFile, no file, no class: 0xc0000002 ",
+        "NtQueryVolumeInformationFile, no file, no class: 0xc0000003 ",
+    ],
+    [
+        "NtQueryDirectoryFile, no file: 0xc0000002 ",
+        "NtQueryDirectoryFile, no file: 0xc0000004 ",
+    ],
+    [
+        "NtQuerySystemInformation, no class: 0xc0000002 ",
+        "NtQuerySystemInformation, no class: 0xc0000003 ",
+    ],
+    [
+        "NtQueryInformationProcess, no process, no class: 0xc0000002 ",
+        "NtQueryInformationProcess, no process, no class: 0xc0000003 ",
+    ],
+    [
+        "VerSetConditionMask: ntdll true kernel32 false the same place false\r\n",
+        "VerSetConditionMask: ntdll true kernel32 true the same place true\r\n",
+    ],
+    [
+        "RtlUnwindEx: ntdll false kernel32 true the same place false\r\n",
+        "RtlUnwindEx: ntdll true kernel32 true the same place true\r\n",
+    ],
+    [
+        "a socket before anybody has begun: none true error 10047\r\n",
+        "a socket before anybody has begun: none true error 10093\r\n",
+    ],
+    [
+        "a socket of no kind: none true error 10047, 10047\r\n",
+        "a socket of no kind: none true error 10044, 10044\r\n",
+    ],
+];
 /// Names that are long or odd, and a wait for all of several objects.
 const MUTEXES_DIFFER: Exceptions = &[
     [
@@ -1081,8 +1124,8 @@ fn comes_as_far_but_for(
 }
 /// What libuv asks as it starts.
 #[test]
-fn a_program_comes_as_far_as_it_can() {
-    comes_as_far(&FIRST_CALLS, "ReleaseSemaphore", "  taken: 0x0 0x102\r\n")
+fn libuv_starts_as_on_windows() {
+    differs(&FIRST_CALLS, "first_calls", ALL_OF_THEM, STARTS_DIFFER)
 }
 /// What the start of Node's program calls, in one program: three ways to make a section, slots with a function, the command line, code pages, a list, hidden pointers, small locks, conditions,
 /// work that is done once, numbers for networks, and which library is where.
