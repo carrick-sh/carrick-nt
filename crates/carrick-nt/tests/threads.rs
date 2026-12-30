@@ -691,7 +691,72 @@ fn wait_for_any(count: u64, handles: u64, milliseconds: u64) -> Asks {
     let words = [up | count, handles, up | milliseconds];
     asks(NtServiceId::WaitsForAny, words)
 }
-/// `first_calls.json`. Nobody can give it more yet, so its second number only says which ones there can't be.
+/// `first_calls.json`: one of one has let its wait through, and gets more. How many it would have let through before comes in a register, and nobody looks there here.
+#[test]
+fn a_program_lets_more_through_a_semaphore() {
+    alone(|| {
+        let up = 0xdead_beef_0000_0000;
+        let one = 16;
+        let gives = |to: u64, more: i32| {
+            let words = [to, up | u64::from(more.cast_unsigned())];
+            asks(NtServiceId::LetsMoreThrough, words)
+        };
+        let all = [
+            asks(NtServiceId::MakesSemaphore, [1, 1]),
+            asks(NtServiceId::MakesEvent, [0, 0]),
+            wait(one, 0),
+            gives(one, 0),
+            gives(one, -1),
+            gives(one, 2),
+            gives(one, i32::MAX),
+            wait(one, 0),
+            gives(one, 1),
+            gives(one, 1),
+            wait(one, 0),
+            wait(one, 0),
+            gives(20, 1),
+            gives(24, 1),
+            close(one),
+            close(20),
+        ];
+        let machine = machine(1);
+        let found = found(&all, run(&machine, calls_with(&all, &[])));
+        const NONSENSE: (NtStatus, &str) = (
+            NtStatus::STATUS_INVALID_PARAMETER,
+            "none and fewer are nonsense",
+        );
+        const TOO_MANY: (NtStatus, &str) = (
+            NtStatus::STATUS_SEMAPHORE_LIMIT_EXCEEDED,
+            "that would be too many",
+        );
+        expect(
+            &found,
+            &[
+                (OK, "it's there"),
+                (OK, "an event"),
+                (OK, "the first one"),
+                NONSENSE,
+                NONSENSE,
+                TOO_MANY,
+                TOO_MANY,
+                (TIME_OVER, "all of that changed nothing"),
+                (OK, "one more"),
+                TOO_MANY,
+                (OK, "the one more"),
+                (TIME_OVER, "and nobody after it"),
+                (
+                    NtStatus::STATUS_OBJECT_TYPE_MISMATCH,
+                    "an event has no count",
+                ),
+                (NtStatus::STATUS_INVALID_HANDLE, "nothing is there"),
+                (OK, "it's closed"),
+                (OK, "it's closed"),
+            ],
+        );
+        nothing_is_left(machine);
+    })
+}
+/// `first_calls.json`.
 #[test]
 fn a_semaphore_lets_so_many_through() {
     alone(|| {
