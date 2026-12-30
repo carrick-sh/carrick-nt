@@ -13,7 +13,6 @@ fn test_process_memory_layout_conformance() {
     let handles = [20, 24, 28].map(NtHandle::from_raw);
     let its_data = AboveStacks {
         takes: 0x1_0000,
-        list: 0x20,
         files: 2,
     };
     let missing = MissingFunctions {

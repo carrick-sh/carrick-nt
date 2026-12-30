@@ -272,7 +272,15 @@ impl State {
         match was {
             At::Ends(list) => self.lists[list].is_lost = true,
             At::Makes(_, list) => self.lists[list].is_lost = true,
-            _ => {}
+            At::Nowhere
+            | At::Between
+            | At::Loads(..)
+            | At::Data(..)
+            | At::Begins(..)
+            | At::Unlocks
+            | At::Frees(_)
+            | At::Goes(..)
+            | At::Gone => {}
         }
         if let Some(list) = list {
             self.lists[list].is_lost = true
@@ -468,7 +476,14 @@ impl State {
             let is_done = match its.at {
                 At::Nowhere | At::Gone => true,
                 At::Between => its.does == scripts[me].len(),
-                _ => false,
+                At::Loads(..)
+                | At::Data(..)
+                | At::Begins(..)
+                | At::Unlocks
+                | At::Frees(_)
+                | At::Goes(..)
+                | At::Makes(..)
+                | At::Ends(_) => false,
             };
             assert!(is_done, "it waits for good");
         }

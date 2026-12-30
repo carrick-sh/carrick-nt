@@ -117,7 +117,7 @@ impl Chain for Lists {
     }
     fn gives_back(&mut self, data: GuestVa) {
         // SAFETY: `makes` has written it.
-        carrick_heap_back(unsafe { word_before(data).read() });
+        carrick_heap_back(unsafe { *word_before(data) });
     }
     fn word(&self, list: Its, number: Number) -> Option<GuestVa> {
         let its = list.0.words.get(number.place())?;
