@@ -28,6 +28,7 @@ pub mod mistakes;
 mod mutexes;
 mod nt;
 mod objects;
+mod pipes;
 mod port;
 mod reads;
 mod regs;

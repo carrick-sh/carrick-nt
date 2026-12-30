@@ -4,6 +4,7 @@ use crate::{
     door::{Early, OnTheStack, has_room, index_of, not_copied, probe_writable, range, says_how},
     files,
     nt::{NtThread, Readable},
+    pipes,
     regs::{AskedRegs, Call, NtRegs},
     stops::{Over, Stops},
 };
@@ -28,7 +29,7 @@ where
     let [handle, ..] = call.first;
     let input = match (me.process).readable(&mut cx.at, NtHandle::from_raw(handle))? {
         Readable::File(file) => return files::read(cx, me, &file, what),
-        Readable::Input(input) => input,
+        its @ (Readable::Input(_) | Readable::Pipe(_)) => its,
     };
     if what.offset != 0 {
         return Err(Early::Unwritten);
@@ -40,13 +41,20 @@ where
     if len > 0 && !wrong!(AReadLooksAtNothing) {
         has_room(cx, what.buffer, len)?
     }
-    // Nothing ever comes from nowhere, and that isn't an error of a pipe.
-    let input = input.ok_or(NtStatus::STATUS_END_OF_FILE)?;
-    let mut got = take(cx, me.stops(), &input, room)?;
-    if wrong!(TheEndIsEmpty) {
-        got = got.or(Some(0))
-    }
-    let got = got.ok_or(NtStatus::STATUS_PIPE_BROKEN)?;
+    let got = match input {
+        Readable::Pipe(end) => pipes::read(cx, me, &end, NtHandle::from_raw(handle), room)?,
+        Readable::Input(Some(input)) => {
+            let mut got = take(cx, me.stops(), &input, room)?;
+            if wrong!(TheEndIsEmpty) {
+                got = got.or(Some(0))
+            }
+            got.ok_or(NtStatus::STATUS_PIPE_BROKEN)?
+        }
+        // Nothing ever comes from nowhere, and that isn't an error of a pipe.
+        Readable::Input(None) | Readable::File(_) => {
+            return Err(NtStatus::STATUS_END_OF_FILE.into());
+        }
+    };
     (me.process.moved).with(&mut cx.at, |moved, _| moved.has_read(got));
     says_how(cx, to, got)
 }

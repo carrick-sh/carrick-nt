@@ -52,6 +52,8 @@ fn words(of: Win32Error) -> Option<&'static str> {
         Win32Error::INVALID_FLAGS => "The call was made with a flag that it doesn't know.",
         Win32Error::NO_UNICODE_TRANSLATION => "The text has letters that can't be any.",
         Win32Error::NOACCESS => "The program can't use the memory at this address.",
+        Win32Error::OPERATION_ABORTED => "Somebody has cancelled it before it was done.",
+        Win32Error::NOT_FOUND => "There is nothing to cancel.",
         Win32Error::NO_SYSTEM_RESOURCES => "The machine has no room for one more.",
         Win32Error::MUI_FILE_NOT_FOUND => "There are no words in this language.",
         Win32Error::MUI_FILE_NOT_LOADED => "There are no words for this error, in no language.",

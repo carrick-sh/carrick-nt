@@ -15,18 +15,10 @@ handlers, and a frame can take an exception. Programs that Go's compiler makes r
 (`go test -c`), as long as they need nothing that is missing here,
 such as the network, another program or a file that changes. Any other program from elsewhere won't run.
 
-- **`write_to_pipes.exe`** does not run on Carrick yet because `CreatePipe` is
-  not implemented in our `kernel32`. Another test (`a_write_to_a_closed_pipe_is_refused`
-  in `crates/carrick-nt/tests/calls.rs`) covers what Windows recorded for a pipe
-  that nobody reads.
-- **`write_partial.exe`** does not run on Carrick yet because `CreatePipe` is
-  not implemented in our `kernel32`. Another test
-  (`a_partially_mapped_buffer_writes_nothing` in `crates/carrick-nt/tests/calls.rs`)
-  covers what Windows recorded when only the first part of a buffer is mapped.
+- **`write_partial.exe` and `pipes_and_words.exe`** run until they call `PeekNamedPipe` and `LocalFree`, which our `kernel32` doesn't
+  have. A test compares what they say until then.
 - **`exceptions_stack.exe`, `image_rules.exe`, `memory_rules.exe`,
   `waits_many.exe`, `thread_control.exe`, `file_rules.exe`,
-  `pipes_and_words.exe`, `pipe_rules.exe`, `address_waits.exe`,
-  `address_rules.exe`,
   `machine_says.exe`, `last_one.exe`, `pipe_edges.exe`, `pipe_handles.exe`,
   `pipe_and_end.exe` and `completion_port_threads.exe`** each ask real Windows about one subject, and it
   has answered. No test runs them on Carrick yet, and our `kernel32` doesn't have
