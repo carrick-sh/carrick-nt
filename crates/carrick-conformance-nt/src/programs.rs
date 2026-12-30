@@ -387,6 +387,12 @@ pub const NODE_READS: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/node_reads",
     kind: Kind::Program,
 };
+/// The edges of a step up a stack, and of putting a thread elsewhere.
+pub const STEP_EDGES: Kept = Kept {
+    file: "step_edges.exe",
+    package: "crates/carrick-conformance-nt/fixtures/step_edges",
+    kind: Kind::Program,
+};
 /// Code that a program has written itself, and the table with which it tells Windows about its functions.
 pub const OWN_CODE: Kept = Kept {
     file: "own_code.exe",
@@ -705,7 +711,7 @@ pub const WINMM: Kept = Kept {
     package: "crates/carrick-winmm",
     kind: Kind::Library,
 };
-pub const ALL: [Kept; 103] = [
+pub const ALL: [Kept; 104] = [
     HELLO_CONSOLE,
     ECHO_CMDLINE_ENV,
     START_STATE,
@@ -763,6 +769,7 @@ pub const ALL: [Kept; 103] = [
     NODE_PRINTS,
     NODE_READS,
     OWN_CODE,
+    STEP_EDGES,
     LATE_WAKES,
     NULL_DEVICE,
     WHAT_FOLLOWS,
@@ -831,7 +838,7 @@ const fn ends(name: &'static str, kept: Kept, words: &'static [&'static str]) ->
     Recording { name, kept, words }
 }
 /// Every recording that there must be.
-pub const RECORDINGS: [Recording; 219] = [
+pub const RECORDINGS: [Recording; 226] = [
     plain("hello_console", HELLO_CONSOLE),
     Recording {
         name: "echo_cmdline_env",
@@ -994,6 +1001,13 @@ pub const RECORDINGS: [Recording; 219] = [
     ends("own_code-odd", OWN_CODE, &["odd"]),
     ends("own_code-many", OWN_CODE, &["many"]),
     ends("own_code-none", OWN_CODE, &["none"]),
+    plain("step_edges", STEP_EDGES),
+    ends("step_edges-three", STEP_EDGES, &["three"]),
+    ends("step_edges-depth", STEP_EDGES, &["depth"]),
+    ends("step_edges-changes", STEP_EDGES, &["changes"]),
+    ends("step_edges-jumps", STEP_EDGES, &["jumps"]),
+    ends("step_edges-elsewhere", STEP_EDGES, &["elsewhere"]),
+    ends("step_edges-parts", STEP_EDGES, &["parts"]),
     plain("late_wakes", LATE_WAKES),
     ends("late_wakes-failed", LATE_WAKES, &["failed"]),
     ends("late_wakes-denies", LATE_WAKES, &["denies"]),
