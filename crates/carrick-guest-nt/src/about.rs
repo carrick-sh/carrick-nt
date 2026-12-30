@@ -225,6 +225,7 @@ impl OfAHandle {
     fn says<S: Sys>(self, at: &mut At<'_, Top>, its: &Object<S>) -> Result<Says, Early> {
         let refused = |why: NtStatus| Err(why.into());
         match (self, its) {
+            // So the functions below never see one of these.
             (_, Object::Waitable(_) | Object::Port(_)) => {
                 refused(NtStatus::STATUS_OBJECT_TYPE_MISMATCH)
             }
@@ -256,7 +257,8 @@ fn mode_of<S: Sys>(its: &Object<S>) -> u32 {
     const WAITS: u32 = 0x20;
     match its {
         Object::File(its) if !its.waits() => 0,
-        _ => WAITS,
+        Object::Input(_) | Object::Output(_) | Object::File(_) | Object::Nothing(_) => WAITS,
+        Object::Waitable(_) | Object::Port(_) => 0,
     }
 }
 /// Bare: `FILE_ACCESS_INFORMATION`.
@@ -299,7 +301,8 @@ fn device_of<S: Sys>(its: &Object<S>) -> Device {
     let (kind, characteristics) = match its {
         Object::Input(Some(_)) | Object::Output(Some(_)) => (0x11, 0x2_0000),
         Object::Input(None) | Object::Output(None) | Object::Nothing(_) => (0x15, 0x100),
-        _ => (0x7, 0x2_0020),
+        Object::File(_) => (0x7, 0x2_0020),
+        Object::Waitable(_) | Object::Port(_) => (0, 0),
     };
     Device {
         kind,

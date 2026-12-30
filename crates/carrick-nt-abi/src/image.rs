@@ -67,7 +67,6 @@ pub struct Image<'a>(Form<'a>);
 enum Form<'a> {
     Memory(&'a [u8]),
     File(&'a [Part<'a>]),
-    Two([Part<'a>; 2]),
 }
 impl<'a> Image<'a> {
     /// Bare: `bytes` is all that lies there, from the image's first byte on.
@@ -77,10 +76,6 @@ impl<'a> Image<'a> {
     /// If two parts have the same place, the first one counts.
     pub fn in_file(parts: &'a [Part<'a>]) -> Image<'a> {
         Image(Form::File(parts))
-    }
-    /// Somebody has copied two pieces of it, and nothing else is there.
-    pub fn of_two(parts: [Part<'a>; 2]) -> Image<'a> {
-        Image(Form::Two(parts))
     }
     /// Whether there is a byte at this place.
     pub fn has(&self, at: Rva) -> bool {
@@ -103,7 +98,6 @@ impl<'a> Image<'a> {
                 parts,
                 ..Part::find(parts, at)?
             }),
-            Form::Two(parts) => Part::find(&parts, at),
         }
     }
 }
