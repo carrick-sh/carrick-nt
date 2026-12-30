@@ -7,8 +7,8 @@ use carrick_nt::{Folder, IfMissing, Parameters, Program};
 use carrick_wire::bytes_of;
 use common::*;
 use small::{
-    ADDS_10, ANSWER_IS_FIRST, CALLS_ANSWER, Does, ENTERS, LEAVES, PLACE_IS_FIRST, SAYS,
-    SEVEN_IS_SECOND, Wants, library, program,
+    ADDS_10, ANSWER_IS_FIRST, CALLS_ANSWER, Does, ENTERS, LEAVES, Offers, PLACE_IS_FIRST, SAYS,
+    SEVEN_IS_SECOND, Small, Wants, library, program,
 };
 
 const AT: &str = r"C:\app\p.exe";
@@ -17,11 +17,22 @@ fn beside(own: Vec<u8>) -> Folder {
     let a = [ENTERS, Does::Calls(0), ADDS_10, LEAVES];
     let a = library(&[("carrick_b.dll", &[SAYS])], &a).file();
     let b = library(&[], &[ENTERS, Does::Counts, LEAVES]).file();
+    let sends_on = |to| {
+        let names_b = [("carrick_b.dll", &[][..])];
+        let its = Small {
+            offers: Offers::Elsewhere("says", to),
+            ..library(&names_b, &[LEAVES])
+        };
+        its.file()
+    };
     let mut files = Folder::default();
     for (path, file) in [
         ("app/p.exe", own),
         ("app/carrick_a.dll", a),
         ("Windows/System32/carrick_b.dll", b),
+        ("app/by_name.dll", sends_on("carrick_b.says")),
+        ("app/by_number.dll", sends_on("carrick_b.#7")),
+        ("app/to_nobody.dll", sends_on("carrick_a.says")),
     ] {
         files.file(path, file).expect("a name")
     }
@@ -128,10 +139,9 @@ fn a_program_finds_a_library_that_is_there() {
         ends_with(&wants, &does, 1)
     }
 }
-/// A library that the program has brought along has numbers of its own, and nobody has written yet how to find a function by one. So the error is another
-/// one than for a library of ours, where no number is right.
+/// A library that the program has brought along has numbers of its own. In a library of ours no number is right.
 #[test]
-fn a_number_in_a_library_of_its_own_is_not_written_yet() {
+fn a_function_is_found_by_its_number() {
     let names = [
         "GetModuleHandleA",
         "GetProcAddress",
@@ -140,7 +150,11 @@ fn a_number_in_a_library_of_its_own_is_not_written_yet() {
     ];
     let names = names.map(Wants::Name);
     let wants: [(&str, &[Wants]); 2] = [("KERNEL32.dll", &names), ("carrick_a.dll", &[])];
-    for (name, error) in [("carrick_a.dll", 1), ("kernel32.dll", 182)] {
+    // The function gives back 11, and the error is 182.
+    for (name, then, code) in [
+        ("carrick_a.dll", CALLS_ANSWER, 11),
+        ("kernel32.dll", Does::Calls(2), 182),
+    ] {
         let does = [
             ENTERS,
             Does::First(name),
@@ -148,11 +162,41 @@ fn a_number_in_a_library_of_its_own_is_not_written_yet() {
             PLACE_IS_FIRST,
             SEVEN_IS_SECOND,
             Does::Calls(1),
-            Does::Calls(2),
+            then,
             ANSWER_IS_FIRST,
             Does::Calls(3),
         ];
-        ends_with(&wants, &does, error)
+        ends_with(&wants, &does, code)
+    }
+}
+/// A library says that its function is another one's. The program gets that one, if the other library is there.
+#[test]
+fn a_program_is_sent_on_to_another_library() {
+    let names = [
+        "GetModuleHandleA",
+        "GetProcAddress",
+        "GetLastError",
+        "ExitProcess",
+    ];
+    let names = names.map(Wants::Name);
+    for (name, then, code) in [
+        ("by_name.dll", CALLS_ANSWER, 1),
+        ("by_number.dll", CALLS_ANSWER, 1),
+        ("to_nobody.dll", Does::Calls(2), 126),
+    ] {
+        let wants: [(&str, &[Wants]); 2] = [("KERNEL32.dll", &names), (name, &[])];
+        let does = [
+            ENTERS,
+            Does::First(name),
+            Does::Calls(0),
+            PLACE_IS_FIRST,
+            Does::Second("says"),
+            Does::Calls(1),
+            then,
+            ANSWER_IS_FIRST,
+            Does::Calls(3),
+        ];
+        ends_with(&wants, &does, code)
     }
 }
 /// "STATUS_ENTRYPOINT_NOT_FOUND": what a program ends with on Windows if a library doesn't have a function that it names.
