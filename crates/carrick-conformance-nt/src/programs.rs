@@ -735,9 +735,16 @@ pub const LATE_LINKED: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/late_linked",
     kind: Kind::Program,
 };
-pub const ALL: [Kept; 108] = [
+/// What Windows says of libraries that a program loads while it runs.
+pub const LATE_LIBRARIES: Kept = Kept {
+    file: "late_libraries.exe",
+    package: "crates/carrick-conformance-nt/fixtures/late_libraries",
+    kind: Kind::Program,
+};
+pub const ALL: [Kept; 109] = [
     LATE_LINKED,
     LATE_DATA,
+    LATE_LIBRARIES,
     HELLO_CONSOLE,
     ECHO_CMDLINE_ENV,
     START_STATE,
@@ -866,9 +873,10 @@ const fn ends(name: &'static str, kept: Kept, words: &'static [&'static str]) ->
     Recording { name, kept, words }
 }
 /// Every recording that there must be.
-pub static RECORDINGS: [Recording; 233] = [
+pub static RECORDINGS: [Recording; 234] = [
     plain("late_linked", LATE_LINKED),
     plain("late_data", LATE_DATA),
+    plain("late_libraries", LATE_LIBRARIES),
     plain("hello_console", HELLO_CONSOLE),
     Recording {
         name: "echo_cmdline_env",

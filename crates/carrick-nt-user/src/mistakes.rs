@@ -124,6 +124,10 @@ carrick_wire::mistakes! {
     ATextIsAFunction => ["carrick-nt-user a_function_has_its_exact_name" says "a text is no function"];
     /// A name belongs to a function behind the last one.
     ATableHasNoEnd => ["carrick-nt-user a_function_has_its_exact_name" says "there is no such number"];
+    /// A library's first function has the number 5, and whoever asks for 5 gets the sixth.
+    NumbersBeginAtNothing => ["carrick-nt-user a_function_has_a_number" says "the number is the library's own"];
+    /// A library sends a program on to one that sends it on again.
+    OnceIsEnough => ["carrick-nt-user a_program_is_sent_on" says "it's sent on 16 times"];
     /// A text has as many letters as there is room for, and its zero is written behind that.
     TheZeroNeedsNoRoom => ["carrick-nt-user a_text_needs_room_for_its_zero" says "with its zero"];
     /// A path that only begins like the folder is a path into it.
@@ -275,6 +279,10 @@ carrick_wire::mistakes! {
     AWakeLeavesTheNumber => ["carrick-nt-user small::model::a_wake_before_the_sleep_isnt_lost" says "deadlock"];
     /// Nobody waits for a condition any more, and it isn't 0.
     AConditionStaysUsed => ["carrick-nt-user small::model::the_last_of_a_round_meets_the_first_of_the_next" says "the condition isn't as at the beginning"];
+    /// Whoever wakes all wakes the first one only.
+    AWakeForAllIsForOne => ["carrick-nt-user small::model::a_wake_for_all_is_for_those_who_share_too" says "deadlock"];
+    /// One whose time is over leaves the condition as if nobody waited any more.
+    WhoIsLateGoesAsTheLast => ["carrick-nt-user small::model::a_time_that_ends_meets_a_wake" says "deadlock"];
     /// Two threads do the work that is done once.
     TwoDoTheWork => ["carrick-nt-user small::model::work_is_done_once" says "nobody else can end it"];
     /// The work has failed, and the next one hears that it's done.

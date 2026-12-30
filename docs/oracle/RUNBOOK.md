@@ -218,6 +218,7 @@ for word in wait vectors; do
 done
 capture late_data --timeout 120
 capture late_linked --timeout 120
+capture late_libraries --timeout 120
 capture echo_cmdline_env --app-args "arg1 arg2" --env CARRICK_TEST=differential_witness
 ```
 
@@ -229,6 +230,7 @@ capture echo_cmdline_env --app-args "arg1 arg2" --env CARRICK_TEST=differential_
 | `wide_exit` | whether all 32 bits of an exit code arrive, and with which sign |
 | `returns` | whether a process ends with what its entry point returns |
 | `faults` | the exit code after a fault that nobody handles, and whether anything goes to the error output |
+| `late_libraries` | how libraries that a program loads while it runs are counted; who hears of their start and of their end; what other threads see while a `DllMain` runs; what follows if one says no or a file is missing; two files with one name; and what happens to all that as the program ends. It makes the libraries itself below the folder for temporary files, and takes them away again. It starts itself three times. It ends with 9 if something can't be asked, and says what. Then it's no recording |
 | `write_edges` | what `NtWriteFile` answers if something is wrong, in which order it looks, and when it writes the status block |
 | `write_to_pipes` | the same for a pipe that nobody reads, and for the end that is only for reading. Our own libraries can't run this one yet |
 | `write_partial` | what `NtWriteFile` answers when only the first part of the buffer is mapped, on a file and on a pipe. Our own libraries can't run this one yet |
