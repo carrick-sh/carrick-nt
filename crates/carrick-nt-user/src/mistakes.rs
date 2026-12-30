@@ -308,7 +308,7 @@ carrick_wire::mistakes! {
     /// Whoever gives a slot back finds no value, and doesn't look whether its thread is in the function with it.
     AValueThatIsGoneIsForgotten => ["carrick-nt-user told::model::a_value_is_told_once" says "the function runs, and its slot is back already"];
     /// Whoever gives a slot back tells a value, and doesn't look whether another one is there by then.
-    WhatIsSetMeanwhileIsForgotten => ["carrick-nt-user told::a_value_that_is_set_meanwhile_is_told_too" says "what the function hears"];
+    WhatIsSetMeanwhileIsForgotten => ["carrick-nt-user a_value_that_is_set_meanwhile_is_told_too" says "what the function hears"];
     /// A slot's function ends its thread while somebody waits for the slot. The thread comes out of the function for a moment before the value is told again, and the other one misses it.
     AnEndBeginsAnewUnseen => ["carrick-nt-user told::model::nobody_misses_a_function_that_begins_anew" says "the function runs, and its slot is back already"];
     /// A slot has come back, and whoever has waited for that sleeps on.
