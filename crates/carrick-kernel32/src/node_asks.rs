@@ -195,3 +195,14 @@ pub extern "system" fn CreateFileMappingW(
 pub unsafe extern "system" fn FreeLibraryAndExitThread(_library: GuestVa, code: u32) -> ! {
     ExitThread(code)
 }
+
+/// Names of files are in the letters of the system, and not in those of an old console. Only `SetFileApisToOEM` would change that, and nobody has it here.
+///
+/// Who calls it: `node.exe` v26.15.1, once its script comes from a file.
+///
+/// Citations:
+/// - Microsoft Learn: AreFileApisANSI function
+#[no_mangle]
+pub extern "system" fn AreFileApisANSI() -> i32 {
+    1
+}

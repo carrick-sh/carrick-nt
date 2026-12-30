@@ -268,6 +268,10 @@ carrick_wire::mistakes! {
     ];
     /// `NtQueryInformationFile` writes what it knows, however little room there is.
     AModeNeedsNoRoom => ["carrick-nt what_a_program_hears_of_a_file" says "too little room"];
+    /// The name of a file has no room, and the program doesn't hear that.
+    ACutNameLooksWhole => ["carrick-nt a_handle_says_what_libuv_asks" says "it isn't as on Windows"];
+    /// Each name in a folder begins four bytes too late, where a longer kind of entry has it.
+    APlainEntryHasOneNumberMore => ["carrick-nt a_folder_has_its_names_as_on_windows" says "it isn't as on Windows"];
     /// Whoever looks for a file goes through a folder without a pause, however many names it has.
     ALongFolderIsOneStep => ["carrick-guest-nt files::tests::a_long_folder_can_be_left" says "it has looked at all names, and nobody wants it"];
     /// The same for a path through many folders, each of them short.

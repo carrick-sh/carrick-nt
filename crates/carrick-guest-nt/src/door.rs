@@ -1,6 +1,7 @@
 //! What each call does. Every number that isn't here is counted and refused.
 use crate::{
-    about, exception, files, handlers,
+    about::{self, OfAHandle},
+    exception, files, handlers,
     memory::{self, Touched},
     mutexes,
     nt::NtThread,
@@ -45,7 +46,8 @@ where
         Some(NtServiceId::NtTerminateProcess) => terminate_process(cx, call),
         Some(NtServiceId::NtWriteFile) => write_file(cx, me, call),
         Some(NtServiceId::NtReadFile) => reads::read_file(cx, me, call),
-        Some(NtServiceId::TellsFile) => about::tell_file(cx, me, call),
+        Some(NtServiceId::TellsFile) => about::tell_file(cx, me, call, OfAHandle::numbered),
+        Some(NtServiceId::TellsVolume) => about::tell_file(cx, me, call, OfAHandle::of_a_volume),
         Some(NtServiceId::GoesOn) => exception::goes_on(cx, call.first),
         Some(NtServiceId::NobodyTookIt) => Err(exception::nobody_took_it(cx, me, call.first)),
         Some(NtServiceId::NtClose) => close(cx, me, call),
@@ -301,9 +303,18 @@ fn read_stack<S: Sys, T: Record>(cx: &mut Cx<'_, S>, stack: Option<UserVa>) -> R
 /// Bare: a count of bytes.
 #[inline(never)]
 pub(crate) fn says_how<S: Sys>(cx: &mut Cx<'_, S>, to: UserRange, len: usize) -> Result<(), Early> {
+    says_status(cx, to, NtStatus::STATUS_SUCCESS, len)
+}
+/// The same with another end that still counts as an answer.
+pub(crate) fn says_status<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    to: UserRange,
+    status: NtStatus,
+    len: usize,
+) -> Result<(), Early> {
     let mut to = Transfer::new(&cx.space, to);
     let done = StatusBlock {
-        status: NtStatus::STATUS_SUCCESS.as_u32().into(),
+        status: status.as_u32().into(),
         information: len as u64,
     };
     sent(done, |from| to.put(&mut cx.at, &cx.me, from)).map_err(|why| not_copied(cx, why))

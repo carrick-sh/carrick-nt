@@ -166,6 +166,7 @@ fn test_guest_dlls_architecture_and_exports() {
             "AcquireSRWLockShared",
             "AddVectoredContinueHandler",
             "AddVectoredExceptionHandler",
+            "AreFileApisANSI",
             "CancelWaitableTimer",
             "CloseHandle",
             "CreateDirectoryW",

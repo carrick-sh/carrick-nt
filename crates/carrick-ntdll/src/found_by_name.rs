@@ -17,10 +17,6 @@ not_written! {
     NtDeviceIoControlFile;
     /// Microsoft Learn: NtSetInformationFile function.
     NtSetInformationFile;
-    /// Microsoft Learn: NtQueryVolumeInformationFile function.
-    NtQueryVolumeInformationFile;
-    /// Microsoft Learn: NtQueryDirectoryFile function.
-    NtQueryDirectoryFile;
     /// Microsoft Learn: NtQuerySystemInformation function.
     NtQuerySystemInformation;
     /// Microsoft Learn: NtQueryInformationProcess function.

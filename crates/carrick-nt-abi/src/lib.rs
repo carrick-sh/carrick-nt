@@ -29,7 +29,7 @@ pub mod zone;
 
 // Re-export primary types for ease of use
 pub use error::Win32Error;
-pub use file::{FileFacts, FolderEntry, Opens};
+pub use file::{FileFacts, FolderEntry, Lists, Opens, VOLUME_NUMBER};
 pub use handle::NtHandle;
 pub use handlers::{End, Fails, List, Turn};
 pub use image::{Bytes, Image, NoText, Part, Rva};

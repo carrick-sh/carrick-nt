@@ -120,6 +120,32 @@ pub unsafe extern "system" fn NtQueryInformationFile(
     );
 }
 
+/// Issues Carrick NT syscall 62 (`NtQueryVolumeInformationFile`).
+///
+/// libuv calls it for each `stat` (`fs__stat_handle` in `deps/uv/src/win/fs.c`, Node v26.15.1).
+///
+/// Citations:
+/// - Microsoft Learn: NtQueryVolumeInformationFile function
+///
+/// # Safety
+/// There has to be room for so many bytes.
+#[no_mangle]
+#[unsafe(naked)]
+pub unsafe extern "system" fn NtQueryVolumeInformationFile(
+    _file_handle: NtHandle,
+    _io_status_block: *mut IoStatusBlock,
+    _to: GuestVa,
+    _length: u32,
+    _class: u32,
+) -> NtStatus {
+    core::arch::naked_asm!(
+        "mov r10, rcx",
+        "mov eax, 62", // NtServiceId::TellsVolume
+        "syscall",
+        "ret",
+    );
+}
+
 /// Issues Carrick NT syscall 1 (`NtTerminateProcess`).
 ///
 /// On x86_64 Microsoft calling convention:

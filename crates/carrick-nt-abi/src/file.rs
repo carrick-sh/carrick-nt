@@ -82,3 +82,46 @@ pub struct FolderEntry {
     pub more_len: u32,
 }
 const _: () = assert!(size_of::<FolderEntry>() == 68);
+
+/// The number of the volume that has all of our files. It says "NT" and is ours.
+pub const VOLUME_NUMBER: u32 = 0x4e54_0001;
+
+/// Our own: how a program wants the names of a folder.
+///
+/// Bare: bits.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Lists(u32);
+impl Lists {
+    /// From the place where the list before has ended, each as a [`FolderEntry`].
+    pub const ON: Lists = Lists(0);
+    /// From the first name on.
+    pub const ANEW: Lists = Lists(1);
+    /// Each as a `FILE_DIRECTORY_INFORMATION`: that is a [`FolderEntry`] without its last number, and the name follows at once.
+    pub const PLAIN: Lists = Lists(2);
+    /// Bare: as our `ntdll` has written it.
+    pub const fn from_u32(bits: u32) -> Lists {
+        Lists(bits)
+    }
+    /// Bare: as above.
+    pub const fn as_u32(self) -> u32 {
+        self.0
+    }
+    /// Both.
+    #[must_use]
+    pub const fn with(self, other: Lists) -> Lists {
+        Lists(self.0 | other.0)
+    }
+    /// Whether it says so.
+    pub const fn has(self, other: Lists) -> bool {
+        self.0 & other.0 == other.0
+    }
+    /// Bare: where the name begins in an entry, in bytes.
+    pub const fn name_at(self) -> usize {
+        if self.has(Lists::PLAIN) {
+            64
+        } else {
+            size_of::<FolderEntry>()
+        }
+    }
+}

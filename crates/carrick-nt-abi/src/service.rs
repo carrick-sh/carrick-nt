@@ -113,7 +113,7 @@ pub enum NtServiceId {
     /// Our own: a handle, and where its [`FileFacts`](crate::FileFacts) go.
     TellsFacts = 43,
     /// Our own: the next names of a folder, each as a [`FolderEntry`](crate::FolderEntry). A handle, where they go, how many bytes there are, and
-    /// whether it begins again. It gives back how many bytes have come.
+    /// [how](crate::Lists). It gives back how many bytes have come.
     ListsFolder = 44,
     /// Our own: the program's current folder has this path from now on. Where it is, and how many units it has. The kernel only keeps it.
     KeepsFolder = 45,
@@ -155,6 +155,8 @@ pub enum NtServiceId {
     RemovesTable = 60,
     /// Which table has an address, and where the answer goes: a [`FunctionTable`](crate::FunctionTable).
     FindsTable = 61,
+    /// What a program can hear of the volume below an open file (`NtQueryVolumeInformationFile`).
+    TellsVolume = 62,
 }
 
 impl NtServiceId {
@@ -223,6 +225,7 @@ impl NtServiceId {
             59 => Some(Self::AddsTable),
             60 => Some(Self::RemovesTable),
             61 => Some(Self::FindsTable),
+            62 => Some(Self::TellsVolume),
             _ => None,
         }
     }
@@ -298,6 +301,7 @@ impl fmt::Debug for NtServiceId {
             Self::AddsTable => write!(f, "AddsTable (59)"),
             Self::RemovesTable => write!(f, "RemovesTable (60)"),
             Self::FindsTable => write!(f, "FindsTable (61)"),
+            Self::TellsVolume => write!(f, "TellsVolume (62)"),
         }
     }
 }
@@ -366,6 +370,7 @@ impl fmt::Display for NtServiceId {
             Self::AddsTable => write!(f, "AddsTable"),
             Self::RemovesTable => write!(f, "RemovesTable"),
             Self::FindsTable => write!(f, "FindsTable"),
+            Self::TellsVolume => write!(f, "TellsVolume"),
         }
     }
 }

@@ -1,6 +1,6 @@
 //! What our `kernel32` asks the kernel about files. `services!` has those that give nothing back.
 use crate::asks;
-use carrick_nt_abi::{GuestVa, NtHandle, NtServiceId, NtStatus, Opens};
+use carrick_nt_abi::{GuestVa, IoStatusBlock, Lists, NtHandle, NtServiceId, NtStatus, Opens};
 
 /// One word that a call gives back, if it's done.
 ///
@@ -42,16 +42,21 @@ unsafe extern "system" fn carrick_move_in_file(
     let words = [file.as_u64(), by as u64, from.into(), 0];
     gives(asks(NtServiceId::MovesInFile, words), to, |now| now)
 }
-/// The next names of a folder: where they go, how many bytes there are, and whether it begins again. `to` says how many bytes have come.
+/// The next names of a folder: where they go, how many bytes there are, and from where on. `to` says how many bytes have come.
 #[no_mangle]
 unsafe extern "system" fn carrick_list_folder(
     folder: NtHandle,
     room: GuestVa,
     len: u32,
-    again: u32,
+    how: Lists,
     to: *mut u64,
 ) -> NtStatus {
-    let words = [folder.as_u64(), room.as_u64(), len.into(), again.into()];
+    let words = [
+        folder.as_u64(),
+        room.as_u64(),
+        len.into(),
+        how.as_u32().into(),
+    ];
     gives(asks(NtServiceId::ListsFolder, words), to, |len| len)
 }
 /// The path of the current folder below the drive, and how many units it has.
@@ -59,4 +64,48 @@ unsafe extern "system" fn carrick_list_folder(
 unsafe extern "system" fn carrick_tell_folder(path: *mut u16, to: *mut u64) -> NtStatus {
     let words = [path as u64, 0, 0, 0];
     gives(asks(NtServiceId::TellsFolder, words), to, |len| len)
+}
+/// The next names of a folder. libuv lists one so (`fs__scandir` in `deps/uv/src/win/fs.c`, Node v26.15.1), and nobody on our way asks for a single name, for those that fit a pattern, or
+/// for another kind of entry. Whoever does hears that nobody has written it.
+///
+/// Citations:
+/// - Microsoft Learn: NtQueryDirectoryFile function
+///
+/// # Safety
+/// The places for the block and for the names have to be there.
+#[no_mangle]
+unsafe extern "system" fn NtQueryDirectoryFile(
+    folder: NtHandle,
+    event: NtHandle,
+    then: GuestVa,
+    with: GuestVa,
+    block: *mut IoStatusBlock,
+    room: GuestVa,
+    len: u32,
+    class: u32,
+    only_one: u8,
+    pattern: GuestVa,
+    anew: u8,
+) -> NtStatus {
+    /// `FileDirectoryInformation`.
+    const PLAIN: u32 = 1;
+    // The page's structure has 72 bytes, with one letter of the name.
+    if len < 72 {
+        return NtStatus::STATUS_INFO_LENGTH_MISMATCH;
+    }
+    let waits = event.as_u64() | then.as_u64() | with.as_u64() == 0;
+    if class != PLAIN || only_one != 0 || pattern.as_u64() != 0 || !waits {
+        return NtStatus::STATUS_NOT_IMPLEMENTED;
+    }
+    let from = if anew == 0 { Lists::ON } else { Lists::ANEW };
+    let mut count = 0;
+    let status = carrick_list_folder(folder, room, len, from.with(Lists::PLAIN), &mut count);
+    match status {
+        NtStatus::STATUS_SUCCESS => block.write(IoStatusBlock::success(count)),
+        NtStatus::STATUS_NO_MORE_FILES | NtStatus::STATUS_INVALID_PARAMETER => {
+            block.write(IoStatusBlock::error(status))
+        }
+        _ => {}
+    }
+    status
 }
