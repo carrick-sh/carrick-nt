@@ -523,12 +523,12 @@ impl<S: Sys> ProcessRole<S> for NtProcess<S> {
         if wrong!(AHandleIsKept) {
             #[expect(clippy::mem_forget, reason = "that's the mistake")]
             core::mem::forget(its);
-            return;
-        }
-        for (nth, held) in its.apart().enumerate() {
-            port::let_go_at_the_end(last, held.object);
-            if nth % IN_ONE_STRETCH == IN_ONE_STRETCH - 1 {
-                last.pauses()
+        } else {
+            for (nth, held) in its.apart().enumerate() {
+                port::let_go_at_the_end(last, held.object);
+                if nth % IN_ONE_STRETCH == IN_ONE_STRETCH - 1 {
+                    last.pauses()
+                }
             }
         }
         let its = (self.handlers).with(&mut last.at(), |its, _| {
