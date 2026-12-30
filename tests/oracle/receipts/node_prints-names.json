@@ -1,0 +1,50 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "node_prints",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "e73994cdc0e0c0667732a682979ac325981c4b2b5a825242ff1c7bbb8d20a97a",
+    "binary_hash_sha256": "1d07c0f7a6cc272f4d712369fa38d07f94470b1d049edfa25c415c80b59d89dc",
+    "captured_at_utc": "2026-12-30T01:12:20Z",
+    "runs": 20,
+    "took_ms": [
+      5148,
+      5440,
+      4425,
+      4735,
+      5432,
+      4002,
+      3945,
+      6030,
+      3247,
+      3013,
+      2807,
+      3539,
+      4592,
+      3386,
+      3999,
+      2739,
+      3140,
+      3328,
+      3304,
+      4222
+    ]
+  },
+  "execution": {
+    "command": [
+      "node_prints.exe",
+      "names"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "memory with a name: null false error 0\r\n  it can be seen: true\r\n  there: state 0x1000 protection 0x4, made with 0x4, 0x1000 bytes\r\n  gone: 1 error 777\r\n",
+    "stdout_base64": "bWVtb3J5IHdpdGggYSBuYW1lOiBudWxsIGZhbHNlIGVycm9yIDANCiAgaXQgY2FuIGJlIHNlZW46IHRydWUNCiAgdGhlcmU6IHN0YXRlIDB4MTAwMCBwcm90ZWN0aW9uIDB4NCwgbWFkZSB3aXRoIDB4NCwgMHgxMDAwIGJ5dGVzDQogIGdvbmU6IDEgZXJyb3IgNzc3DQo=",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}
