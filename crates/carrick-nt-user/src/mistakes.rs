@@ -128,6 +128,22 @@ carrick_wire::mistakes! {
     NumbersBeginAtNothing => ["carrick-nt-user a_function_has_a_number" says "the number is the library's own"];
     /// A library sends a program on to one that sends it on again.
     OnceIsEnough => ["carrick-nt-user a_program_is_sent_on" says "it's sent on 16 times"];
+    /// Somebody without the lock counts on a library whose function hasn't said yes.
+    AnybodyHasAnUnbegunOne => ["carrick-nt-user late::model::a_load_fails" says "somebody has it, and it isn't there"];
+    /// The count of a library that goes comes up again.
+    ALibraryComesBackFromNothing => ["carrick-nt-user late::model::one::whoever_has_counted_reads_what_is_there" says "it reads where nothing is"];
+    /// Whoever counts to 0 doesn't have the lock.
+    AnybodyTakesTheLastOne => ["carrick-nt-user late::model::a_last_free_meets_a_load" says "it's there and nobody wants it"];
+    /// A library said no to its beginning, and doesn't hear of its end.
+    WhoeverSaidNoHearsNothing => ["carrick-nt-user late::model::a_load_fails" says "it goes and hears nothing"];
+    /// The program ends, and a library hears of that again and again.
+    AnEndIsHeardTwice => ["carrick-nt-user late::model::a_load_fails" says "it hears twice that it ends"];
+    /// What others need goes before them.
+    TheFirstOneGoesFirst => ["carrick-nt-user late::model::the_program_ends" says "what it needs has ended"];
+    /// A thread has ended in the middle of a load, and the next one finds the library as if it could begin.
+    NobodyLooksWhatIsLeft => ["carrick-nt-user late::model::a_thread_ends_in_the_middle" says "none is left behind"];
+    /// A library's function loads one that needs this library, and then says no.
+    ALoadNeedsWhatHasNotBegun => ["carrick-nt-user late::model::a_function_loads_another_one" says "it goes on without what it needs"];
     /// A text has as many letters as there is room for, and its zero is written behind that.
     TheZeroNeedsNoRoom => ["carrick-nt-user a_text_needs_room_for_its_zero" says "with its zero"];
     /// A path that only begins like the folder is a path into it.

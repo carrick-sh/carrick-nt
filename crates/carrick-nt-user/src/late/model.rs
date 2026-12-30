@@ -1,0 +1,778 @@
+//! The rules of [`late`](super) themselves, taken through every order in which a few threads can load, free, look and end.
+//!
+//! **What is one step:** each look at a count together with its change ([`up`] and [`down`]); a store into the table or out of it; a look into the table; one call of a
+//! library's function; memory that comes or goes; and whoever takes the lock or lets it go. Between any two of them everybody else may run, or stand still for good:
+//! an order in which one thread does nothing while the others come to their end is among all orders. What the lock's owner changes where nobody else can look is in the
+//! step beside it.
+//!
+//! The search sees every state that can come of that, so it's complete for these few calls. Reading and checking files isn't in it: nobody else sees that.
+extern crate std;
+use super::*;
+use std::{collections::BTreeSet, vec, vec::Vec};
+
+/// A library by its name, and one that has come.
+type Name = usize;
+type Id = usize;
+
+/// What a library's function does as it begins.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Begins {
+    Yes,
+    No,
+    /// It ends its thread.
+    Leaves,
+    /// It loads another one, and then says yes or no.
+    LoadsAnd(Name, bool),
+    /// It ends the program.
+    Exits,
+}
+/// And as it ends.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Ends {
+    Quietly,
+    Leaves,
+}
+struct Library {
+    needs: &'static [Name],
+    begins: Begins,
+    ends: Ends,
+}
+const fn library(needs: &'static [Name], begins: Begins) -> Library {
+    Library {
+        needs,
+        begins,
+        ends: Ends::Quietly,
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Does {
+    Loads(Name),
+    /// What it loaded last and still has. Nothing if that didn't come.
+    Frees,
+    /// The address of a function, without having loaded the library.
+    Asks(Name),
+    /// It has an exception in this library, and looks for it.
+    Fails(Name),
+    Exits,
+}
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct Record {
+    name: Name,
+    born: Born,
+    stage: Stage,
+    count: u32,
+    needs: Vec<Id>,
+    in_table: bool,
+    in_memory: bool,
+    has_begun: bool,
+    /// From its beginning.
+    has_come_back: bool,
+    said_yes: bool,
+    ends: u32,
+    /// Loads of a library's own function, which nobody frees.
+    kept: u32,
+}
+struct View<'a>(&'a mut Vec<Record>);
+impl Table for View<'_> {
+    type Its = Id;
+    fn all(&self) -> impl Iterator<Item = Id> {
+        (0..self.0.len()).filter(|id| self.0[*id].in_table)
+    }
+    fn born(&self, its: Id) -> Born {
+        self.0[its].born
+    }
+    fn stage(&self, its: Id) -> Stage {
+        self.0[its].stage
+    }
+    fn moves(&mut self, its: Id, to: Stage) {
+        self.0[its].stage = to
+    }
+    fn count(&self, its: Id) -> u32 {
+        self.0[its].count
+    }
+    fn swaps(&mut self, its: Id, from: u32, to: u32) -> bool {
+        assert_eq!(self.0[its].count, from, "nobody comes between them here");
+        self.0[its].count = to;
+        true
+    }
+}
+/// Where a thread is in a call. One call can be inside another one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum At {
+    Looks,
+    Locks,
+    /// It has the lock, and has done what was left to do.
+    Again,
+    Publishes(Born, Id),
+    Begins(Born, Id),
+    Unlocks(Option<Id>),
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Frame {
+    Loads(Name, At),
+    Frees(Id, At),
+    Asks(Id, At),
+    /// It has counted up, and reads.
+    Reads(Id),
+    Unwinds(Id),
+    Exits(bool),
+    /// It does whatever [`next`] says.
+    Settles,
+    /// A library's function runs. Whether it has done already what it does beside giving an answer.
+    Begins(Id, bool),
+    Ends(Id),
+    /// Out of the table; what it needs; its memory.
+    Goes(Id, u8),
+}
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct Thread {
+    does: usize,
+    frames: Vec<Frame>,
+    has: Vec<Option<Id>>,
+    is_gone: bool,
+}
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct State {
+    records: Vec<Record>,
+    threads: Vec<Thread>,
+    /// Who has the lock, and how often.
+    owner: Option<(usize, u32)>,
+    is_over: bool,
+    /// A thread has ended in the middle of a library's function.
+    is_spoilt: bool,
+}
+struct Case<'a> {
+    libraries: &'a [Library],
+    scripts: &'a [&'a [Does]],
+}
+impl State {
+    fn view(&mut self) -> View<'_> {
+        View(&mut self.records)
+    }
+    fn who(&self, me: usize) -> Who {
+        if self.owner.is_some_and(|(its, _)| its == me) {
+            Who::Owner
+        } else {
+            Who::Anybody
+        }
+    }
+    fn locks(&mut self, me: usize) {
+        match &mut self.owner {
+            Some((_, times)) => *times += 1,
+            None => {
+                self.owner = Some((me, 1));
+                takes_over(&mut self.view())
+            }
+        }
+    }
+    fn unlocks(&mut self, me: usize) {
+        let (its, times) = self.owner.expect("somebody has it");
+        assert_eq!(its, me);
+        self.owner = (times > 1).then_some((me, times - 1))
+    }
+    /// The one with this name that somebody may find.
+    fn finds(&self, name: Name) -> Option<Id> {
+        let is_it = |its: &Record| its.in_table && its.name == name && its.stage != Stage::Left;
+        self.records.iter().position(is_it)
+    }
+    /// The thread ends itself in a library's function. The kernel gives the lock on.
+    fn leaves(&mut self, me: usize) {
+        // If it's the one that ends the program, nobody else is left. So it goes on with that.
+        if self.threads[me].frames.contains(&Frame::Exits(true)) {
+            self.threads[me].frames = vec![Frame::Exits(true)];
+            return;
+        }
+        self.threads[me].frames.clear();
+        self.threads[me].is_gone = true;
+        self.owner = None;
+        self.is_spoilt = true
+    }
+    fn becomes(&mut self, me: usize, frame: Frame) {
+        *self.threads[me].frames.last_mut().expect("it's in a call") = frame
+    }
+    fn calls(&mut self, me: usize, frame: Frame) {
+        self.threads[me].frames.push(frame)
+    }
+    fn returns(&mut self, me: usize) {
+        self.threads[me].frames.pop();
+    }
+    /// All of a load: what isn't there comes, what is needed before who needs it. `None` if it's a circle.
+    fn comes(&mut self, case: &Case<'_>, name: Name, since: Born) -> Option<Id> {
+        let mut needs = vec![];
+        for need in case.libraries[name].needs {
+            let its = match self.finds_of_load(*need, since) {
+                Some(its) => its,
+                None => self.comes(case, *need, since)?,
+            };
+            needs.push(its)
+        }
+        for its in &needs {
+            // One of this load has nobody else who counts.
+            if self.records[*its].born >= since {
+                self.records[*its].count += 1
+            } else {
+                assert_eq!(up(&mut self.view(), *its, Who::Owner), Counted::Yes);
+            }
+        }
+        self.records.push(Record {
+            name,
+            born: Born(self.records.len() as u32),
+            stage: Stage::Bound,
+            count: 0,
+            needs,
+            in_table: false,
+            in_memory: true,
+            has_begun: false,
+            has_come_back: false,
+            said_yes: false,
+            ends: 0,
+            kept: 0,
+        });
+        Some(self.records.len() - 1)
+    }
+    fn finds_of_load(&self, name: Name, since: Born) -> Option<Id> {
+        let of_load = |its: &Record| its.name == name && its.born >= since;
+        let of_load = self.records.iter().position(of_load);
+        of_load.or_else(|| self.finds(name))
+    }
+    /// Whether something that it needs belongs to a load further out.
+    fn is_a_circle(&mut self, case: &Case<'_>, name: Name) -> bool {
+        case.libraries[name]
+            .needs
+            .iter()
+            .any(|need| match self.finds(*need) {
+                Some(its) => !may_be_needed(&self.view(), its),
+                None => self.is_a_circle(case, *need),
+            })
+    }
+    /// What this thread does next. `None` if it waits, or has nothing more to do.
+    fn step(&self, case: &Case<'_>, me: usize) -> Option<State> {
+        let mut then = self.clone();
+        let thread = &self.threads[me];
+        if self.is_over || thread.is_gone {
+            return None;
+        }
+        let Some(frame) = thread.frames.last() else {
+            let does = case.scripts[me].get(thread.does)?;
+            then.threads[me].does += 1;
+            match *does {
+                Does::Loads(name) => then.calls(me, Frame::Loads(name, At::Looks)),
+                Does::Frees => {
+                    if let Some(its) = then.threads[me].has.pop().expect("it has loaded one") {
+                        then.calls(me, Frame::Frees(its, At::Looks))
+                    }
+                }
+                Does::Asks(name) => {
+                    if let Some(its) = self.finds(name) {
+                        then.calls(me, Frame::Asks(its, At::Looks))
+                    }
+                }
+                Does::Fails(name) => {
+                    if let Some(its) = self.finds(name) {
+                        then.calls(me, Frame::Unwinds(its))
+                    }
+                }
+                Does::Exits => then.calls(me, Frame::Exits(false)),
+            }
+            return Some(then);
+        };
+        let who = self.who(me);
+        let can_lock = self.owner.is_none() || who == Who::Owner;
+        match *frame {
+            Frame::Loads(_, At::Locks) | Frame::Frees(_, At::Locks) | Frame::Asks(_, At::Locks)
+                if !can_lock =>
+            {
+                return None;
+            }
+            Frame::Loads(name, At::Locks) => {
+                then.locks(me);
+                then.becomes(me, Frame::Loads(name, At::Again));
+                then.calls(me, Frame::Settles)
+            }
+            Frame::Frees(its, At::Locks) => {
+                then.locks(me);
+                then.becomes(me, Frame::Frees(its, At::Again));
+                then.calls(me, Frame::Settles)
+            }
+            Frame::Asks(its, At::Locks) => {
+                then.locks(me);
+                then.becomes(me, Frame::Asks(its, At::Again));
+                then.calls(me, Frame::Settles)
+            }
+            Frame::Loads(name, At::Looks) => {
+                let found = self.finds(name).filter(|_| who == Who::Anybody);
+                match found.map(|its| (its, up(&mut then.view(), its, who))) {
+                    Some((its, Counted::Yes)) => then.has(me, Some(its)),
+                    Some((_, Counted::Gone | Counted::TakeTheLock)) | None => {
+                        then.becomes(me, Frame::Loads(name, At::Locks))
+                    }
+                }
+            }
+            Frame::Loads(name, At::Again) => {
+                let at = if let Some(its) =
+                    self.finds(name).filter(|its| self.records[*its].count != 0)
+                {
+                    assert_eq!(up(&mut then.view(), its, who), Counted::Yes);
+                    At::Unlocks(Some(its))
+                } else if then.is_a_circle(case, name) {
+                    At::Unlocks(None)
+                } else {
+                    let since = Born(self.records.len() as u32);
+                    let its = then.comes(case, name, since).expect("it's no circle");
+                    then.records[its].count += 1;
+                    At::Publishes(since, its)
+                };
+                then.becomes(me, Frame::Loads(name, at))
+            }
+            Frame::Loads(name, At::Publishes(since, its)) => {
+                let is_next = |its: &Record| its.born >= since && !its.in_table;
+                match self.records.iter().position(is_next) {
+                    Some(next) => then.records[next].in_table = true,
+                    None => then.becomes(me, Frame::Loads(name, At::Begins(since, its))),
+                }
+            }
+            Frame::Loads(name, At::Begins(since, its)) => {
+                match next_to_begin(&mut then.view(), since) {
+                    Some(next) => {
+                        assert!(!self.records[next].has_begun, "it begins twice");
+                        then.records[next].has_begun = true;
+                        then.calls(me, Frame::Begins(next, false))
+                    }
+                    None => then.becomes(me, Frame::Loads(name, At::Unlocks(Some(its)))),
+                }
+            }
+            Frame::Loads(_, At::Unlocks(its)) => {
+                then.unlocks(me);
+                then.has(me, its)
+            }
+            Frame::Frees(its, At::Looks) => match down(&mut then.view(), its, who) {
+                Counted::Yes => then.returns(me),
+                Counted::TakeTheLock => then.becomes(me, Frame::Frees(its, At::Locks)),
+                Counted::Gone => panic!("somebody else has taken it away"),
+            },
+            Frame::Frees(its, At::Again) => {
+                assert_eq!(down(&mut then.view(), its, who), Counted::Yes);
+                then.becomes(me, Frame::Frees(its, At::Unlocks(None)));
+                then.calls(me, Frame::Settles)
+            }
+            Frame::Frees(_, At::Unlocks(_)) | Frame::Asks(_, At::Unlocks(_)) => {
+                then.unlocks(me);
+                then.returns(me)
+            }
+            Frame::Asks(its, At::Looks) => match up(&mut then.view(), its, who) {
+                Counted::Yes => then.becomes(me, Frame::Reads(its)),
+                Counted::Gone => then.returns(me),
+                Counted::TakeTheLock => then.becomes(me, Frame::Asks(its, At::Locks)),
+            },
+            // Under the lock it needs no count, if it's still there.
+            Frame::Asks(its, At::Again) => {
+                assert!(!self.records[its].in_table || self.records[its].in_memory);
+                then.becomes(me, Frame::Asks(its, At::Unlocks(None)))
+            }
+            Frame::Reads(its) => {
+                assert!(self.records[its].in_memory, "it reads where nothing is");
+                then.becomes(me, Frame::Frees(its, At::Looks))
+            }
+            // It takes no lock. If the memory has gone, there is no function.
+            Frame::Unwinds(_) => then.returns(me),
+            Frame::Frees(_, At::Publishes(..) | At::Begins(..))
+            | Frame::Asks(_, At::Publishes(..) | At::Begins(..)) => {
+                unreachable!("only a load does that")
+            }
+            Frame::Exits(false) if !can_lock => return None,
+            Frame::Exits(false) => {
+                then.locks(me);
+                for (nth, thread) in then.threads.iter_mut().enumerate() {
+                    thread.is_gone |= nth != me
+                }
+                then.becomes(me, Frame::Exits(true))
+            }
+            Frame::Exits(true) => match next_at_the_end(&mut then.view()) {
+                Some(its) => then.calls(me, Frame::Ends(its)),
+                None => then.is_over = true,
+            },
+            Frame::Settles => match next(&mut then.view()) {
+                Some(Next::Ends(its)) => {
+                    then.calls(me, Frame::Goes(its, 0));
+                    then.calls(me, Frame::Ends(its))
+                }
+                Some(Next::Goes(its)) => then.calls(me, Frame::Goes(its, 0)),
+                None => then.returns(me),
+            },
+            Frame::Goes(its, 0) => {
+                then.records[its].in_table = false;
+                then.becomes(me, Frame::Goes(its, 1))
+            }
+            Frame::Goes(its, 1) => {
+                for need in &self.records[its].needs {
+                    // After a load that has failed, it may be at 0 already.
+                    let counted = down(&mut then.view(), *need, who);
+                    assert_ne!(counted, Counted::TakeTheLock, "it has the lock");
+                }
+                then.becomes(me, Frame::Goes(its, 2))
+            }
+            Frame::Goes(its, _) => {
+                then.records[its].in_memory = false;
+                then.returns(me)
+            }
+            Frame::Ends(its) => {
+                then.records[its].ends += 1;
+                match case.libraries[self.records[its].name].ends {
+                    Ends::Quietly => then.returns(me),
+                    Ends::Leaves => then.leaves(me),
+                }
+            }
+            Frame::Begins(its, has_done) => {
+                let is_yes = match case.libraries[self.records[its].name].begins {
+                    Begins::Yes => true,
+                    Begins::No => false,
+                    Begins::Leaves => {
+                        then.leaves(me);
+                        return Some(then);
+                    }
+                    Begins::Exits => {
+                        then.calls(me, Frame::Exits(false));
+                        return Some(then);
+                    }
+                    Begins::LoadsAnd(name, _) if !has_done => {
+                        then.becomes(me, Frame::Begins(its, true));
+                        then.calls(me, Frame::Loads(name, At::Looks));
+                        return Some(then);
+                    }
+                    Begins::LoadsAnd(_, is_yes) => is_yes,
+                };
+                then.returns(me);
+                then.records[its].has_come_back = true;
+                if is_yes {
+                    then.records[its].said_yes = true;
+                    then.view().moves(its, Stage::Begun)
+                } else {
+                    let &[.., Frame::Loads(name, At::Begins(since, _)), _] = &thread.frames[..]
+                    else {
+                        unreachable!("only a load begins one")
+                    };
+                    fails(&mut then.view(), since);
+                    // A function may have asked for one of this load that hasn't begun. It said yes to a load that fails, and has nothing now.
+                    for its in then.records.iter_mut().filter(|its| its.count == 0) {
+                        its.kept = 0
+                    }
+                    then.becomes(me, Frame::Loads(name, At::Unlocks(None)));
+                    then.calls(me, Frame::Settles)
+                }
+            }
+        }
+        Some(then)
+    }
+    /// A load has come to its end.
+    fn has(&mut self, me: usize, its: Option<Id>) {
+        self.returns(me);
+        if self.threads[me].frames.is_empty() {
+            self.threads[me].has.push(its)
+        } else if let Some(its) = its {
+            self.records[its].kept += 1
+        }
+    }
+    /// What is so in every state.
+    fn is_right(&self) {
+        for (id, its) in self.records.iter().enumerate() {
+            assert!(its.ends <= 1, "it hears twice that it ends");
+            assert!(
+                its.ends == 0 || its.has_come_back,
+                "one that hasn't begun hears of an end"
+            );
+            assert!(!its.in_table || its.in_memory, "nothing lies there");
+            if its.in_table && its.stage == Stage::Begun {
+                for need in &self.records[id].needs {
+                    let need = &self.records[*need];
+                    assert!(
+                        need.in_memory && need.said_yes,
+                        "it goes on without what it needs"
+                    );
+                    assert_eq!(need.ends, 0, "what it needs has ended");
+                }
+            }
+        }
+        for thread in &self.threads {
+            for its in thread.has.iter().flatten() {
+                let its = &self.records[*its];
+                let is_there = its.in_table && its.said_yes && its.count > 0;
+                assert!(is_there, "somebody has it, and it isn't there");
+                assert!(
+                    its.ends == 0 || self.is_over || self.owner.is_some(),
+                    "it has ended"
+                );
+            }
+        }
+    }
+    /// What is so when nobody can do anything more.
+    fn is_over(&self, case: &Case<'_>) {
+        for (thread, script) in self.threads.iter().zip(case.scripts) {
+            let is_done = thread.frames.is_empty() && thread.does == script.len();
+            assert!(
+                is_done || thread.is_gone || self.is_over,
+                "it waits for good"
+            );
+        }
+        for (id, its) in self.records.iter().enumerate() {
+            if self.is_over {
+                let is_told = its.ends == u32::from(its.has_come_back) || its.stage == Stage::Left;
+                assert!(is_told, "it doesn't hear that the program ends");
+                continue;
+            }
+            if self.is_spoilt {
+                continue;
+            }
+            let has = self.threads.iter().flat_map(|its| its.has.iter().flatten());
+            let has = has.filter(|its| **its == id).count();
+            let needs = self.records.iter().filter(|its| its.in_table);
+            let needs = needs.filter(|its| its.needs.contains(&id)).count();
+            let wanted = (has + needs) as u32 + its.kept;
+            assert_eq!(its.in_table, wanted > 0, "it's there and nobody wants it");
+            assert_eq!(its.in_memory, its.in_table, "its memory is still there");
+            assert_eq!(its.count, wanted, "as many as want it");
+            assert!(
+                its.in_table || its.ends == u32::from(its.has_come_back),
+                "it goes and hears nothing"
+            );
+        }
+        assert!(
+            self.owner.is_none() || self.is_over,
+            "somebody keeps the lock"
+        );
+    }
+}
+/// Goes through all orders. Gives back how many states there are, and those at the end.
+fn all_orders(case: &Case<'_>) -> (usize, Vec<State>) {
+    let thread = Thread {
+        does: 0,
+        frames: vec![],
+        has: vec![],
+        is_gone: false,
+    };
+    let first = State {
+        records: vec![],
+        threads: vec![thread; case.scripts.len()],
+        owner: None,
+        is_over: false,
+        is_spoilt: false,
+    };
+    let (mut seen, mut open, mut last) = (BTreeSet::new(), vec![first], vec![]);
+    while let Some(state) = open.pop() {
+        if !seen.insert(state.clone()) {
+            continue;
+        }
+        assert!(seen.len() < 3_000_000, "it goes on without an end");
+        state.is_right();
+        let next: Vec<_> = (0..case.scripts.len())
+            .filter_map(|me| state.step(case, me))
+            .collect();
+        if next.is_empty() {
+            state.is_over(case);
+            last.push(state)
+        }
+        open.extend(next)
+    }
+    (seen.len(), last)
+}
+use Begins::{Leaves, LoadsAnd, No, Yes};
+use Does::*;
+
+/// Two libraries need a third one. Whoever comes late finds it or brings it again, and nobody goes without it.
+#[test]
+fn two_loads_and_two_frees() {
+    let case = Case {
+        libraries: &[library(&[2], Yes), library(&[2], Yes), library(&[], Yes)],
+        scripts: &[
+            &[Loads(0), Frees, Loads(1), Frees],
+            &[Loads(1), Fails(2), Frees],
+            &[Asks(2), Asks(1)],
+        ],
+    };
+    let (states, last) = all_orders(&case);
+    std::println!("{states} states, {} ends", last.len());
+    assert!(
+        last.iter().any(|its| its.records.len() > 3),
+        "none came twice"
+    );
+}
+/// The third one of a load says no, while another thread loads one of the others, or ends the program.
+#[test]
+fn a_load_fails() {
+    let libraries = &[
+        library(&[1, 2, 3], Yes),
+        library(&[], Yes),
+        library(&[], Yes),
+        library(&[], No),
+    ];
+    for scripts in [
+        &[
+            &[Loads(0)][..],
+            &[Loads(1), Fails(3), Frees],
+            &[Asks(3), Asks(1)],
+        ],
+        &[&[Loads(0)][..], &[Loads(2)], &[Exits]],
+    ] {
+        let (states, last) = all_orders(&Case { libraries, scripts });
+        std::println!("{states} states, {} ends", last.len());
+        for its in last {
+            let came = its.records.iter().any(|its| its.name == 0 && its.has_begun);
+            assert!(!came, "it begins without what it needs");
+        }
+    }
+}
+/// The last free, against a load of the same library.
+#[test]
+fn a_last_free_meets_a_load() {
+    let case = Case {
+        libraries: &[library(&[], Yes)],
+        scripts: &[
+            &[Loads(0), Frees, Loads(0), Frees],
+            &[Loads(0), Frees],
+            &[Asks(0), Loads(0)],
+        ],
+    };
+    let (states, last) = all_orders(&case);
+    std::println!("{states} states, {} ends", last.len());
+}
+/// A library's function ends its own thread, at its beginning or at its end. The others go on, and that library stays.
+#[test]
+fn a_thread_ends_in_the_middle() {
+    for leaves in [
+        library(&[], Leaves),
+        Library {
+            ends: Ends::Leaves,
+            ..library(&[], Yes)
+        },
+    ] {
+        let libraries: &[Library] = &[library(&[1, 2], Yes), library(&[], Yes), leaves];
+        for scripts in [
+            &[&[Loads(0), Frees][..], &[Loads(1), Frees], &[Asks(2)]],
+            &[&[Loads(0), Frees][..], &[Loads(1), Frees], &[Exits]],
+        ] {
+            let (states, last) = all_orders(&Case { libraries, scripts });
+            std::println!("{states} states, {} ends", last.len());
+            let is_left = |its: &State| its.records.iter().any(|its| its.stage == Stage::Left);
+            assert!(last.iter().any(is_left), "none is left behind");
+        }
+    }
+}
+/// A library's function loads another one. That one may need the first, and then it's a circle. Or the function ends the program.
+#[test]
+fn a_function_loads_another_one() {
+    for (begins, needs) in [
+        (LoadsAnd(1, true), &[][..]),
+        (LoadsAnd(1, false), &[]),
+        (LoadsAnd(1, false), &[0]),
+        (LoadsAnd(0, true), &[]),
+        (Begins::Exits, &[]),
+    ] {
+        let libraries: &[Library] = &[
+            library(&[2], begins),
+            library(needs, Yes),
+            library(&[], Yes),
+        ];
+        let scripts: &[&[Does]] = &[&[Loads(0), Frees], &[Loads(1), Frees], &[Loads(2), Asks(1)]];
+        let (states, last) = all_orders(&Case { libraries, scripts });
+        std::println!("{states} states, {} ends", last.len());
+    }
+}
+/// Three threads and two libraries that share a third one, and one thread ends the program at any moment. What others need hears of it after them.
+#[test]
+fn the_program_ends() {
+    let case = Case {
+        libraries: &[library(&[2], Yes), library(&[2], Yes), library(&[], Yes)],
+        scripts: &[&[Loads(0), Frees], &[Loads(1), Loads(2)], &[Exits]],
+    };
+    let (states, last) = all_orders(&case);
+    std::println!("{states} states, {} ends", last.len());
+    assert!(last.iter().all(|its| its.is_over), "it doesn't end");
+}
+
+/// One library, with loom's own words, and loom's mutex as the lock. Here a look and a change are two steps.
+mod one {
+    use super::*;
+    use loom::{
+        model::Builder,
+        sync::Mutex,
+        sync::atomic::{AtomicU32, Ordering::*},
+        thread,
+    };
+    use std::sync::Arc;
+
+    struct One {
+        lock: Mutex<()>,
+        stage: AtomicU32,
+        count: AtomicU32,
+        in_memory: AtomicU32,
+    }
+    const STAGES: [Stage; 2] = [Stage::Begun, Stage::Ending];
+    struct Its<'a>(&'a One);
+    impl Table for Its<'_> {
+        type Its = ();
+        fn all(&self) -> impl Iterator<Item = ()> {
+            core::iter::once(())
+        }
+        fn born(&self, (): ()) -> Born {
+            Born(0)
+        }
+        fn stage(&self, (): ()) -> Stage {
+            STAGES[self.0.stage.load(Acquire) as usize]
+        }
+        fn moves(&mut self, (): (), to: Stage) {
+            let to = STAGES.iter().position(|its| *its == to);
+            self.0
+                .stage
+                .store(to.expect("one of the two") as u32, Release)
+        }
+        fn count(&self, (): ()) -> u32 {
+            self.0.count.load(Acquire)
+        }
+        fn swaps(&mut self, (): (), from: u32, to: u32) -> bool {
+            let count = &self.0.count;
+            count.compare_exchange(from, to, AcqRel, Acquire).is_ok()
+        }
+    }
+    impl One {
+        fn frees(&self) {
+            let its = &mut Its(self);
+            if down(its, (), Who::Anybody) == Counted::TakeTheLock {
+                let _lock = self.lock.lock().expect("nobody fails");
+                assert_eq!(down(its, (), Who::Owner), Counted::Yes);
+                if let Some(Next::Ends(()) | Next::Goes(())) = next(its) {
+                    self.in_memory.store(0, Release)
+                }
+            }
+        }
+        fn asks(&self) {
+            if up(&mut Its(self), (), Who::Anybody) == Counted::Yes {
+                let is_there = self.in_memory.load(Acquire) == 1;
+                assert!(is_there, "it reads where nothing is");
+                self.frees()
+            }
+        }
+    }
+    /// The last free, while others count up to read, and down again.
+    #[test]
+    fn whoever_has_counted_reads_what_is_there() {
+        let mut builder = Builder::new();
+        builder.preemption_bound = Some(3);
+        builder.check(|| {
+            let one = Arc::new(One {
+                lock: Mutex::new(()),
+                stage: AtomicU32::new(0),
+                count: AtomicU32::new(1),
+                in_memory: AtomicU32::new(1),
+            });
+            let others = [0, 1].map(|_| {
+                let one = one.clone();
+                thread::spawn(move || one.asks())
+            });
+            one.frees();
+            for other in others {
+                other.join().expect("it ends")
+            }
+            assert_eq!(one.count.load(Relaxed), 0, "nobody wants it");
+            assert_eq!(one.in_memory.load(Relaxed), 0, "its memory is still there");
+        })
+    }
+}
