@@ -64,10 +64,6 @@ const DIFFERENT_ON_PURPOSE: [[&str; 2]; 22] = [
     ],
     // These libraries and functions aren't written yet.
     [
-        "winmm.dll: is there: false, error 0x7e\r\n",
-        "winmm.dll: is there: true, error 0xd4\r\n",
-    ],
-    [
         "powrprof.dll: is there: false, error 0x7e\r\n",
         "powrprof.dll: is there: true, error 0x0\r\n",
     ],
@@ -79,10 +75,6 @@ const DIFFERENT_ON_PURPOSE: [[&str; 2]; 22] = [
     [
         "no place for the answer: 10014 error 777\r\n",
         "no place for the answer: 10014 error 0\r\n",
-    ],
-    [
-        "advapi32.dll: is there: false, error 0x7e\r\n",
-        "advapi32.dll: is there: true, error 0xd4\r\n",
     ],
     [
         "NtCreateWaitCompletionPacket: found: false\r\nNtAssociateWaitCompletionPacket: found: false\r\n",

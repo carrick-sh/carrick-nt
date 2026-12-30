@@ -177,7 +177,7 @@ fn a_missing_function_ends_the_program() {
     let wants: [(&str, &[Wants]); 2] = [
         ("KERNEL32.dll", &names),
         (
-            "advapi32.dll",
+            "nobodys.dll",
             &[Wants::Name("RegOpenKeyExW"), Wants::Number(7)],
         ),
     ];
@@ -198,8 +198,8 @@ fn a_missing_function_ends_the_program() {
     let cases = [
         (reads, "KERNEL32.dll: Nobodys"),
         (calls(4), "KERNEL32.dll: Nobodys"),
-        (calls(6), "advapi32.dll: RegOpenKeyExW"),
-        (calls(7), "advapi32.dll: #7"),
+        (calls(6), "nobodys.dll: RegOpenKeyExW"),
+        (calls(7), "nobodys.dll: #7"),
     ];
     let files = cases.map(|(does, says)| (beside(program(&wants, &does).file()), says));
     alone(move || {
