@@ -387,6 +387,12 @@ pub const SLOT_OTHERS: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/slot_others",
     kind: Kind::Program,
 };
+/// What happens if a slot's function ends the whole program.
+pub const SLOT_ENDS: Kept = Kept {
+    file: "slot_ends.exe",
+    package: "crates/carrick-conformance-nt/fixtures/slot_ends",
+    kind: Kind::Program,
+};
 /// How a program begins its use of sockets.
 pub const WINSOCK_START: Kept = Kept {
     file: "winsock_start.exe",
@@ -651,7 +657,7 @@ pub const USER32: Kept = Kept {
     package: "crates/carrick-user32",
     kind: Kind::Library,
 };
-pub const ALL: [Kept; 94] = [
+pub const ALL: [Kept; 95] = [
     HELLO_CONSOLE,
     ECHO_CMDLINE_ENV,
     START_STATE,
@@ -703,6 +709,7 @@ pub const ALL: [Kept; 94] = [
     SLOT_LEAVES,
     SLOT_EXITS,
     SLOT_OTHERS,
+    SLOT_ENDS,
     NULL_DEVICE,
     WHAT_FOLLOWS,
     FOLDER_LISTS,
@@ -768,7 +775,7 @@ const fn ends(name: &'static str, kept: Kept, words: &'static [&'static str]) ->
     Recording { name, kept, words }
 }
 /// Every recording that there must be.
-pub const RECORDINGS: [Recording; 191] = [
+pub const RECORDINGS: [Recording; 193] = [
     plain("hello_console", HELLO_CONSOLE),
     Recording {
         name: "echo_cmdline_env",
@@ -903,6 +910,8 @@ pub const RECORDINGS: [Recording; 191] = [
     ends("slot_exits-twelve", SLOT_EXITS, &["twelve"]),
     ends("slot_exits-meanwhile", SLOT_EXITS, &["meanwhile"]),
     plain("slot_others", SLOT_OTHERS),
+    ends("slot_ends-main", SLOT_ENDS, &["main"]),
+    ends("slot_ends-other", SLOT_ENDS, &["other"]),
     ends("slot_leaves-itself", SLOT_LEAVES, &["watch", "itself"]),
     ends("slot_leaves-twice", SLOT_LEAVES, &["watch", "twice"]),
     ends("slot_leaves-both", SLOT_LEAVES, &["watch", "both"]),

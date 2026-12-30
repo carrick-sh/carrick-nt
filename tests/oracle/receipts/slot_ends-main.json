@@ -1,0 +1,50 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "slot_ends",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "3ed7aef11a543679b419f9bf48701b14b0fce60b21b93304f91d990df15bb811",
+    "binary_hash_sha256": "27d2b20177182a046f5014be04b90d3c78c4a33508b8f556803426ae219423bd",
+    "captured_at_utc": "2026-12-30T00:02:16Z",
+    "runs": 20,
+    "took_ms": [
+      4839,
+      2927,
+      3558,
+      3184,
+      3639,
+      2949,
+      3558,
+      3053,
+      3238,
+      3637,
+      3226,
+      3880,
+      3234,
+      3179,
+      3243,
+      2709,
+      2560,
+      2736,
+      3168,
+      3958
+    ]
+  },
+  "execution": {
+    "command": [
+      "slot_ends.exe",
+      "main"
+    ],
+    "exit_code": 8,
+    "stdout_raw": "the first thread ends the program with 8\r\n    call 1: it hears 11, and its slot says 11 error 0\r\n    it ends the program with 101\r\n",
+    "stdout_base64": "dGhlIGZpcnN0IHRocmVhZCBlbmRzIHRoZSBwcm9ncmFtIHdpdGggOA0KICAgIGNhbGwgMTogaXQgaGVhcnMgMTEsIGFuZCBpdHMgc2xvdCBzYXlzIDExIGVycm9yIDANCiAgICBpdCBlbmRzIHRoZSBwcm9ncmFtIHdpdGggMTAxDQo=",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

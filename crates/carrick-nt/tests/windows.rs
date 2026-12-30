@@ -11,7 +11,7 @@ use carrick_conformance_nt::{
         HANDLER_RULES, HEAP_RULES, HELLO_CONSOLE, Kept, LAST_WORDS, LEFT_BEHIND, LEFT_TO_RUN,
         LEFT_TWICE, LIBRARY_NAMES, LIST_FAILS, MEMORY_PAGES, MORE_ANSWERS, MUTEX_EDGES,
         NULL_DEVICE, ODD_UNWINDS, ONE_AT_A_TIME, RETURNS, RUNTIME_CALLS, RUST_ASKS, RUST_NAMES,
-        SECTION_WAITS, SLOT_EXITS, SLOT_FREES, SLOT_LEAVES, SLOT_OTHERS, SMALL_ANSWERS,
+        SECTION_WAITS, SLOT_ENDS, SLOT_EXITS, SLOT_FREES, SLOT_LEAVES, SLOT_OTHERS, SMALL_ANSWERS,
         START_STATE, TEXT_RULES, THREAD_RULES, THREAD_STOPS, TIMER_RULES, TLS_RULES, UNWINDING,
         WHAT_FOLLOWS, WIDE_EXIT, WINSOCK_START, WRITE_EDGES, root,
     },
@@ -1246,6 +1246,12 @@ fn a_function_that_ends_its_thread_hears_it_again_as_on_windows() {
     ] {
         differs(&SLOT_EXITS, name, ALL_OF_THEM, COMES_BACK)
     }
+}
+/// A slot's function ends the whole program. If the program is ending already, that is its end, with the code that it had first. Otherwise the function hears its value once more on the way out.
+#[test]
+fn a_slots_function_ends_the_program_as_on_windows() {
+    as_recorded_with(&SLOT_ENDS, "slot_ends-main", How::Exited);
+    as_recorded_with(&SLOT_ENDS, "slot_ends-other", How::Exited)
 }
 /// How a slot's function can be left, and who stands still for good: a function that gives its own slot back, and two with each other's slot. Two that give back one slot both wait for its function.
 /// If the program ends meanwhile, whoever gives the slot back ends it right there.
