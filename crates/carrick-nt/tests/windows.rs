@@ -563,8 +563,8 @@ fn a_suspended_writer_keeps_its_place() {
     let name = "pipe_rules-suspended";
     differs(&PIPE_RULES, name, ALL_OF_THEM, SUSPENDED_WRITERS_DIFFER)
 }
-/// Reads of too much and too little, an end that everybody has closed, and what a pipe is called. The rest of this program is about folders and
-/// about words, and ours are other ones.
+/// Reads of too much and too little, an end that everybody has closed, and what a pipe is called. And why a program can't go to a folder. The rest of this program is about folders and
+/// words, and ours are other ones.
 #[test]
 fn a_pipe_is_read_as_on_windows() {
     alone(|| {
@@ -581,6 +581,18 @@ fn a_pipe_is_read_as_on_windows() {
         let theirs = but_for(about_pipes(&theirs).as_bytes(), NEW_THREADS_DIFFER);
         let theirs = String::from_utf8(theirs).expect("a text");
         assert_eq!(about_pipes(&ours), theirs);
+        let theirs = recorded("pipes_and_words").execution.stdout_raw;
+        for question in [
+            "go to a folder that isn't there",
+            "go to no name",
+            "go to one with a bad name",
+        ] {
+            let of = |all: &str| {
+                let mut its = all.lines().filter(|line| line.starts_with(question));
+                its.next().expect("it asks that").to_owned()
+            };
+            assert_eq!(of(&ours), of(&theirs), "it isn't as on Windows");
+        }
     })
 }
 /// Of a buffer whose end isn't there, nothing is written.

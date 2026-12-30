@@ -684,7 +684,7 @@ pub unsafe extern "system" fn GetCurrentDirectoryW(room: u32, to: *mut u16) -> u
 /// The path has to end with a zero.
 #[no_mangle]
 pub unsafe extern "system" fn SetCurrentDirectoryW(name: *const u16) -> i32 {
-    yes(with_folder(text(name), |below| {
+    yes(with_named_folder(text(name), |below| {
         done(carrick_keep_folder(below.as_ptr(), below.len() as u64))
     }))
 }
@@ -701,6 +701,16 @@ unsafe fn with_folder<R>(
             then(below.strip_suffix(&[u16::from(b'\\')]).unwrap_or(below))
         })
     })
+}
+/// The same, and no name isn't one: 123, where other calls say 3 (`pipes_and_words.json`, `start_rules.json`).
+unsafe fn with_named_folder<R>(
+    name: &[u16],
+    then: impl FnOnce(&[u16]) -> Result<R, Win32Error>,
+) -> Result<R, Win32Error> {
+    if name.is_empty() {
+        return Err(Win32Error::INVALID_NAME);
+    }
+    with_folder(name, then)
 }
 /// The folder in which a new program begins: the one with this name, or the caller's own if it says none. `start_rules.json` has the errors.
 ///
