@@ -4,7 +4,7 @@
 //! away, and this only looks for it.
 use crate::{gives, process, text, texts::wide_name, SetLastError};
 use carrick_nt_abi::{GuestVa, Image, LoadedImage, NtHandle, Numbers, UnicodeString, Win32Error};
-use carrick_nt_user::{fits, in_folder, is_a_set, means, Library, BEHIND_THE_SETS};
+use carrick_nt_user::{fits, in_folder, is_a_set, means, Finds, Library, BEHIND_THE_SETS};
 
 /// "C:\Windows\system32", as Windows writes it itself (`library_names.json`).
 const SYSTEM_FOLDER: &[u8] = br"C:\Windows\system32";
@@ -85,6 +85,48 @@ pub unsafe extern "system" fn GetModuleHandleW(name: *const u16) -> GuestVa {
         return images().first().map_or(GuestVa::NULL, |its| its.base);
     }
     by_its_name(name).unwrap_or_else(|| no(Win32Error::MOD_NOT_FOUND))
+}
+/// The same, and also the library that has an address. How long a library stays, which two of the flags are about, doesn't matter here: all of them stay.
+///
+/// Who calls it: Node's program finds it by its name before its first line.
+///
+/// Citations:
+/// - Microsoft Learn: GetModuleHandleExW function
+///
+/// # Safety
+/// The name has to be there if it's one, and there has to be room for the answer.
+#[no_mangle]
+pub unsafe extern "system" fn GetModuleHandleExW(
+    flags: u32,
+    name: *const u16,
+    to: *mut GuestVa,
+) -> i32 {
+    let found = match Finds::of(flags) {
+        _ if to.is_null() => Err(Win32Error::INVALID_PARAMETER),
+        Err(why) => Err(why),
+        Ok(Finds::AnAddress) if name.is_null() => Err(Win32Error::INVALID_PARAMETER),
+        Ok(Finds::AnAddress) => {
+            let at = name as u64;
+            let has_it = |its: &&LoadedImage| {
+                let into = at.checked_sub(its.base.as_u64());
+                into.is_some_and(|into| into < its.len.into())
+            };
+            let its = images().iter().find(has_it).map(|its| its.base);
+            its.ok_or(Win32Error::MOD_NOT_FOUND)
+        }
+        Ok(Finds::AName) if name.is_null() => Ok(GetModuleHandleW(name)),
+        Ok(Finds::AName) => by_its_name(name).ok_or(Win32Error::MOD_NOT_FOUND),
+    };
+    if !to.is_null() {
+        gives(to, found.unwrap_or(GuestVa::NULL))
+    }
+    match found {
+        Ok(_) => 1,
+        Err(why) => {
+            SetLastError(why);
+            0
+        }
+    }
 }
 /// The same with a name in the letters of the code page.
 ///

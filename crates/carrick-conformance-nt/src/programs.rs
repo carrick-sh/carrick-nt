@@ -357,6 +357,12 @@ pub const LEFT_TO_RUN: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/left_to_run",
     kind: Kind::Program,
 };
+/// A condition, with a critical section and with a small lock that is shared.
+pub const CONDITION_WAITS: Kept = Kept {
+    file: "condition_waits.exe",
+    package: "crates/carrick-conformance-nt/fixtures/condition_waits",
+    kind: Kind::Program,
+};
 /// Who waits for a slot's function, and who hears of a value that is set late.
 pub const SLOT_FREES: Kept = Kept {
     file: "slot_frees.exe",
@@ -633,7 +639,7 @@ pub const USER32: Kept = Kept {
     package: "crates/carrick-user32",
     kind: Kind::Library,
 };
-pub const ALL: [Kept; 91] = [
+pub const ALL: [Kept; 92] = [
     HELLO_CONSOLE,
     ECHO_CMDLINE_ENV,
     START_STATE,
@@ -680,6 +686,7 @@ pub const ALL: [Kept; 91] = [
     RUNTIME_CALLS,
     LEFT_BEHIND,
     LEFT_TO_RUN,
+    CONDITION_WAITS,
     SLOT_FREES,
     SLOT_LEAVES,
     NULL_DEVICE,
@@ -747,7 +754,7 @@ const fn ends(name: &'static str, kept: Kept, words: &'static [&'static str]) ->
     Recording { name, kept, words }
 }
 /// Every recording that there must be.
-pub const RECORDINGS: [Recording; 184] = [
+pub const RECORDINGS: [Recording; 185] = [
     plain("hello_console", HELLO_CONSOLE),
     Recording {
         name: "echo_cmdline_env",
@@ -873,6 +880,7 @@ pub const RECORDINGS: [Recording; 184] = [
     ends("left_behind-once", LEFT_BEHIND, &["watch", "once"]),
     ends("left_behind-address", LEFT_BEHIND, &["watch", "address"]),
     plain("left_to_run", LEFT_TO_RUN),
+    plain("condition_waits", CONDITION_WAITS),
     plain("slot_frees", SLOT_FREES),
     ends("slot_leaves-caught", SLOT_LEAVES, &["watch", "caught"]),
     ends("slot_leaves-itself", SLOT_LEAVES, &["watch", "itself"]),
