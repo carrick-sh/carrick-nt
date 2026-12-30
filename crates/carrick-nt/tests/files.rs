@@ -552,7 +552,7 @@ fn a_file_says_how_its_name_begins() {
             assert_eq!(its(80), 0, "the place of `{path}`");
             let mut name = begins.encode_utf16().chain([0]);
             let mut unit = || u64::from(name.next().expect("two of them"));
-            let expected = 2 * letters | unit() << 32 | unit() << 48;
+            let expected = (2 * letters) | (unit() << 32) | (unit() << 48);
             assert_eq!(its(96), expected, "how the name of `{path}` begins");
         }
     })
