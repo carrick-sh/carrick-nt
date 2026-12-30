@@ -717,7 +717,14 @@ pub const WINMM: Kept = Kept {
     package: "crates/carrick-winmm",
     kind: Kind::Library,
 };
-pub const ALL: [Kept; 105] = [
+/// What Windows does with the `.tls` list of a library that a program loads while it runs.
+pub const LATE_DATA: Kept = Kept {
+    file: "late_data.exe",
+    package: "crates/carrick-conformance-nt/fixtures/late_data",
+    kind: Kind::Program,
+};
+pub const ALL: [Kept; 106] = [
+    LATE_DATA,
     HELLO_CONSOLE,
     ECHO_CMDLINE_ENV,
     START_STATE,
@@ -845,7 +852,8 @@ const fn ends(name: &'static str, kept: Kept, words: &'static [&'static str]) ->
     Recording { name, kept, words }
 }
 /// Every recording that there must be.
-pub static RECORDINGS: [Recording; 230] = [
+pub static RECORDINGS: [Recording; 231] = [
+    plain("late_data", LATE_DATA),
     plain("hello_console", HELLO_CONSOLE),
     Recording {
         name: "echo_cmdline_env",

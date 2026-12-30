@@ -215,11 +215,13 @@ done
 for word in wait vectors; do
   capture thread_stops --app-args $word --output tests/oracle/receipts/thread_stops-$word.json
 done
+capture late_data --timeout 120
 capture echo_cmdline_env --app-args "arg1 arg2" --env CARRICK_TEST=differential_witness
 ```
 
 | Program | What it asks |
 |---|---|
+| `late_data` | what Windows does with the `.tls` list of a library that a program loads while it runs: whether it gets a number, what each thread sees as its data, and who hears of what; in a program with such a list and in one without. It makes the libraries itself, and a copy of its own file, below the folder for temporary files, and takes them away again. It ends with 9 if something can't be asked, and says what. Then it's no recording |
 | `start_state` | the registers at the entry point |
 | `wide_exit` | whether all 32 bits of an exit code arrive, and with which sign |
 | `returns` | whether a process ends with what its entry point returns |
