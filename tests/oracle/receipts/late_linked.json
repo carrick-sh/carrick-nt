@@ -1,0 +1,49 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "late_linked",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "02139dd4818af24718ace8611e666a29f2c180aef578f855104bebbb3d6a6c48",
+    "binary_hash_sha256": "77453db0c8ba4bded57897409047c67e7d4e46f794ec79a2e1dadc8084b827c9",
+    "captured_at_utc": "2026-12-30T10:33:19Z",
+    "runs": 20,
+    "took_ms": [
+      6855,
+      2791,
+      2825,
+      2846,
+      2828,
+      2663,
+      2438,
+      2730,
+      3010,
+      2927,
+      2922,
+      2981,
+      4168,
+      3273,
+      2836,
+      2765,
+      2442,
+      3024,
+      3074,
+      3401
+    ]
+  },
+  "execution": {
+    "command": [
+      "late_linked.exe"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "linked.dll: a linker has made it\r\n  loaded, and it has a number\r\n  its list hears: it starts, the first thread\r\n  DllMain hears: it starts, the first thread\r\n  the first thread:\r\n    4711\r\n  the old thread:\r\n    4711\r\n  the new thread:\r\n    4711\r\n  the first thread once more:\r\n    5\r\n  the new thread has ended\r\n  its list hears: a thread begins, the new thread\r\n  DllMain hears: a thread begins, the new thread\r\n  its list hears: a thread ends, the new thread\r\n  DllMain hears: a thread ends, the new thread\r\n  it's freed: 1\r\n  its list hears: it goes, the first thread\r\n  DllMain hears: it goes, the first thread\r\napart.dll: the same without a list of imports\r\n  loaded, and it has no number\r\n  DllMain hears: it starts, the first thread\r\n  the new thread has ended\r\n  DllMain hears: a thread begins, the new thread\r\n  DllMain hears: a thread ends, the new thread\r\n  it's freed: 1\r\n  DllMain hears: it goes, the first thread\r\nplain.dll: made by hand\r\n  loaded, and it has no number\r\n  DllMain hears: it starts, the first thread\r\n  the new thread has ended\r\n  DllMain hears: a thread begins, the new thread\r\n  DllMain hears: a thread ends, the new thread\r\n  it's freed: 1\r\n  DllMain hears: it goes, the first thread\r\nimports.dll: it imports something\r\n  loaded, and it has a number\r\n  its list hears: it starts, the first thread\r\n  DllMain hears: it starts, the first thread\r\n  the first thread:\r\n    4711\r\n  the old thread:\r\n    4711\r\n  the new thread:\r\n    4711\r\n  the first thread once more:\r\n    5\r\n  the new thread has ended\r\n  its list hears: a thread begins, the new thread\r\n  DllMain hears: a thread begins, the new thread\r\n  its list hears: a thread ends, the new thread\r\n  DllMain hears: a thread ends, the new thread\r\n  it's freed: 1\r\n  its list hears: it goes, the first thread\r\n  DllMain hears: it goes, the first thread\r\nzero.dll: its number is 0 in the file\r\n  loaded, and it has no number\r\n  DllMain hears: it starts, the first thread\r\n  the new thread has ended\r\n  DllMain hears: a thread begins, the new thread\r\n  DllMain hears: a thread ends, the new thread\r\n  it's freed: 1\r\n  DllMain hears: it goes, the first thread\r\nreloc.dll: its places have a section\r\n  loaded, and it has no number\r\n  DllMain hears: it starts, the first thread\r\n  the new thread has ended\r\n  DllMain hears: a thread begins, the new thread\r\n  DllMain hears: a thread ends, the new thread\r\n  it's freed: 1\r\n  DllMain hears: it goes, the first thread\r\ndata.dll: its data has a section\r\n  loaded, and it has no number\r\n  DllMain hears: it starts, the first thread\r\n  the new thread has ended\r\n  DllMain hears: a thread begins, the new thread\r\n  DllMain hears: a thread ends, the new thread\r\n  it's freed: 1\r\n  DllMain hears: it goes, the first thread\r\naligned.dll: its list says where data lies\r\n  loaded, and it has no number\r\n  DllMain hears: it starts, the first thread\r\n  the new thread has ended\r\n  DllMain hears: a thread begins, the new thread\r\n  DllMain hears: a thread ends, the new thread\r\n  it's freed: 1\r\n  DllMain hears: it goes, the first thread\r\nall.dll: all five at once\r\n  loaded, and it has a number\r\n  its list hears: it starts, the first thread\r\n  DllMain hears: it starts, the first thread\r\n  the first thread:\r\n    4711\r\n  the old thread:\r\n    4711\r\n  the new thread:\r\n    4711\r\n  the first thread once more:\r\n    5\r\n  the new thread has ended\r\n  its list hears: a thread begins, the new thread\r\n  DllMain hears: a thread begins, the new thread\r\n  its list hears: a thread ends, the new thread\r\n  DllMain hears: a thread ends, the new thread\r\n  it's freed: 1\r\n  its list hears: it goes, the first thread\r\n  DllMain hears: it goes, the first thread\r\n",
+    "stdout_base64": "bGlua2VkLmRsbDogYSBsaW5rZXIgaGFzIG1hZGUgaXQNCiAgbG9hZGVkLCBhbmQgaXQgaGFzIGEgbnVtYmVyDQogIGl0cyBsaXN0IGhlYXJzOiBpdCBzdGFydHMsIHRoZSBmaXJzdCB0aHJlYWQNCiAgRGxsTWFpbiBoZWFyczogaXQgc3RhcnRzLCB0aGUgZmlyc3QgdGhyZWFkDQogIHRoZSBmaXJzdCB0aHJlYWQ6DQogICAgNDcxMQ0KICB0aGUgb2xkIHRocmVhZDoNCiAgICA0NzExDQogIHRoZSBuZXcgdGhyZWFkOg0KICAgIDQ3MTENCiAgdGhlIGZpcnN0IHRocmVhZCBvbmNlIG1vcmU6DQogICAgNQ0KICB0aGUgbmV3IHRocmVhZCBoYXMgZW5kZWQNCiAgaXRzIGxpc3QgaGVhcnM6IGEgdGhyZWFkIGJlZ2lucywgdGhlIG5ldyB0aHJlYWQNCiAgRGxsTWFpbiBoZWFyczogYSB0aHJlYWQgYmVnaW5zLCB0aGUgbmV3IHRocmVhZA0KICBpdHMgbGlzdCBoZWFyczogYSB0aHJlYWQgZW5kcywgdGhlIG5ldyB0aHJlYWQNCiAgRGxsTWFpbiBoZWFyczogYSB0aHJlYWQgZW5kcywgdGhlIG5ldyB0aHJlYWQNCiAgaXQncyBmcmVlZDogMQ0KICBpdHMgbGlzdCBoZWFyczogaXQgZ29lcywgdGhlIGZpcnN0IHRocmVhZA0KICBEbGxNYWluIGhlYXJzOiBpdCBnb2VzLCB0aGUgZmlyc3QgdGhyZWFkDQphcGFydC5kbGw6IHRoZSBzYW1lIHdpdGhvdXQgYSBsaXN0IG9mIGltcG9ydHMNCiAgbG9hZGVkLCBhbmQgaXQgaGFzIG5vIG51bWJlcg0KICBEbGxNYWluIGhlYXJzOiBpdCBzdGFydHMsIHRoZSBmaXJzdCB0aHJlYWQNCiAgdGhlIG5ldyB0aHJlYWQgaGFzIGVuZGVkDQogIERsbE1haW4gaGVhcnM6IGEgdGhyZWFkIGJlZ2lucywgdGhlIG5ldyB0aHJlYWQNCiAgRGxsTWFpbiBoZWFyczogYSB0aHJlYWQgZW5kcywgdGhlIG5ldyB0aHJlYWQNCiAgaXQncyBmcmVlZDogMQ0KICBEbGxNYWluIGhlYXJzOiBpdCBnb2VzLCB0aGUgZmlyc3QgdGhyZWFkDQpwbGFpbi5kbGw6IG1hZGUgYnkgaGFuZA0KICBsb2FkZWQsIGFuZCBpdCBoYXMgbm8gbnVtYmVyDQogIERsbE1haW4gaGVhcnM6IGl0IHN0YXJ0cywgdGhlIGZpcnN0IHRocmVhZA0KICB0aGUgbmV3IHRocmVhZCBoYXMgZW5kZWQNCiAgRGxsTWFpbiBoZWFyczogYSB0aHJlYWQgYmVnaW5zLCB0aGUgbmV3IHRocmVhZA0KICBEbGxNYWluIGhlYXJzOiBhIHRocmVhZCBlbmRzLCB0aGUgbmV3IHRocmVhZA0KICBpdCdzIGZyZWVkOiAxDQogIERsbE1haW4gaGVhcnM6IGl0IGdvZXMsIHRoZSBmaXJzdCB0aHJlYWQNCmltcG9ydHMuZGxsOiBpdCBpbXBvcnRzIHNvbWV0aGluZw0KICBsb2FkZWQsIGFuZCBpdCBoYXMgYSBudW1iZXINCiAgaXRzIGxpc3QgaGVhcnM6IGl0IHN0YXJ0cywgdGhlIGZpcnN0IHRocmVhZA0KICBEbGxNYWluIGhlYXJzOiBpdCBzdGFydHMsIHRoZSBmaXJzdCB0aHJlYWQNCiAgdGhlIGZpcnN0IHRocmVhZDoNCiAgICA0NzExDQogIHRoZSBvbGQgdGhyZWFkOg0KICAgIDQ3MTENCiAgdGhlIG5ldyB0aHJlYWQ6DQogICAgNDcxMQ0KICB0aGUgZmlyc3QgdGhyZWFkIG9uY2UgbW9yZToNCiAgICA1DQogIHRoZSBuZXcgdGhyZWFkIGhhcyBlbmRlZA0KICBpdHMgbGlzdCBoZWFyczogYSB0aHJlYWQgYmVnaW5zLCB0aGUgbmV3IHRocmVhZA0KICBEbGxNYWluIGhlYXJzOiBhIHRocmVhZCBiZWdpbnMsIHRoZSBuZXcgdGhyZWFkDQogIGl0cyBsaXN0IGhlYXJzOiBhIHRocmVhZCBlbmRzLCB0aGUgbmV3IHRocmVhZA0KICBEbGxNYWluIGhlYXJzOiBhIHRocmVhZCBlbmRzLCB0aGUgbmV3IHRocmVhZA0KICBpdCdzIGZyZWVkOiAxDQogIGl0cyBsaXN0IGhlYXJzOiBpdCBnb2VzLCB0aGUgZmlyc3QgdGhyZWFkDQogIERsbE1haW4gaGVhcnM6IGl0IGdvZXMsIHRoZSBmaXJzdCB0aHJlYWQNCnplcm8uZGxsOiBpdHMgbnVtYmVyIGlzIDAgaW4gdGhlIGZpbGUNCiAgbG9hZGVkLCBhbmQgaXQgaGFzIG5vIG51bWJlcg0KICBEbGxNYWluIGhlYXJzOiBpdCBzdGFydHMsIHRoZSBmaXJzdCB0aHJlYWQNCiAgdGhlIG5ldyB0aHJlYWQgaGFzIGVuZGVkDQogIERsbE1haW4gaGVhcnM6IGEgdGhyZWFkIGJlZ2lucywgdGhlIG5ldyB0aHJlYWQNCiAgRGxsTWFpbiBoZWFyczogYSB0aHJlYWQgZW5kcywgdGhlIG5ldyB0aHJlYWQNCiAgaXQncyBmcmVlZDogMQ0KICBEbGxNYWluIGhlYXJzOiBpdCBnb2VzLCB0aGUgZmlyc3QgdGhyZWFkDQpyZWxvYy5kbGw6IGl0cyBwbGFjZXMgaGF2ZSBhIHNlY3Rpb24NCiAgbG9hZGVkLCBhbmQgaXQgaGFzIG5vIG51bWJlcg0KICBEbGxNYWluIGhlYXJzOiBpdCBzdGFydHMsIHRoZSBmaXJzdCB0aHJlYWQNCiAgdGhlIG5ldyB0aHJlYWQgaGFzIGVuZGVkDQogIERsbE1haW4gaGVhcnM6IGEgdGhyZWFkIGJlZ2lucywgdGhlIG5ldyB0aHJlYWQNCiAgRGxsTWFpbiBoZWFyczogYSB0aHJlYWQgZW5kcywgdGhlIG5ldyB0aHJlYWQNCiAgaXQncyBmcmVlZDogMQ0KICBEbGxNYWluIGhlYXJzOiBpdCBnb2VzLCB0aGUgZmlyc3QgdGhyZWFkDQpkYXRhLmRsbDogaXRzIGRhdGEgaGFzIGEgc2VjdGlvbg0KICBsb2FkZWQsIGFuZCBpdCBoYXMgbm8gbnVtYmVyDQogIERsbE1haW4gaGVhcnM6IGl0IHN0YXJ0cywgdGhlIGZpcnN0IHRocmVhZA0KICB0aGUgbmV3IHRocmVhZCBoYXMgZW5kZWQNCiAgRGxsTWFpbiBoZWFyczogYSB0aHJlYWQgYmVnaW5zLCB0aGUgbmV3IHRocmVhZA0KICBEbGxNYWluIGhlYXJzOiBhIHRocmVhZCBlbmRzLCB0aGUgbmV3IHRocmVhZA0KICBpdCdzIGZyZWVkOiAxDQogIERsbE1haW4gaGVhcnM6IGl0IGdvZXMsIHRoZSBmaXJzdCB0aHJlYWQNCmFsaWduZWQuZGxsOiBpdHMgbGlzdCBzYXlzIHdoZXJlIGRhdGEgbGllcw0KICBsb2FkZWQsIGFuZCBpdCBoYXMgbm8gbnVtYmVyDQogIERsbE1haW4gaGVhcnM6IGl0IHN0YXJ0cywgdGhlIGZpcnN0IHRocmVhZA0KICB0aGUgbmV3IHRocmVhZCBoYXMgZW5kZWQNCiAgRGxsTWFpbiBoZWFyczogYSB0aHJlYWQgYmVnaW5zLCB0aGUgbmV3IHRocmVhZA0KICBEbGxNYWluIGhlYXJzOiBhIHRocmVhZCBlbmRzLCB0aGUgbmV3IHRocmVhZA0KICBpdCdzIGZyZWVkOiAxDQogIERsbE1haW4gaGVhcnM6IGl0IGdvZXMsIHRoZSBmaXJzdCB0aHJlYWQNCmFsbC5kbGw6IGFsbCBmaXZlIGF0IG9uY2UNCiAgbG9hZGVkLCBhbmQgaXQgaGFzIGEgbnVtYmVyDQogIGl0cyBsaXN0IGhlYXJzOiBpdCBzdGFydHMsIHRoZSBmaXJzdCB0aHJlYWQNCiAgRGxsTWFpbiBoZWFyczogaXQgc3RhcnRzLCB0aGUgZmlyc3QgdGhyZWFkDQogIHRoZSBmaXJzdCB0aHJlYWQ6DQogICAgNDcxMQ0KICB0aGUgb2xkIHRocmVhZDoNCiAgICA0NzExDQogIHRoZSBuZXcgdGhyZWFkOg0KICAgIDQ3MTENCiAgdGhlIGZpcnN0IHRocmVhZCBvbmNlIG1vcmU6DQogICAgNQ0KICB0aGUgbmV3IHRocmVhZCBoYXMgZW5kZWQNCiAgaXRzIGxpc3QgaGVhcnM6IGEgdGhyZWFkIGJlZ2lucywgdGhlIG5ldyB0aHJlYWQNCiAgRGxsTWFpbiBoZWFyczogYSB0aHJlYWQgYmVnaW5zLCB0aGUgbmV3IHRocmVhZA0KICBpdHMgbGlzdCBoZWFyczogYSB0aHJlYWQgZW5kcywgdGhlIG5ldyB0aHJlYWQNCiAgRGxsTWFpbiBoZWFyczogYSB0aHJlYWQgZW5kcywgdGhlIG5ldyB0aHJlYWQNCiAgaXQncyBmcmVlZDogMQ0KICBpdHMgbGlzdCBoZWFyczogaXQgZ29lcywgdGhlIGZpcnN0IHRocmVhZA0KICBEbGxNYWluIGhlYXJzOiBpdCBnb2VzLCB0aGUgZmlyc3QgdGhyZWFkDQo=",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}
