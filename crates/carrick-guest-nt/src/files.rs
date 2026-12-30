@@ -171,7 +171,9 @@ fn no_file(why: FileEnd) -> Early {
         FileEnd::Damaged => NtStatus::STATUS_FILE_CORRUPT_ERROR.into(),
         FileEnd::OtherKind => NtStatus::STATUS_INVALID_DEVICE_REQUEST.into(),
         // Nothing in an image is like that.
-        FileEnd::Perm => NtStatus::STATUS_ACCESS_DENIED.into(),
+        FileEnd::Perm | FileEnd::Denied => NtStatus::STATUS_ACCESS_DENIED.into(),
+        // Nor is there a name that the kernel makes up.
+        FileEnd::TooLong => NtStatus::STATUS_NAME_TOO_LONG.into(),
         // Nothing in an image goes away.
         FileEnd::Gone => NtStatus::STATUS_OBJECT_NAME_NOT_FOUND.into(),
     }
