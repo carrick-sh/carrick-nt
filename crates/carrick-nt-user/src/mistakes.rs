@@ -310,6 +310,20 @@ carrick_wire::mistakes! {
     AFullCountIsTrue => ["carrick-nt-user environment::model::a_list_with_too_many_readers_stays" says "nobody knows how many read it"];
     /// Somebody prints a program's words, and a secret is among them.
     AValueIsPrinted => ["carrick-nt-user nobody_prints_a_value" says "secret is in"];
+    /// What a program is told says that its texts have no zero behind them.
+    ATextHasNoZero => ["carrick-nt-user each_text_is_where_the_block_says" says "its zero doesn't count"];
+    /// A command line has 32,767 units, and the kernel gets it.
+    ALineIsAsLongAsItIs => ["carrick-nt-user a_line_may_be_so_long_and_no_longer" says "one more"];
+    /// A new program's environment has a word without a `=`.
+    AWordNeedsNoValue => ["carrick-nt-user an_environment_is_taken_as_it_is_given" says "a=1\\0b\\0\\0"];
+    /// A program asks for a child that begins suspended, and it runs at once.
+    AFlagIsLeftOut => ["carrick-nt-user what_nobody_has_written_is_refused" says "0x4"];
+    /// Nobody names the standard handles of a new program, no handle goes along, and it's told numbers for which it has nothing.
+    NobodyMissesItsHandles => ["carrick-nt-user a_program_is_told_three_handles" says "it is told of handles that it doesn't have"];
+    /// No handle goes along, and the new program is told the numbers of its maker's.
+    ANumberIsToldForNothing => ["carrick-nt-user a_program_is_told_three_handles" says "nothing goes along"];
+    /// A list of attributes gets the handles twice, and only the first ones count.
+    AnAttributeTwiceCounts => ["carrick-nt-user a_list_takes_the_handles_once" says "the same once more"];
     /// The frame from which a function is called before the program goes on has xmm5 to xmm14 where xmm6 to xmm15 belong.
     ALandingKeepsTheWrongVectors => ["carrick-conformance-nt a_landing_can_be_found_from_the_function_that_is_called_first" says "nobody comes to the landing"];
     /// A function fails as its thread ends, and a frame around `ExitThread` takes that. The thread goes on, and nobody else gets a turn.

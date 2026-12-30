@@ -91,8 +91,8 @@ impl Threads {
         let mut all = self.objects.lock().expect("nobody failed");
         if all.is_empty() {
             for its in [
-                made(&mut cx.at, None, None)?.0,
-                made(&mut cx.at, None, None)?.0,
+                made(&mut cx.at, None)?.0,
+                made(&mut cx.at, None)?.0,
                 Waitable::event(Is::NotSet, After::IsReset),
                 Waitable::event(Is::NotSet, After::Stays),
             ] {
@@ -194,7 +194,7 @@ impl Shared for Threads {
             }),
             TAKES_MANY => {
                 for _ in 0..u32::from(which[0]) * 100 {
-                    let (its, entry) = made(&mut cx.at, Some(itself.number), None)?;
+                    let (its, entry) = made(&mut cx.at, Some(itself.number))?;
                     let its = Ref::new(&mut cx.at, &self.all, its)?;
                     let entry = entry.expect("it has an owner");
                     itself.has(&mut cx.at, &its, entry)

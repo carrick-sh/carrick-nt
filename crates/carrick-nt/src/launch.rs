@@ -68,6 +68,13 @@ impl Parts {
 ///
 /// Bare: a count of bytes.
 pub(crate) const MOST: usize = MOST_BYTES as usize;
+/// Bare: how many bytes a payload has.
+pub(crate) fn fits(len: usize) -> Result<(), BadProgram> {
+    if len > MOST && !wrong!(ALongLaunchIsFoundLate) {
+        return Err(BadProgram::TooLong { most: MOST });
+    }
+    Ok(())
+}
 /// The payload for a program whose parts are in a file and in `own`. [`BadProgram::Place`] if two of them have the same page, or if one is where
 /// no program can be.
 ///
@@ -76,9 +83,7 @@ pub(crate) fn list(start: Start, in_file: &[Part], own: &Parts) -> Result<Vec<u8
     let mut all = [in_file, &own.all].concat();
     all.sort_by_key(|part| part.pages.start);
     let len = Image::len(&all, &own.bytes).ok_or(BadProgram::Place)?;
-    if len > MOST && !wrong!(ALongLaunchIsFoundLate) {
-        return Err(BadProgram::TooLong { most: MOST });
-    }
+    fits(len)?;
     let mut into = vec![0; len];
     Image::write(start, &all, &own.bytes, &mut into).ok_or(BadProgram::Place)?;
     Ok(into)

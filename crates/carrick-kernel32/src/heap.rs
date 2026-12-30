@@ -94,6 +94,42 @@ pub unsafe extern "system" fn HeapFree(heap: GuestVa, how: u32, block: GuestVa) 
     }
     1
 }
+/// The same as [`HeapAlloc`] from the program's own heap. A block that may move (`LMEM_MOVEABLE`) has a handle, and nobody on our way wants one.
+///
+/// Who calls it: Go's `syscall.StartProcess`, for its list of attributes (`newProcThreadAttributeList` in `src/syscall/syscall_windows.go` in Go 1.27.5).
+///
+/// Citations:
+/// - Microsoft Learn: LocalAlloc function
+///
+/// # Safety
+/// It touches nothing of the program's.
+#[no_mangle]
+pub unsafe extern "system" fn LocalAlloc(how: u32, bytes: u64) -> GuestVa {
+    const ZEROS: u32 = 0x40; // LMEM_ZEROINIT
+    if how & !ZEROS != 0 {
+        SetLastError(Win32Error::INVALID_FUNCTION);
+        return GuestVa::NULL;
+    }
+    let zeros = if how & ZEROS != 0 { ZERO_MEMORY } else { 0 };
+    or_no_memory(carrick_heap_take(bytes, zeros))
+}
+/// Null if it's gone, or the block itself if not. "If the hMem parameter is NULL, LocalFree ignores the parameter and returns NULL."
+///
+/// Who calls it: the same place in Go.
+///
+/// Citations:
+/// - Microsoft Learn: LocalFree function
+///
+/// # Safety
+/// Nobody uses it any more.
+#[no_mangle]
+pub unsafe extern "system" fn LocalFree(block: GuestVa) -> GuestVa {
+    if !block.is_null() && carrick_heap_back(block) == 0 {
+        SetLastError(Win32Error::INVALID_HANDLE);
+        return block;
+    }
+    GuestVa::NULL
+}
 /// A block becomes longer or shorter, and may lie somewhere else then. Null if there is no room, and then it's as before.
 ///
 /// Citations:

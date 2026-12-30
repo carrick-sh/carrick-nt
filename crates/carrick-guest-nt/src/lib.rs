@@ -14,6 +14,7 @@
 #![deny(clippy::todo)]
 
 mod about;
+mod children;
 mod clock;
 mod door;
 mod exception;
@@ -21,6 +22,7 @@ mod exception;
 mod fake;
 mod files;
 mod handlers;
+mod life;
 mod load;
 mod memory;
 #[cfg(carrick_planted)]

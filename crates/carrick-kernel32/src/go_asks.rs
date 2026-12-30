@@ -12,9 +12,9 @@ use carrick_nt_user::{can, CpuSays, Reports};
 use core::arch::x86_64::{__cpuid, __cpuid_count};
 
 /// `MEM_COMMIT | MEM_RESERVE`, and `MEM_RELEASE`.
-const NEW: u32 = 0x3000;
-const GOES: u32 = 0x8000;
-const READ_WRITE: Protection = Protection::of(PageKind::Write);
+pub const NEW: u32 = 0x3000;
+pub const GOES: u32 = 0x8000;
+pub const READ_WRITE: Protection = Protection::of(PageKind::Write);
 
 /// A copy of all variables. Null, if there is no memory.
 ///

@@ -389,6 +389,7 @@ name = "carrick-kernel32"
 version = "0.1.0"
 dependencies = [
  "carrick-nt-abi",
+ "carrick-nt-payload",
  "carrick-nt-user",
 ]
 
@@ -603,7 +604,6 @@ name = "carrick-pe-loader"
 version = "0.1.0"
 dependencies = [
  "carrick-nt-abi",
- "carrick-nt-user",
  "carrick-wire",
  "libc",
  "proptest",

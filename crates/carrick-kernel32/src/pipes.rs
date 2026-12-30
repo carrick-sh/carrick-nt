@@ -1,5 +1,5 @@
 //! A program's own pipes.
-use crate::{gives, has_place, says};
+use crate::{gives, has_place, marked, says};
 use carrick_nt_abi::{GuestVa, NtHandle, NtStatus};
 
 #[link(name = "ntdll", kind = "raw-dylib")]
@@ -12,8 +12,6 @@ unsafe extern "system" {
 ///
 /// Who calls it: a Go program that starts another one and wants to hear what it says (`os/exec`), and so do the tests of Go's `log` and `testing`.
 ///
-/// Whether a child gets the handles isn't kept, as with `SetHandleInformation`. No program can start another one here yet.
-///
 /// Citations:
 /// - Microsoft Learn: CreatePipe function
 ///
@@ -23,7 +21,7 @@ unsafe extern "system" {
 pub unsafe extern "system" fn CreatePipe(
     reads: *mut NtHandle,
     writes: *mut NtHandle,
-    _attributes: GuestVa,
+    security: GuestVa,
     size: u32,
 ) -> i32 {
     has_place(reads);
@@ -32,8 +30,8 @@ pub unsafe extern "system" fn CreatePipe(
     let status = carrick_make_pipe(size, &mut both);
     if status == NtStatus::STATUS_SUCCESS {
         let [read, write] = both;
-        gives(reads, read);
-        gives(writes, write)
+        gives(reads, marked(security, read));
+        gives(writes, marked(security, write))
     }
     says(status)
 }

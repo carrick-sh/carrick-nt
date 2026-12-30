@@ -5,17 +5,17 @@ use carrick::{How, LaunchSpec, Machine, Stdio};
 use carrick_conformance_nt::{
     comparator::{ExecutionObservation, ReceiptComparator},
     programs::{
-        ADDRESS_RULES, ADDRESS_WAITS, CALLS_FIRST, CAUGHT_ENDS, COMPLETION_PORT, CONDITION_WAITS,
-        ECHO_CMDLINE_ENV, END_ASKS, END_BREAKS, END_EDGES, ENDS_BELOW, ENVIRONMENT_RULES,
-        EXCEPTIONS, FAULTS, FILE_OPENS, FIRST_CALLS, HANDLER_EDGES, HANDLER_ENDS, HANDLER_LOOKS,
-        HANDLER_RULES, HEAP_RULES, HELLO_CONSOLE, Kept, LAST_WORDS, LATE_WAKES, LEFT_BEHIND,
-        LEFT_TO_RUN, LEFT_TWICE, LIBRARY_NAMES, LIST_FAILS, MEMORY_PAGES, MORE_ANSWERS,
-        MUTEX_EDGES, NODE_PRINTS, NODE_READS, NODE_SPENDS, NULL_DEVICE, ODD_UNWINDS, ONE_AT_A_TIME,
-        OWN_CODE, PIPE_RULES, PIPES_AND_WORDS, RETURNS, RUNTIME_CALLS, RUST_ASKS, RUST_NAMES,
-        SECTION_WAITS, SLOT_ENDS, SLOT_EXITS, SLOT_FREES, SLOT_LEAVES, SLOT_OTHERS, SLOT_SETS,
-        SMALL_ANSWERS, START_STATE, STEP_EDGES, TEXT_FLAGS, TEXT_RULES, THREAD_RULES, THREAD_STOPS,
-        TIMER_RULES, TLS_RULES, UNWINDING, WHAT_FOLLOWS, WIDE_EXIT, WINSOCK_START, WRITE_EDGES,
-        WRITE_PARTIAL, WRITE_TO_PIPES, root,
+        ADDRESS_RULES, ADDRESS_WAITS, CALLS_FIRST, CAUGHT_ENDS, CHILD_LISTS, CHILD_RULES,
+        COMPLETION_PORT, CONDITION_WAITS, ECHO_CMDLINE_ENV, END_ASKS, END_BREAKS, END_EDGES,
+        ENDS_BELOW, ENVIRONMENT_RULES, EXCEPTIONS, FAULTS, FILE_OPENS, FIRST_CALLS, HANDLER_EDGES,
+        HANDLER_ENDS, HANDLER_LOOKS, HANDLER_RULES, HEAP_RULES, HELLO_CONSOLE, Kept, LAST_WORDS,
+        LATE_WAKES, LEFT_BEHIND, LEFT_TO_RUN, LEFT_TWICE, LIBRARY_NAMES, LIST_FAILS, LOCAL_BLOCKS,
+        MEMORY_PAGES, MORE_ANSWERS, MUTEX_EDGES, NODE_PRINTS, NODE_READS, NODE_SPENDS, NULL_DEVICE,
+        ODD_UNWINDS, ONE_AT_A_TIME, OWN_CODE, PIPE_RULES, PIPES_AND_WORDS, RETURNS, RUNTIME_CALLS,
+        RUST_ASKS, RUST_NAMES, SECTION_WAITS, SLOT_ENDS, SLOT_EXITS, SLOT_FREES, SLOT_LEAVES,
+        SLOT_OTHERS, SLOT_SETS, SMALL_ANSWERS, START_STATE, STEP_EDGES, TEXT_FLAGS, TEXT_RULES,
+        THREAD_RULES, THREAD_STOPS, TIMER_RULES, TLS_RULES, UNWINDING, WHAT_FOLLOWS, WIDE_EXIT,
+        WINSOCK_START, WRITE_EDGES, WRITE_PARTIAL, WRITE_TO_PIPES, root,
     },
     receipt::OracleReceipt,
 };
@@ -569,7 +569,11 @@ fn a_suspended_writer_keeps_its_place() {
 fn a_pipe_is_read_as_on_windows() {
     alone(|| {
         let theirs = recorded("pipes_and_words").execution.stdout_raw;
-        let ours = says_until(&PIPES_AND_WORDS, "LocalFree");
+        let machine = machine(1);
+        let its = run(&machine, with_a_word(&PIPES_AND_WORDS, ""));
+        assert_eq!(its.end.how, How::Exited);
+        let ours = String::from_utf8(its.stdout.bytes).expect("a text");
+        nothing_is_left(machine);
         let about_pipes = |all: &str| {
             let (its, _) = all.split_once("  of NUL:").expect("it asks for NUL too");
             its.to_owned()
@@ -1494,8 +1498,7 @@ fn a_program_hears_where_it_is() {
 /// A list that threads share, days out of counts of time, the time of the process, and the processor.
 #[test]
 fn a_program_hears_what_day_it_is() {
-    const DATES_DIFFER: Exceptions = &[["it has begun false,", "it has begun true,"]];
-    spends_as_on_windows("node_spends", DATES_DIFFER)
+    spends_as_on_windows("node_spends", &[])
 }
 /// How much of the stack is taken before a program's first handler begins. It may be less than on Windows and never more: a program may count on that much
 /// room and no more. Go does so on the stacks that it makes itself.
@@ -1719,4 +1722,42 @@ fn a_provider_that_is_gone_is_nobodys() {
         assert_eq!((its.end.how, its.end.code), (How::Exited, 0));
         nothing_is_left(machine);
     })
+}
+
+/// A program starts itself with a code, and hears of its end. Then it opens the new one by its number, and asks which handles are marked. Nobody on our way does that yet, and
+/// `children.rs` and `go.rs` have tests for the handles.
+#[test]
+fn a_program_starts_itself_as_on_windows() {
+    alone(|| {
+        let until = |all: &str| {
+            let last = "it has a number: true\r\n";
+            let (its, _) = all.split_once(last).expect("it gets so far");
+            its.to_owned()
+        };
+        let theirs = recorded("child_rules").execution.stdout_raw;
+        // The function that is missing is called by the programs that it starts, and by itself only much later.
+        let ours = says_until(&CHILD_RULES, "GetHandleInformation");
+        assert_eq!(until(&ours), until(&theirs));
+    })
+}
+/// The block for Go's list of attributes, with and without zeros.
+#[test]
+fn a_local_block_is_as_on_windows() {
+    as_recorded(&LOCAL_BLOCKS, How::Exited)
+}
+/// Odd lists of handles, and which standard handles a new program finds.
+#[test]
+fn a_new_program_gets_the_handles_that_windows_gives() {
+    // Windows gives the new one copies of its caller's three. Nobody on our way asks for that.
+    const COPIES_ARENT_MADE: Exceptions = &[
+        [
+            "nobody names them, and nothing goes along: it doesn't start, error 1",
+            "nobody names them, and nothing goes along: it ends with 0x888",
+        ],
+        [
+            "nobody names them, and there is a list: it doesn't start, error 1",
+            "nobody names them, and there is a list: it ends with 0x888",
+        ],
+    ];
+    differs(&CHILD_LISTS, "child_lists", ALL_OF_THEM, COPIES_ARENT_MADE)
 }

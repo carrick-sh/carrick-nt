@@ -1,10 +1,12 @@
 //! Mutexes. What they do is in our kernel, and what their names mean in [`carrick_nt_user::ObjectName`].
-use crate::{carrick_let_mutex_go, carrick_make_mutex, says, text, texts::wide_name, SetLastError};
+use crate::{
+    carrick_let_mutex_go, carrick_make_mutex, marked, says, text, texts::wide_name, SetLastError,
+};
 use carrick_nt_abi::{GuestVa, NtHandle, Win32Error};
 use carrick_nt_user::ObjectName;
 
-/// Makes a mutex, or a handle for the one that has this name already. Then the last error is 183, and nobody asks who has it. The name is known
-/// only inside of this process.
+/// Makes a mutex, or a handle for the one that has this name already. Then the last error is 183, and nobody asks who has it. All
+/// programs of the container know the name.
 ///
 /// Citations:
 /// - Microsoft Learn: CreateMutexW function
@@ -13,19 +15,19 @@ use carrick_nt_user::ObjectName;
 /// The name has to be there, or null.
 #[no_mangle]
 pub unsafe extern "system" fn CreateMutexW(
-    _security: GuestVa,
+    security: GuestVa,
     is_owned: i32,
     name: *const u16,
 ) -> NtHandle {
     if name.is_null() {
-        return makes(is_owned, ObjectName::NONE);
+        return marked(security, makes(is_owned, ObjectName::NONE));
     }
     let name = text(name);
     if name.len() >= ObjectName::ROOM {
         return no(Win32Error::FILENAME_EXCED_RANGE);
     }
     match ObjectName::of(name) {
-        Ok(name) => makes(is_owned, name),
+        Ok(name) => marked(security, makes(is_owned, name)),
         Err(why) => no(why),
     }
 }
@@ -43,7 +45,7 @@ pub unsafe extern "system" fn CreateMutexA(
     name: *const u8,
 ) -> NtHandle {
     if name.is_null() {
-        return makes(is_owned, ObjectName::NONE);
+        return CreateMutexW(security, is_owned, core::ptr::null());
     }
     wide_name(name).map_or_else(
         || no(Win32Error::FILENAME_EXCED_RANGE),

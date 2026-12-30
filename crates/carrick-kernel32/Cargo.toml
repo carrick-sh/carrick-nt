@@ -16,4 +16,5 @@ name = "kernel32"
 
 [dependencies]
 carrick-nt-abi.workspace = true
+carrick-nt-payload.workspace = true
 carrick-nt-user.workspace = true
