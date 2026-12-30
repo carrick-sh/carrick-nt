@@ -1059,6 +1059,17 @@ pub extern "system" fn GetConsoleMode(_handle: NtHandle, _to: *mut u32) -> i32 {
     SetLastError(Win32Error::INVALID_HANDLE);
     0
 }
+/// The title of a console, and nothing here is one. Windows says the same to a program without a console (`node_spends-title.json`).
+///
+/// libuv calls it when a script sets `process.title`.
+///
+/// Citations:
+/// - Microsoft Learn: SetConsoleTitle function
+#[no_mangle]
+pub extern "system" fn SetConsoleTitleW(_title: *const u16) -> i32 {
+    SetLastError(Win32Error::INVALID_HANDLE);
+    0
+}
 /// Gives a second handle for the same thing. Both processes have to be this one.
 ///
 /// Our handles all allow the same, so nobody can have a copy that allows less, and it says so.

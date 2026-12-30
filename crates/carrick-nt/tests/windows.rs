@@ -1474,7 +1474,38 @@ fn a_thread_that_waits_is_put_elsewhere() {
     ]];
     spends_as_on_windows("node_spends-elsewhere", RCX_DIFFERS)
 }
-/// The program's question about a console's title needs three functions that nobody has here. Without that word it never calls them.
+/// On Windows the program first leaves its console with `FreeConsole`. Here no program ever has one, and none on our way calls that. So this
+/// one calls `GetACP` in its place, which changes nothing. It ends at `GetConsoleTitleW`, which nobody has written either.
+#[test]
+fn a_console_that_isnt_there_takes_no_title() {
+    alone(|| {
+        let (leaves, does_nothing) = (b"FreeConsole\0", b"GetACP\0\0\0\0\0\0");
+        let mut bytes = NODE_SPENDS.read();
+        let at = |bytes: &[u8]| bytes.windows(leaves.len()).position(|its| its == leaves);
+        let there = at(&bytes).expect("it imports that");
+        bytes[there..][..leaves.len()].copy_from_slice(does_nothing);
+        assert_eq!(at(&bytes), None, "it's there only once");
+        let path = format!(r"C:\{}", NODE_SPENDS.file);
+        let mut files = Folder::default();
+        files.file(NODE_SPENDS.file, bytes).expect("a name");
+        let program = Program::from_files_if_missing(&path, &files, IfMissing::EndsWhenCalled);
+        let program = program.expect("it can start");
+        let receipt = recorded("node_spends-title");
+        let told = Parameters {
+            path,
+            command_line: receipt.execution.command.join(" "),
+            ..Parameters::default()
+        };
+        let machine = machine(1);
+        let its = run(&machine, program.launch(&told).expect("it can start"));
+        let theirs = &receipt.execution.stdout_raw;
+        let (until_then, _) = theirs.split_once("  it is:").expect("its last question");
+        let its = String::from_utf8(its.stdout.bytes).expect("a text");
+        assert_eq!(its, until_then, "it isn't as on Windows");
+        nothing_is_left(machine);
+    })
+}
+/// The program's question about a console's title needs two functions that nobody has here. With another word it never calls them.
 fn spends_as_on_windows(name: &'static str, exceptions: Exceptions) {
     alone(move || {
         let path = format!(r"C:\{}", NODE_SPENDS.file);
