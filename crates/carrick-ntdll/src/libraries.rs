@@ -200,7 +200,10 @@ pub(crate) unsafe fn tells_each(why: Reason) {
     }
 }
 /// The program ends. All other threads have gone.
+///
+/// It keeps the lock for good. A function that asks for a library, or puts one away, is inside of it. Otherwise whoever has heard of its end already would look like one that somebody has left behind.
 pub(crate) unsafe fn tells_the_end() {
+    let _stays = Lock::takes();
     let is_the_programs = GuestVa::new(1);
     while let Some(its) = next_at_the_end(&mut All) {
         let Record { image, entry, .. } = its.0;

@@ -413,6 +413,69 @@ fn the_program_ends_while_a_library_begins() {
     ends_with_these(&does, vec![("slow.dll", slow)], 52, "it has begun")
 }
 
+// At its end, `two.dll` has heard of its own already. It asks for that one, for a function in it, and frees it. Then it loads itself once more. It ends the program with 70, or with
+// the number of what went wrong.
+code!(
+    ends_and_asks,
+    "test esi, esi",
+    "jnz 9f",
+    "mov ebx, 61",
+    "lea rcx, [rip + 2f]",
+    "call [r15 + 32]",
+    "mov rdi, rax",
+    "test rax, rax",
+    "jz 5f",
+    "mov ebx, 62",
+    "mov rcx, rdi",
+    "lea rdx, [rip + 3f]",
+    "call [r15 + 8]",
+    "test rax, rax",
+    "jz 5f",
+    "mov ebx, 63",
+    "mov rcx, rdi",
+    "call [r15 + 40]",
+    "cmp eax, 1",
+    "jne 5f",
+    "mov ebx, 64",
+    "lea rcx, [rip + 4f]",
+    "call [r15 + 32]",
+    "mov rdi, rax",
+    "lea rcx, [rip + 4f]",
+    "xor edx, edx",
+    "xor r8d, r8d",
+    "call [r15]",
+    "cmp rax, rdi",
+    "jne 5f",
+    "mov ebx, 70",
+    "5: mov edx, ebx",
+    "mov rcx, -1",
+    "call [r15 + 72]",
+    "2: .asciz \"two.dll\"",
+    "3: .asciz \"says\"",
+    "4: .asciz \"one.dll\"",
+    "9:",
+);
+/// The program ends, and one library after the other hears of it. All of them are still there, also for a library that asks as it hears of its own end.
+#[test]
+fn a_library_asks_for_others_at_the_end() {
+    let does = [
+        ENTERS,
+        Does::First("one.dll"),
+        NOTHING_MORE,
+        LOADS,
+        Does::First("two.dll"),
+        NOTHING_MORE,
+        LOADS,
+        Does::Raw(&[0x31, 0xc9]),
+        EXITS,
+    ];
+    let both = vec![
+        ("one.dll", that_hears(&[Does::Raw(ends_and_asks())])),
+        ("two.dll", with_entry(&[], COUNTS).file()),
+    ];
+    ends_with_these(&does, both, 70, "all of them are still there")
+}
+
 // Loads two, waits for a thread that does nothing, and ends with the program's count.
 code!(
     begins_and_ends_a_thread,
