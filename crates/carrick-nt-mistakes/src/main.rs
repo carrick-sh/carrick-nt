@@ -10,7 +10,10 @@ fn main() -> ExitCode {
 
 #[cfg(carrick_planted)]
 fn main() -> ExitCode {
-    use carrick_ladder::plant::{How, check, watch};
+    use carrick_ladder::{
+        part::Part,
+        plant::{How, check, share, watch},
+    };
     use carrick_wire::{Planted, Witness};
     use std::{env, process::Command, time::Duration};
 
@@ -39,9 +42,17 @@ fn main() -> ExitCode {
         OF_CARRICK,
     ];
     let all = lists.into_iter().flatten().copied().flatten().copied();
-    // With a word, only those that have it in their names.
+    // `1/2` is the first of two parts, which GitHub tries side by side. With any other word, only those that have it in their names.
     let only = env::args().nth(1).unwrap_or_default();
-    let all: Vec<_> = all.filter(|one| one.name.contains(&only)).collect();
+    let all: Vec<_> = match Part::named(&only) {
+        Some(part @ Part::OneOf { .. }) => {
+            let all: Vec<_> = all.collect();
+            let ours = share(all.clone(), part, &[]);
+            println!("part {only}: {} of {} mistakes", ours.len(), all.len());
+            ours
+        }
+        _ => all.filter(|one| one.name.contains(&only)).collect(),
+    };
     if all.is_empty() {
         eprintln!("No mistake has {only:?} in its name");
         return ExitCode::FAILURE;
