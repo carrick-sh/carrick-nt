@@ -24,7 +24,7 @@ use carrick_kernel::*;
 use carrick_mem::{NoMemory, Pool, Pooled, Ref, Sys, as_dyn};
 use carrick_nt_abi::{NtHandle, NtStatus, Opens};
 use carrick_nt_payload::Image;
-use carrick_sync::{Alerts, At, Drain, Locked, ObjectL, SignalsL, Top};
+use carrick_sync::{Alerts, At, Drain, Law, Level, Locked, ObjectL, SignalsL, Top};
 use carrick_wire::{End, PersonalityName, StartError, check, must, wrong};
 use core::fmt::Write;
 
@@ -90,6 +90,7 @@ impl<S: Sys> Nt<S> {
             turn: turns::new(at, &self.waitables)?,
             image: what.image.and_then(|image| Node::root_of(image).ok()),
             folder: Locked::new(CurrentFolder::FIRST),
+            moved: Locked::new(Moved::default()),
             exceptions: image.start().exceptions,
         };
         Ok(Ref::new(at, &self.processes, process)?)
@@ -263,8 +264,42 @@ pub(crate) struct NtProcess<S: Sys> {
     /// The root of the image that came along.
     pub(crate) image: Option<Node<S>>,
     pub(crate) folder: Locked<CurrentFolder, ObjectL, S>,
+    /// What it has read and written until now.
+    pub(crate) moved: Locked<Moved, ObjectL, S>,
     /// Where its threads go on after a failed instruction: in our `ntdll`.
     exceptions: UserVa,
+}
+/// How often a process has read and written, and how many bytes that was. A call that has said no doesn't count.
+///
+/// Bare: counts.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Moved {
+    pub(crate) reads: u64,
+    pub(crate) writes: u64,
+    pub(crate) read: u64,
+    pub(crate) written: u64,
+}
+impl Law for Moved {
+    /// Nobody waits for it.
+    fn settle<L: Level>(&mut self, _: &mut At<'_, L>) {}
+}
+impl Moved {
+    /// One read is done.
+    ///
+    /// Bare: a count of bytes.
+    pub(crate) fn has_read(&mut self, bytes: usize) {
+        if !wrong!(AReadIsNoWork) {
+            self.reads = self.reads.saturating_add(1)
+        }
+        self.read = self.read.saturating_add(bytes as u64);
+    }
+    /// One write is done.
+    ///
+    /// Bare: a count of bytes.
+    pub(crate) fn has_written(&mut self, bytes: usize) {
+        self.writes = self.writes.saturating_add(1);
+        self.written = self.written.saturating_add(bytes as u64);
+    }
 }
 pub(crate) enum Readable<S: Sys> {
     /// `None` is an input where nothing ever comes.

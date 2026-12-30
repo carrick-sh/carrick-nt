@@ -46,7 +46,9 @@ where
     if wrong!(TheEndIsEmpty) {
         got = got.or(Some(0))
     }
-    says_how(cx, to, got.ok_or(NtStatus::STATUS_PIPE_BROKEN)?)
+    let got = got.ok_or(NtStatus::STATUS_PIPE_BROKEN)?;
+    (me.process.moved).with(&mut cx.at, |moved, _| moved.has_read(got));
+    says_how(cx, to, got)
 }
 /// `None` is the end.
 ///

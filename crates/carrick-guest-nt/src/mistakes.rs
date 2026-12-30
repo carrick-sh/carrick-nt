@@ -342,6 +342,10 @@ carrick_wire::mistakes! {
     NobodyGivesATurnOn => ["carrick-nt a_thread_that_runs_has_no_turn" says "the next one never begins"];
     /// A program forgets half a page, and hears that it worked.
     HalfAPageIsForgotten => ["carrick-nt a_program_has_what_node_asks" says "it isn't as on Windows"];
+    /// The bytes of a read are counted, and the read isn't.
+    AReadIsNoWork => ["carrick-nt a_program_hears_what_it_uses" says "it isn't as on Windows"];
+    /// The most memory that a program had at once is always 0.
+    TheMostIsForgotten => ["carrick-nt a_program_hears_what_it_has_used" says "less than there is now"];
     /// All of the machine's memory is free, however much the program has.
     AllMemoryIsFree => ["carrick-nt a_program_hears_what_it_has_taken" says "all of it is free"];
     /// An input's handle may write too.

@@ -291,6 +291,8 @@ services! {
     carrick_tell_facts(_file: NtHandle, _to: GuestVa) = TellsFacts;
     /// `SetCurrentDirectoryW`: a path below the drive, and how many units it has.
     carrick_keep_folder(_path: GuestVa, _units: u64) = KeepsFolder;
+    /// What the process has used until now: where a [`ProcessUse`](carrick_nt_abi::ProcessUse) goes.
+    carrick_tell_use(_to: GuestVa) = TellsUse;
     /// `Sleep`.
     carrick_sleep(_milliseconds: u32) = Sleeps;
 }

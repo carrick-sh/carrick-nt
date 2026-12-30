@@ -1,0 +1,50 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "node_spends",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "1fe9fbd6cf81fd3a11b267e497b99ae5981ba208532c7b1f99187a4c75f7eac4",
+    "binary_hash_sha256": "fc3b2496444f74ef22c48a0014d336a90e442d4017da2e2ad7d89b30dc423453",
+    "captured_at_utc": "2026-12-30T05:10:45Z",
+    "runs": 20,
+    "took_ms": [
+      3387,
+      2774,
+      2888,
+      2938,
+      3126,
+      2976,
+      2818,
+      3410,
+      3384,
+      3219,
+      3416,
+      3427,
+      3936,
+      3419,
+      3409,
+      4240,
+      3974,
+      4372,
+      4080,
+      4086
+    ]
+  },
+  "execution": {
+    "command": [
+      "node_spends.exe",
+      "depth"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "the first handler begins less than 0x800 bytes below the failed instruction: false\r\nthe first handler begins less than 0x1000 bytes below the failed instruction: false\r\nthe first handler begins less than 0x1400 bytes below the failed instruction: true\r\nthe first handler begins less than 0x2000 bytes below the failed instruction: true\r\n",
+    "stdout_base64": "dGhlIGZpcnN0IGhhbmRsZXIgYmVnaW5zIGxlc3MgdGhhbiAweDgwMCBieXRlcyBiZWxvdyB0aGUgZmFpbGVkIGluc3RydWN0aW9uOiBmYWxzZQ0KdGhlIGZpcnN0IGhhbmRsZXIgYmVnaW5zIGxlc3MgdGhhbiAweDEwMDAgYnl0ZXMgYmVsb3cgdGhlIGZhaWxlZCBpbnN0cnVjdGlvbjogZmFsc2UNCnRoZSBmaXJzdCBoYW5kbGVyIGJlZ2lucyBsZXNzIHRoYW4gMHgxNDAwIGJ5dGVzIGJlbG93IHRoZSBmYWlsZWQgaW5zdHJ1Y3Rpb246IHRydWUNCnRoZSBmaXJzdCBoYW5kbGVyIGJlZ2lucyBsZXNzIHRoYW4gMHgyMDAwIGJ5dGVzIGJlbG93IHRoZSBmYWlsZWQgaW5zdHJ1Y3Rpb246IHRydWUNCg==",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}
