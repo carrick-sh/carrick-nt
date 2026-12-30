@@ -137,7 +137,7 @@ carrick_wire::mistakes! {
     /// The count of a library that goes comes up again.
     ALibraryComesBackFromNothing => ["carrick-nt-user late::model::one::whoever_has_counted_reads_what_is_there" says "it reads where nothing is"];
     /// Whoever counts to 0 doesn't have the lock.
-    AnybodyTakesTheLastOne => ["carrick-nt-user late::model::a_last_free_meets_a_load" says "it's there and nobody wants it"];
+    AnybodyTakesTheLastOne => ["carrick-nt-user late::model::two_loads_and_two_frees" says "it's there and nobody wants it"];
     /// A library said no to its beginning, and doesn't hear of its end.
     WhoeverSaidNoHearsNothing => ["carrick-nt-user late::model::a_load_fails" says "it goes and hears nothing"];
     /// The program ends, and a library hears of that again and again.
@@ -157,7 +157,7 @@ carrick_wire::mistakes! {
     /// An inner load begins also what nobody has asked it for.
     AnInnerLoadBeginsAll => ["carrick-nt-user late::model::an_inner_load_begins_what_it_wants" says "only what it wants"];
     /// One says no, and another one that needs it stays for good.
-    WhoeverNeedsItStays => ["carrick-nt-user late::model::a_load_fails" says "it's there and nobody wants it"];
+    WhoeverNeedsItStays => ["carrick-nt-user late::model::a_load_fails" says "it goes on without what it needs"];
     /// Three counts lie in one word, and one that is full runs into the next.
     ACountRunsIntoItsNeighbour => ["carrick-nt-user late::model::each_count_has_an_end" says "the others stay as they are"];
     /// A text has as many letters as there is room for, and its zero is written behind that.

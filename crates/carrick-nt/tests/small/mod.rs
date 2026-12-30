@@ -12,6 +12,8 @@ pub enum Does {
     Calls(usize),
     /// `mov rax`: that function's address.
     Takes(usize),
+    /// `lea r15`: where the list of addresses begins. So one text of an assembler can call all of them.
+    Table,
     /// `lea rcx` and `lea rdx`: one of the file's own texts.
     First(&'static str),
     Second(&'static str),
@@ -129,6 +131,10 @@ impl Section {
 fn rva(at: usize) -> u32 {
     (AT + at) as u32
 }
+/// Where [`Does::Counts`] has its count, in a file that wants so many functions of one library. It's a word that anybody can write to.
+pub fn count_of(functions: usize) -> u32 {
+    rva((8 * (functions + 1)).next_multiple_of(16))
+}
 impl Small<'_> {
     pub fn file(&self) -> Vec<u8> {
         let mut its = Section(Vec::new());
@@ -206,7 +212,7 @@ impl Small<'_> {
     fn code(&self, its: &mut Section, words: usize) -> usize {
         let texts = self.does.iter().map(|does| match does {
             Does::First(text) | Does::Second(text) => its.text(text),
-            Does::Raw(_) | Does::Calls(_) | Does::Takes(_) | Does::Counts => 0,
+            Does::Raw(_) | Does::Calls(_) | Does::Takes(_) | Does::Table | Does::Counts => 0,
         });
         let texts: Vec<_> = texts.collect();
         let code = its.here();
@@ -220,6 +226,7 @@ impl Small<'_> {
                 Does::Raw(bytes) => bytes.to_vec(),
                 Does::Calls(nth) => far(its, &[0xff, 0x15], 8 * nth),
                 Does::Takes(nth) => far(its, &[0x48, 0x8b, 0x05], 8 * nth),
+                Does::Table => far(its, &[0x4c, 0x8d, 0x3d], 0),
                 Does::First(_) => far(its, &[0x48, 0x8d, 0x0d], text),
                 Does::Second(_) => far(its, &[0x48, 0x8d, 0x15], text),
                 Does::Counts => {

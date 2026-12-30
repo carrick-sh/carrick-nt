@@ -2,24 +2,38 @@
 //! write one yet.
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 mod common;
+#[macro_use]
+mod ours;
 mod small;
 use carrick::How;
+use carrick_conformance_nt::{
+    programs::{CALLS_FIRST, LEFT_TWICE, UNWINDING, root},
+    receipt::OracleReceipt,
+};
 use carrick_nt::{Folder, Parameters, Program};
+use carrick_pe_loader::{PeHeaders, Wanted};
 use common::*;
 use small::{
     ANSWER_IS_FIRST, CALLS_ANSWER, Does, ENTERS, LEAVES, PLACE_IS_FIRST, SAYS, Small, Wants,
-    library, program,
+    count_of, library, program,
 };
 
 const AT: &str = r"C:\app\p.exe";
 /// `kernel32.dll`, in this order.
-const NAMES: [Wants; 6] = [
+const NAMES: [Wants; 13] = [
     Wants::Name("LoadLibraryExA"),
     Wants::Name("GetProcAddress"),
     Wants::Name("GetLastError"),
     Wants::Name("ExitProcess"),
     Wants::Name("GetModuleHandleA"),
     Wants::Name("FreeLibrary"),
+    Wants::Name("CreateThread"),
+    Wants::Name("WaitForSingleObject"),
+    Wants::Name("ExitThread"),
+    Wants::Name("TerminateProcess"),
+    Wants::Name("GetModuleHandleExW"),
+    Wants::Name("RtlLookupFunctionEntry"),
+    Wants::Name("SetLastError"),
 ];
 const LOADS: Does = Does::Calls(0);
 const FINDS_FUNCTION: Does = Does::Calls(1);
@@ -81,7 +95,14 @@ fn files(own: Vec<u8>) -> Folder {
 }
 /// It ends with this code, however often it's started.
 fn ends_with(does: &[Does], code: u32, why: &str) {
-    let files = files(program(&[("KERNEL32.dll", &NAMES)], does).file());
+    ends_with_these(does, vec![], code, why)
+}
+/// The same with files of its own beside it.
+fn ends_with_these(does: &[Does], more: Vec<(&str, Vec<u8>)>, code: u32, why: &str) {
+    let mut files = files(program(&[("KERNEL32.dll", &NAMES)], does).file());
+    for (name, file) in more {
+        files.file(&format!("app/{name}"), file).expect("a name")
+    }
     let why = why.to_owned();
     alone(move || {
         let machine = machine(2);
@@ -186,4 +207,619 @@ fn a_library_goes_with_its_last_load() {
     ends_with(&does(&[&twice.concat(), &gone]), 126, "it's gone");
     let anew = does(&[&twice.concat(), &loads, &[PLACE_IS_FIRST], &asks]);
     ends_with(&anew, 2, "it begins anew")
+}
+
+// In all of these `r15` is where the list of addresses begins: 0 `LoadLibraryExA`, 8 `GetProcAddress`, 16 `GetLastError`, 24 `ExitProcess`, 32 `GetModuleHandleA`, 40 `FreeLibrary`,
+// 48 `CreateThread`, 56 `WaitForSingleObject`, 64 `ExitThread`, 72 `TerminateProcess`, 80 `GetModuleHandleExW`, 88 `RtlLookupFunctionEntry`, 96 `SetLastError`.
+
+/// Bytes that a test has worked out.
+fn made(bytes: Vec<u8>) -> Does {
+    Does::Raw(bytes.leak())
+}
+// Four threads load, look, call and free, all the same library, two hundred times each. A fifth one has no load of its own: it asks for the library and for its function, and whatever it hears is
+// right. It ends with 0, or with the number of what went wrong.
+code!(
+    loads_and_frees,
+    "sub rsp, 0x58",
+    "xor esi, esi",
+    "2: xor ecx, ecx",
+    "xor edx, edx",
+    "lea r8, [rip + 10f]",
+    "lea r9, [rip + 20f]",
+    "cmp esi, 4",
+    "cmove r8, r9",
+    "mov r9, r15",
+    "mov qword ptr [rsp + 0x20], 0",
+    "mov qword ptr [rsp + 0x28], 0",
+    "call [r15 + 48]",
+    "mov [rsp + 0x30 + 8 * rsi], rax",
+    "inc esi",
+    "cmp esi, 5",
+    "jne 2b",
+    "3: dec esi",
+    "mov rcx, [rsp + 0x30 + 8 * rsi]",
+    "mov edx, -1",
+    "call [r15 + 56]",
+    "test esi, esi",
+    "jnz 3b",
+    "lea rcx, [rip + 40f]",
+    "call [r15 + 32]",
+    "mov ecx, 9",
+    "xor edx, edx",
+    "test rax, rax",
+    "cmovz ecx, edx",
+    "call [r15 + 24]",
+    // One that loads and frees.
+    "10: push rbx",
+    "push rsi",
+    "push r15",
+    "sub rsp, 0x20",
+    "mov r15, rcx",
+    "mov esi, 200",
+    "11: lea rcx, [rip + 40f]",
+    "xor edx, edx",
+    "xor r8d, r8d",
+    "call [r15]",
+    "mov ecx, 1",
+    "test rax, rax",
+    "jz 30f",
+    "mov rbx, rax",
+    "mov rcx, rax",
+    "lea rdx, [rip + 41f]",
+    "call [r15 + 8]",
+    "mov ecx, 2",
+    "test rax, rax",
+    "jz 30f",
+    "call rax",
+    // Its beginning was the first call.
+    "mov ecx, 3",
+    "cmp eax, 2",
+    "jb 30f",
+    "mov rcx, rbx",
+    "call [r15 + 40]",
+    "mov ecx, 4",
+    "test eax, eax",
+    "jz 30f",
+    "dec esi",
+    "jnz 11b",
+    "12: add rsp, 0x20",
+    "pop r15",
+    "pop rsi",
+    "pop rbx",
+    "ret",
+    // One that only asks.
+    "20: push rbx",
+    "push rsi",
+    "push r15",
+    "sub rsp, 0x20",
+    "mov r15, rcx",
+    "mov esi, 2000",
+    "21: lea rcx, [rip + 40f]",
+    "call [r15 + 32]",
+    "test rax, rax",
+    "jz 22f",
+    "mov rcx, rax",
+    "lea rdx, [rip + 41f]",
+    "call [r15 + 8]",
+    "22: dec esi",
+    "jnz 21b",
+    "jmp 12b",
+    "30: call [r15 + 24]",
+    "40: .asciz \"late.dll\"",
+    "41: .asciz \"says\"",
+);
+/// The last free of one thread meets the load and the question of another. Nobody finds a library that has gone or hasn't begun.
+#[test]
+fn threads_load_and_free_the_same_library() {
+    let does = [Does::Table, Does::Raw(loads_and_frees())];
+    ends_with(&does, 0, "what went wrong")
+}
+
+// `rcx` is the name of the library.
+code!(
+    loads_and_waits,
+    "sub rsp, 0x40",
+    "mov r9, rcx",
+    "xor ecx, ecx",
+    "xor edx, edx",
+    "lea r8, [rip + 10f]",
+    // The thread needs both, so they stay.
+    "push r15",
+    "push r9",
+    "mov r9, rsp",
+    "sub rsp, 0x30",
+    "mov [rsp + 0x20], rdx",
+    "mov [rsp + 0x28], rdx",
+    "call [r15 + 48]",
+    "mov rbx, rax",
+    "jmp 11f",
+    "10: sub rsp, 0x28",
+    "mov rax, [rcx + 8]",
+    "mov rcx, [rcx]",
+    "xor edx, edx",
+    "xor r8d, r8d",
+    "call [rax]",
+    "xor eax, eax",
+    "add rsp, 0x28",
+    "ret",
+    "11:",
+);
+// It waits until its own word is 1, and ends the program with 40.
+code!(
+    ends_in_the_middle,
+    "2: mov rcx, -1",
+    "mov edx, 1",
+    "call [r15 + 56]",
+    "cmp dword ptr [rbx], 0",
+    "je 2b",
+    "mov ecx, 40",
+    "call [r15 + 24]",
+);
+/// `sub rsp, 0x28`, `xor ecx, ecx`, `call [r15 + 32]`, and `lea rbx, [rax + count]`: where the program has its count.
+fn its_count() -> [Does; 2] {
+    let its = [
+        &[0x48, 0x8d, 0x98][..],
+        &count_of(NAMES.len()).to_le_bytes(),
+    ]
+    .concat();
+    [Does::Raw(&[0x31, 0xc9, 0x41, 0xff, 0x57, 0x20]), made(its)]
+}
+/// A library whose entry point has 0x20 bytes for others, `r15` and in `rbx` the program's count. Its reason is in `esi`.
+const COMES: Does = Does::Raw(&[
+    // `push rbx`, `push rsi`, `push r15`, `sub rsp, 0x20`, `mov esi, edx`.
+    0x53, 0x56, 0x41, 0x57, 0x48, 0x83, 0xec, 0x20, 0x89, 0xd6,
+]);
+/// `mov eax, 1`, and all of it back.
+const SAYS_YES: Does = Does::Raw(&[
+    0xb8, 1, 0, 0, 0, 0x48, 0x83, 0xc4, 0x20, 0x41, 0x5f, 0x5e, 0x5b, 0xc3,
+]);
+fn that_hears(does: &[Does]) -> Vec<u8> {
+    let [table, count] = its_count();
+    let all = [&[COMES, Does::Table, table, count], does, &[SAYS_YES]].concat();
+    with_entry(&[("kernel32.dll", &NAMES)], &all).file()
+}
+// It begins for a tenth of a second. At the end it ends the program with 50 and how far its beginning came.
+code!(
+    begins_slowly,
+    "cmp esi, 1",
+    "jne 2f",
+    "mov dword ptr [rbx], 1",
+    "mov rcx, -1",
+    "mov edx, 100",
+    "call [r15 + 56]",
+    "mov dword ptr [rbx], 2",
+    "2: test esi, esi",
+    "jnz 3f",
+    "mov edx, [rbx]",
+    "add edx, 50",
+    "mov rcx, -1",
+    "call [r15 + 72]",
+    "3:",
+);
+/// Another thread ends the program while a library begins. The end waits until that is over, and the library hears of both.
+#[test]
+fn the_program_ends_while_a_library_begins() {
+    let slow = that_hears(&[Does::Raw(begins_slowly())]);
+    let [asks, count] = its_count();
+    let does = [
+        Does::Raw(&[0x48, 0x83, 0xec, 0x08]),
+        Does::Table,
+        Does::First("slow.dll"),
+        Does::Raw(loads_and_waits()),
+        asks,
+        count,
+        Does::Raw(ends_in_the_middle()),
+    ];
+    ends_with_these(&does, vec![("slow.dll", slow)], 52, "it has begun")
+}
+
+// Loads two, waits for a thread that does nothing, and ends with the program's count.
+code!(
+    begins_and_ends_a_thread,
+    "mov rsi, rbx",
+    "sub rsp, 0x30",
+    "xor ecx, ecx",
+    "xor edx, edx",
+    "lea r8, [rip + 2f]",
+    "xor r9d, r9d",
+    "mov [rsp + 0x20], rdx",
+    "mov [rsp + 0x28], rdx",
+    "call [r15 + 48]",
+    "mov rcx, rax",
+    "mov edx, -1",
+    "call [r15 + 56]",
+    "mov ecx, [rsi]",
+    "call [r15 + 24]",
+    "2: xor eax, eax",
+    "ret",
+);
+/// Whoever came first hears of a thread's beginning first, and of its end last. The digits are the reasons, and 4 more for the second library.
+#[test]
+fn a_late_library_hears_of_threads() {
+    // `shl dword [rbx], 3`, `lea eax, [rsi + more]`, `or [rbx], eax`.
+    let notes = |more| that_hears(&[made(vec![0xc1, 0x23, 3, 0x8d, 0x46, more, 0x09, 0x03])]);
+    let [asks, count] = its_count();
+    let does = [
+        ENTERS,
+        Does::Table,
+        Does::First("one.dll"),
+        NOTHING_MORE,
+        LOADS,
+        Does::First("two.dll"),
+        NOTHING_MORE,
+        LOADS,
+        asks,
+        count,
+        Does::Raw(begins_and_ends_a_thread()),
+    ];
+    let both = vec![("one.dll", notes(0)), ("two.dll", notes(4))];
+    ends_with_these(&does, both, 0o15_26_73, "the reasons, one after the other")
+}
+
+/// Each library loads the next one as it begins. The seventeenth inside the others is refused before its file is read, with error 8.
+#[test]
+fn sixteen_libraries_load_each_other() {
+    let name = |nth: u8| -> &'static str { format!("l{nth:02}.dll").leak() };
+    let nested = |nth: u8| {
+        // `cmp esi, 1`, and past all of it if it isn't that. `test rax, rax`, and past the rest if one came.
+        let last = made(vec![
+            0x6b, 0xc0, 100, 0x83, 0xc0, nth, 0x89, 0xc1, 0x41, 0xff, 0x57, 0x18,
+        ]);
+        let its = [
+            Does::Raw(&[0x83, 0xfe, 1, 0x75, 7 + 5 + 6 + 5 + 4 + 12]),
+            Does::First(name(nth + 1)),
+            NOTHING_MORE,
+            LOADS,
+            Does::Raw(&[0x48, 0x85, 0xc0, 0x75, 4 + 12]),
+            Does::Raw(&[0x41, 0xff, 0x57, 0x10]),
+            last,
+        ];
+        (name(nth), that_hears(&its))
+    };
+    let does = [
+        ENTERS,
+        Does::First(name(0)),
+        NOTHING_MORE,
+        LOADS,
+        ANSWER_IS_FIRST,
+        EXITS,
+    ];
+    let why = "the error and which library had it";
+    ends_with_these(&does, (0..18).map(nested).collect(), 815, why)
+}
+
+// `rcx` is the name of the first, and it's loaded. The second has no room beside it.
+code!(
+    has_room_for_one,
+    "sub rsp, 0x28",
+    "xor edx, edx",
+    "xor r8d, r8d",
+    "call [r15]",
+    "mov rbx, rax",
+    "mov esi, 1",
+    "test rax, rax",
+    "jz 9f",
+    "lea rcx, [rip + 8f]",
+    "xor edx, edx",
+    "xor r8d, r8d",
+    "call [r15]",
+    "mov esi, 2",
+    "test rax, rax",
+    "jnz 9f",
+    "call [r15 + 16]",
+    "mov esi, 3",
+    "cmp eax, 8",
+    "jne 9f",
+    "mov rcx, rbx",
+    "call [r15 + 40]",
+    "lea rcx, [rip + 8f]",
+    "xor edx, edx",
+    "xor r8d, r8d",
+    "call [r15]",
+    "mov esi, 4",
+    "test rax, rax",
+    "jz 9f",
+    "xor esi, esi",
+    "9: mov ecx, esi",
+    "call [r15 + 24]",
+    "8: .asciz \"large.dll\"",
+);
+/// All files of one program have 128 MiB together, whenever they come. Whoever frees one has its room again.
+#[test]
+fn late_libraries_share_the_limits_of_the_others() {
+    let large = || {
+        let its = Small {
+            len: 70 << 20,
+            ..with_entry(&[], COUNTS)
+        };
+        its.file()
+    };
+    let does = [
+        Does::Table,
+        Does::First("first.dll"),
+        Does::Raw(has_room_for_one()),
+    ];
+    let both = vec![("first.dll", large()), ("large.dll", large())];
+    ends_with_these(&does, both, 0, "what went wrong")
+}
+
+// 2,000 times: loads it and frees it.
+code!(
+    again_and_again,
+    "sub rsp, 0x28",
+    "mov rsi, rcx",
+    "mov edi, 2000",
+    "2: mov rcx, rsi",
+    "xor edx, edx",
+    "xor r8d, r8d",
+    "call [r15]",
+    "test rax, rax",
+    "jz 3f",
+    "mov rcx, rax",
+    "call [r15 + 40]",
+    "test eax, eax",
+    "jz 3f",
+    "dec edi",
+    "jnz 2b",
+    "3: mov ecx, edi",
+    "call [r15 + 24]",
+);
+/// A library of 1 MiB, 2,000 times. All of them together would have more room than the machine.
+#[test]
+fn a_library_that_goes_takes_all_with_it() {
+    let its = Small {
+        len: 1 << 20,
+        ..with_entry(&[], COUNTS)
+    };
+    let does = [
+        Does::Table,
+        Does::First("some.dll"),
+        Does::Raw(again_and_again()),
+    ];
+    ends_with_these(
+        &does,
+        vec![("some.dll", its.file())],
+        0,
+        "rounds that are left",
+    )
+}
+
+// Loads it, asks for it with the flags in `r14d`, frees it as often as `edi` says, and ends with whether it's there.
+code!(
+    asks_with_flags,
+    "sub rsp, 0x28",
+    "xor edx, edx",
+    "xor r8d, r8d",
+    "call [r15]",
+    "mov rbx, rax",
+    "mov ecx, r14d",
+    "lea rdx, [rip + 8f]",
+    "lea r8, [rsp + 0x20]",
+    "call [r15 + 80]",
+    "cmp [rsp + 0x20], rbx",
+    "mov ecx, 5",
+    "jne 9f",
+    "2: mov rcx, rbx",
+    "call [r15 + 40]",
+    "dec edi",
+    "jnz 2b",
+    "lea rcx, [rip + 7f]",
+    "call [r15 + 32]",
+    "xor ecx, ecx",
+    "test rax, rax",
+    "setnz cl",
+    "9: call [r15 + 24]",
+    "7: .asciz \"late\"",
+    ".balign 2",
+    "8: .short 'l', 'a', 't', 'e', 0",
+);
+/// `GetModuleHandleExW` counts as a load, or pins the library for good, or changes nothing (`late_libraries.json`).
+#[test]
+fn a_question_can_count_or_pin() {
+    const COUNTS_TOO: u8 = 0;
+    const PINS: u8 = 1;
+    const ONLY_ASKS: u8 = 2;
+    for (flags, frees, is_there) in [
+        (COUNTS_TOO, 1, 1),
+        (COUNTS_TOO, 2, 0),
+        (PINS, 3, 1),
+        (ONLY_ASKS, 1, 0),
+    ] {
+        // `mov r14d, flags`, `mov edi, frees`.
+        let both = made(vec![0x41, 0xbe, flags, 0, 0, 0, 0xbf, frees, 0, 0, 0]);
+        let does = [
+            both,
+            Does::Table,
+            Does::First("late"),
+            Does::Raw(asks_with_flags()),
+        ];
+        ends_with(&does, is_there, &format!("flags {flags}, {frees} frees"))
+    }
+}
+
+/// A `DllMain` that does something else than to say yes. What the program's load comes to, and its error.
+#[test]
+fn a_library_begins_badly() {
+    let begins = |does: &'static [u8]| {
+        let past = [0x83, 0xfe, 1, 0x75, does.len() as u8];
+        that_hears(&[made([&past[..], does].concat())])
+    };
+    let does = |name| {
+        [
+            ENTERS,
+            Does::First(name),
+            NOTHING_MORE,
+            LOADS,
+            LAST_ERROR,
+            ANSWER_IS_FIRST,
+            EXITS,
+        ]
+    };
+    // `cmp edx, 1`, `jne`, `ud2`, `ret`. It takes nothing from the stack, so it needs no list of its functions.
+    let fails = &[Does::Raw(&[0x83, 0xfa, 1, 0x75, 2, 0x0f, 0x0b, 0xc3])];
+    let fails = vec![("fails.dll", with_entry(&[], fails).file())];
+    ends_with_these(&does("fails.dll"), fails, 1114, "an exception is a no");
+    // `mov ecx, 33`, `call [r15 + 24]`.
+    let exits = begins(&[0xb9, 33, 0, 0, 0, 0x41, 0xff, 0x57, 0x18]);
+    ends_with_these(
+        &does("exits.dll"),
+        vec![("exits.dll", exits)],
+        33,
+        "it ends the program",
+    );
+    // Its own name again. It gets itself, and its handle is where it lies. Otherwise the program ends with 0.
+    let itself = [
+        Does::Raw(&[0x83, 0xfe, 1, 0x75, 7 + 5 + 6 + 3 + 2 + 2 + 4]),
+        Does::First("itself.dll"),
+        NOTHING_MORE,
+        LOADS,
+        Does::Raw(&[
+            0x48, 0x85, 0xc0, 0x75, 6, 0x31, 0xc9, 0x41, 0xff, 0x57, 0x18,
+        ]),
+    ];
+    let itself = vec![("itself.dll", that_hears(&itself))];
+    let does = [
+        ENTERS,
+        Does::First("itself.dll"),
+        NOTHING_MORE,
+        LOADS,
+        // `test rax, rax`, `setnz cl`, `movzx ecx, cl`.
+        Does::Raw(&[0x48, 0x85, 0xc0, 0x0f, 0x95, 0xc1, 0x0f, 0xb6, 0xc9]),
+        EXITS,
+    ];
+    ends_with_these(&does, itself, 1, "it loads itself")
+}
+// Waits for the thread that loads `gone.dll`. Then nobody finds that one, and another library loads as ever.
+code!(
+    goes_on_after_it,
+    "mov rcx, rbx",
+    "mov edx, -1",
+    "call [r15 + 56]",
+    "lea rcx, [rip + 7f]",
+    "call [r15 + 32]",
+    "mov ecx, 1",
+    "test rax, rax",
+    "jnz 9f",
+    "lea rcx, [rip + 8f]",
+    "xor edx, edx",
+    "xor r8d, r8d",
+    "call [r15]",
+    "xor ecx, ecx",
+    "test rax, rax",
+    "setz cl",
+    "add ecx, ecx",
+    "9: call [r15 + 24]",
+    "7: .asciz \"gone\"",
+    "8: .asciz \"late\"",
+);
+/// A `DllMain` ends its own thread. The lock goes on to the next one.
+#[test]
+fn a_library_ends_the_thread_that_loads_it() {
+    // `cmp esi, 1`, `jne`, `mov ecx, 5`, `call [r15 + 64]`.
+    let gone = that_hears(&[Does::Raw(&[
+        0x83, 0xfe, 1, 0x75, 9, 0xb9, 5, 0, 0, 0, 0x41, 0xff, 0x57, 0x40,
+    ])]);
+    let does = [
+        Does::Raw(&[0x48, 0x83, 0xec, 0x08]),
+        Does::Table,
+        Does::First("gone.dll"),
+        Does::Raw(loads_and_waits()),
+        Does::Raw(goes_on_after_it()),
+    ];
+    ends_with_these(&does, vec![("gone.dll", gone)], 0, "what went wrong")
+}
+
+/// The program's file as a library, for "IMAGE_FILE_DLL". Whoever loads it runs the program as a `DllMain`.
+fn as_a_library(mut file: Vec<u8>) -> Vec<u8> {
+    let head = usize::from(file[0x3c]) + 256 * usize::from(file[0x3d]);
+    file[head + 23] |= 0x20;
+    file
+}
+/// These programs raise exceptions, unwind frames and call their handlers, and say what they see. Loaded late as a library, each says the very same as on Windows. So the unwinder knows a
+/// late library's functions.
+#[test]
+fn an_exception_goes_through_a_late_library() {
+    for (name, kept) in [
+        ("unwinding", UNWINDING),
+        ("left_twice", LEFT_TWICE),
+        ("calls_first", CALLS_FIRST),
+    ] {
+        let file = root().join("tests/oracle/receipts").join(name);
+        let theirs = OracleReceipt::from_file(file.with_extension("json")).expect("a recording");
+        let theirs = theirs.decode_stdout().expect("what Windows wrote");
+        let does = [ENTERS, Does::First("it"), NOTHING_MORE, LOADS];
+        let mut files = files(program(&[("KERNEL32.dll", &NAMES)], &does).file());
+        files
+            .file("app/it.dll", as_a_library(kept.read()))
+            .expect("a name");
+        alone(move || {
+            let machine = machine(2);
+            let program = Program::from_files(AT, &files).expect("it can start");
+            let told = Parameters {
+                path: AT.into(),
+                ..Parameters::default()
+            };
+            let its = run(&machine, program.launch(&told).expect("it can start"));
+            let ours = String::from_utf8_lossy(&its.stdout.bytes).into_owned();
+            assert_eq!(ours, String::from_utf8_lossy(&theirs), "{name}");
+            nothing_is_left(machine);
+        })
+    }
+}
+// `rcx` is the library's name, and `r14` and `r13` where a function of it and its entry are in the image. 0 if the entry is found while the library is there, and none after its free.
+code!(
+    asks_before_and_after,
+    "sub rsp, 0x28",
+    "xor edx, edx",
+    "xor r8d, r8d",
+    "call [r15]",
+    "mov rbx, rax",
+    "lea rcx, [rbx + r14]",
+    "lea rdx, [rsp + 0x20]",
+    "xor r8d, r8d",
+    "call [r15 + 88]",
+    "mov ecx, 1",
+    "add r13, rbx",
+    "cmp rax, r13",
+    "jne 9f",
+    "mov ecx, 2",
+    "cmp [rsp + 0x20], rbx",
+    "jne 9f",
+    "mov rcx, rbx",
+    "call [r15 + 40]",
+    "lea rcx, [rbx + r14]",
+    "lea rdx, [rsp + 0x20]",
+    "xor r8d, r8d",
+    "call [r15 + 88]",
+    "xor ecx, ecx",
+    "test rax, rax",
+    "setnz cl",
+    "lea ecx, [rcx + 2 * rcx]",
+    "9: call [r15 + 24]",
+);
+/// An address in a library that has gone means "no function here", and nobody falls over.
+#[test]
+fn a_library_that_has_gone_has_no_functions() {
+    let mut file = as_a_library(UNWINDING.read());
+    let heads = PeHeaders::parse_as(&file, Wanted::Library).expect("its heads");
+    // "Exception Table": the first entry begins with where its function is.
+    let table = heads
+        .data_directory(3)
+        .expect("it has functions")
+        .virtual_address;
+    let section = heads.sections.iter().find(|its| its.name == ".pdata");
+    let at = section.expect("it's the section").pointer_to_raw_data as usize;
+    let function = u32::from_le_bytes([0, 1, 2, 3].map(|nth| file[at + nth]));
+    // Without an entry point nothing of it runs.
+    let head = usize::from(file[0x3c]) + 256 * usize::from(file[0x3d]);
+    file[head + 40..head + 44].fill(0);
+    let number = |mov: [u8; 2], its: u32| made([&mov[..], &its.to_le_bytes()].concat());
+    let does = [
+        number([0x41, 0xbe], function),
+        number([0x41, 0xbd], table.0),
+        Does::Table,
+        Does::First("it.dll"),
+        Does::Raw(asks_before_and_after()),
+    ];
+    ends_with_these(&does, vec![("it.dll", file)], 0, "what went wrong")
 }

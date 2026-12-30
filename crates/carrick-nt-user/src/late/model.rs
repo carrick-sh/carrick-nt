@@ -732,6 +732,7 @@ fn a_function_loads_another_one() {
     for (begins, needs) in [
         (LoadsAnd(1, true), &[][..]),
         (LoadsAnd(1, false), &[]),
+        (LoadsAnd(1, true), &[0]),
         (LoadsAnd(1, false), &[0]),
         (LoadsAnd(0, true), &[]),
         (Begins::Exits, &[]),
