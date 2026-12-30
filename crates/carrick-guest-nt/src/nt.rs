@@ -562,7 +562,8 @@ impl<S: Sys> ProcessRole<S> for NtProcess<S> {
         let used = last.spent().usage;
         if wrong!(AnEndIsToldBeforeThePipes) {
             self.object.is_over(&mut last.at(), code, used);
-            // Whoever hears of it has time to look.
+            // Whoever hears of it has time to look. Without that nobody would notice for certain: this CPU closes what is on its list as soon as
+            // the kernel is through with this thread, and that takes less time than another CPU needs to wake up and read.
             for _ in 0..200_000 {
                 core::hint::spin_loop()
             }

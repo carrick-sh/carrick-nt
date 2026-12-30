@@ -564,7 +564,9 @@ pub(crate) fn tell_times<S: Sys>(
     let to = probe_writable(cx, to, size_of::<ProgramTimes>())?;
     let (its, _) = me.program(&mut cx.at, NtHandle::from_raw(handle))?;
     let until_now = match its.runs(&mut cx.at) {
-        Some(other) if its.process_number()? != me.process.number => {
+        Some(other)
+            if its.process_number()? != me.process.number && !wrong!(TheAskersTimeIsEverybodys) =>
+        {
             cx.kernel().used(&other, &mut cx.at.lend())
         }
         // It's the one that asks. Or it's over, and then nobody looks at this.

@@ -8,7 +8,7 @@
 use crate::{
     door::{self, Early},
     nt::NtThread,
-    objects::{Object, Room},
+    objects::{Handles, Object, Room},
     regs::{Call, NtRegs},
     stops::{Starts, Stops},
     threads::ThreadNr,
@@ -18,7 +18,7 @@ use carrick_arch::Arch;
 use carrick_kernel::Cx;
 use carrick_mem::{Bytes, Map, Pooled, Ref, Sys, TakeError, Transfer, Vacant};
 use carrick_nt_abi::{NtHandle, NtStatus};
-use carrick_sync::{At, Drain, Law, Level, Locked, MayAllocate, ObjectL};
+use carrick_sync::{At, Drain, Law, Level, Locked, MayAllocate, ObjectL, SignalsL};
 use carrick_wire::{Racy, check, index, low_half, must, wrong};
 use core::{cmp::Ordering, ptr};
 
@@ -453,16 +453,27 @@ fn comes<S: Sys>(
         me.itself().has(at, &mutex, entry)
     }
     let its = Object::Waitable(there.unwrap_or_else(|| mutex.clone()), known);
-    match (me.process.handles).with(at, |all, _| all.add(room, its)) {
-        Ok(handle) => Ok((handle, was_there)),
-        Err(why) => {
-            // Another program may have found it by its name already.
-            if is_owned {
-                me.itself().lets_go(at, &mutex)?
-            }
-            Err(why.into())
-        }
+    let owned = is_owned.then_some(&mutex);
+    let handle = gets_a_handle(at, &me.process.handles, me.itself(), (room, its), owned)?;
+    Ok((handle, was_there))
+}
+/// If the program has no place for one more handle, a mutex that this thread already has is let go again. Another program may have found it by its
+/// name in between.
+fn gets_a_handle<S: Sys, H: Level>(
+    at: &mut At<'_, H>,
+    handles: &Locked<Handles<S>, SignalsL, S>,
+    itself: &Itself<S>,
+    (room, object): (Room<S>, Object<S>),
+    owned: Option<&Ref<Waitable<S>>>,
+) -> Result<NtHandle, NtStatus> {
+    let handle = handles.with(at, |all, _| all.add(room, object));
+    if handle.is_err()
+        && let Some(mutex) = owned
+        && !wrong!(AMutexWithoutAHandleStays)
+    {
+        itself.lets_go(at, mutex)?
     }
+    handle
 }
 /// If it has an owner, that one gets the entry too.
 fn made<S: Sys, H: MayAllocate>(

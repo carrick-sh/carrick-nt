@@ -46,6 +46,8 @@ const WAITS_A_WHILE: u8 = 12;
 const RUNS: u8 = 13;
 /// It ends the process of another one, which waits.
 const ENDS_ANOTHER: u8 = 14;
+/// It wants a handle for a mutex that it has, and its program has no place for one more.
+const GETS_NO_HANDLE: u8 = 15;
 /// So often.
 const ROUNDS: u32 = 4000;
 
@@ -200,6 +202,15 @@ impl Shared for Threads {
                     itself.has(&mut cx.at, &its, entry)
                 }
             }
+            GETS_NO_HANDLE => {
+                let all = Locked::new(Handles::full());
+                let new = (
+                    Room::new(&mut cx.at)?,
+                    Object::Waitable(these[0].clone(), None),
+                );
+                let its = gets_a_handle(&mut cx.at, &all, itself, new, Some(&these[0]));
+                heard(Refused(its.expect_err("there's no place")))
+            }
             STOPS_IT => assert!(itself.stops.stop(&mut cx.at).is_ok()),
             LETS_IT_GO_ON => {
                 itself.stops.let_go(&mut cx.at);
@@ -321,6 +332,24 @@ fn only_one_has_a_mutex() {
         for who in 1..=4 {
             assert_eq!(then(&mut all, &[ENDS, who]), [(who, Ended(0))]);
         }
+        ends(all)
+    })
+}
+/// `CreateMutex` can say that its maker has the mutex at once. If there's no place for a handle, nobody has it.
+#[test]
+fn a_mutex_without_a_handle_is_free() {
+    alone("mutexes::tests::a_mutex_without_a_handle_is_free", || {
+        let full = Refused(NtStatus::STATUS_INSUFFICIENT_RESOURCES);
+        let mut all = Processes::of::<Threads>(1);
+        assert_eq!(then(&mut all, &[LOOKS, 1, MUTEX]), [(1, TAKEN)]);
+        assert_eq!(then(&mut all, &[GETS_NO_HANDLE, 1, MUTEX]), [(1, full)]);
+        assert_eq!(
+            then(&mut all, &[LOOKS, 2, MUTEX]),
+            [(2, TAKEN)],
+            "somebody still has it"
+        );
+        assert_eq!(then(&mut all, &[ENDS, 1]), [(1, Ended(0))]);
+        assert_eq!(then(&mut all, &[ENDS, 2]), [(2, Ended(1))]);
         ends(all)
     })
 }

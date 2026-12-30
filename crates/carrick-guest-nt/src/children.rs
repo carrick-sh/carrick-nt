@@ -121,7 +121,11 @@ where
             ours.session.clone()
         },
         image: ours.image.clone(),
-        exceptions,
+        exceptions: if wrong!(AFailureGoesToTheMakersPlace) {
+            ours.exceptions
+        } else {
+            exceptions
+        },
     };
     let ready = ours.kind.begins(at, has, its)?;
     Ok(Child { ready, what, rooms })
@@ -224,6 +228,9 @@ fn handles<S: Sys>(
     its: &mut Handles<S>,
 ) -> Result<(), Early> {
     match along {
+        Along::Nothing if wrong!(MarkedHandlesGoUnasked) => {
+            goes_along(cx, ours, Goes::Marked, its)?
+        }
         Along::Nothing => {}
         Along::Marked => goes_along(cx, ours, Goes::Marked, its)?,
         Along::Only { list, count } => {
