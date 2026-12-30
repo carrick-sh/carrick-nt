@@ -723,7 +723,14 @@ pub const LATE_DATA: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/late_data",
     kind: Kind::Program,
 };
-pub const ALL: [Kept; 106] = [
+/// What a library's file needs so that Windows takes care of its `.tls` list, if a program loads it while it runs.
+pub const LATE_LINKED: Kept = Kept {
+    file: "late_linked.exe",
+    package: "crates/carrick-conformance-nt/fixtures/late_linked",
+    kind: Kind::Program,
+};
+pub const ALL: [Kept; 107] = [
+    LATE_LINKED,
     LATE_DATA,
     HELLO_CONSOLE,
     ECHO_CMDLINE_ENV,
@@ -852,7 +859,8 @@ const fn ends(name: &'static str, kept: Kept, words: &'static [&'static str]) ->
     Recording { name, kept, words }
 }
 /// Every recording that there must be.
-pub static RECORDINGS: [Recording; 231] = [
+pub static RECORDINGS: [Recording; 232] = [
+    plain("late_linked", LATE_LINKED),
     plain("late_data", LATE_DATA),
     plain("hello_console", HELLO_CONSOLE),
     Recording {
