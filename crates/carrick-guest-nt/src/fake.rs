@@ -15,7 +15,7 @@ use carrick_ladder::{
     fake_cpu::{FakeCpu, FakeExtra, FakeRegs, Host},
     hosted::{Slow, boot_with, kill, launch_as, launch_in, stop},
 };
-use carrick_mem::{Pool, Pooled, Ref, TakeError, as_dyn};
+use carrick_mem::{Bytes, ImageBytes, Pool, Pooled, Ref, TakeError, as_dyn};
 use carrick_sync::{Alerts, At, Drain, Top};
 use carrick_wire::{End, News, PersonalityName, Setting, StartError, Ticks, WallTime};
 use std::{
@@ -92,8 +92,13 @@ pub(crate) trait Shared: Sized + Send + Sync + 'static {
     /// What one process does. `what` comes from the test.
     fn does(&'static self, cx: &mut Cx<'_, S>, what: &[u8]) -> Result<(), StartError>;
     /// The same, for a process that came with an [image](Processes::start_with).
-    fn does_with(&'static self, cx: &mut Cx<'_, S>, what: &Launch<S>) -> Result<(), StartError> {
-        self.does(cx, &what.payload)
+    fn does_with(
+        &'static self,
+        cx: &mut Cx<'_, S>,
+        what: &[u8],
+        _: Option<ImageBytes>,
+    ) -> Result<(), StartError> {
+        self.does(cx, what)
     }
     /// Shows whatever waits, but for threads.
     fn audit(&self, _: &mut AllIdle<'_, S>) -> Result<(), Finding> {
@@ -104,7 +109,8 @@ struct Kind<X: Shared> {
     roles: Pool<Role<X>>,
     shared: X,
 }
-struct Role<X: Shared>(&'static Kind<X>);
+/// The process, and the image that it came with.
+struct Role<X: Shared>(&'static Kind<X>, Option<ImageBytes>);
 impl<X: Shared> Pooled for Role<X> {
     fn last(&mut self, _: &mut At<'_, Drain>) {}
 }
@@ -121,8 +127,8 @@ impl<X: Shared> ProcessRole<S> for Role<X> {
 }
 impl<X: Shared> ThreadRole<S> for Role<X> {
     /// It has no program, so it ends in any case.
-    fn load(&self, cx: &mut Cx<'_, S>, what: &Launch<S>) -> Result<(), StartError> {
-        self.0.shared.does_with(cx, what)?;
+    fn load(&self, cx: &mut Cx<'_, S>, what: &Bytes<S>) -> Result<(), StartError> {
+        self.0.shared.does_with(cx, what, self.1)?;
         Err(StartError::BadProgram)
     }
     fn syscall(&self, _: &mut Cx<'_, S>, _: u16) {}
@@ -134,9 +140,13 @@ impl<X: Shared> Named for Kind<X> {
     const NAME: PersonalityName = NAME;
 }
 impl<X: Shared> Personality<S> for Kind<X> {
-    fn admit(&'static self, at: &mut At<'_, Top>, _: &Launch<S>) -> Result<Roles<S>, StartError> {
-        let process = Ref::new(at, &self.roles, Role(self))?;
-        let thread = Ref::new(at, &self.roles, Role(self))?;
+    fn admit(
+        &'static self,
+        at: &mut At<'_, Top>,
+        what: &Launch<S>,
+    ) -> Result<Roles<S>, StartError> {
+        let process = Ref::new(at, &self.roles, Role(self, what.image))?;
+        let thread = Ref::new(at, &self.roles, Role(self, what.image))?;
         Ok(Roles {
             process: as_dyn!(process, dyn ProcessRole<S>),
             thread: as_dyn!(thread, dyn ThreadRole<S>),
