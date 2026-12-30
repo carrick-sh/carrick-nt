@@ -5,10 +5,10 @@
 
 use crate::error::TlsError;
 use crate::headers::{PeHeaders, IMAGE_DIRECTORY_ENTRY_TLS};
-use crate::plan::{VirtualAddress, VirtualRange};
+use crate::plan::{MappedRegion, MappingPlan, VirtualAddress, VirtualRange};
 use alloc::vec::Vec;
 use carrick_nt_abi::{Image, Rva};
-use carrick_wire::{laid_out, record, wrong};
+use carrick_wire::{bytes_of, laid_out, record, wrong};
 
 record! {
     /// On-disk `IMAGE_TLS_DIRECTORY64` (40 bytes).
@@ -150,4 +150,54 @@ pub fn parse_tls_directory(
         size_of_zero_fill,
         characteristics,
     }))
+}
+
+/// What a file says of its threads' data, once it's known that all of it is there.
+impl MappingPlan<'_> {
+    /// What each thread's data begins with. It stays in the file: a thread finds there whatever the program has made of it by then.
+    pub fn first_bytes(&self, its: &TlsDirectoryInfo) -> Result<VirtualRange, TlsError> {
+        let copied = its.raw_data_range;
+        // Whoever has no first bytes can say anything of where they are.
+        let mut is_there = self.is_all_in(copied, |its| its.protection.is_readable());
+        if wrong!(AGapHasItsData) {
+            let end = self.image_place(copied.end);
+            is_there = end.is_some_and(|end| end <= self.total_virtual_size)
+                && self.image_place(copied.start).is_some()
+        }
+        if !is_there && !wrong!(ItsDataMayLieAnywhere) {
+            return Err(TlsError::OutsideOfTheFile(copied.start));
+        }
+        Ok(copied)
+    }
+    /// How far it is from where the file begins. `None` if it's before that.
+    ///
+    /// Bare: a count of bytes.
+    fn image_place(&self, at: VirtualAddress) -> Option<u64> {
+        at.as_u64().checked_sub(self.image_base.as_u64())
+    }
+    /// Writes the number of its data into a file. Whatever it has there itself doesn't count.
+    ///
+    /// Bare: a number of ours, and all of the file, as it lies in memory.
+    pub fn numbers_its_data(&self, own: u32, whole: &mut [u8]) -> Result<(), TlsError> {
+        let Some(its) = &self.tls else { return Ok(()) };
+        let nowhere = TlsError::OutsideOfTheFile(its.index_va);
+        let at = self.image_place(its.index_va);
+        let at = at.and_then(|at| usize::try_from(at).ok());
+        let place = at.and_then(|at| whole.get_mut(at..at.checked_add(size_of::<u32>())?));
+        let place = place.ok_or(nowhere.clone())?;
+        let number = VirtualRange::from_start_size(its.index_va, size_of::<u32>() as u64);
+        // The heads are none of its sections. They lie where the file begins, and a section can have any name. In a gap nobody could read it.
+        let is_a_section = |part: &MappedRegion| match wrong!(ANameSaysWhatAPartIs) {
+            true => part.name != "headers",
+            false => part.virtual_range.start != self.image_base,
+        };
+        let is_there = number.is_ok_and(|its| self.is_all_in(its, is_a_section));
+        if !is_there && !wrong!(TheHeadsHaveRoom) {
+            return Err(nowhere);
+        }
+        if !wrong!(TheFileSaysItsNumber) {
+            place.copy_from_slice(bytes_of(&own))
+        }
+        Ok(())
+    }
 }

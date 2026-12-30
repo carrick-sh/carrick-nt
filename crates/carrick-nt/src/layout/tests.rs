@@ -463,7 +463,6 @@ fn a_threads_own_data_lies_above_its_stack() {
     let (its, bytes, stack) = parts(&file);
     let above = AboveStacks {
         takes: 0x2_0000,
-        list: 0x1_0030,
         files: 1,
     };
     assert_eq!((its.above_stacks, its.hears_count), (above, 1));

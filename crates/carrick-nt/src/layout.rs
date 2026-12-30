@@ -16,9 +16,8 @@ use carrick_nt_abi::{
 use carrick_nt_payload::{Lie, Part, Region, Start};
 use carrick_nt_user::{AboveStack, REGION as HEAP_LEN, large_name};
 use carrick_pe_loader::{
-    ExportProvider, ImportError, ImportSymbolRef, Left, MappedRegion, MappingError, MappingPlan,
-    PageProtection, PeError, PeHeaders, PeLoader, ProcessMemoryConfig, ProcessMemoryImage,
-    TlsDirectoryInfo, VirtualAddress, VirtualRange, Wanted,
+    ExportProvider, ImportError, ImportSymbolRef, Left, MappingError, MappingPlan, PageProtection,
+    PeError, PeHeaders, PeLoader, ProcessMemoryConfig, ProcessMemoryImage, VirtualAddress, Wanted,
 };
 use carrick_wire::{bytes_of, wrong};
 use std::{
@@ -522,7 +521,7 @@ impl Hearing {
         };
         let mut number = None;
         if let Some(tls) = &plan.tls {
-            let copied = first_bytes(plan, tls)?;
+            let copied = plan.first_bytes(tls).map_err(|_| BadProgram::ThreadLocal)?;
             let len = copied.len().checked_add(tls.size_of_zero_fill.into());
             let is = if wrong!(NobodyAsksWhereItsDataLies) {
                 0
@@ -555,7 +554,6 @@ impl Hearing {
         let room = self.above.room().ok_or(BadProgram::ThreadLocal)?;
         Ok(AboveStacks {
             takes: room.takes,
-            list: room.list,
             files: room.files,
         })
     }
@@ -819,50 +817,6 @@ fn stack_of(file: &[u8]) -> Result<Pages, BadProgram> {
     let whole = whole.and_then(|len| usize::try_from(len).ok());
     Ok(pages_for(whole.ok_or(BadProgram::Place)?))
 }
-/// What each thread's data begins with. It stays in the file: a thread finds there whatever the program has made of it by then.
-fn first_bytes(plan: &MappingPlan<'_>, its: &TlsDirectoryInfo) -> Result<VirtualRange, BadProgram> {
-    let copied = its.raw_data_range;
-    // Whoever has no first bytes can say anything of where they are.
-    let mut is_there = plan.is_all_in(copied, |its| its.protection.is_readable());
-    if wrong!(AGapHasItsData) {
-        let end = image_place(plan, copied.end);
-        is_there = end.is_some_and(|end| end <= plan.total_virtual_size)
-            && image_place(plan, copied.start).is_some()
-    }
-    if !is_there && !wrong!(ItsDataMayLieAnywhere) {
-        return Err(BadProgram::ThreadLocal);
-    }
-    Ok(copied)
-}
-/// How far it is from where the program begins. `None` if it's before that.
-///
-/// Bare: a count of bytes.
-fn image_place(plan: &MappingPlan<'_>, at: VirtualAddress) -> Option<u64> {
-    at.as_u64().checked_sub(plan.image_base.as_u64())
-}
-/// Writes the number of its data into a file. Whatever it has there itself doesn't count.
-///
-/// Bare: a number of ours, and all of the file, as it lies in memory.
-fn number_data(plan: &MappingPlan<'_>, own: u32, whole: &mut [u8]) -> Result<(), BadProgram> {
-    let Some(its) = &plan.tls else { return Ok(()) };
-    let at = image_place(plan, its.index_va).and_then(|at| usize::try_from(at).ok());
-    let place = at.and_then(|at| whole.get_mut(at..at.checked_add(size_of::<u32>())?));
-    let place = place.ok_or(BadProgram::ThreadLocal)?;
-    let number = VirtualRange::from_start_size(its.index_va, size_of::<u32>() as u64);
-    // The heads are none of its sections. They lie where the file begins, and a section can have any name. In a gap nobody could read it.
-    let is_a_section = |part: &MappedRegion| match wrong!(ANameSaysWhatAPartIs) {
-        true => part.name != "headers",
-        false => part.virtual_range.start != plan.image_base,
-    };
-    let is_there = number.is_ok_and(|its| plan.is_all_in(its, is_a_section));
-    if !is_there && !wrong!(TheHeadsHaveRoom) {
-        return Err(BadProgram::ThreadLocal);
-    }
-    if !wrong!(TheFileSaysItsNumber) {
-        place.copy_from_slice(bytes_of(&own))
-    }
-    Ok(())
-}
 /// What our `ntdll` has to know of a file that lies there, to find its functions.
 fn loaded(
     file: &[u8],
@@ -936,7 +890,8 @@ fn lay_out<'f, P: ExportProvider>(
     if let Some(hears) = hears
         && let Some(number) = hears.adds(&plan, wanted)?
     {
-        number_data(&plan, number, &mut whole)?
+        plan.numbers_its_data(number, &mut whole)
+            .map_err(|_| BadProgram::ThreadLocal)?
     }
     let mut regions: Vec<_> = plan.regions.iter().collect();
     regions.sort_by_key(|region| region.virtual_range.start);
