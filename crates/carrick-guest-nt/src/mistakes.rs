@@ -325,7 +325,7 @@ carrick_wire::mistakes! {
     /// An owner has ended in the middle of its work, and the next one thinks that all is well.
     NobodyHearsOfALeftMutex => ["carrick-guest-nt mutexes::tests::who_waits_for_a_mutex_gets_it_when_its_owner_ends" says "they sleep for ever", "carrick-guest-nt mutexes::tests::each_end_of_an_owner_is_told_once" says "each end is told once", "carrick-guest-nt mutexes::tests::whoever_ends_a_program_gets_its_turn" says "nobody hears that it was left"];
     /// A thread lets a mutex go that another one has.
-    AnybodyLetsItGo => ["carrick-nt mutexes_have_the_rules_of_windows" says "Windows says something else"];
+    AnybodyLetsItGo => ["carrick-nt mutexes_have_the_rules_of_windows" says "isn't as on Windows"];
     /// A thread has a mutex twice, and lets it go once. Then others get it.
     TheFirstReleaseFreesIt => ["carrick-guest-nt mutexes::tests::only_one_has_a_mutex" says "it had it twice", "carrick-guest-nt mutexes::tests::whoever_ends_a_program_gets_its_turn" says "whose turn it is after Leaves"];
     /// A thread gets a mutex, and its list doesn't know that. So nobody gets it after its end.
@@ -333,7 +333,7 @@ carrick_wire::mistakes! {
     /// A thread is ended just as it gets a mutex, and goes before that is in its list.
     AnEndComesBeforeTheList => ["carrick-guest-nt mutexes::tests::an_owner_may_be_ended_as_it_gets_a_mutex" says "it was given the mutex"];
     /// All handles of a mutex are closed, and its name still finds it.
-    ANameOutlivesItsHandles => ["carrick-nt mutexes_have_the_rules_of_windows" says "Windows says something else"];
+    ANameOutlivesItsHandles => ["carrick-nt mutexes_have_the_rules_of_windows" says "isn't as on Windows"];
     /// Nobody waits for their turn, so two threads are in the program's functions at once, and the program ends in the middle of one.
     EverybodyHearsAtOnce => ["carrick-nt one_thread_at_a_time_hears_as_on_windows" says "isn't as on Windows", "carrick-nt a_programs_end_waits_for_a_function_as_on_windows" says "isn't as on Windows"];
     /// A thread ends with its turn. The next one gets it, hears that as an error, and gives it on only when it ends.
