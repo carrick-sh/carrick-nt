@@ -777,7 +777,14 @@ pub const NODE_SMALL: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/node_small",
     kind: Kind::Program,
 };
-pub const ALL: [Kept; 115] = [
+/// Which network adapters there are, and what is wrong with a question about them.
+pub const ADAPTERS: Kept = Kept {
+    file: "adapters.exe",
+    package: "crates/carrick-conformance-nt/fixtures/adapters",
+    kind: Kind::Program,
+};
+pub const ALL: [Kept; 116] = [
+    ADAPTERS,
     NODE_SMALL,
     LATE_GOES,
     LATE_DELAYED,
@@ -915,7 +922,8 @@ const fn ends(name: &'static str, kept: Kept, words: &'static [&'static str]) ->
     Recording { name, kept, words }
 }
 /// Every recording that there must be.
-pub static RECORDINGS: [Recording; 241] = [
+pub static RECORDINGS: [Recording; 242] = [
+    plain("adapters", ADAPTERS),
     plain("node_small", NODE_SMALL),
     plain("late_goes", LATE_GOES),
     plain("late_delayed", LATE_DELAYED),
