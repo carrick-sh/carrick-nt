@@ -295,6 +295,8 @@ fn test_guest_dlls_architecture_and_exports() {
             "LoadLibraryExA",
             "LoadLibraryExW",
             "LoadLibraryW",
+            "LocalAlloc",
+            "LocalFree",
             "MultiByteToWideChar",
             "OpenProcess",
             "PostQueuedCompletionStatus",

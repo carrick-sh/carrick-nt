@@ -569,7 +569,11 @@ fn a_suspended_writer_keeps_its_place() {
 fn a_pipe_is_read_as_on_windows() {
     alone(|| {
         let theirs = recorded("pipes_and_words").execution.stdout_raw;
-        let ours = says_until(&PIPES_AND_WORDS, "LocalFree");
+        let machine = machine(1);
+        let its = run(&machine, with_a_word(&PIPES_AND_WORDS, ""));
+        assert_eq!(its.end.how, How::Exited);
+        let ours = String::from_utf8(its.stdout.bytes).expect("a text");
+        nothing_is_left(machine);
         let about_pipes = |all: &str| {
             let (its, _) = all.split_once("  of NUL:").expect("it asks for NUL too");
             its.to_owned()
