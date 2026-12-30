@@ -14,7 +14,7 @@ use carrick_wire::{low_half, wrong};
 mod condition;
 mod lock;
 #[cfg(test)]
-mod model;
+pub(crate) mod model;
 mod once;
 pub use condition::{Alone, Condition, Holds, Shares};
 pub use lock::SmallLock;
@@ -62,7 +62,7 @@ pub trait Naps<W> {
 }
 /// Goes from what the word was to what `to` makes of it, and gives back both. If somebody else was faster, `to` is asked again. If it says nothing, nothing happens, and what the
 /// word was is the error.
-fn goes<W: Word>(word: &W, to: impl Fn(u64) -> Option<u64>) -> Result<(u64, u64), u64> {
+pub(crate) fn goes<W: Word>(word: &W, to: impl Fn(u64) -> Option<u64>) -> Result<(u64, u64), u64> {
     let mut was = word.now();
     loop {
         let next = to(was).ok_or(was)?;
