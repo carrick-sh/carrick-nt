@@ -208,8 +208,10 @@ pub fn looks<T: Table>(table: &T, its: T::Its, who: Who) -> Counted {
 }
 /// Whether somebody without the lock may read in it now, as long as it shares the small one.
 pub fn is_open<T: Table>(table: &T, its: T::Its) -> bool {
-    table.stage(its) == Stage::Begun && !wrong!(EachQuestionTakesTheLock)
-        || wrong!(AQuestionDoesNotWaitForABeginning)
+    if wrong!(EachQuestionTakesTheLock) {
+        return false;
+    }
+    table.stage(its) == Stage::Begun || wrong!(AQuestionDoesNotWaitForABeginning)
 }
 /// It stays for good (`GET_MODULE_HANDLE_EX_FLAG_PIN`).
 pub fn pin<T: Table>(table: &mut T, its: T::Its, who: Who) -> Counted {
