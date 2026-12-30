@@ -103,13 +103,6 @@ pub enum RelocationError {
     BlockSizeTooSmall(u32),
     /// Block size claims more bytes than remain in the relocation table.
     BlockExceedsDirectory { block_size: u32, remaining: usize },
-    /// Relocation fixup crosses a 4 KiB page boundary.
-    /// PE Specification Section 6.6: Each block represents relocations for a 4K page.
-    PageCrossingRelocation {
-        page_rva: Rva,
-        offset: u16,
-        target_rva: Rva,
-    },
     /// Unsupported relocation type encountered.
     /// PE Specification Section 6.6.2: Base Relocation Types.
     UnsupportedRelocationType(u8),
@@ -378,13 +371,6 @@ impl fmt::Display for RelocationError {
                 remaining,
             } => {
                 write!(f, "relocation block size {block_size:#x} exceeds remaining directory {remaining:#x}")
-            }
-            RelocationError::PageCrossingRelocation {
-                page_rva,
-                offset,
-                target_rva,
-            } => {
-                write!(f, "relocation crosses 4K page boundary: page RVA {page_rva} + offset {offset:#x} -> target {target_rva}")
             }
             RelocationError::UnsupportedRelocationType(t) => {
                 write!(f, "unsupported base relocation type {t}")

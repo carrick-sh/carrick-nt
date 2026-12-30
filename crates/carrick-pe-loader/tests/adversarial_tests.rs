@@ -7,7 +7,7 @@
 //! - Truncated headers
 //! - Overlapping sections
 //! - Out-of-bounds RVAs
-//! - Relocation blocks that cross pages
+//! - Relocations that reach behind their section
 //! - Import name RVAs outside sections
 
 mod common;
@@ -243,13 +243,13 @@ fn test_data_directory_out_of_bounds() {
 }
 
 // ---------------------------------------------------------------------------
-// 4. Relocation Blocks That Cross Pages & Malformed Relocations
+// 4. Malformed Relocations
 // ---------------------------------------------------------------------------
 
 #[test]
-fn test_relocation_crossing_page_boundary() {
+fn test_relocation_crossing_section_end() {
     let base_bytes = get_hello_console_bytes();
-    // Offset 4092 with DIR64 (8 bytes) crosses the 4096-byte page boundary (4092 + 8 = 4100 > 4096)
+    // The section has one page. So the last four of the eight bytes are in none, or in another one.
     let bad_offset = 4092u16;
     let bytes = create_pe_with_relocations(&base_bytes, 0x2000, &[(10, bad_offset)]);
 
@@ -257,10 +257,10 @@ fn test_relocation_crossing_page_boundary() {
     let err = loader.load(&bytes).unwrap_err();
 
     match err {
-        PeError::Relocation(RelocationError::PageCrossingRelocation { offset, .. }) => {
-            assert_eq!(offset, bad_offset);
+        PeError::Relocation(RelocationError::RelocationTargetOutOfBounds { target_rva }) => {
+            assert_eq!(target_rva, Rva(0x2000 + u32::from(bad_offset)));
         }
-        other => panic!("Expected PageCrossingRelocation, got: {other:?}"),
+        other => panic!("Expected RelocationTargetOutOfBounds, got: {other:?}"),
     }
 }
 

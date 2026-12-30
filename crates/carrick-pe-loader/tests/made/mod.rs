@@ -72,9 +72,13 @@ pub fn with_one_place(base: &[u8], times: usize) -> Vec<u8> {
 }
 /// The same, and the address is at the beginning of this page.
 pub fn with_place(base: &[u8], page: u32, times: usize) -> Vec<u8> {
+    with_place_at(base, (page, 0), times)
+}
+/// The same, and the address is so far behind the beginning of this page.
+pub fn with_place_at(base: &[u8], (page, offset): (u32, u16), times: usize) -> Vec<u8> {
     with_directory(base, IMAGE_DIRECTORY_ENTRY_BASERELOC, None, |_| {
         let head = [page, 8 + 2 * times as u32].map(u32::to_le_bytes);
-        [head.concat(), 0xa000u16.to_le_bytes().repeat(times)].concat()
+        [head.concat(), (0xa000 | offset).to_le_bytes().repeat(times)].concat()
     })
 }
 /// The same program with thread-local data and two callbacks.

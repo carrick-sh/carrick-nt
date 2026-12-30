@@ -348,6 +348,26 @@ fn each_relocation_adds_the_distance() {
     assert_eq!(word(1, 0x10000), was.wrapping_add(0x10000));
     assert_eq!(word(3, 0x10000), was.wrapping_add(0x30000));
 }
+/// `late_ends.json`: the last four bytes of a page and the first four of the next are one address, and it moves with the program.
+#[test]
+fn an_address_may_lie_on_two_pages() {
+    // Its code has more than two pages.
+    let file = made::with_place_at(&common::kept("late_libraries.exe"), (0x1000, 0xffc), 1);
+    let wanted = PeHeaders::parse(&file).expect("good heads");
+    let wanted = wanted.optional.image_base;
+    let word = |elsewhere: u64| {
+        let place = VirtualAddress::new(wanted + elsewhere);
+        let plan = loader().with_base(place).load(&file);
+        let plan = plan.expect("a good program");
+        let mut memory = vec![0; plan.total_virtual_size as usize];
+        plan.apply_to_buffer(&file, &mut memory).expect("it fits");
+        let its = memory[0x1ffc..].first_chunk().expect("eight bytes");
+        u64::from_le_bytes(*its)
+    };
+    // All eight bytes count.
+    let far = 0x7_1234_0000;
+    assert_eq!(word(far), word(0).wrapping_add(far))
+}
 /// A thousand functions, and the name of each is the same text. A single one of them is short enough.
 #[test]
 fn a_name_counts_as_often_as_it_is_used() {
