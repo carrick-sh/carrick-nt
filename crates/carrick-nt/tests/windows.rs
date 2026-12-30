@@ -375,7 +375,7 @@ const HANDLERS_DIFFER: Exceptions = &[
         "a failed instruction: the first handler 8192, the frame's 8192, a continue handler 8192\r\n",
     ],
     [
-        "an exception that is raised: the first handler 2048, the frame's 4096, a continue handler 2048\r\n",
+        "an exception that is raised: the first handler 2048, the frame's 8192, a continue handler 2048\r\n",
         "an exception that is raised: the first handler 8192, the frame's 8192, a continue handler 8192\r\n",
     ],
 ];
