@@ -194,7 +194,7 @@ const NUL_DIFFERS: Exceptions = &[
     ],
     ["delete it: 0 error 2\r\n", "delete it: 0 error 5\r\n"],
 ];
-/// Two flags for other code pages, and a letter of the program's own.
+/// A letter of the program's own for what can't be written.
 const TEXTS_DIFFER: Exceptions = &[
     [
         "with a letter of the program's instead: 0 error 87\r\n",
