@@ -4,7 +4,7 @@ use carrick::{End, How, LaunchSpec, Machine, Output, Running, Stdio};
 use carrick_arch::{PAGE, Pages, Rights, UserVa, VaRange};
 use carrick_nt::{Folder, Laid, launch_with};
 use carrick_nt_abi::{NtServiceId, NtStatus};
-use carrick_nt_payload::{Region, Start};
+use carrick_nt_payload::{Image, Lie, Part, Region, Start, Stretch};
 use carrick_wire::{Cursor, bytes_of};
 use std::io::{PipeReader, Read};
 
@@ -433,4 +433,63 @@ pub fn expect(found: &Found, expected: &[(NtStatus, &str)]) {
         let answer = u32::try_from(found.answers[nth]).expect("a status");
         assert_eq!(NtStatus::from_raw(answer), *status, "{or} (call {nth})");
     }
+}
+
+/// A program that makes these calls, as the list that another one gives to the kernel. Nothing of it is in the caller's file.
+pub fn list_of(all: &[Asks]) -> Vec<u8> {
+    list_that_hears(makes_calls(), &[], all)
+}
+/// Where a new program has a page of its own for what `hears`. In [`program`] nothing is there.
+pub const ITS_HEARS: u64 = CODE + 4 * PAGE as u64;
+/// The same with other code, and `hears` is where it goes on after a failed instruction.
+pub fn list_that_hears(code: &[u8], hears: &[u8], all: &[Asks]) -> Vec<u8> {
+    list_with(code, hears, the_calls(all))
+}
+/// The same, and this is at [`DATA`]. It has four pages there.
+pub fn list_with(code: &[u8], hears: &[u8], data: Vec<u8>) -> Vec<u8> {
+    assert!(data.len() <= 4 * PAGE);
+    let of_a_page = |mut bytes: Vec<u8>| {
+        bytes.resize(bytes.len().next_multiple_of(PAGE), 0);
+        bytes
+    };
+    let block = [0u64, 0, 0, 0, 0, 0, THREAD];
+    let its = [
+        (CODE, 1, false, of_a_page(code.to_vec())),
+        (ITS_HEARS, 1, false, of_a_page([hears, &[0]].concat())),
+        (STACK, 16, true, Vec::new()),
+        (THREAD, 1, true, of_a_page(bytes_of(&block).to_vec())),
+        (DATA, 4, true, of_a_page(data)),
+    ];
+    let mut own = Vec::new();
+    let parts = its.map(|(at, count, write, bytes)| {
+        let from = own.len() as u64;
+        own.extend(&bytes);
+        Part {
+            pages: pages(at, count),
+            rights: Some(Rights {
+                write,
+                execute: !write,
+            }),
+            begins: Some(Region::Own),
+            bytes: Stretch::new(from, bytes.len() as u64).expect("a place in the list"),
+            lie: if bytes.is_empty() {
+                Lie::InTheFile
+            } else {
+                Lie::InTheLaunch
+            },
+        }
+    });
+    with_parts(&parts, &own)
+}
+pub fn with_parts(parts: &[Part], own: &[u8]) -> Vec<u8> {
+    let start = Start {
+        pc: place(CODE),
+        sp: place(FIRST_SP),
+        entry: place(DATA),
+        thread: place(THREAD),
+        exceptions: place(ITS_HEARS),
+    };
+    let mut all = vec![0; Image::len(parts, own).expect("a length")];
+    Image::write(start, parts, own, &mut all).expect("a good list");
+    all
 }
