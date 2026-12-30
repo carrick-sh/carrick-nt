@@ -76,6 +76,7 @@ extern "system" {
     fn carrick_sleep(milliseconds: u32) -> NtStatus;
     fn carrick_make_semaphore(count: i32, most: i32, to: *mut NtHandle) -> NtStatus;
     fn carrick_make_event(stays: u32, is_set: u32, to: *mut NtHandle) -> NtStatus;
+    fn carrick_let_more_through(semaphore: NtHandle, more: i32, before: *mut u32) -> NtStatus;
     fn carrick_set_event(event: NtHandle, is_set: u32) -> NtStatus;
     fn carrick_make_mutex(
         is_owned: u32,
@@ -830,7 +831,7 @@ pub unsafe extern "system" fn CreateEventW(
     });
     event
 }
-/// Makes a semaphore without a name, as [`CreateEventW`] an event. Nobody has `ReleaseSemaphore` yet, so it never lets more waits through than it's made for.
+/// Makes a semaphore without a name, as [`CreateEventW`] an event.
 ///
 /// Who calls it: libuv, for what several threads write to a console (`uv_sem_init` in `deps/uv/src/win/tty.c` in Node v26.15.1).
 ///
@@ -857,6 +858,28 @@ pub unsafe extern "system" fn CreateSemaphoreA(
         SetLastError(Win32Error::NONE)
     }
     semaphore
+}
+/// Lets so many more waits for a semaphore through, or none if that is more than it may ever have. Whoever calls it can hear how many it would have let through before.
+///
+/// Who calls it: libuv, once it has written to a console or needs one of its threads (`uv_sem_post` in `deps/uv/src/win/thread.c` in Node v26.15.1).
+///
+/// Citations:
+/// - Microsoft Learn: ReleaseSemaphore function
+///
+/// # Safety
+/// `before` is null or a place for the count.
+#[no_mangle]
+pub unsafe extern "system" fn ReleaseSemaphore(
+    semaphore: NtHandle,
+    more: i32,
+    before: *mut u32,
+) -> i32 {
+    let mut was = 0;
+    let done = says(carrick_let_more_through(semaphore, more, &mut was));
+    if done != 0 && !before.is_null() {
+        gives(before, was)
+    }
+    done
 }
 /// Citations:
 /// - Microsoft Learn: SetEvent function

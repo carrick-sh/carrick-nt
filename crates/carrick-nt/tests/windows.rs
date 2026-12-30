@@ -12,7 +12,7 @@ use carrick_conformance_nt::{
         LEFT_TWICE, LIBRARY_NAMES, LIST_FAILS, MEMORY_PAGES, MORE_ANSWERS, MUTEX_EDGES,
         NODE_PRINTS, NULL_DEVICE, ODD_UNWINDS, ONE_AT_A_TIME, RETURNS, RUNTIME_CALLS, RUST_ASKS,
         RUST_NAMES, SECTION_WAITS, SLOT_ENDS, SLOT_EXITS, SLOT_FREES, SLOT_LEAVES, SLOT_OTHERS,
-        SMALL_ANSWERS, START_STATE, TEXT_FLAGS, TEXT_RULES, THREAD_RULES, THREAD_STOPS,
+        SLOT_SETS, SMALL_ANSWERS, START_STATE, TEXT_FLAGS, TEXT_RULES, THREAD_RULES, THREAD_STOPS,
         TIMER_RULES, TLS_RULES, UNWINDING, WHAT_FOLLOWS, WIDE_EXIT, WINSOCK_START, WRITE_EDGES,
         root,
     },
@@ -196,6 +196,49 @@ const TEXTS_DIFFER: Exceptions = &[
     [
         "  was it used: 0 error 87, 7\r\n",
         "  was it used: 1 error 777, 0\r\n",
+    ],
+];
+/// Functions of `ntdll` that nobody has written, two that Windows has in both libraries, and sockets.
+const STARTS_DIFFER: Exceptions = &[
+    [
+        "NtDeviceIoControlFile, no file: 0xc0000002 ",
+        "NtDeviceIoControlFile, no file: 0xc0000008 ",
+    ],
+    [
+        "NtSetInformationFile, no file, no class: 0xc0000002 ",
+        "NtSetInformationFile, no file, no class: 0xc0000003 ",
+    ],
+    [
+        "NtQueryVolumeInformationFile, no file, no class: 0xc0000002 ",
+        "NtQueryVolumeInformationFile, no file, no class: 0xc0000003 ",
+    ],
+    [
+        "NtQueryDirectoryFile, no file: 0xc0000002 ",
+        "NtQueryDirectoryFile, no file: 0xc0000004 ",
+    ],
+    [
+        "NtQuerySystemInformation, no class: 0xc0000002 ",
+        "NtQuerySystemInformation, no class: 0xc0000003 ",
+    ],
+    [
+        "NtQueryInformationProcess, no process, no class: 0xc0000002 ",
+        "NtQueryInformationProcess, no process, no class: 0xc0000003 ",
+    ],
+    [
+        "VerSetConditionMask: ntdll true kernel32 false the same place false\r\n",
+        "VerSetConditionMask: ntdll true kernel32 true the same place true\r\n",
+    ],
+    [
+        "RtlUnwindEx: ntdll false kernel32 true the same place false\r\n",
+        "RtlUnwindEx: ntdll true kernel32 true the same place true\r\n",
+    ],
+    [
+        "a socket before anybody has begun: none true error 10047\r\n",
+        "a socket before anybody has begun: none true error 10093\r\n",
+    ],
+    [
+        "a socket of no kind: none true error 10047, 10047\r\n",
+        "a socket of no kind: none true error 10044, 10044\r\n",
     ],
 ];
 /// Names that are long or odd, and a wait for all of several objects.
@@ -1073,8 +1116,8 @@ fn comes_as_far_but_for(
 }
 /// What libuv asks as it starts.
 #[test]
-fn a_program_comes_as_far_as_it_can() {
-    comes_as_far(&FIRST_CALLS, "ReleaseSemaphore", "  taken: 0x0 0x102\r\n")
+fn libuv_starts_as_on_windows() {
+    differs(&FIRST_CALLS, "first_calls", ALL_OF_THEM, STARTS_DIFFER)
 }
 /// What the start of Node's program calls, in one program: three ways to make a section, slots with a function, the command line, code pages, a list, hidden pointers, small locks, conditions,
 /// work that is done once, numbers for networks, and which library is where.
@@ -1273,6 +1316,11 @@ fn a_slot_keeps_a_value_that_an_exception_leaves_as_on_windows() {
         assert_eq!((its.end.how, its.end.code), (How::Faulted, 0xe000_0001));
         nothing_is_left(machine);
     })
+}
+/// A thread sets a slot while another one gives it back. The slot's function hears of that too, on the thread that gives it back, and nobody finds it later.
+#[test]
+fn a_value_that_is_set_while_the_slot_goes_back_is_told_as_on_windows() {
+    as_recorded(&SLOT_SETS, How::Exited)
 }
 /// What Node's program calls until it has printed an answer: the old way to random bytes, a provider of events, its own stack, and a clock.
 #[test]
