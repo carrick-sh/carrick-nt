@@ -7,10 +7,11 @@ use super::{
 use crate::{
     door::Early,
     fake::{Processes, S, Shared},
-    mutexes::Place,
-    nt::Nt,
+    mutexes::{Place, Session},
+    nt::{BeginsWith, Nt},
     waits::{After, Is},
 };
+use carrick_arch::UserVa;
 use carrick_kernel::{Cx, Kill, Kinds};
 use carrick_ladder::alone::alone;
 use carrick_mem::TakeError;
@@ -56,11 +57,11 @@ fn numbers(
     }
     numbers
 }
-impl Shared for Marks {
-    fn new(kinds: &Kinds<S>, at: &mut At<'_, Top>) -> Result<Self, TakeError> {
-        Nt::new(kinds, at).map(Marks)
-    }
-    fn does(&'static self, cx: &mut Cx<'_, S>, _: &[u8]) -> Result<(), StartError> {
+impl Marks {
+    fn handles(
+        &'static self,
+        cx: &mut Cx<'_, S>,
+    ) -> Result<Locked<Handles<S>, SignalsL, S>, TakeError> {
         let ours = Locked::new(Handles::none());
         for nth in 1..=MANY {
             let event = Waitable::event(Is::NotSet, After::Stays);
@@ -74,6 +75,47 @@ impl Shared for Marks {
             let its = Object::Waitable(event, None);
             let added = ours.with(&mut cx.at, |all, _| all.add_marked(room, its, along));
             assert_eq!(added, Ok(NtHandle::from_raw(u64::from(nth) * 4)));
+        }
+        Ok(ours)
+    }
+    /// There's no memory for a new program. Then its handles are still there, and whoever starts it gives them back in portions.
+    fn has_no_room(&'static self, cx: &mut Cx<'_, S>, ours: &Locked<Handles<S>, SignalsL, S>) {
+        let at = &mut cx.at;
+        let session = Ref::new(at, &self.0.sessions, Session::new());
+        let has = BeginsWith {
+            clock: self.0.clocks.new_page(at).expect("a page"),
+            session: session.expect("there is memory"),
+            image: None,
+            exceptions: UserVa::LOWEST,
+        };
+        let mut its = Handles::none();
+        let gone = goes_along(cx, ours, Goes::Marked, &mut its);
+        assert!(gone.is_ok(), "there is memory");
+        let all = numbers(cx, ours, &its);
+        let mut frames = Vec::new();
+        while let Ok(frame) = <S as Sys>::memory().frames.take(&mut cx.at) {
+            frames.push(frame)
+        }
+        let mut rooms = Vec::new();
+        while let Ok(room) = Room::<S>::new(&mut cx.at) {
+            rooms.push(room)
+        }
+        let begun = self.0.with_a_thread(&mut cx.at, has, &mut its);
+        assert!(begun.is_err(), "it has room");
+        let left = numbers(cx, ours, &its);
+        assert_eq!(left, all, "its handles have gone at once");
+    }
+}
+impl Shared for Marks {
+    fn new(kinds: &Kinds<S>, at: &mut At<'_, Top>) -> Result<Self, TakeError> {
+        Nt::new(kinds, at).map(Marks)
+    }
+    fn does(&'static self, cx: &mut Cx<'_, S>, what: &[u8]) -> Result<(), StartError> {
+        let ours = self.handles(cx)?;
+        if !what.is_empty() {
+            self.has_no_room(cx, &ours);
+            DONE.fetch_add(1, SeqCst);
+            return Ok(());
         }
         let handle = |nth: u32| NtHandle::from_raw(u64::from(nth) * 4);
         let mut gives = |goes: Goes<'_>| {
@@ -149,7 +191,8 @@ fn a_child_gets_what_is_marked() {
     alone("objects::tests::a_child_gets_what_is_marked", || {
         let mut all = Processes::of::<Marks>(1);
         all.start(&[]);
-        assert_eq!(DONE.load(SeqCst), 1, "nobody looked");
+        all.start(&[1]);
+        assert_eq!(DONE.load(SeqCst), 2, "nobody looked");
         all.stop()
     })
 }

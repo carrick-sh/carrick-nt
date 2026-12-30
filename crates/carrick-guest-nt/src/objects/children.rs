@@ -30,6 +30,13 @@ pub(crate) fn goes_along<S: Sys>(
             return Err(NtStatus::STATUS_INVALID_PARAMETER);
         }
         let room = Room::new(&mut cx.at).map_err(|_| NtStatus::STATUS_NO_MEMORY)?;
+        let object = if let Object::Waitable(its, Some(_)) = &object
+            && wrong!(ACopyHasNoName)
+        {
+            Object::Waitable(its.clone(), None)
+        } else {
+            object
+        };
         its.puts(room, slot, object, GoesAlong::Yes);
         Ok(())
     };
@@ -89,7 +96,7 @@ impl<S: Sys> Handles<S> {
             };
             let is_port = matches!(its.object, Object::Port(_));
             let goes = its.goes_along == GoesAlong::Yes || wrong!(EveryHandleGoesAlong);
-            if goes && !is_port {
+            if goes && (!is_port || wrong!(AMarkedPortGoesAlong)) {
                 return Ok(Some((slot, its.object.clone())));
             }
             let Some(next) = slot.after() else {
