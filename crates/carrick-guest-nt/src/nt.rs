@@ -517,12 +517,6 @@ impl<S: Sys> ProcessRole<S> for NtProcess<S> {
     /// Whoever hears that the program is over finds nothing of it any more, such as an open end of a pipe (`child_rules.json`).
     fn ending(&self, last: &mut LastOut<'_, S>, end: End) {
         let code = NtStatus::from_raw(end.code);
-        if wrong!(AnEndIsToldBeforeThePipes) {
-            let used = last.spent().usage;
-            self.object.is_over(&mut last.at(), code, used);
-            // Whoever hears of it has time to look.
-            last.pauses()
-        }
         let its = self.handles.with(&mut last.at(), |its, _| {
             core::mem::replace(its, Handles::none())
         });
@@ -551,6 +545,16 @@ impl<S: Sys> ProcessRole<S> for NtProcess<S> {
         go(last, its.apart());
         // What this thread still does counts for nobody.
         let used = last.spent().usage;
+        if wrong!(AnEndIsToldBeforeThePipes) {
+            self.object.is_over(&mut last.at(), code, used);
+            // Whoever hears of it has time to look.
+            for _ in 0..200_000 {
+                core::hint::spin_loop()
+            }
+            return;
+        }
+        // Whoever lets go of the last handle of a pipe has only noted that on this CPU's list. The pipe is closed here.
+        S::drains(&mut last.at());
         self.object.is_over(&mut last.at(), code, used)
     }
     fn clock_page(&self) -> Option<Ref<ClockPage<S>>> {

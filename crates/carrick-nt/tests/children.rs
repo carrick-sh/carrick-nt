@@ -434,7 +434,9 @@ fn a_program_that_cannot_load_never_was() {
         nothing_is_left(machine);
     })
 }
-/// The new program alone has the end for writing: its caller has closed its own. Once somebody hears that the program is over, a read of the pipe says so too.
+/// The new program alone has one end of a pipe: its caller has closed its own. Once somebody hears that the program is over, that end is closed. A read says so, and
+/// would have waited otherwise. A write says so too, and would have gone well.
+///
 /// The program has 40 more handles, which take a while to go.
 #[test]
 fn a_pipe_is_over_with_its_program() {
@@ -442,29 +444,38 @@ fn a_pipe_is_over_with_its_program() {
         let machine = machine(2);
         const CHILD: u64 = 24;
         let child = vec![asks(NtServiceId::MakesEvent, [0, 0]); 40];
-        // It says nothing of what it has found: its errors aren't marked.
-        let mut all = vec![
-            asks(NtServiceId::MarksHandle, [12, 0]),
-            asks(NtServiceId::MakesPipe, [0]),
-            asks(NtServiceId::MarksHandle, [SECOND, 1]),
-            starts(),
-            asks(NtServiceId::NtClose, [SECOND]),
-            waits_for(CHILD),
-        ];
-        let mut read = Asks::write(FIRST, ROOM + 3000, 1, ROOM + 3008);
-        read.number = NtServiceId::NtReadFile.as_u32().into();
-        all.push(read);
-        for _ in 0..20 {
-            let output = run(&machine, with_a_list(&all, &list_of(&child)));
-            let its = found(&all, output);
-            assert_eq!(its.more[1], [FIRST, SECOND]);
-            assert_eq!(its.more[3][0], CHILD, "the lowest that is free");
-            let mut expected = vec![(GOOD_CALL, "it goes well"); 6];
-            expected.push((
-                NtStatus::STATUS_PIPE_BROKEN,
-                "somebody still has the other end",
-            ));
-            expect(&its, &expected);
+        let what = |its, mine, last: Asks| {
+            [
+                asks(NtServiceId::MarksHandle, [12, 0]),
+                asks(NtServiceId::MakesPipe, [0]),
+                asks(NtServiceId::MarksHandle, [its, 1]),
+                starts(),
+                asks(NtServiceId::NtClose, [its]),
+                waits_for(CHILD),
+                Asks {
+                    first: [mine, 0, 0, 0],
+                    ..last
+                },
+            ]
+        };
+        let write = Asks::write(0, ROOM + 3000, 1, ROOM + 3008);
+        let read = Asks {
+            number: NtServiceId::NtReadFile.as_u32().into(),
+            ..write
+        };
+        for (all, says) in [
+            (what(SECOND, FIRST, read), NtStatus::STATUS_PIPE_BROKEN),
+            (what(FIRST, SECOND, write), NtStatus::STATUS_PIPE_CLOSING),
+        ] {
+            for _ in 0..20 {
+                let output = run(&machine, with_a_list(&all, &list_of(&child)));
+                let its = found(&all, output);
+                assert_eq!(its.more[1], [FIRST, SECOND]);
+                assert_eq!(its.more[3][0], CHILD, "the lowest that is free");
+                let mut expected = vec![(GOOD_CALL, "it goes well"); 6];
+                expected.push((says, "somebody still has the other end"));
+                expect(&its, &expected);
+            }
         }
         nothing_is_left(machine);
     })
@@ -491,18 +502,18 @@ fn a_pipes_call_is_its_programs() {
         ];
         let mut output = run(&machine, with_a_list(&all, &list_of(&child)));
         let page = output.stderr.bytes.drain(..PAGE).collect::<Vec<_>>();
-        let its = word(&page) as u32;
-        assert_eq!(
-            its,
-            NtStatus::STATUS_PIPE_BROKEN.0,
-            "the write has ended otherwise"
-        );
         let its = found(&all, output);
         assert_eq!(its.more[0], [FIRST, SECOND]);
         assert_eq!(its.more[2][0], CHILD);
         let mut expected = vec![(GOOD_CALL, "it goes well"); all.len()];
         expected[4] = (NtStatus::STATUS_NOT_FOUND, "another program's call is over");
         expect(&its, &expected);
+        let its = word(&page) as u32;
+        assert_eq!(
+            its,
+            NtStatus::STATUS_PIPE_BROKEN.0,
+            "the write has ended otherwise"
+        );
         nothing_is_left(machine);
     })
 }
@@ -736,6 +747,12 @@ fn programs_that_have_gone_leave_nothing() {
     alone(|| {
         let machine = machine(2);
         let output = run(&machine, starts_so_many(ROUNDS, 0));
+        // 1,000 and the pages that are missing.
+        let its = output.end;
+        assert!(
+            its.code < 1000,
+            "{its:?}: not all pages have gone with the programs"
+        );
         assert_eq!(
             output.end, DONE,
             "a new program doesn't start, or isn't over"

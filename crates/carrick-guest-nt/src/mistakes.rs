@@ -354,8 +354,8 @@ carrick_wire::mistakes! {
     ACopyCountsForNobody => ["carrick-guest-nt children::tests::a_copy_counts_for_its_container" says "the copy of a list counts for its container"];
     /// A new program can't load, and the two places for its handles stay promised.
     APromiseNeverEnds => ["carrick-guest-nt objects::tests::a_promised_place_is_nobodys" says "the new program hasn't come, and its places are gone"];
-    /// A program is over, and its object still has it. Each keeps the other.
-    AProgramKeepsItself => ["carrick-nt a_program_starts_and_ends_another" says "something is left"];
+    /// A program is over, and its object still has it. So whoever ends it once more hears that this worked.
+    AProgramKeepsItself => ["carrick-nt a_program_starts_and_ends_another" says "it's ended twice"];
     /// A place is promised to a new program, and somebody else gets it.
     APromisedPlaceIsFree => ["carrick-guest-nt objects::tests::a_promised_place_is_nobodys" says "both are promised"];
     /// The caller hears that a new program is there before it has loaded.
