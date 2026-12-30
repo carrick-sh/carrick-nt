@@ -10,11 +10,11 @@ use carrick_conformance_nt::{
         EXCEPTIONS, FAULTS, FILE_OPENS, FIRST_CALLS, HANDLER_EDGES, HANDLER_ENDS, HANDLER_LOOKS,
         HANDLER_RULES, HEAP_RULES, HELLO_CONSOLE, Kept, LAST_WORDS, LATE_WAKES, LEFT_BEHIND,
         LEFT_TO_RUN, LEFT_TWICE, LIBRARY_NAMES, LIST_FAILS, MEMORY_PAGES, MORE_ANSWERS,
-        MUTEX_EDGES, NODE_PRINTS, NODE_READS, NULL_DEVICE, ODD_UNWINDS, ONE_AT_A_TIME, OWN_CODE,
-        RETURNS, RUNTIME_CALLS, RUST_ASKS, RUST_NAMES, SECTION_WAITS, SLOT_ENDS, SLOT_EXITS,
-        SLOT_FREES, SLOT_LEAVES, SLOT_OTHERS, SLOT_SETS, SMALL_ANSWERS, START_STATE, TEXT_FLAGS,
-        TEXT_RULES, THREAD_RULES, THREAD_STOPS, TIMER_RULES, TLS_RULES, UNWINDING, WHAT_FOLLOWS,
-        WIDE_EXIT, WINSOCK_START, WRITE_EDGES, root,
+        MUTEX_EDGES, NODE_PRINTS, NODE_READS, NODE_SPENDS, NULL_DEVICE, ODD_UNWINDS, ONE_AT_A_TIME,
+        OWN_CODE, RETURNS, RUNTIME_CALLS, RUST_ASKS, RUST_NAMES, SECTION_WAITS, SLOT_ENDS,
+        SLOT_EXITS, SLOT_FREES, SLOT_LEAVES, SLOT_OTHERS, SLOT_SETS, SMALL_ANSWERS, START_STATE,
+        TEXT_FLAGS, TEXT_RULES, THREAD_RULES, THREAD_STOPS, TIMER_RULES, TLS_RULES, UNWINDING,
+        WHAT_FOLLOWS, WIDE_EXIT, WINSOCK_START, WRITE_EDGES, root,
     },
     receipt::OracleReceipt,
 };
@@ -1448,6 +1448,59 @@ fn a_program_hears_where_it_is() {
         [": 0 error 87 `--------`\r\n", ": 3 error 777 `US`\r\n"],
     ];
     reads_as_on_windows("zone", ALL_OF_THEM, ZONE_DIFFERS)
+}
+/// A list that threads share, days out of counts of time, the time of the process, and the processor.
+#[test]
+fn a_program_hears_what_day_it_is() {
+    const DATES_DIFFER: Exceptions = &[["it has begun false,", "it has begun true,"]];
+    spends_as_on_windows("node_spends", DATES_DIFFER)
+}
+/// How much of the stack is taken before a program's first handler begins. It may be less than on Windows and never more: a program may count on that much
+/// room and no more. Go does so on the stacks that it makes itself.
+#[test]
+fn an_exception_takes_no_more_stack_than_on_windows() {
+    const LESS_IS_TAKEN: Exceptions = &[[
+        "less than 0x1000 bytes below the failed instruction: true",
+        "less than 0x1000 bytes below the failed instruction: false",
+    ]];
+    spends_as_on_windows("node_spends-depth", LESS_IS_TAKEN)
+}
+/// A thread that waits gets other registers. Its wait goes on, and says in `rax` how it ended.
+#[test]
+fn a_thread_that_waits_is_put_elsewhere() {
+    const RCX_DIFFERS: Exceptions = &[[
+        "in rcx it has what was set true, or where it is now false",
+        "in rcx it has what was set false, or where it is now true",
+    ]];
+    spends_as_on_windows("node_spends-elsewhere", RCX_DIFFERS)
+}
+/// The program's question about a console's title needs two functions that nobody has here. Without that word it never calls them.
+fn spends_as_on_windows(name: &'static str, exceptions: Exceptions) {
+    alone(move || {
+        let path = format!(r"C:\{}", NODE_SPENDS.file);
+        let mut files = Folder::default();
+        let bytes = NODE_SPENDS.read();
+        files.file(NODE_SPENDS.file, bytes).expect("a name");
+        let program = Program::from_files_if_missing(&path, &files, IfMissing::EndsWhenCalled);
+        let program = program.expect("it can start");
+        let receipt = recorded(name);
+        let told = Parameters {
+            path,
+            command_line: receipt.execution.command.join(" "),
+            ..Parameters::default()
+        };
+        let machine = machine(1);
+        let its = run(&machine, program.launch(&told).expect("it can start"));
+        let theirs = but_for(receipt.execution.stdout_raw.as_bytes(), exceptions);
+        let text = |its| String::from_utf8(its).expect("a text");
+        assert_eq!(
+            text(its.stdout.bytes),
+            text(theirs),
+            "it isn't as on Windows"
+        );
+        assert_eq!((its.end.how, its.end.code), (How::Exited, 0));
+        nothing_is_left(machine);
+    })
 }
 /// `node_reads.exe` makes its files itself on Windows. Here they are there already.
 fn reads_as_on_windows(word: &'static str, counts: Counts, exceptions: Exceptions) {

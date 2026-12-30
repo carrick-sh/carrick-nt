@@ -197,11 +197,11 @@ Whoever starts a program can give it files (`Program::with_files`). They lie on 
 - **Everybody speaks English, `en-US`,** as the Windows of our recordings does. `GetLocaleInfoEx` only says what a language is called (`LOCALE_SNAME`), and to any other question it says error 1004. No other language has a name here, and a program that names one hears error 87. The first call of a program sets the last error to 0 on Windows, and ours leaves it alone.
 - **Each processor is a core of its own,** and all of them are in one package. `GetLogicalProcessorInformation` says nothing about caches: the machine doesn't know which ones its host has. Abseil, a library in V8, counts only the cores.
 - **A pipe gives bytes, and whoever reads it waits.** `SetNamedPipeHandleState` changes nothing. For `PIPE_NOWAIT` it says error 1, where Windows does it.
-- **The machine has no name.** `ws2_32.dll` has no `GetHostNameW`, so `os.hostname()` in Node ends with `ENOSYS`. Whoever starts a machine can't give it a name yet. A program never sees the name of the host.
+- **The machine has no name.** What Windows says is in `node_spends-host.json`. `ws2_32.dll` has no `GetHostNameW`, so `os.hostname()` in Node ends with `ENOSYS`. Whoever starts a machine can't give it a name yet. A program never sees the name of the host.
 - **Nobody has said in which country the user is.** `GetUserGeoID` says the whole world, as Windows does until somebody chooses (`node_reads-zone.json`), and `GetGeoInfoW` knows the two letters of that and of nothing else. For the number of a country it says error 87, and for anything but `GEO_ISO2` error 1004.
 - **What a program has of the memory** (`GetProcessMemoryInfo`) is counted in pages that are there, and what it has taken is all that our kernel holds for it. The numbers about Windows' two pools are 0, and nobody knows the most that a program had taken at one time: that says what it has now. The newest form of the answer, with 96 bytes, isn't written: whoever has room for it gets 80 (`node_reads-memory.json`).
 - **`GetProcessIoCounters` counts reads and writes that were done,** and says 0 for all other calls. A list of a folder or an opened file counts nowhere.
-- **`GetProcessTimes` doesn't know when the program began** and says 0. libuv doesn't look at it.
+- **`GetProcessTimes` doesn't know when the program began** and says 0 (`node_spends.json` has all else as here). libuv doesn't look at it.
 - **A list that threads share (`SLIST_HEADER`) can be added to, and taken as a whole.** Nobody can take one entry alone or ask how many there are. Microsoft's C++ library in Node's program does neither.
 - **Every code page is UTF-8.** `GetACP` and `GetConsoleOutputCP` say 65001, as the Windows of our recordings does (`rust_asks.json`). `MultiByteToWideChar` and `WideCharToMultiByte` know no other one, and say error 87.
 - **Nothing uses what a thread keeps free with `SetThreadStackGuarantee`.** It finds there what it has set. All of our stacks are there from the beginning, and a thread that needs more has an exception and no room to handle it.
@@ -342,7 +342,8 @@ No program on our way needs one of these. The libraries of Go and Rust use none 
 **What a handler sees** (`handler_looks.json`)
 - A frame's handler gets a second set of registers, those of its frame. `r10` and `xmm0` in it are the ones of the exception, and other ones on Windows. Neither has a rule: a called function may change them.
 - After `RaiseException` a handler sees the program's own `rbx`, `r10` and `xmm0`. On Windows they are whatever its library had there. If a handler changes `rbx` then, the program has the new one afterwards, and on Windows its own.
-- Before the first handler begins, we use up to 4 KiB of the stack after a failed instruction and 2 KiB after `RaiseException`. Before a frame's handler it's between 4 and 8 KiB. On Windows it's between 4 and 8 KiB each time.
+- Before the first handler begins, we use up to 4 KiB of the stack after a failed instruction and 2 KiB after `RaiseException`. Before a frame's handler it's between 4 and 8 KiB. On Windows it's between 4 and 8 KiB each time, and after a failed instruction between 4 and 5 (`node_spends-depth.json`).
+- A thread that waits and gets other registers (`SetThreadContext`) finds in `rcx` what was set. On Windows it finds the address there where it goes on (`node_spends-elsewhere.json`). All else is as on Windows: its wait goes on, and `rax` says how that ended.
 
 ## Windows has answered, and we differ for now
 None of these is meant to stay. Each is recorded, but for one.
