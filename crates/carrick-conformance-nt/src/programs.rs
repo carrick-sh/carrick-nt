@@ -741,7 +741,14 @@ pub const LATE_LIBRARIES: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/late_libraries",
     kind: Kind::Program,
 };
-pub const ALL: [Kept; 109] = [
+/// In which order libraries begin and go if one loads another one as it begins, and somebody says no.
+pub const LATE_ORDERS: Kept = Kept {
+    file: "late_orders.exe",
+    package: "crates/carrick-conformance-nt/fixtures/late_orders",
+    kind: Kind::Program,
+};
+pub const ALL: [Kept; 110] = [
+    LATE_ORDERS,
     LATE_LINKED,
     LATE_DATA,
     LATE_LIBRARIES,
@@ -873,7 +880,9 @@ const fn ends(name: &'static str, kept: Kept, words: &'static [&'static str]) ->
     Recording { name, kept, words }
 }
 /// Every recording that there must be.
-pub static RECORDINGS: [Recording; 234] = [
+pub static RECORDINGS: [Recording; 236] = [
+    plain("late_orders", LATE_ORDERS),
+    ends("late_orders-exits", LATE_ORDERS, &["exits"]),
     plain("late_linked", LATE_LINKED),
     plain("late_data", LATE_DATA),
     plain("late_libraries", LATE_LIBRARIES),
