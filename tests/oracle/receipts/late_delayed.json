@@ -1,0 +1,49 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "late_delayed",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "5674fe20e5b68dc0f4bf9285612620d4c9b64ffc607af9de2eac85728da92965",
+    "binary_hash_sha256": "ad7cecad4f82f3b441a269435348cac0e780f47880fddf259175f29f6d2b16b2",
+    "captured_at_utc": "2026-12-30T15:48:27Z",
+    "runs": 20,
+    "took_ms": [
+      8181,
+      4897,
+      4710,
+      4223,
+      3974,
+      4390,
+      4646,
+      4089,
+      3379,
+      3384,
+      3922,
+      4801,
+      3810,
+      3618,
+      4632,
+      3601,
+      3969,
+      3568,
+      3291,
+      3448
+    ]
+  },
+  "execution": {
+    "command": [
+      "late_delayed.exe"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "the program by its name: the same, and its function: found\r\na library with nothing\r\n  loaded, error 777\r\n  its slot has nothing, and the word for the handle is 0x0\r\n  other.dll is there: false\r\na library with an import that is there\r\n  loaded, error 777\r\n  its slot has the function, and the word for the handle is 0x0\r\n  other.dll is there: false\r\na library with a delayed import that is there\r\n  loaded, error 777\r\n  its slot has the place in the file that the linker has put there, moved with the file, and the word for the handle is 0x0\r\n  other.dll is there: false\r\na library with an import from a library that isn't there\r\n  not loaded, error 126\r\n  other.dll is there: false\r\na library with a delayed import from a library that isn't there\r\n  loaded, error 777\r\n  its slot has the place in the file that the linker has put there, moved with the file, and the word for the handle is 0x0\r\n  other.dll is there: false\r\na library with an import of a function that isn't there\r\n  not loaded, error 127\r\n  other.dll is there: false\r\na library with a delayed import of a function that isn't there\r\n  loaded, error 777\r\n  its slot has the place in the file that the linker has put there, moved with the file, and the word for the handle is 0x0\r\n  other.dll is there: false\r\na library with an import from a library beside it\r\n  loaded, error 777\r\n  its slot has the function, and the word for the handle is 0x0\r\n  other.dll is there: true\r\na library with a delayed import from a library beside it\r\n  loaded, error 777\r\n  its slot has the place in the file that the linker has put there, moved with the file, and the word for the handle is 0x0\r\n  other.dll is there: false\r\na library with a list of delayed imports that lies nowhere\r\n  loaded, error 777\r\n  its slot has the place in the file that the linker has put there, moved with the file, and the word for the handle is 0x0\r\n  other.dll is there: false\r\na library with a delayed import whose library has its name nowhere\r\n  loaded, error 777\r\n  its slot has the place in the file that the linker has put there, moved with the file, and the word for the handle is 0x0\r\n  other.dll is there: false\r\na library with an import from the program\r\n  loaded, error 777\r\n  its slot has the function, and the word for the handle is 0x0\r\n  other.dll is there: false\r\na library with a delayed import from the program\r\n  loaded, error 777\r\n  its slot has the place in the file that the linker has put there, moved with the file, and the word for the handle is 0x0\r\n  other.dll is there: false\r\na program with nothing\r\n  it ended with 0x7\r\na program with an import from a library that isn't there\r\n  it ended with 0xc0000135\r\na program with a delayed import from a library that isn't there\r\n  it ended with 0x7\r\na program with a list of delayed imports that lies nowhere\r\n  it ended with 0x7\r\n",
+    "stdout_base64": "dGhlIHByb2dyYW0gYnkgaXRzIG5hbWU6IHRoZSBzYW1lLCBhbmQgaXRzIGZ1bmN0aW9uOiBmb3VuZA0KYSBsaWJyYXJ5IHdpdGggbm90aGluZw0KICBsb2FkZWQsIGVycm9yIDc3Nw0KICBpdHMgc2xvdCBoYXMgbm90aGluZywgYW5kIHRoZSB3b3JkIGZvciB0aGUgaGFuZGxlIGlzIDB4MA0KICBvdGhlci5kbGwgaXMgdGhlcmU6IGZhbHNlDQphIGxpYnJhcnkgd2l0aCBhbiBpbXBvcnQgdGhhdCBpcyB0aGVyZQ0KICBsb2FkZWQsIGVycm9yIDc3Nw0KICBpdHMgc2xvdCBoYXMgdGhlIGZ1bmN0aW9uLCBhbmQgdGhlIHdvcmQgZm9yIHRoZSBoYW5kbGUgaXMgMHgwDQogIG90aGVyLmRsbCBpcyB0aGVyZTogZmFsc2UNCmEgbGlicmFyeSB3aXRoIGEgZGVsYXllZCBpbXBvcnQgdGhhdCBpcyB0aGVyZQ0KICBsb2FkZWQsIGVycm9yIDc3Nw0KICBpdHMgc2xvdCBoYXMgdGhlIHBsYWNlIGluIHRoZSBmaWxlIHRoYXQgdGhlIGxpbmtlciBoYXMgcHV0IHRoZXJlLCBtb3ZlZCB3aXRoIHRoZSBmaWxlLCBhbmQgdGhlIHdvcmQgZm9yIHRoZSBoYW5kbGUgaXMgMHgwDQogIG90aGVyLmRsbCBpcyB0aGVyZTogZmFsc2UNCmEgbGlicmFyeSB3aXRoIGFuIGltcG9ydCBmcm9tIGEgbGlicmFyeSB0aGF0IGlzbid0IHRoZXJlDQogIG5vdCBsb2FkZWQsIGVycm9yIDEyNg0KICBvdGhlci5kbGwgaXMgdGhlcmU6IGZhbHNlDQphIGxpYnJhcnkgd2l0aCBhIGRlbGF5ZWQgaW1wb3J0IGZyb20gYSBsaWJyYXJ5IHRoYXQgaXNuJ3QgdGhlcmUNCiAgbG9hZGVkLCBlcnJvciA3NzcNCiAgaXRzIHNsb3QgaGFzIHRoZSBwbGFjZSBpbiB0aGUgZmlsZSB0aGF0IHRoZSBsaW5rZXIgaGFzIHB1dCB0aGVyZSwgbW92ZWQgd2l0aCB0aGUgZmlsZSwgYW5kIHRoZSB3b3JkIGZvciB0aGUgaGFuZGxlIGlzIDB4MA0KICBvdGhlci5kbGwgaXMgdGhlcmU6IGZhbHNlDQphIGxpYnJhcnkgd2l0aCBhbiBpbXBvcnQgb2YgYSBmdW5jdGlvbiB0aGF0IGlzbid0IHRoZXJlDQogIG5vdCBsb2FkZWQsIGVycm9yIDEyNw0KICBvdGhlci5kbGwgaXMgdGhlcmU6IGZhbHNlDQphIGxpYnJhcnkgd2l0aCBhIGRlbGF5ZWQgaW1wb3J0IG9mIGEgZnVuY3Rpb24gdGhhdCBpc24ndCB0aGVyZQ0KICBsb2FkZWQsIGVycm9yIDc3Nw0KICBpdHMgc2xvdCBoYXMgdGhlIHBsYWNlIGluIHRoZSBmaWxlIHRoYXQgdGhlIGxpbmtlciBoYXMgcHV0IHRoZXJlLCBtb3ZlZCB3aXRoIHRoZSBmaWxlLCBhbmQgdGhlIHdvcmQgZm9yIHRoZSBoYW5kbGUgaXMgMHgwDQogIG90aGVyLmRsbCBpcyB0aGVyZTogZmFsc2UNCmEgbGlicmFyeSB3aXRoIGFuIGltcG9ydCBmcm9tIGEgbGlicmFyeSBiZXNpZGUgaXQNCiAgbG9hZGVkLCBlcnJvciA3NzcNCiAgaXRzIHNsb3QgaGFzIHRoZSBmdW5jdGlvbiwgYW5kIHRoZSB3b3JkIGZvciB0aGUgaGFuZGxlIGlzIDB4MA0KICBvdGhlci5kbGwgaXMgdGhlcmU6IHRydWUNCmEgbGlicmFyeSB3aXRoIGEgZGVsYXllZCBpbXBvcnQgZnJvbSBhIGxpYnJhcnkgYmVzaWRlIGl0DQogIGxvYWRlZCwgZXJyb3IgNzc3DQogIGl0cyBzbG90IGhhcyB0aGUgcGxhY2UgaW4gdGhlIGZpbGUgdGhhdCB0aGUgbGlua2VyIGhhcyBwdXQgdGhlcmUsIG1vdmVkIHdpdGggdGhlIGZpbGUsIGFuZCB0aGUgd29yZCBmb3IgdGhlIGhhbmRsZSBpcyAweDANCiAgb3RoZXIuZGxsIGlzIHRoZXJlOiBmYWxzZQ0KYSBsaWJyYXJ5IHdpdGggYSBsaXN0IG9mIGRlbGF5ZWQgaW1wb3J0cyB0aGF0IGxpZXMgbm93aGVyZQ0KICBsb2FkZWQsIGVycm9yIDc3Nw0KICBpdHMgc2xvdCBoYXMgdGhlIHBsYWNlIGluIHRoZSBmaWxlIHRoYXQgdGhlIGxpbmtlciBoYXMgcHV0IHRoZXJlLCBtb3ZlZCB3aXRoIHRoZSBmaWxlLCBhbmQgdGhlIHdvcmQgZm9yIHRoZSBoYW5kbGUgaXMgMHgwDQogIG90aGVyLmRsbCBpcyB0aGVyZTogZmFsc2UNCmEgbGlicmFyeSB3aXRoIGEgZGVsYXllZCBpbXBvcnQgd2hvc2UgbGlicmFyeSBoYXMgaXRzIG5hbWUgbm93aGVyZQ0KICBsb2FkZWQsIGVycm9yIDc3Nw0KICBpdHMgc2xvdCBoYXMgdGhlIHBsYWNlIGluIHRoZSBmaWxlIHRoYXQgdGhlIGxpbmtlciBoYXMgcHV0IHRoZXJlLCBtb3ZlZCB3aXRoIHRoZSBmaWxlLCBhbmQgdGhlIHdvcmQgZm9yIHRoZSBoYW5kbGUgaXMgMHgwDQogIG90aGVyLmRsbCBpcyB0aGVyZTogZmFsc2UNCmEgbGlicmFyeSB3aXRoIGFuIGltcG9ydCBmcm9tIHRoZSBwcm9ncmFtDQogIGxvYWRlZCwgZXJyb3IgNzc3DQogIGl0cyBzbG90IGhhcyB0aGUgZnVuY3Rpb24sIGFuZCB0aGUgd29yZCBmb3IgdGhlIGhhbmRsZSBpcyAweDANCiAgb3RoZXIuZGxsIGlzIHRoZXJlOiBmYWxzZQ0KYSBsaWJyYXJ5IHdpdGggYSBkZWxheWVkIGltcG9ydCBmcm9tIHRoZSBwcm9ncmFtDQogIGxvYWRlZCwgZXJyb3IgNzc3DQogIGl0cyBzbG90IGhhcyB0aGUgcGxhY2UgaW4gdGhlIGZpbGUgdGhhdCB0aGUgbGlua2VyIGhhcyBwdXQgdGhlcmUsIG1vdmVkIHdpdGggdGhlIGZpbGUsIGFuZCB0aGUgd29yZCBmb3IgdGhlIGhhbmRsZSBpcyAweDANCiAgb3RoZXIuZGxsIGlzIHRoZXJlOiBmYWxzZQ0KYSBwcm9ncmFtIHdpdGggbm90aGluZw0KICBpdCBlbmRlZCB3aXRoIDB4Nw0KYSBwcm9ncmFtIHdpdGggYW4gaW1wb3J0IGZyb20gYSBsaWJyYXJ5IHRoYXQgaXNuJ3QgdGhlcmUNCiAgaXQgZW5kZWQgd2l0aCAweGMwMDAwMTM1DQphIHByb2dyYW0gd2l0aCBhIGRlbGF5ZWQgaW1wb3J0IGZyb20gYSBsaWJyYXJ5IHRoYXQgaXNuJ3QgdGhlcmUNCiAgaXQgZW5kZWQgd2l0aCAweDcNCmEgcHJvZ3JhbSB3aXRoIGEgbGlzdCBvZiBkZWxheWVkIGltcG9ydHMgdGhhdCBsaWVzIG5vd2hlcmUNCiAgaXQgZW5kZWQgd2l0aCAweDcNCg==",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}
