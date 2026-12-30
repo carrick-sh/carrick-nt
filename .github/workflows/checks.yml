@@ -64,10 +64,14 @@ jobs:
           lscpu
           sudo dmesg | tail -300
 
-  # Plants every mistake that our crates list and verifies that their tests catch each one.
+  # Plants every mistake that our crates list and verifies that their tests catch each one. The parts share them, and any number of parts will do.
   mistakes:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1/2, 2/2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -79,4 +83,15 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - run: rustup toolchain install --no-self-update
       - run: sudo sysctl -w kernel.core_pattern=core
-      - run: scripts/mistakes.sh
+      - run: scripts/mistakes.sh ${{ matrix.part }}
+
+  # Green only if each part was there and has tried all that it had. A part that never started counts as red.
+  every-mistake:
+    needs: mistakes
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: test "$RESULT" = success
+        env:
+          RESULT: ${{ needs.mistakes.result }}
