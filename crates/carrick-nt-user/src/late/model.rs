@@ -31,6 +31,10 @@ enum Begins {
 enum Ends {
     Quietly,
     Leaves,
+    /// It asks for another one, loads it, or puts it away.
+    Asks(Name),
+    Loads(Name),
+    Frees(Name),
 }
 struct Library {
     needs: &'static [Name],
@@ -128,7 +132,8 @@ enum Frame {
     Settles,
     /// A library's function runs. Whether it has done already what it does beside giving an answer.
     Begins(Id, bool),
-    Ends(Id),
+    /// The same for its end.
+    Ends(Id, bool),
     /// Out of the table; what it needs; its memory.
     Goes(Id, u8),
 }
@@ -169,18 +174,20 @@ impl State {
         }
     }
     fn locks(&mut self, me: usize) {
-        match &mut self.owner {
-            Some((_, times)) => *times += 1,
-            None => {
-                self.owner = Some((me, 1));
-                takes_over(&mut self.view())
-            }
+        let (_, times) = self.owner.get_or_insert((me, 0));
+        *times += 1;
+        if *times == 1 {
+            takes_over(&mut self.view())
         }
     }
     fn unlocks(&mut self, me: usize) {
         let (its, times) = self.owner.expect("somebody has it");
         assert_eq!(its, me);
-        self.owner = (times > 1).then_some((me, times - 1))
+        let stays = times > 1 || wrong!(TheEndHasOnlyTheTurn) && self.has_the_end(me);
+        self.owner = stays.then_some((me, times - 1))
+    }
+    fn has_the_end(&self, me: usize) -> bool {
+        self.threads[me].frames.contains(&Frame::Exits(true))
     }
     /// The one with this name that somebody may find.
     fn finds(&self, name: Name) -> Option<Id> {
@@ -214,7 +221,7 @@ impl State {
     /// The thread ends itself in a library's function. The kernel gives the lock on.
     fn leaves(&mut self, me: usize) {
         // If it's the one that ends the program, nobody else is left. So it goes on with that.
-        if self.threads[me].frames.contains(&Frame::Exits(true)) {
+        if self.has_the_end(me) {
             self.threads[me].frames = vec![Frame::Exits(true)];
             return;
         }
@@ -442,16 +449,20 @@ impl State {
                 for (nth, thread) in then.threads.iter_mut().enumerate() {
                     thread.is_gone |= nth != me
                 }
+                if wrong!(TheEndHasOnlyTheTurn) {
+                    let (its, times) = then.owner.expect("it has it");
+                    then.owner = Some((its, times - 1))
+                }
                 then.becomes(me, Frame::Exits(true))
             }
             Frame::Exits(true) => match next_at_the_end(&mut then.view()) {
-                Some(its) => then.calls(me, Frame::Ends(its)),
+                Some(its) => then.calls(me, Frame::Ends(its, false)),
                 None => then.is_over = true,
             },
             Frame::Settles => match next(&mut then.view()) {
                 Some(Next::Ends(its)) => {
                     then.calls(me, Frame::Goes(its, 0));
-                    then.calls(me, Frame::Ends(its))
+                    then.calls(me, Frame::Ends(its, false))
                 }
                 Some(Next::Goes(its)) => then.calls(me, Frame::Goes(its, 0)),
                 None => then.returns(me),
@@ -471,12 +482,27 @@ impl State {
                 then.records[its].in_memory = false;
                 then.returns(me)
             }
-            Frame::Ends(its) => {
+            Frame::Ends(_, true) => then.returns(me),
+            Frame::Ends(its, false) => {
                 then.records[its].ends += 1;
                 then.ended.push(self.records[its].name);
+                then.becomes(me, Frame::Ends(its, true));
                 match case.libraries[self.records[its].name].ends {
-                    Ends::Quietly => then.returns(me),
+                    Ends::Quietly => {}
                     Ends::Leaves => then.leaves(me),
+                    Ends::Loads(name) => then.calls(me, Frame::Loads(name, At::Looks)),
+                    Ends::Asks(name) => {
+                        if let Some(its) = self.finds(name) {
+                            then.calls(me, Frame::Asks(its, At::Looks))
+                        }
+                    }
+                    Ends::Frees(name) => {
+                        if let Some(its) = self.finds(name) {
+                            let kept = &mut then.records[its].kept;
+                            *kept = kept.saturating_sub(1);
+                            then.calls(me, Frame::Frees(its, For::TheProgram, At::Looks))
+                        }
+                    }
                 }
             }
             Frame::Begins(its, has_done) => {
@@ -528,6 +554,10 @@ impl State {
                 "one that hasn't begun hears of an end"
             );
             assert!(!its.in_table || its.in_memory, "nothing lies there");
+            assert!(
+                its.stage != Stage::Left || self.is_spoilt,
+                "it looks as if somebody has left it"
+            );
             if its.in_table && its.stage == Stage::Begun {
                 for need in &self.records[id].needs {
                     let never_runs = self.never_runs(*need);
@@ -855,6 +885,50 @@ fn others_meet_a_load_that_fails() {
         let others: [&[Does]; 3] = [&[Asks(R), Loads(R), Frees], &[Loads(P), Frees], &[Exits]];
         for other in others {
             let scripts: &[&[Does]] = &[&[Loads(P), FreesKept, Frees], other];
+            let (states, last) = all_orders(&Case { libraries, scripts });
+            std::println!("{states} states, {} ends", last.len());
+        }
+    }
+}
+/// One thread alone. As the first one hears of the program's end, the others have heard already. It asks for one, loads it or itself, or puts it away. All of them are still there, and nobody begins twice.
+#[test]
+fn a_function_asks_for_others_at_the_end() {
+    for ends in [
+        Ends::Asks(2),
+        Ends::Loads(2),
+        Ends::Loads(0),
+        Ends::Frees(2),
+        Ends::Quietly,
+    ] {
+        let first = Library {
+            ends,
+            ..library(&[], Yes)
+        };
+        let libraries = &[first, library(&[2], Yes), library(&[], Yes)];
+        let scripts: &[&[Does]] = &[&[Loads(0), Loads(1), Loads(2), Exits]];
+        let (_, last) = all_orders(&Case { libraries, scripts });
+        let [last] = &last[..] else { panic!("one end") };
+        assert_eq!(last.began, [0, 2, 1], "nobody begins twice");
+        assert_eq!(last.ended, [1, 2, 0], "each hears once");
+    }
+}
+/// The same with others beside it, and a library that does so as it is freed. The last one puts away what it has loaded as it began.
+#[test]
+fn a_function_asks_for_others_at_an_end() {
+    for (begins, ends) in [
+        (Yes, Ends::Asks(1)),
+        (Yes, Ends::Loads(1)),
+        (Yes, Ends::Loads(0)),
+        (Yes, Ends::Frees(2)),
+        (LoadsAnd(1, true), Ends::Frees(1)),
+    ] {
+        let first = Library {
+            ends,
+            ..library(&[2], begins)
+        };
+        let libraries = &[first, library(&[2], Yes), library(&[], Yes)];
+        for other in [&[Loads(1), Frees][..], &[Loads(1), Exits]] {
+            let scripts: &[&[Does]] = &[&[Loads(0), Frees], other];
             let (states, last) = all_orders(&Case { libraries, scripts });
             std::println!("{states} states, {} ends", last.len());
         }

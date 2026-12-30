@@ -162,6 +162,8 @@ carrick_wire::mistakes! {
     AFailedLoadTakesAllBack => ["carrick-nt-user late::model::an_inner_load_and_somebody_says_no" says "it's there and nobody wants it"];
     /// One that needs a library which was passed over is passed over too.
     ItWaitsForWhoeverWasPassedOver => ["carrick-nt-user late::model::an_inner_load_and_somebody_says_no" says "the 1. order: as Windows does it"];
+    /// Whoever tells the program's end has the turn, and not the lock. So the first library that asks for another one looks for what somebody has left.
+    TheEndHasOnlyTheTurn => ["carrick-nt-user late::model::a_function_asks_for_others_at_the_end" says "it looks as if somebody has left it"];
     /// One that can never begin is taken for one that a thread has left behind, and nobody can free it.
     WhoeverCanNeverBeginIsLeft => ["carrick-nt-user late::model::an_inner_load_and_somebody_says_no" says "it's there and nobody wants it"];
     /// Three counts lie in one word, and one that is full runs into the next.
