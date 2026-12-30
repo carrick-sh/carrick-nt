@@ -792,3 +792,97 @@ fn a_thread_past_our_calls_has_no_late_data() {
     let fault = (How::Faulted, 0xc000_0005);
     ends(&reads, &quiet, fault, "it reads what isn't there");
 }
+
+// `data.dll` may be there, with four megabytes for each thread. Then all addresses are taken, and three times a thread doesn't come. After each time, a block as long as a thread's list lies where it lay before. If
+// not, or if a thread comes, the program says which was wrong.
+file!(
+    refused_file,
+    [
+        50 "LoadLibraryExA",
+        51 "CreateThread",
+        53 "VirtualAlloc",
+        54 "ExitProcess",
+        55 "HeapFree",
+        56 "GetLastError",
+        57 "GetProcessHeap",
+        58 "HeapAlloc",
+    ],
+    "jmp 21f",
+    ".balign 16",
+    "70: .quad 0",
+    "79: .asciz \"data.dll\"",
+    // A block comes and goes, and `rax` says where it lay.
+    "82: push rbx",
+    "sub rsp, 32",
+    "call qword ptr [rip + 57f]",
+    "mov rcx, rax",
+    "xor edx, edx",
+    "mov r8d, 2080",
+    "call qword ptr [rip + 58f]",
+    "mov rbx, rax",
+    "call qword ptr [rip + 57f]",
+    "mov rcx, rax",
+    "xor edx, edx",
+    "mov r8, rbx",
+    "call qword ptr [rip + 55f]",
+    "mov rax, rbx",
+    "add rsp, 32",
+    "pop rbx",
+    "ret",
+    "83: ret",
+    "21: sub rsp, 56",
+    "lea rcx, [rip + 79b]",
+    "xor edx, edx",
+    "xor r8d, r8d",
+    "call qword ptr [rip + 50f]",
+    "call 82b",
+    "mov r12, rax",
+    // "MEM_RESERVE" and "PAGE_READWRITE", in shorter and shorter pieces.
+    "mov rsi, 1",
+    "shl rsi, 46",
+    "22: xor ecx, ecx",
+    "mov rdx, rsi",
+    "mov r8d, 0x2000",
+    "mov r9d, 4",
+    "call qword ptr [rip + 53f]",
+    "test rax, rax",
+    "jnz 22b",
+    "shr rsi, 1",
+    "cmp rsi, 0x10000",
+    "jae 22b",
+    "mov esi, 3",
+    "23: xor ecx, ecx",
+    "xor edx, edx",
+    "lea r8, [rip + 83b]",
+    "xor r9d, r9d",
+    "mov [rsp + 32], rcx",
+    "mov [rsp + 40], rcx",
+    "call qword ptr [rip + 51f]",
+    "mov edi, 1",
+    "test rax, rax",
+    "jnz 24f",
+    "mov edi, 2",
+    "call qword ptr [rip + 56f]",
+    "cmp eax, 8",
+    "jne 24f",
+    "mov edi, 3",
+    "call 82b",
+    "cmp rax, r12",
+    "jne 24f",
+    "dec esi",
+    "jnz 23b",
+    "mov edi, 0x51",
+    // The library's digits come behind it.
+    "24: mov [rip + 70b], edi",
+    "mov ecx, edi",
+    "call qword ptr [rip + 54f]",
+    "ud2",
+);
+/// Once because its data has no room, and once because its stack has none. Its list has gone both times.
+#[test]
+fn a_thread_that_does_not_come_leaves_no_list() {
+    let why = "a thread that doesn't come";
+    let library = [("data.dll", library(4 << 20, 1))];
+    ends_with(refused_file(), &library, 0x5184, why);
+    ends_with(refused_file(), &[], 0x51, why);
+}
