@@ -192,6 +192,22 @@ carrick_wire::mistakes! {
     WhoeverCanNeverBeginIsLeft => ["carrick-nt-user late::model::an_inner_load_and_somebody_says_no" says "it looks as if somebody has left it"];
     /// Two counts lie in one word, and one that is full runs into the next.
     ACountRunsIntoItsNeighbour => ["carrick-nt-user late::model::each_count_has_an_end" says "the others stay as they are"];
+    /// A load finds no memory for one thread's data, and the blocks for the threads before that one stay.
+    AFailedLoadKeepsItsBlocks => ["carrick-nt-user late::data::model::a_load_with_data_fails" says "a list has something for a free number"];
+    /// A block goes back, and the thread's list still says where it was.
+    AWordOutlivesItsBlock => ["carrick-nt-user late::data::model::threads_and_libraries_come_and_go" says "a list has something for a free number"];
+    /// A thread that begins later has data only for the file from the start.
+    ANewThreadHasOnlyTheFirstData => ["carrick-nt-user late::data::model::threads_and_libraries_come_and_go" says "a thread has no data for a library that is there"];
+    /// A thread is on its way, and a load doesn't find its list.
+    ANewListHangsNowhere => ["carrick-nt-user late::data::model::threads_and_libraries_come_and_go" says "a list hangs nowhere"];
+    /// A thread has ended, and its list is still in the chain.
+    AListOutlivesItsThread => ["carrick-nt-user late::data::model::threads_and_libraries_come_and_go" says "a list that has gone is still in the chain"];
+    /// A thread that ends gives its turn on, and only then puts its list away. Somebody else ends the program meanwhile.
+    TheListGoesAfterTheTurn => ["carrick-nt-user late::data::model::the_program_ends_in_the_middle_of_a_hold" says "a thread that ends is gone with the lock"];
+    /// The last thread puts its list away, and then the libraries hear that the program ends.
+    TheLastOneHasNoData => ["carrick-nt-user late::data::model::the_last_thread_ends_the_program" says "it hears of the end without its data"];
+    /// A library's bytes go while its number is still given. A thread that comes just then copies from there.
+    TheMemoryGoesBeforeTheNumber => ["carrick-nt-user late::data::model::a_load_with_data_fails" says "it copies from a library that has gone"];
     /// A text has as many letters as there is room for, and its zero is written behind that.
     TheZeroNeedsNoRoom => ["carrick-nt-user a_text_needs_room_for_its_zero" says "with its zero"];
     /// A path that only begins like the folder is a path into it.
@@ -206,8 +222,6 @@ carrick_wire::mistakes! {
     APointAtTheEndStays => ["carrick-nt-user a_whole_path_has_no_points" says "the whole path of"];
     /// An error that a program has in an `HRESULT` has no words.
     AResultHasNoWords => ["carrick-nt-user an_error_has_words_of_ours" says "as an HRESULT"];
-    /// A thread's own data has an odd length, and what lies behind it is written over its end.
-    TheWordsLieInTheData => ["carrick-nt-user a_threads_data_fits_above_its_stack" says "over the data's end"];
     /// Two files have data for each thread, and it lies in the same place.
     TwoFilesShareTheirData => ["carrick-nt-user each_file_has_its_own_part_of_it" says "one lies in the other"];
     /// Whatever ends is told in the same order as its beginning.
@@ -220,6 +234,8 @@ carrick_wire::mistakes! {
     NoExceptionAtTheEndCounts => ["carrick-nt-user an_exception_at_the_end_stays_there" says "whoever started it hears of a good end"];
     /// A file asks for a place that can be divided by 64, for example, and gets any.
     DataLiesAnywhere => ["carrick-nt-user each_file_has_its_own_part_of_it" says "it asked for another place"];
+    /// The word that says where the block of a late library's data begins lies in the data of somebody else.
+    NoRoomForTheBlocksAddress => ["carrick-nt-user late_data_lies_in_its_block" says "it lies before its block"];
     /// The CPU can compute with longer registers, and a program uses them although nobody keeps them for it.
     NobodyKeepsThem => ["carrick-nt-user a_register_counts_if_somebody_keeps_it" says "the kernel doesn't keep it"];
     /// Microsoft's page says that a feature is there on every x86-64 CPU, and a program hears no.

@@ -22,16 +22,6 @@ carrick_wire::mistakes! {
     AMissingFunctionAnswers0 => ["carrick-nt a_missing_function_ends_the_program" says "it got an answer"];
     /// A name out of somebody's file goes to a terminal as it is, and that does what the name says.
     ANameTalksToTheTerminal => ["carrick-nt libraries::tests::a_name_is_only_a_name" says "it isn't only text"];
-    /// A file says that its threads' data begins somewhere where it has nothing.
-    ItsDataMayLieAnywhere => ["carrick-nt layout::tests::thread_data_has_to_be_in_the_file" says "its data is somewhere else"];
-    /// A thread's data begins between two parts of the file, where nobody can read. The program starts, and ends at once.
-    AGapHasItsData => ["carrick-nt layout::tests::thread_data_isnt_in_a_gap" says "nobody can read there"];
-    /// The file wants the number of its data in its heads, or between two parts.
-    TheHeadsHaveRoom => ["carrick-nt layout::tests::thread_data_isnt_in_a_gap" says "no place for a number"];
-    /// A section is taken for the heads because it's called so.
-    ANameSaysWhatAPartIs => ["carrick-nt layout::tests::a_part_can_be_called_headers" says "a part was taken for the heads"];
-    /// The program looks for its threads' data under a number that its file has there by chance.
-    TheFileSaysItsNumber => ["carrick-nt layout::tests::a_threads_own_data_lies_above_its_stack" says "another number"];
     /// The room for a thread's own data comes off its stack.
     TheStackPaysForTheData => ["carrick-nt layout::tests::a_threads_own_data_lies_above_its_stack" says "the stack pays for the data"];
     /// Delay-loaded imports in a program file are ignored without a word.

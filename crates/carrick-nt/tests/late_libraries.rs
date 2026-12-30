@@ -61,10 +61,6 @@ fn files(own: Vec<u8>) -> Folder {
     let counts = || with_entry(&[], COUNTS).file();
     let mut damaged = counts();
     damaged[0x44] = 0;
-    let has_data = Small {
-        has_thread_data: true,
-        ..with_entry(&[], COUNTS)
-    };
     for (path, file) in [
         ("app/p.exe", own),
         ("app/late.dll", counts()),
@@ -81,7 +77,6 @@ fn files(own: Vec<u8>) -> Folder {
             "app/needs_nothing_there.dll",
             with_entry(&[("kernel32.dll", &[SAYS])], COUNTS).file(),
         ),
-        ("app/has_data.dll", has_data.file()),
         (
             "app/needs_ours.dll",
             with_entry(
@@ -160,7 +155,6 @@ fn a_library_that_cannot_come_says_why() {
         ("needs_nobody.dll", 126),
         ("needs_nothing_there.dll", 127),
         ("no.dll", 1114),
-        ("has_data.dll", 1),
     ] {
         let does = [
             ENTERS,

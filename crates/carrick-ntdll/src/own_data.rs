@@ -6,16 +6,17 @@
 use crate::{
     asks, carrick_ends_now,
     exceptions::{breaks, carrick_unwind},
-    libraries,
+    libraries, lists,
     threads::{block, hears, images, our_parameters, slots},
     told,
 };
 use carrick_nt_abi::{
     exception::{Context, Dispatcher, ExceptionRecord},
-    AboveStacks, DataNumber, GuestVa, HearingFile, NtServiceId, NtStatus, OurParameters,
+    DataNumber, GuestVa, HearingFile, NtServiceId, NtStatus, OurParameters,
 };
 use carrick_nt_user::{
-    if_it_fails, third, turns, turns_at_the_end, Ends, Hears, IfItFails, Reason, Whose,
+    if_it_fails, late::data::Leaving, third, turns, turns_at_the_end, Ends, Hears, IfItFails,
+    Reason, Whose,
 };
 use core::{
     arch::{asm, naked_asm},
@@ -64,38 +65,39 @@ type Count = core::sync::atomic::AtomicUsize;
 /// Before anything of the program's runs on this thread: fills its data, and says so.
 ///
 /// # Safety
-/// The thread's block is there, and nothing of the program's has run.
+/// The thread's block is there with its list, and nothing of the program's has run.
 pub(crate) unsafe fn begins(why: Reason) {
     // SAFETY: what is above the stack is this thread's own, and all of it is zeros. What the data begins with is in its file. If the program has made that
     // place unreadable, this fails as an instruction of its own would.
     unsafe {
         let its = Its::get();
-        let AboveStacks { list, files, .. } = (*our_parameters()).above_stacks;
         let above = (*block()).stack_base.as_u64();
-        let list = (above + list) as *mut GuestVa;
+        let list = (*block()).thread_local.as_u64() as *mut GuestVa;
         for file in its
             .files
             .iter()
             .filter(|its| its.number != DataNumber::NONE)
         {
-            let data = above + file.at;
-            asm!(
-                "rep movsb",
-                inout("rdi") data => _,
-                inout("rsi") file.first.as_u64() => _,
-                inout("rcx") file.copied => _,
-                options(nostack, preserves_flags)
-            );
-            *list.add(file.number.0 as usize) = GuestVa::new(data)
-        }
-        if files != 0 {
-            (*block()).thread_local = GuestVa::new(list as u64)
+            let data = GuestVa::new(above + file.at);
+            copies(file.first, data, file.copied);
+            // Its number is one of the first, and nobody else writes there.
+            *list.add(file.number.0 as usize) = data
         }
         if let Some(turn) = Turn::takes(its) {
             calls(its, why);
             turn.gives_on()
         }
     }
+}
+/// `len` bytes go from one place to another. If the program has made the first one unreadable, this fails as an instruction of its own would.
+pub(crate) unsafe fn copies(from: GuestVa, to: GuestVa, len: u64) {
+    asm!(
+        "rep movsb",
+        inout("rdi") to.as_u64() => _,
+        inout("rsi") from.as_u64() => _,
+        inout("rcx") len => _,
+        options(nostack, preserves_flags)
+    )
 }
 /// This thread ends. If one of the functions ends it once more, all of them hear of it from the beginning, as on Windows (`ends_inside-ends.json`). If it's the one that ends the program,
 /// nobody hears anything, and our kernel knows the program's code.
@@ -106,25 +108,42 @@ pub(crate) unsafe fn begins(why: Reason) {
 pub(crate) fn thread_ends(code: u32) {
     told::hear_of_the_end();
     let its = Its::get();
-    let turn = Turn::takes(its);
+    // Also if nobody hears of it: whoever ends the program has the turn, so it can't end this thread in the middle of what follows.
+    let mut turn = Some(Turn::is_mine());
     // SAFETY: the functions are the files'.
-    unsafe {
-        if turn.is_some() && *has_ended() == GOES_ON {
-            calls(its, Reason::ThreadEnds)
-        }
-        // One of the functions can have changed it. Each thread says so, also if nobody hears of it now: another one may load a library before this one is gone, and that one has to know who
-        // is the last.
-        if *has_ended() == GOES_ON {
-            *has_ended() = IS_DONE;
-            // In its turn, so two that end at once can't both be the last one. Our kernel never refuses it.
-            let (_, [is_last, _]) = asks(NtServiceId::HasDone, [0; 4]);
-            if is_last != 0 && (its.libraries != 0 || libraries::has_some()) {
-                carrick_ends_now(its.tells_the_end(Ends::HasNobodyLeft, code))
+    if unsafe { *has_ended() } == GOES_ON {
+        // SAFETY: as above.
+        unsafe { calls(its, Reason::ThreadEnds) }
+    }
+    // One of the functions can have changed it.
+    // SAFETY: as in `has_ended`.
+    let goes = unsafe { *has_ended() } == GOES_ON;
+    for step in Leaving::steps() {
+        match step {
+            // Each thread says so, also if nobody hears of it now: another one may load a library before this one is gone, and that one has to know who is the last.
+            Leaving::IsDone if goes => is_done(its, code),
+            Leaving::ListGoes if goes => lists::mine_goes(),
+            // The one that ends the program keeps its list. Libraries can still hear of that on this thread.
+            Leaving::IsDone | Leaving::ListGoes => {}
+            Leaving::TurnGoesOn => {
+                if let Some(turn) = turn.take() {
+                    turn.gives_on()
+                }
             }
         }
     }
-    if let Some(turn) = turn {
-        turn.gives_on()
+}
+/// If it was the last one, it doesn't come back, but for a program without anybody who hears of the end.
+///
+/// Bare: what the program means by a code, only it knows.
+fn is_done(its: Its, code: u32) {
+    // SAFETY: as in `has_ended`.
+    unsafe { *has_ended() = IS_DONE }
+    // In its turn, so two that end at once can't both be the last one. Our kernel never refuses it.
+    let (_, [is_last, _]) = asks(NtServiceId::HasDone, [0; 4]);
+    if is_last != 0 && (its.libraries != 0 || libraries::has_some()) {
+        // SAFETY: this thread has the turn.
+        unsafe { carrick_ends_now(its.tells_the_end(Ends::HasNobodyLeft, code)) }
     }
 }
 /// The program wants to end with this code. If a file has functions that hear of it, this thread waits for its turn first, so nobody is ended in the middle of such a
@@ -155,7 +174,7 @@ impl Its {
             told::hear_of_the_end();
             *has_ended() = IS_DONE;
             // Whoever came last hears of it first.
-            libraries::tells_the_end();
+            libraries::tells_the_end(ends);
             let begun = BEGUN.load(Relaxed);
             for (nth, hears) in turns_at_the_end(ends, begun, self.libraries, self.files.len()) {
                 self.tells_file(nth, Reason::ProcessEnds, hears)
@@ -290,6 +309,19 @@ unsafe fn calls(its: Its, why: Reason) {
     }
     late(true)
 }
+/// Calls the functions in a file's list, until one of them fails. A file without one has null there.
+///
+/// # Safety
+/// Our loader has seen the list's end. The functions are the file's.
+pub(crate) unsafe fn tells_its_list(image: GuestVa, functions: GuestVa, why: Reason) {
+    if functions.is_null() {
+        return;
+    }
+    let mut next = functions.as_u64() as *const GuestVa;
+    while !(*next).is_null() && tells(image, why, Hears::Functions, *next).is_some() {
+        next = next.add(1)
+    }
+}
 impl Its {
     /// Calls the entry point of one file, or the functions in its list, until one of them fails.
     unsafe fn tells_file(self, nth: usize, why: Reason, hears: Hears) {
@@ -303,13 +335,7 @@ impl Its {
                 Hears::EntryPoint => {
                     tells(file.image, why, hears, file.entry);
                 }
-                Hears::Functions if file.functions.is_null() => {}
-                Hears::Functions => {
-                    let mut next = file.functions.as_u64() as *const GuestVa;
-                    while !(*next).is_null() && tells(file.image, why, hears, *next).is_some() {
-                        next = next.add(1)
-                    }
-                }
+                Hears::Functions => tells_its_list(file.image, file.functions, why),
             }
         }
     }

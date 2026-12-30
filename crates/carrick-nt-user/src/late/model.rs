@@ -10,7 +10,7 @@
 //!
 //! The search sees every state that can come of that, so it's complete for these few calls. Reading and checking files isn't in it: nobody else sees that.
 extern crate std;
-use super::*;
+use super::{data::Going, *};
 use std::{collections::BTreeSet, vec, vec::Vec};
 
 /// A library by its name, and one that has come.
@@ -143,8 +143,8 @@ enum Frame {
     Begins(Id, bool),
     /// The same for its end.
     Ends(Id, bool),
-    /// Out of the table; what it needs; its memory.
-    Goes(Id, u8),
+    /// How many of [`Going::steps`] are done.
+    Goes(Id, usize),
 }
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct Thread {
@@ -496,34 +496,37 @@ impl State {
                 Some(Next::Goes(its)) => then.calls(me, Frame::Goes(its, 0)),
                 None => then.returns(me),
             },
-            Frame::Goes(its, 0) => {
-                // Alone, so whoever reads anywhere has to be through.
-                let reads = |its: &&Thread| {
-                    let last = its.frames.last();
-                    matches!(last, Some(Frame::Reads(_) | Frame::WantsBoth(_)))
-                };
-                let mut readers = self.threads.iter().filter(reads).peekable();
-                if readers.peek().is_some() && !wrong!(NobodyWaitsForReaders) {
-                    if !readers.any(|its| its.is_gone) {
-                        return None;
+            Frame::Goes(its, nth) => {
+                then.becomes(me, Frame::Goes(its, nth + 1));
+                match Going::steps().get(nth) {
+                    Some(Going::LeavesTheTable) => {
+                        // Alone, so whoever reads anywhere has to be through.
+                        let reads = |its: &&Thread| {
+                            let last = its.frames.last();
+                            matches!(last, Some(Frame::Reads(_) | Frame::WantsBoth(_)))
+                        };
+                        let mut readers = self.threads.iter().filter(reads).peekable();
+                        if readers.peek().is_some() && !wrong!(NobodyWaitsForReaders) {
+                            if !readers.any(|its| its.is_gone) {
+                                return None;
+                            }
+                            then.is_over = true;
+                            then.is_cut_short = true;
+                            return Some(then);
+                        }
+                        then.records[its].in_table = false
                     }
-                    then.is_over = true;
-                    then.is_cut_short = true;
-                    return Some(then);
+                    Some(Going::NeedsNothing) => {
+                        for need in &self.records[its].needs {
+                            let counted = down(&mut then.view(), *need, For::Another, who);
+                            assert_eq!(counted, Counted::Yes, "it has counted there");
+                        }
+                    }
+                    // The model beside `data` looks at this one.
+                    Some(Going::DataGoes) => {}
+                    Some(Going::MemoryGoes) => then.records[its].in_memory = false,
+                    None => then.returns(me),
                 }
-                then.records[its].in_table = false;
-                then.becomes(me, Frame::Goes(its, 1))
-            }
-            Frame::Goes(its, 1) => {
-                for need in &self.records[its].needs {
-                    let counted = down(&mut then.view(), *need, For::Another, who);
-                    assert_eq!(counted, Counted::Yes, "it has counted there");
-                }
-                then.becomes(me, Frame::Goes(its, 2))
-            }
-            Frame::Goes(its, _) => {
-                then.records[its].in_memory = false;
-                then.returns(me)
             }
             Frame::Ends(_, true) => then.returns(me),
             Frame::Ends(its, false) => {

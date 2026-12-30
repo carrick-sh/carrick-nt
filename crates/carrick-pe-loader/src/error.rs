@@ -2,6 +2,7 @@
 //!
 //! Conforms to Microsoft PE and COFF Specification (Rev 11.0).
 
+use crate::plan::VirtualAddress;
 use alloc::string::String;
 use carrick_nt_abi::Rva;
 use core::fmt;
@@ -194,6 +195,8 @@ pub enum TlsError {
     UnmappedCallbackAddress(u64),
     /// The file ends before the list of callbacks does.
     NoEnd { rva: Rva },
+    /// The first bytes of its data, or the place for its number, are no part of the file.
+    OutsideOfTheFile(VirtualAddress),
 }
 
 /// Errors occurring during mapping plan generation and buffer application.
@@ -483,6 +486,13 @@ impl fmt::Display for TlsError {
             }
             TlsError::NoEnd { rva } => {
                 write!(f, "the callbacks at RVA {rva} have no end")
+            }
+            TlsError::OutsideOfTheFile(at) => {
+                write!(
+                    f,
+                    "thread data or its number at {:#x} isn't in the file",
+                    at.as_u64()
+                )
             }
             TlsError::UnmappedCallbackAddress(va) => {
                 write!(f, "TLS callback array at {va:#x} is unmapped")
