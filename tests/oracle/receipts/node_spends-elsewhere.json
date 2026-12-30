@@ -1,0 +1,50 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "node_spends",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "1fe9fbd6cf81fd3a11b267e497b99ae5981ba208532c7b1f99187a4c75f7eac4",
+    "binary_hash_sha256": "fc3b2496444f74ef22c48a0014d336a90e442d4017da2e2ad7d89b30dc423453",
+    "captured_at_utc": "2026-12-30T05:12:35Z",
+    "runs": 20,
+    "took_ms": [
+      13649,
+      14051,
+      13121,
+      13666,
+      13462,
+      13170,
+      13189,
+      13337,
+      13659,
+      16278,
+      18212,
+      17772,
+      18192,
+      17706,
+      19292,
+      18411,
+      19162,
+      19124,
+      16828,
+      17041
+    ]
+  },
+  "execution": {
+    "command": [
+      "node_spends.exe",
+      "elsewhere"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "a thread waits, is suspended, and put elsewhere\r\n  its registers: 1, and set 1\r\n  it's there before its wait is over: false\r\n  it ends true, and had rax 0x0 rbx 0xc2\r\n  in rcx it has what was set false, or where it is now true\r\n",
+    "stdout_base64": "YSB0aHJlYWQgd2FpdHMsIGlzIHN1c3BlbmRlZCwgYW5kIHB1dCBlbHNld2hlcmUNCiAgaXRzIHJlZ2lzdGVyczogMSwgYW5kIHNldCAxDQogIGl0J3MgdGhlcmUgYmVmb3JlIGl0cyB3YWl0IGlzIG92ZXI6IGZhbHNlDQogIGl0IGVuZHMgdHJ1ZSwgYW5kIGhhZCByYXggMHgwIHJieCAweGMyDQogIGluIHJjeCBpdCBoYXMgd2hhdCB3YXMgc2V0IGZhbHNlLCBvciB3aGVyZSBpdCBpcyBub3cgdHJ1ZQ0K",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

@@ -22,7 +22,7 @@ pub struct Function {
 }
 
 /// What a program finds by its name and calls then. That isn't in its list of imports.
-const FOUND_BY_NAME: [(Kept, &str, &str); 15] = [
+const FOUND_BY_NAME: [(Kept, &str, &str); 20] = [
     (LIBRARY_NAMES, "bcryptprimitives.dll", "ProcessPrng"),
     (MORE_ANSWERS, "ntdll.dll", "RtlGetVersion"),
     (MORE_ANSWERS, "ntdll.dll", "RtlGetCurrentPeb"),
@@ -37,6 +37,11 @@ const FOUND_BY_NAME: [(Kept, &str, &str); 15] = [
     (NODE_PRINTS, "ntdll.dll", "RtlCaptureStackBackTrace"),
     (OWN_CODE, "ntdll.dll", "RtlAddGrowableFunctionTable"),
     (NODE_READS, "kernel32.dll", "AreFileApisANSI"),
+    (NODE_READS, "kernel32.dll", "GetDynamicTimeZoneInformation"),
+    (NODE_READS, "kernel32.dll", "GetGeoInfoW"),
+    (NODE_READS, "kernel32.dll", "GetProcessIoCounters"),
+    (NODE_READS, "kernel32.dll", "GetUserGeoID"),
+    (NODE_READS, "kernel32.dll", "K32GetProcessMemoryInfo"),
     (OWN_CODE, "ntdll.dll", "RtlDeleteGrowableFunctionTable"),
 ];
 

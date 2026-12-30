@@ -94,6 +94,7 @@ where
             about::tell_free_memory(cx);
             Ok(())
         }
+        Some(NtServiceId::TellsUse) => about::tell_use(cx, me, call),
         Some(NtServiceId::TellsHandle) => about::tell_handle(cx, me, call),
         Some(NtServiceId::CopiesHandle) => about::copy_handle(cx, me, call),
         Some(NtServiceId::AllocatesMemory) => memory::allocate(cx, me, call),
@@ -260,7 +261,7 @@ where
     if let Some(out) = &out {
         send_all(cx, me.stops(), out, data)?
     }
-
+    (me.process.moved).with(&mut cx.at, |moved, _| moved.has_written(len));
     says_how(cx, to, len)
 }
 

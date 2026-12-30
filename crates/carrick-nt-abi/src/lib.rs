@@ -36,7 +36,10 @@ pub use image::{Bytes, Image, NoText, Part, Rva};
 pub use machine::{
     HandleKind, ProcessorInformation, StartupInfo, SystemInfo, VersionInformation, VersionWanted,
 };
-pub use memory::{BadProtection, MemoryInformation, MemoryStatus, PageKind, Protection};
+pub use memory::{
+    BadProtection, IoCounters, MemoryCounters, MemoryInformation, MemoryStatus, MoreMemoryCounters,
+    PageKind, ProcessUse, Protection,
+};
 pub use pointer::{ByteCount, GuestPtr, GuestVa, UserLength};
 pub use port::OverlappedEntry;
 pub use service::NtServiceId;
@@ -49,7 +52,7 @@ pub use wire::{
     MissingFunctions, Numbers, ObjectAttributes, OurParameters, Peb, RtlUserProcessParameters, Teb,
     UnicodeString,
 };
-pub use zone::TimeZone;
+pub use zone::{NamedTimeZone, SystemTime, TimeZone};
 
 #[cfg(test)]
 mod tests {

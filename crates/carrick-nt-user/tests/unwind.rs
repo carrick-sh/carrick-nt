@@ -876,7 +876,8 @@ fn code_may_be_close_to_its_data() {
             machine.now.set(Register::Rsp, sp + 8);
         }
     }
-    // The last byte of the data is the first one of the epilogue too: the handler's address ends with it.
+    // The last byte of the data is the first one of the epilogue too: the handler's address ends with it. This is the case that holds the rule that code
+    // comes only from the code's copy: since no copy is longer than it has to be, all others above are right without it.
     let handler = 0x5b90_9090;
     let (memory, machine) = short_one(BEGINS + 11, BEGINS, 1, &[handler]);
     let (found, _) = up(&memory, &machine, BEGINS + 11).expect("one step up");

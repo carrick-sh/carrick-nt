@@ -43,7 +43,8 @@ pub enum After {
     IsOver,
     /// Its result can't be one. The next thread may do the work.
     Refused(Win32Error),
-    /// The function has said itself how the work ended, with `InitOnceComplete`. Windows ends the program there (`late_wakes.json`).
+    /// The function has said itself how the work ended, with `InitOnceComplete`. Windows ends the program there if it has said "done", whatever it returns then,
+    /// or "failed" and returns "done" (`late_wakes.json`, `late_wakes-denies.json`, `late_wakes-failed.json`). Nobody has asked it about "failed" twice.
     SaidTwice,
 }
 impl<W: Word> Once<W> {

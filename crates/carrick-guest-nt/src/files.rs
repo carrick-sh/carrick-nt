@@ -513,6 +513,7 @@ where
     }
     let (rest, _) = room.split_at(some).ok_or(nowhere)?;
     copy(cx, me.stops(), &file.node, from, rest)?;
+    (me.process.moved).with(&mut cx.at, |moved, _| moved.has_read(some));
     says_how(cx, to, some)
 }
 /// Bare: a place in the file.
