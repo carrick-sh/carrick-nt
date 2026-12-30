@@ -673,6 +673,7 @@ fn in_part_but_for(
                 .iter()
                 .map(|(name, value)| (name.to_string(), value.to_string()))
                 .collect(),
+            ..Parameters::default()
         };
         as_on_windows(&machine, what, (&program, &told), &receipt, how, counts);
         nothing_is_left(machine);

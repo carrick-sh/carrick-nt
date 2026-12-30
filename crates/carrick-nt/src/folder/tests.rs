@@ -39,6 +39,50 @@ fn a_name_is_one_for_windows() {
         );
     }
 }
+/// As `start_rules.json` has it for a program that another one starts.
+#[test]
+fn a_program_begins_only_in_a_folder() {
+    let mut files = Folder::default();
+    files
+        .file("Sub/inner/x.txt", b"".as_slice())
+        .expect("a name");
+    files.folder("\u{e4}").expect("a name");
+    let deep = vec!["n".repeat(127); 2].join("/");
+    files.folder(&deep).expect("a name");
+    let folders = Folders::from(&files);
+    let deep = format!(r"C:\{}", deep.replace('/', r"\"));
+    for (said, below) in [
+        (r"C:\", ""),
+        (r"\", ""),
+        (r"C:\Sub", "Sub"),
+        (r"C:\Sub\", "Sub"),
+        ("c:/SUB/Inner/", r"SUB\Inner"),
+        (r"Sub\.\inner\..\", "Sub"),
+        (r"\\?\C:\Sub\", "Sub"),
+        ("C:\\\u{c4}", "\u{c4}"),
+        (&deep, &deep[3..]),
+    ] {
+        let below: Vec<u16> = below.encode_utf16().collect();
+        assert_eq!(folders.begins_in(said), Some(below), "{said:?}");
+    }
+    let longer = format!(r"\\?\{deep}\n");
+    for said in [
+        "",
+        "nobody",
+        r"C:\nobody\Sub",
+        r"C:\Sub\inner\x.txt",
+        r"C:\Sub\inner\x.txt\",
+        r"C:\Sub\in?er",
+        r"\\?\C:\Sub/inner",
+        r"D:\",
+        r"\\server\share",
+        "NUL",
+        "C:\\Sub\0",
+        &longer,
+    ] {
+        assert_eq!(folders.begins_in(said), None, "{said:?}");
+    }
+}
 /// A program can't ask for a path that is so deep, and whoever drops or copies the folders goes into each from the one above it.
 #[test]
 fn a_folder_has_a_deepest_one() {

@@ -139,7 +139,7 @@ Every process has one, and `HeapCreate` isn't written.
 - **An address that isn't our heap's says error 6** in every call. Nobody has asked Windows about that.
 
 ## Files
-Whoever starts a program can give it files (`Program::with_files`). They lie on the drive `C:`, and every program begins in `C:\`. `file_opens.json`, `file_rules.json` and `what_follows.json` have what Windows says.
+Whoever starts a program can give it files (`Program::with_files`). They lie on the drive `C:`. A program begins in `C:\`, or in the folder that whoever starts it names (`Parameters::folder`). If there is no such folder, or it's a file, there is no launch. `file_opens.json`, `file_rules.json` and `what_follows.json` have what Windows says.
 - **Nobody can write.** A program that wants to write to a file, or to make, delete or rename one, hears error 5. So `os.WriteFile` and `t.TempDir` of Go fail, and say why. The core has no files yet that can change.
 - **Every file has the mark "only for reading",** `0x1`, and not `0x20`, which says that nobody has saved it elsewhere yet. A program can't take the mark away.
 - **A program that shares a file with nobody has it for itself on Windows,** and the next one that opens it hears error 32. Here that says nothing: all files stay as they are, so nobody can stand in anybody's way.
@@ -381,6 +381,7 @@ We chose these, and real Windows may do something else.
   - The zero behind a text of the length -1 isn't a part of it. So a text that has it with its length comes behind one that hasn't.
 - `GetTickCount64` goes on in steps of one millisecond. Microsoft's page speaks of 10 to 16. It begins with 0 when the machine starts, and all programs of a machine see the same count.
 - `GetTickCount64`, `GetSystemTime` and `GetLocalTime` leave the last error as it was. A place for the time that isn't there gives an exception.
+- A new program's folder can be named with two backslashes at its end, as `C:` alone or with a name right behind that, and with a point or a space behind its name, as for `SetCurrentDirectoryW`. A single space means the maker's own folder. A name that can't be, `NUL`, and a file with a backslash behind it are error 267. `start_rules.json` has the other names.
 
 ## Windows has answered, and we differ
 No program on our way needs one of these. The libraries of Go and Rust use none of them. Nobody has looked through Node and Chrome for them yet. A test names each line that differs (`windows.rs`).

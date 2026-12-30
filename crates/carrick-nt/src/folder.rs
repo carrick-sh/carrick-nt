@@ -2,7 +2,7 @@
 use crate::BadProgram;
 use carrick_arch::PAGE;
 use carrick_nt_payload::{DRIVE, PROGRAM};
-use carrick_nt_user::{is_a_name, large_name};
+use carrick_nt_user::{LONGEST_PATH, Spot, WholePath, is_a_name, large_name};
 use carrick_wire::{
     WallTime, bytes_of,
     image::{Facts, Name, NameNr, NodeNr, OwnerBytes, PackedHead, PackedName, PackedNode, Sizes},
@@ -126,6 +126,55 @@ impl Folder {
             }
         }
         Ok(here)
+    }
+}
+/// The folders that a program finds in `C:\`, each under its name in large letters. What is in the files, nobody needs for that.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Folders(BTreeMap<Vec<u16>, Folders>);
+impl From<&Folder> for Folders {
+    fn from(of: &Folder) -> Folders {
+        let all = of.all.iter().filter_map(|(key, (_, what))| match what {
+            Entry::File(_) => None,
+            Entry::Folder(its) => Some((key.clone(), its.into())),
+        });
+        Folders(all.collect())
+    }
+}
+impl Folders {
+    /// Where a program begins that somebody starts in this folder: what is behind `C:\`, without a backslash at its end. `None` if there is no such folder. The path
+    /// means what it means to a program that is in `C:\` (`SetCurrentDirectoryW`).
+    ///
+    /// Bare: UTF-16, in the letters in which it was said.
+    pub(crate) fn begins_in(&self, path: &str) -> Option<Vec<u16>> {
+        const DRIVE: usize = r"C:\".len();
+        let said: Vec<u16> = path.encode_utf16().collect();
+        let whole = WholePath::of(&said, &[])?;
+        let mut below: Vec<u16> = match whole.place().ok()? {
+            Spot::Made => {
+                let mut all: Vec<_> = whole.units_backwards().collect();
+                all.reverse();
+                all.split_off(all.len().min(DRIVE))
+            }
+            Spot::Said(rest) => rest.to_vec(),
+            Spot::Nothing => return None,
+        };
+        const BACKSLASH: u16 = b'\\' as u16;
+        if below.last() == Some(&BACKSLASH) {
+            below.pop();
+        }
+        // No program can be in a folder with a longer path, whoever says it.
+        if below.len() > LONGEST_PATH.saturating_sub(DRIVE) {
+            return None;
+        }
+        let is_there = below.is_empty() || {
+            let mut names = below.split(|unit| *unit == BACKSLASH);
+            let last = names.try_fold(self, |here, name| {
+                let key: Vec<_> = large_name(name.iter().copied()).collect();
+                here.0.get(&key)
+            });
+            last.is_some()
+        };
+        (is_there || wrong!(NobodyLooksForTheFolder)).then_some(below)
     }
 }
 /// A program couldn't find a name with a point or a space at its end: `kernel32` takes them away.

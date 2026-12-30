@@ -74,4 +74,8 @@ carrick_wire::mistakes! {
     EmptyPagesAreKept => ["carrick-nt layout::stretches::tests::long_runs_of_empty_pages_are_left_out" says "have something"];
     /// A program asks for a library by the name of a set of functions, and nobody knows which one that is.
     NobodyKnowsTheSets => ["carrick-nt layout::tests::a_set_is_a_library" says "a program of Rust's kind doesn't start"];
+    /// A program should begin in a folder that isn't there, and it starts, and finds nothing.
+    NobodyLooksForTheFolder => ["carrick-nt a_folder_that_isnt_there_starts_nothing" says "it can't begin there"];
+    /// Whoever starts a program says in which folder, and it begins in `C:\` all the same.
+    EachProgramBeginsInTheDrive => ["carrick-nt a_program_begins_where_somebody_says" says "it begins somewhere else"];
 }
