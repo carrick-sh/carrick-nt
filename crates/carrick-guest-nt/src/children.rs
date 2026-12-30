@@ -98,7 +98,7 @@ fn described<S: Sys>(
     drop(held);
     Ok((what, exceptions))
 }
-/// Copies the list, looks at all of it, and makes the program. It takes `its` handles as the last thing that can fail.
+/// Copies the list, looks at all of it, and makes the program. If any of that fails, `its` handles are still there.
 #[inline(never)]
 fn makes<S: Sys>(
     cx: &mut Cx<'_, S>,
@@ -114,7 +114,6 @@ where
     let rooms = [Room::new(at)?, Room::new(at)?];
     let ours = &me.process;
     let has = BeginsWith {
-        handles: core::mem::replace(its, Handles::none()),
         clock: ours.clock.clone(),
         session: if wrong!(NamesAreForOneProgram) {
             Ref::new(at, &ours.kind.sessions, Session::new())?
@@ -124,7 +123,7 @@ where
         image: ours.image.clone(),
         exceptions,
     };
-    let ready = ours.kind.begins(at, has)?;
+    let ready = ours.kind.begins(at, has, its)?;
     Ok(Child { ready, what, rooms })
 }
 /// **Nobody in the calling program knows of the new one before it has loaded.** Only the two places for its handles are kept free. If it can't load, the
