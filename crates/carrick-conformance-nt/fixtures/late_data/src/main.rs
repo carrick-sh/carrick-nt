@@ -15,9 +15,12 @@
 //!
 //! **It makes the libraries itself,** byte by byte as "PE Format" on Microsoft Learn says, in a folder of its own below the one for temporary files, and takes them away
 //! again. `one.dll` has all in one section. `two.dll` has its list in a section called `.tls`, as a linker makes it. In both files the library's number is 4321, so it
-//! shows whether Windows has written one.
+//! shows whether Windows has written one. `none.dll` is like `one.dll`, but its list has no data, only the function.
 //!
 //! **It runs twice as somebody else:** once as it is, with a `.tls` list of its own, and once as a copy of its file in which the head doesn't name that list.
+//!
+//! **And one more question,** which needs the same files: `p.dll` needs `q.dll` and `r.dll`, and they begin in this order. While `q.dll` begins, it loads `r.dll`, or `s.dll`,
+//! which needs `r.dll`, or `p.dll`. None of them has begun yet. Addons may load others as they begin, so our own loader needs an answer.
 //!
 //! Each thread waits until it's asked, so no line depends on time. A thread looks at its data only if Windows has given the library a number.
 
@@ -161,11 +164,44 @@ const IN_LIST: u32 = 0x100;
 static HEARD: [[AtomicU32; 3]; 64] = [const { [const { AtomicU32::new(0) }; 3] }; 64];
 static LINES: AtomicUsize = AtomicUsize::new(0);
 unsafe extern "system" fn hears(_: usize, reason: u32, _: *const c_void, letter: u32) -> i32 {
+    // Windows has threads of its own in a program, and nobody asks about those. The ones with a name never run at the same time.
+    let me = GetCurrentThreadId();
+    if ![&FIRST, &OLD.id, &NEW.id]
+        .iter()
+        .any(|its| its.load(SeqCst) == me)
+    {
+        return 1;
+    }
     let at = &HEARD[LINES.fetch_add(1, SeqCst) % HEARD.len()];
     at[0].store(letter, SeqCst);
     at[1].store(reason, SeqCst);
-    at[2].store(GetCurrentThreadId(), SeqCst);
+    at[2].store(me, SeqCst);
+    if letter == u32::from(b'q') && reason == 1 {
+        if let Some(library) = IN_NEED.get(WANTED.load(SeqCst)) {
+            hears(0, CALLS, null(), library.letter.into());
+            SetLastError(BEFORE);
+            let its = load(library.name);
+            ERROR.store(GetLastError(), SeqCst);
+            NESTED.store(its as usize, SeqCst);
+            hears(0, COMES_BACK, null(), library.letter.into());
+        }
+    }
     1
+}
+// Not a reason of Windows', but what `q.dll` does: it begins to load the library with this letter, and comes back.
+const CALLS: u32 = 10;
+const COMES_BACK: u32 = 11;
+/// Which of [`IN_NEED`] `q.dll` loads as it begins. Any other number is none.
+static WANTED: AtomicUsize = AtomicUsize::new(NOBODY);
+const NOBODY: usize = 9;
+static NESTED: AtomicUsize = AtomicUsize::new(0);
+static ERROR: AtomicU32 = AtomicU32::new(0);
+unsafe fn load(name: &str) -> HMODULE {
+    LoadLibraryExW(
+        Path::of(name).at(),
+        null_mut(),
+        LOAD_WITH_ALTERED_SEARCH_PATH,
+    )
 }
 /// Whatever the threads with a name have heard since the last time, one thread after the other.
 unsafe fn tells_all() {
@@ -186,6 +222,24 @@ unsafe fn tells_all() {
             }
             lines += 1;
             let letter = letter.load(SeqCst);
+            match reason.load(SeqCst) {
+                CALLS => {
+                    say!("  q loads {}.dll in DllMain", char::from(letter as u8));
+                    continue;
+                }
+                COMES_BACK => {
+                    let its = NESTED.load(SeqCst) as HMODULE;
+                    let error = ERROR.load(SeqCst);
+                    let what = if its.is_null() {
+                        "not loaded"
+                    } else {
+                        "loaded"
+                    };
+                    say!("  q is back in DllMain: {what}, error {error}");
+                    continue;
+                }
+                _ => {}
+            }
             let whose = if letter & IN_LIST != 0 {
                 "its list"
             } else {
@@ -212,36 +266,63 @@ unsafe fn tells_all() {
 struct Library {
     name: &'static str,
     letter: u8,
-    /// Whether its list has a section of its own.
-    apart: bool,
+    list: List,
+    /// Which libraries it names. It wants `says` of each.
+    names: &'static [&'static str],
 }
-static ALL: [Library; 2] = [
+#[derive(Clone, Copy, PartialEq)]
+enum List {
+    None,
+    WithData,
+    /// The same in a section of its own.
+    Apart,
+    /// Only the function.
+    WithoutData,
+}
+const fn library(
+    name: &'static str,
+    letter: u8,
+    list: List,
+    names: &'static [&'static str],
+) -> Library {
     Library {
-        name: "one.dll",
-        letter: b'o',
-        apart: false,
-    },
-    Library {
-        name: "two.dll",
-        letter: b't',
-        apart: true,
-    },
+        name,
+        letter,
+        list,
+        names,
+    }
+}
+static WITH_LISTS: [Library; 3] = [
+    library("one.dll", b'o', List::WithData, &[]),
+    library("two.dll", b't', List::Apart, &[]),
+    library("none.dll", b'n', List::WithoutData, &[]),
+];
+static IN_NEED: [Library; 4] = [
+    library("p.dll", b'p', List::None, &["q.dll", "r.dll"]),
+    library("q.dll", b'q', List::None, &[]),
+    library("r.dll", b'r', List::None, &[]),
+    library("s.dll", b's', List::None, &["r.dll"]),
 ];
 /// Where the first section begins, in the file and in memory, and how long it is in both.
 const IN_FILE: usize = 0x400;
 const IN_MEMORY: usize = 0x1000;
-const LONG: usize = 0x200;
+const LONG: usize = 0x600;
 // What lies where in it.
 const ENTRY: usize = 0;
-const LIST: usize = 0x20;
-const PLACES: usize = 0x80;
-const TLS: usize = 0x100;
+const TELLS: usize = 0x20;
+const LIST: usize = 0x30;
+const LISTS: usize = 0x80;
+const PAIRS: usize = 0x100;
+const EXPORTS: usize = 0x180;
+const TLS: usize = 0x200;
+const PLACES: usize = 0x280;
+const TEXTS: usize = 0x300;
 /// What each thread's data begins with.
 const OF_THE_FILE: u64 = 4711;
 impl Library {
     /// Where its list begins, in memory.
     const fn tls(&self) -> usize {
-        if self.apart {
+        if matches!(self.list, List::Apart) {
             2 * IN_MEMORY
         } else {
             IN_MEMORY + TLS
@@ -253,21 +334,61 @@ impl Library {
     }
 }
 /// "PE Format": a file with one section or two.
-struct File([u8; IN_FILE + 2 * LONG]);
-static mut FILE: File = File([0; IN_FILE + 2 * LONG]);
+struct File {
+    bytes: [u8; IN_FILE + 2 * LONG],
+    texts: usize,
+}
+static mut FILE: File = File {
+    bytes: [0; IN_FILE + 2 * LONG],
+    texts: TEXTS,
+};
 impl File {
     fn put(&mut self, at: usize, its: &[u8]) {
-        self.0[at..at + its.len()].copy_from_slice(its)
+        self.bytes[at..at + its.len()].copy_from_slice(its)
     }
     fn words(&mut self, at: usize, all: &[u32]) {
         for (nth, its) in all.iter().enumerate() {
             self.put(at + 4 * nth, &its.to_le_bytes())
         }
     }
+    /// A place in the first section, as a file says it.
+    fn rva(at: usize) -> u32 {
+        (IN_MEMORY + at) as u32
+    }
+    /// A name with a 0 behind it. Before the name of a function there are two bytes that say where to look first.
+    fn text(&mut self, before: usize, its: &str) -> u32 {
+        let at = self.texts;
+        self.put(IN_FILE + at + before, its.as_bytes());
+        self.texts = (at + before + its.len() + 2) & !1;
+        Self::rva(at)
+    }
+    fn lists(&mut self, made: &Library) {
+        for (nth, from) in made.names.iter().enumerate() {
+            let pair = PAIRS + 32 * nth;
+            let name = self.text(2, "says");
+            // Until the library starts, both lists say the same.
+            self.words(IN_FILE + pair, &[name, 0]);
+            self.words(IN_FILE + pair + 16, &[name, 0]);
+            let name = self.text(0, from);
+            let its = [Self::rva(pair), 0, 0, name, Self::rva(pair + 16)];
+            self.words(IN_FILE + LISTS + 20 * nth, &its)
+        }
+    }
+    fn exports(&mut self, made: &Library) {
+        let name = self.text(0, made.name);
+        let says = self.text(0, "says");
+        let at = |more| Self::rva(EXPORTS + more);
+        let head = [0, 0, 0, name, 1, 1, 1, at(40), at(44), at(48)];
+        self.words(IN_FILE + EXPORTS, &head);
+        self.words(IN_FILE + EXPORTS + 40, &[Self::rva(TELLS), says, 0])
+    }
     unsafe fn of(made: &Library) -> &'static File {
         let its = &mut *addr_of_mut!(FILE);
-        its.0.fill(0);
+        its.bytes.fill(0);
+        its.texts = TEXTS;
         its.code(made.letter.into());
+        its.lists(made);
+        its.exports(made);
         // Each wants another place, so nobody has to move.
         let base = 0x1_8000_0000 + u64::from(made.letter) * 0x10_0000;
         its.tls(made, base);
@@ -284,13 +405,22 @@ impl File {
             self.put(IN_FILE + at + 8, &to.to_le_bytes());
             self.put(IN_FILE + at + 16, &[0xff, 0xe0]);
         }
+        // "mov eax, letter", "ret".
+        self.put(IN_FILE + TELLS, &[0xb8]);
+        self.words(IN_FILE + TELLS + 1, &[letter]);
+        self.put(IN_FILE + TELLS + 5, &[0xc3]);
     }
     /// Eight bytes of data for each thread, a number, and a list with one function. The words that are addresses are in the list of places too.
     fn tls(&mut self, made: &Library, base: u64) {
         let va = |more: usize| base + (made.tls() + more) as u64;
+        let end = if made.list == List::WithoutData {
+            64
+        } else {
+            72
+        };
         let words = [
             va(64),
-            va(72),
+            va(end),
             va(72),
             va(40),
             0,
@@ -300,7 +430,7 @@ impl File {
             OF_THE_FILE,
             IN_THE_FILE.into(),
         ];
-        let in_file = if made.apart {
+        let in_file = if made.list == List::Apart {
             IN_FILE + LONG
         } else {
             IN_FILE + TLS
@@ -320,7 +450,7 @@ impl File {
         const OPTIONAL: usize = PE + 24;
         const DIRECTORIES: usize = OPTIONAL + 112;
         const SECTION: usize = DIRECTORIES + 128;
-        let sections = 1 + usize::from(made.apart);
+        let sections = 1 + usize::from(made.list == List::Apart);
         self.put(0, b"MZ");
         self.words(0x3c, &[PE as u32]);
         self.put(PE, b"PE\0\0");
@@ -344,8 +474,15 @@ impl File {
             self.put(OPTIONAL + 72 + 8 * nth, &its.to_le_bytes())
         }
         self.words(OPTIONAL + 104, &[0, 16]);
-        self.words(DIRECTORIES + 8 * 5, &[(IN_MEMORY + PLACES) as u32, 20]);
-        self.words(DIRECTORIES + 8 * 9, &[made.tls() as u32, 40]);
+        self.words(DIRECTORIES, &[Self::rva(EXPORTS), 52]);
+        if !made.names.is_empty() {
+            let long = 20 * (made.names.len() + 1);
+            self.words(DIRECTORIES + 8, &[Self::rva(LISTS), long as u32])
+        }
+        self.words(DIRECTORIES + 8 * 5, &[Self::rva(PLACES), 20]);
+        if made.list != List::None {
+            self.words(DIRECTORIES + 8 * 9, &[made.tls() as u32, 40])
+        }
         // The first has code, and can be run, read and written. The second one is data.
         let all: [(&[u8], u32); 2] = [(b".all", 0xe000_0020), (b".tls", 0xc000_0040)];
         for (nth, (name, kind)) in all.iter().take(sections).enumerate() {
@@ -420,6 +557,14 @@ unsafe fn writes(name: &str, bytes: *const u8, len: usize) {
     }
     CloseHandle(to);
 }
+unsafe fn makes(library: &Library) {
+    let sections = 1 + usize::from(library.list == List::Apart);
+    writes(
+        library.name,
+        File::of(library).bytes.as_ptr(),
+        IN_FILE + sections * LONG,
+    )
+}
 const COPY: &str = "without.exe";
 static mut OWN: [u8; 0x1_0000] = [0; 0x1_0000];
 /// This program's own file, but for the entry "TLS Table" in its head.
@@ -471,8 +616,8 @@ struct Thread {
 static FIRST: AtomicU32 = AtomicU32::new(0);
 static OLD: Thread = Thread::NONE;
 static NEW: Thread = Thread::NONE;
-/// The two libraries, for the threads.
-static HANDLES: [AtomicUsize; 2] = [const { AtomicUsize::new(0) }; 2];
+/// The three libraries, for the threads.
+static HANDLES: [AtomicUsize; 3] = [const { AtomicUsize::new(0) }; 3];
 impl Thread {
     #[allow(clippy::declare_interior_mutable_const)]
     const NONE: Thread = Thread {
@@ -534,7 +679,7 @@ unsafe fn waits(on: &AtomicUsize) {
 /// The data that this thread has of each library. Then it writes there, so that nobody else can have the same.
 #[inline(never)]
 unsafe fn looks() {
-    for (nth, library) in ALL.iter().enumerate() {
+    for (nth, library) in WITH_LISTS.iter().enumerate() {
         let handle = HANDLES[nth].load(SeqCst);
         if handle == 0 {
             continue;
@@ -549,6 +694,10 @@ unsafe fn looks() {
         if its.is_null() {
             say!("    {name}: no data")
         } else {
+            if library.list == List::WithoutData {
+                say!("    {name}: there is a place, and nothing belongs there");
+                continue;
+            }
             say!("    {name}: {}", its.read_volatile());
             its.write_volatile(5)
         }
@@ -558,13 +707,9 @@ unsafe fn looks() {
 // The questions.
 
 unsafe fn loads(nth: usize) {
-    let library = &ALL[nth];
+    let library = &WITH_LISTS[nth];
     SetLastError(BEFORE);
-    let its = LoadLibraryExW(
-        Path::of(library.name).at(),
-        null_mut(),
-        LOAD_WITH_ALTERED_SEARCH_PATH,
-    );
+    let its = load(library.name);
     let error = GetLastError();
     if its.is_null() {
         say!("  {}: not loaded, error {error}", library.name)
@@ -588,7 +733,7 @@ unsafe fn frees(nth: usize) {
         SetLastError(BEFORE);
         let said = FreeLibrary(its);
         let error = GetLastError();
-        say!("  {} is freed: {said} error {error}", ALL[nth].name);
+        say!("  {} is freed: {said} error {error}", WITH_LISTS[nth].name);
         tells_all()
     }
 }
@@ -604,12 +749,8 @@ unsafe fn asks() {
     OLD.begins();
     LINES.store(0, SeqCst);
     say!("  the old thread is there");
-    for (nth, library) in ALL.iter().enumerate() {
-        writes(
-            library.name,
-            File::of(library).0.as_ptr(),
-            IN_FILE + 2 * LONG,
-        );
+    for (nth, library) in WITH_LISTS.iter().enumerate() {
+        makes(library);
         loads(nth)
     }
     say!("  the first thread:");
@@ -631,6 +772,7 @@ unsafe fn asks() {
     looks();
     frees(0);
     frees(1);
+    frees(2);
     if number != IN_THE_FILE {
         say!(
             "  the program's own data is {}",
@@ -638,10 +780,49 @@ unsafe fn asks() {
         )
     }
     let folder = Path::folder(GetCurrentProcessId());
-    for library in &ALL {
+    for library in &WITH_LISTS {
         DeleteFileW(Path::of(library.name).at());
     }
     RemoveDirectoryW(folder.at());
+}
+/// One begins, and loads another one that has to wait for it.
+#[inline(never)]
+unsafe fn in_need() {
+    for library in &IN_NEED {
+        makes(library)
+    }
+    // First `q.dll` loads nothing, then `r.dll`, `s.dll` and `p.dll`.
+    for wanted in [NOBODY, 2, 3, 0] {
+        WANTED.store(wanted, SeqCst);
+        NESTED.store(0, SeqCst);
+        match IN_NEED.get(wanted) {
+            None => say!("p.dll is loaded, and needs q.dll and r.dll"),
+            Some(other) => say!("the same, and q loads {} as it begins", other.name),
+        }
+        SetLastError(BEFORE);
+        let its = load("p.dll");
+        let error = GetLastError();
+        if its.is_null() {
+            say!("  p.dll: not loaded, error {error}")
+        } else {
+            say!("  p.dll: loaded")
+        }
+        tells_all();
+        for (what, its) in [
+            ("what q has loaded", NESTED.load(SeqCst) as HMODULE),
+            ("p.dll", its),
+        ] {
+            if !its.is_null() {
+                SetLastError(BEFORE);
+                let said = FreeLibrary(its);
+                say!("  {what} is freed: {said} error {}", GetLastError());
+                tells_all()
+            }
+        }
+    }
+    for library in &IN_NEED {
+        DeleteFileW(Path::of(library.name).at());
+    }
 }
 /// This program once more, or its copy.
 #[inline(never)]
@@ -706,6 +887,7 @@ pub extern "C" fn mainCRTStartup() -> ! {
         makes_a_copy();
         starts("a program with a .tls list", Path::of_this_program());
         starts("a program without one", Path::of(COPY));
+        in_need();
         DeleteFileW(Path::of(COPY).at());
         RemoveDirectoryW(Path::folder(GetCurrentProcessId()).at());
         ExitProcess(0)
