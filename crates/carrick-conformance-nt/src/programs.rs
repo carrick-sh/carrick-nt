@@ -381,6 +381,18 @@ pub const NODE_PRINTS: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/node_prints",
     kind: Kind::Program,
 };
+/// Code that a program has written itself, and the table with which it tells Windows about its functions.
+pub const OWN_CODE: Kept = Kept {
+    file: "own_code.exe",
+    package: "crates/carrick-conformance-nt/fixtures/own_code",
+    kind: Kind::Program,
+};
+/// What is left of a wait, and of work that is done once, at odd moments.
+pub const LATE_WAKES: Kept = Kept {
+    file: "late_wakes.exe",
+    package: "crates/carrick-conformance-nt/fixtures/late_wakes",
+    kind: Kind::Program,
+};
 /// Which flags the two functions take that rewrite a text, for each way to name a code page.
 pub const TEXT_FLAGS: Kept = Kept {
     file: "text_flags.exe",
@@ -681,7 +693,7 @@ pub const WINMM: Kept = Kept {
     package: "crates/carrick-winmm",
     kind: Kind::Library,
 };
-pub const ALL: [Kept; 99] = [
+pub const ALL: [Kept; 101] = [
     HELLO_CONSOLE,
     ECHO_CMDLINE_ENV,
     START_STATE,
@@ -736,6 +748,8 @@ pub const ALL: [Kept; 99] = [
     SLOT_ENDS,
     TEXT_FLAGS,
     NODE_PRINTS,
+    OWN_CODE,
+    LATE_WAKES,
     NULL_DEVICE,
     WHAT_FOLLOWS,
     FOLDER_LISTS,
@@ -803,7 +817,7 @@ const fn ends(name: &'static str, kept: Kept, words: &'static [&'static str]) ->
     Recording { name, kept, words }
 }
 /// Every recording that there must be.
-pub const RECORDINGS: [Recording; 198] = [
+pub const RECORDINGS: [Recording; 203] = [
     plain("hello_console", HELLO_CONSOLE),
     Recording {
         name: "echo_cmdline_env",
@@ -950,6 +964,11 @@ pub const RECORDINGS: [Recording; 198] = [
     ends("node_prints-gone", NODE_PRINTS, &["gone"]),
     ends("node_prints-pipes", NODE_PRINTS, &["pipes"]),
     ends("node_prints-names", NODE_PRINTS, &["names"]),
+    plain("own_code", OWN_CODE),
+    ends("own_code-gone", OWN_CODE, &["gone"]),
+    plain("late_wakes", LATE_WAKES),
+    ends("late_wakes-leaves", LATE_WAKES, &["leaves"]),
+    ends("late_wakes-end", LATE_WAKES, &["end"]),
     plain("null_device", NULL_DEVICE),
     plain("what_follows", WHAT_FOLLOWS),
     ends("what_follows-leaves", WHAT_FOLLOWS, &["leaves"]),
