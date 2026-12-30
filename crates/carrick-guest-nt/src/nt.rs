@@ -23,7 +23,7 @@ use crate::{
 use carrick_arch::{Arch, UserVa};
 use carrick_files::Node;
 use carrick_kernel::*;
-use carrick_mem::{Pool, Pooled, Ref, Sys, TakeError, as_dyn};
+use carrick_mem::{Bytes, Pool, Pooled, Ref, Sys, TakeError, as_dyn};
 use carrick_nt_abi::{NtHandle, NtStatus, Opens};
 use carrick_nt_payload::Image;
 use carrick_sync::{Alerts, At, Drain, Law, Level, Locked, ObjectL, SignalsL, Top};
@@ -226,10 +226,14 @@ where
             self.stops().runs(&mut cx.at, thread)
         }
     }
-    fn load(&self, cx: &mut Cx<'_, S>, what: &Launch<S>) -> Result<(), StartError> {
-        let process = &self.process;
-        let clock = &process.clock;
-        load::load(cx, what, &process.regions, self.number, clock)
+    fn load(&self, cx: &mut Cx<'_, S>, payload: &Bytes<S>) -> Result<(), StartError> {
+        let NtProcess {
+            regions,
+            clock,
+            image,
+            ..
+        } = &*self.process;
+        load::load(cx, (payload, image.as_ref()), regions, self.number, clock)
     }
     fn syscall(&self, cx: &mut Cx<'_, S>, _: u16) {
         door::enter(cx, self)

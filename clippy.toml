@@ -1,4 +1,4 @@
-# From carrick, `clippy.toml` at f50953b5a35c6d4fec2c37df0b050a13d5350c80, unchanged below this line. The crates that run in
+# From carrick, `clippy.toml` at 425cf7d3153c09dfa66537f8b70a43506fb20f58, unchanged below this line. The crates that run in
 # the kernel keep its rules. The older crates here switch the lint off in their own manifests.
 # Guest code only. The lint counts before the optimizer runs, so it says more than the program uses.
 stack-size-threshold = 2048
