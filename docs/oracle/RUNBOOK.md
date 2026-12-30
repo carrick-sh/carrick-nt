@@ -135,6 +135,10 @@ capture node_prints --timeout 60
 for word in gone pipes names; do
   capture node_prints --app-args $word --timeout 60 --output tests/oracle/receipts/node_prints-$word.json
 done
+capture node_reads --timeout 60
+for word in folder pipes zone memory; do
+  capture node_reads --app-args $word --timeout 60 --output tests/oracle/receipts/node_reads-$word.json
+done
 capture own_code --timeout 60
 for word in gone three short empty within backwards odd many none; do
   capture own_code --app-args $word --timeout 60 --output tests/oracle/receipts/own_code-$word.json
@@ -280,6 +284,7 @@ capture echo_cmdline_env --app-args "arg1 arg2" --env CARRICK_TEST=differential_
 | `left_to_run` | one of two that sleep for a condition or a small lock is suspended before the wake: is it for the other one? With `watch`, whether a program ends whose only thread has ended itself, and what its slots hear of that |
 | `condition_waits` | how a thread waits for a condition with a critical section, also if it has entered twice, and with a small lock that it shares |
 | `node_prints` | what Node's program calls until `node -p` has printed its answer: random bytes the old way (`CryptGenRandom`), a provider of events, its own stack, `timeGetTime`, how much memory there is, the user's language, a table for code that it has written itself, memory that doesn't matter any more (`MEM_RESET`), a key that isn't there, what its handles may do, a thread that ends with its library, and its processors. `gone`: a provider and a way to random bytes are used after they were given back. `pipes`: what both ends of a pipe may do, and which modes they take. `names`: memory that has a name |
+| `node_reads` | what Node's program asks once its script comes from a file: what a handle says of its file (`FileAllInformation`) and of the volume below it. `folder`: what is in a folder, as libuv lists it. `pipes`: what the ends of a pipe say of themselves. `zone`: the time zone and the user's country, as ICU asks. `memory`: how much memory the program has, and what it has read and written |
 | `own_code` | code that a program has written itself, with a table of its functions (`RtlAddGrowableFunctionTable`): who is found in it, which ranges can have a table beside another one, and how a stack is walked, an exception is raised and a frame is left with such code in the middle. With a word, one more question that may end the program. `gone`: the memory goes back while its table is still there. `three`: a table with three functions. `short`: a range that ends before its function does. `empty`, `within`, `backwards`, `odd`, `many` and `none`: a second table with something odd about it |
 | `late_wakes` | work that is done once (`InitOnceExecuteOnce`) and says itself that it's done. `failed` and `denies`: it says one thing and returns the other. `leaves`: an exception leaves the work. `end`: the program ends while a thread sleeps for a condition, and a function of the program uses the condition once more |
 | `text_flags` | which flags `MultiByteToWideChar` and `WideCharToMultiByte` take for the program's own code page, UTF-8 and Western European, with a good and a damaged text |

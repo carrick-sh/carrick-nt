@@ -10,11 +10,11 @@ use carrick_conformance_nt::{
         EXCEPTIONS, FAULTS, FILE_OPENS, FIRST_CALLS, HANDLER_EDGES, HANDLER_ENDS, HANDLER_LOOKS,
         HANDLER_RULES, HEAP_RULES, HELLO_CONSOLE, Kept, LAST_WORDS, LATE_WAKES, LEFT_BEHIND,
         LEFT_TO_RUN, LEFT_TWICE, LIBRARY_NAMES, LIST_FAILS, MEMORY_PAGES, MORE_ANSWERS,
-        MUTEX_EDGES, NODE_PRINTS, NULL_DEVICE, ODD_UNWINDS, ONE_AT_A_TIME, OWN_CODE, RETURNS,
-        RUNTIME_CALLS, RUST_ASKS, RUST_NAMES, SECTION_WAITS, SLOT_ENDS, SLOT_EXITS, SLOT_FREES,
-        SLOT_LEAVES, SLOT_OTHERS, SLOT_SETS, SMALL_ANSWERS, START_STATE, TEXT_FLAGS, TEXT_RULES,
-        THREAD_RULES, THREAD_STOPS, TIMER_RULES, TLS_RULES, UNWINDING, WHAT_FOLLOWS, WIDE_EXIT,
-        WINSOCK_START, WRITE_EDGES, root,
+        MUTEX_EDGES, NODE_PRINTS, NODE_READS, NULL_DEVICE, ODD_UNWINDS, ONE_AT_A_TIME, OWN_CODE,
+        RETURNS, RUNTIME_CALLS, RUST_ASKS, RUST_NAMES, SECTION_WAITS, SLOT_ENDS, SLOT_EXITS,
+        SLOT_FREES, SLOT_LEAVES, SLOT_OTHERS, SLOT_SETS, SMALL_ANSWERS, START_STATE, TEXT_FLAGS,
+        TEXT_RULES, THREAD_RULES, THREAD_STOPS, TIMER_RULES, TLS_RULES, UNWINDING, WHAT_FOLLOWS,
+        WIDE_EXIT, WINSOCK_START, WRITE_EDGES, root,
     },
     receipt::OracleReceipt,
 };
@@ -207,14 +207,6 @@ const STARTS_DIFFER: Exceptions = &[
     [
         "NtSetInformationFile, no file, no class: 0xc0000002 ",
         "NtSetInformationFile, no file, no class: 0xc0000003 ",
-    ],
-    [
-        "NtQueryVolumeInformationFile, no file, no class: 0xc0000002 ",
-        "NtQueryVolumeInformationFile, no file, no class: 0xc0000003 ",
-    ],
-    [
-        "NtQueryDirectoryFile, no file: 0xc0000002 ",
-        "NtQueryDirectoryFile, no file: 0xc0000004 ",
     ],
     [
         "NtQuerySystemInformation, no class: 0xc0000002 ",
@@ -1355,6 +1347,112 @@ fn a_program_has_what_node_asks() {
         let theirs = those_that_count(but_for(theirs.as_bytes(), NODE_DIFFERS), counts);
         let machine = machine(2);
         let its = run(&machine, with_a_word(&NODE_PRINTS, ""));
+        let ours = those_that_count(its.stdout.bytes, counts);
+        let text = |its| String::from_utf8(its).expect("a text");
+        assert_eq!(text(ours), text(theirs), "it isn't as on Windows");
+        assert_eq!((its.end.how, its.end.code), (How::Exited, 0));
+        nothing_is_left(machine);
+    })
+}
+/// What libuv asks of a file, a folder, `NUL` and no file at all: the device below it, all that is known of it, and its volume.
+#[test]
+fn a_handle_says_what_libuv_asks() {
+    /// Nobody can write to our files, a file takes as much room as it's long, and the volume says neither when it was made nor that files have numbers of their own.
+    const SIZE: [&str; 2] = [
+        "attributes 0x1 length 12 on the disk 12 ",
+        "attributes 0x20 length 12 on the disk 16 ",
+    ];
+    const VOLUME: [&str; 2] = [
+        "its volume has a time false, the same number true, a name of 0 bytes, and its files have numbers of their own 0\r\n",
+        "its volume has a time true, the same number true, a name of 0 bytes, and its files have numbers of their own 1\r\n",
+    ];
+    const FILES_DIFFER: Exceptions = &[
+        SIZE,
+        VOLUME,
+        [
+            "with room for the name: 0xc0000002, it begins with 0x2d2d, the block counts it false\r\n  its last letter is 0x2d2d\r\n",
+            "with room for the name: 0x0, it begins with 0x5c, the block counts it true\r\n  its last letter is 0x74\r\n",
+        ],
+        SIZE,
+        VOLUME,
+        SIZE,
+        VOLUME,
+        // Whoever may list a folder may read it here.
+        ["rights 0x120089 ", "rights 0x100081 "],
+        VOLUME,
+        [
+            "kernel32 says nothing of it: error 6\r\n",
+            "kernel32 says nothing of it: error 1\r\n",
+        ],
+        // This process has no handle that can be asked, so it's as if there were none.
+        ["its device: 0xc0000008 ", "its device: 0xc0000024 "],
+        ["all of it: 0xc0000008 ", "all of it: 0xc0000024 "],
+        ["its volume: 0xc0000008 ", "its volume: 0xc0000024 "],
+    ];
+    reads_as_on_windows("", ALL_OF_THEM, FILES_DIFFER)
+}
+/// What is in a folder, as libuv lists it. Its questions for one name alone, for a pattern and for longer entries don't count: nobody on our way asks them.
+#[test]
+fn a_folder_has_its_names_as_on_windows() {
+    let counts: Counts = |line| {
+        let asked = [
+            "all of it",
+            "and on",
+            "no room",
+            "a folder",
+            "a file",
+            "no handle",
+        ];
+        asked.iter().any(|its| line.starts_with(its))
+    };
+    // Ours are in the order of their bytes.
+    const NAMES_DIFFER: Exceptions = &[
+        [
+            "`Bee.txt` of 14, index 0 attributes 0x1 length 0 on the disk 0 ",
+            "`a.txt` of 10, index 0 attributes 0x20 length 3 on the disk 8 ",
+        ],
+        [
+            "`a.txt` of 10, index 0 attributes 0x1 length 3 on the disk 3 ",
+            "`Bee.txt` of 14, index 0 attributes 0x20 length 0 on the disk 0 ",
+        ],
+        [
+            "attributes 0x1 length 10 on the disk 10 ",
+            "attributes 0x20 length 10 on the disk 16 ",
+        ],
+    ];
+    reads_as_on_windows("folder", counts, NAMES_DIFFER)
+}
+/// `node_reads.exe` makes its files itself on Windows. Here they are there already.
+fn reads_as_on_windows(word: &'static str, counts: Counts, exceptions: Exceptions) {
+    alone(move || {
+        let recording = match word {
+            "" => "node_reads".into(),
+            word => format!("node_reads-{word}"),
+        };
+        let theirs = recorded(&recording).execution.stdout_raw;
+        let theirs = those_that_count(but_for(theirs.as_bytes(), exceptions), counts);
+        let mut files = Folder::default();
+        let folder = r"temp\carrick_node_reads";
+        let some: [(_, &[u8]); 4] = [
+            ("hello.txt", b"twelve bytes"),
+            (r"folder\a.txt", b"one"),
+            (r"folder\Bee.txt", b""),
+            (r"folder\some longer name.md", b"0123456789"),
+        ];
+        for (name, bytes) in some {
+            let path = format!(r"{folder}\{name}");
+            files.file(&path, bytes).expect("a name")
+        }
+        let empty = format!(r"{folder}\folder\empty");
+        files.folder(&empty).expect("a name");
+        let machine = machine(1);
+        let program = Program::with_files(&NODE_READS.read(), &files).expect("it can start");
+        let told = Parameters {
+            command_line: format!("node_reads.exe {word}"),
+            environment: [("TMP".into(), r"C:\temp".into())].into(),
+            ..Parameters::default()
+        };
+        let its = run(&machine, program.launch(&told).expect("it can start"));
         let ours = those_that_count(its.stdout.bytes, counts);
         let text = |its| String::from_utf8(its).expect("a text");
         assert_eq!(text(ours), text(theirs), "it isn't as on Windows");

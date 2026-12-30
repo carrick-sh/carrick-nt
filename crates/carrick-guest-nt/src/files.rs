@@ -15,7 +15,7 @@ use carrick_files::{Asker, Attr, FileEnd, Kind, ListedEnd, Mark, Name, Node, Rea
 use carrick_kernel::Cx;
 use carrick_mem::{AccessError, Pooled, Ref, Space, Sys, Transfer, UserRange};
 use carrick_nt_abi::{
-    FileFacts, FolderEntry, IoStatusBlock, NtHandle, NtStatus, Opens,
+    FileFacts, FolderEntry, IoStatusBlock, Lists, NtHandle, NtStatus, Opens,
     file::{FOLDER, READ_ONLY},
 };
 use carrick_nt_payload::DRIVE;
@@ -47,6 +47,8 @@ pub(crate) struct File<S: Sys> {
     how: Opens,
     /// The drive's own folder. A list of any other one begins with `.` and `..`.
     is_the_drive: bool,
+    /// Bare: how many letters its path has, from the drive's backslash on.
+    path_len: u32,
     next: Locked<Place, ObjectL, S>,
 }
 impl<S: Sys> Pooled for File<S> {
@@ -60,6 +62,23 @@ impl<S: Sys> File<S> {
     /// How the program has opened it.
     pub(crate) fn how(&self) -> Opens {
         self.how
+    }
+    /// Bare: as [`Self::path_len`].
+    pub(crate) fn path_len(&self) -> u32 {
+        self.path_len
+    }
+    /// Bare: where the next read begins.
+    pub(crate) fn place(&self, at: &mut At<'_, Top>) -> u64 {
+        self.next.with(at, |next, _| next.0)
+    }
+    pub(crate) fn facts(&self) -> FileFacts {
+        FileFacts {
+            len: self.attr.size,
+            number: self.attr.id.nr,
+            changed: as_a_program_counts(self.attr.modified),
+            attributes: attributes(&self.attr),
+            links: if self.is_folder() { 1 } else { self.attr.links },
+        }
     }
     fn is_folder(&self) -> bool {
         self.attr.kind == Kind::Folder
@@ -385,6 +404,7 @@ where
         attr: its.attr,
         how,
         is_the_drive: its.is_the_drive,
+        path_len: low_half(units as u64).saturating_add(1),
         next: Locked::new(Place(0)),
     };
     let file = Ref::new(&mut cx.at, &me.process.kind.files, file);
@@ -579,21 +599,21 @@ record! {
         len: u64,
         takes: u64,
     }
-    /// The rest.
+    /// The rest of what all kinds of entries have.
     ///
     /// Bare: as there.
     struct EntryEnd {
         attributes: u32,
         name_len: u32,
-        more_len: u32,
     }
 }
-const HEAD: usize = size_of::<FolderEntry>();
 const _: () = {
     laid_out(size_of::<Facts>() == size_of::<FileFacts>());
     laid_out(offset_of!(Facts, changed) == offset_of!(FileFacts, changed));
     laid_out(offset_of!(Facts, links) == offset_of!(FileFacts, links));
-    laid_out(size_of::<Entry>().saturating_add(size_of::<EntryEnd>()) == HEAD);
+    let common = size_of::<Entry>().saturating_add(size_of::<EntryEnd>());
+    laid_out(common == Lists::PLAIN.name_at());
+    laid_out(common.saturating_add(4) == size_of::<FolderEntry>());
     laid_out(offset_of!(Entry, takes) == offset_of!(FolderEntry, takes));
     laid_out(size_of::<Entry>() == offset_of!(FolderEntry, attributes));
 };
@@ -618,12 +638,13 @@ pub(crate) fn tell<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) ->
     let [handle, to, ..] = call.first;
     let file = me.process.file(cx, handle)?;
     let to = probe_writable(cx, to, size_of::<Facts>())?;
+    let its = file.facts();
     let facts = Facts {
-        len: file.attr.size,
-        number: file.attr.id.nr,
-        changed: as_a_program_counts(file.attr.modified),
-        attributes: attributes(&file.attr),
-        links: if file.is_folder() { 1 } else { file.attr.links },
+        len: its.len,
+        number: its.number,
+        changed: its.changed,
+        attributes: its.attributes,
+        links: its.links,
     };
     let mut to = Transfer::new(&cx.space, to);
     let done = sent(facts, |from| to.put(&mut cx.at, &cx.me, from));
@@ -639,6 +660,7 @@ struct Room {
     used: usize,
     /// Where the last entry begins.
     last: Option<usize>,
+    how: Lists,
 }
 /// Why a list pauses.
 enum Pause {
@@ -661,7 +683,7 @@ impl Room {
     ) -> Result<(), Pause> {
         let name_len = name.clone().count().saturating_mul(size_of::<u16>());
         let from = self.used.next_multiple_of(align_of::<u64>());
-        let takes = HEAD.saturating_add(name_len);
+        let takes = self.how.name_at().saturating_add(name_len);
         let end = from.saturating_add(takes);
         if end > self.len {
             return Err(Pause::Full);
@@ -685,11 +707,14 @@ impl Room {
         let rest = EntryEnd {
             attributes: attributes(attr),
             name_len: low_half(name_len as u64),
-            more_len: 0,
         };
         let mut to = Transfer::new(space, part(from, takes)?);
         sent(entry, |from| to.put(at, me, from)).map_err(Pause::Memory)?;
         sent(rest, |from| to.put(at, me, from)).map_err(Pause::Memory)?;
+        if !self.how.has(Lists::PLAIN) {
+            let more_len = 0u32;
+            sent(more_len, |from| to.put(at, me, from)).map_err(Pause::Memory)?
+        }
         put_name(at, (me, &mut to), name).map_err(Pause::Memory)?;
         // The one before hears where this one is.
         if let Some(last) = self.last {
@@ -728,7 +753,12 @@ pub(crate) fn list<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) ->
 where
     <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
 {
-    let [handle, to, len, again] = call.first;
+    let [handle, to, len, how] = call.first;
+    let how = match Lists::from_u32(low_half(how)) {
+        how if !wrong!(APlainEntryHasOneNumberMore) => how,
+        how if how.has(Lists::ANEW) => Lists::ANEW,
+        _ => Lists::ON,
+    };
     let file = me.process.file(cx, handle)?;
     if !file.is_folder() {
         return Err(NtStatus::STATUS_INVALID_PARAMETER.into());
@@ -741,11 +771,14 @@ where
         len: index_of(len),
         used: 0,
         last: None,
+        how,
     };
-    let mut next = file.next.with(&mut cx.at, |next, _| match low_half(again) {
-        0 => next.0,
-        _ => 0,
-    });
+    let mut next = file.next.with(
+        &mut cx.at,
+        |next, _| {
+            if how.has(Lists::ANEW) { 0 } else { next.0 }
+        },
+    );
     let mut is_full = false;
     // In `C:\` too there is a count of two for them, so that a place means the same everywhere.
     if file.is_the_drive {
