@@ -1,0 +1,49 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "slot_frees",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "b7819a69bf5696f9e9a0d1ed66f9542b362bdce198abadf3417094abd8a9bbe2",
+    "binary_hash_sha256": "bd639c9ebafa7ebd9ccf6f4d6a5bbb87c4a87dbd2e7c5d63a18644f309143d68",
+    "captured_at_utc": "2026-12-29T22:13:27Z",
+    "runs": 20,
+    "took_ms": [
+      11340,
+      7205,
+      7442,
+      10447,
+      8450,
+      8331,
+      7811,
+      7728,
+      7677,
+      6696,
+      6103,
+      35538,
+      3949,
+      5044,
+      5957,
+      5970,
+      5750,
+      6122,
+      5222,
+      7092
+    ]
+  },
+  "execution": {
+    "command": [
+      "slot_frees.exe"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "a thread ends, its function stands, and another thread gives the slot back\r\n  a thread finds 0 error 87, and sets 11\r\n    the function hears 11 on another thread\r\n  it comes back before the function is done: false\r\n    the function is done\r\n  given back: 1 error 777\r\na slot goes back, its function stands, and the value's thread ends\r\n    the function hears 21 on the one that gives it back\r\n  a new slot comes before the function is done: true\r\n  the thread ends before the function is done: true\r\n    the function is done\r\n  given back: 1 error 777\r\n  the new slot has the same number: false\r\nthe program's list sets the slot after its function has run\r\n  a thread finds 0 error 87, and sets 31\r\n    the function hears 31 on another thread\r\n    the program's list finds 0 error 0, and sets 32: 1 error 777\r\n  a thread finds 0 error 87, and sets 33\r\n    the function hears 33 on another thread\r\n    the program's list finds 0 error 0, and sets 32: 1 error 777\r\n  the slot goes back\r\n  given back: 1 error 777\r\nthe second slot's function sets the first slot\r\n  the second one has a higher number: true\r\n  a thread finds 0 error 87, and sets 41\r\n    the function hears 41 on another thread\r\n    the second function hears 141 on another thread, and sets the first slot to 42: 1 error 777\r\n  a thread finds 0 error 87, and sets 43\r\n    the function hears 43 on another thread\r\n    the second function hears 143 on another thread, and sets the first slot to 42: 1 error 777\r\n  the first slot goes back\r\n  given back: 1 error 777\r\n",
+    "stdout_base64": "YSB0aHJlYWQgZW5kcywgaXRzIGZ1bmN0aW9uIHN0YW5kcywgYW5kIGFub3RoZXIgdGhyZWFkIGdpdmVzIHRoZSBzbG90IGJhY2sNCiAgYSB0aHJlYWQgZmluZHMgMCBlcnJvciA4NywgYW5kIHNldHMgMTENCiAgICB0aGUgZnVuY3Rpb24gaGVhcnMgMTEgb24gYW5vdGhlciB0aHJlYWQNCiAgaXQgY29tZXMgYmFjayBiZWZvcmUgdGhlIGZ1bmN0aW9uIGlzIGRvbmU6IGZhbHNlDQogICAgdGhlIGZ1bmN0aW9uIGlzIGRvbmUNCiAgZ2l2ZW4gYmFjazogMSBlcnJvciA3NzcNCmEgc2xvdCBnb2VzIGJhY2ssIGl0cyBmdW5jdGlvbiBzdGFuZHMsIGFuZCB0aGUgdmFsdWUncyB0aHJlYWQgZW5kcw0KICAgIHRoZSBmdW5jdGlvbiBoZWFycyAyMSBvbiB0aGUgb25lIHRoYXQgZ2l2ZXMgaXQgYmFjaw0KICBhIG5ldyBzbG90IGNvbWVzIGJlZm9yZSB0aGUgZnVuY3Rpb24gaXMgZG9uZTogdHJ1ZQ0KICB0aGUgdGhyZWFkIGVuZHMgYmVmb3JlIHRoZSBmdW5jdGlvbiBpcyBkb25lOiB0cnVlDQogICAgdGhlIGZ1bmN0aW9uIGlzIGRvbmUNCiAgZ2l2ZW4gYmFjazogMSBlcnJvciA3NzcNCiAgdGhlIG5ldyBzbG90IGhhcyB0aGUgc2FtZSBudW1iZXI6IGZhbHNlDQp0aGUgcHJvZ3JhbSdzIGxpc3Qgc2V0cyB0aGUgc2xvdCBhZnRlciBpdHMgZnVuY3Rpb24gaGFzIHJ1bg0KICBhIHRocmVhZCBmaW5kcyAwIGVycm9yIDg3LCBhbmQgc2V0cyAzMQ0KICAgIHRoZSBmdW5jdGlvbiBoZWFycyAzMSBvbiBhbm90aGVyIHRocmVhZA0KICAgIHRoZSBwcm9ncmFtJ3MgbGlzdCBmaW5kcyAwIGVycm9yIDAsIGFuZCBzZXRzIDMyOiAxIGVycm9yIDc3Nw0KICBhIHRocmVhZCBmaW5kcyAwIGVycm9yIDg3LCBhbmQgc2V0cyAzMw0KICAgIHRoZSBmdW5jdGlvbiBoZWFycyAzMyBvbiBhbm90aGVyIHRocmVhZA0KICAgIHRoZSBwcm9ncmFtJ3MgbGlzdCBmaW5kcyAwIGVycm9yIDAsIGFuZCBzZXRzIDMyOiAxIGVycm9yIDc3Nw0KICB0aGUgc2xvdCBnb2VzIGJhY2sNCiAgZ2l2ZW4gYmFjazogMSBlcnJvciA3NzcNCnRoZSBzZWNvbmQgc2xvdCdzIGZ1bmN0aW9uIHNldHMgdGhlIGZpcnN0IHNsb3QNCiAgdGhlIHNlY29uZCBvbmUgaGFzIGEgaGlnaGVyIG51bWJlcjogdHJ1ZQ0KICBhIHRocmVhZCBmaW5kcyAwIGVycm9yIDg3LCBhbmQgc2V0cyA0MQ0KICAgIHRoZSBmdW5jdGlvbiBoZWFycyA0MSBvbiBhbm90aGVyIHRocmVhZA0KICAgIHRoZSBzZWNvbmQgZnVuY3Rpb24gaGVhcnMgMTQxIG9uIGFub3RoZXIgdGhyZWFkLCBhbmQgc2V0cyB0aGUgZmlyc3Qgc2xvdCB0byA0MjogMSBlcnJvciA3NzcNCiAgYSB0aHJlYWQgZmluZHMgMCBlcnJvciA4NywgYW5kIHNldHMgNDMNCiAgICB0aGUgZnVuY3Rpb24gaGVhcnMgNDMgb24gYW5vdGhlciB0aHJlYWQNCiAgICB0aGUgc2Vjb25kIGZ1bmN0aW9uIGhlYXJzIDE0MyBvbiBhbm90aGVyIHRocmVhZCwgYW5kIHNldHMgdGhlIGZpcnN0IHNsb3QgdG8gNDI6IDEgZXJyb3IgNzc3DQogIHRoZSBmaXJzdCBzbG90IGdvZXMgYmFjaw0KICBnaXZlbiBiYWNrOiAxIGVycm9yIDc3Nw0K",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

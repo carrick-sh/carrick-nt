@@ -1,7 +1,7 @@
 //! Where each thread begins, and how it ends.
 //!
 //! The kernel makes a thread's memory and tells it all in registers. Here the thread fills its own block, before anything of the program's runs.
-use crate::{asks, own_data};
+use crate::{asks, own_data, told};
 use carrick_nt_abi::{
     AboveStacks, GuestVa, HearingFile, LoadedImage, NtHandle, NtServiceId, NtStatus, OurParameters,
     OverlappedEntry, Peb, RtlUserProcessParameters, Teb, VersionInformation, Win32Error,
@@ -171,6 +171,7 @@ unsafe extern "system" fn carrick_make_thread(
 #[no_mangle]
 extern "system" fn carrick_exit_thread(code: u32) -> ! {
     own_data::thread_ends(code);
+    told::has_ended();
     // SAFETY: the thread ends, and nothing of its stack is needed.
     unsafe {
         asm!(
