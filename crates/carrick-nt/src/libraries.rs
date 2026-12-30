@@ -26,7 +26,7 @@ pub(crate) struct Ours {
     pub at: u64,
 }
 /// Each has 256 MiB for itself. One that names another comes after it.
-pub(crate) const OURS: [Ours; 6] = [
+pub(crate) const OURS: [Ours; 8] = [
     Ours {
         name: "ntdll.dll",
         file: include_bytes!("../../../programs/ntdll.dll"),
@@ -57,9 +57,19 @@ pub(crate) const OURS: [Ours; 6] = [
         file: include_bytes!("../../../programs/user32.dll"),
         at: 0x7ffd_5000_0000,
     },
+    Ours {
+        name: "advapi32.dll",
+        file: include_bytes!("../../../programs/advapi32.dll"),
+        at: 0x7ffd_6000_0000,
+    },
+    Ours {
+        name: "winmm.dll",
+        file: include_bytes!("../../../programs/winmm.dll"),
+        at: 0x7ffd_7000_0000,
+    },
 ];
 /// The libraries of others lie here, one behind the other. There is room for more than [`Left`] lets them have.
-const MORE_AT: u64 = 0x7ffd_6000_0000;
+const MORE_AT: u64 = 0x7ffd_8000_0000;
 /// "Allocation granularity": every place on Windows is a multiple of it.
 const STEP: u64 = 64 << 10;
 /// The pages of the functions that nobody has. Behind them is room for as many as there can be imports.

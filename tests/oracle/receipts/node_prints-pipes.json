@@ -1,0 +1,50 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "node_prints",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "e73994cdc0e0c0667732a682979ac325981c4b2b5a825242ff1c7bbb8d20a97a",
+    "binary_hash_sha256": "1d07c0f7a6cc272f4d712369fa38d07f94470b1d049edfa25c415c80b59d89dc",
+    "captured_at_utc": "2026-12-30T01:10:20Z",
+    "runs": 20,
+    "took_ms": [
+      4411,
+      4313,
+      4044,
+      4122,
+      3995,
+      3750,
+      3414,
+      4014,
+      3190,
+      3875,
+      3297,
+      3450,
+      3903,
+      3881,
+      3718,
+      3691,
+      5379,
+      5789,
+      5644,
+      5763
+    ]
+  },
+  "execution": {
+    "command": [
+      "node_prints.exe",
+      "pipes"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "the end that reads: 0x0 block 0x0 0x4 rights 0x120189 behind it 0xaaaaaaaa\r\n  the end that reads, bytes and waiting: 1 error 777\r\n  the end that reads, nothing changes: 1 error 777\r\n  mode 1: 1 error 777\r\n  then its mode is 0x1: 1 error 777\r\n  mode 2: 0 error 87\r\n  then its mode is 0x0: 1 error 777\r\n  mode 4: 0 error 87\r\n  then its mode is 0x0: 1 error 777\r\nthe end that writes: 0x0 block 0x0 0x4 rights 0x120196 behind it 0xaaaaaaaa\r\n  the end that writes, bytes and waiting: 1 error 777\r\n  the end that writes, nothing changes: 1 error 777\r\n  mode 1: 1 error 777\r\n  then its mode is 0x1: 1 error 777\r\n  mode 2: 0 error 87\r\n  then its mode is 0x0: 1 error 777\r\n  mode 4: 0 error 87\r\n  then its mode is 0x0: 1 error 777\r\nits input is of kind 3\r\n  it may: 0x0 block 0x0 0x4 rights 0x120089 behind it 0xaaaaaaaa\r\n  its input, bytes and waiting: 0 error 5\r\n  its input, nothing changes: 1 error 777\r\n",
+    "stdout_base64": "dGhlIGVuZCB0aGF0IHJlYWRzOiAweDAgYmxvY2sgMHgwIDB4NCByaWdodHMgMHgxMjAxODkgYmVoaW5kIGl0IDB4YWFhYWFhYWENCiAgdGhlIGVuZCB0aGF0IHJlYWRzLCBieXRlcyBhbmQgd2FpdGluZzogMSBlcnJvciA3NzcNCiAgdGhlIGVuZCB0aGF0IHJlYWRzLCBub3RoaW5nIGNoYW5nZXM6IDEgZXJyb3IgNzc3DQogIG1vZGUgMTogMSBlcnJvciA3NzcNCiAgdGhlbiBpdHMgbW9kZSBpcyAweDE6IDEgZXJyb3IgNzc3DQogIG1vZGUgMjogMCBlcnJvciA4Nw0KICB0aGVuIGl0cyBtb2RlIGlzIDB4MDogMSBlcnJvciA3NzcNCiAgbW9kZSA0OiAwIGVycm9yIDg3DQogIHRoZW4gaXRzIG1vZGUgaXMgMHgwOiAxIGVycm9yIDc3Nw0KdGhlIGVuZCB0aGF0IHdyaXRlczogMHgwIGJsb2NrIDB4MCAweDQgcmlnaHRzIDB4MTIwMTk2IGJlaGluZCBpdCAweGFhYWFhYWFhDQogIHRoZSBlbmQgdGhhdCB3cml0ZXMsIGJ5dGVzIGFuZCB3YWl0aW5nOiAxIGVycm9yIDc3Nw0KICB0aGUgZW5kIHRoYXQgd3JpdGVzLCBub3RoaW5nIGNoYW5nZXM6IDEgZXJyb3IgNzc3DQogIG1vZGUgMTogMSBlcnJvciA3NzcNCiAgdGhlbiBpdHMgbW9kZSBpcyAweDE6IDEgZXJyb3IgNzc3DQogIG1vZGUgMjogMCBlcnJvciA4Nw0KICB0aGVuIGl0cyBtb2RlIGlzIDB4MDogMSBlcnJvciA3NzcNCiAgbW9kZSA0OiAwIGVycm9yIDg3DQogIHRoZW4gaXRzIG1vZGUgaXMgMHgwOiAxIGVycm9yIDc3Nw0KaXRzIGlucHV0IGlzIG9mIGtpbmQgMw0KICBpdCBtYXk6IDB4MCBibG9jayAweDAgMHg0IHJpZ2h0cyAweDEyMDA4OSBiZWhpbmQgaXQgMHhhYWFhYWFhYQ0KICBpdHMgaW5wdXQsIGJ5dGVzIGFuZCB3YWl0aW5nOiAwIGVycm9yIDUNCiAgaXRzIGlucHV0LCBub3RoaW5nIGNoYW5nZXM6IDEgZXJyb3IgNzc3DQo=",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

@@ -106,6 +106,12 @@ impl Win32Error {
     pub const SOCKETS_FAULT: Self = Self(10014);
     /// WSAVERNOTSUPPORTED (10092): a program wants an older version of sockets than there is.
     pub const SOCKETS_VERSION: Self = Self(10092);
+    /// NTE_BAD_FLAGS (0x80090009): a provider of random bytes doesn't know the flag.
+    pub const BAD_PROVIDER_FLAGS: Self = Self(0x8009_0009);
+    /// NTE_PROV_TYPE_NOT_DEF (0x80090017): nobody has such a kind of provider.
+    pub const NO_SUCH_PROVIDER_TYPE: Self = Self(0x8009_0017);
+    /// NTE_KEYSET_NOT_DEF (0x80090019): this machine has no provider with that name.
+    pub const NO_SUCH_PROVIDER: Self = Self(0x8009_0019);
     /// ERROR_MUI_FILE_NOT_FOUND (15100): there are no words in this language.
     pub const MUI_FILE_NOT_FOUND: Self = Self(15100);
     /// ERROR_MUI_FILE_NOT_LOADED (15105): nor would there be any in another one.

@@ -22,6 +22,7 @@ mod opening;
 mod own_data;
 mod path;
 mod process;
+mod providers;
 mod registers;
 mod section;
 mod slots;
@@ -29,6 +30,7 @@ mod small;
 mod sockets;
 mod texts;
 mod told;
+mod trace;
 mod unwind;
 mod version;
 mod words;
@@ -59,6 +61,7 @@ pub use path::{DRIVE_LETTER, LONGEST_PATH, Spot, Wants, WholePath, is_a_name};
 pub use process::{
     ControlHandlers, CpuSays, ErrorMode, Reports, can, guarantee, hides, is_a_code_page, shows,
 };
+pub use providers::{IsNamed, Provides, is_a_provider, is_given_back, takes_information};
 pub use registers::{Before, Register, Registers, Vector, VectorRegister, only_what_counts};
 pub use section::{Section, Sleeps, Spins};
 pub use slots::{Change, Slots};
@@ -68,6 +71,7 @@ pub use small::{
 pub use sockets::{limits, socket_function, speaks};
 pub use texts::{CODE_PAGE, Into, Length, Rewrite};
 pub use told::{FIBER_SLOTS, FiberSlot, FiberSlots, FiberValues};
+pub use trace::{Trace, Wanted, traces};
 pub use unwind::{
     BadUnwind, CodeVa, Frame, Function, Functions, Handles, LeftBy, Module, Modules, StackVa,
 };

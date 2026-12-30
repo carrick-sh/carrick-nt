@@ -1,5 +1,6 @@
 [workspace]
 members = [
+    "crates/carrick-advapi32",
     "crates/carrick-bcryptprimitives",
     "crates/carrick-conformance-nt",
     "crates/carrick-guest-nt",
@@ -14,6 +15,7 @@ members = [
     "crates/carrick-ntdll",
     "crates/carrick-pe-loader",
     "crates/carrick-user32",
+    "crates/carrick-winmm",
     "crates/carrick-ws2-32",
     "xtask",
 ]

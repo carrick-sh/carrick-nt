@@ -10,9 +10,9 @@ use carrick_conformance_nt::{
         EXCEPTIONS, FAULTS, FILE_OPENS, FIRST_CALLS, HANDLER_EDGES, HANDLER_ENDS, HANDLER_LOOKS,
         HANDLER_RULES, HEAP_RULES, HELLO_CONSOLE, Kept, LAST_WORDS, LEFT_BEHIND, LEFT_TO_RUN,
         LEFT_TWICE, LIBRARY_NAMES, LIST_FAILS, MEMORY_PAGES, MORE_ANSWERS, MUTEX_EDGES,
-        NULL_DEVICE, ODD_UNWINDS, ONE_AT_A_TIME, RETURNS, RUNTIME_CALLS, RUST_ASKS, RUST_NAMES,
-        SECTION_WAITS, SLOT_ENDS, SLOT_EXITS, SLOT_FREES, SLOT_LEAVES, SLOT_OTHERS, SLOT_SETS,
-        SMALL_ANSWERS, START_STATE, TEXT_FLAGS, TEXT_RULES, THREAD_RULES, THREAD_STOPS,
+        NODE_PRINTS, NULL_DEVICE, ODD_UNWINDS, ONE_AT_A_TIME, RETURNS, RUNTIME_CALLS, RUST_ASKS,
+        RUST_NAMES, SECTION_WAITS, SLOT_ENDS, SLOT_EXITS, SLOT_FREES, SLOT_LEAVES, SLOT_OTHERS,
+        SLOT_SETS, SMALL_ANSWERS, START_STATE, TEXT_FLAGS, TEXT_RULES, THREAD_RULES, THREAD_STOPS,
         TIMER_RULES, TLS_RULES, UNWINDING, WHAT_FOLLOWS, WIDE_EXIT, WINSOCK_START, WRITE_EDGES,
         root,
     },
@@ -27,7 +27,7 @@ fn recorded(name: &str) -> OracleReceipt {
     OracleReceipt::from_file(file.with_extension("json")).expect("what Windows did")
 }
 /// Lines that `docs/windows.md` names: what our kernel says, and what Windows recorded.
-const DIFFERENT_ON_PURPOSE: [[&str; 2]; 22] = [
+const DIFFERENT_ON_PURPOSE: [[&str; 2]; 20] = [
     // Windows' own libraries have left something there, before the thread's first step.
     [
         "  it begins with the last error 0x0\r\n",
@@ -64,10 +64,6 @@ const DIFFERENT_ON_PURPOSE: [[&str; 2]; 22] = [
     ],
     // These libraries and functions aren't written yet.
     [
-        "winmm.dll: is there: false, error 0x7e\r\n",
-        "winmm.dll: is there: true, error 0xd4\r\n",
-    ],
-    [
         "powrprof.dll: is there: false, error 0x7e\r\n",
         "powrprof.dll: is there: true, error 0x0\r\n",
     ],
@@ -79,10 +75,6 @@ const DIFFERENT_ON_PURPOSE: [[&str; 2]; 22] = [
     [
         "no place for the answer: 10014 error 777\r\n",
         "no place for the answer: 10014 error 0\r\n",
-    ],
-    [
-        "advapi32.dll: is there: false, error 0x7e\r\n",
-        "advapi32.dll: is there: true, error 0xd4\r\n",
     ],
     [
         "NtCreateWaitCompletionPacket: found: false\r\nNtAssociateWaitCompletionPacket: found: false\r\n",
@@ -1329,4 +1321,28 @@ fn a_slot_keeps_a_value_that_an_exception_leaves_as_on_windows() {
 #[test]
 fn a_value_that_is_set_while_the_slot_goes_back_is_told_as_on_windows() {
     as_recorded(&SLOT_SETS, How::Exited)
+}
+/// What Node's program calls until it has printed an answer: the old way to random bytes, a provider of events, its own stack, and a clock.
+#[test]
+fn a_program_has_what_node_asks_first() {
+    comes_as_far(
+        &NODE_PRINTS,
+        "GlobalMemoryStatusEx",
+        "  after 50 ms: at least 40 true, and no minute true\r\n",
+    )
+}
+/// It uses both kinds of provider after it has given them back.
+#[test]
+fn a_provider_that_is_gone_is_nobodys() {
+    alone(|| {
+        let machine = machine(1);
+        let its = run(&machine, with_a_word(&NODE_PRINTS, "gone"));
+        let theirs = recorded("node_prints-gone").execution;
+        assert_eq!(
+            String::from_utf8(its.stdout.bytes).expect("a text"),
+            theirs.stdout_raw
+        );
+        assert_eq!((its.end.how, its.end.code), (How::Exited, 0));
+        nothing_is_left(machine);
+    })
 }

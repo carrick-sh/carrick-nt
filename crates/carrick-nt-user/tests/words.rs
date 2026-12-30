@@ -27,7 +27,18 @@ fn every_error_of_ours_has_words() {
     });
     let mut all = Vec::new();
     for (name, number) in names {
-        let code = number.parse().unwrap_or(Win32Error::GUARD_PAGE.as_u32());
+        let code = match number.strip_prefix("0x") {
+            Some(digits) => u32::from_str_radix(&digits.replace('_', ""), 16),
+            None => number.parse(),
+        };
+        // Only this one is a status of the kernel.
+        let is_a_guard = name == "GUARD_PAGE";
+        let code = if is_a_guard {
+            Ok(Win32Error::GUARD_PAGE.as_u32())
+        } else {
+            code
+        };
+        let code = code.unwrap_or_else(|_| panic!("{name} is no number: {number}"));
         let its = text(LIKE_GO, code, ENGLISH);
         let its = its.unwrap_or_else(|why| panic!("{name}: no words, error {why}"));
         assert!(

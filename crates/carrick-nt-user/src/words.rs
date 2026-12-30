@@ -55,6 +55,9 @@ fn words(of: Win32Error) -> Option<&'static str> {
         Win32Error::NO_SYSTEM_RESOURCES => "The machine has no room for one more.",
         Win32Error::MUI_FILE_NOT_FOUND => "There are no words in this language.",
         Win32Error::MUI_FILE_NOT_LOADED => "There are no words for this error, in no language.",
+        Win32Error::BAD_PROVIDER_FLAGS => "The provider doesn't know this flag.",
+        Win32Error::NO_SUCH_PROVIDER_TYPE => "There is no provider of this kind.",
+        Win32Error::NO_SUCH_PROVIDER => "There is no provider with this name.",
         Win32Error::GUARD_PAGE => {
             "The memory marks the end of something. It can be used the next time."
         }

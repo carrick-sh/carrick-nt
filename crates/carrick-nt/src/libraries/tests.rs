@@ -484,13 +484,13 @@ fn a_program_can_start_without_some_functions() {
         ("KERNEL32.dll", &ours),
         ("carrick_a.dll", &theirs),
         (
-            "advapi32.dll",
+            "nobodys.dll",
             &[Wants::Number(7), Wants::Name("RegOpenKeyExW")],
         ),
         // `connect`, which our library doesn't have.
         ("WS2_32.dll", &[Wants::Number(4)]),
         // Once more, in other letters.
-        ("AdvAPI32.dll", &[Wants::Name("RegOpenKeyExW")]),
+        ("NoBodys.dll", &[Wants::Name("RegOpenKeyExW")]),
         ("api-ms-win-nobody-l1-1-0.dll", &[SAYS]),
     ];
     // It sends its function on to a library that nobody has, and names it.
@@ -505,7 +505,7 @@ fn a_program_can_start_without_some_functions() {
     let why = Program::from_files(AT, &files).map(drop);
     assert_eq!(
         why,
-        Err(missing("advapi32.dll", "#7")),
+        Err(missing("nobodys.dll", "#7")),
         "nobody has asked for that"
     );
     let its = Program::from_files_if_missing(AT, &files, IfMissing::EndsWhenCalled);
@@ -520,8 +520,8 @@ fn a_program_can_start_without_some_functions() {
         "KERNEL32.dll: NobodysToo",
         "crypt32.dll: CertOpenStore",
         "carrick_a.dll: runs",
-        "advapi32.dll: #7",
-        "advapi32.dll: RegOpenKeyExW",
+        "nobodys.dll: #7",
+        "nobodys.dll: RegOpenKeyExW",
         "WS2_32.dll: connect",
         "api-ms-win-nobody-l1-1-0.dll: says",
     ];

@@ -375,6 +375,12 @@ pub const SLOT_LEAVES: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/slot_leaves",
     kind: Kind::Program,
 };
+/// What Node's program calls until it has printed an answer: random bytes, events, its own stack, a clock, memory, the language, and what its output may do.
+pub const NODE_PRINTS: Kept = Kept {
+    file: "node_prints.exe",
+    package: "crates/carrick-conformance-nt/fixtures/node_prints",
+    kind: Kind::Program,
+};
 /// Which flags the two functions take that rewrite a text, for each way to name a code page.
 pub const TEXT_FLAGS: Kept = Kept {
     file: "text_flags.exe",
@@ -669,7 +675,19 @@ pub const USER32: Kept = Kept {
     package: "crates/carrick-user32",
     kind: Kind::Library,
 };
-pub const ALL: [Kept; 97] = [
+/// Our own `advapi32`: random bytes the old way, and events that nobody listens to.
+pub const ADVAPI32: Kept = Kept {
+    file: "advapi32.dll",
+    package: "crates/carrick-advapi32",
+    kind: Kind::Library,
+};
+/// Our own `winmm`, with one clock.
+pub const WINMM: Kept = Kept {
+    file: "winmm.dll",
+    package: "crates/carrick-winmm",
+    kind: Kind::Library,
+};
+pub const ALL: [Kept; 100] = [
     HELLO_CONSOLE,
     ECHO_CMDLINE_ENV,
     START_STATE,
@@ -724,6 +742,7 @@ pub const ALL: [Kept; 97] = [
     SLOT_SETS,
     SLOT_ENDS,
     TEXT_FLAGS,
+    NODE_PRINTS,
     NULL_DEVICE,
     WHAT_FOLLOWS,
     FOLDER_LISTS,
@@ -767,6 +786,8 @@ pub const ALL: [Kept; 97] = [
     BCRYPTPRIMITIVES,
     WS2_32,
     USER32,
+    ADVAPI32,
+    WINMM,
 ];
 
 /// What a recording is of: a kept program, and what it was told.
@@ -789,7 +810,7 @@ const fn ends(name: &'static str, kept: Kept, words: &'static [&'static str]) ->
     Recording { name, kept, words }
 }
 /// Every recording that there must be.
-pub const RECORDINGS: [Recording; 195] = [
+pub const RECORDINGS: [Recording; 199] = [
     plain("hello_console", HELLO_CONSOLE),
     Recording {
         name: "echo_cmdline_env",
@@ -933,6 +954,10 @@ pub const RECORDINGS: [Recording; 195] = [
     ends("slot_leaves-over", SLOT_LEAVES, &["watch", "over"]),
     ends("left_to_run-returns", LEFT_TO_RUN, &["watch"]),
     plain("text_flags", TEXT_FLAGS),
+    plain("node_prints", NODE_PRINTS),
+    ends("node_prints-gone", NODE_PRINTS, &["gone"]),
+    ends("node_prints-pipes", NODE_PRINTS, &["pipes"]),
+    ends("node_prints-names", NODE_PRINTS, &["names"]),
     plain("null_device", NULL_DEVICE),
     plain("what_follows", WHAT_FOLLOWS),
     ends("what_follows-leaves", WHAT_FOLLOWS, &["leaves"]),

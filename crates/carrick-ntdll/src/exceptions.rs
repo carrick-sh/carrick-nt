@@ -19,10 +19,10 @@ use carrick_nt_abi::{
     NtStatus, OurParameters,
 };
 use carrick_nt_user::{
-    ask_the_list, be_exact, called_first, land, leave_all, only_what_counts, touches, Another,
-    Asked, Before, Came, CodeVa, End, Exception, Functions, Handles, HowFar, Image, Landing,
-    LandingFrame, Left, List, Lost, Module, Modules, Program, Registers, Rest, Says, StackRange,
-    StackVa, Steps, Turn, Verdict, Way, WHOLE_STACK,
+    ask_the_list, be_exact, called_first, land, leave_all, only_what_counts, touches, traces,
+    Another, Asked, Before, Came, CodeVa, End, Exception, Functions, Handles, HowFar, Image,
+    Landing, LandingFrame, Left, List, Lost, Module, Modules, Program, Registers, Rest, Says,
+    StackRange, StackVa, Steps, Turn, Verdict, Wanted, Way, WHOLE_STACK,
 };
 use core::{
     arch::{asm, global_asm, naked_asm},
@@ -675,6 +675,46 @@ unsafe extern "system" fn carrick_capture(_to: *mut Context) {
         float = const offset_of!(Context, float),
         captured = const Its::CAPTURED,
     )
+}
+
+/// How many frames the program doesn't want, how many it has room for, where they go, and where their sum goes, or null. It returns how many there were.
+///
+/// Who calls it: V8, for the lines that it prints when it gives up (`src/base/debug/stack_trace_win.cc` in `deps/v8` in Node v26.15.1), and Node itself (`src/debug_utils.cc`).
+///
+/// Citations:
+/// - Microsoft Learn: CaptureStackBackTrace function
+#[no_mangle]
+#[unsafe(naked)]
+unsafe extern "system" fn RtlCaptureStackBackTrace(
+    _skips: u32,
+    _room: u32,
+    _to: *mut u64,
+    _sum: *mut u32,
+) -> u16 {
+    with_all_registers!(RtlCaptureStackBackTrace, captured)
+}
+/// What it returns stays in `rax`. The way up begins in the frame of `RtlCaptureStackBackTrace` itself.
+unsafe extern "system" fn captured(told: *mut Told) -> u64 {
+    // SAFETY: `RtlCaptureStackBackTrace` has it in its frame.
+    let from = unsafe { &(*told).context };
+    let its = &from.registers;
+    let wanted = Wanted {
+        skips: its.rcx as u32,
+        room: its.rdx as u32,
+    };
+    let (to, sum) = (its.r8 as *mut u64, its.r9 as *mut u32);
+    let known = Known::read();
+    let mut read = word_if_there;
+    let from = Registers::of(from);
+    let found = traces(from, wanted, &known, known.stack, &mut read, |nth, at| {
+        // SAFETY: the program says that it has room for so many.
+        unsafe { to.add(nth.into()).write(at.0) }
+    });
+    if !sum.is_null() {
+        // SAFETY: as above.
+        unsafe { sum.write(found.sum) }
+    }
+    found.count.into()
 }
 
 /// `RaiseException`: a code, flags, a count of arguments, and where they are.
