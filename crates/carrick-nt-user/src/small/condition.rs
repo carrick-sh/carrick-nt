@@ -59,6 +59,11 @@ impl<W: Word> Condition<W> {
             (was >= ONE).then_some(was & !u64::from(u32::MAX) | number)
         };
         if goes(&self.0, next).is_ok() {
+            let whom = if wrong!(AWakeForAllIsForOne) {
+                Wakes::One
+            } else {
+                whom
+            };
             kernel.wakes(&self.0, whom)
         }
     }
@@ -71,7 +76,8 @@ impl<W: Word> Condition<W> {
         let how = kernel.naps(&self.0, low_half(seen), patience);
         let less = |was: u64| {
             let left = was.saturating_sub(ONE);
-            Some(if left < ONE && !wrong!(AConditionStaysUsed) {
+            let is_last = left < ONE || wrong!(WhoIsLateGoesAsTheLast) && how == Awake::IsLate;
+            Some(if is_last && !wrong!(AConditionStaysUsed) {
                 0
             } else {
                 left
