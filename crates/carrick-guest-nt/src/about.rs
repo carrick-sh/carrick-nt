@@ -60,7 +60,10 @@ where
     let handle = NtHandle::from_raw(handle);
     let its = (me.process.handles).with(&mut cx.at, |all, _| all.get(handle))?;
     let kind = match its {
-        Object::Input(Some(_)) | Object::Output(Some(_)) => HandleKind::Pipe,
+        Object::Input(Some(_))
+        | Object::Output(Some(_))
+        | Object::ReadEnd(_)
+        | Object::WriteEnd(_) => HandleKind::Pipe,
         // Whatever goes there is gone, and nothing ever comes: that is Windows' `NUL`.
         Object::Input(None) | Object::Output(None) | Object::Nothing(_) => HandleKind::Device,
         Object::File(_) => HandleKind::File,
@@ -303,6 +306,10 @@ impl OfAHandle {
             (_, Object::Waitable(_) | Object::Port(_)) => {
                 refused(NtStatus::STATUS_OBJECT_TYPE_MISMATCH)
             }
+            // Nobody has asked Windows this of an end that a program has made itself.
+            (OfAHandle::Rights | OfAHandle::Device, Object::ReadEnd(_) | Object::WriteEnd(_)) => {
+                Err(Early::Unwritten)
+            }
             (OfAHandle::Rights, _) => Ok(Says::Bits(Bits {
                 its: rights_of(its),
             })),
@@ -332,7 +339,12 @@ fn mode_of<S: Sys>(its: &Object<S>) -> u32 {
     const WAITS: u32 = 0x20;
     match its {
         Object::File(its) if !its.waits() => 0,
-        Object::Input(_) | Object::Output(_) | Object::File(_) | Object::Nothing(_) => WAITS,
+        Object::Input(_)
+        | Object::Output(_)
+        | Object::File(_)
+        | Object::Nothing(_)
+        | Object::ReadEnd(_)
+        | Object::WriteEnd(_) => WAITS,
         Object::Waitable(_) | Object::Port(_) => 0,
     }
 }
@@ -344,7 +356,7 @@ fn rights_of<S: Sys>(its: &Object<S>) -> u32 {
         Object::Output(_) => rights(Opens::TO_WRITE) & !ASKS,
         Object::Nothing(how) => rights(*how),
         Object::File(its) => rights(its.how()),
-        Object::Waitable(_) | Object::Port(_) => 0,
+        Object::Waitable(_) | Object::Port(_) | Object::ReadEnd(_) | Object::WriteEnd(_) => 0,
     }
 }
 fn all_of<S: Sys>(at: &mut At<'_, Top>, file: &File<S>, its: &Object<S>) -> All {
@@ -382,7 +394,7 @@ fn device_of<S: Sys>(its: &Object<S>) -> Device {
         Object::Input(Some(_)) | Object::Output(Some(_)) => (0x11, 0x2_0000),
         Object::Input(None) | Object::Output(None) | Object::Nothing(_) => (0x15, 0x100),
         Object::File(_) => (0x7, 0x2_0020),
-        Object::Waitable(_) | Object::Port(_) => (0, 0),
+        Object::Waitable(_) | Object::Port(_) | Object::ReadEnd(_) | Object::WriteEnd(_) => (0, 0),
     };
     Device {
         kind,

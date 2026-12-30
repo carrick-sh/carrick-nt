@@ -8,6 +8,7 @@ use crate::{
     memory::{self, Regions},
     mutexes::Itself,
     objects::{Handles, Object, Room},
+    pipes::{AllPipes, ReadEnd, WriteEnd},
     port::{self, Port},
     regs::NtRegs,
     shares::Share,
@@ -39,6 +40,7 @@ pub struct Nt<S: Sys> {
     processes: Pool<NtProcess<S>>,
     pub(crate) waitables: Pool<Waitable<S>>,
     pub(crate) ports: Pool<Port<S>>,
+    pub(crate) pipes: AllPipes<S>,
     pub(crate) files: Pool<File<S>>,
     pub(crate) shares: Pool<Share<S>>,
     pub(crate) questions: Pool<Question<S>>,
@@ -57,6 +59,7 @@ impl<S: Sys> Nt<S> {
             processes: Pool::new::<S>(),
             waitables: Pool::new::<S>(),
             ports: Pool::new::<S>(),
+            pipes: AllPipes::new(),
             files: Pool::new::<S>(),
             shares: Pool::new::<S>(),
             questions: Pool::new::<S>(),
@@ -203,7 +206,9 @@ impl<S: Sys> NtThread<S> {
             | Object::Output(_)
             | Object::Port(_)
             | Object::File(_)
-            | Object::Nothing(_) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
+            | Object::Nothing(_)
+            | Object::ReadEnd(_)
+            | Object::WriteEnd(_) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
         }
     }
 }
@@ -322,27 +327,34 @@ pub(crate) enum Readable<S: Sys> {
     /// `None` is an input where nothing ever comes.
     Input(Option<Ref<Stream<S>>>),
     File(Ref<File<S>>),
+    Pipe(Ref<ReadEnd<S>>),
+}
+pub(crate) enum Writable<S: Sys> {
+    /// `None` is an output that nobody wants.
+    Output(Option<Ref<Stream<S>>>),
+    Pipe(Ref<WriteEnd<S>>),
 }
 impl<S: Sys> NtProcess<S> {
     pub(crate) fn ending(&self, at: &mut At<'_, Top>) -> Ending {
         self.ending.with(at, |its, _| *its)
     }
-    /// `Ok(None)` is an output that nobody wants.
-    pub(crate) fn output(
+    /// What a program can write to.
+    pub(crate) fn writable(
         &self,
         at: &mut At<'_, Top>,
         handle: NtHandle,
-    ) -> Result<Option<Ref<Stream<S>>>, NtStatus> {
+    ) -> Result<Writable<S>, NtStatus> {
         match self.handles.with(at, |all, _| all.get(handle)) {
-            Ok(Object::Output(out)) => Ok(out),
-            Ok(Object::Nothing(how)) if how.has(Opens::TO_WRITE) => Ok(None),
+            Ok(Object::Output(out)) => Ok(Writable::Output(out)),
+            Ok(Object::WriteEnd(end)) => Ok(Writable::Pipe(end)),
+            Ok(Object::Nothing(how)) if how.has(Opens::TO_WRITE) => Ok(Writable::Output(None)),
             _ if wrong!(EveryHandleIsTheOutput) && handle != NtHandle::FIRST_OUTPUT => {
-                self.output(at, NtHandle::FIRST_OUTPUT)
+                self.writable(at, NtHandle::FIRST_OUTPUT)
             }
             // Real Windows Server 2025 returns `STATUS_ACCESS_DENIED` when writing to the input handle
             // (`write_edges.json`, `write_to_pipes.json`).
             // A file can only be read.
-            Ok(Object::Input(_) | Object::File(_) | Object::Nothing(_)) => {
+            Ok(Object::Input(_) | Object::File(_) | Object::Nothing(_) | Object::ReadEnd(_)) => {
                 Err(NtStatus::STATUS_ACCESS_DENIED)
             }
             Ok(Object::Waitable(_) | Object::Port(_)) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
@@ -358,10 +370,13 @@ impl<S: Sys> NtProcess<S> {
         match self.handles.with(at, |all, _| all.get(handle))? {
             Object::Input(its) => Ok(Readable::Input(its)),
             Object::File(its) => Ok(Readable::File(its)),
+            Object::ReadEnd(its) => Ok(Readable::Pipe(its)),
             Object::Nothing(how) if how.has(Opens::TO_READ) || wrong!(ANulForWritingIsRead) => {
                 Ok(Readable::Input(None))
             }
-            Object::Output(_) | Object::Nothing(_) => Err(NtStatus::STATUS_ACCESS_DENIED),
+            Object::Output(_) | Object::Nothing(_) | Object::WriteEnd(_) => {
+                Err(NtStatus::STATUS_ACCESS_DENIED)
+            }
             Object::Waitable(_) | Object::Port(_) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
         }
     }
@@ -376,7 +391,9 @@ impl<S: Sys> NtProcess<S> {
             | Object::Output(_)
             | Object::Waitable(_)
             | Object::File(_)
-            | Object::Nothing(_) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
+            | Object::Nothing(_)
+            | Object::ReadEnd(_)
+            | Object::WriteEnd(_) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
         }
     }
     /// From now on it's nobody's handle. What it was for may still have others.

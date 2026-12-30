@@ -354,6 +354,28 @@ carrick_wire::mistakes! {
     AllMemoryIsFree => ["carrick-nt a_program_hears_what_it_has_taken" says "all of it is free"];
     /// An input's handle may write too.
     EveryHandleMayWrite => ["carrick-nt a_program_has_what_node_asks" says "it isn't as on Windows"];
+    /// Somebody cancels one read, and the next one that comes is cancelled.
+    ACancelIsForAnybody => ["carrick-guest-nt pipes::model::every_order_of_a_few_calls" says "a cancel meets another call"];
+    /// Two want to cancel one call, and only the later one hears how it has ended.
+    OnlyTheLastCancellerHears => ["carrick-guest-nt pipes::model::every_order_of_a_few_calls" says "nobody will ever tell it"];
+    /// What a cancelled write has left in a pipe takes the room of the next one.
+    LeftoversCount => ["carrick-guest-nt pipes::model::every_order_of_a_few_calls" says "a write waits that is over on Windows"];
+    /// Bytes are read, and a write that waits for that never hears of it.
+    AReadTellsNoWrite => ["carrick-guest-nt pipes::model::every_order_of_a_few_calls" says "a write waits that is over on Windows"];
+    /// Enough is read, and a write says that all of it is written. Its last bytes aren't in the pipe.
+    TheRestIsLeftOut => ["carrick-guest-nt pipes::model::every_order_of_a_few_calls" says "it says that all are written"];
+    /// A write is over, and its thread is suspended. Somebody cancels it, and waits for the thread.
+    ACancelWaitsForWhatIsOver => ["carrick-nt a_write_that_is_over_isnt_cancelled" says "somebody waits for ever, call 6"];
+    /// The same for a read whose bytes are there.
+    ACancelWaitsForBytes => ["carrick-nt bytes_that_are_there_are_a_readers" says "somebody waits for ever, call 6"];
+    /// A read is cancelled, and its thread sleeps on.
+    ACancelTellsNobody => ["carrick-nt a_read_that_waits_is_cancelled" says "somebody waits for ever, call 3"];
+    /// A handle is closed, and the read that came by it goes on behind its back.
+    ACloseWaitsForNobody => ["carrick-nt a_close_waits_as_on_windows" says "pipe_rules.exe isn't as on Windows"];
+    /// A pipe has room for as many pages as its size, and short writes fill each of them by half.
+    APipeHasOnlyItsPages => ["carrick-nt a_write_that_fits_never_waits" says "a write waits that fits into"];
+    /// A pipe that may be only so large says nothing of it.
+    ALargePipeHasLess => ["carrick-nt a_pipe_has_a_size_or_there_is_none" says "a byte more than 1 MiB"];
     /// A program has no page with the time.
     NobodySeesTheClock => ["carrick-nt a_program_reads_the_time_from_a_page" says "there is no page with the time"];
     /// The page is there, and nobody writes the time into it again.

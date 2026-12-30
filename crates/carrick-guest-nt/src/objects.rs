@@ -1,5 +1,11 @@
 //! What a process has handles of. A handle is a number of four bytes that a program gets and gives back, and only its process knows it.
-use crate::{files::File, mutexes::Names, port::Port, waits::Waitable};
+use crate::{
+    files::File,
+    mutexes::Names,
+    pipes::{ReadEnd, WriteEnd},
+    port::Port,
+    waits::Waitable,
+};
 use carrick_kernel::Stream;
 use carrick_mem::{Apart, Map, Ref, Row, Sys, Vacant};
 use carrick_nt_abi::{NtHandle, NtStatus, Opens};
@@ -45,6 +51,9 @@ pub(crate) enum Object<S: Sys> {
     File(Ref<File<S>>),
     /// The device that has nothing and takes everything: `NUL`. Nothing ever changes in it, so all that it knows is what this handle may do.
     Nothing(Opens),
+    /// Two that `CreatePipe` has made. An end goes with the last of its handles.
+    ReadEnd(Ref<ReadEnd<S>>),
+    WriteEnd(Ref<WriteEnd<S>>),
 }
 impl<S: Sys> Clone for Object<S> {
     fn clone(&self) -> Self {
@@ -55,6 +64,8 @@ impl<S: Sys> Clone for Object<S> {
             Object::Port(its) => Object::Port(its.clone()),
             Object::File(its) => Object::File(its.clone()),
             Object::Nothing(how) => Object::Nothing(*how),
+            Object::ReadEnd(its) => Object::ReadEnd(its.clone()),
+            Object::WriteEnd(its) => Object::WriteEnd(its.clone()),
         }
     }
 }

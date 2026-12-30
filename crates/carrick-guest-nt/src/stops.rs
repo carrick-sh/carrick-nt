@@ -213,6 +213,10 @@ impl<S: Sys> Stops<S> {
             question.is_answered(at, Answer::HasEnded)
         }
     }
+    /// The thread leaves its sleep, and looks again at what it waits for. Whoever calls this has changed that before.
+    pub(crate) fn looks_again<H: Level>(at: &mut At<'_, H>, thread: &Thread<S>) {
+        thread.post(at, LOOK)
+    }
     /// One more. Gives back how many there were.
     pub(crate) fn stop<H: Level>(&self, at: &mut At<'_, H>) -> Result<Count, NtStatus> {
         let (before, thread) = self.0.with(at, |control, _| {

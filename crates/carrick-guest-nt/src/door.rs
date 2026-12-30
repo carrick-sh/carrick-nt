@@ -4,8 +4,8 @@ use crate::{
     exception, files, handlers,
     memory::{self, Touched},
     mutexes,
-    nt::NtThread,
-    port, reads,
+    nt::{NtThread, Writable},
+    pipes, port, reads,
     regs::{AskedRegs, Call, NtRegs},
     stops::{self, Over, Starts, Stops, Wish},
     tables, threads, timers, turns, waits, watches,
@@ -103,6 +103,8 @@ where
             about::tell_free_memory(cx);
             Ok(())
         }
+        Some(NtServiceId::MakesPipe) => pipes::make(cx, me, call),
+        Some(NtServiceId::CancelsCall) => pipes::cancel(cx, me, call),
         Some(NtServiceId::TellsUse) => about::tell_use(cx, me, call),
         Some(NtServiceId::TellsHandle) => about::tell_handle(cx, me, call),
         Some(NtServiceId::CopiesHandle) => about::copy_handle(cx, me, call),
@@ -172,13 +174,16 @@ fn terminate_process<S: Sys>(cx: &mut Cx<'_, S>, call: &Call) -> Result<(), Earl
 }
 
 /// `NtClose`. "Closing" this process itself, or this thread, "has no effect" (`GetCurrentProcess`, `GetCurrentThread`).
-fn close<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) -> Result<(), Early> {
+fn close<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) -> Result<(), Early>
+where
+    <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
+{
     let [handle, ..] = call.first;
     let handle = NtHandle::from_raw(handle);
     if [NtHandle::CURRENT_PROCESS, NtHandle::CURRENT_THREAD].contains(&handle) {
         return Ok(());
     }
-    let object = me.process.takes_back(&mut cx.at, handle)?;
+    let object = pipes::close(cx, me, handle)?;
     port::let_go(cx, object)
 }
 
@@ -241,7 +246,8 @@ where
         return Err(Early::Unwritten);
     }
     let [handle, ..] = call.first;
-    let out = me.process.output(&mut cx.at, NtHandle::from_raw(handle))?;
+    let handle = NtHandle::from_raw(handle);
+    let out = me.process.writable(&mut cx.at, handle)?;
     let nowhere = NtStatus::STATUS_ACCESS_VIOLATION;
     let to = if wrong!(StatusBlockCheckedLate) {
         range(block, size_of::<StatusBlock>()).ok_or(nowhere)?
@@ -259,16 +265,21 @@ where
     // so a closed pipe still reports `STATUS_PIPE_CLOSING` even for a bad buffer
     // (`write_to_pipes.json`), while zero-length writes still enter `send_all`.
     if len > 0 {
-        if let Some(out) = &out
-            && out.look(&mut cx.at).broken
-        {
+        let is_broken = match &out {
+            Writable::Output(Some(out)) => out.look(&mut cx.at).broken,
+            Writable::Output(None) => false,
+            Writable::Pipe(end) => end.is_broken(&mut cx.at),
+        };
+        if is_broken {
             return Err(NtStatus::STATUS_PIPE_CLOSING.into());
         }
         probe(cx, buffer, len)?;
     }
-    // Without an output, nobody wants it, and all of it has gone.
-    if let Some(out) = &out {
-        send_all(cx, me.stops(), out, data)?
+    match &out {
+        Writable::Output(Some(out)) => send_all(cx, me.stops(), out, data)?,
+        // Nobody wants it, and all of it has gone.
+        Writable::Output(None) => {}
+        Writable::Pipe(end) => pipes::write(cx, me, end, handle, data)?,
     }
     (me.process.moved).with(&mut cx.at, |moved, _| moved.has_written(len));
     says_how(cx, to, len)
