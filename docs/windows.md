@@ -290,6 +290,7 @@ We chose these, and real Windows may do something else.
 - What a function sets in a slot whose own function has run already is told to nobody, as on Windows (`slot_frees.json`). Only if the thread ends itself once more after that, the slot's function hears of it.
 - If a slot's function ends its thread, the value is told again, as on Windows, and that goes on until the function returns or the stack is full. Windows was seen to do that some 1,340 times. How often differs from run to run, so it has no recording.
 - An exception in a slot's function is one like any other of the program's. If such a function ends its thread, the slots behind it are told all the same.
+- `WideCharToMultiByte` takes `WC_DISCARDNS`, `WC_SEPCHARS` and `WC_DEFAULTCHAR` also without `WC_COMPOSITECHECK`, and none of them changes anything. Windows was asked about each of the three together with that one (`text_flags.json`).
 - `SleepConditionVariableSRW` knows the flag that says that the thread shares the lock. For any other one it says error 87.
 - A thread that gives back a small lock that it doesn't have takes it away from whoever has it. Microsoft's page only says that this is an error.
 - If the function of `InitOnceExecuteOnce` gives a result whose lowest two bits aren't zero, the call says no with error 87, and the next thread may do the work.
@@ -299,7 +300,6 @@ We chose these, and real Windows may do something else.
 No program on our way needs one of these. The libraries of Go and Rust use none of them. Nobody has looked through Node and Chrome for them yet. A test names each line that differs (`windows.rs`).
 
 **Texts** (`text_rules.json`)
-- `MB_PRECOMPOSED` and `WC_NO_BEST_FIT_CHARS` for UTF-8 are refused with error 1004. Windows takes them, and they change nothing. For a flag that nobody has (`0x4000`) and no bytes Windows says error 87, and we say 1004.
 - `WideCharToMultiByte` refuses a program's own letter for what can't be written, with error 87. Windows takes it, and says that it wasn't used.
 
 **Mutexes** (`mutex_edges.json`)

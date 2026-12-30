@@ -172,6 +172,8 @@ carrick_wire::mistakes! {
     APairComesWhole => ["carrick-nt-user half_of_a_pair_may_come" says "the first half is missing"];
     /// A program only asks how much room it needs, and gets the text all the same, at null.
     AQuestionForRoomWrites => ["carrick-nt-user a_question_for_the_room_writes_nothing" says "it has written"];
+    /// A flag that changes nothing makes a damaged letter an error.
+    EveryFlagIsStrict => ["carrick-nt-user only_the_strict_flag_counts" says "a damaged text, and the flags 0x1"];
     /// A text is so long that the count doesn't fit into the program's `int`.
     ACountMayBeNegative => ["carrick-nt-user a_count_is_never_negative" says "a count that no program understands"];
     /// A program wants to hear of a damaged text, and doesn't.
