@@ -23,8 +23,8 @@ use carrick_nt_abi::{
 use carrick_nt_user::{
     in_folder, is_a_set,
     late::{
-        down, fails, has_come, next, next_at_the_end, next_to_begin, pin, takes_over, up, Born,
-        Count, Counted, For, Next, Stage, Table, Who, MOST,
+        can_come, can_run, down, fails, next, next_at_the_end, next_to_begin, pin, takes_over, up,
+        Born, Count, Counted, For, Next, Stage, Table, Who, MOST,
     },
     means, socket_function, Called, Image, Library, Reason, Rva, Shared64, Word, BEHIND_THE_SETS,
     SYSTEM_FOLDER,
@@ -79,10 +79,11 @@ impl PartialEq for Its {
 static TABLE: [Shared64; MOST] = [const { Shared64::new(0) }; Limit::Libraries.most()];
 /// How many have come. Only whoever has the turn changes it.
 static COME: Shared64 = Shared64::new(0);
-const STAGES: [Stage; 5] = [
+const STAGES: [Stage; 6] = [
     Stage::Bound,
     Stage::Beginning,
     Stage::Begun,
+    Stage::SaidNo,
     Stage::Ending,
     Stage::Left,
 ];
@@ -285,13 +286,13 @@ fn writes(to: &mut [u16], text: &str) {
         *to = byte.into()
     }
 }
-/// The late one that came first and has this name, if somebody still wants it.
+/// The late one that came first and has this name, if somebody still wants it and nobody has said no. Any other one is only found by its address.
 fn late_with_name(name: &[u16]) -> Option<Its> {
-    late(|its| means(name, path(&its.image)))
+    late(|its| means(name, path(&its.0.image)) && can_run(&All, *its))
 }
-fn late(is: impl Fn(&Record) -> bool) -> Option<Its> {
+fn late(is: impl Fn(&Its) -> bool) -> Option<Its> {
     let is_wanted = |its: &Its| {
-        All.count(*its) != Count::default() && All.stage(*its) != Stage::Left && is(its.0)
+        All.count(*its) != Count::default() && All.stage(*its) != Stage::Left && is(its)
     };
     All.all().filter(is_wanted).min_by_key(|its| its.0.born)
 }
@@ -358,7 +359,7 @@ extern "system" fn carrick_library_with(at: GuestVa, how: u32) -> GuestVa {
     let is = |its: &LoadedImage| has(its, at.as_u64());
     match from_the_start().iter().find(|its| is(its)) {
         Some(its) => its.base,
-        None => finds(|| late(|its| is(&its.image)), How::of(how)),
+        None => finds(|| late(|its| is(&its.0.image)), How::of(how)),
     }
 }
 /// `FreeLibrary`. 0 if no library begins there.
@@ -367,7 +368,7 @@ extern "system" fn carrick_free_library(at: GuestVa) -> u32 {
     if from_the_start().iter().any(|its| its.base == at) {
         return 1;
     }
-    let find = || late(|its| its.image.base == at);
+    let find = || late(|its| its.0.image.base == at);
     let Some(its) = find() else { return 0 };
     if let Counted::Yes = down(&mut All, its, For::TheProgram, Who::Anybody) {
         return 1;
@@ -411,7 +412,7 @@ fn function(module: GuestVa, wanted: Called<'_>) -> Result<GuestVa, Win32Error> 
     } else {
         all.find(|its| its.base == module)
     };
-    let find = || late(|its| its.image.base == module);
+    let find = || late(|its| its.0.image.base == module);
     let without_a_lock = match (its, find()) {
         (Some(its), _) => looks_in(its, wanted, Which::FromTheStart),
         (None, None) => return Err(Win32Error::MOD_NOT_FOUND),
@@ -540,22 +541,23 @@ unsafe fn load(file: NtHandle, path: &[u16]) -> Result<GuestVa, Win32Error> {
     lock.gives_on();
     its.map(|its| its.0.image.base)
 }
-/// It's in the table, and hears that it begins, unless its function is running already: then somebody loads it inside. One that says no goes, and the program gets nothing.
+/// It's in the table, and hears that it begins, unless its function is running already: then somebody loads it inside. If one that it needs says no, the program gets nothing.
 unsafe fn begins(its: Its) -> Result<Its, Win32Error> {
-    while let Some(one) = next_to_begin(&mut All, its) {
-        let says = tells(one, Reason::ProcessBegins, GuestVa::NULL);
-        if says == 0 || says == STAYED {
-            fails(&mut All, one);
-            settles()
-        } else {
-            All.moves(one, Stage::Begun)
+    let mut wanted = Some(its);
+    loop {
+        if let Some(its) = wanted.filter(|its| !can_come(&All, *its)) {
+            fails(&mut All, its);
+            settles();
+            wanted = None
         }
+        let Some(one) = next_to_begin(&mut All, wanted) else {
+            break;
+        };
+        let says = tells(one, Reason::ProcessBegins, GuestVa::NULL);
+        let is_yes = says != 0 && says != STAYED;
+        All.moves(one, if is_yes { Stage::Begun } else { Stage::SaidNo })
     }
-    if has_come(&All, its) {
-        Ok(its)
-    } else {
-        Err(Win32Error::DLL_INIT_FAILED)
-    }
+    wanted.ok_or(Win32Error::DLL_INIT_FAILED)
 }
 /// What the files that are there leave of the limits.
 fn left() -> Result<Left, Win32Error> {

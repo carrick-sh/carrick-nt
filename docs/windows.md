@@ -281,10 +281,8 @@ We chose these, and real Windows may do something else.
 - `ReadFile` for a file with a place in an `OVERLAPPED` sets its event also if it's at the end.
 - A program can want any version of sockets, and Windows was asked about 0.0, 1.1, 2.2 and 3.0 only. By Microsoft's page there are 1.0, 1.1, 2.0, 2.1 and 2.2, and a program gets the highest one that isn't above its own: 1.1 for 1.2, and 2.2 for 2.3. With 0.1 it gets none. With 1.0 it hears of the same limits as with 1.1.
 - A place for the answer that isn't null and isn't there gives an exception. Microsoft's page has an error for it, and Windows was asked only about null. `WSAStartup` writes zeros behind both of its texts.
-- While a library's `DllMain` begins, it may load one that needs this very library. It hears yes, and that one begins later (`late_data.json`). If the first library then says no, the other one never begins, and its handle means nothing.
-- A `DllMain` loads another library as it begins. That load begins only what it wants and what that needs, and nothing else of the load further out.
-- `ExitProcess` waits until a load of another thread is over. So a library that is just beginning finishes that, and then hears of the program's end.
-- A library can say that its function is another library's, as in `other.function`. We cut that text at its first point, for a program's list of imports and for `GetProcAddress` alike. So nobody can be sent on to a library whose own name has a point.
+- A library has said no, and its handle is still good, because its own `DllMain` had loaded it and had heard yes. Then somebody loads the same file again. Here that brings a second one, and its `DllMain` runs again. When the program ends, the first one hears nothing.
+- A library can say that its function is another library's, as in `other.function`. We cut that text at its first point, for a program's list of imports and for `GetProcAddress` alike. So nobody can be sent on to a library whose own name has a point. `late_orders.exe` asked Windows, but its answer isn't understood: nobody was sent anywhere.
 - `LoadLibraryExW` refuses anything but null for its second argument, which Microsoft's page calls reserved.
 - A thread can ask for the code of another one that has just gone with the program, before it has heard itself that the program ends. It gets no answer, and goes too.
 - If such a function asks for the code of a thread that was in the middle of `ExitThread` when the program ended, it gets that thread's own code.

@@ -689,6 +689,81 @@ fn a_library_begins_badly() {
     ];
     ends_with_these(&does, itself, 1, "it loads itself")
 }
+// It loads itself as it begins, gives the program that handle, and says no. At its end it counts.
+code!(
+    keeps_itself_and_says_no,
+    "cmp esi, 1",
+    "jne 2f",
+    "lea rcx, [rip + 7f]",
+    "xor edx, edx",
+    "xor r8d, r8d",
+    "call [r15]",
+    "mov [rbx + 8], rax",
+    "xor eax, eax",
+    "jmp 3f",
+    "2: inc dword ptr [rbx]",
+    "mov eax, 1",
+    "3: add rsp, 0x20",
+    "pop r15",
+    "pop rsi",
+    "pop rbx",
+    "ret",
+    "7: .asciz \"keeps.dll\"",
+);
+// The load fails with 1114, and the library has no name any more. It hears its end when its own handle is freed, and only once. It ends with 0, or with the number of what went wrong.
+code!(
+    frees_what_said_no,
+    "lea rcx, [rip + 7f]",
+    "xor edx, edx",
+    "xor r8d, r8d",
+    "call [r15]",
+    "mov esi, 1",
+    "test rax, rax",
+    "jnz 9f",
+    "call [r15 + 16]",
+    "mov esi, 2",
+    "cmp eax, 1114",
+    "jne 9f",
+    "mov esi, 3",
+    "cmp dword ptr [rbx], 0",
+    "jne 9f",
+    "lea rcx, [rip + 7f]",
+    "call [r15 + 32]",
+    "mov esi, 4",
+    "test rax, rax",
+    "jnz 9f",
+    "mov rcx, [rbx + 8]",
+    "call [r15 + 40]",
+    "mov esi, 5",
+    "test eax, eax",
+    "jz 9f",
+    "mov esi, 6",
+    "cmp dword ptr [rbx], 1",
+    "jne 9f",
+    "mov rcx, [rbx + 8]",
+    "call [r15 + 40]",
+    "mov esi, 7",
+    "test eax, eax",
+    "jnz 9f",
+    "xor esi, esi",
+    "9: mov ecx, esi",
+    "call [r15 + 24]",
+    "7: .asciz \"keeps.dll\"",
+);
+/// Windows says so of a library that another one loads as it begins (`late_orders.json`). Here it's the library itself.
+#[test]
+fn a_handle_from_the_inside_is_good_after_a_no() {
+    let library = that_hears(&[Does::Raw(keeps_itself_and_says_no())]);
+    let [table, count] = its_count();
+    let does = [
+        ENTERS,
+        Does::Table,
+        table,
+        count,
+        Does::Raw(frees_what_said_no()),
+    ];
+    ends_with_these(&does, vec![("keeps.dll", library)], 0, "what went wrong");
+}
 // Waits for the thread that loads `gone.dll`. Then nobody finds that one, and another library loads as ever.
 code!(
     goes_on_after_it,

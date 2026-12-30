@@ -155,9 +155,15 @@ carrick_wire::mistakes! {
     /// An inner load has passed over one, and the outermost load forgets that one.
     NobodyBeginsWhatWasPassedOver => ["carrick-nt-user late::model::a_function_loads_another_one" says "it never begins"];
     /// An inner load begins also what nobody has asked it for.
-    AnInnerLoadBeginsAll => ["carrick-nt-user late::model::an_inner_load_begins_what_it_wants" says "only what it wants"];
-    /// One says no, and another one that needs it stays for good.
-    WhoeverNeedsItStays => ["carrick-nt-user late::model::a_load_fails" says "it goes on without what it needs"];
+    AnInnerLoadBeginsAll => ["carrick-nt-user late::model::an_inner_load_and_somebody_says_no" says "the 0. order: as Windows does it"];
+    /// One says no, and another one that needs it begins.
+    WhoeverNeedsItBegins => ["carrick-nt-user late::model::a_load_fails" says "it goes on without what it needs"];
+    /// A load fails, and what a library's own function has loaded goes with it.
+    AFailedLoadTakesAllBack => ["carrick-nt-user late::model::an_inner_load_and_somebody_says_no" says "it's there and nobody wants it"];
+    /// One that needs a library which was passed over is passed over too.
+    ItWaitsForWhoeverWasPassedOver => ["carrick-nt-user late::model::an_inner_load_and_somebody_says_no" says "the 1. order: as Windows does it"];
+    /// One that can never begin is taken for one that a thread has left behind, and nobody can free it.
+    WhoeverCanNeverBeginIsLeft => ["carrick-nt-user late::model::an_inner_load_and_somebody_says_no" says "it's there and nobody wants it"];
     /// Three counts lie in one word, and one that is full runs into the next.
     ACountRunsIntoItsNeighbour => ["carrick-nt-user late::model::each_count_has_an_end" says "the others stay as they are"];
     /// A text has as many letters as there is room for, and its zero is written behind that.

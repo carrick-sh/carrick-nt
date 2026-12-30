@@ -51,6 +51,8 @@ enum Does {
     Frees,
     /// The address of a function, without having loaded the library.
     Asks(Name),
+    /// What a library's function has loaded as it began, if that came.
+    FreesKept,
     /// It frees one that it hasn't loaded.
     FreesOthers(Name),
     /// It has an exception in this library, and looks for it.
@@ -71,7 +73,7 @@ struct Record {
     has_come_back: bool,
     said_yes: bool,
     ends: u32,
-    /// Loads of a library's own function, which nobody frees.
+    /// Loads of a library's own function, which stay unless [`Does::FreesKept`] comes.
     kept: u32,
 }
 struct View<'a>(&'a mut Vec<Record>);
@@ -109,7 +111,8 @@ enum At {
     /// It has the lock, and has done what was left to do.
     Again,
     Publishes(Born, Id),
-    Begins(Id),
+    /// `None` once it has failed.
+    Begins(Option<Id>),
     Unlocks(Option<Id>),
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -181,8 +184,32 @@ impl State {
     }
     /// The one with this name that somebody may find.
     fn finds(&self, name: Name) -> Option<Id> {
-        let is_it = |its: &Record| its.in_table && its.name == name && its.stage != Stage::Left;
-        self.records.iter().position(is_it)
+        let is_it = |id: &Id| {
+            let its = &self.records[*id];
+            its.in_table && its.name == name && its.stage != Stage::Left && !self.never_runs(*id)
+        };
+        (0..self.records.len()).find(is_it)
+    }
+    /// It has said no, or it hasn't begun and one that it needs has.
+    fn never_runs(&self, id: Id) -> bool {
+        let its = &self.records[id];
+        if its.has_begun {
+            its.has_come_back && !its.said_yes
+        } else {
+            its.needs.iter().any(|need| self.never_runs(*need))
+        }
+    }
+    /// It may begin now: whatever it needs has begun, or has been passed over because it needs one that is just beginning.
+    fn may_begin(&self, id: Id) -> bool {
+        self.records[id].needs.iter().all(|need| {
+            let its = &self.records[*need];
+            let is_beginning = |its: &Record| its.has_begun && !its.has_come_back;
+            let waits = its
+                .needs
+                .iter()
+                .any(|its| is_beginning(&self.records[*its]));
+            its.in_memory && (its.said_yes || !its.has_begun && waits && !self.never_runs(*need))
+        })
     }
     /// The thread ends itself in a library's function. The kernel gives the lock on.
     fn leaves(&mut self, me: usize) {
@@ -269,6 +296,12 @@ impl State {
                         then.calls(me, Frame::Asks(its, At::Looks))
                     }
                 }
+                Does::FreesKept => {
+                    if let Some(its) = self.records.iter().position(|its| its.kept > 0) {
+                        then.records[its].kept -= 1;
+                        then.calls(me, Frame::Frees(its, For::TheProgram, At::Looks))
+                    }
+                }
                 Does::FreesOthers(name) => {
                     if let Some(its) = self.finds(name) {
                         then.calls(me, Frame::Frees(its, For::TheProgram, At::Looks))
@@ -326,7 +359,7 @@ impl State {
                         up(&mut then.view(), its, For::TheProgram, who),
                         Counted::Yes
                     );
-                    At::Begins(its)
+                    At::Begins(Some(its))
                 } else {
                     let since = Born(self.records.len() as u32);
                     let its = then.comes(case, name, since).expect("it's no circle");
@@ -339,18 +372,23 @@ impl State {
                 let is_next = |its: &Record| its.born >= since && !its.in_table;
                 match self.records.iter().position(is_next) {
                     Some(next) => then.records[next].in_table = true,
-                    None => then.becomes(me, Frame::Loads(name, At::Begins(its))),
+                    None => then.becomes(me, Frame::Loads(name, At::Begins(Some(its)))),
                 }
+            }
+            Frame::Loads(name, At::Begins(Some(its))) if !can_come(&then.view(), its) => {
+                fails(&mut then.view(), its);
+                then.becomes(me, Frame::Loads(name, At::Begins(None)));
+                then.calls(me, Frame::Settles)
             }
             Frame::Loads(name, At::Begins(its)) => match next_to_begin(&mut then.view(), its) {
                 Some(next) => {
                     assert!(!self.records[next].has_begun, "it begins twice");
+                    assert!(self.may_begin(next), "it goes on without what it needs");
                     then.records[next].has_begun = true;
                     then.began.push(self.records[next].name);
                     then.calls(me, Frame::Begins(next, false))
                 }
                 None => {
-                    let its = Some(its).filter(|its| has_come(&then.view(), *its));
                     then.becomes(me, Frame::Loads(name, At::Unlocks(its)));
                     // One that an inner load took down while it was beginning goes only now.
                     then.calls(me, Frame::Settles)
@@ -424,9 +462,8 @@ impl State {
             }
             Frame::Goes(its, 1) => {
                 for need in &self.records[its].needs {
-                    // After a load that has failed, it may be at 0 already.
                     let counted = down(&mut then.view(), *need, For::Another, who);
-                    assert_ne!(counted, Counted::TakeTheLock, "it has the lock");
+                    assert_eq!(counted, Counted::Yes, "it has counted there");
                 }
                 then.becomes(me, Frame::Goes(its, 2))
             }
@@ -467,12 +504,7 @@ impl State {
                     then.records[its].said_yes = true;
                     then.view().moves(its, Stage::Begun)
                 } else {
-                    fails(&mut then.view(), its);
-                    // A function may have loaded one that was passed over. It has heard yes, and has nothing now.
-                    for its in then.records.iter_mut().filter(|its| its.count.is_nothing()) {
-                        its.kept = 0
-                    }
-                    then.calls(me, Frame::Settles)
+                    then.view().moves(its, Stage::SaidNo)
                 }
             }
         }
@@ -498,9 +530,10 @@ impl State {
             assert!(!its.in_table || its.in_memory, "nothing lies there");
             if its.in_table && its.stage == Stage::Begun {
                 for need in &self.records[id].needs {
+                    let never_runs = self.never_runs(*need);
                     let need = &self.records[*need];
                     assert!(
-                        need.in_memory && need.said_yes,
+                        need.in_memory && (need.said_yes || never_runs || self.owner.is_some()),
                         "it goes on without what it needs"
                     );
                     assert_eq!(need.ends, 0, "what it needs has ended");
@@ -530,7 +563,9 @@ impl State {
         }
         for (id, its) in self.records.iter().enumerate() {
             if self.is_over {
-                let is_told = its.ends == u32::from(its.has_come_back) || its.stage == Stage::Left;
+                let is_told = its.ends == u32::from(its.said_yes)
+                    || matches!(its.stage, Stage::SaidNo | Stage::Left)
+                    || its.has_come_back && its.ends == 1;
                 assert!(is_told, "it doesn't hear that the program ends");
                 continue;
             }
@@ -547,7 +582,8 @@ impl State {
                 readers: 0,
             };
             let is_wanted = !wanted.is_nothing();
-            assert!(!is_wanted || its.said_yes, "it never begins");
+            let can_begin = !self.never_runs(id);
+            assert!(!is_wanted || its.said_yes || !can_begin, "it never begins");
             assert_eq!(its.in_table, is_wanted, "it's there and nobody wants it");
             assert_eq!(its.in_memory, its.in_table, "its memory is still there");
             assert_eq!(its.count, wanted, "as many as want it");
@@ -747,18 +783,19 @@ fn a_function_loads_another_one() {
         std::println!("{states} states, {} ends", last.len());
     }
 }
-/// One thread alone again: a program loads `p`, which needs `q` and `r`, and `q` loads something as it begins. Who begins, and who hears an end after `p` is freed.
-fn as_q_begins(q: Begins, r: Begins, more: Library) -> (Vec<Name>, Vec<Name>, Vec<Record>) {
+/// One thread alone again: a program loads `p`, which needs `q` and `r`, and `q` loads something as it begins. Who begins, and who has heard an end by then.
+fn as_q_begins(q: Begins, r: Begins, more: Library, then: &[Does]) -> [Vec<Name>; 2] {
     let libraries = &[
         library(&[Q, R], Yes),
         library(&[], q),
         library(&[], r),
         more,
     ];
-    let scripts: &[&[Does]] = &[&[Loads(P), Frees]];
+    let does = [&[Loads(P)], then].concat();
+    let scripts: &[&[Does]] = &[&does];
     let (_, last) = all_orders(&Case { libraries, scripts });
     let [last] = &last[..] else { panic!("one end") };
-    (last.began.clone(), last.ended.clone(), last.records.clone())
+    [last.began.clone(), last.ended.clone()]
 }
 const P: Name = 0;
 const Q: Name = 1;
@@ -767,28 +804,60 @@ const S: Name = 3;
 /// `late_data.json` has these three orders.
 #[test]
 fn a_function_loads_what_it_belongs_to() {
-    let began = |loads| as_q_begins(LoadsAnd(loads, true), Yes, library(&[R], Yes)).0;
+    let began = |loads| {
+        let more = library(&[R], Yes);
+        let [began, _] = as_q_begins(LoadsAnd(loads, true), Yes, more, &[]);
+        began
+    };
     assert_eq!(began(R), [Q, R, P], "as Windows does it");
     assert_eq!(began(S), [Q, R, S, P], "as Windows does it");
     assert_eq!(began(P), [Q, R, P], "as Windows does it");
 }
-/// `q` loads one that nobody else knows. `r` belongs to the outer load, and nobody has asked the inner one for it. Windows wasn't asked this.
+/// `late_orders.json`: who begins, who has heard an end after the load of `p`, and who hears one after what `q` has loaded is freed, and then `p`.
 #[test]
-fn an_inner_load_begins_what_it_wants() {
-    let (began, ..) = as_q_begins(LoadsAnd(S, true), Yes, library(&[], Yes));
-    assert_eq!(began, [Q, S, R, P], "only what it wants");
+fn an_inner_load_and_somebody_says_no() {
+    // `s` needs nobody, and `w` needs `p`.
+    let s = |says| library(&[], says);
+    let w = || library(&[P], Yes);
+    let q_loads = |name| LoadsAnd(name, true);
+    let says_no = |name| LoadsAnd(name, false);
+    let orders: [(_, _, _, &[Name], &[Name], &[Name]); 8] = [
+        (q_loads(S), Yes, s(Yes), &[Q, S, R, P], &[], &[S, P, Q, R]),
+        (q_loads(S), Yes, w(), &[Q, R, S, P], &[], &[S, P, Q, R]),
+        (says_no(P), Yes, w(), &[Q, R], &[], &[Q, R]),
+        (says_no(S), Yes, w(), &[Q, R, S], &[], &[S, Q, R]),
+        (q_loads(P), No, w(), &[Q, R], &[Q, R], &[Q, R]),
+        (q_loads(S), No, s(Yes), &[Q, S, R], &[Q, R], &[Q, R, S]),
+        (q_loads(S), Yes, s(No), &[Q, S, R, P], &[S], &[S, P, Q, R]),
+        (says_no(S), Yes, s(Yes), &[Q, S], &[Q], &[Q, S]),
+    ];
+    for (nth, (q, r, more, began, first, then)) in orders.into_iter().enumerate() {
+        let why = "as Windows does it";
+        let more_of = || Library { ..more };
+        let its = as_q_begins(q, r, more_of(), &[]);
+        assert_eq!(its, [began, first], "the {nth}. order: {why}");
+        let its = as_q_begins(q, r, more_of(), &[FreesKept, Frees]);
+        assert_eq!(its, [began, then], "the {nth}. order: {why}");
+    }
 }
-/// `q` loads `p` or something that needs `p`, and hears yes, because that waits for `q` itself. Then `r` or `q` says no. So what `q` was told of never begins, and all of it goes. Windows
-/// wasn't asked this either.
+/// The same with others beside it. One thread frees what `q` was given, and the other one asks for all of them, loads `p` once more or ends the program.
 #[test]
-fn one_that_was_passed_over_never_begins() {
-    let needs_p = || library(&[P], Yes);
-    for (loads, last) in [(P, Q), (S, Q), (P, R), (S, R)] {
-        let q = LoadsAnd(loads, last != Q);
+fn others_meet_a_load_that_fails() {
+    for (loads, last, needs) in [(P, Q, &[P][..]), (S, Q, &[P]), (S, R, &[P]), (S, Q, &[Q])] {
         let r = if last == R { No } else { Yes };
-        let (began, ended, all) = as_q_begins(q, r, needs_p());
-        assert!(!began.contains(&P) && !began.contains(&S), "{began:?}");
-        assert!(ended.contains(&Q) && all.iter().all(|its| !its.in_memory));
+        let q = LoadsAnd(loads, last != Q);
+        let libraries: &[Library] = &[
+            library(&[Q, R], Yes),
+            library(&[], q),
+            library(&[], r),
+            library(needs, Yes),
+        ];
+        let others: [&[Does]; 3] = [&[Asks(R), Loads(R), Frees], &[Loads(P), Frees], &[Exits]];
+        for other in others {
+            let scripts: &[&[Does]] = &[&[Loads(P), FreesKept, Frees], other];
+            let (states, last) = all_orders(&Case { libraries, scripts });
+            std::println!("{states} states, {} ends", last.len());
+        }
     }
 }
 /// Three threads and two libraries that share a third one, and one thread ends the program at any moment. What others need hears of it after them.

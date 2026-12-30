@@ -21,6 +21,8 @@ pub enum Stage {
     Beginning,
     /// Its function has said yes.
     Begun,
+    /// Its function has said no. Nobody finds it by its name any more, and whoever needs it never begins. It stays as long as somebody counts there.
+    SaidNo,
     /// Its count was 0, or the program ends. It has heard so, or is just hearing it.
     Ending,
     /// The thread that began or ended it has ended itself in the middle. It stays in memory for good and hears nothing any more.
@@ -219,17 +221,25 @@ pub enum Next<Its> {
 /// Whoever is told of one does all of it before asking again. Its function may load and free others meanwhile, and asks for itself.
 pub fn next<T: Table>(table: &mut T) -> Option<Next<T::Its>> {
     let goes = |its: &T::Its| {
-        table.count(*its).is_nothing() && matches!(table.stage(*its), Stage::Bound | Stage::Begun)
+        table.count(*its).is_nothing()
+            && matches!(
+                table.stage(*its),
+                Stage::Bound | Stage::Begun | Stage::SaidNo
+            )
     };
-    let order = |its: &T::Its| (table.stage(*its), table.born(*its));
+    let order = |its: &T::Its| (table.stage(*its) != Stage::Bound, table.born(*its));
     let its = if wrong!(TheLatestGoesFirst) {
         table.all().filter(goes).max_by_key(order)
     } else {
         table.all().filter(goes).min_by_key(order)
     }?;
-    let has_begun = table.stage(its) == Stage::Begun;
+    let hears = match table.stage(its) {
+        Stage::Begun => true,
+        Stage::SaidNo => !wrong!(WhoeverSaidNoHearsNothing),
+        Stage::Bound | Stage::Beginning | Stage::Ending | Stage::Left => false,
+    };
     table.moves(its, Stage::Ending);
-    Some(if has_begun {
+    Some(if hears {
         Next::Ends(its)
     } else {
         Next::Goes(its)
@@ -256,9 +266,11 @@ pub const MOST: usize = 256;
 /// Some of a table's libraries, by their places in it. The table must not change meanwhile.
 struct Those([bool; MOST]);
 impl Those {
-    /// `wanted`, and all that it needs and that hasn't begun, also what that needs.
+    /// `wanted`, and all that it needs and that hasn't begun or has said no, also what that needs.
     fn that_wait_for<T: Table>(table: &T, wanted: T::Its) -> Those {
         let waits = |its: &(usize, T::Its)| table.stage(its.1) == Stage::Bound;
+        let is_missing =
+            |its: &(usize, T::Its)| matches!(table.stage(its.1), Stage::Bound | Stage::SaidNo);
         let mut some = Those([false; MOST]);
         for (at, _) in table.all().enumerate().filter(|its| its.1 == wanted) {
             some.adds(at)
@@ -269,7 +281,7 @@ impl Those {
                 if !some.has(at) {
                     continue;
                 }
-                for (other, its_need) in table.all().enumerate().filter(waits) {
+                for (other, its_need) in table.all().enumerate().filter(is_missing) {
                     if table.needs(its, its_need) && !some.has(other) {
                         some.adds(other);
                         is_new = true
@@ -290,71 +302,78 @@ impl Those {
         self.0.get(at).is_some_and(|its| *its)
     }
 }
-/// Which one begins now, in a load of `wanted`. All that it needs has begun. If there is a choice, it's the one that came first.
+/// Which one begins now, in a load of `wanted`. If there is a choice, it's the one that came first.
 ///
-/// **A library's own function can load others while it begins.** That inner load begins what it wants and what that needs, also if an outer one has brought it. It passes over what is
-/// beginning already, and what waits for that, and it says yes all the same. Whoever has been passed over begins later: the outermost load leaves nobody behind (`late_data.json`).
-pub fn next_to_begin<T: Table>(table: &mut T, wanted: T::Its) -> Option<T::Its> {
-    let some = Those::that_wait_for(table, wanted);
+/// **A library's own function can load others while it begins.** That inner load begins what it wants and what that needs, also if an outer one has brought it. It passes over whoever
+/// itself needs one that is just beginning, and it says yes all the same. Whoever needs only one that has been passed over begins, and doesn't wait for that. Whoever has been passed over
+/// begins later: the outermost load leaves nobody behind (`late_data.json`, `late_orders.json`).
+///
+/// A load that has failed wants nothing any more. If it's the outermost one, it still begins what others inside have been promised.
+pub fn next_to_begin<T: Table>(table: &mut T, wanted: Option<T::Its>) -> Option<T::Its> {
+    let some = wanted.map(|wanted| Those::that_wait_for(table, wanted));
     let is_inside = table.all().any(|its| table.stage(its) == Stage::Beginning);
     let takes_all = if is_inside {
         wrong!(AnInnerLoadBeginsAll)
     } else {
         !wrong!(NobodyBeginsWhatWasPassedOver)
     };
-    let is_early = |its| matches!(table.stage(its), Stage::Bound | Stage::Beginning);
+    let needs = |its, is: &dyn Fn(T::Its) -> bool| {
+        let mut all = table.all();
+        all.any(|other| table.needs(its, other) && is(other))
+    };
+    let is_passed_over = |its| {
+        needs(its, &|other| table.stage(other) == Stage::Beginning)
+            && !wrong!(NobodyWaitsForWhatIsBeginning)
+    };
+    let waits_for = |its| {
+        table.stage(its) == Stage::Bound
+            && (!is_passed_over(its) || wrong!(ItWaitsForWhoeverWasPassedOver))
+    };
     let its = table
         .all()
         .enumerate()
         .filter(|(at, its)| {
             let its = *its;
-            let mut needs = table.all().filter(|other| table.needs(its, *other));
             table.stage(its) == Stage::Bound
                 && !table.count(its).is_nothing()
-                && (takes_all || some.has(*at))
-                && (!needs.any(is_early) || wrong!(NobodyWaitsForWhatIsBeginning))
+                && (takes_all || some.as_ref().is_some_and(|some| some.has(*at)))
+                && can_run(table, its)
+                && !is_passed_over(its)
+                && !needs(its, &waits_for)
         })
         .map(|(_, its)| its)
         .min_by_key(|its| table.born(*its))?;
     table.moves(its, Stage::Beginning);
     Some(its)
 }
-/// This one has said no. It goes, and it hears of its end too (`late_libraries.json`). Whoever needs it can never begin now, so nobody gets that either, whoever has counted there: a
-/// load that wanted one of them has failed. What they need goes too, if nobody else wants it. [`next`] says all that.
-pub fn fails<T: Table>(table: &mut T, its: T::Its) {
-    let to = if wrong!(WhoeverSaidNoHearsNothing) {
-        Stage::Bound
-    } else {
-        Stage::Begun
-    };
-    table.moves(its, to);
-    let mut goes = Some(its);
-    while let Some(its) = goes {
-        let count = table.count(its);
-        // Only the lock's owner could count there, so it's the same number.
-        let (true | false) = table.swaps(its, count, Count::default());
-        goes = table.all().find(|its| {
-            let is_gone = |other: &T::Its| table.count(*other).is_nothing();
-            let mut needs = table.all().filter(|other| table.needs(*its, *other));
-            table.stage(*its) == Stage::Bound
-                && !table.count(*its).is_nothing()
-                && needs.any(|other| is_gone(&other))
-                && !wrong!(WhoeverNeedsItStays)
-        })
-    }
+/// Whether nobody has said no: neither this one, nor any other that it can't run without. If not, no load of it can come to a good end, and nobody finds it by its name.
+pub fn can_run<T: Table>(table: &T, its: T::Its) -> bool {
+    let needed = Those::that_wait_for(table, its);
+    let mut all = table.all().enumerate();
+    !all.any(|(at, its)| needed.has(at) && table.stage(its) == Stage::SaidNo)
+        || wrong!(WhoeverNeedsItBegins)
 }
-/// Whether a load has got what it wanted: nobody has said no.
-pub fn has_come<T: Table>(table: &T, wanted: T::Its) -> bool {
-    !table.count(wanted).is_nothing()
+/// Whether a load can still get what it wants. It asks before each one that begins.
+pub fn can_come<T: Table>(table: &T, wanted: T::Its) -> bool {
+    !table.count(wanted).is_nothing() && can_run(table, wanted)
+}
+/// A load gets nothing, because somebody has said no. **It takes back its own count and no other.** If a library's own function has loaded the same one and has heard yes, that one stays,
+/// with all that it needs, until somebody frees it (`late_orders.json`). [`next`] says who goes now.
+pub fn fails<T: Table>(table: &mut T, wanted: T::Its) {
+    if wrong!(AFailedLoadTakesAllBack) {
+        let (true | false) = table.swaps(wanted, table.count(wanted), Count::default());
+    }
+    // It has nothing left if its own function has freed it once too often.
+    let (Counted::Yes | Counted::Gone | Counted::TakeTheLock | Counted::Full) =
+        down(table, wanted, For::TheProgram, Who::Owner);
 }
 /// Somebody takes the lock, and didn't have it before. Whoever had it last did all of its work, or has ended itself in the middle of it. Those that it leaves behind
-/// stay for good.
+/// stay for good. One that can never begin isn't left: somebody still counts there, and can free it.
 pub fn takes_over<T: Table>(table: &mut T) {
-    let is_left = |table: &T, its: &T::Its| {
-        matches!(
-            table.stage(*its),
-            Stage::Bound | Stage::Beginning | Stage::Ending
-        )
+    let is_left = |table: &T, its: &T::Its| match table.stage(*its) {
+        Stage::Beginning | Stage::Ending => true,
+        Stage::Bound => can_run(table, *its) || wrong!(WhoeverCanNeverBeginIsLeft),
+        Stage::Begun | Stage::SaidNo | Stage::Left => false,
     };
     while let Some(its) = latest(table, is_left).filter(|_| !wrong!(NobodyLooksWhatIsLeft)) {
         table.moves(its, Stage::Left)
