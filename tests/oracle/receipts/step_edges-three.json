@@ -1,0 +1,50 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "step_edges",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "c924c68ea0f834909e71eeb3b7aadce49e434c9b6654c6303ed279af6d4415b8",
+    "binary_hash_sha256": "37d81de473304c746a596019084773c36451b00b5eecad2ae8ffd339a94cab23",
+    "captured_at_utc": "2026-12-30T04:04:12Z",
+    "runs": 20,
+    "took_ms": [
+      5099,
+      5066,
+      4416,
+      4009,
+      3192,
+      4033,
+      3527,
+      4008,
+      4109,
+      2925,
+      2824,
+      2893,
+      3032,
+      3165,
+      3073,
+      3024,
+      4518,
+      4374,
+      4450,
+      6259
+    ]
+  },
+  "execution": {
+    "command": [
+      "step_edges.exe",
+      "three"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "version 3\r\n  at byte 0: goes on at 0x1038 with the stack at 0x40, rbx 0xb rbp 0x5, its frame at 0x38 handler false\r\n  at byte 1: goes on at 0x1038 with the stack at 0x40, rbx 0xb rbp 0x1030, its frame at 0x30 handler false\r\n  at byte 2: goes on at 0x1038 with the stack at 0x40, rbx 0x1028 rbp 0x1030, its frame at 0x28 handler false\r\n  at byte 6: goes on at 0x1038 with the stack at 0x40, rbx 0x1028 rbp 0x1030, its frame at 0x0 handler false\r\n  at byte 7: goes on at 0x1038 with the stack at 0x40, rbx 0x1028 rbp 0x1030, its frame at 0x0 handler false\r\n  at byte 11: goes on at 0x1060 with the stack at 0x68, rbx 0x1050 rbp 0x1058, its frame at 0x28 handler false\r\n  at byte 12: goes on at 0x1068 with the stack at 0x70, rbx 0x1058 rbp 0x1060, its frame at 0x30 handler false\r\n  at byte 13: goes on at 0x1070 with the stack at 0x78, rbx 0x1060 rbp 0x1068, its frame at 0x38 handler false\r\n",
+    "stdout_base64": "dmVyc2lvbiAzDQogIGF0IGJ5dGUgMDogZ29lcyBvbiBhdCAweDEwMzggd2l0aCB0aGUgc3RhY2sgYXQgMHg0MCwgcmJ4IDB4YiByYnAgMHg1LCBpdHMgZnJhbWUgYXQgMHgzOCBoYW5kbGVyIGZhbHNlDQogIGF0IGJ5dGUgMTogZ29lcyBvbiBhdCAweDEwMzggd2l0aCB0aGUgc3RhY2sgYXQgMHg0MCwgcmJ4IDB4YiByYnAgMHgxMDMwLCBpdHMgZnJhbWUgYXQgMHgzMCBoYW5kbGVyIGZhbHNlDQogIGF0IGJ5dGUgMjogZ29lcyBvbiBhdCAweDEwMzggd2l0aCB0aGUgc3RhY2sgYXQgMHg0MCwgcmJ4IDB4MTAyOCByYnAgMHgxMDMwLCBpdHMgZnJhbWUgYXQgMHgyOCBoYW5kbGVyIGZhbHNlDQogIGF0IGJ5dGUgNjogZ29lcyBvbiBhdCAweDEwMzggd2l0aCB0aGUgc3RhY2sgYXQgMHg0MCwgcmJ4IDB4MTAyOCByYnAgMHgxMDMwLCBpdHMgZnJhbWUgYXQgMHgwIGhhbmRsZXIgZmFsc2UNCiAgYXQgYnl0ZSA3OiBnb2VzIG9uIGF0IDB4MTAzOCB3aXRoIHRoZSBzdGFjayBhdCAweDQwLCByYnggMHgxMDI4IHJicCAweDEwMzAsIGl0cyBmcmFtZSBhdCAweDAgaGFuZGxlciBmYWxzZQ0KICBhdCBieXRlIDExOiBnb2VzIG9uIGF0IDB4MTA2MCB3aXRoIHRoZSBzdGFjayBhdCAweDY4LCByYnggMHgxMDUwIHJicCAweDEwNTgsIGl0cyBmcmFtZSBhdCAweDI4IGhhbmRsZXIgZmFsc2UNCiAgYXQgYnl0ZSAxMjogZ29lcyBvbiBhdCAweDEwNjggd2l0aCB0aGUgc3RhY2sgYXQgMHg3MCwgcmJ4IDB4MTA1OCByYnAgMHgxMDYwLCBpdHMgZnJhbWUgYXQgMHgzMCBoYW5kbGVyIGZhbHNlDQogIGF0IGJ5dGUgMTM6IGdvZXMgb24gYXQgMHgxMDcwIHdpdGggdGhlIHN0YWNrIGF0IDB4NzgsIHJieCAweDEwNjAgcmJwIDB4MTA2OCwgaXRzIGZyYW1lIGF0IDB4MzggaGFuZGxlciBmYWxzZQ0K",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

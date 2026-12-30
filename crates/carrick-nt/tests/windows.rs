@@ -12,9 +12,9 @@ use carrick_conformance_nt::{
         LEFT_TO_RUN, LEFT_TWICE, LIBRARY_NAMES, LIST_FAILS, MEMORY_PAGES, MORE_ANSWERS,
         MUTEX_EDGES, NODE_PRINTS, NODE_READS, NULL_DEVICE, ODD_UNWINDS, ONE_AT_A_TIME, OWN_CODE,
         RETURNS, RUNTIME_CALLS, RUST_ASKS, RUST_NAMES, SECTION_WAITS, SLOT_ENDS, SLOT_EXITS,
-        SLOT_FREES, SLOT_LEAVES, SLOT_OTHERS, SLOT_SETS, SMALL_ANSWERS, START_STATE, TEXT_FLAGS,
-        TEXT_RULES, THREAD_RULES, THREAD_STOPS, TIMER_RULES, TLS_RULES, UNWINDING, WHAT_FOLLOWS,
-        WIDE_EXIT, WINSOCK_START, WRITE_EDGES, root,
+        SLOT_FREES, SLOT_LEAVES, SLOT_OTHERS, SLOT_SETS, SMALL_ANSWERS, START_STATE, STEP_EDGES,
+        TEXT_FLAGS, TEXT_RULES, THREAD_RULES, THREAD_STOPS, TIMER_RULES, TLS_RULES, UNWINDING,
+        WHAT_FOLLOWS, WIDE_EXIT, WINSOCK_START, WRITE_EDGES, root,
     },
     receipt::OracleReceipt,
 };
@@ -1500,6 +1500,36 @@ fn a_table_may_stay_without_its_memory() {
         assert_eq!((its.end.how, its.end.code), (How::Exited, 0));
         nothing_is_left(machine);
     })
+}
+/// One step up out of each byte of a function, with unwind data of version 1 and 2. A handler that changes the registers with which the program goes on.
+/// And whom somebody finds in the later parts of a function.
+///
+/// The program can jump far too, and nobody has the function for that here. Without that word it never calls it.
+#[test]
+fn a_step_up_goes_as_on_windows() {
+    for name in ["step_edges", "step_edges-changes", "step_edges-parts"] {
+        alone(move || {
+            let path = format!(r"C:\{}", STEP_EDGES.file);
+            let mut files = Folder::default();
+            files
+                .file(STEP_EDGES.file, STEP_EDGES.read())
+                .expect("a name");
+            let program = Program::from_files_if_missing(&path, &files, IfMissing::EndsWhenCalled);
+            let program = program.expect("it can start");
+            let receipt = recorded(name);
+            let told = Parameters {
+                path,
+                command_line: receipt.execution.command.join(" "),
+                ..Parameters::default()
+            };
+            let machine = machine(1);
+            let its = run(&machine, program.launch(&told).expect("it can start"));
+            let says = String::from_utf8(its.stdout.bytes).expect("a text");
+            assert_eq!(says, receipt.execution.stdout_raw, "{name}");
+            assert_eq!((its.end.how, its.end.code), (How::Exited, 0));
+            nothing_is_left(machine);
+        })
+    }
 }
 /// The work says itself how it ended, or an exception leaves it. And a condition for which somebody sleeps as the program ends.
 #[test]

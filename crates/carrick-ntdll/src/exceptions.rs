@@ -347,7 +347,7 @@ impl Program for Hearing {
             answer
         })
     }
-    fn ask_left(&mut self, its: &Left<'_, '_>) -> Says<'_> {
+    fn ask_left(&mut self, its: &Left<'_, '_>, lands_with: &mut Registers) -> Says<'_> {
         if let Some(says) = Self::is_ours(its.handler, its.established) {
             return says;
         }
@@ -363,7 +363,7 @@ impl Program for Hearing {
             told,
         };
         // SAFETY: as above.
-        Says::Answer(unsafe {
+        let answer = unsafe {
             (*self.record).flags = its.flags();
             leaves(
                 self.record,
@@ -373,7 +373,11 @@ impl Program for Hearing {
                 its.handler.0,
                 &keeps,
             )
-        })
+        };
+        if its.lands_here {
+            *lands_with = Registers::of(&of_the_frame)
+        }
+        Says::Answer(answer)
     }
     fn ask_filter(&mut self) -> Option<i32> {
         let (_, [filter, _]) = asks(NtServiceId::TellsFilter, [0; 4]);
@@ -1119,7 +1123,8 @@ unsafe extern "system" fn carrick_step_up(
         // Code that the program has written itself is only known by the function.
         let module = known.with(CodeVa(at)).or_else(|| known.with(base));
         let module = module.filter(|its| its.base() == base);
-        let found = module.and_then(|module| {
+        let one = || Module::of_one(base, function, |CodeVa(at)| byte_if_there(at));
+        let found = Some(module.unwrap_or_else(one)).and_then(|module| {
             let frame = module.unwind_in(function, &mut registers, kind, steps, &mut read);
             let frame = frame.ok()?;
             let handler = frame.handler.filter(|_| handles & 3 != 0);

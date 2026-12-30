@@ -135,8 +135,9 @@ pub trait Program {
     fn ask(&mut self, handler: CodeVa) -> i32;
     /// Calls the handler of a frame.
     fn ask_frame(&mut self, its: &Asked<'_, '_>) -> Says<'_>;
-    /// Calls the handler of a frame that the program leaves.
-    fn ask_left(&mut self, its: &Left<'_, '_>) -> Says<'_>;
+    /// Calls the handler of a frame that the program leaves. If the program goes on there ([`Left::lands_here`]), the handler may have changed the
+    /// frame's registers. They go to `lands_with`, and the program goes on with them (`step_edges-changes.json`).
+    fn ask_left(&mut self, its: &Left<'_, '_>, lands_with: &mut Registers) -> Says<'_>;
     /// Calls the filter for what nobody handles. `None` if the program has set none.
     fn ask_filter(&mut self) -> Option<i32>;
     /// From now on the handlers hear of this exception instead, and nobody can go on after it. It's a new one: its place isn't the program's,

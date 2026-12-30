@@ -49,6 +49,12 @@ record! {
         kind_and_info: u8,
     }
 }
+impl Code {
+    /// `UWOP_EPILOG`.
+    fn is_an_epilogue(&self) -> bool {
+        self.kind_and_info & 15 == 6
+    }
+}
 const _: () = {
     laid_out(size_of::<Function>() == 12);
     laid_out(size_of::<Head>() == 4);
@@ -57,6 +63,12 @@ const _: () = {
 impl Function {
     fn has(&self, at: Rva) -> bool {
         (self.begins..self.ends).contains(&at)
+    }
+    /// If the lowest bit is set, another entry of the list says all of it, and this is where that one is (`step_edges-parts.json`). It isn't
+    /// followed twice.
+    fn is_said_elsewhere(&self) -> Option<Rva> {
+        let Rva(at) = self.unwinds;
+        (at & 1 != 0 && !wrong!(TheLowestBitIsAPlace)).then_some(Rva(at & !1))
     }
 }
 
@@ -124,7 +136,7 @@ pub enum BadUnwind {
     Stack(StackVa),
     /// The unwind data isn't in the image, or it stops in the middle.
     Data(Rva),
-    /// It has another version than 1.
+    /// It has another version than 1 and 2, or somebody has put version 2 together in a way that nobody has asked Windows about.
     Version,
     /// No page describes such a code.
     Code,
@@ -185,7 +197,9 @@ enum Lies<'a> {
     Written {
         /// Bare: how many bytes its range has.
         len: u32,
-        /// The one function that somebody has looked for, and where the list has it.
+        /// The addresses of the one function that somebody has looked for.
+        its_own: Function,
+        /// What is said of it, and where the list has that. It may be said of another one.
         function: Function,
         listed_at: CodeVa,
         reads: Reads,
@@ -236,14 +250,34 @@ impl<'a> Module<'a> {
             Some((its, Cursor::new(&bytes).take()?))
         };
         let count = carrick_wire::index(table.count.into());
-        let (listed_at, function) = find(place, count, entry)?;
+        let (listed_at, its_own) = find(place, count, entry)?;
+        let (listed_at, function) = match its_own.is_said_elsewhere() {
+            None => (listed_at, its_own),
+            Some(Rva(at)) => {
+                let its = CodeVa(base.0.checked_add(at.into())?);
+                let bytes = reads_all::<{ size_of::<Function>() }>(its, reads)?;
+                (its, Cursor::new(&bytes).take()?)
+            }
+        };
         let lies = Lies::Written {
             len: u32::try_from(len).unwrap_or(u32::MAX),
+            its_own,
             function,
             listed_at,
             reads,
         };
         Some(Module { base, lies })
+    }
+    /// Code with which a program has nothing but one function, as it says itself with `RtlVirtualUnwind`. No list has it (`step_edges.json`).
+    pub fn of_one(base: CodeVa, function: Function, reads: Reads) -> Module<'a> {
+        let lies = Lies::Written {
+            len: u32::MAX,
+            its_own: function,
+            function,
+            listed_at: base,
+            reads,
+        };
+        Module { base, lies }
     }
     /// Where it lies.
     pub fn base(&self) -> CodeVa {
@@ -279,18 +313,23 @@ impl<'a> Module<'a> {
                 ..
             } => {
                 let count = functions.len().div_euclid(size_of::<Function>());
-                find(at, count, |number| {
+                let (listed_at, its) = find(at, count, |number| {
                     let before = number.checked_mul(size_of::<Function>())?;
                     let its = Cursor::starting(functions, before)?.take()?;
                     let listed_at = functions_at.behind(u32::try_from(before).ok()?)?;
                     Some((self.address(listed_at), its))
-                })
+                })?;
+                match its.is_said_elsewhere() {
+                    None => Some((listed_at, its)),
+                    Some(at) => Some((self.address(at), self.at(at).ok()?.take()?)),
+                }
             }
             Lies::Written {
+                its_own,
                 function,
                 listed_at,
                 ..
-            } => function.has(at).then_some((listed_at, function)),
+            } => its_own.has(at).then_some((listed_at, function)),
         }
     }
     /// The entry in which a function begins, if this one is only a later part of it.
@@ -377,20 +416,31 @@ impl<'a> Module<'a> {
         function: Function,
     ) -> Result<Frame, BadUnwind> {
         match self.lies {
-            Lies::Image { .. } => self.leave_image(stack, handles, steps, at, function),
+            Lies::Image { .. } => up(|climb| match climb {
+                None => self.begins(stack, handles, steps, at, function),
+                Some((next, climb)) => self.goes_on(stack, handles, steps, next, climb),
+            }),
             Lies::Written { reads, .. } => {
-                Copied::new(self.base, at, function, reads).leave(stack, handles, steps)
+                let mut copy = Copied::new(self.base, at, function, reads);
+                up(|climb| match climb {
+                    None => copy.with(|its| its.begins(stack, handles, steps, at, function)),
+                    Some((next, climb)) => {
+                        copy.says(next.unwinds, reads);
+                        copy.with(|its| its.goes_on(stack, handles, steps, next, climb))
+                    }
+                })
             }
         }
     }
-    fn leave_image<R: FnMut(StackVa) -> Option<u64>>(
+    /// Undoes what this function's own entry says.
+    fn begins<R: FnMut(StackVa) -> Option<u64>>(
         &self,
         stack: &mut Stack<'_, R>,
         handles: Handles,
         steps: &mut Steps,
         at: Rva,
         function: Function,
-    ) -> Result<Frame, BadUnwind> {
+    ) -> Result<Goes, BadUnwind> {
         let entry = Entry::read(self, function.unwinds)?;
         steps.spend(entry.costs()).ok_or(BadUnwind::TooLong)?;
         // How much of the prologue has run: all of it, or as far as the program has come. The page counts the place right behind it as a
@@ -399,55 +449,101 @@ impl<'a> Module<'a> {
         let done = u8::try_from(behind)
             .ok()
             .filter(|behind| *behind < entry.head.prologue && !wrong!(TheWholePrologueHasRun));
-        if done.is_none()
-            && !wrong!(AnEpilogueIsAsTheRest)
-            && let Some(epilogue) = Epilogue::read(self, at, function, entry.frame())
-        {
-            return epilogue.finish(stack);
+        if done.is_none() {
+            if let Some(far) = entry.far_into_an_epilogue(at, function) {
+                return entry.finish(stack, far).map(Goes::Up);
+            }
+            if entry.is_known_by_its_instructions()
+                && !wrong!(AnEpilogueIsAsTheRest)
+                && let Some(epilogue) = Epilogue::read(self, at, function, entry.frame())
+            {
+                return epilogue.finish(stack).map(Goes::Up);
+            }
         }
-        let established = entry.established(stack.registers, done)?;
-        let (handler, left_by) = self.undo_all(stack, handles, steps, entry, done)?;
-        // Only if the program was behind the prologue.
-        let handler = handler.filter(|_| done.is_none());
-        let handler = handler.map(|(code, data)| (function, self.address(code), data));
-        Ok(Frame {
-            established,
-            handler,
-            left_by,
-        })
+        let climb = Climb {
+            function,
+            established: entry.established(stack.registers, done)?,
+            left_by: LeftBy::ACall,
+            done,
+        };
+        self.undoes(stack, handles, entry, done, climb)
     }
-    /// Undoes what has run of this entry's prologue, and all of those before it. The handler stands in the first one.
-    fn undo_all<R: FnMut(StackVa) -> Option<u64>>(
+    /// The same for an entry in which that one goes on. All of its prologue came before.
+    fn goes_on<R: FnMut(StackVa) -> Option<u64>>(
         &self,
         stack: &mut Stack<'_, R>,
         handles: Handles,
         steps: &mut Steps,
-        mut entry: Entry<'a>,
-        mut done: Option<u8>,
-    ) -> Result<(Option<(Rva, Rva)>, LeftBy), BadUnwind> {
-        let mut left_by = LeftBy::ACall;
-        for _ in 0..=LONGEST_CHAIN {
-            if entry.undo(stack, done)? {
-                left_by = LeftBy::AnException
-            }
-            let Some(next) = entry.goes_on_in(self)? else {
-                match left_by {
-                    LeftBy::ACall => stack.returns()?,
-                    LeftBy::AnException => {}
-                }
-                return Ok((entry.handler(self, handles)?, left_by));
-            };
-            if wrong!(AChainIsCut) {
-                stack.returns()?;
-                return Ok((None, left_by));
-            }
-            // All of that one's prologue came before this one's.
-            entry = Entry::read(self, next.unwinds)?;
-            steps.spend(entry.costs()).ok_or(BadUnwind::TooLong)?;
-            done = None;
-        }
-        Err(BadUnwind::Chain)
+        next: Function,
+        climb: Climb,
+    ) -> Result<Goes, BadUnwind> {
+        let entry = Entry::read(self, next.unwinds)?;
+        steps.spend(entry.costs()).ok_or(BadUnwind::TooLong)?;
+        self.undoes(stack, handles, entry, None, climb)
     }
+    fn undoes<R: FnMut(StackVa) -> Option<u64>>(
+        &self,
+        stack: &mut Stack<'_, R>,
+        handles: Handles,
+        entry: Entry<'a>,
+        done: Option<u8>,
+        mut climb: Climb,
+    ) -> Result<Goes, BadUnwind> {
+        if entry.undo(stack, done)? {
+            climb.left_by = LeftBy::AnException
+        }
+        let next = entry.goes_on_in(self)?;
+        if let Some(next) = next
+            && !wrong!(AChainIsCut)
+        {
+            return Ok(Goes::On(next, climb));
+        }
+        match climb.left_by {
+            LeftBy::ACall => stack.returns()?,
+            LeftBy::AnException => {}
+        }
+        // The handler stands in the first part. It's asked only if the program was behind the prologue.
+        let handler = match next {
+            None => entry.handler(self, handles)?,
+            Some(_) => None,
+        };
+        let handler = handler.filter(|_| climb.done.is_none());
+        let handler = handler.map(|(code, data)| (climb.function, self.address(code), data));
+        Ok(Goes::Up(Frame {
+            established: climb.established,
+            handler,
+            left_by: climb.left_by,
+        }))
+    }
+}
+/// A step up that has more than one entry.
+struct Climb {
+    /// The function where it has begun.
+    function: Function,
+    established: StackVa,
+    left_by: LeftBy,
+    /// Bare: as in [`Entry::each_done`], for the first entry.
+    done: Option<u8>,
+}
+/// Where one entry leads.
+enum Goes {
+    /// To the caller.
+    Up(Frame),
+    /// To another entry of the same function.
+    On(Function, Climb),
+}
+/// From one entry to the next, up to the caller.
+fn up(
+    mut goes: impl FnMut(Option<(Function, Climb)>) -> Result<Goes, BadUnwind>,
+) -> Result<Frame, BadUnwind> {
+    let mut climb = None;
+    for _ in 0..=LONGEST_CHAIN {
+        match goes(climb)? {
+            Goes::Up(frame) => return Ok(frame),
+            Goes::On(next, its) => climb = Some((next, its)),
+        }
+    }
+    Err(BadUnwind::Chain)
 }
 
 /// Looks for the function with this address in a list that is in the order of its addresses.
@@ -476,12 +572,13 @@ fn find(
 
 /// What one step up needs of code that a program has written itself. **It's on the stack only for that one step,** and never below a handler.
 ///
-/// An entry that goes on in another one has no way up here: that one isn't in the copy.
+/// If an entry goes on in another one, that one comes to the same place.
 struct Copied {
     base: CodeVa,
     at: Rva,
     function: Function,
-    /// What is said of the function, and how much of it there is.
+    /// What is said of the function, where that is, and how much of it there is.
+    said_at: Rva,
     said: [u8; Copied::LONGEST_SAID],
     said_len: usize,
     /// The next instructions: an epilogue is known by them.
@@ -489,8 +586,8 @@ struct Copied {
     code_len: usize,
 }
 impl Copied {
-    /// The head, 255 codes and one more that fills them up, and the handler's address.
-    const LONGEST_SAID: usize = 4 + 256 * 2 + 4;
+    /// The head, 255 codes and one more that fills them up, and the entry where it goes on.
+    const LONGEST_SAID: usize = 4 + 256 * 2 + 12;
     /// `lea rsp`, a pop for each register, and a jump: 8, 16 times 2, and 7 bytes.
     const LONGEST_EPILOGUE: usize = 48;
     #[inline(never)]
@@ -499,6 +596,7 @@ impl Copied {
             base,
             at,
             function,
+            said_at: function.unwinds,
             said: [0; Self::LONGEST_SAID],
             said_len: 0,
             code: [0; Self::LONGEST_EPILOGUE],
@@ -509,14 +607,9 @@ impl Copied {
     }
     #[inline(never)]
     fn fill(&mut self, reads: Reads) {
-        let (at, function) = (self.at, self.function);
-        let from = |Rva(at)| self.base.0.saturating_add(at.into());
-        let its_data = from(function.unwinds);
-        let its_code = from(at);
-        self.said_len = copies(its_data, &mut self.said, (0, size_of::<Head>()), reads);
-        let to = self.said_to();
-        self.said_len = copies(its_data, &mut self.said, (self.said_len, to), reads);
-        let left = function.ends.0.saturating_sub(at.0);
+        self.says(self.function.unwinds, reads);
+        let its_code = self.address(self.at);
+        let left = self.function.ends.0.saturating_sub(self.at.0);
         let left = if wrong!(CodeIsCopiedPastItsEnd) {
             u32::MAX
         } else {
@@ -526,6 +619,17 @@ impl Copied {
             let to = carrick_wire::index(left.into());
             self.code_len = copies(its_code, &mut self.code, (0, to), reads)
         }
+    }
+    fn address(&self, Rva(at): Rva) -> u64 {
+        self.base.0.saturating_add(at.into())
+    }
+    /// The data that is there, in place of any other.
+    fn says(&mut self, at: Rva, reads: Reads) {
+        let its_data = self.address(at);
+        self.said_at = at;
+        self.said_len = copies(its_data, &mut self.said, (0, size_of::<Head>()), reads);
+        let to = self.said_to();
+        self.said_len = copies(its_data, &mut self.said, (self.said_len, to), reads)
     }
     /// How far the data goes, as its head says. Nobody reads behind that: a page that ends the program, or that is used up once somebody
     /// touches it, may follow. 0 if there is no head.
@@ -543,25 +647,25 @@ impl Copied {
         }
         let its_codes = usize::from(head.codes).saturating_mul(size_of::<Code>());
         let its_end = size_of::<Head>().saturating_add(its_codes);
+        let flags = head.version_and_flags >> 3;
         let has_handler = [Handles::Exceptions, Handles::Unwinding]
             .into_iter()
-            .any(|handles| head.version_and_flags >> 3 & handles.flag() != 0);
-        if has_handler {
-            its_end.next_multiple_of(4).saturating_add(size_of::<Rva>())
+            .any(|handles| flags & handles.flag() != 0);
+        let more = if flags & CHAINED != 0 {
+            size_of::<Function>()
+        } else if has_handler {
+            size_of::<Rva>()
         } else {
-            its_end
-        }
+            return its_end;
+        };
+        its_end.next_multiple_of(4).saturating_add(more)
     }
+    /// The function, as if it were in an image.
     #[inline(never)]
-    fn leave<R: FnMut(StackVa) -> Option<u64>>(
-        &self,
-        stack: &mut Stack<'_, R>,
-        handles: Handles,
-        steps: &mut Steps,
-    ) -> Result<Frame, BadUnwind> {
-        let said = [part(self.function.unwinds, &self.said, self.said_len)];
+    fn with<T>(&self, asks: impl FnOnce(&Module<'_>) -> T) -> T {
+        let said = [part(self.said_at, &self.said, self.said_len)];
         let code = [part(self.at, &self.code, self.code_len)];
-        let module = Module {
+        asks(&Module {
             base: self.base,
             lies: Lies::Image {
                 image: Image::in_file(&said),
@@ -569,8 +673,7 @@ impl Copied {
                 functions: bytes_of(&self.function),
                 functions_at: Rva(0),
             },
-        };
-        module.leave_image(stack, handles, steps, self.at, self.function)
+        })
     }
 }
 /// Bare: a count of bytes. Those behind them were never there.
@@ -637,6 +740,9 @@ impl FrameRegister {
 struct Entry<'a> {
     at: Rva,
     head: Head,
+    /// Where version 2 has the function's epilogues. They come first.
+    epilogues: Cursor<'a>,
+    /// What the prologue has done.
     codes: Cursor<'a>,
 }
 impl<'a> Entry<'a> {
@@ -644,15 +750,26 @@ impl<'a> Entry<'a> {
         let bad = BadUnwind::Data(at);
         let mut data = module.at(at)?;
         let head: Head = data.take().ok_or(bad)?;
-        if head.version_and_flags & 7 != 1 {
-            return Err(BadUnwind::Version);
-        }
+        let has_epilogues = match head.version_and_flags & 7 {
+            1 => false,
+            2 => true,
+            _ => return Err(BadUnwind::Version),
+        };
         let len = u32::from(head.codes) * 2;
         let codes = data.bytes(carrick_wire::index(u64::from(len))).ok_or(bad)?;
+        let epilogues = Cursor::new(codes);
+        let mut codes = epilogues;
+        if has_epilogues {
+            let mut next = codes;
+            while next.take().is_some_and(|its: Code| its.is_an_epilogue()) {
+                codes = next
+            }
+        }
         let entry = Entry {
             at,
             head,
-            codes: Cursor::new(codes),
+            epilogues,
+            codes,
         };
         if wrong!(SomethingAlwaysFollows) {
             entry.behind(module)?;
@@ -680,6 +797,74 @@ impl<'a> Entry<'a> {
         (which != 0).then(|| FrameRegister {
             which: Register::numbered(which),
             above: u64::from(self.head.frame >> 4) * 16,
+        })
+    }
+    /// Version 2 says where the epilogues are. Nobody looks at its instructions, also if it doesn't say a word of an epilogue (`step_edges.json`).
+    fn is_known_by_its_instructions(&self) -> bool {
+        self.head.version_and_flags & 7 == 1 || wrong!(AnEpilogueIsWhatLooksLikeOne)
+    }
+    /// How far the program has come in one of the epilogues that version 2 names. `None` if it's in none of them.
+    ///
+    /// The first code has the length of each. Its lowest bit says that one of them ends with the function. Each of the others says how far before the
+    /// function's end one begins, and 0 only fills up. LLVM writes them so (`MCWin64EH.cpp` and `X86WinEHUnwindV2.cpp` in `llvmorg-21.1.0`), and
+    /// `step_edges.json` has what Windows makes of them.
+    ///
+    /// Bare: a count of bytes.
+    fn far_into_an_epilogue(&self, at: Rva, function: Function) -> Option<u32> {
+        let mut codes = self.epilogues;
+        let mut next = || {
+            let its = codes.take::<Code>()?;
+            (self.head.version_and_flags & 7 == 2 && its.is_an_epilogue()).then_some(its)
+        };
+        let first = next()?;
+        let len = u32::from(first.behind);
+        let left = function.ends.0.checked_sub(at.0)?;
+        // How far before the end it begins, if the program is in there.
+        let into = |from: u32| from.checked_sub(left).filter(|into| *into < len);
+        if first.kind_and_info >> 4 & 1 != 0
+            && let Some(far) = into(len)
+        {
+            return Some(far);
+        }
+        core::iter::from_fn(next).find_map(|its| {
+            let from = u32::from(its.behind) | u32::from(its.kind_and_info >> 4) << 8;
+            into(from).filter(|_| from != 0)
+        })
+    }
+    /// The rest of such an epilogue: it pops what the prologue has pushed, and returns. The room was given back before it.
+    ///
+    /// Bare: how many bytes of it have run.
+    fn finish<R: FnMut(StackVa) -> Option<u64>>(
+        &self,
+        stack: &mut Stack<'_, R>,
+        far: u32,
+    ) -> Result<Frame, BadUnwind> {
+        if self.flags() & CHAINED != 0 {
+            // Nobody has asked Windows whether the other parts' registers are popped here too.
+            return Err(BadUnwind::Version);
+        }
+        let established = stack.registers.sp();
+        let mut ran = 0u32;
+        for undo in self.each_done(None) {
+            if let Undo::Pushed(which) = undo? {
+                // The upper eight need one more byte.
+                let is_upper = Register::ALL.iter().skip(8).any(|its| *its == which);
+                if ran >= far || wrong!(EveryPopIsStillToCome) {
+                    stack.pop_into(which)?
+                }
+                ran = ran.saturating_add(if is_upper { 2 } else { 1 })
+            }
+        }
+        let established = if self.frame().is_some() {
+            stack.registers.sp()
+        } else {
+            established
+        };
+        stack.returns()?;
+        Ok(Frame {
+            established,
+            handler: None,
+            left_by: LeftBy::ACall,
         })
     }
     /// The codes that count, from the last instruction of the prologue to the first.
