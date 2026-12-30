@@ -1,12 +1,51 @@
 //! How a program finds a library, and a function in it, by their names (`library_names.json`).
 use crate::large_name;
 use carrick_nt_abi::{
-    Image, Rva, Win32Error,
+    Image, Numbers, Rva, Win32Error,
     exports::{ExportDirectory, OURS},
 };
 use carrick_wire::wrong;
 
 const POINT: u16 = b'.' as u16;
+
+/// How somebody asks a library for a function.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Called<'a> {
+    /// Bare: whatever has been written there. "The spelling and case" must be the library's.
+    Name(&'a [u8]),
+    /// Bare: a number that only this library gives a meaning.
+    Number(u16),
+}
+impl Called<'_> {
+    /// What a program hears if a library doesn't have it (`library_names.json`).
+    const fn missing(self) -> Win32Error {
+        match self {
+            Called::Name(_) => Win32Error::PROC_NOT_FOUND,
+            Called::Number(_) => Win32Error::INVALID_ORDINAL,
+        }
+    }
+}
+/// What a library says of a function.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Found<'a> {
+    /// It has it, at this place.
+    Here(Rva),
+    /// "This is a forwarder RVA": another library has it.
+    Elsewhere {
+        /// Bare: its name, mostly without `.dll`.
+        library: &'a [u8],
+        /// What it's called there.
+        wanted: Called<'a>,
+    },
+}
+/// How long a text may be that sends somebody on: the name of a file and the name of a function.
+///
+/// Bare: a count of bytes. Microsoft's pages have no limit for the second one.
+const MOST_OF_A_TEXT: usize = 4096;
+/// How often somebody is sent on, at most. The host has the same limit for a file's list of imports.
+///
+/// Bare: a count.
+const MOST_TIMES: usize = 16;
 
 /// A library that lies in memory.
 #[derive(Clone, Copy, Debug)]
@@ -15,26 +54,40 @@ pub struct Library<'a> {
     exports: Rva,
     /// Bare: a count of bytes.
     len: u32,
+    numbers: Numbers,
 }
 impl<'a> Library<'a> {
-    /// `exports` is where its list of functions begins, and `len` how long that is.
+    /// `exports` is where its list of functions begins, and `len` how long that is. `numbers` says whether the numbers in it are right.
     ///
     /// Bare: a count of bytes.
-    pub fn new(image: Image<'a>, exports: Rva, len: u32) -> Library<'a> {
+    pub fn new(image: Image<'a>, exports: Rva, len: u32, numbers: Numbers) -> Library<'a> {
         Library {
             image,
             exports,
             len,
+            numbers,
         }
     }
     fn says(&self) -> Option<ExportDirectory> {
         self.image.at(self.exports)?.take()
     }
-    /// Where a function begins. "The spelling and case" must be the library's. What is only for ourselves isn't there, and neither is one that
-    /// lives in another library: nobody goes on to that one yet.
-    ///
-    /// Bare: what a program has written.
-    pub fn function(&self, wanted: &[u8]) -> Option<Rva> {
+    /// What it says of a function. What is only for ourselves isn't there, and no number of a library of ours is right.
+    pub fn function(&self, wanted: Called<'_>) -> Option<Found<'a>> {
+        match wanted {
+            Called::Name(name) => self.by_name(name),
+            Called::Number(_) if self.numbers != Numbers::OF_ITS_FILE => None,
+            Called::Number(number) => {
+                let its = self.says()?;
+                let first = if wrong!(NumbersBeginAtNothing) {
+                    0
+                } else {
+                    its.ordinal_base
+                };
+                self.nth(&its, u32::from(number).checked_sub(first)?)
+            }
+        }
+    }
+    fn by_name(&self, wanted: &[u8]) -> Option<Found<'a>> {
         if wanted.starts_with(OURS.as_bytes()) && !wrong!(OurOwnFunctionsAreFound) {
             return None;
         }
@@ -44,19 +97,64 @@ impl<'a> Library<'a> {
         for _ in 0..its.num_names {
             let (name, number) = (names.take::<Rva>()?, numbers.take::<u16>()?);
             let name = self.image.at(name)?.text(wanted.len());
-            if name != Ok(wanted) {
-                continue;
+            if name == Ok(wanted) {
+                return self.nth(&its, number.into());
             }
-            if u32::from(number) >= its.num_functions && !wrong!(ATableHasNoEnd) {
-                return None;
-            }
-            let entry = u32::from(number).checked_mul(4)?;
-            let at: Rva = self.image.at(its.functions.behind(entry)?)?.take()?;
-            let is_elsewhere = at.after(self.exports).is_some_and(|into| into < self.len);
-            let is_a_place = at != Rva(0) && (!is_elsewhere || wrong!(ATextIsAFunction));
-            return is_a_place.then_some(at);
         }
         None
+    }
+    /// The one at this place in its list.
+    ///
+    /// Bare: counted from 0.
+    fn nth(&self, its: &ExportDirectory, nth: u32) -> Option<Found<'a>> {
+        if nth >= its.num_functions && !wrong!(ATableHasNoEnd) {
+            return None;
+        }
+        let entry = nth.checked_mul(4)?;
+        let at: Rva = self.image.at(its.functions.behind(entry)?)?.take()?;
+        if at == Rva(0) {
+            return None;
+        }
+        let is_elsewhere = at.after(self.exports).is_some_and(|into| into < self.len);
+        if !is_elsewhere || wrong!(ATextIsAFunction) {
+            return Some(Found::Here(at));
+        }
+        let text = self.image.at(at)?.text(MOST_OF_A_TEXT).ok()?;
+        let point = text.iter().position(|byte| *byte == b'.')?;
+        let (library, function) = text.split_at_checked(point)?;
+        let (_, function) = function.split_first()?;
+        let wanted = match function.split_first()? {
+            (b'#', number) => {
+                Called::Number(core::str::from_utf8(number).ok()?.parse::<u16>().ok()?)
+            }
+            _ => Called::Name(function),
+        };
+        Some(Found::Elsewhere { library, wanted })
+    }
+    /// Which library has a function, and where in it. That's this one, or another one to which it sends whoever asks. `other` finds a library by its name,
+    /// if it's there: nobody loads one for this. `who` stands for this one, and `other` says who another one is.
+    pub fn follows<Who>(
+        self,
+        who: Who,
+        wanted: Called<'a>,
+        other: impl Fn(&[u8]) -> Option<(Who, Library<'a>)>,
+    ) -> Result<(Who, Rva), Win32Error> {
+        let (mut who, mut its, mut wanted) = (who, self, wanted);
+        let most = if wrong!(OnceIsEnough) { 1 } else { MOST_TIMES };
+        // The last one may only have it itself.
+        for _ in 0..=most {
+            match its.function(wanted).ok_or(wanted.missing())? {
+                Found::Here(at) => return Ok((who, at)),
+                Found::Elsewhere {
+                    library,
+                    wanted: next,
+                } => {
+                    (who, its) = other(library).ok_or(Win32Error::MOD_NOT_FOUND)?;
+                    wanted = next
+                }
+            }
+        }
+        Err(Win32Error::PROC_NOT_FOUND)
     }
 }
 /// Whether a program means the library whose file has this path. Small and large letters are the same, as in any name of a file.

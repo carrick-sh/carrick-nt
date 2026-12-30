@@ -2,9 +2,13 @@
 //!
 //! **All libraries are there from the program's beginning and stay to its end:** ours, and those that a file names. So nobody loads one or takes one
 //! away, and this only looks for it.
-use crate::{gives, process, text, texts::wide_name, SetLastError};
-use carrick_nt_abi::{GuestVa, Image, LoadedImage, NtHandle, Numbers, UnicodeString, Win32Error};
-use carrick_nt_user::{fits, in_folder, is_a_set, means, Finds, Library, BEHIND_THE_SETS};
+use crate::{
+    gives, process, text,
+    texts::{wide_name, NAME},
+    SetLastError,
+};
+use carrick_nt_abi::{GuestVa, Image, LoadedImage, NtHandle, UnicodeString, Win32Error};
+use carrick_nt_user::{fits, in_folder, is_a_set, means, Called, Finds, Library, BEHIND_THE_SETS};
 
 /// "C:\Windows\system32", as Windows writes it itself (`library_names.json`).
 const SYSTEM_FOLDER: &[u8] = br"C:\Windows\system32";
@@ -55,16 +59,23 @@ unsafe fn library(its: &LoadedImage) -> Library<'static> {
         reason = "an image is an address and a length"
     )]
     let bytes = core::slice::from_raw_parts(its.base.as_u64() as *const u8, its.len as usize);
-    Library::new(Image::in_memory(bytes), its.exports, its.exports_len)
+    Library::new(
+        Image::in_memory(bytes),
+        its.exports,
+        its.exports_len,
+        its.numbers,
+    )
 }
 unsafe fn by_its_name(name: *const u16) -> Option<GuestVa> {
-    let name = text(name);
+    with_the_name(text(name)).map(|its| its.base)
+}
+unsafe fn with_the_name(name: &[u16]) -> Option<&'static LoadedImage> {
     let wanted = if is_a_set(name) { &KERNELBASE } else { name };
     let its = images().iter().find(|its| means(wanted, path(&its.path)))?;
     // `kernel32.dll` isn't in that folder, says the Windows of our recordings, and nobody has asked where it is (`more_answers.json`).
     let is_elsewhere =
         in_folder(name, SYSTEM_FOLDER).is_some() && means(&KERNEL32, path(&its.path));
-    (!is_elsewhere).then_some(its.base)
+    (!is_elsewhere).then_some(its)
 }
 /// Null, and the reason.
 fn no(why: Win32Error) -> GuestVa {
@@ -232,7 +243,9 @@ pub unsafe extern "system" fn FreeLibrary(library: GuestVa) -> i32 {
 /// Where a function is. Null, and the last error, if this library hasn't got it.
 ///
 /// "If this parameter is an ordinal value, it must be in the low-order word; the high-order word must be zero." Our functions have other numbers
-/// than Windows', so no number is right there. The numbers in somebody else's file are, and nobody has written that yet.
+/// than Windows', so no number is right there. The numbers in somebody else's file are.
+///
+/// If the library only says that another one has it, it's looked for there. That one has to be there already.
 ///
 /// Citations:
 /// - Microsoft Learn: GetProcAddress function
@@ -251,27 +264,36 @@ pub unsafe extern "system" fn GetProcAddress(module: GuestVa, name: *const u8) -
     let Some(its) = its else {
         return no(Win32Error::MOD_NOT_FOUND);
     };
-    if (name as u64) >> 16 == 0 {
-        let is_right = its.numbers == Numbers::OF_ITS_FILE;
-        return no(if is_right {
-            Win32Error::INVALID_FUNCTION
-        } else {
-            Win32Error::INVALID_ORDINAL
-        });
+    let wanted = match u16::try_from(name as u64) {
+        Ok(number) => Called::Number(number),
+        Err(_) => {
+            let mut len = 0;
+            while *name.add(len) != 0 {
+                len += 1;
+            }
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "a program's text is an address, and ends with a null"
+            )]
+            Called::Name(core::slice::from_raw_parts(name, len))
+        }
+    };
+    let found = library(its).follows(its, wanted, |name| {
+        let mut wide = [0; NAME];
+        let to = wide.get_mut(..name.len())?;
+        for (to, letter) in to.iter_mut().zip(name) {
+            *to = u16::from(*letter)
+        }
+        let its = with_the_name(to)?;
+        Some((its, library(its)))
+    });
+    match found {
+        Ok((its, at)) => {
+            let place = its.base.checked_add(at.0.into());
+            place.unwrap_or_else(|| no(Win32Error::PROC_NOT_FOUND))
+        }
+        Err(why) => no(why),
     }
-    let mut len = 0;
-    while *name.add(len) != 0 {
-        len += 1;
-    }
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "a program's text is an address, and ends with a null"
-    )]
-    let name = core::slice::from_raw_parts(name, len);
-    let its = library(its)
-        .function(name)
-        .and_then(|at| its.base.checked_add(at.0.into()));
-    its.unwrap_or_else(|| no(Win32Error::PROC_NOT_FOUND))
 }
 
 /// Where Windows' own libraries lie. Programs look there and nowhere else, so that nobody can give them another one.
