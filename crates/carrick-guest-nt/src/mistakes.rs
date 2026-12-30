@@ -350,6 +350,8 @@ carrick_wire::mistakes! {
     NullInAListIsAHandle => ["carrick-guest-nt objects::tests::a_child_gets_what_is_marked" says "null in a list means nothing"];
     /// A program says that the description of a new one has more bytes than any may have, and the kernel begins with it.
     ADescriptionHasNoLimit => ["carrick-nt a_new_programs_description_is_looked_at_first" says "a byte too many"];
+    /// A null in a list for a new program doesn't count as a step.
+    ANullIsNoStep => ["carrick-guest-nt children::tests::a_null_is_a_step_like_any_other" says "a null in the list is a step like any other"];
     /// The kernel copies a list for a new program, and the pages of the copy are nobody's.
     ACopyCountsForNobody => ["carrick-guest-nt children::tests::a_copy_counts_for_its_container" says "the copy of a list counts for its container"];
     /// A new program can't load, and the two places for its handles stay promised.

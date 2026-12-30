@@ -1,4 +1,4 @@
-//! What the copy of a list counts for, and that it goes back.
+//! What the copy of a list counts for, and that it goes back. And that a null in a list of handles counts as a step like any other.
 extern crate std;
 use super::*;
 use crate::{
@@ -6,10 +6,10 @@ use crate::{
     memory::{Kept, Kind, Regions, put},
 };
 use carrick_arch::{PAGE, Pages, VaRange};
-use carrick_kernel::Kinds;
+use carrick_kernel::{Kill, Kinds};
 use carrick_ladder::alone::alone;
 use carrick_mem::TakeError;
-use carrick_nt_abi::{PageKind, Protection};
+use carrick_nt_abi::{GuestVa, PageKind, Protection};
 use carrick_nt_payload::{Lie, Part, Region, Start, Stretch};
 use carrick_sync::{At, Locked, Top};
 use core::sync::atomic::{AtomicU32, Ordering::SeqCst};
@@ -92,6 +92,48 @@ impl Shared for Lists {
 fn a_copy_counts_for_its_container() {
     alone("children::tests::a_copy_counts_for_its_container", || {
         let mut all = Processes::of::<Lists>(1);
+        all.start(&[]);
+        assert_eq!(DONE.load(SeqCst), 1, "nobody looked");
+        all.stop()
+    })
+}
+/// It has been ended already, and then goes through a list of handles for a new program that has only nulls.
+struct Nulls(Kept<S>);
+impl Shared for Nulls {
+    fn new(_: &Kinds<S>, _: &mut At<'_, Top>) -> Result<Self, TakeError> {
+        Ok(Nulls(Locked::new(Regions::none())))
+    }
+    fn does(&'static self, cx: &mut Cx<'_, S>, _: &[u8]) -> Result<(), StartError> {
+        let pages = VaRange {
+            start: UserVa::new(AT).expect("in a program's half"),
+            pages: Pages(1),
+        };
+        let write = Protection::of(PageKind::Write);
+        // Nobody has written there, so all of it is null.
+        put(cx, &self.0, (pages, write), Some(Kind::Own))?;
+        let list = GuestVa::new(AT);
+        let goes = |cx: &mut Cx<'_, S>, count| {
+            let (ours, mut its) = (Locked::new(Handles::none()), Handles::none());
+            handles(cx, &ours, Along::Only { list, count }, &mut its)
+        };
+        assert!(goes(cx, 2).is_ok(), "null in a list means nothing");
+        cx.process().end(&mut cx.at, Kill::Asked);
+        for count in [1, 2] {
+            let is_heard = matches!(goes(cx, count), Err(Early::Dying));
+            assert!(is_heard, "a null in the list is a step like any other")
+        }
+        let last = (self.0).with(&mut cx.at, |its, _| {
+            core::mem::replace(its, Regions::none())
+        });
+        drop(last);
+        DONE.fetch_add(1, SeqCst);
+        Ok(())
+    }
+}
+#[test]
+fn a_null_is_a_step_like_any_other() {
+    alone("children::tests::a_null_is_a_step_like_any_other", || {
+        let mut all = Processes::of::<Nulls>(1);
         all.start(&[]);
         assert_eq!(DONE.load(SeqCst), 1, "nobody looked");
         all.stop()

@@ -20,7 +20,7 @@ use carrick_kernel::{Cx, Description, Forked};
 use carrick_mem::{Bytes, Held, NoFork, NotTaken, Ref, Sys, Transfer, UserRange};
 use carrick_nt_abi::{Along, NewProgram, NtHandle, NtStatus};
 use carrick_nt_payload::Image;
-use carrick_sync::{Killed, Until};
+use carrick_sync::{Killed, Locked, SignalsL, Until};
 use carrick_wire::{StartError, received, stop, wrong};
 
 /// `CreateProcessW`: the last step, after our `kernel32` has put the list together.
@@ -43,7 +43,7 @@ where
     let along = asks.along.along();
     let along = along.ok_or(NtStatus::STATUS_INVALID_PARAMETER)?;
     let mut its = Handles::none();
-    let gone = handles(cx, me, along, &mut its);
+    let gone = handles(cx, &me.process.handles, along, &mut its);
     let made = gone.and_then(|()| makes(cx, me, list, &mut its));
     // What nobody has taken goes here, and others get a turn meanwhile.
     leaves(cx, its);
@@ -220,11 +220,10 @@ fn leaves<S: Sys>(cx: &mut Cx<'_, S>, its: Handles<S>) {
 #[inline(never)]
 fn handles<S: Sys>(
     cx: &mut Cx<'_, S>,
-    me: &NtThread<S>,
+    ours: &Locked<Handles<S>, SignalsL, S>,
     along: Along,
     its: &mut Handles<S>,
 ) -> Result<(), Early> {
-    let ours = &me.process.handles;
     match along {
         Along::Nothing => {}
         Along::Marked => goes_along(cx, ours, Goes::Marked, its)?,

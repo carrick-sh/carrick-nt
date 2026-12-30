@@ -16,46 +16,48 @@ pub(crate) enum Goes<'a> {
 }
 /// Adds handles to those that a new program begins with. Meanwhile other threads can open and close some, and Windows doesn't say either which of
 /// them the new program gets then. After an error the new ones are good for nothing.
+///
+/// Each round of a loop here is a step, and breathes at its end. A null in the list counts as a step like any other.
 pub(crate) fn goes_along<S: Sys>(
     cx: &mut Cx<'_, S>,
     ours: &Locked<Handles<S>, SignalsL, S>,
     goes: Goes<'_>,
     its: &mut Handles<S>,
 ) -> Result<(), Early> {
-    let mut add = |cx: &mut Cx<'_, S>, slot, object| -> Result<(), Early> {
+    let mut add = |cx: &mut Cx<'_, S>, slot, object| -> Result<(), NtStatus> {
         // Only a list can name one twice.
         if its.all.get(&slot).is_some() && !wrong!(AListNamesOneTwice) {
-            return Err(NtStatus::STATUS_INVALID_PARAMETER.into());
+            return Err(NtStatus::STATUS_INVALID_PARAMETER);
         }
         let room = Room::new(&mut cx.at).map_err(|_| NtStatus::STATUS_NO_MEMORY)?;
         its.puts(room, slot, object, GoesAlong::Yes);
-        cx.breathe().map_err(|_| Early::Dying)
+        Ok(())
     };
     match goes {
         Goes::Marked => {
             let mut from = Some(Slot::FIRST);
             while let Some(first) = from {
                 from = match ours.with(&mut cx.at, |all, _| all.next_along(first)) {
-                    Ok(None) => None,
+                    Ok(None) => break,
                     Ok(Some((slot, object))) => {
                         add(cx, slot, object)?;
                         slot.after()
                     }
-                    Err(next) => {
-                        cx.breathe().map_err(|_| Early::Dying)?;
-                        Some(next)
-                    }
-                }
+                    Err(next) => Some(next),
+                };
+                cx.breathe().map_err(|_| Early::Dying)?
             }
         }
         Goes::These(list) => {
             for &handle in list {
                 // Windows starts the program, and nothing goes along for it (`child_lists.json`).
-                if handle.is_null() && !wrong!(NullInAListIsAHandle) {
+                if !handle.is_null() || wrong!(NullInAListIsAHandle) {
+                    let (slot, object) = ours.with(&mut cx.at, |all, _| all.listed(handle))?;
+                    add(cx, slot, object)?
+                } else if wrong!(ANullIsNoStep) {
                     continue;
                 }
-                let (slot, object) = ours.with(&mut cx.at, |all, _| all.listed(handle))?;
-                add(cx, slot, object)?
+                cx.breathe().map_err(|_| Early::Dying)?
             }
         }
     }
