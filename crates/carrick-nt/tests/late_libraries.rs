@@ -842,25 +842,24 @@ fn a_handle_from_the_inside_is_good_after_a_no() {
     ];
     ends_with_these(&does, vec![("keeps.dll", library)], 0, "what went wrong");
 }
-// Waits for the thread that loads `gone.dll`. Then nobody finds that one, and another library loads as ever.
+// Waits for the thread that loads `gone.dll`. Then another library loads as ever, and nobody finds the first one after that.
 code!(
     goes_on_after_it,
     "mov rcx, rbx",
     "mov edx, -1",
     "call [r15 + 56]",
-    "lea rcx, [rip + 7f]",
-    "call [r15 + 32]",
-    "mov ecx, 1",
-    "test rax, rax",
-    "jnz 9f",
     "lea rcx, [rip + 8f]",
     "xor edx, edx",
     "xor r8d, r8d",
     "call [r15]",
+    "mov ecx, 2",
+    "test rax, rax",
+    "jz 9f",
+    "lea rcx, [rip + 7f]",
+    "call [r15 + 32]",
     "xor ecx, ecx",
     "test rax, rax",
-    "setz cl",
-    "add ecx, ecx",
+    "setnz cl",
     "9: call [r15 + 24]",
     "7: .asciz \"gone\"",
     "8: .asciz \"late\"",
@@ -1113,7 +1112,7 @@ code!(
     "call [r15 + 24]",
     "3: .asciz \"says\"",
 );
-/// Another thread asks for a function while the library begins, and hears of it once the library has begun (`late_libraries.json`, "others ask while DllMain runs").
+/// Another thread asks for a function while the library begins, and hears of it once the library has begun (`late_ends.json`, "a library begins in another thread").
 #[test]
 fn a_question_waits_for_a_beginning() {
     let slow = that_hears(&[Does::Raw(begins_for_a_while())]);
@@ -1129,6 +1128,148 @@ fn a_question_waits_for_a_beginning() {
     ];
     let why = "the answer comes after the beginning";
     ends_with_these(&does, vec![("slow.dll", slow)], 1, why)
+}
+
+// As it begins it says where it lies, and waits until the program has noted 1 behind the count. After ten seconds it goes on all the same, and notes 1 itself.
+code!(
+    begins_until_somebody_has_asked,
+    "cmp esi, 1",
+    "jne 2f",
+    "mov esi, 10000",
+    "lea rcx, [rip + 3f]",
+    "call [r15 + 32]",
+    "mov [rbx + 8], rax",
+    "4: cmp dword ptr [rbx + 4], 1",
+    "je 2f",
+    // Its own thread, which can't have ended.
+    "mov rcx, -2",
+    "mov edx, 1",
+    "call [r15 + 56]",
+    "dec esi",
+    "jnz 4b",
+    "mov dword ptr [rbx], 1",
+    "jmp 2f",
+    "3: .asciz \"slow.dll\"",
+    "2:",
+);
+// It waits until the library has said where it lies. Then it asks for that one by its name, and for the function of one that has begun long since, which is another late one's. It ends with 0, or with 1 if
+// that waited, and with 2 or 4 more if there was no answer.
+code!(
+    asks_for_others_meanwhile,
+    "2: mov rcx, -2",
+    "mov edx, 1",
+    "call [r15 + 56]",
+    "mov rsi, [rbx + 8]",
+    "test rsi, rsi",
+    "jz 2b",
+    "xor edi, edi",
+    "lea rcx, [rip + 3f]",
+    "call [r15 + 32]",
+    "cmp rax, rsi",
+    "setne dil",
+    "add edi, edi",
+    "lea rcx, [rip + 4f]",
+    "call [r15 + 32]",
+    "mov rcx, rax",
+    "lea rdx, [rip + 5f]",
+    "call [r15 + 8]",
+    "test rax, rax",
+    "jnz 6f",
+    "or edi, 4",
+    "6: mov ecx, [rbx]",
+    "mov dword ptr [rbx + 4], 1",
+    "or ecx, edi",
+    "call [r15 + 24]",
+    "3: .asciz \"slow.dll\"",
+    "4: .asciz \"front.dll\"",
+    "5: .asciz \"says\"",
+);
+/// `late_ends.json`, "a library begins in another thread": a handle by its name, and the functions of other libraries, come while it begins.
+#[test]
+fn only_the_library_itself_is_waited_for() {
+    let slow = that_hears(&[Does::Raw(begins_until_somebody_has_asked())]);
+    let front = Small {
+        offers: small::Offers::Elsewhere("says", "late.says"),
+        ..with_entry(&[], COUNTS)
+    };
+    let [asks, count] = its_count();
+    let does = [
+        ENTERS,
+        Does::First("late.dll"),
+        NOTHING_MORE,
+        LOADS,
+        Does::First("front.dll"),
+        NOTHING_MORE,
+        LOADS,
+        Does::Table,
+        Does::First("slow.dll"),
+        Does::Raw(loads_and_waits()),
+        asks,
+        count,
+        Does::Raw(asks_for_others_meanwhile()),
+    ];
+    let both = vec![("slow.dll", slow), ("front.dll", front.file())];
+    ends_with_these(&does, both, 0, "nobody waits for another one")
+}
+
+// As the program ends, it frees `two.dll` and loads it again, and then loads one that nobody has loaded.
+code!(
+    frees_and_loads,
+    "test esi, esi",
+    "jnz 9f",
+    "lea rcx, [rip + 2f]",
+    "call [r15 + 32]",
+    "mov rsi, rax",
+    "mov rcx, rax",
+    "call [r15 + 40]",
+    "cmp eax, 1",
+    "jne 8f",
+    "lea rcx, [rip + 2f]",
+    "xor edx, edx",
+    "xor r8d, r8d",
+    "call [r15]",
+    "cmp rax, rsi",
+    "jne 8f",
+    "lea rcx, [rip + 3f]",
+    "xor edx, edx",
+    "xor r8d, r8d",
+    "call [r15]",
+    "test rax, rax",
+    "jnz 9f",
+    "8: mov dword ptr [rbx], 0xbad",
+    "jmp 9f",
+    "2: .asciz \"two.dll\"",
+    "3: .asciz \"new.dll\"",
+    "9:",
+);
+/// `late_ends.json`, "at the end, p frees q and loads it again" and "p loads a new one". The digits are the reasons, 4 more for each further library: three begin, two of them hear of the end, the new one begins, and
+/// the first one hears of the end.
+#[test]
+fn nothing_goes_at_the_end() {
+    // `shl dword [rbx], 4`, `lea eax, [rsi + more]`, `or [rbx], eax`.
+    let notes = |more| made(vec![0xc1, 0x23, 4, 0x8d, 0x46, more, 0x09, 0x03]);
+    let load = |name| [Does::First(name), NOTHING_MORE, LOADS];
+    let does = [
+        &[ENTERS][..],
+        &load("first.dll"),
+        &load("one.dll"),
+        &load("two.dll"),
+        &[Does::Raw(&[0x31, 0xc9]), EXITS],
+    ]
+    .concat();
+    let all = vec![
+        (
+            "first.dll",
+            that_hears(&[notes(0), Does::Raw(ends_with_the_count())]),
+        ),
+        (
+            "one.dll",
+            that_hears(&[notes(4), Does::Raw(frees_and_loads())]),
+        ),
+        ("two.dll", that_hears(&[notes(8)])),
+        ("new.dll", that_hears(&[notes(12)])),
+    ];
+    ends_with_these(&does, all, 0x159_84d0, "who hears what")
 }
 
 /// As [`COMES`], and `esi` has 8 times the third argument too: `lea esi, [rdx + 8 * r8]`.

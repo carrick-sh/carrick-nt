@@ -747,7 +747,14 @@ pub const LATE_ORDERS: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/late_orders",
     kind: Kind::Program,
 };
-pub const ALL: [Kept; 110] = [
+/// What a library can still do at the program's end, who waits while one begins, an address on two pages, and a function that another library has.
+pub const LATE_ENDS: Kept = Kept {
+    file: "late_ends.exe",
+    package: "crates/carrick-conformance-nt/fixtures/late_ends",
+    kind: Kind::Program,
+};
+pub const ALL: [Kept; 111] = [
+    LATE_ENDS,
     LATE_ORDERS,
     LATE_LINKED,
     LATE_DATA,
@@ -880,7 +887,8 @@ const fn ends(name: &'static str, kept: Kept, words: &'static [&'static str]) ->
     Recording { name, kept, words }
 }
 /// Every recording that there must be.
-pub static RECORDINGS: [Recording; 236] = [
+pub static RECORDINGS: [Recording; 237] = [
+    plain("late_ends", LATE_ENDS),
     plain("late_orders", LATE_ORDERS),
     ends("late_orders-exits", LATE_ORDERS, &["exits"]),
     plain("late_linked", LATE_LINKED),

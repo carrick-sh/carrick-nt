@@ -38,6 +38,7 @@ enum Ends {
     Asks(Name),
     Loads(Name),
     Frees(Name),
+    FreesAndLoads(Name),
 }
 struct Library {
     needs: &'static [Name],
@@ -83,7 +84,7 @@ struct Record {
     /// Loads of a library's own function, which stay unless [`Does::FreesKept`] comes.
     kept: u32,
 }
-struct View<'a>(&'a mut Vec<Record>);
+struct View<'a>(&'a mut Vec<Record>, Option<Born>);
 impl Table for View<'_> {
     type Its = Id;
     fn all(&self) -> impl Iterator<Item = Id> {
@@ -100,6 +101,9 @@ impl Table for View<'_> {
     }
     fn needs(&self, its: Id, other: Id) -> bool {
         self.0[its].needs.contains(&other)
+    }
+    fn end(&self) -> Option<Born> {
+        self.1
     }
     fn count(&self, its: Id) -> Count {
         self.0[its].count
@@ -127,8 +131,10 @@ enum Frame {
     Loads(Name, At),
     Frees(Id, For, At),
     Asks(Id, At),
-    /// It reads without the lock. Only a mistake does that.
+    /// It shares the small lock, and reads in this one.
     Reads(Id),
+    /// It shares the small lock, and wants the other one too. Only a mistake does that.
+    WantsBoth(Id),
     Unwinds(Id),
     Exits(bool),
     /// It does whatever [`next`] says.
@@ -154,8 +160,12 @@ struct State {
     /// Who has the lock, and how often.
     owner: Option<(usize, u32)>,
     is_over: bool,
+    /// As far as libraries had come when somebody began to tell the program's end.
+    end: Option<Born>,
     /// A thread has ended in the middle of a library's function.
     is_spoilt: bool,
+    /// The program ended while a thread shared the small lock, and somebody wanted it alone. It is over there.
+    is_cut_short: bool,
     /// Who has begun, in this order.
     began: Vec<Name>,
     /// Who has heard of the end, in this order.
@@ -167,7 +177,7 @@ struct Case<'a> {
 }
 impl State {
     fn view(&mut self) -> View<'_> {
-        View(&mut self.records)
+        View(&mut self.records, self.end)
     }
     fn who(&self, me: usize) -> Who {
         if self.owner.is_some_and(|(its, _)| its == me) {
@@ -408,7 +418,7 @@ impl State {
                 then.unlocks(me);
                 then.has(me, its)
             }
-            Frame::Frees(its, what, At::Looks) => match down(&mut then.view(), its, what, who) {
+            Frame::Frees(its, what, At::Looks) => match less(&mut then.view(), its, what, who) {
                 Counted::Yes => then.returns(me),
                 Counted::TakeTheLock => then.becomes(me, Frame::Frees(its, what, At::Locks)),
                 // Only one that nobody has loaded, or an address that nobody has any more.
@@ -416,7 +426,7 @@ impl State {
                 Counted::Full => panic!("nobody counts that far here"),
             },
             Frame::Frees(its, what, At::Again) => {
-                let counted = down(&mut then.view(), its, what, who);
+                let counted = less(&mut then.view(), its, what, who);
                 assert_ne!(counted, Counted::TakeTheLock, "it has the lock");
                 then.becomes(me, Frame::Frees(its, what, At::Unlocks(None)));
                 then.calls(me, Frame::Settles)
@@ -425,10 +435,22 @@ impl State {
                 then.unlocks(me);
                 then.returns(me)
             }
-            Frame::Asks(its, At::Looks) if wrong!(AFunctionIsFoundWithoutTheLock) => {
+            Frame::Asks(its, At::Looks)
+                if self.records[its].in_table && is_open(&then.view(), its) =>
+            {
+                assert!(self.records[its].said_yes, "it reads before that has begun");
                 then.becomes(me, Frame::Reads(its))
             }
+            Frame::Asks(its, At::Looks) if wrong!(AReaderWaitsForTheTurn) => {
+                then.becomes(me, Frame::WantsBoth(its))
+            }
             Frame::Asks(its, At::Looks) => then.becomes(me, Frame::Asks(its, At::Locks)),
+            Frame::WantsBoth(_) if !can_lock => return None,
+            Frame::WantsBoth(its) => {
+                then.locks(me);
+                then.becomes(me, Frame::Asks(its, At::Again));
+                then.calls(me, Frame::Settles)
+            }
             // It may have gone meanwhile.
             Frame::Asks(its, At::Again) => {
                 assert!(!self.records[its].in_table || self.records[its].in_memory);
@@ -454,6 +476,7 @@ impl State {
                     let (its, times) = then.owner.expect("it has it");
                     then.owner = Some((its, times - 1))
                 }
+                then.end = Some(Born(self.records.len() as u32));
                 then.becomes(me, Frame::Exits(true))
             }
             Frame::Exits(true) => match next_at_the_end(&mut then.view()) {
@@ -462,8 +485,13 @@ impl State {
             },
             Frame::Settles => match next(&mut then.view()) {
                 Some(Next::Ends(its)) => {
-                    then.calls(me, Frame::Goes(its, 0));
-                    then.calls(me, Frame::Ends(its, false))
+                    let mut both = [Frame::Goes(its, 0), Frame::Ends(its, false)];
+                    if wrong!(ALibraryLeavesBeforeItsEnd) {
+                        both.reverse()
+                    }
+                    for frame in both {
+                        then.calls(me, frame)
+                    }
                 }
                 Some(Next::Goes(its)) => then.calls(me, Frame::Goes(its, 0)),
                 None => then.returns(me),
@@ -471,7 +499,23 @@ impl State {
             Frame::Goes(its, nth) => {
                 then.becomes(me, Frame::Goes(its, nth + 1));
                 match Going::steps().get(nth) {
-                    Some(Going::LeavesTheTable) => then.records[its].in_table = false,
+                    Some(Going::LeavesTheTable) => {
+                        // Alone, so whoever reads anywhere has to be through.
+                        let reads = |its: &&Thread| {
+                            let last = its.frames.last();
+                            matches!(last, Some(Frame::Reads(_) | Frame::WantsBoth(_)))
+                        };
+                        let mut readers = self.threads.iter().filter(reads).peekable();
+                        if readers.peek().is_some() && !wrong!(NobodyWaitsForReaders) {
+                            if !readers.any(|its| its.is_gone) {
+                                return None;
+                            }
+                            then.is_over = true;
+                            then.is_cut_short = true;
+                            return Some(then);
+                        }
+                        then.records[its].in_table = false
+                    }
                     Some(Going::NeedsNothing) => {
                         for need in &self.records[its].needs {
                             let counted = down(&mut then.view(), *need, For::Another, who);
@@ -486,6 +530,8 @@ impl State {
             }
             Frame::Ends(_, true) => then.returns(me),
             Frame::Ends(its, false) => {
+                let is_there = self.records[its].in_table && self.records[its].in_memory;
+                assert!(is_there, "it hears its end, and isn't there any more");
                 then.records[its].ends += 1;
                 then.ended.push(self.records[its].name);
                 then.becomes(me, Frame::Ends(its, true));
@@ -497,6 +543,11 @@ impl State {
                         if let Some(its) = self.finds(name) {
                             then.calls(me, Frame::Asks(its, At::Looks))
                         }
+                    }
+                    Ends::FreesAndLoads(name) => {
+                        let its = self.finds(name).expect("it's there");
+                        then.calls(me, Frame::Loads(name, At::Looks));
+                        then.calls(me, Frame::Frees(its, For::TheProgram, At::Looks))
                     }
                     Ends::Frees(name) => {
                         if let Some(its) = self.finds(name) {
@@ -593,7 +644,16 @@ impl State {
                 "it waits for good"
             );
         }
+        if self.is_cut_short {
+            return;
+        }
         for (id, its) in self.records.iter().enumerate() {
+            if self.end.is_some_and(|end| its.born >= end) {
+                // If it says no it goes, and hears of that.
+                let hears = u32::from(its.has_come_back && !its.said_yes);
+                assert_eq!(its.ends, hears, "it came at the end, and hears of it");
+                continue;
+            }
             if self.is_over {
                 let is_told = its.ends == u32::from(its.said_yes)
                     || matches!(its.stage, Stage::SaidNo | Stage::Left)
@@ -642,7 +702,9 @@ fn all_orders(case: &Case<'_>) -> (usize, Vec<State>) {
         threads: vec![thread; case.scripts.len()],
         owner: None,
         is_over: false,
+        end: None,
         is_spoilt: false,
+        is_cut_short: false,
         began: vec![],
         ended: vec![],
     };
@@ -666,6 +728,13 @@ fn all_orders(case: &Case<'_>) -> (usize, Vec<State>) {
 }
 use Begins::{Leaves, LoadsAnd, No, Yes};
 use Does::*;
+
+fn less(view: &mut View<'_>, its: Id, what: For, who: Who) -> Counted {
+    match what {
+        For::TheProgram => frees(view, its, who),
+        For::Another => down(view, its, what, who),
+    }
+}
 
 /// Two libraries need a third one. Whoever comes late finds it or brings it again, and nobody goes without it.
 #[test]
@@ -899,6 +968,8 @@ fn a_function_asks_for_others_at_the_end() {
         Ends::Loads(2),
         Ends::Loads(0),
         Ends::Frees(2),
+        Ends::FreesAndLoads(1),
+        Ends::FreesAndLoads(2),
         Ends::Quietly,
     ] {
         let first = Library {
@@ -911,6 +982,65 @@ fn a_function_asks_for_others_at_the_end() {
         let [last] = &last[..] else { panic!("one end") };
         assert_eq!(last.began, [0, 2, 1], "nobody begins twice");
         assert_eq!(last.ended, [1, 2, 0], "each hears once");
+    }
+}
+/// Whoever hears of the program's end first frees the one that hears of it later (`late_ends.json`, "p frees q, which came before it").
+#[test]
+fn one_that_is_freed_at_the_end_still_hears_of_it() {
+    let last = Library {
+        ends: Ends::Frees(0),
+        ..library(&[], Yes)
+    };
+    let case = Case {
+        libraries: &[library(&[], Yes), last],
+        scripts: &[&[Loads(0), Loads(1), Exits]],
+    };
+    let (_, last) = all_orders(&case);
+    let [last] = &last[..] else { panic!("one end") };
+    assert_eq!(last.ended, [1, 0], "both hear of the end")
+}
+/// The first one loads one that nobody has loaded, as it hears of the program's end. That begins, and never hears of the end. If it says no, it goes; and another thread may have been reading somewhere when the
+/// program ended.
+#[test]
+fn a_function_loads_a_new_one_at_the_end() {
+    for (says, asks) in [(Yes, false), (No, false), (No, true)] {
+        let first = Library {
+            ends: Ends::Loads(2),
+            ..library(&[], Yes)
+        };
+        let libraries = &[first, library(&[], Yes), library(&[], says)];
+        let loads: &[Does] = &[Loads(0), Loads(1), Exits];
+        let both: &[&[Does]] = &[loads, &[Asks(1)]];
+        let scripts = if asks { both } else { &both[..1] };
+        let (_, last) = all_orders(&Case { libraries, scripts });
+        for its in &last {
+            assert_eq!(its.began, [0, 1, 2]);
+            let ended: &[Name] = if says == No { &[1, 0, 2] } else { &[1, 0] };
+            assert!(its.is_cut_short || its.ended == ended, "{:?}", its.ended);
+        }
+        let is_cut_short = last.iter().any(|its| its.is_cut_short);
+        assert_eq!(is_cut_short, asks, "somebody was reading")
+    }
+}
+/// `late_ends.json`, "a library begins in another thread", for one that is this far.
+#[test]
+fn who_waits_for_what() {
+    use Counted::TakeTheLock;
+    let mut its = begun(0);
+    for (stage, look, reads) in [
+        (Stage::Bound, TakeTheLock, false),
+        (Stage::Beginning, Counted::Yes, false),
+        (Stage::Begun, Counted::Yes, true),
+        (Stage::SaidNo, TakeTheLock, false),
+        (Stage::Ending, TakeTheLock, false),
+        (Stage::Left, TakeTheLock, false),
+    ] {
+        its.stage = stage;
+        let mut all = vec![its.clone()];
+        let view = View(&mut all, None);
+        assert_eq!(looks(&view, 0, Who::Anybody), look, "a look: {stage:?}");
+        assert_eq!(looks(&view, 0, Who::Owner), Counted::Yes);
+        assert_eq!(is_open(&view, 0), reads, "a question: {stage:?}")
     }
 }
 /// The same with others beside it, and a library that does so as it is freed. The last one puts away what it has loaded as it began.
@@ -947,10 +1077,9 @@ fn the_program_ends() {
     assert!(last.iter().all(|its| its.is_over), "it doesn't end");
 }
 
-/// Two files with one name, from two folders. As long as the first one is there it is found, and then the other one (`late_libraries.json`, "two files have one name").
-#[test]
-fn of_two_with_one_name_the_first_is_found() {
-    let its = |born| Record {
+/// It has come as this one, and has begun. The program has loaded it once.
+fn begun(born: u32) -> Record {
+    Record {
         name: 0,
         born: Born(born),
         stage: Stage::Begun,
@@ -966,10 +1095,15 @@ fn of_two_with_one_name_the_first_is_found() {
         said_yes: true,
         ends: 0,
         kept: 0,
-    };
+    }
+}
+
+/// Two files with one name, from two folders. As long as the first one is there it is found, and then the other one (`late_libraries.json`, "two files have one name").
+#[test]
+fn of_two_with_one_name_the_first_is_found() {
     // The place in the table says nothing: a later one may lie before it.
-    let mut both = vec![its(7), its(3)];
-    let finds = |both: &mut Vec<Record>| found(&View(both), |_| true);
+    let mut both = vec![begun(7), begun(3)];
+    let finds = |both: &mut Vec<Record>| found(&View(both, None), |_| true);
     assert_eq!(finds(&mut both), Some(1), "the one that came first");
     both[1].stage = Stage::Left;
     assert_eq!(finds(&mut both), Some(0), "a thread has left that one");
@@ -996,6 +1130,9 @@ impl Table for Alone {
     fn moves(&mut self, (): (), _: Stage) {}
     fn needs(&self, (): (), (): ()) -> bool {
         false
+    }
+    fn end(&self) -> Option<Born> {
+        None
     }
     fn count(&self, (): ()) -> Count {
         self.0
@@ -1097,6 +1234,9 @@ mod one {
         }
         fn needs(&self, (): (), (): ()) -> bool {
             false
+        }
+        fn end(&self) -> Option<Born> {
+            None
         }
         fn count(&self, (): ()) -> Count {
             Count::of(self.0.count.load(Acquire))

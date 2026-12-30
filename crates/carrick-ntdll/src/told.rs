@@ -26,7 +26,7 @@ fn row_at(place: &Shared64) -> Option<&'static Row> {
 fn rows() -> impl Iterator<Item = &'static Row> {
     core::iter::successors(row_at(&ROWS), |its| row_at(&its.next))
 }
-/// Where a thread sleeps that gives a slot back, or wants the lock of [`lists`](crate::lists).
+/// Where a thread sleeps that gives a slot back, or wants a small lock of our own.
 ///
 /// **Once the program is ending, all other threads are gone,** and one of them may have been in the slot's function. Whoever wants to sleep then ends the program right there, as with a small lock
 /// (`slot_leaves-over.json`). Whoever sleeps already as that begins is gone with the others.

@@ -70,6 +70,8 @@ carrick_wire::mistakes! {
     AllNumbersAreOurs => ["carrick-nt layout::tests::the_list_of_images_is_for_reading" says "its numbers are its file's"];
     /// A program is told another path than the one where its file is, and looks there for what lies beside it.
     ItLiesAnywhere => ["carrick-nt libraries::tests::a_program_lies_among_its_files" says "it's told another path"];
+    /// Empty pages in the middle of a program's file go along with it, however many there are.
+    EmptyPagesAreKept => ["carrick-nt layout::stretches::tests::long_runs_of_empty_pages_are_left_out" says "have something"];
     /// A program asks for a library by the name of a set of functions, and nobody knows which one that is.
     NobodyKnowsTheSets => ["carrick-nt layout::tests::a_set_is_a_library" says "a program of Rust's kind doesn't start"];
 }

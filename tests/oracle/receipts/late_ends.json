@@ -1,0 +1,49 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "late_ends",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "4ec4cfd171368690a9b936eae6aaec488cc4fdc9b65e4680a1b6a0484aa510d3",
+    "binary_hash_sha256": "d56a7d012fce35915fa30762567607542ccc8192db04c144852e92820a119415",
+    "captured_at_utc": "2026-12-30T14:06:43Z",
+    "runs": 20,
+    "took_ms": [
+      37346,
+      36898,
+      33624,
+      32836,
+      33802,
+      32482,
+      33235,
+      34097,
+      32691,
+      32216,
+      32541,
+      32665,
+      33267,
+      33378,
+      32894,
+      33219,
+      32504,
+      35135,
+      33121,
+      33311
+    ]
+  },
+  "execution": {
+    "command": [
+      "late_ends.exe"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "at the end, p does nothing, and q came before it\r\n  p hears that it goes, third 1\r\n  p does nothing\r\n  q hears that it goes, third 1\r\n  the program ended with 0x28\r\nat the end, p frees q, which came before it\r\n  p hears that it goes, third 1\r\n  p frees q.dll: 1, error 777\r\n  q.dll is there: true, error 777\r\n  q hears that it goes, third 1\r\n  the program ended with 0x28\r\nat the end, p frees q, which came after it\r\n  q hears that it goes, third 1\r\n  p hears that it goes, third 1\r\n  p frees q.dll: 1, error 777\r\n  q.dll is there: true, error 777\r\n  the program ended with 0x28\r\nat the end, p loads q again, which came before it\r\n  p hears that it goes, third 1\r\n  p loads q.dll again: the same true, error 777\r\n  q hears that it goes, third 1\r\n  the program ended with 0x28\r\nat the end, p loads q again, which came after it\r\n  q hears that it goes, third 1\r\n  p hears that it goes, third 1\r\n  p loads q.dll again: the same true, error 777\r\n  the program ended with 0x28\r\nat the end, p frees q and loads it again, and it came before p\r\n  p hears that it goes, third 1\r\n  p frees q.dll: 1, error 777\r\n  p loads q.dll again: true, error 777\r\n  q hears that it goes, third 1\r\n  the program ended with 0x28\r\nat the end, p frees q and loads it again, and it came after p\r\n  q hears that it goes, third 1\r\n  p hears that it goes, third 1\r\n  p frees q.dll: 1, error 777\r\n  p loads q.dll again: true, error 777\r\n  the program ended with 0x28\r\nat the end, p asks for q and its function, and q came before it\r\n  p hears that it goes, third 1\r\n  q.dll is there: true, error 777\r\n  p finds q.dll's function: true, error 777\r\n  q hears that it goes, third 1\r\n  the program ended with 0x28\r\nat the end, p asks for q and its function, and q came after it\r\n  q hears that it goes, third 1\r\n  p hears that it goes, third 1\r\n  q.dll is there: true, error 777\r\n  p finds q.dll's function: true, error 777\r\n  the program ended with 0x28\r\nat the end, p loads a new one, and q came before it\r\n  p hears that it goes, third 1\r\n  n hears that it starts, third 0\r\n  p loads n.dll: true, error 777\r\n  q hears that it goes, third 1\r\n  the program ended with 0x28\r\nat the end, p loads a new one, and q came after it\r\n  q hears that it goes, third 1\r\n  p hears that it goes, third 1\r\n  n hears that it starts, third 0\r\n  p loads n.dll: true, error 777\r\n  the program ended with 0x28\r\na library begins in another thread\r\n  GetLastError: true, error 777, while the library begins\r\n  a load of a new one: true, error 777, only when the library has begun\r\n  kernel32.dll's function: true, error 777, while the library begins\r\n  another one's function: true, error 777, while the library begins\r\n  another one by its name: true, error 777, while the library begins\r\n  a load of another one that is there: true, error 777, while the library begins\r\n  another one is freed: true, error 777, only when the library has begun\r\n  the library by its name: true, error 777, while the library begins\r\n  the library's function: true, error 777, only when the library has begun\r\nan address at 0xff0 of a page\r\n  it has moved with the library\r\nan address at 0xffc of a page\r\n  it has moved with the library\r\na.says, and a.dll is there\r\n  the function of the one with the letter a\r\na.b.says, and a.dll is there\r\n  the function of the one with the letter c\r\na.b.says, and a.b.dll is there\r\n  the function of the one with the letter c\r\na.b.says, and a.b is there\r\n  the function of the one with the letter c\r\n",
+    "stdout_base64": "YXQgdGhlIGVuZCwgcCBkb2VzIG5vdGhpbmcsIGFuZCBxIGNhbWUgYmVmb3JlIGl0DQogIHAgaGVhcnMgdGhhdCBpdCBnb2VzLCB0aGlyZCAxDQogIHAgZG9lcyBub3RoaW5nDQogIHEgaGVhcnMgdGhhdCBpdCBnb2VzLCB0aGlyZCAxDQogIHRoZSBwcm9ncmFtIGVuZGVkIHdpdGggMHgyOA0KYXQgdGhlIGVuZCwgcCBmcmVlcyBxLCB3aGljaCBjYW1lIGJlZm9yZSBpdA0KICBwIGhlYXJzIHRoYXQgaXQgZ29lcywgdGhpcmQgMQ0KICBwIGZyZWVzIHEuZGxsOiAxLCBlcnJvciA3NzcNCiAgcS5kbGwgaXMgdGhlcmU6IHRydWUsIGVycm9yIDc3Nw0KICBxIGhlYXJzIHRoYXQgaXQgZ29lcywgdGhpcmQgMQ0KICB0aGUgcHJvZ3JhbSBlbmRlZCB3aXRoIDB4MjgNCmF0IHRoZSBlbmQsIHAgZnJlZXMgcSwgd2hpY2ggY2FtZSBhZnRlciBpdA0KICBxIGhlYXJzIHRoYXQgaXQgZ29lcywgdGhpcmQgMQ0KICBwIGhlYXJzIHRoYXQgaXQgZ29lcywgdGhpcmQgMQ0KICBwIGZyZWVzIHEuZGxsOiAxLCBlcnJvciA3NzcNCiAgcS5kbGwgaXMgdGhlcmU6IHRydWUsIGVycm9yIDc3Nw0KICB0aGUgcHJvZ3JhbSBlbmRlZCB3aXRoIDB4MjgNCmF0IHRoZSBlbmQsIHAgbG9hZHMgcSBhZ2Fpbiwgd2hpY2ggY2FtZSBiZWZvcmUgaXQNCiAgcCBoZWFycyB0aGF0IGl0IGdvZXMsIHRoaXJkIDENCiAgcCBsb2FkcyBxLmRsbCBhZ2FpbjogdGhlIHNhbWUgdHJ1ZSwgZXJyb3IgNzc3DQogIHEgaGVhcnMgdGhhdCBpdCBnb2VzLCB0aGlyZCAxDQogIHRoZSBwcm9ncmFtIGVuZGVkIHdpdGggMHgyOA0KYXQgdGhlIGVuZCwgcCBsb2FkcyBxIGFnYWluLCB3aGljaCBjYW1lIGFmdGVyIGl0DQogIHEgaGVhcnMgdGhhdCBpdCBnb2VzLCB0aGlyZCAxDQogIHAgaGVhcnMgdGhhdCBpdCBnb2VzLCB0aGlyZCAxDQogIHAgbG9hZHMgcS5kbGwgYWdhaW46IHRoZSBzYW1lIHRydWUsIGVycm9yIDc3Nw0KICB0aGUgcHJvZ3JhbSBlbmRlZCB3aXRoIDB4MjgNCmF0IHRoZSBlbmQsIHAgZnJlZXMgcSBhbmQgbG9hZHMgaXQgYWdhaW4sIGFuZCBpdCBjYW1lIGJlZm9yZSBwDQogIHAgaGVhcnMgdGhhdCBpdCBnb2VzLCB0aGlyZCAxDQogIHAgZnJlZXMgcS5kbGw6IDEsIGVycm9yIDc3Nw0KICBwIGxvYWRzIHEuZGxsIGFnYWluOiB0cnVlLCBlcnJvciA3NzcNCiAgcSBoZWFycyB0aGF0IGl0IGdvZXMsIHRoaXJkIDENCiAgdGhlIHByb2dyYW0gZW5kZWQgd2l0aCAweDI4DQphdCB0aGUgZW5kLCBwIGZyZWVzIHEgYW5kIGxvYWRzIGl0IGFnYWluLCBhbmQgaXQgY2FtZSBhZnRlciBwDQogIHEgaGVhcnMgdGhhdCBpdCBnb2VzLCB0aGlyZCAxDQogIHAgaGVhcnMgdGhhdCBpdCBnb2VzLCB0aGlyZCAxDQogIHAgZnJlZXMgcS5kbGw6IDEsIGVycm9yIDc3Nw0KICBwIGxvYWRzIHEuZGxsIGFnYWluOiB0cnVlLCBlcnJvciA3NzcNCiAgdGhlIHByb2dyYW0gZW5kZWQgd2l0aCAweDI4DQphdCB0aGUgZW5kLCBwIGFza3MgZm9yIHEgYW5kIGl0cyBmdW5jdGlvbiwgYW5kIHEgY2FtZSBiZWZvcmUgaXQNCiAgcCBoZWFycyB0aGF0IGl0IGdvZXMsIHRoaXJkIDENCiAgcS5kbGwgaXMgdGhlcmU6IHRydWUsIGVycm9yIDc3Nw0KICBwIGZpbmRzIHEuZGxsJ3MgZnVuY3Rpb246IHRydWUsIGVycm9yIDc3Nw0KICBxIGhlYXJzIHRoYXQgaXQgZ29lcywgdGhpcmQgMQ0KICB0aGUgcHJvZ3JhbSBlbmRlZCB3aXRoIDB4MjgNCmF0IHRoZSBlbmQsIHAgYXNrcyBmb3IgcSBhbmQgaXRzIGZ1bmN0aW9uLCBhbmQgcSBjYW1lIGFmdGVyIGl0DQogIHEgaGVhcnMgdGhhdCBpdCBnb2VzLCB0aGlyZCAxDQogIHAgaGVhcnMgdGhhdCBpdCBnb2VzLCB0aGlyZCAxDQogIHEuZGxsIGlzIHRoZXJlOiB0cnVlLCBlcnJvciA3NzcNCiAgcCBmaW5kcyBxLmRsbCdzIGZ1bmN0aW9uOiB0cnVlLCBlcnJvciA3NzcNCiAgdGhlIHByb2dyYW0gZW5kZWQgd2l0aCAweDI4DQphdCB0aGUgZW5kLCBwIGxvYWRzIGEgbmV3IG9uZSwgYW5kIHEgY2FtZSBiZWZvcmUgaXQNCiAgcCBoZWFycyB0aGF0IGl0IGdvZXMsIHRoaXJkIDENCiAgbiBoZWFycyB0aGF0IGl0IHN0YXJ0cywgdGhpcmQgMA0KICBwIGxvYWRzIG4uZGxsOiB0cnVlLCBlcnJvciA3NzcNCiAgcSBoZWFycyB0aGF0IGl0IGdvZXMsIHRoaXJkIDENCiAgdGhlIHByb2dyYW0gZW5kZWQgd2l0aCAweDI4DQphdCB0aGUgZW5kLCBwIGxvYWRzIGEgbmV3IG9uZSwgYW5kIHEgY2FtZSBhZnRlciBpdA0KICBxIGhlYXJzIHRoYXQgaXQgZ29lcywgdGhpcmQgMQ0KICBwIGhlYXJzIHRoYXQgaXQgZ29lcywgdGhpcmQgMQ0KICBuIGhlYXJzIHRoYXQgaXQgc3RhcnRzLCB0aGlyZCAwDQogIHAgbG9hZHMgbi5kbGw6IHRydWUsIGVycm9yIDc3Nw0KICB0aGUgcHJvZ3JhbSBlbmRlZCB3aXRoIDB4MjgNCmEgbGlicmFyeSBiZWdpbnMgaW4gYW5vdGhlciB0aHJlYWQNCiAgR2V0TGFzdEVycm9yOiB0cnVlLCBlcnJvciA3NzcsIHdoaWxlIHRoZSBsaWJyYXJ5IGJlZ2lucw0KICBhIGxvYWQgb2YgYSBuZXcgb25lOiB0cnVlLCBlcnJvciA3NzcsIG9ubHkgd2hlbiB0aGUgbGlicmFyeSBoYXMgYmVndW4NCiAga2VybmVsMzIuZGxsJ3MgZnVuY3Rpb246IHRydWUsIGVycm9yIDc3Nywgd2hpbGUgdGhlIGxpYnJhcnkgYmVnaW5zDQogIGFub3RoZXIgb25lJ3MgZnVuY3Rpb246IHRydWUsIGVycm9yIDc3Nywgd2hpbGUgdGhlIGxpYnJhcnkgYmVnaW5zDQogIGFub3RoZXIgb25lIGJ5IGl0cyBuYW1lOiB0cnVlLCBlcnJvciA3NzcsIHdoaWxlIHRoZSBsaWJyYXJ5IGJlZ2lucw0KICBhIGxvYWQgb2YgYW5vdGhlciBvbmUgdGhhdCBpcyB0aGVyZTogdHJ1ZSwgZXJyb3IgNzc3LCB3aGlsZSB0aGUgbGlicmFyeSBiZWdpbnMNCiAgYW5vdGhlciBvbmUgaXMgZnJlZWQ6IHRydWUsIGVycm9yIDc3Nywgb25seSB3aGVuIHRoZSBsaWJyYXJ5IGhhcyBiZWd1bg0KICB0aGUgbGlicmFyeSBieSBpdHMgbmFtZTogdHJ1ZSwgZXJyb3IgNzc3LCB3aGlsZSB0aGUgbGlicmFyeSBiZWdpbnMNCiAgdGhlIGxpYnJhcnkncyBmdW5jdGlvbjogdHJ1ZSwgZXJyb3IgNzc3LCBvbmx5IHdoZW4gdGhlIGxpYnJhcnkgaGFzIGJlZ3VuDQphbiBhZGRyZXNzIGF0IDB4ZmYwIG9mIGEgcGFnZQ0KICBpdCBoYXMgbW92ZWQgd2l0aCB0aGUgbGlicmFyeQ0KYW4gYWRkcmVzcyBhdCAweGZmYyBvZiBhIHBhZ2UNCiAgaXQgaGFzIG1vdmVkIHdpdGggdGhlIGxpYnJhcnkNCmEuc2F5cywgYW5kIGEuZGxsIGlzIHRoZXJlDQogIHRoZSBmdW5jdGlvbiBvZiB0aGUgb25lIHdpdGggdGhlIGxldHRlciBhDQphLmIuc2F5cywgYW5kIGEuZGxsIGlzIHRoZXJlDQogIHRoZSBmdW5jdGlvbiBvZiB0aGUgb25lIHdpdGggdGhlIGxldHRlciBjDQphLmIuc2F5cywgYW5kIGEuYi5kbGwgaXMgdGhlcmUNCiAgdGhlIGZ1bmN0aW9uIG9mIHRoZSBvbmUgd2l0aCB0aGUgbGV0dGVyIGMNCmEuYi5zYXlzLCBhbmQgYS5iIGlzIHRoZXJlDQogIHRoZSBmdW5jdGlvbiBvZiB0aGUgb25lIHdpdGggdGhlIGxldHRlciBjDQo=",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

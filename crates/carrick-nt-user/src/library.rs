@@ -124,7 +124,12 @@ impl<'a> Library<'a> {
             return Some(Found::Here(at));
         }
         let text = self.image.at(at)?.text(MOST_OF_A_TEXT).ok()?;
-        let point = text.iter().position(|byte| *byte == b'.')?;
+        // The last one: `a.b.says` is `says` in the file `a.b` (`late_ends.json`).
+        let point = if wrong!(TheFirstPointDivides) {
+            text.iter().position(|byte| *byte == b'.')
+        } else {
+            text.iter().rposition(|byte| *byte == b'.')
+        }?;
         let (library, function) = text.split_at_checked(point)?;
         let (_, function) = function.split_first()?;
         let wanted = match function.split_first()? {
