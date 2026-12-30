@@ -175,7 +175,7 @@ impl<W: Word, const N: usize> FiberSlots<W, N> {
         let slot = self.0.get(index);
         slot.is_some_and(|its| its.turns(State::Taken, State::Taken))
     }
-    /// Gives one back: each value in it is told, in the rows' order, and then the slot is free. `false` if nobody has it.
+    /// Gives one back: each value in it is told, in the rows' order, and then the slot is free. If a value is set anew while the function hears it, that one is told next. `false` if nobody has it.
     ///
     /// **It waits until no thread is in the slot's function any more** that hears the value of its own end, in any row, also this thread's own (`slot_frees.json`, `slot_leaves-itself.json`). It
     /// waits for no other slot's function (`slot_others.json`). If somebody gives the slot back already, it waits until that is done, and says yes too (`slot_leaves-twice.json`). So a function
@@ -213,7 +213,11 @@ impl<W: Word, const N: usize> FiberSlots<W, N> {
                 if let Some(function) = function
                     && value != 0
                 {
-                    tells(function, value)
+                    tells(function, value);
+                    // Somebody can have set another one meanwhile, and that is told too (`slot_sets.json`).
+                    if !wrong!(WhatIsSetMeanwhileIsForgotten) {
+                        continue;
+                    }
                 }
                 // Its thread can have been faster, and tells the value itself.
                 if !is_in(&row.shown_in, index) || wrong!(AValueThatIsGoneIsForgotten) {

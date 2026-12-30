@@ -12,7 +12,7 @@ use carrick_conformance_nt::{
         LEFT_TWICE, LIBRARY_NAMES, LIST_FAILS, MEMORY_PAGES, MORE_ANSWERS, MUTEX_EDGES,
         NODE_PRINTS, NULL_DEVICE, ODD_UNWINDS, ONE_AT_A_TIME, RETURNS, RUNTIME_CALLS, RUST_ASKS,
         RUST_NAMES, SECTION_WAITS, SLOT_ENDS, SLOT_EXITS, SLOT_FREES, SLOT_LEAVES, SLOT_OTHERS,
-        SMALL_ANSWERS, START_STATE, TEXT_FLAGS, TEXT_RULES, THREAD_RULES, THREAD_STOPS,
+        SLOT_SETS, SMALL_ANSWERS, START_STATE, TEXT_FLAGS, TEXT_RULES, THREAD_RULES, THREAD_STOPS,
         TIMER_RULES, TLS_RULES, UNWINDING, WHAT_FOLLOWS, WIDE_EXIT, WINSOCK_START, WRITE_EDGES,
         root,
     },
@@ -1316,6 +1316,11 @@ fn a_slot_keeps_a_value_that_an_exception_leaves_as_on_windows() {
         assert_eq!((its.end.how, its.end.code), (How::Faulted, 0xe000_0001));
         nothing_is_left(machine);
     })
+}
+/// A thread sets a slot while another one gives it back. The slot's function hears of that too, on the thread that gives it back, and nobody finds it later.
+#[test]
+fn a_value_that_is_set_while_the_slot_goes_back_is_told_as_on_windows() {
+    as_recorded(&SLOT_SETS, How::Exited)
 }
 /// What Node's program calls until it has printed an answer, but for a table of its own code: the functions for that aren't there yet.
 ///

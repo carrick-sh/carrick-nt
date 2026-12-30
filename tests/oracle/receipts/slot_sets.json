@@ -1,0 +1,49 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "slot_sets",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "aba7e8d3a4eef706700a7496aa9858765d3aa8626dd30c77b1dde5473cd15ee5",
+    "binary_hash_sha256": "71b8ed2fedb7815c01a77696b00ecae391117cfe409b870064b32f70bb263b8f",
+    "captured_at_utc": "2026-12-30T01:16:53Z",
+    "runs": 20,
+    "took_ms": [
+      9157,
+      4622,
+      4385,
+      4684,
+      3751,
+      3433,
+      4245,
+      4334,
+      3433,
+      3477,
+      3864,
+      3706,
+      3356,
+      3640,
+      3070,
+      3720,
+      3700,
+      4166,
+      5690,
+      3664
+    ]
+  },
+  "execution": {
+    "command": [
+      "slot_sets.exe"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "a thread sets a slot that is going back\r\n    the function hears 11, in FlsFree: true\r\n    the other thread has set it meanwhile: true\r\n    the function hears 12, in FlsFree: true\r\n  FlsFree: 1 error 777\r\n  the other thread has set it to 12: 1 error 777\r\n  it looks: 0 error 0\r\n  it ends\r\nsomebody else has the slot before the thread ends\r\n    the function hears 11, in FlsFree: true\r\n    the other thread has set it meanwhile: true\r\n    the function hears 12, in FlsFree: true\r\n  FlsFree: 1 error 777\r\n  the other thread has set it to 12: 1 error 777\r\n  the next one is the same slot: true\r\n  it looks: 0 error 0\r\n  it ends\r\n  the next owner gives it back: 1 error 777\r\n",
+    "stdout_base64": "YSB0aHJlYWQgc2V0cyBhIHNsb3QgdGhhdCBpcyBnb2luZyBiYWNrDQogICAgdGhlIGZ1bmN0aW9uIGhlYXJzIDExLCBpbiBGbHNGcmVlOiB0cnVlDQogICAgdGhlIG90aGVyIHRocmVhZCBoYXMgc2V0IGl0IG1lYW53aGlsZTogdHJ1ZQ0KICAgIHRoZSBmdW5jdGlvbiBoZWFycyAxMiwgaW4gRmxzRnJlZTogdHJ1ZQ0KICBGbHNGcmVlOiAxIGVycm9yIDc3Nw0KICB0aGUgb3RoZXIgdGhyZWFkIGhhcyBzZXQgaXQgdG8gMTI6IDEgZXJyb3IgNzc3DQogIGl0IGxvb2tzOiAwIGVycm9yIDANCiAgaXQgZW5kcw0Kc29tZWJvZHkgZWxzZSBoYXMgdGhlIHNsb3QgYmVmb3JlIHRoZSB0aHJlYWQgZW5kcw0KICAgIHRoZSBmdW5jdGlvbiBoZWFycyAxMSwgaW4gRmxzRnJlZTogdHJ1ZQ0KICAgIHRoZSBvdGhlciB0aHJlYWQgaGFzIHNldCBpdCBtZWFud2hpbGU6IHRydWUNCiAgICB0aGUgZnVuY3Rpb24gaGVhcnMgMTIsIGluIEZsc0ZyZWU6IHRydWUNCiAgRmxzRnJlZTogMSBlcnJvciA3NzcNCiAgdGhlIG90aGVyIHRocmVhZCBoYXMgc2V0IGl0IHRvIDEyOiAxIGVycm9yIDc3Nw0KICB0aGUgbmV4dCBvbmUgaXMgdGhlIHNhbWUgc2xvdDogdHJ1ZQ0KICBpdCBsb29rczogMCBlcnJvciAwDQogIGl0IGVuZHMNCiAgdGhlIG5leHQgb3duZXIgZ2l2ZXMgaXQgYmFjazogMSBlcnJvciA3NzcNCg==",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}
