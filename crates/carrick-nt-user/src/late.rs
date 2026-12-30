@@ -297,8 +297,11 @@ impl Those {
 pub fn next_to_begin<T: Table>(table: &mut T, wanted: T::Its) -> Option<T::Its> {
     let some = Those::that_wait_for(table, wanted);
     let is_inside = table.all().any(|its| table.stage(its) == Stage::Beginning);
-    let takes_all =
-        !is_inside && !wrong!(NobodyBeginsWhatWasPassedOver) || wrong!(AnInnerLoadBeginsAll);
+    let takes_all = if is_inside {
+        wrong!(AnInnerLoadBeginsAll)
+    } else {
+        !wrong!(NobodyBeginsWhatWasPassedOver)
+    };
     let is_early = |its| matches!(table.stage(its), Stage::Bound | Stage::Beginning);
     let its = table
         .all()
