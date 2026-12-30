@@ -153,7 +153,7 @@ carrick_wire::mistakes! {
     /// A library's function loads one that needs this very library, and that one begins at once.
     NobodyWaitsForWhatIsBeginning => ["carrick-nt-user late::model::a_function_loads_what_it_belongs_to" says "it goes on without what it needs"];
     /// An inner load has passed over one, and the outermost load forgets that one.
-    NobodyBeginsWhatWasPassedOver => ["carrick-nt-user late::model::a_function_loads_another_one" says "it never begins"];
+    NobodyBeginsWhatWasPassedOver => ["carrick-nt-user late::model::a_function_loads_another_one" says "it looks as if somebody has left it"];
     /// An inner load begins also what nobody has asked it for.
     AnInnerLoadBeginsAll => ["carrick-nt-user late::model::an_inner_load_and_somebody_says_no" says "the 0. order: as Windows does it"];
     /// One says no, and another one that needs it begins.
@@ -171,8 +171,8 @@ carrick_wire::mistakes! {
     /// Whoever tells the program's end has the turn, and not the lock. So the first library that asks for another one looks for what somebody has left.
     TheEndHasOnlyTheTurn => ["carrick-nt-user late::model::a_function_asks_for_others_at_the_end" says "it looks as if somebody has left it"];
     /// One that can never begin is taken for one that a thread has left behind, and nobody can free it.
-    WhoeverCanNeverBeginIsLeft => ["carrick-nt-user late::model::an_inner_load_and_somebody_says_no" says "it's there and nobody wants it"];
-    /// Three counts lie in one word, and one that is full runs into the next.
+    WhoeverCanNeverBeginIsLeft => ["carrick-nt-user late::model::an_inner_load_and_somebody_says_no" says "it looks as if somebody has left it"];
+    /// Two counts lie in one word, and one that is full runs into the next.
     ACountRunsIntoItsNeighbour => ["carrick-nt-user late::model::each_count_has_an_end" says "the others stay as they are"];
     /// A text has as many letters as there is room for, and its zero is written behind that.
     TheZeroNeedsNoRoom => ["carrick-nt-user a_text_needs_room_for_its_zero" says "with its zero"];
