@@ -126,6 +126,7 @@ for word in returns five zero twelve meanwhile; do
   capture slot_exits --app-args $word --timeout 60 --output tests/oracle/receipts/slot_exits-$word.json
 done
 capture slot_others --timeout 60
+capture slot_sets --timeout 60
 for word in main other; do
   capture slot_ends --app-args $word --timeout 60 --output tests/oracle/receipts/slot_ends-$word.json
 done
@@ -275,6 +276,7 @@ capture echo_cmdline_env --app-args "arg1 arg2" --env CARRICK_TEST=differential_
 | `slot_frees` | who waits for a slot's function (`FlsAlloc`): `FlsFree` while a thread that ends stands in it, and a thread's end while `FlsFree` stands in it. And who hears of a value that is set after the function has run |
 | `slot_leaves` | how a slot's function can be left, and what `FlsFree` does then. It starts itself with one of these words: `caught`, by an exception; `itself`, it gives its own slot back; `twice`, two threads give one slot back; `both`, two functions give back each other's slot; `over`, the program ends meanwhile. Its word `exits` isn't recorded: the function ends its thread and is called again until the stack is full, and how often that is differs from run to run |
 | `slot_exits` | what happens if a slot's function ends its thread, the first few times that it's called: how often it hears the value, what its slot says, what a second slot hears, and whether `FlsFree` on another thread comes back. Its words: `returns`, never; `five`, five times; `zero` and `twelve`, the same with its slot set to that before; `meanwhile`, once, with `FlsFree` during the second call |
+| `slot_sets` | a thread sets a slot while another one gives it back, and ends after that: does anybody hear of the value, and does the slot's next owner find it? |
 | `slot_others` | whether `FlsFree` waits for a thread that ends and stands in another slot's function, and what happens if that function gives another slot back |
 | `slot_ends` | what happens if a slot's function ends the whole program with `ExitProcess`, the first three times that it's called. `main`: the first thread has the values and ends the program. `other`: another thread has them and returns |
 | `library_names` | how libraries and functions are found by their names, and what each mistake is called |

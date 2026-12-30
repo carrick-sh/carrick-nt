@@ -82,6 +82,24 @@ fn a_slot_tells_the_values_of_all() {
     let expected = [(21, [0, 0, 23]), (23, [0, 0, 0])];
     assert_eq!(told, expected, "who is told what");
 }
+/// While the function hears a value, somebody else sets another one. The function hears that one too, and nothing is left for the slot's next owner (`slot_sets.json`).
+#[test]
+fn a_value_that_is_set_meanwhile_is_told_too() {
+    let slots = slots();
+    let row = Row::default();
+    let slot = slots.takes(Some(FIRST)).expect("one is free");
+    row.is_set(slot, 11);
+    let mut told = Vec::new();
+    let done = slots.goes_back(slot, [&row].into_iter(), &Nobody, |_, value| {
+        told.push(value);
+        if value == 11 {
+            row.is_set(slot, 12)
+        }
+    });
+    assert!(done);
+    assert_eq!(told, [11, 12], "what the function hears");
+    assert_eq!(row.value(slot), 0, "the next owner finds it");
+}
 /// Null is hidden too, and each pointer comes back.
 #[test]
 fn a_hidden_pointer_comes_back() {
