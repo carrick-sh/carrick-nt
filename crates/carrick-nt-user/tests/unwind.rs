@@ -941,12 +941,9 @@ fn version_two_says_where_its_epilogues_are() {
         steps.iter().for_each(|step| machine.run(*step));
         // In the body, and also where the instructions look like the end of one, only the whole prologue is undone.
         for at in [BEGINS + 0x20, BEGINS + 0x40, BEGINS + 0x44, ENDS - 0x21] {
-            let (found, _) = up(&memory, &machine, at).expect("one step up");
-            assert_eq!(
-                found,
-                caller(&steps),
-                "nobody has said that {at:#x} is an end"
-            );
+            let found = up(&memory, &machine, at).map(|(found, _)| found);
+            let its = Ok(caller(&steps));
+            assert_eq!(found, its, "nobody has said that {at:#x} is an end");
         }
         for from in begins {
             let mut machine = machine.clone();
@@ -957,13 +954,10 @@ fn version_two_says_where_its_epilogues_are() {
                 (1, Some(Register::R12)),
                 (3, None),
             ] {
-                let (found, frame) = up(&memory, &machine, from + far).expect("one step up");
-                assert_eq!(
-                    found,
-                    caller(&steps),
-                    "{far} bytes into the end at {from:#x}"
-                );
-                assert_eq!(frame.established, machine.now.sp(), "its frame there");
+                let found = up(&memory, &machine, from + far);
+                let found = found.map(|(found, frame)| (found, frame.established));
+                let its = Ok((caller(&steps), machine.now.sp()));
+                assert_eq!(found, its, "{far} bytes into the end at {from:#x}");
                 if let Some(popped) = popped {
                     let sp = machine.sp();
                     machine.now.set(popped, machine.stack[&sp]);
