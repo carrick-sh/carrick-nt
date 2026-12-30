@@ -302,6 +302,7 @@ fn test_guest_dlls_architecture_and_exports() {
             "RtlUnwindEx",
             "RtlVirtualUnwind",
             "SetConsoleCtrlHandler",
+            "SetConsoleTitleW",
             "SetCurrentDirectoryW",
             "SetEnvironmentVariableW",
             "SetErrorMode",
