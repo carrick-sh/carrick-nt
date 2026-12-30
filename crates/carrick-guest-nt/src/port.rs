@@ -45,6 +45,8 @@ enum Is {
 }
 struct Packets<S: Sys> {
     all: Map<Nth, Packet, S>,
+    /// Bare: how many of them there are.
+    count: u32,
     next: Nth,
     is: Is,
 }
@@ -78,6 +80,9 @@ impl<S: Sys> State for Packets<S> {
             *more = more.saturating_sub(1)
         }
         let its = self.first().and_then(|first| self.all.take(&first));
+        if its.is_some() && !wrong!(APacketsPlaceIsLost) {
+            self.count = self.count.saturating_sub(1)
+        }
         its.map_or(Got::Closed, |(room, packet)| Got::Packet(packet, room))
     }
 }
@@ -103,6 +108,8 @@ impl<S: Sys> Pooled for Port<S> {
 /// Why a packet stays out.
 pub(crate) enum Refused {
     Closed,
+    /// It has [`Port::MOST`].
+    Full,
     NoMemory,
 }
 impl From<NoMemory> for Refused {
@@ -111,9 +118,14 @@ impl From<NoMemory> for Refused {
     }
 }
 impl<S: Sys> Port<S> {
+    /// How many packets one port holds at most. Microsoft names no limit, and the number is our own.
+    ///
+    /// Bare: a count.
+    const MOST: u32 = 65_536;
     pub(crate) fn new() -> Port<S> {
         let none = Packets {
             all: Map::default(),
+            count: 0,
             next: Nth(0),
             is: Is::Open,
         };
@@ -132,6 +144,10 @@ impl<S: Sys> Port<S> {
             if packets.is != Is::Open {
                 return Err(Refused::Closed);
             }
+            if packets.count == Self::MOST && !wrong!(APortHasNoLimit) {
+                return Err(Refused::Full);
+            }
+            packets.count = packets.count.saturating_add(1);
             let nth = packets.next;
             packets.next = Nth(nth.0.saturating_add(1));
             let before = packets.all.insert(room, nth, packet);
@@ -143,6 +159,7 @@ impl<S: Sys> Port<S> {
     fn close<H: Level>(&self, at: &mut At<'_, H>) -> Closing<'_, S> {
         let packets = self.packets.with(at, |packets, _| {
             packets.is = Is::Closing(0);
+            packets.count = 0;
             mem::take(&mut packets.all)
         });
         let left = packets.apart();
@@ -243,7 +260,7 @@ pub(crate) fn put<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) -> 
     let refused = match port.put(&mut cx.at, packet) {
         Ok(()) => return Ok(()),
         Err(Refused::Closed) => NtStatus::STATUS_INVALID_HANDLE,
-        Err(Refused::NoMemory) => NtStatus::STATUS_INSUFFICIENT_RESOURCES,
+        Err(Refused::Full | Refused::NoMemory) => NtStatus::STATUS_INSUFFICIENT_RESOURCES,
     };
     Err(refused.into())
 }
