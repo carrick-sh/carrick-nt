@@ -82,6 +82,36 @@ pub fn turns_at_the_end(
     })
 }
 
+/// Whose beginning or end a function hears of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Whose {
+    /// The program begins or ends, and each file hears of that.
+    ThePrograms,
+    /// This library alone comes while the program runs, or goes.
+    ItsOwn,
+}
+/// The third argument of `DllMain`: "if `fdwReason` is `DLL_PROCESS_ATTACH`, `lpvReserved` is NULL for dynamic loads and non-NULL for static loads. If `fdwReason` is `DLL_PROCESS_DETACH`,
+/// `lpvReserved` is NULL if `FreeLibrary` has been called or the DLL load failed and non-NULL if the process is terminating." For a thread it's 0, and for a function in a list "the parameter
+/// `Reserved` should be set to zero." On Windows it's 1 (`late_libraries.json`).
+///
+/// Bare: whatever isn't 0 says yes.
+///
+/// Citations:
+/// - Microsoft Learn: DllMain entry point
+/// - Microsoft Learn: PE Format, "TLS Callback Functions"
+pub fn third(why: Reason, hears: Hears, whose: Whose) -> u64 {
+    let is_it = match (why, hears, whose) {
+        (Reason::ProcessEnds, Hears::EntryPoint, Whose::ThePrograms) => {
+            !wrong!(TheProgramsEndLooksLikeAFree)
+        }
+        (Reason::ProcessBegins, Hears::EntryPoint, Whose::ThePrograms) => true,
+        (Reason::ThreadBegins | Reason::ThreadEnds, _, _)
+        | (_, Hears::Functions, _)
+        | (_, _, Whose::ItsOwn) => false,
+    };
+    is_it.into()
+}
+
 /// What follows if a function that hears of something has an exception that none of its own frames takes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum IfItFails {

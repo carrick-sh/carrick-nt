@@ -6,6 +6,8 @@ carrick_wire::mistakes! {
     TheDistanceFits => ["carrick-pe-loader a_program_moves_from_one_half_to_the_other" says "has no answer"];
     /// A section says that its bytes lie behind the end of the file, and nobody looks.
     ASectionGoesPastTheFile => ["carrick-pe-loader a_section_lies_in_the_file" says "a section goes past the end of the file"];
+    /// A section begins in the middle of a page, and nobody looks.
+    ASectionBeginsAnywhere => ["carrick-pe-loader a_section_begins_with_a_page" says "a section begins 16 bytes behind a page"];
     /// A list of functions that the file cuts off is taken for the whole list.
     AnImportWithoutAnEnd => ["carrick-pe-loader an_import_list_has_an_end" says "a list without an end was read"];
     /// Nobody adds up how long the names of all functions are.

@@ -381,6 +381,21 @@ fn an_import_list_has_an_end() {
         "{why}"
     );
 }
+/// Two sections in one page would have to share its rights.
+#[test]
+fn a_section_begins_with_a_page() {
+    let mut file = common::kept("hello_console.exe");
+    let heads = PeHeaders::parse(&file).expect("a good program");
+    // It's the first one, and there is room behind the heads. "VirtualAddress" is 12 bytes into its entry.
+    let its = &heads.sections[0];
+    let text = its.name.as_bytes();
+    let entry = file.windows(text.len()).position(|part| part == text);
+    let entry = entry.expect("the table of sections");
+    let was = its.virtual_address.0;
+    file[entry + 12..entry + 16].copy_from_slice(&(was + 16).to_le_bytes());
+    let why = PeHeaders::parse(&file).expect_err("a section begins 16 bytes behind a page");
+    assert!(matches!(why, PeError::InvalidSectionBounds { .. }), "{why}");
+}
 #[test]
 fn a_section_lies_in_the_file() {
     let file = common::kept("hello_console.exe");

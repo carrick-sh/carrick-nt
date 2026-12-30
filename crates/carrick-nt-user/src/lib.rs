@@ -66,7 +66,8 @@ pub use names::{fits_pattern, is_same_name, large_name};
 pub use object_name::ObjectName;
 pub use opening::Opening;
 pub use own_data::{
-    AboveStack, Ends, Hears, IfItFails, Reason, Room, if_it_fails, turns, turns_at_the_end,
+    AboveStack, Ends, Hears, IfItFails, Reason, Room, Whose, if_it_fails, third, turns,
+    turns_at_the_end,
 };
 pub use path::{DRIVE_LETTER, LONGEST_PATH, Spot, Wants, WholePath, is_a_name};
 pub use process::{

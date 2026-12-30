@@ -1,6 +1,6 @@
 //! The data that each thread has of its own.
 use carrick_nt_user::{
-    AboveStack, Ends, Hears, IfItFails, Reason, if_it_fails, turns, turns_at_the_end,
+    AboveStack, Ends, Hears, IfItFails, Reason, Whose, if_it_fails, third, turns, turns_at_the_end,
 };
 
 const STEP: u64 = 64 << 10;
@@ -106,6 +106,25 @@ fn only_entry_points_hear_that_nobody_is_left() {
     let said = |begun| letters(turns_at_the_end(Ends::HasNobodyLeft, begun, 2, 2), "ab");
     assert_eq!(said(2), "BA", "a list hears of it too");
     assert_eq!(said(1), "A");
+}
+/// `late_libraries.json` and `entry_points.json`: a library sees whether the whole program begins or ends, or only the library comes or goes.
+#[test]
+fn a_library_hears_whose_end_it_is() {
+    let says = |why, whose| third(why, Hears::EntryPoint, whose);
+    let (its_own, the_programs) = (Whose::ItsOwn, Whose::ThePrograms);
+    assert_eq!(
+        says(Reason::ProcessEnds, the_programs),
+        1,
+        "the program ends"
+    );
+    assert_eq!(says(Reason::ProcessBegins, the_programs), 1, "it begins");
+    for why in [Reason::ProcessEnds, Reason::ProcessBegins] {
+        assert_eq!(says(why, its_own), 0, "it comes or goes alone");
+        assert_eq!(third(why, Hears::Functions, the_programs), 0, "a list");
+    }
+    for why in [Reason::ThreadBegins, Reason::ThreadEnds] {
+        assert_eq!(says(why, the_programs), 0, "it's only a thread")
+    }
 }
 /// Whoever ends a program sees the code of its end. So an exception on the way out never comes to a frame that thinks it's still running, and one in a library's
 /// entry point is what the program ends with.

@@ -5,6 +5,9 @@
 //! an order in which one thread does nothing while the others come to their end is among all orders. What the lock's owner changes where nobody else can look is in the
 //! step beside it.
 //!
+//! **Where the code could differ, and nothing here would show it:** the end of the program holds the lock here, one deep, and whatever a library does as it hears of that is inside. In the code that is `tells_the_end`
+//! in `carrick-ntdll`, and `late_libraries.rs` has a test for it. A library that hears of a thread isn't here, nor any that is there from the start.
+//!
 //! The search sees every state that can come of that, so it's complete for these few calls. Reading and checking files isn't in it: nobody else sees that.
 extern crate std;
 use super::*;
@@ -124,7 +127,7 @@ enum Frame {
     Loads(Name, At),
     Frees(Id, For, At),
     Asks(Id, At),
-    /// It has counted up, and reads.
+    /// It reads without the lock. Only a mistake does that.
     Reads(Id),
     Unwinds(Id),
     Exits(bool),
@@ -422,20 +425,18 @@ impl State {
                 then.unlocks(me);
                 then.returns(me)
             }
-            Frame::Asks(its, At::Looks) => match up(&mut then.view(), its, For::Reading, who) {
-                Counted::Yes => then.becomes(me, Frame::Reads(its)),
-                Counted::Gone => then.returns(me),
-                Counted::TakeTheLock => then.becomes(me, Frame::Asks(its, At::Locks)),
-                Counted::Full => panic!("nobody counts that far here"),
-            },
-            // Under the lock it needs no count, if it's still there.
+            Frame::Asks(its, At::Looks) if wrong!(AFunctionIsFoundWithoutTheLock) => {
+                then.becomes(me, Frame::Reads(its))
+            }
+            Frame::Asks(its, At::Looks) => then.becomes(me, Frame::Asks(its, At::Locks)),
+            // It may have gone meanwhile.
             Frame::Asks(its, At::Again) => {
                 assert!(!self.records[its].in_table || self.records[its].in_memory);
                 then.becomes(me, Frame::Asks(its, At::Unlocks(None)))
             }
             Frame::Reads(its) => {
                 assert!(self.records[its].in_memory, "it reads where nothing is");
-                then.becomes(me, Frame::Frees(its, For::Reading, At::Looks))
+                then.returns(me)
             }
             // It takes no lock. If the memory has gone, there is no function.
             Frame::Unwinds(_) => then.returns(me),
@@ -609,7 +610,6 @@ impl State {
             let wanted = Count {
                 loads: has as u32 + its.kept,
                 needed: needs as u16,
-                readers: 0,
             };
             let is_wanted = !wanted.is_nothing();
             let can_begin = !self.never_runs(id);
@@ -946,6 +946,39 @@ fn the_program_ends() {
     assert!(last.iter().all(|its| its.is_over), "it doesn't end");
 }
 
+/// Two files with one name, from two folders. As long as the first one is there it is found, and then the other one (`late_libraries.json`, "two files have one name").
+#[test]
+fn of_two_with_one_name_the_first_is_found() {
+    let its = |born| Record {
+        name: 0,
+        born: Born(born),
+        stage: Stage::Begun,
+        count: Count {
+            loads: 1,
+            needed: 0,
+        },
+        needs: vec![],
+        in_table: true,
+        in_memory: true,
+        has_begun: true,
+        has_come_back: true,
+        said_yes: true,
+        ends: 0,
+        kept: 0,
+    };
+    // The place in the table says nothing: a later one may lie before it.
+    let mut both = vec![its(7), its(3)];
+    let finds = |both: &mut Vec<Record>| found(&View(both), |_| true);
+    assert_eq!(finds(&mut both), Some(1), "the one that came first");
+    both[1].stage = Stage::Left;
+    assert_eq!(finds(&mut both), Some(0), "a thread has left that one");
+    both[1].stage = Stage::Begun;
+    both[1].count = Count::default();
+    assert_eq!(finds(&mut both), Some(0), "it goes, and nobody gets it");
+    both[0].count = Count::default();
+    assert_eq!(finds(&mut both), None)
+}
+
 /// One library that has begun, and nobody else is there.
 struct Alone(Count);
 impl Table for Alone {
@@ -975,19 +1008,17 @@ impl Table for Alone {
         is_it
     }
 }
-/// A program can load one library as often as it likes. A count that is full stays there or refuses, and the other two don't change.
+/// A program can load one library as often as it likes. A count that is full stays there or refuses, and the other one doesn't change.
 #[test]
 fn each_count_has_an_end() {
     let but_one = Count {
         loads: u32::MAX - 1,
         needed: u16::MAX - 1,
-        readers: u16::MAX - 1,
     };
     assert_eq!(Count::of(but_one.word()), but_one);
     let ends = [
         (For::TheProgram, Counted::Yes),
         (For::Another, Counted::Full),
-        (For::Reading, Counted::TakeTheLock),
     ];
     for (what, at_the_end) in ends {
         let mut table = Alone(but_one);
@@ -1012,16 +1043,14 @@ fn each_count_has_an_end() {
         assert_eq!(table.0, stays)
     }
     // Nothing goes below 0 either, and takes nothing from the others.
-    for what in [For::TheProgram, For::Another, For::Reading] {
+    for what in [For::TheProgram, For::Another] {
         let mut its = Count {
             loads: 1,
             needed: 1,
-            readers: 1,
         };
         match what {
             For::TheProgram => its.loads = 0,
             For::Another => its.needed = 0,
-            For::Reading => its.readers = 0,
         }
         let mut table = Alone(its);
         assert_eq!(down(&mut table, (), what, Who::Anybody), Counted::Yes);
@@ -1089,17 +1118,18 @@ mod one {
                 }
             }
         }
-        fn asks(&self) {
-            if up(&mut Its(self), (), For::Reading, Who::Anybody) == Counted::Yes {
+        /// Another load, and its free.
+        fn loads(&self) {
+            if up(&mut Its(self), (), For::TheProgram, Who::Anybody) == Counted::Yes {
                 let is_there = self.in_memory.load(Acquire) == 1;
-                assert!(is_there, "it reads where nothing is");
-                self.frees(For::Reading)
+                assert!(is_there, "it was given one that has gone");
+                self.frees(For::TheProgram)
             }
         }
     }
-    /// The last free, while others count up to read, and down again.
+    /// The last free, while others count up, and down again.
     #[test]
-    fn whoever_has_counted_reads_what_is_there() {
+    fn whoever_has_counted_has_one_that_is_there() {
         let mut builder = Builder::new();
         builder.preemption_bound = Some(3);
         builder.check(|| {
@@ -1111,7 +1141,7 @@ mod one {
             });
             let others = [0, 1].map(|_| {
                 let one = one.clone();
-                thread::spawn(move || one.asks())
+                thread::spawn(move || one.loads())
             });
             one.frees(For::TheProgram);
             for other in others {

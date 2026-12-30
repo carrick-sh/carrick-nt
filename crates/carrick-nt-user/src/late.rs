@@ -6,6 +6,8 @@
 //!
 //! - **Up:** anybody, for a library that has begun, and never from 0. So whoever is up knows that the library stays.
 //! - **Down:** anybody, but only the lock's owner to 0. From there nobody comes up again.
+//! - **Whoever reads in a library has the lock,** as for the address of a function. On Windows such a question waits too while a library's function runs (`late_libraries.json`). So a last
+//!   free is over only when the library has heard its end.
 //! - **A library at 0 goes:** its function hears of the end if it has come back from the beginning, also with a no. Then it leaves the table, what it needs counts down, and its memory
 //!   goes.
 //!
@@ -39,8 +41,7 @@ pub struct Born(pub u32);
 /// **A program's loads don't count together with what other libraries need.** A program may free one more often than it has loaded it. It hears that this worked, and the library stays as
 /// long as another one needs it (`late_libraries.json`).
 ///
-/// **Each of the three has an end, and never runs into its neighbour.** The program's stays at the top. A load that would be one too many for a library that others need is refused, and
-/// a reader too many waits for the lock.
+/// **Each of the two has an end, and never runs into its neighbour.** The program's stays at the top. A load that would be one too many for a library that others need is refused.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Count {
     /// How often the program has loaded it. At the top it has a pin, and is never freed.
@@ -49,23 +50,19 @@ pub struct Count {
     pub loads: u32,
     /// How many other libraries need it.
     pub needed: u16,
-    /// How many threads are reading in it.
-    pub readers: u16,
 }
 impl Count {
-    /// Bare: the three in one word.
+    /// Bare: both in one word.
     pub fn word(self) -> u64 {
-        u64::from(self.loads) | u64::from(self.needed) << 32 | u64::from(self.readers) << 48
+        u64::from(self.loads) | u64::from(self.needed) << 32
     }
     /// The same back.
     ///
     /// Bare: as above.
     pub fn of(word: u64) -> Count {
-        let part = |from: u32| u16::try_from(word >> from & 0xffff).unwrap_or(u16::MAX);
         Count {
             loads: u32::try_from(word & 0xffff_ffff).unwrap_or(u32::MAX),
-            needed: part(32),
-            readers: part(48),
+            needed: u16::try_from(word >> 32 & 0xffff).unwrap_or(u16::MAX),
         }
     }
     fn is_nothing(self) -> bool {
@@ -79,8 +76,6 @@ pub enum For {
     TheProgram,
     /// Another library needs it.
     Another,
-    /// This thread reads in it for a moment.
-    Reading,
 }
 
 /// The libraries that are there. The changes are for the lock's owner, but for [`swaps`](Table::swaps).
@@ -141,7 +136,6 @@ pub fn up<T: Table>(table: &mut T, its: T::Its, what: For, who: Who) -> Counted 
                 let one = match what {
                     For::TheProgram => 1,
                     For::Another => 1 << 32,
-                    For::Reading => 1 << 48,
                 };
                 more = Count::of(count.word().wrapping_add(one))
             }
@@ -150,11 +144,6 @@ pub fn up<T: Table>(table: &mut T, its: T::Its, what: For, who: Who) -> Counted 
             For::Another => match count.needed.checked_add(1) {
                 Some(needed) => more.needed = needed,
                 None => return Counted::Full,
-            },
-            For::Reading => match count.readers.checked_add(1) {
-                Some(readers) => more.readers = readers,
-                // Whoever has the lock needs no count to read.
-                None => return Counted::TakeTheLock,
             },
         }
         if table.swaps(its, count, more) {
@@ -177,7 +166,6 @@ pub fn down<T: Table>(table: &mut T, its: T::Its, what: For, who: Who) -> Counte
             }
             For::TheProgram => less.loads = count.loads.saturating_sub(1),
             For::Another => less.needed = count.needed.saturating_sub(1),
-            For::Reading => less.readers = count.readers.saturating_sub(1),
         }
         let is_last = less.is_nothing() && !wrong!(AnybodyTakesTheLastOne);
         if who == Who::Anybody && (is_last || table.stage(its) != Stage::Begun) {
@@ -300,6 +288,18 @@ impl Those {
     }
     fn has(&self, at: usize) -> bool {
         self.0.get(at).is_some_and(|its| *its)
+    }
+}
+/// The one that somebody gets who asks for one of these, by its name or an address in it. Of two with one name it's the one that came first (`late_libraries.json`). One that a thread has
+/// left behind is never found.
+pub fn found<T: Table>(table: &T, is: impl Fn(T::Its) -> bool) -> Option<T::Its> {
+    let all = table.all().filter(|its| {
+        !table.count(*its).is_nothing() && table.stage(*its) != Stage::Left && is(*its)
+    });
+    if wrong!(TheLaterOneIsFound) {
+        all.max_by_key(|its| table.born(*its))
+    } else {
+        all.min_by_key(|its| table.born(*its))
     }
 }
 /// Which one begins now, in a load of `wanted`. If there is a choice, it's the one that came first.

@@ -14,7 +14,9 @@ use carrick_nt_abi::{
     exception::{Context, Dispatcher, ExceptionRecord},
     AboveStacks, DataNumber, GuestVa, HearingFile, NtServiceId, NtStatus, OurParameters,
 };
-use carrick_nt_user::{if_it_fails, turns, turns_at_the_end, Ends, Hears, IfItFails, Reason};
+use carrick_nt_user::{
+    if_it_fails, third, turns, turns_at_the_end, Ends, Hears, IfItFails, Reason, Whose,
+};
 use core::{
     arch::{asm, naked_asm},
     sync::atomic::Ordering::Relaxed,
@@ -226,10 +228,7 @@ impl Turn {
 /// If a library's entry point says no as the program begins, the program ends with a code of its own. What it says to anything else changes nothing
 /// (`entry_points.json`).
 unsafe fn tells(image: GuestVa, why: Reason, hears: Hears, function: GuestVa) -> Option<()> {
-    // It hears that way that the program begins or ends, and not that somebody loads the library or lets it go. For a function in a list, "the parameter
-    // `Reserved` should be set to zero."
-    let is_the_programs = matches!(why, Reason::ProcessBegins | Reason::ProcessEnds);
-    let more = GuestVa::new((is_the_programs && hears == Hears::EntryPoint).into());
+    let more = GuestVa::new(third(why, hears, Whose::ThePrograms));
     let word = why as u32;
     // SAFETY: the function is the file's, and its page says what it takes.
     unsafe {

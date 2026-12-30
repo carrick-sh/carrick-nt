@@ -21,7 +21,7 @@ use small::{
 
 const AT: &str = r"C:\app\p.exe";
 /// `kernel32.dll`, in this order.
-const NAMES: [Wants; 13] = [
+const NAMES: [Wants; 14] = [
     Wants::Name("LoadLibraryExA"),
     Wants::Name("GetProcAddress"),
     Wants::Name("GetLastError"),
@@ -35,6 +35,7 @@ const NAMES: [Wants; 13] = [
     Wants::Name("GetModuleHandleExW"),
     Wants::Name("RtlLookupFunctionEntry"),
     Wants::Name("SetLastError"),
+    Wants::Name("GetProcessIoCounters"),
 ];
 const LOADS: Does = Does::Calls(0);
 const FINDS_FUNCTION: Does = Does::Calls(1);
@@ -104,6 +105,10 @@ fn ends_with_these(does: &[Does], more: Vec<(&str, Vec<u8>)>, code: u32, why: &s
     for (name, file) in more {
         files.file(&format!("app/{name}"), file).expect("a name")
     }
+    files_end_with(files, code, why)
+}
+/// And with a program of its own.
+fn files_end_with(files: Folder, code: u32, why: &str) {
     let why = why.to_owned();
     alone(move || {
         let machine = machine(2);
@@ -211,7 +216,8 @@ fn a_library_goes_with_its_last_load() {
 }
 
 // In all of these `r15` is where the list of addresses begins: 0 `LoadLibraryExA`, 8 `GetProcAddress`, 16 `GetLastError`, 24 `ExitProcess`, 32 `GetModuleHandleA`, 40 `FreeLibrary`,
-// 48 `CreateThread`, 56 `WaitForSingleObject`, 64 `ExitThread`, 72 `TerminateProcess`, 80 `GetModuleHandleExW`, 88 `RtlLookupFunctionEntry`, 96 `SetLastError`.
+// 48 `CreateThread`, 56 `WaitForSingleObject`, 64 `ExitThread`, 72 `TerminateProcess`, 80 `GetModuleHandleExW`, 88 `RtlLookupFunctionEntry`, 96 `SetLastError`,
+// 104 `GetProcessIoCounters`.
 
 /// Bytes that a test has worked out.
 fn made(bytes: Vec<u8>) -> Does {
@@ -358,7 +364,11 @@ code!(
 );
 /// `sub rsp, 0x28`, `xor ecx, ecx`, `call [r15 + 32]`, and `lea rbx, [rax + count]`: where the program has its count.
 fn its_count() -> [Does; 2] {
-    let its = [&[0x48, 0x8d, 0x98][..], bytes_of(&count_of(NAMES.len()))].concat();
+    its_count_behind(NAMES.len())
+}
+/// The same if the program wants so many functions.
+fn its_count_behind(functions: usize) -> [Does; 2] {
+    let its = [&[0x48, 0x8d, 0x98][..], bytes_of(&count_of(functions))].concat();
     [Does::Raw(&[0x31, 0xc9, 0x41, 0xff, 0x57, 0x20]), made(its)]
 }
 /// A library whose entry point has 0x20 bytes for others, `r15` and in `rbx` the program's count. Its reason is in `esi`.
@@ -371,8 +381,10 @@ const SAYS_YES: Does = Does::Raw(&[
     0xb8, 1, 0, 0, 0, 0x48, 0x83, 0xc4, 0x20, 0x41, 0x5f, 0x5e, 0x5b, 0xc3,
 ]);
 fn that_hears(does: &[Does]) -> Vec<u8> {
-    let [table, count] = its_count();
-    let all = [&[COMES, Does::Table, table, count], does, &[SAYS_YES]].concat();
+    that_hears_of(COMES, its_count(), does)
+}
+fn that_hears_of(comes: Does, [table, count]: [Does; 2], does: &[Does]) -> Vec<u8> {
+    let all = [&[comes, Does::Table, table, count], does, &[SAYS_YES]].concat();
     with_entry(&[("kernel32.dll", &NAMES)], &all).file()
 }
 // It begins for a tenth of a second. At the end it ends the program with 50 and how far its beginning came.
@@ -587,23 +599,32 @@ code!(
     "call [r15 + 24]",
     "8: .asciz \"large.dll\"",
 );
-/// All files of one program have 128 MiB together, whenever they come. Whoever frees one has its room again.
+/// All files of one program have 128 MiB, 4,096 imports and 131,072 functions and names together, whenever they come. Whoever frees one has its room again.
 #[test]
 fn late_libraries_share_the_limits_of_the_others() {
-    let large = || {
-        let its = Small {
+    let thread = Wants::Name("GetCurrentThreadId");
+    let many = vec![thread; 2200];
+    let wants = [("kernel32.dll", &many[..])];
+    let large = [
+        Small {
             len: 70 << 20,
             ..with_entry(&[], COUNTS)
-        };
-        its.file()
-    };
+        },
+        with_entry(&wants, COUNTS),
+        Small {
+            more_names: 65_535,
+            ..with_entry(&[], COUNTS)
+        },
+    ];
     let does = [
         Does::Table,
         Does::First("first.dll"),
         Does::Raw(has_room_for_one()),
     ];
-    let both = vec![("first.dll", large()), ("large.dll", large())];
-    ends_with_these(&does, both, 0, "what went wrong")
+    for (large, what) in large.iter().zip(["bytes", "imports", "names"]) {
+        let both = vec![("first.dll", large.file()), ("large.dll", large.file())];
+        ends_with_these(&does, both, 0, what)
+    }
 }
 
 // 2,000 times: loads it and frees it.
@@ -996,6 +1017,11 @@ code!(
     "mov ecx, 2",
     "test eax, eax",
     "jz 9f",
+    // Its end has noted 1 there.
+    "mov ecx, 3",
+    "cmp dword ptr [rbx + 8], 1",
+    "jne 9f",
+    "mov dword ptr [rbx + 8], 0",
     "dec edi",
     "jnz 2b",
     "mov dword ptr [rbx + 4], 1",
@@ -1023,14 +1049,31 @@ code!(
     "40: .asciz \"many.dll\"",
     "41: .asciz \"sayt\"",
 );
-/// A thread reads a library's 60,000 names while another one frees it for the last time. The library stays until all of them are read.
+// It notes its end.
+code!(
+    notes_its_end,
+    "test esi, esi",
+    "jnz 2f",
+    "inc dword ptr [rbx + 8]",
+    "2:",
+);
+/// A thread reads a library's 60,000 names while another one frees it for the last time. The library stays until all of them are read, and the free is back only when the library has heard
+/// its end.
 #[test]
 fn a_question_meets_the_last_free() {
+    let [asks, count] = its_count();
+    let hears = [
+        COMES,
+        Does::Table,
+        asks,
+        count,
+        Does::Raw(notes_its_end()),
+        SAYS_YES,
+    ];
     let many = Small {
         more_names: 60_000,
-        ..with_entry(&[], COUNTS)
+        ..with_entry(&[("kernel32.dll", &NAMES)], &hears)
     };
-    let [asks, count] = its_count();
     let does = [
         ENTERS,
         Does::Table,
@@ -1039,4 +1082,232 @@ fn a_question_meets_the_last_free() {
         Does::Raw(asks_and_frees()),
     ];
     ends_with_these(&does, vec![("many.dll", many.file())], 0, "what went wrong")
+}
+
+// As it begins it says where it lies, waits for a tenth of a second and notes 1.
+code!(
+    begins_for_a_while,
+    "cmp esi, 1",
+    "jne 2f",
+    "lea rcx, [rip + 3f]",
+    "call [r15 + 32]",
+    "mov [rbx + 8], rax",
+    // Its own thread, which can't have ended.
+    "mov rcx, -2",
+    "mov edx, 100",
+    "call [r15 + 56]",
+    "mov dword ptr [rbx], 1",
+    "jmp 2f",
+    "3: .asciz \"slow.dll\"",
+    "2:",
+);
+// It waits until the library has said where it lies, and asks for its function. It ends with 1 if the library has come so far by then, and with 2 more if there is no function.
+code!(
+    asks_meanwhile,
+    "2: mov rcx, -2",
+    "mov edx, 1",
+    "call [r15 + 56]",
+    "mov rcx, [rbx + 8]",
+    "test rcx, rcx",
+    "jz 2b",
+    "lea rdx, [rip + 3f]",
+    "call [r15 + 8]",
+    "mov ecx, [rbx]",
+    "lea edx, [rcx + 2]",
+    "test rax, rax",
+    "cmovz ecx, edx",
+    "call [r15 + 24]",
+    "3: .asciz \"says\"",
+);
+/// Another thread asks for a function while the library begins, and hears of it once the library has begun (`late_libraries.json`, "others ask while DllMain runs").
+#[test]
+fn a_question_waits_for_a_beginning() {
+    let slow = that_hears(&[Does::Raw(begins_for_a_while())]);
+    let [asks, count] = its_count();
+    let does = [
+        Does::Raw(&[0x48, 0x83, 0xec, 0x08]),
+        Does::Table,
+        Does::First("slow.dll"),
+        Does::Raw(loads_and_waits()),
+        asks,
+        count,
+        Does::Raw(asks_meanwhile()),
+    ];
+    let why = "the answer comes after the beginning";
+    ends_with_these(&does, vec![("slow.dll", slow)], 1, why)
+}
+
+/// As [`COMES`], and `esi` has 8 times the third argument too: `lea esi, [rdx + 8 * r8]`.
+const COMES_WITH_ITS_THIRD: Does = Does::Raw(&[
+    0x53, 0x56, 0x41, 0x57, 0x48, 0x83, 0xec, 0x20, 0x42, 0x8d, 0x34, 0xc2,
+]);
+// If the program ends, that's its code: `mov edx, [rbx]`, and `TerminateProcess`.
+code!(
+    ends_with_the_count,
+    "test esi, 3",
+    "jnz 2f",
+    "mov edx, [rbx]",
+    "mov rcx, -1",
+    "call [r15 + 72]",
+    "2:",
+);
+/// "The program ends with libraries that it has loaded" (`late_libraries.json`): the third argument is 1 then, and 0 as it begins.
+#[test]
+fn a_library_hears_that_the_program_ends() {
+    // `shl dword [rbx], 4`, `or [rbx], esi`.
+    let notes = made(vec![0xc1, 0x23, 4, 0x09, 0x33]);
+    let does = [notes, Does::Raw(ends_with_the_count())];
+    let its = that_hears_of(COMES_WITH_ITS_THIRD, its_count(), &does);
+    let loads = [ENTERS, Does::First("its.dll"), NOTHING_MORE, LOADS];
+    let exits = [Does::Raw(&[0x31, 0xc9]), EXITS];
+    let does = [&loads[..], &exits].concat();
+    ends_with_these(
+        &does,
+        vec![("its.dll", its)],
+        0x18,
+        "it begins, and it ends",
+    )
+}
+/// The last thread ends, and nobody has asked for the end of the program. It hears of it all the same, and its own code counts.
+#[test]
+fn a_library_hears_that_nobody_is_left() {
+    let ends = made(vec![0xc7, 0x03, 60, 0, 0, 0]);
+    let its = that_hears(&[ends, Does::Raw(ends_with_the_count())]);
+    let does = [
+        ENTERS,
+        Does::First("its.dll"),
+        NOTHING_MORE,
+        LOADS,
+        Does::Raw(&[0x31, 0xc9]),
+        Does::Calls(8),
+    ];
+    ends_with_these(&does, vec![("its.dll", its)], 60, "it hears of the end")
+}
+/// One library from the start and a late one. Whoever is there from the start hears first that something begins, and last that it ends. Nobody has asked Windows about both together
+/// (`docs/windows.md`). The digits are the reasons, and 4 more for the one from the start.
+#[test]
+fn late_libraries_are_behind_the_others() {
+    let place = its_count_behind(NAMES.len() + 2);
+    // `shl dword [rbx], 3`, `lea eax, [rsi + more]`, `or [rbx], eax`.
+    let notes = |more| made(vec![0xc1, 0x23, 3, 0x8d, 0x46, more, 0x09, 0x03]);
+    let late = that_hears_of(COMES, place, &[notes(0)]);
+    let first = that_hears_of(COMES, place, &[notes(4), Does::Raw(ends_with_the_count())]);
+    let [asks, count] = place;
+    let does = [
+        ENTERS,
+        Does::Table,
+        Does::First("other.dll"),
+        NOTHING_MORE,
+        LOADS,
+        asks,
+        count,
+        Does::Raw(begins_and_ends_a_thread()),
+    ];
+    let own = program(&[("KERNEL32.dll", &NAMES), ("first.dll", &[SAYS])], &does);
+    let mut files = files(own.file());
+    for (name, file) in [("app/first.dll", first), ("app/other.dll", late)] {
+        files.file(name, file).expect("a name")
+    }
+    files_end_with(files, 0o5162_3704, "the reasons, one after the other")
+}
+/// One library says that its function is another one's, and both came late.
+#[test]
+fn a_function_can_be_another_late_librarys() {
+    let front = Small {
+        offers: small::Offers::Elsewhere("says", "late.says"),
+        ..with_entry(&[], COUNTS)
+    };
+    let does = [
+        ENTERS,
+        Does::First("late.dll"),
+        NOTHING_MORE,
+        LOADS,
+        Does::First("front.dll"),
+        NOTHING_MORE,
+        LOADS,
+        PLACE_IS_FIRST,
+        Does::Second("says"),
+        FINDS_FUNCTION,
+        CALLS_ANSWER,
+        ANSWER_IS_FIRST,
+        EXITS,
+    ];
+    ends_with_these(
+        &does,
+        vec![("front.dll", front.file())],
+        2,
+        "it's the other one's",
+    )
+}
+/// Nobody has written that yet, and it says so: error 1, and nothing begins.
+#[test]
+fn delayed_imports_are_refused() {
+    let its = Small {
+        has_delayed: true,
+        ..with_entry(&[], COUNTS)
+    };
+    let does = [
+        ENTERS,
+        Does::First("its.dll"),
+        NOTHING_MORE,
+        LOADS,
+        LAST_ERROR,
+        ANSWER_IS_FIRST,
+        EXITS,
+    ];
+    ends_with_these(&does, vec![("its.dll", its.file())], 1, "the error")
+}
+
+// `rcx` is the library's name. It isn't loaded, with error 8, and in between nobody has read more than 4096 bytes.
+code!(
+    fails_without_a_read,
+    "sub rsp, 0x98",
+    "mov rsi, rcx",
+    "mov rcx, -1",
+    "lea rdx, [rsp + 0x20]",
+    "call [r15 + 104]",
+    "mov rcx, rsi",
+    "xor edx, edx",
+    "xor r8d, r8d",
+    "call [r15]",
+    "mov esi, 1",
+    "test rax, rax",
+    "jnz 9f",
+    "call [r15 + 16]",
+    "mov esi, 2",
+    "cmp eax, 8",
+    "jne 9f",
+    "mov rcx, -1",
+    "lea rdx, [rsp + 0x50]",
+    "call [r15 + 104]",
+    // "ReadTransferCount" is the fourth of six.
+    "mov rax, [rsp + 0x50 + 24]",
+    "sub rax, [rsp + 0x20 + 24]",
+    "mov esi, 3",
+    "cmp rax, 4096",
+    "ja 9f",
+    "xor esi, esi",
+    "9: mov ecx, esi",
+    "call [r15 + 24]",
+);
+/// A file that is longer than what is left of the 128 MiB is refused before anybody reads it.
+#[test]
+fn a_file_that_is_too_long_isnt_read() {
+    let large = Small {
+        len: 120 << 20,
+        ..library(&[], COUNTS)
+    };
+    let mut long = with_entry(&[], COUNTS).file();
+    long.resize(9 << 20, 0);
+    let does = [
+        Does::Table,
+        Does::First("long.dll"),
+        Does::Raw(fails_without_a_read()),
+    ];
+    let own = program(&[("KERNEL32.dll", &NAMES), ("large.dll", &[SAYS])], &does);
+    let mut files = files(own.file());
+    for (name, file) in [("app/large.dll", large.file()), ("app/long.dll", long)] {
+        files.file(name, file).expect("a name")
+    }
+    files_end_with(files, 0, "what went wrong")
 }

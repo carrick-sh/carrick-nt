@@ -135,7 +135,7 @@ carrick_wire::mistakes! {
     /// Somebody without the lock counts on a library whose function hasn't said yes.
     AnybodyHasAnUnbegunOne => ["carrick-nt-user late::model::a_load_fails" says "somebody has it, and it isn't there"];
     /// The count of a library that goes comes up again.
-    ALibraryComesBackFromNothing => ["carrick-nt-user late::model::one::whoever_has_counted_reads_what_is_there" says "it reads where nothing is"];
+    ALibraryComesBackFromNothing => ["carrick-nt-user late::model::one::whoever_has_counted_has_one_that_is_there" says "it was given one that has gone"];
     /// Whoever counts to 0 doesn't have the lock.
     AnybodyTakesTheLastOne => ["carrick-nt-user late::model::two_loads_and_two_frees" says "it's there and nobody wants it"];
     /// A library said no to its beginning, and doesn't hear of its end.
@@ -162,6 +162,12 @@ carrick_wire::mistakes! {
     AFailedLoadTakesAllBack => ["carrick-nt-user late::model::an_inner_load_and_somebody_says_no" says "it's there and nobody wants it"];
     /// One that needs a library which was passed over is passed over too.
     ItWaitsForWhoeverWasPassedOver => ["carrick-nt-user late::model::an_inner_load_and_somebody_says_no" says "the 1. order: as Windows does it"];
+    /// A library hears of the program's end as if somebody had freed it.
+    TheProgramsEndLooksLikeAFree => ["carrick-nt-user a_library_hears_whose_end_it_is" says "the program ends"];
+    /// Two libraries have one name, and whoever asks for it gets the later one.
+    TheLaterOneIsFound => ["carrick-nt-user late::model::of_two_with_one_name_the_first_is_found" says "the one that came first"];
+    /// Whoever wants the address of a function reads in the library without the lock.
+    AFunctionIsFoundWithoutTheLock => ["carrick-nt-user late::model::a_last_free_meets_a_load" says "it reads where nothing is"];
     /// Whoever tells the program's end has the turn, and not the lock. So the first library that asks for another one looks for what somebody has left.
     TheEndHasOnlyTheTurn => ["carrick-nt-user late::model::a_function_asks_for_others_at_the_end" says "it looks as if somebody has left it"];
     /// One that can never begin is taken for one that a thread has left behind, and nobody can free it.

@@ -23,11 +23,11 @@ use carrick_nt_abi::{
 use carrick_nt_user::{
     in_folder, is_a_set,
     late::{
-        can_come, can_run, down, fails, next, next_at_the_end, next_to_begin, pin, takes_over, up,
-        Born, Count, Counted, For, Next, Stage, Table, Who, MOST,
+        can_come, can_run, down, fails, found, next, next_at_the_end, next_to_begin, pin,
+        takes_over, up, Born, Count, Counted, For, Next, Stage, Table, Who, MOST,
     },
-    means, socket_function, Called, Image, Library, Reason, Rva, Shared64, Word, BEHIND_THE_SETS,
-    SYSTEM_FOLDER,
+    means, socket_function, Called, Hears, Image, Library, Reason, Rva, Shared64, Whose, Word,
+    BEHIND_THE_SETS, SYSTEM_FOLDER,
 };
 use carrick_pe_loader::{
     count_exports, file_name, library_heads, parse_named_libraries, ExportProvider, ImportError,
@@ -149,20 +149,23 @@ impl Lock {
         self.0.gives_on()
     }
 }
-/// Calls `DllMain`. No frame of the program's further up hears of an exception there.
-unsafe fn tells(its: Its, why: Reason, third: GuestVa) -> u64 {
+/// Calls `DllMain` because of this library alone, or because of a thread. No frame of the program's further up hears of an exception there.
+unsafe fn tells(its: Its, why: Reason) -> u64 {
     let Record { image, entry, .. } = its.0;
     if entry.is_null() {
         return 1;
     }
-    calls_in_a_frame(image.base, why as u32, third, *entry)
+    calls_in_a_frame(image.base, why as u32, third(why, Whose::ItsOwn), *entry)
+}
+fn third(why: Reason, whose: Whose) -> GuestVa {
+    GuestVa::new(carrick_nt_user::third(why, Hears::EntryPoint, whose))
 }
 /// Libraries that nobody wants any more hear so, and go.
 unsafe fn settles() {
     while let Some(what) = next(&mut All) {
         let its = match what {
             Next::Ends(its) => {
-                tells(its, Reason::ProcessEnds, GuestVa::NULL);
+                tells(its, Reason::ProcessEnds);
                 its
             }
             Next::Goes(its) => its,
@@ -196,7 +199,7 @@ pub(crate) unsafe fn tells_each(why: Reason) {
         };
         let Some(its) = its else { return };
         last = Some(its.0.born);
-        tells(its, why, GuestVa::NULL);
+        tells(its, why);
     }
 }
 /// The program ends. All other threads have gone.
@@ -204,14 +207,14 @@ pub(crate) unsafe fn tells_each(why: Reason) {
 /// It keeps the lock for good. A function that asks for a library, or puts one away, is inside of it. Otherwise whoever has heard of its end already would look like one that somebody has left behind.
 pub(crate) unsafe fn tells_the_end() {
     let _stays = Lock::takes();
-    let is_the_programs = GuestVa::new(1);
+    let why = Reason::ProcessEnds;
     while let Some(its) = next_at_the_end(&mut All) {
         let Record { image, entry, .. } = its.0;
         if !entry.is_null() {
             calls_or_breaks(
                 image.base,
-                Reason::ProcessEnds as u32,
-                is_the_programs,
+                why as u32,
+                third(why, Whose::ThePrograms),
                 *entry,
             );
         }
@@ -289,15 +292,12 @@ fn writes(to: &mut [u16], text: &str) {
         *to = byte.into()
     }
 }
-/// The late one that came first and has this name, if somebody still wants it and nobody has said no. Any other one is only found by its address.
+/// The late one with this name, if somebody still wants it and nobody has said no. Any other one is only found by its address.
 fn late_with_name(name: &[u16]) -> Option<Its> {
     late(|its| means(name, path(&its.0.image)) && can_run(&All, *its))
 }
 fn late(is: impl Fn(&Its) -> bool) -> Option<Its> {
-    let is_wanted = |its: &Its| {
-        All.count(*its) != Count::default() && All.stage(*its) != Stage::Left && is(its)
-    };
-    All.all().filter(is_wanted).min_by_key(|its| its.0.born)
+    found(&All, |its| is(&its))
 }
 
 /// What somebody wants that asks for a library that is there.
@@ -408,6 +408,7 @@ unsafe extern "system" fn carrick_find_function(
         Err(why) => why,
     }
 }
+/// Whoever wants one of a late library has the lock, so it waits while a library's function runs, as on Windows (`late_libraries.json`).
 fn function(module: GuestVa, wanted: Called<'_>) -> Result<GuestVa, Win32Error> {
     let mut all = from_the_start().iter();
     let its = if module.is_null() {
@@ -415,38 +416,17 @@ fn function(module: GuestVa, wanted: Called<'_>) -> Result<GuestVa, Win32Error> 
     } else {
         all.find(|its| its.base == module)
     };
-    let find = || late(|its| its.0.image.base == module);
-    let without_a_lock = match (its, find()) {
-        (Some(its), _) => looks_in(its, wanted, Which::FromTheStart),
-        (None, None) => return Err(Win32Error::MOD_NOT_FOUND),
-        (None, Some(late)) => match up(&mut All, late, For::Reading, Who::Anybody) {
-            Counted::Yes => {
-                let found = looks_in(&late.0.image, wanted, Which::FromTheStart);
-                has_read(late);
-                found
-            }
-            // Its `DllMain` runs, or it has gone.
-            Counted::Gone | Counted::TakeTheLock | Counted::Full => Err(Win32Error::MOD_NOT_FOUND),
-        },
-    };
-    if without_a_lock != Err(Win32Error::MOD_NOT_FOUND) || !has_some() {
+    let none = Err(Win32Error::MOD_NOT_FOUND);
+    let without_a_lock = its.map_or(none, |its| looks_in(its, wanted, Which::FromTheStart));
+    if without_a_lock != none || !has_some() {
         return without_a_lock;
     }
     let lock = Lock::takes();
-    let its = its.or_else(|| find().map(|its| &its.0.image));
-    let found = its.ok_or(Win32Error::MOD_NOT_FOUND);
+    let late = || late(|its| its.0.image.base == module).map(|its| &its.0.image);
+    let found = its.or_else(late).ok_or(Win32Error::MOD_NOT_FOUND);
     let found = found.and_then(|its| looks_in(its, wanted, Which::All));
     lock.gives_on();
     found
-}
-fn has_read(its: Its) {
-    if down(&mut All, its, For::Reading, Who::Anybody) == Counted::Yes {
-        return;
-    }
-    // Somebody has freed it meanwhile, and this was the last one.
-    let lock = Lock::takes();
-    let _ = down(&mut All, its, For::Reading, Who::Owner);
-    lock.gives_on()
 }
 /// To which libraries another one may send somebody on.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -556,7 +536,7 @@ unsafe fn begins(its: Its) -> Result<Its, Win32Error> {
         let Some(one) = next_to_begin(&mut All, wanted) else {
             break;
         };
-        let says = tells(one, Reason::ProcessBegins, GuestVa::NULL);
+        let says = tells(one, Reason::ProcessBegins);
         let is_yes = says != 0 && says != STAYED;
         All.moves(one, if is_yes { Stage::Begun } else { Stage::SaidNo })
     }
