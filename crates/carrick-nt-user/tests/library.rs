@@ -205,7 +205,6 @@ fn a_program_is_sent_on() {
     };
     assert_eq!(follows(b'a', "a.Runs"), Ok((b'a', RUNS.1)));
     assert_eq!(follows(b'a', "a.#8"), Ok((b'a', RUNS.1)), "by a number");
-    assert_eq!(follows(b'c', "b.Runs"), Ok((b'b', RUNS.1)));
     assert_eq!(
         follows(b'p', "a.Runs"),
         Ok((b'a', RUNS.1)),
@@ -216,6 +215,7 @@ fn a_program_is_sent_on() {
         Err(Win32Error::PROC_NOT_FOUND),
         "and no more"
     );
+    assert_eq!(follows(b'c', "b.Runs"), Ok((b'b', RUNS.1)));
     let circle = follows(b'a', "a.Elsewhere");
     assert_eq!(circle, Err(Win32Error::PROC_NOT_FOUND), "in a circle");
     let nobody = follows(b'a', "z.Runs");

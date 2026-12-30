@@ -1,5 +1,6 @@
 //! What the kernel knows of NT: how a program starts, and how it ends.
 use crate::{
+    clock::Face,
     door, exception,
     files::{CurrentFolder, File},
     handlers::Handlers,
@@ -7,6 +8,7 @@ use crate::{
     memory::{self, Regions},
     mutexes::Itself,
     objects::{Handles, Object, Room},
+    pipes::{AllPipes, ReadEnd, WriteEnd},
     port::{self, Port},
     regs::NtRegs,
     shares::Share,
@@ -21,7 +23,7 @@ use crate::{
 use carrick_arch::{Arch, UserVa};
 use carrick_files::Node;
 use carrick_kernel::*;
-use carrick_mem::{NoMemory, Pool, Pooled, Ref, Sys, as_dyn};
+use carrick_mem::{Pool, Pooled, Ref, Sys, TakeError, as_dyn};
 use carrick_nt_abi::{NtHandle, NtStatus, Opens};
 use carrick_nt_payload::Image;
 use carrick_sync::{Alerts, At, Drain, Law, Level, Locked, ObjectL, SignalsL, Top};
@@ -38,6 +40,7 @@ pub struct Nt<S: Sys> {
     processes: Pool<NtProcess<S>>,
     pub(crate) waitables: Pool<Waitable<S>>,
     pub(crate) ports: Pool<Port<S>>,
+    pub(crate) pipes: AllPipes<S>,
     pub(crate) files: Pool<File<S>>,
     pub(crate) shares: Pool<Share<S>>,
     pub(crate) questions: Pool<Question<S>>,
@@ -45,24 +48,26 @@ pub struct Nt<S: Sys> {
     /// Each that runs is in a CPU's clock, and [`Personality::audit`] shows it there.
     pub(crate) timers: Pool<Timer<S>>,
     pub(crate) timers_there: Locked<There, ObjectL, S>,
-    /// Kept for ever, as this is, and not in here: all of this is on the stack while it's made.
-    watchers: &'static Watchers<S>,
+    watchers: Watchers<S>,
+    /// One for each container.
+    clocks: ClockPages<S, Face>,
 }
 impl<S: Sys> Nt<S> {
-    /// It keeps the secret, so that no program can choose with whom it shares a queue.
-    pub fn new(at: &mut At<'_, Top>, secret: Secret) -> Result<Self, NoMemory> {
+    pub fn new(kinds: &Kinds<S>, at: &mut At<'_, Top>) -> Result<Self, TakeError> {
         Ok(Nt {
             threads: Pool::listed::<S, _>(at)?,
             processes: Pool::new::<S>(),
             waitables: Pool::new::<S>(),
             ports: Pool::new::<S>(),
+            pipes: AllPipes::new(),
             files: Pool::new::<S>(),
             shares: Pool::new::<S>(),
             questions: Pool::new::<S>(),
             numbers: Locked::new(Numbers::none()),
             timers: Pool::listed::<S, _>(at)?,
             timers_there: Locked::new(There::NONE),
-            watchers: Watchers::kept(at, secret)?,
+            watchers: Watchers::new(kinds, at)?,
+            clocks: kinds.clock_pages(),
         })
     }
     /// It has no thread yet. A function of its own, because each part of it is on the stack before it's in its place.
@@ -85,6 +90,7 @@ impl<S: Sys> Nt<S> {
             handlers: Locked::new(Handlers::none()),
             tables: Locked::new(Tables::none()),
             regions: Locked::new(Regions::none()),
+            clock: self.clocks.new_page(at)?,
             ending: Locked::new(Ending::NOT_YET),
             busy: Locked::new(Busy::FIRST),
             turn: turns::new(at, &self.waitables)?,
@@ -100,13 +106,21 @@ impl<S: Sys> Nt<S> {
         idle.each(&self.timers, |timer, idle| timer.shows(idle))
     }
 }
+impl<S: Sys> Named for Nt<S> {
+    const NAME: PersonalityName = NT;
+}
+impl<S: Sys> Linked<S> for Nt<S>
+where
+    <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
+{
+    fn make(kinds: &Kinds<S>, at: &mut At<'_, Top>) -> Result<Self, TakeError> {
+        Nt::new(kinds, at)
+    }
+}
 impl<S: Sys> Personality<S> for Nt<S>
 where
     <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
 {
-    fn name(&self) -> PersonalityName {
-        NT
-    }
     /// The payload is looked at here once, so that a bad one never gets a thread, and again as it's loaded.
     fn admit(
         &'static self,
@@ -171,7 +185,7 @@ impl<S: Sys> NtThread<S> {
     }
     /// Those who sleep on an address.
     pub(crate) fn watchers(&self) -> &Watchers<S> {
-        self.process.kind.watchers
+        &self.process.kind.watchers
     }
     /// As somebody who waits, and who has mutexes.
     pub(crate) fn itself(&self) -> &Itself<S> {
@@ -192,7 +206,9 @@ impl<S: Sys> NtThread<S> {
             | Object::Output(_)
             | Object::Port(_)
             | Object::File(_)
-            | Object::Nothing(_) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
+            | Object::Nothing(_)
+            | Object::ReadEnd(_)
+            | Object::WriteEnd(_) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
         }
     }
 }
@@ -211,7 +227,9 @@ where
         }
     }
     fn load(&self, cx: &mut Cx<'_, S>, what: &Launch<S>) -> Result<(), StartError> {
-        load::load(cx, what, &self.process.regions, self.number)
+        let process = &self.process;
+        let clock = &process.clock;
+        load::load(cx, what, &process.regions, self.number, clock)
     }
     fn syscall(&self, cx: &mut Cx<'_, S>, _: u16) {
         door::enter(cx, self)
@@ -257,6 +275,8 @@ pub(crate) struct NtProcess<S: Sys> {
     pub(crate) tables: Locked<Tables<S>, ObjectL, S>,
     /// Which addresses belong together. Nobody changes them but in a change of its space.
     pub(crate) regions: memory::Kept<S>,
+    /// Its container's page with the time.
+    clock: ClockMemory<S, Face>,
     pub(crate) ending: Locked<Ending, ObjectL, S>,
     pub(crate) busy: Locked<Busy, ObjectL, S>,
     /// A mutex. Whoever has it may hear that a thread or the program begins or ends ([`turns`]).
@@ -307,27 +327,34 @@ pub(crate) enum Readable<S: Sys> {
     /// `None` is an input where nothing ever comes.
     Input(Option<Ref<Stream<S>>>),
     File(Ref<File<S>>),
+    Pipe(Ref<ReadEnd<S>>),
+}
+pub(crate) enum Writable<S: Sys> {
+    /// `None` is an output that nobody wants.
+    Output(Option<Ref<Stream<S>>>),
+    Pipe(Ref<WriteEnd<S>>),
 }
 impl<S: Sys> NtProcess<S> {
     pub(crate) fn ending(&self, at: &mut At<'_, Top>) -> Ending {
         self.ending.with(at, |its, _| *its)
     }
-    /// `Ok(None)` is an output that nobody wants.
-    pub(crate) fn output(
+    /// What a program can write to.
+    pub(crate) fn writable(
         &self,
         at: &mut At<'_, Top>,
         handle: NtHandle,
-    ) -> Result<Option<Ref<Stream<S>>>, NtStatus> {
+    ) -> Result<Writable<S>, NtStatus> {
         match self.handles.with(at, |all, _| all.get(handle)) {
-            Ok(Object::Output(out)) => Ok(out),
-            Ok(Object::Nothing(how)) if how.has(Opens::TO_WRITE) => Ok(None),
+            Ok(Object::Output(out)) => Ok(Writable::Output(out)),
+            Ok(Object::WriteEnd(end)) => Ok(Writable::Pipe(end)),
+            Ok(Object::Nothing(how)) if how.has(Opens::TO_WRITE) => Ok(Writable::Output(None)),
             _ if wrong!(EveryHandleIsTheOutput) && handle != NtHandle::FIRST_OUTPUT => {
-                self.output(at, NtHandle::FIRST_OUTPUT)
+                self.writable(at, NtHandle::FIRST_OUTPUT)
             }
             // Real Windows Server 2025 returns `STATUS_ACCESS_DENIED` when writing to the input handle
             // (`write_edges.json`, `write_to_pipes.json`).
             // A file can only be read.
-            Ok(Object::Input(_) | Object::File(_) | Object::Nothing(_)) => {
+            Ok(Object::Input(_) | Object::File(_) | Object::Nothing(_) | Object::ReadEnd(_)) => {
                 Err(NtStatus::STATUS_ACCESS_DENIED)
             }
             Ok(Object::Waitable(_) | Object::Port(_)) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
@@ -343,10 +370,13 @@ impl<S: Sys> NtProcess<S> {
         match self.handles.with(at, |all, _| all.get(handle))? {
             Object::Input(its) => Ok(Readable::Input(its)),
             Object::File(its) => Ok(Readable::File(its)),
+            Object::ReadEnd(its) => Ok(Readable::Pipe(its)),
             Object::Nothing(how) if how.has(Opens::TO_READ) || wrong!(ANulForWritingIsRead) => {
                 Ok(Readable::Input(None))
             }
-            Object::Output(_) | Object::Nothing(_) => Err(NtStatus::STATUS_ACCESS_DENIED),
+            Object::Output(_) | Object::Nothing(_) | Object::WriteEnd(_) => {
+                Err(NtStatus::STATUS_ACCESS_DENIED)
+            }
             Object::Waitable(_) | Object::Port(_) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
         }
     }
@@ -361,7 +391,9 @@ impl<S: Sys> NtProcess<S> {
             | Object::Output(_)
             | Object::Waitable(_)
             | Object::File(_)
-            | Object::Nothing(_) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
+            | Object::Nothing(_)
+            | Object::ReadEnd(_)
+            | Object::WriteEnd(_) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
         }
     }
     /// From now on it's nobody's handle. What it was for may still have others.
@@ -414,6 +446,9 @@ impl<S: Sys> ProcessRole<S> for NtProcess<S> {
             core::mem::replace(its, Regions::none())
         });
         go(last, its.apart())
+    }
+    fn clock_page(&self) -> Option<Ref<ClockPage<S>>> {
+        (!wrong!(TheClockStands)).then(|| self.clock.page())
     }
     /// It can't be asked, only killed. NT would start a new thread in the process for it, and the kernel starts none by itself yet.
     fn ask(&self, _: &mut At<'_, Top>, _: Ask) {}

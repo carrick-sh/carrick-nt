@@ -99,6 +99,7 @@ for word in freed cancelled terminated readers writers; do
 done
 capture pipe_handles
 capture pipe_cancels --timeout 60
+capture pipe_stops --timeout 60
 capture pipe_and_end --timeout 60
 capture child_rules --timeout 120
 capture start_rules --timeout 120
@@ -215,6 +216,7 @@ done
 for word in wait vectors; do
   capture thread_stops --app-args $word --output tests/oracle/receipts/thread_stops-$word.json
 done
+capture late_libraries --timeout 120
 capture echo_cmdline_env --app-args "arg1 arg2" --env CARRICK_TEST=differential_witness
 ```
 
@@ -224,6 +226,7 @@ capture echo_cmdline_env --app-args "arg1 arg2" --env CARRICK_TEST=differential_
 | `wide_exit` | whether all 32 bits of an exit code arrive, and with which sign |
 | `returns` | whether a process ends with what its entry point returns |
 | `faults` | the exit code after a fault that nobody handles, and whether anything goes to the error output |
+| `late_libraries` | how libraries that a program loads while it runs are counted; who hears of their start and of their end; what other threads see while a `DllMain` runs; what follows if one says no or a file is missing; two files with one name; and what happens to all that as the program ends. It makes the libraries itself below the folder for temporary files, and takes them away again. It starts itself three times. It ends with 9 if something can't be asked, and says what. Then it's no recording |
 | `write_edges` | what `NtWriteFile` answers if something is wrong, in which order it looks, and when it writes the status block |
 | `write_to_pipes` | the same for a pipe that nobody reads, and for the end that is only for reading. Our own libraries can't run this one yet |
 | `write_partial` | what `NtWriteFile` answers when only the first part of the buffer is mapped, on a file and on a pipe. Our own libraries can't run this one yet |
@@ -260,6 +263,7 @@ capture echo_cmdline_env --app-args "arg1 arg2" --env CARRICK_TEST=differential_
 | `pipe_edges` | the edges of a pipe: whether a waiting write has its bytes in the program's memory or already in the pipe, which sizes a pipe can have, how a handle says that a child inherits it, and two readers with one handle. With `freed` the memory of a waiting write is given back, with `cancelled` its thread is told to stop (`CancelSynchronousIo`), and with `terminated` the thread is ended, and a waiting reader's too. With `readers` the first of two readers is suspended, and with `writers` a write waits behind another one. Without a word it ends with 0xc0000005, where it asks for a pipe without a place for the second handle |
 | `pipe_handles` | what `pipe_edges` asks behind that: who inherits a pipe's handles and how that is changed, a write of no bytes at a full pipe, and two readers with one handle |
 | `pipe_cancels` | what `CancelIoEx` does to the calls that wait at a pipe when it gets the handle alone, as from Go's `Close`: a write of which nothing, a half or nearly all has been read, and two reads by one handle |
+| `pipe_stops` | what a read or a write of a pipe says if its thread is suspended and somebody cancels it, alone or together with bytes that come or the last writer's end. Each step has a thread of its own, and nothing is guessed from time: Windows says how each thread is. It ends with 9 if something takes longer than ten seconds, and says what that was. Then it's no recording |
 | `pipe_and_end` | a program that ends while one of its threads waits in a write to a pipe. It starts itself again, reads what is left, and says how much that was. The second one ends by itself or with `TerminateProcess` |
 | `child_rules` | what a program hears of another one that it has started: its exit code before and after the end, which handles it has, whether a pipe that only it had is over as soon as its end is known, and whether it goes on when whoever started it has gone. It starts itself more than 200 times |
 | `caught_ends` | whether a frame around `ExitProcess` can take an exception out of a function that hears of the end. It can't: with each of the five words the program ends there with 5. So what the words were meant to ask, the filter, the heap, a second `ExitProcess`, a new thread and an ordinary return after that, never comes |

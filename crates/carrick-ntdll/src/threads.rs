@@ -400,6 +400,16 @@ unsafe extern "system" fn carrick_make_port(to: *mut NtHandle) -> NtStatus {
     }
     status
 }
+/// `CreatePipe`: how many bytes may be left to read as a write ends, or 0. `to` gets the handle for reading, and then the one for writing.
+#[no_mangle]
+unsafe extern "system" fn carrick_make_pipe(size: u32, to: *mut [NtHandle; 2]) -> NtStatus {
+    let (status, handles) = asks(NtServiceId::MakesPipe, [size.into(), 0, 0, 0]);
+    if status == NtStatus::STATUS_SUCCESS {
+        // SAFETY: as above.
+        unsafe { to.write(handles.map(NtHandle::from_raw)) }
+    }
+    status
+}
 /// `GetQueuedCompletionStatusEx`. If some have come, `to` says how many.
 #[no_mangle]
 unsafe extern "system" fn carrick_take_packets(

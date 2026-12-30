@@ -20,6 +20,7 @@ mod heap;
 mod libraries;
 mod mutexes;
 mod node_asks;
+mod pipes;
 mod sections;
 mod small;
 mod starts;

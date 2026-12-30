@@ -178,7 +178,7 @@ A program with too many of something doesn't start and hears which limit it was.
 
 - 77 are written, on `main` or on a branch that is on its way there. 66 are missing.
 - `node.exe` or `chrome-headless-shell.exe` name all but 8 of the missing ones themselves. So we need those on our way anyway.
-- On top come only `Beep`, `CreatePipe`, `GetConsoleCP`, `GetDiskFreeSpaceW`, `GetLogicalDrives`, `InterlockedFlushSList`, `PeekConsoleInputA` and `SetLocalTime`. Go needs `CreatePipe` too.
+- On top come only `Beep`, `CreatePipe`, `GetConsoleCP`, `GetDiskFreeSpaceW`, `GetLogicalDrives`, `InterlockedFlushSList`, `PeekConsoleInputA` and `SetLocalTime`. `CreatePipe` is there by now, since Go calls it.
 
 **`vcruntime140.dll`, `vcruntime140_1.dll` and `msvcp140.dll` aren't counted,** because that machine doesn't have them. Whoever builds the first image with them counts them then.
 

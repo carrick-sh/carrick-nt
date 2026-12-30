@@ -11,20 +11,14 @@ and exit codes match what real Windows Server 2025 recorded for the exact same
 binaries (`tests/oracle/receipts/`). The kernel knows calls to read and write,
 to end, for threads and events, and for timers. After a failed instruction it tells our `ntdll` what has happened, and
 it lets a program go on with other registers. Our `ntdll` asks the program's own
-handlers, and a frame can take an exception. A program from elsewhere won't run.
+handlers, and a frame can take an exception. Programs that Go's compiler makes run too, and so do their own tests
+(`go test -c`), as long as they need nothing that is missing here,
+such as the network, another program or a file that changes. Any other program from elsewhere won't run.
 
-- **`write_to_pipes.exe`** does not run on Carrick yet because `CreatePipe` is
-  not implemented in our `kernel32`. Another test (`a_write_to_a_closed_pipe_is_refused`
-  in `crates/carrick-nt/tests/calls.rs`) covers what Windows recorded for a pipe
-  that nobody reads.
-- **`write_partial.exe`** does not run on Carrick yet because `CreatePipe` is
-  not implemented in our `kernel32`. Another test
-  (`a_partially_mapped_buffer_writes_nothing` in `crates/carrick-nt/tests/calls.rs`)
-  covers what Windows recorded when only the first part of a buffer is mapped.
+- **`write_partial.exe` and `pipes_and_words.exe`** run until they call `PeekNamedPipe` and `LocalFree`, which our `kernel32` doesn't
+  have. A test compares what they say until then.
 - **`exceptions_stack.exe`, `image_rules.exe`, `memory_rules.exe`,
   `waits_many.exe`, `thread_control.exe`, `file_rules.exe`,
-  `pipes_and_words.exe`, `pipe_rules.exe`, `address_waits.exe`,
-  `address_rules.exe`,
   `machine_says.exe`, `last_one.exe`, `pipe_edges.exe`, `pipe_handles.exe`,
   `pipe_and_end.exe` and `completion_port_threads.exe`** each ask real Windows about one subject, and it
   has answered. No test runs them on Carrick yet, and our `kernel32` doesn't have
@@ -53,9 +47,8 @@ Before a push: `cargo test --workspace --locked --no-fail-fast`, `scripts/lint.s
 - `programs/` holds our own Windows programs and our own `ntdll.dll`,
   `kernel32.dll`, `kernelbase.dll`, `bcryptprimitives.dll`, `ws2_32.dll`, `user32.dll`, `advapi32.dll` and `winmm.dll`, as built. `cargo xtask programs` makes them, and a test says
   whether they are still what their sources make. No file of Microsoft's is here.
-  `go_prints_a_line.exe` is a Go program of ours. `scripts/build-go-programs.sh`
-  builds it with one version of Go, and says whether it's still the same. It
-  doesn't run on Carrick yet.
+  `go_prints_a_line.exe` and `shelf_tests.exe` are Go programs of ours. The second one is a small library with its tests. `scripts/build-go-programs.sh`
+  builds them with one version of Go, and says whether they're still the same.
 - **An image may bring its own runtime libraries,** such as `vcruntime140.dll` beside the
   program and `ucrtbase.dll` in `C:\Windows\System32`. We ship none. A program that needs one
   that isn't there doesn't start, and whoever starts it hears its name.
@@ -72,5 +65,5 @@ Work is tracked on the org project board "Carrick shared kernel".
 
 Licensed under either of Apache License, Version 2.0 or MIT license, at your option.
 
-`programs/go_prints_a_line.exe` has a part from outside in it: Go's runtime and library, copyright
+`programs/go_prints_a_line.exe` and `programs/shelf_tests.exe` have a part from outside in them: Go's runtime and library, copyright
 The Go Authors, under the BSD license in `programs/LICENSE-go`.

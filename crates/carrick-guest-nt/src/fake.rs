@@ -8,14 +8,14 @@ use crate::{
 };
 use carrick_arch::PAGE;
 use carrick_kernel::{
-    AllIdle, Ask, Cx, Exiting, Finding, LastOut, Launch, Personality, ProcessRole, Real, Roles,
-    Secret, StallReport, ThreadRole, Trouble, run,
+    AllIdle, Ask, Cx, Exiting, Finding, Kinds, LastOut, Launch, Named, Personality, ProcessRole,
+    Real, Roles, StallReport, ThreadRole, Trouble, run,
 };
 use carrick_ladder::{
     fake_cpu::{FakeCpu, FakeExtra, FakeRegs, Host},
     hosted::{Slow, boot_with, kill, launch_as, launch_in, stop},
 };
-use carrick_mem::{NoMemory, Pool, Pooled, Ref, as_dyn};
+use carrick_mem::{Pool, Pooled, Ref, TakeError, as_dyn};
 use carrick_sync::{Alerts, At, Drain, Top};
 use carrick_wire::{End, News, PersonalityName, Setting, StartError, Ticks, WallTime};
 use std::{
@@ -86,11 +86,9 @@ pub(crate) fn nobody_stops() -> Stops<S> {
 pub(crate) fn somebody() -> Itself<S> {
     Itself::new(ThreadNr::FIRST, Starts::AtOnce)
 }
-/// Any will do.
-pub(crate) const SECRET: Secret = Secret::new([1, 2]);
 /// What all processes of one test share.
 pub(crate) trait Shared: Sized + Send + Sync + 'static {
-    fn new(at: &mut At<'_, Top>) -> Result<Self, NoMemory>;
+    fn new(kinds: &Kinds<S>, at: &mut At<'_, Top>) -> Result<Self, TakeError>;
     /// What one process does. `what` comes from the test.
     fn does(&'static self, cx: &mut Cx<'_, S>, what: &[u8]) -> Result<(), StartError>;
     /// The same, for a process that came with an [image](Processes::start_with).
@@ -132,10 +130,10 @@ impl<X: Shared> ThreadRole<S> for Role<X> {
     fn attention(&self, _: &mut Cx<'_, S>, _: Alerts) {}
     fn ending(&self, _: &mut Exiting<'_, S>) {}
 }
+impl<X: Shared> Named for Kind<X> {
+    const NAME: PersonalityName = NAME;
+}
 impl<X: Shared> Personality<S> for Kind<X> {
-    fn name(&self) -> PersonalityName {
-        NAME
-    }
     fn admit(&'static self, at: &mut At<'_, Top>, _: &Launch<S>) -> Result<Roles<S>, StartError> {
         let process = Ref::new(at, &self.roles, Role(self))?;
         let thread = Ref::new(at, &self.roles, Role(self))?;
@@ -161,7 +159,7 @@ impl Processes {
             run::<FakeCpu>(record, cpu, |kinds, at| {
                 let kind = Kind {
                     roles: Pool::new::<S>(),
-                    shared: X::new(at)?,
+                    shared: X::new(kinds, at)?,
                 };
                 kinds.add(at, kind)
             })

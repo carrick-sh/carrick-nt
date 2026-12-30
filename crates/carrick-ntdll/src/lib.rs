@@ -293,6 +293,8 @@ services! {
     carrick_keep_folder(_path: GuestVa, _units: u64) = KeepsFolder;
     /// What the process has used until now: where a [`ProcessUse`](carrick_nt_abi::ProcessUse) goes.
     carrick_tell_use(_to: GuestVa) = TellsUse;
+    /// `CancelIoEx`, for whatever its thread does with this handle's end of a pipe.
+    carrick_cancel(_handle: NtHandle) = CancelsCall;
     /// `Sleep`.
     carrick_sleep(_milliseconds: u32) = Sleeps;
 }

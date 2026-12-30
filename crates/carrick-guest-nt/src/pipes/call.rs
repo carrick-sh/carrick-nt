@@ -1,0 +1,272 @@
+//! The one call that an end of a pipe is busy with, and what decides how it ends.
+//!
+//! **Whoever has the end's turn has its call here,** and nobody else begins one meanwhile. The call asks here before each step, and it ends in the
+//! hold that says how. What it says is what everybody hears: the program that called, whoever cancels it, and whoever closes the handle.
+//!
+//! **A write is over once no more than the pipe's size is left to read,** counted up to its last byte. So these count bytes. The core's pipe counts
+//! pages, and has so many that a full one has more bytes in it than the size.
+//!
+//! `model.rs` takes this file through every order of a few calls.
+use carrick_nt_abi::NtHandle;
+use carrick_wire::wrong;
+
+/// A place in all that ever goes through a pipe.
+///
+/// Bare: a count of bytes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct Place(u64);
+impl Place {
+    const START: Place = Place(0);
+    /// Bare: a count of bytes.
+    fn after(self, bytes: u64) -> Place {
+        Place(self.0.saturating_add(bytes))
+    }
+    /// Bare: a count of bytes.
+    fn before(self, bytes: u64) -> Place {
+        Place(self.0.saturating_sub(bytes))
+    }
+}
+/// Which call. No two of an end's calls have the same.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct Number(u64);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Mark {
+    None,
+    Cancelled,
+}
+/// `W` is the thread, and `E` is where whoever waits for the call's end hears of it.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct Call<W, E> {
+    number: Number,
+    who: W,
+    by: NtHandle,
+    mark: Mark,
+    heard_by: Option<E>,
+}
+/// How a call has ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum How {
+    Done,
+    Cancelled,
+    /// Nobody has the other end any more.
+    OthersGone,
+    /// Its thread is killed, or its memory isn't there.
+    CutOff,
+}
+/// What came of a wish to cancel a call.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Cancels<W, E> {
+    /// There is nothing to cancel.
+    Nothing,
+    /// The thread has to hear of it, and says there how its call ended.
+    Asked(W, E),
+}
+
+/// One end, and its call.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct Calls<W, E> {
+    now: Option<Call<W, E>>,
+    next: Number,
+}
+impl<W: Clone, E: Clone> Calls<W, E> {
+    pub(crate) const fn new() -> Self {
+        Calls {
+            now: None,
+            next: Number(0),
+        }
+    }
+    /// The end's turn is this thread's, and here is its call.
+    pub(crate) fn begins(&mut self, who: W, by: NtHandle) {
+        let number = self.next;
+        self.next = Number(number.0.saturating_add(1));
+        self.now = Some(Call {
+            number,
+            who,
+            by,
+            mark: Mark::None,
+            heard_by: None,
+        });
+    }
+    pub(crate) fn is_cancelled(&self) -> bool {
+        (self.now.as_ref()).is_some_and(|call| call.mark == Mark::Cancelled)
+    }
+    /// Which one there is.
+    pub(crate) fn number(&self) -> Option<Number> {
+        self.now.as_ref().map(|call| call.number)
+    }
+    /// If it's still this one. `place` is the caller's, and nobody uses it if somebody else waits for the same end already.
+    pub(crate) fn cancels(&mut self, number: Number, place: E) -> Cancels<W, E> {
+        match &mut self.now {
+            Some(call) if call.number == number || wrong!(ACancelIsForAnybody) => {
+                call.mark = Mark::Cancelled;
+                if wrong!(OnlyTheLastCancellerHears) {
+                    call.heard_by = None
+                }
+                let place = call.heard_by.get_or_insert(place).clone();
+                Cancels::Asked(call.who.clone(), place)
+            }
+            Some(_) | None => Cancels::Nothing,
+        }
+    }
+    /// Somebody closes this handle. If the call came by it, whoever closes waits for the call's end.
+    pub(crate) fn closes(&mut self, by: NtHandle, place: E) -> Option<E> {
+        let call = self.now.as_mut().filter(|call| call.by == by)?;
+        if wrong!(ACloseWaitsForNobody) {
+            return None;
+        }
+        Some(call.heard_by.get_or_insert(place).clone())
+    }
+    /// It's over. Whoever waits for that hears it there.
+    pub(crate) fn ends(&mut self) -> Option<E> {
+        self.now.take()?.heard_by
+    }
+}
+
+/// Bytes of writes that failed. They stay in the pipe, and on Windows they don't.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct Left {
+    /// Bare: a count of bytes.
+    bytes: u64,
+    until: Place,
+}
+/// How far a write has come.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum In {
+    Some,
+    /// And there is no page for the rest just now.
+    NoRoom,
+    All,
+}
+/// What a write does next.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Next<E> {
+    /// It puts more into the pipe, and may sleep until there is a page.
+    Puts,
+    /// The same without a sleep.
+    PutsAtOnce,
+    /// Until [`Writes::is_over`] or a cancel.
+    Waits,
+    Over(How, Option<E>),
+}
+/// The writing end.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct Writes<W, E> {
+    pub(crate) calls: Calls<W, E>,
+    /// Bare: a count of bytes.
+    size: u64,
+    /// So far all writes have come that are over.
+    put: Place,
+    read: Place,
+    left: Left,
+    nobody_reads: bool,
+    /// As the call has said last.
+    how_far: In,
+    /// Once so far is read, this write is over. It never changes during a call: once it's reached, it stays so.
+    over_at: Place,
+}
+impl<W: Clone, E: Clone> Writes<W, E> {
+    /// Bare: a count of bytes.
+    pub(crate) const fn new(size: u64) -> Self {
+        Writes {
+            calls: Calls::new(),
+            size,
+            put: Place::START,
+            read: Place::START,
+            left: Left {
+                bytes: 0,
+                until: Place::START,
+            },
+            nobody_reads: false,
+            how_far: In::Some,
+            over_at: Place::START,
+        }
+    }
+    /// Says no if nobody reads any more. Then there is no call.
+    ///
+    /// Bare: `len` counts bytes.
+    pub(crate) fn begins(&mut self, who: W, by: NtHandle, len: u64) -> bool {
+        if self.nobody_reads {
+            return false;
+        }
+        let over_at = self.put.after(len).before(self.size);
+        // What a failed write has left counts for nobody. If some of it may lie
+        // right before this place or behind it, this write is over as if all of it did. So it may be over early, and never late.
+        self.over_at = if over_at <= self.left.until && !wrong!(LeftoversCount) {
+            over_at.before(self.left.bytes)
+        } else {
+            over_at
+        };
+        self.how_far = In::Some;
+        self.calls.begins(who, by);
+        true
+    }
+    /// So many have been read.
+    ///
+    /// Bare: a count of bytes.
+    pub(crate) fn are_read(&mut self, bytes: u64) {
+        if !wrong!(AReadTellsNoWrite) {
+            self.read = self.read.after(bytes)
+        }
+    }
+    pub(crate) fn nobody_reads(&mut self) {
+        self.nobody_reads = true
+    }
+    /// For a call that waits with all its bytes in the pipe.
+    pub(crate) fn is_over(&self) -> bool {
+        self.read >= self.over_at || self.nobody_reads
+    }
+    /// What the call does next. If it's over, it has ended in this hold.
+    ///
+    /// Bare: `put` counts the bytes that it has put into the pipe.
+    pub(crate) fn goes_on(&mut self, how_far: In, put: u64) -> Next<E> {
+        self.how_far = how_far;
+        let reached = self.read >= self.over_at;
+        let how = match how_far {
+            In::All if reached => How::Done,
+            In::Some | In::NoRoom if reached && self.nobody_reads => How::Done,
+            In::Some if reached && wrong!(TheRestIsLeftOut) => How::Done,
+            // The rest first, because it says that all are written.
+            In::Some if reached && self.calls.is_cancelled() => return Next::PutsAtOnce,
+            In::Some | In::NoRoom | In::All if self.calls.is_cancelled() => How::Cancelled,
+            In::Some | In::NoRoom | In::All if self.nobody_reads => How::OthersGone,
+            In::Some | In::NoRoom => return Next::Puts,
+            In::All => return Next::Waits,
+        };
+        Next::Over(how, self.ends(how, put))
+    }
+    /// Somebody wants to cancel what is written now. A call that will end by itself isn't cancelled, also if its thread is suspended.
+    pub(crate) fn cancels(&mut self, place: E) -> Cancels<W, E> {
+        let ends_anyway = self.nobody_reads || self.how_far == In::All && self.is_over();
+        let ends_anyway = ends_anyway && !wrong!(ACancelWaitsForWhatIsOver);
+        match self.calls.number() {
+            Some(number) if !ends_anyway || self.calls.is_cancelled() => {
+                self.calls.cancels(number, place)
+            }
+            Some(_) | None => Cancels::Nothing,
+        }
+    }
+    /// It ends as `how`, with so many bytes in the pipe.
+    ///
+    /// Bare: a count of bytes.
+    pub(crate) fn ends(&mut self, how: How, put: u64) -> Option<E> {
+        self.put = self.put.after(put);
+        match how {
+            How::Cancelled | How::CutOff if put > 0 => {
+                let before = if self.read < self.left.until {
+                    self.left.bytes
+                } else {
+                    0
+                };
+                self.left = Left {
+                    bytes: before
+                        .saturating_add(put)
+                        .min(self.put.0.saturating_sub(self.read.0)),
+                    until: self.put,
+                }
+            }
+            How::Done | How::OthersGone | How::Cancelled | How::CutOff => {}
+        }
+        self.calls.ends()
+    }
+}

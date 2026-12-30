@@ -161,6 +161,10 @@ pub enum NtServiceId {
     ///
     /// First: where the answer goes.
     TellsUse = 63,
+    /// A pipe: how many bytes may be left to read as a write ends, or 0. It gives back a handle for reading, and one for writing.
+    MakesPipe = 64,
+    /// What another thread does with this handle's end ends early (`CancelIoEx`).
+    CancelsCall = 65,
 }
 
 impl NtServiceId {
@@ -231,6 +235,8 @@ impl NtServiceId {
             61 => Some(Self::FindsTable),
             62 => Some(Self::TellsVolume),
             63 => Some(Self::TellsUse),
+            64 => Some(Self::MakesPipe),
+            65 => Some(Self::CancelsCall),
             _ => None,
         }
     }
@@ -308,6 +314,8 @@ impl fmt::Debug for NtServiceId {
             Self::FindsTable => write!(f, "FindsTable (61)"),
             Self::TellsVolume => write!(f, "TellsVolume (62)"),
             Self::TellsUse => write!(f, "TellsUse (63)"),
+            Self::MakesPipe => write!(f, "MakesPipe (64)"),
+            Self::CancelsCall => write!(f, "CancelsCall (65)"),
         }
     }
 }
@@ -378,6 +386,8 @@ impl fmt::Display for NtServiceId {
             Self::FindsTable => write!(f, "FindsTable"),
             Self::TellsVolume => write!(f, "TellsVolume"),
             Self::TellsUse => write!(f, "TellsUse"),
+            Self::MakesPipe => write!(f, "MakesPipe"),
+            Self::CancelsCall => write!(f, "CancelsCall"),
         }
     }
 }

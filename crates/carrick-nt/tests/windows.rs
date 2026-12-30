@@ -11,10 +11,11 @@ use carrick_conformance_nt::{
         HANDLER_RULES, HEAP_RULES, HELLO_CONSOLE, Kept, LAST_WORDS, LATE_WAKES, LEFT_BEHIND,
         LEFT_TO_RUN, LEFT_TWICE, LIBRARY_NAMES, LIST_FAILS, MEMORY_PAGES, MORE_ANSWERS,
         MUTEX_EDGES, NODE_PRINTS, NODE_READS, NODE_SPENDS, NULL_DEVICE, ODD_UNWINDS, ONE_AT_A_TIME,
-        OWN_CODE, RETURNS, RUNTIME_CALLS, RUST_ASKS, RUST_NAMES, SECTION_WAITS, SLOT_ENDS,
-        SLOT_EXITS, SLOT_FREES, SLOT_LEAVES, SLOT_OTHERS, SLOT_SETS, SMALL_ANSWERS, START_STATE,
-        STEP_EDGES, TEXT_FLAGS, TEXT_RULES, THREAD_RULES, THREAD_STOPS, TIMER_RULES, TLS_RULES,
-        UNWINDING, WHAT_FOLLOWS, WIDE_EXIT, WINSOCK_START, WRITE_EDGES, root,
+        OWN_CODE, PIPE_RULES, PIPES_AND_WORDS, RETURNS, RUNTIME_CALLS, RUST_ASKS, RUST_NAMES,
+        SECTION_WAITS, SLOT_ENDS, SLOT_EXITS, SLOT_FREES, SLOT_LEAVES, SLOT_OTHERS, SLOT_SETS,
+        SMALL_ANSWERS, START_STATE, STEP_EDGES, TEXT_FLAGS, TEXT_RULES, THREAD_RULES, THREAD_STOPS,
+        TIMER_RULES, TLS_RULES, UNWINDING, WHAT_FOLLOWS, WIDE_EXIT, WINSOCK_START, WRITE_EDGES,
+        WRITE_PARTIAL, WRITE_TO_PIPES, root,
     },
     receipt::OracleReceipt,
 };
@@ -119,6 +120,32 @@ const DIFFERENT_ON_PURPOSE: [[&str; 2]; 20] = [
 ];
 /// Our line, and the recorded one, in the order in which the program writes them. `docs/windows.md` has the reason for each.
 type Exceptions = &'static [[&'static str; 2]];
+/// Two threads that never set their last error, after a read that is done.
+const NEW_THREADS_DIFFER: Exceptions = &[
+    [
+        "  2 bytes come: count 2 error 0\r\n",
+        "  2 bytes come: count 2 error 50\r\n",
+    ],
+    [
+        "  2 bytes come: count 0 error 0\r\n",
+        "  2 bytes come: count 0 error 50\r\n",
+    ],
+];
+/// Whoever writes behind a suspended writer, three times.
+const SUSPENDED_WRITERS_DIFFER: Exceptions = &[
+    [
+        "  all may be read: 10000 came, 10000 of the first writer's, and the writer changes 0 times\r\n    the second writer: it still waits\r\n",
+        "  all may be read: 20000 came, 10000 of the first writer's, and the writer changes 1 times\r\n    the second writer: 1 error 777 count 10000\r\n",
+    ],
+    [
+        "  all may be read: 10000 came, 10000 of the first writer's, and the writer changes 0 times\r\n    the second writer: it still waits\r\n",
+        "  all may be read: 20000 came, 10000 of the first writer's, and the writer changes 1 times\r\n    the second writer: 1 error 777 count 10000\r\n",
+    ],
+    [
+        "  all may be read: 10000 came, 10000 of the first writer's, and the writer changes 0 times\r\n    the second writer: it still waits\r\n",
+        "  all may be read: 10050 came, 10000 of the first writer's, and the writer changes 1 times\r\n    the second writer: 1 error 777 count 50\r\n",
+    ],
+];
 /// Three rare names, a folder that isn't there, and what can be asked of the device by its name or a handle.
 const NUL_DIFFERS: Exceptions = &[
     [
@@ -516,6 +543,52 @@ fn echo_cmdline_env_does_what_windows_recorded() {
         );
         nothing_is_left(machine);
     })
+}
+
+/// How a pipe fills up, when a write is over, who reads what, and what each end hears once the other one has gone.
+#[test]
+fn a_pipe_goes_as_on_windows() {
+    as_recorded(&PIPE_RULES, How::Exited)
+}
+/// Whoever closes a handle waits for the read that came by it.
+#[test]
+fn a_close_waits_as_on_windows() {
+    as_recorded_with(&PIPE_RULES, "pipe_rules-close", How::Exited)
+}
+
+/// While a writer is suspended, the next one waits until it goes on. On Windows that one gets through as soon as all bytes of the first are read.
+/// In the end the same bytes have come.
+#[test]
+fn a_suspended_writer_keeps_its_place() {
+    let name = "pipe_rules-suspended";
+    differs(&PIPE_RULES, name, ALL_OF_THEM, SUSPENDED_WRITERS_DIFFER)
+}
+/// Reads of too much and too little, an end that everybody has closed, and what a pipe is called. The rest of this program is about folders and
+/// about words, and ours are other ones.
+#[test]
+fn a_pipe_is_read_as_on_windows() {
+    alone(|| {
+        let theirs = recorded("pipes_and_words").execution.stdout_raw;
+        let ours = says_until(&PIPES_AND_WORDS, "LocalFree");
+        let about_pipes = |all: &str| {
+            let (its, _) = all.split_once("  of NUL:").expect("it asks for NUL too");
+            its.to_owned()
+        };
+        let theirs = but_for(about_pipes(&theirs).as_bytes(), NEW_THREADS_DIFFER);
+        let theirs = String::from_utf8(theirs).expect("a text");
+        assert_eq!(about_pipes(&ours), theirs);
+    })
+}
+/// Of a buffer whose end isn't there, nothing is written.
+#[test]
+fn half_a_buffer_isnt_written_as_on_windows() {
+    let last = "pipe partial 10+6: c0000005, block aaaaaaaa aaaaaaaa\r\n";
+    comes_as_far(&WRITE_PARTIAL, "PeekNamedPipe", last)
+}
+/// A write to a pipe that nobody reads any more.
+#[test]
+fn a_write_to_a_pipe_goes_as_on_windows() {
+    as_recorded(&WRITE_TO_PIPES, How::Exited)
 }
 
 /// A program that needs no words.
@@ -1028,43 +1101,32 @@ fn a_value_that_isnt_there_is_an_exception() {
         as_recorded_with(&ADDRESS_RULES, name, How::Faulted)
     }
 }
-/// Mutexes with and without a name, and a thread's own registers.
-///
-/// The rest of this program is about a pipe, and nobody can make one yet. So it asks for `ExitThread` where it would ask for `CreatePipe`, which
-/// has as many letters, and ends there. When pipes come, it runs whole.
+/// Mutexes with and without a name, a thread's own registers, and a pipe that is read in pieces.
 #[test]
 fn mutexes_have_the_rules_of_windows() {
-    alone(|| {
-        const BEFORE_THE_PIPE: &str = "a read of 4 bytes: ";
-        let mut file = RUST_NAMES.read();
-        let (name, other) = (b"\0CreatePipe\0", b"\0ExitThread\0");
-        let places = file.windows(name.len()).enumerate();
-        let places: Vec<_> = (places.filter(|(_, its)| its == name))
-            .map(|(at, _)| at)
-            .collect();
-        let [at] = places[..] else {
-            panic!("it names CreatePipe once")
-        };
-        file[at..at + other.len()].copy_from_slice(other);
-        let machine = machine(1);
-        let program = Program::new(&file).expect("it can start");
-        let what_it_is = program.launch(&Parameters::default()).expect("it starts");
-        let output = run(&machine, what_it_is);
-        assert_eq!(output.end.how, How::Exited, "{:?}", output.end);
-        let mut said = output.stdout.bytes;
-        for [ours, theirs] in DIFFERENT_ON_PURPOSE {
-            said = in_the_words_of_windows(said, ours, theirs)
-        }
-        let said = String::from_utf8(said).expect("its words");
-        let theirs = recorded("rust_names").decode_stdout().expect("its words");
-        let theirs = String::from_utf8(theirs).expect("its words");
-        let (theirs, _) = (theirs.split_once(BEFORE_THE_PIPE)).expect("it goes on with a pipe");
-        for (ours, theirs) in said.lines().zip(theirs.lines()) {
-            assert_eq!(ours, theirs, "Windows says something else")
-        }
-        assert_eq!(said.lines().count(), theirs.lines().count(), "{said}");
-        nothing_is_left(machine);
-    })
+    as_recorded(&RUST_NAMES, How::Exited)
+}
+/// What a program says until it calls this function, which nobody has written.
+fn says_until(what: &'static Kept, first: &'static str) -> String {
+    let path = format!(r"C:\{}", what.file);
+    let mut files = Folder::default();
+    files.file(what.file, what.read()).expect("a name");
+    let program = Program::from_files_if_missing(&path, &files, IfMissing::EndsWhenCalled);
+    let program = program.expect("it can start");
+    assert!(program.missing().iter().any(|its| its.function == first));
+    let machine = machine(1);
+    let told = Parameters {
+        path,
+        ..Parameters::default()
+    };
+    let its = run(&machine, program.launch(&told).expect("it can start"));
+    let says = String::from_utf8(its.stdout.bytes).expect("a text");
+    let why = String::from_utf8(its.stderr.bytes).expect("a text");
+    let missing = format!("kernel32.dll: {first} was called").to_lowercase();
+    assert!(why.to_lowercase().starts_with(&missing), "{why}");
+    assert_eq!((its.end.how, its.end.code), (How::Exited, 0xc000_0139));
+    nothing_is_left(machine);
+    says
 }
 /// A program whose list names functions that nobody has written says what Windows says until it calls the first of them. This is the last line before that.
 fn comes_as_far(what: &'static Kept, first: &'static str, last_line: &'static str) {
@@ -1077,33 +1139,13 @@ fn comes_as_far_but_for(
     exceptions: Exceptions,
 ) {
     alone(move || {
-        let path = format!(r"C:\{}", what.file);
-        let mut files = Folder::default();
-        files.file(what.file, what.read()).expect("a name");
-        let program = Program::from_files_if_missing(&path, &files, IfMissing::EndsWhenCalled);
-        let program = program.expect("it can start");
-        assert!(program.missing().iter().any(|its| its.function == first));
-        let machine = machine(1);
-        let told = Parameters {
-            path,
-            ..Parameters::default()
-        };
-        let its = run(&machine, program.launch(&told).expect("it can start"));
         let theirs = recorded(what.file.trim_end_matches(".exe"));
         let theirs = theirs.execution.stdout_raw;
         let (until_then, _) = theirs.split_once(last_line).expect("Windows says so");
-        let says = String::from_utf8(its.stdout.bytes).expect("a text");
         let theirs = [until_then, last_line].concat();
         let theirs = but_for(theirs.as_bytes(), exceptions);
-        assert_eq!(says.as_bytes(), theirs);
-        let why = String::from_utf8(its.stderr.bytes).expect("a text");
-        assert!(
-            why.to_lowercase()
-                .starts_with(&format!("kernel32.dll: {first} was called").to_lowercase()),
-            "{why}"
-        );
-        assert_eq!((its.end.how, its.end.code), (How::Exited, 0xc000_0139));
-        nothing_is_left(machine);
+        let says = says_until(what, first);
+        assert_eq!(says, String::from_utf8(theirs).expect("a text"));
     })
 }
 /// What libuv asks as it starts.
@@ -1210,7 +1252,7 @@ fn a_programs_end_waits_for_work_and_for_an_address_as_on_windows() {
             for _ in 0..5 {
                 as_recorded_beside(&machine)
             }
-            running.kill().expect("the machine is there");
+            running.kill(ANSWERS.time()).expect("the machine is there");
             let end = running.wait().expect("the machine is there");
             assert_eq!(
                 (word, end.how),
