@@ -123,6 +123,10 @@ capture left_to_run --timeout 60
 capture condition_waits --timeout 60
 capture slot_frees --timeout 60
 capture text_flags --timeout 60
+capture node_prints --timeout 60
+for word in gone pipes names; do
+  capture node_prints --app-args $word --timeout 60 --output tests/oracle/receipts/node_prints-$word.json
+done
 for word in caught itself twice both over; do
   capture slot_leaves --app-args "watch $word" --timeout 60 --output tests/oracle/receipts/slot_leaves-$word.json
 done
@@ -259,6 +263,7 @@ capture echo_cmdline_env --app-args "arg1 arg2" --env CARRICK_TEST=differential_
 | `left_behind` | what a thread leaves behind. Without a word: slots with a function (`FlsAlloc`), who hears of a value and in which order, and before or after the program's own list. `values`: the same as the program ends. `lock`, `once` and `address`: a thread that is gone has a small lock or has begun some work, or nobody will wake a sleeper, and the program wants it as it ends. The program starts itself for these three (`watch`), and says so if that never ends. Its words `returns`, `stops` and `back` have no recording. For `stops` Windows doesn't say the same each time, and the other two didn't end within 60 seconds |
 | `left_to_run` | one of two that sleep for a condition or a small lock is suspended before the wake: is it for the other one? With `watch`, whether a program ends whose only thread has ended itself, and what its slots hear of that |
 | `condition_waits` | how a thread waits for a condition with a critical section, also if it has entered twice, and with a small lock that it shares |
+| `node_prints` | what Node's program calls until `node -p` has printed its answer: random bytes the old way (`CryptGenRandom`), a provider of events, its own stack, `timeGetTime`, how much memory there is, the user's language, a table for code that it has written itself, memory that doesn't matter any more (`MEM_RESET`), a key that isn't there, what its handles may do, a thread that ends with its library, and its processors. `gone`: a provider and a way to random bytes are used after they were given back. `pipes`: what both ends of a pipe may do, and which modes they take. `names`: memory that has a name |
 | `text_flags` | which flags `MultiByteToWideChar` and `WideCharToMultiByte` take for the program's own code page, UTF-8 and Western European, with a good and a damaged text |
 | `slot_frees` | who waits for a slot's function (`FlsAlloc`): `FlsFree` while a thread that ends stands in it, and a thread's end while `FlsFree` stands in it. And who hears of a value that is set after the function has run |
 | `slot_leaves` | how a slot's function can be left, and what `FlsFree` does then. It starts itself with one of these words: `caught`, by an exception; `itself`, it gives its own slot back; `twice`, two threads give one slot back; `both`, two functions give back each other's slot; `over`, the program ends meanwhile. Its word `exits` isn't recorded: the function ends its thread and is called again until the stack is full, and how often that is differs from run to run |

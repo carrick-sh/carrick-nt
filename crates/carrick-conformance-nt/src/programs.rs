@@ -375,6 +375,12 @@ pub const SLOT_LEAVES: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/slot_leaves",
     kind: Kind::Program,
 };
+/// What Node's program calls until it has printed an answer: random bytes, events, its own stack, a clock, memory, the language, and what its output may do.
+pub const NODE_PRINTS: Kept = Kept {
+    file: "node_prints.exe",
+    package: "crates/carrick-conformance-nt/fixtures/node_prints",
+    kind: Kind::Program,
+};
 /// Which flags the two functions take that rewrite a text, for each way to name a code page.
 pub const TEXT_FLAGS: Kept = Kept {
     file: "text_flags.exe",
@@ -645,7 +651,7 @@ pub const USER32: Kept = Kept {
     package: "crates/carrick-user32",
     kind: Kind::Library,
 };
-pub const ALL: [Kept; 93] = [
+pub const ALL: [Kept; 94] = [
     HELLO_CONSOLE,
     ECHO_CMDLINE_ENV,
     START_STATE,
@@ -696,6 +702,7 @@ pub const ALL: [Kept; 93] = [
     SLOT_FREES,
     SLOT_LEAVES,
     TEXT_FLAGS,
+    NODE_PRINTS,
     NULL_DEVICE,
     WHAT_FOLLOWS,
     FOLDER_LISTS,
@@ -761,7 +768,7 @@ const fn ends(name: &'static str, kept: Kept, words: &'static [&'static str]) ->
     Recording { name, kept, words }
 }
 /// Every recording that there must be.
-pub const RECORDINGS: [Recording; 186] = [
+pub const RECORDINGS: [Recording; 190] = [
     plain("hello_console", HELLO_CONSOLE),
     Recording {
         name: "echo_cmdline_env",
@@ -896,6 +903,10 @@ pub const RECORDINGS: [Recording; 186] = [
     ends("slot_leaves-over", SLOT_LEAVES, &["watch", "over"]),
     ends("left_to_run-returns", LEFT_TO_RUN, &["watch"]),
     plain("text_flags", TEXT_FLAGS),
+    plain("node_prints", NODE_PRINTS),
+    ends("node_prints-gone", NODE_PRINTS, &["gone"]),
+    ends("node_prints-pipes", NODE_PRINTS, &["pipes"]),
+    ends("node_prints-names", NODE_PRINTS, &["names"]),
     plain("null_device", NULL_DEVICE),
     plain("what_follows", WHAT_FOLLOWS),
     ends("what_follows-leaves", WHAT_FOLLOWS, &["leaves"]),
