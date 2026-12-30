@@ -1,0 +1,51 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "slot_leaves",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "10b5bbab8c17494ae70a352a12b66bb759d6d65a2561c365ae2f5ca8bf85675e",
+    "binary_hash_sha256": "d25b4531455e896eb63c9dcf95b9844bc0c0b120c2ac86a629f625060ebdcc49",
+    "captured_at_utc": "2026-12-29T22:51:38Z",
+    "runs": 20,
+    "took_ms": [
+      6133,
+      5914,
+      7435,
+      6033,
+      6702,
+      8192,
+      5776,
+      7074,
+      6304,
+      3714,
+      3903,
+      4561,
+      4214,
+      6315,
+      5708,
+      6071,
+      6382,
+      6430,
+      6737,
+      5854
+    ]
+  },
+  "execution": {
+    "command": [
+      "slot_leaves.exe",
+      "watch",
+      "over"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "a thread stands in the function, and the program ends\r\n    the function hears 11\r\n  the program ends, and its list gives the slot back\r\nit has ended with 0x7\r\n",
+    "stdout_base64": "YSB0aHJlYWQgc3RhbmRzIGluIHRoZSBmdW5jdGlvbiwgYW5kIHRoZSBwcm9ncmFtIGVuZHMNCiAgICB0aGUgZnVuY3Rpb24gaGVhcnMgMTENCiAgdGhlIHByb2dyYW0gZW5kcywgYW5kIGl0cyBsaXN0IGdpdmVzIHRoZSBzbG90IGJhY2sNCml0IGhhcyBlbmRlZCB3aXRoIDB4Nw0K",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

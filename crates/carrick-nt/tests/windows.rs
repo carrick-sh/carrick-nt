@@ -8,11 +8,12 @@ use carrick_conformance_nt::{
         ADDRESS_RULES, ADDRESS_WAITS, CALLS_FIRST, CAUGHT_ENDS, COMPLETION_PORT, ECHO_CMDLINE_ENV,
         END_ASKS, END_BREAKS, END_EDGES, ENDS_BELOW, ENVIRONMENT_RULES, EXCEPTIONS, FAULTS,
         FILE_OPENS, FIRST_CALLS, HANDLER_EDGES, HANDLER_ENDS, HANDLER_LOOKS, HANDLER_RULES,
-        HEAP_RULES, HELLO_CONSOLE, Kept, LAST_WORDS, LEFT_TWICE, LIBRARY_NAMES, LIST_FAILS,
-        MEMORY_PAGES, MORE_ANSWERS, MUTEX_EDGES, NULL_DEVICE, ODD_UNWINDS, ONE_AT_A_TIME, RETURNS,
-        RUNTIME_CALLS, RUST_ASKS, RUST_NAMES, SECTION_WAITS, SMALL_ANSWERS, START_STATE,
-        TEXT_RULES, THREAD_RULES, THREAD_STOPS, TIMER_RULES, TLS_RULES, UNWINDING, WHAT_FOLLOWS,
-        WIDE_EXIT, WINSOCK_START, WRITE_EDGES, root,
+        HEAP_RULES, HELLO_CONSOLE, Kept, LAST_WORDS, LEFT_BEHIND, LEFT_TWICE, LIBRARY_NAMES,
+        LIST_FAILS, MEMORY_PAGES, MORE_ANSWERS, MUTEX_EDGES, NULL_DEVICE, ODD_UNWINDS,
+        ONE_AT_A_TIME, RETURNS, RUNTIME_CALLS, RUST_ASKS, RUST_NAMES, SECTION_WAITS, SLOT_FREES,
+        SLOT_LEAVES, SMALL_ANSWERS, START_STATE, TEXT_RULES, THREAD_RULES, THREAD_STOPS,
+        TIMER_RULES, TLS_RULES, UNWINDING, WHAT_FOLLOWS, WIDE_EXIT, WINSOCK_START, WRITE_EDGES,
+        root,
     },
     receipt::OracleReceipt,
 };
@@ -1043,6 +1044,14 @@ fn mutexes_have_the_rules_of_windows() {
 }
 /// A program whose list names functions that nobody has written says what Windows says until it calls the first of them. This is the last line before that.
 fn comes_as_far(what: &'static Kept, first: &'static str, last_line: &'static str) {
+    comes_as_far_but_for(what, first, last_line, &[])
+}
+fn comes_as_far_but_for(
+    what: &'static Kept,
+    first: &'static str,
+    last_line: &'static str,
+    exceptions: Exceptions,
+) {
     alone(move || {
         let path = format!(r"C:\{}", what.file);
         let mut files = Folder::default();
@@ -1060,7 +1069,9 @@ fn comes_as_far(what: &'static Kept, first: &'static str, last_line: &'static st
         let theirs = theirs.execution.stdout_raw;
         let (until_then, _) = theirs.split_once(last_line).expect("Windows says so");
         let says = String::from_utf8(its.stdout.bytes).expect("a text");
-        assert_eq!(says, [until_then, last_line].concat());
+        let theirs = [until_then, last_line].concat();
+        let theirs = but_for(theirs.as_bytes(), exceptions);
+        assert_eq!(says.as_bytes(), theirs);
         let why = String::from_utf8(its.stderr.bytes).expect("a text");
         assert!(
             why.to_lowercase()
@@ -1076,11 +1087,30 @@ fn comes_as_far(what: &'static Kept, first: &'static str, last_line: &'static st
 fn a_program_comes_as_far_as_it_can() {
     comes_as_far(&FIRST_CALLS, "ReleaseSemaphore", "  taken: 0x0 0x102\r\n")
 }
-/// Three ways to make a section, with every number of tries that somebody has asked about.
+/// What the start of Node's program calls, in one program: three ways to make a section, slots with a function, the command line, code pages, a list, and hidden pointers.
+///
+/// On Windows 3 slots are gone already when the program asks how many there are, and each thread has set a value somewhere. We think that its libraries do both. Ours need no slots.
 #[test]
-fn a_section_is_made_as_on_windows() {
-    let last = "section with a flag that has no name, spins 0x0: 1 error 777, count -1 times 0 owner 0 semaphore 0 spins 0x20007d0, debug information: null false, all bits true\r\n  entered: count -2 times 1\r\n";
-    comes_as_far(&RUNTIME_CALLS, "FlsAlloc", last)
+fn the_start_of_a_program_goes_as_on_windows() {
+    const DIFFER: Exceptions = &[
+        ["  its value: 0 error 87", "  its value: 0 error 0"],
+        [
+            "  so many more: 4078 error 8",
+            "  so many more: 4075 error 8",
+        ],
+        [
+            "  another thread's value: 0 error 87",
+            "  another thread's value: 0 error 0",
+        ],
+    ];
+    let last = "pointer to all bits: as it was false, null false, the same each time true, error 777; back: the same true, error 777\r\n";
+    comes_as_far_but_for(&RUNTIME_CALLS, "InitializeSRWLock", last, DIFFER)
+}
+/// Who hears of the values in slots with a function, when, and in which order. The rest of the program needs `TerminateThread`, and nobody has written that.
+#[test]
+fn a_slot_tells_its_values_as_on_windows() {
+    let last = "a thread is ended with TerminateThread\r\n";
+    comes_as_far(&LEFT_BEHIND, "TerminateThread", last)
 }
 /// Three threads want it and get it in the order in which they came. The fields say so all the time.
 #[test]
@@ -1095,4 +1125,41 @@ fn nobody_waits_for_a_section_at_the_end() {
     assert!(theirs.stdout_raw.ends_with("  it enters\r\n"));
     assert_eq!(theirs.exit_code, 7);
     as_recorded_with(&SECTION_WAITS, NAME, How::Exited)
+}
+/// Who waits for a slot's function, and who hears of a value that is set after it has run. `FlsFree` doesn't wait here yet.
+#[test]
+fn a_value_that_is_set_late_is_told_to_nobody() {
+    const DIFFER: Exceptions = &[[
+        "  it comes back before the function is done: true\r\n",
+        "  it comes back before the function is done: false\r\n",
+    ]];
+    differs(&SLOT_FREES, "slot_frees", ALL_OF_THEM, DIFFER)
+}
+/// A slot's function is left with an exception, and its slot goes on saying the value, however deep the thread is on its stack. What Windows says after that is about `FlsFree`, which doesn't wait here yet.
+///
+/// On Windows the program starts itself with this word. Nobody has written that here, so it gets the word directly.
+#[test]
+fn a_slot_keeps_a_value_that_an_exception_leaves_as_on_windows() {
+    alone(|| {
+        let theirs = recorded("slot_leaves-caught").execution.stdout_raw;
+        let (until_then, _) = theirs.split_once("  FlsFree").expect("it says so");
+        let path = r"C:\slot_leaves.exe".to_string();
+        let mut files = Folder::default();
+        files
+            .file("slot_leaves.exe", SLOT_LEAVES.read())
+            .expect("a name");
+        let program = Program::from_files_if_missing(&path, &files, IfMissing::EndsWhenCalled);
+        let told = Parameters {
+            path,
+            command_line: "slot_leaves.exe caught".into(),
+            ..Parameters::default()
+        };
+        let what = program.expect("it can start").launch(&told);
+        let machine = machine(1);
+        let its = run(&machine, what.expect("it can start"));
+        let ours = String::from_utf8(its.stdout.bytes).expect("a text");
+        let (ours, _) = ours.split_once("  FlsFree").expect("it says so");
+        assert_eq!(ours, until_then);
+        nothing_is_left(machine);
+    })
 }

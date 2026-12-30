@@ -1,0 +1,49 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "left_to_run",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "9ab0ed849fb05c4ba402eec27ee379e7ad8152abdc47afd9f5e93165d71848fd",
+    "binary_hash_sha256": "5a5c87268853b403a724c19ff8afde7fc248f0b0067e7019df1845f25fee57e7",
+    "captured_at_utc": "2026-12-29T21:06:15Z",
+    "runs": 20,
+    "took_ms": [
+      17125,
+      7793,
+      8349,
+      9720,
+      7227,
+      6467,
+      8518,
+      9216,
+      8239,
+      7793,
+      7889,
+      8451,
+      8524,
+      6688,
+      6418,
+      6592,
+      6839,
+      6404,
+      6766,
+      6653
+    ]
+  },
+  "execution": {
+    "command": [
+      "left_to_run.exe"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "two threads sleep for a condition, and the first is suspended\r\n  suspended before: 0\r\n  one is woken: nobody comes out\r\n  suspended until now: 1\r\n  it goes on: thread 1 comes out\r\n  all are woken: thread 2 comes out\r\ntwo threads want a small lock, and the first is suspended\r\n  suspended before: 0\r\n  it's given back: nobody comes out\r\n  the first thread tries: 1\r\n  suspended until now: 1\r\n  both have had it\r\n",
+    "stdout_base64": "dHdvIHRocmVhZHMgc2xlZXAgZm9yIGEgY29uZGl0aW9uLCBhbmQgdGhlIGZpcnN0IGlzIHN1c3BlbmRlZA0KICBzdXNwZW5kZWQgYmVmb3JlOiAwDQogIG9uZSBpcyB3b2tlbjogbm9ib2R5IGNvbWVzIG91dA0KICBzdXNwZW5kZWQgdW50aWwgbm93OiAxDQogIGl0IGdvZXMgb246IHRocmVhZCAxIGNvbWVzIG91dA0KICBhbGwgYXJlIHdva2VuOiB0aHJlYWQgMiBjb21lcyBvdXQNCnR3byB0aHJlYWRzIHdhbnQgYSBzbWFsbCBsb2NrLCBhbmQgdGhlIGZpcnN0IGlzIHN1c3BlbmRlZA0KICBzdXNwZW5kZWQgYmVmb3JlOiAwDQogIGl0J3MgZ2l2ZW4gYmFjazogbm9ib2R5IGNvbWVzIG91dA0KICB0aGUgZmlyc3QgdGhyZWFkIHRyaWVzOiAxDQogIHN1c3BlbmRlZCB1bnRpbCBub3c6IDENCiAgYm90aCBoYXZlIGhhZCBpdA0K",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

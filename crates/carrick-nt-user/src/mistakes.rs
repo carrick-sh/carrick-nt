@@ -261,4 +261,25 @@ carrick_wire::mistakes! {
     EachLeaveWakesOne => ["carrick-nt-user section::model::whoever_finds_it_taken_waits_again" says "deadlock"];
     /// A thread has left a section, and another one has given its memory back. Then the first one writes there.
     WhoLeavesTouchesItLater => ["carrick-nt-user section::model::nobody_touches_a_section_that_is_gone" says "somebody has touched it"];
+    /// A thread ends while another one gives a slot back, and the program's function gets the same value twice. A program would free it twice.
+    TwoAreToldOneValue => ["carrick-nt-user told::model::a_value_is_told_once" says "a value is told so often"];
+    /// A thread ends, and the slot's function finds nothing in the slot.
+    ASlotIsEmptyInItsFunction => ["carrick-nt-user a_thread_tells_its_values" says "who is told what"];
+    /// A slot goes back, and only the first thread's value in it is told.
+    OnlyOneThreadIsTold => ["carrick-nt-user a_slot_tells_the_values_of_all" says "who is told what"];
+    /// A slot's function sets the value again as its thread ends. It stays in the row, and the next thread that gets the row finds it.
+    ARowKeepsWhatIsSetLate => ["carrick-nt-user a_thread_tells_its_values" says "who is told what"];
+    /// A slot's function sets a slot whose function has run already, or one that this thread never had. The next thread finds it.
+    AnEarlierSlotKeepsWhatIsSet => [
+        "carrick-nt-user a_later_function_sets_an_earlier_slot" says "the next thread finds what a later function has set",
+        "carrick-nt-user a_function_sets_a_slot_that_was_never_set" says "the next thread finds what was set behind the reach",
+    ];
+    /// A slot's function ends its thread, and the next thread that gets the row still sees the value that was being told.
+    ADeadThreadsValueIsShown => ["carrick-nt-user a_function_that_never_comes_back" says "the next thread finds the value of one that is gone"];
+    /// A slot's function ends its thread, and the value isn't told again when the thread's end begins anew.
+    AnUnfinishedValueIsLost => ["carrick-nt-user a_function_that_never_comes_back" says "who is told what"];
+    /// `EncodePointer` gives back what it got.
+    APointerIsntHidden => ["carrick-nt-user a_hidden_pointer_comes_back" says "anybody can see it"];
+    /// A thread has entered a critical section twice and leaves once, and somebody else gets it.
+    AnInnerLeaveFreesASection => ["carrick-nt-user section::model::two_threads_never_have_one_section" says "two had it at once"];
 }
