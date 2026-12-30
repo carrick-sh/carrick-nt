@@ -381,6 +381,24 @@ pub const TEXT_FLAGS: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/text_flags",
     kind: Kind::Program,
 };
+/// What happens if a slot's function ends its thread.
+pub const SLOT_EXITS: Kept = Kept {
+    file: "slot_exits.exe",
+    package: "crates/carrick-conformance-nt/fixtures/slot_exits",
+    kind: Kind::Program,
+};
+/// Whether giving a slot back waits for a thread that stands in another slot's function.
+pub const SLOT_OTHERS: Kept = Kept {
+    file: "slot_others.exe",
+    package: "crates/carrick-conformance-nt/fixtures/slot_others",
+    kind: Kind::Program,
+};
+/// What happens if a slot's function ends the whole program.
+pub const SLOT_ENDS: Kept = Kept {
+    file: "slot_ends.exe",
+    package: "crates/carrick-conformance-nt/fixtures/slot_ends",
+    kind: Kind::Program,
+};
 /// How a program begins its use of sockets.
 pub const WINSOCK_START: Kept = Kept {
     file: "winsock_start.exe",
@@ -645,7 +663,7 @@ pub const USER32: Kept = Kept {
     package: "crates/carrick-user32",
     kind: Kind::Library,
 };
-pub const ALL: [Kept; 93] = [
+pub const ALL: [Kept; 96] = [
     HELLO_CONSOLE,
     ECHO_CMDLINE_ENV,
     START_STATE,
@@ -695,6 +713,9 @@ pub const ALL: [Kept; 93] = [
     CONDITION_WAITS,
     SLOT_FREES,
     SLOT_LEAVES,
+    SLOT_EXITS,
+    SLOT_OTHERS,
+    SLOT_ENDS,
     TEXT_FLAGS,
     NULL_DEVICE,
     WHAT_FOLLOWS,
@@ -761,7 +782,7 @@ const fn ends(name: &'static str, kept: Kept, words: &'static [&'static str]) ->
     Recording { name, kept, words }
 }
 /// Every recording that there must be.
-pub const RECORDINGS: [Recording; 186] = [
+pub const RECORDINGS: [Recording; 194] = [
     plain("hello_console", HELLO_CONSOLE),
     Recording {
         name: "echo_cmdline_env",
@@ -890,6 +911,14 @@ pub const RECORDINGS: [Recording; 186] = [
     plain("condition_waits", CONDITION_WAITS),
     plain("slot_frees", SLOT_FREES),
     ends("slot_leaves-caught", SLOT_LEAVES, &["watch", "caught"]),
+    ends("slot_exits-returns", SLOT_EXITS, &["returns"]),
+    ends("slot_exits-five", SLOT_EXITS, &["five"]),
+    ends("slot_exits-zero", SLOT_EXITS, &["zero"]),
+    ends("slot_exits-twelve", SLOT_EXITS, &["twelve"]),
+    ends("slot_exits-meanwhile", SLOT_EXITS, &["meanwhile"]),
+    plain("slot_others", SLOT_OTHERS),
+    ends("slot_ends-main", SLOT_ENDS, &["main"]),
+    ends("slot_ends-other", SLOT_ENDS, &["other"]),
     ends("slot_leaves-itself", SLOT_LEAVES, &["watch", "itself"]),
     ends("slot_leaves-twice", SLOT_LEAVES, &["watch", "twice"]),
     ends("slot_leaves-both", SLOT_LEAVES, &["watch", "both"]),

@@ -1,0 +1,50 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "slot_exits",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "00bb96bcac3dbf6b3e5b715af0dd0137b130ec55b0ae737d2ac2d946c72519cf",
+    "binary_hash_sha256": "dc92f5d0d01c363e47f7aab2933d5122a45fd853f12bf3bbe0cd60b4885211e8",
+    "captured_at_utc": "2026-12-29T23:08:00Z",
+    "runs": 20,
+    "took_ms": [
+      8410,
+      5141,
+      5807,
+      4900,
+      7958,
+      4537,
+      5217,
+      3721,
+      3822,
+      4883,
+      5242,
+      3954,
+      3614,
+      3077,
+      3783,
+      3953,
+      3590,
+      3847,
+      5040,
+      3275
+    ]
+  },
+  "execution": {
+    "command": [
+      "slot_exits.exe",
+      "returns"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "    call 1: it hears 11, and its slot says 11 error 0\r\n    it returns\r\n    the second slot's function hears 21\r\n  the thread ends: true\r\n  its code is 7, and so many calls: 1\r\n  FlsFree comes back: true\r\n  it says 1 error 777\r\n",
+    "stdout_base64": "ICAgIGNhbGwgMTogaXQgaGVhcnMgMTEsIGFuZCBpdHMgc2xvdCBzYXlzIDExIGVycm9yIDANCiAgICBpdCByZXR1cm5zDQogICAgdGhlIHNlY29uZCBzbG90J3MgZnVuY3Rpb24gaGVhcnMgMjENCiAgdGhlIHRocmVhZCBlbmRzOiB0cnVlDQogIGl0cyBjb2RlIGlzIDcsIGFuZCBzbyBtYW55IGNhbGxzOiAxDQogIEZsc0ZyZWUgY29tZXMgYmFjazogdHJ1ZQ0KICBpdCBzYXlzIDEgZXJyb3IgNzc3DQo=",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

@@ -12,7 +12,7 @@ use std::{sync::Arc, vec::Vec};
 /// No model has more threads.
 const MOST: usize = 4;
 /// The kernel's queue for one address. Who came first is woken first, and a thread looks at the word in the same hold that puts it there.
-struct Queue {
+pub(crate) struct Queue {
     hold: Mutex<State>,
     sleepers: [Condvar; MOST],
 }
@@ -22,10 +22,16 @@ struct State {
     out: [Option<Awake>; MOST],
 }
 impl Queue {
-    fn new() -> Queue {
+    pub(crate) fn new() -> Queue {
         Queue {
             hold: Mutex::new(State::default()),
             sleepers: [(); MOST].map(|_| Condvar::new()),
+        }
+    }
+    /// Goes on once somebody sleeps here.
+    pub(crate) fn waits_for_a_sleeper(&self) {
+        while self.hold.lock().expect("nobody fails").sleeping.is_empty() {
+            thread::yield_now()
         }
     }
     /// Those come out who are among the first `most` and for whom `whom` says so.
@@ -49,7 +55,7 @@ impl Queue {
     }
 }
 /// A thread, as the kernel knows it.
-struct Its<'a>(usize, &'a Queue);
+pub(crate) struct Its<'a>(pub(crate) usize, pub(crate) &'a Queue);
 impl Naps<AtomicU64> for Its<'_> {
     fn naps(&self, at: &AtomicU64, was: u32, _: Patience) -> Awake {
         let Its(me, queue) = *self;

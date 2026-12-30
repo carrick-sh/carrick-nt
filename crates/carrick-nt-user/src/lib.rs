@@ -67,7 +67,7 @@ pub use small::{
 };
 pub use sockets::{limits, socket_function, speaks};
 pub use texts::{CODE_PAGE, Into, Length, Rewrite};
-pub use told::{FIBER_SLOTS, FiberSlots, FiberValues};
+pub use told::{FIBER_SLOTS, FiberSlot, FiberSlots, FiberValues};
 pub use unwind::{
     BadUnwind, CodeVa, Frame, Function, Functions, Handles, LeftBy, Module, Modules, StackVa,
 };
