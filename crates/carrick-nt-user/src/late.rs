@@ -6,9 +6,11 @@
 //!
 //! - **Up:** anybody, for a library that has begun, and never from 0. So whoever is up knows that the library stays.
 //! - **Down:** anybody, but only the lock's owner to 0. From there nobody comes up again.
-//! - **Whoever reads in a library shares a small lock,** as for the address of a function, and no library's function ever runs under that one. Whoever has it reads only where [`is_open`] says yes.
+//! - **Whoever reads in a library shares a small lock,** as for the address of a function, and no library's function ever runs under that one. Whoever has it reads only where [`may_read`] says so.
 //!   For any other library it lets go, and takes the lock for the table. So only a question about a library that is just beginning waits for a library's function (`late_ends.json`).
-//!   One that is going isn't found any more, not even by itself.
+//! - **One that is going is still found by who only looks** ([`seen`], `late_goes.json`). Its own function runs in the thread that has the lock, and finds the library by its name, by an
+//!   address, and its functions. Any other thread hears of it by an address, and doesn't wait. By its name that thread waits for the lock, and then finds nobody. It gets no function: whoever reads
+//!   there would hold up the end. Nobody counts there any more, and one more free changes nothing.
 //!   A library leaves the table with the small lock taken alone, and its memory goes after that.
 //! - **No reader counts.** So the last free is over only when the library has heard its end.
 //! - **Once the program ends, nothing goes any more** ([`Table::end`]). A free says yes and changes nothing, and who comes only then doesn't hear of the end.
@@ -184,7 +186,16 @@ pub fn down<T: Table>(table: &mut T, its: T::Its, what: For, who: Who) -> Counte
         }
     }
 }
+/// Whether its last free has come, or a load of it has failed, and it's still there. Its function hears that it goes, or has heard, or will next.
+fn is_going<T: Table>(table: &T, its: T::Its) -> bool {
+    let has_begun = match table.stage(its) {
+        Stage::Begun | Stage::SaidNo | Stage::Ending => true,
+        Stage::Bound | Stage::Beginning | Stage::Left => false,
+    };
+    has_begun && table.count(its).is_nothing()
+}
 /// The program frees one (`FreeLibrary`). As it ends, this says yes and changes nothing: all libraries are still there for whoever hears of the end later (`late_ends.json`).
+/// The same for one that is going already (`late_goes.json`).
 pub fn frees<T: Table>(table: &mut T, its: T::Its, who: Who) -> Counted {
     if table.end().is_some() && !wrong!(AFreeAtTheEndCounts) {
         if wrong!(OneThatIsFreedAtTheEndHearsNothing) {
@@ -192,27 +203,72 @@ pub fn frees<T: Table>(table: &mut T, its: T::Its, who: Who) -> Counted {
         }
         return Counted::Yes;
     }
+    if is_going(table, its) && !wrong!(OneThatGoesCannotBeFreed) {
+        return Counted::Yes;
+    }
     down(table, its, For::TheProgram, who)
 }
-/// The program asks whether it's there, and doesn't count. It hears so also of one that is just beginning, and doesn't wait for that (`late_ends.json`).
-pub fn looks<T: Table>(table: &T, its: T::Its, who: Who) -> Counted {
+/// How the program asks for a library that is there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum By {
+    /// Its name or its path.
+    Name,
+    /// An address in it.
+    Address,
+}
+/// The program asks whether it's there, and doesn't count. It hears so also of one that is just beginning, and doesn't wait for that (`late_ends.json`). For one that is going it depends on
+/// how somebody asks (`late_goes.json`).
+pub fn looks<T: Table>(table: &T, its: T::Its, by: By, who: Who) -> Counted {
+    if who == Who::Owner {
+        return Counted::Yes;
+    }
+    if is_going(table, its) {
+        let is_at_once = match by {
+            By::Name => wrong!(ANameDoesNotWaitForAnEnd),
+            By::Address => !wrong!(AnAddressWaitsForAnEnd),
+        };
+        return if is_at_once {
+            Counted::Yes
+        } else {
+            Counted::TakeTheLock
+        };
+    }
     match table.stage(its) {
         Stage::Begun => Counted::Yes,
         Stage::Beginning if !wrong!(ALookWaitsForABeginning) => Counted::Yes,
         Stage::Bound | Stage::Beginning | Stage::SaidNo | Stage::Ending | Stage::Left => {
-            match who {
-                Who::Owner => Counted::Yes,
-                Who::Anybody => Counted::TakeTheLock,
-            }
+            Counted::TakeTheLock
         }
     }
 }
-/// Whether somebody without the lock may read in it now, as long as it shares the small one.
-pub fn is_open<T: Table>(table: &T, its: T::Its) -> bool {
+/// Whether somebody may read in a library now, for the address of a function.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[must_use]
+pub enum Reads {
+    /// As long as this thread shares the small lock.
+    Now,
+    /// Only the lock's owner may.
+    WithTheLock,
+    /// It's going, and this thread isn't the one in which it hears so.
+    Never,
+}
+/// Whether this thread may read in it now.
+pub fn may_read<T: Table>(table: &T, its: T::Its, who: Who) -> Reads {
     if wrong!(EachQuestionTakesTheLock) {
-        return false;
+        return Reads::WithTheLock;
     }
-    table.stage(its) == Stage::Begun || wrong!(AQuestionDoesNotWaitForABeginning)
+    if is_going(table, its) {
+        return if who == Who::Owner || wrong!(AQuestionWaitsForAnEnd) {
+            Reads::WithTheLock
+        } else {
+            Reads::Never
+        };
+    }
+    if table.stage(its) == Stage::Begun || wrong!(AQuestionDoesNotWaitForABeginning) {
+        Reads::Now
+    } else {
+        Reads::WithTheLock
+    }
 }
 /// It stays for good (`GET_MODULE_HANDLE_EX_FLAG_PIN`).
 pub fn pin<T: Table>(table: &mut T, its: T::Its, who: Who) -> Counted {
@@ -343,6 +399,12 @@ pub fn found<T: Table>(table: &T, is: impl Fn(T::Its) -> bool) -> Option<T::Its>
     } else {
         all.min_by_key(|its| table.born(*its))
     }
+}
+/// The one that somebody gets who only looks. One that is going is found too, if there's no other one.
+pub fn seen<T: Table>(table: &T, is: impl Fn(T::Its) -> bool) -> Option<T::Its> {
+    let goes = |its: &T::Its| is_going(table, *its) && is(*its) && !wrong!(NobodyFindsWhatGoes);
+    let its = found(table, &is);
+    its.or_else(|| table.all().filter(goes).min_by_key(|its| table.born(*its)))
 }
 /// Which one begins now, in a load of `wanted`. If there is a choice, it's the one that came first.
 ///

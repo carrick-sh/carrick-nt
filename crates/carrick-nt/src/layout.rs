@@ -253,8 +253,6 @@ pub enum BadProgram {
     },
     /// The data that each of its threads should have (`.tls`) isn't in its file.
     ThreadLocal,
-    /// It has delay-loaded imports, which are not supported yet.
-    DelayImports,
     /// There is no such file among those that it was given.
     NoFile {
         /// Where it was looked for.
@@ -383,9 +381,6 @@ impl fmt::Display for BadProgram {
             }
             BadProgram::ThreadLocal => {
                 f.write_str("its thread-local data (.tls) is not in its file")
-            }
-            BadProgram::DelayImports => {
-                f.write_str("it has delay-loaded imports, which are not supported")
             }
             BadProgram::NoFile { path } => write!(f, "there is no file {path}"),
             BadProgram::Elsewhere => {
@@ -940,9 +935,6 @@ fn lay_out<'f, P: ExportProvider>(
         loader = loader.with_base(VirtualAddress::new(at))
     }
     let plan = loader.load(file)?;
-    if !plan.delay_imports.is_empty() && !wrong!(DelayImportsAreIgnored) {
-        return Err(BadProgram::DelayImports);
-    }
     let len = usize::try_from(plan.total_virtual_size).ok();
     let fits = |len: &usize| *len <= LARGEST || wrong!(AnyLengthIsLaidOut);
     let len = len.filter(fits).ok_or(BadProgram::Place)?;

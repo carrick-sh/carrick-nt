@@ -653,52 +653,6 @@ fn thread_data_isnt_in_a_gap() {
     }
 }
 
-#[test]
-fn delay_imports_are_refused() {
-    let mut file = kept("hello_console.exe");
-    let headers = PeHeaders::parse(&file).expect("valid PE");
-    // Find 96 zero bytes inside a section's raw data for a delay-load descriptor, terminator,
-    // DLL name, and a single ordinal thunk.
-    let (off, base_rva) = headers
-        .sections
-        .iter()
-        .find_map(|sec| {
-            let start = sec.pointer_to_raw_data as usize;
-            let raw_end = start + sec.size_of_raw_data as usize;
-            let pos = file[start..raw_end]
-                .windows(96)
-                .rposition(|w| w == [0u8; 96])?;
-            Some((start + pos, sec.virtual_address.0 + pos as u32))
-        })
-        .expect("96 zero bytes in a section");
-
-    let dll_name_rva = base_rva + 64;
-    let thunk_rva = base_rva + 72;
-    {
-        let mut w = carrick_wire::Writer::new(&mut file[off..off + 32]);
-        for field in [1u32, dll_name_rva, 0, thunk_rva, thunk_rva, 0, 0, 0] {
-            w.put(&field).expect("descriptor field fits");
-        }
-    }
-    file[off + 64..off + 72].copy_from_slice(b"foo.dll\0");
-    {
-        let mut w = carrick_wire::Writer::new(&mut file[off + 72..off + 88]);
-        w.put(&(0x8000_0000_0000_0001u64)).expect("thunk fits");
-        w.put(&0u64).expect("terminator fits");
-    }
-
-    // Patch DataDirectory[13] (IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT): RVA + Size (2 descriptors).
-    let e_lfanew = headers.dos.e_lfanew as usize;
-    let delay_dir_off = e_lfanew + 4 + 20 + 112 + 13 * 8;
-    let mut writer = carrick_wire::Writer::new(&mut file[delay_dir_off..delay_dir_off + 8]);
-    writer.put(&base_rva).expect("rva fits");
-    writer.put(&64u32).expect("size fits");
-
-    let why = laid_out(&file, &[])
-        .map(drop)
-        .expect_err("delay imports were ignored");
-    assert_eq!(why, BadProgram::DelayImports);
-}
 /// What the reader lets pass is still somebody's file: where it wants to lie, how long it is, and what overlaps.
 #[test]
 fn whatever_its_heads_say_there_is_an_answer() {

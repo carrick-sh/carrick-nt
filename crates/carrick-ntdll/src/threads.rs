@@ -8,7 +8,7 @@ use crate::{
 };
 use carrick_nt_abi::{
     AboveStacks, GuestVa, HearingFile, LoadedImage, NtHandle, NtServiceId, NtStatus, OurParameters,
-    OverlappedEntry, Peb, ProgramTimes, RtlUserProcessParameters, Teb, ThreadSlots,
+    OverlappedEntry, Peb, ProgramTimes, RtlUserProcessParameters, Teb, ThreadSlots, UnicodeString,
     VersionInformation, Win32Error,
 };
 use carrick_nt_user::Reason;
@@ -39,6 +39,15 @@ pub(crate) fn our_parameters() -> *const OurParameters {
         let process = (*block()).process_environment_block.as_u64() as *const Peb;
         let parameters = (*process).process_parameters.as_u64() as *const RtlUserProcessParameters;
         &raw const (*parameters).ours
+    }
+}
+/// Where the program's own file is, as this launch says.
+pub(crate) fn programs_path() -> &'static UnicodeString {
+    // SAFETY: as above.
+    unsafe {
+        let process = (*block()).process_environment_block.as_u64() as *const Peb;
+        &(*((*process).process_parameters.as_u64() as *const RtlUserProcessParameters))
+            .image_path_name
     }
 }
 /// Those files that hear of something, in the order in which they hear that the program begins.

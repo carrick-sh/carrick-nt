@@ -18,6 +18,8 @@ carrick_wire::mistakes! {
     AFunctionHasOneName => ["carrick-pe-loader a_function_may_have_two_names" says "nobody finds the function by the name uno"];
     /// A name for a function that isn't there is left out.
     ANameForNothing => ["carrick-pe-loader a_name_belongs_to_a_function" says "a name for no function was read"];
+    /// The loader reads the list of delayed imports, and refuses a file for what is in it.
+    TheLoaderReadsDelayedImports => ["carrick-pe-loader nobody_reads_delayed_imports" says "a delayed import has stopped the file"];
     /// Nobody looks whether an entry for delayed imports is whole.
     ADelayedImportInPart => ["carrick-pe-loader a_delayed_import_is_whole" says "a delayed import without a place for the addresses was read"];
     /// The list of callbacks is made into another one, and a file can make that as long as it likes.
@@ -56,6 +58,8 @@ carrick_wire::mistakes! {
     ThePlaceIsInTheHeads => ["carrick-pe-loader a_place_in_the_heads_is_refused" says "a place in the heads was moved"];
     /// Zeros behind the last block are taken for the end of the table.
     ZerosEndTheTable => ["carrick-nt each_library_is_as_on_windows" says "an empty block behind the relocations"];
+    /// An address that lies on two pages is refused.
+    AnAddressEndsWithItsPage => ["carrick-pe-loader an_address_may_lie_on_two_pages" says "a good program"];
     /// The program lies where it wants to, and is refused because its table of relocations is wrong.
     ATableMattersAnyway => ["carrick-nt each_file_starts_or_is_refused_as_on_windows" says "a relocation in the heads"];
     /// A section is only as long as its bytes in the file, and nobody knows of the zeros behind them.

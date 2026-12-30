@@ -14,7 +14,7 @@ use crate::{
     heap::{carrick_heap_back, carrick_heap_take},
     lists::{self, First},
     own_data::{calls_in_a_frame, calls_or_breaks, tells_its_list, Turn, STAYED},
-    threads::{images, our_parameters, slots},
+    threads::{images, our_parameters, programs_path, slots},
     told::Kernel,
     NtReadFile,
 };
@@ -27,8 +27,8 @@ use carrick_nt_user::{
     late::{
         can_come, can_run,
         data::{Going, Number},
-        fails, found, frees, is_open, looks, next, next_at_the_end, next_to_begin, pin, takes_over,
-        up, Born, Count, Counted, For, Next, Stage, Table, Who, MOST,
+        fails, found, frees, looks, may_read, next, next_at_the_end, next_to_begin, pin, seen,
+        takes_over, up, Born, By, Count, Counted, For, Next, Reads, Stage, Table, Who, MOST,
     },
     means, socket_function, Called, Ends, Hears, Image, LateData, Library, Reason, Rva, Shared64,
     SmallLock, Whose, Word, BEHIND_THE_SETS, SYSTEM_FOLDER,
@@ -165,6 +165,15 @@ impl Lock {
         self.0.gives_on()
     }
 }
+/// Whether this thread has the lock already.
+fn who() -> Who {
+    // SAFETY: it's this thread's own word, and nobody else touches it.
+    if unsafe { (*slots()).loads } == 0 {
+        Who::Anybody
+    } else {
+        Who::Owner
+    }
+}
 /// Calls the functions in its `.tls` list and then `DllMain`, because of this library alone, or because of a thread (`late_data.json`). No frame of the program's further up hears of an exception there.
 unsafe fn tells(its: Its, why: Reason) -> u64 {
     let Record { image, entry, .. } = its.0;
@@ -284,9 +293,13 @@ fn from_the_start() -> &'static [LoadedImage] {
     // SAFETY: nobody changes it.
     images(unsafe { &*our_parameters() })
 }
-/// The path of its file.
+/// The path of its file. Only the program's own record has none, because each launch can say another one.
 fn path(its: &LoadedImage) -> &'static [u16] {
-    let its = &its.path;
+    let its = if its.path.buffer.is_null() {
+        programs_path()
+    } else {
+        &its.path
+    };
     if its.buffer.is_null() {
         return &[];
     }
@@ -330,10 +343,10 @@ fn writes(to: &mut [u16], text: &str) {
 }
 /// The late one with this name, if somebody still wants it and nobody has said no. Any other one is only found by its address.
 fn late_with_name(name: &[u16]) -> Option<Its> {
-    late(|its| means(name, path(&its.0.image)) && can_run(&All, *its))
+    found(&All, |its| is_named(name, its))
 }
-fn late(is: impl Fn(&Its) -> bool) -> Option<Its> {
-    found(&All, |its| is(&its))
+fn is_named(name: &[u16], its: Its) -> bool {
+    means(name, path(&its.0.image)) && can_run(&All, its)
 }
 
 /// What somebody wants that asks for a library that is there.
@@ -352,22 +365,30 @@ impl How {
             _ => How::Pins,
         }
     }
-    fn counts(self, its: Its, who: Who) -> Counted {
+    /// Whoever counts never finds one that is going.
+    fn finds(self, is: impl Fn(Its) -> bool) -> Option<Its> {
         match self {
-            How::Looks => looks(&All, its, who),
+            How::Looks => seen(&All, is),
+            How::Counts | How::Pins => found(&All, is),
+        }
+    }
+    fn counts(self, its: Its, by: By, who: Who) -> Counted {
+        match self {
+            How::Looks => looks(&All, its, by, who),
             How::Counts => up(&mut All, its, For::TheProgram, who),
             How::Pins => pin(&mut All, its, who),
         }
     }
 }
 /// Null if it isn't there. Whoever wants to count one whose `DllMain` is running waits until that is over.
-fn finds(find: impl Fn() -> Option<Its>, how: How) -> GuestVa {
-    match find().map(|its| (its, how.counts(its, Who::Anybody))) {
+fn finds(is: impl Fn(Its) -> bool, by: By, how: How) -> GuestVa {
+    let find = || how.finds(&is);
+    match find().map(|its| (its, how.counts(its, by, Who::Anybody))) {
         Some((its, Counted::Yes)) => its.0.image.base,
         None => GuestVa::NULL,
         Some((_, Counted::Gone | Counted::Full | Counted::TakeTheLock)) => {
             let lock = Lock::takes();
-            let its = find().filter(|its| how.counts(*its, Who::Owner) == Counted::Yes);
+            let its = find().filter(|its| how.counts(*its, by, Who::Owner) == Counted::Yes);
             lock.gives_on();
             its.map_or(GuestVa::NULL, |its| its.0.image.base)
         }
@@ -379,7 +400,7 @@ unsafe extern "system" fn carrick_find_library(name: *const u16, units: u64, how
     let name = text(name, units);
     match first_with_name(name) {
         Some(its) => its.base,
-        None => finds(|| late_with_name(name), How::of(how)),
+        None => finds(|its| is_named(name, its), By::Name, How::of(how)),
     }
 }
 #[expect(
@@ -395,7 +416,7 @@ extern "system" fn carrick_library_with(at: GuestVa, how: u32) -> GuestVa {
     let is = |its: &LoadedImage| has(its, at.as_u64());
     match from_the_start().iter().find(|its| is(its)) {
         Some(its) => its.base,
-        None => finds(|| late(|its| is(&its.0.image)), How::of(how)),
+        None => finds(|its| is(&its.0.image), By::Address, How::of(how)),
     }
 }
 /// `FreeLibrary`. 0 if no library begins there.
@@ -404,7 +425,8 @@ extern "system" fn carrick_free_library(at: GuestVa) -> u32 {
     if from_the_start().iter().any(|its| its.base == at) {
         return 1;
     }
-    let find = || late(|its| its.0.image.base == at);
+    // One that is going is found too, and stays as it is.
+    let find = || seen(&All, |its| its.0.image.base == at);
     let Some(its) = find() else { return 0 };
     if let Counted::Yes = frees(&mut All, its, Who::Anybody) {
         return 1;
@@ -441,8 +463,8 @@ unsafe extern "system" fn carrick_find_function(
         Err(why) => why,
     }
 }
-/// Whoever wants one of a late library that is just beginning waits until it has begun. For any other one nobody waits (`late_ends.json`), and
-/// one that is going isn't found any more, not even by itself.
+/// Whoever wants one of a late library that is just beginning waits until it has begun. For any other one nobody waits (`late_ends.json`). One that is going gives its functions only to the
+/// thread in which it hears so (`late_goes.json`).
 fn function(module: GuestVa, wanted: Called<'_>) -> Result<GuestVa, Win32Error> {
     let mut all = from_the_start().iter();
     let its = if module.is_null() {
@@ -455,8 +477,11 @@ fn function(module: GuestVa, wanted: Called<'_>) -> Result<GuestVa, Win32Error> 
     if without_a_lock != none || !has_some() {
         return without_a_lock;
     }
+    let late = || seen(&All, |its| its.0.image.base == module);
+    if its.is_none() && late().is_some_and(|its| may_read(&All, its, who()) == Reads::Never) {
+        return Err(Win32Error::INVALID_PARAMETER);
+    }
     let looks = |which: Which<'_>| {
-        let late = || late(|its| its.0.image.base == module);
         let late = || which.takes(late()?);
         let its = its.or_else(late).ok_or(Win32Error::MOD_NOT_FOUND)?;
         looks_in(its, wanted, which)
@@ -487,7 +512,7 @@ impl Which<'_> {
         let may = match self {
             Which::FromTheStart => false,
             Which::Open(has_met_another) => {
-                let may = is_open(&All, its);
+                let may = may_read(&All, its, Who::Anybody) == Reads::Now;
                 has_met_another.set(has_met_another.get() || !may);
                 may
             }
@@ -859,15 +884,10 @@ unsafe fn plan(file: &[u8], at: GuestVa) -> Result<MappingPlan<'_>, Win32Error> 
     let loader = PeLoader::new(Finds)
         .with_base(VirtualAddress::new(at.as_u64()))
         .wanted(Wanted::Library);
-    let plan = loader.load(file).map_err(|why| match why {
+    loader.load(file).map_err(|why| match why {
         PeError::Import(ImportError::OrdinalNotFound { .. }) => Win32Error::PROC_NOT_FOUND,
         why => bad(why),
-    })?;
-    // Nobody has written that yet, and it says so.
-    if !plan.delay_imports.is_empty() {
-        return Err(Win32Error::INVALID_FUNCTION);
-    }
-    Ok(plan)
+    })
 }
 /// A copy of a path that stays as long as its record does.
 unsafe fn keeps(path: &[u16]) -> Result<UnicodeString, Win32Error> {

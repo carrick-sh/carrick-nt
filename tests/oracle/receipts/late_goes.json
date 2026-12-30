@@ -1,0 +1,49 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "late_goes",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "09aee03218c93748217d1a8a4d40bc48320bc67682881e117d0f9fb718232700",
+    "binary_hash_sha256": "d3a152e32dd19d244c91adf6fc94904b71a5408fa37358b74f59150efa48a718",
+    "captured_at_utc": "2026-12-30T17:13:32Z",
+    "runs": 20,
+    "took_ms": [
+      37983,
+      33736,
+      33044,
+      33061,
+      32939,
+      33832,
+      33129,
+      33702,
+      37169,
+      34946,
+      35541,
+      35124,
+      33209,
+      33508,
+      35715,
+      35907,
+      37492,
+      40403,
+      34376,
+      33566
+    ]
+  },
+  "execution": {
+    "command": [
+      "late_goes.exe"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "the library begins, third 0\r\n  by its name: the same, error 777\r\n  by an address: the same, error 777\r\n  its file: its path, error 0\r\n  its function: true, error 777\r\nthe library is there\r\n  by its name: the same, error 777\r\n  by an address: the same, error 777\r\n  its file: its path, error 0\r\n  its function: true, error 777\r\nthe library goes, third 0\r\n  by its name: the same, error 777\r\n  by an address: the same, error 777\r\n  its file: its path, error 0\r\n  its function: true, error 777\r\nthe library has gone: 1, error 777\r\n  by its name: nobody, error 126\r\n  by an address: nobody, error 126\r\n  its file: no name, error 126\r\nthe program is asked for\r\n  by its name: the same, error 777\r\n  by an address: the same, error 777\r\n  loaded by a file that isn't there: nobody, error 126\r\n  loaded by its name alone: the same, error 777\r\n  and freed: 1, error 777\r\n  loaded by its whole path: the same, error 777\r\n  and freed: 1, error 777\r\n  freed once more: 1, error 777\r\na library goes in another thread\r\n  GetLastError: nothing, error 777, while the library goes\r\n  a load of a new one: loaded, error 777, only when its function has ended\r\n  another one's function: found, error 777, while the library goes\r\n  the library by its name: nobody, error 126, only when its function has ended\r\n  the library by an address: the same, error 777, while the library goes\r\n  the library's file: found, error 0, while the library goes\r\n  the library is loaded again: loaded, error 777, only when its function has ended\r\n  the library has begun once more\r\n  the library is freed again: it says yes, error 777, while the library goes\r\n  the library's function: nothing, error 87, while the library goes\r\n",
+    "stdout_base64": "dGhlIGxpYnJhcnkgYmVnaW5zLCB0aGlyZCAwDQogIGJ5IGl0cyBuYW1lOiB0aGUgc2FtZSwgZXJyb3IgNzc3DQogIGJ5IGFuIGFkZHJlc3M6IHRoZSBzYW1lLCBlcnJvciA3NzcNCiAgaXRzIGZpbGU6IGl0cyBwYXRoLCBlcnJvciAwDQogIGl0cyBmdW5jdGlvbjogdHJ1ZSwgZXJyb3IgNzc3DQp0aGUgbGlicmFyeSBpcyB0aGVyZQ0KICBieSBpdHMgbmFtZTogdGhlIHNhbWUsIGVycm9yIDc3Nw0KICBieSBhbiBhZGRyZXNzOiB0aGUgc2FtZSwgZXJyb3IgNzc3DQogIGl0cyBmaWxlOiBpdHMgcGF0aCwgZXJyb3IgMA0KICBpdHMgZnVuY3Rpb246IHRydWUsIGVycm9yIDc3Nw0KdGhlIGxpYnJhcnkgZ29lcywgdGhpcmQgMA0KICBieSBpdHMgbmFtZTogdGhlIHNhbWUsIGVycm9yIDc3Nw0KICBieSBhbiBhZGRyZXNzOiB0aGUgc2FtZSwgZXJyb3IgNzc3DQogIGl0cyBmaWxlOiBpdHMgcGF0aCwgZXJyb3IgMA0KICBpdHMgZnVuY3Rpb246IHRydWUsIGVycm9yIDc3Nw0KdGhlIGxpYnJhcnkgaGFzIGdvbmU6IDEsIGVycm9yIDc3Nw0KICBieSBpdHMgbmFtZTogbm9ib2R5LCBlcnJvciAxMjYNCiAgYnkgYW4gYWRkcmVzczogbm9ib2R5LCBlcnJvciAxMjYNCiAgaXRzIGZpbGU6IG5vIG5hbWUsIGVycm9yIDEyNg0KdGhlIHByb2dyYW0gaXMgYXNrZWQgZm9yDQogIGJ5IGl0cyBuYW1lOiB0aGUgc2FtZSwgZXJyb3IgNzc3DQogIGJ5IGFuIGFkZHJlc3M6IHRoZSBzYW1lLCBlcnJvciA3NzcNCiAgbG9hZGVkIGJ5IGEgZmlsZSB0aGF0IGlzbid0IHRoZXJlOiBub2JvZHksIGVycm9yIDEyNg0KICBsb2FkZWQgYnkgaXRzIG5hbWUgYWxvbmU6IHRoZSBzYW1lLCBlcnJvciA3NzcNCiAgYW5kIGZyZWVkOiAxLCBlcnJvciA3NzcNCiAgbG9hZGVkIGJ5IGl0cyB3aG9sZSBwYXRoOiB0aGUgc2FtZSwgZXJyb3IgNzc3DQogIGFuZCBmcmVlZDogMSwgZXJyb3IgNzc3DQogIGZyZWVkIG9uY2UgbW9yZTogMSwgZXJyb3IgNzc3DQphIGxpYnJhcnkgZ29lcyBpbiBhbm90aGVyIHRocmVhZA0KICBHZXRMYXN0RXJyb3I6IG5vdGhpbmcsIGVycm9yIDc3Nywgd2hpbGUgdGhlIGxpYnJhcnkgZ29lcw0KICBhIGxvYWQgb2YgYSBuZXcgb25lOiBsb2FkZWQsIGVycm9yIDc3Nywgb25seSB3aGVuIGl0cyBmdW5jdGlvbiBoYXMgZW5kZWQNCiAgYW5vdGhlciBvbmUncyBmdW5jdGlvbjogZm91bmQsIGVycm9yIDc3Nywgd2hpbGUgdGhlIGxpYnJhcnkgZ29lcw0KICB0aGUgbGlicmFyeSBieSBpdHMgbmFtZTogbm9ib2R5LCBlcnJvciAxMjYsIG9ubHkgd2hlbiBpdHMgZnVuY3Rpb24gaGFzIGVuZGVkDQogIHRoZSBsaWJyYXJ5IGJ5IGFuIGFkZHJlc3M6IHRoZSBzYW1lLCBlcnJvciA3NzcsIHdoaWxlIHRoZSBsaWJyYXJ5IGdvZXMNCiAgdGhlIGxpYnJhcnkncyBmaWxlOiBmb3VuZCwgZXJyb3IgMCwgd2hpbGUgdGhlIGxpYnJhcnkgZ29lcw0KICB0aGUgbGlicmFyeSBpcyBsb2FkZWQgYWdhaW46IGxvYWRlZCwgZXJyb3IgNzc3LCBvbmx5IHdoZW4gaXRzIGZ1bmN0aW9uIGhhcyBlbmRlZA0KICB0aGUgbGlicmFyeSBoYXMgYmVndW4gb25jZSBtb3JlDQogIHRoZSBsaWJyYXJ5IGlzIGZyZWVkIGFnYWluOiBpdCBzYXlzIHllcywgZXJyb3IgNzc3LCB3aGlsZSB0aGUgbGlicmFyeSBnb2VzDQogIHRoZSBsaWJyYXJ5J3MgZnVuY3Rpb246IG5vdGhpbmcsIGVycm9yIDg3LCB3aGlsZSB0aGUgbGlicmFyeSBnb2VzDQo=",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}
