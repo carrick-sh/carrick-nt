@@ -2,7 +2,7 @@
 //!
 //! They are our own code. Tests read the kept files, and one test makes them again and compares. So whoever has only Linux and no
 //! Windows can run every test, and everybody runs the very same programs.
-use crate::receipt::{OracleReceipt, compute_sha256};
+use crate::receipt::{compute_sha256, OracleReceipt};
 use carrick_wire::wrong;
 use std::{
     env,
