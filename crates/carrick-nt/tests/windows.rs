@@ -1401,6 +1401,7 @@ fn a_folder_has_its_names_as_on_windows() {
             "no room",
             "a folder",
             "a file",
+            "nul",
             "no handle",
         ];
         asked.iter().any(|its| line.starts_with(its))

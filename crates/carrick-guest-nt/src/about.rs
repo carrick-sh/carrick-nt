@@ -93,7 +93,7 @@ record! {
     struct Bits {
         its: u32,
     }
-    /// `FILE_ALL_INFORMATION` with the first letter of the name, and the two bytes behind it.
+    /// `FILE_ALL_INFORMATION` with the first two letters of the name.
     ///
     /// Bare: numbers for programs, as the page has them. Times are in units of 100 ns since 1601.
     struct All {
@@ -116,7 +116,8 @@ record! {
         aligned: u32,
         /// In bytes.
         name_len: u32,
-        name: u32,
+        backslash: u16,
+        letter: u16,
     }
     /// `FILE_FS_VOLUME_INFORMATION` without a name.
     ///
@@ -182,15 +183,15 @@ impl Says {
             Says::Volume(_) => return Ok((NtStatus::STATUS_SUCCESS, VOLUME_LEN)),
             Says::Bits(_) | Says::Device(_) => return Ok((NtStatus::STATUS_SUCCESS, bytes)),
         };
-        // One letter of the name, and what the compiler puts behind it.
-        let head = bytes.saturating_sub(size_of::<u32>());
+        // Two letters of the name.
+        let head = bytes.saturating_sub(size_of::<[u16; 2]>());
         let whole = head.saturating_add(index_of(its.name_len.into()));
         if whole > room && !wrong!(ACutNameLooksWhole) {
             Ok((NtStatus::STATUS_BUFFER_OVERFLOW, bytes))
         } else if whole <= bytes || wrong!(ACutNameLooksWhole) {
             Ok((NtStatus::STATUS_SUCCESS, whole))
         } else {
-            // The kernel knows only how long the name is.
+            // The kernel knows only how the name begins and how long it is.
             Err(Early::Unwritten)
         }
     }
@@ -246,7 +247,8 @@ impl OfAHandle {
             (OfAHandle::Volume, Object::Nothing(_)) => {
                 refused(NtStatus::STATUS_INVALID_DEVICE_REQUEST)
             }
-            // What Windows says of a pipe is in `node_reads-pipes.json`. No program can make one here yet.
+            // What Windows says of a pipe is in `node_reads-pipes.json`. Here only a program's input and output are pipes, and nobody on our way
+            // asks this of them.
             (OfAHandle::All | OfAHandle::Volume, _) => Err(Early::Unwritten),
         }
     }
@@ -273,7 +275,7 @@ fn rights_of<S: Sys>(its: &Object<S>) -> u32 {
     }
 }
 fn all_of<S: Sys>(at: &mut At<'_, Top>, file: &File<S>, its: &Object<S>) -> All {
-    let facts = file.facts();
+    let (facts, path) = (file.facts(), file.path());
     let is_folder = facts.attributes & FOLDER != 0;
     All {
         made: facts.changed,
@@ -292,11 +294,16 @@ fn all_of<S: Sys>(at: &mut At<'_, Top>, file: &File<S>, its: &Object<S>) -> All 
         place: file.place(at),
         mode: mode_of(its),
         aligned: 0,
-        name_len: file.path_len().saturating_mul(2),
-        name: u32::from(b'\\'),
+        name_len: path.letters().saturating_mul(2),
+        backslash: u16::from(b'\\'),
+        letter: if wrong!(ANameIsOnlyABackslash) {
+            0
+        } else {
+            path.letter
+        },
     }
 }
-/// The kinds are `FILE_DEVICE_NAMED_PIPE`, `FILE_DEVICE_NULL` and `FILE_DEVICE_DISK`. The other numbers are what Windows says of them (`node_reads.json`).
+/// The kinds are `FILE_DEVICE_NAMED_PIPE`, `FILE_DEVICE_NULL` and `FILE_DEVICE_DISK`. The other numbers are what Windows says of them (`node_reads.json`, and of a pipe `node_reads-pipes.json`).
 fn device_of<S: Sys>(its: &Object<S>) -> Device {
     let (kind, characteristics) = match its {
         Object::Input(Some(_)) | Object::Output(Some(_)) => (0x11, 0x2_0000),

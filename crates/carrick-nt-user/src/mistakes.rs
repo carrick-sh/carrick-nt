@@ -359,4 +359,10 @@ carrick_wire::mistakes! {
     ATraceGoesThroughWrittenCode => ["carrick-nt-user a_program_sees_nobody_behind_its_own_code" says "it goes on"];
     /// Whoever goes up from code that a program has written looks only at what is said of the function, and never at its instructions. So nobody knows an epilogue.
     NobodyCopiesTheCode => ["carrick-nt-user each_changed_byte_gets_an_answer" says "another way up from code that it has written"];
+    /// Whoever goes up from code that a program has written looks for its instructions in what is said of the function first.
+    CodeIsReadFromTheData => ["carrick-nt-user code_may_be_close_to_its_data" says "another way up from code that it has written"];
+    /// What is said of a function is copied up to the longest that it can be, and not up to its end.
+    DataIsCopiedPastItsEnd => ["carrick-nt-user nobody_reads_behind_the_data_or_the_code" says "behind the data"];
+    /// The instructions are copied past the end of their function.
+    CodeIsCopiedPastItsEnd => ["carrick-nt-user nobody_reads_behind_the_data_or_the_code" says "behind the function"];
 }

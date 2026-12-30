@@ -174,7 +174,10 @@ pub struct Module<'a> {
 #[derive(Clone, Copy, Debug)]
 enum Lies<'a> {
     Image {
+        /// Where the unwind data is.
         image: Image<'a>,
+        /// Where the instructions are. In a file and in memory it's the same one. A copy has them apart, because one may lie across the other.
+        code: Image<'a>,
         functions: &'a [u8],
         functions_at: Rva,
     },
@@ -205,6 +208,7 @@ impl<'a> Module<'a> {
         let functions = image.at(functions.at)?.bytes(len)?;
         let lies = Lies::Image {
             image,
+            code: image,
             functions,
             functions_at,
         };
@@ -319,6 +323,16 @@ impl<'a> Module<'a> {
             Lies::Written { .. } => None,
         };
         its.ok_or(BadUnwind::Data(at))
+    }
+    /// The instructions from here on.
+    fn code_at(&self, at: Rva) -> Option<Bytes<'a>> {
+        match &self.lies {
+            Lies::Image { image, .. } if wrong!(CodeIsReadFromTheData) && image.has(at) => {
+                image.at(at)
+            }
+            Lies::Image { code, .. } => code.at(at),
+            Lies::Written { .. } => None,
+        }
     }
 
     /// Goes one frame up: `registers` are those of the caller afterwards, right behind its call. If it fails, they are good for nothing.
@@ -490,12 +504,53 @@ impl Copied {
             code: [0; Self::LONGEST_EPILOGUE],
             code_len: 0,
         };
-        let from = |Rva(at)| base.0.saturating_add(at.into());
-        its.said_len = copies(from(function.unwinds), &mut its.said, reads);
-        if !wrong!(NobodyCopiesTheCode) {
-            its.code_len = copies(from(at), &mut its.code, reads)
-        }
+        its.fill(reads);
         its
+    }
+    #[inline(never)]
+    fn fill(&mut self, reads: Reads) {
+        let (at, function) = (self.at, self.function);
+        let from = |Rva(at)| self.base.0.saturating_add(at.into());
+        let its_data = from(function.unwinds);
+        let its_code = from(at);
+        self.said_len = copies(its_data, &mut self.said, (0, size_of::<Head>()), reads);
+        let to = self.said_to();
+        self.said_len = copies(its_data, &mut self.said, (self.said_len, to), reads);
+        let left = function.ends.0.saturating_sub(at.0);
+        let left = if wrong!(CodeIsCopiedPastItsEnd) {
+            u32::MAX
+        } else {
+            left
+        };
+        if !wrong!(NobodyCopiesTheCode) {
+            let to = carrick_wire::index(left.into());
+            self.code_len = copies(its_code, &mut self.code, (0, to), reads)
+        }
+    }
+    /// How far the data goes, as its head says. Nobody reads behind that: a page that ends the program, or that is used up once somebody
+    /// touches it, may follow. 0 if there is no head.
+    ///
+    /// Bare: a count of bytes.
+    fn said_to(&self) -> usize {
+        if self.said_len < size_of::<Head>() {
+            return 0;
+        }
+        let Some(head) = Cursor::new(&self.said).take::<Head>() else {
+            return 0;
+        };
+        if wrong!(DataIsCopiedPastItsEnd) {
+            return Self::LONGEST_SAID;
+        }
+        let its_codes = usize::from(head.codes).saturating_mul(size_of::<Code>());
+        let its_end = size_of::<Head>().saturating_add(its_codes);
+        let has_handler = [Handles::Exceptions, Handles::Unwinding]
+            .into_iter()
+            .any(|handles| head.version_and_flags >> 3 & handles.flag() != 0);
+        if has_handler {
+            its_end.next_multiple_of(4).saturating_add(size_of::<Rva>())
+        } else {
+            its_end
+        }
     }
     #[inline(never)]
     fn leave<R: FnMut(StackVa) -> Option<u64>>(
@@ -504,14 +559,13 @@ impl Copied {
         handles: Handles,
         steps: &mut Steps,
     ) -> Result<Frame, BadUnwind> {
-        let parts = [
-            part(self.function.unwinds, &self.said, self.said_len),
-            part(self.at, &self.code, self.code_len),
-        ];
+        let said = [part(self.function.unwinds, &self.said, self.said_len)];
+        let code = [part(self.at, &self.code, self.code_len)];
         let module = Module {
             base: self.base,
             lies: Lies::Image {
-                image: Image::of_two(parts),
+                image: Image::in_file(&said),
+                code: Image::in_file(&code),
                 functions: bytes_of(&self.function),
                 functions_at: Rva(0),
             },
@@ -527,10 +581,9 @@ fn part(at: Rva, bytes: &[u8], len: usize) -> Part<'_> {
         file: bytes,
     }
 }
-/// How many bytes there were, before the first one that nobody can read.
-fn copies(from: u64, to: &mut [u8], reads: Reads) -> usize {
-    let mut count = 0usize;
-    for (to, at) in to.iter_mut().zip(from..) {
+/// Goes on with a copy that has `count` bytes, up to `end` at most. Says how many there are then: it stops at the first one that nobody can read.
+fn copies(from: u64, to: &mut [u8], (mut count, end): (usize, usize), reads: Reads) -> usize {
+    for (to, at) in to.iter_mut().zip(from..).take(end).skip(count) {
         let Some(byte) = reads(CodeVa(at)) else {
             break;
         };
@@ -805,7 +858,7 @@ impl<'a> Epilogue<'a> {
         frame: Option<FrameRegister>,
     ) -> Option<Epilogue<'a>> {
         let len = function.ends.0.checked_sub(at.0)?;
-        let code = module.at(at).ok()?;
+        let code = module.code_at(at)?;
         let code = code.at_most(carrick_wire::index(len.into()));
         // A copy may stop before the function does.
         let known_to = at.behind(u32::try_from(code.len()).ok()?)?;
