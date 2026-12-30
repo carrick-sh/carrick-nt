@@ -765,7 +765,14 @@ pub const LATE_DELAYED: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/late_delayed",
     kind: Kind::Program,
 };
-pub const ALL: [Kept; 113] = [
+/// What is known of a library while it goes, and what the program is as a library.
+pub const LATE_GOES: Kept = Kept {
+    file: "late_goes.exe",
+    package: "crates/carrick-conformance-nt/fixtures/late_goes",
+    kind: Kind::Program,
+};
+pub const ALL: [Kept; 114] = [
+    LATE_GOES,
     LATE_DELAYED,
     LATE_ENDS,
     LATE_ORDERS,
@@ -901,7 +908,8 @@ const fn ends(name: &'static str, kept: Kept, words: &'static [&'static str]) ->
     Recording { name, kept, words }
 }
 /// Every recording that there must be.
-pub static RECORDINGS: [Recording; 239] = [
+pub static RECORDINGS: [Recording; 240] = [
+    plain("late_goes", LATE_GOES),
     plain("late_delayed", LATE_DELAYED),
     plain("late_ends", LATE_ENDS),
     plain("late_orders", LATE_ORDERS),
