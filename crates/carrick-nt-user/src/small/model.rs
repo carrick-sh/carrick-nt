@@ -20,6 +20,8 @@ pub(crate) struct Queue {
 struct State {
     sleeping: Vec<usize>,
     out: [Option<Awake>; MOST],
+    /// Whose time is over. That stays so, whether it sleeps already or not.
+    over: [bool; MOST],
 }
 impl Queue {
     pub(crate) fn new() -> Queue {
@@ -37,7 +39,7 @@ impl Queue {
     /// Those come out who are among the first `most` and for whom `whom` says so.
     fn comes_out(&self, most: usize, how: Awake, whom: impl Fn(usize) -> bool) {
         let mut hold = self.hold.lock().expect("nobody fails");
-        let State { sleeping, out } = &mut *hold;
+        let State { sleeping, out, .. } = &mut *hold;
         let mut left = most;
         sleeping.retain(|&one| {
             let goes = left != 0 && whom(one);
@@ -49,8 +51,9 @@ impl Queue {
             !goes
         })
     }
-    /// The time of this one is over, if it sleeps.
+    /// The time of this one is over.
     fn is_late(&self, one: usize) {
+        self.hold.lock().expect("nobody fails").over[one] = true;
         self.comes_out(1, Awake::IsLate, |its| its == one)
     }
 }
@@ -62,6 +65,9 @@ impl Naps<AtomicU64> for Its<'_> {
         let mut hold = queue.hold.lock().expect("nobody fails");
         if low_half(at.now()) != was {
             return Awake::LooksAgain;
+        }
+        if hold.over[me] {
+            return Awake::IsLate;
         }
         hold.sleeping.push(me);
         loop {
@@ -223,18 +229,18 @@ fn a_wake_before_the_sleep_isnt_lost() {
     }
     threads(3, &[waits_for_one, changes], Shared::is_as_new)
 }
-/// Two wait, and the time of the first one can be over at any moment. If it says that it was late, it took no wake. So the one wake that comes is for the other one.
+/// It waits once. If it was woken, or came too late to wait, it says so to the next one.
+fn waits_a_while(me: usize, all: &Shared) {
+    let how = all.alone(me, || {
+        (all.count.load(Relaxed) == 0).then(|| all.sleeps(me))
+    });
+    if how != Some(Awake::IsLate) {
+        all.wakes(me, Wakes::One)
+    }
+}
+/// Two wait, and the time of the first one is over before a wake comes. If it says that it was late, it took no wake. So the one wake that comes is for the other one.
 #[test]
 fn a_wake_isnt_for_one_that_is_late() {
-    fn waits_a_while(me: usize, all: &Shared) {
-        let how = all.alone(me, || {
-            (all.count.load(Relaxed) == 0).then(|| all.sleeps(me))
-        });
-        // It was woken, so it says so to the next one.
-        if how != Some(Awake::IsLate) {
-            all.wakes(me, Wakes::One)
-        }
-    }
     fn is_late_and_wakes(me: usize, all: &Shared) {
         let late = &all.queues[1];
         all.alone(me, || all.counts());
@@ -243,6 +249,37 @@ fn a_wake_isnt_for_one_that_is_late() {
     }
     let each = &[waits_a_while, waits_for_one, is_late_and_wakes];
     threads(2, each, Shared::is_as_new)
+}
+/// The same, and its time is over at any moment: also between a wake's new number and its call of the kernel.
+#[test]
+fn a_time_that_ends_meets_a_wake() {
+    fn is_late(_: usize, all: &Shared) {
+        all.queues[1].is_late(1)
+    }
+    fn changes(me: usize, all: &Shared) {
+        all.alone(me, || all.counts());
+        all.wakes(me, Wakes::One)
+    }
+    let each = &[waits_a_while, waits_for_one, is_late, changes];
+    threads(1, each, Shared::is_as_new)
+}
+/// Two share the lock and sleep. One wake for all lets both look again.
+#[test]
+fn a_wake_for_all_is_for_those_who_share_too() {
+    fn waits(me: usize, all: &Shared) {
+        let (lock, kernel) = (all.at_the_lock(me), all.at_the_condition(me));
+        all.lock.takes_shared(&lock);
+        while all.count.load(Relaxed) == 0 {
+            let lock = Shares(&all.lock, &lock);
+            all.condition.sleeps(&lock, Patience::FOR_EVER, &kernel);
+        }
+        all.lock.gives_shared(&lock)
+    }
+    fn changes(me: usize, all: &Shared) {
+        all.alone(me, || all.counts());
+        all.wakes(me, Wakes::All)
+    }
+    threads(2, &[waits, waits, changes], Shared::is_as_new)
 }
 /// One comes out as the last one, and the other one comes in for the next round. The condition is empty between the two, or it isn't.
 #[test]
