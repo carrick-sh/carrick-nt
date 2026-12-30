@@ -1,0 +1,50 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "own_code",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "d255a8855c195e6b657229d6149a97878a8d3b21175ad474984bc223d3283de5",
+    "binary_hash_sha256": "316e1c23822ae277ff2aed89e176494aa5c6278f9df18f7db20db91b175cd2ef",
+    "captured_at_utc": "2026-12-30T03:14:44Z",
+    "runs": 20,
+    "took_ms": [
+      6150,
+      5180,
+      3514,
+      3978,
+      4961,
+      3479,
+      3827,
+      3998,
+      3742,
+      3870,
+      4208,
+      3895,
+      3942,
+      5272,
+      4936,
+      6572,
+      5345,
+      6420,
+      7200,
+      7295
+    ]
+  },
+  "execution": {
+    "command": [
+      "own_code.exe",
+      "three"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "  before there is a table: entry -1, and it begins at 1\r\na table that can't grow: 0x0, one is there true\r\na table with three functions: 0x0, one is there true\r\n  in the first: entry 0, and it begins at 0x0\r\n  between two: entry -1, and it begins at 1\r\n  in the last: entry 2, and it begins at 0x0\r\n  behind the last: entry -1, and it begins at 1\r\n",
+    "stdout_base64": "ICBiZWZvcmUgdGhlcmUgaXMgYSB0YWJsZTogZW50cnkgLTEsIGFuZCBpdCBiZWdpbnMgYXQgMQ0KYSB0YWJsZSB0aGF0IGNhbid0IGdyb3c6IDB4MCwgb25lIGlzIHRoZXJlIHRydWUNCmEgdGFibGUgd2l0aCB0aHJlZSBmdW5jdGlvbnM6IDB4MCwgb25lIGlzIHRoZXJlIHRydWUNCiAgaW4gdGhlIGZpcnN0OiBlbnRyeSAwLCBhbmQgaXQgYmVnaW5zIGF0IDB4MA0KICBiZXR3ZWVuIHR3bzogZW50cnkgLTEsIGFuZCBpdCBiZWdpbnMgYXQgMQ0KICBpbiB0aGUgbGFzdDogZW50cnkgMiwgYW5kIGl0IGJlZ2lucyBhdCAweDANCiAgYmVoaW5kIHRoZSBsYXN0OiBlbnRyeSAtMSwgYW5kIGl0IGJlZ2lucyBhdCAxDQo=",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

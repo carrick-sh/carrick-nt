@@ -1,7 +1,7 @@
 //! What the words say while nobody sleeps (`runtime_calls.json`). `small::model` has the threads.
 use carrick_nt_abi::Win32Error;
 use carrick_nt_user::{
-    Awake, Begins, Condition, Flags, Naps, Once, Patience, Shared64, SmallLock, Wakes,
+    After, Awake, Begins, Condition, Flags, Naps, Once, Patience, Shared64, SmallLock, Wakes,
 };
 use std::cell::Cell;
 
@@ -111,6 +111,29 @@ fn a_wake_for_nobody_leaves_a_condition_as_it_is() {
     assert_eq!(how, Awake::IsLate);
     its.wakes(Wakes::One, &nobody);
     assert_eq!(nobody.0.get(), 0, "the one that was late still counts");
+}
+/// `late_wakes.json`: the work says itself how it ended, and its function comes back.
+#[test]
+fn work_ends_only_once() {
+    let nobody = Nobody::default();
+    for says in [Flags::NONE, Flags::FAILED] {
+        for returns in [Flags::NONE, Flags::FAILED] {
+            let its = Once::<Shared64>::default();
+            assert_eq!(its.begins(Flags::NONE, &nobody), Ok(Begins::Itself));
+            assert_eq!(its.ends(says, 0, &nobody), Ok(()));
+            assert_eq!(
+                its.after(returns, 0, &nobody),
+                After::SaidTwice,
+                "nobody hears that it ended twice"
+            )
+        }
+    }
+    let its = Once::<Shared64>::default();
+    assert_eq!(its.begins(Flags::NONE, &nobody), Ok(Begins::Itself));
+    let refused = After::Refused(Win32Error::INVALID_PARAMETER);
+    assert_eq!(its.after(Flags::NONE, 0x41, &nobody), refused);
+    assert_eq!(its.begins(Flags::NONE, &nobody), Ok(Begins::Itself));
+    assert_eq!(its.after(Flags::NONE, 0x40, &nobody), After::IsOver)
 }
 /// "once": each answer that needs no other thread.
 #[test]

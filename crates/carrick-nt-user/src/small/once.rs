@@ -36,7 +36,30 @@ pub enum Begins {
     /// It's done. Bare: the result, as the program has said it.
     IsDone(u64),
 }
+/// How `InitOnceExecuteOnce` goes on once the program's function is back.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum After {
+    /// It has ended as the function says.
+    IsOver,
+    /// Its result can't be one. The next thread may do the work.
+    Refused(Win32Error),
+    /// The function has said itself how the work ended, with `InitOnceComplete`. Windows ends the program there (`late_wakes.json`).
+    SaidTwice,
+}
 impl<W: Word> Once<W> {
+    /// The function is back, and this is how the work ended.
+    ///
+    /// Bare: the result, as the program says it.
+    pub fn after(&self, flags: Flags, result: u64, kernel: &impl Naps<W>) -> After {
+        match self.ends(flags, result, kernel) {
+            Ok(()) => After::IsOver,
+            Err(Win32Error::GEN_FAILURE) if !wrong!(WorkMayEndTwice) => After::SaidTwice,
+            Err(why) => {
+                let (Ok(()) | Err(_)) = self.ends(Flags::FAILED, 0, kernel);
+                After::Refused(why)
+            }
+        }
+    }
     /// `InitOnceBeginInitialize`. It waits if another thread is at it.
     pub fn begins(&self, flags: Flags, kernel: &impl Naps<W>) -> Result<Begins, Win32Error> {
         if ![Flags::NONE, Flags::LOOKS, Flags::BESIDE_OTHERS].contains(&flags) {

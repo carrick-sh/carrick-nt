@@ -1,0 +1,50 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "own_code",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "d255a8855c195e6b657229d6149a97878a8d3b21175ad474984bc223d3283de5",
+    "binary_hash_sha256": "316e1c23822ae277ff2aed89e176494aa5c6278f9df18f7db20db91b175cd2ef",
+    "captured_at_utc": "2026-12-30T03:11:46Z",
+    "runs": 20,
+    "took_ms": [
+      5054,
+      3636,
+      2927,
+      4156,
+      6282,
+      5264,
+      9845,
+      8332,
+      7386,
+      7525,
+      6879,
+      5536,
+      5245,
+      4988,
+      5764,
+      5972,
+      4627,
+      6918,
+      7784,
+      7284
+    ]
+  },
+  "execution": {
+    "command": [
+      "own_code.exe",
+      "gone"
+    ],
+    "exit_code": 5,
+    "stdout_raw": "  before there is a table: entry -1, and it begins at 1\r\na table that can't grow: 0x0, one is there true\r\nits memory is gone\r\n  exception 0xc0000005 somewhere else\r\n",
+    "stdout_base64": "ICBiZWZvcmUgdGhlcmUgaXMgYSB0YWJsZTogZW50cnkgLTEsIGFuZCBpdCBiZWdpbnMgYXQgMQ0KYSB0YWJsZSB0aGF0IGNhbid0IGdyb3c6IDB4MCwgb25lIGlzIHRoZXJlIHRydWUNCml0cyBtZW1vcnkgaXMgZ29uZQ0KICBleGNlcHRpb24gMHhjMDAwMDAwNSBzb21ld2hlcmUgZWxzZQ0K",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

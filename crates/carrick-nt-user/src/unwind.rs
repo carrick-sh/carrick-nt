@@ -2,7 +2,7 @@
 //!
 //! The data is a program's own, so whatever it says, there is an answer.
 use crate::{Register, Registers, Steps, Vector, VectorRegister};
-use carrick_nt_abi::{Bytes, FunctionTable, Image, Part, Rva};
+use carrick_nt_abi::{Bytes, FunctionTable, GuestVa, Image, Part, Rva};
 use carrick_wire::{Cursor, bytes_of, laid_out, record, wrong};
 use core::fmt;
 
@@ -209,6 +209,13 @@ impl<'a> Module<'a> {
             functions_at,
         };
         Some(Module { base, lies })
+    }
+    /// Whether a program may say so of its code: how many functions there are and may be, and its range. Windows ends the program otherwise, and tells no handler (`own_code-many.json`,
+    /// `own_code-empty.json`).
+    ///
+    /// Bare: two counts of entries.
+    pub fn may_be_written((count, most): (u32, u32), (from, to): (GuestVa, GuestVa)) -> bool {
+        (from < to && count <= most) || wrong!(ATableMayBeAnything)
     }
     /// The code of this table, if the table has a function with this address.
     pub fn written(table: &FunctionTable, at: CodeVa, reads: Reads) -> Option<Module<'a>> {

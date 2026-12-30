@@ -1,0 +1,50 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "late_wakes",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "e63f547c46ad76fc22777aa5aeb39c36640e1bd3c4d109385968988e4e428392",
+    "binary_hash_sha256": "1625e6e764e30f7e1a2a9934c179b1f858fa888e086625d4ccad654fb281ae69",
+    "captured_at_utc": "2026-12-30T03:47:10Z",
+    "runs": 20,
+    "took_ms": [
+      3107,
+      3381,
+      2886,
+      3195,
+      3848,
+      3645,
+      3046,
+      3175,
+      3152,
+      3513,
+      2883,
+      3168,
+      3491,
+      3814,
+      3986,
+      3484,
+      4041,
+      3342,
+      3457,
+      3415
+    ]
+  },
+  "execution": {
+    "command": [
+      "late_wakes.exe",
+      "end"
+    ],
+    "exit_code": 7,
+    "stdout_raw": "a thread sleeps for the condition, and the program ends\r\n  a function of the program hears of the end\r\n  it wakes one\r\n  it wakes all, and 0 came out\r\n  it has the lock\r\n  it sleeps itself for 50 ms: 0 error 1460\r\n",
+    "stdout_base64": "YSB0aHJlYWQgc2xlZXBzIGZvciB0aGUgY29uZGl0aW9uLCBhbmQgdGhlIHByb2dyYW0gZW5kcw0KICBhIGZ1bmN0aW9uIG9mIHRoZSBwcm9ncmFtIGhlYXJzIG9mIHRoZSBlbmQNCiAgaXQgd2FrZXMgb25lDQogIGl0IHdha2VzIGFsbCwgYW5kIDAgY2FtZSBvdXQNCiAgaXQgaGFzIHRoZSBsb2NrDQogIGl0IHNsZWVwcyBpdHNlbGYgZm9yIDUwIG1zOiAwIGVycm9yIDE0NjANCg==",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

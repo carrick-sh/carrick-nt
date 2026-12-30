@@ -115,7 +115,9 @@ fn written(at: CodeVa) -> Option<Module<'static>> {
     found.then(|| Module::written(&its, at, |CodeVa(at)| byte_if_there(at)))?
 }
 
-/// Tells of code that the program has written itself, and where the list of its functions is. How many there may be one day nobody asks: the program can't say later that there are more.
+/// Tells of code that the program has written itself, and where the list of its functions is.
+///
+/// If there are more functions than there may be, or the range is empty, the program ends at once. Windows does so too.
 ///
 /// Who calls it: V8, for each range of its own code (`AddGrowableFunctionTable` in `deps/v8/src/diagnostics/unwinding-info-win64.cc` in Node v26.15.1).
 ///
@@ -129,10 +131,13 @@ pub unsafe extern "system" fn RtlAddGrowableFunctionTable(
     to: *mut u64,
     list: GuestVa,
     count: u32,
-    _most: u32,
+    most: u32,
     from: GuestVa,
     behind: GuestVa,
 ) -> NtStatus {
+    if !Module::may_be_written((count, most), (from, behind)) {
+        breaks(NtStatus::STATUS_STACK_BUFFER_OVERRUN.as_u32())
+    }
     let table = FunctionTable::new(list, count, (from, behind));
     let what = [&raw const table as u64, 0, 0, 0];
     let (status, [handle, _]) = asks(NtServiceId::AddsTable, what);

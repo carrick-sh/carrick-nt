@@ -1,0 +1,50 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "late_wakes",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "e63f547c46ad76fc22777aa5aeb39c36640e1bd3c4d109385968988e4e428392",
+    "binary_hash_sha256": "1625e6e764e30f7e1a2a9934c179b1f858fa888e086625d4ccad654fb281ae69",
+    "captured_at_utc": "2026-12-30T03:39:05Z",
+    "runs": 20,
+    "took_ms": [
+      7549,
+      7206,
+      6494,
+      7770,
+      6122,
+      6552,
+      8196,
+      8554,
+      8351,
+      5923,
+      9291,
+      7990,
+      10371,
+      11423,
+      11922,
+      9878,
+      6878,
+      4912,
+      5076,
+      4939
+    ]
+  },
+  "execution": {
+    "command": [
+      "late_wakes.exe",
+      "failed"
+    ],
+    "exit_code": -1073741823,
+    "stdout_raw": "the work says that it has failed, and returns that it's done\r\n  it says so itself: 1 error 777\r\n",
+    "stdout_base64": "dGhlIHdvcmsgc2F5cyB0aGF0IGl0IGhhcyBmYWlsZWQsIGFuZCByZXR1cm5zIHRoYXQgaXQncyBkb25lDQogIGl0IHNheXMgc28gaXRzZWxmOiAxIGVycm9yIDc3Nw0K",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

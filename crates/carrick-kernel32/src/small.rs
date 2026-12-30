@@ -1,8 +1,8 @@
 //! Small locks, conditions, and work that is done once. What they do is in `carrick-nt-user`, where a model runs it. Here they find the program's memory, and a place to sleep.
-use crate::{sections::Section, SetLastError};
+use crate::{carrick_fail_fast, sections::Section, SetLastError};
 use carrick_nt_abi::{GuestVa, NtStatus, Win32Error};
 use carrick_nt_user::{
-    Alone, Awake, Begins, Flags, Holds, Naps, Patience, Shared64, Shares, Wakes,
+    After, Alone, Awake, Begins, Flags, Holds, Naps, Patience, Shared64, Shares, Wakes,
 };
 
 /// `SRWLOCK`.
@@ -288,15 +288,14 @@ pub unsafe extern "system" fn InitOnceExecuteOnce(
                 (true, true) => (Flags::NONE, 0),
                 (true, false) => (Flags::NONE, *to),
             };
-            match (*its).ends(how, result, &Kernel) {
+            match (*its).after(how, result, &Kernel) {
                 // What the function has left as the last error stays.
-                Ok(()) => has_worked.into(),
-                Err(why) => {
-                    // Its result has low bits. The next one may try again.
-                    let (Ok(()) | Err(_)) = (*its).ends(Flags::FAILED, 0, &Kernel);
+                After::IsOver => has_worked.into(),
+                After::Refused(why) => {
                     SetLastError(why);
                     0
                 }
+                After::SaidTwice => carrick_fail_fast(NtStatus::STATUS_UNSUCCESSFUL.as_u32()),
             }
         }
         Err(why) => {

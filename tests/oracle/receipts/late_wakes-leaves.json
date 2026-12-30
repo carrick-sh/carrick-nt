@@ -1,0 +1,50 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "late_wakes",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "e63f547c46ad76fc22777aa5aeb39c36640e1bd3c4d109385968988e4e428392",
+    "binary_hash_sha256": "1625e6e764e30f7e1a2a9934c179b1f858fa888e086625d4ccad654fb281ae69",
+    "captured_at_utc": "2026-12-30T03:45:02Z",
+    "runs": 20,
+    "took_ms": [
+      5835,
+      5797,
+      5320,
+      6579,
+      6231,
+      6211,
+      5214,
+      5802,
+      4856,
+      4745,
+      4909,
+      4266,
+      4117,
+      4101,
+      4180,
+      4283,
+      4927,
+      4168,
+      4008,
+      4693
+    ]
+  },
+  "execution": {
+    "command": [
+      "late_wakes.exe",
+      "leaves"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "an exception leaves the work\r\n  the frame below the work takes 0xe0000001\r\n  the frame below goes on at place 1\r\n  another thread wants it, and still waits\r\n  this one says that the work has failed: 1 error 777\r\n  another thread's call says 1 error 777, and the work was begun 2 times\r\n",
+    "stdout_base64": "YW4gZXhjZXB0aW9uIGxlYXZlcyB0aGUgd29yaw0KICB0aGUgZnJhbWUgYmVsb3cgdGhlIHdvcmsgdGFrZXMgMHhlMDAwMDAwMQ0KICB0aGUgZnJhbWUgYmVsb3cgZ29lcyBvbiBhdCBwbGFjZSAxDQogIGFub3RoZXIgdGhyZWFkIHdhbnRzIGl0LCBhbmQgc3RpbGwgd2FpdHMNCiAgdGhpcyBvbmUgc2F5cyB0aGF0IHRoZSB3b3JrIGhhcyBmYWlsZWQ6IDEgZXJyb3IgNzc3DQogIGFub3RoZXIgdGhyZWFkJ3MgY2FsbCBzYXlzIDEgZXJyb3IgNzc3LCBhbmQgdGhlIHdvcmsgd2FzIGJlZ3VuIDIgdGltZXMNCg==",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

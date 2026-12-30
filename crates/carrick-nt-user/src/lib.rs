@@ -68,7 +68,8 @@ pub use registers::{Before, Register, Registers, Vector, VectorRegister, only_wh
 pub use section::{Section, Sleeps, Spins};
 pub use slots::{Change, Slots};
 pub use small::{
-    Alone, Awake, Begins, Condition, Flags, Holds, Naps, Once, Patience, Shares, SmallLock, Wakes,
+    After, Alone, Awake, Begins, Condition, Flags, Holds, Naps, Once, Patience, Shares, SmallLock,
+    Wakes,
 };
 pub use sockets::{limits, socket_function, speaks};
 pub use texts::{CODE_PAGE, Into, Length, Rewrite};
