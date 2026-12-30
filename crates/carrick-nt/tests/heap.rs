@@ -6,7 +6,7 @@ mod common;
 mod ours;
 use carrick::How;
 use carrick_arch::PAGE;
-use carrick_nt::{Parameters, Program};
+use carrick_nt::{Folder, Parameters, Program};
 use carrick_wire::Count;
 use common::*;
 use ours::*;
@@ -100,9 +100,14 @@ fn a_broken_heap_ends_the_program() {
 #[test]
 fn a_long_region_costs_what_a_short_one_costs() {
     alone(|| {
-        let [short, long] = [1, (64 << 30) / PAGE].map(|pages| {
+        // Below 4 GiB there isn't so much in one piece: the page with the time lies there.
+        const FAR: u64 = 1 << 32;
+        let [short, long] = [1, (64 << 30) / PAGE].map(|many| {
             let machine = machine(1);
-            let end = run(&machine, program_of(ends(), DATA, THREAD, &[], pages)).end;
+            let its = (pages(FAR, many), &[][..]);
+            let hears = ends_with_its_code();
+            let what = program_at(ends(), hears, FAR, THREAD, its, &Folder::default());
+            let end = run(&machine, what).end;
             assert_eq!(end, DONE);
             nothing_is_left(machine).kernel
         });

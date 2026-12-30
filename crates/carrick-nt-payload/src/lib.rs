@@ -20,6 +20,10 @@ use core::iter;
 
 /// What the program's own file is called in the image.
 pub const PROGRAM: &str = "program";
+/// The page in which every program reads the time (`KUSER_SHARED_DATA`). The kernel puts it there, so no part of a program can be there.
+///
+/// Bare: its address, which programs have in their code.
+pub const CLOCK: u64 = 0x7ffe_0000;
 /// Where a program finds the files that somebody has given it. It's a folder of the image, so nobody can get out of it to [`PROGRAM`].
 pub const DRIVE: &str = "c";
 
@@ -258,7 +262,7 @@ pub struct Image<'a> {
 }
 impl<'a> Image<'a> {
     /// `None` if anything is missing or left over, if a place is outside of a program's half, if the parts aren't in rising
-    /// order, each behind the one before, if a region goes on somewhere else, if a stretch ends
+    /// order, each behind the one before, if one lies at [`CLOCK`], if a region goes on somewhere else, if a stretch ends
     /// behind every number, or if the launch's own bytes don't belong to the parts one after the other. Every number may be wrong, and that costs no more than to look through `from` once.
     ///
     /// Whether the program can run, only the program finds out.
@@ -288,6 +292,10 @@ impl<'a> Image<'a> {
                 ..
             } = part(&mut at)?;
             if pages.start.get() < free && !wrong!(PartsMayOverlap) {
+                return None;
+            }
+            let has_the_clock = pages.start.get() <= CLOCK && CLOCK < pages.end();
+            if has_the_clock && !wrong!(APartLiesOnTheClock) {
                 return None;
             }
             let goes_on = begins.is_none();

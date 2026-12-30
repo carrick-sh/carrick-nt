@@ -354,4 +354,14 @@ carrick_wire::mistakes! {
     AllMemoryIsFree => ["carrick-nt a_program_hears_what_it_has_taken" says "all of it is free"];
     /// An input's handle may write too.
     EveryHandleMayWrite => ["carrick-nt a_program_has_what_node_asks" says "it isn't as on Windows"];
+    /// A program has no page with the time.
+    NobodySeesTheClock => ["carrick-nt a_program_reads_the_time_from_a_page" says "there is no page with the time"];
+    /// The page is there, and nobody writes the time into it again.
+    TheClockStands => ["carrick-nt time_goes_on_while_a_program_computes" says "the time stood still"];
+    /// A timer's time has come, and no page of its container hears of that.
+    ATimersTimeIsNotNoted => ["carrick-nt a_timer_is_never_ahead_of_the_page" says "the page is behind the timer"];
+    /// The page has the wall's time as Linux counts it.
+    ThePageBeginsIn1970 => ["carrick-nt a_program_reads_the_time_from_a_page" says "the wall's time"];
+    /// A program gives the page with the time away, and reads it later.
+    TheClockGoes => ["carrick-nt nobody_changes_the_page_with_the_time" says "it goes"];
 }

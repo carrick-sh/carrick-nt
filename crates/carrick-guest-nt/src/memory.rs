@@ -38,6 +38,8 @@ pub(crate) enum Kind {
     Thread,
     /// Nobody may touch it, and the program can't change that. It goes with the process.
     Nobody,
+    /// The page with the time. It stays as it is until the program ends.
+    Clock,
 }
 /// Two regions that touch have different ones, so their mappings never become one. A new region has two neighbours at most, so there is always
 /// one left.
@@ -217,7 +219,7 @@ pub(crate) fn put<S: Sys>(
         let made_with = match kind {
             // What Windows says of every file. Nobody can ask for it.
             Kind::File => Protection::of(PageKind::RunCopy),
-            Kind::Own | Kind::Thread | Kind::Nobody => its,
+            Kind::Own | Kind::Thread | Kind::Nobody | Kind::Clock => its,
         };
         let new = New {
             at: pages,
@@ -227,6 +229,32 @@ pub(crate) fn put<S: Sys>(
         };
         comes((all, regions), at, me, room, new)?;
         allow(all, at, me, pages, its)
+    })
+}
+/// One page that the kernel has already, and the program only sees.
+pub(crate) fn shows<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    regions: &Kept<S>,
+    page: UserVa,
+    mapping: impl FnOnce(Mark) -> NewMapping<S>,
+) -> Result<(), MapError> {
+    let made_with = Protection::of(PageKind::Read);
+    let [colour, ..] = Colour::ALL;
+    let new = mapping(colour.mark(made_with));
+    let room = Room::new(&mut cx.at)?;
+    let pages = Pages(1);
+    let (at, me) = (&mut cx.at, &cx.me);
+    cx.space.change(at, me, |all, at| {
+        all.map(at, me, VaRange { start: page, pages }, new)?;
+        let region = Region {
+            pages,
+            made_with,
+            kind: Kind::Clock,
+            colour,
+        };
+        let before = regions.with(at, |its, _| its.0.insert(room, page, region));
+        check(before.is_none(), "the program is empty");
+        Ok(())
     })
 }
 /// The region that ends there is longer from now on.
@@ -530,6 +558,10 @@ fn commit<S: Sys>(
         if region.kind == Kind::File && !wrong!(AFilesPageIsOrdinary) {
             return Err(NtStatus::STATUS_ACCESS_DENIED.into());
         }
+        if region.kind == Kind::Clock {
+            // Nobody has asked Windows.
+            return Ok(Err(Early::Unwritten));
+        }
         all.each_in(at, me, pages, |all, at, part| {
             if part.shows == Shows::Nothing || wrong!(ACommitTakesTheBytes) {
                 let mark = becomes(part.mark, its);
@@ -538,9 +570,9 @@ fn commit<S: Sys>(
             Ok(ControlFlow::Continue(()))
         })?;
         allow(all, at, me, pages, its)?;
-        Ok(pages.start)
+        Ok(Ok(pages.start))
     });
-    done.map_err(|why: Why| why.into())
+    done.map_err(|why: Why| Early::from(why))?
 }
 
 /// `VirtualFree`: where, how many bytes, and how.
@@ -573,11 +605,12 @@ fn may_change(region: Region) -> Result<(), NtStatus> {
         Ok(())
     }
 }
-/// What a thread has goes with the thread, and nobody has asked Windows what a program can take away of it.
+/// What a thread has goes with the thread, and the clock stays. Nobody has asked Windows what a program can take away of them.
 fn is_no_threads(region: Region) -> Result<(), Early> {
     match region.kind {
         Kind::Own | Kind::File | Kind::Nobody => Ok(()),
-        Kind::Thread => Err(Early::Unwritten),
+        Kind::Clock if wrong!(TheClockGoes) => Ok(()),
+        Kind::Thread | Kind::Clock => Err(Early::Unwritten),
     }
 }
 #[inline(never)]
@@ -699,10 +732,14 @@ fn protect_pages<S: Sys>(
     let done = cx.space.change(at, me, |all, at| {
         let (_, region) = regions.with(at, |its, _| its.with_all(pages))?;
         may_change(region)?;
+        if region.kind == Kind::Clock {
+            // Nobody has asked Windows.
+            return Ok(Err(Early::Unwritten));
+        }
         if !is_for_own(its) {
             return match region.kind {
                 Kind::File => Ok(Err(Early::Unwritten)),
-                Kind::Own | Kind::Thread | Kind::Nobody => {
+                Kind::Own | Kind::Thread | Kind::Nobody | Kind::Clock => {
                     Err(NtStatus::STATUS_INVALID_PAGE_PROTECTION.into())
                 }
             };
@@ -786,7 +823,7 @@ fn look<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, page: UserVa) -> Result<To
         told.made_with = region.made_with.as_u32().into();
         told.kind = match region.kind {
             Kind::File => Is::IMAGE,
-            Kind::Own | Kind::Thread | Kind::Nobody => Is::PRIVATE,
+            Kind::Own | Kind::Thread | Kind::Nobody | Kind::Clock => Is::PRIVATE,
         };
         let behind = page.get().saturating_sub(whole.start.get()) >> PAGE.ilog2();
         let pages = Pages(region.pages.0.saturating_sub(index(behind)));

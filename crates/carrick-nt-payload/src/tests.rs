@@ -199,6 +199,20 @@ fn parts_come_one_behind_the_other() {
     assert!(refused(&[first, first]), "the same twice");
 }
 #[test]
+fn nothing_lies_on_the_clock() {
+    let [first, ..] = six();
+    let refused = |at, len| {
+        let pages = pages(at, len);
+        written(START, &[Part { pages, ..first }]).is_none()
+    };
+    let len = first.pages.pages.0;
+    let before = CLOCK - (len * PAGE) as u64;
+    assert!(!refused(before, len), "right before it");
+    assert!(!refused(CLOCK + PAGE as u64, len), "right behind it");
+    assert!(refused(CLOCK, len), "a part lies on the clock");
+    assert!(refused(before, len + 1), "a part ends on the clock");
+}
+#[test]
 fn a_region_goes_on_right_behind() {
     let [first, second, third, ..] = six();
     let image = |parts: &[Part]| written(START, parts).is_some();

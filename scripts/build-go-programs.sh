@@ -8,7 +8,7 @@ cd "$(dirname "$0")/.."
 
 GO=go1.27.5
 SHA256=174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91
-PROGRAMS="go_prints_a_line"
+PROGRAMS="go_prints_a_line shelf_tests"
 
 keep=false
 case "${1-}" in
@@ -34,8 +34,10 @@ work=$(mktemp -d "$place/build.XXXXXX")
 trap 'chmod -R u+w "$work"; rm -rf "$work"' EXIT
 tar -xzf "$archive" -C "$work"
 
-# build SOURCE FOLDER INTO: the sources are copied to FOLDER, which has a cache of its own.
+# build SOURCE FOLDER INTO: the sources are copied to FOLDER, which has a cache of its own. A source with tests makes a program that runs them.
 build() {
+    how=build
+    [ -z "$(find "$1" -name '*_test.go')" ] || how="test -c"
     mkdir -p "$2/source" "$2/home"
     cp "$1"/* "$2/source/"
     (
@@ -44,7 +46,7 @@ build() {
         env -i PATH=/usr/bin:/bin HOME="$2/home" \
             GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off GOTELEMETRY=off \
             CGO_ENABLED=0 GOOS=windows GOARCH=amd64 GOAMD64=v1 \
-            "$work/go/bin/go" build -trimpath -buildvcs=false -ldflags="-s -w -buildid=" -o "$3" .
+            "$work/go/bin/go" $how -trimpath -buildvcs=false -ldflags="-s -w -buildid=" -o "$3" .
     )
 }
 

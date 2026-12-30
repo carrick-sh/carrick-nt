@@ -144,6 +144,9 @@ fn files() -> Vec<(String, Vec<u8>)> {
     all
 }
 
+/// Go's linker makes this one of the same sections as `go_prints_a_line.exe`, whose bytes are all changed. It's only longer. So here every 61st byte of
+/// those that the reader looks at is enough. All of them would take three times as long as all other files together.
+const SECOND_OF_GO: &str = "shelf_tests.exe";
 /// A file up to this length has each of its bytes changed.
 const SMALL: usize = 64 << 10;
 /// Which bytes of a file are changed: all of a small one. Of a large one it's all that the reader looks at, and what lies close between them.
@@ -224,7 +227,10 @@ fn each_byte_of_every_file_may_be_wrong() {
     let mut all = Vec::new();
     for (name, file) in files() {
         assert_eq!(trouble(&file), None, "{name}");
-        let which = which(&name, &file);
+        let mut which = which(&name, &file);
+        if name.ends_with(SECOND_OF_GO) {
+            which = which.into_iter().step_by(61).collect()
+        }
         all.push((name, file, which));
     }
     // After each change, the reader looks at all of these again.
