@@ -31,6 +31,7 @@ mod reads;
 mod regs;
 mod shares;
 mod stops;
+mod tables;
 mod threads;
 mod timers;
 mod turns;

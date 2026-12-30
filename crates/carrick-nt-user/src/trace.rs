@@ -1,7 +1,5 @@
 //! Which calls have led to a place (`RtlCaptureStackBackTrace`, "CaptureStackBackTrace function"; `node_prints.json`).
-use crate::{
-    BadUnwind, CodeVa, Frame, Handles, LeftBy, Modules, Registers, StackRange, StackVa, Steps,
-};
+use crate::{CodeVa, Frame, Handles, LeftBy, Modules, Registers, StackRange, StackVa, Steps};
 use carrick_wire::{low_half, wrong};
 
 /// Which part of the way up a program wants to have.
@@ -24,7 +22,8 @@ pub struct Trace {
 }
 /// Says for each frame where the program goes on in it, from the innermost one on. `from` are the registers of a function that has just been called by the first one that counts.
 ///
-/// The way up ends at the thread's first function, at a frame that nobody can leave, and once the program has all that it wants. Nobody's handler is asked.
+/// The way up ends at the thread's first function, at a frame that nobody can leave, and once the program has all that it wants. It ends in code that the program has written itself too, also if there is
+/// a table for it: whoever that code calls sees its place in it, and nobody further out (`own_code.json`). An exception goes on there. Nobody's handler is asked.
 pub fn traces<'a>(
     mut from: Registers,
     wanted: Wanted,
@@ -38,7 +37,7 @@ pub fn traces<'a>(
     let mut steps = Steps::for_a_search();
     while u32::from(found.count) < wanted.room {
         let before = from.sp();
-        let Ok(its) = goes_up(&mut from, modules, stack, read, &mut steps) else {
+        let Some(its) = goes_up(&mut from, modules, stack, read, &mut steps) else {
             break;
         };
         let is_the_end = from.pc == CodeVa(0) && its.left_by == LeftBy::ACall;
@@ -68,11 +67,14 @@ fn goes_up<'a>(
     stack: StackRange,
     read: &mut impl FnMut(StackVa) -> Option<u64>,
     steps: &mut Steps,
-) -> Result<Frame, BadUnwind> {
+) -> Option<Frame> {
     let mut read = |at| stack.has_word(at).then(|| read(at))?;
     // Each frame costs something, also one without unwind data.
     match modules.with(registers.pc) {
-        Some(module) => module.unwind(registers, Handles::Exceptions, steps, &mut read),
-        None => Frame::without_a_module(registers, steps, &mut read),
+        Some(module) if module.is_written() && !wrong!(ATraceGoesThroughWrittenCode) => None,
+        Some(module) => module
+            .unwind(registers, Handles::Exceptions, steps, &mut read)
+            .ok(),
+        None => Frame::without_a_module(registers, steps, &mut read).ok(),
     }
 }

@@ -149,6 +149,12 @@ pub enum NtServiceId {
     LetsMoreThrough = 57,
     /// Our own: how much memory the machine has, and how much of it is free. Both in bytes.
     TellsFreeMemory = 58,
+    /// A program has written code itself, and says where its functions are: the address of a [`FunctionTable`](crate::FunctionTable). It gets a handle.
+    AddsTable = 59,
+    /// It takes such a table back: its handle.
+    RemovesTable = 60,
+    /// Which table has an address, and where the answer goes: a [`FunctionTable`](crate::FunctionTable).
+    FindsTable = 61,
 }
 
 impl NtServiceId {
@@ -214,6 +220,9 @@ impl NtServiceId {
             56 => Some(Self::MakesSemaphore),
             57 => Some(Self::LetsMoreThrough),
             58 => Some(Self::TellsFreeMemory),
+            59 => Some(Self::AddsTable),
+            60 => Some(Self::RemovesTable),
+            61 => Some(Self::FindsTable),
             _ => None,
         }
     }
@@ -286,6 +295,9 @@ impl fmt::Debug for NtServiceId {
             Self::MakesSemaphore => write!(f, "MakesSemaphore (56)"),
             Self::LetsMoreThrough => write!(f, "LetsMoreThrough (57)"),
             Self::TellsFreeMemory => write!(f, "TellsFreeMemory (58)"),
+            Self::AddsTable => write!(f, "AddsTable (59)"),
+            Self::RemovesTable => write!(f, "RemovesTable (60)"),
+            Self::FindsTable => write!(f, "FindsTable (61)"),
         }
     }
 }
@@ -351,6 +363,9 @@ impl fmt::Display for NtServiceId {
             Self::MakesSemaphore => write!(f, "MakesSemaphore"),
             Self::LetsMoreThrough => write!(f, "LetsMoreThrough"),
             Self::TellsFreeMemory => write!(f, "TellsFreeMemory"),
+            Self::AddsTable => write!(f, "AddsTable"),
+            Self::RemovesTable => write!(f, "RemovesTable"),
+            Self::FindsTable => write!(f, "FindsTable"),
         }
     }
 }

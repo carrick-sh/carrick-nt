@@ -2,12 +2,13 @@
 //! the unwinder has to give them back. So what is right comes from the machine, and not from another unwinder.
 //!
 //! Every function begins at `BEGINS`, and each step of its prologue counts as an instruction of four bytes.
+use carrick_nt_abi::{FunctionTable, GuestVa};
 use carrick_nt_user::{
     BadUnwind, CodeVa, Frame, Functions, Handles, Image, Module, Register, Registers, Rva, StackVa,
     Steps, Vector, VectorRegister,
 };
-use carrick_wire::bytes_of;
-use std::collections::BTreeMap;
+use carrick_wire::{Cursor, bytes_of};
+use std::{cell::RefCell, collections::BTreeMap};
 
 const BASE: u64 = 0x1_4000_0000;
 const LIST: u32 = 0x100;
@@ -239,6 +240,56 @@ fn functions(count: u32) -> Functions {
         len: 12 * count,
     }
 }
+thread_local! {
+    /// What the program has written itself, from `BASE` on.
+    static WRITTEN: RefCell<Vec<u8>> = const { RefCell::new(vec![]) };
+}
+fn reads(CodeVa(at): CodeVa) -> Option<u8> {
+    let at = usize::try_from(at.checked_sub(BASE)?).ok()?;
+    WRITTEN.with_borrow(|all| all.get(at).copied())
+}
+/// The same memory, but the program has written it itself and has a table for it.
+fn written(memory: &[u8], count: u32, at: u32) -> Option<Module<'static>> {
+    WRITTEN.replace(memory.to_vec());
+    let end = BASE + memory.len() as u64;
+    let list = GuestVa::new(BASE + u64::from(LIST));
+    let table = FunctionTable::new(list, count, (GuestVa::new(BASE), GuestVa::new(end)));
+    Module::written(&table, CodeVa(BASE + u64::from(at)), reads)
+}
+type Stepped = Result<(Registers, Frame), BadUnwind>;
+/// Whoever writes the same code itself has the same way up. Only an entry that goes on in another one has none there.
+fn is_as_written(
+    memory: &[u8],
+    count: u32,
+    from: &Registers,
+    handles: Handles,
+    image: &Stepped,
+    mut read: impl FnMut(StackVa) -> Option<u64>,
+) {
+    let at = u32::try_from(from.pc.0 - BASE).expect("in the image");
+    let mut registers = from.clone();
+    let steps = &mut Steps::for_a_search();
+    let Some(module) = written(memory, count, at) else {
+        let list = Module::new(CodeVa(BASE), Image::in_memory(memory), functions(count));
+        let its = list.expect("a list").function(Rva(at));
+        return assert_eq!(its, None, "nobody finds the function at {at:#x}");
+    };
+    let found = module.unwind(&mut registers, handles, steps, &mut read);
+    let found = found.map(|frame| (registers, frame));
+    if matches!(found, Err(BadUnwind::Data(_))) && found != *image {
+        let (listed_at, _) = module.listed(Rva(at)).expect("the function");
+        let entry = usize::try_from(listed_at.0 - BASE).expect("small");
+        let mut its = Cursor::starting(memory, entry + 8).expect("in the image");
+        let data: u32 = its.take().expect("where it's said");
+        let head = memory[data as usize];
+        assert!(head >> 3 & 4 != 0, "there is no way up from {at:#x}");
+        return;
+    }
+    assert_eq!(
+        found, *image,
+        "another way up from code that it has written, at {at:#x}"
+    )
+}
 /// One step up, with `count` functions in the list.
 fn up_with(
     memory: &[u8],
@@ -252,13 +303,12 @@ fn up_with(
     let mut registers = machine.now.clone();
     registers.pc = CodeVa(BASE + u64::from(at));
     let mut read = |StackVa(at)| machine.stack.get(&at).copied();
-    let frame = module.unwind(
-        &mut registers,
-        handles,
-        &mut Steps::for_a_search(),
-        &mut read,
-    )?;
-    Ok((registers, frame))
+    let from = registers.clone();
+    let steps = &mut Steps::for_a_search();
+    let found = module.unwind(&mut registers, handles, steps, &mut read);
+    let found = found.map(|frame| (registers, frame));
+    is_as_written(memory, count, &from, handles, &found, read);
+    found
 }
 fn up(memory: &[u8], machine: &Machine, at: u32) -> Result<(Registers, Frame), BadUnwind> {
     up_with(memory, 1, machine, at, Handles::Exceptions)
@@ -745,6 +795,30 @@ fn every_address_finds_its_function() {
         }
     }
 }
+/// A table's range counts, and not how far its functions go. And its memory can go while the table stays.
+#[test]
+fn a_table_has_only_its_range() {
+    let memory = image_of(&[], 0, &[]);
+    let whole = memory.len() as u32;
+    WRITTEN.replace(memory);
+    let looks = |to: u32, at: u32| {
+        let ends = |far: u32| GuestVa::new(BASE + u64::from(far));
+        let table = FunctionTable::new(ends(LIST), 1, (ends(0), ends(to)));
+        let its = Module::written(&table, CodeVa(BASE + u64::from(at)), reads);
+        its.map(|its| (its.base(), its.listed(Rva(at)).map(|(at, _)| at)))
+    };
+    let found = Some((CodeVa(BASE), Some(CodeVa(BASE + u64::from(LIST)))));
+    assert_eq!(looks(whole, BEGINS + 0x40), found);
+    assert_eq!(looks(BEGINS + 0x41, BEGINS + 0x40), found);
+    assert_eq!(
+        looks(BEGINS + 0x40, BEGINS + 0x40),
+        None,
+        "behind the range"
+    );
+    assert_eq!(looks(whole, BEGINS - 1), None, "before the function");
+    WRITTEN.replace(vec![]);
+    assert_eq!(looks(whole, BEGINS + 0x40), None, "its list is gone");
+}
 #[test]
 fn a_stack_that_nobody_can_read_is_refused() {
     let steps = with_room(&ALL_KINDS);
@@ -800,6 +874,11 @@ fn each_changed_byte_gets_an_answer() {
                     &mut read,
                 );
                 answers[usize::from(found.is_ok())] += 1;
+                let found = found.map(|frame| (registers, frame));
+                let mut from = machine.now.clone();
+                from.pc = CodeVa(BASE + u64::from(BEGINS + pc));
+                let read = |StackVa(at)| Some(at ^ 0x5555);
+                is_as_written(&memory, 1, &from, Handles::Exceptions, &found, read);
                 assert!(reads < 1 << 14, "it reads the stack {reads} times");
             }
         }

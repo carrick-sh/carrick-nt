@@ -75,7 +75,7 @@ pub use texts::{CODE_PAGE, Into, Length, Rewrite};
 pub use told::{FIBER_SLOTS, FiberSlot, FiberSlots, FiberValues};
 pub use trace::{Trace, Wanted, traces};
 pub use unwind::{
-    BadUnwind, CodeVa, Frame, Function, Functions, Handles, LeftBy, Module, Modules, StackVa,
+    BadUnwind, CodeVa, Frame, Function, Functions, Handles, LeftBy, Module, Modules, Reads, StackVa,
 };
 pub use version::{adds_condition, is_wanted};
 pub use words::Message;

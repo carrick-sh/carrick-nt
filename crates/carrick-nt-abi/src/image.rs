@@ -67,6 +67,7 @@ pub struct Image<'a>(Form<'a>);
 enum Form<'a> {
     Memory(&'a [u8]),
     File(&'a [Part<'a>]),
+    Two([Part<'a>; 2]),
 }
 impl<'a> Image<'a> {
     /// Bare: `bytes` is all that lies there, from the image's first byte on.
@@ -76,6 +77,10 @@ impl<'a> Image<'a> {
     /// If two parts have the same place, the first one counts.
     pub fn in_file(parts: &'a [Part<'a>]) -> Image<'a> {
         Image(Form::File(parts))
+    }
+    /// Somebody has copied two pieces of it, and nothing else is there.
+    pub fn of_two(parts: [Part<'a>; 2]) -> Image<'a> {
+        Image(Form::Two(parts))
     }
     /// Whether there is a byte at this place.
     pub fn has(&self, at: Rva) -> bool {
@@ -98,6 +103,7 @@ impl<'a> Image<'a> {
                 parts,
                 ..Part::find(parts, at)?
             }),
+            Form::Two(parts) => Part::find(&parts, at),
         }
     }
 }
@@ -160,6 +166,12 @@ impl<'a> Bytes<'a> {
         let (piece, rest) = self.file.split_at_checked(n)?;
         self.file = rest;
         Some(piece)
+    }
+    /// So many bytes, or as many as there are in one piece.
+    ///
+    /// Bare: as above.
+    pub fn at_most(self, n: usize) -> &'a [u8] {
+        self.file.get(..n).unwrap_or(self.file)
     }
     /// So many bytes, and how many zeros of them only memory has. `None` if its part ends before.
     ///

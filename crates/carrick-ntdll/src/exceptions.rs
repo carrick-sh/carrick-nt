@@ -15,8 +15,8 @@ use crate::{
 };
 use carrick_nt_abi::{
     exception::{Context, Dispatcher, ExceptionRecord, Pointers, Told, UpperHalves},
-    Fails, GuestVa, IoStatusBlock, LastWord, LastWords, LoadedImage, NtHandle, NtServiceId,
-    NtStatus, OurParameters,
+    Fails, FunctionTable, GuestVa, IoStatusBlock, LastWord, LastWords, LoadedImage, NtHandle,
+    NtServiceId, NtStatus, OurParameters,
 };
 use carrick_nt_user::{
     ask_the_list, be_exact, called_first, land, leave_all, only_what_counts, touches, traces,
@@ -99,8 +99,58 @@ impl Known {
 /// A file without the list has no frames with handlers, so it's as if nobody had the address.
 impl Modules<'static> for Known {
     fn with(&self, at: CodeVa) -> Option<Module<'static>> {
-        module(*self.image(at)?)
+        match self.image(at) {
+            Some(its) => module(*its),
+            None => written(at),
+        }
     }
+}
+/// Code that the program has written itself. The kernel knows whether there is a table for it, and the list lies in the program's memory.
+#[inline(never)]
+fn written(at: CodeVa) -> Option<Module<'static>> {
+    let mut its = FunctionTable::new(GuestVa::NULL, 0, (GuestVa::NULL, GuestVa::NULL));
+    let what = [at.0, &raw mut its as u64, 0, 0];
+    let (status, _) = asks(NtServiceId::FindsTable, what);
+    let found = status == NtStatus::STATUS_SUCCESS;
+    found.then(|| Module::written(&its, at, |CodeVa(at)| byte_if_there(at)))?
+}
+
+/// Tells of code that the program has written itself, and where the list of its functions is. How many there may be one day nobody asks: the program can't say later that there are more.
+///
+/// Who calls it: V8, for each range of its own code (`AddGrowableFunctionTable` in `deps/v8/src/diagnostics/unwinding-info-win64.cc` in Node v26.15.1).
+///
+/// Citations:
+/// - Microsoft Learn: RtlAddGrowableFunctionTable function
+///
+/// # Safety
+/// There has to be a place for the handle.
+#[no_mangle]
+pub unsafe extern "system" fn RtlAddGrowableFunctionTable(
+    to: *mut u64,
+    list: GuestVa,
+    count: u32,
+    _most: u32,
+    from: GuestVa,
+    behind: GuestVa,
+) -> NtStatus {
+    let table = FunctionTable::new(list, count, (from, behind));
+    let what = [&raw const table as u64, 0, 0, 0];
+    let (status, [handle, _]) = asks(NtServiceId::AddsTable, what);
+    if status == NtStatus::STATUS_SUCCESS {
+        // SAFETY: the program says that there is room for it.
+        unsafe { to.write(handle) }
+    }
+    status
+}
+/// The code goes. A handle that isn't one changes nothing.
+///
+/// Who calls it: V8 (`DeleteGrowableFunctionTable` in the same file).
+///
+/// Citations:
+/// - Microsoft Learn: RtlDeleteGrowableFunctionTable function
+#[no_mangle]
+pub extern "system" fn RtlDeleteGrowableFunctionTable(table: u64) {
+    let (_, _) = asks(NtServiceId::RemovesTable, [table, 0, 0, 0]);
 }
 fn module(its: LoadedImage) -> Option<Module<'static>> {
     let base = its.base.as_u64();
@@ -1061,7 +1111,9 @@ unsafe extern "system" fn carrick_step_up(
         // The stack that the program means can be anywhere.
         let mut read = |at| Some(word(at));
         let base = CodeVa(image);
-        let module = known.with(base).filter(|its| its.base() == base);
+        // Code that the program has written itself is only known by the function.
+        let module = known.with(CodeVa(at)).or_else(|| known.with(base));
+        let module = module.filter(|its| its.base() == base);
         let found = module.and_then(|module| {
             let frame = module.unwind_in(function, &mut registers, kind, steps, &mut read);
             let frame = frame.ok()?;

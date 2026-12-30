@@ -76,6 +76,12 @@ carrick_wire::mistakes! {
     AHandleFitsBothLists => ["carrick-nt a_handle_belongs_to_one_list" says "it was in the other list"];
     /// A program can fill the kernel's memory with handlers.
     AListHasNoLimit => ["carrick-nt a_list_has_a_limit" says "more than there is room for"];
+    /// Whoever asks who has an address hears of the table before it.
+    ARangeHasNoEnd => ["carrick-nt a_table_has_its_range" says "behind the first one"];
+    /// A second table for the same code is taken.
+    TwoTablesHaveOneRange => ["carrick-nt no_two_tables_have_the_same_address" says "over its last byte"];
+    /// A program can fill the kernel's memory with tables.
+    TablesHaveNoLimit => ["carrick-nt tables_have_a_limit" says "more than there is room for"];
     /// A new thread begins with some of what its maker had in its registers.
     ANewThreadIsACopy => ["carrick-nt a_thread_begins_with_its_own_registers" says "something of its maker's"];
     /// A thread's memory is there, and then the thread can't come.
