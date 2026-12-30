@@ -26,15 +26,15 @@ fn a_threads_data_fits_above_its_stack() {
         assert!(list >= len, "over the data's end: {list:#x} of {len:#x}");
         assert!(list - len < 16, "{len:#x}: it wastes room");
         assert_eq!((list % 16, room.takes % STEP, room.files), (0, 0, 1));
-        assert!(list + 16 <= room.takes, "{len:#x}: our words don't fit");
-        assert!(room.takes - list - 16 < STEP, "{len:#x}: it takes too much");
+        assert!(list + 8 <= room.takes, "{len:#x}: our list doesn't fit");
+        assert!(room.takes - list - 8 < STEP, "{len:#x}: it takes too much");
     }
     for len in [u64::MAX, u64::MAX - 40] {
         let mut all = AboveStack::default();
         assert_eq!(all.takes(len, 0).and_then(|_| all.room()), None);
     }
     let nothing = AboveStack::default().room().expect("there is room");
-    assert_eq!((nothing.list, nothing.files, nothing.takes), (0, 0, STEP));
+    assert_eq!((nothing.list, nothing.files, nothing.takes), (0, 0, 0));
 }
 #[test]
 fn each_file_has_its_own_part_of_it() {
@@ -60,7 +60,7 @@ fn each_file_has_its_own_part_of_it() {
     let room = all.room().expect("there is room");
     assert!(room.list >= end);
     assert_eq!(room.files, files.len() as u64);
-    assert!(room.list + 8 * (room.files + 1) <= room.takes);
+    assert!(room.list + 8 * room.files <= room.takes);
 }
 /// Three files, and the last one is the program's own. `entry_points.json` has these orders, letter by letter ("the program and both have one").
 #[test]

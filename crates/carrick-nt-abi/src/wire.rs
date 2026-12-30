@@ -246,7 +246,7 @@ pub struct AboveStacks {
     ///
     /// Bare: a count of bytes.
     pub takes: u64,
-    /// Where the thread's list is: the place of its data for each file, and a word of ours behind them.
+    /// Where the thread's list is: the place of its data for each file.
     ///
     /// Bare: a count of bytes from the stack's end.
     pub list: u64,

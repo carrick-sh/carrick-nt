@@ -124,9 +124,9 @@ pub fn if_it_fails(why: Reason, hears: Hears) -> IfItFails {
 
 /// A stack is a multiple of this, and so is all that a thread gets above it.
 const STEP: u64 = 64 << 10;
-/// Our own words begin at a multiple of this, and so does data that asks for nothing.
+/// Our list begins at a multiple of this, and so does data that asks for nothing.
 const WORDS: u64 = 16;
-/// A place in our list, and our own word behind it.
+/// A place in our list.
 const WORD: u64 = 8;
 
 /// What a thread gets above its stack while the files are laid out: the data of one behind that of the other.
@@ -138,7 +138,7 @@ pub struct AboveStack {
 /// The room that a thread needs above its stack.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Room {
-    /// Where our list is: for each file with data the place of this thread's, and then a word that says whether the thread is ending.
+    /// Where our list is: for each file with data the place of this thread's.
     ///
     /// Bare: a count of bytes from the stack's end.
     pub list: u64,
@@ -182,7 +182,7 @@ impl AboveStack {
         } else {
             self.len.checked_next_multiple_of(WORDS)?
         };
-        let words = self.files.checked_add(1)?.checked_mul(WORD)?;
+        let words = self.files.checked_mul(WORD)?;
         let takes = list.checked_add(words)?.checked_next_multiple_of(STEP)?;
         Some(Room {
             list,
