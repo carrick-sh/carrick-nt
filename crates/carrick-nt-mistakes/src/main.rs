@@ -24,7 +24,7 @@ fn main() -> ExitCode {
             only_on: Some("x86_64"),
         }],
         only_on: Some("x86_64"),
-        only_waits: None,
+        beside: None,
     }]];
 
     /// Far longer than any test takes. Each has a limit of its own.
