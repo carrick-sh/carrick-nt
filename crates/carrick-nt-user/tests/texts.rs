@@ -93,6 +93,36 @@ fn a_wrong_number_has_its_error() {
     assert_eq!(of(CODE_PAGE, 0, 1, -1), Err(87));
     assert_eq!(of(9_999, 0, 1, 1), Err(87));
     assert_eq!(of(CODE_PAGE, 0x4000, 1, 1), Err(1004));
+    assert_eq!(of(CODE_PAGE, 0x4000, 0, 1), Err(87));
+}
+/// `text_flags.json`: a flag for other code pages changes nothing, alone and beside the strict one.
+#[test]
+fn only_the_strict_flag_counts() {
+    let ends = |count: Result<i32, Win32Error>| count.map_err(Win32Error::as_u32);
+    for other in 0..8 {
+        for (strict, expected) in [(0, Ok(3)), (8, Err(1113))] {
+            let how = other | strict;
+            let turn = Rewrite::of(Into::Wide, 0, how, 3, 8).expect("a good question");
+            let its = turn.widens(b"a\xc3b".iter().copied(), |_, _| ());
+            assert_eq!(
+                ends(its),
+                expected,
+                "a damaged text, and the flags {how:#x}"
+            );
+        }
+    }
+    for other in [0, 0x200, 0x210, 0x220, 0x240, 0x400] {
+        for (strict, expected) in [(0, Ok(5)), (0x80, Err(1113))] {
+            let how = other | strict;
+            let turn = Rewrite::of(Into::Narrow, 0, how, 3, 8).expect("a good question");
+            let its = turn.narrows([0x61, 0xd800, 0x62].into_iter(), |_, _| ());
+            assert_eq!(
+                ends(its),
+                expected,
+                "half of a pair, and the flags {how:#x}"
+            );
+        }
+    }
 }
 /// Every text of one to four bytes from both sides of each border.
 #[test]
