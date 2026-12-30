@@ -32,6 +32,52 @@ pub enum Stage {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Born(pub u32);
 
+/// Who wants a library to stay. All of it changes in one step, so it's one word for the machine.
+///
+/// **A program's loads don't count together with what other libraries need.** A program may free one more often than it has loaded it. It hears that this worked, and the library stays as
+/// long as another one needs it (`late_libraries.json`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Count {
+    /// How often the program has loaded it. At the top it has a pin, and is never freed.
+    ///
+    /// Bare: a count, as the others.
+    pub loads: u32,
+    /// How many other libraries need it.
+    pub needed: u16,
+    /// How many threads are reading in it.
+    pub readers: u16,
+}
+impl Count {
+    /// Bare: the three in one word.
+    pub fn word(self) -> u64 {
+        u64::from(self.loads) | u64::from(self.needed) << 32 | u64::from(self.readers) << 48
+    }
+    /// The same back.
+    ///
+    /// Bare: as above.
+    pub fn of(word: u64) -> Count {
+        let part = |from: u32| u16::try_from(word >> from & 0xffff).unwrap_or(u16::MAX);
+        Count {
+            loads: u32::try_from(word & 0xffff_ffff).unwrap_or(u32::MAX),
+            needed: part(32),
+            readers: part(48),
+        }
+    }
+    fn is_nothing(self) -> bool {
+        self == Count::default()
+    }
+}
+/// For whom somebody counts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum For {
+    /// The program has loaded it, or frees it.
+    TheProgram,
+    /// Another library needs it.
+    Another,
+    /// This thread reads in it for a moment.
+    Reading,
+}
+
 /// The libraries that are there. The changes are for the lock's owner, but for [`swaps`](Table::swaps).
 pub trait Table {
     /// One of them.
@@ -44,15 +90,11 @@ pub trait Table {
     fn stage(&self, its: Self::Its) -> Stage;
     /// It's this far now.
     fn moves(&mut self, its: Self::Its, to: Stage);
-    /// How many want it to stay.
-    ///
-    /// Bare: a count.
-    fn count(&self, its: Self::Its) -> u32;
+    /// Who wants it to stay.
+    fn count(&self, its: Self::Its) -> Count;
     /// The count becomes `to` if it's still `from`. Whether it was. In one step for everybody.
-    ///
-    /// Bare: counts.
     #[must_use]
-    fn swaps(&mut self, its: Self::Its, from: u32, to: u32) -> bool;
+    fn swaps(&mut self, its: Self::Its, from: Count, to: Count) -> bool;
 }
 /// Who asks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -74,40 +116,81 @@ pub enum Counted {
     TakeTheLock,
 }
 /// One more wants it to stay.
-pub fn up<T: Table>(table: &mut T, its: T::Its, who: Who) -> Counted {
+pub fn up<T: Table>(table: &mut T, its: T::Its, what: For, who: Who) -> Counted {
     loop {
         let is_ready = table.stage(its) == Stage::Begun || wrong!(AnybodyHasAnUnbegunOne);
         let count = table.count(its);
-        if count == 0 && !wrong!(ALibraryComesBackFromNothing) {
+        if count.is_nothing() && !wrong!(ALibraryComesBackFromNothing) {
             return Counted::Gone;
         }
         if who == Who::Anybody && !is_ready {
             return Counted::TakeTheLock;
         }
-        // It could stand there for good at the top. Nobody counts it down any more then.
-        let Some(more) = count.checked_add(1) else {
-            return Counted::Yes;
+        let mut more = count;
+        let has_room = match what {
+            // At the top it stays there for good.
+            For::TheProgram => {
+                more.loads = count.loads.saturating_add(1);
+                true
+            }
+            For::Another => add(&mut more.needed),
+            For::Reading => add(&mut more.readers),
         };
+        if !has_room {
+            // Whoever has the lock needs no count to read.
+            return Counted::TakeTheLock;
+        }
         if table.swaps(its, count, more) {
             return Counted::Yes;
         }
     }
 }
+fn add(count: &mut u16) -> bool {
+    let more = count.checked_add(1);
+    *count = more.unwrap_or(*count);
+    more.is_some()
+}
 /// One less wants it to stay. If that was the last one, the lock's owner has work to do ([`next`]).
-pub fn down<T: Table>(table: &mut T, its: T::Its, who: Who) -> Counted {
+pub fn down<T: Table>(table: &mut T, its: T::Its, what: For, who: Who) -> Counted {
     loop {
         let count = table.count(its);
-        let Some(less) = count.checked_sub(1) else {
+        if count.is_nothing() {
             return Counted::Gone;
-        };
-        if count == u32::MAX {
-            return Counted::Yes;
         }
-        let is_last = less == 0 && !wrong!(AnybodyTakesTheLastOne);
+        let mut less = count;
+        match what {
+            For::TheProgram if count.loads == u32::MAX => {}
+            For::TheProgram if wrong!(AFreeTakesWhatOthersNeed) && count.loads == 0 => {
+                less.needed = count.needed.saturating_sub(1)
+            }
+            For::TheProgram => less.loads = count.loads.saturating_sub(1),
+            For::Another => less.needed = count.needed.saturating_sub(1),
+            For::Reading => less.readers = count.readers.saturating_sub(1),
+        }
+        let is_last = less.is_nothing() && !wrong!(AnybodyTakesTheLastOne);
         if who == Who::Anybody && (is_last || table.stage(its) != Stage::Begun) {
             return Counted::TakeTheLock;
         }
         if table.swaps(its, count, less) {
+            return Counted::Yes;
+        }
+    }
+}
+/// It stays for good (`GET_MODULE_HANDLE_EX_FLAG_PIN`).
+pub fn pin<T: Table>(table: &mut T, its: T::Its, who: Who) -> Counted {
+    loop {
+        let count = table.count(its);
+        if count.is_nothing() {
+            return Counted::Gone;
+        }
+        if who == Who::Anybody && table.stage(its) != Stage::Begun {
+            return Counted::TakeTheLock;
+        }
+        let pinned = Count {
+            loads: u32::MAX,
+            ..count
+        };
+        if table.swaps(its, count, pinned) {
             return Counted::Yes;
         }
     }
@@ -120,14 +203,20 @@ pub enum Next<Its> {
     /// It leaves the table, what it needs counts down, and its memory goes.
     Goes(Its),
 }
-/// The latest one goes first. `None` if there is nothing more to do.
+/// `None` if there is nothing more to do. What has never begun goes first, and nobody hears that. Then the one that came first. What a library needs still counts until that one has
+/// gone, so it comes later. Windows has this order for a free and for a load that has failed (`late_libraries.json`).
 ///
 /// Whoever is told of one does all of it before asking again. Its function may load and free others meanwhile, and asks for itself.
 pub fn next<T: Table>(table: &mut T) -> Option<Next<T::Its>> {
-    let goes = |table: &T, its: &T::Its| {
-        table.count(*its) == 0 && matches!(table.stage(*its), Stage::Bound | Stage::Begun)
+    let goes = |its: &T::Its| {
+        table.count(*its).is_nothing() && matches!(table.stage(*its), Stage::Bound | Stage::Begun)
     };
-    let its = latest(table, goes)?;
+    let order = |its: &T::Its| (table.stage(*its), table.born(*its));
+    let its = if wrong!(TheLatestGoesFirst) {
+        table.all().filter(goes).max_by_key(order)
+    } else {
+        table.all().filter(goes).min_by_key(order)
+    }?;
     let has_begun = table.stage(its) == Stage::Begun;
     table.moves(its, Stage::Ending);
     Some(if has_begun {
@@ -168,16 +257,16 @@ pub fn may_be_needed<T: Table>(table: &T, its: T::Its) -> bool {
     table.stage(its) == Stage::Begun || wrong!(ALoadNeedsWhatHasNotBegun)
 }
 /// One of a load has said no, and nobody gets any that hasn't begun. Nobody but the lock's owner could count there. Those that have begun go if nobody else wants
-/// them. The one that said no hears of its end too (`late_libraries.exe` on Windows). [`next`] says all that.
+/// them. The one that said no hears of its end too (`late_libraries.json`). [`next`] says all that.
 pub fn fails<T: Table>(table: &mut T, since: Born) {
     let waits = |table: &T, its: &T::Its| {
         let is_early = matches!(table.stage(*its), Stage::Bound | Stage::Beginning);
-        is_early && table.born(*its) >= since && table.count(*its) != 0
+        is_early && table.born(*its) >= since && !table.count(*its).is_nothing()
     };
     while let Some(its) = latest(table, waits) {
         let count = table.count(its);
         // Nobody else can count here, so it's the same number.
-        let (true | false) = table.swaps(its, count, 0);
+        let (true | false) = table.swaps(its, count, Count::default());
         if table.stage(its) == Stage::Beginning {
             table.moves(
                 its,

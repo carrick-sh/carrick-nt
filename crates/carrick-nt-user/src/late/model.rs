@@ -51,6 +51,8 @@ enum Does {
     Frees,
     /// The address of a function, without having loaded the library.
     Asks(Name),
+    /// It frees one that it hasn't loaded.
+    FreesOthers(Name),
     /// It has an exception in this library, and looks for it.
     Fails(Name),
     Exits,
@@ -60,7 +62,7 @@ struct Record {
     name: Name,
     born: Born,
     stage: Stage,
-    count: u32,
+    count: Count,
     needs: Vec<Id>,
     in_table: bool,
     in_memory: bool,
@@ -87,10 +89,10 @@ impl Table for View<'_> {
     fn moves(&mut self, its: Id, to: Stage) {
         self.0[its].stage = to
     }
-    fn count(&self, its: Id) -> u32 {
+    fn count(&self, its: Id) -> Count {
         self.0[its].count
     }
-    fn swaps(&mut self, its: Id, from: u32, to: u32) -> bool {
+    fn swaps(&mut self, its: Id, from: Count, to: Count) -> bool {
         assert_eq!(self.0[its].count, from, "nobody comes between them here");
         self.0[its].count = to;
         true
@@ -110,7 +112,7 @@ enum At {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Frame {
     Loads(Name, At),
-    Frees(Id, At),
+    Frees(Id, For, At),
     Asks(Id, At),
     /// It has counted up, and reads.
     Reads(Id),
@@ -140,6 +142,8 @@ struct State {
     is_over: bool,
     /// A thread has ended in the middle of a library's function.
     is_spoilt: bool,
+    /// Who has heard of the end, in this order.
+    ended: Vec<Name>,
 }
 struct Case<'a> {
     libraries: &'a [Library],
@@ -209,16 +213,19 @@ impl State {
         for its in &needs {
             // One of this load has nobody else who counts.
             if self.records[*its].born >= since {
-                self.records[*its].count += 1
+                self.records[*its].count.needed += 1
             } else {
-                assert_eq!(up(&mut self.view(), *its, Who::Owner), Counted::Yes);
+                assert_eq!(
+                    up(&mut self.view(), *its, For::Another, Who::Owner),
+                    Counted::Yes
+                );
             }
         }
         self.records.push(Record {
             name,
             born: Born(self.records.len() as u32),
             stage: Stage::Bound,
-            count: 0,
+            count: Count::default(),
             needs,
             in_table: false,
             in_memory: true,
@@ -259,12 +266,17 @@ impl State {
                 Does::Loads(name) => then.calls(me, Frame::Loads(name, At::Looks)),
                 Does::Frees => {
                     if let Some(its) = then.threads[me].has.pop().expect("it has loaded one") {
-                        then.calls(me, Frame::Frees(its, At::Looks))
+                        then.calls(me, Frame::Frees(its, For::TheProgram, At::Looks))
                     }
                 }
                 Does::Asks(name) => {
                     if let Some(its) = self.finds(name) {
                         then.calls(me, Frame::Asks(its, At::Looks))
+                    }
+                }
+                Does::FreesOthers(name) => {
+                    if let Some(its) = self.finds(name) {
+                        then.calls(me, Frame::Frees(its, For::TheProgram, At::Looks))
                     }
                 }
                 Does::Fails(name) => {
@@ -279,7 +291,9 @@ impl State {
         let who = self.who(me);
         let can_lock = self.owner.is_none() || who == Who::Owner;
         match *frame {
-            Frame::Loads(_, At::Locks) | Frame::Frees(_, At::Locks) | Frame::Asks(_, At::Locks)
+            Frame::Loads(_, At::Locks)
+            | Frame::Frees(_, _, At::Locks)
+            | Frame::Asks(_, At::Locks)
                 if !can_lock =>
             {
                 return None;
@@ -289,9 +303,9 @@ impl State {
                 then.becomes(me, Frame::Loads(name, At::Again));
                 then.calls(me, Frame::Settles)
             }
-            Frame::Frees(its, At::Locks) => {
+            Frame::Frees(its, what, At::Locks) => {
                 then.locks(me);
-                then.becomes(me, Frame::Frees(its, At::Again));
+                then.becomes(me, Frame::Frees(its, what, At::Again));
                 then.calls(me, Frame::Settles)
             }
             Frame::Asks(its, At::Locks) => {
@@ -301,7 +315,7 @@ impl State {
             }
             Frame::Loads(name, At::Looks) => {
                 let found = self.finds(name).filter(|_| who == Who::Anybody);
-                match found.map(|its| (its, up(&mut then.view(), its, who))) {
+                match found.map(|its| (its, up(&mut then.view(), its, For::TheProgram, who))) {
                     Some((its, Counted::Yes)) => then.has(me, Some(its)),
                     Some((_, Counted::Gone | Counted::TakeTheLock)) | None => {
                         then.becomes(me, Frame::Loads(name, At::Locks))
@@ -309,17 +323,21 @@ impl State {
                 }
             }
             Frame::Loads(name, At::Again) => {
-                let at = if let Some(its) =
-                    self.finds(name).filter(|its| self.records[*its].count != 0)
+                let at = if let Some(its) = self
+                    .finds(name)
+                    .filter(|its| !self.records[*its].count.is_nothing())
                 {
-                    assert_eq!(up(&mut then.view(), its, who), Counted::Yes);
+                    assert_eq!(
+                        up(&mut then.view(), its, For::TheProgram, who),
+                        Counted::Yes
+                    );
                     At::Unlocks(Some(its))
                 } else if then.is_a_circle(case, name) {
                     At::Unlocks(None)
                 } else {
                     let since = Born(self.records.len() as u32);
                     let its = then.comes(case, name, since).expect("it's no circle");
-                    then.records[its].count += 1;
+                    then.records[its].count.loads += 1;
                     At::Publishes(since, its)
                 };
                 then.becomes(me, Frame::Loads(name, at))
@@ -345,21 +363,23 @@ impl State {
                 then.unlocks(me);
                 then.has(me, its)
             }
-            Frame::Frees(its, At::Looks) => match down(&mut then.view(), its, who) {
+            Frame::Frees(its, what, At::Looks) => match down(&mut then.view(), its, what, who) {
                 Counted::Yes => then.returns(me),
-                Counted::TakeTheLock => then.becomes(me, Frame::Frees(its, At::Locks)),
-                Counted::Gone => panic!("somebody else has taken it away"),
+                Counted::TakeTheLock => then.becomes(me, Frame::Frees(its, what, At::Locks)),
+                // Only one that nobody has loaded, or an address that nobody has any more.
+                Counted::Gone => then.returns(me),
             },
-            Frame::Frees(its, At::Again) => {
-                assert_eq!(down(&mut then.view(), its, who), Counted::Yes);
-                then.becomes(me, Frame::Frees(its, At::Unlocks(None)));
+            Frame::Frees(its, what, At::Again) => {
+                let counted = down(&mut then.view(), its, what, who);
+                assert_ne!(counted, Counted::TakeTheLock, "it has the lock");
+                then.becomes(me, Frame::Frees(its, what, At::Unlocks(None)));
                 then.calls(me, Frame::Settles)
             }
-            Frame::Frees(_, At::Unlocks(_)) | Frame::Asks(_, At::Unlocks(_)) => {
+            Frame::Frees(_, _, At::Unlocks(_)) | Frame::Asks(_, At::Unlocks(_)) => {
                 then.unlocks(me);
                 then.returns(me)
             }
-            Frame::Asks(its, At::Looks) => match up(&mut then.view(), its, who) {
+            Frame::Asks(its, At::Looks) => match up(&mut then.view(), its, For::Reading, who) {
                 Counted::Yes => then.becomes(me, Frame::Reads(its)),
                 Counted::Gone => then.returns(me),
                 Counted::TakeTheLock => then.becomes(me, Frame::Asks(its, At::Locks)),
@@ -371,11 +391,11 @@ impl State {
             }
             Frame::Reads(its) => {
                 assert!(self.records[its].in_memory, "it reads where nothing is");
-                then.becomes(me, Frame::Frees(its, At::Looks))
+                then.becomes(me, Frame::Frees(its, For::Reading, At::Looks))
             }
             // It takes no lock. If the memory has gone, there is no function.
             Frame::Unwinds(_) => then.returns(me),
-            Frame::Frees(_, At::Publishes(..) | At::Begins(..))
+            Frame::Frees(_, _, At::Publishes(..) | At::Begins(..))
             | Frame::Asks(_, At::Publishes(..) | At::Begins(..)) => {
                 unreachable!("only a load does that")
             }
@@ -406,7 +426,7 @@ impl State {
             Frame::Goes(its, 1) => {
                 for need in &self.records[its].needs {
                     // After a load that has failed, it may be at 0 already.
-                    let counted = down(&mut then.view(), *need, who);
+                    let counted = down(&mut then.view(), *need, For::Another, who);
                     assert_ne!(counted, Counted::TakeTheLock, "it has the lock");
                 }
                 then.becomes(me, Frame::Goes(its, 2))
@@ -417,6 +437,7 @@ impl State {
             }
             Frame::Ends(its) => {
                 then.records[its].ends += 1;
+                then.ended.push(self.records[its].name);
                 match case.libraries[self.records[its].name].ends {
                     Ends::Quietly => then.returns(me),
                     Ends::Leaves => then.leaves(me),
@@ -453,7 +474,7 @@ impl State {
                     };
                     fails(&mut then.view(), since);
                     // A function may have asked for one of this load that hasn't begun. It said yes to a load that fails, and has nothing now.
-                    for its in then.records.iter_mut().filter(|its| its.count == 0) {
+                    for its in then.records.iter_mut().filter(|its| its.count.is_nothing()) {
                         its.kept = 0
                     }
                     then.becomes(me, Frame::Loads(name, At::Unlocks(None)));
@@ -495,7 +516,7 @@ impl State {
         for thread in &self.threads {
             for its in thread.has.iter().flatten() {
                 let its = &self.records[*its];
-                let is_there = its.in_table && its.said_yes && its.count > 0;
+                let is_there = its.in_table && its.said_yes && !its.count.is_nothing();
                 assert!(is_there, "somebody has it, and it isn't there");
                 assert!(
                     its.ends == 0 || self.is_over || self.owner.is_some(),
@@ -526,8 +547,13 @@ impl State {
             let has = has.filter(|its| **its == id).count();
             let needs = self.records.iter().filter(|its| its.in_table);
             let needs = needs.filter(|its| its.needs.contains(&id)).count();
-            let wanted = (has + needs) as u32 + its.kept;
-            assert_eq!(its.in_table, wanted > 0, "it's there and nobody wants it");
+            let wanted = Count {
+                loads: has as u32 + its.kept,
+                needed: needs as u16,
+                readers: 0,
+            };
+            let is_wanted = !wanted.is_nothing();
+            assert_eq!(its.in_table, is_wanted, "it's there and nobody wants it");
             assert_eq!(its.in_memory, its.in_table, "its memory is still there");
             assert_eq!(its.count, wanted, "as many as want it");
             assert!(
@@ -555,6 +581,7 @@ fn all_orders(case: &Case<'_>) -> (usize, Vec<State>) {
         owner: None,
         is_over: false,
         is_spoilt: false,
+        ended: vec![],
     };
     let (mut seen, mut open, mut last) = (BTreeSet::new(), vec![first], vec![]);
     while let Some(state) = open.pop() {
@@ -619,6 +646,53 @@ fn a_load_fails() {
             assert!(!came, "it begins without what it needs");
         }
     }
+}
+/// One thread alone, so there is one order. It's in `late_libraries.json` under "a library goes with what it needs", "the third of what it needs says no" and "the program ends with
+/// libraries that it has loaded".
+#[test]
+fn the_ends_have_the_order_of_windows() {
+    let alone = |last, script: &[Does]| {
+        let libraries = &[
+            library(&[1, 2, 3], Yes),
+            library(&[], Yes),
+            library(&[], Yes),
+            library(&[], last),
+        ];
+        let scripts = &[script];
+        let (_, last) = all_orders(&Case { libraries, scripts });
+        let [last] = &last[..] else { panic!("one end") };
+        last.ended.clone()
+    };
+    assert_eq!(
+        alone(Yes, &[Loads(0), Frees]),
+        [0, 1, 2, 3],
+        "as Windows does it"
+    );
+    assert_eq!(alone(No, &[Loads(0)]), [1, 2, 3], "as Windows does it");
+    assert_eq!(
+        alone(No, &[Loads(2), Loads(0), Frees]),
+        [1, 3],
+        "one was there before"
+    );
+    assert_eq!(
+        alone(Yes, &[Loads(0), Exits]),
+        [0, 3, 2, 1],
+        "the program's end goes back"
+    );
+}
+/// A program frees what only another library needs. It hears that this worked, and nothing changes.
+#[test]
+fn a_library_is_freed_too_often() {
+    let case = Case {
+        libraries: &[library(&[1], Yes), library(&[], Yes)],
+        scripts: &[
+            &[Loads(0), FreesOthers(1), FreesOthers(1), Frees],
+            &[Loads(0), Asks(1), Frees],
+            &[FreesOthers(1), Asks(1)],
+        ],
+    };
+    let (states, last) = all_orders(&case);
+    std::println!("{states} states, {} ends", last.len());
 }
 /// The last free, against a load of the same library.
 #[test]
@@ -694,7 +768,7 @@ mod one {
     use loom::{
         model::Builder,
         sync::Mutex,
-        sync::atomic::{AtomicU32, Ordering::*},
+        sync::atomic::{AtomicU32, AtomicU64, Ordering::*},
         thread,
     };
     use std::sync::Arc;
@@ -702,7 +776,7 @@ mod one {
     struct One {
         lock: Mutex<()>,
         stage: AtomicU32,
-        count: AtomicU32,
+        count: AtomicU64,
         in_memory: AtomicU32,
     }
     const STAGES: [Stage; 2] = [Stage::Begun, Stage::Ending];
@@ -724,30 +798,32 @@ mod one {
                 .stage
                 .store(to.expect("one of the two") as u32, Release)
         }
-        fn count(&self, (): ()) -> u32 {
-            self.0.count.load(Acquire)
+        fn count(&self, (): ()) -> Count {
+            Count::of(self.0.count.load(Acquire))
         }
-        fn swaps(&mut self, (): (), from: u32, to: u32) -> bool {
+        fn swaps(&mut self, (): (), from: Count, to: Count) -> bool {
             let count = &self.0.count;
-            count.compare_exchange(from, to, AcqRel, Acquire).is_ok()
+            count
+                .compare_exchange(from.word(), to.word(), AcqRel, Acquire)
+                .is_ok()
         }
     }
     impl One {
-        fn frees(&self) {
+        fn frees(&self, what: For) {
             let its = &mut Its(self);
-            if down(its, (), Who::Anybody) == Counted::TakeTheLock {
+            if down(its, (), what, Who::Anybody) == Counted::TakeTheLock {
                 let _lock = self.lock.lock().expect("nobody fails");
-                assert_eq!(down(its, (), Who::Owner), Counted::Yes);
+                assert_eq!(down(its, (), what, Who::Owner), Counted::Yes);
                 if let Some(Next::Ends(()) | Next::Goes(())) = next(its) {
                     self.in_memory.store(0, Release)
                 }
             }
         }
         fn asks(&self) {
-            if up(&mut Its(self), (), Who::Anybody) == Counted::Yes {
+            if up(&mut Its(self), (), For::Reading, Who::Anybody) == Counted::Yes {
                 let is_there = self.in_memory.load(Acquire) == 1;
                 assert!(is_there, "it reads where nothing is");
-                self.frees()
+                self.frees(For::Reading)
             }
         }
     }
@@ -760,14 +836,14 @@ mod one {
             let one = Arc::new(One {
                 lock: Mutex::new(()),
                 stage: AtomicU32::new(0),
-                count: AtomicU32::new(1),
+                count: AtomicU64::new(1),
                 in_memory: AtomicU32::new(1),
             });
             let others = [0, 1].map(|_| {
                 let one = one.clone();
                 thread::spawn(move || one.asks())
             });
-            one.frees();
+            one.frees(For::TheProgram);
             for other in others {
                 other.join().expect("it ends")
             }

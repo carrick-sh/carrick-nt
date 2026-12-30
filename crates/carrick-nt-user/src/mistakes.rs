@@ -138,6 +138,10 @@ carrick_wire::mistakes! {
     WhoeverSaidNoHearsNothing => ["carrick-nt-user late::model::a_load_fails" says "it goes and hears nothing"];
     /// The program ends, and a library hears of that again and again.
     AnEndIsHeardTwice => ["carrick-nt-user late::model::a_load_fails" says "it hears twice that it ends"];
+    /// A program frees a library that it never loaded, and another one loses what it needs.
+    AFreeTakesWhatOthersNeed => ["carrick-nt-user late::model::a_library_is_freed_too_often" says "what it needs has ended"];
+    /// A free tells its libraries the other way round.
+    TheLatestGoesFirst => ["carrick-nt-user late::model::the_ends_have_the_order_of_windows" says "as Windows does it"];
     /// What others need goes before them.
     TheFirstOneGoesFirst => ["carrick-nt-user late::model::the_program_ends" says "what it needs has ended"];
     /// A thread has ended in the middle of a load, and the next one finds the library as if it could begin.
