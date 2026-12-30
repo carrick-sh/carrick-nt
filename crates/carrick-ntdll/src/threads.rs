@@ -320,6 +320,13 @@ unsafe extern "system" fn carrick_tell_machine(to: *mut [u64; 2]) {
     // SAFETY: our `kernel32` has it on its stack.
     unsafe { to.write(both) }
 }
+/// How much memory the machine has, and how much of it is free, both in bytes.
+#[no_mangle]
+unsafe extern "system" fn carrick_tell_free_memory(to: *mut [u64; 2]) {
+    let (_, both) = asks(NtServiceId::TellsFreeMemory, [0; 4]);
+    // SAFETY: as above.
+    unsafe { to.write(both) }
+}
 /// 16 random bytes that nobody else gets.
 #[no_mangle]
 unsafe extern "system" fn carrick_give_random(to: *mut [u64; 2]) {

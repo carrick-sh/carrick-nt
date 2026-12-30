@@ -320,4 +320,10 @@ carrick_wire::mistakes! {
     ALeftTurnIsNobodys => ["carrick-nt a_thread_that_runs_has_no_turn" says "the next one never begins"];
     /// A thread has heard that it begins, and keeps its turn for as long as it runs.
     NobodyGivesATurnOn => ["carrick-nt a_thread_that_runs_has_no_turn" says "the next one never begins"];
+    /// A program forgets half a page, and hears that it worked.
+    HalfAPageIsForgotten => ["carrick-nt a_program_has_what_node_asks" says "it isn't as on Windows"];
+    /// All of the machine's memory is free, however much the program has.
+    AllMemoryIsFree => ["carrick-nt a_program_hears_what_it_has_taken" says "all of it is free"];
+    /// An input's handle may write too.
+    EveryHandleMayWrite => ["carrick-nt a_program_has_what_node_asks" says "it isn't as on Windows"];
 }

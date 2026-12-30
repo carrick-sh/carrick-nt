@@ -41,6 +41,17 @@ impl PageKind {
 }
 /// `PAGE_GUARD`.
 const GUARD: u32 = 0x100;
+/// `PAGE_TARGETS_INVALID`, and `PAGE_TARGETS_NO_UPDATE` for `VirtualProtect`: which places in the page a call through a pointer may lead to. Our CPUs don't look at that, for any program. So the
+/// bit changes nothing, and nobody sees it afterwards (`node_prints.json`).
+const TARGETS: u32 = 0x4000_0000;
+/// Why a page can't have what a program wants.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum BadProtection {
+    /// It's none of the eight.
+    Unknown,
+    /// Nothing can run there, so nothing leads there either.
+    HasNoTargets,
+}
 /// The protection of a page.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct Protection {
@@ -67,6 +78,20 @@ impl Protection {
         let is_guard = raw & GUARD != 0;
         let makes_sense = !is_guard || kind != PageKind::Nothing;
         makes_sense.then_some(Protection { kind, is_guard })
+    }
+    /// As a program asks for it in a call.
+    ///
+    /// Bare: what the program has said.
+    pub fn asked(raw: u32) -> Result<Self, BadProtection> {
+        let its = Self::from_raw(raw & !TARGETS).ok_or(BadProtection::Unknown)?;
+        let runs = match its.kind {
+            PageKind::Run | PageKind::RunRead | PageKind::RunWrite | PageKind::RunCopy => true,
+            PageKind::Nothing | PageKind::Read | PageKind::Write | PageKind::Copy => false,
+        };
+        if raw & TARGETS != 0 && !runs {
+            return Err(BadProtection::HasNoTargets);
+        }
+        Ok(its)
     }
     /// Bare: as a program sees it.
     pub const fn as_u32(self) -> u32 {
@@ -133,6 +158,35 @@ const _: () = {
     assert!(offset_of!(MemoryInformation, kind) == 40);
 };
 
+/// `MEMORYSTATUSEX`.
+///
+/// Bare: a count of percents, and counts of bytes, as the page has them.
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub struct MemoryStatus {
+    /// How long it is, says whoever asks.
+    pub len: u32,
+    /// So many hundredths of the memory are in use.
+    pub load: u32,
+    pub memory: u64,
+    pub free_memory: u64,
+    /// What may be committed at most.
+    pub commits: u64,
+    pub free_commits: u64,
+    pub addresses: u64,
+    pub free_addresses: u64,
+    /// "Reserved. This value is always 0."
+    pub extended: u64,
+}
+impl MemoryStatus {
+    /// Bare: a count of bytes. Whoever says another one gets an error.
+    pub const LEN: u32 = size_of::<MemoryStatus>() as u32;
+}
+const _: () = {
+    assert!(MemoryStatus::LEN == 64);
+    assert!(offset_of!(MemoryStatus, extended) == 56);
+};
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -152,6 +206,7 @@ mod tests {
         }
         for none in [0, 3, 0x100, 0x101, 0x104 | 0x200, 0x8000_0000] {
             assert_eq!(Protection::from_raw(none), None);
+            assert_eq!(Protection::asked(none), Err(BadProtection::Unknown));
         }
     }
 }

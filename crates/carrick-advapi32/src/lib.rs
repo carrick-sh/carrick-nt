@@ -1,4 +1,4 @@
-//! Clean-room in-guest advapi32.dll for Carrick NT: the old way to random bytes, and events that nobody listens to.
+//! Clean-room in-guest advapi32.dll for Carrick NT: the old way to random bytes, events that nobody listens to, and a registry that isn't there.
 //!
 //! **A function is exported only if a program on our way calls it, and real Windows has been asked about it** (`every_export_has_its_question`). Which provider there is and what its handle looks like is in
 //! `carrick-nt-user`.
@@ -7,7 +7,9 @@
 #![no_std]
 
 use carrick_nt_abi::{GuestVa, NtHandle, NtStatus, Teb, Win32Error};
-use carrick_nt_user::{is_a_provider, is_given_back, takes_information, IsNamed, Provides};
+use carrick_nt_user::{
+    is_a_provider, is_given_back, opens_key, takes_information, IsNamed, Provides,
+};
 use carrick_wire::bytes_of;
 use core::panic::PanicInfo;
 
@@ -210,6 +212,27 @@ pub extern "system" fn EventUnregister(provider: u64) -> Win32Error {
         provider,
         Win32Error::INVALID_HANDLE,
     ))
+}
+
+/// Says of every key that it isn't there. The answer is the error itself, and the thread's last one stays as it is.
+///
+/// Who calls it: libuv, for the longer name of this Windows, and goes on without it (`uv_os_uname` in `deps/uv/src/win/util.c` in Node v26.15.1).
+///
+/// Citations:
+/// - Microsoft Learn: RegOpenKeyExW function
+///
+/// # Safety
+/// The place for the answer has to be there. Nobody reads the name.
+#[no_mangle]
+pub unsafe extern "system" fn RegOpenKeyExW(
+    parent: u64,
+    _name: *const u16,
+    _options: u32,
+    _rights: u32,
+    to: *mut u64,
+) -> Win32Error {
+    to.write(0);
+    opens_key(parent)
 }
 
 #[panic_handler]

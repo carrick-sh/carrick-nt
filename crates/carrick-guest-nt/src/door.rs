@@ -85,6 +85,10 @@ where
             about::tell_machine(cx, me);
             Ok(())
         }
+        Some(NtServiceId::TellsFreeMemory) => {
+            about::tell_free_memory(cx);
+            Ok(())
+        }
         Some(NtServiceId::TellsHandle) => about::tell_handle(cx, me, call),
         Some(NtServiceId::CopiesHandle) => about::copy_handle(cx, me, call),
         Some(NtServiceId::AllocatesMemory) => memory::allocate(cx, me, call),

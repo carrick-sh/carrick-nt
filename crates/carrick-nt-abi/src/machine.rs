@@ -49,12 +49,37 @@ pub struct SystemInfo {
 impl SystemInfo {
     /// `PROCESSOR_ARCHITECTURE_AMD64` and `PROCESSOR_AMD_X8664`.
     pub const AMD64: (u16, u32) = (9, 8664);
+    /// The first and the last address that a program can have (`small_answers.json`).
+    pub const LOWEST: GuestVa = GuestVa::new(0x1_0000);
+    pub const HIGHEST: GuestVa = GuestVa::new(0x7fff_fffe_ffff);
+    /// Bare: how many bytes those are.
+    pub const ADDRESSES: u64 = Self::HIGHEST.as_u64() - Self::LOWEST.as_u64() + 1;
 }
 const _: () = {
     assert!(size_of::<SystemInfo>() == 48);
     assert!(offset_of!(SystemInfo, cpus) == 24);
     assert!(offset_of!(SystemInfo, granularity) == 40);
 };
+
+/// `SYSTEM_LOGICAL_PROCESSOR_INFORMATION`: something that some of the machine's processors have in common.
+///
+/// Bare: numbers, as the page has them.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ProcessorInformation {
+    /// Which ones, a bit for each.
+    pub processors: u64,
+    /// `LOGICAL_PROCESSOR_RELATIONSHIP`.
+    pub relation: u32,
+    pub unused: u32,
+    /// What more is to say, which is different for each relation. For a core it's whether its processors share its parts, and for a node its number.
+    pub more: [u64; 2],
+}
+impl ProcessorInformation {
+    /// Bare: how long each is.
+    pub const LEN: u32 = size_of::<ProcessorInformation>() as u32;
+}
+const _: () = assert!(ProcessorInformation::LEN == 32);
 
 /// `OSVERSIONINFOW`.
 ///

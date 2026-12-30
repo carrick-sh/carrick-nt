@@ -367,6 +367,30 @@ fn a_flag_that_means_nothing() {
         nothing_is_left(machine);
     })
 }
+/// The program touches each of its pages, and from then on so much less is free.
+#[test]
+fn a_program_hears_what_it_has_taken() {
+    const PAGES: u64 = 32;
+    alone(|| {
+        let machine = machine(1);
+        let free = asks(NtServiceId::TellsFreeMemory, [0; 3]);
+        let mut all = vec![allocate(AT, PAGES * LEN, BOTH, WRITE), free];
+        all.extend((0..PAGES).map(|nth| tell(AT, AT + nth * LEN)));
+        all.push(asks(NtServiceId::TellsFreeMemory, [0; 3]));
+        let found = found(&all, run(&machine, calls(&all)));
+        assert!(found.answers.iter().all(|its| *its == SUCCESS));
+        let [memory, before] = found.more[1];
+        let [still, after] = *found.more.last().expect("the last one");
+        assert_eq!(memory, still, "the machine has as much as before");
+        assert!(before < memory, "all of it is free");
+        let less = before.saturating_sub(after);
+        assert!(
+            less >= PAGES * LEN,
+            "it took 128 KiB, and {less} bytes are gone"
+        );
+        nothing_is_left(machine);
+    })
+}
 /// `memory_pages.json`.
 #[test]
 fn a_protection_may_take_its_own_answer_away() {

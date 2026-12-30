@@ -1322,14 +1322,56 @@ fn a_slot_keeps_a_value_that_an_exception_leaves_as_on_windows() {
 fn a_value_that_is_set_while_the_slot_goes_back_is_told_as_on_windows() {
     as_recorded(&SLOT_SETS, How::Exited)
 }
-/// What Node's program calls until it has printed an answer: the old way to random bytes, a provider of events, its own stack, and a clock.
+/// What Node's program calls until it has printed an answer, but for a table of its own code: the functions for that aren't there yet.
+///
+/// Three things are others here, each with its reason in `docs/windows.md`.
 #[test]
-fn a_program_has_what_node_asks_first() {
-    comes_as_far(
-        &NODE_PRINTS,
-        "GlobalMemoryStatusEx",
-        "  after 50 ms: at least 40 true, and no minute true\r\n",
-    )
+fn a_program_has_what_node_asks() {
+    const NODE_DIFFERS: Exceptions = &[
+        [
+            "the user's language: 6 error 777 en-US0------\r\n",
+            "the user's language: 6 error 0 en-US0------\r\n",
+        ],
+        // That's a question about a table too.
+        [
+            "",
+            "  before there is a table: entry -1, from its beginning false\r\n",
+        ],
+        [
+            "the key with the name of this Windows: 2 error 777, the place is as before false, null true\r\n",
+            "the key with the name of this Windows: 0 error 777, the place is as before false, null false\r\n  closed: 0 error 777\r\n",
+        ],
+        [
+            "  caches: some false, all processors have one false\r\n",
+            "  caches: some true, all processors have one true\r\n",
+        ],
+    ];
+    let counts: Counts = |line| {
+        let of_a_table = ["entry ", "table"];
+        !of_a_table.iter().any(|its| line.contains(its)) && !line.starts_with("the first one too")
+    };
+    alone(move || {
+        let theirs = recorded("node_prints").execution.stdout_raw;
+        let theirs = those_that_count(but_for(theirs.as_bytes(), NODE_DIFFERS), counts);
+        let machine = machine(2);
+        let its = run(&machine, with_a_word(&NODE_PRINTS, ""));
+        let ours = those_that_count(its.stdout.bytes, counts);
+        let text = |its| String::from_utf8(its).expect("a text");
+        assert_eq!(text(ours), text(theirs), "it isn't as on Windows");
+        assert_eq!((its.end.how, its.end.code), (How::Exited, 0));
+        nothing_is_left(machine);
+    })
+}
+/// Shared memory with a name is there on Windows. Nobody has written it here, and Node goes on without.
+#[test]
+fn nobody_gets_memory_with_a_name() {
+    alone(|| {
+        let machine = machine(1);
+        let its = run(&machine, with_a_word(&NODE_PRINTS, "names"));
+        let says = String::from_utf8(its.stdout.bytes).expect("a text");
+        assert_eq!(says, "memory with a name: null true error 120\r\n");
+        nothing_is_left(machine);
+    })
 }
 /// It uses both kinds of provider after it has given them back.
 #[test]

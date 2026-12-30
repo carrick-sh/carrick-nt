@@ -57,6 +57,10 @@ impl<S: Sys> File<S> {
     pub(crate) fn waits(&self) -> bool {
         !self.how.has(Opens::WITHOUT_A_PLACE)
     }
+    /// How the program has opened it.
+    pub(crate) fn how(&self) -> Opens {
+        self.how
+    }
     fn is_folder(&self) -> bool {
         self.attr.kind == Kind::Folder
     }
