@@ -95,9 +95,12 @@ lto = true
 codegen-units = 1
 overflow-checks = false
 
+# A kernel file has room for 4 MiB of code (`kernel.ld` of carrick's CPU crate). With every planted mistake of the core and of both personalities
+# in it, ours takes 3.86 MiB in 16 units, and 2.86 MiB in one: then nothing is in it twice. A build takes up to twice as long.
 [profile.release]
 overflow-checks = true
 strip = "debuginfo"
+codegen-units = 1
 
 # The kernel that the tests start: as fast as the product, and it stops when something that must be spent is dropped.
 [profile.checked]
