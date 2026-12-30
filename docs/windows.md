@@ -202,7 +202,7 @@ Whoever starts a program can give it files (`Program::with_files`). They lie on 
 - **No file can be bound to a port.** Our files come later. Every packet is one that `PostQueuedCompletionStatus` has put in.
 - **The number of threads that a port lets run has no effect.** All that find a packet run. Nobody counts yet how many of a port's threads are running.
 - **Of several threads that wait, the one that has waited longest goes first.** Microsoft's page promises the one that came last, and Windows did so (`completion_port_threads.json`). The kernel under us has one queue for all waits, and it's in this order. Every packet reaches one thread all the same.
-- **A port has room for as many packets as the machine has memory.** Microsoft names no limit. If there is no more, `PostQueuedCompletionStatus` says `ERROR_NO_SYSTEM_RESOURCES`.
+- **A port holds 65,536 packets at most.** Microsoft names no limit. For one more `PostQueuedCompletionStatus` says `ERROR_NO_SYSTEM_RESOURCES`, as it does if the machine has no memory left.
 - **A port can't get a second handle.** It's closed with its handle, and whoever waits there hears of it. `DuplicateHandle` says that nobody has written it.
 
 ## Not asked yet
