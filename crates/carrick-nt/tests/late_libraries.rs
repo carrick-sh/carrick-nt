@@ -1079,13 +1079,16 @@ code!(
     "inc dword ptr [rbx + 8]",
     "2:",
 );
-// It asks for its own function by its own handle, and for itself by an address in it. As it begins, each yes is 1. As it goes, each no with error 126 is 10, and anything else 40.
+// It asks for its own function by its own handle, and for itself by its name and by an address in it. Each yes is 1 as it begins, and 10 as it goes.
 code!(
     asks_about_itself,
     "lea rcx, [rip]",
     "and rcx, -0x10000",
     "lea rdx, [rip + 3f]",
     "call [r15 + 8]",
+    "call 5f",
+    "lea rcx, [rip + 4f]",
+    "call [r15 + 32]",
     "call 5f",
     "mov ecx, 6",
     "lea rdx, [rip]",
@@ -1094,30 +1097,21 @@ code!(
     "call 5f",
     "jmp 9f",
     "3: .asciz \"says\"",
-    "5: sub rsp, 0x28",
-    "test esi, esi",
+    "4: .asciz \"goes.dll\"",
+    "5: test rax, rax",
     "jz 6f",
-    "xor ecx, ecx",
-    "test eax, eax",
-    "setnz cl",
-    "jmp 7f",
-    "6: mov ecx, 40",
-    "test eax, eax",
-    "jnz 7f",
-    "call [r15 + 16]",
-    "mov ecx, 40",
-    "mov edx, 10",
-    "cmp eax, 126",
-    "cmove ecx, edx",
-    "7: add [rbx], ecx",
-    "add rsp, 0x28",
-    "ret",
+    "mov eax, 1",
+    "mov ecx, 10",
+    "test esi, esi",
+    "cmovz eax, ecx",
+    "add [rbx], eax",
+    "6: ret",
     "9:",
 );
 code!(exits_with_the_count, "mov ecx, [rbx]", "call [r15 + 24]");
-/// After its last free nobody finds a library any more, not even its own `DllMain` while that hears of the end.
+/// A library's own `DllMain` still finds it while that hears of the end (`late_goes.json`).
 #[test]
-fn a_library_that_goes_does_not_find_itself() {
+fn a_library_finds_itself_as_it_goes() {
     let [table, count] = its_count();
     let does = [
         ENTERS,
@@ -1132,7 +1126,146 @@ fn a_library_that_goes_does_not_find_itself() {
         Does::Raw(exits_with_the_count()),
     ];
     let goes = that_hears(&[Does::Raw(asks_about_itself())]);
-    ends_with_these(&does, vec![("goes.dll", goes)], 22, "two yes, then two no")
+    let why = "three yes as it begins, and three as it goes";
+    ends_with_these(&does, vec![("goes.dll", goes)], 33, why)
+}
+// As it goes, the library says so in the word at `rbx + 8`, waits for the one at `rbx + 4`, for five seconds at most, and then for a tenth of a second. Then it notes 1.
+code!(
+    goes_for_a_while,
+    "test esi, esi",
+    "jnz 5f",
+    "mov dword ptr [rbx + 8], 1",
+    "mov esi, 5000",
+    "2: cmp dword ptr [rbx + 4], 0",
+    "jne 3f",
+    // Its own thread, which can't have ended.
+    "mov rcx, -2",
+    "mov edx, 1",
+    "call [r15 + 56]",
+    "dec esi",
+    "jnz 2b",
+    "3: mov rcx, -2",
+    "mov edx, 100",
+    "call [r15 + 56]",
+    "mov dword ptr [rbx], 1",
+    "5:",
+);
+// The second thread frees the library, and the first one asks for it once it goes. It ends with the number of the first answer that is wrong.
+code!(
+    asks_as_it_goes,
+    "sub rsp, 0x60",
+    "mov ecx, 1",
+    "test rax, rax",
+    "jz 9f",
+    "mov rsi, rax",
+    "mov [rsp + 0x40], r15",
+    "mov [rsp + 0x48], rax",
+    "xor ecx, ecx",
+    "xor edx, edx",
+    "lea r8, [rip + 10f]",
+    "lea r9, [rsp + 0x40]",
+    "mov [rsp + 0x20], rdx",
+    "mov [rsp + 0x28], rdx",
+    "call [r15 + 48]",
+    "mov rdi, rax",
+    "2: mov rcx, -2",
+    "mov edx, 1",
+    "call [r15 + 56]",
+    "cmp dword ptr [rbx + 8], 0",
+    "je 2b",
+    // By an address, without counting: the same.
+    "mov ecx, 6",
+    "lea rdx, [rsi + 0x1000]",
+    "lea r8, [rsp + 0x50]",
+    "call [r15 + 80]",
+    "mov ecx, 2",
+    "test eax, eax",
+    "jz 9f",
+    "cmp [rsp + 0x50], rsi",
+    "jne 9f",
+    // Its function: 87.
+    "mov rcx, rsi",
+    "lea rdx, [rip + 41f]",
+    "call [r15 + 8]",
+    "mov ecx, 3",
+    "test rax, rax",
+    "jnz 9f",
+    "call [r15 + 16]",
+    "mov ecx, 4",
+    "cmp eax, 87",
+    "jne 9f",
+    // One more free: yes.
+    "mov rcx, rsi",
+    "call [r15 + 40]",
+    "mov ecx, 5",
+    "test eax, eax",
+    "jz 9f",
+    // By an address, and it wants to count: 126.
+    "mov ecx, 4",
+    "lea rdx, [rsi + 0x1000]",
+    "lea r8, [rsp + 0x50]",
+    "call [r15 + 80]",
+    "mov ecx, 6",
+    "test eax, eax",
+    "jnz 9f",
+    "call [r15 + 16]",
+    "mov ecx, 7",
+    "cmp eax, 126",
+    "jne 9f",
+    // Nobody has waited for all that.
+    "mov ecx, 8",
+    "cmp dword ptr [rbx], 0",
+    "jne 9f",
+    // By its name: it waits, and then nobody is there.
+    "mov dword ptr [rbx + 4], 1",
+    "lea rcx, [rip + 40f]",
+    "call [r15 + 32]",
+    "mov ecx, 9",
+    "test rax, rax",
+    "jnz 9f",
+    "call [r15 + 16]",
+    "mov ecx, 10",
+    "cmp eax, 126",
+    "jne 9f",
+    "mov ecx, 11",
+    "cmp dword ptr [rbx], 1",
+    "jne 9f",
+    "mov rcx, rdi",
+    "mov edx, -1",
+    "call [r15 + 56]",
+    "xor ecx, ecx",
+    "9: call [r15 + 24]",
+    "10: sub rsp, 0x28",
+    "mov rax, [rcx]",
+    "mov rcx, [rcx + 8]",
+    "call [rax + 40]",
+    "xor eax, eax",
+    "add rsp, 0x28",
+    "ret",
+    "40: .asciz \"goes.dll\"",
+    "41: .asciz \"says\"",
+);
+/// While a library goes in one thread, another one gets its answers as on Windows, and only its name has to wait (`late_goes.json`).
+#[test]
+fn another_thread_asks_as_a_library_goes() {
+    let [table, count] = its_count();
+    let does = [
+        ENTERS,
+        Does::Table,
+        table,
+        count,
+        Does::First("goes.dll"),
+        NOTHING_MORE,
+        LOADS,
+        Does::Raw(asks_as_it_goes()),
+    ];
+    let goes = that_hears(&[Does::Raw(goes_for_a_while())]);
+    ends_with_these(
+        &does,
+        vec![("goes.dll", goes)],
+        0,
+        "the number of the answer",
+    )
 }
 /// A thread reads a library's 60,000 names while another one frees it for the last time. The library stays until all of them are read, and the free is back only when the library has heard
 /// its end.
@@ -1545,6 +1678,49 @@ fn a_late_library_finds_the_programs_functions() {
         files.file("app/its.dll", its.file()).expect("a name");
         files_end_with(files, 77, why)
     }
+}
+// It ends with the number of the first answer that is wrong.
+code!(
+    loads_itself,
+    "xor ecx, ecx",
+    "call [r15 + 32]",
+    "mov rdi, rax",
+    "mov ebx, 1",
+    "lea rcx, [rip + 40f]",
+    "call 5f",
+    "lea rcx, [rip + 41f]",
+    "call 5f",
+    // Once more than it was loaded.
+    "mov rcx, rdi",
+    "call [r15 + 40]",
+    "test eax, eax",
+    "jz 9f",
+    "xor ebx, ebx",
+    "9: mov ecx, ebx",
+    "call [r15 + 24]",
+    // The same handle, and one free for it.
+    "5: sub rsp, 0x28",
+    "xor edx, edx",
+    "xor r8d, r8d",
+    "call [r15]",
+    "cmp rax, rdi",
+    "jne 9b",
+    "inc ebx",
+    "mov rcx, rax",
+    "call [r15 + 40]",
+    "test eax, eax",
+    "jz 9b",
+    "inc ebx",
+    "add rsp, 0x28",
+    "ret",
+    "40: .asciz \"p.exe\"",
+    "41: .asciz \"C:\\\\app\\\\p.exe\"",
+);
+/// `late_goes.json`, "the program is asked for".
+#[test]
+fn a_program_loads_itself() {
+    let does = [ENTERS, Does::Table, Does::Raw(loads_itself())];
+    ends_with(&does, 0, "the number of the answer")
 }
 // The first call goes on behind it. Each later one says 77.
 code!(

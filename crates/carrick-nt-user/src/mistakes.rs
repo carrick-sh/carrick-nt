@@ -136,6 +136,16 @@ carrick_wire::mistakes! {
     OnceIsEnough => ["carrick-nt-user a_program_is_sent_on" says "it's sent on 16 times"];
     /// Somebody without the lock counts on a library whose function hasn't said yes.
     AnybodyHasAnUnbegunOne => ["carrick-nt-user late::model::a_load_fails" says "somebody has it, and it isn't there"];
+    /// After its last free nobody finds a library, not even its own function while that hears of the end.
+    NobodyFindsWhatGoes => ["carrick-nt-user late::model::a_library_that_goes_is_still_there" says "it doesn't find itself"];
+    /// Another thread asks for a library by its name, and gets one that is just going.
+    ANameDoesNotWaitForAnEnd => ["carrick-nt-user late::model::a_library_that_goes_is_still_there" says "another thread finds one that goes"];
+    /// Another thread has an address in a library that is going, and waits until that is over.
+    AnAddressWaitsForAnEnd => ["carrick-nt-user late::model::a_library_that_goes_is_still_there" says "it has an address, and waits for the end"];
+    /// The same for a function.
+    AQuestionWaitsForAnEnd => ["carrick-nt-user late::model::a_library_that_goes_is_still_there" says "it wants a function, and waits for the end"];
+    /// Somebody frees a library that is going already, and hears that it isn't there.
+    OneThatGoesCannotBeFreed => ["carrick-nt-user late::model::who_waits_for_what" says "one more free changes nothing"];
     /// The count of a library that goes comes up again.
     ALibraryComesBackFromNothing => ["carrick-nt-user late::model::one::whoever_has_counted_has_one_that_is_there" says "it was given one that has gone"];
     /// Whoever counts to 0 doesn't have the lock.

@@ -264,7 +264,9 @@ We chose these, and real Windows may do something else.
 - Libraries that have come late hear of a thread's beginning after those from the start, and of a thread's end and the program's before them. Our recordings have only the one kind or the other.
 - If a function in the `.tls` list of a library that comes late has an exception, the rest of its list hears nothing, and its `DllMain` does, as with a library from the start.
 - If the last thread of a program has ended, a late library's `DllMain` hears that the program ends, and its `.tls` list doesn't.
-- While a library's `DllMain` hears that the library goes after its last `FreeLibrary`, nobody finds the library any more, not even its own `DllMain`. `GetProcAddress` with its handle and `GetModuleHandleExW` with an address in it say error 126, and also to another thread, which doesn't wait.
+- While a library goes in one thread, `GetModuleHandleExW` in another one may ask for it and want to count, or to keep it for good. It says error 126 at once. Windows was asked only without counting (`late_goes.json`).
+- As a library's own `DllMain` hears that the library goes, `LoadLibraryExW` for the same file brings a second one, and `FreeLibrary` says yes and changes nothing. Windows was asked about both from another thread.
+- A library whose `DllMain` said no hears that it goes. It finds itself then as after a last `FreeLibrary`.
 - **At the program's end,** a library's function frees one that has come only since the end began. `FreeLibrary` says yes, and nothing changes, as with all others then (`late_ends.json`).
 - `LoadLibraryExW` and `GetModuleHandleExW` for a library that is just beginning in another thread, if they count, wait until it has begun.
 - If a library's `DllMain` ends its own thread, `GetModuleHandleW` gives that library's handle until another thread loads or frees some library. After that nobody finds it.
@@ -279,7 +281,6 @@ We chose these, and real Windows may do something else.
 - If an instruction fails because another thread has just changed a page, and the page allows it by the time that the kernel looks, the program goes on and hears nothing.
 - If nobody can read the address of the time that a program gives to `SetWaitableTimer`, the program has an exception there.
 - `GetProcAddress` and `GetModuleFileNameW` say that there is no such library for an address where none begins.
-- `LoadLibraryExW` with the name of the program's own `.exe` file gives the program's handle, as `GetModuleHandleW` does. Windows was asked only about `GetModuleHandleW` (`late_delayed.json`).
 - `FreeLibrary` says that there is no such library for an address where none begins.
 - `LoadLibraryExW` takes any mixture of the flags that say where to look, also one that Microsoft's page doesn't allow.
 - `MEM_COMMIT` works also below a thread's stack, on the pages that nobody may touch. A thread that needs more than its stack finds memory there then. Windows was asked about a page that the stack uses.

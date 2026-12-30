@@ -39,6 +39,8 @@ enum Ends {
     Loads(Name),
     Frees(Name),
     FreesAndLoads(Name),
+    /// It only looks whether one is there.
+    Looks(Name, By),
 }
 struct Library {
     needs: &'static [Name],
@@ -59,6 +61,8 @@ enum Does {
     Frees,
     /// The address of a function, without having loaded the library.
     Asks(Name),
+    /// Whether it's there.
+    Looks(Name, By),
     /// What a library's function has loaded as it began, if that came.
     FreesKept,
     /// It frees one that it hasn't loaded.
@@ -131,6 +135,7 @@ enum Frame {
     Loads(Name, At),
     Frees(Id, For, At),
     Asks(Id, At),
+    Looks(Name, By, At),
     /// It shares the small lock, and reads in this one.
     Reads(Id),
     /// It shares the small lock, and wants the other one too. Only a mistake does that.
@@ -243,6 +248,20 @@ impl State {
         self.owner = None;
         self.is_spoilt = true
     }
+    /// Its last free has come, and it's still there.
+    fn goes(&self, id: Id) -> bool {
+        let its = &self.records[id];
+        its.in_table && its.has_come_back && its.stage != Stage::Left && its.count.is_nothing()
+    }
+    /// Whether this thread is in a function that hears of an end, of this library or of any.
+    fn is_inside(&self, me: usize, name: Option<Name>) -> bool {
+        self.threads[me].frames.iter().any(|frame| {
+            let Frame::Ends(its, _) = frame else {
+                return false;
+            };
+            name.is_none_or(|name| self.records[*its].name == name)
+        })
+    }
     fn becomes(&mut self, me: usize, frame: Frame) {
         *self.threads[me].frames.last_mut().expect("it's in a call") = frame
     }
@@ -316,6 +335,7 @@ impl State {
                         then.calls(me, Frame::Asks(its, At::Looks))
                     }
                 }
+                Does::Looks(name, by) => then.calls(me, Frame::Looks(name, by, At::Looks)),
                 Does::FreesKept => {
                     if let Some(its) = self.records.iter().position(|its| its.kept > 0) {
                         then.records[its].kept -= 1;
@@ -342,6 +362,7 @@ impl State {
             Frame::Loads(_, At::Locks)
             | Frame::Frees(_, _, At::Locks)
             | Frame::Asks(_, At::Locks)
+            | Frame::Looks(_, _, At::Locks)
                 if !can_lock =>
             {
                 return None;
@@ -360,6 +381,40 @@ impl State {
                 then.locks(me);
                 then.becomes(me, Frame::Asks(its, At::Again));
                 then.calls(me, Frame::Settles)
+            }
+            Frame::Looks(name, by, At::Locks) => {
+                then.locks(me);
+                then.becomes(me, Frame::Looks(name, by, At::Again));
+                then.calls(me, Frame::Settles)
+            }
+            Frame::Looks(name, by, at @ (At::Looks | At::Again)) => {
+                let view = then.view();
+                let its = seen(&view, |id| view.0[id].name == name && can_run(&view, id));
+                let its = its.map(|its| (its, looks(&view, its, by, who)));
+                let may_wait = by == By::Name || !its.is_some_and(|(its, _)| self.goes(its));
+                let waits = matches!(its, Some((_, Counted::TakeTheLock)));
+                assert!(
+                    may_wait || !waits,
+                    "it has an address, and waits for the end"
+                );
+                if waits {
+                    then.becomes(me, Frame::Looks(name, by, At::Locks));
+                    return Some(then);
+                }
+                if let Some((its, _)) = its {
+                    let may_find = by == By::Address || self.is_inside(me, None);
+                    assert!(
+                        may_find || !self.goes(its),
+                        "another thread finds one that goes"
+                    )
+                } else {
+                    assert!(!self.is_inside(me, Some(name)), "it doesn't find itself")
+                }
+                if at == At::Again {
+                    then.becomes(me, Frame::Looks(name, by, At::Unlocks(None)))
+                } else {
+                    then.returns(me)
+                }
             }
             Frame::Loads(name, At::Looks) => {
                 let found = self.finds(name).filter(|_| who == Who::Anybody);
@@ -431,12 +486,14 @@ impl State {
                 then.becomes(me, Frame::Frees(its, what, At::Unlocks(None)));
                 then.calls(me, Frame::Settles)
             }
-            Frame::Frees(_, _, At::Unlocks(_)) | Frame::Asks(_, At::Unlocks(_)) => {
+            Frame::Frees(_, _, At::Unlocks(_))
+            | Frame::Asks(_, At::Unlocks(_))
+            | Frame::Looks(_, _, At::Unlocks(_)) => {
                 then.unlocks(me);
                 then.returns(me)
             }
             Frame::Asks(its, At::Looks)
-                if self.records[its].in_table && is_open(&then.view(), its) =>
+                if self.records[its].in_table && may_read(&then.view(), its, who) == Reads::Now =>
             {
                 assert!(self.records[its].said_yes, "it reads before that has begun");
                 then.becomes(me, Frame::Reads(its))
@@ -444,7 +501,20 @@ impl State {
             Frame::Asks(its, At::Looks) if wrong!(AReaderWaitsForTheTurn) => {
                 then.becomes(me, Frame::WantsBoth(its))
             }
-            Frame::Asks(its, At::Looks) => then.becomes(me, Frame::Asks(its, At::Locks)),
+            Frame::Asks(its, At::Looks)
+                if self.records[its].in_table
+                    && may_read(&then.view(), its, who) == Reads::Never =>
+            {
+                assert!(!self.is_inside(me, None), "it gets no function of its own");
+                then.returns(me)
+            }
+            Frame::Asks(its, At::Looks) => {
+                assert!(
+                    !self.goes(its) || who == Who::Owner,
+                    "it wants a function, and waits for the end"
+                );
+                then.becomes(me, Frame::Asks(its, At::Locks))
+            }
             Frame::WantsBoth(_) if !can_lock => return None,
             Frame::WantsBoth(its) => {
                 then.locks(me);
@@ -463,7 +533,8 @@ impl State {
             // It takes no lock. If the memory has gone, there is no function.
             Frame::Unwinds(_) => then.returns(me),
             Frame::Frees(_, _, At::Publishes(..) | At::Begins(_))
-            | Frame::Asks(_, At::Publishes(..) | At::Begins(_)) => {
+            | Frame::Asks(_, At::Publishes(..) | At::Begins(_))
+            | Frame::Looks(_, _, At::Publishes(..) | At::Begins(_)) => {
                 unreachable!("only a load does that")
             }
             Frame::Exits(false) if !can_lock => return None,
@@ -544,6 +615,7 @@ impl State {
                             then.calls(me, Frame::Asks(its, At::Looks))
                         }
                     }
+                    Ends::Looks(name, by) => then.calls(me, Frame::Looks(name, by, At::Looks)),
                     Ends::FreesAndLoads(name) => {
                         let its = self.finds(name).expect("it's there");
                         then.calls(me, Frame::Loads(name, At::Looks));
@@ -1022,25 +1094,73 @@ fn a_function_loads_a_new_one_at_the_end() {
         assert_eq!(is_cut_short, asks, "somebody was reading")
     }
 }
-/// `late_ends.json`, "a library begins in another thread", for one that is this far.
+/// `late_ends.json`, "a library begins in another thread", for one that is this far, and `late_goes.json` for one whose last free has come.
 #[test]
 fn who_waits_for_what() {
-    use Counted::TakeTheLock;
-    let mut its = begun(0);
-    for (stage, look, reads) in [
-        (Stage::Bound, TakeTheLock, false),
-        (Stage::Beginning, Counted::Yes, false),
-        (Stage::Begun, Counted::Yes, true),
-        (Stage::SaidNo, TakeTheLock, false),
-        (Stage::Ending, TakeTheLock, false),
-        (Stage::Left, TakeTheLock, false),
+    use Counted::{TakeTheLock, Yes};
+    use Reads::{Never, Now, WithTheLock};
+    for (stage, look, read) in [
+        (Stage::Bound, TakeTheLock, WithTheLock),
+        (Stage::Beginning, Yes, WithTheLock),
+        (Stage::Begun, Yes, Now),
+        (Stage::SaidNo, TakeTheLock, WithTheLock),
+        (Stage::Ending, TakeTheLock, WithTheLock),
+        (Stage::Left, TakeTheLock, WithTheLock),
     ] {
-        its.stage = stage;
-        let mut all = vec![its.clone()];
+        let its = Record { stage, ..begun(0) };
+        let mut all = vec![its];
         let view = View(&mut all, None);
-        assert_eq!(looks(&view, 0, Who::Anybody), look, "a look: {stage:?}");
-        assert_eq!(looks(&view, 0, Who::Owner), Counted::Yes);
-        assert_eq!(is_open(&view, 0), reads, "a question: {stage:?}")
+        for by in [By::Name, By::Address] {
+            assert_eq!(looks(&view, 0, by, Who::Anybody), look, "a look: {stage:?}");
+            assert_eq!(looks(&view, 0, by, Who::Owner), Yes);
+        }
+        let reads = may_read(&view, 0, Who::Anybody);
+        assert_eq!(reads, read, "a question: {stage:?}")
+    }
+    let mut goes = vec![Record {
+        stage: Stage::Ending,
+        count: Count::default(),
+        ..begun(0)
+    }];
+    let mut view = View(&mut goes, None);
+    assert_eq!(looks(&view, 0, By::Name, Who::Anybody), TakeTheLock);
+    assert_eq!(looks(&view, 0, By::Address, Who::Anybody), Yes);
+    let read = [Who::Anybody, Who::Owner].map(|who| may_read(&view, 0, who));
+    assert_eq!(read, [Never, WithTheLock]);
+    assert_eq!(found(&view, |_| true), None, "nobody counts there any more");
+    for who in [Who::Anybody, Who::Owner] {
+        let freed = frees(&mut view, 0, who);
+        assert_eq!(freed, Yes, "one more free changes nothing");
+        assert_eq!(up(&mut view, 0, For::TheProgram, who), Counted::Gone);
+        assert_eq!(pin(&mut view, 0, who), Counted::Gone);
+        assert_eq!(view.count(0), Count::default())
+    }
+}
+/// `late_goes.json`: a library's function asks for the library itself as it hears that it goes. Another thread does the same meanwhile, or loads it once more.
+#[test]
+fn a_library_that_goes_is_still_there() {
+    let [name, address] = [By::Name, By::Address].map(|by| Does::Looks(0, by));
+    for ends in [
+        Ends::Looks(0, By::Name),
+        Ends::Looks(0, By::Address),
+        Ends::Looks(1, By::Name),
+        Ends::Asks(0),
+        Ends::Frees(0),
+    ] {
+        let first = Library {
+            ends,
+            ..library(&[1], Yes)
+        };
+        let libraries = &[first, library(&[], Yes)];
+        for others in [
+            &[&[name, address][..], &[Asks(0)]][..],
+            &[&[Loads(0), Frees], &[address, Asks(0), name]],
+            &[&[Does::Looks(1, By::Name), name], &[Exits]],
+        ] {
+            let scripts = &[&[&[Loads(0), Frees][..]], others].concat();
+            let (states, last) = all_orders(&Case { libraries, scripts });
+            std::println!("{states} states, {} ends", last.len());
+        }
     }
 }
 /// The same with others beside it, and a library that does so as it is freed. The last one puts away what it has loaded as it began.
