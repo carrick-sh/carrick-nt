@@ -50,7 +50,7 @@ unsafe fn free_addresses() -> u64 {
 /// The place for the answer has to be there, and its length in it.
 #[no_mangle]
 pub unsafe extern "system" fn GlobalMemoryStatusEx(to: *mut MemoryStatus) -> i32 {
-    if (&raw const (*to).len).read_unaligned() != MemoryStatus::LEN {
+    if (*to).len != MemoryStatus::LEN {
         return says(NtStatus::STATUS_INVALID_PARAMETER);
     }
     let mut both = [0; 2];
@@ -115,7 +115,7 @@ pub unsafe extern "system" fn GetLogicalProcessorInformation(
     let [cpus, _] = machine();
     let all = processors(cpus);
     let needs = all.clone().count() as u32 * ProcessorInformation::LEN;
-    let room = len.read_unaligned();
+    let room = *len;
     gives(len, needs);
     if room < needs {
         SetLastError(Win32Error::INSUFFICIENT_BUFFER);
@@ -154,7 +154,7 @@ pub unsafe extern "system" fn SetNamedPipeHandleState(
     if says(status) == 0 {
         return 0;
     }
-    match pipe_becomes(mode.read_unaligned(), rights) {
+    match pipe_becomes(*mode, rights) {
         Ok(()) => 1,
         Err(why) => {
             SetLastError(why);
