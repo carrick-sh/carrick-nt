@@ -9,9 +9,9 @@ use crate::{
     fake::{Processes, S, Shared},
     waits::{After, Came, Is, Limit, waits},
 };
-use carrick_kernel::{Kill, Process};
+use carrick_kernel::{Kill, Kinds, Process};
 use carrick_ladder::alone::alone;
-use carrick_mem::Pool;
+use carrick_mem::{Pool, TakeError};
 use carrick_sync::Top;
 use carrick_wire::{StartError, Ticks};
 use core::{
@@ -87,7 +87,7 @@ struct Threads {
 }
 impl Threads {
     /// Two mutexes, an event that is reset by itself, and one that isn't.
-    fn objects(&'static self, cx: &mut Cx<'_, S>) -> Result<Vec<Ref<Waitable<S>>>, NoMemory> {
+    fn objects(&'static self, cx: &mut Cx<'_, S>) -> Result<Vec<Ref<Waitable<S>>>, TakeError> {
         let mut all = self.objects.lock().expect("nobody failed");
         if all.is_empty() {
             for its in [
@@ -119,7 +119,7 @@ fn all_left(cx: &mut Cx<'_, S>, itself: &Itself<S>) -> usize {
     count
 }
 impl Shared for Threads {
-    fn new(_: &mut At<'_, Top>) -> Result<Self, NoMemory> {
+    fn new(_: &Kinds<S>, _: &mut At<'_, Top>) -> Result<Self, TakeError> {
         Ok(Threads {
             all: Pool::new::<S>(),
             objects: Kept::new(Vec::new()),

@@ -15,7 +15,7 @@ use crate::{
 };
 use carrick_arch::Arch;
 use carrick_kernel::Cx;
-use carrick_mem::{NoMemory, Pooled, Ref, Sys, Transfer};
+use carrick_mem::{Pooled, Ref, Sys, Transfer};
 use carrick_nt_abi::{NtHandle, NtStatus};
 use carrick_sync::{
     At, Drain, Ended, Gate, Level, ObjectL, State, Until, Watch, Watched, wait_any,
@@ -554,9 +554,8 @@ fn gets_a_handle<S: Sys>(
 where
     <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
 {
-    let none = |_: NoMemory| NtStatus::STATUS_NO_MEMORY;
-    let its = Ref::new(&mut cx.at, &me.process.kind.waitables, its).map_err(none)?;
-    let room = Room::new(&mut cx.at).map_err(none)?;
+    let its = Ref::new(&mut cx.at, &me.process.kind.waitables, its)?;
+    let room = Room::new(&mut cx.at)?;
     let all = &me.process.handles;
     let handle = all.with(&mut cx.at, |all, _| all.add(room, Object::Waitable(its)))?;
     cx.regs().gives([handle.as_u64(), 0]);
@@ -578,8 +577,7 @@ where
         After::IsReset
     };
     let its = Timer::new(me.process.kind, &mut cx.at, after);
-    let its = its.map_err(|_| NtStatus::STATUS_NO_MEMORY)?;
-    let its = its.ok_or(NtStatus::STATUS_INSUFFICIENT_RESOURCES)?;
+    let its = its?.ok_or(NtStatus::STATUS_INSUFFICIENT_RESOURCES)?;
     gets_a_handle(cx, me, Waitable::of(its))
 }
 /// `SetWaitableTimer`: a handle, when it comes, and how many milliseconds later once more. "The time is in 100 nanosecond intervals. Positive

@@ -21,7 +21,7 @@ use crate::{
 use carrick_arch::{Arch, UserVa};
 use carrick_files::Node;
 use carrick_kernel::*;
-use carrick_mem::{NoMemory, Pool, Pooled, Ref, Sys, as_dyn};
+use carrick_mem::{Pool, Pooled, Ref, Sys, TakeError, as_dyn};
 use carrick_nt_abi::{NtHandle, NtStatus, Opens};
 use carrick_nt_payload::Image;
 use carrick_sync::{Alerts, At, Drain, Law, Level, Locked, ObjectL, SignalsL, Top};
@@ -45,12 +45,10 @@ pub struct Nt<S: Sys> {
     /// Each that runs is in a CPU's clock, and [`Personality::audit`] shows it there.
     pub(crate) timers: Pool<Timer<S>>,
     pub(crate) timers_there: Locked<There, ObjectL, S>,
-    /// Kept for ever, as this is, and not in here: all of this is on the stack while it's made.
-    watchers: &'static Watchers<S>,
+    watchers: Watchers<S>,
 }
 impl<S: Sys> Nt<S> {
-    /// It keeps the secret, so that no program can choose with whom it shares a queue.
-    pub fn new(at: &mut At<'_, Top>, secret: Secret) -> Result<Self, NoMemory> {
+    pub fn new(kinds: &Kinds<S>, at: &mut At<'_, Top>) -> Result<Self, TakeError> {
         Ok(Nt {
             threads: Pool::listed::<S, _>(at)?,
             processes: Pool::new::<S>(),
@@ -62,7 +60,7 @@ impl<S: Sys> Nt<S> {
             numbers: Locked::new(Numbers::none()),
             timers: Pool::listed::<S, _>(at)?,
             timers_there: Locked::new(There::NONE),
-            watchers: Watchers::kept(at, secret)?,
+            watchers: Watchers::new(kinds, at)?,
         })
     }
     /// It has no thread yet. A function of its own, because each part of it is on the stack before it's in its place.
@@ -100,13 +98,21 @@ impl<S: Sys> Nt<S> {
         idle.each(&self.timers, |timer, idle| timer.shows(idle))
     }
 }
+impl<S: Sys> Named for Nt<S> {
+    const NAME: PersonalityName = NT;
+}
+impl<S: Sys> Linked<S> for Nt<S>
+where
+    <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
+{
+    fn make(kinds: &Kinds<S>, at: &mut At<'_, Top>) -> Result<Self, TakeError> {
+        Nt::new(kinds, at)
+    }
+}
 impl<S: Sys> Personality<S> for Nt<S>
 where
     <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
 {
-    fn name(&self) -> PersonalityName {
-        NT
-    }
     /// The payload is looked at here once, so that a bad one never gets a thread, and again as it's loaded.
     fn admit(
         &'static self,
@@ -171,7 +177,7 @@ impl<S: Sys> NtThread<S> {
     }
     /// Those who sleep on an address.
     pub(crate) fn watchers(&self) -> &Watchers<S> {
-        self.process.kind.watchers
+        &self.process.kind.watchers
     }
     /// As somebody who waits, and who has mutexes.
     pub(crate) fn itself(&self) -> &Itself<S> {

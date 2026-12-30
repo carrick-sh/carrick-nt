@@ -2,6 +2,7 @@
 #![allow(dead_code, reason = "each file with tests uses some of it")]
 use carrick::{Counts, LaunchSpec, Machine, Output, Stdio, System};
 use carrick_bare::HangLimit;
+pub use carrick_ladder::run::ANSWERS;
 use carrick_ladder::run::watched;
 use carrick_wire::Out;
 use std::{sync::LazyLock, time::Duration};
@@ -25,12 +26,16 @@ pub fn machine_with(cpus: u32, memory: u64) -> Machine {
 ///
 /// The first one builds the kernel, and on a busy machine that can take minutes. So it comes before the test's limit.
 pub fn alone(test: impl FnOnce() + Send + 'static) {
+    alone_within(LIMIT, test)
+}
+/// The same, for a test with a limit of its own.
+pub fn alone_within(limit: HangLimit, test: impl FnOnce() + Send + 'static) {
     LazyLock::force(&KERNEL);
-    carrick_bare::alone(LIMIT, test)
+    carrick_bare::alone(limit, test)
 }
 /// The machine stops, and nothing of its programs is left.
 pub fn nothing_is_left(machine: Machine) -> Counts {
-    let counts = machine.shutdown_counted(Duration::ZERO);
+    let counts = machine.shutdown_counted(Duration::ZERO, ANSWERS.time());
     let counts = counts.expect("every CPU halts");
     let out = Out::of(|what| counts.kernel[what as usize]);
     assert_eq!(out, Some(Out::NOTHING), "something is left");

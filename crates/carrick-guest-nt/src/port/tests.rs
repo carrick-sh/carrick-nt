@@ -2,7 +2,9 @@
 extern crate std;
 use super::*;
 use crate::fake::{Processes, S, Shared, nobody_stops};
+use carrick_kernel::Kinds;
 use carrick_ladder::{alone::alone, fake_cpu::FakeCpu};
+use carrick_mem::TakeError;
 use carrick_sync::Top;
 use carrick_wire::{StartError, Ticks};
 use std::{sync::Mutex, time::Duration, vec::Vec};
@@ -26,7 +28,7 @@ static CAME: Mutex<Vec<(u8, Option<u32>)>> = Mutex::new(Vec::new());
 static LATE: Mutex<Vec<u8>> = Mutex::new(Vec::new());
 struct OnePort(Port<S>);
 impl Shared for OnePort {
-    fn new(_: &mut At<'_, Top>) -> Result<Self, NoMemory> {
+    fn new(_: &Kinds<S>, _: &mut At<'_, Top>) -> Result<Self, TakeError> {
         Ok(OnePort(Port::new()))
     }
     fn does(&'static self, cx: &mut Cx<'_, S>, what: &[u8]) -> Result<(), StartError> {

@@ -1210,7 +1210,7 @@ fn a_programs_end_waits_for_work_and_for_an_address_as_on_windows() {
             for _ in 0..5 {
                 as_recorded_beside(&machine)
             }
-            running.kill().expect("the machine is there");
+            running.kill(ANSWERS.time()).expect("the machine is there");
             let end = running.wait().expect("the machine is there");
             assert_eq!(
                 (word, end.how),

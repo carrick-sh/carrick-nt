@@ -19,8 +19,8 @@ use crate::{
 use carrick_arch::{Access, Arch, PAGE, Pages, Rights, UserVa, VaRange};
 use carrick_kernel::Cx;
 use carrick_mem::{
-    AccessError, Allowed, Map, MapError, Mapped, Mappings, Mark, NewMapping, NoMemory, Shows, Sys,
-    Transfer, Vacant,
+    AccessError, Allowed, Map, MapError, Mapped, Mappings, Mark, NewMapping, Shows, Sys, Transfer,
+    Vacant,
 };
 use carrick_nt_abi::{BadProtection, MemoryInformation, NtStatus, PageKind, Protection};
 use carrick_sync::{At, ChangeL, Current, Law, Level, Locked, ObjectL};
@@ -449,7 +449,7 @@ fn reserve<S: Sys>(
         from.and_then(|from| pages_of(from, bytes.checked_add(place.checked_sub(from)?)?))
     };
     let its = its.ok_or(INVALID)?;
-    let room = Room::new(&mut cx.at).map_err(|_: NoMemory| NtStatus::STATUS_NO_MEMORY)?;
+    let room = Room::new(&mut cx.at)?;
     let regions = &me.process.regions;
     let (at, me) = (&mut cx.at, &cx.me);
     let done = cx.space.change(at, me, |all, at| {

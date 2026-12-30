@@ -13,10 +13,10 @@ use crate::{
 };
 use carrick_arch::Arch;
 use carrick_kernel::{AllIdle, Cx, Finding, Kernel, Moment, Now};
-use carrick_mem::{NoMemory, Pooled, Ref, Sys};
+use carrick_mem::{Pooled, Ref, Sys, TakeError};
 use carrick_sync::{
-    At, Clock, Drain, Gate, Law, Level, Locked, MayWaitForever, MembersL, Node, ObjectL, Observer,
-    Ticks, TimerL, Timers,
+    At, Clock, Drain, Gate, Law, Level, Locked, MayWaitForever, MembersL, Node, ObjectL, Owed,
+    Ticks, Timed, TimerL, Timers,
 };
 use carrick_wire::{WallTime, wrong};
 use core::{num::NonZeroU64, time::Duration};
@@ -211,11 +211,11 @@ impl<S: Sys, L: Level> Place for Within<'_, '_, S, L> {
         S::clock()
     }
     fn joins(&mut self, here: Self::Clock, at: Ticks) {
-        here.enrol(self.at, self.timer, |its: &Timer<S>| &its.node, at)
+        here.enrol_timer(self.at, self.timer, |its: &Timer<S>| &its.node, at)
     }
     fn leaves(&mut self, clock: Self::Clock) {
         // What its time has brought already doesn't count any more.
-        let (Some(()) | None) = clock.withdraw(self.at, &self.timer.node);
+        let (Some(_) | None) = clock.withdraw(self.at, &self.timer.node);
     }
 }
 impl<S: Sys> Timer<S> {
@@ -224,7 +224,7 @@ impl<S: Sys> Timer<S> {
         kind: &'static Nt<S>,
         at: &mut At<'_, H>,
         after: After,
-    ) -> Result<Option<Ref<Timer<S>>>, NoMemory> {
+    ) -> Result<Option<Ref<Timer<S>>>, TakeError> {
         let Some(share) = kind.new_place(at)? else {
             return Ok(None);
         };
@@ -255,13 +255,17 @@ impl<S: Sys> Timer<S> {
         clock.map_or(Ok(()), |clock| idle.look(clock, &self.node))
     }
 }
-impl<S: Sys> Observer<Clock> for Timer<S> {
+impl<S: Sys> Timed for Timer<S> {
+    type P = S;
     type Ref = Ref<Self>;
-    fn granted(this: &Ref<Self>, at: &mut At<'_, Drain>, (): ()) {
+    /// No program of ours reads the time from a page. Each asks the kernel, and nothing is older there than what a timer says.
+    fn owed(&self) -> Option<&Owed<S>> {
+        None
+    }
+    fn time_is_over(this: &Ref<Self>, at: &mut At<'_, Drain>, now: Ticks) {
         this.set.with(at, |set, at| {
             #[cfg(test)]
             tests::CALLS.fetch_add(1, core::sync::atomic::Ordering::SeqCst);
-            let now = S::A::now();
             if set.has_come(&mut Within { timer: this, at }, now) {
                 this.signal.with(at, |signal, _| signal.is = Is::Set)
             }

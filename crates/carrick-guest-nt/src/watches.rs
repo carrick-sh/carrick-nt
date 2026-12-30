@@ -18,8 +18,8 @@ use crate::{
     waits::Limit,
 };
 use carrick_arch::{Arch, UserOp, UserVa};
-use carrick_kernel::{Cx, HowMany, Rack, Secret, Sleepers, Whom};
-use carrick_mem::{NoMemory, SpaceNr, Sys};
+use carrick_kernel::{Cx, GATES, HowMany, Kinds, SleepGate, Sleepers, Whom};
+use carrick_mem::{SpaceNr, Sys, TakeError};
 use carrick_nt_abi::NtStatus;
 use carrick_nt_user::Width;
 use carrick_sync::{At, Ended, RearmEnd, Top};
@@ -46,20 +46,12 @@ impl Place {
 }
 /// All that sleep like this, in every program for Windows of the machine.
 pub(crate) struct Watchers<S: Sys>(Sleepers<Place, (), S>);
-/// A function of its own, so that the kernel's stack has room for only one at a time.
-#[inline(never)]
-fn rack<S: Sys>(at: &mut At<'_, Top>) -> Result<&'static Rack<Place, (), S>, NoMemory> {
-    S::memory().keep(at, Rack::empty())
-}
 impl<S: Sys> Watchers<S> {
-    pub(crate) fn new(at: &mut At<'_, Top>, secret: Secret) -> Result<Self, NoMemory> {
-        Sleepers::new(secret, || rack(at)).map(Watchers)
-    }
-    /// There is one for each kernel.
-    #[inline(never)]
-    pub(crate) fn kept(at: &mut At<'_, Top>, secret: Secret) -> Result<&'static Self, NoMemory> {
-        let its = Self::new(at, secret)?;
-        S::memory().keep(at, its)
+    /// There is one for each kernel. It has a secret, so that no program can choose with whom it shares a queue.
+    pub(crate) fn new(kinds: &Kinds<S>, at: &mut At<'_, Top>) -> Result<Self, TakeError> {
+        let secret = kinds.random(at);
+        let gates = S::memory().keep_each(at, GATES, SleepGate::empty)?;
+        Ok(Watchers(Sleepers::new(secret, gates)))
     }
     /// Those who have slept there for the longest time look again, so many of them at most.
     pub(crate) fn wake(&self, cx: &mut Cx<'_, S>, key: Place, most: HowMany) {

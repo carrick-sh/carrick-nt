@@ -467,7 +467,7 @@ where
         // A port is closed with its handle, and nobody counts how many it has.
         return Err(Early::Unwritten);
     }
-    let room = Room::new(&mut cx.at).map_err(|_| NtStatus::STATUS_NO_MEMORY)?;
+    let room = Room::new(&mut cx.at)?;
     let copy = all.with(&mut cx.at, |all, _| all.add(room, its))?;
     cx.regs().gives([copy.as_u64(), 0]);
     Ok(())
