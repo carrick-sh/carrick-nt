@@ -1,13 +1,25 @@
 //! Slots with a function, as `runtime_calls.json` and `left_behind.json` have them, without threads.
 use carrick_nt_abi::GuestVa;
-use carrick_nt_user::{FiberSlots, FiberValues, Shared64, hides, shows};
+use carrick_nt_user::{
+    Awake, FiberSlot, FiberSlots, FiberValues, Naps, Patience, Shared64, Wakes, hides, shows,
+};
 use std::cell::RefCell;
 
 const N: usize = 4;
 type Slots = FiberSlots<Shared64, N>;
 type Row = FiberValues<Shared64, N>;
 fn slots() -> Slots {
-    Slots::new([const { Shared64::new(0) }; N])
+    Slots::new([const { FiberSlot::new(Shared64::new(0), Shared64::new(0)) }; N])
+}
+/// Whoever sleeps here would sleep for good: there is no other thread.
+struct Nobody;
+impl Naps<Shared64> for Nobody {
+    fn naps(&self, _: &Shared64, _: u32, _: Patience) -> Awake {
+        panic!("it waits for good")
+    }
+    fn wakes(&self, _: &Shared64, _: Wakes) {
+        panic!("nobody sleeps")
+    }
 }
 const FIRST: GuestVa = GuestVa::new(0x1000);
 const SECOND: GuestVa = GuestVa::new(0x2000);
@@ -19,9 +31,9 @@ fn a_slot_is_given_out_and_back() {
     let nobody = |_: GuestVa, _: u64| panic!("somebody is told");
     let plain = slots.takes(None).expect("one is free");
     row.is_set(plain, 11);
-    assert!(slots.goes_back(plain, [&row].into_iter(), nobody));
+    assert!(slots.goes_back(plain, [&row].into_iter(), &Nobody, nobody));
     assert_eq!(row.value(plain), 0, "given back");
-    let twice = slots.goes_back(plain, [&row].into_iter(), nobody);
+    let twice = slots.goes_back(plain, [&row].into_iter(), &Nobody, nobody);
     assert!(!twice, "given back twice");
     // Whoever sets a slot that nobody has finds that later.
     row.is_set(plain, 12);
@@ -42,7 +54,7 @@ fn a_thread_tells_its_values() {
     row.is_set(first, 11);
     assert!(slots.has_somebody_for(&row));
     let told = RefCell::new(Vec::new());
-    slots.ends(&row, |function, value| {
+    slots.ends(&row, &Nobody, |function, value| {
         let says = (row.value(first), row.value(second));
         told.borrow_mut().push((function, value, says));
         if function == FIRST {
@@ -53,7 +65,7 @@ fn a_thread_tells_its_values() {
     assert_eq!(told.into_inner(), expected, "who is told what");
     assert!(!slots.has_somebody_for(&row), "something is left");
 }
-/// A slot goes back, and each thread has a value there. Its function gives it back once more.
+/// A slot goes back, and each thread has a value there.
 #[test]
 fn a_slot_tells_the_values_of_all() {
     let slots = slots();
@@ -63,12 +75,11 @@ fn a_slot_tells_the_values_of_all() {
         row.is_set(slot, value)
     }
     let mut told = Vec::new();
-    let done = slots.goes_back(slot, rows.iter(), |_, value| {
-        let again = slots.goes_back(slot, rows.iter(), |_, _| panic!("told twice"));
-        told.push((value, again, rows.each_ref().map(|its| its.value(slot))))
+    let done = slots.goes_back(slot, rows.iter(), &Nobody, |_, value| {
+        told.push((value, rows.each_ref().map(|its| its.value(slot))))
     });
     assert!(done);
-    let expected = [(21, false, [0, 0, 23]), (23, false, [0, 0, 0])];
+    let expected = [(21, [0, 0, 23]), (23, [0, 0, 0])];
     assert_eq!(told, expected, "who is told what");
 }
 /// Null is hidden too, and each pointer comes back.
@@ -85,7 +96,7 @@ fn a_hidden_pointer_comes_back() {
 /// Calls the function once, and never comes back from there.
 fn never_comes_back(slots: &Slots, row: &Row, meanwhile: impl Fn()) {
     let once = std::panic::AssertUnwindSafe(|| {
-        slots.ends(row, |_, _| {
+        slots.ends(row, &Nobody, |_, _| {
             meanwhile();
             std::panic::resume_unwind(Box::new(()))
         })
@@ -103,14 +114,14 @@ fn a_function_that_never_comes_back() {
     row.is_set(second, 11);
     never_comes_back(&slots, &row, || row.is_set(first, 5));
     let told = RefCell::new(Vec::new());
-    slots.ends(&row, |function, value| {
+    slots.ends(&row, &Nobody, |function, value| {
         told.borrow_mut().push((function, value))
     });
     let expected = [(FIRST, 5), (SECOND, 11)];
     assert_eq!(told.into_inner(), expected, "who is told what");
     row.is_set(second, 11);
     never_comes_back(&slots, &row, || ());
-    row.is_free_again();
+    row.is_free_again(&Nobody);
     assert!(row.is_mine_now(), "the next thread");
     assert_eq!(
         row.value(second),
@@ -127,7 +138,7 @@ fn a_later_function_sets_an_earlier_slot() {
     let second = slots.takes(Some(SECOND)).expect("one is free");
     row.is_set(first, 11);
     row.is_set(second, 111);
-    slots.ends(&row, |function, _| {
+    slots.ends(&row, &Nobody, |function, _| {
         if function == SECOND {
             row.is_set(first, 12)
         }
@@ -146,7 +157,7 @@ fn a_function_sets_a_slot_that_was_never_set() {
     let first = slots.takes(Some(FIRST)).expect("one is free");
     let second = slots.takes(Some(SECOND)).expect("one is free");
     row.is_set(first, 11);
-    slots.ends(&row, |function, _| {
+    slots.ends(&row, &Nobody, |function, _| {
         if function == FIRST {
             row.is_set(second, 99)
         }
@@ -169,4 +180,86 @@ fn a_value_stays_until_its_function_has_come_back() {
     assert!(slots.has_somebody_for(&row));
     row.is_set(slot, 12);
     assert_eq!(row.value(slot), 12, "set anew");
+}
+fn waits_for_good(does: impl FnOnce()) {
+    let once = std::panic::AssertUnwindSafe(does);
+    let why = std::panic::catch_unwind(once).expect_err("it comes back");
+    assert_eq!(why.downcast_ref(), Some(&"it waits for good"));
+}
+/// As its thread ends, and as somebody gives the slot back. On Windows neither ever ends (`slot_leaves-itself.json`), and here nothing guards a program against that.
+#[test]
+fn a_function_that_gives_its_own_slot_back_waits_for_itself() {
+    let nobody = |_: GuestVa, _: u64| panic!("told twice");
+    for at_the_end in [true, false] {
+        let slots = slots();
+        let row = Row::default();
+        let slot = slots.takes(Some(FIRST)).expect("one is free");
+        row.is_set(slot, 11);
+        let gives = |_: GuestVa, _: u64| {
+            slots.goes_back(slot, [&row].into_iter(), &Nobody, nobody);
+        };
+        waits_for_good(|| {
+            if at_the_end {
+                slots.ends(&row, &Nobody, gives)
+            } else {
+                slots.goes_back(slot, [&row].into_iter(), &Nobody, gives);
+            }
+        })
+    }
+}
+/// As its thread ends, a function gives another slot back. It hears that slot's value itself, and nobody waits (`slot_others.json`).
+#[test]
+fn a_function_gives_another_slot_back() {
+    let slots = slots();
+    let row = Row::default();
+    let first = slots.takes(Some(FIRST)).expect("one is free");
+    let second = slots.takes(Some(SECOND)).expect("one is free");
+    row.is_set(first, 11);
+    row.is_set(second, 21);
+    let told = RefCell::new(Vec::new());
+    let hears = |function, value| told.borrow_mut().push((function, value));
+    slots.ends(&row, &Nobody, |function, value| {
+        hears(function, value);
+        assert!(slots.goes_back(second, [&row].into_iter(), &Nobody, hears))
+    });
+    assert_eq!(told.into_inner(), [(FIRST, 11), (SECOND, 21)]);
+}
+/// The function sets its slot, and never comes back. What counts for the next time is what the slot says then, and 0 is nothing to tell (`slot_exits-twelve.json`, `slot_exits-zero.json`).
+#[test]
+fn what_a_function_sets_is_what_it_hears_next() {
+    for (sets, hears) in [(12, vec![12]), (0, vec![])] {
+        let slots = slots();
+        let row = Row::default();
+        let slot = slots.takes(Some(FIRST)).expect("one is free");
+        row.is_set(slot, 11);
+        never_comes_back(&slots, &row, || row.is_set(slot, sets));
+        assert_eq!(slots.has_somebody_for(&row), sets != 0);
+        let told = RefCell::new(Vec::new());
+        slots.ends(&row, &Nobody, |_, value| told.borrow_mut().push(value));
+        assert_eq!(told.into_inner(), hears, "it hears another value again");
+    }
+}
+/// A function ends its thread. Whoever gives the slot back waits, for as long as the thread is there. Once it's gone, the slot's next owner hears nothing of its value.
+#[test]
+fn the_next_owner_of_a_slot_hears_nothing_of_an_old_value() {
+    let begins = || {
+        let (slots, row) = (slots(), Row::default());
+        let slot = slots.takes(Some(FIRST)).expect("one is free");
+        assert!(row.is_mine_now());
+        row.is_set(slot, 11);
+        never_comes_back(&slots, &row, || ());
+        (slots, row, slot)
+    };
+    let nobody = |_: GuestVa, _: u64| panic!("somebody is told");
+    let (slots, row, slot) = begins();
+    waits_for_good(|| {
+        slots.goes_back(slot, [&row].into_iter(), &Nobody, nobody);
+    });
+    let (slots, row, slot) = begins();
+    row.is_free_again(&Nobody);
+    assert!(slots.goes_back(slot, [&row].into_iter(), &Nobody, nobody));
+    assert_eq!(slots.takes(Some(SECOND)), Some(slot));
+    assert!(row.is_mine_now(), "the next thread");
+    assert_eq!(row.value(slot), 0);
+    slots.ends(&row, &Nobody, nobody)
 }

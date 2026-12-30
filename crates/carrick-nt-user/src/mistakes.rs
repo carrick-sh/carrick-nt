@@ -292,10 +292,29 @@ carrick_wire::mistakes! {
         "carrick-nt-user a_later_function_sets_an_earlier_slot" says "the next thread finds what a later function has set",
         "carrick-nt-user a_function_sets_a_slot_that_was_never_set" says "the next thread finds what was set behind the reach",
     ];
-    /// A slot's function ends its thread, and the next thread that gets the row still sees the value that was being told.
-    ADeadThreadsValueIsShown => ["carrick-nt-user a_function_that_never_comes_back" says "the next thread finds the value of one that is gone"];
     /// A slot's function ends its thread, and the value isn't told again when the thread's end begins anew.
     AnUnfinishedValueIsLost => ["carrick-nt-user a_function_that_never_comes_back" says "who is told what"];
+    /// A thread is gone that has ended itself in a slot's function, and its row still says that it's in there. Whoever gives the slot back waits for good, and the next thread finds the value.
+    ADeadThreadIsInAFunction => [
+        "carrick-nt-user told::model::nobody_waits_for_a_thread_that_is_gone" says "deadlock",
+        "carrick-nt-user a_function_that_never_comes_back" says "the next thread finds the value of one that is gone",
+    ];
+    /// A thread takes its value before it says that it comes to the slot's function. Whoever gives the slot back between the two finds neither, and is back while the function runs.
+    AFunctionBeginsInSecret => ["carrick-nt-user told::model::a_value_is_told_once" says "the function runs, and its slot is back already"];
+    /// A thread leaves a slot's function and wakes nobody. Whoever gives the slot back sleeps for good.
+    AFunctionIsLeftInSilence => ["carrick-nt-user told::model::a_value_is_told_once" says "deadlock"];
+    /// Whoever gives a slot back sees that the function runs, and says in the row that it waits without looking whether that is still so.
+    SomebodyWaitsWithoutALook => ["carrick-nt-user told::model::a_value_is_told_once" says "deadlock"];
+    /// Whoever gives a slot back finds no value, and doesn't look whether its thread is in the function with it.
+    AValueThatIsGoneIsForgotten => ["carrick-nt-user told::model::a_value_is_told_once" says "the function runs, and its slot is back already"];
+    /// A slot's function ends its thread while somebody waits for the slot. The thread comes out of the function for a moment before the value is told again, and the other one misses it.
+    AnEndBeginsAnewUnseen => ["carrick-nt-user told::model::nobody_misses_a_function_that_begins_anew" says "the function runs, and its slot is back already"];
+    /// A slot has come back, and whoever has waited for that sleeps on.
+    ASlotComesBackInSilence => ["carrick-nt-user told::model::two_give_one_slot_back" says "deadlock"];
+    /// Somebody waits until its slot has come back, and wakes for another reason, such as another slot. It's back too early.
+    AnyWakeIsTheRightOne => ["carrick-nt-user told::model::another_slot_comes_back_meanwhile" says "it's back too early"];
+    /// Somebody waits until its slot has come back. That was given out anew since, and is going back again, and it waits for that as well.
+    ALaterReturnIsWaitedFor => ["carrick-nt-user told::model::the_same_slot_goes_back_again_meanwhile" says "deadlock"];
     /// `EncodePointer` gives back what it got.
     APointerIsntHidden => ["carrick-nt-user a_hidden_pointer_comes_back" says "anybody can see it"];
     /// A thread has entered a critical section twice and leaves once, and somebody else gets it.
