@@ -408,6 +408,21 @@ fn a_function_can_be_sent_on() {
         text,
         "a function that it needs is sent on to `says` of carrick_b.dll, and no list of imports names that library"
     );
+    // The last point divides: `a.b.says` is `says` in the file `a.b` (`late_ends.json`).
+    for (b, name) in [
+        ("carrick.b", "carrick.b.says"),
+        ("carrick_b.dll", "carrick_b.dll.says"),
+        ("carrick.b", "carrick.b.#7"),
+    ] {
+        let a = to(name, &[(b, &[])]);
+        let path = format!("app/{b}");
+        let all = [
+            own(),
+            ("app/carrick_a.dll", a),
+            (path.as_str(), library(&[], RETURNS).file()),
+        ];
+        assert_eq!(starts(&all), Ok(()), "a point in the library's name");
+    }
     // The other one is there, and hasn't got it, or offers nothing at all.
     let nothing = Small {
         offers: Offers::Nothing,

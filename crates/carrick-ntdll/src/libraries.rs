@@ -441,7 +441,8 @@ unsafe extern "system" fn carrick_find_function(
         Err(why) => why,
     }
 }
-/// Whoever wants one of a late library that is just beginning waits until it has begun. For any other one nobody waits (`late_ends.json`).
+/// Whoever wants one of a late library that is just beginning waits until it has begun. For any other one nobody waits (`late_ends.json`), and
+/// one that is going isn't found any more, not even by itself.
 fn function(module: GuestVa, wanted: Called<'_>) -> Result<GuestVa, Win32Error> {
     let mut all = from_the_start().iter();
     let its = if module.is_null() {

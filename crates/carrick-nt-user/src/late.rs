@@ -7,7 +7,8 @@
 //! - **Up:** anybody, for a library that has begun, and never from 0. So whoever is up knows that the library stays.
 //! - **Down:** anybody, but only the lock's owner to 0. From there nobody comes up again.
 //! - **Whoever reads in a library shares a small lock,** as for the address of a function, and no library's function ever runs under that one. Whoever has it reads only where [`is_open`] says yes.
-//!   For any other library it lets go, and takes the lock for the table. So only a question about a library that is just beginning or going waits for a library's function (`late_ends.json`).
+//!   For any other library it lets go, and takes the lock for the table. So only a question about a library that is just beginning waits for a library's function (`late_ends.json`).
+//!   One that is going isn't found any more, not even by itself.
 //!   A library leaves the table with the small lock taken alone, and its memory goes after that.
 //! - **No reader counts.** So the last free is over only when the library has heard its end.
 //! - **Once the program ends, nothing goes any more** ([`Table::end`]). A free says yes and changes nothing, and who comes only then doesn't hear of the end.
