@@ -708,11 +708,11 @@ unsafe extern "system" fn captured(told: *mut Told) -> u64 {
     let from = Registers::of(from);
     let found = traces(from, wanted, &known, known.stack, &mut read, |nth, at| {
         // SAFETY: the program says that it has room for so many.
-        unsafe { to.add(nth.into()).write_unaligned(at.0) }
+        unsafe { to.add(nth.into()).write(at.0) }
     });
     if !sum.is_null() {
         // SAFETY: as above.
-        unsafe { sum.write_unaligned(found.sum) }
+        unsafe { sum.write(found.sum) }
     }
     found.count.into()
 }
