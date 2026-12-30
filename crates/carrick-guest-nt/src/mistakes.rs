@@ -350,6 +350,8 @@ carrick_wire::mistakes! {
     NullInAListIsAHandle => ["carrick-guest-nt objects::tests::a_child_gets_what_is_marked" says "null in a list means nothing"];
     /// A program says that the description of a new one has more bytes than any may have, and the kernel begins with it.
     ADescriptionHasNoLimit => ["carrick-nt a_new_programs_description_is_looked_at_first" says "a byte too many"];
+    /// There's no room for a new program, and all its handles are given back at once.
+    TheHandlesGoAtOnce => ["carrick-guest-nt objects::tests::a_child_gets_what_is_marked" says "its handles have gone at once"];
     /// A handle that goes along to a new program doesn't count as a step.
     OnlyANullIsAStep => ["carrick-guest-nt objects::tests::a_child_gets_what_is_marked" says "a handle is a step"];
     /// A null in a list for a new program doesn't count as a step.
@@ -370,6 +372,20 @@ carrick_wire::mistakes! {
     AThreadElsewhereRunsOn => ["carrick-nt a_program_starts_and_ends_another" says "its thread's code"];
     /// A program is said to be over while the ends of its pipes are still open.
     AnEndIsToldBeforeThePipes => ["carrick-nt a_pipe_is_over_with_its_program" says "somebody still has the other end"];
+    /// An instruction of a new program fails, and the program goes on where its maker would.
+    AFailureGoesToTheMakersPlace => ["carrick-nt a_new_program_has_its_own_place_for_failures" says "it goes on where its own list says"];
+    /// Whoever starts two programs gives the second one the handles of the first.
+    ANewProgramsHandlesAreMarked => ["carrick-nt a_new_programs_handles_arent_marked" says "it has a handle of the first one"];
+    /// A port that is marked goes to a new program, and ends with that one's handle.
+    AMarkedPortGoesAlong => ["carrick-nt a_port_stays_with_its_program" says "the new program has the port too"];
+    /// A new program has a handle of a mutex, and the name goes with its maker's.
+    ACopyHasNoName => ["carrick-nt a_name_stays_with_a_copied_handle" says "the new program still has it"];
+    /// Whoever asks for the times of a program that runs hears its own.
+    TheAskersTimeIsEverybodys => ["carrick-nt a_running_programs_times_are_its_own" says "it had a CPU for longer than in its whole life"];
+    /// `bInheritHandles` is 0, and all that are marked go along.
+    MarkedHandlesGoUnasked => ["carrick-nt nothing_goes_along_unasked" says "it has a handle that nobody has given it"];
+    /// Somebody makes a mutex and has it at once, but there's no place for the handle. Nobody ever gets it again.
+    AMutexWithoutAHandleStays => ["carrick-guest-nt mutexes::tests::a_mutex_without_a_handle_is_free" says "somebody still has it"];
     /// Each program has names of its own, so a mutex of one is never found by another.
     NamesAreForOneProgram => ["carrick-nt a_name_is_known_to_all_programs_of_a_container" says "the other program finds it"];
     /// All handles of a mutex are closed, and its name still finds it.

@@ -53,7 +53,7 @@ pub struct Nt<S: Sys> {
     pub(crate) timers_there: Locked<There, ObjectL, S>,
     watchers: Watchers<S>,
     /// One for each container.
-    clocks: ClockPages<S, Face>,
+    pub(crate) clocks: ClockPages<S, Face>,
 }
 impl<S: Sys> Nt<S> {
     pub fn new(kinds: &Kinds<S>, at: &mut At<'_, Top>) -> Result<Self, TakeError> {
@@ -97,7 +97,7 @@ impl<S: Sys> Nt<S> {
             kind: self,
             object,
             number,
-            handles: Locked::new(has.handles),
+            handles: Locked::new(Handles::none()),
             handlers: Locked::new(Handlers::none()),
             tables: Locked::new(Tables::none()),
             regions: Locked::new(Regions::none()),
@@ -113,34 +113,49 @@ impl<S: Sys> Nt<S> {
         };
         Ref::new(at, &self.processes, process)
     }
-    /// A program with its first thread, whoever starts it.
+    /// A program with its first thread, whoever starts it. It gets `its` handles last. If there is no room for it, they are still there, so the caller can give them back in portions.
     pub(crate) fn begins(
         &'static self,
         at: &mut At<'_, Top>,
         has: BeginsWith<S>,
+        its: &mut Handles<S>,
     ) -> Result<Begun<S>, TakeError>
     where
         <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
     {
+        let (process, thread) = self.with_a_thread(at, has, its)?;
+        Ok(Begun {
+            process: process.clone(),
+            thread: thread.object.clone(),
+            roles: Roles {
+                process: as_dyn!(process, dyn ProcessRole<S>),
+                thread: as_dyn!(thread, dyn ThreadRole<S>),
+            },
+        })
+    }
+    pub(crate) fn with_a_thread(
+        &'static self,
+        at: &mut At<'_, Top>,
+        has: BeginsWith<S>,
+        its: &mut Handles<S>,
+    ) -> Result<WithAThread<S>, TakeError> {
+        if wrong!(TheHandlesGoAtOnce) {
+            drop(core::mem::replace(its, Handles::none()))
+        }
         let process = self.new_process(at, has)?;
         let (object, number) = self.new_thread(at, Starts::AtOnce, &process.object)?;
         let thread = NtThread {
             process: process.clone(),
-            object: object.clone(),
+            object,
             number,
             memory: None,
             #[cfg(carrick_planted)]
             maker: None,
         };
         let thread = Ref::new(at, &self.threads, thread)?;
-        Ok(Begun {
-            process: process.clone(),
-            thread: object,
-            roles: Roles {
-                process: as_dyn!(process, dyn ProcessRole<S>),
-                thread: as_dyn!(thread, dyn ThreadRole<S>),
-            },
-        })
+        // Nobody else knows the program yet.
+        (process.handles).with(at, |all, _| core::mem::swap(all, its));
+        Ok((process, thread))
     }
     /// Its timers wait, each in a CPU's clock.
     pub(crate) fn shows(&self, idle: &mut AllIdle<'_, S>) -> Result<(), Finding> {
@@ -149,13 +164,13 @@ impl<S: Sys> Nt<S> {
 }
 /// What a program has when it begins, and doesn't get from its list of parts. A program that starts another one never says any of this itself.
 pub(crate) struct BeginsWith<S: Sys> {
-    pub(crate) handles: Handles<S>,
     /// These two belong to its container.
     pub(crate) clock: ClockMemory<S, Face>,
     pub(crate) session: Ref<Session<S>>,
     pub(crate) image: Option<Node<S>>,
     pub(crate) exceptions: UserVa,
 }
+type WithAThread<S> = (Ref<NtProcess<S>>, Ref<NtThread<S>>);
 /// A program that nobody can see yet.
 pub(crate) struct Begun<S: Sys> {
     pub(crate) process: Ref<NtProcess<S>>,
@@ -184,14 +199,14 @@ where
         what: &Launch<S>,
     ) -> Result<Roles<S>, StartError> {
         let start = Start::of(&what.payload).ok_or(StartError::BadProgram)?;
+        let mut its = first_handles(at, what)?;
         let has = BeginsWith {
-            handles: first_handles(at, what)?,
             clock: self.clocks.new_page(at)?,
             session: Ref::new(at, &self.sessions, Session::new())?,
             image: what.image.and_then(|image| Node::root_of(image).ok()),
             exceptions: start.exceptions,
         };
-        Ok(self.begins(at, has)?.roles)
+        Ok(self.begins(at, has, &mut its)?.roles)
     }
     fn audit(&self, idle: &mut AllIdle<'_, S>) -> Result<(), Finding> {
         idle.each(&self.threads, |thread, idle| {
@@ -547,7 +562,8 @@ impl<S: Sys> ProcessRole<S> for NtProcess<S> {
         let used = last.spent().usage;
         if wrong!(AnEndIsToldBeforeThePipes) {
             self.object.is_over(&mut last.at(), code, used);
-            // Whoever hears of it has time to look.
+            // Whoever hears of it has time to look. Without that nobody would notice for certain: this CPU closes what is on its list as soon as
+            // the kernel is through with this thread, and that takes less time than another CPU needs to wake up and read.
             for _ in 0..200_000 {
                 core::hint::spin_loop()
             }

@@ -277,13 +277,20 @@ const LIST: u64 = DATA + 8 * PAGE as u64;
 const WAITS_LONG: u64 = 60_000;
 /// A program that makes these calls, as the list that another one gives to the kernel. Nothing of it is in the caller's file.
 fn list_of(all: &[Asks]) -> Vec<u8> {
+    list_that_hears(makes_calls(), &[], all)
+}
+/// Where a new program has a page of its own for what `hears`. In [`program`] nothing is there.
+const ITS_HEARS: u64 = CODE + 4 * PAGE as u64;
+/// The same with other code, and `hears` is where it goes on after a failed instruction.
+fn list_that_hears(code: &[u8], hears: &[u8], all: &[Asks]) -> Vec<u8> {
     let of_a_page = |mut bytes: Vec<u8>| {
         bytes.resize(bytes.len().next_multiple_of(PAGE), 0);
         bytes
     };
     let block = [0u64, 0, 0, 0, 0, 0, THREAD];
     let its = [
-        (CODE, 1, false, of_a_page(makes_calls().to_vec())),
+        (CODE, 1, false, of_a_page(code.to_vec())),
+        (ITS_HEARS, 1, false, of_a_page([hears, &[0]].concat())),
         (STACK, 16, true, Vec::new()),
         (THREAD, 1, true, of_a_page(bytes_of(&block).to_vec())),
         (DATA, 4, true, of_a_page(the_calls(all))),
@@ -315,7 +322,7 @@ fn with_parts(parts: &[Part], own: &[u8]) -> Vec<u8> {
         sp: place(FIRST_SP),
         entry: place(DATA),
         thread: place(THREAD),
-        exceptions: place(CODE),
+        exceptions: place(ITS_HEARS),
     };
     let mut all = vec![0; Image::len(parts, own).expect("a length")];
     Image::write(start, parts, own, &mut all).expect("a good list");
@@ -323,12 +330,20 @@ fn with_parts(parts: &[Part], own: &[u8]) -> Vec<u8> {
 }
 /// A program that makes these calls and has this list. Whoever starts the new one gives [`BLOCKS`] to the kernel: handles that are marked go along.
 fn with_a_list(all: &[Asks], list: &[u8]) -> LaunchSpec {
+    with_a_list_and(makes_calls(), 1, all, list)
+}
+/// The same with this code in front, and `along` says which handles go along.
+fn with_a_list_and(code: &[u8], along: u64, all: &[Asks], list: &[u8]) -> LaunchSpec {
     let mut data = the_calls(all);
     data.resize((BLOCKS - DATA) as usize, 0);
-    data.extend([LIST, list.len() as u64, 1, 0, 0].iter().flat_map(bytes_of));
+    data.extend(
+        [LIST, list.len() as u64, along, 0, 0]
+            .iter()
+            .flat_map(bytes_of),
+    );
     data.resize((LIST - DATA) as usize, 0);
     data.extend(list);
-    program(makes_calls(), DATA, THREAD, &data)
+    program(code, DATA, THREAD, &data)
 }
 fn starts() -> Asks {
     asks(NtServiceId::StartsProgram, [BLOCKS])
@@ -544,6 +559,177 @@ fn a_name_is_known_to_all_programs_of_a_container() {
             assert_eq!(its.more[1][0], SECOND);
             assert_eq!(its.more[4], [FIRST, 0], "its last handle has gone");
         }
+        nothing_is_left(machine);
+    })
+}
+/// The caller marks its handle of a mutex, starts a program that sleeps, and closes its own. The name is there for as long as the new program is.
+#[test]
+fn a_name_stays_with_a_copied_handle() {
+    alone(|| {
+        let machine = machine(2);
+        let name = asks(NtServiceId::MakesMutex, [0, CODE, 4, 0]);
+        let close = asks(NtServiceId::NtClose, [FIRST]);
+        let all = [
+            name,
+            asks(NtServiceId::MarksHandle, [FIRST, 1]),
+            starts(),
+            close,
+            name,
+            close,
+            ends(SECOND, 5),
+            waits_for(SECOND),
+            name,
+        ];
+        let its = found(
+            &all,
+            run(&machine, with_a_list(&all, &list_of(&[sleeps()]))),
+        );
+        expect(&its, &[(GOOD_CALL, "it goes well"); 9]);
+        let was_there = [0usize, 4, 8].map(|nth| its.more[nth]);
+        assert_eq!(was_there[0], [FIRST, 0], "nobody has it yet");
+        assert_eq!(was_there[1], [FIRST, 1], "the new program still has it");
+        assert_eq!(was_there[2], [FIRST, 0], "its last handle has gone");
+        nothing_is_left(machine);
+    })
+}
+// The first instruction fails.
+code!(fails, "ud2");
+// It ends with 42, whatever has failed.
+code!(
+    ends_with_42,
+    "mov r10, -1",
+    "mov edx, 42",
+    "mov eax, 1",
+    "syscall",
+    "ud2",
+);
+/// In the caller's memory something else is at that place, and in the new program nothing is where the caller goes on.
+#[test]
+fn a_new_program_has_its_own_place_for_failures() {
+    alone(|| {
+        let machine = machine(2);
+        let all = [
+            starts(),
+            waits_for(FIRST),
+            asks(NtServiceId::TellsProcess, [FIRST]),
+        ];
+        let list = list_that_hears(fails(), ends_with_42(), &[]);
+        let its = found(&all, run(&machine, with_a_list(&all, &list)));
+        expect(&its, &[(GOOD_CALL, "it goes well"); 3]);
+        assert_eq!(its.more[2][0], 42, "it goes on where its own list says");
+        nothing_is_left(machine);
+    })
+}
+/// Two new programs, one after the other. All marked handles go along, and neither has the numbers under which its maker knows the first one.
+#[test]
+fn a_new_programs_handles_arent_marked() {
+    alone(|| {
+        const NOBODYS: u64 = NtStatus::STATUS_INVALID_HANDLE.0 as u64;
+        let machine = machine(2);
+        let child = [FIRST, SECOND].map(|its| asks(NtServiceId::NtClose, [its]));
+        let all = [starts(), waits_for(FIRST), starts(), waits_for(24)];
+        let mut output = run(&machine, with_a_list(&all, &list_of(&child)));
+        assert_eq!(output.stderr.bytes.len(), 3 * PAGE);
+        for of_a_child in output
+            .stderr
+            .bytes
+            .drain(..2 * PAGE)
+            .as_slice()
+            .chunks(PAGE)
+        {
+            let answers = [word(of_a_child), word(&of_a_child[24..])];
+            assert_eq!(answers, [NOBODYS; 2], "it has a handle of the first one");
+        }
+        let its = found(&all, output);
+        expect(&its, &[(GOOD_CALL, "it goes well"); 4]);
+        assert_eq!([its.more[0], its.more[2]], [[FIRST, SECOND], [24, 28]]);
+        nothing_is_left(machine);
+    })
+}
+/// A port has one handle only. The caller marks it, and can still use it after the new program has ended.
+#[test]
+fn a_port_stays_with_its_program() {
+    alone(|| {
+        let machine = machine(2);
+        let child = [asks(NtServiceId::NtClose, [FIRST])];
+        let all = [
+            asks(NtServiceId::MakesPort, []),
+            asks(NtServiceId::MarksHandle, [FIRST, 1]),
+            starts(),
+            waits_for(SECOND),
+            asks(NtServiceId::PutsPacket, [FIRST, 1, 2, 3]),
+        ];
+        let mut output = run(&machine, with_a_list(&all, &list_of(&child)));
+        let page = output.stderr.bytes.drain(..PAGE).collect::<Vec<_>>();
+        assert_eq!(
+            word(&page) as u32,
+            NtStatus::STATUS_INVALID_HANDLE.0,
+            "the new program has the port too"
+        );
+        let its = found(&all, output);
+        expect(&its, &[(GOOD_CALL, "it goes well"); 5]);
+        nothing_is_left(machine);
+    })
+}
+/// The three handles that the caller began with are marked. The new program has none of them, so nobody ever sees what it writes.
+#[test]
+fn nothing_goes_along_unasked() {
+    alone(|| {
+        let machine = machine(2);
+        let all = [starts(), waits_for(FIRST)];
+        let output = run(
+            &machine,
+            with_a_list_and(makes_calls(), 0, &all, &list_of(&[])),
+        );
+        assert_eq!(
+            output.stderr.bytes.len(),
+            PAGE,
+            "it has a handle that nobody has given it"
+        );
+        expect(&found(&all, output), &[(GOOD_CALL, "it goes well"); 2]);
+        nothing_is_left(machine);
+    })
+}
+// It has a CPU for a while, about a tenth of a second, and then goes on with what lies behind it.
+code!(is_busy, "mov eax, 300000000", "2: dec eax", "jnz 2b");
+/// The caller has had a CPU for a while, and the new program sleeps nearly at once. A program never had a CPU for longer than at its end.
+#[test]
+fn a_running_programs_times_are_its_own() {
+    alone(|| {
+        const TIMES: u64 = ROOM + 3000;
+        let machine = machine(2);
+        let tell = |of, nth: u64| asks(NtServiceId::TellsTimes, [of, TIMES + 32 * nth]);
+        let all = [
+            tell(u64::MAX, 0),
+            starts(),
+            tell(FIRST, 1),
+            ends(FIRST, 5),
+            waits_for(FIRST),
+            tell(FIRST, 2),
+        ];
+        let code = [is_busy(), makes_calls()].concat();
+        let its = found(
+            &all,
+            run(
+                &machine,
+                with_a_list_and(&code, 1, &all, &list_of(&[sleeps()])),
+            ),
+        );
+        expect(&its, &[(GOOD_CALL, "it goes well"); 6]);
+        let times = [0u64, 1, 2].map(|nth| {
+            let at = TIMES + 32 * nth;
+            let ([began, ended], [kernel, user]) = (its.block(at), its.block(at + 16));
+            (began, ended, kernel + user)
+        });
+        let [own, running, over] = times;
+        assert!(running.0 > own.0, "{times:?}: it began after its maker");
+        assert_eq!((running.1, own.1), (0, 0), "both run");
+        assert!(
+            running.2 <= over.2,
+            "{times:?}: it had a CPU for longer than in its whole life"
+        );
+        assert_eq!(over.0, running.0, "{times:?}: it began once");
+        assert!(over.1 >= over.0, "{times:?}: it has ended");
         nothing_is_left(machine);
     })
 }

@@ -144,6 +144,14 @@ impl<S: Sys> Handles<S> {
             promised: 0,
         }
     }
+    /// There's nothing in it, and it has no place for anything.
+    #[cfg(test)]
+    pub(crate) fn full() -> Self {
+        Handles {
+            there: Slot::LAST.0,
+            ..Self::none()
+        }
+    }
     /// The lowest one that is free. It stays so for as long as the caller has the list.
     pub(crate) fn free(&self) -> Result<Slot, NtStatus> {
         let full = NtStatus::STATUS_INSUFFICIENT_RESOURCES;
@@ -166,7 +174,12 @@ impl<S: Sys> Handles<S> {
     pub(crate) fn keeps(&mut self, two: [(Room<S>, Object<S>); 2]) -> [NtHandle; 2] {
         self.drops();
         two.map(|(room, object)| {
-            let handle = self.add(room, object);
+            let along = if wrong!(ANewProgramsHandlesAreMarked) {
+                GoesAlong::Yes
+            } else {
+                GoesAlong::No
+            };
+            let handle = self.add_marked(room, object, along);
             must(handle.ok(), "a promised place is taken")
         })
     }
