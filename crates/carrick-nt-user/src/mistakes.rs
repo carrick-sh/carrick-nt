@@ -324,13 +324,13 @@ carrick_wire::mistakes! {
     /// `GetModuleHandleExW` with a flag that has no name, or with two that don't go together, finds something.
     AnyFlagFindsALibrary => ["carrick-nt-user a_library_is_looked_for_as_on_windows" says "nobody can mean that"];
     /// A provider's mark isn't looked at, so one of events gives random bytes too.
-    EveryProviderHasEverything => ["carrick-nt-user a_handle_is_only_for_its_own_calls" says "one of events has random bytes"];
+    EveryProviderHasEverything => ["carrick-nt-user a_handle_is_only_for_its_own_calls" says "a handle without a mark"];
     /// A program asks for a provider with a place for keys, and gets one that has none.
     EveryKindProvides => ["carrick-nt-user only_one_kind_provides" says "somebody would look for keys"];
     /// A provider is given back with a flag that nobody has, and the program doesn't hear of that.
     AFlagOfTheEndIsNoError => ["carrick-nt-user only_one_kind_provides" says "a flag as it's given back"];
     /// A program says of its events what nobody can keep, and hears that it's done.
-    AProviderTakesEverything => ["carrick-nt-user events_have_only_a_name" says "class 99"];
+    AProviderTakesEverything => ["carrick-nt-user events_have_only_a_name" says "class 0"];
     /// A program leaves out the first frames of its stack, and gets them.
     NoFrameIsSkipped => ["carrick-nt-user a_program_says_which_part_it_wants" says "without the first 1"];
     /// A frame's caller lies below it, and the way up goes round in a circle until it has taken too many steps.
