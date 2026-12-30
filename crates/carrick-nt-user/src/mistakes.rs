@@ -148,8 +148,14 @@ carrick_wire::mistakes! {
     TheFirstOneGoesFirst => ["carrick-nt-user late::model::the_program_ends" says "what it needs has ended"];
     /// A thread has ended in the middle of a load, and the next one finds the library as if it could begin.
     NobodyLooksWhatIsLeft => ["carrick-nt-user late::model::a_thread_ends_in_the_middle" says "none is left behind"];
-    /// A library's function loads one that needs this library, and then says no.
-    ALoadNeedsWhatHasNotBegun => ["carrick-nt-user late::model::a_function_loads_another_one" says "it goes on without what it needs"];
+    /// A library's function loads one that needs this very library, and that one begins at once.
+    NobodyWaitsForWhatIsBeginning => ["carrick-nt-user late::model::a_function_loads_what_it_belongs_to" says "it goes on without what it needs"];
+    /// An inner load has passed over one, and the outermost load forgets that one.
+    NobodyBeginsWhatWasPassedOver => ["carrick-nt-user late::model::a_function_loads_another_one" says "it never begins"];
+    /// An inner load begins also what nobody has asked it for.
+    AnInnerLoadBeginsAll => ["carrick-nt-user late::model::an_inner_load_begins_what_it_wants" says "only what it wants"];
+    /// One says no, and another one that needs it stays for good.
+    WhoeverNeedsItStays => ["carrick-nt-user late::model::a_load_fails" says "it's there and nobody wants it"];
     /// Three counts lie in one word, and one that is full runs into the next.
     ACountRunsIntoItsNeighbour => ["carrick-nt-user late::model::each_count_has_an_end" says "the others stay as they are"];
     /// A text has as many letters as there is room for, and its zero is written behind that.

@@ -93,6 +93,8 @@ pub trait Table {
     fn stage(&self, its: Self::Its) -> Stage;
     /// It's this far now.
     fn moves(&mut self, its: Self::Its, to: Stage);
+    /// Whether `its` can't run without `other`, which its own file names.
+    fn needs(&self, its: Self::Its, other: Self::Its) -> bool;
     /// Who wants it to stay.
     fn count(&self, its: Self::Its) -> Count;
     /// The count becomes `to` if it's still `from`. Whether it was. In one step for everybody.
@@ -249,43 +251,98 @@ fn latest<T: Table>(table: &T, wanted: impl Fn(&T, &T::Its) -> bool) -> Option<T
         all.max_by_key(|its| table.born(*its))
     }
 }
-/// Which one of a load begins now: what is needed came before whoever needs it. `since` is the first one of this load.
-pub fn next_to_begin<T: Table>(table: &mut T, since: Born) -> Option<T::Its> {
-    let waits = |its: &T::Its| table.stage(*its) == Stage::Bound && table.born(*its) >= since;
+/// A table has no more than this.
+pub const MOST: usize = 256;
+/// Some of a table's libraries, by their places in it. The table must not change meanwhile.
+struct Those([bool; MOST]);
+impl Those {
+    /// `wanted`, and all that it needs and that hasn't begun, also what that needs.
+    fn that_wait_for<T: Table>(table: &T, wanted: T::Its) -> Those {
+        let waits = |its: &(usize, T::Its)| table.stage(its.1) == Stage::Bound;
+        let mut some = Those([false; MOST]);
+        for (at, _) in table.all().enumerate().filter(|its| its.1 == wanted) {
+            some.adds(at)
+        }
+        loop {
+            let mut is_new = false;
+            for (at, its) in table.all().enumerate().filter(waits) {
+                if !some.has(at) {
+                    continue;
+                }
+                for (other, its_need) in table.all().enumerate().filter(waits) {
+                    if table.needs(its, its_need) && !some.has(other) {
+                        some.adds(other);
+                        is_new = true
+                    }
+                }
+            }
+            if !is_new {
+                return some;
+            }
+        }
+    }
+    fn adds(&mut self, at: usize) {
+        if let Some(its) = self.0.get_mut(at) {
+            *its = true
+        }
+    }
+    fn has(&self, at: usize) -> bool {
+        self.0.get(at).is_some_and(|its| *its)
+    }
+}
+/// Which one begins now, in a load of `wanted`. All that it needs has begun. If there is a choice, it's the one that came first.
+///
+/// **A library's own function can load others while it begins.** That inner load begins what it wants and what that needs, also if an outer one has brought it. It passes over what is
+/// beginning already, and what waits for that, and it says yes all the same. Whoever has been passed over begins later: the outermost load leaves nobody behind (`late_data.json`).
+pub fn next_to_begin<T: Table>(table: &mut T, wanted: T::Its) -> Option<T::Its> {
+    let some = Those::that_wait_for(table, wanted);
+    let is_inside = table.all().any(|its| table.stage(its) == Stage::Beginning);
+    let takes_all =
+        !is_inside && !wrong!(NobodyBeginsWhatWasPassedOver) || wrong!(AnInnerLoadBeginsAll);
+    let is_early = |its| matches!(table.stage(its), Stage::Bound | Stage::Beginning);
     let its = table
         .all()
-        .filter(waits)
+        .enumerate()
+        .filter(|(at, its)| {
+            let its = *its;
+            let mut needs = table.all().filter(|other| table.needs(its, *other));
+            table.stage(its) == Stage::Bound
+                && !table.count(its).is_nothing()
+                && (takes_all || some.has(*at))
+                && (!needs.any(is_early) || wrong!(NobodyWaitsForWhatIsBeginning))
+        })
+        .map(|(_, its)| its)
         .min_by_key(|its| table.born(*its))?;
     table.moves(its, Stage::Beginning);
     Some(its)
 }
-/// Whether a load that begins with `since` may need this one, which is there already. One that hasn't begun belongs to a load further out: its own function has asked for
-/// something that needs it. If it said no after that, somebody would go on without it. So that's a circle, and is refused like one.
-pub fn may_be_needed<T: Table>(table: &T, its: T::Its) -> bool {
-    table.stage(its) == Stage::Begun || wrong!(ALoadNeedsWhatHasNotBegun)
-}
-/// One of a load has said no, and nobody gets any that hasn't begun. Nobody but the lock's owner could count there. Those that have begun go if nobody else wants
-/// them. The one that said no hears of its end too (`late_libraries.json`). [`next`] says all that.
-pub fn fails<T: Table>(table: &mut T, since: Born) {
-    let waits = |table: &T, its: &T::Its| {
-        let is_early = matches!(table.stage(*its), Stage::Bound | Stage::Beginning);
-        is_early && table.born(*its) >= since && !table.count(*its).is_nothing()
+/// This one has said no. It goes, and it hears of its end too (`late_libraries.json`). Whoever needs it can never begin now, so nobody gets that either, whoever has counted there: a
+/// load that wanted one of them has failed. What they need goes too, if nobody else wants it. [`next`] says all that.
+pub fn fails<T: Table>(table: &mut T, its: T::Its) {
+    let to = if wrong!(WhoeverSaidNoHearsNothing) {
+        Stage::Bound
+    } else {
+        Stage::Begun
     };
-    while let Some(its) = latest(table, waits) {
+    table.moves(its, to);
+    let mut goes = Some(its);
+    while let Some(its) = goes {
         let count = table.count(its);
-        // Nobody else can count here, so it's the same number.
+        // Only the lock's owner could count there, so it's the same number.
         let (true | false) = table.swaps(its, count, Count::default());
-        if table.stage(its) == Stage::Beginning {
-            table.moves(
-                its,
-                if wrong!(WhoeverSaidNoHearsNothing) {
-                    Stage::Bound
-                } else {
-                    Stage::Begun
-                },
-            )
-        }
+        goes = table.all().find(|its| {
+            let is_gone = |other: &T::Its| table.count(*other).is_nothing();
+            let mut needs = table.all().filter(|other| table.needs(*its, *other));
+            table.stage(*its) == Stage::Bound
+                && !table.count(*its).is_nothing()
+                && needs.any(|other| is_gone(&other))
+                && !wrong!(WhoeverNeedsItStays)
+        })
     }
+}
+/// Whether a load has got what it wanted: nobody has said no.
+pub fn has_come<T: Table>(table: &T, wanted: T::Its) -> bool {
+    !table.count(wanted).is_nothing()
 }
 /// Somebody takes the lock, and didn't have it before. Whoever had it last did all of its work, or has ended itself in the middle of it. Those that it leaves behind
 /// stay for good.
