@@ -6,13 +6,14 @@
 //! **A record's memory is never used again.** So whoever has found one may keep it, without a lock and without a count. What the library itself has in memory goes with it. The unwinder reads
 //! that as code that the program has written itself: a byte that nobody can read means that there is no function.
 //!
-//! **Order:** the turn, then the heap, then our kernel. Nobody waits for the turn with anything else in hand.
+//! **Order:** the turn, then the lock of `lists`, then our kernel. Nobody waits for the turn with anything else in hand.
 //!
 //! Who calls it: Node, for each addon (`uv_dlopen` in `deps/uv/src/win/dl.c`, Node v26.15.1).
 use crate::{
     carrick_allocate, carrick_free, carrick_protect, carrick_tell_facts,
     heap::{carrick_heap_back, carrick_heap_take},
-    own_data::{calls_in_a_frame, calls_or_breaks, Turn, STAYED},
+    lists::{self, First},
+    own_data::{calls_in_a_frame, calls_or_breaks, tells_its_list, Turn, STAYED},
     threads::{images, our_parameters, slots},
     NtReadFile,
 };
@@ -23,11 +24,13 @@ use carrick_nt_abi::{
 use carrick_nt_user::{
     in_folder, is_a_set,
     late::{
-        can_come, can_run, down, fails, found, next, next_at_the_end, next_to_begin, pin,
-        takes_over, up, Born, Count, Counted, For, Next, Stage, Table, Who, MOST,
+        can_come, can_run,
+        data::{Going, Number},
+        down, fails, found, next, next_at_the_end, next_to_begin, pin, takes_over, up, Born, Count,
+        Counted, For, Next, Stage, Table, Who, MOST,
     },
-    means, socket_function, Called, Hears, Image, Library, Reason, Rva, Shared64, Whose, Word,
-    BEHIND_THE_SETS, SYSTEM_FOLDER,
+    means, socket_function, Called, Ends, Hears, Image, LateData, Library, Reason, Rva, Shared64,
+    Whose, Word, BEHIND_THE_SETS, SYSTEM_FOLDER,
 };
 use carrick_pe_loader::{
     count_exports, file_name, library_heads, parse_named_libraries, ExportProvider, ImportError,
@@ -62,6 +65,10 @@ struct Record {
     image: LoadedImage,
     /// Its `DllMain`, or null.
     entry: GuestVa,
+    /// The functions in its `.tls` list, or null.
+    functions: GuestVa,
+    /// Which word in each thread's list is its data's.
+    data: Option<Number>,
     born: Born,
     /// What it has taken of the limits for all files.
     took: LeftForLibraries,
@@ -149,9 +156,10 @@ impl Lock {
         self.0.gives_on()
     }
 }
-/// Calls `DllMain` because of this library alone, or because of a thread. No frame of the program's further up hears of an exception there.
+/// Calls the functions in its `.tls` list and then `DllMain`, because of this library alone, or because of a thread (`late_data.json`). No frame of the program's further up hears of an exception there.
 unsafe fn tells(its: Its, why: Reason) -> u64 {
     let Record { image, entry, .. } = its.0;
+    tells_its_list(image.base, its.0.functions, why);
     if entry.is_null() {
         return 1;
     }
@@ -170,13 +178,23 @@ unsafe fn settles() {
             }
             Next::Goes(its) => its,
         };
-        // First nobody finds it, and then its memory goes.
-        let at = core::ptr::from_ref(its.0) as u64;
-        for slot in TABLE.iter().filter(|slot| slot.now() == at) {
-            slot.is(0)
+        for step in Going::steps() {
+            match step {
+                Going::LeavesTheTable => {
+                    let at = core::ptr::from_ref(its.0) as u64;
+                    for slot in TABLE.iter().filter(|slot| slot.now() == at) {
+                        slot.is(0)
+                    }
+                }
+                // Only libraries from the start, and nobody counts there.
+                Going::NeedsNothing => {}
+                Going::DataGoes => its.0.data.into_iter().for_each(lists::file_goes),
+                Going::MemoryGoes => {
+                    const RELEASE: u32 = 0x8000;
+                    let _ = carrick_free(its.0.image.base, 0, RELEASE);
+                }
+            }
         }
-        const RELEASE: u32 = 0x8000;
-        let _ = carrick_free(its.0.image.base, 0, RELEASE);
     }
 }
 
@@ -205,11 +223,16 @@ pub(crate) unsafe fn tells_each(why: Reason) {
 /// The program ends. All other threads have gone.
 ///
 /// It keeps the lock for good. A function that asks for a library, or puts one away, is inside of it. Otherwise whoever has heard of its end already would look like one that somebody has left behind.
-pub(crate) unsafe fn tells_the_end() {
+///
+/// If it ends because nobody is left, only `DllMain` hears, as for the libraries from the start.
+pub(crate) unsafe fn tells_the_end(ends: Ends) {
     let _stays = Lock::takes();
     let why = Reason::ProcessEnds;
     while let Some(its) = next_at_the_end(&mut All) {
         let Record { image, entry, .. } = its.0;
+        if ends == Ends::IsAsked {
+            tells_its_list(image.base, its.0.functions, why)
+        }
         if !entry.is_null() {
             calls_or_breaks(
                 image.base,
@@ -700,6 +723,8 @@ unsafe fn brings(file: NtHandle, path: &[u16]) -> Result<Its, Win32Error> {
     let mut lies = Room::new(len)?;
     let plan = plan(file, lies.at)?;
     plan.apply_to_buffer(file, lies.bytes()).map_err(bad)?;
+    // Behind its memory, so it goes before that if something is wrong from here on. The first bytes are in their place, and nobody has made them unreadable yet.
+    let data = has_data(&plan, &mut lies)?;
     let directory = |nth| {
         let its = heads.data_directory(nth);
         its.map_or((Rva(0), 0), |its| (its.virtual_address, its.size))
@@ -733,6 +758,11 @@ unsafe fn brings(file: NtHandle, path: &[u16]) -> Result<Its, Win32Error> {
             path: keeps(path)?,
         },
         entry: entry.unwrap_or(GuestVa::NULL),
+        functions: plan
+            .tls
+            .as_ref()
+            .map_or(GuestVa::NULL, |its| GuestVa::new(its.callbacks_va.as_u64())),
+        data: data.as_ref().map(|its| its.0),
         born: Born(COME.now() as u32),
         took,
         count: Shared64::new(
@@ -756,7 +786,37 @@ unsafe fn brings(file: NtHandle, path: &[u16]) -> Result<Its, Win32Error> {
     // From here on others find it.
     slot.is(at as u64);
     lies.stays();
+    core::mem::forget(data);
     Ok(Its(&*at))
+}
+/// A number that all threads have data for. It goes back with this, unless somebody keeps it.
+struct Numbered(Number);
+impl Drop for Numbered {
+    fn drop(&mut self) {
+        lists::file_goes(self.0)
+    }
+}
+/// If its file says that each thread has data of its own, all of them get it now, and the file hears its number.
+fn has_data(plan: &MappingPlan<'_>, lies: &mut Room) -> Result<Option<Numbered>, Win32Error> {
+    let Some(tls) = &plan.tls else {
+        return Ok(None);
+    };
+    let first = plan.first_bytes(tls).map_err(bad)?;
+    let len = first.len().checked_add(tls.size_of_zero_fill.into());
+    let data = len.and_then(|len| LateData::new(len, tls.characteristics));
+    // Before anybody has data: this can be wrong too.
+    plan.numbers_its_data(0, lies.bytes()).map_err(bad)?;
+    let first = First {
+        at: GuestVa::new(first.start.as_u64()),
+        copied: first.len(),
+        data: data.ok_or(Win32Error::NOT_ENOUGH_MEMORY)?,
+    };
+    let number = lists::file_comes(first).ok_or(Win32Error::NOT_ENOUGH_MEMORY)?;
+    let its = Numbered(number);
+    // It has room for 257 at most.
+    let number = u32::try_from(number.place()).map_err(bad)?;
+    plan.numbers_its_data(number, lies.bytes()).map_err(bad)?;
+    Ok(Some(its))
 }
 unsafe fn plan(file: &[u8], at: GuestVa) -> Result<MappingPlan<'_>, Win32Error> {
     let loader = PeLoader::new(Finds)
@@ -767,7 +827,7 @@ unsafe fn plan(file: &[u8], at: GuestVa) -> Result<MappingPlan<'_>, Win32Error> 
         why => bad(why),
     })?;
     // Nobody has written that yet, and it says so.
-    if plan.tls.is_some() || !plan.delay_imports.is_empty() {
+    if !plan.delay_imports.is_empty() {
         return Err(Win32Error::INVALID_FUNCTION);
     }
     Ok(plan)

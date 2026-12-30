@@ -1,6 +1,8 @@
 //! The data that each thread has of its own.
+use carrick_nt_abi::GuestVa;
 use carrick_nt_user::{
-    AboveStack, Ends, Hears, IfItFails, Reason, Whose, if_it_fails, third, turns, turns_at_the_end,
+    AboveStack, Ends, Hears, IfItFails, LateData, Reason, Whose, if_it_fails, third, turns,
+    turns_at_the_end,
 };
 
 const STEP: u64 = 64 << 10;
@@ -22,19 +24,16 @@ fn a_threads_data_fits_above_its_stack() {
         let mut all = AboveStack::default();
         assert_eq!(all.takes(len, 0), Some(0));
         let room = all.room().expect("there is room");
-        let list = room.list;
-        assert!(list >= len, "over the data's end: {list:#x} of {len:#x}");
-        assert!(list - len < 16, "{len:#x}: it wastes room");
-        assert_eq!((list % 16, room.takes % STEP, room.files), (0, 0, 1));
-        assert!(list + 8 <= room.takes, "{len:#x}: our list doesn't fit");
-        assert!(room.takes - list - 8 < STEP, "{len:#x}: it takes too much");
+        assert_eq!((room.takes % STEP, room.files), (0, 1));
+        assert!(room.takes >= len, "{len:#x}: it doesn't fit");
+        assert!(room.takes - len < STEP, "{len:#x}: it takes too much");
     }
     for len in [u64::MAX, u64::MAX - 40] {
         let mut all = AboveStack::default();
         assert_eq!(all.takes(len, 0).and_then(|_| all.room()), None);
     }
     let nothing = AboveStack::default().room().expect("there is room");
-    assert_eq!((nothing.list, nothing.files, nothing.takes), (0, 0, 0));
+    assert_eq!((nothing.files, nothing.takes), (0, 0));
 }
 #[test]
 fn each_file_has_its_own_part_of_it() {
@@ -58,9 +57,31 @@ fn each_file_has_its_own_part_of_it() {
         end = at + len;
     }
     let room = all.room().expect("there is room");
-    assert!(room.list >= end);
     assert_eq!(room.files, files.len() as u64);
-    assert!(room.list + 8 * room.files <= room.takes);
+    assert!(room.takes >= end);
+}
+/// For a library that comes late. A block of the heap begins at a multiple of 16.
+#[test]
+fn late_data_lies_in_its_block() {
+    for (len, says, step) in [
+        (0, 0, 16),
+        (1, 1 << 20, 16),
+        (40, 7 << 20, 64),
+        (100, 14 << 20, 8192),
+        (128 << 20, 15 << 20, 8192),
+    ] {
+        let its = LateData::new(len, says).expect("it isn't too long");
+        let (len_again, says_again) = its.words();
+        assert_eq!(LateData::new(len_again, says_again), Some(its), "{says:#x}");
+        for block in [0x1_0000, 0x1_0010, 0x1_1ff0, 0x1_2000] {
+            let at = its.begins(GuestVa(block)).expect("a place").as_u64();
+            assert_eq!(at % step, 0, "it asked for another place: {says:#x}");
+            assert!(at >= block + 8, "it lies before its block");
+            let end = block + its.room();
+            assert!(at + len <= end, "it goes past its block: {len:#x}");
+        }
+    }
+    assert_eq!(LateData::new((128 << 20) + 1, 0), None);
 }
 /// Three files, and the last one is the program's own. `entry_points.json` has these orders, letter by letter ("the program and both have one").
 #[test]

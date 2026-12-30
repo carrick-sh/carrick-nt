@@ -43,7 +43,7 @@ impl Number {
     }
     /// Those for libraries that come late.
     fn late<C: Chain>(chain: &C) -> impl Iterator<Item = Number> + use<C> {
-        (chain.from_the_start()..Number::ALL).filter_map(Number::of)
+        (chain.first_late()..Number::ALL).filter_map(Number::of)
     }
 }
 
@@ -58,7 +58,7 @@ pub trait Chain {
     /// How many files from the start have data. Theirs are the first numbers.
     ///
     /// Bare: a count.
-    fn from_the_start(&self) -> usize;
+    fn first_late(&self) -> usize;
     /// Whose number it is.
     fn given(&self, number: Number) -> Option<Self::File>;
     /// It belongs to this one now, or to nobody.

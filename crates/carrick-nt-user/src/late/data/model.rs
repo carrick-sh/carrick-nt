@@ -142,7 +142,7 @@ impl Chain for Hold<'_> {
     type List = Id;
     type File = Id;
     type Block = Id;
-    fn from_the_start(&self) -> usize {
+    fn first_late(&self) -> usize {
         FROM_THE_START
     }
     fn given(&self, number: Number) -> Option<Id> {

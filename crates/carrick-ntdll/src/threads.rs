@@ -1,7 +1,11 @@
 //! Where each thread begins, and how it ends.
 //!
 //! The kernel makes a thread's memory and tells it all in registers. Here the thread fills its own block, before anything of the program's runs.
-use crate::{asks, own_data, told};
+use crate::{
+    asks, carrick_ends_now,
+    lists::{self, List},
+    own_data, told,
+};
 use carrick_nt_abi::{
     AboveStacks, GuestVa, HearingFile, LoadedImage, NtHandle, NtServiceId, NtStatus, OurParameters,
     OverlappedEntry, Peb, RtlUserProcessParameters, Teb, ThreadSlots, VersionInformation,
@@ -83,15 +87,20 @@ unsafe extern "system" fn carrick_process_start(
     unsafe {
         (*block()).number = number;
         PROCESS.store((*block()).process_environment_block.as_u64(), Relaxed);
+        // Without memory for this there is no program, as without memory for its stack.
+        let Some(list) = lists::new(GuestVa::NULL, GuestVa::NULL) else {
+            carrick_ends_now(NtStatus::STATUS_NO_MEMORY.0)
+        };
+        (*block()).thread_local = list;
         own_data::begins(Reason::ProcessBegins);
         carrick_exit_thread(entry())
     }
 }
 
-/// Every later thread begins here: what the program wants to run, its argument, the thread's number, its block, and in `r10` the lowest address
+/// Every later thread begins here: its list, a word that says nothing, the thread's number, its block, and in `r10` the lowest address
 /// of its stack. The stack ends where the block begins, or below the thread's own data if the program's file asks for that.
 #[unsafe(naked)]
-unsafe extern "system" fn begins(_runs: u64, _argument: u64, _number: u64, _block: u64) -> ! {
+unsafe extern "system" fn begins(_list: u64, _: u64, _number: u64, _block: u64) -> ! {
     naked_asm!(
         "mov [r9 + {itself}], r9",
         "mov [r9 + {limit}], r10",
@@ -120,16 +129,20 @@ unsafe extern "system" fn begins(_runs: u64, _argument: u64, _number: u64, _bloc
     )
 }
 /// "ExitThread is called implicitly" with what the function returns.
-unsafe extern "system" fn runs(
-    its: unsafe extern "system" fn(GuestVa) -> u32,
-    argument: GuestVa,
-) -> ! {
+unsafe extern "system" fn runs(list: &'static List) -> ! {
     // SAFETY: the program has said that this is its function, and nothing of it has run on this thread.
     let code = unsafe {
+        (*block()).thread_local = GuestVa::new(core::ptr::from_ref(list) as u64);
         own_data::begins(Reason::ThreadBegins);
-        its(argument)
+        calls(list.argument, list.runs)
     };
     carrick_exit_thread(code)
+}
+
+/// Calls the program's function: `LPTHREAD_START_ROUTINE`.
+#[unsafe(naked)]
+unsafe extern "system" fn calls(_argument: GuestVa, _function: GuestVa) -> u32 {
+    naked_asm!("jmp rdx")
 }
 
 /// A new thread's handle and its number.
@@ -153,7 +166,10 @@ unsafe extern "system" fn carrick_make_thread(
     // SAFETY: nobody changes it.
     let takes = unsafe { (*our_parameters()).above_stacks.takes };
     let stack = stack.saturating_add(takes);
-    let words = [begins, runs.as_u64(), argument.as_u64(), stack];
+    let Some(list) = lists::new(runs, argument) else {
+        return NtStatus::STATUS_NO_MEMORY;
+    };
+    let words = [begins, list.as_u64(), 0, stack];
     let service = if waits == 0 {
         NtServiceId::MakesThread
     } else {
@@ -164,6 +180,8 @@ unsafe extern "system" fn carrick_make_thread(
         let handle = NtHandle::from_raw(handle);
         // SAFETY: our `kernel32` has it on its stack.
         unsafe { to.write(NewThread { handle, number }) }
+    } else {
+        lists::goes(list)
     }
     status
 }
@@ -178,6 +196,7 @@ unsafe extern "system" fn carrick_make_thread(
 extern "system" fn carrick_exit_thread(code: u32) -> ! {
     own_data::thread_ends(code);
     told::has_ended();
+    lists::mine_goes();
     // SAFETY: the thread ends, and nothing of its stack is needed.
     unsafe {
         asm!(

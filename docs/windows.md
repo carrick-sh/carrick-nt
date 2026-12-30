@@ -69,7 +69,8 @@ A program sees something else here than on real Windows, and it's meant to be so
 ## Libraries
 - **What a file names in its list of imports is there from the program's first step, and stays to its end,** and so are ours. `FreeLibrary` says yes for them and changes nothing. So `GetModuleHandleW` finds `bcryptprimitives.dll` at once. On Windows a program has to load it first (`more_answers.json`).
 - **A program can load a library while it runs, and here that one may need only libraries that are there from the start.** If its list names another one, or a function that the other one hasn't got, the load is refused with error 126 or 127, as if nobody had it. On Windows the others come along (`late_libraries.json`).
-- **A library that comes late can't have a `.tls` list or a list of delayed imports yet.** The load is refused with error 1, "invalid function". Such a library in a program's list of imports is fine.
+- **A library that comes late can't have a list of delayed imports yet.** The load is refused with error 1, "invalid function". So is a program with such a library in its list of imports.
+- **Every library that comes late with a `.tls` list gets its data and is called,** also one that imports nothing. Windows gives such a one no number and calls no function of its list (`late_linked.json`). No program loses anything by that.
 - **`DllMain` may load a library whose `DllMain` loads another one, and so on, 16 deep.** One more hears error 8, "not enough memory", and its file isn't read. The number is ours. Each takes some of the thread's stack, and Windows' own limit nobody has asked for.
 - **Each load of a library that isn't there costs about 200 bytes for good, and twice as many bytes as its path has letters,** also after its last `FreeLibrary`. An exception that comes at that very moment may still look at them, and takes no lock. A program that loads and frees the same library a million times loses about 250 MB.
 - **A library whose list of functions is damaged can still come late.** From the start it's refused: a name for a function that isn't there, or a place outside of the file. A late one is only refused if the list itself lies outside. Whoever asks for a damaged entry then hears an error. Nobody has asked Windows.
@@ -122,7 +123,9 @@ A program's file can say that each thread has some data of its own, and name fun
 - **`LoadLibraryW` for a library that isn't there doesn't wait.** On Windows it waits while another thread is in such a function, and then says that the library isn't there (`one_at_a_time.json`). Here it says so at once.
 - **If such a function calls `ExitThread` while the program ends, the program ends at once,** with the code of `ExitProcess`. That code counts on Windows too (`what_follows-leaves.json`, `what_follows-stays.json`). But there the function often still hears that its own thread ends, and here it never does.
 - **A stack and the data above it have 128 MiB together at most.** So a program that asks for a stack of just that length starts without such data, and is refused with it.
-- **The data lies above the thread's stack.** The stack is as long as the program wants it, and `GetCurrentThreadStackLimits` doesn't count the data. `VirtualQuery` shows both as one region.
+- **The data of the files from the start lies above the thread's stack.** The stack is as long as the program wants it, and `GetCurrentThreadStackLimits` doesn't count the data. `VirtualQuery` shows both as one region.
+- **For a library that comes late the data lies on the program's heap,** and so does each thread's list of all its data. If there is no memory for it, `LoadLibraryExW` or `CreateThread` says error 8, and nothing of the library or the thread is left. Without memory for the first thread's list the program ends with `0xc0000017`.
+- **A thread that a program makes with a system call of its own, past our `CreateThread`, has no such list.** Whoever looks for its data there reads at address 0, and that is an exception. On Windows those numbers are Windows' own matter too, and change from one version to the next.
 - **The bytes behind the data's first ones are always 0**, as many as the file asks for (`SizeOfZeroFill`). On Windows no program may rely on that: a new thread found zeros there in 15 runs and not in 5 of 20.
 
 ## The heap
@@ -246,6 +249,8 @@ We chose these, and real Windows may do something else.
 - `ExitProcess` in another thread than the program's first: the functions hear of the end in that thread. In all our recordings about them, the first thread ends the program.
 - Libraries that have come late hear of a thread's beginning after those from the start, and of a thread's end and the program's before them. Our recordings have only the one kind or the other.
 - A library hears that the program ends, and asks for another one that has heard so before, or for itself. Both are still there: it gets the handle and the functions, `FreeLibrary` works, and a load gives the same handle. If somebody has freed one so often that nobody wants it any more, a load brings it anew.
+- If a function in the `.tls` list of a library that comes late has an exception, the rest of its list hears nothing, and its `DllMain` does, as with a library from the start.
+- If the last thread of a program has ended, a late library's `DllMain` hears that the program ends, and its `.tls` list doesn't.
 - Whoever asks for a function of a late library waits while a library's own function runs in another thread, also if that is another library. Windows was asked about the library itself (`late_libraries.json`).
 - A function that hears of the program's end has an exception, and a function that is asked or cleaned up because of it has a second one. That stays in the function too, and the program ends with its own code.
 - `GetCurrentThread()` in a list for `WaitForMultipleObjects` is the thread itself, as in a wait for one object.
