@@ -866,7 +866,7 @@ const fn ends(name: &'static str, kept: Kept, words: &'static [&'static str]) ->
     Recording { name, kept, words }
 }
 /// Every recording that there must be.
-pub static RECORDINGS: [Recording; 232] = [
+pub static RECORDINGS: [Recording; 233] = [
     plain("late_libraries", LATE_LIBRARIES),
     plain("hello_console", HELLO_CONSOLE),
     Recording {
@@ -1085,6 +1085,7 @@ pub static RECORDINGS: [Recording; 232] = [
     ends("caught_ends-thread", CAUGHT_ENDS, &["thread"]),
     ends("caught_ends-returns", CAUGHT_ENDS, &["returns"]),
     plain("child_lists", CHILD_LISTS),
+    plain("local_blocks", LOCAL_BLOCKS),
     plain("entry_points", ENTRY_POINTS),
     ends("odd_unwinds-nowhere", ODD_UNWINDS, &["nowhere"]),
     ends("odd_unwinds-keeps", ODD_UNWINDS, &["keeps"]),

@@ -1,0 +1,49 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "local_blocks",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "4e699b4e0540215a416acad62b330bf8ae90deaa919bfb3c4bd65de0dd6d10ed",
+    "binary_hash_sha256": "c25eb5eb8da7c8acb26b5b4eb55febc681493967e4a6e45a7b3526a4266afafa",
+    "captured_at_utc": "2026-12-30T12:39:33Z",
+    "runs": 20,
+    "took_ms": [
+      4514,
+      2633,
+      2656,
+      2600,
+      2523,
+      2332,
+      2277,
+      2399,
+      2529,
+      2877,
+      2917,
+      2716,
+      2566,
+      3999,
+      3307,
+      2940,
+      2640,
+      4379,
+      2907,
+      3000
+    ]
+  },
+  "execution": {
+    "command": [
+      "local_blocks.exe"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "as Go asks: there, error 777, at a multiple of 16 true\r\n  it keeps what is written: true\r\n  given back: null, error 777\r\nwith zeros: there, error 777, at a multiple of 16 true\r\n  all of it is 0: true\r\n  it keeps what is written: true\r\n  given back: null, error 777\r\na long one with zeros: there, error 777, at a multiple of 16 true\r\n  all of it is 0: true\r\n  it keeps what is written: true\r\n  given back: null, error 777\r\nwithout a byte: there, error 777, at a multiple of 16 true\r\n  it keeps what is written: true\r\n  given back: null, error 777\r\nmore than there are addresses: null, error 8\r\nnull given back: null, error 777\r\n",
+    "stdout_base64": "YXMgR28gYXNrczogdGhlcmUsIGVycm9yIDc3NywgYXQgYSBtdWx0aXBsZSBvZiAxNiB0cnVlDQogIGl0IGtlZXBzIHdoYXQgaXMgd3JpdHRlbjogdHJ1ZQ0KICBnaXZlbiBiYWNrOiBudWxsLCBlcnJvciA3NzcNCndpdGggemVyb3M6IHRoZXJlLCBlcnJvciA3NzcsIGF0IGEgbXVsdGlwbGUgb2YgMTYgdHJ1ZQ0KICBhbGwgb2YgaXQgaXMgMDogdHJ1ZQ0KICBpdCBrZWVwcyB3aGF0IGlzIHdyaXR0ZW46IHRydWUNCiAgZ2l2ZW4gYmFjazogbnVsbCwgZXJyb3IgNzc3DQphIGxvbmcgb25lIHdpdGggemVyb3M6IHRoZXJlLCBlcnJvciA3NzcsIGF0IGEgbXVsdGlwbGUgb2YgMTYgdHJ1ZQ0KICBhbGwgb2YgaXQgaXMgMDogdHJ1ZQ0KICBpdCBrZWVwcyB3aGF0IGlzIHdyaXR0ZW46IHRydWUNCiAgZ2l2ZW4gYmFjazogbnVsbCwgZXJyb3IgNzc3DQp3aXRob3V0IGEgYnl0ZTogdGhlcmUsIGVycm9yIDc3NywgYXQgYSBtdWx0aXBsZSBvZiAxNiB0cnVlDQogIGl0IGtlZXBzIHdoYXQgaXMgd3JpdHRlbjogdHJ1ZQ0KICBnaXZlbiBiYWNrOiBudWxsLCBlcnJvciA3NzcNCm1vcmUgdGhhbiB0aGVyZSBhcmUgYWRkcmVzc2VzOiBudWxsLCBlcnJvciA4DQpudWxsIGdpdmVuIGJhY2s6IG51bGwsIGVycm9yIDc3Nw0K",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}
