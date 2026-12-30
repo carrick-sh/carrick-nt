@@ -7,7 +7,7 @@
 //! that somebody may use.
 //!
 //! **The end of the program cuts a hold in two.** Whoever ends it has the lock for loads, so only a creator or a thread that ends can be in a hold then. The model ends the program after each single
-//! change that they make. What is left can still load and free.
+//! change that they make. If a library still loads or frees after that, the program is over right there.
 //!
 //! **Where the code could differ, and nothing here would show it:** `TerminateThread` in the middle of a hold. Then the lock stays taken until the program ends. And the lock for loads is only one deep
 //! here.
@@ -213,22 +213,16 @@ impl State {
         does: impl Fn(&mut Hold<'_>) -> T,
         then: impl Fn(&mut State, T),
     ) -> Vec<State> {
-        // The one that is left at the end takes it away. Anybody else would wait here for good.
-        let is_alone = if self.ends == Some(me) {
-            IsAlone::Yes
-        } else {
-            IsAlone::No
-        };
-        if self.is_cut && TheLock::of(is_alone) == TheLock::Waits {
-            return vec![];
+        // The lock is nobody's, and our kernel ends the program here. Nobody else is left.
+        if self.is_cut {
+            assert_eq!(self.ends, Some(me), "it waits for good");
+            let mut then = self.clone();
+            then.threads[me].at = At::Gone;
+            return vec![then];
         }
-        let whole = State {
-            is_cut: false,
-            ..self.clone()
-        };
         let mut all = vec![];
         for left in (0..).map(Some) {
-            let mut its = whole.clone();
+            let mut its = self.clone();
             let mut hold = Hold {
                 state: &mut its,
                 left,
@@ -593,11 +587,12 @@ fn the_program_ends_in_the_middle_of_a_hold() {
             Loads(2, true),
             Frees,
             Frees,
-            Loads(3, false),
         ],
         &[Makes(2), Ends],
         &[Ends],
     ]);
-    let done = |its: &State| its.threads[0].does == 7;
-    assert!(last.iter().all(done), "it doesn't come to its end");
+    for is_cut in [true, false] {
+        let some = last.iter().filter(|its| its.is_cut == is_cut);
+        assert!(some.count() > 0, "no end with the hold cut: {is_cut}");
+    }
 }

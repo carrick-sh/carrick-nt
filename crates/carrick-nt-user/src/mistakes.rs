@@ -182,8 +182,6 @@ carrick_wire::mistakes! {
     ANewThreadHasOnlyTheFirstData => ["carrick-nt-user late::data::model::threads_and_libraries_come_and_go" says "a thread has no data for a library that is there"];
     /// A thread is on its way, and a load doesn't find its list.
     ANewListHangsNowhere => ["carrick-nt-user late::data::model::threads_and_libraries_come_and_go" says "a list hangs nowhere"];
-    /// The program ends while a thread has the chain's lock, and the one that is left waits for it.
-    TheLastOneWaitsForTheLock => ["carrick-nt-user late::data::model::the_program_ends_in_the_middle_of_a_hold" says "it waits for good"];
     /// A thread has ended, and its list is still in the chain.
     AListOutlivesItsThread => ["carrick-nt-user late::data::model::threads_and_libraries_come_and_go" says "a list that has gone is still in the chain"];
     /// A library's bytes go while its number is still given. A thread that comes just then copies from there.

@@ -10,8 +10,8 @@
 //! - A **library's** loader makes a block for each list that is there. A thread that comes before this is in the chain, and one that comes after it finds the number.
 //! - A library's **memory goes after its number.** A creator has only this lock. Until the number is free it copies the library's first bytes.
 //!
-//! **The chain is whole after each single store,** also in the middle of a hold: a list is complete before one store hangs it up, and one store takes it out. So it goes one way only. Whoever is
-//! left when the program ends takes the lock away from whoever had it ([`TheLock`]), and goes on with the chain as it is.
+//! **The lock is a small one, like a program's own `SRWLOCK`.** If the program ends while another thread has it, that thread is gone. Then whoever wants it ends the program right there, as with any
+//! small lock (`left_behind-lock.json`), so nobody waits for good.
 //!
 //! Files that are there from the start have the first numbers for good, and nobody here touches those words. The thread itself fills them.
 //!
@@ -78,7 +78,6 @@ pub trait Chain {
 }
 /// A file comes, and all threads that are there get their data for it. `None` if the memory isn't there. Then nothing has changed.
 pub fn a_file_comes<C: Chain>(chain: &mut C, its: C::File) -> Option<Number> {
-    // If somebody was ended in the middle of a hold, a word can say something for a number that is free. Nobody reads it, and this writes over it.
     let number = Number::late(chain).find(|number| chain.given(*number).is_none())?;
     let mut at = chain.behind(None);
     while let Some(list) = at {
@@ -159,32 +158,6 @@ fn its_data_goes<C: Chain>(chain: &mut C, list: C::List) {
     for number in Number::late(chain) {
         block_goes(chain, list, number)
     }
-}
-
-/// How somebody comes by the chain's lock.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TheLock {
-    /// Like any other lock.
-    Waits,
-    /// It's nobody's any more, whoever had it.
-    TakesItAway,
-}
-impl TheLock {
-    /// Whether this thread is the one that ends the program, and all others have gone. Then one of them can have had the lock, and nobody would ever give it back.
-    pub fn of(is_alone: IsAlone) -> TheLock {
-        match is_alone {
-            IsAlone::Yes if !wrong!(TheLastOneWaitsForTheLock) => TheLock::TakesItAway,
-            IsAlone::Yes | IsAlone::No => TheLock::Waits,
-        }
-    }
-}
-/// Whether all other threads of the program have gone for good.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum IsAlone {
-    /// The program ends, and this thread ends it.
-    Yes,
-    /// There can be others.
-    No,
 }
 
 /// What is to do when a library goes, after its function has heard of it.
