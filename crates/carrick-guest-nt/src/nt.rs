@@ -297,7 +297,9 @@ impl Moved {
     ///
     /// Bare: a count of bytes.
     pub(crate) fn has_written(&mut self, bytes: usize) {
-        self.writes = self.writes.saturating_add(1);
+        if !wrong!(AWriteIsNoWork) {
+            self.writes = self.writes.saturating_add(1)
+        }
         self.written = self.written.saturating_add(bytes as u64);
     }
 }

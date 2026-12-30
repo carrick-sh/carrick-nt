@@ -369,6 +369,14 @@ carrick_wire::mistakes! {
     NobodyCopiesTheCode => ["carrick-nt-user each_changed_byte_gets_an_answer" says "another way up from code that it has written"];
     /// Whoever goes up from code that a program has written looks for its instructions in what is said of the function first.
     CodeIsReadFromTheData => ["carrick-nt-user code_may_be_close_to_its_data" says "another way up from code that it has written"];
+    /// In code whose unwind data says where the epilogues are, an epilogue is known by its instructions all the same.
+    AnEpilogueIsWhatLooksLikeOne => ["carrick-nt-user version_two_says_where_its_epilogues_are" says "nobody has said that"];
+    /// In an epilogue of version 2, all pops are still to come.
+    EveryPopIsStillToCome => ["carrick-nt-user version_two_says_where_its_epilogues_are" says "1 bytes into the end"];
+    /// The handler of the frame in which the program goes on has changed its registers, and the program finds the old ones.
+    AChangedRegisterIsLost => ["carrick-nt-user every_frame_on_the_way_is_left" says "what its handler has changed"];
+    /// The place of unwind data has its lowest bit set, and somebody reads it there.
+    TheLowestBitIsAPlace => ["carrick-nt-user an_entry_can_be_said_elsewhere" says "the entry that counts"];
     /// What is said of a function is copied up to the longest that it can be, and not up to its end.
     DataIsCopiedPastItsEnd => ["carrick-nt-user nobody_reads_behind_the_data_or_the_code" says "behind the data"];
     /// The instructions are copied past the end of their function.

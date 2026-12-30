@@ -14,6 +14,7 @@ use carrick_nt_abi::{
 };
 use carrick_sync::{At, Top};
 use carrick_wire::{Cursor, Racy, bytes_of, laid_out, low_half, must, record, wrong};
+use core::mem::offset_of;
 
 /// On which CPUs its threads may run, a bit for each, and the process's number.
 ///
@@ -104,6 +105,11 @@ pub(crate) fn tell_use<S: Sys>(
         u64::try_from(its.as_nanos() / 100).unwrap_or(u64::MAX)
     };
     let there = cx.space.pages_now();
+    let (in_program, in_kernel) = if wrong!(TheTwoTimesChangePlaces) {
+        (used.time.kernel, used.time.program)
+    } else {
+        (used.time.program, used.time.kernel)
+    };
     let its = Uses {
         there: bytes(there),
         // Another thread may bring one more between the two looks.
@@ -114,8 +120,8 @@ pub(crate) fn tell_use<S: Sys>(
         }),
         holds: bytes(cx.space.holds()),
         brought: used.faults.0,
-        in_program: time(used.time.program),
-        in_kernel: time(used.time.kernel),
+        in_program: time(in_program),
+        in_kernel: time(in_kernel),
         reads: moved.reads,
         writes: moved.writes,
         read: moved.read,
@@ -125,7 +131,19 @@ pub(crate) fn tell_use<S: Sys>(
     let done = to.put_bytes(&mut cx.at, &cx.me, bytes_of(&its));
     done.map_err(|why| not_copied(cx, why))
 }
-const _: () = laid_out(size_of::<Uses>() == size_of::<ProcessUse>());
+const _: () = {
+    laid_out(size_of::<Uses>() == size_of::<ProcessUse>());
+    laid_out(offset_of!(Uses, there) == offset_of!(ProcessUse, there));
+    laid_out(offset_of!(Uses, most_there) == offset_of!(ProcessUse, most_there));
+    laid_out(offset_of!(Uses, holds) == offset_of!(ProcessUse, holds));
+    laid_out(offset_of!(Uses, brought) == offset_of!(ProcessUse, brought));
+    laid_out(offset_of!(Uses, in_program) == offset_of!(ProcessUse, in_program));
+    laid_out(offset_of!(Uses, in_kernel) == offset_of!(ProcessUse, in_kernel));
+    laid_out(offset_of!(Uses, reads) == offset_of!(ProcessUse, reads));
+    laid_out(offset_of!(Uses, writes) == offset_of!(ProcessUse, writes));
+    laid_out(offset_of!(Uses, read) == offset_of!(ProcessUse, read));
+    laid_out(offset_of!(Uses, written) == offset_of!(ProcessUse, written));
+};
 record! {
     /// [`ProcessUse`].
     ///
