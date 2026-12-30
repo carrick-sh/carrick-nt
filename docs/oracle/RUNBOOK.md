@@ -99,6 +99,7 @@ for word in freed cancelled terminated readers writers; do
 done
 capture pipe_handles
 capture pipe_cancels --timeout 60
+capture pipe_stops --timeout 60
 capture pipe_and_end --timeout 60
 capture child_rules --timeout 120
 capture start_rules --timeout 120
@@ -120,7 +121,41 @@ for word in lock once address; do
   capture left_behind --app-args "watch $word" --timeout 60 --output tests/oracle/receipts/left_behind-$word.json
 done
 capture left_to_run --timeout 60
+capture condition_waits --timeout 60
 capture slot_frees --timeout 60
+for word in returns five zero twelve meanwhile; do
+  capture slot_exits --app-args $word --timeout 60 --output tests/oracle/receipts/slot_exits-$word.json
+done
+capture slot_others --timeout 60
+capture slot_sets --timeout 60
+for word in main other; do
+  capture slot_ends --app-args $word --timeout 60 --output tests/oracle/receipts/slot_ends-$word.json
+done
+capture text_flags --timeout 60
+capture node_prints --timeout 60
+for word in gone pipes names; do
+  capture node_prints --app-args $word --timeout 60 --output tests/oracle/receipts/node_prints-$word.json
+done
+capture node_reads --timeout 60
+for word in folder pipes zone memory; do
+  capture node_reads --app-args $word --timeout 60 --output tests/oracle/receipts/node_reads-$word.json
+done
+capture node_spends --timeout 60
+for word in title host path depth elsewhere; do
+  capture node_spends --app-args $word --timeout 60 --output tests/oracle/receipts/node_spends-$word.json
+done
+capture own_code --timeout 60
+for word in gone three short empty within backwards odd many none; do
+  capture own_code --app-args $word --timeout 60 --output tests/oracle/receipts/own_code-$word.json
+done
+capture step_edges --timeout 60
+for word in three changes jumps parts; do
+  capture step_edges --app-args $word --timeout 60 --output tests/oracle/receipts/step_edges-$word.json
+done
+capture late_wakes --timeout 60
+for word in failed denies leaves end; do
+  capture late_wakes --app-args $word --timeout 60 --output tests/oracle/receipts/late_wakes-$word.json
+done
 for word in caught itself twice both over; do
   capture slot_leaves --app-args "watch $word" --timeout 60 --output tests/oracle/receipts/slot_leaves-$word.json
 done
@@ -181,15 +216,24 @@ done
 for word in wait vectors; do
   capture thread_stops --app-args $word --output tests/oracle/receipts/thread_stops-$word.json
 done
+capture late_data --timeout 120
+capture late_linked --timeout 120
+capture late_libraries --timeout 120
+capture late_orders --timeout 120
+capture late_orders --app-args exits --output tests/oracle/receipts/late_orders-exits.json
 capture echo_cmdline_env --app-args "arg1 arg2" --env CARRICK_TEST=differential_witness
 ```
 
 | Program | What it asks |
 |---|---|
+| `late_data` | what Windows does with the `.tls` list of a library that a program loads while it runs: whether it gets a number, what each thread sees as its data, and who hears of what; in a program with such a list and in one without. And what a library hears that loads another one as it begins, if that one needs somebody who hasn't begun. It makes the libraries itself, and a copy of its own file, below the folder for temporary files, and takes them away again. It ends with 9 if something can't be asked, and says what. Then it's no recording. None of its three files with such a list imports anything, and to those Windows gives no number (`late_linked.json`) |
+| `late_linked` | what a library's file needs so that Windows takes care of its `.tls` list, if a program loads it while it runs: whether it gets a number, whether its list is called, and what three threads see as its data. One file is the program's own, as the linker made it, and is loaded as a library. The others are made by hand and differ from each other in one thing each. It makes them below the folder for temporary files, and takes them away again. It ends with 9 if something can't be asked, and says what. Then it's no recording |
+| `late_orders` | who begins, who goes and what the first load says, if a library loads another one as it begins and somebody says no; and whether `a.b.says` is `b.says` in `a.dll` or `says` in `a.b.dll`. With the word `exits`: a thread loads a library that takes 3 seconds to begin, and the first thread ends the program meanwhile. It ends with 9 if something can't be asked, and says what. Then it's no recording. With the word its folder stays. **What it says about `a.b.says` isn't understood:** Windows found nothing in all three cases, also where one of the two readings had to find something. The program doesn't ask for a plain `a.says` in the same file, so the file may be wrong. Nothing is built on that part |
 | `start_state` | the registers at the entry point |
 | `wide_exit` | whether all 32 bits of an exit code arrive, and with which sign |
 | `returns` | whether a process ends with what its entry point returns |
 | `faults` | the exit code after a fault that nobody handles, and whether anything goes to the error output |
+| `late_libraries` | how libraries that a program loads while it runs are counted; who hears of their start and of their end; what other threads see while a `DllMain` runs; what follows if one says no or a file is missing; two files with one name; and what happens to all that as the program ends. It makes the libraries itself below the folder for temporary files, and takes them away again. It starts itself three times. It ends with 9 if something can't be asked, and says what. Then it's no recording |
 | `write_edges` | what `NtWriteFile` answers if something is wrong, in which order it looks, and when it writes the status block |
 | `write_to_pipes` | the same for a pipe that nobody reads, and for the end that is only for reading. Our own libraries can't run this one yet |
 | `write_partial` | what `NtWriteFile` answers when only the first part of the buffer is mapped, on a file and on a pipe. Our own libraries can't run this one yet |
@@ -226,6 +270,7 @@ capture echo_cmdline_env --app-args "arg1 arg2" --env CARRICK_TEST=differential_
 | `pipe_edges` | the edges of a pipe: whether a waiting write has its bytes in the program's memory or already in the pipe, which sizes a pipe can have, how a handle says that a child inherits it, and two readers with one handle. With `freed` the memory of a waiting write is given back, with `cancelled` its thread is told to stop (`CancelSynchronousIo`), and with `terminated` the thread is ended, and a waiting reader's too. With `readers` the first of two readers is suspended, and with `writers` a write waits behind another one. Without a word it ends with 0xc0000005, where it asks for a pipe without a place for the second handle |
 | `pipe_handles` | what `pipe_edges` asks behind that: who inherits a pipe's handles and how that is changed, a write of no bytes at a full pipe, and two readers with one handle |
 | `pipe_cancels` | what `CancelIoEx` does to the calls that wait at a pipe when it gets the handle alone, as from Go's `Close`: a write of which nothing, a half or nearly all has been read, and two reads by one handle |
+| `pipe_stops` | what a read or a write of a pipe says if its thread is suspended and somebody cancels it, alone or together with bytes that come or the last writer's end. Each step has a thread of its own, and nothing is guessed from time: Windows says how each thread is. It ends with 9 if something takes longer than ten seconds, and says what that was. Then it's no recording |
 | `pipe_and_end` | a program that ends while one of its threads waits in a write to a pipe. It starts itself again, reads what is left, and says how much that was. The second one ends by itself or with `TerminateProcess` |
 | `child_rules` | what a program hears of another one that it has started: its exit code before and after the end, which handles it has, whether a pipe that only it had is over as soon as its end is known, and whether it goes on when whoever started it has gone. It starts itself more than 200 times |
 | `caught_ends` | whether a frame around `ExitProcess` can take an exception out of a function that hears of the end. It can't: with each of the five words the program ends there with 5. So what the words were meant to ask, the filter, the heap, a second `ExitProcess`, a new thread and an ordinary return after that, never comes |
@@ -256,8 +301,20 @@ capture echo_cmdline_env --app-args "arg1 arg2" --env CARRICK_TEST=differential_
 | `runtime_calls` | what Node's start calls: more ways to make a critical section, slots with a function that hears of a thread's end, the command line in short letters, code pages, small locks, conditions, work that is done once, and which library is where |
 | `left_behind` | what a thread leaves behind. Without a word: slots with a function (`FlsAlloc`), who hears of a value and in which order, and before or after the program's own list. `values`: the same as the program ends. `lock`, `once` and `address`: a thread that is gone has a small lock or has begun some work, or nobody will wake a sleeper, and the program wants it as it ends. The program starts itself for these three (`watch`), and says so if that never ends. Its words `returns`, `stops` and `back` have no recording. For `stops` Windows doesn't say the same each time, and the other two didn't end within 60 seconds |
 | `left_to_run` | one of two that sleep for a condition or a small lock is suspended before the wake: is it for the other one? With `watch`, whether a program ends whose only thread has ended itself, and what its slots hear of that |
+| `condition_waits` | how a thread waits for a condition with a critical section, also if it has entered twice, and with a small lock that it shares |
+| `node_prints` | what Node's program calls until `node -p` has printed its answer: random bytes the old way (`CryptGenRandom`), a provider of events, its own stack, `timeGetTime`, how much memory there is, the user's language, a table for code that it has written itself, memory that doesn't matter any more (`MEM_RESET`), a key that isn't there, what its handles may do, a thread that ends with its library, and its processors. `gone`: a provider and a way to random bytes are used after they were given back. `pipes`: what both ends of a pipe may do, and which modes they take. `names`: memory that has a name |
+| `node_reads` | what Node's program asks once its script comes from a file: what a handle says of its file (`FileAllInformation`) and of the volume below it. `folder`: what is in a folder, as libuv lists it. `pipes`: what the ends of a pipe say of themselves. `zone`: the time zone and the user's country, as ICU asks. `memory`: how much memory the program has, and what it has read and written |
+| `node_spends` | what Node's program asks for a date, for what it has used, and for names: a list that threads share (`InterlockedPushEntrySList`), the day that a count of time means, the time of the process, and the processor. `title`: the title of a console, for a program without one. `host`: the machine's name. `path`: the whole path of an open file. Two belong to exceptions and threads: `depth`, how much of the stack an exception takes before the first handler, and `elsewhere`, what a thread has in its registers that was put elsewhere while it waited |
+| `own_code` | code that a program has written itself, with a table of its functions (`RtlAddGrowableFunctionTable`): who is found in it, which ranges can have a table beside another one, and how a stack is walked, an exception is raised and a frame is left with such code in the middle. With a word, one more question that may end the program. `gone`: the memory goes back while its table is still there. `three`: a table with three functions. `short`: a range that ends before its function does. `empty`, `within`, `backwards`, `odd`, `many` and `none`: a second table with something odd about it |
+| `step_edges` | unwind data of version 2, step by step through an epilogue. `three`: a version that nobody has. `changes`: a handler changes registers of the frame that stays. `jumps`: `RtlRestoreContext` with the code for a long jump. `parts`: whom `RtlLookupFunctionEntry` finds in a later part of a function. Its words `depth` and `elsewhere` say something else in each run, so they have no recording, and `node_spends` asks the same in another way |
+| `late_wakes` | work that is done once (`InitOnceExecuteOnce`) and says itself that it's done. `failed` and `denies`: it says one thing and returns the other. `leaves`: an exception leaves the work. `end`: the program ends while a thread sleeps for a condition, and a function of the program uses the condition once more |
+| `text_flags` | which flags `MultiByteToWideChar` and `WideCharToMultiByte` take for the program's own code page, UTF-8 and Western European, with a good and a damaged text |
 | `slot_frees` | who waits for a slot's function (`FlsAlloc`): `FlsFree` while a thread that ends stands in it, and a thread's end while `FlsFree` stands in it. And who hears of a value that is set after the function has run |
 | `slot_leaves` | how a slot's function can be left, and what `FlsFree` does then. It starts itself with one of these words: `caught`, by an exception; `itself`, it gives its own slot back; `twice`, two threads give one slot back; `both`, two functions give back each other's slot; `over`, the program ends meanwhile. Its word `exits` isn't recorded: the function ends its thread and is called again until the stack is full, and how often that is differs from run to run |
+| `slot_exits` | what happens if a slot's function ends its thread, the first few times that it's called: how often it hears the value, what its slot says, what a second slot hears, and whether `FlsFree` on another thread comes back. Its words: `returns`, never; `five`, five times; `zero` and `twelve`, the same with its slot set to that before; `meanwhile`, once, with `FlsFree` during the second call |
+| `slot_sets` | a thread sets a slot while another one gives it back, and ends after that: does anybody hear of the value, and does the slot's next owner find it? |
+| `slot_others` | whether `FlsFree` waits for a thread that ends and stands in another slot's function, and what happens if that function gives another slot back |
+| `slot_ends` | what happens if a slot's function ends the whole program with `ExitProcess`, the first three times that it's called. `main`: the first thread has the values and ends the program. `other`: another thread has them and returns |
 | `library_names` | how libraries and functions are found by their names, and what each mistake is called |
 | `more_answers` | what else a Go program asks: all of its environment at once, a line for a console, how errors are reported, what the CPU can do, a thread's priority, a timer without a name from the function for short letters (`CreateWaitableTimerA`), which Windows it is, and libraries by their whole paths. With a word it ends with `RaiseFailFastException`, and the exit code is the answer |
 | `small_answers` | small things that a Go program asks before its first line: error mode, kinds of handles, control handlers, and what a process is told about the machine |

@@ -1,0 +1,50 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "late_orders",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "0e6bf42cda3d437435e331baf5bf66bf08b5d81eb23d3e4c218be1a07e9727a8",
+    "binary_hash_sha256": "dcba768c221a578f13f12191509dcb869758bf376e808f8d6694fa7783fafc62",
+    "captured_at_utc": "2026-12-30T11:07:13Z",
+    "runs": 20,
+    "took_ms": [
+      6045,
+      6131,
+      6981,
+      6081,
+      6430,
+      6654,
+      5470,
+      6898,
+      5765,
+      5982,
+      6143,
+      6109,
+      9540,
+      9377,
+      6921,
+      5913,
+      6445,
+      5700,
+      5444,
+      5542
+    ]
+  },
+  "execution": {
+    "command": [
+      "late_orders.exe",
+      "exits"
+    ],
+    "exit_code": 40,
+    "stdout_raw": "the program ends while a library begins\r\n  the library begins\r\n  the library has begun\r\n  the library hears that the program ends\r\n",
+    "stdout_base64": "dGhlIHByb2dyYW0gZW5kcyB3aGlsZSBhIGxpYnJhcnkgYmVnaW5zDQogIHRoZSBsaWJyYXJ5IGJlZ2lucw0KICB0aGUgbGlicmFyeSBoYXMgYmVndW4NCiAgdGhlIGxpYnJhcnkgaGVhcnMgdGhhdCB0aGUgcHJvZ3JhbSBlbmRzDQo=",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

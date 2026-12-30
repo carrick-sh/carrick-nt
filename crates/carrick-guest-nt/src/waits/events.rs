@@ -2,8 +2,9 @@
 extern crate std;
 use super::*;
 use crate::fake::{Processes, S, Shared, somebody};
+use carrick_kernel::Kinds;
 use carrick_ladder::alone::alone;
-use carrick_mem::Pool;
+use carrick_mem::{Pool, TakeError};
 use carrick_sync::Top;
 use carrick_wire::StartError;
 use core::slice::from_ref;
@@ -24,7 +25,7 @@ struct OneEvent<const STAYS: bool> {
     its: Mutex<Option<Ref<Waitable<S>>>>,
 }
 impl<const STAYS: bool> Shared for OneEvent<STAYS> {
-    fn new(_: &mut At<'_, Top>) -> Result<Self, NoMemory> {
+    fn new(_: &Kinds<S>, _: &mut At<'_, Top>) -> Result<Self, TakeError> {
         Ok(OneEvent {
             all: Pool::new::<S>(),
             its: Mutex::new(None),
@@ -116,7 +117,7 @@ struct Four {
     its: Mutex<Vec<Ref<Waitable<S>>>>,
 }
 impl Shared for Four {
-    fn new(_: &mut At<'_, Top>) -> Result<Self, NoMemory> {
+    fn new(_: &Kinds<S>, _: &mut At<'_, Top>) -> Result<Self, TakeError> {
         Ok(Four {
             all: Pool::new::<S>(),
             its: Mutex::new(Vec::new()),
@@ -204,13 +205,13 @@ fn a_wait_for_several_takes_one() {
     })
 }
 
-/// One that lets two through. Nobody can give it more.
+/// One that lets two through, and never more than three.
 struct ASemaphore {
     all: Pool<Waitable<S>>,
     its: Mutex<Option<Ref<Waitable<S>>>>,
 }
 impl Shared for ASemaphore {
-    fn new(_: &mut At<'_, Top>) -> Result<Self, NoMemory> {
+    fn new(_: &Kinds<S>, _: &mut At<'_, Top>) -> Result<Self, TakeError> {
         Ok(ASemaphore {
             all: Pool::new::<S>(),
             its: Mutex::new(None),
@@ -226,15 +227,72 @@ impl Shared for ASemaphore {
         }
         let mut its = self.its.lock().expect("nobody failed");
         if its.is_none() {
-            *its = Some(Ref::new(&mut cx.at, &self.all, Waitable::semaphore(2))?)
+            *its = Some(Ref::new(
+                &mut cx.at,
+                &self.all,
+                Waitable::semaphore(two_of_three()),
+            )?)
         }
         let semaphore = its.clone().ok_or(StartError::BadProgram)?;
         drop(its);
-        let came = waits(cx, &somebody(), from_ref(&semaphore), Limit::Now);
+        if does == SETS {
+            let more = i32::from(who);
+            let done = semaphore
+                .signal()
+                .with(&mut cx.at, |its, _| its.lets_through(more));
+            *BEFORE.lock().expect("nobody failed") = Some(done);
+            return Ok(());
+        }
+        let limit = if does == WAITS {
+            Limit::Never
+        } else {
+            Limit::Now
+        };
+        let came = waits(cx, &somebody(), from_ref(&semaphore), limit);
         let came = came.map_err(|_| StartError::BadProgram)?;
         CAME.lock().expect("nobody failed").push((who, came));
         Ok(())
     }
+}
+/// What the last one heard who gave it more.
+static BEFORE: Mutex<Option<Result<u32, NtStatus>>> = Mutex::new(None);
+fn two_of_three() -> Counts {
+    Counts::of(2, 3).expect("two of three")
+}
+/// Three sleep, and it lets two more through at once: two go, and the third one sleeps on. What nobody waits for stays, but never more than it may have.
+#[test]
+fn a_semaphore_lets_as_many_more_go() {
+    use Came::{Object, TimeOver};
+    alone("waits::events::a_semaphore_lets_as_many_more_go", || {
+        let mut all = Processes::of::<ASemaphore>(2);
+        let gives = |all: &mut Processes, more, what: &[[u8; 2]]| {
+            let came = after(all, &[&[[SETS, more]], what].concat());
+            let before = BEFORE.lock().expect("nobody failed").take();
+            (before.expect("somebody gave"), came)
+        };
+        after(&mut all, &[[LOOKS, 1], [LOOKS, 2]]);
+        assert_eq!(after(&mut all, &THREE_WAIT), [], "nobody is let through");
+        let (before, came) = gives(&mut all, 2, &[]);
+        assert_eq!(before, Ok(0));
+        assert_eq!(came.len(), 2, "how many go, and two may");
+        let (before, came) = gives(&mut all, 3, &[]);
+        assert_eq!((before, came.len()), (Ok(0), 1), "the third one");
+        // Two are left.
+        let (before, came) = gives(&mut all, 2, &[]);
+        let too_many = Err(NtStatus::STATUS_SEMAPHORE_LIMIT_EXCEEDED);
+        assert_eq!((before, came.len()), (too_many, 0));
+        let (before, came) = gives(&mut all, 1, &[4, 5, 6, 7].map(|who| [LOOKS, who]));
+        assert_eq!(before, Ok(2), "one too many changed nothing");
+        let three = [
+            (4, Object(0)),
+            (5, Object(0)),
+            (6, Object(0)),
+            (7, TimeOver),
+        ];
+        assert_eq!(came, three);
+        all.start(&[LETS_GO, 0]);
+        all.stop()
+    })
 }
 #[test]
 fn a_semaphore_lets_so_many_go() {

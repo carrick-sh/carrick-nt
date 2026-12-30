@@ -6,6 +6,7 @@ mod common;
 mod ours;
 use carrick::{How, LaunchSpec, Stdin};
 use carrick_arch::PAGE;
+use carrick_mem::POCKET_CAP;
 use carrick_nt_abi::{MemoryInformation, NtServiceId, NtStatus};
 use common::*;
 use ours::*;
@@ -367,6 +368,112 @@ fn a_flag_that_means_nothing() {
         nothing_is_left(machine);
     })
 }
+/// The program touches each of its pages, and from then on so much less is free. But a CPU may have had a few of them ready, and those counted as
+/// taken before.
+#[test]
+fn a_program_hears_what_it_has_taken() {
+    const PAGES: u64 = 64;
+    const READY: u64 = POCKET_CAP.bytes();
+    alone(|| {
+        let machine = machine(1);
+        let free = asks(NtServiceId::TellsFreeMemory, [0; 3]);
+        let mut all = vec![allocate(AT, PAGES * LEN, BOTH, WRITE), free];
+        // Each answer lies on two pages.
+        all.extend(
+            (1..PAGES)
+                .step_by(2)
+                .map(|nth| tell(AT, AT + nth * LEN - TOLD / 2)),
+        );
+        all.push(asks(NtServiceId::TellsFreeMemory, [0; 3]));
+        let found = found(&all, run(&machine, calls(&all)));
+        assert!(found.answers.iter().all(|its| *its == SUCCESS));
+        let [memory, before] = found.more[1];
+        let [still, after] = *found.more.last().expect("the last one");
+        assert_eq!(memory, still, "the machine has as much as before");
+        assert!(before < memory, "all of it is free");
+        let less = before.saturating_sub(after);
+        assert!(
+            less >= PAGES * LEN - READY,
+            "it took 256 KiB, and {less} bytes are gone"
+        );
+        nothing_is_left(machine);
+    })
+}
+/// It takes 32 pages and gives them back. They were there at most, and they aren't there now.
+#[test]
+fn a_program_hears_what_it_has_used() {
+    const PAGES: u64 = 32;
+    alone(|| {
+        let machine = machine(1);
+        let used = |nth: u64| asks(NtServiceId::TellsUse, [answer(2 * nth)]);
+        let mut all = vec![allocate(AT, PAGES * LEN, BOTH, WRITE), used(0)];
+        all.extend((0..PAGES).map(|nth| tell(AT, AT + nth * LEN)));
+        all.extend([used(1), free(AT, 0, RELEASE), used(2)]);
+        all.push(asks(NtServiceId::TellsUse, [AT]));
+        let found = found(&all, run(&machine, calls(&all)));
+        let (nowhere, others) = found.answers.split_last().expect("the last one");
+        assert!(others.iter().all(|its| *its == SUCCESS));
+        assert_eq!(*nowhere, status(NtStatus::STATUS_ACCESS_VIOLATION));
+        let [before, with, after] = [0, 1, 2].map(|nth| {
+            let at = answer(2 * nth);
+            let ([there, most], [holds, brought]) = (found.block(at), found.block(at + 16));
+            assert!(most >= there, "less than there is now");
+            (there, most, holds, brought)
+        });
+        let more = PAGES * LEN;
+        assert!(with.0 >= before.0 + more, "32 pages are there");
+        assert!(with.2 >= before.2 + more, "it holds them");
+        // Here the kernel itself touches all of them. The program's own first steps are another matter.
+        assert!(before.3 > 0, "somebody has brought its first pages");
+        assert!(after.0 + more <= with.0, "they are gone");
+        assert!(after.1 >= with.0, "and they were there");
+        nothing_is_left(machine);
+    })
+}
+/// How often it has written, and how many bytes that were.
+fn has_written(found: &Found, at: u64) -> [u64; 2] {
+    let ([_, writes], [_, bytes]) = (found.block(at + 48), found.block(at + 64));
+    [writes, bytes]
+}
+#[test]
+fn a_program_hears_what_it_has_written() {
+    const BYTES: u64 = 100;
+    alone(|| {
+        let machine = machine(1);
+        let used = |nth: u64| asks(NtServiceId::TellsUse, [answer(2 * nth)]);
+        let write = |handle| Asks::write(handle, DATA, BYTES, BLOCKS);
+        // Its second write is refused, because nobody has that handle.
+        let all = [used(0), write(8), used(1), write(0x7000), used(2)];
+        let found = found(&all, run(&machine, calls(&all)));
+        assert_eq!(found.answers[..3], [SUCCESS; 3]);
+        assert_eq!(found.stdout.len() as u64, BYTES);
+        let [before, with, after] = [0, 1, 2].map(|nth| has_written(&found, answer(2 * nth)));
+        assert_eq!(before, [0, 0], "it has written nothing yet");
+        assert_eq!(with, [1, BYTES], "one write, and all of its bytes");
+        assert_eq!(after, with, "a write that is refused is none");
+        nothing_is_left(machine);
+    })
+}
+// A second or less, and no call.
+code!(computes, "mov eax, 1000000000", "2: dec eax", "jnz 2b");
+/// `process.cpuUsage()` in Node says both, and they are for different things. This program does nothing but compute for a long time.
+#[test]
+fn a_program_hears_who_has_worked() {
+    alone(|| {
+        let machine = machine(1);
+        let (what, all) = beside(computes(), &[], || {
+            vec![asks(NtServiceId::TellsUse, [answer(0)])]
+        });
+        let found = found(&all, run(&machine, what));
+        assert_eq!(found.answers, [SUCCESS]);
+        let [in_program, in_kernel] = found.block(answer(0) + 32);
+        assert!(
+            in_program > in_kernel,
+            "the kernel has worked longer than the program: {in_kernel} and {in_program}"
+        );
+        nothing_is_left(machine);
+    })
+}
 /// `memory_pages.json`.
 #[test]
 fn a_protection_may_take_its_own_answer_away() {
@@ -388,15 +495,17 @@ fn a_protection_may_take_its_own_answer_away() {
 #[test]
 fn more_room_than_memory() {
     const LONG: u64 = 1 << 30;
+    // Below 4 GiB there isn't so much behind the other places: the page with the time lies there.
+    const FAR: u64 = 1 << 32;
     let port = 16;
     alone(move || {
         let machine = machine(1);
         let all = [
-            allocate(AT, LONG, BOTH, WRITE),
+            allocate(FAR, LONG, BOTH, WRITE),
             asks(NtServiceId::MakesPort, []),
             asks(NtServiceId::PutsPacket, [port, 1, 2, 3]),
-            read(AT, LONG),
-            asks(NtServiceId::TakesPackets, [port, AT, LONG / 32, 0]),
+            read(FAR, LONG),
+            asks(NtServiceId::TakesPackets, [port, FAR, LONG / 32, 0]),
         ];
         let what = LaunchSpec {
             stdin: Stdin::Bytes(b"abc".to_vec()),

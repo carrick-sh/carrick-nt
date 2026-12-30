@@ -6,12 +6,12 @@ use crate::{
     memory::Regions,
 };
 use carrick_arch::{PAGE, Pages, VaRange};
-use carrick_kernel::Kill;
+use carrick_kernel::{Kill, Kinds};
 use carrick_ladder::{
     alone::alone,
     run::{image_of, runs},
 };
-use carrick_mem::NoMemory;
+use carrick_mem::{ImageBytes, TakeError};
 use carrick_nt_payload::{Lie, Start};
 use carrick_sync::{At, Locked, Top};
 use std::vec;
@@ -22,16 +22,22 @@ const LEN: u64 = 3 * IN_A_STEP;
 /// One process, so its regions may as well be here.
 struct Loads(Kept<S>);
 impl Shared for Loads {
-    fn new(_: &mut At<'_, Top>) -> Result<Self, NoMemory> {
+    fn new(_: &Kinds<S>, _: &mut At<'_, Top>) -> Result<Self, TakeError> {
         Ok(Loads(Locked::new(Regions::none())))
     }
     fn does(&'static self, _: &mut Cx<'_, S>, _: &[u8]) -> Result<(), StartError> {
         unreachable!("it comes with an image")
     }
     /// It has to end already as the first byte comes.
-    fn does_with(&'static self, cx: &mut Cx<'_, S>, what: &Launch<S>) -> Result<(), StartError> {
-        let image = Image::read(&what.payload).expect("a list");
-        let file = file(cx, what, &image)?;
+    fn does_with(
+        &'static self,
+        cx: &mut Cx<'_, S>,
+        what: &[u8],
+        image: Option<ImageBytes>,
+    ) -> Result<(), StartError> {
+        let root = Node::root_of(image.expect("an image")).expect("a root");
+        let image = Image::read(what).expect("a list");
+        let file = file(cx, &root, &image)?;
         let part = image.parts().next().expect("a part");
         memory::put(cx, &self.0, (part.pages, WRITE), Some(Kind::Own)).expect("there is room");
         cx.process().end(&mut cx.at, Kill::Asked);

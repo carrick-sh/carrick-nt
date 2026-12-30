@@ -1,0 +1,50 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "node_reads",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "0d90a90e6f6fc7de50ba2e9fb49a3c32da61b9bcb27d58ff2bec6239785ea191",
+    "binary_hash_sha256": "cf4be6c4f6ade8850aea0760d33dcb44f57817c06233944e6748ecd435ac1aaf",
+    "captured_at_utc": "2026-12-30T03:52:54Z",
+    "runs": 20,
+    "took_ms": [
+      3855,
+      3659,
+      3913,
+      4094,
+      3319,
+      4135,
+      4005,
+      4751,
+      5485,
+      4539,
+      4245,
+      4231,
+      4421,
+      3764,
+      4833,
+      4695,
+      4787,
+      4265,
+      4958,
+      5549
+    ]
+  },
+  "execution": {
+    "command": [
+      "node_reads.exe",
+      "pipes"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "the end of a pipe that reads\r\n  its device: 0x0 block 0x0 8, written up to 8\r\n    kind 0x11 characteristics 0x20000\r\n  all of it: 0x0 block 0x0 100, written up to 100\r\n  its volume: 0x80000005 block 0x80000005 24, written up to 24\r\n    attributes 0x80 length 0 on the disk 8192 links 1 it's going away 1 it's a folder 0\r\n    extended 0 rights 0x120189 place 0 mode 0x20 aligned 0x0\r\n    the same times as kernel32's: true true true, and one more false\r\n    the same number: true\r\n    its volume has a time false, the same number true, a name of 18 bytes, and its files have numbers of their own 0\r\nthe end that writes\r\n  its device: 0x0 block 0x0 8, written up to 8\r\n    kind 0x11 characteristics 0x20000\r\n  all of it: 0x0 block 0x0 100, written up to 100\r\n  its volume: 0x80000005 block 0x80000005 24, written up to 24\r\n    attributes 0x80 length 0 on the disk 8192 links 1 it's going away 1 it's a folder 0\r\n    extended 0 rights 0x120196 place 0 mode 0x20 aligned 0x0\r\n    the same times as kernel32's: true true true, and one more false\r\n    the same number: true\r\n    its volume has a time false, the same number true, a name of 18 bytes, and its files have numbers of their own 0\r\nthe end that reads, once the other one is gone\r\n  its device: 0x0 block 0x0 8, written up to 8\r\n    kind 0x11 characteristics 0x20000\r\n  all of it: 0x0 block 0x0 100, written up to 100\r\n  its volume: 0x80000005 block 0x80000005 24, written up to 24\r\n    attributes 0x80 length 0 on the disk 8192 links 1 it's going away 1 it's a folder 0\r\n    extended 0 rights 0x120189 place 0 mode 0x20 aligned 0x0\r\n    the same times as kernel32's: true true true, and one more false\r\n    the same number: true\r\n    its volume has a time false, the same number true, a name of 18 bytes, and its files have numbers of their own 0\r\n",
+    "stdout_base64": "dGhlIGVuZCBvZiBhIHBpcGUgdGhhdCByZWFkcw0KICBpdHMgZGV2aWNlOiAweDAgYmxvY2sgMHgwIDgsIHdyaXR0ZW4gdXAgdG8gOA0KICAgIGtpbmQgMHgxMSBjaGFyYWN0ZXJpc3RpY3MgMHgyMDAwMA0KICBhbGwgb2YgaXQ6IDB4MCBibG9jayAweDAgMTAwLCB3cml0dGVuIHVwIHRvIDEwMA0KICBpdHMgdm9sdW1lOiAweDgwMDAwMDA1IGJsb2NrIDB4ODAwMDAwMDUgMjQsIHdyaXR0ZW4gdXAgdG8gMjQNCiAgICBhdHRyaWJ1dGVzIDB4ODAgbGVuZ3RoIDAgb24gdGhlIGRpc2sgODE5MiBsaW5rcyAxIGl0J3MgZ29pbmcgYXdheSAxIGl0J3MgYSBmb2xkZXIgMA0KICAgIGV4dGVuZGVkIDAgcmlnaHRzIDB4MTIwMTg5IHBsYWNlIDAgbW9kZSAweDIwIGFsaWduZWQgMHgwDQogICAgdGhlIHNhbWUgdGltZXMgYXMga2VybmVsMzInczogdHJ1ZSB0cnVlIHRydWUsIGFuZCBvbmUgbW9yZSBmYWxzZQ0KICAgIHRoZSBzYW1lIG51bWJlcjogdHJ1ZQ0KICAgIGl0cyB2b2x1bWUgaGFzIGEgdGltZSBmYWxzZSwgdGhlIHNhbWUgbnVtYmVyIHRydWUsIGEgbmFtZSBvZiAxOCBieXRlcywgYW5kIGl0cyBmaWxlcyBoYXZlIG51bWJlcnMgb2YgdGhlaXIgb3duIDANCnRoZSBlbmQgdGhhdCB3cml0ZXMNCiAgaXRzIGRldmljZTogMHgwIGJsb2NrIDB4MCA4LCB3cml0dGVuIHVwIHRvIDgNCiAgICBraW5kIDB4MTEgY2hhcmFjdGVyaXN0aWNzIDB4MjAwMDANCiAgYWxsIG9mIGl0OiAweDAgYmxvY2sgMHgwIDEwMCwgd3JpdHRlbiB1cCB0byAxMDANCiAgaXRzIHZvbHVtZTogMHg4MDAwMDAwNSBibG9jayAweDgwMDAwMDA1IDI0LCB3cml0dGVuIHVwIHRvIDI0DQogICAgYXR0cmlidXRlcyAweDgwIGxlbmd0aCAwIG9uIHRoZSBkaXNrIDgxOTIgbGlua3MgMSBpdCdzIGdvaW5nIGF3YXkgMSBpdCdzIGEgZm9sZGVyIDANCiAgICBleHRlbmRlZCAwIHJpZ2h0cyAweDEyMDE5NiBwbGFjZSAwIG1vZGUgMHgyMCBhbGlnbmVkIDB4MA0KICAgIHRoZSBzYW1lIHRpbWVzIGFzIGtlcm5lbDMyJ3M6IHRydWUgdHJ1ZSB0cnVlLCBhbmQgb25lIG1vcmUgZmFsc2UNCiAgICB0aGUgc2FtZSBudW1iZXI6IHRydWUNCiAgICBpdHMgdm9sdW1lIGhhcyBhIHRpbWUgZmFsc2UsIHRoZSBzYW1lIG51bWJlciB0cnVlLCBhIG5hbWUgb2YgMTggYnl0ZXMsIGFuZCBpdHMgZmlsZXMgaGF2ZSBudW1iZXJzIG9mIHRoZWlyIG93biAwDQp0aGUgZW5kIHRoYXQgcmVhZHMsIG9uY2UgdGhlIG90aGVyIG9uZSBpcyBnb25lDQogIGl0cyBkZXZpY2U6IDB4MCBibG9jayAweDAgOCwgd3JpdHRlbiB1cCB0byA4DQogICAga2luZCAweDExIGNoYXJhY3RlcmlzdGljcyAweDIwMDAwDQogIGFsbCBvZiBpdDogMHgwIGJsb2NrIDB4MCAxMDAsIHdyaXR0ZW4gdXAgdG8gMTAwDQogIGl0cyB2b2x1bWU6IDB4ODAwMDAwMDUgYmxvY2sgMHg4MDAwMDAwNSAyNCwgd3JpdHRlbiB1cCB0byAyNA0KICAgIGF0dHJpYnV0ZXMgMHg4MCBsZW5ndGggMCBvbiB0aGUgZGlzayA4MTkyIGxpbmtzIDEgaXQncyBnb2luZyBhd2F5IDEgaXQncyBhIGZvbGRlciAwDQogICAgZXh0ZW5kZWQgMCByaWdodHMgMHgxMjAxODkgcGxhY2UgMCBtb2RlIDB4MjAgYWxpZ25lZCAweDANCiAgICB0aGUgc2FtZSB0aW1lcyBhcyBrZXJuZWwzMidzOiB0cnVlIHRydWUgdHJ1ZSwgYW5kIG9uZSBtb3JlIGZhbHNlDQogICAgdGhlIHNhbWUgbnVtYmVyOiB0cnVlDQogICAgaXRzIHZvbHVtZSBoYXMgYSB0aW1lIGZhbHNlLCB0aGUgc2FtZSBudW1iZXIgdHJ1ZSwgYSBuYW1lIG9mIDE4IGJ5dGVzLCBhbmQgaXRzIGZpbGVzIGhhdmUgbnVtYmVycyBvZiB0aGVpciBvd24gMA0K",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

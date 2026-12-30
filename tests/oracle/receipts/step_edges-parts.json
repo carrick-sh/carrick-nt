@@ -1,0 +1,50 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "step_edges",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "c924c68ea0f834909e71eeb3b7aadce49e434c9b6654c6303ed279af6d4415b8",
+    "binary_hash_sha256": "37d81de473304c746a596019084773c36451b00b5eecad2ae8ffd339a94cab23",
+    "captured_at_utc": "2026-12-30T04:15:10Z",
+    "runs": 20,
+    "took_ms": [
+      3371,
+      4560,
+      3756,
+      3376,
+      3758,
+      4008,
+      4850,
+      4489,
+      3895,
+      3298,
+      3719,
+      5024,
+      5256,
+      4288,
+      7045,
+      6473,
+      6072,
+      7391,
+      6282,
+      5311
+    ]
+  },
+  "execution": {
+    "command": [
+      "step_edges.exe",
+      "parts"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "a table with later parts of a function: 0x0\r\n  function 0: 0x0 bytes behind the list's beginning, from 0x1000 to 0x1100, said at 0x100\r\n    its caller is at 0x1038 with the stack at 0x40\r\n  function 1: 0xc bytes behind the list's beginning, from 0x1100 to 0x1200, said at 0x120\r\n    its caller is at 0x1038 with the stack at 0x40\r\n  function 2: 0x0 bytes behind the list's beginning, from 0x1000 to 0x1100, said at 0x100\r\n    its caller is at 0x1038 with the stack at 0x40\r\n  function 3: 0xc bytes behind the list's beginning, from 0x1100 to 0x1200, said at 0x120\r\n    its caller is at 0x1038 with the stack at 0x40\r\n",
+    "stdout_base64": "YSB0YWJsZSB3aXRoIGxhdGVyIHBhcnRzIG9mIGEgZnVuY3Rpb246IDB4MA0KICBmdW5jdGlvbiAwOiAweDAgYnl0ZXMgYmVoaW5kIHRoZSBsaXN0J3MgYmVnaW5uaW5nLCBmcm9tIDB4MTAwMCB0byAweDExMDAsIHNhaWQgYXQgMHgxMDANCiAgICBpdHMgY2FsbGVyIGlzIGF0IDB4MTAzOCB3aXRoIHRoZSBzdGFjayBhdCAweDQwDQogIGZ1bmN0aW9uIDE6IDB4YyBieXRlcyBiZWhpbmQgdGhlIGxpc3QncyBiZWdpbm5pbmcsIGZyb20gMHgxMTAwIHRvIDB4MTIwMCwgc2FpZCBhdCAweDEyMA0KICAgIGl0cyBjYWxsZXIgaXMgYXQgMHgxMDM4IHdpdGggdGhlIHN0YWNrIGF0IDB4NDANCiAgZnVuY3Rpb24gMjogMHgwIGJ5dGVzIGJlaGluZCB0aGUgbGlzdCdzIGJlZ2lubmluZywgZnJvbSAweDEwMDAgdG8gMHgxMTAwLCBzYWlkIGF0IDB4MTAwDQogICAgaXRzIGNhbGxlciBpcyBhdCAweDEwMzggd2l0aCB0aGUgc3RhY2sgYXQgMHg0MA0KICBmdW5jdGlvbiAzOiAweGMgYnl0ZXMgYmVoaW5kIHRoZSBsaXN0J3MgYmVnaW5uaW5nLCBmcm9tIDB4MTEwMCB0byAweDEyMDAsIHNhaWQgYXQgMHgxMjANCiAgICBpdHMgY2FsbGVyIGlzIGF0IDB4MTAzOCB3aXRoIHRoZSBzdGFjayBhdCAweDQwDQo=",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

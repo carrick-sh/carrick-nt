@@ -1,15 +1,20 @@
 //! What a program asks about its machine, itself and its handles.
 use crate::{
-    door::{Early, fifth, index_of, not_copied, probe_writable, says_how},
+    door::{Early, fifth, index_of, not_copied, probe_writable, says_status},
+    files::File,
     nt::NtThread,
     objects::{Object, Room},
     regs::{Call, NtRegs},
 };
-use carrick_arch::Arch;
+use carrick_arch::{Arch, PAGE, Pages};
 use carrick_kernel::Cx;
 use carrick_mem::{Sys, Transfer};
-use carrick_nt_abi::{HandleKind, IoStatusBlock, NtHandle, NtStatus};
-use carrick_wire::{Cursor, Racy, bytes_of, low_half, must, record, wrong};
+use carrick_nt_abi::{
+    HandleKind, IoStatusBlock, NtHandle, NtStatus, Opens, ProcessUse, VOLUME_NUMBER, file::FOLDER,
+};
+use carrick_sync::{At, Top};
+use carrick_wire::{Cursor, Racy, bytes_of, laid_out, low_half, must, record, wrong};
+use core::mem::offset_of;
 
 /// On which CPUs its threads may run, a bit for each, and the process's number.
 ///
@@ -55,7 +60,10 @@ where
     let handle = NtHandle::from_raw(handle);
     let its = (me.process.handles).with(&mut cx.at, |all, _| all.get(handle))?;
     let kind = match its {
-        Object::Input(Some(_)) | Object::Output(Some(_)) => HandleKind::Pipe,
+        Object::Input(Some(_))
+        | Object::Output(Some(_))
+        | Object::ReadEnd(_)
+        | Object::WriteEnd(_) => HandleKind::Pipe,
         // Whatever goes there is gone, and nothing ever comes: that is Windows' `NUL`.
         Object::Input(None) | Object::Output(None) | Object::Nothing(_) => HandleKind::Device,
         Object::File(_) => HandleKind::File,
@@ -66,51 +74,384 @@ where
     cx.regs().gives([kind.as_u32().into(), 0]);
     Ok(())
 }
+/// How much memory the whole machine has, and how much of it is free. It's the same for each container, as for a program of Linux.
+pub(crate) fn tell_free_memory<S: Sys>(cx: &mut Cx<'_, S>)
+where
+    <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
+{
+    let frames = &S::memory().frames;
+    let all = frames.all();
+    let free = if wrong!(AllMemoryIsFree) {
+        all
+    } else {
+        frames.free(&mut cx.at.lend())
+    };
+    let bytes =
+        |its: Pages| u64::try_from(its.0).map_or(u64::MAX, |its| its.saturating_mul(PAGE as u64));
+    cx.regs().gives([bytes(all), bytes(free)])
+}
+/// What the process has used until now.
+pub(crate) fn tell_use<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    call: &Call,
+) -> Result<(), Early> {
+    let [to, ..] = call.first;
+    let to = probe_writable(cx, to, size_of::<Uses>())?;
+    let used = cx.used_by_the_process();
+    let moved = me.process.moved.with(&mut cx.at, |moved, _| *moved);
+    let bytes =
+        |its: Pages| u64::try_from(its.0).map_or(u64::MAX, |its| its.saturating_mul(PAGE as u64));
+    // More than that is 58,000 years.
+    let time = |ticks| {
+        let its = cx.kernel().time_of(ticks);
+        u64::try_from(its.as_nanos() / 100).unwrap_or(u64::MAX)
+    };
+    let there = cx.space.pages_now();
+    let (in_program, in_kernel) = if wrong!(TheTwoTimesChangePlaces) {
+        (used.time.kernel, used.time.program)
+    } else {
+        (used.time.program, used.time.kernel)
+    };
+    let its = Uses {
+        there: bytes(there),
+        // Another thread may bring one more between the two looks.
+        most_there: bytes(if wrong!(TheMostIsForgotten) {
+            Pages(0)
+        } else {
+            cx.space.most_pages().max(there)
+        }),
+        holds: bytes(cx.space.holds()),
+        brought: used.faults.0,
+        in_program: time(in_program),
+        in_kernel: time(in_kernel),
+        reads: moved.reads,
+        writes: moved.writes,
+        read: moved.read,
+        written: moved.written,
+    };
+    let mut to = Transfer::new(&cx.space, to);
+    let done = to.put_bytes(&mut cx.at, &cx.me, bytes_of(&its));
+    done.map_err(|why| not_copied(cx, why))
+}
+const _: () = {
+    laid_out(size_of::<Uses>() == size_of::<ProcessUse>());
+    laid_out(offset_of!(Uses, there) == offset_of!(ProcessUse, there));
+    laid_out(offset_of!(Uses, most_there) == offset_of!(ProcessUse, most_there));
+    laid_out(offset_of!(Uses, holds) == offset_of!(ProcessUse, holds));
+    laid_out(offset_of!(Uses, brought) == offset_of!(ProcessUse, brought));
+    laid_out(offset_of!(Uses, in_program) == offset_of!(ProcessUse, in_program));
+    laid_out(offset_of!(Uses, in_kernel) == offset_of!(ProcessUse, in_kernel));
+    laid_out(offset_of!(Uses, reads) == offset_of!(ProcessUse, reads));
+    laid_out(offset_of!(Uses, writes) == offset_of!(ProcessUse, writes));
+    laid_out(offset_of!(Uses, read) == offset_of!(ProcessUse, read));
+    laid_out(offset_of!(Uses, written) == offset_of!(ProcessUse, written));
+};
 record! {
-    /// `FILE_MODE_INFORMATION`.
+    /// [`ProcessUse`].
     ///
-    /// Bare: bits, as the page has them.
-    struct Mode {
+    /// Bare: as there.
+    struct Uses {
+        there: u64,
+        most_there: u64,
+        holds: u64,
+        brought: u64,
+        in_program: u64,
+        in_kernel: u64,
+        reads: u64,
+        writes: u64,
+        read: u64,
+        written: u64,
+    }
+    /// `FILE_MODE_INFORMATION` and `FILE_ACCESS_INFORMATION`: both are one number.
+    ///
+    /// Bare: bits, as the pages have them.
+    struct Bits {
+        its: u32,
+    }
+    /// `FILE_ALL_INFORMATION` with the first two letters of the name.
+    ///
+    /// Bare: numbers for programs, as the page has them. Times are in units of 100 ns since 1601.
+    struct All {
+        made: u64,
+        read: u64,
+        written: u64,
+        changed: u64,
+        attributes: u32,
+        unused: u32,
+        takes: u64,
+        len: u64,
+        links: u32,
+        /// In its lowest byte whether it's going away, and in the next one whether it's a folder.
+        going_and_folder: u32,
+        number: u64,
+        extended_len: u32,
+        rights: u32,
+        place: u64,
         mode: u32,
+        aligned: u32,
+        /// In bytes.
+        name_len: u32,
+        backslash: u16,
+        letter: u16,
+    }
+    /// `FILE_FS_VOLUME_INFORMATION` without a name.
+    ///
+    /// Bare: numbers for programs, as the page has them.
+    struct Volume {
+        made: u64,
+        number: u32,
+        name_len: u32,
+        /// In its lowest byte whether files have numbers of their own.
+        has_numbers: u32,
+        unused: u32,
+    }
+    /// `FILE_FS_DEVICE_INFORMATION`.
+    ///
+    /// Bare: numbers for programs, as the page has them.
+    struct Device {
+        kind: u32,
+        characteristics: u32,
     }
 }
-impl Mode {
-    /// `FileModeInformation`, among the numbers of `FILE_INFORMATION_CLASS`.
-    const CLASS: u32 = 16;
-    /// `FILE_SYNCHRONOUS_IO_NONALERT`: a read or a write is done when it comes back.
-    const WAITS: Mode = Mode { mode: 0x20 };
+/// What a program asks of a handle, among the numbers of `FILE_INFORMATION_CLASS` and `FS_INFORMATION_CLASS`.
+#[derive(Clone, Copy)]
+pub(crate) enum OfAHandle {
+    /// `FileAccessInformation`: what may be done with it.
+    Rights,
+    /// `FileModeInformation`: how it waits.
+    Mode,
+    /// `FileAllInformation`: both, and all that is known of the file.
+    All,
+    /// `FileFsVolumeInformation`: the volume that has the file.
+    Volume,
+    /// `FileFsDeviceInformation`: what kind of thing it lies on.
+    Device,
 }
-/// `NtQueryInformationFile`. No other number has an answer yet. Which mistake is named if there are two, nobody has asked Windows.
+/// Bare: where the name begins in a `FILE_FS_VOLUME_INFORMATION`, in bytes.
+const VOLUME_LEN: usize = 18;
+/// One answer.
+enum Says {
+    Bits(Bits),
+    All(All),
+    Volume(Volume),
+    Device(Device),
+}
+impl Says {
+    fn bytes(&self) -> &[u8] {
+        match self {
+            Says::Bits(its) => bytes_of(its),
+            Says::All(its) => bytes_of(its),
+            Says::Volume(its) => bytes_of(its),
+            Says::Device(its) => bytes_of(its),
+        }
+    }
+}
+impl Says {
+    /// How a call with so much room ends, and how many bytes it writes. A name that doesn't fit is cut.
+    ///
+    /// Bare: in bytes.
+    fn end(&self, room: usize) -> Result<(NtStatus, usize), Early> {
+        let bytes = self.bytes().len();
+        let its = match self {
+            Says::All(its) => its,
+            // Without a name it ends where that would begin.
+            Says::Volume(_) => return Ok((NtStatus::STATUS_SUCCESS, VOLUME_LEN)),
+            Says::Bits(_) | Says::Device(_) => return Ok((NtStatus::STATUS_SUCCESS, bytes)),
+        };
+        // Two letters of the name.
+        let head = bytes.saturating_sub(size_of::<[u16; 2]>());
+        let whole = head.saturating_add(index_of(its.name_len.into()));
+        if whole > room && !wrong!(ACutNameLooksWhole) {
+            Ok((NtStatus::STATUS_BUFFER_OVERFLOW, bytes))
+        } else if whole <= bytes || wrong!(ACutNameLooksWhole) {
+            Ok((NtStatus::STATUS_SUCCESS, whole))
+        } else {
+            // The kernel knows only how the name begins and how long it is.
+            Err(Early::Unwritten)
+        }
+    }
+}
+impl OfAHandle {
+    /// Bare: as the program says it.
+    pub(crate) fn numbered(class: u32) -> Option<OfAHandle> {
+        match class {
+            8 => Some(OfAHandle::Rights),
+            16 => Some(OfAHandle::Mode),
+            18 => Some(OfAHandle::All),
+            _ => None,
+        }
+    }
+    /// Bare: as the program says it.
+    pub(crate) fn of_a_volume(class: u32) -> Option<OfAHandle> {
+        match class {
+            1 => Some(OfAHandle::Volume),
+            4 => Some(OfAHandle::Device),
+            _ => None,
+        }
+    }
+    /// Bare: how many bytes the answer has.
+    fn len(self) -> usize {
+        match self {
+            OfAHandle::Rights | OfAHandle::Mode => size_of::<Bits>(),
+            OfAHandle::All => size_of::<All>(),
+            OfAHandle::Volume => size_of::<Volume>(),
+            OfAHandle::Device => size_of::<Device>(),
+        }
+    }
+    fn says<S: Sys>(self, at: &mut At<'_, Top>, its: &Object<S>) -> Result<Says, Early> {
+        let refused = |why: NtStatus| Err(why.into());
+        match (self, its) {
+            // So the functions below never see one of these.
+            (_, Object::Waitable(_) | Object::Port(_)) => {
+                refused(NtStatus::STATUS_OBJECT_TYPE_MISMATCH)
+            }
+            // Nobody has asked Windows this of an end that a program has made itself.
+            (OfAHandle::Rights | OfAHandle::Device, Object::ReadEnd(_) | Object::WriteEnd(_)) => {
+                Err(Early::Unwritten)
+            }
+            (OfAHandle::Rights, _) => Ok(Says::Bits(Bits {
+                its: rights_of(its),
+            })),
+            (OfAHandle::Mode, _) => Ok(Says::Bits(Bits { its: mode_of(its) })),
+            (OfAHandle::All, Object::File(file)) => Ok(Says::All(all_of(at, file, its))),
+            (OfAHandle::Volume, Object::File(_)) => Ok(Says::Volume(Volume {
+                made: 0,
+                number: VOLUME_NUMBER,
+                name_len: 0,
+                has_numbers: 0,
+                unused: 0,
+            })),
+            (OfAHandle::Device, _) => Ok(Says::Device(device_of(its))),
+            (OfAHandle::All, Object::Nothing(_)) => refused(NtStatus::STATUS_INVALID_INFO_CLASS),
+            (OfAHandle::Volume, Object::Nothing(_)) => {
+                refused(NtStatus::STATUS_INVALID_DEVICE_REQUEST)
+            }
+            // What Windows says of a pipe is in `node_reads-pipes.json`. Here only a program's input and output are pipes, and nobody on our way
+            // asks this of them.
+            (OfAHandle::All | OfAHandle::Volume, _) => Err(Early::Unwritten),
+        }
+    }
+}
+/// Bare: `FILE_MODE_INFORMATION`.
+fn mode_of<S: Sys>(its: &Object<S>) -> u32 {
+    /// `FILE_SYNCHRONOUS_IO_NONALERT`: a read or a write is done when it comes back.
+    const WAITS: u32 = 0x20;
+    match its {
+        Object::File(its) if !its.waits() => 0,
+        Object::Input(_)
+        | Object::Output(_)
+        | Object::File(_)
+        | Object::Nothing(_)
+        | Object::ReadEnd(_)
+        | Object::WriteEnd(_) => WAITS,
+        Object::Waitable(_) | Object::Port(_) => 0,
+    }
+}
+/// Bare: `FILE_ACCESS_INFORMATION`.
+fn rights_of<S: Sys>(its: &Object<S>) -> u32 {
+    match its {
+        Object::Input(_) => rights(Opens::TO_READ),
+        // Whoever started the program gave it one that isn't for asking.
+        Object::Output(_) => rights(Opens::TO_WRITE) & !ASKS,
+        Object::Nothing(how) => rights(*how),
+        Object::File(its) => rights(its.how()),
+        Object::Waitable(_) | Object::Port(_) | Object::ReadEnd(_) | Object::WriteEnd(_) => 0,
+    }
+}
+fn all_of<S: Sys>(at: &mut At<'_, Top>, file: &File<S>, its: &Object<S>) -> All {
+    let (facts, path) = (file.facts(), file.path());
+    let is_folder = facts.attributes & FOLDER != 0;
+    All {
+        made: facts.changed,
+        read: facts.changed,
+        written: facts.changed,
+        changed: facts.changed,
+        attributes: facts.attributes,
+        unused: 0,
+        takes: facts.len,
+        len: facts.len,
+        links: facts.links,
+        going_and_folder: u32::from(is_folder) << 8,
+        number: facts.number,
+        extended_len: 0,
+        rights: rights_of(its),
+        place: file.place(at),
+        mode: mode_of(its),
+        aligned: 0,
+        name_len: path.letters().saturating_mul(2),
+        backslash: u16::from(b'\\'),
+        letter: if wrong!(ANameIsOnlyABackslash) {
+            0
+        } else {
+            path.letter
+        },
+    }
+}
+/// The kinds are `FILE_DEVICE_NAMED_PIPE`, `FILE_DEVICE_NULL` and `FILE_DEVICE_DISK`. The other numbers are what Windows says of them (`node_reads.json`, and of a pipe `node_reads-pipes.json`).
+fn device_of<S: Sys>(its: &Object<S>) -> Device {
+    let (kind, characteristics) = match its {
+        Object::Input(Some(_)) | Object::Output(Some(_)) => (0x11, 0x2_0000),
+        Object::Input(None) | Object::Output(None) | Object::Nothing(_) => (0x15, 0x100),
+        Object::File(_) => (0x7, 0x2_0020),
+        Object::Waitable(_) | Object::Port(_) | Object::ReadEnd(_) | Object::WriteEnd(_) => (0, 0),
+    };
+    Device {
+        kind,
+        characteristics,
+    }
+}
+/// `FILE_READ_ATTRIBUTES`.
+const ASKS: u32 = 0x80;
+/// What a program may do with something that it has opened so: `FILE_GENERIC_READ`, `FILE_GENERIC_WRITE` or both. Who can only ask may do that, and wait (`node_prints.json`).
+///
+/// Bare: an "Access Mask", as Windows' pages have it.
+fn rights(how: Opens) -> u32 {
+    const READS: u32 = 0x12_0089;
+    const WRITES: u32 = 0x12_0116;
+    /// `SYNCHRONIZE`.
+    const WAITS: u32 = 0x10_0000;
+    let of = |what, its| if how.has(what) { its } else { 0 };
+    let its = ASKS | WAITS | of(Opens::TO_READ, READS) | of(Opens::TO_WRITE, WRITES);
+    if wrong!(EveryHandleMayWrite) {
+        its | WRITES
+    } else {
+        its
+    }
+}
+/// `NtQueryInformationFile` and `NtQueryVolumeInformationFile`, by what `numbered` knows. No other number has an answer yet. Which mistake is named if there are two, nobody has asked Windows.
 pub(crate) fn tell_file<S: Sys>(
     cx: &mut Cx<'_, S>,
     me: &NtThread<S>,
     call: &Call,
+    numbered: fn(u32) -> Option<OfAHandle>,
 ) -> Result<(), Early>
 where
     <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
 {
     let [handle, block, to, room] = call.first;
-    if low_half(fifth(cx, call)?) != Mode::CLASS {
-        return Err(NtStatus::STATUS_INVALID_INFO_CLASS.into());
-    }
-    let len = size_of::<Mode>();
+    let asked = numbered(low_half(fifth(cx, call)?));
+    let asked = asked.ok_or(NtStatus::STATUS_INVALID_INFO_CLASS)?;
+    let len = asked.len();
     if index_of(room) < len && !wrong!(AModeNeedsNoRoom) {
         return Err(NtStatus::STATUS_INFO_LENGTH_MISMATCH.into());
     }
     let block = probe_writable(cx, block, size_of::<IoStatusBlock>())?;
     let to = probe_writable(cx, to, len)?;
     let handle = NtHandle::from_raw(handle);
-    let mode = match (me.process.handles).with(&mut cx.at, |all, _| all.get(handle))? {
-        Object::File(its) if !its.waits() => Mode { mode: 0 },
-        Object::Input(_) | Object::Output(_) | Object::File(_) | Object::Nothing(_) => Mode::WAITS,
-        Object::Waitable(_) | Object::Port(_) => {
-            return Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH.into());
-        }
-    };
+    let its = (me.process.handles).with(&mut cx.at, |all, _| all.get(handle))?;
+    let its = asked.says(&mut cx.at, &its)?;
+    let (status, len) = its.end(index_of(room))?;
+    let bytes = its.bytes();
+    let bytes = bytes.get(..len).unwrap_or(bytes);
     let mut to = Transfer::new(&cx.space, to);
-    let done = to.put_bytes(&mut cx.at, &cx.me, bytes_of(&mode));
+    let done = to.put_bytes(&mut cx.at, &cx.me, bytes);
     done.map_err(|why| not_copied(cx, why))?;
-    says_how(cx, block, len)
+    says_status(cx, block, status, len)?;
+    match status {
+        NtStatus::STATUS_SUCCESS => Ok(()),
+        _ => Err(status.into()),
+    }
 }
 /// `DuplicateHandle`: a second handle for the same thing, in the same process. This thread knows itself without a handle, and gets a real one
 /// so.
@@ -138,7 +479,7 @@ where
         // A port is closed with its handle, and nobody counts how many it has.
         return Err(Early::Unwritten);
     }
-    let room = Room::new(&mut cx.at).map_err(|_| NtStatus::STATUS_NO_MEMORY)?;
+    let room = Room::new(&mut cx.at)?;
     let copy = all.with(&mut cx.at, |all, _| all.add(room, its))?;
     cx.regs().gives([copy.as_u64(), 0]);
     Ok(())

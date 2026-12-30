@@ -15,7 +15,7 @@ use carrick_files::{Asker, Attr, FileEnd, Kind, ListedEnd, Mark, Name, Node, Rea
 use carrick_kernel::Cx;
 use carrick_mem::{AccessError, Pooled, Ref, Space, Sys, Transfer, UserRange};
 use carrick_nt_abi::{
-    FileFacts, FolderEntry, IoStatusBlock, NtHandle, NtStatus, Opens,
+    FileFacts, FolderEntry, IoStatusBlock, Lists, NtHandle, NtStatus, Opens,
     file::{FOLDER, READ_ONLY},
 };
 use carrick_nt_payload::DRIVE;
@@ -40,6 +40,27 @@ impl Law for Place {
     /// Nobody waits for it.
     fn settle<L: Level>(&mut self, _: &mut At<'_, L>) {}
 }
+/// What the kernel keeps of the path by which a program has opened something: how it begins, and how long it is.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct PathOf {
+    /// Bare: a letter in UTF-16, as the program has written it. 0 for the drive's own folder.
+    pub(crate) letter: u16,
+    /// Bare: how many letters it has, each name with the backslash before it. One at the end doesn't count.
+    names: u32,
+}
+impl PathOf {
+    fn goes_down(&mut self, name: &OneName) {
+        if self.names == 0 {
+            self.letter = name.units.first().copied().unwrap_or(0)
+        }
+        let its = low_half(name.len as u64).saturating_add(1);
+        self.names = self.names.saturating_add(its)
+    }
+    /// Bare: how many letters it has, from the drive's backslash on.
+    pub(crate) fn letters(self) -> u32 {
+        self.names.max(1)
+    }
+}
 /// An open file or folder. It goes with the last handle of it.
 pub(crate) struct File<S: Sys> {
     node: Node<S>,
@@ -47,6 +68,7 @@ pub(crate) struct File<S: Sys> {
     how: Opens,
     /// The drive's own folder. A list of any other one begins with `.` and `..`.
     is_the_drive: bool,
+    path: PathOf,
     next: Locked<Place, ObjectL, S>,
 }
 impl<S: Sys> Pooled for File<S> {
@@ -56,6 +78,32 @@ impl<S: Sys> File<S> {
     /// Whether a read is done when it comes back.
     pub(crate) fn waits(&self) -> bool {
         !self.how.has(Opens::WITHOUT_A_PLACE)
+    }
+    /// How the program has opened it.
+    pub(crate) fn how(&self) -> Opens {
+        self.how
+    }
+    pub(crate) fn path(&self) -> PathOf {
+        self.path
+    }
+    /// Where the next read begins. Nobody reads a folder, so that has none. What it has listed is no place that a program could use.
+    ///
+    /// Bare: a count of bytes.
+    pub(crate) fn place(&self, at: &mut At<'_, Top>) -> u64 {
+        if self.is_folder() && !wrong!(AListMovesAFolder) {
+            0
+        } else {
+            self.next.with(at, |next, _| next.0)
+        }
+    }
+    pub(crate) fn facts(&self) -> FileFacts {
+        FileFacts {
+            len: self.attr.size,
+            number: self.attr.id.nr,
+            changed: as_a_program_counts(self.attr.modified),
+            attributes: attributes(&self.attr),
+            links: if self.is_folder() { 1 } else { self.attr.links },
+        }
     }
     fn is_folder(&self) -> bool {
         self.attr.kind == Kind::Folder
@@ -122,6 +170,10 @@ fn no_file(why: FileEnd) -> Early {
         FileEnd::NoMemory => NtStatus::STATUS_NO_MEMORY.into(),
         FileEnd::Damaged => NtStatus::STATUS_FILE_CORRUPT_ERROR.into(),
         FileEnd::OtherKind => NtStatus::STATUS_INVALID_DEVICE_REQUEST.into(),
+        // Nothing in an image is like that.
+        FileEnd::Perm | FileEnd::Denied => NtStatus::STATUS_ACCESS_DENIED.into(),
+        // Nor is there a name that the kernel makes up.
+        FileEnd::TooLong => NtStatus::STATUS_NAME_TOO_LONG.into(),
         // Nothing in an image goes away.
         FileEnd::Gone => NtStatus::STATUS_OBJECT_NAME_NOT_FOUND.into(),
     }
@@ -263,6 +315,7 @@ struct Here<S: Sys> {
     attr: Attr,
     /// It's still the folder where it began.
     is_the_drive: bool,
+    path: PathOf,
     /// Bare: how many names this call has looked at.
     looked: u32,
 }
@@ -296,6 +349,7 @@ where
     here.node = next.ok_or(not_there)?;
     here.attr = about(cx, mine, &here.node)?;
     here.is_the_drive = false;
+    here.path.goes_down(name);
     Ok(())
 }
 #[inline(never)]
@@ -312,6 +366,7 @@ where
         attr: about(cx, mine, &drive)?,
         node: drive,
         is_the_drive: true,
+        path: PathOf::default(),
         looked: 0,
     };
     walks(cx, mine, &mut here, path)?;
@@ -381,11 +436,11 @@ where
         attr: its.attr,
         how,
         is_the_drive: its.is_the_drive,
+        path: its.path,
         next: Locked::new(Place(0)),
     };
-    let file = Ref::new(&mut cx.at, &me.process.kind.files, file);
-    let file = file.map_err(|_| NtStatus::STATUS_NO_MEMORY)?;
-    let room = HandleRoom::new(&mut cx.at).map_err(|_| NtStatus::STATUS_NO_MEMORY)?;
+    let file = Ref::new(&mut cx.at, &me.process.kind.files, file)?;
+    let room = HandleRoom::new(&mut cx.at)?;
     let all = &me.process.handles;
     let handle = all.with(&mut cx.at, |all, _| all.add(room, Object::File(file)))?;
     cx.regs().gives([handle.as_u64(), 0]);
@@ -404,7 +459,7 @@ where
 {
     let [how, ..] = call.first;
     let how = Opens::from_u32(low_half(how));
-    let room = HandleRoom::new(&mut cx.at).map_err(|_| NtStatus::STATUS_NO_MEMORY)?;
+    let room = HandleRoom::new(&mut cx.at)?;
     let all = &me.process.handles;
     let handle = all.with(&mut cx.at, |all, _| all.add(room, Object::Nothing(how)))?;
     cx.regs().gives([handle.as_u64(), 0]);
@@ -413,14 +468,19 @@ where
 impl<S: Sys> NtProcess<S> {
     fn file(&self, cx: &mut Cx<'_, S>, handle: u64) -> Result<Ref<File<S>>, NtStatus> {
         let handle = NtHandle::from_raw(handle);
-        match self.handles.with(&mut cx.at, |all, _| all.get(handle))? {
-            Object::File(its) => Ok(its),
-            Object::Input(_)
-            | Object::Output(_)
-            | Object::Waitable(_)
-            | Object::Port(_)
-            | Object::Nothing(_) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
-        }
+        file_of(self.handles.with(&mut cx.at, |all, _| all.get(handle))?)
+    }
+}
+fn file_of<S: Sys>(its: Object<S>) -> Result<Ref<File<S>>, NtStatus> {
+    match its {
+        Object::File(its) => Ok(its),
+        Object::Input(_)
+        | Object::Output(_)
+        | Object::Waitable(_)
+        | Object::Port(_)
+        | Object::Nothing(_)
+        | Object::ReadEnd(_)
+        | Object::WriteEnd(_) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
     }
 }
 
@@ -458,6 +518,7 @@ where
     }
     let (rest, _) = room.split_at(some).ok_or(nowhere)?;
     copy(cx, me.stops(), &file.node, from, rest)?;
+    (me.process.moved).with(&mut cx.at, |moved, _| moved.has_read(some));
     says_how(cx, to, some)
 }
 /// Bare: a place in the file.
@@ -575,21 +636,21 @@ record! {
         len: u64,
         takes: u64,
     }
-    /// The rest.
+    /// The rest of what all kinds of entries have.
     ///
     /// Bare: as there.
     struct EntryEnd {
         attributes: u32,
         name_len: u32,
-        more_len: u32,
     }
 }
-const HEAD: usize = size_of::<FolderEntry>();
 const _: () = {
     laid_out(size_of::<Facts>() == size_of::<FileFacts>());
     laid_out(offset_of!(Facts, changed) == offset_of!(FileFacts, changed));
     laid_out(offset_of!(Facts, links) == offset_of!(FileFacts, links));
-    laid_out(size_of::<Entry>().saturating_add(size_of::<EntryEnd>()) == HEAD);
+    let common = size_of::<Entry>().saturating_add(size_of::<EntryEnd>());
+    laid_out(common == Lists::PLAIN.name_at());
+    laid_out(common.saturating_add(4) == size_of::<FolderEntry>());
     laid_out(offset_of!(Entry, takes) == offset_of!(FolderEntry, takes));
     laid_out(size_of::<Entry>() == offset_of!(FolderEntry, attributes));
 };
@@ -614,12 +675,13 @@ pub(crate) fn tell<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) ->
     let [handle, to, ..] = call.first;
     let file = me.process.file(cx, handle)?;
     let to = probe_writable(cx, to, size_of::<Facts>())?;
+    let its = file.facts();
     let facts = Facts {
-        len: file.attr.size,
-        number: file.attr.id.nr,
-        changed: as_a_program_counts(file.attr.modified),
-        attributes: attributes(&file.attr),
-        links: if file.is_folder() { 1 } else { file.attr.links },
+        len: its.len,
+        number: its.number,
+        changed: its.changed,
+        attributes: its.attributes,
+        links: its.links,
     };
     let mut to = Transfer::new(&cx.space, to);
     let done = sent(facts, |from| to.put(&mut cx.at, &cx.me, from));
@@ -635,6 +697,7 @@ struct Room {
     used: usize,
     /// Where the last entry begins.
     last: Option<usize>,
+    how: Lists,
 }
 /// Why a list pauses.
 enum Pause {
@@ -657,7 +720,7 @@ impl Room {
     ) -> Result<(), Pause> {
         let name_len = name.clone().count().saturating_mul(size_of::<u16>());
         let from = self.used.next_multiple_of(align_of::<u64>());
-        let takes = HEAD.saturating_add(name_len);
+        let takes = self.how.name_at().saturating_add(name_len);
         let end = from.saturating_add(takes);
         if end > self.len {
             return Err(Pause::Full);
@@ -681,11 +744,14 @@ impl Room {
         let rest = EntryEnd {
             attributes: attributes(attr),
             name_len: low_half(name_len as u64),
-            more_len: 0,
         };
         let mut to = Transfer::new(space, part(from, takes)?);
         sent(entry, |from| to.put(at, me, from)).map_err(Pause::Memory)?;
         sent(rest, |from| to.put(at, me, from)).map_err(Pause::Memory)?;
+        if !self.how.has(Lists::PLAIN) {
+            let more_len = 0u32;
+            sent(more_len, |from| to.put(at, me, from)).map_err(Pause::Memory)?
+        }
         put_name(at, (me, &mut to), name).map_err(Pause::Memory)?;
         // The one before hears where this one is.
         if let Some(last) = self.last {
@@ -724,8 +790,19 @@ pub(crate) fn list<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) ->
 where
     <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
 {
-    let [handle, to, len, again] = call.first;
-    let file = me.process.file(cx, handle)?;
+    let [handle, to, len, how] = call.first;
+    let how = match Lists::from_u32(low_half(how)) {
+        how if !wrong!(APlainEntryHasOneNumberMore) => how,
+        how if how.has(Lists::ANEW) => Lists::ANEW,
+        _ => Lists::ON,
+    };
+    let its = NtHandle::from_raw(handle);
+    let its = (me.process.handles).with(&mut cx.at, |all, _| all.get(its))?;
+    if let Object::Nothing(_) = its {
+        // `node_reads-folder.json`.
+        return Err(NtStatus::STATUS_INVALID_DEVICE_REQUEST.into());
+    }
+    let file = file_of(its)?;
     if !file.is_folder() {
         return Err(NtStatus::STATUS_INVALID_PARAMETER.into());
     }
@@ -737,11 +814,14 @@ where
         len: index_of(len),
         used: 0,
         last: None,
+        how,
     };
-    let mut next = file.next.with(&mut cx.at, |next, _| match low_half(again) {
-        0 => next.0,
-        _ => 0,
-    });
+    let mut next = file.next.with(
+        &mut cx.at,
+        |next, _| {
+            if how.has(Lists::ANEW) { 0 } else { next.0 }
+        },
+    );
     let mut is_full = false;
     // In `C:\` too there is a count of two for them, so that a place means the same everywhere.
     if file.is_the_drive {
@@ -763,11 +843,16 @@ where
     }
     file.next.with(&mut cx.at, |place, _| place.0 = next);
     if room.used == 0 {
-        return Err(if is_full {
-            NtStatus::STATUS_BUFFER_OVERFLOW.into()
-        } else {
-            NtStatus::STATUS_NO_MORE_FILES.into()
-        });
+        return Err(
+            if is_full && how.has(Lists::PLAIN) && !wrong!(AFullListSaysNothing) {
+                // Windows cuts such a name. Nobody has asked it about this kind of entry, and libuv always has room for one.
+                Early::Unwritten
+            } else if is_full {
+                NtStatus::STATUS_BUFFER_OVERFLOW.into()
+            } else {
+                NtStatus::STATUS_NO_MORE_FILES.into()
+            },
+        );
     }
     cx.regs().gives([room.used as u64, 0]);
     Ok(())

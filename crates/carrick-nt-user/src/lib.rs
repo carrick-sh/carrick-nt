@@ -7,12 +7,14 @@
 #![deny(missing_docs)]
 
 mod address;
+mod calendar;
 mod dispatch;
 mod environment;
 mod exact;
 mod heap;
 mod land;
 mod library;
+mod machine;
 mod missing;
 #[cfg(carrick_planted)]
 pub mod mistakes;
@@ -22,18 +24,22 @@ mod opening;
 mod own_data;
 mod path;
 mod process;
+mod providers;
 mod registers;
 mod section;
 mod slots;
+mod small;
 mod sockets;
 mod texts;
 mod told;
+mod trace;
 mod unwind;
 mod version;
 mod words;
 
 // An image, and a place in it, as the reader of program files has them. The lists of handlers are in our kernel.
 pub use address::Width;
+pub use calendar::system_time;
 pub use carrick_nt_abi::{End, Image, List, Rva, Turn};
 pub use dispatch::{
     Another, Asked, Came, Exception, HowFar, Lost, Program, Rest, Says, StackRange, Steps, Verdict,
@@ -46,7 +52,13 @@ pub use heap::{
     Word, with_its_head,
 };
 pub use land::{Landing, LandingFrame, Left, Way, called_first, land, leave_all};
-pub use library::{BEHIND_THE_SETS, Library, fits, in_folder, is_a_set, means};
+pub use library::{
+    BEHIND_THE_SETS, Called, Finds, Found, Library, fits, in_folder, is_a_set, means,
+};
+pub use machine::{
+    Speaks, has_room, language, letters_of_place, memory_counters, memory_status, opens_key,
+    pipe_becomes, place_of_user, processors,
+};
 pub use missing::touches;
 pub use names::{fits_pattern, is_same_name, large_name};
 pub use object_name::ObjectName;
@@ -58,14 +70,20 @@ pub use path::{DRIVE_LETTER, LONGEST_PATH, Spot, Wants, WholePath, is_a_name};
 pub use process::{
     ControlHandlers, CpuSays, ErrorMode, Reports, can, guarantee, hides, is_a_code_page, shows,
 };
+pub use providers::{IsNamed, Provides, is_a_provider, is_given_back, takes_information};
 pub use registers::{Before, Register, Registers, Vector, VectorRegister, only_what_counts};
 pub use section::{Section, Sleeps, Spins};
 pub use slots::{Change, Slots};
+pub use small::{
+    After, Alone, Awake, Begins, Chain, Condition, Flags, Holds, Naps, Once, Patience, Shares,
+    SmallLock, Wakes,
+};
 pub use sockets::{limits, socket_function, speaks};
 pub use texts::{CODE_PAGE, Into, Length, Rewrite};
-pub use told::{FIBER_SLOTS, FiberSlots, FiberValues};
+pub use told::{FIBER_SLOTS, FiberSlot, FiberSlots, FiberValues};
+pub use trace::{Trace, Wanted, traces};
 pub use unwind::{
-    BadUnwind, CodeVa, Frame, Function, Functions, Handles, LeftBy, Module, Modules, StackVa,
+    BadUnwind, CodeVa, Frame, Function, Functions, Handles, LeftBy, Module, Modules, Reads, StackVa,
 };
 pub use version::{adds_condition, is_wanted};
 pub use words::Message;

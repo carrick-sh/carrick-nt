@@ -24,7 +24,7 @@ fn main() -> ExitCode {
             only_on: Some("x86_64"),
         }],
         only_on: Some("x86_64"),
-        only_waits: None,
+        beside: None,
     }]];
 
     /// Far longer than any test takes. Each has a limit of its own.
@@ -32,7 +32,6 @@ fn main() -> ExitCode {
     let lists = [
         carrick_conformance_nt::mistakes::MISTAKES,
         carrick_guest_nt::mistakes::MISTAKES,
-        carrick_kernel_both::mistakes::MISTAKES,
         carrick_nt::mistakes::MISTAKES,
         carrick_nt_payload::mistakes::MISTAKES,
         carrick_nt_user::mistakes::MISTAKES,

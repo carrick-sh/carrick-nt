@@ -13,7 +13,7 @@ use crate::{
 };
 use carrick_arch::Arch;
 use carrick_kernel::{Cx, Finding, Thread};
-use carrick_mem::{NoMemory, Pooled, Ref, Sys};
+use carrick_mem::{Pooled, Ref, Sys};
 use carrick_nt_abi::{NtHandle, NtStatus};
 use carrick_sync::{
     Alert, Alerts, At, Current, Drain, Ended, Gate, Killed, Level, ObjectL, State, Until,
@@ -212,6 +212,10 @@ impl<S: Sys> Stops<S> {
         {
             question.is_answered(at, Answer::HasEnded)
         }
+    }
+    /// The thread leaves its sleep, and looks again at what it waits for. Whoever calls this has changed that before.
+    pub(crate) fn looks_again<H: Level>(at: &mut At<'_, H>, thread: &Thread<S>) {
+        thread.post(at, LOOK)
     }
     /// One more. Gives back how many there were.
     pub(crate) fn stop<H: Level>(&self, at: &mut At<'_, H>) -> Result<Count, NtStatus> {
@@ -531,10 +535,8 @@ where
     let its = me.waitable(&mut cx.at, NtHandle::from_raw(handle))?;
     let its = its.stops()?;
     let parts = <S::A as Arch>::Regs::parts(cx, context, wish)?;
-    let none = |_: NoMemory| NtStatus::STATUS_NO_MEMORY;
     let all = &me.process.kind.questions;
-    let question =
-        Ref::made(&mut cx.at, all, || Question::new(wish, parts), |_| ()).map_err(none)?;
+    let question = Ref::made(&mut cx.at, all, || Question::new(wish, parts), |_| ())?;
     if wish == Wish::Take {
         <S::A as Arch>::Regs::gets(cx, context, parts, &question)?
     }

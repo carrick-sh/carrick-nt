@@ -2,7 +2,9 @@
 extern crate std;
 use super::*;
 use crate::fake::{Processes, S, Shared, nobody_stops};
+use carrick_kernel::Kinds;
 use carrick_ladder::{alone::alone, fake_cpu::FakeCpu};
+use carrick_mem::TakeError;
 use carrick_sync::Top;
 use carrick_wire::{StartError, Ticks};
 use std::{sync::Mutex, time::Duration, vec::Vec};
@@ -15,6 +17,8 @@ const PUTS_MANY: u8 = 2;
 const CLOSES: u8 = 3;
 /// For [`A_WHILE`] at most.
 const WAITS_A_WHILE: u8 = 4;
+/// So many that there is no room for another one.
+const FILLS: u8 = 5;
 const MANY: u32 = 200;
 const A_WHILE: Duration = Duration::from_millis(10);
 
@@ -24,7 +28,7 @@ static CAME: Mutex<Vec<(u8, Option<u32>)>> = Mutex::new(Vec::new());
 static LATE: Mutex<Vec<u8>> = Mutex::new(Vec::new());
 struct OnePort(Port<S>);
 impl Shared for OnePort {
-    fn new(_: &mut At<'_, Top>) -> Result<Self, NoMemory> {
+    fn new(_: &Kinds<S>, _: &mut At<'_, Top>) -> Result<Self, TakeError> {
         Ok(OnePort(Port::new()))
     }
     fn does(&'static self, cx: &mut Cx<'_, S>, what: &[u8]) -> Result<(), StartError> {
@@ -59,6 +63,14 @@ impl Shared for OnePort {
                 for nth in 0..MANY {
                     assert!(port.put(&mut cx.at, packet(nth)).is_ok())
                 }
+            }
+            FILLS => {
+                let puts = || port.put(&mut cx.at, packet(0));
+                let has_room = std::iter::repeat_with(puts).take_while(|put| put.is_ok());
+                let most = usize::try_from(Port::<S>::MOST).expect("small");
+                assert_eq!(has_room.take(most + 1).count(), most, "another limit");
+                let full = port.put(&mut cx.at, packet(0));
+                assert!(matches!(full, Err(Refused::Full)), "it isn't full")
             }
             CLOSES => {
                 let mut its = port.close(&mut cx.at);
@@ -96,6 +108,18 @@ fn whoever_waits_is_let_go() {
         let told = [(2, None), (3, None), (4, Some(1))];
         assert_eq!(both, told, "nobody told them that the port is closed");
         assert_eq!(then(&mut all, WAITS, 5), [(5, None)], "it stays closed");
+        all.stop()
+    })
+}
+/// A packet that has gone makes room for one.
+#[test]
+fn a_port_has_a_limit() {
+    alone("port::tests::a_port_has_a_limit", || {
+        let mut all = Processes::of::<OnePort>(1);
+        assert_eq!(then(&mut all, FILLS, 0), []);
+        assert_eq!(then(&mut all, WAITS, 1), [(1, Some(0))]);
+        assert_eq!(then(&mut all, PUTS, 2), []);
+        then(&mut all, CLOSES, 3);
         all.stop()
     })
 }

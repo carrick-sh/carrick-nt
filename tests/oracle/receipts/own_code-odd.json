@@ -1,0 +1,50 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "own_code",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "d255a8855c195e6b657229d6149a97878a8d3b21175ad474984bc223d3283de5",
+    "binary_hash_sha256": "316e1c23822ae277ff2aed89e176494aa5c6278f9df18f7db20db91b175cd2ef",
+    "captured_at_utc": "2026-12-30T03:30:07Z",
+    "runs": 20,
+    "took_ms": [
+      6952,
+      5979,
+      6182,
+      5228,
+      6198,
+      5895,
+      5780,
+      3634,
+      4998,
+      5956,
+      5024,
+      3306,
+      3797,
+      4469,
+      3659,
+      3017,
+      3525,
+      4394,
+      4125,
+      3447
+    ]
+  },
+  "execution": {
+    "command": [
+      "own_code.exe",
+      "odd"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "  before there is a table: entry -1, and it begins at 1\r\na table that can't grow: 0x0, one is there true\r\none with an odd beginning: 0x0, one is there true\r\n",
+    "stdout_base64": "ICBiZWZvcmUgdGhlcmUgaXMgYSB0YWJsZTogZW50cnkgLTEsIGFuZCBpdCBiZWdpbnMgYXQgMQ0KYSB0YWJsZSB0aGF0IGNhbid0IGdyb3c6IDB4MCwgb25lIGlzIHRoZXJlIHRydWUNCm9uZSB3aXRoIGFuIG9kZCBiZWdpbm5pbmc6IDB4MCwgb25lIGlzIHRoZXJlIHRydWUNCg==",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

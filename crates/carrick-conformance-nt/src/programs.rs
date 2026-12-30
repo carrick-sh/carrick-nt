@@ -133,13 +133,13 @@ pub const WRITE_EDGES: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/write_edges",
     kind: Kind::Program,
 };
-/// Only Windows can run this one: our `kernel32` makes no pipes.
+/// A write to a pipe whose reading end is closed.
 pub const WRITE_TO_PIPES: Kept = Kept {
     file: "write_to_pipes.exe",
     package: "crates/carrick-conformance-nt/fixtures/write_to_pipes",
     kind: Kind::Program,
 };
-/// Only Windows can run this one: our `kernel32` has no `VirtualAlloc` or `CreatePipe`.
+/// A write of a buffer whose end isn't there. Our `kernel32` has no `PeekNamedPipe`, so only its first half runs here.
 pub const WRITE_PARTIAL: Kept = Kept {
     file: "write_partial.exe",
     package: "crates/carrick-conformance-nt/fixtures/write_partial",
@@ -357,6 +357,12 @@ pub const LEFT_TO_RUN: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/left_to_run",
     kind: Kind::Program,
 };
+/// A condition, with a critical section and with a small lock that is shared.
+pub const CONDITION_WAITS: Kept = Kept {
+    file: "condition_waits.exe",
+    package: "crates/carrick-conformance-nt/fixtures/condition_waits",
+    kind: Kind::Program,
+};
 /// Who waits for a slot's function, and who hears of a value that is set late.
 pub const SLOT_FREES: Kept = Kept {
     file: "slot_frees.exe",
@@ -367,6 +373,72 @@ pub const SLOT_FREES: Kept = Kept {
 pub const SLOT_LEAVES: Kept = Kept {
     file: "slot_leaves.exe",
     package: "crates/carrick-conformance-nt/fixtures/slot_leaves",
+    kind: Kind::Program,
+};
+/// What Node's program calls until it has printed an answer: random bytes, events, its own stack, a clock, memory, the language, and what its output may do.
+pub const NODE_PRINTS: Kept = Kept {
+    file: "node_prints.exe",
+    package: "crates/carrick-conformance-nt/fixtures/node_prints",
+    kind: Kind::Program,
+};
+/// What Node's program asks once its script comes from a file: what a handle says of its file and its volume, what is in a folder, the time zone, and the program's memory.
+pub const NODE_READS: Kept = Kept {
+    file: "node_reads.exe",
+    package: "crates/carrick-conformance-nt/fixtures/node_reads",
+    kind: Kind::Program,
+};
+/// The edges of a step up a stack, and of putting a thread elsewhere.
+pub const STEP_EDGES: Kept = Kept {
+    file: "step_edges.exe",
+    package: "crates/carrick-conformance-nt/fixtures/step_edges",
+    kind: Kind::Program,
+};
+/// What Node's program asks for a date, for what it has used, and for names.
+pub const NODE_SPENDS: Kept = Kept {
+    file: "node_spends.exe",
+    package: "crates/carrick-conformance-nt/fixtures/node_spends",
+    kind: Kind::Program,
+};
+/// Code that a program has written itself, and the table with which it tells Windows about its functions.
+pub const OWN_CODE: Kept = Kept {
+    file: "own_code.exe",
+    package: "crates/carrick-conformance-nt/fixtures/own_code",
+    kind: Kind::Program,
+};
+/// What is left of a wait, and of work that is done once, at odd moments.
+pub const LATE_WAKES: Kept = Kept {
+    file: "late_wakes.exe",
+    package: "crates/carrick-conformance-nt/fixtures/late_wakes",
+    kind: Kind::Program,
+};
+/// Which flags the two functions take that rewrite a text, for each way to name a code page.
+pub const TEXT_FLAGS: Kept = Kept {
+    file: "text_flags.exe",
+    package: "crates/carrick-conformance-nt/fixtures/text_flags",
+    kind: Kind::Program,
+};
+/// What happens if a slot's function ends its thread.
+pub const SLOT_EXITS: Kept = Kept {
+    file: "slot_exits.exe",
+    package: "crates/carrick-conformance-nt/fixtures/slot_exits",
+    kind: Kind::Program,
+};
+/// A thread sets a slot while another one gives it back. Who hears of that?
+pub const SLOT_SETS: Kept = Kept {
+    file: "slot_sets.exe",
+    package: "crates/carrick-conformance-nt/fixtures/slot_sets",
+    kind: Kind::Program,
+};
+/// Whether giving a slot back waits for a thread that stands in another slot's function.
+pub const SLOT_OTHERS: Kept = Kept {
+    file: "slot_others.exe",
+    package: "crates/carrick-conformance-nt/fixtures/slot_others",
+    kind: Kind::Program,
+};
+/// What happens if a slot's function ends the whole program.
+pub const SLOT_ENDS: Kept = Kept {
+    file: "slot_ends.exe",
+    package: "crates/carrick-conformance-nt/fixtures/slot_ends",
     kind: Kind::Program,
 };
 /// How a program begins its use of sockets.
@@ -439,6 +511,12 @@ pub const START_RULES: Kept = Kept {
 pub const PIPE_CANCELS: Kept = Kept {
     file: "pipe_cancels.exe",
     package: "crates/carrick-conformance-nt/fixtures/pipe_cancels",
+    kind: Kind::Program,
+};
+/// What a read or a write of a pipe says if its thread is suspended and somebody cancels it.
+pub const PIPE_STOPS: Kept = Kept {
+    file: "pipe_stops.exe",
+    package: "crates/carrick-conformance-nt/fixtures/pipe_stops",
     kind: Kind::Program,
 };
 /// What becomes of a write that waits when its program ends.
@@ -633,7 +711,47 @@ pub const USER32: Kept = Kept {
     package: "crates/carrick-user32",
     kind: Kind::Library,
 };
-pub const ALL: [Kept; 91] = [
+/// Our own `advapi32`: random bytes the old way, and events that nobody listens to.
+pub const ADVAPI32: Kept = Kept {
+    file: "advapi32.dll",
+    package: "crates/carrick-advapi32",
+    kind: Kind::Library,
+};
+/// Our own `winmm`, with one clock.
+pub const WINMM: Kept = Kept {
+    file: "winmm.dll",
+    package: "crates/carrick-winmm",
+    kind: Kind::Library,
+};
+/// What Windows does with the `.tls` list of a library that a program loads while it runs.
+pub const LATE_DATA: Kept = Kept {
+    file: "late_data.exe",
+    package: "crates/carrick-conformance-nt/fixtures/late_data",
+    kind: Kind::Program,
+};
+/// What a library's file needs so that Windows takes care of its `.tls` list, if a program loads it while it runs.
+pub const LATE_LINKED: Kept = Kept {
+    file: "late_linked.exe",
+    package: "crates/carrick-conformance-nt/fixtures/late_linked",
+    kind: Kind::Program,
+};
+/// What Windows says of libraries that a program loads while it runs.
+pub const LATE_LIBRARIES: Kept = Kept {
+    file: "late_libraries.exe",
+    package: "crates/carrick-conformance-nt/fixtures/late_libraries",
+    kind: Kind::Program,
+};
+/// In which order libraries begin and go if one loads another one as it begins, and somebody says no.
+pub const LATE_ORDERS: Kept = Kept {
+    file: "late_orders.exe",
+    package: "crates/carrick-conformance-nt/fixtures/late_orders",
+    kind: Kind::Program,
+};
+pub const ALL: [Kept; 110] = [
+    LATE_ORDERS,
+    LATE_LINKED,
+    LATE_DATA,
+    LATE_LIBRARIES,
     HELLO_CONSOLE,
     ECHO_CMDLINE_ENV,
     START_STATE,
@@ -680,8 +798,20 @@ pub const ALL: [Kept; 91] = [
     RUNTIME_CALLS,
     LEFT_BEHIND,
     LEFT_TO_RUN,
+    CONDITION_WAITS,
     SLOT_FREES,
     SLOT_LEAVES,
+    SLOT_EXITS,
+    SLOT_OTHERS,
+    SLOT_SETS,
+    SLOT_ENDS,
+    TEXT_FLAGS,
+    NODE_PRINTS,
+    NODE_READS,
+    NODE_SPENDS,
+    OWN_CODE,
+    STEP_EDGES,
+    LATE_WAKES,
     NULL_DEVICE,
     WHAT_FOLLOWS,
     FOLDER_LISTS,
@@ -702,6 +832,7 @@ pub const ALL: [Kept; 91] = [
     PIPE_EDGES,
     PIPE_HANDLES,
     PIPE_CANCELS,
+    PIPE_STOPS,
     PIPE_AND_END,
     CHILD_RULES,
     START_RULES,
@@ -725,6 +856,8 @@ pub const ALL: [Kept; 91] = [
     BCRYPTPRIMITIVES,
     WS2_32,
     USER32,
+    ADVAPI32,
+    WINMM,
 ];
 
 /// What a recording is of: a kept program, and what it was told.
@@ -747,7 +880,12 @@ const fn ends(name: &'static str, kept: Kept, words: &'static [&'static str]) ->
     Recording { name, kept, words }
 }
 /// Every recording that there must be.
-pub const RECORDINGS: [Recording; 184] = [
+pub static RECORDINGS: [Recording; 236] = [
+    plain("late_orders", LATE_ORDERS),
+    ends("late_orders-exits", LATE_ORDERS, &["exits"]),
+    plain("late_linked", LATE_LINKED),
+    plain("late_data", LATE_DATA),
+    plain("late_libraries", LATE_LIBRARIES),
     plain("hello_console", HELLO_CONSOLE),
     Recording {
         name: "echo_cmdline_env",
@@ -873,13 +1011,59 @@ pub const RECORDINGS: [Recording; 184] = [
     ends("left_behind-once", LEFT_BEHIND, &["watch", "once"]),
     ends("left_behind-address", LEFT_BEHIND, &["watch", "address"]),
     plain("left_to_run", LEFT_TO_RUN),
+    plain("condition_waits", CONDITION_WAITS),
     plain("slot_frees", SLOT_FREES),
     ends("slot_leaves-caught", SLOT_LEAVES, &["watch", "caught"]),
+    ends("slot_exits-returns", SLOT_EXITS, &["returns"]),
+    ends("slot_exits-five", SLOT_EXITS, &["five"]),
+    ends("slot_exits-zero", SLOT_EXITS, &["zero"]),
+    ends("slot_exits-twelve", SLOT_EXITS, &["twelve"]),
+    ends("slot_exits-meanwhile", SLOT_EXITS, &["meanwhile"]),
+    plain("slot_others", SLOT_OTHERS),
+    plain("slot_sets", SLOT_SETS),
+    ends("slot_ends-main", SLOT_ENDS, &["main"]),
+    ends("slot_ends-other", SLOT_ENDS, &["other"]),
     ends("slot_leaves-itself", SLOT_LEAVES, &["watch", "itself"]),
     ends("slot_leaves-twice", SLOT_LEAVES, &["watch", "twice"]),
     ends("slot_leaves-both", SLOT_LEAVES, &["watch", "both"]),
     ends("slot_leaves-over", SLOT_LEAVES, &["watch", "over"]),
     ends("left_to_run-returns", LEFT_TO_RUN, &["watch"]),
+    plain("text_flags", TEXT_FLAGS),
+    plain("node_prints", NODE_PRINTS),
+    ends("node_prints-gone", NODE_PRINTS, &["gone"]),
+    ends("node_prints-pipes", NODE_PRINTS, &["pipes"]),
+    ends("node_prints-names", NODE_PRINTS, &["names"]),
+    plain("node_reads", NODE_READS),
+    ends("node_reads-folder", NODE_READS, &["folder"]),
+    ends("node_reads-pipes", NODE_READS, &["pipes"]),
+    ends("node_reads-zone", NODE_READS, &["zone"]),
+    ends("node_reads-memory", NODE_READS, &["memory"]),
+    plain("node_spends", NODE_SPENDS),
+    ends("node_spends-title", NODE_SPENDS, &["title"]),
+    ends("node_spends-host", NODE_SPENDS, &["host"]),
+    ends("node_spends-path", NODE_SPENDS, &["path"]),
+    ends("node_spends-depth", NODE_SPENDS, &["depth"]),
+    ends("node_spends-elsewhere", NODE_SPENDS, &["elsewhere"]),
+    plain("own_code", OWN_CODE),
+    ends("own_code-gone", OWN_CODE, &["gone"]),
+    ends("own_code-three", OWN_CODE, &["three"]),
+    ends("own_code-short", OWN_CODE, &["short"]),
+    ends("own_code-empty", OWN_CODE, &["empty"]),
+    ends("own_code-within", OWN_CODE, &["within"]),
+    ends("own_code-backwards", OWN_CODE, &["backwards"]),
+    ends("own_code-odd", OWN_CODE, &["odd"]),
+    ends("own_code-many", OWN_CODE, &["many"]),
+    ends("own_code-none", OWN_CODE, &["none"]),
+    plain("step_edges", STEP_EDGES),
+    ends("step_edges-three", STEP_EDGES, &["three"]),
+    ends("step_edges-changes", STEP_EDGES, &["changes"]),
+    ends("step_edges-jumps", STEP_EDGES, &["jumps"]),
+    ends("step_edges-parts", STEP_EDGES, &["parts"]),
+    plain("late_wakes", LATE_WAKES),
+    ends("late_wakes-failed", LATE_WAKES, &["failed"]),
+    ends("late_wakes-denies", LATE_WAKES, &["denies"]),
+    ends("late_wakes-leaves", LATE_WAKES, &["leaves"]),
+    ends("late_wakes-end", LATE_WAKES, &["end"]),
     plain("null_device", NULL_DEVICE),
     plain("what_follows", WHAT_FOLLOWS),
     ends("what_follows-leaves", WHAT_FOLLOWS, &["leaves"]),
@@ -934,6 +1118,7 @@ pub const RECORDINGS: [Recording; 184] = [
     ends("pipe_edges-writers", PIPE_EDGES, &["writers"]),
     plain("pipe_handles", PIPE_HANDLES),
     plain("pipe_cancels", PIPE_CANCELS),
+    plain("pipe_stops", PIPE_STOPS),
     plain("pipe_and_end", PIPE_AND_END),
     plain("child_rules", CHILD_RULES),
     plain("start_rules", START_RULES),

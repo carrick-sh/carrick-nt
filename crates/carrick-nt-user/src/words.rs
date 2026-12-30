@@ -35,6 +35,7 @@ fn words(of: Win32Error) -> Option<&'static str> {
         Win32Error::SOCKETS_FAULT => "There is no place for the answer.",
         Win32Error::SOCKETS_VERSION => "There is no such old version of sockets.",
         Win32Error::NOT_OWNER => "The thread doesn't have the mutex.",
+        Win32Error::TOO_MANY_POSTS => "The semaphore would let more through than it may.",
         Win32Error::MUTANT_LIMIT_EXCEEDED => "The thread has the mutex as often as it can.",
         Win32Error::FILENAME_EXCED_RANGE => "The name is too long.",
         Win32Error::INVALID_ORDINAL => "The library has no function with this number.",
@@ -51,9 +52,14 @@ fn words(of: Win32Error) -> Option<&'static str> {
         Win32Error::INVALID_FLAGS => "The call was made with a flag that it doesn't know.",
         Win32Error::NO_UNICODE_TRANSLATION => "The text has letters that can't be any.",
         Win32Error::NOACCESS => "The program can't use the memory at this address.",
+        Win32Error::OPERATION_ABORTED => "Somebody has cancelled it before it was done.",
+        Win32Error::NOT_FOUND => "There is nothing to cancel.",
         Win32Error::NO_SYSTEM_RESOURCES => "The machine has no room for one more.",
         Win32Error::MUI_FILE_NOT_FOUND => "There are no words in this language.",
         Win32Error::MUI_FILE_NOT_LOADED => "There are no words for this error, in no language.",
+        Win32Error::BAD_PROVIDER_FLAGS => "The provider doesn't know this flag.",
+        Win32Error::NO_SUCH_PROVIDER_TYPE => "There is no provider of this kind.",
+        Win32Error::NO_SUCH_PROVIDER => "There is no provider with this name.",
         Win32Error::GUARD_PAGE => {
             "The memory marks the end of something. It can be used the next time."
         }

@@ -161,6 +161,12 @@ impl<'a> Bytes<'a> {
         self.file = rest;
         Some(piece)
     }
+    /// So many bytes, or as many as there are in one piece.
+    ///
+    /// Bare: as above.
+    pub fn at_most(self, n: usize) -> &'a [u8] {
+        self.file.get(..n).unwrap_or(self.file)
+    }
     /// So many bytes, and how many zeros of them only memory has. `None` if its part ends before.
     ///
     /// Bare: as above.

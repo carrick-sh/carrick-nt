@@ -1,6 +1,7 @@
 //! How a program gets into its space. The host has laid it out: here is only a list of parts. Their bytes are in a file that all launches of the
 //! program share, and a few come with the launch.
 use crate::{
+    clock::{self, Face},
     door::range,
     memory::{self, Kept, Kind},
     regs::NtRegs,
@@ -8,8 +9,8 @@ use crate::{
 };
 use carrick_arch::{Arch, Rights, UserVa};
 use carrick_files::{Asker, FileEnd, Name, Node, ReadEnd};
-use carrick_kernel::{Cx, Launch};
-use carrick_mem::{AccessError, Sys, Transfer};
+use carrick_kernel::{ClockMemory, Cx};
+use carrick_mem::{AccessError, Bytes, Sys, Transfer};
 use carrick_nt_abi::{PageKind, Protection};
 use carrick_nt_payload::{FileLen, Image, PROGRAM, Part, Region, Stretch};
 use carrick_sync::Until;
@@ -33,17 +34,24 @@ const IN_A_STEP: u64 = 64 << 10;
 const REFUSED: StartError = StartError::BadProgram;
 
 /// If it fails, some of the program may be there already. It goes with its space.
+///
+/// `what` is the list of parts, and the root of the image that has their bytes.
 pub(crate) fn load<S: Sys>(
     cx: &mut Cx<'_, S>,
-    what: &Launch<S>,
+    what: (&Bytes<S>, Option<&Node<S>>),
     regions: &Kept<S>,
     number: ThreadNr,
+    clock: &ClockMemory<S, Face>,
 ) -> Result<(), StartError>
 where
     <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
 {
-    let image = Image::read(&what.payload).ok_or(REFUSED)?;
-    let file = file(cx, what, &image)?;
+    let (payload, root) = what;
+    let image = Image::read(payload).ok_or(REFUSED)?;
+    let file = file(cx, root.ok_or(REFUSED)?, &image)?;
+    if !wrong!(NobodySeesTheClock) {
+        clock::load(cx, regions, clock)?
+    }
     for part in image.parts() {
         put(cx, regions, &file, (&image, &part))?
     }
@@ -55,11 +63,9 @@ where
 /// The one that has the bytes that all launches share. Whether it's long enough is known before any page is there.
 fn file<S: Sys>(
     cx: &mut Cx<'_, S>,
-    what: &Launch<S>,
+    root: &Node<S>,
     needs: &Image<'_>,
 ) -> Result<Node<S>, StartError> {
-    let root = what.image.and_then(|image| Node::root_of(image).ok());
-    let root = root.ok_or(REFUSED)?;
     let name = Name::new(PROGRAM.as_bytes()).map_err(|_| REFUSED)?;
     let by = Asker::nobody(&cx.me);
     let there = root.lookup(&mut cx.at, &by, name, Until::default());
@@ -91,7 +97,12 @@ fn refused(why: FileEnd) -> StartError {
     match why {
         FileEnd::Ended(_) => StartError::Killed,
         FileEnd::NoMemory => StartError::NoMemory,
-        FileEnd::Damaged | FileEnd::OtherKind | FileEnd::Gone => REFUSED,
+        FileEnd::Damaged
+        | FileEnd::OtherKind
+        | FileEnd::Gone
+        | FileEnd::Perm
+        | FileEnd::Denied
+        | FileEnd::TooLong => REFUSED,
     }
 }
 /// Its bytes go there while it can be written to, and then it gets its own rights.

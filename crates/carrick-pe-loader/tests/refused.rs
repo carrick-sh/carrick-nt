@@ -220,6 +220,35 @@ fn the_data_of_a_thread_moves_with_its_file() {
     assert_eq!(its.expect("its data").callbacks_va, VirtualAddress::new(0));
 }
 
+/// Two halves of the address space can be further apart than a signed number says, in both directions. Each address in the file moves all the same.
+#[test]
+fn a_program_moves_from_one_half_to_the_other() {
+    const LOW: u64 = 0x1_4000_0000;
+    const HIGH: u64 = 0xffff_8000_0000_0000;
+    const FAR: u64 = 1 << 63;
+    let first = |file: &[u8], wanted: u64, to: u64| {
+        // "ImageBase" is 24 bytes into the optional header, and that one 24 into the new heads.
+        let mut file = file.to_vec();
+        let heads = usize::from(file[0x3c]) + (usize::from(file[0x3d]) << 8);
+        file[heads + 48..heads + 56].copy_from_slice(&wanted.to_le_bytes());
+        let loader = PeLoader::new(StubExportProvider::with_synthetic_fallback(1 << 32));
+        let plan = loader.with_base(VirtualAddress::new(to)).load(&file);
+        let plan = plan.expect("a good program");
+        let mut memory = vec![0; plan.total_virtual_size as usize];
+        let fits = plan.apply_to_buffer(&file, &mut memory);
+        fits.expect("it fits");
+        u64::from_le_bytes(memory[0x1000..0x1008].try_into().expect("eight bytes"))
+    };
+    let file = made::with_one_place(&hello(), 1);
+    let was = first(&file, LOW, LOW);
+    for (wanted, to) in [(LOW, HIGH), (HIGH, LOW), (LOW, FAR), (FAR, LOW)] {
+        let moved = std::panic::catch_unwind(|| first(&file, wanted, to));
+        let moved =
+            moved.unwrap_or_else(|_| panic!("a move from {wanted:#x} to {to:#x} has no answer"));
+        assert_eq!(moved, was.wrapping_add(to).wrapping_sub(wanted));
+    }
+}
+
 /// A section's bytes end, and in memory zeros follow. In the file the next section does, and that isn't a part of the list.
 #[test]
 fn a_list_ends_with_its_section() {

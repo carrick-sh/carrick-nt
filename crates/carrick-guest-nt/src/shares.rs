@@ -4,7 +4,7 @@
 //! was one, and nobody calls its `last`. So a number that only `last` gives back is lost there. A share is an object already before it takes
 //! anything.
 use crate::{nt::Nt, threads::ThreadNr};
-use carrick_mem::{NoMemory, Pooled, Ref, Sys, Vacant};
+use carrick_mem::{NoMemory, Pooled, Ref, Sys, TakeError, Vacant};
 use carrick_sync::{At, Drain, Law, Level, Locked, MayWaitForever, ObjectL};
 use carrick_wire::wrong;
 
@@ -42,7 +42,7 @@ impl<S: Sys> Nt<S> {
     fn new_share<H: MayWaitForever>(
         &'static self,
         at: &mut At<'_, H>,
-    ) -> Result<Ref<Share<S>>, NoMemory> {
+    ) -> Result<Ref<Share<S>>, TakeError> {
         let took = Locked::new(Took::Nothing);
         Ref::new(at, &self.shares, Share { kind: self, took })
     }
@@ -50,7 +50,7 @@ impl<S: Sys> Nt<S> {
     pub(crate) fn new_number<H: MayWaitForever>(
         &'static self,
         at: &mut At<'_, H>,
-    ) -> Result<(ThreadNr, Ref<Share<S>>), NoMemory> {
+    ) -> Result<(ThreadNr, Ref<Share<S>>), TakeError> {
         let share = self.new_share(at)?;
         let room = Vacant::new(at)?;
         // A thousand million of them don't fit into any machine.
@@ -63,7 +63,7 @@ impl<S: Sys> Nt<S> {
     pub(crate) fn new_place<H: MayWaitForever>(
         &'static self,
         at: &mut At<'_, H>,
-    ) -> Result<Option<Ref<Share<S>>>, NoMemory> {
+    ) -> Result<Option<Ref<Share<S>>>, TakeError> {
         let share = self.new_share(at)?;
         let has_room = self.timers_there.with(at, |there, _| there.one_more());
         Ok(has_room.then(|| {

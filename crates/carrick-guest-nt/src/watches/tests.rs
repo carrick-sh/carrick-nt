@@ -3,14 +3,15 @@
 extern crate std;
 use super::*;
 use crate::{
-    fake::{Processes, S, SECRET, Shared},
+    fake::{Processes, S, Shared},
     memory::{self, Kept, Kind, Regions},
     regs::Parts,
     stops::{Question, Starts, Wish},
 };
 use carrick_arch::{Pages, VaRange};
+use carrick_kernel::Kinds;
 use carrick_ladder::alone::alone;
-use carrick_mem::{Pool, Ref};
+use carrick_mem::{Pool, Ref, TakeError};
 use carrick_nt_abi::{PageKind, Protection};
 use carrick_sync::{Locked, ObjectL};
 use carrick_wire::StartError;
@@ -49,9 +50,9 @@ fn done() -> Vec<u8> {
     core::mem::take(&mut *DONE.lock().expect("nobody failed"))
 }
 impl Shared for Sleep {
-    fn new(at: &mut At<'_, Top>) -> Result<Self, NoMemory> {
+    fn new(kinds: &Kinds<S>, at: &mut At<'_, Top>) -> Result<Self, TakeError> {
         Ok(Sleep {
-            watchers: Watchers::new(at, SECRET)?,
+            watchers: Watchers::new(kinds, at)?,
             its: Stops::new(Starts::AtOnce),
             place: Locked::new(Sleeps(None)),
             questions: Pool::new::<S>(),

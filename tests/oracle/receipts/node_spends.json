@@ -1,0 +1,49 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "node_spends",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "1fe9fbd6cf81fd3a11b267e497b99ae5981ba208532c7b1f99187a4c75f7eac4",
+    "binary_hash_sha256": "fc3b2496444f74ef22c48a0014d336a90e442d4017da2e2ad7d89b30dc423453",
+    "captured_at_utc": "2026-12-30T05:04:10Z",
+    "runs": 20,
+    "took_ms": [
+      4871,
+      4069,
+      2880,
+      2735,
+      2866,
+      2472,
+      2694,
+      2953,
+      2845,
+      2515,
+      2897,
+      2474,
+      2557,
+      3235,
+      3213,
+      3214,
+      3093,
+      2762,
+      3242,
+      3028
+    ]
+  },
+  "execution": {
+    "command": [
+      "node_spends.exe"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "an empty list has the entry 0 error 777\r\n  entry 1 comes before 0, and leads to 0 error 777\r\n  entry 2 comes before 1, and leads to 1 error 777\r\n  entry 3 comes before 2, and leads to 2 error 777\r\n  all of them, from 3\r\n    3 leads to 2\r\n    2 leads to 1\r\n    1 leads to 0\r\n  and then 0\r\n  one more comes before 0\r\na list of zeros: before 0, from 3\r\nthe first moment: 1 error 777, 1601-1-1 which is 1 of a week, 0:0:0.0\r\none unit of time: 1 error 777, 1601-1-1 which is 1 of a week, 0:0:0.0\r\none unit before a millisecond: 1 error 777, 1601-1-1 which is 1 of a week, 0:0:0.0\r\none millisecond: 1 error 777, 1601-1-1 which is 1 of a week, 0:0:0.1\r\nthe last moment of a day: 1 error 777, 1601-1-1 which is 1 of a week, 23:59:59.999\r\nthe second day: 1 error 777, 1601-1-2 which is 2 of a week, 0:0:0.0\r\n1970: 1 error 777, 1970-1-1 which is 4 of a week, 0:0:0.0\r\nthe 60th day of 2000: 1 error 777, 2000-2-29 which is 2 of a week, 0:0:0.0\r\nthe 61st day of 2000: 1 error 777, 2000-3-1 which is 3 of a week, 0:0:0.0\r\nthe last day of 2000: 1 error 777, 2000-12-31 which is 0 of a week, 0:0:0.0\r\nthe 60th day of 1900: 1 error 777, 1900-3-1 which is 4 of a week, 0:0:0.0\r\nthe 60th day of 2024: 1 error 777, 2024-2-29 which is 4 of a week, 0:0:0.0\r\nthe last day of 2024: 1 error 777, 2024-12-31 which is 2 of a week, 0:0:0.0\r\nthe 60th day of 2100: 1 error 777, 2100-3-1 which is 1 of a week, 0:0:0.0\r\nin 2026: 1 error 777, 2026-12-30 which is 3 of a week, 5:0:0.123\r\nthe last one: 1 error 777, 30828-9-14 which is 4 of a week, 2:48:5.477\r\none more: 0 error 87, 7-0-0 which is 0 of a week, 0:0:0.0\r\nall bits: 0 error 87, 7-0-0 which is 0 of a week, 0:0:0.0\r\nthe times of this process: 1 error 777, it has begun true, its end 0\r\n  it works, and its own time grows true\r\n  of nobody: 0 error 6, 7\r\nthe machine's own processor: architecture 9 kind 8664 error 777\r\n  all else as for this program: true\r\n",
+    "stdout_base64": "YW4gZW1wdHkgbGlzdCBoYXMgdGhlIGVudHJ5IDAgZXJyb3IgNzc3DQogIGVudHJ5IDEgY29tZXMgYmVmb3JlIDAsIGFuZCBsZWFkcyB0byAwIGVycm9yIDc3Nw0KICBlbnRyeSAyIGNvbWVzIGJlZm9yZSAxLCBhbmQgbGVhZHMgdG8gMSBlcnJvciA3NzcNCiAgZW50cnkgMyBjb21lcyBiZWZvcmUgMiwgYW5kIGxlYWRzIHRvIDIgZXJyb3IgNzc3DQogIGFsbCBvZiB0aGVtLCBmcm9tIDMNCiAgICAzIGxlYWRzIHRvIDINCiAgICAyIGxlYWRzIHRvIDENCiAgICAxIGxlYWRzIHRvIDANCiAgYW5kIHRoZW4gMA0KICBvbmUgbW9yZSBjb21lcyBiZWZvcmUgMA0KYSBsaXN0IG9mIHplcm9zOiBiZWZvcmUgMCwgZnJvbSAzDQp0aGUgZmlyc3QgbW9tZW50OiAxIGVycm9yIDc3NywgMTYwMS0xLTEgd2hpY2ggaXMgMSBvZiBhIHdlZWssIDA6MDowLjANCm9uZSB1bml0IG9mIHRpbWU6IDEgZXJyb3IgNzc3LCAxNjAxLTEtMSB3aGljaCBpcyAxIG9mIGEgd2VlaywgMDowOjAuMA0Kb25lIHVuaXQgYmVmb3JlIGEgbWlsbGlzZWNvbmQ6IDEgZXJyb3IgNzc3LCAxNjAxLTEtMSB3aGljaCBpcyAxIG9mIGEgd2VlaywgMDowOjAuMA0Kb25lIG1pbGxpc2Vjb25kOiAxIGVycm9yIDc3NywgMTYwMS0xLTEgd2hpY2ggaXMgMSBvZiBhIHdlZWssIDA6MDowLjENCnRoZSBsYXN0IG1vbWVudCBvZiBhIGRheTogMSBlcnJvciA3NzcsIDE2MDEtMS0xIHdoaWNoIGlzIDEgb2YgYSB3ZWVrLCAyMzo1OTo1OS45OTkNCnRoZSBzZWNvbmQgZGF5OiAxIGVycm9yIDc3NywgMTYwMS0xLTIgd2hpY2ggaXMgMiBvZiBhIHdlZWssIDA6MDowLjANCjE5NzA6IDEgZXJyb3IgNzc3LCAxOTcwLTEtMSB3aGljaCBpcyA0IG9mIGEgd2VlaywgMDowOjAuMA0KdGhlIDYwdGggZGF5IG9mIDIwMDA6IDEgZXJyb3IgNzc3LCAyMDAwLTItMjkgd2hpY2ggaXMgMiBvZiBhIHdlZWssIDA6MDowLjANCnRoZSA2MXN0IGRheSBvZiAyMDAwOiAxIGVycm9yIDc3NywgMjAwMC0zLTEgd2hpY2ggaXMgMyBvZiBhIHdlZWssIDA6MDowLjANCnRoZSBsYXN0IGRheSBvZiAyMDAwOiAxIGVycm9yIDc3NywgMjAwMC0xMi0zMSB3aGljaCBpcyAwIG9mIGEgd2VlaywgMDowOjAuMA0KdGhlIDYwdGggZGF5IG9mIDE5MDA6IDEgZXJyb3IgNzc3LCAxOTAwLTMtMSB3aGljaCBpcyA0IG9mIGEgd2VlaywgMDowOjAuMA0KdGhlIDYwdGggZGF5IG9mIDIwMjQ6IDEgZXJyb3IgNzc3LCAyMDI0LTItMjkgd2hpY2ggaXMgNCBvZiBhIHdlZWssIDA6MDowLjANCnRoZSBsYXN0IGRheSBvZiAyMDI0OiAxIGVycm9yIDc3NywgMjAyNC0xMi0zMSB3aGljaCBpcyAyIG9mIGEgd2VlaywgMDowOjAuMA0KdGhlIDYwdGggZGF5IG9mIDIxMDA6IDEgZXJyb3IgNzc3LCAyMTAwLTMtMSB3aGljaCBpcyAxIG9mIGEgd2VlaywgMDowOjAuMA0KaW4gMjAyNjogMSBlcnJvciA3NzcsIDIwMjYtMTItMzAgd2hpY2ggaXMgMyBvZiBhIHdlZWssIDU6MDowLjEyMw0KdGhlIGxhc3Qgb25lOiAxIGVycm9yIDc3NywgMzA4MjgtOS0xNCB3aGljaCBpcyA0IG9mIGEgd2VlaywgMjo0ODo1LjQ3Nw0Kb25lIG1vcmU6IDAgZXJyb3IgODcsIDctMC0wIHdoaWNoIGlzIDAgb2YgYSB3ZWVrLCAwOjA6MC4wDQphbGwgYml0czogMCBlcnJvciA4NywgNy0wLTAgd2hpY2ggaXMgMCBvZiBhIHdlZWssIDA6MDowLjANCnRoZSB0aW1lcyBvZiB0aGlzIHByb2Nlc3M6IDEgZXJyb3IgNzc3LCBpdCBoYXMgYmVndW4gdHJ1ZSwgaXRzIGVuZCAwDQogIGl0IHdvcmtzLCBhbmQgaXRzIG93biB0aW1lIGdyb3dzIHRydWUNCiAgb2Ygbm9ib2R5OiAwIGVycm9yIDYsIDcNCnRoZSBtYWNoaW5lJ3Mgb3duIHByb2Nlc3NvcjogYXJjaGl0ZWN0dXJlIDkga2luZCA4NjY0IGVycm9yIDc3Nw0KICBhbGwgZWxzZSBhcyBmb3IgdGhpcyBwcm9ncmFtOiB0cnVlDQo=",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

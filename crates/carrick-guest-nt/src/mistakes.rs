@@ -56,6 +56,10 @@ carrick_wire::mistakes! {
     AMillisecondIsShort => ["carrick-guest-nt waits::tests::a_program_counts_in_milliseconds" says "1 of them"];
     /// A port is closed while a thread waits there, and nobody tells it.
     AClosedPortTellsNobody => ["carrick-guest-nt port::tests::whoever_waits_is_let_go" says "nobody told them that the port is closed"];
+    /// A port takes packets as long as there is memory.
+    APortHasNoLimit => ["carrick-guest-nt port::tests::a_port_has_a_limit" says "another limit"];
+    /// A packet goes, and its place in the port doesn't come back.
+    APacketsPlaceIsLost => ["carrick-guest-nt port::tests::a_port_has_a_limit" says "is_ok"];
     /// A thousand threads wait at a port, and whoever closes it lets all of them go before anybody else gets a turn.
     AllHearOfItAtOnce => ["carrick-guest-nt port::tests::many_may_wait_at_a_port_that_is_closed" says "all of them, and in stretches"];
     /// A program has put a mark into the lowest bits of a handle, and nobody finds what it stands for.
@@ -76,6 +80,12 @@ carrick_wire::mistakes! {
     AHandleFitsBothLists => ["carrick-nt a_handle_belongs_to_one_list" says "it was in the other list"];
     /// A program can fill the kernel's memory with handlers.
     AListHasNoLimit => ["carrick-nt a_list_has_a_limit" says "more than there is room for"];
+    /// Whoever asks who has an address hears of the table before it.
+    ARangeHasNoEnd => ["carrick-nt a_table_has_its_range" says "behind the first one"];
+    /// A second table for the same code is taken.
+    TwoTablesHaveOneRange => ["carrick-nt no_two_tables_have_the_same_address" says "over its last byte"];
+    /// A program can fill the kernel's memory with tables.
+    TablesHaveNoLimit => ["carrick-nt tables_have_a_limit" says "more than there is room for"];
     /// A new thread begins with some of what its maker had in its registers.
     ANewThreadIsACopy => ["carrick-nt a_thread_begins_with_its_own_registers" says "something of its maker's"];
     /// A thread's memory is there, and then the thread can't come.
@@ -106,6 +116,10 @@ carrick_wire::mistakes! {
     ASemaphoreCountsNobody => ["carrick-guest-nt waits::events::a_semaphore_lets_so_many_go" says "it has let more go"];
     /// A program wants a semaphore that can't be, and gets one.
     ASemaphoreCanBeAnything => ["carrick-nt a_semaphore_lets_so_many_through" says "no semaphore is like this"];
+    /// A program lets no more waits through, or fewer than none, and hears that all is well.
+    ASemaphoreTakesNothing => ["carrick-nt a_program_lets_more_through_a_semaphore" says "none and fewer are nonsense"];
+    /// A semaphore lets more waits through than it ever may.
+    ASemaphoreHasNoMost => ["carrick-nt a_program_lets_more_through_a_semaphore" says "that would be too many"];
     /// A program asks for an event that is reset by itself, and gets one that stays set.
     EveryEventStays => ["carrick-nt an_event_that_is_reset_by_itself" says "a call said something else: 0x11112111"];
     /// A thread waits for several objects, and only the first one can let it go.
@@ -258,6 +272,16 @@ carrick_wire::mistakes! {
     ];
     /// `NtQueryInformationFile` writes what it knows, however little room there is.
     AModeNeedsNoRoom => ["carrick-nt what_a_program_hears_of_a_file" says "too little room"];
+    /// The name of a file has no room, and the program doesn't hear that.
+    ACutNameLooksWhole => ["carrick-nt a_handle_says_what_libuv_asks" says "it isn't as on Windows"];
+    /// Of a file's name only the backslash is there, and behind it a zero.
+    ANameIsOnlyABackslash => ["carrick-nt a_file_says_how_its_name_begins" says "how the name of `a` begins"];
+    /// A folder that has given its list has a place as a file has, and it's no count of bytes.
+    AListMovesAFolder => ["carrick-nt a_file_says_how_its_name_begins" says "the place of `temp`"];
+    /// A name doesn't fit into a list, and the program hears that some of it has come. Nothing has.
+    AFullListSaysNothing => ["carrick-nt a_plain_list_goes_on_where_it_was_full" says "no room for a name"];
+    /// Each name in a folder begins four bytes too late, where a longer kind of entry has it.
+    APlainEntryHasOneNumberMore => ["carrick-nt a_folder_has_its_names_as_on_windows" says "it isn't as on Windows"];
     /// Whoever looks for a file goes through a folder without a pause, however many names it has.
     ALongFolderIsOneStep => ["carrick-guest-nt files::tests::a_long_folder_can_be_left" says "it has looked at all names, and nobody wants it"];
     /// The same for a path through many folders, each of them short.
@@ -301,7 +325,7 @@ carrick_wire::mistakes! {
     /// An owner has ended in the middle of its work, and the next one thinks that all is well.
     NobodyHearsOfALeftMutex => ["carrick-guest-nt mutexes::tests::who_waits_for_a_mutex_gets_it_when_its_owner_ends" says "they sleep for ever", "carrick-guest-nt mutexes::tests::each_end_of_an_owner_is_told_once" says "each end is told once", "carrick-guest-nt mutexes::tests::whoever_ends_a_program_gets_its_turn" says "nobody hears that it was left"];
     /// A thread lets a mutex go that another one has.
-    AnybodyLetsItGo => ["carrick-nt mutexes_have_the_rules_of_windows" says "Windows says something else"];
+    AnybodyLetsItGo => ["carrick-nt mutexes_have_the_rules_of_windows" says "isn't as on Windows"];
     /// A thread has a mutex twice, and lets it go once. Then others get it.
     TheFirstReleaseFreesIt => ["carrick-guest-nt mutexes::tests::only_one_has_a_mutex" says "it had it twice", "carrick-guest-nt mutexes::tests::whoever_ends_a_program_gets_its_turn" says "whose turn it is after Leaves"];
     /// A thread gets a mutex, and its list doesn't know that. So nobody gets it after its end.
@@ -309,11 +333,59 @@ carrick_wire::mistakes! {
     /// A thread is ended just as it gets a mutex, and goes before that is in its list.
     AnEndComesBeforeTheList => ["carrick-guest-nt mutexes::tests::an_owner_may_be_ended_as_it_gets_a_mutex" says "it was given the mutex"];
     /// All handles of a mutex are closed, and its name still finds it.
-    ANameOutlivesItsHandles => ["carrick-nt mutexes_have_the_rules_of_windows" says "Windows says something else"];
+    ANameOutlivesItsHandles => ["carrick-nt mutexes_have_the_rules_of_windows" says "isn't as on Windows"];
     /// Nobody waits for their turn, so two threads are in the program's functions at once, and the program ends in the middle of one.
     EverybodyHearsAtOnce => ["carrick-nt one_thread_at_a_time_hears_as_on_windows" says "isn't as on Windows", "carrick-nt a_programs_end_waits_for_a_function_as_on_windows" says "isn't as on Windows"];
     /// A thread ends with its turn. The next one gets it, hears that as an error, and gives it on only when it ends.
     ALeftTurnIsNobodys => ["carrick-nt a_thread_that_runs_has_no_turn" says "the next one never begins"];
     /// A thread has heard that it begins, and keeps its turn for as long as it runs.
     NobodyGivesATurnOn => ["carrick-nt a_thread_that_runs_has_no_turn" says "the next one never begins"];
+    /// A program forgets half a page, and hears that it worked.
+    HalfAPageIsForgotten => ["carrick-nt a_program_has_what_node_asks" says "it isn't as on Windows"];
+    /// The bytes of a read are counted, and the read isn't.
+    AReadIsNoWork => ["carrick-nt a_program_hears_what_it_uses" says "it isn't as on Windows"];
+    /// The bytes of a write are counted, and the write isn't.
+    AWriteIsNoWork => ["carrick-nt a_program_hears_what_it_has_written" says "one write, and all of its bytes"];
+    /// The time of a program's own instructions is given as the kernel's, and the other way round.
+    TheTwoTimesChangePlaces => ["carrick-nt a_program_hears_who_has_worked" says "the kernel has worked longer than the program"];
+    /// The most memory that a program had at once is always 0.
+    TheMostIsForgotten => ["carrick-nt a_program_hears_what_it_has_used" says "less than there is now"];
+    /// All of the machine's memory is free, however much the program has.
+    AllMemoryIsFree => ["carrick-nt a_program_hears_what_it_has_taken" says "all of it is free"];
+    /// An input's handle may write too.
+    EveryHandleMayWrite => ["carrick-nt a_program_has_what_node_asks" says "it isn't as on Windows"];
+    /// Somebody cancels one read, and the next one that comes is cancelled.
+    ACancelIsForAnybody => ["carrick-guest-nt pipes::model::every_order_of_a_few_calls" says "a cancel meets another call"];
+    /// Two want to cancel one call, and only the later one hears how it has ended.
+    OnlyTheLastCancellerHears => ["carrick-guest-nt pipes::model::every_order_of_a_few_calls" says "nobody will ever tell it"];
+    /// What a cancelled write has left in a pipe takes the room of the next one.
+    LeftoversCount => ["carrick-guest-nt pipes::model::every_order_of_a_few_calls" says "a write waits that is over on Windows"];
+    /// Bytes are read, and a write that waits for that never hears of it.
+    AReadTellsNoWrite => ["carrick-guest-nt pipes::model::every_order_of_a_few_calls" says "a write waits that is over on Windows"];
+    /// Enough is read, and a write says that all of it is written. Its last bytes aren't in the pipe.
+    TheRestIsLeftOut => ["carrick-guest-nt pipes::model::every_order_of_a_few_calls" says "it says that all are written"];
+    /// A write is over, and its thread is suspended. Somebody cancels it, and waits for the thread.
+    ACancelWaitsForWhatIsOver => ["carrick-nt a_write_that_is_over_isnt_cancelled" says "somebody waits for ever, call 6"];
+    /// The same for a read whose bytes are there.
+    ACancelWaitsForBytes => ["carrick-nt bytes_that_are_there_are_a_readers" says "somebody waits for ever, call 6"];
+    /// A read is cancelled, and its thread sleeps on.
+    ACancelTellsNobody => ["carrick-nt a_read_that_waits_is_cancelled" says "somebody waits for ever, call 3"];
+    /// A handle is closed, and the read that came by it goes on behind its back.
+    ACloseWaitsForNobody => ["carrick-nt a_close_waits_as_on_windows" says "pipe_rules.exe isn't as on Windows"];
+    /// A pipe has room for as many pages as its size, and short writes fill each of them by half.
+    APipeHasOnlyItsPages => ["carrick-nt a_write_that_fits_never_waits" says "a write waits that fits into"];
+    /// A pipe that may be only so large says nothing of it.
+    ALargePipeHasLess => ["carrick-nt a_pipe_has_a_size_or_there_is_none" says "a byte more than 1 MiB"];
+    /// Nobody hears what a pipe needs beside its bytes.
+    APipeKeepsPagesForNobody => ["carrick-guest-nt pipes::tests::a_pipe_counts_for_its_container" says "it takes more than it says"];
+    /// A program has no page with the time.
+    NobodySeesTheClock => ["carrick-nt a_program_reads_the_time_from_a_page" says "there is no page with the time"];
+    /// The page is there, and nobody writes the time into it again.
+    TheClockStands => ["carrick-nt time_goes_on_while_a_program_computes" says "the time stood still"];
+    /// A timer's time has come, and no page of its container hears of that.
+    ATimersTimeIsNotNoted => ["carrick-nt a_timer_is_never_ahead_of_the_page" says "the page is behind the timer"];
+    /// The page has the wall's time as Linux counts it.
+    ThePageBeginsIn1970 => ["carrick-nt a_program_reads_the_time_from_a_page" says "the wall's time"];
+    /// A program gives the page with the time away, and reads it later.
+    TheClockGoes => ["carrick-nt nobody_changes_the_page_with_the_time" says "it goes"];
 }

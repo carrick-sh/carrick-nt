@@ -2,12 +2,13 @@
 //! the unwinder has to give them back. So what is right comes from the machine, and not from another unwinder.
 //!
 //! Every function begins at `BEGINS`, and each step of its prologue counts as an instruction of four bytes.
+use carrick_nt_abi::{FunctionTable, GuestVa};
 use carrick_nt_user::{
     BadUnwind, CodeVa, Frame, Functions, Handles, Image, Module, Register, Registers, Rva, StackVa,
     Steps, Vector, VectorRegister,
 };
 use carrick_wire::bytes_of;
-use std::collections::BTreeMap;
+use std::{cell::RefCell, collections::BTreeMap};
 
 const BASE: u64 = 0x1_4000_0000;
 const LIST: u32 = 0x100;
@@ -239,6 +240,47 @@ fn functions(count: u32) -> Functions {
         len: 12 * count,
     }
 }
+thread_local! {
+    /// What the program has written itself, from `BASE` on.
+    static WRITTEN: RefCell<Vec<u8>> = const { RefCell::new(vec![]) };
+}
+fn reads(CodeVa(at): CodeVa) -> Option<u8> {
+    let at = usize::try_from(at.checked_sub(BASE)?).ok()?;
+    WRITTEN.with_borrow(|all| all.get(at).copied())
+}
+/// The same memory, but the program has written it itself and has a table for it.
+fn written(memory: &[u8], count: u32, at: u32) -> Option<Module<'static>> {
+    WRITTEN.replace(memory.to_vec());
+    let end = BASE + memory.len() as u64;
+    let list = GuestVa::new(BASE + u64::from(LIST));
+    let table = FunctionTable::new(list, count, (GuestVa::new(BASE), GuestVa::new(end)));
+    Module::written(&table, CodeVa(BASE + u64::from(at)), reads)
+}
+type Stepped = Result<(Registers, Frame), BadUnwind>;
+/// Whoever writes the same code itself has the same way up.
+fn is_as_written(
+    memory: &[u8],
+    count: u32,
+    from: &Registers,
+    handles: Handles,
+    image: &Stepped,
+    mut read: impl FnMut(StackVa) -> Option<u64>,
+) {
+    let at = u32::try_from(from.pc.0 - BASE).expect("in the image");
+    let mut registers = from.clone();
+    let steps = &mut Steps::for_a_search();
+    let Some(module) = written(memory, count, at) else {
+        let list = Module::new(CodeVa(BASE), Image::in_memory(memory), functions(count));
+        let its = list.expect("a list").function(Rva(at));
+        return assert_eq!(its, None, "nobody finds the function at {at:#x}");
+    };
+    let found = module.unwind(&mut registers, handles, steps, &mut read);
+    let found = found.map(|frame| (registers, frame));
+    assert_eq!(
+        found, *image,
+        "another way up from code that it has written, at {at:#x}"
+    )
+}
 /// One step up, with `count` functions in the list.
 fn up_with(
     memory: &[u8],
@@ -252,13 +294,12 @@ fn up_with(
     let mut registers = machine.now.clone();
     registers.pc = CodeVa(BASE + u64::from(at));
     let mut read = |StackVa(at)| machine.stack.get(&at).copied();
-    let frame = module.unwind(
-        &mut registers,
-        handles,
-        &mut Steps::for_a_search(),
-        &mut read,
-    )?;
-    Ok((registers, frame))
+    let from = registers.clone();
+    let steps = &mut Steps::for_a_search();
+    let found = module.unwind(&mut registers, handles, steps, &mut read);
+    let found = found.map(|frame| (registers, frame));
+    is_as_written(memory, count, &from, handles, &found, read);
+    found
 }
 fn up(memory: &[u8], machine: &Machine, at: u32) -> Result<(Registers, Frame), BadUnwind> {
     up_with(memory, 1, machine, at, Handles::Exceptions)
@@ -653,7 +694,7 @@ fn a_chain_without_an_end_is_refused() {
     let why = up(&memory, &machine, BEGINS + 0x80).expect_err("it goes round");
     assert_eq!(why, BadUnwind::Chain);
     // Another version, and codes that nobody has written down.
-    memory[DATA as usize] = 2;
+    memory[DATA as usize] = 3;
     assert_eq!(
         up(&memory, &machine, BEGINS + 0x80),
         Err(BadUnwind::Version)
@@ -746,6 +787,39 @@ fn every_address_finds_its_function() {
     }
 }
 #[test]
+fn a_table_has_a_range_and_a_count() {
+    let its = |how_many, from, to| {
+        Module::may_be_written(how_many, (GuestVa::new(from), GuestVa::new(to)))
+    };
+    assert!(its((1, 1), 1, 2) && its((0, 0), 1, 0x1000));
+    assert!(!its((1, 1), 0x1000, 0x1000), "without a byte");
+    assert!(!its((1, 1), 0x2000, 0x1000) && !its((2, 1), 0x1000, 0x2000));
+}
+/// A table's range counts, and not how far its functions go. And its memory can go while the table stays.
+#[test]
+fn a_table_has_only_its_range() {
+    let memory = image_of(&[], 0, &[]);
+    let whole = memory.len() as u32;
+    WRITTEN.replace(memory);
+    let looks = |to: u32, at: u32| {
+        let ends = |far: u32| GuestVa::new(BASE + u64::from(far));
+        let table = FunctionTable::new(ends(LIST), 1, (ends(0), ends(to)));
+        let its = Module::written(&table, CodeVa(BASE + u64::from(at)), reads);
+        its.map(|its| (its.base(), its.listed(Rva(at)).map(|(at, _)| at)))
+    };
+    let found = Some((CodeVa(BASE), Some(CodeVa(BASE + u64::from(LIST)))));
+    assert_eq!(looks(whole, BEGINS + 0x40), found);
+    assert_eq!(looks(BEGINS + 0x41, BEGINS + 0x40), found);
+    assert_eq!(
+        looks(BEGINS + 0x40, BEGINS + 0x40),
+        None,
+        "behind the range"
+    );
+    assert_eq!(looks(whole, BEGINS - 1), None, "before the function");
+    WRITTEN.replace(vec![]);
+    assert_eq!(looks(whole, BEGINS + 0x40), None, "its list is gone");
+}
+#[test]
 fn a_stack_that_nobody_can_read_is_refused() {
     let steps = with_room(&ALL_KINDS);
     let memory = image_of(&steps, 0, &[]);
@@ -758,6 +832,178 @@ fn a_stack_that_nobody_can_read_is_refused() {
         let found = up(&memory, &machine, BEGINS + 0x80);
         assert_eq!(found, Err(BadUnwind::Stack(StackVa(at))));
     }
+}
+/// `pop rbx`, `pop rbp`, `ret`, and what they undo.
+const SHORT: ([Step; 2], [u8; 3]) = (
+    [Push(Register::Rbp), Push(Register::Rbx)],
+    [0x5b, 0x5d, 0xc3],
+);
+/// A function that has its epilogue at `epilogue`, and its unwind data at `data_at`.
+fn short_one(epilogue: u32, data_at: u32, flags: u8, more: &[u32]) -> (Vec<u8>, Machine) {
+    let (steps, last) = SHORT;
+    let mut memory = image_of(&steps, 0, &[]);
+    entry(&mut memory, 0, epilogue - 0x10, epilogue + 3, data_at);
+    data(&mut memory, data_at, flags, &steps, more);
+    put(&mut memory, epilogue, &last);
+    let mut machine = Machine::called();
+    steps.iter().for_each(|step| machine.run(*step));
+    machine.uses_its_registers();
+    (memory, machine)
+}
+/// A program that writes code itself may put it right behind what it says of it.
+#[test]
+fn code_may_be_close_to_its_data() {
+    let its_caller = caller(&SHORT.0);
+    // One of them, 0x20 away, and all up to where the longest data would end.
+    for far in 0x20..0x220 {
+        let (memory, machine) = short_one(BEGINS + far, BEGINS, 0, &[]);
+        let mut machine = machine;
+        for (at, popped) in [Register::Rbx, Register::Rbp].into_iter().enumerate() {
+            let at = BEGINS + far + at as u32;
+            let (found, _) = up(&memory, &machine, at).expect("one step up");
+            assert_eq!(found, its_caller, "another caller {far:#x} behind the data");
+            let sp = machine.sp();
+            machine.now.set(popped, machine.stack[&sp]);
+            machine.now.set(Register::Rsp, sp + 8);
+        }
+    }
+    // The last byte of the data is the first one of the epilogue too: the handler's address ends with it. This is the case that holds the rule that code
+    // comes only from the code's copy: since no copy is longer than it has to be, all others above are right without it.
+    let handler = 0x5b90_9090;
+    let (memory, machine) = short_one(BEGINS + 11, BEGINS, 1, &[handler]);
+    let (found, _) = up(&memory, &machine, BEGINS + 11).expect("one step up");
+    assert_eq!(found, its_caller, "another caller where both have a byte");
+}
+thread_local! {
+    /// Every place that somebody has read, from `BASE` on.
+    static ASKED: RefCell<Vec<u32>> = const { RefCell::new(vec![]) };
+}
+fn reads_and_notes(at: CodeVa) -> Option<u8> {
+    let place = u32::try_from(at.0 - BASE).expect("in the image");
+    ASKED.with_borrow_mut(|all| all.push(place));
+    reads(at)
+}
+/// Behind both, a program can have memory that nobody may touch: a guard page would be used up.
+#[test]
+fn nobody_reads_behind_the_data_or_the_code() {
+    let (code, data) = (BEGINS + 0x100, BEGINS);
+    // Two codes, and with a handler its address. The last one goes on in an entry that has no codes.
+    let first = [BEGINS, BEGINS + 1, DATA];
+    for (flags, more, len) in [(0, &[][..], 8), (1, &[0x1100], 12), (4, &first, 20)] {
+        let (mut memory, machine) = short_one(code, data, flags, more);
+        put(&mut memory, DATA, &[1, 0, 0, 0]);
+        WRITTEN.replace(memory);
+        let place = |far: u32| GuestVa::new(BASE + u64::from(far));
+        let table = FunctionTable::new(place(LIST), 1, (place(0), place(MEMORY as u32)));
+        for at in [code, code + 2] {
+            let pc = CodeVa(BASE + u64::from(at));
+            let module = Module::written(&table, pc, reads_and_notes).expect("a function");
+            ASKED.take();
+            let mut registers = machine.now.clone();
+            registers.pc = pc;
+            let steps = &mut Steps::for_a_search();
+            let mut read = |StackVa(at)| machine.stack.get(&at).copied();
+            let found = module.unwind(&mut registers, Handles::Exceptions, steps, &mut read);
+            assert!(found.is_ok(), "no way up from {at:#x}: {found:?}");
+            let asked = ASKED.take();
+            let (of_code, of_data): (Vec<u32>, Vec<u32>) =
+                asked.iter().partition(|at| **at >= code);
+            let ends = |all: &[u32]| all.iter().max().map(|last| last + 1);
+            assert_eq!(ends(&of_data), Some(data + len), "behind the data");
+            assert_eq!(ends(&of_code), Some(code + 3), "behind the function");
+        }
+    }
+}
+/// Version 2 says where the epilogues are, and nobody looks at the instructions. `step_edges.json` has what Windows makes of each.
+#[test]
+fn version_two_says_where_its_epilogues_are() {
+    // Pushes `r12` first, so that one of the pops is longer. 0x20 before the end, and at the end.
+    let steps = [Push(Register::R12), Push(Register::Rbx), Room(0x28)];
+    let its_len = 4;
+    let at_the_end: &[[u8; 2]] = &[[its_len, 1 << 4 | 6], [0x20, 6]];
+    // Further than one byte can say: 0x120 before it. The last one only fills up.
+    let far_away: &[[u8; 2]] = &[[its_len, 6], [0x20, 1 << 4 | 6], [0, 6]];
+    let none: &[[u8; 2]] = &[[0, 6], [0, 6]];
+    // `add rsp, 0x28`, and three that go on behind it.
+    let looks_like_one = [0x48, 0x83, 0xc4, 0x28, 0x5b, 0x41, 0x5c, 0xc3];
+    for (epilogues, begins) in [
+        (at_the_end, &[ENDS - 4, ENDS - 0x20][..]),
+        (far_away, &[ENDS - 0x120]),
+        (none, &[]),
+        (&[], &[]),
+    ] {
+        let mut memory = image_of(&steps, 0, &[]);
+        let codes = [epilogues.concat(), codes(&steps)].concat();
+        let count = u8::try_from(codes.len() / 2).expect("a few");
+        put(&mut memory, DATA, &[2, end_of(2), count, 0]);
+        put(&mut memory, DATA + 4, &codes);
+        put(&mut memory, BEGINS + 0x40, &looks_like_one);
+        let mut machine = Machine::called();
+        steps.iter().for_each(|step| machine.run(*step));
+        // In the body, and also where the instructions look like the end of one, only the whole prologue is undone.
+        for at in [BEGINS + 0x20, BEGINS + 0x40, BEGINS + 0x44, ENDS - 0x21] {
+            let found = up(&memory, &machine, at).map(|(found, _)| found);
+            let its = Ok(caller(&steps));
+            assert_eq!(found, its, "nobody has said that {at:#x} is an end");
+        }
+        for from in begins {
+            let mut machine = machine.clone();
+            machine.now.set(Register::Rsp, machine.sp() + 0x28);
+            // `pop rbx` has one byte, `pop r12` two, and `ret` is the last one.
+            for (far, popped) in [
+                (0, Some(Register::Rbx)),
+                (1, Some(Register::R12)),
+                (3, None),
+            ] {
+                let found = up(&memory, &machine, from + far);
+                let found = found.map(|(found, frame)| (found, frame.established));
+                let its = Ok((caller(&steps), machine.now.sp()));
+                assert_eq!(found, its, "{far} bytes into the end at {from:#x}");
+                if let Some(popped) = popped {
+                    let sp = machine.sp();
+                    machine.now.set(popped, machine.stack[&sp]);
+                    machine.now.set(Register::Rsp, sp + 8)
+                }
+            }
+        }
+    }
+}
+/// The place of a function's unwind data can have its lowest bit set. Then it says where another entry is, and that one counts.
+#[test]
+fn an_entry_can_be_said_elsewhere() {
+    let steps = [Push(Register::Rbx), Room(0x28)];
+    let mut memory = image_of(&steps, 0, &[]);
+    // The second function is said where the first one is.
+    entry(&mut memory, 1, ENDS, ENDS + 0x100, LIST | 1);
+    let mut machine = Machine::called();
+    steps.iter().for_each(|step| machine.run(*step));
+    let at = ENDS + 0x40;
+    let image = Module::new(CodeVa(BASE), Image::in_memory(&memory), functions(2));
+    let image = image.expect("a list").listed(Rva(at));
+    let first = Some(CodeVa(BASE + u64::from(LIST)));
+    assert_eq!(image.map(|(at, _)| at), first, "the entry that counts");
+    let its = written(&memory, 2, at)
+        .expect("its function")
+        .listed(Rva(at));
+    assert_eq!(its, image, "the same in code that it has written");
+    let (found, _) = up_with(&memory, 2, &machine, at, Handles::Exceptions).expect("one step up");
+    assert_eq!(found, caller(&steps));
+}
+/// A program can ask for a step out of a function that is in no list.
+#[test]
+fn a_function_needs_no_list() {
+    let (memory, machine) = short_one(BEGINS + 0x40, BEGINS, 0, &[]);
+    WRITTEN.replace(memory.clone());
+    let list = Module::new(CodeVa(BASE), Image::in_memory(&memory), functions(1)).expect("a list");
+    let its = list.function(Rva(BEGINS + 0x40)).expect("a function");
+    let module = Module::of_one(CodeVa(BASE), its, reads);
+    let mut registers = machine.now.clone();
+    registers.pc = CodeVa(BASE + u64::from(BEGINS + 0x40));
+    let steps = &mut Steps::for_a_search();
+    let mut read = |StackVa(at)| machine.stack.get(&at).copied();
+    let frame = module.unwind_in(its, &mut registers, Handles::Exceptions, steps, &mut read);
+    assert!(frame.is_ok(), "{frame:?}");
+    assert_eq!(registers, caller(&SHORT.0));
 }
 /// Whatever is in an image, there is an answer, and it doesn't take long.
 #[test]
@@ -800,6 +1046,11 @@ fn each_changed_byte_gets_an_answer() {
                     &mut read,
                 );
                 answers[usize::from(found.is_ok())] += 1;
+                let found = found.map(|frame| (registers, frame));
+                let mut from = machine.now.clone();
+                from.pc = CodeVa(BASE + u64::from(BEGINS + pc));
+                let read = |StackVa(at)| Some(at ^ 0x5555);
+                is_as_written(&memory, 1, &from, Handles::Exceptions, &found, read);
                 assert!(reads < 1 << 14, "it reads the stack {reads} times");
             }
         }

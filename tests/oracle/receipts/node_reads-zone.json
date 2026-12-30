@@ -1,0 +1,50 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "node_reads",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "0d90a90e6f6fc7de50ba2e9fb49a3c32da61b9bcb27d58ff2bec6239785ea191",
+    "binary_hash_sha256": "cf4be6c4f6ade8850aea0760d33dcb44f57817c06233944e6748ecd435ac1aaf",
+    "captured_at_utc": "2026-12-30T03:55:04Z",
+    "runs": 20,
+    "took_ms": [
+      5604,
+      5478,
+      4327,
+      3952,
+      2868,
+      3202,
+      3987,
+      3278,
+      3758,
+      4654,
+      4010,
+      3254,
+      3468,
+      3580,
+      3528,
+      4371,
+      4386,
+      3256,
+      4148,
+      3986
+    ]
+  },
+  "execution": {
+    "command": [
+      "node_reads.exe",
+      "zone"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "the time zone: 1 error 0\r\n  480 minutes, `Pacific Standard Time`, 0 minutes more, ends [0, 11, 0, 1, 2, 0, 0, 0]\r\n  in summer `Pacific Daylight Time`, -60 minutes more, begins [0, 3, 0, 2, 2, 0, 0, 0]\r\n  its key `Pacific Standard Time`, no summer at all 0\r\nthe user's country: 39070 error 777\r\n  another kind of place: -1 error 777\r\n  its two letters: 3 error 0 `XX`\r\n  with room for two: 0 error 122 `--------`\r\n  how much room they need: 3 error 777 `--------`\r\n  those of number 244: 3 error 777 `US`\r\n  those of a number that nobody has: 0 error 87 `--------`\r\n",
+    "stdout_base64": "dGhlIHRpbWUgem9uZTogMSBlcnJvciAwDQogIDQ4MCBtaW51dGVzLCBgUGFjaWZpYyBTdGFuZGFyZCBUaW1lYCwgMCBtaW51dGVzIG1vcmUsIGVuZHMgWzAsIDExLCAwLCAxLCAyLCAwLCAwLCAwXQ0KICBpbiBzdW1tZXIgYFBhY2lmaWMgRGF5bGlnaHQgVGltZWAsIC02MCBtaW51dGVzIG1vcmUsIGJlZ2lucyBbMCwgMywgMCwgMiwgMiwgMCwgMCwgMF0NCiAgaXRzIGtleSBgUGFjaWZpYyBTdGFuZGFyZCBUaW1lYCwgbm8gc3VtbWVyIGF0IGFsbCAwDQp0aGUgdXNlcidzIGNvdW50cnk6IDM5MDcwIGVycm9yIDc3Nw0KICBhbm90aGVyIGtpbmQgb2YgcGxhY2U6IC0xIGVycm9yIDc3Nw0KICBpdHMgdHdvIGxldHRlcnM6IDMgZXJyb3IgMCBgWFhgDQogIHdpdGggcm9vbSBmb3IgdHdvOiAwIGVycm9yIDEyMiBgLS0tLS0tLS1gDQogIGhvdyBtdWNoIHJvb20gdGhleSBuZWVkOiAzIGVycm9yIDc3NyBgLS0tLS0tLS1gDQogIHRob3NlIG9mIG51bWJlciAyNDQ6IDMgZXJyb3IgNzc3IGBVU2ANCiAgdGhvc2Ugb2YgYSBudW1iZXIgdGhhdCBub2JvZHkgaGFzOiAwIGVycm9yIDg3IGAtLS0tLS0tLWANCg==",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

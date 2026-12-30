@@ -15,7 +15,7 @@ use crate::{
 };
 use carrick_arch::Arch;
 use carrick_kernel::Cx;
-use carrick_mem::{NoMemory, Pool, Ref, Sys};
+use carrick_mem::{Pool, Ref, Sys, TakeError};
 use carrick_nt_abi::NtStatus;
 use carrick_sync::{At, Top};
 use carrick_wire::{stop, wrong};
@@ -25,7 +25,7 @@ use core::slice;
 pub(crate) fn new<S: Sys>(
     at: &mut At<'_, Top>,
     pool: &'static Pool<Waitable<S>>,
-) -> Result<Ref<Waitable<S>>, NoMemory> {
+) -> Result<Ref<Waitable<S>>, TakeError> {
     let its = mutexes::free(at)?;
     Ref::new(at, pool, its)
 }

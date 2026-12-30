@@ -1,12 +1,18 @@
 //! Slots whose values are told to a function of the program's (`FlsAlloc`). Who hears what is in `carrick-nt-user`. Here are the threads' rows, and the calls.
 //!
 //! **Order:** the slots' functions hear before anything that a file has for the end of a thread or of the program (`left_behind.json`, `left_behind-values.json`).
-use crate::{carrick_allocate, threads::block};
+use crate::{
+    carrick_allocate, carrick_wake_watchers,
+    threads::{block, carrick_waits_for_lock},
+};
 use carrick_nt_abi::{GuestVa, NtStatus, ThreadSlots};
-use carrick_nt_user::{FiberSlots, FiberValues, Shared64, Word, FIBER_SLOTS};
+use carrick_nt_user::{
+    Awake, FiberSlot, FiberSlots, FiberValues, Naps, Patience, Shared64, Wakes, Word, FIBER_SLOTS,
+};
 use core::arch::naked_asm;
 
-static SLOTS: FiberSlots<Shared64> = FiberSlots::new([const { Shared64::new(0) }; FIBER_SLOTS]);
+static SLOTS: FiberSlots<Shared64> =
+    FiberSlots::new([const { FiberSlot::new(Shared64::new(0), Shared64::new(0)) }; FIBER_SLOTS]);
 type Row = FiberValues<Shared64>;
 /// Where the first row is, or 0.
 static ROWS: Shared64 = Shared64::new(0);
@@ -19,6 +25,26 @@ fn row_at(place: &Shared64) -> Option<&'static Row> {
 /// All rows, from the oldest to the newest.
 fn rows() -> impl Iterator<Item = &'static Row> {
     core::iter::successors(row_at(&ROWS), |its| row_at(&its.next))
+}
+/// Where a thread sleeps that gives a slot back.
+///
+/// **Once the program is ending, all other threads are gone,** and one of them may have been in the slot's function. Whoever wants to sleep then ends the program right there, as with a small lock
+/// (`slot_leaves-over.json`). Whoever sleeps already as that begins is gone with the others.
+struct Kernel;
+impl Naps<Shared64> for Kernel {
+    fn naps(&self, at: &Shared64, was: u32, _: Patience) -> Awake {
+        /// The lower half of the word, which comes first in memory.
+        const HALF: u32 = 4;
+        carrick_waits_for_lock(at_word(at), was.into(), HALF);
+        Awake::LooksAgain
+    }
+    fn wakes(&self, at: &Shared64, whom: Wakes) {
+        // SAFETY: only the address counts, and nobody touches what is there.
+        let _ = unsafe { carrick_wake_watchers(at_word(at), (whom == Wakes::All).into()) };
+    }
+}
+fn at_word(its: &Shared64) -> GuestVa {
+    GuestVa::new(core::ptr::from_ref(its) as u64)
 }
 /// Where this thread's block says which row it has.
 fn its_place() -> *mut GuestVa {
@@ -89,14 +115,14 @@ fn tells(function: GuestVa, value: u64) {
 /// ask for a value, and set one.
 pub(crate) fn hear_of_the_end() {
     let Some(its) = my_row() else { return };
-    SLOTS.ends(its, tells)
+    SLOTS.ends(its, &Kernel, tells)
 }
 /// Nothing of the program's runs on this thread any more. Its row is for the next one, and what was set after the slots had heard is told to nobody.
 pub(crate) fn has_ended() {
     let Some(its) = my_row() else { return };
     // SAFETY: as above.
     unsafe { *its_place() = GuestVa::NULL }
-    its.is_free_again()
+    its.is_free_again(&Kernel)
 }
 /// Whether somebody would hear of the program's end on this thread.
 pub(crate) fn somebody_hears() -> bool {
@@ -118,7 +144,7 @@ extern "system" fn carrick_take_slot(function: GuestVa) -> u32 {
 extern "system" fn carrick_give_slot_back(index: u32) -> u32 {
     let index = SLOTS.number(index);
     index
-        .is_some_and(|index| SLOTS.goes_back(index, rows(), tells))
+        .is_some_and(|index| SLOTS.goes_back(index, rows(), &Kernel, tells))
         .into()
 }
 /// `FlsGetValue`. 0 if there is no such slot, and also if this thread has never set a value in any (`left_behind.json`).

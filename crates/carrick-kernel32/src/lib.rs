@@ -19,9 +19,13 @@ mod go_asks;
 mod heap;
 mod libraries;
 mod mutexes;
+mod node_asks;
+mod pipes;
 mod sections;
+mod small;
 mod starts;
 mod texts;
+mod uses;
 mod words;
 
 use carrick_nt_abi::{
@@ -75,6 +79,7 @@ extern "system" {
     fn carrick_sleep(milliseconds: u32) -> NtStatus;
     fn carrick_make_semaphore(count: i32, most: i32, to: *mut NtHandle) -> NtStatus;
     fn carrick_make_event(stays: u32, is_set: u32, to: *mut NtHandle) -> NtStatus;
+    fn carrick_let_more_through(semaphore: NtHandle, more: i32, before: *mut u32) -> NtStatus;
     fn carrick_set_event(event: NtHandle, is_set: u32) -> NtStatus;
     fn carrick_make_mutex(
         is_owned: u32,
@@ -90,6 +95,7 @@ extern "system" {
     fn carrick_stop_timer(timer: NtHandle) -> NtStatus;
     fn carrick_tell_time(to: *mut [u64; 2]);
     fn carrick_tell_machine(to: *mut [u64; 2]);
+    fn carrick_tell_free_memory(to: *mut [u64; 2]);
     fn carrick_tell_handle(handle: NtHandle, to: *mut u32) -> NtStatus;
     fn carrick_copy_handle(handle: NtHandle, to: *mut NtHandle) -> NtStatus;
     fn carrick_make_port(to: *mut NtHandle) -> NtStatus;
@@ -829,7 +835,7 @@ pub unsafe extern "system" fn CreateEventW(
     });
     event
 }
-/// Makes a semaphore without a name, as [`CreateEventW`] an event. Nobody has `ReleaseSemaphore` yet, so it never lets more waits through than it's made for.
+/// Makes a semaphore without a name, as [`CreateEventW`] an event.
 ///
 /// Who calls it: libuv, for what several threads write to a console (`uv_sem_init` in `deps/uv/src/win/tty.c` in Node v26.15.1).
 ///
@@ -856,6 +862,28 @@ pub unsafe extern "system" fn CreateSemaphoreA(
         SetLastError(Win32Error::NONE)
     }
     semaphore
+}
+/// Lets so many more waits for a semaphore through, or none if that is more than it may ever have. Whoever calls it can hear how many it would have let through before.
+///
+/// Who calls it: libuv, once it has written to a console or needs one of its threads (`uv_sem_post` in `deps/uv/src/win/thread.c` in Node v26.15.1).
+///
+/// Citations:
+/// - Microsoft Learn: ReleaseSemaphore function
+///
+/// # Safety
+/// `before` is null or a place for the count.
+#[no_mangle]
+pub unsafe extern "system" fn ReleaseSemaphore(
+    semaphore: NtHandle,
+    more: i32,
+    before: *mut u32,
+) -> i32 {
+    let mut was = 0;
+    let done = says(carrick_let_more_through(semaphore, more, &mut was));
+    if done != 0 && !before.is_null() {
+        gives(before, was)
+    }
+    done
 }
 /// Citations:
 /// - Microsoft Learn: SetEvent function
@@ -1032,6 +1060,17 @@ pub extern "system" fn GetConsoleMode(_handle: NtHandle, _to: *mut u32) -> i32 {
     SetLastError(Win32Error::INVALID_HANDLE);
     0
 }
+/// The title of a console, and nothing here is one. Windows says the same to a program without a console (`node_spends-title.json`).
+///
+/// libuv calls it when a script sets `process.title`.
+///
+/// Citations:
+/// - Microsoft Learn: SetConsoleTitle function
+#[no_mangle]
+pub extern "system" fn SetConsoleTitleW(_title: *const u16) -> i32 {
+    SetLastError(Win32Error::INVALID_HANDLE);
+    0
+}
 /// Gives a second handle for the same thing. Both processes have to be this one.
 ///
 /// Our handles all allow the same, so nobody can have a copy that allows less, and it says so.
@@ -1073,6 +1112,33 @@ pub unsafe extern "system" fn DuplicateHandle(
         gives(to, copy)
     }
     says(done)
+}
+/// Says whether a handle goes along to a program that this one starts, and says yes to it.
+///
+/// Who calls it: Node's program, for its input, its output and its errors, before its first line.
+///
+/// No program can start another one here yet, so nobody could ask for the answer, and it isn't kept. Windows says yes for a flag that nobody has, and so do we (`pipe_handles.json`).
+/// `HANDLE_FLAG_PROTECT_FROM_CLOSE` would make a difference at once, and it's refused.
+///
+/// Citations:
+/// - Microsoft Learn: SetHandleInformation function
+///
+/// # Safety
+/// It touches nothing of the program's.
+#[no_mangle]
+pub unsafe extern "system" fn SetHandleInformation(handle: NtHandle, mask: u32, to: u32) -> i32 {
+    const STAYS_OPEN: u32 = 2; // HANDLE_FLAG_PROTECT_FROM_CLOSE
+    let is_there = match carrick_tell_handle(handle, &mut 0) {
+        NtStatus::STATUS_OBJECT_TYPE_MISMATCH => NtStatus::STATUS_SUCCESS,
+        other => other,
+    };
+    says(
+        if is_there == NtStatus::STATUS_SUCCESS && mask & to & STAYS_OPEN != 0 {
+            NtStatus::STATUS_NOT_IMPLEMENTED
+        } else {
+            is_there
+        },
+    )
 }
 /// Makes an event, as [`CreateEventW`]. Without a name, the two are the same.
 ///
@@ -1269,8 +1335,8 @@ pub unsafe extern "system" fn GetSystemInfo(to: *mut SystemInfo) {
         architecture,
         reserved: 0,
         page_size: 0x1000,
-        lowest: GuestVa::new(0x1_0000),
-        highest: GuestVa::new(0x7fff_fffe_ffff),
+        lowest: SystemInfo::LOWEST,
+        highest: SystemInfo::HIGHEST,
         cpus,
         count: cpus.count_ones(),
         kind,

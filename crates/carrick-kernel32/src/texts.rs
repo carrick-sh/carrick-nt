@@ -115,7 +115,7 @@ pub unsafe extern "system" fn lstrlenW(its: *const u16) -> i32 {
 }
 
 /// Room for a name: `MAX_PATH`.
-const NAME: usize = ObjectName::ROOM;
+pub(crate) const NAME: usize = ObjectName::ROOM;
 /// The name of a library or a mutex, for the functions that want UTF-16. `None` if it's longer than any that is there.
 ///
 /// # Safety

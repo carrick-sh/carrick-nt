@@ -17,7 +17,7 @@ use crate::{
 };
 use carrick_arch::{Arch, Pages, UserVa, VaRange};
 use carrick_kernel::{Cx, ThreadRole};
-use carrick_mem::{Map, MapError, NoMemory, Ref, Row, Sys, Vacant, as_dyn};
+use carrick_mem::{Map, MapError, Ref, Row, Sys, TakeError, Vacant, as_dyn};
 use carrick_nt_abi::{NtHandle, NtStatus, PageKind, Protection, ThreadSlots};
 use carrick_sync::{
     At, ChangeL, Current, Killed, Law, Level, Locked, MayWaitForever, ObjectL, Top,
@@ -126,7 +126,7 @@ impl<S: Sys> Nt<S> {
         &'static self,
         at: &mut At<'_, H>,
         starts: Starts,
-    ) -> Result<(Ref<Waitable<S>>, ThreadNr), NoMemory> {
+    ) -> Result<(Ref<Waitable<S>>, ThreadNr), TakeError> {
         let (number, share) = self.new_number(at)?;
         let its = Waitable::thread(number, share, starts);
         let object = Ref::new(at, &self.waitables, its)?;
@@ -200,10 +200,9 @@ impl ItsMemory {
         stack: Pages,
     ) -> Result<ItsMemory, Early> {
         let room = |at: &mut At<'_, Top>| memory::Room::new(at);
-        let none = |_: NoMemory| NtStatus::STATUS_NO_MEMORY;
-        let first = room(&mut cx.at).map_err(none)?;
-        let second = room(&mut cx.at).map_err(none)?;
-        let third = room(&mut cx.at).map_err(none)?;
+        let first = room(&mut cx.at)?;
+        let second = room(&mut cx.at)?;
+        let third = room(&mut cx.at)?;
         let (at, me) = (&mut cx.at, &cx.me);
         let done = cx.space.change(at, me, |all, at| {
             let there = memory::anywhere(all, at, me, Self::with_room(stack));
@@ -299,10 +298,9 @@ fn comes<S: Sys>(
 where
     <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
 {
-    let none = |_: NoMemory| NtStatus::STATUS_NO_MEMORY;
     let kind = me.process.kind;
-    let room = Room::new(&mut cx.at).map_err(none)?;
-    let (object, number) = kind.new_thread(&mut cx.at, starts).map_err(none)?;
+    let room = Room::new(&mut cx.at)?;
+    let (object, number) = kind.new_thread(&mut cx.at, starts)?;
     let role = NtThread {
         process: me.process.clone(),
         object: object.clone(),
@@ -311,7 +309,7 @@ where
         #[cfg(carrick_planted)]
         maker: Some(me.object.clone()),
     };
-    let role = Ref::new(&mut cx.at, &kind.threads, role).map_err(none)?;
+    let role = Ref::new(&mut cx.at, &kind.threads, role)?;
     let block = memory.block.start;
     let begins = Begins {
         pc,
@@ -332,10 +330,10 @@ where
         *regs = NtRegs::thread_begins(begins);
         <S::A as Arch>::Regs::begins_with(extra, block)
     });
-    let ready = ready.map_err(none)?;
+    let ready = ready?;
     #[cfg(carrick_planted)]
     if words == [late::NO_MEMORY; 2] {
-        return Err(none(NoMemory).into());
+        return Err(TakeError::NoMemory.into());
     }
     #[cfg(carrick_planted)]
     let free = late::stays(cx, me, words);
