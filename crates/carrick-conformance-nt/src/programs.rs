@@ -381,6 +381,12 @@ pub const NODE_PRINTS: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/node_prints",
     kind: Kind::Program,
 };
+/// What Node's program asks once its script comes from a file: what a handle says of its file and its volume, what is in a folder, the time zone, and the program's memory.
+pub const NODE_READS: Kept = Kept {
+    file: "node_reads.exe",
+    package: "crates/carrick-conformance-nt/fixtures/node_reads",
+    kind: Kind::Program,
+};
 /// Code that a program has written itself, and the table with which it tells Windows about its functions.
 pub const OWN_CODE: Kept = Kept {
     file: "own_code.exe",
@@ -699,7 +705,7 @@ pub const WINMM: Kept = Kept {
     package: "crates/carrick-winmm",
     kind: Kind::Library,
 };
-pub const ALL: [Kept; 102] = [
+pub const ALL: [Kept; 103] = [
     HELLO_CONSOLE,
     ECHO_CMDLINE_ENV,
     START_STATE,
@@ -755,6 +761,7 @@ pub const ALL: [Kept; 102] = [
     SLOT_ENDS,
     TEXT_FLAGS,
     NODE_PRINTS,
+    NODE_READS,
     OWN_CODE,
     LATE_WAKES,
     NULL_DEVICE,
@@ -824,7 +831,7 @@ const fn ends(name: &'static str, kept: Kept, words: &'static [&'static str]) ->
     Recording { name, kept, words }
 }
 /// Every recording that there must be.
-pub const RECORDINGS: [Recording; 214] = [
+pub const RECORDINGS: [Recording; 219] = [
     plain("hello_console", HELLO_CONSOLE),
     Recording {
         name: "echo_cmdline_env",
@@ -972,6 +979,11 @@ pub const RECORDINGS: [Recording; 214] = [
     ends("node_prints-gone", NODE_PRINTS, &["gone"]),
     ends("node_prints-pipes", NODE_PRINTS, &["pipes"]),
     ends("node_prints-names", NODE_PRINTS, &["names"]),
+    plain("node_reads", NODE_READS),
+    ends("node_reads-folder", NODE_READS, &["folder"]),
+    ends("node_reads-pipes", NODE_READS, &["pipes"]),
+    ends("node_reads-zone", NODE_READS, &["zone"]),
+    ends("node_reads-memory", NODE_READS, &["memory"]),
     plain("own_code", OWN_CODE),
     ends("own_code-gone", OWN_CODE, &["gone"]),
     ends("own_code-three", OWN_CODE, &["three"]),
