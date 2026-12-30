@@ -196,7 +196,6 @@ unsafe extern "system" fn carrick_make_thread(
 extern "system" fn carrick_exit_thread(code: u32) -> ! {
     own_data::thread_ends(code);
     told::has_ended();
-    lists::mine_goes();
     // SAFETY: the thread ends, and nothing of its stack is needed.
     unsafe {
         asm!(

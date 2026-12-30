@@ -6,8 +6,8 @@
 //! **Threads read without the lock,** so they can do that in the middle of a hold too. After each single change in a hold the model looks whether every thread still has its data for every library
 //! that somebody may use.
 //!
-//! **The end of the program cuts a hold in two.** Whoever ends it has the lock for loads, so only a creator or a thread that ends can be in a hold then. The model ends the program after each single
-//! change that they make. If a library still loads or frees after that, the program is over right there.
+//! **The end of the program cuts a hold in two.** Whoever ends it has the lock for loads, so only a creator can be in a hold then. The model ends the program after each single
+//! change that a creator makes, and looks that nobody else can be cut so. If a library still loads or frees after that, the program is over right there.
 //!
 //! **Where the code could differ, and nothing here would show it:** `TerminateThread` in the middle of a hold. Then the lock stays taken until the program ends. And the lock for loads is only one deep
 //! here.
@@ -75,8 +75,10 @@ enum At {
     Goes(Id, usize),
     /// The list hangs in the chain, and our kernel hasn't answered.
     Makes(Id, Id),
-    /// Its functions have heard that it ends, and `gs:[0x58]` is null.
-    Ends(Id),
+    /// It waits for the lock for loads, and then its functions hear that it ends.
+    WantsToEnd,
+    /// They have heard, and it has that lock. How many of the steps are done.
+    Ends(usize),
     Gone,
 }
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -86,6 +88,8 @@ struct Thread {
     has: Vec<Id>,
     /// What `gs:[0x58]` says.
     list: Option<Id>,
+    /// Our kernel knows that it has ended.
+    is_done: bool,
 }
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct State {
@@ -234,7 +238,13 @@ impl State {
             for mut half in hold.seen {
                 half.is_cut = true;
                 let others = (0..scripts.len()).filter(|other| *other != me);
-                all.extend(others.filter_map(|other| half.exits(scripts, other)))
+                let before = all.len();
+                all.extend(others.filter_map(|other| half.exits(scripts, other)));
+                let ends = matches!(self.threads[me].at, At::Ends(_));
+                assert!(
+                    all.len() == before || !ends,
+                    "a thread that ends is gone with the lock"
+                )
             }
             then(&mut its, said);
             all.push(its);
@@ -261,6 +271,19 @@ impl State {
         }
         Some(then)
     }
+    /// All others have said that they are done. The libraries hear that the program ends, and that is the rest of its script.
+    fn is_the_last(&mut self, me: Id) {
+        let has_data = self.threads[me].list.is_some();
+        assert!(has_data, "it hears of the end without its data");
+        for other in (0..self.threads.len()).filter(|other| *other != me) {
+            if !matches!(self.threads[other].at, At::Nowhere | At::Gone) {
+                self.is_ended(other)
+            }
+        }
+        self.ends = Some(me);
+        self.owner = None;
+        self.threads[me].at = At::Between
+    }
     fn is_ended(&mut self, thread: Id) {
         let its = &mut self.threads[thread];
         let was = core::mem::replace(&mut its.at, At::Gone);
@@ -270,7 +293,6 @@ impl State {
             self.owner = None
         }
         match was {
-            At::Ends(list) => self.lists[list].is_lost = true,
             At::Makes(_, list) => self.lists[list].is_lost = true,
             At::Nowhere
             | At::Between
@@ -280,6 +302,8 @@ impl State {
             | At::Unlocks
             | At::Frees(_)
             | At::Goes(..)
+            | At::WantsToEnd
+            | At::Ends(_)
             | At::Gone => {}
         }
         if let Some(list) = list {
@@ -312,10 +336,7 @@ impl State {
                             then.is_ended(other)
                         }
                     }
-                    Does::Ends => {
-                        let list = then.threads[me].list.take();
-                        then.threads[me].at = At::Ends(list.expect("it has one"))
-                    }
+                    Does::Ends => then.threads[me].at = At::WantsToEnd,
                     // In one hold: the list's own memory, and whatever is in it.
                     Does::Makes(new) => {
                         // If there is no memory for the list itself, nothing happens at all.
@@ -341,7 +362,7 @@ impl State {
                     }
                 }
             }
-            At::Loads(..) | At::Frees(_) if !is_free => return vec![],
+            At::Loads(..) | At::Frees(_) | At::WantsToEnd if !is_free => return vec![],
             At::Loads(name, yes) => {
                 then.owner = Some(me);
                 then.libraries.push(Library {
@@ -413,16 +434,33 @@ impl State {
                 then.threads[new].list = Some(list);
                 return no.into_iter().chain([then]).collect();
             }
-            At::Ends(list) => {
-                return self.holds(
-                    scripts,
-                    me,
-                    |hold| a_thread_goes(hold, list),
-                    |state, ()| {
-                        state.lists[list].is_there = false;
-                        state.threads[me].at = At::Gone
-                    },
-                );
+            At::WantsToEnd => {
+                then.owner = Some(me);
+                then.threads[me].at = At::Ends(0)
+            }
+            At::Ends(nth) => {
+                then.threads[me].at = At::Ends(nth + 1);
+                match Leaving::steps().get(nth) {
+                    Some(Leaving::IsDone) => {
+                        then.threads[me].is_done = true;
+                        let is_over =
+                            |its: &Thread| its.is_done || matches!(its.at, At::Nowhere | At::Gone);
+                        if then.threads.iter().all(is_over) {
+                            then.is_the_last(me)
+                        }
+                    }
+                    Some(Leaving::ListGoes) => {
+                        let list = then.threads[me].list.take().expect("it has one");
+                        return then.holds(
+                            scripts,
+                            me,
+                            |hold| a_thread_goes(hold, list),
+                            |state, ()| state.lists[list].is_there = false,
+                        );
+                    }
+                    Some(Leaving::TurnGoesOn) => then.owner = None,
+                    None => then.threads[me].at = At::Gone,
+                }
             }
         }
         vec![then]
@@ -483,6 +521,7 @@ impl State {
                 | At::Frees(_)
                 | At::Goes(..)
                 | At::Makes(..)
+                | At::WantsToEnd
                 | At::Ends(_) => false,
             };
             assert!(is_done, "it waits for good");
@@ -503,6 +542,7 @@ fn all_orders(scripts: &[&[Does]]) -> (usize, Vec<State>) {
         does: 0,
         has: vec![],
         list,
+        is_done: false,
     };
     // The first thread's list comes in the same way.
     let mut first = State {
@@ -610,4 +650,18 @@ fn the_program_ends_in_the_middle_of_a_hold() {
         let some = last.iter().filter(|its| its.is_cut == is_cut);
         assert!(some.count() > 0, "no end with the hold cut: {is_cut}");
     }
+}
+/// Whoever is the last to say that it ends tells the libraries of the program's end. It still has its data, and a library that hears can bring another one with data.
+#[test]
+fn the_last_thread_ends_the_program() {
+    let after = [Loads(2, true), Frees, Frees];
+    let first = [&[Makes(1), Loads(1, true), Ends][..], &after].concat();
+    let second = [&[Ends][..], &after].concat();
+    let (_, last) = all_orders(&[&first, &second]);
+    for me in 0..2 {
+        let some = last.iter().filter(|its| its.ends == Some(me));
+        assert!(some.count() > 0, "thread {me} was never the last one");
+    }
+    let is_cut = last.iter().any(|its| its.is_cut);
+    assert!(!is_cut, "somebody has left the lock behind");
 }

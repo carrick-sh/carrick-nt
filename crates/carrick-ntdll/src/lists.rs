@@ -161,7 +161,7 @@ pub(crate) fn goes(list: GuestVa) {
     Lists::with(|all| a_thread_goes(all, its));
     carrick_heap_back(list);
 }
-/// This thread has come to its end. Whatever still runs on it finds no list.
+/// This thread has come to its end, and has the turn. Whatever still runs on it finds no list.
 ///
 /// A thread that somebody has made without our `CreateThread` never had one.
 pub(crate) fn mine_goes() {

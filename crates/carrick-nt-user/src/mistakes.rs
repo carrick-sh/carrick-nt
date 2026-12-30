@@ -202,6 +202,10 @@ carrick_wire::mistakes! {
     ANewListHangsNowhere => ["carrick-nt-user late::data::model::threads_and_libraries_come_and_go" says "a list hangs nowhere"];
     /// A thread has ended, and its list is still in the chain.
     AListOutlivesItsThread => ["carrick-nt-user late::data::model::threads_and_libraries_come_and_go" says "a list that has gone is still in the chain"];
+    /// A thread that ends gives its turn on, and only then puts its list away. Somebody else ends the program meanwhile.
+    TheListGoesAfterTheTurn => ["carrick-nt-user late::data::model::the_program_ends_in_the_middle_of_a_hold" says "a thread that ends is gone with the lock"];
+    /// The last thread puts its list away, and then the libraries hear that the program ends.
+    TheLastOneHasNoData => ["carrick-nt-user late::data::model::the_last_thread_ends_the_program" says "it hears of the end without its data"];
     /// A library's bytes go while its number is still given. A thread that comes just then copies from there.
     TheMemoryGoesBeforeTheNumber => ["carrick-nt-user late::data::model::a_load_with_data_fails" says "it copies from a library that has gone"];
     /// A text has as many letters as there is room for, and its zero is written behind that.

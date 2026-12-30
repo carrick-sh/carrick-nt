@@ -8,9 +8,10 @@
 //!
 //! - A thread's **creator** makes its list. A new thread has all its data at its first step, and never asks anybody.
 //! - A **library's** loader makes a block for each list that is there. A thread that comes before this is in the chain, and one that comes after it finds the number.
+//! - A thread that **ends** puts its own list away in its turn, the lock for loads ([`Leaving`]). Whoever ends the program waits for that. So only a creator can be gone with the chain's lock.
 //! - A library's **memory goes after its number.** A creator has only this lock. Until the number is free it copies the library's first bytes.
 //!
-//! **The lock is a small one, like a program's own `SRWLOCK`.** If the program ends while another thread has it, that thread is gone. Then whoever wants it ends the program right there, as with any
+//! **The lock is a small one, like a program's own `SRWLOCK`.** If the program ends while a creator has it, that thread is gone. Then whoever wants it ends the program right there, as with any
 //! small lock (`left_behind-lock.json`), so nobody waits for good.
 //!
 //! Files that are there from the start have the first numbers for good, and nobody here touches those words. The thread itself fills them.
@@ -189,6 +190,29 @@ impl Going {
             Going::DataGoes,
             Going::MemoryGoes,
         ]
+    }
+}
+/// What is left to do when a thread ends, after its functions have heard of it. All of it is one turn: nobody can end the program or load a library meanwhile.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Leaving {
+    /// It says so to our kernel, and hears whether it was the last one. The last one doesn't go on here: it ends the program, and whoever hears of that still finds this thread's data.
+    IsDone,
+    /// [`a_thread_goes`]. Nothing of the program's runs on this thread any more.
+    ListGoes,
+    /// The next one gets its turn.
+    TurnGoesOn,
+}
+impl Leaving {
+    /// In this order. Whoever ends the program has the turn, so no thread that ends is gone with the chain's lock in its hand.
+    pub fn steps() -> [Leaving; 3] {
+        let (done, list, turn) = (Leaving::IsDone, Leaving::ListGoes, Leaving::TurnGoesOn);
+        if wrong!(TheListGoesAfterTheTurn) {
+            return [done, turn, list];
+        }
+        if wrong!(TheLastOneHasNoData) {
+            return [list, done, turn];
+        }
+        [done, list, turn]
     }
 }
 
