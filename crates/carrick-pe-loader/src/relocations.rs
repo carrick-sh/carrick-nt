@@ -139,17 +139,13 @@ impl Places<'_> {
                 // IMAGE_REL_BASED_DIR64, an address of 64 bits.
                 10 => {
                     let target = page_rva.behind(offset.into());
-                    if offset > 4096 - 8 {
-                        return Err(RelocationError::PageCrossingRelocation {
-                            page_rva,
-                            offset,
-                            target_rva: target.unwrap_or(Rva(u32::MAX)),
-                        });
-                    }
                     let target_rva = page_rva;
-                    return target
-                        .map(Some)
-                        .ok_or(RelocationError::RelocationTargetOutOfBounds { target_rva });
+                    let none = RelocationError::RelocationTargetOutOfBounds { target_rva };
+                    // An address may lie on two pages (`late_ends.json`). A block has only the page where it begins.
+                    if wrong!(AnAddressEndsWithItsPage) && offset > 4096 - 8 {
+                        return Err(none);
+                    }
+                    return target.map(Some).ok_or(none);
                 }
                 other => return Err(RelocationError::UnsupportedRelocationType(other)),
             }

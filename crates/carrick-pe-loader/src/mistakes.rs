@@ -58,6 +58,8 @@ carrick_wire::mistakes! {
     ThePlaceIsInTheHeads => ["carrick-pe-loader a_place_in_the_heads_is_refused" says "a place in the heads was moved"];
     /// Zeros behind the last block are taken for the end of the table.
     ZerosEndTheTable => ["carrick-nt each_library_is_as_on_windows" says "an empty block behind the relocations"];
+    /// An address that lies on two pages is refused.
+    AnAddressEndsWithItsPage => ["carrick-pe-loader an_address_may_lie_on_two_pages" says "a good program"];
     /// The program lies where it wants to, and is refused because its table of relocations is wrong.
     ATableMattersAnyway => ["carrick-nt each_file_starts_or_is_refused_as_on_windows" says "a relocation in the heads"];
     /// A section is only as long as its bytes in the file, and nobody knows of the zeros behind them.
