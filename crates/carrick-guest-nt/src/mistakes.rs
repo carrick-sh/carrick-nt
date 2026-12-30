@@ -376,6 +376,8 @@ carrick_wire::mistakes! {
     APipeHasOnlyItsPages => ["carrick-nt a_write_that_fits_never_waits" says "a write waits that fits into"];
     /// A pipe that may be only so large says nothing of it.
     ALargePipeHasLess => ["carrick-nt a_pipe_has_a_size_or_there_is_none" says "a byte more than 1 MiB"];
+    /// Nobody hears what a pipe needs beside its bytes.
+    APipeKeepsPagesForNobody => ["carrick-guest-nt pipes::tests::a_pipe_counts_for_its_container" says "it takes more than it says"];
     /// A program has no page with the time.
     NobodySeesTheClock => ["carrick-nt a_program_reads_the_time_from_a_page" says "there is no page with the time"];
     /// The page is there, and nobody writes the time into it again.

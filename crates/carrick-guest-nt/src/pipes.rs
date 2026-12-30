@@ -18,7 +18,7 @@ use carrick_kernel::{
     Cx, StreamEnd, Thread,
     pipe::{Awaits, Begins, End, Pipes, Reader, There, Writer},
 };
-use carrick_mem::{AccessError, Pool, Pooled, Ref, Sys, Transfer, UserRange};
+use carrick_mem::{AccessError, Held, Pool, Pooled, Ref, Sys, Transfer, UserRange};
 use carrick_nt_abi::{NtHandle, NtStatus};
 use carrick_sync::{At, Drain, Ended, Gate, Law, Level, Locked, ObjectL, State, Until, wait_any};
 use carrick_wire::{must, stop, wrong};
@@ -28,6 +28,8 @@ mod call;
 use call::{Calls, Cancels, How, In, Next, Writes};
 #[cfg(test)]
 mod model;
+#[cfg(test)]
+mod tests;
 
 /// Whether a call has an end's turn.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -92,6 +94,8 @@ pub(crate) struct Between<S: Sys> {
     reading: Gate<Turn, ObjectL, S>,
     written: Gate<Written<S>, ObjectL, S>,
     read: Locked<Read<S>, ObjectL, S>,
+    /// What the pipe keeps for itself ([`Size::kept`]). It counts for the container whose program has made it, until both ends have gone.
+    _kept: Held<S>,
 }
 impl<S: Sys> Pooled for Between<S> {
     fn last(&mut self, _: &mut At<'_, Drain>) {}
@@ -159,6 +163,10 @@ impl Size {
     /// Windows takes any size (`pipe_edges.json`). A pipe with less than its size would hold up a write that goes through on Windows, and nobody would
     /// know why. So a larger one is refused.
     const MOST: Pages = Pages(256);
+    /// What one page of the pipe needs in the core's list. `tests.rs` compares it with what is really taken.
+    ///
+    /// Bare: a count of bytes.
+    const A_PLACE: usize = 32;
     /// Bare: a count of bytes, as the program has written it.
     fn of(bytes: u64) -> Option<Size> {
         let bytes = if bytes == 0 { Size::USUAL } else { bytes };
@@ -178,6 +186,16 @@ impl Size {
         }
         Pages(self.0.0.saturating_mul(2).saturating_add(1))
     }
+    /// What it needs beside its bytes: the core's list of its pages, and one page for everything small, such as its two ends.
+    fn kept(self) -> Pages {
+        if wrong!(APipeKeepsPagesForNobody) {
+            return Pages(0);
+        }
+        let list = self.room().0.saturating_mul(Size::A_PLACE);
+        // The core takes frames that lie side by side, and those come in powers of two.
+        let list = list.div_ceil(PAGE).next_power_of_two();
+        Pages(list.saturating_add(1))
+    }
 }
 
 /// `CreatePipe`: how large. It gives back the reading end's handle, and the writing end's.
@@ -188,7 +206,7 @@ where
     let [size, ..] = call.first;
     let size = Size::of(size).ok_or(NtStatus::STATUS_INSUFFICIENT_RESOURCES)?;
     let rooms = [Room::new(&mut cx.at)?, Room::new(&mut cx.at)?];
-    let [reads, writes] = new(cx, me, size)?;
+    let [reads, writes] = new(cx, &me.process.kind.pipes, size)?;
     let [first, second] = rooms;
     let handles = me.process.handles.with(&mut cx.at, |all, _| {
         let reads = all.add(first, reads)?;
@@ -201,15 +219,21 @@ where
     Ok(())
 }
 #[inline(never)]
-fn new<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, size: Size) -> Result<[Object<S>; 2], Early> {
-    let all = &me.process.kind.pipes;
+fn new<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    all: &'static AllPipes<S>,
+    size: Size,
+) -> Result<[Object<S>; 2], Early> {
     let by = cx.process().container().tally().clone();
     let (reader, writer) = all.pipes.open(&mut cx.at, size.room(), &by)?;
+    let mut kept = Held::nothing(by);
+    kept.more(size.kept());
     let between = Between {
         writing: Gate::new(Turn::Free),
         reading: Gate::new(Turn::Free),
         written: Gate::new(Written(Writes::new(size.1))),
         read: Locked::new(Read(Calls::new())),
+        _kept: kept,
     };
     let between = Ref::new(&mut cx.at, &all.between, between)?;
     let reads = ReadEnd {
