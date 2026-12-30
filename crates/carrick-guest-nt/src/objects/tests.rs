@@ -11,7 +11,7 @@ use crate::{
     nt::Nt,
     waits::{After, Is},
 };
-use carrick_kernel::{Cx, Kinds};
+use carrick_kernel::{Cx, Kill, Kinds};
 use carrick_ladder::alone::alone;
 use carrick_mem::TakeError;
 use carrick_sync::{Locked, SignalsL, Top};
@@ -132,6 +132,14 @@ impl Shared for Marks {
             refused,
             "a list that names one twice"
         );
+        // It has been ended, and hears so after the first handle, in a list and without one.
+        cx.process().end(&mut cx.at, Kill::Asked);
+        for goes in [Goes::Marked, Goes::These(&[handle(5), handle(10)])] {
+            let mut its = Handles::none();
+            let is_heard = matches!(goes_along(cx, &ours, goes, &mut its), Err(Early::Dying));
+            assert!(is_heard, "a handle is a step like any other");
+            assert_eq!(numbers(cx, &ours, &its), [handle(5)], "a handle is a step");
+        }
         DONE.fetch_add(1, SeqCst);
         Ok(())
     }

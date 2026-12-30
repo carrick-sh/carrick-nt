@@ -14,7 +14,9 @@ fn words(of: Win32Error) -> Option<&'static str> {
         Win32Error::FILE_EXISTS => "There is a file with this name already.",
         Win32Error::NEGATIVE_SEEK => "That is before the file's beginning.",
         Win32Error::DIRECTORY => "That isn't a folder.",
-        Win32Error::BAD_EXE_FORMAT => "That file is no program that can run here, or no library for this program.",
+        Win32Error::BAD_EXE_FORMAT => {
+            "That file is no program that can run here, or no library for this program."
+        }
         Win32Error::ACCESS_DENIED => "The program isn't allowed to do this.",
         Win32Error::INVALID_HANDLE => "There is nothing with this handle that can do it.",
         Win32Error::NOT_ENOUGH_MEMORY => "There isn't enough memory.",

@@ -886,3 +886,84 @@ fn a_thread_that_does_not_come_leaves_no_list() {
     ends_with(refused_file(), &library, 0x5184, why);
     ends_with(refused_file(), &[], 0x51, why);
 }
+
+// The digits, at 0x140001010. It loads the library twice and writes over its own data. Unless it's the second program, it starts itself once more, waits, and ends with 0xbad if that one's
+// code isn't what a program that begins with nothing of another one's has.
+file!(
+    starts_itself_file,
+    [
+        50 "LoadLibraryExA",
+        51 "GetCommandLineW",
+        52 "CreateProcessW",
+        53 "WaitForSingleObject",
+        54 "GetExitCodeProcess",
+        55 "ExitProcess",
+    ],
+    "jmp 21f",
+    ".balign 16",
+    "70: .quad 0",
+    "71: .asciz \"data.dll\"",
+    ".balign 16",
+    // The startup information with "STARTF_USESTDHANDLES" and no handles, and behind it the new program's.
+    "72: .long 104",
+    ".fill 56, 1, 0",
+    ".long 0x100",
+    ".fill 40, 1, 0",
+    "73: .quad 0, 0, 0",
+    "74: .long 0",
+    ".balign 2",
+    "75: .short 'C', ':', 92, 'a', 'p', 'p', 92, 'p', '.', 'e', 'x', 'e', 0",
+    "76: .short '2', 0",
+    "21: sub rsp, 0x58",
+    "mov ebx, 2",
+    "22: lea rcx, [rip + 71b]",
+    "xor edx, edx",
+    "xor r8d, r8d",
+    "call qword ptr [rip + 50f]",
+    "test rax, rax",
+    "jz 25f",
+    "dec ebx",
+    "jnz 22b",
+    "mov rax, gs:[0x58]",
+    "mov rax, [rax]",
+    "cmp dword ptr [rax], 4711",
+    "jne 25f",
+    "mov dword ptr [rax], 5",
+    "call qword ptr [rip + 51f]",
+    "cmp word ptr [rax], '2'",
+    "je 26f",
+    "lea rcx, [rip + 75b]",
+    "lea rdx, [rip + 76b]",
+    "xor r8d, r8d",
+    "xor r9d, r9d",
+    "mov [rsp + 0x20], r8",
+    "mov [rsp + 0x28], r8",
+    "mov [rsp + 0x30], r8",
+    "mov [rsp + 0x38], r8",
+    "lea rax, [rip + 72b]",
+    "mov [rsp + 0x40], rax",
+    "lea rax, [rip + 73b]",
+    "mov [rsp + 0x48], rax",
+    "call qword ptr [rip + 52f]",
+    "test eax, eax",
+    "jz 25f",
+    "mov rcx, [rip + 73b]",
+    "mov edx, -1",
+    "call qword ptr [rip + 53f]",
+    "mov rcx, [rip + 73b]",
+    "lea rdx, [rip + 74b]",
+    "call qword ptr [rip + 54f]",
+    "cmp dword ptr [rip + 74b], 0x9584",
+    "je 26f",
+    "25: mov dword ptr [rip + 70b], 0xbad",
+    "26: xor ecx, ecx",
+    "call qword ptr [rip + 55f]",
+    "ud2",
+);
+/// Whatever `ntdll` knows of late libraries and of their data belongs to one program: the table, the numbers, the lists of threads and the small locks. A new program begins with none of
+/// it, also if it's the same file. It loads the library as the first one did, finds the first bytes, and its functions hear of one beginning.
+#[test]
+fn a_new_program_begins_without_its_makers_libraries() {
+    let library = [("data.dll", library(8, 1))];
+    ends_with(starts_itself_file(), &library, 0x9584, "the digits")
+}

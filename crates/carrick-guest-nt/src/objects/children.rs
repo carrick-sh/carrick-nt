@@ -45,6 +45,9 @@ pub(crate) fn goes_along<S: Sys>(
                     }
                     Err(next) => Some(next),
                 };
+                if wrong!(OnlyANullIsAStep) {
+                    continue;
+                }
                 cx.breathe().map_err(|_| Early::Dying)?
             }
         }
@@ -53,7 +56,10 @@ pub(crate) fn goes_along<S: Sys>(
                 // Windows starts the program, and nothing goes along for it (`child_lists.json`).
                 if !handle.is_null() || wrong!(NullInAListIsAHandle) {
                     let (slot, object) = ours.with(&mut cx.at, |all, _| all.listed(handle))?;
-                    add(cx, slot, object)?
+                    add(cx, slot, object)?;
+                    if wrong!(OnlyANullIsAStep) {
+                        continue;
+                    }
                 } else if wrong!(ANullIsNoStep) {
                     continue;
                 }
