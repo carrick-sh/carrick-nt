@@ -386,13 +386,18 @@ fn an_import_list_has_an_end() {
 fn a_section_begins_with_a_page() {
     let mut file = common::kept("hello_console.exe");
     let heads = PeHeaders::parse(&file).expect("a good program");
-    // It's the first one, and there is room behind the heads. "VirtualAddress" is 12 bytes into its entry.
-    let its = &heads.sections[0];
+    // It's the last one, and the program gets a page more, so nothing else is wrong with it. "VirtualAddress" is 12 bytes into its entry, and "SizeOfImage" 80 into the heads.
+    let its = heads.sections.iter().max_by_key(|its| its.virtual_address);
+    let its = its.expect("a section");
     let text = its.name.as_bytes();
     let entry = file.windows(text.len()).position(|part| part == text);
     let entry = entry.expect("the table of sections");
     let was = its.virtual_address.0;
     file[entry + 12..entry + 16].copy_from_slice(&(was + 16).to_le_bytes());
+    let begins = u32::from_le_bytes(file[0x3c..0x40].try_into().expect("four bytes"));
+    let size = begins as usize + 80;
+    let longer = heads.optional.size_of_image + heads.optional.section_alignment;
+    file[size..size + 4].copy_from_slice(&longer.to_le_bytes());
     let why = PeHeaders::parse(&file).expect_err("a section begins 16 bytes behind a page");
     assert!(matches!(why, PeError::InvalidSectionBounds { .. }), "{why}");
 }

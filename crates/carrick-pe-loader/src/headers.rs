@@ -562,17 +562,6 @@ impl PeHeaders {
         let after = sorted.iter().skip(1).map(Some).chain([None]);
 
         for (sec, next_sec) in sorted.iter().zip(after) {
-            // "They must be a multiple of the SectionAlignment value in the optional header" ("Section Table (Section Headers)"). Otherwise two of them could share a page, and with it its rights.
-            if !sec.virtual_address.0.is_multiple_of(opt.section_alignment)
-                && !wrong!(ASectionBeginsAnywhere)
-            {
-                return Err(PeError::InvalidSectionBounds {
-                    name: sec.name.clone(),
-                    rva: sec.virtual_address,
-                    virtual_size: sec.virtual_size,
-                    raw_size: sec.size_of_raw_data,
-                });
-            }
             // Section raw data check
             if sec.size_of_raw_data > 0 {
                 let raw_end = (sec.pointer_to_raw_data as usize)
@@ -599,6 +588,18 @@ impl PeHeaders {
                     section: sec.name.clone(),
                     sec_rva: sec.virtual_address,
                     size_of_headers: opt.size_of_headers,
+                });
+            }
+
+            // "They must be a multiple of the SectionAlignment value in the optional header" ("Section Table (Section Headers)"). Otherwise two of them could share a page, and with it its rights.
+            if !sec.virtual_address.0.is_multiple_of(opt.section_alignment)
+                && !wrong!(ASectionBeginsAnywhere)
+            {
+                return Err(PeError::InvalidSectionBounds {
+                    name: sec.name.clone(),
+                    rva: sec.virtual_address,
+                    virtual_size: sec.virtual_size,
+                    raw_size: sec.size_of_raw_data,
                 });
             }
 
