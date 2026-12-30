@@ -14,10 +14,9 @@ fn go(file: &str) -> Program {
     let file = std::fs::read(root().join("programs").join(file)).expect("a kept program");
     Program::new(&file).expect("it can start")
 }
-/// Its examples are left out: Go catches what they print with a pipe, and `CreatePipe` isn't here yet.
 fn tested(machine: &Machine, tests: &Program, words: &str, wrong: &str) -> Output {
     let told = Parameters {
-        command_line: format!("shelf_tests.exe -test.skip=Example {words}"),
+        command_line: format!("shelf_tests.exe {words}"),
         environment: vec![("SHELF_WRONG".into(), wrong.into())],
         ..Parameters::default()
     };
@@ -41,7 +40,8 @@ fn a_go_program_prints_a_line() {
         nothing_is_left(machine);
     })
 }
-/// Goroutines, locks, timers, the environment, a panic that is taken, and the collector, on one CPU and on several.
+/// Goroutines, locks, timers, the environment, a panic that is taken, and the collector, on one CPU and on several. Go catches what an example prints
+/// with a pipe, and reads it in another goroutine.
 #[test]
 fn a_go_librarys_own_tests_pass() {
     alone(|| {
