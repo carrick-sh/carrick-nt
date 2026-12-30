@@ -1,0 +1,51 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "slot_leaves",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "10b5bbab8c17494ae70a352a12b66bb759d6d65a2561c365ae2f5ca8bf85675e",
+    "binary_hash_sha256": "d25b4531455e896eb63c9dcf95b9844bc0c0b120c2ac86a629f625060ebdcc49",
+    "captured_at_utc": "2026-12-29T22:31:40Z",
+    "runs": 20,
+    "took_ms": [
+      30596,
+      17128,
+      16413,
+      16386,
+      16408,
+      14592,
+      15071,
+      15215,
+      16909,
+      16755,
+      16607,
+      16500,
+      16740,
+      15166,
+      13892,
+      14277,
+      15918,
+      14056,
+      14516,
+      14715
+    ]
+  },
+  "execution": {
+    "command": [
+      "slot_leaves.exe",
+      "watch",
+      "caught"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "the function raises an exception, and a frame above ExitThread takes it\r\n    the function hears 11, and raises an exception\r\n  the thread goes on: 0x77\r\n  the slot says 11 error 0\r\n  further down it says 11 error 0\r\n  FlsFree comes back before that thread ends: false\r\nit still goes on after ten seconds, and is ended from outside\r\n",
+    "stdout_base64": "dGhlIGZ1bmN0aW9uIHJhaXNlcyBhbiBleGNlcHRpb24sIGFuZCBhIGZyYW1lIGFib3ZlIEV4aXRUaHJlYWQgdGFrZXMgaXQNCiAgICB0aGUgZnVuY3Rpb24gaGVhcnMgMTEsIGFuZCByYWlzZXMgYW4gZXhjZXB0aW9uDQogIHRoZSB0aHJlYWQgZ29lcyBvbjogMHg3Nw0KICB0aGUgc2xvdCBzYXlzIDExIGVycm9yIDANCiAgZnVydGhlciBkb3duIGl0IHNheXMgMTEgZXJyb3IgMA0KICBGbHNGcmVlIGNvbWVzIGJhY2sgYmVmb3JlIHRoYXQgdGhyZWFkIGVuZHM6IGZhbHNlDQppdCBzdGlsbCBnb2VzIG9uIGFmdGVyIHRlbiBzZWNvbmRzLCBhbmQgaXMgZW5kZWQgZnJvbSBvdXRzaWRlDQo=",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

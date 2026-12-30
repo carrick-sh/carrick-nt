@@ -1,7 +1,7 @@
 //! Where each thread begins, and how it ends.
 //!
 //! The kernel makes a thread's memory and tells it all in registers. Here the thread fills its own block, before anything of the program's runs.
-use crate::{asks, carrick_ends_now, carrick_keep_folder, own_data};
+use crate::{asks, carrick_ends_now, carrick_keep_folder, own_data, told};
 use carrick_nt_abi::{
     AboveStacks, GuestVa, HearingFile, LoadedImage, NtHandle, NtServiceId, NtStatus, OurParameters,
     OverlappedEntry, Peb, ProgramTimes, RtlUserProcessParameters, Teb, VersionInformation,
@@ -180,6 +180,7 @@ unsafe extern "system" fn carrick_make_thread(
 #[no_mangle]
 extern "system" fn carrick_exit_thread(code: u32) -> ! {
     own_data::thread_ends(code);
+    told::has_ended();
     // SAFETY: the thread ends, and nothing of its stack is needed.
     unsafe {
         asm!(
@@ -250,6 +251,36 @@ unsafe extern "system" fn carrick_make_event(
     }
     status
 }
+/// `CreateSemaphore`: how many waits it lets through, and how many it may ever have.
+#[no_mangle]
+unsafe extern "system" fn carrick_make_semaphore(
+    count: i32,
+    most: i32,
+    to: *mut NtHandle,
+) -> NtStatus {
+    let words = [count, most].map(|its| u64::from(its.cast_unsigned()));
+    let (status, [handle, _]) = asks(NtServiceId::MakesSemaphore, [words[0], words[1], 0, 0]);
+    if status == NtStatus::STATUS_SUCCESS {
+        // SAFETY: our `kernel32` has it on its stack.
+        unsafe { to.write(NtHandle::from_raw(handle)) }
+    }
+    status
+}
+/// `ReleaseSemaphore`: how many more waits it lets through. It says how many it would have let through before.
+#[no_mangle]
+unsafe extern "system" fn carrick_let_more_through(
+    semaphore: NtHandle,
+    more: i32,
+    before: *mut u32,
+) -> NtStatus {
+    let words = [semaphore.as_u64(), more.cast_unsigned().into(), 0, 0];
+    let (status, [was, _]) = asks(NtServiceId::LetsMoreThrough, words);
+    if status == NtStatus::STATUS_SUCCESS {
+        // SAFETY: our `kernel32` has it on its stack.
+        unsafe { before.write(was as u32) }
+    }
+    status
+}
 /// `CreateMutex`: whether its maker has it, and its name: how many units, or 0, and whether it's for all sessions. It says whether the name was
 /// there already.
 #[no_mangle]
@@ -298,6 +329,13 @@ unsafe extern "system" fn carrick_tell_machine(to: *mut [u64; 2]) {
     // SAFETY: our `kernel32` has it on its stack.
     unsafe { to.write(both) }
 }
+/// How much memory the machine has, and how much of it is free, both in bytes.
+#[no_mangle]
+unsafe extern "system" fn carrick_tell_free_memory(to: *mut [u64; 2]) {
+    let (_, both) = asks(NtServiceId::TellsFreeMemory, [0; 4]);
+    // SAFETY: as above.
+    unsafe { to.write(both) }
+}
 /// 16 random bytes that nobody else gets.
 #[no_mangle]
 unsafe extern "system" fn carrick_give_random(to: *mut [u64; 2]) {
@@ -323,6 +361,16 @@ unsafe extern "system" fn RtlGetVersion(to: *mut VersionInformation) -> NtStatus
     // SAFETY: the caller says so.
     unsafe { (*to).says_ours() }
     NtStatus::STATUS_SUCCESS
+}
+/// One more condition for `VerifyVersionInfoW`.
+///
+/// Who calls it: Node itself, which asks whether it's Windows 10 (`src/node_main.cc` in Node v26.15.1).
+///
+/// Citations:
+/// - Microsoft Learn: VerSetConditionMask function
+#[no_mangle]
+extern "system" fn VerSetConditionMask(mask: u64, fields: u32, how: u8) -> u64 {
+    carrick_nt_user::adds_condition(mask, fields, how)
 }
 /// The block of the process. No page of Microsoft's describes this function. We know it from Go's own source (BSD licence):
 /// `src/runtime/os_windows.go`.
@@ -417,6 +465,16 @@ unsafe extern "system" fn carrick_make_port(to: *mut NtHandle) -> NtStatus {
     }
     status
 }
+/// `CreatePipe`: how many bytes may be left to read as a write ends, or 0. `to` gets the handle for reading, and then the one for writing.
+#[no_mangle]
+unsafe extern "system" fn carrick_make_pipe(size: u32, to: *mut [NtHandle; 2]) -> NtStatus {
+    let (status, handles) = asks(NtServiceId::MakesPipe, [size.into(), 0, 0, 0]);
+    if status == NtStatus::STATUS_SUCCESS {
+        // SAFETY: as above.
+        unsafe { to.write(handles.map(NtHandle::from_raw)) }
+    }
+    status
+}
 /// `GetQueuedCompletionStatusEx`. If some have come, `to` says how many.
 #[no_mangle]
 unsafe extern "system" fn carrick_take_packets(
@@ -438,4 +496,22 @@ unsafe extern "system" fn carrick_take_packets(
         unsafe { to.write(count as u32) }
     }
     status
+}
+/// The sleep of a thread that wants a critical section or a small lock: for as long as so many bytes there are what they were. It may come back for no reason.
+///
+/// **If the program is ending, this thread is the last one, and nobody will ever give the lock back.** So the program ends here, and keeps the code that it has
+/// (`section_waits-ends.json`, `left_behind-lock.json`). "EnterCriticalSection function" says the same: such a call ends the process at once.
+///
+/// Bare: what was there, and a count of bytes.
+#[no_mangle]
+pub(crate) extern "system" fn carrick_waits_for_lock(address: GuestVa, was: u64, len: u32) {
+    const FOR_EVER: u64 = u32::MAX as u64;
+    let (_, [_, is_ending]) = asks(NtServiceId::TellsFilter, [0; 4]);
+    if is_ending != 0 {
+        crate::exceptions::ends(0)
+    }
+    let _ = asks(
+        NtServiceId::WatchesValue,
+        [address.as_u64(), was, len.into(), FOR_EVER],
+    );
 }

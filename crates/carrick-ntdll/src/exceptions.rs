@@ -9,18 +9,20 @@
 //!
 //! **The lists of handlers are in our kernel**, which hands out one after the other. So nothing here has a lock, whatever other threads do.
 use crate::{
-    asks,
+    asks, carrick_ends_now,
     threads::{block, images, our_parameters},
+    NtWriteFile,
 };
 use carrick_nt_abi::{
     exception::{Context, Dispatcher, ExceptionRecord, Pointers, Told, UpperHalves},
-    Fails, GuestVa, LoadedImage, NtServiceId, NtStatus, OurParameters,
+    Fails, FunctionTable, GuestVa, IoStatusBlock, LastWord, LastWords, LoadedImage, NtHandle,
+    NtServiceId, NtStatus, OurParameters,
 };
 use carrick_nt_user::{
-    ask_the_list, be_exact, called_first, land, leave_all, only_what_counts, Another, Asked,
-    Before, Came, CodeVa, End, Exception, Functions, Handles, HowFar, Image, Landing, LandingFrame,
-    Left, List, Lost, Module, Modules, Program, Registers, Rest, Says, StackRange, StackVa, Steps,
-    Turn, Verdict, Way, WHOLE_STACK,
+    ask_the_list, be_exact, called_first, land, leave_all, only_what_counts, touches, traces,
+    Another, Asked, Before, Came, CodeVa, End, Exception, Functions, Handles, HowFar, Image,
+    Landing, LandingFrame, Left, List, Lost, Module, Modules, Program, Registers, Rest, Says,
+    StackRange, StackVa, Steps, Turn, Verdict, Wanted, Way, WHOLE_STACK,
 };
 use core::{
     arch::{asm, global_asm, naked_asm},
@@ -97,8 +99,63 @@ impl Known {
 /// A file without the list has no frames with handlers, so it's as if nobody had the address.
 impl Modules<'static> for Known {
     fn with(&self, at: CodeVa) -> Option<Module<'static>> {
-        module(*self.image(at)?)
+        match self.image(at) {
+            Some(its) => module(*its),
+            None => written(at),
+        }
     }
+}
+/// Code that the program has written itself. The kernel knows whether there is a table for it, and the list lies in the program's memory.
+#[inline(never)]
+fn written(at: CodeVa) -> Option<Module<'static>> {
+    let mut its = FunctionTable::new(GuestVa::NULL, 0, (GuestVa::NULL, GuestVa::NULL));
+    let what = [at.0, &raw mut its as u64, 0, 0];
+    let (status, _) = asks(NtServiceId::FindsTable, what);
+    let found = status == NtStatus::STATUS_SUCCESS;
+    found.then(|| Module::written(&its, at, |CodeVa(at)| byte_if_there(at)))?
+}
+
+/// Tells of code that the program has written itself, and where the list of its functions is.
+///
+/// If there are more functions than there may be, or the range is empty, the program ends at once. Windows does so too.
+///
+/// Who calls it: V8, for each range of its own code (`AddGrowableFunctionTable` in `deps/v8/src/diagnostics/unwinding-info-win64.cc` in Node v26.15.1).
+///
+/// Citations:
+/// - Microsoft Learn: RtlAddGrowableFunctionTable function
+///
+/// # Safety
+/// There has to be a place for the handle.
+#[no_mangle]
+pub unsafe extern "system" fn RtlAddGrowableFunctionTable(
+    to: *mut u64,
+    list: GuestVa,
+    count: u32,
+    most: u32,
+    from: GuestVa,
+    behind: GuestVa,
+) -> NtStatus {
+    if !Module::may_be_written((count, most), (from, behind)) {
+        breaks(NtStatus::STATUS_STACK_BUFFER_OVERRUN.as_u32())
+    }
+    let table = FunctionTable::new(list, count, (from, behind));
+    let what = [&raw const table as u64, 0, 0, 0];
+    let (status, [handle, _]) = asks(NtServiceId::AddsTable, what);
+    if status == NtStatus::STATUS_SUCCESS {
+        // SAFETY: the program says that there is room for it.
+        unsafe { to.write(handle) }
+    }
+    status
+}
+/// The code goes. A handle that isn't one changes nothing.
+///
+/// Who calls it: V8 (`DeleteGrowableFunctionTable` in the same file).
+///
+/// Citations:
+/// - Microsoft Learn: RtlDeleteGrowableFunctionTable function
+#[no_mangle]
+pub extern "system" fn RtlDeleteGrowableFunctionTable(table: u64) {
+    let (_, _) = asks(NtServiceId::RemovesTable, [table, 0, 0, 0]);
 }
 fn module(its: LoadedImage) -> Option<Module<'static>> {
     let base = its.base.as_u64();
@@ -290,7 +347,9 @@ impl Program for Hearing {
             answer
         })
     }
-    fn ask_left(&mut self, its: &Left<'_, '_>) -> Says<'_> {
+    /// Together with whoever calls it, it takes less of the stack than on its own.
+    #[inline(always)]
+    fn ask_left(&mut self, its: &Left<'_, '_>, lands_with: &mut Registers) -> Says<'_> {
         if let Some(says) = Self::is_ours(its.handler, its.established) {
             return says;
         }
@@ -306,7 +365,7 @@ impl Program for Hearing {
             told,
         };
         // SAFETY: as above.
-        Says::Answer(unsafe {
+        let answer = unsafe {
             (*self.record).flags = its.flags();
             leaves(
                 self.record,
@@ -316,7 +375,11 @@ impl Program for Hearing {
                 its.handler.0,
                 &keeps,
             )
-        })
+        };
+        if its.lands_here {
+            takes(lands_with, &of_the_frame)
+        }
+        Says::Answer(answer)
     }
     fn ask_filter(&mut self) -> Option<i32> {
         let (_, [filter, _]) = asks(NtServiceId::TellsFilter, [0; 4]);
@@ -330,6 +393,11 @@ impl Program for Hearing {
         self.another = its_record(what, hears as *const () as u64);
         self.record = &mut self.another
     }
+}
+/// A function of its own, so that what it puts on the stack isn't there yet while a handler runs.
+#[inline(never)]
+fn takes(to: &mut Registers, from: &Context) {
+    *to = Registers::of(from)
 }
 fn its_record(what: Another, address: u64) -> ExceptionRecord {
     let code = match what {
@@ -495,6 +563,7 @@ unsafe extern "system" fn failed(told: *mut Told) -> ! {
         // SAFETY: only the program counter is another one, and it's in the same function's place.
         unsafe { goes_on(&its.context, &its.upper) }
     }
+    ends_if_missing(&its.record);
     // The CPU has read all these bytes itself: the program's code, and for a division also what it divides by, which is data. Another thread
     // may have changed them since, or taken them away.
     be_exact(&mut its.record, &its.context, &mut byte_if_there);
@@ -504,6 +573,40 @@ unsafe extern "system" fn failed(told: *mut Told) -> ! {
     }
     // SAFETY: all three stay there until the program goes on.
     unsafe { hears(&mut its.record, &mut its.context, &its.upper) }
+}
+
+/// The program has touched a function that nobody has. It says which one, and ends. No handler of its own hears of that: one could take the exception, and then the
+/// program would go on as if the function had said something.
+fn ends_if_missing(record: &ExceptionRecord) {
+    // SAFETY: our loader has filled the block.
+    let ours = unsafe { &*our_parameters() };
+    let Some(nth) = touches(record, &ours.missing) else {
+        return;
+    };
+    // SAFETY: our loader has written that list and its texts into pages that can only be read, and there is one for each page.
+    unsafe {
+        let words = (ours.missing.words.as_u64() as *const LastWords).add(nth as usize);
+        let LastWords { library, rest } = *words;
+        let code = NtStatus::STATUS_ENTRYPOINT_NOT_FOUND.as_u32();
+        // From here on no other thread can end the program with a code of its own. If one has already begun to, this one doesn't come back.
+        asks(NtServiceId::EndsOthers, [code.into(), 0, 0, 0]);
+        for LastWord { at, len } in [library, rest] {
+            let mut done = IoStatusBlock::default();
+            // Whether anybody reads it doesn't matter any more.
+            let _ = NtWriteFile(
+                ours.standard_error,
+                NtHandle::NULL,
+                GuestVa::NULL,
+                GuestVa::NULL,
+                &raw mut done,
+                at.as_u64() as *const u8,
+                len as u32,
+                GuestVa::NULL,
+                core::ptr::null(),
+            );
+        }
+        carrick_ends_now(code)
+    }
 }
 
 // A function that begins with this has all of its caller's registers in a [`Told`], in a frame of its own. The program counter there is the
@@ -638,6 +741,46 @@ unsafe extern "system" fn carrick_capture(_to: *mut Context) {
         float = const offset_of!(Context, float),
         captured = const Its::CAPTURED,
     )
+}
+
+/// How many frames the program doesn't want, how many it has room for, where they go, and where their sum goes, or null. It returns how many there were.
+///
+/// Who calls it: V8, for the lines that it prints when it gives up (`src/base/debug/stack_trace_win.cc` in `deps/v8` in Node v26.15.1), and Node itself (`src/debug_utils.cc`).
+///
+/// Citations:
+/// - Microsoft Learn: CaptureStackBackTrace function
+#[no_mangle]
+#[unsafe(naked)]
+unsafe extern "system" fn RtlCaptureStackBackTrace(
+    _skips: u32,
+    _room: u32,
+    _to: *mut u64,
+    _sum: *mut u32,
+) -> u16 {
+    with_all_registers!(RtlCaptureStackBackTrace, captured)
+}
+/// What it returns stays in `rax`. The way up begins in the frame of `RtlCaptureStackBackTrace` itself.
+unsafe extern "system" fn captured(told: *mut Told) -> u64 {
+    // SAFETY: `RtlCaptureStackBackTrace` has it in its frame.
+    let from = unsafe { &(*told).context };
+    let its = &from.registers;
+    let wanted = Wanted {
+        skips: its.rcx as u32,
+        room: its.rdx as u32,
+    };
+    let (to, sum) = (its.r8 as *mut u64, its.r9 as *mut u32);
+    let known = Known::read();
+    let mut read = word_if_there;
+    let from = Registers::of(from);
+    let found = traces(from, wanted, &known, known.stack, &mut read, |nth, at| {
+        // SAFETY: the program says that it has room for so many.
+        unsafe { to.add(nth.into()).write(at.0) }
+    });
+    if !sum.is_null() {
+        // SAFETY: as above.
+        unsafe { sum.write(found.sum) }
+    }
+    found.count.into()
 }
 
 /// `RaiseException`: a code, flags, a count of arguments, and where they are.
@@ -914,7 +1057,7 @@ unsafe fn goes_on(context: *const Context, upper: *const UpperHalves) {
 /// Nobody has taken the exception. A program that is ending already has another code.
 ///
 /// Bare: its code.
-fn ends(code: u32) -> ! {
+pub(crate) fn ends(code: u32) -> ! {
     fails(code, Fails::NobodyTookIt)
 }
 /// The program is broken and ends at once, also in the middle of its end. That code counts in any case.
@@ -984,8 +1127,11 @@ unsafe extern "system" fn carrick_step_up(
         // The stack that the program means can be anywhere.
         let mut read = |at| Some(word(at));
         let base = CodeVa(image);
-        let module = known.with(base).filter(|its| its.base() == base);
-        let found = module.and_then(|module| {
+        // Code that the program has written itself is only known by the function.
+        let module = known.with(CodeVa(at)).or_else(|| known.with(base));
+        let module = module.filter(|its| its.base() == base);
+        let one = || Module::of_one(base, function, |CodeVa(at)| byte_if_there(at));
+        let found = Some(module.unwrap_or_else(one)).and_then(|module| {
             let frame = module.unwind_in(function, &mut registers, kind, steps, &mut read);
             let frame = frame.ok()?;
             let handler = frame.handler.filter(|_| handles & 3 != 0);

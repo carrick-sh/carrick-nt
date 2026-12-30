@@ -15,7 +15,7 @@ use core::panic::PanicInfo;
 #[link(name = "ntdll", kind = "raw-dylib")]
 extern "system" {
     fn carrick_ends_now(exit_status: u32) -> !;
-    fn carrick_watch(address: GuestVa, was: u32, len: u32, milliseconds: u32) -> NtStatus;
+    fn carrick_watch(address: GuestVa, was: u64, len: u32, milliseconds: u32) -> NtStatus;
     fn carrick_wake_watchers(address: GuestVa, all: u32) -> NtStatus;
 }
 #[link(name = "kernel32", kind = "raw-dylib")]
@@ -54,9 +54,19 @@ pub unsafe extern "system" fn WaitOnAddress(
             return 0;
         }
     };
-    let mut its = 0u32;
+    // If the value isn't there, that's an exception, as on Windows (`address_rules-value-nowhere.json`). The kernel would only have an error for it.
+    let watched = address.as_u64() as *const u8;
+    let last = usize::from(width.bytes()).saturating_sub(1);
+    for at in [watched, watched.wrapping_add(last)] {
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "the program's own address, and only its fault counts"
+        )]
+        let _: u8 = at.read_volatile();
+    }
+    let mut its = 0u64;
     for nth in (0..width.bytes()).rev() {
-        its = its << 8 | u32::from(*was.add(nth.into()));
+        its = its << 8 | u64::from(*was.add(nth.into()));
     }
     match Win32Error::of(carrick_watch(
         address,
@@ -66,7 +76,9 @@ pub unsafe extern "system" fn WaitOnAddress(
     )) {
         None => 1,
         Some(why) => {
-            SetLastError(why);
+            // Here a time that is over has another number than after `WaitForSingleObject`.
+            let is_late = why == Win32Error::WAIT_TIMEOUT;
+            SetLastError(if is_late { Win32Error::TIMEOUT } else { why });
             0
         }
     }

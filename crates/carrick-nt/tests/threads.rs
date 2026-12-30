@@ -691,6 +691,120 @@ fn wait_for_any(count: u64, handles: u64, milliseconds: u64) -> Asks {
     let words = [up | count, handles, up | milliseconds];
     asks(NtServiceId::WaitsForAny, words)
 }
+/// `first_calls.json`: one of one has let its wait through, and gets more. How many it would have let through before comes in a register, and nobody looks there here.
+#[test]
+fn a_program_lets_more_through_a_semaphore() {
+    alone(|| {
+        let up = 0xdead_beef_0000_0000;
+        let one = 16;
+        let gives = |to: u64, more: i32| {
+            let words = [to, up | u64::from(more.cast_unsigned())];
+            asks(NtServiceId::LetsMoreThrough, words)
+        };
+        let all = [
+            asks(NtServiceId::MakesSemaphore, [1, 1]),
+            asks(NtServiceId::MakesEvent, [0, 0]),
+            wait(one, 0),
+            gives(one, 0),
+            gives(one, -1),
+            gives(one, 2),
+            gives(one, i32::MAX),
+            wait(one, 0),
+            gives(one, 1),
+            gives(one, 1),
+            wait(one, 0),
+            wait(one, 0),
+            gives(20, 1),
+            gives(24, 1),
+            close(one),
+            close(20),
+        ];
+        let machine = machine(1);
+        let found = found(&all, run(&machine, calls_with(&all, &[])));
+        const NONSENSE: (NtStatus, &str) = (
+            NtStatus::STATUS_INVALID_PARAMETER,
+            "none and fewer are nonsense",
+        );
+        const TOO_MANY: (NtStatus, &str) = (
+            NtStatus::STATUS_SEMAPHORE_LIMIT_EXCEEDED,
+            "that would be too many",
+        );
+        expect(
+            &found,
+            &[
+                (OK, "it's there"),
+                (OK, "an event"),
+                (OK, "the first one"),
+                NONSENSE,
+                NONSENSE,
+                TOO_MANY,
+                TOO_MANY,
+                (TIME_OVER, "all of that changed nothing"),
+                (OK, "one more"),
+                TOO_MANY,
+                (OK, "the one more"),
+                (TIME_OVER, "and nobody after it"),
+                (
+                    NtStatus::STATUS_OBJECT_TYPE_MISMATCH,
+                    "an event has no count",
+                ),
+                (NtStatus::STATUS_INVALID_HANDLE, "nothing is there"),
+                (OK, "it's closed"),
+                (OK, "it's closed"),
+            ],
+        );
+        nothing_is_left(machine);
+    })
+}
+/// `first_calls.json`.
+#[test]
+fn a_semaphore_lets_so_many_through() {
+    alone(|| {
+        const NONSENSE: NtStatus = NtStatus::STATUS_INVALID_PARAMETER;
+        const NOBODY: &str = "no semaphore is like this";
+        let makes = |count: i32, most: i32| {
+            // The upper half of a register can be anything.
+            let up = 0xdead_beef_0000_0000;
+            let words = [count, most].map(|its| up | u64::from(its.cast_unsigned()));
+            asks(NtServiceId::MakesSemaphore, words)
+        };
+        let [one, none] = [16, 20];
+        let all = [
+            makes(1, 1),
+            makes(0, i32::MAX),
+            wait(one, 0),
+            wait(one, 0),
+            wait(none, 0),
+            asks(NtServiceId::SetsEvent, [one, 1]),
+            makes(2, 1),
+            makes(-1, 1),
+            makes(0, 0),
+            makes(0, -1),
+            close(one),
+            close(none),
+        ];
+        let machine = machine(1);
+        let found = found(&all, run(&machine, calls_with(&all, &[])));
+        expect(
+            &found,
+            &[
+                (OK, "it lets one through"),
+                (OK, "it lets nobody through"),
+                (OK, "the first one"),
+                (TIME_OVER, "nobody after that"),
+                (TIME_OVER, "nobody at all"),
+                (NtStatus::STATUS_OBJECT_TYPE_MISMATCH, "it's no event"),
+                (NONSENSE, NOBODY),
+                (NONSENSE, NOBODY),
+                (NONSENSE, NOBODY),
+                (NONSENSE, NOBODY),
+                (OK, "it's closed"),
+                (OK, "it's closed"),
+            ],
+        );
+        nothing_is_left(machine);
+    })
+}
 /// Which of several it was, and that nothing happens to any of them if one handle is wrong. Real Windows says the same (`waits_many.json`).
 #[test]
 fn a_wait_for_several_looks_first() {
@@ -1373,6 +1487,127 @@ fn a_program_asks_about_itself() {
         // Its input ends at once, and somebody reads its output.
         assert_eq!([found.more[2][0], found.more[3][0]], [3, 2], "their kinds");
         assert_eq!([found.more[7][0], found.more[11][0]], [SECOND, FIRST]);
+        nothing_is_left(machine);
+    })
+}
+/// `WaitOnAddress` with a page that nobody has touched yet, with a value on both sides of a page's end, and where nothing is. No time passes for any of them.
+#[test]
+fn a_value_may_lie_anywhere() {
+    alone(|| {
+        const PLACE: u64 = 0x5000_0000;
+        const RESERVES_AND_COMMITS: u64 = 0x3000;
+        const MAY_WRITE: u64 = 4;
+        const NOWHERE: NtStatus = NtStatus::STATUS_ACCESS_VIOLATION;
+        const UNTOUCHED: &str = "a page that nobody has touched";
+        let watch = |at, was, len| asks(NtServiceId::WatchesValue, [at, was, len, 0]);
+        let two = [PLACE, 0x2000, RESERVES_AND_COMMITS, MAY_WRITE];
+        let end = PLACE + 0x2000;
+        let all = [
+            asks(NtServiceId::AllocatesMemory, two),
+            watch(PLACE + 8, 0, 8),
+            watch(PLACE + 0xffc, 0, 8),
+            watch(PLACE + 0xffc, 1 << 32, 8),
+            watch(PLACE + 0xfff, 0, 2),
+            watch(end - 4, 0, 8),
+            watch(end - 8, 0, 8),
+            watch(end, 0, 1),
+            watch(u64::MAX - 3, 0, 8),
+            watch(0, 0, 4),
+            watch(PLACE, 0, 3),
+        ];
+        let machine = machine(1);
+        let found = found(&all, run(&machine, calls_with(&all, &[])));
+        expect(
+            &found,
+            &[
+                (OK, "two pages"),
+                (TIME_OVER, UNTOUCHED),
+                (TIME_OVER, "one half in the next page"),
+                (OK, "the upper half is another one"),
+                (TIME_OVER, "one byte in each page"),
+                (NOWHERE, "its second half is behind the last page"),
+                (TIME_OVER, "the last 8 bytes"),
+                (NOWHERE, "a page that isn't there"),
+                (NOWHERE, "it ends behind the last address"),
+                (NOWHERE, "nowhere"),
+                (NtStatus::STATUS_INVALID_PARAMETER, "3 bytes"),
+            ],
+        );
+        nothing_is_left(machine);
+    })
+}
+
+// Whether a handle goes along to another program, as Node says it for its input and its outputs. The exit code has a digit for each answer, and two for the last error.
+file!(
+    marks_file,
+    [
+        50 "SetHandleInformation",
+        51 "GetLastError",
+        52 "CreateEventW",
+        53 "GetStdHandle",
+        54 "ExitProcess",
+    ],
+    "sub rsp, 40",
+    "xor edi, edi",
+    // 1: its output doesn't go along.
+    "mov ecx, -11",
+    "call qword ptr [rip + 53f]",
+    "mov rcx, rax",
+    "mov edx, 1",
+    "xor r8d, r8d",
+    "call 21f",
+    // 1: an event does, and 1: a flag that nobody has.
+    "xor ecx, ecx",
+    "xor edx, edx",
+    "xor r8d, r8d",
+    "xor r9d, r9d",
+    "call qword ptr [rip + 52f]",
+    "mov rbx, rax",
+    "mov rcx, rbx",
+    "mov edx, 1",
+    "mov r8d, 1",
+    "call 21f",
+    "mov rcx, rbx",
+    "mov edx, 0x10",
+    "mov r8d, 0x10",
+    "call 21f",
+    // 0: nobody may close it, and that isn't written. Then null isn't a handle, and the error is 6.
+    "mov rcx, rbx",
+    "mov edx, 2",
+    "mov r8d, 2",
+    "call 21f",
+    "call qword ptr [rip + 51f]",
+    "shl edi, 8",
+    "or edi, eax",
+    "xor ecx, ecx",
+    "mov edx, 2",
+    "mov r8d, 2",
+    "call 21f",
+    "call qword ptr [rip + 51f]",
+    "shl edi, 4",
+    "or edi, eax",
+    "mov ecx, edi",
+    "call qword ptr [rip + 54f]",
+    "ud2",
+    "21: sub rsp, 40",
+    "call qword ptr [rip + 50f]",
+    "shl edi, 4",
+    "or edi, eax",
+    "add rsp, 40",
+    "ret",
+);
+#[test]
+fn a_program_says_which_handles_it_keeps_for_itself() {
+    alone(|| {
+        let machine = machine(1);
+        let what = Program::new(marks_file()).expect("it can start");
+        let what = what.launch(&Parameters::default()).expect("it can start");
+        let end = End {
+            how: How::Exited,
+            // 1, 1, 1 and 0, then error 1, then 0 and error 6.
+            code: 0x1110_0106,
+        };
+        assert_eq!(run(&machine, what).end, end, "a digit for each answer");
         nothing_is_left(machine);
     })
 }

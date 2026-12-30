@@ -5,7 +5,7 @@
 #![cfg(windows)]
 #![no_std]
 
-use carrick_nt_abi::{SocketsBegin, SocketsVersion, Win32Error};
+use carrick_nt_abi::{SocketsBegin, SocketsVersion, Teb, Win32Error};
 use carrick_nt_user::{limits, speaks};
 use core::panic::PanicInfo;
 
@@ -64,6 +64,80 @@ pub unsafe extern "system" fn WSAStartup(wanted: u16, to: *mut SocketsBegin) -> 
     } else {
         Win32Error::SOCKETS_VERSION.as_u32() as i32
     }
+}
+
+/// Says of every address family that there are no sockets of it, as Windows does for one that doesn't exist (`first_calls.json`).
+///
+/// Who calls it: libuv asks for one as it starts, to learn something about it, and goes on without it (`deps/uv/src/win/winsock.c` in Node v26.15.1).
+///
+/// Citations:
+/// - Microsoft Learn: socket function
+#[no_mangle]
+pub extern "system" fn socket(_family: i32, _kind: i32, _protocol: i32) -> u64 {
+    // "INVALID_SOCKET".
+    const NONE: u64 = u64::MAX;
+    // SAFETY: each thread begins with its block there.
+    unsafe { *last_error() = Win32Error::SOCKETS_NO_FAMILY }
+    NONE
+}
+fn last_error() -> *mut Win32Error {
+    // SAFETY: each thread begins with its block there.
+    unsafe {
+        let block: *mut Teb;
+        core::arch::asm!("mov {}, gs:[0x30]", out(reg) block, options(pure, readonly, nostack, preserves_flags));
+        &raw mut (*block).last_error
+    }
+}
+/// The last error of a call for sockets. It's the same one that `GetLastError` says (`runtime_calls.json`).
+///
+/// Who calls it: libuv, after each such call.
+///
+/// Citations:
+/// - Microsoft Learn: WSAGetLastError function
+#[no_mangle]
+pub extern "system" fn WSAGetLastError() -> Win32Error {
+    // SAFETY: as above.
+    unsafe { *last_error() }
+}
+/// A number in the order in which networks send its bytes: the highest first.
+///
+/// Who calls it: Node's program, before its first line. It names it by its number, and `ntohs` has the same code on Windows (`library_numbers.json`).
+///
+/// Citations:
+/// - Microsoft Learn: htons function
+#[no_mangle]
+pub extern "system" fn htons(its: u16) -> u16 {
+    its.swap_bytes()
+}
+/// Back again.
+///
+/// Who calls it: `runtime_calls.exe`, and it's the other half of `htons`.
+///
+/// Citations:
+/// - Microsoft Learn: ntohs function
+#[no_mangle]
+pub extern "system" fn ntohs(its: u16) -> u16 {
+    its.swap_bytes()
+}
+/// The same for a longer number.
+///
+/// Who calls it: as above.
+///
+/// Citations:
+/// - Microsoft Learn: htonl function
+#[no_mangle]
+pub extern "system" fn htonl(its: u32) -> u32 {
+    its.swap_bytes()
+}
+/// Back again.
+///
+/// Who calls it: as above.
+///
+/// Citations:
+/// - Microsoft Learn: ntohl function
+#[no_mangle]
+pub extern "system" fn ntohl(its: u32) -> u32 {
+    its.swap_bytes()
 }
 
 #[panic_handler]

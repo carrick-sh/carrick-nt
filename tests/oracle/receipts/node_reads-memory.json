@@ -1,0 +1,50 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "node_reads",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "0d90a90e6f6fc7de50ba2e9fb49a3c32da61b9bcb27d58ff2bec6239785ea191",
+    "binary_hash_sha256": "cf4be6c4f6ade8850aea0760d33dcb44f57817c06233944e6748ecd435ac1aaf",
+    "captured_at_utc": "2026-12-30T03:56:55Z",
+    "runs": 20,
+    "took_ms": [
+      3946,
+      3438,
+      3330,
+      4578,
+      4070,
+      5067,
+      8732,
+      7793,
+      5962,
+      5995,
+      8049,
+      6383,
+      5863,
+      5543,
+      5767,
+      5333,
+      5378,
+      4359,
+      5357,
+      5058
+    ]
+  },
+  "execution": {
+    "command": [
+      "node_reads.exe",
+      "memory"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "the program's memory: 1 error 777, its length 72\r\n  pages weren't there true, some is there true, never less than now true, taken true, never less true\r\n  the kernel's own true true, the last one is what is taken false, or zero true\r\n  with one more number: 1 error 777, its length 80\r\n  pages weren't there true, some is there true, never less than now true, taken true, never less true\r\n  the kernel's own true true, the last one is what is taken true, or zero false\r\n  one byte less: 0 error 122, its length 43690\r\n  no room: 0 error 122, its length 43690\r\n  much more room: 1 error 777, its length 96\r\n  pages weren't there true, some is there true, never less than now true, taken true, never less true\r\n  the kernel's own true true, the last one is what is taken true, or zero false\r\n  of nobody: 0 error 6, its length 43690\r\nwhat it has read and written: 1 error 777\r\n  a read of 5 bytes later: 1 more reads, 5 more bytes, 0 more writes, 0 more bytes\r\n  of nobody: 0 error 6\r\n",
+    "stdout_base64": "dGhlIHByb2dyYW0ncyBtZW1vcnk6IDEgZXJyb3IgNzc3LCBpdHMgbGVuZ3RoIDcyDQogIHBhZ2VzIHdlcmVuJ3QgdGhlcmUgdHJ1ZSwgc29tZSBpcyB0aGVyZSB0cnVlLCBuZXZlciBsZXNzIHRoYW4gbm93IHRydWUsIHRha2VuIHRydWUsIG5ldmVyIGxlc3MgdHJ1ZQ0KICB0aGUga2VybmVsJ3Mgb3duIHRydWUgdHJ1ZSwgdGhlIGxhc3Qgb25lIGlzIHdoYXQgaXMgdGFrZW4gZmFsc2UsIG9yIHplcm8gdHJ1ZQ0KICB3aXRoIG9uZSBtb3JlIG51bWJlcjogMSBlcnJvciA3NzcsIGl0cyBsZW5ndGggODANCiAgcGFnZXMgd2VyZW4ndCB0aGVyZSB0cnVlLCBzb21lIGlzIHRoZXJlIHRydWUsIG5ldmVyIGxlc3MgdGhhbiBub3cgdHJ1ZSwgdGFrZW4gdHJ1ZSwgbmV2ZXIgbGVzcyB0cnVlDQogIHRoZSBrZXJuZWwncyBvd24gdHJ1ZSB0cnVlLCB0aGUgbGFzdCBvbmUgaXMgd2hhdCBpcyB0YWtlbiB0cnVlLCBvciB6ZXJvIGZhbHNlDQogIG9uZSBieXRlIGxlc3M6IDAgZXJyb3IgMTIyLCBpdHMgbGVuZ3RoIDQzNjkwDQogIG5vIHJvb206IDAgZXJyb3IgMTIyLCBpdHMgbGVuZ3RoIDQzNjkwDQogIG11Y2ggbW9yZSByb29tOiAxIGVycm9yIDc3NywgaXRzIGxlbmd0aCA5Ng0KICBwYWdlcyB3ZXJlbid0IHRoZXJlIHRydWUsIHNvbWUgaXMgdGhlcmUgdHJ1ZSwgbmV2ZXIgbGVzcyB0aGFuIG5vdyB0cnVlLCB0YWtlbiB0cnVlLCBuZXZlciBsZXNzIHRydWUNCiAgdGhlIGtlcm5lbCdzIG93biB0cnVlIHRydWUsIHRoZSBsYXN0IG9uZSBpcyB3aGF0IGlzIHRha2VuIHRydWUsIG9yIHplcm8gZmFsc2UNCiAgb2Ygbm9ib2R5OiAwIGVycm9yIDYsIGl0cyBsZW5ndGggNDM2OTANCndoYXQgaXQgaGFzIHJlYWQgYW5kIHdyaXR0ZW46IDEgZXJyb3IgNzc3DQogIGEgcmVhZCBvZiA1IGJ5dGVzIGxhdGVyOiAxIG1vcmUgcmVhZHMsIDUgbW9yZSBieXRlcywgMCBtb3JlIHdyaXRlcywgMCBtb3JlIGJ5dGVzDQogIG9mIG5vYm9keTogMCBlcnJvciA2DQo=",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

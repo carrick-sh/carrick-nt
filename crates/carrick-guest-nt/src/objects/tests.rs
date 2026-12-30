@@ -11,9 +11,9 @@ use crate::{
     nt::Nt,
     waits::{After, Is},
 };
-use carrick_kernel::Cx;
+use carrick_kernel::{Cx, Kinds};
 use carrick_ladder::alone::alone;
-use carrick_mem::NoMemory;
+use carrick_mem::TakeError;
 use carrick_sync::{Locked, SignalsL, Top};
 use carrick_wire::StartError;
 use std::{
@@ -57,8 +57,8 @@ fn numbers(
     numbers
 }
 impl Shared for Marks {
-    fn new(at: &mut At<'_, Top>) -> Result<Self, NoMemory> {
-        Nt::new(at).map(Marks)
+    fn new(kinds: &Kinds<S>, at: &mut At<'_, Top>) -> Result<Self, TakeError> {
+        Nt::new(kinds, at).map(Marks)
     }
     fn does(&'static self, cx: &mut Cx<'_, S>, _: &[u8]) -> Result<(), StartError> {
         let ours = Locked::new(Handles::none());

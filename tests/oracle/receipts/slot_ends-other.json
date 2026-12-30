@@ -1,0 +1,50 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "slot_ends",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "3ed7aef11a543679b419f9bf48701b14b0fce60b21b93304f91d990df15bb811",
+    "binary_hash_sha256": "27d2b20177182a046f5014be04b90d3c78c4a33508b8f556803426ae219423bd",
+    "captured_at_utc": "2026-12-30T00:03:50Z",
+    "runs": 20,
+    "took_ms": [
+      3460,
+      2974,
+      3652,
+      3198,
+      3384,
+      3001,
+      2817,
+      2631,
+      2686,
+      2751,
+      2784,
+      2616,
+      2658,
+      2831,
+      2596,
+      3789,
+      3185,
+      3002,
+      4462,
+      4497
+    ]
+  },
+  "execution": {
+    "command": [
+      "slot_ends.exe",
+      "other"
+    ],
+    "exit_code": 101,
+    "stdout_raw": "another thread returns\r\n    call 1: it hears 11, and its slot says 11 error 0\r\n    it ends the program with 101\r\n    call 2: it hears 11, and its slot says 11 error 0\r\n    it ends the program with 102\r\n",
+    "stdout_base64": "YW5vdGhlciB0aHJlYWQgcmV0dXJucw0KICAgIGNhbGwgMTogaXQgaGVhcnMgMTEsIGFuZCBpdHMgc2xvdCBzYXlzIDExIGVycm9yIDANCiAgICBpdCBlbmRzIHRoZSBwcm9ncmFtIHdpdGggMTAxDQogICAgY2FsbCAyOiBpdCBoZWFycyAxMSwgYW5kIGl0cyBzbG90IHNheXMgMTEgZXJyb3IgMA0KICAgIGl0IGVuZHMgdGhlIHByb2dyYW0gd2l0aCAxMDINCg==",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

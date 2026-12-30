@@ -114,7 +114,7 @@ pub enum NtServiceId {
     /// Our own: a handle, and where its [`FileFacts`](crate::FileFacts) go.
     TellsFacts = 43,
     /// Our own: the next names of a folder, each as a [`FolderEntry`](crate::FolderEntry). A handle, where they go, how many bytes there are, and
-    /// whether it begins again. It gives back how many bytes have come.
+    /// [how](crate::Lists). It gives back how many bytes have come.
     ListsFolder = 44,
     /// Our own: the program's current folder has this path from now on. Where it is, and how many units it has. The kernel only keeps it.
     KeepsFolder = 45,
@@ -144,18 +144,40 @@ pub enum NtServiceId {
     /// Our own: this thread runs nothing of the program's any more, but for the functions that hear of the program's end. It gives back whether no other thread
     /// does either. Then this one is the last, and tells them.
     HasDone = 55,
+    /// Our own: makes a semaphore without a name. How many waits it lets through as it begins, and how many it may ever have, both with a sign. It gives back a handle.
+    MakesSemaphore = 56,
+    /// Our own: lets more waits for a semaphore through. Its handle, and how many, with a sign. It gives back how many it would have let through before.
+    LetsMoreThrough = 57,
+    /// Our own: how much memory the machine has, and how much of it is free. Both in bytes.
+    TellsFreeMemory = 58,
+    /// A program has written code itself, and says where its functions are: the address of a [`FunctionTable`](crate::FunctionTable). It gets a handle.
+    AddsTable = 59,
+    /// It takes such a table back: its handle.
+    RemovesTable = 60,
+    /// Which table has an address, and where the answer goes: a [`FunctionTable`](crate::FunctionTable).
+    FindsTable = 61,
+    /// What a program can hear of the volume below an open file (`NtQueryVolumeInformationFile`).
+    TellsVolume = 62,
+    /// What the process has used until now ([`ProcessUse`](crate::ProcessUse)).
+    ///
+    /// First: where the answer goes.
+    TellsUse = 63,
+    /// A pipe: how many bytes may be left to read as a write ends, or 0. It gives back a handle for reading, and one for writing.
+    MakesPipe = 64,
+    /// What another thread does with this handle's end ends early (`CancelIoEx`).
+    CancelsCall = 65,
     /// Our own: a handle of a program. Its number, and which rights the handle has (`OpenProcess`).
-    OpensProcess = 56,
+    OpensProcess = 66,
     /// Our own: gives back what a program has ended with, or `STATUS_PENDING` while it runs, and its number. Its handle.
-    TellsProcess = 57,
+    TellsProcess = 67,
     /// Our own: whether a handle goes along to a program that this one starts (`SetHandleInformation`). Its handle, and 0 for no.
-    MarksHandle = 58,
+    MarksHandle = 68,
     /// Our own: starts the caller's file once more, as a program of its own (`CreateProcessW`). A [`NewProgram`](crate::NewProgram). It gives back a
     /// handle of the new program and one of its first thread.
-    StartsProgram = 59,
+    StartsProgram = 69,
     /// Our own: when a program began and ended, and how long it has had a CPU (`GetProcessTimes`). Its handle, and where a
     /// [`ProgramTimes`](crate::ProgramTimes) goes.
-    TellsTimes = 60,
+    TellsTimes = 70,
 }
 
 impl NtServiceId {
@@ -218,11 +240,21 @@ impl NtServiceId {
             53 => Some(Self::TakesTurn),
             54 => Some(Self::GivesTurn),
             55 => Some(Self::HasDone),
-            56 => Some(Self::OpensProcess),
-            57 => Some(Self::TellsProcess),
-            58 => Some(Self::MarksHandle),
-            59 => Some(Self::StartsProgram),
-            60 => Some(Self::TellsTimes),
+            56 => Some(Self::MakesSemaphore),
+            57 => Some(Self::LetsMoreThrough),
+            58 => Some(Self::TellsFreeMemory),
+            59 => Some(Self::AddsTable),
+            60 => Some(Self::RemovesTable),
+            61 => Some(Self::FindsTable),
+            62 => Some(Self::TellsVolume),
+            63 => Some(Self::TellsUse),
+            64 => Some(Self::MakesPipe),
+            65 => Some(Self::CancelsCall),
+            66 => Some(Self::OpensProcess),
+            67 => Some(Self::TellsProcess),
+            68 => Some(Self::MarksHandle),
+            69 => Some(Self::StartsProgram),
+            70 => Some(Self::TellsTimes),
             _ => None,
         }
     }
@@ -292,11 +324,21 @@ impl fmt::Debug for NtServiceId {
             Self::TakesTurn => write!(f, "TakesTurn (53)"),
             Self::GivesTurn => write!(f, "GivesTurn (54)"),
             Self::HasDone => write!(f, "HasDone (55)"),
-            Self::OpensProcess => write!(f, "OpensProcess (56)"),
-            Self::TellsProcess => write!(f, "TellsProcess (57)"),
-            Self::MarksHandle => write!(f, "MarksHandle (58)"),
-            Self::StartsProgram => write!(f, "StartsProgram (59)"),
-            Self::TellsTimes => write!(f, "TellsTimes (60)"),
+            Self::MakesSemaphore => write!(f, "MakesSemaphore (56)"),
+            Self::LetsMoreThrough => write!(f, "LetsMoreThrough (57)"),
+            Self::TellsFreeMemory => write!(f, "TellsFreeMemory (58)"),
+            Self::AddsTable => write!(f, "AddsTable (59)"),
+            Self::RemovesTable => write!(f, "RemovesTable (60)"),
+            Self::FindsTable => write!(f, "FindsTable (61)"),
+            Self::TellsVolume => write!(f, "TellsVolume (62)"),
+            Self::TellsUse => write!(f, "TellsUse (63)"),
+            Self::MakesPipe => write!(f, "MakesPipe (64)"),
+            Self::CancelsCall => write!(f, "CancelsCall (65)"),
+            Self::OpensProcess => write!(f, "OpensProcess (66)"),
+            Self::TellsProcess => write!(f, "TellsProcess (67)"),
+            Self::MarksHandle => write!(f, "MarksHandle (68)"),
+            Self::StartsProgram => write!(f, "StartsProgram (69)"),
+            Self::TellsTimes => write!(f, "TellsTimes (70)"),
         }
     }
 }
@@ -359,6 +401,16 @@ impl fmt::Display for NtServiceId {
             Self::TakesTurn => write!(f, "TakesTurn"),
             Self::GivesTurn => write!(f, "GivesTurn"),
             Self::HasDone => write!(f, "HasDone"),
+            Self::MakesSemaphore => write!(f, "MakesSemaphore"),
+            Self::LetsMoreThrough => write!(f, "LetsMoreThrough"),
+            Self::TellsFreeMemory => write!(f, "TellsFreeMemory"),
+            Self::AddsTable => write!(f, "AddsTable"),
+            Self::RemovesTable => write!(f, "RemovesTable"),
+            Self::FindsTable => write!(f, "FindsTable"),
+            Self::TellsVolume => write!(f, "TellsVolume"),
+            Self::TellsUse => write!(f, "TellsUse"),
+            Self::MakesPipe => write!(f, "MakesPipe"),
+            Self::CancelsCall => write!(f, "CancelsCall"),
             Self::OpensProcess => write!(f, "OpensProcess"),
             Self::TellsProcess => write!(f, "TellsProcess"),
             Self::MarksHandle => write!(f, "MarksHandle"),

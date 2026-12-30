@@ -7,12 +7,12 @@ use crate::{
     memory::{self, Kept, Kind as Region, Regions},
 };
 use carrick_arch::{Pages, UserVa, VaRange};
-use carrick_kernel::{Kill, Launch};
+use carrick_kernel::{Kill, Kinds};
 use carrick_ladder::{
     alone::alone,
     run::{image_of, runs},
 };
-use carrick_mem::NoMemory;
+use carrick_mem::{ImageBytes, TakeError};
 use carrick_nt_abi::{PageKind, Protection};
 use carrick_sync::At;
 use carrick_wire::StartError;
@@ -24,15 +24,20 @@ const LONG: usize = 2 * BYTES_IN_ONE_STRETCH;
 /// One process, so its regions may as well be here.
 struct Asks(Kept<S>);
 impl Shared for Asks {
-    fn new(_: &mut At<'_, Top>) -> Result<Self, NoMemory> {
+    fn new(_: &Kinds<S>, _: &mut At<'_, Top>) -> Result<Self, TakeError> {
         Ok(Asks(Locked::new(Regions::none())))
     }
     fn does(&'static self, _: &mut Cx<'_, S>, _: &[u8]) -> Result<(), StartError> {
         unreachable!("it comes with an image")
     }
     /// The first byte says what it does, and the rest is a path in ASCII.
-    fn does_with(&'static self, cx: &mut Cx<'_, S>, what: &Launch<S>) -> Result<(), StartError> {
-        let payload: Vec<u8> = what.payload.to_vec();
+    fn does_with(
+        &'static self,
+        cx: &mut Cx<'_, S>,
+        what: &[u8],
+        image: Option<ImageBytes>,
+    ) -> Result<(), StartError> {
+        let payload: Vec<u8> = what.to_vec();
         let (kind, path) = payload.split_first().expect("a word");
         let start = UserVa::new(PLACE).expect("a place");
         let pages = Pages(LONG / 4096);
@@ -44,7 +49,7 @@ impl Shared for Asks {
         to.put_bytes(&mut cx.at, &cx.me, &units)
             .expect("it's there");
 
-        let root = Node::root_of(what.image.expect("an image")).expect("a root");
+        let root = Node::root_of(image.expect("an image")).expect("a root");
         let mine = nobody_stops();
         let path = range(PLACE, units.len()).expect("a place");
         if *kind == b'k' {

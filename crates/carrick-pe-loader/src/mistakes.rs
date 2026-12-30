@@ -3,7 +3,7 @@ carrick_wire::mistakes! {
     /// The table of relocations is made into a list, and a file can make that as long as it likes.
     RelocationsAreCollected => ["carrick-pe-loader relocations_need_no_memory" says "a long table asks for more memory"];
     /// How far a program was moved is counted with a sign, and two halves of the address space are further apart than that.
-    TheDistanceFits => ["carrick-pe-loader each_byte_of_every_file_may_be_wrong" says "the reader panics"];
+    TheDistanceFits => ["carrick-pe-loader a_program_moves_from_one_half_to_the_other" says "has no answer"];
     /// A section says that its bytes lie behind the end of the file, and nobody looks.
     ASectionGoesPastTheFile => ["carrick-pe-loader a_section_lies_in_the_file" says "a section goes past the end of the file"];
     /// A list of functions that the file cuts off is taken for the whole list.
@@ -23,7 +23,7 @@ carrick_wire::mistakes! {
     /// A list of callbacks that the file cuts off is taken for the whole list.
     CallbacksWithoutAnEnd => ["carrick-pe-loader the_callbacks_have_a_place_and_an_end" says "callbacks without an end were read"];
     /// A program asks for `accept` by the number that it has on Windows, and gets `WSAStartup`. A library can send it there too.
-    OurNumbersAreWindows => ["carrick-nt layout::tests::a_function_of_ours_has_no_number" says "it has been laid out"];
+    OurNumbersAreWindows => ["carrick-nt layout::tests::a_number_is_the_one_that_windows_has" says "it has been laid out"];
     /// A library lies somewhere else than it wants to, and its data for each thread is looked for where it wanted to be.
     TheDataStaysBehind => ["carrick-pe-loader the_data_of_a_thread_moves_with_its_file" says "it's looked for where the file isn't"];
     /// An exported name may be as long as the file.

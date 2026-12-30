@@ -46,6 +46,9 @@ impl NtStatus {
     /// STATUS_IN_PAGE_ERROR (0xC0000006): The required data was not placed into memory because of an I/O error.
     pub const STATUS_IN_PAGE_ERROR: Self = Self(0xC000_0006);
 
+    /// STATUS_ENTRYPOINT_NOT_FOUND (0xC0000139): a library doesn't have a function that a program names.
+    pub const STATUS_ENTRYPOINT_NOT_FOUND: Self = Self(0xC000_0139);
+
     /// STATUS_STACK_BUFFER_OVERRUN (0xC0000409): a program has said with `int 0x29` that it's broken.
     pub const STATUS_STACK_BUFFER_OVERRUN: Self = Self(0xC000_0409);
 
@@ -81,6 +84,9 @@ impl NtStatus {
 
     /// STATUS_MUTANT_NOT_OWNED (0xC0000046): a thread lets a mutex go that it doesn't have.
     pub const STATUS_MUTANT_NOT_OWNED: Self = Self(0xC000_0046);
+
+    /// STATUS_SEMAPHORE_LIMIT_EXCEEDED (0xC0000047): a semaphore would let more waits through than it ever may.
+    pub const STATUS_SEMAPHORE_LIMIT_EXCEEDED: Self = Self(0xC000_0047);
 
     /// STATUS_MUTANT_LIMIT_EXCEEDED (0xC0000191): a thread has a mutex as often as it can.
     pub const STATUS_MUTANT_LIMIT_EXCEEDED: Self = Self(0xC000_0191);
@@ -172,6 +178,12 @@ impl NtStatus {
 
     /// STATUS_PIPE_BROKEN (0xC000014B): The pipe operation has failed because the other end of the pipe has been closed.
     pub const STATUS_PIPE_BROKEN: Self = Self(0xC000_014B);
+
+    /// STATUS_CANCELLED (0xC0000120): somebody has ended a read or a write before it was done.
+    pub const STATUS_CANCELLED: Self = Self(0xC000_0120);
+
+    /// STATUS_NOT_FOUND (0xC0000225): there is nothing to cancel.
+    pub const STATUS_NOT_FOUND: Self = Self(0xC000_0225);
 
     /// STATUS_DATATYPE_MISALIGNMENT (0x80000002): A data type misalignment was detected in a load or store instruction.
     pub const STATUS_DATATYPE_MISALIGNMENT: Self = Self(0x8000_0002);

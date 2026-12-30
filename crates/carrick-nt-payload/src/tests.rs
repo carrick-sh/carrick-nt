@@ -54,17 +54,17 @@ fn written_with(start: Start, parts: &[Part], own: &[u8]) -> Option<Vec<u8>> {
 fn bytes(from: u64, len: usize) -> Stretch {
     Stretch::new(from, len as u64).expect("a place in a file")
 }
-fn five() -> [Part; 5] {
-    let [first, second, third, fourth, last] = all_from_the_file();
+fn six() -> [Part; 6] {
+    let [first, second, third, fourth, nobodys, last] = all_from_the_file();
     let own = |bytes, its| Part {
         bytes,
         lie: Lie::InTheLaunch,
         ..its
     };
     let (fourth, last) = (own(bytes(0, 3), fourth), own(bytes(3, 4), last));
-    [first, second, third, fourth, last]
+    [first, second, third, fourth, nobodys, last]
 }
-fn all_from_the_file() -> [Part; 5] {
+fn all_from_the_file() -> [Part; 6] {
     let part = |pages, rights, bytes| Part {
         pages,
         rights,
@@ -87,6 +87,10 @@ fn all_from_the_file() -> [Part; 5] {
             Some(Region::Thread),
             part(pages(0x2_0000, 1), Some(READ), bytes(9 + PAGE as u64, PAGE)),
         ),
+        of_a_file(
+            Some(Region::Nobody),
+            part(pages(0x3_0000, 2), None, Stretch::NOTHING),
+        ),
         part(
             pages(UserVa::END - PAGE as u64, 1),
             Some(BOTH),
@@ -104,19 +108,20 @@ fn what_is_written_is_read_back() {
         thread: va(0x2_0000),
         exceptions: va(0x1_0002),
     };
-    let all = written(start, &five()).expect("an image");
+    let all = written(start, &six()).expect("an image");
     let image = Image::read(&all).expect("an image");
     assert_eq!(image.start(), start);
     let parts: Vec<_> = image.parts().collect();
-    assert_eq!(parts, five());
+    assert_eq!(parts, six());
     let brought = parts.iter().map(|part| image.brought(part));
-    let own = [None, None, None, Some(&b"abc"[..]), Some(&b"defg"[..])];
+    let (fourth, last) = (Some(&b"abc"[..]), Some(&b"defg"[..]));
+    let own = [None, None, None, fourth, None, last];
     assert!(brought.eq(own), "a part has other bytes");
 }
 /// Every byte that a launch has brought belongs to one part.
 #[test]
 fn the_launchs_bytes_have_one_part_each() {
-    let [.., fourth, last] = five();
+    let [.., fourth, _, last] = six();
     assert!(written(START, &[fourth, last]).is_some());
     for (from, len) in [(0, 4), (2, 4), (4, 4), (3, 3), (3, 5)] {
         let last = Part {
@@ -129,7 +134,7 @@ fn the_launchs_bytes_have_one_part_each() {
 }
 #[test]
 fn any_cut_is_no_image() {
-    let mut all = written(START, &five()).expect("an image");
+    let mut all = written(START, &six()).expect("an image");
     for len in 0..all.len() {
         assert!(Image::read(&all[..len]).is_none(), "cut to {len} bytes");
     }
@@ -139,7 +144,7 @@ fn any_cut_is_no_image() {
 /// Whatever comes, the kernel goes on: it's an image that keeps the rules, or none.
 #[test]
 fn any_changed_byte_is_refused_or_keeps_the_rules() {
-    let good = written(START, &five()).expect("an image");
+    let good = written(START, &six()).expect("an image");
     for at in 0..good.len() {
         for value in [0, 1, 0x10, 0x7f, 0x80, 0xff] {
             let mut all = good.clone();
@@ -174,7 +179,7 @@ fn any_changed_byte_is_refused_or_keeps_the_rules() {
 }
 #[test]
 fn parts_come_one_behind_the_other() {
-    let [first, second, ..] = five();
+    let [first, second, ..] = six();
     // Each is a region of its own, so only their order counts.
     let second = Part {
         begins: Some(Region::Own),
@@ -194,8 +199,22 @@ fn parts_come_one_behind_the_other() {
     assert!(refused(&[first, first]), "the same twice");
 }
 #[test]
+fn nothing_lies_on_the_clock() {
+    let [first, ..] = six();
+    let refused = |at, len| {
+        let pages = pages(at, len);
+        written(START, &[Part { pages, ..first }]).is_none()
+    };
+    let len = first.pages.pages.0;
+    let before = CLOCK - (len * PAGE) as u64;
+    assert!(!refused(before, len), "right before it");
+    assert!(!refused(CLOCK + PAGE as u64, len), "right behind it");
+    assert!(refused(CLOCK, len), "a part lies on the clock");
+    assert!(refused(before, len + 1), "a part ends on the clock");
+}
+#[test]
 fn a_region_goes_on_right_behind() {
-    let [first, second, third, ..] = five();
+    let [first, second, third, ..] = six();
     let image = |parts: &[Part]| written(START, parts).is_some();
     assert!(image(&[first, second, third]));
     assert!(!image(&[first, third]), "a region goes on somewhere else");
@@ -203,7 +222,7 @@ fn a_region_goes_on_right_behind() {
 }
 #[test]
 fn a_part_that_makes_no_sense_is_refused() {
-    let [good, ..] = five();
+    let [good, ..] = six();
     let refused = |part: Part| written(START, &[part]).is_none();
     assert!(!refused(good));
     let below = pages(0xf000, 1);
@@ -283,7 +302,7 @@ fn a_list_has_a_limit() {
     let more = written(START, &row(Image::MOST_PARTS + 1));
     assert!(more.is_none(), "one part too many");
 
-    let [first, ..] = five();
+    let [first, ..] = six();
     let with = |more: usize| {
         let own = vec![7; Image::MOST_LEN - 48 - 56 + more];
         let part = Part {
@@ -362,7 +381,7 @@ fn by_the_rules(all: &[u8]) -> Option<Vec<Numbers>> {
     }
     let count = usize::try_from(word(5)?)
         .ok()
-        .filter(|count| *count <= 512)?;
+        .filter(|count| *count <= 4096)?;
     let (mut free, mut own) = (LOWEST, 0);
     let mut parts = vec![];
     for nth in 0..count {
@@ -374,7 +393,7 @@ fn by_the_rules(all: &[u8]) -> Option<Vec<Numbers>> {
         let end = u128::from(start) + u128::from(pages) * 4096;
         let place = start % 4096 == 0 && u128::from(start) >= free && end <= END && pages > 0;
         // The last word has a half that is always 0.
-        let words = [0, 1, 3, 5, 7].contains(&rights) && begins < 4 && lie < 2;
+        let words = [0, 1, 3, 5, 7].contains(&rights) && begins < 5 && lie < 2;
         let room = if rights == 0 {
             0
         } else {
@@ -383,7 +402,9 @@ fn by_the_rules(all: &[u8]) -> Option<Vec<Numbers>> {
         let bytes = u128::from(len) <= room && u128::from(from) + u128::from(len) < 1 << 64;
         let goes_on = begins != 0 || nth > 0 && u128::from(start) == free;
         let follows = lie == 0 || u128::from(from) == own;
-        if !(place && words && bytes && goes_on && follows) {
+        // Where the kernel has the clock.
+        let is_free = u128::from(start) > 0x7ffe_0000 || end <= 0x7ffe_0000;
+        if !(place && is_free && words && bytes && goes_on && follows) {
             return None;
         }
         own += u128::from(lie * len);
@@ -405,6 +426,7 @@ fn said(image: Image<'_>) -> Vec<Numbers> {
             Some(Region::File) => 1,
             Some(Region::Own) => 2,
             Some(Region::Thread) => 3,
+            Some(Region::Nobody) => 4,
         };
         let lie = u64::from(its.lie == Lie::InTheLaunch);
         let (bytes, pages) = (its.bytes, its.pages);
@@ -461,7 +483,7 @@ fn a_second_reader_gives_the_same_answer() {
         u64::MAX,
     ];
     let mut images = 0;
-    for good in [&five()[..], &all_from_the_file(), &row(3), &[]] {
+    for good in [&six()[..], &all_from_the_file(), &row(3), &[]] {
         let good = written(START, good).expect("an image");
         for at in (0..good.len() - 7).step_by(4) {
             for edge in edges {
@@ -482,7 +504,7 @@ fn a_second_reader_gives_the_same_answer() {
 #[test]
 fn whatever_a_program_writes_has_one_answer() {
     let mut dice = Dice(0x5eed_1234_5678_9abc);
-    let good = written(START, &five()).expect("an image");
+    let good = written(START, &six()).expect("an image");
     let long = written(START, &row(100)).expect("an image");
     let words = [
         0,
@@ -568,7 +590,7 @@ fn a_list_gets_one_more_part() {
     for (at, nth) in [
         (UserVa::LOWEST.get() - PAGE as u64, None),
         (0x1_f000, Some(3)),
-        (0x3_0000, Some(4)),
+        (0x3_8000, Some(5)),
     ] {
         let all = with(&list, at);
         assert_eq!(all.is_some(), nth.is_some(), "a part at {at:#x}");
@@ -582,5 +604,7 @@ fn a_list_gets_one_more_part() {
         assert_eq!(parts, all_from_the_file(), "the others are as before");
         assert!(with(&image, 0x4_0000).is_none(), "it has bytes of its own");
     }
-    assert!(with(&list, 0x1_1000).is_none(), "somebody has this page");
+    for at in [0x1_1000, 0x3_0000] {
+        assert!(with(&list, at).is_none(), "somebody has this page");
+    }
 }

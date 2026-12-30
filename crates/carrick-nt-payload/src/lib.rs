@@ -32,6 +32,10 @@ pub fn told_at(at: u64, len: usize) -> Option<(VaRange, Rights, Region)> {
 }
 /// What the program's own file is called in the image.
 pub const PROGRAM: &str = "program";
+/// The page in which every program reads the time (`KUSER_SHARED_DATA`). The kernel puts it there, so no part of a program can be there.
+///
+/// Bare: its address, which programs have in their code.
+pub const CLOCK: u64 = 0x7ffe_0000;
 /// Where a program finds the files that somebody has given it. It's a folder of the image, so nobody can get out of it to [`PROGRAM`].
 pub const DRIVE: &str = "c";
 
@@ -96,12 +100,14 @@ impl BeginsWord {
     const FILE: u64 = 1;
     const OWN: u64 = 2;
     const THREAD: u64 = 3;
+    const NOBODY: u64 = 4;
     fn begins(self) -> Option<Option<Region>> {
         match self.0 {
             Self::GOES_ON => Some(None),
             Self::FILE => Some(Some(Region::File)),
             Self::OWN => Some(Some(Region::Own)),
             Self::THREAD => Some(Some(Region::Thread)),
+            Self::NOBODY => Some(Some(Region::Nobody)),
             _ => wrong!(AnUnknownWordIsKnown).then_some(Some(Region::Own)),
         }
     }
@@ -113,6 +119,7 @@ impl From<Option<Region>> for BeginsWord {
             Some(Region::File) => Self::FILE,
             Some(Region::Own) => Self::OWN,
             Some(Region::Thread) => Self::THREAD,
+            Some(Region::Nobody) => Self::NOBODY,
         })
     }
 }
@@ -185,6 +192,8 @@ pub enum Region {
     Own,
     /// The first thread's stack, or its block. The program can't give it back.
     Thread,
+    /// Addresses that nobody may touch. They stay as they are until the program ends, whatever it asks for.
+    Nobody,
 }
 /// Where a part's bytes are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -277,7 +286,7 @@ pub struct Image<'a> {
 /// program that starts another one. Nobody may change them meanwhile.
 ///
 /// Refused is whatever is missing or left over, a place outside of a program's half, parts that aren't in rising order, each behind the one
-/// before, a region that goes on somewhere else, a stretch that ends behind every number, a word that means nothing, and bytes of the launch that
+/// before, one that lies at [`CLOCK`], a region that goes on somewhere else, a stretch that ends behind every number, a word that means nothing, and bytes of the launch that
 /// don't belong to its parts one after the other. Also a list of more than [`Image::MOST_PARTS`] parts or [`Image::MOST_LEN`] bytes, and nobody
 /// looks at a part of one of those.
 ///
@@ -350,6 +359,10 @@ impl<'a> Reading<'a> {
             ..
         } = part(&mut self.at)?;
         if pages.start.get() < self.free && !wrong!(PartsMayOverlap) {
+            return None;
+        }
+        let has_the_clock = pages.start.get() <= CLOCK && CLOCK < pages.end();
+        if has_the_clock && !wrong!(APartLiesOnTheClock) {
             return None;
         }
         let goes_on = begins.is_none();

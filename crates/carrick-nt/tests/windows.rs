@@ -1,29 +1,34 @@
 //! Our programs do on carrick what real Windows recorded. No file of Microsoft's has a part in that: `ntdll` and `kernel32` are ours.
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 mod common;
-use carrick::{How, Machine};
+use carrick::{How, LaunchSpec, Machine, Stdio};
 use carrick_conformance_nt::{
     comparator::{ExecutionObservation, ReceiptComparator},
     programs::{
-        ADDRESS_WAITS, CALLS_FIRST, CAUGHT_ENDS, COMPLETION_PORT, ECHO_CMDLINE_ENV, END_ASKS,
-        END_BREAKS, END_EDGES, ENDS_BELOW, ENVIRONMENT_RULES, EXCEPTIONS, FAULTS, FILE_OPENS,
-        HANDLER_EDGES, HANDLER_ENDS, HANDLER_LOOKS, HANDLER_RULES, HEAP_RULES, HELLO_CONSOLE, Kept,
-        LAST_WORDS, LEFT_TWICE, LIBRARY_NAMES, LIST_FAILS, MEMORY_PAGES, MORE_ANSWERS, MUTEX_EDGES,
-        NULL_DEVICE, ODD_UNWINDS, ONE_AT_A_TIME, RETURNS, RUST_ASKS, RUST_NAMES, SMALL_ANSWERS,
-        START_STATE, TEXT_RULES, THREAD_RULES, THREAD_STOPS, TIMER_RULES, TLS_RULES, UNWINDING,
-        WHAT_FOLLOWS, WIDE_EXIT, WINSOCK_START, WRITE_EDGES, root,
+        ADDRESS_RULES, ADDRESS_WAITS, CALLS_FIRST, CAUGHT_ENDS, COMPLETION_PORT, CONDITION_WAITS,
+        ECHO_CMDLINE_ENV, END_ASKS, END_BREAKS, END_EDGES, ENDS_BELOW, ENVIRONMENT_RULES,
+        EXCEPTIONS, FAULTS, FILE_OPENS, FIRST_CALLS, HANDLER_EDGES, HANDLER_ENDS, HANDLER_LOOKS,
+        HANDLER_RULES, HEAP_RULES, HELLO_CONSOLE, Kept, LAST_WORDS, LATE_WAKES, LEFT_BEHIND,
+        LEFT_TO_RUN, LEFT_TWICE, LIBRARY_NAMES, LIST_FAILS, MEMORY_PAGES, MORE_ANSWERS,
+        MUTEX_EDGES, NODE_PRINTS, NODE_READS, NODE_SPENDS, NULL_DEVICE, ODD_UNWINDS, ONE_AT_A_TIME,
+        OWN_CODE, PIPE_RULES, PIPES_AND_WORDS, RETURNS, RUNTIME_CALLS, RUST_ASKS, RUST_NAMES,
+        SECTION_WAITS, SLOT_ENDS, SLOT_EXITS, SLOT_FREES, SLOT_LEAVES, SLOT_OTHERS, SLOT_SETS,
+        SMALL_ANSWERS, START_STATE, STEP_EDGES, TEXT_FLAGS, TEXT_RULES, THREAD_RULES, THREAD_STOPS,
+        TIMER_RULES, TLS_RULES, UNWINDING, WHAT_FOLLOWS, WIDE_EXIT, WINSOCK_START, WRITE_EDGES,
+        WRITE_PARTIAL, WRITE_TO_PIPES, root,
     },
     receipt::OracleReceipt,
 };
-use carrick_nt::{Folder, Parameters, Program};
+use carrick_nt::{Folder, IfMissing, Parameters, Program};
 use common::*;
+use std::io::Read;
 
 fn recorded(name: &str) -> OracleReceipt {
     let file = root().join("tests/oracle/receipts").join(name);
     OracleReceipt::from_file(file.with_extension("json")).expect("what Windows did")
 }
 /// Lines that `docs/windows.md` names: what our kernel says, and what Windows recorded.
-const DIFFERENT_ON_PURPOSE: [[&str; 2]; 22] = [
+const DIFFERENT_ON_PURPOSE: [[&str; 2]; 20] = [
     // Windows' own libraries have left something there, before the thread's first step.
     [
         "  it begins with the last error 0x0\r\n",
@@ -60,10 +65,6 @@ const DIFFERENT_ON_PURPOSE: [[&str; 2]; 22] = [
     ],
     // These libraries and functions aren't written yet.
     [
-        "winmm.dll: is there: false, error 0x7e\r\n",
-        "winmm.dll: is there: true, error 0xd4\r\n",
-    ],
-    [
         "powrprof.dll: is there: false, error 0x7e\r\n",
         "powrprof.dll: is there: true, error 0x0\r\n",
     ],
@@ -75,10 +76,6 @@ const DIFFERENT_ON_PURPOSE: [[&str; 2]; 22] = [
     [
         "no place for the answer: 10014 error 777\r\n",
         "no place for the answer: 10014 error 0\r\n",
-    ],
-    [
-        "advapi32.dll: is there: false, error 0x7e\r\n",
-        "advapi32.dll: is there: true, error 0xd4\r\n",
     ],
     [
         "NtCreateWaitCompletionPacket: found: false\r\nNtAssociateWaitCompletionPacket: found: false\r\n",
@@ -123,6 +120,32 @@ const DIFFERENT_ON_PURPOSE: [[&str; 2]; 22] = [
 ];
 /// Our line, and the recorded one, in the order in which the program writes them. `docs/windows.md` has the reason for each.
 type Exceptions = &'static [[&'static str; 2]];
+/// Two threads that never set their last error, after a read that is done.
+const NEW_THREADS_DIFFER: Exceptions = &[
+    [
+        "  2 bytes come: count 2 error 0\r\n",
+        "  2 bytes come: count 2 error 50\r\n",
+    ],
+    [
+        "  2 bytes come: count 0 error 0\r\n",
+        "  2 bytes come: count 0 error 50\r\n",
+    ],
+];
+/// Whoever writes behind a suspended writer, three times.
+const SUSPENDED_WRITERS_DIFFER: Exceptions = &[
+    [
+        "  all may be read: 10000 came, 10000 of the first writer's, and the writer changes 0 times\r\n    the second writer: it still waits\r\n",
+        "  all may be read: 20000 came, 10000 of the first writer's, and the writer changes 1 times\r\n    the second writer: 1 error 777 count 10000\r\n",
+    ],
+    [
+        "  all may be read: 10000 came, 10000 of the first writer's, and the writer changes 0 times\r\n    the second writer: it still waits\r\n",
+        "  all may be read: 20000 came, 10000 of the first writer's, and the writer changes 1 times\r\n    the second writer: 1 error 777 count 10000\r\n",
+    ],
+    [
+        "  all may be read: 10000 came, 10000 of the first writer's, and the writer changes 0 times\r\n    the second writer: it still waits\r\n",
+        "  all may be read: 10050 came, 10000 of the first writer's, and the writer changes 1 times\r\n    the second writer: 1 error 777 count 50\r\n",
+    ],
+];
 /// Three rare names, a folder that isn't there, and what can be asked of the device by its name or a handle.
 const NUL_DIFFERS: Exceptions = &[
     [
@@ -191,20 +214,8 @@ const NUL_DIFFERS: Exceptions = &[
     ],
     ["delete it: 0 error 2\r\n", "delete it: 0 error 5\r\n"],
 ];
-/// Two flags for other code pages, and a letter of the program's own.
+/// A letter of the program's own for what can't be written.
 const TEXTS_DIFFER: Exceptions = &[
-    [
-        "a flag for other code pages: 0 error 1004 [2d, 2d, 2d, 2d, 2d, 2d, 2d, 2d]\r\n",
-        "a flag for other code pages: 2 error 777 [61, e9, 2d, 2d, 2d, 2d, 2d, 2d]\r\n",
-    ],
-    [
-        "two things wrong: no bytes, and a flag: 0 error 1004 [2d, 2d, 2d, 2d, 2d, 2d, 2d, 2d]\r\n",
-        "two things wrong: no bytes, and a flag: 0 error 87 [2d, 2d, 2d, 2d, 2d, 2d, 2d, 2d]\r\n",
-    ],
-    [
-        "a flag for other code pages: 0 error 1004 [2d, 2d, 2d, 2d, 2d, 2d, 2d, 2d, 2d, 2d, 2d, 2d]\r\n",
-        "a flag for other code pages: 1 error 777 [61, 2d, 2d, 2d, 2d, 2d, 2d, 2d, 2d, 2d, 2d, 2d]\r\n",
-    ],
     [
         "with a letter of the program's instead: 0 error 87\r\n",
         "with a letter of the program's instead: 1 error 777\r\n",
@@ -212,6 +223,41 @@ const TEXTS_DIFFER: Exceptions = &[
     [
         "  was it used: 0 error 87, 7\r\n",
         "  was it used: 1 error 777, 0\r\n",
+    ],
+];
+/// Functions of `ntdll` that nobody has written, two that Windows has in both libraries, and sockets.
+const STARTS_DIFFER: Exceptions = &[
+    [
+        "NtDeviceIoControlFile, no file: 0xc0000002 ",
+        "NtDeviceIoControlFile, no file: 0xc0000008 ",
+    ],
+    [
+        "NtSetInformationFile, no file, no class: 0xc0000002 ",
+        "NtSetInformationFile, no file, no class: 0xc0000003 ",
+    ],
+    [
+        "NtQuerySystemInformation, no class: 0xc0000002 ",
+        "NtQuerySystemInformation, no class: 0xc0000003 ",
+    ],
+    [
+        "NtQueryInformationProcess, no process, no class: 0xc0000002 ",
+        "NtQueryInformationProcess, no process, no class: 0xc0000003 ",
+    ],
+    [
+        "VerSetConditionMask: ntdll true kernel32 false the same place false\r\n",
+        "VerSetConditionMask: ntdll true kernel32 true the same place true\r\n",
+    ],
+    [
+        "RtlUnwindEx: ntdll false kernel32 true the same place false\r\n",
+        "RtlUnwindEx: ntdll true kernel32 true the same place true\r\n",
+    ],
+    [
+        "a socket before anybody has begun: none true error 10047\r\n",
+        "a socket before anybody has begun: none true error 10093\r\n",
+    ],
+    [
+        "a socket of no kind: none true error 10047, 10047\r\n",
+        "a socket of no kind: none true error 10044, 10044\r\n",
     ],
 ];
 /// Names that are long or odd, and a wait for all of several objects.
@@ -356,7 +402,7 @@ const HANDLERS_DIFFER: Exceptions = &[
         "a failed instruction: the first handler 8192, the frame's 8192, a continue handler 8192\r\n",
     ],
     [
-        "an exception that is raised: the first handler 2048, the frame's 4096, a continue handler 2048\r\n",
+        "an exception that is raised: the first handler 2048, the frame's 8192, a continue handler 2048\r\n",
         "an exception that is raised: the first handler 8192, the frame's 8192, a continue handler 8192\r\n",
     ],
 ];
@@ -497,6 +543,52 @@ fn echo_cmdline_env_does_what_windows_recorded() {
         );
         nothing_is_left(machine);
     })
+}
+
+/// How a pipe fills up, when a write is over, who reads what, and what each end hears once the other one has gone.
+#[test]
+fn a_pipe_goes_as_on_windows() {
+    as_recorded(&PIPE_RULES, How::Exited)
+}
+/// Whoever closes a handle waits for the read that came by it.
+#[test]
+fn a_close_waits_as_on_windows() {
+    as_recorded_with(&PIPE_RULES, "pipe_rules-close", How::Exited)
+}
+
+/// While a writer is suspended, the next one waits until it goes on. On Windows that one gets through as soon as all bytes of the first are read.
+/// In the end the same bytes have come.
+#[test]
+fn a_suspended_writer_keeps_its_place() {
+    let name = "pipe_rules-suspended";
+    differs(&PIPE_RULES, name, ALL_OF_THEM, SUSPENDED_WRITERS_DIFFER)
+}
+/// Reads of too much and too little, an end that everybody has closed, and what a pipe is called. The rest of this program is about folders and
+/// about words, and ours are other ones.
+#[test]
+fn a_pipe_is_read_as_on_windows() {
+    alone(|| {
+        let theirs = recorded("pipes_and_words").execution.stdout_raw;
+        let ours = says_until(&PIPES_AND_WORDS, "LocalFree");
+        let about_pipes = |all: &str| {
+            let (its, _) = all.split_once("  of NUL:").expect("it asks for NUL too");
+            its.to_owned()
+        };
+        let theirs = but_for(about_pipes(&theirs).as_bytes(), NEW_THREADS_DIFFER);
+        let theirs = String::from_utf8(theirs).expect("a text");
+        assert_eq!(about_pipes(&ours), theirs);
+    })
+}
+/// Of a buffer whose end isn't there, nothing is written.
+#[test]
+fn half_a_buffer_isnt_written_as_on_windows() {
+    let last = "pipe partial 10+6: c0000005, block aaaaaaaa aaaaaaaa\r\n";
+    comes_as_far(&WRITE_PARTIAL, "PeekNamedPipe", last)
+}
+/// A write to a pipe that nobody reads any more.
+#[test]
+fn a_write_to_a_pipe_goes_as_on_windows() {
+    as_recorded(&WRITE_TO_PIPES, How::Exited)
 }
 
 /// A program that needs no words.
@@ -923,6 +1015,13 @@ fn an_odd_unwind_goes_as_on_windows() {
 fn a_text_has_the_edges_of_windows() {
     differs(&TEXT_RULES, "text_rules", ALL_OF_THEM, TEXTS_DIFFER)
 }
+/// Which flags each code page takes, with a good and a damaged text. Nobody has written Western European (1252), so that part doesn't count (`docs/windows.md`).
+#[test]
+fn a_text_takes_the_flags_of_windows() {
+    let counts: Counts = |line| !line.starts_with("code page 1252,");
+    let nothing = Folder::default();
+    in_part(&TEXT_FLAGS, "text_flags", How::Exited, &[], nothing, counts)
+}
 /// Which names a mutex can have, who gets it after its owner has gone, and how often it's let go.
 ///
 /// Who comes first when several threads wait isn't compared: the program only sleeps for a while and hopes that they wait by then.
@@ -985,63 +1084,638 @@ fn a_rust_program_has_the_answers_of_windows() {
     let nothing = Folder::default();
     in_part(&RUST_ASKS, "rust_asks", How::Exited, &[], nothing, counts)
 }
-/// The way of `WaitOnAddress` to the kernel is there, and the kernel says that it isn't written. A wrong length is refused before, as on Windows.
-///
-/// When threads can sleep there, this becomes a comparison with the recording.
+/// A thread sleeps until somebody says that a value has changed.
 #[test]
-fn nobody_sleeps_on_an_address_yet() {
+fn threads_sleep_on_an_address_as_on_windows() {
+    as_recorded(&ADDRESS_WAITS, How::Exited)
+}
+/// Most of its time is the program's own: it looks for a while whether somebody still sleeps.
+#[test]
+fn a_suspended_sleeper_keeps_its_place() {
+    as_recorded(&ADDRESS_RULES, How::Exited)
+}
+/// Whoever has no value there gets an exception, and hears of no error.
+#[test]
+fn a_value_that_isnt_there_is_an_exception() {
+    for name in ["address_rules-value-nowhere", "address_rules-other-nowhere"] {
+        as_recorded_with(&ADDRESS_RULES, name, How::Faulted)
+    }
+}
+/// Mutexes with and without a name, a thread's own registers, and a pipe that is read in pieces.
+#[test]
+fn mutexes_have_the_rules_of_windows() {
+    as_recorded(&RUST_NAMES, How::Exited)
+}
+/// What a program says until it calls this function, which nobody has written.
+fn says_until(what: &'static Kept, first: &'static str) -> String {
+    let path = format!(r"C:\{}", what.file);
+    let mut files = Folder::default();
+    files.file(what.file, what.read()).expect("a name");
+    let program = Program::from_files_if_missing(&path, &files, IfMissing::EndsWhenCalled);
+    let program = program.expect("it can start");
+    assert!(program.missing().iter().any(|its| its.function == first));
+    let machine = machine(1);
+    let told = Parameters {
+        path,
+        ..Parameters::default()
+    };
+    let its = run(&machine, program.launch(&told).expect("it can start"));
+    let says = String::from_utf8(its.stdout.bytes).expect("a text");
+    let why = String::from_utf8(its.stderr.bytes).expect("a text");
+    let missing = format!("kernel32.dll: {first} was called").to_lowercase();
+    assert!(why.to_lowercase().starts_with(&missing), "{why}");
+    assert_eq!((its.end.how, its.end.code), (How::Exited, 0xc000_0139));
+    nothing_is_left(machine);
+    says
+}
+/// A program whose list names functions that nobody has written says what Windows says until it calls the first of them. This is the last line before that.
+fn comes_as_far(what: &'static Kept, first: &'static str, last_line: &'static str) {
+    comes_as_far_but_for(what, first, last_line, &[])
+}
+fn comes_as_far_but_for(
+    what: &'static Kept,
+    first: &'static str,
+    last_line: &'static str,
+    exceptions: Exceptions,
+) {
+    alone(move || {
+        let theirs = recorded(what.file.trim_end_matches(".exe"));
+        let theirs = theirs.execution.stdout_raw;
+        let (until_then, _) = theirs.split_once(last_line).expect("Windows says so");
+        let theirs = [until_then, last_line].concat();
+        let theirs = but_for(theirs.as_bytes(), exceptions);
+        let says = says_until(what, first);
+        assert_eq!(says, String::from_utf8(theirs).expect("a text"));
+    })
+}
+/// What libuv asks as it starts.
+#[test]
+fn libuv_starts_as_on_windows() {
+    differs(&FIRST_CALLS, "first_calls", ALL_OF_THEM, STARTS_DIFFER)
+}
+/// What the start of Node's program calls, in one program: three ways to make a section, slots with a function, the command line, code pages, a list, hidden pointers, small locks, conditions,
+/// work that is done once, numbers for networks, and which library is where.
+///
+/// On Windows 3 slots are gone already when the program asks how many there are, and each thread has set a value somewhere. We think that its libraries do both. Ours need no slots.
+#[test]
+fn the_start_of_a_program_goes_as_on_windows() {
+    const DIFFER: Exceptions = &[
+        ["  its value: 0 error 87", "  its value: 0 error 0"],
+        [
+            "  so many more: 4078 error 8",
+            "  so many more: 4075 error 8",
+        ],
+        [
+            "  another thread's value: 0 error 87",
+            "  another thread's value: 0 error 0",
+        ],
+    ];
+    differs(&RUNTIME_CALLS, "runtime_calls", ALL_OF_THEM, DIFFER)
+}
+/// Who hears of the values in slots with a function, when, and in which order. The rest of the program needs `TerminateThread`, and nobody has written that.
+#[test]
+fn a_slot_tells_its_values_as_on_windows() {
+    let last = "a thread is ended with TerminateThread\r\n";
+    comes_as_far(&LEFT_BEHIND, "TerminateThread", last)
+}
+/// Three threads want it and get it in the order in which they came. The fields say so all the time.
+#[test]
+fn a_section_goes_from_one_to_the_next() {
+    as_recorded(&SECTION_WAITS, How::Exited)
+}
+/// A thread that has gone still has the section. Whoever wants to enter it then would wait for good, so the program ends right there, with the code that it has.
+#[test]
+fn nobody_waits_for_a_section_at_the_end() {
+    const NAME: &str = "section_waits-ends";
+    let theirs = recorded(NAME).execution;
+    assert!(theirs.stdout_raw.ends_with("  it enters\r\n"));
+    assert_eq!(theirs.exit_code, 7);
+    as_recorded_with(&SECTION_WAITS, NAME, How::Exited)
+}
+
+/// With a critical section, also one that the thread has entered twice, and with a small lock that it shares.
+#[test]
+fn a_thread_waits_for_a_condition_as_on_windows() {
+    as_recorded(&CONDITION_WAITS, How::Exited)
+}
+/// What `left_behind.exe` or `left_to_run.exe` writes on Windows with a word, up to its end. The recording is of a program that starts it and says at last how that went, and nobody has written `CreateProcessW`.
+fn until_it_ends(name: &str, how_it_went: &str) -> String {
+    let theirs = recorded(name).execution.stdout_raw;
+    let Some((until_then, "\r\n")) = theirs.rsplit_once(how_it_went) else {
+        panic!("Windows doesn't say {how_it_went}")
+    };
+    until_then.to_string()
+}
+const GOES_ON_FOR_GOOD: &str = "it still goes on after ten seconds, and is ended from outside";
+fn with_a_word(what: &'static Kept, word: &str) -> LaunchSpec {
+    let path = format!(r"C:\{}", what.file);
+    let mut files = Folder::default();
+    files.file(what.file, what.read()).expect("a name");
+    let program = Program::from_files_if_missing(&path, &files, IfMissing::EndsWhenCalled);
+    let program = program.expect("it can start");
+    let told = Parameters {
+        path,
+        command_line: format!("{} {word}", what.file),
+        ..Parameters::default()
+    };
+    program.launch(&told).expect("it can start")
+}
+/// A small lock of a thread that has gone, as the program ends. It's as with a critical section: the program ends right there, with the code that it has.
+#[test]
+fn nobody_waits_for_a_small_lock_at_the_end() {
+    alone(|| {
+        let theirs = until_it_ends("left_behind-lock", "it has ended with 0x7");
+        let machine = machine(1);
+        let its = run(&machine, with_a_word(&LEFT_BEHIND, "lock"));
+        assert_eq!(String::from_utf8(its.stdout.bytes).expect("a text"), theirs);
+        assert_eq!((its.end.how, its.end.code), (How::Exited, 7));
+        nothing_is_left(machine);
+    })
+}
+/// Work that a gone thread has begun, and an address where nobody writes any more. The program waits for good, and whoever runs it can end it all the same.
+#[test]
+fn a_programs_end_waits_for_work_and_for_an_address_as_on_windows() {
     alone(|| {
         let machine = machine(1);
-        let program = Program::new(&ADDRESS_WAITS.read()).expect("it can start");
-        let what_it_is = program.launch(&Parameters::default()).expect("it starts");
-        let output = run(&machine, what_it_is);
-        assert_eq!(output.end.how, How::Exited, "{:?}", output.end);
-        let said = String::from_utf8(output.stdout.bytes).expect("its words");
-        for line in [
-            "the same value, and no time: 0 error 1\r\n",
-            "a value of 0 bytes: 0 error 87\r\n  1: 0 error 1\r\n  2: 0 error 1\r\n  3: 0 error 87\r\n  4: 0 error 1\r\n  8: 0 error 1\r\n  16: 0 error 87\r\n",
-            "a wake where nothing is: error 777\r\n",
-        ] {
-            assert!(said.contains(line), "it says something else: {said}");
+        for word in ["once", "address"] {
+            let theirs = until_it_ends(&format!("left_behind-{word}"), GOES_ON_FOR_GOOD);
+            let what = LaunchSpec {
+                stdout: Stdio::Piped,
+                ..with_a_word(&LEFT_BEHIND, word)
+            };
+            let mut running = machine.run(what).expect("it starts");
+            let mut says = running.take_stdout().expect("its output");
+            let mut said = vec![0; theirs.len()];
+            says.read_exact(&mut said).expect("its lines");
+            assert_eq!(String::from_utf8(said).expect("a text"), theirs);
+            // There is one CPU. While these run from their beginning to their end, it would come to its own end if it could.
+            for _ in 0..5 {
+                as_recorded_beside(&machine)
+            }
+            running.kill(ANSWERS.time()).expect("the machine is there");
+            let end = running.wait().expect("the machine is there");
+            assert_eq!(
+                (word, end.how),
+                (word, How::Killed),
+                "it has ended by itself"
+            );
+            let mut more = Vec::new();
+            says.read_to_end(&mut more).expect("nothing");
+            assert_eq!(more, b"", "it went on");
         }
         nothing_is_left(machine);
     })
 }
-/// Mutexes with and without a name, and a thread's own registers.
-///
-/// The rest of this program is about a pipe, and nobody can make one yet. So it asks for `ExitThread` where it would ask for `CreatePipe`, which
-/// has as many letters, and ends there. When pipes come, it runs whole.
+fn as_recorded_beside(machine: &Machine) {
+    let its = run(machine, with_a_word(&HELLO_CONSOLE, ""));
+    let theirs = recorded("hello_console").execution;
+    assert_eq!(its.end.code, theirs.exit_code as u32);
+}
+/// The only thread ends itself: who hears of it, and in which order. Then the program ends here, and on Windows it goes on (`docs/windows.md`).
 #[test]
-fn mutexes_have_the_rules_of_windows() {
+fn the_only_threads_end_is_told_as_on_windows() {
     alone(|| {
-        const BEFORE_THE_PIPE: &str = "a read of 4 bytes: ";
-        let mut file = RUST_NAMES.read();
-        let (name, other) = (b"\0CreatePipe\0", b"\0ExitThread\0");
-        let places = file.windows(name.len()).enumerate();
-        let places: Vec<_> = (places.filter(|(_, its)| its == name))
-            .map(|(at, _)| at)
-            .collect();
-        let [at] = places[..] else {
-            panic!("it names CreatePipe once")
-        };
-        file[at..at + other.len()].copy_from_slice(other);
+        let theirs = until_it_ends("left_to_run-returns", GOES_ON_FOR_GOOD);
         let machine = machine(1);
-        let program = Program::new(&file).expect("it can start");
-        let what_it_is = program.launch(&Parameters::default()).expect("it starts");
-        let output = run(&machine, what_it_is);
-        assert_eq!(output.end.how, How::Exited, "{:?}", output.end);
-        let mut said = output.stdout.bytes;
-        for [ours, theirs] in DIFFERENT_ON_PURPOSE {
-            said = in_the_words_of_windows(said, ours, theirs)
+        let its = run(&machine, with_a_word(&LEFT_TO_RUN, "returns"));
+        assert_eq!(String::from_utf8(its.stdout.bytes).expect("a text"), theirs);
+        assert_eq!((its.end.how, its.end.code), (How::Exited, 7));
+        nothing_is_left(machine);
+    })
+}
+/// Who waits for a slot's function, and who hears of a value that is set after it has run.
+#[test]
+fn a_value_that_is_set_late_is_told_to_nobody() {
+    as_recorded(&SLOT_FREES, How::Exited)
+}
+/// Nobody waits for another slot's function, and exactly one tells each value.
+#[test]
+fn a_slot_goes_back_during_another_ones_function_as_on_windows() {
+    as_recorded(&SLOT_OTHERS, How::Exited)
+}
+/// A slot's function ends its thread. It hears again what its slot says then, and nothing if that is 0. Whoever gives the slot back waits while it runs.
+///
+/// Once the thread is gone, nobody waits for it here. On Windows that never ends (`docs/windows.md`).
+#[test]
+fn a_function_that_ends_its_thread_hears_it_again_as_on_windows() {
+    as_recorded_with(&SLOT_EXITS, "slot_exits-returns", How::Exited);
+    const COMES_BACK: Exceptions = &[[
+        "  FlsFree comes back: true\r\n  it says 1 error 777\r\n",
+        "  FlsFree comes back: false\r\n",
+    ]];
+    for name in [
+        "slot_exits-five",
+        "slot_exits-zero",
+        "slot_exits-twelve",
+        "slot_exits-meanwhile",
+    ] {
+        differs(&SLOT_EXITS, name, ALL_OF_THEM, COMES_BACK)
+    }
+}
+/// A slot's function ends the whole program. If the program is ending already, that is its end, with the code that it had first. Otherwise the function hears its value once more on the way out.
+#[test]
+fn a_slots_function_ends_the_program_as_on_windows() {
+    as_recorded_with(&SLOT_ENDS, "slot_ends-main", How::Exited);
+    as_recorded_with(&SLOT_ENDS, "slot_ends-other", How::Exited)
+}
+/// How a slot's function can be left, and who stands still for good: a function that gives its own slot back, and two with each other's slot. Two that give back one slot both wait for its function.
+/// If the program ends meanwhile, whoever gives the slot back ends it right there.
+///
+/// On Windows the program starts itself with each word. Nobody has written that here, so it gets the word directly.
+#[test]
+fn a_slots_function_is_left_as_on_windows() {
+    alone(|| {
+        let machine = machine(3);
+        for (word, code) in [("itself", 0), ("twice", 0), ("both", 0), ("over", 7)] {
+            let ends = format!("it has ended with {code:#x}");
+            let theirs = until_it_ends(&format!("slot_leaves-{word}"), &ends);
+            let its = run(&machine, with_a_word(&SLOT_LEAVES, word));
+            assert_eq!(String::from_utf8(its.stdout.bytes).expect("a text"), theirs);
+            assert_eq!((its.end.how, its.end.code), (How::Exited, code));
         }
-        let said = String::from_utf8(said).expect("its words");
-        let theirs = recorded("rust_names").decode_stdout().expect("its words");
-        let theirs = String::from_utf8(theirs).expect("its words");
-        let (theirs, _) = (theirs.split_once(BEFORE_THE_PIPE)).expect("it goes on with a pipe");
-        for (ours, theirs) in said.lines().zip(theirs.lines()) {
-            assert_eq!(ours, theirs, "Windows says something else")
+        nothing_is_left(machine);
+    })
+}
+/// The function is left with an exception. Its slot goes on saying the value, however deep the thread is on its stack, and whoever gives the slot back waits. Then that thread ends. Windows says nothing any
+/// more and never ends. Here the function hears the value again, and nobody takes its second exception.
+#[test]
+fn a_slot_keeps_a_value_that_an_exception_leaves_as_on_windows() {
+    alone(|| {
+        let theirs = until_it_ends("slot_leaves-caught", GOES_ON_FOR_GOOD);
+        let machine = machine(1);
+        let its = run(&machine, with_a_word(&SLOT_LEAVES, "caught"));
+        let ours = String::from_utf8(its.stdout.bytes).expect("a text");
+        let once_more = "    the function hears 11, and raises an exception\r\n";
+        assert_eq!(ours, theirs + once_more);
+        assert_eq!((its.end.how, its.end.code), (How::Faulted, 0xe000_0001));
+        nothing_is_left(machine);
+    })
+}
+/// A thread sets a slot while another one gives it back. The slot's function hears of that too, on the thread that gives it back, and nobody finds it later.
+#[test]
+fn a_value_that_is_set_while_the_slot_goes_back_is_told_as_on_windows() {
+    as_recorded(&SLOT_SETS, How::Exited)
+}
+/// What Node's program calls until it has printed an answer, but for a table of its own code: V8 never calls one of the functions that it asks for there (`RtlGrowFunctionTable`), and `own_code.exe` has the others.
+///
+/// Three things are others here, each with its reason in `docs/windows.md`.
+#[test]
+fn a_program_has_what_node_asks() {
+    const NODE_DIFFERS: Exceptions = &[
+        [
+            "the user's language: 6 error 777 en-US0------\r\n",
+            "the user's language: 6 error 0 en-US0------\r\n",
+        ],
+        // That's a question about a table too.
+        [
+            "",
+            "  before there is a table: entry -1, from its beginning false\r\n",
+        ],
+        [
+            "the key with the name of this Windows: 2 error 777, the place is as before false, null true\r\n",
+            "the key with the name of this Windows: 0 error 777, the place is as before false, null false\r\n  closed: 0 error 777\r\n",
+        ],
+        [
+            "  caches: some false, all processors have one false\r\n",
+            "  caches: some true, all processors have one true\r\n",
+        ],
+    ];
+    let counts: Counts = |line| {
+        let of_a_table = ["entry ", "table"];
+        !of_a_table.iter().any(|its| line.contains(its)) && !line.starts_with("the first one too")
+    };
+    alone(move || {
+        let theirs = recorded("node_prints").execution.stdout_raw;
+        let theirs = those_that_count(but_for(theirs.as_bytes(), NODE_DIFFERS), counts);
+        let machine = machine(2);
+        let its = run(&machine, with_a_word(&NODE_PRINTS, ""));
+        let ours = those_that_count(its.stdout.bytes, counts);
+        let text = |its| String::from_utf8(its).expect("a text");
+        assert_eq!(text(ours), text(theirs), "it isn't as on Windows");
+        assert_eq!((its.end.how, its.end.code), (How::Exited, 0));
+        nothing_is_left(machine);
+    })
+}
+/// What libuv asks of a file, a folder, `NUL` and no file at all: the device below it, all that is known of it, and its volume.
+#[test]
+fn a_handle_says_what_libuv_asks() {
+    /// Nobody can write to our files, a file takes as much room as it's long, and the volume says neither when it was made nor that files have numbers of their own.
+    const SIZE: [&str; 2] = [
+        "attributes 0x1 length 12 on the disk 12 ",
+        "attributes 0x20 length 12 on the disk 16 ",
+    ];
+    const VOLUME: [&str; 2] = [
+        "its volume has a time false, the same number true, a name of 0 bytes, and its files have numbers of their own 0\r\n",
+        "its volume has a time true, the same number true, a name of 0 bytes, and its files have numbers of their own 1\r\n",
+    ];
+    const FILES_DIFFER: Exceptions = &[
+        SIZE,
+        VOLUME,
+        [
+            "with room for the name: 0xc0000002, it begins with 0x2d2d, the block counts it false\r\n  its last letter is 0x2d2d\r\n",
+            "with room for the name: 0x0, it begins with 0x5c, the block counts it true\r\n  its last letter is 0x74\r\n",
+        ],
+        SIZE,
+        VOLUME,
+        SIZE,
+        VOLUME,
+        // Whoever may list a folder may read it here.
+        ["rights 0x120089 ", "rights 0x100081 "],
+        VOLUME,
+        [
+            "kernel32 says nothing of it: error 6\r\n",
+            "kernel32 says nothing of it: error 1\r\n",
+        ],
+        // This process has no handle that can be asked, so it's as if there were none.
+        ["its device: 0xc0000008 ", "its device: 0xc0000024 "],
+        ["all of it: 0xc0000008 ", "all of it: 0xc0000024 "],
+        ["its volume: 0xc0000008 ", "its volume: 0xc0000024 "],
+    ];
+    reads_as_on_windows("", ALL_OF_THEM, FILES_DIFFER)
+}
+/// What is in a folder, as libuv lists it. Its questions for one name alone, for a pattern and for longer entries don't count: nobody on our way asks them.
+#[test]
+fn a_folder_has_its_names_as_on_windows() {
+    let counts: Counts = |line| {
+        let asked = [
+            "all of it",
+            "and on",
+            "no room",
+            "a folder",
+            "a file",
+            "nul",
+            "no handle",
+        ];
+        asked.iter().any(|its| line.starts_with(its))
+    };
+    // Ours are in the order of their bytes.
+    const NAMES_DIFFER: Exceptions = &[
+        [
+            "`Bee.txt` of 14, index 0 attributes 0x1 length 0 on the disk 0 ",
+            "`a.txt` of 10, index 0 attributes 0x20 length 3 on the disk 8 ",
+        ],
+        [
+            "`a.txt` of 10, index 0 attributes 0x1 length 3 on the disk 3 ",
+            "`Bee.txt` of 14, index 0 attributes 0x20 length 0 on the disk 0 ",
+        ],
+        [
+            "attributes 0x1 length 10 on the disk 10 ",
+            "attributes 0x20 length 10 on the disk 16 ",
+        ],
+    ];
+    reads_as_on_windows("folder", counts, NAMES_DIFFER)
+}
+/// How much memory a program has, and what it has read and written, as libuv asks.
+#[test]
+fn a_program_hears_what_it_uses() {
+    // Our kernel has no two pools, and a newer structure with two more numbers isn't written.
+    const MEMORY_DIFFERS: Exceptions = &[
+        ["the kernel's own false false", "the kernel's own true true"],
+        ["the kernel's own false false", "the kernel's own true true"],
+        ["its length 80", "its length 96"],
+        ["the kernel's own false false", "the kernel's own true true"],
+    ];
+    reads_as_on_windows("memory", ALL_OF_THEM, MEMORY_DIFFERS)
+}
+/// The time zone and the country, as ICU asks for a date.
+#[test]
+fn a_program_hears_where_it_is() {
+    /// A machine of ours is on UTC, its zone has no summer, and it knows no country by its number.
+    const ZONE_DIFFERS: Exceptions = &[
+        ["the time zone: 0 ", "the time zone: 1 "],
+        [
+            "  0 minutes, `UTC`, 0 minutes more, ends [0, 0, 0, 0, 0, 0, 0, 0]\r\n  in summer `UTC`, 0 minutes more, begins [0, 0, 0, 0, 0, 0, 0, 0]\r\n  its key `UTC`",
+            "  480 minutes, `Pacific Standard Time`, 0 minutes more, ends [0, 11, 0, 1, 2, 0, 0, 0]\r\n  in summer `Pacific Daylight Time`, -60 minutes more, begins [0, 3, 0, 2, 2, 0, 0, 0]\r\n  its key `Pacific Standard Time`",
+        ],
+        [": 0 error 87 `--------`\r\n", ": 3 error 777 `US`\r\n"],
+    ];
+    reads_as_on_windows("zone", ALL_OF_THEM, ZONE_DIFFERS)
+}
+/// A list that threads share, days out of counts of time, the time of the process, and the processor.
+#[test]
+fn a_program_hears_what_day_it_is() {
+    spends_as_on_windows("node_spends", &[])
+}
+/// How much of the stack is taken before a program's first handler begins. It may be less than on Windows and never more: a program may count on that much
+/// room and no more. Go does so on the stacks that it makes itself.
+#[test]
+fn an_exception_takes_no_more_stack_than_on_windows() {
+    const LESS_IS_TAKEN: Exceptions = &[[
+        "less than 0x1000 bytes below the failed instruction: true",
+        "less than 0x1000 bytes below the failed instruction: false",
+    ]];
+    spends_as_on_windows("node_spends-depth", LESS_IS_TAKEN)
+}
+/// A thread that waits gets other registers. Its wait goes on, and says in `rax` how it ended.
+#[test]
+fn a_thread_that_waits_is_put_elsewhere() {
+    const RCX_DIFFERS: Exceptions = &[[
+        "in rcx it has what was set true, or where it is now false",
+        "in rcx it has what was set false, or where it is now true",
+    ]];
+    spends_as_on_windows("node_spends-elsewhere", RCX_DIFFERS)
+}
+/// On Windows the program first leaves its console with `FreeConsole`. Here no program ever has one, and none on our way calls that. So this
+/// one calls `GetACP` in its place, which changes nothing. It ends at `GetConsoleTitleW`, which nobody has written either.
+#[test]
+fn a_console_that_isnt_there_takes_no_title() {
+    alone(|| {
+        let (leaves, does_nothing) = (b"FreeConsole\0", b"GetACP\0\0\0\0\0\0");
+        let mut bytes = NODE_SPENDS.read();
+        let at = |bytes: &[u8]| bytes.windows(leaves.len()).position(|its| its == leaves);
+        let there = at(&bytes).expect("it imports that");
+        bytes[there..][..leaves.len()].copy_from_slice(does_nothing);
+        assert_eq!(at(&bytes), None, "it's there only once");
+        let path = format!(r"C:\{}", NODE_SPENDS.file);
+        let mut files = Folder::default();
+        files.file(NODE_SPENDS.file, bytes).expect("a name");
+        let program = Program::from_files_if_missing(&path, &files, IfMissing::EndsWhenCalled);
+        let program = program.expect("it can start");
+        let receipt = recorded("node_spends-title");
+        let told = Parameters {
+            path,
+            command_line: receipt.execution.command.join(" "),
+            ..Parameters::default()
+        };
+        let machine = machine(1);
+        let its = run(&machine, program.launch(&told).expect("it can start"));
+        let theirs = &receipt.execution.stdout_raw;
+        let (until_then, _) = theirs.split_once("  it is:").expect("its last question");
+        let its = String::from_utf8(its.stdout.bytes).expect("a text");
+        assert_eq!(its, until_then, "it isn't as on Windows");
+        nothing_is_left(machine);
+    })
+}
+/// The program's question about a console's title needs two functions that nobody has here. With another word it never calls them.
+fn spends_as_on_windows(name: &'static str, exceptions: Exceptions) {
+    alone(move || {
+        let path = format!(r"C:\{}", NODE_SPENDS.file);
+        let mut files = Folder::default();
+        let bytes = NODE_SPENDS.read();
+        files.file(NODE_SPENDS.file, bytes).expect("a name");
+        let program = Program::from_files_if_missing(&path, &files, IfMissing::EndsWhenCalled);
+        let program = program.expect("it can start");
+        let receipt = recorded(name);
+        let told = Parameters {
+            path,
+            command_line: receipt.execution.command.join(" "),
+            ..Parameters::default()
+        };
+        let machine = machine(1);
+        let its = run(&machine, program.launch(&told).expect("it can start"));
+        let theirs = but_for(receipt.execution.stdout_raw.as_bytes(), exceptions);
+        let text = |its| String::from_utf8(its).expect("a text");
+        assert_eq!(
+            text(its.stdout.bytes),
+            text(theirs),
+            "it isn't as on Windows"
+        );
+        assert_eq!((its.end.how, its.end.code), (How::Exited, 0));
+        nothing_is_left(machine);
+    })
+}
+/// `node_reads.exe` makes its files itself on Windows. Here they are there already.
+fn reads_as_on_windows(word: &'static str, counts: Counts, exceptions: Exceptions) {
+    alone(move || {
+        let recording = match word {
+            "" => "node_reads".into(),
+            word => format!("node_reads-{word}"),
+        };
+        let theirs = recorded(&recording).execution.stdout_raw;
+        let theirs = those_that_count(but_for(theirs.as_bytes(), exceptions), counts);
+        let mut files = Folder::default();
+        let folder = r"temp\carrick_node_reads";
+        let some: [(_, &[u8]); 4] = [
+            ("hello.txt", b"twelve bytes"),
+            (r"folder\a.txt", b"one"),
+            (r"folder\Bee.txt", b""),
+            (r"folder\some longer name.md", b"0123456789"),
+        ];
+        for (name, bytes) in some {
+            let path = format!(r"{folder}\{name}");
+            files.file(&path, bytes).expect("a name")
         }
-        assert_eq!(said.lines().count(), theirs.lines().count(), "{said}");
+        let empty = format!(r"{folder}\folder\empty");
+        files.folder(&empty).expect("a name");
+        let machine = machine(1);
+        let program = Program::with_files(&NODE_READS.read(), &files).expect("it can start");
+        let told = Parameters {
+            command_line: format!("node_reads.exe {word}"),
+            environment: [("TMP".into(), r"C:\temp".into())].into(),
+            ..Parameters::default()
+        };
+        let its = run(&machine, program.launch(&told).expect("it can start"));
+        let ours = those_that_count(its.stdout.bytes, counts);
+        let text = |its| String::from_utf8(its).expect("a text");
+        assert_eq!(text(ours), text(theirs), "it isn't as on Windows");
+        assert_eq!((its.end.how, its.end.code), (How::Exited, 0));
+        nothing_is_left(machine);
+    })
+}
+/// Code that a program has written itself, with a table of its functions, as V8 makes it: who is found there, who is asked about an exception, and which ranges can be beside each other.
+#[test]
+fn a_programs_own_code_has_its_functions() {
+    as_recorded(&OWN_CODE, How::Exited);
+    for name in [
+        "own_code-three",
+        "own_code-short",
+        "own_code-odd",
+        "own_code-none",
+    ] {
+        as_recorded_with(&OWN_CODE, name, How::Exited)
+    }
+}
+/// Too many functions, and a range without a byte.
+#[test]
+fn a_table_that_cant_be_ends_the_program() {
+    for name in [
+        "own_code-empty",
+        "own_code-within",
+        "own_code-backwards",
+        "own_code-many",
+    ] {
+        as_recorded_with(&OWN_CODE, name, How::Faulted)
+    }
+}
+/// Windows reads the list all the same, and so the program ends with the word `gone`. Here nobody is found.
+#[test]
+fn a_table_may_stay_without_its_memory() {
+    alone(|| {
+        let machine = machine(1);
+        let its = run(&machine, with_a_word(&OWN_CODE, "gone"));
+        let says = String::from_utf8(its.stdout.bytes).expect("a text");
+        let theirs = recorded("own_code-gone").execution.stdout_raw;
+        let (same, _) = theirs.split_once("  exception").expect("a last line");
+        let nobody = "  where it was: entry -1, and it begins at 1\r\n";
+        assert_eq!(says, format!("{same}{nobody}"));
+        assert_eq!((its.end.how, its.end.code), (How::Exited, 0));
+        nothing_is_left(machine);
+    })
+}
+/// One step up out of each byte of a function, with unwind data of version 1 and 2. A handler that changes the registers with which the program goes on.
+/// And whom somebody finds in the later parts of a function.
+///
+/// The program can jump far too, and nobody has the function for that here. Without that word it never calls it.
+#[test]
+fn a_step_up_goes_as_on_windows() {
+    for name in ["step_edges", "step_edges-changes", "step_edges-parts"] {
+        alone(move || {
+            let path = format!(r"C:\{}", STEP_EDGES.file);
+            let mut files = Folder::default();
+            files
+                .file(STEP_EDGES.file, STEP_EDGES.read())
+                .expect("a name");
+            let program = Program::from_files_if_missing(&path, &files, IfMissing::EndsWhenCalled);
+            let program = program.expect("it can start");
+            let receipt = recorded(name);
+            let told = Parameters {
+                path,
+                command_line: receipt.execution.command.join(" "),
+                ..Parameters::default()
+            };
+            let machine = machine(1);
+            let its = run(&machine, program.launch(&told).expect("it can start"));
+            let says = String::from_utf8(its.stdout.bytes).expect("a text");
+            assert_eq!(says, receipt.execution.stdout_raw, "{name}");
+            assert_eq!((its.end.how, its.end.code), (How::Exited, 0));
+            nothing_is_left(machine);
+        })
+    }
+}
+/// The work says itself how it ended, or an exception leaves it. And a condition for which somebody sleeps as the program ends.
+#[test]
+fn work_and_waits_end_as_on_windows() {
+    as_recorded(&LATE_WAKES, How::Faulted);
+    for name in ["late_wakes-failed", "late_wakes-denies"] {
+        as_recorded_with(&LATE_WAKES, name, How::Faulted)
+    }
+    for name in ["late_wakes-leaves", "late_wakes-end"] {
+        as_recorded_with(&LATE_WAKES, name, How::Exited)
+    }
+}
+/// Shared memory with a name is there on Windows. Nobody has written it here, and Node goes on without.
+#[test]
+fn nobody_gets_memory_with_a_name() {
+    alone(|| {
+        let machine = machine(1);
+        let its = run(&machine, with_a_word(&NODE_PRINTS, "names"));
+        let says = String::from_utf8(its.stdout.bytes).expect("a text");
+        assert_eq!(says, "memory with a name: null true error 120\r\n");
+        nothing_is_left(machine);
+    })
+}
+/// It uses both kinds of provider after it has given them back.
+#[test]
+fn a_provider_that_is_gone_is_nobodys() {
+    alone(|| {
+        let machine = machine(1);
+        let its = run(&machine, with_a_word(&NODE_PRINTS, "gone"));
+        let theirs = recorded("node_prints-gone").execution;
+        assert_eq!(
+            String::from_utf8(its.stdout.bytes).expect("a text"),
+            theirs.stdout_raw
+        );
+        assert_eq!((its.end.how, its.end.code), (How::Exited, 0));
         nothing_is_left(machine);
     })
 }

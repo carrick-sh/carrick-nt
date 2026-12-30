@@ -1,6 +1,8 @@
 //! Libraries and functions by their names. `library_names.exe` compares the same with real Windows.
-use carrick_nt_abi::exports::ExportDirectory;
-use carrick_nt_user::{Image, Library, Rva, fits, in_folder, is_a_set, means};
+use carrick_nt_abi::{Numbers, Win32Error, exports::ExportDirectory};
+use carrick_nt_user::{
+    Called, Finds, Found, Image, Library, Rva, fits, in_folder, is_a_set, means,
+};
 use carrick_wire::bytes_of;
 
 /// Where its list of functions lies, and how long that is.
@@ -103,8 +105,13 @@ fn a_library_has_two_names() {
     assert!(means(&wide("\u{e4}.x"), &wide("C:\\\u{c4}.X")));
     // A file that offers nothing.
     let all = some_library();
-    let none = Library::new(Image::in_memory(&all), Rva(0x1000), LEN);
-    assert_eq!(none.function(b"Runs"), None);
+    let none = Library::new(
+        Image::in_memory(&all),
+        Rva(0x1000),
+        LEN,
+        Numbers::OF_ITS_FILE,
+    );
+    assert_eq!(none.function(Called::Name(b"Runs")), None);
 }
 /// `rust_asks.exe` has asked real Windows about most of these.
 #[test]
@@ -138,29 +145,86 @@ fn a_set_has_a_number() {
         assert!(!is_a_set(&wide(name)), "{name} is a set");
     }
 }
+fn its(all: &[u8]) -> Library<'_> {
+    Library::new(Image::in_memory(all), EXPORTS, LEN, Numbers::OF_ITS_FILE)
+}
 #[test]
 fn a_function_has_its_exact_name() {
     let all = some_library();
-    let its = Library::new(Image::in_memory(&all), EXPORTS, LEN);
-    assert_eq!(its.function(b"Runs"), Some(RUNS.1));
+    let asks = |name: &'static str| its(&all).function(Called::Name(name.as_bytes()));
+    assert_eq!(asks("Runs"), Some(Found::Here(RUNS.1)));
     for name in ["runs", "Run", "Runs2", "", "Missing"] {
-        assert_eq!(its.function(name.as_bytes()), None, "{name}");
+        assert_eq!(asks(name), None, "{name}");
     }
+    assert_eq!(asks(OURS.0), None, "it's only for ourselves");
+    let elsewhere = Found::Elsewhere {
+        library: b"OTHER",
+        wanted: Called::Name(b"Runs"),
+    };
+    assert_eq!(asks(ELSEWHERE.0), Some(elsewhere), "a text is no function");
+    assert_eq!(asks(NONE), None, "there is no such number");
+}
+/// The first one has the number that the library says, and that is 5 here.
+#[test]
+fn a_function_has_a_number() {
+    let all = some_library();
+    let asks = |number| its(&all).function(Called::Number(number));
     assert_eq!(
-        its.function(OURS.0.as_bytes()),
-        None,
-        "it's only for ourselves"
+        asks(8),
+        Some(Found::Here(RUNS.1)),
+        "the number is the library's own"
+    );
+    // The first one has no place, and there are four.
+    for number in [0, 3, 4, 5, 9, u16::MAX] {
+        assert_eq!(asks(number), None, "nothing has the number {number}");
+    }
+    let ours = Library::new(Image::in_memory(&all), EXPORTS, LEN, Numbers::OURS);
+    assert_eq!(ours.function(Called::Number(8)), None, "it isn't Windows'");
+}
+/// `Some.dll`, which sends whoever wants `Elsewhere` to this place.
+fn sends_to(text: &str) -> Vec<u8> {
+    let mut all = some_library();
+    let at = ELSEWHERE.1.0 as usize;
+    all[at..at + text.len()].copy_from_slice(text.as_bytes());
+    all[at + text.len()] = 0;
+    all
+}
+#[test]
+fn a_program_is_sent_on() {
+    const ELSE: Called = Called::Name(ELSEWHERE.0.as_bytes());
+    // Each one sends it to the next one, whose name is a letter. The last one has it.
+    let follows = |last: u8, text: &str| {
+        let all: Vec<_> = (b'b'..=last)
+            .map(|next| sends_to(&format!("{}.Elsewhere", char::from(next))))
+            .chain([sends_to(text)])
+            .collect();
+        its(&all[0]).follows(b'a', ELSE, |name| {
+            let [name] = name else { return None };
+            Some((*name, its(all.get(usize::from(name.checked_sub(b'a')?))?)))
+        })
+    };
+    assert_eq!(follows(b'a', "a.Runs"), Ok((b'a', RUNS.1)));
+    assert_eq!(follows(b'a', "a.#8"), Ok((b'a', RUNS.1)), "by a number");
+    assert_eq!(
+        follows(b'p', "a.Runs"),
+        Ok((b'a', RUNS.1)),
+        "it's sent on 16 times"
     );
     assert_eq!(
-        its.function(ELSEWHERE.0.as_bytes()),
-        None,
-        "a text is no function"
+        follows(b'q', "a.Runs"),
+        Err(Win32Error::PROC_NOT_FOUND),
+        "and no more"
     );
-    assert_eq!(
-        its.function(NONE.as_bytes()),
-        None,
-        "there is no such number"
-    );
+    assert_eq!(follows(b'c', "b.Runs"), Ok((b'b', RUNS.1)));
+    let circle = follows(b'a', "a.Elsewhere");
+    assert_eq!(circle, Err(Win32Error::PROC_NOT_FOUND), "in a circle");
+    let nobody = follows(b'a', "z.Runs");
+    assert_eq!(nobody, Err(Win32Error::MOD_NOT_FOUND), "to nobody");
+    for text in ["a.Missing", "a.carrick_runs", "aRuns", "a.", "a.#", "a.#x"] {
+        let its = follows(b'a', text);
+        assert_eq!(its, Err(Win32Error::PROC_NOT_FOUND), "{text}");
+    }
+    assert_eq!(follows(b'a', "a.#4"), Err(Win32Error::INVALID_ORDINAL));
 }
 /// Whatever stands there, it's looked through once and never read outside of it.
 #[test]
@@ -170,9 +234,16 @@ fn any_changed_byte_has_an_answer() {
         let was = all[at];
         for bit in 0..8 {
             all[at] = was ^ (1 << bit);
-            let its = Library::new(Image::in_memory(&all), EXPORTS, LEN);
-            for name in ["Runs", "Missing"] {
-                its.function(name.as_bytes());
+            for wanted in [
+                Called::Name(b"Runs"),
+                Called::Name(b"Missing"),
+                Called::Name(b"Elsewhere"),
+                Called::Number(6),
+                Called::Number(8),
+            ] {
+                let its = its(&all);
+                let same = |_: &[u8]| Some(((), its));
+                let (Ok(_) | Err(_)) = its.follows((), wanted, same);
             }
         }
         all[at] = was;
@@ -205,5 +276,18 @@ fn a_path_names_a_file_in_a_folder() {
         r"D:\Windows\system32\some.dll",
     ] {
         assert_eq!(of(no), None, "{no}");
+    }
+}
+
+/// `GetModuleHandleExW` (`runtime_calls.json`).
+#[test]
+fn a_library_is_looked_for_as_on_windows() {
+    for flags in [0, 1, 2] {
+        assert_eq!(Finds::of(flags), Ok(Finds::AName));
+        assert_eq!(Finds::of(flags | 4), Ok(Finds::AnAddress))
+    }
+    for flags in [3, 7, 8] {
+        let refused = Err(Win32Error::INVALID_PARAMETER);
+        assert_eq!(Finds::of(flags), refused, "nobody can mean that")
     }
 }

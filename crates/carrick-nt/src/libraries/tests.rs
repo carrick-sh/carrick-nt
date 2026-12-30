@@ -22,7 +22,7 @@ fn starts(all: &[(&str, Vec<u8>)]) -> Result<(), BadProgram> {
 }
 fn paths(all: &[(&str, Vec<u8>)]) -> Result<Vec<String>, BadProgram> {
     let files = drive(all);
-    let its = Installed::of(AT, &files)?.needs()?;
+    let its = Installed::of(AT, &files)?.needs(&mut Gaps::default())?;
     Ok(its.into_iter().map(|its| its.path).collect())
 }
 /// `carrick_a.dll`, with something wrong in it.
@@ -268,7 +268,7 @@ fn all_files_have_one_limit() {
         Program::from_files(AT, &files).map(drop)
     };
     let long = Small {
-        len: 24 << 20,
+        len: 48 << 20,
         ..library(&[], RETURNS)
     };
     assert_eq!(all(&long, 2), Ok(()));
@@ -279,7 +279,7 @@ fn all_files_have_one_limit() {
     let mut files = drive(&[("app/p.exe", wants(&names).file())]);
     for name in names {
         let mut file = library(&[], RETURNS).file();
-        file.resize(24 << 20, 0);
+        file.resize(48 << 20, 0);
         files.file(&format!("app/{name}"), file).expect("a name");
     }
     let why = Program::from_files(AT, &files).map(drop);
@@ -305,7 +305,7 @@ fn all_files_have_one_limit() {
     let text = text.map(|its| its.to_string());
     let says = [
         "256 libraries",
-        "64 MiB",
+        "128 MiB",
         "4096 imports",
         "131072 functions and names that its libraries export (its own don't count)",
         "4096 parts in memory",
@@ -460,7 +460,7 @@ fn any_changed_byte_of_a_library_has_an_answer() {
             let files = drive(&[("app/p.exe", own.clone()), ("app/carrick_a.dll", a.clone())]);
             let answer = || {
                 let its = Installed::of(AT, &files)?;
-                let more = its.needs()?;
+                let more = its.needs(&mut Gaps::default())?;
                 let mut libraries = Libraries::default();
                 more.iter().try_for_each(|its| libraries.found(its))?;
                 crate::layout::looks_at(&more, &libraries)
@@ -472,4 +472,130 @@ fn any_changed_byte_of_a_library_has_an_answer() {
         a[at] = was
     }
     assert!(refused > 100, "only {refused} changes matter");
+}
+/// If whoever starts it says so, a program starts without functions and libraries that nobody has, and there is a list of them. By itself nothing starts so.
+#[test]
+fn a_program_can_start_without_some_functions() {
+    let names =
+        |all: &'static [&'static str]| -> Vec<_> { all.iter().copied().map(Wants::Name).collect() };
+    let (ours, theirs) = (
+        names(&["Nobodys", "WriteFile", "NobodysToo"]),
+        names(&["says", "runs"]),
+    );
+    let own: [(&str, &[Wants]); 6] = [
+        ("KERNEL32.dll", &ours),
+        ("carrick_a.dll", &theirs),
+        (
+            "nobodys.dll",
+            &[Wants::Number(7), Wants::Name("RegOpenKeyExW")],
+        ),
+        // `connect`, which our library doesn't have.
+        ("WS2_32.dll", &[Wants::Number(4)]),
+        // Once more, in other letters.
+        ("NoBodys.dll", &[Wants::Name("RegOpenKeyExW")]),
+        ("api-ms-win-nobody-l1-1-0.dll", &[SAYS]),
+    ];
+    // It sends its function on to a library that nobody has, and names it.
+    let a = Small {
+        offers: Offers::Elsewhere("says", "crypt32.CertOpenStore"),
+        ..library(&[("crypt32.dll", &[]), ("kernel32.dll", &ours)], RETURNS)
+    };
+    let files = drive(&[
+        ("app/p.exe", program(&own, RETURNS).file()),
+        ("app/carrick_a.dll", a.file()),
+    ]);
+    let why = Program::from_files(AT, &files).map(drop);
+    assert_eq!(
+        why,
+        Err(missing("nobodys.dll", "#7")),
+        "nobody has asked for that"
+    );
+    let its = Program::from_files_if_missing(AT, &files, IfMissing::EndsWhenCalled);
+    let its = its.expect("it can start");
+    let list: Vec<_> = its
+        .missing()
+        .iter()
+        .map(MissingFunction::to_string)
+        .collect();
+    let all = [
+        "KERNEL32.dll: Nobodys",
+        "KERNEL32.dll: NobodysToo",
+        "crypt32.dll: CertOpenStore",
+        "carrick_a.dll: runs",
+        "nobodys.dll: #7",
+        "nobodys.dll: RegOpenKeyExW",
+        "WS2_32.dll: connect",
+        "api-ms-win-nobody-l1-1-0.dll: says",
+    ];
+    assert_eq!(list, all, "one isn't on the list");
+    // One that has all of it has no list.
+    let files = drive(&[("app/p.exe", wants(&[]).file())]);
+    let its = Program::from_files_if_missing(AT, &files, IfMissing::EndsWhenCalled);
+    assert_eq!(its.expect("it can start").missing(), []);
+}
+/// A file can name one library in several ways, and still lacks a function only once. Two libraries that lack the same name are two.
+#[test]
+fn each_function_is_there_once() {
+    let lacks = |library| (library, &[Wants::Name("Nobodys")][..]);
+    let own = [
+        "KERNEL32.dll",
+        "kernel32",
+        "gdi32.dll",
+        "GDI32",
+        "api-ms-win-crt-heap-l1-1-0.dll",
+        "ucrtbase.dll",
+        "api-ms-win-crt-math-l1-1-0.dll",
+        "api-ms-win-core-synch-l1-2-0.dll",
+        "kernelbase.dll",
+    ];
+    let own = program(&own.map(lacks), RETURNS).file();
+    let files = drive(&[("app/p.exe", own)]);
+    let its = Program::from_files_if_missing(AT, &files, IfMissing::EndsWhenCalled);
+    let its = its.expect("it can start");
+    let list: Vec<_> = its.missing().iter().map(|its| &*its.library).collect();
+    let all = [
+        "KERNEL32.dll",
+        "gdi32.dll",
+        "api-ms-win-crt-heap-l1-1-0.dll",
+        "api-ms-win-core-synch-l1-2-0.dll",
+    ];
+    assert_eq!(list, all, "it isn't there once");
+}
+/// Whatever else is wrong stops the start as before, and so does a number in a library of ours: nobody knows which function it is.
+#[test]
+fn only_what_is_missing_can_be_missing() {
+    let with = |own: &[(&str, &[Wants])], more: &[(&str, Vec<u8>)]| {
+        let own = program(own, RETURNS).file();
+        let all: Vec<_> = [("app/p.exe", own)]
+            .into_iter()
+            .chain(more.iter().cloned())
+            .collect();
+        Program::from_files_if_missing(AT, &drive(&all), IfMissing::EndsWhenCalled).map(drop)
+    };
+    let number: [(&str, &[Wants]); 1] = [("ws2_32.dll", &[Wants::Number(125)])];
+    let why = BadProgram::ByNumber {
+        library: "ws2_32.dll".into(),
+        number: 125,
+    };
+    assert_eq!(with(&number, &[]), Err(why), "nobody knows this number");
+    let a: [(&str, &[Wants]); 1] = [("carrick_a.dll", &[SAYS])];
+    let text = with(&a, &[("app/carrick_a.dll", b"no library".to_vec())]);
+    assert!(matches!(text, Err(BadProgram::Library { .. })), "{text:?}");
+    // One that isn't there is one of 256, too.
+    let names: Vec<String> = (0..257).map(|nth| format!("carrick_{nth}.dll")).collect();
+    let many: Vec<(&str, &[Wants])> = names.iter().map(|name| (&**name, &[][..])).collect();
+    assert_eq!(with(&many[..256], &[]), Ok(()));
+    assert_eq!(with(&many, &[]), Err(BadProgram::TooMuch(Limit::Libraries)));
+}
+/// Somebody else has written the names. A terminal may do something about some bytes, and none of them comes out.
+#[test]
+fn a_name_is_only_a_name() {
+    let its = MissingFunction {
+        library: "a\u{1b}[2J.dll".into(),
+        function: "b\r\nc\u{202e}".into(),
+    };
+    let text = its.to_string();
+    let is_text = text.bytes().all(|byte| (b' '..=b'~').contains(&byte));
+    assert!(is_text, "it isn't only text: {text:?}");
+    assert_eq!(text, r"a\u{1b}[2J.dll: b\r\nc\u{202e}");
 }

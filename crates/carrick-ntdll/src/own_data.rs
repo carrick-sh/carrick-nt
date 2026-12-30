@@ -7,6 +7,7 @@ use crate::{
     asks, carrick_ends_now,
     exceptions::{breaks, carrick_unwind},
     threads::{block, hears, images, our_parameters},
+    told,
 };
 use carrick_nt_abi::{
     exception::{Context, Dispatcher, ExceptionRecord},
@@ -109,6 +110,7 @@ pub(crate) unsafe fn begins(why: Reason) {
 ///
 /// Bare: what the program means by a code, only it knows.
 pub(crate) fn thread_ends(code: u32) {
+    told::hear_of_the_end();
     // SAFETY: `begins` has filled it.
     unsafe {
         let Some(its) = Its::get() else { return };
@@ -136,12 +138,15 @@ pub(crate) fn thread_ends(code: u32) {
 ///
 /// Bare: what the program means by a code, only it knows.
 pub(crate) fn process_ends(code: u32) -> u32 {
-    let Some(its) = Its::get() else { return code };
+    let Some(its) = Its::get() else {
+        return only_slots_hear(code);
+    };
     // SAFETY: `begins` has filled this thread's block.
     unsafe {
         // It keeps its turn. The kernel gives it on if this thread ends, and that ends the program.
         let Some(_turn) = Turn::takes(its) else {
-            return code;
+            // The files have data and no functions.
+            return only_slots_hear(code);
         };
         its.tells_the_end(Ends::IsAsked, code)
     }
@@ -158,21 +163,42 @@ impl Its {
             !its.entry.is_null() || ends == Ends::IsAsked && !its.functions.is_null()
         };
         if !self.files.iter().any(hears) {
-            return code;
+            return only_slots_hear(code);
         }
-        // Our kernel never refuses it. If this thread is the one that goes, it doesn't come back.
-        let words = [code.into(), 0, 0, 0];
-        let (_, [is_first, counts]) = asks(NtServiceId::EndsOthers, words);
-        if is_first != 0 {
+        others_go(code, || {
+            told::hear_of_the_end();
             *self.has_ended() = IS_DONE;
             let begun = BEGUN.load(Relaxed);
             for (nth, hears) in turns_at_the_end(ends, begun, self.libraries, self.files.len()) {
                 self.tells_file(nth, Reason::ProcessEnds, hears)
             }
-        }
-        // It has 32 bits.
-        counts as u32
+        })
     }
+}
+/// No file hears of the program's end. If no slot does either, nobody has to go first, and our kernel ends all at once.
+///
+/// Bare: what the program means by a code, only it knows.
+fn only_slots_hear(code: u32) -> u32 {
+    if told::somebody_hears() {
+        others_go(code, told::hear_of_the_end)
+    } else {
+        code
+    }
+}
+/// All other threads go, and then this one tells whoever hears of the program's end.
+///
+/// If one of those who hear comes here again, that is the first one, and they don't hear of it twice.
+///
+/// Bare: what the program means by a code, only it knows.
+fn others_go(code: u32, tells: impl FnOnce()) -> u32 {
+    // Our kernel never refuses it. If this thread is the one that goes, it doesn't come back.
+    let words = [code.into(), 0, 0, 0];
+    let (_, [is_first, counts]) = asks(NtServiceId::EndsOthers, words);
+    if is_first != 0 {
+        tells()
+    }
+    // It has 32 bits.
+    counts as u32
 }
 /// It's this thread's turn to call the functions. **Only whoever has taken it can give it on,** and never asks the list again: a function can change the
 /// list meanwhile.

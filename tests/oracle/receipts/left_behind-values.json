@@ -1,0 +1,50 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "left_behind",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "b2be81d759a6bb0a9e16fe01cb3c6fde6fcdfaeb059c4f4721e9032335ee00ef",
+    "binary_hash_sha256": "21e2b1413d5b71ec274f5e17820bc4b8cf46aed09c60c1dcffd219b7c77df10b",
+    "captured_at_utc": "2026-12-29T20:41:30Z",
+    "runs": 20,
+    "took_ms": [
+      7887,
+      6914,
+      9647,
+      7523,
+      5773,
+      4113,
+      5276,
+      5412,
+      5047,
+      4398,
+      5536,
+      4410,
+      4464,
+      5526,
+      3870,
+      4361,
+      5003,
+      4569,
+      4915,
+      8180
+    ]
+  },
+  "execution": {
+    "command": [
+      "left_behind.exe",
+      "values"
+    ],
+    "exit_code": 7,
+    "stdout_raw": "three threads have a value: one is gone, one waits, and this one ends the program\r\n    the first slot's function hears 33 on the first thread, both slots say 33 133\r\n    the second slot's function hears 133 on the first thread, both slots say 0 133\r\n    the program's list hears that the program ends, on the first thread, both slots say 0 0\r\n",
+    "stdout_base64": "dGhyZWUgdGhyZWFkcyBoYXZlIGEgdmFsdWU6IG9uZSBpcyBnb25lLCBvbmUgd2FpdHMsIGFuZCB0aGlzIG9uZSBlbmRzIHRoZSBwcm9ncmFtDQogICAgdGhlIGZpcnN0IHNsb3QncyBmdW5jdGlvbiBoZWFycyAzMyBvbiB0aGUgZmlyc3QgdGhyZWFkLCBib3RoIHNsb3RzIHNheSAzMyAxMzMNCiAgICB0aGUgc2Vjb25kIHNsb3QncyBmdW5jdGlvbiBoZWFycyAxMzMgb24gdGhlIGZpcnN0IHRocmVhZCwgYm90aCBzbG90cyBzYXkgMCAxMzMNCiAgICB0aGUgcHJvZ3JhbSdzIGxpc3QgaGVhcnMgdGhhdCB0aGUgcHJvZ3JhbSBlbmRzLCBvbiB0aGUgZmlyc3QgdGhyZWFkLCBib3RoIHNsb3RzIHNheSAwIDANCg==",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

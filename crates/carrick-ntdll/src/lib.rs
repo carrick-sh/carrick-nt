@@ -13,9 +13,11 @@
 
 mod exceptions;
 mod files;
+mod found_by_name;
 mod heap;
 mod own_data;
 mod threads;
+mod told;
 
 use carrick_nt_abi::{GuestVa, IoStatusBlock, NtHandle, NtServiceId, NtStatus};
 use core::panic::PanicInfo;
@@ -113,6 +115,32 @@ pub unsafe extern "system" fn NtQueryInformationFile(
     core::arch::naked_asm!(
         "mov r10, rcx",
         "mov eax, 40", // NtServiceId::TellsFile
+        "syscall",
+        "ret",
+    );
+}
+
+/// Issues Carrick NT syscall 62 (`NtQueryVolumeInformationFile`).
+///
+/// libuv calls it for each `stat` (`fs__stat_handle` in `deps/uv/src/win/fs.c`, Node v26.15.1).
+///
+/// Citations:
+/// - Microsoft Learn: NtQueryVolumeInformationFile function
+///
+/// # Safety
+/// There has to be room for so many bytes.
+#[no_mangle]
+#[unsafe(naked)]
+pub unsafe extern "system" fn NtQueryVolumeInformationFile(
+    _file_handle: NtHandle,
+    _io_status_block: *mut IoStatusBlock,
+    _to: GuestVa,
+    _length: u32,
+    _class: u32,
+) -> NtStatus {
+    core::arch::naked_asm!(
+        "mov r10, rcx",
+        "mov eax, 62", // NtServiceId::TellsVolume
         "syscall",
         "ret",
     );
@@ -238,7 +266,7 @@ services! {
     /// `WaitForSingleObject`.
     carrick_wait(_object: NtHandle, _milliseconds: u32) = WaitsForOne;
     /// `WaitOnAddress`: what the value was, how many bytes of it count, and a time.
-    carrick_watch(_address: GuestVa, _was: u32, _len: u32, _milliseconds: u32) = WatchesValue;
+    carrick_watch(_address: GuestVa, _was: u64, _len: u32, _milliseconds: u32) = WatchesValue;
     /// `WakeByAddressSingle` and `WakeByAddressAll`: whether it's all.
     carrick_wake_watchers(_address: GuestVa, _all: u32) = WakesWatchers;
     /// `SetEvent` and `ResetEvent`: whether it's set from now on.
@@ -265,6 +293,10 @@ services! {
     carrick_tell_facts(_file: NtHandle, _to: GuestVa) = TellsFacts;
     /// `SetCurrentDirectoryW`: a path below the drive, and how many units it has.
     carrick_keep_folder(_path: GuestVa, _units: u64) = KeepsFolder;
+    /// What the process has used until now: where a [`ProcessUse`](carrick_nt_abi::ProcessUse) goes.
+    carrick_tell_use(_to: GuestVa) = TellsUse;
+    /// `CancelIoEx`, for whatever its thread does with this handle's end of a pipe.
+    carrick_cancel(_handle: NtHandle) = CancelsCall;
     /// `Sleep`.
     carrick_sleep(_milliseconds: u32) = Sleeps;
 }

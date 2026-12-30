@@ -16,7 +16,7 @@ use crate::{
 };
 use carrick_arch::Arch;
 use carrick_kernel::Cx;
-use carrick_mem::{Bytes, Map, NoMemory, Ref, Sys, Transfer, Vacant};
+use carrick_mem::{Bytes, Map, Ref, Sys, TakeError, Transfer, Vacant};
 use carrick_nt_abi::{NtHandle, NtStatus};
 use carrick_sync::{At, Law, Level, Locked, MayAllocate, ObjectL};
 use carrick_wire::{Racy, check, index, low_half, must, wrong};
@@ -299,9 +299,8 @@ impl<S: Sys> ObjectName<S> {
         let got = from.get(&mut cx.at, &cx.me, &Racy::of(to));
         got.map_err(|why| door::not_copied(cx, why))?;
         let all = must(bytes.get(..=len), "as above");
-        let none = |_: NoMemory| NtStatus::STATUS_NO_MEMORY;
-        let its = Bytes::new(&mut cx.at, all).map_err(none)?;
-        Ok(ObjectName(its.share(&mut cx.at).map_err(none)?))
+        let its = Bytes::new(&mut cx.at, all)?;
+        Ok(ObjectName(its.share(&mut cx.at)?))
     }
 }
 /// What a process knows by a name.
@@ -367,7 +366,9 @@ impl<S: Sys> Object<S> {
             | Object::Process(..)
             | Object::Port(_)
             | Object::File(_)
-            | Object::Nothing(_) => None,
+            | Object::Nothing(_)
+            | Object::ReadEnd(_)
+            | Object::WriteEnd(_) => None,
         }
     }
 }
@@ -401,16 +402,15 @@ fn comes<S: Sys>(
     me: &NtThread<S>,
     name: Option<ObjectName<S>>,
     owner: Option<ThreadNr>,
-) -> Result<(NtHandle, bool), NtStatus> {
-    let none = |_: NoMemory| NtStatus::STATUS_NO_MEMORY;
+) -> Result<(NtHandle, bool), Early> {
     let at = &mut cx.at;
     let mut name_room = match &name {
-        Some(_) => Some(NameRoom::new(at).map_err(none)?),
+        Some(_) => Some(NameRoom::new(at)?),
         None => None,
     };
-    let mut room = Some(Room::new(at).map_err(none)?);
-    let (mutex, entry) = made(at, owner, name.clone()).map_err(none)?;
-    let mutex = Ref::new(at, &me.process.kind.waitables, mutex).map_err(none)?;
+    let mut room = Some(Room::new(at)?);
+    let (mutex, entry) = made(at, owner, name.clone())?;
+    let mutex = Ref::new(at, &me.process.kind.waitables, mutex)?;
     let done = me.process.handles.with(at, |all, _| {
         let slot = all.free()?;
         let there = name.as_ref().and_then(|name| all.names.get(name));
@@ -436,12 +436,12 @@ fn made<S: Sys, H: MayAllocate>(
     at: &mut At<'_, H>,
     owner: Option<ThreadNr>,
     name: Option<ObjectName<S>>,
-) -> Result<(Waitable<S>, Option<Entry<S>>), NoMemory> {
+) -> Result<(Waitable<S>, Option<Entry<S>>), TakeError> {
     let (its, entry) = Mutex::new(Entry::new(at)?, owner);
     Ok((Waitable::mutex(its, name), entry))
 }
 /// One that nobody has yet, and that has no name.
-pub(crate) fn free<S: Sys, H: MayAllocate>(at: &mut At<'_, H>) -> Result<Waitable<S>, NoMemory> {
+pub(crate) fn free<S: Sys, H: MayAllocate>(at: &mut At<'_, H>) -> Result<Waitable<S>, TakeError> {
     made(at, None, None).map(|(its, _)| its)
 }
 /// `ReleaseMutex`: a handle.

@@ -7,7 +7,9 @@ use crate::{
     objects::{Handles, Object, Room},
     threads::{Ending, code_of},
 };
+use carrick_kernel::Kinds;
 use carrick_ladder::{alone::alone, fake_cpu::FakeCpu};
+use carrick_mem::TakeError;
 use carrick_sync::{Law, Locked, SignalsL, Top};
 use carrick_wire::{StartError, Ticks};
 use core::slice::from_ref;
@@ -23,8 +25,8 @@ use std::{
 static DONE: AtomicU32 = AtomicU32::new(0);
 struct Looks(Nt<S>);
 impl Shared for Looks {
-    fn new(at: &mut At<'_, Top>) -> Result<Self, NoMemory> {
-        Nt::new(at).map(Looks)
+    fn new(kinds: &Kinds<S>, at: &mut At<'_, Top>) -> Result<Self, TakeError> {
+        Nt::new(kinds, at).map(Looks)
     }
     fn does(&'static self, cx: &mut Cx<'_, S>, _: &[u8]) -> Result<(), StartError> {
         let at = &mut cx.at;
@@ -85,9 +87,9 @@ fn heard() -> Vec<(Came, Code)> {
     core::mem::take(&mut *HEARD.lock().unwrap())
 }
 impl Shared for OneThread {
-    fn new(at: &mut At<'_, Top>) -> Result<Self, NoMemory> {
+    fn new(kinds: &Kinds<S>, at: &mut At<'_, Top>) -> Result<Self, TakeError> {
         Ok(OneThread {
-            nt: Nt::new(at)?,
+            nt: Nt::new(kinds, at)?,
             itself: Locked::new(Itself::default()),
             handles: Locked::new(Handles::none()),
         })
@@ -225,9 +227,9 @@ const ASKS_EARLY: u8 = 0;
 const ASKS_LATE: u8 = 1;
 static TOLD: Mutex<Vec<Result<NtStatus, ()>>> = Mutex::new(Vec::new());
 impl Shared for GoneWithIt {
-    fn new(at: &mut At<'_, Top>) -> Result<Self, NoMemory> {
+    fn new(kinds: &Kinds<S>, at: &mut At<'_, Top>) -> Result<Self, TakeError> {
         Ok(GoneWithIt {
-            nt: Nt::new(at)?,
+            nt: Nt::new(kinds, at)?,
             ending: Locked::new(Ending::NOT_YET),
         })
     }

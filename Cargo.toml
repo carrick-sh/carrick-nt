@@ -1,5 +1,6 @@
 [workspace]
 members = [
+    "crates/carrick-advapi32",
     "crates/carrick-bcryptprimitives",
     "crates/carrick-conformance-nt",
     "crates/carrick-guest-nt",
@@ -13,6 +14,8 @@ members = [
     "crates/carrick-nt-user",
     "crates/carrick-ntdll",
     "crates/carrick-pe-loader",
+    "crates/carrick-user32",
+    "crates/carrick-winmm",
     "crates/carrick-ws2-32",
     "xtask",
 ]
@@ -31,23 +34,22 @@ publish = false
 # One commit of carrick, for all of its crates. A later change there can break what is here without anybody hearing of it, so
 # somebody has to raise this now and then and run the tests.
 [workspace.dependencies]
-carrick = { git = "https://github.com/carrick-sh/carrick", rev = "be9fcffb59f205dc70c1cba279e9b58314997a66" }
-carrick-arch = { git = "https://github.com/carrick-sh/carrick", rev = "be9fcffb59f205dc70c1cba279e9b58314997a66" }
-carrick-bare = { git = "https://github.com/carrick-sh/carrick", rev = "be9fcffb59f205dc70c1cba279e9b58314997a66" }
-carrick-cpu-x86 = { git = "https://github.com/carrick-sh/carrick", rev = "be9fcffb59f205dc70c1cba279e9b58314997a66" }
-carrick-files = { git = "https://github.com/carrick-sh/carrick", rev = "be9fcffb59f205dc70c1cba279e9b58314997a66" }
-carrick-guest-linux = { git = "https://github.com/carrick-sh/carrick", rev = "be9fcffb59f205dc70c1cba279e9b58314997a66" }
-carrick-kernel = { git = "https://github.com/carrick-sh/carrick", rev = "be9fcffb59f205dc70c1cba279e9b58314997a66" }
-carrick-ladder = { git = "https://github.com/carrick-sh/carrick", rev = "be9fcffb59f205dc70c1cba279e9b58314997a66" }
-carrick-elf = { git = "https://github.com/carrick-sh/carrick", rev = "be9fcffb59f205dc70c1cba279e9b58314997a66" }
-carrick-linux = { git = "https://github.com/carrick-sh/carrick", rev = "be9fcffb59f205dc70c1cba279e9b58314997a66" }
-carrick-linux-abi = { git = "https://github.com/carrick-sh/carrick", rev = "be9fcffb59f205dc70c1cba279e9b58314997a66" }
-carrick-mem = { git = "https://github.com/carrick-sh/carrick", rev = "be9fcffb59f205dc70c1cba279e9b58314997a66" }
-carrick-sync = { git = "https://github.com/carrick-sh/carrick", rev = "be9fcffb59f205dc70c1cba279e9b58314997a66" }
-carrick-wire = { git = "https://github.com/carrick-sh/carrick", rev = "be9fcffb59f205dc70c1cba279e9b58314997a66" }
-loom = { git = "https://github.com/carrick-sh/carrick", rev = "be9fcffb59f205dc70c1cba279e9b58314997a66" }
+carrick = { git = "https://github.com/carrick-sh/carrick", rev = "425cf7d3153c09dfa66537f8b70a43506fb20f58" }
+carrick-arch = { git = "https://github.com/carrick-sh/carrick", rev = "425cf7d3153c09dfa66537f8b70a43506fb20f58" }
+carrick-bare = { git = "https://github.com/carrick-sh/carrick", rev = "425cf7d3153c09dfa66537f8b70a43506fb20f58" }
+carrick-cpu-x86 = { git = "https://github.com/carrick-sh/carrick", rev = "425cf7d3153c09dfa66537f8b70a43506fb20f58" }
+carrick-files = { git = "https://github.com/carrick-sh/carrick", rev = "425cf7d3153c09dfa66537f8b70a43506fb20f58" }
+carrick-guest-linux = { git = "https://github.com/carrick-sh/carrick", rev = "425cf7d3153c09dfa66537f8b70a43506fb20f58" }
+carrick-kernel = { git = "https://github.com/carrick-sh/carrick", rev = "425cf7d3153c09dfa66537f8b70a43506fb20f58" }
+carrick-ladder = { git = "https://github.com/carrick-sh/carrick", rev = "425cf7d3153c09dfa66537f8b70a43506fb20f58" }
+carrick-elf = { git = "https://github.com/carrick-sh/carrick", rev = "425cf7d3153c09dfa66537f8b70a43506fb20f58" }
+carrick-linux = { git = "https://github.com/carrick-sh/carrick", rev = "425cf7d3153c09dfa66537f8b70a43506fb20f58" }
+carrick-linux-abi = { git = "https://github.com/carrick-sh/carrick", rev = "425cf7d3153c09dfa66537f8b70a43506fb20f58" }
+carrick-mem = { git = "https://github.com/carrick-sh/carrick", rev = "425cf7d3153c09dfa66537f8b70a43506fb20f58" }
+carrick-sync = { git = "https://github.com/carrick-sh/carrick", rev = "425cf7d3153c09dfa66537f8b70a43506fb20f58" }
+carrick-wire = { git = "https://github.com/carrick-sh/carrick", rev = "425cf7d3153c09dfa66537f8b70a43506fb20f58" }
+loom = { git = "https://github.com/carrick-sh/carrick", rev = "425cf7d3153c09dfa66537f8b70a43506fb20f58" }
 carrick-guest-nt = { path = "crates/carrick-guest-nt" }
-carrick-kernel-both = { path = "crates/carrick-kernel-both" }
 carrick-nt = { path = "crates/carrick-nt" }
 carrick-nt-abi = { path = "crates/carrick-nt-abi" }
 carrick-nt-payload = { path = "crates/carrick-nt-payload" }
@@ -93,9 +95,12 @@ lto = true
 codegen-units = 1
 overflow-checks = false
 
+# A kernel file has room for 4 MiB of code (`kernel.ld` of carrick's CPU crate). With every planted mistake of the core and of both personalities
+# in it, ours takes 3.86 MiB in 16 units, and 2.86 MiB in one: then nothing is in it twice. A build takes up to twice as long.
 [profile.release]
 overflow-checks = true
 strip = "debuginfo"
+codegen-units = 1
 
 # The kernel that the tests start: as fast as the product, and it stops when something that must be spent is dropped.
 [profile.checked]

@@ -3,11 +3,12 @@
 mod common;
 mod small;
 use carrick::How;
-use carrick_nt::{Folder, Parameters, Program};
+use carrick_nt::{Folder, IfMissing, Parameters, Program};
+use carrick_wire::bytes_of;
 use common::*;
 use small::{
-    ADDS_10, ANSWER_IS_FIRST, CALLS_ANSWER, Does, ENTERS, LEAVES, PLACE_IS_FIRST, SAYS,
-    SEVEN_IS_SECOND, Wants, library, program,
+    ADDS_10, ANSWER_IS_FIRST, CALLS_ANSWER, Does, ENTERS, LEAVES, Offers, PLACE_IS_FIRST, SAYS,
+    SEVEN_IS_SECOND, Small, Wants, library, program,
 };
 
 const AT: &str = r"C:\app\p.exe";
@@ -16,11 +17,22 @@ fn beside(own: Vec<u8>) -> Folder {
     let a = [ENTERS, Does::Calls(0), ADDS_10, LEAVES];
     let a = library(&[("carrick_b.dll", &[SAYS])], &a).file();
     let b = library(&[], &[ENTERS, Does::Counts, LEAVES]).file();
+    let sends_on = |to| {
+        let names_b = [("carrick_b.dll", &[][..])];
+        let its = Small {
+            offers: Offers::Elsewhere("says", to),
+            ..library(&names_b, &[LEAVES])
+        };
+        its.file()
+    };
     let mut files = Folder::default();
     for (path, file) in [
         ("app/p.exe", own),
         ("app/carrick_a.dll", a),
         ("Windows/System32/carrick_b.dll", b),
+        ("app/by_name.dll", sends_on("carrick_b.says")),
+        ("app/by_number.dll", sends_on("carrick_b.#7")),
+        ("app/to_nobody.dll", sends_on("carrick_a.says")),
     ] {
         files.file(path, file).expect("a name")
     }
@@ -54,6 +66,59 @@ fn a_program_calls_a_library_of_its_own() {
     let does = [ENTERS, calls, calls, calls, ends[0], ends[1]];
     ends_with(&wants, &does, 13)
 }
+/// Nearly as long as Node's own `node.exe`, and it needs its last four bytes: they are its code.
+#[test]
+fn a_long_program_has_its_last_bytes() {
+    const LEN: usize = 96 << 20;
+    const CODE: u32 = 0x1234_5678;
+    // Where the small file says how long its one part is on the drive, and where that part begins there.
+    const HOW_LONG: usize = 0x158;
+    const HEADS: usize = 0x400;
+    /// `mov ecx, [rip + ...]`, with a distance that is filled in below.
+    const TAKES_THE_END: [u8; 6] = [0x8b, 0x0d, 0x5a, 0xa5, 0x5a, 0xa5];
+    let wants: [(&str, &[Wants]); 1] = [("KERNEL32.dll", &[Wants::Name("ExitProcess")])];
+    let mut its = program(&wants, &[ENTERS, Does::Raw(&TAKES_THE_END), Does::Calls(0)]);
+    its.len = LEN;
+    let mut file = its.file();
+    let at = file.windows(6).position(|its| its == TAKES_THE_END);
+    let at = at.expect("the instruction is there");
+    file.resize(HEADS + LEN, 0);
+    let end = file.len() - 4;
+    file[end..].copy_from_slice(bytes_of(&CODE));
+    file[HOW_LONG..][..4].copy_from_slice(bytes_of(&(LEN as u32)));
+    // Both lie in the same part, so the distance is the same in the file.
+    let far = (end - (at + 6)) as u32;
+    file[at + 2..at + 6].copy_from_slice(bytes_of(&far));
+    alone(move || {
+        let program = Program::new(&file).expect("it can start");
+        let machine = machine(1);
+        let what = program.launch(&Parameters::default());
+        let end = run(&machine, what.expect("it can start")).end;
+        assert_eq!((end.how, end.code), (How::Exited, CODE));
+        nothing_is_left(machine);
+    })
+}
+/// `ws2_32.dll` by the numbers that Windows has, and two functions that only say no. The last error says why (`first_calls.json`).
+#[test]
+fn a_function_can_say_no() {
+    let names = ["GetLastError", "ExitProcess", "LoadLibraryExA"].map(Wants::Name);
+    let wants: [(&str, &[Wants]); 3] = [
+        ("KERNEL32.dll", &names),
+        ("ws2_32.dll", &[Wants::Number(23)]),
+        ("USER32.dll", &[Wants::Name("GetSystemMetrics")]),
+    ];
+    let ends = [Does::Calls(0), ANSWER_IS_FIRST, Does::Calls(1)];
+    // `xor edx, edx` and `xor r8d, r8d`: no file, and no flags.
+    const NOTHING_MORE: Does = Does::Raw(&[0x31, 0xd2, 0x45, 0x31, 0xc0]);
+    let no_library = [Does::First("nobody.dll"), NOTHING_MORE, Does::Calls(2)];
+    for (does, error) in [
+        (&[Does::Calls(4)][..], 10047),
+        (&[Does::Calls(6)], 120),
+        (&no_library, 126),
+    ] {
+        ends_with(&wants, &[&[ENTERS], does, &ends].concat(), error)
+    }
+}
 /// It finds a library by its name, and in that a function. The program doesn't name this one itself, and the name inside the file is another one.
 #[test]
 fn a_program_finds_a_library_that_is_there() {
@@ -74,10 +139,9 @@ fn a_program_finds_a_library_that_is_there() {
         ends_with(&wants, &does, 1)
     }
 }
-/// A library that the program has brought along has numbers of its own, and nobody has written yet how to find a function by one. So the error is another
-/// one than for a library of ours, where no number is right.
+/// A library that the program has brought along has numbers of its own. In a library of ours no number is right.
 #[test]
-fn a_number_in_a_library_of_its_own_is_not_written_yet() {
+fn a_function_is_found_by_its_number() {
     let names = [
         "GetModuleHandleA",
         "GetProcAddress",
@@ -86,7 +150,11 @@ fn a_number_in_a_library_of_its_own_is_not_written_yet() {
     ];
     let names = names.map(Wants::Name);
     let wants: [(&str, &[Wants]); 2] = [("KERNEL32.dll", &names), ("carrick_a.dll", &[])];
-    for (name, error) in [("carrick_a.dll", 1), ("kernel32.dll", 182)] {
+    // The function gives back 11, and the error is 182.
+    for (name, then, code) in [
+        ("carrick_a.dll", CALLS_ANSWER, 11),
+        ("kernel32.dll", Does::Calls(2), 182),
+    ] {
         let does = [
             ENTERS,
             Does::First(name),
@@ -94,10 +162,166 @@ fn a_number_in_a_library_of_its_own_is_not_written_yet() {
             PLACE_IS_FIRST,
             SEVEN_IS_SECOND,
             Does::Calls(1),
-            Does::Calls(2),
+            then,
             ANSWER_IS_FIRST,
             Does::Calls(3),
         ];
-        ends_with(&wants, &does, error)
+        ends_with(&wants, &does, code)
     }
+}
+/// A library says that its function is another one's. The program gets that one, if the other library is there.
+#[test]
+fn a_program_is_sent_on_to_another_library() {
+    let names = [
+        "GetModuleHandleA",
+        "GetProcAddress",
+        "GetLastError",
+        "ExitProcess",
+    ];
+    let names = names.map(Wants::Name);
+    for (name, then, code) in [
+        ("by_name.dll", CALLS_ANSWER, 1),
+        ("by_number.dll", CALLS_ANSWER, 1),
+        ("to_nobody.dll", Does::Calls(2), 126),
+    ] {
+        let wants: [(&str, &[Wants]); 2] = [("KERNEL32.dll", &names), (name, &[])];
+        let does = [
+            ENTERS,
+            Does::First(name),
+            Does::Calls(0),
+            PLACE_IS_FIRST,
+            Does::Second("says"),
+            Does::Calls(1),
+            then,
+            ANSWER_IS_FIRST,
+            Does::Calls(3),
+        ];
+        ends_with(&wants, &does, code)
+    }
+}
+/// "STATUS_ENTRYPOINT_NOT_FOUND": what a program ends with on Windows if a library doesn't have a function that it names.
+const NOT_THERE: u32 = 0xc000_0139;
+/// `mov eax, [rax]`.
+const READS_THERE: Does = Does::Raw(&[0x8b, 0x00]);
+/// `mov ecx, 1` and `mov rdx, rax`.
+const ASKS_IT_FIRST: Does = Does::Raw(&[0xb9, 1, 0, 0, 0, 0x48, 0x89, 0xc2]);
+/// The program calls a function that nobody has. It says which one, and ends, whatever handlers it has.
+#[test]
+fn a_missing_function_ends_the_program() {
+    let names = [
+        "GetModuleHandleA",
+        "GetProcAddress",
+        "AddVectoredExceptionHandler",
+    ];
+    let names: Vec<_> = names
+        .into_iter()
+        .chain(["ExitProcess", "Nobodys"])
+        .map(Wants::Name)
+        .collect();
+    let wants: [(&str, &[Wants]); 2] = [
+        ("KERNEL32.dll", &names),
+        (
+            "nobodys.dll",
+            &[Wants::Name("RegOpenKeyExW"), Wants::Number(7)],
+        ),
+    ];
+    // Each exception goes to `ExitProcess` first, and that never comes back.
+    let handler = [
+        ENTERS,
+        Does::First("kernel32.dll"),
+        Does::Calls(0),
+        PLACE_IS_FIRST,
+        Does::Second("ExitProcess"),
+        Does::Calls(1),
+        ASKS_IT_FIRST,
+        Does::Calls(2),
+    ];
+    let ends = [ANSWER_IS_FIRST, Does::Calls(3)];
+    let calls = |nth| [&handler[..], &[Does::Calls(nth)], &ends].concat();
+    let reads = [&handler[..], &[Does::Takes(4), READS_THERE], &ends].concat();
+    let cases = [
+        (reads, "KERNEL32.dll: Nobodys"),
+        (calls(4), "KERNEL32.dll: Nobodys"),
+        (calls(6), "nobodys.dll: RegOpenKeyExW"),
+        (calls(7), "nobodys.dll: #7"),
+    ];
+    let files = cases.map(|(does, says)| (beside(program(&wants, &does).file()), says));
+    alone(move || {
+        let machine = machine(2);
+        for (files, says) in files {
+            let program = Program::from_files_if_missing(AT, &files, IfMissing::EndsWhenCalled);
+            let program = program.expect("it can start");
+            let told = Parameters {
+                path: AT.into(),
+                ..Parameters::default()
+            };
+            let its = run(&machine, program.launch(&told).expect("it can start"));
+            let text = String::from_utf8_lossy(&its.stderr.bytes);
+            assert_eq!(
+                (its.end.how, its.end.code),
+                (How::Exited, NOT_THERE),
+                "it got an answer. {text}"
+            );
+            assert_eq!(
+                text,
+                format!("{says} was called, and nobody has it here. The program ends.\r\n")
+            );
+        }
+        nothing_is_left(machine);
+    })
+}
+/// `mov rcx, rax` and `mov edx, 0x1000`: that page, all of it.
+const THAT_PAGE: Does = Does::Raw(&[0x48, 0x89, 0xc1, 0xba, 0, 0x10, 0, 0]);
+/// `mov r8d, 4` and `lea r9, [rsp+0x20]`: it can be written to, and the old protection goes there.
+const OPENS: Does = Does::Raw(&[0x41, 0xb8, 4, 0, 0, 0, 0x4c, 0x8d, 0x4c, 0x24, 0x20]);
+/// `mov r8d, 0x1000` and `mov r9d, 4`: MEM_COMMIT.
+const COMMITS: Does = Does::Raw(&[0x41, 0xb8, 0, 0x10, 0, 0, 0x41, 0xb9, 4, 0, 0, 0]);
+/// The same with 0x3000: MEM_RESERVE too.
+const TAKES_IT: Does = Does::Raw(&[0x41, 0xb8, 0, 0x30, 0, 0, 0x41, 0xb9, 4, 0, 0, 0]);
+/// `xor edx, edx` and `mov r8d, 0x8000`: MEM_RELEASE.
+const RELEASES: Does = Does::Raw(&[0x31, 0xd2, 0x41, 0xb8, 0, 0x80, 0, 0]);
+/// `mov r8d, 0x4000`: MEM_DECOMMIT.
+const DECOMMITS: Does = Does::Raw(&[0x41, 0xb8, 0, 0x40, 0, 0]);
+/// A program wants to open the page of a function that nobody has, in each way that there is, and then reads there. It gets no answer.
+#[test]
+fn nobody_opens_the_page_of_a_missing_function() {
+    let names = [
+        "Nobodys",
+        "VirtualProtect",
+        "VirtualAlloc",
+        "VirtualFree",
+        "ExitProcess",
+    ];
+    let wants: [(&str, &[Wants]); 1] = [("KERNEL32.dll", &names.map(Wants::Name))];
+    let calls = |how, nth| [Does::Takes(0), THAT_PAGE, how, Does::Calls(nth)];
+    let (commits, takes_it) = (calls(COMMITS, 2), calls(TAKES_IT, 2));
+    let ways = [
+        calls(OPENS, 1).to_vec(),
+        commits.to_vec(),
+        [calls(RELEASES, 3), takes_it].concat(),
+        [calls(DECOMMITS, 3), commits].concat(),
+    ];
+    let reads = [Does::Takes(0), READS_THERE, ANSWER_IS_FIRST, Does::Calls(4)];
+    let files = ways.map(|way| {
+        let does = [&[ENTERS][..], &way, &reads].concat();
+        beside(program(&wants, &does).file())
+    });
+    alone(move || {
+        let machine = machine(2);
+        for files in files {
+            let program = Program::from_files_if_missing(AT, &files, IfMissing::EndsWhenCalled);
+            let program = program.expect("it can start");
+            let told = Parameters {
+                path: AT.into(),
+                ..Parameters::default()
+            };
+            let its = run(&machine, program.launch(&told).expect("it can start"));
+            assert_eq!(
+                (its.end.how, its.end.code),
+                (How::Exited, NOT_THERE),
+                "it got an answer"
+            );
+        }
+        nothing_is_left(machine);
+    })
 }

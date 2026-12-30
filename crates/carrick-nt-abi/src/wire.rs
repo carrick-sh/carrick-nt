@@ -202,6 +202,35 @@ record! {
         pub hears_count: u64,
         /// Where the region of the process's heap begins. It's there before the first thread, and all of it is zeros.
         pub heap: GuestVa,
+        pub missing: MissingFunctions,
+    }
+    /// Ours: the functions that the program's files name and nobody has, if whoever started it has let it start all the same. All zeros if there is none.
+    ///
+    /// Each has a page of its own that nobody may touch, one behind the other. So whatever the program does with one of them, it gets no answer.
+    #[derive(Default)]
+    pub struct MissingFunctions {
+        /// The page of the first one.
+        pub pages: GuestVa,
+        /// What the program says as it ends: a list of [`LastWords`], one for each page. Nobody can write to it.
+        pub words: GuestVa,
+        /// Bare: a count.
+        pub count: u64,
+    }
+}
+record! {
+    /// Ours: what a program says as it ends, in UTF-8: one text right behind the other.
+    pub struct LastWords {
+        /// All functions of one library have the same one.
+        pub library: LastWord,
+        pub rest: LastWord,
+    }
+}
+record! {
+    /// Ours: one of the two texts of [`LastWords`].
+    pub struct LastWord {
+        pub at: GuestVa,
+        /// Bare: a count of bytes.
+        pub len: u64,
     }
 }
 record! {

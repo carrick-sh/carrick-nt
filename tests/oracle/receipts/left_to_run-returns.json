@@ -1,0 +1,50 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "left_to_run",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "9ab0ed849fb05c4ba402eec27ee379e7ad8152abdc47afd9f5e93165d71848fd",
+    "binary_hash_sha256": "5a5c87268853b403a724c19ff8afde7fc248f0b0067e7019df1845f25fee57e7",
+    "captured_at_utc": "2026-12-29T21:09:29Z",
+    "runs": 20,
+    "took_ms": [
+      12766,
+      13281,
+      13652,
+      14157,
+      13152,
+      13145,
+      13326,
+      15294,
+      13119,
+      13732,
+      15519,
+      12744,
+      13290,
+      15216,
+      13505,
+      12899,
+      13353,
+      13634,
+      13167,
+      14754
+    ]
+  },
+  "execution": {
+    "command": [
+      "left_to_run.exe",
+      "watch"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "the only thread ends itself\r\n    the first slot's function hears 41 on the first thread, both slots say 41 141\r\n    the second slot's function hears 141 on the first thread, both slots say 0 141\r\n    the program's list hears that a thread ends, on the first thread, both slots say 0 0\r\nit still goes on after ten seconds, and is ended from outside\r\n",
+    "stdout_base64": "dGhlIG9ubHkgdGhyZWFkIGVuZHMgaXRzZWxmDQogICAgdGhlIGZpcnN0IHNsb3QncyBmdW5jdGlvbiBoZWFycyA0MSBvbiB0aGUgZmlyc3QgdGhyZWFkLCBib3RoIHNsb3RzIHNheSA0MSAxNDENCiAgICB0aGUgc2Vjb25kIHNsb3QncyBmdW5jdGlvbiBoZWFycyAxNDEgb24gdGhlIGZpcnN0IHRocmVhZCwgYm90aCBzbG90cyBzYXkgMCAxNDENCiAgICB0aGUgcHJvZ3JhbSdzIGxpc3QgaGVhcnMgdGhhdCBhIHRocmVhZCBlbmRzLCBvbiB0aGUgZmlyc3QgdGhyZWFkLCBib3RoIHNsb3RzIHNheSAwIDANCml0IHN0aWxsIGdvZXMgb24gYWZ0ZXIgdGVuIHNlY29uZHMsIGFuZCBpcyBlbmRlZCBmcm9tIG91dHNpZGUNCg==",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

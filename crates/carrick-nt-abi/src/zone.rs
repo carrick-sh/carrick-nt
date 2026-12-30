@@ -1,7 +1,7 @@
 //! The zone in which a machine's clock is.
 //!
 //! Citations:
-//! - Microsoft Learn: GetTimeZoneInformation function, TIME_ZONE_INFORMATION structure
+//! - Microsoft Learn: GetTimeZoneInformation function, TIME_ZONE_INFORMATION structure, DYNAMIC_TIME_ZONE_INFORMATION structure, SYSTEMTIME structure
 
 /// `TIME_ZONE_INFORMATION`.
 ///
@@ -33,9 +33,49 @@ impl TimeZone {
         }
     };
 }
+/// `DYNAMIC_TIME_ZONE_INFORMATION`.
+///
+/// Bare: a name in UTF-16 with zeros behind it.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct NamedTimeZone {
+    pub its: TimeZone,
+    /// What Windows' registry calls it, in every language.
+    pub key: [u16; 128],
+    /// "DynamicDaylightTimeDisabled": not 0 if the user wants no summer.
+    pub no_summer: u32,
+}
+impl NamedTimeZone {
+    pub const UTC: NamedTimeZone = {
+        let mut key = [0; 128];
+        [key[0], key[1], key[2]] = [b'U' as u16, b'T' as u16, b'C' as u16];
+        NamedTimeZone {
+            its: TimeZone::UTC,
+            key,
+            no_summer: 0,
+        }
+    };
+}
+/// `SYSTEMTIME`.
+///
+/// Bare: numbers for people. The first month is 1, and the week begins with Sunday, which is 0.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SystemTime {
+    pub year: u16,
+    pub month: u16,
+    pub weekday: u16,
+    pub day: u16,
+    pub hour: u16,
+    pub minute: u16,
+    pub second: u16,
+    pub millisecond: u16,
+}
 const _: () = {
     use carrick_wire::laid_out;
     use core::mem::offset_of;
+    laid_out(size_of::<NamedTimeZone>() == 432 && offset_of!(NamedTimeZone, key) == 172);
+    laid_out(offset_of!(NamedTimeZone, no_summer) == 428);
     laid_out(size_of::<TimeZone>() == 172 && offset_of!(TimeZone, bias) == 0);
     laid_out(offset_of!(TimeZone, name) == 4 && offset_of!(TimeZone, ends) == 68);
     laid_out(offset_of!(TimeZone, usual) == 84 && offset_of!(TimeZone, name_in_summer) == 88);

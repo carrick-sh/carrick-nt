@@ -13,9 +13,11 @@ use crate::{
 };
 use carrick_arch::Arch;
 use carrick_kernel::{Cx, Finding, Thread};
-use carrick_mem::{NoMemory, Pooled, Ref, Sys};
+use carrick_mem::{Pooled, Ref, Sys};
 use carrick_nt_abi::{NtHandle, NtStatus};
-use carrick_sync::{Alert, Alerts, At, Drain, Ended, Gate, Killed, Level, ObjectL, State, Until};
+use carrick_sync::{
+    Alert, Alerts, At, Current, Drain, Ended, Gate, Killed, Level, ObjectL, State, Until,
+};
 use carrick_wire::{must, wrong};
 use core::{mem, ops::Deref, ptr};
 
@@ -139,7 +141,7 @@ impl<S: Sys> Pooled for Question<S> {
     fn last(&mut self, _: &mut At<'_, Drain>) {}
 }
 impl<S: Sys> Question<S> {
-    fn new(wish: Wish, parts: Parts) -> Question<S> {
+    pub(crate) fn new(wish: Wish, parts: Parts) -> Question<S> {
         Question {
             wish,
             parts,
@@ -162,6 +164,12 @@ impl<S: Sys> Question<S> {
     }
 }
 
+/// Whether a thread has taken an alert out of its word, and hasn't looked yet what it was for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ALook {
+    NotOwed,
+    Owed,
+}
 /// Why a program's wait has no result.
 pub(crate) enum Over {
     Time,
@@ -204,6 +212,10 @@ impl<S: Sys> Stops<S> {
         {
             question.is_answered(at, Answer::HasEnded)
         }
+    }
+    /// The thread leaves its sleep, and looks again at what it waits for. Whoever calls this has changed that before.
+    pub(crate) fn looks_again<H: Level>(at: &mut At<'_, H>, thread: &Thread<S>) {
+        thread.post(at, LOOK)
     }
     /// One more. Gives back how many there were.
     pub(crate) fn stop<H: Level>(&self, at: &mut At<'_, H>) -> Result<Count, NtStatus> {
@@ -274,6 +286,31 @@ impl<S: Sys> Stops<S> {
             }
         }
     }
+    /// For a sleep whose place in its queue counts. The thread has had an alert, and still has that place. **If it's only suspended, it sleeps on there:** a thread that
+    /// sleeps does nothing anyway. If somebody asks, it has to leave, because it can't answer from there.
+    ///
+    /// **After each call the thread has to [`look`](Self::looks), also if it doesn't sleep on.** The alert is gone in both cases, and a wake can still come before the thread
+    /// has left its queue. Then the sleep ends well, and nothing else tells the thread that somebody asks or has suspended it. `owes` says so from here on.
+    pub(crate) fn sleeps_on<H: Level>(
+        &self,
+        at: &mut At<'_, H>,
+        me: &Current<'_, S>,
+        owes: &mut ALook,
+    ) -> bool {
+        if wrong!(ASuspendedThreadLosesItsPlace) {
+            return false;
+        }
+        // As in `looks`: the alert goes first.
+        me.word().take_alert(LOOK);
+        let sleeps_on = (self.0).with(at, |control, _| match control.place {
+            Place::Free | Place::Kept => true,
+            Place::Asked(_) => false,
+        });
+        if sleeps_on || !wrong!(AWakeHidesAQuestion) {
+            *owes = ALook::Owed
+        }
+        sleeps_on
+    }
     /// If somebody asks. The place is free for the next one before the answer is there.
     fn answers(&self, cx: &mut Cx<'_, S>)
     where
@@ -331,7 +368,7 @@ impl<S: Sys> Stops<S> {
     }
     /// The thread of `mine` asks this one, and comes back with the answer. It may be the same thread: then it hears its own alert in the wait
     /// for the answer.
-    fn asks(
+    pub(crate) fn asks(
         &self,
         cx: &mut Cx<'_, S>,
         mine: &Stops<S>,
@@ -346,7 +383,7 @@ impl<S: Sys> Stops<S> {
     /// Windows says something else than for a thread that can't be stopped (`thread_stops.json`).
     const ENDED: Early = Early::Refused(NtStatus::STATUS_UNSUCCESSFUL);
     /// Once this comes back, the thread has the question and an alert for it.
-    fn is_asked(
+    pub(crate) fn is_asked(
         &self,
         cx: &mut Cx<'_, S>,
         mine: &Stops<S>,
@@ -379,7 +416,7 @@ impl<S: Sys> Stops<S> {
         Ok(())
     }
     /// The answer to a question that this one has.
-    fn hears(
+    pub(crate) fn hears(
         &self,
         cx: &mut Cx<'_, S>,
         mine: &Stops<S>,
@@ -498,10 +535,8 @@ where
     let its = me.waitable(&mut cx.at, NtHandle::from_raw(handle))?;
     let its = its.stops()?;
     let parts = <S::A as Arch>::Regs::parts(cx, context, wish)?;
-    let none = |_: NoMemory| NtStatus::STATUS_NO_MEMORY;
     let all = &me.process.kind.questions;
-    let question =
-        Ref::made(&mut cx.at, all, || Question::new(wish, parts), |_| ()).map_err(none)?;
+    let question = Ref::made(&mut cx.at, all, || Question::new(wish, parts), |_| ())?;
     if wish == Wish::Take {
         <S::A as Arch>::Regs::gets(cx, context, parts, &question)?
     }

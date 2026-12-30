@@ -1,18 +1,19 @@
 //! What each call does. Every number that isn't here is counted and refused.
 use crate::{
-    about, children, exception, files, handlers,
+    about::{self, OfAHandle},
+    children, exception, files, handlers,
     memory::{self, Touched},
     mutexes,
-    nt::NtThread,
+    nt::{NtThread, Writable},
     objects::MayEnd,
-    port, reads,
+    pipes, port, reads,
     regs::{AskedRegs, Call, NtRegs},
     stops::{self, Over, Starts, Stops, Wish},
-    threads, timers, turns, waits,
+    tables, threads, timers, turns, waits, watches,
 };
 use carrick_arch::{Access, Arch, PAGE, Pages, UserVa, VaRange};
 use carrick_kernel::{Cx, Kill, Stream, StreamEnd};
-use carrick_mem::{AccessError, MapError, Sys, TouchError, Transfer, UserRange};
+use carrick_mem::{AccessError, MapError, Sys, TakeError, TouchError, Transfer, UserRange};
 use carrick_nt_abi::{IoStatusBlock, NtHandle, NtServiceId, NtStatus};
 use carrick_sync::{Ended, Until};
 use carrick_wire::{
@@ -30,6 +31,15 @@ pub enum Early {
     /// Nor here: it has registers of its own choice now.
     Moved,
 }
+/// Whoever is killed while it stands in line for memory hears nothing of whether there would have been any.
+impl From<TakeError> for Early {
+    fn from(why: TakeError) -> Self {
+        match why {
+            TakeError::NoMemory => NtStatus::STATUS_NO_MEMORY.into(),
+            TakeError::Killed(_) => Early::Dying,
+        }
+    }
+}
 impl From<NtStatus> for Early {
     fn from(why: NtStatus) -> Self {
         Early::Refused(why)
@@ -46,13 +56,17 @@ where
         Some(NtServiceId::NtTerminateProcess) => terminate_process(cx, me, call),
         Some(NtServiceId::NtWriteFile) => write_file(cx, me, call),
         Some(NtServiceId::NtReadFile) => reads::read_file(cx, me, call),
-        Some(NtServiceId::TellsFile) => about::tell_file(cx, me, call),
+        Some(NtServiceId::TellsFile) => about::tell_file(cx, me, call, OfAHandle::numbered),
+        Some(NtServiceId::TellsVolume) => about::tell_file(cx, me, call, OfAHandle::of_a_volume),
         Some(NtServiceId::GoesOn) => exception::goes_on(cx, call.first),
         Some(NtServiceId::NobodyTookIt) => Err(exception::nobody_took_it(cx, me, call.first)),
         Some(NtServiceId::NtClose) => close(cx, me, call),
         Some(NtServiceId::AddsHandler) => handlers::add(cx, me, call),
         Some(NtServiceId::RemovesHandler) => handlers::remove(cx, me, call),
         Some(NtServiceId::NextHandler) => handlers::next(cx, me, call),
+        Some(NtServiceId::AddsTable) => tables::add(cx, me, call),
+        Some(NtServiceId::RemovesTable) => tables::remove(cx, me, call),
+        Some(NtServiceId::FindsTable) => tables::find(cx, me, call),
         Some(NtServiceId::SetsFilter) => handlers::set_filter(cx, me, call),
         Some(NtServiceId::TellsFilter) => handlers::tell_filter(cx, me),
         Some(NtServiceId::MakesThread) => threads::make(cx, me, call, Starts::AtOnce),
@@ -67,6 +81,8 @@ where
         Some(NtServiceId::WaitsForOne) => waits::wait_for_one(cx, me, call),
         Some(NtServiceId::Sleeps) => waits::sleep(cx, me, call),
         Some(NtServiceId::MakesEvent) => waits::make_event(cx, me, call),
+        Some(NtServiceId::MakesSemaphore) => waits::make_semaphore(cx, me, call),
+        Some(NtServiceId::LetsMoreThrough) => waits::lets_more_through(cx, me, call),
         Some(NtServiceId::SetsEvent) => waits::set_event(cx, me, call),
         Some(NtServiceId::WaitsForAny) => waits::wait_for_any(cx, me, call),
         Some(NtServiceId::MakesMutex) => mutexes::make(cx, me, call),
@@ -84,6 +100,13 @@ where
             about::tell_machine(cx, me);
             Ok(())
         }
+        Some(NtServiceId::TellsFreeMemory) => {
+            about::tell_free_memory(cx);
+            Ok(())
+        }
+        Some(NtServiceId::MakesPipe) => pipes::make(cx, me, call),
+        Some(NtServiceId::CancelsCall) => pipes::cancel(cx, me, call),
+        Some(NtServiceId::TellsUse) => about::tell_use(cx, me, call),
         Some(NtServiceId::TellsHandle) => about::tell_handle(cx, me, call),
         Some(NtServiceId::CopiesHandle) => about::copy_handle(cx, me, call),
         Some(NtServiceId::MarksHandle) => about::mark_handle(cx, me, call),
@@ -111,10 +134,13 @@ where
         Some(NtServiceId::ListsFolder) => files::list(cx, me, call),
         Some(NtServiceId::KeepsFolder) => files::keep_folder(cx, me, call),
         Some(NtServiceId::TellsFolder) => files::tell_folder(cx, me, call),
-        // The core has no sleepers by a key yet.
-        Some(NtServiceId::WatchesValue | NtServiceId::WakesWatchers) => Err(Early::Unwritten),
         Some(NtServiceId::TellsTimes) => about::tell_times(cx, me, call),
         Some(NtServiceId::StartsProgram) => children::starts(cx, me, call),
+        Some(NtServiceId::WatchesValue) => watches::watch(cx, me, call),
+        Some(NtServiceId::WakesWatchers) => {
+            watches::wake(cx, me, call);
+            Ok(())
+        }
         None => Err(Early::Unwritten),
     };
     let status = match done {
@@ -158,13 +184,16 @@ fn terminate_process<S: Sys>(
 }
 
 /// `NtClose`. "Closing" this process itself, or this thread, "has no effect" (`GetCurrentProcess`, `GetCurrentThread`).
-fn close<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) -> Result<(), Early> {
+fn close<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) -> Result<(), Early>
+where
+    <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
+{
     let [handle, ..] = call.first;
     let handle = NtHandle::from_raw(handle);
     if [NtHandle::CURRENT_PROCESS, NtHandle::CURRENT_THREAD].contains(&handle) {
         return Ok(());
     }
-    let object = me.process.takes_back(&mut cx.at, handle)?;
+    let object = pipes::close(cx, me, handle)?;
     port::let_go(cx, object)
 }
 
@@ -227,7 +256,8 @@ where
         return Err(Early::Unwritten);
     }
     let [handle, ..] = call.first;
-    let out = me.process.output(&mut cx.at, NtHandle::from_raw(handle))?;
+    let handle = NtHandle::from_raw(handle);
+    let out = me.process.writable(&mut cx.at, handle)?;
     let nowhere = NtStatus::STATUS_ACCESS_VIOLATION;
     let to = if wrong!(StatusBlockCheckedLate) {
         range(block, size_of::<StatusBlock>()).ok_or(nowhere)?
@@ -245,18 +275,23 @@ where
     // so a closed pipe still reports `STATUS_PIPE_CLOSING` even for a bad buffer
     // (`write_to_pipes.json`), while zero-length writes still enter `send_all`.
     if len > 0 {
-        if let Some(out) = &out
-            && out.look(&mut cx.at).broken
-        {
+        let is_broken = match &out {
+            Writable::Output(Some(out)) => out.look(&mut cx.at).broken,
+            Writable::Output(None) => false,
+            Writable::Pipe(end) => end.is_broken(&mut cx.at),
+        };
+        if is_broken {
             return Err(NtStatus::STATUS_PIPE_CLOSING.into());
         }
         probe(cx, buffer, len)?;
     }
-    // Without an output, nobody wants it, and all of it has gone.
-    if let Some(out) = &out {
-        send_all(cx, me.stops(), out, data)?
+    match &out {
+        Writable::Output(Some(out)) => send_all(cx, me.stops(), out, data)?,
+        // Nobody wants it, and all of it has gone.
+        Writable::Output(None) => {}
+        Writable::Pipe(end) => pipes::write(cx, me, end, handle, data)?,
     }
-
+    (me.process.moved).with(&mut cx.at, |moved, _| moved.has_written(len));
     says_how(cx, to, len)
 }
 
@@ -299,9 +334,18 @@ fn read_stack<S: Sys, T: Record>(cx: &mut Cx<'_, S>, stack: Option<UserVa>) -> R
 /// Bare: a count of bytes.
 #[inline(never)]
 pub(crate) fn says_how<S: Sys>(cx: &mut Cx<'_, S>, to: UserRange, len: usize) -> Result<(), Early> {
+    says_status(cx, to, NtStatus::STATUS_SUCCESS, len)
+}
+/// The same with another end that still counts as an answer.
+pub(crate) fn says_status<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    to: UserRange,
+    status: NtStatus,
+    len: usize,
+) -> Result<(), Early> {
     let mut to = Transfer::new(&cx.space, to);
     let done = StatusBlock {
-        status: NtStatus::STATUS_SUCCESS.as_u32().into(),
+        status: status.as_u32().into(),
         information: len as u64,
     };
     sent(done, |from| to.put(&mut cx.at, &cx.me, from)).map_err(|why| not_copied(cx, why))
@@ -395,7 +439,7 @@ fn may_try_again<S: Sys>(
     access: Access,
     why: TouchError,
 ) -> Result<(), Early> {
-    let is_refused = matches!(why, TouchError::Fault) || wrong!(NoMemoryIsAGuard);
+    let is_refused = matches!(why, TouchError::Fault(_)) || wrong!(NoMemoryIsAGuard);
     let is_read = is_refused && access == Access::Read;
     if !is_read || !was_guarded(cx, va)? || wrong!(AGuardStopsAWrite) {
         return Err(not_touched(cx, why));
@@ -453,7 +497,7 @@ fn has_place<S: Sys>(cx: &mut Cx<'_, S>, va: UserVa) -> Result<(), Early> {
             Ok(_) => return Ok(()),
             Err(why) => why,
         };
-        if !matches!(why, TouchError::Fault) {
+        if !matches!(why, TouchError::Fault(_)) {
             return Err(not_touched(cx, why));
         }
         match memory::touched(cx, va, Access::Write) {
@@ -530,7 +574,7 @@ pub(crate) fn not_copied<S: Sys>(cx: &mut Cx<'_, S>, why: AccessError) -> Early 
 }
 fn not_touched<S: Sys>(cx: &mut Cx<'_, S>, why: TouchError) -> Early {
     match why {
-        TouchError::Fault | TouchError::PastTheEnd => NtStatus::STATUS_ACCESS_VIOLATION.into(),
+        TouchError::Fault(_) | TouchError::PastTheEnd => NtStatus::STATUS_ACCESS_VIOLATION.into(),
         TouchError::Killed(_) => Early::Dying,
         TouchError::NoMemory => out_of_memory(cx),
     }

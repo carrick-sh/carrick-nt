@@ -1,0 +1,51 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "left_behind",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "b2be81d759a6bb0a9e16fe01cb3c6fde6fcdfaeb059c4f4721e9032335ee00ef",
+    "binary_hash_sha256": "21e2b1413d5b71ec274f5e17820bc4b8cf46aed09c60c1dcffd219b7c77df10b",
+    "captured_at_utc": "2026-12-29T20:57:59Z",
+    "runs": 20,
+    "took_ms": [
+      12711,
+      13521,
+      15500,
+      13559,
+      14513,
+      13626,
+      15859,
+      17484,
+      16264,
+      17959,
+      15141,
+      14470,
+      14121,
+      13161,
+      16771,
+      15418,
+      14224,
+      15316,
+      15440,
+      16824
+    ]
+  },
+  "execution": {
+    "command": [
+      "left_behind.exe",
+      "watch",
+      "address"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "nobody writes to the address\r\nthe program ends, and waits for the address\r\nit still goes on after ten seconds, and is ended from outside\r\n",
+    "stdout_base64": "bm9ib2R5IHdyaXRlcyB0byB0aGUgYWRkcmVzcw0KdGhlIHByb2dyYW0gZW5kcywgYW5kIHdhaXRzIGZvciB0aGUgYWRkcmVzcw0KaXQgc3RpbGwgZ29lcyBvbiBhZnRlciB0ZW4gc2Vjb25kcywgYW5kIGlzIGVuZGVkIGZyb20gb3V0c2lkZQ0K",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

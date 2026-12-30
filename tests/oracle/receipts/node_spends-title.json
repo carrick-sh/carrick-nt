@@ -1,0 +1,50 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "node_spends",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "1fe9fbd6cf81fd3a11b267e497b99ae5981ba208532c7b1f99187a4c75f7eac4",
+    "binary_hash_sha256": "fc3b2496444f74ef22c48a0014d336a90e442d4017da2e2ad7d89b30dc423453",
+    "captured_at_utc": "2026-12-30T05:05:33Z",
+    "runs": 20,
+    "took_ms": [
+      2712,
+      2987,
+      4557,
+      2964,
+      2928,
+      2804,
+      3673,
+      3038,
+      3726,
+      2642,
+      3008,
+      3231,
+      3593,
+      3011,
+      3282,
+      3546,
+      3416,
+      2589,
+      2687,
+      3110
+    ]
+  },
+  "execution": {
+    "command": [
+      "node_spends.exe",
+      "title"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "a program without a console\r\n  one is set: 0 error 6\r\n  it is: 0 error 6 ``\r\n",
+    "stdout_base64": "YSBwcm9ncmFtIHdpdGhvdXQgYSBjb25zb2xlDQogIG9uZSBpcyBzZXQ6IDAgZXJyb3IgNg0KICBpdCBpczogMCBlcnJvciA2IGBgDQo=",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

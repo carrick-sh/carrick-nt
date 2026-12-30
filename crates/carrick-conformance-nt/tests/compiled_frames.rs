@@ -327,7 +327,9 @@ fn look_at(tool: &Path, name: &str, path: &Path, found: &mut Found) {
             let steps = &mut Steps::for_a_search();
             let up = module.unwind(&mut registers, Handles::Exceptions, steps, &mut read);
             found.places += 1;
-            if up.is_err() || !machine.is_the_caller(&registers) {
+            let is_known = ENDS_THAT_NOBODY_KNOWS.contains(&(name, *at));
+            let is_right = up.is_ok() && machine.is_the_caller(&registers);
+            if is_right == is_known {
                 let why = up.err().map_or(String::new(), |why| format!(": {why}"));
                 found.wrong.push(format!("{name}, {at:#x}, {what}{why}"))
             }
@@ -338,6 +340,12 @@ fn look_at(tool: &Path, name: &str, path: &Path, found: &mut Found) {
     }
 }
 
+/// Here LLVM has made a call the last thing of a function, and jumps through a word at a register and a bit further (`jmp [rax + 8]`). "x64 exception handling" doesn't take that for an epilogue, so nobody
+/// finds the caller, on Windows neither. It's a place where only an exception from outside could come.
+const ENDS_THAT_NOBODY_KNOWS: [(&str, u64); 2] = [
+    ("own_code.exe", 0x1_4000_2673),
+    ("own_code.exe", 0x1_4000_2674),
+];
 #[test]
 fn both_find_the_same_caller() {
     let tool = tool();

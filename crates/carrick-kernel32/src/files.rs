@@ -4,7 +4,7 @@
 use crate::{carrick_tell_handle, gives, says, taken, text, NtReadFile, SetEvent, SetLastError};
 use carrick_nt_abi::{
     file::{FOLDER, READ_ONLY},
-    FileFacts, FolderEntry, GuestVa, HandleKind, IoStatusBlock, NtHandle, NtStatus, Opens,
+    FileFacts, FolderEntry, GuestVa, HandleKind, IoStatusBlock, Lists, NtHandle, NtStatus, Opens,
     Win32Error,
 };
 use carrick_nt_user::{fits, fits_pattern, Opening, Spot, Wants, WholePath, LONGEST_PATH};
@@ -19,7 +19,7 @@ extern "system" {
         folder: NtHandle,
         room: GuestVa,
         len: u32,
-        again: u32,
+        how: Lists,
         to: *mut u64,
     ) -> NtStatus;
     fn carrick_keep_folder(path: *const u16, units: u64) -> NtStatus;
@@ -331,7 +331,7 @@ impl Common {
     }
 }
 /// All of our files are on one drive, and its number is ours.
-const VOLUME: u32 = 0x4e54_0001;
+const VOLUME: u32 = carrick_nt_abi::VOLUME_NUMBER;
 /// `BY_HANDLE_FILE_INFORMATION`.
 ///
 /// Bare: as above.
@@ -476,8 +476,9 @@ pub unsafe extern "system" fn GetFileInformationByHandleEx(
         9 => answers([facts.attributes, 0], to, len),
         // `FileFullDirectoryInfo`, and the same from the beginning.
         14 | 15 => {
+            let how = if class == 14 { Lists::ON } else { Lists::ANEW };
             let mut count = 0;
-            done(carrick_list_folder(file, to, len, class - 14, &mut count))
+            done(carrick_list_folder(file, to, len, how, &mut count))
         }
         // Nobody has written it.
         _ => Err(Win32Error::INVALID_FUNCTION),
@@ -673,7 +674,8 @@ impl Search {
             if self.used >= self.there {
                 let len = size_of_val(&self.entries) as u32;
                 let room = GuestVa::new(self.entries.as_mut_ptr() as u64);
-                let status = carrick_list_folder(self.folder, room, len, 0, &mut self.there);
+                let status =
+                    carrick_list_folder(self.folder, room, len, Lists::ON, &mut self.there);
                 self.used = 0;
                 if let Err(why) = done(status) {
                     self.there = 0;

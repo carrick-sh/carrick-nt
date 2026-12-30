@@ -23,29 +23,36 @@ pub mod service;
 pub mod slots;
 pub mod sockets;
 pub mod status;
+pub mod tables;
 pub mod wire;
 pub mod zone;
 
 // Re-export primary types for ease of use
 pub use error::Win32Error;
-pub use file::{FileFacts, FolderEntry, Opens};
+pub use file::{FileFacts, FolderEntry, Lists, Opens, VOLUME_NUMBER};
 pub use handle::NtHandle;
 pub use handlers::{End, Fails, List, Turn};
 pub use image::{Bytes, Image, NoText, Part, Rva};
-pub use machine::{HandleKind, SystemInfo, VersionInformation};
-pub use memory::{MemoryInformation, PageKind, Protection};
+pub use machine::{
+    HandleKind, ProcessorInformation, StartupInfo, SystemInfo, VersionInformation, VersionWanted,
+};
+pub use memory::{
+    BadProtection, IoCounters, MemoryCounters, MemoryInformation, MemoryStatus, MoreMemoryCounters,
+    PageKind, ProcessUse, Protection,
+};
 pub use pointer::{ByteCount, GuestPtr, GuestVa, UserLength};
 pub use port::OverlappedEntry;
 pub use service::NtServiceId;
 pub use slots::ThreadSlots;
 pub use sockets::{SocketsBegin, SocketsVersion};
 pub use status::NtStatus;
+pub use tables::FunctionTable;
 pub use wire::{
-    AboveStacks, Along, DataNumber, GoesAlong, HearingFile, IoStatusBlock, LoadedImage, NewProgram,
-    Numbers, ObjectAttributes, OurParameters, Peb, ProgramTimes, RtlUserProcessParameters, Teb,
-    UnicodeString,
+    AboveStacks, Along, DataNumber, GoesAlong, HearingFile, IoStatusBlock, LastWord, LastWords,
+    LoadedImage, MissingFunctions, NewProgram, Numbers, ObjectAttributes, OurParameters, Peb,
+    ProgramTimes, RtlUserProcessParameters, Teb, UnicodeString,
 };
-pub use zone::TimeZone;
+pub use zone::{NamedTimeZone, SystemTime, TimeZone};
 
 #[cfg(test)]
 mod tests {

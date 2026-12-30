@@ -2,13 +2,16 @@
 use crate::{
     Folder, Limit,
     launch::{Laid, Parts, Shared, fits, list},
-    libraries::{Found, Installed, Left, Libraries, OURS},
+    libraries::{
+        Found, Gaps, IfMissing, Installed, Left, Libraries, MISSING_AT, MissingFunction, OURS,
+        OrMissing, cut,
+    },
 };
 use carrick::LaunchSpec;
 use carrick_arch::{PAGE, Pages, Rights, UserVa, VaRange};
 use carrick_nt_abi::{
-    AboveStacks, DataNumber, GuestVa, HearingFile, LoadedImage, NtHandle, Numbers, OurParameters,
-    Peb, Rva, Teb, ThreadSlots, UnicodeString,
+    AboveStacks, DataNumber, GuestVa, HearingFile, LastWord, LastWords, LoadedImage,
+    MissingFunctions, NtHandle, Numbers, OurParameters, Peb, Rva, Teb, ThreadSlots, UnicodeString,
 };
 use carrick_nt_payload::{Image, Lie, Part, Region, Start, Stretch, told_at};
 use carrick_nt_user::{AboveStack, Line, REGION as HEAP_LEN, Told, large_name};
@@ -18,7 +21,11 @@ use carrick_pe_loader::{
     Wanted,
 };
 use carrick_wire::{bytes_of, wrong};
-use std::{error::Error, fmt, io, iter};
+use std::{
+    collections::{BTreeMap, btree_map::Entry},
+    error::Error,
+    fmt, io, iter,
+};
 
 /// Where a program's first thread begins, in our `ntdll`. It calls the entry point, and ends itself if that returns. The process ends with its
 /// last thread.
@@ -68,6 +75,7 @@ pub struct Program {
     file: Shared,
     /// Where its file lies, if it's one of its files.
     path: Option<String>,
+    missing: Vec<MissingFunction>,
 }
 impl Program {
     /// Bare: somebody's program, all of its file, and nobody has looked at it yet.
@@ -81,7 +89,7 @@ impl Program {
     ///
     /// Bare: as for [`new`](Program::new).
     pub fn with_files(file: &[u8], files: &Folder) -> Result<Program, BadProgram> {
-        Program::of(file, &[], files, None)
+        Program::of(file, &[], files, None, Gaps::default())
     }
     /// The program whose file lies at this path among these files, such as `C:\app\hello.exe`. **It can name libraries that aren't ours.**
     ///
@@ -96,8 +104,29 @@ impl Program {
     ///
     /// [`Parameters::path`] has to say the same path at each launch.
     pub fn from_files(path: &str, files: &Folder) -> Result<Program, BadProgram> {
+        let if_missing = if wrong!(TheSwitchIsOnByItself) {
+            IfMissing::EndsWhenCalled
+        } else {
+            IfMissing::default()
+        };
+        Program::from_files_if_missing(path, files, if_missing)
+    }
+    /// The same, and you say what happens if its files name functions or libraries that nobody has.
+    ///
+    /// A number of a function in one of **our** libraries stops the start in any case. Ours have other numbers than Windows' own, so nobody would know which function it is.
+    pub fn from_files_if_missing(
+        path: &str,
+        files: &Folder,
+        if_missing: IfMissing,
+    ) -> Result<Program, BadProgram> {
         let its = Installed::of(path, files)?;
-        Program::of(its.file, &its.needs()?, files, Some(path.into()))
+        let mut gaps = Gaps::new(if_missing);
+        let needs = its.needs(&mut gaps)?;
+        Program::of(its.file, &needs, files, Some(path.into()), gaps)
+    }
+    /// Those functions that its files name and nobody has, each once. It's empty unless the program may start without them ([`IfMissing::EndsWhenCalled`]).
+    pub fn missing(&self) -> &[MissingFunction] {
+        &self.missing
     }
     /// Bare: a program's file.
     fn of(
@@ -105,12 +134,18 @@ impl Program {
         more: &[Found<'_>],
         files: &Folder,
         path: Option<String>,
+        gaps: Gaps,
     ) -> Result<Program, BadProgram> {
-        let (layout, bytes) = laid_out(file, more)?;
+        let (layout, bytes, missing) = laid_out(file, more, gaps)?;
         // Whether there's a place for all of it doesn't depend on what it's told.
         layout.list(&Parameters::default())?;
         let file = Shared::of(&bytes, files)?;
-        Ok(Program { layout, file, path })
+        Ok(Program {
+            layout,
+            file,
+            path,
+            missing,
+        })
     }
     /// One more launch. What the program is told goes with it, and not into the file. Nobody hears what the program says, unless you say so.
     pub fn launch(&self, told: &Parameters) -> Result<LaunchSpec, BadProgram> {
@@ -294,7 +329,7 @@ impl fmt::Display for BadProgram {
             BadProgram::ByNumber { library, number } => {
                 write!(
                     f,
-                    "it needs function number {number} of {library}, and we know our functions only by name"
+                    "it needs function number {number} of {library}, and nobody has told us which one that is"
                 )
             }
             BadProgram::NotInTheSystem { library } => {
@@ -452,12 +487,13 @@ fn with_its_list(start: Start, mut parts: Parts) -> Result<(Vec<u8>, Vec<u8>), B
     parts.bytes.extend_from_slice(&list);
     Ok((list, parts.bytes))
 }
-/// What our libraries know of each image, and behind that list the one of those that hear of something, and the paths. The second one is where that other list
-/// begins.
+/// What our libraries know of each image, and behind that list the one of those that hear of something, the one of last words, and all texts. The other two are
+/// where those two lists begin.
 fn list_of(
     images: Vec<(LoadedImage, String)>,
     hears: &[HearingFile],
-) -> Result<(Piece, GuestVa), BadProgram> {
+    missing: &[MissingFunction],
+) -> Result<(Piece, GuestVa, GuestVa), BadProgram> {
     let mut texts = Vec::new();
     let mut bytes = Vec::new();
     let behind = |at: u64, len: Option<usize>| {
@@ -466,7 +502,9 @@ fn list_of(
     };
     let hears_at = images.len().checked_mul(size_of::<LoadedImage>());
     let hears_at = behind(IMAGES_AT, hears_at)?;
-    let texts_at = behind(hears_at, Some(size_of_val(hears)))?;
+    let words_at = behind(hears_at, Some(size_of_val(hears)))?;
+    let words_len = missing.len().checked_mul(size_of::<LastWords>());
+    let texts_at = behind(words_at, words_len)?;
     for (mut image, path) in images {
         let units: Vec<u16> = path.encode_utf16().collect();
         let len = u16::try_from(size_of_val(&units[..])).map_err(|_| BadProgram::Path)?;
@@ -479,6 +517,25 @@ fn list_of(
         texts.extend(units.iter().flat_map(|unit| bytes_of(unit).to_vec()))
     }
     bytes.extend(hears.iter().flat_map(|its| bytes_of(its).to_vec()));
+    let mut says = |text: String| {
+        let at = GuestVa::new(behind(texts_at, Some(texts.len()))?);
+        texts.extend_from_slice(text.as_bytes());
+        let len = text.len() as u64;
+        Ok::<_, BadProgram>(LastWord { at, len })
+    };
+    // What the program says as it ends because of one of them. Each library's name is there once.
+    let mut libraries = BTreeMap::new();
+    for MissingFunction { library, function } in missing {
+        let library = match libraries.entry(library) {
+            Entry::Occupied(its) => *its.get(),
+            Entry::Vacant(its) => *its.insert(says(cut(library))?),
+        };
+        let function = cut(function);
+        let rest =
+            format!(": {function} was called, and nobody has it here. The program ends.\r\n");
+        let rest = says(rest)?;
+        bytes.extend_from_slice(bytes_of(&LastWords { library, rest }))
+    }
     bytes.extend(texts);
     let rights = if wrong!(TheListCanBeWritten) {
         WRITE
@@ -492,7 +549,7 @@ fn list_of(
         begins: Some(Region::Own),
         bytes,
     };
-    Ok((its, GuestVa::new(hears_at)))
+    Ok((its, GuestVa::new(hears_at), GuestVa::new(words_at)))
 }
 /// Who hears of what, while the files are laid out.
 #[derive(Default)]
@@ -553,10 +610,14 @@ impl Hearing {
         })
     }
 }
-/// The second one is what goes into the file.
+/// The second one is what goes into the file, and the third one what nobody has.
 ///
 /// Bare: a program's file, and the bytes of all parts.
-fn laid_out(file: &[u8], more: &[Found<'_>]) -> Result<(Layout, Vec<u8>), BadProgram> {
+fn laid_out(
+    file: &[u8],
+    more: &[Found<'_>],
+    gaps: Gaps,
+) -> Result<(Layout, Vec<u8>, Vec<MissingFunction>), BadProgram> {
     let mut all = Vec::new();
     let mut libraries = Libraries::default();
     let mut images = Vec::new();
@@ -583,8 +644,10 @@ fn laid_out(file: &[u8], more: &[Found<'_>]) -> Result<(Layout, Vec<u8>), BadPro
             .found(its)
             .map_err(|why| why.of_library(&its.name))?
     }
+    libraries.lacks(&gaps);
+    let theirs = &OrMissing(&libraries, &gaps);
     let hears = Some(&mut hearing);
-    let own = lay_out(file, None, Wanted::Program, &libraries, &mut all, hears)?;
+    let own = lay_out(file, None, Wanted::Program, theirs, &mut all, hears)?;
     for its in more {
         let numbers = if wrong!(AllNumbersAreOurs) {
             Numbers::OURS
@@ -593,7 +656,7 @@ fn laid_out(file: &[u8], more: &[Found<'_>]) -> Result<(Layout, Vec<u8>), BadPro
         };
         let at = Some(its.at.as_u64());
         let hears = Some(&mut hearing);
-        let plan = lay_out(its.file, at, Wanted::Library, &libraries, &mut all, hears);
+        let plan = lay_out(its.file, at, Wanted::Library, theirs, &mut all, hears);
         let image = plan.and_then(|plan| loaded(its.file, Wanted::Library, numbers, &plan));
         let image = image.map_err(|why| why.of_library(&its.name))?;
         let path = if wrong!(ALibraryHasOnlyItsName) {
@@ -613,8 +676,18 @@ fn laid_out(file: &[u8], more: &[Found<'_>]) -> Result<(Layout, Vec<u8>), BadPro
         (loaded(file, Wanted::Program, numbers, &own)?, String::new()),
     );
     let images_count = images.len() as u64;
-    let (list, hears_at) = list_of(images, &hearing.all)?;
+    let missing = gaps.functions();
+    let (list, hears_at, words_at) = list_of(images, &hearing.all, &missing)?;
     all.push(list);
+    let mut its_missing = MissingFunctions::default();
+    if !missing.is_empty() {
+        its_missing = MissingFunctions {
+            pages: GuestVa::new(MISSING_AT),
+            words: words_at,
+            count: missing.len() as u64,
+        };
+        all.push(pages_of(&missing))
+    }
     let of_ntdll = |function| {
         let its = (&libraries).resolve("ntdll.dll", ImportSymbolRef::Named(function));
         its.map_err(PeError::Import).map(VirtualAddress::as_u64)
@@ -684,8 +757,30 @@ fn laid_out(file: &[u8], more: &[Found<'_>]) -> Result<(Layout, Vec<u8>), BadPro
         hears: hears_at,
         hears_count: hearing.all.len() as u64,
         heap: GuestVa::new(HEAP_AT),
+        missing: its_missing,
     };
-    Ok((Layout { list, ours }, bytes))
+    Ok((Layout { list, ours }, bytes, missing))
+}
+/// Each has a page that nobody may touch. So the program gets no answer, whatever it does there, and no code of ours has to run for that.
+fn pages_of(missing: &[MissingFunction]) -> Piece {
+    let nobody = Piece {
+        at: MISSING_AT,
+        pages: Pages(missing.len()),
+        rights: None,
+        begins: Some(Region::Nobody),
+        bytes: Vec::new(),
+    };
+    if !wrong!(AMissingFunctionAnswers0) {
+        return nobody;
+    }
+    // `xor eax, eax`, and back.
+    let mut page = vec![0x31, 0xc0, 0xc3];
+    page.resize(PAGE, 0);
+    Piece {
+        rights: rights(PageProtection::ReadExecute),
+        bytes: page.repeat(missing.len()),
+        ..nobody
+    }
 }
 impl Layout {
     /// All parts, and the one that only this launch has: what the program is told.
@@ -857,11 +952,11 @@ fn parts_of(all: &[Piece], lie: Lie) -> Result<Parts, BadProgram> {
 }
 
 /// Adds the parts of a file, each with its own rights. Without a place it goes where its file wants to be. Ours hear of nothing.
-fn lay_out<'f>(
+fn lay_out<'f, P: ExportProvider>(
     file: &'f [u8],
     at: Option<u64>,
     wanted: Wanted,
-    libraries: &Libraries,
+    libraries: P,
     all: &mut Vec<Piece>,
     hears: Option<&mut Hearing>,
 ) -> Result<MappingPlan<'f>, BadProgram> {
@@ -874,7 +969,8 @@ fn lay_out<'f>(
         return Err(BadProgram::DelayImports);
     }
     let len = usize::try_from(plan.total_virtual_size).ok();
-    let len = len.filter(|len| *len <= LARGEST).ok_or(BadProgram::Place)?;
+    let fits = |len: &usize| *len <= LARGEST || wrong!(AnyLengthIsLaidOut);
+    let len = len.filter(fits).ok_or(BadProgram::Place)?;
     let mut whole = vec![0; len];
     plan.apply_to_buffer(file, &mut whole)?;
     if let Some(hears) = hears
@@ -937,8 +1033,8 @@ pub(crate) fn looks_at(more: &[Found<'_>], libraries: &Libraries) -> Result<(), 
         .map(drop)
     })
 }
-/// Its heads may say any length, and here all of it lies in our own memory for a while. No program has asked for more yet.
-const LARGEST: usize = 64 << 20;
+/// Its heads may say any length, and here all of it lies in our own memory for a while. Node's own `node.exe` has 96.3 MiB, and no program has asked for more yet.
+const LARGEST: usize = 128 << 20;
 fn rights(protection: PageProtection) -> Option<Rights> {
     match protection {
         PageProtection::ReadOnly => Some(READ),

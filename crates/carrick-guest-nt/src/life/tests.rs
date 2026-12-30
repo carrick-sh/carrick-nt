@@ -6,9 +6,9 @@ use crate::{
     nt::Nt,
     waits::Waitable,
 };
-use carrick_kernel::{Cx, Used};
+use carrick_kernel::{Cx, Kinds, Used};
 use carrick_ladder::{alone::alone, fake_cpu::FakeCpu};
-use carrick_mem::{NoMemory, Ref};
+use carrick_mem::{Ref, TakeError};
 use carrick_nt_abi::NtStatus;
 use carrick_sync::{At, Top};
 use carrick_wire::{StartError, Ticks};
@@ -35,9 +35,9 @@ fn used(cx: &mut Cx<'_, S>, program: u64, kernel: u64) -> Usage {
     }
 }
 impl Shared for Lives {
-    fn new(at: &mut At<'_, Top>) -> Result<Self, NoMemory> {
+    fn new(kinds: &Kinds<S>, at: &mut At<'_, Top>) -> Result<Self, TakeError> {
         Ok(Lives {
-            nt: Nt::new(at)?,
+            nt: Nt::new(kinds, at)?,
             its: Mutex::new(None),
         })
     }

@@ -1,0 +1,50 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "node_spends",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "1fe9fbd6cf81fd3a11b267e497b99ae5981ba208532c7b1f99187a4c75f7eac4",
+    "binary_hash_sha256": "fc3b2496444f74ef22c48a0014d336a90e442d4017da2e2ad7d89b30dc423453",
+    "captured_at_utc": "2026-12-30T05:08:52Z",
+    "runs": 20,
+    "took_ms": [
+      7003,
+      5867,
+      5135,
+      5040,
+      6892,
+      4433,
+      3605,
+      3259,
+      3321,
+      2869,
+      3743,
+      3726,
+      3709,
+      3711,
+      3252,
+      3338,
+      3031,
+      3215,
+      2795,
+      3415
+    ]
+  },
+  "execution": {
+    "command": [
+      "node_spends.exe",
+      "path"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "a file: needs 1 more than it is, error 8 and 0, it begins with \\\\?\\, a drive and \\ true, and ends as its names are true\r\n  room for all but the zero: 1 more than it is, error 8, something is written false, the same path false\r\n  room for it: 0 more than it is, error 0, something is written true, the same path true\r\n  one letter less: 1 more than it is, error 8, something is written false, the same path false\r\n  room for one letter: 1 more than it is, error 8, something is written false, the same path false\r\n  without the drive: 6 letters less, error 777, it begins with \\ true\r\nthe same with other letters: needs 1 more than it is, error 8 and 0, it begins with \\\\?\\, a drive and \\ true, and ends as its names are true\r\n  room for all but the zero: 1 more than it is, error 8, something is written false, the same path false\r\n  room for it: 0 more than it is, error 0, something is written true, the same path true\r\n  one letter less: 1 more than it is, error 8, something is written false, the same path false\r\n  room for one letter: 1 more than it is, error 8, something is written false, the same path false\r\n  without the drive: 6 letters less, error 777, it begins with \\ true\r\na folder: needs 1 more than it is, error 8 and 0, it begins with \\\\?\\, a drive and \\ true, and ends as its names are true\r\n  room for all but the zero: 1 more than it is, error 8, something is written false, the same path false\r\n  room for it: 0 more than it is, error 0, something is written true, the same path true\r\n  one letter less: 1 more than it is, error 8, something is written false, the same path false\r\n  room for one letter: 1 more than it is, error 8, something is written false, the same path false\r\n  without the drive: 6 letters less, error 777, it begins with \\ true\r\nnul: 0 error 87\r\nno handle: 0 error 6\r\n",
+    "stdout_base64": "YSBmaWxlOiBuZWVkcyAxIG1vcmUgdGhhbiBpdCBpcywgZXJyb3IgOCBhbmQgMCwgaXQgYmVnaW5zIHdpdGggXFw/XCwgYSBkcml2ZSBhbmQgXCB0cnVlLCBhbmQgZW5kcyBhcyBpdHMgbmFtZXMgYXJlIHRydWUNCiAgcm9vbSBmb3IgYWxsIGJ1dCB0aGUgemVybzogMSBtb3JlIHRoYW4gaXQgaXMsIGVycm9yIDgsIHNvbWV0aGluZyBpcyB3cml0dGVuIGZhbHNlLCB0aGUgc2FtZSBwYXRoIGZhbHNlDQogIHJvb20gZm9yIGl0OiAwIG1vcmUgdGhhbiBpdCBpcywgZXJyb3IgMCwgc29tZXRoaW5nIGlzIHdyaXR0ZW4gdHJ1ZSwgdGhlIHNhbWUgcGF0aCB0cnVlDQogIG9uZSBsZXR0ZXIgbGVzczogMSBtb3JlIHRoYW4gaXQgaXMsIGVycm9yIDgsIHNvbWV0aGluZyBpcyB3cml0dGVuIGZhbHNlLCB0aGUgc2FtZSBwYXRoIGZhbHNlDQogIHJvb20gZm9yIG9uZSBsZXR0ZXI6IDEgbW9yZSB0aGFuIGl0IGlzLCBlcnJvciA4LCBzb21ldGhpbmcgaXMgd3JpdHRlbiBmYWxzZSwgdGhlIHNhbWUgcGF0aCBmYWxzZQ0KICB3aXRob3V0IHRoZSBkcml2ZTogNiBsZXR0ZXJzIGxlc3MsIGVycm9yIDc3NywgaXQgYmVnaW5zIHdpdGggXCB0cnVlDQp0aGUgc2FtZSB3aXRoIG90aGVyIGxldHRlcnM6IG5lZWRzIDEgbW9yZSB0aGFuIGl0IGlzLCBlcnJvciA4IGFuZCAwLCBpdCBiZWdpbnMgd2l0aCBcXD9cLCBhIGRyaXZlIGFuZCBcIHRydWUsIGFuZCBlbmRzIGFzIGl0cyBuYW1lcyBhcmUgdHJ1ZQ0KICByb29tIGZvciBhbGwgYnV0IHRoZSB6ZXJvOiAxIG1vcmUgdGhhbiBpdCBpcywgZXJyb3IgOCwgc29tZXRoaW5nIGlzIHdyaXR0ZW4gZmFsc2UsIHRoZSBzYW1lIHBhdGggZmFsc2UNCiAgcm9vbSBmb3IgaXQ6IDAgbW9yZSB0aGFuIGl0IGlzLCBlcnJvciAwLCBzb21ldGhpbmcgaXMgd3JpdHRlbiB0cnVlLCB0aGUgc2FtZSBwYXRoIHRydWUNCiAgb25lIGxldHRlciBsZXNzOiAxIG1vcmUgdGhhbiBpdCBpcywgZXJyb3IgOCwgc29tZXRoaW5nIGlzIHdyaXR0ZW4gZmFsc2UsIHRoZSBzYW1lIHBhdGggZmFsc2UNCiAgcm9vbSBmb3Igb25lIGxldHRlcjogMSBtb3JlIHRoYW4gaXQgaXMsIGVycm9yIDgsIHNvbWV0aGluZyBpcyB3cml0dGVuIGZhbHNlLCB0aGUgc2FtZSBwYXRoIGZhbHNlDQogIHdpdGhvdXQgdGhlIGRyaXZlOiA2IGxldHRlcnMgbGVzcywgZXJyb3IgNzc3LCBpdCBiZWdpbnMgd2l0aCBcIHRydWUNCmEgZm9sZGVyOiBuZWVkcyAxIG1vcmUgdGhhbiBpdCBpcywgZXJyb3IgOCBhbmQgMCwgaXQgYmVnaW5zIHdpdGggXFw/XCwgYSBkcml2ZSBhbmQgXCB0cnVlLCBhbmQgZW5kcyBhcyBpdHMgbmFtZXMgYXJlIHRydWUNCiAgcm9vbSBmb3IgYWxsIGJ1dCB0aGUgemVybzogMSBtb3JlIHRoYW4gaXQgaXMsIGVycm9yIDgsIHNvbWV0aGluZyBpcyB3cml0dGVuIGZhbHNlLCB0aGUgc2FtZSBwYXRoIGZhbHNlDQogIHJvb20gZm9yIGl0OiAwIG1vcmUgdGhhbiBpdCBpcywgZXJyb3IgMCwgc29tZXRoaW5nIGlzIHdyaXR0ZW4gdHJ1ZSwgdGhlIHNhbWUgcGF0aCB0cnVlDQogIG9uZSBsZXR0ZXIgbGVzczogMSBtb3JlIHRoYW4gaXQgaXMsIGVycm9yIDgsIHNvbWV0aGluZyBpcyB3cml0dGVuIGZhbHNlLCB0aGUgc2FtZSBwYXRoIGZhbHNlDQogIHJvb20gZm9yIG9uZSBsZXR0ZXI6IDEgbW9yZSB0aGFuIGl0IGlzLCBlcnJvciA4LCBzb21ldGhpbmcgaXMgd3JpdHRlbiBmYWxzZSwgdGhlIHNhbWUgcGF0aCBmYWxzZQ0KICB3aXRob3V0IHRoZSBkcml2ZTogNiBsZXR0ZXJzIGxlc3MsIGVycm9yIDc3NywgaXQgYmVnaW5zIHdpdGggXCB0cnVlDQpudWw6IDAgZXJyb3IgODcNCm5vIGhhbmRsZTogMCBlcnJvciA2DQo=",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

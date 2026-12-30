@@ -67,6 +67,8 @@ impl Win32Error {
     pub const ALREADY_EXISTS: Self = Self(183);
     /// ERROR_MORE_DATA (234): there is more than there is room for.
     pub const MORE_DATA: Self = Self(234);
+    /// ERROR_TIMEOUT (1460): the time of a call is over.
+    pub const TIMEOUT: Self = Self(1460);
     /// WAIT_TIMEOUT (258).
     pub const WAIT_TIMEOUT: Self = Self(258);
     /// ERROR_MR_MID_NOT_FOUND (317): there are no words for an error with this number.
@@ -81,6 +83,8 @@ impl Win32Error {
     pub const NO_UNICODE_TRANSLATION: Self = Self(1113);
     /// ERROR_NOT_OWNER (288): a thread lets a mutex go that it doesn't have.
     pub const NOT_OWNER: Self = Self(288);
+    /// ERROR_TOO_MANY_POSTS (298): a semaphore would let more waits through than it ever may.
+    pub const TOO_MANY_POSTS: Self = Self(298);
     /// ERROR_FILENAME_EXCED_RANGE (206): a name is too long.
     pub const FILENAME_EXCED_RANGE: Self = Self(206);
     /// ERROR_MUTANT_LIMIT_EXCEEDED (587): a thread has a mutex as often as it can.
@@ -93,10 +97,28 @@ impl Win32Error {
     pub const FILE_CORRUPT: Self = Self(1392);
     /// ERROR_NO_SYSTEM_RESOURCES (1450).
     pub const NO_SYSTEM_RESOURCES: Self = Self(1450);
+    /// ERROR_OPERATION_ABORTED (995): somebody has cancelled it.
+    pub const OPERATION_ABORTED: Self = Self(995);
+    /// ERROR_NOT_FOUND (1168): there is nothing to cancel.
+    pub const NOT_FOUND: Self = Self(1168);
+    /// ERROR_CALL_NOT_IMPLEMENTED (120).
+    pub const CALL_NOT_IMPLEMENTED: Self = Self(120);
+    /// ERROR_BAD_ARGUMENTS (160).
+    pub const BAD_ARGUMENTS: Self = Self(160);
+    /// ERROR_OLD_WIN_VERSION (1150): this isn't the Windows that a program wants.
+    pub const OLD_WIN_VERSION: Self = Self(1150);
+    /// WSAEAFNOSUPPORT (10047): there are no sockets of this address family.
+    pub const SOCKETS_NO_FAMILY: Self = Self(10047);
     /// WSAEFAULT (10014): there is no place for the answer.
     pub const SOCKETS_FAULT: Self = Self(10014);
     /// WSAVERNOTSUPPORTED (10092): a program wants an older version of sockets than there is.
     pub const SOCKETS_VERSION: Self = Self(10092);
+    /// NTE_BAD_FLAGS (0x80090009): a provider of random bytes doesn't know the flag.
+    pub const BAD_PROVIDER_FLAGS: Self = Self(0x8009_0009);
+    /// NTE_PROV_TYPE_NOT_DEF (0x80090017): nobody has such a kind of provider.
+    pub const NO_SUCH_PROVIDER_TYPE: Self = Self(0x8009_0017);
+    /// NTE_KEYSET_NOT_DEF (0x80090019): this machine has no provider with that name.
+    pub const NO_SUCH_PROVIDER: Self = Self(0x8009_0019);
     /// ERROR_MUI_FILE_NOT_FOUND (15100): there are no words in this language.
     pub const MUI_FILE_NOT_FOUND: Self = Self(15100);
     /// ERROR_MUI_FILE_NOT_LOADED (15105): nor would there be any in another one.
@@ -134,7 +156,7 @@ impl Win32Error {
             None => Self::MR_MID_NOT_FOUND,
         }
     }
-    /// The pairs that Windows has said (`rust_asks.json`), and five of our own that it wasn't asked about:
+    /// The pairs that Windows has said (`rust_asks.json`, `first_calls.json`), and five of our own that it wasn't asked about:
     /// `STATUS_INVALID_DEVICE_REQUEST`, `STATUS_FILE_CORRUPT_ERROR`, `STATUS_PROCESS_IS_TERMINATING`, `STATUS_MUTANT_LIMIT_EXCEEDED` and
     /// `STATUS_NAME_TOO_LONG`.
     const fn known(status: NtStatus) -> Option<Self> {
@@ -161,11 +183,14 @@ impl Win32Error {
             }
             NtStatus::STATUS_INSUFFICIENT_RESOURCES => Self::NO_SYSTEM_RESOURCES,
             NtStatus::STATUS_MUTANT_NOT_OWNED => Self::NOT_OWNER,
+            NtStatus::STATUS_SEMAPHORE_LIMIT_EXCEEDED => Self::TOO_MANY_POSTS,
             NtStatus::STATUS_MUTANT_LIMIT_EXCEEDED => Self::MUTANT_LIMIT_EXCEEDED,
             NtStatus::STATUS_NAME_TOO_LONG => Self::FILENAME_EXCED_RANGE,
             NtStatus::STATUS_PIPE_CLOSING => Self::NO_DATA,
             NtStatus::STATUS_GUARD_PAGE_VIOLATION => Self::GUARD_PAGE,
             NtStatus::STATUS_PIPE_BROKEN => Self::BROKEN_PIPE,
+            NtStatus::STATUS_CANCELLED => Self::OPERATION_ABORTED,
+            NtStatus::STATUS_NOT_FOUND => Self::NOT_FOUND,
             NtStatus::STATUS_END_OF_FILE => Self::HANDLE_EOF,
             NtStatus::STATUS_NOT_IMPLEMENTED | NtStatus::STATUS_INVALID_DEVICE_REQUEST => {
                 Self::INVALID_FUNCTION
@@ -205,12 +230,10 @@ impl Win32Error {
             0xc000_00b0 => 233,    // STATUS_PIPE_DISCONNECTED
             0xc000_00bb => 50,     // STATUS_NOT_SUPPORTED
             0xc000_0101 => 145,    // STATUS_DIRECTORY_NOT_EMPTY
-            0xc000_0120 => 995,    // STATUS_CANCELLED
             0xc000_0121 => 5,      // STATUS_CANNOT_DELETE
             0xc000_0135 => 126,    // STATUS_DLL_NOT_FOUND
             0xc000_0139 => 127,    // STATUS_ENTRYPOINT_NOT_FOUND
             0xc000_0194 => 1131,   // STATUS_POSSIBLE_DEADLOCK
-            0xc000_0225 => 1168,   // STATUS_NOT_FOUND
             0xc000_0602 => 1653,   // STATUS_FAIL_FAST_EXCEPTION
             _ => return None,
         }))

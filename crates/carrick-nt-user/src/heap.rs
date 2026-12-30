@@ -15,25 +15,25 @@ use core::num::NonZeroU32;
 /// One word that all threads share. A thread that reads it sees all that whoever wrote it had done before.
 ///
 /// Bare: each user knows what its words mean.
-pub trait Word {
+pub trait Word<T = u64> {
     /// What is there now.
-    fn now(&self) -> u64;
+    fn now(&self) -> T;
     /// It's `to` from now on. Only for a word that nobody else changes.
-    fn is(&self, to: u64);
+    fn is(&self, to: T);
     /// It becomes `to` if it's `was`. Otherwise nothing happens, and it says what is there.
-    fn goes(&self, was: u64, to: u64) -> Result<(), u64>;
+    fn goes(&self, was: T, to: T) -> Result<(), T>;
 }
 /// The model has the same three lines with its own type.
 macro_rules! word {
-    ($of:ty) => {
-        impl Word for $of {
-            fn now(&self) -> u64 {
+    ($of:ty, $holds:ty) => {
+        impl Word<$holds> for $of {
+            fn now(&self) -> $holds {
                 self.load(core::sync::atomic::Ordering::Acquire)
             }
-            fn is(&self, to: u64) {
+            fn is(&self, to: $holds) {
                 self.store(to, core::sync::atomic::Ordering::Release)
             }
-            fn goes(&self, was: u64, to: u64) -> Result<(), u64> {
+            fn goes(&self, was: $holds, to: $holds) -> Result<(), $holds> {
                 use core::sync::atomic::Ordering::{AcqRel, Acquire};
                 self.compare_exchange(was, to, AcqRel, Acquire).map(|_| ())
             }
@@ -46,7 +46,15 @@ macro_rules! word {
 )]
 /// The word that a program's threads share.
 pub type Shared64 = core::sync::atomic::AtomicU64;
-word!(Shared64);
+word!(Shared64, u64);
+#[expect(clippy::disallowed_types, reason = "as above")]
+/// The same with half as many bits.
+pub type Shared32 = core::sync::atomic::AtomicU32;
+word!(Shared32, u32);
+#[cfg(test)]
+word!(loom::sync::atomic::AtomicU64, u64);
+#[cfg(test)]
+word!(loom::sync::atomic::AtomicU32, u32);
 
 /// How long the region is that all short blocks share.
 ///

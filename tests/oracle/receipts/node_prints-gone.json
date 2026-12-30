@@ -1,0 +1,50 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "node_prints",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "e73994cdc0e0c0667732a682979ac325981c4b2b5a825242ff1c7bbb8d20a97a",
+    "binary_hash_sha256": "1d07c0f7a6cc272f4d712369fa38d07f94470b1d049edfa25c415c80b59d89dc",
+    "captured_at_utc": "2026-12-30T01:07:04Z",
+    "runs": 20,
+    "took_ms": [
+      6564,
+      7108,
+      6440,
+      5911,
+      6392,
+      8791,
+      9174,
+      7676,
+      10382,
+      7231,
+      7773,
+      9412,
+      8900,
+      6616,
+      5322,
+      5842,
+      4116,
+      3439,
+      4337,
+      3946
+    ]
+  },
+  "execution": {
+    "command": [
+      "node_prints.exe",
+      "gone"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "a provider is given back: 0\r\n  an event: 6\r\n  given back again: 6\r\nrandom bytes are given back: 1\r\n  some more: 0 error 0x57\r\n  given back again: 0 error 0x57\r\n",
+    "stdout_base64": "YSBwcm92aWRlciBpcyBnaXZlbiBiYWNrOiAwDQogIGFuIGV2ZW50OiA2DQogIGdpdmVuIGJhY2sgYWdhaW46IDYNCnJhbmRvbSBieXRlcyBhcmUgZ2l2ZW4gYmFjazogMQ0KICBzb21lIG1vcmU6IDAgZXJyb3IgMHg1Nw0KICBnaXZlbiBiYWNrIGFnYWluOiAwIGVycm9yIDB4NTcNCg==",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

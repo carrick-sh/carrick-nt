@@ -16,7 +16,7 @@ use crate::{
 };
 use carrick_arch::Arch;
 use carrick_kernel::{Cx, Kernel, Usage};
-use carrick_mem::{NoMemory, Pooled, Ref, Sys, Transfer};
+use carrick_mem::{Pooled, Ref, Sys, Transfer};
 use carrick_nt_abi::{NtHandle, NtStatus, ProgramTimes};
 use carrick_sync::{
     At, Drain, Ended, Gate, Level, ObjectL, State, Until, Watch, Watched, wait_any,
@@ -40,6 +40,34 @@ pub(crate) enum After {
     Stays,
     /// It's reset at once, so it lets only one thread go: an "auto-reset event object".
     IsReset,
+    /// It lets as many go as are left, and is reset after the last: a "semaphore object".
+    Counts(Counts),
+}
+/// How many waits a semaphore lets through.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Counts {
+    /// Bare: a count of waits.
+    left: u32,
+    /// Nobody ever gives it more than so many.
+    ///
+    /// Bare: a count of waits.
+    most: u32,
+}
+impl Counts {
+    /// "This value must be greater than or equal to zero and less than or equal to lMaximumCount", and that one "must be greater than zero".
+    ///
+    /// Bare: two counts, as a program says them.
+    pub(crate) fn of(left: i32, most: i32) -> Result<Counts, NtStatus> {
+        let is_right = 0 <= left && left <= most && most > 0;
+        if !is_right && !wrong!(ASemaphoreCanBeAnything) {
+            return Err(NtStatus::STATUS_INVALID_PARAMETER);
+        }
+        let [left, most] = [left, most].map(i32::cast_unsigned);
+        Ok(Counts { left, most })
+    }
+    fn is(self) -> Is {
+        if self.left > 0 { Is::Set } else { Is::NotSet }
+    }
 }
 /// What a thread has ended with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -72,6 +100,27 @@ impl<S: Sys> Signal<S> {
             life: None,
         }
     }
+    fn counts(&mut self, counts: Counts) {
+        self.is = counts.is();
+        self.after = After::Counts(counts)
+    }
+    /// Lets so many more through, or nobody if that is more than there may be. The answer is how many it would have let through before.
+    ///
+    /// Bare: counts of waits, the first one as a program says it.
+    pub(crate) fn lets_through(&mut self, more: i32) -> Result<u32, NtStatus> {
+        let After::Counts(counts) = self.after else {
+            return Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH);
+        };
+        if more <= 0 && !wrong!(ASemaphoreTakesNothing) {
+            return Err(NtStatus::STATUS_INVALID_PARAMETER);
+        }
+        let left = counts.left.saturating_add(more.cast_unsigned());
+        if left > counts.most && !wrong!(ASemaphoreHasNoMost) {
+            return Err(NtStatus::STATUS_SEMAPHORE_LIMIT_EXCEEDED);
+        }
+        self.counts(Counts { left, ..counts });
+        Ok(counts.left)
+    }
     pub(crate) fn mutex_mut(&mut self) -> Result<&mut Mutex<S>, NtStatus> {
         (self.mutex.as_mut()).ok_or(NtStatus::STATUS_OBJECT_TYPE_MISMATCH)
     }
@@ -92,8 +141,15 @@ impl<S: Sys> State for Signal<S> {
         if let Some(its) = &mut self.mutex {
             return its.goes_to(*who);
         }
-        if self.after == After::IsReset && !wrong!(AnEventLetsEveryoneGo) {
-            self.is = Is::NotSet
+        match self.after {
+            After::Stays => {}
+            After::IsReset if wrong!(AnEventLetsEveryoneGo) => {}
+            After::Counts(_) if wrong!(ASemaphoreCountsNobody) => {}
+            After::IsReset => self.is = Is::NotSet,
+            After::Counts(counts) => self.counts(Counts {
+                left: counts.left.saturating_sub(1),
+                ..counts
+            }),
         }
         Got::Done
     }
@@ -113,6 +169,7 @@ enum What<S: Sys> {
         ThreadNr,
     ),
     Event(Gate<Signal<S>, ObjectL, S>),
+    Semaphore(Gate<Signal<S>, ObjectL, S>),
     /// One without a name, or with one.
     Mutex(Gate<Signal<S>, ObjectL, S>, Option<ObjectName<S>>),
     /// [`timers`](crate::timers) says why it's an object of its own.
@@ -123,7 +180,11 @@ pub(crate) struct Waitable<S: Sys>(What<S>);
 impl<S: Sys> Pooled for Waitable<S> {
     fn last(&mut self, at: &mut At<'_, Drain>) {
         match &self.0 {
-            What::Thread(..) | What::Process(..) | What::Event(_) | What::Mutex(..) => {}
+            What::Thread(..)
+            | What::Process(..)
+            | What::Event(_)
+            | What::Semaphore(_)
+            | What::Mutex(..) => {}
             What::Timer(_) if wrong!(ATimerRunsForEver) => {}
             What::Timer(its) => Timer::sets(its, at, To::Stop),
         }
@@ -149,9 +210,11 @@ impl<S: Sys> Waitable<S> {
     pub(crate) fn process_number(&self) -> Result<ThreadNr, NtStatus> {
         match &self.0 {
             What::Process(.., number) => Ok(*number),
-            What::Thread(..) | What::Event(_) | What::Timer(_) | What::Mutex(..) => {
-                Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH)
-            }
+            What::Thread(..)
+            | What::Event(_)
+            | What::Semaphore(_)
+            | What::Timer(_)
+            | What::Mutex(..) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
         }
     }
     /// The program begins now.
@@ -191,11 +254,20 @@ impl<S: Sys> Waitable<S> {
     pub(crate) fn name(&self) -> Option<&ObjectName<S>> {
         match &self.0 {
             What::Mutex(_, name) => name.as_ref(),
-            What::Thread(..) | What::Process(..) | What::Event(_) | What::Timer(_) => None,
+            What::Thread(..)
+            | What::Process(..)
+            | What::Event(_)
+            | What::Semaphore(_)
+            | What::Timer(_) => None,
         }
     }
     pub(crate) fn event(is: Is, after: After) -> Waitable<S> {
         Waitable(What::Event(Gate::new(Signal::new(is, after))))
+    }
+    /// It lets so many waits through.
+    pub(crate) fn semaphore(counts: Counts) -> Waitable<S> {
+        let signal = Signal::new(counts.is(), After::Counts(counts));
+        Waitable(What::Semaphore(Gate::new(signal)))
     }
     /// What a wait for it waits for.
     pub(crate) fn signal(&self) -> &Gate<Signal<S>, ObjectL, S> {
@@ -203,6 +275,7 @@ impl<S: Sys> Waitable<S> {
             What::Thread(signal, ..)
             | What::Process(signal, ..)
             | What::Event(signal)
+            | What::Semaphore(signal)
             | What::Mutex(signal, _) => signal,
             What::Timer(its) => &its.signal,
         }
@@ -218,9 +291,11 @@ impl<S: Sys> Waitable<S> {
     pub(crate) fn itself(&self) -> Result<&Itself<S>, NtStatus> {
         match &self.0 {
             What::Thread(.., its) => Ok(its),
-            What::Process(..) | What::Event(_) | What::Timer(_) | What::Mutex(..) => {
-                Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH)
-            }
+            What::Process(..)
+            | What::Event(_)
+            | What::Semaphore(_)
+            | What::Timer(_)
+            | What::Mutex(..) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
         }
     }
     pub(crate) fn of(timer: Ref<Timer<S>>) -> Waitable<S> {
@@ -229,9 +304,11 @@ impl<S: Sys> Waitable<S> {
     pub(crate) fn timer(&self) -> Result<&Ref<Timer<S>>, NtStatus> {
         match &self.0 {
             What::Timer(its) => Ok(its),
-            What::Thread(..) | What::Process(..) | What::Event(_) | What::Mutex(..) => {
-                Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH)
-            }
+            What::Thread(..)
+            | What::Process(..)
+            | What::Event(_)
+            | What::Semaphore(_)
+            | What::Mutex(..) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
         }
     }
     /// Somebody has said how it ends. The first one is right.
@@ -509,6 +586,36 @@ where
     let is = if is != 0 { Is::Set } else { Is::NotSet };
     gets_a_handle(cx, me, Waitable::event(is, after))
 }
+/// `CreateSemaphore`: how many waits it lets through, and how many it may ever have. Its maker gets a handle.
+pub(crate) fn make_semaphore<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    call: &Call,
+) -> Result<(), Early>
+where
+    <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
+{
+    let [left, most, ..] = call.first.map(low_half);
+    let counts = Counts::of(left.cast_signed(), most.cast_signed())?;
+    gets_a_handle(cx, me, Waitable::semaphore(counts))
+}
+/// `ReleaseSemaphore`: a handle, and how many more waits it lets through. As many of those who wait go at once. The answer is how many it would have let
+/// through before.
+pub(crate) fn lets_more_through<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    call: &Call,
+) -> Result<(), Early>
+where
+    <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
+{
+    let [handle, more, ..] = call.first;
+    let its = me.waitable(&mut cx.at, NtHandle::from_raw(handle))?;
+    let more = low_half(more).cast_signed();
+    let before = (its.signal()).with(&mut cx.at, |signal, _| signal.lets_through(more))?;
+    cx.regs().gives([before.into(), 0]);
+    Ok(())
+}
 fn gets_a_handle<S: Sys>(
     cx: &mut Cx<'_, S>,
     me: &NtThread<S>,
@@ -517,9 +624,8 @@ fn gets_a_handle<S: Sys>(
 where
     <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
 {
-    let none = |_: NoMemory| NtStatus::STATUS_NO_MEMORY;
-    let its = Ref::new(&mut cx.at, &me.process.kind.waitables, its).map_err(none)?;
-    let room = Room::new(&mut cx.at).map_err(none)?;
+    let its = Ref::new(&mut cx.at, &me.process.kind.waitables, its)?;
+    let room = Room::new(&mut cx.at)?;
     let all = &me.process.handles;
     let handle = all.with(&mut cx.at, |all, _| all.add(room, Object::Waitable(its)))?;
     cx.regs().gives([handle.as_u64(), 0]);
@@ -540,9 +646,9 @@ where
     } else {
         After::IsReset
     };
-    let its = Timer::new(me.process.kind, &mut cx.at, after);
-    let its = its.map_err(|_| NtStatus::STATUS_NO_MEMORY)?;
-    let its = its.ok_or(NtStatus::STATUS_INSUFFICIENT_RESOURCES)?;
+    let container = cx.process().container().clone();
+    let its = Timer::new(me.process.kind, &mut cx.at, container, after);
+    let its = its?.ok_or(NtStatus::STATUS_INSUFFICIENT_RESOURCES)?;
     gets_a_handle(cx, me, Waitable::of(its))
 }
 /// `SetWaitableTimer`: a handle, when it comes, and how many milliseconds later once more. "The time is in 100 nanosecond intervals. Positive

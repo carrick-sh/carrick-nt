@@ -41,6 +41,17 @@ impl PageKind {
 }
 /// `PAGE_GUARD`.
 const GUARD: u32 = 0x100;
+/// `PAGE_TARGETS_INVALID`, and `PAGE_TARGETS_NO_UPDATE` for `VirtualProtect`: which places in the page a call through a pointer may lead to. Our CPUs don't look at that, for any program. So the
+/// bit changes nothing, and nobody sees it afterwards (`node_prints.json`).
+const TARGETS: u32 = 0x4000_0000;
+/// Why a page can't have what a program wants.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum BadProtection {
+    /// It's none of the eight.
+    Unknown,
+    /// Nothing can run there, so nothing leads there either.
+    HasNoTargets,
+}
 /// The protection of a page.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct Protection {
@@ -67,6 +78,20 @@ impl Protection {
         let is_guard = raw & GUARD != 0;
         let makes_sense = !is_guard || kind != PageKind::Nothing;
         makes_sense.then_some(Protection { kind, is_guard })
+    }
+    /// As a program asks for it in a call.
+    ///
+    /// Bare: what the program has said.
+    pub fn asked(raw: u32) -> Result<Self, BadProtection> {
+        let its = Self::from_raw(raw & !TARGETS).ok_or(BadProtection::Unknown)?;
+        let runs = match its.kind {
+            PageKind::Run | PageKind::RunRead | PageKind::RunWrite | PageKind::RunCopy => true,
+            PageKind::Nothing | PageKind::Read | PageKind::Write | PageKind::Copy => false,
+        };
+        if raw & TARGETS != 0 && !runs {
+            return Err(BadProtection::HasNoTargets);
+        }
+        Ok(its)
     }
     /// Bare: as a program sees it.
     pub const fn as_u32(self) -> u32 {
@@ -133,6 +158,106 @@ const _: () = {
     assert!(offset_of!(MemoryInformation, kind) == 40);
 };
 
+/// `MEMORYSTATUSEX`.
+///
+/// Bare: a count of percents, and counts of bytes, as the page has them.
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub struct MemoryStatus {
+    /// How long it is, says whoever asks.
+    pub len: u32,
+    /// So many hundredths of the memory are in use.
+    pub load: u32,
+    pub memory: u64,
+    pub free_memory: u64,
+    /// What may be committed at most.
+    pub commits: u64,
+    pub free_commits: u64,
+    pub addresses: u64,
+    pub free_addresses: u64,
+    /// "Reserved. This value is always 0."
+    pub extended: u64,
+}
+impl MemoryStatus {
+    /// Bare: a count of bytes. Whoever says another one gets an error.
+    pub const LEN: u32 = size_of::<MemoryStatus>() as u32;
+}
+const _: () = {
+    assert!(MemoryStatus::LEN == 64);
+    assert!(offset_of!(MemoryStatus, extended) == 56);
+};
+
+/// Our own: what a process has used until now.
+///
+/// Bare: counts of bytes, a count, and times in units of 100 ns.
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub struct ProcessUse {
+    /// Its pages that are there now.
+    pub there: u64,
+    /// The most that were there at once.
+    pub most_there: u64,
+    /// All that it holds, with what the kernel needs to find its pages.
+    pub holds: u64,
+    /// How often it touched a page that the kernel had to bring.
+    pub brought: u64,
+    /// How long it has run its own instructions.
+    pub in_program: u64,
+    /// How long the kernel has worked for it.
+    pub in_kernel: u64,
+    /// How often it has read something, and how often it has written something.
+    pub reads: u64,
+    pub writes: u64,
+    /// How many bytes that were.
+    pub read: u64,
+    pub written: u64,
+}
+
+/// `IO_COUNTERS`.
+///
+/// Bare: counts, and the last three are of bytes.
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub struct IoCounters {
+    pub reads: u64,
+    pub writes: u64,
+    pub others: u64,
+    pub read: u64,
+    pub written: u64,
+    pub moved_otherwise: u64,
+}
+/// `PROCESS_MEMORY_COUNTERS`.
+///
+/// Bare: counts, as the page has them, and all but the first two are of bytes.
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub struct MemoryCounters {
+    pub len: u32,
+    pub faults: u32,
+    pub most_there: u64,
+    pub there: u64,
+    pub most_paged: u64,
+    pub paged: u64,
+    pub most_unpaged: u64,
+    pub unpaged: u64,
+    pub taken: u64,
+    pub most_taken: u64,
+}
+/// `PROCESS_MEMORY_COUNTERS_EX`. Windows knows a newer one with two more numbers, and nobody on our way asks for them.
+///
+/// Bare: a count of bytes.
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub struct MoreMemoryCounters {
+    pub its: MemoryCounters,
+    pub own: u64,
+}
+const _: () = {
+    assert!(size_of::<MemoryCounters>() == 72);
+    assert!(offset_of!(MemoryCounters, there) == 16);
+    assert!(offset_of!(MoreMemoryCounters, own) == 72);
+};
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -152,6 +277,7 @@ mod tests {
         }
         for none in [0, 3, 0x100, 0x101, 0x104 | 0x200, 0x8000_0000] {
             assert_eq!(Protection::from_raw(none), None);
+            assert_eq!(Protection::asked(none), Err(BadProtection::Unknown));
         }
     }
 }

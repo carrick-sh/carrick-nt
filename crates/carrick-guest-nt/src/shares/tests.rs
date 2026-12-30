@@ -6,9 +6,9 @@ use crate::{
     stops::Starts,
     waits::{After, Is, Waitable},
 };
-use carrick_kernel::Cx;
+use carrick_kernel::{Cx, Kinds};
 use carrick_ladder::alone::alone;
-use carrick_mem::{NoMemory, Ref, Sys};
+use carrick_mem::{Ref, Sys, TakeError};
 use carrick_sync::{At, Top};
 use carrick_wire::StartError;
 use std::vec::Vec;
@@ -20,8 +20,8 @@ const TIMES: u32 = 50;
 
 struct Numbered(Nt<S>);
 impl Shared for Numbered {
-    fn new(at: &mut At<'_, Top>) -> Result<Self, NoMemory> {
-        Ok(Numbered(Nt::new(at)?))
+    fn new(kinds: &Kinds<S>, at: &mut At<'_, Top>) -> Result<Self, TakeError> {
+        Ok(Numbered(Nt::new(kinds, at)?))
     }
     fn does(&'static self, cx: &mut Cx<'_, S>, what: &[u8]) -> Result<(), StartError> {
         let nt = &self.0;

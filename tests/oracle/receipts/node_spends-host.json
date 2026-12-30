@@ -1,0 +1,50 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "node_spends",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "1fe9fbd6cf81fd3a11b267e497b99ae5981ba208532c7b1f99187a4c75f7eac4",
+    "binary_hash_sha256": "fc3b2496444f74ef22c48a0014d336a90e442d4017da2e2ad7d89b30dc423453",
+    "captured_at_utc": "2026-12-30T05:07:04Z",
+    "runs": 20,
+    "took_ms": [
+      3445,
+      3399,
+      3282,
+      3228,
+      3120,
+      3085,
+      3677,
+      3053,
+      2976,
+      2841,
+      2988,
+      2965,
+      4187,
+      4440,
+      4314,
+      3862,
+      4147,
+      3762,
+      5309,
+      5773
+    ]
+  },
+  "execution": {
+    "command": [
+      "node_spends.exe",
+      "host"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "the machine's name, before anybody begins with sockets: -1 error 10093\r\nafterwards (0): 0 error 0, it has letters true\r\n  nobody has touched the rest: true\r\n  room for all but the zero: -1 error 10014, something is written false, the same name false\r\n  room for it: 0 error 0, something is written true, the same name true\r\n  room for one letter: -1 error 10014, something is written false, the same name false\r\n  no room: -1 error 10014, something is written false, the same name false\r\n  less than that: -1 error 10014, something is written false, the same name false\r\n  no place: -1 error 10014\r\n",
+    "stdout_base64": "dGhlIG1hY2hpbmUncyBuYW1lLCBiZWZvcmUgYW55Ym9keSBiZWdpbnMgd2l0aCBzb2NrZXRzOiAtMSBlcnJvciAxMDA5Mw0KYWZ0ZXJ3YXJkcyAoMCk6IDAgZXJyb3IgMCwgaXQgaGFzIGxldHRlcnMgdHJ1ZQ0KICBub2JvZHkgaGFzIHRvdWNoZWQgdGhlIHJlc3Q6IHRydWUNCiAgcm9vbSBmb3IgYWxsIGJ1dCB0aGUgemVybzogLTEgZXJyb3IgMTAwMTQsIHNvbWV0aGluZyBpcyB3cml0dGVuIGZhbHNlLCB0aGUgc2FtZSBuYW1lIGZhbHNlDQogIHJvb20gZm9yIGl0OiAwIGVycm9yIDAsIHNvbWV0aGluZyBpcyB3cml0dGVuIHRydWUsIHRoZSBzYW1lIG5hbWUgdHJ1ZQ0KICByb29tIGZvciBvbmUgbGV0dGVyOiAtMSBlcnJvciAxMDAxNCwgc29tZXRoaW5nIGlzIHdyaXR0ZW4gZmFsc2UsIHRoZSBzYW1lIG5hbWUgZmFsc2UNCiAgbm8gcm9vbTogLTEgZXJyb3IgMTAwMTQsIHNvbWV0aGluZyBpcyB3cml0dGVuIGZhbHNlLCB0aGUgc2FtZSBuYW1lIGZhbHNlDQogIGxlc3MgdGhhbiB0aGF0OiAtMSBlcnJvciAxMDAxNCwgc29tZXRoaW5nIGlzIHdyaXR0ZW4gZmFsc2UsIHRoZSBzYW1lIG5hbWUgZmFsc2UNCiAgbm8gcGxhY2U6IC0xIGVycm9yIDEwMDE0DQo=",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

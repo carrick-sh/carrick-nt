@@ -124,6 +124,10 @@ carrick_wire::mistakes! {
     ATextIsAFunction => ["carrick-nt-user a_function_has_its_exact_name" says "a text is no function"];
     /// A name belongs to a function behind the last one.
     ATableHasNoEnd => ["carrick-nt-user a_function_has_its_exact_name" says "there is no such number"];
+    /// A library's first function has the number 5, and whoever asks for 5 gets the sixth.
+    NumbersBeginAtNothing => ["carrick-nt-user a_function_has_a_number" says "the number is the library's own"];
+    /// A library sends a program on to one that sends it on again.
+    OnceIsEnough => ["carrick-nt-user a_program_is_sent_on" says "it's sent on 16 times"];
     /// A text has as many letters as there is room for, and its zero is written behind that.
     TheZeroNeedsNoRoom => ["carrick-nt-user a_text_needs_room_for_its_zero" says "with its zero"];
     /// A path that only begins like the folder is a path into it.
@@ -172,6 +176,8 @@ carrick_wire::mistakes! {
     APairComesWhole => ["carrick-nt-user half_of_a_pair_may_come" says "the first half is missing"];
     /// A program only asks how much room it needs, and gets the text all the same, at null.
     AQuestionForRoomWrites => ["carrick-nt-user a_question_for_the_room_writes_nothing" says "it has written"];
+    /// A flag that changes nothing makes a damaged letter an error.
+    EveryFlagIsStrict => ["carrick-nt-user only_the_strict_flag_counts" says "a damaged text, and the flags 0x1"];
     /// A text is so long that the count doesn't fit into the program's `int`.
     ACountMayBeNegative => ["carrick-nt-user a_count_is_never_negative" says "a count that no program understands"];
     /// A program wants to hear of a damaged text, and doesn't.
@@ -192,6 +198,8 @@ carrick_wire::mistakes! {
     ASetNeedsNoNumber => ["carrick-nt-user a_set_has_a_number" says "api-ms-win-core-synch-l1-2- is a set"];
     /// A thread wants to watch 8 bytes, and only the first 4 are.
     HalfOfItIsWatched => ["carrick-nt-user only_some_widths_can_be_watched" says "8 bytes"];
+    /// A value of 8 bytes changes in its upper half, and whoever watches it sleeps on.
+    OnlyTheFirstPartCounts => ["carrick-nt-user only_its_own_bytes_count" says "8 bytes at 0, and byte 4"];
     /// A program knows only version 1.1 of sockets, and is told to use 2.2.
     AnyVersionIsTheHighest => ["carrick-nt-user a_program_gets_a_version_that_it_knows" says "version 1.1"];
     /// A program that knows only version 1.1 hears that it may open no socket.
@@ -249,4 +257,150 @@ carrick_wire::mistakes! {
     WhoHasNotBegunHearsOfTheEnd => ["carrick-nt-user who_has_begun_hears_of_the_end" says "it hasn't begun"];
     /// The last thread returns. The functions in the lists have heard of its end, and then they hear of the program's.
     AListHearsOfTheLastThreadTwice => ["carrick-nt-user only_entry_points_hear_that_nobody_is_left" says "a list hears of it too"];
+    /// A program reads at the address of a function that nobody has, and hears of an ordinary exception.
+    OnlyACallTouchesIt => ["carrick-nt-user a_missing_function_is_known_by_its_page" says "a read is no answer either"];
+    /// Whatever fails above those pages counts as a missing function.
+    EverythingAboveIsMissing => ["carrick-nt-user a_missing_function_is_known_by_its_page" says "there is nothing behind the last one"];
+    /// A file names a function of `ws2_32.dll` by its number, and gets the one before it in our list.
+    ANumberIsItsNeighbour => ["carrick-nt-user a_number_is_what_windows_says" says "another function"];
+    /// A condition for two fields at once goes to the lower one.
+    TheLowerFieldCounts => ["carrick-nt-user a_version_is_compared_as_on_windows" says "mask of nothing, major and minor equal"];
+    /// A program asks for Windows 11 at least, and hears yes.
+    EveryVersionIsRight => ["carrick-nt-user a_version_is_compared_as_on_windows" says "at least 10.1.0"];
+    /// Windows was asked about "greater" only for the major version with the minor one. A program asks it for others, and hears yes or no.
+    GreaterIsAskedOfAll => ["carrick-nt-user what_nobody_has_asked_is_refused" says "nobody has asked Windows"];
+    /// This Windows is 10.0, and a program that asks whether it's greater than that hears no. That would make sense, and Windows says yes.
+    TheSameIsNeverGreater => ["carrick-nt-user a_version_is_compared_as_on_windows" says "greater 10.0.0"];
+    /// A thread takes a critical section that another one has.
+    TwoHaveOneSection => ["carrick-nt-user section::model::two_threads_never_have_one_section" says "two had it at once"];
+    /// A thread has a critical section and wants it once more. It waits for itself, for good.
+    AnOwnerWaitsForItself => ["carrick-nt-user section::model::two_threads_never_have_one_section" says "deadlock"];
+    /// A thread is woken, finds the section taken, and waits again. The section still says that somebody is on the way, so nobody is ever woken again.
+    WhoComesIsntForgotten => ["carrick-nt-user section::model::whoever_finds_it_taken_waits_again" says "the count isn't as at the beginning"];
+    /// One thread has been woken and hasn't looked yet, and the next one that leaves takes another one off the count.
+    EachLeaveWakesOne => ["carrick-nt-user section::model::whoever_finds_it_taken_waits_again" says "deadlock"];
+    /// A thread has left a section, and another one has given its memory back. Then the first one writes there.
+    WhoLeavesTouchesItLater => ["carrick-nt-user section::model::nobody_touches_a_section_that_is_gone" says "somebody has touched it"];
+    /// A thread takes a small lock that somebody has.
+    ALockIsNeverTaken => ["carrick-nt-user small::model::one_has_a_lock_alone_or_all_share_it" says "somebody has it alone, and it's shared"];
+    /// Threads come and share a small lock all the time, and the one that waits to have it alone never gets it.
+    ASharerPassesWhoWaits => ["carrick-nt-user a_lock_says_who_may_share_it" says "one waits to have it alone"];
+    /// The count of those who have come to wait is taken for some that share a small lock, so nobody is the last one.
+    ACountKeepsALock => ["carrick-nt-user small::model::the_last_one_wakes_all_that_wait" says "deadlock"];
+    /// The last one gives a small lock back, and tells nobody.
+    ALockIsGivenBackInSilence => ["carrick-nt-user small::model::the_last_one_wakes_all_that_wait" says "deadlock"];
+    /// A thread has given back its lock and doesn't sleep yet. The wake comes just then, and the thread sleeps for good.
+    AWakeLeavesTheNumber => ["carrick-nt-user small::model::a_wake_before_the_sleep_isnt_lost" says "deadlock"];
+    /// Nobody waits for a condition any more, and it isn't 0.
+    AConditionStaysUsed => ["carrick-nt-user small::model::the_last_of_a_round_meets_the_first_of_the_next" says "the condition isn't as at the beginning"];
+    /// Whoever wakes all wakes the first one only.
+    AWakeForAllIsForOne => ["carrick-nt-user small::model::a_wake_for_all_is_for_those_who_share_too" says "deadlock"];
+    /// One whose time is over leaves the condition as if nobody waited any more.
+    WhoIsLateGoesAsTheLast => ["carrick-nt-user small::model::a_time_that_ends_meets_a_wake" says "deadlock"];
+    /// Two threads do the work that is done once.
+    TwoDoTheWork => ["carrick-nt-user small::model::work_is_done_once" says "nobody else can end it"];
+    /// The work has failed, and the next one hears that it's done.
+    FailedWorkIsDone => ["carrick-nt-user small::model::work_is_done_once" says "nobody has done it"];
+    /// The work is done, and those who wait for it sleep on.
+    WorkEndsInSilence => ["carrick-nt-user small::model::work_is_done_once" says "deadlock"];
+    /// A thread ends while another one gives a slot back, and the program's function gets the same value twice. A program would free it twice.
+    TwoAreToldOneValue => ["carrick-nt-user told::model::a_value_is_told_once" says "a value is told so often"];
+    /// A thread ends, and the slot's function finds nothing in the slot.
+    ASlotIsEmptyInItsFunction => ["carrick-nt-user a_thread_tells_its_values" says "who is told what"];
+    /// A slot goes back, and only the first thread's value in it is told.
+    OnlyOneThreadIsTold => ["carrick-nt-user a_slot_tells_the_values_of_all" says "who is told what"];
+    /// A slot's function sets the value again as its thread ends. It stays in the row, and the next thread that gets the row finds it.
+    ARowKeepsWhatIsSetLate => ["carrick-nt-user a_thread_tells_its_values" says "who is told what"];
+    /// A slot's function sets a slot whose function has run already, or one that this thread never had. The next thread finds it.
+    AnEarlierSlotKeepsWhatIsSet => [
+        "carrick-nt-user a_later_function_sets_an_earlier_slot" says "the next thread finds what a later function has set",
+        "carrick-nt-user a_function_sets_a_slot_that_was_never_set" says "the next thread finds what was set behind the reach",
+    ];
+    /// A slot's function ends its thread, and the value isn't told again when the thread's end begins anew.
+    AnUnfinishedValueIsLost => ["carrick-nt-user a_function_that_never_comes_back" says "who is told what"];
+    /// A thread is gone that has ended itself in a slot's function, and its row still says that it's in there. Whoever gives the slot back waits for good, and the next thread finds the value.
+    ADeadThreadIsInAFunction => [
+        "carrick-nt-user told::model::nobody_waits_for_a_thread_that_is_gone" says "deadlock",
+        "carrick-nt-user a_function_that_never_comes_back" says "the next thread finds the value of one that is gone",
+    ];
+    /// A thread takes its value before it says that it comes to the slot's function. Whoever gives the slot back between the two finds neither, and is back while the function runs.
+    AFunctionBeginsInSecret => ["carrick-nt-user told::model::a_value_is_told_once" says "the function runs, and its slot is back already"];
+    /// A thread leaves a slot's function and wakes nobody. Whoever gives the slot back sleeps for good.
+    AFunctionIsLeftInSilence => ["carrick-nt-user told::model::a_value_is_told_once" says "deadlock"];
+    /// Whoever gives a slot back sees that the function runs, and says in the row that it waits without looking whether that is still so.
+    SomebodyWaitsWithoutALook => ["carrick-nt-user told::model::a_value_is_told_once" says "deadlock"];
+    /// Whoever gives a slot back finds no value, and doesn't look whether its thread is in the function with it.
+    AValueThatIsGoneIsForgotten => ["carrick-nt-user told::model::a_value_is_told_once" says "the function runs, and its slot is back already"];
+    /// Whoever gives a slot back tells a value, and doesn't look whether another one is there by then.
+    WhatIsSetMeanwhileIsForgotten => ["carrick-nt-user a_value_that_is_set_meanwhile_is_told_too" says "what the function hears"];
+    /// A slot's function ends its thread while somebody waits for the slot. The thread comes out of the function for a moment before the value is told again, and the other one misses it.
+    AnEndBeginsAnewUnseen => ["carrick-nt-user told::model::nobody_misses_a_function_that_begins_anew" says "the function runs, and its slot is back already"];
+    /// A slot has come back, and whoever has waited for that sleeps on.
+    ASlotComesBackInSilence => ["carrick-nt-user told::model::two_give_one_slot_back" says "deadlock"];
+    /// Somebody waits until its slot has come back, and wakes for another reason, such as another slot. It's back too early.
+    AnyWakeIsTheRightOne => ["carrick-nt-user told::model::another_slot_comes_back_meanwhile" says "it's back too early"];
+    /// Somebody waits until its slot has come back. That was given out anew since, and is going back again, and it waits for that as well.
+    ALaterReturnIsWaitedFor => ["carrick-nt-user told::model::the_same_slot_goes_back_again_meanwhile" says "deadlock"];
+    /// `EncodePointer` gives back what it got.
+    APointerIsntHidden => ["carrick-nt-user a_hidden_pointer_comes_back" says "anybody can see it"];
+    /// A thread has entered a critical section twice and leaves once, and somebody else gets it.
+    AnInnerLeaveFreesASection => ["carrick-nt-user section::model::two_threads_never_have_one_section" says "two had it at once"];
+    /// `GetModuleHandleExW` with a flag that has no name, or with two that don't go together, finds something.
+    AnyFlagFindsALibrary => ["carrick-nt-user a_library_is_looked_for_as_on_windows" says "nobody can mean that"];
+    /// A provider's mark isn't looked at, so one of events gives random bytes too.
+    EveryProviderHasEverything => ["carrick-nt-user a_handle_is_only_for_its_own_calls" says "a handle without a mark"];
+    /// A program asks for a provider with a place for keys, and gets one that has none.
+    EveryKindProvides => ["carrick-nt-user only_one_kind_provides" says "somebody would look for keys"];
+    /// A provider is given back with a flag that nobody has, and the program doesn't hear of that.
+    AFlagOfTheEndIsNoError => ["carrick-nt-user only_one_kind_provides" says "a flag as it's given back"];
+    /// A program says of its events what nobody can keep, and hears that it's done.
+    AProviderTakesEverything => ["carrick-nt-user events_have_only_a_name" says "class 0"];
+    /// A program leaves out the first frames of its stack, and gets them.
+    NoFrameIsSkipped => ["carrick-nt-user a_program_says_which_part_it_wants" says "without the first 1"];
+    /// A frame's caller lies below it, and the way up goes round in a circle until it has taken too many steps.
+    ATraceMayGoDown => ["carrick-nt-user a_stack_that_goes_round_ends_it" says "it went round"];
+    /// `GetProcessMemoryInfo` says what was there at most, and not what is there now.
+    AllThatWasThereIsThere => ["carrick-nt-user a_program_hears_what_it_has_of_the_memory" says "what is there"];
+    /// Every fourth year has a 29th of February.
+    ACenturyHasALeapDay => ["carrick-nt-user a_count_of_time_is_a_day" says "after a February without a leap day"];
+    /// A new entry is in the list before it says which one comes next.
+    AnEntryIsSeenTooEarly => ["carrick-nt-user small::model::no_entry_is_lost_and_none_comes_twice" says "an entry leads nowhere yet"];
+    /// Every place has the two letters of the world.
+    EveryPlaceIsTheWorld => ["carrick-nt-user nobody_has_said_where_the_user_is" says "another country"];
+    /// Half of the memory is in use, and a program hears how much is free instead.
+    TheLoadIsWhatIsFree => ["carrick-nt-user a_program_hears_how_much_memory_there_is" says "a quarter is in use"];
+    /// The first processor isn't in the list of cores.
+    TheFirstProcessorIsNoCore => ["carrick-nt-user each_processor_is_a_core" says "cores"];
+    /// A program asks for a language that isn't here, and hears that it's English.
+    EverybodySpeaksEnglish => ["carrick-nt-user everybody_speaks_one_language" says "de-DE"];
+    /// The name of the language is longer than the room for it, and goes there all the same.
+    ALongNameGoesOut => ["carrick-nt-user everybody_speaks_one_language" says "room for 3"];
+    /// A program looks for a key below a handle that is no key, and hears that the key isn't there.
+    EverythingIsAParent => ["carrick-nt-user no_key_is_there" says "no parent"];
+    /// Whoever may only read from a pipe changes how it waits.
+    EveryEndMayChangeItsPipe => ["carrick-nt-user a_pipe_stays_as_it_is" says "the end that only reads"];
+    /// A table's range ends before it begins, and nobody minds.
+    ATableMayBeAnything => ["carrick-nt-user a_table_has_a_range_and_a_count" says "without a byte"];
+    /// Work says itself that it's done, comes back, and the program goes on.
+    WorkMayEndTwice => ["carrick-nt-user work_ends_only_once" says "nobody hears that it ended twice"];
+    /// A program has said how far the code goes that it has written, and the list of its functions counts instead.
+    ARangeEndsWithItsFunctions => ["carrick-nt-user a_table_has_only_its_range" says "behind the range"];
+    /// The list of who has called goes on where a program has written code itself. On Windows it ends there.
+    ATraceGoesThroughWrittenCode => ["carrick-nt-user a_program_sees_nobody_behind_its_own_code" says "it goes on"];
+    /// Whoever goes up from code that a program has written looks only at what is said of the function, and never at its instructions. So nobody knows an epilogue.
+    NobodyCopiesTheCode => ["carrick-nt-user each_changed_byte_gets_an_answer" says "another way up from code that it has written"];
+    /// Whoever goes up from code that a program has written looks for its instructions in what is said of the function first.
+    CodeIsReadFromTheData => ["carrick-nt-user code_may_be_close_to_its_data" says "another way up from code that it has written"];
+    /// In code whose unwind data says where the epilogues are, an epilogue is known by its instructions all the same.
+    AnEpilogueIsWhatLooksLikeOne => ["carrick-nt-user version_two_says_where_its_epilogues_are" says "nobody has said that"];
+    /// In an epilogue of version 2, all pops are still to come.
+    EveryPopIsStillToCome => ["carrick-nt-user version_two_says_where_its_epilogues_are" says "1 bytes into the end"];
+    /// The handler of the frame in which the program goes on has changed its registers, and the program finds the old ones.
+    AChangedRegisterIsLost => ["carrick-nt-user every_frame_on_the_way_is_left" says "what its handler has changed"];
+    /// The place of unwind data has its lowest bit set, and somebody reads it there.
+    TheLowestBitIsAPlace => ["carrick-nt-user an_entry_can_be_said_elsewhere" says "the entry that counts"];
+    /// What is said of a function is copied up to the longest that it can be, and not up to its end.
+    DataIsCopiedPastItsEnd => ["carrick-nt-user nobody_reads_behind_the_data_or_the_code" says "behind the data"];
+    /// The instructions are copied past the end of their function.
+    CodeIsCopiedPastItsEnd => ["carrick-nt-user nobody_reads_behind_the_data_or_the_code" says "behind the function"];
 }
