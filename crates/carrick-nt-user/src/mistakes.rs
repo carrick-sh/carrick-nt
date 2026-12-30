@@ -342,7 +342,7 @@ carrick_wire::mistakes! {
     /// A program asks for a language that isn't here, and hears that it's English.
     EverybodySpeaksEnglish => ["carrick-nt-user everybody_speaks_one_language" says "de-DE"];
     /// The name of the language is longer than the room for it, and goes there all the same.
-    ALongNameGoesOut => ["carrick-nt-user everybody_speaks_one_language" says "room for 5"];
+    ALongNameGoesOut => ["carrick-nt-user everybody_speaks_one_language" says "room for 3"];
     /// A program looks for a key below a handle that is no key, and hears that the key isn't there.
     EverythingIsAParent => ["carrick-nt-user no_key_is_there" says "no parent"];
     /// Whoever may only read from a pipe changes how it waits.

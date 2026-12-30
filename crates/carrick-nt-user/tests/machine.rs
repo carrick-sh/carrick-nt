@@ -51,7 +51,7 @@ fn everybody_speaks_one_language() {
         assert_eq!(named(name), english, "{name}")
     }
     assert_eq!(named(""), Ok(""));
-    for name in ["?", "de-DE", "en"] {
+    for name in ["de-DE", "en", "?"] {
         assert_eq!(named(name), Err(Win32Error::INVALID_PARAMETER), "{name}")
     }
     let nobodys = language(Speaks::TheUser, 0xffff);
