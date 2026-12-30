@@ -347,7 +347,7 @@ code!(
 // It waits until its own word is 1, and ends the program with 40.
 code!(
     ends_in_the_middle,
-    "2: mov rcx, -1",
+    "2: mov rcx, -2",
     "mov edx, 1",
     "call [r15 + 56]",
     "cmp dword ptr [rbx], 0",
@@ -384,9 +384,12 @@ code!(
     "cmp esi, 1",
     "jne 2f",
     "mov dword ptr [rbx], 1",
-    "mov rcx, -1",
+    // Its own thread, which can't have ended.
+    "mov rcx, -2",
     "mov edx, 100",
     "call [r15 + 56]",
+    "cmp eax, 0x102",
+    "jne 2f",
     "mov dword ptr [rbx], 2",
     "2: test esi, esi",
     "jnz 3f",
