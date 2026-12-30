@@ -22,16 +22,6 @@ carrick_wire::mistakes! {
     AMissingFunctionAnswers0 => ["carrick-nt a_missing_function_ends_the_program" says "it got an answer"];
     /// A name out of somebody's file goes to a terminal as it is, and that does what the name says.
     ANameTalksToTheTerminal => ["carrick-nt libraries::tests::a_name_is_only_a_name" says "it isn't only text"];
-    /// A file says that its threads' data begins somewhere where it has nothing.
-    ItsDataMayLieAnywhere => ["carrick-nt layout::tests::thread_data_has_to_be_in_the_file" says "its data is somewhere else"];
-    /// A thread's data begins between two parts of the file, where nobody can read. The program starts, and ends at once.
-    AGapHasItsData => ["carrick-nt layout::tests::thread_data_isnt_in_a_gap" says "nobody can read there"];
-    /// The file wants the number of its data in its heads, or between two parts.
-    TheHeadsHaveRoom => ["carrick-nt layout::tests::thread_data_isnt_in_a_gap" says "no place for a number"];
-    /// A section is taken for the heads because it's called so.
-    ANameSaysWhatAPartIs => ["carrick-nt layout::tests::a_part_can_be_called_headers" says "a part was taken for the heads"];
-    /// The program looks for its threads' data under a number that its file has there by chance.
-    TheFileSaysItsNumber => ["carrick-nt layout::tests::a_threads_own_data_lies_above_its_stack" says "another number"];
     /// The room for a thread's own data comes off its stack.
     TheStackPaysForTheData => ["carrick-nt layout::tests::a_threads_own_data_lies_above_its_stack" says "the stack pays for the data"];
     /// Delay-loaded imports in a program file are ignored without a word.
@@ -62,8 +52,6 @@ carrick_wire::mistakes! {
     AFileTakesThePlaceOfOurs => ["carrick-nt libraries::tests::no_file_takes_the_place_of_ours" says "a file is taken for our kernel32.dll"];
     /// Two libraries name each other, and each is laid out again and again.
     ACircleHasNoEnd => ["carrick-nt libraries::tests::a_circle_has_an_end" says "each is there once"];
-    /// Each file is within the limits, and nobody adds them up.
-    EachFileHasItsOwnLimit => ["carrick-nt libraries::tests::all_files_have_one_limit" says "one library too many"];
     /// A library names the program, and that is laid out once more.
     TheProgramIsALibraryOfItsOwn => ["carrick-nt libraries::tests::a_library_can_name_the_program" says "it lies there twice"];
     /// The library that is named first begins first, whatever it needs itself.
@@ -72,14 +60,6 @@ carrick_wire::mistakes! {
     TheProgramHearsFirst => ["carrick-nt libraries_hear_what_they_hear_on_windows" says "Windows says something else"];
     /// A `ucrtbase.dll` beside the program counts.
     ARuntimeBesideItCounts => ["carrick-nt libraries::tests::some_names_mean_another_file" says "is another one"];
-    /// Nobody knows the sets that `ucrtbase.dll` stands behind.
-    TheRuntimeHasNoSets => ["carrick-nt libraries::tests::some_names_mean_another_file" says "api-ms-win-crt-runtime-l1-1-0.dll is another one"];
-    /// A library is only found by its whole name.
-    ANameNeedsItsEnding => ["carrick-nt libraries::tests::some_names_mean_another_file" says "UCRTBASE is another one"];
-    /// A library says that it can only lie in one place, and lies in another one.
-    EveryLibraryCanMove => ["carrick-nt libraries::tests::nothing_is_left_out_without_a_word" says "it can't lie elsewhere"];
-    /// A library has no list of relocations and doesn't say so, and lies elsewhere without a word.
-    NoListSaysNothing => ["carrick-nt libraries::tests::nothing_is_left_out_without_a_word" says "nobody knows what to change in it"];
     /// A file that is short in memory and long on the drive counts as a short one.
     OnlyMemoryCounts => ["carrick-nt libraries::tests::all_files_have_one_limit" says "too long on the drive"];
     /// A program can write to the list of its images from the first step on.
@@ -90,10 +70,10 @@ carrick_wire::mistakes! {
     ALibraryHasOnlyItsName => ["carrick-nt layout::tests::the_list_of_images_is_for_reading" says "its path isn't whole"];
     /// The numbers in somebody else's library count as ours, and a program hears that none is right.
     AllNumbersAreOurs => ["carrick-nt layout::tests::the_list_of_images_is_for_reading" says "its numbers are its file's"];
-    /// A part of a library should be the same for all processes, and each has one of its own.
-    ASharedPartIsAnyPart => ["carrick-nt libraries::tests::nothing_is_left_out_without_a_word" says "everybody has its own"];
     /// A program is told another path than the one where its file is, and looks there for what lies beside it.
     ItLiesAnywhere => ["carrick-nt libraries::tests::a_program_lies_among_its_files" says "it's told another path"];
+    /// Empty pages in the middle of a program's file go along with it, however many there are.
+    EmptyPagesAreKept => ["carrick-nt layout::stretches::tests::long_runs_of_empty_pages_are_left_out" says "have something"];
     /// A program asks for a library by the name of a set of functions, and nobody knows which one that is.
     NobodyKnowsTheSets => ["carrick-nt layout::tests::a_set_is_a_library" says "a program of Rust's kind doesn't start"];
 }

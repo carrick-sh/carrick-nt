@@ -6,6 +6,7 @@
 use crate::error::{ExportError, ImportError};
 use crate::headers::{PeHeaders, IMAGE_DIRECTORY_ENTRY_EXPORT};
 use crate::imports::{ExportProvider, ImportSymbolRef, MAX_IMPORT_NAME_LEN};
+use crate::library::file_name;
 use crate::plan::VirtualAddress;
 use alloc::collections::BTreeMap;
 use alloc::string::{String, ToString};
@@ -365,24 +366,22 @@ impl PeExportProvider {
                 .place(*rva)
                 .ok_or(ImportError::UnmappedThunkRva(*rva)),
             ExportTarget::Forwarder(fwd) => {
-                // Parse "DLL.Symbol" or "DLL.#Ordinal"
-                let (target_dll, target_sym) =
+                // "DLL.Symbol" or "DLL.#Ordinal". The last point divides them: `a.b.says` is `says` in the file `a.b` (`late_ends.json`).
+                let divided = if wrong!(TheListDividesAtTheFirstPoint) {
                     fwd.split_once('.')
-                        .ok_or_else(|| ImportError::SymbolNotFound {
-                            dll: dll.into(),
-                            symbol: fwd.clone(),
-                        })?;
-
-                let target_dll_with_ext =
-                    if target_dll.ends_with(".dll") || target_dll.ends_with(".DLL") {
-                        target_dll.to_string()
-                    } else {
-                        alloc::format!("{target_dll}.dll")
-                    };
+                } else {
+                    fwd.rsplit_once('.')
+                };
+                let (target_dll, target_sym) =
+                    divided.ok_or_else(|| ImportError::SymbolNotFound {
+                        dll: dll.into(),
+                        symbol: fwd.clone(),
+                    })?;
+                let whole = file_name(target_dll);
 
                 let target_symbol = if let Some(ord_str) = target_sym.strip_prefix('#') {
                     let ord: u16 = ord_str.parse().map_err(|_| ImportError::SymbolNotFound {
-                        dll: target_dll_with_ext.clone(),
+                        dll: whole.clone().into_owned(),
                         symbol: target_sym.into(),
                     })?;
                     ImportSymbolRef::Ordinal(ord)
@@ -390,7 +389,7 @@ impl PeExportProvider {
                     ImportSymbolRef::Named(target_sym)
                 };
 
-                self.resolve_internal(&target_dll_with_ext, target_symbol, depth.saturating_add(1))
+                self.resolve_internal(&whole, target_symbol, depth.saturating_add(1))
             }
         }
     }

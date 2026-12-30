@@ -69,7 +69,7 @@ extern "system" fn carrick_heap() -> GuestVa {
 ///
 /// Bare: a count of bytes, and a word that is 0 or not.
 #[no_mangle]
-extern "system" fn carrick_heap_take(len: u64, zeros: u32) -> GuestVa {
+pub(crate) extern "system" fn carrick_heap_take(len: u64, zeros: u32) -> GuestVa {
     let region = Whole::of_the_process();
     let Some(short) = Short::of(len) else {
         return a_long_one(&region, len).unwrap_or(GuestVa::NULL);
@@ -108,7 +108,7 @@ fn a_long_one(region: &Whole, len: u64) -> Option<GuestVa> {
 }
 /// `HeapFree`. 0 if the program doesn't have this block, and is on its way out.
 #[no_mangle]
-extern "system" fn carrick_heap_back(block: GuestVa) -> u32 {
+pub(crate) extern "system" fn carrick_heap_back(block: GuestVa) -> u32 {
     whole(goes_back(&Whole::of_the_process(), block))
         .is_some()
         .into()

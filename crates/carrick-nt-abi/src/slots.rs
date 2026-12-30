@@ -24,6 +24,14 @@ pub struct ThreadSlots {
     /// Where its values for `FlsGetValue` are, or null as long as it has none. They lie somewhere else, because they are told to a function of the program's, and that can happen after
     /// the thread's end.
     pub told: GuestVa,
+    /// How far the thread is with its end: whether it still hears of it. Our `ntdll` knows what the word means.
+    ///
+    /// Bare: a word of ours.
+    pub ended: u64,
+    /// How deep the thread is in loads and frees of libraries: a library's own function can load others.
+    ///
+    /// Bare: a count.
+    pub loads: u64,
 }
 impl ThreadSlots {
     /// "The constant TLS_MINIMUM_AVAILABLE defines the minimum number of TLS indexes": 64.

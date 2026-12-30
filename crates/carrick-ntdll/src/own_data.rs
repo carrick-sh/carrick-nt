@@ -6,14 +6,18 @@
 use crate::{
     asks, carrick_ends_now,
     exceptions::{breaks, carrick_unwind},
-    threads::{block, hears, images, our_parameters},
+    libraries, lists,
+    threads::{block, hears, images, our_parameters, slots},
     told,
 };
 use carrick_nt_abi::{
     exception::{Context, Dispatcher, ExceptionRecord},
-    AboveStacks, DataNumber, GuestVa, HearingFile, NtServiceId, NtStatus, OurParameters,
+    DataNumber, GuestVa, HearingFile, NtServiceId, NtStatus, OurParameters,
 };
-use carrick_nt_user::{if_it_fails, turns, turns_at_the_end, Ends, Hears, IfItFails, Reason};
+use carrick_nt_user::{
+    if_it_fails, late::data::Leaving, third, turns, turns_at_the_end, Ends, Hears, IfItFails,
+    Reason, Whose,
+};
 use core::{
     arch::{asm, naked_asm},
     sync::atomic::Ordering::Relaxed,
@@ -23,41 +27,29 @@ use core::{
 #[derive(Clone, Copy)]
 struct Its {
     files: &'static [HearingFile],
-    above: &'static AboveStacks,
     /// All files but the program's own.
     ///
     /// Bare: a count of them.
     libraries: usize,
 }
 impl Its {
-    /// `None` if no file says anything of it.
-    fn get() -> Option<Its> {
+    fn get() -> Its {
         // SAFETY: nobody changes it.
         let ours: &'static OurParameters = unsafe { &*our_parameters() };
         let files = hears(ours);
-        let above = &ours.above_stacks;
         let program = images(ours).first().map(|its| its.base);
         let is_the_programs = |its: &HearingFile| Some(its.image) == program;
         let libraries = files
             .iter()
             .position(is_the_programs)
             .unwrap_or(files.len());
-        (!files.is_empty()).then_some(Its {
-            files,
-            above,
-            libraries,
-        })
+        Its { files, libraries }
     }
-    /// The word behind this thread's list of data: how far it is with its end.
-    ///
-    /// Its block may say something else of its stack by now: a program can have several for one thread. So the list is what counts.
-    unsafe fn has_ended(self) -> *mut u64 {
-        // SAFETY: `begins` has filled the block, and our loader has found room for this word.
-        unsafe {
-            let list = (*block()).thread_local.as_u64() as *mut u64;
-            list.add(self.above.files as usize)
-        }
-    }
+}
+/// How far this thread is with its end.
+fn has_ended() -> *mut u64 {
+    // SAFETY: the block is there, and nobody else touches it.
+    unsafe { &raw mut (*slots()).ended }
 }
 /// The thread's word before its end.
 const GOES_ON: u64 = 0;
@@ -73,35 +65,39 @@ type Count = core::sync::atomic::AtomicUsize;
 /// Before anything of the program's runs on this thread: fills its data, and says so.
 ///
 /// # Safety
-/// The thread's block is there, and nothing of the program's has run.
+/// The thread's block is there with its list, and nothing of the program's has run.
 pub(crate) unsafe fn begins(why: Reason) {
     // SAFETY: what is above the stack is this thread's own, and all of it is zeros. What the data begins with is in its file. If the program has made that
     // place unreadable, this fails as an instruction of its own would.
     unsafe {
-        let Some(its) = Its::get() else { return };
+        let its = Its::get();
         let above = (*block()).stack_base.as_u64();
-        let list = (above + its.above.list) as *mut GuestVa;
+        let list = (*block()).thread_local.as_u64() as *mut GuestVa;
         for file in its
             .files
             .iter()
             .filter(|its| its.number != DataNumber::NONE)
         {
-            let data = above + file.at;
-            asm!(
-                "rep movsb",
-                inout("rdi") data => _,
-                inout("rsi") file.first.as_u64() => _,
-                inout("rcx") file.copied => _,
-                options(nostack, preserves_flags)
-            );
-            *list.add(file.number.0 as usize) = GuestVa::new(data)
+            let data = GuestVa::new(above + file.at);
+            copies(file.first, data, file.copied);
+            // Its number is one of the first, and nobody else writes there.
+            *list.add(file.number.0 as usize) = data
         }
-        (*block()).thread_local = GuestVa::new(list as u64);
         if let Some(turn) = Turn::takes(its) {
             calls(its, why);
             turn.gives_on()
         }
     }
+}
+/// `len` bytes go from one place to another. If the program has made the first one unreadable, this fails as an instruction of its own would.
+pub(crate) unsafe fn copies(from: GuestVa, to: GuestVa, len: u64) {
+    asm!(
+        "rep movsb",
+        inout("rdi") to.as_u64() => _,
+        inout("rsi") from.as_u64() => _,
+        inout("rcx") len => _,
+        options(nostack, preserves_flags)
+    )
 }
 /// This thread ends. If one of the functions ends it once more, all of them hear of it from the beginning, as on Windows (`ends_inside-ends.json`). If it's the one that ends the program,
 /// nobody hears anything, and our kernel knows the program's code.
@@ -111,26 +107,43 @@ pub(crate) unsafe fn begins(why: Reason) {
 /// Bare: what the program means by a code, only it knows.
 pub(crate) fn thread_ends(code: u32) {
     told::hear_of_the_end();
-    // SAFETY: `begins` has filled it.
-    unsafe {
-        let Some(its) = Its::get() else { return };
-        let Some(turn) = Turn::takes(its) else {
-            return;
-        };
-        let has_ended = its.has_ended();
-        if *has_ended == GOES_ON {
-            calls(its, Reason::ThreadEnds)
-        }
-        // One of the functions can have changed it.
-        if *has_ended == GOES_ON && its.libraries != 0 {
-            *has_ended = IS_DONE;
-            // In its turn, so two that end at once can't both be the last one. Our kernel never refuses it.
-            let (_, [is_last, _]) = asks(NtServiceId::HasDone, [0; 4]);
-            if is_last != 0 {
-                carrick_ends_now(its.tells_the_end(Ends::HasNobodyLeft, code))
+    let its = Its::get();
+    // Also if nobody hears of it: whoever ends the program has the turn, so it can't end this thread in the middle of what follows.
+    let mut turn = Some(Turn::is_mine());
+    // SAFETY: the functions are the files'.
+    if unsafe { *has_ended() } == GOES_ON {
+        // SAFETY: as above.
+        unsafe { calls(its, Reason::ThreadEnds) }
+    }
+    // One of the functions can have changed it.
+    // SAFETY: as in `has_ended`.
+    let goes = unsafe { *has_ended() } == GOES_ON;
+    for step in Leaving::steps() {
+        match step {
+            // Each thread says so, also if nobody hears of it now: another one may load a library before this one is gone, and that one has to know who is the last.
+            Leaving::IsDone if goes => is_done(its, code),
+            Leaving::ListGoes if goes => lists::mine_goes(),
+            // The one that ends the program keeps its list. Libraries can still hear of that on this thread.
+            Leaving::IsDone | Leaving::ListGoes => {}
+            Leaving::TurnGoesOn => {
+                if let Some(turn) = turn.take() {
+                    turn.gives_on()
+                }
             }
         }
-        turn.gives_on()
+    }
+}
+/// If it was the last one, it doesn't come back, but for a program without anybody who hears of the end.
+///
+/// Bare: what the program means by a code, only it knows.
+fn is_done(its: Its, code: u32) {
+    // SAFETY: as in `has_ended`.
+    unsafe { *has_ended() = IS_DONE }
+    // In its turn, so two that end at once can't both be the last one. Our kernel never refuses it.
+    let (_, [is_last, _]) = asks(NtServiceId::HasDone, [0; 4]);
+    if is_last != 0 && (its.libraries != 0 || libraries::has_some()) {
+        // SAFETY: this thread has the turn.
+        unsafe { carrick_ends_now(its.tells_the_end(Ends::HasNobodyLeft, code)) }
     }
 }
 /// The program wants to end with this code. If a file has functions that hear of it, this thread waits for its turn first, so nobody is ended in the middle of such a
@@ -138,18 +151,10 @@ pub(crate) fn thread_ends(code: u32) {
 ///
 /// Bare: what the program means by a code, only it knows.
 pub(crate) fn process_ends(code: u32) -> u32 {
-    let Some(its) = Its::get() else {
-        return only_slots_hear(code);
-    };
-    // SAFETY: `begins` has filled this thread's block.
-    unsafe {
-        // It keeps its turn. The kernel gives it on if this thread ends, and that ends the program.
-        let Some(_turn) = Turn::takes(its) else {
-            // The files have data and no functions.
-            return only_slots_hear(code);
-        };
-        its.tells_the_end(Ends::IsAsked, code)
-    }
+    // It keeps its turn. The kernel gives it on if this thread ends, and that ends the program. It takes it also if nobody hears of anything yet: another thread may be loading a library.
+    let _turn = Turn::is_mine();
+    // SAFETY: the functions are the files'.
+    unsafe { Its::get().tells_the_end(Ends::IsAsked, code) }
 }
 impl Its {
     /// In this thread's turn. If a file has functions that hear of the program's end, all other threads go first. Then there is nobody who could do the same meanwhile, and nobody for
@@ -162,12 +167,14 @@ impl Its {
         let hears = |its: &HearingFile| {
             !its.entry.is_null() || ends == Ends::IsAsked && !its.functions.is_null()
         };
-        if !self.files.iter().any(hears) {
+        if !self.files.iter().any(hears) && !libraries::has_some() {
             return only_slots_hear(code);
         }
         others_go(code, || {
             told::hear_of_the_end();
-            *self.has_ended() = IS_DONE;
+            *has_ended() = IS_DONE;
+            // Whoever came last hears of it first.
+            libraries::tells_the_end(ends);
             let begun = BEGUN.load(Relaxed);
             for (nth, hears) in turns_at_the_end(ends, begun, self.libraries, self.files.len()) {
                 self.tells_file(nth, Reason::ProcessEnds, hears)
@@ -206,29 +213,30 @@ fn others_go(code: u32, tells: impl FnOnce()) -> u32 {
 /// If a function ends its thread or leaves with a jump, nobody gives it on here. The thread keeps it then until it ends, and our kernel gives it on. If it fails as
 /// its thread ends, it gives it on like any other: the exception stays inside.
 #[must_use]
-struct Turn {
+pub(crate) struct Turn {
     /// Our kernel says no to only one thing: a thread that has taken it 2,147,483,648 times and never given it on. It goes on, and has nothing to give on.
     is_taken: bool,
 }
 impl Turn {
     /// `None` if there is no function, so nobody waits.
-    unsafe fn takes(its: Its) -> Option<Turn> {
+    fn takes(its: Its) -> Option<Turn> {
         let hears = |its: &HearingFile| {
             let first = its.functions.as_u64() as *const GuestVa;
             // SAFETY: as in `calls`.
             let is_empty = first.is_null() || unsafe { (*first).is_null() };
             !is_empty || !its.entry.is_null()
         };
-        if !its.files.iter().any(hears) {
-            return None;
-        }
+        (its.files.iter().any(hears) || libraries::has_some()).then(Turn::is_mine)
+    }
+    /// Waits until nobody else has it. Whoever has it already gets it once more.
+    pub(crate) fn is_mine() -> Turn {
         let (status, _) = asks(NtServiceId::TakesTurn, [0; 4]);
-        Some(Turn {
+        Turn {
             is_taken: status == NtStatus::STATUS_SUCCESS,
-        })
+        }
     }
     /// If it isn't this thread's any more, the program has given it on with a call of its own. Then there is nothing to do.
-    fn gives_on(self) {
+    pub(crate) fn gives_on(self) {
         if self.is_taken {
             asks(NtServiceId::GivesTurn, [0; 4]);
         }
@@ -239,10 +247,7 @@ impl Turn {
 /// If a library's entry point says no as the program begins, the program ends with a code of its own. What it says to anything else changes nothing
 /// (`entry_points.json`).
 unsafe fn tells(image: GuestVa, why: Reason, hears: Hears, function: GuestVa) -> Option<()> {
-    // It hears that way that the program begins or ends, and not that somebody loads the library or lets it go. For a function in a list, "the parameter
-    // `Reserved` should be set to zero."
-    let is_the_programs = matches!(why, Reason::ProcessBegins | Reason::ProcessEnds);
-    let more = GuestVa::new((is_the_programs && hears == Hears::EntryPoint).into());
+    let more = GuestVa::new(third(why, hears, Whose::ThePrograms));
     let word = why as u32;
     // SAFETY: the function is the file's, and its page says what it takes.
     unsafe {
@@ -281,12 +286,40 @@ unsafe extern "system" fn calls_it(
     naked_asm!("jmp r9")
 }
 unsafe fn calls(its: Its, why: Reason) {
+    // Those that came late are behind the others, and before the program itself. So they begin after the others and end before them.
+    let is_late = match why {
+        Reason::ThreadBegins | Reason::ThreadEnds => true,
+        Reason::ProcessBegins | Reason::ProcessEnds => false,
+    };
+    let mut is_told = !is_late;
+    let mut late = |now: bool| {
+        if now && !core::mem::replace(&mut is_told, true) {
+            // SAFETY: this thread has the turn.
+            unsafe { libraries::tells_each(why) }
+        }
+    };
+    late(why == Reason::ThreadEnds);
     for (nth, hears) in turns(why, its.libraries, its.files.len()) {
+        late(nth >= its.libraries);
         // SAFETY: as below.
         unsafe { its.tells_file(nth, why, hears) };
         if why == Reason::ProcessBegins && hears == Hears::EntryPoint && nth < its.libraries {
             BEGUN.fetch_add(1, Relaxed);
         }
+    }
+    late(true)
+}
+/// Calls the functions in a file's list, until one of them fails. A file without one has null there.
+///
+/// # Safety
+/// Our loader has seen the list's end. The functions are the file's.
+pub(crate) unsafe fn tells_its_list(image: GuestVa, functions: GuestVa, why: Reason) {
+    if functions.is_null() {
+        return;
+    }
+    let mut next = functions.as_u64() as *const GuestVa;
+    while !(*next).is_null() && tells(image, why, Hears::Functions, *next).is_some() {
+        next = next.add(1)
     }
 }
 impl Its {
@@ -302,13 +335,7 @@ impl Its {
                 Hears::EntryPoint => {
                     tells(file.image, why, hears, file.entry);
                 }
-                Hears::Functions if file.functions.is_null() => {}
-                Hears::Functions => {
-                    let mut next = file.functions.as_u64() as *const GuestVa;
-                    while !(*next).is_null() && tells(file.image, why, hears, *next).is_some() {
-                        next = next.add(1)
-                    }
-                }
+                Hears::Functions => tells_its_list(file.image, file.functions, why),
             }
         }
     }
@@ -320,7 +347,7 @@ macro_rules! calls_in_frame {
     ($(#[$meta:meta])* $name:ident, $handler:ident) => {
         $(#[$meta])*
         #[unsafe(naked)]
-        unsafe extern "system" fn $name(
+        pub(crate) unsafe extern "system" fn $name(
             _image: GuestVa,
             _why: u32,
             _more: GuestVa,
@@ -363,7 +390,7 @@ unsafe extern "system" fn breaks_here(
     breaks(unsafe { (*record).code })
 }
 /// The function had an exception. No function can give this back.
-const STAYED: u64 = 1 << 32;
+pub(crate) const STAYED: u64 = 1 << 32;
 /// Where the program goes on then, in the frame of [`calls_in_a_frame`].
 #[unsafe(naked)]
 unsafe extern "system" fn has_stayed() {

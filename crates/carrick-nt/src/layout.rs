@@ -1,10 +1,13 @@
 //! Lays a program out in memory: its own file, our libraries, a stack, and the three blocks that they look for.
+mod stretches;
+use stretches::stretches;
+
 use crate::{
     Folder, Limit,
     launch::{Laid, Parts, Shared, fits, list},
     libraries::{
-        Found, Gaps, IfMissing, Installed, Left, Libraries, MISSING_AT, MissingFunction, OURS,
-        OrMissing, cut,
+        Gaps, IfMissing, Installed, Libraries, MISSING_AT, MissingFunction, Needs, OURS, OrMissing,
+        cut,
     },
 };
 use carrick::LaunchSpec;
@@ -16,9 +19,8 @@ use carrick_nt_abi::{
 use carrick_nt_payload::{Image, Lie, Part, Region, Start, Stretch, told_at};
 use carrick_nt_user::{AboveStack, Line, REGION as HEAP_LEN, Told, large_name};
 use carrick_pe_loader::{
-    ExportProvider, ImportError, ImportSymbolRef, MappedRegion, MappingError, MappingPlan,
-    PageProtection, PeError, PeHeaders, PeLoader, TlsDirectoryInfo, VirtualAddress, VirtualRange,
-    Wanted,
+    ExportProvider, ImportError, ImportSymbolRef, Left, MappingError, MappingPlan, PageProtection,
+    PeError, PeHeaders, PeLoader, VirtualAddress, Wanted,
 };
 use carrick_wire::{bytes_of, wrong};
 use std::{
@@ -89,7 +91,11 @@ impl Program {
     ///
     /// Bare: as for [`new`](Program::new).
     pub fn with_files(file: &[u8], files: &Folder) -> Result<Program, BadProgram> {
-        Program::of(file, &[], files, None, Gaps::default())
+        let alone = Needs {
+            all: Vec::new(),
+            left: Left::ALL,
+        };
+        Program::of(file, &alone, files, None, Gaps::default())
     }
     /// The program whose file lies at this path among these files, such as `C:\app\hello.exe`. **It can name libraries that aren't ours.**
     ///
@@ -100,7 +106,9 @@ impl Program {
     /// 3. `C:\Windows\System32`.
     ///
     /// All of them are found and laid out here, and lie there from the program's first step to its end. If one is missing or damaged, the error names it, and says
-    /// which file wanted it. One with an entry point is refused, because nobody calls that yet.
+    /// which file wanted it.
+    ///
+    /// The program can load others of its files while it runs (`LoadLibraryExW`), if they need only libraries that are there by then. Nobody looks at those files here.
     ///
     /// [`Parameters::path`] has to say the same path at each launch.
     pub fn from_files(path: &str, files: &Folder) -> Result<Program, BadProgram> {
@@ -131,7 +139,7 @@ impl Program {
     /// Bare: a program's file.
     fn of(
         file: &[u8],
-        more: &[Found<'_>],
+        more: &Needs<'_>,
         files: &Folder,
         path: Option<String>,
         gaps: Gaps,
@@ -262,6 +270,8 @@ pub enum BadProgram {
     SharedData,
     /// All files of the program together have too much of something.
     TooMuch(Limit),
+    /// Its files have more parts in memory than a list for the kernel may have, with ours and those of the program itself.
+    TooManyParts,
     /// Something is wrong with a library, and not with the program itself.
     Library {
         /// The file, as whoever wants it calls it.
@@ -309,6 +319,11 @@ impl From<PeError> for BadProgram {
         } else {
             BadProgram::File(why)
         }
+    }
+}
+impl From<Limit> for BadProgram {
+    fn from(of: Limit) -> Self {
+        BadProgram::TooMuch(of)
     }
 }
 impl From<MappingError> for BadProgram {
@@ -381,6 +396,10 @@ impl fmt::Display for BadProgram {
             }
             BadProgram::TooMuch(what) => {
                 write!(f, "a program and its libraries may have {what} together")
+            }
+            BadProgram::TooManyParts => {
+                let most = Image::MOST_PARTS;
+                write!(f, "a program and its libraries may have {most} parts in memory together")
             }
             BadProgram::Library { name, why } => write!(f, "{name} can't be used: {why}"),
             BadProgram::NoRoom(why) => write!(f, "there is no file for its bytes: {why}"),
@@ -459,9 +478,8 @@ fn blocks(stack: (u64, u64)) -> [Piece; 2] {
 fn with_its_list(start: Start, mut parts: Parts) -> Result<(Vec<u8>, Vec<u8>), BadProgram> {
     // The list itself is one more, and what the program is told is another.
     let count = parts.all.len().saturating_add(2);
-    if !wrong!(NobodyCountsTheParts) {
-        let mut left = Left::ALL;
-        left.takes(Limit::Parts, count)?
+    if count as u64 > Image::MOST_PARTS && !wrong!(NobodyCountsTheParts) {
+        return Err(BadProgram::TooManyParts);
     }
     let none = Part {
         pages: VaRange {
@@ -572,7 +590,7 @@ impl Hearing {
         };
         let mut number = None;
         if let Some(tls) = &plan.tls {
-            let copied = first_bytes(plan, tls)?;
+            let copied = plan.first_bytes(tls).map_err(|_| BadProgram::ThreadLocal)?;
             let len = copied.len().checked_add(tls.size_of_zero_fill.into());
             let is = if wrong!(NobodyAsksWhereItsDataLies) {
                 0
@@ -605,7 +623,6 @@ impl Hearing {
         let room = self.above.room().ok_or(BadProgram::ThreadLocal)?;
         Ok(AboveStacks {
             takes: room.takes,
-            list: room.list,
             files: room.files,
         })
     }
@@ -615,9 +632,10 @@ impl Hearing {
 /// Bare: a program's file, and the bytes of all parts.
 fn laid_out(
     file: &[u8],
-    more: &[Found<'_>],
+    more: &Needs<'_>,
     gaps: Gaps,
 ) -> Result<(Layout, Vec<u8>, Vec<MissingFunction>), BadProgram> {
+    let (left, more) = (more.left, &more.all);
     let mut all = Vec::new();
     let mut libraries = Libraries::default();
     let mut images = Vec::new();
@@ -758,6 +776,7 @@ fn laid_out(
         hears_count: hearing.all.len() as u64,
         heap: GuestVa::new(HEAP_AT),
         missing: its_missing,
+        left: left.words(),
     };
     Ok((Layout { list, ours }, bytes, missing))
 }
@@ -859,50 +878,6 @@ fn stack_of(file: &[u8]) -> Result<Pages, BadProgram> {
     let whole = whole.and_then(|len| usize::try_from(len).ok());
     Ok(pages_for(whole.ok_or(BadProgram::Place)?))
 }
-/// What each thread's data begins with. It stays in the file: a thread finds there whatever the program has made of it by then.
-fn first_bytes(plan: &MappingPlan<'_>, its: &TlsDirectoryInfo) -> Result<VirtualRange, BadProgram> {
-    let copied = its.raw_data_range;
-    // Whoever has no first bytes can say anything of where they are.
-    let mut is_there = plan.is_all_in(copied, |its| its.protection.is_readable());
-    if wrong!(AGapHasItsData) {
-        let end = image_place(plan, copied.end);
-        is_there = end.is_some_and(|end| end <= plan.total_virtual_size)
-            && image_place(plan, copied.start).is_some()
-    }
-    if !is_there && !wrong!(ItsDataMayLieAnywhere) {
-        return Err(BadProgram::ThreadLocal);
-    }
-    Ok(copied)
-}
-/// How far it is from where the program begins. `None` if it's before that.
-///
-/// Bare: a count of bytes.
-fn image_place(plan: &MappingPlan<'_>, at: VirtualAddress) -> Option<u64> {
-    at.as_u64().checked_sub(plan.image_base.as_u64())
-}
-/// Writes the number of its data into a file. Whatever it has there itself doesn't count.
-///
-/// Bare: a number of ours, and all of the file, as it lies in memory.
-fn number_data(plan: &MappingPlan<'_>, own: u32, whole: &mut [u8]) -> Result<(), BadProgram> {
-    let Some(its) = &plan.tls else { return Ok(()) };
-    let at = image_place(plan, its.index_va).and_then(|at| usize::try_from(at).ok());
-    let place = at.and_then(|at| whole.get_mut(at..at.checked_add(size_of::<u32>())?));
-    let place = place.ok_or(BadProgram::ThreadLocal)?;
-    let number = VirtualRange::from_start_size(its.index_va, size_of::<u32>() as u64);
-    // The heads are none of its sections. They lie where the file begins, and a section can have any name. In a gap nobody could read it.
-    let is_a_section = |part: &MappedRegion| match wrong!(ANameSaysWhatAPartIs) {
-        true => part.name != "headers",
-        false => part.virtual_range.start != plan.image_base,
-    };
-    let is_there = number.is_ok_and(|its| plan.is_all_in(its, is_a_section));
-    if !is_there && !wrong!(TheHeadsHaveRoom) {
-        return Err(BadProgram::ThreadLocal);
-    }
-    if !wrong!(TheFileSaysItsNumber) {
-        place.copy_from_slice(bytes_of(&own))
-    }
-    Ok(())
-}
 /// What our `ntdll` has to know of a file that lies there, to find its functions.
 fn loaded(
     file: &[u8],
@@ -976,7 +951,8 @@ fn lay_out<'f, P: ExportProvider>(
     if let Some(hears) = hears
         && let Some(number) = hears.adds(&plan, wanted)?
     {
-        number_data(&plan, number, &mut whole)?
+        plan.numbers_its_data(number, &mut whole)
+            .map_err(|_| BadProgram::ThreadLocal)?
     }
     let mut regions: Vec<_> = plan.regions.iter().collect();
     regions.sort_by_key(|region| region.virtual_range.start);
@@ -1005,20 +981,36 @@ fn lay_out<'f, P: ExportProvider>(
         let pages = pages_for(bytes.len());
         let begins = end.is_none().then_some(Region::File);
         end = Some(start.saturating_add(pages.bytes()));
-        all.push(Piece {
-            at: start,
-            pages,
-            rights,
-            begins,
+        if rights.is_none() {
             // Nobody can read what nobody may touch.
-            bytes: rights.map_or(Vec::new(), |_| bytes.to_vec()),
-        })
+            all.push(Piece {
+                at: start,
+                pages,
+                rights,
+                begins,
+                bytes: Vec::new(),
+            });
+            continue;
+        }
+        // The kernel has zeros enough, so long runs of them needn't go along.
+        for (nth, its) in stretches(bytes).into_iter().enumerate() {
+            all.push(Piece {
+                at: start.checked_add(its.at as u64).ok_or(BadProgram::Place)?,
+                pages: its.pages,
+                rights,
+                begins: begins.filter(|_| nth == 0),
+                bytes: its.bytes.to_vec(),
+            })
+        }
     }
     Ok(plan)
 }
 /// Only for a test: each of these is laid out, and nothing comes of it.
 #[cfg(test)]
-pub(crate) fn looks_at(more: &[Found<'_>], libraries: &Libraries) -> Result<(), BadProgram> {
+pub(crate) fn looks_at(
+    more: &[crate::libraries::Found<'_>],
+    libraries: &Libraries,
+) -> Result<(), BadProgram> {
     more.iter().try_for_each(|its| {
         let at = Some(its.at.as_u64());
         let hears = &mut Hearing::default();

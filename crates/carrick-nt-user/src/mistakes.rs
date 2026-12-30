@@ -126,8 +126,88 @@ carrick_wire::mistakes! {
     ATableHasNoEnd => ["carrick-nt-user a_function_has_its_exact_name" says "there is no such number"];
     /// A library's first function has the number 5, and whoever asks for 5 gets the sixth.
     NumbersBeginAtNothing => ["carrick-nt-user a_function_has_a_number" says "the number is the library's own"];
+    /// `GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT` changes the count.
+    EveryLookCounts => ["carrick-nt-user a_look_does_not_count" says "it only looks"];
+    /// A program loads a library for C that lies in its own folder, and gets it.
+    ALateRuntimeBesideItCounts => ["carrick-nt-user a_library_for_c_is_windows_own" says "only Windows' own folder has it"];
+    /// In `a.b.says` the library is `a`.
+    TheFirstPointDivides => ["carrick-nt-user the_last_point_divides" says "it stands before the last point"];
     /// A library sends a program on to one that sends it on again.
     OnceIsEnough => ["carrick-nt-user a_program_is_sent_on" says "it's sent on 16 times"];
+    /// Somebody without the lock counts on a library whose function hasn't said yes.
+    AnybodyHasAnUnbegunOne => ["carrick-nt-user late::model::a_load_fails" says "somebody has it, and it isn't there"];
+    /// The count of a library that goes comes up again.
+    ALibraryComesBackFromNothing => ["carrick-nt-user late::model::one::whoever_has_counted_has_one_that_is_there" says "it was given one that has gone"];
+    /// Whoever counts to 0 doesn't have the lock.
+    AnybodyTakesTheLastOne => ["carrick-nt-user late::model::two_loads_and_two_frees" says "it's there and nobody wants it"];
+    /// A library said no to its beginning, and doesn't hear of its end.
+    WhoeverSaidNoHearsNothing => ["carrick-nt-user late::model::a_load_fails" says "it goes and hears nothing"];
+    /// The program ends, and a library hears of that again and again.
+    AnEndIsHeardTwice => ["carrick-nt-user late::model::a_load_fails" says "it hears twice that it ends"];
+    /// A program frees a library that it never loaded, and another one loses what it needs.
+    AFreeTakesWhatOthersNeed => ["carrick-nt-user late::model::a_library_is_freed_too_often" says "what it needs has ended"];
+    /// A free tells its libraries the other way round.
+    TheLatestGoesFirst => ["carrick-nt-user late::model::the_ends_have_the_order_of_windows" says "as Windows does it"];
+    /// What others need goes before them.
+    TheFirstOneGoesFirst => ["carrick-nt-user late::model::the_program_ends" says "what it needs has ended"];
+    /// A thread has ended in the middle of a load, and the next one finds the library as if it could begin.
+    NobodyLooksWhatIsLeft => ["carrick-nt-user late::model::a_thread_ends_in_the_middle" says "none is left behind"];
+    /// A library's function loads one that needs this very library, and that one begins at once.
+    NobodyWaitsForWhatIsBeginning => ["carrick-nt-user late::model::a_function_loads_what_it_belongs_to" says "it goes on without what it needs"];
+    /// An inner load has passed over one, and the outermost load forgets that one.
+    NobodyBeginsWhatWasPassedOver => ["carrick-nt-user late::model::a_function_loads_another_one" says "it looks as if somebody has left it"];
+    /// An inner load begins also what nobody has asked it for.
+    AnInnerLoadBeginsAll => ["carrick-nt-user late::model::an_inner_load_and_somebody_says_no" says "the 0. order: as Windows does it"];
+    /// One says no, and another one that needs it begins.
+    WhoeverNeedsItBegins => ["carrick-nt-user late::model::a_load_fails" says "it goes on without what it needs"];
+    /// A load fails, and what a library's own function has loaded goes with it.
+    AFailedLoadTakesAllBack => ["carrick-nt-user late::model::an_inner_load_and_somebody_says_no" says "it's there and nobody wants it"];
+    /// One that needs a library which was passed over is passed over too.
+    ItWaitsForWhoeverWasPassedOver => ["carrick-nt-user late::model::an_inner_load_and_somebody_says_no" says "the 1. order: as Windows does it"];
+    /// A library hears of the program's end as if somebody had freed it.
+    TheProgramsEndLooksLikeAFree => ["carrick-nt-user a_library_hears_whose_end_it_is" says "the program ends"];
+    /// Two libraries have one name, and whoever asks for it gets the later one.
+    TheLaterOneIsFound => ["carrick-nt-user late::model::of_two_with_one_name_the_first_is_found" says "the one that came first"];
+    /// The program frees one as it ends, and that counts. So the next load brings it once more.
+    AFreeAtTheEndCounts => ["carrick-nt-user late::model::a_function_asks_for_others_at_the_end" says "somebody has it, and it isn't there"];
+    /// The program frees one as it ends, and that one doesn't hear of the end any more.
+    OneThatIsFreedAtTheEndHearsNothing => ["carrick-nt-user late::model::one_that_is_freed_at_the_end_still_hears_of_it" says "it doesn't hear that the program ends"];
+    /// Whoever finds that a library isn't open waits for the turn, and still has the small lock.
+    AReaderWaitsForTheTurn => ["carrick-nt-user late::model::a_last_free_meets_a_load" says "it waits for good"];
+    /// A library leaves the table, and hears its end only then.
+    ALibraryLeavesBeforeItsEnd => ["carrick-nt-user late::model::a_last_free_meets_a_load" says "it hears its end, and isn't there any more"];
+    /// A library comes only as the program ends, and hears of the end too.
+    WhoComesAtTheEndHearsOfIt => ["carrick-nt-user late::model::a_function_loads_a_new_one_at_the_end" says "it came at the end, and hears of it"];
+    /// Whoever asks whether a library is there waits until it has begun.
+    ALookWaitsForABeginning => ["carrick-nt-user late::model::who_waits_for_what" says "a look: Beginning"];
+    /// Whoever wants the address of a function waits for any library that begins somewhere, also for another one.
+    EachQuestionTakesTheLock => ["carrick-nt-user late::model::who_waits_for_what" says "a question: Begun"];
+    /// Whoever wants the address of a function gets it before the library has begun.
+    AQuestionDoesNotWaitForABeginning => ["carrick-nt-user late::model::a_last_free_meets_a_load" says "it reads before that has begun"];
+    /// A library goes while somebody reads in it.
+    NobodyWaitsForReaders => ["carrick-nt-user late::model::a_last_free_meets_a_load" says "it reads where nothing is"];
+    /// Whoever tells the program's end has the turn, and not the lock. So the first library that asks for another one looks for what somebody has left.
+    TheEndHasOnlyTheTurn => ["carrick-nt-user late::model::a_function_asks_for_others_at_the_end" says "it looks as if somebody has left it"];
+    /// One that can never begin is taken for one that a thread has left behind, and nobody can free it.
+    WhoeverCanNeverBeginIsLeft => ["carrick-nt-user late::model::an_inner_load_and_somebody_says_no" says "it looks as if somebody has left it"];
+    /// Two counts lie in one word, and one that is full runs into the next.
+    ACountRunsIntoItsNeighbour => ["carrick-nt-user late::model::each_count_has_an_end" says "the others stay as they are"];
+    /// A load finds no memory for one thread's data, and the blocks for the threads before that one stay.
+    AFailedLoadKeepsItsBlocks => ["carrick-nt-user late::data::model::a_load_with_data_fails" says "a list has something for a free number"];
+    /// A block goes back, and the thread's list still says where it was.
+    AWordOutlivesItsBlock => ["carrick-nt-user late::data::model::threads_and_libraries_come_and_go" says "a list has something for a free number"];
+    /// A thread that begins later has data only for the file from the start.
+    ANewThreadHasOnlyTheFirstData => ["carrick-nt-user late::data::model::threads_and_libraries_come_and_go" says "a thread has no data for a library that is there"];
+    /// A thread is on its way, and a load doesn't find its list.
+    ANewListHangsNowhere => ["carrick-nt-user late::data::model::threads_and_libraries_come_and_go" says "a list hangs nowhere"];
+    /// A thread has ended, and its list is still in the chain.
+    AListOutlivesItsThread => ["carrick-nt-user late::data::model::threads_and_libraries_come_and_go" says "a list that has gone is still in the chain"];
+    /// A thread that ends gives its turn on, and only then puts its list away. Somebody else ends the program meanwhile.
+    TheListGoesAfterTheTurn => ["carrick-nt-user late::data::model::the_program_ends_in_the_middle_of_a_hold" says "a thread that ends is gone with the lock"];
+    /// The last thread puts its list away, and then the libraries hear that the program ends.
+    TheLastOneHasNoData => ["carrick-nt-user late::data::model::the_last_thread_ends_the_program" says "it hears of the end without its data"];
+    /// A library's bytes go while its number is still given. A thread that comes just then copies from there.
+    TheMemoryGoesBeforeTheNumber => ["carrick-nt-user late::data::model::a_load_with_data_fails" says "it copies from a library that has gone"];
     /// A text has as many letters as there is room for, and its zero is written behind that.
     TheZeroNeedsNoRoom => ["carrick-nt-user a_text_needs_room_for_its_zero" says "with its zero"];
     /// A path that only begins like the folder is a path into it.
@@ -142,8 +222,6 @@ carrick_wire::mistakes! {
     APointAtTheEndStays => ["carrick-nt-user a_whole_path_has_no_points" says "the whole path of"];
     /// An error that a program has in an `HRESULT` has no words.
     AResultHasNoWords => ["carrick-nt-user an_error_has_words_of_ours" says "as an HRESULT"];
-    /// A thread's own data has an odd length, and what lies behind it is written over its end.
-    TheWordsLieInTheData => ["carrick-nt-user a_threads_data_fits_above_its_stack" says "over the data's end"];
     /// Two files have data for each thread, and it lies in the same place.
     TwoFilesShareTheirData => ["carrick-nt-user each_file_has_its_own_part_of_it" says "one lies in the other"];
     /// Whatever ends is told in the same order as its beginning.
@@ -156,6 +234,8 @@ carrick_wire::mistakes! {
     NoExceptionAtTheEndCounts => ["carrick-nt-user an_exception_at_the_end_stays_there" says "whoever started it hears of a good end"];
     /// A file asks for a place that can be divided by 64, for example, and gets any.
     DataLiesAnywhere => ["carrick-nt-user each_file_has_its_own_part_of_it" says "it asked for another place"];
+    /// The word that says where the block of a late library's data begins lies in the data of somebody else.
+    NoRoomForTheBlocksAddress => ["carrick-nt-user late_data_lies_in_its_block" says "it lies before its block"];
     /// The CPU can compute with longer registers, and a program uses them although nobody keeps them for it.
     NobodyKeepsThem => ["carrick-nt-user a_register_counts_if_somebody_keeps_it" says "the kernel doesn't keep it"];
     /// Microsoft's page says that a feature is there on every x86-64 CPU, and a program hears no.

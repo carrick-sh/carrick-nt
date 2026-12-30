@@ -6,6 +6,8 @@ carrick_wire::mistakes! {
     TheDistanceFits => ["carrick-pe-loader a_program_moves_from_one_half_to_the_other" says "has no answer"];
     /// A section says that its bytes lie behind the end of the file, and nobody looks.
     ASectionGoesPastTheFile => ["carrick-pe-loader a_section_lies_in_the_file" says "a section goes past the end of the file"];
+    /// A section begins in the middle of a page, and nobody looks.
+    ASectionBeginsAnywhere => ["carrick-pe-loader a_section_begins_with_a_page" says "a section begins 16 bytes behind a page"];
     /// A list of functions that the file cuts off is taken for the whole list.
     AnImportWithoutAnEnd => ["carrick-pe-loader an_import_list_has_an_end" says "a list without an end was read"];
     /// Nobody adds up how long the names of all functions are.
@@ -36,6 +38,8 @@ carrick_wire::mistakes! {
     ACircleIsNothingSpecial => ["carrick-nt libraries::tests::a_function_can_be_sent_on" says "to itself"];
     /// A library sends a function on to a set of functions, and nobody knows that name.
     ASetIsNobodysName => ["carrick-nt libraries::tests::a_function_can_be_sent_on" says "to a set of ours"];
+    /// A library's own name has a point, and nobody can be sent on to it from a program's list of imports.
+    TheListDividesAtTheFirstPoint => ["carrick-nt libraries::tests::a_function_can_be_sent_on" says "a point in the library's name"];
     /// A library sends a function on to a library that isn't there, and the program hears that this one hasn't got it.
     NobodySaysWhereItWasSent => ["carrick-nt libraries::tests::a_function_can_be_sent_on" says "to one that nobody names"];
     /// Libraries don't count towards the limit on imports.
@@ -56,4 +60,26 @@ carrick_wire::mistakes! {
     ATableMattersAnyway => ["carrick-nt each_file_starts_or_is_refused_as_on_windows" says "a relocation in the heads"];
     /// A section is only as long as its bytes in the file, and nobody knows of the zeros behind them.
     NoZerosFollow => ["carrick-pe-loader an_empty_list_may_lie_behind_the_files_bytes" says "a legal file was refused"];
+    /// Each file is within the limits, and nobody adds them up.
+    EachFileHasItsOwnLimit => ["carrick-nt libraries::tests::all_files_have_one_limit" says "one library too many"];
+    /// A library says that it can only lie in one place, and lies in another one.
+    EveryLibraryCanMove => ["carrick-nt libraries::tests::nothing_is_left_out_without_a_word" says "it can't lie elsewhere"];
+    /// A library has no list of relocations and doesn't say so, and lies elsewhere without a word.
+    NoListSaysNothing => ["carrick-nt libraries::tests::nothing_is_left_out_without_a_word" says "nobody knows what to change in it"];
+    /// A part of a library should be the same for all processes, and each has one of its own.
+    ASharedPartIsAnyPart => ["carrick-nt libraries::tests::nothing_is_left_out_without_a_word" says "everybody has its own"];
+    /// Nobody knows the sets that `ucrtbase.dll` stands behind.
+    TheRuntimeHasNoSets => ["carrick-nt libraries::tests::some_names_mean_another_file" says "api-ms-win-crt-runtime-l1-1-0.dll is another one"];
+    /// A library is only found by its whole name.
+    ANameNeedsItsEnding => ["carrick-nt libraries::tests::some_names_mean_another_file" says "UCRTBASE is another one"];
+    /// A file says that its threads' data begins somewhere where it has nothing.
+    ItsDataMayLieAnywhere => ["carrick-nt layout::tests::thread_data_has_to_be_in_the_file" says "its data is somewhere else"];
+    /// A thread's data begins between two parts of the file, where nobody can read. The program starts, and ends at once.
+    AGapHasItsData => ["carrick-nt layout::tests::thread_data_isnt_in_a_gap" says "nobody can read there"];
+    /// The file wants the number of its data in its heads, or between two parts.
+    TheHeadsHaveRoom => ["carrick-nt layout::tests::thread_data_isnt_in_a_gap" says "no place for a number"];
+    /// A section is taken for the heads because it's called so.
+    ANameSaysWhatAPartIs => ["carrick-nt layout::tests::a_part_can_be_called_headers" says "a part was taken for the heads"];
+    /// The program looks for its threads' data under a number that its file has there by chance.
+    TheFileSaysItsNumber => ["carrick-nt layout::tests::a_threads_own_data_lies_above_its_stack" says "another number"];
 }

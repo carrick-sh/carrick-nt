@@ -203,6 +203,17 @@ record! {
         /// Where the region of the process's heap begins. It's there before the first thread, and all of it is zeros.
         pub heap: GuestVa,
         pub missing: MissingFunctions,
+        pub left: LeftForLibraries,
+    }
+    /// Ours: what the files that are there from the start have left of the limits for all files of a program. Libraries that come later take from that. `carrick-pe-loader` has the limits.
+    ///
+    /// Bare: counts, and one of bytes.
+    #[derive(Default)]
+    pub struct LeftForLibraries {
+        pub libraries: u64,
+        pub bytes: u64,
+        pub imports: u64,
+        pub exports: u64,
     }
     /// Ours: the functions that the program's files name and nobody has, if whoever started it has let it start all the same. All zeros if there is none.
     ///
@@ -315,10 +326,6 @@ record! {
         ///
         /// Bare: a count of bytes.
         pub takes: u64,
-        /// Where the thread's list is: the place of its data for each file, and a word of ours behind them.
-        ///
-        /// Bare: a count of bytes from the stack's end.
-        pub list: u64,
         /// Bare: a count of files with data.
         pub files: u64,
     }
@@ -446,7 +453,7 @@ record! {
         /// Ours, in one of the pointers that the page calls reserved: the number that `GetCurrentThreadId` says.
         pub number: u64,
         pub reserved2: GuestVa,
-        /// Where the thread's own data is, for each file that has some: a list, and the program has the first place in it. The page calls this
+        /// Where the thread's own data is, for each file that has some: a list, and the program has the first place in it if it has data. Our `ntdll` makes it on the heap. The page calls this
         /// reserved too. Programs built with LLVM read it here by themselves (`llvm/lib/Target/X86/X86ISelLowering.cpp`, Apache-2.0 with
         /// LLVM exceptions).
         pub thread_local: GuestVa,

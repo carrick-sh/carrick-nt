@@ -12,6 +12,8 @@ pub enum Does {
     Calls(usize),
     /// `mov rax`: that function's address.
     Takes(usize),
+    /// `lea r15`: where the list of addresses begins. So one text of an assembler can call all of them.
+    Table,
     /// `lea rcx` and `lea rdx`: one of the file's own texts.
     First(&'static str),
     Second(&'static str),
@@ -56,6 +58,8 @@ pub struct Small<'a> {
     pub has_thread_data: bool,
     /// What the file says of its thread data in "Characteristics": bits 20 to 23 are its alignment.
     pub thread_data_is: u32,
+    /// Whether it has a function that is looked up only when it's called.
+    pub has_delayed: bool,
     /// Whether its list of relocations has a place in the heads.
     pub says_what_moves: bool,
     /// So many bytes in memory at least.
@@ -81,6 +85,7 @@ pub fn library<'a>(wants: &[(&'a str, &[Wants])], does: &'a [Does]) -> Small<'a>
         has_entry: false,
         has_thread_data: false,
         thread_data_is: 0,
+        has_delayed: false,
         says_what_moves: true,
         len: 0,
         wants: wants
@@ -122,12 +127,28 @@ impl Section {
     fn text(&mut self, text: &str) -> usize {
         self.adds(&[text.as_bytes(), &[0]].concat())
     }
+    /// "The Delay-Load Directory Table" with one entry and an empty one behind it: `later` of `later.dll`.
+    fn delayed(&mut self) -> usize {
+        let library = self.text("later.dll");
+        let function = self.text("\0\0later");
+        let handle = self.adds(&[0; 8]);
+        let names = self.adds(bytes_of(&[u64::from(rva(function)), 0]));
+        let addresses = self.adds(&[0; 16]);
+        let mut entry = [0; 16];
+        entry[0] = 1;
+        entry[1..5].copy_from_slice(&[library, handle, addresses, names].map(rva));
+        self.words(&entry)
+    }
     fn puts(&mut self, at: usize, bytes: &[u8]) {
         self.0[at..at + bytes.len()].copy_from_slice(bytes)
     }
 }
 fn rva(at: usize) -> u32 {
     (AT + at) as u32
+}
+/// Where [`Does::Counts`] has its count, in a file that wants so many functions of one library. It's a word that anybody can write to.
+pub fn count_of(functions: usize) -> u32 {
+    rva((8 * (functions + 1)).next_multiple_of(16))
 }
 impl Small<'_> {
     pub fn file(&self) -> Vec<u8> {
@@ -156,6 +177,7 @@ impl Small<'_> {
         // No zeros follow its bytes, and that number has 32 bits. "Characteristics" are the other 32.
         data[4] = bytes_of(&[0, self.thread_data_is]).to_vec();
         let data = its.adds(&data.concat());
+        let delayed = its.delayed();
         let len = its.here().next_multiple_of(0x200);
         its.0.resize(len, 0);
 
@@ -195,6 +217,9 @@ impl Small<'_> {
         if self.has_thread_data {
             directory(9, data, 40)
         }
+        if self.has_delayed {
+            directory(13, delayed, 64)
+        }
         file.puts(0x58, bytes_of(&optional));
         file.puts(0x148, b".all");
         let section = [in_memory, AT, len, HEADS, 0, 0, 0].map(|its| its as u32);
@@ -206,7 +231,7 @@ impl Small<'_> {
     fn code(&self, its: &mut Section, words: usize) -> usize {
         let texts = self.does.iter().map(|does| match does {
             Does::First(text) | Does::Second(text) => its.text(text),
-            Does::Raw(_) | Does::Calls(_) | Does::Takes(_) | Does::Counts => 0,
+            Does::Raw(_) | Does::Calls(_) | Does::Takes(_) | Does::Table | Does::Counts => 0,
         });
         let texts: Vec<_> = texts.collect();
         let code = its.here();
@@ -220,6 +245,7 @@ impl Small<'_> {
                 Does::Raw(bytes) => bytes.to_vec(),
                 Does::Calls(nth) => far(its, &[0xff, 0x15], 8 * nth),
                 Does::Takes(nth) => far(its, &[0x48, 0x8b, 0x05], 8 * nth),
+                Does::Table => far(its, &[0x4c, 0x8d, 0x3d], 0),
                 Does::First(_) => far(its, &[0x48, 0x8d, 0x0d], text),
                 Does::Second(_) => far(its, &[0x48, 0x8d, 0x15], text),
                 Does::Counts => {

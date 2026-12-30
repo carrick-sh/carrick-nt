@@ -2,14 +2,18 @@
 //!
 //! What a path means and what a program wants of a file is in `carrick-nt-user`, where it can be tested. Here are the calls.
 use crate::{
-    carrick_tell_handle, gives, marked, says, taken, text, NtReadFile, SetEvent, SetLastError,
+    carrick_tell_handle, gives, marked, process, says, taken, text, NtReadFile, SetEvent,
+    SetLastError,
 };
 use carrick_nt_abi::{
     file::{FOLDER, READ_ONLY},
     FileFacts, FolderEntry, GuestVa, HandleKind, IoStatusBlock, Lists, NtHandle, NtStatus, Opens,
     Win32Error,
 };
-use carrick_nt_user::{fits, fits_pattern, Opening, Spot, Wants, WholePath, LONGEST_PATH};
+use carrick_nt_user::{
+    fits, fits_pattern, its_ending, may_lie_beside, Opening, Spot, Wants, WholePath, LONGEST_PATH,
+    SYSTEM_FOLDER,
+};
 
 #[link(name = "ntdll", kind = "raw-dylib")]
 extern "system" {
@@ -133,6 +137,87 @@ unsafe fn open(name: *const u16, how: Opens) -> Result<NtHandle, Win32Error> {
     with_whole(text(name), |path| {
         with_spot(path, path.place()?, |below| open_below(below, how))
     })
+}
+/// A library's file and its whole path, for as long as `then` runs. A name alone is looked for beside the program, and then in Windows' folder. If there is no such file, there is no such
+/// library. The first file is the one that is meant, whatever comes of it.
+pub(crate) unsafe fn with_library(
+    name: *const u16,
+    mut then: impl FnMut(NtHandle, &[u16]) -> Result<(), Win32Error>,
+) -> Result<(), Win32Error> {
+    let name = text(name);
+    let is_a_name = !name
+        .iter()
+        .any(|unit| [b'\\', b'/', b':'].map(u16::from).contains(unit));
+    let beside = beside_the_program();
+    let system = SYSTEM_FOLDER.iter().map(|byte| u16::from(*byte));
+    let mut found = Err(Win32Error::MOD_NOT_FOUND);
+    let mut is_there = false;
+    for from in [From::Beside, From::Windows] {
+        let mut said = [0u16; PATH_ROOM];
+        let mut at = said.iter_mut();
+        let mut fits = true;
+        let mut puts = |unit| match at.next() {
+            Some(to) => *to = unit,
+            None => fits = false,
+        };
+        match from {
+            From::Beside if is_a_name && !may_lie_beside(name) => continue,
+            From::Beside if is_a_name => beside.iter().copied().for_each(&mut puts),
+            From::Beside => {}
+            From::Windows if !is_a_name => break,
+            From::Windows => system.clone().chain([u16::from(b'\\')]).for_each(&mut puts),
+        }
+        name.iter().copied().for_each(&mut puts);
+        let last = name
+            .iter()
+            .rposition(|unit| *unit == u16::from(b'\\') || *unit == u16::from(b'/'));
+        let last = name.get(last.map_or(0, |at| at + 1)..).unwrap_or(&[]);
+        its_ending(last)
+            .iter()
+            .copied()
+            .map(u16::from)
+            .for_each(&mut puts);
+        let room = at.len();
+        if !fits {
+            break;
+        }
+        let said = said.get(..PATH_ROOM - room).unwrap_or(&[]);
+        found = with_whole(said, |path| {
+            let file = with_spot(path, path.place()?, |below| {
+                open_below(below, Opens::TO_READ)
+            });
+            let file = file.map_err(|why| match why {
+                Win32Error::FILE_NOT_FOUND | Win32Error::PATH_NOT_FOUND => {
+                    Win32Error::MOD_NOT_FOUND
+                }
+                why => why,
+            })?;
+            is_there = true;
+            let mut whole = [0u16; PATH_ROOM];
+            let len = path.count();
+            let room = whole.get_mut(..len).unwrap_or(&mut []);
+            for (to, unit) in room.iter_mut().rev().zip(path.units_backwards()) {
+                *to = unit
+            }
+            let its = then(file, room);
+            done(carrick_close(file))?;
+            its
+        });
+        if is_there || found != Err(Win32Error::MOD_NOT_FOUND) {
+            break;
+        }
+    }
+    found
+}
+enum From {
+    Beside,
+    Windows,
+}
+/// The folder of the program's own file, with a `\` at its end.
+unsafe fn beside_the_program() -> &'static [u16] {
+    let path = text((*process()).image_path_name.buffer.as_u64() as *const u16);
+    let last = path.iter().rposition(|unit| *unit == u16::from(b'\\'));
+    path.get(..last.map_or(0, |at| at + 1)).unwrap_or(&[])
 }
 unsafe fn facts_of(file: NtHandle) -> Result<FileFacts, Win32Error> {
     let mut facts = FileFacts::default();

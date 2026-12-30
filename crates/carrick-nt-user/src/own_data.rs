@@ -1,7 +1,8 @@
 //! The data that each thread has of its own because files say so: "The .tls Section" in "PE Format". And which functions of a file hear of what.
 //!
-//! **It lies right above the thread's stack.** So nobody has to find memory for it, it's gone with the stack, and a program that asks for a stack
-//! of a certain length gets that.
+//! **For files from the start it lies right above the thread's stack.** So nobody has to find memory for it, it's gone with the stack, and a program that asks for a stack
+//! of a certain length gets that. For a library that comes later it lies on the heap ([`LateData`], and [`data`](crate::late::data) for who has it).
+use carrick_nt_abi::GuestVa;
 use carrick_wire::wrong;
 
 /// Why a function of a file is called: `DLL_PROCESS_DETACH` and the others.
@@ -82,6 +83,36 @@ pub fn turns_at_the_end(
     })
 }
 
+/// Whose beginning or end a function hears of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Whose {
+    /// The program begins or ends, and each file hears of that.
+    ThePrograms,
+    /// This library alone comes while the program runs, or goes.
+    ItsOwn,
+}
+/// The third argument of `DllMain`: "if `fdwReason` is `DLL_PROCESS_ATTACH`, `lpvReserved` is NULL for dynamic loads and non-NULL for static loads. If `fdwReason` is `DLL_PROCESS_DETACH`,
+/// `lpvReserved` is NULL if `FreeLibrary` has been called or the DLL load failed and non-NULL if the process is terminating." For a thread it's 0, and for a function in a list "the parameter
+/// `Reserved` should be set to zero." On Windows it's 1 (`late_libraries.json`).
+///
+/// Bare: whatever isn't 0 says yes.
+///
+/// Citations:
+/// - Microsoft Learn: DllMain entry point
+/// - Microsoft Learn: PE Format, "TLS Callback Functions"
+pub fn third(why: Reason, hears: Hears, whose: Whose) -> u64 {
+    let is_it = match (why, hears, whose) {
+        (Reason::ProcessEnds, Hears::EntryPoint, Whose::ThePrograms) => {
+            !wrong!(TheProgramsEndLooksLikeAFree)
+        }
+        (Reason::ProcessBegins, Hears::EntryPoint, Whose::ThePrograms) => true,
+        (Reason::ThreadBegins | Reason::ThreadEnds, _, _)
+        | (_, Hears::Functions, _)
+        | (_, _, Whose::ItsOwn) => false,
+    };
+    is_it.into()
+}
+
 /// What follows if a function that hears of something has an exception that none of its own frames takes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum IfItFails {
@@ -124,10 +155,24 @@ pub fn if_it_fails(why: Reason, hears: Hears) -> IfItFails {
 
 /// A stack is a multiple of this, and so is all that a thread gets above it.
 const STEP: u64 = 64 << 10;
-/// Our own words begin at a multiple of this, and so does data that asks for nothing.
+/// Data that asks for nothing begins at a multiple of this, as a block of the heap does.
 const WORDS: u64 = 16;
-/// A place in our list, and our own word behind it.
-const WORD: u64 = 8;
+/// `characteristics` is what the file says of its data: bits 20 to 23 are "the alignment", as for a section, where 1 means 1 byte and 14 means 8,192. 0 means nothing.
+///
+/// Bare: a count of bytes.
+fn step(characteristics: u32) -> Option<u64> {
+    let asked = characteristics.checked_shr(20).unwrap_or(0) & 0xf;
+    let step = match asked.checked_sub(1) {
+        None => WORDS,
+        // There is no 15, and a file that says it gets the most that there is.
+        Some(power) => 1u64.checked_shl(power.min(13))?.max(WORDS),
+    };
+    Some(if wrong!(DataLiesAnywhere) {
+        WORDS
+    } else {
+        step
+    })
+}
 
 /// What a thread gets above its stack while the files are laid out: the data of one behind that of the other.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -138,34 +183,17 @@ pub struct AboveStack {
 /// The room that a thread needs above its stack.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Room {
-    /// Where our list is: for each file with data the place of this thread's, and then a word that says whether the thread is ending.
-    ///
-    /// Bare: a count of bytes from the stack's end.
-    pub list: u64,
     /// Bare: a count of files.
     pub files: u64,
     /// Bare: a count of bytes, a multiple of 64 KiB.
     pub takes: u64,
 }
 impl AboveStack {
-    /// The data of one more file. It gives back where that begins. `None` if no thread can have so much.
-    ///
-    /// `characteristics` is what the file says of it: bits 20 to 23 are "the alignment", as for a section, where 1 means 1 byte and 14 means 8,192. 0 means nothing.
+    /// The data of one more file, and what that file says of it. It gives back where the data begins. `None` if no thread can have so much.
     ///
     /// Bare: a count of bytes, and one from the stack's end.
     pub fn takes(&mut self, len: u64, characteristics: u32) -> Option<u64> {
-        let asked = characteristics.checked_shr(20).unwrap_or(0) & 0xf;
-        let step = match asked.checked_sub(1) {
-            None => WORDS,
-            // There is no 15, and a file that says it gets the most that there is.
-            Some(power) => 1u64.checked_shl(power.min(13))?.max(WORDS),
-        };
-        let step = if wrong!(DataLiesAnywhere) {
-            WORDS
-        } else {
-            step
-        };
-        let at = self.len.checked_next_multiple_of(step)?;
+        let at = self.len.checked_next_multiple_of(step(characteristics)?)?;
         let end = at.checked_add(len)?;
         self.len = if wrong!(TwoFilesShareTheirData) && self.files != 0 {
             self.len
@@ -177,17 +205,50 @@ impl AboveStack {
     }
     /// All files have said what they need. `None` if no thread can have so much.
     pub fn room(self) -> Option<Room> {
-        let list = if wrong!(TheWordsLieInTheData) {
-            self.len & !(WORDS - 1)
-        } else {
-            self.len.checked_next_multiple_of(WORDS)?
-        };
-        let words = self.files.checked_add(1)?.checked_mul(WORD)?;
-        let takes = list.checked_add(words)?.checked_next_multiple_of(STEP)?;
         Some(Room {
-            list,
             files: self.files,
-            takes,
+            takes: self.len.checked_next_multiple_of(STEP)?,
         })
+    }
+}
+
+/// One thread's data for a library that has come late. It lies in a block of the heap, and right before it stands where that block begins.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LateData {
+    len: u64,
+    step: u64,
+}
+impl LateData {
+    /// As much as a thread can have above its stack.
+    const LONGEST: u64 = 128 << 20;
+    /// `None` if it's too long.
+    ///
+    /// Bare: a count of bytes, and what the file says of its place.
+    pub fn new(len: u64, characteristics: u32) -> Option<LateData> {
+        let step = step(characteristics)?;
+        (len <= LateData::LONGEST).then_some(LateData { len, step })
+    }
+    /// The two that made it.
+    ///
+    /// Bare: as in [`new`](LateData::new). The place is what a file would say.
+    pub fn words(self) -> (u64, u32) {
+        let power = self.step.trailing_zeros();
+        (
+            self.len,
+            power.saturating_add(1).checked_shl(20).unwrap_or(0),
+        )
+    }
+    /// How long the block has to be.
+    ///
+    /// Bare: a count of bytes.
+    pub fn room(self) -> u64 {
+        self.len.saturating_add(self.step)
+    }
+    /// Where the data begins in a block that begins there. The eight bytes before it are for the block's own address.
+    pub fn begins(self, block: GuestVa) -> Option<GuestVa> {
+        let behind = block
+            .as_u64()
+            .checked_add(u64::from(!wrong!(NoRoomForTheBlocksAddress)))?;
+        behind.checked_next_multiple_of(self.step).map(GuestVa::new)
     }
 }

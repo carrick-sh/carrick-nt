@@ -3,9 +3,9 @@
 //! **Order:** the slots' functions hear before anything that a file has for the end of a thread or of the program (`left_behind.json`, `left_behind-values.json`).
 use crate::{
     carrick_allocate, carrick_wake_watchers,
-    threads::{block, carrick_waits_for_lock},
+    threads::{carrick_waits_for_lock, slots},
 };
-use carrick_nt_abi::{GuestVa, NtStatus, ThreadSlots};
+use carrick_nt_abi::{GuestVa, NtStatus};
 use carrick_nt_user::{
     Awake, FiberSlot, FiberSlots, FiberValues, Naps, Patience, Shared64, Wakes, Word, FIBER_SLOTS,
 };
@@ -26,11 +26,11 @@ fn row_at(place: &Shared64) -> Option<&'static Row> {
 fn rows() -> impl Iterator<Item = &'static Row> {
     core::iter::successors(row_at(&ROWS), |its| row_at(&its.next))
 }
-/// Where a thread sleeps that gives a slot back.
+/// Where a thread sleeps that gives a slot back, or wants a small lock of our own.
 ///
 /// **Once the program is ending, all other threads are gone,** and one of them may have been in the slot's function. Whoever wants to sleep then ends the program right there, as with a small lock
 /// (`slot_leaves-over.json`). Whoever sleeps already as that begins is gone with the others.
-struct Kernel;
+pub(crate) struct Kernel;
 impl Naps<Shared64> for Kernel {
     fn naps(&self, at: &Shared64, was: u32, _: Patience) -> Awake {
         /// The lower half of the word, which comes first in memory.
@@ -50,7 +50,7 @@ fn at_word(its: &Shared64) -> GuestVa {
 fn its_place() -> *mut GuestVa {
     // SAFETY: each thread begins with its block, and nobody else touches it.
     unsafe {
-        let slots = block().byte_add(ThreadSlots::AT).cast::<ThreadSlots>();
+        let slots = slots();
         &raw mut (*slots).told
     }
 }
