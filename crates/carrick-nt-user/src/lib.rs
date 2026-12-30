@@ -25,6 +25,7 @@ mod process;
 mod registers;
 mod section;
 mod slots;
+mod small;
 mod sockets;
 mod texts;
 mod told;
@@ -46,7 +47,7 @@ pub use heap::{
     Word, with_its_head,
 };
 pub use land::{Landing, LandingFrame, Left, Way, called_first, land, leave_all};
-pub use library::{BEHIND_THE_SETS, Library, fits, in_folder, is_a_set, means};
+pub use library::{BEHIND_THE_SETS, Finds, Library, fits, in_folder, is_a_set, means};
 pub use missing::touches;
 pub use names::{fits_pattern, is_same_name, large_name};
 pub use object_name::ObjectName;
@@ -61,6 +62,9 @@ pub use process::{
 pub use registers::{Before, Register, Registers, Vector, VectorRegister, only_what_counts};
 pub use section::{Section, Sleeps, Spins};
 pub use slots::{Change, Slots};
+pub use small::{
+    Alone, Awake, Begins, Condition, Flags, Holds, Naps, Once, Patience, Shares, SmallLock, Wakes,
+};
 pub use sockets::{limits, socket_function, speaks};
 pub use texts::{CODE_PAGE, Into, Length, Rewrite};
 pub use told::{FIBER_SLOTS, FiberSlots, FiberValues};

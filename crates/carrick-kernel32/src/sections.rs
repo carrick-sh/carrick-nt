@@ -8,7 +8,7 @@ pub type Section = carrick_nt_user::Section<Shared32, Shared64>;
 
 #[link(name = "ntdll", kind = "raw-dylib")]
 extern "system" {
-    fn carrick_waits_for_section(address: GuestVa, was: u64);
+    fn carrick_waits_for_lock(address: GuestVa, was: u64, len: u32);
     fn carrick_wake_watchers(address: GuestVa, all: u32) -> NtStatus;
 }
 struct Kernel;
@@ -17,8 +17,9 @@ fn place(of: &Shared64) -> GuestVa {
 }
 impl Sleeps<Shared64> for Kernel {
     fn sleeps(&self, at: &Shared64, was: u64) {
+        const WHOLE_WORD: u32 = 8;
         // SAFETY: the section is there for as long as somebody waits for it.
-        unsafe { carrick_waits_for_section(place(at), was) }
+        unsafe { carrick_waits_for_lock(place(at), was, WHOLE_WORD) }
     }
     fn wakes_one(&self, at: &Shared64) {
         // SAFETY: only the address counts, and nobody touches what is there.

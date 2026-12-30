@@ -400,15 +400,14 @@ unsafe extern "system" fn carrick_take_packets(
     }
     status
 }
-/// The sleep of a thread that wants a critical section: for as long as the word there is what it was. It may come back for no reason.
+/// The sleep of a thread that wants a critical section or a small lock: for as long as so many bytes there are what they were. It may come back for no reason.
 ///
-/// **If the program is ending, this thread is the last one, and nobody will ever leave the section.** So the program ends here, and keeps the code that it has
-/// (`section_waits-ends.json`). "EnterCriticalSection function" says the same: such a call ends the process at once.
+/// **If the program is ending, this thread is the last one, and nobody will ever give the lock back.** So the program ends here, and keeps the code that it has
+/// (`section_waits-ends.json`, `left_behind-lock.json`). "EnterCriticalSection function" says the same: such a call ends the process at once.
 ///
-/// Bare: what the word was.
+/// Bare: what was there, and a count of bytes.
 #[no_mangle]
-extern "system" fn carrick_waits_for_section(address: GuestVa, was: u64) {
-    const WHOLE_WORD: u64 = 8;
+extern "system" fn carrick_waits_for_lock(address: GuestVa, was: u64, len: u32) {
     const FOR_EVER: u64 = u32::MAX as u64;
     let (_, [_, is_ending]) = asks(NtServiceId::TellsFilter, [0; 4]);
     if is_ending != 0 {
@@ -416,6 +415,6 @@ extern "system" fn carrick_waits_for_section(address: GuestVa, was: u64) {
     }
     let _ = asks(
         NtServiceId::WatchesValue,
-        [address.as_u64(), was, WHOLE_WORD, FOR_EVER],
+        [address.as_u64(), was, len.into(), FOR_EVER],
     );
 }

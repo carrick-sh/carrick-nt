@@ -20,6 +20,7 @@ mod heap;
 mod libraries;
 mod mutexes;
 mod sections;
+mod small;
 mod starts;
 mod texts;
 mod words;
@@ -1073,6 +1074,33 @@ pub unsafe extern "system" fn DuplicateHandle(
         gives(to, copy)
     }
     says(done)
+}
+/// Says whether a handle goes along to a program that this one starts, and says yes to it.
+///
+/// Who calls it: Node's program, for its input, its output and its errors, before its first line.
+///
+/// No program can start another one here yet, so nobody could ask for the answer, and it isn't kept. Windows says yes for a flag that nobody has, and so do we (`pipe_handles.json`).
+/// `HANDLE_FLAG_PROTECT_FROM_CLOSE` would make a difference at once, and it's refused.
+///
+/// Citations:
+/// - Microsoft Learn: SetHandleInformation function
+///
+/// # Safety
+/// It touches nothing of the program's.
+#[no_mangle]
+pub unsafe extern "system" fn SetHandleInformation(handle: NtHandle, mask: u32, to: u32) -> i32 {
+    const STAYS_OPEN: u32 = 2; // HANDLE_FLAG_PROTECT_FROM_CLOSE
+    let is_there = match carrick_tell_handle(handle, &mut 0) {
+        NtStatus::STATUS_OBJECT_TYPE_MISMATCH => NtStatus::STATUS_SUCCESS,
+        other => other,
+    };
+    says(
+        if is_there == NtStatus::STATUS_SUCCESS && mask & to & STAYS_OPEN != 0 {
+            NtStatus::STATUS_NOT_IMPLEMENTED
+        } else {
+            is_there
+        },
+    )
 }
 /// Makes an event, as [`CreateEventW`]. Without a name, the two are the same.
 ///

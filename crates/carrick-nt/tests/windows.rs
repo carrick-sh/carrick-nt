@@ -1,24 +1,25 @@
 //! Our programs do on carrick what real Windows recorded. No file of Microsoft's has a part in that: `ntdll` and `kernel32` are ours.
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 mod common;
-use carrick::{How, Machine};
+use carrick::{How, LaunchSpec, Machine, Stdio};
 use carrick_conformance_nt::{
     comparator::{ExecutionObservation, ReceiptComparator},
     programs::{
-        ADDRESS_RULES, ADDRESS_WAITS, CALLS_FIRST, CAUGHT_ENDS, COMPLETION_PORT, ECHO_CMDLINE_ENV,
-        END_ASKS, END_BREAKS, END_EDGES, ENDS_BELOW, ENVIRONMENT_RULES, EXCEPTIONS, FAULTS,
-        FILE_OPENS, FIRST_CALLS, HANDLER_EDGES, HANDLER_ENDS, HANDLER_LOOKS, HANDLER_RULES,
-        HEAP_RULES, HELLO_CONSOLE, Kept, LAST_WORDS, LEFT_BEHIND, LEFT_TWICE, LIBRARY_NAMES,
-        LIST_FAILS, MEMORY_PAGES, MORE_ANSWERS, MUTEX_EDGES, NULL_DEVICE, ODD_UNWINDS,
-        ONE_AT_A_TIME, RETURNS, RUNTIME_CALLS, RUST_ASKS, RUST_NAMES, SECTION_WAITS, SLOT_FREES,
-        SLOT_LEAVES, SMALL_ANSWERS, START_STATE, TEXT_RULES, THREAD_RULES, THREAD_STOPS,
-        TIMER_RULES, TLS_RULES, UNWINDING, WHAT_FOLLOWS, WIDE_EXIT, WINSOCK_START, WRITE_EDGES,
-        root,
+        ADDRESS_RULES, ADDRESS_WAITS, CALLS_FIRST, CAUGHT_ENDS, COMPLETION_PORT, CONDITION_WAITS,
+        ECHO_CMDLINE_ENV, END_ASKS, END_BREAKS, END_EDGES, ENDS_BELOW, ENVIRONMENT_RULES,
+        EXCEPTIONS, FAULTS, FILE_OPENS, FIRST_CALLS, HANDLER_EDGES, HANDLER_ENDS, HANDLER_LOOKS,
+        HANDLER_RULES, HEAP_RULES, HELLO_CONSOLE, Kept, LAST_WORDS, LEFT_BEHIND, LEFT_TO_RUN,
+        LEFT_TWICE, LIBRARY_NAMES, LIST_FAILS, MEMORY_PAGES, MORE_ANSWERS, MUTEX_EDGES,
+        NULL_DEVICE, ODD_UNWINDS, ONE_AT_A_TIME, RETURNS, RUNTIME_CALLS, RUST_ASKS, RUST_NAMES,
+        SECTION_WAITS, SLOT_FREES, SLOT_LEAVES, SMALL_ANSWERS, START_STATE, TEXT_RULES,
+        THREAD_RULES, THREAD_STOPS, TIMER_RULES, TLS_RULES, UNWINDING, WHAT_FOLLOWS, WIDE_EXIT,
+        WINSOCK_START, WRITE_EDGES, root,
     },
     receipt::OracleReceipt,
 };
 use carrick_nt::{Folder, IfMissing, Parameters, Program};
 use common::*;
+use std::io::Read;
 
 fn recorded(name: &str) -> OracleReceipt {
     let file = root().join("tests/oracle/receipts").join(name);
@@ -1087,7 +1088,8 @@ fn comes_as_far_but_for(
 fn a_program_comes_as_far_as_it_can() {
     comes_as_far(&FIRST_CALLS, "ReleaseSemaphore", "  taken: 0x0 0x102\r\n")
 }
-/// What the start of Node's program calls, in one program: three ways to make a section, slots with a function, the command line, code pages, a list, and hidden pointers.
+/// What the start of Node's program calls, in one program: three ways to make a section, slots with a function, the command line, code pages, a list, hidden pointers, small locks, conditions,
+/// work that is done once, numbers for networks, and which library is where.
 ///
 /// On Windows 3 slots are gone already when the program asks how many there are, and each thread has set a value somewhere. We think that its libraries do both. Ours need no slots.
 #[test]
@@ -1103,8 +1105,7 @@ fn the_start_of_a_program_goes_as_on_windows() {
             "  another thread's value: 0 error 0",
         ],
     ];
-    let last = "pointer to all bits: as it was false, null false, the same each time true, error 777; back: the same true, error 777\r\n";
-    comes_as_far_but_for(&RUNTIME_CALLS, "InitializeSRWLock", last, DIFFER)
+    differs(&RUNTIME_CALLS, "runtime_calls", ALL_OF_THEM, DIFFER)
 }
 /// Who hears of the values in slots with a function, when, and in which order. The rest of the program needs `TerminateThread`, and nobody has written that.
 #[test]
@@ -1126,6 +1127,97 @@ fn nobody_waits_for_a_section_at_the_end() {
     assert_eq!(theirs.exit_code, 7);
     as_recorded_with(&SECTION_WAITS, NAME, How::Exited)
 }
+
+/// With a critical section, also one that the thread has entered twice, and with a small lock that it shares.
+#[test]
+fn a_thread_waits_for_a_condition_as_on_windows() {
+    as_recorded(&CONDITION_WAITS, How::Exited)
+}
+/// What `left_behind.exe` or `left_to_run.exe` writes on Windows with a word, up to its end. The recording is of a program that starts it and says at last how that went, and nobody has written `CreateProcessW`.
+fn until_it_ends(name: &str, how_it_went: &str) -> String {
+    let theirs = recorded(name).execution.stdout_raw;
+    let Some((until_then, "\r\n")) = theirs.rsplit_once(how_it_went) else {
+        panic!("Windows doesn't say {how_it_went}")
+    };
+    until_then.to_string()
+}
+const GOES_ON_FOR_GOOD: &str = "it still goes on after ten seconds, and is ended from outside";
+fn with_a_word(what: &'static Kept, word: &str) -> LaunchSpec {
+    let path = format!(r"C:\{}", what.file);
+    let mut files = Folder::default();
+    files.file(what.file, what.read()).expect("a name");
+    let program = Program::from_files_if_missing(&path, &files, IfMissing::EndsWhenCalled);
+    let program = program.expect("it can start");
+    let told = Parameters {
+        path,
+        command_line: format!("{} {word}", what.file),
+        ..Parameters::default()
+    };
+    program.launch(&told).expect("it can start")
+}
+/// A small lock of a thread that has gone, as the program ends. It's as with a critical section: the program ends right there, with the code that it has.
+#[test]
+fn nobody_waits_for_a_small_lock_at_the_end() {
+    alone(|| {
+        let theirs = until_it_ends("left_behind-lock", "it has ended with 0x7");
+        let machine = machine(1);
+        let its = run(&machine, with_a_word(&LEFT_BEHIND, "lock"));
+        assert_eq!(String::from_utf8(its.stdout.bytes).expect("a text"), theirs);
+        assert_eq!((its.end.how, its.end.code), (How::Exited, 7));
+        nothing_is_left(machine);
+    })
+}
+/// Work that a gone thread has begun, and an address where nobody writes any more. The program waits for good, and whoever runs it can end it all the same.
+#[test]
+fn a_programs_end_waits_for_work_and_for_an_address_as_on_windows() {
+    alone(|| {
+        let machine = machine(1);
+        for word in ["once", "address"] {
+            let theirs = until_it_ends(&format!("left_behind-{word}"), GOES_ON_FOR_GOOD);
+            let what = LaunchSpec {
+                stdout: Stdio::Piped,
+                ..with_a_word(&LEFT_BEHIND, word)
+            };
+            let mut running = machine.run(what).expect("it starts");
+            let mut says = running.take_stdout().expect("its output");
+            let mut said = vec![0; theirs.len()];
+            says.read_exact(&mut said).expect("its lines");
+            assert_eq!(String::from_utf8(said).expect("a text"), theirs);
+            // There is one CPU. While these run from their beginning to their end, it would come to its own end if it could.
+            for _ in 0..5 {
+                as_recorded_beside(&machine)
+            }
+            running.kill().expect("the machine is there");
+            let end = running.wait().expect("the machine is there");
+            assert_eq!(
+                (word, end.how),
+                (word, How::Killed),
+                "it has ended by itself"
+            );
+            let mut more = Vec::new();
+            says.read_to_end(&mut more).expect("nothing");
+            assert_eq!(more, b"", "it went on");
+        }
+        nothing_is_left(machine);
+    })
+}
+fn as_recorded_beside(machine: &Machine) {
+    let its = run(machine, with_a_word(&HELLO_CONSOLE, ""));
+    let theirs = recorded("hello_console").execution;
+    assert_eq!(its.end.code, theirs.exit_code as u32);
+}
+/// The only thread ends itself: who hears of it, and in which order. Then the program ends here, and on Windows it goes on (`docs/windows.md`).
+#[test]
+fn the_only_threads_end_is_told_as_on_windows() {
+    alone(|| {
+        let theirs = until_it_ends("left_to_run-returns", GOES_ON_FOR_GOOD);
+        let machine = machine(1);
+        let its = run(&machine, with_a_word(&LEFT_TO_RUN, "returns"));
+        assert_eq!(String::from_utf8(its.stdout.bytes).expect("a text"), theirs);
+        assert_eq!((its.end.how, its.end.code), (How::Exited, 7));
+        nothing_is_left(machine);
+    })
+}
 /// Who waits for a slot's function, and who hears of a value that is set after it has run. `FlsFree` doesn't wait here yet.
 #[test]
 fn a_value_that_is_set_late_is_told_to_nobody() {
@@ -1143,20 +1235,8 @@ fn a_slot_keeps_a_value_that_an_exception_leaves_as_on_windows() {
     alone(|| {
         let theirs = recorded("slot_leaves-caught").execution.stdout_raw;
         let (until_then, _) = theirs.split_once("  FlsFree").expect("it says so");
-        let path = r"C:\slot_leaves.exe".to_string();
-        let mut files = Folder::default();
-        files
-            .file("slot_leaves.exe", SLOT_LEAVES.read())
-            .expect("a name");
-        let program = Program::from_files_if_missing(&path, &files, IfMissing::EndsWhenCalled);
-        let told = Parameters {
-            path,
-            command_line: "slot_leaves.exe caught".into(),
-            ..Parameters::default()
-        };
-        let what = program.expect("it can start").launch(&told);
         let machine = machine(1);
-        let its = run(&machine, what.expect("it can start"));
+        let its = run(&machine, with_a_word(&SLOT_LEAVES, "caught"));
         let ours = String::from_utf8(its.stdout.bytes).expect("a text");
         let (ours, _) = ours.split_once("  FlsFree").expect("it says so");
         assert_eq!(ours, until_then);

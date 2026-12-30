@@ -1091,3 +1091,78 @@ fn a_value_may_lie_anywhere() {
         nothing_is_left(machine);
     })
 }
+
+// Whether a handle goes along to another program, as Node says it for its input and its outputs. The exit code has a digit for each answer, and two for the last error.
+file!(
+    marks_file,
+    [
+        50 "SetHandleInformation",
+        51 "GetLastError",
+        52 "CreateEventW",
+        53 "GetStdHandle",
+        54 "ExitProcess",
+    ],
+    "sub rsp, 40",
+    "xor edi, edi",
+    // 1: its output doesn't go along.
+    "mov ecx, -11",
+    "call qword ptr [rip + 53f]",
+    "mov rcx, rax",
+    "mov edx, 1",
+    "xor r8d, r8d",
+    "call 21f",
+    // 1: an event does, and 1: a flag that nobody has.
+    "xor ecx, ecx",
+    "xor edx, edx",
+    "xor r8d, r8d",
+    "xor r9d, r9d",
+    "call qword ptr [rip + 52f]",
+    "mov rbx, rax",
+    "mov rcx, rbx",
+    "mov edx, 1",
+    "mov r8d, 1",
+    "call 21f",
+    "mov rcx, rbx",
+    "mov edx, 0x10",
+    "mov r8d, 0x10",
+    "call 21f",
+    // 0: nobody may close it, and that isn't written. Then null isn't a handle, and the error is 6.
+    "mov rcx, rbx",
+    "mov edx, 2",
+    "mov r8d, 2",
+    "call 21f",
+    "call qword ptr [rip + 51f]",
+    "shl edi, 8",
+    "or edi, eax",
+    "xor ecx, ecx",
+    "mov edx, 2",
+    "mov r8d, 2",
+    "call 21f",
+    "call qword ptr [rip + 51f]",
+    "shl edi, 4",
+    "or edi, eax",
+    "mov ecx, edi",
+    "call qword ptr [rip + 54f]",
+    "ud2",
+    "21: sub rsp, 40",
+    "call qword ptr [rip + 50f]",
+    "shl edi, 4",
+    "or edi, eax",
+    "add rsp, 40",
+    "ret",
+);
+#[test]
+fn a_program_says_which_handles_it_keeps_for_itself() {
+    alone(|| {
+        let machine = machine(1);
+        let what = Program::new(marks_file()).expect("it can start");
+        let what = what.launch(&Parameters::default()).expect("it can start");
+        let end = End {
+            how: How::Exited,
+            // 1, 1, 1 and 0, then error 1, then 0 and error 6.
+            code: 0x1110_0106,
+        };
+        assert_eq!(run(&machine, what).end, end, "a digit for each answer");
+        nothing_is_left(machine);
+    })
+}

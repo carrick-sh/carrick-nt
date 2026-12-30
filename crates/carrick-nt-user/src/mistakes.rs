@@ -261,6 +261,24 @@ carrick_wire::mistakes! {
     EachLeaveWakesOne => ["carrick-nt-user section::model::whoever_finds_it_taken_waits_again" says "deadlock"];
     /// A thread has left a section, and another one has given its memory back. Then the first one writes there.
     WhoLeavesTouchesItLater => ["carrick-nt-user section::model::nobody_touches_a_section_that_is_gone" says "somebody has touched it"];
+    /// A thread takes a small lock that somebody has.
+    ALockIsNeverTaken => ["carrick-nt-user small::model::one_has_a_lock_alone_or_all_share_it" says "somebody has it alone, and it's shared"];
+    /// Threads come and share a small lock all the time, and the one that waits to have it alone never gets it.
+    ASharerPassesWhoWaits => ["carrick-nt-user a_lock_says_who_may_share_it" says "one waits to have it alone"];
+    /// The count of those who have come to wait is taken for some that share a small lock, so nobody is the last one.
+    ACountKeepsALock => ["carrick-nt-user small::model::the_last_one_wakes_all_that_wait" says "deadlock"];
+    /// The last one gives a small lock back, and tells nobody.
+    ALockIsGivenBackInSilence => ["carrick-nt-user small::model::the_last_one_wakes_all_that_wait" says "deadlock"];
+    /// A thread has given back its lock and doesn't sleep yet. The wake comes just then, and the thread sleeps for good.
+    AWakeLeavesTheNumber => ["carrick-nt-user small::model::a_wake_before_the_sleep_isnt_lost" says "deadlock"];
+    /// Nobody waits for a condition any more, and it isn't 0.
+    AConditionStaysUsed => ["carrick-nt-user small::model::the_last_of_a_round_meets_the_first_of_the_next" says "the condition isn't as at the beginning"];
+    /// Two threads do the work that is done once.
+    TwoDoTheWork => ["carrick-nt-user small::model::work_is_done_once" says "nobody else can end it"];
+    /// The work has failed, and the next one hears that it's done.
+    FailedWorkIsDone => ["carrick-nt-user small::model::work_is_done_once" says "nobody has done it"];
+    /// The work is done, and those who wait for it sleep on.
+    WorkEndsInSilence => ["carrick-nt-user small::model::work_is_done_once" says "deadlock"];
     /// A thread ends while another one gives a slot back, and the program's function gets the same value twice. A program would free it twice.
     TwoAreToldOneValue => ["carrick-nt-user told::model::a_value_is_told_once" says "a value is told so often"];
     /// A thread ends, and the slot's function finds nothing in the slot.
@@ -282,4 +300,6 @@ carrick_wire::mistakes! {
     APointerIsntHidden => ["carrick-nt-user a_hidden_pointer_comes_back" says "anybody can see it"];
     /// A thread has entered a critical section twice and leaves once, and somebody else gets it.
     AnInnerLeaveFreesASection => ["carrick-nt-user section::model::two_threads_never_have_one_section" says "two had it at once"];
+    /// `GetModuleHandleExW` with a flag that has no name, or with two that don't go together, finds something.
+    AnyFlagFindsALibrary => ["carrick-nt-user a_library_is_looked_for_as_on_windows" says "nobody can mean that"];
 }

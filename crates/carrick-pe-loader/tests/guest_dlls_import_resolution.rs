@@ -128,7 +128,7 @@ fn test_guest_dlls_architecture_and_exports() {
             "carrick_unwind",
             "carrick_wait",
             "carrick_wait_for_any",
-            "carrick_waits_for_section",
+            "carrick_waits_for_lock",
             "carrick_wake_watchers",
             "carrick_watch"
         ]
@@ -157,6 +157,8 @@ fn test_guest_dlls_architecture_and_exports() {
     assert_eq!(
         names(&kernel32_exports),
         [
+            "AcquireSRWLockExclusive",
+            "AcquireSRWLockShared",
             "AddVectoredContinueHandler",
             "AddVectoredExceptionHandler",
             "CancelWaitableTimer",
@@ -218,6 +220,7 @@ fn test_guest_dlls_architecture_and_exports() {
             "GetLastError",
             "GetModuleFileNameW",
             "GetModuleHandleA",
+            "GetModuleHandleExW",
             "GetModuleHandleW",
             "GetOverlappedResult",
             "GetProcAddress",
@@ -239,10 +242,15 @@ fn test_guest_dlls_architecture_and_exports() {
             "HeapFree",
             "HeapReAlloc",
             "HeapSize",
+            "InitOnceBeginInitialize",
+            "InitOnceComplete",
+            "InitOnceExecuteOnce",
+            "InitializeConditionVariable",
             "InitializeCriticalSection",
             "InitializeCriticalSectionAndSpinCount",
             "InitializeCriticalSectionEx",
             "InitializeSListHead",
+            "InitializeSRWLock",
             "IsDebuggerPresent",
             "IsProcessorFeaturePresent",
             "IsValidCodePage",
@@ -259,6 +267,8 @@ fn test_guest_dlls_architecture_and_exports() {
             "RaiseFailFastException",
             "ReadFile",
             "ReleaseMutex",
+            "ReleaseSRWLockExclusive",
+            "ReleaseSRWLockShared",
             "RemoveDirectoryW",
             "RemoveVectoredContinueHandler",
             "RemoveVectoredExceptionHandler",
@@ -275,6 +285,7 @@ fn test_guest_dlls_architecture_and_exports() {
             "SetEvent",
             "SetFileAttributesW",
             "SetFilePointerEx",
+            "SetHandleInformation",
             "SetLastError",
             "SetProcessPriorityBoost",
             "SetThreadContext",
@@ -283,6 +294,8 @@ fn test_guest_dlls_architecture_and_exports() {
             "SetUnhandledExceptionFilter",
             "SetWaitableTimer",
             "Sleep",
+            "SleepConditionVariableCS",
+            "SleepConditionVariableSRW",
             "SuspendThread",
             "SwitchToThread",
             "TerminateProcess",
@@ -290,6 +303,8 @@ fn test_guest_dlls_architecture_and_exports() {
             "TlsFree",
             "TlsGetValue",
             "TlsSetValue",
+            "TryAcquireSRWLockExclusive",
+            "TryAcquireSRWLockShared",
             "TryEnterCriticalSection",
             "VerifyVersionInfoW",
             "VirtualAlloc",
@@ -299,6 +314,8 @@ fn test_guest_dlls_architecture_and_exports() {
             "WaitForMultipleObjects",
             "WaitForSingleObject",
             "WaitForSingleObjectEx",
+            "WakeAllConditionVariable",
+            "WakeConditionVariable",
             "WerGetFlags",
             "WerSetFlags",
             "WideCharToMultiByte",
@@ -319,7 +336,16 @@ fn test_guest_dlls_architecture_and_exports() {
     let headers = PeHeaders::parse(&sockets).expect("a library");
     let sockets = parse_export_directory(&headers, &sockets);
     let sockets = sockets.expect("a list").expect("it offers something");
-    assert_eq!(names(&sockets), ["WSAStartup", "socket"]);
+    let all = [
+        "WSAGetLastError",
+        "WSAStartup",
+        "htonl",
+        "htons",
+        "ntohl",
+        "ntohs",
+        "socket",
+    ];
+    assert_eq!(names(&sockets), all);
     let windows = kept("user32.dll");
     let headers = PeHeaders::parse(&windows).expect("a library");
     let windows = parse_export_directory(&headers, &windows);
