@@ -105,6 +105,7 @@ capture child_rules --timeout 120
 capture start_rules --timeout 120
 capture start_files --timeout 120
 capture child_lists --timeout 120
+capture local_blocks --timeout 60
 capture entry_points --timeout 600
 capture list_fails --timeout 60
 capture ends_inside --timeout 120
@@ -268,6 +269,7 @@ capture echo_cmdline_env --app-args "arg1 arg2" --env CARRICK_TEST=differential_
 | `child_rules` | what a program hears of another one that it has started: its exit code before and after the end, which handles it has, whether a pipe that only it had is over as soon as its end is known, and whether it goes on when whoever started it has gone. It starts itself more than 200 times |
 | `caught_ends` | whether a frame around `ExitProcess` can take an exception out of a function that hears of the end. It can't: with each of the five words the program ends there with 5. So what the words were meant to ask, the filter, the heap, a second `ExitProcess`, a new thread and an ordinary return after that, never comes |
 | `child_lists` | what follows if the list of handles for a new program is odd: one that comes twice, null, a closed one, the program or the thread itself, and an empty list. And which standard handles a new program finds if nobody names them, or names nothing. It starts itself about 20 times. The new program's exit code has a digit for each of the three: 1 for the number that it was told, 2 for null, 4 for -1, and 8 if there is something |
+| `local_blocks` | what `LocalAlloc` and `LocalFree` say as Go calls them: a block of 72 bytes, one with zeros, a long one, one without a byte, one that is too long, and null. `LocalFree` with a wrong address isn't asked: a program that does so may end, and nobody on our way does it |
 | `entry_points` | when the libraries of a program hear of its start, of its threads and of its end, and in which order; what follows if one says no or fails; which file is taken for a name such as `version.dll` or `ucrtbase.dll` if one lies beside the program; and what a program ends with if a library is missing or damaged. It makes about 40 small programs and their libraries itself, starts them, and takes them away again. Each question has a folder of its own below the one for temporary files |
 | `odd_unwinds` | odd turns of an unwind: with `nowhere` a call of address 0x1000 and one of address 0 that a frame takes, with `keeps` which registers a frame has after an exception out of the function that is called first, with `changes`, `takes` and `puts` what follows if a frame between changes the record, and with `bad` what follows if the function gives back an address without code |
 | `ends_inside` | who still hears of anything if a function that hears of a program's start calls `ExitProcess`. With `begins` and `ends`, one that hears of a thread's beginning or end calls `ExitThread`. With `returns`: who hears that a program ends which only returns; that one isn't recorded, as said below. It makes small programs and libraries, as `entry_points` does |

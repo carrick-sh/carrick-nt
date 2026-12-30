@@ -501,6 +501,12 @@ pub const CHILD_RULES: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/child_rules",
     kind: Kind::Program,
 };
+/// `LocalAlloc` and `LocalFree`, as Go calls them before it starts a program.
+pub const LOCAL_BLOCKS: Kept = Kept {
+    file: "local_blocks.exe",
+    package: "crates/carrick-conformance-nt/fixtures/local_blocks",
+    kind: Kind::Program,
+};
 /// How a program starts another one: which files start, which line, environment and folder the new one finds, and which times it has.
 pub const START_RULES: Kept = Kept {
     file: "start_rules.exe",
@@ -729,7 +735,7 @@ pub const LATE_LIBRARIES: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/late_libraries",
     kind: Kind::Program,
 };
-pub const ALL: [Kept; 107] = [
+pub const ALL: [Kept; 108] = [
     LATE_LIBRARIES,
     HELLO_CONSOLE,
     ECHO_CMDLINE_ENV,
@@ -801,6 +807,7 @@ pub const ALL: [Kept; 107] = [
     END_ASKS,
     CAUGHT_ENDS,
     CHILD_LISTS,
+    LOCAL_BLOCKS,
     ENTRY_POINTS,
     ONE_AT_A_TIME,
     ENDS_INSIDE,
