@@ -143,8 +143,9 @@ unsafe extern "system" fn hears(_: usize, reason: u32, _: *const c_void, letter:
             1 => {
                 say!("  the library begins");
                 SetEvent(starts);
-                // Nobody else sets it, so this is a tenth of a second.
-                WaitForSingleObject(GetCurrentThread(), 100);
+                // Nobody sets a thread that is still running, so this is always 3 seconds. The program ends as soon as it hears of the event. If that waits for the library, the next line is
+                // there, however busy the machine is. If it doesn't, the program is over long before this wait.
+                WaitForSingleObject(GetCurrentThread(), 3000);
                 say!("  the library has begun")
             }
             0 => say!("  the library hears that the program ends"),
