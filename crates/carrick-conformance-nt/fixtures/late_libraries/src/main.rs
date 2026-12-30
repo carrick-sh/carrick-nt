@@ -22,6 +22,10 @@
 //! **While a `DllMain` runs, it runs until this program lets it go on.** Each call that is asked meanwhile has a thread of its own. One that isn't back after two seconds
 //! counts as waiting, and then it has to come back once `DllMain` goes on. Nothing else here depends on time.
 //!
+//! **Where two threads go on from the same moment, no line says who was first.** So a thread that has loaded something stays until everybody else is done. If `DllMain` says no,
+//! only the time counts at which `GetModuleHandle` and `GetProcAddress` come back. In 20 runs of an earlier version the second one sometimes still found its function and sometimes
+//! didn't.
+//!
 //! **For the program's end it starts itself again,** three times, with a number behind its name. There each line is written at the moment in which a library hears of it.
 
 #![no_std]
@@ -145,6 +149,7 @@ static HEARD: [[AtomicU32; 2]; 128] = [const { [const { AtomicU32::new(0) }; 2] 
 static LINES: AtomicUsize = AtomicUsize::new(0);
 static mut INSIDE: HANDLE = null_mut();
 static mut GOES_ON: HANDLE = null_mut();
+static mut LOADER_ENDS: HANDLE = null_mut();
 
 unsafe extern "system" fn hears(
     module: usize,
@@ -249,6 +254,8 @@ enum Does {
     /// It waits until it's let go, and then it ends.
     Waits,
     Loads(&'static str),
+    /// The same, and then it stays until [`LOADER_ENDS`]. So nothing depends on whether its end or somebody else's call comes first.
+    LoadsAndStays(&'static str),
     /// `GetModuleHandleW`.
     Finds(&'static str),
     /// `GetModuleHandleExW`, which counts.
@@ -312,7 +319,7 @@ impl Thread {
         let result = match *this.does.get() {
             Does::Nothing => 0,
             Does::Waits => WaitForSingleObject(ENDS, TOO_LONG) as usize,
-            Does::Loads(name) => loads(name) as usize,
+            Does::Loads(name) | Does::LoadsAndStays(name) => loads(name) as usize,
             Does::Finds(name) => GetModuleHandleW(Path::word(name).at()) as usize,
             Does::Counts(name) => {
                 let mut its = null_mut();
@@ -325,6 +332,9 @@ impl Thread {
         };
         this.error.store(GetLastError(), SeqCst);
         this.result.store(result, SeqCst);
+        if matches!(*this.does.get(), Does::LoadsAndStays(_)) {
+            WaitForSingleObject(LOADER_ENDS, TOO_LONG);
+        }
         0
     }
     unsafe fn is_over(&self, wait: u32) -> bool {
@@ -867,8 +877,9 @@ unsafe fn threads() {
 unsafe fn stays(name: &'static str, letter: u8, how: u32) {
     ResetEvent(INSIDE);
     ResetEvent(GOES_ON);
+    ResetEvent(LOADER_ENDS);
     plan(letter.into()).store(how, SeqCst);
-    LOADER.begins(Does::Loads(name));
+    LOADER.begins(Does::LoadsAndStays(name));
     if WaitForSingleObject(INSIDE, TOO_LONG) != 0 {
         say!("  DllMain isn't called");
         ExitProcess(9)
@@ -883,6 +894,7 @@ unsafe fn meanwhile() {
     say!("  before DllMain goes on: the thread runs {runs}, and is over {is_over}");
     SetEvent(GOES_ON);
     NEW.ends();
+    SetEvent(LOADER_ENDS);
     LOADER.ends();
     tells_all();
     let its = LOADER.result.load(SeqCst) as HMODULE;
@@ -905,9 +917,8 @@ unsafe fn meanwhile() {
             ("GetModuleHandleEx(a.dll)", Does::Counts("a.dll")),
             ("LoadLibraryEx(a.dll)", Does::Loads("a.dll")),
         ];
-        // One after the other, and those that wait go on waiting.
+        // One after the other, and those that wait go on waiting. If it says no, nobody asks for something that counts: it couldn't be seen.
         let back = [0, 1, 2, 3, 4].map(|nth: usize| {
-            // What such a call counts can't be seen if the library goes, so it isn't asked there.
             if nth == 3 && how != STAYS {
                 return false;
             }
@@ -915,18 +926,28 @@ unsafe fn meanwhile() {
             HELPERS[nth].is_over(A_WHILE)
         });
         SetEvent(GOES_ON);
+        for its in &HELPERS {
+            if its.handle.load(SeqCst) != 0 {
+                its.ends()
+            }
+        }
+        SetEvent(LOADER_ENDS);
         LOADER.ends();
         for (nth, (what, _)) in all.iter().enumerate() {
             if nth == 3 && how != STAYS {
                 continue;
             }
             let its = &HELPERS[nth];
-            its.ends();
             let when = if back[nth] {
                 "at once"
             } else {
                 "once DllMain goes on"
             };
+            if nth < 2 && how != STAYS {
+                // By then the library is there, gone, or there once more for the last of these calls. That is luck, so the answer isn't said.
+                say!("  {what}: back {when}");
+                continue;
+            }
             let result = its.result.load(SeqCst);
             let found = match nth {
                 1 | 2 if result != 0 => "found",
@@ -1065,6 +1086,7 @@ pub extern "C" fn mainCRTStartup() -> ! {
         SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
         INSIDE = CreateEventW(null(), 1, 0, null());
         GOES_ON = CreateEventW(null(), 1, 0, null());
+        LOADER_ENDS = CreateEventW(null(), 1, 0, null());
         ENDS = CreateEventW(null(), 1, 0, null());
         makes_files();
         if let Some(way) = way_to_end() {
