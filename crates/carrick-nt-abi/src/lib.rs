@@ -23,6 +23,7 @@ pub mod service;
 pub mod slots;
 pub mod sockets;
 pub mod status;
+pub mod tables;
 pub mod wire;
 pub mod zone;
 
@@ -42,6 +43,7 @@ pub use service::NtServiceId;
 pub use slots::ThreadSlots;
 pub use sockets::{SocketsBegin, SocketsVersion};
 pub use status::NtStatus;
+pub use tables::FunctionTable;
 pub use wire::{
     AboveStacks, DataNumber, HearingFile, IoStatusBlock, LastWord, LastWords, LoadedImage,
     MissingFunctions, Numbers, ObjectAttributes, OurParameters, Peb, RtlUserProcessParameters, Teb,

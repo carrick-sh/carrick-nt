@@ -4,7 +4,7 @@
 //! finds by its name there is a short list, `FOUND_BY_NAME`, and each name in it has to be in that program. The question counts once Windows
 //! has answered it, so the program has to have a recording.
 use crate::programs::{
-    root, Kept, Kind, ALL, FIRST_CALLS, LIBRARY_NAMES, MORE_ANSWERS, NODE_PRINTS,
+    root, Kept, Kind, ALL, FIRST_CALLS, LIBRARY_NAMES, MORE_ANSWERS, NODE_PRINTS, OWN_CODE,
 };
 use carrick_nt_abi::exports::OURS;
 use carrick_nt_user::{is_a_set, BEHIND_THE_SETS};
@@ -21,7 +21,7 @@ pub struct Function {
 }
 
 /// What a program finds by its name and calls then. That isn't in its list of imports.
-const FOUND_BY_NAME: [(Kept, &str, &str); 12] = [
+const FOUND_BY_NAME: [(Kept, &str, &str); 14] = [
     (LIBRARY_NAMES, "bcryptprimitives.dll", "ProcessPrng"),
     (MORE_ANSWERS, "ntdll.dll", "RtlGetVersion"),
     (MORE_ANSWERS, "ntdll.dll", "RtlGetCurrentPeb"),
@@ -34,6 +34,8 @@ const FOUND_BY_NAME: [(Kept, &str, &str); 12] = [
     (FIRST_CALLS, "ntdll.dll", "VerSetConditionMask"),
     (FIRST_CALLS, "user32.dll", "GetSystemMetrics"),
     (NODE_PRINTS, "ntdll.dll", "RtlCaptureStackBackTrace"),
+    (OWN_CODE, "ntdll.dll", "RtlAddGrowableFunctionTable"),
+    (OWN_CODE, "ntdll.dll", "RtlDeleteGrowableFunctionTable"),
 ];
 
 /// All that one of our libraries offers to a program.

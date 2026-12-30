@@ -11,6 +11,7 @@ use crate::{
     regs::NtRegs,
     shares::Share,
     stops::{Question, Starts, Stops},
+    tables::Tables,
     threads::{Busy, Ending, ItsMemory, Numbers, ThreadNr},
     timers::{There, Timer},
     turns,
@@ -82,6 +83,7 @@ impl<S: Sys> Nt<S> {
             _share: share,
             handles: Locked::new(first_handles(at, what)?),
             handlers: Locked::new(Handlers::none()),
+            tables: Locked::new(Tables::none()),
             regions: Locked::new(Regions::none()),
             ending: Locked::new(Ending::NOT_YET),
             busy: Locked::new(Busy::FIRST),
@@ -240,7 +242,7 @@ where
         self.object.has_ended(&mut exiting.at(), owns)
     }
 }
-/// So many handles, names, mutexes, handlers or regions of an ended process go before others get a turn.
+/// So many handles, names, mutexes, handlers, tables or regions of an ended process go before others get a turn.
 const IN_ONE_STRETCH: usize = 64;
 pub(crate) struct NtProcess<S: Sys> {
     pub(crate) kind: &'static Nt<S>,
@@ -250,6 +252,8 @@ pub(crate) struct NtProcess<S: Sys> {
     /// Its level comes before that of the threads of a process, because a new thread gets its handle in the hold in which it comes.
     pub(crate) handles: Locked<Handles<S>, SignalsL, S>,
     pub(crate) handlers: Locked<Handlers<S>, ObjectL, S>,
+    /// Where the code is that it has written itself.
+    pub(crate) tables: Locked<Tables<S>, ObjectL, S>,
     /// Which addresses belong together. Nobody changes them but in a change of its space.
     pub(crate) regions: memory::Kept<S>,
     pub(crate) ending: Locked<Ending, ObjectL, S>,
@@ -363,6 +367,10 @@ impl<S: Sys> ProcessRole<S> for NtProcess<S> {
         }
         let its = (self.handlers).with(&mut last.at(), |its, _| {
             core::mem::replace(its, Handlers::none())
+        });
+        go(last, its.apart());
+        let its = (self.tables).with(&mut last.at(), |its, _| {
+            core::mem::replace(its, Tables::none())
         });
         go(last, its.apart());
         let its = (self.regions).with(&mut last.at(), |its, _| {

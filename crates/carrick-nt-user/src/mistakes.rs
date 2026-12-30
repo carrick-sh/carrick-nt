@@ -349,4 +349,14 @@ carrick_wire::mistakes! {
     EverythingIsAParent => ["carrick-nt-user no_key_is_there" says "no parent"];
     /// Whoever may only read from a pipe changes how it waits.
     EveryEndMayChangeItsPipe => ["carrick-nt-user a_pipe_stays_as_it_is" says "the end that only reads"];
+    /// A table's range ends before it begins, and nobody minds.
+    ATableMayBeAnything => ["carrick-nt-user a_table_has_a_range_and_a_count" says "without a byte"];
+    /// Work says itself that it's done, comes back, and the program goes on.
+    WorkMayEndTwice => ["carrick-nt-user work_ends_only_once" says "nobody hears that it ended twice"];
+    /// A program has said how far the code goes that it has written, and the list of its functions counts instead.
+    ARangeEndsWithItsFunctions => ["carrick-nt-user a_table_has_only_its_range" says "behind the range"];
+    /// The list of who has called goes on where a program has written code itself. On Windows it ends there.
+    ATraceGoesThroughWrittenCode => ["carrick-nt-user a_program_sees_nobody_behind_its_own_code" says "it goes on"];
+    /// Whoever goes up from code that a program has written looks only at what is said of the function, and never at its instructions. So nobody knows an epilogue.
+    NobodyCopiesTheCode => ["carrick-nt-user each_changed_byte_gets_an_answer" says "another way up from code that it has written"];
 }

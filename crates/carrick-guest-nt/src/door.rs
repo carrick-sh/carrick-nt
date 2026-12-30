@@ -7,7 +7,7 @@ use crate::{
     port, reads,
     regs::{AskedRegs, Call, NtRegs},
     stops::{self, Over, Starts, Stops, Wish},
-    threads, timers, turns, waits, watches,
+    tables, threads, timers, turns, waits, watches,
 };
 use carrick_arch::{Access, Arch, PAGE, Pages, UserVa, VaRange};
 use carrick_kernel::{Cx, Kill, Stream, StreamEnd};
@@ -52,6 +52,9 @@ where
         Some(NtServiceId::AddsHandler) => handlers::add(cx, me, call),
         Some(NtServiceId::RemovesHandler) => handlers::remove(cx, me, call),
         Some(NtServiceId::NextHandler) => handlers::next(cx, me, call),
+        Some(NtServiceId::AddsTable) => tables::add(cx, me, call),
+        Some(NtServiceId::RemovesTable) => tables::remove(cx, me, call),
+        Some(NtServiceId::FindsTable) => tables::find(cx, me, call),
         Some(NtServiceId::SetsFilter) => handlers::set_filter(cx, me, call),
         Some(NtServiceId::TellsFilter) => handlers::tell_filter(cx, me),
         Some(NtServiceId::MakesThread) => threads::make(cx, me, call, Starts::AtOnce),
