@@ -1,0 +1,50 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "slot_exits",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "00bb96bcac3dbf6b3e5b715af0dd0137b130ec55b0ae737d2ac2d946c72519cf",
+    "binary_hash_sha256": "dc92f5d0d01c363e47f7aab2933d5122a45fd853f12bf3bbe0cd60b4885211e8",
+    "captured_at_utc": "2026-12-29T23:15:41Z",
+    "runs": 20,
+    "took_ms": [
+      8462,
+      6453,
+      6233,
+      5302,
+      4809,
+      5533,
+      5698,
+      5615,
+      5590,
+      6905,
+      8689,
+      8067,
+      9520,
+      8887,
+      8850,
+      8776,
+      8172,
+      9302,
+      7448,
+      8833
+    ]
+  },
+  "execution": {
+    "command": [
+      "slot_exits.exe",
+      "twelve"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "    call 1: it hears 11, and its slot says 11 error 0\r\n    call 2: it hears 12, and its slot says 12 error 0\r\n    call 3: it hears 12, and its slot says 12 error 0\r\n    call 4: it hears 12, and its slot says 12 error 0\r\n    call 5: it hears 12, and its slot says 12 error 0\r\n    call 6: it hears 12, and its slot says 12 error 0\r\n    it returns\r\n    the second slot's function hears 21\r\n  the thread ends: true\r\n  its code is 105, and so many calls: 6\r\n  FlsFree comes back: false\r\n",
+    "stdout_base64": "ICAgIGNhbGwgMTogaXQgaGVhcnMgMTEsIGFuZCBpdHMgc2xvdCBzYXlzIDExIGVycm9yIDANCiAgICBjYWxsIDI6IGl0IGhlYXJzIDEyLCBhbmQgaXRzIHNsb3Qgc2F5cyAxMiBlcnJvciAwDQogICAgY2FsbCAzOiBpdCBoZWFycyAxMiwgYW5kIGl0cyBzbG90IHNheXMgMTIgZXJyb3IgMA0KICAgIGNhbGwgNDogaXQgaGVhcnMgMTIsIGFuZCBpdHMgc2xvdCBzYXlzIDEyIGVycm9yIDANCiAgICBjYWxsIDU6IGl0IGhlYXJzIDEyLCBhbmQgaXRzIHNsb3Qgc2F5cyAxMiBlcnJvciAwDQogICAgY2FsbCA2OiBpdCBoZWFycyAxMiwgYW5kIGl0cyBzbG90IHNheXMgMTIgZXJyb3IgMA0KICAgIGl0IHJldHVybnMNCiAgICB0aGUgc2Vjb25kIHNsb3QncyBmdW5jdGlvbiBoZWFycyAyMQ0KICB0aGUgdGhyZWFkIGVuZHM6IHRydWUNCiAgaXRzIGNvZGUgaXMgMTA1LCBhbmQgc28gbWFueSBjYWxsczogNg0KICBGbHNGcmVlIGNvbWVzIGJhY2s6IGZhbHNlDQo=",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}
