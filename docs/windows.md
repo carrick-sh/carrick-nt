@@ -330,7 +330,7 @@ No program on our way needs one of these. The libraries of Go and Rust use none 
 **What a handler sees** (`handler_looks.json`)
 - A frame's handler gets a second set of registers, those of its frame. `r10` and `xmm0` in it are the ones of the exception, and other ones on Windows. Neither has a rule: a called function may change them.
 - After `RaiseException` a handler sees the program's own `rbx`, `r10` and `xmm0`. On Windows they are whatever its library had there. If a handler changes `rbx` then, the program has the new one afterwards, and on Windows its own.
-- Before the first handler begins, we use up to 4 KiB of the stack after a failed instruction and 2 KiB after `RaiseException`. Before a frame's handler it's up to 8 KiB and 4 KiB. On Windows it's between 4 and 8 KiB each time.
+- Before the first handler begins, we use up to 4 KiB of the stack after a failed instruction and 2 KiB after `RaiseException`. Before a frame's handler it's between 4 and 8 KiB. On Windows it's between 4 and 8 KiB each time.
 
 ## Windows has answered, and we differ for now
 None of these is meant to stay. Each is recorded, but for one.
