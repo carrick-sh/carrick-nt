@@ -245,8 +245,9 @@ We chose these, and real Windows may do something else.
 - A thread's stack is as long as the program's file says if `CreateThread` asks for less than 64 KiB. Windows does so for one byte, and for 64 KiB it doesn't (`thread_rules.json`). If the file says 0, a stack has 64 KiB.
 - `ExitProcess` in another thread than the program's first: the functions hear of the end in that thread. In all our recordings about them, the first thread ends the program.
 - Libraries that have come late hear of a thread's beginning after those from the start, and of a thread's end and the program's before them. Our recordings have only the one kind or the other.
-- A library hears that the program ends, and asks for another one that has heard so before, or for itself. Both are still there: it gets the handle and the functions, `FreeLibrary` works, and a load gives the same handle. If somebody has freed one so often that nobody wants it any more, a load brings it anew.
-- Whoever asks for a function of a late library waits while a library's own function runs in another thread, also if that is another library. Windows was asked about the library itself (`late_libraries.json`).
+- **At the program's end,** a library's function frees one that has come only since the end began. `FreeLibrary` says yes, and nothing changes, as with all others then (`late_ends.json`).
+- `LoadLibraryExW` and `GetModuleHandleExW` for a library that is just beginning in another thread, if they count, wait until it has begun.
+- If a library's `DllMain` ends its own thread, `GetModuleHandleW` gives that library's handle until another thread loads or frees some library. After that nobody finds it.
 - A function that hears of the program's end has an exception, and a function that is asked or cleaned up because of it has a second one. That stays in the function too, and the program ends with its own code.
 - `GetCurrentThread()` in a list for `WaitForMultipleObjects` is the thread itself, as in a wait for one object.
 - A program's file is one region, with all that lies between two of its parts. Nobody may touch what is there.

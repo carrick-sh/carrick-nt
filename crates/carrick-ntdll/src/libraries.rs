@@ -6,7 +6,7 @@
 //! **A record's memory is never used again.** So whoever has found one may keep it, without a lock and without a count. What the library itself has in memory goes with it. The unwinder reads
 //! that as code that the program has written itself: a byte that nobody can read means that there is no function.
 //!
-//! **Order:** the turn, then the heap, then our kernel. Nobody waits for the turn with anything else in hand.
+//! **Order:** the turn, then [`READING`], then the heap, then our kernel. Nobody waits for the turn with anything else in hand.
 //!
 //! Who calls it: Node, for each addon (`uv_dlopen` in `deps/uv/src/win/dl.c`, Node v26.15.1).
 use crate::{
@@ -14,6 +14,7 @@ use crate::{
     heap::{carrick_heap_back, carrick_heap_take},
     own_data::{calls_in_a_frame, calls_or_breaks, Turn, STAYED},
     threads::{images, our_parameters, slots},
+    told::Kernel,
     NtReadFile,
 };
 use carrick_nt_abi::{
@@ -23,11 +24,12 @@ use carrick_nt_abi::{
 use carrick_nt_user::{
     in_folder, is_a_set,
     late::{
-        can_come, can_run, down, fails, found, next, next_at_the_end, next_to_begin, pin,
-        takes_over, up, Born, Count, Counted, For, Next, Stage, Table, Who, MOST,
+        can_come, can_run, fails, found, frees, is_open, looks, next, next_at_the_end,
+        next_to_begin, pin, takes_over, up, Born, Count, Counted, For, Next, Stage, Table, Who,
+        MOST,
     },
-    means, socket_function, Called, Hears, Image, Library, Reason, Rva, Shared64, Whose, Word,
-    BEHIND_THE_SETS, SYSTEM_FOLDER,
+    means, socket_function, Called, Hears, Image, Library, Reason, Rva, Shared64, SmallLock, Whose,
+    Word, BEHIND_THE_SETS, SYSTEM_FOLDER,
 };
 use carrick_pe_loader::{
     count_exports, file_name, library_heads, parse_named_libraries, ExportProvider, ImportError,
@@ -36,6 +38,7 @@ use carrick_pe_loader::{
 };
 use core::{
     alloc::{GlobalAlloc, Layout},
+    cell::Cell,
     slice,
 };
 
@@ -77,6 +80,10 @@ impl PartialEq for Its {
 }
 /// As many as one program may have at all. The rule of who begins reads just as many, or this is no table.
 static TABLE: [Shared64; MOST] = [const { Shared64::new(0) }; Limit::Libraries.most()];
+/// Whoever reads in a library that has come late shares this one, or has the turn. Whoever takes one out of the table has it alone. No library's function runs meanwhile, and nobody waits for the turn with it.
+static READING: SmallLock<Shared64> = SmallLock::new(Shared64::new(0));
+/// 0, or 1 more than had come when the program's end began.
+static END: Shared64 = Shared64::new(0);
 /// How many have come. Only whoever has the turn changes it.
 static COME: Shared64 = Shared64::new(0);
 const STAGES: [Stage; 6] = [
@@ -112,6 +119,9 @@ impl Table for All {
     /// It needs only libraries from the start, and those never go.
     fn needs(&self, _: Its, _: Its) -> bool {
         false
+    }
+    fn end(&self) -> Option<Born> {
+        END.now().checked_sub(1).map(|come| Born(come as u32))
     }
     fn count(&self, its: Its) -> Count {
         Count::of(its.0.count.now())
@@ -170,11 +180,13 @@ unsafe fn settles() {
             }
             Next::Goes(its) => its,
         };
-        // First nobody finds it, and then its memory goes.
+        // First nobody finds it, and nobody still reads there. Then its memory goes.
         let at = core::ptr::from_ref(its.0) as u64;
+        READING.takes_alone(&Kernel);
         for slot in TABLE.iter().filter(|slot| slot.now() == at) {
             slot.is(0)
         }
+        READING.gives_alone(&Kernel);
         const RELEASE: u32 = 0x8000;
         let _ = carrick_free(its.0.image.base, 0, RELEASE);
     }
@@ -207,6 +219,7 @@ pub(crate) unsafe fn tells_each(why: Reason) {
 /// It keeps the lock for good. A function that asks for a library, or puts one away, is inside of it. Otherwise whoever has heard of its end already would look like one that somebody has left behind.
 pub(crate) unsafe fn tells_the_end() {
     let _stays = Lock::takes();
+    END.is(COME.now() + 1);
     let why = Reason::ProcessEnds;
     while let Some(its) = next_at_the_end(&mut All) {
         let Record { image, entry, .. } = its.0;
@@ -318,16 +331,13 @@ impl How {
     }
     fn counts(self, its: Its, who: Who) -> Counted {
         match self {
-            How::Looks if who == Who::Anybody && All.stage(its) != Stage::Begun => {
-                Counted::TakeTheLock
-            }
-            How::Looks => Counted::Yes,
+            How::Looks => looks(&All, its, who),
             How::Counts => up(&mut All, its, For::TheProgram, who),
             How::Pins => pin(&mut All, its, who),
         }
     }
 }
-/// Null if it isn't there. Whoever asks for one whose `DllMain` is running waits until that is over.
+/// Null if it isn't there. Whoever wants to count one whose `DllMain` is running waits until that is over.
 fn finds(find: impl Fn() -> Option<Its>, how: How) -> GuestVa {
     match find().map(|its| (its, how.counts(its, Who::Anybody))) {
         Some((its, Counted::Yes)) => its.0.image.base,
@@ -373,11 +383,11 @@ extern "system" fn carrick_free_library(at: GuestVa) -> u32 {
     }
     let find = || late(|its| its.0.image.base == at);
     let Some(its) = find() else { return 0 };
-    if let Counted::Yes = down(&mut All, its, For::TheProgram, Who::Anybody) {
+    if let Counted::Yes = frees(&mut All, its, Who::Anybody) {
         return 1;
     }
     let lock = Lock::takes();
-    let is_there = find().map(|its| down(&mut All, its, For::TheProgram, Who::Owner));
+    let is_there = find().map(|its| frees(&mut All, its, Who::Owner));
     lock.gives_on();
     (is_there == Some(Counted::Yes)).into()
 }
@@ -408,7 +418,7 @@ unsafe extern "system" fn carrick_find_function(
         Err(why) => why,
     }
 }
-/// Whoever wants one of a late library has the lock, so it waits while a library's function runs, as on Windows (`late_libraries.json`).
+/// Whoever wants one of a late library that is just beginning waits until it has begun. For any other one nobody waits (`late_ends.json`).
 fn function(module: GuestVa, wanted: Called<'_>) -> Result<GuestVa, Win32Error> {
     let mut all = from_the_start().iter();
     let its = if module.is_null() {
@@ -421,24 +431,51 @@ fn function(module: GuestVa, wanted: Called<'_>) -> Result<GuestVa, Win32Error> 
     if without_a_lock != none || !has_some() {
         return without_a_lock;
     }
+    let looks = |which: Which<'_>| {
+        let late = || late(|its| its.0.image.base == module);
+        let late = || which.takes(late()?);
+        let its = its.or_else(late).ok_or(Win32Error::MOD_NOT_FOUND)?;
+        looks_in(its, wanted, which)
+    };
+    let has_met_another = Cell::new(false);
+    READING.takes_shared(&Kernel);
+    let found = looks(Which::Open(&has_met_another));
+    READING.gives_shared(&Kernel);
+    if !has_met_another.get() {
+        return found;
+    }
     let lock = Lock::takes();
-    let late = || late(|its| its.0.image.base == module).map(|its| &its.0.image);
-    let found = its.or_else(late).ok_or(Win32Error::MOD_NOT_FOUND);
-    let found = found.and_then(|its| looks_in(its, wanted, Which::All));
+    let found = looks(Which::All);
     lock.gives_on();
     found
 }
-/// To which libraries another one may send somebody on.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Which {
+/// In which libraries somebody may read, and to which another one may send it on.
+#[derive(Clone, Copy)]
+enum Which<'a> {
     FromTheStart,
+    /// This thread shares [`READING`]. Whether it has met a late one that isn't open now.
+    Open(&'a Cell<bool>),
     /// This thread has the turn, so none of them goes meanwhile.
     All,
+}
+impl Which<'_> {
+    fn takes(self, its: Its) -> Option<&'static LoadedImage> {
+        let may = match self {
+            Which::FromTheStart => false,
+            Which::Open(has_met_another) => {
+                let may = is_open(&All, its);
+                has_met_another.set(has_met_another.get() || !may);
+                may
+            }
+            Which::All => true,
+        };
+        may.then_some(&its.0.image)
+    }
 }
 fn looks_in(
     its: &'static LoadedImage,
     wanted: Called<'_>,
-    which: Which,
+    which: Which<'_>,
 ) -> Result<GuestVa, Win32Error> {
     let other = |name: &[u8]| {
         let its = named(core::str::from_utf8(name).ok()?, which)?;
@@ -449,7 +486,7 @@ fn looks_in(
     place.ok_or(Win32Error::PROC_NOT_FOUND)
 }
 /// The library that a file means with this name.
-fn named(name: &str, which: Which) -> Option<&'static LoadedImage> {
+fn named(name: &str, which: Which<'_>) -> Option<&'static LoadedImage> {
     /// A longer name is no library's: the longest path has 260 letters.
     const ROOM: usize = 260;
     let name = file_name(name);
@@ -457,8 +494,7 @@ fn named(name: &str, which: Which) -> Option<&'static LoadedImage> {
     let to = wide.get_mut(..name.len())?;
     writes(to, &name);
     let its = first_with_name(to);
-    let is_late = || late_with_name(to).filter(|_| which == Which::All);
-    its.or_else(|| is_late().map(|its| &its.0.image))
+    its.or_else(|| which.takes(late_with_name(to)?))
 }
 
 /// Finds for a file what its list of imports names. The numbers that Windows has for sockets are known.

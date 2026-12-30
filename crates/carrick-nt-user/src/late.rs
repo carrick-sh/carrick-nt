@@ -6,8 +6,11 @@
 //!
 //! - **Up:** anybody, for a library that has begun, and never from 0. So whoever is up knows that the library stays.
 //! - **Down:** anybody, but only the lock's owner to 0. From there nobody comes up again.
-//! - **Whoever reads in a library has the lock,** as for the address of a function. On Windows such a question waits too while a library's function runs (`late_libraries.json`). So a last
-//!   free is over only when the library has heard its end.
+//! - **Whoever reads in a library shares a small lock,** as for the address of a function, and no library's function ever runs under that one. Whoever has it reads only where [`is_open`] says yes.
+//!   For any other library it lets go, and takes the lock for the table. So only a question about a library that is just beginning or going waits for a library's function (`late_ends.json`).
+//!   A library leaves the table with the small lock taken alone, and its memory goes after that.
+//! - **No reader counts.** So the last free is over only when the library has heard its end.
+//! - **Once the program ends, nothing goes any more** ([`Table::end`]). A free says yes and changes nothing, and who comes only then doesn't hear of the end.
 //! - **A library at 0 goes:** its function hears of the end if it has come back from the beginning, also with a no. Then it leaves the table, what it needs counts down, and its memory
 //!   goes.
 //!
@@ -92,6 +95,8 @@ pub trait Table {
     fn moves(&mut self, its: Self::Its, to: Stage);
     /// Whether `its` can't run without `other`, which its own file names.
     fn needs(&self, its: Self::Its, other: Self::Its) -> bool;
+    /// `None` until somebody has begun to tell the end of the program. Then only those that came before this one hear of it.
+    fn end(&self) -> Option<Born>;
     /// Who wants it to stay.
     fn count(&self, its: Self::Its) -> Count;
     /// The count becomes `to` if it's still `from`. Whether it was. In one step for everybody.
@@ -176,6 +181,34 @@ pub fn down<T: Table>(table: &mut T, its: T::Its, what: For, who: Who) -> Counte
         }
     }
 }
+/// The program frees one (`FreeLibrary`). As it ends, this says yes and changes nothing: all libraries are still there for whoever hears of the end later (`late_ends.json`).
+pub fn frees<T: Table>(table: &mut T, its: T::Its, who: Who) -> Counted {
+    if table.end().is_some() && !wrong!(AFreeAtTheEndCounts) {
+        if wrong!(OneThatIsFreedAtTheEndHearsNothing) {
+            table.moves(its, Stage::Ending)
+        }
+        return Counted::Yes;
+    }
+    down(table, its, For::TheProgram, who)
+}
+/// The program asks whether it's there, and doesn't count. It hears so also of one that is just beginning, and doesn't wait for that (`late_ends.json`).
+pub fn looks<T: Table>(table: &T, its: T::Its, who: Who) -> Counted {
+    match table.stage(its) {
+        Stage::Begun => Counted::Yes,
+        Stage::Beginning if !wrong!(ALookWaitsForABeginning) => Counted::Yes,
+        Stage::Bound | Stage::Beginning | Stage::SaidNo | Stage::Ending | Stage::Left => {
+            match who {
+                Who::Owner => Counted::Yes,
+                Who::Anybody => Counted::TakeTheLock,
+            }
+        }
+    }
+}
+/// Whether somebody without the lock may read in it now, as long as it shares the small one.
+pub fn is_open<T: Table>(table: &T, its: T::Its) -> bool {
+    table.stage(its) == Stage::Begun && !wrong!(EachQuestionTakesTheLock)
+        || wrong!(AQuestionDoesNotWaitForABeginning)
+}
 /// It stays for good (`GET_MODULE_HANDLE_EX_FLAG_PIN`).
 pub fn pin<T: Table>(table: &mut T, its: T::Its, who: Who) -> Counted {
     loop {
@@ -233,9 +266,13 @@ pub fn next<T: Table>(table: &mut T) -> Option<Next<T::Its>> {
         Next::Goes(its)
     })
 }
-/// The program ends, and this one hears of it next: the latest one that has begun and hasn't heard of its end.
+/// The program ends, and this one hears of it next: the latest one that has begun and hasn't heard of its end. One that has come since doesn't hear of it (`late_ends.json`).
 pub fn next_at_the_end<T: Table>(table: &mut T) -> Option<T::Its> {
-    let its = latest(table, |table, its| table.stage(*its) == Stage::Begun)?;
+    let end = table.end().filter(|_| !wrong!(WhoComesAtTheEndHearsOfIt));
+    let was_there = |its| end.is_none_or(|end| table.born(its) < end);
+    let its = latest(table, |table, its| {
+        table.stage(*its) == Stage::Begun && was_there(*its)
+    })?;
     if !wrong!(AnEndIsHeardTwice) {
         table.moves(its, Stage::Ending)
     }

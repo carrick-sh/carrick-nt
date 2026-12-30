@@ -165,6 +165,23 @@ fn a_function_has_its_exact_name() {
     assert_eq!(asks(ELSEWHERE.0), Some(elsewhere), "a text is no function");
     assert_eq!(asks(NONE), None, "there is no such number");
 }
+/// `late_ends.json`: `a.b.says` is `says` in the file `a.b`.
+#[test]
+fn the_last_point_divides() {
+    for (text, library) in [
+        ("a.b.Runs", "a.b"),
+        ("a.Runs", "a"),
+        ("a.b.c.Runs", "a.b.c"),
+    ] {
+        let all = sends_to(text);
+        let found = its(&all).function(Called::Name(ELSEWHERE.0.as_bytes()));
+        let elsewhere = Found::Elsewhere {
+            library: library.as_bytes(),
+            wanted: Called::Name(b"Runs"),
+        };
+        assert_eq!(found, Some(elsewhere), "it stands before the last point")
+    }
+}
 /// The first one has the number that the library says, and that is 5 here.
 #[test]
 fn a_function_has_a_number() {

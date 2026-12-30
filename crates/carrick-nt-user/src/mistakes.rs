@@ -130,6 +130,8 @@ carrick_wire::mistakes! {
     EveryLookCounts => ["carrick-nt-user a_look_does_not_count" says "it only looks"];
     /// A program loads a library for C that lies in its own folder, and gets it.
     ALateRuntimeBesideItCounts => ["carrick-nt-user a_library_for_c_is_windows_own" says "only Windows' own folder has it"];
+    /// In `a.b.says` the library is `a`.
+    TheFirstPointDivides => ["carrick-nt-user the_last_point_divides" says "it stands before the last point"];
     /// A library sends a program on to one that sends it on again.
     OnceIsEnough => ["carrick-nt-user a_program_is_sent_on" says "it's sent on 16 times"];
     /// Somebody without the lock counts on a library whose function hasn't said yes.
@@ -166,8 +168,24 @@ carrick_wire::mistakes! {
     TheProgramsEndLooksLikeAFree => ["carrick-nt-user a_library_hears_whose_end_it_is" says "the program ends"];
     /// Two libraries have one name, and whoever asks for it gets the later one.
     TheLaterOneIsFound => ["carrick-nt-user late::model::of_two_with_one_name_the_first_is_found" says "the one that came first"];
-    /// Whoever wants the address of a function reads in the library without the lock.
-    AFunctionIsFoundWithoutTheLock => ["carrick-nt-user late::model::a_last_free_meets_a_load" says "it reads where nothing is"];
+    /// The program frees one as it ends, and that counts. So the next load brings it once more.
+    AFreeAtTheEndCounts => ["carrick-nt-user late::model::a_function_asks_for_others_at_the_end" says "somebody has it, and it isn't there"];
+    /// The program frees one as it ends, and that one doesn't hear of the end any more.
+    OneThatIsFreedAtTheEndHearsNothing => ["carrick-nt-user late::model::one_that_is_freed_at_the_end_still_hears_of_it" says "it doesn't hear that the program ends"];
+    /// Whoever finds that a library isn't open waits for the turn, and still has the small lock.
+    AReaderWaitsForTheTurn => ["carrick-nt-user late::model::a_last_free_meets_a_load" says "it waits for good"];
+    /// A library leaves the table, and hears its end only then.
+    ALibraryLeavesBeforeItsEnd => ["carrick-nt-user late::model::a_last_free_meets_a_load" says "it hears its end, and isn't there any more"];
+    /// A library comes only as the program ends, and hears of the end too.
+    WhoComesAtTheEndHearsOfIt => ["carrick-nt-user late::model::a_function_loads_a_new_one_at_the_end" says "it came at the end, and hears of it"];
+    /// Whoever asks whether a library is there waits until it has begun.
+    ALookWaitsForABeginning => ["carrick-nt-user late::model::who_waits_for_what" says "a look: Beginning"];
+    /// Whoever wants the address of a function waits for any library that begins somewhere, also for another one.
+    EachQuestionTakesTheLock => ["carrick-nt-user late::model::who_waits_for_what" says "a question: Begun"];
+    /// Whoever wants the address of a function gets it before the library has begun.
+    AQuestionDoesNotWaitForABeginning => ["carrick-nt-user late::model::a_last_free_meets_a_load" says "it reads before that has begun"];
+    /// A library goes while somebody reads in it.
+    NobodyWaitsForReaders => ["carrick-nt-user late::model::a_last_free_meets_a_load" says "it reads where nothing is"];
     /// Whoever tells the program's end has the turn, and not the lock. So the first library that asks for another one looks for what somebody has left.
     TheEndHasOnlyTheTurn => ["carrick-nt-user late::model::a_function_asks_for_others_at_the_end" says "it looks as if somebody has left it"];
     /// One that can never begin is taken for one that a thread has left behind, and nobody can free it.
