@@ -245,6 +245,7 @@ We chose these, and real Windows may do something else.
 - A thread's stack is as long as the program's file says if `CreateThread` asks for less than 64 KiB. Windows does so for one byte, and for 64 KiB it doesn't (`thread_rules.json`). If the file says 0, a stack has 64 KiB.
 - `ExitProcess` in another thread than the program's first: the functions hear of the end in that thread. In all our recordings about them, the first thread ends the program.
 - Libraries that have come late hear of a thread's beginning after those from the start, and of a thread's end and the program's before them. Our recordings have only the one kind or the other.
+- While a library's `DllMain` hears that the library goes after its last `FreeLibrary`, nobody finds the library any more, not even its own `DllMain`. `GetProcAddress` with its handle and `GetModuleHandleExW` with an address in it say error 126, and also to another thread, which doesn't wait.
 - **At the program's end,** a library's function frees one that has come only since the end began. `FreeLibrary` says yes, and nothing changes, as with all others then (`late_ends.json`).
 - `LoadLibraryExW` and `GetModuleHandleExW` for a library that is just beginning in another thread, if they count, wait until it has begun.
 - If a library's `DllMain` ends its own thread, `GetModuleHandleW` gives that library's handle until another thread loads or frees some library. After that nobody finds it.
@@ -287,7 +288,6 @@ We chose these, and real Windows may do something else.
 - A program can want any version of sockets, and Windows was asked about 0.0, 1.1, 2.2 and 3.0 only. By Microsoft's page there are 1.0, 1.1, 2.0, 2.1 and 2.2, and a program gets the highest one that isn't above its own: 1.1 for 1.2, and 2.2 for 2.3. With 0.1 it gets none. With 1.0 it hears of the same limits as with 1.1.
 - A place for the answer that isn't null and isn't there gives an exception. Microsoft's page has an error for it, and Windows was asked only about null. `WSAStartup` writes zeros behind both of its texts.
 - A library has said no, and its handle is still good, because its own `DllMain` had loaded it and had heard yes. Then somebody loads the same file again. Here that brings a second one, and its `DllMain` runs again. When the program ends, the first one hears nothing.
-- A library can say that its function is another library's, as in `other.function`. We cut that text at its first point, for a program's list of imports and for `GetProcAddress` alike. So nobody can be sent on to a library whose own name has a point. `late_orders.exe` asked Windows, but its answer isn't understood: nobody was sent anywhere.
 - `LoadLibraryExW` refuses anything but null for its second argument, which Microsoft's page calls reserved.
 - A thread can ask for the code of another one that has just gone with the program, before it has heard itself that the program ends. It gets no answer, and goes too.
 - If such a function asks for the code of a thread that was in the middle of `ExitThread` when the program ended, it gets that thread's own code.

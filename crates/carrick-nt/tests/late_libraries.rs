@@ -185,6 +185,35 @@ fn a_library_that_cannot_come_says_why() {
         ends_with(&does, 0, name)
     }
 }
+/// The file beside the program is the one that is meant, also if it can't come. Nobody takes another one of the same name from Windows' folder for it.
+#[test]
+fn a_name_means_the_first_file() {
+    let loads = [ENTERS, Does::First("same.dll"), NOTHING_MORE, LOADS];
+    let finds = [Does::First("same.dll"), FINDS];
+    let ends = [ANSWER_IS_FIRST, EXITS];
+    let calls = [
+        PLACE_IS_FIRST,
+        Does::Second("says"),
+        FINDS_FUNCTION,
+        CALLS_ANSWER,
+    ];
+    let ends_with = |lies_beside, does: &[&[Does]], code, why| {
+        let does = does.concat();
+        let mut files = files(program(&[("KERNEL32.dll", &NAMES)], &does).file());
+        let mut puts = |path, file| files.file(path, file).expect("a name");
+        puts("Windows/System32/same.dll", with_entry(&[], COUNTS).file());
+        if lies_beside {
+            let needs = with_entry(&[("nobody.dll", &[SAYS])], COUNTS);
+            puts("app/same.dll", needs.file())
+        }
+        files_end_with(files, code, why)
+    };
+    let why = "the first one needs a library that isn't there";
+    ends_with(true, &[&loads, &[LAST_ERROR], &ends], 126, why);
+    ends_with(true, &[&loads, &finds, &ends], 0, "and nothing has come");
+    let all: &[&[Does]] = &[&loads, &finds, &calls, &ends];
+    ends_with(false, all, 2, "only Windows' folder has one")
+}
 /// Two loads and one free: it's still there, and its `DllMain` has heard of one beginning. After the second free it's gone, and a third load begins anew.
 #[test]
 fn a_library_goes_with_its_last_load() {
@@ -1056,6 +1085,61 @@ code!(
     "inc dword ptr [rbx + 8]",
     "2:",
 );
+// It asks for its own function by its own handle, and for itself by an address in it. As it begins, each yes is 1. As it goes, each no with error 126 is 10, and anything else 40.
+code!(
+    asks_about_itself,
+    "lea rcx, [rip]",
+    "and rcx, -0x10000",
+    "lea rdx, [rip + 3f]",
+    "call [r15 + 8]",
+    "call 5f",
+    "mov ecx, 6",
+    "lea rdx, [rip]",
+    "lea r8, [rbx + 8]",
+    "call [r15 + 80]",
+    "call 5f",
+    "jmp 9f",
+    "3: .asciz \"says\"",
+    "5: sub rsp, 0x28",
+    "test esi, esi",
+    "jz 6f",
+    "xor ecx, ecx",
+    "test eax, eax",
+    "setnz cl",
+    "jmp 7f",
+    "6: mov ecx, 40",
+    "test eax, eax",
+    "jnz 7f",
+    "call [r15 + 16]",
+    "mov ecx, 40",
+    "mov edx, 10",
+    "cmp eax, 126",
+    "cmove ecx, edx",
+    "7: add [rbx], ecx",
+    "add rsp, 0x28",
+    "ret",
+    "9:",
+);
+code!(exits_with_the_count, "mov ecx, [rbx]", "call [r15 + 24]");
+/// After its last free nobody finds a library any more, not even its own `DllMain` while that hears of the end.
+#[test]
+fn a_library_that_goes_does_not_find_itself() {
+    let [table, count] = its_count();
+    let does = [
+        ENTERS,
+        Does::Table,
+        table,
+        count,
+        Does::First("goes.dll"),
+        NOTHING_MORE,
+        LOADS,
+        PLACE_IS_FIRST,
+        FREES,
+        Does::Raw(exits_with_the_count()),
+    ];
+    let goes = that_hears(&[Does::Raw(asks_about_itself())]);
+    ends_with_these(&does, vec![("goes.dll", goes)], 22, "two yes, then two no")
+}
 /// A thread reads a library's 60,000 names while another one frees it for the last time. The library stays until all of them are read, and the free is back only when the library has heard
 /// its end.
 #[test]

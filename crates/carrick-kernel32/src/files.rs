@@ -138,7 +138,7 @@ unsafe fn open(name: *const u16, how: Opens) -> Result<NtHandle, Win32Error> {
     })
 }
 /// A library's file and its whole path, for as long as `then` runs. A name alone is looked for beside the program, and then in Windows' folder. If there is no such file, there is no such
-/// library.
+/// library. The first file is the one that is meant, whatever comes of it.
 pub(crate) unsafe fn with_library(
     name: *const u16,
     mut then: impl FnMut(NtHandle, &[u16]) -> Result<(), Win32Error>,
@@ -150,6 +150,7 @@ pub(crate) unsafe fn with_library(
     let beside = beside_the_program();
     let system = SYSTEM_FOLDER.iter().map(|byte| u16::from(*byte));
     let mut found = Err(Win32Error::MOD_NOT_FOUND);
+    let mut is_there = false;
     for from in [From::Beside, From::Windows] {
         let mut said = [0u16; PATH_ROOM];
         let mut at = said.iter_mut();
@@ -190,6 +191,7 @@ pub(crate) unsafe fn with_library(
                 }
                 why => why,
             })?;
+            is_there = true;
             let mut whole = [0u16; PATH_ROOM];
             let len = path.count();
             let room = whole.get_mut(..len).unwrap_or(&mut []);
@@ -200,7 +202,7 @@ pub(crate) unsafe fn with_library(
             done(carrick_close(file))?;
             its
         });
-        if found != Err(Win32Error::MOD_NOT_FOUND) {
+        if is_there || found != Err(Win32Error::MOD_NOT_FOUND) {
             break;
         }
     }

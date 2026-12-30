@@ -38,6 +38,8 @@ carrick_wire::mistakes! {
     ACircleIsNothingSpecial => ["carrick-nt libraries::tests::a_function_can_be_sent_on" says "to itself"];
     /// A library sends a function on to a set of functions, and nobody knows that name.
     ASetIsNobodysName => ["carrick-nt libraries::tests::a_function_can_be_sent_on" says "to a set of ours"];
+    /// A library's own name has a point, and nobody can be sent on to it from a program's list of imports.
+    TheListDividesAtTheFirstPoint => ["carrick-nt libraries::tests::a_function_can_be_sent_on" says "a point in the library's name"];
     /// A library sends a function on to a library that isn't there, and the program hears that this one hasn't got it.
     NobodySaysWhereItWasSent => ["carrick-nt libraries::tests::a_function_can_be_sent_on" says "to one that nobody names"];
     /// Libraries don't count towards the limit on imports.
