@@ -5,10 +5,11 @@ mod common;
 mod made;
 
 use carrick_nt_abi::Rva;
+use carrick_pe_loader::headers::IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT;
 use carrick_pe_loader::{
-    parse_export_directory, ExportDirectoryInfo, ExportError, ExportTarget, ImportError,
-    MappingPlan, PeError, PeHeaders, PeLoader, RelocationError, StubExportProvider,
-    TlsDirectoryInfo, TlsError, VirtualAddress, MAX_IMPORTS,
+    parse_delay_import_directory, parse_export_directory, ExportDirectoryInfo, ExportError,
+    ExportTarget, ImportError, MappingPlan, PeError, PeHeaders, PeLoader, RawImport,
+    RelocationError, StubExportProvider, TlsDirectoryInfo, TlsError, VirtualAddress, MAX_IMPORTS,
 };
 
 fn hello() -> Vec<u8> {
@@ -148,32 +149,51 @@ fn a_list_of_exports_has_limits() {
         "the number of functions has no limit: {why}"
     );
 }
+/// What the census of a file's imports reads. No loader does.
+fn delayed(file: &[u8]) -> Result<Vec<RawImport>, ImportError> {
+    let heads = PeHeaders::parse(file).expect("good heads");
+    parse_delay_import_directory(&heads, file)
+}
+/// Windows loads such a file whatever is in the list (`late_delayed.json`).
 #[test]
-fn a_delayed_import_is_whole() {
-    let file = made::with_delayed(&hello());
-    let good = load(&file).expect("a good file");
-    assert_eq!(good.delay_imports.len(), 1);
-    // The place of what is missing in the entry.
-    for (word, what) in [(3, "place for the addresses"), (4, "list"), (1, "library")] {
-        let file = made::with_delayed_but(&hello(), |entry| entry[word] = 0);
-        let why = load(&file)
-            .err()
-            .unwrap_or_else(|| panic!("a delayed import without a {what} was read"));
+fn nobody_reads_delayed_imports() {
+    let nowhere = made::with_delayed_but(&hello(), |entry| entry[1] = u32::MAX);
+    let in_part = made::with_delayed_but(&hello(), |entry| entry[3] = 0);
+    let endless = made::with_delayed_without_an_end(&hello());
+    let mut elsewhere = made::with_delayed(&hello());
+    let heads = PeHeaders::parse(&elsewhere).expect("good heads");
+    // The first directory is 112 bytes behind the optional header's beginning, and each has 8 bytes.
+    let its = heads.dos.e_lfanew as usize + 24 + 112 + 8 * IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT;
+    elsewhere[its..its + 4].copy_from_slice(&0x0100_0000u32.to_le_bytes());
+    for file in [nowhere, in_part, endless, elsewhere] {
+        assert!(delayed(&file).is_err(), "nothing is wrong with the list");
+        let why = load(&file).err();
         assert!(
-            matches!(why, PeError::Import(ImportError::DelayedInPart { .. })),
-            "{why}"
+            why.is_none(),
+            "a delayed import has stopped the file: {why:?}"
         );
     }
 }
 #[test]
+fn a_delayed_import_is_whole() {
+    let file = made::with_delayed(&hello());
+    let good = delayed(&file).expect("a good file");
+    assert_eq!(good.len(), 1);
+    // The place of what is missing in the entry.
+    for (word, what) in [(3, "place for the addresses"), (4, "list"), (1, "library")] {
+        let file = made::with_delayed_but(&hello(), |entry| entry[word] = 0);
+        let why = delayed(&file)
+            .err()
+            .unwrap_or_else(|| panic!("a delayed import without a {what} was read"));
+        assert!(matches!(why, ImportError::DelayedInPart { .. }), "{why}");
+    }
+}
+#[test]
 fn the_delayed_imports_have_an_end() {
-    let why = load(&made::with_delayed_without_an_end(&hello()))
+    let why = delayed(&made::with_delayed_without_an_end(&hello()))
         .expect_err("delayed imports without an end were read");
     assert!(
-        matches!(
-            why,
-            PeError::Import(ImportError::DescriptorOutOfBounds { .. })
-        ),
+        matches!(why, ImportError::DescriptorOutOfBounds { .. }),
         "{why}"
     );
 }

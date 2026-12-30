@@ -4,9 +4,7 @@
 
 use crate::error::PeError;
 use crate::headers::{PeHeaders, Wanted};
-use crate::imports::{
-    parse_and_resolve_imports, parse_delay_import_directory, ExportProvider, StubExportProvider,
-};
+use crate::imports::{parse_and_resolve_imports, ExportProvider, StubExportProvider};
 use crate::plan::{
     FileRange, MappedRegion, MappingPlan, PageProtection, VirtualAddress, VirtualRange,
 };
@@ -127,10 +125,12 @@ impl<P: ExportProvider> PeLoader<P> {
         let import_bindings =
             parse_and_resolve_imports(&headers, file_bytes, actual_base, &self.export_provider)?;
 
-        // 4. Parse TLS and delay-load imports
+        // 4. The data of each thread. Nobody looks at delayed imports: the code behind each one finds its function by itself, and Windows doesn't look either (`late_delayed.json`).
         let tls = parse_tls_directory(&headers, file_bytes)?;
         let tls = tls.map(|its| its.lies_at(actual_base, &headers));
-        let delay_imports = parse_delay_import_directory(&headers, file_bytes)?;
+        if wrong!(TheLoaderReadsDelayedImports) {
+            crate::imports::parse_delay_import_directory(&headers, file_bytes)?;
+        }
 
         // 5. Entry point address
         let entry_point = if headers.optional.address_of_entry_point != Rva(0) {
@@ -153,7 +153,6 @@ impl<P: ExportProvider> PeLoader<P> {
             import_bindings,
             relocations,
             tls,
-            delay_imports,
         })
     }
 }

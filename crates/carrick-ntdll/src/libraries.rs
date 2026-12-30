@@ -14,7 +14,7 @@ use crate::{
     heap::{carrick_heap_back, carrick_heap_take},
     lists::{self, First},
     own_data::{calls_in_a_frame, calls_or_breaks, tells_its_list, Turn, STAYED},
-    threads::{images, our_parameters, slots},
+    threads::{images, our_parameters, programs_path, slots},
     told::Kernel,
     NtReadFile,
 };
@@ -284,9 +284,13 @@ fn from_the_start() -> &'static [LoadedImage] {
     // SAFETY: nobody changes it.
     images(unsafe { &*our_parameters() })
 }
-/// The path of its file.
+/// The path of its file. Only the program's own record has none, because each launch can say another one.
 fn path(its: &LoadedImage) -> &'static [u16] {
-    let its = &its.path;
+    let its = if its.path.buffer.is_null() {
+        programs_path()
+    } else {
+        &its.path
+    };
     if its.buffer.is_null() {
         return &[];
     }
@@ -859,15 +863,10 @@ unsafe fn plan(file: &[u8], at: GuestVa) -> Result<MappingPlan<'_>, Win32Error> 
     let loader = PeLoader::new(Finds)
         .with_base(VirtualAddress::new(at.as_u64()))
         .wanted(Wanted::Library);
-    let plan = loader.load(file).map_err(|why| match why {
+    loader.load(file).map_err(|why| match why {
         PeError::Import(ImportError::OrdinalNotFound { .. }) => Win32Error::PROC_NOT_FOUND,
         why => bad(why),
-    })?;
-    // Nobody has written that yet, and it says so.
-    if !plan.delay_imports.is_empty() {
-        return Err(Win32Error::INVALID_FUNCTION);
-    }
-    Ok(plan)
+    })
 }
 /// A copy of a path that stays as long as its record does.
 unsafe fn keeps(path: &[u16]) -> Result<UnicodeString, Win32Error> {

@@ -1458,24 +1458,108 @@ fn a_function_can_be_another_late_librarys() {
         "it's the other one's",
     )
 }
-/// Nobody has written that yet, and it says so: error 1, and nothing begins.
+/// Where a file of [`small`] says where its list of delayed imports lies.
+const WHERE_DELAYED: core::ops::Range<usize> = 0x130..0x134;
+/// Windows never looks at a list of delayed imports (`late_delayed.json`). So nobody misses the library that it names, and the list may lie nowhere.
 #[test]
-fn delayed_imports_are_refused() {
-    let its = Small {
+fn delayed_imports_are_nobodys_matter() {
+    let names_nobody = Small {
         has_delayed: true,
         ..with_entry(&[], COUNTS)
     };
+    let names_nobody = names_nobody.file();
+    let mut lies_nowhere = names_nobody.clone();
+    lies_nowhere[WHERE_DELAYED].copy_from_slice(bytes_of(&0x0100_0000u32));
     let does = [
         ENTERS,
         Does::First("its.dll"),
         NOTHING_MORE,
         LOADS,
-        LAST_ERROR,
+        PLACE_IS_FIRST,
+        Does::Second("says"),
+        FINDS_FUNCTION,
+        CALLS_ANSWER,
         ANSWER_IS_FIRST,
         EXITS,
     ];
-    ends_with_these(&does, vec![("its.dll", its.file())], 1, "the error")
+    for (its, why) in [
+        (names_nobody, "no library has that name"),
+        (lies_nowhere, "the list lies nowhere"),
+    ] {
+        ends_with_these(&does, vec![("its.dll", its)], 2, why)
+    }
 }
+/// Node's addons ask the program that loads them for its functions: in a list of imports, or later by its handle, as the code behind a delayed import does (`late_delayed.json`).
+#[test]
+fn a_late_library_finds_the_programs_functions() {
+    // Its first import is `kernel32.dll`'s in both, so the places are the same.
+    let from_the_list = with_entry(
+        &[("p.exe", &[Wants::Name("tells")])],
+        &[ENTERS, Does::Calls(0), LEAVES],
+    );
+    let by_the_handle = Small {
+        has_delayed: true,
+        ..with_entry(
+            &[(
+                "kernel32.dll",
+                &[
+                    Wants::Name("GetModuleHandleA"),
+                    Wants::Name("GetProcAddress"),
+                ],
+            )],
+            &[
+                ENTERS,
+                Does::Raw(&[0x31, 0xc9]),
+                Does::Calls(0),
+                PLACE_IS_FIRST,
+                Does::Second("tells"),
+                Does::Calls(1),
+                CALLS_ANSWER,
+                LEAVES,
+            ],
+        )
+    };
+    for (its, why) in [
+        (from_the_list, "a list of imports names the program"),
+        (by_the_handle, "it asks by the program's handle"),
+    ] {
+        // `tells` is the program's first instruction too. It gives back 77 if somebody has come this far already, and that's how it's told from the beginning.
+        let mut does = vec![Does::Raw(tells())];
+        does.extend([
+            ENTERS,
+            Does::First("its.dll"),
+            NOTHING_MORE,
+            LOADS,
+            PLACE_IS_FIRST,
+            Does::Second("says"),
+            FINDS_FUNCTION,
+            CALLS_ANSWER,
+            ANSWER_IS_FIRST,
+            EXITS,
+        ]);
+        let own = Small {
+            offers: small::Offers::Name("tells"),
+            ..program(&[("KERNEL32.dll", &NAMES)], &does)
+        };
+        let mut files = files(own.file());
+        files.file("app/its.dll", its.file()).expect("a name");
+        files_end_with(files, 77, why)
+    }
+}
+// The first call goes on behind it. Each later one says 77.
+code!(
+    tells,
+    "lea rax, [rip + 2f]",
+    "cmp dword ptr [rax], 0",
+    "jne 3f",
+    "inc dword ptr [rax]",
+    "jmp 4f",
+    ".balign 4",
+    "2: .long 0",
+    "3: mov eax, 77",
+    "ret",
+    "4:",
+);
 
 // `rcx` is the library's name. It isn't loaded, with error 8, and in between nobody has read more than 4096 bytes.
 code!(

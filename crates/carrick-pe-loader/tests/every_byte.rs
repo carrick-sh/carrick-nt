@@ -7,8 +7,9 @@ mod looks;
 mod made;
 
 use carrick_pe_loader::{
-    parse_all_imports, parse_export_directory, ExportError, ImportError, MappingPlan, PeError,
-    PeHeaders, PeLoader, SectionHeader, StubExportProvider, VirtualAddress,
+    parse_all_imports, parse_delay_import_directory, parse_export_directory, ExportError,
+    ImportError, MappingPlan, PeError, PeHeaders, PeLoader, SectionHeader, StubExportProvider,
+    VirtualAddress,
 };
 use std::{
     alloc::{GlobalAlloc, Layout, System},
@@ -216,7 +217,9 @@ fn the_files_have_all_that_can_be_read() {
     let its = made::with_relocations(&hello);
     assert_eq!(plan(&its).relocations.iter().count(), 2);
     let its = made::with_delayed(&hello);
-    assert_eq!(plan(&its).delay_imports.len(), 1);
+    let heads = PeHeaders::parse(&its).expect("good heads");
+    let delayed = parse_delay_import_directory(&heads, &its).expect("a good list");
+    assert_eq!(delayed.len(), 1);
     let its = made::with_tls(&hello);
     let its = plan(&its).tls.expect("its data");
     assert_eq!(its.callbacks_count, 2);

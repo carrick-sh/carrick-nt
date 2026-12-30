@@ -69,7 +69,6 @@ A program sees something else here than on real Windows, and it's meant to be so
 ## Libraries
 - **What a file names in its list of imports is there from the program's first step, and stays to its end,** and so are ours. `FreeLibrary` says yes for them and changes nothing. So `GetModuleHandleW` finds `bcryptprimitives.dll` at once. On Windows a program has to load it first (`more_answers.json`).
 - **A program can load a library while it runs, and here that one may need only libraries that are there from the start.** If its list names another one, or a function that the other one hasn't got, the load is refused with error 126 or 127, as if nobody had it. On Windows the others come along (`late_libraries.json`).
-- **A library that comes late can't have a list of delayed imports yet.** The load is refused with error 1, "invalid function". So is a program with such a library in its list of imports.
 - **Every library that comes late with a `.tls` list gets its data and is called,** also one that imports nothing. Windows gives such a one no number and calls no function of its list (`late_linked.json`). No program loses anything by that.
 - **`DllMain` may load a library whose `DllMain` loads another one, and so on, 16 deep.** One more hears error 8, "not enough memory", and its file isn't read. The number is ours. Each takes some of the thread's stack, and Windows' own limit nobody has asked for.
 - **Each load of a library that isn't there costs about 200 bytes for good, and twice as many bytes as its path has letters,** also after its last `FreeLibrary`. An exception that comes at that very moment may still look at them, and takes no lock. A program that loads and frees the same library a million times loses about 250 MB.
@@ -265,7 +264,7 @@ We chose these, and real Windows may do something else.
 - If an instruction fails because another thread has just changed a page, and the page allows it by the time that the kernel looks, the program goes on and hears nothing.
 - If nobody can read the address of the time that a program gives to `SetWaitableTimer`, the program has an exception there.
 - `GetProcAddress` and `GetModuleFileNameW` say that there is no such library for an address where none begins.
-- `GetModuleHandleW` with the name of the program's own `.exe` file says that there is no such library. With null it gives the program's place.
+- `LoadLibraryExW` with the name of the program's own `.exe` file gives the program's handle, as `GetModuleHandleW` does. Windows was asked only about `GetModuleHandleW` (`late_delayed.json`).
 - `FreeLibrary` says that there is no such library for an address where none begins.
 - `LoadLibraryExW` takes any mixture of the flags that say where to look, also one that Microsoft's page doesn't allow.
 - `MEM_COMMIT` works also below a thread's stack, on the pages that nobody may touch. A thread that needs more than its stack finds memory there then. Windows was asked about a page that the stack uses.

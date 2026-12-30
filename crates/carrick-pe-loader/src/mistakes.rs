@@ -18,6 +18,8 @@ carrick_wire::mistakes! {
     AFunctionHasOneName => ["carrick-pe-loader a_function_may_have_two_names" says "nobody finds the function by the name uno"];
     /// A name for a function that isn't there is left out.
     ANameForNothing => ["carrick-pe-loader a_name_belongs_to_a_function" says "a name for no function was read"];
+    /// The loader reads the list of delayed imports, and refuses a file for what is in it.
+    TheLoaderReadsDelayedImports => ["carrick-pe-loader nobody_reads_delayed_imports" says "a delayed import has stopped the file"];
     /// Nobody looks whether an entry for delayed imports is whole.
     ADelayedImportInPart => ["carrick-pe-loader a_delayed_import_is_whole" says "a delayed import without a place for the addresses was read"];
     /// The list of callbacks is made into another one, and a file can make that as long as it likes.

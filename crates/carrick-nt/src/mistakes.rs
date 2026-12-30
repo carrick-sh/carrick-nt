@@ -24,8 +24,6 @@ carrick_wire::mistakes! {
     ANameTalksToTheTerminal => ["carrick-nt libraries::tests::a_name_is_only_a_name" says "it isn't only text"];
     /// The room for a thread's own data comes off its stack.
     TheStackPaysForTheData => ["carrick-nt layout::tests::a_threads_own_data_lies_above_its_stack" says "the stack pays for the data"];
-    /// Delay-loaded imports in a program file are ignored without a word.
-    DelayImportsAreIgnored => ["carrick-nt layout::tests::delay_imports_are_refused" says "delay imports were ignored"];
     /// A program's own path has a zero in it, or there is none, and it starts all the same.
     AnyPathWillDo => ["carrick-nt layout::tests::what_cant_be_said_is_refused" says "a path that can't be"];
     /// A launch is longer than one may be, and only the machine says so.

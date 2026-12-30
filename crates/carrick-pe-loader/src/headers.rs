@@ -641,9 +641,11 @@ impl PeHeaders {
             }
         }
 
-        // Validate data directories: if present, must fall within SizeOfImage
+        // Validate data directories: if present, must fall within SizeOfImage. Windows doesn't look where delayed imports lie (`late_delayed.json`).
         for (i, dir) in opt.data_directories.iter().enumerate() {
-            if dir.is_present() {
+            let matters =
+                i != IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT || wrong!(TheLoaderReadsDelayedImports);
+            if dir.is_present() && matters {
                 let dir_end = dir
                     .virtual_address
                     .behind(dir.size)

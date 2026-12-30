@@ -449,6 +449,20 @@ fn a_function_can_be_sent_on() {
         "a function that it needs is sent on from library to library without an end, and carrick_a.dll would be next"
     );
 }
+/// Windows starts a program that has a list of delayed imports, whatever that names (`late_delayed.json`).
+#[test]
+fn a_program_starts_with_delayed_imports() {
+    let own = Small {
+        has_delayed: true,
+        ..wants(&["carrick_a.dll"])
+    };
+    let a = Small {
+        has_delayed: true,
+        ..library(&[], RETURNS)
+    };
+    let both = [("app/p.exe", own.file()), ("app/carrick_a.dll", a.file())];
+    assert_eq!(starts(&both), Ok(()));
+}
 #[test]
 fn a_library_can_name_the_program() {
     let own = ("app/p.exe", wants(&["carrick_a.dll"]).file());
