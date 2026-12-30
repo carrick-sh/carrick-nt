@@ -216,11 +216,15 @@ done
 for word in wait vectors; do
   capture thread_stops --app-args $word --output tests/oracle/receipts/thread_stops-$word.json
 done
+capture late_data --timeout 120
+capture late_linked --timeout 120
 capture echo_cmdline_env --app-args "arg1 arg2" --env CARRICK_TEST=differential_witness
 ```
 
 | Program | What it asks |
 |---|---|
+| `late_data` | what Windows does with the `.tls` list of a library that a program loads while it runs: whether it gets a number, what each thread sees as its data, and who hears of what; in a program with such a list and in one without. And what a library hears that loads another one as it begins, if that one needs somebody who hasn't begun. It makes the libraries itself, and a copy of its own file, below the folder for temporary files, and takes them away again. It ends with 9 if something can't be asked, and says what. Then it's no recording. **Its `.tls` part isn't understood yet:** Windows gave none of the three files a number, and "PE Format" says that it does so for late libraries since Vista. So nothing is built on that part, and `late_linked` asks what the files lack |
+| `late_linked` | what a library's file needs so that Windows takes care of its `.tls` list, if a program loads it while it runs: whether it gets a number, whether its list is called, and what three threads see as its data. One file is the program's own, as the linker made it, and is loaded as a library. The others are made by hand and differ from each other in one thing each. It makes them below the folder for temporary files, and takes them away again. It ends with 9 if something can't be asked, and says what. Then it's no recording |
 | `start_state` | the registers at the entry point |
 | `wide_exit` | whether all 32 bits of an exit code arrive, and with which sign |
 | `returns` | whether a process ends with what its entry point returns |
