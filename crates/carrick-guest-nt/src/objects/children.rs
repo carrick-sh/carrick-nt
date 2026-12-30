@@ -14,7 +14,7 @@ pub(crate) enum Goes<'a> {
     /// These, and each has to be marked. Null means nothing.
     These(&'a [NtHandle]),
 }
-/// Adds handles to those that a new program begins with. Meanwhile other threads can open and close some, and Windows doesn't say either which of
+/// Adds handles to those that a new program begins with, and counts them among these records. Meanwhile other threads can open and close some, and Windows doesn't say either which of
 /// them the new program gets then. After an error the new ones are good for nothing.
 ///
 /// Each round of a loop here is a step, and breathes at its end. A null in the list counts as a step like any other.
@@ -22,14 +22,14 @@ pub(crate) fn goes_along<S: Sys>(
     cx: &mut Cx<'_, S>,
     ours: &Locked<Handles<S>, SignalsL, S>,
     goes: Goes<'_>,
-    its: &mut Handles<S>,
+    (its, among): (&mut Handles<S>, &Ref<Budget<S>>),
 ) -> Result<(), Early> {
-    let mut add = |cx: &mut Cx<'_, S>, slot, object| -> Result<(), NtStatus> {
+    let mut add = |cx: &mut Cx<'_, S>, slot, object| -> Result<(), Early> {
         // Only a list can name one twice.
         if its.all.get(&slot).is_some() && !wrong!(AListNamesOneTwice) {
-            return Err(NtStatus::STATUS_INVALID_PARAMETER);
+            return Err(NtStatus::STATUS_INVALID_PARAMETER.into());
         }
-        let room = Room::new(&mut cx.at).map_err(|_| NtStatus::STATUS_NO_MEMORY)?;
+        let room = Room::new(&mut cx.at, among)?;
         let object = if let Object::Waitable(its, Some(_)) = &object
             && wrong!(ACopyHasNoName)
         {

@@ -14,6 +14,7 @@
 #![deny(clippy::todo)]
 
 mod about;
+mod budget;
 mod children;
 mod clock;
 mod door;

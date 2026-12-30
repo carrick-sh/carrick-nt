@@ -2,29 +2,29 @@
 extern crate std;
 use super::*;
 use crate::{
-    fake::{Processes, S, Shared},
+    fake::{Processes, S, Shared, plenty},
     memory::{self, Kept, Kind, Regions},
 };
 use carrick_kernel::Kinds;
 use carrick_ladder::alone::alone;
 use carrick_mem::{NoAccess, TakeError};
 use carrick_nt_abi::{PageKind, Protection};
-use carrick_sync::{At, Locked, Top};
+use carrick_sync::{At, Top};
 use carrick_wire::StartError;
 use std::vec::Vec;
 
 const PLACE: u64 = 0x5000_0000;
 
-/// One process, so its regions may as well be here.
-struct Writes(Kept<S>);
+struct Writes;
 impl Shared for Writes {
     fn new(_: &Kinds<S>, _: &mut At<'_, Top>) -> Result<Self, TakeError> {
-        Ok(Writes(Locked::new(Regions::none())))
+        Ok(Writes)
     }
     fn does(&'static self, cx: &mut Cx<'_, S>, _: &[u8]) -> Result<(), StartError> {
         let (start, pages) = (UserVa::new(PLACE).expect("a place"), Pages(1));
         let there = (VaRange { start, pages }, Protection::of(PageKind::Write));
-        memory::put(cx, &self.0, there, Some(Kind::Own)).expect("there is room");
+        let regions = Kept::new(plenty(&mut cx.at)?);
+        memory::put(cx, &regions, there, Some(Kind::Own)).expect("there is room");
         let mut frames = Vec::new();
         while let Ok(frame) = <S as Sys>::memory().frames.take(&mut cx.at) {
             frames.push(frame)
@@ -58,7 +58,7 @@ impl Shared for Writes {
         let end = probe(cx, PLACE, 1);
         assert!(matches!(end, Err(Early::Dying)), "the whole way");
         drop(frames);
-        self.0.with(&mut cx.at, |all, _| *all = Regions::none());
+        regions.with(&mut cx.at, |all, _| *all = Regions::none());
         Ok(())
     }
 }

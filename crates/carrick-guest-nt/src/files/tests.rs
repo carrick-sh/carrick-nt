@@ -3,7 +3,7 @@
 extern crate std;
 use super::*;
 use crate::{
-    fake::{Processes, S, Shared, nobody_stops},
+    fake::{Processes, S, Shared, nobody_stops, plenty},
     memory::{self, Kept, Kind as Region, Regions},
 };
 use carrick_arch::{Pages, UserVa, VaRange};
@@ -21,11 +21,10 @@ use std::{format, vec, vec::Vec};
 const PLACE: u64 = 0x5000_0000;
 const LONG: usize = 2 * BYTES_IN_ONE_STRETCH;
 
-/// One process, so its regions may as well be here.
-struct Asks(Kept<S>);
+struct Asks;
 impl Shared for Asks {
     fn new(_: &Kinds<S>, _: &mut At<'_, Top>) -> Result<Self, TakeError> {
-        Ok(Asks(Locked::new(Regions::none())))
+        Ok(Asks)
     }
     fn does(&'static self, _: &mut Cx<'_, S>, _: &[u8]) -> Result<(), StartError> {
         unreachable!("it comes with an image")
@@ -42,7 +41,8 @@ impl Shared for Asks {
         let start = UserVa::new(PLACE).expect("a place");
         let pages = Pages(LONG / 4096);
         let there = (VaRange { start, pages }, Protection::of(PageKind::Write));
-        memory::put(cx, &self.0, there, Some(Region::Own)).expect("there is room");
+        let regions = Kept::new(plenty(&mut cx.at)?);
+        memory::put(cx, &regions, there, Some(Region::Own)).expect("there is room");
         let units: Vec<u8> = path.iter().flat_map(|letter| [*letter, 0]).collect();
         let to = range(PLACE, units.len()).expect("a place");
         let mut to = Transfer::new(&cx.space, to);
@@ -81,7 +81,7 @@ impl Shared for Asks {
             }
             (_, Ok(_)) => Ok(()),
         };
-        self.0.with(&mut cx.at, |all, _| *all = Regions::none());
+        regions.with(&mut cx.at, |all, _| *all = Regions::none());
         end
     }
 }

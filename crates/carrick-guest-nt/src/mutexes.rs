@@ -6,8 +6,9 @@
 //! **The memory for an entry of that list comes with the mutex.** It's in the mutex while nobody has it, and in the owner's list otherwise. So a
 //! thread that gets a mutex never fails for want of memory.
 use crate::{
+    budget::{Amount, Budget, Full, Taken},
     door::{self, Early},
-    nt::NtThread,
+    nt::{Nt, NtThread},
     objects::{Handles, Object, Room},
     regs::{Call, NtRegs},
     stops::{Starts, Stops},
@@ -18,7 +19,7 @@ use carrick_arch::Arch;
 use carrick_kernel::Cx;
 use carrick_mem::{Bytes, Map, Pooled, Ref, Sys, TakeError, Transfer, Vacant};
 use carrick_nt_abi::{NtHandle, NtStatus};
-use carrick_sync::{At, Drain, Law, Level, Locked, MayAllocate, ObjectL, SignalsL};
+use carrick_sync::{At, Drain, Law, Level, Locked, MayAllocate, ObjectL, SignalsL, Top};
 use carrick_wire::{Racy, check, index, low_half, must, wrong};
 use core::{cmp::Ordering, ptr};
 
@@ -319,14 +320,33 @@ impl<S: Sys> Law for Names<S> {
     fn settle<L: Level>(&mut self, _: &mut At<'_, L>) {}
 }
 /// What the programs of one container share: a program finds an object of another one by its name.
+///
+/// They also share the room for whatever the kernel keeps for them. `docs/windows.md` has both numbers. They are our own.
 pub(crate) struct Session<S: Sys> {
     names: Locked<Names<S>, ObjectL, S>,
+    /// For all records of all kinds, but for packets.
+    pub(crate) records: Ref<Budget<S>>,
+    /// For the packets that wait in all of its ports.
+    pub(crate) packets: Ref<Budget<S>>,
 }
+/// So many records can one container have.
+const MOST_RECORDS: Amount = Amount::of(65_536);
+const MOST_PACKETS: Amount = Amount::of(65_536);
 impl<S: Sys> Session<S> {
-    pub(crate) fn new() -> Session<S> {
-        Session {
+    pub(crate) fn new(
+        kind: &'static Nt<S>,
+        at: &mut At<'_, Top>,
+    ) -> Result<Ref<Session<S>>, TakeError> {
+        let session = Session {
             names: Locked::new(Names(Map::default())),
-        }
+            records: Ref::new(at, &kind.budgets, Budget::new(MOST_RECORDS))?,
+            packets: Ref::new(at, &kind.budgets, Budget::new(MOST_PACKETS))?,
+        };
+        Ref::new(at, &kind.sessions, session)
+    }
+    /// Room for so many records, before they are made.
+    pub(crate) fn takes(&self, amount: Amount) -> Result<Taken<S>, Full> {
+        Budget::takes(&self.records, amount)
     }
 }
 impl<S: Sys> Pooled for Session<S> {
@@ -350,14 +370,17 @@ pub(crate) struct Known<S: Sys> {
     session: Ref<Session<S>>,
     name: ObjectName<S>,
     counts: Locked<Counts, ObjectL, S>,
+    /// For this and the name. The one that the session keeps isn't counted: there is none without one of these.
+    _taken: Taken<S>,
 }
 impl<S: Sys> Known<S> {
-    fn new(session: Ref<Session<S>>, name: ObjectName<S>) -> Known<S> {
+    fn new(session: Ref<Session<S>>, name: ObjectName<S>, taken: Taken<S>) -> Known<S> {
         let counts = Locked::new(Counts::NotYet);
         Known {
             session,
             name,
             counts,
+            _taken: taken,
         }
     }
     /// What has the name already, or this one from now on.
@@ -430,15 +453,26 @@ fn comes<S: Sys>(
 ) -> Result<(NtHandle, bool), Early> {
     let at = &mut cx.at;
     let kind = me.process.kind;
-    let room = Room::new(at)?;
+    let session = &me.process.session;
+    let room = Room::new(at, &session.records)?;
     let named = match &name {
         Some(name) => {
-            let known = Known::new(me.process.session.clone(), name.clone());
+            let taken = session.takes(if wrong!(ANameCountsForNobody) {
+                Amount::NONE
+            } else {
+                Amount::ONE
+            })?;
+            let known = Known::new(session.clone(), name.clone(), taken);
             Some((NameRoom::new(at)?, Ref::new(at, &kind.known, known)?))
         }
         None => None,
     };
-    let (mutex, entry) = made(at, owner)?;
+    let taken = session.takes(if wrong!(AMutexCountsForNobody) {
+        Amount::NONE
+    } else {
+        Amount::ONE
+    })?;
+    let (mutex, entry) = made(at, owner, taken)?;
     let mutex = Ref::new(at, &kind.waitables, mutex)?;
     let (there, known) = match named {
         Some((room, known)) => (known.finds(at, room, &mutex), Some(known)),
@@ -479,13 +513,17 @@ fn gets_a_handle<S: Sys, H: Level>(
 fn made<S: Sys, H: MayAllocate>(
     at: &mut At<'_, H>,
     owner: Option<ThreadNr>,
+    taken: Taken<S>,
 ) -> Result<(Waitable<S>, Option<Entry<S>>), TakeError> {
     let (its, entry) = Mutex::new(Entry::new(at)?, owner);
-    Ok((Waitable::mutex(its), entry))
+    Ok((Waitable::mutex(its, taken), entry))
 }
 /// One that nobody has yet.
-pub(crate) fn free<S: Sys, H: MayAllocate>(at: &mut At<'_, H>) -> Result<Waitable<S>, TakeError> {
-    made(at, None).map(|(its, _)| its)
+pub(crate) fn free<S: Sys, H: MayAllocate>(
+    at: &mut At<'_, H>,
+    taken: Taken<S>,
+) -> Result<Waitable<S>, TakeError> {
+    made(at, None, taken).map(|(its, _)| its)
 }
 /// `ReleaseMutex`: a handle.
 pub(crate) fn let_go<S: Sys>(

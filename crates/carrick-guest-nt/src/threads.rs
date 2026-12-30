@@ -6,6 +6,7 @@
 //! **Nobody knows of a thread that never comes.** Everything that can fail comes first. Then, in one hold of the process's list of handles, the
 //! thread is there and has its handle. The handle and the thread's number go back in registers, so nothing can fail after that.
 use crate::{
+    budget::{Amount, Budget, NoRecord},
     door::Early,
     memory::{self, Kept, Kind, New},
     mutexes::Itself,
@@ -17,7 +18,7 @@ use crate::{
 };
 use carrick_arch::{Arch, Pages, UserVa, VaRange};
 use carrick_kernel::{Cx, ThreadRole};
-use carrick_mem::{Map, MapError, Ref, Row, Sys, TakeError, Vacant, as_dyn};
+use carrick_mem::{Map, MapError, Ref, Row, Sys, Vacant, as_dyn};
 use carrick_nt_abi::{NtHandle, NtStatus, PageKind, Protection, ThreadSlots};
 use carrick_sync::{
     At, ChangeL, Current, Killed, Law, Level, Locked, MayWaitForever, ObjectL, Top,
@@ -125,9 +126,18 @@ impl<S: Sys> Nt<S> {
         at: &mut At<'_, H>,
         starts: Starts,
         program: &Ref<Waitable<S>>,
-    ) -> Result<(Ref<Waitable<S>>, ThreadNr), TakeError> {
+        among: &Ref<Budget<S>>,
+    ) -> Result<(Ref<Waitable<S>>, ThreadNr), NoRecord> {
+        let taken = Budget::takes(
+            among,
+            if wrong!(AThreadCountsForNobody) {
+                Amount::NONE
+            } else {
+                Amount::ONE
+            },
+        )?;
         let (number, share) = self.new_number(at)?;
-        let its = Waitable::thread(number, share, starts, program.clone());
+        let its = Waitable::thread(number, share, starts, program.clone(), taken);
         let object = Ref::new(at, &self.waitables, its)?;
         Ok((object, number))
     }
@@ -198,7 +208,7 @@ impl ItsMemory {
         regions: &Kept<S>,
         stack: Pages,
     ) -> Result<ItsMemory, Early> {
-        let room = |at: &mut At<'_, Top>| memory::Room::new(at);
+        let room = |at: &mut At<'_, Top>| memory::Room::new(at, regions);
         let first = room(&mut cx.at)?;
         let second = room(&mut cx.at)?;
         let third = room(&mut cx.at)?;
@@ -208,11 +218,7 @@ impl ItsMemory {
             let its = there.and_then(|there| ItsMemory::within(there, stack));
             let its = its.ok_or(MapError::NoMemory)?;
             let write = Protection::of(PageKind::Write);
-            for (room, (pages, made_with)) in [first, second, third].into_iter().zip([
-                (its.guard, Protection::NOTHING),
-                (its.stack, write),
-                (its.block, write),
-            ]) {
+            let mut next = |room, pages, made_with| {
                 let new = New {
                     at: pages,
                     kind: Kind::Thread,
@@ -222,8 +228,11 @@ impl ItsMemory {
                 memory::comes((all, regions), at, me, room, new).inspect_err(|_| {
                     // Those that came first go again.
                     let (Ok(()) | Err(_)) = its.leaves((all, regions), at, me);
-                })?
-            }
+                })
+            };
+            next(first, its.guard, Protection::NOTHING)?;
+            next(second, its.stack, write)?;
+            next(third, its.block, write)?;
             Ok(its)
         });
         done.map_err(|why| match why {
@@ -298,8 +307,9 @@ where
     <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
 {
     let kind = me.process.kind;
-    let room = Room::new(&mut cx.at)?;
-    let (object, number) = kind.new_thread(&mut cx.at, starts, &me.process.object)?;
+    let among = &me.process.session.records;
+    let room = Room::new(&mut cx.at, among)?;
+    let (object, number) = kind.new_thread(&mut cx.at, starts, &me.process.object, among)?;
     let role = NtThread {
         process: me.process.clone(),
         object: object.clone(),
@@ -332,7 +342,7 @@ where
     let ready = ready?;
     #[cfg(carrick_planted)]
     if words == [late::NO_MEMORY; 2] {
-        return Err(TakeError::NoMemory.into());
+        return Err(carrick_mem::TakeError::NoMemory.into());
     }
     #[cfg(carrick_planted)]
     let free = late::stays(cx, me, words);

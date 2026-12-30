@@ -1,7 +1,7 @@
 //! What no program can make happen for certain: the memory has ended, or another thread has changed a page in the last moment.
 extern crate std;
 use super::*;
-use crate::fake::{Processes, S, Shared};
+use crate::fake::{Processes, S, Shared, plenty};
 use carrick_kernel::Kinds;
 use carrick_ladder::alone::alone;
 use carrick_mem::TakeError;
@@ -14,8 +14,8 @@ const TOUCHES: u8 = 1;
 const PLACE: u64 = 0x5000_0000;
 const WRITE: Protection = Protection::of(PageKind::Write);
 
-/// One process at a time, so its regions may as well be here.
 struct OneProcess(Kept<S>);
+struct EachAlone;
 fn part(from: u64, pages: usize) -> VaRange {
     let start = UserVa::new(PLACE + from * PAGE as u64).expect("a place");
     let pages = Pages(pages);
@@ -26,17 +26,18 @@ impl OneProcess {
         put(cx, &self.0, (at, its), Some(Kind::Own)).expect("there is room")
     }
 }
-impl Shared for OneProcess {
+impl Shared for EachAlone {
     fn new(_: &Kinds<S>, _: &mut At<'_, Top>) -> Result<Self, TakeError> {
-        Ok(OneProcess(Locked::new(Regions::none())))
+        Ok(EachAlone)
     }
     fn does(&'static self, cx: &mut Cx<'_, S>, what: &[u8]) -> Result<(), StartError> {
+        let its = OneProcess(Kept::new(plenty(&mut cx.at)?));
         match what {
-            [WITHOUT_MEMORY] => self.goes_without_memory(cx),
-            [TOUCHES] => self.is_touched(cx),
+            [WITHOUT_MEMORY] => its.goes_without_memory(cx),
+            [TOUCHES] => its.is_touched(cx),
             _ => unreachable!("no such byte"),
         }
-        self.0.with(&mut cx.at, |all, _| *all = Regions::none());
+        its.0.with(&mut cx.at, |all, _| *all = Regions::none());
         Ok(())
     }
 }
@@ -52,7 +53,7 @@ impl OneProcess {
             frames.push(frame)
         }
         let mut entries = Vec::new();
-        while let Ok(entry) = Room::<S>::new(&mut cx.at) {
+        while let Ok(entry) = Room::<S>::new(&mut cx.at, &self.0) {
             entries.push(entry)
         }
         let (at, me) = (&mut cx.at, &cx.me);
@@ -90,7 +91,7 @@ impl OneProcess {
 #[test]
 fn a_region_goes_without_memory() {
     alone("memory::tests::a_region_goes_without_memory", || {
-        let mut all = Processes::of::<OneProcess>(1);
+        let mut all = Processes::of::<EachAlone>(1);
         all.start(&[WITHOUT_MEMORY]);
         all.stop()
     })
@@ -98,7 +99,7 @@ fn a_region_goes_without_memory() {
 #[test]
 fn a_page_may_have_changed_meanwhile() {
     alone("memory::tests::a_page_may_have_changed_meanwhile", || {
-        let mut all = Processes::of::<OneProcess>(1);
+        let mut all = Processes::of::<EachAlone>(1);
         all.start(&[TOUCHES]);
         all.stop()
     })

@@ -6,7 +6,7 @@ use super::{
 };
 use crate::{
     door::Early,
-    fake::{Processes, S, Shared},
+    fake::{Processes, S, Shared, one_of_plenty, plenty},
     mutexes::{Place, Session},
     nt::{BeginsWith, Nt},
     waits::{After, Is},
@@ -63,10 +63,11 @@ impl Marks {
         cx: &mut Cx<'_, S>,
     ) -> Result<Locked<Handles<S>, SignalsL, S>, TakeError> {
         let ours = Locked::new(Handles::none());
+        let among = plenty(&mut cx.at)?;
         for nth in 1..=MANY {
-            let event = Waitable::event(Is::NotSet, After::Stays);
+            let event = Waitable::event(Is::NotSet, After::Stays, one_of_plenty(&mut cx.at)?);
             let event = Ref::new(&mut cx.at, &self.0.waitables, event)?;
-            let room = Room::new(&mut cx.at)?;
+            let room = Room::new(&mut cx.at, &among).expect("there is plenty");
             let along = if has(nth) {
                 GoesAlong::Yes
             } else {
@@ -81,15 +82,16 @@ impl Marks {
     /// There's no memory for a new program. Then its handles are still there, and whoever starts it gives them back in portions.
     fn has_no_room(&'static self, cx: &mut Cx<'_, S>, ours: &Locked<Handles<S>, SignalsL, S>) {
         let at = &mut cx.at;
-        let session = Ref::new(at, &self.0.sessions, Session::new());
+        let session = Session::new(&self.0, at);
         let has = BeginsWith {
             clock: self.0.clocks.new_page(at).expect("a page"),
             session: session.expect("there is memory"),
             image: None,
             exceptions: UserVa::LOWEST,
         };
+        let among = plenty(at).expect("there is memory");
         let mut its = Handles::none();
-        let gone = goes_along(cx, ours, Goes::Marked, &mut its);
+        let gone = goes_along(cx, ours, Goes::Marked, (&mut its, &among));
         assert!(gone.is_ok(), "there is memory");
         let all = numbers(cx, ours, &its);
         let mut frames = Vec::new();
@@ -97,13 +99,14 @@ impl Marks {
             frames.push(frame)
         }
         let mut rooms = Vec::new();
-        while let Ok(room) = Room::<S>::new(&mut cx.at) {
+        while let Ok(room) = Room::<S>::new(&mut cx.at, &among) {
             rooms.push(room)
         }
         let begun = self.0.with_a_thread(&mut cx.at, has, &mut its);
-        assert!(begun.is_err(), "it has room");
+        // Handles that go leave memory behind, and then there can be room for a program.
         let left = numbers(cx, ours, &its);
         assert_eq!(left, all, "its handles have gone at once");
+        assert!(begun.is_err(), "it has room");
     }
 }
 impl Shared for Marks {
@@ -118,9 +121,10 @@ impl Shared for Marks {
             return Ok(());
         }
         let handle = |nth: u32| NtHandle::from_raw(u64::from(nth) * 4);
+        let among = plenty(&mut cx.at)?;
         let mut gives = |goes: Goes<'_>| {
             let mut its = Handles::none();
-            goes_along(cx, &ours, goes, &mut its).map_err(|why| match why {
+            goes_along(cx, &ours, goes, (&mut its, &among)).map_err(|why| match why {
                 Early::Refused(why) => why,
                 Early::Unwritten | Early::Dying | Early::Moved => panic!("nobody kills it"),
             })?;
@@ -178,7 +182,10 @@ impl Shared for Marks {
         cx.process().end(&mut cx.at, Kill::Asked);
         for goes in [Goes::Marked, Goes::These(&[handle(5), handle(10)])] {
             let mut its = Handles::none();
-            let is_heard = matches!(goes_along(cx, &ours, goes, &mut its), Err(Early::Dying));
+            let is_heard = matches!(
+                goes_along(cx, &ours, goes, (&mut its, &among)),
+                Err(Early::Dying)
+            );
             assert!(is_heard, "a handle is a step like any other");
             assert_eq!(numbers(cx, &ours, &its), [handle(5)], "a handle is a step");
         }

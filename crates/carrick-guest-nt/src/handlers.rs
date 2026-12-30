@@ -4,6 +4,7 @@
 //! hold, so no thread ever has the lists while it runs the program's code. Our `ntdll` asks for one handler after the other
 //! (`carrick_nt_user::dispatch`).
 use crate::{
+    budget::{Amount, Taken},
     door::Early,
     nt::NtThread,
     regs::{Call, NtRegs},
@@ -17,9 +18,16 @@ use carrick_sync::{At, Law, Level};
 use carrick_wire::{check, low_half, wrong};
 use core::mem;
 
-type All<S> = Map<Turn, GuestVa, S>;
+/// One that a program has set.
+struct Handler<S: Sys> {
+    at: GuestVa,
+    _taken: Taken<S>,
+}
+type All<S> = Map<Turn, Handler<S>, S>;
 /// Memory for one more.
-type Room<S> = Vacant<Turn, GuestVa, S>;
+type Room<S> = Vacant<Turn, Handler<S>, S>;
+/// One that nobody asks any more, and its memory.
+type Gone<S> = (Room<S>, Handler<S>);
 
 /// One of a program's lists.
 struct Listed<S: Sys> {
@@ -38,18 +46,18 @@ impl<S: Sys> Listed<S> {
     fn is_full(&self) -> bool {
         self.count == Self::MOST && !wrong!(AListHasNoLimit)
     }
-    fn add(&mut self, room: Room<S>, turn: Turn, handler: GuestVa) {
+    fn add(&mut self, room: Room<S>, turn: Turn, handler: Handler<S>) {
         let before = self.all.insert(room, turn, handler);
         check(before.is_none(), "two handlers have the same turn");
         self.count = self.count.saturating_add(1);
     }
     /// `None` if it isn't there. Its memory goes after the hold.
-    fn remove(&mut self, turn: Turn) -> Option<Room<S>> {
-        let (room, _) = self.all.take(&turn)?;
+    fn remove(&mut self, turn: Turn) -> Option<Gone<S>> {
+        let gone = self.all.take(&turn)?;
         if !wrong!(ARemovedHandlerCounts) {
             self.count = self.count.saturating_sub(1)
         }
-        Some(room)
+        Some(gone)
     }
     fn next(&self, after: Option<Turn>) -> Option<(Turn, GuestVa)> {
         let from = match after {
@@ -57,7 +65,7 @@ impl<S: Sys> Listed<S> {
             _ => Turn::LOWEST,
         };
         let (turn, handler) = self.all.starting_at(&from)?;
-        Some((*turn, *handler))
+        Some((*turn, handler.at))
     }
 }
 
@@ -94,7 +102,7 @@ impl<S: Sys> Handlers<S> {
         }
     }
     /// `None` if there are too many already.
-    fn add(&mut self, which: List, end: End, room: Room<S>, handler: GuestVa) -> Option<Turn> {
+    fn add(&mut self, which: List, end: End, room: Room<S>, handler: Handler<S>) -> Option<Turn> {
         if self.list(which).is_full() {
             return None;
         }
@@ -108,7 +116,7 @@ impl<S: Sys> Handlers<S> {
         self.list(which).add(room, turn, handler);
         Some(turn)
     }
-    fn remove(&mut self, which: List, turn: Turn) -> Option<Room<S>> {
+    fn remove(&mut self, which: List, turn: Turn) -> Option<Gone<S>> {
         let gone = self.list(which).remove(turn);
         if gone.is_none() && wrong!(AHandleFitsBothLists) {
             let first = self.first.remove(turn);
@@ -117,7 +125,7 @@ impl<S: Sys> Handlers<S> {
         gone
     }
     /// All of them, one after the other, as the process ends.
-    pub(crate) fn apart(self) -> impl Iterator<Item = GuestVa> {
+    pub(crate) fn apart(self) -> impl Iterator {
         let (first, later) = (self.first.all.apart(), self.later.all.apart());
         first.chain(later)
     }
@@ -135,8 +143,19 @@ where
     let list = list_of(list)?;
     let end = End::of(low_half(end)).ok_or(NtStatus::STATUS_INVALID_PARAMETER)?;
     let none = NtStatus::STATUS_INSUFFICIENT_RESOURCES;
+    let taken = me
+        .process
+        .session
+        .takes(if wrong!(AHandlerCountsForNobody) {
+            Amount::NONE
+        } else {
+            Amount::ONE
+        })?;
     let room = Room::new(&mut cx.at).map_err(|_| none)?;
-    let handler = GuestVa::new(handler);
+    let handler = Handler {
+        at: GuestVa::new(handler),
+        _taken: taken,
+    };
     let its = &me.process.handlers;
     let turn = its.with(&mut cx.at, |all, _| all.add(list, end, room, handler));
     cx.regs().gives([turn.ok_or(none)?.handle(), 0]);

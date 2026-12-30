@@ -446,4 +446,36 @@ carrick_wire::mistakes! {
     ThePageBeginsIn1970 => ["carrick-nt a_program_reads_the_time_from_a_page" says "the wall's time"];
     /// A program gives the page with the time away, and reads it later.
     TheClockGoes => ["carrick-nt nobody_changes_the_page_with_the_time" says "it goes"];
+    /// A record has gone, and its container has no more room than before.
+    ARecordCountsForEver => ["carrick-guest-nt budget::tests::a_count_is_exact" says "one has gone", "carrick-nt a_killed_container_gives_everything_back" says "records have gone, and still count"];
+    /// A handle has no place in its container's count.
+    AHandleCountsForNobody => ["carrick-nt each_kind_of_record_has_a_limit" says "so many handles fit"];
+    /// The same for an open file.
+    AFileCountsForNobody => ["carrick-nt each_kind_of_record_has_a_limit" says "so many files fit"];
+    /// The same for an I/O completion port.
+    APortCountsForNobody => ["carrick-nt each_kind_of_record_has_a_limit" says "so many ports fit"];
+    /// The same for an event.
+    AnEventCountsForNobody => ["carrick-nt each_kind_of_record_has_a_limit" says "so many events fit"];
+    /// The same for a semaphore.
+    ASemaphoreCountsForNobody => ["carrick-nt each_kind_of_record_has_a_limit" says "so many semaphores fit"];
+    /// The same for a mutex.
+    AMutexCountsForNobody => ["carrick-nt each_kind_of_record_has_a_limit" says "so many mutexes fit"];
+    /// The same for the name of an object.
+    ANameCountsForNobody => ["carrick-nt each_kind_of_record_has_a_limit" says "so many names fit"];
+    /// The same for a timer.
+    ATimerCountsForNobody => ["carrick-nt each_kind_of_record_has_a_limit" says "so many timers fit"];
+    /// The same for a pipe.
+    APipeCountsForNobody => ["carrick-nt each_kind_of_record_has_a_limit" says "so many pipes fit"];
+    /// The same for a region of a program's memory.
+    ARegionCountsForNobody => ["carrick-nt each_kind_of_record_has_a_limit" says "so many handles fit"];
+    /// The same for a thread.
+    AThreadCountsForNobody => ["carrick-nt each_kind_of_record_has_a_limit" says "so many handles fit"];
+    /// The same for a program.
+    AProgramCountsForNobody => ["carrick-nt each_kind_of_record_has_a_limit" says "so many handles fit"];
+    /// The same for a vectored handler.
+    AHandlerCountsForNobody => ["carrick-nt each_kind_of_record_has_a_limit" says "so many handlers fit"];
+    /// The same for a function table.
+    ATableCountsForNobody => ["carrick-nt each_kind_of_record_has_a_limit" says "so many tables fit"];
+    /// A port takes a packet, and its container's count of packets stays as it was.
+    APacketCountsForNobody => ["carrick-nt the_packets_of_all_ports_have_a_limit" says "so many packets fit"];
 }

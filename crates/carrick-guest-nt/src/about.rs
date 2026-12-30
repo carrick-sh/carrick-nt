@@ -499,7 +499,7 @@ where
             }
         }
     }
-    let room = Room::new(&mut cx.at)?;
+    let room = Room::new(&mut cx.at, &me.process.session.records)?;
     let along = GoesAlong::of(low_half(along));
     let copy = all.with(&mut cx.at, |all, _| all.add_marked(room, its, along))?;
     cx.regs().gives([copy.as_u64(), 0]);
@@ -531,7 +531,7 @@ where
         return Err(NtStatus::STATUS_INVALID_PARAMETER.into());
     }
     let its = Object::Process(me.process.object.clone(), MayEnd::of(may));
-    let room = Room::new(&mut cx.at).map_err(|_| NtStatus::STATUS_NO_MEMORY)?;
+    let room = Room::new(&mut cx.at, &me.process.session.records)?;
     let handle = (me.process.handles).with(&mut cx.at, |all, _| all.add(room, its))?;
     cx.regs().gives([handle.as_u64(), 0]);
     Ok(())
