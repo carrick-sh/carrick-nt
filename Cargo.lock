@@ -364,6 +364,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "carrick-iphlpapi"
+version = "0.1.0"
+dependencies = [
+ "carrick-nt-abi",
+ "carrick-nt-user",
+]
+
+[[package]]
 name = "carrick-kernel"
 version = "0.0.0"
 source = "git+https://github.com/carrick-sh/carrick?rev=425cf7d3153c09dfa66537f8b70a43506fb20f58#425cf7d3153c09dfa66537f8b70a43506fb20f58"

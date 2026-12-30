@@ -43,7 +43,7 @@ fn words(of: Win32Error) -> Option<&'static str> {
         Win32Error::MUTANT_LIMIT_EXCEEDED => "The thread has the mutex as often as it can.",
         Win32Error::FILENAME_EXCED_RANGE => "The name is too long.",
         Win32Error::INVALID_ORDINAL => "The library has no function with this number.",
-        Win32Error::NO_DATA => "Nobody reads from the pipe any more.",
+        Win32Error::NO_DATA => "There is nothing, or nobody reads from the pipe any more.",
         Win32Error::ALREADY_EXISTS => "It is there already.",
         Win32Error::MORE_DATA => "There is more than there is room for.",
         Win32Error::FILE_CORRUPT => "What is stored there makes no sense.",

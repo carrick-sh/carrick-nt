@@ -505,4 +505,12 @@ carrick_wire::mistakes! {
     AZeroEndsEveryText => ["carrick-nt-user a_text_ends_where_it_says" says "it goes on behind the zero"];
     /// A machine that has run for a second says that it's a thousand.
     AMillisecondHasTenUnits => ["carrick-nt-user a_machine_has_run_for_milliseconds" says "nearly a millisecond"];
+    /// A program asks for the adapters of a family that there isn't, and hears only that there are none.
+    EveryFamilyHasAdapters => ["carrick-nt-user a_wrong_question_about_adapters_is_refused" says "a wrong family"];
+    /// The same with a flag that no page has.
+    EveryFlagOfAnAdapterIsKnown => ["carrick-nt-user a_wrong_question_about_adapters_is_refused" says "a flag that no page has"];
+    /// A program puts something where nothing may be, and nobody says so.
+    NobodyLooksAtWhatIsReserved => ["carrick-nt-user a_wrong_question_about_adapters_is_refused" says "something in the reserved place"];
+    /// A program gives no place for the length of its room, and nobody says so.
+    ALengthCanBeNowhere => ["carrick-nt-user a_wrong_question_about_adapters_is_refused" says "no place for the length"];
 }

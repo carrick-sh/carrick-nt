@@ -783,7 +783,13 @@ pub const ADAPTERS: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/adapters",
     kind: Kind::Program,
 };
-pub const ALL: [Kept; 116] = [
+/// Our own `iphlpapi`, without a network.
+pub const IPHLPAPI: Kept = Kept {
+    file: "iphlpapi.dll",
+    package: "crates/carrick-iphlpapi",
+    kind: Kind::Library,
+};
+pub const ALL: [Kept; 117] = [
     ADAPTERS,
     NODE_SMALL,
     LATE_GOES,
@@ -900,6 +906,7 @@ pub const ALL: [Kept; 116] = [
     USER32,
     ADVAPI32,
     WINMM,
+    IPHLPAPI,
 ];
 
 /// What a recording is of: a kept program, and what it was told.

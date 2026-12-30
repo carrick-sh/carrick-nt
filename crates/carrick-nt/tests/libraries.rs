@@ -4,6 +4,7 @@ mod common;
 #[macro_use]
 mod ours;
 use carrick::{How, LaunchSpec, Stdin};
+use carrick_conformance_nt::programs::ADAPTERS;
 use carrick_nt::{Folder, Parameters, Program};
 use carrick_nt_abi::{NtStatus, Win32Error, exception::Context};
 use carrick_nt_user::Message;
@@ -579,6 +580,44 @@ fn a_file_lies_on_a_volume() {
         assert_eq!(name, [0, 0x2d2d, 0x2d2d, 0x2d2d], "it has no name");
         let of_the_file: [u32; 13] = from.take().expect("what the file says");
         assert_eq!(of_the_file[7], number, "the file is on another volume");
+        nothing_is_left(machine);
+    })
+}
+/// No machine has a network yet. The program that asks Windows about adapters hears so from every good question, and an error from every wrong one. Until
+/// there is a recording, Microsoft's page says which ones are wrong.
+#[test]
+fn a_machine_has_no_adapter() {
+    alone(|| {
+        const NONE: &str = "232 last error 777";
+        const WRONG: &str = "87 last error 777";
+        const NOTHING_CHANGED: &str =
+            ", the length is another one false, something is written false";
+        let machine = machine(1);
+        let program = Program::new(&ADAPTERS.read()).expect("it can start");
+        let told = Parameters {
+            command_line: "adapters.exe".into(),
+            ..Parameters::default()
+        };
+        let output = run(&machine, program.launch(&told).expect("a launch"));
+        assert_eq!((output.end.how, output.end.code), (How::Exited, 0));
+        let is = String::from_utf8(output.stdout.bytes).expect("a text");
+        for (question, expected) in [
+            ("no room, and the length 0", NONE),
+            ("room for 1 byte", NONE),
+            ("both families", NONE),
+            ("the family 2", NONE),
+            ("the family 23", NONE),
+            ("the flags 0xe", NONE),
+            ("the family 1", WRONG),
+            ("the highest family", WRONG),
+            ("the highest flag", WRONG),
+            ("something in the reserved place", WRONG),
+        ] {
+            let line = format!("{question}: {expected}{NOTHING_CHANGED}\r\n");
+            assert!(is.contains(&line), "no {line:?} in {is}");
+        }
+        let line = format!("no place for the length: {WRONG}\r\n");
+        assert!(is.contains(&line), "no {line:?} in {is}");
         nothing_is_left(machine);
     })
 }

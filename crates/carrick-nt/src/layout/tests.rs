@@ -107,7 +107,7 @@ fn the_list_of_images_is_for_reading() {
         name: "CARRICK_A.dll".into(),
         // Any file that our reader takes for a library does.
         file: OURS[0].file,
-        at: VirtualAddress::new(0x7ffd_8000_0000),
+        at: VirtualAddress::new(0x7ffd_9000_0000),
         names: Vec::new(),
     };
     let (layout, bytes) = laid_out(&hello(), &[a]).expect("it can start");
@@ -166,7 +166,7 @@ fn only_code_may_run() {
         }
         runs += usize::from(may_run)
     }
-    assert_eq!(runs, 9, "one for each file");
+    assert_eq!(runs, OURS.len() + 1, "one for each file");
 }
 /// "The stack pointer is a multiple of 16 before each call", so it's 8 less after one, and 32 bytes above the return address are
 /// the function's own.
@@ -513,7 +513,7 @@ fn each_file_with_data_has_a_number() {
     };
     let (b, c) = (b.file(), c.file());
     let own = with_data(program(&[], RETURNS)).file();
-    let mut at = 0x7ffd_8000_0000;
+    let mut at = 0x7ffd_9000_0000;
     let more = [&a, &b, &c].map(|file| {
         at += 0x1_0000;
         Found {

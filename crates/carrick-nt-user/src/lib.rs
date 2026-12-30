@@ -6,6 +6,7 @@
 #![deny(clippy::todo)]
 #![deny(missing_docs)]
 
+mod adapters;
 mod address;
 mod beginning;
 mod calendar;
@@ -42,6 +43,7 @@ mod version;
 mod words;
 
 // An image, and a place in it, as the reader of program files has them. The lists of handlers are in our kernel.
+pub use adapters::adapters;
 pub use address::Width;
 pub use beginning::Told;
 pub use calendar::{milliseconds, system_time};
