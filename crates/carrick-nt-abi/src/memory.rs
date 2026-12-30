@@ -187,6 +187,77 @@ const _: () = {
     assert!(offset_of!(MemoryStatus, extended) == 56);
 };
 
+/// Our own: what a process has used until now.
+///
+/// Bare: counts of bytes, a count, and times in units of 100 ns.
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub struct ProcessUse {
+    /// Its pages that are there now.
+    pub there: u64,
+    /// The most that were there at once.
+    pub most_there: u64,
+    /// All that it holds, with what the kernel needs to find its pages.
+    pub holds: u64,
+    /// How often it touched a page that the kernel had to bring.
+    pub brought: u64,
+    /// How long it has run its own instructions.
+    pub in_program: u64,
+    /// How long the kernel has worked for it.
+    pub in_kernel: u64,
+    /// How often it has read something, and how often it has written something.
+    pub reads: u64,
+    pub writes: u64,
+    /// How many bytes that were.
+    pub read: u64,
+    pub written: u64,
+}
+
+/// `IO_COUNTERS`.
+///
+/// Bare: counts, and the last three are of bytes.
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub struct IoCounters {
+    pub reads: u64,
+    pub writes: u64,
+    pub others: u64,
+    pub read: u64,
+    pub written: u64,
+    pub moved_otherwise: u64,
+}
+/// `PROCESS_MEMORY_COUNTERS`.
+///
+/// Bare: counts, as the page has them, and all but the first two are of bytes.
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub struct MemoryCounters {
+    pub len: u32,
+    pub faults: u32,
+    pub most_there: u64,
+    pub there: u64,
+    pub most_paged: u64,
+    pub paged: u64,
+    pub most_unpaged: u64,
+    pub unpaged: u64,
+    pub taken: u64,
+    pub most_taken: u64,
+}
+/// `PROCESS_MEMORY_COUNTERS_EX`. Windows knows a newer one with two more numbers, and nobody on our way asks for them.
+///
+/// Bare: a count of bytes.
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub struct MoreMemoryCounters {
+    pub its: MemoryCounters,
+    pub own: u64,
+}
+const _: () = {
+    assert!(size_of::<MemoryCounters>() == 72);
+    assert!(offset_of!(MemoryCounters, there) == 16);
+    assert!(offset_of!(MoreMemoryCounters, own) == 72);
+};
+
 #[cfg(test)]
 mod tests {
     use super::*;

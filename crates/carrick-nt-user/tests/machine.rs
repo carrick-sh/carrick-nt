@@ -1,7 +1,8 @@
 //! What a program hears of its machine (`node_prints.json`).
-use carrick_nt_abi::{MemoryStatus, Win32Error};
+use carrick_nt_abi::{MemoryStatus, ProcessUse, SystemTime, Win32Error};
 use carrick_nt_user::{
-    Speaks, has_room, language, memory_status, opens_key, pipe_becomes, processors,
+    Speaks, has_room, language, letters_of_place, memory_counters, memory_status, opens_key,
+    pipe_becomes, place_of_user, processors, system_time,
 };
 
 #[test]
@@ -95,4 +96,77 @@ fn a_pipe_stays_as_it_is() {
     }
     let not_written = Err(Win32Error::INVALID_FUNCTION);
     assert_eq!(pipe_becomes(1, WRITES), not_written);
+}
+
+#[test]
+fn a_program_hears_what_it_has_of_the_memory() {
+    let used = ProcessUse {
+        there: 3 << 12,
+        most_there: 9 << 12,
+        holds: 5 << 12,
+        brought: 1 << 40,
+        ..ProcessUse::default()
+    };
+    let its = memory_counters(&used);
+    assert_eq!(its.its.there, 3 << 12, "what is there");
+    assert_eq!(its.its.most_there, 9 << 12, "what was there at most");
+    assert_eq!([its.its.taken, its.own], [5 << 12; 2], "what it has taken");
+    assert_eq!(its.its.faults, u32::MAX, "a count that is too large");
+}
+/// Windows has the world for whoever hasn't said a country (`node_reads-zone.json`).
+#[test]
+fn nobody_has_said_where_the_user_is() {
+    const TWO_LETTERS: u32 = 4;
+    let here = place_of_user(16).expect("a nation is a kind of place");
+    assert_eq!(place_of_user(99), None, "no kind of place");
+    assert_eq!(letters_of_place(here, TWO_LETTERS), Ok("XX"));
+    let another = letters_of_place(99_999, TWO_LETTERS);
+    assert_eq!(
+        another,
+        Err(Win32Error::INVALID_PARAMETER),
+        "another country"
+    );
+    let name = letters_of_place(here, 8);
+    assert_eq!(name, Err(Win32Error::INVALID_FLAGS), "another question");
+}
+/// Each day of 800 years, beside a calendar that goes on day by day.
+#[test]
+fn a_count_of_time_is_a_day() {
+    const DAY: u64 = 864_000_000_000;
+    let (mut year, mut month, mut day) = (1601, 1, 1);
+    for nth in 0..292_194u64 {
+        let its = system_time(nth * DAY + DAY - 1).expect("it's early enough");
+        let expected = SystemTime {
+            year,
+            month,
+            weekday: ((nth + 1) % 7) as u16,
+            day,
+            hour: 23,
+            minute: 59,
+            second: 59,
+            millisecond: 999,
+        };
+        let when = if year % 400 != 0 && year % 100 == 0 && month == 3 {
+            "after a February without a leap day"
+        } else {
+            "one day"
+        };
+        assert_eq!(its, expected, "{when}");
+        let is_long = year % 4 == 0 && year % 100 != 0 || year % 400 == 0;
+        let len = match month {
+            2 if is_long => 29,
+            2 => 28,
+            4 | 6 | 9 | 11 => 30,
+            _ => 31,
+        };
+        day += 1;
+        if day > len {
+            (day, month) = (1, month + 1)
+        }
+        if month > 12 {
+            (month, year) = (1, year + 1)
+        }
+    }
+    assert_eq!((year, month, day), (2401, 1, 1), "800 years");
+    assert_eq!(system_time(1 << 63), None, "its uppermost bit");
 }

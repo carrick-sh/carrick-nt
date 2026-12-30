@@ -1422,6 +1422,32 @@ fn a_folder_has_its_names_as_on_windows() {
     ];
     reads_as_on_windows("folder", counts, NAMES_DIFFER)
 }
+/// How much memory a program has, and what it has read and written, as libuv asks.
+#[test]
+fn a_program_hears_what_it_uses() {
+    // Our kernel has no two pools, and a newer structure with two more numbers isn't written.
+    const MEMORY_DIFFERS: Exceptions = &[
+        ["the kernel's own false false", "the kernel's own true true"],
+        ["the kernel's own false false", "the kernel's own true true"],
+        ["its length 80", "its length 96"],
+        ["the kernel's own false false", "the kernel's own true true"],
+    ];
+    reads_as_on_windows("memory", ALL_OF_THEM, MEMORY_DIFFERS)
+}
+/// The time zone and the country, as ICU asks for a date.
+#[test]
+fn a_program_hears_where_it_is() {
+    /// A machine of ours is on UTC, its zone has no summer, and it knows no country by its number.
+    const ZONE_DIFFERS: Exceptions = &[
+        ["the time zone: 0 ", "the time zone: 1 "],
+        [
+            "  0 minutes, `UTC`, 0 minutes more, ends [0, 0, 0, 0, 0, 0, 0, 0]\r\n  in summer `UTC`, 0 minutes more, begins [0, 0, 0, 0, 0, 0, 0, 0]\r\n  its key `UTC`",
+            "  480 minutes, `Pacific Standard Time`, 0 minutes more, ends [0, 11, 0, 1, 2, 0, 0, 0]\r\n  in summer `Pacific Daylight Time`, -60 minutes more, begins [0, 3, 0, 2, 2, 0, 0, 0]\r\n  its key `Pacific Standard Time`",
+        ],
+        [": 0 error 87 `--------`\r\n", ": 3 error 777 `US`\r\n"],
+    ];
+    reads_as_on_windows("zone", ALL_OF_THEM, ZONE_DIFFERS)
+}
 /// `node_reads.exe` makes its files itself on Windows. Here they are there already.
 fn reads_as_on_windows(word: &'static str, counts: Counts, exceptions: Exceptions) {
     alone(move || {

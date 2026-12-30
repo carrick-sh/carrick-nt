@@ -60,7 +60,7 @@ A program sees something else here than on real Windows, and it's meant to be so
 - **There can be 1,024 timers in the whole machine.** They could all come at the same moment, and our kernel lets all who wait go before it does anything else. So there is a limit, and the number is our own. A program that wants one more hears `ERROR_NO_SYSTEM_RESOURCES`.
 - **A timer can't have a name, and can't call a function of the program's.** For both it says that nobody has written it.
 - **Nothing sleeps that a timer could wake up.** `SetWaitableTimer` then says yes, and its last error is `ERROR_NOT_SUPPORTED`, as Microsoft's page describes it for such a computer.
-- **The machine is on UTC, and the zone is called `UTC`.** Whoever starts a machine can't say another zone yet. Windows has a longer name for each zone (`machine_says.json`). Go would look for that one in the registry, which isn't there, and knows ours at once.
+- **The machine is on UTC, and the zone is called `UTC`.** Whoever starts a machine can't say another zone yet. Windows has a longer name for each zone (`machine_says.json`). Go would look for that one in the registry, which isn't there, and knows ours at once. `GetDynamicTimeZoneInformation` says `UTC` for the registry's name too, and ICU knows that one.
 - **Each look at a clock is a call of the kernel.** On Windows a program reads the time from a page. That costs time and changes no answer. Go reads that page by itself and doesn't run here yet.
 
 ## Libraries
@@ -196,6 +196,12 @@ Whoever starts a program can give it files (`Program::with_files`). They lie on 
 - **Everybody speaks English, `en-US`,** as the Windows of our recordings does. `GetLocaleInfoEx` only says what a language is called (`LOCALE_SNAME`), and to any other question it says error 1004. No other language has a name here, and a program that names one hears error 87. The first call of a program sets the last error to 0 on Windows, and ours leaves it alone.
 - **Each processor is a core of its own,** and all of them are in one package. `GetLogicalProcessorInformation` says nothing about caches: the machine doesn't know which ones its host has. Abseil, a library in V8, counts only the cores.
 - **A pipe gives bytes, and whoever reads it waits.** `SetNamedPipeHandleState` changes nothing. For `PIPE_NOWAIT` it says error 1, where Windows does it.
+- **The machine has no name.** `ws2_32.dll` has no `GetHostNameW`, so `os.hostname()` in Node ends with `ENOSYS`. Whoever starts a machine can't give it a name yet. A program never sees the name of the host.
+- **Nobody has said in which country the user is.** `GetUserGeoID` says the whole world, as Windows does until somebody chooses (`node_reads-zone.json`), and `GetGeoInfoW` knows the two letters of that and of nothing else. For the number of a country it says error 87, and for anything but `GEO_ISO2` error 1004.
+- **What a program has of the memory** (`GetProcessMemoryInfo`) is counted in pages that are there, and what it has taken is all that our kernel holds for it. The numbers about Windows' two pools are 0, and nobody knows the most that a program had taken at one time: that says what it has now. The newest form of the answer, with 96 bytes, isn't written: whoever has room for it gets 80 (`node_reads-memory.json`).
+- **`GetProcessIoCounters` counts reads and writes that were done,** and says 0 for all other calls. A list of a folder or an opened file counts nowhere.
+- **`GetProcessTimes` doesn't know when the program began** and says 0. libuv doesn't look at it.
+- **A list that threads share (`SLIST_HEADER`) can be added to, and taken as a whole.** Nobody can take one entry alone or ask how many there are. Microsoft's C++ library in Node's program does neither.
 - **Every code page is UTF-8.** `GetACP` and `GetConsoleOutputCP` say 65001, as the Windows of our recordings does (`rust_asks.json`). `MultiByteToWideChar` and `WideCharToMultiByte` know no other one, and say error 87.
 - **Nothing uses what a thread keeps free with `SetThreadStackGuarantee`.** It finds there what it has set. All of our stacks are there from the beginning, and a thread that needs more has an exception and no room to handle it.
 - **Nobody can look into a program,** so `IsDebuggerPresent` always says no.

@@ -10,10 +10,10 @@ use carrick_arch::{Arch, PAGE, Pages};
 use carrick_kernel::Cx;
 use carrick_mem::{Sys, Transfer};
 use carrick_nt_abi::{
-    HandleKind, IoStatusBlock, NtHandle, NtStatus, Opens, VOLUME_NUMBER, file::FOLDER,
+    HandleKind, IoStatusBlock, NtHandle, NtStatus, Opens, ProcessUse, VOLUME_NUMBER, file::FOLDER,
 };
 use carrick_sync::{At, Top};
-use carrick_wire::{Cursor, Racy, bytes_of, low_half, must, record, wrong};
+use carrick_wire::{Cursor, Racy, bytes_of, laid_out, low_half, must, record, wrong};
 
 /// On which CPUs its threads may run, a bit for each, and the process's number.
 ///
@@ -86,7 +86,62 @@ where
         |its: Pages| u64::try_from(its.0).map_or(u64::MAX, |its| its.saturating_mul(PAGE as u64));
     cx.regs().gives([bytes(all), bytes(free)])
 }
+/// What the process has used until now.
+pub(crate) fn tell_use<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    call: &Call,
+) -> Result<(), Early> {
+    let [to, ..] = call.first;
+    let to = probe_writable(cx, to, size_of::<Uses>())?;
+    let used = cx.used_by_the_process();
+    let moved = me.process.moved.with(&mut cx.at, |moved, _| *moved);
+    let bytes =
+        |its: Pages| u64::try_from(its.0).map_or(u64::MAX, |its| its.saturating_mul(PAGE as u64));
+    // More than that is 58,000 years.
+    let time = |ticks| {
+        let its = cx.kernel().time_of(ticks);
+        u64::try_from(its.as_nanos() / 100).unwrap_or(u64::MAX)
+    };
+    let there = cx.space.pages_now();
+    let its = Uses {
+        there: bytes(there),
+        // Another thread may bring one more between the two looks.
+        most_there: bytes(if wrong!(TheMostIsForgotten) {
+            Pages(0)
+        } else {
+            cx.space.most_pages().max(there)
+        }),
+        holds: bytes(cx.space.holds()),
+        brought: used.faults.0,
+        in_program: time(used.time.program),
+        in_kernel: time(used.time.kernel),
+        reads: moved.reads,
+        writes: moved.writes,
+        read: moved.read,
+        written: moved.written,
+    };
+    let mut to = Transfer::new(&cx.space, to);
+    let done = to.put_bytes(&mut cx.at, &cx.me, bytes_of(&its));
+    done.map_err(|why| not_copied(cx, why))
+}
+const _: () = laid_out(size_of::<Uses>() == size_of::<ProcessUse>());
 record! {
+    /// [`ProcessUse`].
+    ///
+    /// Bare: as there.
+    struct Uses {
+        there: u64,
+        most_there: u64,
+        holds: u64,
+        brought: u64,
+        in_program: u64,
+        in_kernel: u64,
+        reads: u64,
+        writes: u64,
+        read: u64,
+        written: u64,
+    }
     /// `FILE_MODE_INFORMATION` and `FILE_ACCESS_INFORMATION`: both are one number.
     ///
     /// Bare: bits, as the pages have them.
