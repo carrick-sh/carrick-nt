@@ -1,0 +1,50 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "step_edges",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "c924c68ea0f834909e71eeb3b7aadce49e434c9b6654c6303ed279af6d4415b8",
+    "binary_hash_sha256": "37d81de473304c746a596019084773c36451b00b5eecad2ae8ffd339a94cab23",
+    "captured_at_utc": "2026-12-30T04:10:51Z",
+    "runs": 20,
+    "took_ms": [
+      3808,
+      4494,
+      4543,
+      4273,
+      5043,
+      4181,
+      3349,
+      3607,
+      2999,
+      3930,
+      3846,
+      3659,
+      4130,
+      3097,
+      3013,
+      3522,
+      3462,
+      3003,
+      2605,
+      2803
+    ]
+  },
+  "execution": {
+    "command": [
+      "step_edges.exe",
+      "jumps"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "a jump far out of a function\r\n  it goes on with: rax 0xb5 rbx 0xb1 rbp 0xb2 rsi 0xb3 r12 0xb4\r\n    rdx as set true, r9 true, xmm3 true\r\n",
+    "stdout_base64": "YSBqdW1wIGZhciBvdXQgb2YgYSBmdW5jdGlvbg0KICBpdCBnb2VzIG9uIHdpdGg6IHJheCAweGI1IHJieCAweGIxIHJicCAweGIyIHJzaSAweGIzIHIxMiAweGI0DQogICAgcmR4IGFzIHNldCB0cnVlLCByOSB0cnVlLCB4bW0zIHRydWUNCg==",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

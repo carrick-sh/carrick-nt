@@ -344,6 +344,10 @@ carrick_wire::mistakes! {
     HalfAPageIsForgotten => ["carrick-nt a_program_has_what_node_asks" says "it isn't as on Windows"];
     /// The bytes of a read are counted, and the read isn't.
     AReadIsNoWork => ["carrick-nt a_program_hears_what_it_uses" says "it isn't as on Windows"];
+    /// The bytes of a write are counted, and the write isn't.
+    AWriteIsNoWork => ["carrick-nt a_program_hears_what_it_has_written" says "one write, and all of its bytes"];
+    /// The time of a program's own instructions is given as the kernel's, and the other way round.
+    TheTwoTimesChangePlaces => ["carrick-nt a_program_hears_who_has_worked" says "the kernel has worked longer than the program"];
     /// The most memory that a program had at once is always 0.
     TheMostIsForgotten => ["carrick-nt a_program_hears_what_it_has_used" says "less than there is now"];
     /// All of the machine's memory is free, however much the program has.

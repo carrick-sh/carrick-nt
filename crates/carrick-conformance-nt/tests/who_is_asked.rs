@@ -417,7 +417,7 @@ impl Program for Scene {
             None => self.was_leaving(its.established),
         }
     }
-    fn ask_left(&mut self, its: &Left<'_, '_>) -> Says<'_> {
+    fn ask_left(&mut self, its: &Left<'_, '_>, _: &mut Registers) -> Says<'_> {
         let runs = Runs::at(its.registers.pc);
         match runs.frame() {
             Some(who) => {

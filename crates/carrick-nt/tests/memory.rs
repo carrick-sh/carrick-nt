@@ -422,6 +422,50 @@ fn a_program_hears_what_it_has_used() {
         nothing_is_left(machine);
     })
 }
+/// How often it has written, and how many bytes that were.
+fn has_written(found: &Found, at: u64) -> [u64; 2] {
+    let ([_, writes], [_, bytes]) = (found.block(at + 48), found.block(at + 64));
+    [writes, bytes]
+}
+#[test]
+fn a_program_hears_what_it_has_written() {
+    const BYTES: u64 = 100;
+    alone(|| {
+        let machine = machine(1);
+        let used = |nth: u64| asks(NtServiceId::TellsUse, [answer(2 * nth)]);
+        let write = |handle| Asks::write(handle, DATA, BYTES, BLOCKS);
+        // Its second write is refused, because nobody has that handle.
+        let all = [used(0), write(8), used(1), write(0x7000), used(2)];
+        let found = found(&all, run(&machine, calls(&all)));
+        assert_eq!(found.answers[..3], [SUCCESS; 3]);
+        assert_eq!(found.stdout.len() as u64, BYTES);
+        let [before, with, after] = [0, 1, 2].map(|nth| has_written(&found, answer(2 * nth)));
+        assert_eq!(before, [0, 0], "it has written nothing yet");
+        assert_eq!(with, [1, BYTES], "one write, and all of its bytes");
+        assert_eq!(after, with, "a write that is refused is none");
+        nothing_is_left(machine);
+    })
+}
+// A second or less, and no call.
+code!(computes, "mov eax, 1000000000", "2: dec eax", "jnz 2b");
+/// `process.cpuUsage()` in Node says both, and they are for different things. This program does nothing but compute for a long time.
+#[test]
+fn a_program_hears_who_has_worked() {
+    alone(|| {
+        let machine = machine(1);
+        let (what, all) = beside(computes(), &[], || {
+            vec![asks(NtServiceId::TellsUse, [answer(0)])]
+        });
+        let found = found(&all, run(&machine, what));
+        assert_eq!(found.answers, [SUCCESS]);
+        let [in_program, in_kernel] = found.block(answer(0) + 32);
+        assert!(
+            in_program > in_kernel,
+            "the kernel has worked longer than the program: {in_kernel} and {in_program}"
+        );
+        nothing_is_left(machine);
+    })
+}
 /// `memory_pages.json`.
 #[test]
 fn a_protection_may_take_its_own_answer_away() {
