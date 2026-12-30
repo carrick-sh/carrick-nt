@@ -94,6 +94,12 @@ carrick_wire::mistakes! {
     AHandleForNobody => ["carrick-nt a_maker_is_ended_before_its_thread_comes" says "a handle for a thread that never was"];
     /// A thread has just come, and whoever waits for its end hears of it.
     EveryThreadHasEnded => ["carrick-nt a_thread_that_runs_has_not_ended" says "a look at one that runs"];
+    /// Whoever has opened a program only to look at it can end it.
+    EveryHandleEndsAProgram => ["carrick-nt a_program_has_a_handle_of_itself" says "it hasn't said what it found: End { how: Exited, code: 2415919111 }"];
+    /// A new program gets every handle, also those that nobody has marked.
+    EveryHandleGoesAlong => ["carrick-guest-nt objects::tests::a_child_gets_what_is_marked" says "nobody has marked these"];
+    /// A handle on the list for a new program goes along also without a mark.
+    AListNeedsNoMarks => ["carrick-guest-nt objects::tests::a_child_gets_what_is_marked" says "a list with one that isn't marked"];
     /// A thread tells others that it has ended, and only then its process. Meanwhile somebody else may have been the last one.
     AnEndIsToldTooEarly => ["carrick-nt the_last_thread_says_how_the_process_ends" says "the code of another thread", "carrick-nt a_mutex_is_free_before_its_owner_has_ended" says "its mutex isn't free yet"];
     /// The last thread ends with a code, and its program ends with 0.
@@ -153,7 +159,7 @@ carrick_wire::mistakes! {
     /// A timer that found no memory takes a place among those that there may be, for ever. So does one that has gone.
     ATimerCountsForEver => ["carrick-guest-nt timers::tests::a_timer_that_never_was_doesnt_count" says "there is room for so many"];
     /// A thread or a process has gone, or never came, and nobody else gets its number.
-    ANumberNeverComesBack => ["carrick-guest-nt shares::tests::a_number_comes_back_if_nobody_gets_it" says "each has a number, and gives it back"];
+    ANumberNeverComesBack => ["carrick-guest-nt shares::tests::a_number_comes_back_if_nobody_gets_it" says "each has a number, and gives it back", "carrick-nt programs_that_have_gone_leave_nothing" says "gone with the programs"];
     /// A program can make the clock's queue as long as it wants.
     TimersHaveNoLimit => ["carrick-guest-nt timers::tests::as_many_timers_as_there_may_be" says "there is no limit"];
     /// A process and its first thread have the same number.
@@ -228,6 +234,8 @@ carrick_wire::mistakes! {
     RandomIsTheSame => ["carrick-nt random_bytes_never_come_twice" says "16 bytes came twice"];
     /// Nobody can stop a program before all of it is there, however long it is.
     ALongProgramIsDeaf => ["carrick-guest-nt load::tests::a_long_program_can_be_stopped" says "all of it came, and nobody wants it"];
+    /// A list has many parts, and nobody else gets a turn while they are looked at.
+    AListIsOneStep => ["carrick-guest-nt load::tests::a_long_list_is_more_than_one_step" says "all of it was read, and nobody wants it"];
     /// Others get a turn only between two steps of the same part, and a program may have many short ones.
     AShortPartIsNoStep => ["carrick-guest-nt load::tests::a_short_part_is_a_step_too" says "all of it came, and nobody wants it"];
     /// The same for a part that has no bytes, such as a stack.
@@ -332,6 +340,38 @@ carrick_wire::mistakes! {
     AnOwnerForgetsItsMutex => ["carrick-guest-nt mutexes::tests::who_waits_for_a_mutex_gets_it_when_its_owner_ends" says "they sleep for ever", "carrick-guest-nt mutexes::tests::each_end_of_an_owner_is_told_once" says "somebody sleeps for ever", "carrick-guest-nt mutexes::tests::whoever_ends_a_program_gets_its_turn" says "whose turn it is"];
     /// A thread is ended just as it gets a mutex, and goes before that is in its list.
     AnEndComesBeforeTheList => ["carrick-guest-nt mutexes::tests::an_owner_may_be_ended_as_it_gets_a_mutex" says "it was given the mutex"];
+    /// A program has ended, and its times change with those of whoever asks.
+    AnEndedProgramRunsOn => ["carrick-guest-nt life::tests::a_programs_times_stay_after_its_end" says "it's over"];
+    /// What the kernel has done for a program is told as the program's own work.
+    TheKernelsTimeIsThePrograms => ["carrick-guest-nt life::tests::a_programs_times_stay_after_its_end" says "while it runs"];
+    /// A list for a new program may name a handle once, and nobody looks at that.
+    AListNamesOneTwice => ["carrick-guest-nt objects::tests::a_child_gets_what_is_marked" says "a free handle had an object"];
+    /// A program puts null into its list for a new one, and that isn't started.
+    NullInAListIsAHandle => ["carrick-guest-nt objects::tests::a_child_gets_what_is_marked" says "null in a list means nothing"];
+    /// A program says that the description of a new one has more bytes than any may have, and the kernel begins with it.
+    ADescriptionHasNoLimit => ["carrick-nt a_new_programs_description_is_looked_at_first" says "a byte too many"];
+    /// A handle that goes along to a new program doesn't count as a step.
+    OnlyANullIsAStep => ["carrick-guest-nt objects::tests::a_child_gets_what_is_marked" says "a handle is a step"];
+    /// A null in a list for a new program doesn't count as a step.
+    ANullIsNoStep => ["carrick-guest-nt children::tests::a_null_is_a_step_like_any_other" says "a null in the list is a step like any other"];
+    /// The kernel copies a list for a new program, and the pages of the copy are nobody's.
+    ACopyCountsForNobody => ["carrick-guest-nt children::tests::a_copy_counts_for_its_container" says "the copy of a list counts for its container"];
+    /// A new program can't load, and the two places for its handles stay promised.
+    APromiseNeverEnds => ["carrick-guest-nt objects::tests::a_promised_place_is_nobodys" says "the new program hasn't come, and its places are gone"];
+    /// A program is over, and its object still has it. So whoever ends it once more hears that this worked.
+    AProgramKeepsItself => ["carrick-nt a_program_starts_and_ends_another" says "it's ended twice"];
+    /// A place is promised to a new program, and somebody else gets it.
+    APromisedPlaceIsFree => ["carrick-guest-nt objects::tests::a_promised_place_is_nobodys" says "both are promised"];
+    /// The caller hears that a new program is there before it has loaded.
+    NobodyWaitsForTheLoad => ["carrick-nt a_program_that_cannot_load_never_was" says "its file is too short"];
+    /// A program ends another one, and is gone itself.
+    WhoeverEndsAnotherEndsItself => ["carrick-nt a_program_starts_and_ends_another" says "it hasn't said what it found"];
+    /// A thread of another program has ended with it, and whoever asks for its code hears that it still runs.
+    AThreadElsewhereRunsOn => ["carrick-nt a_program_starts_and_ends_another" says "its thread's code"];
+    /// A program is said to be over while the ends of its pipes are still open.
+    AnEndIsToldBeforeThePipes => ["carrick-nt a_pipe_is_over_with_its_program" says "somebody still has the other end"];
+    /// Each program has names of its own, so a mutex of one is never found by another.
+    NamesAreForOneProgram => ["carrick-nt a_name_is_known_to_all_programs_of_a_container" says "the other program finds it"];
     /// All handles of a mutex are closed, and its name still finds it.
     ANameOutlivesItsHandles => ["carrick-nt mutexes_have_the_rules_of_windows" says "isn't as on Windows"];
     /// Nobody waits for their turn, so two threads are in the program's functions at once, and the program ends in the middle of one.
@@ -356,6 +396,8 @@ carrick_wire::mistakes! {
     EveryHandleMayWrite => ["carrick-nt a_program_has_what_node_asks" says "it isn't as on Windows"];
     /// Somebody cancels one read, and the next one that comes is cancelled.
     ACancelIsForAnybody => ["carrick-guest-nt pipes::model::every_order_of_a_few_calls" says "a cancel meets another call"];
+    /// Two programs have an end of a pipe, each with the same number for its handle. One of them cancels the other's call.
+    AHandleIsOfAnyProgram => ["carrick-nt a_pipes_call_is_its_programs" says "another program's call is over"];
     /// Two want to cancel one call, and only the later one hears how it has ended.
     OnlyTheLastCancellerHears => ["carrick-guest-nt pipes::model::every_order_of_a_few_calls" says "nobody will ever tell it"];
     /// What a cancelled write has left in a pipe takes the room of the next one.

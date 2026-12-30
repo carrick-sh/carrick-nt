@@ -48,9 +48,9 @@ pub use sockets::{SocketsBegin, SocketsVersion};
 pub use status::NtStatus;
 pub use tables::FunctionTable;
 pub use wire::{
-    AboveStacks, DataNumber, HearingFile, IoStatusBlock, LastWord, LastWords, LeftForLibraries,
-    LoadedImage, MissingFunctions, Numbers, ObjectAttributes, OurParameters, Peb,
-    RtlUserProcessParameters, Teb, UnicodeString,
+    AboveStacks, Along, DataNumber, GoesAlong, HearingFile, IoStatusBlock, LastWord, LastWords,
+    LeftForLibraries, LoadedImage, MissingFunctions, NewProgram, Numbers, ObjectAttributes,
+    OurParameters, Peb, ProgramTimes, RtlUserProcessParameters, Teb, UnicodeString,
 };
 pub use zone::{NamedTimeZone, SystemTime, TimeZone};
 

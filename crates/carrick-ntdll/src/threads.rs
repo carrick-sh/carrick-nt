@@ -2,13 +2,13 @@
 //!
 //! The kernel makes a thread's memory and tells it all in registers. Here the thread fills its own block, before anything of the program's runs.
 use crate::{
-    asks, carrick_ends_now,
+    asks, carrick_ends_now, carrick_keep_folder,
     lists::{self, List},
     own_data, told,
 };
 use carrick_nt_abi::{
     AboveStacks, GuestVa, HearingFile, LoadedImage, NtHandle, NtServiceId, NtStatus, OurParameters,
-    OverlappedEntry, Peb, RtlUserProcessParameters, Teb, ThreadSlots, UnicodeString,
+    OverlappedEntry, Peb, ProgramTimes, RtlUserProcessParameters, Teb, ThreadSlots, UnicodeString,
     VersionInformation, Win32Error,
 };
 use carrick_nt_user::Reason;
@@ -96,6 +96,14 @@ unsafe extern "system" fn carrick_process_start(
     unsafe {
         (*block()).number = number;
         PROCESS.store((*block()).process_environment_block.as_u64(), Relaxed);
+        let folder = (*our_parameters()).folder;
+        if folder.length != 0 {
+            let units = u64::from(folder.length) / size_of::<u16>() as u64;
+            let status = carrick_keep_folder(folder.buffer, units);
+            if status != NtStatus::STATUS_SUCCESS {
+                carrick_ends_now(status.as_u32())
+            }
+        }
         // Without memory for this there is no program, as without memory for its stack.
         let Some(list) = lists::new(GuestVa::NULL, GuestVa::NULL) else {
             carrick_ends_now(NtStatus::STATUS_NO_MEMORY.0)
@@ -413,15 +421,71 @@ unsafe extern "system" fn carrick_tell_handle(handle: NtHandle, to: *mut u32) ->
     }
     status
 }
-/// `DuplicateHandle` in the same process.
+/// `DuplicateHandle` in the same process: the first handle, whether the new one goes along to a program that this one starts, and whether it has
+/// other rights than the first one, and which.
 #[no_mangle]
-unsafe extern "system" fn carrick_copy_handle(handle: NtHandle, to: *mut NtHandle) -> NtStatus {
-    let (status, [copy, _]) = asks(NtServiceId::CopiesHandle, [handle.as_u64(), 0, 0, 0]);
+unsafe extern "system" fn carrick_copy_handle(
+    handle: NtHandle,
+    along: u32,
+    has_others: u32,
+    rights: u32,
+    to: *mut NtHandle,
+) -> NtStatus {
+    let words = [
+        handle.as_u64(),
+        along.into(),
+        has_others.into(),
+        rights.into(),
+    ];
+    let (status, [copy, _]) = asks(NtServiceId::CopiesHandle, words);
     if status == NtStatus::STATUS_SUCCESS {
         // SAFETY: as above.
         unsafe { to.write(NtHandle::from_raw(copy)) }
     }
     status
+}
+/// `CreateProcessW`: what the new program is, and where its two handles go.
+#[no_mangle]
+unsafe extern "system" fn carrick_start_program(
+    asks_for: GuestVa,
+    to: *mut [NtHandle; 2],
+) -> NtStatus {
+    let (status, handles) = asks(NtServiceId::StartsProgram, [asks_for.as_u64(), 0, 0, 0]);
+    if status == NtStatus::STATUS_SUCCESS {
+        // SAFETY: our `kernel32` has it on its stack.
+        unsafe { to.write(handles.map(NtHandle::from_raw)) }
+    }
+    status
+}
+/// `OpenProcess`: its number, and which rights the handle has.
+#[no_mangle]
+unsafe extern "system" fn carrick_open_process(
+    number: u32,
+    rights: u32,
+    to: *mut NtHandle,
+) -> NtStatus {
+    let words = [number.into(), rights.into(), 0, 0];
+    let (status, [handle, _]) = asks(NtServiceId::OpensProcess, words);
+    if status == NtStatus::STATUS_SUCCESS {
+        // SAFETY: as above.
+        unsafe { to.write(NtHandle::from_raw(handle)) }
+    }
+    status
+}
+/// `GetExitCodeProcess` and `GetProcessId`: the code, or 259 while it runs, and the number.
+#[no_mangle]
+unsafe extern "system" fn carrick_tell_process(process: NtHandle, to: *mut [u32; 2]) -> NtStatus {
+    let (status, both) = asks(NtServiceId::TellsProcess, [process.as_u64(), 0, 0, 0]);
+    if status == NtStatus::STATUS_SUCCESS {
+        // SAFETY: as above.
+        unsafe { to.write(both.map(|its| its as u32)) }
+    }
+    status
+}
+/// `GetProcessTimes`: all four in one piece.
+#[no_mangle]
+unsafe extern "system" fn carrick_tell_times(process: NtHandle, to: *mut ProgramTimes) -> NtStatus {
+    asks(NtServiceId::TellsTimes, [process.as_u64(), to as u64, 0, 0]).0
 }
 /// `CreateIoCompletionPort` without a file.
 #[no_mangle]

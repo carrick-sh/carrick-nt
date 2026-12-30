@@ -4,10 +4,11 @@
 //! - Microsoft Learn: "System Error Codes (0-499)" and "(500-999)"
 use crate::NtStatus;
 
-/// An error as Win32 names it.
-#[repr(transparent)]
-#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
-pub struct Win32Error(u32);
+carrick_wire::record! {
+    /// An error as Win32 names it.
+    #[derive(Default)]
+    pub struct Win32Error(u32);
+}
 
 impl Win32Error {
     /// ERROR_SUCCESS (0).
@@ -56,7 +57,7 @@ impl Win32Error {
     pub const MOD_NOT_FOUND: Self = Self(126);
     /// ERROR_PROC_NOT_FOUND (127): the library has no function of this name.
     pub const PROC_NOT_FOUND: Self = Self(127);
-    /// ERROR_BAD_EXE_FORMAT (193): the file is no library that this program could use.
+    /// ERROR_BAD_EXE_FORMAT (193): the file is no program for this machine, or no library that this program could use.
     pub const BAD_EXE_FORMAT: Self = Self(193);
     /// ERROR_DLL_INIT_FAILED (1114): a library has said no as it began.
     pub const DLL_INIT_FAILED: Self = Self(1114);
@@ -167,6 +168,7 @@ impl Win32Error {
                 Self::INVALID_HANDLE
             }
             NtStatus::STATUS_NO_MEMORY => Self::NOT_ENOUGH_MEMORY,
+            NtStatus::STATUS_INVALID_IMAGE_FORMAT => Self::BAD_EXE_FORMAT,
             NtStatus::STATUS_INVALID_PARAMETER
             | NtStatus::STATUS_UNABLE_TO_FREE_VM
             | NtStatus::STATUS_INVALID_PAGE_PROTECTION

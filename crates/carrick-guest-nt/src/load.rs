@@ -12,7 +12,7 @@ use carrick_files::{Asker, FileEnd, Name, Node, ReadEnd};
 use carrick_kernel::{ClockMemory, Cx};
 use carrick_mem::{AccessError, Bytes, Sys, Transfer};
 use carrick_nt_abi::{PageKind, Protection};
-use carrick_nt_payload::{FileLen, Image, PROGRAM, Part, Region, Stretch};
+use carrick_nt_payload::{FileLen, Image, PROGRAM, Part, Read, Reading, Region, Stretch};
 use carrick_sync::Until;
 use carrick_wire::{StartError, check, index, wrong};
 
@@ -47,7 +47,7 @@ where
     <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
 {
     let (payload, root) = what;
-    let image = Image::read(payload).ok_or(REFUSED)?;
+    let image = list_of(cx, payload)?;
     let file = file(cx, root.ok_or(REFUSED)?, &image)?;
     if !wrong!(NobodySeesTheClock) {
         clock::load(cx, regions, clock)?
@@ -59,6 +59,24 @@ where
     cx.extra(|extra| <S::A as Arch>::Regs::begins_with(extra, start.thread));
     *cx.regs() = NtRegs::begins(start, number);
     Ok(())
+}
+/// So many parts are looked at, and then others get a turn.
+const PORTION: u64 = 64;
+/// Bare: a payload, as anybody may have written it.
+pub(crate) fn list_of<'a, S: Sys>(
+    cx: &mut Cx<'_, S>,
+    payload: &'a [u8],
+) -> Result<Image<'a>, StartError> {
+    let mut reading = Reading::new(payload).ok_or(REFUSED)?;
+    loop {
+        match reading.goes_on(PORTION).ok_or(REFUSED)? {
+            Read::All(image) => return Ok(image),
+            Read::More(its) => reading = its,
+        }
+        if !wrong!(AListIsOneStep) {
+            cx.breathe().map_err(|_| StartError::Killed)?
+        }
+    }
 }
 /// The one that has the bytes that all launches share. Whether it's long enough is known before any page is there.
 fn file<S: Sys>(

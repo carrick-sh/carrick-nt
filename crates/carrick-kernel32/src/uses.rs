@@ -58,33 +58,6 @@ pub unsafe extern "system" fn K32GetProcessMemoryInfo(
     }
     1
 }
-/// How long the program has had a processor. When it began isn't known here (0), and it hasn't ended.
-///
-/// Who calls it: libuv, for `process.cpuUsage()` and `process.resourceUsage()` (`uv_getrusage` in the same file).
-///
-/// Citations:
-/// - Microsoft Learn: GetProcessTimes function
-///
-/// # Safety
-/// All four places have to be there.
-#[no_mangle]
-pub unsafe extern "system" fn GetProcessTimes(
-    process: NtHandle,
-    began: *mut u64,
-    ended: *mut u64,
-    in_kernel: *mut u64,
-    in_program: *mut u64,
-) -> i32 {
-    let its = match used(process) {
-        Ok(its) => its,
-        Err(why) => return says(why),
-    };
-    gives(began, 0);
-    gives(ended, 0);
-    gives(in_kernel, its.in_kernel);
-    gives(in_program, its.in_program);
-    1
-}
 /// What the program has read and written. Nobody counts its other calls to files here.
 ///
 /// Who calls it: libuv, for `process.cpuUsage()` and `process.resourceUsage()` (`uv_getrusage` in the same file). If it fails, so do those

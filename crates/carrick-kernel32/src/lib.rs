@@ -12,6 +12,7 @@
 #![cfg(windows)]
 #![no_std]
 
+mod children;
 mod environment;
 mod fibers;
 mod files;
@@ -30,9 +31,9 @@ mod words;
 
 use carrick_nt_abi::{
     GuestVa, IoStatusBlock, MemoryInformation, NtHandle, NtStatus, OverlappedEntry, Peb,
-    RtlUserProcessParameters, SystemInfo, Teb, ThreadSlots, Win32Error,
+    ProgramTimes, RtlUserProcessParameters, SystemInfo, Teb, ThreadSlots, Win32Error,
 };
-use carrick_nt_user::{guarantee, Change, ControlHandlers, ErrorMode, Slots};
+use carrick_nt_user::{guarantee, Change, ControlHandlers, ErrorMode, SecurityAttributes, Slots};
 use core::panic::PanicInfo;
 use files::{read_from, Overlapped};
 
@@ -97,7 +98,17 @@ extern "system" {
     fn carrick_tell_machine(to: *mut [u64; 2]);
     fn carrick_tell_free_memory(to: *mut [u64; 2]);
     fn carrick_tell_handle(handle: NtHandle, to: *mut u32) -> NtStatus;
-    fn carrick_copy_handle(handle: NtHandle, to: *mut NtHandle) -> NtStatus;
+    fn carrick_copy_handle(
+        handle: NtHandle,
+        along: u32,
+        has_others: u32,
+        rights: u32,
+        to: *mut NtHandle,
+    ) -> NtStatus;
+    fn carrick_mark_handle(handle: NtHandle, along: u32) -> NtStatus;
+    fn carrick_open_process(number: u32, rights: u32, to: *mut NtHandle) -> NtStatus;
+    fn carrick_tell_process(process: NtHandle, to: *mut [u32; 2]) -> NtStatus;
+    fn carrick_tell_times(process: NtHandle, to: *mut ProgramTimes) -> NtStatus;
     fn carrick_make_port(to: *mut NtHandle) -> NtStatus;
     fn carrick_put_packet(port: NtHandle, bytes: u32, key: u64, overlapped: GuestVa) -> NtStatus;
     fn carrick_take_packets(
@@ -347,7 +358,7 @@ pub unsafe extern "system" fn ExitProcess(u_exit_code: u32) -> ! {
     carrick_exit_process(u_exit_code);
 }
 
-/// Ends a process, and `GetCurrentProcess` says which one we mean.
+/// Ends a process. It says no if whoever opened the handle hasn't asked for that right, and if the process has already ended.
 ///
 /// Citations:
 /// - Microsoft Learn: TerminateProcess function
@@ -356,7 +367,81 @@ pub unsafe extern "system" fn ExitProcess(u_exit_code: u32) -> ! {
 /// It can end the calling process.
 #[no_mangle]
 pub unsafe extern "system" fn TerminateProcess(process: NtHandle, exit_code: u32) -> i32 {
-    carrick_end_process(process, exit_code).is_success().into()
+    says(carrick_end_process(process, exit_code))
+}
+/// A handle of the process with this number. For now a program finds only itself.
+///
+/// Of the rights, only PROCESS_TERMINATE makes a difference here. Every other handle may do all the rest.
+///
+/// Citations:
+/// - Microsoft Learn: OpenProcess function, Process Security and Access Rights
+///
+/// # Safety
+/// It touches nothing of the program's.
+#[no_mangle]
+pub unsafe extern "system" fn OpenProcess(access: u32, inherits: i32, number: u32) -> NtHandle {
+    let mut its = NtHandle::NULL;
+    if says(carrick_open_process(number, access, &mut its)) != 0 && inherits != 0 {
+        let _ = carrick_mark_handle(its, 1);
+    }
+    its
+}
+/// What a process has ended with, or 259 if it still runs.
+///
+/// Citations:
+/// - Microsoft Learn: GetExitCodeProcess function
+///
+/// # Safety
+/// `code` has to be there.
+#[no_mangle]
+pub unsafe extern "system" fn GetExitCodeProcess(process: NtHandle, code: *mut u32) -> i32 {
+    let mut its = [0; 2];
+    let done = says(carrick_tell_process(process, &mut its));
+    if done != 0 {
+        code.write(its[0])
+    }
+    done
+}
+/// When a process began and ended, and how long it has had a CPU in the kernel and by itself. While it runs, its end is 0.
+///
+/// Who calls it: Go's `os/exec`, about each program that it has waited for. And libuv, about its own, for `process.cpuUsage()` and `process.resourceUsage()` (`uv_getrusage` in
+/// `deps/uv/src/win/util.c` in Node v26.15.1).
+///
+/// Citations:
+/// - Microsoft Learn: GetProcessTimes function, FILETIME structure
+///
+/// # Safety
+/// All four places have to be there.
+#[no_mangle]
+pub unsafe extern "system" fn GetProcessTimes(
+    process: NtHandle,
+    began: *mut u64,
+    ended: *mut u64,
+    kernel: *mut u64,
+    user: *mut u64,
+) -> i32 {
+    let mut its = ProgramTimes::default();
+    let done = says(carrick_tell_times(process, &mut its));
+    if done != 0 {
+        gives(began, its.began);
+        gives(ended, its.ended);
+        gives(kernel, its.kernel);
+        gives(user, its.user)
+    }
+    done
+}
+/// The number of a process, or 0 and an error.
+///
+/// Citations:
+/// - Microsoft Learn: GetProcessId function
+///
+/// # Safety
+/// It touches nothing of the program's.
+#[no_mangle]
+pub unsafe extern "system" fn GetProcessId(process: NtHandle) -> u32 {
+    let mut its = [0; 2];
+    says(carrick_tell_process(process, &mut its));
+    its[1]
 }
 /// The page says that it's a constant, and that it's -1 now.
 ///
@@ -566,7 +651,7 @@ fn stack_len(wants: u64, usual: u64, flags: u32) -> Option<u64> {
 /// `runs` has to be a function for a thread. `id` may be null.
 #[no_mangle]
 pub unsafe extern "system" fn CreateThread(
-    _security: GuestVa,
+    security: GuestVa,
     stack: u64,
     runs: GuestVa,
     argument: GuestVa,
@@ -589,7 +674,7 @@ pub unsafe extern "system" fn CreateThread(
     if !id.is_null() {
         id.write(number as u32)
     }
-    NtHandle::from_raw(handle)
+    marked(security, NtHandle::from_raw(handle))
 }
 /// Citations:
 /// - Microsoft Learn: ExitThread function
@@ -822,7 +907,7 @@ pub unsafe extern "system" fn SwitchToThread() -> i32 {
 /// It touches nothing of the program's.
 #[no_mangle]
 pub unsafe extern "system" fn CreateEventW(
-    _security: GuestVa,
+    security: GuestVa,
     stays: i32,
     is_set: i32,
     name: GuestVa,
@@ -833,7 +918,7 @@ pub unsafe extern "system" fn CreateEventW(
     } else {
         NtStatus::STATUS_NOT_IMPLEMENTED
     });
-    event
+    marked(security, event)
 }
 /// Makes a semaphore without a name, as [`CreateEventW`] an event.
 ///
@@ -846,7 +931,7 @@ pub unsafe extern "system" fn CreateEventW(
 /// It touches nothing of the program's.
 #[no_mangle]
 pub unsafe extern "system" fn CreateSemaphoreA(
-    _security: GuestVa,
+    security: GuestVa,
     count: i32,
     most: i32,
     name: GuestVa,
@@ -861,7 +946,7 @@ pub unsafe extern "system" fn CreateSemaphoreA(
         // Windows says that there was none with this name before, also if it has none (`first_calls.json`).
         SetLastError(Win32Error::NONE)
     }
-    semaphore
+    marked(security, semaphore)
 }
 /// Lets so many more waits for a semaphore through, or none if that is more than it may ever have. Whoever calls it can hear how many it would have let through before.
 ///
@@ -909,6 +994,20 @@ pub unsafe extern "system" fn ResetEvent(event: NtHandle) -> i32 {
 unsafe fn taken<T: Copy>(from: *const T) -> T {
     from.read_unaligned()
 }
+/// Whether a new handle goes along to a program that this one starts, as `SECURITY_ATTRIBUTES` says it. Null says no.
+///
+/// If another thread starts a program between the two calls, the handle doesn't go along to that one.
+unsafe fn marked(security: GuestVa, handle: NtHandle) -> NtHandle {
+    if security.is_null() || handle.is_null() || handle == NtHandle::INVALID {
+        return handle;
+    }
+    let its = taken(security.as_u64() as *const SecurityAttributes);
+    if its.inherits != 0 {
+        // Another thread can have closed it already. Then there is nothing to mark.
+        let _ = carrick_mark_handle(handle, 1);
+    }
+    handle
+}
 /// The same, to write there.
 #[expect(clippy::disallowed_methods, reason = "as above")]
 unsafe fn gives<T: Copy>(to: *mut T, its: T) {
@@ -936,7 +1035,7 @@ const TIMER_IS_EXACT: u32 = 2;
 /// It touches nothing of the program's.
 #[no_mangle]
 pub unsafe extern "system" fn CreateWaitableTimerExW(
-    _security: GuestVa,
+    security: GuestVa,
     name: GuestVa,
     flags: u32,
     _access: u32,
@@ -952,7 +1051,7 @@ pub unsafe extern "system" fn CreateWaitableTimerExW(
     if says(status) != 0 {
         SetLastError(Win32Error::NONE)
     }
-    timer
+    marked(security, timer)
 }
 /// Sets a timer. If it's done, the last error is 0.
 ///
@@ -1071,9 +1170,11 @@ pub extern "system" fn SetConsoleTitleW(_title: *const u16) -> i32 {
     SetLastError(Win32Error::INVALID_HANDLE);
     0
 }
-/// Gives a second handle for the same thing. Both processes have to be this one.
+/// Gives a second handle for the same thing. Both processes have to be this one. With DUPLICATE_CLOSE_SOURCE there needn't be another one: Go
+/// closes the copies that it has made for a new program that way.
 ///
-/// Our handles all allow the same, so nobody can have a copy that allows less, and it says so.
+/// Only for a program can the copy have other rights than the first one, and then it has them whatever the first one had. Go ends a program like
+/// that. "In some cases, the new handle can have more access rights than the original handle." All other handles allow the same.
 ///
 /// Citations:
 /// - Microsoft Learn: DuplicateHandle function
@@ -1086,8 +1187,8 @@ pub unsafe extern "system" fn DuplicateHandle(
     handle: NtHandle,
     into: NtHandle,
     to: *mut NtHandle,
-    _access: u32,
-    _inherits: i32,
+    access: u32,
+    inherits: i32,
     options: u32,
 ) -> i32 {
     const CLOSES_THE_FIRST: u32 = 1; // DUPLICATE_CLOSE_SOURCE
@@ -1097,14 +1198,16 @@ pub unsafe extern "system" fn DuplicateHandle(
     }
     let mut copy = NtHandle::NULL;
     let us = [from, into].map(|its| its == NtHandle::CURRENT_PROCESS);
-    let done = if us != [true; 2] {
-        NtStatus::STATUS_INVALID_HANDLE
-    } else if options & ALLOWS_THE_SAME == 0 {
-        NtStatus::STATUS_NOT_IMPLEMENTED
+    let closes = options & CLOSES_THE_FIRST != 0 && us[0];
+    let done = if us == [true; 2] {
+        let others = options & ALLOWS_THE_SAME == 0;
+        carrick_copy_handle(handle, inherits as u32, others.into(), access, &mut copy)
+    } else if into == NtHandle::NULL && closes {
+        NtStatus::STATUS_SUCCESS
     } else {
-        carrick_copy_handle(handle, &mut copy)
+        NtStatus::STATUS_INVALID_HANDLE
     };
-    if options & CLOSES_THE_FIRST != 0 && us[0] {
+    if closes {
         // "This occurs regardless of any error status returned."
         let _ = carrick_close(handle);
     }
@@ -1113,12 +1216,10 @@ pub unsafe extern "system" fn DuplicateHandle(
     }
     says(done)
 }
-/// Says whether a handle goes along to a program that this one starts, and says yes to it.
+/// Whether a handle goes along to a program that this one starts. Go and libuv take the mark away from what they keep for themselves, and Node's program does so for its input, its output and
+/// its errors, before its first line.
 ///
-/// Who calls it: Node's program, for its input, its output and its errors, before its first line.
-///
-/// No program can start another one here yet, so nobody could ask for the answer, and it isn't kept. Windows says yes for a flag that nobody has, and so do we (`pipe_handles.json`).
-/// `HANDLE_FLAG_PROTECT_FROM_CLOSE` would make a difference at once, and it's refused.
+/// There is no other flag here. Windows says yes for one that nobody has, and so do we (`pipe_handles.json`). `HANDLE_FLAG_PROTECT_FROM_CLOSE` would make a difference at once, and it's refused.
 ///
 /// Citations:
 /// - Microsoft Learn: SetHandleInformation function
@@ -1127,18 +1228,21 @@ pub unsafe extern "system" fn DuplicateHandle(
 /// It touches nothing of the program's.
 #[no_mangle]
 pub unsafe extern "system" fn SetHandleInformation(handle: NtHandle, mask: u32, to: u32) -> i32 {
+    const GOES_ALONG: u32 = 1; // HANDLE_FLAG_INHERIT
     const STAYS_OPEN: u32 = 2; // HANDLE_FLAG_PROTECT_FROM_CLOSE
     let is_there = match carrick_tell_handle(handle, &mut 0) {
         NtStatus::STATUS_OBJECT_TYPE_MISMATCH => NtStatus::STATUS_SUCCESS,
         other => other,
     };
-    says(
-        if is_there == NtStatus::STATUS_SUCCESS && mask & to & STAYS_OPEN != 0 {
-            NtStatus::STATUS_NOT_IMPLEMENTED
-        } else {
-            is_there
-        },
-    )
+    says(if is_there != NtStatus::STATUS_SUCCESS {
+        is_there
+    } else if mask & to & STAYS_OPEN != 0 {
+        NtStatus::STATUS_NOT_IMPLEMENTED
+    } else if mask & GOES_ALONG != 0 {
+        carrick_mark_handle(handle, to & GOES_ALONG)
+    } else {
+        is_there
+    })
 }
 /// Makes an event, as [`CreateEventW`]. Without a name, the two are the same.
 ///

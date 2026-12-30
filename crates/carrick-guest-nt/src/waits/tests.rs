@@ -30,7 +30,8 @@ impl Shared for Looks {
     }
     fn does(&'static self, cx: &mut Cx<'_, S>, _: &[u8]) -> Result<(), StartError> {
         let at = &mut cx.at;
-        let (thread, _) = self.0.new_thread(at, Starts::AtOnce)?;
+        let (program, _) = self.0.new_program(at)?;
+        let (thread, _) = self.0.new_thread(at, Starts::AtOnce, &program)?;
         let [first, second] = [7, 8].map(NtStatus::from_raw);
         assert_eq!(thread.code(at), Code::Runs, "it runs");
         thread.will_end(at, first);
@@ -98,16 +99,17 @@ impl Shared for OneThread {
         let handle = NtHandle::FIRST_INPUT;
         match *what {
             [BEGINS] => {
-                let (its, _) = self.nt.new_thread(&mut cx.at, Starts::AtOnce)?;
+                let (program, _) = self.nt.new_program(&mut cx.at)?;
+                let (its, _) = (self.nt).new_thread(&mut cx.at, Starts::AtOnce, &program)?;
                 let room = Room::new(&mut cx.at)?;
-                let object = Object::Waitable(its.clone());
+                let object = Object::Waitable(its.clone(), None);
                 let added = (self.handles).with(&mut cx.at, |all, _| all.add(room, object));
                 assert_eq!(added, Ok(handle));
                 (self.itself).with(&mut cx.at, |itself, _| itself.0 = Some(its))
             }
             [WAITS, milliseconds] => {
                 let its = self.handles.with(&mut cx.at, |all, _| all.get(handle));
-                let Ok(Object::Waitable(its)) = its else {
+                let Ok(Object::Waitable(its, _)) = its else {
                     panic!("it has no handle")
                 };
                 let limit = match milliseconds {
@@ -238,7 +240,8 @@ impl Shared for GoneWithIt {
             let first = self.ending.with(&mut cx.at, |its, _| its.begins(CODE));
             assert_eq!(first, (true, CODE));
         }
-        let (its, _) = self.nt.new_thread(&mut cx.at, Starts::AtOnce)?;
+        let (program, _) = self.nt.new_program(&mut cx.at)?;
+        let (its, _) = (self.nt).new_thread(&mut cx.at, Starts::AtOnce, &program)?;
         its.has_ended(&mut cx.at, OwnsNothing::UNSEEN);
         let code = code_of(cx, &somebody(), &its, &self.ending);
         TOLD.lock().unwrap().push(code.map_err(|why| {

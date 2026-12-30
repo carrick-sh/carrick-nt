@@ -3,14 +3,15 @@ use crate::{
     door::{Early, fifth, index_of, not_copied, probe_writable, says_status},
     files::File,
     nt::NtThread,
-    objects::{Object, Room},
+    objects::{GoesAlong, MayEnd, Object, Room},
     regs::{Call, NtRegs},
 };
 use carrick_arch::{Arch, PAGE, Pages};
 use carrick_kernel::Cx;
 use carrick_mem::{Sys, Transfer};
 use carrick_nt_abi::{
-    HandleKind, IoStatusBlock, NtHandle, NtStatus, Opens, ProcessUse, VOLUME_NUMBER, file::FOLDER,
+    HandleKind, IoStatusBlock, NtHandle, NtStatus, Opens, ProcessUse, ProgramTimes, VOLUME_NUMBER,
+    file::FOLDER,
 };
 use carrick_sync::{At, Top};
 use carrick_wire::{Cursor, Racy, bytes_of, laid_out, low_half, must, record, wrong};
@@ -67,7 +68,7 @@ where
         // Whatever goes there is gone, and nothing ever comes: that is Windows' `NUL`.
         Object::Input(None) | Object::Output(None) | Object::Nothing(_) => HandleKind::Device,
         Object::File(_) => HandleKind::File,
-        Object::Waitable(_) | Object::Port(_) => {
+        Object::Waitable(..) | Object::Process(..) | Object::Port(_) => {
             return Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH.into());
         }
     };
@@ -303,7 +304,7 @@ impl OfAHandle {
         let refused = |why: NtStatus| Err(why.into());
         match (self, its) {
             // So the functions below never see one of these.
-            (_, Object::Waitable(_) | Object::Port(_)) => {
+            (_, Object::Waitable(..) | Object::Process(..) | Object::Port(_)) => {
                 refused(NtStatus::STATUS_OBJECT_TYPE_MISMATCH)
             }
             // Nobody has asked Windows this of an end that a program has made itself.
@@ -345,7 +346,7 @@ fn mode_of<S: Sys>(its: &Object<S>) -> u32 {
         | Object::Nothing(_)
         | Object::ReadEnd(_)
         | Object::WriteEnd(_) => WAITS,
-        Object::Waitable(_) | Object::Port(_) => 0,
+        Object::Waitable(..) | Object::Process(..) | Object::Port(_) => 0,
     }
 }
 /// Bare: `FILE_ACCESS_INFORMATION`.
@@ -356,7 +357,11 @@ fn rights_of<S: Sys>(its: &Object<S>) -> u32 {
         Object::Output(_) => rights(Opens::TO_WRITE) & !ASKS,
         Object::Nothing(how) => rights(*how),
         Object::File(its) => rights(its.how()),
-        Object::Waitable(_) | Object::Port(_) | Object::ReadEnd(_) | Object::WriteEnd(_) => 0,
+        Object::Waitable(..)
+        | Object::Process(..)
+        | Object::Port(_)
+        | Object::ReadEnd(_)
+        | Object::WriteEnd(_) => 0,
     }
 }
 fn all_of<S: Sys>(at: &mut At<'_, Top>, file: &File<S>, its: &Object<S>) -> All {
@@ -394,7 +399,11 @@ fn device_of<S: Sys>(its: &Object<S>) -> Device {
         Object::Input(Some(_)) | Object::Output(Some(_)) => (0x11, 0x2_0000),
         Object::Input(None) | Object::Output(None) | Object::Nothing(_) => (0x15, 0x100),
         Object::File(_) => (0x7, 0x2_0020),
-        Object::Waitable(_) | Object::Port(_) | Object::ReadEnd(_) | Object::WriteEnd(_) => (0, 0),
+        Object::Waitable(..)
+        | Object::Process(..)
+        | Object::Port(_)
+        | Object::ReadEnd(_)
+        | Object::WriteEnd(_) => (0, 0),
     };
     Device {
         kind,
@@ -453,8 +462,8 @@ where
         _ => Err(status.into()),
     }
 }
-/// `DuplicateHandle`: a second handle for the same thing, in the same process. This thread knows itself without a handle, and gets a real one
-/// so.
+/// `DuplicateHandle`: a second handle for the same thing, in the same process. Whether it goes along, whether it has other rights than the first
+/// one, and which. A thread and its program know themselves without a handle, and get a real one so.
 pub(crate) fn copy_handle<S: Sys>(
     cx: &mut Cx<'_, S>,
     me: &NtThread<S>,
@@ -463,24 +472,106 @@ pub(crate) fn copy_handle<S: Sys>(
 where
     <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
 {
-    let [handle, ..] = call.first;
+    let [handle, along, has_others, rights] = call.first;
     let handle = NtHandle::from_raw(handle);
-    if handle == NtHandle::CURRENT_PROCESS {
-        // Nobody can do anything with a process's handle yet.
-        return Err(Early::Unwritten);
-    }
     let all = &me.process.handles;
-    let its = if handle == NtHandle::CURRENT_THREAD {
-        Object::Waitable(me.object.clone())
+    let mut its = if handle == NtHandle::CURRENT_THREAD {
+        Object::Waitable(me.object.clone(), None)
+    } else if handle == NtHandle::CURRENT_PROCESS {
+        Object::Process(me.process.object.clone(), MayEnd::Yes)
     } else {
         all.with(&mut cx.at, |all, _| all.get(handle))?
     };
-    if let Object::Port(_) = its {
-        // A port is closed with its handle, and nobody counts how many it has.
-        return Err(Early::Unwritten);
+    // A port is closed with its handle, and nobody counts how many it has. Only for a program does a right make a difference.
+    match &mut its {
+        Object::Port(_) => return Err(Early::Unwritten),
+        Object::Process(_, may) if low_half(has_others) != 0 => *may = MayEnd::of(low_half(rights)),
+        Object::Process(..) => {}
+        Object::Input(_)
+        | Object::Output(_)
+        | Object::Waitable(..)
+        | Object::File(_)
+        | Object::Nothing(_)
+        | Object::ReadEnd(_)
+        | Object::WriteEnd(_) => {
+            if low_half(has_others) != 0 {
+                return Err(Early::Unwritten);
+            }
+        }
     }
     let room = Room::new(&mut cx.at)?;
-    let copy = all.with(&mut cx.at, |all, _| all.add(room, its))?;
+    let along = GoesAlong::of(low_half(along));
+    let copy = all.with(&mut cx.at, |all, _| all.add_marked(room, its, along))?;
     cx.regs().gives([copy.as_u64(), 0]);
     Ok(())
+}
+/// `SetHandleInformation`: whether the handle goes along to a program that this one starts.
+pub(crate) fn mark_handle<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    call: &Call,
+) -> Result<(), Early> {
+    let [handle, along, ..] = call.first;
+    let (handle, along) = (NtHandle::from_raw(handle), GoesAlong::of(low_half(along)));
+    (me.process.handles).with(&mut cx.at, |all, _| all.mark(handle, along))?;
+    Ok(())
+}
+/// `OpenProcess`: a program's number, and what the handle has to be good for. A program finds only itself, because nobody can start another one
+/// yet.
+pub(crate) fn open_process<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    call: &Call,
+) -> Result<(), Early>
+where
+    <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
+{
+    let [number, may, ..] = call.first.map(low_half);
+    if number != me.process.number.id() {
+        return Err(NtStatus::STATUS_INVALID_PARAMETER.into());
+    }
+    let its = Object::Process(me.process.object.clone(), MayEnd::of(may));
+    let room = Room::new(&mut cx.at).map_err(|_| NtStatus::STATUS_NO_MEMORY)?;
+    let handle = (me.process.handles).with(&mut cx.at, |all, _| all.add(room, its))?;
+    cx.regs().gives([handle.as_u64(), 0]);
+    Ok(())
+}
+/// `GetExitCodeProcess` and `GetProcessId`: what a program has ended with, and its number.
+pub(crate) fn tell_process<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    call: &Call,
+) -> Result<(), Early>
+where
+    <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
+{
+    let [handle, ..] = call.first;
+    let (its, _) = me.program(&mut cx.at, NtHandle::from_raw(handle))?;
+    let code = its
+        .program_code(&mut cx.at)
+        .unwrap_or(NtStatus::STATUS_PENDING);
+    let more = [code.as_u32(), its.process_number()?.id()];
+    cx.regs().gives(more.map(u64::from));
+    Ok(())
+}
+/// `GetProcessTimes`: when a program began and ended, and how long it has had a CPU.
+pub(crate) fn tell_times<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    call: &Call,
+) -> Result<(), Early> {
+    let [handle, to, ..] = call.first;
+    let to = probe_writable(cx, to, size_of::<ProgramTimes>())?;
+    let (its, _) = me.program(&mut cx.at, NtHandle::from_raw(handle))?;
+    let until_now = match its.runs(&mut cx.at) {
+        Some(other) if its.process_number()? != me.process.number => {
+            cx.kernel().used(&other, &mut cx.at.lend())
+        }
+        // It's the one that asks. Or it's over, and then nobody looks at this.
+        Some(_) | None => cx.used_by_the_process(),
+    };
+    let times = its.times(&mut cx.at, until_now)?;
+    let mut to = Transfer::new(&cx.space, to);
+    let done = to.put_bytes(&mut cx.at, &cx.me, bytes_of(&times));
+    done.map_err(|why| not_copied(cx, why))
 }

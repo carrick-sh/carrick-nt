@@ -501,6 +501,12 @@ pub const CHILD_RULES: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/child_rules",
     kind: Kind::Program,
 };
+/// `LocalAlloc` and `LocalFree`, as Go calls them before it starts a program.
+pub const LOCAL_BLOCKS: Kept = Kept {
+    file: "local_blocks.exe",
+    package: "crates/carrick-conformance-nt/fixtures/local_blocks",
+    kind: Kind::Program,
+};
 /// How a program starts another one: which files start, which line, environment and folder the new one finds, and which times it has.
 pub const START_RULES: Kept = Kept {
     file: "start_rules.exe",
@@ -759,7 +765,7 @@ pub const LATE_DELAYED: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/late_delayed",
     kind: Kind::Program,
 };
-pub const ALL: [Kept; 112] = [
+pub const ALL: [Kept; 113] = [
     LATE_DELAYED,
     LATE_ENDS,
     LATE_ORDERS,
@@ -836,6 +842,7 @@ pub const ALL: [Kept; 112] = [
     END_ASKS,
     CAUGHT_ENDS,
     CHILD_LISTS,
+    LOCAL_BLOCKS,
     ENTRY_POINTS,
     ONE_AT_A_TIME,
     ENDS_INSIDE,
@@ -894,7 +901,7 @@ const fn ends(name: &'static str, kept: Kept, words: &'static [&'static str]) ->
     Recording { name, kept, words }
 }
 /// Every recording that there must be.
-pub static RECORDINGS: [Recording; 238] = [
+pub static RECORDINGS: [Recording; 239] = [
     plain("late_delayed", LATE_DELAYED),
     plain("late_ends", LATE_ENDS),
     plain("late_orders", LATE_ORDERS),
@@ -1119,6 +1126,7 @@ pub static RECORDINGS: [Recording; 238] = [
     ends("caught_ends-thread", CAUGHT_ENDS, &["thread"]),
     ends("caught_ends-returns", CAUGHT_ENDS, &["returns"]),
     plain("child_lists", CHILD_LISTS),
+    plain("local_blocks", LOCAL_BLOCKS),
     plain("entry_points", ENTRY_POINTS),
     ends("odd_unwinds-nowhere", ODD_UNWINDS, &["nowhere"]),
     ends("odd_unwinds-keeps", ODD_UNWINDS, &["keeps"]),

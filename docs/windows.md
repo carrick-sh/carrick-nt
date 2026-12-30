@@ -29,10 +29,10 @@ A program sees something else here than on real Windows, and it's meant to be so
 - **A new thread's last error is 0.** On Windows it's 50, which something in Windows' own libraries must have left there (`thread_rules.json`, `pipes_and_words.json`).
 - **Nobody can set a debug register of another thread** to anything but 0. `SetThreadContext` says then that nobody has written it. The reason is the same as for a handler, above.
 - **Whoever asks for a thread's registers waits until it has a CPU, also if it's suspended.** Only the thread itself touches them. If it's in a call that takes long, such as the look at a large buffer before a write, the answer comes after that. With more busy threads than CPUs, that takes as long as the turns of the others: some 10 to 40 ms for each time a Go program stops a goroutine. The kernel under us can't let one go first yet.
-- **Only threads, events, timers and mutexes can be waited for.** A wait for an input or an output is refused. Windows lets a program wait for a console's input and for a process, and ours can't do either yet.
+- **Only programs, threads, events, timers and mutexes can be waited for.** A wait for an input or an output is refused. Windows lets a program wait for a console's input, and ours can't do that yet.
 - **If an object is set at the very moment at which a wait's time is over, the time may win.** The object stays set, and the next wait finds it. Nobody can make that moment happen on real Windows, so no recording says what it does.
-- **An event can't have a name.** Another program could find it by that, and here no program can find another one's objects yet.
-- **The name of a mutex is known only inside of its process.** On Windows other programs find it too. A program here can't start another one yet, so nobody can see the difference. Before one can, the names move to something that all programs of a session share.
+- **An event can't have a name.** Nobody on our way gives it one.
+- **The name of a mutex is known to all programs of its container, and to nobody else.** On Windows that is so for the programs of one session. A container has one session here, however many programs run in it.
 - **A thread can't wait until all of several objects are set**, and says that nobody has written it. For any of several, there can be eight at most, and Windows allows 64. The kernel under us can't do more yet.
 - **If several objects are set while a thread waits for them, the one that was set first counts.** On Microsoft's page it's the first one in the list. If they are set before the wait begins, both say the first one in the list. No recording asks about the other case yet.
 - **Every handle of an object can be waited for.** On Windows a handle can be without that right, and the error is 5 then (`waits_many.json`). Our handles have no rights yet.
@@ -47,6 +47,7 @@ A program sees something else here than on real Windows, and it's meant to be so
 - **If another thread takes the value's memory away just as `WaitOnAddress` begins, it may say error 998.** Nobody has asked Windows. If nothing is there from the beginning, that's an exception, as on Windows.
 
 ## Memory
+- **`LocalAlloc` gives no block that may move** (`LMEM_MOVEABLE`). It says that nobody has written that.
 - **Committed pages can still be missing.** Windows says no at once if it hasn't enough memory for what a program commits. Here each page comes with its first touch, and if there is no memory for it then, the program ends. The kernel under us doesn't say yet how much is left.
 - **A program can't give back a part of its file, nor a thread's stack.** `VirtualFree` says that nobody has written it, but for a whole file: that is refused as on Windows.
 - **Only `MEM_RESERVE`, `MEM_COMMIT`, `MEM_TOP_DOWN` and `MEM_RESET` mean something for `VirtualAlloc`.** Some other bits are let through and do nothing, as on Windows (`memory_pages.json`). One of them is `MEM_WRITE_WATCH`: we have no `GetWriteWatch` that could say which pages were written. `MEM_RESET_UNDO` says that nobody has written it. `PAGE_NOCACHE` and `PAGE_WRITECOMBINE` are refused.
@@ -176,7 +177,6 @@ How a pipe fills up, when a write is over, and what each end hears of the other 
 - **What a cancelled write has put into the pipe stays there,** and the next reader gets it. Windows takes it back (`pipe_cancels.json`). It takes nobody's room away: the next write is over as soon as on Windows, or a little earlier. In one case the next write waits: if the pipe has no page left at all, until somebody reads one. It's the same with a write whose thread has ended in the middle.
 - **While a thread is suspended, its read or write stands still,** and whoever comes next at the same end waits for it. On Windows the bytes come and go meanwhile, and only the thread itself hears of it later (`pipe_rules-suspended.json`). In the end everybody has the same bytes.
 - **`CancelIoEx` is only for a pipe that the program made itself,** and without an `OVERLAPPED`. With one, or for the program's input or output, it says that nobody has written it.
-- **A pipe doesn't remember whether a child may have it** (`bInheritHandle`). A program can't start another one yet.
 - **To questions about the file behind it,** such as `NtQueryInformationFile` with `FileAllInformation`, `FileAccessInformation` or for the volume, such a pipe says that nobody has written the answer. What kind of thing it is and how it waits are there.
 
 ## Small things that a program asks
@@ -208,8 +208,19 @@ How a pipe fills up, when a write is over, and what each end hears of the other 
 - **`NtReadFile` and `NtWriteFile` take no event, no function to call and no key.** With one of them they say that nobody has written it (`STATUS_NOT_IMPLEMENTED`).
 - **For an input that waits, an `OVERLAPPED` says that nobody has written it.** A file can be read with one. Of the properties that `NtQueryInformationFile` knows there are only two: how it waits (`FileModeInformation`), and what may be done with it (`FileAccessInformation`).
 - **Nobody can press Ctrl+C.** A program can add 64 handlers for it, and none is ever called.
-- **Nobody keeps whether a handle goes along to another program (`HANDLE_FLAG_INHERIT`).** `SetHandleInformation` says yes, as on Windows, and nothing changes: a program can't start another one here yet, and `GetHandleInformation` isn't written. It says error 1 for `HANDLE_FLAG_PROTECT_FROM_CLOSE`.
-- **A copy of a handle allows all that the first one does.** `DuplicateHandle` without `DUPLICATE_SAME_ACCESS` says that nobody has written it, and so does a copy of a process's handle.
+- **A copy of a handle allows all that the first one does,** but for a program's. `DuplicateHandle` without `DUPLICATE_SAME_ACCESS` says that nobody has written it.
+- **The handle of a port never goes along to another program.** A port has one handle only. The mark for it says yes and does nothing.
+- **`HANDLE_FLAG_PROTECT_FROM_CLOSE` says that nobody has written it.**
+- **A program can open only itself by a number.** For any other number `OpenProcess` says that nobody has it, error 87, also for one that this program has started. On Windows a program finds many others by their numbers. Whoever starts a program has its handle, and that one works.
+- **Of the rights that `OpenProcess` takes, only `PROCESS_TERMINATE` makes a difference.** Without it the handle can't end the program, error 5 (`child_rules.json`). Whatever else one can do with a program, each handle allows. So one that may only wait gives the program's times too, and Windows refuses that with error 5 (`start_rules.json`).
+- **A program can start only its own file.** For any other file that is there `CreateProcessW` says error 193. The new one begins with its own file as it was at the launch, and with a memory of its own.
+- **`CreateProcessW` comes back once the new program has loaded.** Windows doesn't wait for that. So a program that can't load is an error of the call here, and nobody ever sees it: 193 if its list is wrong, and 8 if there is no memory for it.
+- **A program that another one ends is over a moment later,** once each of its threads has noticed. Whoever ends it goes on at once, as on Windows. If somebody asks for the code of one of its threads in that moment, `GetExitCodeThread` waits until the program is over.
+- **For a file that is no program, `CreateProcessW` says error 193.** Windows starts nothing either, but in our image it leaves the last error as it was, for an empty file, a text and ten programs with one mistake each (`start_files.json`). Only a library says 193 there. A number that is left over helps nobody, and Go would show it. A program for no subsystem says 129 on Windows, and 193 here.
+- **`CreateProcessW` takes only what Go and Rust use.** These say that nobody has written them, error 1: a call without the program's name, a flag other than `CREATE_UNICODE_ENVIRONMENT` and `EXTENDED_STARTUPINFO_PRESENT`, a security descriptor, a field of `STARTUPINFOW` other than the three handles, and variables that aren't in UTF-16. The desktop and the title are left alone: there are no windows here.
+- **A new program has three standard handles only if its maker names them or lets all marked handles go along.** If a maker names none (`STARTF_USESTDHANDLES`), and no handle goes along or there is a list, Windows gives the new one copies of the maker's own three, under other numbers (`child_lists.json`). Here `CreateProcessW` says that nobody has written it, error 1. Go always names them.
+- **The variables of a new program have at most 524,288 units together.** Whoever gives more hears error 8. All that a program is told has to fit into 1 MiB.
+- **A container has no limit of its own for how many programs run in it.** Only the memory that they take has one.
 - **A program's threads can run on every CPU of the machine.** Nobody can change that yet, so `GetProcessAffinityMask` gives the same set twice.
 - **`SetProcessPriorityBoost` says yes and changes nothing.** Our kernel has no such boost.
 - **`SetThreadPriority` says yes and changes nothing.** All threads get their turns alike. The kernel under us has no priorities yet.
@@ -224,7 +235,6 @@ How a pipe fills up, when a write is over, and what each end hears of the other 
 - **Nobody has said in which country the user is.** `GetUserGeoID` says the whole world, as Windows does until somebody chooses (`node_reads-zone.json`), and `GetGeoInfoW` knows the two letters of that and of nothing else. For the number of a country it says error 87, and for anything but `GEO_ISO2` error 1004.
 - **What a program has of the memory** (`GetProcessMemoryInfo`) is counted in pages that are there, and what it has taken is all that our kernel holds for it. A page that lies in the image with its files, as those of its code do, is only in the first number. So the second one can be the smaller one. The numbers about Windows' two pools are 0, and nobody knows the most that a program had taken at one time: that says what it has now. The newest form of the answer, with 96 bytes, isn't written: whoever has room for it gets 80 (`node_reads-memory.json`).
 - **`GetProcessIoCounters` counts reads and writes that were done,** and says 0 for all other calls. A list of a folder or an opened file counts nowhere.
-- **`GetProcessTimes` doesn't know when the program began** and says 0 (`node_spends.json` has all else as here). libuv doesn't look at it.
 - **A list that threads share (`SLIST_HEADER`) can be added to, and taken as a whole.** Nobody can take one entry alone or ask how many there are. Microsoft's C++ library in Node's program does neither.
 - **Every code page is UTF-8.** `GetACP` and `GetConsoleOutputCP` say 65001, as the Windows of our recordings does (`rust_asks.json`). `MultiByteToWideChar` and `WideCharToMultiByte` know no other one, and say error 87.
 - **Nothing uses what a thread keeps free with `SetThreadStackGuarantee`.** It finds there what it has set. All of our stacks are there from the beginning, and a thread that needs more has an exception and no room to handle it.
@@ -239,10 +249,15 @@ How a pipe fills up, when a write is over, and what each end hears of the other 
 
 ## Not asked yet
 We chose these, and real Windows may do something else.
+- A list of attributes takes the handles only, and says error 50 for any other attribute, also for one that Windows has.
 - `GetQueuedCompletionStatus` and `GetQueuedCompletionStatusEx` look at each place for an answer before they take a packet, and `DuplicateHandle` does before it makes a handle. If a place isn't there, the program has an exception, and nothing is lost.
 - If the page for the list of `GetQueuedCompletionStatusEx` goes away while the call waits, the packet that it has just taken is lost, and the program has an exception. Only another thread of the program can take the page away.
 - `DuplicateHandle` with null for the new handle makes it, and nobody hears of it. Microsoft's page allows that.
 - `DUPLICATE_CLOSE_SOURCE` closes the first handle also if there is no copy, as Microsoft's page says.
+- A copy of a program's handle has the right to end it if `DuplicateHandle` asks for that, also if the first one hasn't. Microsoft's page says that a copy can have more rights in some cases, and Go ends a child that way.
+- `CreateProcessW` with a list that names one handle twice says error 87.
+- `DuplicateHandle` with `DUPLICATE_CLOSE_SOURCE` and null for the other program closes the handle and says yes, also if there was no such handle. Windows was asked only about one that was there (`child_rules.json`).
+- Rights such as `MAXIMUM_ALLOWED` and `GENERIC_ALL` don't bring `PROCESS_TERMINATE` along. Windows was asked only about a handle that was opened to look and to wait.
 - `SetConsoleCtrlHandler` with null always works, and changes nothing: nobody can press Ctrl+C here.
 - A thread's stack is as long as the program's file says if `CreateThread` asks for less than 64 KiB. Windows does so for one byte, and for 64 KiB it doesn't (`thread_rules.json`). If the file says 0, a stack has 64 KiB.
 - `ExitProcess` in another thread than the program's first: the functions hear of the end in that thread. In all our recordings about them, the first thread ends the program.

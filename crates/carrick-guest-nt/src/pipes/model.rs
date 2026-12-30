@@ -11,9 +11,19 @@
 //! gate, a thread that leaves has either what it wanted or the reason why not, and never both.
 extern crate std;
 use super::call::*;
+use crate::threads::ThreadNr;
 use carrick_nt_abi::NtHandle;
 use std::{collections::BTreeMap, panic, thread, vec, vec::Vec};
 
+/// All of them are threads of one program. `carrick-nt`'s `a_pipes_call_is_its_programs` has two.
+const PROGRAM: ThreadNr = ThreadNr::FIRST;
+/// Bare: a handle's number.
+fn by(handle: u64) -> By {
+    By {
+        program: PROGRAM,
+        handle: NtHandle(handle),
+    }
+}
 type Who = usize;
 type Heard = usize;
 
@@ -214,9 +224,9 @@ impl Case {
                 Does::Reads(..) => then.lines_up(who, false),
                 Does::CancelsWrite => {
                     then.heard.push(None);
-                    let now = state.writes.calls.number().and(state.written.last());
+                    let now = state.writes.calls.number(PROGRAM).and(state.written.last());
                     then.threads[who].meant = now.copied();
-                    match then.writes.cancels(state.heard.len()) {
+                    match then.writes.cancels(PROGRAM, state.heard.len()) {
                         Cancels::Nothing => then.says(who, Said::Nothing),
                         Cancels::Asked(whom, place) => {
                             then.threads[who].at = At::Posts(whom, place)
@@ -226,7 +236,7 @@ impl Case {
                 // The core's pipe says whether there is something. The next hold is for this very call only.
                 Does::CancelsRead => {
                     let ends_anyway = !state.pipe.is_empty() || state.writers_gone;
-                    match state.reads.number() {
+                    match state.reads.number(PROGRAM) {
                         Some(number) if !ends_anyway || state.reads.is_cancelled() => {
                             then.threads[who].meant = state.reading_now.last().copied();
                             then.threads[who].at = At::Cancels(number)
@@ -239,11 +249,7 @@ impl Case {
                 }
                 Does::Closes(handle) => {
                     then.heard.push(None);
-                    match then
-                        .writes
-                        .calls
-                        .closes(NtHandle(handle), state.heard.len())
-                    {
+                    match then.writes.calls.closes(by(handle), state.heard.len()) {
                         None => then.says(who, Said::Closed),
                         Some(place) => then.threads[who].at = At::Hears(place),
                     }
@@ -289,7 +295,7 @@ impl Case {
             },
             At::Begins => match does {
                 Does::Writes(len, handle) => {
-                    if then.writes.begins(who, NtHandle(handle), len) {
+                    if then.writes.begins(who, by(handle), len) {
                         then.written.push((who, thread.said.len()));
                         then.threads[who].at = At::TakesAlert
                     } else {
@@ -298,7 +304,7 @@ impl Case {
                     }
                 }
                 Does::Reads(_, handle) => {
-                    then.reads.begins(who, NtHandle(handle));
+                    then.reads.begins(who, by(handle));
                     then.reading_now.push((who, thread.said.len()));
                     then.threads[who].at = At::TakesAlert
                 }
@@ -467,7 +473,10 @@ impl Case {
                         state.heard[place].is_none(),
                         "it doesn't hear what is there"
                     );
-                    let calls = [state.writes.calls.number(), state.reads.number()];
+                    let calls = [
+                        state.writes.calls.number(PROGRAM),
+                        state.reads.number(PROGRAM),
+                    ];
                     assert!(
                         calls.iter().any(Option::is_some),
                         "nobody will ever tell it"

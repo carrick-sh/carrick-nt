@@ -2,6 +2,7 @@
 //!
 //! Conforms to Microsoft NT handle conventions and Carrick typed-domain rules.
 
+use carrick_wire::Record;
 use core::fmt;
 
 /// NT object handle typed newtype.
@@ -10,6 +11,8 @@ use core::fmt;
 #[repr(transparent)]
 #[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
 pub struct NtHandle(pub u64);
+// SAFETY: it is a number and nothing else, so it has no gaps, and any bytes are one.
+unsafe impl Record for NtHandle {}
 
 impl NtHandle {
     /// NULL handle (0x0).

@@ -22,9 +22,7 @@ use carrick_nt_abi::{NtHandle, NtStatus, PageKind, Protection, ThreadSlots};
 use carrick_sync::{
     At, ChangeL, Current, Killed, Law, Level, Locked, MayWaitForever, ObjectL, Top,
 };
-#[cfg(carrick_planted)]
-use carrick_wire::must;
-use carrick_wire::{End, How, InARow, check, index, low_half, stop, wrong};
+use carrick_wire::{End, How, InARow, check, index, low_half, must, stop, wrong};
 
 /// Which thread of this kernel it is. A program sees four times that, as on Windows, where each is a multiple of 4.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -126,9 +124,10 @@ impl<S: Sys> Nt<S> {
         &'static self,
         at: &mut At<'_, H>,
         starts: Starts,
+        program: &Ref<Waitable<S>>,
     ) -> Result<(Ref<Waitable<S>>, ThreadNr), TakeError> {
         let (number, share) = self.new_number(at)?;
-        let its = Waitable::thread(number, share, starts);
+        let its = Waitable::thread(number, share, starts, program.clone());
         let object = Ref::new(at, &self.waitables, its)?;
         Ok((object, number))
     }
@@ -300,7 +299,7 @@ where
 {
     let kind = me.process.kind;
     let room = Room::new(&mut cx.at)?;
-    let (object, number) = kind.new_thread(&mut cx.at, starts)?;
+    let (object, number) = kind.new_thread(&mut cx.at, starts, &me.process.object)?;
     let role = NtThread {
         process: me.process.clone(),
         object: object.clone(),
@@ -342,7 +341,7 @@ where
         let free = all.free()?;
         #[cfg(carrick_planted)]
         if wrong!(AHandleForNobody) {
-            let handle = all.put(room, free, Object::Waitable(object));
+            let handle = all.put(room, free, Object::Waitable(object, None));
             let thread = ready.commit(at, |_| Ok::<_, Killed>(()));
             thread.map(drop).map_err(|_: Killed| Early::Dying)?;
             return Ok((handle, number));
@@ -355,7 +354,7 @@ where
         let thread = ready.commit(at, |_| Ok::<_, Killed>(()));
         let thread = thread.map_err(|_: Killed| Early::Dying)?;
         object.itself()?.stops.runs(at, &thread);
-        Ok((all.put(room, free, Object::Waitable(object)), number))
+        Ok((all.put(room, free, Object::Waitable(object, None)), number))
     });
     #[cfg(carrick_planted)]
     if let Some(free) = free {
@@ -571,6 +570,27 @@ where
         },
     }
 }
+/// The same for a thread of another program. If that one takes its code from its program, it's on its way out with it. Whoever asks waits until
+/// the program is over, which needs nothing from here.
+fn code_elsewhere<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    mine: &Itself<S>,
+    its: &Waitable<S>,
+    program: &Ref<Waitable<S>>,
+) -> Result<NtStatus, Early>
+where
+    <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
+{
+    match its.code(&mut cx.at) {
+        Code::Runs => return Ok(NtStatus::STATUS_PENDING),
+        Code::Its(code) => return Ok(code),
+        Code::ItsProgram if wrong!(AThreadElsewhereRunsOn) => return Ok(NtStatus::STATUS_PENDING),
+        Code::ItsProgram => {}
+    }
+    waits(cx, mine, core::slice::from_ref(program), Limit::Never)?;
+    let code = program.program_code(&mut cx.at);
+    Ok(must(code, "a program is over and has no code"))
+}
 /// `GetExitCodeThread`, and the thread's number.
 pub(crate) fn tell<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) -> Result<(), Early>
 where
@@ -579,7 +599,13 @@ where
     let [handle, ..] = call.first;
     let its = me.waitable(&mut cx.at, NtHandle::from_raw(handle))?;
     let number = its.number()?;
-    let code = code_of(cx, me.itself(), &its, &me.process.ending)?;
+    let program = its.program()?;
+    let is_ours = program.process_number()? == me.process.number;
+    let code = if is_ours {
+        code_of(cx, me.itself(), &its, &me.process.ending)?
+    } else {
+        code_elsewhere(cx, me.itself(), &its, program)?
+    };
     let more = [code.as_u32(), number.id()];
     cx.regs().gives(more.map(u64::from));
     Ok(())

@@ -62,6 +62,8 @@ carrick_wire::mistakes! {
     OnlyMemoryCounts => ["carrick-nt libraries::tests::all_files_have_one_limit" says "too long on the drive"];
     /// A program can write to the list of its images from the first step on.
     TheListCanBeWritten => ["carrick-nt layout::tests::the_list_of_images_is_for_reading" says "it can be written to"];
+    /// A program has more parts than our kernel reads, and nobody says so.
+    NobodyCountsTheParts => ["carrick-nt layout::tests::the_parts_of_all_files_have_a_limit" says "it's told something else"];
     /// A library has no path in that list, and a program doesn't find it by one.
     ALibraryHasOnlyItsName => ["carrick-nt layout::tests::the_list_of_images_is_for_reading" says "its path isn't whole"];
     /// The numbers in somebody else's library count as ours, and a program hears that none is right.

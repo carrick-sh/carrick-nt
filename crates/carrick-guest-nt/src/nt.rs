@@ -6,9 +6,9 @@ use crate::{
     handlers::Handlers,
     load,
     memory::{self, Regions},
-    mutexes::Itself,
-    objects::{Handles, Object, Room},
-    pipes::{AllPipes, ReadEnd, WriteEnd},
+    mutexes::{Itself, Known, Session},
+    objects::{GoesAlong, Handles, MayEnd, Object, Room},
+    pipes::{AllPipes, By, ReadEnd, WriteEnd},
     port::{self, Port},
     regs::NtRegs,
     shares::Share,
@@ -25,7 +25,7 @@ use carrick_files::Node;
 use carrick_kernel::*;
 use carrick_mem::{Bytes, Pool, Pooled, Ref, Sys, TakeError, as_dyn};
 use carrick_nt_abi::{NtHandle, NtStatus, Opens};
-use carrick_nt_payload::Image;
+use carrick_nt_payload::Start;
 use carrick_sync::{Alerts, At, Drain, Law, Level, Locked, ObjectL, SignalsL, Top};
 use carrick_wire::{End, PersonalityName, StartError, check, must, wrong};
 use core::fmt::Write;
@@ -44,6 +44,9 @@ pub struct Nt<S: Sys> {
     pub(crate) files: Pool<File<S>>,
     pub(crate) shares: Pool<Share<S>>,
     pub(crate) questions: Pool<Question<S>>,
+    /// One for each container.
+    pub(crate) sessions: Pool<Session<S>>,
+    pub(crate) known: Pool<Known<S>>,
     pub(crate) numbers: Locked<Numbers<S>, ObjectL, S>,
     /// Each that runs is in a CPU's clock, and [`Personality::audit`] shows it there.
     pub(crate) timers: Pool<Timer<S>>,
@@ -63,6 +66,8 @@ impl<S: Sys> Nt<S> {
             files: Pool::new::<S>(),
             shares: Pool::new::<S>(),
             questions: Pool::new::<S>(),
+            sessions: Pool::new::<S>(),
+            known: Pool::new::<S>(),
             numbers: Locked::new(Numbers::none()),
             timers: Pool::listed::<S, _>(at)?,
             timers_there: Locked::new(There::NONE),
@@ -70,41 +75,92 @@ impl<S: Sys> Nt<S> {
             clocks: kinds.clock_pages(),
         })
     }
+    /// What a handle of a program that begins now is for, and its number.
+    #[inline(never)]
+    pub(crate) fn new_program(
+        &'static self,
+        at: &mut At<'_, Top>,
+    ) -> Result<(Ref<Waitable<S>>, ThreadNr), TakeError> {
+        let (number, share) = self.new_number(at)?;
+        let object = Ref::new(at, &self.waitables, Waitable::process(number, share))?;
+        Ok((object, number))
+    }
     /// It has no thread yet. A function of its own, because each part of it is on the stack before it's in its place.
     #[inline(never)]
     fn new_process(
         &'static self,
         at: &mut At<'_, Top>,
-        what: &Launch<S>,
-    ) -> Result<Ref<NtProcess<S>>, StartError>
-    where
-        <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
-    {
-        let image = Image::read(&what.payload).ok_or(StartError::BadProgram)?;
-        let (number, share) = self.new_number(at)?;
+        has: BeginsWith<S>,
+    ) -> Result<Ref<NtProcess<S>>, TakeError> {
+        let (object, number) = self.new_program(at)?;
         let process = NtProcess {
             kind: self,
+            object,
             number,
-            _share: share,
-            handles: Locked::new(first_handles(at, what)?),
+            handles: Locked::new(has.handles),
             handlers: Locked::new(Handlers::none()),
             tables: Locked::new(Tables::none()),
             regions: Locked::new(Regions::none()),
-            clock: self.clocks.new_page(at)?,
+            clock: has.clock,
+            session: has.session,
             ending: Locked::new(Ending::NOT_YET),
             busy: Locked::new(Busy::FIRST),
             turn: turns::new(at, &self.waitables)?,
-            image: what.image.and_then(|image| Node::root_of(image).ok()),
+            image: has.image,
             folder: Locked::new(CurrentFolder::FIRST),
             moved: Locked::new(Moved::default()),
-            exceptions: image.start().exceptions,
+            exceptions: has.exceptions,
         };
-        Ok(Ref::new(at, &self.processes, process)?)
+        Ref::new(at, &self.processes, process)
+    }
+    /// A program with its first thread, whoever starts it.
+    pub(crate) fn begins(
+        &'static self,
+        at: &mut At<'_, Top>,
+        has: BeginsWith<S>,
+    ) -> Result<Begun<S>, TakeError>
+    where
+        <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
+    {
+        let process = self.new_process(at, has)?;
+        let (object, number) = self.new_thread(at, Starts::AtOnce, &process.object)?;
+        let thread = NtThread {
+            process: process.clone(),
+            object: object.clone(),
+            number,
+            memory: None,
+            #[cfg(carrick_planted)]
+            maker: None,
+        };
+        let thread = Ref::new(at, &self.threads, thread)?;
+        Ok(Begun {
+            process: process.clone(),
+            thread: object,
+            roles: Roles {
+                process: as_dyn!(process, dyn ProcessRole<S>),
+                thread: as_dyn!(thread, dyn ThreadRole<S>),
+            },
+        })
     }
     /// Its timers wait, each in a CPU's clock.
     pub(crate) fn shows(&self, idle: &mut AllIdle<'_, S>) -> Result<(), Finding> {
         idle.each(&self.timers, |timer, idle| timer.shows(idle))
     }
+}
+/// What a program has when it begins, and doesn't get from its list of parts. A program that starts another one never says any of this itself.
+pub(crate) struct BeginsWith<S: Sys> {
+    pub(crate) handles: Handles<S>,
+    /// These two belong to its container.
+    pub(crate) clock: ClockMemory<S, Face>,
+    pub(crate) session: Ref<Session<S>>,
+    pub(crate) image: Option<Node<S>>,
+    pub(crate) exceptions: UserVa,
+}
+/// A program that nobody can see yet.
+pub(crate) struct Begun<S: Sys> {
+    pub(crate) process: Ref<NtProcess<S>>,
+    pub(crate) thread: Ref<Waitable<S>>,
+    pub(crate) roles: Roles<S>,
 }
 impl<S: Sys> Named for Nt<S> {
     const NAME: PersonalityName = NT;
@@ -121,27 +177,21 @@ impl<S: Sys> Personality<S> for Nt<S>
 where
     <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
 {
-    /// The payload is looked at here once, so that a bad one never gets a thread, and again as it's loaded.
+    /// Only the head of the payload is looked at here. Its thread reads all of it, and others get a turn meanwhile.
     fn admit(
         &'static self,
         at: &mut At<'_, Top>,
         what: &Launch<S>,
     ) -> Result<Roles<S>, StartError> {
-        let process = self.new_process(at, what)?;
-        let (object, number) = self.new_thread(at, Starts::AtOnce)?;
-        let thread = NtThread {
-            process: process.clone(),
-            object,
-            number,
-            memory: None,
-            #[cfg(carrick_planted)]
-            maker: None,
+        let start = Start::of(&what.payload).ok_or(StartError::BadProgram)?;
+        let has = BeginsWith {
+            handles: first_handles(at, what)?,
+            clock: self.clocks.new_page(at)?,
+            session: Ref::new(at, &self.sessions, Session::new())?,
+            image: what.image.and_then(|image| Node::root_of(image).ok()),
+            exceptions: start.exceptions,
         };
-        let thread = Ref::new(at, &self.threads, thread)?;
-        Ok(Roles {
-            process: as_dyn!(process, dyn ProcessRole<S>),
-            thread: as_dyn!(thread, dyn ThreadRole<S>),
-        })
+        Ok(self.begins(at, has)?.roles)
     }
     fn audit(&self, idle: &mut AllIdle<'_, S>) -> Result<(), Finding> {
         idle.each(&self.threads, |thread, idle| {
@@ -151,7 +201,8 @@ where
     }
 }
 
-/// What a program has from its first step on: its input, its output, and one for errors.
+/// What a program has from its first step on: its input, its output, and one for errors. All three go along to a program that it starts
+/// (`pipe_handles.json`).
 #[inline(never)]
 fn first_handles<S: Sys>(at: &mut At<'_, Top>, what: &Launch<S>) -> Result<Handles<S>, StartError> {
     let [input, out, error] = what.stdio.clone();
@@ -161,7 +212,7 @@ fn first_handles<S: Sys>(at: &mut At<'_, Top>, what: &Launch<S>) -> Result<Handl
         (Object::Output(out), NtHandle::FIRST_OUTPUT),
         (Object::Output(error), NtHandle::FIRST_ERROR),
     ] {
-        let added = handles.add(Room::new(at)?, object);
+        let added = handles.add_marked(Room::new(at)?, object, GoesAlong::Yes);
         check(added == Ok(its), "a program begins with other handles");
     }
     Ok(handles)
@@ -183,6 +234,13 @@ impl<S: Sys> NtThread<S> {
     pub(crate) fn stops(&self) -> &Stops<S> {
         &self.itself().stops
     }
+    /// How a pipe knows this handle from another program's with the same number.
+    pub(crate) fn by(&self, handle: NtHandle) -> By {
+        By {
+            program: self.process.number,
+            handle,
+        }
+    }
     /// Those who sleep on an address.
     pub(crate) fn watchers(&self) -> &Watchers<S> {
         &self.process.kind.watchers
@@ -191,7 +249,28 @@ impl<S: Sys> NtThread<S> {
     pub(crate) fn itself(&self) -> &Itself<S> {
         must(self.object.itself().ok(), "a thread's object is a thread's")
     }
-    /// Something that it can wait for. It knows itself as the handle -2.
+    /// A program, and whether this handle is good for ending it. The program knows itself as the handle -1.
+    pub(crate) fn program(
+        &self,
+        at: &mut At<'_, Top>,
+        handle: NtHandle,
+    ) -> Result<(Ref<Waitable<S>>, MayEnd), NtStatus> {
+        if handle == NtHandle::CURRENT_PROCESS {
+            return Ok((self.process.object.clone(), MayEnd::Yes));
+        }
+        match self.process.handles.with(at, |all, _| all.get(handle))? {
+            Object::Process(its, may) => Ok((its, may)),
+            Object::Input(_)
+            | Object::Output(_)
+            | Object::Waitable(..)
+            | Object::Port(_)
+            | Object::File(_)
+            | Object::Nothing(_)
+            | Object::ReadEnd(_)
+            | Object::WriteEnd(_) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
+        }
+    }
+    /// Something that it can wait for. It knows itself as the handle -2, and its program as -1.
     pub(crate) fn waitable(
         &self,
         at: &mut At<'_, Top>,
@@ -200,8 +279,11 @@ impl<S: Sys> NtThread<S> {
         if handle == NtHandle::CURRENT_THREAD {
             return Ok(self.object.clone());
         }
+        if handle == NtHandle::CURRENT_PROCESS {
+            return Ok(self.process.object.clone());
+        }
         match self.process.handles.with(at, |all, _| all.get(handle))? {
-            Object::Waitable(its) => Ok(its),
+            Object::Waitable(its, _) | Object::Process(its, _) => Ok(its),
             Object::Input(_)
             | Object::Output(_)
             | Object::Port(_)
@@ -227,12 +309,16 @@ where
         }
     }
     fn load(&self, cx: &mut Cx<'_, S>, payload: &Bytes<S>) -> Result<(), StartError> {
+        let kernel = cx.kernel();
         let NtProcess {
             regions,
             clock,
             image,
+            object,
             ..
         } = &*self.process;
+        let process = cx.process().clone();
+        object.begins(&mut cx.at, kernel, process);
         load::load(cx, (payload, image.as_ref()), regions, self.number, clock)
     }
     fn syscall(&self, cx: &mut Cx<'_, S>, _: u16) {
@@ -269,9 +355,9 @@ where
 const IN_ONE_STRETCH: usize = 64;
 pub(crate) struct NtProcess<S: Sys> {
     pub(crate) kind: &'static Nt<S>,
+    /// What a handle of it is for. It has the number, and stays for as long as anybody has a handle.
+    pub(crate) object: Ref<Waitable<S>>,
     pub(crate) number: ThreadNr,
-    /// Why nobody else has that number.
-    _share: Ref<Share<S>>,
     /// Its level comes before that of the threads of a process, because a new thread gets its handle in the hold in which it comes.
     pub(crate) handles: Locked<Handles<S>, SignalsL, S>,
     pub(crate) handlers: Locked<Handlers<S>, ObjectL, S>,
@@ -280,7 +366,9 @@ pub(crate) struct NtProcess<S: Sys> {
     /// Which addresses belong together. Nobody changes them but in a change of its space.
     pub(crate) regions: memory::Kept<S>,
     /// Its container's page with the time.
-    clock: ClockMemory<S, Face>,
+    pub(crate) clock: ClockMemory<S, Face>,
+    /// All programs of its container have the same one.
+    pub(crate) session: Ref<Session<S>>,
     pub(crate) ending: Locked<Ending, ObjectL, S>,
     pub(crate) busy: Locked<Busy, ObjectL, S>,
     /// A mutex. Whoever has it may hear that a thread or the program begins or ends ([`turns`]).
@@ -291,7 +379,7 @@ pub(crate) struct NtProcess<S: Sys> {
     /// What it has read and written until now.
     pub(crate) moved: Locked<Moved, ObjectL, S>,
     /// Where its threads go on after a failed instruction: in our `ntdll`.
-    exceptions: UserVa,
+    pub(crate) exceptions: UserVa,
 }
 /// How often a process has read and written, and how many bytes that was. A call that has said no doesn't count.
 ///
@@ -361,7 +449,9 @@ impl<S: Sys> NtProcess<S> {
             Ok(Object::Input(_) | Object::File(_) | Object::Nothing(_) | Object::ReadEnd(_)) => {
                 Err(NtStatus::STATUS_ACCESS_DENIED)
             }
-            Ok(Object::Waitable(_) | Object::Port(_)) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
+            Ok(Object::Waitable(..) | Object::Process(..) | Object::Port(_)) => {
+                Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH)
+            }
             Err(why) => Err(why),
         }
     }
@@ -381,7 +471,9 @@ impl<S: Sys> NtProcess<S> {
             Object::Output(_) | Object::Nothing(_) | Object::WriteEnd(_) => {
                 Err(NtStatus::STATUS_ACCESS_DENIED)
             }
-            Object::Waitable(_) | Object::Port(_) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
+            Object::Waitable(..) | Object::Process(..) | Object::Port(_) => {
+                Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH)
+            }
         }
     }
     pub(crate) fn port(
@@ -393,7 +485,8 @@ impl<S: Sys> NtProcess<S> {
             Object::Port(its) => Ok(its),
             Object::Input(_)
             | Object::Output(_)
-            | Object::Waitable(_)
+            | Object::Waitable(..)
+            | Object::Process(..)
             | Object::File(_)
             | Object::Nothing(_)
             | Object::ReadEnd(_)
@@ -421,21 +514,21 @@ fn go<S: Sys>(last: &mut LastOut<'_, S>, all: impl Iterator) {
     }
 }
 impl<S: Sys> ProcessRole<S> for NtProcess<S> {
-    fn ending(&self, last: &mut LastOut<'_, S>, _: End) {
+    /// Whoever hears that the program is over finds nothing of it any more, such as an open end of a pipe (`child_rules.json`).
+    fn ending(&self, last: &mut LastOut<'_, S>, end: End) {
+        let code = NtStatus::from_raw(end.code);
         let its = self.handles.with(&mut last.at(), |its, _| {
             core::mem::replace(its, Handles::none())
         });
         if wrong!(AHandleIsKept) {
             #[expect(clippy::mem_forget, reason = "that's the mistake")]
             core::mem::forget(its);
-            return;
-        }
-        let (its, names) = its.apart();
-        go(last, names);
-        for (nth, object) in its.enumerate() {
-            port::let_go_at_the_end(last, object);
-            if nth % IN_ONE_STRETCH == IN_ONE_STRETCH - 1 {
-                last.pauses()
+        } else {
+            for (nth, held) in its.apart().enumerate() {
+                port::let_go_at_the_end(last, held.object);
+                if nth % IN_ONE_STRETCH == IN_ONE_STRETCH - 1 {
+                    last.pauses()
+                }
             }
         }
         let its = (self.handlers).with(&mut last.at(), |its, _| {
@@ -449,7 +542,20 @@ impl<S: Sys> ProcessRole<S> for NtProcess<S> {
         let its = (self.regions).with(&mut last.at(), |its, _| {
             core::mem::replace(its, Regions::none())
         });
-        go(last, its.apart())
+        go(last, its.apart());
+        // What this thread still does counts for nobody.
+        let used = last.spent().usage;
+        if wrong!(AnEndIsToldBeforeThePipes) {
+            self.object.is_over(&mut last.at(), code, used);
+            // Whoever hears of it has time to look.
+            for _ in 0..200_000 {
+                core::hint::spin_loop()
+            }
+            return;
+        }
+        // Whoever lets go of the last handle of a pipe has only noted that on this CPU's list. The pipe is closed here.
+        S::drains(&mut last.at());
+        self.object.is_over(&mut last.at(), code, used)
     }
     fn clock_page(&self) -> Option<Ref<ClockPage<S>>> {
         (!wrong!(TheClockStands)).then(|| self.clock.page())

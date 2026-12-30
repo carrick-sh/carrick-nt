@@ -4,7 +4,7 @@ use stretches::stretches;
 
 use crate::{
     Folder, Limit,
-    launch::{Laid, Parts, Shared, list},
+    launch::{Laid, Parts, Shared, fits, list},
     libraries::{
         Gaps, IfMissing, Installed, Libraries, MISSING_AT, MissingFunction, Needs, OURS, OrMissing,
         cut,
@@ -14,19 +14,19 @@ use carrick::LaunchSpec;
 use carrick_arch::{PAGE, Pages, Rights, UserVa, VaRange};
 use carrick_nt_abi::{
     AboveStacks, DataNumber, GuestVa, HearingFile, LastWord, LastWords, LoadedImage,
-    MissingFunctions, NtHandle, Numbers, Rva, ThreadSlots, UnicodeString,
+    MissingFunctions, NtHandle, Numbers, OurParameters, Peb, Rva, Teb, ThreadSlots, UnicodeString,
 };
-use carrick_nt_payload::{Lie, Part, Region, Start};
-use carrick_nt_user::{AboveStack, REGION as HEAP_LEN, large_name};
+use carrick_nt_payload::{Image, Lie, Part, Region, Start, Stretch, told_at};
+use carrick_nt_user::{AboveStack, Line, REGION as HEAP_LEN, Told, large_name};
 use carrick_pe_loader::{
     ExportProvider, ImportError, ImportSymbolRef, Left, MappingError, MappingPlan, PageProtection,
-    PeError, PeHeaders, PeLoader, ProcessMemoryConfig, ProcessMemoryImage, VirtualAddress, Wanted,
+    PeError, PeHeaders, PeLoader, VirtualAddress, Wanted,
 };
 use carrick_wire::{bytes_of, wrong};
 use std::{
     collections::{BTreeMap, btree_map::Entry},
     error::Error,
-    fmt, io,
+    fmt, io, iter,
 };
 
 /// Where a program's first thread begins, in our `ntdll`. It calls the entry point, and ends itself if that returns. The process ends with its
@@ -44,6 +44,9 @@ const HEAP_AT: u64 = 0x7fe0_0000_0000;
 const PARAMETERS_AT: u64 = 0x7ffc_0000_0000;
 /// The list of all images. Its pages can only be read. The program can change that for itself, as for any page of its own. Behind these blocks come our libraries ([`OURS`]) and all others.
 const IMAGES_AT: u64 = 0x7ffc_0400_0000;
+/// The list of all parts that each launch has. A program that starts itself once more gives it to the kernel, with what the new one is told
+/// ([`Told`]).
+const LIST_AT: u64 = 0x7ffc_0800_0000;
 const PROCESS_AT: u64 = 0x7ffc_1000_0000;
 const THREAD_AT: u64 = 0x7ffc_2000_0000;
 const STACK_AT: u64 = 0x7ffc_3000_0000;
@@ -265,6 +268,8 @@ pub enum BadProgram {
     SharedData,
     /// All files of the program together have too much of something.
     TooMuch(Limit),
+    /// Its files have more parts in memory than a list for the kernel may have, with ours and those of the program itself.
+    TooManyParts,
     /// Something is wrong with a library, and not with the program itself.
     Library {
         /// The file, as whoever wants it calls it.
@@ -387,6 +392,10 @@ impl fmt::Display for BadProgram {
             BadProgram::TooMuch(what) => {
                 write!(f, "a program and its libraries may have {what} together")
             }
+            BadProgram::TooManyParts => {
+                let most = Image::MOST_PARTS;
+                write!(f, "a program and its libraries may have {most} parts in memory together")
+            }
             BadProgram::Library { name, why } => write!(f, "{name} can't be used: {why}"),
             BadProgram::NoRoom(why) => write!(f, "there is no file for its bytes: {why}"),
             BadProgram::TooLarge => {
@@ -422,17 +431,74 @@ fn pages_for(len: usize) -> Pages {
 /// What all launches of a program have, but for the bytes.
 #[derive(Clone, Debug)]
 struct Layout {
-    start: Start,
-    parts: Vec<Part>,
-    /// Bare: a count.
-    images_count: u64,
-    stack: (VirtualAddress, VirtualAddress),
-    above_stacks: AboveStacks,
-    hears: GuestVa,
-    /// Bare: a count.
-    hears_count: u64,
-    missing: MissingFunctions,
-    left: Left,
+    /// All parts that each launch has, as the program has them in its memory too, at [`LIST_AT`].
+    ///
+    /// Bare: a list that [`Image`] knows.
+    list: Vec<u8>,
+    /// What our libraries need, but for the environment's place.
+    ours: OurParameters,
+}
+/// The blocks of the first thread and of the process. They are the same for each launch: the thread writes its number there itself. What a page of
+/// Microsoft's calls reserved is zero.
+fn blocks(stack: (u64, u64)) -> [Piece; 2] {
+    let [lowest, end] = [stack.0, stack.1].map(GuestVa::new);
+    let thread = Teb {
+        stack_base: end,
+        stack_limit: lowest,
+        itself: GuestVa::new(THREAD_AT),
+        process_environment_block: GuestVa::new(PROCESS_AT),
+        ..Teb::default()
+    };
+    let process = Peb {
+        process_parameters: GuestVa::new(PARAMETERS_AT),
+        ..Peb::default()
+    };
+    let piece = |at, pages, whose, bytes: &[u8]| Piece {
+        at,
+        pages,
+        rights: Some(WRITE),
+        begins: Some(whose),
+        bytes: bytes.to_vec(),
+    };
+    // The slots for thread-local data begin with zeros.
+    let slots = pages_for(ThreadSlots::BLOCK_LEN);
+    [
+        piece(PROCESS_AT, Pages(1), Region::Own, bytes_of(&process)),
+        piece(THREAD_AT, slots, Region::Thread, bytes_of(&thread)),
+    ]
+}
+/// The list of all parts, and their bytes with it behind them. It's a part itself, and names itself too.
+///
+/// Bare: that list, and what goes into the file.
+fn with_its_list(start: Start, mut parts: Parts) -> Result<(Vec<u8>, Vec<u8>), BadProgram> {
+    // The list itself is one more, and what the program is told is another.
+    let count = parts.all.len().saturating_add(2);
+    if count as u64 > Image::MOST_PARTS && !wrong!(NobodyCountsTheParts) {
+        return Err(BadProgram::TooManyParts);
+    }
+    let none = Part {
+        pages: VaRange {
+            start: UserVa::new(LIST_AT).ok_or(BadProgram::Place)?,
+            pages: Pages(1),
+        },
+        rights: Some(READ),
+        begins: Some(Region::Own),
+        bytes: Stretch::NOTHING,
+        lie: Lie::InTheFile,
+    };
+    let at = parts
+        .all
+        .partition_point(|part| part.pages.start < none.pages.start);
+    parts.all.insert(at, none);
+    let len = Image::len(&parts.all, &[]).ok_or(BadProgram::Place)?;
+    if let Some(list) = parts.all.get_mut(at) {
+        list.pages.pages = pages_for(len);
+        let from = parts.bytes.len() as u64;
+        list.bytes = Stretch::new(from, len as u64).ok_or(BadProgram::Place)?;
+    }
+    let list = list(start, &parts.all, &Parts::default())?;
+    parts.bytes.extend_from_slice(&list);
+    Ok((list, parts.bytes))
 }
 /// What our libraries know of each image, and behind that list the one of those that hear of something, the one of last words, and all texts. The other two are
 /// where those two lists begin.
@@ -672,6 +738,8 @@ fn laid_out(
         bytes: Vec::new(),
     });
 
+    all.extend(blocks((LOWEST, stack_end)));
+
     let mut sp = stack_end.saturating_sub(AS_AFTER_A_CALL);
     if wrong!(TheStackIsStraight) {
         sp = sp.saturating_sub(8)
@@ -684,19 +752,28 @@ fn laid_out(
         thread: place(THREAD_AT)?,
         exceptions: place(hears)?,
     };
-    let Parts { all: parts, bytes } = parts_of(&all, Lie::InTheFile)?;
-    let layout = Layout {
-        start,
-        parts,
+    all.sort_by_key(|piece| piece.at);
+    let parts = parts_of(&all, Lie::InTheFile)?;
+    let (list, bytes) = with_its_list(start, parts)?;
+    let ours = OurParameters {
+        standard_input: NtHandle::FIRST_INPUT,
+        standard_output: NtHandle::FIRST_OUTPUT,
+        standard_error: NtHandle::FIRST_ERROR,
+        environment: GuestVa::NULL,
+        folder: UnicodeString::default(),
+        list: GuestVa::new(LIST_AT),
+        list_len: list.len() as u64,
+        images: GuestVa::new(IMAGES_AT),
         images_count,
-        stack: (VirtualAddress::new(LOWEST), VirtualAddress::new(stack_end)),
+        stack_len: stack.bytes(),
         above_stacks,
         hears: hears_at,
         hears_count: hearing.all.len() as u64,
+        heap: GuestVa::new(HEAP_AT),
         missing: its_missing,
-        left,
+        left: left.words(),
     };
-    Ok((layout, bytes, missing))
+    Ok((Layout { list, ours }, bytes, missing))
 }
 /// Each has a page that nobody may touch. So the program gets no answer, whatever it does there, and no code of ours has to run for that.
 fn pages_of(missing: &[MissingFunction]) -> Piece {
@@ -720,7 +797,7 @@ fn pages_of(missing: &[MissingFunction]) -> Piece {
     }
 }
 impl Layout {
-    /// All parts, those that only this launch has too: the thread's block, the process' block, and what the program is told.
+    /// All parts, and the one that only this launch has: what the program is told.
     ///
     /// Bare: a launch's payload.
     fn list(&self, told: &Parameters) -> Result<Vec<u8>, BadProgram> {
@@ -754,53 +831,34 @@ impl Layout {
                 large_name(name.encode_utf16()).collect()
             });
         }
-        let blocks = ProcessMemoryImage::build(&ProcessMemoryConfig {
-            teb_va: VirtualAddress::new(THREAD_AT),
-            peb_va: VirtualAddress::new(PROCESS_AT),
-            process_parameters_va: VirtualAddress::new(PARAMETERS_AT),
-            image_path: path,
-            command_line,
+        let units = |text: &str| -> Vec<u16> { text.encode_utf16().collect() };
+        let each = |(name, value): &(&str, &str)| units(&format!("{name}={value}\0"));
+        let mut environment: Vec<_> = environment.iter().flat_map(each).collect();
+        // One zero behind the last, and two if there is none.
+        let zeros = if environment.is_empty() { 2 } else { 1 };
+        environment.extend(iter::repeat_n(0, zeros));
+        let (path, command_line) = (units(path), units(command_line));
+        let told = Told {
+            path: &path,
+            command_line: Line::said(&command_line),
+            // Nobody can say another one yet.
+            folder: &[],
             environment: &environment,
-            standard_input: NtHandle::FIRST_INPUT,
-            standard_output: NtHandle::FIRST_OUTPUT,
-            standard_error: NtHandle::FIRST_ERROR,
-            images: GuestVa::new(IMAGES_AT),
-            images_count: self.images_count,
-            stack: self.stack,
-            above_stacks: self.above_stacks,
-            hears: self.hears,
-            hears_count: self.hears_count,
-            missing: self.missing,
-            left: self.left.words(),
-            heap: VirtualAddress::new(HEAP_AT),
-        });
-        // The slots for thread-local data begin with zeros.
-        let thread_len = ThreadSlots::BLOCK_LEN;
-        let own = [
-            (THREAD_AT, thread_len, blocks.teb_bytes, Region::Thread),
-            (
-                PROCESS_AT,
-                blocks.peb_bytes.len(),
-                blocks.peb_bytes,
-                Region::Own,
-            ),
-            (
-                PARAMETERS_AT,
-                blocks.process_parameters_bytes.len(),
-                blocks.process_parameters_bytes,
-                Region::Own,
-            ),
-        ];
-        let mut own = own.map(|(at, len, bytes, whose)| Piece {
-            at,
-            pages: pages_for(len),
-            rights: Some(WRITE),
-            begins: Some(whose),
-            bytes,
-        });
-        // The bytes of a launch lie in the same order as its parts.
-        own.sort_by_key(|piece| piece.at);
-        list(self.start, &self.parts, &parts_of(&own, Lie::InTheLaunch)?)
+            ours: self.ours,
+        };
+        let mut bytes = vec![0; told.room().ok_or(BadProgram::Place)?];
+        let done = told.write(GuestVa::new(PARAMETERS_AT), &mut bytes);
+        done.ok_or(BadProgram::Place)?;
+        // What is behind it is zero anyway.
+        let last = bytes.iter().rposition(|byte| *byte != 0);
+        let own = bytes.get(..=last.unwrap_or(0)).unwrap_or(&[]);
+        let one = told_at(PARAMETERS_AT, bytes.len()).ok_or(BadProgram::Place)?;
+        let image = Image::read(&self.list).ok_or(BadProgram::Place)?;
+        let len = image.len_with(own).ok_or(BadProgram::Place)?;
+        fits(len)?;
+        let mut all = vec![0; len];
+        let done = image.write_with(one, own, &mut all);
+        done.map(|_| all).ok_or(BadProgram::Place)
     }
 }
 /// How long the program wants its stacks. The pages come with the first touch, so it all is there from the beginning, and `SizeOfStackCommit`

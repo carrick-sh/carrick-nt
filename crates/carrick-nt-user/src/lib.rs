@@ -7,6 +7,7 @@
 #![deny(missing_docs)]
 
 mod address;
+mod beginning;
 mod calendar;
 mod dispatch;
 mod environment;
@@ -31,6 +32,7 @@ mod section;
 mod slots;
 mod small;
 mod sockets;
+mod start;
 mod texts;
 mod told;
 mod trace;
@@ -40,6 +42,7 @@ mod words;
 
 // An image, and a place in it, as the reader of program files has them. The lists of handlers are in our kernel.
 pub use address::Width;
+pub use beginning::Told;
 pub use calendar::system_time;
 pub use carrick_nt_abi::{End, Image, List, Rva, Turn};
 pub use dispatch::{
@@ -82,6 +85,10 @@ pub use small::{
     SmallLock, Wakes,
 };
 pub use sockets::{limits, socket_function, speaks};
+pub use start::{
+    Attribute, AttributesHead, HandlesAt, Inherits, LONGEST_ENVIRONMENT, LONGEST_LINE, Line,
+    SecurityAttributes, Standard, StartFlags, StartupInfo, environment_len,
+};
 pub use texts::{CODE_PAGE, Into, Length, Rewrite};
 pub use told::{FIBER_SLOTS, FiberSlot, FiberSlots, FiberValues};
 pub use trace::{Trace, Wanted, traces};

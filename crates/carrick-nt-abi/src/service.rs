@@ -70,7 +70,8 @@ pub enum NtServiceId {
     TellsMachine = 23,
     /// Our own: what a handle is for ([`HandleKind`](crate::HandleKind)). The handle.
     TellsHandle = 24,
-    /// Our own: a second handle for the same thing. The first one. It gives back the new one.
+    /// Our own: a second handle for the same thing. The first one, whether the new one goes along to another program, whether it has other rights
+    /// than the first, and which. It gives back the new one.
     CopiesHandle = 25,
     /// Our own: makes a completion port. It gives back the handle.
     MakesPort = 26,
@@ -165,6 +166,18 @@ pub enum NtServiceId {
     MakesPipe = 64,
     /// What another thread does with this handle's end ends early (`CancelIoEx`).
     CancelsCall = 65,
+    /// Our own: a handle of a program. Its number, and which rights the handle has (`OpenProcess`).
+    OpensProcess = 66,
+    /// Our own: gives back what a program has ended with, or `STATUS_PENDING` while it runs, and its number. Its handle.
+    TellsProcess = 67,
+    /// Our own: whether a handle goes along to a program that this one starts (`SetHandleInformation`). Its handle, and 0 for no.
+    MarksHandle = 68,
+    /// Our own: starts the caller's file once more, as a program of its own (`CreateProcessW`). A [`NewProgram`](crate::NewProgram). It gives back a
+    /// handle of the new program and one of its first thread.
+    StartsProgram = 69,
+    /// Our own: when a program began and ended, and how long it has had a CPU (`GetProcessTimes`). Its handle, and where a
+    /// [`ProgramTimes`](crate::ProgramTimes) goes.
+    TellsTimes = 70,
 }
 
 impl NtServiceId {
@@ -237,6 +250,11 @@ impl NtServiceId {
             63 => Some(Self::TellsUse),
             64 => Some(Self::MakesPipe),
             65 => Some(Self::CancelsCall),
+            66 => Some(Self::OpensProcess),
+            67 => Some(Self::TellsProcess),
+            68 => Some(Self::MarksHandle),
+            69 => Some(Self::StartsProgram),
+            70 => Some(Self::TellsTimes),
             _ => None,
         }
     }
@@ -316,6 +334,11 @@ impl fmt::Debug for NtServiceId {
             Self::TellsUse => write!(f, "TellsUse (63)"),
             Self::MakesPipe => write!(f, "MakesPipe (64)"),
             Self::CancelsCall => write!(f, "CancelsCall (65)"),
+            Self::OpensProcess => write!(f, "OpensProcess (66)"),
+            Self::TellsProcess => write!(f, "TellsProcess (67)"),
+            Self::MarksHandle => write!(f, "MarksHandle (68)"),
+            Self::StartsProgram => write!(f, "StartsProgram (69)"),
+            Self::TellsTimes => write!(f, "TellsTimes (70)"),
         }
     }
 }
@@ -388,6 +411,11 @@ impl fmt::Display for NtServiceId {
             Self::TellsUse => write!(f, "TellsUse"),
             Self::MakesPipe => write!(f, "MakesPipe"),
             Self::CancelsCall => write!(f, "CancelsCall"),
+            Self::OpensProcess => write!(f, "OpensProcess"),
+            Self::TellsProcess => write!(f, "TellsProcess"),
+            Self::MarksHandle => write!(f, "MarksHandle"),
+            Self::StartsProgram => write!(f, "StartsProgram"),
+            Self::TellsTimes => write!(f, "TellsTimes"),
         }
     }
 }

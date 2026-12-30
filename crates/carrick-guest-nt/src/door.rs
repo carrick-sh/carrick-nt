@@ -1,10 +1,11 @@
 //! What each call does. Every number that isn't here is counted and refused.
 use crate::{
     about::{self, OfAHandle},
-    exception, files, handlers,
+    children, exception, files, handlers,
     memory::{self, Touched},
     mutexes,
     nt::{NtThread, Writable},
+    objects::MayEnd,
     pipes, port, reads,
     regs::{AskedRegs, Call, NtRegs},
     stops::{self, Over, Starts, Stops, Wish},
@@ -52,7 +53,7 @@ where
     let call = &cx.regs().call();
     S::is_about(Doing::Call(call.number));
     let done = match NtServiceId::from_u32(call.number) {
-        Some(NtServiceId::NtTerminateProcess) => terminate_process(cx, call),
+        Some(NtServiceId::NtTerminateProcess) => terminate_process(cx, me, call),
         Some(NtServiceId::NtWriteFile) => write_file(cx, me, call),
         Some(NtServiceId::NtReadFile) => reads::read_file(cx, me, call),
         Some(NtServiceId::TellsFile) => about::tell_file(cx, me, call, OfAHandle::numbered),
@@ -108,6 +109,9 @@ where
         Some(NtServiceId::TellsUse) => about::tell_use(cx, me, call),
         Some(NtServiceId::TellsHandle) => about::tell_handle(cx, me, call),
         Some(NtServiceId::CopiesHandle) => about::copy_handle(cx, me, call),
+        Some(NtServiceId::MarksHandle) => about::mark_handle(cx, me, call),
+        Some(NtServiceId::OpensProcess) => about::open_process(cx, me, call),
+        Some(NtServiceId::TellsProcess) => about::tell_process(cx, me, call),
         Some(NtServiceId::AllocatesMemory) => memory::allocate(cx, me, call),
         Some(NtServiceId::FreesMemory) => memory::free(cx, me, call),
         Some(NtServiceId::ProtectsMemory) => memory::protect(cx, me, call),
@@ -130,6 +134,8 @@ where
         Some(NtServiceId::ListsFolder) => files::list(cx, me, call),
         Some(NtServiceId::KeepsFolder) => files::keep_folder(cx, me, call),
         Some(NtServiceId::TellsFolder) => files::tell_folder(cx, me, call),
+        Some(NtServiceId::TellsTimes) => about::tell_times(cx, me, call),
+        Some(NtServiceId::StartsProgram) => children::starts(cx, me, call),
         Some(NtServiceId::WatchesValue) => watches::watch(cx, me, call),
         Some(NtServiceId::WakesWatchers) => {
             watches::wake(cx, me, call);
@@ -158,18 +164,33 @@ where
 }
 
 /// `ZwTerminateProcess`: "The NTSTATUS value that the operating system uses as the final status for the process". A program knows itself
-/// as the handle -1.
-fn terminate_process<S: Sys>(cx: &mut Cx<'_, S>, call: &Call) -> Result<(), Early> {
+/// as the handle -1. Another one hears of it, and whoever wants to know when it's over waits for that. One that is over keeps its code
+/// (`child_rules.json`).
+fn terminate_process<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    call: &Call,
+) -> Result<(), Early> {
     let [process, status, ..] = call.first;
-    if NtHandle::from_raw(process) != NtHandle::CURRENT_PROCESS {
-        return Err(Early::Unwritten);
+    let (its, may) = me.program(&mut cx.at, NtHandle::from_raw(process))?;
+    if may == MayEnd::No {
+        return Err(NtStatus::STATUS_ACCESS_DENIED.into());
     }
     let mut code = low_half(status);
     if wrong!(ACodeHas8Bits) {
         code &= 0xff
     }
-    let how = How::Exited;
-    cx.end_process(End { how, code });
+    let end = End {
+        how: How::Exited,
+        code,
+    };
+    if its.process_number()? != me.process.number && !wrong!(WhoeverEndsAnotherEndsItself) {
+        let other = its.runs(&mut cx.at);
+        let other = other.ok_or(NtStatus::STATUS_ACCESS_DENIED)?;
+        other.end_as(&mut cx.at, end);
+        return Ok(());
+    }
+    cx.end_process(end);
     Err(Early::Dying)
 }
 

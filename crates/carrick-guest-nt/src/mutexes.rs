@@ -16,9 +16,9 @@ use crate::{
 };
 use carrick_arch::Arch;
 use carrick_kernel::Cx;
-use carrick_mem::{Bytes, Map, Ref, Sys, TakeError, Transfer, Vacant};
+use carrick_mem::{Bytes, Map, Pooled, Ref, Sys, TakeError, Transfer, Vacant};
 use carrick_nt_abi::{NtHandle, NtStatus};
-use carrick_sync::{At, Law, Level, Locked, MayAllocate, ObjectL};
+use carrick_sync::{At, Drain, Law, Level, Locked, MayAllocate, ObjectL};
 use carrick_wire::{Racy, check, index, low_half, must, wrong};
 use core::{cmp::Ordering, ptr};
 
@@ -32,7 +32,7 @@ mod tests;
 pub(crate) struct Place(usize);
 impl Place {
     const FIRST: Place = Place(0);
-    fn of<S: Sys>(its: &Ref<Waitable<S>>) -> Place {
+    pub(crate) fn of<S: Sys>(its: &Ref<Waitable<S>>) -> Place {
         Place(ptr::from_ref::<Waitable<S>>(its).addr())
     }
 }
@@ -303,72 +303,98 @@ impl<S: Sys> ObjectName<S> {
         Ok(ObjectName(its.share(&mut cx.at)?))
     }
 }
-/// What a process knows by a name.
-pub(crate) struct Named<S: Sys> {
+/// What a session knows by a name.
+struct Named<S: Sys> {
     its: Ref<Waitable<S>>,
-    /// Bare: a count. The last one that goes takes the name along.
-    handles: u32,
-}
-impl<S: Sys> Named<S> {
-    fn is(&self, object: &Object<S>) -> bool {
-        matches!(object, Object::Waitable(its) if Place::of(its) == Place::of(&self.its))
-    }
+    /// The last one that goes takes the name along.
+    ///
+    /// Bare: a count of [`Known`].
+    known: u32,
 }
 /// Memory for one more name.
-pub(crate) type NameRoom<S> = Vacant<ObjectName<S>, Named<S>, S>;
-/// All names of one process. They are in the same lock as its handles, so nobody finds a name whose last handle is going.
-pub(crate) struct Names<S: Sys>(Map<ObjectName<S>, Named<S>, S>);
-impl<S: Sys> Names<S> {
-    pub(crate) fn none() -> Self {
-        Names(Map::default())
-    }
-    fn get(&self, name: &ObjectName<S>) -> Option<Ref<Waitable<S>>> {
-        self.0.get(name).map(|named| named.its.clone())
-    }
-    /// It has no handle yet.
-    fn add(&mut self, room: NameRoom<S>, name: ObjectName<S>, its: Ref<Waitable<S>>) {
-        let before = self.0.insert(room, name, Named { its, handles: 0 });
-        check(before.is_none(), "two objects have the same name")
-    }
-    /// There's one more handle for this.
-    pub(crate) fn one_more(&mut self, object: &Object<S>) {
-        if let Some(name) = object.name()
-            && let Some(named) = self.0.get_mut(name)
-            && named.is(object)
-        {
-            named.handles = named.handles.saturating_add(1)
+type NameRoom<S> = Vacant<ObjectName<S>, Named<S>, S>;
+struct Names<S: Sys>(Map<ObjectName<S>, Named<S>, S>);
+impl<S: Sys> Law for Names<S> {
+    /// Nobody waits for one.
+    fn settle<L: Level>(&mut self, _: &mut At<'_, L>) {}
+}
+/// What the programs of one container share: a program finds an object of another one by its name.
+pub(crate) struct Session<S: Sys> {
+    names: Locked<Names<S>, ObjectL, S>,
+}
+impl<S: Sys> Session<S> {
+    pub(crate) fn new() -> Session<S> {
+        Session {
+            names: Locked::new(Names(Map::default())),
         }
-    }
-    /// There's one less. The object is still the caller's, so nothing of it goes here.
-    pub(crate) fn one_less(&mut self, object: &Object<S>) {
-        let Some(name) = object.name() else { return };
-        // Another thread may have closed the last handle while this one was copying it. Then the name can belong to another object by now.
-        let Some(named) = self.0.get_mut(name).filter(|its| its.is(object)) else {
-            return;
-        };
-        named.handles = named.handles.saturating_sub(1);
-        if named.handles == 0 && !wrong!(ANameOutlivesItsHandles) {
-            let gone = self.0.remove(name);
-            check(gone.is_some(), "it was there")
-        }
-    }
-    /// Each of them, as its process ends.
-    pub(crate) fn apart(self) -> impl Iterator {
-        self.0.apart()
     }
 }
-impl<S: Sys> Object<S> {
-    fn name(&self) -> Option<&ObjectName<S>> {
-        match self {
-            Object::Waitable(its) => its.name(),
-            Object::Input(_)
-            | Object::Output(_)
-            | Object::Port(_)
-            | Object::File(_)
-            | Object::Nothing(_)
-            | Object::ReadEnd(_)
-            | Object::WriteEnd(_) => None,
+impl<S: Sys> Pooled for Session<S> {
+    fn last(&mut self, _: &mut At<'_, Drain>) {}
+}
+/// Whether it counts for its name already.
+#[derive(Clone, Copy)]
+enum Counts {
+    NotYet,
+    Yes,
+}
+impl Law for Counts {
+    /// Nobody waits for it.
+    fn settle<L: Level>(&mut self, _: &mut At<'_, L>) {}
+}
+/// The name stands for its object for as long as somebody has one of these. Each handle has one, and gives it to its copies, also in another
+/// program. So nobody has to count handles, however they go: with their program, or because a new one never came.
+///
+/// It's an object already before it counts, so nothing can fail after that.
+pub(crate) struct Known<S: Sys> {
+    session: Ref<Session<S>>,
+    name: ObjectName<S>,
+    counts: Locked<Counts, ObjectL, S>,
+}
+impl<S: Sys> Known<S> {
+    fn new(session: Ref<Session<S>>, name: ObjectName<S>) -> Known<S> {
+        let counts = Locked::new(Counts::NotYet);
+        Known {
+            session,
+            name,
+            counts,
         }
+    }
+    /// What has the name already, or this one from now on.
+    fn finds<H: Level>(
+        &self,
+        at: &mut At<'_, H>,
+        room: NameRoom<S>,
+        new: &Ref<Waitable<S>>,
+    ) -> Option<Ref<Waitable<S>>> {
+        let there = self.session.names.with(at, |all, _| {
+            if let Some(named) = all.0.get_mut(&self.name) {
+                named.known = named.known.saturating_add(1);
+                return Some(named.its.clone());
+            }
+            let its = new.clone();
+            let before = all
+                .0
+                .insert(room, self.name.clone(), Named { its, known: 1 });
+            check(before.is_none(), "two objects have the same name");
+            None
+        });
+        self.counts.with(at, |counts, _| *counts = Counts::Yes);
+        there
+    }
+}
+impl<S: Sys> Pooled for Known<S> {
+    fn last(&mut self, at: &mut At<'_, Drain>) {
+        if let Counts::NotYet = self.counts.with(at, |counts, _| *counts) {
+            return;
+        }
+        // The object may go with its name, and does so after the hold.
+        let _gone = self.session.names.with(at, |all, _| {
+            let named = must(all.0.get_mut(&self.name), "a name goes before its handles");
+            named.known = named.known.saturating_sub(1);
+            let is_last = named.known == 0 && !wrong!(ANameOutlivesItsHandles);
+            is_last.then(|| all.0.take(&self.name)).flatten()
+        });
     }
 }
 
@@ -403,45 +429,52 @@ fn comes<S: Sys>(
     owner: Option<ThreadNr>,
 ) -> Result<(NtHandle, bool), Early> {
     let at = &mut cx.at;
-    let mut name_room = match &name {
-        Some(_) => Some(NameRoom::new(at)?),
+    let kind = me.process.kind;
+    let room = Room::new(at)?;
+    let named = match &name {
+        Some(name) => {
+            let known = Known::new(me.process.session.clone(), name.clone());
+            Some((NameRoom::new(at)?, Ref::new(at, &kind.known, known)?))
+        }
         None => None,
     };
-    let mut room = Some(Room::new(at)?);
-    let (mutex, entry) = made(at, owner, name.clone())?;
-    let mutex = Ref::new(at, &me.process.kind.waitables, mutex)?;
-    let done = me.process.handles.with(at, |all, _| {
-        let slot = all.free()?;
-        let there = name.as_ref().and_then(|name| all.names.get(name));
-        let was_there = there.is_some();
-        if !was_there
-            && let Some(name) = &name
-            && let Some(room) = name_room.take()
-        {
-            all.names.add(room, name.clone(), mutex.clone())
-        }
-        let its = Object::Waitable(there.unwrap_or_else(|| mutex.clone()));
-        let room = must(room.take(), "only this takes it");
-        Ok((all.put(room, slot, its), was_there))
-    });
+    let (mutex, entry) = made(at, owner)?;
+    let mutex = Ref::new(at, &kind.waitables, mutex)?;
+    let (there, known) = match named {
+        Some((room, known)) => (known.finds(at, room, &mutex), Some(known)),
+        None => (None, None),
+    };
+    let was_there = there.is_some();
     // Its gate says since the beginning that this thread has it. So nobody could take it in between.
-    if let (Ok((_, false)), Some(entry)) = (&done, entry) {
+    let is_owned = !was_there && entry.is_some();
+    if let Some(entry) = entry
+        && !was_there
+    {
         me.itself().has(at, &mutex, entry)
     }
-    done
+    let its = Object::Waitable(there.unwrap_or_else(|| mutex.clone()), known);
+    match (me.process.handles).with(at, |all, _| all.add(room, its)) {
+        Ok(handle) => Ok((handle, was_there)),
+        Err(why) => {
+            // Another program may have found it by its name already.
+            if is_owned {
+                me.itself().lets_go(at, &mutex)?
+            }
+            Err(why.into())
+        }
+    }
 }
 /// If it has an owner, that one gets the entry too.
 fn made<S: Sys, H: MayAllocate>(
     at: &mut At<'_, H>,
     owner: Option<ThreadNr>,
-    name: Option<ObjectName<S>>,
 ) -> Result<(Waitable<S>, Option<Entry<S>>), TakeError> {
     let (its, entry) = Mutex::new(Entry::new(at)?, owner);
-    Ok((Waitable::mutex(its, name), entry))
+    Ok((Waitable::mutex(its), entry))
 }
-/// One that nobody has yet, and that has no name.
+/// One that nobody has yet.
 pub(crate) fn free<S: Sys, H: MayAllocate>(at: &mut At<'_, H>) -> Result<Waitable<S>, TakeError> {
-    made(at, None, None).map(|(its, _)| its)
+    made(at, None).map(|(its, _)| its)
 }
 /// `ReleaseMutex`: a handle.
 pub(crate) fn let_go<S: Sys>(
