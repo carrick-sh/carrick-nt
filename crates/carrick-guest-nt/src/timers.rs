@@ -6,13 +6,14 @@
 //!
 //! [`Setting`] has the rules, and knows nothing of the kernel. So a test takes it through every order of what two CPUs can do at once.
 use crate::{
+    clock::Times,
     nt::Nt,
     regs::NtRegs,
     shares::Share,
     waits::{After, Is, Signal},
 };
 use carrick_arch::Arch;
-use carrick_kernel::{AllIdle, Cx, Finding, Kernel, Moment, Now};
+use carrick_kernel::{AllIdle, Container, Cx, Finding, Kernel, Moment};
 use carrick_mem::{Pooled, Ref, Sys, TakeError};
 use carrick_sync::{
     At, Clock, Drain, Gate, Law, Level, Locked, MayWaitForever, MembersL, Node, ObjectL, Owed,
@@ -94,11 +95,8 @@ pub(crate) fn tell<S: Sys>(cx: &mut Cx<'_, S>)
 where
     <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
 {
-    let Now { since_zero, wall } = cx.kernel().now();
-    // More than that is 58,000 years.
-    let run = u64::try_from(since_zero.as_nanos() / 100).unwrap_or(u64::MAX);
-    let wall = wall.0.div_euclid(100).saturating_add(First::TO_1970);
-    cx.regs().gives([run, wall.cast_unsigned()])
+    let Times { run, wall } = cx.kernel().now().into();
+    cx.regs().gives([run, wall])
 }
 
 /// A timer's place in a clock. Each CPU has a clock of its own.
@@ -173,6 +171,8 @@ pub(crate) struct Timer<S: Sys> {
     pub(crate) signal: Gate<Signal<S>, ObjectL, S>,
     set: Locked<Setting<&'static Timers<S>>, MembersL, S>,
     node: Node<Clock, TimerL, S>,
+    /// Whose programs hear of it.
+    container: Ref<Container<S>>,
     /// Its place among those that there may be.
     _share: Ref<Share<S>>,
 }
@@ -223,6 +223,7 @@ impl<S: Sys> Timer<S> {
     pub(crate) fn new<H: MayWaitForever>(
         kind: &'static Nt<S>,
         at: &mut At<'_, H>,
+        container: Ref<Container<S>>,
         after: After,
     ) -> Result<Option<Ref<Timer<S>>>, TakeError> {
         let Some(share) = kind.new_place(at)? else {
@@ -232,6 +233,7 @@ impl<S: Sys> Timer<S> {
             signal: Gate::new(Signal::new(Is::NotSet, after)),
             set: Locked::new(Setting::NOT_SET),
             node: Node::new(),
+            container,
             _share: share,
         };
         Ref::new(at, &kind.timers, its).map(Some)
@@ -258,9 +260,9 @@ impl<S: Sys> Timer<S> {
 impl<S: Sys> Timed for Timer<S> {
     type P = S;
     type Ref = Ref<Self>;
-    /// No program of ours reads the time from a page. Each asks the kernel, and nothing is older there than what a timer says.
+    /// Its container's. Whoever waited for it may read the time from its page next, and must find nothing earlier there.
     fn owed(&self) -> Option<&Owed<S>> {
-        None
+        (!wrong!(ATimersTimeIsNotNoted)).then(|| self.container.owed())
     }
     fn time_is_over(this: &Ref<Self>, at: &mut At<'_, Drain>, now: Ticks) {
         this.set.with(at, |set, at| {

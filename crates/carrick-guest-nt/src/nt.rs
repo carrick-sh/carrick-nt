@@ -1,5 +1,6 @@
 //! What the kernel knows of NT: how a program starts, and how it ends.
 use crate::{
+    clock::Face,
     door, exception,
     files::{CurrentFolder, File},
     handlers::Handlers,
@@ -46,6 +47,8 @@ pub struct Nt<S: Sys> {
     pub(crate) timers: Pool<Timer<S>>,
     pub(crate) timers_there: Locked<There, ObjectL, S>,
     watchers: Watchers<S>,
+    /// One for each container.
+    clocks: ClockPages<S, Face>,
 }
 impl<S: Sys> Nt<S> {
     pub fn new(kinds: &Kinds<S>, at: &mut At<'_, Top>) -> Result<Self, TakeError> {
@@ -61,6 +64,7 @@ impl<S: Sys> Nt<S> {
             timers: Pool::listed::<S, _>(at)?,
             timers_there: Locked::new(There::NONE),
             watchers: Watchers::new(kinds, at)?,
+            clocks: kinds.clock_pages(),
         })
     }
     /// It has no thread yet. A function of its own, because each part of it is on the stack before it's in its place.
@@ -83,6 +87,7 @@ impl<S: Sys> Nt<S> {
             handlers: Locked::new(Handlers::none()),
             tables: Locked::new(Tables::none()),
             regions: Locked::new(Regions::none()),
+            clock: self.clocks.new_page(at)?,
             ending: Locked::new(Ending::NOT_YET),
             busy: Locked::new(Busy::FIRST),
             turn: turns::new(at, &self.waitables)?,
@@ -217,7 +222,9 @@ where
         }
     }
     fn load(&self, cx: &mut Cx<'_, S>, what: &Launch<S>) -> Result<(), StartError> {
-        load::load(cx, what, &self.process.regions, self.number)
+        let process = &self.process;
+        let clock = &process.clock;
+        load::load(cx, what, &process.regions, self.number, clock)
     }
     fn syscall(&self, cx: &mut Cx<'_, S>, _: u16) {
         door::enter(cx, self)
@@ -263,6 +270,8 @@ pub(crate) struct NtProcess<S: Sys> {
     pub(crate) tables: Locked<Tables<S>, ObjectL, S>,
     /// Which addresses belong together. Nobody changes them but in a change of its space.
     pub(crate) regions: memory::Kept<S>,
+    /// Its container's page with the time.
+    clock: ClockMemory<S, Face>,
     pub(crate) ending: Locked<Ending, ObjectL, S>,
     pub(crate) busy: Locked<Busy, ObjectL, S>,
     /// A mutex. Whoever has it may hear that a thread or the program begins or ends ([`turns`]).
@@ -420,6 +429,9 @@ impl<S: Sys> ProcessRole<S> for NtProcess<S> {
             core::mem::replace(its, Regions::none())
         });
         go(last, its.apart())
+    }
+    fn clock_page(&self) -> Option<Ref<ClockPage<S>>> {
+        (!wrong!(TheClockStands)).then(|| self.clock.page())
     }
     /// It can't be asked, only killed. NT would start a new thread in the process for it, and the kernel starts none by itself yet.
     fn ask(&self, _: &mut At<'_, Top>, _: Ask) {}

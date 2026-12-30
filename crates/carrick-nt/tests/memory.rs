@@ -495,15 +495,17 @@ fn a_protection_may_take_its_own_answer_away() {
 #[test]
 fn more_room_than_memory() {
     const LONG: u64 = 1 << 30;
+    // Below 4 GiB there isn't so much behind the other places: the page with the time lies there.
+    const FAR: u64 = 1 << 32;
     let port = 16;
     alone(move || {
         let machine = machine(1);
         let all = [
-            allocate(AT, LONG, BOTH, WRITE),
+            allocate(FAR, LONG, BOTH, WRITE),
             asks(NtServiceId::MakesPort, []),
             asks(NtServiceId::PutsPacket, [port, 1, 2, 3]),
-            read(AT, LONG),
-            asks(NtServiceId::TakesPackets, [port, AT, LONG / 32, 0]),
+            read(FAR, LONG),
+            asks(NtServiceId::TakesPackets, [port, FAR, LONG / 32, 0]),
         ];
         let what = LaunchSpec {
             stdin: Stdin::Bytes(b"abc".to_vec()),

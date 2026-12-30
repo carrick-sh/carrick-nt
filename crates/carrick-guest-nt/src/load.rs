@@ -1,6 +1,7 @@
 //! How a program gets into its space. The host has laid it out: here is only a list of parts. Their bytes are in a file that all launches of the
 //! program share, and a few come with the launch.
 use crate::{
+    clock::{self, Face},
     door::range,
     memory::{self, Kept, Kind},
     regs::NtRegs,
@@ -8,7 +9,7 @@ use crate::{
 };
 use carrick_arch::{Arch, Rights, UserVa};
 use carrick_files::{Asker, FileEnd, Name, Node, ReadEnd};
-use carrick_kernel::{Cx, Launch};
+use carrick_kernel::{ClockMemory, Cx, Launch};
 use carrick_mem::{AccessError, Sys, Transfer};
 use carrick_nt_abi::{PageKind, Protection};
 use carrick_nt_payload::{FileLen, Image, PROGRAM, Part, Region, Stretch};
@@ -38,12 +39,16 @@ pub(crate) fn load<S: Sys>(
     what: &Launch<S>,
     regions: &Kept<S>,
     number: ThreadNr,
+    clock: &ClockMemory<S, Face>,
 ) -> Result<(), StartError>
 where
     <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
 {
     let image = Image::read(&what.payload).ok_or(REFUSED)?;
     let file = file(cx, what, &image)?;
+    if !wrong!(NobodySeesTheClock) {
+        clock::load(cx, regions, clock)?
+    }
     for part in image.parts() {
         put(cx, regions, &file, (&image, &part))?
     }

@@ -63,7 +63,8 @@ impl Shared for OurTimers {
             return Err(StartError::BadProgram);
         };
         let new = |cx: &mut Cx<'_, S>| {
-            let new = Timer::new(&self.nt, &mut cx.at, After::IsReset)?;
+            let container = cx.process().container().clone();
+            let new = Timer::new(&self.nt, &mut cx.at, container, After::IsReset)?;
             let new = new.map(|its| Ref::new(&mut cx.at, &self.nt.waitables, Waitable::of(its)));
             new.transpose()
         };
@@ -115,7 +116,8 @@ impl Shared for OurTimers {
                 while let Ok(frame) = memory.frames.take(&mut cx.at) {
                     frames.push(frame)
                 }
-                let asks = || Timer::new(&self.nt, &mut cx.at, After::IsReset);
+                let container = cx.process().container().clone();
+                let asks = || Timer::new(&self.nt, &mut cx.at, container.clone(), After::IsReset);
                 let asked = std::iter::repeat_with(asks).take(MOST_TIMERS as usize);
                 let asked: Vec<_> = asked.collect();
                 let refused = asked.iter().filter(|made| made.is_err()).count();

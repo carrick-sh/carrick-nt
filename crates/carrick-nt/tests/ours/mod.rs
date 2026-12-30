@@ -22,7 +22,7 @@ pub const DATA_PAGES: usize = 128;
 pub fn place(at: u64) -> UserVa {
     UserVa::new(at).expect("in a program's half")
 }
-fn pages(at: u64, pages: usize) -> VaRange {
+pub fn pages(at: u64, pages: usize) -> VaRange {
     VaRange {
         start: place(at),
         pages: Pages(pages),
@@ -69,6 +69,18 @@ pub fn program_with(
     data_pages: usize,
     files: &Folder,
 ) -> LaunchSpec {
+    let its = pages(DATA, data_pages);
+    program_at(code, hears, entry, thread, (its, data), files)
+}
+/// The same, and its data lies there.
+pub fn program_at(
+    code: &[u8],
+    hears: &[u8],
+    entry: u64,
+    thread: u64,
+    (its, data): (VaRange, &[u8]),
+    files: &Folder,
+) -> LaunchSpec {
     let block = [0u64, 0, 0, 0, 0, 0, thread];
     let part = |pages, bytes| Laid {
         pages,
@@ -90,7 +102,7 @@ pub fn program_with(
     let mut parts = [
         may_run(pages(CODE, 1), code),
         may_run(pages(HEARS, 1), hears),
-        part(pages(DATA, data_pages), data),
+        part(its, data),
         of_the_thread(pages(STACK, 16), &[]),
         of_the_thread(pages(thread, 1), bytes_of(&block)),
     ];

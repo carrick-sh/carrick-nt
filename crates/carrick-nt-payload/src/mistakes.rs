@@ -2,6 +2,8 @@
 carrick_wire::mistakes! {
     /// Two parts may have the same page.
     PartsMayOverlap => ["carrick-nt-payload tests::parts_come_one_behind_the_other" says "a part begins inside of another"];
+    /// A part lies where the kernel shows the time.
+    APartLiesOnTheClock => ["carrick-nt-payload tests::nothing_lies_on_the_clock" says "a part lies on the clock"];
     /// What follows the last part is nobody's, and nobody says so.
     LeftOverPasses => ["carrick-nt-payload tests::any_cut_is_no_image" says "with a byte left over"];
     /// Two parts have the same bytes of the launch, and others have none.

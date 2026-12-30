@@ -576,7 +576,8 @@ where
     } else {
         After::IsReset
     };
-    let its = Timer::new(me.process.kind, &mut cx.at, after);
+    let container = cx.process().container().clone();
+    let its = Timer::new(me.process.kind, &mut cx.at, container, after);
     let its = its?.ok_or(NtStatus::STATUS_INSUFFICIENT_RESOURCES)?;
     gets_a_handle(cx, me, Waitable::of(its))
 }

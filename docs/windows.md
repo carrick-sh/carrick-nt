@@ -63,7 +63,8 @@ A program sees something else here than on real Windows, and it's meant to be so
 - **A timer can't have a name, and can't call a function of the program's.** For both it says that nobody has written it.
 - **Nothing sleeps that a timer could wake up.** `SetWaitableTimer` then says yes, and its last error is `ERROR_NOT_SUPPORTED`, as Microsoft's page describes it for such a computer.
 - **The machine is on UTC, and the zone is called `UTC`.** Whoever starts a machine can't say another zone yet. Windows has a longer name for each zone (`machine_says.json`). Go would look for that one in the registry, which isn't there, and knows ours at once. `GetDynamicTimeZoneInformation` says `UTC` for the registry's name too, and ICU knows that one.
-- **Each look at a clock is a call of the kernel.** On Windows a program reads the time from a page. That costs time and changes no answer. Go reads that page by itself and doesn't run here yet.
+- **`GetSystemTimeAsFileTime` and its like ask the kernel each time.** On Windows they read a page. That costs time and changes no answer.
+- **The page with the time (`KUSER_SHARED_DATA`, at `0x7ffe0000`) has only `InterruptTime` and `SystemTime`,** as programs in Go read them. Everything else in it is 0. The two are a millisecond old at most when a call comes back, and about 4 ms while a program only computes.
 
 ## Libraries
 - **All libraries are there from the program's first step, and stay to its end:** ours, and those that a file names in its list of imports. `LoadLibraryW` only looks for one, and `FreeLibrary` says yes and changes nothing. This way nobody loads anything while the program runs, and a program can't load a file yet that no list names. So `GetModuleHandleW` finds `bcryptprimitives.dll` at once. On Windows a program has to load it first (`more_answers.json`).
@@ -228,6 +229,7 @@ We chose these, and real Windows may do something else.
 - A function that hears of the program's end has an exception, and a function that is asked or cleaned up because of it has a second one. That stays in the function too, and the program ends with its own code.
 - `GetCurrentThread()` in a list for `WaitForMultipleObjects` is the thread itself, as in a wait for one object.
 - A program's file is one region, with all that lies between two of its parts. Nobody may touch what is there.
+- `VirtualFree`, `VirtualProtect` and `MEM_COMMIT` for the page with the time say that nobody has written it. Windows was only asked to read and to write it (`memory_rules.json`).
 - `VirtualProtect` with write-copy for a page of a program's file says that nobody has written it. For other pages it's refused, and Windows was asked about those.
 - A program can give back the block of its process and its parameters. Our libraries read both, so its next call can fail then.
 - `VirtualProtect` can open the pages below a stack that nobody may touch. A thread that needs more than its stack finds memory there then.
