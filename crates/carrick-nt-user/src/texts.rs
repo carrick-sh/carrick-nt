@@ -20,11 +20,20 @@ pub enum Into {
     Narrow,
 }
 impl Into {
-    /// `MB_ERR_INVALID_CHARS`, and `WC_ERR_INVALID_CHARS`. Neither has another one with UTF-8.
+    /// `MB_ERR_INVALID_CHARS`, and `WC_ERR_INVALID_CHARS`.
     fn strict(self) -> u32 {
         match self {
             Into::Wide => 8,
             Into::Narrow => 0x80,
+        }
+    }
+    /// All others that winnls.h names. Microsoft's page says that UTF-8 takes none of them. Windows takes each one that `text_flags.exe` asked about, and they change nothing.
+    fn others(self) -> u32 {
+        match self {
+            // `MB_PRECOMPOSED`, `MB_COMPOSITE` and `MB_USEGLYPHCHARS`.
+            Into::Wide => 1 | 2 | 4,
+            // `WC_DISCARDNS`, `WC_SEPCHARS`, `WC_DEFAULTCHAR`, `WC_COMPOSITECHECK` and `WC_NO_BEST_FIT_CHARS`.
+            Into::Narrow => 0x10 | 0x20 | 0x40 | 0x200 | 0x400,
         }
     }
 }
@@ -53,18 +62,25 @@ impl Rewrite {
         if ![0, 1, 3, CODE_PAGE].contains(&page) {
             return Err(Win32Error::INVALID_PARAMETER);
         }
-        if how & !into.strict() != 0 {
+        // Without a text the flags don't matter (`text_rules.json`).
+        if len == 0 {
+            return Err(Win32Error::INVALID_PARAMETER);
+        }
+        if how & !(into.strict() | into.others()) != 0 {
             return Err(Win32Error::INVALID_FLAGS);
         }
         let room = usize::try_from(room).map_err(|_| Win32Error::INVALID_PARAMETER)?;
         let length = match usize::try_from(len) {
-            Ok(0) => return Err(Win32Error::INVALID_PARAMETER),
             Ok(len) => Length::Units(len),
             Err(_) => Length::ToItsZero,
         };
         Ok(Rewrite {
             length,
-            strict: how != 0,
+            strict: if wrong!(EveryFlagIsStrict) {
+                how != 0
+            } else {
+                how & into.strict() != 0
+            },
             room: (room > 0).then_some(room),
         })
     }

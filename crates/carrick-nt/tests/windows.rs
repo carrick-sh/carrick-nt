@@ -12,8 +12,8 @@ use carrick_conformance_nt::{
         LEFT_TWICE, LIBRARY_NAMES, LIST_FAILS, MEMORY_PAGES, MORE_ANSWERS, MUTEX_EDGES,
         NULL_DEVICE, ODD_UNWINDS, ONE_AT_A_TIME, RETURNS, RUNTIME_CALLS, RUST_ASKS, RUST_NAMES,
         SECTION_WAITS, SLOT_ENDS, SLOT_EXITS, SLOT_FREES, SLOT_LEAVES, SLOT_OTHERS, SMALL_ANSWERS,
-        START_STATE, TEXT_RULES, THREAD_RULES, THREAD_STOPS, TIMER_RULES, TLS_RULES, UNWINDING,
-        WHAT_FOLLOWS, WIDE_EXIT, WINSOCK_START, WRITE_EDGES, root,
+        START_STATE, TEXT_FLAGS, TEXT_RULES, THREAD_RULES, THREAD_STOPS, TIMER_RULES, TLS_RULES,
+        UNWINDING, WHAT_FOLLOWS, WIDE_EXIT, WINSOCK_START, WRITE_EDGES, root,
     },
     receipt::OracleReceipt,
 };
@@ -194,20 +194,8 @@ const NUL_DIFFERS: Exceptions = &[
     ],
     ["delete it: 0 error 2\r\n", "delete it: 0 error 5\r\n"],
 ];
-/// Two flags for other code pages, and a letter of the program's own.
+/// A letter of the program's own for what can't be written.
 const TEXTS_DIFFER: Exceptions = &[
-    [
-        "a flag for other code pages: 0 error 1004 [2d, 2d, 2d, 2d, 2d, 2d, 2d, 2d]\r\n",
-        "a flag for other code pages: 2 error 777 [61, e9, 2d, 2d, 2d, 2d, 2d, 2d]\r\n",
-    ],
-    [
-        "two things wrong: no bytes, and a flag: 0 error 1004 [2d, 2d, 2d, 2d, 2d, 2d, 2d, 2d]\r\n",
-        "two things wrong: no bytes, and a flag: 0 error 87 [2d, 2d, 2d, 2d, 2d, 2d, 2d, 2d]\r\n",
-    ],
-    [
-        "a flag for other code pages: 0 error 1004 [2d, 2d, 2d, 2d, 2d, 2d, 2d, 2d, 2d, 2d, 2d, 2d]\r\n",
-        "a flag for other code pages: 1 error 777 [61, 2d, 2d, 2d, 2d, 2d, 2d, 2d, 2d, 2d, 2d, 2d]\r\n",
-    ],
     [
         "with a letter of the program's instead: 0 error 87\r\n",
         "with a letter of the program's instead: 1 error 777\r\n",
@@ -968,6 +956,13 @@ fn an_odd_unwind_goes_as_on_windows() {
 #[test]
 fn a_text_has_the_edges_of_windows() {
     differs(&TEXT_RULES, "text_rules", ALL_OF_THEM, TEXTS_DIFFER)
+}
+/// Which flags each code page takes, with a good and a damaged text. Nobody has written Western European (1252), so that part doesn't count (`docs/windows.md`).
+#[test]
+fn a_text_takes_the_flags_of_windows() {
+    let counts: Counts = |line| !line.starts_with("code page 1252,");
+    let nothing = Folder::default();
+    in_part(&TEXT_FLAGS, "text_flags", How::Exited, &[], nothing, counts)
 }
 /// Which names a mutex can have, who gets it after its owner has gone, and how often it's let go.
 ///
