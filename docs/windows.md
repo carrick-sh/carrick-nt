@@ -236,6 +236,7 @@ How a pipe fills up, when a write is over, and what each end hears of the other 
 - **What a program has of the memory** (`GetProcessMemoryInfo`) is counted in pages that are there, and what it has taken is all that our kernel holds for it. A page that lies in the image with its files, as those of its code do, is only in the first number. So the second one can be the smaller one. The numbers about Windows' two pools are 0, and nobody knows the most that a program had taken at one time: that says what it has now. The newest form of the answer, with 96 bytes, isn't written: whoever has room for it gets 80 (`node_reads-memory.json`).
 - **`GetProcessIoCounters` counts reads and writes that were done,** and says 0 for all other calls. A list of a folder or an opened file counts nowhere.
 - **A list that threads share (`SLIST_HEADER`) can be added to, and taken as a whole.** Nobody can take one entry alone or ask how many there are. Microsoft's C++ library in Node's program does neither.
+- **`GetLocalTime` says the same as `GetSystemTime`,** because the machine is on UTC, as `GetTimeZoneInformation` says.
 - **Every code page is UTF-8.** `GetACP` and `GetConsoleOutputCP` say 65001, as the Windows of our recordings does (`rust_asks.json`). `MultiByteToWideChar` and `WideCharToMultiByte` know no other one, and say error 87.
 - **Nothing uses what a thread keeps free with `SetThreadStackGuarantee`.** It finds there what it has set. All of our stacks are there from the beginning, and a thread that needs more has an exception and no room to handle it.
 - **Nobody can look into a program,** so `IsDebuggerPresent` always says no.
@@ -373,6 +374,13 @@ We chose these, and real Windows may do something else.
 - If the function of `InitOnceExecuteOnce` says with `InitOnceComplete` that the work has failed, and then returns that it has failed, the program ends, as it does if the two say different things (`late_wakes-failed.json`, `late_wakes-denies.json`). Nobody has asked Windows what it does if both say the same.
 - If the function of `InitOnceExecuteOnce` gives a result whose lowest two bits aren't zero, the call says no with error 87, and the next thread may do the work.
 - A thread that leaves a critical section that it hasn't entered takes one entry away from whoever has it. If that was the last one, the section is free. Microsoft's page only says that this is an error.
+
+- **`CompareStringOrdinal`** (`node_small.exe` asks, and there is no recording yet):
+  - Which letters are the same but for their size comes from the table that names of files have too, and that one is Rust's. Microsoft's page speaks of "the operating system uppercase table", and Windows' may have other letters in it, above all for scripts that Unicode has got lately. So `ı` and `I` are two letters here, as they are in names of files (`file_rules.json`), and so are both halves of a letter of two units.
+  - A length below 0 other than -1 is error 87, and so is null, also with the length 0.
+  - The zero behind a text of the length -1 isn't a part of it. So a text that has it with its length comes behind one that hasn't.
+- `GetTickCount64` goes on in steps of one millisecond. Microsoft's page speaks of 10 to 16. It begins with 0 when the machine starts, and all programs of a machine see the same count.
+- `GetTickCount64`, `GetSystemTime` and `GetLocalTime` leave the last error as it was. A place for the time that isn't there gives an exception.
 
 ## Windows has answered, and we differ
 No program on our way needs one of these. The libraries of Go and Rust use none of them. Nobody has looked through Node and Chrome for them yet. A test names each line that differs (`windows.rs`).

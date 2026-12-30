@@ -1,8 +1,8 @@
 //! What a program hears of its machine (`node_prints.json`).
 use carrick_nt_abi::{MemoryStatus, ProcessUse, SystemTime, Win32Error};
 use carrick_nt_user::{
-    Speaks, has_room, language, letters_of_place, memory_counters, memory_status, opens_key,
-    pipe_becomes, place_of_user, processors, system_time,
+    Speaks, has_room, language, letters_of_place, memory_counters, memory_status, milliseconds,
+    opens_key, pipe_becomes, place_of_user, processors, system_time,
 };
 
 #[test]
@@ -128,6 +128,20 @@ fn nobody_has_said_where_the_user_is() {
     );
     let name = letters_of_place(here, 8);
     assert_eq!(name, Err(Win32Error::INVALID_FLAGS), "another question");
+}
+#[test]
+fn a_machine_has_run_for_milliseconds() {
+    const SECOND: u64 = 10_000_000;
+    for (run, expected, what) in [
+        (0, 0, "nothing yet"),
+        (9_999, 0, "nearly a millisecond"),
+        (10_000, 1, "a millisecond"),
+        (SECOND, 1000, "a second"),
+        // A count of 32 bits would have begun again.
+        (50 * 86_400 * SECOND, 4_320_000_000, "50 days"),
+    ] {
+        assert_eq!(milliseconds(run), expected, "{what}");
+    }
 }
 /// Each day of 800 years, beside a calendar that goes on day by day.
 #[test]

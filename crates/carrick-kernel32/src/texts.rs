@@ -3,7 +3,7 @@
 //! What a text becomes is in `carrick-nt-user`, where it can be tested. Here are the calls.
 use crate::{gives, taken, text, SetLastError};
 use carrick_nt_abi::{GuestVa, Win32Error};
-use carrick_nt_user::{Into, Length, ObjectName, Rewrite, CODE_PAGE};
+use carrick_nt_user::{Compare, Into, Length, ObjectName, Rewrite, CODE_PAGE};
 
 /// Each unit of a text, as it lies there. A program may change it at the same time, so each is read only once.
 ///
@@ -112,6 +112,35 @@ pub unsafe extern "system" fn lstrlenW(its: *const u16) -> i32 {
         return 0;
     }
     i32::try_from(text(its).len()).unwrap_or(i32::MAX)
+}
+
+/// Which of two texts comes first, by the numbers of their units. If somebody wants large and small letters to be the same, they are so by the table that names of
+/// files have too.
+///
+/// Who calls it: libuv, SQLite, OpenSSL and the writer of reports in Node v26.15.1, for names of files and of variables.
+///
+/// Citations:
+/// - Microsoft Learn: CompareStringOrdinal function
+///
+/// # Safety
+/// Both texts have to be there, as long as they are said to be, or null.
+#[no_mangle]
+pub unsafe extern "system" fn CompareStringOrdinal(
+    one: *const u16,
+    one_len: i32,
+    other: *const u16,
+    other_len: i32,
+    any_size: i32,
+) -> i32 {
+    let its = if one.is_null() || other.is_null() {
+        Err(Win32Error::INVALID_PARAMETER)
+    } else {
+        Compare::of(one_len, other_len, any_size)
+    };
+    or_none(its.map(|its| {
+        its.texts(units(one, its.one), units(other, its.other))
+            .as_i32()
+    }))
 }
 
 /// Room for a name: `MAX_PATH`.
