@@ -7,6 +7,10 @@ use carrick_nt_abi::{
 use carrick_wire::wrong;
 
 const POINT: u16 = b'.' as u16;
+/// "C:\Windows\system32", as Windows writes it itself (`library_names.json`).
+///
+/// Bare: a folder's name, without the last `\`.
+pub const SYSTEM_FOLDER: &[u8] = br"C:\Windows\system32";
 
 /// How somebody asks a library for a function.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -175,12 +179,7 @@ pub fn means(wanted: &[u16], path: &[u16]) -> bool {
     } else {
         path.get(name(path)..)
     };
-    let has_point = wanted.get(at..).is_some_and(|name| name.contains(&POINT));
-    let ending: &[u8] = if has_point || wrong!(EveryNameIsWhole) {
-        b""
-    } else {
-        b".dll"
-    };
+    let ending = its_ending(wanted.get(at..).unwrap_or_default());
     let ending = ending.iter().map(|byte| u16::from(*byte));
     let wanted = if is_a_path {
         wanted
@@ -189,6 +188,28 @@ pub fn means(wanted: &[u16], path: &[u16]) -> bool {
     };
     let wanted = large_name(wanted.iter().copied().chain(ending));
     its.is_some_and(|its| !its.is_empty() && wanted.eq(large_name(its.iter().copied())))
+}
+/// What follows a file's name that has no point.
+///
+/// Bare: what a program has written, in UTF-16.
+pub fn its_ending(name: &[u16]) -> &'static [u8] {
+    if name.contains(&POINT) || wrong!(EveryNameIsWhole) {
+        b""
+    } else {
+        b".dll"
+    }
+}
+/// Whether a library that a program loads by its name alone may lie beside the program. Microsoft's own library for C counts only from Windows' folder, as for a file's list of imports.
+///
+/// Bare: what a program has written, in UTF-16.
+pub fn may_lie_beside(name: &[u16]) -> bool {
+    let whole = |its: &str| {
+        name.iter()
+            .copied()
+            .map(small)
+            .eq(its.bytes().map(u16::from))
+    };
+    !(whole("ucrtbase.dll") || whole("ucrtbase")) || wrong!(ALateRuntimeBesideItCounts)
 }
 /// What is behind each of the names that [`is_a_set`] knows.
 pub const BEHIND_THE_SETS: &str = "kernelbase.dll";

@@ -58,4 +58,14 @@ carrick_wire::mistakes! {
     NoZerosFollow => ["carrick-pe-loader an_empty_list_may_lie_behind_the_files_bytes" says "a legal file was refused"];
     /// Each file is within the limits, and nobody adds them up.
     EachFileHasItsOwnLimit => ["carrick-nt libraries::tests::all_files_have_one_limit" says "one library too many"];
+    /// A library says that it can only lie in one place, and lies in another one.
+    EveryLibraryCanMove => ["carrick-nt libraries::tests::nothing_is_left_out_without_a_word" says "it can't lie elsewhere"];
+    /// A library has no list of relocations and doesn't say so, and lies elsewhere without a word.
+    NoListSaysNothing => ["carrick-nt libraries::tests::nothing_is_left_out_without_a_word" says "nobody knows what to change in it"];
+    /// A part of a library should be the same for all processes, and each has one of its own.
+    ASharedPartIsAnyPart => ["carrick-nt libraries::tests::nothing_is_left_out_without_a_word" says "everybody has its own"];
+    /// Nobody knows the sets that `ucrtbase.dll` stands behind.
+    TheRuntimeHasNoSets => ["carrick-nt libraries::tests::some_names_mean_another_file" says "api-ms-win-crt-runtime-l1-1-0.dll is another one"];
+    /// A library is only found by its whole name.
+    ANameNeedsItsEnding => ["carrick-nt libraries::tests::some_names_mean_another_file" says "UCRTBASE is another one"];
 }

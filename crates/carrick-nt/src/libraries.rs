@@ -6,13 +6,12 @@ use crate::{BadProgram, Folder};
 use carrick_arch::PAGE;
 use carrick_nt_user::{BEHIND_THE_SETS, is_a_set, socket_function};
 use carrick_pe_loader::{
-    ExportDirectoryInfo, ExportProvider, ImportError, ImportSymbolRef, Left, Limit, NamedLibrary,
-    PeError, PeExportProvider, PeHeaders, VirtualAddress, Wanted, count_exports,
-    parse_export_directory, parse_named_libraries,
+    BadLibrary, ExportDirectoryInfo, ExportProvider, ImportError, ImportSymbolRef, Left, Limit,
+    NamedLibrary, PeError, PeExportProvider, PeHeaders, RUNTIME, VirtualAddress, Wanted,
+    count_exports, file_name, library_heads, parse_export_directory, parse_named_libraries,
 };
 use carrick_wire::wrong;
 use std::{
-    borrow::Cow,
     cell::RefCell,
     collections::{BTreeMap, BTreeSet},
     fmt,
@@ -285,45 +284,14 @@ fn start_order<'f>(first: &[usize], all: Vec<Found<'f>>) -> Vec<Found<'f>> {
 ///
 /// Bare: somebody's file.
 fn library(file: &[u8], name: &str) -> Result<PeHeaders, BadProgram> {
-    /// "IMAGE_FILE_RELOCS_STRIPPED": it "must therefore be loaded at its preferred base address".
-    const STAYS: u16 = 1;
-    /// "IMAGE_SCN_MEM_SHARED": "The section can be shared in memory."
-    const SHARED: u32 = 0x1000_0000;
-    /// "Base Relocation Table". A file without one may just have no such places, and nobody can tell.
-    const RELOCATIONS: usize = 5;
-    let its = |why: BadProgram| why.of_library(name);
-    let heads = PeHeaders::parse_as(file, Wanted::Library).map_err(|why| its(why.into()))?;
-    let says_so = heads.coff.characteristics & STAYS != 0 && !wrong!(EveryLibraryCanMove);
-    let has_list = heads.data_directory(RELOCATIONS);
-    let has_list = has_list.is_some_and(|its| its.is_present()) || wrong!(NoListSaysNothing);
-    if says_so || !has_list {
-        return Err(its(BadProgram::Fixed));
-    }
-    let mut sections = heads.sections.iter();
-    if sections.any(|its| its.characteristics & SHARED != 0) && !wrong!(ASharedPartIsAnyPart) {
-        return Err(its(BadProgram::SharedData));
-    }
-    Ok(heads)
-}
-const ENDING: &str = ".dll";
-/// Microsoft's library for C. Whoever builds an image puts it into [`SYSTEM`]. One beside the program doesn't count (`entry_points.json`).
-const RUNTIME: &str = "ucrtbase.dll";
-/// Every set of functions that begins so is a part of [`RUNTIME`].
-const RUNTIME_SETS: &str = "api-ms-win-crt-";
-/// The name of the file that is meant. One without an ending gets [`ENDING`] (`entry_points.json`).
-///
-/// Bare: names of libraries.
-fn file_name(name: &str) -> Cow<'_, str> {
-    let begins = name.get(..RUNTIME_SETS.len());
-    if begins.is_some_and(|its| its.eq_ignore_ascii_case(RUNTIME_SETS))
-        && !wrong!(TheRuntimeHasNoSets)
-    {
-        return RUNTIME.into();
-    }
-    if name.contains('.') || name.is_empty() || wrong!(ANameNeedsItsEnding) {
-        return name.into();
-    }
-    [name, ENDING].concat().into()
+    library_heads(file).map_err(|why| {
+        let its = match why {
+            BadLibrary::File(why) => why.into(),
+            BadLibrary::Fixed => BadProgram::Fixed,
+            BadLibrary::SharedData => BadProgram::SharedData,
+        };
+        its.of_library(name)
+    })
 }
 /// The name of the file that we have for it.
 fn is_ours(name: &str) -> Option<&'static str> {

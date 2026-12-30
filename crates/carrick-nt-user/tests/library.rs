@@ -1,7 +1,8 @@
 //! Libraries and functions by their names. `library_names.exe` compares the same with real Windows.
 use carrick_nt_abi::{Numbers, Win32Error, exports::ExportDirectory};
 use carrick_nt_user::{
-    Called, Finds, Found, Image, Library, Rva, fits, in_folder, is_a_set, means,
+    Called, Finds, Found, Image, Library, Rva, fits, in_folder, is_a_set, its_ending,
+    may_lie_beside, means,
 };
 use carrick_wire::bytes_of;
 
@@ -290,4 +291,19 @@ fn a_library_is_looked_for_as_on_windows() {
         let refused = Err(Win32Error::INVALID_PARAMETER);
         assert_eq!(Finds::of(flags), refused, "nobody can mean that")
     }
+}
+/// The same rule as for a file's list of imports.
+#[test]
+fn a_library_for_c_is_windows_own() {
+    let wide = |name: &str| name.encode_utf16().collect::<Vec<_>>();
+    for name in ["ucrtbase.dll", "UCRTBASE.DLL", "UcrtBase"] {
+        let may = may_lie_beside(&wide(name));
+        assert!(!may, "only Windows' own folder has it: {name}")
+    }
+    for name in ["ucrtbase2.dll", "addon.node", "a"] {
+        assert!(may_lie_beside(&wide(name)), "{name}")
+    }
+    let ending = |name: &str| its_ending(&wide(name));
+    assert_eq!(ending("addon.node"), b"", "its name is whole");
+    assert_eq!(ending("a"), b".dll")
 }
