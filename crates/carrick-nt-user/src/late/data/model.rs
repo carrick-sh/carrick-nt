@@ -6,8 +6,11 @@
 //! **Threads read without the lock,** so they can do that in the middle of a hold too. After each single change in a hold the model looks whether every thread still has its data for every library
 //! that somebody may use.
 //!
-//! **Where the code could differ, and nothing here would show it:** a hold that is cut into two, or a thread that is ended in the middle of a hold. Then the lock stays taken for good, as the heap's does.
-//! And the lock for loads is only one deep here.
+//! **The end of the program cuts a hold in two.** Whoever ends it has the lock for loads, so only a creator or a thread that ends can be in a hold then. The model ends the program after each single
+//! change that they make. What is left can still load and free.
+//!
+//! **Where the code could differ, and nothing here would show it:** `TerminateThread` in the middle of a hold. Then the lock stays taken until the program ends. And the lock for loads is only one deep
+//! here.
 extern crate std;
 use super::*;
 use std::{
@@ -18,8 +21,8 @@ use std::{
 
 type Id = usize;
 type Name = u8;
-/// The one that was there from the start. It never goes.
-const FIRST: Id = 0;
+/// So many files were there from the start. Nobody touches their words here.
+const FROM_THE_START: usize = 1;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Does {
@@ -33,6 +36,8 @@ enum Does {
     Ends,
     /// `TerminateThread`, at whatever the other one is just doing.
     Terminates(Id),
+    /// `ExitProcess`. What comes behind it is what libraries do as they hear of the end.
+    Exits,
 }
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct Library {
@@ -50,7 +55,6 @@ struct Block {
 #[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 struct List {
     words: BTreeMap<Number, Id>,
-    before: Option<Id>,
     behind: Option<Id>,
     is_there: bool,
     /// Its thread was ended by another one, before or after its first step. Or its creator was.
@@ -93,14 +97,24 @@ struct State {
     threads: Vec<Thread>,
     /// Who has the lock for loads.
     owner: Option<Id>,
+    /// The program ends, and only this one is left.
+    ends: Option<Id>,
+    /// Somebody was ended in the middle of a hold, and had the chain's lock.
+    is_cut: bool,
 }
 /// One hold of the chain's lock. After so many blocks the memory runs out.
 struct Hold<'a> {
     state: &'a mut State,
     left: Option<u32>,
     ran_out: bool,
+    /// What there was after each single change.
+    seen: Vec<State>,
 }
 impl Hold<'_> {
+    fn has_changed(&mut self) {
+        self.everybody_reads();
+        self.seen.push(self.state.clone())
+    }
     /// Another thread may read right now.
     fn everybody_reads(&self) {
         let state = &self.state;
@@ -128,6 +142,9 @@ impl Chain for Hold<'_> {
     type List = Id;
     type File = Id;
     type Block = Id;
+    fn from_the_start(&self) -> usize {
+        FROM_THE_START
+    }
     fn given(&self, number: Number) -> Option<Id> {
         self.state.given.get(&number).copied()
     }
@@ -136,7 +153,7 @@ impl Chain for Hold<'_> {
             Some(its) => self.state.given.insert(number, its),
             None => self.state.given.remove(&number),
         };
-        self.everybody_reads()
+        self.has_changed()
     }
     fn behind(&self, list: Option<Id>) -> Option<Id> {
         let its = match list {
@@ -147,18 +164,12 @@ impl Chain for Hold<'_> {
         assert!(is_there, "a list that has gone is still in the chain");
         its
     }
-    fn before(&self, list: Id) -> Option<Id> {
-        self.state.lists[list].before
-    }
     fn joins(&mut self, before: Option<Id>, behind: Option<Id>) {
         match before {
             Some(its) => self.state.lists[its].behind = behind,
             None => self.state.first = behind,
         }
-        if let Some(its) = behind {
-            self.state.lists[its].before = before
-        }
-        self.everybody_reads()
+        self.has_changed()
     }
     fn makes(&mut self, its: Id) -> Option<Id> {
         assert!(
@@ -179,7 +190,7 @@ impl Chain for Hold<'_> {
     fn gives_back(&mut self, block: Id) {
         let was = core::mem::replace(&mut self.state.blocks[block].is_there, false);
         assert!(was, "it gives a block back twice");
-        self.everybody_reads()
+        self.has_changed()
     }
     fn word(&self, list: Id, number: Number) -> Option<Id> {
         self.state.lists[list].words.get(&number).copied()
@@ -190,26 +201,47 @@ impl Chain for Hold<'_> {
             Some(block) => words.insert(number, block),
             None => words.remove(&number),
         };
-        self.everybody_reads()
+        self.has_changed()
     }
 }
 impl State {
-    /// This hold, with memory enough, and with too little for each of its blocks in turn.
+    /// This hold, with memory enough, and with too little for each of its blocks in turn. Somebody else may end the program in the middle.
     fn holds<T>(
         &self,
+        scripts: &[&[Does]],
+        me: Id,
         does: impl Fn(&mut Hold<'_>) -> T,
         then: impl Fn(&mut State, T),
     ) -> Vec<State> {
+        // The one that is left at the end takes it away. Anybody else would wait here for good.
+        let is_alone = if self.ends == Some(me) {
+            IsAlone::Yes
+        } else {
+            IsAlone::No
+        };
+        if self.is_cut && TheLock::of(is_alone) == TheLock::Waits {
+            return vec![];
+        }
+        let whole = State {
+            is_cut: false,
+            ..self.clone()
+        };
         let mut all = vec![];
         for left in (0..).map(Some) {
-            let mut its = self.clone();
+            let mut its = whole.clone();
             let mut hold = Hold {
                 state: &mut its,
                 left,
                 ran_out: false,
+                seen: vec![],
             };
             let said = does(&mut hold);
             let ran_out = hold.ran_out;
+            for mut half in hold.seen {
+                half.is_cut = true;
+                let others = (0..scripts.len()).filter(|other| *other != me);
+                all.extend(others.filter_map(|other| half.exits(scripts, other)))
+            }
             then(&mut its, said);
             all.push(its);
             if !ran_out {
@@ -217,6 +249,23 @@ impl State {
             }
         }
         unreachable!("no hold makes blocks without an end")
+    }
+    /// This thread ends the program next, if it can: it waits for the lock for loads first. Then all others are gone.
+    fn exits(&self, scripts: &[&[Does]], me: Id) -> Option<State> {
+        let its = &self.threads[me];
+        let wants = scripts[me].get(its.does) == Some(&Does::Exits);
+        if its.at != At::Between || !wants || self.owner.is_some() {
+            return None;
+        }
+        let mut then = self.clone();
+        then.threads[me].does += 1;
+        then.ends = Some(me);
+        for other in (0..scripts.len()).filter(|other| *other != me) {
+            if !matches!(self.threads[other].at, At::Nowhere | At::Gone) {
+                then.is_ended(other)
+            }
+        }
+        Some(then)
     }
     fn is_ended(&mut self, thread: Id) {
         let its = &mut self.threads[thread];
@@ -244,8 +293,12 @@ impl State {
                 let Some(does) = scripts[me].get(self.threads[me].does) else {
                     return vec![];
                 };
+                if *does == Does::Exits {
+                    return self.exits(scripts, me).into_iter().collect();
+                }
                 then.threads[me].does += 1;
                 match *does {
+                    Does::Exits => unreachable!("that was above"),
                     Does::Loads(name, yes) => then.threads[me].at = At::Loads(name, yes),
                     Does::Frees => {
                         if let Some(its) = then.threads[me].has.pop() {
@@ -271,6 +324,8 @@ impl State {
                         });
                         let list = then.lists.len() - 1;
                         all.extend(then.holds(
+                            scripts,
+                            me,
                             |hold| a_thread_comes(hold, list),
                             |state, came| {
                                 if came {
@@ -297,6 +352,8 @@ impl State {
             }
             At::Data(its, yes) => {
                 return self.holds(
+                    scripts,
+                    me,
                     |hold| a_file_comes(hold, its),
                     |state, number| {
                         state.libraries[its].number = number;
@@ -330,6 +387,8 @@ impl State {
                     Some(Going::DataGoes) => {
                         if let Some(number) = self.libraries[its].number {
                             return then.holds(
+                                scripts,
+                                me,
                                 |hold| a_file_goes(hold, number),
                                 |state, ()| state.libraries[its].number = None,
                             );
@@ -343,6 +402,8 @@ impl State {
                 then.threads[me].at = At::Between;
                 // The kernel says yes, or no.
                 let no = then.holds(
+                    scripts,
+                    me,
                     |hold| a_thread_goes(hold, list),
                     |state, ()| state.lists[list].is_there = false,
                 );
@@ -352,6 +413,8 @@ impl State {
             }
             At::Ends(list) => {
                 return self.holds(
+                    scripts,
+                    me,
                     |hold| a_thread_goes(hold, list),
                     |state, ()| {
                         state.lists[list].is_there = false;
@@ -362,21 +425,24 @@ impl State {
         }
         vec![then]
     }
-    /// What is so in every state, because no hold is half done.
+    /// What is so in every state. No hold is half done, unless the program ends.
     fn is_right(&mut self) {
         let hold = Hold {
             state: self,
             left: None,
             ran_out: false,
+            seen: vec![],
         };
         hold.everybody_reads();
         let mut chained = BTreeSet::new();
-        let (mut at, mut last) = (hold.behind(None), None);
+        let mut at = hold.behind(None);
         while let Some(list) = at {
             assert!(chained.insert(list), "the chain is a circle");
-            assert_eq!(hold.before(list), last, "the chain is torn");
-            last = Some(list);
-            at = hold.behind(last)
+            at = hold.behind(at)
+        }
+        // A block can be lost then, or a word say something for a number that is free. The program is ending.
+        if self.ends.is_some() {
+            return;
         }
         let mut found = BTreeSet::new();
         for list in &chained {
@@ -412,6 +478,9 @@ impl State {
             };
             assert!(is_done, "it waits for good");
         }
+        if self.ends.is_some() {
+            return;
+        }
         for (id, its) in self.lists.iter().enumerate().filter(|its| its.1.is_there) {
             let is_someones = self.threads.iter().any(|thread| thread.list == Some(id));
             assert!(is_someones || its.is_lost, "a list has no thread");
@@ -426,29 +495,26 @@ fn all_orders(scripts: &[&[Does]]) -> (usize, Vec<State>) {
         has: vec![],
         list,
     };
-    let number = Number::of(0).expect("the first");
     // The first thread's list comes in the same way.
     let mut first = State {
-        libraries: vec![Library {
-            name: 0,
-            number: Some(number),
-            in_memory: true,
-            in_use: true,
-        }],
+        libraries: vec![],
         blocks: vec![],
         lists: vec![List {
             is_there: true,
             ..List::default()
         }],
         first: None,
-        given: BTreeMap::from([(number, FIRST)]),
+        given: BTreeMap::new(),
         threads: vec![thread(At::Nowhere, None); scripts.len()],
         owner: None,
+        ends: None,
+        is_cut: false,
     };
     let mut hold = Hold {
         state: &mut first,
         left: None,
         ran_out: false,
+        seen: vec![],
     };
     assert!(a_thread_comes(&mut hold, 0));
     first.threads[0] = thread(At::Between, Some(0));
@@ -515,4 +581,23 @@ fn a_thread_with_data_is_terminated() {
     ]);
     let lost = |its: &State| its.lists.iter().any(|its| its.is_lost && its.is_there);
     assert!(last.iter().any(lost), "nobody was ended in the middle");
+}
+/// The program ends while another thread is in the middle of a hold. Then a library that hears of the end brings another one, and puts one away.
+#[test]
+fn the_program_ends_in_the_middle_of_a_hold() {
+    let (_, last) = all_orders(&[
+        &[
+            Makes(1),
+            Loads(1, true),
+            Exits,
+            Loads(2, true),
+            Frees,
+            Frees,
+            Loads(3, false),
+        ],
+        &[Makes(2), Ends],
+        &[Ends],
+    ]);
+    let done = |its: &State| its.threads[0].does == 7;
+    assert!(last.iter().all(done), "it doesn't come to its end");
 }

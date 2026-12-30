@@ -10,7 +10,12 @@
 //! - A **library's** loader makes a block for each list that is there. A thread that comes before this is in the chain, and one that comes after it finds the number.
 //! - A library's **memory goes after its number.** A creator has only this lock. Until the number is free it copies the library's first bytes.
 //!
-//! No function of a library ever runs under this lock. The lock for loads comes before it, and the heap's lock after it.
+//! **The chain is whole after each single store,** also in the middle of a hold: a list is complete before one store hangs it up, and one store takes it out. So it goes one way only. Whoever is
+//! left when the program ends takes the lock away from whoever had it ([`TheLock`]), and goes on with the chain as it is.
+//!
+//! Files that are there from the start have the first numbers for good, and nobody here touches those words. The thread itself fills them.
+//!
+//! No function of a library ever runs under this lock. The lock for loads comes before it, and only our kernel after it.
 //!
 //! `data/model.rs` takes these very functions through every order of a few threads.
 use carrick_wire::wrong;
@@ -36,28 +41,31 @@ impl Number {
     pub fn place(self) -> usize {
         self.0.into()
     }
-    fn all() -> impl Iterator<Item = Number> {
-        (0..Number::ALL).filter_map(Number::of)
+    /// Those for libraries that come late.
+    fn late<C: Chain>(chain: &C) -> impl Iterator<Item = Number> + use<C> {
+        (chain.from_the_start()..Number::ALL).filter_map(Number::of)
     }
 }
 
 /// Whatever the lock guards. Only whoever has it asks for any of this.
 pub trait Chain {
-    /// A thread's list. It has its words, and a place for each of its neighbours.
+    /// A thread's list. It has its words, and says which one is behind it.
     type List: Copy + PartialEq;
     /// Which bytes a file's data begins with.
     type File: Copy;
     /// One thread's data for one file.
     type Block: Copy;
+    /// How many files from the start have data. Theirs are the first numbers.
+    ///
+    /// Bare: a count.
+    fn from_the_start(&self) -> usize;
     /// Whose number it is.
     fn given(&self, number: Number) -> Option<Self::File>;
     /// It belongs to this one now, or to nobody.
     fn gives(&mut self, number: Number, to: Option<Self::File>);
     /// The list behind this one. Behind `None` is the first.
     fn behind(&self, list: Option<Self::List>) -> Option<Self::List>;
-    /// The list before this one. Before `None` is the last, but nobody asks for that.
-    fn before(&self, list: Self::List) -> Option<Self::List>;
-    /// These two are neighbours now. `None` is the chain's beginning, or its end.
+    /// The second one is right behind the first now. `None` is the chain's beginning, or its end. One store.
     fn joins(&mut self, before: Option<Self::List>, behind: Option<Self::List>);
     /// New memory with the file's first bytes in it, and zeros behind them. `None` if there is no memory.
     fn makes(&mut self, its: Self::File) -> Option<Self::Block>;
@@ -70,7 +78,8 @@ pub trait Chain {
 }
 /// A file comes, and all threads that are there get their data for it. `None` if the memory isn't there. Then nothing has changed.
 pub fn a_file_comes<C: Chain>(chain: &mut C, its: C::File) -> Option<Number> {
-    let number = Number::all().find(|number| chain.given(*number).is_none())?;
+    // If somebody was ended in the middle of a hold, a word can say something for a number that is free. Nobody reads it, and this writes over it.
+    let number = Number::late(chain).find(|number| chain.given(*number).is_none())?;
     let mut at = chain.behind(None);
     while let Some(list) = at {
         let Some(block) = chain.makes(its) else {
@@ -109,11 +118,11 @@ fn block_goes<C: Chain>(chain: &mut C, list: C::List, number: Number) {
 /// A thread will come, and this is its list: new, and empty. Whether the memory is there for all of its data. If not, the list has nothing, and hangs nowhere.
 #[must_use]
 pub fn a_thread_comes<C: Chain>(chain: &mut C, list: C::List) -> bool {
-    for number in Number::all() {
+    for number in Number::late(chain) {
         let Some(its) = chain.given(number) else {
             continue;
         };
-        if wrong!(ANewThreadHasOnlyTheFirstData) && number.0 > 0 {
+        if wrong!(ANewThreadHasOnlyTheFirstData) {
             continue;
         }
         let Some(block) = chain.makes(its) else {
@@ -124,23 +133,58 @@ pub fn a_thread_comes<C: Chain>(chain: &mut C, list: C::List) -> bool {
     }
     if !wrong!(ANewListHangsNowhere) {
         let first = chain.behind(None);
-        chain.joins(None, Some(list));
-        chain.joins(Some(list), first)
+        chain.joins(Some(list), first);
+        chain.joins(None, Some(list))
     }
     true
 }
 /// The thread has ended, or never came. Its list has nothing after this, and hangs nowhere, so its memory can go.
 pub fn a_thread_goes<C: Chain>(chain: &mut C, list: C::List) {
     if !wrong!(AListOutlivesItsThread) {
-        let (before, behind) = (chain.before(list), chain.behind(Some(list)));
-        chain.joins(before, behind)
+        leaves(chain, list)
     }
     its_data_goes(chain, list)
 }
+fn leaves<C: Chain>(chain: &mut C, list: C::List) {
+    let mut before = None;
+    while let Some(its) = chain.behind(before) {
+        if its == list {
+            let behind = chain.behind(Some(list));
+            return chain.joins(before, behind);
+        }
+        before = Some(its)
+    }
+}
 fn its_data_goes<C: Chain>(chain: &mut C, list: C::List) {
-    for number in Number::all() {
+    for number in Number::late(chain) {
         block_goes(chain, list, number)
     }
+}
+
+/// How somebody comes by the chain's lock.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TheLock {
+    /// Like any other lock.
+    Waits,
+    /// It's nobody's any more, whoever had it.
+    TakesItAway,
+}
+impl TheLock {
+    /// Whether this thread is the one that ends the program, and all others have gone. Then one of them can have had the lock, and nobody would ever give it back.
+    pub fn of(is_alone: IsAlone) -> TheLock {
+        match is_alone {
+            IsAlone::Yes if !wrong!(TheLastOneWaitsForTheLock) => TheLock::TakesItAway,
+            IsAlone::Yes | IsAlone::No => TheLock::Waits,
+        }
+    }
+}
+/// Whether all other threads of the program have gone for good.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IsAlone {
+    /// The program ends, and this thread ends it.
+    Yes,
+    /// There can be others.
+    No,
 }
 
 /// What is to do when a library goes, after its function has heard of it.
