@@ -18,7 +18,7 @@ pub(crate) mod model;
 mod once;
 pub use condition::{Alone, Condition, Holds, Shares};
 pub use lock::SmallLock;
-pub use once::{Begins, Flags, Once};
+pub use once::{After, Begins, Flags, Once};
 
 /// Who is woken.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

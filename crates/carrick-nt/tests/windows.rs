@@ -8,13 +8,13 @@ use carrick_conformance_nt::{
         ADDRESS_RULES, ADDRESS_WAITS, CALLS_FIRST, CAUGHT_ENDS, COMPLETION_PORT, CONDITION_WAITS,
         ECHO_CMDLINE_ENV, END_ASKS, END_BREAKS, END_EDGES, ENDS_BELOW, ENVIRONMENT_RULES,
         EXCEPTIONS, FAULTS, FILE_OPENS, FIRST_CALLS, HANDLER_EDGES, HANDLER_ENDS, HANDLER_LOOKS,
-        HANDLER_RULES, HEAP_RULES, HELLO_CONSOLE, Kept, LAST_WORDS, LEFT_BEHIND, LEFT_TO_RUN,
-        LEFT_TWICE, LIBRARY_NAMES, LIST_FAILS, MEMORY_PAGES, MORE_ANSWERS, MUTEX_EDGES,
-        NODE_PRINTS, NULL_DEVICE, ODD_UNWINDS, ONE_AT_A_TIME, RETURNS, RUNTIME_CALLS, RUST_ASKS,
-        RUST_NAMES, SECTION_WAITS, SLOT_ENDS, SLOT_EXITS, SLOT_FREES, SLOT_LEAVES, SLOT_OTHERS,
-        SLOT_SETS, SMALL_ANSWERS, START_STATE, TEXT_FLAGS, TEXT_RULES, THREAD_RULES, THREAD_STOPS,
-        TIMER_RULES, TLS_RULES, UNWINDING, WHAT_FOLLOWS, WIDE_EXIT, WINSOCK_START, WRITE_EDGES,
-        root,
+        HANDLER_RULES, HEAP_RULES, HELLO_CONSOLE, Kept, LAST_WORDS, LATE_WAKES, LEFT_BEHIND,
+        LEFT_TO_RUN, LEFT_TWICE, LIBRARY_NAMES, LIST_FAILS, MEMORY_PAGES, MORE_ANSWERS,
+        MUTEX_EDGES, NODE_PRINTS, NULL_DEVICE, ODD_UNWINDS, ONE_AT_A_TIME, OWN_CODE, RETURNS,
+        RUNTIME_CALLS, RUST_ASKS, RUST_NAMES, SECTION_WAITS, SLOT_ENDS, SLOT_EXITS, SLOT_FREES,
+        SLOT_LEAVES, SLOT_OTHERS, SLOT_SETS, SMALL_ANSWERS, START_STATE, TEXT_FLAGS, TEXT_RULES,
+        THREAD_RULES, THREAD_STOPS, TIMER_RULES, TLS_RULES, UNWINDING, WHAT_FOLLOWS, WIDE_EXIT,
+        WINSOCK_START, WRITE_EDGES, root,
     },
     receipt::OracleReceipt,
 };
@@ -1322,7 +1322,7 @@ fn a_slot_keeps_a_value_that_an_exception_leaves_as_on_windows() {
 fn a_value_that_is_set_while_the_slot_goes_back_is_told_as_on_windows() {
     as_recorded(&SLOT_SETS, How::Exited)
 }
-/// What Node's program calls until it has printed an answer, but for a table of its own code: the functions for that aren't there yet.
+/// What Node's program calls until it has printed an answer, but for a table of its own code: V8 never calls one of the functions that it asks for there (`RtlGrowFunctionTable`), and `own_code.exe` has the others.
 ///
 /// Three things are others here, each with its reason in `docs/windows.md`.
 #[test]
@@ -1361,6 +1361,57 @@ fn a_program_has_what_node_asks() {
         assert_eq!((its.end.how, its.end.code), (How::Exited, 0));
         nothing_is_left(machine);
     })
+}
+/// Code that a program has written itself, with a table of its functions, as V8 makes it: who is found there, who is asked about an exception, and which ranges can be beside each other.
+#[test]
+fn a_programs_own_code_has_its_functions() {
+    as_recorded(&OWN_CODE, How::Exited);
+    for name in [
+        "own_code-three",
+        "own_code-short",
+        "own_code-odd",
+        "own_code-none",
+    ] {
+        as_recorded_with(&OWN_CODE, name, How::Exited)
+    }
+}
+/// Too many functions, and a range without a byte.
+#[test]
+fn a_table_that_cant_be_ends_the_program() {
+    for name in [
+        "own_code-empty",
+        "own_code-within",
+        "own_code-backwards",
+        "own_code-many",
+    ] {
+        as_recorded_with(&OWN_CODE, name, How::Faulted)
+    }
+}
+/// Windows reads the list all the same, and so the program ends with the word `gone`. Here nobody is found.
+#[test]
+fn a_table_may_stay_without_its_memory() {
+    alone(|| {
+        let machine = machine(1);
+        let its = run(&machine, with_a_word(&OWN_CODE, "gone"));
+        let says = String::from_utf8(its.stdout.bytes).expect("a text");
+        let theirs = recorded("own_code-gone").execution.stdout_raw;
+        let (same, _) = theirs.split_once("  exception").expect("a last line");
+        let nobody = "  where it was: entry -1, and it begins at 1\r\n";
+        assert_eq!(says, format!("{same}{nobody}"));
+        assert_eq!((its.end.how, its.end.code), (How::Exited, 0));
+        nothing_is_left(machine);
+    })
+}
+/// The work says itself how it ended, or an exception leaves it. And a condition for which somebody sleeps as the program ends.
+#[test]
+fn work_and_waits_end_as_on_windows() {
+    as_recorded(&LATE_WAKES, How::Faulted);
+    for name in ["late_wakes-failed", "late_wakes-denies"] {
+        as_recorded_with(&LATE_WAKES, name, How::Faulted)
+    }
+    for name in ["late_wakes-leaves", "late_wakes-end"] {
+        as_recorded_with(&LATE_WAKES, name, How::Exited)
+    }
 }
 /// Shared memory with a name is there on Windows. Nobody has written it here, and Node goes on without.
 #[test]

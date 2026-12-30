@@ -1,0 +1,49 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "own_code",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "d255a8855c195e6b657229d6149a97878a8d3b21175ad474984bc223d3283de5",
+    "binary_hash_sha256": "316e1c23822ae277ff2aed89e176494aa5c6278f9df18f7db20db91b175cd2ef",
+    "captured_at_utc": "2026-12-30T03:07:49Z",
+    "runs": 20,
+    "took_ms": [
+      18085,
+      9052,
+      8656,
+      11113,
+      9007,
+      5657,
+      6295,
+      7337,
+      9810,
+      7112,
+      7120,
+      8546,
+      7397,
+      7401,
+      6755,
+      6732,
+      7025,
+      8243,
+      6619,
+      6140
+    ]
+  },
+  "execution": {
+    "command": [
+      "own_code.exe"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "  before there is a table: entry -1, and it begins at 1\r\na table that can't grow: 0x0, one is there true\r\n  its first byte: entry 0, and it begins at 0x0\r\n  in the middle: entry 0, and it begins at 0x0\r\n  its last byte: entry 0, and it begins at 0x0\r\n  right behind it: entry -1, and it begins at 1\r\nit calls somebody\r\n  it's called\r\n  the one below goes on at place 0, with 0x101 and 0x102\r\nwhoever it calls looks around\r\n  frame 1: 0x100a of its code\r\n  frame 2: none\r\n  more behind these: false\r\n  the one below goes on at place 0, with 0x101 and 0x102\r\nwhoever it calls raises an exception\r\n  exception 0xe0000001 somewhere else\r\n  the code hears 0xe0000001 flags 0x80, at 0x100a\r\n    it begins where it does true, the entry true, the handler 0xc0, its data 0x8c\r\n    who called it has its stack 0x10 above the frame, and rbp 0x102\r\n  the one below hears 0xe0000001 flags 0x80\r\n  the one below hears 0xe0000001 flags 0x22\r\n  the one below goes on at place 1, with 0x101 and 0x102\r\nit fails itself\r\n  exception 0xc000001d at 0x1048 of its code\r\n  the code hears 0xc000001d flags 0x0, at 0x1048\r\n    it begins where it does true, the entry true, the handler 0xc0, its data 0x8c\r\n    who called it has its stack 0x10 above the frame, and rbp 0x102\r\n  the one below hears 0xc000001d flags 0x0\r\n  the one below hears 0xc000001d flags 0x22\r\n  the one below goes on at place 1, with 0x101 and 0x102\r\nmore tables beside that one, each for a moment\r\n  right behind it: 0x0, one is there true\r\n  from its last byte on: 0xc0000018, one is there false\r\n  in its middle: 0xc0000018, one is there false\r\n  the same once more: 0xc0000018, one is there false\r\n  all around it: 0xc0000018, one is there false\r\nthe first one is gone\r\n  in the middle: entry -1, and it begins at 1\r\nthe same table once more: 0x0, one is there true\r\n",
+    "stdout_base64": "ICBiZWZvcmUgdGhlcmUgaXMgYSB0YWJsZTogZW50cnkgLTEsIGFuZCBpdCBiZWdpbnMgYXQgMQ0KYSB0YWJsZSB0aGF0IGNhbid0IGdyb3c6IDB4MCwgb25lIGlzIHRoZXJlIHRydWUNCiAgaXRzIGZpcnN0IGJ5dGU6IGVudHJ5IDAsIGFuZCBpdCBiZWdpbnMgYXQgMHgwDQogIGluIHRoZSBtaWRkbGU6IGVudHJ5IDAsIGFuZCBpdCBiZWdpbnMgYXQgMHgwDQogIGl0cyBsYXN0IGJ5dGU6IGVudHJ5IDAsIGFuZCBpdCBiZWdpbnMgYXQgMHgwDQogIHJpZ2h0IGJlaGluZCBpdDogZW50cnkgLTEsIGFuZCBpdCBiZWdpbnMgYXQgMQ0KaXQgY2FsbHMgc29tZWJvZHkNCiAgaXQncyBjYWxsZWQNCiAgdGhlIG9uZSBiZWxvdyBnb2VzIG9uIGF0IHBsYWNlIDAsIHdpdGggMHgxMDEgYW5kIDB4MTAyDQp3aG9ldmVyIGl0IGNhbGxzIGxvb2tzIGFyb3VuZA0KICBmcmFtZSAxOiAweDEwMGEgb2YgaXRzIGNvZGUNCiAgZnJhbWUgMjogbm9uZQ0KICBtb3JlIGJlaGluZCB0aGVzZTogZmFsc2UNCiAgdGhlIG9uZSBiZWxvdyBnb2VzIG9uIGF0IHBsYWNlIDAsIHdpdGggMHgxMDEgYW5kIDB4MTAyDQp3aG9ldmVyIGl0IGNhbGxzIHJhaXNlcyBhbiBleGNlcHRpb24NCiAgZXhjZXB0aW9uIDB4ZTAwMDAwMDEgc29tZXdoZXJlIGVsc2UNCiAgdGhlIGNvZGUgaGVhcnMgMHhlMDAwMDAwMSBmbGFncyAweDgwLCBhdCAweDEwMGENCiAgICBpdCBiZWdpbnMgd2hlcmUgaXQgZG9lcyB0cnVlLCB0aGUgZW50cnkgdHJ1ZSwgdGhlIGhhbmRsZXIgMHhjMCwgaXRzIGRhdGEgMHg4Yw0KICAgIHdobyBjYWxsZWQgaXQgaGFzIGl0cyBzdGFjayAweDEwIGFib3ZlIHRoZSBmcmFtZSwgYW5kIHJicCAweDEwMg0KICB0aGUgb25lIGJlbG93IGhlYXJzIDB4ZTAwMDAwMDEgZmxhZ3MgMHg4MA0KICB0aGUgb25lIGJlbG93IGhlYXJzIDB4ZTAwMDAwMDEgZmxhZ3MgMHgyMg0KICB0aGUgb25lIGJlbG93IGdvZXMgb24gYXQgcGxhY2UgMSwgd2l0aCAweDEwMSBhbmQgMHgxMDINCml0IGZhaWxzIGl0c2VsZg0KICBleGNlcHRpb24gMHhjMDAwMDAxZCBhdCAweDEwNDggb2YgaXRzIGNvZGUNCiAgdGhlIGNvZGUgaGVhcnMgMHhjMDAwMDAxZCBmbGFncyAweDAsIGF0IDB4MTA0OA0KICAgIGl0IGJlZ2lucyB3aGVyZSBpdCBkb2VzIHRydWUsIHRoZSBlbnRyeSB0cnVlLCB0aGUgaGFuZGxlciAweGMwLCBpdHMgZGF0YSAweDhjDQogICAgd2hvIGNhbGxlZCBpdCBoYXMgaXRzIHN0YWNrIDB4MTAgYWJvdmUgdGhlIGZyYW1lLCBhbmQgcmJwIDB4MTAyDQogIHRoZSBvbmUgYmVsb3cgaGVhcnMgMHhjMDAwMDAxZCBmbGFncyAweDANCiAgdGhlIG9uZSBiZWxvdyBoZWFycyAweGMwMDAwMDFkIGZsYWdzIDB4MjINCiAgdGhlIG9uZSBiZWxvdyBnb2VzIG9uIGF0IHBsYWNlIDEsIHdpdGggMHgxMDEgYW5kIDB4MTAyDQptb3JlIHRhYmxlcyBiZXNpZGUgdGhhdCBvbmUsIGVhY2ggZm9yIGEgbW9tZW50DQogIHJpZ2h0IGJlaGluZCBpdDogMHgwLCBvbmUgaXMgdGhlcmUgdHJ1ZQ0KICBmcm9tIGl0cyBsYXN0IGJ5dGUgb246IDB4YzAwMDAwMTgsIG9uZSBpcyB0aGVyZSBmYWxzZQ0KICBpbiBpdHMgbWlkZGxlOiAweGMwMDAwMDE4LCBvbmUgaXMgdGhlcmUgZmFsc2UNCiAgdGhlIHNhbWUgb25jZSBtb3JlOiAweGMwMDAwMDE4LCBvbmUgaXMgdGhlcmUgZmFsc2UNCiAgYWxsIGFyb3VuZCBpdDogMHhjMDAwMDAxOCwgb25lIGlzIHRoZXJlIGZhbHNlDQp0aGUgZmlyc3Qgb25lIGlzIGdvbmUNCiAgaW4gdGhlIG1pZGRsZTogZW50cnkgLTEsIGFuZCBpdCBiZWdpbnMgYXQgMQ0KdGhlIHNhbWUgdGFibGUgb25jZSBtb3JlOiAweDAsIG9uZSBpcyB0aGVyZSB0cnVlDQo=",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}

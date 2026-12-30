@@ -795,6 +795,15 @@ fn every_address_finds_its_function() {
         }
     }
 }
+#[test]
+fn a_table_has_a_range_and_a_count() {
+    let its = |how_many, from, to| {
+        Module::may_be_written(how_many, (GuestVa::new(from), GuestVa::new(to)))
+    };
+    assert!(its((1, 1), 1, 2) && its((0, 0), 1, 0x1000));
+    assert!(!its((1, 1), 0x1000, 0x1000), "without a byte");
+    assert!(!its((1, 1), 0x2000, 0x1000) && !its((2, 1), 0x1000, 0x2000));
+}
 /// A table's range counts, and not how far its functions go. And its memory can go while the table stays.
 #[test]
 fn a_table_has_only_its_range() {
