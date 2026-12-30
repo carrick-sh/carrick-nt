@@ -13,6 +13,7 @@ mod exact;
 mod heap;
 mod land;
 mod library;
+mod machine;
 mod missing;
 #[cfg(carrick_planted)]
 pub mod mistakes;
@@ -50,6 +51,7 @@ pub use heap::{
 };
 pub use land::{Landing, LandingFrame, Left, Way, called_first, land, leave_all};
 pub use library::{BEHIND_THE_SETS, Finds, Library, fits, in_folder, is_a_set, means};
+pub use machine::{Speaks, has_room, language, memory_status, opens_key, pipe_becomes, processors};
 pub use missing::touches;
 pub use names::{fits_pattern, is_same_name, large_name};
 pub use object_name::ObjectName;

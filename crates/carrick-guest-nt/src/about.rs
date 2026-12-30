@@ -5,10 +5,10 @@ use crate::{
     objects::{Object, Room},
     regs::{Call, NtRegs},
 };
-use carrick_arch::Arch;
+use carrick_arch::{Arch, PAGE, Pages};
 use carrick_kernel::Cx;
 use carrick_mem::{Sys, Transfer};
-use carrick_nt_abi::{HandleKind, IoStatusBlock, NtHandle, NtStatus};
+use carrick_nt_abi::{HandleKind, IoStatusBlock, NtHandle, NtStatus, Opens};
 use carrick_wire::{Cursor, Racy, bytes_of, low_half, must, record, wrong};
 
 /// On which CPUs its threads may run, a bit for each, and the process's number.
@@ -66,19 +66,82 @@ where
     cx.regs().gives([kind.as_u32().into(), 0]);
     Ok(())
 }
+/// How much memory the whole machine has, and how much of it is free. It's the same for each container, as for a program of Linux.
+pub(crate) fn tell_free_memory<S: Sys>(cx: &mut Cx<'_, S>)
+where
+    <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
+{
+    let frames = &S::memory().frames;
+    let all = frames.all();
+    let free = if wrong!(AllMemoryIsFree) {
+        all
+    } else {
+        frames.free(&mut cx.at.lend())
+    };
+    let bytes =
+        |its: Pages| u64::try_from(its.0).map_or(u64::MAX, |its| its.saturating_mul(PAGE as u64));
+    cx.regs().gives([bytes(all), bytes(free)])
+}
 record! {
-    /// `FILE_MODE_INFORMATION`.
+    /// `FILE_MODE_INFORMATION` and `FILE_ACCESS_INFORMATION`: both are one number.
     ///
-    /// Bare: bits, as the page has them.
-    struct Mode {
-        mode: u32,
+    /// Bare: bits, as the pages have them.
+    struct Bits {
+        its: u32,
     }
 }
-impl Mode {
-    /// `FileModeInformation`, among the numbers of `FILE_INFORMATION_CLASS`.
-    const CLASS: u32 = 16;
-    /// `FILE_SYNCHRONOUS_IO_NONALERT`: a read or a write is done when it comes back.
-    const WAITS: Mode = Mode { mode: 0x20 };
+/// What a program asks of a handle, among the numbers of `FILE_INFORMATION_CLASS`.
+#[derive(Clone, Copy)]
+enum OfAHandle {
+    /// `FileAccessInformation`: what may be done with it.
+    Rights,
+    /// `FileModeInformation`: how it waits.
+    Mode,
+}
+impl OfAHandle {
+    /// Bare: as the program says it.
+    fn numbered(class: u32) -> Option<OfAHandle> {
+        match class {
+            8 => Some(OfAHandle::Rights),
+            16 => Some(OfAHandle::Mode),
+            _ => None,
+        }
+    }
+    fn says<S: Sys>(self, its: &Object<S>) -> Result<Bits, NtStatus> {
+        /// `FILE_SYNCHRONOUS_IO_NONALERT`: a read or a write is done when it comes back.
+        const WAITS: u32 = 0x20;
+        let its = match (self, its) {
+            (_, Object::Waitable(_) | Object::Port(_)) => {
+                return Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH);
+            }
+            (OfAHandle::Mode, Object::File(its)) if !its.waits() => 0,
+            (OfAHandle::Mode, _) => WAITS,
+            (OfAHandle::Rights, Object::Input(_)) => rights(Opens::TO_READ),
+            // Whoever started the program gave it one that isn't for asking.
+            (OfAHandle::Rights, Object::Output(_)) => rights(Opens::TO_WRITE) & !ASKS,
+            (OfAHandle::Rights, Object::Nothing(how)) => rights(*how),
+            (OfAHandle::Rights, Object::File(its)) => rights(its.how()),
+        };
+        Ok(Bits { its })
+    }
+}
+/// `FILE_READ_ATTRIBUTES`.
+const ASKS: u32 = 0x80;
+/// What a program may do with something that it has opened so: `FILE_GENERIC_READ`, `FILE_GENERIC_WRITE` or both. Who can only ask may do that, and wait (`node_prints.json`).
+///
+/// Bare: an "Access Mask", as Windows' pages have it.
+fn rights(how: Opens) -> u32 {
+    const READS: u32 = 0x12_0089;
+    const WRITES: u32 = 0x12_0116;
+    /// `SYNCHRONIZE`.
+    const WAITS: u32 = 0x10_0000;
+    let of = |what, its| if how.has(what) { its } else { 0 };
+    let its = ASKS | WAITS | of(Opens::TO_READ, READS) | of(Opens::TO_WRITE, WRITES);
+    if wrong!(EveryHandleMayWrite) {
+        its | WRITES
+    } else {
+        its
+    }
 }
 /// `NtQueryInformationFile`. No other number has an answer yet. Which mistake is named if there are two, nobody has asked Windows.
 pub(crate) fn tell_file<S: Sys>(
@@ -90,25 +153,19 @@ where
     <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
 {
     let [handle, block, to, room] = call.first;
-    if low_half(fifth(cx, call)?) != Mode::CLASS {
-        return Err(NtStatus::STATUS_INVALID_INFO_CLASS.into());
-    }
-    let len = size_of::<Mode>();
+    let asked = OfAHandle::numbered(low_half(fifth(cx, call)?));
+    let asked = asked.ok_or(NtStatus::STATUS_INVALID_INFO_CLASS)?;
+    let len = size_of::<Bits>();
     if index_of(room) < len && !wrong!(AModeNeedsNoRoom) {
         return Err(NtStatus::STATUS_INFO_LENGTH_MISMATCH.into());
     }
     let block = probe_writable(cx, block, size_of::<IoStatusBlock>())?;
     let to = probe_writable(cx, to, len)?;
     let handle = NtHandle::from_raw(handle);
-    let mode = match (me.process.handles).with(&mut cx.at, |all, _| all.get(handle))? {
-        Object::File(its) if !its.waits() => Mode { mode: 0 },
-        Object::Input(_) | Object::Output(_) | Object::File(_) | Object::Nothing(_) => Mode::WAITS,
-        Object::Waitable(_) | Object::Port(_) => {
-            return Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH.into());
-        }
-    };
+    let its = (me.process.handles).with(&mut cx.at, |all, _| all.get(handle))?;
+    let its = asked.says(&its)?;
     let mut to = Transfer::new(&cx.space, to);
-    let done = to.put_bytes(&mut cx.at, &cx.me, bytes_of(&mode));
+    let done = to.put_bytes(&mut cx.at, &cx.me, bytes_of(&its));
     done.map_err(|why| not_copied(cx, why))?;
     says_how(cx, block, len)
 }

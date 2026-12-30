@@ -47,7 +47,10 @@ A program sees something else here than on real Windows, and it's meant to be so
 ## Memory
 - **Committed pages can still be missing.** Windows says no at once if it hasn't enough memory for what a program commits. Here each page comes with its first touch, and if there is no memory for it then, the program ends. The kernel under us doesn't say yet how much is left.
 - **A program can't give back a part of its file, nor a thread's stack.** `VirtualFree` says that nobody has written it, but for a whole file: that is refused as on Windows.
-- **Only `MEM_RESERVE`, `MEM_COMMIT` and `MEM_TOP_DOWN` mean something for `VirtualAlloc`.** Some other bits are let through and do nothing, as on Windows (`memory_pages.json`). One of them is `MEM_WRITE_WATCH`: we have no `GetWriteWatch` that could say which pages were written. `MEM_RESET` and `MEM_RESET_UNDO` say that nobody has written them. `PAGE_NOCACHE` and `PAGE_WRITECOMBINE` are refused.
+- **Only `MEM_RESERVE`, `MEM_COMMIT`, `MEM_TOP_DOWN` and `MEM_RESET` mean something for `VirtualAlloc`.** Some other bits are let through and do nothing, as on Windows (`memory_pages.json`). One of them is `MEM_WRITE_WATCH`: we have no `GetWriteWatch` that could say which pages were written. `MEM_RESET_UNDO` says that nobody has written it. `PAGE_NOCACHE` and `PAGE_WRITECOMBINE` are refused.
+- **`MEM_RESET` keeps the bytes, and gives no memory back.** Microsoft's page says that they don't matter any more, so a program can't count on either. Windows may write over them once it needs the memory.
+- **`GlobalMemoryStatusEx` speaks of the whole machine,** also in a container with a limit. A program in a container of Linux sees the whole machine too. We have no file for pages, so what a program may commit is as much as there is memory.
+- **There is no shared memory yet.** `CreateFileMappingW` says error 120. Node makes some so that a debugger can wake it, and goes on without.
 - **A new region has a high place, and the same one in each run.** It isn't always the highest that is free, because a small hole may be passed over. On Windows it's another place each time.
 
 ## Timers and clocks
@@ -86,6 +89,7 @@ A program sees something else here than on real Windows, and it's meant to be so
 - **`user32.dll` has only `GetSystemMetrics`,** and that says 0 with error 120, "not implemented". The Windows of our recordings says the same: its image is for servers and has no windows (`first_calls.json`). A Windows with a desktop has real answers.
 - **`advapi32.dll` has one provider of random bytes, and it has no keys.** `CryptAcquireContextW` gives one for `PROV_RSA_FULL` with `CRYPT_VERIFYCONTEXT`, with or without `CRYPT_SILENT`, and that is how OpenSSL asks. For a place with keys, a provider's name, another kind that Windows knows, or any other flag it says error 120, "not implemented". The provider for an old chip and kinds that nobody has get Windows' own errors (`node_prints.json`).
 - **Nobody listens to a program's events.** `EventRegister` gives a handle, the program's function is never called, and each event goes nowhere. On Windows somebody can switch a provider on from outside.
+- **There is no registry.** `RegOpenKeyExW` knows the seven keys that every Windows begins with, and says of all below them that they aren't there. Windows has the key with its own name (`node_prints.json`). libuv asks for that one, and goes on without.
 - **`winmm.dll` has only `timeGetTime`.** There is no sound here.
 - **Six functions of `ntdll.dll` say of every call that nobody has written them** (`0xc0000002`): `NtDeviceIoControlFile`, `NtSetInformationFile`, `NtQueryVolumeInformationFile`, `NtQueryDirectoryFile`, `NtQuerySystemInformation` and `NtQueryInformationProcess`. libuv ends a program if one of them isn't there, and calls none as it starts.
 - **A function lies in one library only.** On Windows `VerSetConditionMask` and `RtlUnwindEx` are in `kernel32.dll` and in `ntdll.dll`, at the same place. Here the first one is only in `ntdll.dll`, and the second only in `kernel32.dll`: where the programs on our way look for them.
@@ -174,7 +178,7 @@ Whoever starts a program can give it files (`Program::with_files`). They lie on 
 - **`FormatMessageW` knows only errors of the system.** For a text of the program's or a library's, for memory of its own, and for lines of a certain length it says that nobody has written it.
 - **A read of the input takes only what is there.** If somebody suspends a thread that waits for input, and bytes come, another thread can read them. On Windows the waiting read may have them already.
 - **`NtReadFile` and `NtWriteFile` take no event, no function to call and no key.** With one of them they say that nobody has written it (`STATUS_NOT_IMPLEMENTED`).
-- **For an input that waits, an `OVERLAPPED` says that nobody has written it.** A file can be read with one. Of the properties that `NtQueryInformationFile` knows there is only how it waits (`FileModeInformation`).
+- **For an input that waits, an `OVERLAPPED` says that nobody has written it.** A file can be read with one. Of the properties that `NtQueryInformationFile` knows there are only two: how it waits (`FileModeInformation`), and what may be done with it (`FileAccessInformation`).
 - **Nobody can press Ctrl+C.** A program can add 64 handlers for it, and none is ever called.
 - **Nobody keeps whether a handle goes along to another program (`HANDLE_FLAG_INHERIT`).** `SetHandleInformation` says yes, as on Windows, and nothing changes: a program can't start another one here yet, and `GetHandleInformation` isn't written. It says error 1 for `HANDLE_FLAG_PROTECT_FROM_CLOSE`.
 - **A copy of a handle allows all that the first one does.** `DuplicateHandle` without `DUPLICATE_SAME_ACCESS` says that nobody has written it, and so does a copy of a process's handle.
@@ -185,6 +189,9 @@ Whoever starts a program can give it files (`Program::with_files`). They lie on 
 - **`IsProcessorFeaturePresent` says what our machine's CPU can do.** The machine shows each program the same CPU, with AVX2 and without AVX-512, `RDRAND`, `RDTSCP` and fast `REP MOVSB`, also if the host has them. The recordings ask only about features that every x86-64 CPU has, and about numbers that mean nothing.
 - **Our Windows is 10.0.26100**, because all of our recordings come from that one.
 
+- **Everybody speaks English, `en-US`,** as the Windows of our recordings does. `GetLocaleInfoEx` only says what a language is called (`LOCALE_SNAME`), and to any other question it says error 1004. No other language has a name here, and a program that names one hears error 87. The first call of a program sets the last error to 0 on Windows, and ours leaves it alone.
+- **Each processor is a core of its own,** and all of them are in one package. `GetLogicalProcessorInformation` says nothing about caches: the machine doesn't know which ones its host has. Abseil, a library in V8, counts only the cores.
+- **A pipe gives bytes, and whoever reads it waits.** `SetNamedPipeHandleState` changes nothing. For `PIPE_NOWAIT` it says error 1, where Windows does it.
 - **Every code page is UTF-8.** `GetACP` and `GetConsoleOutputCP` say 65001, as the Windows of our recordings does (`rust_asks.json`). `MultiByteToWideChar` and `WideCharToMultiByte` know no other one, and say error 87.
 - **Nothing uses what a thread keeps free with `SetThreadStackGuarantee`.** It finds there what it has set. All of our stacks are there from the beginning, and a thread that needs more has an exception and no room to handle it.
 - **Nobody can look into a program,** so `IsDebuggerPresent` always says no.
@@ -281,6 +288,8 @@ We chose these, and real Windows may do something else.
 - `EventSetInformation` says error 50 for each class but `EventProviderSetTraits`, also for three others that Microsoft's page has. It doesn't read the name.
 - A provider of random bytes isn't one of events, and `CloseHandle` takes neither.
 - The number that `RtlCaptureStackBackTrace` gives beside the frames is their sum. Microsoft's page says only what it's good for, and Windows' own number differs from run to run. If a frame can't be left, the list ends there.
+- `MEM_RESET` for a part of a program's file, or for a thread's stack, says yes too. Windows was asked about a program's own memory.
+- `FileAccessInformation` for a file gives the rights that it was opened with. Windows was asked about the program's output and about `NUL`.
 - `lstrlenW` for a text that isn't there is an exception.
 - A letter of four bytes that ends after two becomes one damaged letter. Windows was asked about one that ends after three (`text_rules.json`).
 - `GetModuleHandleA` and `LoadLibraryA` find no library for a name with more than 259 letters. Windows was asked with names that nobody has, so the limit doesn't show.

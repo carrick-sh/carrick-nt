@@ -19,6 +19,7 @@ mod go_asks;
 mod heap;
 mod libraries;
 mod mutexes;
+mod node_asks;
 mod sections;
 mod small;
 mod starts;
@@ -92,6 +93,7 @@ extern "system" {
     fn carrick_stop_timer(timer: NtHandle) -> NtStatus;
     fn carrick_tell_time(to: *mut [u64; 2]);
     fn carrick_tell_machine(to: *mut [u64; 2]);
+    fn carrick_tell_free_memory(to: *mut [u64; 2]);
     fn carrick_tell_handle(handle: NtHandle, to: *mut u32) -> NtStatus;
     fn carrick_copy_handle(handle: NtHandle, to: *mut NtHandle) -> NtStatus;
     fn carrick_make_port(to: *mut NtHandle) -> NtStatus;
@@ -1320,8 +1322,8 @@ pub unsafe extern "system" fn GetSystemInfo(to: *mut SystemInfo) {
         architecture,
         reserved: 0,
         page_size: 0x1000,
-        lowest: GuestVa::new(0x1_0000),
-        highest: GuestVa::new(0x7fff_fffe_ffff),
+        lowest: SystemInfo::LOWEST,
+        highest: SystemInfo::HIGHEST,
         cpus,
         count: cpus.count_ones(),
         kind,

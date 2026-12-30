@@ -335,4 +335,16 @@ carrick_wire::mistakes! {
     NoFrameIsSkipped => ["carrick-nt-user trace::a_program_says_which_part_it_wants" says "without the first 1"];
     /// A frame's caller lies below it, and the way up goes round in a circle until it has taken too many steps.
     ATraceMayGoDown => ["carrick-nt-user trace::a_stack_that_goes_round_ends_it" says "it went round"];
+    /// Half of the memory is in use, and a program hears how much is free instead.
+    TheLoadIsWhatIsFree => ["carrick-nt-user machine::a_program_hears_how_much_memory_there_is" says "a quarter is in use"];
+    /// The first processor isn't in the list of cores.
+    TheFirstProcessorIsNoCore => ["carrick-nt-user machine::each_processor_is_a_core" says "cores"];
+    /// A program asks for a language that isn't here, and hears that it's English.
+    EverybodySpeaksEnglish => ["carrick-nt-user machine::everybody_speaks_one_language" says "de-DE"];
+    /// The name of the language is longer than the room for it, and goes there all the same.
+    ALongNameGoesOut => ["carrick-nt-user machine::everybody_speaks_one_language" says "room for 5"];
+    /// A program looks for a key below a handle that is no key, and hears that the key isn't there.
+    EverythingIsAParent => ["carrick-nt-user machine::no_key_is_there" says "no parent"];
+    /// Whoever may only read from a pipe changes how it waits.
+    EveryEndMayChangeItsPipe => ["carrick-nt-user machine::a_pipe_stays_as_it_is" says "the end that only reads"];
 }

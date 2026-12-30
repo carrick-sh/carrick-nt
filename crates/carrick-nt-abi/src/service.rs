@@ -147,6 +147,8 @@ pub enum NtServiceId {
     MakesSemaphore = 56,
     /// Our own: lets more waits for a semaphore through. Its handle, and how many, with a sign. It gives back how many it would have let through before.
     LetsMoreThrough = 57,
+    /// Our own: how much memory the machine has, and how much of it is free. Both in bytes.
+    TellsFreeMemory = 58,
 }
 
 impl NtServiceId {
@@ -211,6 +213,7 @@ impl NtServiceId {
             55 => Some(Self::HasDone),
             56 => Some(Self::MakesSemaphore),
             57 => Some(Self::LetsMoreThrough),
+            58 => Some(Self::TellsFreeMemory),
             _ => None,
         }
     }
@@ -282,6 +285,7 @@ impl fmt::Debug for NtServiceId {
             Self::HasDone => write!(f, "HasDone (55)"),
             Self::MakesSemaphore => write!(f, "MakesSemaphore (56)"),
             Self::LetsMoreThrough => write!(f, "LetsMoreThrough (57)"),
+            Self::TellsFreeMemory => write!(f, "TellsFreeMemory (58)"),
         }
     }
 }
@@ -346,6 +350,7 @@ impl fmt::Display for NtServiceId {
             Self::HasDone => write!(f, "HasDone"),
             Self::MakesSemaphore => write!(f, "MakesSemaphore"),
             Self::LetsMoreThrough => write!(f, "LetsMoreThrough"),
+            Self::TellsFreeMemory => write!(f, "TellsFreeMemory"),
         }
     }
 }
