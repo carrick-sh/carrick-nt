@@ -56,4 +56,6 @@ carrick_wire::mistakes! {
     ATableMattersAnyway => ["carrick-nt each_file_starts_or_is_refused_as_on_windows" says "a relocation in the heads"];
     /// A section is only as long as its bytes in the file, and nobody knows of the zeros behind them.
     NoZerosFollow => ["carrick-pe-loader an_empty_list_may_lie_behind_the_files_bytes" says "a legal file was refused"];
+    /// Each file is within the limits, and nobody adds them up.
+    EachFileHasItsOwnLimit => ["carrick-nt libraries::tests::all_files_have_one_limit" says "one library too many"];
 }

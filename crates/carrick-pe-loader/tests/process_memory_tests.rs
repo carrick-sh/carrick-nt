@@ -2,8 +2,8 @@
 //! `carrick_nt_abi::wire`, as it is compiled.
 
 use carrick_nt_abi::{AboveStacks, GuestVa, MissingFunctions, NtHandle, OurParameters};
-use carrick_pe_loader::plan::VirtualAddress;
 use carrick_pe_loader::process_memory::{ProcessMemoryConfig, ProcessMemoryImage};
+use carrick_pe_loader::{plan::VirtualAddress, Left};
 
 #[test]
 fn test_process_memory_layout_conformance() {
@@ -39,6 +39,7 @@ fn test_process_memory_layout_conformance() {
         hears_count: 5,
         heap: VirtualAddress::new(0x7000_0000),
         missing,
+        left: Left::ALL.words(),
     };
     let image = ProcessMemoryImage::build(&config);
 
@@ -61,7 +62,9 @@ fn test_process_memory_layout_conformance() {
         hears_count,
         heap,
         missing: said,
+        left,
     } = params.ours;
+    assert_eq!(left, Left::ALL.words());
     assert_eq!(said, missing);
     assert_eq!((images.as_u64(), images_count), (0x7100_0000, 3));
     assert_eq!(stack_len, 0x8000);

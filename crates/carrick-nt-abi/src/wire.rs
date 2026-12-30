@@ -195,6 +195,18 @@ pub struct OurParameters {
     /// Where the region of the process's heap begins. It's there before the first thread, and all of it is zeros.
     pub heap: GuestVa,
     pub missing: MissingFunctions,
+    pub left: LeftForLibraries,
+}
+/// Ours: what the files that are there from the start have left of the limits for all files of a program. Libraries that come later take from that. `carrick-pe-loader` has the limits.
+///
+/// Bare: counts, and one of bytes.
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub struct LeftForLibraries {
+    pub libraries: u64,
+    pub bytes: u64,
+    pub imports: u64,
+    pub exports: u64,
 }
 /// Ours: the functions that the program's files name and nobody has, if whoever started it has let it start all the same. All zeros if there is none.
 ///

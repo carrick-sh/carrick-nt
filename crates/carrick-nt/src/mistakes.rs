@@ -62,8 +62,6 @@ carrick_wire::mistakes! {
     AFileTakesThePlaceOfOurs => ["carrick-nt libraries::tests::no_file_takes_the_place_of_ours" says "a file is taken for our kernel32.dll"];
     /// Two libraries name each other, and each is laid out again and again.
     ACircleHasNoEnd => ["carrick-nt libraries::tests::a_circle_has_an_end" says "each is there once"];
-    /// Each file is within the limits, and nobody adds them up.
-    EachFileHasItsOwnLimit => ["carrick-nt libraries::tests::all_files_have_one_limit" says "one library too many"];
     /// A library names the program, and that is laid out once more.
     TheProgramIsALibraryOfItsOwn => ["carrick-nt libraries::tests::a_library_can_name_the_program" says "it lies there twice"];
     /// The library that is named first begins first, whatever it needs itself.

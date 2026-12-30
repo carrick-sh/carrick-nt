@@ -37,6 +37,7 @@ pub mod error;
 pub mod exports;
 pub mod headers;
 pub mod imports;
+pub mod limits;
 pub mod mapper;
 #[cfg(carrick_planted)]
 pub mod mistakes;
@@ -69,6 +70,7 @@ pub use imports::{
     parse_import_directory, parse_named_libraries, ExportProvider, ImportKind, ImportSymbol,
     ImportSymbolRef, NamedLibrary, RawImport, StubExportProvider, MAX_IMPORTS, MAX_IMPORT_NAME_LEN,
 };
+pub use limits::{Left, Limit};
 pub use mapper::PeLoader;
 pub use plan::{
     FileRange, ImportBinding, MappedRegion, MappingPlan, PageProtection, VirtualAddress,

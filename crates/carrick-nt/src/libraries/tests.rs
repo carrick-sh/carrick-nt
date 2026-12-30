@@ -23,7 +23,7 @@ fn starts(all: &[(&str, Vec<u8>)]) -> Result<(), BadProgram> {
 fn paths(all: &[(&str, Vec<u8>)]) -> Result<Vec<String>, BadProgram> {
     let files = drive(all);
     let its = Installed::of(AT, &files)?.needs(&mut Gaps::default())?;
-    Ok(its.into_iter().map(|its| its.path).collect())
+    Ok(its.all.into_iter().map(|its| its.path).collect())
 }
 /// `carrick_a.dll`, with something wrong in it.
 fn in_a(why: BadProgram) -> Result<(), BadProgram> {
@@ -458,7 +458,7 @@ fn any_changed_byte_of_a_library_has_an_answer() {
             let files = drive(&[("app/p.exe", own.clone()), ("app/carrick_a.dll", a.clone())]);
             let answer = || {
                 let its = Installed::of(AT, &files)?;
-                let more = its.needs(&mut Gaps::default())?;
+                let more = its.needs(&mut Gaps::default())?.all;
                 let mut libraries = Libraries::default();
                 more.iter().try_for_each(|its| libraries.found(its))?;
                 crate::layout::looks_at(&more, &libraries)

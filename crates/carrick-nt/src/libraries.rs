@@ -6,9 +6,9 @@ use crate::{BadProgram, Folder};
 use carrick_arch::PAGE;
 use carrick_nt_user::{BEHIND_THE_SETS, is_a_set, socket_function};
 use carrick_pe_loader::{
-    ExportDirectoryInfo, ExportProvider, ImportError, ImportSymbolRef, NamedLibrary, PeError,
-    PeExportProvider, PeHeaders, VirtualAddress, Wanted, count_exports, parse_export_directory,
-    parse_named_libraries,
+    ExportDirectoryInfo, ExportProvider, ImportError, ImportSymbolRef, Left, Limit, NamedLibrary,
+    PeError, PeExportProvider, PeHeaders, VirtualAddress, Wanted, count_exports,
+    parse_export_directory, parse_named_libraries,
 };
 use carrick_wire::wrong;
 use std::{
@@ -77,74 +77,6 @@ pub(crate) const MISSING_AT: u64 = 0x7ffc_5000_0000;
 /// Where Windows has its libraries, below its drive. Nothing is said about large and small letters here.
 const SYSTEM: [&str; 2] = ["Windows", "System32"];
 
-/// All that a program's files may have together. Whoever has made them chooses how much work they are, and all of that is done before the program starts.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Limit {
-    /// So many libraries, without ours. One that isn't there counts too.
-    Libraries,
-    /// So many bytes. A file counts with its length on the drive or in memory, whichever is longer.
-    Bytes,
-    /// So many libraries and functions in all lists of imports. One that is named twice counts twice.
-    Imports,
-    /// So many functions and names of functions that all its libraries offer. The program's own don't count: nobody looks for functions in its file.
-    Exports,
-}
-impl Limit {
-    /// Bare: a count of whatever it is.
-    pub(crate) const fn most(self) -> usize {
-        match self {
-            Limit::Libraries => 256,
-            Limit::Bytes => 128 << 20,
-            Limit::Imports => carrick_pe_loader::MAX_IMPORTS,
-            Limit::Exports => 128 << 10,
-        }
-    }
-}
-impl fmt::Display for Limit {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Limit::Libraries => write!(f, "{} libraries", self.most()),
-            Limit::Bytes => write!(f, "{} MiB", self.most() >> 20),
-            Limit::Imports => write!(f, "{} imports", self.most()),
-            Limit::Exports => write!(
-                f,
-                "{} functions and names that its libraries export (its own don't count)",
-                self.most()
-            ),
-        }
-    }
-}
-/// What is left of each limit.
-struct Left {
-    libraries: usize,
-    bytes: usize,
-    imports: usize,
-    exports: usize,
-}
-impl Left {
-    const ALL: Left = Left {
-        libraries: Limit::Libraries.most(),
-        bytes: Limit::Bytes.most(),
-        imports: Limit::Imports.most(),
-        exports: Limit::Exports.most(),
-    };
-    /// Bare: a count of whatever it is.
-    fn takes(&mut self, of: Limit, count: usize) -> Result<(), BadProgram> {
-        let left = match of {
-            Limit::Libraries => &mut self.libraries,
-            Limit::Bytes => &mut self.bytes,
-            Limit::Imports => &mut self.imports,
-            Limit::Exports => &mut self.exports,
-        };
-        let now = left.checked_sub(count);
-        if now.is_none() && !wrong!(EachFileHasItsOwnLimit) {
-            return Err(BadProgram::TooMuch(of));
-        }
-        *left = now.unwrap_or(*left);
-        Ok(())
-    }
-}
-
 /// A library of somebody else's, and where it will lie.
 #[derive(Clone, Debug)]
 pub(crate) struct Found<'f> {
@@ -159,6 +91,11 @@ pub(crate) struct Found<'f> {
     ///
     /// Bare: places in the list of all of them.
     pub names: Vec<usize>,
+}
+/// All libraries that a program needs, and what they leave for those that come later.
+pub(crate) struct Needs<'f> {
+    pub all: Vec<Found<'f>>,
+    pub left: Left,
 }
 /// A program's file, and the folders in which its libraries can be.
 pub(crate) struct Installed<'f> {
@@ -210,7 +147,7 @@ impl<'f> Installed<'f> {
     /// Each library that the program needs, once, in the order in which they hear that the program begins ([`start_order`]).
     ///
     /// One that nobody has goes to `gaps`, if the program may start without it.
-    pub(crate) fn needs(&self, gaps: &mut Gaps) -> Result<Vec<Found<'f>>, BadProgram> {
+    pub(crate) fn needs(&self, gaps: &mut Gaps) -> Result<Needs<'f>, BadProgram> {
         let mut all: Vec<Found<'f>> = Vec::new();
         let mut left = Left::ALL;
         let mut next_at = MORE_AT;
@@ -233,10 +170,12 @@ impl<'f> Installed<'f> {
             } else {
                 takes.max(file.len())
             };
-            left.takes(Limit::Bytes, takes).map_err(its)?;
+            left.takes(Limit::Bytes, takes)
+                .map_err(|of| its(of.into()))?;
             let named = parse_named_libraries(&heads, file).map_err(PeError::Import);
             let (named, count) = named.map_err(|why| its(why.into()))?;
-            left.takes(Limit::Imports, count).map_err(its)?;
+            left.takes(Limit::Imports, count)
+                .map_err(|of| its(of.into()))?;
             let mut names = Vec::new();
             for NamedLibrary { name, first } in named {
                 let name = file_name(&name).into_owned();
@@ -251,7 +190,8 @@ impl<'f> Installed<'f> {
                 }
                 let found = self.finds(&name);
                 if found.is_none() && gaps.if_missing == IfMissing::EndsWhenCalled {
-                    left.takes(Limit::Libraries, 1).map_err(its)?;
+                    left.takes(Limit::Libraries, 1)
+                        .map_err(|of| its(of.into()))?;
                     gaps.libraries.insert(name.to_ascii_lowercase());
                     continue;
                 }
@@ -268,7 +208,8 @@ impl<'f> Installed<'f> {
                 if core::ptr::eq(file, self.file) && !wrong!(TheProgramIsALibraryOfItsOwn) {
                     return Err(its(BadProgram::NamesTheProgram));
                 }
-                left.takes(Limit::Libraries, 1).map_err(its)?;
+                left.takes(Limit::Libraries, 1)
+                    .map_err(|of| its(of.into()))?;
                 all.push(Found {
                     path,
                     name,
@@ -282,13 +223,17 @@ impl<'f> Installed<'f> {
                 None => first = names,
             }
             let Some(next) = all.get_mut(done) else {
-                return Ok(start_order(&first, all));
+                return Ok(Needs {
+                    all: start_order(&first, all),
+                    left,
+                });
             };
             (heads, file) = (library(next.file, &next.name)?, next.file);
             let of_next = |why: BadProgram| why.of_library(&next.name);
             let count = count_exports(&heads, file).map_err(PeError::Export);
             let count = count.map_err(|why| of_next(why.into()))?;
-            left.takes(Limit::Exports, count).map_err(of_next)?;
+            left.takes(Limit::Exports, count)
+                .map_err(|of| of_next(of.into()))?;
             // Nobody reaches an end here: all of them together have a limit.
             next.at = VirtualAddress::new(next_at);
             let len = u64::from(heads.optional.size_of_image);
