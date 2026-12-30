@@ -80,6 +80,8 @@ impl Win32Error {
     pub const NO_UNICODE_TRANSLATION: Self = Self(1113);
     /// ERROR_NOT_OWNER (288): a thread lets a mutex go that it doesn't have.
     pub const NOT_OWNER: Self = Self(288);
+    /// ERROR_TOO_MANY_POSTS (298): a semaphore would let more waits through than it ever may.
+    pub const TOO_MANY_POSTS: Self = Self(298);
     /// ERROR_FILENAME_EXCED_RANGE (206): a name is too long.
     pub const FILENAME_EXCED_RANGE: Self = Self(206);
     /// ERROR_MUTANT_LIMIT_EXCEEDED (587): a thread has a mutex as often as it can.
@@ -147,7 +149,7 @@ impl Win32Error {
             None => Self::MR_MID_NOT_FOUND,
         }
     }
-    /// The pairs that Windows has said (`rust_asks.json`), and five of our own that it wasn't asked about:
+    /// The pairs that Windows has said (`rust_asks.json`, `first_calls.json`), and five of our own that it wasn't asked about:
     /// `STATUS_INVALID_DEVICE_REQUEST`, `STATUS_FILE_CORRUPT_ERROR`, `STATUS_PROCESS_IS_TERMINATING`, `STATUS_MUTANT_LIMIT_EXCEEDED` and
     /// `STATUS_NAME_TOO_LONG`.
     const fn known(status: NtStatus) -> Option<Self> {
@@ -174,6 +176,7 @@ impl Win32Error {
             }
             NtStatus::STATUS_INSUFFICIENT_RESOURCES => Self::NO_SYSTEM_RESOURCES,
             NtStatus::STATUS_MUTANT_NOT_OWNED => Self::NOT_OWNER,
+            NtStatus::STATUS_SEMAPHORE_LIMIT_EXCEEDED => Self::TOO_MANY_POSTS,
             NtStatus::STATUS_MUTANT_LIMIT_EXCEEDED => Self::MUTANT_LIMIT_EXCEEDED,
             NtStatus::STATUS_NAME_TOO_LONG => Self::FILENAME_EXCED_RANGE,
             NtStatus::STATUS_PIPE_CLOSING => Self::NO_DATA,

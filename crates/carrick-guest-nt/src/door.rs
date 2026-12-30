@@ -67,6 +67,7 @@ where
         Some(NtServiceId::Sleeps) => waits::sleep(cx, me, call),
         Some(NtServiceId::MakesEvent) => waits::make_event(cx, me, call),
         Some(NtServiceId::MakesSemaphore) => waits::make_semaphore(cx, me, call),
+        Some(NtServiceId::LetsMoreThrough) => waits::lets_more_through(cx, me, call),
         Some(NtServiceId::SetsEvent) => waits::set_event(cx, me, call),
         Some(NtServiceId::WaitsForAny) => waits::wait_for_any(cx, me, call),
         Some(NtServiceId::MakesMutex) => mutexes::make(cx, me, call),
