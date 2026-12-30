@@ -381,6 +381,12 @@ pub const SLOT_EXITS: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/slot_exits",
     kind: Kind::Program,
 };
+/// A thread sets a slot while another one gives it back. Who hears of that?
+pub const SLOT_SETS: Kept = Kept {
+    file: "slot_sets.exe",
+    package: "crates/carrick-conformance-nt/fixtures/slot_sets",
+    kind: Kind::Program,
+};
 /// Whether giving a slot back waits for a thread that stands in another slot's function.
 pub const SLOT_OTHERS: Kept = Kept {
     file: "slot_others.exe",
@@ -657,7 +663,7 @@ pub const USER32: Kept = Kept {
     package: "crates/carrick-user32",
     kind: Kind::Library,
 };
-pub const ALL: [Kept; 95] = [
+pub const ALL: [Kept; 96] = [
     HELLO_CONSOLE,
     ECHO_CMDLINE_ENV,
     START_STATE,
@@ -709,6 +715,7 @@ pub const ALL: [Kept; 95] = [
     SLOT_LEAVES,
     SLOT_EXITS,
     SLOT_OTHERS,
+    SLOT_SETS,
     SLOT_ENDS,
     NULL_DEVICE,
     WHAT_FOLLOWS,
@@ -775,7 +782,7 @@ const fn ends(name: &'static str, kept: Kept, words: &'static [&'static str]) ->
     Recording { name, kept, words }
 }
 /// Every recording that there must be.
-pub const RECORDINGS: [Recording; 193] = [
+pub const RECORDINGS: [Recording; 194] = [
     plain("hello_console", HELLO_CONSOLE),
     Recording {
         name: "echo_cmdline_env",
@@ -910,6 +917,7 @@ pub const RECORDINGS: [Recording; 193] = [
     ends("slot_exits-twelve", SLOT_EXITS, &["twelve"]),
     ends("slot_exits-meanwhile", SLOT_EXITS, &["meanwhile"]),
     plain("slot_others", SLOT_OTHERS),
+    plain("slot_sets", SLOT_SETS),
     ends("slot_ends-main", SLOT_ENDS, &["main"]),
     ends("slot_ends-other", SLOT_ENDS, &["other"]),
     ends("slot_leaves-itself", SLOT_LEAVES, &["watch", "itself"]),
