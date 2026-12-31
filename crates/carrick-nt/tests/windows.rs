@@ -11,13 +11,13 @@ use carrick_conformance_nt::{
         HANDLER_EDGES, HANDLER_ENDS, HANDLER_LOOKS, HANDLER_RULES, HEAP_RULES, HELLO_CONSOLE, Kept,
         LAST_WORDS, LATE_WAKES, LEFT_BEHIND, LEFT_TO_RUN, LEFT_TWICE, LIBRARY_NAMES, LIST_FAILS,
         LOCAL_BLOCKS, MEMORY_PAGES, MORE_ANSWERS, MUTEX_EDGES, NAMED_PIPES, NAMED_PIPES_MORE,
-        NODE_CPUS, NODE_MORE, NODE_NAMES, NODE_PRINTS, NODE_READS, NODE_REGISTRY, NODE_SMALL,
-        NODE_SPENDS, NULL_DEVICE, ODD_UNWINDS, ONE_AT_A_TIME, OWN_CODE, PIPE_HANDLES, PIPE_RULES,
-        PIPES_AND_WORDS, RETURNS, RUNTIME_CALLS, RUST_ASKS, RUST_NAMES, SECTION_WAITS, SLOT_ENDS,
-        SLOT_EXITS, SLOT_FREES, SLOT_LEAVES, SLOT_OTHERS, SLOT_SETS, SMALL_ANSWERS, START_INFO,
-        START_STATE, STEP_EDGES, TEXT_FLAGS, TEXT_RULES, THREAD_RULES, THREAD_STOPS, TIMER_RULES,
-        TLS_RULES, UNWINDING, WAITS_CALLED, WHAT_FOLLOWS, WIDE_EXIT, WINSOCK_START, WRITE_EDGES,
-        WRITE_PARTIAL, WRITE_TO_PIPES, root,
+        NODE_CPUS, NODE_MORE, NODE_NAMES, NODE_PIPES, NODE_PRINTS, NODE_READS, NODE_REGISTRY,
+        NODE_SMALL, NODE_SPENDS, NULL_DEVICE, ODD_UNWINDS, ONE_AT_A_TIME, OWN_CODE, PIPE_HANDLES,
+        PIPE_RULES, PIPES_AND_WORDS, RETURNS, RUNTIME_CALLS, RUST_ASKS, RUST_NAMES, SECTION_WAITS,
+        SLOT_ENDS, SLOT_EXITS, SLOT_FREES, SLOT_LEAVES, SLOT_OTHERS, SLOT_SETS, SMALL_ANSWERS,
+        START_INFO, START_STATE, STEP_EDGES, TEXT_FLAGS, TEXT_RULES, THREAD_RULES, THREAD_STOPS,
+        TIMER_RULES, TLS_RULES, UNWINDING, WAITS_CALLED, WHAT_FOLLOWS, WIDE_EXIT, WINSOCK_START,
+        WRITE_EDGES, WRITE_PARTIAL, WRITE_TO_PIPES, root,
     },
     receipt::OracleReceipt,
 };
@@ -2518,6 +2518,73 @@ fn registered_waits_keep_what_our_page_says() {
         ];
         assert_eq!(ours, expected.concat());
         assert_eq!((its.end.how, its.end.code), (How::Exited, 0));
+        nothing_is_left(machine);
+    })
+}
+/// One part of `node_pipes.exe`. Nobody has recorded it yet, so these tests have our own words.
+fn node_pipes(machine: &Machine, letter: &str) -> String {
+    let its = run(machine, with_a_word(&NODE_PIPES, letter));
+    let text = String::from_utf8(its.stdout.bytes).expect("a text");
+    assert_eq!((its.end.how, its.end.code), (How::Exited, 0), "{text}");
+    text
+}
+/// Each function has a thread of its own, so none waits for another. At 512 the others stand in line, and all have their turn.
+#[test]
+fn functions_of_the_pool_run_beside_each_other() {
+    alone(|| {
+        let machine = machine(2);
+        let expected = |name: &str| {
+            [
+                format!("an item, {name}: yes\r\n"),
+                "  it: yes\r\n  in another thread: yes\r\n".into(),
+                format!("70 that wait, {name}:\r\n"),
+                "  queued 70, so many run at once 70, in so many threads 70\r\n".into(),
+                "  over 70, and each ran once yes\r\n".into(),
+            ]
+            .concat()
+        };
+        let expected = [
+            expected("no flag"),
+            expected("for a long time"),
+            "an item queues another one, and waits for it: yes, count 1\r\n".into(),
+            "short ones: queued 2000, all have run yes, and so many did 2000\r\n".into(),
+        ];
+        assert_eq!(node_pipes(&machine, "q"), expected.concat());
+
+        let expected = [
+            "600 that wait, for a long time:\r\n",
+            "  queued 600, so many run at once 512, in so many threads 512\r\n",
+            "  over 600, and each ran once yes\r\n",
+        ];
+        assert_eq!(node_pipes(&machine, "l"), expected.concat());
+        nothing_is_left(machine);
+    })
+}
+/// `GetNamedPipeHandleStateA` says what the W form says, and libuv finds that a new pipe waits.
+#[test]
+fn both_forms_tell_how_a_pipe_is() {
+    alone(|| {
+        let machine = machine(2);
+        let text = node_pipes(&machine, "s");
+        let both = text.lines().filter_map(|line| line.split_once("; W: "));
+        let both: Vec<_> = both.collect();
+        assert_eq!(both.len(), 16, "nothing is compared");
+        for (ours, wide) in both {
+            let ours = ours.trim_start().strip_prefix("with the count: ");
+            assert_eq!(ours, Some(wide), "A, and W")
+        }
+        let new = text
+            .lines()
+            .skip_while(|line| *line != "the child reads, a child's side:");
+        let new: Vec<_> = new
+            .filter(|line| line.contains(": the state: "))
+            .take(2)
+            .collect();
+        let expected = [
+            "  our side: the state: yes, mode 0x0",
+            "  the child's: the state: yes, mode 0x0",
+        ];
+        assert_eq!(new, expected);
         nothing_is_left(machine);
     })
 }

@@ -201,6 +201,16 @@ A thread of ours waits, and calls the program's function there. libuv hears of a
 - **What nobody can wait for is refused.** If the number is no handle, `RegisterWaitForSingleObject` says error 6, and Windows ends the program with `0xc000070a`. Windows does that too for a handle without the right to wait. Here every handle can be waited for, as with any other wait, so the answer is yes.
 - **A waiting thread stays until the program ends,** and counts as one of its threads. So a program whose own threads have all ended goes on if it ever had such a wait. `ExitProcess` ends it as always.
 
+## Functions in a thread of the pool
+
+`QueueUserWorkItem` runs a function in another thread, and libuv reads, writes and flushes there at a pipe without an `OVERLAPPED`. **No recording has been compared yet.** `node_pipes.exe` asks Windows.
+
+- **Each function has a new thread, and no thread stays there without one.** Windows keeps threads for the next function ("Thread Pooling"). A program can see it if it leaves something in a thread's slots, and Microsoft's page of the pool warns of that.
+- **At most 512 run at once, as Microsoft's page says.** The next ones wait in line for one of them to end. The upper half of the flags, which changes that limit, isn't taken.
+- **If no thread can be made below that limit, the call says no, with the error of `CreateThread`,** whether others run or not. A function never waits for another one without anybody's knowing.
+- **The flags are 0 and `WT_EXECUTELONGFUNCTION`, and both do the same.** All others say error 1. Without a function the error is 87.
+- **A function that ends its thread itself is counted for good.** After 512 of these nothing would run any more.
+
 ## Pipes that a program makes
 
 How a pipe fills up, when a write is over, and what each end hears of the other one go as on Windows (`pipe_rules.json`). These are the differences.
