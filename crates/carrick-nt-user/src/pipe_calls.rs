@@ -64,7 +64,13 @@ impl Making {
         if is_strange && !wrong!(APipeOfMessagesIsOneOfBytes) {
             return Err(Win32Error::INVALID_FUNCTION);
         }
-        let mut rights = PipeRights::TO_ASK;
+        /// `SYNCHRONIZE`. Reading brings `FILE_READ_ATTRIBUTES` too, and writing doesn't.
+        const WAITS: PipeRights = PipeRights::from_u32(0x0010_0000);
+        let mut rights = if wrong!(AServerMayAlwaysAsk) {
+            PipeRights::TO_ASK
+        } else {
+            WAITS
+        };
         for (way, right) in ways {
             if open & way != 0 {
                 rights = rights.with(right)

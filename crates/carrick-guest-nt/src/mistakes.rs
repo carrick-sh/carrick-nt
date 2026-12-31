@@ -278,6 +278,8 @@ carrick_wire::mistakes! {
         "carrick-nt a_read_takes_what_is_there" says "no bytes, at the end",
         "carrick-nt a_stopped_read_goes_on_where_it_was" says "a read is over, and no byte has come",
     ];
+    /// The end of a pipe that reads can't be told how it waits, and libuv takes that for a pipe that it can't use.
+    AReadEndOnlyReads => ["carrick-nt a_childs_pipes_are_described_as_on_windows" says "what a side says of itself"];
     /// `NtQueryInformationFile` writes what it knows, however little room there is.
     AModeNeedsNoRoom => ["carrick-nt what_a_program_hears_of_a_file" says "too little room"];
     /// The name of a file has no room, and the program doesn't hear that.

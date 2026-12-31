@@ -11,13 +11,13 @@ use carrick_conformance_nt::{
         HANDLER_EDGES, HANDLER_ENDS, HANDLER_LOOKS, HANDLER_RULES, HEAP_RULES, HELLO_CONSOLE, Kept,
         LAST_WORDS, LATE_WAKES, LEFT_BEHIND, LEFT_TO_RUN, LEFT_TWICE, LIBRARY_NAMES, LIST_FAILS,
         LOCAL_BLOCKS, MEMORY_PAGES, MORE_ANSWERS, MUTEX_EDGES, NAMED_PIPES, NAMED_PIPES_MORE,
-        NODE_CPUS, NODE_MORE, NODE_NAMES, NODE_PRINTS, NODE_READS, NODE_REGISTRY, NODE_SMALL,
-        NODE_SPENDS, NULL_DEVICE, ODD_UNWINDS, ONE_AT_A_TIME, OWN_CODE, PIPE_HANDLES, PIPE_RULES,
-        PIPES_AND_WORDS, RETURNS, RUNTIME_CALLS, RUST_ASKS, RUST_NAMES, SECTION_WAITS, SLOT_ENDS,
-        SLOT_EXITS, SLOT_FREES, SLOT_LEAVES, SLOT_OTHERS, SLOT_SETS, SMALL_ANSWERS, START_INFO,
-        START_STATE, STEP_EDGES, TEXT_FLAGS, TEXT_RULES, THREAD_RULES, THREAD_STOPS, TIMER_RULES,
-        TLS_RULES, UNWINDING, WAITS_CALLED, WHAT_FOLLOWS, WIDE_EXIT, WINSOCK_START, WRITE_EDGES,
-        WRITE_PARTIAL, WRITE_TO_PIPES, root,
+        NODE_CPUS, NODE_MORE, NODE_NAMES, NODE_PIPES, NODE_PRINTS, NODE_READS, NODE_REGISTRY,
+        NODE_SMALL, NODE_SPENDS, NULL_DEVICE, ODD_UNWINDS, ONE_AT_A_TIME, OWN_CODE, PIPE_HANDLES,
+        PIPE_RULES, PIPES_AND_WORDS, RETURNS, RUNTIME_CALLS, RUST_ASKS, RUST_NAMES, SECTION_WAITS,
+        SLOT_ENDS, SLOT_EXITS, SLOT_FREES, SLOT_LEAVES, SLOT_OTHERS, SLOT_SETS, SMALL_ANSWERS,
+        START_INFO, START_STATE, STEP_EDGES, TEXT_FLAGS, TEXT_RULES, THREAD_RULES, THREAD_STOPS,
+        TIMER_RULES, TLS_RULES, UNWINDING, WAITS_CALLED, WHAT_FOLLOWS, WIDE_EXIT, WINSOCK_START,
+        WRITE_EDGES, WRITE_PARTIAL, WRITE_TO_PIPES, root,
     },
     receipt::OracleReceipt,
 };
@@ -2518,6 +2518,105 @@ fn registered_waits_keep_what_our_page_says() {
         ];
         assert_eq!(ours, expected.concat());
         assert_eq!((its.end.how, its.end.code), (How::Exited, 0));
+        nothing_is_left(machine);
+    })
+}
+/// The parts of `node_pipes` in its order. Those with `c`, `f` and `b` aren't compared yet: nobody has written `CancelSynchronousIo` and a flush at a pipe, and a question doesn't stand behind a read.
+const ABOUT_NODES_PIPES: [(&str, &str); 6] = [
+    ("q", "an item, no flag"),
+    ("c", "a read of 0 bytes, a child's side"),
+    ("f", "a flush, a child's side"),
+    ("s", "the child reads, and nobody has come"),
+    ("b", "beside a read of 0 bytes"),
+    ("x", "each by a program of its own"),
+];
+/// One part of `node_pipes.exe`, what Windows says there, and only the lines that `which` takes.
+fn node_pipes(machine: &Machine, letter: &str, which: fn(&str) -> String) -> [String; 2] {
+    let its = run(machine, with_a_word(&NODE_PIPES, letter));
+    let ours = String::from_utf8(its.stdout.bytes).expect("a text");
+    assert_eq!((its.end.how, its.end.code), (How::Exited, 0), "{ours}");
+    let theirs = part_of("node_pipes", &ABOUT_NODES_PIPES, letter);
+    [ours, theirs].map(|text| which(&text))
+}
+/// Each function has a thread of its own, so none waits for another. A person ran the part with 600 on Windows (`docs/oracle/RUNBOOK.md`), and these are its lines.
+#[test]
+fn functions_of_the_pool_run_beside_each_other() {
+    alone(|| {
+        let machine = machine(2);
+        let [ours, theirs] = node_pipes(&machine, "q", str::to_string);
+        assert_eq!(theirs.lines().count(), 14, "nothing is compared");
+        assert_eq!(ours, theirs, "functions of the pool");
+
+        let its = run(&machine, with_a_word(&NODE_PIPES, "l"));
+        let expected = [
+            "600 that wait, for a long time:\r\n",
+            "  queued 600, so many run at once 600, in so many threads 600\r\n",
+            "  over 600, and each ran once yes\r\n",
+        ];
+        assert_eq!(its.stdout.bytes, expected.concat().as_bytes());
+        nothing_is_left(machine);
+    })
+}
+/// Which flags are taken, what happens without a function, an item that ends its thread or its program, and a program that ends before its items. Then the state of what is no pipe.
+#[test]
+fn what_may_end_a_program_is_as_on_windows() {
+    alone(|| {
+        let machine = machine(2);
+        let but_for_cancels = |text: &str| {
+            let its = text.lines().filter(|line| !line.contains("cancel"));
+            its.flat_map(|line| [line, "\n"]).collect()
+        };
+        let [ours, theirs] = node_pipes(&machine, "x", but_for_cancels);
+        assert_eq!(theirs.lines().count(), 29, "nothing is compared");
+        assert_eq!(ours, theirs, "items, and the state of no pipe");
+        nothing_is_left(machine);
+    })
+}
+/// What our kernel answers about a side of a pipe. `docs/windows.md` has the rest: a server that only writes may ask too much here, an end of `CreatePipe` says only what may be done with it, and a
+/// name stays when its server has gone.
+fn what_we_say_of_a_side(text: &str) -> String {
+    let (mut heading, mut who) = ("", "");
+    let mut its = String::new();
+    for line in text.lines() {
+        if !line.starts_with(' ') {
+            heading = line
+        } else if line.contains(": the state: ") {
+            who = line
+        }
+        let is_its_own = heading.ends_with("CreatePipe:");
+        let only_writes = heading.starts_with("the child reads") && who.contains("our side");
+        let says_all = !is_its_own && !only_writes;
+        let counts = if let Some((_, sets)) = line.split_once("; it's set: ") {
+            if says_all { line } else { sets }
+        } else if let Some((rights, _)) = line.split_once("; the name: ") {
+            if says_all && !who.contains("has gone") {
+                line
+            } else {
+                rights
+            }
+        } else if says_all || !line.starts_with(' ') {
+            line
+        } else {
+            continue;
+        };
+        its.extend([counts, "\n"])
+    }
+    its
+}
+/// The A form of the state says what the W form says, and libuv finds that a new pipe waits. It asks whatever pipe it's given for its rights.
+#[test]
+fn a_childs_pipes_are_described_as_on_windows() {
+    alone(|| {
+        let machine = machine(2);
+        let [ours, theirs] = node_pipes(&machine, "s", what_we_say_of_a_side);
+        let all = |what: &str| theirs.lines().filter(|line| line.contains(what)).count();
+        let compared = [all("rights: "), all("; W: "), all("local: ")];
+        assert_eq!(compared, [16, 7, 7], "nothing is compared");
+        // The reader has gone, and five bytes are lost with it. Here they still count as unread.
+        let [now, gone] = ["left 65536, state 4", "left 65531, state 4"];
+        let (before, last) = theirs.rsplit_once(now).expect("the last one");
+        let theirs = [before, gone, last].concat();
+        assert_eq!(ours, theirs, "what a side says of itself");
         nothing_is_left(machine);
     })
 }

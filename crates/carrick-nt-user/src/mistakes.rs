@@ -597,4 +597,6 @@ carrick_wire::mistakes! {
     TheThreadHearsOfNoNewWait => ["carrick-nt-user registered::model::two_first_waits_make_one_thread" says "deadlock"];
     /// Whoever takes a wait back and wants to wait for its function doesn't.
     NobodyWaitsForTheFunction => ["carrick-nt-user registered::model::whoever_waits_comes_back_after_the_function" says "it hasn't waited"];
+    /// A server that only writes may ask for its pipe's state too, and a program that looks at its rights finds others than on Windows.
+    AServerMayAlwaysAsk => ["carrick-nt-user a_handle_has_the_rights_that_windows_gives" says "a server that writes"];
 }

@@ -436,9 +436,7 @@ impl OfAHandle {
             (OfAHandle::Pipe | OfAHandle::Name, _) => refused(NtStatus::STATUS_INVALID_INFO_CLASS),
             (OfAHandle::Device, Object::Named(_)) => Err(Early::Unwritten),
             // Nobody has asked Windows this of an end that a program has made itself.
-            (OfAHandle::Rights | OfAHandle::Device, Object::ReadEnd(_) | Object::WriteEnd(_)) => {
-                Err(Early::Unwritten)
-            }
+            (OfAHandle::Device, Object::ReadEnd(_) | Object::WriteEnd(_)) => Err(Early::Unwritten),
             (OfAHandle::Rights, _) => Ok(Says::Bits(Bits {
                 its: rights_of(its),
             })),
@@ -513,13 +511,15 @@ fn rights_of<S: Sys>(its: &Object<S>) -> u32 {
         Object::Nothing(how) => rights(*how),
         Object::File(its) => rights(its.how()),
         Object::Named(its) => its.handled().rights.as_u32(),
+        // Both may change how the pipe waits (`node_pipes.json`). Writing has that right anyway.
+        Object::ReadEnd(_) if wrong!(AReadEndOnlyReads) => rights(Opens::TO_READ),
+        Object::ReadEnd(_) => rights(Opens::TO_READ) | CHANGES,
+        Object::WriteEnd(_) => rights(Opens::TO_WRITE),
         Object::Waitable(..)
         | Object::Process(..)
         | Object::Thread(..)
         | Object::Port(_)
-        | Object::Job(_)
-        | Object::ReadEnd(_)
-        | Object::WriteEnd(_) => 0,
+        | Object::Job(_) => 0,
     }
 }
 fn all_of<S: Sys>(at: &mut At<'_, Top>, file: &File<S>, its: &Object<S>) -> All {
@@ -573,6 +573,8 @@ fn device_of<S: Sys>(its: &Object<S>) -> Device {
 }
 /// `FILE_READ_ATTRIBUTES`.
 const ASKS: u32 = 0x80;
+/// `FILE_WRITE_ATTRIBUTES`.
+const CHANGES: u32 = 0x100;
 /// What a program may do with something that it has opened so: `FILE_GENERIC_READ`, `FILE_GENERIC_WRITE` or both. Who can only ask may do that, and wait (`node_prints.json`).
 ///
 /// Bare: an "Access Mask", as Windows' pages have it.
