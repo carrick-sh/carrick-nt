@@ -917,7 +917,15 @@ pub const OPEN_RULES: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/open_rules",
     kind: Kind::Program,
 };
-pub const ALL: [Kept; 135] = [
+/// How files and folders get another name: what may be replaced, what an open one stops, names below a folder's handle, which name a handle has afterwards, and which
+/// of two names goes with a file.
+pub const RENAME_RULES: Kept = Kept {
+    file: "rename_rules.exe",
+    package: "crates/carrick-conformance-nt/fixtures/rename_rules",
+    kind: Kind::Program,
+};
+pub const ALL: [Kept; 136] = [
+    RENAME_RULES,
     OPEN_RULES,
     CHILD_ENDS,
     NODE_PIPES,
