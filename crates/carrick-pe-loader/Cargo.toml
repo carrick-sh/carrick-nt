@@ -13,6 +13,7 @@ carrick-nt-abi = { path = "../carrick-nt-abi", default-features = false }
 carrick-wire = { workspace = true }
 
 [dev-dependencies]
+carrick-built-files.workspace = true
 libc = "0.2"
 proptest = "1.4"
 

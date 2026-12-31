@@ -106,3 +106,25 @@ fn only_one_kind_of_machine_writes_the_list() {
         assert!(may_keep(os, cpu).is_err(), "{os} on {cpu}");
     }
 }
+#[test]
+fn an_old_file_is_refused() {
+    let path = folder("an_old_file_is_refused");
+    let its = Folder::at(&path);
+    its.keep(&[made("a", b"abc")], Which::All).expect("one");
+    assert_eq!(its.read("a").expect("it's the right one"), b"abc");
+    fs::write(path.join("a"), b"abd").expect("another one");
+    let why = its
+        .read("a")
+        .expect_err("a file from another branch was read");
+    assert!(
+        why.ends_with("a isn't the file that the list means"),
+        "{why}"
+    );
+    // Without a line, nobody knows which one is meant.
+    fs::write(path.join("b"), b"").expect("one without a line");
+    let why = its.read("b").expect_err("nobody knows it");
+    assert!(why.starts_with("b isn't in "), "{why}");
+    fs::remove_file(path.join("a")).expect("it goes");
+    let why = its.read("a").expect_err("it has gone");
+    assert!(why.starts_with("no "), "{why}");
+}

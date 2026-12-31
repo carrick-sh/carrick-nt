@@ -141,6 +141,21 @@ impl Folder {
         text.parse()
             .map_err(|why| format!("{}: {why}", path.display()))
     }
+    /// A file of the folder, if it's the one that the list means. One that lies there from another branch isn't.
+    pub fn read(&self, name: &str) -> Result<Vec<u8>, String> {
+        let path = self.0.join(name);
+        let meant = self.list()?.hash_of(name);
+        let meant =
+            meant.ok_or_else(|| format!("{name} isn't in {}", self.0.join(LIST).display()))?;
+        let bytes = fs::read(&path).map_err(|why| format!("no {}: {why}", path.display()))?;
+        if Hash::of(&bytes) != meant && !wrong!(WhateverLiesThereIsRead) {
+            return Err(format!(
+                "{} isn't the file that the list means",
+                path.display()
+            ));
+        }
+        Ok(bytes)
+    }
     /// What isn't as the list says, a line for each file. It changes nothing.
     pub fn check(&self, made: &[Made], which: Which) -> Result<Vec<String>, String> {
         let list = self.list()?;

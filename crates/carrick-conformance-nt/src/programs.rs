@@ -366,8 +366,7 @@ impl Recording {
     pub fn check(&self, receipt: &OracleReceipt) -> Result<(), String> {
         let file = self.kept.file;
         let ran = &receipt.metadata;
-        if ran.binary_hash_sha256 != compute_sha256(&self.kept.read())
-            && !wrong!(ARecordOfAnotherBuild)
+        if ran.binary_hash_sha256 != self.kept.hash().to_string() && !wrong!(ARecordOfAnotherBuild)
         {
             return Err(format!("{}: Windows ran another {file}", self.name));
         }

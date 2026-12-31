@@ -1,19 +1,16 @@
 //! The kept programs are what their sources make, and each has a line in the list.
-use carrick_built_files::{Folder, Hash};
-use carrick_nt_programs::{ALL, Sources, every_file, root};
+use carrick_nt_programs::{ALL, Sources, every_file, folder};
 use std::fs::TryLockError;
 
 /// The files in the folder are those of the list, and each has a source.
 #[test]
 fn each_file_has_its_line() {
-    let list = Folder::at(root().join("programs"))
-        .list()
-        .expect("the list");
+    let list = folder().list().expect("the list");
     let mut names: Vec<_> = every_file().map(|one| one.file).collect();
     names.sort();
     assert_eq!(list.names().collect::<Vec<_>>(), names);
-    let other = every_file().filter(|one| list.hash_of(one.file) != Some(Hash::of(&one.read())));
-    assert_eq!(other.map(|one| one.file).collect::<Vec<_>>(), [""; 0]);
+    // Reading one compares it with its line.
+    every_file().for_each(|one| drop(one.read()));
 }
 
 /// Another build of the same source gives the same file, to the last byte, wherever it is made.

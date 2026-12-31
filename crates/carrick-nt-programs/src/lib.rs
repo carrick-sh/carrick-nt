@@ -7,7 +7,7 @@
 #[cfg(carrick_planted)]
 pub mod mistakes;
 
-use carrick_built_files::{Hash, Package};
+use carrick_built_files::{Folder, Hash, Package};
 use carrick_wire::wrong;
 use std::{
     env,
@@ -933,14 +933,29 @@ pub fn root() -> PathBuf {
     its.unwrap_or(&from).to_owned()
 }
 
+/// The folder with the files and their list.
+pub fn folder() -> Folder {
+    Folder::at(root().join("programs"))
+}
+/// The kept file with this name, if it's the one that the list means.
+pub fn kept(name: &str) -> Vec<u8> {
+    let its = folder().read(name);
+    its.unwrap_or_else(|why| panic!("{why}. `cargo xtask programs` makes it."))
+}
+
 impl Kept {
     pub fn path(&self) -> PathBuf {
         root().join("programs").join(self.file)
     }
-    /// The kept file. If it isn't there, nobody has seen anything, and that is no success.
+    /// The kept file. If it isn't there or isn't the one that the list means, nobody has seen anything, and that is no success.
     pub fn read(&self) -> Vec<u8> {
-        let path = self.path();
-        fs::read(&path).unwrap_or_else(|why| panic!("no program at {}: {why}", path.display()))
+        kept(self.file)
+    }
+    /// What the list says of it.
+    pub fn hash(&self) -> Hash {
+        let list = folder().list().unwrap_or_else(|why| panic!("{why}"));
+        let its = list.hash_of(self.file);
+        its.unwrap_or_else(|| panic!("{} isn't in the list", self.file))
     }
     /// The source of a program. If it has other files, the kept program says whether they are still the same.
     pub fn source(&self) -> PathBuf {

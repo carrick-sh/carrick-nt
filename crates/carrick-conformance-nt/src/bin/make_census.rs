@@ -52,7 +52,8 @@ pub fn build_cleanroom_census_fixtures() -> Result<PathBuf, String> {
     );
 
     // 1. The kept hello_console
-    fs::copy(HELLO_CONSOLE.path(), out_dir.join("hello_console.exe")).map_err(|e| e.to_string())?;
+    fs::write(out_dir.join("hello_console.exe"), HELLO_CONSOLE.read())
+        .map_err(|e| e.to_string())?;
 
     // 2. Build C fixtures via clang/lld
     println!("Compiling clean-room C fixtures via clang...");

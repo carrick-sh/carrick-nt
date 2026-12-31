@@ -1,7 +1,7 @@
 //! What is done by hand in this repository: making the kept programs, and counting what programs for Windows import.
 
-use carrick_built_files::{may_keep, Folder, Made, Which, LIST};
-use carrick_nt_programs::{every_file, root, Kept, Sources};
+use carrick_built_files::{may_keep, Made, Which, LIST};
+use carrick_nt_programs::{every_file, folder, Kept, Sources};
 use clap::{Parser, Subcommand};
 use std::env::consts::{ARCH, OS};
 use std::process::{Command, ExitCode};
@@ -72,9 +72,9 @@ fn programs(check: bool, names: &[String]) -> Result<(), String> {
             Err(why) => errors.push(why),
         }
     }
-    let folder = Folder::at(root().join("programs"));
+    let kept = folder();
     if check {
-        errors.extend(folder.check(&made, which)?);
+        errors.extend(kept.check(&made, which)?);
         if !errors.is_empty() {
             return Err(format!(
                 "{}\nThese aren't as programs/{LIST} says. If you have changed a source, run `cargo xtask programs`.",
@@ -87,7 +87,7 @@ fn programs(check: bool, names: &[String]) -> Result<(), String> {
     if !errors.is_empty() {
         return Err(format!("{}\nNothing was written.", errors.join("\n")));
     }
-    let new = folder.keep(&made, which)?;
+    let new = kept.keep(&made, which)?;
     new.iter().for_each(|line| println!("{line}"));
     println!(
         "{} files, {} new lines in programs/{LIST}",
