@@ -842,7 +842,14 @@ pub const NODE_NAMES: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/node_names",
     kind: Kind::Program,
 };
-pub const ALL: [Kept; 123] = [
+/// Writing to a file: at a place, at the end and behind it, new lengths, missing rights, bytes that aren't there, and two threads that append.
+pub const WRITE_RULES: Kept = Kept {
+    file: "write_rules.exe",
+    package: "crates/carrick-conformance-nt/fixtures/write_rules",
+    kind: Kind::Program,
+};
+pub const ALL: [Kept; 124] = [
+    WRITE_RULES,
     NODE_CPUS,
     NODE_NAMES,
     NODE_MORE,
