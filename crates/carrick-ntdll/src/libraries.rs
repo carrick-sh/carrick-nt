@@ -27,8 +27,8 @@ use carrick_nt_user::{
     late::{
         can_come, can_run,
         data::{Going, Number},
-        fails, found, frees, looks, may_read, next, next_at_the_end, next_to_begin, pin, seen,
-        takes_over, up, Born, By, Count, Counted, For, Next, Reads, Stage, Table, Who, MOST,
+        fails, found, frees, listed, looks, may_read, next, next_at_the_end, next_to_begin, pin,
+        seen, takes_over, up, Born, By, Count, Counted, For, Next, Reads, Stage, Table, Who, MOST,
     },
     means, socket_function, Called, Ends, Hears, Image, LateData, Library, Reason, Rva, Shared64,
     SmallLock, Whose, Word, BEHIND_THE_SETS, SYSTEM_FOLDER,
@@ -418,6 +418,32 @@ extern "system" fn carrick_library_with(at: GuestVa, how: u32) -> GuestVa {
         Some(its) => its.base,
         None => finds(|its| is(&its.0.image), By::Address, How::of(how)),
     }
+}
+/// `K32EnumProcessModules` for this program: where each library begins, the program first, then those from the start, and then the others in the order in which they came. It gives back how many
+/// there are, and writes no more than there is room for.
+///
+/// **Nothing is locked while it writes,** because the place is the program's, and could be none. A library that comes or goes meanwhile may be in the list or not, as on Windows.
+#[no_mangle]
+unsafe extern "system" fn carrick_list_libraries(to: *mut GuestVa, room: u64) -> u64 {
+    let mut last = None;
+    let late = core::iter::from_fn(|| {
+        let its = listed(&All, last)?.0;
+        last = Some(its.born);
+        Some(its.image.base)
+    });
+    let mut count = 0;
+    for base in from_the_start().iter().map(|its| its.base).chain(late) {
+        if count < room {
+            gives(to.add(count as usize), base)
+        }
+        count += 1
+    }
+    count
+}
+/// If nobody can write there, that's an exception of the program's.
+#[expect(clippy::disallowed_methods, reason = "a program's address may be odd")]
+unsafe fn gives(to: *mut GuestVa, its: GuestVa) {
+    to.write_unaligned(its)
 }
 /// `FreeLibrary`. 0 if no library begins there.
 #[no_mangle]

@@ -1234,6 +1234,26 @@ fn of_two_with_one_name_the_first_is_found() {
     assert_eq!(finds(&mut both), None)
 }
 
+/// Each that can be found is in the list once, and the one that came first is the first one, wherever it lies in the table.
+#[test]
+fn a_list_goes_by_who_came_first() {
+    let mut all = vec![begun(7), begun(3), begun(5), begun(9)];
+    let list = |all: &mut Vec<Record>| {
+        let view = View(all, None);
+        let mut last = None;
+        core::iter::from_fn(|| {
+            let its = listed(&view, last)?;
+            last = Some(view.born(its));
+            Some(its)
+        })
+        .collect::<Vec<_>>()
+    };
+    assert_eq!(list(&mut all), [1, 2, 0, 3]);
+    all[2].count = Count::default();
+    assert_eq!(list(&mut all), [1, 2, 0, 3], "one that goes is still there");
+    all[0].stage = Stage::Left;
+    assert_eq!(list(&mut all), [1, 2, 3], "a thread has left that one")
+}
 /// One library that has begun, and nobody else is there.
 struct Alone(Count);
 impl Table for Alone {

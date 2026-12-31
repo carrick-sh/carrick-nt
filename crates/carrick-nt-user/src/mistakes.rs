@@ -533,4 +533,14 @@ carrick_wire::mistakes! {
     NothingIsBeyondTheEnds => ["carrick-nt-user a_number_is_a_threads_priority" says "one step beyond"];
     /// A program asks for the machine's name and has no place for it, and hears only of the network.
     EveryPlaceHearsOfTheNetwork => ["carrick-nt-user a_machine_has_no_name" says "no place"];
+    /// A library whose function a thread has left in the middle is in the list of all libraries.
+    WhatIsLeftBehindIsListed => ["carrick-nt-user late::model::a_list_goes_by_who_came_first" says "a thread has left that one"];
+    /// A program wants a new store of certificates, and gets an empty one that nobody keeps.
+    AStoreIsMadeForWhoeverAsks => ["carrick-nt-user a_store_is_empty_or_not_there" says "a new one"];
+    /// A program looks for a store that nobody has, and hears that it's there.
+    EveryStoreIsThere => ["carrick-nt-user a_store_is_empty_or_not_there" says "another name"];
+    /// Somebody has begun twice to ask for names, and ends once. The other one can't ask any more.
+    OneEndIsForAll => ["carrick-nt-user each_beginning_has_its_own_end" says "one of two is left"];
+    /// A program asks for a name before it has begun, and hears only that nobody knows it.
+    NobodyNeedsToBegin => ["carrick-nt-user each_beginning_has_its_own_end" says "before the beginning"];
 }

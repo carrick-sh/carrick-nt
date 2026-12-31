@@ -558,6 +558,100 @@ fn a_file_says_how_its_name_begins() {
         }
     })
 }
+/// A path is written only if all of it fits, and each name is as it is in its folder. The second file isn't the first one in the list.
+#[test]
+fn a_path_has_the_names_that_are_there() {
+    alone(|| {
+        let mut files = Folder::default();
+        for name in ["Some Folder/First", "Some Folder/Second.txt", "\u{c4}/x"] {
+            files.file(name, b"".as_slice()).expect("a name");
+        }
+        let expected = [
+            ("", r"\", "the drive"),
+            ("sOME fOLDER\\", r"\Some Folder", "a folder"),
+            (
+                r"some folder\FIRST",
+                r"\Some Folder\First",
+                "the first file",
+            ),
+            (
+                r"some folder\second.TXT",
+                r"\Some Folder\Second.txt",
+                "the second file",
+            ),
+            ("\u{e4}", "\\\u{c4}", "a letter that isn't ASCII"),
+        ];
+        const EACH: u64 = 64;
+        let at = |nth: usize| ANSWERS + EACH * nth as u64;
+        let tells = |nth: usize, to, room: usize| {
+            asks(
+                NtServiceId::TellsPath,
+                [FIRST + 4 * nth as u64, to, room as u64],
+            )
+        };
+        let letters = |its: &str| its.encode_utf16().count();
+        let mut then = vec![];
+        for (nth, (_, path, _)) in expected.iter().enumerate() {
+            then.push(tells(nth, at(nth), letters(path)));
+        }
+        let more = expected.len();
+        then.push(tells(3, at(more), letters(expected[3].1) - 1));
+        then.push(tells(3, at(more), 0));
+        then.push(tells(3, TO + (1 << 40), 100));
+        let found = opened(&files, &expected.map(|(path, ..)| path), &then);
+        let written = |nth: usize| {
+            let from = usize::try_from(at(nth) - ROOM).expect("in the room");
+            let mut units = Cursor::new(&found.room[from..][..EACH as usize]);
+            let units = core::iter::from_fn(|| units.take::<u16>().filter(|unit| *unit != 0));
+            String::from_utf16(&units.collect::<Vec<_>>()).expect("a text")
+        };
+        let ok = u64::from(OK.as_u32());
+        for (nth, (_, path, what)) in expected.into_iter().enumerate() {
+            assert_eq!(found.answers[nth], ok, "{what}");
+            assert_eq!(found.more[nth][0], letters(path) as u64, "{what}");
+            assert_eq!(written(nth), path, "{what}");
+        }
+        let whole = letters(expected[3].1) as u64;
+        assert_eq!(found.answers[more..more + 2], [ok; 2], "too little room");
+        assert_eq!([found.more[more][0], found.more[more + 1][0]], [whole; 2]);
+        assert_eq!(
+            written(more),
+            "",
+            "a letter too little, and something is there"
+        );
+        let nowhere = u64::from(NtStatus::STATUS_ACCESS_VIOLATION.as_u32());
+        assert_eq!(found.answers[more + 2], nowhere, "no place");
+    })
+}
+/// More files make it larger, and nobody can write there.
+#[test]
+fn a_volume_is_as_large_as_its_files() {
+    alone(|| {
+        const SIZE: (u64, u64) = (7, 32);
+        // An image is whole blocks of 2 MiB, so these are two of them more.
+        const MORE: usize = 4 << 20;
+        let says = |more: usize| {
+            let mut files = Folder::default();
+            files.file("a", vec![7; more]).expect("a name");
+            let asks = Asks {
+                first: [FIRST, ANSWERS, ANSWERS + 16, SIZE.1],
+                more: [SIZE.0, 0, 0, 0, 0],
+                ..asks(NtServiceId::TellsVolume, [])
+            };
+            let found = opened(&files, &["a"], &[asks]);
+            assert_eq!(found.answers, [u64::from(OK.as_u32())]);
+            let from = usize::try_from(ANSWERS + 16 - ROOM).expect("in the room");
+            [0, 8, 16, 24].map(|at| word(&found.room[from + at..]))
+        };
+        let [few, many] = [0, MORE].map(says);
+        for [_, free, free_in_all, unit] in [few, many] {
+            assert_eq!([free, free_in_all], [0; 2], "something is free");
+            assert_eq!(unit, 8 | 512 << 32, "a unit is a page");
+        }
+        assert!(few[0] > 0, "there is the program itself");
+        assert_eq!(many[0] - few[0], (MORE / PAGE) as u64, "so much more");
+    })
+}
 /// libuv has some room and asks again and again, until there are no more names. Each comes once.
 #[test]
 fn a_plain_list_goes_on_where_it_was_full() {

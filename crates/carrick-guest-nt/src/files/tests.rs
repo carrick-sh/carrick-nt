@@ -57,6 +57,14 @@ impl Shared for Asks {
         }
         let found = goes_down(cx, &mine, root.clone(), path);
         let end = match (kind, found) {
+            (b'u', Ok(its)) => {
+                cx.process().end(&mut cx.at, Kill::Asked);
+                let to = range(PLACE, 2 * its.path.letters() as usize).expect("a place");
+                let end = goes_up(cx, &mine, (&its.node, its.listed.as_ref()), its.path, to);
+                let is_over = matches!(end, Err(Early::Dying));
+                assert!(is_over, "all names are there, and nobody wants them");
+                Err(StartError::Killed)
+            }
             (b'k', found) => {
                 let is_over = matches!(found, Err(Early::Dying));
                 assert!(is_over, "it has looked at all names, and nobody wants it");
@@ -95,6 +103,9 @@ fn asks_for(kind: u8, path: &str, files: &[(&str, usize)]) -> Option<StartError>
     // A folder has to be there before the one inside it.
     files.push(runs("x/w", vec![1]));
     files.push(runs("x/y/z", vec![1]));
+    for deep in 0..=path.matches('d').count() {
+        files.push(runs(&format!("{}w", "d/".repeat(deep)), vec![1]));
+    }
     files.push(runs("long", vec![7; LONG]));
     let image = image_of(files);
     let mut all = Processes::of::<Asks>(1);
@@ -119,6 +130,13 @@ fn many_short_folders_are_a_long_one() {
         let some = IN_ONE_STRETCH as usize / 2;
         let files = [("a", some), ("x/a", some)];
         assert_eq!(asks_for(b'k', r"x\y\z", &files), Some(StartError::Killed))
+    })
+}
+#[test]
+fn a_long_way_up_can_be_left() {
+    alone("files::tests::a_long_way_up_can_be_left", || {
+        let path = format!("{}w", r"d\".repeat(IN_ONE_STRETCH as usize));
+        assert_eq!(asks_for(b'u', &path, &[]), Some(StartError::Killed))
     })
 }
 #[test]

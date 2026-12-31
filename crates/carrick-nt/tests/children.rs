@@ -734,6 +734,47 @@ fn a_threads_times_are_its_own() {
 }
 /// By their numbers a program finds itself and what it has started, and that only until it's over. The new one doesn't find its maker. And a program that is less
 /// urgent than others hands that on.
+/// Which libraries a program has only it may see. Whoever has started it hears that nobody has written the rest, and without the rights it hears that.
+#[test]
+fn a_program_sees_only_its_own_libraries() {
+    alone(|| {
+        const ITSELF: u64 = u64::MAX;
+        const CHILD: u64 = FIRST;
+        const COPIES: u64 = FIRST + 8;
+        let unwritten = NtStatus::STATUS_NOT_IMPLEMENTED;
+        let refused = NtStatus::STATUS_ACCESS_DENIED;
+        let sees = |of| asks(NtServiceId::SeesProgram, [of]);
+        let copies = |of, rights| asks(NtServiceId::CopiesHandle, [of, 0, 1, rights]);
+        let cases = [
+            (starts(), GOOD_CALL, "it starts"),
+            (sees(ITSELF), GOOD_CALL, "its own list"),
+            (sees(CHILD), unwritten, "its child's list"),
+            (copies(CHILD, 0x10), GOOD_CALL, "one only to read"),
+            (sees(COPIES), refused, "its child's, only to read"),
+            (copies(CHILD, 0x1000), GOOD_CALL, "one only to ask"),
+            (sees(COPIES + 4), refused, "its child's, only to ask"),
+            (copies(ITSELF, 0x1010), GOOD_CALL, "one for both"),
+            (sees(COPIES + 8), GOOD_CALL, "its own by a handle"),
+            (ends(CHILD, 5), GOOD_CALL, "the child ends"),
+            (waits_for(CHILD), GOOD_CALL, "it's over"),
+            (sees(CHILD), unwritten, "the list of one that is over"),
+            (
+                sees(CHILD + 4),
+                NtStatus::STATUS_OBJECT_TYPE_MISMATCH,
+                "a thread",
+            ),
+            (sees(0), NtStatus::STATUS_INVALID_HANDLE, "no handle"),
+        ];
+        let all = cases.map(|(asks, ..)| asks);
+        let machine = machine(2);
+        let output = run(&machine, with_a_list(&all, &list_of(&[sleeps()])));
+        expect(
+            &found(&all, output),
+            &cases.map(|(_, status, or)| (status, or)),
+        );
+        nothing_is_left(machine);
+    })
+}
 #[test]
 fn a_program_opens_only_what_it_has_started() {
     alone(|| {

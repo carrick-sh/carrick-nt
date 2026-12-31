@@ -406,6 +406,16 @@ pub fn seen<T: Table>(table: &T, is: impl Fn(T::Its) -> bool) -> Option<T::Its> 
     let its = found(table, &is);
     its.or_else(|| table.all().filter(goes).min_by_key(|its| table.born(*its)))
 }
+/// The next one in the list of all that are there, in the order in which they have come (`K32EnumProcessModules`). It has everybody whom [`seen`] could find.
+pub fn listed<T: Table>(table: &T, last: Option<Born>) -> Option<T::Its> {
+    let is_next = |its: &T::Its| last.is_none_or(|last| table.born(*its) > last);
+    let is_there = |its: &T::Its| {
+        let can_run = !table.count(*its).is_nothing() && table.stage(*its) != Stage::Left;
+        can_run || is_going(table, *its) || wrong!(WhatIsLeftBehindIsListed)
+    };
+    let all = table.all().filter(is_next).filter(is_there);
+    all.min_by_key(|its| table.born(*its))
+}
 /// Which one begins now, in a load of `wanted`. If there is a choice, it's the one that came first.
 ///
 /// **A library's own function can load others while it begins.** That inner load begins what it wants and what that needs, also if an outer one has brought it. It passes over whoever
