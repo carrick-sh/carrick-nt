@@ -17,7 +17,7 @@
 //!
 //! **It opens keys only to read, reads no value and changes none.** Only one key that it asks for is there on every Windows: `SOFTWARE`. All others have
 //! names that nobody gives a key, or no name at all. It never prints a name or a value of the machine's, and doesn't say whether a key is there that c-ares wants.
-//! It changes only how urgent it is itself, to a lower class and back.
+//! It changes only how urgent it is itself. For a class above that of others it does nothing but ask what it is now, and goes back at once.
 //!
 //! Each line of output is `question: answer`. The program says what it saw and never whether that is right.
 
@@ -42,7 +42,8 @@ use windows_sys::Win32::System::SystemInformation::GetSystemTimeAsFileTime;
 use windows_sys::Win32::System::Threading::{
     CreateThread, ExitProcess, GetCurrentProcess, GetCurrentProcessId, GetCurrentThread,
     GetPriorityClass, GetThreadTimes, OpenProcess, SetPriorityClass, Sleep, WaitForSingleObject,
-    INFINITE, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_INFORMATION,
+    ABOVE_NORMAL_PRIORITY_CLASS, HIGH_PRIORITY_CLASS, IDLE_PRIORITY_CLASS, INFINITE,
+    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_INFORMATION, REALTIME_PRIORITY_CLASS,
 };
 use windows_sys::Win32::System::Time::SystemTimeToFileTime;
 use windows_sys::Win32::System::WindowsProgramming::QueryThreadCycleTime;
@@ -392,6 +393,12 @@ unsafe fn now() -> u64 {
     count(its)
 }
 const SECOND: u64 = 10_000_000;
+/// Whether a moment that has been isn't later than now. The clock that a program reads may be a tick behind the one that a thread's times come from, so a tenth of
+/// a second more is as good.
+unsafe fn has_been(moment: u64) -> bool {
+    moment <= now() + SECOND / 10
+}
+const HOUR: u64 = 3600 * SECOND;
 unsafe extern "system" fn ends_at_once(_: *mut c_void) -> u32 {
     7
 }
@@ -402,9 +409,10 @@ unsafe fn threads() {
     let here = now();
     say!("the own thread's times: {answer} error {error}");
     say!(
-        "  it has begun: {}, and not an hour ago: {}",
-        first.begun <= here,
-        first.begun + 3600 * SECOND > here
+        "  it has begun, give or take a tenth of a second: {}, an hour later would do: {}, and an hour ago: {}",
+        has_been(first.begun),
+        has_been(first.begun + HOUR),
+        first.begun + HOUR <= here
     );
     say!(
         "  the place for its end is as before {}, zero {}",
@@ -453,10 +461,14 @@ unsafe fn threads() {
     let (answer, error, its) = Times::of(ended);
     say!("a thread that has ended: {answer} error {error}");
     say!(
-        "  it began after this one: {}, ended after that: {}, and before now: {}",
+        "  it began after this one: {}, and ended after that: {}",
         its.begun >= first.begun,
-        its.ended >= its.begun,
-        its.ended <= now()
+        its.ended >= its.begun
+    );
+    say!(
+        "  its end has been, give or take a tenth of a second: {}, an hour later would do: {}",
+        has_been(its.ended),
+        has_been(its.ended + HOUR)
     );
     let (answer, error, first) = cycles(ended);
     let (_, _, again) = cycles(ended);
@@ -494,6 +506,16 @@ unsafe fn becomes(question: &str, of: HANDLE, class: u32) {
     let (answer, error) = after!(SetPriorityClass(of, class));
     say!("{question}: {answer} error {error}");
 }
+/// It has this class only for as long as it takes to ask for it: nothing is written, and nothing else is done, before it's as others again.
+unsafe fn for_a_moment(question: &str, own: HANDLE, class: u32) {
+    let (answer, error) = after!(SetPriorityClass(own, class));
+    let (its, its_error) = after!(GetPriorityClass(own));
+    let (back, back_error) = after!(SetPriorityClass(own, NORMAL));
+    let then = GetPriorityClass(own);
+    say!("{question}, {class:#x}: {answer} error {error}");
+    say!("  then it is: {its:#x} error {its_error}");
+    say!("  as others again: {back} error {back_error}, and it is {then:#x}");
+}
 #[inline(never)]
 unsafe fn urgent() {
     let own = GetCurrentProcess();
@@ -514,6 +536,18 @@ unsafe fn urgent() {
     }
     becomes("as others", own, NORMAL);
     is("  then it is", own);
+
+    // All six that libuv knows. A program without the right gets another one than real time.
+    for (question, class) in [
+        ("only when nobody else wants to", IDLE_PRIORITY_CLASS),
+        ("less than others", BELOW),
+        ("as others", NORMAL),
+        ("more than others", ABOVE_NORMAL_PRIORITY_CLASS),
+        ("much more than others", HIGH_PRIORITY_CLASS),
+        ("before everybody", REALTIME_PRIORITY_CLASS),
+    ] {
+        for_a_moment(question, own, class)
+    }
 
     // libuv opens the program for each, with only the right that it needs.
     let number = GetCurrentProcessId();
