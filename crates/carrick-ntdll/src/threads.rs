@@ -512,6 +512,11 @@ unsafe extern "system" fn carrick_set_priority(process: NtHandle, class: u32) ->
     let words = [process.as_u64(), class.into(), 0, 0];
     asks(NtServiceId::SetsPriority, words).0
 }
+/// `K32EnumProcessModules`: whether this program may see which libraries another one has, or its own.
+#[no_mangle]
+unsafe extern "system" fn carrick_sees_program(process: NtHandle) -> NtStatus {
+    asks(NtServiceId::SeesProgram, [process.as_u64(), 0, 0, 0]).0
+}
 /// `GetThreadPriority`: the number, as a program says it.
 #[no_mangle]
 unsafe extern "system" fn carrick_tell_thread_priority(thread: NtHandle, to: *mut i32) -> NtStatus {

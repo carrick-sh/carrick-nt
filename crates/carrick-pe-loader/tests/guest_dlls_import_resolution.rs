@@ -100,6 +100,7 @@ fn test_guest_dlls_architecture_and_exports() {
             "carrick_let_thread_go",
             "carrick_library_with",
             "carrick_list_folder",
+            "carrick_list_libraries",
             "carrick_load_library",
             "carrick_make_event",
             "carrick_make_mutex",
@@ -118,6 +119,7 @@ fn test_guest_dlls_architecture_and_exports() {
             "carrick_put_packet",
             "carrick_raise",
             "carrick_remove_handler",
+            "carrick_sees_program",
             "carrick_set_event",
             "carrick_set_filter",
             "carrick_set_priority",
@@ -138,6 +140,7 @@ fn test_guest_dlls_architecture_and_exports() {
             "carrick_tell_handle",
             "carrick_tell_machine",
             "carrick_tell_memory",
+            "carrick_tell_path",
             "carrick_tell_priority",
             "carrick_tell_process",
             "carrick_tell_registers",
@@ -271,6 +274,7 @@ fn test_guest_dlls_architecture_and_exports() {
             "GetProcessTimes",
             "GetQueuedCompletionStatus",
             "GetQueuedCompletionStatusEx",
+            "GetShortPathNameW",
             "GetStartupInfoW",
             "GetStdHandle",
             "GetSystemDirectoryA",
@@ -306,6 +310,7 @@ fn test_guest_dlls_architecture_and_exports() {
             "IsDebuggerPresent",
             "IsProcessorFeaturePresent",
             "IsValidCodePage",
+            "K32EnumProcessModules",
             "K32GetProcessMemoryInfo",
             "LeaveCriticalSection",
             "LoadLibraryA",
@@ -402,6 +407,7 @@ fn test_guest_dlls_architecture_and_exports() {
     let all = [
         "WSAGetLastError",
         "WSAStartup",
+        "gethostname",
         "htonl",
         "htons",
         "ntohl",
@@ -414,7 +420,7 @@ fn test_guest_dlls_architecture_and_exports() {
     let windows = parse_export_directory(&headers, &windows);
     let windows = windows.expect("a list").expect("it offers something");
     assert_eq!(names(&windows), ["GetSystemMetrics"]);
-    // Random bytes and events are in one, a clock is in the second, and the network's adapters are in the last.
+    // Random bytes and events are in one, a clock is in the second, the network's adapters are in the third, and what nobody has here is in the last two.
     for (library, expected) in [
         (
             "advapi32.dll",
@@ -433,6 +439,25 @@ fn test_guest_dlls_architecture_and_exports() {
         ),
         ("winmm.dll", &["timeGetTime"]),
         ("iphlpapi.dll", &["GetAdaptersAddresses"]),
+        (
+            "crypt32.dll",
+            &[
+                "CertCloseStore",
+                "CertEnumCertificatesInStore",
+                "CertOpenStore",
+            ],
+        ),
+        (
+            "dbghelp.dll",
+            &[
+                "SymCleanup",
+                "SymFromAddr",
+                "SymGetLineFromAddr64",
+                "SymGetOptions",
+                "SymInitialize",
+                "SymSetOptions",
+            ],
+        ),
     ] {
         let its = kept(library);
         let headers = PeHeaders::parse(&its).expect("a library");

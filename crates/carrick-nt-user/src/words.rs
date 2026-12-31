@@ -31,6 +31,7 @@ fn words(of: Win32Error) -> Option<&'static str> {
         Win32Error::BAD_ARGUMENTS => "The call doesn't say what it is about.",
         Win32Error::OLD_WIN_VERSION => "The program wants another version of Windows.",
         Win32Error::SOCKETS_NO_FAMILY => "There are no sockets for this kind of address.",
+        Win32Error::SOCKETS_NO_NETWORK => "There is no network here.",
         Win32Error::INVALID_NAME => "No file can have this name.",
         Win32Error::BAD_PATHNAME => "No key can have this name.",
         Win32Error::MOD_NOT_FOUND => "There is no such library.",
@@ -63,6 +64,7 @@ fn words(of: Win32Error) -> Option<&'static str> {
         Win32Error::MUI_FILE_NOT_FOUND => "There are no words in this language.",
         Win32Error::MUI_FILE_NOT_LOADED => "There are no words for this error, in no language.",
         Win32Error::BAD_PROVIDER_FLAGS => "The provider doesn't know this flag.",
+        Win32Error::NO_MORE_CERTIFICATES => "There are no more certificates.",
         Win32Error::NO_SUCH_PROVIDER_TYPE => "There is no provider of this kind.",
         Win32Error::NO_SUCH_PROVIDER => "There is no provider with this name.",
         Win32Error::GUARD_PAGE => {

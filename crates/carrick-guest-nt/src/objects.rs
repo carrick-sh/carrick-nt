@@ -55,6 +55,8 @@ pub(crate) enum Right {
     AsksItsClass,
     /// To say how urgent it is (`node_registry.json`): `PROCESS_SET_INFORMATION`.
     SetsItsClass,
+    /// To read its memory, which holds the list of its libraries (`node_more.json`): `PROCESS_VM_READ`.
+    ReadsItsMemory,
     /// To ask how urgent a thread is (`node_more.json`): `THREAD_QUERY_INFORMATION` or `THREAD_QUERY_LIMITED_INFORMATION`.
     AsksAThread,
     /// To say how urgent a thread is (`node_more.json`): `THREAD_SET_INFORMATION` or `THREAD_SET_LIMITED_INFORMATION`.
@@ -71,6 +73,7 @@ impl Allows {
             Right::Ends => (0x1, wrong!(EveryHandleEndsAProgram)),
             Right::AsksItsClass => (0x1000 | 0x400, wrong!(EveryHandleAsksForAClass)),
             Right::SetsItsClass => (0x200, wrong!(EveryHandleSetsAClass)),
+            Right::ReadsItsMemory => (0x10, wrong!(EveryHandleListsLibraries)),
             Right::AsksAThread => (0x40 | 0x800, wrong!(EveryHandleAsksAThread)),
             Right::SetsAThread => (0x20 | 0x400, wrong!(EveryHandleSetsAThread)),
         };

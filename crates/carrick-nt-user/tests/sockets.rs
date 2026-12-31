@@ -1,6 +1,6 @@
 //! `winsock_start.json`, and the table on Microsoft's page "WSAStartup function".
-use carrick_nt_abi::SocketsVersion;
-use carrick_nt_user::{limits, socket_function, speaks};
+use carrick_nt_abi::{GuestVa, SocketsVersion, Win32Error};
+use carrick_nt_user::{limits, no_name, socket_function, speaks};
 
 #[test]
 fn a_program_gets_a_version_that_it_knows() {
@@ -69,5 +69,22 @@ fn a_number_is_what_windows_says() {
     ];
     for (number, name) in some {
         assert_eq!(socket_function(number), Some(name));
+    }
+}
+/// Whoever could hear a name hears that there is no network, and whoever couldn't hears that (`node_names.json`).
+#[test]
+fn a_machine_has_no_name() {
+    let place = GuestVa::new(0x1000);
+    let [none, no_place] = [Win32Error::SOCKETS_NO_NETWORK, Win32Error::SOCKETS_FAULT];
+    for (to, room, expected, or) in [
+        (place, 256, none, "c-ares' room"),
+        (place, 1, none, "room for one byte"),
+        (GuestVa::NULL, 256, no_place, "no place"),
+        (place, 0, no_place, "no room"),
+        (place, -1, no_place, "less than no room"),
+        (place, i32::MIN, no_place, "the lowest number"),
+        (GuestVa::NULL, 0, no_place, "neither"),
+    ] {
+        assert_eq!(no_name(to, room), expected, "{or}")
     }
 }

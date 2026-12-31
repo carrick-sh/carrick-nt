@@ -10,12 +10,12 @@ use carrick_conformance_nt::{
         ENDS_BELOW, ENVIRONMENT_RULES, EXCEPTIONS, FAULTS, FILE_OPENS, FIRST_CALLS, HANDLER_EDGES,
         HANDLER_ENDS, HANDLER_LOOKS, HANDLER_RULES, HEAP_RULES, HELLO_CONSOLE, Kept, LAST_WORDS,
         LATE_WAKES, LEFT_BEHIND, LEFT_TO_RUN, LEFT_TWICE, LIBRARY_NAMES, LIST_FAILS, LOCAL_BLOCKS,
-        MEMORY_PAGES, MORE_ANSWERS, MUTEX_EDGES, NODE_MORE, NODE_PRINTS, NODE_READS, NODE_REGISTRY,
-        NODE_SMALL, NODE_SPENDS, NULL_DEVICE, ODD_UNWINDS, ONE_AT_A_TIME, OWN_CODE, PIPE_RULES,
-        PIPES_AND_WORDS, RETURNS, RUNTIME_CALLS, RUST_ASKS, RUST_NAMES, SECTION_WAITS, SLOT_ENDS,
-        SLOT_EXITS, SLOT_FREES, SLOT_LEAVES, SLOT_OTHERS, SLOT_SETS, SMALL_ANSWERS, START_STATE,
-        STEP_EDGES, TEXT_FLAGS, TEXT_RULES, THREAD_RULES, THREAD_STOPS, TIMER_RULES, TLS_RULES,
-        UNWINDING, WHAT_FOLLOWS, WIDE_EXIT, WINSOCK_START, WRITE_EDGES, WRITE_PARTIAL,
+        MEMORY_PAGES, MORE_ANSWERS, MUTEX_EDGES, NODE_MORE, NODE_NAMES, NODE_PRINTS, NODE_READS,
+        NODE_REGISTRY, NODE_SMALL, NODE_SPENDS, NULL_DEVICE, ODD_UNWINDS, ONE_AT_A_TIME, OWN_CODE,
+        PIPE_RULES, PIPES_AND_WORDS, RETURNS, RUNTIME_CALLS, RUST_ASKS, RUST_NAMES, SECTION_WAITS,
+        SLOT_ENDS, SLOT_EXITS, SLOT_FREES, SLOT_LEAVES, SLOT_OTHERS, SLOT_SETS, SMALL_ANSWERS,
+        START_STATE, STEP_EDGES, TEXT_FLAGS, TEXT_RULES, THREAD_RULES, THREAD_STOPS, TIMER_RULES,
+        TLS_RULES, UNWINDING, WHAT_FOLLOWS, WIDE_EXIT, WINSOCK_START, WRITE_EDGES, WRITE_PARTIAL,
         WRITE_TO_PIPES, root,
     },
     receipt::OracleReceipt,
@@ -1226,14 +1226,20 @@ fn until_it_ends(name: &str, how_it_went: &str) -> String {
 }
 const GOES_ON_FOR_GOOD: &str = "it still goes on after ten seconds, and is ended from outside";
 fn with_a_word(what: &'static Kept, word: &str) -> LaunchSpec {
-    let path = format!(r"C:\{}", what.file);
-    let mut files = Folder::default();
-    files.file(what.file, what.read()).expect("a name");
+    with_a_word_and(what.file, what.read(), word, Folder::default())
+}
+/// The same for a file with this name, beside these others. What is in `temp` lies in its folder for temporary files.
+fn with_a_word_and(name: &str, file: Vec<u8>, word: &str, mut files: Folder) -> LaunchSpec {
+    let path = format!(r"C:\{name}");
+    files.file(name, file).expect("a name");
     let program = Program::from_files_if_missing(&path, &files, IfMissing::EndsWhenCalled);
     let program = program.expect("it can start");
     let told = Parameters {
         path,
-        command_line: format!("{} {word}", what.file),
+        command_line: format!("{name} {word}"),
+        environment: ["TEMP", "TMP"]
+            .map(|name| (name.into(), r"C:\temp".into()))
+            .into(),
         ..Parameters::default()
     };
     program.launch(&told).expect("it can start")
@@ -1533,6 +1539,11 @@ fn a_thread_that_waits_is_put_elsewhere() {
     ]];
     spends_as_on_windows("node_spends-elsewhere", RCX_DIFFERS)
 }
+/// The path behind a handle has the names as they are, and not as somebody has asked for them.
+#[test]
+fn a_handle_has_a_path_as_on_windows() {
+    spends_as_on_windows("node_spends-path", &[])
+}
 /// On Windows the program first leaves its console with `FreeConsole`. Here no program ever has one, and none on our way calls that. So this
 /// one calls `GetACP` in its place, which changes nothing. It ends at `GetConsoleTitleW`, which nobody has written either.
 #[test]
@@ -1567,20 +1578,15 @@ fn a_console_that_isnt_there_takes_no_title() {
 /// The program's question about a console's title needs two functions that nobody has here. With another word it never calls them.
 fn spends_as_on_windows(name: &'static str, exceptions: Exceptions) {
     alone(move || {
-        let path = format!(r"C:\{}", NODE_SPENDS.file);
         let mut files = Folder::default();
-        let bytes = NODE_SPENDS.read();
-        files.file(NODE_SPENDS.file, bytes).expect("a name");
-        let program = Program::from_files_if_missing(&path, &files, IfMissing::EndsWhenCalled);
-        let program = program.expect("it can start");
+        // It makes this one itself on Windows, and only if it's asked about paths.
+        let path = "temp/carrick_node_spends/Some Folder/A File.txt";
+        files.file(path, b"".as_slice()).expect("a name");
         let receipt = recorded(name);
-        let told = Parameters {
-            path,
-            command_line: receipt.execution.command.join(" "),
-            ..Parameters::default()
-        };
+        let word = receipt.execution.command[1..].join(" ");
+        let what = with_a_word_and(NODE_SPENDS.file, NODE_SPENDS.read(), &word, files);
         let machine = machine(1);
-        let its = run(&machine, program.launch(&told).expect("it can start"));
+        let its = run(&machine, what);
         let theirs = but_for(receipt.execution.stdout_raw.as_bytes(), exceptions);
         let text = |its| String::from_utf8(its).expect("a text");
         assert_eq!(
@@ -1872,10 +1878,8 @@ const NODE_ASKS_NEXT: [(&str, &str); 10] = [
     ("m", "how much room the list of libraries needs"),
     ("0", "a short name of nothing"),
 ];
-/// **These parts aren't compared yet, because what they ask for isn't written:** how large a volume is, short names, certificates, names of addresses, a program's
-/// libraries, and a short name of nothing.
-const NOT_WRITTEN: [&str; 6] = ["v", "s", "c", "d", "m", "0"];
-/// A longer name for a key than any has, which right asks for a class, how urgent a thread is, and random bytes.
+/// A longer name for a key than any has, which right asks for a class, how large a volume is, how urgent a thread is, random bytes, short names, stores of certificates, names of addresses, and
+/// which libraries a program has.
 #[test]
 fn what_node_asks_next_is_as_on_windows() {
     /// Windows lets a thread work in the background, and says no if it does that already, or doesn't. Here nobody can: that's the difference on purpose, and
@@ -1898,6 +1902,21 @@ fn what_node_asks_next_is_as_on_windows() {
             "  and once more, 131072: 0 error 401, then it is -15 error 777\r\n",
         ],
     ];
+    /// It makes a folder and takes it away again. Here somebody gives it along, and nobody can take it away.
+    const IT_STAYS: Exceptions = &[[
+        "its folder is gone again: false\r\n",
+        "its folder is gone again: true\r\n",
+    ]];
+    /// Windows puts another library before this one, which we don't have.
+    const NOBODY_IS_BETWEEN: Exceptions = &[[
+        "kernel32.dll the third true,",
+        "kernel32.dll the third false,",
+    ]];
+    /// Nobody has written this one, and Node calls it only for a name that isn't empty. So the program calls another one instead, and what comes of that isn't compared.
+    const PLAIN: (&[u8], &[u8]) = (
+        b"UnDecorateSymbolName\0",
+        b"SymFromAddr\0\0\0\0\0\0\0\0\0\0",
+    );
     alone(|| {
         let theirs = recorded("node_more").execution.stdout_raw;
         let mut rest = theirs.as_str();
@@ -1909,12 +1928,86 @@ fn what_node_asks_next_is_as_on_windows() {
             });
             let (its, others) = rest.split_at(len);
             rest = others;
-            if NOT_WRITTEN.contains(&letter) {
-                continue;
+            let exceptions = match letter {
+                "t" => NO_BACKGROUND,
+                "v" | "s" => IT_STAYS,
+                "m" => NOBODY_IS_BETWEEN,
+                _ => &[],
+            };
+            let mut files = Folder::default();
+            for name in [
+                "short.txt",
+                "A longer name.text",
+                "One longer folder/A longer name.text",
+            ] {
+                let path = format!("temp/nodemore/{name}");
+                files.file(&path, b"".as_slice()).expect("a name");
             }
-            let exceptions = if letter == "t" { NO_BACKGROUND } else { &[] };
-            says_so_with(&NODE_MORE, letter, but_for(its.as_bytes(), exceptions))
+            let mut program = NODE_MORE.read();
+            let mut its = but_for(its.as_bytes(), exceptions);
+            let is_about_names = letter == "d";
+            if is_about_names {
+                let (name, other) = PLAIN;
+                let at = program.windows(name.len()).position(|its| its == name);
+                program[at.expect("it looks for that")..][..name.len()].copy_from_slice(other);
+                its.truncate(find(&its, PLAIN_NAMES));
+            }
+            let machine = machine(1);
+            let ours = run(
+                &machine,
+                with_a_word_and(NODE_MORE.file, program, letter, files),
+            );
+            let mut said = ours.stdout.bytes;
+            if is_about_names {
+                said.truncate(find(&said, PLAIN_NAMES))
+            }
+            let text = |its| String::from_utf8(its).expect("a text");
+            assert_eq!(text(said), text(its), "it isn't as on Windows");
+            assert_eq!((ours.end.how, ours.end.code), (How::Exited, 0));
+            nothing_is_left(machine);
         }
+    })
+}
+/// Where the questions about names begin that a compiler has written differently.
+const PLAIN_NAMES: &str = "a plain name: ";
+fn find(text: &[u8], what: &str) -> usize {
+    let at = text
+        .windows(what.len())
+        .position(|its| its == what.as_bytes());
+    at.expect(what)
+}
+/// Windows says what the machine is called, and here it has no name: that's the difference on purpose, and `docs/windows.md` names it. Without a place for a name or without room, both say the
+/// same.
+#[test]
+fn nobody_says_what_the_machine_is_called() {
+    const NO_NAME: &str = "-1 error 10050, the place is as before true, the whole name is there false, only its beginning false, a zero is the last of it false, more than the room is written false\r\n";
+    const A_NAME: &str = "0 error 0, the place is as before false, the whole name is there true, only its beginning false, a zero is the last of it true, more than the room is written false\r\n";
+    const NO_ROOM: &str = "-1 error 10014, the place is as before true, the whole name is there false, only its beginning false, a zero is the last of it false, more than the room is written false\r\n";
+    alone(|| {
+        let theirs = recorded("node_names").execution.stdout_raw;
+        let part = |begins: &str, ends: &str| {
+            let begins = format!("WSAStartup: 0\r\n{begins}");
+            let (_, rest) = theirs.split_once(&begins).expect(&begins);
+            let (its, _) = rest.split_once(ends).expect(ends);
+            begins + its
+        };
+        let names = part("the machine's name: ", "WSAStartup");
+        // The program asks for room for the name's length, which is 0 here, and for one more.
+        let names = names
+            .replace(A_NAME, NO_NAME)
+            .replace("  it has letters true", "  it has letters false")
+            .replace(
+                &format!("  room for one byte: {NO_ROOM}"),
+                &format!("  room for one byte: {NO_NAME}"),
+            );
+        says_so_with(&NODE_NAMES, "n", names.into_bytes());
+        // Behind these it calls something that nobody has written.
+        let nowhere = part("less than no room: ", "no list given back");
+        let machine = machine(1);
+        let its = run(&machine, with_a_word(&NODE_NAMES, "0"));
+        let its = String::from_utf8(its.stdout.bytes).expect("a text");
+        assert_eq!(its, nowhere, "it isn't as on Windows");
+        nothing_is_left(machine);
     })
 }
 /// Which network adapters there are. On Windows there are some, and here there is none until a machine has a network: that's the difference on purpose, and

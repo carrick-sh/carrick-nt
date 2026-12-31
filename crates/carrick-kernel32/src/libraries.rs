@@ -1,8 +1,8 @@
 //! Libraries, and functions by their names.
 //!
 //! Which ones there are our `ntdll` knows, and it loads and frees them. Here are the names that a program says, and the files.
-use crate::{files, gives, process, text, texts::wide_name, SetLastError};
-use carrick_nt_abi::{GuestVa, LoadedImage, NtHandle, Win32Error};
+use crate::{files, gives, process, says, text, texts::wide_name, SetLastError};
+use carrick_nt_abi::{GuestVa, LoadedImage, NtHandle, NtStatus, Win32Error};
 use carrick_nt_user::{fits, Finds, SYSTEM_FOLDER};
 
 #[link(name = "ntdll", kind = "raw-dylib")]
@@ -10,6 +10,8 @@ extern "system" {
     fn carrick_find_library(name: *const u16, units: u64, how: u32) -> GuestVa;
     fn carrick_library_with(at: GuestVa, how: u32) -> GuestVa;
     fn carrick_free_library(at: GuestVa) -> u32;
+    fn carrick_list_libraries(to: *mut GuestVa, room: u64) -> u64;
+    fn carrick_sees_program(process: NtHandle) -> NtStatus;
     fn carrick_find_function(
         module: GuestVa,
         name: *const u8,
@@ -56,6 +58,32 @@ fn no(why: Win32Error) -> GuestVa {
     GuestVa::NULL
 }
 
+/// Where each library of the program begins, as many as there is room for, and how many bytes all of them would need. A length that is no multiple of 8 counts up to the last whole one.
+///
+/// Who calls it: Node, for the list of libraries in a report (`src/debug_utils.cc` in Node v26.15.1).
+///
+/// Citations:
+/// - Microsoft Learn: EnumProcessModules function
+///
+/// # Safety
+/// There has to be room for as many bytes as it says, or for all libraries, and `needed` has to be there.
+#[no_mangle]
+pub unsafe extern "system" fn K32EnumProcessModules(
+    process: NtHandle,
+    to: *mut GuestVa,
+    room: u32,
+    needed: *mut u32,
+) -> i32 {
+    const ONE: u64 = size_of::<GuestVa>() as u64;
+    let status = carrick_sees_program(process);
+    if status == NtStatus::STATUS_SUCCESS {
+        let count = carrick_list_libraries(to, u64::from(room) / ONE);
+        gives(needed, (count * ONE) as u32);
+        1
+    } else {
+        says(status)
+    }
+}
 /// A library that is there, or the program's own file.
 ///
 /// Citations:
