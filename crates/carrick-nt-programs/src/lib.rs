@@ -1,6 +1,6 @@
-//! The programs and libraries that this repository keeps in `programs/`, and how each is made from its source.
+//! Our own programs and libraries, and how each is made from its source. `cargo xtask programs` makes them all, in `programs/`.
 //!
-//! They are our own code. Tests read the kept files, and `cargo xtask programs --check` makes them again and compares. So whoever has only
+//! Git has only their hashes. A build gives the same bytes everywhere, and whoever reads a file compares it with its hash. So whoever has only
 //! Linux and no Windows can run every test, and everybody runs the very same programs.
 #![forbid(unsafe_code)]
 
@@ -98,7 +98,7 @@ fn copy_folder(from: &Path, to: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// One kept file, and the package that it is made from.
+/// One file in `programs/`, and the package that it is made from.
 #[derive(Clone, Copy, Debug)]
 pub struct Kept {
     pub file: &'static str,

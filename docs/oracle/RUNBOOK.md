@@ -34,14 +34,15 @@ Per `AGENTS.md`:
 
 ## 3. Preparation: The Programs
 
-The programs are kept in `programs/`, and what is recorded is always one of those files. After a change to a source,
-make them again:
+The programs lie in `programs/`, and what is recorded is always one of those files. Git doesn't have them, only their hashes. So make them after
+a clone, after another branch, and after a change to a source:
 
 ```bash
 cargo xtask programs
 ```
 
-It also writes the hash of each into `programs/SHA256SUMS`, and nobody changes that list by hand. It does so on Linux on x86-64 only.
+It also writes the hash of each into `programs/SHA256SUMS`, and nobody changes that list by hand. It does so on Linux on x86-64 only. On any other
+machine, take the files from GitHub, as `README.md` says.
 `cargo xtask programs --check` says whether the files are what their sources make. The capture tool
 refuses a file that isn't the one in the list, and so do all tests.
 
@@ -361,7 +362,7 @@ capture echo_cmdline_env --app-args "arg1 arg2" --env CARRICK_TEST=differential_
 
 Our own libraries can't run all of them yet. `crates/carrick-nt/tests/windows.rs` has those that they do.
 
-`cargo test --no-fail-fast -p carrick-conformance-nt --test programs` verifies that every committed receipt matches the kept binary and its source, and `cargo test --no-fail-fast -p carrick-nt --test windows` checks Carrick's kernel against the recordings. If a test fails after a new recording, Windows is right and our kernel must be updated to match.
+`cargo test --no-fail-fast -p carrick-conformance-nt --test programs` verifies that every committed receipt matches the program in `programs/` and its source, and `cargo test --no-fail-fast -p carrick-nt --test windows` checks Carrick's kernel against the recordings. If a test fails after a new recording, Windows is right and our kernel must be updated to match.
 
 ### 4.3 Live Capture Run
 Execute against the Windows oracle VM:

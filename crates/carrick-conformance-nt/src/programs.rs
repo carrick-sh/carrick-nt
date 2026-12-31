@@ -1,4 +1,4 @@
-//! The programs that this repository keeps in `programs/`, and what real Windows did with each. `carrick-nt-programs` has the list of them, and how
+//! The programs in `programs/`, and what real Windows did with each. `carrick-nt-programs` has the list of them, and how
 //! each is made from its source.
 use crate::receipt::{compute_sha256, OracleReceipt};
 pub use carrick_nt_programs::*;

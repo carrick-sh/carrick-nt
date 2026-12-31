@@ -6,7 +6,7 @@ It runs unmodified Windows binaries on Carrick's shared guest kernel.
 [AGENTS.md](AGENTS.md) has the rules for working on it.
 
 **Status: a trial.** Its plan is `docs/design/NT-TRIAL.md` in carrick. Our
-kept programs run on Carrick's kernel, except those that the list below names, on x86-64 with KVM, beside Linux programs in the same machine: their output
+own programs run on Carrick's kernel, except those that the list below names, on x86-64 with KVM, beside Linux programs in the same machine: their output
 and exit codes match what real Windows Server 2025 recorded for the exact same
 binaries (`tests/oracle/receipts/`). The kernel knows calls to read and write,
 to end, for threads and events, and for timers. After a failed instruction it tells our `ntdll` what has happened, and
@@ -38,16 +38,39 @@ such as the network, another program or a file that changes. Any other program f
 | `carrick-ntdll`, `carrick-kernel32`, `carrick-kernelbase`, `carrick-bcryptprimitives`, `carrick-ws2-32`, `carrick-user32`, `carrick-advapi32`, `carrick-winmm`, `carrick-iphlpapi` | Our own libraries |
 | `carrick-nt-user` | What those know that needs no kernel, tested on Linux. So far: who is asked about an exception, what a failed instruction was, which slots for thread-local data a program has, where a thread's own data lies, how a library and a function are found by their names, and the words for an error |
 | `carrick-conformance-nt` | The programs, what real Windows did with them, and how to compare |
-| `carrick-nt-programs` | Which programs and libraries are kept in `programs/`, and how each is made |
+| `carrick-nt-programs` | Which programs and libraries of ours there are, and how each is made |
 | `carrick-built-files` | The list of built files with their hashes, and builds that give the same bytes everywhere |
+
+## Begin with the built files
+
+```bash
+cargo xtask programs
+```
+
+This makes our own programs and libraries in `programs/`. Git has only their hashes, in `programs/SHA256SUMS`, and every build gives the same bytes.
+It needs Linux on x86-64, and the internet the first time. It takes a minute or two, and seconds from then on.
+
+- **Run it after a clone, after you change the branch or take in `main`, and after you change a source.** A test or a build that finds a file missing, or one
+  from another branch, stops and names this command. Until then `carrick-nt` doesn't compile, and an editor shows the same error.
+- **Commit `programs/SHA256SUMS` if it has changed,** together with the source. If two branches have changed it, take either side and run the command.
+- **On any other machine** some files may come out otherwise, so the command writes nothing there. Take what GitHub has built for `main`, and compare
+  it with the list. `RUN` is the number of a run of `checks` with the same list. GitHub keeps the files for 90 days:
+  ```bash
+  gh run download RUN --repo carrick-sh/carrick-nt --name programs --dir programs
+  (cd programs && sha256sum --check --strict --quiet SHA256SUMS) # on a Mac: shasum -a 256 --check SHA256SUMS
+  ```
+- **A Git dependency gets no libraries.** Cargo fetches the sources, nobody runs the command there, and the build of `carrick-nt` stops with this same
+  error. Clone the repository, run the command, and name that folder: `carrick-nt = { path = "../carrick-nt/crates/carrick-nt" }`.
+- **Commits from before this change have the files in Git.** If you go back to one, Git puts its own there. When you return they are gone, so run
+  the command again.
 
 Before a push: `cargo xtask programs --check`, `cargo test --workspace --locked --no-fail-fast`, `scripts/lint.sh`, and
 `scripts/mistakes.sh`, which plants mistakes and wants the tests to notice.
 
 - Dependencies point one way, NT -> Carrick. Nothing in `carrick` names this
   repository. Carrick keeps the neutral core, and each personality is a crate beside it.
-- `programs/` holds our own Windows programs and our own `ntdll.dll`,
-  `kernel32.dll`, `kernelbase.dll`, `bcryptprimitives.dll`, `ws2_32.dll`, `user32.dll`, `advapi32.dll`, `winmm.dll` and `iphlpapi.dll`, as built. `cargo xtask programs` makes them and their list, `programs/SHA256SUMS`, which has the hash of each.
+- `programs/` is for our own Windows programs and our own `ntdll.dll`,
+  `kernel32.dll`, `kernelbase.dll`, `bcryptprimitives.dll`, `ws2_32.dll`, `user32.dll`, `advapi32.dll`, `winmm.dll` and `iphlpapi.dll`. `cargo xtask programs` makes them and their list, `programs/SHA256SUMS`, which has the hash of each.
   `cargo xtask programs --check` says whether they are still what their sources make, and changes nothing. No file of Microsoft's is here.
   `go_prints_a_line.exe` and `shelf_tests.exe` are Go programs of ours. The second one is a small library with its tests. `cargo xtask programs` builds them too,
   with one version of Go (`scripts/build-go-programs.sh`).
