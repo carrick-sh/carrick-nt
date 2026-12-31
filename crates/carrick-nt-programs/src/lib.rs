@@ -787,7 +787,20 @@ pub const NODE_SMALL: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/node_small",
     kind: Kind::Program,
 };
-pub const ALL: [Kept; 115] = [
+/// Which network adapters there are, and what is wrong with a question about them.
+pub const ADAPTERS: Kept = Kept {
+    file: "adapters.exe",
+    package: "crates/carrick-conformance-nt/fixtures/adapters",
+    kind: Kind::Program,
+};
+/// Our own `iphlpapi`, without a network.
+pub const IPHLPAPI: Kept = Kept {
+    file: "iphlpapi.dll",
+    package: "crates/carrick-iphlpapi",
+    kind: Kind::Library,
+};
+pub const ALL: [Kept; 117] = [
+    ADAPTERS,
     NODE_SMALL,
     LATE_GOES,
     LATE_DELAYED,
@@ -903,6 +916,7 @@ pub const ALL: [Kept; 115] = [
     USER32,
     ADVAPI32,
     WINMM,
+    IPHLPAPI,
 ];
 
 const fn go(file: &'static str, package: &'static str) -> Kept {

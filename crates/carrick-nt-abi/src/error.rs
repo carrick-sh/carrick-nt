@@ -47,7 +47,7 @@ impl Win32Error {
     pub const BROKEN_PIPE: Self = Self(109);
     /// ERROR_SIGNAL_REFUSED (156): what a thread says that is suspended too often.
     pub const SIGNAL_REFUSED: Self = Self(156);
-    /// ERROR_NO_DATA (232): nobody reads the pipe any more.
+    /// ERROR_NO_DATA (232): nobody reads the pipe any more, or there is no network adapter.
     pub const NO_DATA: Self = Self(232);
     /// ERROR_INSUFFICIENT_BUFFER (122): a program gets the beginning of a text.
     pub const INSUFFICIENT_BUFFER: Self = Self(122);

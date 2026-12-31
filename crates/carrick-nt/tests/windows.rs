@@ -5,7 +5,7 @@ use carrick::{How, LaunchSpec, Machine, Stdio};
 use carrick_conformance_nt::{
     comparator::{ExecutionObservation, ReceiptComparator},
     programs::{
-        ADDRESS_RULES, ADDRESS_WAITS, CALLS_FIRST, CAUGHT_ENDS, CHILD_LISTS, CHILD_RULES,
+        ADAPTERS, ADDRESS_RULES, ADDRESS_WAITS, CALLS_FIRST, CAUGHT_ENDS, CHILD_LISTS, CHILD_RULES,
         COMPLETION_PORT, CONDITION_WAITS, ECHO_CMDLINE_ENV, END_ASKS, END_BREAKS, END_EDGES,
         ENDS_BELOW, ENVIRONMENT_RULES, EXCEPTIONS, FAULTS, FILE_OPENS, FIRST_CALLS, HANDLER_EDGES,
         HANDLER_ENDS, HANDLER_LOOKS, HANDLER_RULES, HEAP_RULES, HELLO_CONSOLE, Kept, LAST_WORDS,
@@ -1824,6 +1824,62 @@ fn small_functions_answer_as_on_windows() {
         let ours = String::from_utf8(its.stdout.bytes).expect("a text");
         let theirs = format!("{before}{BEFORE}{BEHIND}{behind}");
         assert_eq!(ours, theirs, "it isn't as on Windows");
+        assert_eq!((its.end.how, its.end.code), (How::Exited, 0));
+        nothing_is_left(machine);
+    })
+}
+/// Which network adapters there are. On Windows there are some, and here there is none until a machine has a network: that's the difference on purpose, and
+/// `docs/windows.md` names it. Every wrong question has the answer that it has on Windows.
+#[test]
+fn a_question_about_adapters_goes_as_on_windows() {
+    const NO_ADAPTER: &str =
+        ": 232 last error 0, the length is another one false, something is written false\r\n";
+    /// How each good question ends on Windows, with room for the answer and without.
+    const ANSWERS: [&str; 2] = [
+        ": 0 last error 0, the length is another one false, something is written true\r\n",
+        ": 111 last error 0, the length is another one true, something is written false\r\n",
+    ];
+    const LOOKS: &str = "  an adapter of type 24 is there: true\r\n";
+    const NEITHER_ELSEWHERE: &str = "  another kind of adapter has one of them: false\r\n";
+    /// What it finds in an answer, for both families and for each.
+    const NOTHING_TO_LOOK_AT: Exceptions = &[
+        [
+            "  it needs more than 64 bytes: false\r\n",
+            "  it needs more than 64 bytes: true\r\n",
+        ],
+        ["", LOOKS],
+        [
+            "",
+            "  it has 127.0.0.1: true, and ::1: true\r\n  one has both: true\r\n",
+        ],
+        ["", NEITHER_ELSEWHERE],
+        ["", LOOKS],
+        [
+            "",
+            "  it has 127.0.0.1: true, and ::1: false\r\n  one has both: false\r\n",
+        ],
+        ["", NEITHER_ELSEWHERE],
+        ["", LOOKS],
+        [
+            "",
+            "  it has 127.0.0.1: false, and ::1: true\r\n  one has both: false\r\n",
+        ],
+        ["", NEITHER_ELSEWHERE],
+    ];
+    alone(|| {
+        let theirs = recorded("adapters").execution.stdout_raw;
+        let mut theirs = but_for(theirs.as_bytes(), NOTHING_TO_LOOK_AT);
+        for its in ANSWERS {
+            theirs = in_the_words_of_windows(theirs, its, NO_ADAPTER)
+        }
+        let machine = machine(1);
+        let its = run(&machine, with_a_word(&ADAPTERS, ""));
+        let text = |its| String::from_utf8(its).expect("a text");
+        assert_eq!(
+            text(its.stdout.bytes),
+            text(theirs),
+            "it isn't as on Windows"
+        );
         assert_eq!((its.end.how, its.end.code), (How::Exited, 0));
         nothing_is_left(machine);
     })
