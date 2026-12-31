@@ -15,6 +15,7 @@ mod exceptions;
 mod files;
 mod found_by_name;
 mod heap;
+mod jobs;
 mod libraries;
 mod lists;
 mod own_data;
@@ -290,6 +291,10 @@ services! {
     carrick_close(_handle: NtHandle) = NtClose;
     /// `SetHandleInformation`: whether it goes along to a program that this one starts.
     carrick_mark_handle(_handle: NtHandle, _along: u32) = MarksHandle;
+    /// `SetInformationJobObject` with an [`ExtendedLimits`](carrick_nt_abi::ExtendedLimits), and how many bytes it has.
+    carrick_limit_job(_job: NtHandle, _limits: GuestVa, _len: u32) = LimitsJob;
+    /// `AssignProcessToJobObject`.
+    carrick_join_job(_job: NtHandle, _process: NtHandle) = JoinsJob;
     /// `WaitForSingleObject`.
     carrick_wait(_object: NtHandle, _milliseconds: u32) = WaitsForOne;
     /// `WaitOnAddress`: what the value was, how many bytes of it count, and a time.

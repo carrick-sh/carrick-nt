@@ -15,6 +15,7 @@ pub mod file;
 pub mod handle;
 pub mod handlers;
 pub mod image;
+pub mod job;
 pub mod machine;
 pub mod memory;
 pub mod name;
@@ -35,6 +36,7 @@ pub use file::{FileFacts, FolderEntry, Lists, Opens, VOLUME_NUMBER};
 pub use handle::NtHandle;
 pub use handlers::{End, Fails, List, Turn};
 pub use image::{Bytes, Image, NoText, Part, Rva};
+pub use job::{ExtendedLimits, JobLimits};
 pub use machine::{
     HandleKind, ProcessorInformation, StartupInfo, SystemInfo, VersionInformation, VersionWanted,
 };

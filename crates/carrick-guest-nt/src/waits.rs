@@ -5,6 +5,7 @@
 use crate::{
     budget::{Amount, Taken},
     door::{self, Early},
+    jobs::ItsJobs,
     life::Life,
     mutexes::{Got, Itself, LastOwner, Mutex, OwnsNothing},
     nt::NtThread,
@@ -23,7 +24,7 @@ use carrick_nt_user::PriorityClass;
 use carrick_sync::{
     At, Drain, Ended, Gate, Law, Level, Locked, ObjectL, State, Until, Watch, Watched, wait_any,
 };
-use carrick_wire::{index, low_half, must, received, record, wrong};
+use carrick_wire::{End, How, index, low_half, must, received, record, wrong};
 use core::{
     array,
     pin::{Pin, pin},
@@ -88,7 +89,7 @@ pub(crate) struct Signal<S: Sys> {
     /// Then this alone says who may have it.
     mutex: Option<Mutex<S>>,
     /// What a thread ends with, as soon as somebody has said so. Nobody hears it before it has ended.
-    code: Option<NtStatus>,
+    pub(crate) code: Option<NtStatus>,
     /// Only a program has one, as soon as it loads.
     life: Option<Life<S>>,
 }
@@ -178,6 +179,8 @@ enum What<S: Sys> {
         #[expect(dead_code, reason = "it's dropped")] Ref<Share<S>>,
         ThreadNr,
         Locked<Urgency<PriorityClass>, ObjectL, S>,
+        /// Those that it is in.
+        Locked<ItsJobs<S>, ObjectL, S>,
     ),
     Event(Gate<Signal<S>, ObjectL, S>),
     Semaphore(Gate<Signal<S>, ObjectL, S>),
@@ -237,6 +240,7 @@ impl<S: Sys> Waitable<S> {
                 share,
                 number,
                 Locked::new(Urgency(class)),
+                Locked::new(ItsJobs::none()),
             ),
             taken,
         )
@@ -244,7 +248,7 @@ impl<S: Sys> Waitable<S> {
     /// A program's number. It has it for as long as somebody has a handle of it.
     pub(crate) fn process_number(&self) -> Result<ThreadNr, NtStatus> {
         match &self.0 {
-            What::Process(_, _, number, _) => Ok(*number),
+            What::Process(_, _, number, ..) => Ok(*number),
             What::Thread(..)
             | What::Event(_)
             | What::Semaphore(_)
@@ -253,6 +257,17 @@ impl<S: Sys> Waitable<S> {
         }
     }
     fn urgency(&self) -> Result<&Locked<Urgency<PriorityClass>, ObjectL, S>, NtStatus> {
+        match &self.0 {
+            What::Process(.., its, _) => Ok(its),
+            What::Thread(..)
+            | What::Event(_)
+            | What::Semaphore(_)
+            | What::Timer(_)
+            | What::Mutex(_) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
+        }
+    }
+    /// Which jobs a program is in.
+    pub(crate) fn jobs(&self) -> Result<&Locked<ItsJobs<S>, ObjectL, S>, NtStatus> {
         match &self.0 {
             What::Process(.., its) => Ok(its),
             What::Thread(..)
@@ -274,15 +289,37 @@ impl<S: Sys> Waitable<S> {
         self.urgency()?.with(at, |its, _| its.0 = class);
         Ok(())
     }
-    /// The program begins now.
+    /// The program begins now. If somebody has said before that it ends, it ends with this code.
+    #[must_use]
     pub(crate) fn begins<H: Level>(
         &self,
         at: &mut At<'_, H>,
         kernel: &'static Kernel<S>,
         process: Ref<Process<S>>,
-    ) {
+    ) -> Option<NtStatus> {
         let life = Life::new(kernel, process);
-        self.signal().with(at, |signal, _| signal.life = Some(life))
+        self.signal().with(at, |signal, _| {
+            signal.life = Some(life);
+            signal.code
+        })
+    }
+    /// The program is told to end with this code. That needs one hold, and doesn't wait for the end. If somebody else has told it before, or it has ended by itself, that code counts. One that
+    /// hasn't begun ends as it begins.
+    pub(crate) fn has_to_end<H: Level>(&self, at: &mut At<'_, H>, code: NtStatus) {
+        let its = self.signal().with(at, |signal, _| match &signal.life {
+            Some(life) => life.runs(),
+            None => {
+                if !wrong!(WhoeverBeginsHearsNothing) {
+                    signal.code.get_or_insert(code);
+                }
+                None
+            }
+        });
+        if let Some(process) = its {
+            let code = code.as_u32();
+            let how = How::Exited;
+            process.end_as(at, End { how, code })
+        }
     }
     /// The program itself, unless it's over.
     pub(crate) fn runs<H: Level>(&self, at: &mut At<'_, H>) -> Option<Ref<Process<S>>> {
@@ -389,7 +426,8 @@ impl<S: Sys> Waitable<S> {
     }
     /// What a program has ended with. `None` while it runs.
     pub(crate) fn program_code<H: Level>(&self, at: &mut At<'_, H>) -> Option<NtStatus> {
-        self.signal().with(at, |signal, _| signal.code)
+        self.signal()
+            .with(at, |signal, _| signal.code.filter(|_| signal.is == Is::Set))
     }
     pub(crate) fn code<H: Level>(&self, at: &mut At<'_, H>) -> Code {
         self.signal().with(at, |signal, _| match signal.code {

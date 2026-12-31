@@ -8,7 +8,11 @@ use carrick_nt_abi::{
 ///
 /// # Safety
 /// `to` is on the stack of our `kernel32`.
-unsafe fn gives<T>(done: (NtStatus, [u64; 2]), to: *mut T, its: impl FnOnce(u64) -> T) -> NtStatus {
+pub(crate) unsafe fn gives<T>(
+    done: (NtStatus, [u64; 2]),
+    to: *mut T,
+    its: impl FnOnce(u64) -> T,
+) -> NtStatus {
     let (status, [word, _]) = done;
     if status == NtStatus::STATUS_SUCCESS {
         to.write(its(word))

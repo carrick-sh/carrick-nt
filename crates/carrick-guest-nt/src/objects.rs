@@ -1,14 +1,16 @@
 //! What a process has handles of. A handle is a number of four bytes that a program gets and gives back, and only its process knows it.
 use crate::{
     budget::{Amount, Budget, NoRecord, Taken},
+    door::Early,
     files::File,
+    jobs::{self, Job},
     mutexes::Known,
     pipe_names::Sided,
     pipes::{ReadEnd, WriteEnd},
-    port::Port,
+    port::{self, Port},
     waits::Waitable,
 };
-use carrick_kernel::Stream;
+use carrick_kernel::{Cx, LastOut, Stream};
 use carrick_mem::{Apart, Map, Ref, Row, Sys, Vacant};
 use carrick_nt_abi::{NtHandle, NtStatus, Opens};
 use carrick_sync::{At, Law, Level, MayAllocate};
@@ -52,10 +54,12 @@ pub(crate) struct Allows(u32);
 pub(crate) enum Right {
     /// To end it (`child_rules.json`): `PROCESS_TERMINATE`.
     Ends,
-    /// To ask how urgent it is (`node_registry.json`): `PROCESS_QUERY_LIMITED_INFORMATION`, or `PROCESS_QUERY_INFORMATION`, which brings that along.
+    /// To ask how urgent it is (`node_registry.json`), and whether it's in a job: `PROCESS_QUERY_LIMITED_INFORMATION`, or `PROCESS_QUERY_INFORMATION`, which brings that along.
     AsksItsClass,
     /// To say how urgent it is (`node_registry.json`): `PROCESS_SET_INFORMATION`.
     SetsItsClass,
+    /// To put it into a job, together with [`Right::Ends`]: `PROCESS_SET_QUOTA`.
+    SetsItsQuota,
     /// To read its memory, which holds the list of its libraries (`node_more.json`): `PROCESS_VM_READ`.
     ReadsItsMemory,
     /// To ask how urgent a thread is (`node_more.json`): `THREAD_QUERY_INFORMATION` or `THREAD_QUERY_LIMITED_INFORMATION`.
@@ -74,6 +78,7 @@ impl Allows {
             Right::Ends => (0x1, wrong!(EveryHandleEndsAProgram)),
             Right::AsksItsClass => (0x1000 | 0x400, wrong!(EveryHandleAsksForAClass)),
             Right::SetsItsClass => (0x200, wrong!(EveryHandleSetsAClass)),
+            Right::SetsItsQuota => (0x100, wrong!(AnyHandlePutsAProgramIn)),
             Right::ReadsItsMemory => (0x10, wrong!(EveryHandleListsLibraries)),
             Right::AsksAThread => (0x40 | 0x800, wrong!(EveryHandleAsksAThread)),
             Right::SetsAThread => (0x20 | 0x400, wrong!(EveryHandleSetsAThread)),
@@ -99,6 +104,8 @@ pub(crate) enum Object<S: Sys> {
     Thread(Ref<Waitable<S>>, Allows),
     /// It has one handle only, and ends with it.
     Port(Ref<Port<S>>),
+    /// It counts its handles itself, and tells its programs when the last one has gone.
+    Job(Ref<Job<S>>),
     /// One that somebody has given the program.
     File(Ref<File<S>>),
     /// The device that has nothing and takes everything: `NUL`. Nothing ever changes in it, so all that it knows is what this handle may do.
@@ -118,12 +125,33 @@ impl<S: Sys> Clone for Object<S> {
             Object::Process(its, may) => Object::Process(its.clone(), *may),
             Object::Thread(its, may) => Object::Thread(its.clone(), *may),
             Object::Port(its) => Object::Port(its.clone()),
+            Object::Job(its) => Object::Job(its.clone()),
             Object::File(its) => Object::File(its.clone()),
             Object::Nothing(how) => Object::Nothing(*how),
             Object::ReadEnd(its) => Object::ReadEnd(its.clone()),
             Object::WriteEnd(its) => Object::WriteEnd(its.clone()),
             Object::Named(its) => Object::Named(its.clone()),
         }
+    }
+}
+/// An object that has one handle less. **Each handle that goes comes here,** because two kinds of objects have something to do then. A program goes on while it's at it, and is killed only after
+/// that.
+pub(crate) fn let_go<S: Sys>(cx: &mut Cx<'_, S>, object: Object<S>) -> Result<(), Early> {
+    if let Object::Port(port) = &object {
+        port::let_go(cx, port)?
+    }
+    if let Object::Job(job) = &object {
+        jobs::let_go(cx, job)?
+    }
+    Ok(())
+}
+/// The same as the process ends.
+pub(crate) fn let_go_at_the_end<S: Sys>(last: &mut LastOut<'_, S>, object: Object<S>) {
+    if let Object::Port(port) = &object {
+        port::let_go_at_the_end(last, port)
+    }
+    if let Object::Job(job) = &object {
+        jobs::let_go_at_the_end(last, job)
     }
 }
 

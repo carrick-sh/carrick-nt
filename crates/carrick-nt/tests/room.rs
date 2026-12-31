@@ -196,6 +196,7 @@ fn kinds() -> Vec<Kind> {
         Kind::new("handles", 1, Of::CopiesHandle, [u64::MAX - 1]),
         Kind::new("files", 2, Of::OpensFile, [PATH, 1, how]),
         Kind::new("ports", 2, Of::MakesPort, []),
+        Kind::new("jobs", 2, Of::MakesJob, []),
         Kind::new("events", 2, Of::MakesEvent, []),
         Kind::new("semaphores", 2, Of::MakesSemaphore, [1, 1]),
         Kind::new("mutexes", 2, Of::MakesMutex, []),
@@ -392,6 +393,35 @@ fn the_packets_of_all_ports_have_a_limit() {
     })
 }
 
+/// A program goes into one job after the other. Each time that's one record in the job's list and one in the program's, and they go with the job.
+#[test]
+fn a_programs_place_in_a_job_has_a_limit() {
+    alone(|| {
+        const JOBS: u64 = 300;
+        let machine = machine(1);
+        let joins = Step {
+            grows: [4, 0],
+            ..Step::of(asks(NtServiceId::JoinsJob, [FIRST, u64::MAX]))
+        };
+        let steps = [
+            Step::of(asks(NtServiceId::MakesJob, [])).times(JOBS),
+            joins.times(JOBS),
+            copies(),
+            closes(FIRST, JOBS),
+            copies(),
+        ];
+        let all = goes_through(&machine, &steps, &[]);
+        let says = [
+            (JOBS, OK),
+            (JOBS, OK),
+            (MOST - AT_FIRST - 4 * JOBS, FULL),
+            (JOBS, OK),
+            (4 * JOBS, FULL),
+        ];
+        assert_eq!(all, says, "so much is left beside the jobs");
+        nothing_is_left(machine);
+    })
+}
 /// Each of these calls asks for room, and then finds that something else is wrong. Afterwards there's as much room as before.
 #[test]
 fn what_never_was_counts_for_nothing() {

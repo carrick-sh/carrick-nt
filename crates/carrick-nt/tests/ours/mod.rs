@@ -493,3 +493,45 @@ pub fn with_parts(parts: &[Part], own: &[u8]) -> Vec<u8> {
     Image::write(start, parts, own, &mut all).expect("a good list");
     all
 }
+
+/// The first two handles that a program gets, after its own three.
+pub const FIRST: u64 = 16;
+pub const SECOND: u64 = 20;
+/// Where the caller has the list for the new program.
+pub const LIST: u64 = DATA + 8 * PAGE as u64;
+pub const WAITS_LONG: u64 = 60_000;
+/// A program that makes these calls and has this list. Whoever starts the new one gives [`BLOCKS`] to the kernel: handles that are marked go along.
+pub fn with_a_list(all: &[Asks], list: &[u8]) -> LaunchSpec {
+    with_a_list_and(makes_calls(), 1, all, list)
+}
+/// The same with this code in front, and `along` says which handles go along.
+pub fn with_a_list_and(code: &[u8], along: u64, all: &[Asks], list: &[u8]) -> LaunchSpec {
+    program(code, DATA, THREAD, &data_with_a_list(along, all, list))
+}
+/// What such a program begins with, from [`DATA`] on.
+pub fn data_with_a_list(along: u64, all: &[Asks], list: &[u8]) -> Vec<u8> {
+    let mut data = the_calls(all);
+    data.resize((BLOCKS - DATA) as usize, 0);
+    data.extend(
+        [LIST, list.len() as u64, along, 0, 0]
+            .iter()
+            .flat_map(bytes_of),
+    );
+    data.resize((LIST - DATA) as usize, 0);
+    data.extend(list);
+    data
+}
+pub fn starts() -> Asks {
+    asks(NtServiceId::StartsProgram, [BLOCKS])
+}
+pub fn waits_for(handle: u64) -> Asks {
+    asks(NtServiceId::WaitsForOne, [handle, WAITS_LONG])
+}
+pub fn ends(handle: u64, code: u64) -> Asks {
+    asks(NtServiceId::NtTerminateProcess, [handle, code])
+}
+/// It never comes back: nobody sets a program's own end while it runs.
+pub fn sleeps() -> Asks {
+    asks(NtServiceId::WaitsForOne, [u64::MAX, u32::MAX.into()])
+}
+pub const GOOD_CALL: NtStatus = NtStatus::STATUS_SUCCESS;
