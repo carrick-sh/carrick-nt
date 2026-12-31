@@ -13,7 +13,7 @@ use crate::{
     objects::{self, Allows, GoesAlong, Handles, Object, Room},
     pipes::{AllPipes, By, ReadEnd, WriteEnd},
     port::Port,
-    programs::{Found, FoundRoom},
+    programs::FoundRoom,
     regs::NtRegs,
     shares::Share,
     stops::{Question, Starts, Stops},
@@ -323,6 +323,9 @@ impl<S: Sys> NtThread<S> {
         if handle == NtHandle::CURRENT_PROCESS {
             return Ok((self.process.object.clone(), Allows::ALL));
         }
+        if handle == NtHandle::CURRENT_THREAD {
+            return Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH);
+        }
         match self.process.handles.with(at, |all, _| all.get(handle))? {
             Object::Process(its, may) => Ok((its, may)),
             Object::Input(_)
@@ -410,7 +413,6 @@ where
             image,
             object,
             session,
-            maker,
             ..
         } = &*self.process;
         let process = cx.process().clone();
@@ -425,10 +427,7 @@ where
         let room = FoundRoom::new(&mut cx.at)?;
         load::load(cx, (payload, image.as_ref()), regions, self.number, clock)?;
         // Its last thread takes it out again, and that is this one or a later one.
-        let its = Found {
-            object: object.clone(),
-            maker: maker.clone(),
-        };
+        let its = object.clone();
         (session.programs).with(&mut cx.at, |all, _| {
             all.comes(room, self.process.number, its)
         });
@@ -486,7 +485,7 @@ pub(crate) struct NtProcess<S: Sys> {
     /// All programs of its container have the same one.
     pub(crate) session: Ref<Session<S>>,
     /// It keeps the number of whoever has started this one, so no later program is taken for it.
-    maker: Option<Ref<Waitable<S>>>,
+    pub(crate) maker: Option<Ref<Waitable<S>>>,
     pub(crate) ending: Locked<Ending, ObjectL, S>,
     pub(crate) busy: Locked<Busy, ObjectL, S>,
     /// A mutex. Whoever has it may hear that a thread or the program begins or ends ([`turns`]).

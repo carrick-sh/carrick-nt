@@ -7,7 +7,11 @@ extern crate std;
 use super::*;
 use crate::{
     fake::{Processes, S, Shared, one_of_plenty, plenty},
-    waits::{After, Came, Is, Limit, waits},
+    waits::{
+        After, Came, Is, Limit,
+        events::{asked, asks},
+        waits,
+    },
 };
 use carrick_kernel::{Kill, Kinds, Process};
 use carrick_ladder::alone::alone;
@@ -173,7 +177,7 @@ impl Shared for Threads {
                     itself.stops.has_ended(&mut cx.at)
                 }
             }
-            LETS_GO => heard(LetGo(itself.lets_go(&mut cx.at, &these[0]).err())),
+            LETS_GO => heard(LetGo(asks(|| itself.lets_go(&mut cx.at, &these[0])).err())),
             SETS => sets(cx, &these[0]),
             ENDS => heard(Ended(all_left(cx, itself))),
             GIVES_AND_ENDS_IT | ENDS_IT_AND_GIVES => {
@@ -333,6 +337,34 @@ fn only_one_has_a_mutex() {
         }
         assert_eq!(then(&mut all, &[LETS_GO, 4, MUTEX]), [(4, LetGo(None))]);
         for who in 1..=4 {
+            assert_eq!(then(&mut all, &[ENDS, who]), [(who, Ended(0))]);
+        }
+        ends(all)
+    })
+}
+/// Whoever lets a mutex go has its lock while it asks. So it asks nobody but the one that gets it.
+#[test]
+fn a_mutex_asks_only_whom_it_lets_go() {
+    alone("mutexes::tests::a_mutex_asks_only_whom_it_lets_go", || {
+        let mut all = Processes::of::<Threads>(1);
+        assert_eq!(then(&mut all, &[LOOKS, 1, MUTEX]), [(1, TAKEN)]);
+        assert_eq!(then(&mut all, &[LOOKS, 1, MUTEX]), [(1, TAKEN)]);
+        for who in 2..=5 {
+            assert_eq!(then(&mut all, &[WAITS, who, MUTEX]), []);
+        }
+        let heard = then(&mut all, &[LETS_GO, 1, MUTEX]);
+        assert_eq!(
+            (heard, asked()),
+            (vec![(1, LetGo(None))], 0),
+            "it still has it"
+        );
+        for who in 1..=4 {
+            let heard = then(&mut all, &[LETS_GO, who, MUTEX]);
+            assert_eq!(heard, [(who, LetGo(None)), (who + 1, TAKEN)]);
+            assert_eq!(asked(), 1, "one gets it, and one is asked");
+        }
+        assert_eq!(then(&mut all, &[LETS_GO, 5, MUTEX]), [(5, LetGo(None))]);
+        for who in 1..=5 {
             assert_eq!(then(&mut all, &[ENDS, who]), [(who, Ended(0))]);
         }
         ends(all)

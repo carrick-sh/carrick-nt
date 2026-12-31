@@ -8,10 +8,10 @@ use crate::{
 };
 use carrick_nt_abi::{
     AboveStacks, GuestVa, HearingFile, LoadedImage, NtHandle, NtServiceId, NtStatus, OurParameters,
-    OverlappedEntry, Peb, ProgramTimes, RtlUserProcessParameters, Teb, ThreadSlots, ThreadTimes,
-    UnicodeString, VersionInformation, Win32Error,
+    OverlappedEntry, Peb, ProcessBasics, ProgramTimes, RtlUserProcessParameters, Teb, ThreadSlots,
+    ThreadTimes, UnicodeString, VersionInformation, Win32Error,
 };
-use carrick_nt_user::Reason;
+use carrick_nt_user::{PriorityClass, Reason};
 use core::{
     arch::{asm, naked_asm},
     mem::offset_of,
@@ -481,6 +481,60 @@ unsafe extern "system" fn carrick_tell_process(process: NtHandle, to: *mut [u32;
     if status == NtStatus::STATUS_SUCCESS {
         // SAFETY: as above.
         unsafe { to.write(both.map(|its| its as u32)) }
+    }
+    status
+}
+/// **Only what a program asks about itself:** its number, that of whoever has started it, and the few things beside them. Of another program, and for every other question, it
+/// says that nobody has written it.
+///
+/// Who calls it: libuv, for `process.ppid` (`uv_os_getppid` in `deps/uv/src/win/util.c` in Node v26.15.1).
+///
+/// Citations:
+/// - Microsoft Learn: NtQueryInformationProcess function, "PROCESS_BASIC_INFORMATION"
+///
+/// # Safety
+/// `to` has to be there for as many bytes as `room` says, and `told` has to be there or null.
+#[no_mangle]
+unsafe extern "system" fn NtQueryInformationProcess(
+    process: NtHandle,
+    question: u32,
+    to: *mut ProcessBasics,
+    room: u32,
+    told: *mut u32,
+) -> NtStatus {
+    if question != ProcessBasics::CLASS {
+        return NtStatus::STATUS_NOT_IMPLEMENTED;
+    }
+    if room != ProcessBasics::LEN {
+        return NtStatus::STATUS_INFO_LENGTH_MISMATCH;
+    }
+    let (status, [code, number]) = asks(NtServiceId::TellsProcess, [process.as_u64(), 0, 0, 0]);
+    if status != NtStatus::STATUS_SUCCESS {
+        return status;
+    }
+    let (_, [cpus, mine]) = asks(NtServiceId::TellsMachine, [0; 4]);
+    if number != mine {
+        return NtStatus::STATUS_NOT_IMPLEMENTED;
+    }
+    let (_, [maker, _]) = asks(NtServiceId::TellsMaker, [0; 4]);
+    let itself = NtHandle::CURRENT_PROCESS.as_u64();
+    let (_, [class, _]) = asks(NtServiceId::TellsPriority, [itself, 0, 0, 0]);
+    let class = PriorityClass::of(class as u32).unwrap_or(PriorityClass::Normal);
+    let its = ProcessBasics {
+        code: code as u32,
+        block: (*block()).process_environment_block,
+        cpus,
+        urgency: class.base(),
+        number,
+        maker,
+    };
+    // Either place may be odd.
+    #[expect(clippy::disallowed_methods, reason = "a program's address may be odd")]
+    {
+        to.write_unaligned(its);
+        if !told.is_null() {
+            told.write_unaligned(ProcessBasics::LEN)
+        }
     }
     status
 }

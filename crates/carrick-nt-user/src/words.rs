@@ -1,4 +1,4 @@
-//! The words for an error (`FormatMessageW`). **They are our own, and not Windows'.** Only errors that our libraries give have some.
+//! The words for an error (`FormatMessageW` and `FormatMessageA`). **They are our own, and not Windows'.** Only errors that our libraries give have some.
 use carrick_nt_abi::Win32Error;
 use carrick_wire::wrong;
 
@@ -113,7 +113,7 @@ impl Message {
     ///
     /// Bare: as a program passes them.
     pub fn of(how: u32, code: u32, language: u32) -> Result<Message, Win32Error> {
-        if how & (Self::FROM_STRING | Self::FROM_MODULE | Self::ALLOCATES) != 0 {
+        if how & (Self::FROM_STRING | Self::FROM_MODULE) != 0 {
             return Err(Win32Error::INVALID_FUNCTION);
         }
         if how & Self::FROM_SYSTEM == 0 {
@@ -139,13 +139,19 @@ impl Message {
     pub fn count(&self) -> usize {
         self.letters().count()
     }
-    /// Bare: UTF-16, without a zero.
-    pub fn letters(&self) -> impl Iterator<Item = u16> {
+    /// Whether a program wants them in a block of its heap (`FORMAT_MESSAGE_ALLOCATE_BUFFER`), and gives no room.
+    ///
+    /// Bare: as a program passes it.
+    pub fn is_for_a_block(how: u32) -> bool {
+        how & Self::ALLOCATES != 0 && !wrong!(EveryProgramHasRoom)
+    }
+    /// Bare: ASCII, without a zero. A letter is the same number in UTF-8 and in UTF-16.
+    pub fn letters(&self) -> impl Iterator<Item = u8> {
         let end = match self.end {
             LineEnd::Line => "\r\n",
             LineEnd::Space => " ",
         };
-        self.sentence.bytes().chain(end.bytes()).map(u16::from)
+        self.sentence.bytes().chain(end.bytes())
     }
 }
 /// Whose words a program wants.
