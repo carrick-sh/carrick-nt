@@ -533,7 +533,7 @@ where
         Object::File(_) | Object::Nothing(_) => return Err(nothing),
         // A read of a program's input may well wait, and nobody can end that yet.
         Object::Input(_) | Object::Output(_) => return Err(Early::Unwritten),
-        Object::Waitable(..) | Object::Process(..) | Object::Port(_) => {
+        Object::Waitable(..) | Object::Process(..) | Object::Thread(..) | Object::Port(_) => {
             return Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH.into());
         }
     };
@@ -576,6 +576,7 @@ where
         | Object::Output(_)
         | Object::Waitable(..)
         | Object::Process(..)
+        | Object::Thread(..)
         | Object::Port(_)
         | Object::File(_)
         | Object::Nothing(_) => None,

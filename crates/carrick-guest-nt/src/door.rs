@@ -153,6 +153,8 @@ where
         Some(NtServiceId::TellsThreadTimes) => threads::tell_times(cx, me, call),
         Some(NtServiceId::TellsPriority) => programs::tell_priority(cx, me, call),
         Some(NtServiceId::SetsPriority) => programs::set_priority(cx, me, call),
+        Some(NtServiceId::TellsThreadPriority) => threads::tell_priority(cx, me, call),
+        Some(NtServiceId::SetsThreadPriority) => threads::set_priority(cx, me, call),
         Some(NtServiceId::StartsProgram) => children::starts(cx, me, call),
         Some(NtServiceId::WatchesValue) => watches::watch(cx, me, call),
         Some(NtServiceId::WakesWatchers) => {

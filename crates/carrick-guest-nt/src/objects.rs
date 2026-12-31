@@ -42,10 +42,11 @@ impl InARow for Slot {
     }
 }
 
-/// What a handle of a program is good for. Whatever else one can do with a program, each of its handles can.
+/// What a handle of a program or of a thread is good for. Whatever else one can do with either, each of its handles can.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Allows(u32);
-/// Whoever opens a program or copies its handle says which rights the new one has. Only these make a difference here.
+/// Whoever opens a program, or copies its handle or a thread's, says which rights the new one has. Only these make a difference here. **The same bit means one thing for a
+/// program and another for a thread.**
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Right {
     /// To end it (`child_rules.json`): `PROCESS_TERMINATE`.
@@ -54,6 +55,10 @@ pub(crate) enum Right {
     AsksItsClass,
     /// To say how urgent it is (`node_registry.json`): `PROCESS_SET_INFORMATION`.
     SetsItsClass,
+    /// To ask how urgent a thread is (`node_more.json`): `THREAD_QUERY_INFORMATION` or `THREAD_QUERY_LIMITED_INFORMATION`.
+    AsksAThread,
+    /// To say how urgent a thread is (`node_more.json`): `THREAD_SET_INFORMATION` or `THREAD_SET_LIMITED_INFORMATION`.
+    SetsAThread,
 }
 impl Allows {
     pub(crate) const ALL: Allows = Allows(u32::MAX);
@@ -66,6 +71,8 @@ impl Allows {
             Right::Ends => (0x1, wrong!(EveryHandleEndsAProgram)),
             Right::AsksItsClass => (0x1000 | 0x400, wrong!(EveryHandleAsksForAClass)),
             Right::SetsItsClass => (0x200, wrong!(EveryHandleSetsAClass)),
+            Right::AsksAThread => (0x40 | 0x800, wrong!(EveryHandleAsksAThread)),
+            Right::SetsAThread => (0x20 | 0x400, wrong!(EveryHandleSetsAThread)),
         };
         if self.0 & one_of != 0 || everybody_may {
             Ok(())
@@ -80,10 +87,12 @@ pub(crate) enum Object<S: Sys> {
     Input(Option<Ref<Stream<S>>>),
     /// `None` is one that nobody wants.
     Output(Option<Ref<Stream<S>>>),
-    /// Whatever a program can wait for: a thread, an event, a timer or a mutex. If it has a name, each of its handles keeps that.
+    /// Whatever else a program can wait for: an event, a semaphore, a timer or a mutex. If it has a name, each of its handles keeps that.
     Waitable(Ref<Waitable<S>>, Option<Ref<Known<S>>>),
     /// A program, and what this handle is good for.
     Process(Ref<Waitable<S>>, Allows),
+    /// The same for a thread.
+    Thread(Ref<Waitable<S>>, Allows),
     /// It has one handle only, and ends with it.
     Port(Ref<Port<S>>),
     /// One that somebody has given the program.
@@ -101,6 +110,7 @@ impl<S: Sys> Clone for Object<S> {
             Object::Output(its) => Object::Output(its.clone()),
             Object::Waitable(its, name) => Object::Waitable(its.clone(), name.clone()),
             Object::Process(its, may) => Object::Process(its.clone(), *may),
+            Object::Thread(its, may) => Object::Thread(its.clone(), *may),
             Object::Port(its) => Object::Port(its.clone()),
             Object::File(its) => Object::File(its.clone()),
             Object::Nothing(how) => Object::Nothing(*how),
