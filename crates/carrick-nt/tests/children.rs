@@ -6,7 +6,7 @@ mod common;
 mod ours;
 use carrick::{End, How, LaunchSpec, Stdio};
 use carrick_arch::{PAGE, Rights};
-use carrick_nt::{Folder, Parameters, Program};
+use carrick_nt::{Folder, MachineName, Parameters, Program};
 use carrick_nt_abi::{NtServiceId, NtStatus};
 use carrick_nt_payload::{Lie, Part, Region, Stretch};
 use carrick_wire::{Writer, bytes_of};
@@ -1061,6 +1061,144 @@ fn programs_that_have_gone_leave_nothing() {
             output.end, DONE,
             "a new program doesn't start, or isn't over"
         );
+        nothing_is_left(machine);
+    })
+}
+
+// What its machine is called. It writes the name to its output, and ends with the sum of its letters. A program whose line has no word behind the name starts itself with one first, and ends with 77 if the
+// new one has ended with the same sum. 1 to 4 say what went wrong.
+file!(
+    asks_for_the_name,
+    [
+        50 "LoadLibraryA",
+        51 "GetProcAddress",
+        52 "CreateProcessW",
+        53 "ExitProcess",
+        54 "GetStdHandle",
+        55 "WriteFile",
+        56 "WaitForSingleObject",
+        57 "GetExitCodeProcess",
+        58 "GetCommandLineW",
+    ],
+    "sub rsp, 0x448",
+    "lea rcx, [rip + 7f]",
+    "call qword ptr [rip + 50f]",
+    "mov rbx, rax",
+    "mov rcx, rax",
+    "lea rdx, [rip + 8f]",
+    "call qword ptr [rip + 51f]",
+    "mov ecx, 0x202",
+    "lea rdx, [rsp + 0x100]",
+    "call rax",
+    "mov rcx, rbx",
+    "lea rdx, [rip + 9f]",
+    "call qword ptr [rip + 51f]",
+    "lea rcx, [rsp + 0x100]",
+    "mov edx, 256",
+    "call rax",
+    "mov ecx, 1",
+    "test eax, eax",
+    "jnz 6f",
+    // R12 counts the letters, and R13 is their sum.
+    "xor r12d, r12d",
+    "xor r13d, r13d",
+    "2: movzx eax, byte ptr [rsp + r12 + 0x100]",
+    "test eax, eax",
+    "jz 3f",
+    "add r13d, eax",
+    "inc r12d",
+    "jmp 2b",
+    "3: mov ecx, -11",
+    "call qword ptr [rip + 54f]",
+    "mov rcx, rax",
+    "lea rdx, [rsp + 0x100]",
+    "mov r8d, r12d",
+    "lea r9, [rsp + 0x50]",
+    "mov qword ptr [rsp + 0x20], 0",
+    "call qword ptr [rip + 55f]",
+    "call qword ptr [rip + 58f]",
+    "mov ecx, r13d",
+    "cmp word ptr [rax + 2], 0",
+    "jne 6f",
+    "lea rdi, [rsp + 0x60]",
+    "xor eax, eax",
+    "mov ecx, 16",
+    "rep stosq",
+    "mov dword ptr [rsp + 0x60], 104",
+    // "p x", which has to be where it can be changed.
+    "mov rax, 0x7800200070",
+    "mov [rsp + 0x100], rax",
+    "lea rcx, [rip + 5f]",
+    "lea rdx, [rsp + 0x100]",
+    "xor r8d, r8d",
+    "xor r9d, r9d",
+    // It takes the handles along.
+    "mov qword ptr [rsp + 0x20], 1",
+    "mov [rsp + 0x28], r8",
+    "mov [rsp + 0x30], r8",
+    "mov [rsp + 0x38], r8",
+    "lea rax, [rsp + 0x60]",
+    "mov [rsp + 0x40], rax",
+    "lea rax, [rsp + 0xe0]",
+    "mov [rsp + 0x48], rax",
+    "call qword ptr [rip + 52f]",
+    "mov ecx, 2",
+    "test eax, eax",
+    "jz 6f",
+    "mov rcx, [rsp + 0xe0]",
+    "mov edx, -1",
+    "call qword ptr [rip + 56f]",
+    "mov rcx, [rsp + 0xe0]",
+    "lea rdx, [rsp + 0x50]",
+    "call qword ptr [rip + 57f]",
+    "mov ecx, 3",
+    "test eax, eax",
+    "jz 6f",
+    "mov ecx, 4",
+    "cmp [rsp + 0x50], r13d",
+    "jne 6f",
+    "mov ecx, 77",
+    "6: call qword ptr [rip + 53f]",
+    "ud2",
+    "7: .asciz \"ws2_32.dll\"",
+    "8: .asciz \"WSAStartup\"",
+    "9: .asciz \"gethostname\"",
+    ".balign 2",
+    "5: .word 'p', 'r', 'o', 'g', 'r', 'a', 'm', '.', 'e', 'x', 'e', 0",
+);
+/// Whoever starts a program gives its machine a name, and a program that this one starts has the same. Three of them are on one machine at once, and each hears its own.
+#[test]
+fn a_program_and_its_child_have_one_name() {
+    alone(|| {
+        let program = Program::new(asks_for_the_name()).expect("a program");
+        let long = "n".repeat(63);
+        let machine = machine(2);
+        let all = [None, Some("build-7"), Some(&*long)].map(|name| {
+            let mut told = Parameters {
+                command_line: "p".into(),
+                ..Parameters::default()
+            };
+            if let Some(name) = name {
+                told.name = MachineName::new(name).expect("a name")
+            }
+            let what = LaunchSpec {
+                stdout: ALL,
+                ..program.launch(&told).expect("it can start")
+            };
+            let running = machine.run(what).expect("it starts");
+            (name.unwrap_or("carrick"), running)
+        });
+        for (name, running) in all {
+            let its = running.wait_with_output().expect("it ends");
+            let said = String::from_utf8(its.stdout.bytes).expect("a text");
+            // The child writes it too.
+            assert_eq!(said, name.repeat(2), "the name that was given");
+            let end = End {
+                how: How::Exited,
+                code: 77,
+            };
+            assert_eq!(its.end, end, "its child");
+        }
         nothing_is_left(machine);
     })
 }

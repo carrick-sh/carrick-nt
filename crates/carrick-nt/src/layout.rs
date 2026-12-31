@@ -881,7 +881,11 @@ impl Layout {
             },
             environment: &environment,
             ours: OurParameters {
-                name: *name,
+                name: if wrong!(EveryMachineIsCarrick) {
+                    MachineName::default()
+                } else {
+                    *name
+                },
                 ..self.ours
             },
         };

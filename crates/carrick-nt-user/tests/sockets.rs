@@ -1,6 +1,6 @@
 //! `winsock_start.json`, and the table on Microsoft's page "WSAStartup function".
 use carrick_nt_abi::{GuestVa, SocketsVersion, Win32Error};
-use carrick_nt_user::{limits, no_name, socket_function, speaks};
+use carrick_nt_user::{HasBegun, gives_name, limits, socket_function, speaks};
 
 #[test]
 fn a_program_gets_a_version_that_it_knows() {
@@ -71,20 +71,24 @@ fn a_number_is_what_windows_says() {
         assert_eq!(socket_function(number), Some(name));
     }
 }
-/// Whoever could hear a name hears that there is no network, and whoever couldn't hears that (`node_names.json`).
+/// `node_names.json` and `node_spends-host.json`, for a name of seven letters.
 #[test]
-fn a_machine_has_no_name() {
+fn a_machines_name_goes_out_whole() {
     let place = GuestVa::new(0x1000);
-    let [none, no_place] = [Win32Error::SOCKETS_NO_NETWORK, Win32Error::SOCKETS_FAULT];
+    let [early, no_place] = [Win32Error::SOCKETS_NOT_BEGUN, Win32Error::SOCKETS_FAULT];
     for (to, room, expected, or) in [
-        (place, 256, none, "c-ares' room"),
-        (place, 1, none, "room for one byte"),
-        (GuestVa::NULL, 256, no_place, "no place"),
-        (place, 0, no_place, "no room"),
-        (place, -1, no_place, "less than no room"),
-        (place, i32::MIN, no_place, "the lowest number"),
-        (GuestVa::NULL, 0, no_place, "neither"),
+        (place, 256, Ok(()), "c-ares' room"),
+        (place, 8, Ok(()), "room for it and its zero"),
+        (place, 7, Err(no_place), "no room for the zero"),
+        (place, 1, Err(no_place), "room for one letter"),
+        (GuestVa::NULL, 256, Err(no_place), "no place"),
+        (place, 0, Err(no_place), "no room"),
+        (place, -1, Err(no_place), "less than no room"),
+        (place, i32::MIN, Err(no_place), "the lowest number"),
+        (GuestVa::NULL, 0, Err(no_place), "neither"),
     ] {
-        assert_eq!(no_name(to, room), expected, "{or}")
+        assert_eq!(gives_name(HasBegun::Yes, 7, to, room), expected, "{or}");
+        let its = gives_name(HasBegun::No, 7, to, room);
+        assert_eq!(its, Err(early), "before WSAStartup, {or}")
     }
 }

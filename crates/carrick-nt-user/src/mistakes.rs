@@ -531,8 +531,10 @@ carrick_wire::mistakes! {
     AnUrgentProgramStartsUrgentOnes => ["carrick-nt-user only_a_patient_program_hands_its_class_on" says "as others"];
     /// A program asks for a priority one step beyond the last one, and hears no. On Windows it gets the last one.
     NothingIsBeyondTheEnds => ["carrick-nt-user a_number_is_a_threads_priority" says "one step beyond"];
-    /// A program asks for the machine's name and has no place for it, and hears only of the network.
-    EveryPlaceHearsOfTheNetwork => ["carrick-nt-user a_machine_has_no_name" says "no place"];
+    /// A program asks for the machine's name before `WSAStartup`, and gets it.
+    NobodyNeedsWsaStartup => ["carrick-nt-user a_machines_name_goes_out_whole" says "before WSAStartup"];
+    /// There is room for the machine's name and not for its zero, and it goes out all the same.
+    AMachinesNameNeedsNoZero => ["carrick-nt-user a_machines_name_goes_out_whole" says "no room for the zero"];
     /// A library whose function a thread has left in the middle is in the list of all libraries.
     WhatIsLeftBehindIsListed => ["carrick-nt-user late::model::a_list_goes_by_who_came_first" says "a thread has left that one"];
     /// A program wants a new store of certificates, and gets an empty one that nobody keeps.

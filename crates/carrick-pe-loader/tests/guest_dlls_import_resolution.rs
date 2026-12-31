@@ -406,6 +406,7 @@ fn test_guest_dlls_architecture_and_exports() {
     let sockets = parse_export_directory(&headers, &sockets);
     let sockets = sockets.expect("a list").expect("it offers something");
     let all = [
+        "GetHostNameW",
         "WSAGetLastError",
         "WSAStartup",
         "gethostname",
