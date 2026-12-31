@@ -115,6 +115,12 @@ impl NtStatus {
     /// STATUS_ACCESS_DENIED (0xC0000022): Access is denied.
     pub const STATUS_ACCESS_DENIED: Self = Self(0xC000_0022);
 
+    /// STATUS_OBJECT_NAME_COLLISION (0xC0000035): Something has this name already.
+    pub const STATUS_OBJECT_NAME_COLLISION: Self = Self(0xC000_0035);
+
+    /// STATUS_SHARING_VIOLATION (0xC0000043): Somebody has the file open, and it isn't shared like that.
+    pub const STATUS_SHARING_VIOLATION: Self = Self(0xC000_0043);
+
     /// STATUS_BUFFER_TOO_SMALL (0xC0000023): The specified buffer is too small.
     pub const STATUS_BUFFER_TOO_SMALL: Self = Self(0xC000_0023);
 

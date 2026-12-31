@@ -3,6 +3,8 @@
 //! Citations:
 //! - Microsoft Learn: FILE_FULL_DIR_INFORMATION structure (ntifs.h)
 //! - Microsoft Learn: File Attribute Constants
+//! - Microsoft Learn: File Access Rights Constants; Generic Access Rights
+//! - Microsoft Learn: NtCreateFile function (ntifs.h)
 
 /// `FILE_ATTRIBUTE_READONLY`. It says nothing about a folder, so none has it.
 pub const READ_ONLY: u32 = 1;
@@ -123,5 +125,216 @@ impl Lists {
         } else {
             size_of::<FolderEntry>()
         }
+    }
+}
+
+/// What a program wants to do with a file or a folder, or may do with a handle: `ACCESS_MASK`.
+///
+/// Bare: bits, as a program says them.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FileRights(u32);
+impl FileRights {
+    /// `FILE_READ_DATA`.
+    pub const READ: FileRights = FileRights(0x1);
+    /// `FILE_WRITE_DATA`.
+    pub const WRITE: FileRights = FileRights(0x2);
+    /// `FILE_APPEND_DATA`.
+    pub const APPEND: FileRights = FileRights(0x4);
+    /// `FILE_EXECUTE`.
+    pub const EXECUTE: FileRights = FileRights(0x20);
+    /// `DELETE`.
+    pub const DELETE: FileRights = FileRights(0x1_0000);
+    /// `SYNCHRONIZE`: to wait for the file, and so for what is done with it.
+    pub const WAIT: FileRights = FileRights(0x10_0000);
+    /// `SYNCHRONIZE` and `FILE_READ_ATTRIBUTES`, which `CreateFileW` always adds.
+    pub const TO_ASK: FileRights = FileRights(0x10_0080);
+    /// `FILE_ALL_ACCESS`.
+    pub const ALL: FileRights = FileRights(0x1f_01ff);
+    /// `MAXIMUM_ALLOWED`: whatever this program may.
+    pub const AS_MUCH_AS_IT_MAY: FileRights = FileRights(0x0200_0000);
+    /// Both.
+    #[must_use]
+    pub const fn with(self, other: FileRights) -> FileRights {
+        FileRights(self.0 | other.0)
+    }
+    /// Whether at least one of these is among them.
+    pub const fn has_one_of(self, these: FileRights) -> bool {
+        self.0 & these.0 != 0
+    }
+    /// Whether all of these are.
+    pub const fn has(self, these: FileRights) -> bool {
+        self.0 & these.0 == these.0
+    }
+    /// Whether there is anything among them that no file has.
+    pub const fn has_unknown(self) -> bool {
+        self.0 & !(FileRights::ALL.0 | FileRights::AS_MUCH_AS_IT_MAY.0) != 0
+    }
+    /// A program wants nothing at all.
+    pub const fn is_nothing(self) -> bool {
+        self.0 == 0
+    }
+    /// The four generic ones stand for others: `FILE_GENERIC_READ`, `FILE_GENERIC_WRITE`, `FILE_GENERIC_EXECUTE` and `FILE_ALL_ACCESS`.
+    ///
+    /// Bare: as a program has said it.
+    pub const fn of(said: u32) -> FileRights {
+        let mut its = said & 0x0fff_ffff;
+        if said & 0x8000_0000 != 0 {
+            its |= 0x12_0089
+        }
+        if said & 0x4000_0000 != 0 {
+            its |= 0x12_0116
+        }
+        if said & 0x2000_0000 != 0 {
+            its |= 0x12_00a0
+        }
+        if said & 0x1000_0000 != 0 {
+            its |= FileRights::ALL.0
+        }
+        FileRights(its)
+    }
+    /// Bare: as above.
+    pub const fn as_u32(self) -> u32 {
+        self.0
+    }
+}
+
+/// What others may do with a file while somebody has it open: `ShareAccess`.
+///
+/// Bare: bits.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FileShares(u32);
+impl FileShares {
+    pub const NOTHING: FileShares = FileShares(0);
+    /// `FILE_SHARE_READ`.
+    pub const READING: FileShares = FileShares(1);
+    /// `FILE_SHARE_WRITE`.
+    pub const WRITING: FileShares = FileShares(2);
+    /// `FILE_SHARE_DELETE`.
+    pub const DELETING: FileShares = FileShares(4);
+    /// All three.
+    pub const ALL: FileShares = FileShares(7);
+    /// Both.
+    #[must_use]
+    pub const fn with(self, other: FileShares) -> FileShares {
+        FileShares(self.0 | other.0)
+    }
+    pub const fn has(self, other: FileShares) -> bool {
+        self.0 & other.0 == other.0
+    }
+    /// `None` if there is another bit.
+    ///
+    /// Bare: as a program has said it.
+    pub const fn of(said: u32) -> Option<FileShares> {
+        if said & !FileShares::ALL.0 == 0 {
+            Some(FileShares(said))
+        } else {
+            None
+        }
+    }
+    /// Bare: as above.
+    pub const fn as_u32(self) -> u32 {
+        self.0
+    }
+}
+
+/// What becomes of a name that is there, and of one that isn't: `CreateDisposition`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Disposition {
+    /// `FILE_SUPERSEDE`: a new file takes its place.
+    Supersede,
+    /// `FILE_OPEN`
+    Open,
+    /// `FILE_CREATE`
+    Create,
+    /// `FILE_OPEN_IF`
+    OpenOrCreate,
+    /// `FILE_OVERWRITE`
+    Overwrite,
+    /// `FILE_OVERWRITE_IF`
+    OverwriteOrCreate,
+}
+impl Disposition {
+    /// Bare: as a program has said it.
+    pub const fn of(said: u32) -> Option<Disposition> {
+        Some(match said {
+            0 => Disposition::Supersede,
+            1 => Disposition::Open,
+            2 => Disposition::Create,
+            3 => Disposition::OpenOrCreate,
+            4 => Disposition::Overwrite,
+            5 => Disposition::OverwriteOrCreate,
+            _ => return None,
+        })
+    }
+}
+
+/// How a file is opened, whatever it's for: `CreateOptions`.
+///
+/// Bare: bits.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OpenOptions(u32);
+impl OpenOptions {
+    /// `FILE_DIRECTORY_FILE`: it has to be a folder.
+    pub const A_FOLDER: OpenOptions = OpenOptions(0x1);
+    /// `FILE_SYNCHRONOUS_IO_ALERT`.
+    pub const WAITS_ALERTED: OpenOptions = OpenOptions(0x10);
+    /// `FILE_SYNCHRONOUS_IO_NONALERT`: a read is done when it comes back.
+    pub const WAITS: OpenOptions = OpenOptions(0x20);
+    /// `FILE_NON_DIRECTORY_FILE`: it may be no folder.
+    pub const NO_FOLDER: OpenOptions = OpenOptions(0x40);
+    /// `FILE_DELETE_ON_CLOSE`.
+    pub const GOES_WITH_ITS_HANDLE: OpenOptions = OpenOptions(0x1000);
+    /// Those that the page names.
+    const KNOWN: OpenOptions = OpenOptions(0x00ff_ffff);
+    /// Both.
+    #[must_use]
+    pub const fn with(self, other: OpenOptions) -> OpenOptions {
+        OpenOptions(self.0 | other.0)
+    }
+    pub const fn has(self, other: OpenOptions) -> bool {
+        self.0 & other.0 == other.0
+    }
+    /// `None` if there is another bit.
+    ///
+    /// Bare: as a program has said it.
+    pub const fn of(said: u32) -> Option<OpenOptions> {
+        if said & !OpenOptions::KNOWN.0 == 0 {
+            Some(OpenOptions(said))
+        } else {
+            None
+        }
+    }
+    /// Bare: as above.
+    pub const fn as_u32(self) -> u32 {
+        self.0
+    }
+}
+
+/// The marks of a file: `FILE_ATTRIBUTE_READONLY` and others.
+///
+/// Bare: bits.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FileMarks(u32);
+impl FileMarks {
+    /// [`READ_ONLY`].
+    pub const READ_ONLY: FileMarks = FileMarks(READ_ONLY);
+    /// `FILE_ATTRIBUTE_HIDDEN`.
+    pub const HIDDEN: FileMarks = FileMarks(0x2);
+    /// `FILE_ATTRIBUTE_SYSTEM`.
+    pub const SYSTEM: FileMarks = FileMarks(0x4);
+    /// Bare: as a program has said it, or as a file has them.
+    pub const fn of(said: u32) -> FileMarks {
+        FileMarks(said)
+    }
+    pub const fn has(self, other: FileMarks) -> bool {
+        self.0 & other.0 == other.0
+    }
+    /// Whether there is one that nobody can give a file. Only the highest bit has been asked for (`open_rules.json`).
+    pub const fn has_unknown(self) -> bool {
+        self.0 & 0x8000_0000 != 0
     }
 }

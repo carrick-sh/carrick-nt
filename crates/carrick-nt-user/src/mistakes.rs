@@ -599,4 +599,14 @@ carrick_wire::mistakes! {
     NobodyWaitsForTheFunction => ["carrick-nt-user registered::model::whoever_waits_comes_back_after_the_function" says "it hasn't waited"];
     /// A server that only writes may ask for its pipe's state too, and a program that looks at its rights finds others than on Windows.
     AServerMayAlwaysAsk => ["carrick-nt-user a_handle_has_the_rights_that_windows_gives" says "a server that writes"];
+    /// A program runs from a file that somebody has for himself, and is let in: only reading counts.
+    ToRunItIsNotToReadIt => ["carrick-nt-user whoever_shares_nothing_is_alone" says "execute: it comes to a reader"];
+    /// Somebody asks for a file's marks, and whoever wants the file for himself is refused.
+    WhoeverOnlyAsksCounts => ["carrick-nt-user whoever_shares_nothing_is_alone" says "nothing: it was there first"];
+    /// A program wants a file for itself that another one reads, and gets it.
+    OnlyTheOthersAreAsked => ["carrick-nt-user each_one_lets_the_other_do_what_it_does" says "and then"];
+    /// A handle whose calls wait has no right to wait.
+    AnybodyMayWait => ["carrick-nt-user a_wrong_number_is_refused" says "Windows doesn't say `it waits without the right to"];
+    /// `CREATE_ALWAYS` takes the mark away from a hidden file that the program doesn't know to be one.
+    AHiddenFileIsWrittenOver => ["carrick-nt-user a_mark_has_to_be_said_again" says "a hidden file, read-only"];
 }
