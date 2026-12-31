@@ -916,7 +916,31 @@ pub const WRITE_RULES: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/write_rules",
     kind: Kind::Program,
 };
-pub const ALL: [Kept; 135] = [
+/// How files and folders are opened and made: each disposition, names below a folder's handle, a file where a folder is wanted, rights and shares, and which of
+/// two mistakes is named.
+pub const OPEN_RULES: Kept = Kept {
+    file: "open_rules.exe",
+    package: "crates/carrick-conformance-nt/fixtures/open_rules",
+    kind: Kind::Program,
+};
+/// How files and folders get another name: what may be replaced, what an open one stops, names below a folder's handle, which name a handle has afterwards, and which
+/// of two names goes with a file.
+pub const RENAME_RULES: Kept = Kept {
+    file: "rename_rules.exe",
+    package: "crates/carrick-conformance-nt/fixtures/rename_rules",
+    kind: Kind::Program,
+};
+/// Which call changes which time of a file and of its folder, what a handle can say about times, what a new file has, and what becomes of a file that is mapped when somebody
+/// cuts, deletes or replaces it.
+pub const TIME_RULES: Kept = Kept {
+    file: "time_rules.exe",
+    package: "crates/carrick-conformance-nt/fixtures/time_rules",
+    kind: Kind::Program,
+};
+pub const ALL: [Kept; 138] = [
+    TIME_RULES,
+    RENAME_RULES,
+    OPEN_RULES,
     NODE_AGAIN,
     CHILD_ENDS,
     NODE_PIPES,
