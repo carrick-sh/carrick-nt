@@ -77,7 +77,8 @@ batches, the tiers of checks, and `scripts/ask-linux.sh`.
   `crates/carrick-conformance-nt/fixtures` asks about one subject, and its output from
   real Windows is kept in `tests/oracle/receipts/`.
 - **The file that was recorded is the file that runs here.** `cargo xtask programs`
-  builds it, and two builds give the same file.
+  builds it, and two builds give the same file. `programs/SHA256SUMS` has its hash, and
+  only that command writes the list.
 - **One run is no rule.** A line that isn't the same in each of twenty runs doesn't say
   what Windows does. Leave it out, or ask in another way.
 - **Say what was seen, and what is only concluded from it.**
@@ -109,8 +110,8 @@ batches, the tiers of checks, and `scripts/ask-linux.sh`.
   alone starts from `main`, and brings `main` in by merging.
 - **Our libraries are in the tree as built.** Each layer that changes their sources
   builds them again.
-- **Before each push:** `scripts/lint.sh`, `cargo test --workspace --locked
-  --no-fail-fast`, and `scripts/mistakes.sh`.
+- **Before each push:** `cargo xtask programs --check`, `scripts/lint.sh`,
+  `cargo test --workspace --locked --no-fail-fast`, and `scripts/mistakes.sh`.
 - **Never force-push `main`.** Never use `git stash`, `git add -A` or `--no-verify`.
 - Commits follow `type(scope): subject`, with a body that says why, what and how it was
   checked.

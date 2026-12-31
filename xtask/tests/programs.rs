@@ -6,12 +6,22 @@ use std::{
     process::{Command, Output},
 };
 
-/// Runs it in this folder, for one small program.
-fn check(folder: &Path, file: &str, more: &[(&str, &str)]) -> Output {
+/// The command, for the checkout in this folder.
+fn command(folder: &Path, file: &str) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_xtask"));
     command.args(["programs", "--check", file]);
     // Cargo says this to a program that it starts, and so it says which checkout is meant.
     command.env("CARGO_MANIFEST_DIR", folder.join("xtask"));
+    command
+}
+fn into_folder(folder: &Path, into: &Path) -> Output {
+    let mut command = command(folder, HELLO);
+    command.arg("--into").arg(into);
+    command.output().expect("it starts")
+}
+/// Runs it in this folder, for one small program.
+fn check(folder: &Path, file: &str, more: &[(&str, &str)]) -> Output {
+    let mut command = command(folder, file);
     command.envs(more.iter().copied());
     command.output().expect("it starts")
 }
@@ -25,14 +35,18 @@ fn change(path: &Path, from: &str, to: &str) {
     fs::write(path, text.replacen(from, to, 1)).expect("it can be changed");
 }
 const HELLO: &str = "hello_console.exe";
+const HELLO_SOURCE: &str = "crates/carrick-conformance-nt/fixtures/hello_console/src/main.rs";
 
 #[test]
 fn a_changed_source_needs_a_new_hash() {
     let copy = Sources::copied_to("a-changed-source").expect("a copy");
     let good = check(copy.folder(), HELLO, &[]);
     assert!(good.status.success(), "before the change: {}", said(&good));
-    let source = "crates/carrick-conformance-nt/fixtures/hello_console/src/main.rs";
-    change(&copy.folder().join(source), "b\"Hello, ", "b\"Hullo, ");
+    change(
+        &copy.folder().join(HELLO_SOURCE),
+        "b\"Hello, ",
+        "b\"Hullo, ",
+    );
     let its = check(copy.folder(), HELLO, &[]);
     assert!(
         !its.status.success(),
@@ -104,6 +118,31 @@ fn a_wrapper_changes_nothing() {
         its.status.success(),
         "with somebody's settings it's another file: {says}"
     );
+}
+/// GitHub's other jobs get what was built, and not what lay in `programs/`.
+#[test]
+fn what_was_built_can_go_elsewhere() {
+    let copy = Sources::copied_to("goes-elsewhere").expect("a copy");
+    let programs = copy.folder().join("programs");
+    let good = fs::read(programs.join(HELLO)).expect("the kept program");
+    // It isn't there, as in a fresh checkout without built files.
+    fs::remove_file(programs.join(HELLO)).expect("it goes");
+    let into = copy.folder().join("built");
+    let its = into_folder(copy.folder(), &into);
+    assert!(its.status.success(), "{}", said(&its));
+    let names = fs::read_dir(&into).expect("a folder");
+    assert_eq!(names.count(), 1);
+    assert_eq!(fs::read(into.join(HELLO)).expect("the program"), good);
+    assert!(!programs.join(HELLO).exists(), "it only looks there");
+    fs::remove_dir_all(&into).expect("it goes");
+    change(
+        &copy.folder().join(HELLO_SOURCE),
+        "b\"Hello, ",
+        "b\"Hullo, ",
+    );
+    let its = into_folder(copy.folder(), &into);
+    assert!(!its.status.success(), "a wrong file goes on");
+    assert!(!into.exists(), "it was put there all the same");
 }
 #[test]
 fn an_unknown_name_is_refused() {

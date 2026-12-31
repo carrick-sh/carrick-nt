@@ -41,7 +41,7 @@ such as the network, another program or a file that changes. Any other program f
 | `carrick-nt-programs` | Which programs and libraries are kept in `programs/`, and how each is made |
 | `carrick-built-files` | The list of built files with their hashes, and builds that give the same bytes everywhere |
 
-Before a push: `cargo test --workspace --locked --no-fail-fast`, `scripts/lint.sh`, and
+Before a push: `cargo xtask programs --check`, `cargo test --workspace --locked --no-fail-fast`, `scripts/lint.sh`, and
 `scripts/mistakes.sh`, which plants mistakes and wants the tests to notice.
 
 - Dependencies point one way, NT -> Carrick. Nothing in `carrick` names this
