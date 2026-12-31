@@ -196,6 +196,18 @@ pub enum NtServiceId {
     TellsPath = 77,
     /// Our own: what `NtQuerySystemInformation` says. A class, where the answer goes, how many bytes of room there are, and where the length goes, or null.
     TellsSystem = 78,
+    /// Our own: makes a pipe with a name (`CreateNamedPipeW`). A [`NewNamedPipe`](crate::NewNamedPipe). It gives back a handle of the server's side, and whether the name was there already.
+    MakesNamedPipe = 79,
+    /// Our own: comes to such a pipe (`CreateFileW`). Where its name is, how many units that has, the handle's [rights](crate::PipeRights), and whether reads and writes may go on after their calls. It gives back a handle.
+    OpensNamedPipe = 80,
+    /// Our own: waits until somebody has come to a server's side (`ConnectNamedPipe`). Its handle.
+    MeetsAtPipe = 81,
+    /// Our own: waits until a pipe of this name is free (`WaitNamedPipeW`). Where the name is, how many units it has, and a time in milliseconds, or 0 for the name's own.
+    WaitsForPipe = 82,
+    /// Our own: which program has come to a pipe with a name, or 0, and which one is the server (`GetNamedPipeClientProcessId`, `GetNamedPipeServerProcessId`). A handle of either side.
+    TellsPipe = 83,
+    /// Our own: gives back how many bytes a handle could read now (`PeekNamedPipe`).
+    LooksIntoPipe = 84,
 }
 
 impl NtServiceId {
@@ -281,6 +293,12 @@ impl NtServiceId {
             76 => Some(Self::SeesProgram),
             77 => Some(Self::TellsPath),
             78 => Some(Self::TellsSystem),
+            79 => Some(Self::MakesNamedPipe),
+            80 => Some(Self::OpensNamedPipe),
+            81 => Some(Self::MeetsAtPipe),
+            82 => Some(Self::WaitsForPipe),
+            83 => Some(Self::TellsPipe),
+            84 => Some(Self::LooksIntoPipe),
             _ => None,
         }
     }
@@ -373,6 +391,12 @@ impl fmt::Debug for NtServiceId {
             Self::SeesProgram => write!(f, "SeesProgram (76)"),
             Self::TellsPath => write!(f, "TellsPath (77)"),
             Self::TellsSystem => write!(f, "TellsSystem (78)"),
+            Self::MakesNamedPipe => write!(f, "MakesNamedPipe (79)"),
+            Self::OpensNamedPipe => write!(f, "OpensNamedPipe (80)"),
+            Self::MeetsAtPipe => write!(f, "MeetsAtPipe (81)"),
+            Self::WaitsForPipe => write!(f, "WaitsForPipe (82)"),
+            Self::TellsPipe => write!(f, "TellsPipe (83)"),
+            Self::LooksIntoPipe => write!(f, "LooksIntoPipe (84)"),
         }
     }
 }
@@ -458,6 +482,12 @@ impl fmt::Display for NtServiceId {
             Self::SeesProgram => write!(f, "SeesProgram"),
             Self::TellsPath => write!(f, "TellsPath"),
             Self::TellsSystem => write!(f, "TellsSystem"),
+            Self::MakesNamedPipe => write!(f, "MakesNamedPipe"),
+            Self::OpensNamedPipe => write!(f, "OpensNamedPipe"),
+            Self::MeetsAtPipe => write!(f, "MeetsAtPipe"),
+            Self::WaitsForPipe => write!(f, "WaitsForPipe"),
+            Self::TellsPipe => write!(f, "TellsPipe"),
+            Self::LooksIntoPipe => write!(f, "LooksIntoPipe"),
         }
     }
 }

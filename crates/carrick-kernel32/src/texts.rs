@@ -150,8 +150,15 @@ pub(crate) const NAME: usize = ObjectName::ROOM;
 /// # Safety
 /// It has to be there, up to its zero.
 pub(crate) unsafe fn wide_name(name: *const u8) -> Option<[u16; NAME]> {
-    let mut its = [0; NAME];
-    let ask = Rewrite::of(Into::Wide, CODE_PAGE, 0, -1, NAME as i32).ok()?;
+    wide(name)
+}
+/// The same with another room.
+///
+/// # Safety
+/// As above.
+pub(crate) unsafe fn wide<const ROOM: usize>(name: *const u8) -> Option<[u16; ROOM]> {
+    let mut its = [0; ROOM];
+    let ask = Rewrite::of(Into::Wide, CODE_PAGE, 0, -1, ROOM as i32).ok()?;
     ask.widens(units(name, ask.length), |at, unit| its[at] = unit)
         .ok()?;
     Some(its)

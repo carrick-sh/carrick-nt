@@ -32,7 +32,6 @@ pub mod mistakes;
 mod mutexes;
 mod nt;
 mod objects;
-#[expect(dead_code, reason = "the calls that need it come next")]
 mod pipe_names;
 mod pipes;
 mod port;

@@ -561,4 +561,18 @@ carrick_wire::mistakes! {
     AnybodyMayComeEitherWay => ["carrick-guest-nt pipe_names::model::who_may_make_and_who_may_come" says "the wrong way"];
     /// A program opens a pipe in other letters than its server has written, and finds none.
     APipesNameKeepsItsLetters => ["carrick-guest-nt pipe_names::tests::a_pipe_has_a_name" says "in other letters"];
+    /// A program asks who has come to a pipe, and hears who has made it.
+    TheTwoProgramsChangePlaces => ["carrick-nt a_side_tells_its_program_and_its_name" says "who has come, and who made it"];
+    /// Somebody has written bytes that nobody has read yet, and the writer hears that all of the room is free.
+    APipeIsAlwaysEmpty => ["carrick-nt both_sides_read_and_write" says "what each side says of the pipe"];
+    /// The name of a pipe doesn't fit into a program's room, and nobody says that some of it is missing.
+    ACutPipesNameLooksWhole => ["carrick-nt a_side_tells_its_program_and_its_name" says "some of the name is missing"];
+    /// Both directions of a pipe belong to one handle, and nobody can cancel a write there.
+    ASideIsOneEnd => ["carrick-nt a_side_that_waits_is_cancelled" says "somebody waits for ever"];
+    /// A cancel marks a read, and then there is no memory for the write of the same side. It gives up, and nobody has told the reader.
+    AReadIsMarkedBeforeThereIsRoom => ["carrick-guest-nt pipes::tests::a_cancel_without_memory_marks_nothing" says "a read is marked, and nobody tells its thread"];
+    /// A cancel has the server's object for as long as it waits, so nobody hears that the last handle has gone.
+    ACancelKeepsItsObject => ["carrick-nt a_cancel_that_waits_keeps_no_side" says "the other side doesn't hear that the server has gone"];
+    /// A cancel waits until the read of a side has ended, and only then tells the thread that writes there.
+    ACancelTellsOnlyTheFirst => ["carrick-guest-nt pipes::tests::a_cancel_tells_both_before_it_waits" says "the thread that writes hears nothing while the other stands still"];
 }

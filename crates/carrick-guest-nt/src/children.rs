@@ -168,7 +168,7 @@ where
     });
     let there = launched.and_then(|ready| {
         handles.with(&mut cx.at, |all, at| {
-            all.promises_two()?;
+            all.promises::<2>()?;
             // It fails only if this process is ending, or the container.
             let there = ready.commit(at, |_| Ok::<_, Killed>(()));
             there.map_err(|_: Killed| Early::Dying)
@@ -197,7 +197,7 @@ where
     })?;
     let two = handles.with(&mut cx.at, |all, _| {
         if let Err(why) = loaded {
-            all.drops();
+            all.drops::<2>();
             return Err(not_loaded(why));
         }
         let [first, second] = rooms;

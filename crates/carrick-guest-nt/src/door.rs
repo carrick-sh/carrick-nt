@@ -7,7 +7,7 @@ use crate::{
     mutexes,
     nt::{NtThread, Writable},
     objects::Right,
-    pipes, port, programs, reads,
+    pipe_names, pipes, port, programs, reads,
     regs::{AskedRegs, Call, NtRegs},
     stops::{self, Over, Starts, Stops, Wish},
     tables, threads, timers, turns, waits, watches,
@@ -121,6 +121,14 @@ where
         }
         Some(NtServiceId::MakesPipe) => pipes::make(cx, me, call),
         Some(NtServiceId::CancelsCall) => pipes::cancel(cx, me, call),
+        Some(
+            which @ (NtServiceId::MakesNamedPipe
+            | NtServiceId::OpensNamedPipe
+            | NtServiceId::MeetsAtPipe
+            | NtServiceId::WaitsForPipe
+            | NtServiceId::TellsPipe
+            | NtServiceId::LooksIntoPipe),
+        ) => pipe_names::asked(cx, me, call, which),
         Some(NtServiceId::TellsUse) => about::tell_use(cx, me, call),
         Some(NtServiceId::TellsHandle) => about::tell_handle(cx, me, call),
         Some(NtServiceId::CopiesHandle) => about::copy_handle(cx, me, call),
@@ -166,6 +174,13 @@ where
         }
         None => Err(Early::Unwritten),
     };
+    answers(cx, done)
+}
+/// What the program hears of its call.
+fn answers<S: Sys>(cx: &mut Cx<'_, S>, done: Result<(), Early>)
+where
+    <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
+{
     let status = match done {
         Ok(()) => NtStatus::STATUS_SUCCESS,
         Err(Early::Refused(why)) => why,

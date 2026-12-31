@@ -8,7 +8,7 @@ mod common;
 #[macro_use]
 mod ours;
 use carrick_arch::PAGE;
-use carrick_nt_abi::{NtServiceId, NtStatus};
+use carrick_nt_abi::{GuestVa, NewNamedPipe, NtServiceId, NtStatus, PipeRights};
 use carrick_wire::bytes_of;
 use common::*;
 use ours::*;
@@ -208,6 +208,8 @@ fn found_beside(told: impl FnOnce() -> Vec<Told>, all: impl FnOnce() -> Vec<Asks
     let context = (CONTEXT - BLOCKS) as usize;
     data.resize(context + CONTEXT_LEN, 0);
     data[context + FLAGS..][..4].copy_from_slice(bytes_of(&CONTROL));
+    data.resize((NAMES - BLOCKS) as usize, 0);
+    data.extend(what_names_are_there());
     let (what, all) = beside_with(&[], &code, &data, all);
     let machine = machine(2);
     let found = found(&all, run(&machine, what));
@@ -669,5 +671,372 @@ fn a_program_may_end_in_each_wait() {
             );
         }
         nothing_is_left(machine);
+    })
+}
+
+/// What a pipe with a name says of itself lies here, one after the other: how each is made, and then their letters.
+const NAMES: u64 = BYTES + 2 * PAGE as u64;
+const LETTERS: u64 = NAMES + 2048;
+/// How large a pipe is to its server, and from it.
+const TO_IT: u32 = 100;
+const FROM_IT: u32 = 200;
+/// `(1, 1)` is for both directions, and the first number is the one to the server.
+const WAYS: [(u32, u32); 3] = [(1, 1), (1, 0), (0, 1)];
+/// Each of [`WAYS`] has a letter of its own for a name, and this one has all of them.
+const LONG_NAME: u64 = WAYS.len() as u64;
+fn what_names_are_there() -> Vec<u8> {
+    let mut all = Vec::new();
+    for (nth, (to, from)) in WAYS.into_iter().chain([(1, 1)]).enumerate() {
+        let right = |does, right| if does == 1 { right } else { PipeRights::TO_ASK };
+        let rights = right(to, PipeRights::TO_READ).with(right(from, PipeRights::TO_WRITE));
+        let (first, units) = match nth as u64 {
+            LONG_NAME => (0, LONG_NAME),
+            its => (its, 1),
+        };
+        let new = NewNamedPipe {
+            name: GuestVa::new(LETTERS + 2 * first),
+            units,
+            rights,
+            goes_on: 0,
+            is_first: 1,
+            most: 0,
+            patience: 50,
+            to_server: TO_IT,
+            from_server: FROM_IT,
+            unused: 0,
+        };
+        all.extend(bytes_of(&new))
+    }
+    all.resize((LETTERS - NAMES) as usize, 0);
+    all.extend((0..WAYS.len()).flat_map(|nth| [b'a' + nth as u8, 0]));
+    all
+}
+/// A server for this one of [`WAYS`].
+fn makes_named(way: u64) -> Asks {
+    let at = NAMES + size_of::<NewNamedPipe>() as u64 * way;
+    asks(NtServiceId::MakesNamedPipe, [at])
+}
+/// Somebody comes to it.
+fn comes_to(way: u64, rights: PipeRights) -> Asks {
+    let name = LETTERS + 2 * way;
+    asks(
+        NtServiceId::OpensNamedPipe,
+        [name, 1, rights.as_u32().into(), 0],
+    )
+}
+fn both_rights() -> PipeRights {
+    PipeRights::TO_READ.with(PipeRights::TO_WRITE)
+}
+fn read_by(handle: u64, len: u64, nth: u64) -> Asks {
+    Asks {
+        first: [handle, 0, 0, 0],
+        ..read(len, block(nth))
+    }
+}
+fn write_by(handle: u64, len: u64, nth: u64) -> Asks {
+    Asks::write(handle, BYTES, len, block(nth))
+}
+fn looks_into(handle: u64) -> Asks {
+    asks(NtServiceId::LooksIntoPipe, [handle])
+}
+/// `FilePipeLocalInformation`, where [`block`] has these.
+fn tells_how(handle: u64, nth: u64) -> Asks {
+    Asks {
+        more: [24, 0, 0, 0, 0],
+        ..asks(NtServiceId::TellsFile, [handle, SOMEWHERE, block(nth), 40])
+    }
+}
+/// The room of its reads and the bytes there, the room of its writes and what is left of it, the state, and which side it is.
+fn told_how(found: &Found, nth: u64) -> [u32; 6] {
+    let [[_, _], [in_, out], [ends, _]] = [0, 1, 2].map(|more| found.block(block(nth + more)));
+    let halves = |word: u64| [word as u32, (word >> 32) as u32];
+    let ([in_room, there], [out_room, left], [state, end]) =
+        (halves(in_), halves(out), halves(ends));
+    [in_room, there, out_room, left, state, end]
+}
+/// The server is 16, and whoever comes 20: [`READS`] and [`WRITES`].
+const SERVER: u64 = READS;
+const COMER: u64 = WRITES;
+
+/// Bytes go both ways, and each side sees what is there and how much room is left.
+#[test]
+fn both_sides_read_and_write() {
+    alone(|| {
+        let found = found_beside(Vec::new, || {
+            vec![
+                makes_named(0),
+                comes_to(0, both_rights()),
+                write_by(SERVER, 5, 0),
+                looks_into(COMER),
+                looks_into(SERVER),
+                tells_how(SERVER, 10),
+                tells_how(COMER, 13),
+                read_by(COMER, 2, 1),
+                tells_how(SERVER, 16),
+                write_by(COMER, 7, 2),
+                read_by(SERVER, 100, 3),
+                read_by(COMER, 100, 4),
+                looks_into(COMER),
+            ]
+        });
+        assert_eq!(found.answers, [0; 13], "a call has failed");
+        assert_eq!([found.more[0], found.more[1]], [[SERVER, 0], [COMER, 0]]);
+        assert_eq!(found.more[3][0], 5, "whoever has come can read them");
+        assert_eq!(found.more[4][0], 0, "the server hears itself");
+        let how = [10, 13, 16].map(|nth| told_how(&found, nth));
+        assert_eq!(
+            how,
+            [
+                [TO_IT, 0, FROM_IT, FROM_IT - 5, 3, 1],
+                [FROM_IT, 5, TO_IT, TO_IT, 3, 0],
+                [TO_IT, 0, FROM_IT, FROM_IT - 3, 3, 1],
+            ],
+            "what each side says of the pipe"
+        );
+        let read = [1, 3, 4].map(|nth| found.block(block(nth)));
+        assert_eq!(read, [[0, 2], [0, 7], [0, 3]], "the wrong bytes came");
+        assert_eq!(found.more[12][0], 0, "something is left");
+    })
+}
+/// Before anybody has come there is only one program, and a name is cut if there is no room for all of it.
+#[test]
+fn a_side_tells_its_program_and_its_name() {
+    alone(|| {
+        let called = |room| Asks {
+            more: [9, 0, 0, 0, 0],
+            ..asks(NtServiceId::TellsFile, [SERVER, block(20), block(0), room])
+        };
+        let tell = asks(NtServiceId::TellsPipe, [SERVER]);
+        let some = found_beside(Vec::new, || vec![makes_named(LONG_NAME), tell, called(8)]);
+        let all = found_beside(Vec::new, || vec![makes_named(LONG_NAME), called(100)]);
+        let [comer, server] = some.more[1];
+        assert!(comer == 0 && server != 0, "who has come, and who made it");
+        let cut = u64::from(NtStatus::STATUS_BUFFER_OVERFLOW.as_u32());
+        assert_eq!(some.answers, [0, 0, cut], "some of the name is missing");
+        // How many bytes it has, and then a backslash and its letters.
+        let begins = 8 | u64::from(b'\\') << 32 | u64::from(b'a') << 48;
+        let ends = u64::from(b'b') | u64::from(b'c') << 16;
+        assert_eq!(some.block(block(0)), [begins, 0]);
+        assert_eq!(all.answers, [0; 2]);
+        assert_eq!(all.block(block(0)), [begins, ends]);
+    })
+}
+/// One thread waits in a read or a write of a side, and another ends that by the same handle.
+#[test]
+fn a_side_that_waits_is_cancelled() {
+    alone(|| {
+        for call in [
+            read_by(SERVER, 8, 0),
+            write_by(SERVER, 1000, 0),
+            read_by(COMER, 8, 0),
+            write_by(COMER, 1000, 0),
+        ] {
+            let [handle, ..] = call.first;
+            let found = found_beside(
+                || vec![Told::Call(call), Told::Cancels(handle)],
+                || {
+                    vec![
+                        makes_named(0),
+                        comes_to(0, both_rights()),
+                        calls_beside(0),
+                        cancels(1),
+                        wait(SECOND),
+                        wait(FIRST),
+                        cancel(handle),
+                    ]
+                },
+            );
+            assert_eq!(noted(&found, 0), CANCELLED, "the call");
+            assert_eq!(noted(&found, 1), OK, "the cancel");
+            assert_eq!(
+                found.answers[6],
+                u64::from(NOTHING.as_u32()),
+                "nobody waits"
+            );
+        }
+    })
+}
+/// A thread stands still in its read, and another one cancels that and stands still too. Then the read ends, and the server's only handle goes. Whoever has come
+/// hears of it at once, although the cancel still has to come back.
+#[test]
+fn a_cancel_that_waits_keeps_no_side() {
+    alone(|| {
+        const FOURTH: u64 = THIRD + 4;
+        let found = found_beside(
+            || {
+                vec![
+                    Told::Call(read_by(SERVER, 8, 0)),
+                    Told::Stops(FIRST, 0),
+                    Told::Call(cancel(SERVER)),
+                    Told::Stops(THIRD, 2),
+                ]
+            },
+            || {
+                vec![
+                    makes_named(0),
+                    comes_to(0, both_rights()),
+                    calls_beside(0),
+                    stops(1),
+                    wait(SECOND),
+                    calls_beside(2),
+                    // It ends when the cancel is in its call. Its way back begins only when the read has ended.
+                    stops(3),
+                    wait(FOURTH),
+                    let_go(FIRST),
+                    wait(FIRST),
+                    close(SERVER),
+                    looks_into(COMER),
+                    let_go(THIRD),
+                    wait(THIRD),
+                ]
+            },
+        );
+        let (noted_read, noted_cancel) = (noted(&found, 0), noted(&found, 2));
+        assert_eq!([noted_read, noted_cancel], [CANCELLED, OK]);
+        let mut expected = [0; 14];
+        expected[11] = u64::from(BROKEN.as_u32());
+        assert_eq!(
+            found.answers, expected,
+            "the other side doesn't hear that the server has gone"
+        );
+    })
+}
+/// The other side goes while a thread waits. What it hears is what a pipe without a name says.
+#[test]
+fn a_side_that_waits_hears_that_the_other_goes() {
+    alone(|| {
+        for (call, other) in [
+            (read_by(SERVER, 8, 0), COMER),
+            (write_by(SERVER, 1000, 0), COMER),
+            (read_by(COMER, 8, 0), SERVER),
+            (write_by(COMER, 1000, 0), SERVER),
+        ] {
+            let found = found_beside(
+                || vec![Told::Call(call), Told::Stops(FIRST, 0)],
+                || {
+                    vec![
+                        makes_named(0),
+                        comes_to(0, both_rights()),
+                        calls_beside(0),
+                        // This one ends when the other is in its call.
+                        stops(1),
+                        wait(SECOND),
+                        let_go(FIRST),
+                        close(other),
+                        wait(FIRST),
+                    ]
+                },
+            );
+            assert_eq!(found.answers, [0; 8], "a call has failed");
+            assert_eq!(noted(&found, 0), BROKEN);
+        }
+    })
+}
+/// The server waits for somebody, and they come. Or its handle goes.
+#[test]
+fn a_server_waits_by_its_handle() {
+    alone(|| {
+        for (then, says) in [
+            (comes_to(0, both_rights()), OK),
+            (close(SERVER), NtStatus::STATUS_PIPE_BROKEN),
+        ] {
+            let found = found_beside(
+                || {
+                    vec![
+                        Told::Call(asks(NtServiceId::MeetsAtPipe, [SERVER])),
+                        Told::Stops(WRITES, 0),
+                    ]
+                },
+                || {
+                    vec![
+                        makes_named(0),
+                        calls_beside(0),
+                        // This one ends when the server is in its call. It never misses that.
+                        stops(1),
+                        wait(FIRST),
+                        let_go(WRITES),
+                        then,
+                        wait(WRITES),
+                    ]
+                },
+            );
+            assert_eq!(noted(&found, 0), says);
+            assert_eq!(found.answers[5], 0, "what ends it");
+        }
+    })
+}
+/// Who may do what.
+#[test]
+fn what_a_named_pipe_refuses() {
+    alone(|| {
+        let meet = |handle| asks(NtServiceId::MeetsAtPipe, [handle]);
+        let tell = |handle| asks(NtServiceId::TellsPipe, [handle]);
+        let open = |name, units, rights: PipeRights| {
+            asks(
+                NtServiceId::OpensNamedPipe,
+                [name, units, rights.as_u32().into(), 0],
+            )
+        };
+        let found = found_beside(Vec::new, || {
+            vec![
+                asks(NtServiceId::MakesNamedPipe, [0x5000_0000]),
+                comes_to(1, both_rights()),
+                // It only reads.
+                makes_named(1),
+                read_by(SERVER, 8, 0),
+                write_by(SERVER, 8, 0),
+                looks_into(SERVER),
+                cancel(SERVER),
+                comes_to(1, both_rights()),
+                comes_to(1, PipeRights::TO_ASK),
+                open(LETTERS + 2, 1000, both_rights()),
+                open(0x5000_0000, 1, both_rights()),
+                comes_to(1, PipeRights::TO_WRITE),
+                comes_to(1, PipeRights::TO_WRITE),
+                read_by(COMER, 8, 0),
+                looks_into(COMER),
+                meet(SERVER),
+                meet(COMER),
+                meet(8),
+                tell(8),
+                tell(0),
+                makes_named(1),
+            ]
+        });
+        const LISTENS: NtStatus = NtStatus::STATUS_PIPE_LISTENING;
+        const NOBODY: NtStatus = NtStatus::STATUS_OBJECT_NAME_NOT_FOUND;
+        const NOWHERE: NtStatus = NtStatus::STATUS_ACCESS_VIOLATION;
+        expect(
+            &found,
+            &[
+                (NOWHERE, "it's made of nothing"),
+                (NOBODY, "nobody has the name"),
+                (OK, "a server that only reads"),
+                (LISTENS, "it reads before anybody has come"),
+                (DENIED, "it writes"),
+                (
+                    NtStatus::STATUS_INVALID_PIPE_STATE,
+                    "it looks before anybody has come",
+                ),
+                (UNWRITTEN, "somebody may wait at its door"),
+                (DENIED, "somebody comes who wants to read too"),
+                (UNWRITTEN, "somebody comes who does neither"),
+                (NtStatus::STATUS_NAME_TOO_LONG, "a name that is too long"),
+                (NOWHERE, "a name that isn't there"),
+                (OK, "somebody comes who writes"),
+                (NtStatus::STATUS_PIPE_NOT_AVAILABLE, "a second one"),
+                (DENIED, "whoever only writes reads"),
+                (DENIED, "whoever only writes looks"),
+                (
+                    NtStatus::STATUS_PIPE_CONNECTED,
+                    "the server waits, and somebody is there",
+                ),
+                (UNWRITTEN, "whoever has come waits"),
+                (OTHER_KIND, "an output waits for somebody"),
+                (OTHER_KIND, "an output says who has come"),
+                (NO_HANDLE, "nothing says who has come"),
+                (DENIED, "it must be the first, and isn't"),
+            ],
+        );
     })
 }
