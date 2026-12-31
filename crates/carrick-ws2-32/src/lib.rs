@@ -118,7 +118,7 @@ pub unsafe extern "system" fn WSAStartup(wanted: u16, to: *mut SocketsBegin) -> 
 
 /// Takes back one beginning. After the last one no name is found any more.
 ///
-/// Who calls it: Rust's `std`, when a program that has used sockets ends.
+/// Who names it: the file of Node v26.15.1, by its number 116 (`library_numbers.json`).
 ///
 /// Citations:
 /// - Microsoft Learn: WSACleanup function
