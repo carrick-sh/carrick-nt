@@ -26,18 +26,31 @@ pub fn limits(its: SocketsVersion) -> [u16; 2] {
         [0, 0]
     }
 }
-/// What a program hears that asks for the machine's name (`gethostname`). It's always an error, because no machine of ours has a name: there is no network, "WSAENETDOWN: The network
-/// subsystem has failed". Without a place, or without room for even one letter, Windows says that instead (`node_names.json`). Whether a name would fit in less than it needs, nobody can say
-/// here.
+/// Whether a program has called `WSAStartup`, and it went well. Nobody takes that back: `WSACleanup` isn't here.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[expect(missing_docs, reason = "that says it")]
+pub enum HasBegun {
+    Yes,
+    No,
+}
+/// Whether a program gets the machine's name (`gethostname`, `GetHostNameW`), all of it and a zero, or why not. Then nothing is written (`node_names.json`, `node_spends-host.json`).
 ///
-/// Bare: how many bytes there is room for, as a program says it.
-pub fn no_name(to: GuestVa, room: i32) -> Win32Error {
-    let has_room = !to.is_null() && room > 0;
-    if has_room || wrong!(EveryPlaceHearsOfTheNetwork) {
-        Win32Error::SOCKETS_NO_NETWORK
-    } else {
-        Win32Error::SOCKETS_FAULT
+/// Bare: how many letters the name has, and for how many there is room, as the program says it.
+pub fn gives_name(
+    begun: HasBegun,
+    letters: usize,
+    to: GuestVa,
+    room: i32,
+) -> Result<(), Win32Error> {
+    if begun == HasBegun::No && !wrong!(NobodyNeedsWsaStartup) {
+        return Err(Win32Error::SOCKETS_NOT_BEGUN);
     }
+    let room = usize::try_from(room).unwrap_or(0);
+    let fits = letters < room || wrong!(AMachinesNameNeedsNoZero) && letters == room;
+    if to.is_null() || !fits {
+        return Err(Win32Error::SOCKETS_FAULT);
+    }
+    Ok(())
 }
 /// The function of `ws2_32.dll` that has this number on Windows. A file can name one by its number alone, and ours have other numbers.
 ///

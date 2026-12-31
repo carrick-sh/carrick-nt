@@ -249,10 +249,6 @@ const STARTS_DIFFER: Exceptions = &[
         "RtlUnwindEx: ntdll true kernel32 true the same place true\r\n",
     ],
     [
-        "a socket before anybody has begun: none true error 10047\r\n",
-        "a socket before anybody has begun: none true error 10093\r\n",
-    ],
-    [
         "a socket of no kind: none true error 10047, 10047\r\n",
         "a socket of no kind: none true error 10044, 10044\r\n",
     ],
@@ -1972,39 +1968,42 @@ fn find(text: &[u8], what: &str) -> usize {
         .position(|its| its == what.as_bytes());
     at.expect(what)
 }
-/// Windows says what the machine is called, and here it has no name: that's the difference on purpose, and `docs/windows.md` names it. Without a place for a name or without room, both say the
-/// same.
+/// The machine's name in bytes, after `WSAStartup` and before it. What the program asks behind that needs functions that nobody has written.
 #[test]
-fn nobody_says_what_the_machine_is_called() {
-    const NO_NAME: &str = "-1 error 10050, the place is as before true, the whole name is there false, only its beginning false, a zero is the last of it false, more than the room is written false\r\n";
-    const A_NAME: &str = "0 error 0, the place is as before false, the whole name is there true, only its beginning false, a zero is the last of it true, more than the room is written false\r\n";
-    const NO_ROOM: &str = "-1 error 10014, the place is as before true, the whole name is there false, only its beginning false, a zero is the last of it false, more than the room is written false\r\n";
+fn a_program_hears_what_the_machine_is_called() {
     alone(|| {
         let theirs = recorded("node_names").execution.stdout_raw;
         let part = |begins: &str, ends: &str| {
-            let begins = format!("WSAStartup: 0\r\n{begins}");
-            let (_, rest) = theirs.split_once(&begins).expect(&begins);
-            let (its, _) = rest.split_once(ends).expect(ends);
-            begins + its
+            let from = theirs.find(begins).expect(begins);
+            let to = theirs[from..].find(ends).expect(ends);
+            theirs.as_bytes()[from..from + to].to_vec()
         };
-        let names = part("the machine's name: ", "WSAStartup");
-        // The program asks for room for the name's length, which is 0 here, and for one more.
-        let names = names
-            .replace(A_NAME, NO_NAME)
-            .replace("  it has letters true", "  it has letters false")
-            .replace(
-                &format!("  room for one byte: {NO_ROOM}"),
-                &format!("  room for one byte: {NO_NAME}"),
-            );
-        says_so_with(&NODE_NAMES, "n", names.into_bytes());
-        // Behind these it calls something that nobody has written.
-        let nowhere = part("less than no room: ", "no list given back");
-        let machine = machine(1);
-        let its = run(&machine, with_a_word(&NODE_NAMES, "0"));
-        let its = String::from_utf8(its.stdout.bytes).expect("a text");
-        assert_eq!(its, nowhere, "it isn't as on Windows");
-        nothing_is_left(machine);
+        let names = part(
+            "WSAStartup: 0\r\nthe machine's name: ",
+            "WSAStartup: 0\r\nGetComputerNameExW",
+        );
+        says_so_with(&NODE_NAMES, "n", names);
+        for (word, begins, ends) in [
+            ("b", "before anybody has begun", "  no socket, bind"),
+            (
+                "0",
+                "WSAStartup: 0\r\nless than no room: ",
+                "no list given back",
+            ),
+        ] {
+            let machine = machine(1);
+            let its = run(&machine, with_a_word(&NODE_NAMES, word));
+            let its = String::from_utf8(its.stdout.bytes).expect("a text");
+            let theirs = String::from_utf8(part(begins, ends)).expect("a text");
+            assert_eq!(its, theirs, "it isn't as on Windows");
+            nothing_is_left(machine);
+        }
     })
+}
+/// The same in UTF-16.
+#[test]
+fn a_program_reads_the_machines_name_as_on_windows() {
+    spends_as_on_windows("node_spends-host", &[])
 }
 /// What `node_cpus` says of one part: the letter that asks for it alone, and how the first line of the next part begins, but for the last one.
 fn of_processors(letter: &'static str, begins: &str, ends: Option<&str>, exceptions: Exceptions) {

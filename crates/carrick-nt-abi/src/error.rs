@@ -113,12 +113,12 @@ impl Win32Error {
     pub const OLD_WIN_VERSION: Self = Self(1150);
     /// WSAEAFNOSUPPORT (10047): there are no sockets of this address family.
     pub const SOCKETS_NO_FAMILY: Self = Self(10047);
-    /// WSAENETDOWN (10050): there is no network.
-    pub const SOCKETS_NO_NETWORK: Self = Self(10050);
     /// WSAEFAULT (10014): there is no place for the answer.
     pub const SOCKETS_FAULT: Self = Self(10014);
     /// WSAVERNOTSUPPORTED (10092): a program wants an older version of sockets than there is.
     pub const SOCKETS_VERSION: Self = Self(10092);
+    /// WSANOTINITIALISED (10093): the program hasn't called `WSAStartup`.
+    pub const SOCKETS_NOT_BEGUN: Self = Self(10093);
     /// NTE_BAD_FLAGS (0x80090009): a provider of random bytes doesn't know the flag.
     pub const BAD_PROVIDER_FLAGS: Self = Self(0x8009_0009);
     /// CRYPT_E_NOT_FOUND (0x80092004): a store has no more certificates.

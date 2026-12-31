@@ -1,12 +1,15 @@
-//! Clean-room in-guest ws2_32.dll for Carrick NT: how a program begins with sockets. There are no sockets yet.
+//! Clean-room in-guest ws2_32.dll for Carrick NT: how a program begins with sockets, and what its machine is called. There are no sockets yet.
 //!
 //! **A function is exported only if a program on our way calls it, and real Windows has been asked about it** (`every_export_has_its_question`).
 
 #![cfg(windows)]
 #![no_std]
 
-use carrick_nt_abi::{GuestVa, SocketsBegin, SocketsVersion, Teb, Win32Error};
-use carrick_nt_user::{limits, no_name, speaks};
+use carrick_nt_abi::{
+    GuestVa, MachineName, Peb, RtlUserProcessParameters, SocketsBegin, SocketsVersion, Teb,
+    Win32Error,
+};
+use carrick_nt_user::{gives_name, limits, speaks, HasBegun, Shared64, Word};
 use core::panic::PanicInfo;
 
 #[link(name = "ntdll", kind = "raw-dylib")]
@@ -33,7 +36,16 @@ const fn text<const LEN: usize>(its: &str) -> [u8; LEN] {
     }
     all
 }
-/// Says which version of sockets the program should use. Nothing is kept: whatever a socket needs comes with the socket.
+/// 1 once the program has begun with sockets, on any of its threads.
+static BEGUN: Shared64 = Shared64::new(0);
+fn has_begun() -> HasBegun {
+    if BEGUN.now() == 0 {
+        HasBegun::No
+    } else {
+        HasBegun::Yes
+    }
+}
+/// Says which version of sockets the program should use. Only that it has begun is kept: whatever a socket needs comes with the socket.
 ///
 /// Who calls it: Go's package `net`, when any program begins that names it (`InitWSA` in `internal/poll`, Go 1.27.5).
 ///
@@ -60,13 +72,14 @@ pub unsafe extern "system" fn WSAStartup(wanted: u16, to: *mut SocketsBegin) -> 
     (&raw mut (*to).what).write(text("WinSock 2.0"));
     (&raw mut (*to).state).write(text("Running"));
     if is_there {
+        BEGUN.is(1);
         0
     } else {
         Win32Error::SOCKETS_VERSION.as_u32() as i32
     }
 }
 
-/// Says of every address family that there are no sockets of it, as Windows does for one that doesn't exist (`first_calls.json`).
+/// Says of every address family that there are no sockets of it, as Windows does for one that doesn't exist, or that the program hasn't begun yet (`first_calls.json`).
 ///
 /// Who calls it: libuv asks for one as it starts, to learn something about it, and goes on without it (`deps/uv/src/win/winsock.c` in Node v26.15.1).
 ///
@@ -77,29 +90,83 @@ pub extern "system" fn socket(_family: i32, _kind: i32, _protocol: i32) -> u64 {
     // "INVALID_SOCKET".
     const NONE: u64 = u64::MAX;
     // SAFETY: each thread begins with its block there.
-    unsafe { *last_error() = Win32Error::SOCKETS_NO_FAMILY }
+    unsafe {
+        *last_error() = match has_begun() {
+            HasBegun::Yes => Win32Error::SOCKETS_NO_FAMILY,
+            HasBegun::No => Win32Error::SOCKETS_NOT_BEGUN,
+        }
+    }
     NONE
 }
-/// Says that there is no network, so that nobody has a name in it. Nothing is written.
+/// The name of the machine in bytes: the one that whoever started the program has given it.
 ///
 /// Who calls it: c-ares, each time that somebody makes a resolver (`deps/cares/src/lib/ares_init.c` in Node v26.15.1). It looks for a domain in the name, and goes on without.
 ///
 /// Citations:
 /// - Microsoft Learn: gethostname function
+///
+/// # Safety
+/// There has to be room for so many bytes.
 #[no_mangle]
-pub extern "system" fn gethostname(to: GuestVa, room: i32) -> i32 {
-    // SAFETY: each thread begins with its block there.
-    unsafe { *last_error() = no_name(to, room) }
-    // "SOCKET_ERROR".
-    -1
+pub unsafe extern "system" fn gethostname(to: *mut u8, room: i32) -> i32 {
+    name(to, room, |letter| letter)
 }
-fn last_error() -> *mut Win32Error {
+/// The same in UTF-16.
+///
+/// Who calls it: libuv, for `os.hostname()` (`uv_os_gethostname` in `deps/uv/src/win/util.c` in Node v26.15.1).
+///
+/// Citations:
+/// - Microsoft Learn: GetHostNameW function
+///
+/// # Safety
+/// There has to be room for so many letters.
+#[no_mangle]
+pub unsafe extern "system" fn GetHostNameW(to: *mut u16, room: i32) -> i32 {
+    name(to, room, u16::from)
+}
+unsafe fn name<T>(to: *mut T, room: i32, letter: impl Fn(u8) -> T) -> i32 {
+    let its = ours();
+    let letters = its.letters();
+    let done = gives_name(has_begun(), letters.len(), GuestVa::new(to as u64), room);
+    if done.is_ok() {
+        for (nth, its) in letters.chain([0]).enumerate() {
+            puts(to.add(nth), letter(its))
+        }
+    }
+    // A yes takes the last error away (`node_names.json`).
+    *last_error() = done.err().unwrap_or(Win32Error::NONE);
+    // "SOCKET_ERROR".
+    if done.is_ok() {
+        0
+    } else {
+        -1
+    }
+}
+/// If nobody can write there, that's an exception of the program's.
+#[expect(clippy::disallowed_methods, reason = "a program's address may be odd")]
+unsafe fn puts<T>(to: *mut T, its: T) {
+    to.write_unaligned(its)
+}
+/// A copy, for the program can write there at any time.
+fn ours() -> MachineName {
+    // SAFETY: each thread begins with its block, that names the process's, and that one what the program was told.
+    unsafe {
+        let process = (*block()).process_environment_block.as_u64() as *const Peb;
+        let told = (*process).process_parameters.as_u64() as *const RtlUserProcessParameters;
+        (*told).ours.name
+    }
+}
+fn block() -> *mut Teb {
+    let block: *mut Teb;
     // SAFETY: each thread begins with its block there.
     unsafe {
-        let block: *mut Teb;
-        core::arch::asm!("mov {}, gs:[0x30]", out(reg) block, options(pure, readonly, nostack, preserves_flags));
-        &raw mut (*block).last_error
+        core::arch::asm!("mov {}, gs:[0x30]", out(reg) block, options(pure, readonly, nostack, preserves_flags))
     }
+    block
+}
+fn last_error() -> *mut Win32Error {
+    // SAFETY: as above.
+    unsafe { &raw mut (*block()).last_error }
 }
 /// The last error of a call for sockets. It's the same one that `GetLastError` says (`runtime_calls.json`).
 ///

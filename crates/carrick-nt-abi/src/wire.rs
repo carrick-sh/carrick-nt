@@ -13,6 +13,7 @@
 use crate::error::Win32Error;
 use crate::handle::NtHandle;
 use crate::image::Rva;
+use crate::name::MachineName;
 use crate::pointer::GuestVa;
 use crate::status::NtStatus;
 use carrick_wire::record;
@@ -204,6 +205,8 @@ record! {
         pub heap: GuestVa,
         pub missing: MissingFunctions,
         pub left: LeftForLibraries,
+        /// Whoever is started by this program has the same.
+        pub name: MachineName,
     }
     /// Ours: what the files that are there from the start have left of the limits for all files of a program. Libraries that come later take from that. `carrick-pe-loader` has the limits.
     ///

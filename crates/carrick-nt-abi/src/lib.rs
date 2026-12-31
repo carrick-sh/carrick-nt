@@ -17,6 +17,7 @@ pub mod handlers;
 pub mod image;
 pub mod machine;
 pub mod memory;
+pub mod name;
 pub mod pointer;
 pub mod port;
 pub mod service;
@@ -40,6 +41,7 @@ pub use memory::{
     BadProtection, IoCounters, MemoryCounters, MemoryInformation, MemoryStatus, MoreMemoryCounters,
     PageKind, ProcessUse, Protection,
 };
+pub use name::{BadName, MachineName};
 pub use pointer::{ByteCount, GuestPtr, GuestVa, UserLength};
 pub use port::OverlappedEntry;
 pub use service::NtServiceId;

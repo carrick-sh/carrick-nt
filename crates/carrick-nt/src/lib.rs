@@ -26,6 +26,21 @@
 //! # }
 //! ```
 //!
+//! **A program can ask what its machine is called.** Whoever starts it says that, for this program and all that it starts. If nobody does, it's `carrick`. The host's own
+//! name never gets there.
+//!
+//! ```
+//! use carrick_nt::{BadName, MachineName, Parameters};
+//!
+//! let told = Parameters {
+//!     name: MachineName::new("build-7")?,
+//!     ..Parameters::default()
+//! };
+//! assert!(MachineName::new("two words").is_err());
+//! # let _ = told;
+//! # Ok::<(), BadName>(())
+//! ```
+//!
 //! **The file is read here, in the embedder's process, and not in the guest.** That will do for a program that we have built, and not
 //! for anybody else's.
 #![forbid(unsafe_code)]
@@ -40,6 +55,7 @@ mod libraries;
 pub mod mistakes;
 
 pub use carrick_guest_nt::NT;
+pub use carrick_nt_abi::{BadName, MachineName};
 pub use carrick_pe_loader::Limit;
 pub use folder::{BadPath, Folder};
 pub use launch::{Laid, launch_of, launch_with};
