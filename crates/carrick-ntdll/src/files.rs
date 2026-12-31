@@ -65,6 +65,17 @@ unsafe extern "system" fn carrick_tell_folder(path: *mut u16, to: *mut u64) -> N
     let words = [path as u64, 0, 0, 0];
     gives(asks(NtServiceId::TellsFolder, words), to, |len| len)
 }
+/// `GetFinalPathNameByHandleW`: where the path behind the drive goes, and for how many letters there is room. `count` says how many it has. Only if there is room for all, they are there.
+#[no_mangle]
+unsafe extern "system" fn carrick_tell_path(
+    file: NtHandle,
+    to: *mut u16,
+    room: u64,
+    count: *mut u64,
+) -> NtStatus {
+    let words = [file.as_u64(), to as u64, room, 0];
+    gives(asks(NtServiceId::TellsPath, words), count, |its| its)
+}
 /// The next names of a folder. libuv lists one so (`fs__scandir` in `deps/uv/src/win/fs.c`, Node v26.15.1), and nobody on our way asks for a single name, for those that fit a pattern, or
 /// for another kind of entry. Whoever does hears that nobody has written it.
 ///

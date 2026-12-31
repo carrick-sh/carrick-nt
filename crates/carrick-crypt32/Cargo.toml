@@ -1,0 +1,18 @@
+[package]
+name = "carrick-crypt32"
+version = "0.1.0"
+edition = "2021"
+description = "Clean-room in-guest crypt32.dll for Carrick NT"
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+carrick-nt-abi = { path = "../carrick-nt-abi" }
+carrick-nt-user = { path = "../carrick-nt-user" }
+
+# For any other system it has nothing in it. So nobody tests or documents it there, and `cargo xtask programs` builds it.
+[lib]
+test = false
+doctest = false
+doc = false
+crate-type = ["cdylib"]
+name = "crypt32"

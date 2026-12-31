@@ -92,6 +92,21 @@ where
     cx.regs().gives([class.number().into(), 0]);
     Ok(())
 }
+/// `K32EnumProcessModules`: whether the caller may see which libraries this program has. A handle has to allow both, to ask about the program and to read its memory (`node_more.json`).
+///
+/// **The list lies in a program's own memory,** and only its own code reads it. So a program sees its own one, and of any other one that it may open it hears that nobody has written that.
+pub(crate) fn sees<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) -> Result<(), Early> {
+    let [handle, ..] = call.first;
+    let (its, may) = me.program(&mut cx.at, NtHandle::from_raw(handle))?;
+    may.allows(Right::AsksItsClass)?;
+    may.allows(Right::ReadsItsMemory)?;
+    let is_itself = its.process_number()? == me.process.number;
+    if is_itself || wrong!(EveryProgramHasTheAskersLibraries) {
+        Ok(())
+    } else {
+        Err(Early::Unwritten)
+    }
+}
 /// `SetPriorityClass`: a handle of a program, and the class. **It's only remembered.** The kernel under us has no priorities, and every thread gets its turn like the
 /// others.
 ///

@@ -799,6 +799,18 @@ pub const IPHLPAPI: Kept = Kept {
     package: "crates/carrick-iphlpapi",
     kind: Kind::Library,
 };
+/// Our own `crypt32`, without certificates.
+pub const CRYPT32: Kept = Kept {
+    file: "crypt32.dll",
+    package: "crates/carrick-crypt32",
+    kind: Kind::Library,
+};
+/// Our own `dbghelp`, which knows no names.
+pub const DBGHELP: Kept = Kept {
+    file: "dbghelp.dll",
+    package: "crates/carrick-dbghelp",
+    kind: Kind::Library,
+};
 /// Random bytes, how urgent a thread is, short names, how large a volume is, no certificates, names of addresses, and which libraries a program has.
 pub const NODE_MORE: Kept = Kept {
     file: "node_more.exe",
@@ -817,7 +829,7 @@ pub const NODE_NAMES: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/node_names",
     kind: Kind::Program,
 };
-pub const ALL: [Kept; 120] = [
+pub const ALL: [Kept; 122] = [
     NODE_NAMES,
     NODE_MORE,
     NODE_REGISTRY,
@@ -938,6 +950,8 @@ pub const ALL: [Kept; 120] = [
     ADVAPI32,
     WINMM,
     IPHLPAPI,
+    CRYPT32,
+    DBGHELP,
 ];
 
 const fn go(file: &'static str, package: &'static str) -> Kept {

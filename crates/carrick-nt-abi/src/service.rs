@@ -189,6 +189,11 @@ pub enum NtServiceId {
     TellsThreadPriority = 74,
     /// Our own: how urgent a thread is from now on (`SetThreadPriority`). Its handle, and the number.
     SetsThreadPriority = 75,
+    /// Our own: whether the caller may see which libraries a program has (`K32EnumProcessModules`). Its handle.
+    SeesProgram = 76,
+    /// Our own: the path behind the drive by which a file was opened, with the names as they are (`GetFinalPathNameByHandleW`). Its handle, where the path goes, and for how many letters there is
+    /// room. It gives back how many there are, and writes only all of them.
+    TellsPath = 77,
 }
 
 impl NtServiceId {
@@ -271,6 +276,8 @@ impl NtServiceId {
             73 => Some(Self::SetsPriority),
             74 => Some(Self::TellsThreadPriority),
             75 => Some(Self::SetsThreadPriority),
+            76 => Some(Self::SeesProgram),
+            77 => Some(Self::TellsPath),
             _ => None,
         }
     }
@@ -360,6 +367,8 @@ impl fmt::Debug for NtServiceId {
             Self::SetsPriority => write!(f, "SetsPriority (73)"),
             Self::TellsThreadPriority => write!(f, "TellsThreadPriority (74)"),
             Self::SetsThreadPriority => write!(f, "SetsThreadPriority (75)"),
+            Self::SeesProgram => write!(f, "SeesProgram (76)"),
+            Self::TellsPath => write!(f, "TellsPath (77)"),
         }
     }
 }
@@ -442,6 +451,8 @@ impl fmt::Display for NtServiceId {
             Self::SetsPriority => write!(f, "SetsPriority"),
             Self::TellsThreadPriority => write!(f, "TellsThreadPriority"),
             Self::SetsThreadPriority => write!(f, "SetsThreadPriority"),
+            Self::SeesProgram => write!(f, "SeesProgram"),
+            Self::TellsPath => write!(f, "TellsPath"),
         }
     }
 }

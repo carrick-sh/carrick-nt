@@ -1,10 +1,10 @@
 //! What a program asks about its machine, itself and its handles.
 use crate::{
     door::{Early, fifth, index_of, not_copied, probe_writable, says_status},
-    files::File,
+    files::{File, whole_len},
     nt::NtThread,
     objects::{Allows, GoesAlong, Object, Room},
-    regs::{Call, NtRegs},
+    regs::{AskedRegs, Call, NtRegs},
 };
 use carrick_arch::{Arch, PAGE, Pages};
 use carrick_kernel::Cx;
@@ -207,6 +207,16 @@ record! {
         has_numbers: u32,
         unused: u32,
     }
+    /// `FILE_FS_FULL_SIZE_INFORMATION`.
+    ///
+    /// Bare: numbers for programs, as the page has them. The first three are counts of units.
+    struct Size {
+        all: u64,
+        free: u64,
+        free_in_all: u64,
+        sectors: u32,
+        sector: u32,
+    }
     /// `FILE_FS_DEVICE_INFORMATION`.
     ///
     /// Bare: numbers for programs, as the page has them.
@@ -226,6 +236,8 @@ pub(crate) enum OfAHandle {
     All,
     /// `FileFsVolumeInformation`: the volume that has the file.
     Volume,
+    /// `FileFsFullSizeInformation`: how large that is.
+    Size,
     /// `FileFsDeviceInformation`: what kind of thing it lies on.
     Device,
 }
@@ -236,6 +248,7 @@ enum Says {
     Bits(Bits),
     All(All),
     Volume(Volume),
+    Size(Size),
     Device(Device),
 }
 impl Says {
@@ -244,6 +257,7 @@ impl Says {
             Says::Bits(its) => bytes_of(its),
             Says::All(its) => bytes_of(its),
             Says::Volume(its) => bytes_of(its),
+            Says::Size(its) => bytes_of(its),
             Says::Device(its) => bytes_of(its),
         }
     }
@@ -258,7 +272,9 @@ impl Says {
             Says::All(its) => its,
             // Without a name it ends where that would begin.
             Says::Volume(_) => return Ok((NtStatus::STATUS_SUCCESS, VOLUME_LEN)),
-            Says::Bits(_) | Says::Device(_) => return Ok((NtStatus::STATUS_SUCCESS, bytes)),
+            Says::Bits(_) | Says::Size(_) | Says::Device(_) => {
+                return Ok((NtStatus::STATUS_SUCCESS, bytes));
+            }
         };
         // Two letters of the name.
         let head = bytes.saturating_sub(size_of::<[u16; 2]>());
@@ -288,6 +304,7 @@ impl OfAHandle {
         match class {
             1 => Some(OfAHandle::Volume),
             4 => Some(OfAHandle::Device),
+            7 => Some(OfAHandle::Size),
             _ => None,
         }
     }
@@ -297,10 +314,19 @@ impl OfAHandle {
             OfAHandle::Rights | OfAHandle::Mode => size_of::<Bits>(),
             OfAHandle::All => size_of::<All>(),
             OfAHandle::Volume => size_of::<Volume>(),
+            OfAHandle::Size => size_of::<Size>(),
             OfAHandle::Device => size_of::<Device>(),
         }
     }
-    fn says<S: Sys>(self, at: &mut At<'_, Top>, its: &Object<S>) -> Result<Says, Early> {
+    fn says<S: Sys>(
+        self,
+        cx: &mut Cx<'_, S>,
+        me: &NtThread<S>,
+        its: &Object<S>,
+    ) -> Result<Says, Early>
+    where
+        <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
+    {
         let refused = |why: NtStatus| Err(why.into());
         match (self, its) {
             // So the functions below never see one of these.
@@ -316,7 +342,7 @@ impl OfAHandle {
                 its: rights_of(its),
             })),
             (OfAHandle::Mode, _) => Ok(Says::Bits(Bits { its: mode_of(its) })),
-            (OfAHandle::All, Object::File(file)) => Ok(Says::All(all_of(at, file, its))),
+            (OfAHandle::All, Object::File(file)) => Ok(Says::All(all_of(&mut cx.at, file, its))),
             (OfAHandle::Volume, Object::File(_)) => Ok(Says::Volume(Volume {
                 made: 0,
                 number: VOLUME_NUMBER,
@@ -324,17 +350,38 @@ impl OfAHandle {
                 has_numbers: 0,
                 unused: 0,
             })),
+            (OfAHandle::Size, Object::File(file)) => {
+                Ok(Says::Size(size_of_all(whole_len(cx, me, file)?)))
+            }
             (OfAHandle::Device, _) => Ok(Says::Device(device_of(its))),
             (OfAHandle::All, Object::Nothing(_)) => refused(NtStatus::STATUS_INVALID_INFO_CLASS),
-            (OfAHandle::Volume, Object::Nothing(_)) => {
+            (OfAHandle::Volume | OfAHandle::Size, Object::Nothing(_)) => {
                 refused(NtStatus::STATUS_INVALID_DEVICE_REQUEST)
             }
             // What Windows says of a pipe is in `node_reads-pipes.json`. Here only a program's input and output are pipes, and nobody on our way
             // asks this of them.
-            (OfAHandle::All | OfAHandle::Volume, _) => Err(Early::Unwritten),
+            (OfAHandle::All | OfAHandle::Volume | OfAHandle::Size, _) => Err(Early::Unwritten),
         }
     }
 }
+/// **All of it is in use, and nothing is free:** nobody can write there. The unit is our own choice, because an image has none: a page, and sectors as on most disks. The last unit counts as a
+/// whole one.
+///
+/// Bare: a count of bytes.
+fn size_of_all(len: u64) -> Size {
+    const SECTOR: u32 = 512;
+    const SECTORS: u32 = 8;
+    let all = len.div_ceil(PAGE as u64);
+    let free = if wrong!(AVolumeHasRoom) { all } else { 0 };
+    Size {
+        all,
+        free,
+        free_in_all: free,
+        sectors: SECTORS,
+        sector: SECTOR,
+    }
+}
+const _: () = laid_out(size_of::<Size>() == 32 && PAGE == 8 * 512);
 /// Bare: `FILE_MODE_INFORMATION`.
 fn mode_of<S: Sys>(its: &Object<S>) -> u32 {
     /// `FILE_SYNCHRONOUS_IO_NONALERT`: a read or a write is done when it comes back.
@@ -452,7 +499,7 @@ where
     let to = probe_writable(cx, to, len)?;
     let handle = NtHandle::from_raw(handle);
     let its = (me.process.handles).with(&mut cx.at, |all, _| all.get(handle))?;
-    let its = asked.says(&mut cx.at, &its)?;
+    let its = asked.says(cx, me, &its)?;
     let (status, len) = its.end(index_of(room))?;
     let bytes = its.bytes();
     let bytes = bytes.get(..len).unwrap_or(bytes);

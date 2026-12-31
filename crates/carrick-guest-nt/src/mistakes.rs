@@ -502,4 +502,16 @@ carrick_wire::mistakes! {
     ThePriorityIsLookedAtFirst => ["carrick-nt what_node_asks_next_is_as_on_windows" says "it isn't as on Windows"];
     /// A program says how urgent another thread is, and gets that itself.
     APriorityGoesToTheAsker => ["carrick-nt what_node_asks_next_is_as_on_windows" says "it isn't as on Windows"];
+    /// Whoever may only ask about a program hears where its libraries lie.
+    EveryHandleListsLibraries => ["carrick-nt what_node_asks_next_is_as_on_windows" says "it isn't as on Windows"];
+    /// A program asks for the libraries of another one, and gets its own.
+    EveryProgramHasTheAskersLibraries => ["carrick-nt a_program_sees_only_its_own_libraries" says "its child's list"];
+    /// A volume says that all of it is free, and nobody can write there.
+    AVolumeHasRoom => ["carrick-nt a_volume_is_as_large_as_its_files" says "something is free"];
+    /// A path is written although it doesn't fit.
+    APathNeedsNoRoom => ["carrick-nt a_path_has_the_names_that_are_there" says "a letter too little"];
+    /// A file's name is taken from the beginning of its folder's list.
+    AFileHasTheFirstName => ["carrick-nt a_path_has_the_names_that_are_there" says "the second file"];
+    /// A path through many folders is written without a pause.
+    ALongWayUpIsOneStep => ["carrick-guest-nt files::tests::a_long_way_up_can_be_left" says "all names are there, and nobody wants them"];
 }

@@ -1790,3 +1790,87 @@ fn a_file_that_is_too_long_isnt_read() {
     }
     files_end_with(files, 0, "what went wrong")
 }
+
+// Which libraries it has: as many as it needs room for, then with the longest length that can be said, then with `late.dll`, and after that has gone. It ends with 77, or with the number of
+// what is wrong. What lies behind the list is a number that nobody else writes.
+file!(
+    lists_libraries,
+    [
+        50 "K32EnumProcessModules",
+        51 "LoadLibraryW",
+        52 "FreeLibrary",
+        53 "ExitProcess",
+    ],
+    "sub rsp, 0x848",
+    "xor edx, edx",
+    "xor r8d, r8d",
+    "call 8f",
+    "mov r12d, [rsp + 0x30]",
+    "mov qword ptr [rsp + r12 + 0x40], 0x2a2a",
+    "lea rdx, [rsp + 0x40]",
+    "mov r8d, -1",
+    "call 8f",
+    "mov ebx, 1",
+    "cmp [rsp + 0x30], r12d",
+    "jne 7f",
+    "mov ebx, 2",
+    "cmp qword ptr [rsp + r12 + 0x40], 0x2a2a",
+    "jne 7f",
+    "lea rcx, [rip + 9f]",
+    "call qword ptr [rip + 51f]",
+    "mov r13, rax",
+    "mov ebx, 3",
+    "test rax, rax",
+    "jz 7f",
+    "mov qword ptr [rsp + r12 + 0x48], 0x2a2a",
+    "lea rdx, [rsp + 0x40]",
+    "mov r8d, -1",
+    "call 8f",
+    "mov ebx, 4",
+    "lea eax, [r12 + 8]",
+    "cmp [rsp + 0x30], eax",
+    "jne 7f",
+    "mov ebx, 5",
+    "cmp [rsp + r12 + 0x40], r13",
+    "jne 7f",
+    "mov ebx, 6",
+    "cmp qword ptr [rsp + r12 + 0x48], 0x2a2a",
+    "jne 7f",
+    "mov rcx, r13",
+    "call qword ptr [rip + 52f]",
+    "lea rdx, [rsp + 0x40]",
+    "mov r8d, -1",
+    "call 8f",
+    "mov ebx, 7",
+    "cmp [rsp + 0x30], r12d",
+    "jne 7f",
+    "mov ebx, 77",
+    "7: mov ecx, ebx",
+    "call qword ptr [rip + 53f]",
+    "ud2",
+    // Its own list. How much room that needs goes to the caller's [rsp + 0x30].
+    "8: mov rcx, -1",
+    "lea r9, [rsp + 0x38]",
+    "sub rsp, 0x28",
+    "call qword ptr [rip + 50f]",
+    "add rsp, 0x28",
+    "ret",
+    ".balign 2",
+    "9: .word 'l', 'a', 't', 'e', '.', 'd', 'l', 'l', 0",
+);
+/// Whatever room a program says that there is, no more is written than there are libraries. One that has come while it runs is the last one, and is gone when nobody wants it any more.
+#[test]
+fn a_list_of_libraries_ends_where_they_end() {
+    alone(|| {
+        let own = lists_libraries().to_vec();
+        let program = Program::from_files(AT, &files(own)).expect("it can start");
+        let told = Parameters {
+            path: AT.into(),
+            ..Parameters::default()
+        };
+        let machine = machine(1);
+        let its = run(&machine, program.launch(&told).expect("it can start")).end;
+        assert_eq!((its.how, its.code), (How::Exited, 77), "what is wrong");
+        nothing_is_left(machine);
+    })
+}

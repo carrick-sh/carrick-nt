@@ -4,6 +4,8 @@ members = [
     "crates/carrick-bcryptprimitives",
     "crates/carrick-built-files",
     "crates/carrick-conformance-nt",
+    "crates/carrick-crypt32",
+    "crates/carrick-dbghelp",
     "crates/carrick-guest-nt",
     "crates/carrick-iphlpapi",
     "crates/carrick-kernel-both",

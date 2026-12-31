@@ -37,6 +37,8 @@ mod slots;
 mod small;
 mod sockets;
 mod start;
+mod stores;
+mod symbols;
 mod texts;
 mod told;
 mod trace;
@@ -97,6 +99,8 @@ pub use start::{
     Attribute, AttributesHead, HandlesAt, Inherits, LONGEST_ENVIRONMENT, LONGEST_LINE, Line,
     SecurityAttributes, Standard, StartFlags, StartupInfo, environment_len,
 };
+pub use stores::{StoreProvider, opens_store};
+pub use symbols::Symbols;
 pub use texts::{CODE_PAGE, Into, Length, Rewrite};
 pub use told::{FIBER_SLOTS, FiberSlot, FiberSlots, FiberValues};
 pub use trace::{Trace, Wanted, traces};

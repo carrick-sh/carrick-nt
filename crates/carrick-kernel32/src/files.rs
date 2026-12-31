@@ -30,6 +30,7 @@ extern "system" {
     ) -> NtStatus;
     fn carrick_keep_folder(path: *const u16, units: u64) -> NtStatus;
     fn carrick_tell_folder(path: *mut u16, to: *mut u64) -> NtStatus;
+    fn carrick_tell_path(file: NtHandle, to: *mut u16, room: u64, count: *mut u64) -> NtStatus;
     fn carrick_close(handle: NtHandle) -> NtStatus;
     fn carrick_heap_take(len: u64, zeros: u32) -> GuestVa;
 }
@@ -967,31 +968,83 @@ pub unsafe extern "system" fn FlushFileBuffers(file: NtHandle) -> i32 {
         })
     }))
 }
-/// The path behind a handle, after all links. Go's `os.Readlink` asks for it if a link leads to a volume, and Node's `fs.realpath`.
+/// The path behind a handle, with the names as they are and not as the program has written them. There are no links. If there is too little room, it says how much it needs and writes nothing.
 ///
-/// So far it only knows what has no path: the device that takes everything (`null_device.json`). For a file it's not written.
+/// Who calls it: libuv, for `fs.realpath.native` (`fs__realpath_handle` in `deps/uv/src/win/fs.c` in Node v26.15.1), and Go's `os.Readlink`, if a link leads to a volume. It knows the path with
+/// its drive, and the one without. The device that takes everything has none (`null_device.json`).
 ///
 /// Citations:
 /// - Microsoft Learn: GetFinalPathNameByHandleW function
 ///
 /// # Safety
-/// It writes nothing yet.
+/// There has to be room for so many letters.
 #[no_mangle]
 pub unsafe extern "system" fn GetFinalPathNameByHandleW(
     file: NtHandle,
-    _to: *mut u16,
-    _room: u32,
-    _flags: u32,
+    to: *mut u16,
+    room: u32,
+    flags: u32,
 ) -> u32 {
-    let mut kind = 0;
-    let its = done(carrick_tell_handle(file, &mut kind)).and({
-        Err(if kind == HandleKind::Device.as_u32() {
-            Win32Error::INVALID_PARAMETER
-        } else {
-            Win32Error::INVALID_FUNCTION
-        })
-    });
-    or_says(its, 0)
+    /// `VOLUME_NAME_NONE`. 0 is `VOLUME_NAME_DOS` and `FILE_NAME_NORMALIZED`.
+    const WITHOUT_ITS_DRIVE: u32 = 4;
+    let before: &[u8] = match flags {
+        0 => br"\\?\C:",
+        WITHOUT_ITS_DRIVE => b"",
+        _ => return or_says(Err(Win32Error::INVALID_FUNCTION), 0),
+    };
+    let left = u64::from(room).saturating_sub(before.len() as u64 + 1);
+    let mut letters = 0;
+    let behind = to.wrapping_add(before.len());
+    if let Err(why) = done(carrick_tell_path(file, behind, left, &mut letters)) {
+        return or_says(Err(why), 0);
+    }
+    let len = before.len() + letters as usize;
+    match fits(len, room) {
+        Ok(count) => {
+            for (nth, byte) in before.iter().enumerate() {
+                gives(to.add(nth), u16::from(*byte))
+            }
+            gives(to.add(len), 0);
+            if flags == 0 {
+                // Only this one takes the last error away (`node_spends-path.json`).
+                SetLastError(Win32Error::NONE)
+            }
+            count
+        }
+        Err(needs) => {
+            SetLastError(Win32Error::NOT_ENOUGH_MEMORY);
+            needs
+        }
+    }
+}
+/// The short name of a file. No file here has one, as on a volume of Windows that makes none. So it's the name as the program has written it, if something is there.
+///
+/// Who calls it: libuv, for `fs.watch` of a file (`uv_fs_event_start` in `deps/uv/src/win/fs-event.c` in Node v26.15.1).
+///
+/// Citations:
+/// - Microsoft Learn: GetShortPathNameW function
+///
+/// # Safety
+/// The name has to end with a zero, and there has to be room for so many letters. Both may be in the same place.
+#[no_mangle]
+pub unsafe extern "system" fn GetShortPathNameW(name: *const u16, to: *mut u16, room: u32) -> u32 {
+    if name.is_null() {
+        return or_says(Err(Win32Error::INVALID_PARAMETER), 0);
+    }
+    if let Err(why) = facts_by_name(name) {
+        return or_says(Err(why), 0);
+    }
+    let len = text(name).len();
+    match fits(len, room) {
+        Ok(count) => {
+            // One by one, and the zero with them.
+            for nth in 0..=len {
+                gives(to.add(nth), taken(name.add(nth)))
+            }
+            count
+        }
+        Err(needs) => needs,
+    }
 }
 /// Where a program may put files for a while: what `TMP`, `TEMP` or `USERPROFILE` says, the first one that is there, or else the folder of Windows.
 /// "The function does not verify that the path exists".

@@ -4,8 +4,8 @@
 //! finds by its name there is a short list, `FOUND_BY_NAME`, and each name in it has to be in that program. The question counts once Windows
 //! has answered it, so the program has to have a recording.
 use crate::programs::{
-    root, Kept, Kind, ALL, FIRST_CALLS, LIBRARY_NAMES, MORE_ANSWERS, NODE_PRINTS, NODE_READS,
-    OWN_CODE,
+    root, Kept, Kind, ALL, FIRST_CALLS, LIBRARY_NAMES, MORE_ANSWERS, NODE_MORE, NODE_PRINTS,
+    NODE_READS, OWN_CODE,
 };
 use carrick_nt_abi::exports::OURS;
 use carrick_nt_user::{is_a_set, BEHIND_THE_SETS};
@@ -22,7 +22,7 @@ pub struct Function {
 }
 
 /// What a program finds by its name and calls then. That isn't in its list of imports.
-const FOUND_BY_NAME: [(Kept, &str, &str); 20] = [
+const FOUND_BY_NAME: [(Kept, &str, &str); 29] = [
     (LIBRARY_NAMES, "bcryptprimitives.dll", "ProcessPrng"),
     (MORE_ANSWERS, "ntdll.dll", "RtlGetVersion"),
     (MORE_ANSWERS, "ntdll.dll", "RtlGetCurrentPeb"),
@@ -43,6 +43,15 @@ const FOUND_BY_NAME: [(Kept, &str, &str); 20] = [
     (NODE_READS, "kernel32.dll", "GetUserGeoID"),
     (NODE_READS, "kernel32.dll", "K32GetProcessMemoryInfo"),
     (OWN_CODE, "ntdll.dll", "RtlDeleteGrowableFunctionTable"),
+    (NODE_MORE, "crypt32.dll", "CertOpenStore"),
+    (NODE_MORE, "crypt32.dll", "CertEnumCertificatesInStore"),
+    (NODE_MORE, "crypt32.dll", "CertCloseStore"),
+    (NODE_MORE, "dbghelp.dll", "SymInitialize"),
+    (NODE_MORE, "dbghelp.dll", "SymCleanup"),
+    (NODE_MORE, "dbghelp.dll", "SymSetOptions"),
+    (NODE_MORE, "dbghelp.dll", "SymGetOptions"),
+    (NODE_MORE, "dbghelp.dll", "SymFromAddr"),
+    (NODE_MORE, "dbghelp.dll", "SymGetLineFromAddr64"),
 ];
 
 /// All that one of our libraries offers to a program.

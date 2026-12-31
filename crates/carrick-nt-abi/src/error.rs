@@ -121,6 +121,8 @@ impl Win32Error {
     pub const SOCKETS_VERSION: Self = Self(10092);
     /// NTE_BAD_FLAGS (0x80090009): a provider of random bytes doesn't know the flag.
     pub const BAD_PROVIDER_FLAGS: Self = Self(0x8009_0009);
+    /// CRYPT_E_NOT_FOUND (0x80092004): a store has no more certificates.
+    pub const NO_MORE_CERTIFICATES: Self = Self(0x8009_2004);
     /// NTE_PROV_TYPE_NOT_DEF (0x80090017): nobody has such a kind of provider.
     pub const NO_SUCH_PROVIDER_TYPE: Self = Self(0x8009_0017);
     /// NTE_KEYSET_NOT_DEF (0x80090019): this machine has no provider with that name.

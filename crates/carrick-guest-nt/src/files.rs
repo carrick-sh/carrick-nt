@@ -24,7 +24,12 @@ use carrick_nt_payload::DRIVE;
 use carrick_nt_user::is_same_name;
 use carrick_sync::{At, Current, Drain, Ended, Law, Level, Locked, ObjectL, Top, Until};
 use carrick_wire::{Cursor, Racy, bytes_of, index, laid_out, low_half, record, sent, wrong};
-use core::{iter, mem::offset_of, ops::ControlFlow, str};
+use core::{
+    iter,
+    mem::{self, offset_of},
+    ops::ControlFlow,
+    str,
+};
 
 /// So many names are looked at before others get a turn, however many folders they are in.
 const IN_ONE_STRETCH: u32 = 100;
@@ -47,6 +52,8 @@ pub(crate) struct PathOf {
     pub(crate) letter: u16,
     /// Bare: how many letters it has, each name with the backslash before it. One at the end doesn't count.
     names: u32,
+    /// Bare: how many names it has.
+    deep: u32,
 }
 impl PathOf {
     fn goes_down(&mut self, name: &OneName) {
@@ -54,12 +61,18 @@ impl PathOf {
             self.letter = name.units.first().copied().unwrap_or(0)
         }
         let its = low_half(name.len as u64).saturating_add(1);
-        self.names = self.names.saturating_add(its)
+        self.names = self.names.saturating_add(its);
+        self.deep = self.deep.saturating_add(1)
     }
     /// Bare: how many letters it has, from the drive's backslash on.
     pub(crate) fn letters(self) -> u32 {
         self.names.max(1)
     }
+}
+/// Where a file's name is: its folder, and the place in the list just before it. A folder knows itself what it's called, and a file can have many names.
+struct Listed<S: Sys> {
+    above: Node<S>,
+    before: Mark,
 }
 /// An open file or folder. It goes with the last handle of it.
 pub(crate) struct File<S: Sys> {
@@ -69,6 +82,8 @@ pub(crate) struct File<S: Sys> {
     /// The drive's own folder. A list of any other one begins with `.` and `..`.
     is_the_drive: bool,
     path: PathOf,
+    /// `None` for a folder.
+    listed: Option<Listed<S>>,
     next: Locked<Place, ObjectL, S>,
     _taken: Taken<S>,
 }
@@ -249,7 +264,7 @@ fn inside<S: Sys>(
     above: &Node<S>,
     wanted: &[u16],
     looked: &mut u32,
-) -> Result<Option<Node<S>>, Early>
+) -> Result<Option<(Node<S>, Mark)>, Early>
 where
     <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
 {
@@ -281,7 +296,8 @@ where
             })
         })?;
         match got {
-            ControlFlow::Break(found) => return Ok(found),
+            // The place still stands before the name.
+            ControlFlow::Break(found) => return Ok(found.map(|its| (its, after))),
             ControlFlow::Continue(()) => cx.breathe().map_err(|_| Early::Dying)?,
         }
     }
@@ -317,6 +333,7 @@ struct Here<S: Sys> {
     /// It's still the folder where it began.
     is_the_drive: bool,
     path: PathOf,
+    listed: Option<Listed<S>>,
     /// Bare: how many names this call has looked at.
     looked: u32,
 }
@@ -347,8 +364,11 @@ where
     } else {
         NtStatus::STATUS_OBJECT_NAME_NOT_FOUND
     };
-    here.node = next.ok_or(not_there)?;
+    let (next, before) = next.ok_or(not_there)?;
+    let above = mem::replace(&mut here.node, next);
     here.attr = about(cx, mine, &here.node)?;
+    let is_folder = here.attr.kind == Kind::Folder;
+    here.listed = (!is_folder).then_some(Listed { above, before });
     here.is_the_drive = false;
     here.path.goes_down(name);
     Ok(())
@@ -368,6 +388,7 @@ where
         node: drive,
         is_the_drive: true,
         path: PathOf::default(),
+        listed: None,
         looked: 0,
     };
     walks(cx, mine, &mut here, path)?;
@@ -432,6 +453,19 @@ where
         // Nobody can put one into an image for us.
         Kind::Link | Kind::Special => return Err(NtStatus::STATUS_FILE_CORRUPT_ERROR.into()),
     }
+    is_open(cx, me, its, how)
+}
+/// It gets a handle.
+#[inline(never)]
+fn is_open<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    its: Here<S>,
+    how: Opens,
+) -> Result<(), Early>
+where
+    <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
+{
     let session = &me.process.session;
     let taken = session.takes(if wrong!(AFileCountsForNobody) {
         Amount::NONE
@@ -444,6 +478,7 @@ where
         how,
         is_the_drive: its.is_the_drive,
         path: its.path,
+        listed: its.listed,
         next: Locked::new(Place(0)),
         _taken: taken,
     };
@@ -688,6 +723,181 @@ pub(crate) fn tell<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) ->
     let mut to = Transfer::new(&cx.space, to);
     let done = sent(facts, |from| to.put(&mut cx.at, &cx.me, from));
     done.map_err(|why| not_copied(cx, why))
+}
+
+/// How many bytes all files take that somebody has given the program, with their names, and its own one. Everything lies in one image, and there is no smaller part that has a size. It ends with a whole block of 2 MiB.
+///
+/// Bare: a count of bytes.
+pub(crate) fn whole_len<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    file: &File<S>,
+) -> Result<u64, Early>
+where
+    <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
+{
+    let its = asks(cx, me.stops(), |cx, until| {
+        file.node.whole_tree(&mut cx.at, &cx.me, until)
+    })?;
+    Ok(its.bytes)
+}
+/// `GetFinalPathNameByHandleW`: the path behind `C:`, with the names as they are in their folders and not as the program has written them. It's as long as what the program has written, so nobody
+/// has to go there to know that. If there isn't room for all of it, nothing is written. The answer is how many letters it has, always.
+pub(crate) fn tell_path<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    call: &Call,
+) -> Result<(), Early>
+where
+    <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
+{
+    let [handle, to, room, _] = call.first;
+    let its = NtHandle::from_raw(handle);
+    let file = match (me.process.handles).with(&mut cx.at, |all, _| all.get(its))? {
+        // `null_device.json`, `node_spends-path.json`.
+        Object::Nothing(_) | Object::Input(None) | Object::Output(None) => {
+            return Err(NtStatus::STATUS_INVALID_PARAMETER.into());
+        }
+        // Nobody has asked Windows what a pipe's path is.
+        Object::Input(Some(_))
+        | Object::Output(Some(_))
+        | Object::ReadEnd(_)
+        | Object::WriteEnd(_) => return Err(Early::Unwritten),
+        its @ (Object::File(_)
+        | Object::Waitable(..)
+        | Object::Process(..)
+        | Object::Thread(..)
+        | Object::Port(_)) => file_of(its)?,
+    };
+    let letters = file.path.letters();
+    if room >= u64::from(letters) || wrong!(APathNeedsNoRoom) {
+        let len = index(letters.into()).saturating_mul(size_of::<u16>());
+        let to = range(to, len).ok_or(NtStatus::STATUS_ACCESS_VIOLATION)?;
+        goes_up(
+            cx,
+            me.stops(),
+            (&file.node, file.listed.as_ref()),
+            file.path,
+            to,
+        )?
+    }
+    cx.regs().gives([letters.into(), 0]);
+    Ok(())
+}
+/// Writes a path from its end, name by name, on the way up to the drive. Each name goes to its place at once, so none is kept.
+#[inline(never)]
+fn goes_up<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    mine: &Stops<S>,
+    (from, listed): (&Node<S>, Option<&Listed<S>>),
+    path: PathOf,
+    mut rest: UserRange,
+) -> Result<(), Early>
+where
+    <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
+{
+    if path.deep == 0 {
+        // The drive's own folder is only a backslash.
+        return match before(&mut cx.at, (&cx.me, &cx.space), rest, "") {
+            Ok(_) => Ok(()),
+            Err(why) => is_over(cx, why).map(|_| ()),
+        };
+    }
+    let mut node = from.clone();
+    for nth in 1..=path.deep {
+        let wrote = match listed.filter(|_| nth == 1) {
+            Some(its) => {
+                node = its.above.clone();
+                a_files_name(cx, mine, its, rest)?
+            }
+            None => a_folders_name(cx, mine, &mut node, rest)?,
+        };
+        rest = match wrote {
+            Ok(rest) => rest,
+            Err(why) => {
+                is_over(cx, why)?;
+                return Err(NtStatus::STATUS_FILE_CORRUPT_ERROR.into());
+            }
+        };
+        if nth.is_multiple_of(IN_ONE_STRETCH) && !wrong!(ALongWayUpIsOneStep) {
+            cx.breathe().map_err(|_| Early::Dying)?
+        }
+    }
+    // A name is as long as the program has written it (`is_same_name`).
+    let is_whole = rest.is_empty();
+    is_whole
+        .then_some(())
+        .ok_or(NtStatus::STATUS_FILE_CORRUPT_ERROR.into())
+}
+/// What is left before the name.
+type Wrote = Result<UserRange, Pause>;
+#[inline(never)]
+fn a_files_name<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    mine: &Stops<S>,
+    its: &Listed<S>,
+    rest: UserRange,
+) -> Result<Wrote, Early>
+where
+    <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
+{
+    let mut from = if wrong!(AFileHasTheFirstName) {
+        Mark::default()
+    } else {
+        its.before
+    };
+    asks(cx, mine, |cx, until| {
+        let (me, space) = (&cx.me, &*cx.space);
+        let by = &Asker::nobody(me);
+        loop {
+            let ended = (its.above).list(&mut cx.at, by, from, until, |at, one| {
+                let name = str::from_utf8(one.name.bytes()).unwrap_or_default();
+                ControlFlow::Break(before(at, (me, space), rest, name))
+            })?;
+            match ended {
+                ListedEnd::Break(wrote) => return Ok(wrote),
+                ListedEnd::Done => return Err(FileEnd::Damaged),
+                ListedEnd::More(mark) => from = mark,
+            }
+        }
+    })
+}
+/// It goes up to the folder above.
+#[inline(never)]
+fn a_folders_name<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    mine: &Stops<S>,
+    node: &mut Node<S>,
+    rest: UserRange,
+) -> Result<Wrote, Early>
+where
+    <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
+{
+    let its = asks(cx, mine, |cx, until| {
+        node.called(&mut cx.at, &Asker::nobody(&cx.me), until)
+    })?;
+    let its = its.ok_or(NtStatus::STATUS_FILE_CORRUPT_ERROR)?;
+    let name = str::from_utf8(&its.name).unwrap_or_default();
+    let wrote = before(&mut cx.at, (&cx.me, &cx.space), rest, name);
+    *node = its.above;
+    Ok(wrote)
+}
+/// A backslash and this name go to the end of the room.
+fn before<S: Sys>(
+    at: &mut At<'_, Top>,
+    (me, space): (&Current<'_, S>, &Space<S>),
+    rest: UserRange,
+    name: &str,
+) -> Wrote {
+    let units = iter::once(BACKSLASH).chain(name.encode_utf16());
+    let len = units.clone().count().saturating_mul(size_of::<u16>());
+    let from = rest.len().checked_sub(len);
+    let (rest, to) = from
+        .and_then(|from| rest.split_at(from))
+        .ok_or(Pause::File(FileEnd::Damaged))?;
+    let mut to = Transfer::new(space, to);
+    put_name(at, (me, &mut to), units).map_err(Pause::Memory)?;
+    Ok(rest)
 }
 
 /// Where a program wants a list to go, and how much of it is there.
