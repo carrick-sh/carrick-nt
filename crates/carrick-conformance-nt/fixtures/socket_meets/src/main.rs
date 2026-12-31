@@ -1,5 +1,6 @@
 //! Clean-room x86_64 Windows console fixture asking how two TCP sockets come together on 127.0.0.1 and ::1: what is there, who waits and who doesn't, how many
-//! can stand in the queue, what one hears where nobody listens, what a close does to those who wait, and which addresses go beside each other.
+//! can stand in the queue, what one hears where nobody listens, what a close or a cancel does to those who wait, who hears of an end, and which addresses go
+//! beside each other.
 //!
 //! Conforms strictly to AGENTS.md clean-room rules:
 //! - Freestanding Rust (`#![no_std]`, `#![no_main]`).
@@ -16,21 +17,30 @@
 //! - `AcceptEx` and `ConnectEx`: Node finds both by `SIO_GET_EXTENSION_FUNCTION_POINTER`, `winsock.c` 46. Go finds `ConnectEx` in the same way,
 //!   `syscall/syscall_windows.go` 1107, and `AcceptEx` and `GetAcceptExSockaddrs` by their names in `mswsock.dll`.
 //! - `AcceptEx`: 507, and Go's `internal/poll/fd_windows.go` 1134. Then `SO_UPDATE_ACCEPT_CONTEXT`: 1237, and Go's 1144.
-//! - `SIO_TCP_INITIAL_RTO`, `ConnectEx` and `SO_UPDATE_CONNECT_CONTEXT`: 874, 900 and 1284, and Go's `net/fd_windows.go` 164, 168 and 180.
+//! - `SIO_TCP_INITIAL_RTO`, `ConnectEx` and `SO_UPDATE_CONNECT_CONTEXT`: 874, 900 and 1286, and Go's `net/fd_windows.go` 164, 168 and 180.
 //! - `getsockname`, `getpeername`: 925 and 937, and Go's `net/sock_posix.go` 136, 139 and 173.
-//! - `closesocket`: libuv closes the sockets that wait to be accepted first, 1523, and then the listener, 1546. Go closes the listener.
+//! - `closesocket`: libuv closes the sockets that wait to be accepted first, 1523, and then the listener, 1546. Go cancels its accept with `CancelIoEx`,
+//!   `internal/poll/fd_windows.go` 241, closes the socket for it, 1140, and then the listener. The same call ends an accept that has a deadline.
+//! - The two flags: Go takes only the second one if the protocol isn't one of the system's own, 498, and libuv none of them, `tcp.c` 191.
+//! - Go asks for the next connection if one has gone before it was accepted, 1173. Node's `resetAndDestroy` breaks one off with `SO_LINGER`, `tcp.c` 613.
 //!
-//! Two calls are here only to make sure of something, and nobody needs them: `WSAPoll` waits until a connection has arrived at a listener, and
-//! `WSAGetOverlappedResult`, which Go calls and libuv doesn't, says the error that belongs to a status.
+//! One call is here only to make sure of something, and nobody needs it: `WSAPoll` waits until a connection has arrived at a listener. Whoever connects may
+//! hear of it earlier, and an accept right after that waits now and then: libuv says so in `tcp.c` 1697. `WSAGetOverlappedResult`, which Go calls, says the
+//! error that belongs to a status.
 //!
-//! **It talks only to itself, on 127.0.0.1 and ::1.** 0.0.0.0 and `::` are only bound, and nobody ever listens or connects there. Before `ConnectEx` a socket is
-//! bound to its own loopback address, where Node and Go bind it to any. No name is looked up, and no line has a port.
+//! **It talks only to itself, on 127.0.0.1 and ::1.** Nobody ever listens or connects anywhere else. 0.0.0.0 and `::` are only bound: to see what goes beside
+//! them, and by those who connect to a loopback address, as Node and Go do it. A listener for both families, which is `::` in Node, is bound to
+//! `::ffff:127.0.0.1` here. That is 127.0.0.1 too. No name is looked up, and no line has a port.
 //!
 //! With a letter behind its name (`socket_meets m`) it asks only the questions of one part. The recording is of all of them.
 //!
 //! Each line of output is `question: answer`. The program says what it saw and never whether that is right. Nothing hangs on who is faster. Where nobody knows
-//! whether a call was over at once, the line says only what became of it in the end. What has to wait is looked at after a second. Known already are an accept
-//! with nobody there, which waits, a port where nobody listens, 10061, and the same address twice, 10048.
+//! whether a call was over at once, the line says only what became of it in the end. What has to wait is looked at after a second. If it can't ask something, it
+//! says what, and ends with 9. Then it's no recording.
+//!
+//! Each part has a case whose answer is known: `t` a port that isn't 0 after `bind`, `m` an accept with nobody there, which waits, `q` the first one that
+//! comes, `r` 10061 where nobody listens, `c` accepts that wait before the close, `x` 1168 if nothing waits, `f` a packet for each end without a flag,
+//! `e` 10038 where no socket is, and `b` 10048 for the same address twice.
 
 #![no_std]
 #![no_main]
@@ -49,10 +59,10 @@ use windows_sys::Win32::Foundation::{
 use windows_sys::Win32::Networking::WinSock::{
     bind, closesocket, getpeername, getsockname, getsockopt, ioctlsocket, listen, setsockopt,
     socket, WSAGetOverlappedResult, WSAIoctl, WSAPoll, WSARecv, WSASend, WSASocketW, WSAStartup,
-    AF_INET, AF_INET6, FIONBIO, INVALID_SOCKET, IPPROTO_IPV6, IPPROTO_TCP, IPV6_V6ONLY,
+    AF_INET, AF_INET6, FIONBIO, INVALID_SOCKET, IPPROTO_IPV6, IPPROTO_TCP, IPV6_V6ONLY, LINGER,
     LPFN_ACCEPTEX, LPFN_CONNECTEX, LPFN_GETACCEPTEXSOCKADDRS, POLLRDNORM,
     SIO_GET_EXTENSION_FUNCTION_POINTER, SIO_TCP_INITIAL_RTO, SOCKADDR, SOCKADDR_IN, SOCKADDR_IN6,
-    SOCKADDR_STORAGE, SOCKET, SOCK_STREAM, SOL_SOCKET, SO_KEEPALIVE, SO_PROTOCOL_INFOW,
+    SOCKADDR_STORAGE, SOCKET, SOCK_STREAM, SOL_SOCKET, SO_KEEPALIVE, SO_LINGER, SO_PROTOCOL_INFOW,
     SO_UPDATE_ACCEPT_CONTEXT, SO_UPDATE_CONNECT_CONTEXT, TCP_INITIAL_RTO_PARAMETERS, TCP_KEEPCNT,
     TCP_KEEPIDLE, TCP_KEEPINTVL, TCP_NODELAY, WSABUF, WSADATA, WSAID_ACCEPTEX, WSAID_CONNECTEX,
     WSAPOLLFD, WSAPROTOCOL_INFOW, WSA_FLAG_NO_HANDLE_INHERIT, WSA_FLAG_OVERLAPPED,
@@ -65,7 +75,7 @@ use windows_sys::Win32::System::LibraryLoader::{
 };
 use windows_sys::Win32::System::Threading::ExitProcess;
 use windows_sys::Win32::System::IO::{
-    CreateIoCompletionPort, GetQueuedCompletionStatusEx, OVERLAPPED, OVERLAPPED_ENTRY,
+    CancelIoEx, CreateIoCompletionPort, GetQueuedCompletionStatusEx, OVERLAPPED, OVERLAPPED_ENTRY,
 };
 
 /// One line of output, written with one call.
@@ -142,6 +152,12 @@ impl Family {
         match self {
             Self::Four => Place::Home4,
             Self::Six => Place::Home6,
+        }
+    }
+    fn any(self) -> Place {
+        match self {
+            Self::Four => Place::Any4,
+            Self::Six => Place::Any6,
         }
     }
 }
@@ -405,11 +421,6 @@ impl Op {
             self.status()
         )
     }
-    /// The same if the socket that began it is closed already.
-    unsafe fn status_in_the_end(&self, question: &str, port: &Port) {
-        self.ends(port);
-        say!("{question}: in the end the status {:#x}", self.status())
-    }
     #[inline(never)]
     unsafe fn still_waits(&self, question: &str, port: &Port, of: &Socket) {
         let is_over = port.next(A_WHILE).is_some();
@@ -598,8 +609,17 @@ unsafe fn wishes(tells: bool, its: &Socket, again: Again) {
     ));
     step(tells, "the wish to ask only once", (said == 0, error))
 }
-/// A socket that can connect.
+/// A socket that can connect, bound to its own loopback address.
 unsafe fn comes(like: Like, family: Family, port: &Port, again: Again) -> Socket {
+    comes_from(family.home(), like, family, port, again)
+}
+unsafe fn comes_from(
+    place: Place,
+    like: Like,
+    family: Family,
+    port: &Port,
+    again: Again,
+) -> Socket {
     let its = new_socket(like, family);
     if like == Like::Go && family == Family::Six {
         step(false, "both families", sets_v6_only(&its, false))
@@ -608,8 +628,7 @@ unsafe fn comes(like: Like, family: Family, port: &Port, again: Again) -> Socket
     if like == Like::Node && family == Family::Six {
         step(false, "both families", sets_v6_only(&its, false))
     }
-    let home = Address::new(family.home(), 0);
-    step(false, "an address", binds(&its, &home));
+    step(false, "an address", binds(&its, &Address::new(place, 0)));
     wishes(false, &its, again);
     its
 }
@@ -637,6 +656,14 @@ unsafe fn connects(op: &mut Op, like: Like, its: &Socket, to: &Address) {
     op.begun((said != 0, error))
 }
 
+/// Somebody comes, and it has to go well.
+unsafe fn joined(like: Like, its: &Socket, to: &Address, port: &Port) {
+    let mut op = Op::new();
+    connects(&mut op, like, its, to);
+    let error = op.error_at_the_end(port, its);
+    step(false, "a connection", (error == 0, error))
+}
+
 /// The place for the two addresses of an accept.
 #[repr(C, align(8))]
 struct Room([u8; 256]);
@@ -646,6 +673,8 @@ struct Accept {
     socket: Socket,
     room: Room,
     like: Like,
+    /// How much each address may take: `sockaddr_storage` for Node, `RawSockaddrAny` for Go.
+    each: u32,
 }
 impl Accept {
     unsafe fn new(like: Like, family: Family) -> Self {
@@ -659,13 +688,7 @@ impl Accept {
             socket,
             room: Room([0; 256]),
             like,
-        }
-    }
-    /// How much each address may take: `sockaddr_storage` for Node, `RawSockaddrAny` for Go.
-    fn each(&self) -> u32 {
-        match self.like {
-            Like::Node => 128,
-            Like::Go => 116,
+            each: if like == Like::Node { 128 } else { 116 },
         }
     }
     unsafe fn begins(&mut self, listener: &Socket) {
@@ -678,8 +701,8 @@ impl Accept {
             self.socket.0,
             self.room.0.as_mut_ptr().cast(),
             0,
-            self.each(),
-            self.each(),
+            self.each,
+            self.each,
             &mut count,
             self.op.record()
         ));
@@ -713,8 +736,8 @@ impl Accept {
         function(
             room,
             0,
-            self.each(),
-            self.each(),
+            self.each,
+            self.each,
             &mut one,
             &mut one_len,
             &mut other,
@@ -765,15 +788,26 @@ unsafe fn updates_client(like: Like, its: &Socket) -> (bool, u32) {
     ));
     (said == 0, error)
 }
-/// Its two addresses, and whether they are the expected ones.
+/// What a call says about an address, and the one whose port it should have.
+struct Said<'a>((i32, u32, Address), &'a Address);
+impl core::fmt::Display for Said<'_> {
+    fn fmt(&self, to: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        let ((said, error, its), expected) = (&self.0, self.1);
+        write!(to, "{said} error {error}")?;
+        if *said == 0 {
+            let is_its = its.port() == expected.port();
+            write!(to, " {} with its port {is_its}", its.place())?
+        }
+        Ok(())
+    }
+}
+/// Its two addresses. `own` and `other` are what they should be in the end.
 #[inline(never)]
 unsafe fn says_both(question: &str, of: &Socket, own: &Address, other: &Address) {
-    let (one, one_error, its) = asks(getsockname, of);
-    let (two, two_error, far) = asks(getpeername, of);
     say!(
-        "{question}: its own address {one} error {one_error}, the expected one {}; the other's {two} error {two_error}, the expected one {}",
-        one == 0 && its.is(own),
-        two == 0 && far.is(other)
+        "{question}: its own address {}; the other's {}",
+        Said(asks(getsockname, of), own),
+        Said(asks(getpeername, of), other)
     )
 }
 #[inline(never)]
@@ -898,11 +932,12 @@ unsafe fn meets(like: Like, family: Family) {
     accept.begins(&listener);
     accept.op.at_its_call("  an accept, and nobody is there");
     accept.op.still_waits("  it", &port, &listener);
-    let client = comes(like, family, &other_port, Again::Never(like));
-    let from = own(&client);
+    let client = comes_from(family.any(), like, family, &other_port, Again::Never(like));
+    let from = Address::new(family.home(), own(&client).port());
+    says_both("  somebody is bound to any address", &client, &from, &to);
     let mut op = Op::new();
     connects(&mut op, like, &client, &to);
-    op.in_the_end("  somebody comes", &other_port, &client);
+    op.in_the_end("    and comes", &other_port, &client);
     accept.op.in_the_end("  the accept", &port, &listener);
     says_both("  the accepted one", &accept.socket, &to, &from);
     let (said, error) = accept.updates(&listener);
@@ -916,13 +951,13 @@ unsafe fn meets(like: Like, family: Family) {
     let third = Port::new();
     joins(false, like, &accept.socket, &third);
     says_options("  the accepted one's options", &accept.socket);
-    says_options("  the other one's options", &client);
     drop(accept);
     drop(client)
 }
 /// Somebody comes first, and then the accept.
 #[inline(never)]
 unsafe fn comes_first(like: Like, family: Family) {
+    say!("on {}, {like}, and the other way round", family.home());
     let (port, other_port) = (Port::new(), Port::new());
     let most = if like == Like::Go { MANY } else { NODES };
     let listener = listens(false, like, family, &port, most);
@@ -963,10 +998,7 @@ unsafe fn in_turn(family: Family) {
     let clients = [one(), one(), one()];
     let froms = clients.each_ref().map(|its| own(its));
     for its in &clients {
-        let mut op = Op::new();
-        connects(&mut op, like, its, &to);
-        let error = op.error_at_the_end(&other_port, its);
-        step(false, "a connection", (error == 0, error))
+        joined(like, its, &to, &other_port)
     }
     let mut order = [9usize; 3];
     for its in &mut order {
@@ -979,7 +1011,7 @@ unsafe fn in_turn(family: Family) {
             .map_or(0, |nth| nth + 1)
     }
     say!(
-        "  three came one after the other, and three accepts get number {} {} {}",
+        "three came one after the other, and three accepts get number {} {} {}",
         order[0],
         order[1],
         order[2]
@@ -994,16 +1026,13 @@ unsafe fn in_turn(family: Family) {
     }
     for coming in ["first", "second"] {
         let client = comes(like, family, &other_port, Again::Never(like));
-        let mut op = Op::new();
-        connects(&mut op, like, &client, &to);
-        let error = op.error_at_the_end(&other_port, &client);
-        step(false, "a connection", (error == 0, error));
+        joined(like, &client, &to, &other_port);
         let packet = port.next(TOO_LONG);
         let which = accepts
             .iter()
             .position(|its| packet.is_some_and(|one| core::ptr::eq(one.lpOverlapped, &its.op.its)));
         say!(
-            "  three accepts wait, and the {coming} one that comes gets accept number {}",
+            "three accepts wait, and the {coming} one that comes gets accept number {}",
             which.map_or(0, |nth| nth + 1)
         )
     }
@@ -1016,14 +1045,102 @@ unsafe fn in_turn(family: Family) {
     }
     needs("the last one's end", port.next(TOO_LONG).is_some())
 }
+/// A listener for both families, and somebody comes with IPv4. Node listens so if nobody says where.
+#[inline(never)]
+unsafe fn meets_both() {
+    let like = Like::Node;
+    let (port, other_port) = (Port::new(), Port::new());
+    let listener = new_socket(like, Family::Six);
+    joins(false, like, &listener, &port);
+    step(false, "both families", sets_v6_only(&listener, false));
+    let mapped = |port| Address::new(Place::Mapped, port);
+    step(false, "an address", binds(&listener, &mapped(0)));
+    let at = own(&listener);
+    needs("a loopback address", at.place() == Place::Mapped);
+    needs("one that listens", listen(listener.0, NODES) == 0);
+    say!("a listener for both families, and somebody comes with IPv4");
+    let client = comes(like, Family::Four, &other_port, Again::Never(like));
+    let from = own(&client);
+    let to = Address::new(Place::Home4, at.port());
+    let mut op = Op::new();
+    connects(&mut op, like, &client, &to);
+    op.in_the_end("  somebody comes", &other_port, &client);
+    step(false, "its update", updates_client(like, &client));
+    says_both("    it", &client, &from, &to);
+    let mut accept = Accept::new(like, Family::Six);
+    accept.takes(&listener, &port);
+    says_both("  the accepted one", &accept.socket, &at, &from);
+    accept.says_addresses(&at, &mapped(from.port()));
+    drop(accept)
+}
+/// Somebody comes and goes, then another one comes, and only then is there an accept.
+#[inline(never)]
+unsafe fn went(breaks: bool) {
+    let (like, family) = (Like::Node, Family::Four);
+    let (port, other_port) = (Port::new(), Port::new());
+    let listener = listens(false, like, family, &port, NODES);
+    let to = own(&listener);
+    let first = comes(like, family, &other_port, Again::Never(like));
+    joined(like, &first, &to, &other_port);
+    step(false, "its update", updates_client(like, &first));
+    // The first one has arrived for sure, and not only the second.
+    arrives(&listener);
+    if breaks {
+        let how = LINGER {
+            l_onoff: 1,
+            l_linger: 0,
+        };
+        let its = (&raw const how).cast();
+        let said = setsockopt(
+            first.0,
+            SOL_SOCKET,
+            SO_LINGER,
+            its,
+            size_of::<LINGER>() as i32,
+        );
+        needs("a socket that breaks off", said == 0)
+    }
+    let gone = own(&first);
+    drop(first);
+    let second = comes(like, family, &other_port, Again::Never(like));
+    let from = own(&second);
+    joined(like, &second, &to, &other_port);
+    arrives(&listener);
+    say!("somebody comes and goes, broken off {breaks}, and another one comes");
+    let mut accept = Accept::new(like, family);
+    accept.begins(&listener);
+    accept.op.in_the_end("  an accept", &port, &listener);
+    let (said, error) = accept.updates(&listener);
+    say!("    its update: {said} error {error}");
+    let (said, error, far) = asks(getpeername, &accept.socket);
+    let which = match said {
+        0 if far.is(&gone) => 1,
+        0 if far.is(&from) => 2,
+        _ => 0,
+    };
+    say!("    the other's address: {said} error {error}, it is number {which}");
+    if which == 1 {
+        let third = Port::new();
+        joins(false, like, &accept.socket, &third);
+        let mut op = Op::new();
+        let mut room = [0u8; 16];
+        receives(&mut op, &accept.socket, &mut room);
+        op.in_the_end("    it reads", &third, &accept.socket);
+        drop(accept)
+    }
+}
 unsafe fn meeting() {
     for family in FAMILIES {
         for like in [Like::Node, Like::Go] {
-            meets(like, family);
-            comes_first(like, family)
+            meets(like, family)
         }
-        in_turn(family)
     }
+    comes_first(Like::Node, Family::Four);
+    comes_first(Like::Go, Family::Four);
+    meets_both();
+    in_turn(Family::Four);
+    went(false);
+    went(true)
 }
 
 /// So many are tried at most.
@@ -1060,15 +1177,6 @@ unsafe fn queues(question: &str, most: i32) {
         let mut op = Op::new();
         connects(&mut op, like, &its, &to);
         op.in_the_end("  one more", &other_port, &its);
-        drop(its);
-        let its = comes(like, family, &other_port, Again::Often);
-        let mut op = Op::new();
-        connects(&mut op, like, &its, &to);
-        op.in_the_end(
-            "  one that asks as often as Windows does it",
-            &other_port,
-            &its,
-        );
         drop(its);
         let mut accept = Accept::new(like, family);
         accept.takes(&listener, &port);
@@ -1117,8 +1225,9 @@ unsafe fn refused(family: Family, question: &str, again: Again) {
     op.in_the_end("  somebody comes", &port, &its)
 }
 unsafe fn refusing() {
+    // Both go on if Windows refuses the wish, so this is what they hear then.
+    refused(Family::Four, "without a wish", Again::Often);
     for family in FAMILIES {
-        refused(family, "without a wish", Again::Often);
         refused(family, "as Node does it", Again::Never(Like::Node));
         refused(family, "as Go does it", Again::Never(Like::Go))
     }
@@ -1152,41 +1261,88 @@ unsafe fn sends(op: &mut Op, its: &Socket, what: &mut [u8]) {
 }
 /// Somebody closes the socket that waits to be accepted, or the one that listens.
 #[inline(never)]
-unsafe fn closes_waiting(like: Like, family: Family) {
+unsafe fn closes_waiting() {
+    let (like, family) = (Like::Node, Family::Four);
     let (port, other_port) = (Port::new(), Port::new());
     let mut listener = listens(false, like, family, &port, NODES);
     let to = own(&listener);
-    say!("on {}, {like}", family.home());
+    say!("an accept waits, and somebody closes a socket");
     let mut accept = Accept::new(like, family);
     accept.begins(&listener);
     accept.op.at_its_call("  an accept");
     let (said, error) = accept.socket.closes();
     say!("  the socket for it is closed: {said} error {error}");
     accept.op.in_the_end("    the accept", &port, &listener);
-    let mut accept = Accept::new(like, family);
-    accept.begins(&listener);
-    accept.op.at_its_call("  another accept");
-    let client = comes(like, family, &other_port, Again::Never(like));
-    let mut op = Op::new();
-    connects(&mut op, like, &client, &to);
-    op.in_the_end("  somebody comes", &other_port, &client);
-    accept.op.in_the_end("    the accept", &port, &listener);
-    drop(client);
+    still_accepts(&listener, &to, &port, &other_port);
 
-    let mut accept = Accept::new(like, family);
-    accept.begins(&listener);
-    accept.op.at_its_call("  another accept");
+    // libuv has more than one that waits.
+    let mut accepts = [Accept::new(like, family), Accept::new(like, family)];
+    for its in &mut accepts {
+        its.begins(&listener);
+        its.op.at_its_call("  another accept")
+    }
     let (said, error) = listener.closes();
     say!("  the listener is closed: {said} error {error}");
-    accept.op.status_in_the_end("    the accept", &port);
+    // Nobody says in which order they end.
+    for _ in 0..2 {
+        let one = port.next(TOO_LONG);
+        let is_one =
+            |its: &Accept| one.is_some_and(|one| core::ptr::eq(one.lpOverlapped, &its.op.its));
+        needs("the end of an accept", accepts.iter().any(is_one))
+    }
+    for its in &mut accepts {
+        say!(
+            "    an accept: in the end the status {:#x}",
+            its.op.status()
+        );
+        let (said, error) = its.socket.closes();
+        say!("    the socket for it is closed: {said} error {error}")
+    }
+    needs("no more packets", port.next(0).is_none())
+}
+/// Whether a listener is as good as before.
+unsafe fn still_accepts(listener: &Socket, to: &Address, port: &Port, other_port: &Port) {
+    let (like, family) = (Like::Node, Family::Four);
+    let client = comes(like, family, other_port, Again::Never(like));
+    let from = own(&client);
+    joined(like, &client, to, other_port);
+    let mut accept = Accept::new(like, family);
+    accept.takes(listener, port);
+    says_both(
+        "  the next one that comes is accepted",
+        &accept.socket,
+        to,
+        &from,
+    );
+    drop(accept)
+}
+/// An accept is cancelled, as Go does it at a deadline and before it closes the listener.
+#[inline(never)]
+unsafe fn cancelling() {
+    let (like, family) = (Like::Go, Family::Four);
+    let (port, other_port) = (Port::new(), Port::new());
+    let mut listener = listens(false, like, family, &port, MANY);
+    let to = own(&listener);
+    let mut accept = Accept::new(like, family);
+    accept.begins(&listener);
+    accept.op.at_its_call("an accept, and nobody is there");
+    let record = accept.op.record();
+    let (said, error) = after!(CancelIoEx(listener.0 as HANDLE, record));
+    say!("  it's cancelled: {said} error {error}");
+    accept.op.in_the_end("  the accept", &port, &listener);
+    let (said, error) = after!(CancelIoEx(listener.0 as HANDLE, record));
+    say!("  it's cancelled again: {said} error {error}");
     let (said, error) = accept.socket.closes();
-    say!("    the socket for it is closed: {said} error {error}");
+    say!("  the socket for it is closed: {said} error {error}");
+    still_accepts(&listener, &to, &port, &other_port);
+    let (said, error) = listener.closes();
+    say!("  the listener is closed: {said} error {error}");
     needs("no more packets", port.next(0).is_none())
 }
 /// The listener goes, and two stand in the queue. A third one is accepted already.
 #[inline(never)]
-unsafe fn closes_queue(family: Family) {
-    let like = Like::Node;
+unsafe fn closes_queue() {
+    let (like, family) = (Like::Node, Family::Four);
     let port = Port::new();
     let ports = [Port::new(), Port::new(), Port::new()];
     let own_port = Port::new();
@@ -1197,20 +1353,14 @@ unsafe fn closes_queue(family: Family) {
     let from = own(&clients[1]);
     let mut accept = Accept::new(like, family);
     for (nth, its) in clients.iter().enumerate() {
-        let mut op = Op::new();
-        connects(&mut op, like, its, &to);
-        let error = op.error_at_the_end(&ports[nth], its);
-        step(false, "a connection", (error == 0, error));
+        joined(like, its, &to, &ports[nth]);
         step(false, "its update", updates_client(like, its));
         if nth == 0 {
             accept.takes(&listener, &port);
             joins(false, like, &accept.socket, &own_port)
         }
     }
-    say!(
-        "the listener goes on {}, one is accepted, two aren't",
-        family.home()
-    );
+    say!("the listener goes, one is accepted, two aren't");
     // Each of the two reads already, as libuv does it: 0 bytes, only to hear of news.
     let mut reads = [Op::new(), Op::new()];
     let mut room = [0u8; 16];
@@ -1239,9 +1389,6 @@ unsafe fn closes_queue(family: Family) {
     receives(&mut op, &accept.socket, &mut room);
     op.in_the_end("    the accepted one reads", &own_port, &accept.socket);
     let new = new_socket(like, family);
-    if family == Family::Six {
-        step(false, "both families", sets_v6_only(&new, false))
-    }
     let (said, error) = binds(&new, &to);
     say!("  a new socket for the same port: {said} error {error}");
     let next_port = Port::new();
@@ -1251,12 +1398,179 @@ unsafe fn closes_queue(family: Family) {
     op.in_the_end("  somebody comes to that port", &next_port, &next)
 }
 unsafe fn closing() {
-    for family in FAMILIES {
-        for like in [Like::Node, Like::Go] {
-            closes_waiting(like, family)
+    closes_waiting();
+    closes_queue()
+}
+
+/// A socket at a port, without any flag.
+unsafe fn plain(family: Family, port: &Port) -> Socket {
+    let its = new_socket(Like::Go, family);
+    let same = CreateIoCompletionPort(its.0 as HANDLE, port.0, KEY, 0);
+    needs("a socket at its port", same == port.0);
+    its
+}
+unsafe fn bound_at_home(port: &Port) -> Socket {
+    let its = plain(Family::Four, port);
+    step(
+        false,
+        "an address",
+        binds(&its, &Address::new(Place::Home4, 0)),
+    );
+    its
+}
+unsafe fn plain_listener(port: &Port) -> Socket {
+    let its = bound_at_home(port);
+    needs("one that listens", listen(its.0, NODES) == 0);
+    its
+}
+/// Who hears of an end by a packet. The flag 1 leaves it out for what is over at once, and 2 is about an event that nobody here looks at.
+unsafe fn flags() {
+    let (like, family) = (Like::Go, Family::Four);
+    for flags in 0..4u8 {
+        let (port, other_port) = (Port::new(), Port::new());
+        let listener = plain_listener(&port);
+        if flags != 0 {
+            let said = SetFileCompletionNotificationModes(listener.0 as HANDLE, flags);
+            needs("the flags", said != 0)
         }
-        closes_queue(family)
+        let to = own(&listener);
+        say!("a listener with the flags {flags}");
+        let first = comes(like, family, &other_port, Again::Never(like));
+        joined(like, &first, &to, &other_port);
+        arrives(&listener);
+        let mut accept = Accept::new(like, family);
+        accept.begins(&listener);
+        accept
+            .op
+            .at_its_call("  an accept, and somebody stands in the queue");
+        let packet = port.next(A_WHILE).is_some();
+        say!("    a packet within a second: {packet}");
+        needs("the end of the first accept", accept.op.good || packet);
+
+        let mut accept = Accept::new(like, family);
+        accept.begins(&listener);
+        accept.op.at_its_call("  an accept, and nobody is there");
+        needs("one that waits", accept.op.waits());
+        let second = comes(like, family, &other_port, Again::Never(like));
+        joined(like, &second, &to, &other_port);
+        // It ends the program if there is none.
+        accept.op.ends(&port);
+        say!(
+            "    somebody comes: a packet true, status {:#x}",
+            accept.op.status()
+        );
+        let more = port.next(0).is_some();
+        needs("no more packets", !more);
+        drop(accept)
     }
+}
+
+/// Something that mustn't work. If it does begin, it's cancelled, so that nothing is left behind.
+unsafe fn mustnt(question: &str, op: &mut Op, port: &Port, of: &Socket) {
+    op.at_its_call(question);
+    if op.waits() {
+        CancelIoEx(of.0 as HANDLE, op.record());
+        op.in_the_end("    it's cancelled", port, of)
+    }
+}
+/// The mistakes that the kernel has to find by itself. Each has a new socket, in case Windows leaves something behind.
+///
+/// Nobody asks what `listen` says without an address: if that ever worked, it would be on all addresses.
+unsafe fn mistakes() {
+    let (like, family) = (Like::Node, Family::Four);
+    let port = Port::new();
+    let listener = plain_listener(&port);
+    let to = own(&listener);
+    let nothing = Socket(INVALID_SOCKET);
+    let mut accept = Accept::new(like, family);
+    accept.begins(&nothing);
+    mustnt(
+        "an accept where no socket is",
+        &mut accept.op,
+        &port,
+        &nothing,
+    );
+
+    let quiet = plain(family, &port);
+    let mut accept = Accept::new(like, family);
+    accept.begins(&quiet);
+    mustnt(
+        "an accept at a socket without an address",
+        &mut accept.op,
+        &port,
+        &quiet,
+    );
+    let quiet = plain(family, &port);
+    let mut op = Op::new();
+    connects(&mut op, like, &quiet, &to);
+    mustnt(
+        "a socket without an address connects",
+        &mut op,
+        &port,
+        &quiet,
+    );
+    let quiet = plain(family, &port);
+    let (said, error) = binds(&quiet, &Address::new(Place::Home6, 0));
+    say!("a socket for IPv4 is bound to ::1: {said} error {error}");
+    let quiet = bound_at_home(&port);
+    let mut accept = Accept::new(like, family);
+    accept.begins(&quiet);
+    mustnt(
+        "an accept at a socket that doesn't listen",
+        &mut accept.op,
+        &port,
+        &quiet,
+    );
+    let quiet = bound_at_home(&port);
+    let mut op = Op::new();
+    connects(
+        &mut op,
+        like,
+        &quiet,
+        &Address::new(Place::Home6, to.port()),
+    );
+    mustnt("a socket for IPv4 connects to ::1", &mut op, &port, &quiet);
+
+    // An address and 16 more is what Microsoft's page asks for.
+    let mut accept = Accept::new(like, family);
+    accept.each = Address::LEN4 as u32 + 15;
+    accept.begins(&listener);
+    mustnt(
+        "an accept with a byte too little for each address",
+        &mut accept.op,
+        &port,
+        &listener,
+    );
+
+    let other_port = Port::new();
+    let client = comes(like, family, &other_port, Again::Never(like));
+    joined(like, &client, &to, &other_port);
+    let mut op = Op::new();
+    connects(&mut op, like, &client, &to);
+    mustnt(
+        "a connected socket connects again",
+        &mut op,
+        &other_port,
+        &client,
+    );
+    // Its connection is taken out of the queue first, so that the next accept finds nobody.
+    let mut first = Accept::new(like, family);
+    arrives(&listener);
+    first.begins(&listener);
+    needs("an accept", first.op.good || first.op.waits());
+    needs("its packet", port.next(TOO_LONG).is_some());
+    let mut accept = Accept::new(like, family);
+    let unused = core::mem::replace(&mut accept.socket, client);
+    accept.begins(&listener);
+    mustnt(
+        "an accept with a connected socket",
+        &mut accept.op,
+        &port,
+        &listener,
+    );
+    drop(unused);
+    let more = port.next(A_WHILE).is_some();
+    say!("a packet for any of them after a second: {more}")
 }
 
 /// A place for a new socket, and whether one for IPv6 takes no IPv4.
@@ -1347,6 +1661,9 @@ pub extern "C" fn mainCRTStartup() -> ! {
             (b'q', queueing),
             (b'r', refusing),
             (b'c', closing),
+            (b'x', cancelling),
+            (b'f', flags),
+            (b'e', mistakes),
             (b'b', beside),
         ] {
             if only.is_none_or(|its| its == letter) {
