@@ -597,6 +597,8 @@ carrick_wire::mistakes! {
     AnEndedProgramKeepsItsJobs => ["carrick-nt a_job_ends_its_programs_with_its_last_handle" says "an ended program is in a job"];
     /// A program in a job starts another one, and that one stays out.
     AChildStaysOutOfItsMakersJob => ["carrick-nt a_new_program_is_in_its_makers_jobs" says "whether it's in its maker's job"];
+    /// A program is in a job, and whoever puts it in once more hears no.
+    NobodyGoesIntoAJobTwice => ["carrick-nt jobs_are_as_on_windows" says "what Windows says of jobs"];
     /// Whoever has any handle of a program can put it into a job, and end it with that.
     AnyHandlePutsAProgramIn => ["carrick-nt who_can_be_put_into_a_job" says "a handle with few rights"];
     /// A program sets a limit that we don't have, and hears that all is well.

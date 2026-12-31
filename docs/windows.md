@@ -180,7 +180,7 @@ Whoever starts a program can give it files (`Program::with_files`). They lie on 
 
 ## Jobs
 
-A job ends its programs as its last handle goes, and libuv needs that so that no child outlives Node. A new program goes into its maker's jobs, a program can be in several, and whoever puts one in needs the rights to end it and to set its quota. These are the differences. `child_ends.exe` asks Windows about jobs, and its recording isn't there yet.
+A job ends its programs as its last handle goes, and libuv needs that so that no child outlives Node. A new program goes into its maker's jobs, a program can be in several, and whoever puts one in needs the rights to end it and to set its quota. These are the differences. Windows says so in `child_ends.json`, and here it's the same.
 
 - **A job has four limits, and refuses every other one.** The four are those of libuv: `KILL_ON_JOB_CLOSE`, `SILENT_BREAKAWAY_OK`, `BREAKAWAY_OK` and `DIE_ON_UNHANDLED_EXCEPTION`. For any other limit that Microsoft's page names, `SetInformationJobObject` says that nobody has written it, so no program thinks that it has a limit. The same goes for every class but `JobObjectExtendedLimitInformation`.
 - **Two of the four change nothing here.** `CreateProcessW` refuses the flag `CREATE_BREAKAWAY_FROM_JOB`, so nobody can use `BREAKAWAY_OK`. And no window ever tells of a failed program, with `DIE_ON_UNHANDLED_EXCEPTION` or without.
@@ -189,6 +189,7 @@ A job ends its programs as its last handle goes, and libuv needs that so that no
 - **Any two jobs can have the same program.** On Windows one job has to be inside of the other then: its programs have to be a part of the other's ("Nested Jobs"). If they aren't, `AssignProcessToJobObject` says error 5 there, and yes here.
 - **A job goes with its last handle, whatever its limits are.** On Windows one without `KILL_ON_JOB_CLOSE` stays until its last program has ended ("Job Objects"). The only thing that a program can see of this is `IsProcessInJob` with null for the job, and whether a new program is in it too.
 - **A program that has ended is in no job.** Nobody has asked Windows.
+- **A program that the machine starts is in no job.** Windows had put `child_ends.exe` into one before it began.
 
 ## Pipes that a program makes
 
@@ -291,8 +292,7 @@ Who may make one, who may come, who waits for whom, and what each side hears of 
 
 ## Not asked yet
 We chose these, and real Windows may do something else.
-- What a program ends with that its job has ended, and what `AssignProcessToJobObject` says for a program that is in the job already. Here it's 0, and error 5. `child_ends.exe` asks both.
-- `AssignProcessToJobObject` for a program that has ended says error 5. If another thread closes the job's last handle during the call, it says error 6, or the program is in the job and ends with it.
+- If another thread closes a job's last handle during `AssignProcessToJobObject`, the call says error 6, or the program is in the job and ends with it.
 - What a program hears if Windows has no room for one more handle, event, thread, region or other record. Here it's `STATUS_INSUFFICIENT_RESOURCES` for all of them, which is `ERROR_NO_SYSTEM_RESOURCES`. Nobody has asked Windows either how many it has room for.
 - A list of attributes takes the handles only, and says error 50 for any other attribute, also for one that Windows has.
 - `GetQueuedCompletionStatus` and `GetQueuedCompletionStatusEx` look at each place for an answer before they take a packet, and `DuplicateHandle` does before it makes a handle. If a place isn't there, the program has an exception, and nothing is lost.

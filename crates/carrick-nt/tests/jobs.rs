@@ -1,7 +1,6 @@
 //! Jobs: programs that end with the last handle of what holds them together. What the guest kernel's own tests can't show: that programs really end, and what each of them hears.
 //!
-//! Real Windows is asked by `child_ends.exe`. **Until its recording is there, two answers here are guesses:** with which code a program ends that its job has ended, and what one hears who puts a
-//! program into the same job again. Both are one constant each, here and in the kernel.
+//! `child_ends.json` has what Windows says, and `windows.rs` compares it.
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 mod common;
 #[macro_use]
@@ -14,10 +13,8 @@ use carrick_wire::bytes_of;
 use common::*;
 use ours::*;
 
-/// Waits for `child_ends.json`.
+/// Windows says so (`child_ends.json`).
 const ENDED_BY_ITS_JOB: u64 = 0;
-/// The same.
-const IS_IN_IT_ALREADY: NtStatus = NtStatus::STATUS_ACCESS_DENIED;
 
 /// Where a program finds the limits that its calls say.
 const LIMITS: u64 = DATA + 4 * PAGE as u64;
@@ -240,7 +237,7 @@ fn who_can_be_put_into_a_job() {
             (joins(JOB, THREAD_OF_IT), another_kind),
             (joins(CHILD, CHILD), another_kind),
             (joins(JOB, CHILD), good),
-            (joins(JOB, CHILD), (IS_IN_IT_ALREADY, "it's in it already")),
+            (joins(JOB, CHILD), (GOOD_CALL, "it's in it already")),
             (is_in(CHILD, JOB), good),
             (is_in(CHILD, OTHER), good),
             (ends(CHILD, 5), good),

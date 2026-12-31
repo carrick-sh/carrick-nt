@@ -5,14 +5,14 @@ use carrick::{How, LaunchSpec, Machine, Stdio};
 use carrick_conformance_nt::{
     comparator::{ExecutionObservation, ReceiptComparator},
     programs::{
-        ADAPTERS, ADDRESS_RULES, ADDRESS_WAITS, CALLS_FIRST, CAUGHT_ENDS, CHILD_LISTS, CHILD_RULES,
-        COMPLETION_PORT, CONDITION_WAITS, ECHO_CMDLINE_ENV, END_ASKS, END_BREAKS, END_EDGES,
-        ENDS_BELOW, ENVIRONMENT_RULES, EXCEPTIONS, FAULTS, FILE_OPENS, FIRST_CALLS, HANDLER_EDGES,
-        HANDLER_ENDS, HANDLER_LOOKS, HANDLER_RULES, HEAP_RULES, HELLO_CONSOLE, Kept, LAST_WORDS,
-        LATE_WAKES, LEFT_BEHIND, LEFT_TO_RUN, LEFT_TWICE, LIBRARY_NAMES, LIST_FAILS, LOCAL_BLOCKS,
-        MEMORY_PAGES, MORE_ANSWERS, MUTEX_EDGES, NAMED_PIPES, NAMED_PIPES_MORE, NODE_CPUS,
-        NODE_MORE, NODE_NAMES, NODE_PRINTS, NODE_READS, NODE_REGISTRY, NODE_SMALL, NODE_SPENDS,
-        NULL_DEVICE, ODD_UNWINDS, ONE_AT_A_TIME, OWN_CODE, PIPE_HANDLES, PIPE_RULES,
+        ADAPTERS, ADDRESS_RULES, ADDRESS_WAITS, CALLS_FIRST, CAUGHT_ENDS, CHILD_ENDS, CHILD_LISTS,
+        CHILD_RULES, COMPLETION_PORT, CONDITION_WAITS, ECHO_CMDLINE_ENV, END_ASKS, END_BREAKS,
+        END_EDGES, ENDS_BELOW, ENVIRONMENT_RULES, EXCEPTIONS, FAULTS, FILE_OPENS, FIRST_CALLS,
+        HANDLER_EDGES, HANDLER_ENDS, HANDLER_LOOKS, HANDLER_RULES, HEAP_RULES, HELLO_CONSOLE, Kept,
+        LAST_WORDS, LATE_WAKES, LEFT_BEHIND, LEFT_TO_RUN, LEFT_TWICE, LIBRARY_NAMES, LIST_FAILS,
+        LOCAL_BLOCKS, MEMORY_PAGES, MORE_ANSWERS, MUTEX_EDGES, NAMED_PIPES, NAMED_PIPES_MORE,
+        NODE_CPUS, NODE_MORE, NODE_NAMES, NODE_PRINTS, NODE_READS, NODE_REGISTRY, NODE_SMALL,
+        NODE_SPENDS, NULL_DEVICE, ODD_UNWINDS, ONE_AT_A_TIME, OWN_CODE, PIPE_HANDLES, PIPE_RULES,
         PIPES_AND_WORDS, RETURNS, RUNTIME_CALLS, RUST_ASKS, RUST_NAMES, SECTION_WAITS, SLOT_ENDS,
         SLOT_EXITS, SLOT_FREES, SLOT_LEAVES, SLOT_OTHERS, SLOT_SETS, SMALL_ANSWERS, START_INFO,
         START_STATE, STEP_EDGES, TEXT_FLAGS, TEXT_RULES, THREAD_RULES, THREAD_STOPS, TIMER_RULES,
@@ -2412,6 +2412,60 @@ fn a_server_alone_hears_what_windows_says() {
         // Then it needs a wait with an `OVERLAPPED`, and has none.
         assert_eq!(ours, theirs + NEXT + "a wait is missing: error 1\r\n");
         assert_eq!((its.end.how, its.end.code), (How::Exited, 9));
+        nothing_is_left(machine);
+    })
+}
+/// The part of `child_ends.exe` with this letter, as far as `which` takes it. It also starts itself.
+fn child_ends(machine: &Machine, letter: &str, which: fn(&str) -> String) -> [String; 2] {
+    let its = run(machine, with_a_word(&CHILD_ENDS, letter));
+    let ours = String::from_utf8(its.stdout.bytes).expect("a text");
+    let theirs = recorded("child_ends").decode_stdout();
+    let theirs = String::from_utf8(theirs.expect("what Windows wrote")).expect("a text");
+    [ours, theirs].map(|text| which(&text))
+}
+/// Who is in a job, who ends with it, with which code, and which limits there are. Windows started the program inside of a job, and nobody does that here.
+#[test]
+fn jobs_are_as_on_windows() {
+    alone(|| {
+        let machine = machine(2);
+        let until_the_names = |text: &str| {
+            let its = text.split("NeedCurrentDirectory").next();
+            its.expect("at least nothing").to_string()
+        };
+        let [ours, theirs] = child_ends(&machine, "j", until_the_names);
+        let at_first = |is| format!("this program is in somebody's job at its start: {is}\r\n");
+        let ours = ours.strip_prefix(&at_first("no")).expect("nobody's");
+        let theirs = theirs.strip_prefix(&at_first("yes")).expect("somebody's");
+        assert!(theirs.lines().count() > 80, "nothing is compared");
+        assert_eq!(ours, theirs, "what Windows says of jobs");
+
+        // Each wrong handle, and none at all.
+        let about_jobs = |text: &str| {
+            let its = text
+                .lines()
+                .filter(|line| line.contains("JobObject for") || line.contains("ToJobObject with"));
+            its.flat_map(|line| [line, "\n"]).collect()
+        };
+        let [ours, theirs] = child_ends(&machine, "x", about_jobs);
+        assert_eq!(theirs.lines().count(), 6, "nothing is compared");
+        assert_eq!(ours, theirs, "a wrong handle, or none");
+        nothing_is_left(machine);
+    })
+}
+#[test]
+fn a_program_is_looked_for_as_on_windows() {
+    alone(|| {
+        let machine = machine(1);
+        let the_question = |text: &str| {
+            let its = text
+                .lines()
+                .skip_while(|line| !line.starts_with("NeedCurrentDirectory"));
+            let its = its.take_while(|line| !line.starts_with("the name of"));
+            its.flat_map(|line| [line, "\n"]).collect()
+        };
+        let [ours, theirs] = child_ends(&machine, "n", the_question);
+        assert_eq!(theirs.lines().count(), 24, "nothing is compared");
+        assert_eq!(ours, theirs, "where a program is looked for");
         nothing_is_left(machine);
     })
 }

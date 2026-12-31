@@ -148,9 +148,8 @@ impl Jobs {
             }
             let mut came_in = all[0].how().is_ok();
             if !it_ends {
-                let other = all[2].how().is_ok();
-                assert!(!(came_in && other), "it has come in twice");
-                came_in |= other
+                // Both hear yes if both come early enough. It's told once all the same.
+                came_in |= all[2].how().is_ok()
             }
             let told = program.signal().with(&mut cx.at, |its, _| its.code);
             let tells = came_in.then_some(ENDED_BY_ITS_JOB);

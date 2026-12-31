@@ -344,6 +344,7 @@ fn test_guest_dlls_architecture_and_exports() {
             "LocalAlloc",
             "LocalFree",
             "MultiByteToWideChar",
+            "NeedCurrentDirectoryForExePathW",
             "OpenProcess",
             "PeekNamedPipe",
             "PostQueuedCompletionStatus",

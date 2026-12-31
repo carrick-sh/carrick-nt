@@ -25,10 +25,8 @@ use carrick_sync::{At, Drain, Law, Level, Locked, ObjectL, Top};
 use carrick_wire::{check, received, wrong};
 use core::{mem, ptr};
 
-/// What a program ends with that its job has ended. Microsoft's pages don't say it. **Our own guess, until `child_ends.json` is there.**
+/// What a program ends with that its job has ended (`child_ends.json`). Microsoft's pages don't say it.
 pub(crate) const ENDED_BY_ITS_JOB: NtStatus = NtStatus::STATUS_SUCCESS;
-/// What one hears who puts a program into a job in which it is already. The same.
-const IS_IN_IT_ALREADY: NtStatus = NtStatus::STATUS_ACCESS_DENIED;
 
 /// Which job it is. The kernel finds its entry with this, in the list of a program.
 ///
@@ -81,11 +79,12 @@ enum By {
     /// Its maker is in the job. Then the job may have the limit that such a program stays out.
     ItsMaker,
 }
-/// What a job says to a new program.
+/// What a job says to whoever puts a program into it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Comes {
     In,
-    StaysOut,
+    /// Nothing changes. It's in the job already, or it's a new program and has to stay out.
+    StaysAsItIs,
 }
 pub(crate) struct Job<S: Sys> {
     inside: Locked<Inside<S>, ObjectL, S>,
@@ -170,7 +169,7 @@ impl<S: Sys> Job<S> {
             let stays_out =
                 its.limits.has(JobLimits::CHILDREN_LEAVE) || wrong!(AChildStaysOutOfItsMakersJob);
             if by == By::ItsMaker && stays_out {
-                return Ok(Comes::StaysOut);
+                return Ok(Comes::StaysAsItIs);
             }
             if its.is == Is::Closed && !wrong!(AClosedJobTakesPrograms) {
                 return match by {
@@ -178,12 +177,17 @@ impl<S: Sys> Job<S> {
                     By::ItsMaker if its.limits.has(JobLimits::ENDS_ALL) => {
                         Err(NtStatus::STATUS_PROCESS_IS_TERMINATING)
                     }
-                    By::ItsMaker => Ok(Comes::StaysOut),
+                    By::ItsMaker => Ok(Comes::StaysAsItIs),
                     By::Asked => Err(NtStatus::STATUS_INVALID_HANDLE),
                 };
             }
             if its.all.get(&number).is_some() {
-                return Err(IS_IN_IT_ALREADY);
+                // Windows says yes, and it counts once (`child_ends.json`).
+                return if wrong!(NobodyGoesIntoAJobTwice) {
+                    Err(NtStatus::STATUS_ACCESS_DENIED)
+                } else {
+                    Ok(Comes::StaysAsItIs)
+                };
             }
             let before = its.all.insert(room, number, member);
             check(before.is_none(), "a program is in a job twice");
@@ -291,7 +295,7 @@ impl<'a, S: Sys> Joining<'a, S> {
                     .map_err(Err)?
                 {
                     Comes::In => Step::IsListed(listed),
-                    Comes::StaysOut => return Err(Ok(())),
+                    Comes::StaysAsItIs => return Err(Ok(())),
                 }
             }
             Step::IsListed((room, taken)) => {

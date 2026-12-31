@@ -34,7 +34,7 @@ pub unsafe extern "system" fn CreateJobObjectW(security: GuestVa, name: GuestVa)
         NtStatus::STATUS_NOT_IMPLEMENTED
     };
     if says(status) != 0 {
-        // Windows says that there was none with this name before, also if it has none, as for a semaphore. We have seen it in the first try of `child_ends.exe`.
+        // Windows says that there was none with this name before, also if it has none, as for a semaphore (`child_ends.json`).
         SetLastError(Win32Error::NONE)
     }
     marked(security, job)
@@ -60,7 +60,7 @@ fn knows(class: i32) -> Result<(), Win32Error> {
 /// - Microsoft Learn: SetInformationJobObject function
 ///
 /// # Safety
-/// The record has to be there. Without it Windows ends the caller too: that is what the first try of `child_ends.exe` has shown.
+/// The record has to be there. Without it Windows ends the caller too, as the first try of `child_ends.exe` has shown (the runbook has it).
 #[no_mangle]
 pub unsafe extern "system" fn SetInformationJobObject(
     job: NtHandle,
