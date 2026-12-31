@@ -113,6 +113,8 @@ impl Win32Error {
     pub const OLD_WIN_VERSION: Self = Self(1150);
     /// WSAEAFNOSUPPORT (10047): there are no sockets of this address family.
     pub const SOCKETS_NO_FAMILY: Self = Self(10047);
+    /// WSAENETDOWN (10050): there is no network.
+    pub const SOCKETS_NO_NETWORK: Self = Self(10050);
     /// WSAEFAULT (10014): there is no place for the answer.
     pub const SOCKETS_FAULT: Self = Self(10014);
     /// WSAVERNOTSUPPORTED (10092): a program wants an older version of sockets than there is.

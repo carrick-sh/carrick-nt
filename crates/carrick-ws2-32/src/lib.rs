@@ -5,8 +5,8 @@
 #![cfg(windows)]
 #![no_std]
 
-use carrick_nt_abi::{SocketsBegin, SocketsVersion, Teb, Win32Error};
-use carrick_nt_user::{limits, speaks};
+use carrick_nt_abi::{GuestVa, SocketsBegin, SocketsVersion, Teb, Win32Error};
+use carrick_nt_user::{limits, no_name, speaks};
 use core::panic::PanicInfo;
 
 #[link(name = "ntdll", kind = "raw-dylib")]
@@ -79,6 +79,19 @@ pub extern "system" fn socket(_family: i32, _kind: i32, _protocol: i32) -> u64 {
     // SAFETY: each thread begins with its block there.
     unsafe { *last_error() = Win32Error::SOCKETS_NO_FAMILY }
     NONE
+}
+/// Says that there is no network, so that nobody has a name in it. Nothing is written.
+///
+/// Who calls it: c-ares, each time that somebody makes a resolver (`deps/cares/src/lib/ares_init.c` in Node v26.15.1). It looks for a domain in the name, and goes on without.
+///
+/// Citations:
+/// - Microsoft Learn: gethostname function
+#[no_mangle]
+pub extern "system" fn gethostname(to: GuestVa, room: i32) -> i32 {
+    // SAFETY: each thread begins with its block there.
+    unsafe { *last_error() = no_name(to, room) }
+    // "SOCKET_ERROR".
+    -1
 }
 fn last_error() -> *mut Win32Error {
     // SAFETY: each thread begins with its block there.

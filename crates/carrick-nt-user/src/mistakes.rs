@@ -531,4 +531,6 @@ carrick_wire::mistakes! {
     AnUrgentProgramStartsUrgentOnes => ["carrick-nt-user only_a_patient_program_hands_its_class_on" says "as others"];
     /// A program asks for a priority one step beyond the last one, and hears no. On Windows it gets the last one.
     NothingIsBeyondTheEnds => ["carrick-nt-user a_number_is_a_threads_priority" says "one step beyond"];
+    /// A program asks for the machine's name and has no place for it, and hears only of the network.
+    EveryPlaceHearsOfTheNetwork => ["carrick-nt-user a_machine_has_no_name" says "no place"];
 }
