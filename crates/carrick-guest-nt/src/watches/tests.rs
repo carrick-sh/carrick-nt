@@ -3,7 +3,7 @@
 extern crate std;
 use super::*;
 use crate::{
-    fake::{Processes, S, Shared},
+    fake::{Processes, S, Shared, plenty},
     memory::{self, Kept, Kind, Regions},
     regs::Parts,
     stops::{Question, Starts, Wish},
@@ -120,7 +120,7 @@ impl Shared for Sleep {
 }
 impl Sleep {
     fn sleeps(&self, cx: &mut Cx<'_, S>, at: UserVa) {
-        let regions: Kept<S> = Locked::new(Regions::none());
+        let regions: Kept<S> = Kept::new(plenty(&mut cx.at).expect("there is memory"));
         let (start, pages) = (at, Pages(1));
         let there = (VaRange { start, pages }, Protection::of(PageKind::Write));
         memory::put(cx, &regions, there, Some(Kind::Own)).expect("there is room");

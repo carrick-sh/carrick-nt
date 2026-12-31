@@ -2,7 +2,7 @@
 extern crate std;
 use super::*;
 use crate::{
-    fake::{Processes, S, Shared, somebody},
+    fake::{Processes, S, Shared, one_of_plenty, somebody},
     waits::{Came, Limit, Waitable, waits},
 };
 use carrick_kernel::{Cx, Finding, Kinds};
@@ -64,8 +64,10 @@ impl Shared for OurTimers {
         };
         let new = |cx: &mut Cx<'_, S>| {
             let container = cx.process().container().clone();
+            let taken = one_of_plenty(&mut cx.at)?;
             let new = Timer::new(&self.nt, &mut cx.at, container, After::IsReset)?;
-            let new = new.map(|its| Ref::new(&mut cx.at, &self.nt.waitables, Waitable::of(its)));
+            let new =
+                new.map(|its| Ref::new(&mut cx.at, &self.nt.waitables, Waitable::of(its, taken)));
             new.transpose()
         };
         let [first, every] = [first, every].map(|its| Duration::from_millis(its.into()));

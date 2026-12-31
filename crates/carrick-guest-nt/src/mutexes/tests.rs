@@ -6,7 +6,7 @@
 extern crate std;
 use super::*;
 use crate::{
-    fake::{Processes, S, Shared},
+    fake::{Processes, S, Shared, one_of_plenty, plenty},
     waits::{After, Came, Is, Limit, waits},
 };
 use carrick_kernel::{Kill, Kinds, Process};
@@ -92,11 +92,12 @@ impl Threads {
     fn objects(&'static self, cx: &mut Cx<'_, S>) -> Result<Vec<Ref<Waitable<S>>>, TakeError> {
         let mut all = self.objects.lock().expect("nobody failed");
         if all.is_empty() {
+            let [first, second, third, fourth] = [(); 4].map(|()| one_of_plenty(&mut cx.at));
             for its in [
-                made(&mut cx.at, None)?.0,
-                made(&mut cx.at, None)?.0,
-                Waitable::event(Is::NotSet, After::IsReset),
-                Waitable::event(Is::NotSet, After::Stays),
+                made(&mut cx.at, None, first?)?.0,
+                made(&mut cx.at, None, second?)?.0,
+                Waitable::event(Is::NotSet, After::IsReset, third?),
+                Waitable::event(Is::NotSet, After::Stays, fourth?),
             ] {
                 all.push(Ref::new(&mut cx.at, &self.all, its)?)
             }
@@ -196,7 +197,8 @@ impl Shared for Threads {
             }),
             TAKES_MANY => {
                 for _ in 0..u32::from(which[0]) * 100 {
-                    let (its, entry) = made(&mut cx.at, Some(itself.number))?;
+                    let taken = one_of_plenty(&mut cx.at)?;
+                    let (its, entry) = made(&mut cx.at, Some(itself.number), taken)?;
                     let its = Ref::new(&mut cx.at, &self.all, its)?;
                     let entry = entry.expect("it has an owner");
                     itself.has(&mut cx.at, &its, entry)
@@ -204,8 +206,9 @@ impl Shared for Threads {
             }
             GETS_NO_HANDLE => {
                 let all = Locked::new(Handles::full());
+                let among = plenty(&mut cx.at)?;
                 let new = (
-                    Room::new(&mut cx.at)?,
+                    Room::new(&mut cx.at, &among).expect("there is plenty"),
                     Object::Waitable(these[0].clone(), None),
                 );
                 let its = gets_a_handle(&mut cx.at, &all, itself, new, Some(&these[0]));

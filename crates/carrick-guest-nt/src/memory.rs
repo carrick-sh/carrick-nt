@@ -12,6 +12,7 @@
 //!
 //! [`Space::change`]: carrick_mem::Space::change
 use crate::{
+    budget::{Amount, Budget, NoRecord, Taken},
     door::{self, Early},
     nt::NtThread,
     regs::{Call, NtRegs},
@@ -19,11 +20,11 @@ use crate::{
 use carrick_arch::{Access, Arch, PAGE, Pages, Rights, UserVa, VaRange};
 use carrick_kernel::Cx;
 use carrick_mem::{
-    AccessError, Allowed, Map, MapError, Mapped, Mappings, Mark, NewMapping, Shows, Sys, Transfer,
-    Vacant,
+    AccessError, Allowed, Map, MapError, Mapped, Mappings, Mark, NewMapping, Ref, Shows, Sys,
+    Transfer, Vacant,
 };
 use carrick_nt_abi::{BadProtection, MemoryInformation, NtStatus, PageKind, Protection};
-use carrick_sync::{At, ChangeL, Current, Law, Level, Locked, ObjectL};
+use carrick_sync::{At, ChangeL, Current, Law, Level, Locked, MayAllocate, ObjectL};
 use carrick_wire::{check, index, laid_out, low_half, record, sent, wrong};
 use core::{mem::offset_of, ops::ControlFlow};
 
@@ -82,9 +83,37 @@ pub(crate) struct Region {
     kind: Kind,
     colour: Colour,
 }
-type All<S> = Map<UserVa, Region, S>;
-/// Memory for one more.
-pub(crate) type Room<S> = Vacant<UserVa, Region, S>;
+/// A region in its process's list.
+struct Entry<S: Sys> {
+    region: Region,
+    _taken: Taken<S>,
+}
+type All<S> = Map<UserVa, Entry<S>, S>;
+/// Room for one more.
+pub(crate) struct Room<S: Sys> {
+    memory: Vacant<UserVa, Entry<S>, S>,
+    taken: Taken<S>,
+}
+impl<S: Sys> Room<S> {
+    pub(crate) fn new<H: MayAllocate>(
+        at: &mut At<'_, H>,
+        regions: &Kept<S>,
+    ) -> Result<Room<S>, NoRecord> {
+        let taken = Budget::takes(
+            &regions.among,
+            if wrong!(ARegionCountsForNobody) {
+                Amount::NONE
+            } else {
+                Amount::ONE
+            },
+        )?;
+        let memory = Vacant::new(at)?;
+        Ok(Room { memory, taken })
+    }
+}
+/// What a region has left behind. It goes after the change.
+#[expect(dead_code, reason = "it's dropped")]
+pub(crate) struct Gone<S: Sys>(Vacant<UserVa, Entry<S>, S>, Entry<S>);
 /// A process's regions, by their first page. Nobody changes them but in the [`Space::change`](carrick_mem::Space::change) that changes the
 /// pages too.
 pub(crate) struct Regions<S: Sys>(All<S>);
@@ -92,17 +121,37 @@ impl<S: Sys> Law for Regions<S> {
     /// Nobody waits for one.
     fn settle<L: Level>(&mut self, _: &mut At<'_, L>) {}
 }
-pub(crate) type Kept<S> = Locked<Regions<S>, ObjectL, S>;
+/// The same, for whoever may change them.
+pub(crate) struct Kept<S: Sys> {
+    all: Locked<Regions<S>, ObjectL, S>,
+    /// Each of them counts here.
+    among: Ref<Budget<S>>,
+}
+impl<S: Sys> Kept<S> {
+    /// None yet.
+    pub(crate) fn new(among: Ref<Budget<S>>) -> Kept<S> {
+        let all = Locked::new(Regions::none());
+        Kept { all, among }
+    }
+    pub(crate) fn with<H: Level, R>(
+        &self,
+        at: &mut At<'_, H>,
+        what: impl FnOnce(&mut Regions<S>, &mut At<'_, ObjectL>) -> R,
+    ) -> R {
+        self.all.with(at, what)
+    }
+}
 impl<S: Sys> Regions<S> {
     pub(crate) fn none() -> Self {
         Regions(Map::default())
     }
     /// The region that has this page.
     fn of(&self, page: UserVa) -> Option<(VaRange, Region)> {
-        let (start, region) = self.0.up_to(&page)?;
+        let (start, entry) = self.0.up_to(&page)?;
+        let region = entry.region;
         let (start, pages) = (*start, region.pages);
         let all = VaRange { start, pages };
-        (page.get() < all.end()).then_some((all, *region))
+        (page.get() < all.end()).then_some((all, region))
     }
     /// The region that has all of these.
     fn with_all(&self, pages: VaRange) -> Result<(VaRange, Region), NtStatus> {
@@ -112,6 +161,15 @@ impl<S: Sys> Regions<S> {
             return Err(NtStatus::STATUS_CONFLICTING_ADDRESSES);
         }
         Ok(its)
+    }
+    /// What was there before.
+    fn adds(&mut self, room: Room<S>, start: UserVa, region: Region) -> Option<Entry<S>> {
+        let Room { memory, taken } = room;
+        let its = Entry {
+            region,
+            _taken: taken,
+        };
+        self.0.insert(memory, start, its)
     }
     /// One that neither neighbour has.
     fn colour(&self, new: VaRange) -> Colour {
@@ -174,7 +232,7 @@ pub(crate) fn comes<S: Sys>(
         colour,
     };
     if !wrong!(ARegionIsForgotten) || kind != Kind::Own {
-        let before = regions.with(at, |its, _| its.0.insert(room, pages.start, region));
+        let before = regions.with(at, |its, _| its.adds(room, pages.start, region));
         check(before.is_none(), "two regions begin at the same page");
     }
     Ok(())
@@ -185,13 +243,13 @@ pub(crate) fn goes<S: Sys>(
     at: &mut At<'_, ChangeL>,
     me: &Current<'_, S>,
     pages: VaRange,
-) -> Result<Option<Room<S>>, MapError> {
+) -> Result<Option<Gone<S>>, MapError> {
     all.unmap(at, me, pages)?;
     if wrong!(ARegionStays) {
         return Ok(None);
     }
     let entry = regions.with(at, |its, _| its.0.take(&pages.start));
-    Ok(entry.map(|(room, _)| room))
+    Ok(entry.map(|(memory, entry)| Gone(memory, entry)))
 }
 /// A part of the program has its own protection, now that its bytes are there.
 pub(crate) fn becomes_ready<S: Sys>(
@@ -203,6 +261,13 @@ pub(crate) fn becomes_ready<S: Sys>(
     cx.space
         .change(at, me, |all, at| allow(all, at, me, pages, its))
 }
+/// For a program that begins: it can't.
+fn no_room(why: NoRecord) -> MapError {
+    match why {
+        NoRecord::Full => MapError::NoMemory,
+        NoRecord::Take(why) => why.into(),
+    }
+}
 /// A part of the program as it begins: the first of a region, or the next.
 pub(crate) fn put<S: Sys>(
     cx: &mut Cx<'_, S>,
@@ -210,10 +275,14 @@ pub(crate) fn put<S: Sys>(
     (pages, its): (VaRange, Protection),
     begins: Option<Kind>,
 ) -> Result<(), MapError> {
-    let room = Room::new(&mut cx.at)?;
+    // Only the next part of one needs no room.
+    let room = match begins {
+        Some(_) => Some(Room::new(&mut cx.at, regions).map_err(no_room)?),
+        None => None,
+    };
     let (at, me) = (&mut cx.at, &cx.me);
     cx.space.change(at, me, |all, at| {
-        let Some(kind) = begins else {
+        let (Some(kind), Some(room)) = (begins, room) else {
             return goes_on((all, regions), at, me, pages, its);
         };
         let made_with = match kind {
@@ -241,7 +310,7 @@ pub(crate) fn shows<S: Sys>(
     let made_with = Protection::of(PageKind::Read);
     let [colour, ..] = Colour::ALL;
     let new = mapping(colour.mark(made_with));
-    let room = Room::new(&mut cx.at)?;
+    let room = Room::new(&mut cx.at, regions).map_err(no_room)?;
     let pages = Pages(1);
     let (at, me) = (&mut cx.at, &cx.me);
     cx.space.change(at, me, |all, at| {
@@ -252,7 +321,7 @@ pub(crate) fn shows<S: Sys>(
             kind: Kind::Clock,
             colour,
         };
-        let before = regions.with(at, |its, _| its.0.insert(room, page, region));
+        let before = regions.with(at, |its, _| its.adds(room, page, region));
         check(before.is_none(), "the program is empty");
         Ok(())
     })
@@ -276,8 +345,8 @@ fn goes_on<S: Sys>(
         some_pages(region.colour.mark(its), rights(its)),
     )?;
     regions.with(at, |all, _| {
-        if let Some(region) = all.0.get_mut(&before.start) {
-            region.pages.0 = region.pages.0.saturating_add(pages.pages.0)
+        if let Some(entry) = all.0.get_mut(&before.start) {
+            entry.region.pages.0 = entry.region.pages.0.saturating_add(pages.pages.0)
         }
     });
     Ok(())
@@ -477,8 +546,8 @@ fn reserve<S: Sys>(
         from.and_then(|from| pages_of(from, bytes.checked_add(place.checked_sub(from)?)?))
     };
     let its = its.ok_or(INVALID)?;
-    let room = Room::new(&mut cx.at)?;
     let regions = &me.process.regions;
+    let room = Room::new(&mut cx.at, regions)?;
     let (at, me) = (&mut cx.at, &cx.me);
     let done = cx.space.change(at, me, |all, at| {
         let its = if place == 0 {
@@ -939,7 +1008,7 @@ pub(crate) fn compared<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>) -> Result<(
             let region = regions.with(at, |its, _| {
                 its.0
                     .starting_at(&from)
-                    .map(|(start, its)| (*start, its.pages))
+                    .map(|(start, its)| (*start, its.region.pages))
             });
             let Some((start, pages)) = region else { break };
             taken = taken.saturating_add(pages.0);

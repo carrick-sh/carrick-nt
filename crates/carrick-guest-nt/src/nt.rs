@@ -1,11 +1,12 @@
 //! What the kernel knows of NT: how a program starts, and how it ends.
 use crate::{
+    budget::{Amount, Budget, NoRecord},
     clock::Face,
     door, exception,
     files::{CurrentFolder, File},
     handlers::Handlers,
     load,
-    memory::{self, Regions},
+    memory::{Kept, Regions},
     mutexes::{Itself, Known, Session},
     objects::{GoesAlong, Handles, MayEnd, Object, Room},
     pipes::{AllPipes, By, ReadEnd, WriteEnd},
@@ -46,6 +47,8 @@ pub struct Nt<S: Sys> {
     pub(crate) questions: Pool<Question<S>>,
     /// One for each container.
     pub(crate) sessions: Pool<Session<S>>,
+    /// Two for each container.
+    pub(crate) budgets: Pool<Budget<S>>,
     pub(crate) known: Pool<Known<S>>,
     pub(crate) numbers: Locked<Numbers<S>, ObjectL, S>,
     /// Each that runs is in a CPU's clock, and [`Personality::audit`] shows it there.
@@ -67,6 +70,7 @@ impl<S: Sys> Nt<S> {
             shares: Pool::new::<S>(),
             questions: Pool::new::<S>(),
             sessions: Pool::new::<S>(),
+            budgets: Pool::new::<S>(),
             known: Pool::new::<S>(),
             numbers: Locked::new(Numbers::none()),
             timers: Pool::listed::<S, _>(at)?,
@@ -80,9 +84,19 @@ impl<S: Sys> Nt<S> {
     pub(crate) fn new_program(
         &'static self,
         at: &mut At<'_, Top>,
-    ) -> Result<(Ref<Waitable<S>>, ThreadNr), TakeError> {
+        among: &Ref<Budget<S>>,
+    ) -> Result<(Ref<Waitable<S>>, ThreadNr), NoRecord> {
+        let taken = Budget::takes(
+            among,
+            if wrong!(AProgramCountsForNobody) {
+                Amount::NONE
+            } else {
+                Amount::ONE
+            },
+        )?;
         let (number, share) = self.new_number(at)?;
-        let object = Ref::new(at, &self.waitables, Waitable::process(number, share))?;
+        let object = Waitable::process(number, share, taken);
+        let object = Ref::new(at, &self.waitables, object)?;
         Ok((object, number))
     }
     /// It has no thread yet. A function of its own, because each part of it is on the stack before it's in its place.
@@ -91,8 +105,8 @@ impl<S: Sys> Nt<S> {
         &'static self,
         at: &mut At<'_, Top>,
         has: BeginsWith<S>,
-    ) -> Result<Ref<NtProcess<S>>, TakeError> {
-        let (object, number) = self.new_program(at)?;
+    ) -> Result<Ref<NtProcess<S>>, NoRecord> {
+        let (object, number) = self.new_program(at, &has.session.records)?;
         let process = NtProcess {
             kind: self,
             object,
@@ -100,18 +114,18 @@ impl<S: Sys> Nt<S> {
             handles: Locked::new(Handles::none()),
             handlers: Locked::new(Handlers::none()),
             tables: Locked::new(Tables::none()),
-            regions: Locked::new(Regions::none()),
-            clock: has.clock,
-            session: has.session,
+            regions: Kept::new(has.session.records.clone()),
             ending: Locked::new(Ending::NOT_YET),
             busy: Locked::new(Busy::FIRST),
-            turn: turns::new(at, &self.waitables)?,
+            turn: turns::new(at, &self.waitables, &has.session)?,
+            clock: has.clock,
+            session: has.session,
             image: has.image,
             folder: Locked::new(CurrentFolder::FIRST),
             moved: Locked::new(Moved::default()),
             exceptions: has.exceptions,
         };
-        Ref::new(at, &self.processes, process)
+        Ok(Ref::new(at, &self.processes, process)?)
     }
     /// A program with its first thread, whoever starts it. It gets `its` handles last. If there is no room for it, they are still there, so the caller can give them back in portions.
     pub(crate) fn begins(
@@ -119,7 +133,7 @@ impl<S: Sys> Nt<S> {
         at: &mut At<'_, Top>,
         has: BeginsWith<S>,
         its: &mut Handles<S>,
-    ) -> Result<Begun<S>, TakeError>
+    ) -> Result<Begun<S>, NoRecord>
     where
         <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
     {
@@ -138,12 +152,17 @@ impl<S: Sys> Nt<S> {
         at: &mut At<'_, Top>,
         has: BeginsWith<S>,
         its: &mut Handles<S>,
-    ) -> Result<WithAThread<S>, TakeError> {
+    ) -> Result<WithAThread<S>, NoRecord> {
         if wrong!(TheHandlesGoAtOnce) {
             drop(core::mem::replace(its, Handles::none()))
         }
         let process = self.new_process(at, has)?;
-        let (object, number) = self.new_thread(at, Starts::AtOnce, &process.object)?;
+        let (object, number) = self.new_thread(
+            at,
+            Starts::AtOnce,
+            &process.object,
+            &process.session.records,
+        )?;
         let thread = NtThread {
             process: process.clone(),
             object,
@@ -199,10 +218,11 @@ where
         what: &Launch<S>,
     ) -> Result<Roles<S>, StartError> {
         let start = Start::of(&what.payload).ok_or(StartError::BadProgram)?;
-        let mut its = first_handles(at, what)?;
+        let session = Session::new(self, at)?;
+        let mut its = first_handles(at, what, &session.records)?;
         let has = BeginsWith {
             clock: self.clocks.new_page(at)?,
-            session: Ref::new(at, &self.sessions, Session::new())?,
+            session,
             image: what.image.and_then(|image| Node::root_of(image).ok()),
             exceptions: start.exceptions,
         };
@@ -219,7 +239,11 @@ where
 /// What a program has from its first step on: its input, its output, and one for errors. All three go along to a program that it starts
 /// (`pipe_handles.json`).
 #[inline(never)]
-fn first_handles<S: Sys>(at: &mut At<'_, Top>, what: &Launch<S>) -> Result<Handles<S>, StartError> {
+fn first_handles<S: Sys>(
+    at: &mut At<'_, Top>,
+    what: &Launch<S>,
+    among: &Ref<Budget<S>>,
+) -> Result<Handles<S>, StartError> {
     let [input, out, error] = what.stdio.clone();
     let mut handles = Handles::none();
     for (object, its) in [
@@ -227,7 +251,7 @@ fn first_handles<S: Sys>(at: &mut At<'_, Top>, what: &Launch<S>) -> Result<Handl
         (Object::Output(out), NtHandle::FIRST_OUTPUT),
         (Object::Output(error), NtHandle::FIRST_ERROR),
     ] {
-        let added = handles.add_marked(Room::new(at)?, object, GoesAlong::Yes);
+        let added = handles.add_marked(Room::new(at, among)?, object, GoesAlong::Yes);
         check(added == Ok(its), "a program begins with other handles");
     }
     Ok(handles)
@@ -379,7 +403,7 @@ pub(crate) struct NtProcess<S: Sys> {
     /// Where the code is that it has written itself.
     pub(crate) tables: Locked<Tables<S>, ObjectL, S>,
     /// Which addresses belong together. Nobody changes them but in a change of its space.
-    pub(crate) regions: memory::Kept<S>,
+    pub(crate) regions: Kept<S>,
     /// Its container's page with the time.
     pub(crate) clock: ClockMemory<S, Face>,
     /// All programs of its container have the same one.

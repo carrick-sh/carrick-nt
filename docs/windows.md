@@ -220,7 +220,7 @@ How a pipe fills up, when a write is over, and what each end hears of the other 
 - **`CreateProcessW` takes only what Go and Rust use.** These say that nobody has written them, error 1: a call without the program's name, a flag other than `CREATE_UNICODE_ENVIRONMENT` and `EXTENDED_STARTUPINFO_PRESENT`, a security descriptor, a field of `STARTUPINFOW` other than the three handles, and variables that aren't in UTF-16. The desktop and the title are left alone: there are no windows here.
 - **A new program has three standard handles only if its maker names them or lets all marked handles go along.** If a maker names none (`STARTF_USESTDHANDLES`), and no handle goes along or there is a list, Windows gives the new one copies of the maker's own three, under other numbers (`child_lists.json`). Here `CreateProcessW` says that nobody has written it, error 1. Go always names them.
 - **The variables of a new program have at most 524,288 units together.** Whoever gives more hears error 8. All that a program is told has to fit into 1 MiB.
-- **A container has no limit of its own for how many programs run in it.** Only the memory that they take has one.
+- **A container has room for 65,536 records of the kernel's, all of its programs and all kinds together.** Our kernel keeps them in its own memory, so there is a limit, and the number is our own. A handle is one record, and so are what it belongs to, a name, a region of memory, a vectored handler and a function table. So an event or an open file has two, a mutex with a name three, a pipe or a thread five with its handles, and a small program about fourteen. A program that wants one more hears `ERROR_NO_SYSTEM_RESOURCES`, and for a handler or a table only that there is none. It goes on. Once something is closed there's room again. Other containers have their own room.
 - **A program's threads can run on every CPU of the machine.** Nobody can change that yet, so `GetProcessAffinityMask` gives the same set twice.
 - **`SetProcessPriorityBoost` says yes and changes nothing.** Our kernel has no such boost.
 - **`SetThreadPriority` says yes and changes nothing.** All threads get their turns alike. The kernel under us has no priorities yet.
@@ -245,11 +245,12 @@ How a pipe fills up, when a write is over, and what each end hears of the other 
 - **No file can be bound to a port.** Our files come later. Every packet is one that `PostQueuedCompletionStatus` has put in.
 - **The number of threads that a port lets run has no effect.** All that find a packet run. Nobody counts yet how many of a port's threads are running.
 - **Of several threads that wait, the one that has waited longest goes first.** Microsoft's page promises the one that came last, and Windows did so (`completion_port_threads.json`). The kernel under us has one queue for all waits, and it's in this order. Every packet reaches one thread all the same.
-- **A port holds 65,536 packets at most.** Microsoft names no limit. For one more `PostQueuedCompletionStatus` says `ERROR_NO_SYSTEM_RESOURCES`, as it does if the machine has no memory left.
+- **The ports of a container hold 65,536 packets at most, all of them together.** Microsoft names no limit. For one more `PostQueuedCompletionStatus` says `ERROR_NO_SYSTEM_RESOURCES`, as it does if the machine has no memory left.
 - **A port can't get a second handle.** It's closed with its handle, and whoever waits there hears of it. `DuplicateHandle` says that nobody has written it.
 
 ## Not asked yet
 We chose these, and real Windows may do something else.
+- What a program hears if Windows has no room for one more handle, event, thread, region or other record. Here it's `STATUS_INSUFFICIENT_RESOURCES` for all of them, which is `ERROR_NO_SYSTEM_RESOURCES`. Nobody has asked Windows either how many it has room for.
 - A list of attributes takes the handles only, and says error 50 for any other attribute, also for one that Windows has.
 - `GetQueuedCompletionStatus` and `GetQueuedCompletionStatusEx` look at each place for an answer before they take a packet, and `DuplicateHandle` does before it makes a handle. If a place isn't there, the program has an exception, and nothing is lost.
 - If the page for the list of `GetQueuedCompletionStatusEx` goes away while the call waits, the packet that it has just taken is lost, and the program has an exception. Only another thread of the program can take the page away.

@@ -4,6 +4,7 @@
 //! the place and adds what will be read. They are copied after that. So two threads never get the same bytes, and a long read lets others have
 //! their turn.
 use crate::{
+    budget::{Amount, Taken},
     door::{Early, OnTheStack, has_room, index_of, not_copied, probe_writable, range, says_how},
     life::since_1601,
     nt::{NtProcess, NtThread},
@@ -69,6 +70,7 @@ pub(crate) struct File<S: Sys> {
     is_the_drive: bool,
     path: PathOf,
     next: Locked<Place, ObjectL, S>,
+    _taken: Taken<S>,
 }
 impl<S: Sys> Pooled for File<S> {
     fn last(&mut self, _: &mut At<'_, Drain>) {}
@@ -430,6 +432,12 @@ where
         // Nobody can put one into an image for us.
         Kind::Link | Kind::Special => return Err(NtStatus::STATUS_FILE_CORRUPT_ERROR.into()),
     }
+    let session = &me.process.session;
+    let taken = session.takes(if wrong!(AFileCountsForNobody) {
+        Amount::NONE
+    } else {
+        Amount::ONE
+    })?;
     let file = File {
         node: its.node,
         attr: its.attr,
@@ -437,9 +445,10 @@ where
         is_the_drive: its.is_the_drive,
         path: its.path,
         next: Locked::new(Place(0)),
+        _taken: taken,
     };
     let file = Ref::new(&mut cx.at, &me.process.kind.files, file)?;
-    let room = HandleRoom::new(&mut cx.at)?;
+    let room = HandleRoom::new(&mut cx.at, &session.records)?;
     let all = &me.process.handles;
     let handle = all.with(&mut cx.at, |all, _| all.add(room, Object::File(file)))?;
     cx.regs().gives([handle.as_u64(), 0]);
@@ -458,7 +467,7 @@ where
 {
     let [how, ..] = call.first;
     let how = Opens::from_u32(low_half(how));
-    let room = HandleRoom::new(&mut cx.at)?;
+    let room = HandleRoom::new(&mut cx.at, &me.process.session.records)?;
     let all = &me.process.handles;
     let handle = all.with(&mut cx.at, |all, _| all.add(room, Object::Nothing(how)))?;
     cx.regs().gives([handle.as_u64(), 0]);

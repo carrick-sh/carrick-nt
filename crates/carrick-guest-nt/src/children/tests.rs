@@ -2,7 +2,7 @@
 extern crate std;
 use super::*;
 use crate::{
-    fake::{Processes, S, Shared},
+    fake::{Processes, S, Shared, plenty},
     memory::{Kept, Kind, Regions, put},
 };
 use carrick_arch::{PAGE, Pages, VaRange};
@@ -19,7 +19,7 @@ use std::{vec, vec::Vec};
 const AT: u64 = 0x10_0000;
 /// How many have come to the end of their looks.
 static DONE: AtomicU32 = AtomicU32::new(0);
-struct Lists(Kept<S>);
+struct Lists;
 /// Many parts without a byte, so the list alone has several pages.
 fn long() -> Vec<u8> {
     let at = UserVa::LOWEST;
@@ -48,7 +48,7 @@ fn long() -> Vec<u8> {
 }
 impl Shared for Lists {
     fn new(_: &Kinds<S>, _: &mut At<'_, Top>) -> Result<Self, TakeError> {
-        Ok(Lists(Locked::new(Regions::none())))
+        Ok(Lists)
     }
     fn does(&'static self, cx: &mut Cx<'_, S>, _: &[u8]) -> Result<(), StartError> {
         let all = long();
@@ -59,7 +59,8 @@ impl Shared for Lists {
             pages: its,
         };
         let write = Protection::of(PageKind::Write);
-        put(cx, &self.0, (pages, write), Some(Kind::Own))?;
+        let regions = Kept::new(plenty(&mut cx.at)?);
+        put(cx, &regions, (pages, write), Some(Kind::Own))?;
         let list = range(AT, all.len()).expect("in a program's half");
         let mut to = Transfer::new(&cx.space, list);
         let done = to.put_bytes(&mut cx.at, &cx.me, &all);
@@ -80,7 +81,7 @@ impl Shared for Lists {
         assert!(copied(cx, less).is_err(), "half of the last part is a part");
         assert_eq!(held(cx), before, "a refused copy still counts");
         // Nobody else gives back what the table of regions has.
-        let last = (self.0).with(&mut cx.at, |its, _| {
+        let last = regions.with(&mut cx.at, |its, _| {
             core::mem::replace(its, Regions::none())
         });
         drop(last);
@@ -98,10 +99,10 @@ fn a_copy_counts_for_its_container() {
     })
 }
 /// It has been ended already, and then goes through a list of handles for a new program that has only nulls.
-struct Nulls(Kept<S>);
+struct Nulls;
 impl Shared for Nulls {
     fn new(_: &Kinds<S>, _: &mut At<'_, Top>) -> Result<Self, TakeError> {
-        Ok(Nulls(Locked::new(Regions::none())))
+        Ok(Nulls)
     }
     fn does(&'static self, cx: &mut Cx<'_, S>, _: &[u8]) -> Result<(), StartError> {
         let pages = VaRange {
@@ -110,11 +111,13 @@ impl Shared for Nulls {
         };
         let write = Protection::of(PageKind::Write);
         // Nobody has written there, so all of it is null.
-        put(cx, &self.0, (pages, write), Some(Kind::Own))?;
+        let regions = Kept::new(plenty(&mut cx.at)?);
+        put(cx, &regions, (pages, write), Some(Kind::Own))?;
         let list = GuestVa::new(AT);
         let goes = |cx: &mut Cx<'_, S>, count| {
             let (ours, mut its) = (Locked::new(Handles::none()), Handles::none());
-            handles(cx, &ours, Along::Only { list, count }, &mut its)
+            let among = plenty(&mut cx.at)?;
+            handles(cx, &ours, Along::Only { list, count }, (&mut its, &among))
         };
         assert!(goes(cx, 2).is_ok(), "null in a list means nothing");
         cx.process().end(&mut cx.at, Kill::Asked);
@@ -122,7 +125,7 @@ impl Shared for Nulls {
             let is_heard = matches!(goes(cx, count), Err(Early::Dying));
             assert!(is_heard, "a null in the list is a step like any other")
         }
-        let last = (self.0).with(&mut cx.at, |its, _| {
+        let last = regions.with(&mut cx.at, |its, _| {
             core::mem::replace(its, Regions::none())
         });
         drop(last);

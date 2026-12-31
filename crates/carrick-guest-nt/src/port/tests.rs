@@ -1,10 +1,10 @@
 //! What no program can make happen for certain: several wait at one port already, and then something happens to it.
 extern crate std;
 use super::*;
-use crate::fake::{Processes, S, Shared, nobody_stops};
+use crate::fake::{Processes, S, Shared, nobody_stops, one_of_plenty, plenty};
 use carrick_kernel::Kinds;
 use carrick_ladder::{alone::alone, fake_cpu::FakeCpu};
-use carrick_mem::TakeError;
+use carrick_mem::{Pool, TakeError};
 use carrick_sync::Top;
 use carrick_wire::{StartError, Ticks};
 use std::{sync::Mutex, time::Duration, vec::Vec};
@@ -19,6 +19,8 @@ const CLOSES: u8 = 3;
 const WAITS_A_WHILE: u8 = 4;
 /// So many that there is no room for another one.
 const FILLS: u8 = 5;
+/// Nobody needs it any more. The machine wants everything back when it stops.
+const GOES: u8 = 6;
 const MANY: u32 = 200;
 const A_WHILE: Duration = Duration::from_millis(10);
 
@@ -26,15 +28,37 @@ const A_WHILE: Duration = Duration::from_millis(10);
 static CAME: Mutex<Vec<(u8, Option<u32>)>> = Mutex::new(Vec::new());
 /// Whose time was over.
 static LATE: Mutex<Vec<u8>> = Mutex::new(Vec::new());
-struct OnePort(Port<S>);
+/// There until somebody says [`GOES`]: a port, and a count for its packets.
+struct OnePort {
+    ports: Pool<Port<S>>,
+    its: Mutex<Option<Both>>,
+}
+type Both = (Ref<Port<S>>, Ref<Budget<S>>);
 impl Shared for OnePort {
     fn new(_: &Kinds<S>, _: &mut At<'_, Top>) -> Result<Self, TakeError> {
-        Ok(OnePort(Port::new()))
+        Ok(OnePort {
+            ports: Pool::new::<S>(),
+            its: Mutex::new(None),
+        })
     }
     fn does(&'static self, cx: &mut Cx<'_, S>, what: &[u8]) -> Result<(), StartError> {
-        let port = &self.0;
         let &[does, who] = what else {
             return Err(StartError::BadProgram);
+        };
+        if does == GOES {
+            drop(self.its.lock().expect("nobody failed").take());
+            return Ok(());
+        }
+        let both = self.its.lock().expect("nobody failed").clone();
+        let (port, count) = match both {
+            Some(both) => both,
+            None => {
+                let port = Port::new(one_of_plenty(&mut cx.at)?);
+                let port = Ref::new(&mut cx.at, &self.ports, port)?;
+                let both = (port, plenty(&mut cx.at)?);
+                *self.its.lock().expect("nobody failed") = Some(both.clone());
+                both
+            }
         };
         let packet = |bytes| Packet {
             key: 0,
@@ -49,7 +73,7 @@ impl Shared for OnePort {
                 } else {
                     Limit::After(A_WHILE)
                 };
-                match waits(cx, &nobody_stops(), port, limit) {
+                match waits(cx, &nobody_stops(), &port, limit) {
                     Ok(Got::Packet(packet, _)) => came(Some(packet.bytes)),
                     Ok(Got::Closed) => came(None),
                     Err(Early::Refused(NtStatus::STATUS_TIMEOUT)) => {
@@ -58,18 +82,18 @@ impl Shared for OnePort {
                     Err(_) => return Err(StartError::BadProgram),
                 }
             }
-            PUTS => assert!(port.put(&mut cx.at, packet(who.into())).is_ok()),
+            PUTS => assert!(port.put(&mut cx.at, &count, packet(who.into())).is_ok()),
             PUTS_MANY => {
                 for nth in 0..MANY {
-                    assert!(port.put(&mut cx.at, packet(nth)).is_ok())
+                    assert!(port.put(&mut cx.at, &count, packet(nth)).is_ok())
                 }
             }
             FILLS => {
-                let puts = || port.put(&mut cx.at, packet(0));
+                let puts = || port.put(&mut cx.at, &count, packet(0));
                 let has_room = std::iter::repeat_with(puts).take_while(|put| put.is_ok());
                 let most = usize::try_from(Port::<S>::MOST).expect("small");
                 assert_eq!(has_room.take(most + 1).count(), most, "another limit");
-                let full = port.put(&mut cx.at, packet(0));
+                let full = port.put(&mut cx.at, &count, packet(0));
                 assert!(matches!(full, Err(Refused::Full)), "it isn't full")
             }
             CLOSES => {
@@ -80,7 +104,7 @@ impl Shared for OnePort {
                     cx.breathe().expect("nobody kills it")
                 }
                 came(Some(stretches));
-                let late = port.put(&mut cx.at, packet(0));
+                let late = port.put(&mut cx.at, &count, packet(0));
                 assert!(matches!(late, Err(Refused::Closed)), "it's closed")
             }
             _ => unreachable!("no such byte"),
@@ -108,6 +132,7 @@ fn whoever_waits_is_let_go() {
         let told = [(2, None), (3, None), (4, Some(1))];
         assert_eq!(both, told, "nobody told them that the port is closed");
         assert_eq!(then(&mut all, WAITS, 5), [(5, None)], "it stays closed");
+        all.start(&[GOES, 0]);
         all.stop()
     })
 }
@@ -120,6 +145,7 @@ fn a_port_has_a_limit() {
         assert_eq!(then(&mut all, WAITS, 1), [(1, Some(0))]);
         assert_eq!(then(&mut all, PUTS, 2), []);
         then(&mut all, CLOSES, 3);
+        all.start(&[GOES, 0]);
         all.stop()
     })
 }
@@ -147,6 +173,7 @@ fn a_wait_at_a_port_lasts_its_time() {
         all.time_passes(all_of_it);
         all.alarms();
         assert!(late().is_empty(), "it had its packet");
+        all.start(&[GOES, 0]);
         all.stop()
     })
 }
@@ -168,6 +195,7 @@ fn many_may_wait_at_a_port_that_is_closed() {
             let told: Vec<_> = told.chain([(CLOSER, Some(3))]).collect();
             assert_eq!(heard, told, "all of them, and in stretches");
             assert_eq!(then(&mut all, WAITS, 0), [(0, None)], "it stays closed");
+            all.start(&[GOES, 0]);
             all.stop()
         },
     )
@@ -183,6 +211,7 @@ fn a_closed_port_lets_go_of_its_packets() {
         // 198 are left: three stretches of 64, and a shorter one.
         assert_eq!(then(&mut all, CLOSES, 3), [(3, Some(3))]);
         assert_eq!(then(&mut all, WAITS, 4), [(4, None)]);
+        all.start(&[GOES, 0]);
         all.stop()
     })
 }

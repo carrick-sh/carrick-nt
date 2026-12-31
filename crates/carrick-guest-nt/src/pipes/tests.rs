@@ -2,7 +2,7 @@
 extern crate std;
 use super::*;
 use crate::{
-    fake::{Processes, S, Shared},
+    fake::{Processes, S, Shared, one_of_plenty},
     nt::Nt,
 };
 use carrick_kernel::Kinds;
@@ -36,7 +36,8 @@ impl Shared for Piped {
         assert_eq!(before[0], first, "a pipe that has gone still counts");
         let mut all = Vec::new();
         for _ in 0..*many {
-            let its = new(cx, &self.0.pipes, size);
+            let taken = one_of_plenty(&mut cx.at)?;
+            let its = new(cx, &self.0.pipes, size, taken);
             all.push(its.unwrap_or_else(|_| panic!("there is memory")))
         }
         let with = now(cx);
