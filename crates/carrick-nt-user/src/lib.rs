@@ -14,7 +14,6 @@ mod dispatch;
 mod environment;
 mod exact;
 mod heap;
-mod items;
 mod keys;
 mod land;
 pub mod late;
@@ -66,7 +65,6 @@ pub use heap::{
     Blocks, Broken, Head, Lies, Moves, Place, REGION, Region, STEP, Shared32, Shared64, Short,
     Word, with_its_head,
 };
-pub use items::{ITEMS_AT_ONCE, Items, Keeps, queues, works};
 pub use keys::{
     KeyName, Letters, Opens, ProcessorKey, ProcessorValue, ValueSays, Wants as WantsValue,
     finds_key, is_a_parent, name_of, opens_key, speed_of, tells_value,

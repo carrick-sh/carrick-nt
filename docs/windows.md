@@ -203,13 +203,11 @@ A thread of ours waits, and calls the program's function there. libuv hears of a
 
 ## Functions in a thread of the pool
 
-`QueueUserWorkItem` runs a function in another thread, and libuv reads, writes and flushes there at a pipe without an `OVERLAPPED`. **No recording has been compared yet.** `node_pipes.exe` asks Windows.
+`QueueUserWorkItem` runs a function in another thread, and libuv reads, writes and flushes there at a pipe without an `OVERLAPPED`. Which thread it runs in, which flags are taken, and what happens if a function ends its thread or its program are as on Windows (`node_pipes.json`).
 
 - **Each function has a new thread, and no thread stays there without one.** Windows keeps threads for the next function ("Thread Pooling"). A program can see it if it leaves something in a thread's slots, and Microsoft's page of the pool warns of that.
-- **At most 512 run at once, as Microsoft's page says.** The next ones wait in line for one of them to end. The upper half of the flags, which changes that limit, isn't taken.
-- **If no thread can be made below that limit, the call says no, with the error of `CreateThread`,** whether others run or not. A function never waits for another one without anybody's knowing.
-- **The flags are 0 and `WT_EXECUTELONGFUNCTION`, and both do the same.** All others say error 1. Without a function the error is 87.
-- **A function that ends its thread itself is counted for good.** After 512 of these nothing would run any more.
+- **There is no limit but that of all threads.** One function must never wait for another: libuv has some that end only when another one has done its work. If no thread can be made, the call says no, with the error of `CreateThread`. Microsoft's page names 512 threads for a program. On a real Windows 600 functions ran at once, in 600 threads, three times out of three.
+- **The flags change nothing,** neither where a function runs nor how many there may be.
 
 ## Pipes that a program makes
 

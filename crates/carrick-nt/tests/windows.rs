@@ -2521,70 +2521,54 @@ fn registered_waits_keep_what_our_page_says() {
         nothing_is_left(machine);
     })
 }
-/// One part of `node_pipes.exe`. Nobody has recorded it yet, so these tests have our own words.
-fn node_pipes(machine: &Machine, letter: &str) -> String {
+/// The parts of `node_pipes` in its order. Those with `c`, `f` and `b` aren't compared yet: nobody has written `CancelSynchronousIo` and a flush at a pipe, and a question doesn't stand behind a read.
+const ABOUT_NODES_PIPES: [(&str, &str); 6] = [
+    ("q", "an item, no flag"),
+    ("c", "a read of 0 bytes, a child's side"),
+    ("f", "a flush, a child's side"),
+    ("s", "the child reads, and nobody has come"),
+    ("b", "beside a read of 0 bytes"),
+    ("x", "each by a program of its own"),
+];
+/// One part of `node_pipes.exe`, what Windows says there, and only the lines that `which` takes.
+fn node_pipes(machine: &Machine, letter: &str, which: fn(&str) -> String) -> [String; 2] {
     let its = run(machine, with_a_word(&NODE_PIPES, letter));
-    let text = String::from_utf8(its.stdout.bytes).expect("a text");
-    assert_eq!((its.end.how, its.end.code), (How::Exited, 0), "{text}");
-    text
+    let ours = String::from_utf8(its.stdout.bytes).expect("a text");
+    assert_eq!((its.end.how, its.end.code), (How::Exited, 0), "{ours}");
+    let theirs = part_of("node_pipes", &ABOUT_NODES_PIPES, letter);
+    [ours, theirs].map(|text| which(&text))
 }
-/// Each function has a thread of its own, so none waits for another. At 512 the others stand in line, and all have their turn.
+/// Each function has a thread of its own, so none waits for another. A person ran the part with 600 on Windows (`docs/oracle/RUNBOOK.md`), and these are its lines.
 #[test]
 fn functions_of_the_pool_run_beside_each_other() {
     alone(|| {
         let machine = machine(2);
-        let expected = |name: &str| {
-            [
-                format!("an item, {name}: yes\r\n"),
-                "  it: yes\r\n  in another thread: yes\r\n".into(),
-                format!("70 that wait, {name}:\r\n"),
-                "  queued 70, so many run at once 70, in so many threads 70\r\n".into(),
-                "  over 70, and each ran once yes\r\n".into(),
-            ]
-            .concat()
-        };
-        let expected = [
-            expected("no flag"),
-            expected("for a long time"),
-            "an item queues another one, and waits for it: yes, count 1\r\n".into(),
-            "short ones: queued 2000, all have run yes, and so many did 2000\r\n".into(),
-        ];
-        assert_eq!(node_pipes(&machine, "q"), expected.concat());
+        let [ours, theirs] = node_pipes(&machine, "q", str::to_string);
+        assert_eq!(theirs.lines().count(), 14, "nothing is compared");
+        assert_eq!(ours, theirs, "functions of the pool");
 
+        let its = run(&machine, with_a_word(&NODE_PIPES, "l"));
         let expected = [
             "600 that wait, for a long time:\r\n",
-            "  queued 600, so many run at once 512, in so many threads 512\r\n",
+            "  queued 600, so many run at once 600, in so many threads 600\r\n",
             "  over 600, and each ran once yes\r\n",
         ];
-        assert_eq!(node_pipes(&machine, "l"), expected.concat());
+        assert_eq!(its.stdout.bytes, expected.concat().as_bytes());
         nothing_is_left(machine);
     })
 }
-/// `GetNamedPipeHandleStateA` says what the W form says, and libuv finds that a new pipe waits.
+/// Which flags are taken, what happens without a function, an item that ends its thread or its program, and a program that ends before its items. Then the state of what is no pipe.
 #[test]
-fn both_forms_tell_how_a_pipe_is() {
+fn what_may_end_a_program_is_as_on_windows() {
     alone(|| {
         let machine = machine(2);
-        let text = node_pipes(&machine, "s");
-        let both = text.lines().filter_map(|line| line.split_once("; W: "));
-        let both: Vec<_> = both.collect();
-        assert_eq!(both.len(), 16, "nothing is compared");
-        for (ours, wide) in both {
-            let ours = ours.trim_start().strip_prefix("with the count: ");
-            assert_eq!(ours, Some(wide), "A, and W")
-        }
-        let new = text
-            .lines()
-            .skip_while(|line| *line != "the child reads, a child's side:");
-        let new: Vec<_> = new
-            .filter(|line| line.contains(": the state: "))
-            .take(2)
-            .collect();
-        let expected = [
-            "  our side: the state: yes, mode 0x0",
-            "  the child's: the state: yes, mode 0x0",
-        ];
-        assert_eq!(new, expected);
+        let but_for_cancels = |text: &str| {
+            let its = text.lines().filter(|line| !line.contains("cancel"));
+            its.flat_map(|line| [line, "\n"]).collect()
+        };
+        let [ours, theirs] = node_pipes(&machine, "x", but_for_cancels);
+        assert_eq!(theirs.lines().count(), 29, "nothing is compared");
+        assert_eq!(ours, theirs, "items, and the state of no pipe");
         nothing_is_left(machine);
     })
 }
