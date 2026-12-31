@@ -36,12 +36,26 @@ enum Does {
     Reads(u64, u64),
     CancelsWrite,
     CancelsRead,
+    /// By this handle: until all is read.
+    Flushes(u64),
+    /// What this thread does, wherever that is.
+    CancelsThread(Who),
+    /// An operation without a turn puts so many bytes there, and nobody ever hears of them.
+    Loses(u64),
     /// This handle of the writing end.
     Closes(u64),
     /// The last reader goes, or the last writer.
     ReadersGo,
     WritersGo,
 }
+impl Does {
+    /// Whether it has the writing end's turn.
+    fn is_write(self) -> bool {
+        matches!(self, Does::Writes(..) | Does::Flushes(_))
+    }
+}
+const ANOTHER: &str = "a cancel by thread meets another thread's call";
+const SLEEPS_ON: &str = "a call sleeps on, and it's cancelled";
 /// Where a thread is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum At {
@@ -69,6 +83,12 @@ enum At {
     /// It has seen that there is nothing to read for this call.
     Cancels(Number),
     Posts(Who, Heard),
+    /// A flush counts, and goes on with what it has counted.
+    Counts,
+    Flushes(Option<u64>),
+    /// It has seen that there is nothing to read for this thread's call.
+    Marks(Number, Who),
+    Alerts(Who),
     Hears(Heard),
     /// The reader's mark is set, and now the core's.
     Goes,
@@ -86,8 +106,15 @@ struct Thread {
     suspended: bool,
     /// Where it goes on after it was suspended.
     back: Option<Back>,
+    /// Its signpost: the writing end or the reading one. Only the thread itself changes that.
+    is_at: Option<End>,
     /// Whose call it has asked to end, and which of that thread's.
     meant: Option<(Who, usize)>,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum End {
+    Writing,
+    Reading,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Back {
@@ -129,6 +156,9 @@ struct State {
     /// Every write that has begun, and every read.
     written: Vec<Byte>,
     reading_now: Vec<Byte>,
+    /// How many bytes have ever been read, and how many have to be before the flush may be over.
+    taken: usize,
+    flushed_at: usize,
     readers_gone: bool,
     writers_gone: bool,
     kills: usize,
@@ -155,6 +185,7 @@ impl Case {
             killed: false,
             suspended: false,
             back: None,
+            is_at: None,
             meant: None,
         };
         State {
@@ -169,6 +200,8 @@ impl Case {
             failed: vec![],
             written: vec![],
             reading_now: vec![],
+            taken: 0,
+            flushed_at: 0,
             readers_gone: false,
             writers_gone: false,
             kills: 0,
@@ -216,12 +249,27 @@ impl Case {
             return vec![];
         };
         let thread = &state.threads[who];
-        let is_write = matches!(does, Does::Writes(..));
+        let is_write = does.is_write();
         match thread.at {
             At::Outside if thread.killed => then.threads[who].at = At::Gone,
             At::Outside => match does {
-                Does::Writes(..) => then.lines_up(who, true),
-                Does::Reads(..) => then.lines_up(who, false),
+                Does::Writes(..) | Does::Flushes(_) => {
+                    then.threads[who].is_at = Some(End::Writing);
+                    then.lines_up(who, true)
+                }
+                Does::Reads(..) => {
+                    then.threads[who].is_at = Some(End::Reading);
+                    then.lines_up(who, false)
+                }
+                Does::Loses(bytes) => {
+                    assert!(state.pipe.len() < self.room(), "this case has room for it");
+                    then.pipe.push((who, thread.said.len()));
+                    then.threads[who].put += 1;
+                    if then.threads[who].put == bytes {
+                        then.says(who, Said::Closed)
+                    }
+                }
+                Does::CancelsThread(whom) => self.looks_for(&mut then, who, whom),
                 Does::CancelsWrite => {
                     then.heard.push(None);
                     let now = state.writes.calls.number(PROGRAM).and(state.written.last());
@@ -308,8 +356,16 @@ impl Case {
                     then.reading_now.push((who, thread.said.len()));
                     then.threads[who].at = At::TakesAlert
                 }
+                Does::Flushes(handle) => {
+                    then.writes.begins_to_flush(who, by(handle));
+                    then.written.push((who, thread.said.len()));
+                    then.flushed_at = state.taken + state.pipe.len();
+                    then.threads[who].at = At::TakesAlert
+                }
                 Does::CancelsWrite
                 | Does::CancelsRead
+                | Does::CancelsThread(_)
+                | Does::Loses(_)
                 | Does::Closes(_)
                 | Does::ReadersGo
                 | Does::WritersGo => unreachable!("it has no turn"),
@@ -319,9 +375,32 @@ impl Case {
                 if thread.killed || thread.suspended {
                     then.threads[who].back = Some(Back::Call);
                     then.threads[who].at = At::Stands
+                } else if matches!(does, Does::Flushes(_)) {
+                    then.threads[who].at = At::Flushes(None)
                 } else {
                     then.threads[who].at = At::Asks(then.how_far(who, does))
                 }
+            }
+            At::Flushes(left) => {
+                then.threads[who].at = match then.writes.flushes_on(left) {
+                    NextOfAFlush::Counts => At::Counts,
+                    NextOfAFlush::Waits => At::Waits,
+                    NextOfAFlush::Over(how, heard) => {
+                        assert!(
+                            how != How::Done || state.taken >= state.flushed_at,
+                            "a flush is over too early"
+                        );
+                        assert!(
+                            how != How::OthersGone || !state.pipe.is_empty(),
+                            "a flush says that bytes are lost, and all are read"
+                        );
+                        At::Tells(heard, how)
+                    }
+                }
+            }
+            At::Counts => {
+                let left = u64::try_from(state.pipe.len()).unwrap();
+                then.threads[who].at = At::Flushes(Some(left))
             }
             At::Asks(_) if !is_write => {
                 if then.reads.is_cancelled() {
@@ -369,6 +448,7 @@ impl Case {
                 let n = state.pipe.len().min(usize::try_from(most).unwrap());
                 if n > 0 {
                     then.pipe.drain(..n);
+                    then.taken += n;
                     then.threads[who].at = At::HasRead(u64::try_from(n).unwrap())
                 } else if state.writers_gone {
                     let heard = then.reads.ends();
@@ -417,12 +497,60 @@ impl Case {
                     }
                 }
             }
+            At::Marks(number, whom) => {
+                if then.reads.is_marked(number) {
+                    let its = (whom, state.threads[whom].said.len());
+                    assert_eq!(state.reading_now.last(), Some(&its), "{ANOTHER}");
+                    then.threads[who].at = At::Alerts(whom)
+                } else {
+                    then.says(who, Said::Nothing)
+                }
+            }
+            At::Alerts(whom) => {
+                then.threads[whom].alert = true;
+                then.says(who, Said::Yes)
+            }
             At::Posts(whom, place) => {
                 then.threads[whom].alert = true;
                 then.threads[who].at = At::Hears(place)
             }
         }
         vec![then]
+    }
+    /// A cancel by thread. It goes where the signpost says, and asks there.
+    fn looks_for(&self, then: &mut State, who: Who, whom: Who) {
+        let its = &then.threads[whom];
+        let call = (whom, its.said.len());
+        let sleeps = matches!(its.at, At::Waits | At::Takes);
+        match its.is_at {
+            Some(End::Writing) => {
+                let is_over = then.writes.is_over();
+                if then.writes.is_cancelled_for(|its| *its == whom) {
+                    assert_eq!(then.written.last(), Some(&call), "{ANOTHER}");
+                    then.threads[who].at = At::Alerts(whom)
+                } else {
+                    assert!(!sleeps || is_over, "a cancel misses a call that waits");
+                    then.says(who, Said::Nothing)
+                }
+            }
+            Some(End::Reading) => {
+                let ends_anyway = !then.pipe.is_empty() || then.writers_gone;
+                match then.reads.number_of(|its| *its == whom) {
+                    Some(number) if !ends_anyway => then.threads[who].at = At::Marks(number, whom),
+                    number => {
+                        assert!(
+                            !sleeps || number.is_some(),
+                            "a cancel misses a call that waits"
+                        );
+                        then.says(who, Said::Nothing)
+                    }
+                }
+            }
+            None => {
+                assert!(!sleeps, "a thread that waits has no signpost");
+                then.says(who, Said::Nothing)
+            }
+        }
     }
     /// It gets what it has slept for, if that is there.
     fn wakes(&self, state: &State, who: Who) -> Option<State> {
@@ -449,15 +577,25 @@ impl Case {
                 continue;
             };
             let call = thread.said.len();
+            if matches!(thread.at, At::Waits | At::Puts) {
+                assert!(!state.writes.calls.is_cancelled(), "{SLEEPS_ON}")
+            }
+            if thread.at == At::Takes {
+                assert!(!state.reads.is_cancelled(), "{SLEEPS_ON}")
+            }
             match thread.at {
                 At::Gone => {}
                 At::InLine => {
-                    let turn = if matches!(does, Does::Writes(..)) {
+                    let turn = if does.is_write() {
                         &state.writing
                     } else {
                         &state.reading
                     };
                     assert!(turn.taken, "the turn is free, and somebody waits for it")
+                }
+                At::Waits if matches!(does, Does::Flushes(_)) => {
+                    let is_over = state.pipe.is_empty() || state.readers_gone;
+                    assert!(!is_over, "a flush waits for nothing")
                 }
                 At::Waits => {
                     let unread = state.unread();
@@ -499,6 +637,10 @@ impl Case {
                 | At::GivesOn(_)
                 | At::Cancels(_)
                 | At::Posts(..)
+                | At::Counts
+                | At::Flushes(_)
+                | At::Marks(..)
+                | At::Alerts(_)
                 | At::Goes => panic!("it stops at {:?}", thread.at),
             }
         }
@@ -582,7 +724,7 @@ impl State {
     fn says(&mut self, who: Who, said: Said) {
         let thread = &mut self.threads[who];
         thread.said.push(said);
-        (thread.at, thread.put) = (At::Outside, 0)
+        (thread.at, thread.put, thread.is_at) = (At::Outside, 0, None)
     }
     /// A sleep of a thread's ends without what it slept for.
     fn leaves(&mut self, who: Who, is_write: bool) {
@@ -598,7 +740,7 @@ impl State {
         (thread.alert, thread.back, thread.at) = (false, Some(back), At::Stands)
     }
     fn ends_killed(&mut self, who: Who, does: Does) {
-        let is_write = matches!(does, Does::Writes(..));
+        let is_write = does.is_write();
         self.threads[who].at = match self.threads[who].back {
             Some(Back::Call) => {
                 let heard = if is_write {
@@ -623,7 +765,7 @@ impl State {
         if matches!(how, How::Cancelled | How::CutOff) {
             self.failed.push(its)
         }
-        if how == How::Done && self.failed.is_empty() {
+        if how == How::Done && self.failed.is_empty() && matches!(does, Does::Writes(..)) {
             assert!(self.unread() <= self.size, "a write is over too early")
         }
         if how == How::Done && !self.readers_gone && !self.is_leaving() {
@@ -807,4 +949,95 @@ fn every_order_of_a_few_calls() {
         has_seen(&|its| its.at == At::Asks(In::NoRoom)),
         "never is there no room for it"
     );
+}
+/// The same with a flush, and with somebody who cancels what a thread does.
+#[test]
+fn every_order_with_a_flush_or_a_signpost() {
+    use Does::*;
+    let cases = [
+        // The last bytes against the cancel. Then the thread is in its next call, or in none.
+        Case {
+            size: 1,
+            scripts: &[
+                &[Writes(2, 1), Flushes(1)],
+                &[Reads(1, 9), Reads(1, 9)],
+                &[CancelsThread(0)],
+            ],
+            kills: &[0],
+            suspends: &[0],
+        },
+        // Bytes of which nobody knows lie before those that count, or behind them.
+        Case {
+            size: 2,
+            scripts: &[
+                &[Writes(1, 1), Flushes(1)],
+                &[Reads(1, 9), Reads(1, 9)],
+                &[Loses(1)],
+            ],
+            kills: &[],
+            suspends: &[0],
+        },
+        // The reader goes, with bytes left or without.
+        Case {
+            size: 2,
+            scripts: &[
+                &[Writes(2, 1), Flushes(1)],
+                &[Reads(1, 9), Reads(1, 9), ReadersGo],
+                &[CancelsWrite],
+                &[Closes(1)],
+            ],
+            kills: &[0],
+            suspends: &[0],
+        },
+        Case {
+            size: 2,
+            scripts: &[&[Writes(2, 1), Flushes(1)], &[Reads(1, 9), ReadersGo]],
+            kills: &[],
+            suspends: &[0],
+        },
+        // A flush waits behind a write, a write behind a flush, and whoever is in line isn't cancelled.
+        Case {
+            size: 1,
+            scripts: &[
+                &[Writes(2, 1)],
+                &[Flushes(2), Writes(1, 2)],
+                &[Reads(1, 9), Reads(1, 9), Reads(1, 9)],
+                &[CancelsThread(1)],
+            ],
+            kills: &[1],
+            suspends: &[1],
+        },
+        // Two readers, and either is cancelled.
+        Case {
+            size: 2,
+            scripts: &[
+                &[Reads(1, 9), Reads(1, 9)],
+                &[Reads(1, 8)],
+                &[Writes(1, 1)],
+                &[CancelsThread(1)],
+            ],
+            kills: &[0],
+            suspends: &[1],
+        },
+    ];
+    let seen: Vec<_> = thread::scope(|s| {
+        let searches = cases.map(|case| s.spawn(move || (every_order(&case), case)));
+        let seen = searches.into_iter().map(|search| search.join());
+        seen.map(|its| its.expect("a search has failed")).collect()
+    });
+    for (nth, (seen, _)) in seen.iter().enumerate() {
+        std::println!("case {nth}: {} states", seen.len())
+    }
+    for how in [How::Done, How::Cancelled, How::OthersGone, How::CutOff] {
+        let is_there = seen.iter().any(|(seen, case)| {
+            seen.keys().any(|state| {
+                let mut all = state.threads.iter().zip(case.scripts);
+                all.any(|(its, script)| {
+                    let does = script.get(its.said.len());
+                    matches!(does, Some(Flushes(_))) && its.at == At::GivesOn(how)
+                })
+            })
+        });
+        assert!(is_there, "never does a flush end as {how:?}")
+    }
 }

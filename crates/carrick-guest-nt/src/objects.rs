@@ -63,6 +63,8 @@ pub(crate) enum Right {
     SetsItsQuota,
     /// To read its memory, which holds the list of its libraries (`node_more.json`): `PROCESS_VM_READ`.
     ReadsItsMemory,
+    /// To cancel what a thread does: `THREAD_TERMINATE`.
+    CancelsAThread,
     /// To ask how urgent a thread is (`node_more.json`): `THREAD_QUERY_INFORMATION` or `THREAD_QUERY_LIMITED_INFORMATION`.
     AsksAThread,
     /// To say how urgent a thread is (`node_more.json`): `THREAD_SET_INFORMATION` or `THREAD_SET_LIMITED_INFORMATION`.
@@ -77,6 +79,7 @@ impl Allows {
     pub(crate) fn allows(self, right: Right) -> Result<(), NtStatus> {
         let (one_of, everybody_may) = match right {
             Right::Ends => (0x1, wrong!(EveryHandleEndsAProgram)),
+            Right::CancelsAThread => (0x1, wrong!(EveryHandleCancels)),
             Right::AsksItsClass => (0x1000 | 0x400, wrong!(EveryHandleAsksForAClass)),
             Right::SetsItsClass => (0x200, wrong!(EveryHandleSetsAClass)),
             Right::SetsItsQuota => (0x100, wrong!(AnyHandlePutsAProgramIn)),

@@ -15,6 +15,7 @@ unsafe extern "system" {
     fn carrick_make_pipe(size: u32, to: *mut [NtHandle; 2]) -> NtStatus;
     fn carrick_set_modes(handle: NtHandle, modes: u32) -> NtStatus;
     fn carrick_cancel(handle: NtHandle, record: GuestVa, only_mine: u32) -> NtStatus;
+    fn carrick_cancel_thread(thread: NtHandle) -> NtStatus;
     fn carrick_make_named_pipe(new: *const NewNamedPipe, to: *mut [u64; 2]) -> NtStatus;
     fn carrick_open_named_pipe(
         name: *const u16,
@@ -96,6 +97,21 @@ pub unsafe extern "system" fn CancelIoEx(handle: NtHandle, overlapped: GuestVa) 
 #[no_mangle]
 pub unsafe extern "system" fn CancelIo(handle: NtHandle) -> i32 {
     says(carrick_cancel(handle, GuestVa::NULL, 1))
+}
+/// Ends the read, the write or the flush in which a thread waits at a pipe. If it's in none, the last error is 1168, and nothing is remembered. Nobody waits here until the call
+/// has ended.
+///
+/// Who calls it: libuv, for a thread that reads 0 bytes from a pipe without `OVERLAPPED`, again and again until that says that it's out (`uv__pipe_interrupt_read` in
+/// `deps/uv/src/win/pipe.c` in Node v26.15.1).
+///
+/// Citations:
+/// - Microsoft Learn: CancelSynchronousIo function
+///
+/// # Safety
+/// It touches nothing of the program's.
+#[no_mangle]
+pub unsafe extern "system" fn CancelSynchronousIo(thread: NtHandle) -> i32 {
+    says(carrick_cancel_thread(thread))
 }
 /// How a handle tells what is over: with 1, a call that is over at once brings no packet. With 2, nobody waits for the handle itself, and here nobody ever can.
 ///

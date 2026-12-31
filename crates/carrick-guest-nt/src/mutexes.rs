@@ -14,6 +14,7 @@ use crate::{
     objects::{Handles, Object, Room},
     opens::OpenFiles,
     pipe_names::NamedPipes,
+    pipes::by_thread::Signpost,
     programs::Programs,
     regs::{Call, NtRegs},
     stops::{Starts, Stops},
@@ -169,6 +170,8 @@ pub(crate) struct Itself<S: Sys> {
     /// A mutex knows its owner so.
     pub(crate) number: ThreadNr,
     pub(crate) stops: Stops<S>,
+    /// Where it may be waiting, for somebody who wants to end that.
+    pub(crate) signpost: Signpost<S>,
     owns: Locked<Owns<S>, ObjectL, S>,
     /// When it began and ended, and how long it has had a CPU.
     pub(crate) life: Locked<ThreadLife<S>, ObjectL, S>,
@@ -180,6 +183,7 @@ impl<S: Sys> Itself<S> {
         Itself {
             number,
             stops: Stops::new(starts),
+            signpost: Signpost::new(),
             owns: Locked::new(Owns(Map::default())),
             life: Locked::new(ThreadLife::NotYet),
             urgency: Locked::new(Urgency(ThreadPriority::NORMAL)),

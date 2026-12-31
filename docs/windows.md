@@ -223,6 +223,7 @@ How a pipe fills up, when a write is over, and what each end hears of the other 
 - **What a cancelled write has put into the pipe stays there,** and the next reader gets it. Windows takes it back (`pipe_cancels.json`). It takes nobody's room away: the next write is over as soon as on Windows, or a little earlier. In one case the next write waits: if the pipe has no page left at all, until somebody reads one. It's the same with a write whose thread has ended in the middle.
 - **While a thread is suspended, its read or write stands still,** and whoever comes next at the same end waits for it. On Windows the bytes come and go meanwhile, and only the thread itself hears of it later (`pipe_rules-suspended.json`). In the end everybody has the same bytes.
 - **`CancelIoEx` and `CancelIo` are only for a pipe that the program made itself, or came to by its name.** For the program's input or output they say that nobody has written it.
+- **`CancelSynchronousIo` ends a read, a write or a flush at a pipe.** For a thread that reads the program's input, writes to its output or waits in `ConnectNamedPipe` it says that nobody has written it.
 - **To questions about the file behind it,** such as `NtQueryInformationFile` with `FileAllInformation` or for the volume, such a pipe says that nobody has written the answer. What kind of thing it is, how it waits and what may be done with it are there. `FilePipeLocalInformation` and `FileNameInformation` say `0xc0000003`, and `GetNamedPipeHandleStateW` says error 87. On Windows all three answer (`node_pipes.json`): the pipe has a state, room for 4096 bytes and no name.
 
 ## Pipes with a name
@@ -235,7 +236,7 @@ Who may make one, who may come, who waits for whom, and what each side hears of 
 - **If a program gives back the memory of a read or a write that still goes on, the operation ends with error 998.** Nobody has asked Windows about that.
 - **The status of an operation is there before its packet.** At a port, Windows writes it only when somebody takes the packet. And if the ends of several operations wait at a port, those that ended in their own calls can come before older ones.
 - **Operations count towards the limit of all that a container has.** For one too many the call says error 1450, and nothing has begun.
-- **`FlushFileBuffers` says error 1 for a pipe:** nobody has written a wait until the other side has read all. libuv calls it when a program ends its side of a pipe, and doesn't look at the answer. Nothing is lost, because the bytes stay in the pipe after the writer has gone.
+- **`FlushFileBuffers` waits until the pipe is empty.** On Windows, too, it waits until the other side has read all (`node_pipes.json`, `pipe_operations.json`). Two things can make it longer here: the bytes of a write that was cancelled, because they stay in the pipe, and what an operation puts there while the flush waits. A flush here is never over too early. Until it's over, a write in a call of another thread waits behind it. Operations with an `OVERLAPPED` don't.
 - **A pipe carries bytes and never messages, and its calls always wait.** `CreateNamedPipeW` says error 1 to `PIPE_TYPE_MESSAGE`, `PIPE_READMODE_MESSAGE` and `PIPE_NOWAIT`.
 - **Nobody checks who may open a pipe.** Its server can say so on Windows. Here everybody who sees the name may, and what a server says about it goes unread.
 - **A side has room for 1 MiB at most,** as with `CreatePipe`. For more, `CreateNamedPipeW` says error 1450.
@@ -327,6 +328,9 @@ Who may make one, who may come, who waits for whom, and what each side hears of 
 
 ## Not asked yet
 We chose these, and real Windows may do something else.
+- `CancelSynchronousIo` doesn't wait until the call has ended, as Microsoft's page says. So it comes back at once also if that thread is suspended, and the call ends when the thread goes on. A handle needs the right `THREAD_TERMINATE`, also as that page says, and a thread of another program can be meant.
+- `CancelSynchronousIo` can say yes to a call that then ends well, if it did so at the same moment. Microsoft's page allows that. A flush can do it also if its thread was suspended while the last byte was read.
+- A flush that is cancelled says error 995, and a handle that can only read says error 5 to a flush. If the other side has gone before the flush begins, the flush says yes if all was read, and error 109 if not.
 - If a program closes its handle of an object while a wait for it is registered, the wait goes on: it has a handle of its own. Microsoft's page calls it undefined. That handle counts as one of the program's until the wait is gone.
 - If the object is set already, the function can run before `RegisterWaitForSingleObject` has written down the wait's number.
 - A wait that is taken back twice: the second call says error 6. The number of a wait never comes again.

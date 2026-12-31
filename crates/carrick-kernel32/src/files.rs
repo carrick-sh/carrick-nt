@@ -2,13 +2,13 @@
 //!
 //! What a path means and what a program wants of a file is in `carrick-nt-user`, where it can be tested. Here are the calls.
 use crate::{
-    carrick_tell_handle, gives, marked, pipes::open_pipe, process, says, taken, text, NtReadFile,
-    ResetEvent, SetEvent, SetLastError, WaitForSingleObject,
+    gives, marked, pipes::open_pipe, process, says, taken, text, NtReadFile, ResetEvent, SetEvent,
+    SetLastError, WaitForSingleObject,
 };
 use carrick_nt_abi::{
     file::{FOLDER, READ_ONLY},
-    FileFacts, FileRights, FileShares, FolderEntry, GuestVa, HandleKind, IoStatusBlock, Lists,
-    NtHandle, NtStatus, OpenOptions, Opens, Win32Error,
+    FileFacts, FileRights, FileShares, FolderEntry, GuestVa, IoStatusBlock, Lists, NtHandle,
+    NtStatus, OpenOptions, Opens, Win32Error,
 };
 use carrick_nt_user::{
     fits, fits_pattern, is_over, its_ending, may_lie_beside, names_no_folder, FileAsked, FileDone,
@@ -18,6 +18,7 @@ use core::sync::atomic::{fence, Ordering::Acquire};
 
 #[link(name = "ntdll", kind = "raw-dylib")]
 extern "system" {
+    fn carrick_flush(pipe: NtHandle) -> NtStatus;
     fn carrick_open_file(
         path: *const u16,
         units: u64,
@@ -1046,7 +1047,10 @@ pub unsafe extern "system" fn SetFileAttributesW(name: *const u16, wanted: u32) 
         _ => yes(Err(no_change(name))),
     }
 }
-/// Nobody has written to a file, so nothing waits. "The file handle must have the GENERIC_WRITE access right", and none has.
+/// For a pipe: comes back once the other side has read all that is in it. If that side has gone and hasn't, the last error is 109. Nobody has written to a file, so nothing waits
+/// there. "The file handle must have the GENERIC_WRITE access right", and none has.
+///
+/// Who calls it: libuv, when a program ends its side of a pipe (`pipe_shutdown_thread_proc` in `deps/uv/src/win/pipe.c` in Node v26.15.1).
 ///
 /// Citations:
 /// - Microsoft Learn: FlushFileBuffers function
@@ -1055,15 +1059,7 @@ pub unsafe extern "system" fn SetFileAttributesW(name: *const u16, wanted: u32) 
 /// It touches nothing of the program's.
 #[no_mangle]
 pub unsafe extern "system" fn FlushFileBuffers(file: NtHandle) -> i32 {
-    let mut kind = 0;
-    yes(done(carrick_tell_handle(file, &mut kind)).and({
-        Err(if kind == HandleKind::File.as_u32() {
-            Win32Error::ACCESS_DENIED
-        } else {
-            // Whether the other end of a pipe has read all, nobody can ask yet.
-            Win32Error::INVALID_FUNCTION
-        })
-    }))
+    says(carrick_flush(file))
 }
 /// The path behind a handle, with the names as they are and not as the program has written them. There are no links. If there is too little room, it says how much it needs and writes nothing.
 ///

@@ -5,7 +5,11 @@ use crate::{
     files,
     going_on::Does,
     nt::{NtThread, Readable},
-    pipes::{self, going},
+    pipes::{
+        self,
+        by_thread::{Where, is_at},
+        going,
+    },
     regs::{AskedRegs, Call, NtRegs},
     stops::{Over, Stops},
 };
@@ -46,9 +50,13 @@ where
         has_room(cx, what.buffer, len)?
     }
     let got = match input {
-        Readable::Pipe(end) => pipes::read(cx, me, &end, NtHandle::from_raw(handle), room)?,
+        Readable::Pipe(end) => is_at(cx, me, Where::Reads(end.clone()), |cx| {
+            pipes::read(cx, me, &end, NtHandle::from_raw(handle), room)
+        })?,
         Readable::Input(Some(input)) => {
-            let mut got = take(cx, me.stops(), &input, room)?;
+            let mut got = is_at(cx, me, Where::Elsewhere, |cx| {
+                take(cx, me.stops(), &input, room)
+            })?;
             if wrong!(TheEndIsEmpty) {
                 got = got.or(Some(0))
             }
