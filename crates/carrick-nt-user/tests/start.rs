@@ -137,22 +137,13 @@ fn what_nobody_has_written_is_refused() {
     let flags = StartFlags::of(GO).expect("Go's flags");
     let own = Standard::default();
     let its = info();
-    for (what, its) in [
-        (
-            "a place for its window",
-            StartupInfo {
-                flags: 0x104,
-                ..its
-            },
-        ),
-        (
-            "a reserved word",
-            StartupInfo {
-                reserved: AT,
-                ..its
-            },
-        ),
-    ] {
+    for (what, its) in [(
+        "a reserved word",
+        StartupInfo {
+            reserved: AT,
+            ..its
+        },
+    )] {
         assert_eq!(
             its.standard(flags, Inherits::Marked, own).map(|_| ()),
             no,
@@ -175,24 +166,31 @@ fn what_nobody_has_written_is_refused() {
 #[test]
 fn a_child_of_libuvs_can_start() {
     let flags = StartFlags::of(0x400).expect("flags");
-    let its = StartupInfo {
-        cb: 104,
-        flags: 0x101,
-        show: 10,
-        reserved_len: 40,
-        reserved_2: AT,
-        ..info()
-    };
     let own = Standard::default();
-    let told = its.standard(flags, Inherits::Marked, own);
-    let told = told.expect("nothing is refused").expect("it names them");
-    assert_eq!(told.output, its.output);
-    let like = its.starts_like();
-    assert_eq!((like.flags, like.show), (0x101, 10));
-    assert!(
-        like.block.is_null() && like.block_len == 0,
-        "only the new program's own place counts"
-    );
+    // And whatever else somebody says (`start_info.json`).
+    for more in [0, 0x1e, 0x4000_0000] {
+        let its = StartupInfo {
+            cb: 104,
+            flags: 0x101 | more,
+            show: 10,
+            reserved_len: 40,
+            reserved_2: AT,
+            ..info()
+        };
+        let told = its.standard(flags, Inherits::Marked, own);
+        let told = told.expect("nothing is refused").expect("it names them");
+        assert_eq!(told.output, its.output);
+        let like = its.starts_like();
+        assert_eq!(
+            (like.flags, like.show),
+            (0x101 | more, 10),
+            "a flag is lost"
+        );
+        assert!(
+            like.block.is_null() && like.block_len == 0,
+            "only the new program's own place counts"
+        );
+    }
 }
 /// Microsoft's pages have the fields one by one, and these are the places that follow for a program with 64 bits.
 #[test]

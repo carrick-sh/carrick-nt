@@ -1,7 +1,7 @@
 //! What libuv and Node call as they start (`deps/uv/src/win` and `src/node_main.cc` in Node v26.15.1). `first_calls.json` and `version_plain.json` have what Windows
 //! says.
 use crate::{process, texts::WideCharToMultiByte, GetCommandLineW, SetLastError};
-use carrick_nt_abi::{GuestVa, StartupInfo, VersionWanted};
+use carrick_nt_abi::{GuestVa, NtHandle, StartupInfo, VersionWanted};
 use carrick_nt_user::{hides, is_a_code_page, is_wanted, shows, Shared64, Word};
 
 /// Whether this Windows is as the program wants it.
@@ -26,7 +26,7 @@ pub unsafe extern "system" fn VerifyVersionInfoW(
     }
 }
 
-/// Windows has a text at these three places, and nobody has asked which. Here it's an empty one.
+/// The name of the desktop, and the word in the reserved field. Nobody gives us either.
 static NOTHING: u16 = 0;
 /// How the program was started, as its maker has said it. The block for its C library lies where the program was told everything else.
 ///
@@ -37,23 +37,36 @@ static NOTHING: u16 = 0;
 /// There has to be room for the record.
 #[no_mangle]
 pub unsafe extern "system" fn GetStartupInfoW(to: *mut StartupInfo) {
-    let ours = &(*process()).ours;
+    let process = process();
+    let ours = &(*process).ours;
     let text = GuestVa::new(&raw const NOTHING as u64);
+    // Without the flag these fields mean something else, and the program's own three aren't there (`start_info.json`).
+    let handles = if ours.start.flags & StartupInfo::HAS_HANDLES == 0 {
+        [NtHandle::NULL; 3]
+    } else {
+        [
+            ours.standard_input,
+            ours.standard_output,
+            ours.standard_error,
+        ]
+    };
+    let [standard_input, standard_output, standard_error] = handles;
     crate::gives(
         to,
         StartupInfo {
             len: size_of::<StartupInfo>() as u32,
             reserved: text,
             desktop: text,
-            title: text,
+            // Nobody gives a new program another one here.
+            title: (*process).image_path_name.buffer,
             window: ours.start.window,
             flags: ours.start.flags,
             show: ours.start.show,
             more_len: ours.start.block_len,
             more: ours.start.block,
-            standard_input: ours.standard_input,
-            standard_output: ours.standard_output,
-            standard_error: ours.standard_error,
+            standard_input,
+            standard_output,
+            standard_error,
         },
     )
 }

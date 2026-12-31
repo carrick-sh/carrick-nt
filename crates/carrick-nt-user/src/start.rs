@@ -153,13 +153,15 @@ impl StartupInfo {
     pub const WITHOUT_LIST: usize = size_of::<StartupInfo>() - size_of::<GuestVa>();
     /// `STARTF_USESTDHANDLES`.
     const USES_HANDLES: u32 = 0x100;
-    /// `STARTF_USESHOWWINDOW`. libuv says it for each child.
-    const USES_SHOW: u32 = 1;
     /// What the new program finds of this. Where the [block](crate::Block) lies there, only [`Told`](crate::Told) knows.
     pub fn starts_like(&self) -> StartsLike {
         StartsLike {
             window: self.looks,
-            flags: self.flags,
+            flags: if wrong!(AStrangeFlagIsLost) {
+                self.flags & (Self::USES_HANDLES | 1)
+            } else {
+                self.flags
+            },
             show: self.show,
             ..StartsLike::default()
         }
@@ -231,9 +233,8 @@ impl StartupInfo {
         if usize::try_from(self.cb) != Ok(cb) {
             return Err(Win32Error::INVALID_PARAMETER);
         }
-        // Each flag names some of the fields. Those that no flag names don't count, and there is no flag for these.
-        let known = Self::USES_HANDLES | Self::USES_SHOW;
-        if !self.reserved.is_null() || self.flags & !known != 0 {
+        // Every flag goes along as it was given, also one that nobody knows (`start_info.json`). Only the one for the handles means something here.
+        if !self.reserved.is_null() {
             return Err(Win32Error::INVALID_FUNCTION);
         }
         let nothing = goes_along == Inherits::Nothing;

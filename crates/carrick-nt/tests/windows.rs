@@ -14,9 +14,9 @@ use carrick_conformance_nt::{
         NODE_MORE, NODE_NAMES, NODE_PRINTS, NODE_READS, NODE_REGISTRY, NODE_SMALL, NODE_SPENDS,
         NULL_DEVICE, ODD_UNWINDS, ONE_AT_A_TIME, OWN_CODE, PIPE_HANDLES, PIPE_RULES,
         PIPES_AND_WORDS, RETURNS, RUNTIME_CALLS, RUST_ASKS, RUST_NAMES, SECTION_WAITS, SLOT_ENDS,
-        SLOT_EXITS, SLOT_FREES, SLOT_LEAVES, SLOT_OTHERS, SLOT_SETS, SMALL_ANSWERS, START_STATE,
-        STEP_EDGES, TEXT_FLAGS, TEXT_RULES, THREAD_RULES, THREAD_STOPS, TIMER_RULES, TLS_RULES,
-        UNWINDING, WHAT_FOLLOWS, WIDE_EXIT, WINSOCK_START, WRITE_EDGES, WRITE_PARTIAL,
+        SLOT_EXITS, SLOT_FREES, SLOT_LEAVES, SLOT_OTHERS, SLOT_SETS, SMALL_ANSWERS, START_INFO,
+        START_STATE, STEP_EDGES, TEXT_FLAGS, TEXT_RULES, THREAD_RULES, THREAD_STOPS, TIMER_RULES,
+        TLS_RULES, UNWINDING, WHAT_FOLLOWS, WIDE_EXIT, WINSOCK_START, WRITE_EDGES, WRITE_PARTIAL,
         WRITE_TO_PIPES, root,
     },
     receipt::OracleReceipt,
@@ -2257,6 +2257,45 @@ fn a_side_of_a_pipe_is_described_as_on_windows() {
             ["left 65536", "left 65526"],
         ],
     )
+}
+/// What a new program finds of its `STARTUPINFOW`: a block of any length, every number and every flag as its maker has given them, and its own file as the title.
+///
+/// Where a block lies is no promise: on Windows it's right behind something else, and here at a multiple of 8. So nobody compares that. What else differs is in `docs/windows.md`.
+#[test]
+fn a_new_program_finds_its_start_information_as_on_windows() {
+    const HAS_ITS_OWN: &str = "the one that was given no, the program's file yes\r\n";
+    alone(|| {
+        let theirs = recorded("start_info").execution.stdout_raw;
+        let (before, word) = theirs
+            .split_once("a word in lpReserved:\r\n")
+            .expect("the last question");
+        assert!(word.contains("the one that was given yes"), "{word}");
+        let theirs = format!("{before}a word in lpReserved:\r\n  it doesn't start, error 1\r\n");
+        let theirs = but_for(
+            theirs.as_bytes(),
+            &[
+                [
+                    "no handle goes along:\r\n  it doesn't start, error 1\r\n",
+                    "no handle goes along:\r\n  it ends with 0x2801\r\n",
+                ],
+                ["\r\na title:\r\n", "\r\na title:\r\n"],
+                [
+                    HAS_ITS_OWN,
+                    "the one that was given yes, the program's file no\r\n",
+                ],
+            ],
+        );
+        let machine = machine(1);
+        let its = run(&machine, with_a_word(&START_INFO, ""));
+        let but_the_place = |all: Vec<u8>| {
+            let all = String::from_utf8(all).expect("a text");
+            all.replace("at a multiple of 8 yes", "somewhere")
+                .replace("at a multiple of 8 no", "somewhere")
+        };
+        assert_eq!(but_the_place(its.stdout.bytes), but_the_place(theirs));
+        assert_eq!((its.end.how, its.end.code), (How::Exited, 0));
+        nothing_is_left(machine);
+    })
 }
 /// A child gets four pipes with a name, and hears of them in the block for its C library, as libuv does it. It says what it has found into one of them. Its maker reads that with an
 /// `OVERLAPPED`, so nobody sees it here. **But it ends with 5 only if the block is there, and has the length that its maker has said.** It also has to get through all its questions.
