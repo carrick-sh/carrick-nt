@@ -16,7 +16,7 @@
 //!
 //! **No question goes to a server.** The only names that are looked for are `localhost`, in other letters and with a point behind it, which stays in the machine
 //! (RFC 6761, section 6.3), and what `gethostname` says, and nothing at all, which "GetAddrInfoW function" says means the machine itself. Only for
-//! `127.0.0.1` and `::1` is a name wanted. Every other text comes with `AI_NUMERICHOST`, and without it only if Windows has just read it as an address. Every other
+//! `127.0.0.1` and `::1` is a name wanted. Every other text comes with `AI_NUMERICHOST`, and without it only if it has letters and Windows has just read it as an address. Every other
 //! address comes with `NI_NUMERICHOST`. So what Windows says of a name that nobody has isn't asked here.
 //!
 //! **What it never prints:** the machine's name, how long that is, and its addresses. It says only whether a name is the one that `gethostname` has. It never has a
@@ -361,7 +361,6 @@ unsafe fn spellings() {
         ("127.0.0.1 with a space behind", w!("127.0.0.1 ")),
         ("0.0.0.0", w!("0.0.0.0")),
         ("255.255.255.255", w!("255.255.255.255")),
-        ("no letters", w!("")),
         ("::", w!("::")),
         ("0:0:0:0:0:0:0:1", w!("0:0:0:0:0:0:0:1")),
         ("0:0:0:0:0:0:1", w!("0:0:0:0:0:0:1")),
@@ -389,6 +388,8 @@ unsafe fn spellings() {
             looks("  without the flag", name, null(), Some(ANY), ours);
         }
     }
+    // No letters mean the machine itself, so nobody prints what comes back. `own_names` asks without the flag.
+    looks("no letters", w!(""), null(), Some(NUMBER), Whose::Machines);
     // Long texts of one letter. The longest host name has 255 bytes, and `NI_MAXHOST` is 1025.
     for len in [63, 64, 255, 256, 1024, 1025] {
         let mut name = [0u16; 1026];
@@ -466,6 +467,40 @@ unsafe fn own_names() {
             ours,
         );
     }
+    // Node hands these three on as they come from the hints of `dns.lookup`.
+    for (family_text, family) in [("any family", 0), ("IPv4", V4), ("IPv6", V6)] {
+        for (flags_text, flags) in [
+            ("as the machine is set up, and mapped", CONFIGURED | MAPPED),
+            (
+                "as the machine is set up, mapped, and both",
+                CONFIGURED | MAPPED | ALL,
+            ),
+        ] {
+            let wish = Wish {
+                family,
+                flags,
+                ..ANY
+            };
+            looks(
+                line!("localhost, {family_text}, {flags_text}").text(),
+                w!("localhost"),
+                null(),
+                Some(wish),
+                ours,
+            );
+        }
+    }
+    let mapped = Wish {
+        flags: MAPPED,
+        ..ANY
+    };
+    looks(
+        "localhost, any family, and mapped",
+        w!("localhost"),
+        null(),
+        Some(mapped),
+        ours,
+    );
     let machine = Machine::this();
     for (text, name) in [
         ("the machine's name", machine.name.as_ptr()),
@@ -655,7 +690,14 @@ unsafe fn services() {
             );
         }
     }
-    looks("no name, no letters", null(), w!(""), Some(ANY), ours);
+    // This one may mean the machine itself too.
+    looks(
+        "no name, no letters",
+        null(),
+        w!(""),
+        Some(ANY),
+        Whose::Machines,
+    );
 }
 
 /// `NI_NOFQDN`, `NI_NUMERICHOST`, `NI_NAMEREQD`, `NI_NUMERICSERV` and `NI_DGRAM`.
