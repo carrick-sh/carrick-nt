@@ -112,6 +112,8 @@ extern "system" {
     fn carrick_tell_thread_times(thread: NtHandle, to: *mut ThreadTimes) -> NtStatus;
     fn carrick_tell_priority(process: NtHandle, to: *mut u32) -> NtStatus;
     fn carrick_set_priority(process: NtHandle, class: u32) -> NtStatus;
+    fn carrick_tell_thread_priority(thread: NtHandle, to: *mut i32) -> NtStatus;
+    fn carrick_set_thread_priority(thread: NtHandle, to: i32) -> NtStatus;
     fn carrick_make_port(to: *mut NtHandle) -> NtStatus;
     fn carrick_put_packet(port: NtHandle, bytes: u32, key: u64, overlapped: GuestVa) -> NtStatus;
     fn carrick_take_packets(

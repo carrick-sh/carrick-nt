@@ -126,18 +126,33 @@ pub unsafe extern "system" fn CryptGenRandom(provider: u64, count: u32, to: *mut
         provider,
         Win32Error::INVALID_PARAMETER,
     );
-    says(its.map(|_| {
-        let count = count as usize;
-        let mut done = 0;
-        while done < count {
-            let mut some = [0; 2];
-            carrick_give_random(&mut some);
-            for its in bytes_of(&some).iter().take(count - done) {
-                to.add(done).write(*its);
-                done += 1
-            }
+    says(its.map(|_| fills(to, count as usize)))
+}
+/// `RtlGenRandom`: fills the place with random bytes that nobody else gets, and always says yes. For 0 bytes no place is needed.
+///
+/// Who calls it: c-ares (`deps/cares/src/lib/util/ares_rand.c` in Node v26.15.1), which doesn't look at the answer, and libuv if `ProcessPrng` has said no.
+///
+/// Citations:
+/// - Microsoft Learn: RtlGenRandom function, which says that it has this name in the library
+///
+/// # Safety
+/// As with [`CryptGenRandom`].
+#[no_mangle]
+pub unsafe extern "system" fn SystemFunction036(to: *mut u8, count: u32) -> u8 {
+    fills(to, count as usize);
+    1
+}
+/// Our kernel gives 16 at a time.
+unsafe fn fills(to: *mut u8, count: usize) {
+    let mut done = 0;
+    while done < count {
+        let mut some = [0; 2];
+        carrick_give_random(&mut some);
+        for its in bytes_of(&some).iter().take(count - done) {
+            to.add(done).write(*its);
+            done += 1
         }
-    }))
+    }
 }
 /// Who calls it: OpenSSL, as [`CryptAcquireContextW`].
 ///

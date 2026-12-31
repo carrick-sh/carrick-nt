@@ -25,7 +25,7 @@ pub enum KeyName {
     Some,
 }
 impl KeyName {
-    /// Windows takes 256 letters and refuses 300. Nobody has asked where between them the edge is.
+    /// Windows takes 256 letters and refuses 257 (`node_more.json`).
     const MOST: usize = 256;
     /// From all of its letters, without the zero. Nobody reads more of them than one too many.
     ///

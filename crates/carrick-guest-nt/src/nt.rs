@@ -312,6 +312,29 @@ impl<S: Sys> NtThread<S> {
             Object::Input(_)
             | Object::Output(_)
             | Object::Waitable(..)
+            | Object::Thread(..)
+            | Object::Port(_)
+            | Object::File(_)
+            | Object::Nothing(_)
+            | Object::ReadEnd(_)
+            | Object::WriteEnd(_) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
+        }
+    }
+    /// A thread, and what this handle is good for. It knows itself as the handle -2.
+    pub(crate) fn thread(
+        &self,
+        at: &mut At<'_, Top>,
+        handle: NtHandle,
+    ) -> Result<(Ref<Waitable<S>>, Allows), NtStatus> {
+        if handle == NtHandle::CURRENT_THREAD {
+            return Ok((self.object.clone(), Allows::ALL));
+        }
+        match self.process.handles.with(at, |all, _| all.get(handle))? {
+            Object::Thread(its, may) => Ok((its, may)),
+            Object::Input(_)
+            | Object::Output(_)
+            | Object::Waitable(..)
+            | Object::Process(..)
             | Object::Port(_)
             | Object::File(_)
             | Object::Nothing(_)
@@ -332,7 +355,7 @@ impl<S: Sys> NtThread<S> {
             return Ok(self.process.object.clone());
         }
         match self.process.handles.with(at, |all, _| all.get(handle))? {
-            Object::Waitable(its, _) | Object::Process(its, _) => Ok(its),
+            Object::Waitable(its, _) | Object::Process(its, _) | Object::Thread(its, _) => Ok(its),
             Object::Input(_)
             | Object::Output(_)
             | Object::Port(_)
@@ -517,9 +540,9 @@ impl<S: Sys> NtProcess<S> {
             Ok(Object::Input(_) | Object::File(_) | Object::Nothing(_) | Object::ReadEnd(_)) => {
                 Err(NtStatus::STATUS_ACCESS_DENIED)
             }
-            Ok(Object::Waitable(..) | Object::Process(..) | Object::Port(_)) => {
-                Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH)
-            }
+            Ok(
+                Object::Waitable(..) | Object::Process(..) | Object::Thread(..) | Object::Port(_),
+            ) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
             Err(why) => Err(why),
         }
     }
@@ -539,7 +562,7 @@ impl<S: Sys> NtProcess<S> {
             Object::Output(_) | Object::Nothing(_) | Object::WriteEnd(_) => {
                 Err(NtStatus::STATUS_ACCESS_DENIED)
             }
-            Object::Waitable(..) | Object::Process(..) | Object::Port(_) => {
+            Object::Waitable(..) | Object::Process(..) | Object::Thread(..) | Object::Port(_) => {
                 Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH)
             }
         }
@@ -555,6 +578,7 @@ impl<S: Sys> NtProcess<S> {
             | Object::Output(_)
             | Object::Waitable(..)
             | Object::Process(..)
+            | Object::Thread(..)
             | Object::File(_)
             | Object::Nothing(_)
             | Object::ReadEnd(_)

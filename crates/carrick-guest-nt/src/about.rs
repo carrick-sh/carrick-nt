@@ -68,7 +68,7 @@ where
         // Whatever goes there is gone, and nothing ever comes: that is Windows' `NUL`.
         Object::Input(None) | Object::Output(None) | Object::Nothing(_) => HandleKind::Device,
         Object::File(_) => HandleKind::File,
-        Object::Waitable(..) | Object::Process(..) | Object::Port(_) => {
+        Object::Waitable(..) | Object::Process(..) | Object::Thread(..) | Object::Port(_) => {
             return Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH.into());
         }
     };
@@ -304,9 +304,10 @@ impl OfAHandle {
         let refused = |why: NtStatus| Err(why.into());
         match (self, its) {
             // So the functions below never see one of these.
-            (_, Object::Waitable(..) | Object::Process(..) | Object::Port(_)) => {
-                refused(NtStatus::STATUS_OBJECT_TYPE_MISMATCH)
-            }
+            (
+                _,
+                Object::Waitable(..) | Object::Process(..) | Object::Thread(..) | Object::Port(_),
+            ) => refused(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
             // Nobody has asked Windows this of an end that a program has made itself.
             (OfAHandle::Rights | OfAHandle::Device, Object::ReadEnd(_) | Object::WriteEnd(_)) => {
                 Err(Early::Unwritten)
@@ -346,7 +347,7 @@ fn mode_of<S: Sys>(its: &Object<S>) -> u32 {
         | Object::Nothing(_)
         | Object::ReadEnd(_)
         | Object::WriteEnd(_) => WAITS,
-        Object::Waitable(..) | Object::Process(..) | Object::Port(_) => 0,
+        Object::Waitable(..) | Object::Process(..) | Object::Thread(..) | Object::Port(_) => 0,
     }
 }
 /// Bare: `FILE_ACCESS_INFORMATION`.
@@ -359,6 +360,7 @@ fn rights_of<S: Sys>(its: &Object<S>) -> u32 {
         Object::File(its) => rights(its.how()),
         Object::Waitable(..)
         | Object::Process(..)
+        | Object::Thread(..)
         | Object::Port(_)
         | Object::ReadEnd(_)
         | Object::WriteEnd(_) => 0,
@@ -401,6 +403,7 @@ fn device_of<S: Sys>(its: &Object<S>) -> Device {
         Object::File(_) => (0x7, 0x2_0020),
         Object::Waitable(..)
         | Object::Process(..)
+        | Object::Thread(..)
         | Object::Port(_)
         | Object::ReadEnd(_)
         | Object::WriteEnd(_) => (0, 0),
@@ -476,17 +479,20 @@ where
     let handle = NtHandle::from_raw(handle);
     let all = &me.process.handles;
     let mut its = if handle == NtHandle::CURRENT_THREAD {
-        Object::Waitable(me.object.clone(), None)
+        Object::Thread(me.object.clone(), Allows::ALL)
     } else if handle == NtHandle::CURRENT_PROCESS {
         Object::Process(me.process.object.clone(), Allows::ALL)
     } else {
         all.with(&mut cx.at, |all, _| all.get(handle))?
     };
-    // A port is closed with its handle, and nobody counts how many it has. Only for a program do rights make a difference.
+    // A port is closed with its handle, and nobody counts how many it has. Only for a program and a thread do rights make a difference.
     match &mut its {
         Object::Port(_) => return Err(Early::Unwritten),
-        Object::Process(_, may) if low_half(has_others) != 0 => *may = Allows::of(low_half(rights)),
-        Object::Process(..) => {}
+        Object::Process(_, may) | Object::Thread(_, may) => {
+            if low_half(has_others) != 0 {
+                *may = Allows::of(low_half(rights))
+            }
+        }
         Object::Input(_)
         | Object::Output(_)
         | Object::Waitable(..)

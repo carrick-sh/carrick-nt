@@ -529,4 +529,6 @@ carrick_wire::mistakes! {
     RealTimeIsRefused => ["carrick-nt-user a_number_is_a_class" says "real time without the right"];
     /// An urgent program starts another one, and that one is urgent too.
     AnUrgentProgramStartsUrgentOnes => ["carrick-nt-user only_a_patient_program_hands_its_class_on" says "as others"];
+    /// A program asks for a priority one step beyond the last one, and hears no. On Windows it gets the last one.
+    NothingIsBeyondTheEnds => ["carrick-nt-user a_number_is_a_threads_priority" says "one step beyond"];
 }

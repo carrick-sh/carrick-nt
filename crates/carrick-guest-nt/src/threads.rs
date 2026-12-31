@@ -12,7 +12,7 @@ use crate::{
     memory::{self, Kept, Kind, New},
     mutexes::Itself,
     nt::{Nt, NtThread},
-    objects::{Object, Room},
+    objects::{Allows, Object, Right, Room},
     regs::{AskedRegs, Call, NtRegs},
     stops::Starts,
     waits::{Came, Code, Limit, Waitable, waits},
@@ -21,6 +21,7 @@ use carrick_arch::{Arch, Pages, UserVa, VaRange};
 use carrick_kernel::{Cx, ThreadRole};
 use carrick_mem::{Map, MapError, Ref, Row, Sys, Transfer, Vacant, as_dyn};
 use carrick_nt_abi::{NtHandle, NtStatus, PageKind, Protection, ThreadSlots, ThreadTimes};
+use carrick_nt_user::ThreadPriority;
 use carrick_sync::{
     At, ChangeL, Current, Killed, Law, Level, Locked, MayWaitForever, ObjectL, Top,
 };
@@ -359,7 +360,7 @@ where
         let free = all.free()?;
         #[cfg(carrick_planted)]
         if wrong!(AHandleForNobody) {
-            let handle = all.put(room, free, Object::Waitable(object, None));
+            let handle = all.put(room, free, Object::Thread(object, Allows::ALL));
             let thread = ready.commit(at, |_| Ok::<_, Killed>(()));
             thread.map(drop).map_err(|_: Killed| Early::Dying)?;
             return Ok((handle, number));
@@ -375,7 +376,10 @@ where
         itself.stops.runs(at, &thread);
         let life = ThreadLife::of(kernel, thread);
         itself.life.with(at, |its, _| *its = life);
-        Ok((all.put(room, free, Object::Waitable(object, None)), number))
+        Ok((
+            all.put(room, free, Object::Thread(object, Allows::ALL)),
+            number,
+        ))
     });
     #[cfg(carrick_planted)]
     if let Some(free) = free {
@@ -651,4 +655,45 @@ pub(crate) fn tell_times<S: Sys>(
     let mut to = Transfer::new(&cx.space, to);
     let done = to.put_bytes(&mut cx.at, &cx.me, bytes_of(&times));
     done.map_err(|why| not_copied(cx, why))
+}
+/// `GetThreadPriority`: a handle of a thread. The answer is the number, as the program says it.
+pub(crate) fn tell_priority<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    call: &Call,
+) -> Result<(), Early>
+where
+    <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
+{
+    let [handle, ..] = call.first;
+    let (its, may) = me.thread(&mut cx.at, NtHandle::from_raw(handle))?;
+    may.allows(Right::AsksAThread)?;
+    let its = (its.itself()?.urgency).with(&mut cx.at, |its, _| its.0);
+    cx.regs().gives([its.number().cast_unsigned().into(), 0]);
+    Ok(())
+}
+/// `SetThreadPriority`: a handle of a thread, and the number. **It's only remembered,** as a program's class is ([`programs`](crate::programs)).
+///
+/// A wrong handle is named first, and then a number that no thread can have (`node_more.json`).
+pub(crate) fn set_priority<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    call: &Call,
+) -> Result<(), Early> {
+    let [handle, to, ..] = call.first;
+    let to = ThreadPriority::of(low_half(to).cast_signed());
+    let good = to.ok_or(NtStatus::STATUS_INVALID_PARAMETER);
+    if wrong!(ThePriorityIsLookedAtFirst) {
+        good?;
+    }
+    let (its, may) = me.thread(&mut cx.at, NtHandle::from_raw(handle))?;
+    may.allows(Right::SetsAThread)?;
+    let to = good?;
+    let its = if wrong!(APriorityGoesToTheAsker) {
+        me.itself()
+    } else {
+        its.itself()?
+    };
+    its.urgency.with(&mut cx.at, |its, _| its.0 = to);
+    Ok(())
 }

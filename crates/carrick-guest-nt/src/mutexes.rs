@@ -15,12 +15,13 @@ use crate::{
     regs::{Call, NtRegs},
     stops::{Starts, Stops},
     threads::ThreadNr,
-    waits::Waitable,
+    waits::{Urgency, Waitable},
 };
 use carrick_arch::Arch;
 use carrick_kernel::{Cx, Usage};
 use carrick_mem::{Bytes, Map, Pooled, Ref, Sys, TakeError, Transfer, Vacant};
 use carrick_nt_abi::{NtHandle, NtStatus};
+use carrick_nt_user::ThreadPriority;
 use carrick_sync::{At, Drain, Law, Level, Locked, MayAllocate, ObjectL, SignalsL, Top};
 use carrick_wire::{Racy, check, index, low_half, must, wrong};
 use core::{cmp::Ordering, ptr};
@@ -161,6 +162,8 @@ pub(crate) struct Itself<S: Sys> {
     owns: Locked<Owns<S>, ObjectL, S>,
     /// When it began and ended, and how long it has had a CPU.
     pub(crate) life: Locked<ThreadLife<S>, ObjectL, S>,
+    /// It stays there after its end, and somebody can still change it (`node_more.json`).
+    pub(crate) urgency: Locked<Urgency<ThreadPriority>, ObjectL, S>,
 }
 impl<S: Sys> Itself<S> {
     pub(crate) fn new(number: ThreadNr, starts: Starts) -> Itself<S> {
@@ -169,6 +172,7 @@ impl<S: Sys> Itself<S> {
             stops: Stops::new(starts),
             owns: Locked::new(Owns(Map::default())),
             life: Locked::new(ThreadLife::NotYet),
+            urgency: Locked::new(Urgency(ThreadPriority::NORMAL)),
         }
     }
     /// How long it has had a CPU, until now. `None` after its end.

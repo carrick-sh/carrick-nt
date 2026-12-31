@@ -1,8 +1,9 @@
 //! What else a Go program names: all of its environment at once, a line for a console, how errors are reported, what the CPU can do, a
 //! thread's priority, a timer with a short name, the machine's time zone, and an end that nobody can stop.
 use crate::{
-    carrick_allocate, carrick_fail_fast, carrick_free, carrick_tell_handle, carrick_tell_thread,
-    environment::reads, gives, says, CreateWaitableTimerExW, SetLastError,
+    carrick_allocate, carrick_fail_fast, carrick_free, carrick_set_thread_priority,
+    carrick_tell_handle, carrick_tell_thread_priority, environment::reads, gives, says,
+    CreateWaitableTimerExW, SetLastError,
 };
 use carrick_nt_abi::{
     exception::ExceptionRecord, GuestVa, NtHandle, NtStatus, PageKind, Protection, TimeZone,
@@ -160,7 +161,25 @@ pub extern "system" fn IsProcessorFeaturePresent(feature: u32) -> i32 {
     can(feature, says).into()
 }
 
-/// Says yes, and changes nothing: every thread here gets its turn like the others.
+/// How urgent a thread is beside the others of its program, or `THREAD_PRIORITY_ERROR_RETURN` and an error. It's what somebody has set last, also after the thread's
+/// end. The handle needs the right to ask.
+///
+/// Who calls it: V8 (`deps/v8/src/base/platform/time.cc` in Node v26.15.1) and libuv (`uv_thread_getpriority` in `deps/uv/src/win/util.c`).
+///
+/// Citations:
+/// - Microsoft Learn: GetThreadPriority function
+///
+/// # Safety
+/// It touches nothing of the program's.
+#[no_mangle]
+pub unsafe extern "system" fn GetThreadPriority(thread: NtHandle) -> i32 {
+    /// `THREAD_PRIORITY_ERROR_RETURN`.
+    const NOBODY_KNOWS: i32 = i32::MAX;
+    let mut its = NOBODY_KNOWS;
+    says(carrick_tell_thread_priority(thread, &mut its));
+    its
+}
+/// How urgent a thread is from now on. **It's only remembered,** and every thread here gets its turn like the others. The handle needs the right to change it.
 ///
 /// Citations:
 /// - Microsoft Learn: SetThreadPriority function
@@ -168,17 +187,8 @@ pub extern "system" fn IsProcessorFeaturePresent(feature: u32) -> i32 {
 /// # Safety
 /// It touches nothing of the program's.
 #[no_mangle]
-pub unsafe extern "system" fn SetThreadPriority(its: NtHandle, to: i32) -> i32 {
-    let mut found = [0; 2];
-    let status = carrick_tell_thread(its, &mut found);
-    if says(status) == 0 {
-        return 0;
-    }
-    if !matches!(to, -2..=2 | -15 | 15) {
-        SetLastError(Win32Error::INVALID_PARAMETER);
-        return 0;
-    }
-    1
+pub unsafe extern "system" fn SetThreadPriority(thread: NtHandle, to: i32) -> i32 {
+    says(carrick_set_thread_priority(thread, to))
 }
 
 /// Citations:

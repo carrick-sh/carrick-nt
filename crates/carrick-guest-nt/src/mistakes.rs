@@ -494,4 +494,12 @@ carrick_wire::mistakes! {
     EverybodyIsFound => ["carrick-nt a_program_opens_only_what_it_has_started" says "its maker"];
     /// A program is over, and another one still finds it by its number.
     AnEndedProgramIsFound => ["carrick-nt a_program_opens_only_what_it_has_started" says "it's over"];
+    /// Whoever has a handle of a thread only to change it asks how urgent the thread is.
+    EveryHandleAsksAThread => ["carrick-nt what_node_asks_next_is_as_on_windows" says "it isn't as on Windows"];
+    /// Whoever has a handle of a thread only to look at it changes how urgent the thread is.
+    EveryHandleSetsAThread => ["carrick-nt what_node_asks_next_is_as_on_windows" says "it isn't as on Windows"];
+    /// A program names a wrong priority and a wrong handle, and hears of the priority.
+    ThePriorityIsLookedAtFirst => ["carrick-nt what_node_asks_next_is_as_on_windows" says "it isn't as on Windows"];
+    /// A program says how urgent another thread is, and gets that itself.
+    APriorityGoesToTheAsker => ["carrick-nt what_node_asks_next_is_as_on_windows" says "it isn't as on Windows"];
 }

@@ -10,7 +10,7 @@ use carrick_conformance_nt::{
         ENDS_BELOW, ENVIRONMENT_RULES, EXCEPTIONS, FAULTS, FILE_OPENS, FIRST_CALLS, HANDLER_EDGES,
         HANDLER_ENDS, HANDLER_LOOKS, HANDLER_RULES, HEAP_RULES, HELLO_CONSOLE, Kept, LAST_WORDS,
         LATE_WAKES, LEFT_BEHIND, LEFT_TO_RUN, LEFT_TWICE, LIBRARY_NAMES, LIST_FAILS, LOCAL_BLOCKS,
-        MEMORY_PAGES, MORE_ANSWERS, MUTEX_EDGES, NODE_PRINTS, NODE_READS, NODE_REGISTRY,
+        MEMORY_PAGES, MORE_ANSWERS, MUTEX_EDGES, NODE_MORE, NODE_PRINTS, NODE_READS, NODE_REGISTRY,
         NODE_SMALL, NODE_SPENDS, NULL_DEVICE, ODD_UNWINDS, ONE_AT_A_TIME, OWN_CODE, PIPE_RULES,
         PIPES_AND_WORDS, RETURNS, RUNTIME_CALLS, RUST_ASKS, RUST_NAMES, SECTION_WAITS, SLOT_ENDS,
         SLOT_EXITS, SLOT_FREES, SLOT_LEAVES, SLOT_OTHERS, SLOT_SETS, SMALL_ANSWERS, START_STATE,
@@ -1859,6 +1859,64 @@ fn keys_days_and_urgency_are_as_on_windows() {
         says_all_of(&NODE_REGISTRY, but_for(theirs.as_bytes(), NO_REGISTRY))
     })
 }
+/// The parts of `node_more`, in its order: the letter that asks for one alone, and how its first line begins.
+const NODE_ASKS_NEXT: [(&str, &str); 10] = [
+    ("k", "a key's name of 254 letters"),
+    ("p", "itself with right 0x1000"),
+    ("v", "what the file lies on"),
+    ("t", "its own thread gets 2"),
+    ("r", "0 random bytes"),
+    ("s", "a file with a short name"),
+    ("c", "crypt32.dll is there"),
+    ("d", "dbghelp.dll is there"),
+    ("m", "how much room the list of libraries needs"),
+    ("0", "a short name of nothing"),
+];
+/// **These parts aren't compared yet, because what they ask for isn't written:** how large a volume is, short names, certificates, names of addresses, a program's
+/// libraries, and a short name of nothing.
+const NOT_WRITTEN: [&str; 6] = ["v", "s", "c", "d", "m", "0"];
+/// A longer name for a key than any has, which right asks for a class, how urgent a thread is, and random bytes.
+#[test]
+fn what_node_asks_next_is_as_on_windows() {
+    /// Windows lets a thread work in the background, and says no if it does that already, or doesn't. Here nobody can: that's the difference on purpose, and
+    /// `docs/windows.md` names it.
+    const NO_BACKGROUND: Exceptions = &[
+        [
+            "  the background begins, 65536: 0 error 87, then it is -15 error 777\r\n",
+            "  the background begins, 65536: 1 error 777, then it is -4 error 777\r\n",
+        ],
+        [
+            "  and once more, 65536: 0 error 87, then it is -15 error 777\r\n",
+            "  and once more, 65536: 0 error 400, then it is -4 error 777\r\n",
+        ],
+        [
+            "  the background ends, 131072: 0 error 87, then it is -15 error 777\r\n",
+            "  the background ends, 131072: 1 error 777, then it is -15 error 777\r\n",
+        ],
+        [
+            "  and once more, 131072: 0 error 87, then it is -15 error 777\r\n",
+            "  and once more, 131072: 0 error 401, then it is -15 error 777\r\n",
+        ],
+    ];
+    alone(|| {
+        let theirs = recorded("node_more").execution.stdout_raw;
+        let mut rest = theirs.as_str();
+        for (nth, (letter, begins)) in NODE_ASKS_NEXT.into_iter().enumerate() {
+            assert!(rest.starts_with(begins), "{letter} begins somewhere else");
+            let next = NODE_ASKS_NEXT.get(nth + 1);
+            let len = next.map_or(rest.len(), |(_, next)| {
+                rest.find(&format!("\n{next}")).expect(next) + 1
+            });
+            let (its, others) = rest.split_at(len);
+            rest = others;
+            if NOT_WRITTEN.contains(&letter) {
+                continue;
+            }
+            let exceptions = if letter == "t" { NO_BACKGROUND } else { &[] };
+            says_so_with(&NODE_MORE, letter, but_for(its.as_bytes(), exceptions))
+        }
+    })
+}
 /// Which network adapters there are. On Windows there are some, and here there is none until a machine has a network: that's the difference on purpose, and
 /// `docs/windows.md` names it. Every wrong question has the answer that it has on Windows.
 #[test]
@@ -1908,8 +1966,12 @@ fn a_question_about_adapters_goes_as_on_windows() {
 }
 /// A program that names functions which we don't have, and calls none of them. It writes this, and ends with 0.
 fn says_all_of(what: &'static Kept, theirs: Vec<u8>) {
+    says_so_with(what, "", theirs)
+}
+/// The same with a word for the program.
+fn says_so_with(what: &'static Kept, word: &str, theirs: Vec<u8>) {
     let machine = machine(1);
-    let its = run(&machine, with_a_word(what, ""));
+    let its = run(&machine, with_a_word(what, word));
     let text = |its| String::from_utf8(its).expect("a text");
     let (ours, theirs) = (text(its.stdout.bytes), text(theirs));
     assert_eq!(ours, theirs, "it isn't as on Windows");

@@ -185,6 +185,10 @@ pub enum NtServiceId {
     TellsPriority = 72,
     /// Our own: how urgent a program is from now on (`SetPriorityClass`). Its handle, and the class.
     SetsPriority = 73,
+    /// Our own: gives back how urgent a thread is beside the others of its program (`GetThreadPriority`). Its handle.
+    TellsThreadPriority = 74,
+    /// Our own: how urgent a thread is from now on (`SetThreadPriority`). Its handle, and the number.
+    SetsThreadPriority = 75,
 }
 
 impl NtServiceId {
@@ -265,6 +269,8 @@ impl NtServiceId {
             71 => Some(Self::TellsThreadTimes),
             72 => Some(Self::TellsPriority),
             73 => Some(Self::SetsPriority),
+            74 => Some(Self::TellsThreadPriority),
+            75 => Some(Self::SetsThreadPriority),
             _ => None,
         }
     }
@@ -352,6 +358,8 @@ impl fmt::Debug for NtServiceId {
             Self::TellsThreadTimes => write!(f, "TellsThreadTimes (71)"),
             Self::TellsPriority => write!(f, "TellsPriority (72)"),
             Self::SetsPriority => write!(f, "SetsPriority (73)"),
+            Self::TellsThreadPriority => write!(f, "TellsThreadPriority (74)"),
+            Self::SetsThreadPriority => write!(f, "SetsThreadPriority (75)"),
         }
     }
 }
@@ -432,6 +440,8 @@ impl fmt::Display for NtServiceId {
             Self::TellsThreadTimes => write!(f, "TellsThreadTimes"),
             Self::TellsPriority => write!(f, "TellsPriority"),
             Self::SetsPriority => write!(f, "SetsPriority"),
+            Self::TellsThreadPriority => write!(f, "TellsThreadPriority"),
+            Self::SetsThreadPriority => write!(f, "SetsThreadPriority"),
         }
     }
 }

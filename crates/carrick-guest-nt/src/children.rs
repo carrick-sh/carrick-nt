@@ -203,7 +203,7 @@ where
         let [first, second] = rooms;
         Ok(all.keeps([
             (first, Object::Process(process.object.clone(), Allows::ALL)),
-            (second, Object::Waitable(thread, None)),
+            (second, Object::Thread(thread, Allows::ALL)),
         ]))
     })?;
     cx.regs().gives(two.map(NtHandle::as_u64));
