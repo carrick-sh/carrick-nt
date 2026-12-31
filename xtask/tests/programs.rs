@@ -1,0 +1,113 @@
+//! `cargo xtask programs --check`, in a copy of this repository in which one thing is wrong.
+use carrick_nt_programs::{root, Sources};
+use std::{
+    fs,
+    path::Path,
+    process::{Command, Output},
+};
+
+/// Runs it in this folder, for one small program.
+fn check(folder: &Path, file: &str, more: &[(&str, &str)]) -> Output {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_xtask"));
+    command.args(["programs", "--check", file]);
+    // Cargo says this to a program that it starts, and so it says which checkout is meant.
+    command.env("CARGO_MANIFEST_DIR", folder.join("xtask"));
+    command.envs(more.iter().copied());
+    command.output().expect("it starts")
+}
+fn said(its: &Output) -> String {
+    let [out, err] = [&its.stdout, &its.stderr].map(|its| String::from_utf8_lossy(its));
+    format!("{out}{err}")
+}
+fn change(path: &Path, from: &str, to: &str) {
+    let text = fs::read_to_string(path).expect("a file to change");
+    assert!(text.contains(from), "{from:?} isn't in {}", path.display());
+    fs::write(path, text.replacen(from, to, 1)).expect("it can be changed");
+}
+const HELLO: &str = "hello_console.exe";
+
+#[test]
+fn a_changed_source_needs_a_new_hash() {
+    let copy = Sources::copied_to("a-changed-source").expect("a copy");
+    let good = check(copy.folder(), HELLO, &[]);
+    assert!(good.status.success(), "before the change: {}", said(&good));
+    let source = "crates/carrick-conformance-nt/fixtures/hello_console/src/main.rs";
+    change(&copy.folder().join(source), "b\"Hello, ", "b\"Hullo, ");
+    let its = check(copy.folder(), HELLO, &[]);
+    assert!(
+        !its.status.success(),
+        "a changed source passes with its old hash"
+    );
+    let says = said(&its);
+    assert!(
+        says.contains("hello_console.exe: its source makes "),
+        "{says}"
+    );
+    assert!(says.contains("run `cargo xtask programs`"), "{says}");
+}
+#[test]
+fn a_changed_hash_needs_a_changed_source() {
+    let copy = Sources::copied_to("a-changed-hash").expect("a copy");
+    let list = copy.folder().join("programs/SHA256SUMS");
+    let text = fs::read_to_string(&list).expect("the list");
+    let line = text
+        .lines()
+        .find(|line| line.ends_with(HELLO))
+        .expect("its line");
+    let digit = if line.starts_with('0') { "1" } else { "0" };
+    change(&list, line, &format!("{digit}{}", &line[1..]));
+    let before = fs::read(&list).expect("the list");
+    let its = check(copy.folder(), HELLO, &[]);
+    assert!(
+        !its.status.success(),
+        "a changed hash passes with its old source"
+    );
+    let says = said(&its);
+    assert!(
+        says.contains("hello_console.exe: its source makes "),
+        "{says}"
+    );
+    assert_eq!(fs::read(&list).expect("the list"), before, "it was written");
+}
+/// Cargo gives a part another name if somebody's compiler has a wrapper, even one that does nothing. `text_flags.exe` comes out otherwise then.
+///
+/// It's built in a copy. Cargo takes the two for different files, and puts both in one place. Afterwards it says that the first is ready, and what lies
+/// there is the second. That mustn't happen where the kept programs are built.
+#[cfg(unix)]
+#[test]
+fn a_wrapper_changes_nothing() {
+    use std::os::unix::fs::PermissionsExt;
+    let copy = Sources::copied_to("a-wrapper").expect("a copy");
+    let wrapper = Path::new(env!("CARGO_TARGET_TMPDIR")).join("wrapper");
+    fs::write(&wrapper, "#!/bin/sh\nexec \"$@\"\n").expect("a wrapper");
+    fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o755)).expect("it can run");
+    let wrapper = wrapper.to_str().expect("a plain path");
+    let its = check(
+        copy.folder(),
+        "text_flags.exe",
+        &[("RUSTC_WORKSPACE_WRAPPER", wrapper)],
+    );
+    let says = said(&its);
+    assert!(
+        its.status.success(),
+        "with a wrapper it's another file: {says}"
+    );
+    drop(copy);
+    let copy = Sources::copied_to("a-wrapper").expect("a copy");
+    let theirs = [
+        ("CARGO_PROFILE_RELEASE_OPT_LEVEL", "1"),
+        ("RUSTFLAGS", "-Cdebuginfo=2"),
+    ];
+    let its = check(copy.folder(), "text_flags.exe", &theirs);
+    let says = said(&its);
+    assert!(
+        its.status.success(),
+        "with somebody's settings it's another file: {says}"
+    );
+}
+#[test]
+fn an_unknown_name_is_refused() {
+    let its = check(&root(), "nobody.exe", &[]);
+    assert!(!its.status.success());
+    assert!(said(&its).contains("nothing makes nobody.exe"));
+}

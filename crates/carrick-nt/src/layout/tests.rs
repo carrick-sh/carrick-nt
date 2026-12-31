@@ -3,14 +3,10 @@ use crate::small::{Does, ENTERS, LEAVES, Small, library, program};
 
 use crate::launch::MOST;
 use crate::libraries::{Found, Ours};
+use carrick_conformance_nt::programs::kept;
 use carrick_nt_payload::Image;
 use carrick_wire::{Cursor, bytes_of};
-use std::{fs, path::Path};
 
-fn kept(name: &str) -> Vec<u8> {
-    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../programs");
-    fs::read(file.join(name)).expect("one of the kept programs")
-}
 fn hello() -> Vec<u8> {
     kept("hello_console.exe")
 }

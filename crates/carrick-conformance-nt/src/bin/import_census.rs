@@ -3,6 +3,7 @@
 use carrick_conformance_nt::census::{
     build_census_report, generate_markdown_report, scan_binary_file, ProgramCensus,
 };
+use carrick_conformance_nt::programs::HELLO_CONSOLE;
 use clap::Parser;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -76,14 +77,13 @@ fn main() -> ExitCode {
         );
     }
 
-    // Also include hello_console if it exists
-    let hello_console = Path::new("programs/hello_console.exe");
-    if hello_console.exists()
-        && !scanned_programs
-            .iter()
-            .any(|p| p.name == "hello_console.exe")
+    // Also include our own hello_console, if it's the one that the list means
+    HELLO_CONSOLE.read();
+    if !scanned_programs
+        .iter()
+        .any(|p| p.name == HELLO_CONSOLE.file)
     {
-        if let Ok(prog) = scan_binary_file(hello_console, "clean_room_built") {
+        if let Ok(prog) = scan_binary_file(&HELLO_CONSOLE.path(), "clean_room_built") {
             scanned_programs.push(prog);
         }
     }

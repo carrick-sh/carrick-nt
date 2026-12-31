@@ -1,6 +1,7 @@
 #!/bin/sh
 # Builds each Go program twice, in two folders with other names, and wants the same bytes from both and in `programs/`.
-# `build-go-programs.sh --keep` puts the new file into `programs/` instead of comparing it with the one there.
+# `build-go-programs.sh --into FOLDER NAME...` builds each of these once, into this folder. `cargo xtask programs` calls that, and then compares
+# the file with its line in the list.
 #
 # It takes one version of Go, by the SHA-256 of its archive, and keeps it in `target/go`. Nothing of the machine's own Go is used.
 set -eu
@@ -10,12 +11,15 @@ GO=go1.27.5
 SHA256=174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91
 PROGRAMS="go_prints_a_line shelf_tests"
 
-keep=false
-case "${1-}" in
-    "") ;;
-    --keep) keep=true ;;
-    *) echo "usage: $0 [--keep]" >&2; exit 2 ;;
-esac
+into=
+if [ "${1-}" = --into ] && [ $# -ge 3 ]; then
+    into=$2
+    shift 2
+    PROGRAMS=$*
+elif [ $# -ne 0 ]; then
+    echo "usage: $0 [--into FOLDER NAME...]" >&2
+    exit 2
+fi
 
 place="$PWD/target/go"
 archive="$place/$GO.linux-amd64.tar.gz"
@@ -54,16 +58,17 @@ for program in $PROGRAMS; do
     source="crates/carrick-conformance-nt/fixtures/$program"
     kept="programs/$program.exe"
     build "$source" "$work/$program.one" "$work/one.exe"
+    if [ -n "$into" ]; then
+        cp "$work/one.exe" "$into/$program.exe"
+        continue
+    fi
     build "$source" "$work/$program.the-other" "$work/other.exe"
     cmp "$work/one.exe" "$work/other.exe" || {
         echo "$program: two builds aren't the same" >&2
         exit 1
     }
-    if $keep; then
-        cp "$work/one.exe" "$kept"
-    fi
     cmp "$work/one.exe" "$kept" || {
-        echo "$program: $kept isn't what its source makes. $0 --keep replaces it." >&2
+        echo "$program: $kept isn't what its source makes. \`cargo xtask programs\` replaces it." >&2
         exit 1
     }
     echo "$program: $(sha256sum "$kept" | cut -d ' ' -f 1)"

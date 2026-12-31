@@ -223,12 +223,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "carrick-built-files"
+version = "0.1.0"
+dependencies = [
+ "carrick-wire",
+ "sha2",
+]
+
+[[package]]
 name = "carrick-conformance-nt"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "carrick-built-files",
  "carrick-ladder",
  "carrick-nt-abi",
+ "carrick-nt-programs",
  "carrick-nt-user",
  "carrick-pe-loader",
  "carrick-wire",
@@ -513,6 +523,7 @@ dependencies = [
  "carrick",
  "carrick-arch",
  "carrick-bare",
+ "carrick-built-files",
  "carrick-conformance-nt",
  "carrick-elf",
  "carrick-guest-nt",
@@ -538,11 +549,13 @@ dependencies = [
 name = "carrick-nt-mistakes"
 version = "0.1.0"
 dependencies = [
+ "carrick-built-files",
  "carrick-conformance-nt",
  "carrick-guest-nt",
  "carrick-ladder",
  "carrick-nt",
  "carrick-nt-payload",
+ "carrick-nt-programs",
  "carrick-nt-user",
  "carrick-pe-loader",
  "carrick-wire",
@@ -553,6 +566,14 @@ name = "carrick-nt-payload"
 version = "0.1.0"
 dependencies = [
  "carrick-arch",
+ "carrick-wire",
+]
+
+[[package]]
+name = "carrick-nt-programs"
+version = "0.1.0"
+dependencies = [
+ "carrick-built-files",
  "carrick-wire",
 ]
 
@@ -603,6 +624,7 @@ dependencies = [
 name = "carrick-pe-loader"
 version = "0.1.0"
 dependencies = [
+ "carrick-built-files",
  "carrick-nt-abi",
  "carrick-wire",
  "libc",
@@ -1811,10 +1833,9 @@ dependencies = [
 name = "xtask"
 version = "0.1.0"
 dependencies = [
- "carrick-conformance-nt",
- "carrick-pe-loader",
+ "carrick-built-files",
+ "carrick-nt-programs",
  "clap",
- "serde_json",
 ]
 
 [[package]]

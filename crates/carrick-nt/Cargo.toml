@@ -5,6 +5,8 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
+# Looks whether our libraries are the ones that are meant.
+build = "build.rs"
 
 [lints]
 workspace = true
@@ -19,7 +21,11 @@ carrick-nt-user.workspace = true
 carrick-pe-loader.workspace = true
 carrick-wire.workspace = true
 
+[build-dependencies]
+carrick-built-files.workspace = true
+
 [dev-dependencies]
+carrick-built-files.workspace = true
 carrick-bare.workspace = true
 carrick-elf.workspace = true
 carrick-conformance-nt = { path = "../carrick-conformance-nt" }

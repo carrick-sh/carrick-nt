@@ -4,10 +4,13 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
-carrick-conformance-nt = { path = "../crates/carrick-conformance-nt" }
-carrick-pe-loader = { path = "../crates/carrick-pe-loader" }
+# It builds the programs, and everything else waits for those. So it needs very little.
+carrick-built-files.workspace = true
+carrick-nt-programs.workspace = true
 clap = { version = "4.4", features = ["derive"] }
-serde_json = "1.0"
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(carrick_planted)"] }
 
 # `clippy.toml` has the rules for code that runs in the kernel, and nothing of this does.
 [lints.clippy]
