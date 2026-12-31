@@ -56,11 +56,16 @@ jobs:
       - run: rustup toolchain install --no-self-update
       - run: scripts/lint.sh
 
-  # All workspace tests, including those that boot the guest kernel on KVM.
+  # All workspace tests, including those that boot the guest kernel on KVM. Each part has whole packages, and one has whatever no other names. So a new
+  # test is in exactly one of them, and `crates/carrick-conformance-nt/tests/parts.rs` looks after that. Cargo gets each part's words as they are here.
   test:
     needs: programs
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        tests: ["--package carrick-nt", "--workspace --exclude carrick-nt"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -81,7 +86,7 @@ jobs:
           done
       - run: rustup toolchain install --no-self-update
       - run: sudo sysctl -w kernel.core_pattern=core
-      - run: cargo test --workspace --locked --no-fail-fast
+      - run: cargo test --locked --no-fail-fast ${{ matrix.tests }}
       - if: failure()
         run: |
           uname -a
@@ -126,3 +131,14 @@ jobs:
       - run: test "$RESULT" = success
         env:
           RESULT: ${{ needs.mistakes.result }}
+
+  # Green only if each part of the tests was there and is green. A part that never started counts as red.
+  every-test:
+    needs: test
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: test "$RESULT" = success
+        env:
+          RESULT: ${{ needs.test.result }}
