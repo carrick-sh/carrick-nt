@@ -318,6 +318,43 @@ fn a_write_to_a_closed_pipe_is_refused() {
     })
 }
 
+/// `NtQuerySystemInformation`: a class that nobody has written isn't one that nobody has. A place that isn't there is an error, and nothing is written.
+#[test]
+fn a_class_of_the_system_has_an_answer_or_a_reason() {
+    const ONE: u64 = 48;
+    let tells = |class, to, room, len| asks(NtServiceId::TellsSystem, [class, to, room, len]);
+    let [unwritten, nobodys, odd] = [
+        NtStatus::STATUS_NOT_IMPLEMENTED,
+        NtStatus::STATUS_INVALID_INFO_CLASS,
+        NtStatus::STATUS_INFO_LENGTH_MISMATCH,
+    ]
+    .map(status);
+    alone(move || {
+        let cases = [
+            (tells(5, BLOCKS, ONE, BLOCKS), unwritten, "all programs"),
+            (tells(0, BLOCKS, ONE, BLOCKS), unwritten, "the machine"),
+            (tells(135, BLOCKS, ONE, BLOCKS), nobodys, "nobody's class"),
+            (tells(8, NOWHERE, ONE, 0), VIOLATION, "no place"),
+            (tells(8, 1 << 63, ONE, 0), VIOLATION, "the kernel's half"),
+            (tells(8, u64::MAX, ONE, 0), VIOLATION, "over the end"),
+            (
+                tells(8, BLOCKS, ONE, NOWHERE),
+                VIOLATION,
+                "no place for the length",
+            ),
+            (tells(8, NOWHERE, 1, 0), odd, "no place, and nobody asks"),
+            (tells(8, BLOCKS + 8, ONE, BLOCKS), SUCCESS, "one processor"),
+        ];
+        let machine = machine(1);
+        let all = cases.map(|(asks, ..)| asks);
+        let found = found(&all[..], run(&machine, calls(&all)));
+        for ((_, says, what), answer) in cases.iter().zip(&found.answers) {
+            assert_eq!(answer, says, "{what}: {answer:#x}")
+        }
+        assert_eq!(found.block(BLOCKS), [ONE, 0], "its length, and no time");
+        nothing_is_left(machine);
+    })
+}
 #[test]
 fn an_unknown_call_is_refused_and_counted() {
     alone(|| {

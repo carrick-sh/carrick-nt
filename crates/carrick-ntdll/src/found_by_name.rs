@@ -17,8 +17,6 @@ not_written! {
     NtDeviceIoControlFile;
     /// Microsoft Learn: NtSetInformationFile function.
     NtSetInformationFile;
-    /// Microsoft Learn: NtQuerySystemInformation function.
-    NtQuerySystemInformation;
     /// Microsoft Learn: NtQueryInformationProcess function.
     NtQueryInformationProcess;
 }

@@ -10,13 +10,13 @@ use carrick_conformance_nt::{
         ENDS_BELOW, ENVIRONMENT_RULES, EXCEPTIONS, FAULTS, FILE_OPENS, FIRST_CALLS, HANDLER_EDGES,
         HANDLER_ENDS, HANDLER_LOOKS, HANDLER_RULES, HEAP_RULES, HELLO_CONSOLE, Kept, LAST_WORDS,
         LATE_WAKES, LEFT_BEHIND, LEFT_TO_RUN, LEFT_TWICE, LIBRARY_NAMES, LIST_FAILS, LOCAL_BLOCKS,
-        MEMORY_PAGES, MORE_ANSWERS, MUTEX_EDGES, NODE_MORE, NODE_NAMES, NODE_PRINTS, NODE_READS,
-        NODE_REGISTRY, NODE_SMALL, NODE_SPENDS, NULL_DEVICE, ODD_UNWINDS, ONE_AT_A_TIME, OWN_CODE,
-        PIPE_RULES, PIPES_AND_WORDS, RETURNS, RUNTIME_CALLS, RUST_ASKS, RUST_NAMES, SECTION_WAITS,
-        SLOT_ENDS, SLOT_EXITS, SLOT_FREES, SLOT_LEAVES, SLOT_OTHERS, SLOT_SETS, SMALL_ANSWERS,
-        START_STATE, STEP_EDGES, TEXT_FLAGS, TEXT_RULES, THREAD_RULES, THREAD_STOPS, TIMER_RULES,
-        TLS_RULES, UNWINDING, WHAT_FOLLOWS, WIDE_EXIT, WINSOCK_START, WRITE_EDGES, WRITE_PARTIAL,
-        WRITE_TO_PIPES, root,
+        MEMORY_PAGES, MORE_ANSWERS, MUTEX_EDGES, NODE_CPUS, NODE_MORE, NODE_NAMES, NODE_PRINTS,
+        NODE_READS, NODE_REGISTRY, NODE_SMALL, NODE_SPENDS, NULL_DEVICE, ODD_UNWINDS,
+        ONE_AT_A_TIME, OWN_CODE, PIPE_RULES, PIPES_AND_WORDS, RETURNS, RUNTIME_CALLS, RUST_ASKS,
+        RUST_NAMES, SECTION_WAITS, SLOT_ENDS, SLOT_EXITS, SLOT_FREES, SLOT_LEAVES, SLOT_OTHERS,
+        SLOT_SETS, SMALL_ANSWERS, START_STATE, STEP_EDGES, TEXT_FLAGS, TEXT_RULES, THREAD_RULES,
+        THREAD_STOPS, TIMER_RULES, TLS_RULES, UNWINDING, WHAT_FOLLOWS, WIDE_EXIT, WINSOCK_START,
+        WRITE_EDGES, WRITE_PARTIAL, WRITE_TO_PIPES, root,
     },
     receipt::OracleReceipt,
 };
@@ -235,10 +235,6 @@ const STARTS_DIFFER: Exceptions = &[
     [
         "NtSetInformationFile, no file, no class: 0xc0000002 ",
         "NtSetInformationFile, no file, no class: 0xc0000003 ",
-    ],
-    [
-        "NtQuerySystemInformation, no class: 0xc0000002 ",
-        "NtQuerySystemInformation, no class: 0xc0000003 ",
     ],
     [
         "NtQueryInformationProcess, no process, no class: 0xc0000002 ",
@@ -2010,6 +2006,25 @@ fn nobody_says_what_the_machine_is_called() {
         nothing_is_left(machine);
     })
 }
+/// What `node_cpus` says of one part: the letter that asks for it alone, and how the first line of the next part begins, but for the last one.
+fn of_processors(letter: &'static str, begins: &str, ends: Option<&str>, exceptions: Exceptions) {
+    let theirs = recorded("node_cpus").execution.stdout_raw;
+    let from = theirs.find(begins).expect(begins);
+    let to = ends.map_or(theirs.len(), |ends| theirs.find(ends).expect(ends));
+    let theirs = but_for(theirs[from..to].as_bytes(), exceptions);
+    // The program wants to see more than one processor.
+    alone(|| says_so_on(2, &NODE_CPUS, letter, theirs))
+}
+/// A record for each processor. How long each has worked nobody counts here: that's the difference on purpose, and `docs/windows.md` names it.
+#[test]
+fn a_program_hears_of_each_processor() {
+    const NOBODY_COUNTS: Exceptions = &[[
+        "  each has worked in the kernel false,",
+        "  each has worked in the kernel true,",
+    ]];
+    let ends = Some("the key SOFTWARE");
+    of_processors("t", "the record is", ends, NOBODY_COUNTS)
+}
 /// Which network adapters there are. On Windows there are some, and here there is none until a machine has a network: that's the difference on purpose, and
 /// `docs/windows.md` names it. Every wrong question has the answer that it has on Windows.
 #[test]
@@ -2063,7 +2078,11 @@ fn says_all_of(what: &'static Kept, theirs: Vec<u8>) {
 }
 /// The same with a word for the program.
 fn says_so_with(what: &'static Kept, word: &str, theirs: Vec<u8>) {
-    let machine = machine(1);
+    says_so_on(1, what, word, theirs)
+}
+/// The same on a machine with so many processors.
+fn says_so_on(cpus: u32, what: &'static Kept, word: &str, theirs: Vec<u8>) {
+    let machine = machine(cpus);
     let its = run(&machine, with_a_word(what, word));
     let text = |its| String::from_utf8(its).expect("a text");
     let (ours, theirs) = (text(its.stdout.bytes), text(theirs));

@@ -1,6 +1,6 @@
 //! What a program asks about its machine, itself and its handles.
 use crate::{
-    door::{Early, fifth, index_of, not_copied, probe_writable, says_status},
+    door::{Early, fifth, index_of, not_copied, probe_writable, range, says_status},
     files::{File, whole_len},
     nt::NtThread,
     objects::{Allows, GoesAlong, Object, Room},
@@ -33,6 +33,62 @@ where
         me.process.number
     };
     cx.regs().gives([cpus, its.id().into()])
+}
+/// `NtQuerySystemInformation`: only how long each processor has worked (`node_cpus.json`).
+///
+/// **Our kernel doesn't count that,** so each time is 0, and there is a record for each processor.
+///
+/// Which mistake is named if there are two, nobody has asked Windows.
+pub(crate) fn tell_system<S: Sys>(cx: &mut Cx<'_, S>, call: &Call) -> Result<(), Early> {
+    let [class, to, room, len_to] = call.first;
+    match low_half(class) {
+        // `SystemProcessorPerformanceInformation`.
+        8 => {}
+        // The others that Microsoft's page of the function names, from `SystemBasicInformation` to `SystemPolicyInformation`.
+        0 | 2 | 3 | 5 | 23 | 33 | 37 | 45 | 103 | 134 if !wrong!(WhatIsMissingIsNobodys) => {
+            return Err(Early::Unwritten);
+        }
+        _ => return Err(NtStatus::STATUS_INVALID_INFO_CLASS.into()),
+    }
+    let one = size_of::<Worked>();
+    let kernel = cx.kernel();
+    let all = kernel.cpus(&mut cx.at).each().count();
+    let room = index_of(room);
+    // As many as there is room for. No room, or room for a part of one, is a mistake.
+    let fit = room.checked_div(one).unwrap_or(0);
+    let is_whole = room.checked_rem(one) == Some(0) || wrong!(APartOfAProcessorIsNoMistake);
+    let count = if wrong!(ThereAreAsManyProcessorsAsRoom) {
+        fit
+    } else {
+        fit.min(all)
+    };
+    let (count, status) = if fit > 0 && is_whole {
+        (count, NtStatus::STATUS_SUCCESS)
+    } else {
+        (0, NtStatus::STATUS_INFO_LENGTH_MISMATCH)
+    };
+    let len = if count == 0 { all } else { count }.saturating_mul(one);
+    let len = u32::try_from(len).unwrap_or(u32::MAX);
+    let len_to = match len_to {
+        0 => None,
+        at => Some(probe_writable(cx, at, size_of::<u32>())?),
+    };
+    if count > 0 {
+        let to = range(to, count.saturating_mul(one)).ok_or(NtStatus::STATUS_ACCESS_VIOLATION)?;
+        let mut to = Transfer::new(&cx.space, to);
+        let one = Worked::default();
+        let done = (0..count).try_for_each(|_| to.put_bytes(&mut cx.at, &cx.me, bytes_of(&one)));
+        done.map_err(|why| not_copied(cx, why))?
+    }
+    if let Some(to) = len_to {
+        let mut to = Transfer::new(&cx.space, to);
+        let done = to.put_bytes(&mut cx.at, &cx.me, bytes_of(&len));
+        done.map_err(|why| not_copied(cx, why))?
+    }
+    match status {
+        NtStatus::STATUS_SUCCESS => Ok(()),
+        why => Err(why.into()),
+    }
 }
 /// 16 random bytes that nobody else gets. They go out in registers, so a place that isn't there is the program's own matter.
 pub(crate) fn gives_random<S: Sys>(cx: &mut Cx<'_, S>)
@@ -148,7 +204,21 @@ const _: () = {
     laid_out(offset_of!(Uses, read) == offset_of!(ProcessUse, read));
     laid_out(offset_of!(Uses, written) == offset_of!(ProcessUse, written));
 };
+const _: () = laid_out(size_of::<Worked>() == 48);
 record! {
+    /// `SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION`: how long one processor has worked.
+    ///
+    /// Bare: numbers for programs, as the page has them. Times are in units of 100 ns.
+    #[derive(Default)]
+    struct Worked {
+        idle: u64,
+        /// With the time in which nobody had anything to do.
+        kernel: u64,
+        user: u64,
+        others: [u64; 2],
+        count: u32,
+        unused: u32,
+    }
     /// [`ProcessUse`].
     ///
     /// Bare: as there.

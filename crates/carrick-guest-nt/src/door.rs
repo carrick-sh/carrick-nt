@@ -157,6 +157,7 @@ where
         Some(NtServiceId::SetsThreadPriority) => threads::set_priority(cx, me, call),
         Some(NtServiceId::SeesProgram) => programs::sees(cx, me, call),
         Some(NtServiceId::TellsPath) => files::tell_path(cx, me, call),
+        Some(NtServiceId::TellsSystem) => about::tell_system(cx, call),
         Some(NtServiceId::StartsProgram) => children::starts(cx, me, call),
         Some(NtServiceId::WatchesValue) => watches::watch(cx, me, call),
         Some(NtServiceId::WakesWatchers) => {
