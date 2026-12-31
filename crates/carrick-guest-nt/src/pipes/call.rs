@@ -167,6 +167,26 @@ pub(crate) enum Next<E> {
     Counts,
     Over(How, Option<E>),
 }
+/// What a flush does next.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum NextOfAFlush<E> {
+    /// It counts what is in the pipe, and comes back with that.
+    Counts,
+    /// Until [`Writes::is_over`] or a cancel.
+    Waits,
+    Over(How, Option<E>),
+}
+/// Whether the writing end's call is a flush. It's a write of nothing that waits until the pipe is empty.
+///
+/// **It may be over late, and never early:** a server that flushes and then goes would lose bytes. So it doesn't go by our numbers, which leave out a write that goes on just now
+/// or has gone with its program. It counts what is there after each read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Flush {
+    No,
+    /// Somebody may have read since the last count, or nobody has counted yet.
+    HasNews,
+    HasCounted,
+}
 /// The writing end.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct Writes<W, E> {
@@ -184,6 +204,7 @@ pub(crate) struct Writes<W, E> {
     over_at: Place,
     /// Somebody has read, and nobody knows how much. The next step of a call counts what is left.
     is_unsure: bool,
+    flush: Flush,
 }
 impl<W: Clone, E: Clone> Writes<W, E> {
     /// Bare: a count of bytes.
@@ -201,6 +222,7 @@ impl<W: Clone, E: Clone> Writes<W, E> {
             how_far: In::Some,
             over_at: Place::START,
             is_unsure: false,
+            flush: Flush::No,
         }
     }
     /// Says no if nobody reads any more. Then there is no call.
@@ -222,6 +244,39 @@ impl<W: Clone, E: Clone> Writes<W, E> {
         self.calls.begins(who, by);
         true
     }
+    /// The same for a flush. It begins also if nobody reads any more, because all may be read.
+    pub(crate) fn begins_to_flush(&mut self, who: W, by: By) {
+        self.flush = Flush::HasNews;
+        self.calls.begins(who, by)
+    }
+    /// What the flush does next. If it's over, it has ended in this hold.
+    ///
+    /// Bare: `left` is how many bytes are in the pipe, if it has counted since its last step.
+    pub(crate) fn flushes_on(&mut self, left: Option<u64>) -> NextOfAFlush<E> {
+        let how = match left {
+            None => {
+                self.flush = Flush::HasCounted;
+                return NextOfAFlush::Counts;
+            }
+            Some(0) => How::Done,
+            Some(left) if left <= self.size && wrong!(AFlushGoesByTheSize) => How::Done,
+            Some(_) if self.read >= self.put && wrong!(AFlushGoesByOurNumbers) => How::Done,
+            // Somebody has read since. That may have been the rest, and then neither a cancel nor the other side's end counts.
+            Some(_) if self.flush == Flush::HasNews && !wrong!(ALateReadIsNoNews) => {
+                self.flush = Flush::HasCounted;
+                return NextOfAFlush::Counts;
+            }
+            Some(_) if self.calls.is_cancelled() => How::Cancelled,
+            Some(_) if self.nobody_reads => How::OthersGone,
+            Some(_) => return NextOfAFlush::Waits,
+        };
+        NextOfAFlush::Over(how, self.ends(how, 0))
+    }
+    fn has_news(&mut self) {
+        if self.flush == Flush::HasCounted && !wrong!(AReadTellsNoFlush) {
+            self.flush = Flush::HasNews
+        }
+    }
     /// So many have been read.
     ///
     /// Bare: a count of bytes.
@@ -229,6 +284,7 @@ impl<W: Clone, E: Clone> Writes<W, E> {
         if !wrong!(AReadTellsNoWrite) {
             self.read = self.read.after(bytes)
         }
+        self.has_news()
     }
     /// An operation that no call waits for has put so many into the pipe. If a write that waits has begun before this is said, that one may be over early, and
     /// never late.
@@ -239,10 +295,12 @@ impl<W: Clone, E: Clone> Writes<W, E> {
     }
     /// A read has gone with its program before anybody was told of its end, and it may have taken some bytes along.
     pub(crate) fn may_be_read(&mut self) {
-        self.is_unsure = true
+        self.is_unsure = true;
+        self.has_news()
     }
+    /// Whether a write that waits has to count.
     pub(crate) fn is_unsure(&self) -> bool {
-        self.is_unsure
+        self.is_unsure && self.flush == Flush::No
     }
     /// So many are in the pipe, of all that has ever been put there. A write that has gone without a word isn't in our numbers. Then this says too little for as long as its
     /// bytes are there, and once the pipe is empty it's right.
@@ -254,9 +312,14 @@ impl<W: Clone, E: Clone> Writes<W, E> {
     pub(crate) fn nobody_reads(&mut self) {
         self.nobody_reads = true
     }
-    /// For a call that waits with all its bytes in the pipe.
+    /// For a call that waits with all its bytes in the pipe. A flush has to count once more by then.
     pub(crate) fn is_over(&self) -> bool {
-        self.read >= self.over_at || self.nobody_reads
+        let is_read = match self.flush {
+            Flush::No => self.read >= self.over_at,
+            Flush::HasNews => true,
+            Flush::HasCounted => false,
+        };
+        is_read || self.nobody_reads
     }
     /// What the call does next. If it's over, it has ended in this hold.
     ///
@@ -280,10 +343,14 @@ impl<W: Clone, E: Clone> Writes<W, E> {
         };
         Next::Over(how, self.ends(how, put))
     }
+    /// The call will end by itself, whatever a cancel says. A flush isn't sure of that before it has counted, but if nobody reads any more.
+    fn ends_anyway(&self) -> bool {
+        let is_over = self.flush == Flush::No && self.how_far == In::All && self.is_over();
+        (self.nobody_reads || is_over) && !wrong!(ACancelWaitsForWhatIsOver)
+    }
     /// This program wants to cancel what is written now, and that is one of its own calls. A call that will end by itself isn't cancelled, also if its thread is suspended.
     pub(crate) fn cancels(&mut self, program: ThreadNr, place: E) -> Cancels<W, E> {
-        let ends_anyway = self.nobody_reads || self.how_far == In::All && self.is_over();
-        let ends_anyway = ends_anyway && !wrong!(ACancelWaitsForWhatIsOver);
+        let ends_anyway = self.ends_anyway();
         match self.calls.number(program) {
             Some(number) if !ends_anyway || self.calls.is_cancelled() => {
                 self.calls.cancels(number, place)
@@ -296,6 +363,7 @@ impl<W: Clone, E: Clone> Writes<W, E> {
     /// Bare: a count of bytes.
     pub(crate) fn ends(&mut self, how: How, put: u64) -> Option<E> {
         self.put = self.put.after(put);
+        self.flush = Flush::No;
         match how {
             How::Cancelled | How::CutOff if put > 0 => {
                 let before = if self.read < self.left.until {

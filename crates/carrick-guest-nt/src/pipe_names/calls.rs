@@ -110,12 +110,13 @@ pub(crate) fn asked<S: Sys>(
 where
     <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
 {
-    let all: [(NtServiceId, Answers<S>); 8] = [
+    let all: [(NtServiceId, Answers<S>); 9] = [
         (NtServiceId::MakesNamedPipe, make),
         (NtServiceId::OpensNamedPipe, open),
         (NtServiceId::MeetsAtPipe, meet),
         (NtServiceId::SetsModes, going::has_modes),
         (NtServiceId::CancelsCall, pipes::cancel),
+        (NtServiceId::Flushes, pipes::flush),
         (NtServiceId::WaitsForPipe, wait_for),
         (NtServiceId::TellsPipe, tell),
         (NtServiceId::LooksIntoPipe, look_into),

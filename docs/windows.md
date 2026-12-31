@@ -229,7 +229,7 @@ Who may make one, who may come, who waits for whom, and what each side hears of 
 - **If a program gives back the memory of a read or a write that still goes on, the operation ends with error 998.** Nobody has asked Windows about that.
 - **The status of an operation is there before its packet.** At a port, Windows writes it only when somebody takes the packet. And if the ends of several operations wait at a port, those that ended in their own calls can come before older ones.
 - **Operations count towards the limit of all that a container has.** For one too many the call says error 1450, and nothing has begun.
-- **`FlushFileBuffers` says error 1 for a pipe:** nobody has written a wait until the other side has read all. libuv calls it when a program ends its side of a pipe, and doesn't look at the answer. Nothing is lost, because the bytes stay in the pipe after the writer has gone.
+- **`FlushFileBuffers` waits until the pipe is empty.** On Windows, too, it waits until the other side has read all (`node_pipes.json`, `pipe_operations.json`). Two things can make it longer here: the bytes of a write that was cancelled, because they stay in the pipe, and what an operation puts there while the flush waits. A flush here is never over too early. Until it's over, a write in a call of another thread waits behind it. Operations with an `OVERLAPPED` don't.
 - **A pipe carries bytes and never messages, and its calls always wait.** `CreateNamedPipeW` says error 1 to `PIPE_TYPE_MESSAGE`, `PIPE_READMODE_MESSAGE` and `PIPE_NOWAIT`.
 - **Nobody checks who may open a pipe.** Its server can say so on Windows. Here everybody who sees the name may, and what a server says about it goes unread.
 - **A side has room for 1 MiB at most,** as with `CreatePipe`. For more, `CreateNamedPipeW` says error 1450.
@@ -321,6 +321,7 @@ Who may make one, who may come, who waits for whom, and what each side hears of 
 
 ## Not asked yet
 We chose these, and real Windows may do something else.
+- A flush that is cancelled says error 995, and a handle that can only read says error 5 to a flush. If the other side has gone before the flush begins, the flush says yes if all was read, and error 109 if not.
 - If a program closes its handle of an object while a wait for it is registered, the wait goes on: it has a handle of its own. Microsoft's page calls it undefined. That handle counts as one of the program's until the wait is gone.
 - If the object is set already, the function can run before `RegisterWaitForSingleObject` has written down the wait's number.
 - A wait that is taken back twice: the second call says error 6. The number of a wait never comes again.

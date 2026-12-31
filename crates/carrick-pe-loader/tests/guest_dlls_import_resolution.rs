@@ -85,6 +85,7 @@ fn test_guest_dlls_architecture_and_exports() {
             "carrick_fail_fast",
             "carrick_find_function",
             "carrick_find_library",
+            "carrick_flush",
             "carrick_free",
             "carrick_free_library",
             "carrick_function_entry",

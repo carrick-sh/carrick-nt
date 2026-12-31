@@ -2151,7 +2151,7 @@ const ABOUT_NAMED_PIPES: [(&str, &str); 6] = [
     ("n", "the same name in other letters"),
     ("h", "a child starts"),
 ];
-/// The same for `pipe_operations`. Nobody compares the last part yet: it waits in `FlushFileBuffers` until the other side has read all, and that isn't written.
+/// The same for `pipe_operations`.
 const ABOUT_OPERATIONS: [(&str, &str); 7] = [
     ("r", "5 bytes are written, and they fit in"),
     ("w", "a write of 65536 bytes"),
@@ -2261,6 +2261,19 @@ fn a_write_goes_on_as_on_windows() {
             ],
         ],
     )
+}
+/// A server flushes, and the other side reads all, or goes.
+#[test]
+fn a_flush_is_as_on_windows() {
+    operations_go_on_as_on_windows("f", &[])
+}
+/// libuv has a thread that flushes at a side that is about to end.
+#[test]
+fn a_flush_in_a_call_is_as_on_windows() {
+    alone(|| {
+        let theirs = part_of("node_pipes", &ABOUT_NODES_PIPES, "f");
+        says_so_on(2, &NODE_PIPES, "f", theirs.into_bytes())
+    })
 }
 /// With a record, without one, and what nobody finds. A long write is over at once here, so there's nothing left of it to cancel.
 #[test]

@@ -107,7 +107,7 @@ code!(
     "ud2",
     ".balign 16, 0x90",
 );
-// Its record has a handle. It cancels what goes on there until there is something. Then it notes the answer.
+// Its record has a handle, and which call cancels: by a pipe's handle or by a thread's. It does that until there is something to cancel. Then it notes the answer.
 code!(
     cancels_until_it_can,
     "mov rbx, rcx",
@@ -115,7 +115,7 @@ code!(
     "2: mov r10, [rbx]",
     "xor edx, edx",
     "xor r8d, r8d",
-    "mov eax, 65",
+    "mov eax, [rbx + 8]",
     "syscall",
     "cmp eax, 0xc0000225",
     "je 2b",
@@ -204,7 +204,9 @@ fn found_beside(told: impl FnOnce() -> Vec<Told>, all: impl FnOnce() -> Vec<Asks
             Told::Stops(thread, nth) => {
                 vec![thread, CONTEXT, in_its_call(), record(nth) + 88]
             }
-            Told::Cancels(handle) => vec![handle],
+            Told::Cancels(handle) => {
+                vec![handle, NtServiceId::CancelsCall.as_u32().into()]
+            }
         };
         let before = data.len();
         data.extend(words.iter().flat_map(bytes_of));
@@ -269,6 +271,82 @@ fn a_read_that_waits_is_cancelled() {
             [0; 2],
             "a read that failed says how it went"
         );
+    })
+}
+fn flush(handle: u64) -> Asks {
+    asks(NtServiceId::Flushes, [handle])
+}
+/// What isn't the writing end of a pipe, and one from which nobody reads any more. If all was read before, nothing is lost.
+#[test]
+fn what_a_flush_says_at_once() {
+    alone(|| {
+        let found = found_beside(Vec::new, || {
+            vec![
+                pipe(0),
+                flush(0),
+                flush(8),
+                flush(READS),
+                flush(WRITES),
+                asks(NtServiceId::MakesEvent, [1, 0]),
+                flush(FIRST),
+                close(READS),
+                flush(WRITES),
+                pipe(4096),
+                write_by(SECOND, 5, 0),
+                close(READS),
+                flush(SECOND),
+                close(SECOND),
+                flush(SECOND),
+                makes_named(0),
+                flush(READS),
+            ]
+        });
+        let no_such = NtStatus::STATUS_INVALID_DEVICE_REQUEST;
+        they_say(
+            &found,
+            &[
+                OK, NO_HANDLE, no_such, DENIED, OK, OK, OTHER_KIND, OK, OK, OK, OK, OK, BROKEN, OK,
+                NO_HANDLE, OK, UNWRITTEN,
+            ],
+        );
+    })
+}
+/// Whoever reads the last byte lets the flush go, and somebody who closes its handle waits for it.
+#[test]
+fn a_flush_is_over_when_all_is_read() {
+    alone(|| {
+        let found = found_beside(
+            || {
+                vec![
+                    Told::Call(flush(WRITES)),
+                    Told::Stops(FIRST, 0),
+                    Told::Call(close(WRITES)),
+                ]
+            },
+            || {
+                vec![
+                    pipe(4096),
+                    write(5, block(0)),
+                    calls_beside(0),
+                    // From here on it's in its call, and stands still.
+                    stops(1),
+                    wait(SECOND),
+                    calls_beside(2),
+                    read(2, block(1)),
+                    // A call that writes comes behind a flush. So nothing is there but the rest.
+                    read(8, block(2)),
+                    let_go(FIRST),
+                    wait(FIRST),
+                    wait(THIRD),
+                    read(8, block(3)),
+                ]
+            },
+        );
+        let mut says = [OK; 12];
+        says[11] = BROKEN;
+        they_say(&found, &says);
+        assert_eq!([noted(&found, 0), noted(&found, 2)], [OK; 2]);
+        assert_eq!(found.block(block(2)), [0, 3], "the rest");
     })
 }
 /// Whoever reads after a cancelled read gets the next byte.

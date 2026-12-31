@@ -130,6 +130,7 @@ where
             | NtServiceId::MeetsAtPipe
             | NtServiceId::SetsModes
             | NtServiceId::CancelsCall
+            | NtServiceId::Flushes
             | NtServiceId::WaitsForPipe
             | NtServiceId::TellsPipe
             | NtServiceId::LooksIntoPipe),
