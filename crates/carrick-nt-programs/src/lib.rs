@@ -842,10 +842,23 @@ pub const NODE_NAMES: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/node_names",
     kind: Kind::Program,
 };
+/// Removing files and folders: by a handle in two ways, by a name and with the last handle, and what others can do meanwhile.
+pub const DELETE_RULES: Kept = Kept {
+    file: "delete_rules.exe",
+    package: "crates/carrick-conformance-nt/fixtures/delete_rules",
+    kind: Kind::Program,
+};
 /// Pipes with a name: who may make and open them, how the two sides meet, what the calls say about each, and what a child has of them.
 pub const NAMED_PIPES: Kept = Kept {
     file: "named_pipes.exe",
     package: "crates/carrick-conformance-nt/fixtures/named_pipes",
+    kind: Kind::Program,
+};
+/// What [`NAMED_PIPES`] has left open: a server before anybody has come, somebody who has written and gone, how long a wait for a name is, a wrong direction at a
+/// pipe that is taken, and a name that goes and comes again.
+pub const NAMED_PIPES_MORE: Kept = Kept {
+    file: "named_pipes_more.exe",
+    package: "crates/carrick-conformance-nt/fixtures/named_pipes_more",
     kind: Kind::Program,
 };
 /// Operations at a pipe with a name that go on after their call: who hears of their end and how, and what becomes of them if somebody goes.
@@ -860,7 +873,9 @@ pub const WRITE_RULES: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/write_rules",
     kind: Kind::Program,
 };
-pub const ALL: [Kept; 126] = [
+pub const ALL: [Kept; 128] = [
+    NAMED_PIPES_MORE,
+    DELETE_RULES,
     PIPE_OPERATIONS,
     NAMED_PIPES,
     WRITE_RULES,

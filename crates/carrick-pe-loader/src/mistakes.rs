@@ -86,4 +86,6 @@ carrick_wire::mistakes! {
     ANameSaysWhatAPartIs => ["carrick-nt layout::tests::a_part_can_be_called_headers" says "a part was taken for the heads"];
     /// The program looks for its threads' data under a number that its file has there by chance.
     TheFileSaysItsNumber => ["carrick-nt layout::tests::a_threads_own_data_lies_above_its_stack" says "another number"];
+    /// Whoever measures which bytes of a file the reader looks at forgets the last page of them. So a test leaves out bytes that matter.
+    TheLastPageIsForgotten => ["carrick-pe-loader what_is_left_out_changes_no_answer" says "an answer depends on a byte that is left out"];
 }
