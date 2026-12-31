@@ -207,6 +207,22 @@ record! {
         pub left: LeftForLibraries,
         /// Whoever is started by this program has the same.
         pub name: MachineName,
+        pub start: StartsLike,
+    }
+    /// Ours: what whoever started the program has said of the start in `STARTUPINFOW`, as [`StartupInfo`](crate::StartupInfo) shows it to the program. For the first program it's
+    /// what the host says.
+    ///
+    /// Bare: as in `STARTUPINFOW`.
+    #[derive(Default)]
+    pub struct StartsLike {
+        pub window: [u32; 7],
+        pub flags: u32,
+        pub show: u16,
+        /// A count of bytes.
+        pub block_len: u16,
+        pub _gap: u32,
+        /// The block for the program's C library. Null if there is none.
+        pub block: GuestVa,
     }
     /// Ours: what the files that are there from the start have left of the limits for all files of a program. Libraries that come later take from that. `carrick-pe-loader` has the limits.
     ///

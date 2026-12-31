@@ -571,6 +571,8 @@ carrick_wire::mistakes! {
     ASideIsOneEnd => ["carrick-nt a_side_that_waits_is_cancelled" says "somebody waits for ever"];
     /// A cancel marks a read, and then there is no memory for the write of the same side. It gives up, and nobody has told the reader.
     AReadIsMarkedBeforeThereIsRoom => ["carrick-guest-nt pipes::tests::a_cancel_without_memory_marks_nothing" says "a read is marked, and nobody tells its thread"];
+    /// Every handle says that it goes along to a new program, whatever its mark is.
+    EveryHandleSaysItIsMarked => ["carrick-nt which_handles_are_marked_is_as_on_windows" says "it isn't as on Windows"];
     /// A cancel has the server's object for as long as it waits, so nobody hears that the last handle has gone.
     ACancelKeepsItsObject => ["carrick-nt a_cancel_that_waits_keeps_no_side" says "the other side doesn't hear that the server has gone"];
     /// A cancel waits until the read of a side has ended, and only then tells the thread that writes there.

@@ -693,6 +693,22 @@ pub(crate) fn mark_handle<S: Sys>(
     (me.process.handles).with(&mut cx.at, |all, _| all.mark(handle, along))?;
     Ok(())
 }
+/// `GetHandleInformation`: whether the handle goes along.
+pub(crate) fn tell_mark<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    call: &Call,
+) -> Result<(), Early>
+where
+    <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
+{
+    let [handle, ..] = call.first;
+    let handle = NtHandle::from_raw(handle);
+    let its = (me.process.handles).with(&mut cx.at, |all, _| all.mark_of(handle))?;
+    let is_marked = its == GoesAlong::Yes || wrong!(EveryHandleSaysItIsMarked);
+    cx.regs().gives([is_marked.into(), 0]);
+    Ok(())
+}
 /// `GetExitCodeProcess` and `GetProcessId`: what a program has ended with, and its number.
 pub(crate) fn tell_process<S: Sys>(
     cx: &mut Cx<'_, S>,

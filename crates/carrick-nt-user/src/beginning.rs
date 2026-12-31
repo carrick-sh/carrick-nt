@@ -18,8 +18,24 @@ pub struct Told<'a> {
     pub folder: &'a [u16],
     /// Every variable with its zero, and one more zero behind the last, as `GetEnvironmentStringsW` gives them.
     pub environment: &'a [u16],
-    /// What our libraries need. Where the environment and the folder lie, [`write`](Told::write) knows, so that doesn't count here.
+    /// For its C library.
+    pub block: Block<'a>,
+    /// What our libraries need. Where the environment, the folder and the block lie, [`write`](Told::write) knows, so that doesn't count here.
     pub ours: OurParameters,
+}
+/// What a program gives the C library of one that it starts: `lpReserved2` and `cbReserved2`. libuv has its open files in it (`src/win/process-stdio.c`, MIT licence), and nobody here
+/// looks inside.
+#[derive(Clone, Copy)]
+pub struct Block<'a>(&'a [u8]);
+impl<'a> Block<'a> {
+    /// There is none.
+    pub const NONE: Block<'static> = Block(&[]);
+    /// `None` if it's longer than `cbReserved2` can say.
+    ///
+    /// Bare: whatever bytes the program has there.
+    pub fn of(bytes: &'a [u8]) -> Option<Block<'a>> {
+        u16::try_from(bytes.len()).is_ok().then_some(Block(bytes))
+    }
 }
 /// Where each thing lies, counted from the beginning.
 ///
@@ -29,6 +45,7 @@ struct Places {
     command_line: usize,
     folder: usize,
     environment: usize,
+    block: usize,
     end: usize,
 }
 /// Where the next text begins, behind one of `units` and `more` behind them.
@@ -54,12 +71,15 @@ impl Told<'_> {
         let command_line = behind(path, self.path.len(), 1)?;
         let folder = behind(command_line, self.command_line.count(), 1)?;
         let environment = behind(folder, self.folder.len(), 1)?;
-        let end = behind(environment, self.environment.len(), 0)?;
+        let block = behind(environment, self.environment.len(), 0)?;
+        let end = block.checked_add(self.block.0.len())?;
+        let end = end.checked_next_multiple_of(STEP)?;
         Some(Places {
             path,
             command_line,
             folder,
             environment,
+            block,
             end,
         })
     }
@@ -79,7 +99,9 @@ impl Told<'_> {
         puts(&mut to, Line::said(self.path).units(), places.command_line)?;
         puts(&mut to, self.command_line.units(), places.folder)?;
         puts(&mut to, Line::said(self.folder).units(), places.environment)?;
-        puts(&mut to, Line::said(self.environment).units(), places.end)
+        puts(&mut to, Line::said(self.environment).units(), places.block)?;
+        to.bytes(self.block.0)?;
+        fills(&mut to, places.end)
     }
     /// What comes before the texts, and says where they are.
     fn write_head(&self, at: GuestVa, places: &Places, to: &mut Writer<'_>) -> Option<()> {
@@ -92,6 +114,16 @@ impl Told<'_> {
             ours: self.ours,
         };
         head.ours.environment = there(places.environment)?;
+        // A program that was given one itself has it in its own `ours`, and that isn't for its child.
+        if !self.block.0.is_empty() || !wrong!(ABlockIsHandedOn) {
+            let start = &mut head.ours.start;
+            start.block_len = u16::try_from(self.block.0.len()).ok()?;
+            start.block = if self.block.0.is_empty() {
+                GuestVa::NULL
+            } else {
+                there(places.block)?
+            }
+        }
         head.ours.folder = text(self.folder.len(), there(places.folder)?)?;
         to.put(&head)
     }
@@ -103,8 +135,14 @@ fn puts(to: &mut Writer<'_>, text: impl Iterator<Item = u16>, end: usize) -> Opt
     for unit in text {
         to.put(&unit)?
     }
+    fills(to, end)
+}
+/// Zeros up to `end`.
+///
+/// Bare: a place.
+fn fills(to: &mut Writer<'_>, end: usize) -> Option<()> {
     while to.len() < end {
-        to.put(&0u16)?
+        to.put(&0u8)?
     }
     Some(())
 }
@@ -115,6 +153,7 @@ impl core::fmt::Debug for Told<'_> {
             .field("path_units", &self.path.len())
             .field("command_line_units", &self.command_line.count())
             .field("environment_units", &self.environment.len())
+            .field("block_bytes", &self.block.0.len())
             .finish()
     }
 }

@@ -208,6 +208,8 @@ pub enum NtServiceId {
     TellsPipe = 83,
     /// Our own: gives back how many bytes a handle could read now (`PeekNamedPipe`).
     LooksIntoPipe = 84,
+    /// Our own: gives back whether a handle goes along to a program that this one starts (`GetHandleInformation`).
+    TellsMark = 85,
 }
 
 impl NtServiceId {
@@ -299,6 +301,7 @@ impl NtServiceId {
             82 => Some(Self::WaitsForPipe),
             83 => Some(Self::TellsPipe),
             84 => Some(Self::LooksIntoPipe),
+            85 => Some(Self::TellsMark),
             _ => None,
         }
     }
@@ -397,6 +400,7 @@ impl fmt::Debug for NtServiceId {
             Self::WaitsForPipe => write!(f, "WaitsForPipe (82)"),
             Self::TellsPipe => write!(f, "TellsPipe (83)"),
             Self::LooksIntoPipe => write!(f, "LooksIntoPipe (84)"),
+            Self::TellsMark => write!(f, "TellsMark (85)"),
         }
     }
 }
@@ -488,6 +492,7 @@ impl fmt::Display for NtServiceId {
             Self::WaitsForPipe => write!(f, "WaitsForPipe"),
             Self::TellsPipe => write!(f, "TellsPipe"),
             Self::LooksIntoPipe => write!(f, "LooksIntoPipe"),
+            Self::TellsMark => write!(f, "TellsMark"),
         }
     }
 }

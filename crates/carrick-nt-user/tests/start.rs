@@ -139,23 +139,9 @@ fn what_nobody_has_written_is_refused() {
     let its = info();
     for (what, its) in [
         (
-            "a window",
+            "a place for its window",
             StartupInfo {
-                flags: 0x101,
-                ..its
-            },
-        ),
-        (
-            "bytes for its C library",
-            StartupInfo {
-                reserved_2: AT,
-                ..its
-            },
-        ),
-        (
-            "their count",
-            StartupInfo {
-                reserved_len: 1,
+                flags: 0x104,
                 ..its
             },
         ),
@@ -183,6 +169,29 @@ fn what_nobody_has_written_is_refused() {
     assert!(
         short.standard(flags, Inherits::Marked, own).is_ok(),
         "no list"
+    );
+}
+/// What libuv says for each child (`src/win/process.c`, MIT licence).
+#[test]
+fn a_child_of_libuvs_can_start() {
+    let flags = StartFlags::of(0x400).expect("flags");
+    let its = StartupInfo {
+        cb: 104,
+        flags: 0x101,
+        show: 10,
+        reserved_len: 40,
+        reserved_2: AT,
+        ..info()
+    };
+    let own = Standard::default();
+    let told = its.standard(flags, Inherits::Marked, own);
+    let told = told.expect("nothing is refused").expect("it names them");
+    assert_eq!(told.output, its.output);
+    let like = its.starts_like();
+    assert_eq!((like.flags, like.show), (0x101, 10));
+    assert!(
+        like.block.is_null() && like.block_len == 0,
+        "only the new program's own place counts"
     );
 }
 /// Microsoft's pages have the fields one by one, and these are the places that follow for a program with 64 bits.

@@ -142,6 +142,7 @@ fn test_guest_dlls_architecture_and_exports() {
             "carrick_tell_folder",
             "carrick_tell_free_memory",
             "carrick_tell_handle",
+            "carrick_tell_mark",
             "carrick_tell_library",
             "carrick_tell_machine",
             "carrick_tell_memory",

@@ -15,6 +15,12 @@ unsafe fn gives<T>(done: (NtStatus, [u64; 2]), to: *mut T, its: impl FnOnce(u64)
     }
     status
 }
+/// `GetHandleInformation`: whether it goes along to a program that this one starts.
+#[no_mangle]
+unsafe extern "system" fn carrick_tell_mark(handle: NtHandle, to: *mut u32) -> NtStatus {
+    let done = asks(NtServiceId::TellsMark, [handle.as_u64(), 0, 0, 0]);
+    gives(done, to, |its| its as u32)
+}
 /// `CreateFileW`: the path below the drive, and how many units it has.
 #[no_mangle]
 unsafe extern "system" fn carrick_open_file(

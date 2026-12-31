@@ -1,6 +1,8 @@
 //! What a program is told, as it finds it. The host and our `kernel32` write it with the same code.
-use carrick_nt_abi::{GuestVa, NtHandle, OurParameters, RtlUserProcessParameters, UnicodeString};
-use carrick_nt_user::{Line, Told};
+use carrick_nt_abi::{
+    GuestVa, NtHandle, OurParameters, RtlUserProcessParameters, StartsLike, UnicodeString,
+};
+use carrick_nt_user::{Block, Line, Told};
 use carrick_wire::Cursor;
 
 const AT: GuestVa = GuestVa(0x7ffc_0000_0000);
@@ -42,6 +44,7 @@ fn each_text_is_where_the_block_says() {
                 command_line: Line::said(&line),
                 folder: &folder,
                 environment: &environment,
+                block: Block::NONE,
                 ours,
             });
             let head: RtlUserProcessParameters = Cursor::new(&all).take().expect("the block");
@@ -67,6 +70,7 @@ fn a_text_may_be_so_long_and_no_longer() {
         command_line: Line::said(&[]),
         folder: &[],
         environment: &[0, 0],
+        block: Block::NONE,
         ours: OurParameters::default(),
     };
     let writes = |its: Told<'_>, room| its.write(AT, &mut vec![0; room]).is_some();
@@ -79,6 +83,49 @@ fn a_text_may_be_so_long_and_no_longer() {
         "nobody can say how long it is"
     );
 }
+/// Of any length that Windows can say, whatever is before it, and never the one that its maker was given.
+#[test]
+fn a_block_is_for_one_program() {
+    let its_own = StartsLike {
+        flags: 0x101,
+        show: 10,
+        block_len: 40,
+        block: GuestVa::new(0x1234),
+        ..StartsLike::default()
+    };
+    let bytes: Vec<u8> = (0..65_536_u32).map(|at| (at % 251) as u8).collect();
+    let environment = units("A=1\0\0");
+    for len in [0, 1, 2, 7, 8, 9, 40, 4096, 65_535] {
+        for path in ["x", "xy", "xyz", "wxyz"] {
+            let all = written(&Told {
+                path: &units(path),
+                command_line: Line::said(&[]),
+                folder: &[],
+                environment: &environment,
+                block: Block::of(&bytes[..len]).expect("Windows can say that"),
+                ours: OurParameters {
+                    start: its_own,
+                    ..OurParameters::default()
+                },
+            });
+            let head: RtlUserProcessParameters = Cursor::new(&all).take().expect("the block");
+            let start = head.ours.start;
+            assert_eq!(usize::from(start.block_len), len, "its maker's own block");
+            assert_eq!((start.flags, start.show), (0x101, 10));
+            if len == 0 {
+                assert!(start.block.is_null(), "nothing lies somewhere");
+                continue;
+            }
+            let from = usize::try_from(start.block.as_u64() - AT.as_u64()).expect("behind it");
+            assert_eq!(from % 8, 0);
+            assert_eq!(all[from..from + len], bytes[..len]);
+            assert_eq!(all.len(), (from + len).next_multiple_of(8));
+            let environment = there(&all, head.ours.environment, 5);
+            assert_eq!(environment, units("A=1\0\0"));
+        }
+    }
+    assert!(Block::of(&bytes).is_none(), "nobody can say how long it is");
+}
 #[test]
 fn nobody_prints_what_a_program_is_told() {
     let secret = units("secret");
@@ -87,6 +134,7 @@ fn nobody_prints_what_a_program_is_told() {
         command_line: Line::said(&secret),
         folder: &secret,
         environment: &secret,
+        block: Block::of(b"secret").expect("a short one"),
         ours: OurParameters::default(),
     };
     let says = format!("{told:?}");

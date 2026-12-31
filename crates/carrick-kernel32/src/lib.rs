@@ -106,6 +106,7 @@ extern "system" {
         to: *mut NtHandle,
     ) -> NtStatus;
     fn carrick_mark_handle(handle: NtHandle, along: u32) -> NtStatus;
+    fn carrick_tell_mark(handle: NtHandle, to: *mut u32) -> NtStatus;
     fn carrick_open_process(number: u32, rights: u32, to: *mut NtHandle) -> NtStatus;
     fn carrick_tell_process(process: NtHandle, to: *mut [u32; 2]) -> NtStatus;
     fn carrick_tell_times(process: NtHandle, to: *mut ProgramTimes) -> NtStatus;
@@ -1303,6 +1304,26 @@ pub unsafe extern "system" fn DuplicateHandle(
     }
     says(done)
 }
+/// `HANDLE_FLAG_INHERIT`: the handle goes along to a program that this one starts.
+const GOES_ALONG: u32 = 1;
+/// Whether a handle goes along to a program that this one starts. No handle can have another flag here.
+///
+/// Who calls it: the recorded programs, to see what `SetHandleInformation` has done and what a new program has got.
+///
+/// Citations:
+/// - Microsoft Learn: GetHandleInformation function
+///
+/// # Safety
+/// The place for the flags has to be there.
+#[no_mangle]
+pub unsafe extern "system" fn GetHandleInformation(handle: NtHandle, to: *mut u32) -> i32 {
+    let mut is_marked = 0;
+    let status = carrick_tell_mark(handle, &mut is_marked);
+    if status == NtStatus::STATUS_SUCCESS {
+        gives(to, if is_marked == 0 { 0 } else { GOES_ALONG })
+    }
+    says(status)
+}
 /// Whether a handle goes along to a program that this one starts. Go and libuv take the mark away from what they keep for themselves, and Node's program does so for its input, its output and
 /// its errors, before its first line.
 ///
@@ -1315,7 +1336,6 @@ pub unsafe extern "system" fn DuplicateHandle(
 /// It touches nothing of the program's.
 #[no_mangle]
 pub unsafe extern "system" fn SetHandleInformation(handle: NtHandle, mask: u32, to: u32) -> i32 {
-    const GOES_ALONG: u32 = 1; // HANDLE_FLAG_INHERIT
     const STAYS_OPEN: u32 = 2; // HANDLE_FLAG_PROTECT_FROM_CLOSE
     let is_there = match carrick_tell_handle(handle, &mut 0) {
         NtStatus::STATUS_OBJECT_TYPE_MISMATCH => NtStatus::STATUS_SUCCESS,

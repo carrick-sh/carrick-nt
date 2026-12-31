@@ -28,7 +28,7 @@ pub unsafe extern "system" fn VerifyVersionInfoW(
 
 /// Windows has a text at these three places, and nobody has asked which. Here it's an empty one.
 static NOTHING: u16 = 0;
-/// How the program was started: only its handles mean something.
+/// How the program was started, as its maker has said it. The block for its C library lies where the program was told everything else.
 ///
 /// Citations:
 /// - Microsoft Learn: GetStartupInfoW function, STARTUPINFOW structure
@@ -46,11 +46,11 @@ pub unsafe extern "system" fn GetStartupInfoW(to: *mut StartupInfo) {
             reserved: text,
             desktop: text,
             title: text,
-            window: [0; 7],
-            flags: StartupInfo::HAS_HANDLES,
-            show: 0,
-            more_len: 0,
-            more: GuestVa::NULL,
+            window: ours.start.window,
+            flags: ours.start.flags,
+            show: ours.start.show,
+            more_len: ours.start.block_len,
+            more: ours.start.block,
             standard_input: ours.standard_input,
             standard_output: ours.standard_output,
             standard_error: ours.standard_error,
