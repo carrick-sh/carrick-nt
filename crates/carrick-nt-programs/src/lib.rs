@@ -849,6 +849,12 @@ pub const SOCKET_MEETS: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/socket_meets",
     kind: Kind::Program,
 };
+/// How bytes go between two TCP sockets on 127.0.0.1: what waits, how much fits in, what the other side hears of an end, and what a cancel does.
+pub const SOCKET_BYTES: Kept = Kept {
+    file: "socket_bytes.exe",
+    package: "crates/carrick-conformance-nt/fixtures/socket_bytes",
+    kind: Kind::Program,
+};
 /// Removing files and folders: by a handle in two ways, by a name and with the last handle, and what others can do meanwhile.
 pub const DELETE_RULES: Kept = Kept {
     file: "delete_rules.exe",
@@ -898,10 +904,11 @@ pub const WRITE_RULES: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/write_rules",
     kind: Kind::Program,
 };
-pub const ALL: [Kept; 132] = [
+pub const ALL: [Kept; 133] = [
     CHILD_ENDS,
     START_INFO,
     SOCKET_MEETS,
+    SOCKET_BYTES,
     NAMED_PIPES_MORE,
     DELETE_RULES,
     PIPE_OPERATIONS,
