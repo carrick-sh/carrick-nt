@@ -98,7 +98,7 @@ fn a_long_program_has_its_last_bytes() {
         nothing_is_left(machine);
     })
 }
-/// `ws2_32.dll` by the numbers that Windows has, and two functions that only say no. The last error says why (`first_calls.json`).
+/// `ws2_32.dll` by the numbers that Windows has, and two functions that only say no. The last error says why (`first_calls.json`): for a socket, that nobody has called `WSAStartup`.
 #[test]
 fn a_function_can_say_no() {
     let names = ["GetLastError", "ExitProcess", "LoadLibraryExA"].map(Wants::Name);
@@ -112,7 +112,7 @@ fn a_function_can_say_no() {
     const NOTHING_MORE: Does = Does::Raw(&[0x31, 0xd2, 0x45, 0x31, 0xc0]);
     let no_library = [Does::First("nobody.dll"), NOTHING_MORE, Does::Calls(2)];
     for (does, error) in [
-        (&[Does::Calls(4)][..], 10047),
+        (&[Does::Calls(4)][..], 10093),
         (&[Does::Calls(6)], 120),
         (&no_library, 126),
     ] {
