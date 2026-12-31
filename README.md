@@ -38,6 +38,8 @@ such as the network, another program or a file that changes. Any other program f
 | `carrick-ntdll`, `carrick-kernel32`, `carrick-kernelbase`, `carrick-bcryptprimitives`, `carrick-ws2-32`, `carrick-user32`, `carrick-advapi32`, `carrick-winmm`, `carrick-iphlpapi` | Our own libraries |
 | `carrick-nt-user` | What those know that needs no kernel, tested on Linux. So far: who is asked about an exception, what a failed instruction was, which slots for thread-local data a program has, where a thread's own data lies, how a library and a function are found by their names, and the words for an error |
 | `carrick-conformance-nt` | The programs, what real Windows did with them, and how to compare |
+| `carrick-nt-programs` | Which programs and libraries are kept in `programs/`, and how each is made |
+| `carrick-built-files` | The list of built files with their hashes, and builds that give the same bytes everywhere |
 
 Before a push: `cargo test --workspace --locked --no-fail-fast`, `scripts/lint.sh`, and
 `scripts/mistakes.sh`, which plants mistakes and wants the tests to notice.
@@ -45,10 +47,10 @@ Before a push: `cargo test --workspace --locked --no-fail-fast`, `scripts/lint.s
 - Dependencies point one way, NT -> Carrick. Nothing in `carrick` names this
   repository. Carrick keeps the neutral core, and each personality is a crate beside it.
 - `programs/` holds our own Windows programs and our own `ntdll.dll`,
-  `kernel32.dll`, `kernelbase.dll`, `bcryptprimitives.dll`, `ws2_32.dll`, `user32.dll`, `advapi32.dll`, `winmm.dll` and `iphlpapi.dll`, as built. `cargo xtask programs` makes them, and a test says
-  whether they are still what their sources make. No file of Microsoft's is here.
-  `go_prints_a_line.exe` and `shelf_tests.exe` are Go programs of ours. The second one is a small library with its tests. `scripts/build-go-programs.sh`
-  builds them with one version of Go, and says whether they're still the same.
+  `kernel32.dll`, `kernelbase.dll`, `bcryptprimitives.dll`, `ws2_32.dll`, `user32.dll`, `advapi32.dll`, `winmm.dll` and `iphlpapi.dll`, as built. `cargo xtask programs` makes them and their list, `programs/SHA256SUMS`, which has the hash of each.
+  `cargo xtask programs --check` says whether they are still what their sources make, and changes nothing. No file of Microsoft's is here.
+  `go_prints_a_line.exe` and `shelf_tests.exe` are Go programs of ours. The second one is a small library with its tests. `cargo xtask programs` builds them too,
+  with one version of Go (`scripts/build-go-programs.sh`).
 - **An image may bring its own runtime libraries,** such as `vcruntime140.dll` beside the
   program and `ucrtbase.dll` in `C:\Windows\System32`. We ship none. A program that needs one
   that isn't there doesn't start, and whoever starts it hears its name.

@@ -1,17 +1,17 @@
 //! Programs that Go's own compiler has made, with Go's runtime and library in them, as anybody builds them: nothing in them knows of carrick.
-//! `scripts/build-go-programs.sh` makes them.
+//! `cargo xtask programs` makes them.
 //!
 //! `shelf_tests.exe` is what `go test -c` makes of a small library and its tests. They look after themselves, so there is no recording to compare
 //! with: Go's own words are the answer, and the same tests pass on Linux.
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 mod common;
 use carrick::{How, Machine, Output};
-use carrick_conformance_nt::programs::root;
+use carrick_conformance_nt::programs::kept;
 use carrick_nt::{Parameters, Program};
 use common::*;
 
 fn go(file: &str) -> Program {
-    let file = std::fs::read(root().join("programs").join(file)).expect("a kept program");
+    let file = kept(file);
     Program::new(&file).expect("it can start")
 }
 fn tested(machine: &Machine, tests: &Program, words: &str, wrong: &str) -> Output {

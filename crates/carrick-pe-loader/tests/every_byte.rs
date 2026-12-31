@@ -14,8 +14,7 @@ use carrick_pe_loader::{
 use std::{
     alloc::{GlobalAlloc, Layout, System},
     cell::Cell,
-    fs, panic,
-    path::Path,
+    panic,
     sync::atomic::{AtomicUsize, Ordering::Relaxed},
     thread,
 };
@@ -128,12 +127,13 @@ fn trouble(file: &[u8]) -> Option<String> {
 
 /// All programs and libraries that we keep, and some that have what these don't have: relocations, delayed imports, thread-local data.
 fn files() -> Vec<(String, Vec<u8>)> {
-    let kept = fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../programs"));
-    let mut all: Vec<_> = kept
-        .expect("the kept programs")
-        .map(|one| one.expect("a file").path())
-        .map(|path| (path.display().to_string(), fs::read(&path).expect("it")))
+    // Their names come from the list. Something else may lie in the folder.
+    let list = common::programs().list().expect("the list");
+    let names = list.names();
+    let mut all: Vec<_> = names
+        .map(|name| (name.to_owned(), common::kept(name)))
         .collect();
+    assert!(!all.is_empty(), "nobody has looked at anything");
     let hello = common::kept("hello_console.exe");
     all.push(("with relocations".into(), made::with_relocations(&hello)));
     all.push(("with thread-local data".into(), made::with_tls(&hello)));
