@@ -31,7 +31,7 @@ mod words;
 
 use carrick_nt_abi::{
     GuestVa, IoStatusBlock, MemoryInformation, NtHandle, NtStatus, OverlappedEntry, Peb,
-    ProgramTimes, RtlUserProcessParameters, SystemInfo, Teb, ThreadSlots, Win32Error,
+    ProgramTimes, RtlUserProcessParameters, SystemInfo, Teb, ThreadSlots, ThreadTimes, Win32Error,
 };
 use carrick_nt_user::{guarantee, Change, ControlHandlers, ErrorMode, SecurityAttributes, Slots};
 use core::panic::PanicInfo;
@@ -109,6 +109,9 @@ extern "system" {
     fn carrick_open_process(number: u32, rights: u32, to: *mut NtHandle) -> NtStatus;
     fn carrick_tell_process(process: NtHandle, to: *mut [u32; 2]) -> NtStatus;
     fn carrick_tell_times(process: NtHandle, to: *mut ProgramTimes) -> NtStatus;
+    fn carrick_tell_thread_times(thread: NtHandle, to: *mut ThreadTimes) -> NtStatus;
+    fn carrick_tell_priority(process: NtHandle, to: *mut u32) -> NtStatus;
+    fn carrick_set_priority(process: NtHandle, class: u32) -> NtStatus;
     fn carrick_make_port(to: *mut NtHandle) -> NtStatus;
     fn carrick_put_packet(port: NtHandle, bytes: u32, key: u64, overlapped: GuestVa) -> NtStatus;
     fn carrick_take_packets(
@@ -369,9 +372,12 @@ pub unsafe extern "system" fn ExitProcess(u_exit_code: u32) -> ! {
 pub unsafe extern "system" fn TerminateProcess(process: NtHandle, exit_code: u32) -> i32 {
     says(carrick_end_process(process, exit_code))
 }
-/// A handle of the process with this number. For now a program finds only itself.
+/// A handle of the process with this number. A program finds itself, and those that it has started until they end.
 ///
-/// Of the rights, only PROCESS_TERMINATE makes a difference here. Every other handle may do all the rest.
+/// Of the rights, only those to end it, to ask how urgent it is and to change that make a difference here. All the rest each handle may do.
+///
+/// Who calls it: libuv, for `os.getPriority()`, `os.setPriority()` and `process.kill()` with a number (`uv_os_getpriority` and `uv_os_setpriority` in
+/// `deps/uv/src/win/util.c`, `uv_kill` in `deps/uv/src/win/process.c` in Node v26.15.1). Error 87 means there that nobody has the number.
 ///
 /// Citations:
 /// - Microsoft Learn: OpenProcess function, Process Security and Access Rights
@@ -429,6 +435,80 @@ pub unsafe extern "system" fn GetProcessTimes(
         gives(user, its.user)
     }
     done
+}
+/// When a thread began and ended, and how long it has had a CPU in the kernel and by itself. While it runs, its end is 0.
+///
+/// Who calls it: libuv, for `process.threadCpuUsage()` (`uv_getrusage_thread` in `deps/uv/src/win/util.c` in Node v26.15.1), and V8
+/// (`deps/v8/src/base/platform/platform-win32.cc`), each about its own thread.
+///
+/// Citations:
+/// - Microsoft Learn: GetThreadTimes function, FILETIME structure
+///
+/// # Safety
+/// All four places have to be there.
+#[no_mangle]
+pub unsafe extern "system" fn GetThreadTimes(
+    thread: NtHandle,
+    began: *mut u64,
+    ended: *mut u64,
+    kernel: *mut u64,
+    user: *mut u64,
+) -> i32 {
+    let mut its = ThreadTimes::default();
+    let done = says(carrick_tell_thread_times(thread, &mut its));
+    if done != 0 {
+        gives(began, its.times.began);
+        gives(ended, its.times.ended);
+        gives(kernel, its.times.kernel);
+        gives(user, its.times.user)
+    }
+    done
+}
+/// How many cycles a thread has had, in the kernel and by itself: ticks of the CPU's own clock (`rdtsc`) while the thread had a CPU.
+///
+/// Who calls it: V8, for the time of a thread (`deps/v8/src/base/platform/time.cc` in Node v26.15.1).
+///
+/// Citations:
+/// - Microsoft Learn: QueryThreadCycleTime function
+///
+/// # Safety
+/// The place has to be there.
+#[no_mangle]
+pub unsafe extern "system" fn QueryThreadCycleTime(thread: NtHandle, cycles: *mut u64) -> i32 {
+    let mut its = ThreadTimes::default();
+    let done = says(carrick_tell_thread_times(thread, &mut its));
+    if done != 0 {
+        gives(cycles, its.cycles)
+    }
+    done
+}
+/// How urgent a process is, or 0 and an error. The handle needs the right to ask.
+///
+/// Who calls it: libuv, for `os.getPriority()` (`uv_os_getpriority` in `deps/uv/src/win/util.c` in Node v26.15.1).
+///
+/// Citations:
+/// - Microsoft Learn: GetPriorityClass function
+///
+/// # Safety
+/// It touches nothing of the program's.
+#[no_mangle]
+pub unsafe extern "system" fn GetPriorityClass(process: NtHandle) -> u32 {
+    let mut its = 0;
+    says(carrick_tell_priority(process, &mut its));
+    its
+}
+/// How urgent a process is from now on. **It's only remembered,** and every thread here gets its turn like the others. The handle needs the right to change it.
+///
+/// Who calls it: libuv, for `os.setPriority()` (`uv_os_setpriority` in `deps/uv/src/win/util.c` in Node v26.15.1).
+///
+/// Citations:
+/// - Microsoft Learn: SetPriorityClass function
+///
+/// # Safety
+/// It touches nothing of the program's.
+#[no_mangle]
+pub unsafe extern "system" fn SetPriorityClass(process: NtHandle, class: u32) -> i32 {
+    says(carrick_set_priority(process, class))
 }
 /// The number of a process, or 0 and an error.
 ///

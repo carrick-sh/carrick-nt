@@ -10,6 +10,7 @@ use crate::{
 use carrick_kernel::Kinds;
 use carrick_ladder::{alone::alone, fake_cpu::FakeCpu};
 use carrick_mem::TakeError;
+use carrick_nt_user::PriorityClass;
 use carrick_sync::{Law, Locked, SignalsL, Top};
 use carrick_wire::{StartError, Ticks};
 use core::slice::from_ref;
@@ -31,7 +32,7 @@ impl Shared for Looks {
     fn does(&'static self, cx: &mut Cx<'_, S>, _: &[u8]) -> Result<(), StartError> {
         let at = &mut cx.at;
         let among = plenty(at)?;
-        let (program, _) = self.0.new_program(at, &among)?;
+        let (program, _) = self.0.new_program(at, &among, PriorityClass::Normal)?;
         let (thread, _) = self.0.new_thread(at, Starts::AtOnce, &program, &among)?;
         let [first, second] = [7, 8].map(NtStatus::from_raw);
         assert_eq!(thread.code(at), Code::Runs, "it runs");
@@ -101,7 +102,9 @@ impl Shared for OneThread {
         match *what {
             [BEGINS] => {
                 let among = plenty(&mut cx.at)?;
-                let (program, _) = self.nt.new_program(&mut cx.at, &among)?;
+                let (program, _) =
+                    self.nt
+                        .new_program(&mut cx.at, &among, PriorityClass::Normal)?;
                 let (its, _) =
                     (self.nt).new_thread(&mut cx.at, Starts::AtOnce, &program, &among)?;
                 let room = Room::new(&mut cx.at, &among)?;
@@ -244,7 +247,9 @@ impl Shared for GoneWithIt {
             assert_eq!(first, (true, CODE));
         }
         let among = plenty(&mut cx.at)?;
-        let (program, _) = self.nt.new_program(&mut cx.at, &among)?;
+        let (program, _) = self
+            .nt
+            .new_program(&mut cx.at, &among, PriorityClass::Normal)?;
         let (its, _) = (self.nt).new_thread(&mut cx.at, Starts::AtOnce, &program, &among)?;
         its.has_ended(&mut cx.at, OwnsNothing::UNSEEN);
         let code = code_of(cx, &somebody(), &its, &self.ending);

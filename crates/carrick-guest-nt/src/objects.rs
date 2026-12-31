@@ -42,21 +42,35 @@ impl InARow for Slot {
     }
 }
 
-/// Whether a handle of a program is good for ending it. Everything else that one can do with a program, each of its handles can.
+/// What a handle of a program is good for. Whatever else one can do with a program, each of its handles can.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum MayEnd {
-    Yes,
-    /// Whoever opened the program hasn't asked for that (`child_rules.json`).
-    No,
+pub(crate) struct Allows(u32);
+/// Whoever opens a program or copies its handle says which rights the new one has. Only these make a difference here.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Right {
+    /// To end it (`child_rules.json`): `PROCESS_TERMINATE`.
+    Ends,
+    /// To ask how urgent it is (`node_registry.json`): `PROCESS_QUERY_LIMITED_INFORMATION`, or `PROCESS_QUERY_INFORMATION`, which brings that along.
+    AsksItsClass,
+    /// To say how urgent it is (`node_registry.json`): `PROCESS_SET_INFORMATION`.
+    SetsItsClass,
 }
-impl MayEnd {
-    /// Whoever opens a program or copies its handle says which rights the new one has. Only this one makes a difference here.
-    pub(crate) fn of(rights: u32) -> MayEnd {
-        const TERMINATES: u32 = 1; // PROCESS_TERMINATE
-        if rights & TERMINATES != 0 || wrong!(EveryHandleEndsAProgram) {
-            MayEnd::Yes
+impl Allows {
+    pub(crate) const ALL: Allows = Allows(u32::MAX);
+    /// Bare: an "Access Mask", as a program says it.
+    pub(crate) fn of(rights: u32) -> Allows {
+        Allows(rights)
+    }
+    pub(crate) fn allows(self, right: Right) -> Result<(), NtStatus> {
+        let (one_of, everybody_may) = match right {
+            Right::Ends => (0x1, wrong!(EveryHandleEndsAProgram)),
+            Right::AsksItsClass => (0x1000 | 0x400, wrong!(EveryHandleAsksForAClass)),
+            Right::SetsItsClass => (0x200, wrong!(EveryHandleSetsAClass)),
+        };
+        if self.0 & one_of != 0 || everybody_may {
+            Ok(())
         } else {
-            MayEnd::No
+            Err(NtStatus::STATUS_ACCESS_DENIED)
         }
     }
 }
@@ -69,7 +83,7 @@ pub(crate) enum Object<S: Sys> {
     /// Whatever a program can wait for: a thread, an event, a timer or a mutex. If it has a name, each of its handles keeps that.
     Waitable(Ref<Waitable<S>>, Option<Ref<Known<S>>>),
     /// A program, and what this handle is good for.
-    Process(Ref<Waitable<S>>, MayEnd),
+    Process(Ref<Waitable<S>>, Allows),
     /// It has one handle only, and ends with it.
     Port(Ref<Port<S>>),
     /// One that somebody has given the program.

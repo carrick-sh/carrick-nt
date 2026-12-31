@@ -14,6 +14,7 @@ mod dispatch;
 mod environment;
 mod exact;
 mod heap;
+mod keys;
 mod land;
 pub mod late;
 mod library;
@@ -27,6 +28,7 @@ mod opening;
 mod order;
 mod own_data;
 mod path;
+mod priority;
 mod process;
 mod providers;
 mod registers;
@@ -46,7 +48,7 @@ mod words;
 pub use adapters::{adapters, last_error_after};
 pub use address::Width;
 pub use beginning::Told;
-pub use calendar::{milliseconds, system_time};
+pub use calendar::{file_time, milliseconds, system_time};
 pub use carrick_nt_abi::{End, Image, List, Rva, Turn};
 pub use dispatch::{
     Another, Asked, Came, Exception, HowFar, Lost, Program, Rest, Says, StackRange, Steps, Verdict,
@@ -58,14 +60,15 @@ pub use heap::{
     Blocks, Broken, Head, Lies, Moves, Place, REGION, Region, STEP, Shared32, Shared64, Short,
     Word, with_its_head,
 };
+pub use keys::{KeyName, Letters, Opens, opens_key};
 pub use land::{Landing, LandingFrame, Left, Way, called_first, land, leave_all};
 pub use library::{
     BEHIND_THE_SETS, Called, Finds, Found, Library, SYSTEM_FOLDER, fits, in_folder, is_a_set,
     its_ending, may_lie_beside, means,
 };
 pub use machine::{
-    Speaks, has_room, language, letters_of_place, memory_counters, memory_status, opens_key,
-    pipe_becomes, place_of_user, processors,
+    Speaks, has_room, language, letters_of_place, memory_counters, memory_status, pipe_becomes,
+    place_of_user, processors,
 };
 pub use missing::touches;
 pub use names::{fits_pattern, is_same_name, large_name};
@@ -77,6 +80,7 @@ pub use own_data::{
     turns_at_the_end,
 };
 pub use path::{DRIVE_LETTER, LONGEST_PATH, Spot, Wants, WholePath, is_a_name, names_no_folder};
+pub use priority::PriorityClass;
 pub use process::{
     ControlHandlers, CpuSays, ErrorMode, Reports, can, guarantee, hides, is_a_code_page, shows,
 };

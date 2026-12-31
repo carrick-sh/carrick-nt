@@ -86,6 +86,7 @@ impl Marks {
         let has = BeginsWith {
             clock: self.0.clocks.new_page(at).expect("a page"),
             session: session.expect("there is memory"),
+            maker: None,
             image: None,
             exceptions: UserVa::LOWEST,
         };

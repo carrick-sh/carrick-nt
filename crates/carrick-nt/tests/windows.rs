@@ -10,12 +10,13 @@ use carrick_conformance_nt::{
         ENDS_BELOW, ENVIRONMENT_RULES, EXCEPTIONS, FAULTS, FILE_OPENS, FIRST_CALLS, HANDLER_EDGES,
         HANDLER_ENDS, HANDLER_LOOKS, HANDLER_RULES, HEAP_RULES, HELLO_CONSOLE, Kept, LAST_WORDS,
         LATE_WAKES, LEFT_BEHIND, LEFT_TO_RUN, LEFT_TWICE, LIBRARY_NAMES, LIST_FAILS, LOCAL_BLOCKS,
-        MEMORY_PAGES, MORE_ANSWERS, MUTEX_EDGES, NODE_PRINTS, NODE_READS, NODE_SMALL, NODE_SPENDS,
-        NULL_DEVICE, ODD_UNWINDS, ONE_AT_A_TIME, OWN_CODE, PIPE_RULES, PIPES_AND_WORDS, RETURNS,
-        RUNTIME_CALLS, RUST_ASKS, RUST_NAMES, SECTION_WAITS, SLOT_ENDS, SLOT_EXITS, SLOT_FREES,
-        SLOT_LEAVES, SLOT_OTHERS, SLOT_SETS, SMALL_ANSWERS, START_STATE, STEP_EDGES, TEXT_FLAGS,
-        TEXT_RULES, THREAD_RULES, THREAD_STOPS, TIMER_RULES, TLS_RULES, UNWINDING, WHAT_FOLLOWS,
-        WIDE_EXIT, WINSOCK_START, WRITE_EDGES, WRITE_PARTIAL, WRITE_TO_PIPES, root,
+        MEMORY_PAGES, MORE_ANSWERS, MUTEX_EDGES, NODE_PRINTS, NODE_READS, NODE_REGISTRY,
+        NODE_SMALL, NODE_SPENDS, NULL_DEVICE, ODD_UNWINDS, ONE_AT_A_TIME, OWN_CODE, PIPE_RULES,
+        PIPES_AND_WORDS, RETURNS, RUNTIME_CALLS, RUST_ASKS, RUST_NAMES, SECTION_WAITS, SLOT_ENDS,
+        SLOT_EXITS, SLOT_FREES, SLOT_LEAVES, SLOT_OTHERS, SLOT_SETS, SMALL_ANSWERS, START_STATE,
+        STEP_EDGES, TEXT_FLAGS, TEXT_RULES, THREAD_RULES, THREAD_STOPS, TIMER_RULES, TLS_RULES,
+        UNWINDING, WHAT_FOLLOWS, WIDE_EXIT, WINSOCK_START, WRITE_EDGES, WRITE_PARTIAL,
+        WRITE_TO_PIPES, root,
     },
     receipt::OracleReceipt,
 };
@@ -1828,6 +1829,36 @@ fn small_functions_answer_as_on_windows() {
         nothing_is_left(machine);
     })
 }
+/// Keys that aren't there, days as counts of time, how long a thread has had a CPU, and how urgent a program is.
+///
+/// It works for as long as its own times need to grow, and sleeps for half a second.
+#[test]
+fn keys_days_and_urgency_are_as_on_windows() {
+    /// Windows has this key, in large letters and in small ones. There is no registry here: that's the difference on purpose, and `docs/windows.md` names it.
+    const NO_REGISTRY: Exceptions = &[
+        [
+            "the key that every Windows has, A: 2 error 777, the place is as before false, null true, its parent false\r\n",
+            "the key that every Windows has, A: 0 error 777, the place is as before false, null false, its parent false\r\n  closed: 0 error 777\r\n",
+        ],
+        [
+            "the key that every Windows has, W: 2 error 777, the place is as before false, null true, its parent false\r\n",
+            "the key that every Windows has, W: 0 error 777, the place is as before false, null false, its parent false\r\n  closed: 0 error 777\r\n",
+        ],
+        [
+            "  in small letters, A: 2 error 777, the place is as before false, null true, its parent false\r\n",
+            "  in small letters, A: 0 error 777, the place is as before false, null false, its parent false\r\n  closed: 0 error 777\r\n",
+        ],
+        [
+            "  in small letters, W: 2 error 777, the place is as before false, null true, its parent false\r\n",
+            "  in small letters, W: 0 error 777, the place is as before false, null false, its parent false\r\n  closed: 0 error 777\r\n",
+        ],
+    ];
+    // `RegCloseKey` is missing. It would close the four keys that are only on Windows.
+    alone(|| {
+        let theirs = recorded("node_registry").execution.stdout_raw;
+        says_all_of(&NODE_REGISTRY, but_for(theirs.as_bytes(), NO_REGISTRY))
+    })
+}
 /// Which network adapters there are. On Windows there are some, and here there is none until a machine has a network: that's the difference on purpose, and
 /// `docs/windows.md` names it. Every wrong question has the answer that it has on Windows.
 #[test]
@@ -1872,15 +1903,16 @@ fn a_question_about_adapters_goes_as_on_windows() {
         for its in ANSWERS {
             theirs = in_the_words_of_windows(theirs, its, NO_ADAPTER)
         }
-        let machine = machine(1);
-        let its = run(&machine, with_a_word(&ADAPTERS, ""));
-        let text = |its| String::from_utf8(its).expect("a text");
-        assert_eq!(
-            text(its.stdout.bytes),
-            text(theirs),
-            "it isn't as on Windows"
-        );
-        assert_eq!((its.end.how, its.end.code), (How::Exited, 0));
-        nothing_is_left(machine);
+        says_all_of(&ADAPTERS, theirs)
     })
+}
+/// A program that names functions which we don't have, and calls none of them. It writes this, and ends with 0.
+fn says_all_of(what: &'static Kept, theirs: Vec<u8>) {
+    let machine = machine(1);
+    let its = run(&machine, with_a_word(what, ""));
+    let text = |its| String::from_utf8(its).expect("a text");
+    let (ours, theirs) = (text(its.stdout.bytes), text(theirs));
+    assert_eq!(ours, theirs, "it isn't as on Windows");
+    assert_eq!((its.end.how, its.end.code), (How::Exited, 0));
+    nothing_is_left(machine);
 }

@@ -6,8 +6,8 @@ use crate::{
     memory::{self, Touched},
     mutexes,
     nt::{NtThread, Writable},
-    objects::MayEnd,
-    pipes, port, reads,
+    objects::Right,
+    pipes, port, programs, reads,
     regs::{AskedRegs, Call, NtRegs},
     stops::{self, Over, Starts, Stops, Wish},
     tables, threads, timers, turns, waits, watches,
@@ -125,7 +125,7 @@ where
         Some(NtServiceId::TellsHandle) => about::tell_handle(cx, me, call),
         Some(NtServiceId::CopiesHandle) => about::copy_handle(cx, me, call),
         Some(NtServiceId::MarksHandle) => about::mark_handle(cx, me, call),
-        Some(NtServiceId::OpensProcess) => about::open_process(cx, me, call),
+        Some(NtServiceId::OpensProcess) => programs::open(cx, me, call),
         Some(NtServiceId::TellsProcess) => about::tell_process(cx, me, call),
         Some(NtServiceId::AllocatesMemory) => memory::allocate(cx, me, call),
         Some(NtServiceId::FreesMemory) => memory::free(cx, me, call),
@@ -150,6 +150,9 @@ where
         Some(NtServiceId::KeepsFolder) => files::keep_folder(cx, me, call),
         Some(NtServiceId::TellsFolder) => files::tell_folder(cx, me, call),
         Some(NtServiceId::TellsTimes) => about::tell_times(cx, me, call),
+        Some(NtServiceId::TellsThreadTimes) => threads::tell_times(cx, me, call),
+        Some(NtServiceId::TellsPriority) => programs::tell_priority(cx, me, call),
+        Some(NtServiceId::SetsPriority) => programs::set_priority(cx, me, call),
         Some(NtServiceId::StartsProgram) => children::starts(cx, me, call),
         Some(NtServiceId::WatchesValue) => watches::watch(cx, me, call),
         Some(NtServiceId::WakesWatchers) => {
@@ -188,9 +191,7 @@ fn terminate_process<S: Sys>(
 ) -> Result<(), Early> {
     let [process, status, ..] = call.first;
     let (its, may) = me.program(&mut cx.at, NtHandle::from_raw(process))?;
-    if may == MayEnd::No {
-        return Err(NtStatus::STATUS_ACCESS_DENIED.into());
-    }
+    may.allows(Right::Ends)?;
     let mut code = low_half(status);
     if wrong!(ACodeHas8Bits) {
         code &= 0xff

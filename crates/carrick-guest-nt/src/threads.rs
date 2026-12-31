@@ -7,7 +7,8 @@
 //! thread is there and has its handle. The handle and the thread's number go back in registers, so nothing can fail after that.
 use crate::{
     budget::{Amount, Budget, NoRecord},
-    door::Early,
+    door::{Early, not_copied, probe_writable},
+    life::ThreadLife,
     memory::{self, Kept, Kind, New},
     mutexes::Itself,
     nt::{Nt, NtThread},
@@ -18,12 +19,12 @@ use crate::{
 };
 use carrick_arch::{Arch, Pages, UserVa, VaRange};
 use carrick_kernel::{Cx, ThreadRole};
-use carrick_mem::{Map, MapError, Ref, Row, Sys, Vacant, as_dyn};
-use carrick_nt_abi::{NtHandle, NtStatus, PageKind, Protection, ThreadSlots};
+use carrick_mem::{Map, MapError, Ref, Row, Sys, Transfer, Vacant, as_dyn};
+use carrick_nt_abi::{NtHandle, NtStatus, PageKind, Protection, ThreadSlots, ThreadTimes};
 use carrick_sync::{
     At, ChangeL, Current, Killed, Law, Level, Locked, MayWaitForever, ObjectL, Top,
 };
-use carrick_wire::{End, How, InARow, check, index, low_half, must, stop, wrong};
+use carrick_wire::{End, How, InARow, bytes_of, check, index, low_half, must, stop, wrong};
 
 /// Which thread of this kernel it is. A program sees four times that, as on Windows, where each is a multiple of 4.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -31,6 +32,12 @@ pub struct ThreadNr(u32);
 impl ThreadNr {
     pub(crate) const FIRST: ThreadNr = ThreadNr(1);
     const LAST: ThreadNr = ThreadNr((1 << 30) - 1);
+    /// The other way round. `None` if no thread or program can have it.
+    ///
+    /// Bare: as a program says it.
+    pub(crate) fn of(id: u32) -> Option<ThreadNr> {
+        (id != 0 && id.is_multiple_of(4)).then_some(ThreadNr(id >> 2))
+    }
     /// Bare: as a program sees it. It's never 0.
     pub const fn id(self) -> u32 {
         self.0 << 2
@@ -347,6 +354,7 @@ where
     #[cfg(carrick_planted)]
     let free = late::stays(cx, me, words);
     let its = &me.process.handles;
+    let kernel = cx.kernel();
     let done = its.with(&mut cx.at, |all, at| {
         let free = all.free()?;
         #[cfg(carrick_planted)]
@@ -363,7 +371,10 @@ where
         // It fails only if this process is ending.
         let thread = ready.commit(at, |_| Ok::<_, Killed>(()));
         let thread = thread.map_err(|_: Killed| Early::Dying)?;
-        object.itself()?.stops.runs(at, &thread);
+        let itself = object.itself()?;
+        itself.stops.runs(at, &thread);
+        let life = ThreadLife::of(kernel, thread);
+        itself.life.with(at, |its, _| *its = life);
         Ok((all.put(room, free, Object::Waitable(object, None)), number))
     });
     #[cfg(carrick_planted)]
@@ -622,3 +633,23 @@ where
 }
 #[cfg(test)]
 mod tests;
+/// `GetThreadTimes` and `QueryThreadCycleTime`: when a thread began and ended, and how long it has had a CPU.
+pub(crate) fn tell_times<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    call: &Call,
+) -> Result<(), Early> {
+    let [handle, to, ..] = call.first;
+    let to = probe_writable(cx, to, size_of::<ThreadTimes>())?;
+    let its = me.waitable(&mut cx.at, NtHandle::from_raw(handle))?;
+    let its = if wrong!(TheAskersThreadIsEverybodys) {
+        me.itself()
+    } else {
+        its.itself()?
+    };
+    let until_now = its.used(&mut cx.at.lend());
+    let times = (its.life).with(&mut cx.at, |its, _| its.times(until_now))?;
+    let mut to = Transfer::new(&cx.space, to);
+    let done = to.put_bytes(&mut cx.at, &cx.me, bytes_of(&times));
+    done.map_err(|why| not_copied(cx, why))
+}

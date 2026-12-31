@@ -680,6 +680,136 @@ fn a_running_programs_times_are_its_own() {
         nothing_is_left(machine);
     })
 }
+/// The first thread of the new program, which its maker asks for while it runs and after its end.
+#[test]
+fn a_threads_times_are_its_own() {
+    alone(|| {
+        const TIMES: u64 = ROOM + 3000;
+        const MYSELF: u64 = u64::MAX - 1;
+        let machine = machine(2);
+        let tell = |of, nth: u64| asks(NtServiceId::TellsThreadTimes, [of, TIMES + 40 * nth]);
+        let all = [
+            starts(),
+            tell(MYSELF, 0),
+            tell(SECOND, 1),
+            ends(FIRST, 5),
+            waits_for(FIRST),
+            tell(SECOND, 2),
+            tell(SECOND, 3),
+            tell(FIRST, 4),
+            tell(0, 4),
+            tell(8, 4),
+            asks(NtServiceId::TellsThreadTimes, [SECOND, 1 << 47]),
+        ];
+        let its = found(
+            &all,
+            run(&machine, with_a_list(&all, &list_of(&[sleeps()]))),
+        );
+        let mut expected = vec![(GOOD_CALL, "it goes well"); 7];
+        expected.extend([
+            (NtStatus::STATUS_OBJECT_TYPE_MISMATCH, "a program"),
+            (NtStatus::STATUS_INVALID_HANDLE, "nothing"),
+            (NtStatus::STATUS_OBJECT_TYPE_MISMATCH, "an output"),
+            (NtStatus::STATUS_ACCESS_VIOLATION, "no place"),
+        ]);
+        expect(&its, &expected);
+        let times = [0u64, 1, 2, 3, 4].map(|nth| {
+            let at = TIMES + 40 * nth;
+            let ([began, ended], [kernel, user]) = (its.block(at), its.block(at + 16));
+            let [cycles, _] = its.block(at + 32);
+            (began, ended, kernel + user, cycles)
+        });
+        let [own, running, over, again, untouched] = times;
+        assert!(running.0 > own.0, "{times:?}: it began after its maker");
+        assert_eq!((own.1, running.1), (0, 0), "{times:?}: both run");
+        assert!(own.3 > 0 && running.3 > 0, "{times:?}: they had a CPU");
+        assert_eq!(over.0, running.0, "{times:?}: it began once");
+        assert!(over.1 >= over.0, "{times:?}: it has ended");
+        assert!(running.2 <= over.2, "{times:?}: its times never go back");
+        assert!(running.3 <= over.3, "{times:?}: its cycles never go back");
+        assert_eq!(again, over, "after its end nothing changes");
+        assert_eq!(untouched, (0, 0, 0, 0), "nothing is written for a no");
+        nothing_is_left(machine);
+    })
+}
+/// By their numbers a program finds itself and what it has started, and that only until it's over. The new one doesn't find its maker. And a program that is less
+/// urgent than others hands that on.
+#[test]
+fn a_program_opens_only_what_it_has_started() {
+    alone(|| {
+        const NOBODY: NtStatus = NtStatus::STATUS_INVALID_PARAMETER;
+        const REFUSED: NtStatus = NtStatus::STATUS_ACCESS_DENIED;
+        const ITSELF: u64 = u64::MAX;
+        const EVENT: u64 = FIRST;
+        const CHILD: u64 = FIRST + 4;
+        const ENDS: u64 = FIRST + 12;
+        const ASKS: u64 = FIRST + 16;
+        const IDLE: u64 = 0x40;
+        const HIGH: u64 = 0x80;
+        let open = |number, may| asks(NtServiceId::OpensProcess, [number, may]);
+        let class = |of| asks(NtServiceId::TellsPriority, [of]);
+        let becomes = |of, class| asks(NtServiceId::SetsPriority, [of, class]);
+        // It waits until its maker says so.
+        let both = |mine, its| {
+            let child = [open(mine, 1), open(its, 1), waits_for(EVENT)];
+            let all = vec![
+                asks(NtServiceId::MakesEvent, [1, 0]),
+                asks(NtServiceId::MarksHandle, [EVENT, 1]),
+                becomes(ITSELF, IDLE),
+                starts(),
+                asks(NtServiceId::TellsProcess, [ITSELF]),
+                asks(NtServiceId::TellsProcess, [CHILD]),
+                open(its, 0x1),
+                open(its, 0x400),
+                class(CHILD),
+                becomes(CHILD, HIGH),
+                class(ASKS),
+                class(ENDS),
+                becomes(ASKS, IDLE),
+                class(ITSELF),
+                becomes(CHILD, 0),
+                becomes(0, 0),
+                becomes(0, HIGH),
+                asks(NtServiceId::SetsEvent, [EVENT, 1]),
+                waits_for(CHILD),
+                class(ASKS),
+                open(its, 0x1),
+                open(its + 1, 0x1),
+                open(mine, 0x1),
+            ];
+            let list = list_of(&child);
+            let mut output = run(&machine(2), with_a_list(&all, &list));
+            let page = output.stderr.bytes.drain(..PAGE).collect::<Vec<_>>();
+            let answers = [0, 24, 48].map(|at| NtStatus(word(&page[at..]) as u32));
+            (found(&all, output), answers)
+        };
+        // The first programs of each machine have the same numbers.
+        let (its, _) = both(0, 0);
+        let [mine, child] = [its.more[4][1], its.more[5][1]];
+        let (its, [maker, itself, waited]) = both(mine, child);
+        assert_eq!(maker, NOBODY, "the new one finds its maker");
+        assert_eq!([itself, waited], [GOOD_CALL; 2], "it finds itself");
+        let mut expected = vec![(GOOD_CALL, "it goes well"); 11];
+        expected.extend([
+            (REFUSED, "a handle that ends it tells no class"),
+            (REFUSED, "a handle that asks sets no class"),
+            (GOOD_CALL, "its own"),
+            (NOBODY, "no class"),
+            (NOBODY, "no class, and no program"),
+            (NtStatus::STATUS_INVALID_HANDLE, "no program"),
+            (GOOD_CALL, "the new one goes on"),
+            (GOOD_CALL, "it ends"),
+            (GOOD_CALL, "its class is still known"),
+            (NOBODY, "it's over"),
+            (NOBODY, "nobody has that number"),
+            (GOOD_CALL, "it finds itself"),
+        ]);
+        expect(&its, &expected);
+        let classes = [8, 10, 13, 19].map(|nth| its.more[nth][0]);
+        assert_eq!(classes, [IDLE, HIGH, IDLE, HIGH], "{:?}", its.more);
+        assert_eq!([its.more[6][0], its.more[7][0]], [ENDS, ASKS]);
+    })
+}
 /// Any byte of a list may be wrong. The new program is refused, or it does something else, and in the end it's gone. Its caller and a neighbour go on, and
 /// at last a good list still starts a program.
 #[test]

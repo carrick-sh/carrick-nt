@@ -95,23 +95,6 @@ pub fn has_room(text: &str, room: i32) -> Result<i32, Win32Error> {
     }
 }
 
-/// `RegOpenKeyExW`. **There is no registry here,** so no key is ever there. The seven that every Windows begins with are parents that a program can name, and nothing is below them.
-///
-/// Bare: a handle, as the program says it.
-pub fn opens_key(parent: u64) -> Win32Error {
-    /// `HKEY_CLASSES_ROOT` and those behind it. winreg.h makes each out of a number of 32 bits with a sign, so a program may have ones in the upper half.
-    const FIRST: u32 = 0x8000_0000;
-    let is_one = |nth: u32| {
-        let its = FIRST.saturating_add(nth);
-        [u64::from(its), u64::from(its) | u64::from(u32::MAX) << 32].contains(&parent)
-    };
-    if (0..7).any(is_one) || wrong!(EverythingIsAParent) {
-        Win32Error::FILE_NOT_FOUND
-    } else {
-        Win32Error::INVALID_HANDLE
-    }
-}
-
 /// `SetNamedPipeHandleState`: whether a pipe can be so. Ours all are as they begin: a program gets bytes, and waits for them.
 ///
 /// Bare: bits, as a program says them, and what its handle may do (`FileAccessInformation`).

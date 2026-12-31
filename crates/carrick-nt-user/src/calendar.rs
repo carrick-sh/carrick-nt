@@ -25,22 +25,8 @@ pub fn system_time(since: u64) -> Option<SystemTime> {
         .saturating_add(fours.saturating_mul(4))
         .saturating_add(ones)
         .saturating_add(1601);
-    let is_long =
-        year % 4 == 0 && (year % 100 != 0 || wrong!(ACenturyHasALeapDay) || year % 400 == 0);
     let mut month = 1u64;
-    for len in [
-        31,
-        if is_long { 29 } else { 28 },
-        31,
-        30,
-        31,
-        30,
-        31,
-        31,
-        30,
-        31,
-        30,
-    ] {
+    for len in months(year) {
         if day < len {
             break;
         }
@@ -59,6 +45,53 @@ pub fn system_time(since: u64) -> Option<SystemTime> {
         second: small(second),
         millisecond: small(millisecond),
     })
+}
+/// How many days each month of this year has.
+///
+/// Bare: the year itself, and counts of days.
+fn months(year: u64) -> [u64; 12] {
+    let every = |years| year.is_multiple_of(years);
+    let is_long = every(4) && (!every(100) || wrong!(ACenturyHasALeapDay) || every(400));
+    let second = if is_long { 29 } else { 28 };
+    [31, second, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+}
+/// `SystemTimeToFileTime`: the other way round. `None` if there is no such day or no such hour. Nobody looks at the day of the week.
+///
+/// The last year is 30827: so Microsoft's page says of `SYSTEMTIME`, and no day behind it has a count (`node_registry.json`).
+///
+/// Bare: units of 100 ns since the first day of 1601.
+pub fn file_time(when: &SystemTime) -> Option<u64> {
+    let year = u64::from(when.year);
+    let [month, day] = [when.month, when.day].map(|its| u64::from(its).checked_sub(1));
+    let (month, day) = (usize::try_from(month?).ok()?, day?);
+    let len = *months(year).get(month)?;
+    let is_there = (1601..=30827).contains(&year) || wrong!(EveryYearHasACount);
+    if !is_there || (day >= len && !wrong!(AMonthHasAnyDay)) {
+        return None;
+    }
+    let mut whole = 0u64;
+    for (its, most) in [
+        (when.hour, 24),
+        (when.minute, 60),
+        (when.second, 60),
+        (when.millisecond, 1000),
+    ] {
+        if its >= most && !wrong!(AnHourHasAnyMinute) {
+            return None;
+        }
+        whole = whole.saturating_mul(most.into()).saturating_add(its.into())
+    }
+    let years = year.saturating_sub(1601);
+    let [fours, centuries, cycles] = [4, 100, 400].map(|every| parts(years, every)[0]);
+    let before = months(year).into_iter().take(month);
+    let days = years
+        .saturating_mul(365)
+        .saturating_add(fours)
+        .saturating_sub(centuries)
+        .saturating_add(cycles)
+        .saturating_add(before.fold(day, u64::saturating_add));
+    let milliseconds = days.saturating_mul(86_400_000).saturating_add(whole);
+    Some(milliseconds.saturating_mul(10_000))
 }
 /// `GetTickCount64`: how long the machine has run, in milliseconds.
 ///

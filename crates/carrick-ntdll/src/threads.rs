@@ -8,8 +8,8 @@ use crate::{
 };
 use carrick_nt_abi::{
     AboveStacks, GuestVa, HearingFile, LoadedImage, NtHandle, NtServiceId, NtStatus, OurParameters,
-    OverlappedEntry, Peb, ProgramTimes, RtlUserProcessParameters, Teb, ThreadSlots, UnicodeString,
-    VersionInformation, Win32Error,
+    OverlappedEntry, Peb, ProgramTimes, RtlUserProcessParameters, Teb, ThreadSlots, ThreadTimes,
+    UnicodeString, VersionInformation, Win32Error,
 };
 use carrick_nt_user::Reason;
 use core::{
@@ -486,6 +486,31 @@ unsafe extern "system" fn carrick_tell_process(process: NtHandle, to: *mut [u32;
 #[no_mangle]
 unsafe extern "system" fn carrick_tell_times(process: NtHandle, to: *mut ProgramTimes) -> NtStatus {
     asks(NtServiceId::TellsTimes, [process.as_u64(), to as u64, 0, 0]).0
+}
+/// `GetThreadTimes` and `QueryThreadCycleTime`: all of it in one piece.
+#[no_mangle]
+unsafe extern "system" fn carrick_tell_thread_times(
+    thread: NtHandle,
+    to: *mut ThreadTimes,
+) -> NtStatus {
+    let words = [thread.as_u64(), to as u64, 0, 0];
+    asks(NtServiceId::TellsThreadTimes, words).0
+}
+/// `GetPriorityClass`: the class, as a program says it.
+#[no_mangle]
+unsafe extern "system" fn carrick_tell_priority(process: NtHandle, to: *mut u32) -> NtStatus {
+    let (status, [class, _]) = asks(NtServiceId::TellsPriority, [process.as_u64(), 0, 0, 0]);
+    if status == NtStatus::STATUS_SUCCESS {
+        // SAFETY: as above.
+        unsafe { to.write(class as u32) }
+    }
+    status
+}
+/// `SetPriorityClass`.
+#[no_mangle]
+unsafe extern "system" fn carrick_set_priority(process: NtHandle, class: u32) -> NtStatus {
+    let words = [process.as_u64(), class.into(), 0, 0];
+    asks(NtServiceId::SetsPriority, words).0
 }
 /// `CreateIoCompletionPort` without a file.
 #[no_mangle]

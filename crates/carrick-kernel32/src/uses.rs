@@ -5,8 +5,8 @@ use carrick_nt_abi::{
     ProcessUse, SystemInfo, SystemTime, Win32Error,
 };
 use carrick_nt_user::{
-    has_room, letters_of_place, memory_counters, milliseconds, place_of_user, system_time, Chain,
-    Shared64,
+    file_time, has_room, letters_of_place, memory_counters, milliseconds, place_of_user,
+    system_time, Chain, Shared64,
 };
 
 #[link(name = "ntdll", kind = "raw-dylib")]
@@ -162,6 +162,29 @@ pub unsafe extern "system" fn GetGeoInfoW(
 #[no_mangle]
 pub unsafe extern "system" fn FileTimeToSystemTime(from: *const u64, to: *mut SystemTime) -> i32 {
     match system_time(taken(from)) {
+        Some(its) => {
+            gives(to, its);
+            1
+        }
+        None => {
+            SetLastError(Win32Error::INVALID_PARAMETER);
+            0
+        }
+    }
+}
+/// The other way round. Without such a day or hour, the place stays as it is.
+///
+/// Who calls it: OpenSSL, for the time now (`crypto/time.c` in `deps/openssl/openssl` in Node v26.15.1), and V8
+/// (`deps/v8/src/base/platform/platform-win32.cc`).
+///
+/// Citations:
+/// - Microsoft Learn: SystemTimeToFileTime function, SYSTEMTIME structure
+///
+/// # Safety
+/// Both places have to be there.
+#[no_mangle]
+pub unsafe extern "system" fn SystemTimeToFileTime(from: *const SystemTime, to: *mut u64) -> i32 {
+    match file_time(&taken(from)) {
         Some(its) => {
             gives(to, its);
             1

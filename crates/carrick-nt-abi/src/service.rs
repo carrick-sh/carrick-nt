@@ -178,6 +178,13 @@ pub enum NtServiceId {
     /// Our own: when a program began and ended, and how long it has had a CPU (`GetProcessTimes`). Its handle, and where a
     /// [`ProgramTimes`](crate::ProgramTimes) goes.
     TellsTimes = 70,
+    /// Our own: the same for one thread, and how many cycles that was (`GetThreadTimes`, `QueryThreadCycleTime`). Its handle, and where a
+    /// [`ThreadTimes`](crate::ThreadTimes) goes.
+    TellsThreadTimes = 71,
+    /// Our own: gives back how urgent a program is (`GetPriorityClass`). Its handle.
+    TellsPriority = 72,
+    /// Our own: how urgent a program is from now on (`SetPriorityClass`). Its handle, and the class.
+    SetsPriority = 73,
 }
 
 impl NtServiceId {
@@ -255,6 +262,9 @@ impl NtServiceId {
             68 => Some(Self::MarksHandle),
             69 => Some(Self::StartsProgram),
             70 => Some(Self::TellsTimes),
+            71 => Some(Self::TellsThreadTimes),
+            72 => Some(Self::TellsPriority),
+            73 => Some(Self::SetsPriority),
             _ => None,
         }
     }
@@ -339,6 +349,9 @@ impl fmt::Debug for NtServiceId {
             Self::MarksHandle => write!(f, "MarksHandle (68)"),
             Self::StartsProgram => write!(f, "StartsProgram (69)"),
             Self::TellsTimes => write!(f, "TellsTimes (70)"),
+            Self::TellsThreadTimes => write!(f, "TellsThreadTimes (71)"),
+            Self::TellsPriority => write!(f, "TellsPriority (72)"),
+            Self::SetsPriority => write!(f, "SetsPriority (73)"),
         }
     }
 }
@@ -416,6 +429,9 @@ impl fmt::Display for NtServiceId {
             Self::MarksHandle => write!(f, "MarksHandle"),
             Self::StartsProgram => write!(f, "StartsProgram"),
             Self::TellsTimes => write!(f, "TellsTimes"),
+            Self::TellsThreadTimes => write!(f, "TellsThreadTimes"),
+            Self::TellsPriority => write!(f, "TellsPriority"),
+            Self::SetsPriority => write!(f, "SetsPriority"),
         }
     }
 }

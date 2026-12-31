@@ -45,6 +45,8 @@ impl Win32Error {
     pub const INVALID_PARAMETER: Self = Self(87);
     /// ERROR_BROKEN_PIPE (109): nobody writes into the pipe any more, and all of it has been read.
     pub const BROKEN_PIPE: Self = Self(109);
+    /// ERROR_BAD_PATHNAME (161): no key can be called so.
+    pub const BAD_PATHNAME: Self = Self(161);
     /// ERROR_SIGNAL_REFUSED (156): what a thread says that is suspended too often.
     pub const SIGNAL_REFUSED: Self = Self(156);
     /// ERROR_NO_DATA (232): nobody reads the pipe any more, or there is no network adapter.

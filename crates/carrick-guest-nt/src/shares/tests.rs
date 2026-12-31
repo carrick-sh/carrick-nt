@@ -10,6 +10,7 @@ use crate::{
 use carrick_kernel::{Cx, Kinds};
 use carrick_ladder::alone::alone;
 use carrick_mem::{Ref, Sys, TakeError};
+use carrick_nt_user::PriorityClass;
 use carrick_sync::{At, Top};
 use carrick_wire::StartError;
 use std::vec::Vec;
@@ -29,7 +30,7 @@ impl Shared for Numbered {
         match what {
             [ASKS_WITHOUT_MEMORY] => {
                 let among = plenty(&mut cx.at)?;
-                let (program, _) = nt.new_program(&mut cx.at, &among)?;
+                let (program, _) = nt.new_program(&mut cx.at, &among, PriorityClass::Normal)?;
                 let (before, share) = nt.new_number(&mut cx.at)?;
                 let memory = <S as Sys>::memory();
                 let mut frames = Vec::new();
