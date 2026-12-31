@@ -132,8 +132,9 @@ where
         Some(NtServiceId::TellsUse) => about::tell_use(cx, me, call),
         Some(NtServiceId::TellsHandle) => about::tell_handle(cx, me, call),
         Some(NtServiceId::CopiesHandle) => about::copy_handle(cx, me, call),
-        Some(NtServiceId::MarksHandle) => about::mark_handle(cx, me, call),
-        Some(NtServiceId::TellsMark) => about::tell_mark(cx, me, call),
+        Some(which @ (NtServiceId::MarksHandle | NtServiceId::TellsMark)) => {
+            about::mark(cx, me, call, which)
+        }
         Some(NtServiceId::OpensProcess) => programs::open(cx, me, call),
         Some(NtServiceId::TellsProcess) => about::tell_process(cx, me, call),
         Some(NtServiceId::AllocatesMemory) => memory::allocate(cx, me, call),

@@ -11,8 +11,8 @@ use carrick_arch::{Arch, PAGE, Pages};
 use carrick_kernel::Cx;
 use carrick_mem::{Sys, Transfer};
 use carrick_nt_abi::{
-    GuestVa, HandleKind, IoStatusBlock, NtHandle, NtStatus, Opens, ProcessUse, ProgramTimes,
-    VOLUME_NUMBER, file::FOLDER,
+    GuestVa, HandleKind, IoStatusBlock, NtHandle, NtServiceId, NtStatus, Opens, ProcessUse,
+    ProgramTimes, VOLUME_NUMBER, file::FOLDER,
 };
 use carrick_sync::{At, Top};
 use carrick_wire::{Cursor, Racy, bytes_of, laid_out, low_half, must, record, wrong};
@@ -682,23 +682,31 @@ where
     cx.regs().gives([copy.as_u64(), 0]);
     Ok(())
 }
-/// `SetHandleInformation`: whether the handle goes along to a program that this one starts.
-pub(crate) fn mark_handle<S: Sys>(
+/// A handle's mark: whether it goes along to a program that this one starts.
+pub(crate) fn mark<S: Sys>(
     cx: &mut Cx<'_, S>,
     me: &NtThread<S>,
     call: &Call,
-) -> Result<(), Early> {
+    which: NtServiceId,
+) -> Result<(), Early>
+where
+    <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
+{
+    if which == NtServiceId::TellsMark {
+        tell_mark(cx, me, call)
+    } else {
+        mark_handle(cx, me, call)
+    }
+}
+/// `SetHandleInformation`: from now on it goes along, or it doesn't.
+fn mark_handle<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) -> Result<(), Early> {
     let [handle, along, ..] = call.first;
     let (handle, along) = (NtHandle::from_raw(handle), GoesAlong::of(low_half(along)));
     (me.process.handles).with(&mut cx.at, |all, _| all.mark(handle, along))?;
     Ok(())
 }
 /// `GetHandleInformation`: whether the handle goes along.
-pub(crate) fn tell_mark<S: Sys>(
-    cx: &mut Cx<'_, S>,
-    me: &NtThread<S>,
-    call: &Call,
-) -> Result<(), Early>
+fn tell_mark<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) -> Result<(), Early>
 where
     <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
 {
