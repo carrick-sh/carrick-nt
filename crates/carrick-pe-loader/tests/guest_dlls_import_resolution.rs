@@ -402,6 +402,8 @@ fn test_guest_dlls_architecture_and_exports() {
             "TryAcquireSRWLockExclusive",
             "TryAcquireSRWLockShared",
             "TryEnterCriticalSection",
+            "UnregisterWait",
+            "UnregisterWaitEx",
             "UpdateProcThreadAttribute",
             "VerifyVersionInfoW",
             "VirtualAlloc",

@@ -447,16 +447,19 @@ unsafe fn more() {
     say!("a function takes its own wait back, and wants to wait for that:");
     let its = call(null_mut());
     its.own.store(AND_WAITS, SeqCst);
-    if !registers(its, other, INFINITE, ONCE).yes {
+    // Set only afterwards: the function has to find the wait's number.
+    let later = event(true);
+    if !registers(its, later, INFINITE, ONCE).yes {
         not_asked("a wait can't be registered")
     }
+    SetEvent(later);
     its.is_called();
     say!("  no, error {}", its.own.load(SeqCst).wrapping_sub(100));
 
     let never = event(true);
     let its = call(null_mut());
     say!("anywhere: {}", registers(its, never, INFINITE, WT_EXECUTEDEFAULT));
-    // The other lists have to have room for all of them again.
+    // The function's own wait is gone then.
     has_been_round();
     for _ in 0..2 {
         say!("as many as there can be:");

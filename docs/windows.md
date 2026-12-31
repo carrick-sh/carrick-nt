@@ -303,6 +303,7 @@ Who may make one, who may come, who waits for whom, and what each side hears of 
 ## Not asked yet
 We chose these, and real Windows may do something else.
 - If a program closes its handle of an object while a wait for it is registered, the wait goes on: it has a handle of its own. Microsoft's page calls it undefined. That handle counts as one of the program's until the wait is gone.
+- If the object is set already, the function can run before `RegisterWaitForSingleObject` has written down the wait's number.
 - A wait that is taken back twice: the second call says error 6. The number of a wait never comes again.
 - A function that takes its own wait back with `UnregisterWaitEx`, and wants to wait for its end or gives an event, hears 997. It can't wait for itself. The wait goes as soon as the function is over, and then the event is set.
 - If a wait is taken back at the moment at which its object is set, the function has either been called, and the answer is 997 or the call waits for it, or the object is still set.
