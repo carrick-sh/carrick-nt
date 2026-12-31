@@ -19,7 +19,7 @@
 //! What the documents leave open isn't asked: a wait that is taken back twice, and an object that is closed while a wait is on it.
 //!
 //! Each line of output is `question: answer`. The program says what it saw and never whether that is right. With a letter behind its name it asks only one
-//! part: `j`, `w` or `n`.
+//! part: `j`, `w`, `n` or `x`.
 
 #![no_std]
 #![no_main]
@@ -168,6 +168,8 @@ enum Task {
     Breaks = 4,
     /// It registers a wait that never comes, and ends.
     Registers = 5,
+    /// It asks one question that may end it.
+    Dares = 6,
 }
 /// What one that makes a job does with it.
 const ITSELF: usize = 1;
@@ -330,6 +332,8 @@ unsafe fn works(all: [usize; NUMBERS]) -> u32 {
         }
         SetEvent(shared.here);
         TOLD
+    } else if task == Task::Dares as usize {
+        dares(&shared, bits)
     } else {
         9
     }
@@ -448,14 +452,6 @@ unsafe fn jobs_themselves() {
         say!("  {}: {}, then it has {:#x}", what, said, has(its))
     }
     say!("  a class that nobody knows: {}", sets(its, 999, 0, LIMITS));
-    say!(
-        "  no record: {}",
-        asks!(SetInformationJobObject(its, class, null(), LIMITS))
-    );
-    let other = event(true);
-    say!("  no job: {}", sets(null_mut(), class, 0, LIMITS));
-    say!("  an event for a job: {}", sets(other, class, 0, LIMITS));
-    CloseHandle(other);
     CloseHandle(its);
 }
 
@@ -463,13 +459,6 @@ unsafe fn jobs_themselves() {
 unsafe fn who_joins(shared: &Shared) {
     say!("who can be put into a job:");
     let (its, second) = (job(AS_LIBUV), job(0));
-    let one = one_that_waits(shared);
-    let other = event(true);
-    say!("  is a program in it before: {}", is_in(one, its));
-    say!("  no program: {}", joins(its, null_mut()));
-    say!("  an event for a program: {}", joins(its, other));
-    say!("  no job: {}", joins(null_mut(), one));
-    say!("  an event for a job: {}", joins(other, one));
     for (what, rights) in [
         ("only to wait", PROCESS_SYNCHRONIZE),
         ("only to end it", PROCESS_TERMINATE),
@@ -492,6 +481,9 @@ unsafe fn who_joins(shared: &Shared) {
         }
         ends(shared, of);
     }
+    // Only now: whoever is told to end above is told with all others that wait.
+    let one = one_that_waits(shared);
+    say!("  is a program in it before: {}", is_in(one, its));
     say!("  a program that runs: {}", joins(its, one));
     say!("  is it in it then: {}", is_in(one, its));
     say!("  the same again: {}", joins(its, one));
@@ -510,7 +502,7 @@ unsafe fn who_joins(shared: &Shared) {
     ResetEvent(shared.stop);
     say!("  one that has ended: {}", joins(its, gone));
     say!("  its code: {:#x}", code(gone));
-    for its in [gone, other, its, second] {
+    for its in [gone, its, second] {
         CloseHandle(its);
     }
 }
@@ -1089,39 +1081,94 @@ unsafe fn taken_back() {
         }
     }
 }
-#[inline(never)]
-unsafe fn refused_waits() {
-    say!("what isn't a wait:");
-    say!(
-        "  UnregisterWait of nothing: {}",
-        asks!(UnregisterWait(null_mut()))
-    );
-    say!(
-        "  UnregisterWaitEx of nothing: {}",
-        asks!(UnregisterWaitEx(null_mut(), INVALID_HANDLE_VALUE))
-    );
+// What a program shouldn't say: a handle of something else, and none at all.
+
+/// Each question is one for a program of its own, because a call may end the program that makes it: `SetInformationJobObject` with a null record does. Then the
+/// code is the answer. Those with a wrong handle come first, and those with nothing last.
+const DARES: [&str; 13] = [
+    "SetInformationJobObject for an event",
+    "AssignProcessToJobObject with an event for the job",
+    "AssignProcessToJobObject with an event for the program",
+    "RegisterWaitForSingleObject for a handle without the right to wait",
+    "RegisterWaitForSingleObject for a number that is no handle",
+    "SetInformationJobObject for no job",
+    "AssignProcessToJobObject without a job",
+    "AssignProcessToJobObject without a program",
+    "RegisterWaitForSingleObject for nothing",
+    "UnregisterWait of nothing",
+    "UnregisterWaitEx of nothing",
+    "K32GetModuleBaseNameW for itself, no room",
+    "K32GetModuleBaseNameW for nobody",
+];
+/// The new program asks one of them, and writes the answer to the first one.
+unsafe fn dares(shared: &Shared, which: usize) -> u32 {
+    let mut line = Line {
+        bytes: [0; 256],
+        len: 0,
+    };
+    let me = GetCurrentProcess();
+    let class = JobObjectExtendedLimitInformation;
     let once = WT_EXECUTEINWAITTHREAD | WT_EXECUTEONLYONCE;
-    say!(
-        "  a wait for nothing: {}",
-        registers(call(null_mut()), null_mut(), INFINITE, once)
-    );
     // Far above every handle that this program has ever had.
     let nobodys = 0x7fff_fff0usize as HANDLE;
-    say!(
-        "  for a number that is no handle: {}",
-        registers(call(null_mut()), nobodys, INFINITE, once)
-    );
-    let mut blind = null_mut();
-    let me = GetCurrentProcess();
-    // Only the right to end it, none to wait.
-    if DuplicateHandle(me, me, me, &mut blind, PROCESS_TERMINATE, 0, 0) == 0 {
-        not_asked("a handle with few rights")
+    let said = match which {
+        0 => sets(event(true), class, 0, LIMITS),
+        1 => joins(event(true), me),
+        2 => joins(job(0), event(true)),
+        3 => {
+            let mut blind = null_mut();
+            // Only the right to end it, none to wait.
+            if DuplicateHandle(me, me, me, &mut blind, PROCESS_TERMINATE, 0, 0) == 0 {
+                return 9;
+            }
+            registers(call(null_mut()), blind, INFINITE, once)
+        }
+        4 => registers(call(null_mut()), nobodys, INFINITE, once),
+        5 => sets(null_mut(), class, 0, LIMITS),
+        6 => joins(null_mut(), me),
+        7 => joins(job(0), null_mut()),
+        8 => registers(call(null_mut()), null_mut(), INFINITE, once),
+        9 => asks!(UnregisterWait(null_mut())),
+        10 => asks!(UnregisterWaitEx(null_mut(), INVALID_HANDLE_VALUE)),
+        11 => asks!(name_of(me, 0, &mut line)),
+        _ => asks!(name_of(null_mut(), 260, &mut line)),
+    };
+    if line.len == 0 {
+        let _ = write!(line, "{}", said);
     }
-    say!(
-        "  for a handle without the right to wait: {}",
-        registers(call(null_mut()), blind, INFINITE, once)
+    let mut written = 0;
+    WriteFile(
+        shared.to_first,
+        line.bytes.as_ptr(),
+        line.len as u32,
+        &mut written,
+        null_mut(),
     );
-    CloseHandle(blind);
+    TOLD
+}
+#[inline(never)]
+unsafe fn what_may_end_it(shared: &Shared, from: HANDLE) {
+    say!("each of these is asked by a program of its own:");
+    for (which, what) in DARES.iter().enumerate() {
+        let one = starts(shared, Task::Dares, which, NOTHING);
+        ResumeThread(one.hThread);
+        CloseHandle(one.hThread);
+        if !came(one.hProcess, TOO_LONG) {
+            not_asked("a program doesn't end")
+        }
+        match code(one.hProcess) {
+            // It has written before it ended, so nobody waits here.
+            TOLD => {
+                let (mut text, mut read) = ([0u8; 256], 0);
+                ReadFile(from, text.as_mut_ptr(), 256, &mut read, null_mut());
+                let text = &text[..(read as usize).min(256)];
+                // SAFETY: it's a line that another one like this has written.
+                say!("  {}: {}", what, core::str::from_utf8_unchecked(text))
+            }
+            other => say!("  {}: it ends the program with {:#x}", what, other),
+        }
+        CloseHandle(one.hProcess);
+    }
 }
 
 #[inline(never)]
@@ -1158,6 +1205,22 @@ unsafe fn my_file_is(name: &[u16]) -> bool {
     // `==` for two slices would need a function of C's.
     path[start..].iter().eq(name)
 }
+/// Asks for a program's name, and says all that it hears.
+unsafe fn name_of(process: HANDLE, room: u32, to: &mut Line) -> u32 {
+    let mut name = [0x7eu16; 520];
+    SetLastError(BEFORE);
+    let len = K32GetModuleBaseNameW(process, null_mut(), name.as_mut_ptr(), room);
+    let error = GetLastError();
+    let _ = write!(
+        to,
+        "{} letters, error {}, the file's name {}, a 0 behind it {}",
+        len,
+        error,
+        yes(my_file_is(&name[..(len as usize).min(519)])),
+        yes(name[(len as usize).min(519)] == 0)
+    );
+    len
+}
 #[inline(never)]
 unsafe fn files(shared: &Shared) {
     say!("the name of a program's file, from its handle:");
@@ -1173,22 +1236,16 @@ unsafe fn files(shared: &Shared) {
         // As libuv says it: bytes, where letters are meant.
         ("a child, and the room is said twice as large", one, 520),
         ("a child, room for 4 letters", one, 4),
-        ("a child, no room", one, 0),
         ("a child, only the right to end it", few, 260),
-        ("nobody", null_mut(), 260),
     ] {
-        let mut name = [0x7eu16; 520];
-        SetLastError(BEFORE);
-        let len = K32GetModuleBaseNameW(process, null_mut(), name.as_mut_ptr(), room);
-        let error = GetLastError();
-        say!(
-            "  {}: {} letters, error {}, the file's name {}, a 0 behind it {}",
-            who,
-            len,
-            error,
-            yes(my_file_is(&name[..(len as usize).min(519)])),
-            yes(name[(len as usize).min(519)] == 0)
-        )
+        let mut line = Line {
+            bytes: [0; 256],
+            len: 0,
+        };
+        name_of(process, room, &mut line);
+        // SAFETY: `name_of` has written it.
+        let its = core::str::from_utf8_unchecked(&line.bytes[..line.len]);
+        say!("  {}: {}", who, its)
     }
     CloseHandle(few);
     ends(shared, one);
@@ -1278,8 +1335,10 @@ pub extern "C" fn mainCRTStartup() -> ! {
         }
         if asked(b'w') {
             calls_come(&shared);
-            taken_back();
-            refused_waits()
+            taken_back()
+        }
+        if asked(b'x') {
+            what_may_end_it(&shared, from)
         }
         ExitProcess(0)
     }

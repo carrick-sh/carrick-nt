@@ -861,7 +861,7 @@ pub const NAMED_PIPES: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/named_pipes",
     kind: Kind::Program,
 };
-/// How a program ends its children with itself, and hears of their end: job objects, registered waits, and two small questions about names.
+/// How a program ends its children with itself, and hears of their end: job objects, registered waits, two small questions about names, and what a wrong handle does.
 pub const CHILD_ENDS: Kept = Kept {
     file: "child_ends.exe",
     package: "crates/carrick-conformance-nt/fixtures/child_ends",
