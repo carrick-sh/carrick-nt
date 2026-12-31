@@ -5,8 +5,8 @@
 #![cfg(windows)]
 #![no_std]
 
-use carrick_nt_abi::{GuestVa, Win32Error};
-use carrick_nt_user::adapters;
+use carrick_nt_abi::{GuestVa, Teb, Win32Error};
+use carrick_nt_user::{adapters, last_error_after};
 use core::panic::PanicInfo;
 
 #[link(name = "ntdll", kind = "raw-dylib")]
@@ -23,8 +23,8 @@ core::arch::global_asm!(
     "ret",
 );
 
-/// Says that no adapter has been found. Nothing is written, neither to the room nor to its length. The error is what it gives back, and the last error stays as it
-/// was.
+/// Says that no adapter has been found. Nothing is written, neither to the room nor to its length. The error is what it gives back. The last error is 0 after a good
+/// question, and stays as it was after a wrong one.
 ///
 /// Who calls it: c-ares looks for the servers of names as Node's `dns` is loaded (`get_DNS_Windows` in `deps/cares/src/lib/ares_sysconfig_win.c`), and goes on
 /// without. libuv lists the adapters for `os.networkInterfaces()`, and takes this error for an empty list (`uv_interface_addresses` in
@@ -35,12 +35,21 @@ core::arch::global_asm!(
 #[no_mangle]
 pub extern "system" fn GetAdaptersAddresses(
     family: u32,
-    flags: u32,
-    reserved: GuestVa,
+    _flags: u32,
+    _reserved: GuestVa,
     _to: GuestVa,
     len: GuestVa,
 ) -> Win32Error {
-    adapters(family, flags, reserved, len)
+    let its = adapters(family, len);
+    if let Some(last) = last_error_after(its) {
+        // SAFETY: each thread begins with its block there.
+        unsafe {
+            let block: *mut Teb;
+            core::arch::asm!("mov {}, gs:[0x30]", out(reg) block, options(pure, readonly, nostack, preserves_flags));
+            (*block).last_error = last
+        }
+    }
+    its
 }
 
 #[panic_handler]
