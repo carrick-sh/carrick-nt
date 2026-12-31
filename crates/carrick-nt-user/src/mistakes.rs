@@ -543,4 +543,18 @@ carrick_wire::mistakes! {
     OneEndIsForAll => ["carrick-nt-user each_beginning_has_its_own_end" says "one of two is left"];
     /// A program asks for a name before it has begun, and hears only that nobody knows it.
     NobodyNeedsToBegin => ["carrick-nt-user each_beginning_has_its_own_end" says "before the beginning"];
+    /// A machine has two processors, and a program finds the key of a third one.
+    EveryNumberIsAProcessor => ["carrick-nt-user a_processor_has_a_key" says "nobody's processor"];
+    /// `CentralProcessor\\01` is the key of the second processor.
+    ZerosBeforeANumberDontCount => ["carrick-nt-user a_processor_has_a_key" says "another name"];
+    /// A program opens a key to change it, and nobody says no.
+    EverybodyMayChangeAKey => ["carrick-nt-user a_processor_has_a_key" says "to change it"];
+    /// A key was opened only to list what is below it, and gives its values all the same.
+    EveryKeyMayBeAsked => ["carrick-nt a_program_asks_a_processors_key" says "it isn't as on Windows"];
+    /// A program has a place for a value and doesn't say how long it is, and the value goes there.
+    APlaceNeedsNoLength => ["carrick-nt-user a_value_goes_out_whole_or_not_at_all" says "nobody knows how long the place is"];
+    /// A value is longer than the room for it, and goes there all the same.
+    ALongValueGoesOut => ["carrick-nt-user a_value_goes_out_whole_or_not_at_all" says "a byte too little"];
+    /// The speed of a processor comes out a thousand times too high.
+    ASpeedIsInThousands => ["carrick-nt-user a_processor_says_how_fast_it_is" says "the counter alone"];
 }

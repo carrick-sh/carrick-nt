@@ -1836,7 +1836,7 @@ fn small_functions_answer_as_on_windows() {
 /// It works for as long as its own times need to grow, and sleeps for half a second.
 #[test]
 fn keys_days_and_urgency_are_as_on_windows() {
-    /// Windows has this key, in large letters and in small ones. There is no registry here: that's the difference on purpose, and `docs/windows.md` names it.
+    /// Windows has this key, in large letters and in small ones. Our registry has only processors: that's the difference on purpose, and `docs/windows.md` names it.
     const NO_REGISTRY: Exceptions = &[
         [
             "the key that every Windows has, A: 2 error 777, the place is as before false, null true, its parent false\r\n",
@@ -1855,7 +1855,7 @@ fn keys_days_and_urgency_are_as_on_windows() {
             "  in small letters, W: 0 error 777, the place is as before false, null false, its parent false\r\n  closed: 0 error 777\r\n",
         ],
     ];
-    // `RegCloseKey` is missing. It would close the four keys that are only on Windows.
+    // The recording closes the four keys that are only on Windows. Here there is nothing to close.
     alone(|| {
         let theirs = recorded("node_registry").execution.stdout_raw;
         says_all_of(&NODE_REGISTRY, but_for(theirs.as_bytes(), NO_REGISTRY))
@@ -2024,6 +2024,25 @@ fn a_program_hears_of_each_processor() {
     ]];
     let ends = Some("the key SOFTWARE");
     of_processors("t", "the record is", ends, NOBODY_COUNTS)
+}
+/// Each processor has a key, and nothing else has one. Our machine doesn't say what its processors are called, so that name has no letters: `docs/windows.md` names both.
+#[test]
+fn a_program_asks_a_processors_key() {
+    const ONLY_PROCESSORS: Exceptions = &[
+        ["the key SOFTWARE: 2\r\n", "the key SOFTWARE: 0\r\n"],
+        ["  closed: 6\r\n", "  closed: 0\r\n"],
+        // Two letters are room enough for none and its zero.
+        [
+            "    room for two letters: 0 last error 777, kind 1, its length is as before false, is 4 false, is even true, is more than the room false; written nothing false, no more than the length true, a zero is the last of it true\r\n",
+            "    room for two letters: 234 last error 777, kind 1, its length is as before false, is 4 false, is even true, is more than the room true; written nothing true, no more than the length true, a zero is the last of it false\r\n",
+        ],
+        [
+            "  and it's still there: 2\r\n  closed: 6\r\n",
+            "  and it's still there: 0\r\n  closed: 0\r\n",
+        ],
+    ];
+    let ends = Some("the program itself");
+    of_processors("r", "the key SOFTWARE", ends, ONLY_PROCESSORS)
 }
 /// Which network adapters there are. On Windows there are some, and here there is none until a machine has a network: that's the difference on purpose, and
 /// `docs/windows.md` names it. Every wrong question has the answer that it has on Windows.

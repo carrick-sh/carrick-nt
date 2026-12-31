@@ -1,4 +1,4 @@
-//! Clean-room in-guest advapi32.dll for Carrick NT: the old way to random bytes, events that nobody listens to, and a registry that isn't there.
+//! Clean-room in-guest advapi32.dll for Carrick NT: the old way to random bytes, events that nobody listens to, and a registry that knows only the processors.
 //!
 //! **A function is exported only if a program on our way calls it, and real Windows has been asked about it** (`every_export_has_its_question`). Which provider there is and what its handle looks like is in
 //! `carrick-nt-user`.
@@ -8,11 +8,15 @@
 
 use carrick_nt_abi::{GuestVa, NtHandle, NtStatus, Teb, Win32Error};
 use carrick_nt_user::{
-    is_a_provider, is_given_back, opens_key, takes_information, IsNamed, KeyName, Letters, Opens,
-    Provides,
+    finds_key, is_a_parent, is_a_provider, is_given_back, key_behind, name_of, opens_key, speed_of,
+    takes_information, tells_value, IsNamed, KeyName, Letters, Opens, ProcessorKey, ProcessorValue,
+    Provides, ValueSays, WantsValue,
 };
 use carrick_wire::bytes_of;
-use core::panic::PanicInfo;
+use core::{
+    arch::x86_64::{__cpuid, __cpuid_count},
+    panic::PanicInfo,
+};
 
 #[link(name = "ntdll", kind = "raw-dylib")]
 extern "system" {
@@ -21,6 +25,7 @@ extern "system" {
     fn carrick_give_random(to: *mut [u64; 2]);
     fn carrick_make_event(stays: u32, is_set: u32, to: *mut NtHandle) -> NtStatus;
     fn carrick_tell_handle(handle: NtHandle, to: *mut u32) -> NtStatus;
+    fn carrick_tell_machine(to: *mut [u64; 2]);
 }
 
 // Where a library begins and ends. The linker looks for it. It is assembler because a Rust function with a name of its own would be
@@ -234,7 +239,7 @@ pub extern "system" fn EventUnregister(provider: u64) -> Win32Error {
 ///
 /// Bare: a letter in either form.
 #[expect(clippy::disallowed_methods, reason = "a program's address may be odd")]
-unsafe fn letters<T: Copy + Into<u16>>(mut at: *const T) -> impl Iterator<Item = u16> {
+unsafe fn letters<T: Copy + Into<u16>>(mut at: *const T) -> impl Iterator<Item = u16> + Clone {
     core::iter::from_fn(move || {
         if at.is_null() {
             return None;
@@ -246,15 +251,43 @@ unsafe fn letters<T: Copy + Into<u16>>(mut at: *const T) -> impl Iterator<Item =
     })
 }
 /// The place is looked at first.
-unsafe fn opens(parent: u64, name: KeyName, letters: Letters, to: *mut u64) -> Win32Error {
+unsafe fn opens(
+    parent: u64,
+    name: KeyName,
+    letters: Letters,
+    rights: u32,
+    to: *mut u64,
+) -> Win32Error {
     if to.is_null() {
         return Win32Error::INVALID_PARAMETER;
     }
-    let Opens { error, place } = opens_key(parent, name, letters);
+    let mut machine = [0; 2];
+    carrick_tell_machine(&mut machine);
+    let [processors, _] = machine;
+    let Opens { error, place } = match finds_key(parent, name, rights, processors.count_ones()) {
+        None => opens_key(parent, name, letters),
+        Some(found) => match found.and_then(|key| provides(Provides::Key(key))) {
+            Ok(key) => Opens {
+                error: Win32Error::NONE,
+                place: Some(key),
+            },
+            Err(error) => Opens {
+                error,
+                place: Some(0),
+            },
+        },
+    };
     if let Some(its) = place {
-        to.write(its)
+        puts(to, its)
     }
     error
+}
+/// Null gets nothing. If nobody can write there, that's an exception of the program's.
+#[expect(clippy::disallowed_methods, reason = "a program's address may be odd")]
+unsafe fn puts<T>(to: *mut T, its: T) {
+    if !to.is_null() {
+        to.write_unaligned(its)
+    }
 }
 /// As [`RegOpenKeyExW`], with a name in bytes.
 ///
@@ -271,14 +304,15 @@ pub unsafe extern "system" fn RegOpenKeyExA(
     parent: u64,
     name: *const u8,
     _options: u32,
-    _rights: u32,
+    rights: u32,
     to: *mut u64,
 ) -> Win32Error {
-    opens(parent, KeyName::of(letters(name)), Letters::Narrow, to)
+    let name = KeyName::of(letters(name));
+    opens(parent, name, Letters::Narrow, rights, to)
 }
-/// Says of every key that it isn't there. Only the parent is, for whoever gives no name. The answer is the error itself, and the thread's last one stays as it is.
+/// Opens the key of a processor, or gives back the parent for whoever says no name. Every other key isn't there. The answer is the error itself, and the thread's last one stays as it is.
 ///
-/// Who calls it: libuv, for the longer name of this Windows, and goes on without it (`uv_os_uname` in `deps/uv/src/win/util.c` in Node v26.15.1).
+/// Who calls it: libuv, for each processor (`uv_cpu_info`), and for the longer name of this Windows, without which it goes on (`uv_os_uname`, both in `deps/uv/src/win/util.c` in Node v26.15.1).
 ///
 /// Citations:
 /// - Microsoft Learn: RegOpenKeyExW function
@@ -290,10 +324,131 @@ pub unsafe extern "system" fn RegOpenKeyExW(
     parent: u64,
     name: *const u16,
     _options: u32,
-    _rights: u32,
+    rights: u32,
     to: *mut u64,
 ) -> Win32Error {
-    opens(parent, KeyName::of(letters(name)), Letters::Wide, to)
+    let name = KeyName::of(letters(name));
+    opens(parent, name, Letters::Wide, rights, to)
+}
+
+/// The key of a processor with its handle, `None` for a parent, or an error if it's neither.
+fn key_at(its: u64) -> Result<Option<(ProcessorKey, NtHandle)>, Win32Error> {
+    if is_a_parent(its) {
+        return Ok(None);
+    }
+    let (key, _) = key_behind(its).ok_or(Win32Error::INVALID_HANDLE)?;
+    let handle = is_there(Provides::Key(key), its, Win32Error::INVALID_HANDLE)?;
+    Ok(Some((key, handle)))
+}
+/// What a value may have in bytes: a name of 48 letters with its zero.
+const LONGEST: usize = 98;
+/// The value, and how many bytes it has.
+fn read(its: ProcessorValue) -> ([u8; LONGEST], usize) {
+    let mut to = [0; LONGEST];
+    let put = |to: &mut [u8; LONGEST], bytes: &[u8]| {
+        for (to, from) in to.iter_mut().zip(bytes) {
+            *to = *from
+        }
+    };
+    let answer = |leaf| {
+        let its = __cpuid_count(leaf, 0);
+        [its.eax, its.ebx, its.ecx, its.edx]
+    };
+    match its {
+        ProcessorValue::Speed => {
+            // A processor answers a number above its last one as if it were the last one.
+            let last = __cpuid(0).eax;
+            let [counts, base] =
+                [0x15, 0x16].map(|leaf| if leaf <= last { answer(leaf) } else { [0; 4] });
+            let its = speed_of(counts, base).to_le_bytes();
+            put(&mut to, &its);
+            (to, its.len())
+        }
+        ProcessorValue::Name => {
+            const FIRST: u32 = 0x8000_0002;
+            const LAST: u32 = 0x8000_0004;
+            let mut answers = [[0; 4]; 3];
+            if __cpuid(0x8000_0000).eax >= LAST {
+                for (to, leaf) in answers.iter_mut().zip(FIRST..=LAST) {
+                    *to = answer(leaf)
+                }
+            }
+            let mut len = 0;
+            for (to, letter) in to.chunks_exact_mut(2).zip(name_of(&answers)) {
+                to.copy_from_slice(&letter.to_le_bytes());
+                len += 2
+            }
+            // The zero behind it is there already.
+            (to, len + 2)
+        }
+    }
+}
+/// What a processor is called, and how fast it is: as the machine shows it to any program (`docs/windows.md`). The answer is the error itself, and the thread's last one stays as it is.
+///
+/// Who calls it: libuv, for each processor (`uv_cpu_info` in `deps/uv/src/win/util.c` in Node v26.15.1).
+///
+/// Citations:
+/// - Microsoft Learn: RegQueryValueExW function
+///
+/// # Safety
+/// The name has to end with a zero, and each place has to be there, unless it's null.
+#[no_mangle]
+pub unsafe extern "system" fn RegQueryValueExW(
+    key: u64,
+    name: *const u16,
+    // "This parameter is reserved and must be NULL."
+    reserved: *const u32,
+    kind: *mut u32,
+    to: *mut u8,
+    len: *mut u32,
+) -> Win32Error {
+    if !reserved.is_null() {
+        return Win32Error::INVALID_PARAMETER;
+    }
+    let key = match key_at(key) {
+        Ok(key) => key.map(|(key, _)| key),
+        Err(why) => return why,
+    };
+    let its = ProcessorValue::named(letters(name)).map(|its| (its.kind(), read(its)));
+    let wants = if to.is_null() {
+        WantsValue::Nothing
+    } else if len.is_null() {
+        WantsValue::WithoutARoom
+    } else {
+        WantsValue::Into(gets(len))
+    };
+    let known = its.as_ref().map(|(kind, (_, len))| (*kind, *len as u32));
+    let says: ValueSays = tells_value(key, known, wants);
+    if let Some(its) = says.kind {
+        puts(kind, its)
+    }
+    if let Some(its) = says.len {
+        puts(len, its)
+    }
+    if let Some((_, (bytes, len))) = its.filter(|_| says.writes) {
+        for (nth, byte) in bytes.iter().take(len).enumerate() {
+            to.add(nth).write(*byte)
+        }
+    }
+    says.error
+}
+#[expect(clippy::disallowed_methods, reason = "a program's address may be odd")]
+unsafe fn gets(at: *const u32) -> u32 {
+    at.read_unaligned()
+}
+/// Closes a key. One of the seven parents stays, and the answer is yes all the same.
+///
+/// Who calls it: libuv, as [`RegQueryValueExW`].
+///
+/// Citations:
+/// - Microsoft Learn: RegCloseKey function
+#[no_mangle]
+pub extern "system" fn RegCloseKey(key: u64) -> Win32Error {
+    told(key_at(key).and_then(|its| match its {
+        None => Ok(()),
+        // SAFETY: only the program that closes it has it.
+        Some((_, handle)) => worked(unsafe { carrick_close(handle) }),
+    }))
 }
 
 #[panic_handler]

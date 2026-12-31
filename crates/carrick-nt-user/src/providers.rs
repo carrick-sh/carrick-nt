@@ -1,7 +1,9 @@
-//! What a program gets from `advapi32.dll`: a provider of random bytes ("CryptAcquireContextW function"), and one of events ("EventRegister function"). `node_prints.json` has both.
+//! What a program gets from `advapi32.dll`: a provider of random bytes ("CryptAcquireContextW function"), one of events ("EventRegister function"), and a key of the registry ("RegOpenKeyExW
+//! function"). `node_prints.json` and `node_cpus.json` have them.
 //!
-//! Nothing stands behind either of them. So each is only a handle of our kernel's, which counts and limits it, with a mark that says what it is for. The program never gets to see the bare
+//! Nothing stands behind any of them. So each is only a handle of our kernel's, which counts and limits it, with a mark that says what it is for. The program never gets to see the bare
 //! handle, and none of the calls for handles takes one with a mark.
+use crate::ProcessorKey;
 use carrick_nt_abi::{NtHandle, Win32Error};
 use carrick_wire::wrong;
 
@@ -12,6 +14,8 @@ pub enum Provides {
     RandomBytes,
     /// `REGHANDLE`.
     Events,
+    /// `HKEY`, for a key of the registry that somebody has opened.
+    Key(ProcessorKey),
 }
 impl Provides {
     /// Bare: the upper half of what the program gets. No handle of our kernel's has anything there.
@@ -19,6 +23,7 @@ impl Provides {
         match self {
             Provides::RandomBytes => 0x1b << 32,
             Provides::Events => 0x1e << 32,
+            Provides::Key(its) => 0x2e << 32 | its.word() << 40,
         }
     }
     /// What the program gets for this handle.
@@ -36,6 +41,14 @@ impl Provides {
         let handle = its & LOWER;
         (is_for_this && handle != 0).then(|| NtHandle::from_raw(handle))
     }
+}
+
+/// The key behind what a program says, and its handle. `None` if it's no key that somebody has opened.
+///
+/// Bare: whatever the program says.
+pub fn key_behind(its: u64) -> Option<(ProcessorKey, NtHandle)> {
+    let key = ProcessorKey::of(its >> 40)?;
+    Some((key, Provides::Key(key).handle(its)?))
 }
 
 /// Whether there is such a provider of random bytes.
