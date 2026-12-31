@@ -138,6 +138,19 @@ impl<'p> WholePath<'p> {
             },
         })
     }
+    /// What is behind `\\?\`, letter for letter. `None` if the path begins otherwise.
+    pub(crate) fn as_it_is(self) -> Option<&'p [u16]> {
+        (self.root == Root::AsItIs).then_some(self.said)
+    }
+    /// The first name behind `\\.\`. `None` if the path begins otherwise, or if there is none.
+    pub(crate) fn device(self) -> Option<&'p [u16]> {
+        let is_one = self.root == Root::Device;
+        is_one.then(|| self.names_backwards().last()).flatten()
+    }
+    /// It begins neither with `\\.\` nor with `\\?\`, and it isn't the empty device.
+    pub(crate) fn is_on_a_drive_or_share(self) -> bool {
+        matches!(self.root, Root::Drive(_) | Root::Share(_))
+    }
     /// Whether nothing but a folder can be there.
     fn ends_with_a_slash(self) -> bool {
         self.said.last().is_some_and(|its| is_slash(*its))
