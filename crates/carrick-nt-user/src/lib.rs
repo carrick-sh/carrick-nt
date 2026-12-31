@@ -28,6 +28,7 @@ mod opening;
 mod order;
 mod own_data;
 mod path;
+mod pipe_calls;
 mod pipe_name;
 mod priority;
 mod process;
@@ -50,7 +51,7 @@ mod words;
 // An image, and a place in it, as the reader of program files has them. The lists of handlers are in our kernel.
 pub use adapters::{adapters, last_error_after};
 pub use address::Width;
-pub use beginning::Told;
+pub use beginning::{Block, Told};
 pub use calendar::{file_time, milliseconds, system_time};
 pub use carrick_nt_abi::{End, Image, List, Rva, Turn};
 pub use dispatch::{
@@ -86,6 +87,7 @@ pub use own_data::{
     turns_at_the_end,
 };
 pub use path::{DRIVE_LETTER, LONGEST_PATH, Spot, Wants, WholePath, is_a_name, names_no_folder};
+pub use pipe_calls::{Coming, Making};
 pub use pipe_name::PipeName;
 pub use priority::{PriorityClass, ThreadPriority};
 pub use process::{

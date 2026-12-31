@@ -324,6 +324,10 @@ services! {
     carrick_tell_use(_to: GuestVa) = TellsUse;
     /// `CancelIoEx`, for whatever its thread does with this handle's end of a pipe.
     carrick_cancel(_handle: NtHandle) = CancelsCall;
+    /// `ConnectNamedPipe`: until somebody has come.
+    carrick_meet_at_pipe(_server: NtHandle) = MeetsAtPipe;
+    /// `WaitNamedPipeW`: a pipe's name, how many units it has, and a time, or 0 for the name's own.
+    carrick_wait_for_pipe(_name: GuestVa, _units: u64, _milliseconds: u32) = WaitsForPipe;
     /// `Sleep`.
     carrick_sleep(_milliseconds: u32) = Sleeps;
 }

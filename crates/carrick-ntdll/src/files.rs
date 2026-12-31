@@ -1,6 +1,8 @@
 //! What our `kernel32` asks the kernel about files. `services!` has those that give nothing back.
 use crate::asks;
-use carrick_nt_abi::{GuestVa, IoStatusBlock, Lists, NtHandle, NtServiceId, NtStatus, Opens};
+use carrick_nt_abi::{
+    GuestVa, IoStatusBlock, Lists, NewNamedPipe, NtHandle, NtServiceId, NtStatus, Opens, PipeRights,
+};
 
 /// One word that a call gives back, if it's done.
 ///
@@ -12,6 +14,12 @@ unsafe fn gives<T>(done: (NtStatus, [u64; 2]), to: *mut T, its: impl FnOnce(u64)
         to.write(its(word))
     }
     status
+}
+/// `GetHandleInformation`: whether it goes along to a program that this one starts.
+#[no_mangle]
+unsafe extern "system" fn carrick_tell_mark(handle: NtHandle, to: *mut u32) -> NtStatus {
+    let done = asks(NtServiceId::TellsMark, [handle.as_u64(), 0, 0, 0]);
+    gives(done, to, |its| its as u32)
 }
 /// `CreateFileW`: the path below the drive, and how many units it has.
 #[no_mangle]
@@ -30,6 +38,46 @@ unsafe extern "system" fn carrick_open_nothing(how: Opens, to: *mut NtHandle) ->
     let words = [how.as_u32().into(), 0, 0, 0];
     let done = asks(NtServiceId::OpensNothing, words);
     gives(done, to, NtHandle::from_raw)
+}
+/// `CreateNamedPipeW`. `to` gets the handle, and whether the name was there already: 1 or 0.
+#[no_mangle]
+unsafe extern "system" fn carrick_make_named_pipe(
+    new: *const NewNamedPipe,
+    to: *mut [u64; 2],
+) -> NtStatus {
+    let (status, both) = asks(NtServiceId::MakesNamedPipe, [new as u64, 0, 0, 0]);
+    if status == NtStatus::STATUS_SUCCESS {
+        to.write(both)
+    }
+    status
+}
+/// `CreateFileW` with a pipe's name: that, how many units it has, the handle's rights, and whether it may go on after a call.
+#[no_mangle]
+unsafe extern "system" fn carrick_open_named_pipe(
+    name: *const u16,
+    units: u64,
+    rights: PipeRights,
+    goes_on: u32,
+    to: *mut NtHandle,
+) -> NtStatus {
+    let words = [name as u64, units, rights.as_u32().into(), goes_on.into()];
+    let done = asks(NtServiceId::OpensNamedPipe, words);
+    gives(done, to, NtHandle::from_raw)
+}
+/// The program that has come to a pipe, or 0, and the one that has made it.
+#[no_mangle]
+unsafe extern "system" fn carrick_tell_pipe(pipe: NtHandle, to: *mut [u64; 2]) -> NtStatus {
+    let (status, both) = asks(NtServiceId::TellsPipe, [pipe.as_u64(), 0, 0, 0]);
+    if status == NtStatus::STATUS_SUCCESS {
+        to.write(both)
+    }
+    status
+}
+/// `PeekNamedPipe`: how many bytes are there.
+#[no_mangle]
+unsafe extern "system" fn carrick_look_into_pipe(pipe: NtHandle, to: *mut u64) -> NtStatus {
+    let words = [pipe.as_u64(), 0, 0, 0];
+    gives(asks(NtServiceId::LooksIntoPipe, words), to, |count| count)
 }
 /// `SetFilePointerEx`: how far, from where, and where it's then.
 #[no_mangle]

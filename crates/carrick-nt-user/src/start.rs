@@ -2,7 +2,7 @@
 //!
 //! What Windows says is in `start_rules.json` and `child_rules.json`. Whatever no program on our way asks for is refused, and never left out in
 //! silence: a program that wants a limit for its child must not think that it has one.
-use carrick_nt_abi::{GuestVa, NtHandle, Win32Error};
+use carrick_nt_abi::{GuestVa, NtHandle, StartsLike, Win32Error};
 use carrick_wire::{record, wrong};
 
 /// A command line has at most so many units, without its zero.
@@ -130,7 +130,7 @@ record! {
         pub flags: u32,
         /// How a window is shown.
         pub show: u16,
-        /// Go and Rust say 0.
+        /// How many bytes there are at `reserved_2`.
         pub reserved_len: u16,
         /// Nothing here either.
         pub nothing_too: u32,
@@ -151,7 +151,21 @@ impl StartupInfo {
     ///
     /// Bare: a count of bytes.
     pub const WITHOUT_LIST: usize = size_of::<StartupInfo>() - size_of::<GuestVa>();
+    /// `STARTF_USESTDHANDLES`.
     const USES_HANDLES: u32 = 0x100;
+    /// What the new program finds of this. Where the [block](crate::Block) lies there, only [`Told`](crate::Told) knows.
+    pub fn starts_like(&self) -> StartsLike {
+        StartsLike {
+            window: self.looks,
+            flags: if wrong!(AStrangeFlagIsLost) {
+                self.flags & (Self::USES_HANDLES | 1)
+            } else {
+                self.flags
+            },
+            show: self.show,
+            ..StartsLike::default()
+        }
+    }
 }
 /// The flags of `CreateProcessW` that some program on our way uses.
 ///
@@ -219,9 +233,8 @@ impl StartupInfo {
         if usize::try_from(self.cb) != Ok(cb) {
             return Err(Win32Error::INVALID_PARAMETER);
         }
-        // Each flag names some of the fields. Those that no flag names don't count, and there is no flag for these.
-        let more = !self.reserved.is_null() || !self.reserved_2.is_null() || self.reserved_len != 0;
-        if more || self.flags & !Self::USES_HANDLES != 0 {
+        // Every flag goes along as it was given, also one that nobody knows (`start_info.json`). Only the one for the handles means something here.
+        if !self.reserved.is_null() {
             return Err(Win32Error::INVALID_FUNCTION);
         }
         let nothing = goes_along == Inherits::Nothing;

@@ -43,7 +43,7 @@ pub use memory::{
     PageKind, ProcessUse, Protection,
 };
 pub use name::{BadName, MachineName};
-pub use pipe::PipeRights;
+pub use pipe::{NewNamedPipe, PipeRights};
 pub use pointer::{ByteCount, GuestPtr, GuestVa, UserLength};
 pub use port::OverlappedEntry;
 pub use service::NtServiceId;
@@ -54,7 +54,8 @@ pub use tables::FunctionTable;
 pub use wire::{
     AboveStacks, Along, DataNumber, GoesAlong, HearingFile, IoStatusBlock, LastWord, LastWords,
     LeftForLibraries, LoadedImage, MissingFunctions, NewProgram, Numbers, ObjectAttributes,
-    OurParameters, Peb, ProgramTimes, RtlUserProcessParameters, Teb, ThreadTimes, UnicodeString,
+    OurParameters, Peb, ProgramTimes, RtlUserProcessParameters, StartsLike, Teb, ThreadTimes,
+    UnicodeString,
 };
 pub use zone::{NamedTimeZone, SystemTime, TimeZone};
 

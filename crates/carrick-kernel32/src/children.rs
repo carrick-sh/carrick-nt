@@ -15,8 +15,8 @@ use carrick_nt_abi::{
 };
 use carrick_nt_payload::{told_at, Image};
 use carrick_nt_user::{
-    environment_len, is_same_name, Attribute, AttributesHead, HandlesAt, Inherits, Line, Standard,
-    StartFlags, StartupInfo, Told,
+    environment_len, is_same_name, Attribute, AttributesHead, Block, HandlesAt, Inherits, Line,
+    Standard, StartFlags, StartupInfo, Told,
 };
 
 #[link(name = "ntdll", kind = "raw-dylib")]
@@ -150,7 +150,8 @@ pub unsafe extern "system" fn CreateProcessW(
         } else {
             Inherits::Marked
         };
-        let (standard, along) = tells_handles(info, flags, inherits)?;
+        let info = read(info, flags);
+        let (standard, along) = tells_handles(&info, flags, inherits)?;
         let name = text(name);
         let line = Line::of(if line.is_null() { &[] } else { text(line) }, name)?;
         let mut path = [0; PATH_ROOM];
@@ -160,13 +161,18 @@ pub unsafe extern "system" fn CreateProcessW(
         let environment = Environment::of(environment, flags)?;
         // Windows makes copies of the caller's three then. Nobody on our way asks for that.
         let standard = standard.ok_or(Win32Error::INVALID_FUNCTION)?;
+        let block = block(&info);
         let started = starts(
             |ours| Told {
                 path,
                 command_line: line,
                 folder,
                 environment: environment.units(),
-                ours,
+                block,
+                ours: OurParameters {
+                    start: info.starts_like(),
+                    ..ours
+                },
             },
             standard,
             along,
@@ -176,23 +182,41 @@ pub unsafe extern "system" fn CreateProcessW(
     };
     yes(its())
 }
-/// What the new program is told of its handles, and which things go along. `None` if it should have copies of the caller's.
-unsafe fn tells_handles(
-    info: *const StartupInfo,
-    flags: StartFlags,
-    inherits: Inherits,
-) -> Result<(Option<Standard>, GoesAlong), Win32Error> {
+/// Behind the short one there may be no memory.
+unsafe fn read(info: *const StartupInfo, flags: StartFlags) -> StartupInfo {
     let mut its = StartupInfo::default();
     let len = if flags.has_attributes() {
         size_of::<StartupInfo>()
     } else {
         StartupInfo::WITHOUT_LIST
     };
-    // Behind the short one there may be no memory.
     for nth in 0..len / size_of::<u64>() {
         let word = taken(info.cast::<u64>().add(nth));
         (&raw mut its).cast::<u64>().add(nth).write(word)
     }
+    its
+}
+/// What the caller gives to the new program's C library. It's never longer than its count can say.
+unsafe fn block<'a>(info: &StartupInfo) -> Block<'a> {
+    if info.reserved_2.is_null() || info.reserved_len == 0 {
+        return Block::NONE;
+    }
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the program's block is an address and a count"
+    )]
+    let bytes = core::slice::from_raw_parts(
+        info.reserved_2.as_u64() as *const u8,
+        info.reserved_len.into(),
+    );
+    Block::of(bytes).unwrap_or(Block::NONE)
+}
+/// What the new program is told of its handles, and which things go along. `None` if it should have copies of the caller's.
+unsafe fn tells_handles(
+    its: &StartupInfo,
+    flags: StartFlags,
+    inherits: Inherits,
+) -> Result<(Option<Standard>, GoesAlong), Win32Error> {
     let own = &(*process()).ours;
     let own = Standard {
         input: own.standard_input,

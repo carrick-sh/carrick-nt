@@ -324,6 +324,10 @@ carrick_wire::mistakes! {
     AValueIsPrinted => ["carrick-nt-user nobody_prints_a_value" says "secret is in"];
     /// What a program is told says that its texts have no zero behind them.
     ATextHasNoZero => ["carrick-nt-user each_text_is_where_the_block_says" says "its zero doesn't count"];
+    /// A program that was given a block for its C library starts another one without, and that one is told where the block lies in its maker's memory.
+    ABlockIsHandedOn => ["carrick-nt-user a_block_is_for_one_program" says "its maker's own block"];
+    /// A new program hears only of the flags that somebody knows.
+    AStrangeFlagIsLost => ["carrick-nt-user a_child_of_libuvs_can_start" says "a flag is lost"];
     /// A command line has 32,767 units, and the kernel gets it.
     ALineIsAsLongAsItIs => ["carrick-nt-user a_line_may_be_so_long_and_no_longer" says "one more"];
     /// A new program's environment has a word without a `=`.
@@ -567,6 +571,14 @@ carrick_wire::mistakes! {
     APipesNameHasNoEnd => ["carrick-nt-user a_pipes_name_has_an_end" says "one letter too many"];
     /// A name has a backslash at its end, and somebody opens a pipe by it.
     APipeMayBeAFolder => ["carrick-nt-user a_name_is_no_pipes" says "a folder"];
+    /// A server's handle may only read and write, and a program that looks at its rights finds others than on Windows.
+    AServerHasOnlyItsDirection => ["carrick-nt-user a_handle_has_the_rights_that_windows_gives" says "a server that does both"];
+    /// `GENERIC_READ` stays the one bit that it is, and nobody can read with the handle.
+    AGenericRightIsNone => ["carrick-nt-user a_handle_has_the_rights_that_windows_gives" says "`net`"];
+    /// A program wants a pipe of messages, and gets one of bytes without a word.
+    APipeOfMessagesIsOneOfBytes => ["carrick-nt-user a_pipe_is_one_of_bytes_that_waits" says "messages"];
+    /// A pipe has no time of its own, and whoever waits as long as it says doesn't wait at all.
+    NobodyWaitsForANameByItself => ["carrick-nt-user a_pipe_is_one_of_bytes_that_waits" says "the page says so"];
     /// `WaitNamedPipeW` takes a name that begins with `\\?\`.
     EveryPipeCanBeWaitedFor => ["carrick-nt-user only_one_beginning_can_be_waited_for" says "Windows doesn't know it"];
 }

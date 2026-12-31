@@ -2,8 +2,8 @@
 //!
 //! What a path means and what a program wants of a file is in `carrick-nt-user`, where it can be tested. Here are the calls.
 use crate::{
-    carrick_tell_handle, gives, marked, process, says, taken, text, NtReadFile, SetEvent,
-    SetLastError,
+    carrick_tell_handle, gives, marked, pipes::open_pipe, process, says, taken, text, NtReadFile,
+    SetEvent, SetLastError,
 };
 use carrick_nt_abi::{
     file::{FOLDER, READ_ONLY},
@@ -58,7 +58,7 @@ const DRIVE_LEN: usize = 3;
 pub fn done(status: NtStatus) -> Result<(), Win32Error> {
     Win32Error::of(status).map_or(Ok(()), Err)
 }
-fn or_says<T>(its: Result<T, Win32Error>, no: T) -> T {
+pub fn or_says<T>(its: Result<T, Win32Error>, no: T) -> T {
     its.unwrap_or_else(|why| {
         SetLastError(why);
         no
@@ -254,7 +254,7 @@ unsafe fn device_by_name(name: *const u16, wants: Wants) -> Option<Result<u32, W
     its.ok().flatten()
 }
 
-/// Opens a file to read it. Nobody can write to one or make one yet, and whoever wants that hears `ERROR_ACCESS_DENIED`. `NUL` takes
+/// Opens a file to read it, or comes to a pipe. Nobody can write to one or make one yet, and whoever wants that hears `ERROR_ACCESS_DENIED`. `NUL` takes
 /// everything.
 ///
 /// Sharing changes nothing: whoever only reads never stands in another one's way.
@@ -274,6 +274,9 @@ pub unsafe extern "system" fn CreateFileW(
     flags: u32,
     _like: NtHandle,
 ) -> NtHandle {
+    if let Some(its) = open_pipe(name, [access, how, flags]) {
+        return marked(security, or_says(its, NtHandle::INVALID));
+    }
     let opened = Opening::of(access, how, flags).and_then(|wants| {
         if let Some(its) = open_nothing(name, wants) {
             let (its, also) = its?;

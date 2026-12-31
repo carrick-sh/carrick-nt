@@ -330,7 +330,8 @@ impl<S: Sys> NtThread<S> {
             | Object::File(_)
             | Object::Nothing(_)
             | Object::ReadEnd(_)
-            | Object::WriteEnd(_) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
+            | Object::WriteEnd(_)
+            | Object::Named(_) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
         }
     }
     /// A thread, and what this handle is good for. It knows itself as the handle -2.
@@ -352,7 +353,8 @@ impl<S: Sys> NtThread<S> {
             | Object::File(_)
             | Object::Nothing(_)
             | Object::ReadEnd(_)
-            | Object::WriteEnd(_) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
+            | Object::WriteEnd(_)
+            | Object::Named(_) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
         }
     }
     /// Something that it can wait for. It knows itself as the handle -2, and its program as -1.
@@ -375,7 +377,8 @@ impl<S: Sys> NtThread<S> {
             | Object::File(_)
             | Object::Nothing(_)
             | Object::ReadEnd(_)
-            | Object::WriteEnd(_) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
+            | Object::WriteEnd(_)
+            | Object::Named(_) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
         }
     }
 }
@@ -543,6 +546,11 @@ impl<S: Sys> NtProcess<S> {
         match self.handles.with(at, |all, _| all.get(handle)) {
             Ok(Object::Output(out)) => Ok(Writable::Output(out)),
             Ok(Object::WriteEnd(end)) => Ok(Writable::Pipe(end)),
+            Ok(Object::Named(its)) => match its.writes() {
+                Some(_) if its.listens(at) => Err(NtStatus::STATUS_PIPE_LISTENING),
+                Some(end) => Ok(Writable::Pipe(end.clone())),
+                None => Err(NtStatus::STATUS_ACCESS_DENIED),
+            },
             Ok(Object::Nothing(how)) if how.has(Opens::TO_WRITE) => Ok(Writable::Output(None)),
             _ if wrong!(EveryHandleIsTheOutput) && handle != NtHandle::FIRST_OUTPUT => {
                 self.writable(at, NtHandle::FIRST_OUTPUT)
@@ -569,6 +577,11 @@ impl<S: Sys> NtProcess<S> {
             Object::Input(its) => Ok(Readable::Input(its)),
             Object::File(its) => Ok(Readable::File(its)),
             Object::ReadEnd(its) => Ok(Readable::Pipe(its)),
+            Object::Named(its) => match its.reads() {
+                Some(_) if its.listens(at) => Err(NtStatus::STATUS_PIPE_LISTENING),
+                Some(end) => Ok(Readable::Pipe(end.clone())),
+                None => Err(NtStatus::STATUS_ACCESS_DENIED),
+            },
             Object::Nothing(how) if how.has(Opens::TO_READ) || wrong!(ANulForWritingIsRead) => {
                 Ok(Readable::Input(None))
             }
@@ -595,7 +608,8 @@ impl<S: Sys> NtProcess<S> {
             | Object::File(_)
             | Object::Nothing(_)
             | Object::ReadEnd(_)
-            | Object::WriteEnd(_) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
+            | Object::WriteEnd(_)
+            | Object::Named(_) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
         }
     }
     /// From now on it's nobody's handle. What it was for may still have others.

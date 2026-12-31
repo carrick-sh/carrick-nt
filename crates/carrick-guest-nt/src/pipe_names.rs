@@ -14,12 +14,14 @@
 use carrick_wire::{InARow, check, must, wrong};
 use core::{num::NonZeroU32, time::Duration};
 
+mod calls;
 #[cfg(test)]
 mod model;
 mod ours;
 #[cfg(test)]
 mod tests;
-pub(crate) use ours::{Door, Gated, Inside, NamedPipes, Server, Side};
+pub(crate) use calls::{Local, asked, tell_name};
+pub(crate) use ours::{Door, Gated, Inside, NamedPipes, Server, Side, Sided};
 
 /// Which way the bytes go, as the server has said it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
