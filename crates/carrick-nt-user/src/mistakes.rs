@@ -597,4 +597,8 @@ carrick_wire::mistakes! {
     TheThreadHearsOfNoNewWait => ["carrick-nt-user registered::model::two_first_waits_make_one_thread" says "deadlock"];
     /// Whoever takes a wait back and wants to wait for its function doesn't.
     NobodyWaitsForTheFunction => ["carrick-nt-user registered::model::whoever_waits_comes_back_after_the_function" says "it hasn't waited"];
+    /// No thread can be made for an item, and it's counted all the same. In the end nobody runs, and all others stand in line.
+    TheFailedOneStaysCounted => ["carrick-nt-user items::model::a_thread_that_cant_be_made_is_nobodys" says "so often item"];
+    /// A thread sees that nobody is in line, and counts itself out a moment later. An item that comes in between is never run.
+    AThreadLooksAndThenLeaves => ["carrick-nt-user items::model::everybody_in_line_is_run" says "so often item"];
 }
