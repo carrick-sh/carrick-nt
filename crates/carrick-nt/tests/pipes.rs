@@ -7,7 +7,9 @@
 mod common;
 #[macro_use]
 mod ours;
+use carrick::How;
 use carrick_arch::PAGE;
+use carrick_nt::{Parameters, Program};
 use carrick_nt_abi::{GuestVa, NewNamedPipe, NtServiceId, NtStatus, PipeRights};
 use carrick_wire::bytes_of;
 use common::*;
@@ -109,7 +111,10 @@ code!(
 code!(
     cancels_until_it_can,
     "mov rbx, rcx",
+    // No record, and not only what this thread has begun.
     "2: mov r10, [rbx]",
+    "xor edx, edx",
+    "xor r8d, r8d",
     "mov eax, 65",
     "syscall",
     "cmp eax, 0xc0000225",
@@ -684,20 +689,23 @@ const FROM_IT: u32 = 200;
 const WAYS: [(u32, u32); 3] = [(1, 1), (1, 0), (0, 1)];
 /// Each of [`WAYS`] has a letter of its own for a name, and this one has all of them.
 const LONG_NAME: u64 = WAYS.len() as u64;
+/// The first way once more, for reads and writes that go on after their calls.
+const GOES_ON: u64 = LONG_NAME + 1;
 fn what_names_are_there() -> Vec<u8> {
     let mut all = Vec::new();
-    for (nth, (to, from)) in WAYS.into_iter().chain([(1, 1)]).enumerate() {
+    for (nth, (to, from)) in WAYS.into_iter().chain([(1, 1); 2]).enumerate() {
         let right = |does, right| if does == 1 { right } else { PipeRights::TO_ASK };
         let rights = right(to, PipeRights::TO_READ).with(right(from, PipeRights::TO_WRITE));
         let (first, units) = match nth as u64 {
             LONG_NAME => (0, LONG_NAME),
+            GOES_ON => (0, 1),
             its => (its, 1),
         };
         let new = NewNamedPipe {
             name: GuestVa::new(LETTERS + 2 * first),
             units,
             rights,
-            goes_on: 0,
+            goes_on: (nth as u64 == GOES_ON).into(),
             is_first: 1,
             most: 0,
             patience: 50,
@@ -1038,5 +1046,326 @@ fn what_a_named_pipe_refuses() {
                 (DENIED, "it must be the first, and isn't"),
             ],
         );
+    })
+}
+
+/// The calls, one after the other.
+fn they_say(found: &Found, all: &[NtStatus]) {
+    let says = |answer: &u64| NtStatus::from_raw(u32::try_from(*answer).expect("a status"));
+    let answers: Vec<_> = found.answers.iter().map(says).collect();
+    assert_eq!(answers, all, "what the calls say")
+}
+/// An event, or 0, and what comes with a packet, or 0.
+fn on(event: u64, context: u64, call: Asks) -> Asks {
+    let [handle, ..] = call.first;
+    Asks {
+        first: [handle, event, 0, context],
+        ..call
+    }
+}
+/// A server and somebody who has come, both for operations that go on.
+fn both_go_on() -> [Asks; 2] {
+    let rights = both_rights().as_u32().into();
+    let comes = asks(NtServiceId::OpensNamedPipe, [LETTERS, 1, rights, 1]);
+    [makes_named(GOES_ON), comes]
+}
+const GOES_ON_STILL: NtStatus = NtStatus::STATUS_PENDING;
+/// A call that waits counts the bytes that an operation has read or written beside it. Otherwise the second write here would wait for ever.
+#[test]
+fn an_operation_counts_for_calls_that_wait() {
+    alone(|| {
+        let len = u64::from(TO_IT);
+        // If one of these waited for ever, only its thread would.
+        let writes = || {
+            vec![
+                Told::Call(write_by(COMER, len, 2)),
+                Told::Call(write_by(COMER, 5, 5)),
+            ]
+        };
+        let found = found_beside(writes, || {
+            let [makes, comes] = both_go_on();
+            vec![
+                makes,
+                comes,
+                asks(NtServiceId::MakesEvent, [1, 0]),
+                write_by(COMER, len, 0),
+                on(0, 1, read_by(SERVER, len, 1)),
+                calls_beside(0),
+                wait(FIRST + 4),
+                on(0, 1, read_by(SERVER, len, 3)),
+                on(FIRST, 1, read_by(SERVER, len, 4)),
+                calls_beside(1),
+                wait(FIRST + 8),
+                wait(FIRST),
+                on(0, 1, write_by(COMER, len, 6)),
+                read_by(SERVER, len, 7),
+            ]
+        });
+        let [ok, still] = [OK, GOES_ON_STILL];
+        let mut says = [ok; 14];
+        says[8] = still;
+        they_say(&found, &says);
+        assert_eq!([noted(&found, 0), noted(&found, 1)], [ok; 2], "the writes");
+        let all = u64::from(TO_IT);
+        let read = [1, 3, 4, 7].map(|nth| found.block(block(nth)));
+        assert_eq!(read, [[0, all], [0, all], [0, 5], [0, all]], "so many came");
+    })
+}
+/// A write that has more bytes than all the room goes on, and it's over once a reader has made enough. If it's cancelled before, what is in stays there.
+#[test]
+fn a_write_without_room_goes_on() {
+    alone(|| {
+        /// A pipe of a hundred bytes has three pages.
+        const ROOM_OF_ALL: u64 = 3 * PAGE as u64;
+        const LEN: u64 = 5 * PAGE as u64;
+        let found = found_beside(Vec::new, || {
+            let [makes, comes] = both_go_on();
+            let write = |nth| on(FIRST, 1, Asks::write(COMER, BLOCKS, LEN, block(nth)));
+            let mut all = vec![
+                makes,
+                comes,
+                asks(NtServiceId::MakesEvent, [1, 0]),
+                write(0),
+                asks(NtServiceId::CancelsCall, [COMER, block(0), 0]),
+                wait(FIRST),
+                looks_into(SERVER),
+                write(1),
+            ];
+            // Whole pages go in, and whole pages come out.
+            let pages = (ROOM_OF_ALL + LEN) / PAGE as u64;
+            all.extend((0..pages).map(|_| read_by(SERVER, PAGE as u64, 2)));
+            all.push(wait(FIRST));
+            all.push(looks_into(SERVER));
+            all
+        });
+        let mut says = vec![OK; found.answers.len()];
+        says[3] = GOES_ON_STILL;
+        says[7] = GOES_ON_STILL;
+        they_say(&found, &says);
+        let cancelled = u64::from(CANCELLED.as_u32());
+        assert_eq!(found.block(block(0)), [cancelled, 0], "it's cancelled");
+        assert_eq!(found.more[6][0], ROOM_OF_ALL, "so much is in");
+        assert_eq!(found.block(block(1)), [0, LEN], "it has room now");
+        assert_eq!(found.more[found.more.len() - 1][0], 0, "something is left");
+    })
+}
+/// What an operation needs, and what a port and a mode refuse. Of `NtReadFile`'s questions, Windows was asked through `ReadFile` only.
+#[test]
+fn what_an_operation_refuses() {
+    alone(|| {
+        const NOWHERE: u64 = 0x5000_0000;
+        const WRONG: NtStatus = NtStatus::STATUS_INVALID_PARAMETER;
+        let bind = |handle, port| asks(NtServiceId::BindsToPort, [handle, port, 7]);
+        let modes = |handle, modes| asks(NtServiceId::SetsModes, [handle, modes]);
+        let cancels = |record, mine| asks(NtServiceId::CancelsCall, [SERVER, record, mine]);
+        let read = || read_by(SERVER, 8, 0);
+        let no_block = Asks {
+            more: [NOWHERE, BYTES, 8, 0, 0],
+            ..read()
+        };
+        let nowhere = Asks {
+            more: [block(0), NOWHERE, 8, 0, 0],
+            ..read()
+        };
+        let mut routine = on(0, 1, read());
+        routine.first[2] = CODE;
+        let found = found_beside(Vec::new, || {
+            let [makes, comes] = both_go_on();
+            vec![
+                makes,
+                comes,
+                asks(NtServiceId::MakesPort, []),
+                bind(SERVER, FIRST),
+                bind(SERVER, FIRST),
+                bind(SERVER, COMER),
+                bind(FIRST, FIRST),
+                modes(SERVER, 3),
+                modes(SERVER, 4),
+                modes(SERVER, 256),
+                modes(FIRST, 1),
+                on(8, 1, read()),
+                on(400, 1, read()),
+                on(FIRST, 1, read()),
+                on(0, 1, no_block),
+                on(0, 1, nowhere),
+                routine,
+                // None of these has begun.
+                cancels(0, 1),
+                cancels(block(0), 0),
+                on(0, 1, read()),
+                cancels(block(1), 0),
+                cancels(block(0), 0),
+            ]
+        });
+        let bad = NtStatus::STATUS_ACCESS_VIOLATION;
+        they_say(
+            &found,
+            &[
+                OK,
+                OK,
+                OK,
+                OK,
+                WRONG,
+                OTHER_KIND,
+                OTHER_KIND,
+                OK,
+                WRONG,
+                WRONG,
+                OTHER_KIND,
+                OTHER_KIND,
+                NO_HANDLE,
+                OTHER_KIND,
+                bad,
+                bad,
+                UNWRITTEN,
+                OK,
+                NOTHING,
+                GOES_ON_STILL,
+                NOTHING,
+                OK,
+            ],
+        );
+        // Whoever has come by a handle for calls that wait hears that nobody has written it.
+        let found = found_beside(Vec::new, || {
+            vec![
+                makes_named(0),
+                asks(NtServiceId::MeetsAtPipe, [SERVER, block(0), 0, 1]),
+                comes_to(0, both_rights()),
+                on(0, 1, read()),
+                on(0, 1, write_by(COMER, 8, 0)),
+            ]
+        });
+        they_say(&found, &[OK, UNWRITTEN, OK, UNWRITTEN, UNWRITTEN]);
+    })
+}
+
+// A program whose first thread reads and waits for the end, with an event that somebody else has set. The second one writes once the first has taken
+// that away: until then it sets the event again. So nothing here hangs on who is faster.
+file!(
+    waits_on_file,
+    [
+        50 "CreateNamedPipeW", 51 "CreateFileW", 52 "CreateEventW", 53 "ReadFile", 54 "SetEvent", 55 "CreateThread",
+        56 "GetOverlappedResult", 57 "WaitForSingleObject", 58 "WriteFile", 59 "Sleep", 61 "ExitProcess"
+    ],
+    "sub rsp, 0xc8",
+    // The server, the client, the event, two counts, the record, and the bytes.
+    "lea rbx, [rsp + 0x60]",
+    "lea rcx, [rip + 9f]",
+    "mov edx, 0x40000003",
+    "xor r8d, r8d",
+    "mov r9d, 1",
+    "mov qword ptr [rsp + 32], 4096",
+    "mov qword ptr [rsp + 40], 4096",
+    "mov qword ptr [rsp + 48], 0",
+    "mov qword ptr [rsp + 56], 0",
+    "call [rip + 50f]",
+    "mov [rbx], rax",
+    "lea rcx, [rip + 9f]",
+    "mov edx, 0xc0000000",
+    "xor r8d, r8d",
+    "xor r9d, r9d",
+    "mov qword ptr [rsp + 32], 3",
+    "mov qword ptr [rsp + 40], 0",
+    "mov qword ptr [rsp + 48], 0",
+    "call [rip + 51f]",
+    "mov [rbx + 8], rax",
+    // First an event that goes with the first wait, then one that stays.
+    "xor esi, esi",
+    "xor edi, edi",
+    "2: xor ecx, ecx",
+    "mov edx, esi",
+    "xor r8d, r8d",
+    "xor r9d, r9d",
+    "call [rip + 52f]",
+    "mov [rbx + 16], rax",
+    "mov qword ptr [rbx + 24], 0",
+    // A place in a file, which says nothing at a pipe. Go counts it up all the same.
+    "mov [rbx + 48], rsi",
+    "mov [rbx + 56], rax",
+    "mov rcx, [rbx]",
+    "lea rdx, [rbx + 64]",
+    "mov r8d, 5",
+    "xor r9d, r9d",
+    "lea rax, [rbx + 32]",
+    "mov [rsp + 32], rax",
+    "call [rip + 53f]",
+    // It goes on: 0.
+    "shl edi, 4",
+    "or edi, eax",
+    "mov rcx, [rbx + 16]",
+    "call [rip + 54f]",
+    "xor ecx, ecx",
+    "xor edx, edx",
+    "lea r8, [rip + 5f]",
+    "mov r9, rbx",
+    "mov qword ptr [rsp + 32], 0",
+    "mov qword ptr [rsp + 40], 0",
+    "call [rip + 55f]",
+    "mov rcx, [rbx]",
+    "lea rdx, [rbx + 32]",
+    "lea r8, [rbx + 24]",
+    "mov r9d, 1",
+    "call [rip + 56f]",
+    "shl edi, 4",
+    "or edi, eax",
+    "shl edi, 4",
+    "or edi, [rbx + 24]",
+    "inc esi",
+    "cmp esi, 2",
+    "jne 2b",
+    // The one that stays is still set: 0.
+    "mov rcx, [rbx + 16]",
+    "xor edx, edx",
+    "call [rip + 57f]",
+    "shl edi, 4",
+    "or edi, eax",
+    "mov ecx, edi",
+    "call [rip + 61f]",
+    "ud2",
+    // The second thread.
+    "5: push rbx",
+    "sub rsp, 48",
+    "mov rbx, rcx",
+    "6: mov rcx, [rbx + 16]",
+    "xor edx, edx",
+    "call [rip + 57f]",
+    "cmp eax, 0x102",
+    "je 7f",
+    "mov rcx, [rbx + 16]",
+    "call [rip + 54f]",
+    "mov ecx, 1",
+    "call [rip + 59f]",
+    "jmp 6b",
+    "7: mov rcx, [rbx + 8]",
+    "lea rdx, [rbx + 72]",
+    "mov r8d, 5",
+    "lea r9, [rbx + 28]",
+    "mov qword ptr [rsp + 32], 0",
+    "call [rip + 58f]",
+    "xor eax, eax",
+    "add rsp, 48",
+    "pop rbx",
+    "ret",
+    ".balign 2",
+    r"9: .word '\\', '\\', '.', '\\', 'p', 'i', 'p', 'e', '\\', 'a', 0",
+);
+/// "The function does not return until the operation has been completed" (Microsoft's page of `GetOverlappedResult`). An operation's status is there before
+/// its event is set, so a program can begin the next one with the same event in between, and that one hears the end of the first.
+#[test]
+fn a_wait_for_an_end_outlasts_a_set_event() {
+    alone(|| {
+        for cpus in [1, 2] {
+            let machine = machine(cpus);
+            let what = Program::new(waits_on_file()).expect("it can start");
+            let what = what.launch(&Parameters::default()).expect("it can start");
+            let end = run(&machine, what).end;
+            assert_eq!(end.how, How::Exited);
+            assert_eq!(
+                end.code, 0x015_0150,
+                "goes on, is over with 5 bytes, twice, and the event is set: {:#x}",
+                end.code
+            );
+            nothing_is_left(machine);
+        }
     })
 }

@@ -45,8 +45,8 @@ pub struct Nt<S: Sys> {
     processes: Pool<NtProcess<S>>,
     pub(crate) waitables: Pool<Waitable<S>>,
     pub(crate) ports: Pool<Port<S>>,
-    pub(crate) jobs: Pool<Job<S>>,
     pub(crate) promised: Pool<Promised<S>>,
+    pub(crate) jobs: Pool<Job<S>>,
     pub(crate) pipes: AllPipes<S>,
     pub(crate) files: Pool<File<S>>,
     pub(crate) shares: Pool<Share<S>>,
@@ -65,34 +65,45 @@ pub struct Nt<S: Sys> {
     pub(crate) clocks: ClockPages<S, Face>,
 }
 impl<S: Sys> Nt<S> {
+    #[expect(
+        clippy::large_stack_frames,
+        reason = "once, before any program runs: a kernel that uses too much of a stack doesn't pass its audit"
+    )]
     pub fn new(kinds: &Kinds<S>, at: &mut At<'_, Top>) -> Result<Self, TakeError> {
         let threads = Pool::listed::<S, _>(at)?;
         let timers = Pool::listed::<S, _>(at)?;
         let watchers = Watchers::new(kinds, at)?;
-        Ok(Self::of(threads, timers, watchers, kinds.clock_pages()))
+        let pipes = AllPipes::new(kinds, at)?;
+        let clocks = kinds.clock_pages();
+        Ok(Self::of(threads, timers, watchers, pipes, clocks))
     }
     /// A function of its own, because each part of it is on the stack before it's in its place.
     #[inline(never)]
+    #[expect(
+        clippy::large_stack_frames,
+        reason = "once, before any program runs: a kernel that uses too much of a stack doesn't pass its audit"
+    )]
     fn of(
         threads: Pool<NtThread<S>>,
         timers: Pool<Timer<S>>,
         watchers: Watchers<S>,
+        pipes: AllPipes<S>,
         clocks: ClockPages<S, Face>,
     ) -> Self {
         Nt {
             threads,
-            processes: Pool::new::<S>(),
-            waitables: Pool::new::<S>(),
-            ports: Pool::new::<S>(),
-            jobs: Pool::new::<S>(),
-            promised: Pool::new::<S>(),
-            pipes: AllPipes::new(),
-            files: Pool::new::<S>(),
-            shares: Pool::new::<S>(),
-            questions: Pool::new::<S>(),
-            sessions: Pool::new::<S>(),
-            budgets: Pool::new::<S>(),
-            known: Pool::new::<S>(),
+            processes: const { Pool::new::<S>() },
+            waitables: const { Pool::new::<S>() },
+            ports: const { Pool::new::<S>() },
+            jobs: const { Pool::new::<S>() },
+            promised: const { Pool::new::<S>() },
+            pipes,
+            files: const { Pool::new::<S>() },
+            shares: const { Pool::new::<S>() },
+            questions: const { Pool::new::<S>() },
+            sessions: const { Pool::new::<S>() },
+            budgets: const { Pool::new::<S>() },
+            known: const { Pool::new::<S>() },
             numbers: Locked::new(Numbers::none()),
             timers,
             timers_there: Locked::new(There::NONE),
@@ -260,6 +271,7 @@ where
         idle.each(&self.threads, |thread, idle| {
             thread.stops().has_heard(&mut idle.at())
         })?;
+        self.pipes.going.operations.audit(idle)?;
         self.shows(idle)
     }
 }

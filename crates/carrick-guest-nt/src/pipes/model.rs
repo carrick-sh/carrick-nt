@@ -337,6 +337,7 @@ impl Case {
                     Next::Puts => At::Puts,
                     Next::PutsAtOnce => At::PutsAtOnce,
                     Next::Waits => At::Waits,
+                    Next::Counts => panic!("every read here says how much it has"),
                     Next::Over(how, heard) => {
                         then.has_ended(who, does, how);
                         At::Tells(heard, how)

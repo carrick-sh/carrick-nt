@@ -342,13 +342,14 @@ impl<S: Sys> Bound<S> {
     /// Once, and for good (`pipe_operations.json`).
     fn to<H: Level>(&self, at: &mut At<'_, H>, its: Binding<S>) -> Result<(), NtStatus> {
         let late = self.0.with(at, |now, _| {
-            if now.0.is_some() {
+            if now.0.is_some() && !wrong!(ASecondPortTakesOver) {
                 return Some(its);
             }
             now.0.replace(its)
         });
         match late {
             None => Ok(()),
+            Some(_) if wrong!(ASecondPortTakesOver) => Ok(()),
             Some(_) => Err(NtStatus::STATUS_INVALID_PARAMETER),
         }
     }

@@ -22,10 +22,6 @@ mod exception;
 #[cfg(test)]
 mod fake;
 mod files;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the calls come in the change behind this one")
-)]
 mod going_on;
 mod handlers;
 mod jobs;
@@ -40,7 +36,6 @@ mod nt;
 mod objects;
 mod pipe_names;
 mod pipes;
-#[expect(dead_code, reason = "the calls that promise a packet come next")]
 mod port;
 mod programs;
 mod reads;

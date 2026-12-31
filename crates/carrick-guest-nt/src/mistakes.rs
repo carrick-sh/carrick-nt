@@ -654,4 +654,14 @@ carrick_wire::mistakes! {
     AnOperationStaysInItsList => ["carrick-guest-nt going_on::model::a_program_ends_with_reads_that_wait" says "an operation is left in the list"];
     /// A program gives two reads the same record, and nobody finds the first one any more.
     ASecondOneTakesItsRecord => ["carrick-guest-nt going_on::model::two_reads_have_one_record" says "nobody finds one of the two"];
+    /// A side of a pipe has a port, and another one takes its place.
+    ASecondPortTakesOver => ["carrick-nt what_an_operation_refuses" says "what the calls say"];
+    /// An operation is a record like any other, and nobody counts it.
+    AnOperationCountsForNobody => ["carrick-nt operations_that_go_on_have_a_limit" says "one more has begun"];
+    /// `CancelIo` is for what this thread has begun, and it cancels all.
+    CancelIoIsForAllThreads => ["carrick-nt operations_are_cancelled_as_on_windows" says "it isn't as on Windows"];
+    /// An operation takes bytes out of a pipe, and a writer that waits in its call never hears that they have gone.
+    AnOperationIsNoNewsForACall => ["carrick-nt an_operation_counts_for_calls_that_wait" says "somebody waits for ever"];
+    /// A program ends whose read has just taken bytes out of a pipe, and a writer of another program waits for good, because nobody has told it.
+    ALostReadIsForgotten => ["carrick-guest-nt pipes::tests::a_write_outlasts_a_reader_that_dies" says "a write waits for bytes that are read"];
 }

@@ -3,8 +3,9 @@
 use crate::{
     door::{Early, OnTheStack, has_room, index_of, not_copied, probe_writable, range, says_how},
     files,
+    going_on::Does,
     nt::{NtThread, Readable},
-    pipes,
+    pipes::{self, going},
     regs::{AskedRegs, Call, NtRegs},
     stops::{Over, Stops},
 };
@@ -25,6 +26,9 @@ pub(crate) fn read_file<S: Sys>(
 where
     <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
 {
+    if going::is_asked(call) {
+        return going::read_or_write(cx, me, call, Does::Reads);
+    }
     let what = OnTheStack::of(cx, call)?;
     let [handle, ..] = call.first;
     let input = match (me.process).readable(&mut cx.at, NtHandle::from_raw(handle))? {

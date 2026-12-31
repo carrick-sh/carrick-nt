@@ -13,9 +13,10 @@ use super::{
 use crate::{
     budget::{Amount, Taken},
     door::Early,
+    going_on::ours::{Hears, Sides},
     letters::Letters,
     mutexes::Session,
-    pipes::{self, A_PIPE, AllPipes, ReadEnd, Size, WriteEnd},
+    pipes::{self, AllPipes, ReadEnd, Size, WriteEnd},
     port::Bound,
     regs::AskedRegs,
     stops::{Over, Stops},
@@ -25,6 +26,7 @@ use crate::{
 use carrick_arch::{Arch, Pages};
 use carrick_kernel::{
     Cx, lookout,
+    operations::Side as OpSide,
     pipe::{Awaits, Counts, Reader, Writer},
 };
 use carrick_mem::{Map, Pooled, Ref, Sys, TakeError, Vacant};
@@ -102,6 +104,7 @@ pub(crate) struct Side<S: Sys> {
     writes: Option<Ref<WriteEnd<S>>>,
     pub(crate) inside: Ref<Inside<S>>,
     bound: Bound<S>,
+    hears: Ref<Hears<S>>,
     _taken: Taken<S>,
 }
 impl<S: Sys> Pooled for Side<S> {
@@ -145,9 +148,8 @@ impl Law for Place {
     fn settle<L: Level>(&mut self, _: &mut At<'_, L>) {}
 }
 impl<S: Sys> Pooled for Inside<S> {
-    fn last(&mut self, at: &mut At<'_, Drain>) {
-        self.door.close(at)
-    }
+    /// The door is closed by its side.
+    fn last(&mut self, _: &mut At<'_, Drain>) {}
 }
 impl<S: Sys> Inside<S> {
     /// How the pipe is, and how many of its name have a server.
@@ -178,11 +180,23 @@ pub(crate) struct Server<S: Sys> {
     writes: Option<Ref<WriteEnd<S>>>,
     handled: Handled,
     bound: Bound<S>,
+    hears: Ref<Hears<S>>,
+    /// Its waits for somebody that go on after their call stand here. `None` once it has gone.
+    door: Option<Ref<OpSide<S>>>,
     /// For this, and for the name.
     _taken: Taken<S>,
 }
+impl<S: Sys> Server<S> {
+    pub(crate) fn handled(&self) -> Handled {
+        self.handled
+    }
+}
 impl<S: Sys> Pooled for Server<S> {
     fn last(&mut self, at: &mut At<'_, Drain>) {
+        // First of all. Otherwise whoever waits would take the end of the door for somebody who comes.
+        if let Some(door) = self.door.take() {
+            OpSide::the_last_handle_goes(door, at)
+        }
         let ends = (self.reads.take(), self.writes.take());
         let inside = &self.inside;
         if let Some(nth) = inside.place.with(at, |its, _| its.nth) {
@@ -223,6 +237,24 @@ impl<S: Sys> Sided<S> {
         match self {
             Sided::Server(its) => &its.bound,
             Sided::Comer(its, _) => &its.bound,
+        }
+    }
+    pub(crate) fn hears(&self) -> &Ref<Hears<S>> {
+        match self {
+            Sided::Server(its) => &its.hears,
+            Sided::Comer(its, _) => &its.hears,
+        }
+    }
+    /// Where operations of this side can go on.
+    pub(crate) fn sides(&self) -> Sides<S> {
+        let (reads, writes) = self.ends();
+        Sides {
+            reads: reads.and_then(|end| end.side().cloned()),
+            writes: writes.and_then(|end| end.side().cloned()),
+            door: match self {
+                Sided::Server(its) => its.door.clone(),
+                Sided::Comer(..) => None,
+            },
         }
     }
     /// Where this handle may read.
@@ -472,23 +504,41 @@ fn both<S: Sys>(
     let (reads, other_writes) = one_way(cx, all, session, goes_to.then_some(to))?;
     let (other_reads, writes) = one_way(cx, all, session, goes_from.then_some(from))?;
     let (inside, door) = inside(cx, all, session, wanted)?;
-    let other = Side {
-        reads: other_reads,
-        writes: other_writes,
-        inside: inside.clone(),
-        bound: Bound::to_none(),
-        _taken: session.takes(Amount::ONE)?,
-    };
-    let other = Ref::new(&mut cx.at, &all.sides, other)?;
+    let other = other(cx, all, (other_reads, other_writes), &inside)?;
     let server = Server {
-        inside,
+        inside: inside.clone(),
         reads,
         writes,
         handled,
         bound: Bound::to_none(),
-        _taken: session.takes(Amount::of(2))?,
+        hears: hears(cx, all, session)?,
+        door: Some(OpSide::reads(
+            &mut cx.at,
+            &all.going.operations,
+            &inside.door,
+        )?),
+        // The third is its door's side.
+        _taken: session.takes(Amount::of(3))?,
     };
     Ok((Ref::new(&mut cx.at, &all.servers, server)?, other, door))
+}
+/// The side of whoever will come.
+#[inline(never)]
+fn other<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    all: &'static AllPipes<S>,
+    (reads, writes): EndsOfOneWay<S>,
+    inside: &Ref<Inside<S>>,
+) -> Result<Ref<Side<S>>, NoServer> {
+    let other = Side {
+        reads,
+        writes,
+        inside: inside.clone(),
+        bound: Bound::to_none(),
+        hears: hears(cx, all, &inside.session)?,
+        _taken: inside.session.takes(Amount::ONE)?,
+    };
+    Ok(Ref::new(&mut cx.at, &all.sides, other)?)
 }
 type AndDoor<S> = (Ref<Inside<S>>, Ref<Door<S>>);
 /// What both sides know, and the door's other end.
@@ -517,6 +567,15 @@ fn inside<S: Sys>(
     };
     Ok((Ref::new(&mut cx.at, &all.insides, inside)?, door))
 }
+#[inline(never)]
+fn hears<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    all: &'static AllPipes<S>,
+    session: &Session<S>,
+) -> Result<Ref<Hears<S>>, NoServer> {
+    let its = Hears::new(session.takes(Amount::ONE)?);
+    Ok(Ref::new(&mut cx.at, &all.going.hears, its)?)
+}
 type EndsOfOneWay<S> = (Option<Ref<ReadEnd<S>>>, Option<Ref<WriteEnd<S>>>);
 #[inline(never)]
 fn one_way<S: Sys>(
@@ -528,8 +587,9 @@ fn one_way<S: Sys>(
     let Some(size) = size else {
         return Ok((None, None));
     };
-    let taken = session.takes(A_PIPE)?;
-    let (reads, writes) = pipes::new(cx, all, size, taken)?;
+    // And one for each end, where operations can go on.
+    let taken = session.takes(Amount::of(5))?;
+    let (reads, writes) = pipes::new(cx, all, size, taken, Some(&all.going.operations))?;
     Ok((Some(reads), Some(writes)))
 }
 #[inline(never)]

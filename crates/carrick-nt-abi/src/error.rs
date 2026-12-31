@@ -113,7 +113,9 @@ impl Win32Error {
     pub const NO_SYSTEM_RESOURCES: Self = Self(1450);
     /// ERROR_OPERATION_ABORTED (995): somebody has cancelled it.
     pub const OPERATION_ABORTED: Self = Self(995);
-    /// ERROR_IO_PENDING (997): it isn't over yet.
+    /// ERROR_IO_INCOMPLETE (996): an operation goes on.
+    pub const IO_INCOMPLETE: Self = Self(996);
+    /// ERROR_IO_PENDING (997): it goes on after its call.
     pub const IO_PENDING: Self = Self(997);
     /// ERROR_NOT_FOUND (1168): there is nothing to cancel.
     pub const NOT_FOUND: Self = Self(1168);
