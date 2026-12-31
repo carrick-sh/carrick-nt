@@ -8,17 +8,17 @@ use carrick_conformance_nt::{
         ADAPTERS, ADDRESS_RULES, ADDRESS_WAITS, CALLS_FIRST, CAUGHT_ENDS, CHILD_ENDS, CHILD_LISTS,
         CHILD_RULES, COMPLETION_PORT, CONDITION_WAITS, ECHO_CMDLINE_ENV, END_ASKS, END_BREAKS,
         END_EDGES, ENDS_BELOW, ENVIRONMENT_RULES, EXCEPTIONS, FAULTS, FILE_OPENS, FIRST_CALLS,
-        HANDLER_EDGES, HANDLER_ENDS, HANDLER_LOOKS, HANDLER_RULES, HEAP_RULES, HELLO_CONSOLE, Kept,
-        LAST_WORDS, LATE_WAKES, LEFT_BEHIND, LEFT_TO_RUN, LEFT_TWICE, LIBRARY_NAMES, LIST_FAILS,
-        LOCAL_BLOCKS, MEMORY_PAGES, MORE_ANSWERS, MUTEX_EDGES, NAMED_PIPES, NAMED_PIPES_MORE,
-        NODE_AGAIN, NODE_CPUS, NODE_MORE, NODE_NAMES, NODE_PIPES, NODE_PRINTS, NODE_READS,
-        NODE_REGISTRY, NODE_SMALL, NODE_SPENDS, NULL_DEVICE, ODD_UNWINDS, ONE_AT_A_TIME, OWN_CODE,
-        PIPE_EDGES, PIPE_HANDLES, PIPE_OPERATIONS, PIPE_RULES, PIPES_AND_WORDS, RETURNS,
-        RUNTIME_CALLS, RUST_ASKS, RUST_NAMES, SECTION_WAITS, SLOT_ENDS, SLOT_EXITS, SLOT_FREES,
-        SLOT_LEAVES, SLOT_OTHERS, SLOT_SETS, SMALL_ANSWERS, START_INFO, START_STATE, STEP_EDGES,
-        TEXT_FLAGS, TEXT_RULES, THREAD_RULES, THREAD_STOPS, TIMER_RULES, TLS_RULES, UNWINDING,
-        WAITS_CALLED, WHAT_FOLLOWS, WIDE_EXIT, WINSOCK_START, WRITE_EDGES, WRITE_PARTIAL,
-        WRITE_TO_PIPES, root,
+        HANDLER_EDGES, HANDLER_ENDS, HANDLER_LOOKS, HANDLER_RULES, HEAP_RULES, HELLO_CONSOLE,
+        HOST_NAMES, Kept, LAST_WORDS, LATE_WAKES, LEFT_BEHIND, LEFT_TO_RUN, LEFT_TWICE,
+        LIBRARY_NAMES, LIST_FAILS, LOCAL_BLOCKS, MEMORY_PAGES, MORE_ANSWERS, MUTEX_EDGES,
+        NAMED_PIPES, NAMED_PIPES_MORE, NODE_AGAIN, NODE_CPUS, NODE_MORE, NODE_NAMES, NODE_PIPES,
+        NODE_PRINTS, NODE_READS, NODE_REGISTRY, NODE_SMALL, NODE_SPENDS, NULL_DEVICE, ODD_UNWINDS,
+        ONE_AT_A_TIME, OWN_CODE, PIPE_EDGES, PIPE_HANDLES, PIPE_OPERATIONS, PIPE_RULES,
+        PIPES_AND_WORDS, RETURNS, RUNTIME_CALLS, RUST_ASKS, RUST_NAMES, SECTION_WAITS, SLOT_ENDS,
+        SLOT_EXITS, SLOT_FREES, SLOT_LEAVES, SLOT_OTHERS, SLOT_SETS, SMALL_ANSWERS, START_INFO,
+        START_STATE, STEP_EDGES, TEXT_FLAGS, TEXT_RULES, THREAD_RULES, THREAD_STOPS, TIMER_RULES,
+        TLS_RULES, UNWINDING, WAITS_CALLED, WHAT_FOLLOWS, WIDE_EXIT, WINSOCK_START, WRITE_EDGES,
+        WRITE_PARTIAL, WRITE_TO_PIPES, root,
     },
     receipt::OracleReceipt,
 };
@@ -2007,6 +2007,64 @@ fn a_program_hears_what_the_machine_is_called() {
 #[test]
 fn a_program_reads_the_machines_name_as_on_windows() {
     spends_as_on_windows("node_spends-host", &[])
+}
+/// The parts of [`HOST_NAMES`] in its order: the letter that asks for one alone, and how its first line begins.
+const ABOUT_HOST_NAMES: [(&str, &str); 8] = [
+    ("b", "before anybody has begun"),
+    ("t", "127.1: "),
+    ("n", "localhost, and its name"),
+    ("w", "127.0.0.1, kind 0 protocol 0"),
+    ("s", "service 0: "),
+    ("r", "127.0.0.1, no flag"),
+    ("l", "room for both and their zeros"),
+    ("c", "no address, and its length is 0"),
+];
+fn names_are_as_on_windows(letters: &'static [&'static str]) {
+    alone(move || {
+        for letter in letters {
+            let theirs = part_of("host_names", &ABOUT_HOST_NAMES, letter);
+            says_so_with(&HOST_NAMES, letter, theirs.into_bytes())
+        }
+    })
+}
+/// How an address may be written, and what `localhost` and the machine's own name mean.
+#[test]
+fn a_program_finds_its_own_machine_as_on_windows() {
+    names_are_as_on_windows(&["t", "n"])
+}
+/// Which wishes are refused, and which ports the services have.
+#[test]
+fn a_program_wishes_for_an_address_as_on_windows() {
+    names_are_as_on_windows(&["w", "s"])
+}
+/// Which name and which service an address has, and how much room they need.
+#[test]
+fn an_address_has_a_name_as_on_windows() {
+    names_are_as_on_windows(&["r", "l"])
+}
+/// Nobody ends for want of an address or of a place. The program asks each of these in a child, to which no handle goes along, and nobody has written that. So here each is asked by
+/// a program of its own, which says it with its code.
+#[test]
+fn a_program_goes_on_without_an_address_or_a_place() {
+    alone(|| {
+        let theirs = part_of("host_names", &ABOUT_HOST_NAMES, "c");
+        let machine = machine(1);
+        for (line, word) in theirs.lines().zip(["0", "1", "2", "3", "4"]) {
+            let (question, answer) = line.split_once(": ").expect("an answer");
+            let answer = answer.strip_suffix(", the last error is the same true");
+            let answer: u32 = answer.expect("the same error").parse().expect("a number");
+            let end = run(&machine, with_a_word(&HOST_NAMES, word)).end;
+            let expected = (How::Exited, 0x4000_0000 | answer);
+            assert_eq!((end.how, end.code), expected, "{question}");
+        }
+        assert_eq!(theirs.lines().count(), 5, "nothing is compared");
+        nothing_is_left(machine);
+    })
+}
+/// Nobody finds a name before `WSAStartup`, nor after as many `WSACleanup`.
+#[test]
+fn a_name_is_found_between_beginning_and_end_as_on_windows() {
+    names_are_as_on_windows(&["b"])
 }
 /// What `node_cpus` says of one part: the letter that asks for it alone, and how the first line of the next part begins, but for the last one.
 fn of_processors(letter: &'static str, begins: &str, ends: Option<&str>, exceptions: Exceptions) {

@@ -1,6 +1,6 @@
 //! `winsock_start.json`, and the table on Microsoft's page "WSAStartup function".
 use carrick_nt_abi::{GuestVa, SocketsVersion, Win32Error};
-use carrick_nt_user::{HasBegun, gives_name, limits, socket_function, speaks};
+use carrick_nt_user::{HasBegun, Shared64, gives_name, limits, socket_function, speaks};
 
 #[test]
 fn a_program_gets_a_version_that_it_knows() {
@@ -91,4 +91,19 @@ fn a_machines_name_goes_out_whole() {
         let its = gives_name(HasBegun::No, 7, to, room);
         assert_eq!(its, Err(early), "before WSAStartup, {or}")
     }
+}
+/// `host_names.json`.
+#[test]
+fn whoever_begins_twice_ends_twice() {
+    let count = Shared64::new(0);
+    let early = Err(Win32Error::SOCKETS_NOT_BEGUN);
+    assert_eq!(HasBegun::now(&count), HasBegun::No);
+    assert_eq!(HasBegun::once_less(&count), early, "nobody has begun");
+    HasBegun::once_more(&count);
+    HasBegun::once_more(&count);
+    assert_eq!(HasBegun::once_less(&count), Ok(()));
+    assert_eq!(HasBegun::now(&count), HasBegun::Yes, "ended once");
+    assert_eq!(HasBegun::once_less(&count), Ok(()));
+    assert_eq!(HasBegun::now(&count), HasBegun::No, "ended twice");
+    assert_eq!(HasBegun::once_less(&count), early, "ended once too often");
 }

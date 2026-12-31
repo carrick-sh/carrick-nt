@@ -14,6 +14,7 @@ mod dispatch;
 mod environment;
 mod exact;
 mod heap;
+mod host_names;
 mod keys;
 mod land;
 pub mod late;
@@ -65,6 +66,10 @@ pub use exact::be_exact;
 pub use heap::{
     Blocks, Broken, Head, Lies, Moves, Place, REGION, Region, STEP, Shared32, Shared64, Short,
     Word, with_its_head,
+};
+pub use host_names::{
+    Address, Answer, CalledAs, InMemory, Plain, Rooms, Said, Shape, Which as WhichText, looks_up,
+    shape, tells_names,
 };
 pub use keys::{
     KeyName, Letters, Opens, ProcessorKey, ProcessorValue, ValueSays, Wants as WantsValue,

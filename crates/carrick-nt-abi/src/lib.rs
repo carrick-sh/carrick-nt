@@ -50,7 +50,7 @@ pub use pointer::{ByteCount, GuestPtr, GuestVa, UserLength};
 pub use port::OverlappedEntry;
 pub use service::NtServiceId;
 pub use slots::ThreadSlots;
-pub use sockets::{SocketsBegin, SocketsVersion};
+pub use sockets::{AddressInfo, SocketAddress4, SocketAddress6, SocketsBegin, SocketsVersion};
 pub use status::NtStatus;
 pub use tables::FunctionTable;
 pub use wire::{
