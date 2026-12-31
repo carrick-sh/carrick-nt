@@ -225,6 +225,13 @@ impl<W: Clone, E: Clone> Writes<W, E> {
             self.read = self.read.after(bytes)
         }
     }
+    /// An operation that no call waits for has put so many into the pipe. If a write that waits has begun before this is said, that one may be over early, and
+    /// never late.
+    ///
+    /// Bare: a count of bytes.
+    pub(crate) fn are_put(&mut self, bytes: u64) {
+        self.put = self.put.after(bytes)
+    }
     pub(crate) fn nobody_reads(&mut self) {
         self.nobody_reads = true
     }

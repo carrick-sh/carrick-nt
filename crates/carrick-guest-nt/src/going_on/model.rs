@@ -227,8 +227,8 @@ impl Holds<Model> for Who<'_> {
     }
 }
 impl Tells<Model> for Who<'_> {
-    fn me(&self) -> ThreadNr {
-        nth_thread(self.1)
+    fn is_its_call(&self, by: ThreadNr) -> bool {
+        by == nth_thread(self.1)
     }
     fn count(&mut self, block: &Arc<Block>, bytes: usize) {
         block.count.store(bytes, Relaxed)
@@ -718,5 +718,9 @@ fn what_an_end_says() {
     assert_eq!(of(Does::Reads, gone), (broken, 0, Said::No(broken)));
     assert_eq!(of(Does::Writes, gone), (broken, 0, closing));
     assert_eq!(of(Does::Reads, own), (broken, 0, Said::GoesOn));
-    assert_eq!(of(Does::Writes, own), (cancelled, 0, Said::GoesOn))
+    assert_eq!(of(Does::Writes, own), (cancelled, 0, Said::GoesOn));
+    // Somebody has come to a server.
+    let (well, before) = (NtStatus::STATUS_SUCCESS, NtStatus::STATUS_PIPE_CONNECTED);
+    assert_eq!(of(Does::Meets, gone), (well, 0, Said::No(before)));
+    assert_eq!(of(Does::Meets, own), (broken, 0, Said::GoesOn))
 }

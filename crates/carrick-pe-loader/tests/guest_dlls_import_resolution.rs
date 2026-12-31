@@ -131,6 +131,7 @@ fn test_guest_dlls_architecture_and_exports() {
             "carrick_sees_program",
             "carrick_set_event",
             "carrick_set_filter",
+            "carrick_set_modes",
             "carrick_set_priority",
             "carrick_set_registers",
             "carrick_set_slot",
@@ -203,6 +204,7 @@ fn test_guest_dlls_architecture_and_exports() {
             "AddVectoredExceptionHandler",
             "AreFileApisANSI",
             "AssignProcessToJobObject",
+            "CancelIo",
             "CancelIoEx",
             "CancelWaitableTimer",
             "CloseHandle",
@@ -382,6 +384,7 @@ fn test_guest_dlls_architecture_and_exports() {
             "SetErrorMode",
             "SetEvent",
             "SetFileAttributesW",
+            "SetFileCompletionNotificationModes",
             "SetFilePointerEx",
             "SetHandleInformation",
             "SetInformationJobObject",
@@ -673,5 +676,28 @@ fn test_resolve_echo_cmdline_env_against_guest_dlls() {
         let off = binding.iat_rva.0 as usize;
         let written_va = u64::from_le_bytes(guest_mem[off..off + 8].try_into().unwrap());
         assert_eq!(written_va, binding.resolved_va.as_u64());
+    }
+}
+
+/// The kernel keeps a record for each piece of memory of an operation. A read or a write at a pipe has exactly one, and only these four functions could give
+/// it more.
+#[test]
+fn nobody_can_ask_for_more_pieces_of_memory() {
+    const MANY_PIECES: [&str; 4] = [
+        "NtReadFileScatter",
+        "NtWriteFileGather",
+        "ReadFileScatter",
+        "WriteFileGather",
+    ];
+    for library in ["ntdll.dll", "kernel32.dll", "kernelbase.dll"] {
+        let bytes = kept(library);
+        let headers = PeHeaders::parse(&bytes).expect("its heads");
+        let all = parse_export_directory(&headers, &bytes).expect("its exports");
+        let all = all.expect("it has some");
+        let its = names(&all);
+        assert!(!its.is_empty(), "{library} has nothing at all");
+        for name in MANY_PIECES {
+            assert!(!its.contains(&name), "{library} has {name}");
+        }
     }
 }

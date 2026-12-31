@@ -40,7 +40,7 @@ impl Shared for Piped {
         let mut all = Vec::new();
         for _ in 0..*many {
             let taken = one_of_plenty(&mut cx.at)?;
-            let its = new(cx, &self.0.pipes, size, taken);
+            let its = new(cx, &self.0.pipes, size, taken, None);
             all.push(its.unwrap_or_else(|_| panic!("there is memory")))
         }
         let with = now(cx);
@@ -61,7 +61,7 @@ impl Shared for Cancelled {
         let mut pipe = || {
             let taken = one_of_plenty(&mut cx.at)?;
             let size = Size::of(1).expect("it isn't too large");
-            let its = new(cx, all, size, taken);
+            let its = new(cx, all, size, taken, None);
             Ok::<_, TakeError>(its.unwrap_or_else(|_| panic!("there is memory")))
         };
         let ((reads, _to_it), (_from_it, writes)) = (pipe()?, pipe()?);
@@ -151,7 +151,7 @@ impl Shared for Three {
             let mut pipe = || {
                 let taken = one_of_plenty(&mut cx.at)?;
                 let size = Size::of(1).expect("it isn't too large");
-                let its = new(cx, all, size, taken);
+                let its = new(cx, all, size, taken, None);
                 Ok::<_, TakeError>(its.unwrap_or_else(|_| panic!("there is memory")))
             };
             let both = [pipe()?, pipe()?];

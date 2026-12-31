@@ -13,11 +13,11 @@ use carrick_conformance_nt::{
         LOCAL_BLOCKS, MEMORY_PAGES, MORE_ANSWERS, MUTEX_EDGES, NAMED_PIPES, NAMED_PIPES_MORE,
         NODE_AGAIN, NODE_CPUS, NODE_MORE, NODE_NAMES, NODE_PIPES, NODE_PRINTS, NODE_READS,
         NODE_REGISTRY, NODE_SMALL, NODE_SPENDS, NULL_DEVICE, ODD_UNWINDS, ONE_AT_A_TIME, OWN_CODE,
-        PIPE_HANDLES, PIPE_RULES, PIPES_AND_WORDS, RETURNS, RUNTIME_CALLS, RUST_ASKS, RUST_NAMES,
-        SECTION_WAITS, SLOT_ENDS, SLOT_EXITS, SLOT_FREES, SLOT_LEAVES, SLOT_OTHERS, SLOT_SETS,
-        SMALL_ANSWERS, START_INFO, START_STATE, STEP_EDGES, TEXT_FLAGS, TEXT_RULES, THREAD_RULES,
-        THREAD_STOPS, TIMER_RULES, TLS_RULES, UNWINDING, WAITS_CALLED, WHAT_FOLLOWS, WIDE_EXIT,
-        WINSOCK_START, WRITE_EDGES, WRITE_PARTIAL, WRITE_TO_PIPES, root,
+        PIPE_HANDLES, PIPE_OPERATIONS, PIPE_RULES, PIPES_AND_WORDS, RETURNS, RUNTIME_CALLS,
+        RUST_ASKS, RUST_NAMES, SECTION_WAITS, SLOT_ENDS, SLOT_EXITS, SLOT_FREES, SLOT_LEAVES,
+        SLOT_OTHERS, SLOT_SETS, SMALL_ANSWERS, START_INFO, START_STATE, STEP_EDGES, TEXT_FLAGS,
+        TEXT_RULES, THREAD_RULES, THREAD_STOPS, TIMER_RULES, TLS_RULES, UNWINDING, WAITS_CALLED,
+        WHAT_FOLLOWS, WIDE_EXIT, WINSOCK_START, WRITE_EDGES, WRITE_PARTIAL, WRITE_TO_PIPES, root,
     },
     receipt::OracleReceipt,
 };
@@ -2151,6 +2151,315 @@ const ABOUT_NAMED_PIPES: [(&str, &str); 6] = [
     ("n", "the same name in other letters"),
     ("h", "a child starts"),
 ];
+/// The same for `pipe_operations`. Nobody compares the last part yet: it waits in `FlushFileBuffers` until the other side has read all, and that isn't written.
+const ABOUT_OPERATIONS: [(&str, &str); 7] = [
+    ("r", "5 bytes are written, and they fit in"),
+    ("w", "a write of 65536 bytes"),
+    ("c", "nothing waits, and all are cancelled"),
+    (
+        "g",
+        "a read waits: 0 error 997 count 0\r\n  and one of 0 bytes",
+    ),
+    ("p", "a handle a second time"),
+    ("e", "a child reads and writes 100000, part 1"),
+    ("f", "nothing is there, and it's flushed"),
+];
+/// Packets that are there together have no order that somebody promises. So their lines are put in order on both sides, and nothing else is moved.
+fn with_packets_in_order(text: &str) -> String {
+    const A_PACKET: &str = "    the record of number ";
+    let mut lines: Vec<_> = text.split_inclusive('\n').collect();
+    for together in lines.chunk_by_mut(|a, b| a.starts_with(A_PACKET) && b.starts_with(A_PACKET)) {
+        together.sort_unstable()
+    }
+    lines.concat()
+}
+fn operations_go_on_as_on_windows(letter: &'static str, exceptions: Exceptions) {
+    alone(move || {
+        let theirs = part_of("pipe_operations", &ABOUT_OPERATIONS, letter);
+        let theirs = but_for(with_packets_in_order(&theirs).as_bytes(), exceptions);
+        let machine = machine(1);
+        let its = run(&machine, with_a_word(&PIPE_OPERATIONS, letter));
+        let ours = String::from_utf8(its.stdout.bytes).expect("a text");
+        let theirs = String::from_utf8(theirs).expect("a text");
+        assert_eq!(
+            with_packets_in_order(&ours),
+            theirs,
+            "it isn't as on Windows"
+        );
+        assert_eq!((its.end.how, its.end.code), (How::Exited, 0));
+        nothing_is_left(machine);
+    })
+}
+/// A read that waits, one of 0 bytes, and several in line. Who waits at the handle itself instead of an event isn't told here.
+#[test]
+fn a_read_goes_on_as_on_windows() {
+    operations_go_on_as_on_windows(
+        "r",
+        &[
+            // Nobody is told by the handle itself.
+            [
+                "  the handle: told false, 1 error 0 count 5, status 0x0 5\r\n",
+                "  the handle: told true, 1 error 0 count 5, status 0x0 5\r\n",
+            ],
+            // Nobody is told by the handle itself.
+            [
+                "the same without an event: 0 error 997 count 0\r\n  5 bytes come: 1 error 777 count 5\r\n  it waited false: 0 error 1 count 777\r\n",
+                "the same without an event: 0 error 997 count 0\r\n  5 bytes come: 1 error 777 count 5\r\n  it waited true: 1 error 0 count 5\r\n",
+            ],
+        ],
+    )
+}
+/// A write here is over at once as long as the pipe has room, and it has more than somebody asked for. Then nobody can cancel it. That's the one reason for each difference.
+#[test]
+fn a_write_goes_on_as_on_windows() {
+    operations_go_on_as_on_windows(
+        "w",
+        &[
+            [
+                "  one byte more: 1 error 777 count 1\r\n    a while later: told true, 1 error 0 count 1, status 0x0 1\r\n",
+                "  one byte more: 0 error 997 count 0\r\n    a while later: told false, 0 error 996 count 777, status 0x103 0\r\n",
+            ],
+            [
+                "a write of 100000 bytes: 1 error 777 count 100000\r\n",
+                "a write of 100000 bytes: 0 error 997 count 0\r\n",
+            ],
+            [
+                "    the write: told true, 1 error 0 count 100000, status 0x0 100000\r\n",
+                "    the write: told false, 0 error 996 count 777, status 0x103 0\r\n",
+            ],
+            [
+                "a write of 100000 bytes: 1 error 777 count 100000\r\n  5 more behind it: 1 error 777 count 5\r\n    a while later: told true, 1 error 0 count 5, status 0x0 5\r\n",
+                "a write of 100000 bytes: 0 error 997 count 0\r\n  5 more behind it: 0 error 997 count 0\r\n    a while later: told false, 0 error 996 count 777, status 0x103 0\r\n",
+            ],
+            [
+                "a write of 100000 bytes, and nothing is read: 1 error 777 count 100000\r\n  5 more behind it: 1 error 777 count 5\r\n  the first write is cancelled: 0 error 1168\r\n    the first: told true, 1 error 0 count 100000, status 0x0 100000\r\n",
+                "a write of 100000 bytes, and nothing is read: 0 error 997 count 0\r\n  5 more behind it: 0 error 997 count 0\r\n  the first write is cancelled: 1 error 777\r\n    the first: told true, 0 error 995 count 0, status 0xc0000120 0\r\n",
+            ],
+            [
+                "    so many can be read: 1 error 777, 100005\r\n    they are read: 1 error 777, then 1 error 0 count 100005, from `a` to `b`\r\n",
+                "    so many can be read: 1 error 777, 5\r\n    they are read: 1 error 777, then 1 error 0 count 5, from `b` to `b`\r\n",
+            ],
+            [
+                "a write of 100000 bytes, and 30000 are read: 1 error 777 count 100000\r\n  5 more behind it: 1 error 777 count 5\r\n",
+                "a write of 100000 bytes, and 30000 are read: 0 error 997 count 0\r\n  5 more behind it: 0 error 997 count 0\r\n",
+            ],
+            [
+                "  the first write is cancelled: 0 error 1168\r\n    the first: told true, 1 error 0 count 100000, status 0x0 100000\r\n",
+                "  the first write is cancelled: 1 error 777\r\n    the first: told true, 0 error 995 count 0, status 0xc0000120 0\r\n",
+            ],
+            [
+                "    so many can be read: 1 error 777, 70005\r\n    they are read: 1 error 777, then 1 error 0 count 70005, from `a` to `b`\r\n",
+                "    so many can be read: 1 error 777, 5\r\n    they are read: 1 error 777, then 1 error 0 count 5, from `b` to `b`\r\n",
+            ],
+            [
+                "a write of 100000 bytes, and 60000 are read: 1 error 777 count 100000\r\n  5 more behind it: 1 error 777 count 5\r\n",
+                "a write of 100000 bytes, and 60000 are read: 0 error 997 count 0\r\n  5 more behind it: 0 error 997 count 0\r\n",
+            ],
+            [
+                "a write of 100000 bytes: 1 error 777 count 100000\r\n",
+                "a write of 100000 bytes: 0 error 997 count 0\r\n",
+            ],
+        ],
+    )
+}
+/// With a record, without one, and what nobody finds. A long write is over at once here, so there's nothing left of it to cancel.
+#[test]
+fn operations_are_cancelled_as_on_windows() {
+    operations_go_on_as_on_windows(
+        "c",
+        &[
+            [
+                "  and a long write: 1 error 777 count 100000\r\n",
+                "  and a long write: 0 error 997 count 0\r\n",
+            ],
+            [
+                "    the write: told true, 1 error 0 count 100000, status 0x0 100000\r\n    the other side reads: 1 error 777, then 1 error 0 count 99995, from `a` to `a`\r\n",
+                "    the write: told true, 0 error 995 count 0, status 0xc0000120 0\r\n    the other side reads: it waits, and was cancelled\r\n",
+            ],
+        ],
+    )
+}
+/// A handle, its copy, the other side and a thread go away while something waits. There are two differences. A long write is over at once, and its bytes stay. And what a thread has begun goes on when that thread has ended.
+#[test]
+fn the_end_of_a_handle_or_a_thread_is_as_on_windows() {
+    operations_go_on_as_on_windows(
+        "g",
+        &[
+            [
+                "  and a long write: 1 error 777 count 100000\r\n",
+                "  and a long write: 0 error 997 count 0\r\n",
+            ],
+            [
+                "    the write: told true, 1 error 0 count 100000, status 0x0 100000\r\na long write waits: 1 error 777 count 100000\r\n",
+                "    the write: told true, 0 error 109 count 0, status 0xc000014b 0\r\na long write waits: 0 error 997 count 0\r\n",
+            ],
+            [
+                "    the write: told true, 1 error 0 count 100000, status 0x0 100000\r\n",
+                "    the write: told true, 0 error 109 count 0, status 0xc000014b 0\r\n",
+            ],
+            [
+                "  and a long write: 1 error 777 count 100000\r\n",
+                "  and a long write: 0 error 997 count 0\r\n",
+            ],
+            [
+                "    the write: told true, 1 error 0 count 100000, status 0x0 100000\r\n",
+                "    the write: told false, 0 error 996 count 777, status 0x103 0\r\n",
+            ],
+            [
+                "  and a long write: 1 error 777 count 100000\r\n",
+                "  and a long write: 0 error 997 count 0\r\n",
+            ],
+            [
+                "    the write: told true, 1 error 0 count 100000, status 0x0 100000\r\n",
+                "    the write: told false, 0 error 996 count 777, status 0x103 0\r\n",
+            ],
+            [
+                "    the write: told true, 1 error 0 count 100000, status 0x0 100000\r\n",
+                "    the write: told false, 0 error 996 count 777, status 0x103 0\r\n",
+            ],
+            [
+                "a long write waits: 1 error 777 count 100000\r\n",
+                "a long write waits: 0 error 997 count 0\r\n",
+            ],
+            [
+                "    the write: told true, 1 error 0 count 100000, status 0x0 100000\r\n",
+                "    the write: told false, 0 error 996 count 777, status 0x103 0\r\n",
+            ],
+            [
+                "  and a long write: 1 error 777 count 100000\r\n",
+                "  and a long write: 0 error 997 count 0\r\n",
+            ],
+            // It goes on after its thread.
+            [
+                "    the read: told false, 0 error 996 count 777, status 0x103 0\r\n",
+                "    the read: told true, 0 error 995 count 0, status 0xc0000120 0\r\n",
+            ],
+            [
+                "    the write: told true, 1 error 0 count 100000, status 0x0 100000\r\n",
+                "    the write: told true, 0 error 995 count 0, status 0xc0000120 0\r\n",
+            ],
+            // It goes on after its thread.
+            [
+                "    the read: told true, 1 error 0 count 5, status 0x0 5\r\n",
+                "    the read: told true, 0 error 995 count 0, status 0xc0000120 0\r\n",
+            ],
+            [
+                "    the other side reads: 1 error 777, then 1 error 0 count 100000, from `a` to `a`\r\n",
+                "    the other side reads: it waits, and was cancelled\r\n",
+            ],
+            [
+                "    the write: told true, 1 error 0 count 100000, status 0x0 100000\r\n",
+                "    the write: told true, 0 error 995 count 0, status 0xc0000120 0\r\n",
+            ],
+            [
+                "  and a long write: 1 error 777 count 100000\r\n",
+                "  and a long write: 0 error 997 count 0\r\n",
+            ],
+            // It goes on after its thread.
+            [
+                "    the read: told false, 0 error 996 count 777, status 0x103 0\r\n",
+                "    the read: told true, 0 error 995 count 0, status 0xc0000120 0\r\n",
+            ],
+            [
+                "    the write: told true, 1 error 0 count 100000, status 0x0 100000\r\n",
+                "    the write: told true, 0 error 995 count 0, status 0xc0000120 0\r\n",
+            ],
+            // It goes on after its thread.
+            [
+                "    the read: told true, 1 error 0 count 5, status 0x0 5\r\n",
+                "    the read: told true, 0 error 995 count 0, status 0xc0000120 0\r\n",
+            ],
+            [
+                "    the other side reads: 1 error 777, then 1 error 0 count 100000, from `a` to `a`\r\n",
+                "    the other side reads: it waits, and was cancelled\r\n",
+            ],
+            [
+                "    the write: told true, 1 error 0 count 100000, status 0x0 100000\r\n",
+                "    the write: told true, 0 error 995 count 0, status 0xc0000120 0\r\n",
+            ],
+            [
+                "    a packet: 1 error 777 count 100000 key 7, the record of number 2, status 0x0 100000\r\n",
+                "    a packet: 0 error 995 count 0 key 7, the record of number 2, status 0xc0000120 0\r\n",
+            ],
+            // It goes on after its thread.
+            [
+                "    a second one: 1 error 777 count 5 key 7, the record of number 1, status 0x0 5\r\n",
+                "    a second one: 0 error 995 count 0 key 7, the record of number 1, status 0xc0000120 0\r\n",
+            ],
+        ],
+    )
+}
+/// Which operations send a packet, and what's in it. A long write is over at once here, nobody is told by the handle itself, and an operation's status is there before somebody takes its packet.
+#[test]
+fn a_port_hears_of_operations_as_on_windows() {
+    operations_go_on_as_on_windows(
+        "p",
+        &[
+            [
+                "a long write waits: 1 error 777 count 100000\r\n",
+                "a long write waits: 0 error 997 count 0\r\n",
+            ],
+            [
+                "  30000 are read: 1 error 777, then 1 error 0 count 30000, from `a` to `a`\r\n    the packet: 1 error 777 count 100000 key 1, the record of number 1, status 0x0 100000\r\n  the rest: 1 error 777, then 1 error 0 count 70000, from `a` to `a`\r\n",
+                "  30000 are read: 1 error 777, then 1 error 0 count 30000, from `a` to `a`\r\n",
+            ],
+            [
+                "",
+                "  the rest: 1 error 777, then 1 error 0 count 70000, from `a` to `a`\r\n    the packet: 1 error 777 count 100000 key 1, the record of number 1, status 0x0 100000\r\n",
+            ],
+            // The status is there before the packet.
+            [
+                "  the third is over: true\r\n",
+                "  the third is over: false\r\n",
+            ],
+            [
+                "  and a long write: 1 error 777 count 100000\r\n",
+                "  and a long write: 0 error 997 count 0\r\n",
+            ],
+            [
+                "    the record of number 2, count 100000 key 2 status 0x0\r\n",
+                "    the record of number 2, count 0 key 2 status 0xc0000120\r\n",
+            ],
+            // Nobody is told by the handle itself.
+            [
+                "    the handle is told false\r\n",
+                "    the handle is told true\r\n",
+            ],
+            // Nobody is told by the handle itself.
+            [
+                "    the handle is told false\r\n",
+                "    the handle is told true\r\n",
+            ],
+            // Nobody is told by the handle itself.
+            [
+                "    the handle is told false\r\n",
+                "    the handle is told true\r\n",
+            ],
+            // Nobody is told by the handle itself.
+            [
+                "    the handle is told false\r\n",
+                "    the handle is told true\r\n",
+            ],
+        ],
+    )
+}
+/// A child reads and writes with a port. It ends with 9 here, because its write of 100,000 bytes doesn't wait, and it takes that for a mistake. All its bytes stay for the reader.
+#[test]
+fn a_child_goes_and_leaves_its_operations_as_on_windows() {
+    operations_go_on_as_on_windows(
+        "e",
+        &[
+            [
+                "  it hears 1 byte: 0 error 232 count 0\r\n  it ended with 9\r\n  so many can be read: 1 error 777, 80000\r\n  a read: 1 error 777, then 1 error 0 count 80000, from `a` to `a`\r\n",
+                "  it hears 1 byte: 1 error 777 count 1\r\n  it ended with 5\r\n  so many can be read: 0 error 109, 777\r\n  a read: 0 error 109\r\n",
+            ],
+            [
+                "  it ended with 9\r\n  so many can be read: 1 error 777, 80000\r\n  a read: 1 error 777, then 1 error 0 count 80000, from `a` to `a`\r\n",
+                "  it ended with 7\r\n  so many can be read: 0 error 109, 777\r\n  a read: 0 error 109\r\n",
+            ],
+        ],
+    )
+}
 const MORE_ABOUT_THEM: [(&str, &str); 5] = [
     ("a", "nobody has come"),
     ("g", "somebody has come and written 5 bytes"),
@@ -2194,58 +2503,15 @@ fn more_of_them_is_as_on_windows(letter: &'static str) {
 fn a_pipe_with_a_name_is_made_as_on_windows() {
     pipes_are_as_on_windows("m", &[])
 }
-/// Who may come to one, who waits for one, and what each side hears when the other goes. A read or a write with an `OVERLAPPED` says that nobody has written it,
-/// and so there are never any bytes.
+/// Who may come to one, who waits for one, and what each side hears when the other goes.
 #[test]
 fn somebody_comes_to_a_pipe_as_on_windows() {
-    const READS: &str =
-        "  a read: 0 error 1\r\n  once more: 0 error 1\r\n  a read of 0 bytes: 0 error 1\r\n";
-    const NOTHING_IS_LEFT: &str =
-        "  a read: 0 error 109\r\n  once more: 0 error 109\r\n  a read of 0 bytes: 0 error 109\r\n";
-    const FIVE_ARE_LEFT: &str =
-        "  a read: 1 count 5\r\n  once more: 0 error 109\r\n  a read of 0 bytes: 0 error 109\r\n";
-    pipes_are_as_on_windows(
-        "c",
-        &[
-            [READS, NOTHING_IS_LEFT],
-            [READS, NOTHING_IS_LEFT],
-            [
-                "the server writes: 0 error 1\r\n",
-                "the server writes: 1 count 5\r\n",
-            ],
-            [READS, FIVE_ARE_LEFT],
-            [
-                "the other side writes: 0 error 1\r\n",
-                "the other side writes: 1 count 5\r\n",
-            ],
-            [READS, FIVE_ARE_LEFT],
-        ],
-    )
+    pipes_are_as_on_windows("c", &[])
 }
-/// What the calls say of each side. The bytes of it come with an `OVERLAPPED` too. `both_sides_read_and_write` in `pipes.rs` has the numbers with bytes.
+/// What the calls say of each side. A read that waits takes no room here.
 #[test]
 fn a_side_of_a_pipe_is_described_as_on_windows() {
-    pipes_are_as_on_windows(
-        "s",
-        &[
-            [
-                "the server writes 5 bytes: 0 error 1\r\n",
-                "the server writes 5 bytes: 1 count 5\r\n",
-            ],
-            [
-                "left 65536, state 3 end 1\r\n  the other",
-                "left 65531, state 3 end 1\r\n  the other",
-            ],
-            ["there 0, out", "there 5, out"],
-            ["777, 0\r\n", "777, 5\r\n"],
-            ["reads 2: 0 error 1\r\n", "reads 2: 1 count 2\r\n"],
-            ["left 65536", "left 65533"],
-            ["the rest: 0 error 1\r\n", "the rest: 1 count 3\r\n"],
-            ["0 bytes: 0 error 1\r\n", "0 bytes: 0 error 997\r\n"],
-            ["10 bytes: 0 error 1\r\n", "10 bytes: 0 error 997\r\n"],
-            ["left 65536", "left 65526"],
-        ],
-    )
+    pipes_are_as_on_windows("s", &[["left 65536", "left 65526"]])
 }
 /// What a new program finds of its `STARTUPINFOW`: a block of any length, every number and every flag as its maker has given them, and its own file as the title.
 ///
@@ -2286,63 +2552,10 @@ fn a_new_program_finds_its_start_information_as_on_windows() {
         nothing_is_left(machine);
     })
 }
-/// A child gets four pipes with a name, and hears of them in the block for its C library, as libuv does it. It says what it has found into one of them. Its maker reads that with an
-/// `OVERLAPPED`, so nobody sees it here. **But it ends with 5 only if the block is there, and has the length that its maker has said.** It also has to get through all its questions.
+/// A child gets four pipes with a name, and hears of them in the block for its C library, as libuv does it. All of it goes both ways then, until the child has ended.
 #[test]
 fn a_child_has_its_pipes_as_on_windows() {
-    alone(|| {
-        let theirs = part_of("named_pipes", &ABOUT_NAMED_PIPES, "h");
-        let from = theirs.find("  the child: so many").expect("its words");
-        let upto = theirs.find("  the end of its output").expect("their end");
-        let mut theirs = theirs;
-        theirs.replace_range(from..upto, "");
-        let theirs = but_for(
-            theirs.as_bytes(),
-            &[
-                ["5 bytes: 0 error 1\r\n", "5 bytes: 1 count 5\r\n"],
-                [
-                    "says so: in the end 0 error 1 `\0`\r\n",
-                    "says so: in the end 1 count 1 `r`\r\n",
-                ],
-                [
-                    "it answers: in the end 0 error 1\r\n",
-                    "it answers: in the end 1 count 4\r\n",
-                ],
-                ["its output: error 1\r\n", "its output: error 109\r\n"],
-                [
-                    "errors at the end: 0 error 1\r\n",
-                    "errors at the end: 0 error 109\r\n",
-                ],
-                [
-                    "messages at the end: 0 error 1\r\n",
-                    "messages at the end: 0 error 109\r\n",
-                ],
-                [
-                    "its side: 0 error 1\r\n",
-                    "its side: 0 error 997, and it waits\r\n",
-                ],
-                [
-                    "now I haven't: 0 error 1\r\n",
-                    "now I haven't: 0 error 109\r\n",
-                ],
-                ["its side: 0 error 1\r\n", "its side: 1 count 1\r\n"],
-            ],
-        );
-        let machine = machine(1);
-        let its = run(&machine, with_a_word(&NAMED_PIPES, "h"));
-        // The child doesn't wait for its messages here, because nobody has written that. So it may have ended by then or not, and the error is that of one or the other.
-        let but_one = |all: Vec<u8>| -> Vec<String> {
-            let all = String::from_utf8(all).expect("a text");
-            let lines = all.lines().map(str::to_owned);
-            let all: Vec<_> = lines.collect();
-            let is_that = |line: &&String| line.starts_with("  its messages get 4 bytes: ");
-            assert_eq!(all.iter().filter(is_that).count(), 1);
-            all.into_iter().filter(|line| !is_that(&line)).collect()
-        };
-        assert_eq!(but_one(its.stdout.bytes), but_one(theirs));
-        assert_eq!((its.end.how, its.end.code), (How::Exited, 0));
-        nothing_is_left(machine);
-    })
+    pipes_are_as_on_windows("h", &[])
 }
 /// Which names a pipe can have. The list of all pipes can't be opened here (`docs/windows.md`).
 #[test]
@@ -2377,32 +2590,15 @@ fn a_wrong_direction_is_heard_first_as_on_windows() {
 fn a_name_that_comes_again_is_another_one_as_on_windows() {
     more_of_them_is_as_on_windows("n")
 }
-/// Somebody has come and gone, or nobody has come yet. Both programs ask on with an `OVERLAPPED` then, so this ends where they do.
+/// Somebody has come and gone, or nobody has come yet.
 #[test]
 fn a_server_alone_hears_what_windows_says() {
-    alone(|| {
-        let theirs = part_of("named_pipes_more", &MORE_ABOUT_THEM, "a");
-        const NEXT: &str = "nobody has come, and the server waits for somebody\r\n";
-        let (first, _) = theirs.split_once(NEXT).expect("the first part");
-        let theirs = but_for(
-            first.as_bytes(),
-            &[
-                [
-                    "and reads: 0 error 1\r\n",
-                    "and reads: 0 error 997, and it waits\r\n",
-                ],
-                ["writes again: 0 error 1\r\n", "writes again: 1 count 5\r\n"],
-            ],
-        );
-        let machine = machine(1);
-        let its = run(&machine, with_a_word(&NAMED_PIPES_MORE, "a"));
-        let ours = String::from_utf8(its.stdout.bytes).expect("a text");
-        let theirs = String::from_utf8(theirs).expect("a text");
-        // Then it needs a wait with an `OVERLAPPED`, and has none.
-        assert_eq!(ours, theirs + NEXT + "a wait is missing: error 1\r\n");
-        assert_eq!((its.end.how, its.end.code), (How::Exited, 9));
-        nothing_is_left(machine);
-    })
+    more_of_them_is_as_on_windows("a")
+}
+/// The other side has written, and goes.
+#[test]
+fn a_server_hears_that_the_other_has_gone_as_on_windows() {
+    more_of_them_is_as_on_windows("g")
 }
 /// The part of `child_ends.exe` with this letter, as far as `which` takes it. It also starts itself.
 fn child_ends(machine: &Machine, letter: &str, which: fn(&str) -> String) -> [String; 2] {

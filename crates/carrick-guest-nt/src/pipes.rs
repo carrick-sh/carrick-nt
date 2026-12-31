@@ -9,6 +9,10 @@
 use crate::{
     budget::{Amount, Taken},
     door::{Early, not_copied},
+    going_on::{
+        Record,
+        ours::{AllGoing, Whose, cancel as cancel_operations},
+    },
     nt::NtThread,
     objects::{Object, Room},
     pipe_names::{Door, Gated, Inside, Server, Side},
@@ -18,16 +22,20 @@ use crate::{
 };
 use carrick_arch::{Arch, PAGE, Pages};
 use carrick_kernel::{
-    Cx, StreamEnd, Thread, lookout,
+    Cx, Kinds, StreamEnd, Thread, lookout,
+    operations::{AllOperations, Side as OpSide},
     pipe::{Awaits, Begins, Counts, End, Pipe, Pipes, Reader, There, Writer},
 };
-use carrick_mem::{AccessError, Held, Pool, Pooled, Ref, Sys, Transfer, UserRange};
+use carrick_mem::{AccessError, Held, Pool, Pooled, Ref, Sys, TakeError, Transfer, UserRange};
 use carrick_nt_abi::{NtHandle, NtStatus};
-use carrick_sync::{At, Drain, Ended, Gate, Law, Level, Locked, ObjectL, State, Until, wait_any};
-use carrick_wire::{must, stop, wrong};
+use carrick_sync::{
+    At, Drain, Ended, Gate, Law, Level, Locked, ObjectL, State, Top, Until, wait_any,
+};
+use carrick_wire::{low_half, must, stop, wrong};
 use core::pin::pin;
 
 mod call;
+pub(crate) mod going;
 pub(crate) use call::By;
 use call::{Calls, Cancels, How, In, Next, Writes};
 #[cfg(test)]
@@ -110,26 +118,57 @@ impl<S: Sys> Pooled for Between<S> {
 pub(crate) struct ReadEnd<S: Sys> {
     between: Ref<Between<S>>,
     pipe: Reader<S>,
+    /// For what goes on after its call. `None` for a pipe without a name, where nothing does.
+    side: Option<Ref<OpSide<S>>>,
 }
 impl<S: Sys> Pooled for ReadEnd<S> {
     /// First our own state, because a write that the core's pipe wakes looks there.
     fn last(&mut self, at: &mut At<'_, Drain>) {
         (self.between.written).with(at, |its, _| its.0.nobody_reads());
-        self.pipe.close(at)
+        match self.side.take() {
+            // What waits there is over, and then the side closes the pipe's end by itself.
+            Some(side) => OpSide::the_last_handle_goes(side, at),
+            None => self.pipe.close(at),
+        }
     }
 }
 /// All handles for writing to one.
 pub(crate) struct WriteEnd<S: Sys> {
     between: Ref<Between<S>>,
     pipe: Writer<S>,
+    /// As above.
+    side: Option<Ref<OpSide<S>>>,
 }
 impl<S: Sys> Pooled for WriteEnd<S> {
     fn last(&mut self, at: &mut At<'_, Drain>) {
-        self.pipe.close(at)
+        match self.side.take() {
+            Some(side) => OpSide::the_last_handle_goes(side, at),
+            None => self.pipe.close(at),
+        }
     }
 }
 
+impl<S: Sys> Between<S> {
+    /// An operation that goes on by itself has read so many. A write that waits in its call may be over by that.
+    ///
+    /// Bare: a count of bytes.
+    pub(crate) fn are_read<H: Level>(&self, at: &mut At<'_, H>, bytes: u64) {
+        self.written.with(at, |its, _| its.0.are_read(bytes))
+    }
+    /// The same for what one has written.
+    ///
+    /// Bare: a count of bytes.
+    pub(crate) fn are_put<H: Level>(&self, at: &mut At<'_, H>, bytes: u64) {
+        self.written.with(at, |its, _| its.0.are_put(bytes))
+    }
+}
 impl<S: Sys> ReadEnd<S> {
+    pub(crate) fn side(&self) -> Option<&Ref<OpSide<S>>> {
+        self.side.as_ref()
+    }
+    pub(crate) fn between(&self) -> &Ref<Between<S>> {
+        &self.between
+    }
     /// How many bytes are there to read.
     ///
     /// Bare: a count of bytes.
@@ -156,6 +195,12 @@ where
     }
 }
 impl<S: Sys> WriteEnd<S> {
+    pub(crate) fn side(&self) -> Option<&Ref<OpSide<S>>> {
+        self.side.as_ref()
+    }
+    pub(crate) fn between(&self) -> &Ref<Between<S>> {
+        &self.between
+    }
     /// How many bytes nobody has read yet.
     ///
     /// Bare: a count of bytes.
@@ -183,20 +228,33 @@ pub(crate) struct AllPipes<S: Sys> {
     pub(crate) insides: Pool<Inside<S>>,
     pub(crate) servers: Pool<Server<S>>,
     pub(crate) gates: Pool<Gated<S>>,
+    pub(crate) going: AllGoing<S>,
 }
 impl<S: Sys> AllPipes<S> {
-    pub(crate) fn new() -> Self {
+    #[expect(
+        clippy::large_stack_frames,
+        reason = "once, before any program runs: a kernel that uses too much of a stack doesn't pass its audit"
+    )]
+    pub(crate) fn new(kinds: &Kinds<S>, at: &mut At<'_, Top>) -> Result<Self, TakeError> {
+        Ok(Self::with(AllGoing::new(kinds, at)?))
+    }
+    #[expect(
+        clippy::large_stack_frames,
+        reason = "once, before any program runs: a kernel that uses too much of a stack doesn't pass its audit"
+    )]
+    fn with(going: AllGoing<S>) -> Self {
         AllPipes {
+            going,
             pipes: Pipes::default(),
-            between: Pool::new::<S>(),
-            readers: Pool::new::<S>(),
-            writers: Pool::new::<S>(),
-            endings: Pool::new::<S>(),
-            sides: Pool::new::<S>(),
-            doors: Pool::new::<S>(),
-            insides: Pool::new::<S>(),
-            servers: Pool::new::<S>(),
-            gates: Pool::new::<S>(),
+            between: const { Pool::new::<S>() },
+            readers: const { Pool::new::<S>() },
+            writers: const { Pool::new::<S>() },
+            endings: const { Pool::new::<S>() },
+            sides: const { Pool::new::<S>() },
+            doors: const { Pool::new::<S>() },
+            insides: const { Pool::new::<S>() },
+            servers: const { Pool::new::<S>() },
+            gates: const { Pool::new::<S>() },
         }
     }
     fn ending(&'static self, cx: &mut Cx<'_, S>) -> Result<Ref<Ending<S>>, Early> {
@@ -272,7 +330,7 @@ where
     } else {
         A_PIPE
     })?;
-    let (reads, writes) = new(cx, &me.process.kind.pipes, size, taken)?;
+    let (reads, writes) = new(cx, &me.process.kind.pipes, size, taken, None)?;
     let (reads, writes) = (Object::ReadEnd(reads), Object::WriteEnd(writes));
     let [first, second] = rooms;
     let handles = me.process.handles.with(&mut cx.at, |all, _| {
@@ -291,6 +349,7 @@ pub(crate) fn new<S: Sys>(
     all: &'static AllPipes<S>,
     size: Size,
     taken: Taken<S>,
+    operations: Option<&'static AllOperations<S>>,
 ) -> Result<BothEnds<S>, Early> {
     let by = cx.process().container().tally().clone();
     let (reader, writer) = all.pipes.open(&mut cx.at, size.room(), &by)?;
@@ -305,13 +364,20 @@ pub(crate) fn new<S: Sys>(
         _taken: taken,
     };
     let between = Ref::new(&mut cx.at, &all.between, between)?;
+    let (mut read_side, mut write_side) = (None, None);
+    if let Some(all) = operations {
+        read_side = Some(OpSide::reads(&mut cx.at, all, &reader)?);
+        write_side = Some(OpSide::writes(&mut cx.at, all, &writer)?);
+    }
     let reads = ReadEnd {
         between: between.clone(),
         pipe: reader,
+        side: read_side,
     };
     let writes = WriteEnd {
         between,
         pipe: writer,
+        side: write_side,
     };
     let reads = Ref::new(&mut cx.at, &all.readers, reads)?;
     let writes = Ref::new(&mut cx.at, &all.writers, writes)?;
@@ -585,11 +651,30 @@ pub(crate) fn cancel<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) 
 where
     <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
 {
-    let [handle, ..] = call.first;
+    let [handle, record, only_mine, _] = call.first;
     let handle = NtHandle::from_raw(handle);
     let nothing = NtStatus::STATUS_NOT_FOUND;
     let object = (me.process.handles).with(&mut cx.at, |all, _| all.get(handle))?;
+    if low_half(only_mine) != 0 {
+        let whose = Whose::ThisThread(me.number);
+        return match cancels_what_goes_on(cx, me, object, None, whose) {
+            // `CancelIo` says yes also if there was nothing (`pipe_operations.json`).
+            Err(Early::Refused(NtStatus::STATUS_NOT_FOUND)) => Ok(()),
+            other => other,
+        };
+    }
+    if record != 0 {
+        let record = Some(Record(record));
+        return cancels_what_goes_on(cx, me, object, record, Whose::TheProgram);
+    }
+    let mut is_one = false;
+    if let Object::Named(its) = &object
+        && its.handled().goes_on
+    {
+        is_one = cancel_operations(cx, me, its.clone(), None, Whose::TheProgram)?
+    }
     match &object {
+        Object::Named(its) if is_one && its.listens(&mut cx.at) => return Ok(()),
         // Somebody may wait at its door, and nobody can end that yet.
         Object::Named(its) if its.listens(&mut cx.at) => return Err(Early::Unwritten),
         Object::ReadEnd(_) | Object::WriteEnd(_) | Object::Named(_) => {}
@@ -616,7 +701,43 @@ where
         ends,
     );
     drop(kept);
-    its
+    match its {
+        Err(Early::Refused(NtStatus::STATUS_NOT_FOUND)) if is_one => Ok(()),
+        other => other,
+    }
+}
+/// `CancelIoEx` with a record, and `CancelIo`. They are only for what goes on after its call.
+fn cancels_what_goes_on<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    object: Object<S>,
+    record: Option<Record>,
+    whose: Whose,
+) -> Result<(), Early> {
+    let is_one = match object {
+        Object::Named(its) if its.handled().goes_on => {
+            cancel_operations(cx, me, its, record, whose)?
+        }
+        // Nothing goes on there.
+        Object::Named(_)
+        | Object::ReadEnd(_)
+        | Object::WriteEnd(_)
+        | Object::File(_)
+        | Object::Nothing(_) => false,
+        Object::Input(_) | Object::Output(_) => return Err(Early::Unwritten),
+        Object::Waitable(..)
+        | Object::Process(..)
+        | Object::Thread(..)
+        | Object::Port(_)
+        | Object::Job(_) => {
+            return Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH.into());
+        }
+    };
+    if is_one {
+        Ok(())
+    } else {
+        Err(NtStatus::STATUS_NOT_FOUND.into())
+    }
 }
 /// It has the ends no more while it waits.
 fn cancels_at<S: Sys>(

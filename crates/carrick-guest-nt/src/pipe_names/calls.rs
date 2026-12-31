@@ -11,7 +11,7 @@ use crate::{
     door::{Early, index_of, not_copied, probe_writable, range, says_status},
     nt::NtThread,
     objects::{Object, Room},
-    pipes::Size,
+    pipes::{self, Size, going},
     regs::{AskedRegs, Call, NtRegs},
     stops::Over,
 };
@@ -99,7 +99,7 @@ impl From<NotFree<Over>> for Early {
 }
 
 type Answers<S> = fn(&mut Cx<'_, S>, &NtThread<S>, &Call) -> Result<(), Early>;
-/// The calls that are only for pipes with a name. A function of its own, because a kernel's stack is short.
+/// The calls that are only for pipes, most of them for those with a name. A function of its own, because a kernel's stack is short.
 #[inline(never)]
 pub(crate) fn asked<S: Sys>(
     cx: &mut Cx<'_, S>,
@@ -110,10 +110,12 @@ pub(crate) fn asked<S: Sys>(
 where
     <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
 {
-    let all: [(NtServiceId, Answers<S>); 6] = [
+    let all: [(NtServiceId, Answers<S>); 8] = [
         (NtServiceId::MakesNamedPipe, make),
         (NtServiceId::OpensNamedPipe, open),
         (NtServiceId::MeetsAtPipe, meet),
+        (NtServiceId::SetsModes, going::has_modes),
+        (NtServiceId::CancelsCall, pipes::cancel),
         (NtServiceId::WaitsForPipe, wait_for),
         (NtServiceId::TellsPipe, tell),
         (NtServiceId::LooksIntoPipe, look_into),
@@ -224,13 +226,17 @@ fn named<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, handle: u64) -> Result<Si
         | Object::WriteEnd(_) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
     }
 }
-/// `ConnectNamedPipe` without a record: until somebody has come.
+/// `ConnectNamedPipe`: until somebody has come. With the address of a record, an event and what comes with the packet, it goes on after the call.
 fn meet<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) -> Result<(), Early>
 where
     <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
 {
-    let [handle, ..] = call.first;
+    let [handle, record, ..] = call.first;
     match named(cx, me, handle)? {
+        its @ Sided::Server(_) if record != 0 && its.listens(&mut cx.at) => {
+            going::meet(cx, me, its, call)
+        }
+        Sided::Server(server) if record != 0 && !server.handled().goes_on => Err(Early::Unwritten),
         Sided::Server(server) => Ok(waits_at_the_door(cx, me.stops(), server)?),
         // Nobody has asked Windows.
         Sided::Comer(..) => Err(Early::Unwritten),

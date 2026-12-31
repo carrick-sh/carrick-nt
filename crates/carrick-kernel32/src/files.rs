@@ -3,7 +3,7 @@
 //! What a path means and what a program wants of a file is in `carrick-nt-user`, where it can be tested. Here are the calls.
 use crate::{
     carrick_tell_handle, gives, marked, pipes::open_pipe, process, says, taken, text, NtReadFile,
-    SetEvent, SetLastError,
+    ResetEvent, SetEvent, SetLastError, WaitForSingleObject,
 };
 use carrick_nt_abi::{
     file::{FOLDER, READ_ONLY},
@@ -306,6 +306,21 @@ pub struct Overlapped {
     from: u64,
     event: NtHandle,
 }
+impl Overlapped {
+    /// The event, as the program has it there, and what a packet brings: this record. "The low-order bit" of the event says that none comes.
+    pub(crate) unsafe fn tells(at: *mut Overlapped) -> (NtHandle, GuestVa) {
+        let event = taken(&raw const (*at).event);
+        let packet = if event.as_u64() & 1 == 0 {
+            GuestVa::new(at as u64)
+        } else {
+            GuestVa::NULL
+        };
+        (event, packet)
+    }
+    pub(crate) fn block(at: *mut Overlapped) -> *mut IoStatusBlock {
+        at.cast()
+    }
+}
 /// A read that says from where. It's done when it comes back, also for a file that needn't wait: the bytes are all there.
 pub(crate) unsafe fn read_from(
     file: NtHandle,
@@ -341,7 +356,9 @@ pub(crate) unsafe fn read_from(
     }
     says(status)
 }
-/// How a read has gone that needn't wait. All of ours are done when they come back.
+/// How a read, a write or a wait for somebody has gone. If it still goes on, that is an error, or this waits for its event. Whoever has given it no event can't wait.
+///
+/// Who calls it: libuv, for its own side of a stream to a child, and Go's `internal/poll`.
 ///
 /// Citations:
 /// - Microsoft Learn: GetOverlappedResult function
@@ -353,9 +370,33 @@ pub unsafe extern "system" fn GetOverlappedResult(
     _file: NtHandle,
     at: *const Overlapped,
     count: *mut u32,
-    _waits: i32,
+    waits: i32,
 ) -> i32 {
-    let block = taken(&raw const (*at).block);
+    let mut block = taken(&raw const (*at).block);
+    while block.status == NtStatus::STATUS_PENDING && waits != 0 {
+        let event = NtHandle::from_raw(taken(&raw const (*at).event).as_u64() & !1);
+        if event.is_null() {
+            // It would be told by the handle itself, and here nobody can wait for that.
+            return says(NtStatus::STATUS_NOT_IMPLEMENTED);
+        }
+        if WaitForSingleObject(event, u32::MAX) == u32::MAX {
+            return 0;
+        }
+        block = taken(&raw const (*at).block);
+        if block.status == NtStatus::STATUS_PENDING {
+            // The event was set for something else, such as the operation before this one: its status is there first, and then its event. So this waits
+            // once more. The end of this one may come just now, and then its event stays set.
+            ResetEvent(event);
+            block = taken(&raw const (*at).block);
+            if block.status != NtStatus::STATUS_PENDING {
+                SetEvent(event);
+            }
+        }
+    }
+    if block.status == NtStatus::STATUS_PENDING {
+        SetLastError(Win32Error::IO_INCOMPLETE);
+        return 0;
+    }
     gives(count, block.information as u32);
     let is_done = says(block.status);
     if is_done != 0 {

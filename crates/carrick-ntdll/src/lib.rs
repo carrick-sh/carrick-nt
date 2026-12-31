@@ -329,10 +329,12 @@ services! {
     carrick_keep_folder(_path: GuestVa, _units: u64) = KeepsFolder;
     /// What the process has used until now: where a [`ProcessUse`](carrick_nt_abi::ProcessUse) goes.
     carrick_tell_use(_to: GuestVa) = TellsUse;
-    /// `CancelIoEx`, for whatever its thread does with this handle's end of a pipe.
-    carrick_cancel(_handle: NtHandle) = CancelsCall;
-    /// `ConnectNamedPipe`: until somebody has come.
-    carrick_meet_at_pipe(_server: NtHandle) = MeetsAtPipe;
+    /// `SetFileCompletionNotificationModes`: a handle, and the modes.
+    carrick_set_modes(_handle: NtHandle, _modes: u32) = SetsModes;
+    /// `CancelIoEx`, for whatever its thread does with this handle's end of a pipe, and `CancelIo`: a record or null, and whether it's only for this thread's.
+    carrick_cancel(_handle: NtHandle, _record: GuestVa, _only_mine: u32) = CancelsCall;
+    /// `ConnectNamedPipe`: until somebody has come. Where its status block lies, or null, its event, and whether a packet comes.
+    carrick_meet_at_pipe(_server: NtHandle, _block: GuestVa, _event: NtHandle, _packet: u32) = MeetsAtPipe;
     /// `WaitNamedPipeW`: a pipe's name, how many units it has, and a time, or 0 for the name's own.
     carrick_wait_for_pipe(_name: GuestVa, _units: u64, _milliseconds: u32) = WaitsForPipe;
     /// `Sleep`.
