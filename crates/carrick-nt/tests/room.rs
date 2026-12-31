@@ -7,7 +7,9 @@ mod ours;
 use carrick::{LaunchSpec, Machine, Output, Running, Stdio};
 use carrick_arch::{PAGE, Rights};
 use carrick_nt::Folder;
-use carrick_nt_abi::{FileRights, NtServiceId, NtStatus, OpenOptions};
+use carrick_nt_abi::{
+    FileRights, GuestVa, NewNamedPipe, NtServiceId, NtStatus, OpenOptions, PipeRights,
+};
 use carrick_nt_payload::{Lie, Part, Region, Stretch};
 use carrick_wire::bytes_of;
 use common::*;
@@ -389,6 +391,51 @@ fn the_packets_of_all_ports_have_a_limit() {
             (rest + 1, FULL),
         ];
         assert_eq!(all, says, "so many packets fit");
+        nothing_is_left(machine);
+    })
+}
+
+/// Waits for somebody at one server's side, each of which goes on after its call. Each is a record, so they end where all records do, and before the next one has
+/// begun. All of them go with the last handle, and then there is as much room as before.
+#[test]
+fn operations_that_go_on_have_a_limit() {
+    alone(|| {
+        /// A handle, both sides, their ends, the door, and what each side knows of its operations.
+        const A_PIPE: u64 = 19;
+        const LEFT: u64 = MOST - AT_FIRST - A_PIPE;
+        let machine = machine(1);
+        let new = NewNamedPipe {
+            name: GuestVa::new(LIST + size_of::<NewNamedPipe>() as u64),
+            units: 1,
+            rights: PipeRights::TO_READ.with(PipeRights::TO_WRITE),
+            goes_on: 1,
+            is_first: 1,
+            most: 0,
+            patience: 50,
+            to_server: 0,
+            from_server: 0,
+            unused: 0,
+        };
+        let list = [bytes_of(&new), &[b'a', 0]].concat();
+        let make = Step::of(asks(NtServiceId::MakesNamedPipe, [LIST]));
+        let meet = asks(NtServiceId::MeetsAtPipe, [FIRST, BLOCKS + 0x400, 0, 0]);
+        let steps = [
+            make,
+            copies(),
+            closes(FIRST + 4, LEFT),
+            // Each says that it goes on, and that is no success.
+            Step::of(meet).times(LEFT).goes_on(),
+            Step::of(meet),
+            closes(FIRST, 1),
+            make,
+            Step::of(meet).times(LEFT).goes_on(),
+        ];
+        let all = goes_through(&machine, &steps, &list);
+        let go_on = (LEFT, NtStatus::STATUS_PENDING);
+        assert_eq!(all[1], (LEFT, FULL), "so many records are free");
+        assert_eq!(all[3], go_on, "so many operations go on");
+        assert_eq!(all[4], (0, FULL), "one more has begun");
+        assert_eq!(all[7], go_on, "there is room again");
         nothing_is_left(machine);
     })
 }

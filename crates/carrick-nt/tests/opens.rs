@@ -1035,7 +1035,7 @@ code!(
     "mov edx, 0x80100000",
     "lea r8, [rbx + 0x20]",
     "lea r9, [rbx + 0x110]",
-    "mov eax, 93",
+    "mov eax, 94",
     "syscall",
     "mov edx, 1",
     "test eax, eax",

@@ -163,6 +163,8 @@ pub(crate) enum Next<E> {
     PutsAtOnce,
     /// Until [`Writes::is_over`] or a cancel.
     Waits,
+    /// It counts what is in the pipe, and says that to [`Writes::has_counted`].
+    Counts,
     Over(How, Option<E>),
 }
 /// The writing end.
@@ -180,6 +182,8 @@ pub(crate) struct Writes<W, E> {
     how_far: In,
     /// Once so far is read, this write is over. It never changes during a call: once it's reached, it stays so.
     over_at: Place,
+    /// Somebody has read, and nobody knows how much. The next step of a call counts what is left.
+    is_unsure: bool,
 }
 impl<W: Clone, E: Clone> Writes<W, E> {
     /// Bare: a count of bytes.
@@ -196,6 +200,7 @@ impl<W: Clone, E: Clone> Writes<W, E> {
             nobody_reads: false,
             how_far: In::Some,
             over_at: Place::START,
+            is_unsure: false,
         }
     }
     /// Says no if nobody reads any more. Then there is no call.
@@ -225,6 +230,27 @@ impl<W: Clone, E: Clone> Writes<W, E> {
             self.read = self.read.after(bytes)
         }
     }
+    /// An operation that no call waits for has put so many into the pipe. If a write that waits has begun before this is said, that one may be over early, and
+    /// never late.
+    ///
+    /// Bare: a count of bytes.
+    pub(crate) fn are_put(&mut self, bytes: u64) {
+        self.put = self.put.after(bytes)
+    }
+    /// A read has gone with its program before anybody was told of its end, and it may have taken some bytes along.
+    pub(crate) fn may_be_read(&mut self) {
+        self.is_unsure = true
+    }
+    pub(crate) fn is_unsure(&self) -> bool {
+        self.is_unsure
+    }
+    /// So many are in the pipe, of all that has ever been put there. A write that has gone without a word isn't in our numbers. Then this says too little for as long as its
+    /// bytes are there, and once the pipe is empty it's right.
+    ///
+    /// Bare: both count bytes, and `put` is what this call has put into the pipe.
+    pub(crate) fn has_counted(&mut self, put: u64, left: u64) {
+        self.read = self.read.max(self.put.after(put).before(left))
+    }
     pub(crate) fn nobody_reads(&mut self) {
         self.nobody_reads = true
     }
@@ -237,6 +263,9 @@ impl<W: Clone, E: Clone> Writes<W, E> {
     /// Bare: `put` counts the bytes that it has put into the pipe.
     pub(crate) fn goes_on(&mut self, how_far: In, put: u64) -> Next<E> {
         self.how_far = how_far;
+        if core::mem::take(&mut self.is_unsure) {
+            return Next::Counts;
+        }
         let reached = self.read >= self.over_at;
         let how = match how_far {
             In::All if reached => How::Done,

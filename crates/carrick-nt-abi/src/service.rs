@@ -164,7 +164,8 @@ pub enum NtServiceId {
     TellsUse = 63,
     /// A pipe: how many bytes may be left to read as a write ends, or 0. It gives back a handle for reading, and one for writing.
     MakesPipe = 64,
-    /// What another thread does with this handle's end ends early (`CancelIoEx`).
+    /// What another thread does with this handle's end ends early (`CancelIoEx`), and what goes on there after its call. The handle, which record names that, or 0 for all,
+    /// and whether only what this thread has begun is meant (`CancelIo`).
     CancelsCall = 65,
     /// Our own: a handle of a program. Its number, and which rights the handle has (`OpenProcess`).
     OpensProcess = 66,
@@ -200,7 +201,7 @@ pub enum NtServiceId {
     MakesNamedPipe = 79,
     /// Our own: comes to such a pipe (`CreateFileW`). Where its name is, how many units that has, the handle's [rights](crate::PipeRights), and whether reads and writes may go on after their calls. It gives back a handle.
     OpensNamedPipe = 80,
-    /// Our own: waits until somebody has come to a server's side (`ConnectNamedPipe`). Its handle.
+    /// Our own: waits until somebody has come to a server's side (`ConnectNamedPipe`). Its handle. If it may go on after the call, also where its status block lies, an event or 0, and whether a packet comes.
     MeetsAtPipe = 81,
     /// Our own: waits until a pipe of this name is free (`WaitNamedPipeW`). Where the name is, how many units it has, and a time in milliseconds, or 0 for the name's own.
     WaitsForPipe = 82,
@@ -224,9 +225,11 @@ pub enum NtServiceId {
     TellsMaker = 91,
     /// Our own: a port hears of what goes on at a handle (`CreateIoCompletionPort`). The handle, the port's, and a key that comes with each packet.
     BindsToPort = 92,
+    /// Our own: how a handle tells the ends of what goes on there (`SetFileCompletionNotificationModes`). The handle, and a bit for each mode.
+    SetsModes = 93,
     /// `NtCreateFile`: opens a file or a folder below the handle of a folder. Where the handle goes, the [rights](crate::FileRights), where an [`ObjectAttributes`](crate::ObjectAttributes) is, and
     /// where the status block goes. The others lie on the stack.
-    NtCreateFile = 93,
+    NtCreateFile = 94,
 }
 
 impl NtServiceId {
@@ -326,7 +329,8 @@ impl NtServiceId {
             90 => Some(Self::IsInJob),
             91 => Some(Self::TellsMaker),
             92 => Some(Self::BindsToPort),
-            93 => Some(Self::NtCreateFile),
+            93 => Some(Self::SetsModes),
+            94 => Some(Self::NtCreateFile),
             _ => None,
         }
     }
@@ -433,7 +437,8 @@ impl fmt::Debug for NtServiceId {
             Self::IsInJob => write!(f, "IsInJob (90)"),
             Self::TellsMaker => write!(f, "TellsMaker (91)"),
             Self::BindsToPort => write!(f, "BindsToPort (92)"),
-            Self::NtCreateFile => write!(f, "NtCreateFile (93)"),
+            Self::SetsModes => write!(f, "SetsModes (93)"),
+            Self::NtCreateFile => write!(f, "NtCreateFile (94)"),
         }
     }
 }
@@ -533,6 +538,7 @@ impl fmt::Display for NtServiceId {
             Self::IsInJob => write!(f, "IsInJob"),
             Self::TellsMaker => write!(f, "TellsMaker"),
             Self::BindsToPort => write!(f, "BindsToPort"),
+            Self::SetsModes => write!(f, "SetsModes"),
             Self::NtCreateFile => write!(f, "NtCreateFile"),
         }
     }

@@ -1,9 +1,9 @@
 //! A program's own pipes, and those that have a name. What their names and flags mean is in `carrick-nt-user`, where it can be tested.
 use crate::{
-    files::{done, or_says, with_whole, yes, CreateFileW},
+    files::{count_at, done, or_says, with_whole, yes, CreateFileW, Overlapped},
     gives, has_place, marked, says, text,
     texts::wide,
-    SetLastError,
+    NtReadFile, NtWriteFile, SetLastError,
 };
 use carrick_nt_abi::{
     GuestVa, IoStatusBlock, NewNamedPipe, NtHandle, NtStatus, PipeRights, Win32Error,
@@ -13,7 +13,8 @@ use carrick_nt_user::{Coming, Making, PipeName};
 #[link(name = "ntdll", kind = "raw-dylib")]
 unsafe extern "system" {
     fn carrick_make_pipe(size: u32, to: *mut [NtHandle; 2]) -> NtStatus;
-    fn carrick_cancel(handle: NtHandle) -> NtStatus;
+    fn carrick_set_modes(handle: NtHandle, modes: u32) -> NtStatus;
+    fn carrick_cancel(handle: NtHandle, record: GuestVa, only_mine: u32) -> NtStatus;
     fn carrick_make_named_pipe(new: *const NewNamedPipe, to: *mut [u64; 2]) -> NtStatus;
     fn carrick_open_named_pipe(
         name: *const u16,
@@ -22,7 +23,12 @@ unsafe extern "system" {
         goes_on: u32,
         to: *mut NtHandle,
     ) -> NtStatus;
-    fn carrick_meet_at_pipe(server: NtHandle) -> NtStatus;
+    fn carrick_meet_at_pipe(
+        server: NtHandle,
+        block: GuestVa,
+        event: NtHandle,
+        packet: u32,
+    ) -> NtStatus;
     fn carrick_wait_for_pipe(name: *const u16, units: u64, milliseconds: u32) -> NtStatus;
     fn carrick_tell_pipe(pipe: NtHandle, to: *mut [u64; 2]) -> NtStatus;
     fn carrick_look_into_pipe(pipe: NtHandle, to: *mut u64) -> NtStatus;
@@ -67,7 +73,7 @@ pub unsafe extern "system" fn CreatePipe(
 ///
 /// Who calls it: a Go program, for each pipe that it closes.
 ///
-/// `overlapped` would name one of several that go on behind their threads' backs. There are none, so whoever names one hears that nobody has written that.
+/// Of what goes on after its call, that is what has this record, or all of the program's if there is none. Nobody waits here until those are over.
 ///
 /// Citations:
 /// - Microsoft Learn: CancelIoEx function
@@ -76,11 +82,36 @@ pub unsafe extern "system" fn CreatePipe(
 /// It touches nothing of the program's.
 #[no_mangle]
 pub unsafe extern "system" fn CancelIoEx(handle: NtHandle, overlapped: GuestVa) -> i32 {
-    says(if overlapped.is_null() {
-        carrick_cancel(handle)
-    } else {
-        NtStatus::STATUS_NOT_IMPLEMENTED
-    })
+    says(carrick_cancel(handle, overlapped, 0))
+}
+/// The same for all that this thread has begun and that goes on. It says yes also if there is nothing.
+///
+/// Who calls it: libuv, if it can't go on with a socket (`uv__tcp_try_cancel_reqs` in `deps/uv/src/win/tcp.c` in Node v26.15.1).
+///
+/// Citations:
+/// - Microsoft Learn: CancelIo function
+///
+/// # Safety
+/// It touches nothing of the program's.
+#[no_mangle]
+pub unsafe extern "system" fn CancelIo(handle: NtHandle) -> i32 {
+    says(carrick_cancel(handle, GuestVa::NULL, 1))
+}
+/// How a handle tells what is over: with 1, a call that is over at once brings no packet. With 2, nobody waits for the handle itself, and here nobody ever can.
+///
+/// Who calls it: Go, for each pipe that may go on (`(*FD).Init` in `internal/poll/fd_windows.go`, Go 1.25.5).
+///
+/// Citations:
+/// - Microsoft Learn: SetFileCompletionNotificationModes function
+///
+/// # Safety
+/// It touches nothing of the program's.
+#[no_mangle]
+pub unsafe extern "system" fn SetFileCompletionNotificationModes(
+    handle: NtHandle,
+    modes: u8,
+) -> i32 {
+    says(carrick_set_modes(handle, modes.into()))
 }
 
 /// Room for the longest name of a pipe with all that is before it, and a zero.
@@ -250,21 +281,27 @@ pub(crate) unsafe fn open_pipe(
 
 /// Waits until somebody has come to a server's side of a pipe. If they had come before, that is an error, and all is well.
 ///
-/// With an `OVERLAPPED` it would go on after the call. Nobody has written that yet.
+/// With an `OVERLAPPED` it goes on after the call, if the pipe was made for that.
 ///
-/// Who calls it: libuv, for each stream between a program and its child (`uv__create_pipe_pair` in `deps/uv/src/win/pipe.c` in Node v26.15.1).
+/// Who calls it: libuv, for each stream between a program and its child (`uv__create_pipe_pair` in `deps/uv/src/win/pipe.c` in Node v26.15.1), and with a record for each server
+/// (`uv__pipe_queue_accept`).
 ///
 /// Citations:
 /// - Microsoft Learn: ConnectNamedPipe function
 ///
 /// # Safety
-/// It touches nothing of the program's.
+/// The record has to be there until its end, or it's null.
 #[no_mangle]
-pub unsafe extern "system" fn ConnectNamedPipe(server: NtHandle, overlapped: GuestVa) -> i32 {
-    says(if overlapped.is_null() {
-        carrick_meet_at_pipe(server)
+pub unsafe extern "system" fn ConnectNamedPipe(
+    server: NtHandle,
+    overlapped: *mut Overlapped,
+) -> i32 {
+    or_goes_on(if overlapped.is_null() {
+        carrick_meet_at_pipe(server, GuestVa::NULL, NtHandle::NULL, 0)
     } else {
-        NtStatus::STATUS_NOT_IMPLEMENTED
+        let (event, packet) = Overlapped::tells(overlapped);
+        let block = GuestVa::new(overlapped as u64);
+        carrick_meet_at_pipe(server, block, event, (!packet.is_null()).into())
     })
 }
 /// Waits until a pipe of this name is free. It takes none, so somebody else may be faster.
@@ -301,19 +338,46 @@ unsafe fn how_it_is(pipe: NtHandle) -> (NtStatus, [u32; 10]) {
     let status = NtQueryInformationFile(pipe, &mut block, its.as_mut_ptr(), 40, CLASS);
     (status, its)
 }
-/// What `WriteFile` says to an `OVERLAPPED` for a pipe with a name. `None` if the handle is another one.
-///
-/// Nobody has written such a write. If it only wrote, the program would wait for an event that nobody sets.
-pub(crate) unsafe fn write_with_a_record(handle: NtHandle) -> Option<NtStatus> {
-    const LISTENS: u32 = 2;
-    const IS_CLOSING: u32 = 4;
-    let (status, its) = how_it_is(handle);
-    let [.., state, _] = its;
-    (status == NtStatus::STATUS_SUCCESS).then_some(match state {
-        LISTENS => NtStatus::STATUS_PIPE_LISTENING,
-        IS_CLOSING => NtStatus::STATUS_PIPE_CLOSING,
-        _ => NtStatus::STATUS_NOT_IMPLEMENTED,
-    })
+/// Whether this is a side of a pipe with a name. Only there a read or a write can go on after its call.
+pub(crate) unsafe fn has_a_name(handle: NtHandle) -> bool {
+    how_it_is(handle).0 == NtStatus::STATUS_SUCCESS
+}
+/// Which way the bytes go, and where they are.
+pub(crate) enum Does {
+    Reads(*mut u8),
+    Writes(*const u8),
+}
+/// A read or a write that may go on after its call. The kernel says how it ends, in the record.
+pub(crate) unsafe fn goes_on(
+    pipe: NtHandle,
+    does: Does,
+    len: u32,
+    count: *mut u32,
+    at: *mut Overlapped,
+) -> i32 {
+    let (event, packet) = Overlapped::tells(at);
+    let block = Overlapped::block(at);
+    let none = GuestVa::NULL;
+    let key = core::ptr::null();
+    let status = match does {
+        Does::Reads(to) => NtReadFile(pipe, event, none, packet, block, to, len, none, key),
+        Does::Writes(from) => NtWriteFile(pipe, event, none, packet, block, from, len, none, key),
+    };
+    if !count.is_null() {
+        // Only a call that is over has a count, and what goes on may be over by now.
+        let is_over = status == NtStatus::STATUS_SUCCESS;
+        gives(count, if is_over { count_at(block) } else { 0 })
+    }
+    or_goes_on(status)
+}
+/// What a call says that may go on afterwards. For the kernel that is no error, and for the program it is one.
+unsafe fn or_goes_on(status: NtStatus) -> i32 {
+    let done = says(status);
+    if status != NtStatus::STATUS_PENDING {
+        return done;
+    }
+    SetLastError(Win32Error::IO_PENDING);
+    0
 }
 /// How a pipe with a name is: it always waits, and carries bytes. And how many of its name have a server.
 ///

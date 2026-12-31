@@ -305,10 +305,14 @@ pub unsafe extern "system" fn WriteFile(
     lp_number_of_bytes_written: *mut u32,
     lp_overlapped: *mut core::ffi::c_void,
 ) -> i32 {
-    if !lp_overlapped.is_null() {
-        if let Some(status) = pipes::write_with_a_record(h_file) {
-            return says(status);
-        }
+    if !lp_overlapped.is_null() && pipes::has_a_name(h_file) {
+        return pipes::goes_on(
+            h_file,
+            pipes::Does::Writes(lp_buffer),
+            n_number_of_bytes_to_write,
+            lp_number_of_bytes_written,
+            lp_overlapped.cast(),
+        );
     }
     let mut iosb = IoStatusBlock::default();
 
@@ -347,6 +351,9 @@ pub unsafe extern "system" fn ReadFile(
     overlapped: *mut Overlapped,
 ) -> i32 {
     if !overlapped.is_null() {
+        if pipes::has_a_name(file) {
+            return pipes::goes_on(file, pipes::Does::Reads(buffer), len, count, overlapped);
+        }
         return read_from(file, buffer, len, count, overlapped);
     }
     let mut block = IoStatusBlock::default();

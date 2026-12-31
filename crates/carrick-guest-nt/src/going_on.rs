@@ -18,11 +18,14 @@ use carrick_wire::{InARow, check, must, wrong};
 
 #[cfg(test)]
 mod model;
+pub(crate) mod ours;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Does {
     Reads,
     Writes,
+    /// `ConnectNamedPipe`: a read of 0 bytes at a server's door, where nobody ever writes. It's over as soon as nobody can any more, because somebody has come.
+    Meets,
 }
 /// Where the program has its `OVERLAPPED`. It names the operation for the program, which may give two of them the same one.
 ///
@@ -50,7 +53,8 @@ impl Answer {
                 let (status, bytes) = (NtStatus::STATUS_SUCCESS, how.bytes);
                 return Answer { status, bytes };
             }
-            (Why::NobodyIsThere, _) | (Why::TheLastHandleHasGone, Does::Reads) => {
+            (Why::NobodyIsThere, Does::Meets) => NtStatus::STATUS_SUCCESS,
+            (Why::NobodyIsThere, _) | (Why::TheLastHandleHasGone, Does::Reads | Does::Meets) => {
                 NtStatus::STATUS_PIPE_BROKEN
             }
             (Why::Cancelled, _) | (Why::TheLastHandleHasGone, Does::Writes) => {
@@ -59,7 +63,7 @@ impl Answer {
             (Why::Failed(Failed::Fault), _) => NtStatus::STATUS_ACCESS_VIOLATION,
             (Why::Failed(Failed::NoMemory), _) => NtStatus::STATUS_INSUFFICIENT_RESOURCES,
         };
-        // Also if a part of a write is in.
+        // Also if a part of a write is in. And whoever comes brings no bytes.
         Answer { status, bytes: 0 }
     }
 }
@@ -84,6 +88,8 @@ impl Said {
             }
             (Why::Cancelled | Why::TheLastHandleHasGone, _) => Said::GoesOn,
             (Why::NobodyIsThere, Does::Writes) => Said::No(NtStatus::STATUS_PIPE_CLOSING),
+            // They came before this call could wait for them.
+            (Why::NobodyIsThere, Does::Meets) => Said::No(NtStatus::STATUS_PIPE_CONNECTED),
             (Why::NobodyIsThere, Does::Reads) | (Why::Failed(_), _) => {
                 Said::No(Answer::of(does, how).status)
             }
@@ -229,6 +235,9 @@ pub(crate) struct Has<K: Kinds> {
     call_is_back: bool,
 }
 impl<K: Kinds> Has<K> {
+    pub(crate) fn is_told(&self) -> bool {
+        self.rest.is_none()
+    }
     pub(crate) fn new(rest: Rest<K>) -> Has<K> {
         Has {
             rest: Some(rest),
@@ -259,7 +268,8 @@ pub(crate) trait Holds<K: Kinds> {
 }
 /// Whoever can tell a program something.
 pub(crate) trait Tells<K: Kinds>: Holds<K> {
-    fn me(&self) -> ThreadNr;
+    /// Whether this is the thread whose call it was, still in that call.
+    fn is_its_call(&self, by: ThreadNr) -> bool;
     /// The block may have gone. Then nothing happens, here and in [`status`](Self::status).
     ///
     /// Bare: a count of bytes.
@@ -347,7 +357,7 @@ enum By {
 }
 /// The operation is over. Whoever has found that comes here, once, and has no lock.
 pub(crate) fn ends<K: Kinds>(by: &mut impl Tells<K>, told: &Told<K>, how: HowItEnds) {
-    let who = if by.me() == told.by {
+    let who = if by.is_its_call(told.by) {
         By::ItsCall
     } else {
         By::Another

@@ -2,12 +2,16 @@
 use crate::{
     about,
     budget::{Full, NoRecord},
-    children, exception, files, handlers, jobs,
+    children, exception, files,
+    going_on::Does,
+    handlers, jobs,
     memory::{self, Touched},
     mutexes,
     nt::{NtThread, Writable},
     objects::{self, Right},
-    pipe_names, pipes, port, programs, reads,
+    pipe_names,
+    pipes::{self, going},
+    port, programs, reads,
     regs::{AskedRegs, Call, NtRegs},
     stops::{self, Over, Starts, Stops, Wish},
     tables, threads, timers, turns, waits, watches,
@@ -120,11 +124,12 @@ where
             Ok(())
         }
         Some(NtServiceId::MakesPipe) => pipes::make(cx, me, call),
-        Some(NtServiceId::CancelsCall) => pipes::cancel(cx, me, call),
         Some(
             which @ (NtServiceId::MakesNamedPipe
             | NtServiceId::OpensNamedPipe
             | NtServiceId::MeetsAtPipe
+            | NtServiceId::SetsModes
+            | NtServiceId::CancelsCall
             | NtServiceId::WaitsForPipe
             | NtServiceId::TellsPipe
             | NtServiceId::LooksIntoPipe),
@@ -305,6 +310,9 @@ fn write_file<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) -> Resu
 where
     <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
 {
+    if going::is_asked(call) {
+        return going::read_or_write(cx, me, call, Does::Writes);
+    }
     let what = OnTheStack::of(cx, call)?;
     let OnTheStack {
         block,
@@ -361,11 +369,19 @@ pub(crate) fn index_of(length: u64) -> usize {
     index(low_half(length).into())
 }
 impl OnTheStack {
-    /// For a read or a write that is done when it comes back. Any other one isn't written yet.
-    pub(crate) fn of<S: Sys>(cx: &mut Cx<'_, S>, call: &Call) -> Result<OnTheStack, Early> {
+    /// For one that may go on after its call too.
+    pub(crate) fn of_any<S: Sys>(cx: &mut Cx<'_, S>, call: &Call) -> Result<OnTheStack, Early> {
         let what = read_stack_args(cx, call.stack)?;
+        if what.key != 0 {
+            return Err(Early::Unwritten);
+        }
+        Ok(what)
+    }
+    /// For a read or a write that is done when it comes back.
+    pub(crate) fn of<S: Sys>(cx: &mut Cx<'_, S>, call: &Call) -> Result<OnTheStack, Early> {
+        let what = Self::of_any(cx, call)?;
         let [_, event, routine, context] = call.first;
-        if [event, routine, context, what.key] != [0; 4] {
+        if [event, routine, context] != [0; 3] {
             return Err(Early::Unwritten);
         }
         Ok(what)

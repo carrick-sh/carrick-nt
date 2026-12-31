@@ -2,7 +2,9 @@
 extern crate std;
 use super::*;
 use crate::{
+    door::range,
     fake::{Processes, S, Shared, nobody_stops, one_of_plenty},
+    going_on::ours::{Going, a_read},
     nt::Nt,
 };
 use carrick_kernel::Kinds;
@@ -40,7 +42,7 @@ impl Shared for Piped {
         let mut all = Vec::new();
         for _ in 0..*many {
             let taken = one_of_plenty(&mut cx.at)?;
-            let its = new(cx, &self.0.pipes, size, taken);
+            let its = new(cx, &self.0.pipes, size, taken, None);
             all.push(its.unwrap_or_else(|_| panic!("there is memory")))
         }
         let with = now(cx);
@@ -61,7 +63,7 @@ impl Shared for Cancelled {
         let mut pipe = || {
             let taken = one_of_plenty(&mut cx.at)?;
             let size = Size::of(1).expect("it isn't too large");
-            let its = new(cx, all, size, taken);
+            let its = new(cx, all, size, taken, None);
             Ok::<_, TakeError>(its.unwrap_or_else(|_| panic!("there is memory")))
         };
         let ((reads, _to_it), (_from_it, writes)) = (pipe()?, pipe()?);
@@ -151,7 +153,7 @@ impl Shared for Three {
             let mut pipe = || {
                 let taken = one_of_plenty(&mut cx.at)?;
                 let size = Size::of(1).expect("it isn't too large");
-                let its = new(cx, all, size, taken);
+                let its = new(cx, all, size, taken, None);
                 Ok::<_, TakeError>(its.unwrap_or_else(|_| panic!("there is memory")))
             };
             let both = [pipe()?, pipe()?];
@@ -186,7 +188,7 @@ impl Shared for Three {
                         (its.written).with(&mut cx.at, |its, _| its.0.goes_on(In::NoRoom, 0));
                     match next {
                         Next::Over(how, heard) => Ok((how, heard)),
-                        Next::Waits | Next::Puts | Next::PutsAtOnce => {
+                        Next::Waits | Next::Counts | Next::Puts | Next::PutsAtOnce => {
                             its.writing.wait(&mut cx.at, &cx.me, (), until)?;
                             panic!("nobody else gives its turn back")
                         }
@@ -233,6 +235,102 @@ fn a_cancel_tells_both_before_it_waits() {
         let mut rest = over();
         rest.sort_unstable();
         assert_eq!(rest, [READS, CANCELS, LETS_GO]);
+        all.stop()
+    })
+}
+/// A thread writes, and what it has written is read by an operation whose program ends before anybody hears how much that was.
+struct Lost {
+    nt: Nt<S>,
+    now: Locked<OnePipe, ObjectL, S>,
+}
+struct OnePipe(Option<(BothEnds<S>, Ref<Going<S>>)>);
+impl Law for OnePipe {
+    fn settle<L: Level>(&mut self, _: &mut At<'_, L>) {}
+}
+const GOES: u8 = 5;
+impl Shared for Lost {
+    fn new(kinds: &Kinds<S>, at: &mut At<'_, Top>) -> Result<Self, TakeError> {
+        Ok(Lost {
+            nt: Nt::new(kinds, at)?,
+            now: Locked::new(OnePipe(None)),
+        })
+    }
+    fn does(&'static self, cx: &mut Cx<'_, S>, what: &[u8]) -> Result<(), StartError> {
+        let all = &self.nt.pipes;
+        match *what {
+            [MAKES] => {
+                let taken = [(); 3].map(|()| one_of_plenty(&mut cx.at));
+                let [pipe, hears, read] = taken;
+                let size = Size::of(1).expect("it isn't too large");
+                let ends = new(cx, all, size, pipe?, None);
+                let ends = ends.unwrap_or_else(|_| panic!("there is memory"));
+                let between = ends.0.between.clone();
+                let nowhere = range(0, 0).expect("nothing lies anywhere");
+                let read = a_read(cx, &all.going, between, [hears?, read?], nowhere)?;
+                self.now
+                    .with(&mut cx.at, |its, _| its.0 = Some((ends, read)))
+            }
+            [WRITES] => {
+                let its = self.now.with(&mut cx.at, |its, _| its.0.clone());
+                let ((_reads, writes), read) = its.expect("they are there");
+                drop(read);
+                let program = ThreadNr::FIRST;
+                let handle = NtHandle::FIRST_INPUT;
+                let (who, by) = (cx.thread().clone(), By { program, handle });
+                let written = &writes.between.written;
+                assert!(written.with(&mut cx.at, |its, _| its.0.begins(who, by, 100)));
+                // All of it was in the pipe, and none of it is there any more.
+                let (page, nothing) = (range(0x1000, 100), range(0x1064, 0));
+                let mut rest = Rest {
+                    all: page.expect("a range"),
+                    left: nothing.expect("an empty one"),
+                    how_far: In::All,
+                };
+                let mine = nobody_stops();
+                let how = loop {
+                    let step = mine.waits(cx, Until::default(), |cx, until| {
+                        writes_on(cx, &writes, &mut rest, until)
+                    });
+                    match step.unwrap_or_else(|_| panic!("nobody kills it")) {
+                        Step::GoesOn => {}
+                        Step::Over(how, _) => break how,
+                        Step::Pauses | Step::Failed(_) => panic!("there is nothing to write"),
+                    }
+                };
+                assert_eq!(how, How::Done)
+            }
+            [GOES] => {
+                let ends = self.now.with(&mut cx.at, |its, _| its.0.take());
+                let (ends, read) = ends.expect("they are there");
+                drop(read);
+                // The other end stays, so nobody hears that the pipe is broken.
+                assert!(cx.breathe().is_ok(), "nobody kills it");
+                KEPT.lock().unwrap().push(ends)
+            }
+            [LETS_GO] => drop(core::mem::take(&mut *KEPT.lock().unwrap())),
+            _ => panic!("nobody knows what to do"),
+        }
+        OVER.lock().unwrap().extend(what);
+        Ok(())
+    }
+}
+/// Both ends of the pipe, for as long as the test looks.
+static KEPT: Mutex<Vec<BothEnds<S>>> = Mutex::new(Vec::new());
+/// Whoever waits hears of it, though the count is lost. Each start comes back when all sleep.
+#[test]
+fn a_write_outlasts_a_reader_that_dies() {
+    let name = "pipes::tests::a_write_outlasts_a_reader_that_dies";
+    alone(name, || {
+        let mut all = Processes::of::<Lost>(2);
+        for what in [MAKES, WRITES] {
+            all.start(&[what])
+        }
+        assert_eq!(over(), [MAKES], "the write doesn't wait");
+        all.start(&[GOES]);
+        let mut now = over();
+        now.sort_unstable();
+        assert_eq!(now, [WRITES, GOES], "a write waits for bytes that are read");
+        all.start(&[LETS_GO]);
         all.stop()
     })
 }

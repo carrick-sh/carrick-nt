@@ -860,6 +860,19 @@ pub(crate) fn set_event<S: Sys>(
     signal.with(&mut cx.at, |signal, _| signal.is = is);
     Ok(())
 }
+impl<S: Sys> Waitable<S> {
+    pub(crate) fn is_an_event(&self) -> bool {
+        matches!(self.0, What::Event(_))
+    }
+    /// An operation is over that has this event.
+    pub(crate) fn is_told<H: Level>(&self, at: &mut At<'_, H>) {
+        self.signal().with(at, |signal, _| signal.is = Is::Set)
+    }
+    /// And one begins.
+    pub(crate) fn is_new_again<H: Level>(&self, at: &mut At<'_, H>) {
+        self.signal().with(at, |signal, _| signal.is = Is::NotSet)
+    }
+}
 /// `Sleep`: a time. If it's 0, everybody else who is ready gets a turn.
 pub(crate) fn sleep<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) -> Result<(), Early>
 where

@@ -3,7 +3,7 @@
 //! What a path means and what a program wants of a file is in `carrick-nt-user`, where it can be tested. Here are the calls.
 use crate::{
     carrick_tell_handle, gives, marked, pipes::open_pipe, process, says, taken, text, NtReadFile,
-    SetEvent, SetLastError,
+    ResetEvent, SetEvent, SetLastError, WaitForSingleObject,
 };
 use carrick_nt_abi::{
     file::{FOLDER, READ_ONLY},
@@ -11,9 +11,10 @@ use carrick_nt_abi::{
     NtHandle, NtStatus, OpenOptions, Opens, Win32Error,
 };
 use carrick_nt_user::{
-    fits, fits_pattern, its_ending, may_lie_beside, names_no_folder, FileAsked, FileDone, Opening,
-    Spot, Wants, WholePath, LIBRARIES_LIE_IN, LONGEST_PATH,
+    fits, fits_pattern, is_over, its_ending, may_lie_beside, names_no_folder, FileAsked, FileDone,
+    Opening, Spot, StatusBlock, Wants, WholePath, LIBRARIES_LIE_IN, LONGEST_PATH,
 };
+use core::sync::atomic::{fence, Ordering::Acquire};
 
 #[link(name = "ntdll", kind = "raw-dylib")]
 extern "system" {
@@ -313,6 +314,64 @@ pub struct Overlapped {
     from: u64,
     event: NtHandle,
 }
+impl Overlapped {
+    /// The event, as the program has it there, and what a packet brings: this record. "The low-order bit" of the event says that none comes.
+    pub(crate) unsafe fn tells(at: *mut Overlapped) -> (NtHandle, GuestVa) {
+        let event = taken(&raw const (*at).event);
+        let packet = if event.as_u64() & 1 == 0 {
+            GuestVa::new(at as u64)
+        } else {
+            GuestVa::NULL
+        };
+        (event, packet)
+    }
+    pub(crate) fn block(at: *mut Overlapped) -> *mut IoStatusBlock {
+        at.cast()
+    }
+}
+/// A program's status block. The kernel may write to it just now.
+struct Theirs(*const IoStatusBlock);
+/// A program's block may be at an odd address.
+#[repr(C, packed)]
+#[derive(Clone, Copy)]
+struct Loose<T>(T);
+impl StatusBlock for Theirs {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the kernel writes there, and a program's address may be odd"
+    )]
+    fn status(&self) -> NtStatus {
+        // SAFETY: whoever makes one of these has said that it's there.
+        let Loose(status) = unsafe {
+            (&raw const (*self.0).status)
+                .cast::<Loose<u32>>()
+                .read_volatile()
+        };
+        NtStatus::from_raw(status)
+    }
+    fn fence(&self) {
+        fence(Acquire)
+    }
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the kernel writes there, and a program's address may be odd"
+    )]
+    fn count(&self) -> u64 {
+        // SAFETY: as above.
+        let Loose(count) = unsafe {
+            (&raw const (*self.0).information)
+                .cast::<Loose<u64>>()
+                .read_volatile()
+        };
+        count
+    }
+}
+/// How many bytes a call has moved that is over, or 0.
+///
+/// Bare: a count, as a program gets it.
+pub(crate) unsafe fn count_at(block: *const IoStatusBlock) -> u32 {
+    is_over(&Theirs(block)).map_or(0, |its| its.information as u32)
+}
 /// A read that says from where. It's done when it comes back, also for a file that needn't wait: the bytes are all there.
 pub(crate) unsafe fn read_from(
     file: NtHandle,
@@ -335,7 +394,7 @@ pub(crate) unsafe fn read_from(
         gives(block, is)
     }
     if !count.is_null() {
-        gives(count, taken(block).information as u32)
+        gives(count, count_at(block))
     }
     // "The low-order bit" only says that no port wants to hear of it.
     let event = NtHandle::from_raw(taken(&raw const (*at).event).as_u64() & !1);
@@ -348,7 +407,9 @@ pub(crate) unsafe fn read_from(
     }
     says(status)
 }
-/// How a read has gone that needn't wait. All of ours are done when they come back.
+/// How a read, a write or a wait for somebody has gone. If it still goes on, that is an error, or this waits for its event. Whoever has given it no event can't wait.
+///
+/// Who calls it: libuv, for its own side of a stream to a child, and Go's `internal/poll`.
 ///
 /// Citations:
 /// - Microsoft Learn: GetOverlappedResult function
@@ -360,11 +421,36 @@ pub unsafe extern "system" fn GetOverlappedResult(
     _file: NtHandle,
     at: *const Overlapped,
     count: *mut u32,
-    _waits: i32,
+    waits: i32,
 ) -> i32 {
-    let block = taken(&raw const (*at).block);
-    gives(count, block.information as u32);
-    let is_done = says(block.status);
+    let block = Theirs(&raw const (*at).block);
+    let mut its = is_over(&block);
+    while its.is_none() && waits != 0 {
+        let event = NtHandle::from_raw(taken(&raw const (*at).event).as_u64() & !1);
+        if event.is_null() {
+            // It would be told by the handle itself, and here nobody can wait for that.
+            return says(NtStatus::STATUS_NOT_IMPLEMENTED);
+        }
+        if WaitForSingleObject(event, u32::MAX) == u32::MAX {
+            return 0;
+        }
+        its = is_over(&block);
+        if its.is_none() {
+            // The event was set for something else, such as the operation before this one: its status is there first, and then its event. So this waits
+            // once more. The end of this one may come just now, and then its event stays set.
+            ResetEvent(event);
+            its = is_over(&block);
+            if its.is_some() {
+                SetEvent(event);
+            }
+        }
+    }
+    let Some(its) = its else {
+        SetLastError(Win32Error::IO_INCOMPLETE);
+        return 0;
+    };
+    gives(count, its.information as u32);
+    let is_done = says(its.status);
     if is_done != 0 {
         // Unlike a read that is done at once (`file_opens.json`).
         SetLastError(Win32Error::NONE)
