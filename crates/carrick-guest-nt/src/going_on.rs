@@ -235,6 +235,9 @@ pub(crate) struct Has<K: Kinds> {
     call_is_back: bool,
 }
 impl<K: Kinds> Has<K> {
+    pub(crate) fn is_told(&self) -> bool {
+        self.rest.is_none()
+    }
     pub(crate) fn new(rest: Rest<K>) -> Has<K> {
         Has {
             rest: Some(rest),

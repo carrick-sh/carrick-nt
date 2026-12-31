@@ -90,7 +90,7 @@ impl<S: Sys> State for Written<S> {
     type Got = ();
     const NAME: &'static str = "a write whose bytes are in the pipe";
     fn ready(&self, _: &(), _: &()) -> bool {
-        self.0.is_over() || self.0.calls.is_cancelled()
+        self.0.is_over() || self.0.is_unsure() || self.0.calls.is_cancelled()
     }
     fn take(&mut self, _: &(), _: &()) {}
 }
@@ -155,7 +155,11 @@ impl<S: Sys> Between<S> {
     pub(crate) fn are_read<H: Level>(&self, at: &mut At<'_, H>, bytes: u64) {
         self.written.with(at, |its, _| its.0.are_read(bytes))
     }
-    /// The same for what one has written.
+    /// One that reads has gone with its program, and nobody was told of its end. Whoever waits in a call has to count anew.
+    pub(crate) fn may_be_read<H: Level>(&self, at: &mut At<'_, H>) {
+        self.written.with(at, |its, _| its.0.may_be_read())
+    }
+    /// The same as [`are_read`](Self::are_read) for what one has written.
     ///
     /// Bare: a count of bytes.
     pub(crate) fn are_put<H: Level>(&self, at: &mut At<'_, H>, bytes: u64) {
@@ -516,6 +520,14 @@ fn writes_on<S: Sys>(
         Next::Waits => {
             written.wait(&mut cx.at, &cx.me, (), until)?;
             return Ok(Step::GoesOn);
+        }
+        Next::Counts => {
+            let left = end.pipe.pipe().bytes(&mut cx.at, &cx.me);
+            written.with(&mut cx.at, |its, _| match left {
+                Ok(left) => its.0.has_counted(put, left as u64),
+                Err(_) => its.0.may_be_read(),
+            });
+            return left.map(|_| Step::GoesOn);
         }
         Next::Puts => Some(until),
         Next::PutsAtOnce => None,

@@ -108,7 +108,16 @@ pub(crate) struct Going<S: Sys> {
 }
 impl<S: Sys> Pooled for Going<S> {
     fn last(&mut self, at: &mut At<'_, Drain>) {
-        goes(&mut Locks(at), &self.told)
+        goes(&mut Locks(at), &self.told);
+        // Its program has gone, and nobody knows how much it has read.
+        let is_told = self.told.has.with(at, |has, _| has.is_told());
+        if let Some(between) = &self.between
+            && self.told.does == Does::Reads
+            && !is_told
+            && !wrong!(ALostReadIsForgotten)
+        {
+            between.may_be_read(at)
+        }
     }
 }
 impl<S: Sys> Ends<S> for Going<S> {
@@ -361,6 +370,39 @@ fn record<S: Sys>(
         &me.process.kind.pipes.going.going,
         its,
     )?)
+}
+
+/// A read that has begun, as it's before anybody has been told of its end.
+#[cfg(test)]
+pub(crate) fn a_read<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    all: &'static AllGoing<S>,
+    between: Ref<Between<S>>,
+    [for_all, for_this]: [Taken<S>; 2],
+    nowhere: UserRange,
+) -> Result<Ref<Going<S>>, TakeError> {
+    let list = Ref::new(&mut cx.at, &all.hears, Hears::new(for_all))?;
+    let (event, place, a_yes) = (None, None, AYes::BringsNone);
+    let rest = Rest {
+        block: nowhere,
+        event,
+        place,
+        a_yes,
+    };
+    let its = Going {
+        told: Told {
+            does: Does::Reads,
+            by: ThreadNr::FIRST,
+            program: ThreadNr::FIRST,
+            record: Record(0),
+            list,
+            has: Locked::new(Has::new(rest)),
+        },
+        caller: 0,
+        between: Some(between),
+        _taken: for_this,
+    };
+    Ref::new(&mut cx.at, &all.going, its)
 }
 
 /// Whose operations a cancel is for.

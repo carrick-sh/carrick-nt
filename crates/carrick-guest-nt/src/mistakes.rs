@@ -662,4 +662,6 @@ carrick_wire::mistakes! {
     CancelIoIsForAllThreads => ["carrick-nt operations_are_cancelled_as_on_windows" says "it isn't as on Windows"];
     /// An operation takes bytes out of a pipe, and a writer that waits in its call never hears that they have gone.
     AnOperationIsNoNewsForACall => ["carrick-nt an_operation_counts_for_calls_that_wait" says "somebody waits for ever"];
+    /// A program ends whose read has just taken bytes out of a pipe, and a writer of another program waits for good, because nobody has told it.
+    ALostReadIsForgotten => ["carrick-guest-nt pipes::tests::a_write_outlasts_a_reader_that_dies" says "a write waits for bytes that are read"];
 }
