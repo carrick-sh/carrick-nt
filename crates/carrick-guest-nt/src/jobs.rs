@@ -12,7 +12,7 @@ use crate::{
     budget::{Amount, Budget, NoRecord, Taken},
     door::{self, Early},
     nt::NtThread,
-    objects::{GoesAlong, Object, Right, Room, let_go as let_object_go},
+    objects::{GoesAlong, Object, Right, Room, adds},
     regs::{Call, NtRegs},
     threads::ThreadNr,
     waits::Waitable,
@@ -477,29 +477,6 @@ fn joins<S: Sys>(
 ) -> Result<(), Early> {
     let its = Joining::new(&mut cx.at, &me.process.session.records, who)?;
     Ok(its.joins(&mut cx.at)?)
-}
-
-/// A new handle in the caller's list, for whatever it is. An object that counts its handles hears of it first.
-#[inline(never)]
-pub(crate) fn adds<S: Sys>(
-    cx: &mut Cx<'_, S>,
-    me: &NtThread<S>,
-    room: Room<S>,
-    object: Object<S>,
-    along: GoesAlong,
-) -> Result<NtHandle, Early> {
-    let counts = if let Object::Job(job) = &object {
-        job.one_more(&mut cx.at)?;
-        Some(Object::Job(job.clone()))
-    } else {
-        None
-    };
-    let its = &me.process.handles;
-    let added = its.with(&mut cx.at, |all, _| all.add_marked(room, object, along));
-    if let (Err(_), Some(object)) = (&added, counts) {
-        let_object_go(cx, object)?
-    }
-    Ok(added?)
 }
 
 type Answers<S> = fn(&mut Cx<'_, S>, &NtThread<S>, &Call) -> Result<(), Early>;

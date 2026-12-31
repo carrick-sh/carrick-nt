@@ -2,9 +2,8 @@
 use crate::{
     door::{Early, fifth, index_of, not_copied, probe_writable, range, says_status},
     files::{File, whole_len},
-    jobs,
     nt::NtThread,
-    objects::{Allows, GoesAlong, Object, Room},
+    objects::{self, Allows, GoesAlong, Object, Room},
     pipe_names::{self, Local},
     regs::{AskedRegs, Call, NtRegs},
 };
@@ -696,7 +695,7 @@ where
     }
     let room = Room::new(&mut cx.at, &me.process.session.records)?;
     let along = GoesAlong::of(low_half(along));
-    let copy = jobs::adds(cx, me, room, its, along)?;
+    let copy = objects::adds(cx, me, room, its, along)?;
     cx.regs().gives([copy.as_u64(), 0]);
     Ok(())
 }
