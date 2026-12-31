@@ -21,7 +21,11 @@ use carrick_nt_user::{
 
 #[link(name = "ntdll", kind = "raw-dylib")]
 extern "system" {
-    fn carrick_start_program(asks: *const NewProgram, to: *mut [NtHandle; 2]) -> NtStatus;
+    fn carrick_start_program(
+        asks: *const NewProgram,
+        suspended: u32,
+        to: *mut [NtHandle; 2],
+    ) -> NtStatus;
 }
 
 /// `PROCESS_INFORMATION`.
@@ -175,7 +179,7 @@ pub unsafe extern "system" fn CreateProcessW(
                 },
             },
             standard,
-            along,
+            (along, flags),
         )?;
         gives(to, started);
         Ok(())
@@ -358,7 +362,7 @@ impl Drop for Room {
 unsafe fn starts<'a>(
     told: impl FnOnce(OurParameters) -> Told<'a>,
     standard: Standard,
-    along: GoesAlong,
+    (along, flags): (GoesAlong, StartFlags),
 ) -> Result<Started, Win32Error> {
     const NO_ROOM: Win32Error = Win32Error::NOT_ENOUGH_MEMORY;
     let own = process();
@@ -390,7 +394,11 @@ unsafe fn starts<'a>(
         along,
     };
     let mut handles = [NtHandle::NULL; 2];
-    done(carrick_start_program(&asks, &mut handles))?;
+    done(carrick_start_program(
+        &asks,
+        flags.comes_suspended().into(),
+        &mut handles,
+    ))?;
     let [process, thread] = handles;
     let (mut its, mut threads) = ([0; 2], [0; 2]);
     done(carrick_tell_process(process, &mut its))?;

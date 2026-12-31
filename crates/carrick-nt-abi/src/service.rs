@@ -172,8 +172,8 @@ pub enum NtServiceId {
     TellsProcess = 67,
     /// Our own: whether a handle goes along to a program that this one starts (`SetHandleInformation`). Its handle, and 0 for no.
     MarksHandle = 68,
-    /// Our own: starts the caller's file once more, as a program of its own (`CreateProcessW`). A [`NewProgram`](crate::NewProgram). It gives back a
-    /// handle of the new program and one of its first thread.
+    /// Our own: starts the caller's file once more, as a program of its own (`CreateProcessW`). A [`NewProgram`](crate::NewProgram), and 1 if its
+    /// thread comes suspended, or 0. It gives back a handle of the new program and one of its first thread.
     StartsProgram = 69,
     /// Our own: when a program began and ended, and how long it has had a CPU (`GetProcessTimes`). Its handle, and where a
     /// [`ProgramTimes`](crate::ProgramTimes) goes.

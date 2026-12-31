@@ -175,11 +175,18 @@ pub struct StartFlags(u32);
 impl StartFlags {
     const UNICODE_ENVIRONMENT: u32 = 0x400;
     const EXTENDED: u32 = 0x8_0000;
+    /// `CREATE_SUSPENDED`.
+    const SUSPENDED: u32 = 4;
+    /// `DETACHED_PROCESS`, `CREATE_NEW_PROCESS_GROUP` and `CREATE_NO_WINDOW`. They are about a console, and there is none here. So they change nothing, and libuv says
+    /// all of them (`uv_spawn` in `deps/uv/src/win/process.c` in Node v26.15.1).
+    const ABOUT_A_CONSOLE: u32 = 0x8 | 0x200 | 0x800_0000;
     /// An error if there is another one.
     ///
     /// Bare: as above.
     pub fn of(flags: u32) -> Result<StartFlags, Win32Error> {
-        let rest = flags & !(Self::UNICODE_ENVIRONMENT | Self::EXTENDED);
+        let known =
+            Self::UNICODE_ENVIRONMENT | Self::EXTENDED | Self::SUSPENDED | Self::ABOUT_A_CONSOLE;
+        let rest = flags & !known;
         if rest != 0 && !wrong!(AFlagIsLeftOut) {
             return Err(Win32Error::INVALID_FUNCTION);
         }
@@ -188,6 +195,10 @@ impl StartFlags {
     /// Whether there is a list of attributes behind the first part of [`StartupInfo`].
     pub fn has_attributes(self) -> bool {
         self.0 & Self::EXTENDED != 0
+    }
+    /// Whether its first thread waits until somebody lets it go.
+    pub fn comes_suspended(self) -> bool {
+        self.0 & Self::SUSPENDED != 0
     }
     /// Without this flag it's in the letters of the code page, and nobody on our way has one.
     pub fn environment_is_wide(self) -> bool {

@@ -150,9 +150,9 @@ fn a_program_hears_why_another_one_doesnt_start() {
         ("that is a file", folder("other.txt"), 267),
         ("with an empty name", folder(""), 123),
         (
-            "suspended",
+            "in a console of its own",
             Call {
-                flags: 0x8_0404,
+                flags: 0x8_0410,
                 ..GOOD
             },
             1,
@@ -353,6 +353,52 @@ fn a_program_starts_and_ends_another() {
             assert_eq!(its.more[from + 3][0], code, "its thread's code");
             assert_eq!(its.more[from + 5][0], code, "a code stays");
         }
+        nothing_is_left(machine);
+    })
+}
+/// It's loaded, and takes no step until somebody lets its first thread go (`start_rules.json`: "CREATE_SUSPENDED"). It can also be ended before.
+#[test]
+fn a_program_can_come_suspended() {
+    alone(|| {
+        let machine = machine(2);
+        let later = |how| asks(NtServiceId::StartsProgram, [BLOCKS, how]);
+        let list = list_of(&[]);
+        let all = [
+            later(2),
+            later(1),
+            asks(NtServiceId::WaitsForOne, [FIRST, 50]),
+            asks(NtServiceId::LetsThreadGo, [SECOND]),
+            waits_for(FIRST),
+            asks(NtServiceId::TellsProcess, [FIRST]),
+        ];
+        let mut output = run(&machine, with_a_list(&all, &list));
+        // What the new program has found comes first.
+        output.stderr.bytes.drain(..PAGE);
+        let its = found(&all, output);
+        assert_eq!(its.more[3][0], 1, "how often it was suspended");
+        let expected = [
+            (
+                NtStatus::STATUS_INVALID_PARAMETER,
+                "a word that nobody knows",
+            ),
+            (GOOD_CALL, "it's loaded"),
+            (NtStatus::STATUS_TIMEOUT, "it has run"),
+            (GOOD_CALL, "it can go"),
+            (GOOD_CALL, "somebody waits for ever"),
+            (GOOD_CALL, "it has a code"),
+        ];
+        expect(&its, &expected);
+        assert_eq!(its.more[5][0], 77);
+
+        let all = [
+            later(1),
+            ends(FIRST, 5),
+            waits_for(FIRST),
+            asks(NtServiceId::TellsProcess, [FIRST]),
+        ];
+        let its = found(&all, run(&machine, with_a_list(&all, &list)));
+        expect(&its, &[(GOOD_CALL, "it's ended before its first step"); 4]);
+        assert_eq!(its.more[3][0], 5);
         nothing_is_left(machine);
     })
 }
@@ -1021,6 +1067,8 @@ code!(
     "mov r13d, 5000",
     "2: mov r12d, [rbx + 28]",
     "3: mov r10, [rbx]",
+    // It doesn't come suspended.
+    "xor edx, edx",
     "mov eax, [rbx + 8]",
     "syscall",
     "test eax, eax",

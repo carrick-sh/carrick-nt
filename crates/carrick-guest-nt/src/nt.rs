@@ -176,13 +176,10 @@ impl<S: Sys> Nt<S> {
         if wrong!(TheHandlesGoAtOnce) {
             drop(core::mem::replace(its, Handles::none()))
         }
+        let starts = has.starts;
         let process = self.new_process(at, has)?;
-        let (object, number) = self.new_thread(
-            at,
-            Starts::AtOnce,
-            &process.object,
-            &process.session.records,
-        )?;
+        let (object, number) =
+            self.new_thread(at, starts, &process.object, &process.session.records)?;
         let thread = NtThread {
             process: process.clone(),
             object,
@@ -210,6 +207,8 @@ pub(crate) struct BeginsWith<S: Sys> {
     pub(crate) maker: Option<Ref<Waitable<S>>>,
     pub(crate) image: Option<Node<S>>,
     pub(crate) exceptions: UserVa,
+    /// When its first thread takes its first step.
+    pub(crate) starts: Starts,
 }
 type WithAThread<S> = (Ref<NtProcess<S>>, Ref<NtThread<S>>);
 /// A program that nobody can see yet.
@@ -248,6 +247,7 @@ where
             maker: None,
             image: what.image.and_then(|image| Node::root_of(image).ok()),
             exceptions: start.exceptions,
+            starts: Starts::AtOnce,
         };
         Ok(self.begins(at, has, &mut its)?.roles)
     }
