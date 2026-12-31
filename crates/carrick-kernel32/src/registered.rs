@@ -4,6 +4,7 @@ use crate::{
     carrick_wait_for_any,
     files::{done, yes},
     gives, has_place,
+    heap::{GetProcessHeap, HeapAlloc, HeapFree},
     small::{Condition, Kernel, Locks, SmallLock},
     uses::GetTickCount64,
     CloseHandle, CreateThread, GetCurrentThreadId, GetLastError,
@@ -26,17 +27,43 @@ struct List {
     /// The thread's number.
     thread: Shared64,
 }
-// SAFETY: nobody touches the waits without the lock.
-unsafe impl Sync for List {}
-static ALL: [List; LISTS] = [const {
-    List {
-        lock: SmallLock::new(Shared64::new(0)),
-        changed: Condition::new(Shared64::new(0)),
-        waits: UnsafeCell::new(Waits::new()),
-        event: Shared64::new(0),
-        thread: Shared64::new(0),
+/// Where each list is, or 0. **A program that never waits has none.** Each comes from the program's heap with the first wait that needs it, and stays there.
+static ALL: [Shared64; LISTS] = [const { Shared64::new(0) }; LISTS];
+
+/// The list with this number, if it has been made.
+fn list(at: usize) -> Option<&'static List> {
+    let its = ALL.get(at)?.now() as *const List;
+    // SAFETY: whoever has written that down has made the list before, and nobody gives it back.
+    unsafe { its.as_ref() }
+}
+/// The same, and it's made if nobody has. If two do that at the same moment, one of them gives its own back.
+fn list_or_new(at: usize) -> Result<&'static List, Win32Error> {
+    let nowhere = Win32Error::NO_SYSTEM_RESOURCES;
+    let place = ALL.get(at).ok_or(nowhere)?;
+    if let Some(its) = list(at) {
+        return Ok(its);
     }
-}; LISTS];
+    // SAFETY: the block is as large as a list, and nobody else has it yet.
+    let new = unsafe {
+        let new = HeapAlloc(GetProcessHeap(), 0, size_of::<List>() as u64);
+        if new.is_null() {
+            return Err(Win32Error::NOT_ENOUGH_MEMORY);
+        }
+        (new.as_u64() as *mut List).write(List {
+            lock: SmallLock::new(Shared64::new(0)),
+            changed: Condition::new(Shared64::new(0)),
+            waits: UnsafeCell::new(Waits::new()),
+            event: Shared64::new(0),
+            thread: Shared64::new(0),
+        });
+        new
+    };
+    if place.goes(0, new.as_u64()).is_err() {
+        // SAFETY: it's ours, and nobody has seen it.
+        unsafe { HeapFree(GetProcessHeap(), 0, new) };
+    }
+    list(at).ok_or(nowhere)
+}
 
 impl List {
     fn event(&self) -> NtHandle {
@@ -208,7 +235,8 @@ pub unsafe extern "system" fn RegisterWaitForSingleObject(
     yes(registered.map(|id| gives(to, NtHandle::from_raw(id.as_u64()))))
 }
 fn is_in_a_list(wait: Wait<NtHandle>) -> Result<WaitId, Win32Error> {
-    for (at, list) in ALL.iter().enumerate() {
+    for at in 0..LISTS {
+        let list = list_or_new(at)?;
         let one = OneOf {
             list: at as u64,
             lists: LISTS as u64,
@@ -256,7 +284,7 @@ pub unsafe extern "system" fn UnregisterWaitEx(wait: NtHandle, event: NtHandle) 
 }
 fn goes(wait: NtHandle, how: Back<NtHandle>) -> i32 {
     let id = WaitId::of(wait.as_u64());
-    let Some(list) = id.list(LISTS).and_then(|at| ALL.get(at)) else {
+    let Some(list) = id.list(LISTS).and_then(list) else {
         return yes(Err(Win32Error::INVALID_HANDLE));
     };
     let by = if list.thread.now() == GetCurrentThreadId().into() {

@@ -867,6 +867,12 @@ pub const CHILD_ENDS: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/child_ends",
     kind: Kind::Program,
 };
+/// Our own, for registered waits: what [`CHILD_ENDS`] asks behind the point where it stops here.
+pub const WAITS_CALLED: Kept = Kept {
+    file: "waits_called.exe",
+    package: "crates/carrick-conformance-nt/fixtures/waits_called",
+    kind: Kind::Program,
+};
 /// What a new program finds of the `STARTUPINFOW` that it was started with, and above all of the block for its C library.
 pub const START_INFO: Kept = Kept {
     file: "start_info.exe",
@@ -892,7 +898,7 @@ pub const WRITE_RULES: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/write_rules",
     kind: Kind::Program,
 };
-pub const ALL: [Kept; 131] = [
+pub const ALL: [Kept; 132] = [
     CHILD_ENDS,
     START_INFO,
     SOCKET_MEETS,
@@ -1002,6 +1008,7 @@ pub const ALL: [Kept; 131] = [
     START_FILES,
     ENVIRONMENT_RULES,
     WORDS_MEET,
+    WAITS_CALLED,
     MACHINE_SAYS,
     HANDLER_LOOKS,
     MUTEX_EDGES,

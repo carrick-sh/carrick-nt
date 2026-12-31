@@ -16,8 +16,8 @@ use carrick_conformance_nt::{
         PIPES_AND_WORDS, RETURNS, RUNTIME_CALLS, RUST_ASKS, RUST_NAMES, SECTION_WAITS, SLOT_ENDS,
         SLOT_EXITS, SLOT_FREES, SLOT_LEAVES, SLOT_OTHERS, SLOT_SETS, SMALL_ANSWERS, START_INFO,
         START_STATE, STEP_EDGES, TEXT_FLAGS, TEXT_RULES, THREAD_RULES, THREAD_STOPS, TIMER_RULES,
-        TLS_RULES, UNWINDING, WHAT_FOLLOWS, WIDE_EXIT, WINSOCK_START, WRITE_EDGES, WRITE_PARTIAL,
-        WRITE_TO_PIPES, root,
+        TLS_RULES, UNWINDING, WAITS_CALLED, WHAT_FOLLOWS, WIDE_EXIT, WINSOCK_START, WRITE_EDGES,
+        WRITE_PARTIAL, WRITE_TO_PIPES, root,
     },
     receipt::OracleReceipt,
 };
@@ -2449,6 +2449,75 @@ fn jobs_are_as_on_windows() {
         let [ours, theirs] = child_ends(&machine, "x", about_jobs);
         assert_eq!(theirs.lines().count(), 6, "nothing is compared");
         assert_eq!(ours, theirs, "a wrong handle, or none");
+        nothing_is_left(machine);
+    })
+}
+/// The lines from the one that begins with `from` up to the one that begins with `to`.
+fn between(text: &str, from: &str, to: &str) -> String {
+    let its = text.lines().skip_while(|line| !line.starts_with(from));
+    let its = its.take_while(|line| !line.starts_with(to));
+    its.flat_map(|line| [line, "\n"]).collect()
+}
+/// A function is called in the waiting thread, once or again and again, with a time and without. `child_ends.exe` ends here at its first question about a function that is called anywhere: we refuse
+/// that. `waits_called.exe` asks what comes behind it, and has to write what Windows has written for the waiting thread.
+#[test]
+fn registered_waits_are_as_on_windows() {
+    alone(|| {
+        let machine = machine(2);
+        let [ours, theirs] = child_ends(&machine, "w", |text| {
+            between(
+                text,
+                "called once, in the waiting thread",
+                "called once, anywhere",
+            )
+        });
+        assert_eq!(theirs.lines().count(), 17, "nothing is compared");
+        assert_eq!(ours, theirs, "functions are called");
+
+        let its = run(&machine, with_a_word(&WAITS_CALLED, ""));
+        let ours = String::from_utf8(its.stdout.bytes).expect("a text");
+        let theirs = recorded("child_ends").decode_stdout();
+        let theirs = String::from_utf8(theirs.expect("what Windows wrote")).expect("a text");
+        let theirs = between(&theirs, "a child, as libuv", "UnregisterWait, anywhere");
+        assert!(theirs.lines().count() > 35, "nothing is compared");
+        assert_eq!(ours.replace("\r\n", "\n"), theirs, "waits are taken back");
+
+        // A wrong handle, and none at all. Windows ends the program for the first two. Here every handle can be waited for, and a number that is none is an error.
+        let [ours, theirs] = child_ends(&machine, "x", |text| {
+            let its = text.lines().filter(|line| {
+                line.contains("WaitForSingleObject for") || line.contains("of nothing")
+            });
+            its.flat_map(|line| [line, "\n"]).collect()
+        });
+        assert_eq!(theirs.lines().count(), 5, "nothing is compared");
+        let theirs = theirs
+            .replacen("it ends the program with 0xc000070a", "yes", 1)
+            .replacen("it ends the program with 0xc000070a", "no, error 6", 1);
+        assert_eq!(ours, theirs, "a wrong handle, or none");
+        nothing_is_left(machine);
+    })
+}
+/// The list waits at a copy of its own. A function can't wait for itself. There can be 448 waits, and the call that wants one more fails; afterwards there is room for as many again.
+#[test]
+fn registered_waits_keep_what_our_page_says() {
+    alone(|| {
+        let machine = machine(2);
+        let its = run(&machine, with_a_word(&WAITS_CALLED, "m"));
+        let ours = String::from_utf8(its.stdout.bytes).expect("a text");
+        let full = "as many as there can be:\r\n  448, then no, error 1450; taken back 448\r\n";
+        let expected = [
+            "the program closes its handle, and something else gets the number:\r\n",
+            "  the same number: yes, calls 0\r\n",
+            "  then the first one is set: calls 1\r\n",
+            "  taken back: yes, and once more: no, error 6\r\n",
+            "a function takes its own wait back, and wants to wait for that:\r\n",
+            "  no, error 997\r\n",
+            "anywhere: no, error 1\r\n",
+            full,
+            full,
+        ];
+        assert_eq!(ours, expected.concat());
+        assert_eq!((its.end.how, its.end.code), (How::Exited, 0));
         nothing_is_left(machine);
     })
 }

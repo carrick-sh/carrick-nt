@@ -191,6 +191,16 @@ A job ends its programs as its last handle goes, and libuv needs that so that no
 - **A program that has ended is in no job.** Nobody has asked Windows.
 - **A program that the machine starts is in no job.** Windows had put `child_ends.exe` into one before it began.
 
+## Registered waits
+
+A thread of ours waits, and calls the program's function there. libuv hears of a child's end like this. When a function is called, what it's given, and what taking a wait back says are as on Windows for functions in the waiting thread (`child_ends.json`). These are the differences.
+
+- **A function is called only in the waiting thread.** `RegisterWaitForSingleObject` needs `WT_EXECUTEINWAITTHREAD`, with `WT_EXECUTEONLYONCE` or without. Without it, and with any other flag, it says error 1. libuv asks for nothing else.
+- **A program can have 448 registered waits.** For one more the error is 1450. A function that was called once still counts, until its wait is taken back. Microsoft names no limit.
+- **Each waiting thread has 7 waits, and on Windows it has 63.** Our kernel lets a thread wait for eight objects at most, and one of them is our own. So two functions can run at the same time here if there are more than 7 waits. On Windows they would wait for each other.
+- **What nobody can wait for is refused.** If the number is no handle, `RegisterWaitForSingleObject` says error 6, and Windows ends the program with `0xc000070a`. Windows does that too for a handle without the right to wait. Here every handle can be waited for, as with any other wait, so the answer is yes.
+- **A waiting thread stays until the program ends,** and counts as one of its threads. So a program whose own threads have all ended goes on if it ever had such a wait. `ExitProcess` ends it as always.
+
 ## Pipes that a program makes
 
 How a pipe fills up, when a write is over, and what each end hears of the other one go as on Windows (`pipe_rules.json`). These are the differences.
@@ -292,6 +302,12 @@ Who may make one, who may come, who waits for whom, and what each side hears of 
 
 ## Not asked yet
 We chose these, and real Windows may do something else.
+- If a program closes its handle of an object while a wait for it is registered, the wait goes on: it has a handle of its own. Microsoft's page calls it undefined. That handle counts as one of the program's until the wait is gone.
+- A wait that is taken back twice: the second call says error 6. The number of a wait never comes again.
+- A function that takes its own wait back with `UnregisterWaitEx`, and wants to wait for its end or gives an event, hears 997. It can't wait for itself. The wait goes as soon as the function is over, and then the event is set.
+- If a wait is taken back at the moment at which its object is set, the function has either been called, and the answer is 997 or the call waits for it, or the object is still set.
+- If a function ends its thread, no other function of that thread is called any more, and whoever waits with `UnregisterWaitEx` for that function waits for good.
+- If a function that is called again and again takes long, its next time begins when it's over.
 - If another thread closes a job's last handle during `AssignProcessToJobObject`, the call says error 6, or the program is in the job and ends with it.
 - What a program hears if Windows has no room for one more handle, event, thread, region or other record. Here it's `STATUS_INSUFFICIENT_RESOURCES` for all of them, which is `ERROR_NO_SYSTEM_RESOURCES`. Nobody has asked Windows either how many it has room for.
 - A list of attributes takes the handles only, and says error 50 for any other attribute, also for one that Windows has.
