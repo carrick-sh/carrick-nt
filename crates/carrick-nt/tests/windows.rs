@@ -13,11 +13,12 @@ use carrick_conformance_nt::{
         LOCAL_BLOCKS, MEMORY_PAGES, MORE_ANSWERS, MUTEX_EDGES, NAMED_PIPES, NAMED_PIPES_MORE,
         NODE_AGAIN, NODE_CPUS, NODE_MORE, NODE_NAMES, NODE_PIPES, NODE_PRINTS, NODE_READS,
         NODE_REGISTRY, NODE_SMALL, NODE_SPENDS, NULL_DEVICE, ODD_UNWINDS, ONE_AT_A_TIME, OWN_CODE,
-        PIPE_HANDLES, PIPE_OPERATIONS, PIPE_RULES, PIPES_AND_WORDS, RETURNS, RUNTIME_CALLS,
-        RUST_ASKS, RUST_NAMES, SECTION_WAITS, SLOT_ENDS, SLOT_EXITS, SLOT_FREES, SLOT_LEAVES,
-        SLOT_OTHERS, SLOT_SETS, SMALL_ANSWERS, START_INFO, START_STATE, STEP_EDGES, TEXT_FLAGS,
-        TEXT_RULES, THREAD_RULES, THREAD_STOPS, TIMER_RULES, TLS_RULES, UNWINDING, WAITS_CALLED,
-        WHAT_FOLLOWS, WIDE_EXIT, WINSOCK_START, WRITE_EDGES, WRITE_PARTIAL, WRITE_TO_PIPES, root,
+        PIPE_EDGES, PIPE_HANDLES, PIPE_OPERATIONS, PIPE_RULES, PIPES_AND_WORDS, RETURNS,
+        RUNTIME_CALLS, RUST_ASKS, RUST_NAMES, SECTION_WAITS, SLOT_ENDS, SLOT_EXITS, SLOT_FREES,
+        SLOT_LEAVES, SLOT_OTHERS, SLOT_SETS, SMALL_ANSWERS, START_INFO, START_STATE, STEP_EDGES,
+        TEXT_FLAGS, TEXT_RULES, THREAD_RULES, THREAD_STOPS, TIMER_RULES, TLS_RULES, UNWINDING,
+        WAITS_CALLED, WHAT_FOLLOWS, WIDE_EXIT, WINSOCK_START, WRITE_EDGES, WRITE_PARTIAL,
+        WRITE_TO_PIPES, root,
     },
     receipt::OracleReceipt,
 };
@@ -2151,7 +2152,7 @@ const ABOUT_NAMED_PIPES: [(&str, &str); 6] = [
     ("n", "the same name in other letters"),
     ("h", "a child starts"),
 ];
-/// The same for `pipe_operations`. Nobody compares the last part yet: it waits in `FlushFileBuffers` until the other side has read all, and that isn't written.
+/// The same for `pipe_operations`.
 const ABOUT_OPERATIONS: [(&str, &str); 7] = [
     ("r", "5 bytes are written, and they fit in"),
     ("w", "a write of 65536 bytes"),
@@ -2261,6 +2262,40 @@ fn a_write_goes_on_as_on_windows() {
             ],
         ],
     )
+}
+/// A server flushes, and the other side reads all, or goes.
+#[test]
+fn a_flush_is_as_on_windows() {
+    operations_go_on_as_on_windows("f", &[])
+}
+/// libuv has a thread that reads 0 bytes, and ends that by its thread. Another one flushes at a side that is about to end.
+#[test]
+fn what_a_thread_waits_in_is_as_on_windows() {
+    alone(|| {
+        for letter in ["c", "f"] {
+            let theirs = part_of("node_pipes", &ABOUT_NODES_PIPES, letter);
+            says_so_on(2, &NODE_PIPES, letter, theirs.into_bytes())
+        }
+    })
+}
+/// Reads and writes of some bytes are ended by their thread. One that only stands in line isn't. What a cancelled write has put in stays there (`docs/windows.md`).
+#[test]
+fn a_cancel_by_thread_is_as_on_windows() {
+    alone(|| {
+        let theirs = recorded("pipe_edges-cancelled").execution.stdout_raw;
+        let stays: Exceptions = &[
+            [
+                "  0 of them have been read before\r\n  the write: 0 error 995 count 0\r\n  then 1000 more come\r\n",
+                "  0 of them have been read before\r\n  the write: 0 error 995 count 0\r\n  then 0 more come\r\n",
+            ],
+            [
+                "  500 of them have been read before\r\n  the write: 0 error 995 count 0\r\n  then 500 more come\r\n",
+                "  500 of them have been read before\r\n  the write: 0 error 995 count 0\r\n  then 0 more come\r\n",
+            ],
+        ];
+        let theirs = but_for(theirs.as_bytes(), stays);
+        says_so_on(2, &PIPE_EDGES, "cancelled", theirs)
+    })
 }
 /// With a record, without one, and what nobody finds. A long write is over at once here, so there's nothing left of it to cancel.
 #[test]
@@ -2706,7 +2741,7 @@ fn registered_waits_keep_what_our_page_says() {
         nothing_is_left(machine);
     })
 }
-/// The parts of `node_pipes` in its order. Those with `c`, `f` and `b` aren't compared yet: nobody has written `CancelSynchronousIo` and a flush at a pipe, and a question doesn't stand behind a read.
+/// The parts of `node_pipes` in its order. The one with `b` isn't compared: a question doesn't stand behind a read here (`docs/windows.md`).
 const ABOUT_NODES_PIPES: [(&str, &str); 6] = [
     ("q", "an item, no flag"),
     ("c", "a read of 0 bytes, a child's side"),
@@ -2742,18 +2777,14 @@ fn functions_of_the_pool_run_beside_each_other() {
         nothing_is_left(machine);
     })
 }
-/// Which flags are taken, what happens without a function, an item that ends its thread or its program, and a program that ends before its items. Then the state of what is no pipe.
+/// Which flags are taken, what happens without a function, an item that ends its thread or its program, and a program that ends before its items. Then the state of what is no pipe, and a cancel of what is no thread, or of the thread itself.
 #[test]
 fn what_may_end_a_program_is_as_on_windows() {
     alone(|| {
         let machine = machine(2);
-        let but_for_cancels = |text: &str| {
-            let its = text.lines().filter(|line| !line.contains("cancel"));
-            its.flat_map(|line| [line, "\n"]).collect()
-        };
-        let [ours, theirs] = node_pipes(&machine, "x", but_for_cancels);
-        assert_eq!(theirs.lines().count(), 29, "nothing is compared");
-        assert_eq!(ours, theirs, "items, and the state of no pipe");
+        let [ours, theirs] = node_pipes(&machine, "x", str::to_string);
+        assert_eq!(theirs.lines().count(), 33, "nothing is compared");
+        assert_eq!(ours, theirs, "items, no pipe, and no thread that waits");
         nothing_is_left(machine);
     })
 }

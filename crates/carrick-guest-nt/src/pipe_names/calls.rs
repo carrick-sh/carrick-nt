@@ -11,7 +11,11 @@ use crate::{
     door::{Early, index_of, not_copied, probe_writable, range, says_status},
     nt::NtThread,
     objects::{Object, Room},
-    pipes::{self, Size, going},
+    pipes::{
+        self, Size,
+        by_thread::{self, Where, is_at},
+        going,
+    },
     regs::{AskedRegs, Call, NtRegs},
     stops::Over,
 };
@@ -110,12 +114,14 @@ pub(crate) fn asked<S: Sys>(
 where
     <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
 {
-    let all: [(NtServiceId, Answers<S>); 8] = [
+    let all: [(NtServiceId, Answers<S>); 10] = [
         (NtServiceId::MakesNamedPipe, make),
         (NtServiceId::OpensNamedPipe, open),
         (NtServiceId::MeetsAtPipe, meet),
         (NtServiceId::SetsModes, going::has_modes),
         (NtServiceId::CancelsCall, pipes::cancel),
+        (NtServiceId::CancelsThread, by_thread::cancel),
+        (NtServiceId::Flushes, pipes::flush),
         (NtServiceId::WaitsForPipe, wait_for),
         (NtServiceId::TellsPipe, tell),
         (NtServiceId::LooksIntoPipe, look_into),
@@ -237,7 +243,9 @@ where
             going::meet(cx, me, its, call)
         }
         Sided::Server(server) if record != 0 && !server.handled().goes_on => Err(Early::Unwritten),
-        Sided::Server(server) => Ok(waits_at_the_door(cx, me.stops(), server)?),
+        Sided::Server(server) => Ok(is_at(cx, me, Where::Elsewhere, |cx| {
+            waits_at_the_door(cx, me.stops(), server)
+        })?),
         // Nobody has asked Windows.
         Sided::Comer(..) => Err(Early::Unwritten),
     }

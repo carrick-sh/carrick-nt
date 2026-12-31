@@ -10,7 +10,11 @@ use crate::{
     nt::{NtThread, Writable},
     objects::{self, Right},
     pipe_names,
-    pipes::{self, going},
+    pipes::{
+        self,
+        by_thread::{Where, is_at},
+        going,
+    },
     port, programs, reads,
     regs::{AskedRegs, Call, NtRegs},
     stops::{self, Over, Starts, Stops, Wish},
@@ -130,6 +134,8 @@ where
             | NtServiceId::MeetsAtPipe
             | NtServiceId::SetsModes
             | NtServiceId::CancelsCall
+            | NtServiceId::CancelsThread
+            | NtServiceId::Flushes
             | NtServiceId::WaitsForPipe
             | NtServiceId::TellsPipe
             | NtServiceId::LooksIntoPipe),
@@ -354,10 +360,14 @@ where
         probe(cx, buffer, len)?;
     }
     match &out {
-        Writable::Output(Some(out)) => send_all(cx, me.stops(), out, data)?,
+        Writable::Output(Some(out)) => is_at(cx, me, Where::Elsewhere, |cx| {
+            send_all(cx, me.stops(), out, data)
+        })?,
         // Nobody wants it, and all of it has gone.
         Writable::Output(None) => {}
-        Writable::Pipe(end) => pipes::write(cx, me, end, handle, data)?,
+        Writable::Pipe(end) => is_at(cx, me, Where::Writes(end.clone()), |cx| {
+            pipes::write(cx, me, end, handle, data)
+        })?,
     }
     (me.process.moved).with(&mut cx.at, |moved, _| moved.has_written(len));
     says_how(cx, to, len)

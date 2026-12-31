@@ -214,6 +214,13 @@ impl<S: Sys> Stops<S> {
             question.is_answered(at, Answer::HasEnded)
         }
     }
+    /// The thread itself, from its first step to its end.
+    pub(crate) fn thread<H: Level>(&self, at: &mut At<'_, H>) -> Option<Ref<Thread<S>>> {
+        self.0.with(at, |control, _| match &control.its {
+            Its::Runs(thread) => Some(thread.clone()),
+            Its::IsntThere | Its::HasEnded => None,
+        })
+    }
     /// The thread leaves its sleep, and looks again at what it waits for. Whoever calls this has changed that before.
     pub(crate) fn looks_again<H: Level>(at: &mut At<'_, H>, thread: &Thread<S>) {
         thread.post(at, LOOK)

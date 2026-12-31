@@ -20,6 +20,7 @@ use crate::{
     stops::{Over, Stops},
     threads::ThreadNr,
 };
+use by_thread::{Where, is_at};
 use carrick_arch::{Arch, PAGE, Pages};
 use carrick_kernel::{
     Cx, Kinds, StreamEnd, Thread, lookout,
@@ -34,10 +35,11 @@ use carrick_sync::{
 use carrick_wire::{low_half, must, stop, wrong};
 use core::pin::pin;
 
+pub(crate) mod by_thread;
 mod call;
 pub(crate) mod going;
 pub(crate) use call::By;
-use call::{Calls, Cancels, How, In, Next, Writes};
+use call::{Calls, Cancels, How, In, Next, NextOfAFlush, Writes};
 #[cfg(test)]
 mod model;
 #[cfg(test)]
@@ -549,6 +551,86 @@ fn writes_on<S: Sys>(
         }
         End::Ended(StreamEnd::Ended(why)) => Err(why),
         why @ (End::NobodyWrites | End::NoPage | End::Ended(_)) => Ok(Step::Failed(why)),
+    }
+}
+
+/// `FlushFileBuffers`: until the other side has read all that is in the pipe. It has the writers' turn meanwhile.
+///
+/// Microsoft's page asks for the right to write. Files here can only be read. For whatever else has bytes nobody has written it.
+pub(crate) fn flush<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) -> Result<(), Early>
+where
+    <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
+{
+    let [handle, ..] = call.first;
+    let handle = NtHandle::from_raw(handle);
+    let object = (me.process.handles).with(&mut cx.at, |all, _| all.get(handle))?;
+    let end = match &object {
+        Object::WriteEnd(end) => end.clone(),
+        Object::Named(its) if its.listens(&mut cx.at) => return Err(Early::Unwritten),
+        Object::Named(its) => its.writes().ok_or(NtStatus::STATUS_ACCESS_DENIED)?.clone(),
+        Object::ReadEnd(_) | Object::File(_) => return Err(NtStatus::STATUS_ACCESS_DENIED.into()),
+        Object::Input(_) | Object::Output(_) | Object::Nothing(_) => {
+            return Err(NtStatus::STATUS_INVALID_DEVICE_REQUEST.into());
+        }
+        Object::Waitable(..)
+        | Object::Process(..)
+        | Object::Thread(..)
+        | Object::Port(_)
+        | Object::Job(_) => return Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH.into()),
+    };
+    // This call keeps the end, and not the whole side. So the last handle of the side can go meanwhile.
+    drop(object);
+    is_at(cx, me, Where::Writes(end.clone()), |cx| {
+        flushes(cx, me, &end, handle)
+    })
+}
+fn flushes<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    end: &WriteEnd<S>,
+    handle: NtHandle,
+) -> Result<(), Early>
+where
+    <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
+{
+    let (between, mine) = (&*end.between, me.stops());
+    takes(cx, mine, &between.writing)?;
+    let (who, by) = (cx.thread().clone(), me.by(handle));
+    (between.written).with(&mut cx.at, |its, _| its.0.begins_to_flush(who, by));
+    let mut left = None;
+    let over = mine.waits(cx, Until::default(), |cx, until| {
+        flushes_on(cx, end, &mut left, until)
+    });
+    let (how, heard) = over.unwrap_or_else(|_: Over| {
+        let how = How::CutOff;
+        let heard = (between.written).with(&mut cx.at, |its, _| its.0.ends(how, 0));
+        (how, heard)
+    });
+    gives_on(cx, &between.writing, heard, how);
+    match how {
+        How::Done => Ok(()),
+        How::Cancelled => Err(NtStatus::STATUS_CANCELLED.into()),
+        How::OthersGone => Err(NtStatus::STATUS_PIPE_BROKEN.into()),
+        How::CutOff => Err(Early::Dying),
+    }
+}
+/// Where the end of a call is told, if somebody waits for that.
+type Heard<S> = Option<Ref<Ending<S>>>;
+/// Bare: `left` counts bytes.
+fn flushes_on<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    end: &WriteEnd<S>,
+    left: &mut Option<u64>,
+    until: Until,
+) -> Result<(How, Heard<S>), Ended> {
+    let written = &end.between.written;
+    loop {
+        let counted = left.take();
+        match written.with(&mut cx.at, |its, _| its.0.flushes_on(counted)) {
+            NextOfAFlush::Over(how, heard) => return Ok((how, heard)),
+            NextOfAFlush::Waits => written.wait(&mut cx.at, &cx.me, (), until)?,
+            NextOfAFlush::Counts => *left = Some(end.pipe.pipe().bytes(&mut cx.at, &cx.me)? as u64),
+        }
     }
 }
 

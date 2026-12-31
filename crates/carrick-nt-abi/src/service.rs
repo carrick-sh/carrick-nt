@@ -227,6 +227,10 @@ pub enum NtServiceId {
     BindsToPort = 92,
     /// Our own: how a handle tells the ends of what goes on there (`SetFileCompletionNotificationModes`). The handle, and a bit for each mode.
     SetsModes = 93,
+    /// Until all is read that is in a pipe (`FlushFileBuffers`). The handle of its writing end.
+    Flushes = 94,
+    /// What a thread does at an end of a pipe ends early (`CancelSynchronousIo`). Its handle.
+    CancelsThread = 95,
 }
 
 impl NtServiceId {
@@ -327,6 +331,8 @@ impl NtServiceId {
             91 => Some(Self::TellsMaker),
             92 => Some(Self::BindsToPort),
             93 => Some(Self::SetsModes),
+            94 => Some(Self::Flushes),
+            95 => Some(Self::CancelsThread),
             _ => None,
         }
     }
@@ -434,6 +440,8 @@ impl fmt::Debug for NtServiceId {
             Self::TellsMaker => write!(f, "TellsMaker (91)"),
             Self::BindsToPort => write!(f, "BindsToPort (92)"),
             Self::SetsModes => write!(f, "SetsModes (93)"),
+            Self::Flushes => write!(f, "Flushes (94)"),
+            Self::CancelsThread => write!(f, "CancelsThread (95)"),
         }
     }
 }
@@ -534,6 +542,8 @@ impl fmt::Display for NtServiceId {
             Self::TellsMaker => write!(f, "TellsMaker"),
             Self::BindsToPort => write!(f, "BindsToPort"),
             Self::SetsModes => write!(f, "SetsModes"),
+            Self::Flushes => write!(f, "Flushes"),
+            Self::CancelsThread => write!(f, "CancelsThread"),
         }
     }
 }
