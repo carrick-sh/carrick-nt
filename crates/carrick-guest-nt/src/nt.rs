@@ -63,8 +63,21 @@ pub struct Nt<S: Sys> {
 }
 impl<S: Sys> Nt<S> {
     pub fn new(kinds: &Kinds<S>, at: &mut At<'_, Top>) -> Result<Self, TakeError> {
-        Ok(Nt {
-            threads: Pool::listed::<S, _>(at)?,
+        let threads = Pool::listed::<S, _>(at)?;
+        let timers = Pool::listed::<S, _>(at)?;
+        let watchers = Watchers::new(kinds, at)?;
+        Ok(Self::of(threads, timers, watchers, kinds.clock_pages()))
+    }
+    /// A function of its own, because each part of it is on the stack before it's in its place.
+    #[inline(never)]
+    fn of(
+        threads: Pool<NtThread<S>>,
+        timers: Pool<Timer<S>>,
+        watchers: Watchers<S>,
+        clocks: ClockPages<S, Face>,
+    ) -> Self {
+        Nt {
+            threads,
             processes: Pool::new::<S>(),
             waitables: Pool::new::<S>(),
             ports: Pool::new::<S>(),
@@ -76,11 +89,11 @@ impl<S: Sys> Nt<S> {
             budgets: Pool::new::<S>(),
             known: Pool::new::<S>(),
             numbers: Locked::new(Numbers::none()),
-            timers: Pool::listed::<S, _>(at)?,
+            timers,
             timers_there: Locked::new(There::NONE),
-            watchers: Watchers::new(kinds, at)?,
-            clocks: kinds.clock_pages(),
-        })
+            watchers,
+            clocks,
+        }
     }
     /// What a handle of a program that begins now is for, and its number.
     #[inline(never)]

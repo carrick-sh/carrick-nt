@@ -362,6 +362,7 @@ dependencies = [
  "carrick-nt-user",
  "carrick-sync",
  "carrick-wire",
+ "loom",
 ]
 
 [[package]]

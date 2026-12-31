@@ -8,9 +8,11 @@
 use crate::{
     budget::{Amount, Budget, Full, Taken},
     door::{self, Early},
+    letters::Letters,
     life::ThreadLife,
     nt::{Nt, NtThread},
     objects::{Handles, Object, Room},
+    pipe_names::NamedPipes,
     programs::Programs,
     regs::{Call, NtRegs},
     stops::{Starts, Stops},
@@ -19,12 +21,12 @@ use crate::{
 };
 use carrick_arch::Arch;
 use carrick_kernel::{Cx, Usage};
-use carrick_mem::{Bytes, Map, Pooled, Ref, Sys, TakeError, Transfer, Vacant};
+use carrick_mem::{Map, Pooled, Ref, Sys, TakeError, Transfer, Vacant};
 use carrick_nt_abi::{NtHandle, NtStatus};
 use carrick_nt_user::ThreadPriority;
 use carrick_sync::{At, Drain, Law, Level, Locked, MayAllocate, ObjectL, SignalsL, Top};
 use carrick_wire::{Racy, check, index, low_half, must, wrong};
-use core::{cmp::Ordering, ptr};
+use core::ptr;
 
 #[cfg(test)]
 mod tests;
@@ -256,32 +258,12 @@ enum KnownTo {
     ItsSession,
     AllSessions,
 }
-/// The name of an object, as its program has written it. It never changes, and "name comparison is case sensitive".
+/// What can have a name among the objects that somebody waits for.
+pub(crate) struct AnObject;
+/// The name of an object, as its program has written it: "name comparison is case sensitive".
 ///
 /// The first byte says whether it's for all sessions, and UTF-16 comes behind it.
-pub(crate) struct ObjectName<S: Sys>(Ref<Bytes<S>>);
-impl<S: Sys> Clone for ObjectName<S> {
-    fn clone(&self) -> Self {
-        ObjectName(self.0.clone())
-    }
-}
-impl<S: Sys> PartialEq for ObjectName<S> {
-    fn eq(&self, other: &Self) -> bool {
-        self.cmp(other) == Ordering::Equal
-    }
-}
-impl<S: Sys> Eq for ObjectName<S> {}
-impl<S: Sys> PartialOrd for ObjectName<S> {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
-    }
-}
-impl<S: Sys> Ord for ObjectName<S> {
-    fn cmp(&self, other: &Self) -> Ordering {
-        let bytes: &[u8] = &self.0;
-        bytes.cmp(&other.0)
-    }
-}
+pub(crate) type ObjectName<S> = Letters<AnObject, S>;
 impl<S: Sys> ObjectName<S> {
     /// "The name is limited to MAX_PATH characters."
     ///
@@ -314,8 +296,7 @@ impl<S: Sys> ObjectName<S> {
         let got = from.get(&mut cx.at, &cx.me, &Racy::of(to));
         got.map_err(|why| door::not_copied(cx, why))?;
         let all = must(bytes.get(..=len), "as above");
-        let its = Bytes::new(&mut cx.at, all)?;
-        Ok(ObjectName(its.share(&mut cx.at)?))
+        Ok(ObjectName::new(&mut cx.at, all)?)
     }
 }
 /// What a session knows by a name.
@@ -338,6 +319,8 @@ impl<S: Sys> Law for Names<S> {
 /// They also share the room for whatever the kernel keeps for them. `docs/windows.md` has both numbers. They are our own.
 pub(crate) struct Session<S: Sys> {
     names: Locked<Names<S>, ObjectL, S>,
+    /// Nobody has this lock and that of `names` at once.
+    pub(crate) pipes: Locked<NamedPipes<S>, ObjectL, S>,
     /// Those that have loaded, and haven't ended.
     pub(crate) programs: Locked<Programs<S>, ObjectL, S>,
     /// For all records of all kinds, but for packets.
@@ -355,6 +338,7 @@ impl<S: Sys> Session<S> {
     ) -> Result<Ref<Session<S>>, TakeError> {
         let session = Session {
             names: Locked::new(Names(Map::default())),
+            pipes: Locked::new(NamedPipes::default()),
             programs: Locked::new(Programs::none()),
             records: Ref::new(at, &kind.budgets, Budget::new(MOST_RECORDS))?,
             packets: Ref::new(at, &kind.budgets, Budget::new(MOST_PACKETS))?,
