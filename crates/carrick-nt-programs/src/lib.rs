@@ -842,7 +842,14 @@ pub const NODE_NAMES: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/node_names",
     kind: Kind::Program,
 };
-pub const ALL: [Kept; 123] = [
+/// How two TCP sockets come together on 127.0.0.1 and ::1, and what others hear if nobody listens, the queue is full or the listener goes.
+pub const SOCKET_MEETS: Kept = Kept {
+    file: "socket_meets.exe",
+    package: "crates/carrick-conformance-nt/fixtures/socket_meets",
+    kind: Kind::Program,
+};
+pub const ALL: [Kept; 124] = [
+    SOCKET_MEETS,
     NODE_CPUS,
     NODE_NAMES,
     NODE_MORE,
