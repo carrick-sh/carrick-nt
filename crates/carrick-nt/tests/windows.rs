@@ -216,17 +216,6 @@ const NUL_DIFFERS: Exceptions = &[
     ],
     ["delete it: 0 error 2\r\n", "delete it: 0 error 5\r\n"],
 ];
-/// A letter of the program's own for what can't be written.
-const TEXTS_DIFFER: Exceptions = &[
-    [
-        "with a letter of the program's instead: 0 error 87\r\n",
-        "with a letter of the program's instead: 1 error 777\r\n",
-    ],
-    [
-        "  was it used: 0 error 87, 7\r\n",
-        "  was it used: 1 error 777, 0\r\n",
-    ],
-];
 /// Functions of `ntdll` that nobody has written, two that Windows has in both libraries, and sockets.
 const STARTS_DIFFER: Exceptions = &[
     [
@@ -1023,7 +1012,7 @@ fn an_odd_unwind_goes_as_on_windows() {
 /// Damaged texts in UTF-8 and UTF-16, too little room, other names of the code page, and places that aren't there.
 #[test]
 fn a_text_has_the_edges_of_windows() {
-    differs(&TEXT_RULES, "text_rules", ALL_OF_THEM, TEXTS_DIFFER)
+    as_recorded(&TEXT_RULES, How::Exited)
 }
 /// Which flags each code page takes, with a good and a damaged text. Nobody has written Western European (1252), so that part doesn't count (`docs/windows.md`).
 #[test]
@@ -2662,6 +2651,11 @@ fn node_goes_on_as_on_windows(letter: &'static str, exceptions: Exceptions) {
         says_so_with(&NODE_AGAIN, letter, but_for(theirs.as_bytes(), exceptions))
     })
 }
+/// Whether a letter was replaced as a text became narrow.
+#[test]
+fn a_program_hears_of_a_replaced_letter_as_on_windows() {
+    node_goes_on_as_on_windows("c", &[])
+}
 /// `docs/windows.md` has each difference: a program that has ended, whoever starts the first one, and what `NtQueryInformationProcess` says of another program.
 #[test]
 fn a_program_is_found_by_its_number_as_on_windows() {
@@ -2697,4 +2691,75 @@ fn a_program_is_found_by_its_number_as_on_windows() {
             ],
         ],
     )
+}
+/// Nobody has shared memory here, and no name is looked at.
+#[test]
+fn nobody_has_shared_memory_as_on_windows() {
+    node_goes_on_as_on_windows(
+        "m",
+        &[
+            [
+                "without letters: there false, error 2",
+                "without letters: there false, error 6",
+            ],
+            [
+                "no name: there false, error 2",
+                "no name: there false, error 87",
+            ],
+            [
+                "with a backslash: there false, error 2",
+                "with a backslash: there false, error 3",
+            ],
+            [
+                "has the name: there false, error 2",
+                "has the name: there false, error 6",
+            ],
+        ],
+    )
+}
+/// The words are our own, so how many there are doesn't count, nor what they end with before the point. These questions don't count either: words that nobody has written here,
+/// room that is exactly right for Windows' words, and the second question about another language.
+#[test]
+fn the_words_for_an_error_come_in_bytes_as_on_windows() {
+    alone(|| {
+        let counts = |line: &&str| {
+            let without = [
+                "in English, error 1813:",
+                "with room for ",
+                "the words for error 193 ",
+                "in a language that nobody has, error 9999:",
+                "in a block, in German,",
+            ];
+            !without.iter().any(|its| line.starts_with(its))
+        };
+        // Each number that says how long the words are, and the letter before their point.
+        let without_lengths = |line: &str| {
+            let (question, answer) = line.split_once(": ").expect("an answer");
+            let mut words: Vec<_> = answer.split(' ').collect();
+            for nth in 0..words.len() {
+                let is_a_length = words.get(nth + 1) == Some(&"bytes,")
+                    || nth > 0 && (words[nth - 1] == "zero" || words[nth - 1] == "W:")
+                    || words[nth].starts_with('[') && line.starts_with("on one line");
+                if is_a_length {
+                    words[nth] = "?"
+                }
+            }
+            format!("{question}: {}", words.join(" "))
+        };
+        // From here on the program brings the text itself, and nobody has written that.
+        let of = |all: &str| {
+            let (its, _) = all.split_once("a number put in:").expect("its own texts");
+            its.lines()
+                .filter(counts)
+                .map(without_lengths)
+                .collect::<Vec<_>>()
+        };
+        let machine = machine(2);
+        let its = run(&machine, with_a_word(&NODE_AGAIN, "w"));
+        assert_eq!((its.end.how, its.end.code), (How::Exited, 0));
+        nothing_is_left(machine);
+        let ours = String::from_utf8(its.stdout.bytes).expect("a text");
+        let theirs = part_of("node_again", &ABOUT_NODE_AGAIN, "w");
+        assert_eq!(of(&ours), of(&theirs), "it isn't as on Windows");
+    })
 }

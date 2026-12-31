@@ -285,6 +285,7 @@ fn a_program_gets_words_as_long_as_its_room() {
         let words: Vec<_> = Message::of(0x3200, 2, 0x409)
             .expect("some")
             .letters()
+            .map(u16::from)
             .collect();
         let folder: Vec<_> = r"C:\".encode_utf16().collect();
         let (texts, numbers) = output.stdout.bytes.split_at(0x300);

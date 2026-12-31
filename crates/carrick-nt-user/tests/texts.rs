@@ -16,7 +16,8 @@ fn wide(how: u32, text: &[u8], room: i32) -> (Result<i32, u32>, Vec<u16>) {
 fn narrow(how: u32, text: &[u16], room: i32) -> (Result<i32, u32>, Vec<u8>) {
     let mut to = vec![NOTHING as u8; 12];
     let turn = Rewrite::of(Into::Narrow, CODE_PAGE, how, text.len() as i32, room);
-    let done = turn.and_then(|turn| turn.narrows(text.iter().copied(), |at, byte| to[at] = byte));
+    let done =
+        turn.and_then(|turn| turn.narrows(text.iter().copied(), |at, byte| to[at] = byte, |_| ()));
     (done.map_err(Win32Error::as_u32), to)
 }
 #[test]
@@ -29,6 +30,27 @@ fn a_letter_comes_whole_or_not_at_all() {
         *b"a\xc3\xa9\xe2\x82\xac-",
         "half a letter has come"
     );
+}
+/// `node_again.json`: a program hears it if the text ends, also with an error, and nothing if the room ends before.
+#[test]
+fn a_program_hears_of_a_replaced_letter() {
+    let says = |how, text: &[u16], room| {
+        let mut was = None;
+        let turn = Rewrite::of(Into::Narrow, 0, how, text.len() as i32, room);
+        let turn = turn.expect("a good question");
+        let done = turn.narrows(text.iter().copied(), |_, _| (), |its| was = Some(its));
+        (done.map_err(Win32Error::as_u32), was)
+    };
+    let (good, half) = ([0x61, 0xe9, 0x62], [0x61, 0xd800, 0x62]);
+    assert_eq!(says(0x400, &good, 6), (Ok(4), Some(false)), "a good text");
+    assert_eq!(
+        says(0x400, &half, 6),
+        (Ok(5), Some(true)),
+        "it was replaced"
+    );
+    assert_eq!(says(0x400, &half, 0), (Ok(5), Some(true)), "only the room");
+    assert_eq!(says(0x80, &half, 6), (Err(1113), Some(true)), "an error");
+    assert_eq!(says(0x400, &good, 2), (Err(122), None), "too little room");
 }
 #[test]
 fn half_of_a_pair_may_come() {
@@ -52,7 +74,8 @@ fn a_count_is_never_negative() {
     let ask = |len| {
         let turn = Rewrite::of(Into::Narrow, CODE_PAGE, 0, len, 0).expect("a good question");
         let text = core::iter::repeat_n(0x20ac, len as usize);
-        turn.narrows(text, |_, _| ()).map_err(Win32Error::as_u32)
+        turn.narrows(text, |_, _| (), |_| ())
+            .map_err(Win32Error::as_u32)
     };
     let long = ask(0x2aaa_aaab);
     assert_eq!(long, Err(87), "a count that no program understands");
@@ -115,7 +138,7 @@ fn only_the_strict_flag_counts() {
         for (strict, expected) in [(0, Ok(5)), (0x80, Err(1113))] {
             let how = other | strict;
             let turn = Rewrite::of(Into::Narrow, 0, how, 3, 8).expect("a good question");
-            let its = turn.narrows([0x61, 0xd800, 0x62].into_iter(), |_, _| ());
+            let its = turn.narrows([0x61, 0xd800, 0x62].into_iter(), |_, _| (), |_| ());
             assert_eq!(
                 ends(its),
                 expected,
@@ -153,7 +176,7 @@ fn rust_knows_the_same_letters() {
             );
             let ask = Rewrite::of(Into::Narrow, 0, 0x80, 1, 8).expect("a good question");
             let mut back = [0; 8];
-            let done = ask.narrows(to.iter().copied(), |at, byte| back[at] = byte);
+            let done = ask.narrows(to.iter().copied(), |at, byte| back[at] = byte, |_| ());
             assert_eq!(done, Ok(text.len() as i32));
             assert_eq!(&back[..text.len()], text);
         }
