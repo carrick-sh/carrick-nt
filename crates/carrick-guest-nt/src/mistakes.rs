@@ -493,6 +493,7 @@ carrick_wire::mistakes! {
     /// The same for a function table.
     ATableCountsForNobody => ["carrick-nt each_kind_of_record_has_a_limit" says "so many tables fit"];
     /// A port takes a packet, and its container's count of packets stays as it was.
+    APromisedPlaceStays => ["carrick-guest-nt port::tests::a_promised_place_is_kept" says "it goes back"];
     APacketCountsForNobody => ["carrick-nt the_packets_of_all_ports_have_a_limit" says "so many packets fit"];
     /// Whoever has opened a program only to change it asks how urgent it is.
     EveryHandleAsksForAClass => ["carrick-nt keys_days_and_urgency_are_as_on_windows" says "it isn't as on Windows"];

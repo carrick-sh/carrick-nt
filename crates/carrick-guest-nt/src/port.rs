@@ -2,8 +2,9 @@
 //!
 //! **One gate has them, and whoever puts one in lets the first waiter go in the same hold.** So a packet never lies there while somebody sleeps.
 //!
-//! No file is bound to one yet, so all packets come from `PostQueuedCompletionStatus`. And nobody counts how many threads run, so the limit
-//! that a program gives has no effect. `docs/windows.md` says both.
+//! A packet that will come for certain has its place before anything begins ([`Place`]). So a full port refuses the beginning, and never the end.
+//!
+//! Nobody counts how many threads run, so the limit that a program gives has no effect. `docs/windows.md` says so.
 use crate::{
     budget::{Amount, Budget, Full, Taken},
     door::{self, Early},
@@ -15,9 +16,9 @@ use crate::{
 };
 use carrick_arch::Arch;
 use carrick_kernel::{Cx, LastOut};
-use carrick_mem::{Apart, Map, Pooled, Ref, Sys, TakeError, Transfer, Vacant};
+use carrick_mem::{Apart, Map, Pool, Pooled, Ref, Sys, TakeError, Transfer, Vacant};
 use carrick_nt_abi::{NtHandle, NtStatus, OverlappedEntry};
-use carrick_sync::{At, Drain, Gate, Level, MayAllocate, ObjectL, State};
+use carrick_sync::{At, Drain, Gate, Law, Level, Locked, MayAllocate, ObjectL, State};
 use carrick_wire::{check, index, laid_out, low_half, record, sent, wrong};
 use core::{mem, mem::offset_of};
 
@@ -29,6 +30,8 @@ pub(crate) struct Packet {
     pub(crate) key: u64,
     pub(crate) overlapped: u64,
     pub(crate) bytes: u32,
+    /// How it went, whatever it's about.
+    pub(crate) status: NtStatus,
 }
 /// Each packet of a port has its own, and a later one has a higher one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -73,6 +76,10 @@ impl Fill {
         }
         self.count = self.count.saturating_add(1);
         Ok(())
+    }
+    /// It has a place already, and whoever promised that gives it back by itself. So for a moment it may count twice.
+    fn comes_as_promised(&mut self) {
+        self.count = self.count.saturating_add(1)
     }
     /// A port that is closed counts nobody any more.
     pub(crate) fn gives_a_place_back(&mut self) {
@@ -133,6 +140,13 @@ impl<S: Sys> State for Packets<S> {
     }
 }
 impl<S: Sys> Packets<S> {
+    /// It has its place in the count already.
+    fn adds(&mut self, room: Vacant<Nth, Waits<S>, S>, its: Waits<S>) {
+        let nth = self.next;
+        self.next = Nth(nth.0.saturating_add(1));
+        let before = self.all.insert(room, nth, its);
+        check(before.is_none(), "two packets are the same one")
+    }
     fn first(&self) -> Option<Nth> {
         if wrong!(TheNewestPacketComesFirst) {
             return self.all.up_to(&Nth(u64::MAX)).map(|(last, _)| *last);
@@ -208,11 +222,30 @@ impl<S: Sys> Port<S> {
         let room = Vacant::new(at)?;
         self.packets.with(at, |packets, _| {
             packets.fill.takes_a_place(Self::MOST)?;
-            let nth = packets.next;
-            packets.next = Nth(nth.0.saturating_add(1));
-            let before = packets.all.insert(room, nth, Waits { packet, taken });
-            check(before.is_none(), "two packets are the same one");
+            packets.adds(room, Waits { packet, taken });
             Ok(())
+        })
+    }
+    /// A place for one packet that comes later. It counts from now on, as if it lay there.
+    pub(crate) fn promises<H: MayAllocate>(
+        this: &Ref<Self>,
+        at: &mut At<'_, H>,
+        (promised, all): (&'static Pool<Promised<S>>, &Ref<Budget<S>>),
+        key: u64,
+    ) -> Result<Place<S>, Refused> {
+        let taken = Budget::takes(all, Amount::ONE)?;
+        let room = Vacant::new(at)?;
+        (this.packets).with(at, |packets, _| packets.fill.takes_a_place(Self::MOST))?;
+        let its = Promised { port: this.clone() };
+        let its = Ref::new(at, promised, its).inspect_err(|_| {
+            // Nobody has it, so nobody gives its place back.
+            (this.packets).with(at, |packets, _| packets.fill.gives_a_place_back())
+        })?;
+        Ok(Place {
+            its,
+            key,
+            room,
+            taken,
         })
     }
     /// Nobody gets a packet from now on. Whoever waits hears of it, and what is left goes, both a stretch at a time.
@@ -225,6 +258,147 @@ impl<S: Sys> Port<S> {
         Closing { port: self, left }
     }
 }
+/// So long as this is there, one more packet has room at its port.
+pub(crate) struct Promised<S: Sys> {
+    port: Ref<Port<S>>,
+}
+impl<S: Sys> Pooled for Promised<S> {
+    fn last(&mut self, at: &mut At<'_, Drain>) {
+        if !wrong!(APromisedPlaceStays) {
+            let packets = &self.port.packets;
+            packets.with(at, |packets, _| packets.fill.gives_a_place_back())
+        }
+    }
+}
+/// All that a packet needs which comes later. If it's dropped, none comes.
+pub(crate) struct Place<S: Sys> {
+    its: Ref<Promised<S>>,
+    /// Bare: only the program knows what it is.
+    key: u64,
+    room: Vacant<Nth, Waits<S>, S>,
+    taken: Taken<S>,
+}
+impl<S: Sys> Place<S> {
+    /// It gives the place back if nobody takes packets there any more.
+    ///
+    /// Bare: which record of the program's it's about, and a count of bytes.
+    pub(crate) fn brings<H: Level>(
+        self,
+        at: &mut At<'_, H>,
+        (overlapped, bytes): (u64, u32),
+        status: NtStatus,
+    ) -> Result<(), Place<S>> {
+        let Place {
+            its,
+            key,
+            room,
+            taken,
+        } = self;
+        let packet = Packet {
+            key,
+            overlapped,
+            bytes,
+            status,
+        };
+        let packets = &its.port.packets;
+        let left = packets.with(at, |packets, _| {
+            if !packets.fill.is_open() {
+                return Some((room, taken));
+            }
+            packets.fill.comes_as_promised();
+            packets.adds(room, Waits { packet, taken });
+            None
+        });
+        match left {
+            None => Ok(()),
+            Some((room, taken)) => Err(Place {
+                its,
+                key,
+                room,
+                taken,
+            }),
+        }
+    }
+}
+
+/// Which port hears of a pipe's side, and with which key. All handles of the side have the same one.
+pub(crate) struct Bound<S: Sys>(Locked<Its<S>, ObjectL, S>);
+struct Its<S: Sys>(Option<Binding<S>>);
+/// Bare: the key, which only the program knows.
+struct Binding<S: Sys>(Ref<Port<S>>, u64);
+impl<S: Sys> Clone for Binding<S> {
+    fn clone(&self) -> Self {
+        Binding(self.0.clone(), self.1)
+    }
+}
+impl<S: Sys> Law for Its<S> {
+    /// Nobody waits for it.
+    fn settle<L: Level>(&mut self, _: &mut At<'_, L>) {}
+}
+impl<S: Sys> Bound<S> {
+    pub(crate) fn to_none() -> Self {
+        Bound(Locked::new(Its(None)))
+    }
+    /// Once, and for good (`pipe_operations.json`).
+    fn to<H: Level>(&self, at: &mut At<'_, H>, its: Binding<S>) -> Result<(), NtStatus> {
+        let late = self.0.with(at, |now, _| {
+            if now.0.is_some() {
+                return Some(its);
+            }
+            now.0.replace(its)
+        });
+        match late {
+            None => Ok(()),
+            Some(_) => Err(NtStatus::STATUS_INVALID_PARAMETER),
+        }
+    }
+    /// A place for the end of what begins now, if the side has a port.
+    pub(crate) fn promises(
+        &self,
+        cx: &mut Cx<'_, S>,
+        me: &NtThread<S>,
+    ) -> Result<Option<Place<S>>, Early> {
+        let Some(Binding(port, key)) = self.0.with(&mut cx.at, |now, _| now.0.clone()) else {
+            return Ok(None);
+        };
+        let from = (&me.process.kind.promised, &me.process.session.packets);
+        match Port::promises(&port, &mut cx.at, from, key) {
+            Ok(place) => Ok(Some(place)),
+            // Its handle has gone, so nobody will ever ask there.
+            Err(Refused::Closed) => Ok(None),
+            Err(Refused::Dying) => Err(Early::Dying),
+            Err(Refused::Full | Refused::NoMemory) => {
+                Err(NtStatus::STATUS_INSUFFICIENT_RESOURCES.into())
+            }
+        }
+    }
+}
+/// `CreateIoCompletionPort` with a file: a handle, a port's, and a key.
+pub(crate) fn bind<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) -> Result<(), Early> {
+    let [handle, port, key, _] = call.first;
+    let handle = NtHandle::from_raw(handle);
+    let its = (me.process.handles).with(&mut cx.at, |all, _| all.get(handle))?;
+    let port = me.process.port(&mut cx.at, NtHandle::from_raw(port))?;
+    match its {
+        Object::Named(its) if its.handled().goes_on => {
+            Ok(its.bound().to(&mut cx.at, Binding(port, key))?)
+        }
+        // Nothing of these goes on after its call, so no packet would ever come.
+        Object::Named(_)
+        | Object::Input(_)
+        | Object::Output(_)
+        | Object::File(_)
+        | Object::Nothing(_)
+        | Object::ReadEnd(_)
+        | Object::WriteEnd(_) => Err(Early::Unwritten),
+        Object::Waitable(..)
+        | Object::Process(..)
+        | Object::Thread(..)
+        | Object::Port(_)
+        | Object::Job(_) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH.into()),
+    }
+}
+
 /// A port whose handle has gone. Whoever has this goes on until it's done, also if they are killed meanwhile.
 struct Closing<'p, S: Sys> {
     port: &'p Port<S>,
@@ -274,7 +448,7 @@ pub(crate) fn let_go_at_the_end<S: Sys>(last: &mut LastOut<'_, S>, port: &Port<S
 record! {
     /// `OVERLAPPED_ENTRY`.
     ///
-    /// Bare: whatever the program has put in. Nothing says what `internal` is, and ours is 0.
+    /// Bare: whatever the program has put in. `internal` is the status (`pipe_operations.json`), and 0 for a packet of the program's own.
     struct Entry {
         key: u64,
         overlapped: u64,
@@ -316,6 +490,7 @@ pub(crate) fn put<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) -> 
         key,
         overlapped,
         bytes: low_half(bytes),
+        status: NtStatus::STATUS_SUCCESS,
     };
     let refused = match port.put(&mut cx.at, &me.process.session.packets, packet) {
         Ok(()) => return Ok(()),
@@ -401,7 +576,7 @@ fn give<S: Sys>(cx: &mut Cx<'_, S>, to: u64, packet: Packet) -> Result<(), Early
     let entry = Entry {
         key: packet.key,
         overlapped: packet.overlapped,
-        internal: 0,
+        internal: packet.status.as_u32().into(),
         bytes: packet.bytes,
         zero: 0,
     };

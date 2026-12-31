@@ -40,6 +40,7 @@ mod nt;
 mod objects;
 mod pipe_names;
 mod pipes;
+#[expect(dead_code, reason = "the calls that promise a packet come next")]
 mod port;
 mod programs;
 mod reads;

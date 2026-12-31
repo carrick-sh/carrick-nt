@@ -311,6 +311,8 @@ services! {
     carrick_stop_timer(_timer: NtHandle) = StopsTimer;
     /// `PostQueuedCompletionStatus`.
     carrick_put_packet(_port: NtHandle, _bytes: u32, _key: u64, _overlapped: GuestVa) = PutsPacket;
+    /// `CreateIoCompletionPort` with a file: its handle, the port's, and a key.
+    carrick_bind_to_port(_file: NtHandle, _port: NtHandle, _key: u64) = BindsToPort;
     /// `GetThreadContext`: a `CONTEXT`, whose flags say which parts of it are filled in.
     carrick_tell_registers(_thread: NtHandle, _context: GuestVa) = TellsRegisters;
     /// `SetThreadContext`: the same, and the thread has them from now on.
