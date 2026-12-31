@@ -179,6 +179,24 @@ impl NtStatus {
     /// STATUS_PIPE_BROKEN (0xC000014B): The pipe operation has failed because the other end of the pipe has been closed.
     pub const STATUS_PIPE_BROKEN: Self = Self(0xC000_014B);
 
+    /// STATUS_INSTANCE_NOT_AVAILABLE (0xC00000AB): a pipe's name has as many pipes as it may.
+    pub const STATUS_INSTANCE_NOT_AVAILABLE: Self = Self(0xC000_00AB);
+
+    /// STATUS_PIPE_NOT_AVAILABLE (0xC00000AC): every pipe of a name is taken.
+    pub const STATUS_PIPE_NOT_AVAILABLE: Self = Self(0xC000_00AC);
+
+    /// STATUS_INVALID_PIPE_STATE (0xC00000AD): nobody has come to a pipe, so nobody can look what is in it.
+    pub const STATUS_INVALID_PIPE_STATE: Self = Self(0xC000_00AD);
+
+    /// STATUS_PIPE_CONNECTED (0xC00000B2): a server waits for somebody who has come already.
+    pub const STATUS_PIPE_CONNECTED: Self = Self(0xC000_00B2);
+
+    /// STATUS_PIPE_LISTENING (0xC00000B3): nobody has come to a pipe, so nobody can read or write there.
+    pub const STATUS_PIPE_LISTENING: Self = Self(0xC000_00B3);
+
+    /// STATUS_IO_TIMEOUT (0xC00000B5): no pipe of a name was free in time.
+    pub const STATUS_IO_TIMEOUT: Self = Self(0xC000_00B5);
+
     /// STATUS_CANCELLED (0xC0000120): somebody has ended a read or a write before it was done.
     pub const STATUS_CANCELLED: Self = Self(0xC000_0120);
 

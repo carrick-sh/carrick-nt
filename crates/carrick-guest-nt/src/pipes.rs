@@ -11,6 +11,7 @@ use crate::{
     door::{Early, not_copied},
     nt::NtThread,
     objects::{Object, Room},
+    pipe_names::{Door, Gated, Inside, Server, Side},
     regs::{AskedRegs, Call, NtRegs},
     stops::{Over, Stops},
 };
@@ -127,6 +128,12 @@ impl<S: Sys> Pooled for WriteEnd<S> {
     }
 }
 
+impl<S: Sys> ReadEnd<S> {
+    /// Nobody writes any more. Bytes may still be there.
+    pub(crate) fn is_broken<H: Level>(&self, at: &mut At<'_, H>) -> bool {
+        self.pipe.look(at).others_gone
+    }
+}
 impl<S: Sys> WriteEnd<S> {
     /// Nobody reads any more.
     pub(crate) fn is_broken<H: Level>(&self, at: &mut At<'_, H>) -> bool {
@@ -136,11 +143,16 @@ impl<S: Sys> WriteEnd<S> {
 
 /// Where all of these come from.
 pub(crate) struct AllPipes<S: Sys> {
-    pipes: Pipes<S>,
+    pub(crate) pipes: Pipes<S>,
     between: Pool<Between<S>>,
     readers: Pool<ReadEnd<S>>,
     writers: Pool<WriteEnd<S>>,
     endings: Pool<Ending<S>>,
+    pub(crate) sides: Pool<Side<S>>,
+    pub(crate) doors: Pool<Door<S>>,
+    pub(crate) insides: Pool<Inside<S>>,
+    pub(crate) servers: Pool<Server<S>>,
+    pub(crate) gates: Pool<Gated<S>>,
 }
 impl<S: Sys> AllPipes<S> {
     pub(crate) fn new() -> Self {
@@ -150,6 +162,11 @@ impl<S: Sys> AllPipes<S> {
             readers: Pool::new::<S>(),
             writers: Pool::new::<S>(),
             endings: Pool::new::<S>(),
+            sides: Pool::new::<S>(),
+            doors: Pool::new::<S>(),
+            insides: Pool::new::<S>(),
+            servers: Pool::new::<S>(),
+            gates: Pool::new::<S>(),
         }
     }
     fn ending(&'static self, cx: &mut Cx<'_, S>) -> Result<Ref<Ending<S>>, Early> {
@@ -160,7 +177,7 @@ impl<S: Sys> AllPipes<S> {
 
 /// How many bytes may be left to read as a write ends.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Size(Pages, u64);
+pub(crate) struct Size(Pages, u64);
 impl Size {
     /// What a pipe without a size has (`pipe_rules.json`).
     const USUAL: u64 = PAGE as u64;
@@ -172,7 +189,7 @@ impl Size {
     /// Bare: a count of bytes.
     const A_PLACE: usize = 32;
     /// Bare: a count of bytes, as the program has written it.
-    fn of(bytes: u64) -> Option<Size> {
+    pub(crate) fn of(bytes: u64) -> Option<Size> {
         let bytes = if bytes == 0 { Size::USUAL } else { bytes };
         let pages = Pages(usize::try_from(bytes.div_ceil(PAGE as u64)).ok()?);
         if wrong!(ALargePipeHasLess) {
@@ -202,8 +219,10 @@ impl Size {
     }
 }
 
+/// The two ends of one pipe.
+pub(crate) type BothEnds<S> = (Ref<ReadEnd<S>>, Ref<WriteEnd<S>>);
 /// What both ends know, and each of them.
-const A_PIPE: Amount = Amount::of(3);
+pub(crate) const A_PIPE: Amount = Amount::of(3);
 /// `CreatePipe`: how large. It gives back the reading end's handle, and the writing end's.
 pub(crate) fn make<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) -> Result<(), Early>
 where
@@ -219,7 +238,8 @@ where
     } else {
         A_PIPE
     })?;
-    let [reads, writes] = new(cx, &me.process.kind.pipes, size, taken)?;
+    let (reads, writes) = new(cx, &me.process.kind.pipes, size, taken)?;
+    let (reads, writes) = (Object::ReadEnd(reads), Object::WriteEnd(writes));
     let [first, second] = rooms;
     let handles = me.process.handles.with(&mut cx.at, |all, _| {
         let reads = all.add(first, reads)?;
@@ -232,12 +252,12 @@ where
     Ok(())
 }
 #[inline(never)]
-fn new<S: Sys>(
+pub(crate) fn new<S: Sys>(
     cx: &mut Cx<'_, S>,
     all: &'static AllPipes<S>,
     size: Size,
     taken: Taken<S>,
-) -> Result<[Object<S>; 2], Early> {
+) -> Result<BothEnds<S>, Early> {
     let by = cx.process().container().tally().clone();
     let (reader, writer) = all.pipes.open(&mut cx.at, size.room(), &by)?;
     let mut kept = Held::nothing(by);
@@ -261,7 +281,7 @@ fn new<S: Sys>(
     };
     let reads = Ref::new(&mut cx.at, &all.readers, reads)?;
     let writes = Ref::new(&mut cx.at, &all.writers, writes)?;
-    Ok([Object::ReadEnd(reads), Object::WriteEnd(writes)])
+    Ok((reads, writes))
 }
 
 /// Waits until it's this call's turn.
