@@ -1,24 +1,38 @@
 //! Functions that a program gives away to run. When each has its thread is in [`carrick_nt_user::Items`], where a model runs it. Here they find their lock, the program's heap and the threads.
 use crate::{
     files::yes,
+    gives,
     heap::{back, takes},
     small::{Locks, SmallLock},
-    CloseHandle, CreateThread, GetLastError,
+    taken, CloseHandle, CreateThread, GetLastError,
 };
 use carrick_nt_abi::{GuestVa, NtHandle, Win32Error};
 use carrick_nt_user::{queues, works, Items, Keeps, Shared64, ITEMS_AT_ONCE};
-use core::{cell::UnsafeCell, ptr::null_mut};
+use core::{
+    cell::UnsafeCell,
+    ptr::{null_mut, NonNull},
+};
 
 /// One item, in the program's heap.
+#[derive(Clone, Copy)]
 struct Item {
     function: GuestVa,
     data: GuestVa,
-    /// Who is behind it in line, or null.
-    behind: *mut Item,
+    /// Who is behind it in line.
+    behind: Option<Place>,
+}
+/// Where one is. Only [`QueueUserWorkItem`] makes these, and whoever has it may use it until its thread takes it.
+#[derive(Clone, Copy)]
+#[repr(transparent)]
+struct Place(NonNull<Item>);
+impl Place {
+    fn address(self) -> GuestVa {
+        GuestVa::new(self.0.as_ptr() as u64)
+    }
 }
 struct All {
     lock: SmallLock,
-    items: UnsafeCell<Items<*mut Item>>,
+    items: UnsafeCell<Items<Place>>,
 }
 // SAFETY: whoever touches the items has the lock.
 unsafe impl Sync for All {}
@@ -27,23 +41,23 @@ static ALL: All = All {
     items: UnsafeCell::new(Items::new(ITEMS_AT_ONCE)),
 };
 /// The thread's function. What it says is never used.
-unsafe extern "system" fn runs_items(first: *mut Item) -> u32 {
+unsafe extern "system" fn runs_items(first: Place) -> u32 {
     works(&&ALL, first);
     0
 }
 impl Keeps for &'static All {
-    type Item = *mut Item;
+    type Item = Place;
     type Failed = Win32Error;
-    fn with<R>(&self, does: impl FnOnce(&mut Items<*mut Item>) -> R) -> R {
+    fn with<R>(&self, does: impl FnOnce(&mut Items<Place>) -> R) -> R {
         self.lock.takes_alone(&Locks);
         // SAFETY: this thread has the lock.
         let answer = does(unsafe { &mut *self.items.get() });
         self.lock.gives_alone(&Locks);
         answer
     }
-    fn makes_a_thread(&self, item: *mut Item) -> Result<(), Win32Error> {
+    fn makes_a_thread(&self, item: Place) -> Result<(), Win32Error> {
         let runs = GuestVa::new(runs_items as *const () as u64);
-        let item = GuestVa::new(item as u64);
+        let item = item.address();
         // SAFETY: that's a function for a thread, and the item is there until it has run.
         let thread = unsafe { CreateThread(GuestVa::NULL, 0, runs, item, 0, null_mut()) };
         if thread == NtHandle::NULL {
@@ -53,20 +67,19 @@ impl Keeps for &'static All {
         let _ = unsafe { CloseHandle(thread) };
         Ok(())
     }
-    fn puts_behind(&self, item: *mut Item, next: *mut Item) {
+    fn puts_behind(&self, item: Place, next: Place) {
         // SAFETY: it's in line, so it's there, and this thread has the lock.
-        unsafe { (*item).behind = next }
+        unsafe { (*item.0.as_ptr()).behind = Some(next) }
     }
-    fn behind(&self, item: *mut Item) -> Option<*mut Item> {
+    fn behind(&self, item: Place) -> Option<Place> {
         // SAFETY: as above.
-        let next = unsafe { (*item).behind };
-        (!next.is_null()).then_some(next)
+        unsafe { (*item.0.as_ptr()).behind }
     }
-    fn runs(&self, item: *mut Item) {
+    fn runs(&self, item: Place) {
         // SAFETY: only this thread has it now. Its memory goes first, because the function may never come back.
         let Item { function, data, .. } = unsafe {
-            let its = item.read();
-            back(GuestVa::new(item as u64));
+            let its = taken(item.0.as_ptr());
+            back(item.address());
             its
         };
         #[expect(
@@ -102,14 +115,17 @@ pub unsafe extern "system" fn QueueUserWorkItem(
     if function.is_null() {
         return yes(Err(Win32Error::INVALID_PARAMETER));
     }
-    let item = takes(size_of::<Item>() as u64).as_u64() as *mut Item;
-    if item.is_null() {
+    let block = takes(size_of::<Item>() as u64);
+    let Some(item) = NonNull::new(block.as_u64() as *mut Item) else {
         return yes(Err(Win32Error::NOT_ENOUGH_MEMORY));
-    }
-    item.write(Item {
-        function,
-        data,
-        behind: null_mut(),
-    });
-    yes(queues(&&ALL, item).inspect_err(|_| back(GuestVa::new(item as u64))))
+    };
+    gives(
+        item.as_ptr(),
+        Item {
+            function,
+            data,
+            behind: None,
+        },
+    );
+    yes(queues(&&ALL, Place(item)).inspect_err(|_| back(block)))
 }
