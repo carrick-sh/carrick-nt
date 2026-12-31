@@ -35,5 +35,9 @@ fn an_old_library_stops_the_build() {
         "{why}"
     );
     fs::remove_file(path.join("one.dll")).expect("it goes");
-    assert!(build::libraries(&path).is_err(), "it isn't there");
+    let why = build::libraries(&path).expect_err("it isn't there");
+    let says = build::what_to_do(&why);
+    for word in ["one.dll", "cargo xtask programs", "Git dependency"] {
+        assert!(says.contains(word), "{says}")
+    }
 }

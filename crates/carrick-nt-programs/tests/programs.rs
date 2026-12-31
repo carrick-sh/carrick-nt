@@ -1,6 +1,6 @@
 //! The kept programs are what their sources make, and each has a line in the list.
-use carrick_nt_programs::{KERNEL32, Sources, TEXT_FLAGS, every_file, folder};
-use std::fs::TryLockError;
+use carrick_nt_programs::{KERNEL32, Sources, TEXT_FLAGS, every_file, folder, root};
+use std::{fs::TryLockError, process::Command};
 
 /// The files in the folder are those of the list, and each has a source.
 #[test]
@@ -11,6 +11,26 @@ fn each_file_has_its_line() {
     assert_eq!(list.names().collect::<Vec<_>>(), names);
     // Reading one compares it with its line.
     every_file().for_each(|one| drop(one.read()));
+}
+
+/// Git has the list and no built file, also none that a merge has brought back. `git add` leaves them out by itself.
+#[test]
+fn git_has_no_built_file() {
+    let git = |words: &[&str]| {
+        let mut git = Command::new("git");
+        let ran = git.current_dir(root()).args(words).output().expect("git");
+        let said = String::from_utf8(ran.stdout).expect("names");
+        said.lines().map(str::to_owned).collect::<Vec<_>>()
+    };
+    assert_eq!(git(&["ls-files", "--", "*.exe", "*.dll"]), [""; 0]);
+    let kept = ["programs/LICENSE-go", "programs/SHA256SUMS"];
+    assert_eq!(git(&["ls-files", "programs"]), kept);
+    let ours: Vec<_> = every_file()
+        .map(|one| format!("programs/{}", one.file))
+        .collect();
+    let mut words = vec!["check-ignore", "--no-index"];
+    words.extend(ours.iter().map(String::as_str));
+    assert_eq!(git(&words), ours, "`.gitignore` leaves some of them in");
 }
 
 /// Another build of the same source gives the same file, to the last byte. The folder doesn't count, nor how long its name is. Somebody else's is
@@ -37,4 +57,26 @@ fn a_copy_has_one_user() {
     assert!(is_held, "somebody else could take it away");
     drop(sources);
     other.lock().expect("nobody has it any more");
+}
+
+/// Without Go's archive and without the internet, the error says what is missing and not only that something can't be reached.
+#[test]
+fn go_is_named_if_it_cant_be_fetched() {
+    let sources = Sources::copied_to("no-internet").expect("a copy");
+    let ran = Command::new("sh")
+        .arg(sources.folder().join("scripts/build-go-programs.sh"))
+        .arg(sources.folder())
+        .arg("go_prints_a_line")
+        // Nobody listens there.
+        .env("https_proxy", "http://127.0.0.1:1")
+        .env_remove("no_proxy")
+        .env_remove("NO_PROXY")
+        .output()
+        .expect("a shell");
+    assert!(!ran.status.success(), "it can't have worked");
+    let said = String::from_utf8_lossy(&ran.stderr);
+    assert!(
+        said.contains("go1.") && said.contains("isn't here"),
+        "{said}"
+    );
 }

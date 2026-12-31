@@ -1,6 +1,9 @@
 //! The list by itself: how it's written, and what a file has to do with its line.
-use carrick_built_files::{Folder, Hash, LIST, List, Made, Which, may_keep};
-use std::{fs, path::PathBuf};
+use carrick_built_files::{Folder, Hash, LIST, List, Made, Which, has_target, may_keep};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 
 /// `sha256sum` says this of a file with nothing in it, and of one with `abc`.
 const EMPTY: &str = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
@@ -127,4 +130,15 @@ fn an_old_file_is_refused() {
     fs::remove_file(path.join("a")).expect("it goes");
     let why = its.read("a").expect_err("it has gone");
     assert!(why.starts_with("no "), "{why}");
+}
+
+/// Nobody can have this one: Rust builds nothing for it.
+#[test]
+fn a_missing_target_is_named() {
+    const NEVER: &str = "i686-win7-windows-msvc";
+    let toolchain = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rust-toolchain.toml");
+    let why = has_target(NEVER, &toolchain).expect_err("nobody can build for it");
+    assert!(why.contains("Run: rustup target add"), "{why}");
+    assert!(why.contains(NEVER), "{why}");
+    has_target("x86_64-unknown-linux-gnu", &toolchain).expect("this very test is for it");
 }
