@@ -12,11 +12,12 @@ use carrick_conformance_nt::{
         LATE_WAKES, LEFT_BEHIND, LEFT_TO_RUN, LEFT_TWICE, LIBRARY_NAMES, LIST_FAILS, LOCAL_BLOCKS,
         MEMORY_PAGES, MORE_ANSWERS, MUTEX_EDGES, NAMED_PIPES, NAMED_PIPES_MORE, NODE_CPUS,
         NODE_MORE, NODE_NAMES, NODE_PRINTS, NODE_READS, NODE_REGISTRY, NODE_SMALL, NODE_SPENDS,
-        NULL_DEVICE, ODD_UNWINDS, ONE_AT_A_TIME, OWN_CODE, PIPE_RULES, PIPES_AND_WORDS, RETURNS,
-        RUNTIME_CALLS, RUST_ASKS, RUST_NAMES, SECTION_WAITS, SLOT_ENDS, SLOT_EXITS, SLOT_FREES,
-        SLOT_LEAVES, SLOT_OTHERS, SLOT_SETS, SMALL_ANSWERS, START_STATE, STEP_EDGES, TEXT_FLAGS,
-        TEXT_RULES, THREAD_RULES, THREAD_STOPS, TIMER_RULES, TLS_RULES, UNWINDING, WHAT_FOLLOWS,
-        WIDE_EXIT, WINSOCK_START, WRITE_EDGES, WRITE_PARTIAL, WRITE_TO_PIPES, root,
+        NULL_DEVICE, ODD_UNWINDS, ONE_AT_A_TIME, OWN_CODE, PIPE_HANDLES, PIPE_RULES,
+        PIPES_AND_WORDS, RETURNS, RUNTIME_CALLS, RUST_ASKS, RUST_NAMES, SECTION_WAITS, SLOT_ENDS,
+        SLOT_EXITS, SLOT_FREES, SLOT_LEAVES, SLOT_OTHERS, SLOT_SETS, SMALL_ANSWERS, START_INFO,
+        START_STATE, STEP_EDGES, TEXT_FLAGS, TEXT_RULES, THREAD_RULES, THREAD_STOPS, TIMER_RULES,
+        TLS_RULES, UNWINDING, WHAT_FOLLOWS, WIDE_EXIT, WINSOCK_START, WRITE_EDGES, WRITE_PARTIAL,
+        WRITE_TO_PIPES, root,
     },
     receipt::OracleReceipt,
 };
@@ -1735,26 +1736,39 @@ fn a_provider_that_is_gone_is_nobodys() {
     })
 }
 
-/// A program starts itself with a code, and hears of its end. Then it opens the new one by its number, and asks which handles are marked. Nobody on our way does that yet, and
-/// `children.rs` and `go.rs` have tests for the handles.
+/// A program starts itself with a code, hears of its end, opens it by its number, and says which handles go along. It ends where it wants a new program to have copies of its own three
+/// standard handles (`docs/windows.md`). `children.rs` and `go.rs` have tests for what comes behind that.
 #[test]
 fn a_program_starts_itself_as_on_windows() {
     alone(|| {
-        let until = |all: &str| {
-            let last = "it has a number: true\r\n";
-            let (its, _) = all.split_once(last).expect("it gets so far");
-            its.to_owned()
-        };
         let theirs = recorded("child_rules").execution.stdout_raw;
-        // The function that is missing is called by the programs that it starts, and by itself only much later.
-        let ours = says_until(&CHILD_RULES, "GetHandleInformation");
-        assert_eq!(until(&ours), until(&theirs));
+        let (theirs, _) = theirs.split_once("it writes and ends").expect("so far");
+        let theirs = but_for(
+            theirs.as_bytes(),
+            &[[
+                "nothing: it doesn't start, error 1\r\na list with the marked one: it doesn't start, error 1\r\na list with both: it doesn't start, error 1\r\n",
+                "nothing: marked and first false, marked false, not marked false\r\n  they are the same events: false false false\r\n  marked there too: false false false\r\na list with the marked one: marked and first true, marked false, not marked false\r\n  they are the same events: true false false\r\n  marked there too: true false false\r\na list with both: it doesn't start, error 87\r\n",
+            ]],
+        );
+        let theirs = String::from_utf8(theirs).expect("a text");
+        let machine = machine(1);
+        let its = run(&machine, with_a_word(&CHILD_RULES, ""));
+        let ours = String::from_utf8(its.stdout.bytes).expect("a text");
+        let last = "it can't start another one: error 1\r\n";
+        assert_eq!(ours, format!("{theirs}{last}"));
+        assert_eq!((its.end.how, its.end.code), (How::Exited, 1));
+        nothing_is_left(machine);
     })
 }
 /// The block for Go's list of attributes, with and without zeros.
 #[test]
 fn a_local_block_is_as_on_windows() {
     as_recorded(&LOCAL_BLOCKS, How::Exited)
+}
+/// A handle's mark, before and after somebody changes it, and that of a copy.
+#[test]
+fn which_handles_are_marked_is_as_on_windows() {
+    as_recorded(&PIPE_HANDLES, How::Exited)
 }
 /// Odd lists of handles, and which standard handles a new program finds.
 #[test]
@@ -2243,6 +2257,103 @@ fn a_side_of_a_pipe_is_described_as_on_windows() {
             ["left 65536", "left 65526"],
         ],
     )
+}
+/// What a new program finds of its `STARTUPINFOW`: a block of any length, every number and every flag as its maker has given them, and its own file as the title.
+///
+/// Where a block lies is no promise: on Windows it's right behind something else, and here at a multiple of 8. So nobody compares that. What else differs is in `docs/windows.md`.
+#[test]
+fn a_new_program_finds_its_start_information_as_on_windows() {
+    const HAS_ITS_OWN: &str = "the one that was given no, the program's file yes\r\n";
+    alone(|| {
+        let theirs = recorded("start_info").execution.stdout_raw;
+        let (before, word) = theirs
+            .split_once("a word in lpReserved:\r\n")
+            .expect("the last question");
+        assert!(word.contains("the one that was given yes"), "{word}");
+        let theirs = format!("{before}a word in lpReserved:\r\n  it doesn't start, error 1\r\n");
+        let theirs = but_for(
+            theirs.as_bytes(),
+            &[
+                [
+                    "no handle goes along:\r\n  it doesn't start, error 1\r\n",
+                    "no handle goes along:\r\n  it ends with 0x2801\r\n",
+                ],
+                ["\r\na title:\r\n", "\r\na title:\r\n"],
+                [
+                    HAS_ITS_OWN,
+                    "the one that was given yes, the program's file no\r\n",
+                ],
+            ],
+        );
+        let machine = machine(1);
+        let its = run(&machine, with_a_word(&START_INFO, ""));
+        let but_the_place = |all: Vec<u8>| {
+            let all = String::from_utf8(all).expect("a text");
+            all.replace("at a multiple of 8 yes", "somewhere")
+                .replace("at a multiple of 8 no", "somewhere")
+        };
+        assert_eq!(but_the_place(its.stdout.bytes), but_the_place(theirs));
+        assert_eq!((its.end.how, its.end.code), (How::Exited, 0));
+        nothing_is_left(machine);
+    })
+}
+/// A child gets four pipes with a name, and hears of them in the block for its C library, as libuv does it. It says what it has found into one of them. Its maker reads that with an
+/// `OVERLAPPED`, so nobody sees it here. **But it ends with 5 only if the block is there, and has the length that its maker has said.** It also has to get through all its questions.
+#[test]
+fn a_child_has_its_pipes_as_on_windows() {
+    alone(|| {
+        let theirs = part_of("named_pipes", &ABOUT_NAMED_PIPES, "h");
+        let from = theirs.find("  the child: so many").expect("its words");
+        let upto = theirs.find("  the end of its output").expect("their end");
+        let mut theirs = theirs;
+        theirs.replace_range(from..upto, "");
+        let theirs = but_for(
+            theirs.as_bytes(),
+            &[
+                ["5 bytes: 0 error 1\r\n", "5 bytes: 1 count 5\r\n"],
+                [
+                    "says so: in the end 0 error 1 `\0`\r\n",
+                    "says so: in the end 1 count 1 `r`\r\n",
+                ],
+                [
+                    "it answers: in the end 0 error 1\r\n",
+                    "it answers: in the end 1 count 4\r\n",
+                ],
+                ["its output: error 1\r\n", "its output: error 109\r\n"],
+                [
+                    "errors at the end: 0 error 1\r\n",
+                    "errors at the end: 0 error 109\r\n",
+                ],
+                [
+                    "messages at the end: 0 error 1\r\n",
+                    "messages at the end: 0 error 109\r\n",
+                ],
+                [
+                    "its side: 0 error 1\r\n",
+                    "its side: 0 error 997, and it waits\r\n",
+                ],
+                [
+                    "now I haven't: 0 error 1\r\n",
+                    "now I haven't: 0 error 109\r\n",
+                ],
+                ["its side: 0 error 1\r\n", "its side: 1 count 1\r\n"],
+            ],
+        );
+        let machine = machine(1);
+        let its = run(&machine, with_a_word(&NAMED_PIPES, "h"));
+        // The child doesn't wait for its messages here, because nobody has written that. So it may have ended by then or not, and the error is that of one or the other.
+        let but_one = |all: Vec<u8>| -> Vec<String> {
+            let all = String::from_utf8(all).expect("a text");
+            let lines = all.lines().map(str::to_owned);
+            let all: Vec<_> = lines.collect();
+            let is_that = |line: &&String| line.starts_with("  its messages get 4 bytes: ");
+            assert_eq!(all.iter().filter(is_that).count(), 1);
+            all.into_iter().filter(|line| !is_that(&line)).collect()
+        };
+        assert_eq!(but_one(its.stdout.bytes), but_one(theirs));
+        assert_eq!((its.end.how, its.end.code), (How::Exited, 0));
+        nothing_is_left(machine);
+    })
 }
 /// Which names a pipe can have. The list of all pipes can't be opened here (`docs/windows.md`).
 #[test]

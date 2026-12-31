@@ -137,42 +137,12 @@ fn what_nobody_has_written_is_refused() {
     let flags = StartFlags::of(GO).expect("Go's flags");
     let own = Standard::default();
     let its = info();
-    for (what, its) in [
-        (
-            "a window",
-            StartupInfo {
-                flags: 0x101,
-                ..its
-            },
-        ),
-        (
-            "bytes for its C library",
-            StartupInfo {
-                reserved_2: AT,
-                ..its
-            },
-        ),
-        (
-            "their count",
-            StartupInfo {
-                reserved_len: 1,
-                ..its
-            },
-        ),
-        (
-            "a reserved word",
-            StartupInfo {
-                reserved: AT,
-                ..its
-            },
-        ),
-    ] {
-        assert_eq!(
-            its.standard(flags, Inherits::Marked, own).map(|_| ()),
-            no,
-            "{what}"
-        );
-    }
+    let has_a_word = StartupInfo {
+        reserved: AT,
+        ..its
+    };
+    let is = has_a_word.standard(flags, Inherits::Marked, own);
+    assert_eq!(is.map(|_| ()), no, "a reserved word");
     for (cb, flags) in [(104, GO), (0, GO), (112, 0x400), (120, GO)] {
         let flags = StartFlags::of(flags).expect("flags");
         let is = StartupInfo { cb, ..its }.standard(flags, Inherits::Marked, own);
@@ -184,6 +154,36 @@ fn what_nobody_has_written_is_refused() {
         short.standard(flags, Inherits::Marked, own).is_ok(),
         "no list"
     );
+}
+/// What libuv says for each child (`src/win/process.c`, MIT licence).
+#[test]
+fn a_child_of_libuvs_can_start() {
+    let flags = StartFlags::of(0x400).expect("flags");
+    let own = Standard::default();
+    // And whatever else somebody says (`start_info.json`).
+    for more in [0, 0x1e, 0x4000_0000] {
+        let its = StartupInfo {
+            cb: 104,
+            flags: 0x101 | more,
+            show: 10,
+            reserved_len: 40,
+            reserved_2: AT,
+            ..info()
+        };
+        let told = its.standard(flags, Inherits::Marked, own);
+        let told = told.expect("nothing is refused").expect("it names them");
+        assert_eq!(told.output, its.output);
+        let like = its.starts_like();
+        assert_eq!(
+            (like.flags, like.show),
+            (0x101 | more, 10),
+            "a flag is lost"
+        );
+        assert!(
+            like.block.is_null() && like.block_len == 0,
+            "only the new program's own place counts"
+        );
+    }
 }
 /// Microsoft's pages have the fields one by one, and these are the places that follow for a program with 64 bits.
 #[test]

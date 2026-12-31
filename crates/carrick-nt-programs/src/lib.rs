@@ -861,6 +861,12 @@ pub const NAMED_PIPES: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/named_pipes",
     kind: Kind::Program,
 };
+/// What a new program finds of the `STARTUPINFOW` that it was started with, and above all of the block for its C library.
+pub const START_INFO: Kept = Kept {
+    file: "start_info.exe",
+    package: "crates/carrick-conformance-nt/fixtures/start_info",
+    kind: Kind::Program,
+};
 /// What [`NAMED_PIPES`] has left open: a server before anybody has come, somebody who has written and gone, how long a wait for a name is, a wrong direction at a
 /// pipe that is taken, and a name that goes and comes again.
 pub const NAMED_PIPES_MORE: Kept = Kept {
@@ -880,7 +886,8 @@ pub const WRITE_RULES: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/write_rules",
     kind: Kind::Program,
 };
-pub const ALL: [Kept; 129] = [
+pub const ALL: [Kept; 130] = [
+    START_INFO,
     SOCKET_MEETS,
     NAMED_PIPES_MORE,
     DELETE_RULES,

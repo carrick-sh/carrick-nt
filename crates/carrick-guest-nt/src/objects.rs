@@ -287,6 +287,10 @@ impl<S: Sys> Handles<S> {
         its.ok_or(NtStatus::STATUS_INVALID_HANDLE)?.goes_along = to;
         Ok(())
     }
+    /// Whether it goes along.
+    pub(crate) fn mark_of(&self, handle: NtHandle) -> Result<GoesAlong, NtStatus> {
+        Ok(self.held(handle)?.1.goes_along)
+    }
     fn held(&self, handle: NtHandle) -> Result<(Slot, &Held<S>), NtStatus> {
         let slot = Slot::of(handle).ok_or(NtStatus::STATUS_INVALID_HANDLE)?;
         let its = self.all.get(&slot);

@@ -51,7 +51,7 @@ mod words;
 // An image, and a place in it, as the reader of program files has them. The lists of handlers are in our kernel.
 pub use adapters::{adapters, last_error_after};
 pub use address::Width;
-pub use beginning::Told;
+pub use beginning::{Block, Told};
 pub use calendar::{file_time, milliseconds, system_time};
 pub use carrick_nt_abi::{End, Image, List, Rva, Turn};
 pub use dispatch::{

@@ -15,10 +15,11 @@ use carrick::LaunchSpec;
 use carrick_arch::{PAGE, Pages, Rights, UserVa, VaRange};
 use carrick_nt_abi::{
     AboveStacks, DataNumber, GuestVa, HearingFile, LastWord, LastWords, LoadedImage, MachineName,
-    MissingFunctions, NtHandle, Numbers, OurParameters, Peb, Rva, Teb, ThreadSlots, UnicodeString,
+    MissingFunctions, NtHandle, Numbers, OurParameters, Peb, Rva, StartsLike, StartupInfo, Teb,
+    ThreadSlots, UnicodeString,
 };
 use carrick_nt_payload::{Image, Lie, Part, Region, Start, Stretch, told_at};
-use carrick_nt_user::{AboveStack, Line, REGION as HEAP_LEN, Told, large_name};
+use carrick_nt_user::{AboveStack, Block, Line, REGION as HEAP_LEN, Told, large_name};
 use carrick_pe_loader::{
     ExportProvider, ImportError, ImportSymbolRef, Left, MappingError, MappingPlan, PageProtection,
     PeError, PeHeaders, PeLoader, VirtualAddress, Wanted,
@@ -803,6 +804,10 @@ fn laid_out(
         missing: its_missing,
         left: left.words(),
         name: MachineName::default(),
+        start: StartsLike {
+            flags: StartupInfo::HAS_HANDLES,
+            ..StartsLike::default()
+        },
     };
     Ok((Layout { list, ours }, bytes, missing))
 }
@@ -880,6 +885,7 @@ impl Layout {
                 folder
             },
             environment: &environment,
+            block: Block::NONE,
             ours: OurParameters {
                 name: if wrong!(EveryMachineIsCarrick) {
                     MachineName::default()
