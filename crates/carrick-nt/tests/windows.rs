@@ -2572,6 +2572,54 @@ fn what_may_end_a_program_is_as_on_windows() {
         nothing_is_left(machine);
     })
 }
+/// What our kernel answers about a side of a pipe. `docs/windows.md` has the rest: a server that only writes may ask too much here, an end of `CreatePipe` says only what may be done with it, and a
+/// name stays when its server has gone.
+fn what_we_say_of_a_side(text: &str) -> String {
+    let (mut heading, mut who) = ("", "");
+    let mut its = String::new();
+    for line in text.lines() {
+        if !line.starts_with(' ') {
+            heading = line
+        } else if line.contains(": the state: ") {
+            who = line
+        }
+        let is_its_own = heading.ends_with("CreatePipe:");
+        let only_writes = heading.starts_with("the child reads") && who.contains("our side");
+        let says_all = !is_its_own && !only_writes;
+        let counts = if let Some((_, sets)) = line.split_once("; it's set: ") {
+            if says_all { line } else { sets }
+        } else if let Some((rights, _)) = line.split_once("; the name: ") {
+            if says_all && !who.contains("has gone") {
+                line
+            } else {
+                rights
+            }
+        } else if says_all || !line.starts_with(' ') {
+            line
+        } else {
+            continue;
+        };
+        its.extend([counts, "\n"])
+    }
+    its
+}
+/// The A form of the state says what the W form says, and libuv finds that a new pipe waits. It asks whatever pipe it's given for its rights.
+#[test]
+fn a_childs_pipes_are_described_as_on_windows() {
+    alone(|| {
+        let machine = machine(2);
+        let [ours, theirs] = node_pipes(&machine, "s", what_we_say_of_a_side);
+        let all = |what: &str| theirs.lines().filter(|line| line.contains(what)).count();
+        let compared = [all("rights: "), all("; W: "), all("local: ")];
+        assert_eq!(compared, [16, 7, 7], "nothing is compared");
+        // The reader has gone, and five bytes are lost with it. Here they still count as unread.
+        let [now, gone] = ["left 65536, state 4", "left 65531, state 4"];
+        let (before, last) = theirs.rsplit_once(now).expect("the last one");
+        let theirs = [before, gone, last].concat();
+        assert_eq!(ours, theirs, "what a side says of itself");
+        nothing_is_left(machine);
+    })
+}
 #[test]
 fn a_programs_file_is_found_and_named_as_on_windows() {
     alone(|| {

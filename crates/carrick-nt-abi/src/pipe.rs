@@ -43,7 +43,7 @@ impl PipeRights {
     pub const TO_READ: PipeRights = PipeRights(0x12_0089);
     /// `FILE_GENERIC_WRITE`.
     pub const TO_WRITE: PipeRights = PipeRights(0x12_0116);
-    /// `SYNCHRONIZE` and `FILE_READ_ATTRIBUTES`, which every handle of a file has.
+    /// `SYNCHRONIZE` and `FILE_READ_ATTRIBUTES`, which everybody has who has opened something.
     pub const TO_ASK: PipeRights = PipeRights(0x10_0080);
     /// Both.
     #[must_use]

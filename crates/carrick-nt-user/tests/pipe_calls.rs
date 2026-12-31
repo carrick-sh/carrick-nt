@@ -28,6 +28,8 @@ fn a_handle_has_the_rights_that_windows_gives() {
         "a server that does both"
     );
     assert_eq!(server(IN | as_libuv), 0x1e_0089, "a server that reads");
+    // `node_pipes.json`, there without the right to change who may.
+    assert_eq!(server(OUT | as_libuv), 0x1e_0116, "a server that writes");
     let comes = |access| {
         let its = Coming::of(access, 3, 0).expect("nothing is wrong");
         assert!(!its.goes_on, "nobody has said so");

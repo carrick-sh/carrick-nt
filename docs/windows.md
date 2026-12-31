@@ -217,7 +217,7 @@ How a pipe fills up, when a write is over, and what each end hears of the other 
 - **What a cancelled write has put into the pipe stays there,** and the next reader gets it. Windows takes it back (`pipe_cancels.json`). It takes nobody's room away: the next write is over as soon as on Windows, or a little earlier. In one case the next write waits: if the pipe has no page left at all, until somebody reads one. It's the same with a write whose thread has ended in the middle.
 - **While a thread is suspended, its read or write stands still,** and whoever comes next at the same end waits for it. On Windows the bytes come and go meanwhile, and only the thread itself hears of it later (`pipe_rules-suspended.json`). In the end everybody has the same bytes.
 - **`CancelIoEx` is only for a pipe that the program made itself, or came to by its name,** and without an `OVERLAPPED`. With one, for the program's input or output, or for a server to which nobody has come yet, it says that nobody has written it.
-- **To questions about the file behind it,** such as `NtQueryInformationFile` with `FileAllInformation`, `FileAccessInformation` or for the volume, such a pipe says that nobody has written the answer. What kind of thing it is and how it waits are there.
+- **To questions about the file behind it,** such as `NtQueryInformationFile` with `FileAllInformation` or for the volume, such a pipe says that nobody has written the answer. What kind of thing it is, how it waits and what may be done with it are there. `FilePipeLocalInformation` and `FileNameInformation` say `0xc0000003`, and `GetNamedPipeHandleStateW` says error 87. On Windows all three answer (`node_pipes.json`): the pipe has a state, room for 4096 bytes and no name.
 
 ## Pipes with a name
 
@@ -227,6 +227,10 @@ Who may make one, who may come, who waits for whom, and what each side hears of 
 - **A pipe carries bytes and never messages, and its calls always wait.** `CreateNamedPipeW` says error 1 to `PIPE_TYPE_MESSAGE`, `PIPE_READMODE_MESSAGE` and `PIPE_NOWAIT`.
 - **Nobody checks who may open a pipe.** Its server can say so on Windows. Here everybody who sees the name may, and what a server says about it goes unread.
 - **A side has room for 1 MiB at most,** as with `CreatePipe`. For more, `CreateNamedPipeW` says error 1450.
+- **A server that only writes may ask for its pipe's state and for `FilePipeLocalInformation`.** On Windows that is error 5 and `0xc0000022`, because its handle hasn't the right to ask (`node_pipes.json`). What `FileAccessInformation` says of it is as on Windows.
+- **A reader that goes leaves its bytes behind.** `FilePipeLocalInformation` goes on counting what it hasn't read. On Windows all the room is free then (`node_pipes.json`).
+- **A pipe has its name for as long as anybody has a handle.** On Windows `FileNameInformation` says a length of 0 once the server has gone (`node_pipes.json`).
+- **A question about a side doesn't wait for a read there.** On Windows `PeekNamedPipe`, `FilePipeLocalInformation` and `GetNamedPipeHandleStateW` stand behind a read at the same handle without an `OVERLAPPED`, until that is over (`node_pipes.json`).
 - **`FilePipeLocalInformation` counts only bytes as taken room.** On Windows a read that waits for 10 bytes takes 10 as well.
 - **`PeekNamedPipe` says how many bytes are there, and shows none.** Whoever gives it room for some hears error 1.
 - **`DisconnectNamedPipe` isn't there.** Node never calls it.
