@@ -137,19 +137,12 @@ fn what_nobody_has_written_is_refused() {
     let flags = StartFlags::of(GO).expect("Go's flags");
     let own = Standard::default();
     let its = info();
-    for (what, its) in [(
-        "a reserved word",
-        StartupInfo {
-            reserved: AT,
-            ..its
-        },
-    )] {
-        assert_eq!(
-            its.standard(flags, Inherits::Marked, own).map(|_| ()),
-            no,
-            "{what}"
-        );
-    }
+    let has_a_word = StartupInfo {
+        reserved: AT,
+        ..its
+    };
+    let is = has_a_word.standard(flags, Inherits::Marked, own);
+    assert_eq!(is.map(|_| ()), no, "a reserved word");
     for (cb, flags) in [(104, GO), (0, GO), (112, 0x400), (120, GO)] {
         let flags = StartFlags::of(flags).expect("flags");
         let is = StartupInfo { cb, ..its }.standard(flags, Inherits::Marked, own);
