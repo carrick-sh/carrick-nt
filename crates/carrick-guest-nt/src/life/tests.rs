@@ -2,7 +2,7 @@
 extern crate std;
 use super::*;
 use crate::{
-    fake::{Processes, S, Shared},
+    fake::{Processes, S, Shared, plenty},
     nt::Nt,
     waits::Waitable,
 };
@@ -44,7 +44,8 @@ impl Shared for Lives {
     fn does(&'static self, cx: &mut Cx<'_, S>, what: &[u8]) -> Result<(), StartError> {
         let mut its = self.its.lock().expect("nobody failed");
         if *what == [BEGINS] {
-            let (new, _) = self.nt.new_program(&mut cx.at)?;
+            let among = plenty(&mut cx.at)?;
+            let (new, _) = self.nt.new_program(&mut cx.at, &among)?;
             let early = used(cx, 1, 1);
             assert_eq!(
                 new.times(&mut cx.at, early),

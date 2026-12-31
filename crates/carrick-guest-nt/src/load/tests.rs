@@ -2,7 +2,7 @@
 extern crate std;
 use super::*;
 use crate::{
-    fake::{Processes, S, Shared},
+    fake::{Processes, S, Shared, plenty},
     memory::Regions,
 };
 use carrick_arch::{PAGE, Pages, VaRange};
@@ -13,17 +13,16 @@ use carrick_ladder::{
 };
 use carrick_mem::{ImageBytes, TakeError};
 use carrick_nt_payload::{Lie, Start};
-use carrick_sync::{At, Locked, Top};
+use carrick_sync::{At, Top};
 use std::{vec, vec::Vec};
 
 /// So long is a long program, but not always its file.
 const LEN: u64 = 3 * IN_A_STEP;
 
-/// One process, so its regions may as well be here.
-struct Loads(Kept<S>);
+struct Loads;
 impl Shared for Loads {
     fn new(_: &Kinds<S>, _: &mut At<'_, Top>) -> Result<Self, TakeError> {
-        Ok(Loads(Locked::new(Regions::none())))
+        Ok(Loads)
     }
     fn does(&'static self, _: &mut Cx<'_, S>, _: &[u8]) -> Result<(), StartError> {
         unreachable!("it comes with an image")
@@ -39,7 +38,8 @@ impl Shared for Loads {
         let image = Image::read(what).expect("a list");
         let file = file(cx, &root, &image)?;
         let part = image.parts().next().expect("a part");
-        memory::put(cx, &self.0, (part.pages, WRITE), Some(Kind::Own)).expect("there is room");
+        let regions = Kept::new(plenty(&mut cx.at)?);
+        memory::put(cx, &regions, (part.pages, WRITE), Some(Kind::Own)).expect("there is room");
         cx.process().end(&mut cx.at, Kill::Asked);
         let end = fill(cx, &file, (&image, &part));
         assert_eq!(
@@ -47,7 +47,7 @@ impl Shared for Loads {
             Err(StartError::Killed),
             "all of it came, and nobody wants it"
         );
-        self.0.with(&mut cx.at, |all, _| *all = Regions::none());
+        regions.with(&mut cx.at, |all, _| *all = Regions::none());
         end
     }
 }

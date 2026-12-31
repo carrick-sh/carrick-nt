@@ -5,6 +5,7 @@
 //! No file is bound to one yet, so all packets come from `PostQueuedCompletionStatus`. And nobody counts how many threads run, so the limit
 //! that a program gives has no effect. `docs/windows.md` says both.
 use crate::{
+    budget::{Amount, Budget, Full, Taken},
     door::{self, Early},
     nt::NtThread,
     objects::{Object, Room},
@@ -43,8 +44,13 @@ enum Is {
     /// Nobody waits any more, and nobody will.
     Closed,
 }
+/// A packet that nobody has taken yet.
+pub(crate) struct Waits<S: Sys> {
+    packet: Packet,
+    taken: Taken<S>,
+}
 struct Packets<S: Sys> {
-    all: Map<Nth, Packet, S>,
+    all: Map<Nth, Waits<S>, S>,
     /// Bare: how many of them there are.
     count: u32,
     next: Nth,
@@ -52,10 +58,10 @@ struct Packets<S: Sys> {
 }
 /// What a thread gets that has waited.
 pub(crate) enum Got<S: Sys> {
-    /// The memory that it lay in goes only after the hold.
+    /// The memory that it lay in goes only after the hold, and doesn't count any more then.
     Packet(
         Packet,
-        #[expect(dead_code, reason = "it's dropped")] Vacant<Nth, Packet, S>,
+        #[expect(dead_code, reason = "it's dropped")] (Vacant<Nth, Waits<S>, S>, Taken<S>),
     ),
     /// None, and there will be none.
     Closed,
@@ -83,7 +89,9 @@ impl<S: Sys> State for Packets<S> {
         if its.is_some() && !wrong!(APacketsPlaceIsLost) {
             self.count = self.count.saturating_sub(1)
         }
-        its.map_or(Got::Closed, |(room, packet)| Got::Packet(packet, room))
+        its.map_or(Got::Closed, |(room, its)| {
+            Got::Packet(its.packet, (room, its.taken))
+        })
     }
 }
 impl<S: Sys> Packets<S> {
@@ -97,6 +105,7 @@ impl<S: Sys> Packets<S> {
 
 pub(crate) struct Port<S: Sys> {
     packets: Gate<Packets<S>, ObjectL, S>,
+    _taken: Taken<S>,
 }
 impl<S: Sys> Pooled for Port<S> {
     /// It was closed before, and whoever came later has found it so. So it's empty.
@@ -108,11 +117,16 @@ impl<S: Sys> Pooled for Port<S> {
 /// Why a packet stays out.
 pub(crate) enum Refused {
     Closed,
-    /// It has [`Port::MOST`].
+    /// It has [`Port::MOST`], or its container has as many as it may.
     Full,
     NoMemory,
     /// Somebody has ended the thread that brings it.
     Dying,
+}
+impl From<Full> for Refused {
+    fn from(_: Full) -> Self {
+        Refused::Full
+    }
 }
 impl From<TakeError> for Refused {
     fn from(why: TakeError) -> Self {
@@ -127,7 +141,7 @@ impl<S: Sys> Port<S> {
     ///
     /// Bare: a count.
     const MOST: u32 = 65_536;
-    pub(crate) fn new() -> Port<S> {
+    pub(crate) fn new(taken: Taken<S>) -> Port<S> {
         let none = Packets {
             all: Map::default(),
             count: 0,
@@ -136,14 +150,24 @@ impl<S: Sys> Port<S> {
         };
         Port {
             packets: Gate::new(none),
+            _taken: taken,
         }
     }
-    /// Its memory is there before the hold.
+    /// Its memory is there before the hold. `all` counts the packets of all ports that belong together.
     pub(crate) fn put<H: MayAllocate>(
         &self,
         at: &mut At<'_, H>,
+        all: &Ref<Budget<S>>,
         packet: Packet,
     ) -> Result<(), Refused> {
+        let taken = Budget::takes(
+            all,
+            if wrong!(APacketCountsForNobody) {
+                Amount::NONE
+            } else {
+                Amount::ONE
+            },
+        )?;
         let room = Vacant::new(at)?;
         self.packets.with(at, |packets, _| {
             if packets.is != Is::Open {
@@ -155,7 +179,7 @@ impl<S: Sys> Port<S> {
             packets.count = packets.count.saturating_add(1);
             let nth = packets.next;
             packets.next = Nth(nth.0.saturating_add(1));
-            let before = packets.all.insert(room, nth, packet);
+            let before = packets.all.insert(room, nth, Waits { packet, taken });
             check(before.is_none(), "two packets are the same one");
             Ok(())
         })
@@ -175,7 +199,7 @@ impl<S: Sys> Port<S> {
 struct Closing<'p, S: Sys> {
     port: &'p Port<S>,
     /// Packets that nobody gets.
-    left: Apart<Nth, Packet, S>,
+    left: Apart<Nth, Waits<S>, S>,
 }
 impl<S: Sys> Closing<'_, S> {
     const IN_ONE_STRETCH: u8 = 64;
@@ -245,8 +269,14 @@ pub(crate) fn make<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>) -> Result<(), E
 where
     <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
 {
-    let room = Room::new(&mut cx.at)?;
-    let port = Ref::new(&mut cx.at, &me.process.kind.ports, Port::new())?;
+    let session = &me.process.session;
+    let room = Room::new(&mut cx.at, &session.records)?;
+    let taken = session.takes(if wrong!(APortCountsForNobody) {
+        Amount::NONE
+    } else {
+        Amount::ONE
+    })?;
+    let port = Ref::new(&mut cx.at, &me.process.kind.ports, Port::new(taken))?;
     let its = &me.process.handles;
     let handle = its.with(&mut cx.at, |all, _| all.add(room, Object::Port(port)))?;
     cx.regs().gives([handle.as_u64(), 0]);
@@ -261,7 +291,7 @@ pub(crate) fn put<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) -> 
         overlapped,
         bytes: low_half(bytes),
     };
-    let refused = match port.put(&mut cx.at, packet) {
+    let refused = match port.put(&mut cx.at, &me.process.session.packets, packet) {
         Ok(()) => return Ok(()),
         Err(Refused::Dying) => return Err(Early::Dying),
         Err(Refused::Closed) => NtStatus::STATUS_INVALID_HANDLE,

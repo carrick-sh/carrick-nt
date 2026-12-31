@@ -4,6 +4,7 @@
 //! from, the container and every right are those of the caller's own process, and there is no field in which it could say something else. Each number
 //! is checked before anybody works by it.
 use crate::{
+    budget::Budget,
     door::{Early, not_copied, range},
     load,
     mutexes::Session,
@@ -23,12 +24,9 @@ use carrick_nt_payload::Image;
 use carrick_sync::{Killed, Locked, SignalsL, Until};
 use carrick_wire::{StartError, received, stop, wrong};
 
-/// `CreateProcessW`: the last step, after our `kernel32` has put the list together.
+/// Which list the caller names, and which of its handles go along.
 #[inline(never)]
-pub(crate) fn starts<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) -> Result<(), Early>
-where
-    <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
-{
+fn asked<S: Sys>(cx: &mut Cx<'_, S>, call: &Call) -> Result<(UserRange, Along), Early> {
     let nowhere = NtStatus::STATUS_ACCESS_VIOLATION;
     let [at, ..] = call.first;
     let from = range(at, size_of::<NewProgram>()).ok_or(nowhere)?;
@@ -42,8 +40,22 @@ where
     let list = range(asks.payload.as_u64(), len).ok_or(nowhere)?;
     let along = asks.along.along();
     let along = along.ok_or(NtStatus::STATUS_INVALID_PARAMETER)?;
+    Ok((list, along))
+}
+/// `CreateProcessW`: the last step, after our `kernel32` has put the list together.
+#[inline(never)]
+pub(crate) fn starts<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) -> Result<(), Early>
+where
+    <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
+{
+    let (list, along) = asked(cx, call)?;
     let mut its = Handles::none();
-    let gone = handles(cx, &me.process.handles, along, &mut its);
+    let gone = handles(
+        cx,
+        &me.process.handles,
+        along,
+        (&mut its, &me.process.session.records),
+    );
     let made = gone.and_then(|()| makes(cx, me, list, &mut its));
     // What nobody has taken goes here, and others get a turn meanwhile.
     leaves(cx, its);
@@ -111,12 +123,13 @@ where
 {
     let (what, exceptions) = described(cx, list)?;
     let at = &mut cx.at;
-    let rooms = [Room::new(at)?, Room::new(at)?];
     let ours = &me.process;
+    let among = &ours.session.records;
+    let rooms = [Room::new(at, among)?, Room::new(at, among)?];
     let has = BeginsWith {
         clock: ours.clock.clone(),
         session: if wrong!(NamesAreForOneProgram) {
-            Ref::new(at, &ours.kind.sessions, Session::new())?
+            Session::new(ours.kind, at)?
         } else {
             ours.session.clone()
         },
@@ -225,20 +238,20 @@ fn handles<S: Sys>(
     cx: &mut Cx<'_, S>,
     ours: &Locked<Handles<S>, SignalsL, S>,
     along: Along,
-    its: &mut Handles<S>,
+    (its, among): (&mut Handles<S>, &Ref<Budget<S>>),
 ) -> Result<(), Early> {
     match along {
         Along::Nothing if wrong!(MarkedHandlesGoUnasked) => {
-            goes_along(cx, ours, Goes::Marked, its)?
+            goes_along(cx, ours, Goes::Marked, (its, among))?
         }
         Along::Nothing => {}
-        Along::Marked => goes_along(cx, ours, Goes::Marked, its)?,
+        Along::Marked => goes_along(cx, ours, Goes::Marked, (its, among))?,
         Along::Only { list, count } => {
             for nth in 0..count {
                 let at = nth.checked_mul(size_of::<NtHandle>() as u64);
                 let at = at.and_then(|at| list.as_u64().checked_add(at));
                 let one = listed(cx, at.ok_or(NtStatus::STATUS_ACCESS_VIOLATION)?)?;
-                goes_along(cx, ours, Goes::These(&[one]), its)?
+                goes_along(cx, ours, Goes::These(&[one]), (its, among))?
             }
         }
     }

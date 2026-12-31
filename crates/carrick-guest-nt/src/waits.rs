@@ -3,6 +3,7 @@
 //! **There is one type for all such objects, and one function for all waits**: [`waits`]. Only it knows how the kernel waits for several things.
 //! So a wait for a time, for one object, for one of several and for the end of a thread are the same thing.
 use crate::{
+    budget::{Amount, Taken},
     door::{self, Early},
     life::Life,
     mutexes::{Got, Itself, LastOwner, Mutex, OwnsNothing},
@@ -177,7 +178,10 @@ enum What<S: Sys> {
     Timer(Ref<Timer<S>>),
 }
 /// An object that a program can wait for.
-pub(crate) struct Waitable<S: Sys>(What<S>);
+pub(crate) struct Waitable<S: Sys>(
+    What<S>,
+    #[expect(dead_code, reason = "it's dropped")] Taken<S>,
+);
 impl<S: Sys> Pooled for Waitable<S> {
     fn last(&mut self, at: &mut At<'_, Drain>) {
         match &self.0 {
@@ -197,6 +201,7 @@ impl<S: Sys> Waitable<S> {
         share: Ref<Share<S>>,
         starts: Starts,
         program: Ref<Waitable<S>>,
+        taken: Taken<S>,
     ) -> Waitable<S> {
         let is = if wrong!(EveryThreadHasEnded) {
             Is::Set
@@ -205,12 +210,15 @@ impl<S: Sys> Waitable<S> {
         };
         let signal = Signal::new(is, After::Stays);
         let itself = Itself::new(number, starts);
-        Waitable(What::Thread(Gate::new(signal), share, itself, program))
+        Waitable(
+            What::Thread(Gate::new(signal), share, itself, program),
+            taken,
+        )
     }
     /// A program that begins now.
-    pub(crate) fn process(number: ThreadNr, share: Ref<Share<S>>) -> Waitable<S> {
+    pub(crate) fn process(number: ThreadNr, share: Ref<Share<S>>, taken: Taken<S>) -> Waitable<S> {
         let signal = Signal::new(Is::NotSet, After::Stays);
-        Waitable(What::Process(Gate::new(signal), share, number))
+        Waitable(What::Process(Gate::new(signal), share, number), taken)
     }
     /// A program's number. It has it for as long as somebody has a handle of it.
     pub(crate) fn process_number(&self) -> Result<ThreadNr, NtStatus> {
@@ -258,20 +266,20 @@ impl<S: Sys> Waitable<S> {
             signal.life.as_mut().and_then(|its| its.ends(used))
         });
     }
-    pub(crate) fn mutex(its: Mutex<S>) -> Waitable<S> {
+    pub(crate) fn mutex(its: Mutex<S>, taken: Taken<S>) -> Waitable<S> {
         let signal = Signal {
             mutex: Some(its),
             ..Signal::new(Is::NotSet, After::IsReset)
         };
-        Waitable(What::Mutex(Gate::new(signal)))
+        Waitable(What::Mutex(Gate::new(signal)), taken)
     }
-    pub(crate) fn event(is: Is, after: After) -> Waitable<S> {
-        Waitable(What::Event(Gate::new(Signal::new(is, after))))
+    pub(crate) fn event(is: Is, after: After, taken: Taken<S>) -> Waitable<S> {
+        Waitable(What::Event(Gate::new(Signal::new(is, after))), taken)
     }
     /// It lets so many waits through.
-    pub(crate) fn semaphore(counts: Counts) -> Waitable<S> {
+    pub(crate) fn semaphore(counts: Counts, taken: Taken<S>) -> Waitable<S> {
         let signal = Signal::new(counts.is(), After::Counts(counts));
-        Waitable(What::Semaphore(Gate::new(signal)))
+        Waitable(What::Semaphore(Gate::new(signal)), taken)
     }
     /// What a wait for it waits for.
     pub(crate) fn signal(&self) -> &Gate<Signal<S>, ObjectL, S> {
@@ -313,8 +321,8 @@ impl<S: Sys> Waitable<S> {
             | What::Mutex(_) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
         }
     }
-    pub(crate) fn of(timer: Ref<Timer<S>>) -> Waitable<S> {
-        Waitable(What::Timer(timer))
+    pub(crate) fn of(timer: Ref<Timer<S>>, taken: Taken<S>) -> Waitable<S> {
+        Waitable(What::Timer(timer), taken)
     }
     pub(crate) fn timer(&self) -> Result<&Ref<Timer<S>>, NtStatus> {
         match &self.0 {
@@ -599,7 +607,15 @@ where
         After::IsReset
     };
     let is = if is != 0 { Is::Set } else { Is::NotSet };
-    gets_a_handle(cx, me, Waitable::event(is, after))
+    let taken = me
+        .process
+        .session
+        .takes(if wrong!(AnEventCountsForNobody) {
+            Amount::NONE
+        } else {
+            Amount::ONE
+        })?;
+    gets_a_handle(cx, me, Waitable::event(is, after, taken))
 }
 /// `CreateSemaphore`: how many waits it lets through, and how many it may ever have. Its maker gets a handle.
 pub(crate) fn make_semaphore<S: Sys>(
@@ -612,7 +628,15 @@ where
 {
     let [left, most, ..] = call.first.map(low_half);
     let counts = Counts::of(left.cast_signed(), most.cast_signed())?;
-    gets_a_handle(cx, me, Waitable::semaphore(counts))
+    let taken = me
+        .process
+        .session
+        .takes(if wrong!(ASemaphoreCountsForNobody) {
+            Amount::NONE
+        } else {
+            Amount::ONE
+        })?;
+    gets_a_handle(cx, me, Waitable::semaphore(counts, taken))
 }
 /// `ReleaseSemaphore`: a handle, and how many more waits it lets through. As many of those who wait go at once. The answer is how many it would have let
 /// through before.
@@ -640,7 +664,7 @@ where
     <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
 {
     let its = Ref::new(&mut cx.at, &me.process.kind.waitables, its)?;
-    let room = Room::new(&mut cx.at)?;
+    let room = Room::new(&mut cx.at, &me.process.session.records)?;
     let all = &me.process.handles;
     let handle = all.with(&mut cx.at, |all, _| {
         all.add(room, Object::Waitable(its, None))
@@ -663,10 +687,15 @@ where
     } else {
         After::IsReset
     };
+    let taken = me.process.session.takes(if wrong!(ATimerCountsForNobody) {
+        Amount::NONE
+    } else {
+        Amount::ONE
+    })?;
     let container = cx.process().container().clone();
     let its = Timer::new(me.process.kind, &mut cx.at, container, after);
     let its = its?.ok_or(NtStatus::STATUS_INSUFFICIENT_RESOURCES)?;
-    gets_a_handle(cx, me, Waitable::of(its))
+    gets_a_handle(cx, me, Waitable::of(its, taken))
 }
 /// `SetWaitableTimer`: a handle, when it comes, and how many milliseconds later once more. "The time is in 100 nanosecond intervals. Positive
 /// values indicate absolute time. Negative values indicate relative time."

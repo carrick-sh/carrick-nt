@@ -1,6 +1,7 @@
 //! What each call does. Every number that isn't here is counted and refused.
 use crate::{
     about::{self, OfAHandle},
+    budget::{Full, NoRecord},
     children, exception, files, handlers,
     memory::{self, Touched},
     mutexes,
@@ -37,6 +38,20 @@ impl From<TakeError> for Early {
         match why {
             TakeError::NoMemory => NtStatus::STATUS_NO_MEMORY.into(),
             TakeError::Killed(_) => Early::Dying,
+        }
+    }
+}
+impl From<Full> for Early {
+    /// The program hears of it, and goes on.
+    fn from(_: Full) -> Self {
+        NtStatus::STATUS_INSUFFICIENT_RESOURCES.into()
+    }
+}
+impl From<NoRecord> for Early {
+    fn from(why: NoRecord) -> Self {
+        match why {
+            NoRecord::Full => Full.into(),
+            NoRecord::Take(why) => why.into(),
         }
     }
 }

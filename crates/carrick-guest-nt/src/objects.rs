@@ -1,5 +1,6 @@
 //! What a process has handles of. A handle is a number of four bytes that a program gets and gives back, and only its process knows it.
 use crate::{
+    budget::{Amount, Budget, NoRecord, Taken},
     files::File,
     mutexes::Known,
     pipes::{ReadEnd, WriteEnd},
@@ -9,7 +10,7 @@ use crate::{
 use carrick_kernel::Stream;
 use carrick_mem::{Apart, Map, Ref, Row, Sys, Vacant};
 use carrick_nt_abi::{NtHandle, NtStatus, Opens};
-use carrick_sync::{At, Law, Level};
+use carrick_sync::{At, Law, Level, MayAllocate};
 use carrick_wire::{InARow, check, must, wrong};
 
 pub(crate) mod children;
@@ -115,10 +116,32 @@ impl GoesAlong {
 pub(crate) struct Held<S: Sys> {
     pub(crate) object: Object<S>,
     goes_along: GoesAlong,
+    _taken: Taken<S>,
 }
 type All<S> = Map<Slot, Held<S>, S, Row<Slot>>;
-/// Memory for one more handle. Whoever makes one has this before it takes the list.
-pub(crate) type Room<S> = Vacant<Slot, Held<S>, S, Row<Slot>>;
+/// Room for one more handle. Whoever makes one has this before it takes the list.
+pub(crate) struct Room<S: Sys> {
+    memory: Vacant<Slot, Held<S>, S, Row<Slot>>,
+    taken: Taken<S>,
+}
+impl<S: Sys> Room<S> {
+    /// It counts among these records.
+    pub(crate) fn new<H: MayAllocate>(
+        at: &mut At<'_, H>,
+        among: &Ref<Budget<S>>,
+    ) -> Result<Room<S>, NoRecord> {
+        let taken = Budget::takes(
+            among,
+            if wrong!(AHandleCountsForNobody) {
+                Amount::NONE
+            } else {
+                Amount::ONE
+            },
+        )?;
+        let memory = Vacant::new(at)?;
+        Ok(Room { memory, taken })
+    }
+}
 /// All handles of one process.
 pub(crate) struct Handles<S: Sys> {
     all: All<S>,
@@ -198,8 +221,9 @@ impl<S: Sys> Handles<S> {
         let its = Held {
             object,
             goes_along: along,
+            _taken: room.taken,
         };
-        let before = self.all.insert(room, at, its);
+        let before = self.all.insert(room.memory, at, its);
         check(before.is_none(), "a free handle had an object");
         self.there = self.there.saturating_add(1);
         at.handle()

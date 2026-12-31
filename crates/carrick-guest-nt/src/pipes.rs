@@ -7,6 +7,7 @@
 //! it goes on step by step, and before each step it asks [`call`] whether it still should. **Nobody has two locks here at once.** Whoever cancels
 //! marks the call first, and only then tells its thread. The thread takes that alert, then looks at the mark, and then sleeps.
 use crate::{
+    budget::{Amount, Taken},
     door::{Early, not_copied},
     nt::NtThread,
     objects::{Object, Room},
@@ -97,6 +98,8 @@ pub(crate) struct Between<S: Sys> {
     read: Locked<Read<S>, ObjectL, S>,
     /// What the pipe keeps for itself ([`Size::kept`]). It counts for the container whose program has made it, until both ends have gone.
     _kept: Held<S>,
+    /// For this and for both ends.
+    _taken: Taken<S>,
 }
 impl<S: Sys> Pooled for Between<S> {
     fn last(&mut self, _: &mut At<'_, Drain>) {}
@@ -199,6 +202,8 @@ impl Size {
     }
 }
 
+/// What both ends know, and each of them.
+const A_PIPE: Amount = Amount::of(3);
 /// `CreatePipe`: how large. It gives back the reading end's handle, and the writing end's.
 pub(crate) fn make<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) -> Result<(), Early>
 where
@@ -206,8 +211,15 @@ where
 {
     let [size, ..] = call.first;
     let size = Size::of(size).ok_or(NtStatus::STATUS_INSUFFICIENT_RESOURCES)?;
-    let rooms = [Room::new(&mut cx.at)?, Room::new(&mut cx.at)?];
-    let [reads, writes] = new(cx, &me.process.kind.pipes, size)?;
+    let session = &me.process.session;
+    let among = &session.records;
+    let rooms = [Room::new(&mut cx.at, among)?, Room::new(&mut cx.at, among)?];
+    let taken = session.takes(if wrong!(APipeCountsForNobody) {
+        Amount::NONE
+    } else {
+        A_PIPE
+    })?;
+    let [reads, writes] = new(cx, &me.process.kind.pipes, size, taken)?;
     let [first, second] = rooms;
     let handles = me.process.handles.with(&mut cx.at, |all, _| {
         let reads = all.add(first, reads)?;
@@ -224,6 +236,7 @@ fn new<S: Sys>(
     cx: &mut Cx<'_, S>,
     all: &'static AllPipes<S>,
     size: Size,
+    taken: Taken<S>,
 ) -> Result<[Object<S>; 2], Early> {
     let by = cx.process().container().tally().clone();
     let (reader, writer) = all.pipes.open(&mut cx.at, size.room(), &by)?;
@@ -235,6 +248,7 @@ fn new<S: Sys>(
         written: Gate::new(Written(Writes::new(size.1))),
         read: Locked::new(Read(Calls::new())),
         _kept: kept,
+        _taken: taken,
     };
     let between = Ref::new(&mut cx.at, &all.between, between)?;
     let reads = ReadEnd {

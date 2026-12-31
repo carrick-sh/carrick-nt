@@ -1,7 +1,7 @@
 //! Several wait for one event already when it's set, or one for several. No program can make that happen for certain.
 extern crate std;
 use super::*;
-use crate::fake::{Processes, S, Shared, somebody};
+use crate::fake::{Processes, S, Shared, one_of_plenty, somebody};
 use carrick_kernel::Kinds;
 use carrick_ladder::alone::alone;
 use carrick_mem::{Pool, TakeError};
@@ -40,7 +40,9 @@ impl<const STAYS: bool> Shared for OneEvent<STAYS> {
             Some(event) => event,
             None => {
                 let after = if STAYS { After::Stays } else { After::IsReset };
-                let event = Ref::new(&mut cx.at, &self.all, Waitable::event(Is::NotSet, after))?;
+                let taken = one_of_plenty(&mut cx.at)?;
+                let event = Waitable::event(Is::NotSet, after, taken);
+                let event = Ref::new(&mut cx.at, &self.all, event)?;
                 *self.its.lock().expect("nobody failed") = Some(event.clone());
                 event
             }
@@ -134,7 +136,7 @@ impl Shared for Four {
             return Ok(());
         }
         while its.len() < 4 {
-            let event = Waitable::event(Is::NotSet, After::IsReset);
+            let event = Waitable::event(Is::NotSet, After::IsReset, one_of_plenty(&mut cx.at)?);
             its.push(Ref::new(&mut cx.at, &self.all, event)?)
         }
         let these: Vec<_> = which
@@ -227,10 +229,11 @@ impl Shared for ASemaphore {
         }
         let mut its = self.its.lock().expect("nobody failed");
         if its.is_none() {
+            let taken = one_of_plenty(&mut cx.at)?;
             *its = Some(Ref::new(
                 &mut cx.at,
                 &self.all,
-                Waitable::semaphore(two_of_three()),
+                Waitable::semaphore(two_of_three(), taken),
             )?)
         }
         let semaphore = its.clone().ok_or(StartError::BadProgram)?;

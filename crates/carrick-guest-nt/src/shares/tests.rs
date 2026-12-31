@@ -1,7 +1,8 @@
 //! What no program can make happen for certain: the memory ends just after somebody has got a number.
 extern crate std;
 use crate::{
-    fake::{Processes, S, Shared},
+    budget::{Amount, Budget},
+    fake::{Processes, S, Shared, plenty},
     nt::Nt,
     stops::Starts,
     waits::{After, Is, Waitable},
@@ -27,7 +28,8 @@ impl Shared for Numbered {
         let nt = &self.0;
         match what {
             [ASKS_WITHOUT_MEMORY] => {
-                let (program, _) = nt.new_program(&mut cx.at)?;
+                let among = plenty(&mut cx.at)?;
+                let (program, _) = nt.new_program(&mut cx.at, &among)?;
                 let (before, share) = nt.new_number(&mut cx.at)?;
                 let memory = <S as Sys>::memory();
                 let mut frames = Vec::new();
@@ -35,7 +37,8 @@ impl Shared for Numbered {
                     frames.push(frame)
                 }
                 let mut others = Vec::new();
-                let new = || Waitable::event(Is::NotSet, After::Stays);
+                let taken = || Budget::takes(&among, Amount::ONE).expect("there is plenty");
+                let new = || Waitable::event(Is::NotSet, After::Stays, taken());
                 while let Ok(other) = Ref::new(&mut cx.at, &nt.waitables, new()) {
                     others.push(other)
                 }
@@ -43,7 +46,8 @@ impl Shared for Numbered {
                 drop(share);
                 for _ in 0..TIMES {
                     assert!(
-                        nt.new_thread(&mut cx.at, Starts::AtOnce, &program).is_err(),
+                        nt.new_thread(&mut cx.at, Starts::AtOnce, &program, &among)
+                            .is_err(),
                         "there was memory"
                     )
                 }

@@ -2,7 +2,7 @@
 extern crate std;
 use super::*;
 use crate::{
-    fake::{Processes, S, Shared, somebody},
+    fake::{Processes, S, Shared, plenty, somebody},
     nt::Nt,
     objects::{Handles, Object, Room},
     threads::{Ending, code_of},
@@ -30,8 +30,9 @@ impl Shared for Looks {
     }
     fn does(&'static self, cx: &mut Cx<'_, S>, _: &[u8]) -> Result<(), StartError> {
         let at = &mut cx.at;
-        let (program, _) = self.0.new_program(at)?;
-        let (thread, _) = self.0.new_thread(at, Starts::AtOnce, &program)?;
+        let among = plenty(at)?;
+        let (program, _) = self.0.new_program(at, &among)?;
+        let (thread, _) = self.0.new_thread(at, Starts::AtOnce, &program, &among)?;
         let [first, second] = [7, 8].map(NtStatus::from_raw);
         assert_eq!(thread.code(at), Code::Runs, "it runs");
         thread.will_end(at, first);
@@ -99,9 +100,11 @@ impl Shared for OneThread {
         let handle = NtHandle::FIRST_INPUT;
         match *what {
             [BEGINS] => {
-                let (program, _) = self.nt.new_program(&mut cx.at)?;
-                let (its, _) = (self.nt).new_thread(&mut cx.at, Starts::AtOnce, &program)?;
-                let room = Room::new(&mut cx.at)?;
+                let among = plenty(&mut cx.at)?;
+                let (program, _) = self.nt.new_program(&mut cx.at, &among)?;
+                let (its, _) =
+                    (self.nt).new_thread(&mut cx.at, Starts::AtOnce, &program, &among)?;
+                let room = Room::new(&mut cx.at, &among)?;
                 let object = Object::Waitable(its.clone(), None);
                 let added = (self.handles).with(&mut cx.at, |all, _| all.add(room, object));
                 assert_eq!(added, Ok(handle));
@@ -240,8 +243,9 @@ impl Shared for GoneWithIt {
             let first = self.ending.with(&mut cx.at, |its, _| its.begins(CODE));
             assert_eq!(first, (true, CODE));
         }
-        let (program, _) = self.nt.new_program(&mut cx.at)?;
-        let (its, _) = (self.nt).new_thread(&mut cx.at, Starts::AtOnce, &program)?;
+        let among = plenty(&mut cx.at)?;
+        let (program, _) = self.nt.new_program(&mut cx.at, &among)?;
+        let (its, _) = (self.nt).new_thread(&mut cx.at, Starts::AtOnce, &program, &among)?;
         its.has_ended(&mut cx.at, OwnsNothing::UNSEEN);
         let code = code_of(cx, &somebody(), &its, &self.ending);
         TOLD.lock().unwrap().push(code.map_err(|why| {

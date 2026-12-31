@@ -7,15 +7,16 @@
 //!
 //! **Nothing here needs memory** once the process is there, so no thread fails to begin or to end for want of it.
 use crate::{
+    budget::{Amount, NoRecord},
     door::Early,
-    mutexes,
+    mutexes::{self, Session},
     nt::NtThread,
     regs::AskedRegs,
     waits::{Came, Limit, Waitable, waits},
 };
 use carrick_arch::Arch;
 use carrick_kernel::Cx;
-use carrick_mem::{Pool, Ref, Sys, TakeError};
+use carrick_mem::{Pool, Ref, Sys};
 use carrick_nt_abi::NtStatus;
 use carrick_sync::{At, Top};
 use carrick_wire::{stop, wrong};
@@ -25,9 +26,11 @@ use core::slice;
 pub(crate) fn new<S: Sys>(
     at: &mut At<'_, Top>,
     pool: &'static Pool<Waitable<S>>,
-) -> Result<Ref<Waitable<S>>, TakeError> {
-    let its = mutexes::free(at)?;
-    Ref::new(at, pool, its)
+    session: &Session<S>,
+) -> Result<Ref<Waitable<S>>, NoRecord> {
+    let taken = session.takes(Amount::ONE)?;
+    let its = mutexes::free(at, taken)?;
+    Ok(Ref::new(at, pool, its)?)
 }
 /// It comes back when it's this thread's turn. If the last one ended with it, that is no error: nobody has it, so it's this one's.
 pub(crate) fn take<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>) -> Result<(), Early>

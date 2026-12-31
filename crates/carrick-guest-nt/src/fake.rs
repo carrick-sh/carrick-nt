@@ -1,6 +1,7 @@
 //! Processes that never get as far as a program, on the fake CPU of the ladder. Each does one thing in the kernel, so a test decides the order.
 extern crate std;
 use crate::{
+    budget::{Amount, Budget, Taken},
     mutexes::Itself,
     regs::{AskedRegs, Parts},
     stops::{Starts, Stops},
@@ -16,9 +17,10 @@ use carrick_ladder::{
     hosted::{Slow, boot_with, kill, launch_as, launch_in, stop},
 };
 use carrick_mem::{Bytes, ImageBytes, Pool, Pooled, Ref, TakeError, as_dyn};
-use carrick_sync::{Alerts, At, Drain, Top};
+use carrick_sync::{Alerts, At, Drain, MayAllocate, Top};
 use carrick_wire::{End, News, PersonalityName, Setting, StartError, Ticks, WallTime};
 use std::{
+    boxed::Box,
     fs::File,
     sync::{Condvar, Mutex},
 };
@@ -85,6 +87,16 @@ pub(crate) fn nobody_stops() -> Stops<S> {
 /// The same, as somebody who waits.
 pub(crate) fn somebody() -> Itself<S> {
     Itself::new(ThreadNr::FIRST, Starts::AtOnce)
+}
+/// More room than any test needs, for one that isn't about that.
+pub(crate) fn plenty<H: MayAllocate>(at: &mut At<'_, H>) -> Result<Ref<Budget<S>>, TakeError> {
+    let pool = Box::leak(Box::new(Pool::new::<S>()));
+    Ref::new(at, pool, Budget::new(Amount::of(u32::MAX)))
+}
+/// Room for one record of such a test.
+pub(crate) fn one_of_plenty<H: MayAllocate>(at: &mut At<'_, H>) -> Result<Taken<S>, TakeError> {
+    let its = Budget::takes(&plenty(at)?, Amount::ONE);
+    Ok(its.expect("there is plenty"))
 }
 /// What all processes of one test share.
 pub(crate) trait Shared: Sized + Send + Sync + 'static {
