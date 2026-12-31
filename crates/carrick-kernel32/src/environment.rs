@@ -119,6 +119,22 @@ pub unsafe extern "system" fn GetEnvironmentVariableW(
         0
     })
 }
+/// Whether whoever looks for a program with this name should look in the current folder too: always, unless the variable `NoDefaultCurrentDirectoryInExePath` is there, whatever it says. Then only
+/// for a name with a backslash in it. A `/` or a drive makes no difference (`child_ends.json`).
+///
+/// Who calls it: libuv, before it looks for the program of a child (`search_path` in `deps/uv/src/win/process.c` in Node v26.15.1).
+///
+/// Citations:
+/// - Microsoft Learn: NeedCurrentDirectoryForExePathW function
+///
+/// # Safety
+/// The name has to be there.
+#[no_mangle]
+pub unsafe extern "system" fn NeedCurrentDirectoryForExePathW(name: *const u16) -> i32 {
+    let variable = b"NoDefaultCurrentDirectoryInExePath".map(u16::from);
+    let has_a_folder = text(name).contains(&u16::from(b'\\'));
+    (has_a_folder || reads(|all| all.value(&variable).is_none())).into()
+}
 /// Gives a name another value, or takes it away if the value is null. It's no mistake if there is no such name then.
 ///
 /// Citations:

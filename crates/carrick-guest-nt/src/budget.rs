@@ -62,6 +62,11 @@ impl<S: Sys> Budget<S> {
         let taken = S::U64::new(0);
         Budget { taken, most }
     }
+    /// Bare: a count.
+    #[cfg(test)]
+    pub(crate) fn now(&self) -> u64 {
+        self.taken.load(Relaxed)
+    }
     /// Room for so many more, before anybody makes them. It's all of them or none.
     pub(crate) fn takes(this: &Ref<Self>, amount: Amount) -> Result<Taken<S>, Full> {
         let mut now = this.taken.load(Relaxed);

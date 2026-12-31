@@ -57,7 +57,7 @@ impl Shared for Lives {
             );
             let kernel = cx.kernel();
             let process = cx.process().clone();
-            new.begins(&mut cx.at, kernel, process);
+            assert_eq!(new.begins(&mut cx.at, kernel, process), None);
             *its = Some(new);
             return Ok(());
         }

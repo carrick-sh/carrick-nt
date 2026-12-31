@@ -269,43 +269,6 @@ fn a_new_programs_description_is_looked_at_first() {
     })
 }
 
-/// The first two handles that a program gets, after its own three.
-const FIRST: u64 = 16;
-const SECOND: u64 = 20;
-/// Where the caller has the list for the new program.
-const LIST: u64 = DATA + 8 * PAGE as u64;
-const WAITS_LONG: u64 = 60_000;
-/// A program that makes these calls and has this list. Whoever starts the new one gives [`BLOCKS`] to the kernel: handles that are marked go along.
-fn with_a_list(all: &[Asks], list: &[u8]) -> LaunchSpec {
-    with_a_list_and(makes_calls(), 1, all, list)
-}
-/// The same with this code in front, and `along` says which handles go along.
-fn with_a_list_and(code: &[u8], along: u64, all: &[Asks], list: &[u8]) -> LaunchSpec {
-    let mut data = the_calls(all);
-    data.resize((BLOCKS - DATA) as usize, 0);
-    data.extend(
-        [LIST, list.len() as u64, along, 0, 0]
-            .iter()
-            .flat_map(bytes_of),
-    );
-    data.resize((LIST - DATA) as usize, 0);
-    data.extend(list);
-    program(code, DATA, THREAD, &data)
-}
-fn starts() -> Asks {
-    asks(NtServiceId::StartsProgram, [BLOCKS])
-}
-fn waits_for(handle: u64) -> Asks {
-    asks(NtServiceId::WaitsForOne, [handle, WAITS_LONG])
-}
-fn ends(handle: u64, code: u64) -> Asks {
-    asks(NtServiceId::NtTerminateProcess, [handle, code])
-}
-/// It never comes back: nobody sets a program's own end while it runs.
-fn sleeps() -> Asks {
-    asks(NtServiceId::WaitsForOne, [u64::MAX, u32::MAX.into()])
-}
-const GOOD_CALL: NtStatus = NtStatus::STATUS_SUCCESS;
 const OVER: NtStatus = NtStatus::STATUS_ACCESS_DENIED;
 
 /// The first new program sleeps until the caller ends it with a code. The second one ends by itself. The caller hears of both, and of their threads, and

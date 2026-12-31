@@ -210,6 +210,16 @@ pub enum NtServiceId {
     LooksIntoPipe = 84,
     /// Our own: gives back whether a handle goes along to a program that this one starts (`GetHandleInformation`).
     TellsMark = 85,
+    /// Our own: makes a job without a name and without limits (`CreateJobObjectW`). It gives back a handle.
+    MakesJob = 86,
+    /// Our own: says all [limits](crate::JobLimits) of a job (`SetInformationJobObject`). Its handle, where an [`ExtendedLimits`](crate::ExtendedLimits) is, and how many bytes that has.
+    LimitsJob = 87,
+    /// Our own: gives back the limits of a job (`QueryInformationJobObject`). Its handle.
+    TellsJob = 88,
+    /// Our own: puts a program into a job (`AssignProcessToJobObject`). The handles of both.
+    JoinsJob = 89,
+    /// Our own: gives back whether a program is in a job, 1 or 0 (`IsProcessInJob`). Its handle, and the job's or 0 for any.
+    IsInJob = 90,
 }
 
 impl NtServiceId {
@@ -302,6 +312,11 @@ impl NtServiceId {
             83 => Some(Self::TellsPipe),
             84 => Some(Self::LooksIntoPipe),
             85 => Some(Self::TellsMark),
+            86 => Some(Self::MakesJob),
+            87 => Some(Self::LimitsJob),
+            88 => Some(Self::TellsJob),
+            89 => Some(Self::JoinsJob),
+            90 => Some(Self::IsInJob),
             _ => None,
         }
     }
@@ -401,6 +416,11 @@ impl fmt::Debug for NtServiceId {
             Self::TellsPipe => write!(f, "TellsPipe (83)"),
             Self::LooksIntoPipe => write!(f, "LooksIntoPipe (84)"),
             Self::TellsMark => write!(f, "TellsMark (85)"),
+            Self::MakesJob => write!(f, "MakesJob (86)"),
+            Self::LimitsJob => write!(f, "LimitsJob (87)"),
+            Self::TellsJob => write!(f, "TellsJob (88)"),
+            Self::JoinsJob => write!(f, "JoinsJob (89)"),
+            Self::IsInJob => write!(f, "IsInJob (90)"),
         }
     }
 }
@@ -493,6 +513,11 @@ impl fmt::Display for NtServiceId {
             Self::TellsPipe => write!(f, "TellsPipe"),
             Self::LooksIntoPipe => write!(f, "LooksIntoPipe"),
             Self::TellsMark => write!(f, "TellsMark"),
+            Self::MakesJob => write!(f, "MakesJob"),
+            Self::LimitsJob => write!(f, "LimitsJob"),
+            Self::TellsJob => write!(f, "TellsJob"),
+            Self::JoinsJob => write!(f, "JoinsJob"),
+            Self::IsInJob => write!(f, "IsInJob"),
         }
     }
 }

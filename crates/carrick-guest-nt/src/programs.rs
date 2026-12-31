@@ -10,7 +10,7 @@ use crate::{
 use carrick_arch::Arch;
 use carrick_kernel::Cx;
 use carrick_mem::{Map, Ref, Sys, Vacant};
-use carrick_nt_abi::{NtHandle, NtStatus};
+use carrick_nt_abi::{NtHandle, NtServiceId, NtStatus};
 use carrick_nt_user::PriorityClass;
 use carrick_sync::{At, Law, Level};
 use carrick_wire::{check, low_half, wrong};
@@ -57,8 +57,30 @@ impl<S: Sys> Programs<S> {
     }
 }
 
+type Answers<S> = fn(&mut Cx<'_, S>, &NtThread<S>, &Call) -> Result<(), Early>;
+/// The calls here. A function of its own, because a kernel's stack is short.
+#[inline(never)]
+pub(crate) fn asked<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    call: &Call,
+    which: NtServiceId,
+) -> Result<(), Early>
+where
+    <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
+{
+    let all: [(NtServiceId, Answers<S>); 4] = [
+        (NtServiceId::OpensProcess, open),
+        (NtServiceId::TellsPriority, tell_priority),
+        (NtServiceId::SetsPriority, set_priority),
+        (NtServiceId::SeesProgram, sees),
+    ];
+    let its = all.into_iter().find(|(its, _)| *its == which);
+    let (_, answers) = its.ok_or(Early::Unwritten)?;
+    answers(cx, me, call)
+}
 /// `OpenProcess`: a program's number, and what the handle has to be good for. A program finds itself, and those that it has started until they end.
-pub(crate) fn open<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) -> Result<(), Early>
+fn open<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) -> Result<(), Early>
 where
     <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
 {
@@ -77,11 +99,7 @@ where
     Ok(())
 }
 /// `GetPriorityClass`: a handle of a program. The answer is the class, as the program says it.
-pub(crate) fn tell_priority<S: Sys>(
-    cx: &mut Cx<'_, S>,
-    me: &NtThread<S>,
-    call: &Call,
-) -> Result<(), Early>
+fn tell_priority<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) -> Result<(), Early>
 where
     <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
 {
@@ -95,7 +113,7 @@ where
 /// `K32EnumProcessModules`: whether the caller may see which libraries this program has. A handle has to allow both, to ask about the program and to read its memory (`node_more.json`).
 ///
 /// **The list lies in a program's own memory,** and only its own code reads it. So a program sees its own one, and of any other one that it may open it hears that nobody has written that.
-pub(crate) fn sees<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) -> Result<(), Early> {
+fn sees<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) -> Result<(), Early> {
     let [handle, ..] = call.first;
     let (its, may) = me.program(&mut cx.at, NtHandle::from_raw(handle))?;
     may.allows(Right::AsksItsClass)?;
@@ -111,11 +129,7 @@ pub(crate) fn sees<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) ->
 /// others.
 ///
 /// A number that means no class is named first, and then a wrong handle (`node_registry.json`).
-pub(crate) fn set_priority<S: Sys>(
-    cx: &mut Cx<'_, S>,
-    me: &NtThread<S>,
-    call: &Call,
-) -> Result<(), Early> {
+fn set_priority<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) -> Result<(), Early> {
     let [handle, class, ..] = call.first;
     let class = PriorityClass::of(low_half(class));
     let good = class.ok_or(NtStatus::STATUS_INVALID_PARAMETER);

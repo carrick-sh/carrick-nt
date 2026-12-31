@@ -217,6 +217,7 @@ fn named<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, handle: u64) -> Result<Si
         | Object::Process(..)
         | Object::Thread(..)
         | Object::Port(_)
+        | Object::Job(_)
         | Object::File(_)
         | Object::Nothing(_)
         | Object::ReadEnd(_)
@@ -291,7 +292,11 @@ where
         Object::Input(_) | Object::Output(_) | Object::File(_) | Object::Nothing(_) => {
             return Err(Early::Unwritten);
         }
-        Object::Waitable(..) | Object::Process(..) | Object::Thread(..) | Object::Port(_) => {
+        Object::Waitable(..)
+        | Object::Process(..)
+        | Object::Thread(..)
+        | Object::Port(_)
+        | Object::Job(_) => {
             return Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH.into());
         }
     };

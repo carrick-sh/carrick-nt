@@ -178,6 +178,19 @@ Whoever starts a program can give it files (`Program::with_files`). They lie on 
 - **If two threads ask for the same list of a folder with one handle at the same moment,** both can get the same names.
 - **Another folder makes another program for the machine.** So each counts for the 16 GiB that all programs of a machine have together.
 
+## Jobs
+
+A job ends its programs as its last handle goes, and libuv needs that so that no child outlives Node. A new program goes into its maker's jobs, a program can be in several, and whoever puts one in needs the rights to end it and to set its quota. These are the differences. Windows says so in `child_ends.json`, and here it's the same.
+
+- **A job has four limits, and refuses every other one.** The four are those of libuv: `KILL_ON_JOB_CLOSE`, `SILENT_BREAKAWAY_OK`, `BREAKAWAY_OK` and `DIE_ON_UNHANDLED_EXCEPTION`. For any other limit that Microsoft's page names, `SetInformationJobObject` says that nobody has written it, so no program thinks that it has a limit. The same goes for every class but `JobObjectExtendedLimitInformation`.
+- **Two of the four change nothing here.** `CreateProcessW` refuses the flag `CREATE_BREAKAWAY_FROM_JOB`, so nobody can use `BREAKAWAY_OK`. And no window ever tells of a failed program, with `DIE_ON_UNHANDLED_EXCEPTION` or without.
+- **`QueryInformationJobObject` says only which limits a job has.** All other fields of the record are 0. It and `IsProcessInJob` are there for our question program, and nobody else on our way calls them.
+- **A job can't have a name, and nobody can wait for one.** `CreateJobObjectW` with a name says error 1, and a wait says error 6. Microsoft's page says that a job is set when all of its time is used up, and ours have no such limit.
+- **Any two jobs can have the same program.** On Windows one job has to be inside of the other then: its programs have to be a part of the other's ("Nested Jobs"). If they aren't, `AssignProcessToJobObject` says error 5 there, and yes here.
+- **A job goes with its last handle, whatever its limits are.** On Windows one without `KILL_ON_JOB_CLOSE` stays until its last program has ended ("Job Objects"). The only thing that a program can see of this is `IsProcessInJob` with null for the job, and whether a new program is in it too.
+- **A program that has ended is in no job.** Nobody has asked Windows.
+- **A program that the machine starts is in no job.** Windows had put `child_ends.exe` into one before it began.
+
 ## Pipes that a program makes
 
 How a pipe fills up, when a write is over, and what each end hears of the other one go as on Windows (`pipe_rules.json`). These are the differences.
@@ -235,7 +248,7 @@ Who may make one, who may come, who waits for whom, and what each side hears of 
 - **The handle of a port never goes along to another program.** A port has one handle only. The mark for it says yes and does nothing.
 - **`HANDLE_FLAG_PROTECT_FROM_CLOSE` says that nobody has written it.**
 - **A program can open only itself and those that it has started by their numbers.** For any other number `OpenProcess` says that nobody has it, error 87. On Windows a program finds many others, also the one that has started it.
-- **Of the rights that `OpenProcess` takes, only three make a difference.** Without `PROCESS_TERMINATE` the handle can't end the program (`child_rules.json`). Without `PROCESS_QUERY_LIMITED_INFORMATION` or `PROCESS_QUERY_INFORMATION` it can't say how urgent the program is, and without `PROCESS_SET_INFORMATION` it can't change that (`node_registry.json`). No other right brings one of these along (`node_more.json`). Each is error 5. Whatever else one can do with a program, each handle allows. So one that may only wait gives the program's times too, and Windows refuses that with error 5 (`start_rules.json`).
+- **Of the rights that `OpenProcess` takes, only a few make a difference.** Without `PROCESS_TERMINATE` the handle can't end the program (`child_rules.json`). Without `PROCESS_QUERY_LIMITED_INFORMATION` or `PROCESS_QUERY_INFORMATION` it can't say how urgent the program is, and without `PROCESS_SET_INFORMATION` it can't change that (`node_registry.json`). Whoever puts a program into a job needs `PROCESS_TERMINATE` and `PROCESS_SET_QUOTA`. No other right brings one of these along (`node_more.json`). Each is error 5. Whatever else one can do with a program, each handle allows. So one that may only wait gives the program's times too, and Windows refuses that with error 5 (`start_rules.json`).
 - **Of the rights of a thread's handle, only two make a difference:** to ask how urgent the thread is (`THREAD_QUERY_INFORMATION` or `THREAD_QUERY_LIMITED_INFORMATION`), and to change that (`THREAD_SET_INFORMATION` or `THREAD_SET_LIMITED_INFORMATION`). Without them it's error 5 (`node_more.json`). Whatever else one can do with a thread, each handle allows. Only `DuplicateHandle` makes one with fewer rights: `OpenThread` isn't there.
 - **A program can start only its own file.** For any other file that is there `CreateProcessW` says error 193. The new one begins with its own file as it was at the launch, and with a memory of its own.
 - **`CreateProcessW` comes back once the new program has loaded.** Windows doesn't wait for that. So a program that can't load is an error of the call here, and nobody ever sees it: 193 if its list is wrong, and 8 if there is no memory for it.
@@ -279,6 +292,7 @@ Who may make one, who may come, who waits for whom, and what each side hears of 
 
 ## Not asked yet
 We chose these, and real Windows may do something else.
+- If another thread closes a job's last handle during `AssignProcessToJobObject`, the call says error 6, or the program is in the job and ends with it.
 - What a program hears if Windows has no room for one more handle, event, thread, region or other record. Here it's `STATUS_INSUFFICIENT_RESOURCES` for all of them, which is `ERROR_NO_SYSTEM_RESOURCES`. Nobody has asked Windows either how many it has room for.
 - A list of attributes takes the handles only, and says error 50 for any other attribute, also for one that Windows has.
 - `GetQueuedCompletionStatus` and `GetQueuedCompletionStatusEx` look at each place for an answer before they take a packet, and `DuplicateHandle` does before it makes a handle. If a place isn't there, the program has an exception, and nothing is lost.

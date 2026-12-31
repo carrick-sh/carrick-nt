@@ -23,6 +23,7 @@ mod exception;
 mod fake;
 mod files;
 mod handlers;
+mod jobs;
 mod letters;
 mod life;
 mod load;

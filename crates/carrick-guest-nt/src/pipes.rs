@@ -568,6 +568,7 @@ impl<S: Sys> Ends<S> {
             | Object::Process(..)
             | Object::Thread(..)
             | Object::Port(_)
+            | Object::Job(_)
             | Object::File(_)
             | Object::Nothing(_) => (None, None),
         };
@@ -595,7 +596,11 @@ where
         Object::File(_) | Object::Nothing(_) => return Err(nothing.into()),
         // A read of a program's input may well wait, and nobody can end that yet.
         Object::Input(_) | Object::Output(_) => return Err(Early::Unwritten),
-        Object::Waitable(..) | Object::Process(..) | Object::Thread(..) | Object::Port(_) => {
+        Object::Waitable(..)
+        | Object::Process(..)
+        | Object::Thread(..)
+        | Object::Port(_)
+        | Object::Job(_) => {
             return Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH.into());
         }
     }

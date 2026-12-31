@@ -1,6 +1,5 @@
 //! Which of its handles a program gives to one that it starts.
 use super::*;
-use crate::door::Early;
 use carrick_kernel::Cx;
 use carrick_sync::{Locked, SignalsL};
 
@@ -37,6 +36,12 @@ pub(crate) fn goes_along<S: Sys>(
         } else {
             object
         };
+        if let Object::Job(job) = &object {
+            // Another thread has closed the last handle since we have looked. So there is none that could go along.
+            if job.one_more(&mut cx.at).is_err() {
+                return Ok(());
+            }
+        }
         its.puts(room, slot, object, GoesAlong::Yes);
         Ok(())
     };

@@ -2,6 +2,7 @@
 use crate::{
     door::{Early, fifth, index_of, not_copied, probe_writable, range, says_status},
     files::{File, whole_len},
+    jobs,
     nt::NtThread,
     objects::{Allows, GoesAlong, Object, Room},
     pipe_names::{self, Local},
@@ -126,7 +127,11 @@ where
         // Whatever goes there is gone, and nothing ever comes: that is Windows' `NUL`.
         Object::Input(None) | Object::Output(None) | Object::Nothing(_) => HandleKind::Device,
         Object::File(_) => HandleKind::File,
-        Object::Waitable(..) | Object::Process(..) | Object::Thread(..) | Object::Port(_) => {
+        Object::Waitable(..)
+        | Object::Process(..)
+        | Object::Thread(..)
+        | Object::Port(_)
+        | Object::Job(_) => {
             return Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH.into());
         }
     };
@@ -421,7 +426,11 @@ impl OfAHandle {
             // So the functions below never see one of these.
             (
                 _,
-                Object::Waitable(..) | Object::Process(..) | Object::Thread(..) | Object::Port(_),
+                Object::Waitable(..)
+                | Object::Process(..)
+                | Object::Thread(..)
+                | Object::Port(_)
+                | Object::Job(_),
             ) => refused(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
             // Of a pipe with a name both have been told already. The names of files say other calls.
             (OfAHandle::Pipe | OfAHandle::Name, _) => refused(NtStatus::STATUS_INVALID_INFO_CLASS),
@@ -488,7 +497,11 @@ fn mode_of<S: Sys>(its: &Object<S>) -> u32 {
         | Object::ReadEnd(_)
         | Object::WriteEnd(_)
         | Object::Named(_) => WAITS,
-        Object::Waitable(..) | Object::Process(..) | Object::Thread(..) | Object::Port(_) => 0,
+        Object::Waitable(..)
+        | Object::Process(..)
+        | Object::Thread(..)
+        | Object::Port(_)
+        | Object::Job(_) => 0,
     }
 }
 /// Bare: `FILE_ACCESS_INFORMATION`.
@@ -504,6 +517,7 @@ fn rights_of<S: Sys>(its: &Object<S>) -> u32 {
         | Object::Process(..)
         | Object::Thread(..)
         | Object::Port(_)
+        | Object::Job(_)
         | Object::ReadEnd(_)
         | Object::WriteEnd(_) => 0,
     }
@@ -547,6 +561,7 @@ fn device_of<S: Sys>(its: &Object<S>) -> Device {
         | Object::Process(..)
         | Object::Thread(..)
         | Object::Port(_)
+        | Object::Job(_)
         | Object::ReadEnd(_)
         | Object::WriteEnd(_)
         | Object::Named(_) => (0, 0),
@@ -670,7 +685,8 @@ where
         | Object::Nothing(_)
         | Object::ReadEnd(_)
         | Object::WriteEnd(_)
-        | Object::Named(_) => {
+        | Object::Named(_)
+        | Object::Job(_) => {
             if low_half(has_others) != 0 {
                 return Err(Early::Unwritten);
             }
@@ -678,7 +694,7 @@ where
     }
     let room = Room::new(&mut cx.at, &me.process.session.records)?;
     let along = GoesAlong::of(low_half(along));
-    let copy = all.with(&mut cx.at, |all, _| all.add_marked(room, its, along))?;
+    let copy = jobs::adds(cx, me, room, its, along)?;
     cx.regs().gives([copy.as_u64(), 0]);
     Ok(())
 }

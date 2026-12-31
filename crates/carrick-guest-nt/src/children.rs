@@ -6,11 +6,11 @@
 use crate::{
     budget::Budget,
     door::{Early, not_copied, range},
-    load,
+    jobs, load,
     mutexes::Session,
     nt::{BeginsWith, Begun, NtThread},
     objects::{
-        Allows, Handles, Object, Room,
+        self, Allows, Handles, Object, Room,
         children::{Goes, goes_along},
     },
     regs::{Call, NtRegs},
@@ -184,9 +184,13 @@ where
         roles,
     } = ready;
     let handles = &me.process.handles;
-    let launched = cx.launch_inside(roles, what).map_err(|why| match why {
-        NoFork::NoMemory => NtStatus::STATUS_NO_MEMORY.into(),
-        NoFork::Killed(_) => Early::Dying,
+    // It's in its maker's jobs before it takes a step, so none of them closes without it.
+    let joined = jobs::goes_along(cx, me, &process.object);
+    let launched = joined.and_then(|()| {
+        cx.launch_inside(roles, what).map_err(|why| match why {
+            NoFork::NoMemory => NtStatus::STATUS_NO_MEMORY.into(),
+            NoFork::Killed(_) => Early::Dying,
+        })
     });
     let there = launched.and_then(|ready| {
         handles.with(&mut cx.at, |all, at| {
@@ -199,7 +203,8 @@ where
     let there = match there {
         Ok(Forked { process, .. }) => process,
         Err(why) => {
-            // It never was, so nobody else takes its handles away.
+            // It never was, so nobody else takes its handles away, or takes it out of its jobs.
+            jobs::leaves(cx, &process.object);
             let its = (process.handles).with(&mut cx.at, |its, _| {
                 core::mem::replace(its, Handles::none())
             });
@@ -248,7 +253,7 @@ const IN_ONE_STRETCH: usize = 64;
 /// The handles of a program that never was.
 fn leaves<S: Sys>(cx: &mut Cx<'_, S>, its: Handles<S>) {
     for (nth, held) in its.apart().enumerate() {
-        drop(held);
+        let (Ok(()) | Err(_)) = objects::let_go(cx, held.object);
         if nth % IN_ONE_STRETCH == IN_ONE_STRETCH - 1 {
             // If this thread is ended meanwhile, the others still have to go.
             let (Ok(()) | Err(_)) = cx.breathe();

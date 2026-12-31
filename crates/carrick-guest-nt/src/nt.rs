@@ -5,13 +5,14 @@ use crate::{
     door, exception,
     files::{CurrentFolder, File},
     handlers::Handlers,
+    jobs::{self, Job},
     life::ThreadLife,
     load,
     memory::{Kept, Regions},
     mutexes::{Itself, Known, Session},
-    objects::{Allows, GoesAlong, Handles, Object, Room},
+    objects::{self, Allows, GoesAlong, Handles, Object, Room},
     pipes::{AllPipes, By, ReadEnd, WriteEnd},
-    port::{self, Port},
+    port::Port,
     programs::{Found, FoundRoom},
     regs::NtRegs,
     shares::Share,
@@ -31,7 +32,7 @@ use carrick_nt_abi::{NtHandle, NtStatus, Opens};
 use carrick_nt_payload::Start;
 use carrick_nt_user::PriorityClass;
 use carrick_sync::{Alerts, At, Drain, Law, Level, Locked, ObjectL, SignalsL, Top};
-use carrick_wire::{End, PersonalityName, StartError, check, must, wrong};
+use carrick_wire::{End, How, PersonalityName, StartError, check, must, wrong};
 use core::fmt::Write;
 
 /// Its name in a kernel file and in a launch.
@@ -44,6 +45,7 @@ pub struct Nt<S: Sys> {
     processes: Pool<NtProcess<S>>,
     pub(crate) waitables: Pool<Waitable<S>>,
     pub(crate) ports: Pool<Port<S>>,
+    pub(crate) jobs: Pool<Job<S>>,
     pub(crate) pipes: AllPipes<S>,
     pub(crate) files: Pool<File<S>>,
     pub(crate) shares: Pool<Share<S>>,
@@ -81,6 +83,7 @@ impl<S: Sys> Nt<S> {
             processes: Pool::new::<S>(),
             waitables: Pool::new::<S>(),
             ports: Pool::new::<S>(),
+            jobs: Pool::new::<S>(),
             pipes: AllPipes::new(),
             files: Pool::new::<S>(),
             shares: Pool::new::<S>(),
@@ -327,6 +330,7 @@ impl<S: Sys> NtThread<S> {
             | Object::Waitable(..)
             | Object::Thread(..)
             | Object::Port(_)
+            | Object::Job(_)
             | Object::File(_)
             | Object::Nothing(_)
             | Object::ReadEnd(_)
@@ -350,6 +354,7 @@ impl<S: Sys> NtThread<S> {
             | Object::Waitable(..)
             | Object::Process(..)
             | Object::Port(_)
+            | Object::Job(_)
             | Object::File(_)
             | Object::Nothing(_)
             | Object::ReadEnd(_)
@@ -374,6 +379,7 @@ impl<S: Sys> NtThread<S> {
             Object::Input(_)
             | Object::Output(_)
             | Object::Port(_)
+            | Object::Job(_)
             | Object::File(_)
             | Object::Nothing(_)
             | Object::ReadEnd(_)
@@ -408,7 +414,12 @@ where
             ..
         } = &*self.process;
         let process = cx.process().clone();
-        object.begins(&mut cx.at, kernel, process);
+        if let Some(code) = object.begins(&mut cx.at, kernel, process) {
+            // Somebody has ended it before it was there. It goes on for as long as any other program that hears of its end.
+            let how = How::Exited;
+            let code = code.as_u32();
+            cx.process().end_as(&mut cx.at, End { how, code })
+        }
         let life = ThreadLife::of(kernel, cx.thread().clone());
         (self.itself().life).with(&mut cx.at, |its, _| *its = life);
         let room = FoundRoom::new(&mut cx.at)?;
@@ -562,7 +573,11 @@ impl<S: Sys> NtProcess<S> {
                 Err(NtStatus::STATUS_ACCESS_DENIED)
             }
             Ok(
-                Object::Waitable(..) | Object::Process(..) | Object::Thread(..) | Object::Port(_),
+                Object::Waitable(..)
+                | Object::Process(..)
+                | Object::Thread(..)
+                | Object::Port(_)
+                | Object::Job(_),
             ) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
             Err(why) => Err(why),
         }
@@ -588,9 +603,11 @@ impl<S: Sys> NtProcess<S> {
             Object::Output(_) | Object::Nothing(_) | Object::WriteEnd(_) => {
                 Err(NtStatus::STATUS_ACCESS_DENIED)
             }
-            Object::Waitable(..) | Object::Process(..) | Object::Thread(..) | Object::Port(_) => {
-                Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH)
-            }
+            Object::Waitable(..)
+            | Object::Process(..)
+            | Object::Thread(..)
+            | Object::Port(_)
+            | Object::Job(_) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
         }
     }
     pub(crate) fn port(
@@ -600,7 +617,28 @@ impl<S: Sys> NtProcess<S> {
     ) -> Result<Ref<Port<S>>, NtStatus> {
         match self.handles.with(at, |all, _| all.get(handle))? {
             Object::Port(its) => Ok(its),
-            Object::Input(_)
+            Object::Job(_)
+            | Object::Input(_)
+            | Object::Output(_)
+            | Object::Waitable(..)
+            | Object::Process(..)
+            | Object::Thread(..)
+            | Object::File(_)
+            | Object::Nothing(_)
+            | Object::ReadEnd(_)
+            | Object::WriteEnd(_)
+            | Object::Named(_) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
+        }
+    }
+    pub(crate) fn job(
+        &self,
+        at: &mut At<'_, Top>,
+        handle: NtHandle,
+    ) -> Result<Ref<Job<S>>, NtStatus> {
+        match self.handles.with(at, |all, _| all.get(handle))? {
+            Object::Job(its) => Ok(its),
+            Object::Port(_)
+            | Object::Input(_)
             | Object::Output(_)
             | Object::Waitable(..)
             | Object::Process(..)
@@ -644,12 +682,13 @@ impl<S: Sys> ProcessRole<S> for NtProcess<S> {
             core::mem::forget(its);
         } else {
             for (nth, held) in its.apart().enumerate() {
-                port::let_go_at_the_end(last, held.object);
+                objects::let_go_at_the_end(last, held.object);
                 if nth % IN_ONE_STRETCH == IN_ONE_STRETCH - 1 {
                     last.pauses()
                 }
             }
         }
+        jobs::leaves_at_the_end(last, &self.object);
         let its = (self.handlers).with(&mut last.at(), |its, _| {
             core::mem::replace(its, Handlers::none())
         });

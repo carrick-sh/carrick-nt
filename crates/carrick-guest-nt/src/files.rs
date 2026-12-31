@@ -523,6 +523,7 @@ fn file_of<S: Sys>(its: Object<S>) -> Result<Ref<File<S>>, NtStatus> {
         | Object::Process(..)
         | Object::Thread(..)
         | Object::Port(_)
+        | Object::Job(_)
         | Object::Nothing(_)
         | Object::ReadEnd(_)
         | Object::WriteEnd(_)
@@ -769,7 +770,8 @@ where
         | Object::Waitable(..)
         | Object::Process(..)
         | Object::Thread(..)
-        | Object::Port(_)) => file_of(its)?,
+        | Object::Port(_)
+        | Object::Job(_)) => file_of(its)?,
     };
     let letters = file.path.letters();
     if room >= u64::from(letters) || wrong!(APathNeedsNoRoom) {

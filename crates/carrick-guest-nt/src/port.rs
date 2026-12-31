@@ -224,24 +224,20 @@ impl<S: Sys> Closing<'_, S> {
     }
 }
 
-/// An object whose handle has been closed. A program goes on while it's at it, and is killed only after that.
-pub(crate) fn let_go<S: Sys>(cx: &mut Cx<'_, S>, object: Object<S>) -> Result<(), Early> {
+/// One whose handle has been closed. A program goes on while it's at it, and is killed only after that.
+pub(crate) fn let_go<S: Sys>(cx: &mut Cx<'_, S>, port: &Port<S>) -> Result<(), Early> {
     let mut end = Ok(());
-    if let Object::Port(port) = object {
-        let mut its = port.close(&mut cx.at);
-        while its.goes_on(&mut cx.at) {
-            end = end.and(cx.breathe().map_err(|_| Early::Dying))
-        }
+    let mut its = port.close(&mut cx.at);
+    while its.goes_on(&mut cx.at) {
+        end = end.and(cx.breathe().map_err(|_| Early::Dying))
     }
     end
 }
 /// The same as the process ends.
-pub(crate) fn let_go_at_the_end<S: Sys>(last: &mut LastOut<'_, S>, object: Object<S>) {
-    if let Object::Port(port) = object {
-        let mut its = port.close(&mut last.at());
-        while its.goes_on(&mut last.at()) {
-            last.pauses()
-        }
+pub(crate) fn let_go_at_the_end<S: Sys>(last: &mut LastOut<'_, S>, port: &Port<S>) {
+    let mut its = port.close(&mut last.at());
+    while its.goes_on(&mut last.at()) {
+        last.pauses()
     }
 }
 

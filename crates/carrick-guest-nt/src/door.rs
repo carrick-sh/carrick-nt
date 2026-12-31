@@ -2,11 +2,11 @@
 use crate::{
     about,
     budget::{Full, NoRecord},
-    children, exception, files, handlers,
+    children, exception, files, handlers, jobs,
     memory::{self, Touched},
     mutexes,
     nt::{NtThread, Writable},
-    objects::Right,
+    objects::{self, Right},
     pipe_names, pipes, port, programs, reads,
     regs::{AskedRegs, Call, NtRegs},
     stops::{self, Over, Starts, Stops, Wish},
@@ -129,13 +129,19 @@ where
             | NtServiceId::TellsPipe
             | NtServiceId::LooksIntoPipe),
         ) => pipe_names::asked(cx, me, call, which),
+        Some(
+            which @ (NtServiceId::MakesJob
+            | NtServiceId::LimitsJob
+            | NtServiceId::TellsJob
+            | NtServiceId::JoinsJob
+            | NtServiceId::IsInJob),
+        ) => jobs::asked(cx, me, call, which),
         Some(NtServiceId::TellsUse) => about::tell_use(cx, me, call),
         Some(NtServiceId::TellsHandle) => about::tell_handle(cx, me, call),
         Some(NtServiceId::CopiesHandle) => about::copy_handle(cx, me, call),
         Some(which @ (NtServiceId::MarksHandle | NtServiceId::TellsMark)) => {
             about::mark(cx, me, call, which)
         }
-        Some(NtServiceId::OpensProcess) => programs::open(cx, me, call),
         Some(NtServiceId::TellsProcess) => about::tell_process(cx, me, call),
         Some(NtServiceId::AllocatesMemory) => memory::allocate(cx, me, call),
         Some(NtServiceId::FreesMemory) => memory::free(cx, me, call),
@@ -161,11 +167,14 @@ where
         Some(NtServiceId::TellsFolder) => files::tell_folder(cx, me, call),
         Some(NtServiceId::TellsTimes) => about::tell_times(cx, me, call),
         Some(NtServiceId::TellsThreadTimes) => threads::tell_times(cx, me, call),
-        Some(NtServiceId::TellsPriority) => programs::tell_priority(cx, me, call),
-        Some(NtServiceId::SetsPriority) => programs::set_priority(cx, me, call),
+        Some(
+            which @ (NtServiceId::OpensProcess
+            | NtServiceId::TellsPriority
+            | NtServiceId::SetsPriority
+            | NtServiceId::SeesProgram),
+        ) => programs::asked(cx, me, call, which),
         Some(NtServiceId::TellsThreadPriority) => threads::tell_priority(cx, me, call),
         Some(NtServiceId::SetsThreadPriority) => threads::set_priority(cx, me, call),
-        Some(NtServiceId::SeesProgram) => programs::sees(cx, me, call),
         Some(NtServiceId::TellsPath) => files::tell_path(cx, me, call),
         Some(NtServiceId::TellsSystem) => about::tell_system(cx, call),
         Some(NtServiceId::StartsProgram) => children::starts(cx, me, call),
@@ -243,7 +252,7 @@ where
         return Ok(());
     }
     let object = pipes::close(cx, me, handle)?;
-    port::let_go(cx, object)
+    objects::let_go(cx, object)
 }
 
 record! {
