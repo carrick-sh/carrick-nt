@@ -307,7 +307,7 @@ Who may make one, who may come, who waits for whom, and what each side hears of 
 - **Nobody can look into a program,** so `IsDebuggerPresent` always says no.
 
 ## Completion ports
-- **No file can be bound to a port.** Our files come later. Every packet is one that `PostQueuedCompletionStatus` has put in.
+- **Of files only a pipe with a name can be bound to a port,** if its handle was made for reads and writes that go on after their calls. For any other file `CreateIoCompletionPort` says error 1: nobody has written that, and nothing goes on there.
 - **The number of threads that a port lets run has no effect.** All that find a packet run. Nobody counts yet how many of a port's threads are running.
 - **Of several threads that wait, the one that has waited longest goes first.** Microsoft's page promises the one that came last, and Windows did so (`completion_port_threads.json`). The kernel under us has one queue for all waits, and it's in this order. Every packet reaches one thread all the same.
 - **The ports of a container hold 65,536 packets at most, all of them together.** Microsoft names no limit. For one more `PostQueuedCompletionStatus` says `ERROR_NO_SYSTEM_RESOURCES`, as it does if the machine has no memory left.

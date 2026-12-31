@@ -222,6 +222,8 @@ pub enum NtServiceId {
     IsInJob = 90,
     /// Our own: gives back the number of whoever has started this program, or 0 if somebody outside of the machine has (`NtQueryInformationProcess`).
     TellsMaker = 91,
+    /// Our own: a port hears of what goes on at a handle (`CreateIoCompletionPort`). The handle, the port's, and a key that comes with each packet.
+    BindsToPort = 92,
 }
 
 impl NtServiceId {
@@ -320,6 +322,7 @@ impl NtServiceId {
             89 => Some(Self::JoinsJob),
             90 => Some(Self::IsInJob),
             91 => Some(Self::TellsMaker),
+            92 => Some(Self::BindsToPort),
             _ => None,
         }
     }
@@ -425,6 +428,7 @@ impl fmt::Debug for NtServiceId {
             Self::JoinsJob => write!(f, "JoinsJob (89)"),
             Self::IsInJob => write!(f, "IsInJob (90)"),
             Self::TellsMaker => write!(f, "TellsMaker (91)"),
+            Self::BindsToPort => write!(f, "BindsToPort (92)"),
         }
     }
 }
@@ -523,6 +527,7 @@ impl fmt::Display for NtServiceId {
             Self::JoinsJob => write!(f, "JoinsJob"),
             Self::IsInJob => write!(f, "IsInJob"),
             Self::TellsMaker => write!(f, "TellsMaker"),
+            Self::BindsToPort => write!(f, "BindsToPort"),
         }
     }
 }
