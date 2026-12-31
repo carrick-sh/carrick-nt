@@ -343,14 +343,16 @@ impl<S: Sys> Sided<S> {
     /// `FilePipeLocalInformation`. "In" is what this side reads, and "out" what it writes.
     ///
     /// `left` is the room for the pipe's bytes. On Windows a read that waits takes some of it (`docs/windows.md`).
-    pub(crate) fn local(&self, cx: &mut Cx<'_, S>, me: &NtThread<S>) -> Result<Local, Early>
+    ///
+    /// Whoever counts bytes may have to wait. This side has gone by then, so that nobody misses the end of its last handle.
+    pub(crate) fn local(self, cx: &mut Cx<'_, S>, me: &NtThread<S>) -> Result<Local, Early>
     where
         <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
     {
         const LISTENS: u32 = 2;
         const IS_CONNECTED: u32 = 3;
         const IS_CLOSING: u32 = 4;
-        let inside = self.inside();
+        let inside = self.inside().clone();
         let (_, now) = inside.how_is(&mut cx.at);
         let state = if self.listens(&mut cx.at) {
             LISTENS
@@ -359,11 +361,13 @@ impl<S: Sys> Sided<S> {
         } else {
             IS_CONNECTED
         };
-        let ([incoming, outgoing], end) = match (self, inside.sizes) {
+        let ([incoming, outgoing], end) = match (&self, inside.sizes) {
             (Sided::Server(_), [to, from]) => ([to, from], 1),
             (Sided::Comer(..), [to, from]) => ([from, to], 0),
         };
         let (reads, writes) = self.ends();
+        let (reads, writes) = (reads.cloned(), writes.cloned());
+        drop(self);
         let there = match reads {
             Some(end) => end.bytes(cx, me.stops())?,
             None => 0,
@@ -396,12 +400,12 @@ impl<S: Sys> Sided<S> {
 /// Bare: `room` counts bytes.
 pub(crate) fn tell_name<S: Sys>(
     cx: &mut Cx<'_, S>,
-    its: &Sided<S>,
+    inside: &Inside<S>,
     (at, room): (GuestVa, usize),
     block: UserRange,
 ) -> Result<(), Early> {
     const BACKSLASH: u16 = 0x5c;
-    let called = its.inside().called.bytes();
+    let called = inside.called.bytes();
     let before = size_of::<u32>().saturating_add(size_of::<u16>());
     let len = called.len().saturating_add(size_of::<u16>());
     let fits = room.saturating_sub(before).min(called.len());

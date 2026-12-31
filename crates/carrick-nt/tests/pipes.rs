@@ -856,6 +856,51 @@ fn a_side_that_waits_is_cancelled() {
         }
     })
 }
+/// A thread stands still in its read, and another one cancels that and stands still too. Then the read ends, and the server's only handle goes. Whoever has come
+/// hears of it at once, although the cancel still has to come back.
+#[test]
+fn a_cancel_that_waits_keeps_no_side() {
+    alone(|| {
+        const FOURTH: u64 = THIRD + 4;
+        let found = found_beside(
+            || {
+                vec![
+                    Told::Call(read_by(SERVER, 8, 0)),
+                    Told::Stops(FIRST, 0),
+                    Told::Call(cancel(SERVER)),
+                    Told::Stops(THIRD, 2),
+                ]
+            },
+            || {
+                vec![
+                    makes_named(0),
+                    comes_to(0, both_rights()),
+                    calls_beside(0),
+                    stops(1),
+                    wait(SECOND),
+                    calls_beside(2),
+                    // It ends when the cancel is in its call. Its way back begins only when the read has ended.
+                    stops(3),
+                    wait(FOURTH),
+                    let_go(FIRST),
+                    wait(FIRST),
+                    close(SERVER),
+                    looks_into(COMER),
+                    let_go(THIRD),
+                    wait(THIRD),
+                ]
+            },
+        );
+        let (noted_read, noted_cancel) = (noted(&found, 0), noted(&found, 2));
+        assert_eq!([noted_read, noted_cancel], [CANCELLED, OK]);
+        let mut expected = [0; 14];
+        expected[11] = u64::from(BROKEN.as_u32());
+        assert_eq!(
+            found.answers, expected,
+            "the other side doesn't hear that the server has gone"
+        );
+    })
+}
 /// The other side goes while a thread waits. What it hears is what a pipe without a name says.
 #[test]
 fn a_side_that_waits_hears_that_the_other_goes() {

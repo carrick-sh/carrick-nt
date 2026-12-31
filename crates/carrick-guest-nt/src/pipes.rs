@@ -14,6 +14,7 @@ use crate::{
     pipe_names::{Door, Gated, Inside, Server, Side},
     regs::{AskedRegs, Call, NtRegs},
     stops::{Over, Stops},
+    threads::ThreadNr,
 };
 use carrick_arch::{Arch, PAGE, Pages};
 use carrick_kernel::{
@@ -576,7 +577,6 @@ impl<S: Sys> Ends<S> {
         }
     }
 }
-type Asked<S> = Cancels<Ref<Thread<S>>, Ref<Ending<S>>>;
 /// `CancelIoEx` without a record: the calls that the handle's ends are busy with, whichever of this program's handles they came by. Another program's call goes on. One that only waits for its turn goes on
 /// (`pipe_cancels.json`). It comes back once each of them has ended.
 pub(crate) fn cancel<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) -> Result<(), Early>
@@ -599,55 +599,109 @@ where
             return Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH.into());
         }
     }
-    let Ends { reads, writes } = Ends::of(&object);
-    let read = match reads {
-        Some(end) => cancels_read(cx, me, &end)?,
-        None => Cancels::Nothing,
-    };
-    let written = match writes {
-        Some(end) => {
-            let place = me.process.kind.pipes.ending(cx)?;
-            let program = me.process.number;
-            (end.between.written).with(&mut cx.at, |its, _| its.0.cancels(program, place))
+    let ends = Ends::of(&object);
+    // Otherwise nobody would hear that the last handle has gone, for as long as this call waits.
+    let kept = wrong!(ACancelKeepsItsObject).then_some(object);
+    let its = cancels_at(
+        cx,
+        me.stops(),
+        &me.process.kind.pipes,
+        me.process.number,
+        ends,
+    );
+    drop(kept);
+    its
+}
+/// It has the ends no more while it waits.
+fn cancels_at<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    mine: &Stops<S>,
+    all: &'static AllPipes<S>,
+    program: ThreadNr,
+    ends: Ends<S>,
+) -> Result<(), Early>
+where
+    <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
+{
+    let asked = marks(cx, all, program, &ends)?;
+    drop(ends);
+    // Each thread is told before this one waits for any of them: that can take as long as somebody is suspended, and this one may be ended.
+    for (nth, (who, _)) in asked.iter().flatten().enumerate() {
+        let is_told = nth == 0 || !wrong!(ACancelTellsOnlyTheFirst);
+        if is_told && !wrong!(ACancelTellsNobody) {
+            Stops::looks_again(&mut cx.at, who)
         }
-        None => Cancels::Nothing,
-    };
+    }
     let mut is_one = false;
-    for asked in [read, written] {
-        let Cancels::Asked(who, place) = asked else {
-            continue;
-        };
-        if !wrong!(ACancelTellsNobody) {
-            Stops::looks_again(&mut cx.at, &who)
-        }
-        is_one |= match hears(cx, me.stops(), &place)? {
+    for (_, place) in asked.into_iter().flatten() {
+        is_one |= match hears(cx, mine, &place)? {
             How::Cancelled => true,
             How::Done | How::OthersGone | How::CutOff => false,
         }
     }
-    if is_one { Ok(()) } else { Err(nothing.into()) }
+    if is_one {
+        Ok(())
+    } else {
+        Err(NtStatus::STATUS_NOT_FOUND.into())
+    }
 }
+type Asked<S> = (Ref<Thread<S>>, Ref<Ending<S>>);
+/// Marks what the program has going on at these ends, and gives back whom to tell, and where to wait for the end of each.
+///
+/// The places to wait at come first. Without memory for them nothing is marked: nobody would tell a thread whose call is, and it would sleep on.
 #[inline(never)]
-fn cancels_read<S: Sys>(
+fn marks<S: Sys>(
     cx: &mut Cx<'_, S>,
-    me: &NtThread<S>,
+    all: &'static AllPipes<S>,
+    program: ThreadNr,
+    Ends { reads, writes }: &Ends<S>,
+) -> Result<[Option<Asked<S>>; 2], Early> {
+    let mut for_the_write = None;
+    if writes.is_some() && !wrong!(AReadIsMarkedBeforeThereIsRoom) {
+        for_the_write = Some(all.ending(cx)?)
+    }
+    let read = match reads {
+        Some(end) => {
+            let place = all.ending(cx)?;
+            marks_read(cx, program, end, place)
+        }
+        None => Cancels::Nothing,
+    };
+    let written = match (writes, for_the_write) {
+        (Some(end), place) => {
+            let place = match place {
+                Some(place) => place,
+                None => all.ending(cx)?,
+            };
+            (end.between.written).with(&mut cx.at, |its, _| its.0.cancels(program, place))
+        }
+        (None, _) => Cancels::Nothing,
+    };
+    Ok([read, written].map(|its| match its {
+        Cancels::Asked(who, place) => Some((who, place)),
+        Cancels::Nothing => None,
+    }))
+}
+fn marks_read<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    program: ThreadNr,
     end: &ReadEnd<S>,
-) -> Result<Asked<S>, Early> {
-    let (read, program) = (&end.between.read, me.process.number);
+    place: Ref<Ending<S>>,
+) -> Cancels<Ref<Thread<S>>, Ref<Ending<S>>> {
+    let read = &end.between.read;
     let now = read.with(&mut cx.at, |its, _| {
         (its.0.number(program), its.0.is_cancelled())
     });
     let (Some(number), is_cancelled) = now else {
-        return Ok(Cancels::Nothing);
+        return Cancels::Nothing;
     };
     // Nobody else can take what is there. So this read will end by itself, also if its thread is suspended (`pipe_stops.json`).
     let seen = end.pipe.look(&mut cx.at);
     let ends_anyway = seen.there == There::Something || seen.others_gone;
     if ends_anyway && !is_cancelled && !wrong!(ACancelWaitsForBytes) {
-        return Ok(Cancels::Nothing);
+        return Cancels::Nothing;
     }
-    let place = me.process.kind.pipes.ending(cx)?;
-    Ok(read.with(&mut cx.at, |its, _| its.0.cancels(number, place)))
+    read.with(&mut cx.at, |its, _| its.0.cancels(number, place))
 }
 fn hears<S: Sys>(cx: &mut Cx<'_, S>, mine: &Stops<S>, place: &Ending<S>) -> Result<How, Early>
 where

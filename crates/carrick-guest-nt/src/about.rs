@@ -405,20 +405,25 @@ impl OfAHandle {
         self,
         cx: &mut Cx<'_, S>,
         me: &NtThread<S>,
-        its: &Object<S>,
+        its: Object<S>,
     ) -> Result<Says, Early>
     where
         <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
     {
         let refused = |why: NtStatus| Err(why.into());
+        // It doesn't keep the side. Otherwise nobody would hear meanwhile that the last handle has gone.
+        let its = match (self, its) {
+            (OfAHandle::Pipe, Object::Named(its)) => return Ok(Says::Pipe(its.local(cx, me)?)),
+            (_, its) => its,
+        };
+        let its = &its;
         match (self, its) {
             // So the functions below never see one of these.
             (
                 _,
                 Object::Waitable(..) | Object::Process(..) | Object::Thread(..) | Object::Port(_),
             ) => refused(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
-            (OfAHandle::Pipe, Object::Named(its)) => Ok(Says::Pipe(its.local(cx, me)?)),
-            // `tell` has told the name of a pipe already. The names of files say other calls.
+            // Of a pipe with a name both have been told already. The names of files say other calls.
             (OfAHandle::Pipe | OfAHandle::Name, _) => refused(NtStatus::STATUS_INVALID_INFO_CLASS),
             (OfAHandle::Device, Object::Named(_)) => Err(Early::Unwritten),
             // Nobody has asked Windows this of an end that a program has made itself.
@@ -612,10 +617,12 @@ where
     let to = probe_writable(cx, at, len)?;
     let handle = NtHandle::from_raw(handle);
     let its = (me.process.handles).with(&mut cx.at, |all, _| all.get(handle))?;
-    if let (OfAHandle::Name, Object::Named(its)) = (asked, &its) {
-        return pipe_names::tell_name(cx, its, (GuestVa::new(at), index_of(room)), block);
+    if let (OfAHandle::Name, Object::Named(named)) = (asked, &its) {
+        let inside = named.inside().clone();
+        drop(its);
+        return pipe_names::tell_name(cx, &inside, (GuestVa::new(at), index_of(room)), block);
     }
-    let its = asked.says(cx, me, &its)?;
+    let its = asked.says(cx, me, its)?;
     let (status, len) = its.end(index_of(room))?;
     let bytes = its.bytes();
     let bytes = bytes.get(..len).unwrap_or(bytes);
