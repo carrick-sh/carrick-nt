@@ -2,6 +2,7 @@
 members = [
     "crates/carrick-advapi32",
     "crates/carrick-bcryptprimitives",
+    "crates/carrick-built-files",
     "crates/carrick-conformance-nt",
     "crates/carrick-guest-nt",
     "crates/carrick-kernel-both",
@@ -49,6 +50,7 @@ carrick-mem = { git = "https://github.com/carrick-sh/carrick", rev = "425cf7d315
 carrick-sync = { git = "https://github.com/carrick-sh/carrick", rev = "425cf7d3153c09dfa66537f8b70a43506fb20f58" }
 carrick-wire = { git = "https://github.com/carrick-sh/carrick", rev = "425cf7d3153c09dfa66537f8b70a43506fb20f58" }
 loom = { git = "https://github.com/carrick-sh/carrick", rev = "425cf7d3153c09dfa66537f8b70a43506fb20f58" }
+carrick-built-files = { path = "crates/carrick-built-files" }
 carrick-guest-nt = { path = "crates/carrick-guest-nt" }
 carrick-nt = { path = "crates/carrick-nt" }
 carrick-nt-abi = { path = "crates/carrick-nt-abi" }

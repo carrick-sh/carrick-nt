@@ -223,6 +223,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "carrick-built-files"
+version = "0.1.0"
+dependencies = [
+ "carrick-wire",
+ "sha2",
+]
+
+[[package]]
 name = "carrick-conformance-nt"
 version = "0.1.0"
 dependencies = [
