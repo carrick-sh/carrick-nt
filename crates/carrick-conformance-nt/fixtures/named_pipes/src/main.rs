@@ -252,6 +252,19 @@ impl core::fmt::Display for Became {
         }
     }
 }
+/// What became of it in the end. Between two programs nobody knows whether it was over at once, for that hangs on who was faster.
+struct InTheEnd(Became);
+impl core::fmt::Display for InTheEnd {
+    fn fmt(&self, to: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self.0 {
+            Became::Over { count, .. } => write!(to, "in the end 1 count {count}"),
+            Became::Refused(error) | Became::Failed(error) => {
+                write!(to, "in the end 0 error {error}")
+            }
+            Became::Waits => write!(to, "it has no end"),
+        }
+    }
+}
 /// Waits so long for an operation of a handle that was made for such ones, and then takes it back.
 #[inline(never)]
 unsafe fn does(handle: HANDLE, limit: u32, call: impl FnOnce(*mut OVERLAPPED) -> i32) -> Became {
@@ -1175,7 +1188,7 @@ unsafe fn children() {
     // It hears the end of its input, and says so in its errors. If it had the other side too, that would never come.
     say!("  its input gets 5 bytes: {}", writes(servers[0], b"hello"));
     let mut to = [0u8; 16];
-    let read = reads(servers[2], &mut to[..1], TOO_LONG);
+    let read = InTheEnd(reads(servers[2], &mut to[..1], TOO_LONG));
     say!(
         "  it has read them, and says so: {read} `{}`",
         char::from(to[0])
@@ -1187,9 +1200,11 @@ unsafe fn children() {
     );
     say!(
         "  and it answers: {}",
-        reads(servers[3], &mut to[..4], TOO_LONG)
+        InTheEnd(reads(servers[3], &mut to[..4], TOO_LONG))
     );
     hands_on(servers[1]);
+    // A program that ends closes one handle after the other. Only when it has ended are all of them closed.
+    ends("  it ended with", child);
     say!(
         "  its errors at the end: {}",
         reads(servers[2], &mut to, TOO_LONG)
@@ -1198,7 +1213,6 @@ unsafe fn children() {
         "  its messages at the end: {}",
         reads(servers[3], &mut to, TOO_LONG)
     );
-    ends("  it ended with", child);
     closes(&servers[1..]);
 
     // The same, and somebody here has the other side of its output too.
@@ -1325,7 +1339,7 @@ unsafe fn child() {
     say!("    the input's other side has gone: {said} error {error} count {count}");
     say!(
         "    its messages: {}",
-        reads(messages, &mut to[..4], TOO_LONG)
+        InTheEnd(reads(messages, &mut to[..4], TOO_LONG))
     );
     say!("    it answers: {}", writes(messages, b"pong"));
 }
