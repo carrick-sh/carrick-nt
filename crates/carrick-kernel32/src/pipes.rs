@@ -1,7 +1,7 @@
 //! A program's own pipes, and those that have a name. What their names and flags mean is in `carrick-nt-user`, where it can be tested.
 use crate::{
-    files::{done, or_says, with_whole, yes, CreateFileW, Overlapped},
-    gives, has_place, marked, says, taken, text,
+    files::{count_at, done, or_says, with_whole, yes, CreateFileW, Overlapped},
+    gives, has_place, marked, says, text,
     texts::wide,
     NtReadFile, NtWriteFile, SetLastError,
 };
@@ -366,8 +366,7 @@ pub(crate) unsafe fn goes_on(
     if !count.is_null() {
         // Only a call that is over has a count, and what goes on may be over by now.
         let is_over = status == NtStatus::STATUS_SUCCESS;
-        let its = if is_over { taken(block).information } else { 0 };
-        gives(count, its as u32)
+        gives(count, if is_over { count_at(block) } else { 0 })
     }
     or_goes_on(status)
 }

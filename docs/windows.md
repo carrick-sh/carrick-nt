@@ -330,6 +330,7 @@ We chose these, and real Windows may do something else.
 - If a function that is called again and again takes long, its next time begins when it's over.
 - If another thread closes a job's last handle during `AssignProcessToJobObject`, the call says error 6, or the program is in the job and ends with it.
 - What a program hears if Windows has no room for one more handle, event, thread, region or other record. Here it's `STATUS_INSUFFICIENT_RESOURCES` for all of them, which is `ERROR_NO_SYSTEM_RESOURCES`. Nobody has asked Windows either how many it has room for.
+- If two operations that go on have the same event, a `GetOverlappedResult` that waits for one of them takes back what the end of the other one has set, and whoever waits for that one by the event may miss it. Microsoft's page says to give each operation an event of its own.
 - A list of attributes takes the handles only, and says error 50 for any other attribute, also for one that Windows has.
 - `GetQueuedCompletionStatus` and `GetQueuedCompletionStatusEx` look at each place for an answer before they take a packet, and `DuplicateHandle` does before it makes a handle. If a place isn't there, the program has an exception, and nothing is lost.
 - If the page for the list of `GetQueuedCompletionStatusEx` goes away while the call waits, the packet that it has just taken is lost, and the program has an exception. Only another thread of the program can take the page away.

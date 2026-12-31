@@ -26,6 +26,7 @@ mod names;
 mod object_name;
 mod opening;
 mod order;
+mod over;
 mod own_data;
 mod path;
 mod pipe_calls;
@@ -83,6 +84,7 @@ pub use names::{fits_pattern, is_same_name, large_name};
 pub use object_name::ObjectName;
 pub use opening::Opening;
 pub use order::{Compare, Stands};
+pub use over::{StatusBlock, is_over};
 pub use own_data::{
     AboveStack, Ends, Hears, IfItFails, LateData, Reason, Room, Whose, if_it_fails, third, turns,
     turns_at_the_end,

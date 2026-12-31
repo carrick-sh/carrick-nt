@@ -603,4 +603,8 @@ carrick_wire::mistakes! {
     NobodyWaitsForTheFunction => ["carrick-nt-user registered::model::whoever_waits_comes_back_after_the_function" says "it hasn't waited"];
     /// A server that only writes may ask for its pipe's state too, and a program that looks at its rights finds others than on Windows.
     AServerMayAlwaysAsk => ["carrick-nt-user a_handle_has_the_rights_that_windows_gives" says "a server that writes"];
+    /// A program asks how a read went, and looks at the count before it looks whether the read is over.
+    TheCountIsReadFirst => ["carrick-nt-user over::model::a_status_brings_its_count" says "the count is an old one"];
+    /// It looks at them in their order, and nothing keeps a CPU from doing it the other way round.
+    TheCountIsntBehindItsStatus => ["carrick-nt-user over::model::a_status_brings_its_count" says "the count is an old one"];
 }
