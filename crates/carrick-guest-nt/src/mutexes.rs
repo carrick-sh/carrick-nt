@@ -12,6 +12,7 @@ use crate::{
     life::ThreadLife,
     nt::{Nt, NtThread},
     objects::{Handles, Object, Room},
+    opens::OpenFiles,
     pipe_names::NamedPipes,
     programs::Programs,
     regs::{Call, NtRegs},
@@ -321,6 +322,8 @@ pub(crate) struct Session<S: Sys> {
     names: Locked<Names<S>, ObjectL, S>,
     /// Nobody has this lock and that of `names` at once.
     pub(crate) pipes: Locked<NamedPipes<S>, ObjectL, S>,
+    /// Who has which file open. Nobody has this lock and another one at once.
+    pub(crate) opens: Locked<OpenFiles<S>, ObjectL, S>,
     /// Those that have loaded, and haven't ended.
     pub(crate) programs: Locked<Programs<S>, ObjectL, S>,
     /// For all records of all kinds, but for packets.
@@ -339,6 +342,7 @@ impl<S: Sys> Session<S> {
         let session = Session {
             names: Locked::new(Names(Map::default())),
             pipes: Locked::new(NamedPipes::default()),
+            opens: Locked::new(OpenFiles::none()),
             programs: Locked::new(Programs::none()),
             records: Ref::new(at, &kind.budgets, Budget::new(MOST_RECORDS))?,
             packets: Ref::new(at, &kind.budgets, Budget::new(MOST_PACKETS))?,
@@ -351,7 +355,14 @@ impl<S: Sys> Session<S> {
     }
 }
 impl<S: Sys> Pooled for Session<S> {
-    fn last(&mut self, _: &mut At<'_, Drain>) {}
+    /// Each open keeps its session, so all of them have gone.
+    fn last(&mut self, at: &mut At<'_, Drain>) {
+        let is_empty = self.opens.with(at, |all, _| all.is_empty());
+        check(
+            is_empty,
+            "all files are closed, and one still counts as open",
+        )
+    }
 }
 /// Whether it counts for its name already.
 #[derive(Clone, Copy)]

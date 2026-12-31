@@ -135,6 +135,43 @@ impl<S: Sys> Clone for Object<S> {
         }
     }
 }
+/// How many handles something has that ends with the last one. Whoever has it in hand just now doesn't count, such as a call that is under way.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum HandleCount {
+    /// A new object has none, until its maker has one.
+    ///
+    /// Bare: a count of handles.
+    Open(u32),
+    /// The last one has gone, and there never is another one.
+    Closed,
+}
+impl Law for HandleCount {
+    /// Nobody waits for it.
+    fn settle<L: Level>(&mut self, _: &mut At<'_, L>) {}
+}
+impl HandleCount {
+    pub(crate) const NEW: HandleCount = HandleCount::Open(0);
+    /// For each new handle, before it's there.
+    pub(crate) fn one_more(&mut self) -> Result<(), NtStatus> {
+        let HandleCount::Open(count) = self else {
+            return Err(NtStatus::STATUS_INVALID_HANDLE);
+        };
+        *count = count.saturating_add(1);
+        Ok(())
+    }
+    /// For each that has gone. Whether it was the last one.
+    pub(crate) fn one_less(&mut self) -> bool {
+        let HandleCount::Open(count) = self else {
+            return false;
+        };
+        *count = count.saturating_sub(1);
+        let is_last = *count == 0;
+        if is_last {
+            *self = HandleCount::Closed
+        }
+        is_last
+    }
+}
 impl<S: Sys> Object<S> {
     /// For each new handle, before it's there. **Each handle that comes is told here, but for the first ones of kinds that don't count,** and each that goes comes to [`let_go`] or
     /// [`let_go_at_the_end`]. A kind that counts its handles gives back what has to be let go if the new handle never comes. It's refused if the last one has gone meanwhile.
@@ -144,6 +181,7 @@ impl<S: Sys> Object<S> {
     ) -> Result<Option<Object<S>>, NtStatus> {
         match self {
             Object::Job(job) => job.one_more(at)?,
+            Object::File(file) => file.one_more(at)?,
             // It has one handle only, so there's nothing to count.
             Object::Port(_)
             | Object::Input(_)
@@ -151,7 +189,6 @@ impl<S: Sys> Object<S> {
             | Object::Waitable(..)
             | Object::Process(..)
             | Object::Thread(..)
-            | Object::File(_)
             | Object::Nothing(_)
             | Object::ReadEnd(_)
             | Object::WriteEnd(_)
@@ -183,12 +220,15 @@ pub(crate) fn let_go<S: Sys>(cx: &mut Cx<'_, S>, object: Object<S>) -> Result<()
     match &object {
         Object::Port(port) => port::let_go(cx, port),
         Object::Job(job) => jobs::let_go(cx, job),
+        Object::File(file) => {
+            file.one_less(&mut cx.at);
+            Ok(())
+        }
         Object::Input(_)
         | Object::Output(_)
         | Object::Waitable(..)
         | Object::Process(..)
         | Object::Thread(..)
-        | Object::File(_)
         | Object::Nothing(_)
         | Object::ReadEnd(_)
         | Object::WriteEnd(_)
@@ -200,12 +240,13 @@ pub(crate) fn let_go_at_the_end<S: Sys>(last: &mut LastOut<'_, S>, object: Objec
     match &object {
         Object::Port(port) => port::let_go_at_the_end(last, port),
         Object::Job(job) => jobs::let_go_at_the_end(last, job),
+        Object::File(_) if wrong!(AKilledProgramHasItsFilesOpen) => {}
+        Object::File(file) => file.one_less(&mut last.at()),
         Object::Input(_)
         | Object::Output(_)
         | Object::Waitable(..)
         | Object::Process(..)
         | Object::Thread(..)
-        | Object::File(_)
         | Object::Nothing(_)
         | Object::ReadEnd(_)
         | Object::WriteEnd(_)

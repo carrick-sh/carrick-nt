@@ -508,7 +508,7 @@ fn rights_of<S: Sys>(its: &Object<S>) -> u32 {
         // Whoever started the program gave it one that isn't for asking.
         Object::Output(_) => rights(Opens::TO_WRITE) & !ASKS,
         Object::Nothing(how) => rights(*how),
-        Object::File(its) => rights(its.how()),
+        Object::File(its) => its.rights().as_u32(),
         Object::Named(its) => its.handled().rights.as_u32(),
         // Both may change how the pipe waits (`node_pipes.json`). Writing has that right anyway.
         Object::ReadEnd(_) if wrong!(AReadEndOnlyReads) => rights(Opens::TO_READ),

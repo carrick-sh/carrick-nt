@@ -2,6 +2,7 @@
 //!
 //! **In this order:** the numbers that are wrong whatever the file is, the folder's handle, whether both a folder and no folder are wanted, the name, what is there already, its kind, its
 //! marks, and at last who shares it ([`sharing`](crate::Claim)). A program that has made two mistakes hears of the first one.
+use crate::is_a_name;
 use carrick_nt_abi::{Disposition, FileMarks, FileRights, FileShares, NtStatus, OpenOptions};
 use carrick_wire::wrong;
 
@@ -39,6 +40,16 @@ pub enum FileDone {
     Overwritten = 3,
 }
 impl FileAsked {
+    /// It has to be there, and stays as it is.
+    pub fn to_open(rights: FileRights, shares: FileShares, options: OpenOptions) -> FileAsked {
+        FileAsked {
+            rights,
+            shares,
+            how: Disposition::Open,
+            options,
+            marks: FileMarks::of(0),
+        }
+    }
     /// Bare: arguments of `NtCreateFile`: the rights, the marks, the shares, the disposition and the options.
     pub fn of(
         rights: u32,
@@ -106,6 +117,19 @@ impl FileAsked {
         }
         Ok(done)
     }
+    /// Nobody can change a file yet, or make one or delete one. So whoever wants that hears it as one who may not, before anybody asks who shares the file. The answer is what the handle is good for.
+    ///
+    /// On Windows a read-only file can be opened to delete it. Not here: a yes that nobody keeps would be worse.
+    pub fn only_reads(self, done: FileDone) -> Result<FileRights, NtStatus> {
+        let rights = self.rights.for_what_stays();
+        let changes = rights.has_one_of(FileRights::TO_CHANGE)
+            || self.options.has(OpenOptions::GOES_WITH_ITS_HANDLE)
+            || done != FileDone::Opened;
+        if changes && !wrong!(AHandleMayChangeAFile) {
+            return Err(NtStatus::STATUS_ACCESS_DENIED);
+        }
+        Ok(rights)
+    }
     fn finds_a_folder(self) -> Result<FileDone, NtStatus> {
         if self.options.has(OpenOptions::NO_FOLDER) {
             return Err(NtStatus::STATUS_FILE_IS_A_DIRECTORY);
@@ -140,5 +164,26 @@ impl FileAsked {
             Disposition::Overwrite | Disposition::OverwriteOrCreate => FileDone::Overwritten,
             Disposition::Open | Disposition::OpenOrCreate | Disposition::Create => FileDone::Opened,
         })
+    }
+}
+/// Which name of a path it is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Comes {
+    /// The last one.
+    AtTheEnd,
+    /// One with a backslash behind it.
+    OnTheWay,
+}
+/// One name of a path as `NtCreateFile` takes it. The points of a path are for `kernel32`, and a name with one of them is none ("Naming Files, Paths, and Namespaces", `open_rules.json`).
+///
+/// Bare: a name in UTF-16.
+pub fn may_name(units: &[u16], comes: Comes) -> Result<(), NtStatus> {
+    const POINT: u16 = b'.' as u16;
+    match units {
+        // Windows looks for a folder of this name, and there is none.
+        [POINT] if comes == Comes::OnTheWay => Err(NtStatus::STATUS_OBJECT_PATH_NOT_FOUND),
+        [] | [POINT] | [POINT, POINT] => Err(NtStatus::STATUS_OBJECT_NAME_INVALID),
+        _ if is_a_name(units) || wrong!(AStarIsALetter) => Ok(()),
+        _ => Err(NtStatus::STATUS_OBJECT_NAME_INVALID),
     }
 }

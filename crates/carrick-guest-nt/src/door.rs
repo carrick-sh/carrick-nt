@@ -155,6 +155,7 @@ where
         Some(NtServiceId::PutsPacket) => port::put(cx, me, call),
         Some(NtServiceId::TakesPackets) => port::take(cx, me, call),
         Some(NtServiceId::OpensFile) => files::open(cx, me, call),
+        Some(NtServiceId::NtCreateFile) => files::create(cx, me, call),
         Some(NtServiceId::OpensNothing) => files::open_nothing(cx, me, call),
         Some(NtServiceId::HasDone) => {
             threads::has_done(cx, me);
@@ -378,7 +379,10 @@ fn read_stack_args<S: Sys>(cx: &mut Cx<'_, S>, stack: Option<UserVa>) -> Result<
     read_stack(cx, stack)
 }
 #[inline(never)]
-fn read_stack<S: Sys, T: Record>(cx: &mut Cx<'_, S>, stack: Option<UserVa>) -> Result<T, Early> {
+pub(crate) fn read_stack<S: Sys, T: Record>(
+    cx: &mut Cx<'_, S>,
+    stack: Option<UserVa>,
+) -> Result<T, Early> {
     let more = stack.and_then(|sp| sp.get().checked_add(BEFORE_THE_FIFTH));
     let more = more.and_then(|at| range(at, size_of::<T>()));
     let more = more.ok_or(NtStatus::STATUS_ACCESS_VIOLATION)?;

@@ -80,8 +80,10 @@ fn a_path_goes_down_by_its_names() {
             (r"a\hello.txt\b", ask, no_way, "a file on the way"),
             (r"a\hello.txt\", folders, no_folder, "a file as a folder"),
             (r"a\\b", folders, no_name, "a name without letters"),
-            (r"..\program", ask, no_way, "out of the drive"),
-            (r"a\..\a", folders, no_way, "points are for kernel32"),
+            // Points are for kernel32. Windows' answers below a folder's handle are in `open_rules.json`.
+            (r"..\program", ask, no_name, "out of the drive"),
+            (r"a\..\a", folders, no_name, "two points"),
+            (r"a\.\b", folders, no_way, "one point"),
             (r"program", ask, OK, "a file with the name of ours"),
         ];
         for some in all.chunks(9) {

@@ -54,7 +54,9 @@ fn test_guest_dlls_architecture_and_exports() {
     assert_eq!(
         names(&ntdll_exports),
         [
+            "NtCreateFile",
             "NtDeviceIoControlFile",
+            "NtOpenFile",
             "NtQueryDirectoryFile",
             "NtQueryInformationFile",
             "NtQueryInformationProcess",

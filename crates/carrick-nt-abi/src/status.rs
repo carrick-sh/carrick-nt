@@ -118,6 +118,9 @@ impl NtStatus {
     /// STATUS_OBJECT_NAME_COLLISION (0xC0000035): Something has this name already.
     pub const STATUS_OBJECT_NAME_COLLISION: Self = Self(0xC000_0035);
 
+    /// STATUS_OBJECT_PATH_SYNTAX_BAD (0xC000003B): No folder is given, and the name doesn't begin with a backslash.
+    pub const STATUS_OBJECT_PATH_SYNTAX_BAD: Self = Self(0xC000_003B);
+
     /// STATUS_SHARING_VIOLATION (0xC0000043): Somebody has the file open, and it isn't shared like that.
     pub const STATUS_SHARING_VIOLATION: Self = Self(0xC000_0043);
 

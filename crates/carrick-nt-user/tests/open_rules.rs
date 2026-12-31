@@ -1,6 +1,6 @@
 //! Every line of `open_rules.json` about dispositions, kinds, marks, rights and sharing is read here, and the rules have to say the same. A line that nobody understands is an error too.
 use carrick_nt_abi::{FileMarks, FileRights, FileShares, NtStatus};
-use carrick_nt_user::{Claim, FileAsked, Openers, There};
+use carrick_nt_user::{Claim, Comes, FileAsked, FileDone, Openers, There, may_name};
 
 const RECORDED: &str = include_str!("../../../tests/oracle/receipts/open_rules.json");
 /// All lines of the program, as it has written them.
@@ -405,5 +405,83 @@ fn sharing_is_asked_last() {
             Ok(done)
         });
         assert_eq!(said(done), theirs, "{marks:#x}: {what}")
+    }
+}
+/// Ours, and not Windows': all files stay as they are. Whoever wants a handle to change one hears that he may not.
+#[test]
+fn nobody_changes_a_file_yet() {
+    let refused = Err(NtStatus::STATUS_ACCESS_DENIED);
+    let opened = |rights| asks(rights | WAIT, 0x80, 1, WAITS).expect("nothing is wrong with it");
+    for word in [
+        "write",
+        "append",
+        "delete",
+        "write marks",
+        "write more marks",
+        "say who may",
+        "all writing",
+    ] {
+        let its = opened(right(word)).only_reads(FileDone::Opened);
+        assert_eq!(its, refused, "{word}: it may change something")
+    }
+    for word in [
+        "read",
+        "execute",
+        "read marks",
+        "read more marks",
+        "see who may",
+        "all reading",
+    ] {
+        let its = opened(right(word)).only_reads(FileDone::Opened);
+        assert_eq!(its, Ok(FileRights::of(right(word) | WAIT)), "{word}")
+    }
+    // A program that takes whatever it gets.
+    let its = opened(right("all that it may")).only_reads(FileDone::Opened);
+    let its = its.expect("something is left");
+    assert!(
+        its.has(FileRights::READ.with(FileRights::EXECUTE)),
+        "{its:?}"
+    );
+    assert!(!its.has_one_of(FileRights::TO_CHANGE), "{its:?}");
+    for done in [
+        FileDone::Created,
+        FileDone::Overwritten,
+        FileDone::Superseded,
+    ] {
+        assert_eq!(opened(READ).only_reads(done), refused, "{done:?}")
+    }
+    let goes = asks(READ | DELETE | WAIT, 0x80, 1, WAITS | 0x1000).expect("it may ask for that");
+    assert_eq!(
+        goes.only_reads(FileDone::Opened),
+        refused,
+        "it goes with its handle"
+    )
+}
+/// Each name of a path alone. The whole path is asked in our kernel.
+#[test]
+fn a_name_has_no_star_and_no_points() {
+    let none = Err(NtStatus::STATUS_OBJECT_NAME_INVALID);
+    let no_folder = Err(NtStatus::STATUS_OBJECT_PATH_NOT_FOUND);
+    for (name, called) in [
+        ("file*", "a star"),
+        ("file?txt", "a question mark"),
+        ("a|b", "a bar"),
+        ("a<b", "a smaller sign"),
+        (".", "a point"),
+        ("..", "two points"),
+        ("", "no letters"),
+    ] {
+        let units: Vec<u16> = name.encode_utf16().collect();
+        assert_eq!(may_name(&units, Comes::AtTheEnd), none, "{called}");
+        let as_a_folder = if name == "." { no_folder } else { none };
+        assert_eq!(
+            may_name(&units, Comes::OnTheWay),
+            as_a_folder,
+            "{called}, and it goes on"
+        )
+    }
+    for name in ["file.txt", ".a", "a.", "...", "nul", " "] {
+        let units: Vec<u16> = name.encode_utf16().collect();
+        assert_eq!(may_name(&units, Comes::OnTheWay), Ok(()), "`{name}`")
     }
 }

@@ -149,6 +149,12 @@ impl FileRights {
     pub const WAIT: FileRights = FileRights(0x10_0000);
     /// `SYNCHRONIZE` and `FILE_READ_ATTRIBUTES`, which `CreateFileW` always adds.
     pub const TO_ASK: FileRights = FileRights(0x10_0080);
+    /// `FILE_GENERIC_READ`.
+    pub const TO_READ: FileRights = FileRights(0x12_0089);
+    /// `FILE_GENERIC_READ` and `FILE_GENERIC_EXECUTE`.
+    const TO_READ_AND_RUN: FileRights = FileRights(0x12_00a9);
+    /// Whoever has one of these can change something: the bytes, the marks, the name, or who may do what.
+    pub const TO_CHANGE: FileRights = FileRights(0x0d_0156);
     /// `FILE_ALL_ACCESS`.
     pub const ALL: FileRights = FileRights(0x1f_01ff);
     /// `MAXIMUM_ALLOWED`: whatever this program may.
@@ -157,6 +163,16 @@ impl FileRights {
     #[must_use]
     pub const fn with(self, other: FileRights) -> FileRights {
         FileRights(self.0 | other.0)
+    }
+    /// What these are for something that nobody can change. [`AS_MUCH_AS_IT_MAY`](Self::AS_MUCH_AS_IT_MAY) stands for the rights that are left then.
+    #[must_use]
+    pub const fn for_what_stays(self) -> FileRights {
+        if self.has(FileRights::AS_MUCH_AS_IT_MAY) {
+            let others = self.0 & !FileRights::AS_MUCH_AS_IT_MAY.0;
+            FileRights(others | FileRights::TO_READ_AND_RUN.0)
+        } else {
+            self
+        }
     }
     /// Whether at least one of these is among them.
     pub const fn has_one_of(self, these: FileRights) -> bool {
@@ -277,6 +293,8 @@ impl Disposition {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct OpenOptions(u32);
 impl OpenOptions {
+    /// None of them.
+    pub const NONE: OpenOptions = OpenOptions(0);
     /// `FILE_DIRECTORY_FILE`: it has to be a folder.
     pub const A_FOLDER: OpenOptions = OpenOptions(0x1);
     /// `FILE_SYNCHRONOUS_IO_ALERT`.

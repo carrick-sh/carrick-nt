@@ -1,7 +1,8 @@
 //! What our `kernel32` asks the kernel about files. `services!` has those that give nothing back.
 use crate::asks;
 use carrick_nt_abi::{
-    GuestVa, IoStatusBlock, Lists, NewNamedPipe, NtHandle, NtServiceId, NtStatus, Opens, PipeRights,
+    GuestVa, IoStatusBlock, Lists, NewNamedPipe, NtHandle, NtServiceId, NtStatus, ObjectAttributes,
+    Opens, PipeRights,
 };
 
 /// One word that a call gives back, if it's done.
@@ -171,4 +172,58 @@ unsafe extern "system" fn NtQueryDirectoryFile(
         _ => {}
     }
     status
+}
+/// Issues Carrick NT syscall 91 (`NtCreateFile`). Go's `os.Root` opens each file so, below the handle of a folder (`Openat` in `internal/syscall/windows/at_windows.go`, Go 1.27.5).
+///
+/// Citations:
+/// - Microsoft Learn: NtCreateFile function
+///
+/// # Safety
+/// The kernel looks at all places itself.
+#[no_mangle]
+#[unsafe(naked)]
+unsafe extern "system" fn NtCreateFile(
+    _to: *mut NtHandle,
+    _rights: u32,
+    _what: *const ObjectAttributes,
+    _block: *mut IoStatusBlock,
+    _length: *const i64,
+    _marks: u32,
+    _shares: u32,
+    _how: u32,
+    _options: u32,
+    _more: GuestVa,
+    _more_len: u32,
+) -> NtStatus {
+    core::arch::naked_asm!(
+        "mov r10, rcx",
+        "mov eax, {service}",
+        "syscall",
+        "ret",
+        service = const NtServiceId::NtCreateFile.as_u32(),
+    );
+}
+/// `NtCreateFile` for something that is there. Windows gave the same answers to both (`open_rules.json`).
+///
+/// Citations:
+/// - Microsoft Learn: NtOpenFile function
+///
+/// # Safety
+/// The kernel looks at all places itself.
+#[no_mangle]
+unsafe extern "system" fn NtOpenFile(
+    to: *mut NtHandle,
+    rights: u32,
+    what: *const ObjectAttributes,
+    block: *mut IoStatusBlock,
+    shares: u32,
+    options: u32,
+) -> NtStatus {
+    /// `FILE_OPEN`.
+    const OPEN: u32 = 1;
+    let no_length = core::ptr::null();
+    let nothing = GuestVa::NULL;
+    NtCreateFile(
+        to, rights, what, block, no_length, 0, shares, OPEN, options, nothing, 0,
+    )
 }

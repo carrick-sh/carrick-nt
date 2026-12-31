@@ -7,8 +7,10 @@ use crate::{
     budget::{Amount, Taken},
     door::{Early, OnTheStack, has_room, index_of, not_copied, probe_writable, range, says_how},
     life::since_1601,
+    mutexes::Session,
     nt::{NtProcess, NtThread},
-    objects::{Object, Room as HandleRoom},
+    objects::{GoesAlong, HandleCount, Object, Room as HandleRoom},
+    opens::Which,
     regs::{AskedRegs, Call, NtRegs},
     stops::{Over, Stops},
 };
@@ -17,11 +19,11 @@ use carrick_files::{Asker, Attr, FileEnd, Kind, ListedEnd, Mark, Name, Node, Rea
 use carrick_kernel::Cx;
 use carrick_mem::{AccessError, Pooled, Ref, Space, Sys, Transfer, UserRange};
 use carrick_nt_abi::{
-    FileFacts, FolderEntry, IoStatusBlock, Lists, NtHandle, NtStatus, Opens,
+    FileFacts, FileRights, FolderEntry, IoStatusBlock, Lists, NtHandle, NtStatus, Opens,
     file::{FOLDER, READ_ONLY},
 };
 use carrick_nt_payload::DRIVE;
-use carrick_nt_user::is_same_name;
+use carrick_nt_user::{Claim, Comes, is_same_name, may_name};
 use carrick_sync::{At, Current, Drain, Ended, Law, Level, Locked, ObjectL, Top, Until};
 use carrick_wire::{Cursor, Racy, bytes_of, index, laid_out, low_half, record, sent, wrong};
 use core::{
@@ -30,6 +32,11 @@ use core::{
     ops::ControlFlow,
     str,
 };
+
+mod asked;
+#[cfg(test)]
+mod tests;
+pub(crate) use asked::create;
 
 /// So many names are looked at before others get a turn, however many folders they are in.
 const IN_ONE_STRETCH: u32 = 100;
@@ -74,30 +81,75 @@ struct Listed<S: Sys> {
     above: Node<S>,
     before: Mark,
 }
-/// An open file or folder. It goes with the last handle of it.
+impl<S: Sys> Clone for Listed<S> {
+    fn clone(&self) -> Self {
+        Listed {
+            above: self.above.clone(),
+            before: self.before,
+        }
+    }
+}
+/// An open file or folder. **It's closed with its last handle, and not with its last use:** a read that is under way then goes on, and keeps nobody else away.
+///
+/// Closing takes two steps. In the hold in which the last handle goes, the open is closed for good. Then it leaves the table in a hold of that. Nobody has both, and whoever is told "no" between
+/// them can't tell: `CloseHandle` hasn't come back.
 pub(crate) struct File<S: Sys> {
     node: Node<S>,
     attr: Attr,
-    how: Opens,
+    /// What its handles are good for.
+    rights: FileRights,
+    /// Whether a read is done when it comes back. If not, each read says from where, and the file has no place of its own.
+    waits: bool,
     /// The drive's own folder. A list of any other one begins with `.` and `..`.
     is_the_drive: bool,
     path: PathOf,
     /// `None` for a folder.
     listed: Option<Listed<S>>,
     next: Locked<Place, ObjectL, S>,
+    handles: Locked<HandleCount, ObjectL, S>,
+    /// What it does and shares, in the table of its session, for as long as it has a handle. `None` if it only asks.
+    counts: Option<(Which, Claim)>,
+    session: Ref<Session<S>>,
     _taken: Taken<S>,
 }
 impl<S: Sys> Pooled for File<S> {
-    fn last(&mut self, _: &mut At<'_, Drain>) {}
+    fn last(&mut self, at: &mut At<'_, Drain>) {
+        if wrong!(TheLastUseClosesAFile)
+            && self.handles.with(at, |its, _| *its) == HandleCount::Closed
+        {
+            self.leaves(at)
+        }
+    }
 }
 impl<S: Sys> File<S> {
+    /// For each new handle, before it's there. It's refused if the last one has gone meanwhile.
+    pub(crate) fn one_more<H: Level>(&self, at: &mut At<'_, H>) -> Result<(), NtStatus> {
+        self.handles.with(at, |its, _| {
+            if *its != HandleCount::Closed && wrong!(ASecondHandleOfAFileCountsForNobody) {
+                *its = HandleCount::NEW
+            }
+            its.one_more()
+        })
+    }
+    /// For each handle that has gone.
+    pub(crate) fn one_less<H: Level>(&self, at: &mut At<'_, H>) {
+        let is_last = self.handles.with(at, |its, _| its.one_less());
+        if is_last && !wrong!(TheLastUseClosesAFile) {
+            self.leaves(at)
+        }
+    }
+    fn leaves<H: Level>(&self, at: &mut At<'_, H>) {
+        if let Some((which, claim)) = self.counts {
+            self.session.leaves(at, which, claim)
+        }
+    }
     /// Whether a read is done when it comes back.
     pub(crate) fn waits(&self) -> bool {
-        !self.how.has(Opens::WITHOUT_A_PLACE)
+        self.waits
     }
-    /// How the program has opened it.
-    pub(crate) fn how(&self) -> Opens {
-        self.how
+    /// What its handles are good for.
+    pub(crate) fn rights(&self) -> FileRights {
+        self.rights
     }
     pub(crate) fn path(&self) -> PathOf {
         self.path
@@ -133,7 +185,7 @@ impl<S: Sys> File<S> {
         from: Option<u64>,
         len: usize,
     ) -> Result<(u64, usize), NtStatus> {
-        let has_no_place = self.how.has(Opens::WITHOUT_A_PLACE);
+        let has_no_place = !self.waits;
         if has_no_place && from.is_none() {
             return Err(NtStatus::STATUS_INVALID_PARAMETER);
         }
@@ -220,6 +272,14 @@ impl OneName {
     }
 }
 impl Path {
+    fn of(rest: UserRange) -> Path {
+        Path {
+            rest,
+            some: [0; 64],
+            used: 0,
+            there: 0,
+        }
+    }
     fn next_unit<S: Sys>(&mut self, cx: &mut Cx<'_, S>) -> Result<Option<u16>, Early> {
         if self.used == self.there {
             self.used = 0;
@@ -302,9 +362,9 @@ where
         }
     }
 }
-/// Goes down a path from the drive's own folder, name by name.
+/// The drive's own folder.
 #[inline(never)]
-fn find<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, path: UserRange) -> Result<Here<S>, Early>
+fn drive_of<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>) -> Result<Here<S>, Early>
 where
     <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
 {
@@ -315,7 +375,7 @@ where
     let drive = asks(cx, mine, |cx, until| {
         image.lookup(&mut cx.at, &Asker::nobody(&cx.me), drive, until)
     })?;
-    goes_down(cx, mine, drive.ok_or(no_drive)?, path)
+    begins_at(cx, mine, drive.ok_or(no_drive)?)
 }
 #[inline(never)]
 fn about<S: Sys>(cx: &mut Cx<'_, S>, mine: &Stops<S>, node: &Node<S>) -> Result<Attr, Early>
@@ -355,8 +415,15 @@ where
         here.looked = 0
     }
     let next = match name.units() {
-        Some([]) => return Err(NtStatus::STATUS_OBJECT_NAME_INVALID.into()),
-        Some(units) => inside(cx, mine, &here.node, units, &mut here.looked)?,
+        Some(units) => {
+            let comes = if name.goes_on {
+                Comes::OnTheWay
+            } else {
+                Comes::AtTheEnd
+            };
+            may_name(units, comes)?;
+            inside(cx, mine, &here.node, units, &mut here.looked)?
+        }
         None => None,
     };
     let not_there = if name.goes_on && !wrong!(AnyMissingNameIsTheLast) {
@@ -373,43 +440,33 @@ where
     here.path.goes_down(name);
     Ok(())
 }
-#[inline(never)]
-fn goes_down<S: Sys>(
-    cx: &mut Cx<'_, S>,
-    mine: &Stops<S>,
-    drive: Node<S>,
-    path: UserRange,
-) -> Result<Here<S>, Early>
+fn begins_at<S: Sys>(cx: &mut Cx<'_, S>, mine: &Stops<S>, drive: Node<S>) -> Result<Here<S>, Early>
 where
     <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
 {
-    let mut here = Here {
+    Ok(Here {
         attr: about(cx, mine, &drive)?,
         node: drive,
         is_the_drive: true,
         path: PathOf::default(),
         listed: None,
         looked: 0,
-    };
-    walks(cx, mine, &mut here, path)?;
-    Ok(here)
+    })
 }
+/// `refused` is for a path that begins with a backslash. One without letters means the place where it begins, also if that is a file.
 #[inline(never)]
 fn walks<S: Sys>(
     cx: &mut Cx<'_, S>,
     mine: &Stops<S>,
     here: &mut Here<S>,
     path: UserRange,
+    refused: NtStatus,
 ) -> Result<(), Early>
 where
     <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
 {
-    let mut path = Path {
-        rest: path,
-        some: [0; 64],
-        used: 0,
-        there: 0,
-    };
+    let mut path = Path::of(path);
+    let mut is_first = true;
     let mut name = OneName {
         units: [0; Name::LONGEST],
         len: 0,
@@ -417,6 +474,10 @@ where
     };
     while name.goes_on {
         path.next_name(cx, &mut name)?;
+        if name.len == 0 && mem::take(&mut is_first) {
+            return (!name.goes_on).then_some(()).ok_or(refused.into());
+        }
+        is_first = false;
         if name.len == 0 && !name.goes_on {
             // A backslash at the end is for folders only.
             let is_right = here.attr.kind == Kind::Folder;
@@ -445,47 +506,10 @@ where
     let nowhere = NtStatus::STATUS_ACCESS_VIOLATION;
     let path = len.and_then(|len| range(path, len)).ok_or(nowhere)?;
     let how = Opens::from_u32(low_half(how));
-    let its = find(cx, me, path)?;
-    match its.attr.kind {
-        Kind::File => {}
-        Kind::Folder if how.has(Opens::FOLDERS_TOO) || wrong!(AFolderOpensAsAFile) => {}
-        Kind::Folder => return Err(NtStatus::STATUS_FILE_IS_A_DIRECTORY.into()),
-        // Nobody can put one into an image for us.
-        Kind::Link | Kind::Special => return Err(NtStatus::STATUS_FILE_CORRUPT_ERROR.into()),
-    }
-    is_open(cx, me, its, how)
-}
-/// It gets a handle.
-#[inline(never)]
-fn is_open<S: Sys>(
-    cx: &mut Cx<'_, S>,
-    me: &NtThread<S>,
-    its: Here<S>,
-    how: Opens,
-) -> Result<(), Early>
-where
-    <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
-{
-    let session = &me.process.session;
-    let taken = session.takes(if wrong!(AFileCountsForNobody) {
-        Amount::NONE
-    } else {
-        Amount::ONE
-    })?;
-    let file = File {
-        node: its.node,
-        attr: its.attr,
-        how,
-        is_the_drive: its.is_the_drive,
-        path: its.path,
-        listed: its.listed,
-        next: Locked::new(Place(0)),
-        _taken: taken,
-    };
-    let file = Ref::new(&mut cx.at, &me.process.kind.files, file)?;
-    let room = HandleRoom::new(&mut cx.at, &session.records)?;
-    let all = &me.process.handles;
-    let handle = all.with(&mut cx.at, |all, _| all.add(room, Object::File(file)))?;
+    let mut here = drive_of(cx, me)?;
+    let refused = NtStatus::STATUS_OBJECT_NAME_INVALID;
+    let went = walks(cx, me.stops(), &mut here, path, refused);
+    let (handle, _) = asked::comes_in(cx, me, (went, &here), (asked::as_said(how), GoesAlong::No))?;
     cx.regs().gives([handle.as_u64(), 0]);
     Ok(())
 }
@@ -542,7 +566,7 @@ pub(crate) fn read<S: Sys>(
 where
     <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
 {
-    if !file.how.has(Opens::TO_READ) {
+    if !file.rights.has(FileRights::READ) {
         return Err(NtStatus::STATUS_ACCESS_DENIED.into());
     }
     let to = probe_writable(cx, what.block, size_of::<IoStatusBlock>())?;
@@ -1022,7 +1046,7 @@ where
     if !file.is_folder() {
         return Err(NtStatus::STATUS_INVALID_PARAMETER.into());
     }
-    if !file.how.has(Opens::TO_READ) {
+    if !file.rights.has(FileRights::READ) {
         return Err(NtStatus::STATUS_ACCESS_DENIED.into());
     }
     let mut room = Room {
@@ -1197,6 +1221,3 @@ where
     cx.regs().gives([its.len as u64, 0]);
     Ok(())
 }
-
-#[cfg(test)]
-mod tests;
