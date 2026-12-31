@@ -3,14 +3,10 @@ use crate::small::{Does, ENTERS, LEAVES, Small, library, program};
 
 use crate::launch::MOST;
 use crate::libraries::{Found, Ours};
+use carrick_conformance_nt::programs::kept;
 use carrick_nt_payload::Image;
 use carrick_wire::{Cursor, bytes_of};
-use std::{fs, path::Path};
 
-fn kept(name: &str) -> Vec<u8> {
-    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../programs");
-    fs::read(file.join(name)).expect("one of the kept programs")
-}
 fn hello() -> Vec<u8> {
     kept("hello_console.exe")
 }
@@ -21,7 +17,7 @@ fn listed(layout: &Layout) -> (Start, Vec<Part>) {
 }
 /// The payload of its launch. Nobody makes a file for that.
 fn first(file: &[u8], told: &Parameters) -> Result<Vec<u8>, BadProgram> {
-    laid_out(file, &[])?.0.list(told)
+    laid_out(file, &[])?.0.list(told, &[])
 }
 fn right(file: &[u8]) -> Vec<u8> {
     first(file, &Parameters::default()).expect("it can start")
@@ -107,7 +103,7 @@ fn the_list_of_images_is_for_reading() {
         name: "CARRICK_A.dll".into(),
         // Any file that our reader takes for a library does.
         file: OURS[0].file,
-        at: VirtualAddress::new(0x7ffd_8000_0000),
+        at: VirtualAddress::new(0x7ffd_9000_0000),
         names: Vec::new(),
     };
     let (layout, bytes) = laid_out(&hello(), &[a]).expect("it can start");
@@ -166,7 +162,7 @@ fn only_code_may_run() {
         }
         runs += usize::from(may_run)
     }
-    assert_eq!(runs, 9, "one for each file");
+    assert_eq!(runs, OURS.len() + 1, "one for each file");
 }
 /// "The stack pointer is a multiple of 16 before each call", so it's 8 less after one, and 32 bytes above the return address are
 /// the function's own.
@@ -513,7 +509,7 @@ fn each_file_with_data_has_a_number() {
     };
     let (b, c) = (b.file(), c.file());
     let own = with_data(program(&[], RETURNS)).file();
-    let mut at = 0x7ffd_8000_0000;
+    let mut at = 0x7ffd_9000_0000;
     let more = [&a, &b, &c].map(|file| {
         at += 0x1_0000;
         Found {
@@ -682,9 +678,10 @@ fn a_launch_brings_only_what_the_program_is_told() {
         path: r"C:\secret.exe".into(),
         command_line: "secret line".into(),
         environment: vec![("SECRET".into(), "value".into())],
+        ..Parameters::default()
     };
-    let one = program.layout.list(&secret).expect("it can start");
-    let other = program.layout.list(&Parameters::default());
+    let one = program.layout.list(&secret, &[]).expect("it can start");
+    let other = program.layout.list(&Parameters::default(), &[]);
     let other = other.expect("it can start");
     let [one, other] = [&one, &other].map(|its| Image::read(its).expect("an image"));
     assert_eq!(one.start(), other.start());

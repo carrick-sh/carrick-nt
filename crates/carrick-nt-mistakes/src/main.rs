@@ -33,10 +33,12 @@ fn main() -> ExitCode {
     /// Far longer than any test takes. Each has a limit of its own.
     const LIMIT: Duration = Duration::from_secs(300);
     let lists = [
+        carrick_built_files::mistakes::MISTAKES,
         carrick_conformance_nt::mistakes::MISTAKES,
         carrick_guest_nt::mistakes::MISTAKES,
         carrick_nt::mistakes::MISTAKES,
         carrick_nt_payload::mistakes::MISTAKES,
+        carrick_nt_programs::mistakes::MISTAKES,
         carrick_nt_user::mistakes::MISTAKES,
         carrick_pe_loader::mistakes::MISTAKES,
         OF_CARRICK,

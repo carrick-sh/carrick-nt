@@ -183,6 +183,7 @@ fn test_guest_dlls_architecture_and_exports() {
             "CancelIoEx",
             "CancelWaitableTimer",
             "CloseHandle",
+            "CompareStringOrdinal",
             "CreateDirectoryW",
             "CreateEventA",
             "CreateEventW",
@@ -247,6 +248,7 @@ fn test_guest_dlls_architecture_and_exports() {
             "GetFullPathNameW",
             "GetGeoInfoW",
             "GetLastError",
+            "GetLocalTime",
             "GetLocaleInfoEx",
             "GetLogicalProcessorInformation",
             "GetModuleFileNameW",
@@ -268,9 +270,11 @@ fn test_guest_dlls_architecture_and_exports() {
             "GetSystemDirectoryA",
             "GetSystemDirectoryW",
             "GetSystemInfo",
+            "GetSystemTime",
             "GetSystemTimeAsFileTime",
             "GetTempPathW",
             "GetThreadContext",
+            "GetTickCount64",
             "GetTimeZoneInformation",
             "GetUserGeoID",
             "GetVolumeInformationByHandleW",
@@ -399,7 +403,7 @@ fn test_guest_dlls_architecture_and_exports() {
     let windows = parse_export_directory(&headers, &windows);
     let windows = windows.expect("a list").expect("it offers something");
     assert_eq!(names(&windows), ["GetSystemMetrics"]);
-    // Random bytes and events are in one, and a clock is in the last.
+    // Random bytes and events are in one, a clock is in the second, and the network's adapters are in the last.
     for (library, expected) in [
         (
             "advapi32.dll",
@@ -415,6 +419,7 @@ fn test_guest_dlls_architecture_and_exports() {
             ][..],
         ),
         ("winmm.dll", &["timeGetTime"]),
+        ("iphlpapi.dll", &["GetAdaptersAddresses"]),
     ] {
         let its = kept(library);
         let headers = PeHeaders::parse(&its).expect("a library");

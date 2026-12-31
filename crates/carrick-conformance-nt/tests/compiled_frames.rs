@@ -2,7 +2,7 @@
 //! the code, and the unwinder reads the data, and both have to find the same caller.
 //!
 //! It follows each function from its first byte to its last, and doesn't jump. After an epilogue the function goes on as before it.
-use carrick_conformance_nt::programs::ALL;
+use carrick_conformance_nt::programs::{ALL, NTDLL};
 use carrick_nt_abi::{exception::Context, GuestVa};
 use carrick_nt_user::{
     CodeVa, Functions, Handles, Image, LandingFrame, Module, Register, Registers, StackVa, Steps,
@@ -351,9 +351,9 @@ fn both_find_the_same_caller() {
     let tool = tool();
     let mut found = Found::default();
     for kept in ALL {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../programs")
-            .join(kept.file);
+        let path = kept.path();
+        // The tool reads the file itself. So look first whether it's the right one.
+        kept.read();
         look_at(&tool, kept.file, &path, &mut found)
     }
     println!("{} places in {} functions", found.places, found.functions);
@@ -373,8 +373,7 @@ fn both_find_the_same_caller() {
 /// Our `ntdll` has other functions that the CPU seems to have begun, and only one leads there.
 #[test]
 fn a_landing_can_be_found_from_the_function_that_is_called_first() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../programs/ntdll.dll");
-    let file = std::fs::read(path).expect("our library");
+    let file = NTDLL.read();
     let loader = PeLoader::new(StubExportProvider::with_synthetic_fallback(1 << 32));
     let plan = loader.load(&file).expect("a good library");
     let mut memory = vec![0; usize::try_from(plan.total_virtual_size).expect("small")];

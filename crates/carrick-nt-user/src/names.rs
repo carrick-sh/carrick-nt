@@ -21,7 +21,7 @@ pub fn large_name(name: impl IntoIterator<Item = u16>) -> impl Iterator<Item = u
 /// The large form of a letter, if that is one unit too and leads back to this letter. Everything else is only itself.
 ///
 /// So `ä` and `Ä` are the same, and these aren't: `ı` and `I`, `ς` and `Σ`, the sign for Kelvin and `k`, and all letters of two units. All of that is
-/// in `file_rules.json`. For letters that nobody has asked about, the rule is ours.
+/// in `file_rules.json`. Windows has another table for rare letters (`node_small.json`), and `docs/windows.md` says why ours stays.
 ///
 /// Bare: a unit of UTF-16.
 fn large(unit: u16) -> u16 {

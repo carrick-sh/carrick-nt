@@ -26,7 +26,7 @@ RUSTFLAGS="--cfg carrick_planted" CARGO_TARGET_DIR=target/planted \
     cargo clippy --locked --workspace --all-targets --target $host -- $tests
 cargo clippy --locked --no-deps --target $windows --profile library -p carrick-ntdll -p carrick-kernel32 \
     -p carrick-kernelbase -p carrick-bcryptprimitives -p carrick-ws2-32 -p carrick-user32 \
-    -p carrick-advapi32 -p carrick-winmm -- $all
+    -p carrick-advapi32 -p carrick-winmm -p carrick-iphlpapi -- $all
 cargo clippy --locked --no-deps --target $host -p carrick-nt --lib -- $all $library
 cargo clippy --locked --no-deps --target $kernel -p carrick-nt-payload -p carrick-guest-nt \
     -p carrick-nt-user -- \

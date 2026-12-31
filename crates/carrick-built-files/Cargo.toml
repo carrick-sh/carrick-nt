@@ -1,0 +1,21 @@
+[package]
+name = "carrick-built-files"
+description = "A list of built files and their hashes, and builds that give the same bytes on every machine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# It's built before anything else can be, so it needs very little.
+[dependencies]
+carrick-wire.workspace = true
+sha2 = "0.10"
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(carrick_planted)"] }
+
+# `clippy.toml` has the rules for code that runs in the kernel, and nothing of this does.
+[lints.clippy]
+disallowed_macros = "allow"
+disallowed_methods = "allow"
+disallowed_types = "allow"
