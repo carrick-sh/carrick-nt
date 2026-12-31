@@ -255,7 +255,7 @@ pub unsafe fn is_a_folder(path: WholePath<'_>) -> Result<bool, Win32Error> {
     Ok(facts_of_path(path)?.attributes & FOLDER != 0)
 }
 /// What is known of the file or folder with this name.
-unsafe fn facts_by_name(name: *const u16) -> Result<FileFacts, Win32Error> {
+pub(crate) unsafe fn facts_by_name(name: *const u16) -> Result<FileFacts, Win32Error> {
     let (file, _) = open(name, to_ask())?;
     let facts = facts_of(file);
     done(carrick_close(file))?;

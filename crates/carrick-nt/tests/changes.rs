@@ -1,0 +1,333 @@
+//! What a program hears that wants to change a file, its name or its times. No file here can change yet, so where Windows does it the error is 5. Every other answer is that of `rename_rules.json`
+//! and `time_rules.json`. Those programs make their own files, so they can't run here yet.
+#![cfg(all(target_os = "linux", target_arch = "x86_64"))]
+mod common;
+#[macro_use]
+mod ours;
+use carrick::Machine;
+use carrick_nt::{Folder, Parameters, Program};
+use carrick_wire::bytes_of;
+use common::*;
+use ours::*;
+
+const RENAMES: &str = include_str!("../../../tests/oracle/receipts/rename_rules.json");
+const TIMES: &str = include_str!("../../../tests/oracle/receipts/time_rules.json");
+/// All lines of the program, as it has written them.
+fn lines(recorded: &str) -> Vec<String> {
+    let (_, from) = recorded
+        .split_once("\"stdout_raw\": \"")
+        .expect("it says something");
+    let (its, _) = from.split_once("\",\n").expect("it ends");
+    let lines = its.split("\\r\\n").map(|line| line.replace("\\\\", "\\"));
+    lines.collect()
+}
+/// The number that stands behind this. `head` is the last line before it that has no spaces in front, or nothing if the line has none itself.
+fn windows_says(recorded: &str, head: &str, question: &str) -> u64 {
+    let all = lines(recorded);
+    let from = if head.is_empty() {
+        0
+    } else {
+        let at = all.iter().position(|line| line == head);
+        at.unwrap_or_else(|| panic!("nobody says `{head}`")) + 1
+    };
+    let mut its = all[from..]
+        .iter()
+        .take_while(|line| head.is_empty() || line.starts_with(' '));
+    let answer = its.find_map(|line| line.trim_start().strip_prefix(question));
+    let answer = answer.unwrap_or_else(|| panic!("nobody has asked `{question}`"));
+    let digits = answer.find(|its: char| !its.is_ascii_digit());
+    answer[..digits.unwrap_or(answer.len())]
+        .parse()
+        .expect("a number")
+}
+/// What Windows does nobody can do here.
+fn but_nobody_can(theirs: u64) -> u64 {
+    if theirs == 0 { 5 } else { theirs }
+}
+
+// Reads what to do from `C:\table`, 128 bytes each time: which call, two numbers for it, and two texts of 24 units. It says how the call has ended, and the last error, which was 77 before. Those
+// calls that want a handle have one of `C:\file.txt` that may read.
+file!(
+    asks_a_table,
+    [
+        50 "CreateFileW",
+        51 "ReadFile",
+        52 "WriteFile",
+        53 "MoveFileExW",
+        54 "GetStdHandle",
+        55 "SetLastError",
+        56 "GetLastError",
+        57 "ExitProcess",
+        58 "CreateHardLinkW",
+        59 "SetFileInformationByHandle",
+        61 "SetFileTime",
+    ],
+    "sub rsp, 0x148",
+    "mov ecx, -11",
+    "call qword ptr [rip + 54f]",
+    "mov r12, rax",
+    "lea rcx, [rip + 7f]",
+    "call 8f",
+    "mov r13, rax",
+    "lea rcx, [rip + 9f]",
+    "call 8f",
+    "mov r15, rax",
+    "2: mov rcx, r13",
+    "lea rdx, [rsp + 0x80]",
+    "mov r8d, 128",
+    "lea r9, [rsp + 0x40]",
+    "mov qword ptr [rsp + 0x20], 0",
+    "call qword ptr [rip + 51f]",
+    "mov ecx, 1",
+    "test eax, eax",
+    "jz 6f",
+    "mov ecx, 77",
+    "cmp dword ptr [rsp + 0x40], 128",
+    "jne 6f",
+    "mov ecx, 77",
+    "call qword ptr [rip + 55f]",
+    "mov eax, [rsp + 0x80]",
+    "lea rcx, [rsp + 0x90]",
+    "lea rdx, [rsp + 0xc0]",
+    "mov r8d, [rsp + 0x84]",
+    "mov r9d, [rsp + 0x88]",
+    "cmp eax, 1",
+    "je 3f",
+    "cmp eax, 2",
+    "je 4f",
+    "cmp eax, 3",
+    "je 5f",
+    "call qword ptr [rip + 53f]",
+    "jmp 21f",
+    "3: xor r8d, r8d",
+    "call qword ptr [rip + 58f]",
+    "jmp 21f",
+    "4: mov edx, r8d",
+    "mov r8, rcx",
+    "mov rcx, r15",
+    "call qword ptr [rip + 59f]",
+    "jmp 21f",
+    "5: mov r9, rcx",
+    "mov rcx, r15",
+    "xor edx, edx",
+    "xor r8d, r8d",
+    "call qword ptr [rip + 61f]",
+    "21: mov eax, eax",
+    "mov [rsp + 0x50], rax",
+    "call qword ptr [rip + 56f]",
+    "mov eax, eax",
+    "mov [rsp + 0x58], rax",
+    "mov rcx, r12",
+    "lea rdx, [rsp + 0x50]",
+    "mov r8d, 16",
+    "lea r9, [rsp + 0x40]",
+    "mov qword ptr [rsp + 0x20], 0",
+    "call qword ptr [rip + 52f]",
+    "jmp 2b",
+    "6: call qword ptr [rip + 57f]",
+    "ud2",
+    // Opens the file with this name to read it, and shares everything.
+    "8: sub rsp, 0x48",
+    "mov edx, 0x80000000",
+    "mov r8d, 7",
+    "xor r9d, r9d",
+    "mov qword ptr [rsp + 0x20], 3",
+    "mov [rsp + 0x28], r9",
+    "mov [rsp + 0x30], r9",
+    "call qword ptr [rip + 50f]",
+    "add rsp, 0x48",
+    "ret",
+    ".balign 2",
+    "7: .word 'C', ':', 92, 't', 'a', 'b', 'l', 'e', 0",
+    "9: .word 'C', ':', 92, 'f', 'i', 'l', 'e', '.', 't', 'x', 't', 0",
+);
+/// One entry of that table.
+#[derive(Clone, Copy, Debug)]
+enum Step<'a> {
+    /// From here to there, with these flags.
+    Moves(&'a str, &'a str, u32),
+    /// This new name for that file.
+    Links(&'a str, &'a str),
+    /// This class, with so many bytes that are all 0.
+    Sets(u32, u32),
+    /// The time of writing.
+    Writes(u64),
+}
+use Step::*;
+fn text(its: &str) -> Vec<u8> {
+    let mut units: Vec<u16> = its.encode_utf16().collect();
+    assert!(units.len() < 24, "a long name");
+    units.resize(24, 0);
+    units.iter().flat_map(bytes_of).copied().collect()
+}
+impl Step<'_> {
+    fn entry(self) -> Vec<u8> {
+        let (words, texts) = match self {
+            Moves(from, to, flags) => ([0, flags, 0, 0], [text(from), text(to)]),
+            Links(new, of) => ([1, 0, 0, 0], [text(new), text(of)]),
+            Sets(class, len) => ([2, class, len, 0], [text(""), text("")]),
+            Writes(time) => {
+                let mut first = bytes_of(&time).to_vec();
+                first.resize(48, 0);
+                ([3, 0, 0, 0], [first, text("")])
+            }
+        };
+        let mut its: Vec<u8> = words.iter().flat_map(bytes_of).copied().collect();
+        its.extend(texts.concat());
+        its.resize(128, 0);
+        its
+    }
+}
+fn files() -> Folder {
+    let mut files = Folder::default();
+    for path in [
+        "file.txt",
+        "other.txt",
+        "folder/file.txt",
+        "another/file.txt",
+    ] {
+        files.file(path, b"bytes".as_slice()).expect("a name");
+    }
+    files
+}
+/// The last error of each. All of them say no.
+fn errors(machine: &Machine, steps: &[Step<'_>]) -> Vec<u64> {
+    let mut files = files();
+    let table: Vec<u8> = steps.iter().flat_map(|step| step.entry()).collect();
+    files.file("table", table).expect("a name");
+    let program = Program::with_files(asks_a_table(), &files).expect("a program");
+    let told = Parameters {
+        command_line: "p".into(),
+        ..Parameters::default()
+    };
+    let output = run(machine, program.launch(&told).expect("it can start"));
+    assert_eq!(output.end, DONE, "how the program ends");
+    let words: Vec<u64> = output.stdout.bytes.chunks(8).map(word).collect();
+    assert_eq!(words.len(), 2 * steps.len(), "an answer for each");
+    let answers = words.chunks(2).zip(steps);
+    answers
+        .map(|(both, step)| {
+            assert_eq!(both[0], 0, "{step:?} is a no");
+            both[1]
+        })
+        .collect()
+}
+/// Each of these steps has this error.
+fn all_say(machine: &Machine, wanted: &[(Step<'_>, u64)]) {
+    let steps: Vec<_> = wanted.iter().map(|(step, _)| *step).collect();
+    for ((step, theirs), ours) in wanted.iter().zip(errors(machine, &steps)) {
+        assert_eq!(ours, *theirs, "{step:?}")
+    }
+}
+
+#[test]
+fn a_new_name_is_refused_as_on_windows() {
+    alone(|| {
+        let machine = machine(1);
+        let mut wanted = vec![];
+        for (from, called) in [
+            (r"C:\file.txt", "a read-only file"),
+            (r"C:\folder", "a folder with a file"),
+        ] {
+            for (to, onto) in [
+                (r"C:\nothing", "nothing"),
+                (r"C:\other.txt", "a read-only file"),
+                (r"C:\another", "a folder with a file"),
+            ] {
+                let head = format!("{called} onto {onto}");
+                for (flags, how) in [(0, "MoveFileExW: "), (1, "MoveFileExW replaces: ")] {
+                    let theirs = windows_says(RENAMES, &head, how);
+                    wanted.push((Moves(from, to, flags), but_nobody_can(theirs)));
+                    // It may be copied, and it comes back once all is on the disk.
+                    wanted.push((Moves(from, to, flags | 10), but_nobody_can(theirs)))
+                }
+            }
+        }
+        for (from, called, letters) in [
+            (r"C:\file.txt", "a read-only file", "the same"),
+            (r"C:\FILE.TXT", "a read-only file", "large"),
+            (r"C:\folder", "a folder with a file", "the same"),
+            (r"C:\FOLDER", "a folder with a file", "large"),
+        ] {
+            let head = format!("{called}, its own name in {letters} letters");
+            let theirs = windows_says(RENAMES, &head, "MoveFileExW: ");
+            wanted.push((Moves(from, from, 0), but_nobody_can(theirs)))
+        }
+        let head = "no such name, or no such folder";
+        let theirs = windows_says(RENAMES, head, "MoveFileExW: ");
+        wanted.push((Moves(r"C:\nothing", r"C:\other", 0), theirs));
+        let question = "MoveFileExW: 2, and into a folder that isn't there ";
+        let theirs = windows_says(RENAMES, head, question);
+        wanted.push((Moves(r"C:\file.txt", r"C:\nowhere\file", 0), theirs));
+        // Nobody has asked Windows about this one.
+        wanted.push((Moves(r"C:\nothing", r"C:\other", 4), 87));
+        // Another error than Windows', which says 87 to both (`docs/windows.md`).
+        let head = "a folder into itself, and a name in a file";
+        assert_eq!(windows_says(RENAMES, head, "MoveFileExW: "), 87);
+        let into_itself = Moves(r"C:\folder", r"C:\folder\in", 0);
+        let in_a_file = Moves(r"C:\folder", r"C:\file.txt\in", 0);
+        wanted.extend([(into_itself, 5), (in_a_file, 3)]);
+        all_say(&machine, &wanted);
+        nothing_is_left(machine);
+    })
+}
+#[test]
+fn a_second_name_is_refused_as_on_windows() {
+    alone(|| {
+        let machine = machine(1);
+        let theirs = |head, question| windows_says(RENAMES, head, question);
+        let names = "both names are open: called one and two";
+        let over = theirs(
+            "",
+            "more names: a new file under `two` 0, a name in its place ",
+        );
+        let of_folder = theirs(
+            "more names: a new file under `two` 0, a name in its place 183",
+            "a new folder 0, a second name for it ",
+        );
+        let of_nobody = theirs(
+            "more names: a new file under `two` 0, a name in its place 183",
+            "a new folder 0, a second name for it 5, and for nobody ",
+        );
+        assert!(
+            lines(RENAMES).iter().any(|line| line == names),
+            "a file can have two"
+        );
+        let wanted = [
+            (Links(r"C:\new", r"C:\file.txt"), 5),
+            (Links(r"C:\other.txt", r"C:\file.txt"), over),
+            (Links(r"C:\new", r"C:\folder"), of_folder),
+            (Links(r"C:\new", r"C:\nothing"), of_nobody),
+            // Nobody has asked Windows about this one.
+            (Links(r"C:\nowhere\new", r"C:\file.txt"), 3),
+        ];
+        all_say(&machine, &wanted);
+        nothing_is_left(machine);
+    })
+}
+#[test]
+fn a_handle_that_may_read_sets_no_time_as_on_windows() {
+    alone(|| {
+        let machine = machine(1);
+        let theirs = |question| windows_says(TIMES, "", question);
+        let time = theirs("a handle that may read: SetFileTime ");
+        let basics = theirs("a handle that may read: SetFileTime 5, FileBasicInfo ");
+        let mut wanted = vec![
+            (Writes(130_000_000_000_000_000), time),
+            (Sets(0, 40), basics),
+        ];
+        // Another name, a delete, a length, and the first two with flags. The last numbers are lengths that are one byte too short, and nobody has asked Windows about those.
+        for (class, len) in [(0, 40), (3, 24), (4, 1), (6, 8), (21, 4), (22, 24)] {
+            wanted.extend([(Sets(class, len), 5), (Sets(class, len - 1), 24)])
+        }
+        // A class that only asks, one that nobody has, and two that nobody has written.
+        wanted.extend([
+            (Sets(1, 64), 87),
+            (Sets(99, 64), 87),
+            (Sets(5, 8), 1),
+            (Sets(12, 4), 1),
+        ]);
+        all_say(&machine, &wanted);
+        nothing_is_left(machine);
+    })
+}
