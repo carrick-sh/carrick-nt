@@ -174,7 +174,8 @@ fn a_value_goes_out_whole_or_not_at_all() {
     assert_eq!(tells_value(Some(key(ONLY_ASKS)), None, room), none);
     assert_eq!(tells_value(None, ITS, room), none, "a parent has none");
     let denied = says(Win32Error::ACCESS_DENIED, Some(0), None, false);
-    assert_eq!(tells_value(Some(key(ONLY_LISTS)), ITS, room), denied);
+    let its = tells_value(Some(key(ONLY_LISTS)), ITS, room);
+    assert_eq!(its, denied, "opened only to list");
 }
 #[test]
 fn a_processor_says_how_fast_it_is() {

@@ -550,7 +550,7 @@ carrick_wire::mistakes! {
     /// A program opens a key to change it, and nobody says no.
     EverybodyMayChangeAKey => ["carrick-nt-user a_processor_has_a_key" says "to change it"];
     /// A key was opened only to list what is below it, and gives its values all the same.
-    EveryKeyMayBeAsked => ["carrick-nt a_program_asks_a_processors_key" says "it isn't as on Windows"];
+    EveryKeyMayBeAsked => ["carrick-nt-user a_value_goes_out_whole_or_not_at_all" says "opened only to list"];
     /// A program has a place for a value and doesn't say how long it is, and the value goes there.
     APlaceNeedsNoLength => ["carrick-nt-user a_value_goes_out_whole_or_not_at_all" says "nobody knows how long the place is"];
     /// A value is longer than the room for it, and goes there all the same.
