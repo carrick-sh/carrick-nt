@@ -220,9 +220,11 @@ pub enum NtServiceId {
     JoinsJob = 89,
     /// Our own: gives back whether a program is in a job, 1 or 0 (`IsProcessInJob`). Its handle, and the job's or 0 for any.
     IsInJob = 90,
+    /// Our own: gives back the number of whoever has started this program, or 0 if somebody outside of the machine has (`NtQueryInformationProcess`).
+    TellsMaker = 91,
     /// `NtCreateFile`: opens a file or a folder below the handle of a folder. Where the handle goes, the [rights](crate::FileRights), where an [`ObjectAttributes`](crate::ObjectAttributes) is, and
     /// where the status block goes. The others lie on the stack.
-    NtCreateFile = 91,
+    NtCreateFile = 92,
 }
 
 impl NtServiceId {
@@ -320,7 +322,8 @@ impl NtServiceId {
             88 => Some(Self::TellsJob),
             89 => Some(Self::JoinsJob),
             90 => Some(Self::IsInJob),
-            91 => Some(Self::NtCreateFile),
+            91 => Some(Self::TellsMaker),
+            92 => Some(Self::NtCreateFile),
             _ => None,
         }
     }
@@ -425,7 +428,8 @@ impl fmt::Debug for NtServiceId {
             Self::TellsJob => write!(f, "TellsJob (88)"),
             Self::JoinsJob => write!(f, "JoinsJob (89)"),
             Self::IsInJob => write!(f, "IsInJob (90)"),
-            Self::NtCreateFile => write!(f, "NtCreateFile (91)"),
+            Self::TellsMaker => write!(f, "TellsMaker (91)"),
+            Self::NtCreateFile => write!(f, "NtCreateFile (92)"),
         }
     }
 }
@@ -523,6 +527,7 @@ impl fmt::Display for NtServiceId {
             Self::TellsJob => write!(f, "TellsJob"),
             Self::JoinsJob => write!(f, "JoinsJob"),
             Self::IsInJob => write!(f, "IsInJob"),
+            Self::TellsMaker => write!(f, "TellsMaker"),
             Self::NtCreateFile => write!(f, "NtCreateFile"),
         }
     }

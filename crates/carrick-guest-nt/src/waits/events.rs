@@ -8,7 +8,13 @@ use carrick_mem::{Pool, TakeError};
 use carrick_sync::Top;
 use carrick_wire::StartError;
 use core::slice::from_ref;
-use std::{sync::Mutex, vec::Vec};
+use std::{
+    sync::{
+        Mutex,
+        atomic::{AtomicU32, Ordering::SeqCst},
+    },
+    vec::Vec,
+};
 
 /// What a process does with the event, by the first byte.
 const WAITS: u8 = 0;
@@ -17,6 +23,21 @@ const SETS: u8 = 2;
 const RESETS: u8 = 3;
 /// Nobody needs it any more. The machine wants everything back when it stops.
 const LETS_GO: u8 = 4;
+/// So often has a gate asked whether somebody may go. The kernel asks too, while all CPUs sleep.
+pub(super) static ASKED: AtomicU32 = AtomicU32::new(0);
+/// The same, during the last [change](asks) alone.
+static BY_A_CHANGE: AtomicU32 = AtomicU32::new(0);
+/// Changes an object. Nobody else may do anything meanwhile, so there is one CPU.
+pub(crate) fn asks<R>(changes: impl FnOnce() -> R) -> R {
+    let before = ASKED.load(SeqCst);
+    let done = changes();
+    let asked = ASKED.load(SeqCst).wrapping_sub(before);
+    BY_A_CHANGE.store(asked, SeqCst);
+    done
+}
+pub(crate) fn asked() -> u32 {
+    BY_A_CHANGE.load(SeqCst)
+}
 /// Who has come back from a wait, and how.
 static CAME: Mutex<Vec<(u8, Came)>> = Mutex::new(Vec::new());
 /// Everybody shares one event.
@@ -47,7 +68,7 @@ impl<const STAYS: bool> Shared for OneEvent<STAYS> {
                 event
             }
         };
-        let mut set = |is| event.signal().with(&mut cx.at, |signal, _| signal.is = is);
+        let mut set = |is| asks(|| event.signal().with(&mut cx.at, |signal, _| signal.is = is));
         match does {
             SETS => set(Is::Set),
             RESETS => set(Is::NotSet),
@@ -95,6 +116,22 @@ fn an_event_lets_one_go() {
         assert_eq!(looks, [(5, Came::Object(0)), (6, Came::TimeOver)]);
         let looks = after(&mut all, &[[SETS, 0], [RESETS, 0], [LOOKS, 7]]);
         assert_eq!(looks, [(7, Came::TimeOver)]);
+        all.start(&[LETS_GO, 0]);
+        all.stop()
+    })
+}
+/// Whoever changes an event has its lock while it asks. So it asks nobody who can't go.
+#[test]
+fn an_event_asks_only_whom_it_lets_go() {
+    alone("waits::events::an_event_asks_only_whom_it_lets_go", || {
+        let mut all = Processes::of::<OneEvent<false>>(1);
+        after(&mut all, &[1, 2, 3, 4, 5].map(|who| [WAITS, who]));
+        let came = after(&mut all, &[[RESETS, 0]]);
+        assert_eq!((came.len(), asked()), (0, 0), "a reset lets nobody go");
+        for _ in 0..5 {
+            let came = after(&mut all, &[[SETS, 0]]);
+            assert_eq!((came.len(), asked()), (1, 1), "one goes, and one is asked");
+        }
         all.start(&[LETS_GO, 0]);
         all.stop()
     })
@@ -240,9 +277,11 @@ impl Shared for ASemaphore {
         drop(its);
         if does == SETS {
             let more = i32::from(who);
-            let done = semaphore
-                .signal()
-                .with(&mut cx.at, |its, _| its.lets_through(more));
+            let done = asks(|| gives_more(cx, &semaphore, more));
+            let done = done.map_err(|why| match why {
+                Early::Refused(why) => why,
+                Early::Unwritten | Early::Dying | Early::Moved => panic!("nobody has killed it"),
+            });
             *BEFORE.lock().expect("nobody failed") = Some(done);
             return Ok(());
         }
@@ -296,6 +335,29 @@ fn a_semaphore_lets_as_many_more_go() {
         all.start(&[LETS_GO, 0]);
         all.stop()
     })
+}
+/// As for [an event](an_event_asks_only_whom_it_lets_go).
+#[test]
+fn a_semaphore_asks_only_whom_it_lets_go() {
+    alone(
+        "waits::events::a_semaphore_asks_only_whom_it_lets_go",
+        || {
+            let mut all = Processes::of::<ASemaphore>(1);
+            after(&mut all, &[[LOOKS, 1], [LOOKS, 2]]);
+            after(&mut all, &[1, 2, 3, 4, 5].map(|who| [WAITS, who]));
+            for more in [1, 1, 3] {
+                let came = after(&mut all, &[[SETS, more]]);
+                let more = more.into();
+                assert_eq!(
+                    (came.len(), asked()),
+                    (more as usize, more),
+                    "too many are asked"
+                );
+            }
+            all.start(&[LETS_GO, 0]);
+            all.stop()
+        },
+    )
 }
 #[test]
 fn a_semaphore_lets_so_many_go() {

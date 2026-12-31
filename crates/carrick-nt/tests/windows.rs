@@ -11,13 +11,13 @@ use carrick_conformance_nt::{
         HANDLER_EDGES, HANDLER_ENDS, HANDLER_LOOKS, HANDLER_RULES, HEAP_RULES, HELLO_CONSOLE, Kept,
         LAST_WORDS, LATE_WAKES, LEFT_BEHIND, LEFT_TO_RUN, LEFT_TWICE, LIBRARY_NAMES, LIST_FAILS,
         LOCAL_BLOCKS, MEMORY_PAGES, MORE_ANSWERS, MUTEX_EDGES, NAMED_PIPES, NAMED_PIPES_MORE,
-        NODE_CPUS, NODE_MORE, NODE_NAMES, NODE_PIPES, NODE_PRINTS, NODE_READS, NODE_REGISTRY,
-        NODE_SMALL, NODE_SPENDS, NULL_DEVICE, ODD_UNWINDS, ONE_AT_A_TIME, OWN_CODE, PIPE_HANDLES,
-        PIPE_RULES, PIPES_AND_WORDS, RETURNS, RUNTIME_CALLS, RUST_ASKS, RUST_NAMES, SECTION_WAITS,
-        SLOT_ENDS, SLOT_EXITS, SLOT_FREES, SLOT_LEAVES, SLOT_OTHERS, SLOT_SETS, SMALL_ANSWERS,
-        START_INFO, START_STATE, STEP_EDGES, TEXT_FLAGS, TEXT_RULES, THREAD_RULES, THREAD_STOPS,
-        TIMER_RULES, TLS_RULES, UNWINDING, WAITS_CALLED, WHAT_FOLLOWS, WIDE_EXIT, WINSOCK_START,
-        WRITE_EDGES, WRITE_PARTIAL, WRITE_TO_PIPES, root,
+        NODE_AGAIN, NODE_CPUS, NODE_MORE, NODE_NAMES, NODE_PIPES, NODE_PRINTS, NODE_READS,
+        NODE_REGISTRY, NODE_SMALL, NODE_SPENDS, NULL_DEVICE, ODD_UNWINDS, ONE_AT_A_TIME, OWN_CODE,
+        PIPE_HANDLES, PIPE_RULES, PIPES_AND_WORDS, RETURNS, RUNTIME_CALLS, RUST_ASKS, RUST_NAMES,
+        SECTION_WAITS, SLOT_ENDS, SLOT_EXITS, SLOT_FREES, SLOT_LEAVES, SLOT_OTHERS, SLOT_SETS,
+        SMALL_ANSWERS, START_INFO, START_STATE, STEP_EDGES, TEXT_FLAGS, TEXT_RULES, THREAD_RULES,
+        THREAD_STOPS, TIMER_RULES, TLS_RULES, UNWINDING, WAITS_CALLED, WHAT_FOLLOWS, WIDE_EXIT,
+        WINSOCK_START, WRITE_EDGES, WRITE_PARTIAL, WRITE_TO_PIPES, root,
     },
     receipt::OracleReceipt,
 };
@@ -215,17 +215,6 @@ const NUL_DIFFERS: Exceptions = &[
         "    end 0 links 1 folder 0\r\n",
     ],
     ["delete it: 0 error 2\r\n", "delete it: 0 error 5\r\n"],
-];
-/// A letter of the program's own for what can't be written.
-const TEXTS_DIFFER: Exceptions = &[
-    [
-        "with a letter of the program's instead: 0 error 87\r\n",
-        "with a letter of the program's instead: 1 error 777\r\n",
-    ],
-    [
-        "  was it used: 0 error 87, 7\r\n",
-        "  was it used: 1 error 777, 0\r\n",
-    ],
 ];
 /// Functions of `ntdll` that nobody has written, two that Windows has in both libraries, and sockets.
 const STARTS_DIFFER: Exceptions = &[
@@ -1023,7 +1012,7 @@ fn an_odd_unwind_goes_as_on_windows() {
 /// Damaged texts in UTF-8 and UTF-16, too little room, other names of the code page, and places that aren't there.
 #[test]
 fn a_text_has_the_edges_of_windows() {
-    differs(&TEXT_RULES, "text_rules", ALL_OF_THEM, TEXTS_DIFFER)
+    as_recorded(&TEXT_RULES, How::Exited)
 }
 /// Which flags each code page takes, with a good and a damaged text. Nobody has written Western European (1252), so that part doesn't count (`docs/windows.md`).
 #[test]
@@ -2647,5 +2636,130 @@ fn a_programs_file_is_found_and_named_as_on_windows() {
         assert_eq!(theirs.lines().count(), 2, "nothing is compared");
         assert_eq!(ours, theirs, "no room, and nobody");
         nothing_is_left(machine);
+    })
+}
+/// What each part of [`NODE_AGAIN`] is about, and how it begins.
+const ABOUT_NODE_AGAIN: [(&str, &str); 4] = [
+    ("c", "code page 0, and"),
+    ("w", "in English, error 0"),
+    ("p", "itself by its number"),
+    ("m", "a name that nobody has"),
+];
+fn node_goes_on_as_on_windows(letter: &'static str, exceptions: Exceptions) {
+    alone(move || {
+        let theirs = part_of("node_again", &ABOUT_NODE_AGAIN, letter);
+        says_so_with(&NODE_AGAIN, letter, but_for(theirs.as_bytes(), exceptions))
+    })
+}
+/// Whether a letter was replaced as a text became narrow.
+#[test]
+fn a_program_hears_of_a_replaced_letter_as_on_windows() {
+    node_goes_on_as_on_windows("c", &[])
+}
+/// `docs/windows.md` has each difference: a program that has ended, whoever starts the first one, and what `NtQueryInformationProcess` says of another program.
+#[test]
+fn a_program_is_found_by_its_number_as_on_windows() {
+    node_goes_on_as_on_windows(
+        "p",
+        &[
+            [
+                "at 0x103, a number true, a maker false",
+                "at 0x103, a number true, a maker true",
+            ],
+            ["nobody knows: 0xc0000002", "nobody knows: 0xc0000003"],
+            [
+                "may ask: 0xc0000002, its number false, its maker false",
+                "may ask: 0x0, its number true, its maker true",
+            ],
+            [
+                "a little: 0xc0000002, its number false, its maker false",
+                "a little: 0x0, its number true, its maker true",
+            ],
+            ["only wait: 0xc0000002", "only wait: 0xc0000022"],
+            [
+                "after its end: no, error 87, for Node 0\r\n",
+                "after its end: yes, error 777, its code is 5, a wait says 0, for Node 1\r\n  end it by its number: 0 error 5\r\n",
+            ],
+            ["the same as before: false", "the same as before: true"],
+            [
+                "after its end: no, error 87, for Node 0\r\n",
+                "after its end: yes, error 777, its code is 7, a wait says 0, for Node 1\r\n  end it by its number: 0 error 5\r\n",
+            ],
+            [
+                "of itself 0xc0000002, and stands at 0",
+                "of itself 0x0, and stands at 7",
+            ],
+        ],
+    )
+}
+/// Nobody has shared memory here, and no name is looked at.
+#[test]
+fn nobody_has_shared_memory_as_on_windows() {
+    node_goes_on_as_on_windows(
+        "m",
+        &[
+            [
+                "without letters: there false, error 2",
+                "without letters: there false, error 6",
+            ],
+            [
+                "no name: there false, error 2",
+                "no name: there false, error 87",
+            ],
+            [
+                "with a backslash: there false, error 2",
+                "with a backslash: there false, error 3",
+            ],
+            [
+                "has the name: there false, error 2",
+                "has the name: there false, error 6",
+            ],
+        ],
+    )
+}
+/// The words are our own, so how many there are doesn't count, nor what they end with before the point. These questions don't count either: words that nobody has written here,
+/// room that is exactly right for Windows' words, and the second question about another language.
+#[test]
+fn the_words_for_an_error_come_in_bytes_as_on_windows() {
+    alone(|| {
+        let counts = |line: &&str| {
+            let without = [
+                "in English, error 1813:",
+                "with room for ",
+                "the words for error 193 ",
+                "in a language that nobody has, error 9999:",
+                "in a block, in German,",
+            ];
+            !without.iter().any(|its| line.starts_with(its))
+        };
+        // Each number that says how long the words are, and the letter before their point.
+        let without_lengths = |line: &str| {
+            let (question, answer) = line.split_once(": ").expect("an answer");
+            let mut words: Vec<_> = answer.split(' ').collect();
+            for nth in 0..words.len() {
+                let is_a_length = words.get(nth + 1) == Some(&"bytes,")
+                    || nth > 0 && (words[nth - 1] == "zero" || words[nth - 1] == "W:")
+                    || words[nth].starts_with('[') && line.starts_with("on one line");
+                if is_a_length {
+                    words[nth] = "?"
+                }
+            }
+            format!("{question}: {}", words.join(" "))
+        };
+        // From here on the program brings the text itself, and nobody has written that.
+        let of = |all: &str| {
+            let (its, _) = all.split_once("a number put in:").expect("its own texts");
+            its.lines()
+                .filter(counts)
+                .map(without_lengths)
+                .collect::<Vec<_>>()
+        };
+        let machine = machine(2);
+        let its = run(&machine, with_a_word(&NODE_AGAIN, "w"));
+        assert_eq!((its.end.how, its.end.code), (How::Exited, 0));
+        nothing_is_left(machine);
+        let ours = String::from_utf8(its.stdout.bytes).expect("a text");
+        let theirs = part_of("node_again", &ABOUT_NODE_AGAIN, "w");
+        assert_eq!(of(&ours), of(&theirs), "it isn't as on Windows");
     })
 }

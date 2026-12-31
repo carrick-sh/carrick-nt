@@ -59,7 +59,10 @@ pub unsafe extern "system" fn MultiByteToWideChar(
         ask.and_then(|ask| ask.widens(units(from, ask.length), |at, unit| gives(to.add(at), unit))),
     )
 }
-/// "For the CP_UTF7 and CP_UTF8 settings for CodePage, this parameter must be set to NULL" stands there for each of the last two.
+/// UTF-8 can write every letter but half of a pair, and that one becomes U+FFFD, whatever letter the program wants instead (`node_again.json`). Microsoft's page says that a
+/// program may pass neither of the last two for UTF-8, and Windows takes both.
+///
+/// Who calls it: the C++ library in `node.exe` v26.15.1, for each path that becomes a text. It passes a place for "was a letter replaced".
 ///
 /// Citations:
 /// - Microsoft Learn: WideCharToMultiByte function
@@ -74,18 +77,22 @@ pub unsafe extern "system" fn WideCharToMultiByte(
     len: i32,
     to: *mut u8,
     room: i32,
-    instead: GuestVa,
-    was_instead: GuestVa,
+    _instead: GuestVa,
+    was_instead: *mut i32,
 ) -> i32 {
-    if instead != GuestVa::NULL || was_instead != GuestVa::NULL {
-        return or_none(Err(Win32Error::INVALID_PARAMETER));
-    }
     let ask = places(from, to, room).and_then(|()| Rewrite::of(Into::Narrow, page, how, len, room));
-    or_none(
-        ask.and_then(|ask| {
-            ask.narrows(units(from, ask.length), |at, byte| gives(to.add(at), byte))
-        }),
-    )
+    or_none(ask.and_then(|ask| {
+        let says = |its: bool| {
+            if !was_instead.is_null() {
+                gives(was_instead, its.into())
+            }
+        };
+        ask.narrows(
+            units(from, ask.length),
+            |at, byte| gives(to.add(at), byte),
+            says,
+        )
+    }))
 }
 /// Citations:
 /// - Microsoft Learn: GetACP function

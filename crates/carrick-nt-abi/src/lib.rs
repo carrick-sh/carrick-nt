@@ -45,7 +45,7 @@ pub use machine::{
 };
 pub use memory::{
     BadProtection, IoCounters, MemoryCounters, MemoryInformation, MemoryStatus, MoreMemoryCounters,
-    PageKind, ProcessUse, Protection,
+    PageKind, ProcessBasics, ProcessUse, Protection,
 };
 pub use name::{BadName, MachineName};
 pub use pipe::{NewNamedPipe, PipeRights};

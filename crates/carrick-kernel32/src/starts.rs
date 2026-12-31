@@ -93,9 +93,11 @@ pub unsafe extern "system" fn GetCommandLineA() -> *const u8 {
     if before != 0 {
         return before as *const u8;
     }
-    let (wide, none) = (GetCommandLineW(), GuestVa::NULL);
-    let into =
-        |to: *mut u8, room| WideCharToMultiByte(OF_THE_SYSTEM, 0, wide, -1, to, room, none, none);
+    let wide = GetCommandLineW();
+    let into = |to: *mut u8, room| {
+        let (instead, was) = (GuestVa::NULL, core::ptr::null_mut());
+        WideCharToMultiByte(OF_THE_SYSTEM, 0, wide, -1, to, room, instead, was)
+    };
     let error = crate::GetLastError();
     let len = into(core::ptr::null_mut(), 0);
     let bytes = u64::try_from(len).unwrap_or(0);

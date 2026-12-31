@@ -79,6 +79,12 @@ impl<S: Sys> Numbers<S> {
     pub(crate) fn is_empty(&self) -> bool {
         self.taken.up_to(&ThreadNr::LAST).is_none()
     }
+    /// Whether somebody has it, for a mistake that tells.
+    ///
+    /// Bare: a number, as a program says it.
+    pub(crate) fn has(&self, number: u32) -> bool {
+        ThreadNr::of(number).is_some_and(|its| self.taken.get(&its).is_some())
+    }
     /// Its memory goes after the hold.
     #[must_use = "it's dropped after the hold"]
     pub(crate) fn back(&mut self, number: ThreadNr) -> Option<NumberRoom<S>> {

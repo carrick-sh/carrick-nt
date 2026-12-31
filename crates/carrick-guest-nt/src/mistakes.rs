@@ -118,6 +118,20 @@ carrick_wire::mistakes! {
     ACodeComesBeforeTheEnd => ["carrick-guest-nt waits::tests::nobody_hears_a_code_before_the_end" says "it's still there"];
     /// Everybody who waits for an event comes back, though each time that it's set is for one.
     AnEventLetsEveryoneGo => ["carrick-guest-nt waits::events::an_event_lets_one_go" says "how many came"];
+    /// A mutex is free, and its gate takes it for one that lets nobody go.
+    NobodyHearsOfAFreeMutex => ["carrick-guest-nt mutexes::tests::who_waits_for_a_mutex_gets_it_when_its_owner_ends" says "I2: somebody waits for what is there"];
+    /// A thread names a mutex twice in one wait and gets it, and is still in the queue.
+    WhoeverNamesItTwiceWaitsTwice => ["carrick-guest-nt mutexes::tests::a_mutex_may_be_named_twice_in_one_wait" says "I2: somebody waits for what is there"];
+    /// All that somebody gives a semaphore comes in one hold, however much it is.
+    AGiftComesAtOnce => ["carrick-guest-nt waits::model::two_give_while_somebody_comes" says "too many go in one hold"];
+    /// Somebody gives a semaphore more while a part of the last gift is still coming, and that part is lost.
+    AGiftEndsTheLastOne => ["carrick-guest-nt waits::model::a_gift_on_its_way_counts" says "Ok(0), Ok(0)"];
+    /// A thread is killed while it gives a semaphore more, and the rest never comes.
+    AKilledGiverKeepsTheRest => ["carrick-guest-nt waits::model::a_killed_thread_gives_all_of_it" says "some never came"];
+    /// A thread was let go and looks at the semaphore again. The rest is still coming, and it hears that there is none.
+    NobodyHelpsAGiver => ["carrick-guest-nt waits::model::whoever_was_let_go_finds_the_rest" says "the second one is missing"];
+    /// A semaphore lets one more through, and its gate takes it for one that lets nobody go.
+    TheLastOneIsForNobody => ["carrick-guest-nt waits::events::a_semaphore_asks_only_whom_it_lets_go" says "I2: somebody waits for what is there"];
     /// A semaphore lets everybody through, however many it was made for.
     ASemaphoreCountsNobody => ["carrick-guest-nt waits::events::a_semaphore_lets_so_many_go" says "it has let more go"];
     /// A program wants a semaphore that can't be, and gets one.
@@ -492,10 +506,14 @@ carrick_wire::mistakes! {
     AnEndTakesTimeBack => ["carrick-guest-nt life::tests::a_thread_never_loses_time_that_was_told" says "nothing is taken back"];
     /// A thread has ended, and nobody can say when.
     AnEndedThreadStillRuns => ["carrick-nt a_threads_times_are_its_own" says "it has ended"];
-    /// A program finds one by its number that it hasn't started.
-    EverybodyIsFound => ["carrick-nt a_program_opens_only_what_it_has_started" says "its maker"];
+    /// A program asks for the number of one in another container, and hears that somebody has it.
+    AnotherSessionsProgramIsRefused => ["carrick-nt a_program_of_another_container_isnt_there" says "somebody has the number"];
+    /// A program finds nobody by a number that is a little larger than another program's.
+    EveryBitOfANumberCounts => ["carrick-nt a_program_opens_each_one_of_its_container" says "the lowest bits don't count"];
+    /// A program asks who has started it, and hears that nobody in the machine has.
+    EveryProgramComesFromOutside => ["carrick-nt a_program_opens_each_one_of_its_container" says "who has started it"];
     /// A program is over, and another one still finds it by its number.
-    AnEndedProgramIsFound => ["carrick-nt a_program_opens_only_what_it_has_started" says "it's over"];
+    AnEndedProgramIsFound => ["carrick-nt a_program_opens_each_one_of_its_container" says "it's over"];
     /// Whoever has a handle of a thread only to change it asks how urgent the thread is.
     EveryHandleAsksAThread => ["carrick-nt what_node_asks_next_is_as_on_windows" says "it isn't as on Windows"];
     /// Whoever has a handle of a thread only to look at it changes how urgent the thread is.

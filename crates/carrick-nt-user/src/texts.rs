@@ -108,18 +108,20 @@ impl Rewrite {
             }
             Ok(letter.len_utf16())
         })
+        .0
     }
-    /// The same in the other direction.
+    /// The same in the other direction. `says` hears whether a letter was replaced, but only once the whole text has been through, also if a damaged letter is an error then (`node_again.json`).
     ///
     /// Bare: as above.
     pub fn narrows(
         self,
         text: impl Iterator<Item = u16>,
         mut to: impl FnMut(usize, u8),
+        says: impl FnOnce(bool),
     ) -> Result<i32, Win32Error> {
         let letters = char::decode_utf16(text).map(Result::ok);
         // A letter comes whole or not at all.
-        self.each(letters, |letter, at| {
+        let (count, was_replaced) = self.each(letters, |letter, at| {
             let mut bytes = [0; 4];
             let its = letter.encode_utf8(&mut bytes);
             let end = at.saturating_add(its.len());
@@ -133,29 +135,36 @@ impl Rewrite {
                 }
             }
             if fits { Ok(its.len()) } else { Err(0) }
-        })
+        });
+        if let Some(was_replaced) = was_replaced {
+            says(was_replaced && !wrong!(NoLetterIsReplaced))
+        }
+        count
     }
-    /// `puts` says how many units a letter has, or that there is no room.
+    /// `puts` says how many units a letter has, or that there is no room. Gives back also whether a letter was damaged, unless the room has ended before.
     fn each(
         self,
         letters: impl Iterator<Item = Option<char>>,
         mut puts: impl FnMut(char, usize) -> Result<usize, usize>,
-    ) -> Result<i32, Win32Error> {
+    ) -> (Result<i32, Win32Error>, Option<bool>) {
         let (mut count, mut is_damaged) = (0usize, false);
         for letter in letters {
             is_damaged |= letter.is_none();
-            let len = puts(letter.unwrap_or(DAMAGED), count);
-            count = count.saturating_add(len.map_err(|_| Win32Error::INSUFFICIENT_BUFFER)?);
+            let Ok(len) = puts(letter.unwrap_or(DAMAGED), count) else {
+                return (Err(Win32Error::INSUFFICIENT_BUFFER), None);
+            };
+            count = count.saturating_add(len);
         }
         // All of it has been written by then.
-        if is_damaged && self.strict && !wrong!(ADamagedTextIsFine) {
-            return Err(Win32Error::NO_UNICODE_TRANSLATION);
-        }
-        // A program gets an `int`, and three bytes for each unit of a long text are more than that can say.
-        if wrong!(ACountMayBeNegative) {
-            return Ok(low_half(count as u64).cast_signed());
-        }
-        i32::try_from(count).map_err(|_| Win32Error::INVALID_PARAMETER)
+        let count = if is_damaged && self.strict && !wrong!(ADamagedTextIsFine) {
+            Err(Win32Error::NO_UNICODE_TRANSLATION)
+        } else if wrong!(ACountMayBeNegative) {
+            Ok(low_half(count as u64).cast_signed())
+        } else {
+            // A program gets an `int`, and three bytes for each unit of a long text are more than that can say.
+            i32::try_from(count).map_err(|_| Win32Error::INVALID_PARAMETER)
+        };
+        (count, Some(is_damaged))
     }
 }
 

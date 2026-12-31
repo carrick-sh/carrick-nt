@@ -879,6 +879,12 @@ pub const NODE_PIPES: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/node_pipes",
     kind: Kind::Program,
 };
+/// What Node still needs of texts, of the words for an error in bytes, of programs by their numbers, and of shared memory that nobody has made.
+pub const NODE_AGAIN: Kept = Kept {
+    file: "node_again.exe",
+    package: "crates/carrick-conformance-nt/fixtures/node_again",
+    kind: Kind::Program,
+};
 /// Our own, for registered waits: what [`CHILD_ENDS`] asks behind the point where it stops here.
 pub const WAITS_CALLED: Kept = Kept {
     file: "waits_called.exe",
@@ -931,10 +937,11 @@ pub const TIME_RULES: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/time_rules",
     kind: Kind::Program,
 };
-pub const ALL: [Kept; 137] = [
+pub const ALL: [Kept; 138] = [
     TIME_RULES,
     RENAME_RULES,
     OPEN_RULES,
+    NODE_AGAIN,
     CHILD_ENDS,
     NODE_PIPES,
     START_INFO,
