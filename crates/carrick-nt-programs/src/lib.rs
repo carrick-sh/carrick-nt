@@ -823,13 +823,20 @@ pub const NODE_REGISTRY: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/node_registry",
     kind: Kind::Program,
 };
+/// How long each processor has worked, what the registry says of one, and where Windows' own libraries lie.
+pub const NODE_CPUS: Kept = Kept {
+    file: "node_cpus.exe",
+    package: "crates/carrick-conformance-nt/fixtures/node_cpus",
+    kind: Kind::Program,
+};
 /// What the machine is called, what calls for sockets say to somebody without one, and which addresses belong to `localhost`.
 pub const NODE_NAMES: Kept = Kept {
     file: "node_names.exe",
     package: "crates/carrick-conformance-nt/fixtures/node_names",
     kind: Kind::Program,
 };
-pub const ALL: [Kept; 122] = [
+pub const ALL: [Kept; 123] = [
+    NODE_CPUS,
     NODE_NAMES,
     NODE_MORE,
     NODE_REGISTRY,
