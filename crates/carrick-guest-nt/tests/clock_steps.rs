@@ -78,7 +78,7 @@ unsafe impl Platform for Counts {
     unsafe fn queue(_: *const (), _: &mut At<'_, Drain>) {
         unreachable!("nobody sleeps")
     }
-    fn pauses_in_a_wait(_: &mut At<'_, Top>) {}
+    fn pauses_in_a_wait(_: &mut At<'_, ChangeL>) {}
     fn nudge(_: &()) {
         unreachable!("nobody sleeps")
     }
@@ -140,7 +140,17 @@ fn steps(what: &str, does: impl FnOnce()) -> u32 {
     println!("{what}: {taken} steps");
     taken
 }
-/// The longest hold with so many timers in one clock.
+/// What the core's own check takes at the end of a hold: it compares a clock's queue with its tree, place by place, and is only in builds with
+/// debug assertions (`Inner::audit` in `carrick-sync`). So this is a hold that changes nothing, with the queue as the one before has left it. Without
+/// that check nothing is taken off.
+fn of_the_check(clock: &Timers<Counts>) -> u32 {
+    let nobodys = Timer { node: Node::new() };
+    let nothing = steps("nothing changes", || {
+        assert!(clock.withdraw(&mut top(), &nobodys.node).is_none())
+    });
+    if cfg!(debug_assertions) { nothing } else { 0 }
+}
+/// The longest hold with so many timers in one clock, without the core's check.
 fn longest(timers: u32) -> u32 {
     let clock = Timers::<Counts>::new(Clock::new(Ticks(0)));
     let joins = |timer: &Shared, at| {
@@ -159,9 +169,18 @@ fn longest(timers: u32) -> u32 {
         assert!(clock.withdraw(&mut top(), &last.node).is_none());
         joins(last, 2)
     });
-    let come = steps("all come", || {
-        assert_eq!(clock.tick(&mut top(), Ticks(3)), None)
-    });
+    // Two holds, and each has its check.
+    let check = of_the_check(&clock);
+    let again = again.saturating_sub(check.saturating_mul(2));
+    assert!(again > 0, "the check is all that it does");
+    // The clock lets so many go in one hold, and says that there's a rest.
+    let mut come = 0;
+    let mut next = NextTime::ARest;
+    while next == NextTime::ARest {
+        let some = steps("some come", || next = clock.tick(&mut top(), Ticks(3)));
+        come = come.max(some.saturating_sub(of_the_check(&clock)))
+    }
+    assert_eq!(next, NextTime::Nobody, "each of them has come");
     LIST.with(|list| list.run(&mut top().lend()));
     again.max(come)
 }
