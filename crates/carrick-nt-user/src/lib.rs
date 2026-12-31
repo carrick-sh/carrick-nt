@@ -74,7 +74,7 @@ pub use own_data::{
     AboveStack, Ends, Hears, IfItFails, LateData, Reason, Room, Whose, if_it_fails, third, turns,
     turns_at_the_end,
 };
-pub use path::{DRIVE_LETTER, LONGEST_PATH, Spot, Wants, WholePath, is_a_name};
+pub use path::{DRIVE_LETTER, LONGEST_PATH, Spot, Wants, WholePath, is_a_name, names_no_folder};
 pub use process::{
     ControlHandlers, CpuSays, ErrorMode, Reports, can, guarantee, hides, is_a_code_page, shows,
 };

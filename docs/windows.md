@@ -375,20 +375,18 @@ We chose these, and real Windows may do something else.
 - If the function of `InitOnceExecuteOnce` says with `InitOnceComplete` that the work has failed, and then returns that it has failed, the program ends, as it does if the two say different things (`late_wakes-failed.json`, `late_wakes-denies.json`). Nobody has asked Windows what it does if both say the same.
 - If the function of `InitOnceExecuteOnce` gives a result whose lowest two bits aren't zero, the call says no with error 87, and the next thread may do the work.
 - A thread that leaves a critical section that it hasn't entered takes one entry away from whoever has it. If that was the last one, the section is free. Microsoft's page only says that this is an error.
-
-- **`CompareStringOrdinal`** (`node_small.exe` asks, and there is no recording yet):
-  - Which letters are the same but for their size comes from the table that names of files have too, and that one is Rust's. Microsoft's page speaks of "the operating system uppercase table", and Windows' may have other letters in it, above all for scripts that Unicode has got lately. So `ı` and `I` are two letters here, as they are in names of files (`file_rules.json`), and so are both halves of a letter of two units.
-  - A length below 0 other than -1 is error 87, and so is null, also with the length 0.
-  - The zero behind a text of the length -1 isn't a part of it. So a text that has it with its length comes behind one that hasn't.
 - `GetTickCount64` goes on in steps of one millisecond. Microsoft's page speaks of 10 to 16. It begins with 0 when the machine starts, and all programs of a machine see the same count.
-- `GetTickCount64`, `GetSystemTime` and `GetLocalTime` leave the last error as it was. A place for the time that isn't there gives an exception.
-- A new program's folder can be named with two backslashes at its end, as `C:` alone or with a name right behind that, and with a point or a space behind its name, as for `SetCurrentDirectoryW`. A single space means the maker's own folder. A name that can't be, `NUL`, and a file with a backslash behind it are error 267. `start_rules.json` has the other names.
+- `GetSystemTime` and `GetLocalTime` give an exception if there is no place for the time.
+- `SetCurrentDirectoryW` refuses a name that is one space with error 123, as `CreateProcessW` does for a new program's folder (`node_small.json`). Several spaces are the same as one for both.
 
 ## Windows has answered, and we differ
 No program on our way needs one of these. The libraries of Go and Rust use none of them. Nobody has looked through Node and Chrome for them yet. A test names each line that differs (`windows.rs`).
 
 **Texts** (`text_rules.json`)
 - `WideCharToMultiByte` refuses a program's own letter for what can't be written, with error 87. Windows takes it, and says that it wasn't used.
+
+**Which letters are the same but for their size** (`node_small.json`)
+- `CompareStringOrdinal` and names of files take this from Rust's table, which follows a new Unicode. Windows' table is older, and it has some pairs that Rust writes with two letters. So rare letters differ, above all those of scripts that have got two sizes lately: Georgian and Cherokee, for example. The recording names each stretch of letters where that is so, with the neighbours next to it. We build no table of our own for that, because no program on our way needs one.
 
 **Mutexes** (`mutex_edges.json`)
 - A name can have 259 letters, its beginning included. A longer one is refused with error 206, and never cut. Windows takes 40,000.

@@ -287,6 +287,13 @@ fn without_one_point(name: &[u16]) -> &[u16] {
         _ => name,
     }
 }
+/// Whether somebody who should name a folder has named none: one space is as good as no letter (`node_small.json`).
+///
+/// Bare: a path in UTF-16, as a program has said it.
+pub fn names_no_folder(said: &[u16]) -> bool {
+    let blank = |unit: &u16| *unit == SPACE && !wrong!(ASpaceIsAFolder);
+    said.iter().all(blank)
+}
 /// Whether a file could have this name. "Naming Files, Paths, and Namespaces" has the letters that none can have.
 ///
 /// Bare: a name in UTF-16.

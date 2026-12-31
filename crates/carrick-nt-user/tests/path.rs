@@ -1,6 +1,6 @@
 //! From what a program says to a whole path. `file_opens.json` has what real Windows says to some of these.
 use carrick_nt_abi::Win32Error;
-use carrick_nt_user::{Spot, Wants, WholePath};
+use carrick_nt_user::{Spot, Wants, WholePath, names_no_folder};
 
 fn units(text: &str) -> Vec<u16> {
     text.encode_utf16().collect()
@@ -110,6 +110,19 @@ fn a_path_has_a_place_or_an_error() {
     let long = long(300);
     for rest in [r"a\..\b", r"a\b\", "a. ", "", &long] {
         assert_eq!(place(&format!(r"\\?\C:\{rest}")), Ok(Some(rest.to_owned())));
+    }
+}
+/// `node_small.json` has one space, and `start_rules.json` no letter at all.
+#[test]
+fn a_space_names_no_folder() {
+    for said in ["", " "] {
+        assert!(
+            names_no_folder(&units(said)),
+            "nobody has named one: {said:?}"
+        );
+    }
+    for said in [".", " a", "a ", r"\ "] {
+        assert!(!names_no_folder(&units(said)), "{said:?} is a name");
     }
 }
 /// `null_device.json`: what `GetFileAttributesW` says, and `GetFileAttributesExW`.

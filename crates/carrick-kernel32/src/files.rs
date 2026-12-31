@@ -11,8 +11,8 @@ use carrick_nt_abi::{
     Win32Error,
 };
 use carrick_nt_user::{
-    fits, fits_pattern, its_ending, may_lie_beside, Opening, Spot, Wants, WholePath, LONGEST_PATH,
-    SYSTEM_FOLDER,
+    fits, fits_pattern, its_ending, may_lie_beside, names_no_folder, Opening, Spot, Wants,
+    WholePath, LONGEST_PATH, SYSTEM_FOLDER,
 };
 
 #[link(name = "ntdll", kind = "raw-dylib")]
@@ -702,12 +702,12 @@ unsafe fn with_folder<R>(
         })
     })
 }
-/// The same, and no name isn't one: 123, where other calls say 3 (`pipes_and_words.json`, `start_rules.json`).
+/// The same, and no name isn't one, nor is a space: 123, where other calls say 3 (`pipes_and_words.json`, `start_rules.json`).
 unsafe fn with_named_folder<R>(
     name: &[u16],
     then: impl FnOnce(&[u16]) -> Result<R, Win32Error>,
 ) -> Result<R, Win32Error> {
-    if name.is_empty() {
+    if names_no_folder(name) {
         return Err(Win32Error::INVALID_NAME);
     }
     with_folder(name, then)
@@ -726,7 +726,7 @@ pub unsafe fn finds_folder(
         len as usize
     } else {
         let name = text(name);
-        if name.is_empty() {
+        if names_no_folder(name) {
             return Err(Win32Error::INVALID_NAME);
         }
         let its = with_folder(name, |below| {

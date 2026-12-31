@@ -10,12 +10,12 @@ use carrick_conformance_nt::{
         ENDS_BELOW, ENVIRONMENT_RULES, EXCEPTIONS, FAULTS, FILE_OPENS, FIRST_CALLS, HANDLER_EDGES,
         HANDLER_ENDS, HANDLER_LOOKS, HANDLER_RULES, HEAP_RULES, HELLO_CONSOLE, Kept, LAST_WORDS,
         LATE_WAKES, LEFT_BEHIND, LEFT_TO_RUN, LEFT_TWICE, LIBRARY_NAMES, LIST_FAILS, LOCAL_BLOCKS,
-        MEMORY_PAGES, MORE_ANSWERS, MUTEX_EDGES, NODE_PRINTS, NODE_READS, NODE_SPENDS, NULL_DEVICE,
-        ODD_UNWINDS, ONE_AT_A_TIME, OWN_CODE, PIPE_RULES, PIPES_AND_WORDS, RETURNS, RUNTIME_CALLS,
-        RUST_ASKS, RUST_NAMES, SECTION_WAITS, SLOT_ENDS, SLOT_EXITS, SLOT_FREES, SLOT_LEAVES,
-        SLOT_OTHERS, SLOT_SETS, SMALL_ANSWERS, START_STATE, STEP_EDGES, TEXT_FLAGS, TEXT_RULES,
-        THREAD_RULES, THREAD_STOPS, TIMER_RULES, TLS_RULES, UNWINDING, WHAT_FOLLOWS, WIDE_EXIT,
-        WINSOCK_START, WRITE_EDGES, WRITE_PARTIAL, WRITE_TO_PIPES, root,
+        MEMORY_PAGES, MORE_ANSWERS, MUTEX_EDGES, NODE_PRINTS, NODE_READS, NODE_SMALL, NODE_SPENDS,
+        NULL_DEVICE, ODD_UNWINDS, ONE_AT_A_TIME, OWN_CODE, PIPE_RULES, PIPES_AND_WORDS, RETURNS,
+        RUNTIME_CALLS, RUST_ASKS, RUST_NAMES, SECTION_WAITS, SLOT_ENDS, SLOT_EXITS, SLOT_FREES,
+        SLOT_LEAVES, SLOT_OTHERS, SLOT_SETS, SMALL_ANSWERS, START_STATE, STEP_EDGES, TEXT_FLAGS,
+        TEXT_RULES, THREAD_RULES, THREAD_STOPS, TIMER_RULES, TLS_RULES, UNWINDING, WHAT_FOLLOWS,
+        WIDE_EXIT, WINSOCK_START, WRITE_EDGES, WRITE_PARTIAL, WRITE_TO_PIPES, root,
     },
     receipt::OracleReceipt,
 };
@@ -1773,4 +1773,58 @@ fn a_new_program_gets_the_handles_that_windows_gives() {
         ],
     ];
     differs(&CHILD_LISTS, "child_lists", ALL_OF_THEM, COPIES_ARENT_MADE)
+}
+/// Which text comes first, how long the machine has run, what time it is, and where a new program begins.
+///
+/// The program looks at all letters and names those that aren't as our rule says. Ours are, so it names none here, and what it names on Windows is the
+/// difference on purpose. `docs/windows.md` has the reason.
+#[test]
+fn small_functions_answer_as_on_windows() {
+    const LETTERS_DIFFER: Exceptions = &[
+        [
+            "1fb3 and 1fbc: 1 error 777, whatever the size of its letters: 1 ",
+            "1fb3 and 1fbc: 1 error 777, whatever the size of its letters: 2 ",
+        ],
+        [
+            "10d0 and 1c90: 1 error 777, whatever the size of its letters: 2 ",
+            "10d0 and 1c90: 1 error 777, whatever the size of its letters: 1 ",
+        ],
+        [
+            "ab70 and 13a0: 3 error 777, whatever the size of its letters: 2 ",
+            "ab70 and 13a0: 3 error 777, whatever the size of its letters: 3 ",
+        ],
+    ];
+    const BEFORE: &str = "letters that aren't as our rule says, and their neighbours\r\n";
+    const BEHIND: &str = "  that's all of them\r\n";
+    alone(|| {
+        let theirs = recorded("node_small").execution.stdout_raw;
+        let theirs = but_for(theirs.as_bytes(), LETTERS_DIFFER);
+        let theirs = String::from_utf8(theirs).expect("a text");
+        let (before, rest) = theirs.split_once(BEFORE).expect("it asks about letters");
+        let (letters, behind) = rest.split_once(BEHIND).expect("and comes to their end");
+        let of_letters =
+            |line: &str| line.contains(": the same as ") || line.contains(" only itself");
+        assert!(letters.lines().all(of_letters), "nothing else is left out");
+        // The program makes its folder itself on Windows. Here it's there already.
+        let mut files = Folder::default();
+        for path in ["here.txt", "folder/inner/here.txt"] {
+            let path = format!("temp/carrick_node_small/{path}");
+            files.file(&path, b"".as_slice()).expect("a name");
+        }
+        let program = Program::with_files(&NODE_SMALL.read(), &files).expect("a program");
+        let told = Parameters {
+            command_line: "node_small.exe".into(),
+            environment: ["TEMP", "TMP"]
+                .map(|name| (name.into(), r"C:\temp".into()))
+                .into(),
+            ..Parameters::default()
+        };
+        let machine = machine(1);
+        let its = run(&machine, program.launch(&told).expect("a launch"));
+        let ours = String::from_utf8(its.stdout.bytes).expect("a text");
+        let theirs = format!("{before}{BEFORE}{BEHIND}{behind}");
+        assert_eq!(ours, theirs, "it isn't as on Windows");
+        assert_eq!((its.end.how, its.end.code), (How::Exited, 0));
+        nothing_is_left(machine);
+    })
 }

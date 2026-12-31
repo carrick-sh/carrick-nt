@@ -2,7 +2,7 @@
 use crate::BadProgram;
 use carrick_arch::PAGE;
 use carrick_nt_payload::{DRIVE, PROGRAM};
-use carrick_nt_user::{LONGEST_PATH, Spot, WholePath, is_a_name, large_name};
+use carrick_nt_user::{LONGEST_PATH, Spot, WholePath, is_a_name, large_name, names_no_folder};
 use carrick_wire::{
     WallTime, bytes_of,
     image::{Facts, Name, NameNr, NodeNr, OwnerBytes, PackedHead, PackedName, PackedNode, Sizes},
@@ -148,6 +148,9 @@ impl Folders {
     pub(crate) fn begins_in(&self, path: &str) -> Option<Vec<u16>> {
         const DRIVE: usize = r"C:\".len();
         let said: Vec<u16> = path.encode_utf16().collect();
+        if names_no_folder(&said) {
+            return None;
+        }
         let whole = WholePath::of(&said, &[])?;
         let mut below: Vec<u16> = match whole.place().ok()? {
             Spot::Made => {

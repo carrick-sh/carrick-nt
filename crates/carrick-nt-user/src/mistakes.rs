@@ -226,6 +226,8 @@ carrick_wire::mistakes! {
     NoFlagsAreFlags => ["carrick-nt-user reports_begin_without_flags" says "nobody has set any"];
     /// A program asks for a file with a name that none can have, and only hears that it isn't there.
     AnyNameIsAName => ["carrick-nt-user a_path_has_a_place_or_an_error" says "no file can be called"];
+    /// A program names a space as the folder for a new one, and that one begins in the folder of its maker.
+    ASpaceIsAFolder => ["carrick-nt-user a_space_names_no_folder" says "nobody has named one"];
     /// `..` doesn't take back the name before it.
     TwoPointsAreSkipped => ["carrick-nt-user a_whole_path_has_no_points" says "the whole path of"];
     /// A program asks for `hello.txt.`, and it's another file than `hello.txt`.

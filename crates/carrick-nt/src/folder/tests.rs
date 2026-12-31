@@ -68,6 +68,7 @@ fn a_program_begins_only_in_a_folder() {
     let longer = format!(r"\\?\{deep}\n");
     for said in [
         "",
+        " ",
         "nobody",
         r"C:\nobody\Sub",
         r"C:\Sub\inner\x.txt",
