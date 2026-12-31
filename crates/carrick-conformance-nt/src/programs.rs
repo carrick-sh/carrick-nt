@@ -359,7 +359,7 @@ pub static RECORDINGS: [Recording; 255] = [
     plain("completion_port_threads", COMPLETION_PORT_THREADS),
 ];
 /// Programs that a person runs and reads, and why no recording of them can be the same twice.
-pub const NEVER_RECORDED: [(Kept, &str); 4] = [
+pub const NEVER_RECORDED: [(Kept, &str); 5] = [
     (
         IMAGE_ENDS,
         "it counts how a race in Windows' own loader ends, and says how long that took",
@@ -368,6 +368,10 @@ pub const NEVER_RECORDED: [(Kept, &str); 4] = [
     (
         WORDS_MEET,
         "it asks what our own library does with its memory",
+    ),
+    (
+        WAITS_CALLED,
+        "it asks our own kernel what `child_ends` has asked Windows already",
     ),
     (LAST_THREAD, "Windows says 0 in most runs, and 5 in some"),
 ];

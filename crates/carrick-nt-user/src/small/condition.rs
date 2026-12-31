@@ -41,6 +41,12 @@ impl<W: Word, K: Naps<W>> Holds for Shares<'_, W, K> {
         self.0.takes_shared(self.1)
     }
 }
+impl<W> Condition<W> {
+    /// The word has to be 0.
+    pub const fn new(word: W) -> Self {
+        Condition(word)
+    }
+}
 impl<W: Word> Condition<W> {
     /// `InitializeConditionVariable`. It needn't have been one before.
     pub fn is_made(&self) {
