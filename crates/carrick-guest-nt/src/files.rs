@@ -486,6 +486,7 @@ fn file_of<S: Sys>(its: Object<S>) -> Result<Ref<File<S>>, NtStatus> {
         | Object::Output(_)
         | Object::Waitable(..)
         | Object::Process(..)
+        | Object::Thread(..)
         | Object::Port(_)
         | Object::Nothing(_)
         | Object::ReadEnd(_)

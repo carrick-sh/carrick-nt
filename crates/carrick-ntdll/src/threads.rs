@@ -512,6 +512,23 @@ unsafe extern "system" fn carrick_set_priority(process: NtHandle, class: u32) ->
     let words = [process.as_u64(), class.into(), 0, 0];
     asks(NtServiceId::SetsPriority, words).0
 }
+/// `GetThreadPriority`: the number, as a program says it.
+#[no_mangle]
+unsafe extern "system" fn carrick_tell_thread_priority(thread: NtHandle, to: *mut i32) -> NtStatus {
+    let words = [thread.as_u64(), 0, 0, 0];
+    let (status, [its, _]) = asks(NtServiceId::TellsThreadPriority, words);
+    if status == NtStatus::STATUS_SUCCESS {
+        // SAFETY: as above.
+        unsafe { to.write(its as i32) }
+    }
+    status
+}
+/// `SetThreadPriority`.
+#[no_mangle]
+unsafe extern "system" fn carrick_set_thread_priority(thread: NtHandle, to: i32) -> NtStatus {
+    let words = [thread.as_u64(), (to as u32).into(), 0, 0];
+    asks(NtServiceId::SetsThreadPriority, words).0
+}
 /// `CreateIoCompletionPort` without a file.
 #[no_mangle]
 unsafe extern "system" fn carrick_make_port(to: *mut NtHandle) -> NtStatus {

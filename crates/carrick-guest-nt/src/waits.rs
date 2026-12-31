@@ -156,9 +156,9 @@ impl<S: Sys> State for Signal<S> {
         Got::Done
     }
 }
-/// How urgent a program is. Its object has it, so whoever has a handle can ask and say it. Nobody else ever looks at it.
-struct Urgency(PriorityClass);
-impl Law for Urgency {
+/// How urgent a program or a thread is. Its object has it, so whoever has a handle can ask and say it. Nobody else ever looks at it.
+pub(crate) struct Urgency<T>(pub(crate) T);
+impl<T> Law for Urgency<T> {
     /// Nobody waits for it.
     fn settle<L: Level>(&mut self, _: &mut At<'_, L>) {}
 }
@@ -177,7 +177,7 @@ enum What<S: Sys> {
         Gate<Signal<S>, ObjectL, S>,
         #[expect(dead_code, reason = "it's dropped")] Ref<Share<S>>,
         ThreadNr,
-        Locked<Urgency, ObjectL, S>,
+        Locked<Urgency<PriorityClass>, ObjectL, S>,
     ),
     Event(Gate<Signal<S>, ObjectL, S>),
     Semaphore(Gate<Signal<S>, ObjectL, S>),
@@ -252,7 +252,7 @@ impl<S: Sys> Waitable<S> {
             | What::Mutex(_) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
         }
     }
-    fn urgency(&self) -> Result<&Locked<Urgency, ObjectL, S>, NtStatus> {
+    fn urgency(&self) -> Result<&Locked<Urgency<PriorityClass>, ObjectL, S>, NtStatus> {
         match &self.0 {
             What::Process(.., its) => Ok(its),
             What::Thread(..)

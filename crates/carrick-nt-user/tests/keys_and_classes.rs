@@ -1,6 +1,9 @@
-//! What a program hears of a registry that isn't there, a day as a count of time, and how urgent a program is (`node_registry.json`).
+//! What a program hears of a registry that isn't there, a day as a count of time, and how urgent a program and a thread are (`node_registry.json`,
+//! `node_more.json`).
 use carrick_nt_abi::{SystemTime, Win32Error};
-use carrick_nt_user::{KeyName, Letters, Opens, PriorityClass, file_time, opens_key, system_time};
+use carrick_nt_user::{
+    KeyName, Letters, Opens, PriorityClass, ThreadPriority, file_time, opens_key, system_time,
+};
 
 const BOTH: [Letters; 2] = [Letters::Narrow, Letters::Wide];
 fn refused(error: Win32Error) -> Opens {
@@ -59,6 +62,7 @@ fn a_keys_name_is_read_only_so_far() {
         (1, KeyName::Some),
         (255, KeyName::Some),
         (256, KeyName::Some),
+        (257, KeyName::TooLong),
         (300, KeyName::TooLong),
     ] {
         assert_eq!(of(&"n".repeat(letters)), expected, "{letters} letters")
@@ -181,5 +185,16 @@ fn only_a_patient_program_hands_its_class_on() {
     }
     for (_, its) in &CLASSES[3..] {
         assert_eq!(new(Some(*its)), PriorityClass::Normal, "as others")
+    }
+}
+#[test]
+fn a_number_is_a_threads_priority() {
+    let of = |says| ThreadPriority::of(says).map(ThreadPriority::number);
+    for its in [2, 1, 0, -1, -2, 15, -15] {
+        assert_eq!(of(its), Some(its))
+    }
+    assert_eq!([of(16), of(-16)], [Some(15), Some(-15)], "one step beyond");
+    for none in [3, -3, 7, -7, 14, -14, 17, -17, 100, i32::MAX, i32::MIN] {
+        assert_eq!(of(none), None, "{none}")
     }
 }

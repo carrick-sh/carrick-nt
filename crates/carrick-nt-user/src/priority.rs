@@ -1,4 +1,4 @@
-//! How urgent a program is. **Here that is only remembered:** the kernel under us has no priorities, so it changes nothing about who gets a CPU.
+//! How urgent a program or a thread is. **Here that is only remembered:** the kernel under us has no priorities, so it changes nothing about who gets a CPU.
 use carrick_wire::wrong;
 
 /// A "priority class". There is none for real time: a program needs a right for that, and without it Windows gives it [`High`](Self::High).
@@ -58,5 +58,31 @@ impl PriorityClass {
             Some(PriorityClass::Normal | PriorityClass::AboveNormal | PriorityClass::High)
             | None => PriorityClass::Normal,
         }
+    }
+}
+/// How urgent a thread is beside the others of its program, from "idle" to "time critical". All of it is as in `node_more.json`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ThreadPriority(i32);
+impl ThreadPriority {
+    /// `THREAD_PRIORITY_NORMAL`: each thread begins with it, however urgent its maker is.
+    pub const NORMAL: ThreadPriority = ThreadPriority(0);
+    /// `None` if a thread can't have it. One step beyond either end counts as that end.
+    ///
+    /// Bare: a number, as a program says it.
+    pub fn of(says: i32) -> Option<ThreadPriority> {
+        /// `THREAD_PRIORITY_IDLE` and `THREAD_PRIORITY_TIME_CRITICAL`.
+        const ENDS: [i32; 2] = [-15, 15];
+        let [least, most] = ENDS;
+        match says {
+            -2..=2 | -15 | 15 => Some(ThreadPriority(says)),
+            _ if wrong!(NothingIsBeyondTheEnds) => None,
+            -16 => Some(ThreadPriority(least)),
+            16 => Some(ThreadPriority(most)),
+            _ => None,
+        }
+    }
+    /// Bare: as a program reads it.
+    pub const fn number(self) -> i32 {
+        self.0
     }
 }
