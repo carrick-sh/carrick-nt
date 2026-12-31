@@ -799,7 +799,14 @@ pub const IPHLPAPI: Kept = Kept {
     package: "crates/carrick-iphlpapi",
     kind: Kind::Library,
 };
-pub const ALL: [Kept; 117] = [
+/// A key of the registry that isn't there, dates as counts of time, how long a thread has had a CPU, and how urgent a program is.
+pub const NODE_REGISTRY: Kept = Kept {
+    file: "node_registry.exe",
+    package: "crates/carrick-conformance-nt/fixtures/node_registry",
+    kind: Kind::Program,
+};
+pub const ALL: [Kept; 118] = [
+    NODE_REGISTRY,
     ADAPTERS,
     NODE_SMALL,
     LATE_GOES,

@@ -8,15 +8,17 @@
 use crate::{
     budget::{Amount, Budget, Full, Taken},
     door::{self, Early},
+    life::ThreadLife,
     nt::{Nt, NtThread},
     objects::{Handles, Object, Room},
+    programs::Programs,
     regs::{Call, NtRegs},
     stops::{Starts, Stops},
     threads::ThreadNr,
     waits::Waitable,
 };
 use carrick_arch::Arch;
-use carrick_kernel::Cx;
+use carrick_kernel::{Cx, Usage};
 use carrick_mem::{Bytes, Map, Pooled, Ref, Sys, TakeError, Transfer, Vacant};
 use carrick_nt_abi::{NtHandle, NtStatus};
 use carrick_sync::{At, Drain, Law, Level, Locked, MayAllocate, ObjectL, SignalsL, Top};
@@ -157,6 +159,8 @@ pub(crate) struct Itself<S: Sys> {
     pub(crate) number: ThreadNr,
     pub(crate) stops: Stops<S>,
     owns: Locked<Owns<S>, ObjectL, S>,
+    /// When it began and ended, and how long it has had a CPU.
+    pub(crate) life: Locked<ThreadLife<S>, ObjectL, S>,
 }
 impl<S: Sys> Itself<S> {
     pub(crate) fn new(number: ThreadNr, starts: Starts) -> Itself<S> {
@@ -164,7 +168,13 @@ impl<S: Sys> Itself<S> {
             number,
             stops: Stops::new(starts),
             owns: Locked::new(Owns(Map::default())),
+            life: Locked::new(ThreadLife::NotYet),
         }
+    }
+    /// How long it has had a CPU, until now. `None` after its end.
+    pub(crate) fn used(&self, at: &mut At<'_, Drain>) -> Option<Usage> {
+        let thread = self.life.with(at, |its, _| its.runs())?;
+        Some(thread.used(at))
     }
     /// For the thread itself: it has this mutex, and nobody has written that into its list yet.
     ///
@@ -324,6 +334,8 @@ impl<S: Sys> Law for Names<S> {
 /// They also share the room for whatever the kernel keeps for them. `docs/windows.md` has both numbers. They are our own.
 pub(crate) struct Session<S: Sys> {
     names: Locked<Names<S>, ObjectL, S>,
+    /// Those that have loaded, and haven't ended.
+    pub(crate) programs: Locked<Programs<S>, ObjectL, S>,
     /// For all records of all kinds, but for packets.
     pub(crate) records: Ref<Budget<S>>,
     /// For the packets that wait in all of its ports.
@@ -339,6 +351,7 @@ impl<S: Sys> Session<S> {
     ) -> Result<Ref<Session<S>>, TakeError> {
         let session = Session {
             names: Locked::new(Names(Map::default())),
+            programs: Locked::new(Programs::none()),
             records: Ref::new(at, &kind.budgets, Budget::new(MOST_RECORDS))?,
             packets: Ref::new(at, &kind.budgets, Budget::new(MOST_PACKETS))?,
         };

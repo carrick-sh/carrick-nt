@@ -10,6 +10,7 @@ use carrick_kernel::{Cx, Kinds, Used};
 use carrick_ladder::{alone::alone, fake_cpu::FakeCpu};
 use carrick_mem::{Ref, TakeError};
 use carrick_nt_abi::NtStatus;
+use carrick_nt_user::PriorityClass;
 use carrick_sync::{At, Top};
 use carrick_wire::{StartError, Ticks};
 use std::sync::Mutex;
@@ -45,7 +46,9 @@ impl Shared for Lives {
         let mut its = self.its.lock().expect("nobody failed");
         if *what == [BEGINS] {
             let among = plenty(&mut cx.at)?;
-            let (new, _) = self.nt.new_program(&mut cx.at, &among)?;
+            let (new, _) = self
+                .nt
+                .new_program(&mut cx.at, &among, PriorityClass::Normal)?;
             let early = used(cx, 1, 1);
             assert_eq!(
                 new.times(&mut cx.at, early),
@@ -100,4 +103,56 @@ fn a_programs_times_stay_after_its_end() {
         all.start(&[IS_OVER]);
         all.stop()
     })
+}
+
+struct Threads;
+impl Shared for Threads {
+    fn new(_: &Kinds<S>, _: &mut At<'_, Top>) -> Result<Self, TakeError> {
+        Ok(Threads)
+    }
+    /// The thread has counted for the last time, and before it says so, somebody else counts more and tells that.
+    fn does(&'static self, cx: &mut Cx<'_, S>, _: &[u8]) -> Result<(), StartError> {
+        let mut life = ThreadLife::NotYet;
+        assert_eq!(life.times(None), Err(NtStatus::STATUS_INVALID_HANDLE));
+        let its = ThreadLife::of(cx.kernel(), cx.thread().clone());
+        drop(core::mem::replace(&mut life, its));
+        let [last, more] = [used(cx, 3, 1), used(cx, 4, 2)];
+        let told = life.times(Some(more)).expect("it runs");
+        let cycles = 6 * MILLISECOND;
+        let times = ProgramTimes {
+            began: BEGAN,
+            ended: 0,
+            kernel: 20_000,
+            user: 40_000,
+        };
+        assert_eq!(told, ThreadTimes { times, cycles });
+        drop(life.ends(Some(last)));
+        assert!(life.runs().is_none(), "it's over");
+        let times = ProgramTimes {
+            ended: BEGAN,
+            ..times
+        };
+        for later in [None, Some(used(cx, 30, 10))] {
+            let its = life.times(later);
+            assert_eq!(
+                its,
+                Ok(ThreadTimes { times, cycles }),
+                "nothing is taken back"
+            )
+        }
+        Ok(())
+    }
+}
+#[test]
+fn a_thread_never_loses_time_that_was_told() {
+    alone(
+        "life::tests::a_thread_never_loses_time_that_was_told",
+        || {
+            let mut all = Processes::of::<Threads>(1);
+            all.stop_the_clock();
+            all.set_wall(WallTime(1_000_000_000));
+            all.start(&[BEGINS]);
+            all.stop()
+        },
+    )
 }

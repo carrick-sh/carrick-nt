@@ -3,7 +3,7 @@ use crate::{
     door::{Early, fifth, index_of, not_copied, probe_writable, says_status},
     files::File,
     nt::NtThread,
-    objects::{GoesAlong, MayEnd, Object, Room},
+    objects::{Allows, GoesAlong, Object, Room},
     regs::{Call, NtRegs},
 };
 use carrick_arch::{Arch, PAGE, Pages};
@@ -478,14 +478,14 @@ where
     let mut its = if handle == NtHandle::CURRENT_THREAD {
         Object::Waitable(me.object.clone(), None)
     } else if handle == NtHandle::CURRENT_PROCESS {
-        Object::Process(me.process.object.clone(), MayEnd::Yes)
+        Object::Process(me.process.object.clone(), Allows::ALL)
     } else {
         all.with(&mut cx.at, |all, _| all.get(handle))?
     };
-    // A port is closed with its handle, and nobody counts how many it has. Only for a program does a right make a difference.
+    // A port is closed with its handle, and nobody counts how many it has. Only for a program do rights make a difference.
     match &mut its {
         Object::Port(_) => return Err(Early::Unwritten),
-        Object::Process(_, may) if low_half(has_others) != 0 => *may = MayEnd::of(low_half(rights)),
+        Object::Process(_, may) if low_half(has_others) != 0 => *may = Allows::of(low_half(rights)),
         Object::Process(..) => {}
         Object::Input(_)
         | Object::Output(_)
@@ -514,26 +514,6 @@ pub(crate) fn mark_handle<S: Sys>(
     let [handle, along, ..] = call.first;
     let (handle, along) = (NtHandle::from_raw(handle), GoesAlong::of(low_half(along)));
     (me.process.handles).with(&mut cx.at, |all, _| all.mark(handle, along))?;
-    Ok(())
-}
-/// `OpenProcess`: a program's number, and what the handle has to be good for. A program finds only itself, because nobody can start another one
-/// yet.
-pub(crate) fn open_process<S: Sys>(
-    cx: &mut Cx<'_, S>,
-    me: &NtThread<S>,
-    call: &Call,
-) -> Result<(), Early>
-where
-    <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
-{
-    let [number, may, ..] = call.first.map(low_half);
-    if number != me.process.number.id() {
-        return Err(NtStatus::STATUS_INVALID_PARAMETER.into());
-    }
-    let its = Object::Process(me.process.object.clone(), MayEnd::of(may));
-    let room = Room::new(&mut cx.at, &me.process.session.records)?;
-    let handle = (me.process.handles).with(&mut cx.at, |all, _| all.add(room, its))?;
-    cx.regs().gives([handle.as_u64(), 0]);
     Ok(())
 }
 /// `GetExitCodeProcess` and `GetProcessId`: what a program has ended with, and its number.

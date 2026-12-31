@@ -259,6 +259,15 @@ record! {
         /// How long its own instructions have run.
         pub user: u64,
     }
+    /// Ours: the same for a thread, as `GetThreadTimes` and `QueryThreadCycleTime` give them.
+    ///
+    /// Bare: a number for the program.
+    #[derive(Default)]
+    pub struct ThreadTimes {
+        pub times: ProgramTimes,
+        /// The kernel's part and its own together, in ticks of the clock that the kernel counts by.
+        pub cycles: u64,
+    }
     /// Ours: what a program says to our kernel that starts another one ([`NtServiceId::StartsProgram`](crate::NtServiceId::StartsProgram)).
     ///
     /// The kernel believes nothing of it. Which file the new program is, which container it's in and what it may do isn't here: all of that is its

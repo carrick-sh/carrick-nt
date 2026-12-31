@@ -2,7 +2,7 @@
 use carrick_nt_abi::{MemoryStatus, ProcessUse, SystemTime, Win32Error};
 use carrick_nt_user::{
     Speaks, has_room, language, letters_of_place, memory_counters, memory_status, milliseconds,
-    opens_key, pipe_becomes, place_of_user, processors, system_time,
+    pipe_becomes, place_of_user, processors, system_time,
 };
 
 #[test]
@@ -68,16 +68,6 @@ fn everybody_speaks_one_language() {
         assert_eq!(has_room("en-US", room), expected, "room for {room}")
     }
     assert_eq!(has_room("", 1), Ok(1));
-}
-#[test]
-fn no_key_is_there() {
-    // `HKEY_LOCAL_MACHINE`, as Rust's headers have it and as C's do.
-    for parent in [0x8000_0002, 0xffff_ffff_8000_0002] {
-        assert_eq!(opens_key(parent), Win32Error::FILE_NOT_FOUND, "{parent:#x}")
-    }
-    for none in [0, 4, 0x8000_0007, 0x1_8000_0002, u64::MAX] {
-        assert_eq!(opens_key(none), Win32Error::INVALID_HANDLE, "no parent")
-    }
 }
 #[test]
 fn a_pipe_stays_as_it_is() {

@@ -511,4 +511,22 @@ carrick_wire::mistakes! {
     ALengthCanBeNowhere => ["carrick-nt-user a_wrong_question_about_adapters_is_refused" says "no place for the length"];
     /// A program asks a good question, and finds the error of an older call afterwards.
     AGoodQuestionLeavesTheLastError => ["carrick-nt-user only_a_good_question_takes_the_last_error_away" says "the older error is gone"];
+    /// A program looks for a key without a name, and hears that it isn't there. On Windows it gets the parent.
+    TheParentIsntThere => ["carrick-nt-user no_key_is_there" says "the parent itself"];
+    /// A program looks for a key where Windows leaves the place for it alone, and finds something else there.
+    NoPlaceIsLeftAlone => ["carrick-nt-user some_places_are_left_alone" says "it's left alone"];
+    /// The name of a key has no end, and somebody reads all of it.
+    ANameIsReadToItsEnd => ["carrick-nt-user a_keys_name_is_read_only_so_far" says "so many letters were read"];
+    /// The 30th of February has a count of time.
+    AMonthHasAnyDay => ["carrick-nt-user a_day_that_never_was_has_no_count" says "a day that never was, 0"];
+    /// 24 o'clock has a count of time.
+    AnHourHasAnyMinute => ["carrick-nt-user a_day_that_never_was_has_no_count" says "an hour that never was, 0"];
+    /// A year before 1601 has a count of time.
+    EveryYearHasACount => ["carrick-nt-user a_day_that_never_was_has_no_count" says "the year 0"];
+    /// A program names a class and another bit, and hears that there is no such class.
+    OnlyOneClassAtOnce => ["carrick-nt-user a_number_is_a_class" says "two at once"];
+    /// A program wants to come before everybody, and hears no. On Windows it's only more urgent than others.
+    RealTimeIsRefused => ["carrick-nt-user a_number_is_a_class" says "real time without the right"];
+    /// An urgent program starts another one, and that one is urgent too.
+    AnUrgentProgramStartsUrgentOnes => ["carrick-nt-user only_a_patient_program_hands_its_class_on" says "as others"];
 }

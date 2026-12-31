@@ -32,6 +32,7 @@ fn words(of: Win32Error) -> Option<&'static str> {
         Win32Error::OLD_WIN_VERSION => "The program wants another version of Windows.",
         Win32Error::SOCKETS_NO_FAMILY => "There are no sockets for this kind of address.",
         Win32Error::INVALID_NAME => "No file can have this name.",
+        Win32Error::BAD_PATHNAME => "No key can have this name.",
         Win32Error::MOD_NOT_FOUND => "There is no such library.",
         Win32Error::DLL_INIT_FAILED => "A library couldn't begin.",
         Win32Error::PROC_NOT_FOUND => "The library has no function with this name.",

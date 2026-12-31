@@ -478,4 +478,20 @@ carrick_wire::mistakes! {
     ATableCountsForNobody => ["carrick-nt each_kind_of_record_has_a_limit" says "so many tables fit"];
     /// A port takes a packet, and its container's count of packets stays as it was.
     APacketCountsForNobody => ["carrick-nt the_packets_of_all_ports_have_a_limit" says "so many packets fit"];
+    /// Whoever has opened a program only to change it asks how urgent it is.
+    EveryHandleAsksForAClass => ["carrick-nt keys_days_and_urgency_are_as_on_windows" says "it isn't as on Windows"];
+    /// Whoever has opened a program only to look at it changes how urgent it is.
+    EveryHandleSetsAClass => ["carrick-nt keys_days_and_urgency_are_as_on_windows" says "it isn't as on Windows"];
+    /// A program names a wrong class and a wrong handle, and hears of the handle.
+    TheHandleIsLookedAtFirst => ["carrick-nt keys_days_and_urgency_are_as_on_windows" says "it isn't as on Windows"];
+    /// Whoever asks for the times of another thread hears its own.
+    TheAskersThreadIsEverybodys => ["carrick-nt a_threads_times_are_its_own" says "it began after its maker"];
+    /// Somebody has told how long a thread has had a CPU while it counted for the last time, and its last number is smaller.
+    AnEndTakesTimeBack => ["carrick-guest-nt life::tests::a_thread_never_loses_time_that_was_told" says "nothing is taken back"];
+    /// A thread has ended, and nobody can say when.
+    AnEndedThreadStillRuns => ["carrick-nt a_threads_times_are_its_own" says "it has ended"];
+    /// A program finds one by its number that it hasn't started.
+    EverybodyIsFound => ["carrick-nt a_program_opens_only_what_it_has_started" says "its maker"];
+    /// A program is over, and another one still finds it by its number.
+    AnEndedProgramIsFound => ["carrick-nt a_program_opens_only_what_it_has_started" says "it's over"];
 }

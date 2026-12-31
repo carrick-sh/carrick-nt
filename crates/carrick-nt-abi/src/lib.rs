@@ -50,7 +50,7 @@ pub use tables::FunctionTable;
 pub use wire::{
     AboveStacks, Along, DataNumber, GoesAlong, HearingFile, IoStatusBlock, LastWord, LastWords,
     LeftForLibraries, LoadedImage, MissingFunctions, NewProgram, Numbers, ObjectAttributes,
-    OurParameters, Peb, ProgramTimes, RtlUserProcessParameters, Teb, UnicodeString,
+    OurParameters, Peb, ProgramTimes, RtlUserProcessParameters, Teb, ThreadTimes, UnicodeString,
 };
 pub use zone::{NamedTimeZone, SystemTime, TimeZone};
 

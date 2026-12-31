@@ -19,8 +19,9 @@ use carrick_arch::Arch;
 use carrick_kernel::{Cx, Kernel, Process, Usage};
 use carrick_mem::{Pooled, Ref, Sys, Transfer};
 use carrick_nt_abi::{NtHandle, NtStatus, ProgramTimes};
+use carrick_nt_user::PriorityClass;
 use carrick_sync::{
-    At, Drain, Ended, Gate, Level, ObjectL, State, Until, Watch, Watched, wait_any,
+    At, Drain, Ended, Gate, Law, Level, Locked, ObjectL, State, Until, Watch, Watched, wait_any,
 };
 use carrick_wire::{index, low_half, must, received, record, wrong};
 use core::{
@@ -155,6 +156,12 @@ impl<S: Sys> State for Signal<S> {
         Got::Done
     }
 }
+/// How urgent a program is. Its object has it, so whoever has a handle can ask and say it. Nobody else ever looks at it.
+struct Urgency(PriorityClass);
+impl Law for Urgency {
+    /// Nobody waits for it.
+    fn settle<L: Level>(&mut self, _: &mut At<'_, L>) {}
+}
 /// What it is, beside something to wait for.
 enum What<S: Sys> {
     /// Its end is what others wait for. It has this number for as long as somebody has a handle of it, and who has one can stop it. The last one
@@ -170,6 +177,7 @@ enum What<S: Sys> {
         Gate<Signal<S>, ObjectL, S>,
         #[expect(dead_code, reason = "it's dropped")] Ref<Share<S>>,
         ThreadNr,
+        Locked<Urgency, ObjectL, S>,
     ),
     Event(Gate<Signal<S>, ObjectL, S>),
     Semaphore(Gate<Signal<S>, ObjectL, S>),
@@ -216,20 +224,55 @@ impl<S: Sys> Waitable<S> {
         )
     }
     /// A program that begins now.
-    pub(crate) fn process(number: ThreadNr, share: Ref<Share<S>>, taken: Taken<S>) -> Waitable<S> {
+    pub(crate) fn process(
+        number: ThreadNr,
+        share: Ref<Share<S>>,
+        class: PriorityClass,
+        taken: Taken<S>,
+    ) -> Waitable<S> {
         let signal = Signal::new(Is::NotSet, After::Stays);
-        Waitable(What::Process(Gate::new(signal), share, number), taken)
+        Waitable(
+            What::Process(
+                Gate::new(signal),
+                share,
+                number,
+                Locked::new(Urgency(class)),
+            ),
+            taken,
+        )
     }
     /// A program's number. It has it for as long as somebody has a handle of it.
     pub(crate) fn process_number(&self) -> Result<ThreadNr, NtStatus> {
         match &self.0 {
-            What::Process(.., number) => Ok(*number),
+            What::Process(_, _, number, _) => Ok(*number),
             What::Thread(..)
             | What::Event(_)
             | What::Semaphore(_)
             | What::Timer(_)
             | What::Mutex(_) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
         }
+    }
+    fn urgency(&self) -> Result<&Locked<Urgency, ObjectL, S>, NtStatus> {
+        match &self.0 {
+            What::Process(.., its) => Ok(its),
+            What::Thread(..)
+            | What::Event(_)
+            | What::Semaphore(_)
+            | What::Timer(_)
+            | What::Mutex(_) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
+        }
+    }
+    /// How urgent a program is, also after its end.
+    pub(crate) fn class<H: Level>(&self, at: &mut At<'_, H>) -> Result<PriorityClass, NtStatus> {
+        Ok(self.urgency()?.with(at, |its, _| its.0))
+    }
+    pub(crate) fn has_class<H: Level>(
+        &self,
+        at: &mut At<'_, H>,
+        class: PriorityClass,
+    ) -> Result<(), NtStatus> {
+        self.urgency()?.with(at, |its, _| its.0 = class);
+        Ok(())
     }
     /// The program begins now.
     pub(crate) fn begins<H: Level>(

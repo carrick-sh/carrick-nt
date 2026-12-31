@@ -10,7 +10,7 @@ use crate::{
     mutexes::Session,
     nt::{BeginsWith, Begun, NtThread},
     objects::{
-        Handles, MayEnd, Object, Room,
+        Allows, Handles, Object, Room,
         children::{Goes, goes_along},
     },
     regs::{Call, NtRegs},
@@ -133,6 +133,7 @@ where
         } else {
             ours.session.clone()
         },
+        maker: Some(ours.object.clone()),
         image: ours.image.clone(),
         exceptions: if wrong!(AFailureGoesToTheMakersPlace) {
             ours.exceptions
@@ -201,7 +202,7 @@ where
         }
         let [first, second] = rooms;
         Ok(all.keeps([
-            (first, Object::Process(process.object.clone(), MayEnd::Yes)),
+            (first, Object::Process(process.object.clone(), Allows::ALL)),
             (second, Object::Waitable(thread, None)),
         ]))
     })?;

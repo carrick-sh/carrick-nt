@@ -5,12 +5,14 @@ use crate::{
     door, exception,
     files::{CurrentFolder, File},
     handlers::Handlers,
+    life::ThreadLife,
     load,
     memory::{Kept, Regions},
     mutexes::{Itself, Known, Session},
-    objects::{GoesAlong, Handles, MayEnd, Object, Room},
+    objects::{Allows, GoesAlong, Handles, Object, Room},
     pipes::{AllPipes, By, ReadEnd, WriteEnd},
     port::{self, Port},
+    programs::{Found, FoundRoom},
     regs::NtRegs,
     shares::Share,
     stops::{Question, Starts, Stops},
@@ -27,6 +29,7 @@ use carrick_kernel::*;
 use carrick_mem::{Bytes, Pool, Pooled, Ref, Sys, TakeError, as_dyn};
 use carrick_nt_abi::{NtHandle, NtStatus, Opens};
 use carrick_nt_payload::Start;
+use carrick_nt_user::PriorityClass;
 use carrick_sync::{Alerts, At, Drain, Law, Level, Locked, ObjectL, SignalsL, Top};
 use carrick_wire::{End, PersonalityName, StartError, check, must, wrong};
 use core::fmt::Write;
@@ -85,6 +88,7 @@ impl<S: Sys> Nt<S> {
         &'static self,
         at: &mut At<'_, Top>,
         among: &Ref<Budget<S>>,
+        class: PriorityClass,
     ) -> Result<(Ref<Waitable<S>>, ThreadNr), NoRecord> {
         let taken = Budget::takes(
             among,
@@ -95,7 +99,7 @@ impl<S: Sys> Nt<S> {
             },
         )?;
         let (number, share) = self.new_number(at)?;
-        let object = Waitable::process(number, share, taken);
+        let object = Waitable::process(number, share, class, taken);
         let object = Ref::new(at, &self.waitables, object)?;
         Ok((object, number))
     }
@@ -106,7 +110,9 @@ impl<S: Sys> Nt<S> {
         at: &mut At<'_, Top>,
         has: BeginsWith<S>,
     ) -> Result<Ref<NtProcess<S>>, NoRecord> {
-        let (object, number) = self.new_program(at, &has.session.records)?;
+        let makers = has.maker.as_ref().and_then(|its| its.class(at).ok());
+        let class = PriorityClass::of_a_new_program(makers);
+        let (object, number) = self.new_program(at, &has.session.records, class)?;
         let process = NtProcess {
             kind: self,
             object,
@@ -120,6 +126,7 @@ impl<S: Sys> Nt<S> {
             turn: turns::new(at, &self.waitables, &has.session)?,
             clock: has.clock,
             session: has.session,
+            maker: has.maker,
             image: has.image,
             folder: Locked::new(CurrentFolder::FIRST),
             moved: Locked::new(Moved::default()),
@@ -186,6 +193,8 @@ pub(crate) struct BeginsWith<S: Sys> {
     /// These two belong to its container.
     pub(crate) clock: ClockMemory<S, Face>,
     pub(crate) session: Ref<Session<S>>,
+    /// The program that starts it, unless somebody outside of the machine does.
+    pub(crate) maker: Option<Ref<Waitable<S>>>,
     pub(crate) image: Option<Node<S>>,
     pub(crate) exceptions: UserVa,
 }
@@ -223,6 +232,7 @@ where
         let has = BeginsWith {
             clock: self.clocks.new_page(at)?,
             session,
+            maker: None,
             image: what.image.and_then(|image| Node::root_of(image).ok()),
             exceptions: start.exceptions,
         };
@@ -288,14 +298,14 @@ impl<S: Sys> NtThread<S> {
     pub(crate) fn itself(&self) -> &Itself<S> {
         must(self.object.itself().ok(), "a thread's object is a thread's")
     }
-    /// A program, and whether this handle is good for ending it. The program knows itself as the handle -1.
+    /// A program, and what this handle is good for. The program knows itself as the handle -1.
     pub(crate) fn program(
         &self,
         at: &mut At<'_, Top>,
         handle: NtHandle,
-    ) -> Result<(Ref<Waitable<S>>, MayEnd), NtStatus> {
+    ) -> Result<(Ref<Waitable<S>>, Allows), NtStatus> {
         if handle == NtHandle::CURRENT_PROCESS {
-            return Ok((self.process.object.clone(), MayEnd::Yes));
+            return Ok((self.process.object.clone(), Allows::ALL));
         }
         match self.process.handles.with(at, |all, _| all.get(handle))? {
             Object::Process(its, may) => Ok((its, may)),
@@ -354,11 +364,25 @@ where
             clock,
             image,
             object,
+            session,
+            maker,
             ..
         } = &*self.process;
         let process = cx.process().clone();
         object.begins(&mut cx.at, kernel, process);
-        load::load(cx, (payload, image.as_ref()), regions, self.number, clock)
+        let life = ThreadLife::of(kernel, cx.thread().clone());
+        (self.itself().life).with(&mut cx.at, |its, _| *its = life);
+        let room = FoundRoom::new(&mut cx.at)?;
+        load::load(cx, (payload, image.as_ref()), regions, self.number, clock)?;
+        // Its last thread takes it out again, and that is this one or a later one.
+        let its = Found {
+            object: object.clone(),
+            maker: maker.clone(),
+        };
+        (session.programs).with(&mut cx.at, |all, _| {
+            all.comes(room, self.process.number, its)
+        });
+        Ok(())
     }
     fn syscall(&self, cx: &mut Cx<'_, S>, _: u16) {
         door::enter(cx, self)
@@ -387,6 +411,9 @@ where
         }
         let owns = itself.owns_nothing(&mut exiting.at());
         itself.stops.has_ended(&mut exiting.at());
+        // Whoever hears of the end below finds it here already.
+        let used = itself.used(&mut exiting.at());
+        let _thread = (itself.life).with(&mut exiting.at(), |its, _| its.ends(used));
         self.object.has_ended(&mut exiting.at(), owns)
     }
 }
@@ -408,6 +435,8 @@ pub(crate) struct NtProcess<S: Sys> {
     pub(crate) clock: ClockMemory<S, Face>,
     /// All programs of its container have the same one.
     pub(crate) session: Ref<Session<S>>,
+    /// It keeps the number of whoever has started this one, so no later program is taken for it.
+    maker: Option<Ref<Waitable<S>>>,
     pub(crate) ending: Locked<Ending, ObjectL, S>,
     pub(crate) busy: Locked<Busy, ObjectL, S>,
     /// A mutex. Whoever has it may hear that a thread or the program begins or ends ([`turns`]).
@@ -582,6 +611,8 @@ impl<S: Sys> ProcessRole<S> for NtProcess<S> {
             core::mem::replace(its, Regions::none())
         });
         go(last, its.apart());
+        // Whoever hears that it's over can't open it any more.
+        let _found = (self.session.programs).with(&mut last.at(), |all, _| all.goes(self.number));
         // What this thread still does counts for nobody.
         let used = last.spent().usage;
         if wrong!(AnEndIsToldBeforeThePipes) {

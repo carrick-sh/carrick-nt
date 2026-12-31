@@ -8,7 +8,8 @@
 
 use carrick_nt_abi::{GuestVa, NtHandle, NtStatus, Teb, Win32Error};
 use carrick_nt_user::{
-    is_a_provider, is_given_back, opens_key, takes_information, IsNamed, Provides,
+    is_a_provider, is_given_back, opens_key, takes_information, IsNamed, KeyName, Letters, Opens,
+    Provides,
 };
 use carrick_wire::bytes_of;
 use core::panic::PanicInfo;
@@ -214,7 +215,53 @@ pub extern "system" fn EventUnregister(provider: u64) -> Win32Error {
     ))
 }
 
-/// Says of every key that it isn't there. The answer is the error itself, and the thread's last one stays as it is.
+/// The letters of a program's text, up to its zero. Null has none.
+///
+/// Bare: a letter in either form.
+#[expect(clippy::disallowed_methods, reason = "a program's address may be odd")]
+unsafe fn letters<T: Copy + Into<u16>>(mut at: *const T) -> impl Iterator<Item = u16> {
+    core::iter::from_fn(move || {
+        if at.is_null() {
+            return None;
+        }
+        // SAFETY: the text goes on up to its zero, and nobody asks behind that. If it isn't there, that's an exception of the program's.
+        let its = unsafe { at.read_unaligned() }.into();
+        at = at.wrapping_add(1);
+        (its != 0).then_some(its)
+    })
+}
+/// The place is looked at first.
+unsafe fn opens(parent: u64, name: KeyName, letters: Letters, to: *mut u64) -> Win32Error {
+    if to.is_null() {
+        return Win32Error::INVALID_PARAMETER;
+    }
+    let Opens { error, place } = opens_key(parent, name, letters);
+    if let Some(its) = place {
+        to.write(its)
+    }
+    error
+}
+/// As [`RegOpenKeyExW`], with a name in bytes.
+///
+/// Who calls it: c-ares, for the ends of names that a network has (`get_SuffixList_Windows` in `deps/cares/src/lib/ares_sysconfig_win.c` in Node v26.15.1), and
+/// goes on without.
+///
+/// Citations:
+/// - Microsoft Learn: RegOpenKeyExA function
+///
+/// # Safety
+/// The name has to end with a zero, and the place for the answer has to be there, unless it's null.
+#[no_mangle]
+pub unsafe extern "system" fn RegOpenKeyExA(
+    parent: u64,
+    name: *const u8,
+    _options: u32,
+    _rights: u32,
+    to: *mut u64,
+) -> Win32Error {
+    opens(parent, KeyName::of(letters(name)), Letters::Narrow, to)
+}
+/// Says of every key that it isn't there. Only the parent is, for whoever gives no name. The answer is the error itself, and the thread's last one stays as it is.
 ///
 /// Who calls it: libuv, for the longer name of this Windows, and goes on without it (`uv_os_uname` in `deps/uv/src/win/util.c` in Node v26.15.1).
 ///
@@ -222,17 +269,16 @@ pub extern "system" fn EventUnregister(provider: u64) -> Win32Error {
 /// - Microsoft Learn: RegOpenKeyExW function
 ///
 /// # Safety
-/// The place for the answer has to be there. Nobody reads the name.
+/// As [`RegOpenKeyExA`].
 #[no_mangle]
 pub unsafe extern "system" fn RegOpenKeyExW(
     parent: u64,
-    _name: *const u16,
+    name: *const u16,
     _options: u32,
     _rights: u32,
     to: *mut u64,
 ) -> Win32Error {
-    to.write(0);
-    opens_key(parent)
+    opens(parent, KeyName::of(letters(name)), Letters::Wide, to)
 }
 
 #[panic_handler]
