@@ -524,8 +524,8 @@ fn a_program_can_start_without_some_functions() {
     ];
     // It sends its function on to a library that nobody has, and names it.
     let a = Small {
-        offers: Offers::Elsewhere("says", "crypt32.CertOpenStore"),
-        ..library(&[("crypt32.dll", &[]), ("kernel32.dll", &ours)], RETURNS)
+        offers: Offers::Elsewhere("says", "elsewhere.Says"),
+        ..library(&[("elsewhere.dll", &[]), ("kernel32.dll", &ours)], RETURNS)
     };
     let files = drive(&[
         ("app/p.exe", program(&own, RETURNS).file()),
@@ -547,7 +547,7 @@ fn a_program_can_start_without_some_functions() {
     let all = [
         "KERNEL32.dll: Nobodys",
         "KERNEL32.dll: NobodysToo",
-        "crypt32.dll: CertOpenStore",
+        "elsewhere.dll: Says",
         "carrick_a.dll: runs",
         "nobodys.dll: #7",
         "nobodys.dll: RegOpenKeyExW",
