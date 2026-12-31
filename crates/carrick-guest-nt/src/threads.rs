@@ -642,11 +642,10 @@ pub(crate) fn tell_times<S: Sys>(
     let [handle, to, ..] = call.first;
     let to = probe_writable(cx, to, size_of::<ThreadTimes>())?;
     let its = me.waitable(&mut cx.at, NtHandle::from_raw(handle))?;
-    let its = if wrong!(TheAskersThreadIsEverybodys) {
-        me.itself()
-    } else {
-        its.itself()?
-    };
+    let mut its = its.itself()?;
+    if wrong!(TheAskersThreadIsEverybodys) {
+        its = me.itself()
+    }
     let until_now = its.used(&mut cx.at.lend());
     let times = (its.life).with(&mut cx.at, |its, _| its.times(until_now))?;
     let mut to = Transfer::new(&cx.space, to);
