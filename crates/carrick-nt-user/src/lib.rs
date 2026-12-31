@@ -33,6 +33,7 @@ mod pipe_name;
 mod priority;
 mod process;
 mod providers;
+mod registered;
 mod registers;
 mod section;
 mod slots;
@@ -95,6 +96,10 @@ pub use process::{
 };
 pub use providers::{
     IsNamed, Provides, is_a_provider, is_given_back, key_behind, takes_information,
+};
+pub use registered::{
+    Around, Back, By, Calls, CameOut, Moment, OneOf, Round, WAITS_OF_A_THREAD, Wait, WaitId, Waits,
+    goes_round, registers, takes_back,
 };
 pub use registers::{Before, Register, Registers, Vector, VectorRegister, only_what_counts};
 pub use section::{Section, Sleeps, Spins};

@@ -29,7 +29,7 @@ fn wakes(at: &Shared64, whom: Wakes) {
 }
 /// Where a thread sleeps that waits for a condition or for work. **It does so for good if nobody is left who could wake it,** also while the program ends, and Windows does the same
 /// (`left_behind-once.json`, `left_behind-address.json`). Whoever runs the program can always end it.
-struct Kernel;
+pub struct Kernel;
 impl Naps<Shared64> for Kernel {
     fn naps(&self, at: &Shared64, was: u32, patience: Patience) -> Awake {
         // SAFETY: the word is there for as long as somebody waits for it.
@@ -43,7 +43,7 @@ impl Naps<Shared64> for Kernel {
     }
 }
 /// And where one sleeps that wants a small lock. If the program is ending, it ends right there (`left_behind-lock.json`).
-struct Locks;
+pub struct Locks;
 impl Naps<Shared64> for Locks {
     fn naps(&self, at: &Shared64, was: u32, _: Patience) -> Awake {
         // SAFETY: as above.
