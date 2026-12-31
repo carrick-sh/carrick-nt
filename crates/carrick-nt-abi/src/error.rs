@@ -264,6 +264,7 @@ impl Win32Error {
             0xc000_0135 => 126,    // STATUS_DLL_NOT_FOUND
             0xc000_0139 => 127,    // STATUS_ENTRYPOINT_NOT_FOUND
             0xc000_0194 => 1131,   // STATUS_POSSIBLE_DEADLOCK
+            0xc000_0243 => 1224,   // STATUS_USER_MAPPED_FILE
             0xc000_0602 => 1653,   // STATUS_FAIL_FAST_EXCEPTION
             _ => return None,
         }))

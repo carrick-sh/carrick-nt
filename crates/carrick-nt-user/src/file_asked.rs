@@ -51,6 +51,10 @@ impl FileDone {
     }
 }
 impl FileAsked {
+    /// The marks that the file gets if it's new or written over.
+    pub const fn marks(self) -> FileMarks {
+        self.marks
+    }
     /// It has to be there, and stays as it is.
     pub fn to_open(rights: FileRights, shares: FileShares, options: OpenOptions) -> FileAsked {
         FileAsked {

@@ -623,4 +623,22 @@ carrick_wire::mistakes! {
     NobodyHearsOfShares => ["carrick-nt-user a_file_is_shared_as_the_program_says" says "shared with nobody"];
     /// A name with a star is looked for, and the program hears that it isn't there.
     AStarIsALetter => ["carrick-nt-user a_name_has_no_star_and_no_points" says "a star"];
+    /// A folder gets another name while somebody has a file in it open, and that file's path is wrong.
+    AFolderMovesWithAnOpenFileInIt => ["carrick-nt-user renames::names_change_as_on_windows" says "in line 351, `  MoveFileExW: 5;"];
+    /// A file is replaced in the old way, and somebody has it open by that name.
+    WhoeverHasTheNameOpenIsNobody => ["carrick-nt-user renames::names_change_as_on_windows" says "in line 252, `  MoveFileExW replaces: 5;"];
+    /// Somebody only asks for a file's marks, and it can't be replaced at once.
+    WhoeverOnlyLooksHoldsTheName => ["carrick-nt-user renames::names_change_as_on_windows" says "in line 261, `  class 65 posix replaces: 0x0;"];
+    /// A folder shall take the name of a read-only file, and the program hears of the mark and not of the kind.
+    TheMarkComesBeforeTheKind => ["carrick-nt-user renames::names_change_as_on_windows" says "in line 149, `  class 65 posix replaces: 0xc0000103;"];
+    /// A name shall go at once, and stays until the last handle of the file is closed.
+    ANameWaitsForEverybody => ["carrick-nt-user deletes::names_go_as_on_windows" says "in line 4, `  then: in the list false,"];
+    /// A file goes with its last handle, and some program has it in its memory.
+    AFileInMemoryGoesLater => ["carrick-nt-user times::times_marks_and_lengths_change_as_on_windows" says "in line 399, `  a delete with class 13: 3221225761,"];
+    /// A write of no bytes changes the times of a file.
+    AWriteOfNothingCounts => ["carrick-nt-user times::times_marks_and_lengths_change_as_on_windows" says "in line 28, `write 0 bytes: 0"];
+    /// A program says -1 for a time, and its next write changes that.
+    AHandleKeepsNoTime => ["carrick-nt-user times::times_marks_and_lengths_change_as_on_windows" says "in line 152, `  it reads 0 and writes 0:"];
+    /// A file is made shorter while some program has the end of it in its memory.
+    AFileInMemoryIsCut => ["carrick-nt-user times::times_marks_and_lengths_change_as_on_windows" says "in line 365, `  SetEndOfFile 5000: 1224,"];
 }

@@ -1,0 +1,834 @@
+//! A folder on paper: its files, their names, and who has them open. It only looks things up and writes down what the rules have said.
+use carrick_nt_abi::{
+    BasicInfo, DeleteFlags, FileLen, FileMarks, FileRights, FileShares, FileTime, NtHandle,
+    NtStatus, OpenOptions, RenameFlags, RenameHead, UserLength, Win32Error,
+};
+use carrick_nt_user::{
+    Claim, FileAsked, FileDone, Openers, Opening, There,
+    changes::{
+        self, Another, Begins, Below, By, ByThisName, Deletes, Event, Its, Keeps, Leaves, Mapped,
+        Name, New, Old, Others, Renamed, Renames, SetTimes, Times, Unsaved, What,
+    },
+};
+use std::{cell::RefCell, rc::Rc};
+
+pub const READ: u32 = 0x8000_0000;
+pub const WRITE: u32 = 0x4000_0000;
+pub const DELETE: u32 = 0x1_0000;
+pub const WAIT: u32 = 0x10_0000;
+pub const READ_MARKS: u32 = 0x80;
+pub const WRITE_MARKS: u32 = 0x100;
+pub const ALL: u32 = 7;
+pub const NO_DELETE: u32 = 3;
+pub const BACKUP: u32 = 0x0200_0000;
+pub const WITH_ITS_HANDLE: u32 = 0x0400_0000;
+/// The numbers of `CreateFileW` for what to do with a file that is there, or isn't.
+pub const NEW: u32 = 1;
+pub const EMPTIED: u32 = 2;
+pub const THERE: u32 = 3;
+pub const OPENED: u32 = 4;
+pub const TRUNCATED: u32 = 5;
+
+/// What the status means as an error. 0 is none.
+pub fn error(status: NtStatus) -> u32 {
+    Win32Error::of(status).map_or(0, Win32Error::as_u32)
+}
+pub fn status(its: Result<(), NtStatus>) -> NtStatus {
+    its.err().unwrap_or(NtStatus::STATUS_SUCCESS)
+}
+/// The error of a call, or 0.
+pub fn why(its: Result<(), NtStatus>) -> u32 {
+    error(status(its))
+}
+
+/// Which file, and which of its names. They aren't given out twice.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FileNr(usize);
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct NameNr(usize);
+/// The folder in which all is.
+const OURS: FileNr = FileNr(0);
+const OUR_NAME: NameNr = NameNr(0);
+
+struct File {
+    is_folder: bool,
+    marks: FileMarks,
+    times: Times,
+    len: FileLen,
+    openers: Openers,
+    /// Sections and views.
+    maps: usize,
+}
+struct Named {
+    file: FileNr,
+    folder: FileNr,
+    letters: String,
+    is: Name,
+    /// How many have it open by this name.
+    opens: usize,
+}
+struct Open {
+    name: NameNr,
+    rights: FileRights,
+    claim: Option<Claim>,
+    leaves: Leaves,
+    keeps: Keeps,
+    is_unsaved: bool,
+    /// Handles for this one open, in all programs.
+    copies: usize,
+}
+#[derive(Default)]
+struct Sheet {
+    files: Vec<File>,
+    names: Vec<Named>,
+    opens: Vec<Open>,
+    clock: i64,
+}
+/// The clock begins here, and goes one step with each event.
+pub const NOW: i64 = 130_000_000_000_000_000;
+
+/// What a way leads to.
+struct Way {
+    folder: FileNr,
+    letters: String,
+    name: Option<NameNr>,
+    /// There was a backslash behind the last name.
+    is_a_folders: bool,
+}
+/// Why it leads nowhere.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Lost {
+    InNoFolder,
+    InAFile,
+    Goes,
+}
+impl From<Lost> for NtStatus {
+    fn from(lost: Lost) -> NtStatus {
+        match lost {
+            Lost::InNoFolder | Lost::InAFile => NtStatus::STATUS_OBJECT_PATH_NOT_FOUND,
+            Lost::Goes => NtStatus::STATUS_DELETE_PENDING,
+        }
+    }
+}
+impl Sheet {
+    fn now(&mut self) -> FileTime {
+        self.clock += 1;
+        FileTime(NOW + self.clock)
+    }
+    fn file(&mut self, FileNr(nr): FileNr) -> &mut File {
+        &mut self.files[nr]
+    }
+    fn name(&mut self, NameNr(nr): NameNr) -> &mut Named {
+        &mut self.names[nr]
+    }
+    fn file_of(&self, NameNr(nr): NameNr) -> FileNr {
+        self.names[nr].file
+    }
+    fn found(&self, folder: FileNr, letters: &str) -> Option<NameNr> {
+        let mut all = self.names.iter().skip(1);
+        let is_it = |its: &Named| {
+            its.folder == folder
+                && its.is != Name::Gone
+                && its.letters.eq_ignore_ascii_case(letters)
+        };
+        all.position(is_it).map(|at| NameNr(at + 1))
+    }
+    fn way(&self, from: FileNr, path: &str) -> Result<Way, Lost> {
+        let (path, is_a_folders) = match path.strip_suffix('\\') {
+            Some(path) => (path, true),
+            None => (path, false),
+        };
+        let mut folder = from;
+        let (before, last) = path.rsplit_once('\\').unwrap_or(("", path));
+        for step in before.split('\\').filter(|step| !step.is_empty()) {
+            let NameNr(at) = self.found(folder, step).ok_or(Lost::InNoFolder)?;
+            let its = &self.names[at];
+            if its.is == Name::Going {
+                return Err(Lost::Goes);
+            }
+            folder = its.file;
+            if !self.files[folder.0].is_folder {
+                return Err(Lost::InAFile);
+            }
+        }
+        Ok(Way {
+            folder,
+            letters: last.to_owned(),
+            name: self.found(folder, last),
+            is_a_folders,
+        })
+    }
+    fn what(&self, file: FileNr) -> What {
+        if !self.files[file.0].is_folder {
+            return What::File;
+        }
+        let is_in_it = |its: &Named| its.folder == file && its.is != Name::Gone;
+        if self.names.iter().skip(1).any(is_in_it) {
+            What::FullFolder
+        } else {
+            What::EmptyFolder
+        }
+    }
+    fn mapped(&self, file: FileNr) -> Mapped {
+        if self.files[file.0].maps == 0 {
+            Mapped::No
+        } else {
+            Mapped::Yes
+        }
+    }
+    /// Whether the file is in the folder, or in one that is in it, or is the folder.
+    fn lies_in(&self, file: FileNr, folder: FileNr) -> bool {
+        let parent = |file| {
+            let mut all = self.names.iter().skip(1);
+            all.find(|its| its.file == file && its.is != Name::Gone)
+                .map(|its| its.folder)
+        };
+        file == folder || parent(file).is_some_and(|parent| self.lies_in(parent, folder))
+    }
+    fn below(&self, folder: FileNr) -> Below {
+        let is_below =
+            |its: &Named| its.opens > 0 && its.is != Name::Gone && self.lies_in(its.folder, folder);
+        if self.names.iter().skip(1).any(is_below) {
+            Below::SomethingIsOpen
+        } else {
+            Below::AllIsClosed
+        }
+    }
+    /// By nobody's handle, or by this one.
+    fn happens(&mut self, file: FileNr, event: Event, by: Option<usize>) {
+        let touches = changes::touches(self.what(file), event);
+        let keeps = by.map_or(Keeps::default(), |by| self.opens[by].keeps);
+        let now = self.now();
+        self.file(file).times.are(keeps.of(touches.times), now);
+        match (touches.unsaved, by) {
+            (Unsaved::AsBefore, _) => {}
+            (Unsaved::WithTheHandle, Some(by)) => self.opens[by].is_unsaved = true,
+            (Unsaved::WithTheHandle, None) | (Unsaved::Now, _) => self.is_unsaved(file),
+        }
+    }
+    fn is_unsaved(&mut self, file: FileNr) {
+        let none = FileMarks::NONE.as_u32();
+        let marks = &mut self.file(file).marks;
+        *marks = FileMarks::of(marks.as_u32() & !none).with(FileMarks::UNSAVED)
+    }
+    /// The handle has something to say, and what it has done is seen now.
+    fn saves(&mut self, by: usize) {
+        if std::mem::take(&mut self.opens[by].is_unsaved) {
+            let file = self.file_of(self.opens[by].name);
+            self.is_unsaved(file)
+        }
+    }
+    /// The name is this now. If it's gone, the file has one less, and its folder hears that too.
+    fn is_now(&mut self, name: NameNr, is: Name) {
+        let its = self.name(name);
+        let was = std::mem::replace(&mut its.is, is);
+        let (file, folder) = (its.file, its.folder);
+        if is == Name::Gone && was != Name::Gone {
+            self.happens(file, Event::HasOneNameLess, None);
+            self.happens(folder, Event::ItsNamesChange, None)
+        }
+    }
+    fn is_named(&mut self, file: FileNr, folder: FileNr, letters: &str) -> NameNr {
+        self.names.push(Named {
+            file,
+            folder,
+            letters: letters.to_owned(),
+            is: Name::There,
+            opens: 0,
+        });
+        self.happens(folder, Event::ItsNamesChange, None);
+        NameNr(self.names.len() - 1)
+    }
+    fn its(&self, name: NameNr) -> Its {
+        let file = self.file_of(name);
+        Its {
+            what: self.what(file),
+            marks: self.files[file.0].marks,
+            mapped: self.mapped(file),
+            name: self.names[name.0].is,
+        }
+    }
+
+    fn opens(
+        &mut self,
+        from: FileNr,
+        path: &str,
+        asked: FileAsked,
+    ) -> Result<(usize, FileDone), NtStatus> {
+        asked.kinds_agree()?;
+        let way = self.way(from, path)?;
+        if let Some(NameNr(at)) = way.name {
+            self.names[at].is.opens()?
+        }
+        let there = way.name.map(|name| {
+            let its = &self.files[self.file_of(name).0];
+            if its.is_folder {
+                There::Folder
+            } else {
+                There::File(its.marks)
+            }
+        });
+        if way.is_a_folders && matches!(there, Some(There::File(_))) {
+            return Err(NtStatus::STATUS_NOT_A_DIRECTORY);
+        }
+        let done = asked.finds(there)?;
+        let goes = asked.options.has(OpenOptions::GOES_WITH_ITS_HANDLE);
+        let claim = Claim::of(asked.rights, asked.shares);
+        let name = match way.name {
+            Some(name) => {
+                let file = self.file_of(name);
+                if goes {
+                    changes::goes_with_its_handle(self.file(file).marks)?
+                }
+                let empties = done != FileDone::Opened;
+                if empties {
+                    changes::cuts(FileLen(0), self.files[file.0].len, self.mapped(file))?
+                }
+                if let Some(claim) = claim {
+                    self.file(file).openers.enters(claim)?
+                }
+                if empties {
+                    let its = self.file(file);
+                    its.marks = changes::written_over(its.marks, asked.marks());
+                    its.len = FileLen(0);
+                    self.happens(file, Event::HasALength, None)
+                }
+                name
+            }
+            None => {
+                let is_folder = asked.options.has(OpenOptions::A_FOLDER);
+                let what = if is_folder {
+                    What::EmptyFolder
+                } else {
+                    What::File
+                };
+                let marks = changes::new_marks(what, asked.marks());
+                if goes {
+                    changes::goes_with_its_handle(marks)?
+                }
+                let mut openers = Openers::default();
+                if let Some(claim) = claim {
+                    openers.enters(claim)?
+                }
+                let times = Times::new(self.now());
+                self.files.push(File {
+                    is_folder,
+                    marks,
+                    times,
+                    len: FileLen(0),
+                    openers,
+                    maps: 0,
+                });
+                self.is_named(FileNr(self.files.len() - 1), way.folder, &way.letters)
+            }
+        };
+        self.name(name).opens += 1;
+        self.opens.push(Open {
+            name,
+            rights: asked.rights,
+            claim,
+            leaves: if goes {
+                Leaves::SaysThatItGoes
+            } else {
+                Leaves::AsItIs
+            },
+            keeps: Keeps::default(),
+            is_unsaved: false,
+            copies: 1,
+        });
+        Ok((self.opens.len() - 1, done))
+    }
+    fn closes(&mut self, by: usize) {
+        self.opens[by].copies -= 1;
+        if self.opens[by].copies > 0 {
+            return;
+        }
+        self.saves(by);
+        let Open {
+            name,
+            claim,
+            leaves,
+            ..
+        } = self.opens[by];
+        let file = self.file_of(name);
+        if let Some(claim) = claim {
+            self.file(file).openers.leaves(claim)
+        }
+        self.name(name).opens -= 1;
+        let others = if self.name(name).opens == 0 {
+            Others::Nobody
+        } else {
+            Others::HaveIt
+        };
+        let is = changes::closes(self.its(name), leaves, others);
+        self.is_now(name, is)
+    }
+
+    /// What is there for somebody who shall have a new name.
+    fn finds(&self, file: FileNr, way: &Result<Way, Lost>) -> New {
+        let way = match way {
+            Ok(way) => way,
+            Err(Lost::InAFile) => return New::InAFile,
+            Err(Lost::InNoFolder | Lost::Goes) => return New::InNoFolder,
+        };
+        if !self.files[way.folder.0].is_folder {
+            return New::InAFile;
+        }
+        if self.lies_in(way.folder, file) {
+            return New::InItself;
+        }
+        let Some(name) = way.name else {
+            return New::Nothing;
+        };
+        let its = self.file_of(name);
+        if its == file {
+            return New::Itself;
+        }
+        New::Another(Another {
+            what: self.what(its),
+            marks: self.files[its.0].marks,
+            by_this_name: if self.names[name.0].opens == 0 {
+                ByThisName::Nobody
+            } else {
+                ByThisName::Somebody
+            },
+            openers: self.files[its.0].openers,
+            mapped: self.mapped(its),
+        })
+    }
+    fn renames(&mut self, by: usize, asks: &Asks<'_>) -> Result<(), NtStatus> {
+        if !self.opens[by].rights.has(FileRights::DELETE) {
+            return Err(NtStatus::STATUS_ACCESS_DENIED);
+        }
+        let asked = asks.is_read()?;
+        let units: Vec<u16> = asks.name.encode_utf16().collect();
+        let begins = asked.begins(units.get(..asked.units).expect("no longer than it is"))?;
+        let name = self.opens[by].name;
+        let from = match (begins, asks.root) {
+            (Begins::AtTheRoot, Root::Open(root)) => self.file_of(self.opens[root].name),
+            (Begins::AtTheRoot, _) => return Err(NtStatus::STATUS_INVALID_HANDLE),
+            (Begins::Beside, _) => self.names[name.0].folder,
+            (Begins::AtTheTop, _) => panic!("nobody asks for a whole path"),
+        };
+        let way = self.way(from, asks.name);
+        let file = self.file_of(name);
+        let old = Old {
+            what: self.what(file),
+            name: self.names[name.0].is,
+            below: self.below(file),
+        };
+        let renamed = asked.finds(old, self.finds(file, &way))?;
+        let Ok(way) = way else {
+            panic!("the rules have found a folder that isn't there")
+        };
+        match (renamed, way.name) {
+            (Renamed::Takes, None) => {}
+            (Renamed::HasIt, Some(its)) if its == name => {}
+            // The other name of the same file. That one goes, and this one takes its place.
+            (Renamed::HasIt | Renamed::Replaces, Some(its)) => self.is_now(its, Name::Gone),
+            (renamed, _) => panic!("it is {renamed:?}, and that can't be"),
+        }
+        let left = self.name(name).folder;
+        let its = self.name(name);
+        its.folder = way.folder;
+        its.letters = way.letters;
+        for folder in [left, way.folder] {
+            self.happens(folder, Event::ItsNamesChange, None)
+        }
+        self.happens(file, Event::HasANewName, None);
+        Ok(())
+    }
+}
+
+/// The handle that a rename has for the folder of the new name.
+#[derive(Clone, Copy)]
+pub enum Root {
+    None,
+    /// The number of an open.
+    Open(usize),
+    /// A handle that nobody has.
+    Nobodys,
+}
+/// `FILE_RENAME_INFORMATION`, and what the programs change in it.
+#[derive(Clone, Copy)]
+pub struct Asks<'a> {
+    pub root: Root,
+    pub name: &'a str,
+    /// 10 or 65.
+    pub class: u32,
+    pub flags: u32,
+    /// How long the name is said to be, in bytes, or as long as it is.
+    pub len: Option<u32>,
+    /// How many bytes the call has. The programs have room for 64 units, and tell of all of it.
+    pub room: Option<u32>,
+}
+impl Asks<'_> {
+    fn is_read(&self) -> Result<Renames, NtStatus> {
+        let len = u32::try_from(self.name.len() * 2).expect("a short name");
+        let head = RenameHead {
+            flags: RenameFlags(self.flags),
+            unused: 0,
+            root: NtHandle::from_raw(match self.root {
+                Root::None => 0,
+                Root::Open(nr) => nr as u64 * 4 + 4,
+                Root::Nobodys => 0x7ff0,
+            }),
+            len: self.len.unwrap_or(len),
+            begins: 0,
+        };
+        let length = UserLength::new(self.room.unwrap_or(152));
+        match self.class {
+            10 => Renames::of_the_old(length, head),
+            _ => Renames::of(length, head),
+        }
+    }
+}
+
+/// The folder, for everybody who asks.
+#[derive(Clone)]
+pub struct Paper(Rc<RefCell<Sheet>>);
+/// A handle. It's closed when it goes.
+pub struct Handle {
+    paper: Paper,
+    pub nr: usize,
+}
+impl Drop for Handle {
+    fn drop(&mut self) {
+        self.paper.0.borrow_mut().closes(self.nr)
+    }
+}
+/// A section, a view, or both.
+pub struct Map {
+    paper: Paper,
+    file: FileNr,
+}
+impl Drop for Map {
+    fn drop(&mut self) {
+        self.paper.0.borrow_mut().file(self.file).maps -= 1
+    }
+}
+impl Default for Paper {
+    fn default() -> Paper {
+        let mut sheet = Sheet::default();
+        let times = Times::new(sheet.now());
+        sheet.files.push(File {
+            is_folder: true,
+            marks: FileMarks::FOLDER,
+            times,
+            len: FileLen(0),
+            openers: Openers::default(),
+            maps: 0,
+        });
+        sheet.names.push(Named {
+            file: OURS,
+            folder: OURS,
+            letters: String::new(),
+            is: Name::There,
+            opens: 0,
+        });
+        Paper(Rc::new(RefCell::new(sheet)))
+    }
+}
+impl Paper {
+    /// `CreateFileW` for a name in our folder.
+    pub fn tries(
+        &self,
+        name: &str,
+        rights: u32,
+        shares: u32,
+        how: u32,
+        flags: u32,
+    ) -> Result<Handle, u32> {
+        let opening = Opening::of(rights, how, flags).map_err(Win32Error::as_u32)?;
+        let asked = opening.of_a_file(shares).map_err(Win32Error::as_u32)?;
+        self.opens(name, asked).map_err(|status| {
+            let its = Win32Error::of(status).expect("an error");
+            opening.is_refused(its).as_u32()
+        })
+    }
+    fn opens(&self, name: &str, asked: FileAsked) -> Result<Handle, NtStatus> {
+        let (nr, _) = self.0.borrow_mut().opens(OURS, name, asked)?;
+        Ok(Handle {
+            paper: self.clone(),
+            nr,
+        })
+    }
+    /// The same by a status, below our folder's handle.
+    pub fn opens_as(&self, name: &str, rights: u32, options: OpenOptions) -> NtStatus {
+        let rights = FileRights::of(rights);
+        let asked = FileAsked::to_open(rights, FileShares::ALL, options);
+        self.opens(name, asked)
+            .err()
+            .unwrap_or(NtStatus::STATUS_SUCCESS)
+    }
+    /// A handle of our own folder.
+    pub fn root(&self) -> Handle {
+        let mut sheet = self.0.borrow_mut();
+        sheet.name(OUR_NAME).opens += 1;
+        sheet.opens.push(Open {
+            name: OUR_NAME,
+            rights: FileRights::TO_READ,
+            claim: None,
+            leaves: Leaves::AsItIs,
+            keeps: Keeps::default(),
+            is_unsaved: false,
+            copies: 1,
+        });
+        Handle {
+            paper: self.clone(),
+            nr: sheet.opens.len() - 1,
+        }
+    }
+    pub fn sure(&self, name: &str, rights: u32, shares: u32, how: u32, flags: u32) -> Handle {
+        let its = self.tries(name, rights, shares, how, flags);
+        its.unwrap_or_else(|error| panic!("`{name}` can't be opened: {error}"))
+    }
+    /// Opened as it is, a file or a folder.
+    pub fn holds(&self, name: &str, rights: u32, shares: u32) -> Handle {
+        self.sure(name, rights, shares, THERE, BACKUP)
+    }
+    /// Makes a file with 5 bytes, or says why not.
+    pub fn makes_file(&self, name: &str, marks: u32) -> u32 {
+        match self.tries(name, WRITE, ALL, NEW, marks) {
+            Ok(its) => its.writes(5),
+            Err(error) => error,
+        }
+    }
+    /// `CreateDirectoryW`.
+    pub fn makes_folder(&self, name: &str) -> u32 {
+        let (rights, how) = (FileRights::TO_ASK.as_u32(), 2);
+        let options = OpenOptions::A_FOLDER.with(OpenOptions::WAITS).as_u32();
+        let asked = FileAsked::of(rights, 0, ALL, how, options).expect("a good question");
+        self.opens(name, asked).err().map_or(0, error)
+    }
+    fn goes(&self, name: &str, kind: OpenOptions) -> u32 {
+        let rights = FileRights::DELETE.with(FileRights::TO_ASK);
+        let asked = FileAsked::to_open(rights, FileShares::ALL, kind);
+        why(self.opens(name, asked).and_then(|its| its.goes(64, 3)))
+    }
+    /// `DeleteFileW`.
+    pub fn deletes(&self, name: &str) -> u32 {
+        self.goes(name, OpenOptions::NO_FOLDER)
+    }
+    /// `RemoveDirectoryW`.
+    pub fn removes(&self, name: &str) -> u32 {
+        self.goes(name, OpenOptions::A_FOLDER)
+    }
+    /// `MoveFileExW` with these flags. 1 replaces.
+    pub fn moves(&self, from: &str, to: &str, flags: u32) -> u32 {
+        let its = match self.tries(from, DELETE | WAIT, ALL, THERE, BACKUP) {
+            Ok(its) => its,
+            Err(error) => return error,
+        };
+        let root = self.root();
+        let asks = Asks {
+            root: Root::Open(root.nr),
+            name: to,
+            class: 65,
+            flags,
+            len: None,
+            room: None,
+        };
+        error(its.renames(&asks))
+    }
+    /// `CreateHardLinkW`.
+    pub fn links(&self, new: &str, old: &str) -> u32 {
+        let its = match self.tries(old, READ_MARKS, ALL, THERE, BACKUP) {
+            Ok(its) => its,
+            Err(error) => return error,
+        };
+        let mut sheet = self.0.borrow_mut();
+        let file = sheet.file_of(sheet.opens[its.nr].name);
+        let way = sheet.way(OURS, new);
+        if let Err(status) = changes::has_second_name(sheet.what(file), sheet.finds(file, &way)) {
+            return error(status);
+        }
+        let Ok(way) = way else {
+            panic!("the rules have found a folder that isn't there")
+        };
+        sheet.is_named(file, way.folder, &way.letters);
+        sheet.happens(file, Event::HasOneMoreName, None);
+        0
+    }
+    /// `GetFileAttributesW`.
+    pub fn marks(&self, name: &str) -> Result<u32, u32> {
+        let its = self.tries(name, READ_MARKS, ALL, THERE, BACKUP)?;
+        Ok(its.file(|file| file.marks.as_u32()))
+    }
+    /// `SetFileAttributesW`.
+    pub fn sets_marks(&self, name: &str, marks: u32) -> u32 {
+        match self.tries(name, WRITE_MARKS, ALL, THERE, BACKUP) {
+            Ok(its) => why(its.marks_are(By::ItsName, FileMarks::of(marks))),
+            Err(error) => error,
+        }
+    }
+    pub fn is_there(&self, name: &str) -> bool {
+        self.marks(name).is_ok()
+    }
+    /// The number of what is called so.
+    pub fn number(&self, name: &str) -> Result<FileNr, u32> {
+        let its = self.tries(name, 0, ALL, THERE, BACKUP)?;
+        Ok(its.number())
+    }
+    /// Whether a list of our folder has the name.
+    pub fn is_listed(&self, name: &str) -> bool {
+        self.0.borrow().found(OURS, name).is_some()
+    }
+}
+impl Handle {
+    fn file<T>(&self, asks: impl FnOnce(&mut File) -> T) -> T {
+        let mut sheet = self.paper.0.borrow_mut();
+        let file = sheet.file_of(sheet.opens[self.nr].name);
+        asks(sheet.file(file))
+    }
+    fn needs(&self, right: FileRights) -> Result<(), NtStatus> {
+        let has = self.paper.0.borrow().opens[self.nr]
+            .rights
+            .has_one_of(right);
+        has.then_some(()).ok_or(NtStatus::STATUS_ACCESS_DENIED)
+    }
+    fn happens(&self, event: Event) {
+        let mut sheet = self.paper.0.borrow_mut();
+        let file = sheet.file_of(sheet.opens[self.nr].name);
+        sheet.happens(file, event, Some(self.nr))
+    }
+    pub fn number(&self) -> FileNr {
+        let sheet = self.paper.0.borrow();
+        sheet.file_of(sheet.opens[self.nr].name)
+    }
+    /// One more handle of the same open.
+    pub fn copy(&self) -> Handle {
+        self.paper.0.borrow_mut().opens[self.nr].copies += 1;
+        Handle {
+            paper: self.paper.clone(),
+            nr: self.nr,
+        }
+    }
+    /// Class 13 with one byte, or 64 with flags.
+    pub fn goes(&self, class: u32, flags: u32) -> Result<(), NtStatus> {
+        self.needs(FileRights::DELETE)?;
+        let says = match class {
+            13 => Deletes::of_the_old(DeleteFlags(flags)),
+            _ => Deletes::of(DeleteFlags(flags))?,
+        };
+        let mut sheet = self.paper.0.borrow_mut();
+        let Open { name, leaves, .. } = sheet.opens[self.nr];
+        let (is, leaves) = sheet.its(name).after(says, leaves)?;
+        sheet.opens[self.nr].leaves = leaves;
+        sheet.is_now(name, is);
+        Ok(())
+    }
+    pub fn renames(&self, asks: &Asks<'_>) -> NtStatus {
+        status(self.paper.0.borrow_mut().renames(self.nr, asks))
+    }
+    /// The path from our folder.
+    pub fn called(&self) -> String {
+        let sheet = self.paper.0.borrow();
+        let mut its = &sheet.names[sheet.opens[self.nr].name.0];
+        if its.is == Name::Gone {
+            return "somewhere else".to_owned();
+        }
+        let mut path = its.letters.clone();
+        while its.folder != OURS {
+            let mut all = sheet.names.iter().skip(1);
+            its = all
+                .find(|one| one.file == its.folder && one.is != Name::Gone)
+                .expect("a folder has a name");
+            path = format!("{}\\{path}", its.letters)
+        }
+        path
+    }
+    /// How many names the file has, and whether that of the handle goes or has gone.
+    pub fn counts(&self) -> (usize, u32) {
+        let sheet = self.paper.0.borrow();
+        let name = sheet.opens[self.nr].name;
+        let its = |one: &&Named| one.file == sheet.file_of(name) && one.is == Name::There;
+        let names = sheet.names.iter().filter(its).count();
+        (names, u32::from(sheet.names[name.0].is != Name::There))
+    }
+    pub fn len(&self) -> u64 {
+        self.file(|file| file.len.0)
+    }
+    /// The error of a read.
+    pub fn reads(&self) -> u32 {
+        why(self.needs(FileRights::READ))
+    }
+    /// So many bytes at the beginning.
+    pub fn writes(&self, bytes: u64) -> u32 {
+        self.writes_at(0, bytes)
+    }
+    pub fn writes_at(&self, from: u64, bytes: u64) -> u32 {
+        if let Err(status) = self.needs(FileRights::WRITE) {
+            return error(status);
+        }
+        self.happens(Event::Wrote(FileLen(bytes)));
+        if bytes > 0 {
+            self.file(|file| file.len = file.len.max(FileLen(from + bytes)))
+        }
+        0
+    }
+    /// `SetEndOfFile` and `FileEndOfFileInfo`.
+    pub fn has_length(&self, len: u64) -> u32 {
+        why(self.cut(FileLen(len), Event::HasALength))
+    }
+    fn cut(&self, len: FileLen, event: Event) -> Result<(), NtStatus> {
+        self.needs(FileRights::WRITE)?;
+        {
+            let sheet = self.paper.0.borrow();
+            let file = sheet.file_of(sheet.opens[self.nr].name);
+            changes::cuts(len, sheet.files[file.0].len, sheet.mapped(file))?
+        }
+        self.file(|file| file.len = len);
+        self.happens(event);
+        Ok(())
+    }
+    /// `FileAllocationInfo`.
+    pub fn has_room(&self, room: u64) -> u32 {
+        let now = FileLen(self.len());
+        why(match changes::has_room(FileLen(room), now) {
+            Some(len) => self.cut(len, Event::HasALength),
+            None => self.cut(now, Event::HasMoreRoom),
+        })
+    }
+    pub fn times(&self) -> (Times, u32) {
+        self.file(|file| (file.times, file.marks.as_u32()))
+    }
+    /// `FileBasicInfo`, and `SetFileTime` with no marks.
+    pub fn is_told(&self, info: &BasicInfo) -> u32 {
+        why(self.told(info))
+    }
+    fn told(&self, info: &BasicInfo) -> Result<(), NtStatus> {
+        self.needs(FileRights::of(WRITE_MARKS))?;
+        let says = SetTimes::of(info)?;
+        self.marks_are(By::AHandle, FileMarks::of(info.marks))?;
+        let mut sheet = self.paper.0.borrow_mut();
+        let now = sheet.now();
+        let Open {
+            name, mut keeps, ..
+        } = sheet.opens[self.nr];
+        let file = sheet.file_of(name);
+        says.sets(&mut keeps, &mut sheet.file(file).times, now);
+        sheet.opens[self.nr].keeps = keeps;
+        Ok(())
+    }
+    fn marks_are(&self, by: By, said: FileMarks) -> Result<(), NtStatus> {
+        let what = {
+            let mut sheet = self.paper.0.borrow_mut();
+            sheet.saves(self.nr);
+            sheet.what(sheet.file_of(sheet.opens[self.nr].name))
+        };
+        if let Some(new) = changes::marks(what, by, said)? {
+            let old = self.file(|file| std::mem::replace(&mut file.marks, new));
+            self.happens(Event::HasMarks { old, new })
+        }
+        Ok(())
+    }
+    /// The file is in some program's memory from now on.
+    pub fn is_mapped(&self) -> Map {
+        self.file(|file| file.maps += 1);
+        Map {
+            paper: self.paper.clone(),
+            file: self.number(),
+        }
+    }
+}
