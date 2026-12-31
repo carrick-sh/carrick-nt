@@ -297,8 +297,13 @@ pub unsafe extern "system" fn WriteFile(
     lp_buffer: *const u8,
     n_number_of_bytes_to_write: u32,
     lp_number_of_bytes_written: *mut u32,
-    _lp_overlapped: *mut core::ffi::c_void,
+    lp_overlapped: *mut core::ffi::c_void,
 ) -> i32 {
+    if !lp_overlapped.is_null() {
+        if let Some(status) = pipes::write_with_a_record(h_file) {
+            return says(status);
+        }
+    }
     let mut iosb = IoStatusBlock::default();
 
     let status = NtWriteFile(

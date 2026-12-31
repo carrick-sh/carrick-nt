@@ -185,8 +185,22 @@ How a pipe fills up, when a write is over, and what each end hears of the other 
 - **A pipe has room for 1 MiB at most.** `CreatePipe` says error 1450 if somebody asks for more. Windows takes every size (`pipe_edges.json`). If ours said yes and had less room, a write would wait that Windows takes, and nobody would know why.
 - **What a cancelled write has put into the pipe stays there,** and the next reader gets it. Windows takes it back (`pipe_cancels.json`). It takes nobody's room away: the next write is over as soon as on Windows, or a little earlier. In one case the next write waits: if the pipe has no page left at all, until somebody reads one. It's the same with a write whose thread has ended in the middle.
 - **While a thread is suspended, its read or write stands still,** and whoever comes next at the same end waits for it. On Windows the bytes come and go meanwhile, and only the thread itself hears of it later (`pipe_rules-suspended.json`). In the end everybody has the same bytes.
-- **`CancelIoEx` is only for a pipe that the program made itself,** and without an `OVERLAPPED`. With one, or for the program's input or output, it says that nobody has written it.
+- **`CancelIoEx` is only for a pipe that the program made itself, or came to by its name,** and without an `OVERLAPPED`. With one, for the program's input or output, or for a server to which nobody has come yet, it says that nobody has written it.
 - **To questions about the file behind it,** such as `NtQueryInformationFile` with `FileAllInformation`, `FileAccessInformation` or for the volume, such a pipe says that nobody has written the answer. What kind of thing it is and how it waits are there.
+
+## Pipes with a name
+
+Who may make one, who may come, who waits for whom, and what each side hears of the other go as on Windows (`named_pipes.json`, `named_pipes_more.json`). A name belongs to all programs that were started together. These are the differences.
+
+- **Nothing goes on after its call yet.** A read, a write and `ConnectNamedPipe` with an `OVERLAPPED` say error 1: nobody has written that. If nobody has come to the pipe yet, a read and a write say 536, as on Windows, and a write says 232 if the other side has gone. Without an `OVERLAPPED` all three wait.
+- **A pipe carries bytes and never messages, and its calls always wait.** `CreateNamedPipeW` says error 1 to `PIPE_TYPE_MESSAGE`, `PIPE_READMODE_MESSAGE` and `PIPE_NOWAIT`.
+- **Nobody checks who may open a pipe.** Its server can say so on Windows. Here everybody who sees the name may, and what a server says about it goes unread.
+- **A side has room for 1 MiB at most,** as with `CreatePipe`. For more, `CreateNamedPipeW` says error 1450.
+- **`FilePipeLocalInformation` counts only bytes as taken room.** On Windows a read that waits for 10 bytes takes 10 as well.
+- **`PeekNamedPipe` says how many bytes are there, and shows none.** Whoever gives it room for some hears error 1.
+- **`DisconnectNamedPipe` isn't there.** Node never calls it.
+- **A name behind `\\?\pipe\` may have 512 letters in all.** Windows takes 300 (`named_pipes.json`), and the number is our own. For a longer one we say error 3, as for a path that is too long behind `\\.\`. There the limit is 259. Windows takes 257 and refuses 265, and nobody has asked about those in between.
+- **The list of all pipes can't be opened.** For `\\.\pipe\` and `\\.\pipe`, `CreateFileW` says error 1: nobody has written that. Windows opens both (`named_pipes.json`).
 
 ## Small things that a program asks
 - **`VerifyVersionInfoW` compares the version and its service pack with one condition for all fields, and says whether the build is at least a certain one.** It says error 120 to all other questions. Not each answer has a recording: "at least", "equal" and "at most" work for any of the major version, the minor one and the service pack, as Microsoft's page describes them. With a manifest that names Windows 10 and without one, Windows Server 2025 says the same, word for word (`version_plain.json`, `version_manifest.json`). Microsoft's page describes it differently: a program without such a manifest should hear of an older version. We do what the recordings say, and read no manifest. If major and minor version are both the same as ours, "greater" and "less" are both true, on Windows too. Nobody has asked Windows about "greater" and "less" for any other fields, so there the answer is error 120. A service pack above 0 is compared as Microsoft's page says, and nobody has asked that either.
@@ -401,6 +415,15 @@ We chose these, and real Windows may do something else.
 - `GetAdaptersAddresses` sets the last error to 0 when it finds no adapter, as Windows does when it finds some, and when there is too little room. Nobody has asked a Windows without adapters. A place for the length that isn't null and isn't there goes unnoticed, because nobody writes to it.
 - `GetTickCount64` goes on in steps of one millisecond. Microsoft's page speaks of 10 to 16. It begins with 0 when the machine starts, and all programs of a machine see the same count.
 - `GetSystemTime` and `GetLocalTime` give an exception if there is no place for the time.
+- A pipe's name with a backslash at its end gives error 123 to whoever makes it. Windows was only asked what it says to whoever opens it (`named_pipes.json`).
+- `\\?\pipe/a` gives error 2 to whoever makes it, as Windows says to whoever opens it. A `/` further behind stays in the name there.
+- Whoever comes to a pipe and wants neither to read nor to write hears error 1, and so does whoever opens one in another way than `OPEN_EXISTING`, and whoever calls `ConnectNamedPipe` with the handle of the side that has come.
+- A pipe with a size of 0 has room for 4,096 bytes, as with `CreatePipe`.
+- For a pipe with one direction, `FilePipeLocalInformation` gives the size of the other one as its server has said it. Windows was asked about a pipe with both.
+- After the other side has gone, `FilePipeLocalInformation` says state 4 ("closing"). The question for the name (`FileNameInformation`) gives whoever has come the letters of the server, and not their own.
+- If one thread reads and another one writes at the same side, neither waits for the other. A handle that was opened with `FILE_FLAG_OVERLAPPED`, and is used without an `OVERLAPPED`, waits as any other one.
+- `PeekNamedPipe` by a handle that can't read gives error 5. The question for the kind of device behind a pipe with a name says that nobody has written it.
+- A name that is null gives error 3 to whoever makes a pipe or waits for one. `WaitNamedPipeW` gives error 161 for a name that is no pipe's.
 - `SetCurrentDirectoryW` refuses a name that is one space with error 123, as `CreateProcessW` does for a new program's folder (`node_small.json`). Several spaces are the same as one for both.
 
 ## Windows has answered, and we differ

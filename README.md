@@ -15,8 +15,8 @@ handlers, and a frame can take an exception. Programs that Go's compiler makes r
 (`go test -c`), as long as they need nothing that is missing here,
 such as the network, another program or a file that changes. Any other program from elsewhere won't run.
 
-- **`write_partial.exe` and `pipes_and_words.exe`** run until they call `PeekNamedPipe` and `LocalFree`, which our `kernel32` doesn't
-  have. A test compares what they say until then.
+- **`pipes_and_words.exe`** also asks for Windows' words for errors, and ours are other ones. A test compares what it says about
+  pipes, and about folders that can't be entered.
 - **`exceptions_stack.exe`, `image_rules.exe`, `memory_rules.exe`,
   `waits_many.exe`, `thread_control.exe`, `file_rules.exe`,
   `machine_says.exe`, `last_one.exe`, `pipe_edges.exe`, `pipe_handles.exe`,

@@ -10,13 +10,13 @@ use carrick_conformance_nt::{
         ENDS_BELOW, ENVIRONMENT_RULES, EXCEPTIONS, FAULTS, FILE_OPENS, FIRST_CALLS, HANDLER_EDGES,
         HANDLER_ENDS, HANDLER_LOOKS, HANDLER_RULES, HEAP_RULES, HELLO_CONSOLE, Kept, LAST_WORDS,
         LATE_WAKES, LEFT_BEHIND, LEFT_TO_RUN, LEFT_TWICE, LIBRARY_NAMES, LIST_FAILS, LOCAL_BLOCKS,
-        MEMORY_PAGES, MORE_ANSWERS, MUTEX_EDGES, NODE_CPUS, NODE_MORE, NODE_NAMES, NODE_PRINTS,
-        NODE_READS, NODE_REGISTRY, NODE_SMALL, NODE_SPENDS, NULL_DEVICE, ODD_UNWINDS,
-        ONE_AT_A_TIME, OWN_CODE, PIPE_RULES, PIPES_AND_WORDS, RETURNS, RUNTIME_CALLS, RUST_ASKS,
-        RUST_NAMES, SECTION_WAITS, SLOT_ENDS, SLOT_EXITS, SLOT_FREES, SLOT_LEAVES, SLOT_OTHERS,
-        SLOT_SETS, SMALL_ANSWERS, START_STATE, STEP_EDGES, TEXT_FLAGS, TEXT_RULES, THREAD_RULES,
-        THREAD_STOPS, TIMER_RULES, TLS_RULES, UNWINDING, WHAT_FOLLOWS, WIDE_EXIT, WINSOCK_START,
-        WRITE_EDGES, WRITE_PARTIAL, WRITE_TO_PIPES, root,
+        MEMORY_PAGES, MORE_ANSWERS, MUTEX_EDGES, NAMED_PIPES, NAMED_PIPES_MORE, NODE_CPUS,
+        NODE_MORE, NODE_NAMES, NODE_PRINTS, NODE_READS, NODE_REGISTRY, NODE_SMALL, NODE_SPENDS,
+        NULL_DEVICE, ODD_UNWINDS, ONE_AT_A_TIME, OWN_CODE, PIPE_RULES, PIPES_AND_WORDS, RETURNS,
+        RUNTIME_CALLS, RUST_ASKS, RUST_NAMES, SECTION_WAITS, SLOT_ENDS, SLOT_EXITS, SLOT_FREES,
+        SLOT_LEAVES, SLOT_OTHERS, SLOT_SETS, SMALL_ANSWERS, START_STATE, STEP_EDGES, TEXT_FLAGS,
+        TEXT_RULES, THREAD_RULES, THREAD_STOPS, TIMER_RULES, TLS_RULES, UNWINDING, WHAT_FOLLOWS,
+        WIDE_EXIT, WINSOCK_START, WRITE_EDGES, WRITE_PARTIAL, WRITE_TO_PIPES, root,
     },
     receipt::OracleReceipt,
 };
@@ -591,8 +591,7 @@ fn a_pipe_is_read_as_on_windows() {
 /// Of a buffer whose end isn't there, nothing is written.
 #[test]
 fn half_a_buffer_isnt_written_as_on_windows() {
-    let last = "pipe partial 10+6: c0000005, block aaaaaaaa aaaaaaaa\r\n";
-    comes_as_far(&WRITE_PARTIAL, "PeekNamedPipe", last)
+    as_recorded(&WRITE_PARTIAL, How::Exited)
 }
 /// A write to a pipe that nobody reads any more.
 #[test]
@@ -2139,4 +2138,169 @@ fn says_so_on(cpus: u32, what: &'static Kept, word: &str, theirs: Vec<u8>) {
     assert_eq!(ours, theirs, "it isn't as on Windows");
     assert_eq!((its.end.how, its.end.code), (How::Exited, 0));
     nothing_is_left(machine);
+}
+/// The parts of `named_pipes` in its order: the letter that asks for one alone, and how its first line begins.
+const ABOUT_NAMED_PIPES: [(&str, &str); 6] = [
+    ("m", "a pipe for a child, the only one of its name"),
+    ("c", "nobody has made it"),
+    ("w", "the server waits, and nobody has come"),
+    ("s", "a server, and nobody has come"),
+    ("n", "the same name in other letters"),
+    ("h", "a child starts"),
+];
+const MORE_ABOUT_THEM: [(&str, &str); 5] = [
+    ("a", "nobody has come"),
+    ("g", "somebody has come and written 5 bytes"),
+    ("t", "a pipe with a time of 3 seconds"),
+    ("d", "a server that only reads"),
+    ("n", "somebody waits for ever, the server goes"),
+];
+/// One part of a recording: from its first line up to that of the next part.
+fn part_of(name: &str, parts: &[(&str, &str)], letter: &str) -> String {
+    let theirs = recorded(name).execution.stdout_raw;
+    let nth = parts.iter().position(|(its, _)| *its == letter);
+    let nth = nth.expect("a letter");
+    // Each part begins behind the one before it.
+    let begins = |upto: usize| {
+        (parts[1..=upto].iter()).fold(0, |from, (_, begins)| {
+            let at = theirs[from..].find(&format!("\n{begins}"));
+            from + at.expect(begins) + 1
+        })
+    };
+    let end = if nth + 1 < parts.len() {
+        begins(nth + 1)
+    } else {
+        theirs.len()
+    };
+    theirs[begins(nth)..end].to_string()
+}
+fn pipes_are_as_on_windows(letter: &'static str, exceptions: Exceptions) {
+    alone(move || {
+        let theirs = part_of("named_pipes", &ABOUT_NAMED_PIPES, letter);
+        says_so_with(&NAMED_PIPES, letter, but_for(theirs.as_bytes(), exceptions))
+    })
+}
+fn more_of_them_is_as_on_windows(letter: &'static str) {
+    alone(move || {
+        let theirs = part_of("named_pipes_more", &MORE_ABOUT_THEM, letter);
+        says_so_with(&NAMED_PIPES_MORE, letter, theirs.into_bytes())
+    })
+}
+/// Who may make how many pipes of one name.
+#[test]
+fn a_pipe_with_a_name_is_made_as_on_windows() {
+    pipes_are_as_on_windows("m", &[])
+}
+/// Who may come to one, who waits for one, and what each side hears when the other goes. A read or a write with an `OVERLAPPED` says that nobody has written it,
+/// and so there are never any bytes.
+#[test]
+fn somebody_comes_to_a_pipe_as_on_windows() {
+    const READS: &str =
+        "  a read: 0 error 1\r\n  once more: 0 error 1\r\n  a read of 0 bytes: 0 error 1\r\n";
+    const NOTHING_IS_LEFT: &str =
+        "  a read: 0 error 109\r\n  once more: 0 error 109\r\n  a read of 0 bytes: 0 error 109\r\n";
+    const FIVE_ARE_LEFT: &str =
+        "  a read: 1 count 5\r\n  once more: 0 error 109\r\n  a read of 0 bytes: 0 error 109\r\n";
+    pipes_are_as_on_windows(
+        "c",
+        &[
+            [READS, NOTHING_IS_LEFT],
+            [READS, NOTHING_IS_LEFT],
+            [
+                "the server writes: 0 error 1\r\n",
+                "the server writes: 1 count 5\r\n",
+            ],
+            [READS, FIVE_ARE_LEFT],
+            [
+                "the other side writes: 0 error 1\r\n",
+                "the other side writes: 1 count 5\r\n",
+            ],
+            [READS, FIVE_ARE_LEFT],
+        ],
+    )
+}
+/// What the calls say of each side. The bytes of it come with an `OVERLAPPED` too. `both_sides_read_and_write` in `pipes.rs` has the numbers with bytes.
+#[test]
+fn a_side_of_a_pipe_is_described_as_on_windows() {
+    pipes_are_as_on_windows(
+        "s",
+        &[
+            [
+                "the server writes 5 bytes: 0 error 1\r\n",
+                "the server writes 5 bytes: 1 count 5\r\n",
+            ],
+            [
+                "left 65536, state 3 end 1\r\n  the other",
+                "left 65531, state 3 end 1\r\n  the other",
+            ],
+            ["there 0, out", "there 5, out"],
+            ["777, 0\r\n", "777, 5\r\n"],
+            ["reads 2: 0 error 1\r\n", "reads 2: 1 count 2\r\n"],
+            ["left 65536", "left 65533"],
+            ["the rest: 0 error 1\r\n", "the rest: 1 count 3\r\n"],
+            ["0 bytes: 0 error 1\r\n", "0 bytes: 0 error 997\r\n"],
+            ["10 bytes: 0 error 1\r\n", "10 bytes: 0 error 997\r\n"],
+            ["left 65536", "left 65526"],
+        ],
+    )
+}
+/// Which names a pipe can have. The list of all pipes can't be opened here (`docs/windows.md`).
+#[test]
+fn a_pipe_has_a_name_as_on_windows() {
+    const NO: &str = "  it's opened: false error 1\r\n";
+    const YES: &str = "  it's opened: true error 0\r\n";
+    pipes_are_as_on_windows(
+        "n",
+        &[
+            [
+                "only `\\\\.\\pipe\\`: false error 123\r\n  it's opened: false error 1\r\n",
+                "only `\\\\.\\pipe\\`: false error 123\r\n  it's opened: true error 0\r\n",
+            ],
+            [NO, YES],
+            [
+                "the folder `\\\\.\\pipe\\`: false error 1\r\nthe folder `\\\\.\\pipe`: false error 1\r\n",
+                "the folder `\\\\.\\pipe\\`: true error 0\r\n  the first part of the list: 0x0\r\n  at its end: 0x80000006\r\n  my pipe is in it, with the attributes 0x80\r\nthe folder `\\\\.\\pipe`: true error 0\r\n  the first part of the list: 0xc000000d\r\n  at its end: 0xc000000d\r\n  my pipe isn't in it\r\n",
+            ],
+        ],
+    )
+}
+/// How long somebody waits for a name who doesn't say it, and who hears what when servers come and go. It takes 13 seconds, because the program waits so long.
+#[test]
+fn somebody_waits_for_a_name_as_on_windows() {
+    more_of_them_is_as_on_windows("t")
+}
+#[test]
+fn a_wrong_direction_is_heard_first_as_on_windows() {
+    more_of_them_is_as_on_windows("d")
+}
+#[test]
+fn a_name_that_comes_again_is_another_one_as_on_windows() {
+    more_of_them_is_as_on_windows("n")
+}
+/// Somebody has come and gone, or nobody has come yet. Both programs ask on with an `OVERLAPPED` then, so this ends where they do.
+#[test]
+fn a_server_alone_hears_what_windows_says() {
+    alone(|| {
+        let theirs = part_of("named_pipes_more", &MORE_ABOUT_THEM, "a");
+        const NEXT: &str = "nobody has come, and the server waits for somebody\r\n";
+        let (first, _) = theirs.split_once(NEXT).expect("the first part");
+        let theirs = but_for(
+            first.as_bytes(),
+            &[
+                [
+                    "and reads: 0 error 1\r\n",
+                    "and reads: 0 error 997, and it waits\r\n",
+                ],
+                ["writes again: 0 error 1\r\n", "writes again: 1 count 5\r\n"],
+            ],
+        );
+        let machine = machine(1);
+        let its = run(&machine, with_a_word(&NAMED_PIPES_MORE, "a"));
+        let ours = String::from_utf8(its.stdout.bytes).expect("a text");
+        let theirs = String::from_utf8(theirs).expect("a text");
+        // Then it needs a wait with an `OVERLAPPED`, and has none.
+        assert_eq!(ours, theirs + NEXT + "a wait is missing: error 1\r\n");
+        assert_eq!((its.end.how, its.end.code), (How::Exited, 9));
+        nothing_is_left(machine);
+    })
 }
