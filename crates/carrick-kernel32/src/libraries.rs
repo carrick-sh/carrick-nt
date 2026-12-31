@@ -1,7 +1,9 @@
 //! Libraries, and functions by their names.
 //!
 //! Which ones there are our `ntdll` knows, and it loads and frees them. Here are the names that a program says, and the files.
-use crate::{files, gives, process, says, text, texts::wide_name, SetLastError};
+use crate::{
+    carrick_tell_priority, files, gives, process, says, text, texts::wide_name, SetLastError,
+};
 use carrick_nt_abi::{GuestVa, LoadedImage, NtHandle, NtStatus, UnicodeString, Win32Error};
 use carrick_nt_user::{fits, Finds, SYSTEM_FOLDER};
 
@@ -369,4 +371,51 @@ pub unsafe extern "system" fn GetModuleFileNameW(module: GuestVa, to: *mut u16, 
     }
     SetLastError(Win32Error::INSUFFICIENT_BUFFER);
     room
+}
+/// The name of a program's own file, without its folder, as far as there is room for it. Only a name that ends before the room does has a 0 behind it, and the last error stays as it was
+/// (`child_ends.json`).
+///
+/// **It's the same for each program that this one can ask about:** a program starts only its own file, and has handles only of itself and of those that come from the same one.
+///
+/// Who calls it: libuv, for `process.kill` with `SIGQUIT` (`uv__kill` in `deps/uv/src/win/process.c` in Node v26.15.1). It says bytes where letters are meant, so nobody looks at more room than the name
+/// needs.
+///
+/// Citations:
+/// - Microsoft Learn: GetModuleBaseNameW function
+///
+/// # Safety
+/// There has to be room for so many letters.
+#[no_mangle]
+pub unsafe extern "system" fn K32GetModuleBaseNameW(
+    process: NtHandle,
+    module: GuestVa,
+    to: *mut u16,
+    room: u32,
+) -> u32 {
+    // Whoever may ask how urgent it is may ask for its name: the right is the same.
+    let mut its = 0;
+    let status = if module.is_null() {
+        carrick_tell_priority(process, &mut its)
+    } else {
+        NtStatus::STATUS_NOT_IMPLEMENTED
+    };
+    let its = images().first().map_or(GuestVa::NULL, |its| its.base);
+    let mut path = UnicodeString::empty();
+    if says(status) == 0 || carrick_tell_library(its, &mut path) == 0 {
+        return 0;
+    }
+    #[expect(clippy::disallowed_methods, reason = "it is an address and a length")]
+    let path = core::slice::from_raw_parts(
+        path.buffer.as_u64() as *const u16,
+        usize::from(path.length) / size_of::<u16>(),
+    );
+    let folder = path.iter().rposition(|&its| its == u16::from(b'\\'));
+    let name = path.iter().skip(folder.map_or(0, |at| at + 1)).copied();
+    // The 0 behind it goes there too if there is room.
+    let mut len = 0;
+    for (at, letter) in name.chain([0]).take(room as usize).enumerate() {
+        gives(to.add(at), letter);
+        len += u32::from(letter != 0)
+    }
+    len
 }
