@@ -68,8 +68,8 @@ pub use keys::{
 };
 pub use land::{Landing, LandingFrame, Left, Way, called_first, land, leave_all};
 pub use library::{
-    BEHIND_THE_SETS, Called, Finds, Found, Library, SYSTEM_FOLDER, fits, in_folder, is_a_set,
-    its_ending, may_lie_beside, means,
+    BEHIND_THE_SETS, Called, Finds, Found, LIBRARIES_LIE_IN, Library, SYSTEM_FOLDER, fits,
+    in_folder, is_a_set, its_ending, may_lie_beside, means,
 };
 pub use machine::{
     Speaks, has_room, language, letters_of_place, memory_counters, memory_status, pipe_becomes,

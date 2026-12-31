@@ -2044,6 +2044,38 @@ fn a_program_asks_a_processors_key() {
     let ends = Some("the program itself");
     of_processors("r", "the key SOFTWARE", ends, ONLY_PROCESSORS)
 }
+/// Where Windows' own libraries lie. In the image of the recording some are in a folder of their own, and each path is written as somebody has asked for it. Here all are in one folder that has
+/// one name: that's the difference on purpose, and `docs/windows.md` names it.
+#[test]
+fn a_library_has_a_path() {
+    const ONE_FOLDER: Exceptions = &[
+        [
+            r"ntdll.dll: 29 error 0, [C:\Windows\System32\",
+            r"ntdll.dll: 29 error 0, [C:\Windows\SYSTEM32\",
+        ],
+        [
+            r"kernel32.dll: 32 error 0, [C:\Windows\System32\",
+            r"kernel32.dll: 43 error 0, [C:\Windows\SYSTEM32\forwarders\",
+        ],
+        [
+            r"advapi32.dll: 32 error 0, [C:\Windows\System32\",
+            r"advapi32.dll: 43 error 0, [C:\Windows\SYSTEM32\forwarders\",
+        ],
+        [
+            r"asked for: 29 error 0, [C:\Windows\System32\winmm.dll?",
+            r"asked for: 40 error 0, [C:\Windows\SYSTEM32\forwarders\WINMM.DLL?",
+        ],
+        [
+            r"29 error 0, [C:\Windows\System32\",
+            r"29 error 0, [C:\Windows\SYSTEM32\",
+        ],
+        [
+            r"29 error 122, [C:\Windows\System32\",
+            r"29 error 122, [C:\Windows\SYSTEM32\",
+        ],
+    ];
+    of_processors("p", "the program itself", None, ONE_FOLDER)
+}
 /// Which network adapters there are. On Windows there are some, and here there is none until a machine has a network: that's the difference on purpose, and
 /// `docs/windows.md` names it. Every wrong question has the answer that it has on Windows.
 #[test]

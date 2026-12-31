@@ -1874,3 +1874,84 @@ fn a_list_of_libraries_ends_where_they_end() {
         nothing_is_left(machine);
     })
 }
+
+// Two libraries that come late: it writes the path of each to its output, two bytes for each letter. When the first one has gone, nobody has a path there. It ends with 77, or with the last error.
+file!(
+    asks_for_paths,
+    [
+        50 "GetModuleFileNameW",
+        51 "LoadLibraryW",
+        52 "FreeLibrary",
+        53 "ExitProcess",
+        54 "GetStdHandle",
+        55 "WriteFile",
+        56 "GetLastError",
+    ],
+    "sub rsp, 0x848",
+    "lea rcx, [rip + 9f]",
+    "call 8f",
+    "mov r12, rbx",
+    "lea rcx, [rip + 5f]",
+    "call 8f",
+    "mov rcx, r12",
+    "call qword ptr [rip + 52f]",
+    "mov rcx, r12",
+    "lea rdx, [rsp + 0x40]",
+    "mov r8d, 300",
+    "call qword ptr [rip + 50f]",
+    "mov ecx, 1",
+    "test eax, eax",
+    "jnz 7f",
+    "call qword ptr [rip + 56f]",
+    "mov ecx, eax",
+    "cmp eax, 126",
+    "jne 7f",
+    "mov ecx, 77",
+    "7: call qword ptr [rip + 53f]",
+    "ud2",
+    // It leaves the library in RBX. The path is at the caller's [rsp + 0x40].
+    "8: sub rsp, 0x38",
+    "call qword ptr [rip + 51f]",
+    "mov rbx, rax",
+    "mov rcx, rax",
+    "lea rdx, [rsp + 0x80]",
+    "mov r8d, 300",
+    "call qword ptr [rip + 50f]",
+    "lea esi, [rax + rax]",
+    "mov ecx, -11",
+    "call qword ptr [rip + 54f]",
+    "mov rcx, rax",
+    "lea rdx, [rsp + 0x80]",
+    "mov r8d, esi",
+    "lea r9, [rsp + 0x30]",
+    "mov qword ptr [rsp + 0x20], 0",
+    "call qword ptr [rip + 55f]",
+    "add rsp, 0x38",
+    "ret",
+    ".balign 2",
+    "9: .word 'l', 'a', 't', 'e', '.', 'd', 'l', 'l', 0",
+    "5: .word 'i', 'n', '_', 'w', 'i', 'n', 'd', 'o', 'w', 's', '.', 'd', 'l', 'l', 0",
+);
+/// A library has the path of its file, wherever that lies, for as long as it's there.
+#[test]
+fn a_late_library_has_the_path_of_its_file() {
+    alone(|| {
+        let own = asks_for_paths().to_vec();
+        let program = Program::from_files(AT, &files(own)).expect("it can start");
+        let told = Parameters {
+            path: AT.into(),
+            ..Parameters::default()
+        };
+        let machine = machine(1);
+        let its = run(&machine, program.launch(&told).expect("it can start"));
+        let units = its.stdout.bytes.chunks_exact(2);
+        let units = units.map(|unit| u16::from_le_bytes([unit[0], unit[1]]));
+        let said = String::from_utf16(&units.collect::<Vec<_>>()).expect("a text");
+        assert_eq!(
+            said, r"C:\app\late.dllC:\Windows\System32\in_windows.dll",
+            "both paths"
+        );
+        assert_eq!((its.end.how, its.end.code), (How::Exited, 77));
+        nothing_is_left(machine);
+    })
+}

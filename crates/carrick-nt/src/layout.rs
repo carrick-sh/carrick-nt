@@ -666,9 +666,14 @@ fn laid_out(
             &mut all,
             None,
         )?;
+        let folder = if wrong!(OurLibrariesLieNowhere) {
+            ""
+        } else {
+            r"C:\Windows\System32\"
+        };
         images.push((
             loaded(its.file, Wanted::Program, numbers, &plan)?,
-            format!(r"C:\Windows\system32\{}", its.name),
+            format!("{folder}{}", its.name),
         ));
         libraries.ours(its)?
     }
