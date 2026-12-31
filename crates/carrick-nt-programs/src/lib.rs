@@ -842,7 +842,14 @@ pub const NODE_NAMES: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/node_names",
     kind: Kind::Program,
 };
-pub const ALL: [Kept; 123] = [
+/// Pipes with a name: who may make and open them, how the two sides meet, what the calls say about each, and what a child has of them.
+pub const NAMED_PIPES: Kept = Kept {
+    file: "named_pipes.exe",
+    package: "crates/carrick-conformance-nt/fixtures/named_pipes",
+    kind: Kind::Program,
+};
+pub const ALL: [Kept; 124] = [
+    NAMED_PIPES,
     NODE_CPUS,
     NODE_NAMES,
     NODE_MORE,
