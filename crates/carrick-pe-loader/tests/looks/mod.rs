@@ -1,5 +1,6 @@
 //! Which bytes of a file the reader may look at. The reader itself shows that: the file lies in memory that nobody may read. Whoever touches a
 //! page all the same is stopped by the CPU, the page is noted, and from then on it can be read. Whoever writes there ends.
+use carrick_wire::wrong;
 use std::{
     io, ptr, slice,
     sync::{
@@ -73,7 +74,12 @@ pub fn looked_at(file: &[u8], mut reads: impl FnMut(&[u8])) -> Vec<usize> {
     let mut looked: Vec<_> = (0..file.len()).collect();
     for before in (0..page).step_by(STEP) {
         reads_at(file, before, page, &mut reads);
-        looked.retain(|at| TOUCHED[(before + at) / page].load(SeqCst))
+        let last = TOUCHED.iter().rposition(|one| one.load(SeqCst));
+        let forgets = |nth| wrong!(TheLastPageIsForgotten) && Some(nth) == last;
+        looked.retain(|at| {
+            let nth = (before + at) / page;
+            TOUCHED[nth].load(SeqCst) && !forgets(nth)
+        })
     }
     looked
 }
