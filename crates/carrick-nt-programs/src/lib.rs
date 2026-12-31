@@ -842,7 +842,14 @@ pub const NODE_NAMES: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/node_names",
     kind: Kind::Program,
 };
-pub const ALL: [Kept; 123] = [
+/// Removing files and folders: by a handle in two ways, by a name and with the last handle, and what others can do meanwhile.
+pub const DELETE_RULES: Kept = Kept {
+    file: "delete_rules.exe",
+    package: "crates/carrick-conformance-nt/fixtures/delete_rules",
+    kind: Kind::Program,
+};
+pub const ALL: [Kept; 124] = [
+    DELETE_RULES,
     NODE_CPUS,
     NODE_NAMES,
     NODE_MORE,
