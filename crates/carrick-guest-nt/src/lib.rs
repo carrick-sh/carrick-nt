@@ -39,6 +39,7 @@ mod port;
 mod programs;
 mod reads;
 mod regs;
+mod semaphores;
 mod shares;
 mod stops;
 mod tables;

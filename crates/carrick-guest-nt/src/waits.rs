@@ -7,10 +7,11 @@ use crate::{
     door::{self, Early},
     jobs::ItsJobs,
     life::Life,
-    mutexes::{Got, Itself, LastOwner, Mutex, OwnsNothing},
+    mutexes::{Got, Itself, LastOwner, Mutex, OwnsNothing, Place},
     nt::NtThread,
     objects::{Object, Room},
     regs::{AskedRegs, Call, NtRegs},
+    semaphores::{self, Counts, Unsaid},
     shares::Share,
     stops::{Over, Starts, Stops},
     threads::ThreadNr,
@@ -22,12 +23,14 @@ use carrick_mem::{Pooled, Ref, Sys, Transfer};
 use carrick_nt_abi::{NtHandle, NtStatus, ProgramTimes};
 use carrick_nt_user::PriorityClass;
 use carrick_sync::{
-    At, Drain, Ended, Gate, Law, Level, Locked, ObjectL, State, Until, Watch, Watched, wait_any,
+    At, Drain, Ended, Gate, Killed, Law, Level, Locked, ObjectL, State, Until, Watch, Watched,
+    wait_any,
 };
-use carrick_wire::{End, How, index, low_half, must, received, record, wrong};
+use carrick_wire::{End, How, index, low_half, must, received, record, stop, wrong};
 use core::{
     array,
     pin::{Pin, pin},
+    slice,
     time::Duration,
 };
 
@@ -43,34 +46,8 @@ pub(crate) enum After {
     Stays,
     /// It's reset at once, so it lets only one thread go: an "auto-reset event object".
     IsReset,
-    /// It lets as many go as are left, and is reset after the last: a "semaphore object".
+    /// It lets as many go as are left: a "semaphore object". Nothing else says whether it's set.
     Counts(Counts),
-}
-/// How many waits a semaphore lets through.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Counts {
-    /// Bare: a count of waits.
-    left: u32,
-    /// Nobody ever gives it more than so many.
-    ///
-    /// Bare: a count of waits.
-    most: u32,
-}
-impl Counts {
-    /// "This value must be greater than or equal to zero and less than or equal to lMaximumCount", and that one "must be greater than zero".
-    ///
-    /// Bare: two counts, as a program says them.
-    pub(crate) fn of(left: i32, most: i32) -> Result<Counts, NtStatus> {
-        let is_right = 0 <= left && left <= most && most > 0;
-        if !is_right && !wrong!(ASemaphoreCanBeAnything) {
-            return Err(NtStatus::STATUS_INVALID_PARAMETER);
-        }
-        let [left, most] = [left, most].map(i32::cast_unsigned);
-        Ok(Counts { left, most })
-    }
-    fn is(self) -> Is {
-        if self.left > 0 { Is::Set } else { Is::NotSet }
-    }
 }
 /// What a thread has ended with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -103,26 +80,19 @@ impl<S: Sys> Signal<S> {
             life: None,
         }
     }
-    fn counts(&mut self, counts: Counts) {
-        self.is = counts.is();
-        self.after = After::Counts(counts)
+    fn lets_go(&self, who: ThreadNr) -> bool {
+        match (&self.mutex, &self.after) {
+            (Some(its), _) => its.may_have(who),
+            (None, After::Counts(counts)) => counts.lets_go(),
+            (None, After::Stays | After::IsReset) => self.is == Is::Set,
+        }
     }
-    /// Lets so many more through, or nobody if that is more than there may be. The answer is how many it would have let through before.
-    ///
-    /// Bare: counts of waits, the first one as a program says it.
-    pub(crate) fn lets_through(&mut self, more: i32) -> Result<u32, NtStatus> {
-        let After::Counts(counts) = self.after else {
-            return Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH);
-        };
-        if more <= 0 && !wrong!(ASemaphoreTakesNothing) {
-            return Err(NtStatus::STATUS_INVALID_PARAMETER);
+    /// Only a [`What::Semaphore`] has them.
+    fn counts_mut(&mut self) -> &mut Counts {
+        match &mut self.after {
+            After::Counts(counts) => counts,
+            After::Stays | After::IsReset => stop("a semaphore has a count"),
         }
-        let left = counts.left.saturating_add(more.cast_unsigned());
-        if left > counts.most && !wrong!(ASemaphoreHasNoMost) {
-            return Err(NtStatus::STATUS_SEMAPHORE_LIMIT_EXCEEDED);
-        }
-        self.counts(Counts { left, ..counts });
-        Ok(counts.left)
     }
     pub(crate) fn mutex_mut(&mut self) -> Result<&mut Mutex<S>, NtStatus> {
         (self.mutex.as_mut()).ok_or(NtStatus::STATUS_OBJECT_TYPE_MISMATCH)
@@ -135,24 +105,32 @@ impl<S: Sys> State for Signal<S> {
     type Got = Got<S>;
     const NAME: &'static str = "an object";
     fn ready(&self, _: &(), who: &ThreadNr) -> bool {
-        match &self.mutex {
-            Some(its) => its.may_have(*who),
-            None => self.is == Is::Set,
+        #[cfg(test)]
+        events::ASKED.fetch_add(1, core::sync::atomic::Ordering::SeqCst);
+        self.lets_go(*who)
+    }
+    /// Nobody who waits can go, so the gate asks none of them. **A mutex's owner never waits for it:** it gets it as it comes, and has [one place](each_once) in a queue at most.
+    fn is_over(&self) -> bool {
+        match (&self.mutex, &self.after) {
+            (Some(its), _) => its.is_over(),
+            (None, After::Counts(counts)) => counts.is_over(),
+            (None, After::Stays | After::IsReset) => self.is == Is::NotSet,
         }
+    }
+    /// A check of the core's isn't a look at somebody who waits.
+    #[cfg(test)]
+    fn ready_for_audit(&self, _: &(), who: &ThreadNr) -> bool {
+        self.lets_go(*who)
     }
     fn take(&mut self, _: &(), who: &ThreadNr) -> Got<S> {
         if let Some(its) = &mut self.mutex {
             return its.goes_to(*who);
         }
-        match self.after {
+        match &mut self.after {
             After::Stays => {}
             After::IsReset if wrong!(AnEventLetsEveryoneGo) => {}
-            After::Counts(_) if wrong!(ASemaphoreCountsNobody) => {}
             After::IsReset => self.is = Is::NotSet,
-            After::Counts(counts) => self.counts(Counts {
-                left: counts.left.saturating_sub(1),
-                ..counts
-            }),
+            After::Counts(counts) => counts.takes_one(),
         }
         Got::Done
     }
@@ -358,7 +336,7 @@ impl<S: Sys> Waitable<S> {
     }
     /// It lets so many waits through.
     pub(crate) fn semaphore(counts: Counts, taken: Taken<S>) -> Waitable<S> {
-        let signal = Signal::new(counts.is(), After::Counts(counts));
+        let signal = Signal::new(Is::NotSet, After::Counts(counts));
         Waitable(What::Semaphore(Gate::new(signal)), taken)
     }
     /// What a wait for it waits for.
@@ -497,6 +475,11 @@ pub(crate) fn waits<S: Sys>(
 where
     <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
 {
+    for its in all {
+        if let What::Semaphore(gate) = &its.0 {
+            semaphores::is_all_there(&mut Semaphore { gate, cx }).map_err(|_| Early::Dying)?
+        }
+    }
     if limit == Limit::Now {
         let there = all
             .iter()
@@ -552,6 +535,15 @@ fn came_for<S: Sys>(
 }
 /// So many objects can one thread wait for. Each needs a place on the kernel's stack for as long as the wait takes.
 const SEVERAL: usize = 8;
+/// Each object of the list, where it is named first. Whoever names one twice has one place in its queue: once a thread has a mutex, it doesn't wait there
+/// any more.
+fn each_once<S: Sys>(all: &[Ref<Waitable<S>>]) -> impl Iterator<Item = (usize, &Ref<Waitable<S>>)> {
+    all.iter().enumerate().filter(|(nth, its)| {
+        let before = all.iter().take(*nth);
+        !before.map(Place::of).any(|other| other == Place::of(its))
+            || wrong!(WhoeverNamesItTwiceWaitsTwice)
+    })
+}
 /// A function of its own, so that only such a wait has all these places on its stack.
 #[inline(never)]
 fn waits_for_several<S: Sys>(
@@ -572,14 +564,26 @@ fn waits_for_several<S: Sys>(
         pin!(nth(6)),
         pin!(nth(7)),
     ];
-    let places: [Pin<&dyn Watched<S>>; SEVERAL] = own.each_ref().map(|its| its.as_ref() as _);
-    let these = if wrong!(OnlyTheFirstCounts) {
-        places.get(..1)
+    let mut places: [Pin<&dyn Watched<S>>; SEVERAL] = own.each_ref().map(|its| its.as_ref() as _);
+    let all = if wrong!(OnlyTheFirstCounts) {
+        slice::from_ref(first)
     } else {
-        places.get(..all.len())
+        all
     };
-    let these = must(these, "nobody waits for more than there are places");
+    let mut from = [0; SEVERAL];
+    let mut count = 0;
+    for (nth, _) in each_once(all) {
+        let next = (places.get(nth).copied(), places.get_mut(count));
+        let (Some(its), Some(to)) = next else {
+            stop("nobody waits for more than there are places")
+        };
+        *to = its;
+        *must(from.get_mut(count), "as many as places") = nth;
+        count = count.saturating_add(1)
+    }
+    let these = must(places.get(..count), "no more than places");
     let which = wait_any(&mut cx.at, &cx.me, these, until)?;
+    let which = *must(from.get(which), "it's one of these");
     let got = own.get(which).and_then(|its| its.as_ref().got());
     Ok((which, must(got, "it's this one")))
 }
@@ -732,9 +736,34 @@ where
     let [handle, more, ..] = call.first;
     let its = me.waitable(&mut cx.at, NtHandle::from_raw(handle))?;
     let more = low_half(more).cast_signed();
-    let before = (its.signal()).with(&mut cx.at, |signal, _| signal.lets_through(more))?;
+    let before = gives_more(cx, &its, more)?;
     cx.regs().gives([before.into(), 0]);
     Ok(())
+}
+/// A semaphore, for one thread.
+struct Semaphore<'a, 'cx, S: Sys> {
+    gate: &'a Gate<Signal<S>, ObjectL, S>,
+    cx: &'a mut Cx<'cx, S>,
+}
+impl<S: Sys> semaphores::Holds for Semaphore<'_, '_, S> {
+    type Dying = Killed;
+    fn with<R>(&mut self, run: impl FnOnce(&mut Counts) -> R) -> R {
+        self.gate
+            .with(&mut self.cx.at, |signal, _| run(signal.counts_mut()))
+    }
+    fn pauses(&mut self) -> Result<(), Killed> {
+        self.cx.breathe()
+    }
+}
+/// Bare: counts of waits, the first one as a program says it.
+fn gives_more<S: Sys>(cx: &mut Cx<'_, S>, its: &Waitable<S>, more: i32) -> Result<u32, Early> {
+    let What::Semaphore(gate) = &its.0 else {
+        return Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH.into());
+    };
+    semaphores::gives(&mut Semaphore { gate, cx }, more).map_err(|why| match why {
+        Unsaid::Refused(why) => why.into(),
+        Unsaid::Dying(_) => Early::Dying,
+    })
 }
 fn gets_a_handle<S: Sys>(
     cx: &mut Cx<'_, S>,
@@ -847,6 +876,8 @@ where
 }
 
 #[cfg(test)]
-mod events;
+pub(crate) mod events;
+#[cfg(test)]
+mod model;
 #[cfg(test)]
 mod tests;
