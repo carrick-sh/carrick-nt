@@ -18,8 +18,8 @@ use crate::{
 };
 use carrick_arch::{Arch, PAGE, Pages};
 use carrick_kernel::{
-    Cx, StreamEnd, Thread,
-    pipe::{Awaits, Begins, End, Pipe, Pipes, Reader, There, Writer},
+    Cx, StreamEnd, Thread, lookout,
+    pipe::{Awaits, Begins, Counts, End, Pipe, Pipes, Reader, There, Writer},
 };
 use carrick_mem::{AccessError, Held, Pool, Pooled, Ref, Sys, Transfer, UserRange};
 use carrick_nt_abi::{NtHandle, NtStatus};
@@ -528,7 +528,8 @@ fn reads_on<S: Sys>(
         return Ok(Step::Over(How::Cancelled, None));
     }
     if room.is_empty() {
-        let watch = pin!(end.pipe.watch(&cx.me, Awaits::Something));
+        let awaits = Awaits::new(Counts::All, lookout::Awaits::Something);
+        let watch = pin!(end.pipe.watch(&cx.me, awaits));
         let watch = watch.as_ref();
         wait_any(&mut cx.at, &cx.me, &[watch], until)?;
         let how = match must(watch.got(), "it has won").there {

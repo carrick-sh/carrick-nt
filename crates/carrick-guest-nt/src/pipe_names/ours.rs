@@ -23,8 +23,8 @@ use crate::{
 };
 use carrick_arch::{Arch, Pages};
 use carrick_kernel::{
-    Cx,
-    pipe::{Awaits, Reader, Writer},
+    Cx, lookout,
+    pipe::{Awaits, Counts, Reader, Writer},
 };
 use carrick_mem::{Map, Pooled, Ref, Sys, TakeError, Vacant};
 use carrick_nt_abi::{NtStatus, PipeRights};
@@ -375,7 +375,8 @@ where
         self.1 = None;
         let door = &self.0.door;
         list.mine.waits(list.cx, Until::default(), |cx, until| {
-            let watch = pin!(door.watch(&cx.me, Awaits::TheEnd));
+            let awaits = Awaits::new(Counts::TheEnd, lookout::Awaits::Something);
+            let watch = pin!(door.watch(&cx.me, awaits));
             wait_any(&mut cx.at, &cx.me, &[watch.as_ref()], until).map(|_| ())
         })
     }
