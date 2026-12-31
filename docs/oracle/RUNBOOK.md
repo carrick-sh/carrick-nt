@@ -42,7 +42,8 @@ cargo xtask programs
 ```
 
 It also writes the hash of each into `programs/SHA256SUMS`, and nobody changes that list by hand. It does so on Linux on x86-64 only.
-`cargo xtask programs --check` says whether the files are what their sources make.
+`cargo xtask programs --check` says whether the files are what their sources make. The capture tool
+refuses a file that isn't the one in the list, and so do all tests.
 
 ---
 

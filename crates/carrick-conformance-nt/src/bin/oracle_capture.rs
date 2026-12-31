@@ -3,13 +3,19 @@
 //! Run by the director against the Windows Server 2025 oracle VM to execute
 //! PE test executables inside a Windows container and generate committed oracle receipts.
 
+use carrick_built_files::Hash;
 use carrick_conformance_nt::harness::{
     execute_capture, generate_execution_plan, CaptureConfig, DEFAULT_PINNED_NANOSERVER_IMAGE,
 };
+#[cfg(carrick_planted)]
+use carrick_conformance_nt::mistakes;
+use carrick_conformance_nt::programs::folder;
 use carrick_conformance_nt::runs::{agreed, in_one_line};
+use carrick_wire::wrong;
 use clap::Parser;
+use std::fs;
 use std::num::NonZeroU32;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 #[derive(Parser, Debug)]
@@ -75,8 +81,27 @@ struct Args {
     dry_run: bool,
 }
 
+/// Only a program of ours is recorded, and only the one that the list means. Nobody else could ever make another one again.
+fn is_ours(path: &Path) -> Result<(), String> {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let list = folder().list()?;
+    let meant = list.hash_of(&name);
+    let bytes = fs::read(path).map_err(|why| format!("no {}: {why}", path.display()))?;
+    if meant != Some(Hash::of(&bytes)) && !wrong!(AnythingIsRecorded) {
+        return Err(format!(
+            "{} isn't a program that the list means",
+            path.display()
+        ));
+    }
+    Ok(())
+}
+
 fn main() -> ExitCode {
     let args = Args::parse();
+    if let Err(why) = is_ours(&args.binary) {
+        eprintln!("{why}. `cargo xtask programs` makes our programs and their list.");
+        return ExitCode::FAILURE;
+    }
 
     let test_name = args.test_name.unwrap_or_else(|| {
         args.binary

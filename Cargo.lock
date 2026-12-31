@@ -235,6 +235,7 @@ name = "carrick-conformance-nt"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "carrick-built-files",
  "carrick-ladder",
  "carrick-nt-abi",
  "carrick-nt-programs",
@@ -522,6 +523,7 @@ dependencies = [
  "carrick",
  "carrick-arch",
  "carrick-bare",
+ "carrick-built-files",
  "carrick-conformance-nt",
  "carrick-elf",
  "carrick-guest-nt",
@@ -622,6 +624,7 @@ dependencies = [
 name = "carrick-pe-loader"
 version = "0.1.0"
 dependencies = [
+ "carrick-built-files",
  "carrick-nt-abi",
  "carrick-wire",
  "libc",

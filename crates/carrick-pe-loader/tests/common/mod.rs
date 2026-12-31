@@ -1,16 +1,19 @@
 //! Shared test helpers for carrick-pe-loader tests.
 
+use carrick_built_files::Folder;
 use carrick_pe_loader::headers::{
     IMAGE_SCN_CNT_INITIALIZED_DATA, IMAGE_SCN_MEM_DISCARDABLE, IMAGE_SCN_MEM_READ,
 };
-use std::{fs, path::Path};
+use std::path::Path;
 
-/// One of the programs that this repository keeps. `carrick-conformance-nt` checks that they are what their sources make.
+/// The programs that this repository keeps, and their list.
+pub fn programs() -> Folder {
+    Folder::at(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../programs"))
+}
+/// One of them, if it's the one that the list means.
 pub fn kept(file: &str) -> Vec<u8> {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../programs")
-        .join(file);
-    fs::read(&path).unwrap_or_else(|why| panic!("no program at {}: {why}", path.display()))
+    let its = programs().read(file);
+    its.unwrap_or_else(|why| panic!("{why}. `cargo xtask programs` makes it."))
 }
 pub fn get_hello_console_bytes() -> Vec<u8> {
     kept("hello_console.exe")

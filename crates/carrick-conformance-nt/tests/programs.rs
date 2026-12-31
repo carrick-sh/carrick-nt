@@ -1,9 +1,9 @@
 //! The kept programs are what real Windows has run.
 use carrick_conformance_nt::{
-    programs::{root, Kind, Recording, ALL, NEVER_RECORDED, RECORDINGS},
+    programs::{root, Kind, Recording, ALL, HELLO_CONSOLE, NEVER_RECORDED, RECORDINGS},
     receipt::{compute_sha256, OracleReceipt},
 };
-use std::fs;
+use std::{fs, path::Path, process::Command};
 
 fn receipt(of: &Recording) -> OracleReceipt {
     let read = OracleReceipt::from_file(of.path());
@@ -61,4 +61,25 @@ fn a_recording_of_something_else_is_refused() {
     assert!(why.contains("another source"), "{why}");
     let why = refused(|its| its.execution.command.push("fault".into()));
     assert!(why.contains("it ran as"), "{why}");
+}
+/// The tool that records looks at the list before it does anything, so also before it only says what it would do.
+#[test]
+fn only_a_program_of_the_list_is_recorded() {
+    let says = |file: &Path| {
+        let mut tool = Command::new(env!("CARGO_BIN_EXE_carrick-oracle-capture"));
+        tool.arg("--dry-run").arg("--binary").arg(file);
+        let its = tool.output().expect("it starts");
+        let err = String::from_utf8_lossy(&its.stderr).into_owned();
+        (its.status.success(), err)
+    };
+    let (good, why) = says(&HELLO_CONSOLE.path());
+    assert!(good, "{why}");
+    // The same name, and one byte more.
+    let other = Path::new(env!("CARGO_TARGET_TMPDIR")).join(HELLO_CONSOLE.file);
+    let mut bytes = HELLO_CONSOLE.read();
+    bytes.push(0);
+    fs::write(&other, bytes).expect("another program");
+    let (taken, why) = says(&other);
+    assert!(!taken, "a program that nobody knows would be recorded");
+    assert!(why.contains("isn't a program that the list means"), "{why}");
 }

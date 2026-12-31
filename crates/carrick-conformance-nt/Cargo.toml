@@ -6,6 +6,7 @@ description = "Differential black-box oracle harness and receipt verification fo
 
 [dependencies]
 base64 = "0.22"
+carrick-built-files = { workspace = true }
 carrick-ladder = { workspace = true }
 carrick-nt-abi = { workspace = true }
 carrick-nt-programs = { workspace = true }
