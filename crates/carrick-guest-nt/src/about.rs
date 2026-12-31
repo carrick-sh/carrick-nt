@@ -297,7 +297,7 @@ record! {
 }
 /// What a program asks of a handle, among the numbers of `FILE_INFORMATION_CLASS` and `FS_INFORMATION_CLASS`.
 #[derive(Clone, Copy)]
-pub(crate) enum OfAHandle {
+enum OfAHandle {
     /// `FileAccessInformation`: what may be done with it.
     Rights,
     /// `FileModeInformation`: how it waits.
@@ -361,7 +361,7 @@ impl Says {
 }
 impl OfAHandle {
     /// Bare: as the program says it.
-    pub(crate) fn numbered(class: u32) -> Option<OfAHandle> {
+    fn numbered(class: u32) -> Option<OfAHandle> {
         match class {
             8 => Some(OfAHandle::Rights),
             16 => Some(OfAHandle::Mode),
@@ -370,7 +370,7 @@ impl OfAHandle {
         }
     }
     /// Bare: as the program says it.
-    pub(crate) fn of_a_volume(class: u32) -> Option<OfAHandle> {
+    fn of_a_volume(class: u32) -> Option<OfAHandle> {
         match class {
             1 => Some(OfAHandle::Volume),
             4 => Some(OfAHandle::Device),
@@ -548,8 +548,30 @@ fn rights(how: Opens) -> u32 {
         its
     }
 }
-/// `NtQueryInformationFile` and `NtQueryVolumeInformationFile`, by what `numbered` knows. No other number has an answer yet. Which mistake is named if there are two, nobody has asked Windows.
+/// `NtQueryInformationFile`.
 pub(crate) fn tell_file<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    call: &Call,
+) -> Result<(), Early>
+where
+    <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
+{
+    tell(cx, me, call, OfAHandle::numbered)
+}
+/// `NtQueryVolumeInformationFile`.
+pub(crate) fn tell_volume<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    call: &Call,
+) -> Result<(), Early>
+where
+    <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
+{
+    tell(cx, me, call, OfAHandle::of_a_volume)
+}
+/// Both of them, by what `numbered` knows. No other number has an answer yet. Which mistake is named if there are two, nobody has asked Windows.
+fn tell<S: Sys>(
     cx: &mut Cx<'_, S>,
     me: &NtThread<S>,
     call: &Call,

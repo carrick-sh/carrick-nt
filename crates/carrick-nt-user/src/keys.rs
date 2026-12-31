@@ -3,7 +3,7 @@
 //! The seven keys that every Windows begins with are parents that a program can name. All of it is as in `node_registry.json` and `node_cpus.json`.
 use crate::is_same_name;
 use carrick_nt_abi::Win32Error;
-use carrick_wire::wrong;
+use carrick_wire::{bytes_of, wrong};
 
 /// How the program has written the name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -299,6 +299,6 @@ pub fn speed_of([below, above, counts, _]: [u32; 4], [base, ..]: [u32; 4]) -> u3
 ///
 /// Bare: the four registers of each of the three answers.
 pub fn name_of(answers: &[[u32; 4]; 3]) -> impl Iterator<Item = u16> + Clone {
-    let bytes = answers.iter().flatten().flat_map(|its| its.to_le_bytes());
+    let bytes = answers.iter().flat_map(bytes_of).copied();
     bytes.take_while(|byte| *byte != 0).map(u16::from)
 }

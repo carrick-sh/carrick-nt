@@ -6,6 +6,7 @@ use carrick_nt_user::{
     ValueSays, WantsValue, file_time, finds_key, key_behind, name_of, opens_key, speed_of,
     system_time, tells_value,
 };
+use carrick_wire::Cursor;
 
 const BOTH: [Letters; 2] = [Letters::Narrow, Letters::Wide];
 fn refused(error: Win32Error) -> Opens {
@@ -194,10 +195,8 @@ fn a_processor_is_called_what_it_says() {
     let says = |text: &str| {
         let mut bytes = [0; 48];
         bytes[..text.len()].copy_from_slice(text.as_bytes());
-        let mut words = bytes
-            .chunks_exact(4)
-            .map(|its| u32::from_le_bytes(its.try_into().expect("four")));
-        let all = [[(); 4]; 3].map(|its| its.map(|()| words.next().expect("twelve")));
+        let mut words = Cursor::new(&bytes);
+        let all = [(); 3].map(|()| words.take().expect("four words"));
         String::from_utf16(&name_of(&all).collect::<Vec<_>>()).expect("a text")
     };
     let long = "n".repeat(48);

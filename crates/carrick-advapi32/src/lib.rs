@@ -360,9 +360,9 @@ fn read(its: ProcessorValue) -> ([u8; LONGEST], usize) {
             let last = __cpuid(0).eax;
             let [counts, base] =
                 [0x15, 0x16].map(|leaf| if leaf <= last { answer(leaf) } else { [0; 4] });
-            let its = speed_of(counts, base).to_le_bytes();
-            put(&mut to, &its);
-            (to, its.len())
+            let its = speed_of(counts, base);
+            put(&mut to, bytes_of(&its));
+            (to, size_of::<u32>())
         }
         ProcessorValue::Name => {
             const FIRST: u32 = 0x8000_0002;
@@ -375,7 +375,7 @@ fn read(its: ProcessorValue) -> ([u8; LONGEST], usize) {
             }
             let mut len = 0;
             for (to, letter) in to.chunks_exact_mut(2).zip(name_of(&answers)) {
-                to.copy_from_slice(&letter.to_le_bytes());
+                to.copy_from_slice(bytes_of(&letter));
                 len += 2
             }
             // The zero behind it is there already.

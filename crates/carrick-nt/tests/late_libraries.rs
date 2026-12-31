@@ -1944,8 +1944,8 @@ fn a_late_library_has_the_path_of_its_file() {
         };
         let machine = machine(1);
         let its = run(&machine, program.launch(&told).expect("it can start"));
-        let units = its.stdout.bytes.chunks_exact(2);
-        let units = units.map(|unit| u16::from_le_bytes([unit[0], unit[1]]));
+        let mut units = Cursor::new(&its.stdout.bytes);
+        let units = core::iter::from_fn(|| units.take::<u16>());
         let said = String::from_utf16(&units.collect::<Vec<_>>()).expect("a text");
         assert_eq!(
             said, r"C:\app\late.dllC:\Windows\System32\in_windows.dll",

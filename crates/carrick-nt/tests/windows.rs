@@ -2011,7 +2011,7 @@ fn of_processors(letter: &'static str, begins: &str, ends: Option<&str>, excepti
     let theirs = recorded("node_cpus").execution.stdout_raw;
     let from = theirs.find(begins).expect(begins);
     let to = ends.map_or(theirs.len(), |ends| theirs.find(ends).expect(ends));
-    let theirs = but_for(theirs[from..to].as_bytes(), exceptions);
+    let theirs = but_for(&theirs.as_bytes()[from..to], exceptions);
     // The program wants to see more than one processor.
     alone(|| says_so_on(2, &NODE_CPUS, letter, theirs))
 }
