@@ -144,6 +144,8 @@ impl FileRights {
     pub const APPEND: FileRights = FileRights(0x4);
     /// `FILE_EXECUTE`.
     pub const EXECUTE: FileRights = FileRights(0x20);
+    /// `FILE_WRITE_ATTRIBUTES`: to set the marks and the times.
+    pub const WRITE_MARKS: FileRights = FileRights(0x100);
     /// `DELETE`.
     pub const DELETE: FileRights = FileRights(0x1_0000);
     /// `SYNCHRONIZE`: to wait for the file, and so for what is done with it.

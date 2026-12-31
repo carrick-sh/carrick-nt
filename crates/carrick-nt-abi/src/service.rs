@@ -234,6 +234,9 @@ pub enum NtServiceId {
     /// `NtCreateFile`: opens a file or a folder below the handle of a folder. Where the handle goes, the [rights](crate::FileRights), where an [`ObjectAttributes`](crate::ObjectAttributes) is, and
     /// where the status block goes. The others lie on the stack.
     NtCreateFile = 96,
+    /// `NtSetInformationFile`: sets something by the handle of a file or a folder. The handle, where the status block goes, where the record is, and how many bytes it has. The class lies on the
+    /// stack.
+    NtSetInformationFile = 97,
 }
 
 impl NtServiceId {
@@ -337,6 +340,7 @@ impl NtServiceId {
             94 => Some(Self::Flushes),
             95 => Some(Self::CancelsThread),
             96 => Some(Self::NtCreateFile),
+            97 => Some(Self::NtSetInformationFile),
             _ => None,
         }
     }
@@ -447,6 +451,7 @@ impl fmt::Debug for NtServiceId {
             Self::Flushes => write!(f, "Flushes (94)"),
             Self::CancelsThread => write!(f, "CancelsThread (95)"),
             Self::NtCreateFile => write!(f, "NtCreateFile (96)"),
+            Self::NtSetInformationFile => write!(f, "NtSetInformationFile (97)"),
         }
     }
 }
@@ -550,6 +555,7 @@ impl fmt::Display for NtServiceId {
             Self::Flushes => write!(f, "Flushes"),
             Self::CancelsThread => write!(f, "CancelsThread"),
             Self::NtCreateFile => write!(f, "NtCreateFile"),
+            Self::NtSetInformationFile => write!(f, "NtSetInformationFile"),
         }
     }
 }

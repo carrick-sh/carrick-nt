@@ -639,6 +639,8 @@ carrick_wire::mistakes! {
     AWriteOfNothingCounts => ["carrick-nt-user times::times_marks_and_lengths_change_as_on_windows" says "in line 28, `write 0 bytes: 0"];
     /// A program says -1 for a time, and its next write changes that.
     AHandleKeepsNoTime => ["carrick-nt-user times::times_marks_and_lengths_change_as_on_windows" says "in line 152, `  it reads 0 and writes 0:"];
+    /// A handle that may only read gives its file another name.
+    AnyHandleSetsAll => ["carrick-nt-user renames::names_change_as_on_windows" says "in line 585, `the handle may read: 0xc0000022"];
     /// A file is made shorter while some program has the end of it in its memory.
     AFileInMemoryIsCut => ["carrick-nt-user times::times_marks_and_lengths_change_as_on_windows" says "in line 365, `  SetEndOfFile 5000: 1224,"];
 }

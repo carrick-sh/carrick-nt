@@ -78,6 +78,7 @@ impl Its {
         }
         let Deletes(flags) = says;
         if !flags.has(DeleteFlags::GOES) {
+            // A handle that has said "at once" before keeps that. If it says "goes" by the old class now, the name goes with it, and not with the last one. Nobody has asked Windows about that.
             return Ok((Name::There, leaves));
         }
         let at_once = flags.has(DeleteFlags::AT_ONCE);

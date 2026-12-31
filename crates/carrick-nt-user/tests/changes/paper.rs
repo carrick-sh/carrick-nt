@@ -7,7 +7,7 @@ use carrick_nt_user::{
     Claim, FileAsked, FileDone, Openers, Opening, There,
     changes::{
         self, Another, Begins, Below, By, ByThisName, Deletes, Event, Its, Keeps, Leaves, Mapped,
-        Name, New, Old, Others, Renamed, Renames, SetTimes, Times, Unsaved, What,
+        Name, New, Old, Others, Renamed, Renames, SetTimes, Sets, Times, Unsaved, What,
     },
 };
 use std::{cell::RefCell, rc::Rc};
@@ -397,9 +397,7 @@ impl Sheet {
         })
     }
     fn renames(&mut self, by: usize, asks: &Asks<'_>) -> Result<(), NtStatus> {
-        if !self.opens[by].rights.has(FileRights::DELETE) {
-            return Err(NtStatus::STATUS_ACCESS_DENIED);
-        }
+        Sets::of(asks.class, asks.length())?.may(self.opens[by].rights)?;
         let asked = asks.is_read()?;
         let units: Vec<u16> = asks.name.encode_utf16().collect();
         let begins = asked.begins(units.get(..asked.units).expect("no longer than it is"))?;
@@ -463,6 +461,9 @@ pub struct Asks<'a> {
     pub room: Option<u32>,
 }
 impl Asks<'_> {
+    fn length(&self) -> UserLength {
+        UserLength::new(self.room.unwrap_or(152))
+    }
     fn is_read(&self) -> Result<Renames, NtStatus> {
         let len = u32::try_from(self.name.len() * 2).expect("a short name");
         let head = RenameHead {
@@ -476,7 +477,7 @@ impl Asks<'_> {
             len: self.len.unwrap_or(len),
             begins: 0,
         };
-        let length = UserLength::new(self.room.unwrap_or(152));
+        let length = self.length();
         match self.class {
             10 => Renames::of_the_old(length, head),
             _ => Renames::of(length, head),
@@ -687,6 +688,11 @@ impl Handle {
             .has_one_of(right);
         has.then_some(()).ok_or(NtStatus::STATUS_ACCESS_DENIED)
     }
+    /// `NtSetInformationFile` with a record of this length, as far as nobody has to look at the file.
+    fn may_set(&self, class: u32, length: u32) -> Result<(), NtStatus> {
+        let rights = self.paper.0.borrow().opens[self.nr].rights;
+        Sets::of(class, UserLength::new(length))?.may(rights)
+    }
     fn happens(&self, event: Event) {
         let mut sheet = self.paper.0.borrow_mut();
         let file = sheet.file_of(sheet.opens[self.nr].name);
@@ -706,7 +712,7 @@ impl Handle {
     }
     /// Class 13 with one byte, or 64 with flags.
     pub fn goes(&self, class: u32, flags: u32) -> Result<(), NtStatus> {
-        self.needs(FileRights::DELETE)?;
+        self.may_set(class, if class == 13 { 1 } else { 4 })?;
         let says = match class {
             13 => Deletes::of_the_old(DeleteFlags(flags)),
             _ => Deletes::of(DeleteFlags(flags))?,
@@ -772,7 +778,7 @@ impl Handle {
         why(self.cut(FileLen(len), Event::HasALength))
     }
     fn cut(&self, len: FileLen, event: Event) -> Result<(), NtStatus> {
-        self.needs(FileRights::WRITE)?;
+        self.may_set(20, 8)?;
         {
             let sheet = self.paper.0.borrow();
             let file = sheet.file_of(sheet.opens[self.nr].name);
@@ -798,7 +804,7 @@ impl Handle {
         why(self.told(info))
     }
     fn told(&self, info: &BasicInfo) -> Result<(), NtStatus> {
-        self.needs(FileRights::of(WRITE_MARKS))?;
+        self.may_set(4, 40)?;
         let says = SetTimes::of(info)?;
         self.marks_are(By::AHandle, FileMarks::of(info.marks))?;
         let mut sheet = self.paper.0.borrow_mut();

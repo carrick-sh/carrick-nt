@@ -10,10 +10,12 @@
 //! - Microsoft Learn: MoveFileExW, CreateHardLinkW, SetFileTime, SetFileAttributesW and SetEndOfFile functions
 mod deletes;
 mod names;
+mod sets;
 mod times;
 
 pub use deletes::{Deletes, Its, Leaves, Name, Others, closes, goes_with_its_handle};
 pub use names::{Another, Begins, Below, ByThisName, New, Old, Renamed, Renames, has_second_name};
+pub use sets::Sets;
 pub use times::{
     By, Event, Keeps, Moments, SetTimes, Times, Touches, Unsaved, cuts, has_room, marks, new_marks,
     touches, written_over,
