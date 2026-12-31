@@ -1,7 +1,10 @@
 //! What can go wrong in this crate, and who notices.
 carrick_wire::mistakes! {
     /// A source was changed, or the compiler is another one, and the new file goes with the old hash.
-    AnyBuildWillDo => ["xtask a_changed_source_needs_a_new_hash" says "a changed source passes with its old hash"];
+    AnyBuildWillDo => [
+        "xtask a_changed_source_needs_a_new_hash" says "a changed source passes with its old hash",
+        "xtask what_was_built_can_go_elsewhere" says "a wrong file goes on",
+    ];
     /// Whoever checks the list writes it, so no hash is ever wrong.
     TheListFollowsTheBuild => ["xtask a_changed_hash_needs_a_changed_source" says "a changed hash passes with its old source"];
     /// A file lies there from another branch, and everybody takes it for the one that is meant.

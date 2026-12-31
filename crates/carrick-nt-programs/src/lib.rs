@@ -990,9 +990,6 @@ impl Kept {
         root().join(self.package).join("src/main.rs")
     }
     /// Makes it from its source.
-    pub fn build(&self) -> Result<Vec<u8>, String> {
-        self.build_from(&Sources::here())
-    }
     pub fn build_from(&self, sources: &Sources) -> Result<Vec<u8>, String> {
         if self.kind == Kind::Go {
             return self.build_with_go(sources);
@@ -1055,7 +1052,6 @@ impl Kept {
         let name = self.file.trim_end_matches(".exe");
         let built = Command::new("sh")
             .arg(&script)
-            .arg("--into")
             .arg(&into)
             .arg(name)
             .output();

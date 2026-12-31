@@ -4,7 +4,9 @@ use carrick_built_files::{may_keep, Made, Which, LIST};
 use carrick_nt_programs::{every_file, folder, Kept, Sources};
 use clap::{Parser, Subcommand};
 use std::env::consts::{ARCH, OS};
+use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
+use std::{fs, io};
 
 #[derive(Parser)]
 #[command(name = "xtask", about = "What is done by hand in carrick-nt")]
@@ -20,6 +22,9 @@ enum Commands {
         /// Changes nothing. It's red if a file isn't what the list says
         #[arg(long)]
         check: bool,
+        /// Puts what was built into this folder too, once all of it is right
+        #[arg(long, value_name = "FOLDER", requires = "check")]
+        into: Option<PathBuf>,
         /// Only these files, such as `hello_console.exe`
         names: Vec<String>,
     },
@@ -33,7 +38,7 @@ enum Commands {
 
 fn main() -> ExitCode {
     let done = match Cli::parse().command {
-        Commands::Programs { check, names } => programs(check, &names),
+        Commands::Programs { check, into, names } => programs(check, into.as_deref(), &names),
         Commands::ImportCensus { words } => import_census(&words),
     };
     match done {
@@ -45,7 +50,7 @@ fn main() -> ExitCode {
     }
 }
 
-fn programs(check: bool, names: &[String]) -> Result<(), String> {
+fn programs(check: bool, into: Option<&Path>, names: &[String]) -> Result<(), String> {
     if !check {
         may_keep(OS, ARCH)?;
     }
@@ -81,6 +86,9 @@ fn programs(check: bool, names: &[String]) -> Result<(), String> {
                 errors.join("\n")
             ));
         }
+        if let Some(into) = into {
+            put(&made, into).map_err(|why| format!("{}: {why}", into.display()))?;
+        }
         println!("{} files are as programs/{LIST} says", made.len());
         return Ok(());
     }
@@ -95,6 +103,12 @@ fn programs(check: bool, names: &[String]) -> Result<(), String> {
         new.len()
     );
     Ok(())
+}
+
+fn put(made: &[Made], into: &Path) -> io::Result<()> {
+    fs::create_dir_all(into)?;
+    made.iter()
+        .try_for_each(|one| fs::write(into.join(&one.name), &one.bytes))
 }
 
 /// It needs the readers of program files, and those take long to build.
