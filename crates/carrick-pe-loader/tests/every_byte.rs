@@ -5,11 +5,14 @@ mod common;
 mod looks;
 #[expect(dead_code, reason = "others use the rest")]
 mod made;
+// `looks` has a hook of this list.
+#[cfg(carrick_planted)]
+use carrick_pe_loader::mistakes;
 
 use carrick_pe_loader::{
-    parse_all_imports, parse_delay_import_directory, parse_export_directory, ExportError,
-    ImportError, MappingPlan, PeError, PeHeaders, PeLoader, SectionHeader, StubExportProvider,
-    VirtualAddress,
+    parse_all_imports, parse_delay_import_directory, parse_export_directory, ExportDirectoryInfo,
+    ExportError, ImportError, MappingPlan, PeError, PeHeaders, PeLoader, RawImport, SectionHeader,
+    StubExportProvider, VirtualAddress,
 };
 use std::{
     alloc::{GlobalAlloc, Layout, System},
@@ -69,35 +72,52 @@ fn loader() -> PeLoader {
 fn elsewhere() -> PeLoader {
     loader().with_base(VirtualAddress::new(0x7ffd_0000_0000))
 }
-/// All that the reader can be asked about a file.
+/// One answer of the reader about a file.
+#[derive(Debug, PartialEq)]
+enum Said<'f> {
+    Loads(Result<MappingPlan<'f>, PeError>),
+    Heads(Result<PeHeaders, PeError>),
+    Exports(Result<Option<ExportDirectoryInfo>, ExportError>),
+    Imports(Result<Vec<RawImport>, ImportError>),
+    /// The heads before anybody has checked them, and what the check says.
+    Unchecked(Result<PeHeaders, PeError>, Option<Result<(), PeError>>),
+}
+/// All that the reader can be asked about a file, one after the other.
+fn asks<'f>(file: &'f [u8], mut then: impl FnMut(Said<'f>)) {
+    for loader in [loader(), elsewhere()] {
+        then(Said::Loads(loader.load(file)))
+    }
+    let heads = PeHeaders::parse(file);
+    if let Ok(heads) = &heads {
+        then(Said::Exports(parse_export_directory(heads, file)));
+        then(Said::Imports(parse_all_imports(heads, file)))
+    }
+    then(Said::Heads(heads));
+    let heads = PeHeaders::parse_raw(file);
+    let checked = heads.as_ref().ok().map(|heads| heads.validate(file.len()));
+    then(Said::Unchecked(heads, checked))
+}
+/// Asks for all of it, and forgets each answer at once.
 fn read(file: &[u8]) {
-    read_and(file, |plan| {
+    asks(file, |said| {
         // Whoever makes room for a program looks first how much that is.
-        if plan.total_virtual_size <= ROOM as u64 {
-            ROOMS.with_borrow_mut(|room| {
-                let _answer = plan.apply_to_buffer(file, room);
-            })
+        match said {
+            Said::Loads(Ok(plan)) if plan.total_virtual_size <= ROOM as u64 => ROOMS
+                .with_borrow_mut(|room| {
+                    let _answer = plan.apply_to_buffer(file, room);
+                }),
+            _ => {}
         }
     })
 }
 /// The same, but the program isn't copied into its place. A copy takes all bytes as they are, and so no answer depends on them. Only the table of
 /// what has to be moved is read once more on the way.
 fn read_without_a_copy(file: &[u8]) {
-    read_and(file, |plan| {
-        let _moved = plan.relocations.iter().count();
+    asks(file, |said| {
+        if let Said::Loads(Ok(plan)) = said {
+            let _moved = plan.relocations.iter().count();
+        }
     })
-}
-fn read_and(file: &[u8], then: impl Fn(&MappingPlan<'_>)) {
-    for loader in [loader(), elsewhere()] {
-        let _answer = loader.load(file).map(|plan| then(&plan));
-    }
-    if let Ok(heads) = PeHeaders::parse(file) {
-        let _answer = parse_export_directory(&heads, file);
-        let _answer = parse_all_imports(&heads, file);
-    }
-    if let Ok(heads) = PeHeaders::parse_raw(file) {
-        let _answer = heads.validate(file.len());
-    }
 }
 const ROOM: usize = 1 << 20;
 thread_local! {
@@ -125,43 +145,65 @@ fn trouble(file: &[u8]) -> Option<String> {
     }
 }
 
+/// Which bytes of a file are changed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Changes {
+    /// Each one, whether the reader looks at it or not. So these files show what is right without anybody who measures that.
+    All,
+    /// Those that the reader looks at, and what lies close between them. [`what_is_left_out_changes_no_answer`] holds for the others.
+    LookedAt,
+    /// Every 61st of those.
+    ///
+    /// Go's linker makes `shelf_tests.exe` of the same sections as `go_prints_a_line.exe`, which has all of them changed. It's only longer. All of
+    /// its bytes would take three times as long as all other files together.
+    AFew,
+}
 /// All programs and libraries that we keep, and some that have what these don't have: relocations, delayed imports, thread-local data.
-fn files() -> Vec<(String, Vec<u8>)> {
+fn files() -> Vec<(String, Vec<u8>, Changes)> {
     // Their names come from the list. Something else may lie in the folder.
     let list = common::programs().list().expect("the list");
     let names = list.names();
     let mut all: Vec<_> = names
-        .map(|name| (name.to_owned(), common::kept(name)))
+        .map(|name| {
+            let changes = match name {
+                "hello_console.exe" => Changes::All,
+                "shelf_tests.exe" => Changes::AFew,
+                _ => Changes::LookedAt,
+            };
+            (name.to_owned(), common::kept(name), changes)
+        })
         .collect();
     assert!(!all.is_empty(), "nobody has looked at anything");
     let hello = common::kept("hello_console.exe");
-    all.push(("with relocations".into(), made::with_relocations(&hello)));
-    all.push(("with thread-local data".into(), made::with_tls(&hello)));
-    all.push(("with delayed imports".into(), made::with_delayed(&hello)));
     let names = [(0, 0), (4, 1), (8, 0)];
     let named = made::with_named(&hello, 7, 2, &names, b"one\0two\0uno\0");
-    all.push(("with two names".into(), named));
+    for (name, file) in [
+        ("with relocations", made::with_relocations(&hello)),
+        ("with thread-local data", made::with_tls(&hello)),
+        ("with delayed imports", made::with_delayed(&hello)),
+        ("with two names", named),
+    ] {
+        all.push((name.into(), file, Changes::All))
+    }
     all.sort();
     all
 }
 
-/// Go's linker makes this one of the same sections as `go_prints_a_line.exe`, whose bytes are all changed. It's only longer. So here every 61st byte of
-/// those that the reader looks at is enough. All of them would take three times as long as all other files together.
-const SECOND_OF_GO: &str = "shelf_tests.exe";
-/// A file up to this length has each of its bytes changed.
-const SMALL: usize = 64 << 10;
-/// Which bytes of a file are changed: all of a small one. Of a large one it's all that the reader looks at, and what lies close between them.
-/// It never sees the others, or only copies them, so its answer can't depend on them. Each changed file is read with everything all the same.
-fn which(name: &str, file: &[u8]) -> Vec<usize> {
-    if file.len() <= SMALL {
+/// The bytes of a file that the reader looks at, and some between them. It never sees the others, or only copies them.
+fn looked_at(file: &[u8]) -> Vec<usize> {
+    looks::looked_at(file, read_without_a_copy)
+}
+fn which(name: &str, file: &[u8], changes: Changes) -> Vec<usize> {
+    if changes == Changes::All {
         return (0..file.len()).collect();
     }
-    let looked = looks::looked_at(file, read_without_a_copy);
+    let looked = looked_at(file);
     let (len, left_out) = (file.len(), file.len() - looked.len());
     println!(
         "{name}: the reader never looks at what {left_out} of {len} bytes say, so they stay as they are"
     );
-    looked
+    let step = if changes == Changes::AFew { 61 } else { 1 };
+    looked.into_iter().step_by(step).collect()
 }
 
 /// Changes one byte after the other, to each of these values, and asks for an answer every time.
@@ -228,12 +270,9 @@ fn the_files_have_all_that_can_be_read() {
 #[test]
 fn each_byte_of_every_file_may_be_wrong() {
     let mut all = Vec::new();
-    for (name, file) in files() {
+    for (name, file, changes) in files() {
         assert_eq!(trouble(&file), None, "{name}");
-        let mut which = which(&name, &file);
-        if name.ends_with(SECOND_OF_GO) {
-            which = which.into_iter().step_by(61).collect()
-        }
+        let which = which(&name, &file, changes);
         all.push((name, file, which));
     }
     // After each change, the reader looks at all of these again.
@@ -243,6 +282,7 @@ fn each_byte_of_every_file_may_be_wrong() {
         .map(|(name, _, which)| (work(which), name))
         .collect();
     let sum: usize = long.iter().map(|(work, _)| work).sum();
+    println!("{sum} of {MOST_WORK}");
     assert!(
         sum <= MOST_WORK,
         "this takes too long: {sum} of {MOST_WORK}. The time grows with the square of the bytes that the reader looks at, and each planted \
@@ -259,7 +299,39 @@ fn each_byte_of_every_file_may_be_wrong() {
     }
     no_trouble(&found);
 }
-/// The most that the test above may do: bytes that are changed times bytes that are read again, each time with all values. It's twice what the
+/// The test above leaves out what the reader never looks at. Here all of that is changed at once, in every file, and each answer stays the same. So if
+/// whoever measures it forgets a byte that matters, this fails.
+#[test]
+fn what_is_left_out_changes_no_answer() {
+    fn all_said(file: &[u8]) -> Vec<Said<'_>> {
+        let mut all = Vec::new();
+        asks(file, |said| all.push(said));
+        all
+    }
+    let mut left_out = 0;
+    for (name, file, _) in files() {
+        let mut other: Vec<u8> = file.iter().map(|byte| !byte).collect();
+        for at in looked_at(&file) {
+            other[at] = file[at]
+        }
+        left_out += file
+            .iter()
+            .zip(&other)
+            .filter(|(is, was)| is != was)
+            .count();
+        let (as_it_is, changed) = (all_said(&file), all_said(&other));
+        // Two whole answers are too long to read.
+        let differs = as_it_is.iter().zip(&changed).position(|(a, b)| a != b);
+        let same = as_it_is.len() == changed.len() && differs.is_none();
+        assert!(
+            same,
+            "{name}: an answer depends on a byte that is left out, number {differs:?}"
+        );
+        assert_eq!(trouble(&other), None, "{name} with other bytes");
+    }
+    assert!(left_out > 0, "nothing was left out");
+}
+/// The most that [`each_byte_of_every_file_may_be_wrong`] may do: bytes that are changed times bytes that are read again, each time with all values. It's twice what the
 /// files here needed as the first large one came. That took 80 seconds on 4 CPUs.
 const MOST_WORK: usize = 60_000_000_000;
 
@@ -276,8 +348,7 @@ fn a_write_to_the_file_ends_the_test() {
 #[test]
 fn a_large_file_is_changed_where_it_is_read() {
     let file = common::kept("go_prints_a_line.exe");
-    assert!(file.len() > SMALL);
-    let which = which("Go's", &file);
+    let which = which("Go's", &file, Changes::LookedAt);
     let heads = PeHeaders::parse(&file).expect("good heads");
     let imports = heads.data_directory(1).expect("it calls functions");
     let imports = imports.virtual_address.0;

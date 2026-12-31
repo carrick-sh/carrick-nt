@@ -27,7 +27,8 @@ func TestMain(m *testing.M) {
 		os.Exit(3)
 	case "sleeps":
 		fmt.Println("here")
-		<-make(chan int)
+		// Its input stays open for as long as the test wants. Something that can never come is no way to wait: Go sees that and ends the program.
+		io.ReadAll(os.Stdin)
 	case "panics":
 		panic("as asked")
 	case "leaves":
@@ -90,6 +91,11 @@ func TestStartsMany(t *testing.T) {
 }
 func TestStartsAndKills(t *testing.T) {
 	its := starts("sleeps")
+	in, err := its.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer in.Close()
 	out, err := its.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)
