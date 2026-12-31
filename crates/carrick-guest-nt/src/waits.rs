@@ -7,7 +7,7 @@ use crate::{
     door::{self, Early},
     jobs::ItsJobs,
     life::Life,
-    mutexes::{Got, Itself, LastOwner, Mutex, OwnsNothing},
+    mutexes::{Got, Itself, LastOwner, Mutex, OwnsNothing, Place},
     nt::NtThread,
     objects::{Object, Room},
     regs::{AskedRegs, Call, NtRegs},
@@ -24,10 +24,11 @@ use carrick_nt_user::PriorityClass;
 use carrick_sync::{
     At, Drain, Ended, Gate, Law, Level, Locked, ObjectL, State, Until, Watch, Watched, wait_any,
 };
-use carrick_wire::{End, How, index, low_half, must, received, record, wrong};
+use carrick_wire::{End, How, index, low_half, must, received, record, stop, wrong};
 use core::{
     array,
     pin::{Pin, pin},
+    slice,
     time::Duration,
 };
 
@@ -103,6 +104,12 @@ impl<S: Sys> Signal<S> {
             life: None,
         }
     }
+    fn lets_go(&self, who: ThreadNr) -> bool {
+        match &self.mutex {
+            Some(its) => its.may_have(who),
+            None => self.is == Is::Set,
+        }
+    }
     fn counts(&mut self, counts: Counts) {
         self.is = counts.is();
         self.after = After::Counts(counts)
@@ -135,10 +142,25 @@ impl<S: Sys> State for Signal<S> {
     type Got = Got<S>;
     const NAME: &'static str = "an object";
     fn ready(&self, _: &(), who: &ThreadNr) -> bool {
+        #[cfg(test)]
+        events::ASKED.fetch_add(1, core::sync::atomic::Ordering::SeqCst);
+        self.lets_go(*who)
+    }
+    /// Nobody who waits can go, so the gate asks none of them. **A mutex's owner never waits for it:** it gets it as it comes, and has [one place](each_once) in a queue at most.
+    fn is_over(&self) -> bool {
         match &self.mutex {
-            Some(its) => its.may_have(*who),
-            None => self.is == Is::Set,
+            Some(its) => its.has_an_owner() || wrong!(NobodyHearsOfAFreeMutex),
+            None => {
+                self.is == Is::NotSet
+                    || wrong!(TheLastOneIsForNobody)
+                        && matches!(self.after, After::Counts(Counts { left: 1, .. }))
+            }
         }
+    }
+    /// A check of the core's isn't a look at somebody who waits.
+    #[cfg(test)]
+    fn ready_for_audit(&self, _: &(), who: &ThreadNr) -> bool {
+        self.lets_go(*who)
     }
     fn take(&mut self, _: &(), who: &ThreadNr) -> Got<S> {
         if let Some(its) = &mut self.mutex {
@@ -552,6 +574,15 @@ fn came_for<S: Sys>(
 }
 /// So many objects can one thread wait for. Each needs a place on the kernel's stack for as long as the wait takes.
 const SEVERAL: usize = 8;
+/// Each object of the list, where it is named first. Whoever names one twice has one place in its queue: once a thread has a mutex, it doesn't wait there
+/// any more.
+fn each_once<S: Sys>(all: &[Ref<Waitable<S>>]) -> impl Iterator<Item = (usize, &Ref<Waitable<S>>)> {
+    all.iter().enumerate().filter(|(nth, its)| {
+        let before = all.iter().take(*nth);
+        !before.map(Place::of).any(|other| other == Place::of(its))
+            || wrong!(WhoeverNamesItTwiceWaitsTwice)
+    })
+}
 /// A function of its own, so that only such a wait has all these places on its stack.
 #[inline(never)]
 fn waits_for_several<S: Sys>(
@@ -572,14 +603,26 @@ fn waits_for_several<S: Sys>(
         pin!(nth(6)),
         pin!(nth(7)),
     ];
-    let places: [Pin<&dyn Watched<S>>; SEVERAL] = own.each_ref().map(|its| its.as_ref() as _);
-    let these = if wrong!(OnlyTheFirstCounts) {
-        places.get(..1)
+    let mut places: [Pin<&dyn Watched<S>>; SEVERAL] = own.each_ref().map(|its| its.as_ref() as _);
+    let all = if wrong!(OnlyTheFirstCounts) {
+        slice::from_ref(first)
     } else {
-        places.get(..all.len())
+        all
     };
-    let these = must(these, "nobody waits for more than there are places");
+    let mut from = [0; SEVERAL];
+    let mut count = 0;
+    for (nth, _) in each_once(all) {
+        let next = (places.get(nth).copied(), places.get_mut(count));
+        let (Some(its), Some(to)) = next else {
+            stop("nobody waits for more than there are places")
+        };
+        *to = its;
+        *must(from.get_mut(count), "as many as places") = nth;
+        count = count.saturating_add(1)
+    }
+    let these = must(places.get(..count), "no more than places");
     let which = wait_any(&mut cx.at, &cx.me, these, until)?;
+    let which = *must(from.get(which), "it's one of these");
     let got = own.get(which).and_then(|its| its.as_ref().got());
     Ok((which, must(got, "it's this one")))
 }
@@ -847,6 +890,6 @@ where
 }
 
 #[cfg(test)]
-mod events;
+pub(crate) mod events;
 #[cfg(test)]
 mod tests;

@@ -102,6 +102,9 @@ impl<S: Sys> Mutex<S> {
             Some(owner) => owner == who && !wrong!(AnOwnerWaitsForItself),
         }
     }
+    pub(crate) fn has_an_owner(&self) -> bool {
+        self.owner.is_some()
+    }
     pub(crate) fn goes_to(&mut self, who: ThreadNr) -> Got<S> {
         if self.owner.is_some() {
             if self.times == Times::MOST && !wrong!(AMutexCountsOn) {

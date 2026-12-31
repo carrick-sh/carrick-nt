@@ -118,6 +118,12 @@ carrick_wire::mistakes! {
     ACodeComesBeforeTheEnd => ["carrick-guest-nt waits::tests::nobody_hears_a_code_before_the_end" says "it's still there"];
     /// Everybody who waits for an event comes back, though each time that it's set is for one.
     AnEventLetsEveryoneGo => ["carrick-guest-nt waits::events::an_event_lets_one_go" says "how many came"];
+    /// A mutex is free, and its gate takes it for one that lets nobody go.
+    NobodyHearsOfAFreeMutex => ["carrick-guest-nt mutexes::tests::who_waits_for_a_mutex_gets_it_when_its_owner_ends" says "I2: somebody waits for what is there"];
+    /// A thread names a mutex twice in one wait and gets it, and is still in the queue.
+    WhoeverNamesItTwiceWaitsTwice => ["carrick-guest-nt mutexes::tests::a_mutex_may_be_named_twice_in_one_wait" says "I2: somebody waits for what is there"];
+    /// A semaphore lets one more through, and its gate takes it for one that lets nobody go.
+    TheLastOneIsForNobody => ["carrick-guest-nt waits::events::a_semaphore_asks_only_whom_it_lets_go" says "I2: somebody waits for what is there"];
     /// A semaphore lets everybody through, however many it was made for.
     ASemaphoreCountsNobody => ["carrick-guest-nt waits::events::a_semaphore_lets_so_many_go" says "it has let more go"];
     /// A program wants a semaphore that can't be, and gets one.
