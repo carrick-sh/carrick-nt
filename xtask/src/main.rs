@@ -66,6 +66,7 @@ fn programs(check: bool, into: Option<&Path>, names: &[String]) -> Result<(), St
     };
     let wanted = |one: &&Kept| which == Which::All || names.iter().any(|name| name == one.file);
     let sources = Sources::here();
+    sources.can_be_built()?;
     // One that can't be built mustn't hide what is wrong with the others.
     let (mut made, mut errors) = (Vec::new(), Vec::new());
     for one in every_file().filter(wanted) {

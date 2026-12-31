@@ -11,7 +11,7 @@
 pub mod mistakes;
 mod package;
 
-pub use package::Package;
+pub use package::{Package, has_target};
 
 use carrick_wire::wrong;
 use sha2::{Digest, Sha256};

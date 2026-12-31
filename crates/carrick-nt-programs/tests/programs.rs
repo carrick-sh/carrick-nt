@@ -58,3 +58,25 @@ fn a_copy_has_one_user() {
     drop(sources);
     other.lock().expect("nobody has it any more");
 }
+
+/// Without Go's archive and without the internet, the error says what is missing and not only that something can't be reached.
+#[test]
+fn go_is_named_if_it_cant_be_fetched() {
+    let sources = Sources::copied_to("no-internet").expect("a copy");
+    let ran = Command::new("sh")
+        .arg(sources.folder().join("scripts/build-go-programs.sh"))
+        .arg(sources.folder())
+        .arg("go_prints_a_line")
+        // Nobody listens there.
+        .env("https_proxy", "http://127.0.0.1:1")
+        .env_remove("no_proxy")
+        .env_remove("NO_PROXY")
+        .output()
+        .expect("a shell");
+    assert!(!ran.status.success(), "it can't have worked");
+    let said = String::from_utf8_lossy(&ran.stderr);
+    assert!(
+        said.contains("go1.") && said.contains("isn't here"),
+        "{said}"
+    );
+}

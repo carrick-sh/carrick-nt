@@ -7,7 +7,7 @@
 #[cfg(carrick_planted)]
 pub mod mistakes;
 
-use carrick_built_files::{Folder, Hash, Package};
+use carrick_built_files::{Folder, Hash, Package, has_target};
 use carrick_wire::wrong;
 use std::{
     env,
@@ -45,6 +45,13 @@ impl Sources {
     }
     pub fn folder(&self) -> &Path {
         &self.folder
+    }
+    fn toolchain(&self) -> PathBuf {
+        self.folder.join("rust-toolchain.toml")
+    }
+    /// Whether the compiler can make programs for Windows. If not, the error says what to run.
+    pub fn can_be_built(&self) -> Result<(), String> {
+        has_target(TARGET, &self.toolchain())
     }
     /// The same sources once more, in a folder with this name. Whatever was there from the last time goes, but not what was made of it.
     ///
@@ -1055,7 +1062,7 @@ impl Kept {
             target: TARGET,
             profile,
             flags: &flags,
-            toolchain: &sources.folder.join("rust-toolchain.toml"),
+            toolchain: &sources.toolchain(),
             into: &sources.into,
         };
         its.build(self.file)

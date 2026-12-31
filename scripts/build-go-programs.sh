@@ -17,7 +17,11 @@ place="$PWD/target/go"
 archive="$place/$GO.linux-amd64.tar.gz"
 mkdir -p "$place"
 [ -e "$archive" ] || {
-    curl --fail --silent --show-error --location --output "$archive.part" "https://dl.google.com/go/$GO.linux-amd64.tar.gz"
+    from="https://dl.google.com/go/$GO.linux-amd64.tar.gz"
+    curl --fail --silent --show-error --location --output "$archive.part" "$from" || {
+        echo "$GO isn't here, and it can't be fetched from $from. That needs curl, and the internet once. A Go of your own doesn't count." >&2
+        exit 1
+    }
     mv "$archive.part" "$archive"
 }
 # Looked at each time, also if it was there before.
