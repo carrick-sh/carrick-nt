@@ -1,0 +1,21 @@
+[package]
+name = "carrick-nt-programs"
+description = "The Windows programs and libraries of this repository, and how each is made"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Whoever builds the programs builds this first, so it needs very little.
+[dependencies]
+carrick-built-files.workspace = true
+carrick-wire.workspace = true
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(carrick_planted)"] }
+
+# `clippy.toml` has the rules for code that runs in the kernel, and nothing of this does.
+[lints.clippy]
+disallowed_macros = "allow"
+disallowed_methods = "allow"
+disallowed_types = "allow"

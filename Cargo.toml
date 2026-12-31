@@ -12,6 +12,7 @@ members = [
     "crates/carrick-nt-abi",
     "crates/carrick-nt-mistakes",
     "crates/carrick-nt-payload",
+    "crates/carrick-nt-programs",
     "crates/carrick-nt-user",
     "crates/carrick-ntdll",
     "crates/carrick-pe-loader",
@@ -55,6 +56,7 @@ carrick-guest-nt = { path = "crates/carrick-guest-nt" }
 carrick-nt = { path = "crates/carrick-nt" }
 carrick-nt-abi = { path = "crates/carrick-nt-abi" }
 carrick-nt-payload = { path = "crates/carrick-nt-payload" }
+carrick-nt-programs = { path = "crates/carrick-nt-programs" }
 carrick-nt-user = { path = "crates/carrick-nt-user" }
 carrick-pe-loader = { path = "crates/carrick-pe-loader" }
 
