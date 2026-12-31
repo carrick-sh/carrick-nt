@@ -182,6 +182,23 @@ pub extern "system" fn CreateFileMappingW(
     NtHandle::NULL
 }
 
+/// Nobody can make shared memory here, so none has this name.
+///
+/// Who calls it: Node, to wake the debugger of another Node (`process._debugProcess`, `DebugProcess` in `src/node_process_methods.cc` in Node v26.15.1). It looks for
+/// the memory that the other one has made with [`CreateFileMappingW`], and throws an error if there is none.
+///
+/// Citations:
+/// - Microsoft Learn: OpenFileMappingW function
+#[no_mangle]
+pub extern "system" fn OpenFileMappingW(
+    _access: u32,
+    _inherits: i32,
+    _name: *const u16,
+) -> NtHandle {
+    SetLastError(Win32Error::FILE_NOT_FOUND);
+    NtHandle::NULL
+}
+
 /// A thread ends, and doesn't need its library any more. All of ours stay to the program's end anyway.
 ///
 /// Who calls it: a thread that a runtime library of C has started, as it ends.

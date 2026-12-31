@@ -864,7 +864,7 @@ fn a_program_sees_only_its_own_libraries() {
     })
 }
 #[test]
-fn a_program_opens_only_what_it_has_started() {
+fn a_program_opens_each_one_of_its_container() {
     alone(|| {
         const NOBODY: NtStatus = NtStatus::STATUS_INVALID_PARAMETER;
         const REFUSED: NtStatus = NtStatus::STATUS_ACCESS_DENIED;
@@ -880,7 +880,12 @@ fn a_program_opens_only_what_it_has_started() {
         let becomes = |of, class| asks(NtServiceId::SetsPriority, [of, class]);
         // It waits until its maker says so.
         let both = |mine, its| {
-            let child = [open(mine, 1), open(its, 1), waits_for(EVENT)];
+            let child = [
+                open(mine, 1),
+                open(its, 1),
+                waits_for(EVENT),
+                asks(NtServiceId::TellsMaker, []),
+            ];
             let all = vec![
                 asks(NtServiceId::MakesEvent, [1, 0]),
                 asks(NtServiceId::MarksHandle, [EVENT, 1]),
@@ -903,20 +908,23 @@ fn a_program_opens_only_what_it_has_started() {
                 waits_for(CHILD),
                 class(ASKS),
                 open(its, 0x1),
-                open(its + 1, 0x1),
+                open(its + 4, 0x1),
                 open(mine, 0x1),
+                open(mine + 3, 0x1),
             ];
             let list = list_of(&child);
             let mut output = run(&machine(2), with_a_list(&all, &list));
             let page = output.stderr.bytes.drain(..PAGE).collect::<Vec<_>>();
             let answers = [0, 24, 48].map(|at| NtStatus(word(&page[at..]) as u32));
-            (found(&all, output), answers)
+            let started_by = word(&page[3 * 24 + 8..]);
+            (found(&all, output), answers, started_by)
         };
         // The first programs of each machine have the same numbers.
-        let (its, _) = both(0, 0);
+        let (its, ..) = both(0, 0);
         let [mine, child] = [its.more[4][1], its.more[5][1]];
-        let (its, [maker, itself, waited]) = both(mine, child);
-        assert_eq!(maker, NOBODY, "the new one finds its maker");
+        let (its, [maker, itself, waited], started_by) = both(mine, child);
+        assert_eq!(started_by, mine, "who has started it");
+        assert_eq!(maker, GOOD_CALL, "it finds whoever has started it");
         assert_eq!([itself, waited], [GOOD_CALL; 2], "it finds itself");
         let mut expected = vec![(GOOD_CALL, "it goes well"); 11];
         expected.extend([
@@ -932,11 +940,126 @@ fn a_program_opens_only_what_it_has_started() {
             (NOBODY, "it's over"),
             (NOBODY, "nobody has that number"),
             (GOOD_CALL, "it finds itself"),
+            (GOOD_CALL, "the lowest bits don't count"),
         ]);
         expect(&its, &expected);
         let classes = [8, 10, 13, 19].map(|nth| its.more[nth][0]);
         assert_eq!(classes, [IDLE, HIGH, IDLE, HIGH], "{:?}", its.more);
         assert_eq!([its.more[6][0], its.more[7][0]], [ENDS, ASKS]);
+    })
+}
+/// Two containers in one machine, and a program in each. The numbers of both are known, and no other number is in between that somebody has.
+#[test]
+fn a_program_of_another_container_isnt_there() {
+    alone(|| {
+        const ITSELF: u64 = u64::MAX;
+        let tells = asks(NtServiceId::TellsProcess, [ITSELF]);
+        // The first two programs of each machine have the same numbers.
+        let numbers = {
+            let machine = machine(2);
+            [(); 2].map(|()| found(&[tells], run(&machine, calls(&[tells]))).more[0][1])
+        };
+        let [first, second] = numbers;
+        assert_ne!(first, second, "each has its own number");
+        let machine = machine(2);
+        let (running, neighbour) = waits_for_a_reader(&machine);
+        let all: Vec<_> = (first..=second)
+            .map(|number| asks(NtServiceId::OpensProcess, [number, 0]))
+            .collect();
+        let its = found(&all, run(&machine, calls(&all)));
+        for (number, answer) in (first..=second).zip(&its.answers) {
+            let right = if number == second {
+                GOOD_CALL
+            } else {
+                NtStatus::STATUS_INVALID_PARAMETER
+            };
+            let who = if number == first {
+                "of its neighbour"
+            } else {
+                ""
+            };
+            let status = NtStatus(*answer as u32);
+            assert_eq!(status, right, "somebody has the number {number} {who}");
+        }
+        drop(neighbour);
+        assert_eq!(running.wait().expect("it ends"), DONE);
+        nothing_is_left(machine);
+    })
+}
+/// A program is told to end, and at once somebody asks for its number. Whoever asks gets a good handle, which hears of the end, or none at all. After the end there is none.
+///
+/// Both answers are right, so the test needs neither of them to come.
+#[test]
+fn a_program_that_ends_just_now_is_there_or_not() {
+    alone(|| {
+        const ROUNDS: usize = 3;
+        const NOBODY: NtStatus = NtStatus::STATUS_INVALID_PARAMETER;
+        const CHILD: u64 = FIRST;
+        const FROM_BEFORE: u64 = FIRST + 8;
+        const FROM_THEN: u64 = FIRST + 12;
+        let open = |number| asks(NtServiceId::OpensProcess, [number, 1]);
+        let tells = |of| asks(NtServiceId::TellsProcess, [of]);
+        let closes = |of| asks(NtServiceId::NtClose, [of]);
+        let rounds = |numbers: [u64; ROUNDS]| {
+            let all: Vec<_> = numbers
+                .into_iter()
+                .flat_map(|number| {
+                    [
+                        starts(),
+                        tells(CHILD),
+                        open(number),
+                        ends(FROM_BEFORE, 7),
+                        open(number),
+                        waits_for(FROM_THEN),
+                        tells(FROM_THEN),
+                        waits_for(FROM_BEFORE),
+                        tells(FROM_BEFORE),
+                        open(number),
+                        closes(CHILD),
+                        closes(CHILD + 4),
+                        closes(FROM_BEFORE),
+                        closes(FROM_THEN),
+                    ]
+                })
+                .collect();
+            let machine = machine(2);
+            let its = found(
+                &all,
+                run(&machine, with_a_list(&all, &list_of(&[sleeps()]))),
+            );
+            nothing_is_left(machine);
+            its
+        };
+        // Each machine gives the same numbers. Here nobody ends its children by the handle that it doesn't get.
+        let before = rounds([0; ROUNDS]);
+        let steps = before.more.len() / ROUNDS;
+        let numbers = core::array::from_fn(|nth| before.more[nth * steps + 1][1]);
+        let its = rounds(numbers);
+        let status: Vec<_> = its
+            .answers
+            .iter()
+            .map(|its| NtStatus(*its as u32))
+            .collect();
+        let each = status.chunks(steps).zip(its.more.chunks(steps));
+        for (nth, (status, more)) in each.enumerate() {
+            assert_eq!(more[1][1], numbers[nth], "round {nth}: its number");
+            assert_eq!(status[..4], [GOOD_CALL; 4], "round {nth}: it's there");
+            let from_then = [status[4], status[5], status[6]];
+            if status[4] == GOOD_CALL {
+                assert_eq!(from_then, [GOOD_CALL; 3], "round {nth}: a good handle");
+                assert_eq!(more[6][0], 7, "round {nth}: it hears how it ended");
+            } else {
+                let none = NtStatus::STATUS_INVALID_HANDLE;
+                assert_eq!(from_then, [NOBODY, none, none], "round {nth}: no handle");
+            }
+            assert_eq!(
+                status[7..9],
+                [GOOD_CALL; 2],
+                "round {nth}: the first one hears"
+            );
+            assert_eq!(more[8][0], 7, "round {nth}: how it ended");
+            assert_eq!(status[9], NOBODY, "round {nth}: it's over");
+        }
     })
 }
 /// Any byte of a list may be wrong. The new program is refused, or it does something else, and in the end it's gone. Its caller and a neighbour go on, and

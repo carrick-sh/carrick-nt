@@ -171,7 +171,8 @@ where
             which @ (NtServiceId::OpensProcess
             | NtServiceId::TellsPriority
             | NtServiceId::SetsPriority
-            | NtServiceId::SeesProgram),
+            | NtServiceId::SeesProgram
+            | NtServiceId::TellsMaker),
         ) => programs::asked(cx, me, call, which),
         Some(NtServiceId::TellsThreadPriority) => threads::tell_priority(cx, me, call),
         Some(NtServiceId::SetsThreadPriority) => threads::set_priority(cx, me, call),

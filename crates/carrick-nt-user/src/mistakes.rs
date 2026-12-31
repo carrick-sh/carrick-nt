@@ -234,6 +234,8 @@ carrick_wire::mistakes! {
     APointAtTheEndStays => ["carrick-nt-user a_whole_path_has_no_points" says "the whole path of"];
     /// An error that a program has in an `HRESULT` has no words.
     AResultHasNoWords => ["carrick-nt-user an_error_has_words_of_ours" says "as an HRESULT"];
+    /// A program wants the words for an error in a block, and gets them where the block's address belongs.
+    EveryProgramHasRoom => ["carrick-nt-user an_error_has_words_of_ours" says "a block of its own"];
     /// Two files have data for each thread, and it lies in the same place.
     TwoFilesShareTheirData => ["carrick-nt-user each_file_has_its_own_part_of_it" says "one lies in the other"];
     /// Whatever ends is told in the same order as its beginning.
@@ -262,6 +264,8 @@ carrick_wire::mistakes! {
     AListIsAlwaysRight => ["carrick-nt-user heap::tests::a_list_with_a_block_of_somebody" says "somebody has it already"];
     /// A block begins in the region, and ends behind it.
     ARegionHasNoEnd => ["carrick-nt-user heap::model::the_last_block_of_the_region" says "there is room for one"];
+    /// A letter that can't be written is replaced, and a program that asks hears that none was.
+    NoLetterIsReplaced => ["carrick-nt-user a_program_hears_of_a_replaced_letter" says "it was replaced"];
     /// The room ends in the middle of a letter, and its first bytes are there. No program could read them.
     HalfALetterFits => ["carrick-nt-user a_letter_comes_whole_or_not_at_all" says "half a letter has come"];
     /// The room ends in the middle of a pair, and its first half isn't there. On Windows it is, though half a letter in UTF-8 never comes.
