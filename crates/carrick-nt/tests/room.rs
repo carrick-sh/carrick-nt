@@ -7,7 +7,7 @@ mod ours;
 use carrick::{LaunchSpec, Machine, Output, Running, Stdio};
 use carrick_arch::{PAGE, Rights};
 use carrick_nt::Folder;
-use carrick_nt_abi::{NtServiceId, NtStatus, Opens};
+use carrick_nt_abi::{FileRights, NtServiceId, NtStatus, OpenOptions};
 use carrick_nt_payload::{Lie, Part, Region, Stretch};
 use carrick_wire::bytes_of;
 use common::*;
@@ -190,11 +190,11 @@ fn kinds() -> Vec<Kind> {
     const RESERVES: u64 = 0x2000;
     const RELEASES: u64 = 0x8000;
     const READS: u64 = 2;
-    let how = u64::from(Opens::TO_READ.as_u32());
+    let file = opens_file(PATH, 1, FileRights::TO_READ, OpenOptions::NO_FOLDER);
     let region = [REGIONS, STEP, RESERVES, READS];
     vec![
         Kind::new("handles", 1, Of::CopiesHandle, [u64::MAX - 1]),
-        Kind::new("files", 2, Of::OpensFile, [PATH, 1, how]),
+        Kind::new("files", 2, Of::OpensFile, file.first),
         Kind::new("ports", 2, Of::MakesPort, []),
         Kind::new("jobs", 2, Of::MakesJob, []),
         Kind::new("events", 2, Of::MakesEvent, []),

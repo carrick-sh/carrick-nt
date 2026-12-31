@@ -23,7 +23,7 @@ use carrick_nt_abi::{
     file::{FOLDER, READ_ONLY},
 };
 use carrick_nt_payload::DRIVE;
-use carrick_nt_user::{Claim, Comes, is_same_name, may_name};
+use carrick_nt_user::{Claim, Comes, FileAsked, is_same_name, may_name};
 use carrick_sync::{At, Current, Drain, Ended, Law, Level, Locked, ObjectL, Top, Until};
 use carrick_wire::{Cursor, Racy, bytes_of, index, laid_out, low_half, record, sent, wrong};
 use core::{
@@ -497,7 +497,9 @@ where
 {
     /// "A maximum total path length of 32,767 characters" ("Maximum Path Length Limitation").
     const LONGEST: usize = 32_767;
-    let [path, units, how, _] = call.first;
+    let [path, units, first, second] = call.first;
+    let asked = FileAsked::of_words([first, second])?;
+    asked.kinds_agree()?;
     let units = index_of(units);
     if units > LONGEST && !wrong!(APathHasNoEnd) {
         return Err(NtStatus::STATUS_OBJECT_NAME_INVALID.into());
@@ -505,12 +507,11 @@ where
     let len = units.checked_mul(size_of::<u16>());
     let nowhere = NtStatus::STATUS_ACCESS_VIOLATION;
     let path = len.and_then(|len| range(path, len)).ok_or(nowhere)?;
-    let how = Opens::from_u32(low_half(how));
     let mut here = drive_of(cx, me)?;
     let refused = NtStatus::STATUS_OBJECT_NAME_INVALID;
     let went = walks(cx, me.stops(), &mut here, path, refused);
-    let (handle, _) = asked::comes_in(cx, me, (went, &here), (asked::as_said(how), GoesAlong::No))?;
-    cx.regs().gives([handle.as_u64(), 0]);
+    let (handle, done) = asked::comes_in(cx, me, (went, &here), (asked, GoesAlong::No))?;
+    cx.regs().gives([handle.as_u64(), done as u64]);
     Ok(())
 }
 /// Opens the device that has nothing and takes everything. It's always there, whatever a program was given.

@@ -106,8 +106,8 @@ pub enum NtServiceId {
     NtReadFile = 39,
     /// What a program can hear of an open file (`NtQueryInformationFile`).
     TellsFile = 40,
-    /// Our own: opens a file for reading (`CreateFileW`). Its path below the drive, in how many units, and [`Opens`](crate::Opens). It gives back a
-    /// handle.
+    /// Our own: opens a file or a folder (`CreateFileW`). Its path below the drive, in how many units, and the two words that `FileAsked` in `carrick-nt-user` makes. It gives back a
+    /// handle, and what has been done.
     OpensFile = 41,
     /// Our own: where the next read of a file begins (`SetFilePointerEx`). A handle, how far, and from where. It gives back the new place.
     MovesInFile = 42,

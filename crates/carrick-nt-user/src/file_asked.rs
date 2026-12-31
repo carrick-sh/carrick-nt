@@ -4,7 +4,7 @@
 //! marks, and at last who shares it ([`sharing`](crate::Claim)). A program that has made two mistakes hears of the first one.
 use crate::is_a_name;
 use carrick_nt_abi::{Disposition, FileMarks, FileRights, FileShares, NtStatus, OpenOptions};
-use carrick_wire::wrong;
+use carrick_wire::{low_half, wrong};
 
 /// All that a program has said, but for the name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,6 +38,17 @@ pub enum FileDone {
     Created = 2,
     /// `FILE_OVERWRITTEN`
     Overwritten = 3,
+}
+impl FileDone {
+    /// Bare: as our kernel has said it.
+    pub const fn of(said: u64) -> FileDone {
+        match said {
+            0 => FileDone::Superseded,
+            2 => FileDone::Created,
+            3 => FileDone::Overwritten,
+            _ => FileDone::Opened,
+        }
+    }
 }
 impl FileAsked {
     /// It has to be there, and stays as it is.
@@ -78,6 +89,26 @@ impl FileAsked {
             || !can_go
             || a_folder_is_written_over;
         (!is_wrong).then_some(its).ok_or(refused)
+    }
+    /// As our `kernel32` says it to the kernel.
+    ///
+    /// Bare: the rights and the options, and the marks, the shares and the disposition.
+    pub const fn words(self) -> [u64; 2] {
+        let options = (self.options.as_u32() as u64) << 32;
+        let how = (self.shares.as_u32() as u64) << 32 | (self.how as u64) << 40;
+        [
+            self.rights.as_u32() as u64 | options,
+            self.marks.as_u32() as u64 | how,
+        ]
+    }
+    /// The other way round. A program can say anything here too.
+    ///
+    /// Bare: as above.
+    pub fn of_words([first, second]: [u64; 2]) -> Result<FileAsked, NtStatus> {
+        let high = |word: u64| low_half(word >> 32);
+        let shares = high(second) & 0xff;
+        let how = high(second) >> 8;
+        FileAsked::of(low_half(first), low_half(second), shares, how, high(first))
     }
     /// Behind the look at the folder's handle, and before the name.
     pub fn kinds_agree(self) -> Result<(), NtStatus> {

@@ -26,16 +26,20 @@ unsafe extern "system" fn carrick_tell_mark(handle: NtHandle, to: *mut u32) -> N
     let done = asks(NtServiceId::TellsMark, [handle.as_u64(), 0, 0, 0]);
     gives(done, to, |its| its as u32)
 }
-/// `CreateFileW`: the path below the drive, and how many units it has.
+/// `CreateFileW`: the path below the drive, how many units it has, and what `FileAsked` makes of the rest. `to` gets the handle, and what has been done.
 #[no_mangle]
 unsafe extern "system" fn carrick_open_file(
     path: *const u16,
     units: u64,
-    how: Opens,
-    to: *mut NtHandle,
+    asked: *const [u64; 2],
+    to: *mut [u64; 2],
 ) -> NtStatus {
-    let words = [path as u64, units, how.as_u32().into(), 0];
-    gives(asks(NtServiceId::OpensFile, words), to, NtHandle::from_raw)
+    let [first, second] = *asked;
+    let (status, both) = asks(NtServiceId::OpensFile, [path as u64, units, first, second]);
+    if status == NtStatus::STATUS_SUCCESS {
+        to.write(both)
+    }
+    status
 }
 /// `CreateFileW` for `NUL`.
 #[no_mangle]

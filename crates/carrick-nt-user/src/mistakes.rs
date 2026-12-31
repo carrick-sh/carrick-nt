@@ -615,6 +615,8 @@ carrick_wire::mistakes! {
     AHiddenFileIsWrittenOver => ["carrick-nt-user a_mark_has_to_be_said_again" says "a hidden file, read-only"];
     /// Nobody can change a file yet, and a program gets a handle to write to one.
     AHandleMayChangeAFile => ["carrick-nt-user nobody_changes_a_file_yet" says "it may change something"];
+    /// A program wants a file for itself, and our `kernel32` tells nobody.
+    NobodyHearsOfShares => ["carrick-nt-user a_file_is_shared_as_the_program_says" says "shared with nobody"];
     /// A name with a star is looked for, and the program hears that it isn't there.
     AStarIsALetter => ["carrick-nt-user a_name_has_no_star_and_no_points" says "a star"];
 }

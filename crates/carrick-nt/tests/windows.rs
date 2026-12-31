@@ -1424,8 +1424,6 @@ fn a_handle_says_what_libuv_asks() {
         VOLUME,
         SIZE,
         VOLUME,
-        // Whoever may list a folder may read it here.
-        ["rights 0x120089 ", "rights 0x100081 "],
         VOLUME,
         [
             "kernel32 says nothing of it: error 6\r\n",

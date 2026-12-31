@@ -7,7 +7,7 @@ mod ours;
 use carrick::{How, LaunchSpec, Machine};
 use carrick_arch::PAGE;
 use carrick_nt::{Folder, Parameters, Program};
-use carrick_nt_abi::{NtServiceId as Of, NtStatus, Opens};
+use carrick_nt_abi::{FileRights, NtServiceId as Of, NtStatus, OpenOptions};
 use carrick_wire::bytes_of;
 use common::*;
 use ours::*;
@@ -125,10 +125,7 @@ struct Calls {
 }
 impl Calls {
     fn new() -> Calls {
-        let root = asks(
-            Of::OpensFile,
-            [NAMES, 0, Opens::FOLDERS_TOO.as_u32().into()],
-        );
+        let root = opens_file(NAMES, 0, FileRights::TO_ASK, OpenOptions::NONE);
         Calls {
             all: vec![root],
             names: vec![],
@@ -779,10 +776,10 @@ fn two_names_are_one_file() {
         calls.open(&Open::of(&large));
         // By the path below the drive, as our `kernel32` asks for it.
         let at = NAMES + 64;
-        let to_read = Opens::TO_READ.as_u32().into();
-        calls.also(asks(Of::OpensFile, [at, large.len() as u64, to_read]));
-        let ask = Opens::TO_ASK.as_u32().into();
-        calls.also(asks(Of::OpensFile, [at, large.len() as u64, ask]));
+        for rights in [FileRights::TO_READ, FileRights::TO_ASK] {
+            let units = large.len() as u64;
+            calls.also(opens_file(at, units, rights, OpenOptions::NO_FOLDER))
+        }
         let (came, found) = calls.run(&machine, &files());
         let its = [came[0].status, came[1].status];
         assert_eq!(its, [GOOD, SHARING], "by its other name");
@@ -1115,8 +1112,9 @@ code!(
     "mov rbx, rcx",
     "mov r10, rcx",
     "xor edx, edx",
-    "mov r8d, 2",
-    "xor r9d, r9d",
+    // To ask, and its calls wait. All is shared, and it has to be there.
+    "movabs r8, 0x2000100080",
+    "movabs r9, 0x10700000000",
     "mov eax, 41",
     "syscall",
     "mov [rbx + 0x28], rdx",
@@ -1208,6 +1206,263 @@ fn a_program_opens_a_file_by_ntdll() {
         };
         let what = program.launch(&told).expect("it can start");
         assert_eq!(run(&machine, what).end, DONE, "how far it came");
+        nothing_is_left(machine);
+    })
+}
+
+// Reads what to do from `C:\table`, 64 bytes each time, and writes two numbers for each to its output.
+// `[rsp + 0x80]` is the access, then what is shared, how to open, the flags, and the name. The answer is the handle and the last error, which was 77 before.
+// If the access is all ones, it closes the handle that came of the entry with that number, and says what `CloseHandle` says.
+file!(
+    opens_a_table,
+    [
+        50 "CreateFileW",
+        51 "ReadFile",
+        52 "WriteFile",
+        53 "CloseHandle",
+        54 "GetStdHandle",
+        55 "SetLastError",
+        56 "GetLastError",
+        57 "ExitProcess",
+    ],
+    "sub rsp, 0x2c8",
+    "mov ecx, -11",
+    "call qword ptr [rip + 54f]",
+    "mov r12, rax",
+    "lea rcx, [rip + 7f]",
+    "mov edx, 0x80000000",
+    "mov r8d, 7",
+    "xor r9d, r9d",
+    "mov qword ptr [rsp + 0x20], 3",
+    "mov [rsp + 0x28], r9",
+    "mov [rsp + 0x30], r9",
+    "call qword ptr [rip + 50f]",
+    "mov r13, rax",
+    "xor ebx, ebx",
+    "2: mov rcx, r13",
+    "lea rdx, [rsp + 0x80]",
+    "mov r8d, 64",
+    "lea r9, [rsp + 0x40]",
+    "mov qword ptr [rsp + 0x20], 0",
+    "call qword ptr [rip + 51f]",
+    "mov ecx, 1",
+    "test eax, eax",
+    "jz 6f",
+    "mov ecx, 77",
+    "cmp dword ptr [rsp + 0x40], 64",
+    "jne 6f",
+    "mov ecx, 77",
+    "call qword ptr [rip + 55f]",
+    "mov edx, [rsp + 0x80]",
+    "mov r8d, [rsp + 0x84]",
+    "cmp edx, -1",
+    "je 3f",
+    "lea rcx, [rsp + 0x90]",
+    "xor r9d, r9d",
+    "mov eax, [rsp + 0x88]",
+    "mov [rsp + 0x20], rax",
+    "mov eax, [rsp + 0x8c]",
+    "mov [rsp + 0x28], rax",
+    "mov [rsp + 0x30], r9",
+    "call qword ptr [rip + 50f]",
+    "jmp 4f",
+    "3: mov rcx, [rsp + r8 * 8 + 0xc0]",
+    "call qword ptr [rip + 53f]",
+    "4: mov [rsp + rbx * 8 + 0xc0], rax",
+    "mov [rsp + 0x50], rax",
+    "call qword ptr [rip + 56f]",
+    "mov eax, eax",
+    "mov [rsp + 0x58], rax",
+    "inc ebx",
+    "mov rcx, r12",
+    "lea rdx, [rsp + 0x50]",
+    "mov r8d, 16",
+    "lea r9, [rsp + 0x40]",
+    "mov qword ptr [rsp + 0x20], 0",
+    "call qword ptr [rip + 52f]",
+    "jmp 2b",
+    "6: call qword ptr [rip + 57f]",
+    "ud2",
+    ".balign 2",
+    "7: .word 'C', ':', 92, 't', 'a', 'b', 'l', 'e', 0",
+);
+/// One entry of that table.
+struct Step<'a> {
+    access: u32,
+    shares: u32,
+    how: u32,
+    flags: u32,
+    name: &'a str,
+}
+impl<'a> Step<'a> {
+    fn opens(access: u32, shares: u32, name: &'a str) -> Step<'a> {
+        Step {
+            access,
+            shares,
+            how: 3,
+            flags: BACKUP,
+            name,
+        }
+    }
+    /// Closes what the entry with this number has opened.
+    fn closes(nth: usize) -> Step<'a> {
+        Step::opens(u32::MAX, u32::try_from(nth).expect("a small number"), "")
+    }
+}
+const BACKUP: u32 = 0x0200_0000;
+const NO_HANDLE: u64 = u64::MAX;
+/// What `CreateFileW` gives back for each, and the last error. There is room for 64 of them.
+fn by_kernel32(machine: &Machine, steps: &[Step<'_>]) -> Vec<(u64, u64)> {
+    assert!(steps.len() <= 64, "too many steps for one program");
+    let mut table = vec![];
+    for step in steps {
+        let words = [step.access, step.shares, step.how, step.flags];
+        table.extend(words.iter().flat_map(bytes_of));
+        let mut name = letters(step.name);
+        assert!(name.len() < 24, "a long name");
+        name.resize(24, 0);
+        table.extend(name.iter().flat_map(bytes_of));
+    }
+    let mut files = files();
+    files.file("table", table).expect("a name");
+    let program = Program::with_files(opens_a_table(), &files).expect("a program");
+    let told = Parameters {
+        command_line: "p".into(),
+        ..Parameters::default()
+    };
+    let output = run(machine, program.launch(&told).expect("it can start"));
+    assert_eq!(output.end, DONE, "how the program ends");
+    let words: Vec<u64> = output.stdout.bytes.chunks(8).map(word).collect();
+    let its: Vec<_> = words.chunks(2).map(|both| (both[0], both[1])).collect();
+    assert_eq!(its.len(), steps.len(), "an answer for each");
+    its
+}
+/// Every line of `open_rules.json` about `CreateFileW` and something that can be there at the beginning. A program that wants to change something hears error 5 here.
+#[test]
+fn create_file_answers_as_on_windows() {
+    alone(|| {
+        let machine = machine(1);
+        for (before, name) in [
+            ("nothing", r"C:\nothing"),
+            ("a read-only file", r"C:\file.txt"),
+            ("a folder", r"C:\folder"),
+        ] {
+            let lines = below(&format!("`CreateFileW`, and before it was {before}"));
+            let steps: Vec<_> = lines
+                .iter()
+                .map(|line| {
+                    let how = match line.split_once(',').expect("two parts").0 {
+                        "CREATE_NEW" => 1,
+                        "CREATE_ALWAYS" => 2,
+                        "OPEN_EXISTING" => 3,
+                        "OPEN_ALWAYS" => 4,
+                        "TRUNCATE_EXISTING" => 5,
+                        number => number.parse().expect("a number"),
+                    };
+                    let writes = line.contains("to write");
+                    let access = if writes { WRITES } else { READS };
+                    let flags = if line.contains("with backup") {
+                        BACKUP
+                    } else {
+                        0
+                    };
+                    Step {
+                        how,
+                        flags,
+                        ..Step::opens(access, ALL_SHARED, name)
+                    }
+                })
+                .collect();
+            let came = by_kernel32(&machine, &steps);
+            for (line, (handle, error)) in lines.iter().zip(came) {
+                let (what, theirs) = line.split_once(": a handle ").expect("two parts");
+                let (theirs, _) = theirs.split_once(';').expect("two parts");
+                // It has made something new, or can write now.
+                let changes = before == "nothing" || what.contains("to write");
+                let theirs = if theirs.starts_with("true") && changes {
+                    "false, error 5"
+                } else {
+                    theirs
+                };
+                let ours = format!("{}, error {error}", handle != NO_HANDLE);
+                assert_eq!(ours, theirs, "{before}: {what}");
+            }
+        }
+        nothing_is_left(machine);
+    })
+}
+/// The first one opens it, then the second one comes, who shares all. The first one closes it, and the second one comes once more: then nobody is in its way.
+fn beside_the_first(machine: &Machine, name: &str, first: (u32, u32), second: u32) -> u64 {
+    let (access, shares) = first;
+    let steps = [
+        Step::opens(access, shares, name),
+        Step::opens(second, ALL_SHARED, name),
+        Step::closes(0),
+        Step::opens(second, ALL_SHARED, name),
+    ];
+    let came = by_kernel32(machine, &steps);
+    let (handle, error) = came[1];
+    assert_eq!(handle == NO_HANDLE, error != 0, "a handle or an error");
+    assert_eq!(came[2].0, 1, "it closes the first one");
+    let errors = [came[0].1, came[3].1];
+    assert_eq!(errors, [0, 0], "whoever is alone: {access:#x}, {second:#x}");
+    error
+}
+/// The rights that a program can have here, each beside a reader who shares nothing, and the other way round. And then somebody shares only one thing.
+#[test]
+fn create_file_shares_as_on_windows() {
+    alone(|| {
+        let machine = machine(1);
+        let name = r"C:\file.txt";
+        let number = |its: &str| -> u64 { its.trim().parse().expect("a number") };
+        for line in below(
+            "somebody reads and shares nothing, and then one comes with this right; the other way round, one is there with this right and shares nothing, and somebody comes to read, to write and to delete",
+        ) {
+            let (word, rest) = line.split_once(": it comes ").expect("two parts");
+            let (comes, was) = rest.split_once("; it was there ").expect("two parts");
+            let access = match word {
+                "nothing" => 0,
+                "read" => 1,
+                "execute" => 0x20,
+                "read marks" => 0x80,
+                "read more marks" => 8,
+                "see who may" => 0x2_0000,
+                "all reading" => READS,
+                "all that it may" => 0x0200_0000,
+                // They change something.
+                "write" | "append" | "delete" | "write marks" | "write more marks"
+                | "say who may" | "all writing" => continue,
+                _ => panic!("nobody knows the right `{word}`"),
+            };
+            let its = beside_the_first(&machine, name, (READS, 0), access);
+            assert_eq!(its, number(comes), "it comes: {line}");
+            let reads = was.split(' ').next().expect("a number");
+            let its = beside_the_first(&machine, name, (access, 0), READS);
+            assert_eq!(its, number(reads), "it was there: {line}")
+        }
+        let lines =
+            below("somebody reads and shares only one thing, and another one comes who shares all");
+        assert_eq!(lines.len(), 3, "each thing that can be shared");
+        for (line, share) in lines.iter().zip([1, 2, 4]) {
+            let (_, rest) = line.split_once("it executes ").expect("two parts");
+            let executes = rest.split(',').next().expect("a number");
+            let its = beside_the_first(&machine, name, (1, share), 0x20);
+            assert_eq!(its, number(executes), "{line}")
+        }
+        let its = windows_says("a folder that somebody has open and shares with nobody: again ");
+        let again = its.split(',').next().expect("a number");
+        let its = beside_the_first(&machine, r"C:\folder", (READS, 0), READS);
+        assert_eq!(its, number(again), "a folder");
+        // What is in it is something else. On Windows that was a new file.
+        let steps = [
+            Step::opens(READS, 0, r"C:\folder"),
+            Step::opens(READS, ALL_SHARED, r"C:\folder\file.txt"),
+        ];
+        assert_eq!(
+            by_kernel32(&machine, &steps)[1].1,
+            0,
+            "a file in the folder"
+        );
         nothing_is_left(machine);
     })
 }

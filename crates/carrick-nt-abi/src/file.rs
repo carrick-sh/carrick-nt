@@ -11,22 +11,20 @@ pub const READ_ONLY: u32 = 1;
 /// `FILE_ATTRIBUTE_DIRECTORY`.
 pub const FOLDER: u32 = 0x10;
 
-/// Our own: how a program opens a file.
+/// Our own: how a program opens `NUL` (`CreateFileW`). A file knows more than that: `FileAsked` in `carrick-nt-user`.
 ///
 /// Bare: bits.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Opens(u32);
 impl Opens {
-    /// Nobody wants to read it, only to hear of it.
+    /// Nobody wants to read it.
     pub const TO_ASK: Opens = Opens(0);
     /// `FILE_READ_DATA`.
     pub const TO_READ: Opens = Opens(1);
-    /// `FILE_FLAG_BACKUP_SEMANTICS`: it can be a folder.
-    pub const FOLDERS_TOO: Opens = Opens(2);
     /// `FILE_FLAG_OVERLAPPED`: each read says from where, and the file has no place of its own.
     pub const WITHOUT_A_PLACE: Opens = Opens(4);
-    /// `FILE_WRITE_DATA`. Only [`NtServiceId::OpensNothing`](crate::NtServiceId::OpensNothing) knows it: nobody can write to a file yet.
+    /// `FILE_WRITE_DATA`.
     pub const TO_WRITE: Opens = Opens(8);
     /// Both.
     #[must_use]
@@ -257,19 +255,20 @@ impl FileShares {
 
 /// What becomes of a name that is there, and of one that isn't: `CreateDisposition`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
 pub enum Disposition {
     /// `FILE_SUPERSEDE`: a new file takes its place.
-    Supersede,
+    Supersede = 0,
     /// `FILE_OPEN`
-    Open,
+    Open = 1,
     /// `FILE_CREATE`
-    Create,
+    Create = 2,
     /// `FILE_OPEN_IF`
-    OpenOrCreate,
+    OpenOrCreate = 3,
     /// `FILE_OVERWRITE`
-    Overwrite,
+    Overwrite = 4,
     /// `FILE_OVERWRITE_IF`
-    OverwriteOrCreate,
+    OverwriteOrCreate = 5,
 }
 impl Disposition {
     /// Bare: as a program has said it.
@@ -303,6 +302,8 @@ impl OpenOptions {
     pub const WAITS: OpenOptions = OpenOptions(0x20);
     /// `FILE_NON_DIRECTORY_FILE`: it may be no folder.
     pub const NO_FOLDER: OpenOptions = OpenOptions(0x40);
+    /// `FILE_OPEN_FOR_BACKUP_INTENT`. It changes nothing here: nobody may read more with it.
+    pub const FOR_A_BACKUP: OpenOptions = OpenOptions(0x4000);
     /// `FILE_DELETE_ON_CLOSE`.
     pub const GOES_WITH_ITS_HANDLE: OpenOptions = OpenOptions(0x1000);
     /// Those that the page names.
@@ -348,8 +349,17 @@ impl FileMarks {
     pub const fn of(said: u32) -> FileMarks {
         FileMarks(said)
     }
+    /// Both.
+    #[must_use]
+    pub const fn with(self, other: FileMarks) -> FileMarks {
+        FileMarks(self.0 | other.0)
+    }
     pub const fn has(self, other: FileMarks) -> bool {
         self.0 & other.0 == other.0
+    }
+    /// Bare: as above.
+    pub const fn as_u32(self) -> u32 {
+        self.0
     }
     /// Whether there is one that nobody can give a file. Only the highest bit has been asked for (`open_rules.json`).
     pub const fn has_unknown(self) -> bool {

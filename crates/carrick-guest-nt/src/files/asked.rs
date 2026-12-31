@@ -8,8 +8,8 @@ use crate::{
     objects::{adds, let_go},
 };
 use carrick_mem::Vacant;
-use carrick_nt_abi::{FileMarks, FileShares, ObjectAttributes, OpenOptions};
-use carrick_nt_user::{FileAsked, FileDone, There};
+use carrick_nt_abi::{FileMarks, ObjectAttributes, OpenOptions};
+use carrick_nt_user::{FileDone, There};
 use carrick_wire::{Record, received};
 
 record! {
@@ -160,22 +160,6 @@ fn here_is<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, root: NtHandle) -> Resu
         looked: 0,
     })
 }
-/// Our own way: a path below the drive, and what our `kernel32` knows to say.
-pub(super) fn as_said(how: Opens) -> FileAsked {
-    let rights = if how.has(Opens::TO_READ) {
-        FileRights::TO_READ
-    } else {
-        FileRights::TO_ASK
-    };
-    let mut options = OpenOptions::NONE;
-    if !how.has(Opens::FOLDERS_TOO) && !wrong!(AFolderOpensAsAFile) {
-        options = options.with(OpenOptions::NO_FOLDER)
-    }
-    if !how.has(Opens::WITHOUT_A_PLACE) {
-        options = options.with(OpenOptions::WAITS)
-    }
-    FileAsked::to_open(rights, FileShares::ALL, options)
-}
 /// Whether it may have what is there: what the handle is good for then, and what has been done. `went` says why the way has ended before.
 #[inline(never)]
 fn may_have<S: Sys>(
@@ -191,6 +175,7 @@ fn may_have<S: Sys>(
     went?;
     let there = match here.attr.kind {
         Kind::File => There::File(FileMarks::of(attributes(&here.attr))),
+        Kind::Folder if wrong!(AFolderOpensAsAFile) => There::File(FileMarks::of(0)),
         Kind::Folder => There::Folder,
         // Nobody can put one into an image for us.
         Kind::Link | Kind::Special => return Err(NtStatus::STATUS_FILE_CORRUPT_ERROR.into()),

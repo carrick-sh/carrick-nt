@@ -7,17 +7,22 @@ use crate::{
 };
 use carrick_nt_abi::{
     file::{FOLDER, READ_ONLY},
-    FileFacts, FolderEntry, GuestVa, HandleKind, IoStatusBlock, Lists, NtHandle, NtStatus, Opens,
-    Win32Error,
+    FileFacts, FileRights, FileShares, FolderEntry, GuestVa, HandleKind, IoStatusBlock, Lists,
+    NtHandle, NtStatus, OpenOptions, Opens, Win32Error,
 };
 use carrick_nt_user::{
-    fits, fits_pattern, its_ending, may_lie_beside, names_no_folder, Opening, Spot, Wants,
-    WholePath, LIBRARIES_LIE_IN, LONGEST_PATH,
+    fits, fits_pattern, its_ending, may_lie_beside, names_no_folder, FileAsked, FileDone, Opening,
+    Spot, Wants, WholePath, LIBRARIES_LIE_IN, LONGEST_PATH,
 };
 
 #[link(name = "ntdll", kind = "raw-dylib")]
 extern "system" {
-    fn carrick_open_file(path: *const u16, units: u64, how: Opens, to: *mut NtHandle) -> NtStatus;
+    fn carrick_open_file(
+        path: *const u16,
+        units: u64,
+        asked: *const [u64; 2],
+        to: *mut [u64; 2],
+    ) -> NtStatus;
     fn carrick_open_nothing(how: Opens, to: *mut NtHandle) -> NtStatus;
     fn carrick_move_in_file(file: NtHandle, by: i64, from: u32, to: *mut u64) -> NtStatus;
     fn carrick_tell_facts(file: NtHandle, to: *mut FileFacts) -> NtStatus;
@@ -101,15 +106,22 @@ unsafe fn with_spot<R>(
         Spot::Nothing => Err(Win32Error::FILE_NOT_FOUND),
     }
 }
-unsafe fn open_below(below: &[u16], how: Opens) -> Result<NtHandle, Win32Error> {
-    let mut file = NtHandle::NULL;
+/// The handle, and what has been done.
+unsafe fn open_below(below: &[u16], asked: FileAsked) -> Result<(NtHandle, FileDone), Win32Error> {
+    let mut to = [0; 2];
+    let len = below.len() as u64;
     done(carrick_open_file(
         below.as_ptr(),
-        below.len() as u64,
-        how,
-        &mut file,
+        len,
+        &asked.words(),
+        &mut to,
     ))?;
-    Ok(file)
+    let [file, what] = to;
+    Ok((NtHandle::from_raw(file), FileDone::of(what)))
+}
+/// Our own look at a file or a folder. It counts for nobody.
+fn to_ask() -> FileAsked {
+    FileAsked::to_open(FileRights::TO_ASK, FileShares::ALL, OpenOptions::WAITS)
 }
 /// The device that has nothing and takes everything, for Go's `os/exec`: each child without an input or output of its own gets it.
 ///
@@ -127,16 +139,16 @@ unsafe fn open_nothing(
     (is_it == Ok(true)).then(|| {
         let also = wants.is_the_device()?;
         let mut its = NtHandle::NULL;
-        done(carrick_open_nothing(wants.opens, &mut its))?;
+        done(carrick_open_nothing(wants.device, &mut its))?;
         Ok((its, also))
     })
 }
-unsafe fn open(name: *const u16, how: Opens) -> Result<NtHandle, Win32Error> {
+unsafe fn open(name: *const u16, asked: FileAsked) -> Result<(NtHandle, FileDone), Win32Error> {
     if name.is_null() {
         return Err(Win32Error::PATH_NOT_FOUND);
     }
     with_whole(text(name), |path| {
-        with_spot(path, path.place()?, |below| open_below(below, how))
+        with_spot(path, path.place()?, |below| open_below(below, asked))
     })
 }
 /// A library's file and its whole path, for as long as `then` runs. A name alone is looked for beside the program, and then in Windows' folder. If there is no such file, there is no such
@@ -185,7 +197,11 @@ pub(crate) unsafe fn with_library(
         let said = said.get(..PATH_ROOM - room).unwrap_or(&[]);
         found = with_whole(said, |path| {
             let file = with_spot(path, path.place()?, |below| {
-                open_below(below, Opens::TO_READ)
+                // It may go or get another name meanwhile, and nobody may write to it.
+                let shares = FileShares::READING.with(FileShares::DELETING);
+                let options = OpenOptions::NO_FOLDER.with(OpenOptions::WAITS);
+                let asked = FileAsked::to_open(FileRights::TO_READ, shares, options);
+                Ok(open_below(below, asked)?.0)
             });
             let file = file.map_err(|why| match why {
                 Win32Error::FILE_NOT_FOUND | Win32Error::PATH_NOT_FOUND => {
@@ -227,9 +243,7 @@ unsafe fn facts_of(file: NtHandle) -> Result<FileFacts, Win32Error> {
 }
 /// What is known of the file or folder with this path.
 unsafe fn facts_of_path(path: WholePath<'_>) -> Result<FileFacts, Win32Error> {
-    let file = with_spot(path, path.place()?, |below| {
-        open_below(below, Opens::FOLDERS_TOO)
-    })?;
+    let (file, _) = with_spot(path, path.place()?, |below| open_below(below, to_ask()))?;
     let facts = facts_of(file);
     done(carrick_close(file))?;
     facts
@@ -240,7 +254,7 @@ pub unsafe fn is_a_folder(path: WholePath<'_>) -> Result<bool, Win32Error> {
 }
 /// What is known of the file or folder with this name.
 unsafe fn facts_by_name(name: *const u16) -> Result<FileFacts, Win32Error> {
-    let file = open(name, Opens::FOLDERS_TOO)?;
+    let (file, _) = open(name, to_ask())?;
     let facts = facts_of(file);
     done(carrick_close(file))?;
     facts
@@ -257,7 +271,7 @@ unsafe fn device_by_name(name: *const u16, wants: Wants) -> Option<Result<u32, W
 /// Opens a file to read it, or comes to a pipe. Nobody can write to one or make one yet, and whoever wants that hears `ERROR_ACCESS_DENIED`. `NUL` takes
 /// everything.
 ///
-/// Sharing changes nothing: whoever only reads never stands in another one's way.
+/// Whoever shares a file with nobody has it alone, also among those who only read. The folder of a `FindFirstFileW` and the file of a library count too.
 ///
 /// Citations:
 /// - Microsoft Learn: CreateFileW function
@@ -268,7 +282,7 @@ unsafe fn device_by_name(name: *const u16, wants: Wants) -> Option<Result<u32, W
 pub unsafe extern "system" fn CreateFileW(
     name: *const u16,
     access: u32,
-    _shares: u32,
+    shares: u32,
     security: GuestVa,
     how: u32,
     flags: u32,
@@ -283,17 +297,10 @@ pub unsafe extern "system" fn CreateFileW(
             SetLastError(also);
             return Ok(its);
         }
-        let file = open(name, wants.opens).map_err(|why| wants.is_missing(why))?;
-        match wants.is_there() {
-            Ok(also) => {
-                SetLastError(also);
-                Ok(file)
-            }
-            Err(why) => {
-                done(carrick_close(file))?;
-                Err(why)
-            }
-        }
+        let its = open(name, wants.of_a_file(shares)?);
+        let (file, what) = its.map_err(|why| wants.is_refused(why))?;
+        SetLastError(wants.is_done(what));
+        Ok(file)
     });
     marked(security, or_says(opened, NtHandle::INVALID))
 }
@@ -830,9 +837,10 @@ pub unsafe extern "system" fn FindFirstFileW(name: *const u16, to: *mut Found) -
             if pattern.is_empty() {
                 return Err(Win32Error::FILE_NOT_FOUND);
             }
-            let how = Opens::TO_READ.with(Opens::FOLDERS_TOO);
+            let waits = OpenOptions::WAITS;
+            let asked = FileAsked::to_open(FileRights::TO_READ, FileShares::ALL, waits);
             // Whatever is wrong with the folder is wrong on the way.
-            let folder = open_below(folder, how).map_err(|why| match why {
+            let (folder, _) = open_below(folder, asked).map_err(|why| match why {
                 Win32Error::FILE_NOT_FOUND => Win32Error::PATH_NOT_FOUND,
                 other => other,
             })?;
