@@ -924,7 +924,15 @@ pub const RENAME_RULES: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/rename_rules",
     kind: Kind::Program,
 };
-pub const ALL: [Kept; 136] = [
+/// Which call changes which time of a file and of its folder, what a handle can say about times, what a new file has, and what becomes of a file that is mapped when somebody
+/// cuts, deletes or replaces it.
+pub const TIME_RULES: Kept = Kept {
+    file: "time_rules.exe",
+    package: "crates/carrick-conformance-nt/fixtures/time_rules",
+    kind: Kind::Program,
+};
+pub const ALL: [Kept; 137] = [
+    TIME_RULES,
     RENAME_RULES,
     OPEN_RULES,
     CHILD_ENDS,
