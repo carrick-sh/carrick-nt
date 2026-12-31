@@ -2,13 +2,14 @@
 //!
 //! Which ones there are our `ntdll` knows, and it loads and frees them. Here are the names that a program says, and the files.
 use crate::{files, gives, process, says, text, texts::wide_name, SetLastError};
-use carrick_nt_abi::{GuestVa, LoadedImage, NtHandle, NtStatus, Win32Error};
+use carrick_nt_abi::{GuestVa, LoadedImage, NtHandle, NtStatus, UnicodeString, Win32Error};
 use carrick_nt_user::{fits, Finds, SYSTEM_FOLDER};
 
 #[link(name = "ntdll", kind = "raw-dylib")]
 extern "system" {
     fn carrick_find_library(name: *const u16, units: u64, how: u32) -> GuestVa;
     fn carrick_library_with(at: GuestVa, how: u32) -> GuestVa;
+    fn carrick_tell_library(at: GuestVa, to: *mut UnicodeString) -> u32;
     fn carrick_free_library(at: GuestVa) -> u32;
     fn carrick_list_libraries(to: *mut GuestVa, room: u64) -> u64;
     fn carrick_sees_program(process: NtHandle) -> NtStatus;
@@ -327,7 +328,9 @@ unsafe fn copies<T: Copy + Default>(text: impl Iterator<Item = T>, to: *mut T) {
     }
     gives(to.add(len), T::default())
 }
-/// The path of the program's own file. If there is no room for all of it, the program gets its beginning, and hears so.
+/// The path of the program's own file, or of a library's. If there is no room for all of it, the program gets its beginning, and hears so.
+///
+/// Who calls it: Node, for each library in a report (`src/debug_utils.cc` in Node v26.15.1).
 ///
 /// Citations:
 /// - Microsoft Learn: GetModuleFileNameW function
@@ -336,17 +339,25 @@ unsafe fn copies<T: Copy + Default>(text: impl Iterator<Item = T>, to: *mut T) {
 /// There has to be room for so many letters.
 #[no_mangle]
 pub unsafe extern "system" fn GetModuleFileNameW(module: GuestVa, to: *mut u16, room: u32) -> u32 {
-    let is_the_program = images().first().is_some_and(|its| its.base == module);
-    if module != GuestVa::NULL && !is_the_program {
-        // Nobody has asked Windows what the paths of its libraries are.
-        SetLastError(if carrick_library_with(module, LOOKS) == module {
-            Win32Error::INVALID_FUNCTION
-        } else {
-            Win32Error::MOD_NOT_FOUND
-        });
+    let module = if module == GuestVa::NULL {
+        images().first().map_or(module, |its| its.base)
+    } else {
+        module
+    };
+    let mut its = UnicodeString::empty();
+    if carrick_tell_library(module, &mut its) == 0 {
+        // A text without a letter, as on Windows. Without room nobody has asked.
+        if room > 0 {
+            gives(to, 0)
+        }
+        SetLastError(Win32Error::MOD_NOT_FOUND);
         return 0;
     }
-    let path = text((*process()).image_path_name.buffer.as_u64() as *const u16);
+    #[expect(clippy::disallowed_methods, reason = "it is an address and a length")]
+    let path = core::slice::from_raw_parts(
+        its.buffer.as_u64() as *const u16,
+        usize::from(its.length) / size_of::<u16>(),
+    );
     let letters = path.iter().copied();
     if let Ok(len) = fits(path.len(), room) {
         copies(letters, to);

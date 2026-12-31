@@ -62,11 +62,14 @@ pub use heap::{
     Blocks, Broken, Head, Lies, Moves, Place, REGION, Region, STEP, Shared32, Shared64, Short,
     Word, with_its_head,
 };
-pub use keys::{KeyName, Letters, Opens, opens_key};
+pub use keys::{
+    KeyName, Letters, Opens, ProcessorKey, ProcessorValue, ValueSays, Wants as WantsValue,
+    finds_key, is_a_parent, name_of, opens_key, speed_of, tells_value,
+};
 pub use land::{Landing, LandingFrame, Left, Way, called_first, land, leave_all};
 pub use library::{
-    BEHIND_THE_SETS, Called, Finds, Found, Library, SYSTEM_FOLDER, fits, in_folder, is_a_set,
-    its_ending, may_lie_beside, means,
+    BEHIND_THE_SETS, Called, Finds, Found, LIBRARIES_LIE_IN, Library, SYSTEM_FOLDER, fits,
+    in_folder, is_a_set, its_ending, may_lie_beside, means,
 };
 pub use machine::{
     Speaks, has_room, language, letters_of_place, memory_counters, memory_status, pipe_becomes,
@@ -86,7 +89,9 @@ pub use priority::{PriorityClass, ThreadPriority};
 pub use process::{
     ControlHandlers, CpuSays, ErrorMode, Reports, can, guarantee, hides, is_a_code_page, shows,
 };
-pub use providers::{IsNamed, Provides, is_a_provider, is_given_back, takes_information};
+pub use providers::{
+    IsNamed, Provides, is_a_provider, is_given_back, key_behind, takes_information,
+};
 pub use registers::{Before, Register, Registers, Vector, VectorRegister, only_what_counts};
 pub use section::{Section, Sleeps, Spins};
 pub use slots::{Change, Slots};

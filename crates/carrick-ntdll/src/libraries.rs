@@ -419,6 +419,27 @@ extern "system" fn carrick_library_with(at: GuestVa, how: u32) -> GuestVa {
         None => finds(|its| is(&its.0.image), By::Address, How::of(how)),
     }
 }
+/// `GetModuleFileNameW`: the path of the library that begins there, or of the program. 0 if none does. One that is going still has its path (`late_goes.json`).
+///
+/// **The path stays when its library goes,** because a record's memory is never used again. So nobody counts here.
+#[no_mangle]
+unsafe extern "system" fn carrick_tell_library(at: GuestVa, to: *mut UnicodeString) -> u32 {
+    let begins = |its: &LoadedImage| its.base == at;
+    let late = || seen(&All, |its| begins(&its.0.image)).map(|its| &its.0.image);
+    let its = from_the_start().iter().find(|its| begins(its));
+    let Some(its) = its.or_else(late) else {
+        return 0;
+    };
+    let path = path(its);
+    let len = size_of_val(path) as u16;
+    // SAFETY: our `kernel32` has it on its stack.
+    to.write(UnicodeString::new(
+        len,
+        len,
+        GuestVa::new(path.as_ptr() as u64),
+    ));
+    1
+}
 /// `K32EnumProcessModules` for this program: where each library begins, the program first, then those from the start, and then the others in the order in which they came. It gives back how many
 /// there are, and writes no more than there is room for.
 ///

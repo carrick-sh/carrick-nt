@@ -66,6 +66,8 @@ carrick_wire::mistakes! {
     NobodyCountsTheParts => ["carrick-nt layout::tests::the_parts_of_all_files_have_a_limit" says "it's told something else"];
     /// A library has no path in that list, and a program doesn't find it by one.
     ALibraryHasOnlyItsName => ["carrick-nt layout::tests::the_list_of_images_is_for_reading" says "its path isn't whole"];
+    /// One of our own libraries has a name and no folder, and that's what a program hears of it.
+    OurLibrariesLieNowhere => ["carrick-nt a_library_has_a_path" says "it isn't as on Windows"];
     /// The numbers in somebody else's library count as ours, and a program hears that none is right.
     AllNumbersAreOurs => ["carrick-nt layout::tests::the_list_of_images_is_for_reading" says "its numbers are its file's"];
     /// A program is told another path than the one where its file is, and looks there for what lies beside it.

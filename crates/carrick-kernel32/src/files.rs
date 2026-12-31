@@ -12,7 +12,7 @@ use carrick_nt_abi::{
 };
 use carrick_nt_user::{
     fits, fits_pattern, its_ending, may_lie_beside, names_no_folder, Opening, Spot, Wants,
-    WholePath, LONGEST_PATH, SYSTEM_FOLDER,
+    WholePath, LIBRARIES_LIE_IN, LONGEST_PATH,
 };
 
 #[link(name = "ntdll", kind = "raw-dylib")]
@@ -150,7 +150,7 @@ pub(crate) unsafe fn with_library(
         .iter()
         .any(|unit| [b'\\', b'/', b':'].map(u16::from).contains(unit));
     let beside = beside_the_program();
-    let system = SYSTEM_FOLDER.iter().map(|byte| u16::from(*byte));
+    let system = LIBRARIES_LIE_IN.iter().map(|byte| u16::from(*byte));
     let mut found = Err(Win32Error::MOD_NOT_FOUND);
     let mut is_there = false;
     for from in [From::Beside, From::Windows] {

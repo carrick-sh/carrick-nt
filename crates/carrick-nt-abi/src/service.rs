@@ -194,6 +194,8 @@ pub enum NtServiceId {
     /// Our own: the path behind the drive by which a file was opened, with the names as they are (`GetFinalPathNameByHandleW`). Its handle, where the path goes, and for how many letters there is
     /// room. It gives back how many there are, and writes only all of them.
     TellsPath = 77,
+    /// Our own: what `NtQuerySystemInformation` says. A class, where the answer goes, how many bytes of room there are, and where the length goes, or null.
+    TellsSystem = 78,
 }
 
 impl NtServiceId {
@@ -278,6 +280,7 @@ impl NtServiceId {
             75 => Some(Self::SetsThreadPriority),
             76 => Some(Self::SeesProgram),
             77 => Some(Self::TellsPath),
+            78 => Some(Self::TellsSystem),
             _ => None,
         }
     }
@@ -369,6 +372,7 @@ impl fmt::Debug for NtServiceId {
             Self::SetsThreadPriority => write!(f, "SetsThreadPriority (75)"),
             Self::SeesProgram => write!(f, "SeesProgram (76)"),
             Self::TellsPath => write!(f, "TellsPath (77)"),
+            Self::TellsSystem => write!(f, "TellsSystem (78)"),
         }
     }
 }
@@ -453,6 +457,7 @@ impl fmt::Display for NtServiceId {
             Self::SetsThreadPriority => write!(f, "SetsThreadPriority"),
             Self::SeesProgram => write!(f, "SeesProgram"),
             Self::TellsPath => write!(f, "TellsPath"),
+            Self::TellsSystem => write!(f, "TellsSystem"),
         }
     }
 }

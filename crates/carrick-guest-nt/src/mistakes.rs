@@ -514,4 +514,10 @@ carrick_wire::mistakes! {
     AFileHasTheFirstName => ["carrick-nt a_path_has_the_names_that_are_there" says "the second file"];
     /// A path through many folders is written without a pause.
     ALongWayUpIsOneStep => ["carrick-guest-nt files::tests::a_long_way_up_can_be_left" says "all names are there, and nobody wants them"];
+    /// A program has room for more processors than there are, and hears of so many.
+    ThereAreAsManyProcessorsAsRoom => ["carrick-nt a_program_hears_of_each_processor" says "room for one more"];
+    /// A program asks what nobody has written yet, and hears that there is no such question.
+    WhatIsMissingIsNobodys => ["carrick-nt a_class_of_the_system_has_an_answer_or_a_reason" says "all programs"];
+    /// A program has room for a processor and a byte, and that is no mistake.
+    APartOfAProcessorIsNoMistake => ["carrick-nt a_program_hears_of_each_processor" says "a byte more"];
 }

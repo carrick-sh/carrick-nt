@@ -11,6 +11,8 @@ const POINT: u16 = b'.' as u16;
 ///
 /// Bare: a folder's name, without the last `\`.
 pub const SYSTEM_FOLDER: &[u8] = br"C:\Windows\system32";
+/// The same folder, as it's written in the path of a library that lies there (`node_cpus.json`).
+pub const LIBRARIES_LIE_IN: &[u8] = br"C:\Windows\System32";
 
 /// How somebody asks a library for a function.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

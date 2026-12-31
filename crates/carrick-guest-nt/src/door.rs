@@ -1,6 +1,6 @@
 //! What each call does. Every number that isn't here is counted and refused.
 use crate::{
-    about::{self, OfAHandle},
+    about,
     budget::{Full, NoRecord},
     children, exception, files, handlers,
     memory::{self, Touched},
@@ -71,8 +71,8 @@ where
         Some(NtServiceId::NtTerminateProcess) => terminate_process(cx, me, call),
         Some(NtServiceId::NtWriteFile) => write_file(cx, me, call),
         Some(NtServiceId::NtReadFile) => reads::read_file(cx, me, call),
-        Some(NtServiceId::TellsFile) => about::tell_file(cx, me, call, OfAHandle::numbered),
-        Some(NtServiceId::TellsVolume) => about::tell_file(cx, me, call, OfAHandle::of_a_volume),
+        Some(NtServiceId::TellsFile) => about::tell_file(cx, me, call),
+        Some(NtServiceId::TellsVolume) => about::tell_volume(cx, me, call),
         Some(NtServiceId::GoesOn) => exception::goes_on(cx, call.first),
         Some(NtServiceId::NobodyTookIt) => Err(exception::nobody_took_it(cx, me, call.first)),
         Some(NtServiceId::NtClose) => close(cx, me, call),
@@ -157,6 +157,7 @@ where
         Some(NtServiceId::SetsThreadPriority) => threads::set_priority(cx, me, call),
         Some(NtServiceId::SeesProgram) => programs::sees(cx, me, call),
         Some(NtServiceId::TellsPath) => files::tell_path(cx, me, call),
+        Some(NtServiceId::TellsSystem) => about::tell_system(cx, call),
         Some(NtServiceId::StartsProgram) => children::starts(cx, me, call),
         Some(NtServiceId::WatchesValue) => watches::watch(cx, me, call),
         Some(NtServiceId::WakesWatchers) => {

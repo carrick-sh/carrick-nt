@@ -148,6 +148,31 @@ pub unsafe extern "system" fn NtQueryVolumeInformationFile(
     );
 }
 
+/// Issues Carrick NT syscall 78 (`NtQuerySystemInformation`): how long each processor has worked, and nothing else.
+///
+/// libuv calls it for `os.cpus()` and looks for it as it starts (`uv_cpu_info` in `deps/uv/src/win/util.c`, Node v26.15.1).
+///
+/// Citations:
+/// - Microsoft Learn: NtQuerySystemInformation function
+///
+/// # Safety
+/// There has to be room for so many bytes.
+#[no_mangle]
+#[unsafe(naked)]
+pub unsafe extern "system" fn NtQuerySystemInformation(
+    _class: u32,
+    _to: GuestVa,
+    _length: u32,
+    _length_to: *mut u32,
+) -> NtStatus {
+    core::arch::naked_asm!(
+        "mov r10, rcx",
+        "mov eax, 78", // NtServiceId::TellsSystem
+        "syscall",
+        "ret",
+    );
+}
+
 /// Issues Carrick NT syscall 1 (`NtTerminateProcess`).
 ///
 /// On x86_64 Microsoft calling convention:
