@@ -3,6 +3,7 @@ use crate::{
     budget::{Amount, Budget, NoRecord, Taken},
     files::File,
     mutexes::Known,
+    pipe_names::Sided,
     pipes::{ReadEnd, WriteEnd},
     port::Port,
     waits::Waitable,
@@ -105,6 +106,8 @@ pub(crate) enum Object<S: Sys> {
     /// Two that `CreatePipe` has made. An end goes with the last of its handles.
     ReadEnd(Ref<ReadEnd<S>>),
     WriteEnd(Ref<WriteEnd<S>>),
+    /// A side of a pipe with a name.
+    Named(Sided<S>),
 }
 impl<S: Sys> Clone for Object<S> {
     fn clone(&self) -> Self {
@@ -119,6 +122,7 @@ impl<S: Sys> Clone for Object<S> {
             Object::Nothing(how) => Object::Nothing(*how),
             Object::ReadEnd(its) => Object::ReadEnd(its.clone()),
             Object::WriteEnd(its) => Object::WriteEnd(its.clone()),
+            Object::Named(its) => Object::Named(its.clone()),
         }
     }
 }
@@ -211,19 +215,26 @@ impl<S: Sys> Handles<S> {
         }
         self.all.lowest_free(Slot::FIRST).ok_or(full)
     }
-    /// For a new program and its thread: both places, before it's there. If they are free, they stay so until [`keeps`](Self::keeps) or [`drops`](Self::drops).
-    pub(crate) fn promises_two(&mut self) -> Result<(), NtStatus> {
-        let more = self.promised.saturating_add(2);
+    /// `N` places before what they are for is there, such as a new program and its thread. If they are free, they stay so until [`keeps`](Self::keeps) or [`drops`](Self::drops).
+    pub(crate) fn promises<const N: usize>(&mut self) -> Result<(), NtStatus> {
+        let more = self.promised.saturating_add(Self::count::<N>());
         if self.there.saturating_add(more) > Slot::LAST.0 {
             return Err(NtStatus::STATUS_INSUFFICIENT_RESOURCES);
         }
         self.promised = more;
         Ok(())
     }
+    /// Bare: a count of handles.
+    fn count<const N: usize>() -> u32 {
+        u32::try_from(N).unwrap_or(u32::MAX)
+    }
     /// It has come.
-    pub(crate) fn keeps(&mut self, two: [(Room<S>, Object<S>); 2]) -> [NtHandle; 2] {
-        self.drops();
-        two.map(|(room, object)| {
+    pub(crate) fn keeps<const N: usize>(
+        &mut self,
+        all: [(Room<S>, Object<S>); N],
+    ) -> [NtHandle; N] {
+        self.drops::<N>();
+        all.map(|(room, object)| {
             let along = if wrong!(ANewProgramsHandlesAreMarked) {
                 GoesAlong::Yes
             } else {
@@ -234,11 +245,11 @@ impl<S: Sys> Handles<S> {
         })
     }
     /// It never comes.
-    pub(crate) fn drops(&mut self) {
+    pub(crate) fn drops<const N: usize>(&mut self) {
         if wrong!(APromiseNeverEnds) {
             return;
         }
-        self.promised = self.promised.saturating_sub(2)
+        self.promised = self.promised.saturating_sub(Self::count::<N>())
     }
     /// At a place that is [`free`](Self::free).
     pub(crate) fn put(&mut self, room: Room<S>, slot: Slot, object: Object<S>) -> NtHandle {

@@ -525,7 +525,8 @@ fn file_of<S: Sys>(its: Object<S>) -> Result<Ref<File<S>>, NtStatus> {
         | Object::Port(_)
         | Object::Nothing(_)
         | Object::ReadEnd(_)
-        | Object::WriteEnd(_) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
+        | Object::WriteEnd(_)
+        | Object::Named(_) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
     }
 }
 
@@ -762,7 +763,8 @@ where
         Object::Input(Some(_))
         | Object::Output(Some(_))
         | Object::ReadEnd(_)
-        | Object::WriteEnd(_) => return Err(Early::Unwritten),
+        | Object::WriteEnd(_)
+        | Object::Named(_) => return Err(Early::Unwritten),
         its @ (Object::File(_)
         | Object::Waitable(..)
         | Object::Process(..)

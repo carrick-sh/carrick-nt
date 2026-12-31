@@ -65,7 +65,7 @@ impl<S: Sys> PipeName<S> {
     }
 }
 /// Bare: how many bytes the longest name has.
-const ROOM: usize = 2 * carrick_nt_user::PipeName::LONGEST;
+pub(super) const ROOM: usize = 2 * carrick_nt_user::PipeName::LONGEST;
 
 /// Where those sleep who wait for a name.
 pub(crate) struct Gated<S: Sys>(Gate<News, ObjectL, S>);
@@ -218,20 +218,19 @@ impl<S: Sys> Sided<S> {
     /// Where this handle may read.
     pub(crate) fn reads(&self) -> Option<&Ref<ReadEnd<S>>> {
         let may = self.handled().rights.reads() || wrong!(EverySideMayReadAndWrite);
-        match self {
-            Sided::Server(its) => its.reads.as_ref(),
-            Sided::Comer(its, _) => its.reads.as_ref(),
-        }
-        .filter(|_| may)
+        self.ends().0.filter(|_| may)
     }
     /// Where it may write.
     pub(crate) fn writes(&self) -> Option<&Ref<WriteEnd<S>>> {
         let may = self.handled().rights.writes() || wrong!(EverySideMayReadAndWrite);
+        self.ends().1.filter(|_| may)
+    }
+    /// Both ends of this side, whatever its handle may do.
+    pub(crate) fn ends(&self) -> BothOrOne<'_, S> {
         match self {
-            Sided::Server(its) => its.writes.as_ref(),
-            Sided::Comer(its, _) => its.writes.as_ref(),
+            Sided::Server(its) => (its.reads.as_ref(), its.writes.as_ref()),
+            Sided::Comer(its, _) => (its.reads.as_ref(), its.writes.as_ref()),
         }
-        .filter(|_| may)
     }
     /// Nobody has come yet, so nothing can be read or written.
     pub(crate) fn listens<H: Level>(&self, at: &mut At<'_, H>) -> bool {
@@ -242,21 +241,18 @@ impl<S: Sys> Sided<S> {
     }
     /// The other side has closed its ends. If a program has both of them, one is as good as the other.
     pub(crate) fn others_gone<H: Level>(&self, at: &mut At<'_, H>) -> bool {
-        let (reads, writes) = match self {
-            Sided::Server(its) => (&its.reads, &its.writes),
-            Sided::Comer(its, _) => (&its.reads, &its.writes),
-        };
-        AnEnd::of(reads, writes).is_some_and(|end| end.others_gone(at))
+        AnEnd::of(self.ends()).is_some_and(|end| end.others_gone(at))
     }
 }
+type BothOrOne<'a, S> = (Option<&'a Ref<ReadEnd<S>>>, Option<&'a Ref<WriteEnd<S>>>);
 /// One of a side's ends, to see whether the other side is still there.
 enum AnEnd<S: Sys> {
     Reads(Ref<ReadEnd<S>>),
     Writes(Ref<WriteEnd<S>>),
 }
 impl<S: Sys> AnEnd<S> {
-    fn of(reads: &Option<Ref<ReadEnd<S>>>, writes: &Option<Ref<WriteEnd<S>>>) -> Option<AnEnd<S>> {
-        match (reads, writes) {
+    fn of(ends: BothOrOne<'_, S>) -> Option<AnEnd<S>> {
+        match ends {
             (Some(its), _) => Some(AnEnd::Reads(its.clone())),
             (None, Some(its)) => Some(AnEnd::Writes(its.clone())),
             (None, None) => None,
@@ -394,7 +390,7 @@ where
     <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
 {
     let inside = server.inside.clone();
-    let end = AnEnd::of(&server.reads, &server.writes);
+    let end = AnEnd::of((server.reads.as_ref(), server.writes.as_ref()));
     if wrong!(ACallKeepsItsServer) {
         #[expect(clippy::mem_forget, reason = "that's the mistake")]
         core::mem::forget(server)

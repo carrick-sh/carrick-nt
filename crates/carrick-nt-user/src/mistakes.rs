@@ -567,6 +567,14 @@ carrick_wire::mistakes! {
     APipesNameHasNoEnd => ["carrick-nt-user a_pipes_name_has_an_end" says "one letter too many"];
     /// A name has a backslash at its end, and somebody opens a pipe by it.
     APipeMayBeAFolder => ["carrick-nt-user a_name_is_no_pipes" says "a folder"];
+    /// A server's handle may only read and write, and a program that looks at its rights finds others than on Windows.
+    AServerHasOnlyItsDirection => ["carrick-nt-user a_handle_has_the_rights_that_windows_gives" says "a server that does both"];
+    /// `GENERIC_READ` stays the one bit that it is, and nobody can read with the handle.
+    AGenericRightIsNone => ["carrick-nt-user a_handle_has_the_rights_that_windows_gives" says "`net`"];
+    /// A program wants a pipe of messages, and gets one of bytes without a word.
+    APipeOfMessagesIsOneOfBytes => ["carrick-nt-user a_pipe_is_one_of_bytes_that_waits" says "messages"];
+    /// A pipe has no time of its own, and whoever waits as long as it says doesn't wait at all.
+    NobodyWaitsForANameByItself => ["carrick-nt-user a_pipe_is_one_of_bytes_that_waits" says "the page says so"];
     /// `WaitNamedPipeW` takes a name that begins with `\\?\`.
     EveryPipeCanBeWaitedFor => ["carrick-nt-user only_one_beginning_can_be_waited_for" says "Windows doesn't know it"];
 }

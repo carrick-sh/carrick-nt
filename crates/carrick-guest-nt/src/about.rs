@@ -4,14 +4,15 @@ use crate::{
     files::{File, whole_len},
     nt::NtThread,
     objects::{Allows, GoesAlong, Object, Room},
+    pipe_names::{self, Local},
     regs::{AskedRegs, Call, NtRegs},
 };
 use carrick_arch::{Arch, PAGE, Pages};
 use carrick_kernel::Cx;
 use carrick_mem::{Sys, Transfer};
 use carrick_nt_abi::{
-    HandleKind, IoStatusBlock, NtHandle, NtStatus, Opens, ProcessUse, ProgramTimes, VOLUME_NUMBER,
-    file::FOLDER,
+    GuestVa, HandleKind, IoStatusBlock, NtHandle, NtStatus, Opens, ProcessUse, ProgramTimes,
+    VOLUME_NUMBER, file::FOLDER,
 };
 use carrick_sync::{At, Top};
 use carrick_wire::{Cursor, Racy, bytes_of, laid_out, low_half, must, record, wrong};
@@ -120,7 +121,8 @@ where
         Object::Input(Some(_))
         | Object::Output(Some(_))
         | Object::ReadEnd(_)
-        | Object::WriteEnd(_) => HandleKind::Pipe,
+        | Object::WriteEnd(_)
+        | Object::Named(_) => HandleKind::Pipe,
         // Whatever goes there is gone, and nothing ever comes: that is Windows' `NUL`.
         Object::Input(None) | Object::Output(None) | Object::Nothing(_) => HandleKind::Device,
         Object::File(_) => HandleKind::File,
@@ -302,6 +304,10 @@ enum OfAHandle {
     Rights,
     /// `FileModeInformation`: how it waits.
     Mode,
+    /// `FileNameInformation`: what a pipe is called.
+    Name,
+    /// `FilePipeLocalInformation`: how a pipe with a name is.
+    Pipe,
     /// `FileAllInformation`: both, and all that is known of the file.
     All,
     /// `FileFsVolumeInformation`: the volume that has the file.
@@ -320,6 +326,7 @@ enum Says {
     Volume(Volume),
     Size(Size),
     Device(Device),
+    Pipe(Local),
 }
 impl Says {
     fn bytes(&self) -> &[u8] {
@@ -329,6 +336,7 @@ impl Says {
             Says::Volume(its) => bytes_of(its),
             Says::Size(its) => bytes_of(its),
             Says::Device(its) => bytes_of(its),
+            Says::Pipe(its) => bytes_of(its),
         }
     }
 }
@@ -342,7 +350,7 @@ impl Says {
             Says::All(its) => its,
             // Without a name it ends where that would begin.
             Says::Volume(_) => return Ok((NtStatus::STATUS_SUCCESS, VOLUME_LEN)),
-            Says::Bits(_) | Says::Size(_) | Says::Device(_) => {
+            Says::Bits(_) | Says::Size(_) | Says::Device(_) | Says::Pipe(_) => {
                 return Ok((NtStatus::STATUS_SUCCESS, bytes));
             }
         };
@@ -364,8 +372,10 @@ impl OfAHandle {
     fn numbered(class: u32) -> Option<OfAHandle> {
         match class {
             8 => Some(OfAHandle::Rights),
+            9 => Some(OfAHandle::Name),
             16 => Some(OfAHandle::Mode),
             18 => Some(OfAHandle::All),
+            24 => Some(OfAHandle::Pipe),
             _ => None,
         }
     }
@@ -382,6 +392,9 @@ impl OfAHandle {
     fn len(self) -> usize {
         match self {
             OfAHandle::Rights | OfAHandle::Mode => size_of::<Bits>(),
+            // Its length, one letter, and what aligns that.
+            OfAHandle::Name => size_of::<[u32; 2]>(),
+            OfAHandle::Pipe => size_of::<Local>(),
             OfAHandle::All => size_of::<All>(),
             OfAHandle::Volume => size_of::<Volume>(),
             OfAHandle::Size => size_of::<Size>(),
@@ -404,6 +417,10 @@ impl OfAHandle {
                 _,
                 Object::Waitable(..) | Object::Process(..) | Object::Thread(..) | Object::Port(_),
             ) => refused(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
+            (OfAHandle::Pipe, Object::Named(its)) => Ok(Says::Pipe(its.local(cx, me)?)),
+            // `tell` has told the name of a pipe already. The names of files say other calls.
+            (OfAHandle::Pipe | OfAHandle::Name, _) => refused(NtStatus::STATUS_INVALID_INFO_CLASS),
+            (OfAHandle::Device, Object::Named(_)) => Err(Early::Unwritten),
             // Nobody has asked Windows this of an end that a program has made itself.
             (OfAHandle::Rights | OfAHandle::Device, Object::ReadEnd(_) | Object::WriteEnd(_)) => {
                 Err(Early::Unwritten)
@@ -458,12 +475,14 @@ fn mode_of<S: Sys>(its: &Object<S>) -> u32 {
     const WAITS: u32 = 0x20;
     match its {
         Object::File(its) if !its.waits() => 0,
+        Object::Named(its) if its.handled().goes_on => 0,
         Object::Input(_)
         | Object::Output(_)
         | Object::File(_)
         | Object::Nothing(_)
         | Object::ReadEnd(_)
-        | Object::WriteEnd(_) => WAITS,
+        | Object::WriteEnd(_)
+        | Object::Named(_) => WAITS,
         Object::Waitable(..) | Object::Process(..) | Object::Thread(..) | Object::Port(_) => 0,
     }
 }
@@ -475,6 +494,7 @@ fn rights_of<S: Sys>(its: &Object<S>) -> u32 {
         Object::Output(_) => rights(Opens::TO_WRITE) & !ASKS,
         Object::Nothing(how) => rights(*how),
         Object::File(its) => rights(its.how()),
+        Object::Named(its) => its.handled().rights.as_u32(),
         Object::Waitable(..)
         | Object::Process(..)
         | Object::Thread(..)
@@ -523,7 +543,8 @@ fn device_of<S: Sys>(its: &Object<S>) -> Device {
         | Object::Thread(..)
         | Object::Port(_)
         | Object::ReadEnd(_)
-        | Object::WriteEnd(_) => (0, 0),
+        | Object::WriteEnd(_)
+        | Object::Named(_) => (0, 0),
     };
     Device {
         kind,
@@ -580,7 +601,7 @@ fn tell<S: Sys>(
 where
     <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
 {
-    let [handle, block, to, room] = call.first;
+    let [handle, block, at, room] = call.first;
     let asked = numbered(low_half(fifth(cx, call)?));
     let asked = asked.ok_or(NtStatus::STATUS_INVALID_INFO_CLASS)?;
     let len = asked.len();
@@ -588,9 +609,12 @@ where
         return Err(NtStatus::STATUS_INFO_LENGTH_MISMATCH.into());
     }
     let block = probe_writable(cx, block, size_of::<IoStatusBlock>())?;
-    let to = probe_writable(cx, to, len)?;
+    let to = probe_writable(cx, at, len)?;
     let handle = NtHandle::from_raw(handle);
     let its = (me.process.handles).with(&mut cx.at, |all, _| all.get(handle))?;
+    if let (OfAHandle::Name, Object::Named(its)) = (asked, &its) {
+        return pipe_names::tell_name(cx, its, (GuestVa::new(at), index_of(room)), block);
+    }
     let its = asked.says(cx, me, &its)?;
     let (status, len) = its.end(index_of(room))?;
     let bytes = its.bytes();
@@ -638,7 +662,8 @@ where
         | Object::File(_)
         | Object::Nothing(_)
         | Object::ReadEnd(_)
-        | Object::WriteEnd(_) => {
+        | Object::WriteEnd(_)
+        | Object::Named(_) => {
             if low_half(has_others) != 0 {
                 return Err(Early::Unwritten);
             }

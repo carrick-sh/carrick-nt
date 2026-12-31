@@ -7,7 +7,7 @@ mod ours;
 use carrick::{End, How, LaunchSpec, Stdio};
 use carrick_arch::{PAGE, Rights};
 use carrick_nt::{Folder, MachineName, Parameters, Program};
-use carrick_nt_abi::{NtServiceId, NtStatus};
+use carrick_nt_abi::{GuestVa, NewNamedPipe, NtServiceId, NtStatus, PipeRights};
 use carrick_nt_payload::{Lie, Part, Region, Stretch};
 use carrick_wire::{Writer, bytes_of};
 use common::*;
@@ -476,6 +476,85 @@ fn a_pipes_call_is_its_programs() {
             NtStatus::STATUS_PIPE_BROKEN.0,
             "the write has ended otherwise"
         );
+        nothing_is_left(machine);
+    })
+}
+/// Node's way: the caller has the server's side of a pipe with a name, and the new program gets the other one. Its bytes come, and once it's over, so is the pipe.
+/// The new program finds the name too, and there is no other pipe for it.
+#[test]
+fn a_new_program_gets_its_side_of_a_named_pipe() {
+    alone(|| {
+        const CHILD: u64 = 24;
+        const LETTER: u8 = b'p';
+        let machine = machine(2);
+        let mut code = makes_calls().to_vec();
+        code.resize(code.len().next_multiple_of(8), 0);
+        let at = CODE + code.len() as u64;
+        let both = PipeRights::TO_READ.with(PipeRights::TO_WRITE);
+        let name = at + size_of::<NewNamedPipe>() as u64;
+        code.extend(bytes_of(&NewNamedPipe {
+            name: GuestVa::new(name),
+            units: 1,
+            rights: both,
+            goes_on: 0,
+            is_first: 1,
+            most: 1,
+            patience: 50,
+            to_server: 100,
+            from_server: 100,
+            unused: 0,
+        }));
+        code.extend([LETTER, 0]);
+        let opens = |name| {
+            asks(
+                NtServiceId::OpensNamedPipe,
+                [name, 1, both.as_u32().into(), 0],
+            )
+        };
+        // The new program has the letter in its own data: the low half of a call's argument.
+        let letter = asks(NtServiceId::NtClose, [u64::from(LETTER)]);
+        let child = [
+            letter,
+            Asks::write(SECOND, DATA, 5, ROOM + 3008),
+            asks(NtServiceId::TellsPipe, [SECOND]),
+            opens(DATA + 16),
+        ];
+        let read = Asks {
+            number: NtServiceId::NtReadFile.as_u32().into(),
+            ..Asks::write(FIRST, ROOM + 3000, 8, ROOM + 3024)
+        };
+        let all = [
+            asks(NtServiceId::MakesNamedPipe, [at]),
+            opens(name),
+            asks(NtServiceId::MarksHandle, [SECOND, 1]),
+            starts(),
+            asks(NtServiceId::NtClose, [SECOND]),
+            read,
+            waits_for(CHILD),
+            read,
+            asks(NtServiceId::TellsPipe, [FIRST]),
+        ];
+        let mut output = run(&machine, with_a_list_and(&code, 1, &all, &list_of(&child)));
+        let page = output.stderr.bytes.drain(..PAGE).collect::<Vec<_>>();
+        let its = found(&all, output);
+        let mut expected = vec![(GOOD_CALL, "it goes well"); all.len()];
+        expected[7] = (
+            NtStatus::STATUS_PIPE_BROKEN,
+            "somebody still has the other side",
+        );
+        expect(&its, &expected);
+        assert_eq!([its.more[0], its.more[1]], [[FIRST, 0], [SECOND, 0]]);
+        assert_eq!(its.block(ROOM + 3024), [0, 5], "the new program's bytes");
+        let of_the_child = |nth: usize| [0, 8, 16].map(|more| word(&page[24 * nth + more..]));
+        assert_eq!(of_the_child(1)[0], 0, "it can't write");
+        let [is_good, comer, server] = of_the_child(2);
+        assert_eq!([comer, server], its.more[8], "both hear the same");
+        assert!(
+            is_good == 0 && comer == server,
+            "its caller has made both sides"
+        );
+        let taken = NtStatus::STATUS_PIPE_NOT_AVAILABLE.as_u32();
+        assert_eq!(of_the_child(3)[0], u64::from(taken), "it finds the name");
         nothing_is_left(machine);
     })
 }

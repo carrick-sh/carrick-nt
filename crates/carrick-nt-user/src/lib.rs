@@ -28,6 +28,7 @@ mod opening;
 mod order;
 mod own_data;
 mod path;
+mod pipe_calls;
 mod pipe_name;
 mod priority;
 mod process;
@@ -86,6 +87,7 @@ pub use own_data::{
     turns_at_the_end,
 };
 pub use path::{DRIVE_LETTER, LONGEST_PATH, Spot, Wants, WholePath, is_a_name, names_no_folder};
+pub use pipe_calls::{Coming, Making};
 pub use pipe_name::PipeName;
 pub use priority::{PriorityClass, ThreadPriority};
 pub use process::{

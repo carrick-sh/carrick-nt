@@ -43,7 +43,7 @@ pub use memory::{
     PageKind, ProcessUse, Protection,
 };
 pub use name::{BadName, MachineName};
-pub use pipe::PipeRights;
+pub use pipe::{NewNamedPipe, PipeRights};
 pub use pointer::{ByteCount, GuestPtr, GuestVa, UserLength};
 pub use port::OverlappedEntry;
 pub use service::NtServiceId;

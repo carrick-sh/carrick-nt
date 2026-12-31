@@ -211,16 +211,16 @@ fn a_promised_place_is_nobodys() {
     let full = NtStatus::STATUS_INSUFFICIENT_RESOURCES;
     its.there = Slot::LAST.0 - 2;
     assert_eq!(its.free(), Ok(Slot::FIRST), "there are two");
-    assert_eq!(its.promises_two(), Ok(()), "both are free");
+    assert_eq!(its.promises::<2>(), Ok(()), "both are free");
     assert_eq!(its.free(), Err(full), "both are promised");
-    assert_eq!(its.promises_two(), Err(full), "they are promised once");
-    its.drops();
+    assert_eq!(its.promises::<2>(), Err(full), "they are promised once");
+    its.drops::<2>();
     assert_eq!(
         its.free(),
         Ok(Slot::FIRST),
         "the new program hasn't come, and its places are gone"
     );
     its.there = Slot::LAST.0 - 1;
-    assert_eq!(its.promises_two(), Err(full), "one is too few");
+    assert_eq!(its.promises::<2>(), Err(full), "one is too few");
     assert_eq!(its.free(), Ok(Slot::FIRST), "nobody has the last one");
 }

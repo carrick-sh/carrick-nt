@@ -18,7 +18,7 @@ use crate::{
 use carrick_arch::{Arch, PAGE, Pages};
 use carrick_kernel::{
     Cx, StreamEnd, Thread,
-    pipe::{Awaits, Begins, End, Pipes, Reader, There, Writer},
+    pipe::{Awaits, Begins, End, Pipe, Pipes, Reader, There, Writer},
 };
 use carrick_mem::{AccessError, Held, Pool, Pooled, Ref, Sys, Transfer, UserRange};
 use carrick_nt_abi::{NtHandle, NtStatus};
@@ -129,12 +129,41 @@ impl<S: Sys> Pooled for WriteEnd<S> {
 }
 
 impl<S: Sys> ReadEnd<S> {
+    /// How many bytes are there to read.
+    ///
+    /// Bare: a count of bytes.
+    pub(crate) fn bytes(&self, cx: &mut Cx<'_, S>, mine: &Stops<S>) -> Result<u64, Early>
+    where
+        <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
+    {
+        bytes_in(cx, mine, self.pipe.pipe())
+    }
     /// Nobody writes any more. Bytes may still be there.
     pub(crate) fn is_broken<H: Level>(&self, at: &mut At<'_, H>) -> bool {
         self.pipe.look(at).others_gone
     }
 }
+/// Bare: a count of bytes.
+fn bytes_in<S: Sys>(cx: &mut Cx<'_, S>, mine: &Stops<S>, pipe: &Pipe<S>) -> Result<u64, Early>
+where
+    <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
+{
+    let there = mine.waits(cx, Until::default(), |cx, _| pipe.bytes(&mut cx.at, &cx.me));
+    match there {
+        Ok(bytes) => Ok(bytes as u64),
+        Err(Over::Time | Over::Dying) => Err(Early::Dying),
+    }
+}
 impl<S: Sys> WriteEnd<S> {
+    /// How many bytes nobody has read yet.
+    ///
+    /// Bare: a count of bytes.
+    pub(crate) fn bytes(&self, cx: &mut Cx<'_, S>, mine: &Stops<S>) -> Result<u64, Early>
+    where
+        <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
+    {
+        bytes_in(cx, mine, self.pipe.pipe())
+    }
     /// Nobody reads any more.
     pub(crate) fn is_broken<H: Level>(&self, at: &mut At<'_, H>) -> bool {
         self.pipe.look(at).others_gone
@@ -196,6 +225,10 @@ impl Size {
             return Some(Size(pages.min(Size::MOST), bytes));
         }
         (pages <= Size::MOST).then_some(Size(pages, bytes))
+    }
+    /// Bare: a count of bytes, as the program wants it.
+    pub(crate) fn bytes(self) -> u64 {
+        self.1
     }
     /// So many that a full pipe always has more than the size in it.
     ///
@@ -516,57 +549,105 @@ fn reads_on<S: Sys>(
     }
 }
 
-/// `CancelIoEx` without a record: the call that the handle's end is busy with, whichever of this program's handles it came by. Another program's call goes on. One that only waits for its turn goes on
-/// (`pipe_cancels.json`). It comes back once the call has ended.
+/// The ends behind a handle. A side of a pipe with a name can have both.
+struct Ends<S: Sys> {
+    reads: Option<Ref<ReadEnd<S>>>,
+    writes: Option<Ref<WriteEnd<S>>>,
+}
+impl<S: Sys> Ends<S> {
+    fn of(its: &Object<S>) -> Ends<S> {
+        let (reads, writes) = match its {
+            Object::ReadEnd(end) => (Some(end), None),
+            Object::WriteEnd(end) => (None, Some(end)),
+            Object::Named(its) if wrong!(ASideIsOneEnd) => (its.ends().0, None),
+            Object::Named(its) => its.ends(),
+            Object::Input(_)
+            | Object::Output(_)
+            | Object::Waitable(..)
+            | Object::Process(..)
+            | Object::Thread(..)
+            | Object::Port(_)
+            | Object::File(_)
+            | Object::Nothing(_) => (None, None),
+        };
+        Ends {
+            reads: reads.cloned(),
+            writes: writes.cloned(),
+        }
+    }
+}
+type Asked<S> = Cancels<Ref<Thread<S>>, Ref<Ending<S>>>;
+/// `CancelIoEx` without a record: the calls that the handle's ends are busy with, whichever of this program's handles they came by. Another program's call goes on. One that only waits for its turn goes on
+/// (`pipe_cancels.json`). It comes back once each of them has ended.
 pub(crate) fn cancel<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) -> Result<(), Early>
 where
     <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
 {
     let [handle, ..] = call.first;
     let handle = NtHandle::from_raw(handle);
-    let nothing = Early::Refused(NtStatus::STATUS_NOT_FOUND);
-    let program = me.process.number;
+    let nothing = NtStatus::STATUS_NOT_FOUND;
     let object = (me.process.handles).with(&mut cx.at, |all, _| all.get(handle))?;
-    let asked = match &object {
-        Object::ReadEnd(end) => {
-            let read = &end.between.read;
-            let now = read.with(&mut cx.at, |its, _| {
-                (its.0.number(program), its.0.is_cancelled())
-            });
-            let (Some(number), is_cancelled) = now else {
-                return Err(nothing);
-            };
-            // Nobody else can take what is there. So this read will end by itself, also if its thread is suspended (`pipe_stops.json`).
-            let seen = end.pipe.look(&mut cx.at);
-            let ends_anyway = seen.there == There::Something || seen.others_gone;
-            if ends_anyway && !is_cancelled && !wrong!(ACancelWaitsForBytes) {
-                return Err(nothing);
-            }
-            let place = me.process.kind.pipes.ending(cx)?;
-            read.with(&mut cx.at, |its, _| its.0.cancels(number, place))
-        }
-        Object::WriteEnd(end) => {
-            let place = me.process.kind.pipes.ending(cx)?;
-            (end.between.written).with(&mut cx.at, |its, _| its.0.cancels(program, place))
-        }
+    match &object {
+        // Somebody may wait at its door, and nobody can end that yet.
+        Object::Named(its) if its.listens(&mut cx.at) => return Err(Early::Unwritten),
+        Object::ReadEnd(_) | Object::WriteEnd(_) | Object::Named(_) => {}
         // Nobody else can wait for what a thread does with one of these.
-        Object::File(_) | Object::Nothing(_) => return Err(nothing),
+        Object::File(_) | Object::Nothing(_) => return Err(nothing.into()),
         // A read of a program's input may well wait, and nobody can end that yet.
         Object::Input(_) | Object::Output(_) => return Err(Early::Unwritten),
         Object::Waitable(..) | Object::Process(..) | Object::Thread(..) | Object::Port(_) => {
             return Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH.into());
         }
-    };
-    let Cancels::Asked(who, place) = asked else {
-        return Err(nothing);
-    };
-    if !wrong!(ACancelTellsNobody) {
-        Stops::looks_again(&mut cx.at, &who)
     }
-    match hears(cx, me.stops(), &place)? {
-        How::Cancelled => Ok(()),
-        How::Done | How::OthersGone | How::CutOff => Err(nothing),
+    let Ends { reads, writes } = Ends::of(&object);
+    let read = match reads {
+        Some(end) => cancels_read(cx, me, &end)?,
+        None => Cancels::Nothing,
+    };
+    let written = match writes {
+        Some(end) => {
+            let place = me.process.kind.pipes.ending(cx)?;
+            let program = me.process.number;
+            (end.between.written).with(&mut cx.at, |its, _| its.0.cancels(program, place))
+        }
+        None => Cancels::Nothing,
+    };
+    let mut is_one = false;
+    for asked in [read, written] {
+        let Cancels::Asked(who, place) = asked else {
+            continue;
+        };
+        if !wrong!(ACancelTellsNobody) {
+            Stops::looks_again(&mut cx.at, &who)
+        }
+        is_one |= match hears(cx, me.stops(), &place)? {
+            How::Cancelled => true,
+            How::Done | How::OthersGone | How::CutOff => false,
+        }
     }
+    if is_one { Ok(()) } else { Err(nothing.into()) }
+}
+#[inline(never)]
+fn cancels_read<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    end: &ReadEnd<S>,
+) -> Result<Asked<S>, Early> {
+    let (read, program) = (&end.between.read, me.process.number);
+    let now = read.with(&mut cx.at, |its, _| {
+        (its.0.number(program), its.0.is_cancelled())
+    });
+    let (Some(number), is_cancelled) = now else {
+        return Ok(Cancels::Nothing);
+    };
+    // Nobody else can take what is there. So this read will end by itself, also if its thread is suspended (`pipe_stops.json`).
+    let seen = end.pipe.look(&mut cx.at);
+    let ends_anyway = seen.there == There::Something || seen.others_gone;
+    if ends_anyway && !is_cancelled && !wrong!(ACancelWaitsForBytes) {
+        return Ok(Cancels::Nothing);
+    }
+    let place = me.process.kind.pipes.ending(cx)?;
+    Ok(read.with(&mut cx.at, |its, _| its.0.cancels(number, place)))
 }
 fn hears<S: Sys>(cx: &mut Cx<'_, S>, mine: &Stops<S>, place: &Ending<S>) -> Result<How, Early>
 where
@@ -589,31 +670,22 @@ where
     <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
 {
     let handles = &me.process.handles;
-    // A place to wait at comes first. Without memory for it, the handle stays.
-    let place = match handles.with(&mut cx.at, |all, _| all.get(handle))? {
-        Object::ReadEnd(_) | Object::WriteEnd(_) => Some(me.process.kind.pipes.ending(cx)?),
-        Object::Input(_)
-        | Object::Output(_)
-        | Object::Waitable(..)
-        | Object::Process(..)
-        | Object::Thread(..)
-        | Object::Port(_)
-        | Object::File(_)
-        | Object::Nothing(_) => None,
-    };
+    // Places to wait at come first. Without memory for them, the handle stays.
+    let now = Ends::of(&handles.with(&mut cx.at, |all, _| all.get(handle))?);
+    let all = &me.process.kind.pipes;
+    let read = now.reads.map(|_| all.ending(cx)).transpose()?;
+    let written = now.writes.map(|_| all.ending(cx)).transpose()?;
     let object = me.process.takes_back(&mut cx.at, handle)?;
     let by = me.by(handle);
     // Another thread may have closed it meanwhile, and got it again for something else. Then nobody waits here.
-    let place = match (&object, place) {
-        (Object::ReadEnd(end), Some(place)) => {
-            (end.between.read).with(&mut cx.at, |its, _| its.0.closes(by, place))
-        }
-        (Object::WriteEnd(end), Some(place)) => {
-            (end.between.written).with(&mut cx.at, |its, _| its.0.calls.closes(by, place))
-        }
-        (_, None | Some(_)) => None,
-    };
-    if let Some(place) = place {
+    let Ends { reads, writes } = Ends::of(&object);
+    let read = reads.zip(read).and_then(|(end, place)| {
+        (end.between.read).with(&mut cx.at, |its, _| its.0.closes(by, place))
+    });
+    let written = writes.zip(written).and_then(|(end, place)| {
+        (end.between.written).with(&mut cx.at, |its, _| its.0.calls.closes(by, place))
+    });
+    for place in [read, written].into_iter().flatten() {
         hears(cx, me.stops(), &place)?;
     }
     Ok(object)
