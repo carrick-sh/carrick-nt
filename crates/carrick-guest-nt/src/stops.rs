@@ -171,6 +171,7 @@ pub(crate) enum ALook {
     Owed,
 }
 /// Why a program's wait has no result.
+#[derive(Debug)]
 pub(crate) enum Over {
     Time,
     /// The thread has to go.

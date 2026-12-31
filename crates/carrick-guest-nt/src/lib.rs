@@ -23,6 +23,7 @@ mod exception;
 mod fake;
 mod files;
 mod handlers;
+mod letters;
 mod life;
 mod load;
 mod memory;
@@ -31,6 +32,8 @@ pub mod mistakes;
 mod mutexes;
 mod nt;
 mod objects;
+#[expect(dead_code, reason = "the calls that need it come next")]
+mod pipe_names;
 mod pipes;
 mod port;
 mod programs;
