@@ -120,6 +120,7 @@ extern "system" {
     fn carrick_tell_thread_priority(thread: NtHandle, to: *mut i32) -> NtStatus;
     fn carrick_set_thread_priority(thread: NtHandle, to: i32) -> NtStatus;
     fn carrick_make_port(to: *mut NtHandle) -> NtStatus;
+    fn carrick_bind_to_port(file: NtHandle, port: NtHandle, key: u64) -> NtStatus;
     fn carrick_put_packet(port: NtHandle, bytes: u32, key: u64, overlapped: GuestVa) -> NtStatus;
     fn carrick_take_packets(
         port: NtHandle,
@@ -1630,7 +1631,8 @@ pub extern "system" fn TlsSetValue(index: u32, new: u64) -> i32 {
     }
 }
 
-/// Makes a port, if there is no file. No file can be bound to one yet.
+/// Makes a port, or a port hears of a pipe's handle from now on, or both. Of files only a pipe with a name can have one, if its reads and writes may go on
+/// after their calls.
 ///
 /// Citations:
 /// - Microsoft Learn: CreateIoCompletionPort function
@@ -1641,16 +1643,26 @@ pub extern "system" fn TlsSetValue(index: u32, new: u64) -> i32 {
 pub unsafe extern "system" fn CreateIoCompletionPort(
     file: NtHandle,
     existing: NtHandle,
-    _key: u64,
+    key: u64,
     _threads: u32,
 ) -> NtHandle {
     let mut port = NtHandle::NULL;
     let status = if file != NtHandle::INVALID {
-        // A handle that nobody has is a wrong one. For every other one we'd have to have files.
-        match carrick_tell_handle(file, &mut 0) {
-            NtStatus::STATUS_INVALID_HANDLE => NtStatus::STATUS_INVALID_HANDLE,
-            _ => NtStatus::STATUS_NOT_IMPLEMENTED,
+        let mut its = existing;
+        let is_new = existing == NtHandle::NULL;
+        let mut status = NtStatus::STATUS_SUCCESS;
+        if is_new {
+            status = carrick_make_port(&mut its)
         }
+        if status == NtStatus::STATUS_SUCCESS {
+            status = carrick_bind_to_port(file, its, key);
+            if status == NtStatus::STATUS_SUCCESS {
+                port = its
+            } else if is_new {
+                let _ = carrick_close(its);
+            }
+        }
+        status
     } else if existing != NtHandle::NULL {
         // "If a value other than NULL is specified, FileHandle must be a valid file handle"
         NtStatus::STATUS_INVALID_PARAMETER
@@ -1706,12 +1718,14 @@ pub unsafe extern "system" fn GetQueuedCompletionStatus(
         milliseconds,
         &mut 0,
     ));
-    if done != 0 {
-        gives(bytes, packet.bytes);
-        gives(key, packet.key);
-        gives(overlapped, packet.overlapped);
+    if done == 0 {
+        return 0;
     }
-    done
+    gives(bytes, packet.bytes);
+    gives(key, packet.key);
+    gives(overlapped, packet.overlapped);
+    // A packet about something that has failed is there all the same, and the error is its own (`pipe_operations.json`).
+    says(NtStatus::from_raw(packet.internal as u32))
 }
 
 /// Waits for a packet, and takes as many as there are then.

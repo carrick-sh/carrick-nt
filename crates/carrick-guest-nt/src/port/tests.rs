@@ -21,6 +21,8 @@ const WAITS_A_WHILE: u8 = 4;
 const FILLS: u8 = 5;
 /// Nobody needs it any more. The machine wants everything back when it stops.
 const GOES: u8 = 6;
+/// Of a full port, one packet's place is promised, and it comes or never does. Then all that it had is tried again.
+const PROMISES: u8 = 7;
 const MANY: u32 = 200;
 const A_WHILE: Duration = Duration::from_millis(10);
 
@@ -31,6 +33,7 @@ static LATE: Mutex<Vec<u8>> = Mutex::new(Vec::new());
 /// There until somebody says [`GOES`]: a port, and a count for its packets.
 struct OnePort {
     ports: Pool<Port<S>>,
+    promised: Pool<Promised<S>>,
     its: Mutex<Option<Both>>,
 }
 type Both = (Ref<Port<S>>, Ref<Budget<S>>);
@@ -38,6 +41,7 @@ impl Shared for OnePort {
     fn new(_: &Kinds<S>, _: &mut At<'_, Top>) -> Result<Self, TakeError> {
         Ok(OnePort {
             ports: Pool::new::<S>(),
+            promised: Pool::new::<S>(),
             its: Mutex::new(None),
         })
     }
@@ -64,6 +68,7 @@ impl Shared for OnePort {
             key: 0,
             overlapped: 0,
             bytes,
+            status: NtStatus::STATUS_SUCCESS,
         };
         let came = |with| CAME.lock().expect("nobody failed").push((who, with));
         match does {
@@ -87,6 +92,37 @@ impl Shared for OnePort {
                 for nth in 0..MANY {
                     assert!(port.put(&mut cx.at, &count, packet(nth)).is_ok())
                 }
+            }
+            PROMISES => {
+                let from = (&self.promised, &count);
+                let first = Port::promises(&port, &mut cx.at, from, 7).ok();
+                let first = first.expect("there is room");
+                // What it has promised is no room for others.
+                for _ in 1..Port::<S>::MOST {
+                    assert!(
+                        port.put(&mut cx.at, &count, packet(0)).is_ok(),
+                        "there is room"
+                    )
+                }
+                let full = port.put(&mut cx.at, &count, packet(0));
+                assert!(
+                    matches!(full, Err(Refused::Full)),
+                    "a promised place is free"
+                );
+                // It never comes.
+                drop(first);
+                S::drains(&mut cx.at.lend());
+                let second = Port::promises(&port, &mut cx.at, from, 7).ok();
+                let second = second.expect("it goes back");
+                let its = (5, 6);
+                let came = second.brings(&mut cx.at, its, NtStatus::STATUS_CANCELLED);
+                assert!(came.is_ok(), "the port is open");
+                S::drains(&mut cx.at.lend());
+                let full = port.put(&mut cx.at, &count, packet(0));
+                assert!(
+                    matches!(full, Err(Refused::Full)),
+                    "it counts twice or never"
+                );
             }
             FILLS => {
                 let puts = || port.put(&mut cx.at, &count, packet(0));
@@ -145,6 +181,18 @@ fn a_port_has_a_limit() {
         assert_eq!(then(&mut all, WAITS, 1), [(1, Some(0))]);
         assert_eq!(then(&mut all, PUTS, 2), []);
         then(&mut all, CLOSES, 3);
+        all.start(&[GOES, 0]);
+        all.stop()
+    })
+}
+/// Whoever has a promise always finds room for its packet, and nobody else gets that. If the packet never comes, the place goes back.
+#[test]
+fn a_promised_place_is_kept() {
+    alone("port::tests::a_promised_place_is_kept", || {
+        let mut all = Processes::of::<OnePort>(1);
+        assert_eq!(then(&mut all, PROMISES, 0), []);
+        assert_eq!(then(&mut all, WAITS, 1), [(1, Some(0))]);
+        then(&mut all, CLOSES, 2);
         all.start(&[GOES, 0]);
         all.stop()
     })

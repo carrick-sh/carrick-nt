@@ -16,6 +16,7 @@ use crate::{
     letters::Letters,
     mutexes::Session,
     pipes::{self, A_PIPE, AllPipes, ReadEnd, Size, WriteEnd},
+    port::Bound,
     regs::AskedRegs,
     stops::{Over, Stops},
     threads::ThreadNr,
@@ -23,8 +24,8 @@ use crate::{
 };
 use carrick_arch::{Arch, Pages};
 use carrick_kernel::{
-    Cx,
-    pipe::{Awaits, Reader, Writer},
+    Cx, lookout,
+    pipe::{Awaits, Counts, Reader, Writer},
 };
 use carrick_mem::{Map, Pooled, Ref, Sys, TakeError, Vacant};
 use carrick_nt_abi::{NtStatus, PipeRights};
@@ -100,6 +101,7 @@ pub(crate) struct Side<S: Sys> {
     reads: Option<Ref<ReadEnd<S>>>,
     writes: Option<Ref<WriteEnd<S>>>,
     pub(crate) inside: Ref<Inside<S>>,
+    bound: Bound<S>,
     _taken: Taken<S>,
 }
 impl<S: Sys> Pooled for Side<S> {
@@ -175,6 +177,7 @@ pub(crate) struct Server<S: Sys> {
     reads: Option<Ref<ReadEnd<S>>>,
     writes: Option<Ref<WriteEnd<S>>>,
     handled: Handled,
+    bound: Bound<S>,
     /// For this, and for the name.
     _taken: Taken<S>,
 }
@@ -213,6 +216,13 @@ impl<S: Sys> Sided<S> {
         match self {
             Sided::Server(its) => its.handled,
             Sided::Comer(_, handled) => *handled,
+        }
+    }
+    /// Where a port hears of this side.
+    pub(crate) fn bound(&self) -> &Bound<S> {
+        match self {
+            Sided::Server(its) => &its.bound,
+            Sided::Comer(its, _) => &its.bound,
         }
     }
     /// Where this handle may read.
@@ -375,7 +385,8 @@ where
         self.1 = None;
         let door = &self.0.door;
         list.mine.waits(list.cx, Until::default(), |cx, until| {
-            let watch = pin!(door.watch(&cx.me, Awaits::TheEnd));
+            let awaits = Awaits::new(Counts::TheEnd, lookout::Awaits::Something);
+            let watch = pin!(door.watch(&cx.me, awaits));
             wait_any(&mut cx.at, &cx.me, &[watch.as_ref()], until).map(|_| ())
         })
     }
@@ -465,6 +476,7 @@ fn both<S: Sys>(
         reads: other_reads,
         writes: other_writes,
         inside: inside.clone(),
+        bound: Bound::to_none(),
         _taken: session.takes(Amount::ONE)?,
     };
     let other = Ref::new(&mut cx.at, &all.sides, other)?;
@@ -473,6 +485,7 @@ fn both<S: Sys>(
         reads,
         writes,
         handled,
+        bound: Bound::to_none(),
         _taken: session.takes(Amount::of(2))?,
     };
     Ok((Ref::new(&mut cx.at, &all.servers, server)?, other, door))

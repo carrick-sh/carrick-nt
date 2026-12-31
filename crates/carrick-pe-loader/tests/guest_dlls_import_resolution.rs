@@ -74,6 +74,7 @@ fn test_guest_dlls_architecture_and_exports() {
             "VerSetConditionMask",
             "carrick_add_handler",
             "carrick_allocate",
+            "carrick_bind_to_port",
             "carrick_cancel",
             "carrick_capture",
             "carrick_close",

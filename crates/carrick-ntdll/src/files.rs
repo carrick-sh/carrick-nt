@@ -177,7 +177,7 @@ unsafe extern "system" fn NtQueryDirectoryFile(
     }
     status
 }
-/// Issues Carrick NT syscall 92 (`NtCreateFile`). Go's `os.Root` opens each file so, below the handle of a folder (`Openat` in `internal/syscall/windows/at_windows.go`, Go 1.27.5).
+/// Issues Carrick NT syscall 93 (`NtCreateFile`). Go's `os.Root` opens each file so, below the handle of a folder (`Openat` in `internal/syscall/windows/at_windows.go`, Go 1.27.5).
 ///
 /// Citations:
 /// - Microsoft Learn: NtCreateFile function

@@ -152,6 +152,7 @@ where
             Ok(())
         }
         Some(NtServiceId::MakesPort) => port::make(cx, me),
+        Some(NtServiceId::BindsToPort) => port::bind(cx, me, call),
         Some(NtServiceId::PutsPacket) => port::put(cx, me, call),
         Some(NtServiceId::TakesPackets) => port::take(cx, me, call),
         Some(NtServiceId::OpensFile) => files::open(cx, me, call),
