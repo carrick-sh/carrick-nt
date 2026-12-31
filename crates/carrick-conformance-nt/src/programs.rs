@@ -25,8 +25,9 @@ const fn ends(name: &'static str, kept: Kept, words: &'static [&'static str]) ->
     Recording { name, kept, words }
 }
 /// Every recording that there must be.
-pub static RECORDINGS: [Recording; 255] = [
+pub static RECORDINGS: [Recording; 256] = [
     plain("child_ends", CHILD_ENDS),
+    plain("node_pipes", NODE_PIPES),
     plain("start_info", START_INFO),
     plain("socket_meets", SOCKET_MEETS),
     plain("socket_bytes", SOCKET_BYTES),

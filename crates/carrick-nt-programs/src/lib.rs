@@ -873,6 +873,12 @@ pub const CHILD_ENDS: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/child_ends",
     kind: Kind::Program,
 };
+/// The rest of what libuv needs for a child's pipes: functions in a thread of the pool, a read of 0 bytes that is cancelled, a flush, and what an end says of itself.
+pub const NODE_PIPES: Kept = Kept {
+    file: "node_pipes.exe",
+    package: "crates/carrick-conformance-nt/fixtures/node_pipes",
+    kind: Kind::Program,
+};
 /// Our own, for registered waits: what [`CHILD_ENDS`] asks behind the point where it stops here.
 pub const WAITS_CALLED: Kept = Kept {
     file: "waits_called.exe",
@@ -904,8 +910,9 @@ pub const WRITE_RULES: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/write_rules",
     kind: Kind::Program,
 };
-pub const ALL: [Kept; 133] = [
+pub const ALL: [Kept; 134] = [
     CHILD_ENDS,
+    NODE_PIPES,
     START_INFO,
     SOCKET_MEETS,
     SOCKET_BYTES,
