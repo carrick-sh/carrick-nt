@@ -402,6 +402,7 @@ fn test_guest_dlls_architecture_and_exports() {
     let all = [
         "WSAGetLastError",
         "WSAStartup",
+        "gethostname",
         "htonl",
         "htons",
         "ntohl",

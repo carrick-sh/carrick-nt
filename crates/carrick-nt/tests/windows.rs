@@ -10,12 +10,12 @@ use carrick_conformance_nt::{
         ENDS_BELOW, ENVIRONMENT_RULES, EXCEPTIONS, FAULTS, FILE_OPENS, FIRST_CALLS, HANDLER_EDGES,
         HANDLER_ENDS, HANDLER_LOOKS, HANDLER_RULES, HEAP_RULES, HELLO_CONSOLE, Kept, LAST_WORDS,
         LATE_WAKES, LEFT_BEHIND, LEFT_TO_RUN, LEFT_TWICE, LIBRARY_NAMES, LIST_FAILS, LOCAL_BLOCKS,
-        MEMORY_PAGES, MORE_ANSWERS, MUTEX_EDGES, NODE_MORE, NODE_PRINTS, NODE_READS, NODE_REGISTRY,
-        NODE_SMALL, NODE_SPENDS, NULL_DEVICE, ODD_UNWINDS, ONE_AT_A_TIME, OWN_CODE, PIPE_RULES,
-        PIPES_AND_WORDS, RETURNS, RUNTIME_CALLS, RUST_ASKS, RUST_NAMES, SECTION_WAITS, SLOT_ENDS,
-        SLOT_EXITS, SLOT_FREES, SLOT_LEAVES, SLOT_OTHERS, SLOT_SETS, SMALL_ANSWERS, START_STATE,
-        STEP_EDGES, TEXT_FLAGS, TEXT_RULES, THREAD_RULES, THREAD_STOPS, TIMER_RULES, TLS_RULES,
-        UNWINDING, WHAT_FOLLOWS, WIDE_EXIT, WINSOCK_START, WRITE_EDGES, WRITE_PARTIAL,
+        MEMORY_PAGES, MORE_ANSWERS, MUTEX_EDGES, NODE_MORE, NODE_NAMES, NODE_PRINTS, NODE_READS,
+        NODE_REGISTRY, NODE_SMALL, NODE_SPENDS, NULL_DEVICE, ODD_UNWINDS, ONE_AT_A_TIME, OWN_CODE,
+        PIPE_RULES, PIPES_AND_WORDS, RETURNS, RUNTIME_CALLS, RUST_ASKS, RUST_NAMES, SECTION_WAITS,
+        SLOT_ENDS, SLOT_EXITS, SLOT_FREES, SLOT_LEAVES, SLOT_OTHERS, SLOT_SETS, SMALL_ANSWERS,
+        START_STATE, STEP_EDGES, TEXT_FLAGS, TEXT_RULES, THREAD_RULES, THREAD_STOPS, TIMER_RULES,
+        TLS_RULES, UNWINDING, WHAT_FOLLOWS, WIDE_EXIT, WINSOCK_START, WRITE_EDGES, WRITE_PARTIAL,
         WRITE_TO_PIPES, root,
     },
     receipt::OracleReceipt,
@@ -1915,6 +1915,40 @@ fn what_node_asks_next_is_as_on_windows() {
             let exceptions = if letter == "t" { NO_BACKGROUND } else { &[] };
             says_so_with(&NODE_MORE, letter, but_for(its.as_bytes(), exceptions))
         }
+    })
+}
+/// Windows says what the machine is called, and here it has no name: that's the difference on purpose, and `docs/windows.md` names it. Without a place for a name or without room, both say the
+/// same.
+#[test]
+fn nobody_says_what_the_machine_is_called() {
+    const NO_NAME: &str = "-1 error 10050, the place is as before true, the whole name is there false, only its beginning false, a zero is the last of it false, more than the room is written false\r\n";
+    const A_NAME: &str = "0 error 0, the place is as before false, the whole name is there true, only its beginning false, a zero is the last of it true, more than the room is written false\r\n";
+    const NO_ROOM: &str = "-1 error 10014, the place is as before true, the whole name is there false, only its beginning false, a zero is the last of it false, more than the room is written false\r\n";
+    alone(|| {
+        let theirs = recorded("node_names").execution.stdout_raw;
+        let part = |begins: &str, ends: &str| {
+            let begins = format!("WSAStartup: 0\r\n{begins}");
+            let (_, rest) = theirs.split_once(&begins).expect(&begins);
+            let (its, _) = rest.split_once(ends).expect(ends);
+            begins + its
+        };
+        let names = part("the machine's name: ", "WSAStartup");
+        // The program asks for room for the name's length, which is 0 here, and for one more.
+        let names = names
+            .replace(A_NAME, NO_NAME)
+            .replace("  it has letters true", "  it has letters false")
+            .replace(
+                &format!("  room for one byte: {NO_ROOM}"),
+                &format!("  room for one byte: {NO_NAME}"),
+            );
+        says_so_with(&NODE_NAMES, "n", names.into_bytes());
+        // Behind these it calls something that nobody has written.
+        let nowhere = part("less than no room: ", "no list given back");
+        let machine = machine(1);
+        let its = run(&machine, with_a_word(&NODE_NAMES, "0"));
+        let its = String::from_utf8(its.stdout.bytes).expect("a text");
+        assert_eq!(its, nowhere, "it isn't as on Windows");
+        nothing_is_left(machine);
     })
 }
 /// Which network adapters there are. On Windows there are some, and here there is none until a machine has a network: that's the difference on purpose, and

@@ -1,5 +1,5 @@
 //! Which version of sockets a program gets, and what else it hears (`winsock_start.json`).
-use carrick_nt_abi::SocketsVersion;
+use carrick_nt_abi::{GuestVa, SocketsVersion, Win32Error};
 use carrick_wire::wrong;
 
 const ALL: [SocketsVersion; 5] = [
@@ -24,6 +24,19 @@ pub fn limits(its: SocketsVersion) -> [u16; 2] {
         [32_767, 65_467]
     } else {
         [0, 0]
+    }
+}
+/// What a program hears that asks for the machine's name (`gethostname`). It's always an error, because no machine of ours has a name: there is no network, "WSAENETDOWN: The network
+/// subsystem has failed". Without a place, or without room for even one letter, Windows says that instead (`node_names.json`). Whether a name would fit in less than it needs, nobody can say
+/// here.
+///
+/// Bare: how many bytes there is room for, as a program says it.
+pub fn no_name(to: GuestVa, room: i32) -> Win32Error {
+    let has_room = !to.is_null() && room > 0;
+    if has_room || wrong!(EveryPlaceHearsOfTheNetwork) {
+        Win32Error::SOCKETS_NO_NETWORK
+    } else {
+        Win32Error::SOCKETS_FAULT
     }
 }
 /// The function of `ws2_32.dll` that has this number on Windows. A file can name one by its number alone, and ours have other numbers.

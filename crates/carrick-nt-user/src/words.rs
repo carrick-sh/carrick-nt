@@ -31,6 +31,7 @@ fn words(of: Win32Error) -> Option<&'static str> {
         Win32Error::BAD_ARGUMENTS => "The call doesn't say what it is about.",
         Win32Error::OLD_WIN_VERSION => "The program wants another version of Windows.",
         Win32Error::SOCKETS_NO_FAMILY => "There are no sockets for this kind of address.",
+        Win32Error::SOCKETS_NO_NETWORK => "There is no network here.",
         Win32Error::INVALID_NAME => "No file can have this name.",
         Win32Error::BAD_PATHNAME => "No key can have this name.",
         Win32Error::MOD_NOT_FOUND => "There is no such library.",
