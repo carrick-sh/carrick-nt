@@ -861,6 +861,12 @@ pub const NAMED_PIPES: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/named_pipes",
     kind: Kind::Program,
 };
+/// How a program ends its children with itself, and hears of their end: job objects, registered waits, and two small questions about names.
+pub const CHILD_ENDS: Kept = Kept {
+    file: "child_ends.exe",
+    package: "crates/carrick-conformance-nt/fixtures/child_ends",
+    kind: Kind::Program,
+};
 /// What a new program finds of the `STARTUPINFOW` that it was started with, and above all of the block for its C library.
 pub const START_INFO: Kept = Kept {
     file: "start_info.exe",
@@ -886,7 +892,8 @@ pub const WRITE_RULES: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/write_rules",
     kind: Kind::Program,
 };
-pub const ALL: [Kept; 130] = [
+pub const ALL: [Kept; 131] = [
+    CHILD_ENDS,
     START_INFO,
     SOCKET_MEETS,
     NAMED_PIPES_MORE,
