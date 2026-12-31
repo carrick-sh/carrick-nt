@@ -187,6 +187,33 @@ const _: () = {
     assert!(offset_of!(MemoryStatus, extended) == 56);
 };
 
+/// `PROCESS_BASIC_INFORMATION`: what `NtQueryInformationProcess` says of a program first.
+///
+/// Bare: a CPU for each bit, how urgent the program is, and two numbers of programs.
+#[repr(C)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct ProcessBasics {
+    /// What it has ended with, or 259.
+    pub code: u32,
+    pub block: GuestVa,
+    pub cpus: u64,
+    pub urgency: i32,
+    pub number: u64,
+    /// Of whoever has started it.
+    pub maker: u64,
+}
+impl ProcessBasics {
+    /// Bare: `ProcessBasicInformation`, which is the number of the question.
+    pub const CLASS: u32 = 0;
+    /// Bare: a count of bytes. Whoever says another one gets an error.
+    pub const LEN: u32 = size_of::<ProcessBasics>() as u32;
+}
+const _: () = {
+    assert!(ProcessBasics::LEN == 48);
+    assert!(offset_of!(ProcessBasics, block) == 8);
+    assert!(offset_of!(ProcessBasics, maker) == 40);
+};
+
 /// Our own: what a process has used until now.
 ///
 /// Bare: counts of bytes, a count, and times in units of 100 ns.

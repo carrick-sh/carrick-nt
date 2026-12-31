@@ -8,11 +8,13 @@ const ENGLISH: u32 = 0x409;
 const GERMAN: u32 = 0x407;
 const NOBODYS: u32 = 0x3ff;
 
+/// `FORMAT_MESSAGE_ALLOCATE_BUFFER`, `_FROM_SYSTEM` and `_IGNORE_INSERTS`, as Node and libuv pass them.
+const LIKE_NODE: u32 = 0x1300;
 fn text(how: u32, code: u32, language: u32) -> Result<String, u32> {
     let message = Message::of(how, code, language).map_err(Win32Error::as_u32)?;
     let letters: Vec<_> = message.letters().collect();
     assert_eq!(letters.len(), message.count());
-    Ok(String::from_utf16(&letters).expect("letters"))
+    Ok(String::from_utf8(letters).expect("letters"))
 }
 /// Each error that our libraries know, by its name in their source, so that nobody forgets a new one.
 #[test]
@@ -60,6 +62,9 @@ fn an_error_has_words_of_ours() {
         Ok(ours.clone()),
         "as an HRESULT"
     );
+    assert_eq!(text(LIKE_NODE, 2, 0x400), Ok(ours.clone()), "as Node asks");
+    assert!(Message::is_for_a_block(LIKE_NODE), "a block of its own");
+    assert!(!Message::is_for_a_block(LIKE_GO), "Go has room");
     let on_one_line = ours.replace("\r\n", " ");
     assert_eq!(text(LIKE_GO | 0xff, 2, 0), Ok(on_one_line), "on one line");
     for (how, code, language, error) in [
@@ -71,10 +76,9 @@ fn an_error_has_words_of_ours() {
         (LIKE_GO, 2, NOBODYS, 87),
         (LIKE_GO, 9999, NOBODYS, 87),
         (0x200, 2, ENGLISH, 87),
-        // Nobody has written these: a string of the program's, a library's words, memory of its own, and short lines.
+        // Nobody has written these: a string of the program's, a library's words, and short lines.
         (0x400, 2, ENGLISH, 1),
         (0x1a00, 2, ENGLISH, 1),
-        (0x1300, 2, ENGLISH, 1),
         (LIKE_GO | 40, 2, ENGLISH, 1),
     ] {
         assert_eq!(

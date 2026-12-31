@@ -506,10 +506,14 @@ carrick_wire::mistakes! {
     AnEndTakesTimeBack => ["carrick-guest-nt life::tests::a_thread_never_loses_time_that_was_told" says "nothing is taken back"];
     /// A thread has ended, and nobody can say when.
     AnEndedThreadStillRuns => ["carrick-nt a_threads_times_are_its_own" says "it has ended"];
-    /// A program finds one by its number that it hasn't started.
-    EverybodyIsFound => ["carrick-nt a_program_opens_only_what_it_has_started" says "its maker"];
+    /// A program asks for the number of one in another container, and hears that somebody has it.
+    AnotherSessionsProgramIsRefused => ["carrick-nt a_program_of_another_container_isnt_there" says "somebody has the number"];
+    /// A program finds nobody by a number that is a little larger than another program's.
+    EveryBitOfANumberCounts => ["carrick-nt a_program_opens_each_one_of_its_container" says "the lowest bits don't count"];
+    /// A program asks who has started it, and hears that nobody in the machine has.
+    EveryProgramComesFromOutside => ["carrick-nt a_program_opens_each_one_of_its_container" says "who has started it"];
     /// A program is over, and another one still finds it by its number.
-    AnEndedProgramIsFound => ["carrick-nt a_program_opens_only_what_it_has_started" says "it's over"];
+    AnEndedProgramIsFound => ["carrick-nt a_program_opens_each_one_of_its_container" says "it's over"];
     /// Whoever has a handle of a thread only to change it asks how urgent the thread is.
     EveryHandleAsksAThread => ["carrick-nt what_node_asks_next_is_as_on_windows" says "it isn't as on Windows"];
     /// Whoever has a handle of a thread only to look at it changes how urgent the thread is.
