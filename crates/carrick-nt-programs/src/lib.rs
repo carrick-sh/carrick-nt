@@ -910,7 +910,15 @@ pub const WRITE_RULES: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/write_rules",
     kind: Kind::Program,
 };
-pub const ALL: [Kept; 134] = [
+/// How files and folders are opened and made: each disposition, names below a folder's handle, a file where a folder is wanted, rights and shares, and which of
+/// two mistakes is named.
+pub const OPEN_RULES: Kept = Kept {
+    file: "open_rules.exe",
+    package: "crates/carrick-conformance-nt/fixtures/open_rules",
+    kind: Kind::Program,
+};
+pub const ALL: [Kept; 135] = [
+    OPEN_RULES,
     CHILD_ENDS,
     NODE_PIPES,
     START_INFO,
