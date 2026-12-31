@@ -771,7 +771,14 @@ pub const LATE_GOES: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/late_goes",
     kind: Kind::Program,
 };
-pub const ALL: [Kept; 114] = [
+/// A key of the registry that isn't there, dates as counts of time, how long a thread has had a CPU, and how urgent a program is.
+pub const NODE_REGISTRY: Kept = Kept {
+    file: "node_registry.exe",
+    package: "crates/carrick-conformance-nt/fixtures/node_registry",
+    kind: Kind::Program,
+};
+pub const ALL: [Kept; 115] = [
+    NODE_REGISTRY,
     LATE_GOES,
     LATE_DELAYED,
     LATE_ENDS,
@@ -908,7 +915,8 @@ const fn ends(name: &'static str, kept: Kept, words: &'static [&'static str]) ->
     Recording { name, kept, words }
 }
 /// Every recording that there must be.
-pub static RECORDINGS: [Recording; 240] = [
+pub static RECORDINGS: [Recording; 241] = [
+    plain("node_registry", NODE_REGISTRY),
     plain("late_goes", LATE_GOES),
     plain("late_delayed", LATE_DELAYED),
     plain("late_ends", LATE_ENDS),
