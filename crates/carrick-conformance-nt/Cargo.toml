@@ -8,6 +8,7 @@ description = "Differential black-box oracle harness and receipt verification fo
 base64 = "0.22"
 carrick-ladder = { workspace = true }
 carrick-nt-abi = { workspace = true }
+carrick-nt-programs = { workspace = true }
 carrick-nt-user = { workspace = true }
 carrick-pe-loader = { path = "../carrick-pe-loader" }
 carrick-wire = { workspace = true }
@@ -20,6 +21,10 @@ thiserror = "1.0"
 [[bin]]
 name = "carrick-oracle-capture"
 path = "src/bin/oracle_capture.rs"
+
+[[bin]]
+name = "carrick-make-census"
+path = "src/bin/make_census.rs"
 
 [[bin]]
 name = "carrick-import-census"
