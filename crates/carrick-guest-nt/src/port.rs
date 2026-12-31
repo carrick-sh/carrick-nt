@@ -49,12 +49,50 @@ pub(crate) struct Waits<S: Sys> {
     packet: Packet,
     taken: Taken<S>,
 }
+/// How full a port is, and whether anybody still takes packets there.
+pub(crate) struct Fill {
+    /// Bare: how many packets there are, and how many more have a place.
+    count: u32,
+    is: Is,
+}
+impl Fill {
+    pub(crate) const NONE: Fill = Fill {
+        count: 0,
+        is: Is::Open,
+    };
+    pub(crate) fn is_open(&self) -> bool {
+        self.is == Is::Open
+    }
+    /// Bare: a count, and so many there may be.
+    pub(crate) fn takes_a_place(&mut self, most: u32) -> Result<(), Refused> {
+        if !self.is_open() {
+            return Err(Refused::Closed);
+        }
+        if self.count == most && !wrong!(APortHasNoLimit) {
+            return Err(Refused::Full);
+        }
+        self.count = self.count.saturating_add(1);
+        Ok(())
+    }
+    /// A port that is closed counts nobody any more.
+    pub(crate) fn gives_a_place_back(&mut self) {
+        self.count = self.count.saturating_sub(1)
+    }
+    pub(crate) fn closes(&mut self) {
+        *self = Fill {
+            count: 0,
+            is: Is::Closing(0),
+        }
+    }
+    #[cfg(test)]
+    pub(crate) fn count(&self) -> u32 {
+        self.count
+    }
+}
 struct Packets<S: Sys> {
     all: Map<Nth, Waits<S>, S>,
-    /// Bare: how many of them there are.
-    count: u32,
+    fill: Fill,
     next: Nth,
-    is: Is,
 }
 /// What a thread gets that has waited.
 pub(crate) enum Got<S: Sys> {
@@ -74,7 +112,7 @@ impl<S: Sys> State for Packets<S> {
     /// All of them want the same. So whoever puts a packet in looks no further than to the first one who can't go.
     const FIFO: bool = true;
     fn ready(&self, _: &(), _: &()) -> bool {
-        let hears_the_end = match self.is {
+        let hears_the_end = match self.fill.is {
             Is::Open => false,
             Is::Closing(more) => more > 0,
             Is::Closed => true,
@@ -82,12 +120,12 @@ impl<S: Sys> State for Packets<S> {
         hears_the_end && !wrong!(AClosedPortTellsNobody) || self.first().is_some()
     }
     fn take(&mut self, _: &(), _: &()) -> Got<S> {
-        if let Is::Closing(more) = &mut self.is {
+        if let Is::Closing(more) = &mut self.fill.is {
             *more = more.saturating_sub(1)
         }
         let its = self.first().and_then(|first| self.all.take(&first));
         if its.is_some() && !wrong!(APacketsPlaceIsLost) {
-            self.count = self.count.saturating_sub(1)
+            self.fill.gives_a_place_back()
         }
         its.map_or(Got::Closed, |(room, its)| {
             Got::Packet(its.packet, (room, its.taken))
@@ -144,9 +182,8 @@ impl<S: Sys> Port<S> {
     pub(crate) fn new(taken: Taken<S>) -> Port<S> {
         let none = Packets {
             all: Map::default(),
-            count: 0,
+            fill: Fill::NONE,
             next: Nth(0),
-            is: Is::Open,
         };
         Port {
             packets: Gate::new(none),
@@ -170,13 +207,7 @@ impl<S: Sys> Port<S> {
         )?;
         let room = Vacant::new(at)?;
         self.packets.with(at, |packets, _| {
-            if packets.is != Is::Open {
-                return Err(Refused::Closed);
-            }
-            if packets.count == Self::MOST && !wrong!(APortHasNoLimit) {
-                return Err(Refused::Full);
-            }
-            packets.count = packets.count.saturating_add(1);
+            packets.fill.takes_a_place(Self::MOST)?;
             let nth = packets.next;
             packets.next = Nth(nth.0.saturating_add(1));
             let before = packets.all.insert(room, nth, Waits { packet, taken });
@@ -187,8 +218,7 @@ impl<S: Sys> Port<S> {
     /// Nobody gets a packet from now on. Whoever waits hears of it, and what is left goes, both a stretch at a time.
     fn close<H: Level>(&self, at: &mut At<'_, H>) -> Closing<'_, S> {
         let packets = self.packets.with(at, |packets, _| {
-            packets.is = Is::Closing(0);
-            packets.count = 0;
+            packets.fill.closes();
             mem::take(&mut packets.all)
         });
         let left = packets.apart();
@@ -211,13 +241,13 @@ impl<S: Sys> Closing<'_, S> {
             Self::IN_ONE_STRETCH.into()
         };
         let somebody_waits = self.port.packets.with(at, |packets, _| {
-            let was = packets.is;
-            packets.is = match was {
+            let is = &mut packets.fill.is;
+            *is = match *is {
                 Is::Closing(0) => Is::Closing(more),
                 // The last stretch was longer than the queue.
                 Is::Open | Is::Closing(_) | Is::Closed => Is::Closed,
             };
-            packets.is != Is::Closed
+            *is != Is::Closed
         });
         let most = Self::IN_ONE_STRETCH.into();
         self.left.by_ref().take(most).count() == most || somebody_waits
