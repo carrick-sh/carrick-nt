@@ -331,6 +331,8 @@ services! {
     carrick_tell_use(_to: GuestVa) = TellsUse;
     /// `SetFileCompletionNotificationModes`: a handle, and the modes.
     carrick_set_modes(_handle: NtHandle, _modes: u32) = SetsModes;
+    /// `CancelSynchronousIo`: a thread's handle.
+    carrick_cancel_thread(_thread: NtHandle) = CancelsThread;
     /// `FlushFileBuffers` for a pipe: until the other side has read all.
     carrick_flush(_pipe: NtHandle) = Flushes;
     /// `CancelIoEx`, for whatever its thread does with this handle's end of a pipe, and `CancelIo`: a record or null, and whether it's only for this thread's.

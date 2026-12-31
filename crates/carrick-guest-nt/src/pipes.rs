@@ -20,6 +20,7 @@ use crate::{
     stops::{Over, Stops},
     threads::ThreadNr,
 };
+use by_thread::{Where, is_at};
 use carrick_arch::{Arch, PAGE, Pages};
 use carrick_kernel::{
     Cx, Kinds, StreamEnd, Thread, lookout,
@@ -34,6 +35,7 @@ use carrick_sync::{
 use carrick_wire::{low_half, must, stop, wrong};
 use core::pin::pin;
 
+pub(crate) mod by_thread;
 mod call;
 pub(crate) mod going;
 pub(crate) use call::By;
@@ -578,7 +580,9 @@ where
     };
     // This call keeps the end, and not the whole side. So the last handle of the side can go meanwhile.
     drop(object);
-    flushes(cx, me, &end, handle)
+    is_at(cx, me, Where::Writes(end.clone()), |cx| {
+        flushes(cx, me, &end, handle)
+    })
 }
 fn flushes<S: Sys>(
     cx: &mut Cx<'_, S>,

@@ -38,6 +38,8 @@ enum Does {
     CancelsRead,
     /// By this handle: until all is read.
     Flushes(u64),
+    /// What this thread does, wherever that is.
+    CancelsThread(Who),
     /// An operation without a turn puts so many bytes there, and nobody ever hears of them.
     Loses(u64),
     /// This handle of the writing end.
@@ -52,6 +54,7 @@ impl Does {
         matches!(self, Does::Writes(..) | Does::Flushes(_))
     }
 }
+const ANOTHER: &str = "a cancel by thread meets another thread's call";
 const SLEEPS_ON: &str = "a call sleeps on, and it's cancelled";
 /// Where a thread is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -83,6 +86,9 @@ enum At {
     /// A flush counts, and goes on with what it has counted.
     Counts,
     Flushes(Option<u64>),
+    /// It has seen that there is nothing to read for this thread's call.
+    Marks(Number, Who),
+    Alerts(Who),
     Hears(Heard),
     /// The reader's mark is set, and now the core's.
     Goes,
@@ -100,8 +106,15 @@ struct Thread {
     suspended: bool,
     /// Where it goes on after it was suspended.
     back: Option<Back>,
+    /// Its signpost: the writing end or the reading one. Only the thread itself changes that.
+    is_at: Option<End>,
     /// Whose call it has asked to end, and which of that thread's.
     meant: Option<(Who, usize)>,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum End {
+    Writing,
+    Reading,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Back {
@@ -172,6 +185,7 @@ impl Case {
             killed: false,
             suspended: false,
             back: None,
+            is_at: None,
             meant: None,
         };
         State {
@@ -239,8 +253,14 @@ impl Case {
         match thread.at {
             At::Outside if thread.killed => then.threads[who].at = At::Gone,
             At::Outside => match does {
-                Does::Writes(..) | Does::Flushes(_) => then.lines_up(who, true),
-                Does::Reads(..) => then.lines_up(who, false),
+                Does::Writes(..) | Does::Flushes(_) => {
+                    then.threads[who].is_at = Some(End::Writing);
+                    then.lines_up(who, true)
+                }
+                Does::Reads(..) => {
+                    then.threads[who].is_at = Some(End::Reading);
+                    then.lines_up(who, false)
+                }
                 Does::Loses(bytes) => {
                     assert!(state.pipe.len() < self.room(), "this case has room for it");
                     then.pipe.push((who, thread.said.len()));
@@ -249,6 +269,7 @@ impl Case {
                         then.says(who, Said::Closed)
                     }
                 }
+                Does::CancelsThread(whom) => self.looks_for(&mut then, who, whom),
                 Does::CancelsWrite => {
                     then.heard.push(None);
                     let now = state.writes.calls.number(PROGRAM).and(state.written.last());
@@ -343,6 +364,7 @@ impl Case {
                 }
                 Does::CancelsWrite
                 | Does::CancelsRead
+                | Does::CancelsThread(_)
                 | Does::Loses(_)
                 | Does::Closes(_)
                 | Does::ReadersGo
@@ -475,12 +497,60 @@ impl Case {
                     }
                 }
             }
+            At::Marks(number, whom) => {
+                if then.reads.is_marked(number) {
+                    let its = (whom, state.threads[whom].said.len());
+                    assert_eq!(state.reading_now.last(), Some(&its), "{ANOTHER}");
+                    then.threads[who].at = At::Alerts(whom)
+                } else {
+                    then.says(who, Said::Nothing)
+                }
+            }
+            At::Alerts(whom) => {
+                then.threads[whom].alert = true;
+                then.says(who, Said::Yes)
+            }
             At::Posts(whom, place) => {
                 then.threads[whom].alert = true;
                 then.threads[who].at = At::Hears(place)
             }
         }
         vec![then]
+    }
+    /// A cancel by thread. It goes where the signpost says, and asks there.
+    fn looks_for(&self, then: &mut State, who: Who, whom: Who) {
+        let its = &then.threads[whom];
+        let call = (whom, its.said.len());
+        let sleeps = matches!(its.at, At::Waits | At::Takes);
+        match its.is_at {
+            Some(End::Writing) => {
+                let is_over = then.writes.is_over();
+                if then.writes.is_cancelled_for(|its| *its == whom) {
+                    assert_eq!(then.written.last(), Some(&call), "{ANOTHER}");
+                    then.threads[who].at = At::Alerts(whom)
+                } else {
+                    assert!(!sleeps || is_over, "a cancel misses a call that waits");
+                    then.says(who, Said::Nothing)
+                }
+            }
+            Some(End::Reading) => {
+                let ends_anyway = !then.pipe.is_empty() || then.writers_gone;
+                match then.reads.number_of(|its| *its == whom) {
+                    Some(number) if !ends_anyway => then.threads[who].at = At::Marks(number, whom),
+                    number => {
+                        assert!(
+                            !sleeps || number.is_some(),
+                            "a cancel misses a call that waits"
+                        );
+                        then.says(who, Said::Nothing)
+                    }
+                }
+            }
+            None => {
+                assert!(!sleeps, "a thread that waits has no signpost");
+                then.says(who, Said::Nothing)
+            }
+        }
     }
     /// It gets what it has slept for, if that is there.
     fn wakes(&self, state: &State, who: Who) -> Option<State> {
@@ -569,6 +639,8 @@ impl Case {
                 | At::Posts(..)
                 | At::Counts
                 | At::Flushes(_)
+                | At::Marks(..)
+                | At::Alerts(_)
                 | At::Goes => panic!("it stops at {:?}", thread.at),
             }
         }
@@ -652,7 +724,7 @@ impl State {
     fn says(&mut self, who: Who, said: Said) {
         let thread = &mut self.threads[who];
         thread.said.push(said);
-        (thread.at, thread.put) = (At::Outside, 0)
+        (thread.at, thread.put, thread.is_at) = (At::Outside, 0, None)
     }
     /// A sleep of a thread's ends without what it slept for.
     fn leaves(&mut self, who: Who, is_write: bool) {
@@ -878,9 +950,9 @@ fn every_order_of_a_few_calls() {
         "never is there no room for it"
     );
 }
-/// The same with a flush.
+/// The same with a flush, and with somebody who cancels what a thread does.
 #[test]
-fn every_order_with_a_flush() {
+fn every_order_with_a_flush_or_a_signpost() {
     use Does::*;
     let cases = [
         // The last bytes against the cancel. Then the thread is in its next call, or in none.
@@ -889,7 +961,7 @@ fn every_order_with_a_flush() {
             scripts: &[
                 &[Writes(2, 1), Flushes(1)],
                 &[Reads(1, 9), Reads(1, 9)],
-                &[CancelsWrite],
+                &[CancelsThread(0)],
             ],
             kills: &[0],
             suspends: &[0],
@@ -923,16 +995,28 @@ fn every_order_with_a_flush() {
             kills: &[],
             suspends: &[0],
         },
-        // A flush waits behind a write, a write behind a flush.
+        // A flush waits behind a write, a write behind a flush, and whoever is in line isn't cancelled.
         Case {
             size: 1,
             scripts: &[
                 &[Writes(2, 1)],
                 &[Flushes(2), Writes(1, 2)],
                 &[Reads(1, 9), Reads(1, 9), Reads(1, 9)],
-                &[CancelsWrite],
+                &[CancelsThread(1)],
             ],
             kills: &[1],
+            suspends: &[1],
+        },
+        // Two readers, and either is cancelled.
+        Case {
+            size: 2,
+            scripts: &[
+                &[Reads(1, 9), Reads(1, 9)],
+                &[Reads(1, 8)],
+                &[Writes(1, 1)],
+                &[CancelsThread(1)],
+            ],
+            kills: &[0],
             suspends: &[1],
         },
     ];

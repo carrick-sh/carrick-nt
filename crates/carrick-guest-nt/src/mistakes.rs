@@ -665,11 +665,17 @@ carrick_wire::mistakes! {
     /// A program ends whose read has just taken bytes out of a pipe, and a writer of another program waits for good, because nobody has told it.
     ALostReadIsForgotten => ["carrick-guest-nt pipes::tests::a_write_outlasts_a_reader_that_dies" says "a write waits for bytes that are read"];
     /// A flush is over as soon as a write would be, and as much is left as the pipe has room for.
-    AFlushGoesByTheSize => ["carrick-guest-nt pipes::model::every_order_with_a_flush" says "a flush is over too early"];
+    AFlushGoesByTheSize => ["carrick-guest-nt pipes::model::every_order_with_a_flush_or_a_signpost" says "a flush is over too early"];
     /// A flush counts what has been read, and not what is there. Bytes of a program that has ended were read, and its own are still in the pipe.
-    AFlushGoesByOurNumbers => ["carrick-guest-nt pipes::model::every_order_with_a_flush" says "a flush is over too early"];
+    AFlushGoesByOurNumbers => ["carrick-guest-nt pipes::model::every_order_with_a_flush_or_a_signpost" says "a flush is over too early"];
     /// The last bytes are read, and a flush that waits for that never hears of it.
-    AReadTellsNoFlush => ["carrick-guest-nt pipes::model::every_order_with_a_flush" says "a flush waits for nothing"];
+    AReadTellsNoFlush => ["carrick-guest-nt pipes::model::every_order_with_a_flush_or_a_signpost" says "a flush waits for nothing"];
     /// The other side reads all just after the flush has counted, and goes. The flush says that bytes are lost.
-    ALateReadIsNoNews => ["carrick-guest-nt pipes::model::every_order_with_a_flush" says "a flush says that bytes are lost, and all are read"];
+    ALateReadIsNoNews => ["carrick-guest-nt pipes::model::every_order_with_a_flush_or_a_signpost" says "a flush says that bytes are lost, and all are read"];
+    /// Somebody cancels what a thread does that is only in line. Another thread's call ends.
+    ASignpostIsBelieved => ["carrick-guest-nt pipes::model::every_order_with_a_flush_or_a_signpost" says "a cancel by thread meets another thread's call"];
+    /// A thread's read is cancelled, and it sleeps on, because nobody wakes it.
+    ACancelByThreadTellsNobody => ["carrick-nt a_thread_is_cancelled_wherever_it_waits" says "somebody waits for ever"];
+    /// Whoever has a handle of a thread only to look at it ends its reads.
+    EveryHandleCancels => ["carrick-nt what_a_cancel_by_thread_refuses" says "what the calls say"];
 }

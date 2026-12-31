@@ -106,6 +106,22 @@ impl<W: Clone, E: Clone> Calls<W, E> {
     pub(crate) fn is_cancelled(&self) -> bool {
         (self.now.as_ref()).is_some_and(|call| call.mark == Mark::Cancelled)
     }
+    /// Which one there is, if this is its thread. Whoever only waits for the turn has none.
+    pub(crate) fn number_of(&self, is_who: impl Fn(&W) -> bool) -> Option<Number> {
+        let its = self.now.as_ref();
+        let its = its.filter(|call| is_who(&call.who) || wrong!(ASignpostIsBelieved))?;
+        Some(its.number)
+    }
+    /// Marks it if it's still this one, and says so. Nobody waits for its end.
+    pub(crate) fn is_marked(&mut self, number: Number) -> bool {
+        match &mut self.now {
+            Some(call) if call.number == number => {
+                call.mark = Mark::Cancelled;
+                true
+            }
+            Some(_) | None => false,
+        }
+    }
     /// Which one there is, if it is one of this program. Nobody cancels another program's.
     pub(crate) fn number(&self, program: ThreadNr) -> Option<Number> {
         let its = self.now.as_ref().filter(|call| call.by.has(program))?;
@@ -347,6 +363,13 @@ impl<W: Clone, E: Clone> Writes<W, E> {
     fn ends_anyway(&self) -> bool {
         let is_over = self.flush == Flush::No && self.how_far == In::All && self.is_over();
         (self.nobody_reads || is_over) && !wrong!(ACancelWaitsForWhatIsOver)
+    }
+    /// Somebody wants to cancel what this thread does here. Says whether that has a mark now, and then the thread has to hear of it. Nobody waits for its end.
+    pub(crate) fn is_cancelled_for(&mut self, is_who: impl Fn(&W) -> bool) -> bool {
+        match self.calls.number_of(is_who) {
+            Some(number) if !self.ends_anyway() => self.calls.is_marked(number),
+            Some(_) | None => false,
+        }
     }
     /// This program wants to cancel what is written now, and that is one of its own calls. A call that will end by itself isn't cancelled, also if its thread is suspended.
     pub(crate) fn cancels(&mut self, program: ThreadNr, place: E) -> Cancels<W, E> {
