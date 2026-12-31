@@ -103,13 +103,14 @@ batches, the tiers of checks, and `scripts/ask-linux.sh`.
 - **Each change is a pull request, and starts as a draft.** It names its issue. Somebody
   who didn't write it reviews it before it lands, and an author's own agent never counts
   as the reviewer.
-- **It lands once all four checks are green on GitHub and the review says so,** as a merge
+- **It lands once every check is green on GitHub and the review says so,** as a merge
   that keeps its commits. A stack lands from the bottom up.
 - **Changes that need each other are a stack** of three layers at most, made with
   `gh stack`. Inside a stack you rebase, and never merge `main` in. A change that stands
   alone starts from `main`, and brings `main` in by merging.
-- **Our libraries are in the tree as built.** Each layer that changes their sources
-  builds them again.
+- **Built files aren't in Git, only their hashes** in `programs/SHA256SUMS`. Run
+  `cargo xtask programs` after a clone, after another branch, and after a change to a
+  source. Each layer that changes a source commits the new list with it.
 - **Before each push:** `cargo xtask programs --check`, `scripts/lint.sh`,
   `cargo test --workspace --locked --no-fail-fast`, and `scripts/mistakes.sh`.
 - **Never force-push `main`.** Never use `git stash`, `git add -A` or `--no-verify`.
