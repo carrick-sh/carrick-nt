@@ -14,7 +14,7 @@ use crate::{
 use carrick::LaunchSpec;
 use carrick_arch::{PAGE, Pages, Rights, UserVa, VaRange};
 use carrick_nt_abi::{
-    AboveStacks, DataNumber, GuestVa, HearingFile, LastWord, LastWords, LoadedImage,
+    AboveStacks, DataNumber, GuestVa, HearingFile, LastWord, LastWords, LoadedImage, MachineName,
     MissingFunctions, NtHandle, Numbers, OurParameters, Peb, Rva, Teb, ThreadSlots, UnicodeString,
 };
 use carrick_nt_payload::{Image, Lie, Part, Region, Start, Stretch, told_at};
@@ -191,6 +191,8 @@ pub struct Parameters {
     pub folder: String,
     /// Names and values, in any order. The program finds them sorted by their names.
     pub environment: Vec<(String, String)>,
+    /// What the program hears that asks for the name of its machine, and each one that it starts. It's `carrick` if nobody says another one, and never the host's.
+    pub name: MachineName,
 }
 impl Default for Parameters {
     /// It's called `C:\program.exe`, begins in `C:\`, and has an empty command line and no environment.
@@ -200,6 +202,7 @@ impl Default for Parameters {
             command_line: String::new(),
             folder: r"C:\".into(),
             environment: Vec::new(),
+            name: MachineName::default(),
         }
     }
 }
@@ -212,6 +215,7 @@ impl fmt::Debug for Parameters {
             .field("command_line_bytes", &self.command_line.len())
             .field("folder", &self.folder)
             .field("environment_names", &names)
+            .field("name", &self.name)
             .finish()
     }
 }
@@ -798,6 +802,7 @@ fn laid_out(
         heap: GuestVa::new(HEAP_AT),
         missing: its_missing,
         left: left.words(),
+        name: MachineName::default(),
     };
     Ok((Layout { list, ours }, bytes, missing))
 }
@@ -832,6 +837,7 @@ impl Layout {
             command_line,
             environment,
             folder: _,
+            name,
         } = told;
         let length = path.encode_utf16().count();
         let cant_be = length == 0 || length > LONGEST_PATH || path.contains('\0');
@@ -874,7 +880,10 @@ impl Layout {
                 folder
             },
             environment: &environment,
-            ours: self.ours,
+            ours: OurParameters {
+                name: *name,
+                ..self.ours
+            },
         };
         let mut bytes = vec![0; told.room().ok_or(BadProgram::Place)?];
         let done = told.write(GuestVa::new(PARAMETERS_AT), &mut bytes);
