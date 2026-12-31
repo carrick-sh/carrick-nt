@@ -335,6 +335,7 @@ fn test_guest_dlls_architecture_and_exports() {
             "IsProcessorFeaturePresent",
             "IsValidCodePage",
             "K32EnumProcessModules",
+            "K32GetModuleBaseNameW",
             "K32GetProcessMemoryInfo",
             "LeaveCriticalSection",
             "LoadLibraryA",

@@ -2522,7 +2522,7 @@ fn registered_waits_keep_what_our_page_says() {
     })
 }
 #[test]
-fn a_program_is_looked_for_as_on_windows() {
+fn a_programs_file_is_found_and_named_as_on_windows() {
     alone(|| {
         let machine = machine(1);
         let the_question = |text: &str| {
@@ -2535,6 +2535,18 @@ fn a_program_is_looked_for_as_on_windows() {
         let [ours, theirs] = child_ends(&machine, "n", the_question);
         assert_eq!(theirs.lines().count(), 24, "nothing is compared");
         assert_eq!(ours, theirs, "where a program is looked for");
+
+        let [ours, theirs] = child_ends(&machine, "n", |text| {
+            between(text, "the name of", "called once")
+        });
+        assert_eq!(theirs.lines().count(), 6, "nothing is compared");
+        assert_eq!(ours, theirs, "what a program's file is called");
+        let [ours, theirs] = child_ends(&machine, "x", |text| {
+            let its = text.lines().filter(|line| line.contains("BaseNameW for"));
+            its.flat_map(|line| [line, "\n"]).collect()
+        });
+        assert_eq!(theirs.lines().count(), 2, "nothing is compared");
+        assert_eq!(ours, theirs, "no room, and nobody");
         nothing_is_left(machine);
     })
 }
