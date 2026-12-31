@@ -11,13 +11,13 @@ use carrick_conformance_nt::{
         HANDLER_EDGES, HANDLER_ENDS, HANDLER_LOOKS, HANDLER_RULES, HEAP_RULES, HELLO_CONSOLE, Kept,
         LAST_WORDS, LATE_WAKES, LEFT_BEHIND, LEFT_TO_RUN, LEFT_TWICE, LIBRARY_NAMES, LIST_FAILS,
         LOCAL_BLOCKS, MEMORY_PAGES, MORE_ANSWERS, MUTEX_EDGES, NAMED_PIPES, NAMED_PIPES_MORE,
-        NODE_CPUS, NODE_MORE, NODE_NAMES, NODE_PIPES, NODE_PRINTS, NODE_READS, NODE_REGISTRY,
-        NODE_SMALL, NODE_SPENDS, NULL_DEVICE, ODD_UNWINDS, ONE_AT_A_TIME, OWN_CODE, PIPE_HANDLES,
-        PIPE_RULES, PIPES_AND_WORDS, RETURNS, RUNTIME_CALLS, RUST_ASKS, RUST_NAMES, SECTION_WAITS,
-        SLOT_ENDS, SLOT_EXITS, SLOT_FREES, SLOT_LEAVES, SLOT_OTHERS, SLOT_SETS, SMALL_ANSWERS,
-        START_INFO, START_STATE, STEP_EDGES, TEXT_FLAGS, TEXT_RULES, THREAD_RULES, THREAD_STOPS,
-        TIMER_RULES, TLS_RULES, UNWINDING, WAITS_CALLED, WHAT_FOLLOWS, WIDE_EXIT, WINSOCK_START,
-        WRITE_EDGES, WRITE_PARTIAL, WRITE_TO_PIPES, root,
+        NODE_AGAIN, NODE_CPUS, NODE_MORE, NODE_NAMES, NODE_PIPES, NODE_PRINTS, NODE_READS,
+        NODE_REGISTRY, NODE_SMALL, NODE_SPENDS, NULL_DEVICE, ODD_UNWINDS, ONE_AT_A_TIME, OWN_CODE,
+        PIPE_HANDLES, PIPE_RULES, PIPES_AND_WORDS, RETURNS, RUNTIME_CALLS, RUST_ASKS, RUST_NAMES,
+        SECTION_WAITS, SLOT_ENDS, SLOT_EXITS, SLOT_FREES, SLOT_LEAVES, SLOT_OTHERS, SLOT_SETS,
+        SMALL_ANSWERS, START_INFO, START_STATE, STEP_EDGES, TEXT_FLAGS, TEXT_RULES, THREAD_RULES,
+        THREAD_STOPS, TIMER_RULES, TLS_RULES, UNWINDING, WAITS_CALLED, WHAT_FOLLOWS, WIDE_EXIT,
+        WINSOCK_START, WRITE_EDGES, WRITE_PARTIAL, WRITE_TO_PIPES, root,
     },
     receipt::OracleReceipt,
 };
@@ -2648,4 +2648,53 @@ fn a_programs_file_is_found_and_named_as_on_windows() {
         assert_eq!(ours, theirs, "no room, and nobody");
         nothing_is_left(machine);
     })
+}
+/// What each part of [`NODE_AGAIN`] is about, and how it begins.
+const ABOUT_NODE_AGAIN: [(&str, &str); 4] = [
+    ("c", "code page 0, and"),
+    ("w", "in English, error 0"),
+    ("p", "itself by its number"),
+    ("m", "a name that nobody has"),
+];
+fn node_goes_on_as_on_windows(letter: &'static str, exceptions: Exceptions) {
+    alone(move || {
+        let theirs = part_of("node_again", &ABOUT_NODE_AGAIN, letter);
+        says_so_with(&NODE_AGAIN, letter, but_for(theirs.as_bytes(), exceptions))
+    })
+}
+/// `docs/windows.md` has each difference: a program that has ended, whoever starts the first one, and what `NtQueryInformationProcess` says of another program.
+#[test]
+fn a_program_is_found_by_its_number_as_on_windows() {
+    node_goes_on_as_on_windows(
+        "p",
+        &[
+            [
+                "at 0x103, a number true, a maker false",
+                "at 0x103, a number true, a maker true",
+            ],
+            ["nobody knows: 0xc0000002", "nobody knows: 0xc0000003"],
+            [
+                "may ask: 0xc0000002, its number false, its maker false",
+                "may ask: 0x0, its number true, its maker true",
+            ],
+            [
+                "a little: 0xc0000002, its number false, its maker false",
+                "a little: 0x0, its number true, its maker true",
+            ],
+            ["only wait: 0xc0000002", "only wait: 0xc0000022"],
+            [
+                "after its end: no, error 87, for Node 0\r\n",
+                "after its end: yes, error 777, its code is 5, a wait says 0, for Node 1\r\n  end it by its number: 0 error 5\r\n",
+            ],
+            ["the same as before: false", "the same as before: true"],
+            [
+                "after its end: no, error 87, for Node 0\r\n",
+                "after its end: yes, error 777, its code is 7, a wait says 0, for Node 1\r\n  end it by its number: 0 error 5\r\n",
+            ],
+            [
+                "of itself 0xc0000002, and stands at 0",
+                "of itself 0x0, and stands at 7",
+            ],
+        ],
+    )
 }

@@ -34,6 +34,18 @@ impl PriorityClass {
             PriorityClass::High => 0x80,
         }
     }
+    /// Where the threads of such a program stand if they want nothing else. Microsoft Learn, "Scheduling Priorities": `THREAD_PRIORITY_NORMAL`.
+    ///
+    /// Bare: from 0 to 31, as a program reads it.
+    pub const fn base(self) -> i32 {
+        match self {
+            PriorityClass::Idle => 4,
+            PriorityClass::BelowNormal => 6,
+            PriorityClass::Normal => 8,
+            PriorityClass::AboveNormal => 10,
+            PriorityClass::High => 13,
+        }
+    }
     /// `None` if no class is in it. Of several, the least urgent one counts, and nobody looks at the other bits. Windows was asked about 0x4020 and 0x21
     /// (`node_registry.json`).
     ///

@@ -14,14 +14,9 @@ use carrick_nt_abi::{NtHandle, NtServiceId, NtStatus};
 use carrick_nt_user::PriorityClass;
 use carrick_sync::{At, Law, Level};
 use carrick_wire::{check, low_half, wrong};
-use core::ptr;
 
-/// A program that somebody can open by its number.
-pub(crate) struct Found<S: Sys> {
-    pub(crate) object: Ref<Waitable<S>>,
-    /// Who has started it. Its number is nobody else's for as long as this is here.
-    pub(crate) maker: Option<Ref<Waitable<S>>>,
-}
+/// A program that somebody can open by its number. The number is nobody else's for as long as this is here.
+type Found<S> = Ref<Waitable<S>>;
 /// Memory for one of them.
 pub(crate) type FoundRoom<S> = Vacant<ThreadNr, Found<S>, S>;
 /// The programs of one container that have loaded and haven't ended. There is one entry for each, and it counts with its program.
@@ -46,14 +41,9 @@ impl<S: Sys> Programs<S> {
         }
         self.0.take(&number)
     }
-    /// For the program that `asks`: only what it has started itself. No other program is its business.
-    ///
     /// Bare: a number, as a program says it.
-    fn finds(&self, number: u32, asks: &Ref<Waitable<S>>) -> Option<Ref<Waitable<S>>> {
-        let its = self.0.get(&ThreadNr::of(number)?)?;
-        let is_its_maker = |maker: &Ref<Waitable<S>>| ptr::eq::<Waitable<S>>(&**maker, &**asks);
-        let may = its.maker.as_ref().is_some_and(is_its_maker) || wrong!(EverybodyIsFound);
-        may.then(|| its.object.clone())
+    fn finds(&self, number: u32) -> Option<Ref<Waitable<S>>> {
+        self.0.get(&ThreadNr::of(number)?).cloned()
     }
 }
 
@@ -69,28 +59,46 @@ pub(crate) fn asked<S: Sys>(
 where
     <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
 {
-    let all: [(NtServiceId, Answers<S>); 4] = [
+    let all: [(NtServiceId, Answers<S>); 5] = [
         (NtServiceId::OpensProcess, open),
         (NtServiceId::TellsPriority, tell_priority),
         (NtServiceId::SetsPriority, set_priority),
         (NtServiceId::SeesProgram, sees),
+        (NtServiceId::TellsMaker, tell_maker),
     ];
     let its = all.into_iter().find(|(its, _)| *its == which);
     let (_, answers) = its.ok_or(Early::Unwritten)?;
     answers(cx, me, call)
 }
-/// `OpenProcess`: a program's number, and what the handle has to be good for. A program finds itself, and those that it has started until they end.
+/// `OpenProcess`: a program's number, and what the handle has to be good for. A program finds itself, and each one of its container that has loaded and hasn't ended.
+///
+/// **The number of a program in another container is one that nobody has.** Each container has its own list, and nothing else is asked.
+///
+/// If the program ends just now, whoever is first in the list's hold decides. A handle that was made before is good, and says how the program has ended.
 fn open<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) -> Result<(), Early>
 where
     <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
 {
+    /// Every number is a multiple of 4, and the lowest two bits don't count (`node_again.json`).
+    const COUNTS: u32 = !3;
     let [number, may, ..] = call.first.map(low_half);
+    let number = if wrong!(EveryBitOfANumberCounts) {
+        number
+    } else {
+        number & COUNTS
+    };
     let mine = &me.process.object;
     let its = if number == me.process.number.id() {
         Some(mine.clone())
     } else {
-        (me.process.session.programs).with(&mut cx.at, |all, _| all.finds(number, mine))
+        (me.process.session.programs).with(&mut cx.at, |all, _| all.finds(number))
     };
+    if its.is_none() && wrong!(AnotherSessionsProgramIsRefused) {
+        let numbers = &me.process.kind.numbers;
+        if numbers.with(&mut cx.at, |all, _| all.has(number)) {
+            return Err(NtStatus::STATUS_ACCESS_DENIED.into());
+        }
+    }
     let its = its.ok_or(NtStatus::STATUS_INVALID_PARAMETER)?;
     let its = Object::Process(its, Allows::of(may));
     let room = Room::new(&mut cx.at, &me.process.session.records)?;
@@ -124,6 +132,21 @@ fn sees<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) -> Result<(),
     } else {
         Err(Early::Unwritten)
     }
+}
+/// `NtQueryInformationProcess`, for the program itself: the number of whoever has started it, or 0 if that was somebody outside of the machine.
+///
+/// It stays the same when that program ends. Nobody else gets the number for as long as this program is there.
+fn tell_maker<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, _: &Call) -> Result<(), Early>
+where
+    <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
+{
+    let number = match &me.process.maker {
+        Some(_) if wrong!(EveryProgramComesFromOutside) => 0,
+        Some(maker) => maker.process_number()?.id(),
+        None => 0,
+    };
+    cx.regs().gives([number.into(), 0]);
+    Ok(())
 }
 /// `SetPriorityClass`: a handle of a program, and the class. **It's only remembered.** The kernel under us has no priorities, and every thread gets its turn like the
 /// others.
