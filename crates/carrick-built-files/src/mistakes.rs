@@ -12,6 +12,8 @@ carrick_wire::mistakes! {
         "carrick-built-files an_old_file_is_refused" says "a file from another branch was read",
         "carrick-nt an_old_library_stops_the_build" says "a library from another branch gets in",
     ];
+    /// Half of the compiler is missing, and each file says so for itself.
+    NobodyLooksForTheTarget => ["carrick-built-files a_missing_target_is_named" says "nobody can build for it"];
     /// Somebody's compiler has a wrapper around it, and Cargo makes other names of that, and so other files.
     TheirWrapperGetsIn => ["xtask a_wrapper_changes_nothing" says "with a wrapper it's another file"];
 }

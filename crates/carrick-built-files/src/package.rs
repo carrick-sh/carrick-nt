@@ -61,12 +61,7 @@ impl Package<'_> {
             fs::canonicalize(self.into).map_err(|why| format!("{}: {why}", self.into.display()))?;
         let mut cargo = Command::new(env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
         if !wrong!(TheirWrapperGetsIn) {
-            cargo.env_clear();
-            cargo.envs(
-                MAY_COME
-                    .iter()
-                    .filter_map(|one| Some((one, env::var_os(one)?))),
-            );
+            only_what_may_come(&mut cargo)
         }
         // Cargo reads the config of each folder above the one that it starts in. So that is one with nothing above it.
         let top = its_folder.ancestors().last().unwrap_or(&its_folder);
@@ -113,6 +108,34 @@ impl Package<'_> {
         }
         Ok(())
     }
+}
+fn only_what_may_come(command: &mut Command) {
+    let may_come = MAY_COME.iter();
+    command.env_clear();
+    command.envs(may_come.filter_map(|one| Some((one, env::var_os(one)?))));
+}
+
+/// Whether the compiler that this `rust-toolchain.toml` names can build for this kind of machine. Ask once before many builds, or each of them says the
+/// same in its own words.
+pub fn has_target(target: &str, file: &Path) -> Result<(), String> {
+    let mut rustc = Command::new("rustc");
+    only_what_may_come(&mut rustc);
+    let asked = rustc
+        .current_dir("/")
+        .env("RUSTUP_TOOLCHAIN", toolchain(file)?)
+        .args(["--print", "target-libdir", "--target", target])
+        .output()
+        .map_err(|why| format!("can't start rustc: {why}"))?;
+    let said = String::from_utf8_lossy(&asked.stdout);
+    let is_there = asked.status.success() && Path::new(said.trim()).is_dir();
+    if is_there || wrong!(NobodyLooksForTheTarget) {
+        return Ok(());
+    }
+    let compiler = channel(file)?;
+    let why = String::from_utf8_lossy(&asked.stderr);
+    Err(format!(
+        "The compiler {compiler} has no part for {target}. Run: rustup target add --toolchain {compiler} {target}\n{why}"
+    ))
 }
 /// What in this config can change a file.
 fn says<'a>(config: &str, target: &'a str) -> Option<&'a str> {

@@ -1,13 +1,13 @@
-//! The programs and libraries that this repository keeps in `programs/`, and how each is made from its source.
+//! Our own programs and libraries, and how each is made from its source. `cargo xtask programs` makes them all, in `programs/`.
 //!
-//! They are our own code. Tests read the kept files, and `cargo xtask programs --check` makes them again and compares. So whoever has only
+//! Git has only their hashes. A build gives the same bytes everywhere, and whoever reads a file compares it with its hash. So whoever has only
 //! Linux and no Windows can run every test, and everybody runs the very same programs.
 #![forbid(unsafe_code)]
 
 #[cfg(carrick_planted)]
 pub mod mistakes;
 
-use carrick_built_files::{Folder, Hash, Package};
+use carrick_built_files::{Folder, Hash, Package, has_target};
 use carrick_wire::wrong;
 use std::{
     env,
@@ -45,6 +45,13 @@ impl Sources {
     }
     pub fn folder(&self) -> &Path {
         &self.folder
+    }
+    fn toolchain(&self) -> PathBuf {
+        self.folder.join("rust-toolchain.toml")
+    }
+    /// Whether the compiler can make programs for Windows. If not, the error says what to run.
+    pub fn can_be_built(&self) -> Result<(), String> {
+        has_target(TARGET, &self.toolchain())
     }
     /// The same sources once more, in a folder with this name. Whatever was there from the last time goes, but not what was made of it.
     ///
@@ -98,7 +105,7 @@ fn copy_folder(from: &Path, to: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// One kept file, and the package that it is made from.
+/// One file in `programs/`, and the package that it is made from.
 #[derive(Clone, Copy, Debug)]
 pub struct Kept {
     pub file: &'static str,
@@ -1055,7 +1062,7 @@ impl Kept {
             target: TARGET,
             profile,
             flags: &flags,
-            toolchain: &sources.folder.join("rust-toolchain.toml"),
+            toolchain: &sources.toolchain(),
             into: &sources.into,
         };
         its.build(self.file)

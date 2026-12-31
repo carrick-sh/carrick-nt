@@ -1,10 +1,8 @@
-# Build output
+# Build output. That is also what lies in `programs/`: our own programs and libraries. `cargo xtask programs` makes them, and Git has only their
+# hashes, in `programs/SHA256SUMS`.
 target/
 *.exe
 *.dll
-# These are our own, and tests read them. `cargo xtask programs` makes them.
-!/programs/*.exe
-!/programs/*.dll
 *.lib
 *.pdb
 
