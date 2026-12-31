@@ -444,13 +444,15 @@ unsafe extern "system" fn carrick_copy_handle(
     }
     status
 }
-/// `CreateProcessW`: what the new program is, and where its two handles go.
+/// `CreateProcessW`: what the new program is, whether its thread comes suspended, and where its two handles go.
 #[no_mangle]
 unsafe extern "system" fn carrick_start_program(
     asks_for: GuestVa,
+    suspended: u32,
     to: *mut [NtHandle; 2],
 ) -> NtStatus {
-    let (status, handles) = asks(NtServiceId::StartsProgram, [asks_for.as_u64(), 0, 0, 0]);
+    let words = [asks_for.as_u64(), suspended.into(), 0, 0];
+    let (status, handles) = asks(NtServiceId::StartsProgram, words);
     if status == NtStatus::STATUS_SUCCESS {
         // SAFETY: our `kernel32` has it on its stack.
         unsafe { to.write(handles.map(NtHandle::from_raw)) }

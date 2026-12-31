@@ -130,8 +130,8 @@ fn a_program_is_told_three_handles() {
 #[test]
 fn what_nobody_has_written_is_refused() {
     let no = Err(Win32Error::INVALID_FUNCTION);
-    // Suspended, in another console, in a job of its own.
-    for flag in [4, 8, 0x10, 0x200, 0x100_0000, 0x800_0000] {
+    // For a debugger, in another console, out of its maker's job.
+    for flag in [1, 0x10, 0x100_0000] {
         assert_eq!(StartFlags::of(GO | flag).map(|_| ()), no, "{flag:#x}");
     }
     let flags = StartFlags::of(GO).expect("Go's flags");
@@ -158,7 +158,11 @@ fn what_nobody_has_written_is_refused() {
 /// What libuv says for each child (`src/win/process.c`, MIT licence).
 #[test]
 fn a_child_of_libuvs_can_start() {
-    let flags = StartFlags::of(0x400).expect("flags");
+    // In the background, and one without a window. The second one doesn't come suspended.
+    let flags = StartFlags::of(0x40c | 0x200).expect("a detached child");
+    assert!(flags.comes_suspended());
+    let flags = StartFlags::of(0x800_0400).expect("flags");
+    assert!(!flags.comes_suspended());
     let own = Standard::default();
     // And whatever else somebody says (`start_info.json`).
     for more in [0, 0x1e, 0x4000_0000] {

@@ -14,7 +14,7 @@ use crate::{
         children::{Goes, goes_along},
     },
     regs::{Call, NtRegs},
-    stops::Over,
+    stops::{Over, Starts},
 };
 use carrick_arch::{Arch, UserVa};
 use carrick_kernel::{Cx, Description, Forked};
@@ -26,9 +26,15 @@ use carrick_wire::{StartError, received, stop, wrong};
 
 /// Which list the caller names, and which of its handles go along.
 #[inline(never)]
-fn asked<S: Sys>(cx: &mut Cx<'_, S>, call: &Call) -> Result<(UserRange, Along), Early> {
+fn asked<S: Sys>(cx: &mut Cx<'_, S>, call: &Call) -> Result<(UserRange, Along, Starts), Early> {
     let nowhere = NtStatus::STATUS_ACCESS_VIOLATION;
-    let [at, ..] = call.first;
+    let [at, suspended, ..] = call.first;
+    let starts = match suspended {
+        0 => Starts::AtOnce,
+        1 if wrong!(ASuspendedProgramRuns) => Starts::AtOnce,
+        1 => Starts::Later,
+        _ => return Err(NtStatus::STATUS_INVALID_PARAMETER.into()),
+    };
     let from = range(at, size_of::<NewProgram>()).ok_or(nowhere)?;
     let mut from = Transfer::new(&cx.space, from);
     let asks: Result<NewProgram, _> = received(|to| from.get(&mut cx.at, &cx.me, to));
@@ -40,7 +46,7 @@ fn asked<S: Sys>(cx: &mut Cx<'_, S>, call: &Call) -> Result<(UserRange, Along), 
     let list = range(asks.payload.as_u64(), len).ok_or(nowhere)?;
     let along = asks.along.along();
     let along = along.ok_or(NtStatus::STATUS_INVALID_PARAMETER)?;
-    Ok((list, along))
+    Ok((list, along, starts))
 }
 /// `CreateProcessW`: the last step, after our `kernel32` has put the list together.
 #[inline(never)]
@@ -48,7 +54,7 @@ pub(crate) fn starts<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) 
 where
     <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
 {
-    let (list, along) = asked(cx, call)?;
+    let (list, along, starts) = asked(cx, call)?;
     let mut its = Handles::none();
     let gone = handles(
         cx,
@@ -56,7 +62,7 @@ where
         along,
         (&mut its, &me.process.session.records),
     );
-    let made = gone.and_then(|()| makes(cx, me, list, &mut its));
+    let made = gone.and_then(|()| makes(cx, me, (list, starts), &mut its));
     // What nobody has taken goes here, and others get a turn meanwhile.
     leaves(cx, its);
     let child = made?;
@@ -115,7 +121,7 @@ fn described<S: Sys>(
 fn makes<S: Sys>(
     cx: &mut Cx<'_, S>,
     me: &NtThread<S>,
-    list: UserRange,
+    (list, starts): (UserRange, Starts),
     its: &mut Handles<S>,
 ) -> Result<Child<S>, Early>
 where
@@ -126,6 +132,22 @@ where
     let ours = &me.process;
     let among = &ours.session.records;
     let rooms = [Room::new(at, among)?, Room::new(at, among)?];
+    let ready = begins(cx, me, (exceptions, starts), its)?;
+    Ok(Child { ready, what, rooms })
+}
+/// What it has from its maker, and its own first things.
+#[inline(never)]
+fn begins<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    (exceptions, starts): (UserVa, Starts),
+    its: &mut Handles<S>,
+) -> Result<Begun<S>, Early>
+where
+    <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
+{
+    let at = &mut cx.at;
+    let ours = &me.process;
     let has = BeginsWith {
         clock: ours.clock.clone(),
         session: if wrong!(NamesAreForOneProgram) {
@@ -140,9 +162,9 @@ where
         } else {
             exceptions
         },
+        starts,
     };
-    let ready = ours.kind.begins(at, has, its)?;
-    Ok(Child { ready, what, rooms })
+    Ok(ours.kind.begins(at, has, its)?)
 }
 /// **Nobody in the calling program knows of the new one before it has loaded.** Only the two places for its handles are kept free. If it can't load, the
 /// caller hears why, and by then nothing of the new one is left.
