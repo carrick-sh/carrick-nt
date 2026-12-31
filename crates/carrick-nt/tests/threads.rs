@@ -756,6 +756,75 @@ fn a_program_lets_more_through_a_semaphore() {
         nothing_is_left(machine);
     })
 }
+// It makes a semaphore without any left, and 200 threads that wait for it. Then it gives as many, waits for each thread's end, and gives one more. It ends
+// with how many were left before that one.
+code!(
+    gives_many,
+    "xor r10d, r10d",
+    "mov edx, 1000",
+    "mov eax, 56",
+    "syscall",
+    "test eax, eax",
+    "jnz 5f",
+    "mov r14, rdx",
+    "mov r12d, 200",
+    "2: lea r10, [rip + 4f]",
+    "mov rdx, r14",
+    "xor r8d, r8d",
+    "mov r9d, 0x10000",
+    "mov eax, 11",
+    "syscall",
+    "test eax, eax",
+    "jnz 5f",
+    "push rdx",
+    "dec r12d",
+    "jnz 2b",
+    "mov r10, r14",
+    "mov edx, 200",
+    "mov eax, 57",
+    "syscall",
+    "or eax, edx",
+    "jnz 5f",
+    "mov r12d, 200",
+    "3: pop r10",
+    "mov rdx, -1",
+    "mov eax, 14",
+    "syscall",
+    "test eax, eax",
+    "jnz 5f",
+    "dec r12d",
+    "jnz 3b",
+    "mov r10, r14",
+    "mov edx, 1",
+    "mov eax, 57",
+    "syscall",
+    "test eax, eax",
+    "jnz 5f",
+    "mov r10, -1",
+    "mov eax, 1",
+    "syscall",
+    "ud2",
+    // A thread: it waits, and ends.
+    "4: mov r10, rcx",
+    "mov rdx, -1",
+    "mov eax, 14",
+    "syscall",
+    "xor r10d, r10d",
+    "mov eax, 12",
+    "syscall",
+    "5: ud2",
+);
+/// More than come in one hold. Each thread goes once, whether it waits already or comes later, and nothing is left.
+#[test]
+fn a_semaphore_lets_many_through_at_once() {
+    alone(|| {
+        let machine = machine(2);
+        let output = run(&machine, program(gives_many(), DATA, THREAD, &[]));
+        let (how, code) = (How::Exited, 0);
+        assert_eq!(output.end, End { how, code }, "each of them takes one");
+        nothing_is_left(machine);
+    })
+}
 /// `first_calls.json`.
 #[test]
 fn a_semaphore_lets_so_many_through() {

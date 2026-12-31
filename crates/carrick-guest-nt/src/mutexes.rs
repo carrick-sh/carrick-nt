@@ -64,30 +64,33 @@ pub(crate) enum LastOwner {
     HasEnded,
 }
 /// The state of a mutex.
-pub(crate) struct Mutex<S: Sys> {
+pub(crate) type Mutex<S> = MutexWith<Entry<S>>;
+/// The same with any entry. A model has nothing to keep there.
+pub(crate) struct MutexWith<E> {
     /// Nobody has it if it's `None`, and then the entry is here.
     owner: Option<ThreadNr>,
     times: Times,
     last: LastOwner,
-    entry: Option<Entry<S>>,
+    entry: Option<E>,
 }
 /// What a thread gets that has waited for something.
-pub(crate) enum Got<S: Sys> {
+pub(crate) type Got<S> = GotWith<Entry<S>>;
+pub(crate) enum GotWith<E> {
     /// There's nothing to do for it.
     Done,
     /// It has this mutex now, and didn't before. The entry goes to its list.
-    Mutex(Entry<S>, LastOwner),
+    Mutex(E, LastOwner),
     /// It has the mutex as often as anybody can. Nothing has changed.
     TooOften,
 }
-impl<S: Sys> Mutex<S> {
+impl<E> MutexWith<E> {
     /// Nobody has it, or this one does. Then the entry is for the caller.
-    fn new(entry: Entry<S>, owner: Option<ThreadNr>) -> (Mutex<S>, Option<Entry<S>>) {
+    pub(crate) fn new(entry: E, owner: Option<ThreadNr>) -> (Self, Option<E>) {
         let (here, with_owner) = match owner {
             Some(_) => (None, Some(entry)),
             None => (Some(entry), None),
         };
-        let its = Mutex {
+        let its = MutexWith {
             owner,
             times: owner.map_or(Times::NONE, |_| Times::ONCE),
             last: LastOwner::LetItGo,
@@ -102,16 +105,17 @@ impl<S: Sys> Mutex<S> {
             Some(owner) => owner == who && !wrong!(AnOwnerWaitsForItself),
         }
     }
-    pub(crate) fn has_an_owner(&self) -> bool {
-        self.owner.is_some()
+    /// As [`State::is_over`](carrick_sync::State::is_over).
+    pub(crate) fn is_over(&self) -> bool {
+        self.owner.is_some() || wrong!(NobodyHearsOfAFreeMutex)
     }
-    pub(crate) fn goes_to(&mut self, who: ThreadNr) -> Got<S> {
+    pub(crate) fn goes_to(&mut self, who: ThreadNr) -> GotWith<E> {
         if self.owner.is_some() {
             if self.times == Times::MOST && !wrong!(AMutexCountsOn) {
-                return Got::TooOften;
+                return GotWith::TooOften;
             }
             self.times = Times(self.times.0.saturating_add(1));
-            return Got::Done;
+            return GotWith::Done;
         }
         self.owner = Some(who);
         self.times = Times::ONCE;
@@ -122,10 +126,10 @@ impl<S: Sys> Mutex<S> {
             last
         };
         let entry = must(self.entry.take(), "a free mutex has its entry");
-        Got::Mutex(entry, last)
+        GotWith::Mutex(entry, last)
     }
     /// One time less. `true` if it was the last one: then its owner still has it, and gives the entry back with [`is_free`](Self::is_free).
-    fn lets_go_once(&mut self, who: ThreadNr) -> Result<bool, NtStatus> {
+    pub(crate) fn lets_go_once(&mut self, who: ThreadNr) -> Result<bool, NtStatus> {
         if self.owner != Some(who) && !(wrong!(AnybodyLetsItGo) && self.owner.is_some()) {
             return Err(NtStatus::STATUS_MUTANT_NOT_OWNED);
         }
@@ -136,7 +140,7 @@ impl<S: Sys> Mutex<S> {
         Ok(false)
     }
     /// The next one in the line gets it in this hold.
-    fn is_free(&mut self, entry: Entry<S>, last: LastOwner) {
+    pub(crate) fn is_free(&mut self, entry: E, last: LastOwner) {
         self.owner = None;
         self.times = Times::NONE;
         self.last = last;

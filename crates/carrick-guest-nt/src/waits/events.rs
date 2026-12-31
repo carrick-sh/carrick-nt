@@ -277,10 +277,10 @@ impl Shared for ASemaphore {
         drop(its);
         if does == SETS {
             let more = i32::from(who);
-            let done = asks(|| {
-                semaphore
-                    .signal()
-                    .with(&mut cx.at, |its, _| its.lets_through(more))
+            let done = asks(|| gives_more(cx, &semaphore, more));
+            let done = done.map_err(|why| match why {
+                Early::Refused(why) => why,
+                Early::Unwritten | Early::Dying | Early::Moved => panic!("nobody has killed it"),
             });
             *BEFORE.lock().expect("nobody failed") = Some(done);
             return Ok(());
