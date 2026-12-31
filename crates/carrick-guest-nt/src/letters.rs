@@ -16,6 +16,10 @@ impl<Of, S: Sys> Letters<Of, S> {
         let its = Bytes::new(at, all)?;
         Ok(Letters(its.share(at)?, PhantomData))
     }
+    /// Bare: as [`new`](Self::new) has got them.
+    pub(crate) fn bytes(&self) -> &[u8] {
+        &self.0
+    }
 }
 impl<Of, S: Sys> Clone for Letters<Of, S> {
     fn clone(&self) -> Self {

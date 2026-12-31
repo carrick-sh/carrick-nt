@@ -57,6 +57,16 @@ impl Win32Error {
     pub const INVALID_NAME: Self = Self(123);
     /// ERROR_MOD_NOT_FOUND (126): there is no library of this name, or none begins there.
     pub const MOD_NOT_FOUND: Self = Self(126);
+    /// ERROR_SEM_TIMEOUT (121): no pipe of a name was free in time.
+    pub const SEM_TIMEOUT: Self = Self(121);
+    /// ERROR_BAD_PIPE (230): nobody can look into a pipe yet.
+    pub const BAD_PIPE: Self = Self(230);
+    /// ERROR_PIPE_BUSY (231): every pipe of a name is taken, or the name has as many as it may.
+    pub const PIPE_BUSY: Self = Self(231);
+    /// ERROR_PIPE_CONNECTED (535): whoever a server waits for has come already.
+    pub const PIPE_CONNECTED: Self = Self(535);
+    /// ERROR_PIPE_LISTENING (536): nobody has come to a pipe yet.
+    pub const PIPE_LISTENING: Self = Self(536);
     /// ERROR_PROC_NOT_FOUND (127): the library has no function of this name.
     pub const PROC_NOT_FOUND: Self = Self(127);
     /// ERROR_BAD_EXE_FORMAT (193): the file is no program for this machine, or no library that this program could use.
@@ -164,9 +174,9 @@ impl Win32Error {
             None => Self::MR_MID_NOT_FOUND,
         }
     }
-    /// The pairs that Windows has said (`rust_asks.json`, `first_calls.json`), and five of our own that it wasn't asked about:
-    /// `STATUS_INVALID_DEVICE_REQUEST`, `STATUS_FILE_CORRUPT_ERROR`, `STATUS_PROCESS_IS_TERMINATING`, `STATUS_MUTANT_LIMIT_EXCEEDED` and
-    /// `STATUS_NAME_TOO_LONG`.
+    /// The pairs that Windows has said (`rust_asks.json`, `first_calls.json`), and some of our own that it wasn't asked about:
+    /// `STATUS_INVALID_DEVICE_REQUEST`, `STATUS_FILE_CORRUPT_ERROR`, `STATUS_PROCESS_IS_TERMINATING`, `STATUS_MUTANT_LIMIT_EXCEEDED`,
+    /// `STATUS_NAME_TOO_LONG` and those of pipes with a name. For these `named_pipes.json` has what the calls say, and not the status.
     const fn known(status: NtStatus) -> Option<Self> {
         Some(match status {
             NtStatus::STATUS_SUCCESS => Self::NONE,
@@ -196,6 +206,13 @@ impl Win32Error {
             NtStatus::STATUS_MUTANT_LIMIT_EXCEEDED => Self::MUTANT_LIMIT_EXCEEDED,
             NtStatus::STATUS_NAME_TOO_LONG => Self::FILENAME_EXCED_RANGE,
             NtStatus::STATUS_PIPE_CLOSING => Self::NO_DATA,
+            NtStatus::STATUS_INSTANCE_NOT_AVAILABLE | NtStatus::STATUS_PIPE_NOT_AVAILABLE => {
+                Self::PIPE_BUSY
+            }
+            NtStatus::STATUS_INVALID_PIPE_STATE => Self::BAD_PIPE,
+            NtStatus::STATUS_PIPE_CONNECTED => Self::PIPE_CONNECTED,
+            NtStatus::STATUS_PIPE_LISTENING => Self::PIPE_LISTENING,
+            NtStatus::STATUS_IO_TIMEOUT => Self::SEM_TIMEOUT,
             NtStatus::STATUS_GUARD_PAGE_VIOLATION => Self::GUARD_PAGE,
             NtStatus::STATUS_PIPE_BROKEN => Self::BROKEN_PIPE,
             NtStatus::STATUS_CANCELLED => Self::OPERATION_ABORTED,

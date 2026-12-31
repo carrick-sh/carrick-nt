@@ -11,7 +11,7 @@ use crate::{
     door::{Early, not_copied},
     nt::NtThread,
     objects::{Object, Room},
-    pipe_names::{Door, Server, Side},
+    pipe_names::{Door, Gated, Inside, Server, Side},
     regs::{AskedRegs, Call, NtRegs},
     stops::{Over, Stops},
 };
@@ -128,6 +128,12 @@ impl<S: Sys> Pooled for WriteEnd<S> {
     }
 }
 
+impl<S: Sys> ReadEnd<S> {
+    /// Nobody writes any more. Bytes may still be there.
+    pub(crate) fn is_broken<H: Level>(&self, at: &mut At<'_, H>) -> bool {
+        self.pipe.look(at).others_gone
+    }
+}
 impl<S: Sys> WriteEnd<S> {
     /// Nobody reads any more.
     pub(crate) fn is_broken<H: Level>(&self, at: &mut At<'_, H>) -> bool {
@@ -144,7 +150,9 @@ pub(crate) struct AllPipes<S: Sys> {
     endings: Pool<Ending<S>>,
     pub(crate) sides: Pool<Side<S>>,
     pub(crate) doors: Pool<Door<S>>,
+    pub(crate) insides: Pool<Inside<S>>,
     pub(crate) servers: Pool<Server<S>>,
+    pub(crate) gates: Pool<Gated<S>>,
 }
 impl<S: Sys> AllPipes<S> {
     pub(crate) fn new() -> Self {
@@ -156,7 +164,9 @@ impl<S: Sys> AllPipes<S> {
             endings: Pool::new::<S>(),
             sides: Pool::new::<S>(),
             doors: Pool::new::<S>(),
+            insides: Pool::new::<S>(),
             servers: Pool::new::<S>(),
+            gates: Pool::new::<S>(),
         }
     }
     fn ending(&'static self, cx: &mut Cx<'_, S>) -> Result<Ref<Ending<S>>, Early> {
