@@ -17,7 +17,7 @@ fn listed(layout: &Layout) -> (Start, Vec<Part>) {
 }
 /// The payload of its launch. Nobody makes a file for that.
 fn first(file: &[u8], told: &Parameters) -> Result<Vec<u8>, BadProgram> {
-    laid_out(file, &[])?.0.list(told)
+    laid_out(file, &[])?.0.list(told, &[])
 }
 fn right(file: &[u8]) -> Vec<u8> {
     first(file, &Parameters::default()).expect("it can start")
@@ -678,9 +678,10 @@ fn a_launch_brings_only_what_the_program_is_told() {
         path: r"C:\secret.exe".into(),
         command_line: "secret line".into(),
         environment: vec![("SECRET".into(), "value".into())],
+        ..Parameters::default()
     };
-    let one = program.layout.list(&secret).expect("it can start");
-    let other = program.layout.list(&Parameters::default());
+    let one = program.layout.list(&secret, &[]).expect("it can start");
+    let other = program.layout.list(&Parameters::default(), &[]);
     let other = other.expect("it can start");
     let [one, other] = [&one, &other].map(|its| Image::read(its).expect("an image"));
     assert_eq!(one.start(), other.start());

@@ -781,7 +781,14 @@ pub const LATE_GOES: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/late_goes",
     kind: Kind::Program,
 };
-pub const ALL: [Kept; 114] = [
+/// Which text comes first, how long the machine has run, what time it is, and where a new program begins.
+pub const NODE_SMALL: Kept = Kept {
+    file: "node_small.exe",
+    package: "crates/carrick-conformance-nt/fixtures/node_small",
+    kind: Kind::Program,
+};
+pub const ALL: [Kept; 115] = [
+    NODE_SMALL,
     LATE_GOES,
     LATE_DELAYED,
     LATE_ENDS,

@@ -1,11 +1,12 @@
 //! What Node's program asks for a date and for its own use of the machine: the time zone, the user's country, memory and time.
-use crate::{gives, says, taken, GetSystemInfo, SetLastError};
+use crate::{gives, says, taken, time, GetSystemInfo, SetLastError};
 use carrick_nt_abi::{
     GuestVa, IoCounters, MemoryCounters, MoreMemoryCounters, NamedTimeZone, NtHandle, NtStatus,
     ProcessUse, SystemInfo, SystemTime, Win32Error,
 };
 use carrick_nt_user::{
-    has_room, letters_of_place, memory_counters, place_of_user, system_time, Chain, Shared64,
+    has_room, letters_of_place, memory_counters, milliseconds, place_of_user, system_time, Chain,
+    Shared64,
 };
 
 #[link(name = "ntdll", kind = "raw-dylib")]
@@ -170,6 +171,50 @@ pub unsafe extern "system" fn FileTimeToSystemTime(from: *const u64, to: *mut Sy
             0
         }
     }
+}
+/// How many milliseconds the machine has run. [`QueryPerformanceCounter`](crate::QueryPerformanceCounter) counts the same time in smaller steps.
+///
+/// Who calls it: Node v26.15.1.
+///
+/// Citations:
+/// - Microsoft Learn: GetTickCount64 function
+///
+/// # Safety
+/// It touches nothing of the program's.
+#[no_mangle]
+pub unsafe extern "system" fn GetTickCount64() -> u64 {
+    let [run, _] = time();
+    milliseconds(run)
+}
+/// What day and hour it is, on UTC.
+///
+/// Who calls it: Node v26.15.1.
+///
+/// Citations:
+/// - Microsoft Learn: GetSystemTime function
+///
+/// # Safety
+/// The place for it has to be there.
+#[no_mangle]
+pub unsafe extern "system" fn GetSystemTime(to: *mut SystemTime) {
+    let [_, now] = time();
+    // The clock never comes so far that a count of time means no day.
+    if let Some(its) = system_time(now) {
+        gives(to, its)
+    }
+}
+/// The same where the machine is, and that is on UTC, as [`GetTimeZoneInformation`](crate::go_asks::GetTimeZoneInformation) says.
+///
+/// Who calls it: Node's writer of reports, for the name of a report's file (Node v26.15.1).
+///
+/// Citations:
+/// - Microsoft Learn: GetLocalTime function
+///
+/// # Safety
+/// As above.
+#[no_mangle]
+pub unsafe extern "system" fn GetLocalTime(to: *mut SystemTime) {
+    GetSystemTime(to)
 }
 
 /// `SLIST_HEADER`. All zeros is an empty one.

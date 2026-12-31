@@ -226,6 +226,8 @@ carrick_wire::mistakes! {
     NoFlagsAreFlags => ["carrick-nt-user reports_begin_without_flags" says "nobody has set any"];
     /// A program asks for a file with a name that none can have, and only hears that it isn't there.
     AnyNameIsAName => ["carrick-nt-user a_path_has_a_place_or_an_error" says "no file can be called"];
+    /// A program names a space as the folder for a new one, and that one begins in the folder of its maker.
+    ASpaceIsAFolder => ["carrick-nt-user a_space_names_no_folder" says "nobody has named one"];
     /// `..` doesn't take back the name before it.
     TwoPointsAreSkipped => ["carrick-nt-user a_whole_path_has_no_points" says "the whole path of"];
     /// A program asks for `hello.txt.`, and it's another file than `hello.txt`.
@@ -493,4 +495,14 @@ carrick_wire::mistakes! {
     DataIsCopiedPastItsEnd => ["carrick-nt-user nobody_reads_behind_the_data_or_the_code" says "behind the data"];
     /// The instructions are copied past the end of their function.
     CodeIsCopiedPastItsEnd => ["carrick-nt-user nobody_reads_behind_the_data_or_the_code" says "behind the function"];
+    /// A program gives a length below 0 that means nothing, and the text is read up to its zero.
+    AnyLowNumberMeansUpToTheZero => ["carrick-nt-user a_wrong_number_compares_nothing" says "a length of -2"];
+    /// A program wants large and small letters to be the same, and says it with a 2. Windows takes only a 1.
+    EveryNumberIsAYes => ["carrick-nt-user a_wrong_number_compares_nothing" says "a yes that is no 1"];
+    /// The zero at the end of a text is compared as if it were a letter.
+    TheLastZeroIsALetter => ["carrick-nt-user a_text_ends_where_it_says" says "the zero is no letter of it"];
+    /// A text with a length ends at the first zero in it, and nobody sees what is behind that.
+    AZeroEndsEveryText => ["carrick-nt-user a_text_ends_where_it_says" says "it goes on behind the zero"];
+    /// A machine that has run for a second says that it's a thousand.
+    AMillisecondHasTenUnits => ["carrick-nt-user a_machine_has_run_for_milliseconds" says "nearly a millisecond"];
 }

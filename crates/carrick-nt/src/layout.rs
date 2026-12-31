@@ -4,6 +4,7 @@ use stretches::stretches;
 
 use crate::{
     Folder, Limit,
+    folder::Folders,
     launch::{Laid, Parts, Shared, fits, list},
     libraries::{
         Gaps, IfMissing, Installed, Libraries, MISSING_AT, MissingFunction, Needs, OURS, OrMissing,
@@ -77,6 +78,8 @@ pub struct Program {
     file: Shared,
     /// Where its file lies, if it's one of its files.
     path: Option<String>,
+    /// Where it can begin.
+    folders: Folders,
     missing: Vec<MissingFunction>,
 }
 impl Program {
@@ -146,12 +149,13 @@ impl Program {
     ) -> Result<Program, BadProgram> {
         let (layout, bytes, missing) = laid_out(file, more, gaps)?;
         // Whether there's a place for all of it doesn't depend on what it's told.
-        layout.list(&Parameters::default())?;
+        layout.list(&Parameters::default(), &[])?;
         let file = Shared::of(&bytes, files)?;
         Ok(Program {
             layout,
             file,
             path,
+            folders: files.into(),
             missing,
         })
     }
@@ -162,7 +166,11 @@ impl Program {
         if !self.path.as_ref().is_none_or(is_there) && !wrong!(ItLiesAnywhere) {
             return Err(BadProgram::Elsewhere);
         }
-        Ok(self.file.launch(self.layout.list(told)?))
+        let folder = self.folders.begins_in(&told.folder);
+        let folder = folder.ok_or_else(|| BadProgram::NoFolder {
+            path: told.folder.clone(),
+        })?;
+        Ok(self.file.launch(self.layout.list(told, &folder)?))
     }
 }
 /// Bare: units of UTF-16.
@@ -178,15 +186,19 @@ pub struct Parameters {
     pub path: String,
     /// All of it, the program's own name too.
     pub command_line: String,
+    /// The folder in which the program begins, as Windows writes a path. It has to be one of the folders that the program was given, or the drive's own, `C:\`. What isn't
+    /// a whole path begins there.
+    pub folder: String,
     /// Names and values, in any order. The program finds them sorted by their names.
     pub environment: Vec<(String, String)>,
 }
 impl Default for Parameters {
-    /// It's called `C:\program.exe`, and has an empty command line and no environment.
+    /// It's called `C:\program.exe`, begins in `C:\`, and has an empty command line and no environment.
     fn default() -> Parameters {
         Parameters {
             path: r"C:\program.exe".into(),
             command_line: String::new(),
+            folder: r"C:\".into(),
             environment: Vec::new(),
         }
     }
@@ -198,6 +210,7 @@ impl fmt::Debug for Parameters {
         f.debug_struct("Parameters")
             .field("path", &self.path)
             .field("command_line_bytes", &self.command_line.len())
+            .field("folder", &self.folder)
             .field("environment_names", &names)
             .finish()
     }
@@ -256,6 +269,11 @@ pub enum BadProgram {
     /// There is no such file among those that it was given.
     NoFile {
         /// Where it was looked for.
+        path: String,
+    },
+    /// It should begin in this folder, and there is none, or it's a file.
+    NoFolder {
+        /// As the launch has it.
         path: String,
     },
     /// Its file lies somewhere else than it is told.
@@ -383,6 +401,9 @@ impl fmt::Display for BadProgram {
                 f.write_str("its thread-local data (.tls) is not in its file")
             }
             BadProgram::NoFile { path } => write!(f, "there is no file {path}"),
+            BadProgram::NoFolder { path } => {
+                write!(f, "it should begin in {path:?}, and there is no such folder")
+            }
             BadProgram::Elsewhere => {
                 f.write_str("it's told another path than the one where its file is")
             }
@@ -797,14 +818,15 @@ fn pages_of(missing: &[MissingFunction]) -> Piece {
     }
 }
 impl Layout {
-    /// All parts, and the one that only this launch has: what the program is told.
+    /// All parts, and the one that only this launch has: what the program is told. `folder` is what [`Folders::begins_in`] has found.
     ///
-    /// Bare: a launch's payload.
-    fn list(&self, told: &Parameters) -> Result<Vec<u8>, BadProgram> {
+    /// Bare: a path below the drive in UTF-16, and a launch's payload.
+    fn list(&self, told: &Parameters, folder: &[u16]) -> Result<Vec<u8>, BadProgram> {
         let Parameters {
             path,
             command_line,
             environment,
+            folder: _,
         } = told;
         let length = path.encode_utf16().count();
         let cant_be = length == 0 || length > LONGEST_PATH || path.contains('\0');
@@ -841,8 +863,11 @@ impl Layout {
         let told = Told {
             path: &path,
             command_line: Line::said(&command_line),
-            // Nobody can say another one yet.
-            folder: &[],
+            folder: if wrong!(EachProgramBeginsInTheDrive) {
+                &[]
+            } else {
+                folder
+            },
             environment: &environment,
             ours: self.ours,
         };

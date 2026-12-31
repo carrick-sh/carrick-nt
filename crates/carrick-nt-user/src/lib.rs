@@ -23,6 +23,7 @@ pub mod mistakes;
 mod names;
 mod object_name;
 mod opening;
+mod order;
 mod own_data;
 mod path;
 mod process;
@@ -43,7 +44,7 @@ mod words;
 // An image, and a place in it, as the reader of program files has them. The lists of handlers are in our kernel.
 pub use address::Width;
 pub use beginning::Told;
-pub use calendar::system_time;
+pub use calendar::{milliseconds, system_time};
 pub use carrick_nt_abi::{End, Image, List, Rva, Turn};
 pub use dispatch::{
     Another, Asked, Came, Exception, HowFar, Lost, Program, Rest, Says, StackRange, Steps, Verdict,
@@ -68,11 +69,12 @@ pub use missing::touches;
 pub use names::{fits_pattern, is_same_name, large_name};
 pub use object_name::ObjectName;
 pub use opening::Opening;
+pub use order::{Compare, Stands};
 pub use own_data::{
     AboveStack, Ends, Hears, IfItFails, LateData, Reason, Room, Whose, if_it_fails, third, turns,
     turns_at_the_end,
 };
-pub use path::{DRIVE_LETTER, LONGEST_PATH, Spot, Wants, WholePath, is_a_name};
+pub use path::{DRIVE_LETTER, LONGEST_PATH, Spot, Wants, WholePath, is_a_name, names_no_folder};
 pub use process::{
     ControlHandlers, CpuSays, ErrorMode, Reports, can, guarantee, hides, is_a_code_page, shows,
 };

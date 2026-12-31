@@ -139,7 +139,7 @@ Every process has one, and `HeapCreate` isn't written.
 - **An address that isn't our heap's says error 6** in every call. Nobody has asked Windows about that.
 
 ## Files
-Whoever starts a program can give it files (`Program::with_files`). They lie on the drive `C:`, and every program begins in `C:\`. `file_opens.json`, `file_rules.json` and `what_follows.json` have what Windows says.
+Whoever starts a program can give it files (`Program::with_files`). They lie on the drive `C:`. A program begins in `C:\`, or in the folder that whoever starts it names (`Parameters::folder`). If there is no such folder, or it's a file, there is no launch. `file_opens.json`, `file_rules.json` and `what_follows.json` have what Windows says.
 - **Nobody can write.** A program that wants to write to a file, or to make, delete or rename one, hears error 5. So `os.WriteFile` and `t.TempDir` of Go fail, and say why. The core has no files yet that can change.
 - **Every file has the mark "only for reading",** `0x1`, and not `0x20`, which says that nobody has saved it elsewhere yet. A program can't take the mark away.
 - **A program that shares a file with nobody has it for itself on Windows,** and the next one that opens it hears error 32. Here that says nothing: all files stay as they are, so nobody can stand in anybody's way.
@@ -236,6 +236,7 @@ How a pipe fills up, when a write is over, and what each end hears of the other 
 - **What a program has of the memory** (`GetProcessMemoryInfo`) is counted in pages that are there, and what it has taken is all that our kernel holds for it. A page that lies in the image with its files, as those of its code do, is only in the first number. So the second one can be the smaller one. The numbers about Windows' two pools are 0, and nobody knows the most that a program had taken at one time: that says what it has now. The newest form of the answer, with 96 bytes, isn't written: whoever has room for it gets 80 (`node_reads-memory.json`).
 - **`GetProcessIoCounters` counts reads and writes that were done,** and says 0 for all other calls. A list of a folder or an opened file counts nowhere.
 - **A list that threads share (`SLIST_HEADER`) can be added to, and taken as a whole.** Nobody can take one entry alone or ask how many there are. Microsoft's C++ library in Node's program does neither.
+- **`GetLocalTime` says the same as `GetSystemTime`,** because the machine is on UTC, as `GetTimeZoneInformation` says.
 - **Every code page is UTF-8.** `GetACP` and `GetConsoleOutputCP` say 65001, as the Windows of our recordings does (`rust_asks.json`). `MultiByteToWideChar` and `WideCharToMultiByte` know no other one, and say error 87.
 - **Nothing uses what a thread keeps free with `SetThreadStackGuarantee`.** It finds there what it has set. All of our stacks are there from the beginning, and a thread that needs more has an exception and no room to handle it.
 - **Nobody can look into a program,** so `IsDebuggerPresent` always says no.
@@ -374,12 +375,18 @@ We chose these, and real Windows may do something else.
 - If the function of `InitOnceExecuteOnce` says with `InitOnceComplete` that the work has failed, and then returns that it has failed, the program ends, as it does if the two say different things (`late_wakes-failed.json`, `late_wakes-denies.json`). Nobody has asked Windows what it does if both say the same.
 - If the function of `InitOnceExecuteOnce` gives a result whose lowest two bits aren't zero, the call says no with error 87, and the next thread may do the work.
 - A thread that leaves a critical section that it hasn't entered takes one entry away from whoever has it. If that was the last one, the section is free. Microsoft's page only says that this is an error.
+- `GetTickCount64` goes on in steps of one millisecond. Microsoft's page speaks of 10 to 16. It begins with 0 when the machine starts, and all programs of a machine see the same count.
+- `GetSystemTime` and `GetLocalTime` give an exception if there is no place for the time.
+- `SetCurrentDirectoryW` refuses a name that is one space with error 123, as `CreateProcessW` does for a new program's folder (`node_small.json`). Several spaces are the same as one for both.
 
 ## Windows has answered, and we differ
 No program on our way needs one of these. The libraries of Go and Rust use none of them. Nobody has looked through Node and Chrome for them yet. A test names each line that differs (`windows.rs`).
 
 **Texts** (`text_rules.json`)
 - `WideCharToMultiByte` refuses a program's own letter for what can't be written, with error 87. Windows takes it, and says that it wasn't used.
+
+**Which letters are the same but for their size** (`node_small.json`)
+- `CompareStringOrdinal` and names of files take this from Rust's table, which follows a new Unicode. Windows' table is older, and it has some pairs that Rust writes with two letters. So rare letters differ, above all those of scripts that have got two sizes lately: Georgian and Cherokee, for example. The recording names each stretch of letters where that is so, with the neighbours next to it. We build no table of our own for that, because no program on our way needs one.
 
 **Mutexes** (`mutex_edges.json`)
 - A name can have 259 letters, its beginning included. A longer one is refused with error 206, and never cut. Windows takes 40,000.

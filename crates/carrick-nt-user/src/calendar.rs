@@ -60,6 +60,15 @@ pub fn system_time(since: u64) -> Option<SystemTime> {
         millisecond: small(millisecond),
     })
 }
+/// `GetTickCount64`: how long the machine has run, in milliseconds.
+///
+/// Bare: a count of units of 100 ns, and one of milliseconds.
+pub fn milliseconds(run: u64) -> u64 {
+    if wrong!(AMillisecondHasTenUnits) {
+        return run / 10;
+    }
+    run / 10_000
+}
 /// Bare: how often `one` goes into it, and the rest.
 fn parts(of: u64, one: u64) -> [u64; 2] {
     let often = of.checked_div(one).unwrap_or(0);

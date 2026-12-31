@@ -3,9 +3,10 @@
 mod common;
 #[macro_use]
 mod ours;
-use carrick::{End, How};
+use carrick::{End, How, Machine};
 use carrick_arch::PAGE;
-use carrick_nt::{Folder, Parameters, Program};
+use carrick_conformance_nt::programs::NODE_SMALL;
+use carrick_nt::{BadProgram, Folder, Parameters, Program};
 use carrick_nt_abi::{Lists, NtServiceId, NtStatus, Opens};
 use carrick_wire::{Cursor, bytes_of};
 use common::*;
@@ -654,4 +655,85 @@ fn a_long_folder_comes_in_pieces() {
         assert_eq!(is, End { how, code: MANY }, "how many names there are");
         nothing_is_left(machine);
     })
+}
+
+/// What `node_small.exe` makes for itself on Windows. Here somebody gives it along.
+fn its_own_folder() -> Folder {
+    let mut files = Folder::default();
+    for path in ["here.txt", "folder/inner/here.txt"] {
+        let path = format!("carrick_node_small/{path}");
+        files.file(&path, b"".as_slice()).expect("a name");
+    }
+    files
+}
+/// The program that asks Windows where a new one begins. With an `s` behind its name it says so for itself, and with an `n` it starts itself once more, without a word
+/// about a folder.
+fn begins_in(machine: &Machine, folder: &str, word: &str) -> String {
+    let files = its_own_folder();
+    let program = Program::with_files(&NODE_SMALL.read(), &files).expect("a program");
+    let told = Parameters {
+        command_line: format!("node_small {word}"),
+        folder: folder.into(),
+        ..Parameters::default()
+    };
+    let output = run(machine, program.launch(&told).expect("a launch"));
+    let how = How::Exited;
+    assert_eq!(output.end, End { how, code: 5 }, "{folder:?}");
+    String::from_utf8(output.stdout.bytes).expect("a text")
+}
+/// And it finds a file there by its name alone, as Go's tests look for theirs in `testdata`.
+#[test]
+fn a_program_begins_where_somebody_says() {
+    alone(|| {
+        let machine = machine(1);
+        let says = |path: &str, is_there: bool| {
+            format!(
+                "  it begins in [{path}], it needs a unit more true, here.txt is there {is_there}\r\n"
+            )
+        };
+        for (folder, path, is_there) in [
+            (r"C:\carrick_node_small", "", true),
+            (
+                r"C:\carrick_node_small\folder\inner",
+                r"\folder\inner",
+                true,
+            ),
+            (
+                r"C:\carrick_node_small\folder\inner\",
+                r"\folder\inner",
+                true,
+            ),
+            ("carrick_node_small/FOLDER", r"\FOLDER", false),
+            (&Parameters::default().folder, r"C:\", false),
+        ] {
+            let is = begins_in(&machine, folder, "s");
+            assert_eq!(is, says(path, is_there), "it begins somewhere else");
+        }
+        // Its own one begins where it is.
+        let both = begins_in(&machine, r"C:\carrick_node_small\folder", "n");
+        let once = says(r"\folder", false);
+        let expected = format!("{once}  the next one\r\n{once}  it ends with 5\r\n");
+        assert_eq!(both, expected, "it begins somewhere else");
+        nothing_is_left(machine);
+    })
+}
+/// Whoever starts it hears that before there is a program.
+#[test]
+fn a_folder_that_isnt_there_starts_nothing() {
+    let mut files = Folder::default();
+    files.file("a/b.txt", b"".as_slice()).expect("a name");
+    let program = Program::with_files(&NODE_SMALL.read(), &files).expect("a program");
+    for folder in ["", r"C:\nobody", r"C:\a\b.txt", r"C:\a\nobody\", "NUL"] {
+        let told = Parameters {
+            folder: folder.into(),
+            ..Parameters::default()
+        };
+        let path = folder.into();
+        let why = program.launch(&told).map(drop);
+        assert_eq!(
+            why,
+            Err(BadProgram::NoFolder { path }),
+            "it can't begin there"
+        );
+    }
 }
