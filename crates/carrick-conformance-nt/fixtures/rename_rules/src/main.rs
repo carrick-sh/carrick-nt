@@ -285,6 +285,14 @@ unsafe fn makes_file(name: *const u16, marks: u32) {
     WriteFile(its.0, b"hello".as_ptr(), 5, &mut count, null_mut());
     needs("a file with 5 bytes", count == 5)
 }
+/// Makes a file in the middle of a question, where something may still have that name. Gives back the error, or 0.
+unsafe fn makes_one_more(name: *const u16) -> u32 {
+    error_of(tries(name, GENERIC_WRITE, ALL, CREATE_NEW, 0))
+}
+/// The same for a folder.
+unsafe fn makes_folder_more(name: *const u16) -> u32 {
+    why(CreateDirectoryW(name, null()))
+}
 /// Nothing of the last question is left, and these are under `one` and `two` now.
 unsafe fn begins_with(one: There, two: There) {
     clears();
@@ -1111,9 +1119,9 @@ unsafe fn handles() {
         called(&other),
         reads(&other)
     );
-    makes_file(ONE, FILE_ATTRIBUTE_NORMAL);
+    let made = makes_one_more(ONE);
     say!(
-        "  a new file has the old name: one is {}, two is {}",
+        "  a new file with the old name {made}: one is {}, two is {}",
         who(ONE),
         who(TWO)
     );
@@ -1143,9 +1151,9 @@ unsafe fn handles() {
     let folder = holds(ONE, GENERIC_READ, ALL);
     say!("a folder has a handle, called {}", called(&folder));
     say!("  somebody gives it a name: {}", WAYS[6].0.goes(ONE, TWO));
-    makes(ONE, null(), Folder);
+    let made = makes_folder_more(ONE);
     say!(
-        "  called {}; a file below it {:#x}, though a new folder has the old name",
+        "  a new folder with the old name {made}; the handle is called {}, a file below it {:#x}",
         called(&folder),
         below(&folder, w!("in"))
     );
@@ -1227,10 +1235,10 @@ unsafe fn two_names() {
                     Between::OneGoes => WAYS[4].0.goes(ONE, THREE),
                     Between::TwoGoes => WAYS[4].0.goes(TWO, THREE),
                     Between::Itself => Said::Status(away.of(&its)),
-                    Between::Deleted => {
-                        let other = holds(name, DELETE, ALL);
-                        Said::Status(goes_away(&other, 64, GOES | GOES_AT_ONCE))
-                    }
+                    Between::Deleted => match tries(name, DELETE, ALL, OPEN_EXISTING, BACKUP) {
+                        Ok(other) => Said::Status(goes_away(&other, 64, GOES | GOES_AT_ONCE)),
+                        Err(error) => Said::Closed(error),
+                    },
                 };
                 say!(
                     "  by {opened}, {how}: that was {before}, it's called {}, {}",
@@ -1297,18 +1305,13 @@ unsafe fn two_names() {
         called(&by_one),
         called(&by_two)
     );
-    say!(
-        "more names: over a file {}, for a folder {}, for nothing {}",
-        {
-            makes_file(TWO, FILE_ATTRIBUTE_NORMAL);
-            why(CreateHardLinkW(TWO, ONE, null()))
-        },
-        {
-            makes(PLACE, null(), Folder);
-            why(CreateHardLinkW(TWO_IN_PLACE, PLACE, null()))
-        },
-        why(CreateHardLinkW(TWO_IN_PLACE, w!("nobody"), null()))
-    )
+    let made = makes_one_more(TWO);
+    let over = why(CreateHardLinkW(TWO, ONE, null()));
+    say!("more names: a new file under `two` {made}, a name in its place {over}");
+    let made = makes_folder_more(PLACE);
+    let of_folder = why(CreateHardLinkW(TWO_IN_PLACE, PLACE, null()));
+    let of_nobody = why(CreateHardLinkW(TWO_IN_PLACE, w!("nobody"), null()));
+    say!("  a new folder {made}, a second name for it {of_folder}, and for nobody {of_nobody}")
 }
 
 #[no_mangle]
