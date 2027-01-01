@@ -43,6 +43,7 @@ mod section;
 mod sharing;
 mod slots;
 mod small;
+pub mod socket_rules;
 mod sockets;
 mod start;
 mod stores;
