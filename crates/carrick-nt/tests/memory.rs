@@ -1,4 +1,4 @@
-//! What a program does with its addresses, as the kernel has it. What a program for Windows sees of it, `windows.rs` compares with real Windows,
+//! What a program does with its addresses, as the kernel has it. What a program for Windows sees of it, `windows/` compares with real Windows,
 //! and that recording (`memory_pages.json`) has every status here as an error of Win32.
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 mod common;

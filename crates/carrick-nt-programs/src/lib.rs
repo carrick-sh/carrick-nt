@@ -1000,7 +1000,7 @@ pub const SOCKET_OPTIONS: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/socket_options",
     kind: Kind::Program,
 };
-pub const ALL: [Kept; 148] = [
+pub const ALL: &[Kept] = &[
     STARTS_ONE,
     FULL_JOB,
     SOCKET_OPTIONS,
@@ -1159,7 +1159,7 @@ const fn go(file: &'static str, package: &'static str) -> Kept {
     }
 }
 /// The programs that are written in Go. No recording is of them.
-pub const GO: [Kept; 2] = [
+pub const GO: &[Kept] = &[
     go(
         "go_prints_a_line.exe",
         "crates/carrick-conformance-nt/fixtures/go_prints_a_line",
@@ -1171,7 +1171,7 @@ pub const GO: [Kept; 2] = [
 ];
 /// Every file that has a line in the list.
 pub fn every_file() -> impl Iterator<Item = &'static Kept> {
-    ALL.iter().chain(&GO)
+    ALL.iter().chain(GO)
 }
 
 const TARGET: &str = "x86_64-pc-windows-msvc";

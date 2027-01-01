@@ -1,4 +1,4 @@
-//! The tables for code that a program has written itself, as the kernel keeps them. What a program for Windows sees of them, `windows.rs` compares with real Windows.
+//! The tables for code that a program has written itself, as the kernel keeps them. What a program for Windows sees of them, `windows/` compares with real Windows.
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 mod common;
 #[macro_use]

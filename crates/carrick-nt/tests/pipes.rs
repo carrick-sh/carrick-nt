@@ -1,5 +1,5 @@
 //! A program's own pipes, as the kernel has them: a cancel, a suspended thread, a kill, and what is left behind. What a program for Windows sees of them,
-//! `windows.rs` compares with real Windows. Which orders there are, `pipes/model.rs` in `carrick-guest-nt` goes through.
+//! `windows/` compares with real Windows. Which orders there are, `pipes/model.rs` in `carrick-guest-nt` goes through.
 //!
 //! The answers are those of real Windows in `pipe_stops.json` and `pipe_cancels.json`. Their programs can't run here: they also ask for something that
 //! nobody has written.

@@ -1,4 +1,4 @@
-//! The memory of the environment's lists in our `kernel32`. What a program sees of its words is in `windows.rs`.
+//! The memory of the environment's lists in our `kernel32`. What a program sees of its words is in `windows/`.
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 mod common;
 use carrick::How;
