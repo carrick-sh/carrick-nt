@@ -944,6 +944,13 @@ pub const COPY_RULES: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/copy_rules",
     kind: Kind::Program,
 };
+/// Who hears of what in a folder (`ReadDirectoryChangesW`): each change of a file, a folder and what is below, how the news lie in the buffer, buffers that are too small, and how a read ends if it's
+/// taken back, its handle is closed or the folder itself goes.
+pub const FOLDER_CHANGES: Kept = Kept {
+    file: "folder_changes.exe",
+    package: "crates/carrick-conformance-nt/fixtures/folder_changes",
+    kind: Kind::Program,
+};
 /// The rest of what a program can want of names and addresses where nothing goes over a network: how an address may be written, which service has which port,
 /// and which name and service belong to an address.
 pub const HOST_NAMES: Kept = Kept {
@@ -951,7 +958,8 @@ pub const HOST_NAMES: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/host_names",
     kind: Kind::Program,
 };
-pub const ALL: [Kept; 140] = [
+pub const ALL: [Kept; 141] = [
+    FOLDER_CHANGES,
     COPY_RULES,
     HOST_NAMES,
     TIME_RULES,
