@@ -2,11 +2,11 @@
 use super::Recording;
 use carrick_nt_abi::Win32Error;
 use carrick_nt_user::socket_rules::{
-    Arrive, Ends, Going, Left, Linger, News, Port, Reads, Sends, Side, closes, error, has_room,
-    hears, outlives_its_thread, status,
+    Arrive, Ends, Going, Left, Linger, News, Port, Reads, Sends, Side, closes, error, hears,
+    outlives_its_thread, status,
 };
 
-/// From here on a side takes no send. The number is the test's own.
+/// The test plays the core, and takes each send whole as long as a side holds less than this. The number is its own, and so is the rule.
 const LIMIT: usize = 1 << 16;
 /// After so many sends of that size a side has to be full.
 const MANY: usize = 16;
@@ -156,7 +156,7 @@ impl Pair {
     }
     fn room_for(&self, who: Who) -> Left {
         let held = self.come[who.beside() as usize].len();
-        has_room(held as u64, LIMIT as u64)
+        left(held < LIMIT)
     }
     fn sends(&mut self, who: Who) -> Result<Sends, Win32Error> {
         let room = match self.waiting(who, Going::Send) {
@@ -168,7 +168,7 @@ impl Pair {
     fn send(&mut self, who: Who, bytes: &[u8]) -> String {
         match self.sends(who) {
             Err(why) => self.refused(why),
-            Ok(Sends::All) => {
+            Ok(Sends::Goes) => {
                 self.begins(who, Going::Send, 0, Done::Count(bytes.len()));
                 self.arrives(who.beside(), bytes);
                 format!("1 error 0 count {}", number(bytes.len()))
@@ -183,7 +183,7 @@ impl Pair {
     /// `None` if it would wait.
     fn plain_send(&mut self, who: Who, bytes: &[u8]) -> Option<usize> {
         match self.sends(who).expect("the connection is there") {
-            Sends::All => {
+            Sends::Goes => {
                 self.arrives(who.beside(), bytes);
                 Some(bytes.len())
             }

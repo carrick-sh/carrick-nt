@@ -326,8 +326,8 @@ carrick_wire::mistakes! {
     ACloseWaitsForNobody => ["carrick-nt-user bytes::a_connection_goes_as_on_windows" says "then error 10054"];
     /// A socket goes with bytes that nobody has read, and the other side never learns it.
     UnreadBytesAreNoBreak => ["carrick-nt-user bytes::a_connection_goes_as_on_windows" says "the read: told true, 0 error 10054"];
-    /// Nobody reads, and every send is taken all the same.
-    ASideHoldsAnything => ["carrick-nt-user bytes::a_connection_goes_as_on_windows" says "nobody reads, and every send is taken"];
+    /// A listener has gone and its connections haven't, and nobody can have its port.
+    AConnectionKeepsThePort => ["carrick-nt-user meets::sockets_meet_as_on_windows" says "a new socket for the same port: true"];
     /// The other side breaks off, and what it had sent can still be read.
     ABreakLeavesTheBytes => ["carrick-nt-user bytes::a_connection_goes_as_on_windows" says "5 bytes come, and nobody reads"];
     /// The other side has closed, and every send there goes well.

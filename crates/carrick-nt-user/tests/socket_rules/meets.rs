@@ -207,7 +207,7 @@ fn somebody_comes(all: &mut Recording) {
         "the other's address: 0 error 0, it is number",
         "says who is next",
     );
-    // He has closed and nothing more, so he is accepted, and reads the end.
+    // The other side has closed and nothing more, so the connection is accepted, and a read hears the end.
     let mut side = Side::NEW;
     side.is_told(News::HasClosed);
     assert_eq!(side.reads(Left::Nothing), Ok(Reads::TheEnd));
@@ -314,13 +314,11 @@ fn somebody_goes(all: &mut Recording) {
     let waits = format!("  one that nobody has accepted reads: {}", begins(waits));
     let hears = over(Going::Read, Err(Ends::NobodyAccepted));
     let hears = format!("  closed, and that read: {hears}");
-    assert_eq!(side.sends(Left::Some), Ok(Sends::All));
+    let beside = stand_beside(Meets::Accepted).map(|()| Stands::Bound);
+    assert_eq!(side.sends(Left::Some), Ok(Sends::Goes));
     assert_eq!(side.reads(Left::Some), Ok(Reads::Bytes));
     all.says(
-        &[(
-            "a new socket for the same port",
-            "is bound beside a connection, and the core doesn't ask about those",
-        )],
+        &[],
         &[
             "the listener goes, one is accepted, two aren't".to_owned(),
             waits.clone(),
@@ -333,6 +331,7 @@ fn somebody_goes(all: &mut Recording) {
                 over(Going::Send, Ok(1))
             ),
             format!("    the accepted one reads: {}", over(Going::Read, Ok(1))),
+            format!("  a new socket for the same port: {}", says(beside)),
             format!("  somebody comes to that port: {}", came(Finds::Nobody)),
         ],
     );

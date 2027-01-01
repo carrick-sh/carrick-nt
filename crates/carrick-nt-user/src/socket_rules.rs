@@ -1,7 +1,9 @@
 //! What sockets may do, and what each side of a connection hears (`socket_meets.json`, `socket_bytes.json`). **Nobody calls this yet.** A socket in our kernel will ask, in the hold in which it looks at what is there.
 //!
-//! These are decisions and nothing more: who waits, who wakes whom, where bytes lie and how many there may be is the core's. Whether the end of an operation brings a packet is decided where it is for pipes.
+//! These are decisions and nothing more: who waits, who wakes whom, where bytes lie and how many there may be is the core's. That's also how much of a send goes in. Whether the end of an operation brings a packet is decided where it is for pipes.
 //! Linux has rules of its own for the same ports and connections, so the core says what is there, and this says what it means for a program of Windows.
+//!
+//! **Different on purpose:** a cancelled send will say how much of it is in. Windows says none, and bytes of it arrive all the same.
 //!
 //! What nobody has asked Windows isn't a case here, or its comment says so.
 use carrick_nt_abi::{NtStatus, Win32Error};
@@ -18,17 +20,25 @@ pub enum Meets {
     AllBesideAll,
     /// One is for IPv4 and the other one for IPv6.
     AnotherFamily,
+    /// The one that is there is a connection that came to a listener, so it has the listener's address. Our side lets everything stand beside one: once the listener has gone, a new socket can have the
+    /// address.
+    Accepted,
 }
 /// Whether our side lets the two stand beside each other. **The other side has to say yes too:** if its program is one of Linux, the rule of Linux answers for it, and a `bind` holds only with both.
-///
-/// A connection that came to a listener has the listener's address and port, and holds neither: once the listener has gone, a new socket can have them. So the core doesn't ask about connections that were accepted.
 pub fn stand_beside(how: Meets) -> Result<(), Win32Error> {
     match how {
         Meets::TheSame if !wrong!(TwoHaveOneAddress) => Err(Win32Error::SOCKETS_ADDRESS_IN_USE),
         Meets::AllBesideOne if wrong!(AllAddressesAreEachOfThem) => {
             Err(Win32Error::SOCKETS_ADDRESS_IN_USE)
         }
-        Meets::TheSame | Meets::AllBesideOne | Meets::AllBesideAll | Meets::AnotherFamily => Ok(()),
+        Meets::Accepted if wrong!(AConnectionKeepsThePort) => {
+            Err(Win32Error::SOCKETS_ADDRESS_IN_USE)
+        }
+        Meets::TheSame
+        | Meets::AllBesideOne
+        | Meets::AllBesideAll
+        | Meets::AnotherFamily
+        | Meets::Accepted => Ok(()),
     }
 }
 /// Whether an address is of the socket's own family.
@@ -140,7 +150,7 @@ pub fn queue(wanted: i32) -> u32 {
     };
     u32::try_from(wanted).unwrap_or(0).clamp(1, longest)
 }
-/// Whom somebody finds who comes to an address.
+/// What a connect finds at an address.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Finds {
     /// There is a listener, and its queue has room.
@@ -150,7 +160,7 @@ pub enum Finds {
     /// Nobody listens there.
     Nobody,
 }
-/// Whether he has a connection, which is at once, or why not. Nobody waits for room.
+/// Whether it has a connection, which is at once, or why not. Nobody waits for room.
 pub fn comes(finds: Finds) -> Result<(), Ends> {
     match finds {
         Finds::Room => Ok(()),
@@ -272,19 +282,6 @@ pub fn closes(waits: Left, unread: Left, linger: Linger) -> News {
         News::HasClosed
     }
 }
-/// The bytes that a side holds for the other one until that one reads.
-///
-/// **A send is taken whole or not at all.** The limit is looked at before it and not for it, so a side can hold one send more than the limit. Whoever gives a limit to a send has to count that.
-///
-/// Bare: counts of bytes: what is held already, and from where on nothing more is taken.
-pub fn has_room(held: u64, limit: u64) -> Left {
-    if held < limit || wrong!(ASideHoldsAnything) {
-        Left::Some
-    } else {
-        Left::Nothing
-    }
-}
-
 /// What the other side of a connection has done, for as long as this one remembers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Theirs {
@@ -321,8 +318,8 @@ pub enum Reads {
 /// What a send hears at once.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Sends {
-    /// All of it is taken, however long it is. 0 bytes wake nobody.
-    All,
+    /// There is room, and it goes in. How much of it does at once is the core's. 0 bytes wake nobody.
+    Goes,
     /// There is no room. Without a record that's [`Win32Error::SOCKETS_WOULD_WAIT`].
     Waits,
 }
@@ -355,7 +352,7 @@ impl Side {
             (Theirs::HasShut | Theirs::HasClosed, Left::Nothing) => Ok(Reads::TheEnd),
         }
     }
-    /// A send begins. [`has_room`] says whether there is room. If others wait for some already, there is none.
+    /// A send begins. `room` is what the core says. If others wait for some already, there is none.
     ///
     /// The first one after the other side's close goes well, and nobody will ever read it.
     pub fn sends(&mut self, room: Left) -> Result<Sends, Win32Error> {
@@ -367,10 +364,10 @@ impl Side {
             Theirs::HasGone if !wrong!(NobodyMissesABrokenEnd) => Err(Win32Error::SOCKETS_ABORTED),
             Theirs::HasClosed | Theirs::HasGone => {
                 self.theirs = Theirs::HasGone;
-                Ok(Sends::All)
+                Ok(Sends::Goes)
             }
             Theirs::IsThere | Theirs::HasShut => Ok(match room {
-                Left::Some => Sends::All,
+                Left::Some => Sends::Goes,
                 Left::Nothing => Sends::Waits,
             }),
         }
