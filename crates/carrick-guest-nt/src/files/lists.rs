@@ -422,23 +422,19 @@ fn names(
         let got = from.get(&mut cx.at, &cx.me, &Racy::of(&mut all));
         got.expect("it's there")
     }
-    let number = |at: usize| {
-        let its = all[at..at + 4].try_into().expect("four bytes");
-        u32::from_le_bytes(its) as usize
-    };
-    let mut names = Vec::new();
-    let mut at = 0;
-    while at < all.len() {
-        let (from, len) = (at + Lists::PLAIN.name_at(), number(at + 60));
-        let units = all[from..from + len].chunks(2);
-        let units: Vec<_> = units
-            .map(|its| u16::from_le_bytes([its[0], its[1]]))
-            .collect();
+    let (mut names, mut at) = (Vec::new(), 0);
+    while let Some(mut from) = Cursor::starting(&all, at) {
+        let (Some(entry), Some(end)) = (from.take::<Entry>(), from.take::<EntryEnd>()) else {
+            break;
+        };
+        let letters = from.bytes(index(end.name_len.into())).expect("a name");
+        let mut letters = Cursor::new(letters);
+        let units: Vec<u16> = iter::from_fn(|| letters.take()).collect();
         names.push(String::from_utf16(&units).expect("a test's own"));
-        match number(at) {
-            0 => break,
-            next => at += next,
+        if entry.next == 0 {
+            break;
         }
+        at += index(entry.next.into())
     }
     Ok(names)
 }

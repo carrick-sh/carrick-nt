@@ -48,7 +48,6 @@ const IN_ONE_STRETCH: u32 = 100;
 const BYTES_IN_ONE_STRETCH: usize = 2 << 20;
 
 /// Where the next read of a file begins, or how much of a folder's list has come.
-///
 #[derive(Clone, Copy, Default)]
 struct Place {
     /// Bare: a count of bytes, or of what a list has.
