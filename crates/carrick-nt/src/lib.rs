@@ -57,10 +57,10 @@ pub mod mistakes;
 pub use carrick_guest_nt::NT;
 pub use carrick_nt_abi::{BadName, MachineName};
 pub use carrick_pe_loader::Limit;
+pub use carrick_pe_loader::gaps::{IfMissing, MissingFunction};
 pub use folder::{BadPath, Folder};
 pub use launch::{Laid, launch_of, launch_with};
 pub use layout::{BadProgram, Parameters, Program};
-pub use libraries::{IfMissing, MissingFunction};
 #[cfg(test)]
 #[path = "../tests/small/mod.rs"]
 mod small;

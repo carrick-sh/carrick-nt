@@ -34,7 +34,7 @@ such as the network, another program or a file that changes. Any other program f
 | `carrick-nt-payload` | What the host sends to the kernel: the program's memory, as a list of parts. Their bytes are in a file that comes along |
 | `carrick-guest-nt` | The personality. It runs in the kernel |
 | `carrick-kernel-both` | The kernel file that knows Linux and Windows programs |
-| `carrick-pe-loader`, `carrick-nt-abi` | Program files, and Windows' numbers and records |
+| `carrick-pe-loader`, `carrick-nt-abi` | Program files, which others they need, and Windows' numbers and records |
 | `carrick-ntdll`, `carrick-kernel32`, `carrick-kernelbase`, `carrick-bcryptprimitives`, `carrick-ws2-32`, `carrick-user32`, `carrick-advapi32`, `carrick-winmm`, `carrick-iphlpapi`, `carrick-crypt32`, `carrick-dbghelp` | Our own libraries |
 | `carrick-nt-user` | What those know that needs no kernel, tested on Linux. So far: who is asked about an exception, what a failed instruction was, which slots for thread-local data a program has, where a thread's own data lies, how a library and a function are found by their names, and the words for an error |
 | `carrick-conformance-nt` | The programs, what real Windows did with them, and how to compare |

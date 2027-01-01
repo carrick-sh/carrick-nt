@@ -1,6 +1,6 @@
 # How a program would load a library from a file
 
-A plan, from 2026-12-29. **What is built:** the host reads the files that a program names and lays them out (`carrick-nt/src/libraries.rs`). Their entry
+A plan, from 2026-12-29. **What is built:** the host reads the files that a program names and lays them out (`carrick-nt/src/layout.rs`). Which files those are, and their order, is in `carrick-pe-loader/src/needs.rs`, without anything of a host. Their entry
 points and the functions of their `.tls` lists are called (`carrick-ntdll/src/own_data.rs`), and each thread has the data of each file. The other parts are plans. What Windows does is from its recordings (`entry_points.json`) or from Microsoft's pages, listed at the end.
 Where neither has the answer, it says that nobody has asked.
 

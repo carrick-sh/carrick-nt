@@ -6,10 +6,7 @@ use crate::{
     Folder, Limit,
     folder::Folders,
     launch::{Laid, Parts, Shared, fits, list},
-    libraries::{
-        Gaps, IfMissing, Installed, Libraries, MISSING_AT, MissingFunction, Needs, OURS, OrMissing,
-        cut,
-    },
+    libraries::{MISSING_AT, MORE_AT, OURS},
 };
 use carrick::LaunchSpec;
 use carrick_arch::{PAGE, Pages, Rights, UserVa, VaRange};
@@ -23,6 +20,8 @@ use carrick_nt_user::{AboveStack, Block, Line, REGION as HEAP_LEN, Told, large_n
 use carrick_pe_loader::{
     ExportProvider, ImportError, ImportSymbolRef, Left, MappingError, MappingPlan, PageProtection,
     PeError, PeHeaders, PeLoader, VirtualAddress, Wanted,
+    gaps::{Gaps, IfMissing, Libraries, MissingFunction, OrMissing, cut},
+    needs::{Installed, Needs},
 };
 use carrick_wire::{bytes_of, wrong};
 use std::{
@@ -132,8 +131,8 @@ impl Program {
         if_missing: IfMissing,
     ) -> Result<Program, BadProgram> {
         let its = Installed::of(path, files)?;
-        let mut gaps = Gaps::new(if_missing);
-        let needs = its.needs(&mut gaps)?;
+        let mut gaps = Gaps::new(if_missing, VirtualAddress::new(MISSING_AT));
+        let needs = its.needs(&mut gaps, MORE_AT)?;
         Program::of(its.file, &needs, files, Some(path.into()), gaps)
     }
     /// Those functions that its files name and nobody has, each once. It's empty unless the program may start without them ([`IfMissing::EndsWhenCalled`]).
@@ -680,13 +679,13 @@ fn laid_out(
             loaded(its.file, Wanted::Program, numbers, &plan)?,
             format!("{folder}{}", its.name),
         ));
-        libraries.ours(its)?
+        libraries.ours(its.name, its.file, VirtualAddress::new(its.at))?
     }
     // They can name each other, so all are known before the first is laid out.
     for its in more {
         libraries
             .found(its)
-            .map_err(|why| why.of_library(&its.name))?
+            .map_err(|why| BadProgram::from(why).of_library(&its.name))?
     }
     libraries.lacks(&gaps);
     let theirs = &OrMissing(&libraries, &gaps);
@@ -1049,7 +1048,7 @@ fn lay_out<'f, P: ExportProvider>(
 /// Only for a test: each of these is laid out, and nothing comes of it.
 #[cfg(test)]
 pub(crate) fn looks_at(
-    more: &[crate::libraries::Found<'_>],
+    more: &[carrick_pe_loader::needs::Found<'_>],
     libraries: &Libraries,
 ) -> Result<(), BadProgram> {
     more.iter().try_for_each(|its| {

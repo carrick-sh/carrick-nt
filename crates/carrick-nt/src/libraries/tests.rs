@@ -1,6 +1,11 @@
 use super::*;
 use crate::small::{Does, ENTERS, LEAVES, LIBRARY, Offers, SAYS, Small, Wants, library, program};
-use crate::{Parameters, Program};
+use crate::{IfMissing, MissingFunction, Parameters, Program};
+use carrick_pe_loader::{
+    Limit,
+    gaps::{Gaps, Libraries},
+    needs::Installed,
+};
 
 const RETURNS: &[Does] = &[ENTERS, LEAVES];
 const AT: &str = r"C:\app\p.exe";
@@ -22,7 +27,7 @@ fn starts(all: &[(&str, Vec<u8>)]) -> Result<(), BadProgram> {
 }
 fn paths(all: &[(&str, Vec<u8>)]) -> Result<Vec<String>, BadProgram> {
     let files = drive(all);
-    let its = Installed::of(AT, &files)?.needs(&mut Gaps::default())?;
+    let its = Installed::of(AT, &files)?.needs(&mut Gaps::default(), MORE_AT)?;
     Ok(its.all.into_iter().map(|its| its.path).collect())
 }
 /// `carrick_a.dll`, with something wrong in it.
@@ -487,7 +492,7 @@ fn any_changed_byte_of_a_library_has_an_answer() {
             let files = drive(&[("app/p.exe", own.clone()), ("app/carrick_a.dll", a.clone())]);
             let answer = || {
                 let its = Installed::of(AT, &files)?;
-                let more = its.needs(&mut Gaps::default())?.all;
+                let more = its.needs(&mut Gaps::default(), MORE_AT)?.all;
                 let mut libraries = Libraries::default();
                 more.iter().try_for_each(|its| libraries.found(its))?;
                 crate::layout::looks_at(&more, &libraries)
