@@ -124,6 +124,8 @@ pub const THREAD: u64 = 0x4_0000;
 macro_rules! code {
     ($name:ident, $($line:expr),+ $(,)?) => {
         ::std::arch::global_asm!(
+            // Its own `.balign` lines count from here, wherever the compiler puts the text.
+            ".balign 16",
             concat!(".globl ", stringify!($name), "_begins\n", stringify!($name), "_begins:"),
             $($line,)+
             concat!(".globl ", stringify!($name), "_ends\n", stringify!($name), "_ends:"),
@@ -136,6 +138,7 @@ macro_rules! code {
                 static ENDS: u8;
             }
             let (begins, ends) = (&raw const BEGINS, &raw const ENDS);
+            assert!(begins.cast::<u128>().is_aligned(), "its `.balign` lines mean something else");
             // SAFETY: both labels are in the text above, one behind the other.
             #[expect(clippy::disallowed_methods, reason = "the assembler's bytes have no other type")]
             unsafe { std::slice::from_raw_parts(begins, ends.offset_from_unsigned(begins)) }
