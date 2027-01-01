@@ -13,7 +13,11 @@ workspace = true
 name = "carrick-nt-mistakes"
 test = false
 
+[dependencies]
+carrick-wire.workspace = true
+
 [target.'cfg(carrick_planted)'.dependencies]
+carrick-bare.workspace = true
 carrick-built-files.workspace = true
 carrick-conformance-nt = { path = "../carrick-conformance-nt" }
 carrick-guest-nt.workspace = true
@@ -23,4 +27,3 @@ carrick-nt-payload.workspace = true
 carrick-nt-programs.workspace = true
 carrick-nt-user.workspace = true
 carrick-pe-loader.workspace = true
-carrick-wire.workspace = true
