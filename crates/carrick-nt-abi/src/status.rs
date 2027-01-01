@@ -262,6 +262,9 @@ impl NtStatus {
     /// STATUS_NOT_SUPPORTED (0xC00000BB): a flag that nobody knows.
     pub const STATUS_NOT_SUPPORTED: Self = Self(0xC000_00BB);
 
+    /// STATUS_INVALID_USER_BUFFER (0xC00000E8): some of the program's bytes aren't there.
+    pub const STATUS_INVALID_USER_BUFFER: Self = Self(0xC000_00E8);
+
     /// STATUS_DIRECTORY_NOT_EMPTY (0xC0000101).
     pub const STATUS_DIRECTORY_NOT_EMPTY: Self = Self(0xC000_0101);
 

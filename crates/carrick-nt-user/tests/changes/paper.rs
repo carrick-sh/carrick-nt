@@ -6,10 +6,10 @@ use carrick_nt_abi::{
 use carrick_nt_user::{
     Claim, FileAsked, FileDone, Openers, Opening, There,
     changes::{
-        self, Action, Another, Begins, Below, By, ByThisName, Called, Comes, Copies, Deletes,
-        Event, Happens, Its, Keeps, Kept, Kinds, Leaves, Mapped, Name, New, NewsLen, Old, Others,
-        ReadEnds, Renamed, Renames, SetTimes, Sets, Stands, Times, To, Unsaved, Watches, What,
-        Whole,
+        self, Action, Another, Begins, Below, By, ByThisName, Called, Came, Comes, Copies, Deletes,
+        Event, FilePlace, Happens, Its, Keeps, Kept, Kinds, Leaves, Mapped, Name, New, NewsLen,
+        Old, Others, ReadEnds, Renamed, Renames, SaidPlace, SetTimes, Sets, Stands, Times, To,
+        Unsaved, Waits, Watches, What, Whole, Writes,
     },
     opens_again,
 };
@@ -42,6 +42,23 @@ pub fn error(status: NtStatus) -> u32 {
     }
     Win32Error::of(status).map_or(0, Win32Error::as_u32)
 }
+fn index(nr: u64) -> usize {
+    usize::try_from(nr).expect("a small file")
+}
+/// What a program wants to write: so many bytes, and those of them that get into the file.
+#[derive(Clone, Copy)]
+pub struct Buffer<'a> {
+    pub asked: usize,
+    pub bytes: &'a [u8],
+}
+impl Buffer<'_> {
+    pub fn whole(bytes: &[u8]) -> Buffer<'_> {
+        Buffer {
+            asked: bytes.len(),
+            bytes,
+        }
+    }
+}
 pub fn status(its: Result<(), NtStatus>) -> NtStatus {
     its.err().unwrap_or(NtStatus::STATUS_SUCCESS)
 }
@@ -67,10 +84,19 @@ struct File {
     is_folder: bool,
     marks: FileMarks,
     times: Times,
-    len: FileLen,
+    bytes: Vec<u8>,
     openers: Openers,
     /// Sections and views.
     maps: usize,
+}
+impl File {
+    fn len(&self) -> FileLen {
+        FileLen(self.bytes.len() as u64)
+    }
+    /// Shorter, or longer with zeros.
+    fn is_so_long(&mut self, FileLen(len): FileLen) {
+        self.bytes.resize(index(len), 0)
+    }
 }
 struct Named {
     file: FileNr,
@@ -87,8 +113,9 @@ struct Open {
     leaves: Leaves,
     keeps: Keeps,
     is_unsaved: bool,
-    /// Where its next read begins.
-    place: u64,
+    waits: Waits,
+    /// Where its next read or write begins.
+    place: FilePlace,
     /// Handles for this one open, in all programs.
     copies: usize,
 }
@@ -407,7 +434,7 @@ impl Sheet {
                 }
                 let empties = done != FileDone::Opened;
                 if empties {
-                    changes::cuts(FileLen(0), self.files[file.0].len, self.mapped(file))?;
+                    changes::cuts(FileLen(0), self.files[file.0].len(), self.mapped(file))?;
                     self.file(file).openers.let_it_be_emptied()?
                 }
                 if let Some(claim) = claim {
@@ -416,7 +443,7 @@ impl Sheet {
                 if empties {
                     let its = self.file(file);
                     its.marks = changes::written_over(its.marks, asked);
-                    its.len = FileLen(0);
+                    its.is_so_long(FileLen(0));
                     self.happens(file, Event::HasALength, None);
                     self.says(Happens::Changes(OF_BYTES), &self.at(name), None, None)
                 }
@@ -442,7 +469,7 @@ impl Sheet {
                     is_folder,
                     marks,
                     times,
-                    len: FileLen(0),
+                    bytes: Vec::new(),
                     openers,
                     maps: 0,
                 });
@@ -461,7 +488,12 @@ impl Sheet {
             },
             keeps: Keeps::default(),
             is_unsaved: false,
-            place: 0,
+            waits: if asked.options.has(OpenOptions::WAITS) {
+                Waits::Yes
+            } else {
+                Waits::No
+            },
+            place: FilePlace(0),
             copies: 1,
         });
         Ok((self.opens.len() - 1, done))
@@ -659,7 +691,7 @@ impl Default for Paper {
             is_folder: true,
             marks: FileMarks::FOLDER,
             times,
-            len: FileLen(0),
+            bytes: Vec::new(),
             openers: Openers::default(),
             maps: 0,
         });
@@ -729,7 +761,8 @@ impl Paper {
             leaves: Leaves::AsItIs,
             keeps: Keeps::default(),
             is_unsaved: false,
-            place: 0,
+            waits: Waits::Yes,
+            place: FilePlace(0),
             copies: 1,
         });
         Handle {
@@ -992,7 +1025,7 @@ impl Handle {
         (names, u32::from(sheet.names[name.0].is != Name::There))
     }
     pub fn len(&self) -> u64 {
-        self.file(|file| file.len.0)
+        self.file(|file| file.len().0)
     }
     /// `ReOpenFile`.
     pub fn again(&self, rights: u32, shares: u32, flags: u32) -> Result<Handle, u32> {
@@ -1016,46 +1049,123 @@ impl Handle {
     pub fn reads(&self) -> u32 {
         why(self.needs(FileRights::READ))
     }
-    /// The next byte of a file that has `hello` in it. `None` at its end.
+    /// The next byte. `None` at the file's end.
     pub fn reads_on(&self) -> Result<Option<char>, u32> {
+        let its = self.reads_from(None, 1)?;
+        Ok(its.first().copied().map(char::from))
+    }
+    /// So many bytes from the handle's place or from another one, and fewer at the end. Then the handle is behind them.
+    pub fn reads_from(&self, from: Option<FilePlace>, count: usize) -> Result<Vec<u8>, u32> {
         match self.reads() {
             0 => {}
             error => return Err(error),
         }
-        let mut sheet = self.paper.0.borrow_mut();
-        let place = &mut sheet.opens[self.nr].place;
-        let nth = usize::try_from(*place).expect("a short file");
-        let its = "hello".chars().nth(nth);
-        *place += u64::from(its.is_some());
-        Ok(its)
+        let from = index(from.unwrap_or(self.place()).0);
+        let bytes: Vec<u8> = self.file(|file| {
+            let its = file.bytes.iter().skip(from).take(count);
+            its.copied().collect()
+        });
+        if !bytes.is_empty() {
+            self.goes_to(FilePlace((from + bytes.len()) as u64))
+        }
+        Ok(bytes)
     }
     /// So many bytes at the beginning.
     pub fn writes(&self, bytes: u64) -> u32 {
         self.writes_at(0, bytes)
     }
-    pub fn writes_at(&self, from: u64, bytes: u64) -> u32 {
-        if let Err(status) = self.needs(FileRights::WRITE) {
-            return error(status);
+    pub fn writes_at(&self, from: u64, count: u64) -> u32 {
+        let bytes: Vec<u8> = b"hello"
+            .iter()
+            .copied()
+            .cycle()
+            .take(index(count))
+            .collect();
+        let place = SaidPlace(i64::try_from(from).expect("a small place"));
+        why(self
+            .writes_these(Buffer::whole(&bytes), Some(place))
+            .map(drop))
+    }
+    /// `WriteFile`, with a place or without one. It says how many bytes are in.
+    pub fn writes_these(
+        &self,
+        what: Buffer<'_>,
+        says: Option<SaidPlace>,
+    ) -> Result<usize, NtStatus> {
+        let goes = self.may_write(what.asked, says)?;
+        self.does(goes, what)
+    }
+    /// The first half of a write: where it goes. Somebody else can write before the second one.
+    pub fn may_write(&self, count: usize, says: Option<SaidPlace>) -> Result<Writes, NtStatus> {
+        let sheet = self.paper.0.borrow();
+        let Open { rights, waits, .. } = sheet.opens[self.nr];
+        Writes::of(rights, waits, says, FileLen(count as u64))
+    }
+    /// The second half. All of it is one turn.
+    pub fn does(&self, goes: Writes, what: Buffer<'_>) -> Result<usize, NtStatus> {
+        let end = self.len();
+        let Open { place, waits, .. } = self.paper.0.borrow().opens[self.nr];
+        let FilePlace(from) = match goes {
+            Writes::Nothing => {
+                self.happens(Event::Wrote(FileLen(0)));
+                return Ok(0);
+            }
+            Writes::AtTheHandle => place,
+            Writes::At(place) => place,
+            Writes::AtTheEnd => FilePlace(end),
+        };
+        let behind = from + what.bytes.len() as u64;
+        self.file(|file| {
+            file.is_so_long(FileLen(end.max(behind)));
+            file.bytes[index(from)..index(behind)].copy_from_slice(what.bytes)
+        });
+        let came = if what.bytes.len() == what.asked {
+            Came::Whole
+        } else {
+            Came::InPart
+        };
+        let goes_to = changes::written(waits, came, FilePlace(behind));
+        // In the same turn.
+        let goes_to = goes_to.inspect_err(|_| self.file(|file| file.is_so_long(FileLen(end))))?;
+        if let Some(place) = goes_to {
+            self.goes_to(place)
         }
-        self.happens(Event::Wrote(FileLen(bytes)));
-        if bytes > 0 {
-            self.file(|file| file.len = file.len.max(FileLen(from + bytes)));
+        self.happens(Event::Wrote(FileLen(what.bytes.len() as u64)));
+        if !what.bytes.is_empty() {
             self.says(OF_BYTES)
         }
-        0
+        Ok(what.bytes.len())
     }
     /// `SetEndOfFile` and `FileEndOfFileInfo`.
     pub fn has_length(&self, len: u64) -> u32 {
-        why(self.cut(FileLen(len), Event::HasALength))
+        why(self.is_cut(FileLen(len)))
+    }
+    /// The same, as `NtSetInformationFile` says it.
+    pub fn is_cut(&self, len: FileLen) -> Result<(), NtStatus> {
+        self.may_set(20, 8)?;
+        self.cut(changes::new_length(len)?, Event::HasALength)
+    }
+    /// `FlushFileBuffers`.
+    pub fn flushes(&self) -> u32 {
+        why(changes::may_flush(
+            self.paper.0.borrow().opens[self.nr].rights,
+        ))
+    }
+    /// Where the handle is, and `SetFilePointerEx`.
+    pub fn place(&self) -> FilePlace {
+        self.paper.0.borrow().opens[self.nr].place
+    }
+    pub fn goes_to(&self, place: FilePlace) {
+        self.paper.0.borrow_mut().opens[self.nr].place = place
     }
     fn cut(&self, len: FileLen, event: Event) -> Result<(), NtStatus> {
         self.may_set(20, 8)?;
         {
             let sheet = self.paper.0.borrow();
             let file = sheet.file_of(sheet.opens[self.nr].name);
-            changes::cuts(len, sheet.files[file.0].len, sheet.mapped(file))?
+            changes::cuts(len, sheet.files[file.0].len(), sheet.mapped(file))?
         }
-        self.file(|file| file.len = len);
+        self.file(|file| file.is_so_long(len));
         self.happens(event);
         self.says(OF_BYTES);
         Ok(())

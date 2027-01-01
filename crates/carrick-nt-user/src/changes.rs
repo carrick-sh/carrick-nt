@@ -1,4 +1,4 @@
-//! What may be done to a file and its name, and what it changes: names, deletes, times, marks and lengths (`rename_rules.json`, `delete_rules.json`, `time_rules.json`, `copy_rules.json`), and who hears of it (`folder_changes.json`).
+//! What may be done to a file and its name, and what it changes: names, deletes, times, marks, lengths and bytes (`rename_rules.json`, `delete_rules.json`, `time_rules.json`, `write_rules.json`, `copy_rules.json`), and who hears of it (`folder_changes.json`).
 //!
 //! **Decisions, and nothing else.** Nobody here has a folder, a list or a lock. Whoever has the files looks at one or two of them, puts what it has seen into a small value, and hears what has to
 //! be done, or the status. So the same rules hold for every kind of folder. `tests/changes` has one on paper that says each line of the recordings.
@@ -14,6 +14,7 @@ mod names;
 mod sets;
 mod times;
 mod watch;
+mod writes;
 
 pub use copies::{Copies, copies_from};
 pub use deletes::{Deletes, Its, Leaves, Name, Others, closes, goes_with_its_handle};
@@ -29,6 +30,7 @@ pub use watch::{
     Action, Called, Comes, Happens, Kept, Kinds, News, NewsLen, ReadEnds, Stands, To, Watches,
     Whole, says,
 };
+pub use writes::{Came, FilePlace, SaidPlace, Waits, Writes, may_flush, new_length, written};
 
 use carrick_nt_abi::FileMarks;
 
