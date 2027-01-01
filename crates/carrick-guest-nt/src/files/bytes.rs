@@ -22,8 +22,8 @@ use crate::door::probe;
 use carrick_files::{ChangeEnd, Gives, NewTimes, SyncLevel, WriteAt, WriteEnd, WriteTo};
 use carrick_nt_abi::FileLen;
 use carrick_nt_user::changes::{
-    Came, Event, FilePlace, Mapped, SaidPlace, Waits, What, Writes, cuts, may_flush, new_length,
-    touches, written,
+    Came, Event, FilePlace, Keeps, Mapped, SaidPlace, Waits, What, Writes, cuts, may_flush,
+    new_length, touches, written,
 };
 use carrick_sync::{Mutex, SizeL};
 
@@ -459,6 +459,12 @@ where
     let from = is_all_there(cx, what.buffer, len)?;
     let now = cx.kernel().now().wall;
     let times = touches(What::File, Event::Wrote(FileLen(len as u64))).times;
+    let keeps = file.keeps(&mut cx.at);
+    let times = if wrong!(AWriteForgetsWhatIsSet) {
+        times
+    } else {
+        keeps.of(times)
+    };
     let its = OneWrite {
         file,
         what: does,
@@ -493,14 +499,14 @@ pub(super) fn has_length<S: Sys>(
     cx: &mut Cx<'_, S>,
     mine: &Stops<S>,
     file: &Node<S>,
-    said: FileLen,
+    (said, keeps): (FileLen, Keeps),
 ) -> Result<(), Early>
 where
     <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
 {
     let FileLen(len) = new_length(said)?;
     let now = cx.kernel().now().wall;
-    let times = are(touches(What::File, Event::HasALength).times, now);
+    let times = are(keeps.of(touches(What::File, Event::HasALength).times), now);
     let mut refused = None;
     let done = mine.waits(cx, Until::default(), |cx, until| {
         let by = &us(&cx.me);

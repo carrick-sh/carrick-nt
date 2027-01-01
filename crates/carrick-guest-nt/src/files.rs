@@ -9,13 +9,13 @@ use crate::{
     mutexes::Session,
     nt::{NtProcess, NtThread},
     objects::{GoesAlong, HandleCount, Object, Room as HandleRoom},
-    opens::Which,
+    open_names::the_file,
     regs::{AskedRegs, Call, NtRegs},
     stops::{Over, Stops},
 };
 use carrick_arch::Arch;
 use carrick_files::{Attr, FileEnd, Finds, Kind, ListedEnd, Mark, Name, Node, ReadEnd};
-use carrick_kernel::Cx;
+use carrick_kernel::{Cx, Kernel};
 use carrick_mem::{AccessError, Pooled, Ref, Space, Sys, Transfer, UserRange};
 use carrick_nt_abi::{
     FileFacts, FileMarks, FileRights, FolderEntry, IoStatusBlock, Lists, NtHandle, NtServiceId,
@@ -23,7 +23,12 @@ use carrick_nt_abi::{
     file::{FOLDER, READ_ONLY},
 };
 use carrick_nt_payload::{DRIVE, Kept};
-use carrick_nt_user::{Claim, Comes, FileAsked, is_same_name, may_name};
+use carrick_nt_user::{
+    Claim, Comes, FileAsked,
+    changes::Keeps,
+    is_same_name, may_name,
+    open_names::{Empties, Entry as NameEntry, IsOpen, Meets, OpenNr, goes},
+};
 use carrick_sync::{At, Current, Drain, Ended, Law, Level, Locked, ObjectL, PositionL, Until};
 use carrick_wire::{Cursor, Racy, bytes_of, index, laid_out, low_half, record, sent, wrong};
 use core::{
@@ -38,13 +43,14 @@ mod bytes;
 #[cfg(test)]
 mod lists;
 mod made;
+mod renamed;
 mod sets;
 #[cfg(test)]
 mod tests;
 pub(crate) use asked::create;
 use bytes::{Place, Position};
 pub(crate) use bytes::{flush, moves, read, said_place, write};
-pub(crate) use made::{Folders, TheFolder};
+pub(crate) use made::{Folders, TheFolder, WHOSE};
 use made::{InMemory, Way, number, us};
 
 /// So many names are looked at before others get a turn, however many folders they are in.
@@ -86,8 +92,8 @@ enum Lies {
     Behind(Mark),
     /// Where the list has the file's number. In memory one look-up finds a name, and that doesn't say where it lies.
     ///
-    /// **This is true for as long as a file stays in its folder and has one name there.** Nobody can rename, link or delete anything yet. If a file has gone, nobody finds the number, and that is
-    /// an error. But it says nothing of a file that lies in another folder by then. So whoever builds a rename asks the core for the name of an open file instead, as is done for a folder.
+    /// **This is true for as long as a file stays in its folder and has one name there.** If it has gone, or lies in another folder by then, nobody finds the number, and that is an error. The core says of
+    /// a folder alone how it's called and where it lies, and of no file yet.
     ByItsNumber,
 }
 impl<S: Sys> Clone for Listed<S> {
@@ -100,7 +106,7 @@ impl<S: Sys> Clone for Listed<S> {
 }
 /// An open file or folder. **It's closed with its last handle, and not with its last use:** a read that is under way then goes on, and keeps nobody else away.
 ///
-/// Closing takes two steps. In the hold in which the last handle goes, the open is closed for good. Then it leaves the table in a hold of that. Nobody has both, and whoever is told "no" between
+/// Closing takes two steps. In the hold in which the last handle goes, the open is closed for good. Then it [leaves the table](Session::closes) in a hold of that. Nobody has both, and whoever is told "no" between
 /// them can't tell: `CloseHandle` hasn't come back.
 pub(crate) struct File<S: Sys> {
     node: Node<S>,
@@ -123,18 +129,35 @@ pub(crate) struct File<S: Sys> {
     /// `None` for a folder.
     listed: Option<Listed<S>>,
     next: Position<S>,
-    handles: Locked<HandleCount, ObjectL, S>,
-    /// What it does and shares, in the table of its session, for as long as it has a handle. `None` if it only asks.
-    counts: Option<(Which, Claim)>,
+    handles: Locked<Handles, ObjectL, S>,
+    /// The times that its handles leave alone, whatever they do. Another open of the same file has its own.
+    keeps: Locked<Keep, ObjectL, S>,
+    /// By which entry of its folder it was opened. `None` in an image, and for the root of a tree.
+    entry: Option<NameEntry>,
     session: Ref<Session<S>>,
+    /// It knows what time it is as a name goes.
+    kernel: &'static Kernel<S>,
     _taken: Taken<S>,
+}
+/// The handles of an open, and its place in the table of its session.
+struct Handles {
+    count: HandleCount,
+    /// For as long as there is a handle, and from a moment before the first one on.
+    open: Option<IsOpen>,
+}
+impl Law for Handles {
+    /// Nobody waits for it.
+    fn settle<L: Level>(&mut self, _: &mut At<'_, L>) {}
+}
+struct Keep(Keeps);
+impl Law for Keep {
+    /// Nobody waits for it.
+    fn settle<L: Level>(&mut self, _: &mut At<'_, L>) {}
 }
 impl<S: Sys> Pooled for File<S> {
     fn last(&mut self, at: &mut At<'_, Drain>) {
-        if wrong!(TheLastUseClosesAFile)
-            && self.handles.with(at, |its, _| *its) == HandleCount::Closed
-        {
-            self.leaves(at)
+        if wrong!(TheLastUseClosesAFile) {
+            self.closes(at)
         }
     }
 }
@@ -142,22 +165,35 @@ impl<S: Sys> File<S> {
     /// For each new handle, before it's there. It's refused if the last one has gone meanwhile.
     pub(crate) fn one_more<H: Level>(&self, at: &mut At<'_, H>) -> Result<(), NtStatus> {
         self.handles.with(at, |its, _| {
-            if *its != HandleCount::Closed && wrong!(ASecondHandleOfAFileCountsForNobody) {
-                *its = HandleCount::NEW
+            let count = &mut its.count;
+            if *count != HandleCount::Closed && wrong!(ASecondHandleOfAFileCountsForNobody) {
+                *count = HandleCount::NEW
             }
-            its.one_more()
+            count.one_more()
         })
     }
     /// For each handle that has gone.
-    pub(crate) fn one_less<H: Level>(&self, at: &mut At<'_, H>) {
-        let is_last = self.handles.with(at, |its, _| its.one_less());
+    pub(crate) fn one_less(&self, at: &mut At<'_, Drain>) {
+        let is_last = self.handles.with(at, |its, _| its.count.one_less());
         if is_last && !wrong!(TheLastUseClosesAFile) {
-            self.leaves(at)
+            self.closes(at)
         }
     }
-    fn leaves<H: Level>(&self, at: &mut At<'_, H>) {
-        if let Some((which, claim)) = self.counts {
-            self.session.leaves(at, which, claim)
+    fn keeps<H: Level>(&self, at: &mut At<'_, H>) -> Keeps {
+        self.keeps.with(at, |its, _| its.0)
+    }
+    /// `None` once its last handle has gone.
+    fn open<H: Level>(&self, at: &mut At<'_, H>) -> Option<OpenNr> {
+        (self.handles).with(at, |its, _| its.open.as_ref().map(IsOpen::nr))
+    }
+    /// It's in the table, and gets its first handle next.
+    fn comes_in<H: Level>(&self, at: &mut At<'_, H>, open: IsOpen) {
+        self.handles.with(at, |its, _| its.open = Some(open))
+    }
+    fn closes(&self, at: &mut At<'_, Drain>) {
+        if let Some(open) = self.handles.with(at, |its, _| its.open.take()) {
+            let stamps = made::a_name_goes(self.kernel.now().wall);
+            self.session.closes(at, &self.node, open, stamps)
         }
     }
     /// Whether a read is done when it comes back.
@@ -380,6 +416,10 @@ struct Here<S: Sys> {
     is_the_drive: bool,
     path: PathOf,
     listed: Option<Listed<S>>,
+    /// As in [`File`].
+    entry: Option<NameEntry>,
+    /// It's what this open has, and no step has been made.
+    again: Option<OpenNr>,
     /// The folder in memory, for the step that goes down from the drive.
     memory: Option<InMemory<S>>,
     /// Bare: how many names this call has looked at.
@@ -429,6 +469,8 @@ where
     here.attr = about(cx, mine, &here.node)?;
     let is_folder = here.attr.kind == Kind::Folder;
     here.listed = (!is_folder).then_some(Listed { above, place });
+    here.entry = None;
+    here.again = None;
     here.is_the_drive = false;
     here.path.goes_down(name);
     Ok(())
@@ -446,8 +488,10 @@ where
         attr: about(cx, mine, &drive)?,
         node: drive,
         is_the_drive: true,
+        again: None,
         path: PathOf::default(),
         listed: None,
+        entry: None,
         memory,
         looked: 0,
     })
@@ -507,19 +551,27 @@ fn path_of(path: u64, units: u64) -> Result<UserRange, NtStatus> {
     let nowhere = NtStatus::STATUS_ACCESS_VIOLATION;
     len.and_then(|len| range(path, len)).ok_or(nowhere)
 }
+/// What our `kernel32` says to open something, and where the path is.
+#[inline(never)]
+fn said(call: &Call) -> Result<(FileAsked, UserRange), NtStatus> {
+    let [path, units, first, second] = call.first;
+    let asked = FileAsked::of_words([first, second])?;
+    asked.kinds_agree()?;
+    Ok((asked, path_of(path, units)?))
+}
 /// Opens what has this path.
 pub(crate) fn open<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) -> Result<(), Early>
 where
     <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
 {
-    let [path, units, first, second] = call.first;
-    let asked = FileAsked::of_words([first, second])?;
-    asked.kinds_agree()?;
-    let path = path_of(path, units)?;
-    let mut here = drive_of(cx, me)?;
+    let (asked, path) = said(call)?;
     let refused = NtStatus::STATUS_OBJECT_NAME_INVALID;
     let what = (asked, GoesAlong::No);
-    let (handle, done) = asked::goes_in(cx, me, &mut here, (path, refused), what)?;
+    // It's large, so it's in our stack once.
+    let (handle, done) = match drive_of(cx, me) {
+        Ok(ref mut here) => asked::goes_in(cx, me, here, (path, refused), what),
+        Err(why) => Err(why),
+    }?;
     cx.regs().gives([handle.as_u64(), done as u64]);
     Ok(())
 }
@@ -574,7 +626,9 @@ record! {
         len: u64,
         number: u64,
         made: u64,
+        read: u64,
         changed: u64,
+        touched: u64,
         attributes: u32,
         links: u32,
     }
@@ -612,7 +666,7 @@ const _: () = {
 /// The marks that somebody has given it. A file of the image has none of its own, and nobody can change it.
 ///
 /// Bare: bits, as a program reads them.
-fn attributes(of: &Attr) -> u32 {
+pub(crate) fn attributes(of: &Attr) -> u32 {
     let its = Kept::of(&of.owner).marks;
     if its != 0 {
         its
@@ -656,13 +710,26 @@ where
     <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
 {
     let attr = about(cx, mine, &file.node)?;
+    let open = file.open(&mut cx.at);
+    let goes = open.is_some_and(|open| goes(&mut file.session.table(&mut cx.at), open));
+    let goes = goes && !wrong!(ANameThatGoesStillCounts);
     Ok(FileFacts {
         len: attr.size,
         number: number(attr.id),
         made: since_1601(attr.times.made),
+        read: since_1601(if wrong!(AFileIsReadAsItIsWritten) {
+            attr.times.written
+        } else {
+            attr.times.read
+        }),
         changed: since_1601(attr.times.written),
+        touched: since_1601(attr.times.changed),
         attributes: attributes(&attr),
-        links: if file.is_folder() { 1 } else { attr.links },
+        links: if file.is_folder() {
+            1
+        } else {
+            attr.links.saturating_sub(goes.into())
+        },
     })
 }
 /// All that a program can hear of an open file.
@@ -678,7 +745,9 @@ where
         len: its.len,
         number: its.number,
         made: its.made,
+        read: its.read,
         changed: its.changed,
+        touched: its.touched,
         attributes: its.attributes,
         links: its.links,
     };

@@ -7,25 +7,26 @@
 //! **Whoever opens or makes something here looks and enters the table of open files in one hold.** The tree finds the name, or makes it, and asks a look in that hold. So of two who make the
 //! same name, one makes it and the other one finds it, with whoever has it open already. The tree's own lock is outside of the table's, always.
 //!
-//! A name here stays as it is, and where it is, until the whole folder goes. Whoever builds renames and deletes reads [`At::ByItsNumber`] first.
+//! **A name goes with a handle** ([`Session::closes`]). Until then it stays as it is, and where it is. Whoever builds renames reads [`At::ByItsNumber`] first.
 use super::{asked::there_is, *};
 use crate::{
     load::refused,
     nt::{Nt, NtProcess},
-    opens::OpenRoom,
+    open_names::{Opening, Ours, meets, rooms},
 };
 use carrick_files::{
     Asker, Change, ChangeEnd, FileId, Keeps, Letter, Limits, Look, Made, New, NewKind, NewTimes,
     NewTree, OwnerBytes, Refused, SameNames, Seen, Stamps, TreeId, Whose,
 };
 use carrick_kernel::Secret;
-use carrick_mem::{TakeError, Vacant};
+use carrick_mem::TakeError;
 use carrick_nt_abi::{FileLen, OpenOptions};
 use carrick_nt_payload::{IN_MEMORY, Kept, Room};
 use carrick_nt_user::{
     FileDone, NewNames,
-    changes::{Event, Moments, What, new_marks, touches, written_over},
+    changes::{Event, Keeps as TimesKept, Moments, What, new_marks, touches, written_over},
     first_letter,
+    open_names::{is_emptied, may_open},
 };
 use carrick_wire::{StartError, WallTime, must};
 
@@ -216,13 +217,13 @@ fn grown<S: Sys>(
     Ok(kind.trees.grow(&mut cx.at, new)?)
 }
 /// Two personalities can have bytes of their own at a file. These are ours.
-const WHOSE: Whose = Whose::Second;
+pub(crate) const WHOSE: Whose = Whose::Second;
 /// Whoever asks a tree for us. An image has only one owner, and there it makes no difference.
 pub(super) fn us<'a, S: Sys>(me: &'a Current<'a, S>) -> Asker<'a, S> {
     static NOBODY: () = ();
     Asker::of(WHOSE, me, &NOBODY)
 }
-fn kept(marks: FileMarks) -> OwnerBytes {
+pub(super) fn kept(marks: FileMarks) -> OwnerBytes {
     let (marks, room) = (marks.as_u32(), None);
     Kept { marks, room }.into()
 }
@@ -242,14 +243,27 @@ struct Found {
     attr: Attr,
     rights: FileRights,
     done: FileDone,
-    claim: Option<Claim>,
-    /// What it claims while it empties the file, if it has to.
-    empties: Option<Claim>,
+    entry: Option<NameEntry>,
 }
-impl Found {
-    /// What it enters the table with.
-    fn enters(&self) -> Option<Claim> {
-        self.empties.or(self.claim)
+/// One question: what goes into the table, and what the look has found. It lies with whoever asks, because a kernel's stack is short.
+struct Question<S: Sys> {
+    opening: Opening<Ours<S>>,
+    found: Result<Found, NtStatus>,
+}
+impl<S: Sys> Question<S> {
+    /// All memory that it needs is there.
+    #[inline(never)]
+    fn of(cx: &mut Cx<'_, S>, asked: FileAsked) -> Result<Question<S>, TakeError> {
+        let empties = if wrong!(WhoeverEmptiesOnlyReads) {
+            Empties::No
+        } else {
+            asked.empties()
+        };
+        let rooms = rooms(&mut cx.at)?;
+        Ok(Question {
+            opening: Opening::new(asked.claims(), asked.leaves(), empties, rooms),
+            found: Err(NtStatus::STATUS_OBJECT_NAME_NOT_FOUND),
+        })
     }
 }
 /// What a program wants under a name.
@@ -304,23 +318,13 @@ impl Wants<'_> {
         }
         let done = self.asked.finds(there)?;
         let rights = self.asked.may_here(done, NewNames::Come)?;
-        let claim = Claim::of(rights, self.asked.shares);
-        let empties = match done {
-            FileDone::Superseded | FileDone::Overwritten => {
-                Some(if wrong!(WhoeverEmptiesOnlyReads) {
-                    claim.unwrap_or(Claim::until_it_is_emptied(claim))
-                } else {
-                    Claim::until_it_is_emptied(claim)
-                })
-            }
-            FileDone::Opened | FileDone::Created => None,
-        };
+        self.asked
+            .may_go(FileMarks::of(Kept::of(&attr.owner).marks))?;
         Ok(Found {
             attr,
             rights,
             done,
-            claim,
-            empties,
+            entry: seen_entry(seen),
         })
     }
     /// All that there is to know of a new one. So nobody has to ask the tree afterwards, which could fail.
@@ -337,6 +341,22 @@ impl Wants<'_> {
         })
     }
 }
+/// Of what is there, or of what comes.
+fn seen_entry(seen: &Seen<'_>) -> Option<NameEntry> {
+    let entry = match &seen.node {
+        Some(node) => node.entry,
+        None => seen.new.map(|new| new.entry),
+    };
+    entry.map(|entry| NameEntry(entry.0))
+}
+/// The times of a folder that has one name less, and of what had it.
+pub(super) fn a_name_goes(now: WallTime) -> Stamps {
+    let of = |what, event| are(touches(what, event).times, now);
+    Stamps {
+        folder: of(What::FullFolder, Event::ItsNamesChange),
+        node: of(What::File, Event::HasOneNameLess),
+    }
+}
 /// What has the last name of a path in this folder, or what comes there: with a handle's rights, and in the table of open files. It has no handle yet, and **nothing may fail between this and
 /// its first one** but for that handle. Then it goes as with any last handle, and what has been made stays, as on Windows.
 #[inline(never)]
@@ -351,10 +371,12 @@ where
 {
     let session = &me.process.session;
     let taken = asked::counts(session)?;
-    let mut room = Some(Vacant::new(&mut cx.at)?);
-    let (node, found) = is_there(cx, me, &here.node, (name, asked), &mut room)?;
-    here.goes_to(node, found.attr, name);
-    Ok((opened(cx, me, here, (&found, asked), taken)?, found.done))
+    let mut question = Question::of(cx, asked)?;
+    let (node, open) = is_there(cx, me, &here.node, (name, asked), &mut question)?;
+    let found = question.found.as_ref().map_err(|why| *why)?;
+    here.goes_to(node, found, name);
+    let file = opened(cx, me, here, (found, asked), (taken, open))?;
+    Ok((file, found.done))
 }
 /// What has the name is in the table, and empty if that is what the program wants.
 #[inline(never)]
@@ -363,18 +385,22 @@ fn is_there<S: Sys>(
     me: &NtThread<S>,
     above: &Node<S>,
     (name, asked): (&OneName, FileAsked),
-    room: &mut Option<OpenRoom<S>>,
-) -> Result<(Node<S>, Found), Early>
+    question: &mut Question<S>,
+) -> Result<(Node<S>, IsOpen), Early>
 where
     <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
 {
     let wants = Wants::of(asked, name, cx.kernel().now().wall);
-    let (node, found) = looks(cx, me, above, &wants, room)?;
-    if let Some(claim) = found.empties {
-        let with = (&*me.process.session, me.stops());
-        is_written_over(cx, with, &node, (&found, claim), asked)?
-    }
-    Ok((node, found))
+    let (node, open) = looks(cx, me, above, &wants, question)?;
+    let done = question.found.as_ref().map_err(|why| *why)?.done;
+    let open = match done {
+        FileDone::Superseded | FileDone::Overwritten => {
+            let with = (&*me.process.session, me.stops());
+            is_written_over(cx, with, &node, open, asked)?
+        }
+        FileDone::Opened | FileDone::Created => open,
+    };
+    Ok((node, open))
 }
 /// The file is in the table as one that somebody writes to, and loses its bytes. Then it gets the marks that the program says, and is open for what it has asked for.
 ///
@@ -384,26 +410,26 @@ fn is_written_over<S: Sys>(
     cx: &mut Cx<'_, S>,
     (session, mine): (&Session<S>, &Stops<S>),
     node: &Node<S>,
-    (found, claim): (&Found, Claim),
+    open: IsOpen,
     asked: FileAsked,
-) -> Result<(), Early>
+) -> Result<IsOpen, Early>
 where
     <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
 {
-    let which = Which::of(found.attr.id);
     // Nobody waits for a free file, so a program that has been ended would still empty it.
     let lives = cx.me.word().alive().map_err(|_| Early::Dying);
     let emptied = lives
-        .and_then(|()| bytes::has_length(cx, mine, node, FileLen(0)))
+        .and_then(|()| bytes::has_length(cx, mine, node, (FileLen(0), TimesKept::default())))
         .and_then(|()| gets_its_marks(cx, mine, node, asked));
-    if emptied.is_err() {
+    if let Err(why) = emptied {
         if !wrong!(AFileThatStaysFullStaysOpen) {
-            session.leaves(&mut cx.at, which, claim)
+            let stamps = a_name_goes(cx.kernel().now().wall);
+            session.closes(&mut cx.at.lend(), node, open, stamps)
         }
-        return emptied;
+        return Err(why);
     }
-    session.has_emptied(&mut cx.at, which, (claim, found.claim));
-    Ok(())
+    is_emptied(&mut session.table(&mut cx.at), &open);
+    Ok(open)
 }
 #[inline(never)]
 fn gets_its_marks<S: Sys>(
@@ -439,24 +465,28 @@ fn opened<S: Sys>(
     me: &NtThread<S>,
     here: &Here<S>,
     (found, asked): (&Found, FileAsked),
-    taken: Taken<S>,
+    (taken, open): (Taken<S>, IsOpen),
 ) -> Result<Ref<File<S>>, TakeError> {
     let session = &me.process.session;
-    let counts = found.claim.map(|claim| (Which::of(found.attr.id), claim));
     let of = (session, here, (found.rights, asked));
-    let file = asked::new_file(cx, me.process.kind, of, (counts, taken));
-    if file.is_err()
-        && let Some((which, claim)) = counts
-    {
-        session.leaves(&mut cx.at, which, claim)
+    match asked::new_file(cx, me.process.kind, of, taken) {
+        Ok(file) => {
+            file.comes_in(&mut cx.at, open);
+            Ok(file)
+        }
+        Err(why) => {
+            let stamps = a_name_goes(cx.kernel().now().wall);
+            session.closes(&mut cx.at.lend(), &here.node, open, stamps);
+            Err(why)
+        }
     }
-    file
 }
 impl<S: Sys> Here<S> {
-    fn goes_to(&mut self, node: Node<S>, attr: Attr, name: &OneName) {
+    fn goes_to(&mut self, node: Node<S>, found: &Found, name: &OneName) {
         let above = mem::replace(&mut self.node, node);
-        self.attr = attr;
-        let is_folder = attr.kind == Kind::Folder;
+        self.attr = found.attr;
+        self.entry = found.entry;
+        let is_folder = found.attr.kind == Kind::Folder;
         let place = Lies::ByItsNumber;
         self.listed = (!is_folder).then_some(Listed { above, place });
         self.is_the_drive = false;
@@ -470,37 +500,51 @@ fn looks<S: Sys>(
     me: &NtThread<S>,
     above: &Node<S>,
     wants: &Wants<'_>,
-    room: &mut Option<OpenRoom<S>>,
-) -> Result<(Node<S>, Found), Early>
+    question: &mut Question<S>,
+) -> Result<(Node<S>, IsOpen), Early>
 where
     <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
 {
     let units = wants.name.units();
     units.map_or(Ok(()), |units| may_name(units, Comes::AtTheEnd))?;
     let session = &me.process.session;
-    let mut said = Err(NtStatus::STATUS_OBJECT_NAME_NOT_FOUND);
+    #[cfg(carrick_planted)]
+    let mut late = None;
+    let Question { opening, found } = question;
     let mut look = |at: &mut At<'_, _>, seen: Seen<'_>| {
-        said = wants.finds(&seen).and_then(|found| {
-            if let Some(claim) = found.enters()
-                && !wrong!(ANewFileIsOpenLater)
+        let meets = meets(&seen);
+        *found = wants.finds(&seen);
+        if found.is_err() {
+            if let Err(why) = may_open(&mut session.table(at), meets)
+                && seen.node.is_some()
+                && !wrong!(ANameThatGoesIsLikeAnyOther)
             {
-                session.enters(at, room, Which::of(found.attr.id), claim)?
+                *found = Err(why)
             }
-            Ok(found)
-        });
-        said.as_ref().map(drop).map_err(|_| Refused)
+            return Err(Refused);
+        }
+        #[cfg(carrick_planted)]
+        if wrong!(ANewFileIsOpenLater) {
+            late = Some(meets);
+            return Ok(());
+        }
+        let let_in = opening.looks(&mut session.table(at), meets);
+        let_in.map_err(|_| Refused)
     };
     let node = asks_about(cx, me.stops(), above, (units, wants), &mut look)?;
-    let found = said?;
-    #[cfg(carrick_planted)]
-    if let Some(claim) = found.enters()
-        && wrong!(ANewFileIsOpenLater)
-    {
-        cx.turns_for_nothing(3);
-        session.enters(&mut cx.at, room, Which::of(found.attr.id), claim)?
+    if let Err(why) = found {
+        return Err((*why).into());
     }
-    // A no of the look is an error already.
-    Ok((node.ok_or(NtStatus::STATUS_FILE_CORRUPT_ERROR)?, found))
+    #[cfg(carrick_planted)]
+    if let Some(meets) = late {
+        cx.turns_for_nothing(3);
+        let _ = opening.looks(&mut session.table(&mut cx.at), meets);
+    }
+    let open = opening.done(&mut session.table(&mut cx.at));
+    // A no of either look is an error already, and after two yeses the tree gives what it has shown.
+    let damaged = NtStatus::STATUS_FILE_CORRUPT_ERROR;
+    let open = open.ok_or(damaged)??;
+    Ok((node.ok_or(damaged)?, open))
 }
 /// `None` if the look has said no.
 ///
@@ -540,7 +584,7 @@ where
             let made = above.make(&mut cx.at, by, new, until, look);
             made.map(|(Made::New(its) | Made::There(its))| its)
         } else {
-            above.ask(&mut cx.at, by, Some(name), Keeps::File, until, look)
+            above.ask(&mut cx.at, by, Some(name), Keeps::FileAndName, until, look)
         };
         match done {
             Err(ChangeEnd::File(why)) => Err(why),
@@ -595,7 +639,7 @@ where
 /// The name as the core has it. `None` if it's longer there than any, or isn't a text: one half of a letter that takes two units.
 ///
 /// Bare: a name in UTF-16, and room for it in UTF-8.
-fn in_bytes<'a>(units: &[u16], to: &'a mut [u8; Name::LONGEST]) -> Option<Name<'a>> {
+pub(super) fn in_bytes<'a>(units: &[u16], to: &'a mut [u8; Name::LONGEST]) -> Option<Name<'a>> {
     let mut len = 0usize;
     for letter in char::decode_utf16(units.iter().copied()) {
         let letter = letter.ok()?;

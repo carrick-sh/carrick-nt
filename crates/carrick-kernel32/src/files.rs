@@ -2,13 +2,14 @@
 //!
 //! What a path means and what a program wants of a file is in `carrick-nt-user`, where it can be tested. Here are the calls.
 use crate::{
-    gives, marked, pipes::open_pipe, process, says, taken, text, NtReadFile, NtWriteFile,
-    ResetEvent, SetEvent, SetLastError, WaitForSingleObject,
+    changes::sets, gives, marked, pipes::open_pipe, process, says, taken, text, NtReadFile,
+    NtWriteFile, ResetEvent, SetEvent, SetLastError, WaitForSingleObject,
 };
 use carrick_nt_abi::{
     file::{FOLDER, READ_ONLY},
-    FileFacts, FileRights, FileShares, FolderEntry, GuestVa, IoStatusBlock, Lists, NtHandle,
-    NtStatus, ObjectAttributes, OpenOptions, Opens, UnicodeString, Win32Error,
+    BasicInfo, DeleteFlags, FileFacts, FileRights, FileShares, FileTime, FolderEntry, GuestVa,
+    IoStatusBlock, Lists, NtHandle, NtStatus, ObjectAttributes, OpenOptions, Opens, UnicodeString,
+    Win32Error,
 };
 use carrick_nt_user::{
     fits, fits_pattern, is_over, its_ending, may_lie_beside, may_search, names_in, names_no_folder,
@@ -116,6 +117,35 @@ unsafe fn with_spot<R>(
         // Only `CreateFileW` knows it.
         Spot::Nothing => Err(Win32Error::FILE_NOT_FOUND),
     }
+}
+/// Opens the folder of this path to ask, and closes it again after `then`, which gets the last name too.
+pub(crate) unsafe fn in_its_folder(
+    name: *const u16,
+    then: impl FnOnce(NtHandle, &[u16]) -> Result<(), Win32Error>,
+) -> Result<(), Win32Error> {
+    const BACKSLASH: u16 = b'\\' as u16;
+    if name.is_null() {
+        return Err(Win32Error::INVALID_PARAMETER);
+    }
+    with_whole(text(name), |path| {
+        with_spot(path, path.place()?, |below| {
+            let end = below.iter().rposition(|unit| *unit == BACKSLASH);
+            let (above, last) = match end {
+                Some(end) => (
+                    below.get(..end).unwrap_or(&[]),
+                    below.get(end + 1..).unwrap_or(&[]),
+                ),
+                None => (&[][..], below),
+            };
+            let (folder, _) = open_below(above, to_ask()).map_err(|why| match why {
+                Win32Error::FILE_NOT_FOUND => Win32Error::PATH_NOT_FOUND,
+                why => why,
+            })?;
+            let done_so = then(folder, last);
+            let closed = done(carrick_close(folder));
+            done_so.and(closed)
+        })
+    })
 }
 /// The handle, and what has been done.
 unsafe fn open_below(below: &[u16], asked: FileAsked) -> Result<(NtHandle, FileDone), Win32Error> {
@@ -326,7 +356,7 @@ pub unsafe extern "system" fn CreateFileW(
     });
     marked(security, or_says(opened, NtHandle::INVALID))
 }
-/// Opens once more what this handle is for. The new handle has rights, shares and a place of its own. Nobody can change a file yet, so whoever wants to hears `ERROR_ACCESS_DENIED`.
+/// Opens once more what this handle is for. The new handle has rights, shares and a place of its own. Outside of the folder in memory nobody can change a file, so whoever wants to hears `ERROR_ACCESS_DENIED`.
 ///
 /// Who calls it: libuv, for `fs.fchmod` (`fs__fchmod` in `deps/uv/src/win/fs.c` in Node v26.15.1).
 ///
@@ -588,7 +618,7 @@ pub(crate) unsafe fn place_of(file: NtHandle) -> Result<u64, Win32Error> {
 pub unsafe extern "system" fn GetFileSizeEx(file: NtHandle, to: *mut u64) -> i32 {
     yes(facts_of(file).map(|facts| gives(to, facts.len)))
 }
-/// Every file here was made and read when it was changed.
+/// What all of these records begin with: the marks, and when it was made, read and written to.
 ///
 /// Bare: numbers for programs, as the pages have them. Two halves are a number of 64 bits, and a file's time has no better alignment.
 #[repr(C)]
@@ -601,11 +631,10 @@ fn halves(of: u64) -> [u32; 2] {
     [of as u32, (of >> 32) as u32]
 }
 impl Common {
-    /// `changed` is when it was last read too.
-    fn of(attributes: u32, made: u64, changed: u64) -> Common {
+    fn of(facts: &FileFacts) -> Common {
         Common {
-            attributes,
-            times: [halves(made), halves(changed), halves(changed)],
+            attributes: facts.attributes,
+            times: [facts.made, facts.read, facts.changed].map(halves),
         }
     }
 }
@@ -634,7 +663,7 @@ pub unsafe extern "system" fn GetFileInformationByHandle(file: NtHandle, to: *mu
         let [len, len_high] = halves(facts.len);
         let [number, number_high] = halves(facts.number);
         let all = ByHandle {
-            common: Common::of(facts.attributes, facts.made, facts.changed),
+            common: Common::of(&facts),
             volume: VOLUME,
             len: [len_high, len],
             links: facts.links,
@@ -734,7 +763,7 @@ pub unsafe extern "system" fn GetFileInformationByHandleEx(
     yes(facts_of(file).and_then(|facts| match class {
         0 => {
             let its = Basic {
-                times: [facts.made, facts.changed, facts.changed, facts.changed],
+                times: [facts.made, facts.read, facts.changed, facts.touched],
                 attributes: facts.attributes,
                 nothing: 0,
             };
@@ -745,7 +774,7 @@ pub unsafe extern "system" fn GetFileInformationByHandleEx(
                 takes: facts.len,
                 len: facts.len,
                 links: facts.links,
-                goes: 0,
+                goes: facts.has_no_name().into(),
                 is_folder: (facts.attributes & FOLDER != 0).into(),
                 nothing: 0,
             };
@@ -804,7 +833,7 @@ pub unsafe extern "system" fn GetFileAttributesExW(
     }
     yes(facts_by_name(name).map(|facts| {
         let [len, high] = halves(facts.len);
-        let common = Common::of(facts.attributes, facts.made, facts.changed);
+        let common = Common::of(&facts);
         let all = AttributeData {
             common,
             len: [high, len],
@@ -990,7 +1019,10 @@ impl Search {
             }
             let [len, high] = halves(entry.len);
             let found = Found {
-                common: Common::of(entry.attributes, entry.made, entry.changed),
+                common: Common {
+                    attributes: entry.attributes,
+                    times: [entry.made, entry.read, entry.changed].map(halves),
+                },
                 len: [high, len],
                 reserved: [0; 2],
                 name,
@@ -1110,11 +1142,28 @@ pub unsafe extern "system" fn FindClose(handle: GuestVa) -> i32 {
     }))
 }
 
+/// To change what has the name, and not its bytes: a file or a folder, and everybody else may do all meanwhile.
+pub(crate) fn by_its_handle(rights: FileRights) -> FileAsked {
+    FileAsked::to_open(rights, FileShares::ALL, OpenOptions::WAITS)
+}
 /// Somebody wants to change something. It says what is wrong with the name first, as Windows does, and then that nobody can.
 unsafe fn no_change(name: *const u16) -> Win32Error {
     facts_by_name(name).map_or_else(|why| why, |_| Win32Error::ACCESS_DENIED)
 }
-/// Nobody can delete a file yet.
+/// The name goes with this call, also if somebody else has the file open: that one goes on without a name (`delete_rules.json`).
+///
+/// It has to share the file with everybody who has it open, so a program that lets nobody delete it keeps it there.
+unsafe fn goes(name: *const u16, kind: OpenOptions) -> Result<(), Win32Error> {
+    let rights = FileRights::DELETE.with(FileRights::TO_ASK);
+    let asked = FileAsked::to_open(rights, FileShares::ALL, OpenOptions::WAITS.with(kind));
+    let (file, _) = open(name, asked)?;
+    let flags = DeleteFlags::GOES.with(DeleteFlags::AT_ONCE);
+    let what = GuestVa::new((&raw const flags) as u64);
+    let said = sets(file, 64, what, size_of::<DeleteFlags>() as u32);
+    let closed = done(carrick_close(file));
+    said.and(closed)
+}
+/// Only in the folder in memory. Everywhere else the last error is 5.
 ///
 /// Citations:
 /// - Microsoft Learn: DeleteFileW function
@@ -1123,9 +1172,9 @@ unsafe fn no_change(name: *const u16) -> Win32Error {
 /// The name has to end with a zero.
 #[no_mangle]
 pub unsafe extern "system" fn DeleteFileW(name: *const u16) -> i32 {
-    yes(Err(no_change(name)))
+    yes(goes(name, OpenOptions::NO_FOLDER))
 }
-/// Nobody can delete a folder yet.
+/// An empty folder, and only in the folder in memory. Everywhere else the last error is 5.
 ///
 /// Citations:
 /// - Microsoft Learn: RemoveDirectoryW function
@@ -1134,12 +1183,7 @@ pub unsafe extern "system" fn DeleteFileW(name: *const u16) -> i32 {
 /// The name has to end with a zero.
 #[no_mangle]
 pub unsafe extern "system" fn RemoveDirectoryW(name: *const u16) -> i32 {
-    let why = match facts_by_name(name) {
-        Ok(facts) if facts.attributes & FOLDER == 0 => Win32Error::DIRECTORY,
-        Ok(_) => Win32Error::ACCESS_DENIED,
-        Err(why) => why,
-    };
-    yes(Err(why))
+    yes(goes(name, OpenOptions::A_FOLDER))
 }
 /// A new folder. It can come only in the folder in memory, and everywhere else the last error is 5.
 ///
@@ -1153,7 +1197,7 @@ pub unsafe extern "system" fn CreateDirectoryW(name: *const u16, _security: Gues
     let made = open(name, FileAsked::to_make_a_folder());
     yes(made.and_then(|(folder, _)| done(carrick_close(folder))))
 }
-/// Nobody's marks change here. A file that somebody has given the program is only for reading, and whoever says that hears yes.
+/// The marks of a file or a folder in the folder in memory. A file that somebody has given the program is only for reading, and whoever says that hears yes.
 ///
 /// Citations:
 /// - Microsoft Learn: SetFileAttributesW function
@@ -1162,10 +1206,36 @@ pub unsafe extern "system" fn CreateDirectoryW(name: *const u16, _security: Gues
 /// The name has to end with a zero.
 #[no_mangle]
 pub unsafe extern "system" fn SetFileAttributesW(name: *const u16, wanted: u32) -> i32 {
-    match facts_by_name(name) {
-        Ok(facts) if wanted == READ_ONLY && facts.attributes == READ_ONLY => 1,
-        _ => yes(Err(no_change(name))),
-    }
+    /// `FILE_ATTRIBUTE_NORMAL`. 0 by a handle means that nothing changes, and by a name no mark at all.
+    const NO_MARKS: u32 = 0x80;
+    let rights = FileRights::WRITE_MARKS.with(FileRights::WAIT);
+    let file = match open(name, by_its_handle(rights)) {
+        Ok((file, _)) => file,
+        Err(Win32Error::ACCESS_DENIED) => {
+            return match facts_by_name(name) {
+                Ok(facts) if wanted == READ_ONLY && facts.attributes == READ_ONLY => 1,
+                _ => yes(Err(no_change(name))),
+            };
+        }
+        Err(why) => return yes(Err(why)),
+    };
+    // A file that is called a folder stays a file (`time_rules.json`).
+    let marks = match wanted & !FOLDER {
+        0 => NO_MARKS,
+        marks => marks,
+    };
+    let info = BasicInfo {
+        made: FileTime(0),
+        read: FileTime(0),
+        written: FileTime(0),
+        changed: FileTime(0),
+        marks,
+        unused: 0,
+    };
+    let what = GuestVa::new((&raw const info) as u64);
+    let set = sets(file, 4, what, size_of::<BasicInfo>() as u32);
+    let closed = done(carrick_close(file));
+    yes(set.and(closed))
 }
 /// For a pipe: comes back once the other side has read all that is in it. If that side has gone and hasn't, the last error is 109. What is written to a file is in it at once, so nothing waits
 /// there. "The file handle must have the GENERIC_WRITE access right", and for a file the right to append is enough (`write_rules.json`).

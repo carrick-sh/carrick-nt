@@ -748,8 +748,22 @@ carrick_wire::mistakes! {
     APlaceIsReadAndThenWritten => ["carrick-nt files_are_written_as_on_windows_by_two_cpus" says "isn't as on Windows"];
     /// A new file has none of the marks that its maker says.
     ANewFileForgetsItsMarks => ["carrick-nt a_new_file_has_the_marks_that_somebody_says" says "read-only"];
+    /// A handle has set when the file was last written to, and writes to it. The time is lost.
+    AWriteForgetsWhatIsSet => ["carrick-nt times_and_marks_are_as_somebody_says" says "this handle leaves it alone"];
+    /// A handle says that a name goes, and whoever wants a new one hears that there is one already.
+    ANameThatGoesIsLikeAnyOther => ["carrick-nt files_go_as_on_windows" says "isn't as on Windows"];
+    /// A handle gives its file another name after the file has gone into another folder. The name is made in the old one, and the file goes back.
+    AFileGoesBackToItsOldFolder => ["carrick-nt a_file_is_called_something_else_beside_its_old_name" says "it isn't there any more"];
+    /// A folder with a file in it gets another name, and nobody looks whether that file is open.
+    AFullFolderMovesUnasked => ["carrick-nt files_get_other_names_as_on_windows" says "is as on Windows now"];
+    /// A file whose only name goes still has one, for whoever asks.
+    ANameThatGoesStillCounts => ["carrick-nt files_go_as_on_windows" says "isn't as on Windows"];
+    /// The last handle goes, and the name stays in its folder.
+    ACloseTakesNoName => ["carrick-nt files_go_as_on_windows" says "isn't as on Windows"];
     /// A new file is there, and its maker has it open only in a hold after that.
     ANewFileIsOpenLater => ["carrick-nt nobody_comes_between_a_new_file_and_its_maker" says "somebody has the file before its maker"];
+    /// Whoever asks when a file was last read hears when it was last written to.
+    AFileIsReadAsItIsWritten => ["carrick-nt each_time_is_its_own" says "answer 0"];
     /// A socket is closed in the middle of its bind, and the port stays taken for ever.
     NobodyLooksForAClose => [
         "carrick-guest-nt sockets::model::a_close_in_the_middle_of_a_bind" says "a closed socket has a port",

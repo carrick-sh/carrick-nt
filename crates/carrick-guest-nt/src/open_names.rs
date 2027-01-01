@@ -1,17 +1,40 @@
-//! The table of [who has a file open, and by which name](carrick_nt_user::open_names), on the kernel's own lists and under its own lock. **No call comes here yet.** So only the tests build it, and
-//! they say how long it holds its lock.
+//! The table of [who has a file open, and by which name](carrick_nt_user::open_names), on the kernel's own lists and under its own lock. Each container has one. The tests say how long it holds its
+//! lock.
+//!
+//! **Every open is here, also one that only asks,** from the look that lets it in to its [end](closes). A file counts its handles itself ([`File`](crate::files::File)), and closes with the last one.
+use crate::{
+    files::{WHOSE, attributes},
+    mutexes::Session,
+};
+use carrick_files::{FileId, HasNames, Kind, Node, Refused, Seen, SeenNode, Stamps};
 use carrick_mem::{Map, Sys, TakeError, Vacant};
+use carrick_nt_abi::FileMarks;
 use carrick_nt_user::{
     Openers,
+    changes::{Mapped, What},
     open_names::{
-        Lists, NameRecord, OpenNames, OpenNr, OpenRecord, Records, Rooms, Table, TheFile, TheName,
+        Closing, Entry, IsOpen, Lists, Meets, NameRecord, Now, OpenNames, OpenNr, OpenRecord,
+        Records, Rooms, Table, TheFile, TheName,
     },
 };
-use carrick_sync::{At, Law, Level, Locked, MayAllocate, ObjectL};
+use carrick_sync::{At, Drain, Law, Level, Locked, MayAllocate, ObjectL};
 use carrick_wire::check;
+#[cfg(carrick_planted)]
+use carrick_wire::wrong;
 use core::marker::PhantomData;
 
+#[cfg(test)]
 mod tests;
+
+pub(crate) use carrick_nt_user::open_names::Opening;
+
+/// As the table knows a file.
+pub(crate) fn the_file(id: FileId) -> TheFile {
+    TheFile {
+        tree: id.tree.get(),
+        nr: id.nr,
+    }
+}
 
 /// One of the kernel's lists.
 pub(crate) struct List<K: Ord, V, S: Sys>(Map<K, V, S>);
@@ -52,6 +75,10 @@ pub(crate) fn rooms<S: Sys, H: MayAllocate>(
 /// One for each container.
 pub(crate) struct OfContainer<S: Sys>(OpenNames<Ours<S>>);
 impl<S: Sys> OfContainer<S> {
+    /// Nobody has anything open.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
     /// Nobody has anything open. There can be so many opens at once.
     ///
     /// Bare: a count.
@@ -77,5 +104,101 @@ impl<H: Level, S: Sys> Table for Here<'_, '_, H, S> {
     type Lists = Ours<S>;
     fn with<R>(&mut self, does: impl FnOnce(&mut OpenNames<Ours<S>>) -> R) -> R {
         self.0.with(self.1, |all, _| does(&mut all.0))
+    }
+}
+/// What a tree shows to the look of an open.
+pub(crate) fn meets(seen: &Seen<'_>) -> Meets {
+    match (&seen.node, seen.new, seen.folder) {
+        (Some(node), ..) => Meets::There(the_file(node.attr.id), entry_of(node)),
+        (None, Some(new), Some(folder)) => Meets::New {
+            folder: the_file(folder.id),
+            name: TheName {
+                file: the_file(new.file),
+                entry: Entry(new.entry.0),
+            },
+        },
+        (None, ..) => Meets::Unknown,
+    }
+}
+/// The name by which the tree shows it. Whatever has one in a folder that can change has a number for that.
+pub(crate) fn the_name(node: &SeenNode<'_>) -> Result<TheName, Refused> {
+    let (file, entry) = (the_file(node.attr.id), entry_of(node));
+    entry.map(|entry| TheName { file, entry }).ok_or(Refused)
+}
+fn entry_of(node: &SeenNode<'_>) -> Option<Entry> {
+    node.entry.map(|entry| Entry(entry.0))
+}
+impl<S: Sys> Session<S> {
+    /// The table, for somebody who may take its lock now.
+    pub(crate) fn table<'a, 'b, H: Level>(&'a self, at: &'a mut At<'b, H>) -> Here<'a, 'b, H, S> {
+        Here(&self.opens, at)
+    }
+    /// An open ends. If it takes its name along, the tree doesn't have that any more when this comes back. It waits for nobody and needs no memory, so a program's end comes here too.
+    ///
+    /// `node` is what this very open has found, so it stands for the name too.
+    pub(crate) fn closes(
+        &self,
+        at: &mut At<'_, Drain>,
+        node: &Node<S>,
+        open: IsOpen,
+        stamps: Stamps,
+    ) {
+        let Some(mut closing) = Closing::begins(&mut self.table(at), open) else {
+            return;
+        };
+        #[cfg(carrick_planted)]
+        if wrong!(ACloseTakesNoName) {
+            return closing.ends(&mut self.table(at));
+        }
+        let gone = node.remove_now(at, WHOSE, stamps, &mut |at, seen| {
+            let now = seen.node.as_ref().ok_or(Refused)?;
+            let now = now_is(now)?;
+            closing.looks(&mut self.table(at), now).map_err(|_| Refused)
+        });
+        // The look knows what has come of it, and without one the name had gone before.
+        drop(gone);
+        closing.ends(&mut self.table(at))
+    }
+}
+/// What the rules want to know of it.
+pub(crate) fn now_is(node: &SeenNode<'_>) -> Result<Now, Refused> {
+    // A folder can be read-only too, for a delete.
+    let marks = FileMarks::of(attributes(node.attr));
+    let what = match (node.attr.kind == Kind::Folder, node.names) {
+        (false, _) => What::File,
+        (true, HasNames::No) => What::EmptyFolder,
+        (true, HasNames::Yes) => What::FullFolder,
+    };
+    let mapped = match node.mapped {
+        carrick_files::Mapped::Yes => Mapped::Yes,
+        carrick_files::Mapped::No => Mapped::No,
+    };
+    Ok(Now {
+        what,
+        marks,
+        mapped,
+    })
+}
+#[cfg(test)]
+impl<S: Sys> Session<S> {
+    /// Whether one more may have this file now. It closes it at once.
+    pub(crate) fn may_come(
+        &self,
+        cx: &mut carrick_kernel::Cx<'_, S>,
+        (node, file): (&Node<S>, FileId),
+        (rights, shares): (carrick_nt_abi::FileRights, carrick_nt_abi::FileShares),
+    ) -> Result<(), carrick_nt_abi::NtStatus> {
+        use carrick_nt_user::{Claim, changes::Leaves, open_names::Empties};
+        let rooms = rooms(&mut cx.at).expect("there is memory");
+        let claims = Claim::of(rights, shares);
+        let mut opening = Opening::new(claims, Leaves::AsItIs, Empties::No, rooms);
+        let _ = opening.looks(
+            &mut self.table(&mut cx.at),
+            Meets::There(the_file(file), None),
+        );
+        let open = opening.done(&mut self.table(&mut cx.at));
+        let open = open.expect("it has looked")?;
+        self.closes(&mut cx.at.lend(), node, open, Stamps::default());
+        Ok(())
     }
 }
