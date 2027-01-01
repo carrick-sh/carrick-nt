@@ -158,10 +158,11 @@ pub unsafe extern "system" fn CreateProcessW(
         let (standard, along) = tells_handles(&info, flags, inherits)?;
         let name = text(name);
         let line = Line::of(if line.is_null() { &[] } else { text(line) }, name)?;
-        let mut path = [0; PATH_ROOM];
-        let path = finds_itself(name, &mut path)?;
+        // The folder first: if both are wrong, that is what Windows says (`other_files.json`).
         let mut room = [0; PATH_ROOM];
         let folder = finds_folder(folder, &mut room)?;
+        let mut path = [0; PATH_ROOM];
+        let path = finds_itself(name, &mut path)?;
         let environment = Environment::of(environment, flags)?;
         // Windows makes copies of the caller's three then. Nobody on our way asks for that.
         let standard = standard.ok_or(Win32Error::INVALID_FUNCTION)?;
