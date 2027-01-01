@@ -28,7 +28,7 @@ unsafe extern "system" fn carrick_tell_mark(handle: NtHandle, to: *mut u32) -> N
 }
 /// `CreateFileW`: the path below the drive, how many units it has, and what `FileAsked` makes of the rest. `to` gets the handle, and what has been done.
 #[no_mangle]
-unsafe extern "system" fn carrick_open_file(
+pub(crate) unsafe extern "system" fn carrick_open_file(
     path: *const u16,
     units: u64,
     asked: *const [u64; 2],
@@ -118,7 +118,7 @@ unsafe extern "system" fn carrick_list_folder(
 }
 /// The path of the current folder below the drive, and how many units it has.
 #[no_mangle]
-unsafe extern "system" fn carrick_tell_folder(path: *mut u16, to: *mut u64) -> NtStatus {
+pub(crate) unsafe extern "system" fn carrick_tell_folder(path: *mut u16, to: *mut u64) -> NtStatus {
     let words = [path as u64, 0, 0, 0];
     gives(asks(NtServiceId::TellsFolder, words), to, |len| len)
 }

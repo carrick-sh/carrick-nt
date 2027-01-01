@@ -25,7 +25,6 @@ const NOT_STARTED: u32 = 0x4000_0000;
 /// It has come back from deep down its stack.
 const CAME_BACK: u32 = 0x33;
 const STARTER: &str = r"C:\app\s.exe";
-const NO_LIBRARY: u32 = 0xc000_0135;
 const NO_FUNCTION: u32 = 0xc000_0139;
 const DAMAGED: u32 = 0xc000_007b;
 const TAKEN: u32 = 0xc000_0018;
@@ -217,6 +216,10 @@ fn the_new_program_ends_with_what_its_file_lacks() {
             &[
                 ("here/asks.exe", &file(asks)),
                 ("here/found.dll", &file(Made::new(Does::Says(0x21)))),
+                ("alone/asks.exe", &file(asks)),
+                ("listed/found.dll", &file(Made::new(Does::Says(0x23)))),
+                ("app/found.dll", &file(Made::new(Does::Says(0x24)))),
+                ("here/asks_more.exe", &file(Made::new(Does::AsksForNothing))),
                 ("here/counts.exe", &file(Made::new(Does::Counts))),
                 ("here/looks.exe", &file(free)),
                 ("here/fixed.exe", &file(fixed)),
@@ -232,8 +235,14 @@ fn the_new_program_ends_with_what_its_file_lacks() {
                 ("here/damaged.exe", &damaged),
             ],
             &[
-                // Windows finds this library, and ours doesn't look yet (`docs/windows.md`).
-                ("asks.exe", NO_LIBRARY),
+                // "one with a library: it ends with 0x21", and the same without it. It lies beside the new program, and not beside the one that starts it.
+                ("asks.exe", 0x21),
+                // And nothing is beside this one: "the one in the folder that it gives to the new program", "the one in the folder in which that one is" and "the one in the PATH".
+                (r"C:\alone\asks.exe||C:\here", 0x21),
+                (r"C:\alone\asks.exe", 0x21),
+                (r"C:\alone\asks.exe||C:\alone", 0x23),
+                // "its library hasn't got the function: it ends with 0xc0000139"
+                ("asks_more.exe", NO_FUNCTION),
                 ("counts.exe", COUNTED),
                 ("looks.exe", AT_ITS_PLACE),
                 ("fixed.exe", AT_ITS_PLACE),
@@ -246,7 +255,7 @@ fn the_new_program_ends_with_what_its_file_lacks() {
                 ("behind.exe", MOVED),
                 ("fixed_behind.exe", TAKEN),
                 ("cut.exe", error(193)),
-                // "its library hasn't got the function: it ends with 0xc0000139". Here it's one of ours.
+                // The same with a library of ours.
                 ("misses.exe", NO_FUNCTION),
                 ("damaged.exe", DAMAGED),
             ],

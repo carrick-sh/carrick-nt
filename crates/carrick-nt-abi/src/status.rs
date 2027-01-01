@@ -269,6 +269,12 @@ impl NtStatus {
     /// STATUS_OBJECT_PATH_NOT_FOUND (0xC000003A): a folder on the way to it isn't there.
     pub const STATUS_OBJECT_PATH_NOT_FOUND: Self = Self(0xC000_003A);
 
+    /// STATUS_DLL_INIT_FAILED (0xC0000142): a library has said no as its program began.
+    pub const STATUS_DLL_INIT_FAILED: Self = Self(0xC000_0142);
+    /// STATUS_INVALID_FILE_FOR_SECTION (0xC0000020): a library's file is empty.
+    pub const STATUS_INVALID_FILE_FOR_SECTION: Self = Self(0xC000_0020);
+    /// STATUS_INVALID_IMAGE_NOT_MZ (0xC000012F): a library's file is something else, such as a text.
+    pub const STATUS_INVALID_IMAGE_NOT_MZ: Self = Self(0xC000_012F);
     /// STATUS_INVALID_IMAGE_FORMAT (0xC000007B): what should become a program is none.
     pub const STATUS_INVALID_IMAGE_FORMAT: Self = Self(0xC000_007B);
     /// STATUS_PROCESS_IS_TERMINATING (0xC000010A): the program is ending, and nothing new begins in it.

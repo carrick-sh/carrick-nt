@@ -11,6 +11,8 @@
 #![cfg(windows)]
 #![no_std]
 
+extern crate alloc;
+
 mod exceptions;
 mod files;
 mod found_by_name;

@@ -116,7 +116,7 @@ impl Program {
     /// All of them are found and laid out here, and lie there from the program's first step to its end. If one is missing or damaged, the error names it, and says
     /// which file wanted it.
     ///
-    /// The program can load others of its files while it runs (`LoadLibraryExW`), if they need only libraries that are there by then. Nobody looks at those files here.
+    /// The program can load others of its files while it runs (`LoadLibraryExW`), and what those need comes along. Nobody looks at those files here.
     ///
     /// [`Parameters::path`] has to say the same path at each launch.
     pub fn from_files(path: &str, files: &Folder) -> Result<Program, BadProgram> {

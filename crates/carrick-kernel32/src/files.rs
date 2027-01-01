@@ -13,7 +13,7 @@ use carrick_nt_abi::{
 };
 use carrick_nt_user::{
     fits, fits_pattern, is_over, its_ending, may_lie_beside, may_search, names_in, names_no_folder,
-    opens_again, FileAsked, FileDone, Opening, Spot, StatusBlock, Wants, WholePath,
+    opens_again, says_where, FileAsked, FileDone, Opening, Spot, StatusBlock, Wants, WholePath,
     LIBRARIES_LIE_IN, LONGEST_PATH,
 };
 use core::sync::atomic::{fence, Ordering::Acquire};
@@ -202,9 +202,7 @@ pub(crate) unsafe fn with_library(
     mut then: impl FnMut(NtHandle, &[u16]) -> Result<(), Win32Error>,
 ) -> Result<(), Win32Error> {
     let name = text(name);
-    let is_a_name = !name
-        .iter()
-        .any(|unit| [b'\\', b'/', b':'].map(u16::from).contains(unit));
+    let is_a_name = !says_where(name);
     let beside = beside_the_program();
     let system = LIBRARIES_LIE_IN.iter().map(|byte| u16::from(*byte));
     let mut found = Err(Win32Error::MOD_NOT_FOUND);
