@@ -114,7 +114,7 @@ impl<H: Level, S: Sys> Table for Here<'_, '_, H, S> {
 }
 /// What a tree shows to the look of an open.
 pub(crate) fn meets(seen: &Seen<'_>) -> Meets {
-    match (&seen.node, seen.new, seen.folder) {
+    match (&seen.node, &seen.new, seen.folder) {
         (Some(node), ..) => Meets::There(the_file(node.attr.id), entry_of(node)),
         (None, Some(new), Some(folder)) => Meets::New {
             folder: the_file(folder.id),
