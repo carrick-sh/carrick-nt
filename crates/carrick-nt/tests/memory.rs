@@ -10,6 +10,7 @@ use carrick_mem::POCKET_CAP;
 use carrick_nt_abi::{MemoryInformation, NtServiceId, NtStatus};
 use common::*;
 use ours::*;
+use std::iter;
 
 const SUCCESS: u64 = 0;
 const fn status(of: NtStatus) -> u64 {
@@ -491,22 +492,25 @@ fn a_protection_may_take_its_own_answer_away() {
     })
 }
 
-/// Of 1 GiB, only the pages that get bytes need memory. The machine has an eighth of that.
+/// Of 1 GiB, only the pages that get bytes need memory. The machine has an eighth of that, so the pages come in pieces that fit one by one.
 #[test]
 fn more_room_than_memory() {
     const LONG: u64 = 1 << 30;
     // Below 4 GiB there isn't so much behind the other places: the page with the time lies there.
     const FAR: u64 = 1 << 32;
+    const PIECE: u64 = LONG / 16;
     let port = 16;
     alone(move || {
         let machine = machine(1);
-        let all = [
-            allocate(FAR, LONG, BOTH, WRITE),
+        let pieces = (0..16).map(|nth| allocate(FAR + nth * PIECE, PIECE, COMMIT, WRITE));
+        let rest = [
             asks(NtServiceId::MakesPort, []),
             asks(NtServiceId::PutsPacket, [port, 1, 2, 3]),
             read(FAR, LONG),
             asks(NtServiceId::TakesPackets, [port, FAR, LONG / 32, 0]),
         ];
+        let region = allocate(FAR, LONG, RESERVE, WRITE);
+        let all: Vec<_> = iter::once(region).chain(pieces).chain(rest).collect();
         let what = LaunchSpec {
             stdin: Stdin::Bytes(b"abc".to_vec()),
             ..ours::calls(&all)
@@ -518,16 +522,18 @@ fn more_room_than_memory() {
             How::Exited,
             "three bytes need more memory than there is"
         );
-        expect(
-            &found(&all, output),
-            &[
-                (NtStatus::STATUS_SUCCESS, "a long region"),
-                (NtStatus::STATUS_SUCCESS, "a port"),
-                (NtStatus::STATUS_SUCCESS, "a packet"),
-                (NtStatus::STATUS_SUCCESS, "a read of three bytes"),
-                (NtStatus::STATUS_SUCCESS, "a list of one packet"),
-            ],
-        );
+        let pieces = ["a piece of it"; 16];
+        let rest = [
+            "a port",
+            "a packet",
+            "a read of three bytes",
+            "a list of one packet",
+        ];
+        let all_of_them = ["a long region"].into_iter().chain(pieces).chain(rest);
+        let expected: Vec<_> = all_of_them
+            .map(|or| (NtStatus::STATUS_SUCCESS, or))
+            .collect();
+        expect(&found(&all, output), &expected);
         nothing_is_left(machine);
     })
 }

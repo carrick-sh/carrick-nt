@@ -34,7 +34,8 @@ pub mod zone;
 pub use error::Win32Error;
 pub use file::{
     BasicInfo, DeleteFlags, Disposition, FileFacts, FileLen, FileMarks, FileRights, FileShares,
-    FileTime, FolderEntry, Lists, OpenOptions, Opens, RenameFlags, RenameHead, VOLUME_NUMBER,
+    FileTime, FolderEntry, Lists, NewsHead, OpenOptions, Opens, RenameFlags, RenameHead,
+    VOLUME_NUMBER,
 };
 pub use handle::NtHandle;
 pub use handlers::{End, Fails, List, Turn};

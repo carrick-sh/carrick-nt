@@ -1,4 +1,4 @@
-# From carrick, `clippy.toml` at 66cc8b21c320c9a0c459e8ddcccf0bb3ea006bcf, unchanged below this line. The crates that run in
+# From carrick, `clippy.toml` at e8cc27fa26a1fe04af8cfedc2a16ccfb51d98b6f, unchanged below this line. The crates that run in
 # the kernel keep its rules. The older crates here switch the lint off in their own manifests.
 # Guest code only. The lint counts before the optimizer runs, so it says more than the program uses.
 stack-size-threshold = 2048
@@ -53,7 +53,7 @@ disallowed-methods = [
     { path = "std::os::unix::fs::OpenOptionsExt::mode", reason = "a test that writes a program and runs it fails now and then with `text file busy`: keep the program in the tree" },
 ]
 
-# A `const` uses `check` too, and then the build stops. `debug_assert` has an `assert` in it.
+# A `const` uses `builds_if`, and then the build stops. `debug_assert` has an `assert` in it.
 disallowed-macros = [
     { path = "core::assert", reason = "guest code stops only with `carrick_wire::stop`: use `check`" },
     { path = "core::assert_eq", reason = "guest code stops only with `carrick_wire::stop`: use `check`" },

@@ -508,10 +508,11 @@ where
     if bytes == 0 && !wrong!(NothingHasAPage) {
         return Err(INVALID.into());
     }
+    let regions = &me.process.regions;
     let start = match how {
-        How::Reserves(begins) => reserve(cx, me, (place, bytes), begins, its)?,
-        How::Commits if place == 0 => reserve(cx, me, (place, bytes), Begins::WithPages, its)?,
-        How::Commits => commit(cx, me, pages_of(place, bytes).ok_or(INVALID)?, its)?,
+        How::Reserves(begins) => reserve(cx, regions, (place, bytes), begins, its)?,
+        How::Commits if place == 0 => reserve(cx, regions, (place, bytes), Begins::WithPages, its)?,
+        How::Commits => commit(cx, regions, pages_of(place, bytes).ok_or(INVALID)?, its)?,
         How::Forgets => forget(cx, me, place, bytes)?,
     };
     compared(cx, me)?;
@@ -533,7 +534,7 @@ fn is_for_own(its: Protection) -> bool {
 #[inline(never)]
 fn reserve<S: Sys>(
     cx: &mut Cx<'_, S>,
-    me: &NtThread<S>,
+    regions: &Kept<S>,
     (place, bytes): (u64, u64),
     begins: Begins,
     made_with: Protection,
@@ -546,7 +547,6 @@ fn reserve<S: Sys>(
         from.and_then(|from| pages_of(from, bytes.checked_add(place.checked_sub(from)?)?))
     };
     let its = its.ok_or(INVALID)?;
-    let regions = &me.process.regions;
     let room = Room::new(&mut cx.at, regions)?;
     let (at, me) = (&mut cx.at, &cx.me);
     let done = cx.space.change(at, me, |all, at| {
@@ -557,6 +557,9 @@ fn reserve<S: Sys>(
         } else {
             its
         };
+        if begins == Begins::WithPages && is_too_much::<S>(its.pages) {
+            return Err(NtStatus::STATUS_COMMITMENT_LIMIT.into());
+        }
         let new = New {
             at: its,
             kind: Kind::Own,
@@ -608,17 +611,43 @@ fn forget<S: Sys>(
     });
     done.map_err(|why: Why| why.into())
 }
+/// Whether the whole machine has fewer pages, whoever has them now. Each request is looked at by itself (`memory_limits.json`).
+fn is_too_much<S: Sys>(Pages(wanted): Pages) -> bool {
+    let Pages(all) = S::memory().frames.all();
+    wanted > all && !wrong!(WhatNeverFitsIsCommitted)
+}
+/// So many pages would be new there. It stops as soon as they are too many.
+///
+/// There may be very many parts, and the others have a turn in between ([`Mappings::each_in`]).
+fn new_ones<S: Sys>(
+    all: &mut Mappings<'_, S>,
+    at: &mut At<'_, ChangeL>,
+    me: &Current<'_, S>,
+    pages: VaRange,
+) -> Result<Pages, MapError> {
+    let mut new = Pages(0);
+    all.each_in(at, me, pages, |_, _, part| {
+        if part.shows == Shows::Nothing || wrong!(WhatIsThereIsNewAgain) {
+            new.0 = new.0.saturating_add(part.range.pages.0)
+        }
+        Ok(if is_too_much::<S>(new) {
+            ControlFlow::Break(())
+        } else {
+            ControlFlow::Continue(())
+        })
+    })?;
+    Ok(new)
+}
 /// Pages come where there are only addresses. Those that are there already stay, with their bytes, and have the new protection.
 ///
-/// Without memory some of them may be there and others not. A program can ask again, as often as it wants.
+/// If there can never be so many, nothing changes. Without memory some of them may be there and others not. A program can ask again, as often as it wants.
 #[inline(never)]
 fn commit<S: Sys>(
     cx: &mut Cx<'_, S>,
-    me: &NtThread<S>,
+    regions: &Kept<S>,
     pages: VaRange,
     its: Protection,
 ) -> Result<UserVa, Early> {
-    let regions = &me.process.regions;
     let (at, me) = (&mut cx.at, &cx.me);
     let done = cx.space.change(at, me, |all, at| {
         let (_, region) = regions.with(at, |its, _| its.with_all(pages))?;
@@ -630,6 +659,9 @@ fn commit<S: Sys>(
         if region.kind == Kind::Clock {
             // Nobody has asked Windows.
             return Ok(Err(Early::Unwritten));
+        }
+        if is_too_much::<S>(pages.pages) && is_too_much::<S>(new_ones(all, at, me, pages)?) {
+            return Err(NtStatus::STATUS_COMMITMENT_LIMIT.into());
         }
         all.each_in(at, me, pages, |all, at, part| {
             if part.shows == Shows::Nothing || wrong!(ACommitTakesTheBytes) {

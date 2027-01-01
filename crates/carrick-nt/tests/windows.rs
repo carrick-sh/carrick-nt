@@ -10,15 +10,15 @@ use carrick_conformance_nt::{
         END_EDGES, ENDS_BELOW, ENVIRONMENT_RULES, EXCEPTIONS, FAULTS, FILE_OPENS, FIRST_CALLS,
         HANDLER_EDGES, HANDLER_ENDS, HANDLER_LOOKS, HANDLER_RULES, HEAP_RULES, HELLO_CONSOLE,
         HOST_NAMES, Kept, LAST_WORDS, LATE_WAKES, LEFT_BEHIND, LEFT_TO_RUN, LEFT_TWICE,
-        LIBRARY_NAMES, LIST_FAILS, LOCAL_BLOCKS, MEMORY_PAGES, MORE_ANSWERS, MUTEX_EDGES,
-        NAMED_PIPES, NAMED_PIPES_MORE, NODE_AGAIN, NODE_CPUS, NODE_MORE, NODE_NAMES, NODE_PIPES,
-        NODE_PRINTS, NODE_READS, NODE_REGISTRY, NODE_SMALL, NODE_SPENDS, NULL_DEVICE, ODD_UNWINDS,
-        ONE_AT_A_TIME, OWN_CODE, PIPE_EDGES, PIPE_HANDLES, PIPE_OPERATIONS, PIPE_RULES,
-        PIPES_AND_WORDS, RETURNS, RUNTIME_CALLS, RUST_ASKS, RUST_NAMES, SECTION_WAITS, SLOT_ENDS,
-        SLOT_EXITS, SLOT_FREES, SLOT_LEAVES, SLOT_OTHERS, SLOT_SETS, SMALL_ANSWERS, START_INFO,
-        START_STATE, STEP_EDGES, TEXT_FLAGS, TEXT_RULES, THREAD_RULES, THREAD_STOPS, TIMER_RULES,
-        TLS_RULES, UNWINDING, WAITS_CALLED, WHAT_FOLLOWS, WIDE_EXIT, WINSOCK_START, WRITE_EDGES,
-        WRITE_PARTIAL, WRITE_TO_PIPES, root,
+        LIBRARY_NAMES, LIST_FAILS, LOCAL_BLOCKS, MEMORY_LIMITS, MEMORY_PAGES, MORE_ANSWERS,
+        MUTEX_EDGES, NAMED_PIPES, NAMED_PIPES_MORE, NODE_AGAIN, NODE_CPUS, NODE_MORE, NODE_NAMES,
+        NODE_PIPES, NODE_PRINTS, NODE_READS, NODE_REGISTRY, NODE_SMALL, NODE_SPENDS, NULL_DEVICE,
+        ODD_UNWINDS, ONE_AT_A_TIME, OWN_CODE, PIPE_EDGES, PIPE_HANDLES, PIPE_OPERATIONS,
+        PIPE_RULES, PIPES_AND_WORDS, RETURNS, RUNTIME_CALLS, RUST_ASKS, RUST_NAMES, SECTION_WAITS,
+        SLOT_ENDS, SLOT_EXITS, SLOT_FREES, SLOT_LEAVES, SLOT_OTHERS, SLOT_SETS, SMALL_ANSWERS,
+        START_INFO, START_STATE, STEP_EDGES, TEXT_FLAGS, TEXT_RULES, THREAD_RULES, THREAD_STOPS,
+        TIMER_RULES, TLS_RULES, UNWINDING, WAITS_CALLED, WHAT_FOLLOWS, WIDE_EXIT, WINSOCK_START,
+        WRITE_EDGES, WRITE_PARTIAL, WRITE_TO_PIPES, root,
     },
     receipt::OracleReceipt,
 };
@@ -1965,7 +1965,7 @@ fn find(text: &[u8], what: &str) -> usize {
         .position(|its| its == what.as_bytes());
     at.expect(what)
 }
-/// The machine's name in bytes, after `WSAStartup` and before it, and which addresses belong to `localhost` and to what is written as a number. What the program asks a socket needs functions that nobody has written.
+/// The machine's name in bytes, after `WSAStartup` and before it, and which addresses belong to `localhost` and to what is written as a number. And what it hears of a socket that it doesn't have.
 #[test]
 fn a_program_hears_what_the_machine_is_called() {
     alone(|| {
@@ -1984,6 +1984,16 @@ fn a_program_hears_what_the_machine_is_called() {
         const NULLS: &str = "WSAStartup: 0\r\nless than no room: ";
         let addresses = part("WSAStartup: 0\r\n127.0.0.1, any family", NULLS);
         says_so_with(&NODE_NAMES, "a", addresses);
+        let none = part(
+            "WSAStartup: 0\r\na socket of no family: ",
+            "WSAStartup: 0\r\n127.0.0.1, any family",
+        );
+        says_so_with(&NODE_NAMES, "s", none);
+        says_so_with(
+            &NODE_NAMES,
+            "b",
+            part("before anybody has begun", "WSAStartup: 0\r\n"),
+        );
         let run_part = |word| {
             let machine = machine(1);
             let its = run(&machine, with_a_word(&NODE_NAMES, word));
@@ -1993,14 +2003,46 @@ fn a_program_hears_what_the_machine_is_called() {
                 its.end,
             )
         };
-        let (ours, _) = run_part("b");
-        let early = part("before anybody has begun", "  no socket, bind");
-        assert_eq!(ours.as_bytes(), early, "it isn't as on Windows");
         // The last question wants a list at no place, and that ends the program.
         let (ours, end) = run_part("0");
         let (_, nulls) = theirs.stdout_raw.split_once(NULLS).expect(NULLS);
         assert_eq!(ours, format!("{NULLS}{nulls}"), "it isn't as on Windows");
         assert_eq!(end.code, theirs.exit_code as u32, "how it ends");
+    })
+}
+/// The parts of [`MEMORY_LIMITS`] in its order: the letter that asks for one alone, and how its first line begins. **Nobody compares the last one:** a limit of a job on memory isn't written, and a program
+/// hears that.
+const ABOUT_MEMORY_LIMITS: [(&str, &str); 3] = [
+    ("m", "reserve 16 TiB"),
+    ("n", "the name \"\""),
+    ("j", "a job with 256 MiB for each program"),
+];
+/// A new region has a high place here, so 16 TiB from there go beyond the highest address. That is error 87 on Windows too (`memory_pages.json`).
+const OURS_LIES_HIGHER: Exceptions = &[
+    [
+        "past the end: there false, error 87\r\n",
+        "past the end: there false, error 487\r\n",
+    ],
+    [
+        "commit 16 TiB from there: there false, error 87\r\n",
+        "commit 16 TiB from there: there false, error 487\r\n",
+    ],
+];
+/// Whoever commits more than the machine has hears that at once, and everything is as before.
+#[test]
+fn nobody_commits_more_than_there_is_as_on_windows() {
+    alone(|| {
+        let theirs = part_of("memory_limits", &ABOUT_MEMORY_LIMITS, "m");
+        let theirs = but_for(theirs.as_bytes(), OURS_LIES_HIGHER);
+        says_so_with(&MEMORY_LIMITS, "m", theirs)
+    })
+}
+/// Names of nothing but blanks and points, and blanks behind a name.
+#[test]
+fn a_name_of_blanks_is_no_name_as_on_windows() {
+    alone(|| {
+        let theirs = part_of("memory_limits", &ABOUT_MEMORY_LIMITS, "n");
+        says_so_with(&MEMORY_LIMITS, "n", theirs.into_bytes())
     })
 }
 /// The same in UTF-16.

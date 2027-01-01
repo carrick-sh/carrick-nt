@@ -228,6 +228,8 @@ carrick_wire::mistakes! {
     AnyNameIsAName => ["carrick-nt-user a_path_has_a_place_or_an_error" says "no file can be called"];
     /// A program names a space as the folder for a new one, and that one begins in the folder of its maker.
     ASpaceIsAFolder => ["carrick-nt-user a_space_names_no_folder" says "nobody has named one"];
+    /// A name of nothing but blanks is the folder that the program is in.
+    ABlankIsAName => ["carrick-nt-user a_whole_path_has_no_points" says "blanks are no name"];
     /// `..` doesn't take back the name before it.
     TwoPointsAreSkipped => ["carrick-nt-user a_whole_path_has_no_points" says "the whole path of"];
     /// A program asks for `hello.txt.`, and it's another file than `hello.txt`.
@@ -296,6 +298,48 @@ carrick_wire::mistakes! {
     HalfOfItIsWatched => ["carrick-nt-user only_some_widths_can_be_watched" says "8 bytes"];
     /// A value of 8 bytes changes in its upper half, and whoever watches it sleeps on.
     OnlyTheFirstPartCounts => ["carrick-nt-user only_its_own_bytes_count" says "8 bytes at 0, and byte 4"];
+    /// Two sockets are bound to the same address and port.
+    TwoHaveOneAddress => ["carrick-nt-user meets::sockets_meet_as_on_windows" says "the first is bound to 127.0.0.1"];
+    /// Somebody has one address, and so nobody can have the same port for all of them.
+    AllAddressesAreEachOfThem => ["carrick-nt-user meets::sockets_meet_as_on_windows" says "the first is bound to 127.0.0.1"];
+    /// A socket that has an address is bound to another one.
+    ASocketMoves => ["carrick-nt-user meets::sockets_meet_as_on_windows" says "one socket is bound a second time"];
+    /// A socket without an address connects.
+    AConnectNeedsNoAddress => ["carrick-nt-user meets::sockets_meet_as_on_windows" says "a socket without an address connects"];
+    /// An accept goes on at a socket that doesn't listen.
+    EverySocketAccepts => ["carrick-nt-user meets::sockets_meet_as_on_windows" says "an accept at a socket without an address"];
+    /// An accept gets a socket that has a connection, and goes on.
+    AnAcceptTakesAnySocket => ["carrick-nt-user meets::sockets_meet_as_on_windows" says "an accept with a connected socket"];
+    /// An accepted socket says its address before the program has named the listener.
+    AnAcceptKnowsItsAddress => ["carrick-nt-user meets::sockets_meet_as_on_windows" says "the accepted one: its own address -1"];
+    /// A socket that has come there says who the other one is before the program has asked for that.
+    AConnectNeedsNoUpdate => ["carrick-nt-user meets::sockets_meet_as_on_windows" says "the one that came: its own address"];
+    /// A program wants the longest queue there is, and it has no end.
+    AQueueHasNoEnd => ["carrick-nt-user meets::sockets_meet_as_on_windows" says "a queue for 511"];
+    /// As many stand in a queue as can, and one more has a connection.
+    AFullQueueHasRoom => ["carrick-nt-user meets::sockets_meet_as_on_windows" says "the queue has no end"];
+    /// The other side breaks off, and a send says so with the status of a read.
+    ABreakIsTheSameForAll => ["carrick-nt-user bytes::a_connection_goes_as_on_windows" says "0xc000013c"];
+    /// A socket goes, and what goes on there says that somebody has cancelled it.
+    ACloseIsACancel => ["carrick-nt-user bytes::a_connection_goes_as_on_windows" says "0xc0000241"];
+    /// A thread ends, and its read goes on at a socket without a port.
+    AThreadLeavesItsReads => ["carrick-nt-user bytes::a_connection_goes_as_on_windows" says "the socket has a port: false"];
+    /// A socket goes while something waits there, and the other side hears only of the end.
+    ACloseWaitsForNobody => ["carrick-nt-user bytes::a_connection_goes_as_on_windows" says "then error 10054"];
+    /// A socket goes with bytes that nobody has read, and the other side never learns it.
+    UnreadBytesAreNoBreak => ["carrick-nt-user bytes::a_connection_goes_as_on_windows" says "the read: told true, 0 error 10054"];
+    /// A listener has gone and its connections haven't, and nobody can have its port.
+    AConnectionKeepsThePort => ["carrick-nt-user meets::sockets_meet_as_on_windows" says "a new socket for the same port: true"];
+    /// The other side breaks off, and what it had sent can still be read.
+    ABreakLeavesTheBytes => ["carrick-nt-user bytes::a_connection_goes_as_on_windows" says "5 bytes come, and nobody reads"];
+    /// The other side has closed, and every send there goes well.
+    NobodyMissesABrokenEnd => ["carrick-nt-user bytes::a_connection_goes_as_on_windows" says "the next send: 0 error 10053"];
+    /// A side has shut its sending, and sends.
+    WhoHasShutCanSend => ["carrick-nt-user bytes::a_connection_goes_as_on_windows" says "the one that shut it sends"];
+    /// A side has shut its receiving, and the other one never learns that nobody reads.
+    BytesForNobodyStay => ["carrick-nt-user bytes::a_connection_goes_as_on_windows" says "the other side reads: 0 error 10054"];
+    /// The other side shuts its sending, and a read that waits goes on waiting.
+    AnEndWakesNobody => ["carrick-nt-user bytes::a_connection_goes_as_on_windows" says "the read: told true, 1 error 0 count 0"];
     /// A program knows only version 1.1 of sockets, and is told to use 2.2.
     AnyVersionIsTheHighest => ["carrick-nt-user a_program_gets_a_version_that_it_knows" says "version 1.1"];
     /// A program that knows only version 1.1 hears that it may open no socket.
@@ -543,6 +587,8 @@ carrick_wire::mistakes! {
     NobodyNeedsWsaStartup => ["carrick-nt-user a_machines_name_goes_out_whole" says "before WSAStartup"];
     /// A program has begun twice and ended once, and nobody finds a name for it any more.
     TheFirstEndIsTheLast => ["carrick-nt-user whoever_begins_twice_ends_twice" says "ended once"];
+    /// A program names a socket before `WSAStartup`, and hears only that there is none.
+    NoSocketComesBeforeNoBeginning => ["carrick-nt-user whoever_has_no_socket_hears_why" says "before WSAStartup"];
     /// There is room for the machine's name and not for its zero, and it goes out all the same.
     AMachinesNameNeedsNoZero => ["carrick-nt-user a_machines_name_goes_out_whole" says "no room for the zero"];
     /// A program looks for a name before `WSAStartup`, and gets an answer.
@@ -677,6 +723,22 @@ carrick_wire::mistakes! {
     AnyHandleSetsAll => ["carrick-nt-user renames::names_change_as_on_windows" says "in line 585, `the handle may read: 0xc0000022"];
     /// A file is made shorter while some program has the end of it in its memory.
     AFileInMemoryIsCut => ["carrick-nt-user times::times_marks_and_lengths_change_as_on_windows" says "in line 365, `  SetEndOfFile 5000: 1224,"];
+    /// A program watches a folder by a handle that may only read its marks.
+    AnyHandleWatches => ["carrick-nt-user watch::a_folder_tells_what_windows_tells" says "`  it reads marks: 5`"];
+    /// Somebody watches only the names in a folder, and hears of what is below it.
+    EverybodyHearsOfAllBelow => ["carrick-nt-user watch::a_folder_tells_what_windows_tells" says "`  a new file in `place`: 0; changed `place``"];
+    /// A file is new in a folder, and that folder hasn't changed.
+    AFoldersNamesAreNotItsOwnNews => ["carrick-nt-user watch::a_folder_tells_what_windows_tells" says "`  `place` is called `new`: 0; changed `new`, is `new`, was `place``"];
+    /// A file goes into a folder that nobody watches, and is only called otherwise.
+    AMoveIsAnotherName => ["carrick-nt-user watch::a_folder_tells_what_windows_tells" says "`  `one` goes out: 0; gone `one``"];
+    /// Each news begins where the one before it ends, also at an odd place.
+    NewsLieCloseTogether => ["carrick-nt-user watch::a_folder_tells_what_windows_tells" says "in line 129, `its end: error 0, 128 bytes, status 0x0`"];
+    /// Nobody reads, and news are kept without an end.
+    NewsAreKeptWithoutEnd => ["carrick-nt-user watch::a_folder_tells_what_windows_tells" says "in line 212, `  after them: error 0, 0 bytes, status 0x10c`"];
+    /// There are more news than the program has room for, and it gets all of them.
+    NewsGoPastTheRoom => ["carrick-nt-user watch::a_folder_tells_what_windows_tells" says "in line 219, `  after them: error 0, 0 bytes, status 0x10c`"];
+    /// A program's first read has room for 4 GiB, and as much is kept while it doesn't read.
+    AsMuchIsKeptAsAProgramSays => ["carrick-nt-user watch::a_first_read_with_more_room_keeps_no_more_than_64_kib" says "after 2049 changes"];
     /// A handle that may only append writes where it is, or where the program says.
     AnAppendGoesWhereItSays => ["carrick-nt-user writes::bytes_go_where_they_go_on_windows" says "in line 2, `  a write: 1 error 777 count 3, it's at 8"];
     /// A handle that may write anywhere writes at the end, because it may append too.

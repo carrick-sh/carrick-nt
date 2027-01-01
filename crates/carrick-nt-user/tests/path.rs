@@ -32,6 +32,8 @@ fn a_whole_path_has_no_points() {
         (".", "a", r"C:\a", Some(3)),
         (r"\x", r"a\b", r"C:\x", Some(3)),
         (r"a\\\b", "", r"C:\a\b", Some(5)),
+        (" .", "a", r"C:\a", Some(3)),
+        (r" \", "", r"C:\ \", None),
         (r"a\..\..\b\c\..", "x", r"C:\b", Some(3)),
         ("c:x", r"a\b", r"c:\a\b\x", Some(7)),
         ("C:", r"a\b", r"C:\a\b", Some(5)),
@@ -50,7 +52,9 @@ fn a_whole_path_has_no_points() {
         let is = whole(said, folder).expect("something was said");
         assert_eq!(is, (its.to_owned(), last), "the whole path of {said}");
     }
-    assert_eq!(whole("", "a"), None);
+    for nothing in ["", " ", "  "] {
+        assert_eq!(whole(nothing, "a"), None, "blanks are no name");
+    }
 }
 
 #[test]

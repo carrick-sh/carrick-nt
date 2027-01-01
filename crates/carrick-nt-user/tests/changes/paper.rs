@@ -6,9 +6,10 @@ use carrick_nt_abi::{
 use carrick_nt_user::{
     Claim, FileAsked, FileDone, Openers, Opening, There,
     changes::{
-        self, Another, Begins, Below, By, ByThisName, Came, Copies, Deletes, Event, FilePlace, Its,
-        Keeps, Leaves, Mapped, Name, New, Old, Others, Renamed, Renames, SaidPlace, SetTimes, Sets,
-        Times, Unsaved, Waits, What, Writes,
+        self, Action, Another, Begins, Below, By, ByThisName, Called, Came, Comes, Copies, Deletes,
+        Event, FilePlace, Happens, Its, Keeps, Kept, Kinds, Leaves, Mapped, Name, New, NewsLen,
+        Old, Others, ReadEnds, Renamed, Renames, SaidPlace, SetTimes, Sets, Stands, Times, To,
+        Unsaved, Waits, Watches, What, Whole, Writes,
     },
     opens_again,
 };
@@ -31,8 +32,14 @@ pub const THERE: u32 = 3;
 pub const OPENED: u32 = 4;
 pub const TRUNCATED: u32 = 5;
 
-/// What the status means as an error. 0 is none.
+/// What is news if somebody has written to a file, emptied it or given it another length.
+const OF_BYTES: Kinds = Kinds::LENGTH.with(Kinds::WRITTEN);
+
+/// What the status means as an error. 0 is none, also for a status that only says how it went well.
 pub fn error(status: NtStatus) -> u32 {
+    if status.is_success() {
+        return 0;
+    }
     Win32Error::of(status).map_or(0, Win32Error::as_u32)
 }
 fn index(nr: u64) -> usize {
@@ -112,8 +119,41 @@ struct Open {
     /// Handles for this one open, in all programs.
     copies: usize,
 }
+/// One of the news, where it lies, and the way from the folder.
+pub type Entry = (NewsLen, Action, String);
+/// How a read of news has ended, and with what.
+pub struct Told {
+    pub ends: ReadEnds,
+    pub news: Vec<Entry>,
+}
+/// Somebody who watches a folder by one open handle, or has done so.
+struct Watcher {
+    open: usize,
+    watches: Watches,
+    kept: Kept,
+    news: Vec<Entry>,
+    waits: Option<UserLength>,
+    told: Option<Told>,
+}
+impl Watcher {
+    fn ends(&mut self, ends: ReadEnds, news: Vec<Entry>) {
+        self.waits = None;
+        self.told = Some(Told { ends, news })
+    }
+    /// It ends in this way, if it waits.
+    fn is_over(&mut self, ends: ReadEnds) -> bool {
+        let waits = self.waits.is_some();
+        if waits {
+            self.ends(ends, Vec::new())
+        }
+        waits
+    }
+}
+/// A name in a folder.
+type At = (FileNr, String);
 #[derive(Default)]
 struct Sheet {
+    watchers: Vec<Watcher>,
     files: Vec<File>,
     names: Vec<Named>,
     opens: Vec<Open>,
@@ -253,8 +293,79 @@ impl Sheet {
             self.is_unsaved(file)
         }
     }
+    fn at(&self, NameNr(nr): NameNr) -> At {
+        (self.names[nr].folder, self.names[nr].letters.clone())
+    }
+    /// The name that the folder itself has. Ours has none here.
+    fn at_of(&self, folder: FileNr) -> Option<At> {
+        let mut all = self.names.iter().skip(1);
+        let its = all.find(|its| its.file == folder && its.is != Name::Gone)?;
+        Some((its.folder, its.letters.clone()))
+    }
+    /// Everybody hears of it who watches.
+    fn says(&mut self, happens: Happens, its: &At, another: Option<&At>, there: Option<&At>) {
+        for news in changes::says(happens) {
+            let at = match news.called {
+                Called::Its => Some(its.clone()),
+                Called::ItsFolder => self.at_of(its.0),
+                Called::AnotherName => another.cloned(),
+                Called::AnotherFolder => another.and_then(|its| self.at_of(its.0)),
+                Called::WhatWasThere => there.cloned(),
+            };
+            let Some((folder, name)) = at else {
+                continue;
+            };
+            for nr in 0..self.watchers.len() {
+                let watched = self.file_of(self.opens[self.watchers[nr].open].name);
+                let stands = if folder == watched {
+                    Stands::Here
+                } else if self.lies_in(folder, watched) {
+                    Stands::Below
+                } else {
+                    Stands::Elsewhere
+                };
+                if !self.watchers[nr].watches.hears(news, stands) {
+                    continue;
+                }
+                let (mut way, mut from) = (name.clone(), folder);
+                while from != watched {
+                    let Some((above, its)) = self.at_of(from) else {
+                        break;
+                    };
+                    way = format!("{its}\\{way}");
+                    from = above
+                }
+                let who = &mut self.watchers[nr];
+                match who.kept.comes(NewsLen::of(way.len()), who.waits) {
+                    Comes::AreKept(at) => who.news.push((at, news.action, way)),
+                    Comes::EndTheRead(ends) if ends == ReadEnds::WithoutNews => {
+                        who.ends(ends, Vec::new())
+                    }
+                    Comes::EndTheRead(ends) => who.ends(ends, vec![(NewsLen(0), news.action, way)]),
+                    Comes::AreLost => who.news.clear(),
+                }
+            }
+        }
+    }
     /// The name is this now. If it's gone, the file has one less, and its folder hears that too.
     fn is_now(&mut self, name: NameNr, is: Name) {
+        let (was, at) = (self.names[name.0].is, self.at(name));
+        let what = self.what(self.file_of(name));
+        self.becomes(name, is);
+        if is == Name::Gone && was != Name::Gone {
+            self.says(Happens::Goes(what), &at, None, None)
+        }
+    }
+    /// The same, and whoever asks says what has happened.
+    fn becomes(&mut self, name: NameNr, is: Name) {
+        if is != Name::There {
+            let file = self.file_of(name);
+            for nr in 0..self.watchers.len() {
+                if self.file_of(self.opens[self.watchers[nr].open].name) == file {
+                    self.watchers[nr].is_over(ReadEnds::TheFolderGoes);
+                }
+            }
+        }
         let its = self.name(name);
         let was = std::mem::replace(&mut its.is, is);
         let (file, folder) = (its.file, its.folder);
@@ -272,6 +383,8 @@ impl Sheet {
             opens: 0,
         });
         self.happens(folder, Event::ItsNamesChange, None);
+        let at = (folder, letters.to_owned());
+        self.says(Happens::Comes(self.what(file)), &at, None, None);
         NameNr(self.names.len() - 1)
     }
     fn its(&self, name: NameNr) -> Its {
@@ -331,7 +444,8 @@ impl Sheet {
                     let its = self.file(file);
                     its.marks = changes::written_over(its.marks, asked);
                     its.is_so_long(FileLen(0));
-                    self.happens(file, Event::HasALength, None)
+                    self.happens(file, Event::HasALength, None);
+                    self.says(Happens::Changes(OF_BYTES), &self.at(name), None, None)
                 }
                 name
             }
@@ -388,6 +502,10 @@ impl Sheet {
         self.opens[by].copies -= 1;
         if self.opens[by].copies > 0 {
             return;
+        }
+        let mut all = self.watchers.iter_mut();
+        if let Some(its) = all.find(|its| its.open == by) {
+            its.is_over(ReadEnds::Closed);
         }
         self.saves(by);
         let Open {
@@ -468,9 +586,11 @@ impl Sheet {
             (Renamed::Takes, None) => {}
             (Renamed::HasIt, Some(its)) if its == name => {}
             // The other name of the same file. That one goes, and this one takes its place.
-            (Renamed::HasIt | Renamed::Replaces, Some(its)) => self.is_now(its, Name::Gone),
+            (Renamed::HasIt | Renamed::Replaces, Some(its)) => self.becomes(its, Name::Gone),
             (renamed, _) => panic!("it is {renamed:?}, and that can't be"),
         }
+        let (was, there) = (self.at(name), way.name.map(|name| self.at(name)));
+        let is = (way.folder, way.letters.clone());
         let left = self.name(name).folder;
         let its = self.name(name);
         its.folder = way.folder;
@@ -479,6 +599,16 @@ impl Sheet {
             self.happens(folder, Event::ItsNamesChange, None)
         }
         self.happens(file, Event::HasANewName, None);
+        let happens = Happens::Moves {
+            what: old.what,
+            renamed,
+            to: if was.0 == is.0 {
+                To::SameFolder
+            } else {
+                To::AnotherFolder
+            },
+        };
+        self.says(happens, &was, Some(&is), there.as_ref());
         Ok(())
     }
 }
@@ -761,6 +891,12 @@ impl Paper {
     pub fn is_listed(&self, name: &str) -> bool {
         self.0.borrow().found(OURS, name).is_some()
     }
+    /// How the last read of news by this open has ended, if it has. It's told once.
+    pub fn told(&self, open: usize) -> Option<Told> {
+        let mut sheet = self.0.borrow_mut();
+        let its = sheet.watchers.iter_mut().find(|its| its.open == open);
+        its?.told.take()
+    }
 }
 impl Handle {
     fn file<T>(&self, asks: impl FnOnce(&mut File) -> T) -> T {
@@ -787,6 +923,56 @@ impl Handle {
     pub fn number(&self) -> FileNr {
         let sheet = self.paper.0.borrow();
         sheet.file_of(sheet.opens[self.nr].name)
+    }
+    pub fn paper(&self) -> &Paper {
+        &self.paper
+    }
+    fn says(&self, kinds: Kinds) {
+        let mut sheet = self.paper.0.borrow_mut();
+        let at = sheet.at(sheet.opens[self.nr].name);
+        sheet.says(Happens::Changes(kinds), &at, None, None)
+    }
+    /// `ReadDirectoryChangesW`. Its end is [told](Paper::told), at once or later.
+    pub fn asks_for_news(
+        &self,
+        room: UserLength,
+        kinds: u32,
+        whole: Whole,
+    ) -> Result<(), NtStatus> {
+        let mut sheet = self.paper.0.borrow_mut();
+        let Open { name, rights, .. } = sheet.opens[self.nr];
+        let what = sheet.what(sheet.file_of(name));
+        let watches = Watches::of(what, rights, kinds, whole)?;
+        if sheet.names[name.0].is != Name::There {
+            return Err(ReadEnds::TheFolderGoes.status());
+        }
+        let has_read = sheet.watchers.iter().position(|its| its.open == self.nr);
+        let nr = has_read.unwrap_or(sheet.watchers.len());
+        if has_read.is_none() {
+            sheet.watchers.push(Watcher {
+                open: self.nr,
+                watches,
+                kept: Kept::new(room),
+                news: Vec::new(),
+                waits: None,
+                told: None,
+            })
+        }
+        let its = &mut sheet.watchers[nr];
+        let news = std::mem::take(&mut its.news);
+        match its.kept.is_read(room) {
+            Some(ReadEnds::WithoutNews) => its.ends(ReadEnds::WithoutNews, Vec::new()),
+            Some(ends) => its.ends(ends, news),
+            None => its.waits = Some(room),
+        }
+        Ok(())
+    }
+    /// `CancelIoEx` and `CancelIo`.
+    pub fn takes_back(&self) -> Result<(), NtStatus> {
+        let mut sheet = self.paper.0.borrow_mut();
+        let its = sheet.watchers.iter_mut().find(|its| its.open == self.nr);
+        let is_over = its.is_some_and(|its| its.is_over(ReadEnds::TakenBack));
+        is_over.then_some(()).ok_or(NtStatus::STATUS_NOT_FOUND)
     }
     /// One more handle of the same open.
     pub fn copy(&self) -> Handle {
@@ -945,6 +1131,9 @@ impl Handle {
             self.goes_to(place)
         }
         self.happens(Event::Wrote(FileLen(what.bytes.len() as u64)));
+        if !what.bytes.is_empty() {
+            self.says(OF_BYTES)
+        }
         Ok(what.bytes.len())
     }
     /// `SetEndOfFile` and `FileEndOfFileInfo`.
@@ -978,6 +1167,7 @@ impl Handle {
         }
         self.file(|file| file.is_so_long(len));
         self.happens(event);
+        self.says(OF_BYTES);
         Ok(())
     }
     /// `FileAllocationInfo`.
@@ -1007,6 +1197,16 @@ impl Handle {
         let file = sheet.file_of(name);
         says.sets(&mut keeps, &mut sheet.file(file).times, now);
         sheet.opens[self.nr].keeps = keeps;
+        drop(sheet);
+        // `ChangeTime` has no kind of its own.
+        let all = [
+            (info.made, Kinds::MADE),
+            (info.read, Kinds::READ),
+            (info.written, Kinds::WRITTEN),
+        ];
+        for (_, kind) in all.into_iter().filter(|(time, _)| *time != FileTime(0)) {
+            self.says(kind)
+        }
         Ok(())
     }
     fn marks_are(&self, by: By, said: FileMarks) -> Result<(), NtStatus> {
@@ -1017,7 +1217,10 @@ impl Handle {
         };
         if let Some(new) = changes::marks(what, by, said)? {
             let old = self.file(|file| std::mem::replace(&mut file.marks, new));
-            self.happens(Event::HasMarks { old, new })
+            self.happens(Event::HasMarks { old, new });
+            if old != new {
+                self.says(Kinds::MARKS)
+            }
         }
         Ok(())
     }
