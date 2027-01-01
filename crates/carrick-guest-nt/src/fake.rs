@@ -198,14 +198,6 @@ impl Processes {
         launch_as(&mut self.host, NAME, self.job, [0; 3], what);
         self.slow.serve(&mut self.host, |_, _| ())
     }
-    /// Two that meet each other, and it comes back once both sleep or have gone.
-    pub(crate) fn start_both(&mut self, both: [&[u8]; 2]) {
-        for what in both {
-            self.job += 1;
-            launch_as(&mut self.host, NAME, self.job, [0; 3], what)
-        }
-        self.slow.serve(&mut self.host, |_, _| ())
-    }
     /// The same, and it comes with this image. Says how [`does_with`](Shared::does_with) has ended.
     pub(crate) fn start_with(&mut self, image: &File, what: &[u8]) -> Option<StartError> {
         self.job += 1;

@@ -13,7 +13,7 @@ use carrick_ladder::alone::alone;
 use carrick_mem::TakeError;
 use carrick_nt_abi::{FileShares, PageKind, Protection};
 use carrick_nt_user::changes::Writes;
-use carrick_sync::{SizeL, Top};
+use carrick_sync::{Gate, SizeL, State, Top};
 use carrick_wire::CpuId;
 use std::{
     format,
@@ -49,7 +49,19 @@ pub(in crate::files) fn has_given(at: &mut At<'_, SizeL>) {
         process.end(at, Kill::Asked)
     }
 }
-struct Names(Nt<S>);
+/// The one that has the open too may go on. It sleeps until then, so it never has the CPU that the other one needs to come so far.
+struct IsOpen(bool);
+impl State for IsOpen {
+    type Shared = ();
+    type Want = ();
+    type Got = ();
+    const NAME: &'static str = "a file that another one opens";
+    fn ready(&self, _: &(), _: &()) -> bool {
+        self.0
+    }
+    fn take(&mut self, _: &(), _: &()) {}
+}
+struct Names(Nt<S>, Gate<IsOpen, ObjectL, S>);
 impl Names {
     fn tree(&'static self, cx: &mut Cx<'_, S>) -> Result<Node<S>, StartError> {
         grown(
@@ -249,12 +261,15 @@ impl Names {
         *SHARED.lock().expect("nobody failed") = Some((cx.process().clone(), file.clone()));
         ENDS_AFTER.store(2, SeqCst);
         MIDDLE.holds_the_next();
+        self.1.with(&mut cx.at, |its, _| its.0 = true);
         let _ends = Self::writes(cx, &file, MAPPED);
         assert!(cx.me.word().alive().is_err(), "it has been ended");
         Ok(())
     }
     fn goes_on(&'static self, cx: &mut Cx<'_, S>) -> Result<(), StartError> {
         assert!(cx.may_run_on(CpuSet::only(CpuId(1))), "there is this CPU");
+        let came = (self.1).wait(&mut cx.at, &cx.me, (), Until::default());
+        assert!(came.is_ok(), "nobody ends this one");
         MIDDLE.has_one();
         let shared = || SHARED.lock().expect("nobody failed");
         let theirs = shared().as_ref().map(|(_, file)| file.clone());
@@ -301,7 +316,7 @@ impl Names {
 }
 impl Shared for Names {
     fn new(kinds: &Kinds<S>, at: &mut At<'_, Top>) -> Result<Self, TakeError> {
-        Ok(Names(Nt::new(kinds, at)?))
+        Ok(Names(Nt::new(kinds, at)?, Gate::new(IsOpen(false))))
     }
     fn does(&'static self, cx: &mut Cx<'_, S>, what: &[u8]) -> Result<(), StartError> {
         let start = UserVa::new(AT).expect("a place");
@@ -349,7 +364,8 @@ fn a_write_that_is_cut_off_leaves_the_turn() {
     let name = "files::made::tests::a_write_that_is_cut_off_leaves_the_turn";
     alone(name, || {
         let mut all = Processes::of::<Names>(2);
-        all.start_both([b"ends midway", b"goes on"]);
+        all.start(b"goes on");
+        all.start(b"ends midway");
         all.stop();
     })
 }
