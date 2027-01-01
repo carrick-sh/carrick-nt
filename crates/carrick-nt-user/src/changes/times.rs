@@ -22,6 +22,8 @@ impl Moments {
     pub const WRITTEN: Moments = Moments(4);
     /// `ChangeTime`
     pub const CHANGED: Moments = Moments(8);
+    /// All four.
+    pub const ALL: Moments = Moments(1 | 2 | 4 | 8);
     /// Those that a write changes.
     const OF_A_WRITE: Moments = Moments(2 | 4 | 8);
     /// Both.

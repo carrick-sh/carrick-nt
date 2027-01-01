@@ -7,6 +7,7 @@ use super::{
 use crate::{
     door::Early,
     fake::{Processes, S, Shared, one_of_plenty, plenty},
+    files::TheFolder,
     mutexes::{Place, Session},
     nt::{BeginsWith, Nt},
     waits::{After, Is},
@@ -88,6 +89,7 @@ impl Marks {
             session: session.expect("there is memory"),
             maker: None,
             image: None,
+            memory: TheFolder::NONE,
             exceptions: UserVa::LOWEST,
             starts: crate::stops::Starts::AtOnce,
         };

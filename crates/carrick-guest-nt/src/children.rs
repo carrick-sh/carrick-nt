@@ -157,6 +157,7 @@ where
         },
         maker: Some(ours.object.clone()),
         image: ours.image.clone(),
+        memory: ours.memory.with(at, |its, _| its.along()),
         exceptions: if wrong!(AFailureGoesToTheMakersPlace) {
             ours.exceptions
         } else {

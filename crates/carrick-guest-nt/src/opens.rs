@@ -13,7 +13,7 @@ use carrick_mem::{Map, Sys, Vacant};
 use carrick_nt_abi::NtStatus;
 use carrick_nt_user::{Claim, Openers};
 use carrick_sync::{At, Law, Level};
-use carrick_wire::{check, wrong};
+use carrick_wire::{check, must, wrong};
 
 /// Which file it is, whatever its names are.
 ///
@@ -46,6 +46,23 @@ impl<S: Sys> OpenFiles<S> {
     pub(crate) fn none() -> OpenFiles<S> {
         OpenFiles(Map::default())
     }
+    /// Nothing changes if it's refused.
+    fn enters(
+        &mut self,
+        room: &mut Option<OpenRoom<S>>,
+        file: Which,
+        claim: Claim,
+    ) -> Result<(), NtStatus> {
+        if let Some(its) = self.0.get_mut(&file) {
+            return its.enters(claim);
+        }
+        let mut its = Openers::default();
+        its.enters(claim)?;
+        let room = must(room.take(), "whoever enters has room");
+        let before = self.0.insert(room, file, its);
+        check(before.is_none(), "a file is in the table twice");
+        Ok(())
+    }
     /// Nobody has a file open who counts.
     pub(crate) fn is_empty(&self) -> bool {
         self.0.starting_at(&Which { tree: 0, nr: 0 }).is_none()
@@ -56,24 +73,16 @@ impl<S: Sys> Law for OpenFiles<S> {
     fn settle<L: Level>(&mut self, _: &mut At<'_, L>) {}
 }
 impl<S: Sys> Session<S> {
-    /// One more has the file open, or hears that it's shared with nobody who does that. Then nothing changes.
+    /// One more has the file open, or hears that it's shared with nobody who does that. Then nothing changes. `room` stays full if nobody has needed it, and goes after the hold: this may be
+    /// inside that of a tree, where nothing is given back.
     pub(crate) fn enters<H: Level>(
         &self,
         at: &mut At<'_, H>,
-        room: OpenRoom<S>,
+        room: &mut Option<OpenRoom<S>>,
         file: Which,
         claim: Claim,
     ) -> Result<(), NtStatus> {
-        let entered = self.opens.with(at, |all, _| {
-            if let Some(its) = all.0.get_mut(&file) {
-                return its.enters(claim);
-            }
-            let mut its = Openers::default();
-            its.enters(claim)?;
-            let before = all.0.insert(room, file, its);
-            check(before.is_none(), "a file is in the table twice");
-            Ok(())
-        });
+        let entered = self.opens.with(at, |all, _| all.enters(room, file, claim));
         entered.or_else(|why| {
             let is_wrong = wrong!(TheLookIsNotTheEntry);
             is_wrong.then_some(()).ok_or(why)
@@ -102,5 +111,59 @@ impl<S: Sys> Session<S> {
             let is_empty = its.is_empty();
             is_empty.then(|| all.0.take(&file)).flatten()
         });
+    }
+}
+#[cfg(test)]
+mod tests {
+    extern crate std;
+    use super::*;
+    use carrick_ladder::{
+        alone::alone,
+        fake_cpu::{Fake, Setup},
+        one_each::own_errands,
+    };
+    use carrick_nt_abi::{FileRights, FileShares};
+    use carrick_sync::{Locked, ObjectL};
+    use std::println;
+
+    const SETUP: Setup = Setup {
+        cpus: 1,
+        ram: 128 << 20,
+        drain: own_errands,
+    };
+    /// Whoever makes a file enters the table in the hold of the folder in memory, which needs the rest of 6,000 steps itself. So that hold stays short, however many files are open.
+    #[test]
+    fn who_makes_a_file_enters_a_full_table_in_a_few_steps() {
+        /// As many records as a container may have.
+        const MOST: u32 = 65_536;
+        const ALLOWED: u64 = 1_400;
+        alone(
+            "opens::tests::who_makes_a_file_enters_a_full_table_in_a_few_steps",
+            || {
+                Fake::run(SETUP, |_, at, _| {
+                    let all = Locked::<_, ObjectL, Fake>::new(OpenFiles::<Fake>::none());
+                    let claim = Claim::of(FileRights::READ, FileShares::READING);
+                    let claim = claim.expect("a reader counts");
+                    let mut longest = 0;
+                    for n in 0..MOST {
+                        let nr = u64::from(n.wrapping_mul(40_503) % MOST) + 1;
+                        let mut room = Some(Vacant::new(at).expect("there is memory"));
+                        let (entered, steps) = Fake::longest_hold(|| {
+                            let which = Which { tree: 1, nr };
+                            all.with(at, |all, _| all.enters(&mut room, which, claim))
+                        });
+                        assert_eq!(entered, Ok(()));
+                        longest = steps.max(longest)
+                    }
+                    println!("{longest} steps at most");
+                    assert!(
+                        longest <= ALLOWED,
+                        "{longest} steps are too many in another hold"
+                    );
+                    drop(all);
+                    own_errands(&mut at.lend())
+                });
+            },
+        )
     }
 }

@@ -1,4 +1,4 @@
-//! Files, and the folder in which a program is. All files lie on the drive `C:`, and nobody can change them.
+//! Files, and the folder in which a program is. All files lie on the drive `C:`. New ones come only in the folder in memory, `C:\t`, and nobody can write to any.
 //!
 //! What a path means and what a program wants of a file is in `carrick-nt-user`, where it can be tested. Here are the calls.
 use crate::{
@@ -282,8 +282,8 @@ unsafe fn device_by_name(name: *const u16, wants: Wants) -> Option<Result<u32, W
     its.ok().flatten()
 }
 
-/// Opens a file to read it, or comes to a pipe. Nobody can write to one or make one yet, and whoever wants that hears `ERROR_ACCESS_DENIED`. `NUL` takes
-/// everything.
+/// Opens a file to read it, or comes to a pipe. Nobody can write to one yet, and a new one comes only in the folder in memory. Whoever wants more hears `ERROR_ACCESS_DENIED`.
+/// `NUL` takes everything.
 ///
 /// Whoever shares a file with nobody has it alone, also among those who only read. The folder of a `FindFirstFileW` and the file of a library count too.
 ///
@@ -553,10 +553,11 @@ fn halves(of: u64) -> [u32; 2] {
     [of as u32, (of >> 32) as u32]
 }
 impl Common {
-    fn of(attributes: u32, changed: u64) -> Common {
+    /// `changed` is when it was last read too.
+    fn of(attributes: u32, made: u64, changed: u64) -> Common {
         Common {
             attributes,
-            times: [halves(changed); 3],
+            times: [halves(made), halves(changed), halves(changed)],
         }
     }
 }
@@ -585,7 +586,7 @@ pub unsafe extern "system" fn GetFileInformationByHandle(file: NtHandle, to: *mu
         let [len, len_high] = halves(facts.len);
         let [number, number_high] = halves(facts.number);
         let all = ByHandle {
-            common: Common::of(facts.attributes, facts.changed),
+            common: Common::of(facts.attributes, facts.made, facts.changed),
             volume: VOLUME,
             len: [len_high, len],
             links: facts.links,
@@ -685,7 +686,7 @@ pub unsafe extern "system" fn GetFileInformationByHandleEx(
     yes(facts_of(file).and_then(|facts| match class {
         0 => {
             let its = Basic {
-                times: [facts.changed; 4],
+                times: [facts.made, facts.changed, facts.changed, facts.changed],
                 attributes: facts.attributes,
                 nothing: 0,
             };
@@ -755,7 +756,7 @@ pub unsafe extern "system" fn GetFileAttributesExW(
     }
     yes(facts_by_name(name).map(|facts| {
         let [len, high] = halves(facts.len);
-        let common = Common::of(facts.attributes, facts.changed);
+        let common = Common::of(facts.attributes, facts.made, facts.changed);
         let all = AttributeData {
             common,
             len: [high, len],
@@ -941,7 +942,7 @@ impl Search {
             }
             let [len, high] = halves(entry.len);
             let found = Found {
-                common: Common::of(entry.attributes, entry.changed),
+                common: Common::of(entry.attributes, entry.made, entry.changed),
                 len: [high, len],
                 reserved: [0; 2],
                 name,
@@ -1092,7 +1093,7 @@ pub unsafe extern "system" fn RemoveDirectoryW(name: *const u16) -> i32 {
     };
     yes(Err(why))
 }
-/// Nobody can make a folder yet.
+/// A new folder. It can come only in the folder in memory, and everywhere else the last error is 5.
 ///
 /// Citations:
 /// - Microsoft Learn: CreateDirectoryW function
@@ -1101,14 +1102,10 @@ pub unsafe extern "system" fn RemoveDirectoryW(name: *const u16) -> i32 {
 /// The name has to end with a zero.
 #[no_mangle]
 pub unsafe extern "system" fn CreateDirectoryW(name: *const u16, _security: GuestVa) -> i32 {
-    let why = match facts_by_name(name) {
-        Ok(_) => Win32Error::ALREADY_EXISTS,
-        Err(Win32Error::FILE_NOT_FOUND) => Win32Error::ACCESS_DENIED,
-        Err(why) => why,
-    };
-    yes(Err(why))
+    let made = open(name, FileAsked::to_make_a_folder());
+    yes(made.and_then(|(folder, _)| done(carrick_close(folder))))
 }
-/// Every file here is only for reading, and stays so.
+/// Nobody's marks change here. A file that somebody has given the program is only for reading, and whoever says that hears yes.
 ///
 /// Citations:
 /// - Microsoft Learn: SetFileAttributesW function

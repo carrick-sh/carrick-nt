@@ -3,7 +3,7 @@ use crate::{
     budget::{Amount, Budget, NoRecord},
     clock::Face,
     door, exception,
-    files::{CurrentFolder, File},
+    files::{CurrentFolder, File, Folders, TheFolder},
     handlers::Handlers,
     jobs::{self, Job},
     life::ThreadLife,
@@ -25,7 +25,7 @@ use crate::{
     watches::Watchers,
 };
 use carrick_arch::{Arch, UserVa};
-use carrick_files::Node;
+use carrick_files::{MemoryTrees, Node};
 use carrick_kernel::*;
 use carrick_mem::{Bytes, Pool, Pooled, Ref, Sys, TakeError, as_dyn};
 use carrick_nt_abi::{NtHandle, NtStatus, Opens};
@@ -63,6 +63,11 @@ pub struct Nt<S: Sys> {
     watchers: Watchers<S>,
     /// One for each container.
     pub(crate) clocks: ClockPages<S, Face>,
+    /// One for each container with a folder in which its programs make files.
+    pub(crate) trees: MemoryTrees<S>,
+    pub(crate) folders: Locked<Folders, ObjectL, S>,
+    #[cfg(carrick_planted)]
+    pub(crate) first_memory: Locked<TheFolder<S>, ObjectL, S>,
 }
 impl<S: Sys> Nt<S> {
     #[expect(
@@ -109,6 +114,10 @@ impl<S: Sys> Nt<S> {
             timers_there: Locked::new(There::NONE),
             watchers,
             clocks,
+            trees: const { MemoryTrees::new() },
+            folders: Locked::new(Folders::NONE),
+            #[cfg(carrick_planted)]
+            first_memory: Locked::new(TheFolder::NONE),
         }
     }
     /// What a handle of a program that begins now is for, and its number.
@@ -157,6 +166,7 @@ impl<S: Sys> Nt<S> {
             session: has.session,
             maker: has.maker,
             image: has.image,
+            memory: Locked::new(has.memory),
             folder: Locked::new(CurrentFolder::FIRST),
             moved: Locked::new(Moved::default()),
             exceptions: has.exceptions,
@@ -222,6 +232,8 @@ pub(crate) struct BeginsWith<S: Sys> {
     /// The program that starts it, unless somebody outside of the machine does.
     pub(crate) maker: Option<Ref<Waitable<S>>>,
     pub(crate) image: Option<Node<S>>,
+    /// Its maker's, too.
+    pub(crate) memory: TheFolder<S>,
     pub(crate) exceptions: UserVa,
     /// When its first thread takes its first step.
     pub(crate) starts: Starts,
@@ -262,6 +274,7 @@ where
             session,
             maker: None,
             image: what.image.and_then(|image| Node::root_of(image).ok()),
+            memory: TheFolder::NONE,
             exceptions: start.exceptions,
             starts: Starts::AtOnce,
         };
@@ -439,6 +452,10 @@ where
         let life = ThreadLife::of(kernel, cx.thread().clone());
         (self.itself().life).with(&mut cx.at, |its, _| *its = life);
         let room = FoundRoom::new(&mut cx.at)?;
+        // A program that another one has started finds what that one has made.
+        if let (None, Some(root)) = (&self.process.maker, image) {
+            self.process.grows(cx, root)?
+        }
         load::load(cx, (payload, image.as_ref()), regions, self.number, clock)?;
         // Its last thread takes it out again, and that is this one or a later one.
         let its = object.clone();
@@ -506,6 +523,8 @@ pub(crate) struct NtProcess<S: Sys> {
     pub(crate) turn: Ref<Waitable<S>>,
     /// The root of the image that came along.
     pub(crate) image: Option<Node<S>>,
+    /// The folder in which its container makes files.
+    pub(crate) memory: Locked<TheFolder<S>, ObjectL, S>,
     pub(crate) folder: Locked<CurrentFolder, ObjectL, S>,
     /// What it has read and written until now.
     pub(crate) moved: Locked<Moved, ObjectL, S>,
@@ -714,6 +733,7 @@ impl<S: Sys> ProcessRole<S> for NtProcess<S> {
             core::mem::replace(its, Regions::none())
         });
         go(last, its.apart());
+        self.lets_go_of_its_memory(&mut last.at());
         // Whoever hears that it's over can't open it any more.
         let _found = (self.session.programs).with(&mut last.at(), |all, _| all.goes(self.number));
         // What this thread still does counts for nobody.

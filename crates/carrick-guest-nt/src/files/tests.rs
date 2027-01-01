@@ -45,8 +45,8 @@ impl Asks {
         handle.one_more(&mut cx.at).expect("its first handle");
         let claim = Claim::of(wants.0, wants.1).expect("it reads");
         let comes = |cx: &mut Cx<'_, S>| -> Result<Result<(), NtStatus>, StartError> {
-            let room = Vacant::new(&mut cx.at)?;
-            Ok(session.enters(&mut cx.at, room, which, claim))
+            let mut room = Some(Vacant::new(&mut cx.at)?);
+            Ok(session.enters(&mut cx.at, &mut room, which, claim))
         };
         assert_eq!(comes(cx)?, Err(NtStatus::STATUS_SHARING_VIOLATION));
         let part = |nth: usize| {
@@ -113,16 +113,18 @@ impl Shared for Asks {
         if *kind == b'k' {
             cx.process().end(&mut cx.at, Kill::Asked)
         }
-        let found = begins_at(cx, &mine, root.clone()).and_then(|mut here| {
+        let found = begins_at(cx, &mine, root.clone(), None).and_then(|mut here| {
             let refused = NtStatus::STATUS_OBJECT_NAME_INVALID;
-            walks(cx, &mine, &mut here, path, refused)?;
+            let mut name = OneName::NONE;
+            walks(cx, &mine, (&mut here, &mut name), path, refused)?;
             Ok(here)
         });
         let end = match (kind, found) {
             (b'u', Ok(its)) => {
                 cx.process().end(&mut cx.at, Kill::Asked);
                 let to = range(PLACE, 2 * its.path.letters() as usize).expect("a place");
-                let end = goes_up(cx, &mine, (&its.node, its.listed.as_ref()), its.path, to);
+                let from = (&its.node, its.listed.as_ref(), None);
+                let end = goes_up(cx, &mine, from, its.path, to);
                 let is_over = matches!(end, Err(Early::Dying));
                 assert!(is_over, "all names are there, and nobody wants them");
                 Err(StartError::Killed)
