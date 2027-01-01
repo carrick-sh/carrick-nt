@@ -133,7 +133,7 @@ Nobody has asked these yet:
 ## Where the tests are
 
 `children.rs` has the kernel's side: a damaged list, a program that can't load, a caller that is ended while it waits, handles with the same number, and what is left after 4,000 programs. `go.rs` starts Go's
-programs from Go's own `os/exec`, and `windows.rs` compares with the recordings. The planted mistakes are in `mistakes.rs` of the kernel's crate.
+programs from Go's own `os/exec`, and `windows.rs` compares with the recordings. The planted mistakes are in `src/mistakes/` of the kernel's crate.
 
 ## Where Windows' part is from
 
