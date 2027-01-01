@@ -92,7 +92,8 @@ impl Sockets {
                 assert_eq!(done, Ok(()), "nobody else listens")
             }
             socket.one_less(&mut cx.at);
-            if nth == 0 {
+            if nth == 1 {
+                // The first one is closed too, and so is whoever listened there.
                 let late = connected::first_of(&mut cx.at, socket, &its);
                 assert_eq!(late.err(), Some(No::Closed), "an accept after the close")
             }

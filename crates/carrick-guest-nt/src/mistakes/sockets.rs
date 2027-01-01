@@ -3,7 +3,7 @@ carrick_wire::mistakes! {
     /// A socket is closed in the middle of its bind, and the port stays taken for ever.
     NobodyLooksForAClose => [
         "carrick-guest-nt sockets::model::a_close_in_the_middle_of_a_bind" says "a closed socket has a port",
-        "carrick-guest-nt sockets::model::a_close_beside_a_listen_that_comes_to_nothing" says "a closed socket has a port",
+        "carrick-guest-nt sockets::model::a_close_beside_a_listen_that_comes_to_nothing" says "a `listen` comes to nothing, and nobody has begun one",
         "carrick-guest-nt sockets::tests::a_close_while_the_port_is_taken" says "a closed socket is bound"];
     /// Two threads bind one socket, and it has two addresses. Or one connects it, and the other one makes it listen.
     NobodyHasASocketsTurn => [
