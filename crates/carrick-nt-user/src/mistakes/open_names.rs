@@ -54,4 +54,16 @@ carrick_wire::mistakes! {
     OnlyItsOwnFolderHears => ["carrick-nt-user open_names::model::whoever_has_opened_holds_the_folder" says "its own file is open"];
     /// An open file moves into another folder, and still counts in the old one.
     AMoveStaysInItsOldFolder => ["carrick-nt-user open_names::model::an_open_file_takes_its_count_along" says "a folder is held, and nothing in it is open"];
+    /// A file has gone from a folder, and that gets another name before the file's news are up.
+    AFolderForgetsWhoLeaves => ["carrick-nt-user open_names::model::news_of_a_file_that_goes_meet_a_folder_that_moves" says "the news are another story"];
+    /// A program is ended on the way up, and its news stay where they are.
+    AnEndedProgramTellsNobody => ["carrick-nt-user open_names::model::an_ended_program_leaves_no_folder_behind" says "nobody hears what an ended program has done"];
+    /// A folder is removed, and news of what was in it are still in its own log.
+    ARemovedFolderKeepsItsNews => ["carrick-nt-user open_names::model::a_folder_that_goes_takes_its_news_up" says "and something is in it"];
+    /// News leave one log in a hold, and come into the next one in another.
+    NewsLieNowhereOnTheirWay => ["carrick-nt-user open_names::model::two_take_news_up_in_order" says "wasn't there"];
+    /// Somebody begins to watch, and news that were written before come up later.
+    AWatchHearsOfWhatWasBefore => ["carrick-nt-user open_names::model::a_watch_never_hears_half_a_move" says "wasn't there"];
+    /// A log begins anew on top of news that nobody has read, and doesn't say so.
+    NobodyHearsOfALoss => ["carrick-nt-user open_names::model::a_late_reader_hears_that_news_are_lost" says "nobody has said that news are lost"];
 }

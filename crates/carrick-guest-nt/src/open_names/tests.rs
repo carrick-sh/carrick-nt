@@ -110,7 +110,7 @@ fn goes_deep(all: &All, at: &mut At<'_, Top>, its: &mut Longest, open: &mut [Opt
 fn goes(all: &All, at: &mut At<'_, Top>, its: &mut Longest, what: &'static str, open: IsOpen) {
     its.is(what, || {
         if let Some(mut closing) = Closing::begins(&mut Here(all, at), open) {
-            let _ = closing.looks(&mut Here(all, at), A_FILE);
+            let _ = closing.looks(&mut Here(all, at), A_FILE, None);
             closing.ends(&mut Here(all, at))
         }
     })
