@@ -16,6 +16,7 @@ use crate::{
     programs::FoundRoom,
     regs::NtRegs,
     shares::Share,
+    sockets::{Nobody, Socket},
     stops::{Question, Starts, Stops},
     tables::Tables,
     threads::{Busy, Ending, ItsMemory, Numbers, ThreadNr},
@@ -27,7 +28,8 @@ use crate::{
 use carrick_arch::{Arch, UserVa};
 use carrick_files::{MemoryTrees, Node};
 use carrick_kernel::*;
-use carrick_mem::{Bytes, Pool, Pooled, Ref, Sys, TakeError, as_dyn};
+use carrick_mem::{Bytes, Pool, Pooled, Purse, Ref, Sys, TakeError, as_dyn};
+use carrick_net::Network;
 use carrick_nt_abi::{NtHandle, NtStatus, Opens};
 use carrick_nt_payload::Start;
 use carrick_nt_user::PriorityClass;
@@ -47,6 +49,10 @@ pub struct Nt<S: Sys> {
     pub(crate) ports: Pool<Port<S>>,
     pub(crate) promised: Pool<Promised<S>>,
     pub(crate) jobs: Pool<Job<S>>,
+    pub(crate) sockets: Pool<Socket<S>>,
+    /// One for each container with a socket, and the same for the purses.
+    pub(crate) networks: Pool<Network<Nobody, S>>,
+    pub(crate) purses: Pool<Purse<S>>,
     pub(crate) pipes: AllPipes<S>,
     pub(crate) files: Pool<File<S>>,
     pub(crate) shares: Pool<Share<S>>,
@@ -101,6 +107,9 @@ impl<S: Sys> Nt<S> {
             waitables: const { Pool::new::<S>() },
             ports: const { Pool::new::<S>() },
             jobs: const { Pool::new::<S>() },
+            sockets: const { Pool::new::<S>() },
+            networks: const { Pool::new::<S>() },
+            purses: const { Pool::new::<S>() },
             promised: const { Pool::new::<S>() },
             pipes,
             files: const { Pool::new::<S>() },
@@ -360,6 +369,7 @@ impl<S: Sys> NtThread<S> {
             | Object::Waitable(..)
             | Object::Thread(..)
             | Object::Port(_)
+            | Object::Socket(_)
             | Object::Job(_)
             | Object::File(_)
             | Object::Nothing(_)
@@ -384,6 +394,7 @@ impl<S: Sys> NtThread<S> {
             | Object::Waitable(..)
             | Object::Process(..)
             | Object::Port(_)
+            | Object::Socket(_)
             | Object::Job(_)
             | Object::File(_)
             | Object::Nothing(_)
@@ -409,6 +420,7 @@ impl<S: Sys> NtThread<S> {
             Object::Input(_)
             | Object::Output(_)
             | Object::Port(_)
+            | Object::Socket(_)
             | Object::Job(_)
             | Object::File(_)
             | Object::Nothing(_)
@@ -609,6 +621,7 @@ impl<S: Sys> NtProcess<S> {
                 | Object::Process(..)
                 | Object::Thread(..)
                 | Object::Port(_)
+                | Object::Socket(_)
                 | Object::Job(_),
             ) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
             Err(why) => Err(why),
@@ -639,6 +652,7 @@ impl<S: Sys> NtProcess<S> {
             | Object::Process(..)
             | Object::Thread(..)
             | Object::Port(_)
+            | Object::Socket(_)
             | Object::Job(_) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
         }
     }
@@ -650,6 +664,7 @@ impl<S: Sys> NtProcess<S> {
         match self.handles.with(at, |all, _| all.get(handle))? {
             Object::Port(its) => Ok(its),
             Object::Job(_)
+            | Object::Socket(_)
             | Object::Input(_)
             | Object::Output(_)
             | Object::Waitable(..)
@@ -669,7 +684,29 @@ impl<S: Sys> NtProcess<S> {
     ) -> Result<Ref<Job<S>>, NtStatus> {
         match self.handles.with(at, |all, _| all.get(handle))? {
             Object::Job(its) => Ok(its),
+            Object::Socket(_)
+            | Object::Port(_)
+            | Object::Input(_)
+            | Object::Output(_)
+            | Object::Waitable(..)
+            | Object::Process(..)
+            | Object::Thread(..)
+            | Object::File(_)
+            | Object::Nothing(_)
+            | Object::ReadEnd(_)
+            | Object::WriteEnd(_)
+            | Object::Named(_) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
+        }
+    }
+    pub(crate) fn socket(
+        &self,
+        at: &mut At<'_, Top>,
+        handle: NtHandle,
+    ) -> Result<Ref<Socket<S>>, NtStatus> {
+        match self.handles.with(at, |all, _| all.get(handle))? {
+            Object::Socket(its) => Ok(its),
             Object::Port(_)
+            | Object::Job(_)
             | Object::Input(_)
             | Object::Output(_)
             | Object::Waitable(..)

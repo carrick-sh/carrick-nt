@@ -98,3 +98,46 @@ carrick_wire::record! {
         pub scope: u32,
     }
 }
+
+impl SocketAddress4 {
+    /// `AF_INET`.
+    ///
+    /// Bare: a number that somebody else has given out.
+    pub const FAMILY: u16 = 2;
+}
+impl SocketAddress6 {
+    /// `AF_INET6`.
+    ///
+    /// Bare: as above.
+    pub const FAMILY: u16 = 23;
+}
+
+/// What a socket remembers of what its program has asked for. The bits are our own: only our libraries and our kernel know them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SocketOptions(u32);
+impl SocketOptions {
+    pub const NONE: SocketOptions = SocketOptions(0);
+    /// No call on it waits (`FIONBIO`).
+    pub const NEVER_WAITS: SocketOptions = SocketOptions(1);
+    /// It wants its address together with others (`SO_REUSEADDR`).
+    pub const TOGETHER: SocketOptions = SocketOptions(2);
+    /// It wants its address alone (`SO_EXCLUSIVEADDRUSE`).
+    pub const ALONE: SocketOptions = SocketOptions(4);
+    /// Bare: the bits.
+    pub const fn from_raw(raw: u32) -> SocketOptions {
+        SocketOptions(raw)
+    }
+    /// Bare: the bits.
+    pub const fn as_u32(self) -> u32 {
+        self.0
+    }
+    pub const fn has(self, one: SocketOptions) -> bool {
+        self.0 & one.0 == one.0
+    }
+    pub const fn and(self, one: SocketOptions) -> SocketOptions {
+        SocketOptions(self.0 | one.0)
+    }
+    pub const fn without(self, one: SocketOptions) -> SocketOptions {
+        SocketOptions(self.0 & !one.0)
+    }
+}

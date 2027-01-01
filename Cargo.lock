@@ -358,6 +358,7 @@ dependencies = [
  "carrick-kernel",
  "carrick-ladder",
  "carrick-mem",
+ "carrick-net",
  "carrick-nt-abi",
  "carrick-nt-payload",
  "carrick-nt-user",

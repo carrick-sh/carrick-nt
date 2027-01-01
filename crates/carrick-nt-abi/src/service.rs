@@ -242,6 +242,20 @@ pub enum NtServiceId {
     TakesImage = 98,
     /// Our own: gives back all that one `TakesImage` has given. Where that begins. It takes no other image: not the program's own, and none that was there from the start.
     FreesImage = 99,
+    /// Our own: makes a socket for streams over IPv4 (`socket`). Whether it goes along to a program that this one starts. It gives back a handle.
+    MakesSocket = 100,
+    /// Our own: closes a handle if it's one of a socket, and no other (`closesocket`).
+    ClosesSocket = 101,
+    /// Our own: gives a socket an address (`bind`). Its handle, where a [`SocketAddress4`](crate::SocketAddress4) is, and how many bytes that has.
+    BindsSocket = 102,
+    /// Our own: gives back the address of a socket (`getsockname`): the four bytes of it as a program writes them, and the port behind them. Its handle.
+    TellsSocketAddress = 103,
+    /// Our own: gives back the [options](crate::SocketOptions) of a socket. Its handle.
+    TellsSocket = 104,
+    /// Our own: sets one of them or takes it back (`setsockopt`, `ioctlsocket`). Its handle, the one option, and 1 or 0.
+    SetsSocket = 105,
+    /// Our own: others may come to a socket from now on (`listen`). Its handle, and how many may stand in its queue.
+    ListensSocket = 106,
 }
 
 impl NtServiceId {
@@ -348,6 +362,13 @@ impl NtServiceId {
             97 => Some(Self::NtSetInformationFile),
             98 => Some(Self::TakesImage),
             99 => Some(Self::FreesImage),
+            100 => Some(Self::MakesSocket),
+            101 => Some(Self::ClosesSocket),
+            102 => Some(Self::BindsSocket),
+            103 => Some(Self::TellsSocketAddress),
+            104 => Some(Self::TellsSocket),
+            105 => Some(Self::SetsSocket),
+            106 => Some(Self::ListensSocket),
             _ => None,
         }
     }
@@ -461,6 +482,13 @@ impl fmt::Debug for NtServiceId {
             Self::NtSetInformationFile => write!(f, "NtSetInformationFile (97)"),
             Self::TakesImage => write!(f, "TakesImage (98)"),
             Self::FreesImage => write!(f, "FreesImage (99)"),
+            Self::MakesSocket => write!(f, "MakesSocket (100)"),
+            Self::ClosesSocket => write!(f, "ClosesSocket (101)"),
+            Self::BindsSocket => write!(f, "BindsSocket (102)"),
+            Self::TellsSocketAddress => write!(f, "TellsSocketAddress (103)"),
+            Self::TellsSocket => write!(f, "TellsSocket (104)"),
+            Self::SetsSocket => write!(f, "SetsSocket (105)"),
+            Self::ListensSocket => write!(f, "ListensSocket (106)"),
         }
     }
 }
@@ -567,6 +595,13 @@ impl fmt::Display for NtServiceId {
             Self::NtSetInformationFile => write!(f, "NtSetInformationFile"),
             Self::TakesImage => write!(f, "TakesImage"),
             Self::FreesImage => write!(f, "FreesImage"),
+            Self::MakesSocket => write!(f, "MakesSocket"),
+            Self::ClosesSocket => write!(f, "ClosesSocket"),
+            Self::BindsSocket => write!(f, "BindsSocket"),
+            Self::TellsSocketAddress => write!(f, "TellsSocketAddress"),
+            Self::TellsSocket => write!(f, "TellsSocket"),
+            Self::SetsSocket => write!(f, "SetsSocket"),
+            Self::ListensSocket => write!(f, "ListensSocket"),
         }
     }
 }

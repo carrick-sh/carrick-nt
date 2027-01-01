@@ -17,6 +17,7 @@ use crate::{
     },
     port, programs, reads,
     regs::{AskedRegs, Call, NtRegs},
+    sockets,
     stops::{self, Over, Starts, Stops, Wish},
     tables, threads, timers, turns, waits, watches,
 };
@@ -147,6 +148,15 @@ where
             | NtServiceId::JoinsJob
             | NtServiceId::IsInJob),
         ) => jobs::asked(cx, me, call, which),
+        Some(
+            which @ (NtServiceId::MakesSocket
+            | NtServiceId::ClosesSocket
+            | NtServiceId::BindsSocket
+            | NtServiceId::TellsSocketAddress
+            | NtServiceId::TellsSocket
+            | NtServiceId::SetsSocket
+            | NtServiceId::ListensSocket),
+        ) => sockets::asked(cx, me, call, which),
         Some(NtServiceId::TellsUse) => about::tell_use(cx, me, call),
         Some(NtServiceId::TellsHandle) => about::tell_handle(cx, me, call),
         Some(NtServiceId::CopiesHandle) => about::copy_handle(cx, me, call),

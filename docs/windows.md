@@ -341,6 +341,22 @@ Who may make one, who may come, who waits for whom, and what each side hears of 
 - **Nothing uses what a thread keeps free with `SetThreadStackGuarantee`.** It finds there what it has set. All of our stacks are there from the beginning, and a thread that needs more has an exception and no room to handle it.
 - **Nobody can look into a program,** so `IsDebuggerPresent` always says no.
 
+## Sockets
+
+Our kernel makes sockets, and gives them addresses. Nobody can listen, come or send yet. `socket` still says that there are none (see `ws2_32.dll` above), so a program only meets the numbers that
+it names itself. What is said here holds for the kernel.
+
+- **There are streams over IPv4 and nothing else.** A program that wants an address of IPv6 hears error 10047, and one that wants datagrams 10044. Windows has both.
+- **The only address is 127.0.0.1, with all others of 127.0.0.0/8, and 0.0.0.0 for all of them.** For any other one a bind ends with error 10049.
+- **A program that wants any port gets one from 49152 to 65535,** the range that Microsoft names. The next program gets the next port, so the numbers come in a row. On Windows a program can't count on any order.
+- **Only programs that were started together share ports.** Programs that were started apart can have the same port at the same time, and never meet.
+- **A socket is a record, and its port is another one,** among the 65,536 (see "Small things that a program asks"). For one more, error 10055.
+- **`SO_REUSEADDR` or `SO_EXCLUSIVEADDRUSE` after the bind changes nothing for the address.** A socket takes it, as on Windows (`socket_options.json`), and remembers it. Who may stand beside it was
+  decided as it got the address. Nobody has asked Windows whether that's so there too.
+- **Whoever has one of these two and takes back the other, which was never there, hears error 10045,** "this socket can't do that". Nobody has asked Windows about it. Setting both is error 10022, as there.
+- **If two sockets want one address and both have `SO_REUSEADDR`, the second one is refused with 10013.** That's what Windows says if only the second one has it (`socket_ends.json`). Nobody has asked
+  about both.
+
 ## Completion ports
 - **Of files only a pipe with a name can be bound to a port,** if its handle was made for reads and writes that go on after their calls. For any other file `CreateIoCompletionPort` says error 1: nobody has written that, and nothing goes on there.
 - **The number of threads that a port lets run has no effect.** All that find a packet run. Nobody counts yet how many of a port's threads are running.

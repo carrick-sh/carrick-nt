@@ -576,6 +576,7 @@ where
         | Object::Process(..)
         | Object::Thread(..)
         | Object::Port(_)
+        | Object::Socket(_)
         | Object::Job(_) => return Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH.into()),
     };
     // This call keeps the end, and not the whole side. So the last handle of the side can go meanwhile.
@@ -729,6 +730,7 @@ impl<S: Sys> Ends<S> {
             | Object::Process(..)
             | Object::Thread(..)
             | Object::Port(_)
+            | Object::Socket(_)
             | Object::Job(_)
             | Object::File(_)
             | Object::Nothing(_) => (None, None),
@@ -780,6 +782,7 @@ where
         | Object::Process(..)
         | Object::Thread(..)
         | Object::Port(_)
+        | Object::Socket(_)
         | Object::Job(_) => {
             return Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH.into());
         }
@@ -823,6 +826,7 @@ fn cancels_what_goes_on<S: Sys>(
         | Object::Process(..)
         | Object::Thread(..)
         | Object::Port(_)
+        | Object::Socket(_)
         | Object::Job(_) => {
             return Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH.into());
         }
