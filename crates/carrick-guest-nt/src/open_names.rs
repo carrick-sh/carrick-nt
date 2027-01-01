@@ -3,14 +3,14 @@
 //!
 //! **Every open is here, also one that only asks,** from the look that lets it in to its [end](closes). A file counts its handles itself ([`File`](crate::files::File)), and closes with the last one.
 use crate::{
-    files::{WHOSE, there_is},
+    files::{WHOSE, attributes},
     mutexes::Session,
 };
 use carrick_files::{FileId, HasNames, Kind, Node, Refused, Seen, SeenNode, Stamps};
 use carrick_mem::{Map, Sys, TakeError, Vacant};
 use carrick_nt_abi::FileMarks;
 use carrick_nt_user::{
-    Openers, There,
+    Openers,
     changes::{Mapped, What},
     open_names::{
         Closing, Entry, IsOpen, Lists, Meets, NameRecord, Now, OpenNames, OpenNr, OpenRecord,
@@ -19,6 +19,8 @@ use carrick_nt_user::{
 };
 use carrick_sync::{At, Drain, Law, Level, Locked, MayAllocate, ObjectL};
 use carrick_wire::check;
+#[cfg(carrick_planted)]
+use carrick_wire::wrong;
 use core::marker::PhantomData;
 
 #[cfg(test)]
@@ -139,6 +141,10 @@ impl<S: Sys> Session<S> {
         let Some(mut closing) = Closing::begins(&mut self.table(at), open) else {
             return;
         };
+        #[cfg(carrick_planted)]
+        if wrong!(ACloseTakesNoName) {
+            return closing.ends(&mut self.table(at));
+        }
         let gone = node.remove_now(at, WHOSE, stamps, &mut |at, seen| {
             let now = seen.node.as_ref().ok_or(Refused)?;
             let now = now_is(now)?;
@@ -151,10 +157,8 @@ impl<S: Sys> Session<S> {
 }
 /// What the rules want to know of it.
 pub(crate) fn now_is(node: &SeenNode<'_>) -> Result<Now, Refused> {
-    let marks = match there_is(node.attr).map_err(|_| Refused)? {
-        There::File(marks) => marks,
-        There::Folder => FileMarks::FOLDER,
-    };
+    // A folder can be read-only too, for a delete.
+    let marks = FileMarks::of(attributes(node.attr));
     let what = match (node.attr.kind == Kind::Folder, node.names) {
         (false, _) => What::File,
         (true, HasNames::No) => What::EmptyFolder,

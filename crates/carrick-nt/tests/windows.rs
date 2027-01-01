@@ -6,19 +6,20 @@ use carrick_conformance_nt::{
     comparator::{ExecutionObservation, ReceiptComparator},
     programs::{
         ADAPTERS, ADDRESS_RULES, ADDRESS_WAITS, CALLS_FIRST, CAUGHT_ENDS, CHILD_ENDS, CHILD_LISTS,
-        CHILD_RULES, COMPLETION_PORT, CONDITION_WAITS, ECHO_CMDLINE_ENV, END_ASKS, END_BREAKS,
-        END_EDGES, ENDS_BELOW, ENVIRONMENT_RULES, EXCEPTIONS, FAULTS, FILE_OPENS, FIRST_CALLS,
-        HANDLER_EDGES, HANDLER_ENDS, HANDLER_LOOKS, HANDLER_RULES, HEAP_RULES, HELLO_CONSOLE,
-        HOST_NAMES, Kept, LAST_WORDS, LATE_WAKES, LEFT_BEHIND, LEFT_TO_RUN, LEFT_TWICE,
-        LIBRARY_NAMES, LIST_FAILS, LOCAL_BLOCKS, MEMORY_LIMITS, MEMORY_PAGES, MORE_ANSWERS,
-        MUTEX_EDGES, NAMED_PIPES, NAMED_PIPES_MORE, NODE_AGAIN, NODE_CPUS, NODE_MORE, NODE_NAMES,
-        NODE_PIPES, NODE_PRINTS, NODE_READS, NODE_REGISTRY, NODE_SMALL, NODE_SPENDS, NULL_DEVICE,
-        ODD_UNWINDS, ONE_AT_A_TIME, OWN_CODE, PIPE_EDGES, PIPE_HANDLES, PIPE_OPERATIONS,
-        PIPE_RULES, PIPES_AND_WORDS, READS_IN_LINE, RETURNS, RUNTIME_CALLS, RUST_ASKS, RUST_NAMES,
-        SECTION_WAITS, SLOT_ENDS, SLOT_EXITS, SLOT_FREES, SLOT_LEAVES, SLOT_OTHERS, SLOT_SETS,
-        SMALL_ANSWERS, START_INFO, START_STATE, STEP_EDGES, TEXT_FLAGS, TEXT_RULES, THREAD_RULES,
-        THREAD_STOPS, TIMER_RULES, TLS_RULES, UNWINDING, WAITS_CALLED, WHAT_FOLLOWS, WIDE_EXIT,
-        WINSOCK_START, WRITE_EDGES, WRITE_PARTIAL, WRITE_RULES, WRITE_TO_PIPES, root,
+        CHILD_RULES, COMPLETION_PORT, CONDITION_WAITS, DELETE_RULES, ECHO_CMDLINE_ENV, END_ASKS,
+        END_BREAKS, END_EDGES, ENDS_BELOW, ENVIRONMENT_RULES, EXCEPTIONS, FAULTS, FILE_OPENS,
+        FIRST_CALLS, HANDLER_EDGES, HANDLER_ENDS, HANDLER_LOOKS, HANDLER_RULES, HEAP_RULES,
+        HELLO_CONSOLE, HOST_NAMES, Kept, LAST_WORDS, LATE_WAKES, LEFT_BEHIND, LEFT_TO_RUN,
+        LEFT_TWICE, LIBRARY_NAMES, LIST_FAILS, LOCAL_BLOCKS, MEMORY_LIMITS, MEMORY_PAGES,
+        MORE_ANSWERS, MUTEX_EDGES, NAMED_PIPES, NAMED_PIPES_MORE, NODE_AGAIN, NODE_CPUS, NODE_MORE,
+        NODE_NAMES, NODE_PIPES, NODE_PRINTS, NODE_READS, NODE_REGISTRY, NODE_SMALL, NODE_SPENDS,
+        NULL_DEVICE, ODD_UNWINDS, ONE_AT_A_TIME, OWN_CODE, PIPE_EDGES, PIPE_HANDLES,
+        PIPE_OPERATIONS, PIPE_RULES, PIPES_AND_WORDS, READS_IN_LINE, RETURNS, RUNTIME_CALLS,
+        RUST_ASKS, RUST_NAMES, SECTION_WAITS, SLOT_ENDS, SLOT_EXITS, SLOT_FREES, SLOT_LEAVES,
+        SLOT_OTHERS, SLOT_SETS, SMALL_ANSWERS, START_INFO, START_STATE, STEP_EDGES, TEXT_FLAGS,
+        TEXT_RULES, THREAD_RULES, THREAD_STOPS, TIMER_RULES, TLS_RULES, UNWINDING, WAITS_CALLED,
+        WHAT_FOLLOWS, WIDE_EXIT, WINSOCK_START, WRITE_EDGES, WRITE_PARTIAL, WRITE_RULES,
+        WRITE_TO_PIPES, root,
     },
     receipt::OracleReceipt,
 };
@@ -909,8 +910,6 @@ fn nul_is_as_on_windows() {
     differs(&NULL_DEVICE, "null_device", counts, NUL_DIFFERS)
 }
 /// If a part of a write's bytes isn't there, Windows has changed what lies before the file's end by then, and nobody promises how much of it. Here nothing changes.
-///
-/// Nothing can be deleted yet, so the folder that the program has made for itself stays.
 const WRITES_DIFFER: Exceptions = &[
     [
         "    2 times `l`\r\n    1 times `o`\r\n",
@@ -928,10 +927,13 @@ const WRITES_DIFFER: Exceptions = &[
         "    10000 times `a`\r\n",
         "    4928 times `b`\r\n    5072 times `a`\r\n",
     ],
-    ["the folder goes: false\r\n", "the folder goes: true\r\n"],
 ];
 /// What is written where, by one thread and by two, and where the handle is then. The program makes a folder of its own, and that is in the one in memory.
 fn writes_its_files_on(cpus: u32) {
+    in_memory_on(cpus, &WRITE_RULES, WRITES_DIFFER)
+}
+/// The program makes a folder of its own in the one in memory.
+fn in_memory_on(cpus: u32, what: &'static Kept, exceptions: Exceptions) {
     let mut files = Folder::default();
     let room = Room {
         files: 20.try_into().expect("room for some"),
@@ -940,12 +942,17 @@ fn writes_its_files_on(cpus: u32) {
     files.in_memory(room).expect("nobody else is called so");
     in_part_on(
         cpus,
-        &WRITE_RULES,
-        ("write_rules", How::Exited),
+        what,
+        (what.file.trim_end_matches(".exe"), How::Exited),
         (&[("TEMP", r"C:\t"), ("TMP", r"C:\t")], files),
         ALL_OF_THEM,
-        WRITES_DIFFER,
+        exceptions,
     )
+}
+/// Files and folders go by a handle, by a name and with their last handle, also if that is the one of a program that ends or is killed.
+#[test]
+fn files_go_as_on_windows() {
+    in_memory_on(1, &DELETE_RULES, &[])
 }
 #[test]
 fn files_are_written_as_on_windows() {

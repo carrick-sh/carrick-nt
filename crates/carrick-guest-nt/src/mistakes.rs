@@ -746,6 +746,12 @@ carrick_wire::mistakes! {
     ANewFileForgetsItsMarks => ["carrick-nt a_new_file_has_the_marks_that_somebody_says" says "read-only"];
     /// A handle has set when the file was last written to, and writes to it. The time is lost.
     AWriteForgetsWhatIsSet => ["carrick-nt times_and_marks_are_as_somebody_says" says "this handle leaves it alone"];
+    /// A handle says that a name goes, and whoever wants a new one hears that there is one already.
+    ANameThatGoesIsLikeAnyOther => ["carrick-nt files_go_as_on_windows" says "isn't as on Windows"];
+    /// A file whose only name goes still has one, for whoever asks.
+    ANameThatGoesStillCounts => ["carrick-nt files_go_as_on_windows" says "isn't as on Windows"];
+    /// The last handle goes, and the name stays in its folder.
+    ACloseTakesNoName => ["carrick-nt files_go_as_on_windows" says "isn't as on Windows"];
     /// A new file is there, and its maker has it open only in a hold after that.
     ANewFileIsOpenLater => ["carrick-nt nobody_comes_between_a_new_file_and_its_maker" says "somebody has the file before its maker"];
 }

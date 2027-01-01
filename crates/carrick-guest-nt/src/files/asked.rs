@@ -201,7 +201,7 @@ fn may_have<S: Sys>(
     let done = asked.finds(Some(there_is(&here.attr)?))?;
     Ok((asked.only_reads(done)?, done))
 }
-pub(crate) fn there_is(attr: &Attr) -> Result<There, NtStatus> {
+pub(super) fn there_is(attr: &Attr) -> Result<There, NtStatus> {
     Ok(match attr.kind {
         Kind::File => There::File(FileMarks::of(attributes(attr))),
         Kind::Folder if wrong!(AFolderOpensAsAFile) => There::File(FileMarks::of(0)),

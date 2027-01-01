@@ -1,13 +1,17 @@
-//! `NtSetInformationFile`: what a program sets by a handle: how long a file is, its times and its marks. The name can't change yet.
+//! `NtSetInformationFile`: what a program sets by a handle: how long a file is, its times and its marks, and that its name goes. The name can't change yet.
 use super::made::{kept, no_change, us};
 use super::*;
 use crate::{
     door::{fifth, says_how},
     life::{from_1601, since_1601},
+    open_names::now_is,
 };
-use carrick_files::{Change, ChangeEnd, NewTimes, Refused};
-use carrick_nt_abi::{BasicInfo, FileLen, FileTime, UserLength};
-use carrick_nt_user::changes::{By, Event, Keeps, SetTimes, Sets, Times, What, marks, touches};
+use carrick_files::{Change, ChangeEnd, Keeps as Asks, NewTimes, Refused, Seen};
+use carrick_nt_abi::{BasicInfo, DeleteFlags, FileLen, FileTime, UserLength};
+use carrick_nt_user::{
+    changes::{By, Deletes, Event, Keeps, SetTimes, Sets, Times, What, marks, touches},
+    open_names::says,
+};
 use carrick_wire::WallTime;
 
 /// `NtSetInformationFile`. Whoever is refused finds nothing in the status block.
@@ -53,8 +57,19 @@ where
             has_basics(cx, me.stops(), &file, &info)?;
             says_how(cx, block, 0)
         }
-        // `FileAsked::may_here` gives nobody the right to these.
-        Sets::Name | Sets::NameByFlags | Sets::Goes | Sets::GoesByFlags => Err(Early::Unwritten),
+        Sets::Goes | Sets::GoesByFlags => {
+            let block = probe_writable(cx, block, size_of::<IoStatusBlock>())?;
+            let what = if what == Sets::Goes {
+                let said: u8 = asked::copied(cx, record)?;
+                Deletes::of_the_old(DeleteFlags(said.into()))
+            } else {
+                Deletes::of(asked::copied(cx, record)?)?
+            };
+            goes(cx, me, &file, what)?;
+            says_how(cx, block, 0)
+        }
+        // Nobody has written these.
+        Sets::Name | Sets::NameByFlags => Err(Early::Unwritten),
     }
 }
 /// What a program says of the times and the marks.
@@ -121,5 +136,41 @@ fn becomes(
             changed: other(was.changed, its.changed),
         },
         ..Change::default()
+    }
+}
+/// The name by which the handle was opened goes, or stays after all. It's only said here: the name goes with a handle.
+#[inline(never)]
+fn goes<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    file: &File<S>,
+    what: Deletes,
+) -> Result<(), Early>
+where
+    <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
+{
+    // Another thread has closed it meanwhile.
+    let open = file
+        .open(&mut cx.at)
+        .ok_or(NtStatus::STATUS_INVALID_HANDLE)?;
+    let session = &me.process.session;
+    // The tree doesn't have the name any more, and so it asks nobody.
+    let mut said = Err(NtStatus::STATUS_FILE_DELETED);
+    let asked = asks(cx, me.stops(), |cx, until| {
+        let by = &us(&cx.me);
+        let look = &mut |at: &mut At<'_, _>, seen: Seen<'_>| {
+            let now = now_is(seen.node.as_ref().ok_or(Refused)?)?;
+            said = says(&mut session.table(at), open, now, what);
+            said.map_err(|_| Refused)
+        };
+        let asked = (file.node).ask(&mut cx.at, by, None, Asks::File, until, look);
+        match asked {
+            Err(ChangeEnd::File(why)) => Err(why),
+            done => Ok(done),
+        }
+    })?;
+    match asked {
+        Ok(_) | Err(ChangeEnd::Refused(_) | ChangeEnd::Missing) => Ok(said?),
+        Err(why) => Err(no_change(why)),
     }
 }

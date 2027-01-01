@@ -7,7 +7,7 @@
 //! **Whoever opens or makes something here looks and enters the table of open files in one hold.** The tree finds the name, or makes it, and asks a look in that hold. So of two who make the
 //! same name, one makes it and the other one finds it, with whoever has it open already. The tree's own lock is outside of the table's, always.
 //!
-//! A name here stays as it is, and where it is, until the whole folder goes. Whoever builds renames and deletes reads [`At::ByItsNumber`] first.
+//! **A name goes with a handle** ([`Session::closes`]). Until then it stays as it is, and where it is. Whoever builds renames reads [`At::ByItsNumber`] first.
 use super::{asked::there_is, *};
 use crate::{
     load::refused,
@@ -24,9 +24,9 @@ use carrick_nt_abi::{FileLen, OpenOptions};
 use carrick_nt_payload::{IN_MEMORY, Kept, Room};
 use carrick_nt_user::{
     FileDone, NewNames,
-    changes::{Event, Keeps as TimesKept, Leaves, Moments, What, new_marks, touches, written_over},
+    changes::{Event, Keeps as TimesKept, Moments, What, new_marks, touches, written_over},
     first_letter,
-    open_names::is_emptied,
+    open_names::{is_emptied, may_open},
 };
 use carrick_wire::{StartError, WallTime, must};
 
@@ -261,7 +261,7 @@ impl<S: Sys> Question<S> {
         };
         let rooms = rooms(&mut cx.at)?;
         Ok(Question {
-            opening: Opening::new(asked.claims(), Leaves::AsItIs, empties, rooms),
+            opening: Opening::new(asked.claims(), asked.leaves(), empties, rooms),
             found: Err(NtStatus::STATUS_OBJECT_NAME_NOT_FOUND),
         })
     }
@@ -318,6 +318,8 @@ impl Wants<'_> {
         }
         let done = self.asked.finds(there)?;
         let rights = self.asked.may_here(done, NewNames::Come)?;
+        self.asked
+            .may_go(FileMarks::of(Kept::of(&attr.owner).marks))?;
         Ok(Found {
             attr,
             rights,
@@ -510,11 +512,17 @@ where
     let mut late = None;
     let Question { opening, found } = question;
     let mut look = |at: &mut At<'_, _>, seen: Seen<'_>| {
+        let meets = meets(&seen);
         *found = wants.finds(&seen);
         if found.is_err() {
+            if let Err(why) = may_open(&mut session.table(at), meets)
+                && seen.node.is_some()
+                && !wrong!(ANameThatGoesIsLikeAnyOther)
+            {
+                *found = Err(why)
+            }
             return Err(Refused);
         }
-        let meets = meets(&seen);
         #[cfg(carrick_planted)]
         if wrong!(ANewFileIsOpenLater) {
             late = Some(meets);

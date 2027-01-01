@@ -27,7 +27,7 @@ use carrick_nt_user::{
     Claim, Comes, FileAsked,
     changes::Keeps,
     is_same_name, may_name,
-    open_names::{Empties, Entry as NameEntry, IsOpen, Meets},
+    open_names::{Empties, Entry as NameEntry, IsOpen, Meets, OpenNr, goes},
 };
 use carrick_sync::{At, Current, Drain, Ended, Law, Level, Locked, ObjectL, PositionL, Until};
 use carrick_wire::{Cursor, Racy, bytes_of, index, laid_out, low_half, record, sent, wrong};
@@ -47,7 +47,6 @@ mod sets;
 #[cfg(test)]
 mod tests;
 pub(crate) use asked::create;
-pub(crate) use asked::there_is;
 use bytes::{Place, Position};
 pub(crate) use bytes::{flush, moves, read, said_place, write};
 pub(crate) use made::{Folders, TheFolder, WHOSE};
@@ -181,6 +180,10 @@ impl<S: Sys> File<S> {
     }
     fn keeps<H: Level>(&self, at: &mut At<'_, H>) -> Keeps {
         self.keeps.with(at, |its, _| its.0)
+    }
+    /// `None` once its last handle has gone.
+    fn open<H: Level>(&self, at: &mut At<'_, H>) -> Option<OpenNr> {
+        (self.handles).with(at, |its, _| its.open.as_ref().map(IsOpen::nr))
     }
     /// It's in the table, and gets its first handle next.
     fn comes_in<H: Level>(&self, at: &mut At<'_, H>, open: IsOpen) {
@@ -648,7 +651,7 @@ const _: () = {
 /// The marks that somebody has given it. A file of the image has none of its own, and nobody can change it.
 ///
 /// Bare: bits, as a program reads them.
-fn attributes(of: &Attr) -> u32 {
+pub(crate) fn attributes(of: &Attr) -> u32 {
     let its = Kept::of(&of.owner).marks;
     if its != 0 {
         its
@@ -692,13 +695,20 @@ where
     <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
 {
     let attr = about(cx, mine, &file.node)?;
+    let open = file.open(&mut cx.at);
+    let goes = open.is_some_and(|open| goes(&mut file.session.table(&mut cx.at), open));
+    let goes = goes && !wrong!(ANameThatGoesStillCounts);
     Ok(FileFacts {
         len: attr.size,
         number: number(attr.id),
         made: since_1601(attr.times.made),
         changed: since_1601(attr.times.written),
         attributes: attributes(&attr),
-        links: if file.is_folder() { 1 } else { attr.links },
+        links: if file.is_folder() {
+            1
+        } else {
+            attr.links.saturating_sub(goes.into())
+        },
     })
 }
 /// All that a program can hear of an open file.

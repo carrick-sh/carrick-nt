@@ -12,7 +12,7 @@ use carrick_kernel::{CpuSet, Kill, Kinds, Process};
 use carrick_ladder::alone::alone;
 use carrick_mem::TakeError;
 use carrick_nt_abi::{FileShares, PageKind, Protection};
-use carrick_nt_user::changes::Writes;
+use carrick_nt_user::changes::{Leaves, Writes};
 use carrick_sync::{Gate, SizeL, State, Top};
 use carrick_wire::CpuId;
 use std::{format, string::String, sync::Mutex, vec, vec::Vec};

@@ -889,3 +889,25 @@ fn nothing_is_left_of_two_thousand_folders() {
         nothing_is_left(machine);
     })
 }
+/// There is room for one file. Each of many goes with its handle, and with it all that it took: so the next one finds room, and another name is there for it as for a new one.
+#[test]
+fn a_file_that_goes_makes_room() {
+    alone(|| {
+        let machine = machine(1);
+        let names = ["one", "two"].map(|name| letters(&format!(r"t\{name}")));
+        let mut calls = Calls::new();
+        for nth in 0..20 {
+            let goes = Open {
+                rights: 0x1_0000 | WAIT,
+                options: WAITS | NO_FOLDER | 0x1000,
+                ..makes(&names[nth / 2 % 2], 2)
+            };
+            calls.only(&goes)
+        }
+        let (came, _) = calls.run(&machine, &room_for(1));
+        for (nth, its) in came.iter().enumerate() {
+            assert_eq!(its.status, GOOD, "the file before {nth} is still there")
+        }
+        nothing_is_left(machine);
+    })
+}

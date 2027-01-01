@@ -160,8 +160,8 @@ impl FileRights {
     const TO_READ_AND_RUN: FileRights = FileRights(0x12_00a9);
     /// Whoever has one of these can change something: the bytes, the marks, the name, or who may do what.
     pub const TO_CHANGE: FileRights = FileRights(0x0d_0156);
-    /// Those of them that are about the name, or about who may do what: `DELETE`, `FILE_DELETE_CHILD`, `WRITE_DAC` and `WRITE_OWNER`.
-    pub const TO_CHANGE_MORE_THAN_ITSELF: FileRights = FileRights(0x0d_0040);
+    /// Those of them that nobody gets here: `FILE_DELETE_CHILD`, `WRITE_DAC` and `WRITE_OWNER`.
+    pub const TO_SAY_WHO_MAY: FileRights = FileRights(0x0c_0040);
     /// `FILE_ALL_ACCESS`.
     pub const ALL: FileRights = FileRights(0x1f_01ff);
     /// `MAXIMUM_ALLOWED`: whatever this program may.

@@ -7,8 +7,9 @@ use crate::{
 };
 use carrick_nt_abi::{
     file::{FOLDER, READ_ONLY},
-    BasicInfo, FileFacts, FileRights, FileShares, FileTime, FolderEntry, GuestVa, IoStatusBlock,
-    Lists, NtHandle, NtStatus, ObjectAttributes, OpenOptions, Opens, UnicodeString, Win32Error,
+    BasicInfo, DeleteFlags, FileFacts, FileRights, FileShares, FileTime, FolderEntry, GuestVa,
+    IoStatusBlock, Lists, NtHandle, NtStatus, ObjectAttributes, OpenOptions, Opens, UnicodeString,
+    Win32Error,
 };
 use carrick_nt_user::{
     fits, fits_pattern, is_over, its_ending, may_lie_beside, may_search, names_in, names_no_folder,
@@ -1110,7 +1111,20 @@ fn by_its_handle(rights: FileRights) -> FileAsked {
 unsafe fn no_change(name: *const u16) -> Win32Error {
     facts_by_name(name).map_or_else(|why| why, |_| Win32Error::ACCESS_DENIED)
 }
-/// Nobody can delete a file yet.
+/// The name goes with this call, also if somebody else has the file open: that one goes on without a name (`delete_rules.json`).
+///
+/// It has to share the file with everybody who has it open, so a program that lets nobody delete it keeps it there.
+unsafe fn goes(name: *const u16, kind: OpenOptions) -> Result<(), Win32Error> {
+    let rights = FileRights::DELETE.with(FileRights::TO_ASK);
+    let asked = FileAsked::to_open(rights, FileShares::ALL, OpenOptions::WAITS.with(kind));
+    let (file, _) = open(name, asked)?;
+    let flags = DeleteFlags::GOES.with(DeleteFlags::AT_ONCE);
+    let what = GuestVa::new((&raw const flags) as u64);
+    let said = sets(file, 64, what, size_of::<DeleteFlags>() as u32);
+    let closed = done(carrick_close(file));
+    said.and(closed)
+}
+/// Only in the folder in memory. Everywhere else the last error is 5.
 ///
 /// Citations:
 /// - Microsoft Learn: DeleteFileW function
@@ -1119,9 +1133,9 @@ unsafe fn no_change(name: *const u16) -> Win32Error {
 /// The name has to end with a zero.
 #[no_mangle]
 pub unsafe extern "system" fn DeleteFileW(name: *const u16) -> i32 {
-    yes(Err(no_change(name)))
+    yes(goes(name, OpenOptions::NO_FOLDER))
 }
-/// Nobody can delete a folder yet.
+/// An empty folder, and only in the folder in memory. Everywhere else the last error is 5.
 ///
 /// Citations:
 /// - Microsoft Learn: RemoveDirectoryW function
@@ -1130,12 +1144,7 @@ pub unsafe extern "system" fn DeleteFileW(name: *const u16) -> i32 {
 /// The name has to end with a zero.
 #[no_mangle]
 pub unsafe extern "system" fn RemoveDirectoryW(name: *const u16) -> i32 {
-    let why = match facts_by_name(name) {
-        Ok(facts) if facts.attributes & FOLDER == 0 => Win32Error::DIRECTORY,
-        Ok(_) => Win32Error::ACCESS_DENIED,
-        Err(why) => why,
-    };
-    yes(Err(why))
+    yes(goes(name, OpenOptions::A_FOLDER))
 }
 /// A new folder. It can come only in the folder in memory, and everywhere else the last error is 5.
 ///

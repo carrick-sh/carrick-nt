@@ -2,7 +2,12 @@
 //!
 //! **In this order:** the numbers that are wrong whatever the file is, the folder's handle, whether both a folder and no folder are wanted, the name, what is there already, its kind, its
 //! marks, and at last who shares it ([`sharing`](crate::Claim)). A program that has made two mistakes hears of the first one.
-use crate::{Claim, is_a_name, open_names::Empties};
+use crate::{
+    Claim,
+    changes::{Leaves, goes_with_its_handle},
+    is_a_name,
+    open_names::Empties,
+};
 use carrick_nt_abi::{Disposition, FileMarks, FileRights, FileShares, NtStatus, OpenOptions};
 use carrick_wire::{low_half, wrong};
 
@@ -31,7 +36,7 @@ pub enum There {
 pub enum NewNames {
     /// All that is there stays, and nothing new comes.
     Never,
-    /// New files and folders can come, and whoever has a file open can write to it. Somebody can empty it as it's opened too. No name goes or changes, for now.
+    /// New files and folders can come, and whoever has a file open can write to it. Somebody can empty it as it's opened too, and take its name away. No name changes, for now.
     Come,
 }
 /// What has been done. The status block has this number.
@@ -153,6 +158,14 @@ impl FileAsked {
             .then_some(())
             .ok_or(NtStatus::STATUS_INVALID_PARAMETER)
     }
+    /// What the open takes along at its end.
+    pub fn leaves(self) -> Leaves {
+        if self.options.has(OpenOptions::GOES_WITH_ITS_HANDLE) {
+            Leaves::SaysThatItGoes
+        } else {
+            Leaves::AsItIs
+        }
+    }
     /// What the open counts as, among all who have the file open.
     pub fn claims(self) -> Option<Claim> {
         Claim::of(self.rights.for_what_stays(), self.shares)
@@ -191,9 +204,9 @@ impl FileAsked {
     pub fn only_reads(self, done: FileDone) -> Result<FileRights, NtStatus> {
         self.may_here(done, NewNames::Never)
     }
-    /// Nobody can delete a file yet, and only some places allow a new one or a write. So whoever wants that hears it as one who may not, before anybody asks who shares the file. The answer is what the handle is good for.
+    /// Only some places allow a new file, a write or a delete. Whoever wants that elsewhere hears it as one who may not, before anybody asks who shares the file. The answer is what the handle is good for.
     ///
-    /// On Windows a read-only file can be opened to delete it. Not here: a yes that nobody keeps would be worse.
+    /// On Windows a read-only file can be opened to delete it, and here only in such a place. Elsewhere a yes that nobody keeps would be worse.
     pub fn may_here(self, done: FileDone, new: NewNames) -> Result<FileRights, NtStatus> {
         let rights = self.rights.for_what_stays();
         let (comes, too_much) = match new {
@@ -201,16 +214,22 @@ impl FileAsked {
                 wrong!(NewNamesComeAnywhere) && done == FileDone::Created,
                 FileRights::TO_CHANGE,
             ),
-            NewNames::Come => (true, FileRights::TO_CHANGE_MORE_THAN_ITSELF),
+            NewNames::Come => (true, FileRights::TO_SAY_WHO_MAY),
         };
-        // As soon as a file can go, its place says so, and this is the line that hears it.
-        let wants_more =
-            rights.has_one_of(too_much) || self.options.has(OpenOptions::GOES_WITH_ITS_HANDLE);
+        let goes = self.options.has(OpenOptions::GOES_WITH_ITS_HANDLE);
+        let wants_more = rights.has_one_of(too_much) || (goes && new == NewNames::Never);
         let changes = wants_more || (done != FileDone::Opened && !comes);
         if changes && !wrong!(AHandleMayChangeAFile) {
             return Err(NtStatus::STATUS_ACCESS_DENIED);
         }
         Ok(rights)
+    }
+    /// Behind all that [`finds`](Self::finds) says: whether it may go with its handle. `marks` are those of the file, or those that a new one gets.
+    pub fn may_go(self, marks: FileMarks) -> Result<(), NtStatus> {
+        match self.leaves() {
+            Leaves::SaysThatItGoes => goes_with_its_handle(marks),
+            Leaves::AsItIs | Leaves::TakesTheName => Ok(()),
+        }
     }
     fn finds_a_folder(self) -> Result<FileDone, NtStatus> {
         if self.options.has(OpenOptions::NO_FOLDER) {

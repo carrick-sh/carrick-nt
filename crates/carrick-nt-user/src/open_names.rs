@@ -528,6 +528,24 @@ pub fn is_emptied(table: &mut impl Table, open: &IsOpen) {
         drop(table.with(|all| all.is_emptied(open)))
     }
 }
+/// Whether anybody may open what has this name. A name that goes says so before anything else that is wrong: whoever wants a new one hears that, and not that there is one.
+pub fn may_open(table: &mut impl Table, meets: Meets) -> Result<(), NtStatus> {
+    let name = meets.comes()?.name;
+    let Some(key) = name.map(TheName::key) else {
+        return Ok(());
+    };
+    table.with(|all| {
+        let its = all.names.find(&key).map(|its| its.is);
+        its.unwrap_or(Name::There).opens()
+    })
+}
+/// Whether the name of this open goes: then its file has one name less already. Once the name has gone the tree counts that itself.
+pub fn goes(table: &mut impl Table, open: OpenNr) -> bool {
+    table.with(|all| {
+        let its = all.stands(open);
+        its.is_some_and(|(_, is, ..)| is == Name::Going)
+    })
+}
 /// The look for a program that says "it goes" or "it stays". The tree changes nothing, whatever the answer is.
 pub fn says(table: &mut impl Table, open: OpenNr, now: Now, what: Deletes) -> Result<(), NtStatus> {
     table.with(|all| {
