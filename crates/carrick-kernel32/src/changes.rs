@@ -258,19 +258,33 @@ unsafe fn is_copied(from: *const u16, to: *const u16, how: Copies) -> Result<(),
     }?;
     let second = facts_of(first).and_then(|facts| {
         let (opening, asked) = how.onto(FileMarks::of(facts.attributes))?;
-        open(to, asked).map_err(|why| opening.is_refused(why))
+        let (second, _) = open(to, asked).map_err(|why| opening.is_refused(why))?;
+        Ok((second, FileTime(facts.changed.cast_signed())))
     });
-    let (second, _) = match second {
+    let (second, written) = match second {
         Ok(second) => second,
         Err(why) => {
             done(carrick_close(first))?;
             return Err(why);
         }
     };
-    let copied = all_goes(first, second);
+    let copied = all_goes(first, second).and_then(|()| was_written(second, written));
     done(carrick_close(first))?;
     done(carrick_close(second))?;
     copied
+}
+/// The file was last written to then.
+unsafe fn was_written(file: NtHandle, then: FileTime) -> Result<(), Win32Error> {
+    let info = BasicInfo {
+        made: FileTime(0),
+        read: FileTime(0),
+        written: then,
+        changed: FileTime(0),
+        marks: 0,
+        unused: 0,
+    };
+    let what = GuestVa::new((&raw const info) as u64);
+    sets(file, 4, what, size_of::<BasicInfo>() as u32)
 }
 /// From where the one handle is to its end, to where the other one is.
 unsafe fn all_goes(from: NtHandle, to: NtHandle) -> Result<(), Win32Error> {

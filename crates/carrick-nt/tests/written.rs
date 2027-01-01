@@ -331,6 +331,41 @@ fn times_and_marks_are_as_somebody_says() {
         steps.are_as_wanted(1 << 20)
     })
 }
+/// A copy was last written to when the first file was, and so was a copy of that one over another file. `copy_rules.json` says it of a file that somebody has written long ago.
+#[test]
+fn a_copy_is_as_old_as_its_file() {
+    alone(|| {
+        let machine = machine(1);
+        let recorded = include_str!("../../../tests/oracle/receipts/copy_rules.json");
+        assert!(recorded.contains(
+            "CopyFileW onto nothing: 0; two is 5 bytes, marks 0x20, 1 names, written long ago"
+        ));
+        let (one, two) = (r"C:\t\1", r"C:\t\2");
+        let steps = [
+            Step {
+                how: 1,
+                ..Step::opens(WRITES, 0, two)
+            },
+            Step::closes(0),
+            Step::was_written(two),
+            Step::copies("C:\\file.txt\0C:\\t\\1"),
+            Step::gets_marks(one, 0x80),
+            Step::copies("C:\\t\\1\0C:\\t\\2"),
+            Step::was_written(r"C:\file.txt"),
+            Step::was_written(one),
+            Step::was_written(two),
+        ];
+        let came = with_kernel32(&machine, has_room(1 << 20), &steps);
+        let [new, first, marks, second, a, b, c] = came[2..] else {
+            panic!("an answer for each")
+        };
+        assert_eq!([first, marks, second].map(|its| its.0), [1; 3], "{came:?}");
+        let times = [a, b, c].map(|its| its.0);
+        assert!(times[0] != 0 && times[0] < new.0, "a file of the image");
+        assert_eq!(times, [times[0]; 3], "when they were written to");
+        nothing_is_left(machine);
+    })
+}
 /// `FILE_RENAME_INFORMATION` with a name.
 fn called(root: u64, name: &str) -> Vec<u8> {
     let name = letters(name);

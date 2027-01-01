@@ -231,7 +231,7 @@ pub fn facts_at(found: &Found, from: u64, nth: usize) -> FileFacts {
 
 // Reads what to do from `C:\table`, 64 bytes each time, and writes two numbers for each to its output.
 // `[rsp + 0x80]` is the access, then what is shared, how to open, the flags, and the name. The answer is the handle and the last error, which was 77 before.
-// If the access is -2, it makes a folder with that name, with -3 it asks for its marks, with -4 it gives it those that are shared, with -5 the file goes, and with -6 the folder. If it's all ones, it closes the handle that came of the entry with that number, and says what `CloseHandle` says.
+// If the access is -2, it makes a folder with that name, with -3 it asks for its marks, with -4 it gives it those that are shared, with -5 the file goes, and with -6 the folder. With -7 it copies the file to the second name, which begins at the letter that stands where the shares are. With -8 it asks for one of its times, by where that is in the record. If it's all ones, it closes the handle that came of the entry with that number, and says what `CloseHandle` says.
 file!(
     opens_a_table,
     [
@@ -248,6 +248,8 @@ file!(
         63 "SetFileAttributesW",
         61 "DeleteFileW",
         62 "RemoveDirectoryW",
+        64 "CopyFileW",
+        65 "GetFileAttributesExW",
     ],
     "sub rsp, 0x2c8",
     "mov ecx, -11",
@@ -292,6 +294,10 @@ file!(
     "je 34f",
     "cmp edx, -6",
     "je 35f",
+    "cmp edx, -7",
+    "je 36f",
+    "cmp edx, -8",
+    "je 37f",
     "xor r9d, r9d",
     "mov eax, [rsp + 0x88]",
     "mov [rsp + 0x20], rax",
@@ -311,6 +317,18 @@ file!(
     "34: call qword ptr [rip + 61f]",
     "jmp 4f",
     "35: call qword ptr [rip + 62f]",
+    "jmp 4f",
+    "36: lea rdx, [rcx + 2 * r8]",
+    "xor r8d, r8d",
+    "call qword ptr [rip + 64f]",
+    "jmp 4f",
+    "37: mov ebp, r8d",
+    "xor edx, edx",
+    "lea r8, [rsp + 0x58]",
+    "call qword ptr [rip + 65f]",
+    "test eax, eax",
+    "jz 4f",
+    "mov rax, [rsp + rbp + 0x58]",
     "jmp 4f",
     "3: mov rcx, [rsp + r8 * 8 + 0xc0]",
     "call qword ptr [rip + 53f]",
@@ -375,6 +393,19 @@ impl<'a> Step<'a> {
     /// `RemoveDirectoryW`, which says 0 or 1.
     pub fn goes_as_a_folder(name: &'a str) -> Step<'a> {
         Step::opens(u32::MAX - 5, 0, name)
+    }
+    /// `CopyFileW`, over what is there, which says 0 or 1. The two names have a zero between them.
+    pub fn copies(names: &'a str) -> Step<'a> {
+        let second = names.find('\0').expect("two names") + 1;
+        Step::opens(u32::MAX - 6, u32::try_from(second).expect("short"), names)
+    }
+    /// When it was read, from `GetFileAttributesExW`, or 0.
+    pub fn was_read(name: &'a str) -> Step<'a> {
+        Step::opens(u32::MAX - 7, 12, name)
+    }
+    /// The same for when it was written to.
+    pub fn was_written(name: &'a str) -> Step<'a> {
+        Step::opens(u32::MAX - 7, 20, name)
     }
 }
 pub const BACKUP: u32 = 0x0200_0000;
