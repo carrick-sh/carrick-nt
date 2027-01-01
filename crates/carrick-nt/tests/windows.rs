@@ -1969,7 +1969,7 @@ fn find(text: &[u8], what: &str) -> usize {
         .position(|its| its == what.as_bytes());
     at.expect(what)
 }
-/// The machine's name in bytes, after `WSAStartup` and before it, and which addresses belong to `localhost` and to what is written as a number. What the program asks a socket needs functions that nobody has written.
+/// The machine's name in bytes, after `WSAStartup` and before it, and which addresses belong to `localhost` and to what is written as a number. And what it hears of a socket that it doesn't have.
 #[test]
 fn a_program_hears_what_the_machine_is_called() {
     alone(|| {
@@ -1988,6 +1988,16 @@ fn a_program_hears_what_the_machine_is_called() {
         const NULLS: &str = "WSAStartup: 0\r\nless than no room: ";
         let addresses = part("WSAStartup: 0\r\n127.0.0.1, any family", NULLS);
         says_so_with(&NODE_NAMES, "a", addresses);
+        let none = part(
+            "WSAStartup: 0\r\na socket of no family: ",
+            "WSAStartup: 0\r\n127.0.0.1, any family",
+        );
+        says_so_with(&NODE_NAMES, "s", none);
+        says_so_with(
+            &NODE_NAMES,
+            "b",
+            part("before anybody has begun", "WSAStartup: 0\r\n"),
+        );
         let run_part = |word| {
             let machine = machine(1);
             let its = run(&machine, with_a_word(&NODE_NAMES, word));
@@ -1997,9 +2007,6 @@ fn a_program_hears_what_the_machine_is_called() {
                 its.end,
             )
         };
-        let (ours, _) = run_part("b");
-        let early = part("before anybody has begun", "  no socket, bind");
-        assert_eq!(ours.as_bytes(), early, "it isn't as on Windows");
         // The last question wants a list at no place, and that ends the program.
         let (ours, end) = run_part("0");
         let (_, nulls) = theirs.stdout_raw.split_once(NULLS).expect(NULLS);

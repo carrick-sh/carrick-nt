@@ -458,11 +458,16 @@ fn test_guest_dlls_architecture_and_exports() {
         "WSACleanup",
         "WSAGetLastError",
         "WSAStartup",
+        "bind",
+        "closesocket",
         "gethostname",
+        "getsockname",
         "htonl",
         "htons",
+        "ioctlsocket",
         "ntohl",
         "ntohs",
+        "setsockopt",
         "socket",
     ];
     assert_eq!(names(&sockets), all);
