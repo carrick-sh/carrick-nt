@@ -51,6 +51,7 @@ fn words(of: Win32Error) -> Option<&'static str> {
         Win32Error::PROC_NOT_FOUND => "The library has no function with this name.",
         Win32Error::SIGNAL_REFUSED => "The thread has been suspended too often.",
         Win32Error::SOCKETS_WOULD_WAIT => "The socket has nothing for the program now.",
+        Win32Error::SOCKETS_ACCESS => "The socket may not do that.",
         Win32Error::SOCKETS_ADDRESS_IN_USE => "Another socket has this address already.",
         Win32Error::SOCKETS_NO_ADDRESS => "The socket can't get to this address.",
         Win32Error::SOCKETS_ABORTED => "The connection was given up on this side.",

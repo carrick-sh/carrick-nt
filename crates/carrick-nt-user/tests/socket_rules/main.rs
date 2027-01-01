@@ -1,4 +1,4 @@
-//! The rules for sockets against what Windows has said (`socket_meets.json`, `socket_bytes.json`), line by line and in its order. A line that isn't the same here, or that isn't about these
+//! The rules for sockets against what Windows has said (`socket_meets.json`, `socket_bytes.json`, `socket_ends.json`), line by line and in its order. A line that isn't the same here, or that isn't about these
 //! rules, is named with its reason. One in neither place is an error, and so is a name that nothing needs any more.
 mod bytes;
 mod meets;
