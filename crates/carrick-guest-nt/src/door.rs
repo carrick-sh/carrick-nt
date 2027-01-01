@@ -174,10 +174,13 @@ where
             Ok(())
         }
         Some(NtServiceId::MovesInFile) => files::moves(cx, me, call),
-        Some(NtServiceId::TellsFacts) => files::tell(cx, me, call),
-        Some(NtServiceId::ListsFolder) => files::list(cx, me, call),
-        Some(NtServiceId::KeepsFolder) => files::keep_folder(cx, me, call),
-        Some(NtServiceId::TellsFolder) => files::tell_folder(cx, me, call),
+        Some(
+            which @ (NtServiceId::TellsFacts
+            | NtServiceId::NtSetInformationFile
+            | NtServiceId::ListsFolder
+            | NtServiceId::KeepsFolder
+            | NtServiceId::TellsFolder),
+        ) => files::asked(cx, me, call, which),
         Some(NtServiceId::TellsTimes) => about::tell_times(cx, me, call),
         Some(NtServiceId::TellsThreadTimes) => threads::tell_times(cx, me, call),
         Some(

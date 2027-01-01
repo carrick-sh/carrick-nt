@@ -1210,6 +1210,51 @@ fn a_program_opens_a_file_by_ntdll() {
     })
 }
 
+/// `NtSetInformationFile` with a handle that may only read, as in `rename_rules.json`, `delete_rules.json` and `time_rules.json`. The class comes first, and Windows says so of one that nobody has
+/// (`first_calls.json`).
+#[test]
+fn a_handle_that_may_only_read_sets_nothing() {
+    alone(|| {
+        let machine = machine(1);
+        let mut calls = Calls::new();
+        calls.open(&Open::of(&letters("file.txt")));
+        let file = ROOT + 4;
+        let too_short = NtStatus::STATUS_INFO_LENGTH_MISMATCH;
+        let not_written = NtStatus::STATUS_NOT_IMPLEMENTED;
+        let mut wanted = vec![
+            (0, 0x7fff_0000, 64, NtStatus::STATUS_INVALID_INFO_CLASS),
+            (file, 0, 64, NtStatus::STATUS_INVALID_INFO_CLASS),
+            (file, 5, 64, not_written),
+        ];
+        for (class, len) in [(4, 40), (10, 24), (13, 1), (20, 8), (64, 4), (65, 24)] {
+            wanted.extend([
+                (file, class, len, DENIED),
+                (ROOT, class, len, DENIED),
+                (file, class, len - 1, too_short),
+                (NOBODYS, class, len, NtStatus::STATUS_INVALID_HANDLE),
+            ])
+        }
+        let block = BLOCKS + 2 * ITS;
+        for (handle, class, len, _) in &wanted {
+            calls.also(Asks {
+                number: Of::NtSetInformationFile.as_u32().into(),
+                first: [*handle, block, NAMES, *len],
+                more: [*class, 0, 0, 0, 0],
+            })
+        }
+        let (_, found) = calls.run(&machine, &files());
+        for ((handle, class, len, theirs), answer) in wanted.iter().zip(&found.answers[2..]) {
+            assert_eq!(
+                *answer,
+                u64::from(theirs.as_u32()),
+                "handle {handle:#x}, class {class}, {len} bytes"
+            )
+        }
+        assert_eq!(found.block(block), [0; 2], "the block stays as it was");
+        nothing_is_left(machine);
+    })
+}
+
 // Reads what to do from `C:\table`, 64 bytes each time, and writes two numbers for each to its output.
 // `[rsp + 0x80]` is the access, then what is shared, how to open, the flags, and the name. The answer is the handle and the last error, which was 77 before.
 // If the access is all ones, it closes the handle that came of the entry with that number, and says what `CloseHandle` says.

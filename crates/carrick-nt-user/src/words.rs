@@ -10,6 +10,9 @@ fn words(of: Win32Error) -> Option<&'static str> {
         Win32Error::FILE_NOT_FOUND => "There is no such file or folder.",
         Win32Error::PATH_NOT_FOUND => "A folder on the way to it isn't there.",
         Win32Error::NO_MORE_FILES => "There are no more files.",
+        Win32Error::SHARING_VIOLATION => {
+            "Somebody else has the file open, and doesn't share it so."
+        }
         Win32Error::BAD_NETPATH => "There is no such machine.",
         Win32Error::FILE_EXISTS => "There is a file with this name already.",
         Win32Error::NEGATIVE_SEEK => "That is before the file's beginning.",
@@ -20,6 +23,7 @@ fn words(of: Win32Error) -> Option<&'static str> {
         Win32Error::ACCESS_DENIED => "The program isn't allowed to do this.",
         Win32Error::INVALID_HANDLE => "There is nothing with this handle that can do it.",
         Win32Error::NOT_ENOUGH_MEMORY => "There isn't enough memory.",
+        Win32Error::COMMITMENT_LIMIT => "This machine has less memory than that.",
         Win32Error::BAD_LENGTH => "The answer is longer than the room for it.",
         Win32Error::GEN_FAILURE => "It has failed, and there is no closer reason.",
         Win32Error::HANDLE_EOF => "There is nothing more to read.",

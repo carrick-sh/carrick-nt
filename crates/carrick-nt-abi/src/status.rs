@@ -55,11 +55,20 @@ impl NtStatus {
     /// STATUS_FAIL_FAST_EXCEPTION (0xC0000602): a program has ended itself, and nobody was asked.
     pub const STATUS_FAIL_FAST_EXCEPTION: Self = Self(0xC000_0602);
 
+    /// STATUS_NOTIFY_CLEANUP (0x0000010B): the folder's handle has been closed while a read of its news waited.
+    pub const STATUS_NOTIFY_CLEANUP: Self = Self(0x0000_010B);
+
+    /// STATUS_NOTIFY_ENUM_DIR (0x0000010C): something has changed in the folder, and there was no room to say what.
+    pub const STATUS_NOTIFY_ENUM_DIR: Self = Self(0x0000_010C);
+
     /// STATUS_PENDING (0x00000103): It isn't over yet. `STILL_ACTIVE` is the same number.
     pub const STATUS_PENDING: Self = Self(0x0000_0103);
 
     /// STATUS_NO_MEMORY (0xC0000017): There isn't enough memory, or not enough addresses.
     pub const STATUS_NO_MEMORY: Self = Self(0xC000_0017);
+
+    /// STATUS_COMMITMENT_LIMIT (0xC000012D): A program wants more memory than there can be.
+    pub const STATUS_COMMITMENT_LIMIT: Self = Self(0xC000_012D);
 
     /// STATUS_GUARD_PAGE_VIOLATION (0x80000001): A page that marks the end of something was touched, and is a normal page from now on.
     pub const STATUS_GUARD_PAGE_VIOLATION: Self = Self(0x8000_0001);
@@ -249,6 +258,27 @@ impl NtStatus {
 
     /// STATUS_FILE_CORRUPT_ERROR (0xC0000102): what somebody has stored makes no sense.
     pub const STATUS_FILE_CORRUPT_ERROR: Self = Self(0xC000_0102);
+
+    /// STATUS_DELETE_PENDING (0xC0000056): somebody has said that the file goes, and it's still open.
+    pub const STATUS_DELETE_PENDING: Self = Self(0xC000_0056);
+
+    /// STATUS_NOT_SUPPORTED (0xC00000BB): a flag that nobody knows.
+    pub const STATUS_NOT_SUPPORTED: Self = Self(0xC000_00BB);
+
+    /// STATUS_INVALID_USER_BUFFER (0xC00000E8): some of the program's bytes aren't there.
+    pub const STATUS_INVALID_USER_BUFFER: Self = Self(0xC000_00E8);
+
+    /// STATUS_DIRECTORY_NOT_EMPTY (0xC0000101).
+    pub const STATUS_DIRECTORY_NOT_EMPTY: Self = Self(0xC000_0101);
+
+    /// STATUS_CANNOT_DELETE (0xC0000121): the file is read-only, or a program has it in its memory.
+    pub const STATUS_CANNOT_DELETE: Self = Self(0xC000_0121);
+
+    /// STATUS_FILE_DELETED (0xC0000123): the handle is good, and its name has gone.
+    pub const STATUS_FILE_DELETED: Self = Self(0xC000_0123);
+
+    /// STATUS_USER_MAPPED_FILE (0xC0000243): a program has it in its memory, so it can't be made shorter.
+    pub const STATUS_USER_MAPPED_FILE: Self = Self(0xC000_0243);
 
     /// Creates an `NtStatus` from a raw `u32`.
     #[inline]

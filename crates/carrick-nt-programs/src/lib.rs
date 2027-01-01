@@ -916,6 +916,12 @@ pub const WRITE_RULES: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/write_rules",
     kind: Kind::Program,
 };
+/// What a program hears that wants more memory than any machine has, and what a name of blanks and points means.
+pub const MEMORY_LIMITS: Kept = Kept {
+    file: "memory_limits.exe",
+    package: "crates/carrick-conformance-nt/fixtures/memory_limits",
+    kind: Kind::Program,
+};
 /// How files and folders are opened and made: each disposition, names below a folder's handle, a file where a folder is wanted, rights and shares, and which of
 /// two mistakes is named.
 pub const OPEN_RULES: Kept = Kept {
@@ -937,6 +943,20 @@ pub const TIME_RULES: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/time_rules",
     kind: Kind::Program,
 };
+/// Opening a file again by its handle, searches with a level and flags, and copies of files; and what the programs about opens, names and deletes have left open, such as which of two mistakes
+/// comes first.
+pub const COPY_RULES: Kept = Kept {
+    file: "copy_rules.exe",
+    package: "crates/carrick-conformance-nt/fixtures/copy_rules",
+    kind: Kind::Program,
+};
+/// Who hears of what in a folder (`ReadDirectoryChangesW`): each change of a file, a folder and what is below, how the news lie in the buffer, buffers that are too small, and how a read ends if it's
+/// taken back, its handle is closed or the folder itself goes.
+pub const FOLDER_CHANGES: Kept = Kept {
+    file: "folder_changes.exe",
+    package: "crates/carrick-conformance-nt/fixtures/folder_changes",
+    kind: Kind::Program,
+};
 /// The rest of what a program can want of names and addresses where nothing goes over a network: how an address may be written, which service has which port,
 /// and which name and service belong to an address.
 pub const HOST_NAMES: Kept = Kept {
@@ -944,11 +964,14 @@ pub const HOST_NAMES: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/host_names",
     kind: Kind::Program,
 };
-pub const ALL: [Kept; 139] = [
+pub const ALL: [Kept; 142] = [
+    FOLDER_CHANGES,
+    COPY_RULES,
     HOST_NAMES,
     TIME_RULES,
     RENAME_RULES,
     OPEN_RULES,
+    MEMORY_LIMITS,
     NODE_AGAIN,
     CHILD_ENDS,
     NODE_PIPES,
