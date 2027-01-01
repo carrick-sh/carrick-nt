@@ -19,7 +19,8 @@
 //! doesn't come to its end, or something can't be asked, it says what, and ends with 9. Then it's no recording.
 //!
 //! Each line of output is `question: answer`. A number in decimal is an error of Windows, and one in hexadecimal is what a program has ended with. 0 means that it went well. 777 was there before the call.
-//! It says what it saw and never whether that is right. Each part begins with a case whose answer is known. No line has a path, a time or a number of a process.
+//! It says what it saw and never whether that is right. Each part begins with a case whose answer is known. No line has a path, a time or a number of a process, and none depends on where
+//! Windows happens to put something.
 //!
 //! It works in a new folder of its own below the one for temporary files, and takes all that it made and the folder away again by their names, also if something goes wrong.
 
@@ -33,7 +34,9 @@ use core::mem::{size_of, zeroed};
 use core::panic::PanicInfo;
 use core::ptr::{null, null_mut};
 use core::sync::atomic::{AtomicU32, Ordering::SeqCst};
-use files::{make, make_narrow, Does, Made, Room, CONSOLE, LONG, PLACE, X86_64};
+use files::{
+    make, make_narrow, Does, Made, Room, AT_ITS_PLACE, CONSOLE, LONG, MOVED, PLACE, X86_64,
+};
 use windows_sys::core::w;
 use windows_sys::Win32::Foundation::{
     CloseHandle, FreeLibrary, GetLastError, SetHandleInformation, SetLastError, GENERIC_READ,
@@ -514,6 +517,8 @@ unsafe fn end(name: &str) -> End {
 
 /// A library is loaded by one more copy, because nobody knows what Windows does as it reads such a file. That one ends with this and the error.
 const LOADED: u32 = 0x2e00_0000;
+/// The first of two libraries wasn't loaded, so nobody can say anything about the second one.
+const ONLY_LUCK: u32 = 0x2d00_0000;
 /// What a library says when it's loaded, or why it isn't.
 struct Load(End);
 impl Display for Load {
@@ -535,10 +540,14 @@ unsafe fn load(two: bool) -> Load {
 /// What that copy does.
 unsafe fn loads(two: bool) -> ! {
     let mut error = 0;
-    for name in [w!(".\\one.exe"), w!(".\\two.dll")]
+    for (nth, name) in [w!(".\\one.exe"), w!(".\\two.dll")]
         .into_iter()
         .take(if two { 2 } else { 1 })
+        .enumerate()
     {
+        if nth == 1 && error != 0 {
+            ExitProcess(ONLY_LUCK)
+        }
         error = if LoadLibraryW(name).is_null() {
             GetLastError()
         } else {
@@ -1322,6 +1331,48 @@ unsafe fn without_both() -> ! {
 
 // ---- h: what the heads say ----
 
+/// Windows chooses many places at random. Once in a while that is the very place that a file wants, or something else lies there. So no answer here may be that of one start. It starts a program or loads a
+/// library until this is the answer, and if it never is in so many times, that isn't luck any more.
+const SO_OFTEN: u32 = 20;
+unsafe fn until(wants: u32, asks: unsafe fn() -> End) -> End {
+    let mut its = asks();
+    for _ in 1..SO_OFTEN {
+        if its == End::With(wants) {
+            break;
+        }
+        its = asks()
+    }
+    its
+}
+/// What has become of a program that looks where it is, and with what the one question was answered that somebody had.
+struct Lies(End, &'static str);
+impl Display for Lies {
+    fn fmt(&self, f: &mut Formatter<'_>) -> core::fmt::Result {
+        match self.0 {
+            End::With(AT_ITS_PLACE | MOVED) => f.write_str(self.1),
+            its => write!(f, "{its}"),
+        }
+    }
+}
+/// It may be moved. So the question is whether it ever is.
+unsafe fn is_moved(its: Made) -> Lies {
+    begins_new();
+    made(ONE, its);
+    match until(MOVED, || end(ONE)) {
+        its @ End::With(MOVED) => Lies(its, "it is moved"),
+        its => Lies(its, "it never is"),
+    }
+}
+/// It can't or may not be moved. So the question is whether it ever lies where it wants to.
+unsafe fn is_there(its: Made) -> Lies {
+    begins_new();
+    made(ONE, its);
+    match until(AT_ITS_PLACE, || end(ONE)) {
+        its @ End::With(AT_ITS_PLACE) => Lies(its, "it lies where it wants to"),
+        its => Lies(its, "it never lies where it wants to"),
+    }
+}
+
 unsafe fn heads() {
     const LOOKS: Made = Made::new(Does::Looks);
     const FIXED: Made = Made {
@@ -1329,27 +1380,22 @@ unsafe fn heads() {
         may_be_moved: false,
         ..LOOKS
     };
-    let asks = |what: &str, its: Made| {
-        begins_new();
-        made(ONE, its);
-        say!("  {what}: {}", end(ONE))
-    };
-    say!("a program ends with 0x60 if it lies where it wants to, and else with 0x61");
-    asks("one that may be moved", LOOKS);
-    asks(
-        "one that can be moved, and nobody says that it may",
-        Made {
+    say!("where a program lies. If it may be moved, it's started until it is, and else until it lies where it wants to: {SO_OFTEN} times at most");
+    say!("  one that may be moved: {}", is_moved(LOOKS));
+    say!(
+        "  one that can be moved, and nobody says that it may: {}",
+        is_there(Made {
             may_be_moved: false,
             ..LOOKS
-        },
+        })
     );
-    asks("one that can't be moved", FIXED);
-    asks(
-        "one that can't be moved, and it says that it may",
-        Made {
+    say!("  one that can't be moved: {}", is_there(FIXED));
+    say!(
+        "  one that can't be moved, and it says that it may: {}",
+        is_there(Made {
             may_be_moved: true,
             ..FIXED
-        },
+        })
     );
     for (place, its) in [
         (0x7ffe_0000, "where the page with the clock is"),
@@ -1362,14 +1408,13 @@ unsafe fn heads() {
         (0xffff_8000_0000_0000, "in the kernel's half"),
     ] {
         say!("  it wants to lie {its}");
-        begins_new();
-        made(ONE, Made { place, ..FIXED });
-        let fixed = end(ONE);
-        begins_new();
-        made(ONE, Made { place, ..LOOKS });
-        say!("    it can't be moved: {fixed}; it may be: {}", end(ONE))
+        say!(
+            "    it can't be moved: {}",
+            is_there(Made { place, ..FIXED })
+        );
+        say!("    it may be: {}", is_moved(Made { place, ..LOOKS }))
     }
-    say!("a library by its place, as an error");
+    say!("a library by its place, as an error, asked in the same way");
     const SAYS: Made = Made::new(Does::Says(1));
     const SAYS_FIXED: Made = Made {
         can_move: false,
@@ -1380,14 +1425,20 @@ unsafe fn heads() {
     made(ONE, SAYS_FIXED);
     say!(
         "  it can't be moved, and the place is free: {}",
-        load(false)
+        Load(until(LOADED, || load(false).0))
     );
     made("two.dll", SAYS_FIXED);
-    say!("  two of them want the same place: {}", load(true));
+    say!("  two of them want the same place: {}", second_of_two());
     begins_new();
     made(ONE, SAYS_FIXED);
     made("two.dll", SAYS);
-    say!("  the second of two can be moved: {}", load(true));
+    say!("  the second of two can be moved: {}", second_of_two());
+    const ENDS: Made = Made::new(Does::Ends(0x11));
+    let asks = |what: &str, its: Made| {
+        begins_new();
+        made(ONE, its);
+        say!("  {what}: {}", end(ONE))
+    };
     say!("a program for which subsystem");
     for (subsystem, its) in [
         (CONSOLE, "3, a console"),
@@ -1402,7 +1453,7 @@ unsafe fn heads() {
         (16, "16, to start the machine"),
         (99, "99, which nobody has"),
     ] {
-        asks(its, Made { subsystem, ..LOOKS })
+        asks(its, Made { subsystem, ..ENDS })
     }
     say!("and which version of it");
     for (version, its) in [
@@ -1415,7 +1466,7 @@ unsafe fn heads() {
         ((10, 1), "10.1"),
         ((99, 0), "99.0"),
     ] {
-        asks(its, Made { version, ..LOOKS })
+        asks(its, Made { version, ..ENDS })
     }
     say!("a file for which CPU, as a program and as a library");
     for (cpu, its) in [
@@ -1427,7 +1478,7 @@ unsafe fn heads() {
         (0, "0, any"),
     ] {
         begins_new();
-        made(ONE, Made { cpu, ..LOOKS });
+        made(ONE, Made { cpu, ..ENDS });
         let program = end(ONE);
         begins_new();
         made(ONE, Made { cpu, ..SAYS });
@@ -1442,6 +1493,18 @@ unsafe fn heads() {
         end(ONE),
         load(false)
     )
+}
+
+/// What the second library says if the first one is there. The first one is there but for luck.
+unsafe fn second_of_two() -> Load {
+    let mut its = load(true);
+    for _ in 1..SO_OFTEN {
+        if its.0 != End::With(ONLY_LUCK) {
+            break;
+        }
+        its = load(true)
+    }
+    its
 }
 
 // ---- p: a part that all processes share ----
