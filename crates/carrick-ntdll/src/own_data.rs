@@ -246,7 +246,12 @@ impl Turn {
 ///
 /// If a library's entry point says no as the program begins, the program ends with a code of its own. What it says to anything else changes nothing
 /// (`entry_points.json`).
-unsafe fn tells(image: GuestVa, why: Reason, hears: Hears, function: GuestVa) -> Option<()> {
+pub(crate) unsafe fn tells(
+    image: GuestVa,
+    why: Reason,
+    hears: Hears,
+    function: GuestVa,
+) -> Option<()> {
     let more = GuestVa::new(third(why, hears, Whose::ThePrograms));
     let word = why as u32;
     // SAFETY: the function is the file's, and its page says what it takes.
@@ -273,8 +278,7 @@ unsafe fn tells(image: GuestVa, why: Reason, hears: Hears, function: GuestVa) ->
     }
     Some(())
 }
-/// `STATUS_DLL_INIT_FAILED`.
-const CANT_BEGIN: u32 = 0xc000_0142;
+const CANT_BEGIN: u32 = NtStatus::STATUS_DLL_INIT_FAILED.as_u32();
 /// Calls a function at this address, and gives back what it does.
 #[unsafe(naked)]
 unsafe extern "system" fn calls_it(
@@ -299,15 +303,27 @@ unsafe fn calls(its: Its, why: Reason) {
         }
     };
     late(why == Reason::ThreadEnds);
+    let mut waits = why == Reason::ProcessBegins && libraries::has_some();
+    let mut those_of_its_file = |now: bool| {
+        if now && core::mem::take(&mut waits) {
+            // SAFETY: as below.
+            if let Err(why) = unsafe { libraries::begin_with_the_program() } {
+                // SAFETY: nothing of the program's has begun.
+                unsafe { carrick_ends_now(why.as_u32()) }
+            }
+        }
+    };
     for (nth, hears) in turns(why, its.libraries, its.files.len()) {
         late(nth >= its.libraries);
+        those_of_its_file(nth >= its.libraries);
         // SAFETY: as below.
         unsafe { its.tells_file(nth, why, hears) };
         if why == Reason::ProcessBegins && hears == Hears::EntryPoint && nth < its.libraries {
             BEGUN.fetch_add(1, Relaxed);
         }
     }
-    late(true)
+    late(true);
+    those_of_its_file(true)
 }
 /// Calls the functions in a file's list, until one of them fails. A file without one has null there.
 ///

@@ -69,6 +69,7 @@ pub use imports::{
 pub use library::{can_move, file_name, library_heads, program_heads, BadLibrary, RUNTIME};
 pub use limits::{Left, Limit};
 pub use mapper::PeLoader;
+pub use needs::start_order;
 pub use plan::{
     FileRange, ImportBinding, InPlace, MappedRegion, MappingPlan, PageProtection, VirtualAddress,
     VirtualRange,

@@ -6,7 +6,10 @@ mod ours;
 mod small;
 mod told;
 use carrick::Machine;
-use carrick_conformance_nt::{programs::root, receipt::OracleReceipt};
+use carrick_conformance_nt::{
+    programs::{STARTS_ONE, root},
+    receipt::OracleReceipt,
+};
 use carrick_nt::{Folder, Parameters, Program};
 use common::*;
 use std::fmt::Write;
@@ -61,17 +64,34 @@ enum Tells {
     OnlyTheCode,
     TheEnd,
 }
+/// Who starts the program: the machine, or another program. Then the host lays nothing out, and the new program finds its libraries itself.
+#[derive(Clone, Copy, PartialEq)]
+enum By {
+    TheMachine,
+    Another,
+}
 /// A question's lines, as that program writes them. Here a program has no threads but its own two.
-fn answers(machine: &Machine, question: &str, tells: Tells, all: &[Made]) -> String {
+fn answers(machine: &Machine, by: By, question: &str, tells: Tells, all: &[Made]) -> String {
     let mut files = Folder::default();
     for its in all {
         let path = format!("app/{}", its.name);
         files.file(&path, its.file()).expect("a name")
     }
     const AT: &str = r"C:\app\p.exe";
-    let program = Program::from_files(AT, &files).unwrap_or_else(|why| panic!("{question}: {why}"));
+    const STARTER: &str = r"C:\starts\s.exe";
+    let (at, line) = match by {
+        By::TheMachine => (AT, String::new()),
+        By::Another => {
+            files
+                .file("starts/s.exe", STARTS_ONE.read())
+                .expect("a name");
+            (STARTER, format!("s.exe {AT}"))
+        }
+    };
+    let program = Program::from_files(at, &files).unwrap_or_else(|why| panic!("{question}: {why}"));
     let told = Parameters {
-        path: AT.into(),
+        path: at.into(),
+        command_line: line,
         ..Parameters::default()
     };
     let its = run(machine, program.launch(&told).expect("it can start"));
@@ -258,14 +278,13 @@ fn questions() -> Vec<Question> {
         ),
     ]
 }
-#[test]
-fn libraries_hear_what_they_hear_on_windows() {
-    alone(|| {
+fn all_hear_it(by: By, questions: Vec<Question>) {
+    alone(move || {
         let machine = machine(2);
         let mut wrong = String::new();
-        for (question, tells, all) in questions() {
+        for (question, tells, all) in questions {
             let (ours, windows) = (
-                answers(&machine, question, tells, &all),
+                answers(&machine, by, question, tells, &all),
                 on_windows(question),
             );
             if ours != windows {
@@ -275,6 +294,47 @@ fn libraries_hear_what_they_hear_on_windows() {
         assert!(wrong.is_empty(), "Windows says something else\n{wrong}");
         nothing_is_left(machine);
     })
+}
+#[test]
+fn libraries_hear_what_they_hear_on_windows() {
+    all_hear_it(By::TheMachine, questions())
+}
+/// The new program reads its own file and its libraries'. They hear the same, in the same order, and the thread's own data is there.
+#[test]
+fn they_hear_the_same_if_another_program_has_started_theirs() {
+    all_hear_it(By::Another, questions())
+}
+/// What is wrong with a library is how the new program ends, with the numbers of Windows.
+#[test]
+fn a_bad_library_ends_the_new_program_as_on_windows() {
+    let one = |damage| vec![p(&[A]), Made { damage, ..a(&[]) }];
+    let lacks = |name: &str| (name.into(), "nobody");
+    let mut misses = p(&[]);
+    misses.names.push(lacks(A));
+    let questions = vec![
+        ("a library isn't there", vec![p(&[A])]),
+        ("a function isn't there", vec![misses, a(&[])]),
+        ("an empty file", one(Damage::Empty)),
+        ("a text", one(Damage::Text)),
+        ("only its heads", one(Damage::Cut)),
+        ("it's for another CPU", one(Damage::OtherMachine)),
+    ];
+    let code = |(question, all)| (question, Tells::OnlyTheCode, all);
+    all_hear_it(By::Another, questions.into_iter().map(code).collect());
+    // Windows was asked these two with the same words, "one that a library names isn't there".
+    let mut misses = a(&[]);
+    misses.names.push(lacks(B));
+    for (all, code) in [
+        (vec![p(&[A]), a(&[B])], "0xc0000135"),
+        (vec![p(&[A]), misses, b(&[])], "0xc0000139"),
+    ] {
+        alone(move || {
+            let machine = machine(2);
+            let its = answers(&machine, By::Another, "", Tells::OnlyTheCode, &all);
+            assert!(its.contains(code), "{its}, and not {code}");
+            nothing_is_left(machine);
+        })
+    }
 }
 /// On Windows such a program starts and ends at once with a code that says what is wrong. Here whoever starts it hears that before, and which file it is.
 #[test]
