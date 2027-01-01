@@ -1,6 +1,6 @@
 //! From what a program says to a whole path. `file_opens.json` has what real Windows says to some of these.
 use carrick_nt_abi::Win32Error;
-use carrick_nt_user::{Spot, Wants, WholePath, names_no_folder};
+use carrick_nt_user::{Spot, Wants, WholePath, names_in, names_no_folder};
 
 fn units(text: &str) -> Vec<u16> {
     text.encode_utf16().collect()
@@ -147,5 +147,37 @@ fn the_empty_device_says_little_by_its_name() {
         let its = path.is_the_device(Wants::Attributes);
         assert_eq!(its, attributes, "the attributes of {said}");
         assert_eq!(path.is_the_device(Wants::All), all, "all of it: {said}");
+    }
+}
+
+#[test]
+fn a_path_says_where_its_names_are() {
+    let names = |said: &str| {
+        let said = units(said);
+        let all = names_in(&said).map(|at| String::from_utf16_lossy(&said[at]));
+        all.collect::<Vec<_>>().join(" ")
+    };
+    for (said, its) in [
+        (r"W\ONE", "W ONE"),
+        ("w/one/", "w one"),
+        (r"C:\W\\ONE", "W ONE"),
+        ("c:W", "W"),
+        (r"\\?\C:\W\ONE", "W ONE"),
+        (r"C:\", ""),
+        ("", ""),
+    ] {
+        assert_eq!(names(said), its, "{said}")
+    }
+    for (said, its) in [
+        (r"w\.\ONE", "w ONE"),
+        (r"w\..\w\ONE", "w w ONE"),
+        (r"w\ONE.", "w"),
+        (r"w\ONE ", "w"),
+    ] {
+        assert_eq!(
+            names(said),
+            its,
+            "{said}: a point is no name, and no end of one"
+        )
     }
 }

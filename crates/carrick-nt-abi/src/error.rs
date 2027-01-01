@@ -131,6 +131,24 @@ impl Win32Error {
     pub const OLD_WIN_VERSION: Self = Self(1150);
     /// WSAEAFNOSUPPORT (10047): there are no sockets of this address family.
     pub const SOCKETS_NO_FAMILY: Self = Self(10047);
+    /// WSAEWOULDBLOCK (10035): it would have to wait, and the program wants an answer at once.
+    pub const SOCKETS_WOULD_WAIT: Self = Self(10035);
+    /// WSAEADDRINUSE (10048): another socket has this address and this port.
+    pub const SOCKETS_ADDRESS_IN_USE: Self = Self(10048);
+    /// WSAEADDRNOTAVAIL (10049): the socket can't get to such an address.
+    pub const SOCKETS_NO_ADDRESS: Self = Self(10049);
+    /// WSAECONNABORTED (10053): this side has given the connection up.
+    pub const SOCKETS_ABORTED: Self = Self(10053);
+    /// WSAECONNRESET (10054): the other side has broken off.
+    pub const SOCKETS_RESET: Self = Self(10054);
+    /// WSAEISCONN (10056): the socket has a connection already.
+    pub const SOCKETS_CONNECTED: Self = Self(10056);
+    /// WSAENOTCONN (10057): the socket has no connection.
+    pub const SOCKETS_NOT_CONNECTED: Self = Self(10057);
+    /// WSAESHUTDOWN (10058): the program has shut this direction itself.
+    pub const SOCKETS_SHUT: Self = Self(10058);
+    /// WSAECONNREFUSED (10061): nobody lets the connection in.
+    pub const SOCKETS_REFUSED: Self = Self(10061);
     /// WSAENOTSOCK (10038): no socket has this number.
     pub const NO_SOCKET: Self = Self(10038);
     /// WSAEFAULT (10014): there is no place for the answer.
