@@ -1,7 +1,7 @@
-//! What may be done to a file and its name, and what it changes: names, deletes, times, marks and lengths (`rename_rules.json`, `delete_rules.json`, `time_rules.json`).
+//! What may be done to a file and its name, and what it changes: names, deletes, times, marks and lengths (`rename_rules.json`, `delete_rules.json`, `time_rules.json`, `copy_rules.json`).
 //!
 //! **Decisions, and nothing else.** Nobody here has a folder, a list or a lock. Whoever has the files looks at one or two of them, puts what it has seen into a small value, and hears what has to
-//! be done, or the status. So the same rules hold for every kind of folder. `tests/changes` has one on paper that says each line of the three recordings.
+//! be done, or the status. So the same rules hold for every kind of folder. `tests/changes` has one on paper that says each line of the recordings.
 //!
 //! **A name isn't a file.** A file can have several, and each open is by one of them. A name [is there, goes, or has gone](Name), and a file is there for as long as it has a name or is open.
 //!
