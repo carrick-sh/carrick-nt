@@ -183,7 +183,7 @@ impl<'a> Iterator for Places<'a> {
     }
 }
 /// The next folder in a `PATH`, which is cut off there. An empty one is none.
-fn next_listed<'a>(path: &mut &'a [u16]) -> Option<&'a [u16]> {
+pub(crate) fn next_listed<'a>(path: &mut &'a [u16]) -> Option<&'a [u16]> {
     while !path.is_empty() {
         let end = path.iter().position(|unit| *unit == BETWEEN_FOLDERS);
         let (folder, rest) = path.split_at_checked(end.unwrap_or(path.len()))?;

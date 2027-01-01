@@ -3,14 +3,14 @@
 //!
 //! **Order:** the file goes into its place, and its handle goes. Then the list of images can't be written to any more, and the thread moves from a short stack to its own. Nothing of the program's has run until then.
 //!
-//! It may need only our own libraries for now.
+//! **What it needs comes as for a library that is loaded late** (`coming`), and stays for good: each is pinned. They begin before the program does, and hear that it's the program that begins.
 use super::*;
 use crate::{
     carrick_close,
     threads::{block, program_begins},
 };
 use carrick_nt_abi::{AboveStacks, DataNumber, HearingFile, OurParameters};
-use carrick_nt_user::AboveStack;
+use carrick_nt_user::{AboveStack, Words};
 use carrick_pe_loader::{can_move, program_heads};
 use core::arch::naked_asm;
 
@@ -30,15 +30,6 @@ pub(crate) struct Ready {
     /// The stack on which its file was read.
     old: GuestVa,
 }
-/// How a program ends that can't begin.
-fn ends(why: Win32Error) -> NtStatus {
-    match why {
-        Win32Error::MOD_NOT_FOUND => NtStatus::STATUS_DLL_NOT_FOUND,
-        Win32Error::PROC_NOT_FOUND => NtStatus::STATUS_ENTRYPOINT_NOT_FOUND,
-        Win32Error::NOT_ENOUGH_MEMORY => NtStatus::STATUS_NO_MEMORY,
-        _ => NtStatus::STATUS_INVALID_IMAGE_FORMAT,
-    }
-}
 /// # Safety
 /// Only the program's first thread comes here, once, and before anything else has a library's list or a file.
 pub(crate) unsafe fn reads_itself(file: NtHandle) -> Result<Ready, NtStatus> {
@@ -48,27 +39,55 @@ pub(crate) unsafe fn reads_itself(file: NtHandle) -> Result<Ready, NtStatus> {
     its
 }
 unsafe fn reads(file: NtHandle) -> Result<Ready, NtStatus> {
-    let file_len = len_of(file).map_err(ends)?;
+    let file_len = len_of(file)?;
     let mut left = Left::ALL;
     let (heads, mut lies) = lies_there(file, file_len, &left)?;
-    let joined = joins(&heads, &mut lies, file_len, &mut left, Wanted::Program);
-    let (plan, _) = joined.map_err(ends)?;
+    let (names, _) = counts(&heads, &lies, file_len, &mut left, Wanted::Program)?;
+    // Each of the others writes down for itself what it takes.
     let ours = our_parameters().cast_mut();
-    let data = own_data(&plan, &mut lies).map_err(ends)?;
-    protects(&plan).map_err(ends)?;
-    hides_holes(&plan).map_err(ends)?;
+    (*ours).left = left.words();
+    let mut those = Those::of_the_program(names, &mut left, &looks())?;
+    let plan = plan(&heads, lies.whole(), lies.at, those.which())?.lets_go();
+    let plan = plan.changes(lies.bytes()).map_err(bad)?;
+    let data = own_data(&plan, &mut lies)?;
+    protects(&plan)?;
+    hides_holes(&plan)?;
     let stack = its_stack(heads.optional.size_of_stack_reserve, data.as_ref());
     let (stack_len, above_stacks) = stack.ok_or(NtStatus::STATUS_NO_MEMORY)?;
-    (*ours).left = left.words();
     (*ours).stack_len = stack_len;
     (*ours).above_stacks = above_stacks;
-    knows(ours, image(&heads, &lies), data).map_err(ends)?;
+    // The first number for data of their own is behind the program's, and that is known by now.
+    those.join()?;
+    knows(ours, image(&heads, &lies), data)?;
+    those.publish()?;
     lies.stays();
     ready(
         GuestVa::new(plan.entry_point.as_u64()),
         stack_len,
         above_stacks,
     )
+}
+/// Its own folder, the one in which it begins, and its `PATH`. Never the folder of whoever has started it.
+unsafe fn looks() -> Looks<'static> {
+    let words = (*our_parameters()).environment.as_u64() as *const u16;
+    let mut len = 0;
+    // It ends with an empty word. Each word has a zero behind it.
+    while *words.add(len) != 0 {
+        while *words.add(len) != 0 {
+            len += 1
+        }
+        len += 1
+    }
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a list is an address, and ends with an empty word"
+    )]
+    let words = Words::of(slice::from_raw_parts(words, len));
+    Looks {
+        folders: LooksFor::AsForAProgram,
+        loaded: &[],
+        listed: words.value(&b"PATH".map(u16::from)).unwrap_or(&[]),
+    }
 }
 /// As [`lies`](super::lies) does it for a library, and a program goes where its file says, if it can. One that can't be moved goes there or nowhere.
 unsafe fn lies_there(
@@ -81,8 +100,8 @@ unsafe fn lies_there(
         taken.map_err(|_| NtStatus::STATUS_NO_MEMORY)
     };
     counts(file_len)?;
-    let mut first = Room::new(file_len.min(MOST_HEADS), Of::Anything).map_err(ends)?;
-    super::reads(file, 0, first.bytes()).map_err(ends)?;
+    let mut first = Room::new(file_len.min(MOST_HEADS), Of::Anything)?;
+    super::reads(file, 0, first.bytes())?;
     let heads = program_heads(first.bytes(), file_len);
     let heads = heads.map_err(|_| NtStatus::STATUS_INVALID_IMAGE_FORMAT)?;
     let len = heads.optional.size_of_image as usize;
@@ -105,13 +124,13 @@ unsafe fn lies_there(
         Err(_) => return Err(NtStatus::STATUS_NO_MEMORY),
     };
     let of = Of::Library;
-    fills(file, heads, first, Room { at, len, of }).map_err(ends)
+    fills(file, heads, first, Room { at, len, of })
 }
 /// What each thread gets because the file has a `.tls` list, and who hears of it.
 fn own_data(
     plan: &MappingPlan<'_>,
     lies: &mut Room,
-) -> Result<Option<(HearingFile, AboveStacks)>, Win32Error> {
+) -> Result<Option<(HearingFile, AboveStacks)>, NtStatus> {
     let Some(tls) = &plan.tls else {
         return Ok(None);
     };
@@ -119,7 +138,9 @@ fn own_data(
     let len = first.len().checked_add(tls.size_of_zero_fill.into());
     let mut above = AboveStack::default();
     let at = len.and_then(|len| above.takes(len, tls.characteristics));
-    let (at, room) = at.zip(above.room()).ok_or(Win32Error::BAD_EXE_FORMAT)?;
+    let (at, room) = at
+        .zip(above.room())
+        .ok_or(NtStatus::STATUS_INVALID_IMAGE_FORMAT)?;
     // It's the first file, and every other one comes late.
     plan.numbers_its_data(0, lies.bytes()).map_err(bad)?;
     let hears = HearingFile {
@@ -135,7 +156,7 @@ fn own_data(
     Ok(Some((hears, AboveStacks { takes, files })))
 }
 /// What lies between two parts of the file belongs to it, and nobody may touch it.
-fn hides_holes(plan: &MappingPlan<'_>) -> Result<(), Win32Error> {
+fn hides_holes(plan: &MappingPlan<'_>) -> Result<(), NtStatus> {
     let whole = plan.image_base.as_u64() + plan.total_virtual_size;
     let begins = || {
         plan.regions
@@ -160,10 +181,11 @@ unsafe extern "system" fn carrick_look_at_program(file: NtHandle) -> Win32Error 
     const ARM64: u16 = 0xaa64;
     /// "The Windows graphical user interface (GUI) subsystem". Windows starts these, and we have no windows.
     const WITH_WINDOWS: u16 = 2;
-    let looks = || {
-        let len = len_of(file)?;
-        let mut first = Room::new(len.min(MOST_HEADS), Of::Anything)?;
-        super::reads(file, 0, first.bytes())?;
+    let looks = || -> Result<(), Win32Error> {
+        let len = len_of(file).map_err(error)?;
+        let first = Room::new(len.min(MOST_HEADS), Of::Anything);
+        let mut first = first.map_err(error)?;
+        super::reads(file, 0, first.bytes()).map_err(error)?;
         match program_heads(first.bytes(), len) {
             Ok(_) => Ok(()),
             Err(PeError::UnsupportedMachine(ARM64)) => Err(Win32Error::EXE_MACHINE_TYPE_MISMATCH),
@@ -189,7 +211,7 @@ unsafe fn knows(
     ours: *mut OurParameters,
     its: LoadedImage,
     data: Option<(HearingFile, AboveStacks)>,
-) -> Result<(), Win32Error> {
+) -> Result<(), NtStatus> {
     ((*ours).images.as_u64() as *mut LoadedImage).write(its);
     if let Some((hears, _)) = data {
         ((*ours).hears.as_u64() as *mut HearingFile).write(hears);

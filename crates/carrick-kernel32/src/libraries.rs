@@ -2,10 +2,11 @@
 //!
 //! Which ones there are our `ntdll` knows, and it loads and frees them. Here are the names that a program says, and the files.
 use crate::{
-    carrick_tell_priority, files, gives, process, says, text, texts::wide_name, SetLastError,
+    carrick_tell_priority, environment, files, gives, heap, process, says, text, texts::wide_name,
+    SetLastError,
 };
 use carrick_nt_abi::{GuestVa, LoadedImage, NtHandle, NtStatus, UnicodeString, Win32Error};
-use carrick_nt_user::{fits, Finds, SYSTEM_FOLDER};
+use carrick_nt_user::{fits, says_where, Finds, SYSTEM_FOLDER};
 
 #[link(name = "ntdll", kind = "raw-dylib")]
 extern "system" {
@@ -21,18 +22,27 @@ extern "system" {
         len: u64,
         to: *mut GuestVa,
     ) -> Win32Error;
+    fn carrick_load_once_more(
+        name: *const u16,
+        units: u64,
+        to: *mut GuestVa,
+        why: *mut Win32Error,
+    ) -> u32;
     fn carrick_load_library(
         file: NtHandle,
         path: *const u16,
         units: u64,
+        flags: u32,
+        says_where: u32,
+        listed: *const u16,
+        listed_units: u64,
         to: *mut GuestVa,
     ) -> Win32Error;
 }
-/// What somebody wants of a library that is there: nothing, or that it stays until it's freed.
+/// Somebody only looks whether a library is there.
 const LOOKS: u32 = 0;
-const COUNTS: u32 = 1;
 /// The flags of `LoadLibraryExW` that only say where to look, from `LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR` to `LOAD_LIBRARY_SEARCH_DEFAULT_DIRS`,
-/// and `LOAD_WITH_ALTERED_SEARCH_PATH`. They change nothing here: what a late library needs has to be there already.
+/// and `LOAD_WITH_ALTERED_SEARCH_PATH`. They count for what the library needs (`carrick_nt_user::LooksFor`), and change nothing for the library itself.
 const WHERE_TO_LOOK: u32 = 0x1f00 | 8;
 /// All other flags that Microsoft's page has. Each wants something else than a library that runs.
 const NOT_WRITTEN: u32 = 0x1 | 0x2 | 0x10 | 0x20 | 0x40 | 0x80 | 0x2000;
@@ -182,7 +192,7 @@ pub unsafe extern "system" fn LoadLibraryA(name: *const u8) -> GuestVa {
 pub unsafe extern "system" fn LoadLibraryW(name: *const u16) -> GuestVa {
     LoadLibraryExW(name, NtHandle::NULL, 0)
 }
-/// A library that is there already only counts once more. Another one is read from its file and begins. It can need only libraries that are there from the start.
+/// A library that is there already only counts once more. Another one is read from its file, comes with those that it needs, and begins after them.
 ///
 /// Who calls it: libuv, for each of Node's addons (`uv_dlopen` in `deps/uv/src/win/dl.c`, Node v26.15.1).
 ///
@@ -205,16 +215,29 @@ pub unsafe extern "system" fn LoadLibraryExW(
     if flags & NOT_WRITTEN != 0 {
         return no(Win32Error::INVALID_FUNCTION);
     }
-    if let Some(its) = by_its_name(name, COUNTS) {
-        return its;
+    let said = text(name);
+    let (mut its, mut why) = (GuestVa::NULL, Win32Error::NONE);
+    if carrick_load_once_more(said.as_ptr(), said.len() as u64, &mut its, &mut why) != 0 {
+        return if why == Win32Error::NONE {
+            its
+        } else {
+            no(why)
+        };
     }
-    let mut its = GuestVa::NULL;
+    let says_where = says_where(said).into();
+    // The library's own function may change the words, or end its thread. So nobody holds them meanwhile.
+    let Some(listed) = environment::copies(&b"PATH".map(u16::from)) else {
+        return no(Win32Error::NOT_ENOUGH_MEMORY);
+    };
+    let (words, units) = (listed.at.as_u64() as *const u16, listed.units);
     let loaded = files::with_library(name, |file, path| {
-        match carrick_load_library(file, path.as_ptr(), path.len() as u64, &mut its) {
+        let (path, len) = (path.as_ptr(), path.len() as u64);
+        match carrick_load_library(file, path, len, flags, says_where, words, units, &mut its) {
             Win32Error::NONE => Ok(()),
             why => Err(why),
         }
     });
+    heap::back(listed.at);
     match loaded {
         Ok(()) => its,
         Err(why) => no(why),

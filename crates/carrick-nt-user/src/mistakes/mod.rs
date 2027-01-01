@@ -14,6 +14,7 @@ mod keys;
 mod land;
 mod late;
 mod library;
+mod library_places;
 mod machine;
 mod missing;
 mod names;
@@ -63,6 +64,7 @@ carrick_wire::mistakes_of!(
     land,
     late,
     library,
+    library_places,
     machine,
     missing,
     names,

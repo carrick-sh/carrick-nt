@@ -70,6 +70,27 @@ impl Lists<Shared64> for Memory {
 pub fn reads<T>(does: impl FnOnce(Words<'_>) -> T) -> T {
     NEWEST.reads(&Memory, does)
 }
+/// A copy of a word on the heap. Whoever gets it gives it back.
+pub(crate) struct Copied {
+    pub(crate) at: GuestVa,
+    /// Bare: a count of units.
+    pub(crate) units: u64,
+}
+/// The value of a name, or nothing if there is no such name. `None` without memory for it.
+pub(crate) unsafe fn copies(name: &[u16]) -> Option<Copied> {
+    reads(|all| {
+        let value = all.value(name).unwrap_or(&[]);
+        let at = heap::takes(size_of_val(value) as u64 + 1);
+        if at.is_null() {
+            return None;
+        }
+        for (nth, unit) in value.iter().enumerate() {
+            gives((at.as_u64() as *mut u16).add(nth), *unit)
+        }
+        let units = value.len() as u64;
+        Some(Copied { at, units })
+    })
+}
 /// What [`GetEnvironmentVariableW`] says. `None` if there is no such name.
 ///
 /// Bare: UTF-16 and counts of its units, as a program has them.

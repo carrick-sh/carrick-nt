@@ -113,6 +113,7 @@ fn test_guest_dlls_architecture_and_exports() {
             "carrick_list_libraries",
             "carrick_listen",
             "carrick_load_library",
+            "carrick_load_once_more",
             "carrick_look_at_program",
             "carrick_look_into_pipe",
             "carrick_make_event",

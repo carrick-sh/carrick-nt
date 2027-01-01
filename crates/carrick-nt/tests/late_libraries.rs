@@ -1,5 +1,5 @@
-//! Libraries that a program loads while it runs. Each test makes all files itself. What Windows says is in `late_libraries.json`; that program makes its files itself, and here nobody can
-//! write one yet.
+//! Libraries that a program loads while it runs. Each test makes all files itself. What Windows says is in `late_libraries.json` and
+//! `late_orders.json`, and both of those programs run here too.
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 mod common;
 #[macro_use]
@@ -7,10 +7,10 @@ mod ours;
 mod small;
 use carrick::How;
 use carrick_conformance_nt::{
-    programs::{CALLS_FIRST, LEFT_TWICE, UNWINDING, root},
+    programs::{CALLS_FIRST, Kept, LATE_LIBRARIES, LATE_ORDERS, LEFT_TWICE, UNWINDING, root},
     receipt::OracleReceipt,
 };
-use carrick_nt::{Folder, Parameters, Program};
+use carrick_nt::{Folder, Parameters, Program, Room};
 use carrick_pe_loader::{PeHeaders, Wanted};
 use carrick_wire::{Cursor, bytes_of};
 use common::*;
@@ -674,6 +674,29 @@ code!(
     "3: mov ecx, edi",
     "call [r15 + 24]",
 );
+// The same, and then it goes on.
+code!(
+    again_and_again_and_looks,
+    "sub rsp, 0x28",
+    "mov rsi, rcx",
+    "mov edi, 2000",
+    "2: mov rcx, rsi",
+    "xor edx, edx",
+    "xor r8d, r8d",
+    "call [r15]",
+    "test rax, rax",
+    "jz 3f",
+    "mov rcx, rax",
+    "call [r15 + 40]",
+    "test eax, eax",
+    "jz 3f",
+    "dec edi",
+    "jnz 2b",
+    "jmp 4f",
+    "3: mov ecx, edi",
+    "call [r15 + 24]",
+    "4:",
+);
 /// What [`COUNTS`] does, and behind it so many bytes that nobody runs. The file has all of them, so each of its pages is there once it's loaded.
 fn filled(len: usize) -> [Does; 4] {
     let bytes = vec![0xcc; len].leak();
@@ -695,6 +718,78 @@ fn a_library_that_goes_takes_all_with_it() {
         0,
         "rounds that are left",
     )
+}
+/// `filled.dll` has 1 MiB, and this one needs it through another one. So 2,000 rounds work only if all three go each time. After the last round nobody finds it.
+#[test]
+fn a_library_goes_with_those_that_it_needed() {
+    let (top, between) = (
+        [ENTERS, Does::Counts, LEAVES],
+        [ENTERS, Does::Counts, LEAVES],
+    );
+    let does = [
+        Does::Table,
+        Does::First("top.dll"),
+        Does::Raw(again_and_again_and_looks()),
+        Does::First("filled.dll"),
+        FINDS,
+        PLACE_IS_FIRST,
+        EXITS,
+    ];
+    let files = vec![
+        (
+            "top.dll",
+            with_entry(&[("between.dll", &[SAYS])], &top).file(),
+        ),
+        (
+            "between.dll",
+            with_entry(&[("filled.dll", &[SAYS])], &between).file(),
+        ),
+        ("filled.dll", with_entry(&[], &filled(1 << 20)).file()),
+    ];
+    ends_with_these(&does, files, 0, "rounds that are left, or where it is")
+}
+// 2,000 times: loads it, and nobody gives it.
+code!(
+    never_there,
+    "sub rsp, 0x28",
+    "mov rsi, rcx",
+    "mov edi, 2000",
+    "2: mov rcx, rsi",
+    "xor edx, edx",
+    "xor r8d, r8d",
+    "call [r15]",
+    "test rax, rax",
+    "jnz 3f",
+    "dec edi",
+    "jnz 2b",
+    "jmp 4f",
+    "3: mov ecx, edi",
+    "call [r15 + 24]",
+    "4:",
+);
+/// A library whose load fails has read another one of 1 MiB already, 2,000 times. Neither of them is there afterwards, nor its memory.
+#[test]
+fn a_load_that_fails_leaves_nothing() {
+    for (whose, what) in [
+        ("kernel32.dll", "a function isn't there"),
+        ("nobody.dll", "a library isn't there"),
+    ] {
+        let wants: [(&str, &[Wants]); 2] = [("filled.dll", &[SAYS]), (whose, &[SAYS])];
+        let does = [
+            Does::Table,
+            Does::First("fails.dll"),
+            Does::Raw(never_there()),
+            Does::First("filled.dll"),
+            FINDS,
+            PLACE_IS_FIRST,
+            EXITS,
+        ];
+        let files = vec![
+            ("fails.dll", with_entry(&wants, COUNTS).file()),
+            ("filled.dll", with_entry(&[], &filled(1 << 20)).file()),
+        ];
+        ends_with_these(&does, files, 0, what)
+    }
 }
 
 // Loads it, and asks whose its memory is. Then it wants to take a page there, and to give all of it back, and loses it as libraries go. It ends with the first thing that isn't so.
@@ -1204,6 +1299,9 @@ fn as_a_library(mut file: Vec<u8>) -> Vec<u8> {
 }
 /// These programs raise exceptions, unwind frames and call their handlers, and say what they see. Loaded late as a library, each says the very same as on Windows. So the unwinder knows a
 /// late library's functions.
+///
+/// Only what `r15` has outside of these programs' own frames isn't compared. They use its lowest byte alone there, and the rest is from whoever has called them: nothing at a program's
+/// start, and whatever our loader has there for a library.
 #[test]
 fn an_exception_goes_through_a_late_library() {
     for (name, kept) in [
@@ -1227,8 +1325,18 @@ fn an_exception_goes_through_a_late_library() {
                 ..Parameters::default()
             };
             let its = run(&machine, program.launch(&told).expect("it can start"));
-            let ours = String::from_utf8_lossy(&its.stdout.bytes).into_owned();
-            assert_eq!(ours, String::from_utf8_lossy(&theirs), "{name}");
+            let without_ours = |said: &[u8]| -> Vec<String> {
+                let said = String::from_utf8_lossy(said).into_owned();
+                let lines = said
+                    .split("\r\n")
+                    .map(|line| match line.split_once(" r15 ") {
+                        Some((before, _)) if before.contains("registers: in elsewhere") => before,
+                        _ => line,
+                    });
+                lines.map(str::to_owned).collect()
+            };
+            let ours = without_ours(&its.stdout.bytes);
+            assert_eq!(ours, without_ours(&theirs), "{name}");
             nothing_is_left(machine);
         })
     }
@@ -2240,4 +2348,91 @@ fn a_late_library_has_the_path_of_its_file() {
         assert_eq!((its.end.how, its.end.code), (How::Exited, 77));
         nothing_is_left(machine);
     })
+}
+
+/// What a recorded program says here, with a folder in memory for the files that it makes, and what it has said on Windows.
+fn both(kept: Kept, name: &str) -> [String; 2] {
+    let room = Room {
+        files: 200.try_into().expect("some"),
+        bytes: 4 << 20,
+    };
+    let mut files = Folder::default();
+    files.in_memory(room).expect("nobody else is called so");
+    files.file("app/p.exe", kept.read()).expect("a name");
+    let program = Program::from_files(AT, &files).expect("it can start");
+    let told = Parameters {
+        path: AT.into(),
+        command_line: name.into(),
+        environment: vec![("TMP".into(), r"C:\t".into())],
+        ..Parameters::default()
+    };
+    let machine = machine(4);
+    let its = run(&machine, program.launch(&told).expect("it can start"));
+    assert_eq!((its.end.how, its.end.code), (How::Exited, 0), "{name}");
+    nothing_is_left(machine);
+    let file = root().join(format!("tests/oracle/receipts/{name}.json"));
+    let theirs = OracleReceipt::from_file(file).expect("a recording");
+    let ours = String::from_utf8(its.stdout.bytes).expect("a text");
+    [ours, theirs.execution.stdout_raw]
+}
+/// A library that loads others as it begins, and one of them or all say no. Who begins when, who goes, and what each call says is all as on Windows, line by line.
+#[test]
+fn libraries_that_load_others_go_as_on_windows() {
+    alone(|| {
+        let [ours, theirs] = both(LATE_ORDERS, "late_orders");
+        // Nobody looks for the library to which another one sends somebody on, so that one isn't there (`docs/windows.md`).
+        let known = ours.replace("  nothing, error 126", "  nothing, error 127");
+        assert_eq!(ours.matches("  nothing, error 126").count(), 3);
+        assert_eq!(known, theirs)
+    })
+}
+/// How libraries come with those that they need, are counted, wait for each other, say no, and go, also as the program ends. All is as on Windows, line by line, but for the `.tls` lists.
+#[test]
+fn libraries_come_with_others_as_on_windows() {
+    alone(|| {
+        let [ours, theirs] = both(LATE_LIBRARIES, "late_libraries");
+        // A late library with such a list gets its data here, and is called (`docs/windows.md`). On Windows one that names nobody doesn't.
+        const OWN: &str = "  the first thread's own data is ";
+        let known = ours
+            .lines()
+            .filter(|line| !line.starts_with("  t hears in its list: "));
+        let known = known.map(|line| match line.strip_prefix(OWN) {
+            Some("4711") => format!("{OWN}{}\r\n", 1u64 << 63),
+            _ => format!("{line}\r\n"),
+        });
+        assert_eq!(known.collect::<String>(), theirs)
+    })
+}
+/// Two libraries that name each other, and nobody has asked Windows about those that come late. Each begins once, the one that is asked for last, and both stay for good.
+#[test]
+fn a_circle_of_late_libraries_stays() {
+    let one = with_entry(&[("other.dll", &[SAYS])], COUNTS).file();
+    let other = with_entry(&[("one.dll", &[SAYS])], COUNTS).file();
+    let does = [
+        ENTERS,
+        Does::First("one.dll"),
+        NOTHING_MORE,
+        LOADS,
+        PLACE_IS_FIRST,
+        FREES,
+        Does::First("other.dll"),
+        FINDS,
+        PLACE_IS_FIRST,
+        FREES,
+        Does::First("one.dll"),
+        FINDS,
+        PLACE_IS_FIRST,
+        Does::Second("says"),
+        FINDS_FUNCTION,
+        CALLS_ANSWER,
+        ANSWER_IS_FIRST,
+        EXITS,
+    ];
+    let files = vec![("one.dll", one), ("other.dll", other)];
+    ends_with_these(
+        &does,
+        files,
+        2,
+        "it began once, and this is its second call",
+    )
 }
