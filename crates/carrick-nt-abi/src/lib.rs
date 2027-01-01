@@ -33,8 +33,8 @@ pub mod zone;
 // Re-export primary types for ease of use
 pub use error::Win32Error;
 pub use file::{
-    Disposition, FileFacts, FileMarks, FileRights, FileShares, FolderEntry, Lists, OpenOptions,
-    Opens, VOLUME_NUMBER,
+    BasicInfo, DeleteFlags, Disposition, FileFacts, FileLen, FileMarks, FileRights, FileShares,
+    FileTime, FolderEntry, Lists, OpenOptions, Opens, RenameFlags, RenameHead, VOLUME_NUMBER,
 };
 pub use handle::NtHandle;
 pub use handlers::{End, Fails, List, Turn};
@@ -53,7 +53,7 @@ pub use pointer::{ByteCount, GuestPtr, GuestVa, UserLength};
 pub use port::OverlappedEntry;
 pub use service::NtServiceId;
 pub use slots::ThreadSlots;
-pub use sockets::{SocketsBegin, SocketsVersion};
+pub use sockets::{AddressInfo, SocketAddress4, SocketAddress6, SocketsBegin, SocketsVersion};
 pub use status::NtStatus;
 pub use tables::FunctionTable;
 pub use wire::{

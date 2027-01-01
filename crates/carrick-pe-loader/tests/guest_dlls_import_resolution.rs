@@ -215,12 +215,14 @@ fn test_guest_dlls_architecture_and_exports() {
             "CloseHandle",
             "CompareStringOrdinal",
             "ConnectNamedPipe",
+            "CopyFileW",
             "CreateDirectoryW",
             "CreateEventA",
             "CreateEventW",
             "CreateFileA",
             "CreateFileMappingW",
             "CreateFileW",
+            "CreateHardLinkW",
             "CreateIoCompletionPort",
             "CreateJobObjectW",
             "CreateMutexA",
@@ -245,6 +247,7 @@ fn test_guest_dlls_architecture_and_exports() {
             "ExitThread",
             "FileTimeToSystemTime",
             "FindClose",
+            "FindFirstFileExW",
             "FindFirstFileW",
             "FindNextFileW",
             "FlsAlloc",
@@ -354,6 +357,7 @@ fn test_guest_dlls_architecture_and_exports() {
             "LoadLibraryW",
             "LocalAlloc",
             "LocalFree",
+            "MoveFileExW",
             "MultiByteToWideChar",
             "NeedCurrentDirectoryForExePathW",
             "OpenFileMappingW",
@@ -367,6 +371,7 @@ fn test_guest_dlls_architecture_and_exports() {
             "QueueUserWorkItem",
             "RaiseException",
             "RaiseFailFastException",
+            "ReOpenFile",
             "ReadFile",
             "RegisterWaitForSingleObject",
             "ReleaseMutex",
@@ -390,7 +395,9 @@ fn test_guest_dlls_architecture_and_exports() {
             "SetEvent",
             "SetFileAttributesW",
             "SetFileCompletionNotificationModes",
+            "SetFileInformationByHandle",
             "SetFilePointerEx",
+            "SetFileTime",
             "SetHandleInformation",
             "SetInformationJobObject",
             "SetLastError",
@@ -445,13 +452,17 @@ fn test_guest_dlls_architecture_and_exports() {
     let random = parse_export_directory(&random_headers, &random_bytes);
     let random = random.expect("a list").expect("it offers something");
     assert_eq!(names(&random), ["ProcessPrng"]);
-    // The one for sockets has two, and the one for windows has one.
+    // The one for sockets, and the one for windows, which has one.
     let sockets = kept("ws2_32.dll");
     let headers = PeHeaders::parse(&sockets).expect("a library");
     let sockets = parse_export_directory(&headers, &sockets);
     let sockets = sockets.expect("a list").expect("it offers something");
     let all = [
+        "FreeAddrInfoW",
+        "GetAddrInfoW",
         "GetHostNameW",
+        "GetNameInfoW",
+        "WSACleanup",
         "WSAGetLastError",
         "WSAStartup",
         "gethostname",

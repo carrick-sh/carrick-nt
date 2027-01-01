@@ -1,4 +1,5 @@
 //! Which version of sockets a program gets, and what else it hears (`winsock_start.json`).
+use crate::Word;
 use carrick_nt_abi::{GuestVa, SocketsVersion, Win32Error};
 use carrick_wire::wrong;
 
@@ -26,12 +27,45 @@ pub fn limits(its: SocketsVersion) -> [u16; 2] {
         [0, 0]
     }
 }
-/// Whether a program has called `WSAStartup`, and it went well. Nobody takes that back: `WSACleanup` isn't here.
+/// Whether a program has called `WSAStartup` more often than `WSACleanup`, and it went well.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[expect(missing_docs, reason = "that says it")]
 pub enum HasBegun {
     Yes,
     No,
+}
+impl HasBegun {
+    /// `count` is how often the program has begun and not ended, on all of its threads.
+    pub fn now(count: &impl Word) -> HasBegun {
+        if count.now() == 0 {
+            HasBegun::No
+        } else {
+            HasBegun::Yes
+        }
+    }
+    /// `WSAStartup` went well.
+    pub fn once_more(count: &impl Word) {
+        let mut was = count.now();
+        while let Err(its) = count.goes(was, was.saturating_add(1)) {
+            was = its
+        }
+    }
+    /// `WSACleanup`: "An application must call WSACleanup for each successful WSAStartup call." An error if nobody has begun.
+    pub fn once_less(count: &impl Word) -> Result<(), Win32Error> {
+        let mut was = count.now();
+        loop {
+            let left = was.checked_sub(1).ok_or(Win32Error::SOCKETS_NOT_BEGUN)?;
+            let left = if wrong!(TheFirstEndIsTheLast) {
+                0
+            } else {
+                left
+            };
+            match count.goes(was, left) {
+                Ok(()) => return Ok(()),
+                Err(its) => was = its,
+            }
+        }
+    }
 }
 /// Whether a program gets the machine's name (`gethostname`, `GetHostNameW`), all of it and a zero, or why not. Then nothing is written (`node_names.json`, `node_spends-host.json`).
 ///

@@ -543,8 +543,30 @@ carrick_wire::mistakes! {
     NothingIsBeyondTheEnds => ["carrick-nt-user a_number_is_a_threads_priority" says "one step beyond"];
     /// A program asks for the machine's name before `WSAStartup`, and gets it.
     NobodyNeedsWsaStartup => ["carrick-nt-user a_machines_name_goes_out_whole" says "before WSAStartup"];
+    /// A program has begun twice and ended once, and nobody finds a name for it any more.
+    TheFirstEndIsTheLast => ["carrick-nt-user whoever_begins_twice_ends_twice" says "ended once"];
     /// There is room for the machine's name and not for its zero, and it goes out all the same.
     AMachinesNameNeedsNoZero => ["carrick-nt-user a_machines_name_goes_out_whole" says "no room for the zero"];
+    /// A program looks for a name before `WSAStartup`, and gets an answer.
+    NamesNeedNoWsaStartup => ["carrick-nt-user a_wrong_wish_is_refused" says "before WSAStartup"];
+    /// A wish for an address has an address in it, and nobody minds.
+    AWishMayHaveAnything => ["carrick-nt-user a_wrong_wish_is_refused" says "a length"];
+    /// A service that only datagrams have is found for a stream.
+    AServiceGoesByAnything => ["carrick-nt-user a_service_has_a_port" says "tftp"];
+    /// An address on a link is said without the link.
+    AScopeIsNotSaid => ["carrick-nt-user an_address_has_a_name_if_it_is_ours" says "a link"];
+    /// `127.1` is an address also if the program hasn't said that it is one.
+    AShortNumberIsAnAddress => ["carrick-nt-user an_address_is_written_in_many_ways" says "without the flag"];
+    /// `010` in an address is ten.
+    NoNumberHasTheBase8 => ["carrick-nt-user an_address_is_written_in_many_ways" says "0177.0.0.1"];
+    /// A program says that `localhost` is a number, and gets its addresses.
+    ANameIsANumber => ["carrick-nt-user only_this_machine_has_a_name" says "is no number"];
+    /// A program says that its address is shorter than one is, and it's read all the same.
+    AShortAddressIsRead => ["carrick-nt-user an_address_is_as_long_as_its_family" says "in 15 bytes"];
+    /// A program wants the name of an address that has none, and gets the number.
+    ANumberIsAName => ["carrick-nt-user an_address_has_a_name_if_it_is_ours" says "a name of another one"];
+    /// A name doesn't fit into its room, and is written past it.
+    ANameIsCut => ["carrick-nt-user nobody_writes_past_the_room" says "behind the room"];
     /// A library whose function a thread has left in the middle is in the list of all libraries.
     WhatIsLeftBehindIsListed => ["carrick-nt-user late::model::a_list_goes_by_who_came_first" says "a thread has left that one"];
     /// A program wants a new store of certificates, and gets an empty one that nobody keeps.
@@ -625,4 +647,36 @@ carrick_wire::mistakes! {
     NobodyHearsOfShares => ["carrick-nt-user a_file_is_shared_as_the_program_says" says "shared with nobody"];
     /// A name with a star is looked for, and the program hears that it isn't there.
     AStarIsALetter => ["carrick-nt-user a_name_has_no_star_and_no_points" says "a star"];
+    /// A folder gets another name while somebody has a file in it open, and that file's path is wrong.
+    AFolderMovesWithAnOpenFileInIt => ["carrick-nt-user renames::names_change_as_on_windows" says "in line 351, `  MoveFileExW: 5;"];
+    /// A file is replaced in the old way, and somebody has it open by that name.
+    WhoeverHasTheNameOpenIsNobody => ["carrick-nt-user renames::names_change_as_on_windows" says "in line 252, `  MoveFileExW replaces: 5;"];
+    /// Somebody only asks for a file's marks, and it can't be replaced at once.
+    WhoeverOnlyLooksHoldsTheName => ["carrick-nt-user renames::names_change_as_on_windows" says "in line 261, `  class 65 posix replaces: 0x0;"];
+    /// A folder shall take the name of a read-only file, and the program hears of the mark and not of the kind.
+    TheMarkComesBeforeTheKind => ["carrick-nt-user renames::names_change_as_on_windows" says "in line 149, `  class 65 posix replaces: 0xc0000103;"];
+    /// A name shall go at once, and stays until the last handle of the file is closed.
+    ANameWaitsForEverybody => ["carrick-nt-user deletes::names_go_as_on_windows" says "in line 4, `  then: in the list false,"];
+    /// A file goes with its last handle, and some program has it in its memory.
+    AFileInMemoryGoesLater => ["carrick-nt-user times::times_marks_and_lengths_change_as_on_windows" says "in line 399, `  a delete with class 13: 3221225761,"];
+    /// A write of no bytes changes the times of a file.
+    AWriteOfNothingCounts => ["carrick-nt-user times::times_marks_and_lengths_change_as_on_windows" says "in line 28, `write 0 bytes: 0"];
+    /// A program says -1 for a time, and its next write changes that.
+    AHandleKeepsNoTime => ["carrick-nt-user times::times_marks_and_lengths_change_as_on_windows" says "in line 152, `  it reads 0 and writes 0:"];
+    /// `ReOpenFile` opens a folder.
+    AFolderOpensAgain => ["carrick-nt-user copies::a_handle_opens_its_file_again_as_on_windows" says "`a folder: 5, for a backup 5"];
+    /// Whoever copies a file lets others write to it meanwhile, and so the file can become its own copy.
+    ACopyLetsOthersWrite => ["carrick-nt-user copies::a_copy_is_made_and_refused_as_on_windows" says "onto itself 32, and only a new one 80`"];
+    /// A handle says that a name goes at once, and then that it goes, and the name doesn't wait for the others.
+    AnEarlierWordCounts => ["carrick-nt-user copies::a_handles_last_word_counts_as_on_windows" says "in line 5, `  at once, and by class 13 that it stays"];
+    /// A file is emptied by a handle that only reads, beside somebody who reads it and lets nobody write.
+    WhoeverEmptiesAsksNobody => ["carrick-nt-user copies::what_others_have_open_counts_as_on_windows" says "`  and shares no writing: 32; one is 5 bytes"];
+    /// A file is opened so that it goes with its handle, becomes read-only meanwhile, and stays.
+    AMarkHoldsAFileThatGoes => ["carrick-nt-user copies::a_handles_last_word_counts_as_on_windows" says "`  it becomes read-only meanwhile: 0, and it's not in the list (2)`"];
+    /// A new name has an odd length and a flag that nobody has, and the program hears of the flag.
+    AFlagComesBeforeTheLength => ["carrick-nt-user copies::two_mistakes_have_the_order_of_windows" says "`  that flag and an odd length: 0xc0000022, 0xc000000d`"];
+    /// A handle that may only read gives its file another name.
+    AnyHandleSetsAll => ["carrick-nt-user renames::names_change_as_on_windows" says "in line 585, `the handle may read: 0xc0000022"];
+    /// A file is made shorter while some program has the end of it in its memory.
+    AFileInMemoryIsCut => ["carrick-nt-user times::times_marks_and_lengths_change_as_on_windows" says "in line 365, `  SetEndOfFile 5000: 1224,"];
 }

@@ -10,6 +10,9 @@ fn words(of: Win32Error) -> Option<&'static str> {
         Win32Error::FILE_NOT_FOUND => "There is no such file or folder.",
         Win32Error::PATH_NOT_FOUND => "A folder on the way to it isn't there.",
         Win32Error::NO_MORE_FILES => "There are no more files.",
+        Win32Error::SHARING_VIOLATION => {
+            "Somebody else has the file open, and doesn't share it so."
+        }
         Win32Error::BAD_NETPATH => "There is no such machine.",
         Win32Error::FILE_EXISTS => "There is a file with this name already.",
         Win32Error::NEGATIVE_SEEK => "That is before the file's beginning.",
@@ -50,6 +53,11 @@ fn words(of: Win32Error) -> Option<&'static str> {
         Win32Error::SOCKETS_FAULT => "There is no place for the answer.",
         Win32Error::SOCKETS_VERSION => "There is no such old version of sockets.",
         Win32Error::SOCKETS_NOT_BEGUN => "The program hasn't begun with sockets yet.",
+        Win32Error::SOCKETS_INVALID => "What the program wants of sockets doesn't go together.",
+        Win32Error::SOCKETS_NO_KIND => "There are no sockets of this kind.",
+        Win32Error::NO_SUCH_SERVICE => "Nobody knows this service.",
+        Win32Error::NO_SUCH_HOST => "No machine with this name is known.",
+        Win32Error::NAMES_REFUSED => "A name can't be looked for in this way.",
         Win32Error::NOT_OWNER => "The thread doesn't have the mutex.",
         Win32Error::TOO_MANY_POSTS => "The semaphore would let more through than it may.",
         Win32Error::MUTANT_LIMIT_EXCEEDED => "The thread has the mutex as often as it can.",

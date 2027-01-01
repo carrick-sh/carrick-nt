@@ -1,5 +1,6 @@
 //! Whether two names of files are the same. The host asks as it takes a folder, the kernel as it looks for a file, and `kernel32` as it
 //! looks for a pattern. With two answers to that question a program could find only one of two files.
+use carrick_nt_abi::Win32Error;
 use carrick_wire::wrong;
 use core::char;
 
@@ -41,6 +42,28 @@ fn large(unit: u16) -> u16 {
     large
         .filter(|_| !wrong!(TheSizeOfALetterCounts))
         .unwrap_or(unit)
+}
+/// Whether `FindFirstFileExW` takes what it gets besides the name (`copy_rules.json`). This comes before the look at the name.
+///
+/// Each of these numbers has a sign, and whatever is below 0 counts as the first one. Nobody has asked for more of those than -1.
+///
+/// Bare: how much is told of each name, which of the names are wanted, and the flags.
+pub const fn may_search(level: i32, op: i32, flags: u32) -> Result<(), Win32Error> {
+    /// `FindExInfoBasic`: without the short name.
+    const LEVELS: i32 = 1;
+    /// `FindExSearchLimitToDirectories`. "This is an advisory flag", and no folder is left out without it or with it.
+    const FOLDERS: i32 = 1;
+    /// `FindExSearchLimitToDevices`.
+    const DEVICES: i32 = 2;
+    /// Large letters count, many names come at once, and only those that are here.
+    const FLAGS: u32 = 1 | 2 | 4;
+    if level > LEVELS || op > DEVICES || flags & !FLAGS != 0 {
+        return Err(Win32Error::INVALID_PARAMETER);
+    }
+    if op > FOLDERS {
+        return Err(Win32Error::NOT_SUPPORTED);
+    }
+    Ok(())
 }
 /// Whether a name fits a pattern (`FindFirstFileW`): `*` is any letters or none, and `?` is one. `*.*` is every name, with or without a point.
 ///

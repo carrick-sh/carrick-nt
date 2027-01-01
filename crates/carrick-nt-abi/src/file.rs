@@ -5,6 +5,9 @@
 //! - Microsoft Learn: File Attribute Constants
 //! - Microsoft Learn: File Access Rights Constants; Generic Access Rights
 //! - Microsoft Learn: NtCreateFile function (ntifs.h)
+//! - Microsoft Learn: FILE_RENAME_INFORMATION, FILE_DISPOSITION_INFORMATION_EX and FILE_BASIC_INFORMATION structures (ntifs.h, ntddk.h, wdm.h)
+use crate::NtHandle;
+use carrick_wire::record;
 
 /// `FILE_ATTRIBUTE_READONLY`. It says nothing about a folder, so none has it.
 pub const READ_ONLY: u32 = 1;
@@ -141,6 +144,8 @@ impl FileRights {
     pub const APPEND: FileRights = FileRights(0x4);
     /// `FILE_EXECUTE`.
     pub const EXECUTE: FileRights = FileRights(0x20);
+    /// `FILE_WRITE_ATTRIBUTES`: to set the marks and the times.
+    pub const WRITE_MARKS: FileRights = FileRights(0x100);
     /// `DELETE`.
     pub const DELETE: FileRights = FileRights(0x1_0000);
     /// `SYNCHRONIZE`: to wait for the file, and so for what is done with it.
@@ -345,6 +350,14 @@ impl FileMarks {
     pub const HIDDEN: FileMarks = FileMarks(0x2);
     /// `FILE_ATTRIBUTE_SYSTEM`.
     pub const SYSTEM: FileMarks = FileMarks(0x4);
+    /// [`FOLDER`].
+    pub const FOLDER: FileMarks = FileMarks(FOLDER);
+    /// `FILE_ATTRIBUTE_ARCHIVE`: it has changed since somebody took this mark away.
+    pub const UNSAVED: FileMarks = FileMarks(0x20);
+    /// `FILE_ATTRIBUTE_NORMAL`: none of the others.
+    pub const NONE: FileMarks = FileMarks(0x80);
+    /// `FILE_ATTRIBUTE_TEMPORARY`: only for a while.
+    pub const FOR_A_WHILE: FileMarks = FileMarks(0x100);
     /// Bare: as a program has said it, or as a file has them.
     pub const fn of(said: u32) -> FileMarks {
         FileMarks(said)
@@ -353,6 +366,11 @@ impl FileMarks {
     #[must_use]
     pub const fn with(self, other: FileMarks) -> FileMarks {
         FileMarks(self.0 | other.0)
+    }
+    /// Those of them that are among the others.
+    #[must_use]
+    pub const fn only(self, others: FileMarks) -> FileMarks {
+        FileMarks(self.0 & others.0)
     }
     pub const fn has(self, other: FileMarks) -> bool {
         self.0 & other.0 == other.0
@@ -364,5 +382,111 @@ impl FileMarks {
     /// Whether there is one that nobody can give a file. Only the highest bit has been asked for (`open_rules.json`).
     pub const fn has_unknown(self) -> bool {
         self.0 & 0x8000_0000 != 0
+    }
+}
+
+record! {
+    /// How something gets another name: `Flags` of `FILE_RENAME_INFORMATION`.
+    ///
+    /// Bare: bits, as a program says them.
+    pub struct RenameFlags(pub u32);
+}
+impl RenameFlags {
+    /// `FILE_RENAME_REPLACE_IF_EXISTS`.
+    pub const REPLACES: RenameFlags = RenameFlags(1);
+    /// `FILE_RENAME_POSIX_SEMANTICS`: what is replaced may be open.
+    pub const AT_ONCE: RenameFlags = RenameFlags(2);
+    /// `FILE_RENAME_IGNORE_READONLY_ATTRIBUTE`.
+    pub const EVEN_READ_ONLY: RenameFlags = RenameFlags(0x40);
+    /// Those that the page names.
+    const KNOWN: RenameFlags = RenameFlags(0x1ff);
+}
+record! {
+    /// How something goes: `Flags` of `FILE_DISPOSITION_INFORMATION_EX`.
+    ///
+    /// Bare: bits, as a program says them.
+    pub struct DeleteFlags(pub u32);
+}
+impl DeleteFlags {
+    /// `FILE_DISPOSITION_DELETE`.
+    pub const GOES: DeleteFlags = DeleteFlags(1);
+    /// `FILE_DISPOSITION_POSIX_SEMANTICS`: its name goes with this handle, whoever else has it open.
+    pub const AT_ONCE: DeleteFlags = DeleteFlags(2);
+    /// `FILE_DISPOSITION_ON_CLOSE`.
+    pub const ON_CLOSE: DeleteFlags = DeleteFlags(8);
+    /// `FILE_DISPOSITION_IGNORE_READONLY_ATTRIBUTE`.
+    pub const EVEN_READ_ONLY: DeleteFlags = DeleteFlags(0x10);
+    /// Those that Windows takes. `FILE_DISPOSITION_FORCE_IMAGE_SECTION_CHECK` changes nothing here.
+    const KNOWN: DeleteFlags = DeleteFlags(0x1f);
+}
+macro_rules! flags {
+    ($($name:ident),*) => {$(
+        impl $name {
+            /// None of them.
+            pub const NOTHING: $name = $name(0);
+            /// Both.
+            #[must_use]
+            pub const fn with(self, other: $name) -> $name {
+                $name(self.0 | other.0)
+            }
+            pub const fn has(self, other: $name) -> bool {
+                self.0 & other.0 == other.0
+            }
+            pub const fn has_unknown(self) -> bool {
+                self.0 & !$name::KNOWN.0 != 0
+            }
+            /// Only the first byte. The older class has no more.
+            #[must_use]
+            pub const fn first_byte(self) -> $name {
+                $name(self.0 & 0xff)
+            }
+        }
+    )*};
+}
+flags!(RenameFlags, DeleteFlags);
+
+record! {
+    /// `FILE_RENAME_INFORMATION`. The name follows at once, at [`NAME_AT`](Self::NAME_AT), and its first two letters are in here.
+    pub struct RenameHead {
+        pub flags: RenameFlags,
+        /// Bare: of no meaning.
+        pub unused: u32,
+        /// The folder in which the name is, or 0.
+        pub root: NtHandle,
+        /// Bare: how long the name is, in bytes.
+        pub len: u32,
+        /// Bare: letters in UTF-16.
+        pub begins: u32,
+    }
+}
+impl RenameHead {
+    /// Bare: a place in bytes.
+    pub const NAME_AT: usize = 20;
+}
+record! {
+    /// A time of a file, in units of 100 ns since 1601. 0 and less aren't times, and say what a handle does with one.
+    ///
+    /// Bare: as a program says it, and as the clock does.
+    pub struct FileTime(pub i64);
+}
+record! {
+    /// How long a file is.
+    ///
+    /// Bare: a count of bytes.
+    pub struct FileLen(pub u64);
+}
+record! {
+    /// `FILE_BASIC_INFORMATION`: the times and the marks of a file.
+    pub struct BasicInfo {
+        pub made: FileTime,
+        /// `LastAccessTime`.
+        pub read: FileTime,
+        pub written: FileTime,
+        /// `ChangeTime`: that anything of the file was changed, also its name and its marks.
+        pub changed: FileTime,
+        /// Bare: [marks](FileMarks).
+        pub marks: u32,
+        /// Bare: of no meaning.
+        pub unused: u32,
     }
 }

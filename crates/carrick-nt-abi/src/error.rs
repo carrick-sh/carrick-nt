@@ -35,6 +35,8 @@ impl Win32Error {
     pub const GEN_FAILURE: Self = Self(31);
     /// ERROR_HANDLE_EOF (38).
     pub const HANDLE_EOF: Self = Self(38);
+    /// ERROR_SHARING_VIOLATION (32): somebody else has the file open, and doesn't share it so.
+    pub const SHARING_VIOLATION: Self = Self(32);
     /// ERROR_NOT_SUPPORTED (50).
     pub const NOT_SUPPORTED: Self = Self(50);
     /// ERROR_BAD_NETPATH (53): there is no such machine.
@@ -135,6 +137,16 @@ impl Win32Error {
     pub const SOCKETS_VERSION: Self = Self(10092);
     /// WSANOTINITIALISED (10093): the program hasn't called `WSAStartup`.
     pub const SOCKETS_NOT_BEGUN: Self = Self(10093);
+    /// WSAEINVAL (10022): two things that a program wants don't go together.
+    pub const SOCKETS_INVALID: Self = Self(10022);
+    /// WSAESOCKTNOSUPPORT (10044): there are no sockets of this kind.
+    pub const SOCKETS_NO_KIND: Self = Self(10044);
+    /// WSATYPE_NOT_FOUND (10109): nobody knows this service.
+    pub const NO_SUCH_SERVICE: Self = Self(10109);
+    /// WSAHOST_NOT_FOUND (11001): nobody has this name.
+    pub const NO_SUCH_HOST: Self = Self(11001);
+    /// WSANO_RECOVERY (11003): a name can't be looked for in this way.
+    pub const NAMES_REFUSED: Self = Self(11003);
     /// NTE_BAD_FLAGS (0x80090009): a provider of random bytes doesn't know the flag.
     pub const BAD_PROVIDER_FLAGS: Self = Self(0x8009_0009);
     /// CRYPT_E_NOT_FOUND (0x80092004): a store has no more certificates.
@@ -256,6 +268,7 @@ impl Win32Error {
             0xc000_000f => 2,      // STATUS_NO_SUCH_FILE
             0xc000_001d => status, // STATUS_ILLEGAL_INSTRUCTION
             0xc000_0035 => 183,    // STATUS_OBJECT_NAME_COLLISION
+            0xc000_003b => 161,    // STATUS_OBJECT_PATH_SYNTAX_BAD
             0xc000_0043 => 32,     // STATUS_SHARING_VIOLATION
             0xc000_0056 => 5,      // STATUS_DELETE_PENDING
             0xc000_007f => 112,    // STATUS_DISK_FULL
@@ -267,6 +280,7 @@ impl Win32Error {
             0xc000_0135 => 126,    // STATUS_DLL_NOT_FOUND
             0xc000_0139 => 127,    // STATUS_ENTRYPOINT_NOT_FOUND
             0xc000_0194 => 1131,   // STATUS_POSSIBLE_DEADLOCK
+            0xc000_0243 => 1224,   // STATUS_USER_MAPPED_FILE
             0xc000_0602 => 1653,   // STATUS_FAIL_FAST_EXCEPTION
             _ => return None,
         }))
