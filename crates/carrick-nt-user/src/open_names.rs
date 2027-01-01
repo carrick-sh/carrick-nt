@@ -1,4 +1,4 @@
-//! Who has which file open, by which name, and what becomes of the name at the end. **Nothing in the kernel calls this yet.** It will take the place of the table of open files there.
+//! Who has which file open, by which name, and what becomes of the name at the end.
 //!
 //! **Two locks, always in this order:** the tree's, which owns files and names, and then the table's. Whoever has the table takes no other lock. Nobody waits: a yes or a no comes at once.
 //!
@@ -11,9 +11,9 @@
 //! | [`Opening::looks`] | yes | asks whether the name goes, for something new whether its folder goes, and whether the claim fits. Then it puts in an open, its name and its file, or nothing at all |
 //! | [`is_emptied`] | no | the file has been emptied, and the open claims only what its program has asked for |
 //! | [`says`] | yes | keeps what the name is now, and what the open takes along |
-//! | [`closes`], first | no | an open that takes nothing along leaves, unless it's the last one of a name that goes. That is almost every close |
-//! | [`closes`], else | yes | asks anew, keeps what the name is then, and the open leaves. The tree hears yes only if the name has gone |
-//! | [`closes`], if there was no look | no | the name went earlier, and the open leaves |
+//! | [`Closing::begins`] | no | an open that takes nothing along leaves, unless it's the last one of a name that goes. That is almost every close |
+//! | [`Closing::looks`] | yes | asks anew, keeps what the name is then, and the open leaves. The tree hears yes only if the name has gone |
+//! | [`Closing::ends`], if there was no look | no | the name went earlier, and the open leaves |
 //!
 //! **Each open has a number, and whoever has it can leave once.** What is decided in between is [`changes`](crate::changes)' and [`Openers`]'. Here is only who has what.
 //!
@@ -178,10 +178,16 @@ pub enum Meets {
 /// The tree hears no, and has changed nothing. Why is kept here.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Refused;
-/// An open that is in the table. Whoever has it has to [close](closes) it.
+/// An open that is in the table. Whoever has it has to [close](Closing) it.
 #[must_use = "it stays in the table until somebody closes it"]
 #[derive(Debug, PartialEq, Eq)]
 pub struct IsOpen(OpenNr);
+impl IsOpen {
+    /// For whoever asks about it, and doesn't close it.
+    pub fn nr(&self) -> OpenNr {
+        self.0
+    }
+}
 
 /// What a look has seen, in our records' words.
 #[derive(Clone, Copy, Debug)]
@@ -308,14 +314,15 @@ impl<L: Lists> Opening<L> {
         answer
     }
     /// After the tree's hold. `None` if the tree has said no by itself, and there was no look.
-    pub fn done(self, table: &mut impl Table<Lists = L>) -> Option<Result<IsOpen, NtStatus>> {
+    /// The open is told once.
+    pub fn done(&mut self, table: &mut impl Table<Lists = L>) -> Option<Result<IsOpen, NtStatus>> {
         #[cfg(carrick_planted)]
         if let (Some(comes), Some(Ok(_))) = (self.late, &self.said) {
-            let (its, mut rooms) = (Puts::of(self.its, self.empties, comes), self.rooms);
-            return Some(Ok(table.with(|all| all.enters(&mut rooms, its, comes))));
+            let (its, rooms) = (Puts::of(self.its, self.empties, comes), &mut self.rooms);
+            return Some(Ok(table.with(|all| all.enters(rooms, its, comes))));
         }
         let _: &mut _ = table;
-        self.said
+        self.said.take()
     }
 }
 impl NameRecord {
@@ -434,8 +441,8 @@ impl<L: Lists> OpenNames<L> {
         IsOpen(nr)
     }
     /// What the name of an open is now, what the open takes along, and whether others have the name too. `None` if it has no name here.
-    fn stands(&mut self, IsOpen(nr): &IsOpen) -> Option<(TheName, Name, Leaves, Others)> {
-        let its = *self.opens.find(nr)?;
+    fn stands(&mut self, nr: OpenNr) -> Option<(TheName, Name, Leaves, Others)> {
+        let its = *self.opens.find(&nr)?;
         let name = its.name?;
         let record = self.names.find(&name.key())?;
         let others = if record.opens > 1 {
@@ -514,7 +521,7 @@ impl Now {
         }
     }
 }
-/// An open that [empties](Empties) its file has done that, and nobody holds a lock. If the file can't be emptied, the open is [closed](closes) instead.
+/// An open that [empties](Empties) its file has done that, and nobody holds a lock. If the file can't be emptied, the open is [closed](Closing) instead.
 pub fn is_emptied(table: &mut impl Table, open: &IsOpen) {
     if !wrong!(WhoeverHasEmptiedStaysAWriter) {
         // What is left is dropped here, after the hold.
@@ -522,58 +529,68 @@ pub fn is_emptied(table: &mut impl Table, open: &IsOpen) {
     }
 }
 /// The look for a program that says "it goes" or "it stays". The tree changes nothing, whatever the answer is.
-pub fn says(
-    table: &mut impl Table,
-    open: &IsOpen,
-    now: Now,
-    what: Deletes,
-) -> Result<(), NtStatus> {
+pub fn says(table: &mut impl Table, open: OpenNr, now: Now, what: Deletes) -> Result<(), NtStatus> {
     table.with(|all| {
         // Without a name here nobody can remove it at all.
         let (name, is, leaves, _) = all.stands(open).ok_or(NtStatus::STATUS_CANNOT_DELETE)?;
         let (is, leaves) = now.with(is).after(what, leaves)?;
         all.becomes(name, is);
-        if let Some(its) = all.opens.find(&open.0) {
+        if let Some(its) = all.opens.find(&open) {
             its.leaves = leaves
         }
         Ok(())
     })
 }
-/// The last handle of an open has gone, and nobody holds a lock. **When this comes back, the open has left, and if it took the name along, the tree doesn't have it any more.**
+/// The last handle of an open has gone, and nobody holds a lock. **Once [`ends`](Self::ends) has come back, the open has left, and if it took the name along, the tree doesn't have it any more.**
 ///
-/// `removes` asks the tree to take away this very name, wherever it is by now, and never one that only looks the same. The tree asks the look in its hold, or hasn't got the name and doesn't ask at
-/// all. It needs no memory and waits for nobody, so a program's end does this too.
-pub fn closes<T: Table, I: Table<Lists = T::Lists>>(
-    table: &mut T,
-    open: IsOpen,
-    removes: impl FnOnce(&mut T, TheName, &mut dyn FnMut(&mut I, Now) -> Result<(), Refused>),
-) {
-    let IsOpen(nr) = open;
-    // In the table alone. `Err` has the name if the tree has to be asked.
-    let first = table.with(|all| {
-        let open = IsOpen(nr);
-        match all.stands(&open) {
+/// Between the two whoever has this asks the tree to take away [this very name](Self::name), wherever it is by now, and never one that only looks the same. The tree asks the [look](Self::looks) in
+/// its hold, or hasn't got the name and doesn't ask at all. Nothing here needs memory or waits for anybody, so a program's end does this too.
+#[must_use = "the open stays in the table until this ends"]
+pub struct Closing<L: Lists> {
+    open: OpenNr,
+    name: TheName,
+    /// What the first hold has seen. Only a mistake decides by that.
+    #[cfg(carrick_planted)]
+    had: (Name, Others),
+    has_looked: bool,
+    rest: Option<Rest<L>>,
+}
+impl<L: Lists> Closing<L> {
+    /// The first hold, in the table alone. `None` if the open has left with that: almost always.
+    pub fn begins(table: &mut impl Table<Lists = L>, open: IsOpen) -> Option<Closing<L>> {
+        let IsOpen(nr) = open;
+        let first = table.with(|all| match all.stands(nr) {
             Some((name, is, leaves, others)) if !closes_alone(is, leaves, others) => {
                 Err((name, is, others))
             }
-            _ => Ok(all.leaves(open)),
+            _ => Ok(all.leaves(IsOpen(nr))),
+        });
+        match first {
+            // What is left is dropped here, after the hold.
+            Ok(_) => None,
+            Err((name, _is, _others)) => Some(Closing {
+                open: nr,
+                name,
+                #[cfg(carrick_planted)]
+                had: (_is, _others),
+                has_looked: false,
+                rest: None,
+            }),
         }
-    });
-    let (name, was, had) = match first {
-        // What is left is dropped here, after the hold.
-        Ok(_) => return,
-        Err(its) => its,
-    };
-    let mut rest = None;
-    let mut has_looked = false;
-    removes(table, name, &mut |table, now| {
-        has_looked = true;
+    }
+    /// What may go.
+    pub fn name(&self) -> TheName {
+        self.name
+    }
+    /// The look, in the tree's hold. The name goes only after a yes.
+    pub fn looks(&mut self, table: &mut impl Table<Lists = L>, now: Now) -> Result<(), Refused> {
+        self.has_looked = true;
         table.with(|all| {
             // Somebody may have said something, opened it or closed it meanwhile. So all is asked anew.
-            let open = IsOpen(nr);
-            let (_, is, leaves, others) = all.stands(&open).ok_or(Refused)?;
+            let (_, is, leaves, others) = all.stands(self.open).ok_or(Refused)?;
+            #[cfg(carrick_planted)]
             let (is, others) = if wrong!(TheFirstLookDecides) {
-                (was, had)
+                self.had
             } else {
                 (is, others)
             };
@@ -581,19 +598,22 @@ pub fn closes<T: Table, I: Table<Lists = T::Lists>>(
             // Nothing can come into a folder that goes. If there is something all the same, the tree would say no, and so the folder stays as it is.
             let goes = after == Name::Gone && now.what != What::FullFolder;
             if goes || after != Name::Gone {
-                all.becomes(name, after)
+                all.becomes(self.name, after)
             }
             if goes || !wrong!(OnlyWhoTakesTheNameLeaves) {
-                rest = all.leaves(open)
+                self.rest = all.leaves(IsOpen(self.open))
             }
             goes.then_some(()).ok_or(Refused)
         })
-    });
-    if !has_looked && !wrong!(OnlyWhoTakesTheNameLeaves) {
-        // The tree doesn't have the name any more.
-        rest = table.with(|all| all.leaves(IsOpen(nr)))
     }
-    drop(rest)
+    /// After the tree's hold, whatever it has said.
+    pub fn ends(mut self, table: &mut impl Table<Lists = L>) {
+        if !self.has_looked && !wrong!(OnlyWhoTakesTheNameLeaves) {
+            // The tree doesn't have the name any more.
+            self.rest = table.with(|all| all.leaves(IsOpen(self.open)))
+        }
+        drop(self.rest)
+    }
 }
 /// Gives an open its handle. Without one the open is closed at once, in the same call: nobody else could do it.
 pub fn gives_a_handle<H, E>(

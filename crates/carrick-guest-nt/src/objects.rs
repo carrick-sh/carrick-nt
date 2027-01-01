@@ -224,7 +224,7 @@ pub(crate) fn let_go<S: Sys>(cx: &mut Cx<'_, S>, object: Object<S>) -> Result<()
         Object::Port(port) => port::let_go(cx, port),
         Object::Job(job) => jobs::let_go(cx, job),
         Object::File(file) => {
-            file.one_less(&mut cx.at);
+            file.one_less(&mut cx.at.lend());
             Ok(())
         }
         Object::Input(_)

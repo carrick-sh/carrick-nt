@@ -9,13 +9,13 @@ use crate::{
     mutexes::Session,
     nt::{NtProcess, NtThread},
     objects::{GoesAlong, HandleCount, Object, Room as HandleRoom},
-    opens::Which,
+    open_names::the_file,
     regs::{AskedRegs, Call, NtRegs},
     stops::{Over, Stops},
 };
 use carrick_arch::Arch;
 use carrick_files::{Attr, FileEnd, Finds, Kind, ListedEnd, Mark, Name, Node, ReadEnd};
-use carrick_kernel::Cx;
+use carrick_kernel::{Cx, Kernel};
 use carrick_mem::{AccessError, Pooled, Ref, Space, Sys, Transfer, UserRange};
 use carrick_nt_abi::{
     FileFacts, FileMarks, FileRights, FolderEntry, IoStatusBlock, Lists, NtHandle, NtServiceId,
@@ -23,7 +23,10 @@ use carrick_nt_abi::{
     file::{FOLDER, READ_ONLY},
 };
 use carrick_nt_payload::{DRIVE, Kept};
-use carrick_nt_user::{Claim, Comes, FileAsked, is_same_name, may_name};
+use carrick_nt_user::{
+    Claim, Comes, FileAsked, is_same_name, may_name,
+    open_names::{Empties, Entry as NameEntry, IsOpen, Meets},
+};
 use carrick_sync::{At, Current, Drain, Ended, Law, Level, Locked, ObjectL, PositionL, Until};
 use carrick_wire::{Cursor, Racy, bytes_of, index, laid_out, low_half, record, sent, wrong};
 use core::{
@@ -42,9 +45,10 @@ mod sets;
 #[cfg(test)]
 mod tests;
 pub(crate) use asked::create;
+pub(crate) use asked::there_is;
 use bytes::{Place, Position};
 pub(crate) use bytes::{flush, moves, read, said_place, write};
-pub(crate) use made::{Folders, TheFolder};
+pub(crate) use made::{Folders, TheFolder, WHOSE};
 use made::{InMemory, Way, number, us};
 
 /// So many names are looked at before others get a turn, however many folders they are in.
@@ -100,7 +104,7 @@ impl<S: Sys> Clone for Listed<S> {
 }
 /// An open file or folder. **It's closed with its last handle, and not with its last use:** a read that is under way then goes on, and keeps nobody else away.
 ///
-/// Closing takes two steps. In the hold in which the last handle goes, the open is closed for good. Then it leaves the table in a hold of that. Nobody has both, and whoever is told "no" between
+/// Closing takes two steps. In the hold in which the last handle goes, the open is closed for good. Then it [leaves the table](Session::closes) in a hold of that. Nobody has both, and whoever is told "no" between
 /// them can't tell: `CloseHandle` hasn't come back.
 pub(crate) struct File<S: Sys> {
     node: Node<S>,
@@ -123,18 +127,28 @@ pub(crate) struct File<S: Sys> {
     /// `None` for a folder.
     listed: Option<Listed<S>>,
     next: Position<S>,
-    handles: Locked<HandleCount, ObjectL, S>,
-    /// What it does and shares, in the table of its session, for as long as it has a handle. `None` if it only asks.
-    counts: Option<(Which, Claim)>,
+    handles: Locked<Handles, ObjectL, S>,
+    /// By which entry of its folder it was opened. `None` in an image, and for the root of a tree.
+    entry: Option<NameEntry>,
     session: Ref<Session<S>>,
+    /// It knows what time it is as a name goes.
+    kernel: &'static Kernel<S>,
     _taken: Taken<S>,
+}
+/// The handles of an open, and its place in the table of its session.
+struct Handles {
+    count: HandleCount,
+    /// For as long as there is a handle, and from a moment before the first one on.
+    open: Option<IsOpen>,
+}
+impl Law for Handles {
+    /// Nobody waits for it.
+    fn settle<L: Level>(&mut self, _: &mut At<'_, L>) {}
 }
 impl<S: Sys> Pooled for File<S> {
     fn last(&mut self, at: &mut At<'_, Drain>) {
-        if wrong!(TheLastUseClosesAFile)
-            && self.handles.with(at, |its, _| *its) == HandleCount::Closed
-        {
-            self.leaves(at)
+        if wrong!(TheLastUseClosesAFile) {
+            self.closes(at)
         }
     }
 }
@@ -142,22 +156,28 @@ impl<S: Sys> File<S> {
     /// For each new handle, before it's there. It's refused if the last one has gone meanwhile.
     pub(crate) fn one_more<H: Level>(&self, at: &mut At<'_, H>) -> Result<(), NtStatus> {
         self.handles.with(at, |its, _| {
-            if *its != HandleCount::Closed && wrong!(ASecondHandleOfAFileCountsForNobody) {
-                *its = HandleCount::NEW
+            let count = &mut its.count;
+            if *count != HandleCount::Closed && wrong!(ASecondHandleOfAFileCountsForNobody) {
+                *count = HandleCount::NEW
             }
-            its.one_more()
+            count.one_more()
         })
     }
     /// For each handle that has gone.
-    pub(crate) fn one_less<H: Level>(&self, at: &mut At<'_, H>) {
-        let is_last = self.handles.with(at, |its, _| its.one_less());
+    pub(crate) fn one_less(&self, at: &mut At<'_, Drain>) {
+        let is_last = self.handles.with(at, |its, _| its.count.one_less());
         if is_last && !wrong!(TheLastUseClosesAFile) {
-            self.leaves(at)
+            self.closes(at)
         }
     }
-    fn leaves<H: Level>(&self, at: &mut At<'_, H>) {
-        if let Some((which, claim)) = self.counts {
-            self.session.leaves(at, which, claim)
+    /// It's in the table, and gets its first handle next.
+    fn comes_in<H: Level>(&self, at: &mut At<'_, H>, open: IsOpen) {
+        self.handles.with(at, |its, _| its.open = Some(open))
+    }
+    fn closes(&self, at: &mut At<'_, Drain>) {
+        if let Some(open) = self.handles.with(at, |its, _| its.open.take()) {
+            let stamps = made::a_name_goes(self.kernel.now().wall);
+            self.session.closes(at, &self.node, open, stamps)
         }
     }
     /// Whether a read is done when it comes back.
@@ -376,6 +396,8 @@ struct Here<S: Sys> {
     is_the_drive: bool,
     path: PathOf,
     listed: Option<Listed<S>>,
+    /// As in [`File`].
+    entry: Option<NameEntry>,
     /// The folder in memory, for the step that goes down from the drive.
     memory: Option<InMemory<S>>,
     /// Bare: how many names this call has looked at.
@@ -425,6 +447,7 @@ where
     here.attr = about(cx, mine, &here.node)?;
     let is_folder = here.attr.kind == Kind::Folder;
     here.listed = (!is_folder).then_some(Listed { above, place });
+    here.entry = None;
     here.is_the_drive = false;
     here.path.goes_down(name);
     Ok(())
@@ -444,6 +467,7 @@ where
         is_the_drive: true,
         path: PathOf::default(),
         listed: None,
+        entry: None,
         memory,
         looked: 0,
     })
@@ -503,15 +527,20 @@ fn path_of(path: u64, units: u64) -> Result<UserRange, NtStatus> {
     let nowhere = NtStatus::STATUS_ACCESS_VIOLATION;
     len.and_then(|len| range(path, len)).ok_or(nowhere)
 }
+/// What our `kernel32` says to open something, and where the path is.
+#[inline(never)]
+fn said(call: &Call) -> Result<(FileAsked, UserRange), NtStatus> {
+    let [path, units, first, second] = call.first;
+    let asked = FileAsked::of_words([first, second])?;
+    asked.kinds_agree()?;
+    Ok((asked, path_of(path, units)?))
+}
 /// Opens what has this path.
 pub(crate) fn open<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) -> Result<(), Early>
 where
     <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
 {
-    let [path, units, first, second] = call.first;
-    let asked = FileAsked::of_words([first, second])?;
-    asked.kinds_agree()?;
-    let path = path_of(path, units)?;
+    let (asked, path) = said(call)?;
     let mut here = drive_of(cx, me)?;
     let refused = NtStatus::STATUS_OBJECT_NAME_INVALID;
     let what = (asked, GoesAlong::No);

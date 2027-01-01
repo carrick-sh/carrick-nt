@@ -10,7 +10,7 @@ use carrick_nt_abi::{DeleteFlags, FileMarks, FileRights, FileShares, NtStatus};
 use carrick_nt_user::{
     Claim,
     changes::{Deletes, Leaves, Mapped, What},
-    open_names::{Empties, Entry, IsOpen, Meets, Now, Opening, closes, is_emptied, says},
+    open_names::{Empties, Entry, IsOpen, Meets, Now, Opening, is_emptied, says},
 };
 use carrick_sync::Top;
 use std::{println, vec::Vec};
@@ -69,9 +69,10 @@ fn opens(
 /// Nobody asks the tree here: it says yes, and its look comes at once.
 fn goes(all: &All, at: &mut At<'_, Top>, its: &mut Longest, what: &'static str, open: IsOpen) {
     its.is(what, || {
-        closes(&mut Here(all, at), open, |table, _, looks| {
-            let _ = looks(table, A_FILE);
-        })
+        if let Some(mut closing) = Closing::begins(&mut Here(all, at), open) {
+            let _ = closing.looks(&mut Here(all, at), A_FILE);
+            closing.ends(&mut Here(all, at))
+        }
     })
 }
 #[test]
@@ -101,7 +102,7 @@ fn a_hold_is_short_also_if_the_table_is_full() {
                     let new = opens(all, at, &mut its, "makes", new).expect("there is room");
                     let says = its.is("says", || {
                         let now = Deletes::of(DeleteFlags::GOES).expect("Windows knows it");
-                        says(&mut Here(all, at), &new, A_FILE, now)
+                        says(&mut Here(all, at), new.nr(), A_FILE, now)
                     });
                     assert_eq!(says, Ok(()));
                     goes(all, at, &mut its, "closes, and the name goes", new);

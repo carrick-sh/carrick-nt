@@ -223,7 +223,7 @@ impl World {
         // The tree knows it by what the program has in its hand.
         let its = self.open(open).file;
         let word = Deletes::of(what).expect("a right word");
-        says(&mut Ours(self), open, tree.now(its), word)?;
+        says(&mut Ours(self), open.nr(), tree.now(its), word)?;
         tree.last_word = what;
         Ok(())
     }
@@ -232,27 +232,33 @@ impl World {
     }
     fn closes(&self, open: IsOpen) {
         let has_the_mark = self.open(&open).leaves == Leaves::SaysThatItGoes;
-        closes(&mut Ours(self), open, |_, name, look| {
-            let mut tree = self.tree.lock().expect("nobody fails");
-            let whose = tree.all.iter().find(|it| it.name == name).copied();
-            // In the tree only the entry counts, whatever is called so by now.
-            let whose = if wrong!(TheTreeRemovesWhatIsCalledSo) {
-                tree.named(ROOT, 'a')
-            } else {
-                whose
-            };
-            let Some(its) = whose else {
-                return;
-            };
-            let now = tree.now(its.name.file);
-            if has_the_mark {
-                tree.last_word = LATER
-            }
-            if look(&mut Ours(self), now).is_ok() {
-                assert_ne!(now.what, What::FullFolder, "the tree says no after a yes");
-                tree.all.retain(|it| it.name != its.name)
-            }
-        })
+        let Some(mut closing) = Closing::begins(&mut Ours(self), open) else {
+            return;
+        };
+        self.removes(&mut closing, has_the_mark);
+        closing.ends(&mut Ours(self))
+    }
+    fn removes(&self, closing: &mut Closing<Std>, has_the_mark: bool) {
+        let name = closing.name();
+        let mut tree = self.tree.lock().expect("nobody fails");
+        let whose = tree.all.iter().find(|it| it.name == name).copied();
+        // In the tree only the entry counts, whatever is called so by now.
+        let whose = if wrong!(TheTreeRemovesWhatIsCalledSo) {
+            tree.named(ROOT, 'a')
+        } else {
+            whose
+        };
+        let Some(its) = whose else {
+            return;
+        };
+        let now = tree.now(its.name.file);
+        if has_the_mark {
+            tree.last_word = LATER
+        }
+        if closing.looks(&mut Ours(self), now).is_ok() {
+            assert_ne!(now.what, What::FullFolder, "the tree says no after a yes");
+            tree.all.retain(|it| it.name != its.name)
+        }
     }
     fn is_there(&self, folder: u64, called: char) -> Option<TheName> {
         let tree = self.tree.lock().expect("nobody fails");

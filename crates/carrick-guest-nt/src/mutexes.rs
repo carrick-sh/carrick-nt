@@ -12,7 +12,7 @@ use crate::{
     life::ThreadLife,
     nt::{Nt, NtThread},
     objects::{Handles, Object, Room},
-    opens::OpenFiles,
+    open_names::OfContainer,
     pipe_names::NamedPipes,
     pipes::by_thread::Signpost,
     programs::Programs,
@@ -333,8 +333,8 @@ pub(crate) struct Session<S: Sys> {
     names: Locked<Names<S>, ObjectL, S>,
     /// Nobody has this lock and that of `names` at once.
     pub(crate) pipes: Locked<NamedPipes<S>, ObjectL, S>,
-    /// Who has which file open. Nobody has this lock and another one at once.
-    pub(crate) opens: Locked<OpenFiles<S>, ObjectL, S>,
+    /// Who has which file open, and by which name. Nobody has this lock and another one at once, but for that of a tree of files.
+    pub(crate) opens: Locked<OfContainer<S>, ObjectL, S>,
     /// Those that have loaded, and haven't ended.
     pub(crate) programs: Locked<Programs<S>, ObjectL, S>,
     /// For all records of all kinds, but for packets.
@@ -344,6 +344,10 @@ pub(crate) struct Session<S: Sys> {
 }
 /// So many records can one container have.
 const MOST_RECORDS: Amount = Amount::of(65_536);
+/// Each open is a record too, so this limit is never the first one.
+///
+/// Bare: a count.
+const MOST_OPENS: u32 = 65_536;
 const MOST_PACKETS: Amount = Amount::of(65_536);
 impl<S: Sys> Session<S> {
     pub(crate) fn new(
@@ -353,7 +357,7 @@ impl<S: Sys> Session<S> {
         let session = Session {
             names: Locked::new(Names(Map::default())),
             pipes: Locked::new(NamedPipes::default()),
-            opens: Locked::new(OpenFiles::none()),
+            opens: Locked::new(OfContainer::none(MOST_OPENS)),
             programs: Locked::new(Programs::none()),
             records: Ref::new(at, &kind.budgets, Budget::new(MOST_RECORDS))?,
             packets: Ref::new(at, &kind.budgets, Budget::new(MOST_PACKETS))?,

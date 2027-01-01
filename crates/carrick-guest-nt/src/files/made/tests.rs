@@ -285,32 +285,24 @@ impl Names {
         let session = Session::new(&self.0, &mut cx.at)?;
         let attr = file.node.attr(&mut cx.at, &us(&cx.me), Until::default());
         let attr = attr.expect("it's there");
-        let which = Which::of(attr.id);
         let asked = FileAsked::to_open(FileRights::TO_READ, FileShares::ALL, OpenOptions::WAITS);
-        let claim = Claim::of(FileRights::TO_READ, FileShares::ALL);
-        let empties = Claim::until_it_is_emptied(claim);
-        let found = Found {
-            attr,
-            rights: FileRights::TO_READ,
-            done: FileDone::Overwritten,
-            claim,
-            empties: Some(empties),
-        };
-        let mut room = Some(Vacant::new(&mut cx.at)?);
-        let entered = session.enters(&mut cx.at, &mut room, which, empties);
-        assert!(entered.is_ok(), "nobody else is there");
+        let rooms = rooms(&mut cx.at)?;
+        let mut opening = Opening::new(asked.claims(), Leaves::AsItIs, Empties::Yes, rooms);
+        let meets = Meets::There(the_file(attr.id), None);
+        let looked = opening.looks(&mut session.table(&mut cx.at), meets);
+        assert!(looked.is_ok(), "nobody else is there");
+        let open = opening.done(&mut session.table(&mut cx.at));
+        let open = open.and_then(Result::ok).expect("nobody else is there");
         cx.process().end(&mut cx.at, Kill::Asked);
         let with = (&*session, &nobody_stops());
-        let emptied = is_written_over(cx, with, &file.node, (&found, empties), asked);
+        let emptied = is_written_over(cx, with, &file.node, open, asked);
         assert!(matches!(emptied, Err(Early::Dying)), "it has been ended");
-        let attr = file.node.attr(&mut cx.at, &us(&cx.me), Until::default());
-        let len = attr.expect("it's there").size;
+        let after = file.node.attr(&mut cx.at, &us(&cx.me), Until::default());
+        let len = after.expect("it's there").size;
         assert_eq!(len, PAGE as u64, "the file is as it was");
-        let mut room = Some(Vacant::new(&mut cx.at)?);
-        let alone = Claim::of(FileRights::TO_READ, FileShares::NOTHING).expect("it reads");
-        let entered = session.enters(&mut cx.at, &mut room, which, alone);
-        assert!(entered.is_ok(), "nobody has it open any more");
-        session.leaves(&mut cx.at, which, alone);
+        let alone = (FileRights::TO_READ, FileShares::NOTHING);
+        let comes = session.may_come(cx, (&file.node, attr.id), alone);
+        assert_eq!(comes, Ok(()), "nobody has it open any more");
         assert!(objects::let_go(cx, Object::File(file)).is_ok(), "it closes");
         Ok(())
     }

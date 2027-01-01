@@ -2,7 +2,7 @@
 //!
 //! **In this order:** the numbers that are wrong whatever the file is, the folder's handle, whether both a folder and no folder are wanted, the name, what is there already, its kind, its
 //! marks, and at last who shares it ([`sharing`](crate::Claim)). A program that has made two mistakes hears of the first one.
-use crate::is_a_name;
+use crate::{Claim, is_a_name, open_names::Empties};
 use carrick_nt_abi::{Disposition, FileMarks, FileRights, FileShares, NtStatus, OpenOptions};
 use carrick_wire::{low_half, wrong};
 
@@ -152,6 +152,18 @@ impl FileAsked {
         (!both)
             .then_some(())
             .ok_or(NtStatus::STATUS_INVALID_PARAMETER)
+    }
+    /// What the open counts as, among all who have the file open.
+    pub fn claims(self) -> Option<Claim> {
+        Claim::of(self.rights.for_what_stays(), self.shares)
+    }
+    /// Whether the open takes the bytes away that it finds.
+    pub fn empties(self) -> Empties {
+        if self.writes_over() {
+            Empties::Yes
+        } else {
+            Empties::No
+        }
     }
     /// What there was is gone afterwards.
     fn writes_over(self) -> bool {
