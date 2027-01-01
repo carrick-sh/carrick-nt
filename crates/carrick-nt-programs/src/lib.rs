@@ -970,7 +970,14 @@ pub const HOST_NAMES: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/host_names",
     kind: Kind::Program,
 };
-pub const ALL: [Kept; 143] = [
+/// A program that starts another file: who may have it open, what may be done with it while it runs, when the call comes back, where libraries and programs are looked for, and which files start at all.
+pub const OTHER_FILES: Kept = Kept {
+    file: "other_files.exe",
+    package: "crates/carrick-conformance-nt/fixtures/other_files",
+    kind: Kind::Program,
+};
+pub const ALL: [Kept; 144] = [
+    OTHER_FILES,
     FOLDER_CHANGES,
     COPY_RULES,
     HOST_NAMES,
