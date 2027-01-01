@@ -1,4 +1,4 @@
-//! The parts `o`, `d` and `m` of `copy_rules.exe`, asked on paper: what the programs about opens, deletes and names have left open.
+//! The parts `r`, `o`, `d` and `m` of `copy_rules.exe`, asked on paper: what the programs about opens, deletes and names have left open.
 use crate::{
     But, Said, lines,
     paper::{
@@ -112,6 +112,130 @@ fn starts(paper: &Paper) -> String {
         0 => "it ends with 77".to_owned(),
         error => format!("error {error}"),
     }
+}
+
+const BOTH: u32 = READ | WRITE;
+const RIGHTS: [(u32, &str); 7] = [
+    (READ, "read"),
+    (0, "nothing"),
+    (WRITE, "write"),
+    (BOTH, "read and write"),
+    (READ_MARKS, "read marks"),
+    (WRITE_MARKS, "write marks"),
+    (DELETE, "delete"),
+];
+fn reads(its: &Handle) -> String {
+    match its.reads_on() {
+        Ok(Some(letter)) => format!("`{letter}`"),
+        Ok(None) => "nothing".to_owned(),
+        Err(error) => format!("error {error}"),
+    }
+}
+fn opens_again(out: &mut Said) {
+    let paper = with(PLAIN, Nothing);
+    let first = paper.holds(ONE, READ, ALL);
+    say!(out, "the first one reads {}", reads(&first));
+    let second = first.again(READ, ALL, 0);
+    let second = second.unwrap_or_else(|error| panic!("no second handle: {error}"));
+    say!(
+        out,
+        "ReOpenFile to read: 0; it reads {}, and the first one then {}",
+        reads(&second),
+        reads(&first)
+    );
+    for (one, what) in [(PLAIN, "a file"), (FIXED, "a read-only file")] {
+        for (has, first) in [(READ, "reads"), (0, "may do nothing")] {
+            say!(out, "{what}, and the first handle {first} and shares all");
+            for (rights, to) in RIGHTS {
+                let paper = with(one, Nothing);
+                let its = paper.holds(ONE, has, ALL);
+                let alone = error_of(its.again(rights, 0, 0));
+                let how = match its.again(rights, ALL, 0) {
+                    Ok(second) => {
+                        let (reads, writes) = (reads(&second), second.writes(1));
+                        format!("0; it reads {reads}, writes {writes}")
+                    }
+                    Err(error) => error.to_string(),
+                };
+                say!(out, "  to {to}: {how}; and if it shares nothing {alone}")
+            }
+        }
+    }
+    say!(out, "the first handle reads and shares only reading");
+    for (rights, to) in RIGHTS {
+        let paper = with(PLAIN, Nothing);
+        let its = paper.holds(ONE, READ, 1);
+        say!(out, "  to {to}: {}", error_of(its.again(rights, ALL, 0)))
+    }
+    say!(out, "flags, to read and all is shared");
+    for (flags, what) in [
+        (0, "none"),
+        (BACKUP, "for a backup"),
+        (0x4000_0000, "its calls go on"),
+        (WITH_ITS_HANDLE, "it goes with its handle"),
+        (0x80, "the mark for none"),
+        (1, "a mark"),
+        (0x0100_0000, "the names of POSIX"),
+        (0x0080_0000, "for a session"),
+        (0x0020_0000, "the link itself"),
+        (0x0010_0000, "nothing is fetched"),
+        (0x0040_0000, "a flag without a name"),
+    ] {
+        let paper = with(PLAIN, Nothing);
+        let its = paper.holds(ONE, READ, ALL);
+        let error = error_of(its.again(READ, ALL, flags));
+        drop(its);
+        let one = listed(&paper, ONE);
+        say!(out, "  {what}: {error}, and then `one` is {one}")
+    }
+    let paper = with(PLAIN, Nothing);
+    let its = paper.holds(ONE, READ, ALL);
+    let error = error_of(its.again(DELETE, ALL, WITH_ITS_HANDLE));
+    drop(its);
+    let one = listed(&paper, ONE);
+    say!(
+        out,
+        "  to delete, and it goes with its handle: {error}, and then `one` is {one}"
+    );
+    let paper = with(PLAIN, Folder);
+    let file = paper.holds(ONE, READ, ALL);
+    say!(
+        out,
+        "a share that nobody has: {}, a right that nobody has: {}",
+        error_of(file.again(READ, 8, 0)),
+        error_of(file.again(0x0800_0000, ALL, 0))
+    );
+    let folder = paper.holds(TWO, READ, ALL);
+    let says = |rights, flags| error_of(folder.again(rights, ALL, flags));
+    say!(
+        out,
+        "a folder: {}, for a backup {}, to write marks {}, and that for a backup {}",
+        says(READ, 0),
+        says(READ, BACKUP),
+        says(WRITE_MARKS, 0),
+        says(WRITE_MARKS, BACKUP)
+    );
+    say!(out, "what has become of the name");
+    for (class, flags, what) in [
+        (13, 1, "it goes with the last handle"),
+        (64, 3, "it goes at once"),
+    ] {
+        let paper = with(PLAIN, Nothing);
+        let (its, by) = (paper.holds(ONE, READ, ALL), paper.holds(ONE, DELETE, ALL));
+        let said = hex(by.goes(class, flags));
+        let going = error_of(its.again(READ, ALL, 0));
+        drop(by);
+        let gone = error_of(its.again(READ, ALL, 0));
+        say!(
+            out,
+            "  {what}: {said}; again {going}, and with that handle closed {gone}"
+        )
+    }
+    let paper = with(PLAIN, Nothing);
+    let its = paper.holds(ONE, READ, ALL);
+    let moved = paper.moves(ONE, TWO, 0);
+    let again = error_of(its.again(READ, ALL, 0));
+    say!(out, "  it has another one: {moved}; again {again}")
 }
 
 fn opens(out: &mut Said) {
@@ -500,6 +624,23 @@ fn mistakes(out: &mut Said) {
     )
 }
 
+#[test]
+fn a_handle_opens_its_file_again_as_on_windows() {
+    let mut out = Said::default();
+    opens_again(&mut out);
+    out.is_what_these_say(
+        &part("the first one reads", "FindFirstFileW: "),
+        &But {
+            // There are only files and folders on paper. `changes.rs` in `carrick-nt` has asked about the others.
+            unchecked: &[
+                "NUL: 0",
+                "a pipe: its reader 231, its writer 231",
+                "an event: 6, no handle: 161",
+            ],
+            ..But::default()
+        },
+    )
+}
 #[test]
 fn what_others_have_open_counts_as_on_windows() {
     let mut out = Said::default();

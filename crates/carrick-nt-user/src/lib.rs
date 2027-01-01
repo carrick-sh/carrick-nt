@@ -86,7 +86,7 @@ pub use machine::{
 pub use missing::touches;
 pub use names::{fits_pattern, is_same_name, large_name};
 pub use object_name::ObjectName;
-pub use opening::Opening;
+pub use opening::{Opening, opens_again};
 pub use order::{Compare, Stands};
 pub use over::{StatusBlock, is_over};
 pub use own_data::{

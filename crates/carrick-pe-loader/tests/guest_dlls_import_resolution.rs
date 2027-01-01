@@ -369,6 +369,7 @@ fn test_guest_dlls_architecture_and_exports() {
             "QueueUserWorkItem",
             "RaiseException",
             "RaiseFailFastException",
+            "ReOpenFile",
             "ReadFile",
             "RegisterWaitForSingleObject",
             "ReleaseMutex",

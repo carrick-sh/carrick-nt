@@ -639,6 +639,8 @@ carrick_wire::mistakes! {
     AWriteOfNothingCounts => ["carrick-nt-user times::times_marks_and_lengths_change_as_on_windows" says "in line 28, `write 0 bytes: 0"];
     /// A program says -1 for a time, and its next write changes that.
     AHandleKeepsNoTime => ["carrick-nt-user times::times_marks_and_lengths_change_as_on_windows" says "in line 152, `  it reads 0 and writes 0:"];
+    /// `ReOpenFile` opens a folder.
+    AFolderOpensAgain => ["carrick-nt-user copies::a_handle_opens_its_file_again_as_on_windows" says "`a folder: 5, for a backup 5"];
     /// A handle says that a name goes at once, and then that it goes, and the name doesn't wait for the others.
     AnEarlierWordCounts => ["carrick-nt-user copies::a_handles_last_word_counts_as_on_windows" says "in line 5, `  at once, and by class 13 that it stays"];
     /// A file is emptied by a handle that only reads, beside somebody who reads it and lets nobody write.

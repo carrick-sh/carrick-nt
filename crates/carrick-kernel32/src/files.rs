@@ -8,16 +8,25 @@ use crate::{
 use carrick_nt_abi::{
     file::{FOLDER, READ_ONLY},
     FileFacts, FileRights, FileShares, FolderEntry, GuestVa, IoStatusBlock, Lists, NtHandle,
-    NtStatus, OpenOptions, Opens, Win32Error,
+    NtStatus, ObjectAttributes, OpenOptions, Opens, UnicodeString, Win32Error,
 };
 use carrick_nt_user::{
-    fits, fits_pattern, is_over, its_ending, may_lie_beside, names_no_folder, FileAsked, FileDone,
-    Opening, Spot, StatusBlock, Wants, WholePath, LIBRARIES_LIE_IN, LONGEST_PATH,
+    fits, fits_pattern, is_over, its_ending, may_lie_beside, names_no_folder, opens_again,
+    FileAsked, FileDone, Opening, Spot, StatusBlock, Wants, WholePath, LIBRARIES_LIE_IN,
+    LONGEST_PATH,
 };
 use core::sync::atomic::{fence, Ordering::Acquire};
 
 #[link(name = "ntdll", kind = "raw-dylib")]
 extern "system" {
+    fn NtOpenFile(
+        to: *mut NtHandle,
+        rights: u32,
+        what: *const ObjectAttributes,
+        block: *mut IoStatusBlock,
+        shares: u32,
+        options: u32,
+    ) -> NtStatus;
     fn carrick_flush(pipe: NtHandle) -> NtStatus;
     fn carrick_open_file(
         path: *const u16,
@@ -305,6 +314,39 @@ pub unsafe extern "system" fn CreateFileW(
         Ok(file)
     });
     marked(security, or_says(opened, NtHandle::INVALID))
+}
+/// Opens once more what this handle is for. The new handle has rights, shares and a place of its own. Nobody can change a file yet, so whoever wants to hears `ERROR_ACCESS_DENIED`.
+///
+/// Who calls it: libuv, for `fs.fchmod` (`fs__fchmod` in `deps/uv/src/win/fs.c` in Node v26.15.1).
+///
+/// Citations:
+/// - Microsoft Learn: ReOpenFile function
+///
+/// # Safety
+/// None of its arguments is a place in memory.
+#[no_mangle]
+pub unsafe extern "system" fn ReOpenFile(
+    file: NtHandle,
+    rights: u32,
+    shares: u32,
+    flags: u32,
+) -> NtHandle {
+    let opened = opens_again(rights, shares, flags).and_then(|asked| {
+        // A name without a letter below a file's handle is that file.
+        let no_name = UnicodeString::default();
+        let what = ObjectAttributes {
+            root_directory: file,
+            ..ObjectAttributes::with_name(GuestVa::new((&raw const no_name) as u64), 0)
+        };
+        let (mut its, mut block) = (NtHandle::NULL, IoStatusBlock::default());
+        let (rights, shares) = (asked.rights.as_u32(), asked.shares.as_u32());
+        let options = asked.options.as_u32();
+        done(NtOpenFile(
+            &mut its, rights, &what, &mut block, shares, options,
+        ))?;
+        Ok(its)
+    });
+    or_says(opened, NtHandle::INVALID)
 }
 /// `OVERLAPPED`. The kernel writes the first part of it as the answer to a read.
 ///

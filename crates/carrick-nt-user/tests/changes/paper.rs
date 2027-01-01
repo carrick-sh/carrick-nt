@@ -9,6 +9,7 @@ use carrick_nt_user::{
         self, Another, Begins, Below, By, ByThisName, Deletes, Event, Its, Keeps, Leaves, Mapped,
         Name, New, Old, Others, Renamed, Renames, SetTimes, Sets, Times, Unsaved, What,
     },
+    opens_again,
 };
 use std::{cell::RefCell, rc::Rc};
 
@@ -262,6 +263,10 @@ impl Sheet {
         if let Some(NameNr(at)) = way.name {
             self.names[at].is.opens()?
         }
+        self.comes_in(way, asked)
+    }
+    /// Whoever comes by a handle and not by a name doesn't ask what has become of that.
+    fn comes_in(&mut self, way: Way, asked: FileAsked) -> Result<(usize, FileDone), NtStatus> {
         let there = way.name.map(|name| {
             let its = &self.files[self.file_of(name).0];
             if its.is_folder {
@@ -771,6 +776,24 @@ impl Handle {
     }
     pub fn len(&self) -> u64 {
         self.file(|file| file.len.0)
+    }
+    /// `ReOpenFile`.
+    pub fn again(&self, rights: u32, shares: u32, flags: u32) -> Result<Handle, u32> {
+        let asked = opens_again(rights, shares, flags).map_err(Win32Error::as_u32)?;
+        let mut sheet = self.paper.0.borrow_mut();
+        let nr = sheet.opens[self.nr].name;
+        let its = sheet.name(nr);
+        let way = Way {
+            folder: its.folder,
+            letters: its.letters.clone(),
+            name: Some(nr),
+            is_a_folders: false,
+        };
+        let (nr, _) = sheet.comes_in(way, asked).map_err(error)?;
+        Ok(Handle {
+            paper: self.paper.clone(),
+            nr,
+        })
     }
     /// The error of a read.
     pub fn reads(&self) -> u32 {

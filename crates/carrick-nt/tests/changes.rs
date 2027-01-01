@@ -51,7 +51,7 @@ fn but_nobody_can(theirs: u64) -> u64 {
 }
 
 // Reads what to do from `C:\table`, 128 bytes each time: which call, two numbers for it, and two texts of 24 units. It says how the call has ended, and the last error, which was 77 before. Those
-// calls that want a handle have one of `C:\file.txt` that may read, or null, or an event, by a third number.
+// calls that want a handle have one of `C:\file.txt` that may read, or null, or an event, or the folder, by a third number.
 file!(
     asks_a_table,
     [
@@ -67,6 +67,7 @@ file!(
         59 "SetFileInformationByHandle",
         61 "SetFileTime",
         62 "CreateEventW",
+        63 "ReOpenFile",
     ],
     "sub rsp, 0x148",
     "mov ecx, -11",
@@ -85,6 +86,9 @@ file!(
     "xor r9d, r9d",
     "call qword ptr [rip + 62f]",
     "mov [rsp + 0x110], rax",
+    "lea rcx, [rip + 11f]",
+    "call 8f",
+    "mov [rsp + 0x118], rax",
     "2: mov rcx, r13",
     "lea rdx, [rsp + 0x80]",
     "mov r8d, 128",
@@ -112,6 +116,8 @@ file!(
     "je 4f",
     "cmp eax, 3",
     "je 5f",
+    "cmp eax, 4",
+    "je 22f",
     "call qword ptr [rip + 53f]",
     "jmp 21f",
     "3: xor r8d, r8d",
@@ -127,6 +133,14 @@ file!(
     "xor edx, edx",
     "xor r8d, r8d",
     "call qword ptr [rip + 61f]",
+    "jmp 21f",
+    // It's 0 if there is no handle. Each one stays open, and all of them share everything.
+    "22: mov edx, r8d",
+    "mov r8d, r9d",
+    "mov r9d, [rcx]",
+    "mov rcx, r15",
+    "call qword ptr [rip + 63f]",
+    "inc rax",
     "21: mov eax, eax",
     "mov [rsp + 0x50], rax",
     "call qword ptr [rip + 56f]",
@@ -141,13 +155,13 @@ file!(
     "jmp 2b",
     "6: call qword ptr [rip + 57f]",
     "ud2",
-    // Opens the file with this name to read it, and shares everything.
+    // Opens the file or the folder with this name to read it, and shares everything.
     "8: sub rsp, 0x48",
     "mov edx, 0x80000000",
     "mov r8d, 7",
     "xor r9d, r9d",
     "mov qword ptr [rsp + 0x20], 3",
-    "mov [rsp + 0x28], r9",
+    "mov qword ptr [rsp + 0x28], 0x02000000",
     "mov [rsp + 0x30], r9",
     "call qword ptr [rip + 50f]",
     "add rsp, 0x48",
@@ -155,6 +169,7 @@ file!(
     ".balign 2",
     "7: .word 'C', ':', 92, 't', 'a', 'b', 'l', 'e', 0",
     "9: .word 'C', ':', 92, 'f', 'i', 'l', 'e', '.', 't', 'x', 't', 0",
+    "11: .word 'C', ':', 92, 'f', 'o', 'l', 'd', 'e', 'r', 0",
 );
 /// One entry of that table.
 #[derive(Clone, Copy, Debug)]
@@ -170,6 +185,8 @@ enum Step<'a> {
     /// The same two, by this handle.
     SetsBy(By, u32, u32),
     WritesBy(By, u64),
+    /// `ReOpenFile` for this handle, with these rights, shares and flags.
+    Again(By, u32, u32, u32),
 }
 /// The handle.
 #[derive(Clone, Copy, Debug)]
@@ -177,6 +194,7 @@ enum By {
     Reader,
     Nobody,
     Event,
+    Folder,
 }
 use Step::*;
 fn text(its: &str) -> Vec<u8> {
@@ -193,6 +211,11 @@ impl Step<'_> {
             Sets(class, len) => return SetsBy(By::Reader, class, len).entry(),
             Writes(time) => return WritesBy(By::Reader, time).entry(),
             SetsBy(by, class, len) => ([2, class, len, by as u32], [text(""), text("")]),
+            Again(by, rights, shares, flags) => {
+                let mut first = bytes_of(&flags).to_vec();
+                first.resize(48, 0);
+                ([4, rights, shares, by as u32], [first, text("")])
+            }
             WritesBy(by, time) => {
                 let mut first = bytes_of(&time).to_vec();
                 first.resize(48, 0);
@@ -217,7 +240,7 @@ fn files() -> Folder {
     }
     files
 }
-/// The last error of each. All of them say no.
+/// The last error of each that says no, or 0.
 fn errors(machine: &Machine, steps: &[Step<'_>]) -> Vec<u64> {
     let mut files = files();
     let table: Vec<u8> = steps.iter().flat_map(|step| step.entry()).collect();
@@ -234,8 +257,9 @@ fn errors(machine: &Machine, steps: &[Step<'_>]) -> Vec<u64> {
     let answers = words.chunks(2).zip(steps);
     answers
         .map(|(both, step)| {
-            assert_eq!(both[0], 0, "{step:?} is a no");
-            both[1]
+            let is_open = both[0] != 0;
+            assert!(!is_open || matches!(step, Again(..)), "{step:?} is a no");
+            if is_open { 0 } else { both[1] }
         })
         .collect()
 }
@@ -394,6 +418,154 @@ fn a_handle_that_may_read_sets_no_time_as_on_windows() {
             (WritesBy(By::Nobody, 0), theirs[2]),
         ]);
         all_say(&machine, &wanted);
+        nothing_is_left(machine);
+    })
+}
+// Reads a byte of `C:\file.txt`, opens it once more by its handle, reads one there, and then one by the first handle again. It writes all three.
+file!(
+    reads_it_again,
+    [
+        50 "CreateFileW",
+        51 "ReadFile",
+        52 "WriteFile",
+        53 "ReOpenFile",
+        54 "GetStdHandle",
+        57 "ExitProcess",
+    ],
+    "sub rsp, 0x68",
+    "mov ecx, -11",
+    "call qword ptr [rip + 54f]",
+    "mov r12, rax",
+    "lea rcx, [rip + 9f]",
+    "mov edx, 0x80000000",
+    "mov r8d, 7",
+    "xor r9d, r9d",
+    "mov qword ptr [rsp + 0x20], 3",
+    "mov [rsp + 0x28], r9",
+    "mov [rsp + 0x30], r9",
+    "call qword ptr [rip + 50f]",
+    "mov r13, rax",
+    "mov rcx, r13",
+    "call 8f",
+    "mov rcx, r13",
+    "mov edx, 0x80000000",
+    "mov r8d, 7",
+    "xor r9d, r9d",
+    "call qword ptr [rip + 53f]",
+    "mov rcx, rax",
+    "call 8f",
+    "mov rcx, r13",
+    "call 8f",
+    "mov ecx, 77",
+    "call qword ptr [rip + 57f]",
+    "ud2",
+    // One byte from there to the output.
+    "8: sub rsp, 0x48",
+    "lea rdx, [rsp + 0x38]",
+    "mov r8d, 1",
+    "lea r9, [rsp + 0x30]",
+    "mov qword ptr [rsp + 0x20], 0",
+    "call qword ptr [rip + 51f]",
+    "mov rcx, r12",
+    "lea rdx, [rsp + 0x38]",
+    "mov r8d, [rsp + 0x30]",
+    "lea r9, [rsp + 0x30]",
+    "mov qword ptr [rsp + 0x20], 0",
+    "call qword ptr [rip + 52f]",
+    "add rsp, 0x48",
+    "ret",
+    ".balign 2",
+    "9: .word 'C', ':', 92, 'f', 'i', 'l', 'e', '.', 't', 'x', 't', 0",
+);
+#[test]
+fn a_handle_opens_its_file_again_as_on_windows() {
+    alone(|| {
+        let machine = machine(1);
+        let (read, write) = (0x8000_0000, 0x4000_0000);
+        let mut wanted = vec![];
+        let all = [
+            (read, "to read: "),
+            (0, "to nothing: "),
+            (write, "to write: "),
+            (read | write, "to read and write: "),
+            (0x80, "to read marks: "),
+            (0x100, "to write marks: "),
+            (0x1_0000, "to delete: "),
+        ];
+        let head = "a read-only file, and the first handle reads and shares all";
+        for (rights, question) in all {
+            let theirs = windows_says(COPIES, head, question);
+            // Nobody can change a file here or delete one, and nobody gets a handle for that.
+            let changes = rights & (write | 0x1_0100) != 0;
+            let theirs = if changes {
+                but_nobody_can(theirs)
+            } else {
+                theirs
+            };
+            wanted.push((Again(By::Reader, rights, 7, 0), theirs))
+        }
+        // `C:\file.txt` is open to read meanwhile, and shares it.
+        let question = "to read: 0; it reads `h`, writes 5; and if it shares nothing ";
+        let theirs = windows_says(COPIES, head, question);
+        wanted.push((Again(By::Reader, read, 0, 0), theirs));
+        let head = "flags, to read and all is shared";
+        for (flags, question) in [
+            (0, "none: "),
+            (0x0200_0000, "for a backup: "),
+            (0x4000_0000, "its calls go on: "),
+            (0x80, "the mark for none: "),
+            (1, "a mark: "),
+            (0x0100_0000, "the names of POSIX: "),
+            (0x0080_0000, "for a session: "),
+            (0x0020_0000, "the link itself: "),
+            (0x0010_0000, "nothing is fetched: "),
+            (0x0040_0000, "a flag without a name: "),
+        ] {
+            wanted.push((
+                Again(By::Reader, read, 7, flags),
+                windows_says(COPIES, head, question),
+            ))
+        }
+        // It would go with that handle, and nothing can go here.
+        let theirs = windows_says(COPIES, head, "it goes with its handle: ");
+        wanted.push((
+            Again(By::Reader, read, 7, 0x0400_0000),
+            but_nobody_can(theirs),
+        ));
+        let theirs = windows_lists(COPIES, "", "a share that nobody has: ");
+        let asked = [(read, 8), (0x0800_0000, 7)];
+        wanted.extend(zip(
+            asked.map(|(rights, shares)| Again(By::Reader, rights, shares, 0)),
+            theirs,
+        ));
+        let theirs = windows_lists(COPIES, "", "a folder: 5, for a backup ");
+        let asked = [(read, 0x0200_0000), (0x100, 0), (0x100, 0x0200_0000)];
+        wanted.extend(zip(
+            asked.map(|(rights, flags)| Again(By::Folder, rights, 7, flags)),
+            theirs,
+        ));
+        let theirs = windows_lists(COPIES, "", "an event: ");
+        wanted.extend(zip(
+            [By::Event, By::Nobody].map(|by| Again(by, read, 7, 0)),
+            theirs,
+        ));
+        all_say(&machine, &wanted);
+
+        let program = Program::with_files(reads_it_again(), &files()).expect("a program");
+        let told = Parameters {
+            command_line: "p".into(),
+            ..Parameters::default()
+        };
+        let output = run(&machine, program.launch(&told).expect("it can start"));
+        assert_eq!(output.end, DONE, "how the program ends");
+        // Each handle has a place of its own (`copy_rules.json`, where the file has `hello` in it).
+        assert!(
+            lines(COPIES)
+                .iter()
+                .any(|line| line
+                    == "ReOpenFile to read: 0; it reads `h`, and the first one then `e`")
+        );
+        assert_eq!(output.stdout.bytes, b"bby", "what the two have read");
         nothing_is_left(machine);
     })
 }
