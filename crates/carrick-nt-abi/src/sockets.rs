@@ -76,6 +76,32 @@ carrick_wire::record! {
         pub address: GuestVa,
         pub next: GuestVa,
     }
+    /// `WSAPROTOCOL_INFOW`: what a kind of sockets can do.
+    ///
+    /// Bare: numbers and bits for programs, as the page has them.
+    pub struct ProtocolRecord {
+        pub services: [u32; 4],
+        pub provider_flags: u32,
+        /// A GUID.
+        pub provider: [u32; 4],
+        pub entry: u32,
+        /// 1 is a protocol by itself.
+        pub chain_len: u32,
+        pub chain: [u32; 7],
+        pub version: u32,
+        pub family: u32,
+        pub longest_address: u32,
+        pub shortest_address: u32,
+        pub kind: u32,
+        pub protocol: u32,
+        pub protocol_more: u32,
+        pub byte_order: u32,
+        pub security: u32,
+        pub longest_message: u32,
+        pub reserved: u32,
+        /// In UTF-16 with a zero.
+        pub name: [u16; 256],
+    }
     /// `sockaddr_in`.
     pub struct SocketAddress4 {
         /// Bare: `AF_INET`.
@@ -112,7 +138,14 @@ impl SocketAddress6 {
     pub const FAMILY: u16 = 23;
 }
 
+const _: () = {
+    use carrick_wire::laid_out;
+    use core::mem::offset_of;
+    laid_out(size_of::<ProtocolRecord>() == 628 && offset_of!(ProtocolRecord, chain_len) == 40);
+    laid_out(offset_of!(ProtocolRecord, version) == 72 && offset_of!(ProtocolRecord, name) == 116);
+};
 /// What a socket remembers of what its program has asked for. The bits are our own: only our libraries and our kernel know them.
+#[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SocketOptions(u32);
 impl SocketOptions {

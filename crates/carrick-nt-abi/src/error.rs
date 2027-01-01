@@ -163,6 +163,10 @@ impl Win32Error {
     pub const SOCKETS_INVALID: Self = Self(10022);
     /// WSAESOCKTNOSUPPORT (10044): there are no sockets of this kind.
     pub const SOCKETS_NO_KIND: Self = Self(10044);
+    /// WSAENOPROTOOPT (10042): nobody knows this option of a socket.
+    pub const SOCKETS_NO_OPTION: Self = Self(10042);
+    /// WSAEPROTONOSUPPORT (10043): there is no such protocol, or this kind of sockets doesn't have it.
+    pub const SOCKETS_NO_PROTOCOL: Self = Self(10043);
     /// WSAEOPNOTSUPP (10045): this socket can't do that.
     pub const SOCKETS_UNWRITTEN: Self = Self(10045);
     /// WSAENOBUFS (10055): there is no room for it, or no port is left.

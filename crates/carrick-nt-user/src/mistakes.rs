@@ -637,6 +637,16 @@ carrick_wire::mistakes! {
     NobodyNeedsWsaStartup => ["carrick-nt-user a_machines_name_goes_out_whole" says "before WSAStartup"];
     /// A program has begun twice and ended once, and nobody finds a name for it any more.
     TheFirstEndIsTheLast => ["carrick-nt-user whoever_begins_twice_ends_twice" says "ended once"];
+    /// A program makes a socket before `WSAStartup`, and hears only that there are none.
+    ASocketNeedsNoBeginning => ["carrick-nt-user which_sockets_there_are" says "before WSAStartup"];
+    /// A program wants datagrams and gets a stream.
+    EverySocketIsAStream => ["carrick-nt-user which_sockets_there_are" says "datagrams"];
+    /// A program asks for a protocol that nobody has, and hears of one.
+    EveryProtocolIsListed => ["carrick-nt-user which_protocols_there_are" says "none that is there"];
+    /// libuv and Go hear that a socket is no handle, and take another way to their packets.
+    ASocketIsNoHandle => ["carrick-nt-user the_protocols_record_is_as_on_windows" says "services"];
+    /// A server wants its port alone, and hears that nobody knows such an option.
+    NobodyWantsAPortAlone => ["carrick-nt-user which_options_a_socket_has" says "SO_EXCLUSIVEADDRUSE"];
     /// A program names a socket before `WSAStartup`, and hears only that there is none.
     NoSocketComesBeforeNoBeginning => ["carrick-nt-user whoever_has_no_socket_hears_why" says "before WSAStartup"];
     /// There is room for the machine's name and not for its zero, and it goes out all the same.
