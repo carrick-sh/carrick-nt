@@ -256,6 +256,18 @@ pub enum NtServiceId {
     SetsSocket = 105,
     /// Our own: others may come to a socket from now on (`listen`). Its handle, and how many may stand in its queue.
     ListensSocket = 106,
+    /// Our own: as `ListensSocket`, and it listens. Its handle, and how many may stand in its queue. **No library of ours asks this or any of the next ones yet:** a server would listen and never hear of anybody.
+    BeginsToListen = 107,
+    /// Our own: connects a socket that has an address, or says at once why not. Its handle, where a [`SocketAddress4`](crate::SocketAddress4) is, and how many bytes that has.
+    ConnectsSocket = 108,
+    /// Our own: gives the first connection in a queue to a new socket, or says at once that there is none. The one that listens, and the new one.
+    AcceptsSocket = 109,
+    /// Our own: reads what has come to a socket, or says at once that nothing has. Its handle, where the bytes go, and how many at most. It gives back how many there were, and 0 is the end.
+    ReceivesFromSocket = 110,
+    /// Our own: sends what there is room for, or says at once that there is none. Its handle, where the bytes are, and how many. It gives back how many have gone.
+    SendsToSocket = 111,
+    /// Our own: a socket sends nothing more (`shutdown`). Its handle.
+    ShutsSocket = 112,
 }
 
 impl NtServiceId {
@@ -369,6 +381,12 @@ impl NtServiceId {
             104 => Some(Self::TellsSocket),
             105 => Some(Self::SetsSocket),
             106 => Some(Self::ListensSocket),
+            107 => Some(Self::BeginsToListen),
+            108 => Some(Self::ConnectsSocket),
+            109 => Some(Self::AcceptsSocket),
+            110 => Some(Self::ReceivesFromSocket),
+            111 => Some(Self::SendsToSocket),
+            112 => Some(Self::ShutsSocket),
             _ => None,
         }
     }
@@ -489,6 +507,12 @@ impl fmt::Debug for NtServiceId {
             Self::TellsSocket => write!(f, "TellsSocket (104)"),
             Self::SetsSocket => write!(f, "SetsSocket (105)"),
             Self::ListensSocket => write!(f, "ListensSocket (106)"),
+            Self::BeginsToListen => write!(f, "BeginsToListen (107)"),
+            Self::ConnectsSocket => write!(f, "ConnectsSocket (108)"),
+            Self::AcceptsSocket => write!(f, "AcceptsSocket (109)"),
+            Self::ReceivesFromSocket => write!(f, "ReceivesFromSocket (110)"),
+            Self::SendsToSocket => write!(f, "SendsToSocket (111)"),
+            Self::ShutsSocket => write!(f, "ShutsSocket (112)"),
         }
     }
 }
@@ -602,6 +626,12 @@ impl fmt::Display for NtServiceId {
             Self::TellsSocket => write!(f, "TellsSocket"),
             Self::SetsSocket => write!(f, "SetsSocket"),
             Self::ListensSocket => write!(f, "ListensSocket"),
+            Self::BeginsToListen => write!(f, "BeginsToListen"),
+            Self::ConnectsSocket => write!(f, "ConnectsSocket"),
+            Self::AcceptsSocket => write!(f, "AcceptsSocket"),
+            Self::ReceivesFromSocket => write!(f, "ReceivesFromSocket"),
+            Self::SendsToSocket => write!(f, "SendsToSocket"),
+            Self::ShutsSocket => write!(f, "ShutsSocket"),
         }
     }
 }

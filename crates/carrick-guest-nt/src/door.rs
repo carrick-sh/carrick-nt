@@ -174,7 +174,13 @@ where
             | NtServiceId::TellsSocketAddress
             | NtServiceId::TellsSocket
             | NtServiceId::SetsSocket
-            | NtServiceId::ListensSocket),
+            | NtServiceId::ListensSocket
+            | NtServiceId::BeginsToListen
+            | NtServiceId::ConnectsSocket
+            | NtServiceId::AcceptsSocket
+            | NtServiceId::ReceivesFromSocket
+            | NtServiceId::SendsToSocket
+            | NtServiceId::ShutsSocket),
         ) => sockets::asked(cx, me, call, which),
         Some(NtServiceId::TellsUse) => about::tell_use(cx, me, call),
         Some(NtServiceId::TellsHandle) => about::tell_handle(cx, me, call),
@@ -711,7 +717,7 @@ fn not_touched<S: Sys>(cx: &mut Cx<'_, S>, why: TouchError) -> Early {
         TouchError::NoMemory => out_of_memory(cx),
     }
 }
-fn not_sent<S: Sys>(cx: &mut Cx<'_, S>, why: StreamEnd) -> Early {
+pub(crate) fn not_sent<S: Sys>(cx: &mut Cx<'_, S>, why: StreamEnd) -> Early {
     match why {
         // `Stops::waits` has kept these.
         StreamEnd::Ended(Ended::Killed(_) | Ended::Attention(_) | Ended::TimedOut) => Early::Dying,

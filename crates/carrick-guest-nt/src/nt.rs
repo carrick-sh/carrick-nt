@@ -16,7 +16,7 @@ use crate::{
     programs::FoundRoom,
     regs::NtRegs,
     shares::Share,
-    sockets::{Nobody, Socket},
+    sockets::Socket,
     stops::{Question, Starts, Stops},
     tables::Tables,
     threads::{Busy, Ending, ItsMemory, Numbers, ThreadNr},
@@ -29,7 +29,7 @@ use carrick_arch::{Arch, UserVa};
 use carrick_files::{MemoryTrees, Node};
 use carrick_kernel::*;
 use carrick_mem::{Bytes, Pool, Pooled, Purse, Ref, Sys, TakeError, as_dyn};
-use carrick_net::Network;
+use carrick_net::{Faces, Listeners, Net, Ways};
 use carrick_nt_abi::{NtHandle, NtStatus, Opens};
 use carrick_nt_payload::Start;
 use carrick_nt_user::PriorityClass;
@@ -51,8 +51,11 @@ pub struct Nt<S: Sys> {
     pub(crate) jobs: Pool<Job<S>>,
     pub(crate) sockets: Pool<Socket<S>>,
     /// One for each container with a socket, and the same for the purses.
-    pub(crate) networks: Pool<Network<Nobody, S>>,
+    pub(crate) networks: Pool<Net<S>>,
     pub(crate) purses: Pool<Purse<S>>,
+    pub(crate) faces: Faces<S>,
+    pub(crate) listeners: Listeners<S>,
+    pub(crate) ways: Ways<S>,
     pub(crate) pipes: AllPipes<S>,
     pub(crate) files: Pool<File<S>>,
     pub(crate) shares: Pool<Share<S>>,
@@ -110,6 +113,9 @@ impl<S: Sys> Nt<S> {
             sockets: const { Pool::new::<S>() },
             networks: const { Pool::new::<S>() },
             purses: const { Pool::new::<S>() },
+            faces: Faces::default(),
+            listeners: Listeners::default(),
+            ways: Ways::default(),
             promised: const { Pool::new::<S>() },
             pipes,
             files: const { Pool::new::<S>() },
