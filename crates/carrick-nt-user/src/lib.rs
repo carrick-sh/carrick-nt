@@ -84,7 +84,7 @@ pub use machine::{
     place_of_user, processors,
 };
 pub use missing::touches;
-pub use names::{fits_pattern, is_same_name, large_name};
+pub use names::{fits_pattern, is_same_name, large_name, may_search};
 pub use object_name::ObjectName;
 pub use opening::{Opening, opens_again};
 pub use order::{Compare, Stands};

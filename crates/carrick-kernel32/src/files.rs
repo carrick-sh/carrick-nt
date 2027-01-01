@@ -11,9 +11,9 @@ use carrick_nt_abi::{
     NtStatus, ObjectAttributes, OpenOptions, Opens, UnicodeString, Win32Error,
 };
 use carrick_nt_user::{
-    fits, fits_pattern, is_over, its_ending, may_lie_beside, names_no_folder, opens_again,
-    FileAsked, FileDone, Opening, Spot, StatusBlock, Wants, WholePath, LIBRARIES_LIE_IN,
-    LONGEST_PATH,
+    fits, fits_pattern, is_over, its_ending, may_lie_beside, may_search, names_no_folder,
+    opens_again, FileAsked, FileDone, Opening, Spot, StatusBlock, Wants, WholePath,
+    LIBRARIES_LIE_IN, LONGEST_PATH,
 };
 use core::sync::atomic::{fence, Ordering::Acquire};
 
@@ -949,6 +949,30 @@ impl Search {
         }
     }
 }
+/// The same with more to say. Of that nothing changes what is found: nobody looks at the filter, short names there are none, and large letters count as small ones also if the program wants it otherwise
+/// (`copy_rules.json`).
+///
+/// Who calls it: `node.exe` v26.15.1 imports it. That is most likely for `fs.rmSync` and `fs.cpSync`, which go through folders with the library of C++. Nobody has read how that does it.
+///
+/// Citations:
+/// - Microsoft Learn: FindFirstFileExW function
+///
+/// # Safety
+/// As for [`FindFirstFileW`].
+#[no_mangle]
+pub unsafe extern "system" fn FindFirstFileExW(
+    name: *const u16,
+    level: i32,
+    to: *mut Found,
+    op: i32,
+    _filter: GuestVa,
+    flags: u32,
+) -> GuestVa {
+    if let Err(why) = may_search(level, op, flags) {
+        return or_says(Err(why), GuestVa::new(u64::MAX));
+    }
+    FindFirstFileW(name, to)
+}
 /// Citations:
 /// - Microsoft Learn: FindFirstFileW function
 ///
@@ -964,7 +988,13 @@ pub unsafe extern "system" fn FindFirstFileW(name: *const u16, to: *mut Found) -
                 None => (&below[..0], below),
             };
             if pattern.is_empty() {
-                return Err(Win32Error::FILE_NOT_FOUND);
+                // A backslash at the end is wrong behind a folder (`copy_rules.json`). Of the drive alone nobody has asked Windows.
+                let is_the_drive = below.is_empty();
+                return Err(if is_the_drive {
+                    Win32Error::FILE_NOT_FOUND
+                } else {
+                    Win32Error::INVALID_PARAMETER
+                });
             }
             let waits = OpenOptions::WAITS;
             let asked = FileAsked::to_open(FileRights::TO_READ, FileShares::ALL, waits);

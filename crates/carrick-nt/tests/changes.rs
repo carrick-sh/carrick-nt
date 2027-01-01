@@ -1,4 +1,4 @@
-//! What a program hears that wants to change a file, its name or its times. No file here can change yet, so where Windows does it the error is 5. Every other answer is that of `rename_rules.json`,
+//! What a program hears that wants to change a file, its name or its times, and what the last of these programs has asked besides: one more handle by a handle, and searches. No file here can change yet, so where Windows does it the error is 5. Every other answer is that of `rename_rules.json`,
 //! `time_rules.json` and `copy_rules.json`. Those programs make their own files, so they can't run here yet.
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 mod common;
@@ -23,8 +23,8 @@ fn lines(recorded: &str) -> Vec<String> {
     let lines = its.split("\\r\\n").map(|line| line.replace("\\\\", "\\"));
     lines.collect()
 }
-/// The numbers that stand behind this, in one line. `head` is the last line before it that has no spaces in front, or nothing if the line has none itself.
-fn windows_lists(recorded: &str, head: &str, question: &str) -> Vec<u64> {
+/// What stands behind this, in one line. `head` is the last line before it that has no spaces in front, or nothing if the line has none itself.
+fn windows_answers(recorded: &str, head: &str, question: &str) -> String {
     let all = lines(recorded);
     let from = if head.is_empty() {
         0
@@ -37,6 +37,11 @@ fn windows_lists(recorded: &str, head: &str, question: &str) -> Vec<u64> {
         .take_while(|line| head.is_empty() || line.starts_with(' '));
     let answer = its.find_map(|line| line.trim_start().strip_prefix(question));
     let answer = answer.unwrap_or_else(|| panic!("nobody has asked `{question}`"));
+    answer.to_owned()
+}
+/// The numbers in it.
+fn windows_lists(recorded: &str, head: &str, question: &str) -> Vec<u64> {
+    let answer = windows_answers(recorded, head, question);
     let numbers = answer.split(|its: char| !its.is_ascii_digit());
     let numbers = numbers.filter(|its| !its.is_empty());
     numbers.map(|its| its.parse().expect("a number")).collect()
@@ -566,6 +571,213 @@ fn a_handle_opens_its_file_again_as_on_windows() {
                     == "ReOpenFile to read: 0; it reads `h`, and the first one then `e`")
         );
         assert_eq!(output.stdout.bytes, b"bby", "what the two have read");
+        nothing_is_left(machine);
+    })
+}
+// Reads what to look for from `C:\table`, 128 bytes each time: 0 for `FindFirstFileW`, 1 for the other one and 2 for that with a filter, then a level, an operation, flags and the name. It writes four
+// numbers each time: files, folders, names that begin with a point, and the error.
+file!(
+    searches,
+    [
+        50 "CreateFileW",
+        51 "ReadFile",
+        52 "WriteFile",
+        53 "FindFirstFileExW",
+        54 "GetStdHandle",
+        55 "FindFirstFileW",
+        56 "GetLastError",
+        57 "ExitProcess",
+        58 "FindNextFileW",
+        59 "FindClose",
+    ],
+    "sub rsp, 0x448",
+    "mov ecx, -11",
+    "call qword ptr [rip + 54f]",
+    "mov r12, rax",
+    "lea rcx, [rip + 9f]",
+    "mov edx, 0x80000000",
+    "mov r8d, 7",
+    "xor r9d, r9d",
+    "mov qword ptr [rsp + 0x20], 3",
+    "mov [rsp + 0x28], r9",
+    "mov [rsp + 0x30], r9",
+    "call qword ptr [rip + 50f]",
+    "mov r13, rax",
+    "2: mov rcx, r13",
+    "lea rdx, [rsp + 0x80]",
+    "mov r8d, 128",
+    "lea r9, [rsp + 0x40]",
+    "mov qword ptr [rsp + 0x20], 0",
+    "call qword ptr [rip + 51f]",
+    "mov ecx, 77",
+    "cmp dword ptr [rsp + 0x40], 128",
+    "jne 6f",
+    "mov qword ptr [rsp + 0x60], 0",
+    "mov qword ptr [rsp + 0x68], 0",
+    "lea rcx, [rsp + 0x90]",
+    "mov eax, [rsp + 0x80]",
+    "test eax, eax",
+    "jz 3f",
+    // The filter is any place, or null.
+    "dec eax",
+    "jz 12f",
+    "lea rax, [rsp + 0x80]",
+    "12: mov [rsp + 0x20], rax",
+    "mov edx, [rsp + 0x84]",
+    "lea r8, [rsp + 0x100]",
+    "mov r9d, [rsp + 0x88]",
+    "mov eax, [rsp + 0x8c]",
+    "mov [rsp + 0x28], rax",
+    "call qword ptr [rip + 53f]",
+    "jmp 4f",
+    "3: lea rdx, [rsp + 0x100]",
+    "call qword ptr [rip + 55f]",
+    "4: mov rbx, rax",
+    "inc rax",
+    "jnz 5f",
+    "call qword ptr [rip + 56f]",
+    "mov [rsp + 0x6c], eax",
+    "jmp 7f",
+    // The name is 44 bytes behind the marks.
+    "5: mov eax, 2",
+    "cmp word ptr [rsp + 0x12c], '.'",
+    "je 8f",
+    "mov eax, [rsp + 0x100]",
+    "shr eax, 4",
+    "and eax, 1",
+    "8: inc dword ptr [rsp + 4 * rax + 0x60]",
+    "mov rcx, rbx",
+    "lea rdx, [rsp + 0x100]",
+    "call qword ptr [rip + 58f]",
+    "test eax, eax",
+    "jnz 5b",
+    "mov rcx, rbx",
+    "call qword ptr [rip + 59f]",
+    "7: mov rcx, r12",
+    "lea rdx, [rsp + 0x60]",
+    "mov r8d, 16",
+    "lea r9, [rsp + 0x40]",
+    "mov qword ptr [rsp + 0x20], 0",
+    "call qword ptr [rip + 52f]",
+    "jmp 2b",
+    "6: call qword ptr [rip + 57f]",
+    "ud2",
+    ".balign 2",
+    "9: .word 'C', ':', 92, 't', 'a', 'b', 'l', 'e', 0",
+);
+/// One entry for that: which call, a level, an operation, flags and a name.
+type Search<'a> = (u32, [i32; 2], u32, &'a str);
+/// Files, folders, points and the error, as the recording says them.
+fn found(answer: &str) -> [u32; 4] {
+    let numbers = answer.split(|its: char| !its.is_ascii_digit());
+    let numbers = numbers.filter(|its| !its.is_empty());
+    let numbers: Vec<u32> = numbers.map(|its| its.parse().expect("a number")).collect();
+    match numbers[..] {
+        [error] if answer.starts_with("error") => [0, 0, 0, error],
+        [files, folders, points] => [files, folders, points, 0],
+        _ => panic!("`{answer}` is no answer"),
+    }
+}
+#[test]
+fn a_search_finds_and_refuses_as_on_windows() {
+    alone(|| {
+        let machine = machine(1);
+        let everything = r"place\*";
+        let says = |head: &str, question: &str| windows_answers(COPIES, head, question);
+        let mut wanted: Vec<(Search<'_>, [u32; 4])> = vec![
+            (
+                (0, [0; 2], 0, everything),
+                found(&says("", "FindFirstFileW: ")),
+            ),
+            (
+                (2, [0; 2], 0, everything),
+                found(&says("", "with a filter: ")),
+            ),
+        ];
+        let head = "FindFirstFileExW with which level, operation and flags";
+        for (level, op, flags) in [
+            (0, 0, 0),
+            (1, 0, 0),
+            (2, 0, 0),
+            (-1, 0, 0),
+            (0, 1, 0),
+            (0, 2, 0),
+            (0, 3, 0),
+            (0, -1, 0),
+            (0, 0, 1),
+            (0, 0, 2),
+            (0, 0, 4),
+            (0, 0, 7),
+            (0, 0, 8),
+            (0, 0, 0x10),
+            (1, 1, 2),
+        ] {
+            let theirs = says(head, &format!("{level}, {op}, {flags:#x}: "));
+            wanted.push(((1, [level, op], flags, everything), found(&theirs)))
+        }
+        let head = "names, by FindFirstFileW and by FindFirstFileExW with 1, 0, 0x0";
+        for (name, question) in [
+            ("one", "a file: "),
+            ("place", "a folder: "),
+            ("ONE", "a file in large letters: "),
+            (r"place\", "a folder and a backslash: "),
+            (r"one\*", "in a file: "),
+            ("two", "nothing: "),
+            (r"place\n*", "nothing that fits: "),
+            (r"nowhere\*", "in no folder: "),
+            ("", "no name: "),
+            ("a?b|c", "a wrong letter: "),
+            (r"*\in", "a star in the folder: "),
+        ] {
+            let theirs = says(head, question);
+            let (old, new) = theirs.split_once("; ").expect("two answers");
+            wanted.push(((0, [0; 2], 0, name), found(old)));
+            wanted.push(((1, [1, 0], 0, name), found(new)))
+        }
+        let theirs = says("", "in large letters, and they count (0x1): ");
+        wanted.push(((1, [1, 0], 1, "ONE"), found(&theirs)));
+        let question = "a level and no such folder: error ";
+        let theirs = windows_lists(COPIES, "two mistakes at once", question);
+        for ((how, flags), error) in zip([([2, 0], 0), ([0, 3], 0), ([0, 0], 8)], theirs) {
+            let error = error.try_into().expect("an error");
+            wanted.push(((1, how, flags, r"nowhere\two"), [0, 0, 0, error]))
+        }
+
+        let table = wanted
+            .iter()
+            .flat_map(|((which, [level, op], flags, name), _)| {
+                let mut its =
+                    bytes_of(&[*which, level.cast_unsigned(), op.cast_unsigned(), *flags]).to_vec();
+                its.extend(text(name));
+                its.resize(128, 0);
+                its
+            });
+        let table: Vec<u8> = table.collect();
+        let mut files = Folder::default();
+        for (path, bytes) in [
+            ("one", b"hello".as_slice()),
+            (r"place/in", b"hello"),
+            ("place/below/it", b""),
+        ] {
+            files.file(path, bytes).expect("a name");
+        }
+        files.file("table", table).expect("a name");
+        let program = Program::with_files(searches(), &files).expect("a program");
+        let told = Parameters {
+            command_line: "p".into(),
+            ..Parameters::default()
+        };
+        let output = run(&machine, program.launch(&told).expect("it can start"));
+        assert_eq!(output.end, DONE, "how the program ends");
+        let number = |its: &[u8]| u32::from_le_bytes(its.try_into().expect("four bytes"));
+        let words: Vec<u32> = output.stdout.bytes.chunks(4).map(number).collect();
+        assert_eq!(words.len(), 4 * wanted.len(), "an answer for each");
+        for ((asked, theirs), ours) in wanted.iter().zip(words.chunks(4)) {
+            assert_eq!(
+                ours, theirs,
+                "files, folders, points and the error: {asked:?}"
+            )
+        }
         nothing_is_left(machine);
     })
 }
