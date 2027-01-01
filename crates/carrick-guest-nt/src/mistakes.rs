@@ -785,6 +785,8 @@ carrick_wire::mistakes! {
     ASocketCountsForNobody => ["carrick-nt each_kind_of_record_has_a_limit" says "so many sockets fit"];
     /// The same for ports.
     ATakenPortCountsForNobody => ["carrick-nt a_taken_port_counts_too" says "so many bound sockets fit"];
+    /// One thread binds a socket, and another one asks where it is. The socket says that it's bound, and has no address yet.
+    ASocketIsBoundBeforeItHasAnAddress => ["carrick-guest-nt sockets::model::a_question_for_the_address_beside_a_bind" says "a socket with an address knows it"];
     /// A program listens, and wants a longer queue after that. Nobody hears it.
     ASecondListenChangesNothing => ["carrick-nt a_queue_has_a_length" says "a longer queue"];
     /// The last handle of a listener goes while another thread is in a call of it, and the port stays taken for as long as that takes.

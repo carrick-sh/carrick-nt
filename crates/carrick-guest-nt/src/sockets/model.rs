@@ -51,7 +51,10 @@ impl Claims for Thread<'_> {
     fn claims(&mut self, _: Wish) -> Result<Bound<Model>, Win32Error> {
         let is_free = (self.its.table.lock().expect("nobody fails")).insert(self.wants);
         is_free
-            .then_some((ItsClaim(self.wants), self.wants))
+            .then_some(Bound {
+                claim: ItsClaim(self.wants),
+                address: self.wants,
+            })
             .ok_or(Win32Error::SOCKETS_ADDRESS_IN_USE)
     }
 }
@@ -286,5 +289,18 @@ fn a_close_beside_a_connect() {
         other.join().expect("it closes");
         assert!([Ok(()), Err(No::Closed)].contains(&done), "{done:?}");
         assert_eq!(its.ports(), NOBODY, "a closed socket has a port")
+    })
+}
+/// One thread binds the socket, and the other one asks where it is, before the bind is over or after it.
+#[test]
+fn a_question_for_the_address_beside_a_bind() {
+    loom::model(|| {
+        let its = Shared::with_handles(1);
+        let other = its.clone();
+        let other = thread::spawn(move || other.itself().with(|its| its.knows().copied()));
+        assert_eq!(its.binds(1), Ok(()), "nobody else binds it");
+        let said = other.join().expect("it asks");
+        assert!([Ok(1), Err(AGAIN)].contains(&said), "{said:?}");
+        its.closes()
     })
 }

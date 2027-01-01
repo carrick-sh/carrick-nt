@@ -125,22 +125,36 @@ pub(crate) trait Parts {
     /// One end of a connection.
     type Joined;
 }
+/// A claim, and what the socket knows of its address. Nobody has one of them without the other, so whoever asks for the address never comes between the two.
+pub(crate) struct Bound<P: Parts> {
+    claim: P::Claim,
+    address: P::Address,
+}
 /// What goes with the last handle.
 pub(crate) enum Has<P: Parts> {
     Nothing,
-    Port(P::Claim),
-    Listens(P::Listening),
-    /// The claim is that of its bind. One that an accept has given to this socket has none: others can have the address once the listener has gone ([`Meets::Accepted`]).
-    Joined(P::Joined, Option<P::Claim>),
+    Port(Bound<P>),
+    /// Whoever listens has the claim.
+    Listens(P::Listening, P::Address),
+    /// The port is that of its bind. One that an accept has given to this socket has none: others can have the address once the listener has gone ([`Meets::Accepted`]).
+    Joined(P::Joined, Option<Bound<P>>),
+}
+impl<P: Parts> Has<P> {
+    fn address(&self) -> Option<&P::Address> {
+        match self {
+            Has::Port(its) | Has::Joined(_, Some(its)) => Some(&its.address),
+            Has::Listens(_, address) => Some(address),
+            Has::Nothing | Has::Joined(_, None) => None,
+        }
+    }
 }
 /// What is in a socket.
 pub(crate) struct Inside<P: Parts> {
     handles: HandleCount,
     stands: Stands,
     options: SocketOptions,
-    /// Nothing, as soon as its last handle has gone.
+    /// It always fits to `stands`, and is nothing as soon as the last handle has gone.
     has: Has<P>,
-    address: Option<P::Address>,
 }
 /// How a `listen` begins.
 enum Begins<P: Parts> {
@@ -156,7 +170,6 @@ impl<P: Parts> Inside<P> {
             stands: Stands::New,
             options: SocketOptions::NONE,
             has: Has::Nothing,
-            address: None,
         }
     }
     fn is_there(&self) -> Result<(), No> {
@@ -180,42 +193,69 @@ impl<P: Parts> Inside<P> {
         self.stands.binds(family)?;
         Ok(self.wish())
     }
-    /// Something new comes, and whoever brings it gets back what was there. If the last handle has gone meanwhile, that one gets its own back as an error.
-    fn gets(&mut self, new: Has<P>, stands: Stands) -> Result<Has<P>, Has<P>> {
+    /// `getsockname`. Nobody who asks has the turn.
+    fn knows(&self) -> Result<&P::Address, No> {
+        self.is_there()?;
+        self.stands.knows_its_address()?;
+        let address = self.has.address();
+        Ok(must(address, "a socket with an address knows it"))
+    }
+    /// It gets a port. If the last handle has gone meanwhile, whoever brings that has it back.
+    fn gets(&mut self, port: Bound<P>) -> Result<(), Bound<P>> {
         if self.is_there().is_err() && !wrong!(NobodyLooksForAClose) {
-            return Err(new);
+            return Err(port);
         }
-        self.stands = stands;
-        Ok(replace(&mut self.has, new))
+        self.stands = Stands::Bound;
+        match replace(&mut self.has, Has::Port(port)) {
+            Has::Nothing => Ok(()),
+            Has::Port(_) | Has::Listens(..) | Has::Joined(..) => stop("a socket has two addresses"),
+        }
     }
     /// A `listen` begins. It has the turn. From this hold on a close finds `new`, and no claim.
     fn begins_to_listen(&mut self, new: &P::Listening) -> Result<Begins<P>, No> {
         self.is_there()?;
         let stands = self.stands.listens()?;
         match replace(&mut self.has, Has::Nothing) {
-            Has::Port(claim) => {
-                self.has = Has::Listens(new.clone());
+            Has::Port(Bound { claim, address }) => {
+                self.has = Has::Listens(new.clone(), address);
                 self.stands = stands;
                 Ok(Begins::Anew(claim))
             }
-            Has::Listens(its) => {
-                self.has = Has::Listens(its.clone());
+            Has::Listens(its, address) => {
+                self.has = Has::Listens(its.clone(), address);
                 Ok(Begins::Again(its))
             }
             Has::Nothing | Has::Joined(..) => stop("a socket that may listen has a port"),
         }
     }
-    /// A connect is over. Its claim stays where it is.
-    fn is_joined(&mut self, its: P::Joined) -> Result<(), P::Joined> {
+    /// A `listen` has come to nothing, and its claim comes back. Whoever calls this drops what has never listened, after the hold.
+    fn doesnt_listen(&mut self, claim: P::Claim) -> Result<P::Listening, P::Claim> {
+        if self.is_there().is_err() && !wrong!(NobodyLooksForAClose) {
+            return Err(claim);
+        }
+        match replace(&mut self.has, Has::Nothing) {
+            Has::Listens(its, address) => {
+                self.has = Has::Port(Bound { claim, address });
+                self.stands = Stands::Bound;
+                Ok(its)
+            }
+            Has::Nothing | Has::Port(_) | Has::Joined(..) => {
+                stop("a `listen` comes to nothing, and nobody has begun one")
+            }
+        }
+    }
+    /// A connect or an accept is over. A port of the socket's own stays where it is.
+    fn is_joined(&mut self, its: P::Joined, stands: Stands) -> Result<(), P::Joined> {
         if self.is_there().is_err() && !wrong!(NobodyLooksForAClose) {
             return Err(its);
         }
-        let claim = match replace(&mut self.has, Has::Nothing) {
-            Has::Port(claim) => Some(claim),
+        let port = match replace(&mut self.has, Has::Nothing) {
+            Has::Port(port) => Some(port),
             Has::Nothing => None,
-            Has::Listens(_) | Has::Joined(..) => stop("a socket that connects is something else"),
+            Has::Listens(..) | Has::Joined(..) => stop("a socket that connects is something else"),
         };
-        self.has = Has::Joined(its, claim);
+        self.has = Has::Joined(its, port);
+        self.stands = stands;
         Ok(())
     }
     /// For each handle that has gone. With the last one goes all that it has.
@@ -263,8 +303,6 @@ pub(crate) trait Holds {
 pub(crate) trait Claims: Holds {
     fn claims(&mut self, wish: Wish) -> Result<Bound<Self::Its>, Win32Error>;
 }
-/// A claim, and what the socket knows of it.
-type Bound<P> = (<P as Parts>::Claim, <P as Parts>::Address);
 /// The same for a `listen`. Each of these is more than one hold, and has none as it begins.
 pub(crate) trait ListensThere: Holds {
     fn listens(
@@ -285,21 +323,16 @@ pub(crate) enum Listened<C> {
 /// A socket gets an address. **Whoever calls this has the socket's turn,** and so does whoever calls one of the next two.
 pub(crate) fn binds<H: Claims>(its: &mut H, family: Family) -> Result<(), No> {
     let wish = its.with(|its| its.may_bind(family))?;
-    let (claim, address) = its.claims(wish)?;
-    has_a_port(its, claim)?;
-    its.with(|its| its.address = Some(address));
-    Ok(())
-}
-/// Its claim comes, or comes back. What was there goes after the hold.
-fn has_a_port<H: Holds>(its: &mut H, claim: <H::Its as Parts>::Claim) -> Result<(), No> {
-    match its.with(|its| its.gets(Has::Port(claim), Stands::Bound)) {
-        Ok(Has::Nothing | Has::Listens(_)) => Ok(()),
-        Ok(Has::Port(_) | Has::Joined(..)) => stop("a socket has two addresses"),
-        Err(Has::Port(claim)) => {
-            its.closes(claim);
+    let port = its.claims(wish)?;
+    if wrong!(ASocketIsBoundBeforeItHasAnAddress) {
+        its.with(|its| its.stands = Stands::Bound)
+    }
+    match its.with(|its| its.gets(port)) {
+        Ok(()) => Ok(()),
+        Err(port) => {
+            its.closes(port.claim);
             Err(No::Closed)
         }
-        Err(Has::Nothing | Has::Listens(_) | Has::Joined(..)) => stop("it's what was brought"),
     }
 }
 /// Others can come to a socket, or more or fewer of them than before. `new` is for the first time.
@@ -319,10 +352,13 @@ pub(crate) fn listens<H: ListensThere>(
     match its.listens(new, claim) {
         Listened::Well => Ok(()),
         Listened::Closed => Err(No::Closed),
-        Listened::Taken(claim) => {
-            has_a_port(its, claim)?;
-            Err(Win32Error::SOCKETS_ADDRESS_IN_USE.into())
-        }
+        Listened::Taken(claim) => match its.with(|its| its.doesnt_listen(claim)) {
+            Ok(_) => Err(Win32Error::SOCKETS_ADDRESS_IN_USE.into()),
+            Err(claim) => {
+                its.closes(claim);
+                Err(No::Closed)
+            }
+        },
     }
 }
 /// A socket gets its end of a connection: `may` looks whether it can have one, `comes` brings it, and the socket stands so afterwards. If its last handle has gone meanwhile, nobody is at that end.
@@ -337,30 +373,26 @@ pub(crate) fn connects<H: Holds, E: From<No>>(
         may(its)
     })?;
     let joined = comes(its)?;
-    let end = its.with(|its| {
-        its.is_joined(joined)?;
-        its.stands = stands;
-        Ok(())
-    });
+    let end = its.with(|its| its.is_joined(joined, stands));
     end.map_err(|_: <H::Its as Parts>::Joined| No::Closed.into())
 }
 /// A handle has gone. If nobody can come to the socket any more, the caller gets whoever listened, and ends that.
 pub(crate) fn goes<H: Holds>(its: &mut H) -> Option<<H::Its as Parts>::Listening> {
     match its.with(Inside::one_less) {
         Has::Nothing => {}
-        Has::Port(claim) => its.closes(claim),
-        Has::Listens(its) => return Some(its),
-        Has::Joined(end, claim) => {
+        Has::Port(port) => its.closes(port.claim),
+        Has::Listens(its, _) => return Some(its),
+        Has::Joined(end, port) => {
             drop(end);
-            if let Some(claim) = claim {
-                its.closes(claim)
+            if let Some(port) = port {
+                its.closes(port.claim)
             }
         }
     }
     None
 }
 
-/// Where a socket is, and the record of that. It counts as long as the socket, which goes right after its port.
+/// Where a socket is, and the record of that. It counts for as long as the socket has a handle.
 pub(crate) struct Address<S: Sys> {
     end: End,
     _taken: Taken<S>,
@@ -466,7 +498,7 @@ impl<S: Sys, L: Level, B> Holds for Here<'_, '_, S, L, B> {
     }
 }
 impl<S: Sys, L: Level> Claims for Here<'_, '_, S, L, Option<Brings<S>>> {
-    fn claims(&mut self, wish: Wish) -> Result<(ItsClaim<S>, Address<S>), Win32Error> {
+    fn claims(&mut self, wish: Wish) -> Result<Bound<Socket<S>>, Win32Error> {
         let its = must(self.brings.take(), "a bind brings its memory");
         let (host, which) = its.to;
         let lets = lets(wish);
@@ -477,7 +509,7 @@ impl<S: Sys, L: Level> Claims for Here<'_, '_, S, L, Option<Brings<S>>> {
                     end: claim.end(),
                     _taken: its.taken,
                 };
-                Ok((claim, address))
+                Ok(Bound { claim, address })
             }
             // "WSAENOBUFS: not enough ephemeral ports allocated for the bind" (`bind`).
             Err(NoPort::NoneLeft) => Err(Win32Error::SOCKETS_NO_ROOM),
@@ -651,12 +683,7 @@ where
 {
     let [handle, ..] = call.first.map(NtHandle::from_raw);
     let socket = me.process.socket(&mut cx.at, handle)?;
-    let end = (socket.inside).with(&mut cx.at, |its, _| {
-        its.is_there()?;
-        its.stands.knows_its_address()?;
-        let address = must(its.address.as_ref(), "a socket with an address knows it");
-        Ok::<_, No>(address.end)
-    })?;
+    let end = (socket.inside).with(&mut cx.at, |its, _| its.knows().map(|its| its.end))?;
     let carrick_net::IpAddr::V4(ip) = end.ip else {
         return Err(Early::Unwritten);
     };

@@ -24,7 +24,7 @@ use carrick_nt_abi::{NtHandle, NtStatus, Win32Error};
 use carrick_nt_user::socket_rules::{
     self as rules, Ends, Finds, Going, Heard, Left, Reads, Side, Stands, Wish,
 };
-use carrick_sync::{Ended, MayAllocate, Until};
+use carrick_sync::{At, Ended, MayAllocate, Until};
 use carrick_wire::{low_half, must, stop, wrong};
 
 /// Somebody who listens, and how many its program wants in the queue.
@@ -94,7 +94,7 @@ where
     let may = |its: &mut Inside<Socket<S>>| Ok(its.stands.connects()?);
     let goes = |here: &mut Here<'_, '_, S, _, ()>| {
         let to = to.ok_or_else(|| ends(Ends::NoSuchAddress))?;
-        let from = here.with(|its| its.address.as_ref().map(|its| its.end));
+        let from = here.with(|its| its.has.address().map(|its| its.end));
         let from = must(from, "a bound socket knows its address");
         let its = carrick_net::connects(
             &net.ports,
@@ -144,7 +144,7 @@ where
     let (stands, listening) = (listener.inside).with(&mut cx.at, |its, _| {
         its.is_there()?;
         let listening = match &its.has {
-            Has::Listens(its) => Some(its.clone()),
+            Has::Listens(its, _) => Some(its.clone()),
             Has::Nothing | Has::Port(_) | Has::Joined(..) => None,
         };
         Ok::<_, No>((its.stands, listening))
@@ -152,19 +152,7 @@ where
     let may = |its: &mut Inside<Socket<S>>| Ok(stands.accepts(its.stands)?);
     let comes = |here: &mut Here<'_, '_, S, _, ()>| {
         let listening = must(listening, "whoever listens has a listener");
-        match listening.accepts_at_once(here.at) {
-            Ok(Some(its)) => Ok(its.end),
-            Ok(None) => Err(No::Because(Win32Error::SOCKETS_WOULD_WAIT)),
-            // Its last handle has gone since.
-            Err(NoWay::Stopped) => Err(No::Closed),
-            Err(
-                NoWay::Already(_)
-                | NoWay::NobodyListens
-                | NoWay::Full
-                | NoWay::Ended(_)
-                | NoWay::OutOfMemory(_),
-            ) => stop("an accept that doesn't wait hears of nothing else"),
-        }
+        first_of(here.at, &listener, &listening)
     };
     let done = into.in_its_turn(cx, me, |at| {
         let (socket, brings) = (&*into, ());
@@ -176,6 +164,30 @@ where
         )
     })?;
     Ok(done?)
+}
+
+/// The first one in the queue of this socket.
+pub(super) fn first_of<S: Sys, L: MayAllocate>(
+    at: &mut At<'_, L>,
+    listener: &Socket<S>,
+    its: &Listening<S>,
+) -> Result<Ref<Connected<S>>, No> {
+    match its.accepts_at_once(at) {
+        Ok(Some(its)) => Ok(its.end),
+        Ok(None) => Err(No::Because(Win32Error::SOCKETS_WOULD_WAIT)),
+        // Its last handle has gone. Or another thread is in the middle of its `listen`, and then this hears what it would have heard before that.
+        Err(NoWay::Stopped) => {
+            listener.inside.with(at, |its, _| its.is_there())?;
+            Err(No::Because(Win32Error::SOCKETS_INVALID))
+        }
+        Err(
+            NoWay::Already(_)
+            | NoWay::NobodyListens
+            | NoWay::Full
+            | NoWay::Ended(_)
+            | NoWay::OutOfMemory(_),
+        ) => stop("an accept that doesn't wait hears of nothing else"),
+    }
 }
 
 /// A socket's end of a connection.
@@ -190,7 +202,7 @@ fn joined<S: Sys>(
         match &its.has {
             Has::Joined(end, _) => Ok(end.clone()),
             // "The socket is not connected" (`WSARecv`).
-            Has::Nothing | Has::Port(_) | Has::Listens(_) => {
+            Has::Nothing | Has::Port(_) | Has::Listens(..) => {
                 Err(No::Because(Win32Error::SOCKETS_NOT_CONNECTED))
             }
         }

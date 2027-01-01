@@ -32,6 +32,28 @@ impl Claims for Meanwhile<'_, '_> {
         Ok(its)
     }
 }
+/// The same for a `listen`: another thread wants the first one of the queue before anybody can come.
+struct AcceptsMeanwhile<'a, 'c>(Here<'a, 'c, S, Top, Most>);
+impl Holds for AcceptsMeanwhile<'_, '_> {
+    type Its = Socket<S>;
+    fn with<R>(&mut self, run: impl FnOnce(&mut Inside<Socket<S>>) -> R) -> R {
+        self.0.with(run)
+    }
+    fn closes(&mut self, claim: ItsClaim<S>) {
+        self.0.closes(claim)
+    }
+}
+impl ListensThere for AcceptsMeanwhile<'_, '_> {
+    fn listens(&mut self, its: &Ref<Listening<S>>, claim: ItsClaim<S>) -> Listened<ItsClaim<S>> {
+        let early = connected::first_of(self.0.at, self.0.socket, its);
+        let why = No::Because(Win32Error::SOCKETS_INVALID);
+        assert_eq!(early.err(), Some(why), "an accept before anybody listens");
+        self.0.listens(its, claim)
+    }
+    fn has_another_length(&mut self, its: &Ref<Listening<S>>) {
+        self.0.has_another_length(its)
+    }
+}
 struct Sockets(Nt<S>);
 impl Sockets {
     fn socket(
@@ -65,10 +87,15 @@ impl Sockets {
             assert_eq!(done, Ok(()), "a closed listener has its port");
             if nth == 0 {
                 let (at, brings) = (&mut cx.at, most);
-                let done = listens(&mut Here { socket, at, brings }, &its);
+                let here = Here { socket, at, brings };
+                let done = listens(&mut AcceptsMeanwhile(here), &its);
                 assert_eq!(done, Ok(()), "nobody else listens")
             }
-            socket.one_less(&mut cx.at)
+            socket.one_less(&mut cx.at);
+            if nth == 0 {
+                let late = connected::first_of(&mut cx.at, socket, &its);
+                assert_eq!(late.err(), Some(No::Closed), "an accept after the close")
+            }
         }
         drop(its);
         DONE.fetch_add(1, SeqCst);
