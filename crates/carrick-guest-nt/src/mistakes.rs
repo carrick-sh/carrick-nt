@@ -216,6 +216,12 @@ carrick_wire::mistakes! {
     AThreadIsAtNoAddress => ["carrick-nt a_thread_is_at_an_address_that_can_be" says "the upper bits are like the highest one below them"];
     /// `VirtualFree` takes the pages, and the region stays in the process's list.
     ARegionStays => ["carrick-nt a_region_comes_and_goes" says "a region has addresses that nobody has mapped"];
+    /// Our `ntdll` gives back a library's memory, and hears yes, and the memory stays.
+    ALateLibraryStays => ["carrick-nt a_library_that_goes_takes_all_with_it" says "rounds that are left"];
+    /// Whoever can say where an image begins can take it away, also the program's own.
+    AnyImageCanGo => ["carrick-nt only_a_late_library_goes" says "an image that was there from the start"];
+    /// `VirtualQuery` says of a late library that it's the program's own memory.
+    ALateLibraryIsOwnMemory => ["carrick-nt a_late_library_is_an_image" says "whose memory it is"];
     /// A region's pages are there, and the process's list doesn't have it.
     ARegionIsForgotten => ["carrick-nt a_region_comes_and_goes" says "a mapping isn't in one region"];
     /// Two regions side by side have the same mark, and the core makes one mapping of them.

@@ -59,7 +59,7 @@ pub use exports::{
 pub use headers::{
     DataDirectory, DosHeader, OptionalHeader64, PeHeaders, SectionHeader, Wanted,
     IMAGE_DOS_SIGNATURE, IMAGE_FILE_MACHINE_AMD64, IMAGE_NT_OPTIONAL_HDR64_MAGIC,
-    IMAGE_NT_SIGNATURE, IMAGE_SUBSYSTEM_WINDOWS_CUI,
+    IMAGE_NT_SIGNATURE, IMAGE_SUBSYSTEM_WINDOWS_CUI, MOST_HEADS,
 };
 pub use imports::{
     parse_all_imports, parse_and_resolve_imports, parse_delay_import_directory,
@@ -70,7 +70,7 @@ pub use library::{file_name, library_heads, BadLibrary, RUNTIME};
 pub use limits::{Left, Limit};
 pub use mapper::PeLoader;
 pub use plan::{
-    FileRange, ImportBinding, MappedRegion, MappingPlan, PageProtection, VirtualAddress,
+    FileRange, ImportBinding, InPlace, MappedRegion, MappingPlan, PageProtection, VirtualAddress,
     VirtualRange,
 };
 pub use relocations::{Places, Relocations};

@@ -26,7 +26,41 @@ pub struct Relocations<'f> {
     /// So many zeros follow in memory that the file doesn't have. They can only fill up a block.
     zeros: usize,
 }
+/// Where a table of [`Relocations`] lies, for a file whose bytes are in their places.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct TableLies {
+    at: Rva,
+    len: usize,
+    zeros: usize,
+}
+impl TableLies {
+    /// Bare: a count of bytes, from where the file begins to behind the table.
+    pub(crate) fn end(self) -> usize {
+        (self.at.0 as usize).saturating_add(self.len)
+    }
+    /// What lies before the table, the table, and what lies behind it.
+    ///
+    /// Bare: all of the file, as it lies in memory.
+    pub(crate) fn divides(
+        self,
+        memory: &mut [u8],
+    ) -> Option<(&mut [u8], Relocations<'_>, &mut [u8])> {
+        let (before, rest) = memory.split_at_mut_checked(self.at.0 as usize)?;
+        let (table, behind) = rest.split_at_mut_checked(self.len)?;
+        let list = Relocations {
+            at: self.at,
+            table,
+            zeros: self.zeros,
+        };
+        Some((before, list, behind))
+    }
+}
 impl<'f> Relocations<'f> {
+    pub(crate) fn lies(&self) -> TableLies {
+        let Relocations { at, table, zeros } = *self;
+        let len = table.len();
+        TableLies { at, len, zeros }
+    }
     /// For a program that lies where it wants to. Nobody looks into the table then, not even whether it's a good one (`image_rules.json`).
     pub(crate) const NONE: Relocations<'static> = Relocations {
         at: Rva(0),
@@ -61,7 +95,12 @@ impl<'f> Relocations<'f> {
             let target_rva = place?;
             // All 8 bytes lie in one part of the program.
             let word: Option<u64> = Part::find(sections, target_rva).and_then(|mut its| its.take());
-            word.ok_or(RelocationError::RelocationTargetOutOfBounds { target_rva })?;
+            // It may not change the table that says so: whoever reads that as it lies in memory would read something else from then on.
+            let end = (target_rva.0 as usize).saturating_add(size_of::<u64>());
+            let is_before = end <= at.0 as usize;
+            let is_apart = is_before || target_rva.0 as usize >= all.lies().end();
+            word.filter(|_| is_apart || wrong!(ATableChangesItself))
+                .ok_or(RelocationError::RelocationTargetOutOfBounds { target_rva })?;
         }
         Ok(all)
     }

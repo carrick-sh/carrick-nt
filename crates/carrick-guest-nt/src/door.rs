@@ -157,6 +157,8 @@ where
         Some(NtServiceId::AllocatesMemory) => memory::allocate(cx, me, call),
         Some(NtServiceId::FreesMemory) => memory::free(cx, me, call),
         Some(NtServiceId::ProtectsMemory) => memory::protect(cx, me, call),
+        Some(NtServiceId::TakesImage) => memory::take_image(cx, me, call),
+        Some(NtServiceId::FreesImage) => memory::free_image(cx, me, call),
         Some(NtServiceId::TellsMemory) => memory::tell(cx, me, call),
         Some(NtServiceId::GivesRandom) => {
             about::gives_random(cx);

@@ -4,7 +4,7 @@ use carrick_pe_loader::headers::{
     IMAGE_DIRECTORY_ENTRY_EXPORT, IMAGE_DIRECTORY_ENTRY_IMPORT, IMAGE_DIRECTORY_ENTRY_TLS,
     IMAGE_SCN_CNT_INITIALIZED_DATA, IMAGE_SCN_MEM_READ,
 };
-use carrick_pe_loader::Rva;
+use carrick_pe_loader::{ExportProvider, MappingPlan, PeError, PeLoader, Rva};
 
 /// Where the file has the byte that is at this place in memory.
 pub fn offset(heads: &PeHeaders, at: Rva) -> usize {
@@ -13,6 +13,26 @@ pub fn offset(heads: &PeHeaders, at: Rva) -> usize {
         (into < sec.size_of_raw_data).then_some(sec.pointer_to_raw_data + into)
     });
     its.expect("a byte of a section") as usize
+}
+/// Puts the file's bytes into their places, and only then reads and changes them, as our `ntdll` does for a library that comes late. `memory` is as long as the file says that it is there.
+pub fn in_place<P: ExportProvider>(
+    loader: &PeLoader<P>,
+    file: &[u8],
+    memory: &mut [u8],
+) -> Result<MappingPlan<'static>, PeError> {
+    let heads = PeHeaders::parse(file)?;
+    memory.fill(0);
+    let of_heads = file.len().min(heads.optional.size_of_headers as usize);
+    memory[..of_heads].copy_from_slice(&file[..of_heads]);
+    for section in &heads.sections {
+        let len = section.bytes_in_memory(heads.optional.section_alignment) as usize;
+        let (from, to) = (section.pointer_to_raw_data, section.virtual_address.0);
+        // One without bytes may say that they are anywhere.
+        let from = file.get(from as usize..).unwrap_or_default();
+        memory[to as usize..][..len].copy_from_slice(&from[..len])
+    }
+    let plan = loader.plans(&heads.in_place(), memory)?.lets_go();
+    plan.changes(memory).map_err(PeError::Mapping)
 }
 /// How long a section is in memory at least. What the file doesn't have of it is zeros.
 pub const PAGE: usize = 0x1000;

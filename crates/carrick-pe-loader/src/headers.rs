@@ -145,6 +145,11 @@ pub const IMAGE_SCN_MEM_WRITE: u32 = 0x8000_0000;
 /// Microsoft's page about `IMAGE_FILE_HEADER`: "the Windows loader limits the number of sections to 96".
 pub const MAX_SECTIONS: u16 = 96;
 
+/// A file's heads have to lie in so many of its first bytes. Whoever loads a file reads these first, and takes no memory for the rest before he has looked at them. The number is ours.
+///
+/// Bare: a count of bytes.
+pub const MOST_HEADS: usize = 64 << 10;
+
 /// Parsed DOS header.
 /// Microsoft PE and COFF Specification (Rev 11.0) Section 3.1: MS-DOS 2.0 Compatible EXE Header.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -297,6 +302,14 @@ impl SectionHeader {
         align_up_u32(self.virtual_size, alignment)
     }
 
+    /// So many bytes of the file go into memory. What a section has in the file beyond its own pages belongs to nobody.
+    ///
+    /// Bare: a count of bytes.
+    pub fn bytes_in_memory(&self, alignment: u32) -> u32 {
+        self.size_of_raw_data
+            .min(self.aligned_virtual_span(alignment))
+    }
+
     /// Returns the uninitialized bss span (virtual_size - size_of_raw_data if virtual_size > size_of_raw_data).
     #[inline]
     pub fn zero_fill_len(&self) -> u32 {
@@ -332,7 +345,18 @@ impl PeHeaders {
     }
     /// The same rules for a program and for a library, but for what [`Wanted`] says.
     pub fn parse_as(bytes: &[u8], wanted: Wanted) -> Result<Self, PeError> {
-        let headers = Self::parse_raw(bytes)?;
+        Self::parse_first(bytes, bytes.len(), wanted)
+    }
+    /// The same for whoever has only the file's first bytes, and knows how long all of it is. Nobody looks behind the first [`MOST_HEADS`].
+    ///
+    /// Bare: a count of bytes.
+    pub fn parse_first(first: &[u8], file_len: usize, wanted: Wanted) -> Result<Self, PeError> {
+        let first = first.get(..MOST_HEADS).unwrap_or(first);
+        let headers = Self::parse_raw(first)?;
+        let size = headers.optional.size_of_headers;
+        if size as usize > MOST_HEADS && !wrong!(HeadsHaveNoLimit) {
+            return Err(PeError::HeadsTooLong { size });
+        }
         let subsystem = headers.optional.subsystem;
         match wanted {
             Wanted::Program if subsystem != IMAGE_SUBSYSTEM_WINDOWS_CUI => {
@@ -341,7 +365,7 @@ impl PeHeaders {
             // Whether it's marked as one makes no difference on Windows when a program starts (`entry_points.json`).
             Wanted::Program | Wanted::Library => {}
         }
-        headers.validate(bytes.len())?;
+        headers.validate(file_len)?;
         Ok(headers)
     }
 
@@ -657,6 +681,18 @@ impl PeHeaders {
         }
 
         Ok(())
+    }
+
+    /// The same heads for a file whose bytes lie in memory already, each section in its place. Every reader here takes them together with that memory, and finds what it would find in the file.
+    pub fn in_place(&self) -> PeHeaders {
+        let mut its = self.clone();
+        for sec in &mut its.sections {
+            sec.size_of_raw_data = sec.bytes_in_memory(its.optional.section_alignment);
+            if !wrong!(MemoryIsReadLikeAFile) {
+                sec.pointer_to_raw_data = sec.virtual_address.0
+            }
+        }
+        its
     }
 
     /// The parts of the program, for [`Image::in_file`](carrick_nt_abi::Image::in_file): the heads and each section. `file` is what these heads were read from.
