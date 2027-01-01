@@ -2,12 +2,12 @@
 //!
 //! **Whatever can fail comes before the entry into the table of open files, but for a full list of handles.** Then the open has its first handle already, and goes as with any last one.
 use super::*;
-use crate::nt::Nt;
+use crate::{budget::Full, nt::Nt};
 use crate::{
     door::{read_stack, says_status},
     objects::{adds, let_go},
 };
-use carrick_mem::Vacant;
+use carrick_mem::{TakeError, Vacant};
 use carrick_nt_abi::{FileMarks, ObjectAttributes, OpenOptions};
 use carrick_nt_user::{FileDone, There};
 use carrick_wire::{Record, received};
@@ -135,8 +135,9 @@ where
     let mut here = here_is(cx, me, root)?;
     asked.kinds_agree()?;
     let refused = NtStatus::STATUS_INVALID_PARAMETER;
-    let went = walks(cx, me.stops(), &mut here, path, refused);
-    comes_in(cx, me, (went, &here), (asked, along))
+    let mut name = OneName::NONE;
+    let went = walks(cx, me.stops(), (&mut here, &mut name), path, refused);
+    comes_in(cx, me, (went, &mut here, &name), (asked, along))
 }
 /// Such a name begins with a backslash, and none of those is written yet: our `kernel32` has its own way to the drive.
 fn without_a_root<S: Sys>(cx: &mut Cx<'_, S>, path: UserRange) -> Early {
@@ -157,6 +158,7 @@ fn here_is<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, root: NtHandle) -> Resu
         is_the_drive: file.is_the_drive,
         path: file.path,
         listed: file.listed.clone(),
+        memory: file.memory.clone(),
         looked: 0,
     })
 }
@@ -173,29 +175,43 @@ fn may_have<S: Sys>(
         asked.only_reads(asked.finds(None)?)?;
     }
     went?;
-    let there = match here.attr.kind {
-        Kind::File => There::File(FileMarks::of(attributes(&here.attr))),
+    let done = asked.finds(Some(there_is(&here.attr)?))?;
+    Ok((asked.only_reads(done)?, done))
+}
+pub(super) fn there_is(attr: &Attr) -> Result<There, NtStatus> {
+    Ok(match attr.kind {
+        Kind::File => There::File(FileMarks::of(attributes(attr))),
         Kind::Folder if wrong!(AFolderOpensAsAFile) => There::File(FileMarks::of(0)),
         Kind::Folder => There::Folder,
-        // Nobody can put one into an image for us.
-        Kind::Link | Kind::Special => return Err(NtStatus::STATUS_FILE_CORRUPT_ERROR.into()),
-    };
-    let done = asked.finds(Some(there))?;
-    Ok((asked.only_reads(done)?, done))
+        // Nobody can put one into an image for us, and no program of ours makes one.
+        Kind::Link | Kind::Special => return Err(NtStatus::STATUS_FILE_CORRUPT_ERROR),
+    })
 }
 /// The last part, whoever asks: whether it may have what is there, whether the others share it, and then a handle.
 #[inline(never)]
 pub(super) fn comes_in<S: Sys>(
     cx: &mut Cx<'_, S>,
     me: &NtThread<S>,
-    here: (Result<(), Early>, &Here<S>),
+    (went, here, name): (Result<Went, Early>, &mut Here<S>, &OneName),
     (asked, along): (FileAsked, GoesAlong),
-) -> Result<(NtHandle, FileDone), Early> {
-    let its = here.1;
-    let (rights, done) = may_have(here, asked)?;
+) -> Result<(NtHandle, FileDone), Early>
+where
+    <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
+{
     let process = &me.process;
-    let room = HandleRoom::new(&mut cx.at, &process.session.records)?;
-    let file = is_open(cx, (process.kind, &process.session), its, (rights, asked))?;
+    let (room, file, done) = match went {
+        Ok(Went::ToTheLastName) => {
+            let room = HandleRoom::new(&mut cx.at, &process.session.records)?;
+            let (file, done) = made::comes(cx, me, here, (name, asked))?;
+            (room, file, done)
+        }
+        went => {
+            let (rights, done) = may_have((went.map(drop), here), asked)?;
+            let room = HandleRoom::new(&mut cx.at, &process.session.records)?;
+            let file = is_open(cx, (process.kind, &process.session), here, (rights, asked))?;
+            (room, file, done)
+        }
+    };
     let handle = adds(cx, me, room, Object::File(file), along)?;
     Ok((handle, done))
 }
@@ -207,11 +223,7 @@ pub(super) fn is_open<S: Sys>(
     its: &Here<S>,
     (rights, asked): (FileRights, FileAsked),
 ) -> Result<Ref<File<S>>, Early> {
-    let taken = session.takes(if wrong!(AFileCountsForNobody) {
-        Amount::NONE
-    } else {
-        Amount::ONE
-    })?;
+    let taken = counts(session)?;
     let which = Which::of(its.attr.id);
     #[cfg(carrick_planted)]
     let which = if wrong!(AnOpenIsKnownByItsName) {
@@ -220,6 +232,32 @@ pub(super) fn is_open<S: Sys>(
         which
     };
     let claim = Claim::of(rights, asked.shares);
+    let entry = claim.map(|claim| (which, claim));
+    let file = new_file(cx, kind, (session, its, (rights, asked)), (entry, taken))?;
+    if let Some(claim) = claim {
+        let mut its = Some(Vacant::new(&mut cx.at)?);
+        #[cfg(carrick_planted)]
+        session.looks_first(cx, which, claim)?;
+        session.enters(&mut cx.at, &mut its, which, claim)?
+    }
+    Ok(file)
+}
+/// For one more that is open.
+pub(super) fn counts<S: Sys>(session: &Session<S>) -> Result<Taken<S>, Full> {
+    session.takes(if wrong!(AFileCountsForNobody) {
+        Amount::NONE
+    } else {
+        Amount::ONE
+    })
+}
+/// What an open of a program is, for the kernel. `entry` is where it is in the table, or will be.
+#[inline(never)]
+pub(super) fn new_file<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    kind: &'static Nt<S>,
+    (session, its, (rights, asked)): (&Ref<Session<S>>, &Here<S>, (FileRights, FileAsked)),
+    (entry, taken): (Option<(Which, Claim)>, Taken<S>),
+) -> Result<Ref<File<S>>, TakeError> {
     let file = File {
         node: its.node.clone(),
         attr: its.attr,
@@ -227,20 +265,14 @@ pub(super) fn is_open<S: Sys>(
         waits: asked.options.has(OpenOptions::WAITS)
             || asked.options.has(OpenOptions::WAITS_ALERTED),
         is_the_drive: its.is_the_drive,
+        memory: its.memory.clone(),
         path: its.path,
         listed: its.listed.clone(),
         next: Locked::new(Place::default()),
         handles: Locked::new(HandleCount::NEW),
-        counts: claim.map(|claim| (which, claim)),
+        counts: entry,
         session: session.clone(),
         _taken: taken,
     };
-    let file = Ref::new(&mut cx.at, &kind.files, file)?;
-    if let Some(claim) = claim {
-        let its = Vacant::new(&mut cx.at)?;
-        #[cfg(carrick_planted)]
-        session.looks_first(cx, which, claim)?;
-        session.enters(&mut cx.at, its, which, claim)?
-    }
-    Ok(file)
+    Ok(Ref::new(&mut cx.at, &kind.files, file)?)
 }

@@ -10,7 +10,7 @@ use crate::{
 };
 use carrick_arch::{Pages, UserVa, VaRange};
 use carrick_files::{
-    Asks, Can, ChangeEnd, Custody, Each, FileId, IfThere, Keeps, Key, Lasts, Letter, Limits,
+    Asker, Asks, Can, ChangeEnd, Custody, Each, FileId, IfThere, Keeps, Key, Lasts, Limits,
     Listed as OneListed, Look, Made, MayWrite, MemoryTrees, New, NewKind, NewTimes, NewTree,
     OwnerBytes, RowNr, SameNames, Stamps, Takes, Target, Times, Tree, TreeId, TreeSize, What,
     Which as InTree, Whose,
@@ -19,7 +19,6 @@ use carrick_kernel::{Kinds, Secret};
 use carrick_ladder::alone::alone;
 use carrick_mem::{Bytes, MemObject, Pool, TakeError, Tally, as_dyn};
 use carrick_nt_abi::{FileShares, OpenOptions, PageKind, Protection};
-use carrick_nt_user::first_letter;
 use carrick_wire::{StartError, WallTime};
 use std::{format, string::String, vec, vec::Vec};
 
@@ -237,7 +236,8 @@ impl InAFolder {
         let session = Session::new(&self.nt, &mut cx.at)?;
         let wants = (FileRights::TO_READ, FileShares::READING);
         let asked = FileAsked::to_open(wants.0, wants.1, OpenOptions::WAITS);
-        let its = begins_at(cx, &nobody_stops(), node).unwrap_or_else(|_| unreachable!("a root"));
+        let its =
+            begins_at(cx, &nobody_stops(), node, None).unwrap_or_else(|_| unreachable!("a root"));
         let file = asked::is_open(cx, (&self.nt, &session), &its, (wants.0, asked));
         let file = file.unwrap_or_else(|_| unreachable!("nobody else has it"));
         let handle = Object::File(file.clone());
@@ -358,7 +358,7 @@ impl InAFolder {
     }
     /// Two programs make `a` and `A`, and both have the same file. Its name is the one that it got first, until somebody changes the letters.
     fn letters(&'static self, cx: &mut Cx<'_, S>) -> Result<(), StartError> {
-        let tree = InMemory::new(cx, SameNames::Letters(letter))?;
+        let tree = InMemory::new(cx, SameNames::Letters(made::letter))?;
         for (one, other, and) in [
             ("a", "A", "b"),
             ("Stra\u{df}e.\u{e4}", "sTRA\u{df}E.\u{c4}", "STRASSE.\u{e4}"),
@@ -390,11 +390,6 @@ impl InAFolder {
         }
         Ok(())
     }
-}
-/// As a tree in memory asks for it.
-fn letter(rest: &[u8]) -> Letter {
-    let (is, long) = first_letter(rest);
-    Letter { is, long }
 }
 /// What one call gives, or that there was no room.
 fn names(

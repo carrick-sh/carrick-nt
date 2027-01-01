@@ -57,7 +57,9 @@ pub struct FileFacts {
     pub len: u64,
     /// The same for all handles of this file, and for no other one of this program.
     pub number: u64,
-    /// When it was changed, in units of 100 ns since 1601.
+    /// When it was made, in units of 100 ns since 1601.
+    pub made: u64,
+    /// When it was changed, and read.
     pub changed: u64,
     /// [`READ_ONLY`] or [`FOLDER`].
     pub attributes: u32,

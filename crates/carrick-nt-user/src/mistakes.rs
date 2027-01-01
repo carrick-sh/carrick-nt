@@ -725,6 +725,8 @@ carrick_wire::mistakes! {
     AnybodyMayWait => ["carrick-nt-user a_wrong_number_is_refused" says "Windows doesn't say `it waits without the right to"];
     /// `CREATE_ALWAYS` takes the mark away from a hidden file that the program doesn't know to be one.
     AHiddenFileIsWrittenOver => ["carrick-nt-user a_mark_has_to_be_said_again" says "a hidden file, read-only"];
+    /// New files come everywhere, and not only in the folder in memory.
+    NewNamesComeAnywhere => ["carrick-nt-user nobody_changes_a_file_yet" says "a new one"];
     /// Nobody can change a file yet, and a program gets a handle to write to one.
     AHandleMayChangeAFile => ["carrick-nt-user nobody_changes_a_file_yet" says "it may change something"];
     /// A program wants a file for itself, and our `kernel32` tells nobody.

@@ -88,7 +88,7 @@ impl Program {
     pub fn new(file: &[u8]) -> Result<Program, BadProgram> {
         Program::with_files(file, &Folder::default())
     }
-    /// The same for a program that finds these files on its drive `C:`. It can read them, and nobody can change them. A library among them isn't one of the
+    /// The same for a program that finds these files on its drive `C:`. It can read them, and nobody can change them. [`Folder::in_memory`] has room for new ones. A library among them isn't one of the
     /// program's: [`from_files`](Program::from_files) is for that.
     ///
     /// They are in the same file as the program. So a program with other files counts as another program for the room that a machine has.

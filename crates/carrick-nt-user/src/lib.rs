@@ -68,7 +68,7 @@ pub use dispatch::{
 };
 pub use environment::{Changed, InBlock, Lists, Newest, Then, Which, Words};
 pub use exact::be_exact;
-pub use file_asked::{Comes, FileAsked, FileDone, There, may_name};
+pub use file_asked::{Comes, FileAsked, FileDone, NewNames, There, may_name};
 pub use heap::{
     Blocks, Broken, Head, Lies, Moves, Place, REGION, Region, STEP, Shared32, Shared64, Short,
     Word, with_its_head,

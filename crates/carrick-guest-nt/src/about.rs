@@ -1,7 +1,7 @@
 //! What a program asks about its machine, itself and its handles.
 use crate::{
     door::{Early, fifth, index_of, not_copied, probe_writable, range, says_status},
-    files::{File, whole_len},
+    files::{File, facts, whole_len},
     nt::NtThread,
     objects::{self, Allows, GoesAlong, Object, Room},
     pipe_names::{self, Local},
@@ -11,8 +11,8 @@ use carrick_arch::{Arch, PAGE, Pages};
 use carrick_kernel::Cx;
 use carrick_mem::{Sys, Transfer};
 use carrick_nt_abi::{
-    GuestVa, HandleKind, IoStatusBlock, NtHandle, NtServiceId, NtStatus, Opens, ProcessUse,
-    ProgramTimes, VOLUME_NUMBER, file::FOLDER,
+    FileFacts, GuestVa, HandleKind, IoStatusBlock, NtHandle, NtServiceId, NtStatus, Opens,
+    ProcessUse, ProgramTimes, VOLUME_NUMBER, file::FOLDER,
 };
 use carrick_sync::{At, Top};
 use carrick_wire::{Cursor, Racy, bytes_of, laid_out, low_half, must, record, wrong};
@@ -440,7 +440,10 @@ impl OfAHandle {
                 its: rights_of(its),
             })),
             (OfAHandle::Mode, _) => Ok(Says::Bits(Bits { its: mode_of(its) })),
-            (OfAHandle::All, Object::File(file)) => Ok(Says::All(all_of(&mut cx.at, file, its))),
+            (OfAHandle::All, Object::File(file)) => {
+                let facts = facts(cx, me.stops(), file)?;
+                Ok(Says::All(all_of(&mut cx.at, (file, facts), its)))
+            }
             (OfAHandle::Volume, Object::File(_)) => Ok(Says::Volume(Volume {
                 made: 0,
                 number: VOLUME_NUMBER,
@@ -448,9 +451,7 @@ impl OfAHandle {
                 has_numbers: 0,
                 unused: 0,
             })),
-            (OfAHandle::Size, Object::File(file)) => {
-                Ok(Says::Size(size_of_all(whole_len(cx, me, file)?)))
-            }
+            (OfAHandle::Size, Object::File(_)) => Ok(Says::Size(size_of_all(whole_len(cx, me)?))),
             (OfAHandle::Device, _) => Ok(Says::Device(device_of(its))),
             (OfAHandle::All, Object::Nothing(_)) => refused(NtStatus::STATUS_INVALID_INFO_CLASS),
             (OfAHandle::Volume | OfAHandle::Size, Object::Nothing(_)) => {
@@ -462,7 +463,7 @@ impl OfAHandle {
         }
     }
 }
-/// **All of it is in use, and nothing is free:** nobody can write there. The unit is our own choice, because an image has none: a page, and sectors as on most disks. The last unit counts as a
+/// **All of it is in use, and nothing is free:** nobody can write to the image, and this says nothing of a folder in memory. The unit is our own choice, because an image has none: a page, and sectors as on most disks. The last unit counts as a
 /// whole one.
 ///
 /// Bare: a count of bytes.
@@ -521,11 +522,15 @@ fn rights_of<S: Sys>(its: &Object<S>) -> u32 {
         | Object::Job(_) => 0,
     }
 }
-fn all_of<S: Sys>(at: &mut At<'_, Top>, file: &File<S>, its: &Object<S>) -> All {
-    let (facts, path) = (file.facts(), file.path());
+fn all_of<S: Sys>(
+    at: &mut At<'_, Top>,
+    (file, facts): (&File<S>, FileFacts),
+    its: &Object<S>,
+) -> All {
+    let path = file.path();
     let is_folder = facts.attributes & FOLDER != 0;
     All {
-        made: facts.changed,
+        made: facts.made,
         read: facts.changed,
         written: facts.changed,
         changed: facts.changed,

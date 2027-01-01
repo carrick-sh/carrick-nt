@@ -704,4 +704,20 @@ carrick_wire::mistakes! {
     AnOpenIsKnownByItsName => ["carrick-nt two_names_are_one_file" says "by its other name"];
     /// A program is killed, and its files count as open for as long as others run.
     AKilledProgramHasItsFilesOpen => ["carrick-nt whoever_goes_leaves_no_file_open" says "one still counts as open"];
+    /// A program finds the empty folder of the image, and not the one in memory.
+    TheImagesFolderIsFound => ["carrick-nt a_full_folder_takes_no_more" says "the first"];
+    /// The way up from a file ends in the folder in memory, which has no name there.
+    AFolderInMemoryHasNoName => ["carrick-nt names_stay_as_they_were_made" says "path 0"];
+    /// A file in memory has a number that a file of the image has too.
+    TwoFilesHaveOneNumber => ["carrick-nt each_file_has_a_number_of_its_own" says "two files have one number"];
+    /// The folder of the first container is there for all others.
+    AllContainersHaveOneFolder => ["carrick-nt two_containers_have_a_folder_each" says "it finds what somebody else has made"];
+    /// A program still holds the folder in memory when its last thread has gone.
+    AFolderGoesWithoutAThread => ["carrick-nt nobody_comes_between_a_new_file_and_its_maker" says "no thread is behind it"];
+    /// Nobody counts the files in a folder in memory.
+    AFolderInMemoryHasNoEnd => ["carrick-nt a_full_folder_takes_no_more" says "one more"];
+    /// A new file has none of the marks that its maker says.
+    ANewFileForgetsItsMarks => ["carrick-nt a_new_file_has_the_marks_that_somebody_says" says "read-only"];
+    /// A new file is there, and its maker has it open only in a hold after that.
+    ANewFileIsOpenLater => ["carrick-nt nobody_comes_between_a_new_file_and_its_maker" says "somebody has the file before its maker"];
 }
