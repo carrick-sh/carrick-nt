@@ -1,5 +1,5 @@
 //! Which names are the same, and which fit a pattern (`file_rules.json`).
-use carrick_nt_user::{fits_pattern, is_same_name};
+use carrick_nt_user::{first_letter, fits_pattern, is_same_name, large_name};
 
 /// `file_rules.json`: which file a program finds under another name.
 #[test]
@@ -65,4 +65,58 @@ fn a_pattern_fits_or_not() {
     ] {
         assert!(!fits(name, pattern), "{name} doesn't fit {pattern}");
     }
+}
+
+/// All letters of a name as a folder has it.
+fn letters(mut name: &[u8]) -> Vec<u32> {
+    let mut all = Vec::new();
+    while !name.is_empty() {
+        let (is, long) = first_letter(name);
+        all.push(is);
+        name = &name[long..]
+    }
+    all
+}
+/// Whoever keeps names by their letters gives the same answer as whoever compares two of them.
+#[test]
+fn a_folder_knows_the_same_names() {
+    for letter in '\0'..=char::MAX {
+        let (is, long) = first_letter(letter.to_string().as_bytes());
+        assert_eq!(long, letter.len_utf8(), "the length of {letter:?}");
+        let mut units = [0; 2];
+        let same = match letter.encode_utf16(&mut units) {
+            [unit] => large_name([*unit]).map(u32::from).collect(),
+            _ => vec![u32::from(letter)],
+        };
+        assert_eq!([is], same[..], "{letter:?}")
+    }
+    for (one, other) in [
+        ("hello.\u{e4}", "HELLO.\u{c4}"),
+        ("\u{10428}a", "\u{10428}A"),
+    ] {
+        let [one, other] = [one, other].map(|its| letters(its.as_bytes()));
+        assert_eq!(one, other, "they are one name")
+    }
+}
+/// No byte that is no text is the same as a letter, or as another such byte.
+#[test]
+fn a_bad_byte_is_no_letter() {
+    let last = u32::from(char::MAX);
+    for byte in 0x80..=0xff {
+        // Alone, before a letter, and where a letter was cut off.
+        for name in [&[byte][..], &[byte, b'a'], &[byte, 0xff, 0xff, 0xff]] {
+            let (is, long) = first_letter(name);
+            assert!(is > last, "{name:x?} begins with a letter: {is:x}");
+            assert_eq!(long, 1, "{name:x?}");
+            assert_eq!(is & 0xff, u32::from(byte), "{name:x?} is another byte")
+        }
+    }
+    let cut = letters(&"\u{20ac}".as_bytes()[..2]);
+    assert_eq!(
+        cut.len(),
+        2,
+        "each byte of a part of a letter is for itself: {cut:x?}"
+    );
+    // Half of a letter of two units, as some programs write it.
+    assert_eq!(letters(&[0xed, 0xa0, 0x81]).len(), 3, "it's no text")
 }
