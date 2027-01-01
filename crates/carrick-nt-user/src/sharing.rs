@@ -68,6 +68,13 @@ impl Openers {
         self.counts(claim, |count| count.saturating_add(1));
         Ok(())
     }
+    /// Whoever empties a file as it's opened writes to it, also by a handle that may only read (`copy_rules.json`). So everybody else has to share writing.
+    pub fn let_it_be_emptied(&self) -> Result<(), NtStatus> {
+        let [_, writing, _] = self.shares;
+        (writing == self.all || wrong!(WhoeverEmptiesAsksNobody))
+            .then_some(())
+            .ok_or(NtStatus::STATUS_SHARING_VIOLATION)
+    }
     /// One that has entered goes.
     pub fn leaves(&mut self, claim: Claim) {
         self.counts(claim, |count| count.saturating_sub(1))

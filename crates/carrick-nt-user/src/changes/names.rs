@@ -211,7 +211,6 @@ impl Renames {
             (true, What::FullFolder) => return Err(NtStatus::STATUS_DIRECTORY_NOT_EMPTY),
             (true, What::EmptyFolder) | (false, What::File) => {}
         }
-        // For a folder with this mark nobody has asked.
         if is_fixed {
             return Err(refused);
         }

@@ -284,7 +284,8 @@ impl Sheet {
                 }
                 let empties = done != FileDone::Opened;
                 if empties {
-                    changes::cuts(FileLen(0), self.files[file.0].len, self.mapped(file))?
+                    changes::cuts(FileLen(0), self.files[file.0].len, self.mapped(file))?;
+                    self.file(file).openers.let_it_be_emptied()?
                 }
                 if let Some(claim) = claim {
                     self.file(file).openers.enters(claim)?

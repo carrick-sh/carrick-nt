@@ -641,6 +641,8 @@ carrick_wire::mistakes! {
     AHandleKeepsNoTime => ["carrick-nt-user times::times_marks_and_lengths_change_as_on_windows" says "in line 152, `  it reads 0 and writes 0:"];
     /// A handle says that a name goes at once, and then that it goes, and the name doesn't wait for the others.
     AnEarlierWordCounts => ["carrick-nt-user copies::a_handles_last_word_counts_as_on_windows" says "in line 5, `  at once, and by class 13 that it stays"];
+    /// A file is emptied by a handle that only reads, beside somebody who reads it and lets nobody write.
+    WhoeverEmptiesAsksNobody => ["carrick-nt-user copies::what_others_have_open_counts_as_on_windows" says "`  and shares no writing: 32; one is 5 bytes"];
     /// A file is opened so that it goes with its handle, becomes read-only meanwhile, and stays.
     AMarkHoldsAFileThatGoes => ["carrick-nt-user copies::a_handles_last_word_counts_as_on_windows" says "`  it becomes read-only meanwhile: 0, and it's not in the list (2)`"];
     /// A new name has an odd length and a flag that nobody has, and the program hears of the flag.

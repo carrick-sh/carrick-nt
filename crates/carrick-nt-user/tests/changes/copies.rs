@@ -500,11 +500,6 @@ fn mistakes(out: &mut Said) {
     )
 }
 
-/// Our rules are wrong here, and the next commits mend them.
-static OPENS: [(&str, &str); 1] = [(
-    "  and shares no writing: 32; one is 5 bytes, marks 0x20, 1 names, written long ago",
-    "  and shares no writing: 0; one is 0 bytes, marks 0x20, 1 names, written now",
-)];
 #[test]
 fn what_others_have_open_counts_as_on_windows() {
     let mut out = Said::default();
@@ -515,8 +510,7 @@ fn what_others_have_open_counts_as_on_windows() {
             // The program's own file is the library then, and no rule here knows of that.
             unchecked: &[
                 "a library is loaded, and somebody comes to read 0, to write 32, to delete 0, and shares nothing 0",
-            ],
-            differs: &OPENS,
+            ],            ..But::default()
         },
     )
 }
