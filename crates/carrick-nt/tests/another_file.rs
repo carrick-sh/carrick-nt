@@ -304,6 +304,42 @@ fn whoever_is_started_so_can_start_others() {
         )
     })
 }
+/// The file is made here, in `C:\t`, and then started. And a program that runs can have other bytes in its file: it has read the file whole, and closed it, before its own first step. Whoever starts it has the file
+/// open until its call is back, so `starts_one` lets the new program go only then. Windows says 32 to that (`other_files.json`, `docs/windows.md`).
+#[test]
+fn a_program_starts_a_file_that_it_has_made() {
+    alone(|| {
+        /// The bytes are there.
+        const COPIED: u32 = 0x44;
+        let room = carrick_nt::Room {
+            files: 8.try_into().expect("some"),
+            bytes: 1 << 20,
+        };
+        let mut files = Folder::default();
+        files.in_memory(room).expect("nobody else is called so");
+        files.file("app/s.exe", STARTS_ONE.read()).expect("a name");
+        for (name, bytes) in [("one", ends(0x11)), ("text", b"this is a text".into())] {
+            files
+                .file(&format!("here/{name}.exe"), bytes)
+                .expect("a name")
+        }
+        let program = Program::from_files(STARTER, &files).expect("a good program");
+        let machine = machine(2);
+        for (words, wanted) in [
+            (r"+one.exe|C:\t\one.exe", 0x11),
+            (r"+text.exe|C:\t\text.exe", error(193)),
+            (r"+C:\app\s.exe|C:\t\s.exe|s.exe one.exe", 0x11),
+            (
+                r"+C:\app\s.exe|C:\t\s.exe|s.exe =one.exe|C:\t\s.exe",
+                COPIED,
+            ),
+        ] {
+            let is = code(&machine, &program, words);
+            assert_eq!(is, wanted, "{words}: {is:#x}, and not {wanted:#x}");
+        }
+        nothing_is_left(machine);
+    })
+}
 /// Its stack is as long as its file says, and the overflow comes there, though the pages below it are there for a longer one.
 #[test]
 fn its_stack_is_as_long_as_its_file_says() {
