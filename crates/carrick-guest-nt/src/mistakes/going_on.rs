@@ -21,7 +21,7 @@ carrick_wire::mistakes! {
     /// Whoever cancels all goes on for as long as another thread begins new ones.
     ACancelGoesOnToTheNewest => ["carrick-guest-nt going_on::model::a_cancel_of_all_comes_to_its_end" says "a cancel that never comes to its end"];
     /// A program is told by its event that a read is over, and the record still says that it goes on.
-    AnEventComesWithoutItsStatus => ["carrick-nt reads_in_line_end_as_on_windows" says "isn't as on Windows"];
+    AnEventComesWithoutItsStatus => ["carrick-nt operations::reads_in_line_end_as_on_windows" says "isn't as on Windows"];
     /// A program sees that a read is done, and the count isn't there yet.
     TheStatusComesBeforeTheCount => ["carrick-guest-nt going_on::model::a_status_has_its_count" says "the count comes after its status"];
     /// A program ends, and what it had begun stays in the list.
@@ -33,7 +33,7 @@ carrick_wire::mistakes! {
     /// An operation has ended, and its record still counts.
     AnOperationThatEndedCounts => ["carrick-nt operations_that_go_on_have_a_limit" says "there is room again"];
     /// `CancelIo` is for what this thread has begun, and it cancels all.
-    CancelIoIsForAllThreads => ["carrick-nt operations_are_cancelled_as_on_windows" says "it isn't as on Windows"];
+    CancelIoIsForAllThreads => ["carrick-nt operations::operations_are_cancelled_as_on_windows" says "it isn't as on Windows"];
     /// An operation takes bytes out of a pipe, and a writer that waits in its call never hears that they have gone.
     AnOperationIsNoNewsForACall => ["carrick-nt an_operation_counts_for_calls_that_wait" says "somebody waits for ever"];
     /// A program ends whose read has just taken bytes out of a pipe, and a writer of another program waits for good, because nobody has told it.

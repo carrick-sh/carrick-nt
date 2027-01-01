@@ -11,7 +11,7 @@ carrick_wire::mistakes! {
     /// An owner has ended in the middle of its work, and the next one thinks that all is well.
     NobodyHearsOfALeftMutex => ["carrick-guest-nt mutexes::tests::who_waits_for_a_mutex_gets_it_when_its_owner_ends" says "they sleep for ever", "carrick-guest-nt mutexes::tests::each_end_of_an_owner_is_told_once" says "each end is told once", "carrick-guest-nt mutexes::tests::whoever_ends_a_program_gets_its_turn" says "nobody hears that it was left"];
     /// A thread lets a mutex go that another one has.
-    AnybodyLetsItGo => ["carrick-nt mutexes_have_the_rules_of_windows" says "isn't as on Windows"];
+    AnybodyLetsItGo => ["carrick-nt threads::mutexes_have_the_rules_of_windows" says "isn't as on Windows"];
     /// A thread has a mutex twice, and lets it go once. Then others get it.
     TheFirstReleaseFreesIt => ["carrick-guest-nt mutexes::tests::only_one_has_a_mutex" says "it had it twice", "carrick-guest-nt mutexes::tests::whoever_ends_a_program_gets_its_turn" says "whose turn it is after Leaves"];
     /// A thread gets a mutex, and its list doesn't know that. So nobody gets it after its end.
@@ -19,7 +19,7 @@ carrick_wire::mistakes! {
     /// Somebody makes a mutex and has it at once, but there's no place for the handle. Nobody ever gets it again.
     AMutexWithoutAHandleStays => ["carrick-guest-nt mutexes::tests::a_mutex_without_a_handle_is_free" says "somebody still has it"];
     /// All handles of a mutex are closed, and its name still finds it.
-    ANameOutlivesItsHandles => ["carrick-nt mutexes_have_the_rules_of_windows" says "isn't as on Windows"];
+    ANameOutlivesItsHandles => ["carrick-nt threads::mutexes_have_the_rules_of_windows" says "isn't as on Windows"];
     /// The same for a mutex.
     AMutexCountsForNobody => ["carrick-nt each_kind_of_record_has_a_limit" says "so many mutexes fit"];
     /// The same for the name of an object.

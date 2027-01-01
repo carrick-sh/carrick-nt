@@ -414,7 +414,7 @@ capture echo_cmdline_env --app-args "arg1 arg2" --env CARRICK_TEST=differential_
 - With little room for the words of an error: only whether something is there, and not what.
 - `GetModuleHandleW` with the name of the program's own `.exe` file, `FreeLibrary` with an address where no library begins, and `LoadLibraryExW` with a mixture of the flags that say where to look.
 
-Our own libraries can't run all of them yet. `crates/carrick-nt/tests/windows.rs` has those that they do.
+Our own libraries can't run all of them yet. `crates/carrick-nt/tests/windows/` has those that they do.
 
 `cargo test --no-fail-fast -p carrick-conformance-nt --test programs` verifies that every committed receipt matches the program in `programs/` and its source, and `cargo test --no-fail-fast -p carrick-nt --test windows` checks Carrick's kernel against the recordings. If a test fails after a new recording, Windows is right and our kernel must be updated to match.
 

@@ -1,7 +1,7 @@
 //! What can go wrong in `stops`, and who notices.
 carrick_wire::mistakes! {
     /// Two threads sleep on an address, and the first is suspended. The next wake is for the second one.
-    ASuspendedThreadLosesItsPlace => ["carrick-nt a_suspended_sleeper_keeps_its_place" says "address_rules.exe isn't as on Windows"];
+    ASuspendedThreadLosesItsPlace => ["carrick-nt threads::a_suspended_sleeper_keeps_its_place" says "address_rules.exe isn't as on Windows"];
     /// A sleeper is asked for its registers and woken before it has run. It takes the wake, and the question is lost.
     AWakeHidesAQuestion => ["carrick-guest-nt watches::tests::a_wake_hides_no_question" says "it never answers", "carrick-guest-nt watches::tests::a_wake_hides_no_stop" says "it never answers"];
     /// A thread comes suspended, and nobody tells it.

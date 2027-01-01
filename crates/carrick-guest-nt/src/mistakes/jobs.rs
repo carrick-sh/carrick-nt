@@ -17,7 +17,7 @@ carrick_wire::mistakes! {
     /// A program in a job starts another one, and that one stays out.
     AChildStaysOutOfItsMakersJob => ["carrick-nt a_new_program_is_in_its_makers_jobs" says "whether it's in its maker's job"];
     /// A program is in a job, and whoever puts it in once more hears no.
-    NobodyGoesIntoAJobTwice => ["carrick-nt jobs_are_as_on_windows" says "what Windows says of jobs"];
+    NobodyGoesIntoAJobTwice => ["carrick-nt children::jobs_are_as_on_windows" says "what Windows says of jobs"];
     /// A program sets a limit that we don't have, and hears that all is well.
     ALimitIsLeftOut => ["carrick-nt which_limits_a_job_takes" says "a limit that isn't there"];
     /// A program makes jobs until the kernel has no memory left.

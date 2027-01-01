@@ -17,7 +17,7 @@ carrick_wire::mistakes! {
     /// Any page of a region is good enough to give all of it back.
     ARegionGoesFromItsMiddle => ["carrick-nt a_region_comes_and_goes" says "a region goes from its middle"];
     /// A program commits more than the whole machine has, and hears that it's there.
-    WhatNeverFitsIsCommitted => ["carrick-nt nobody_commits_more_than_there_is_as_on_windows" says "it isn't as on Windows"];
+    WhatNeverFitsIsCommitted => ["carrick-nt memory::nobody_commits_more_than_there_is_as_on_windows" says "it isn't as on Windows"];
     /// A program commits pages that are there already, and they count once more.
     WhatIsThereIsNewAgain => ["carrick-guest-nt memory::tests::only_new_pages_can_be_too_many" says "new ones count"];
     /// To commit a page again gives a new one.
@@ -37,13 +37,13 @@ carrick_wire::mistakes! {
     /// A program opens the page of a function that nobody has, and reads a 0 there.
     NobodysPagesCanBeOpened => ["carrick-nt nobody_opens_the_page_of_a_missing_function" says "it got an answer"];
     /// A page of the program's file can be committed like others.
-    AFilesPageIsOrdinary => ["carrick-nt memory_has_the_rules_of_windows" says "memory_pages.exe isn't as on Windows"];
+    AFilesPageIsOrdinary => ["carrick-nt memory::memory_has_the_rules_of_windows" says "memory_pages.exe isn't as on Windows"];
     /// `VirtualProtect` says no because its answer has no place any more, and the pages have changed.
     AnAnswerHasToArrive => ["carrick-nt a_protection_may_take_its_own_answer_away" says "it has worked all the same"];
     /// Addresses where nothing is, between two parts of a buffer, count as room.
     AGapHasRoom => ["carrick-nt a_buffer_with_a_hole" says "over a hole between two regions"];
     /// A program forgets half a page, and hears that it worked.
-    HalfAPageIsForgotten => ["carrick-nt a_program_has_what_node_asks" says "it isn't as on Windows"];
+    HalfAPageIsForgotten => ["carrick-nt answers::a_program_has_what_node_asks" says "it isn't as on Windows"];
     /// A program gives the page with the time away, and reads it later.
     TheClockGoes => ["carrick-nt nobody_changes_the_page_with_the_time" says "it goes"];
     /// The same for a region of a program's memory.

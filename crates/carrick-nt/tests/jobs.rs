@@ -1,6 +1,6 @@
 //! Jobs: programs that end with the last handle of what holds them together. What the guest kernel's own tests can't show: that programs really end, and what each of them hears.
 //!
-//! `child_ends.json` has what Windows says, and `windows.rs` compares it.
+//! `child_ends.json` has what Windows says, and `windows/` compares it.
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 mod common;
 #[macro_use]

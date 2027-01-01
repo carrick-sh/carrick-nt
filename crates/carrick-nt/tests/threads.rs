@@ -1,4 +1,4 @@
-//! Threads of one program, as the kernel has them. What a program for Windows sees of them, `windows.rs` compares with real Windows. One small
+//! Threads of one program, as the kernel has them. What a program for Windows sees of them, `windows/` compares with real Windows. One small
 //! program goes through our libraries here, for a kind of event that no recorded program has yet.
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 mod common;

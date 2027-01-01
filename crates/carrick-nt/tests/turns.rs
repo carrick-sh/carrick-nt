@@ -1,4 +1,4 @@
-//! One thread at a time hears that a thread or the program begins or ends. What Windows says to that is in `windows.rs` (`one_at_a_time.json`). Here is what
+//! One thread at a time hears that a thread or the program begins or ends. What Windows says to that is in `windows/` (`one_at_a_time.json`). Here is what
 //! can go wrong with a turn that nobody gives on, and with a list of functions that changes in the middle.
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 mod common;

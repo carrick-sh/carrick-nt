@@ -15,7 +15,7 @@ carrick_wire::mistakes! {
     /// A program is said to be over while the ends of its pipes are still open.
     AnEndIsToldBeforeThePipes => ["carrick-nt a_pipe_is_over_with_its_program" says "somebody still has the other end"];
     /// The bytes of a read are counted, and the read isn't.
-    AReadIsNoWork => ["carrick-nt a_program_hears_what_it_uses" says "it isn't as on Windows"];
+    AReadIsNoWork => ["carrick-nt starts::a_program_hears_what_it_uses" says "it isn't as on Windows"];
     /// The bytes of a write are counted, and the write isn't.
     AWriteIsNoWork => ["carrick-nt a_program_hears_what_it_has_written" says "one write, and all of its bytes"];
     /// The page is there, and nobody writes the time into it again.

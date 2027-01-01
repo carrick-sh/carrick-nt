@@ -11,7 +11,7 @@ carrick_wire::mistakes! {
     /// A program can fill the kernel's memory with handlers.
     AListHasNoLimit => ["carrick-nt a_list_has_a_limit" says "more than there is room for"];
     /// A program gives a block back twice on its way out, and ends with another code than its own.
-    ABrokenHeapCountsAtTheEnd => ["carrick-nt a_program_breaks_on_its_way_out_as_on_windows" says "how: Faulted, code: 3221226356"];
+    ABrokenHeapCountsAtTheEnd => ["carrick-nt ends::a_program_breaks_on_its_way_out_as_on_windows" says "how: Faulted, code: 3221226356"];
     /// The same for a vectored handler.
     AHandlerCountsForNobody => ["carrick-nt each_kind_of_record_has_a_limit" says "so many handlers fit"];
 }

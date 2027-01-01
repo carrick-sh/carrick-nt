@@ -19,7 +19,7 @@ carrick_wire::mistakes! {
     /// A read is cancelled, and its thread sleeps on.
     ACancelTellsNobody => ["carrick-nt a_read_that_waits_is_cancelled" says "somebody waits for ever, call 3"];
     /// A handle is closed, and the read that came by it goes on behind its back.
-    ACloseWaitsForNobody => ["carrick-nt a_close_waits_as_on_windows" says "pipe_rules.exe isn't as on Windows"];
+    ACloseWaitsForNobody => ["carrick-nt pipes::a_close_waits_as_on_windows" says "pipe_rules.exe isn't as on Windows"];
     /// A pipe has room for as many pages as its size, and short writes fill each of them by half.
     APipeHasOnlyItsPages => ["carrick-nt a_write_that_fits_never_waits" says "a write waits that fits into"];
     /// A pipe that may be only so large says nothing of it.

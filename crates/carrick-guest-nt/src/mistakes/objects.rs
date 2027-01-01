@@ -31,15 +31,15 @@ carrick_wire::mistakes! {
     /// A handle has no place in its container's count.
     AHandleCountsForNobody => ["carrick-nt each_kind_of_record_has_a_limit" says "so many handles fit"];
     /// Whoever has opened a program only to change it asks how urgent it is.
-    EveryHandleAsksForAClass => ["carrick-nt keys_days_and_urgency_are_as_on_windows" says "it isn't as on Windows"];
+    EveryHandleAsksForAClass => ["carrick-nt answers::keys_days_and_urgency_are_as_on_windows" says "it isn't as on Windows"];
     /// Whoever has opened a program only to look at it changes how urgent it is.
-    EveryHandleSetsAClass => ["carrick-nt keys_days_and_urgency_are_as_on_windows" says "it isn't as on Windows"];
+    EveryHandleSetsAClass => ["carrick-nt answers::keys_days_and_urgency_are_as_on_windows" says "it isn't as on Windows"];
     /// Whoever has a handle of a thread only to change it asks how urgent the thread is.
-    EveryHandleAsksAThread => ["carrick-nt what_node_asks_next_is_as_on_windows" says "it isn't as on Windows"];
+    EveryHandleAsksAThread => ["carrick-nt answers::what_node_asks_next_is_as_on_windows" says "it isn't as on Windows"];
     /// Whoever has a handle of a thread only to look at it changes how urgent the thread is.
-    EveryHandleSetsAThread => ["carrick-nt what_node_asks_next_is_as_on_windows" says "it isn't as on Windows"];
+    EveryHandleSetsAThread => ["carrick-nt answers::what_node_asks_next_is_as_on_windows" says "it isn't as on Windows"];
     /// Whoever may only ask about a program hears where its libraries lie.
-    EveryHandleListsLibraries => ["carrick-nt what_node_asks_next_is_as_on_windows" says "it isn't as on Windows"];
+    EveryHandleListsLibraries => ["carrick-nt answers::what_node_asks_next_is_as_on_windows" says "it isn't as on Windows"];
     /// Whoever has any handle of a program can put it into a job, and end it with that.
     AnyHandlePutsAProgramIn => ["carrick-nt who_can_be_put_into_a_job" says "a handle with few rights"];
     /// Whoever has a handle of a thread only to look at it ends its reads.

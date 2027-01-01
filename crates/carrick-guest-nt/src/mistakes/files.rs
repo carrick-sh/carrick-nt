@@ -1,13 +1,13 @@
 //! What can go wrong in `files`, and who notices.
 carrick_wire::mistakes! {
     /// A name that isn't there has nothing but a backslash behind it, and the program hears that a folder on the way is missing.
-    ABackslashIsAnotherName => ["carrick-nt a_name_of_blanks_is_no_name_as_on_windows" says "it isn't as on Windows"];
+    ABackslashIsAnotherName => ["carrick-nt sockets::a_name_of_blanks_is_no_name_as_on_windows" says "it isn't as on Windows"];
     /// A folder that has given its list has a place as a file has, and it's no count of bytes.
     AListMovesAFolder => ["carrick-nt a_file_says_how_its_name_begins" says "the place of `temp`"];
     /// A name doesn't fit into a list, and the program hears that some of it has come. Nothing has.
     AFullListSaysNothing => ["carrick-nt a_plain_list_goes_on_where_it_was_full" says "no room for a name"];
     /// Each name in a folder begins four bytes too late, where a longer kind of entry has it.
-    APlainEntryHasOneNumberMore => ["carrick-nt a_folder_has_its_names_as_on_windows" says "it isn't as on Windows"];
+    APlainEntryHasOneNumberMore => ["carrick-nt files::a_folder_has_its_names_as_on_windows" says "it isn't as on Windows"];
     /// A name goes while a program lists its folder, and the program hears that the disk is damaged.
     AGoneNameIsDamage => ["carrick-guest-nt files::lists::a_name_that_goes_is_left_out" says "a name has gone while the folder was listed"];
     /// Somebody writes a name otherwise just as another program looks for it, and the file isn't there for that one.
@@ -77,17 +77,17 @@ carrick_wire::mistakes! {
     /// A program ends before the file is empty that it has opened for that. The file counts as open for good.
     AFileThatStaysFullStaysOpen => ["carrick-guest-nt files::made::tests::a_file_that_isnt_emptied_is_closed" says "nobody has it open any more"];
     /// A write looks where the handle is, writes, and moves the handle after that. Another thread writes to the same place meanwhile.
-    APlaceIsReadAndThenWritten => ["carrick-nt files_are_written_as_on_windows_by_two_cpus" says "isn't as on Windows"];
+    APlaceIsReadAndThenWritten => ["carrick-nt files::files_are_written_as_on_windows_by_two_cpus" says "isn't as on Windows"];
     /// A new file has none of the marks that its maker says.
     ANewFileForgetsItsMarks => ["carrick-nt a_new_file_has_the_marks_that_somebody_says" says "read-only"];
     /// A handle has set when the file was last written to, and writes to it. The time is lost.
     AWriteForgetsWhatIsSet => ["carrick-nt times_and_marks_are_as_somebody_says" says "this handle leaves it alone"];
     /// A handle says that a name goes, and whoever wants a new one hears that there is one already.
-    ANameThatGoesIsLikeAnyOther => ["carrick-nt files_go_as_on_windows" says "isn't as on Windows"];
+    ANameThatGoesIsLikeAnyOther => ["carrick-nt files::files_go_as_on_windows" says "isn't as on Windows"];
     /// A handle gives its file another name after the file has gone into another folder. The name is made in the old one, and the file goes back.
     AFileGoesBackToItsOldFolder => ["carrick-nt a_file_is_called_something_else_beside_its_old_name" says "it isn't there any more"];
     /// A file whose only name goes still has one, for whoever asks.
-    ANameThatGoesStillCounts => ["carrick-nt files_go_as_on_windows" says "isn't as on Windows"];
+    ANameThatGoesStillCounts => ["carrick-nt files::files_go_as_on_windows" says "isn't as on Windows"];
     /// A new file is there, and its maker has it open only in a hold after that.
     ANewFileIsOpenLater => ["carrick-nt nobody_comes_between_a_new_file_and_its_maker" says "somebody has the file before its maker"];
     /// Whoever asks when a file was last read hears when it was last written to.

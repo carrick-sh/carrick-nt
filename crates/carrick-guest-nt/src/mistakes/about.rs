@@ -5,11 +5,11 @@ carrick_wire::mistakes! {
     /// A program's random bytes are the same each time.
     RandomIsTheSame => ["carrick-nt random_bytes_never_come_twice" says "16 bytes came twice"];
     /// The end of a pipe that reads can't be told how it waits, and libuv takes that for a pipe that it can't use.
-    AReadEndOnlyReads => ["carrick-nt a_childs_pipes_are_described_as_on_windows" says "what a side says of itself"];
+    AReadEndOnlyReads => ["carrick-nt pipes::a_childs_pipes_are_described_as_on_windows" says "what a side says of itself"];
     /// `NtQueryInformationFile` writes what it knows, however little room there is.
     AModeNeedsNoRoom => ["carrick-nt what_a_program_hears_of_a_file" says "too little room"];
     /// The name of a file has no room, and the program doesn't hear that.
-    ACutNameLooksWhole => ["carrick-nt a_handle_says_what_libuv_asks" says "it isn't as on Windows"];
+    ACutNameLooksWhole => ["carrick-nt starts::a_handle_says_what_libuv_asks" says "it isn't as on Windows"];
     /// Of a file's name only the backslash is there, and behind it a zero.
     ANameIsOnlyABackslash => ["carrick-nt a_file_says_how_its_name_begins" says "how the name of `a` begins"];
     /// Whoever asks for the times of a program that runs hears its own.
@@ -21,15 +21,15 @@ carrick_wire::mistakes! {
     /// All of the machine's memory is free, however much the program has.
     AllMemoryIsFree => ["carrick-nt a_program_hears_what_it_has_taken" says "all of it is free"];
     /// An input's handle may write too.
-    EveryHandleMayWrite => ["carrick-nt a_program_has_what_node_asks" says "it isn't as on Windows"];
+    EveryHandleMayWrite => ["carrick-nt answers::a_program_has_what_node_asks" says "it isn't as on Windows"];
     /// A volume says that all of it is free, and nobody can write there.
     AVolumeHasRoom => ["carrick-nt a_volume_is_as_large_as_its_files" says "something is free"];
     /// A program has room for more processors than there are, and hears of so many.
-    ThereAreAsManyProcessorsAsRoom => ["carrick-nt a_program_hears_of_each_processor" says "room for one more"];
+    ThereAreAsManyProcessorsAsRoom => ["carrick-nt answers::a_program_hears_of_each_processor" says "room for one more"];
     /// A program asks what nobody has written yet, and hears that there is no such question.
     WhatIsMissingIsNobodys => ["carrick-nt a_class_of_the_system_has_an_answer_or_a_reason" says "all programs"];
     /// A program has room for a processor and a byte, and that is no mistake.
-    APartOfAProcessorIsNoMistake => ["carrick-nt a_program_hears_of_each_processor" says "a byte more"];
+    APartOfAProcessorIsNoMistake => ["carrick-nt answers::a_program_hears_of_each_processor" says "a byte more"];
     /// Every handle says that it goes along to a new program, whatever its mark is.
-    EveryHandleSaysItIsMarked => ["carrick-nt which_handles_are_marked_is_as_on_windows" says "pipe_handles.exe isn't as on Windows"];
+    EveryHandleSaysItIsMarked => ["carrick-nt starts::which_handles_are_marked_is_as_on_windows" says "pipe_handles.exe isn't as on Windows"];
 }

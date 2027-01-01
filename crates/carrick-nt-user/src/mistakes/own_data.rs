@@ -19,7 +19,7 @@ carrick_wire::mistakes! {
     /// A function fails as its thread ends, and a frame around `ExitThread` takes that. The thread goes on, and nobody else gets a turn.
     ///
     /// This is a mistake in the rule alone. The kept `ntdll.dll` never has it: a mistake is chosen while a test runs, and a library in a program knows nothing of that. The kept file
-    /// also is the one that everybody gets, so there is no second one with mistakes. What it does with such an exception, `turns.rs` and `windows.rs` look at on KVM.
+    /// also is the one that everybody gets, so there is no second one with mistakes. What it does with such an exception, `turns.rs` and `windows/` look at on KVM.
     AnExceptionLeavesAThreadsEnd => ["carrick-nt-user an_exception_at_an_end_stays_there" says "a frame around `ExitThread` could take it"];
     /// A function fails as the program or a thread begins, and that ends the program.
     ABadBeginningEndsTheProgram => ["carrick-nt-user a_list_that_fails_stops_nobody_else" says "the program goes on without it"];
