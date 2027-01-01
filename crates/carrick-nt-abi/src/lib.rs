@@ -33,8 +33,9 @@ pub mod zone;
 // Re-export primary types for ease of use
 pub use error::Win32Error;
 pub use file::{
-    Disposition, FileFacts, FileMarks, FileRights, FileShares, FolderEntry, Lists, OpenOptions,
-    Opens, VOLUME_NUMBER,
+    BasicInfo, DeleteFlags, Disposition, FileFacts, FileLen, FileMarks, FileRights, FileShares,
+    FileTime, FolderEntry, Lists, NewsHead, OpenOptions, Opens, RenameFlags, RenameHead,
+    VOLUME_NUMBER,
 };
 pub use handle::NtHandle;
 pub use handlers::{End, Fails, List, Turn};

@@ -25,6 +25,8 @@ impl Win32Error {
     pub const INVALID_HANDLE: Self = Self(6);
     /// ERROR_NOT_ENOUGH_MEMORY (8).
     pub const NOT_ENOUGH_MEMORY: Self = Self(8);
+    /// ERROR_COMMITMENT_LIMIT (1455): more memory than there can be.
+    pub const COMMITMENT_LIMIT: Self = Self(1455);
     /// ERROR_NO_MORE_FILES (18): a list of a folder is at its end.
     pub const NO_MORE_FILES: Self = Self(18);
     /// ERROR_BAD_LENGTH (24): a program has no room for all of an answer.
@@ -33,6 +35,8 @@ impl Win32Error {
     pub const GEN_FAILURE: Self = Self(31);
     /// ERROR_HANDLE_EOF (38).
     pub const HANDLE_EOF: Self = Self(38);
+    /// ERROR_SHARING_VIOLATION (32): somebody else has the file open, and doesn't share it so.
+    pub const SHARING_VIOLATION: Self = Self(32);
     /// ERROR_NOT_SUPPORTED (50).
     pub const NOT_SUPPORTED: Self = Self(50);
     /// ERROR_BAD_NETPATH (53): there is no such machine.
@@ -218,6 +222,7 @@ impl Win32Error {
                 Self::INVALID_HANDLE
             }
             NtStatus::STATUS_NO_MEMORY => Self::NOT_ENOUGH_MEMORY,
+            NtStatus::STATUS_COMMITMENT_LIMIT => Self::COMMITMENT_LIMIT,
             NtStatus::STATUS_INVALID_IMAGE_FORMAT => Self::BAD_EXE_FORMAT,
             NtStatus::STATUS_INVALID_PARAMETER
             | NtStatus::STATUS_UNABLE_TO_FREE_VM
@@ -283,17 +288,20 @@ impl Win32Error {
             0xc000_000f => 2,      // STATUS_NO_SUCH_FILE
             0xc000_001d => status, // STATUS_ILLEGAL_INSTRUCTION
             0xc000_0035 => 183,    // STATUS_OBJECT_NAME_COLLISION
+            0xc000_003b => 161,    // STATUS_OBJECT_PATH_SYNTAX_BAD
             0xc000_0043 => 32,     // STATUS_SHARING_VIOLATION
             0xc000_0056 => 5,      // STATUS_DELETE_PENDING
             0xc000_007f => 112,    // STATUS_DISK_FULL
             0xc000_00a2 => 19,     // STATUS_MEDIA_WRITE_PROTECTED
             0xc000_00b0 => 233,    // STATUS_PIPE_DISCONNECTED
             0xc000_00bb => 50,     // STATUS_NOT_SUPPORTED
+            0xc000_00e8 => 1784,   // STATUS_INVALID_USER_BUFFER
             0xc000_0101 => 145,    // STATUS_DIRECTORY_NOT_EMPTY
             0xc000_0121 => 5,      // STATUS_CANNOT_DELETE
             0xc000_0135 => 126,    // STATUS_DLL_NOT_FOUND
             0xc000_0139 => 127,    // STATUS_ENTRYPOINT_NOT_FOUND
             0xc000_0194 => 1131,   // STATUS_POSSIBLE_DEADLOCK
+            0xc000_0243 => 1224,   // STATUS_USER_MAPPED_FILE
             0xc000_0602 => 1653,   // STATUS_FAIL_FAST_EXCEPTION
             _ => return None,
         }))
