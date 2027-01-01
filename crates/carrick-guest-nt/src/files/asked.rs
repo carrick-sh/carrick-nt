@@ -137,10 +137,15 @@ where
     if root.is_null() {
         return Err(without_a_root(cx, path));
     }
-    let mut here = here_is(cx, me, root)?;
-    asked.kinds_agree()?;
     let refused = NtStatus::STATUS_INVALID_PARAMETER;
-    goes_in(cx, me, &mut here, (path, refused), (asked, along))
+    // It's large, so it's in our stack once.
+    match here_is(cx, me, root) {
+        Ok(ref mut here) => {
+            asked.kinds_agree()?;
+            goes_in(cx, me, here, (path, refused), (asked, along))
+        }
+        Err(why) => Err(why),
+    }
 }
 /// Goes the whole way, and opens what is at its end. `refused` is as in [`walks`].
 #[inline(never)]
@@ -155,8 +160,11 @@ where
     <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
 {
     let mut name = OneName::NONE;
-    let went = walks(cx, me.stops(), (here, &mut name), path, refused);
-    comes_in(cx, me, (went, here, &name), what)
+    let session = &me.process.session;
+    let went = walks(cx, (session, me.stops()), (here, &mut name), path, refused);
+    let came = comes_in(cx, me, (went, here, &name), what);
+    here.stands_nowhere(cx, session);
+    came
 }
 /// Such a name begins with a backslash, and none of those is written yet: our `kernel32` has its own way to the drive.
 fn without_a_root<S: Sys>(cx: &mut Cx<'_, S>, path: UserRange) -> Early {
@@ -187,7 +195,7 @@ where
         listed: file.listed.clone(),
         entry: file.entry,
         // Another thread has closed it meanwhile.
-        again: Some(open.ok_or(NtStatus::STATUS_INVALID_HANDLE)?),
+        stands: Stands::By(open.ok_or(NtStatus::STATUS_INVALID_HANDLE)?),
         memory: file.memory.clone(),
         looked: 0,
     })
@@ -207,7 +215,7 @@ fn may_have<S: Sys>(
     went?;
     let done = asked.finds(Some(there_is(&here.attr)?))?;
     // A file in memory has an entry, and its handle says which. Nothing is emptied in this way: nobody asks for that by a handle.
-    let can_change = here.again.and(here.entry).is_some() && done == FileDone::Opened;
+    let can_change = here.entry.is_some() && done == FileDone::Opened;
     let new = if can_change {
         NewNames::Come
     } else {
@@ -274,7 +282,11 @@ pub(super) fn is_open<S: Sys>(
         file
     };
     let claims = Claim::of(rights, asked.shares);
-    let meets = (its.again).map_or(Meets::There(file, its.entry), Meets::Again);
+    // No step has been made from that open, so it's for the same thing.
+    let meets = match its.stands {
+        Stands::By(open) => Meets::Again(open),
+        Stands::AtTheTop | Stands::Walks(_) => Meets::There(file, its.entry),
+    };
     let file = new_file(cx, kind, (session, its, (rights, asked)), taken)?;
     #[cfg(carrick_planted)]
     let claims = if wrong!(TheLookIsNotTheEntry) {
@@ -300,7 +312,7 @@ fn is_let_in<S: Sys>(
     let rooms = rooms(&mut cx.at)?;
     let mut opening = Opening::new(claims, leaves, Empties::No, rooms);
     let table = &mut session.table(&mut cx.at);
-    let looked = opening.looks(table, meets);
+    let looked = opening.looks(table, meets, &Stands::AtTheTop);
     let damaged = NtStatus::STATUS_FILE_CORRUPT_ERROR;
     let open = opening.done(table).ok_or(damaged)??;
     looked.map_err(|_| damaged)?;

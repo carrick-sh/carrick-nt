@@ -581,10 +581,68 @@ fn a_file_is_called_something_else_beside_its_old_name() {
         names(first, FIRST_FILE, "g", GOOD, "into the folder");
         names(second, 0, "h", unwritten, "it isn't there any more");
         names(first, FIRST_FILE, "h", GOOD, "its folder is known");
-        names(FIRST_FILE, ROOT, r"t\e", unwritten, "a folder that is full");
+        names(FIRST_FILE, ROOT, r"t\e", DENIED, "something in it is open");
         its.is_known(second, "it has one name, and nobody has saved it", |its| {
             (its.links, its.attributes) == (1, 0x20)
         });
+        its.are_as_wanted(1 << 20)
+    })
+}
+/// A folder keeps its name while something below it is open, also if that was opened below the folder's own handle and lies two folders further down. Who only looks for something there holds nothing.
+#[test]
+fn a_folder_moves_once_all_below_is_closed() {
+    const NAMED: u64 = 65;
+    const DELETES: u32 = 0x1_0000;
+    /// Each of these comes after the drive's own handle, in this order.
+    const FOLDER: u64 = ROOT + 4;
+    const BELOW: u64 = ROOT + 8;
+    const FILE: u64 = ROOT + 12;
+    alone(|| {
+        let [folder, below, file] = [r"t\d", "e", r"e\f"].map(letters);
+        let mut its = Steps::new();
+        let mut makes = |root, name, rights, options| {
+            its.calls.open(&Open {
+                root,
+                how: 2,
+                rights: rights | WAIT,
+                options,
+                ..Open::of(name)
+            })
+        };
+        makes(ROOT, &folder, READS | DELETES, A_FOLDER);
+        makes(FOLDER, &below, READS, A_FOLDER);
+        makes(FOLDER, &file, WRITES, WAITS);
+        let mut moves = |to: &str, status, what: &str| {
+            its.sets(FOLDER, NAMED, (&called(ROOT, to), status), what)
+        };
+        moves(r"t\x", DENIED, "a folder and a file are open");
+        its.calls.also(asks(Of::NtClose, [BELOW]));
+        let mut moves = |to: &str, status, what: &str| {
+            its.sets(FOLDER, NAMED, (&called(ROOT, to), status), what)
+        };
+        moves(r"t\x", DENIED, "only the file is open");
+        its.writes(FILE, b"new", None, "it's as before");
+        its.calls.also(asks(Of::NtClose, [FILE]));
+        let missing = called(ROOT, r"t\d\e\nowhere\x");
+        let no_path = NtStatus::STATUS_OBJECT_PATH_NOT_FOUND;
+        its.sets(
+            FOLDER,
+            NAMED,
+            (&missing, no_path),
+            "a way that ends below it",
+        );
+        its.sets(
+            FOLDER,
+            NAMED,
+            (&called(ROOT, r"t\x"), GOOD),
+            "all is closed",
+        );
+        its.sets(
+            FOLDER,
+            NAMED,
+            (&called(ROOT, r"t\d"), GOOD),
+            "and back again",
+        );
         its.are_as_wanted(1 << 20)
     })
 }

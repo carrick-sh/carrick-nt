@@ -955,30 +955,9 @@ fn files_go_as_on_windows() {
 }
 /// Questions of `rename_rules.exe` with another answer than on Windows, and what the kernel lacks for them.
 const RENAMES_DIFFER: &[&str] = &[
-    // A folder with something in it keeps its name.
-    "a folder with a file onto nothing",
-    "a folder with a file onto a file",
-    "a folder with a file onto a read-only file",
-    "a folder with a file onto a hidden file",
-    "a folder with a file onto a folder",
-    "a folder with a file onto a folder with a file",
-    "somebody has open a file in it, and shares all",
-    "somebody has open a file in it, and doesn't share deleting",
-    "somebody has open a file in it, only for its marks",
-    "somebody has open a file two folders deep, and shares all",
-    "somebody has open a folder in it, and shares all",
-    "somebody has open a folder in it, without any right",
-    "somebody has open the folder, and shares all",
-    "somebody has open the folder, without any right, and shares nothing",
-    "it was open and has been closed",
-    "a folder with a file, its own name in the same letters",
-    "a folder with a file, its own name in large letters",
-    "large letters, and somebody has open the folder, and shares all",
-    "large letters, and somebody has open a file in the folder, and shares all",
-    // A handle doesn't know the path of its file once that is in another folder. In the last two of them a folder is full too.
+    // A handle doesn't know the path of its file once that is in another folder.
     "into another folder, by its handle",
     "what a handle is told, if one thing is odd",
-    "a folder has a handle, called one",
     "a file goes into another folder, and that gets a name",
 ];
 /// Files and empty folders get other names, by a handle and by the old name, also if somebody has one open or the one that it replaces. There the program ends at the first question that needs a second

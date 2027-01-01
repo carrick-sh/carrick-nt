@@ -27,7 +27,7 @@ use carrick_nt_user::{
     Claim, Comes, FileAsked,
     changes::Keeps,
     is_same_name, may_name,
-    open_names::{Empties, Entry as NameEntry, IsOpen, Meets, OpenNr, goes},
+    open_names::{Empties, Entry as NameEntry, IsOpen, Meets, OpenNr, Stands, goes},
 };
 use carrick_sync::{At, Current, Drain, Ended, Law, Level, Locked, ObjectL, PositionL, Until};
 use carrick_wire::{Cursor, Racy, bytes_of, index, laid_out, low_half, record, sent, wrong};
@@ -327,7 +327,7 @@ impl Path {
         Ok(())
     }
 }
-/// What has this name in a folder, whatever the size of its letters. So it goes through the whole list, if the folder's tree doesn't know of letters itself.
+/// What has this name in a folder of an image, whatever the size of its letters. So it goes through the whole list: such a tree doesn't know of letters.
 ///
 /// Bare: a name in UTF-16, and how many names this call has looked at.
 #[inline(never)]
@@ -341,10 +341,6 @@ fn inside<S: Sys>(
 where
     <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
 {
-    if above.can().finds == Finds::NamesInAnyLetters {
-        let found = made::named(cx, mine, above, wanted)?;
-        return Ok(found.map(|its| (its, Lies::ByItsNumber)));
-    }
     let mut after = Mark::default();
     loop {
         let got = asks(cx, mine, |cx, until| {
@@ -418,18 +414,55 @@ struct Here<S: Sys> {
     listed: Option<Listed<S>>,
     /// As in [`File`].
     entry: Option<NameEntry>,
-    /// It's what this open has, and no step has been made.
-    again: Option<OpenNr>,
+    /// In which folder that is, for the table of open files. Whoever has this lets it [end](Here::stands_nowhere).
+    stands: Stands,
     /// The folder in memory, for the step that goes down from the drive.
     memory: Option<InMemory<S>>,
     /// Bare: how many names this call has looked at.
     looked: u32,
 }
+impl<S: Sys> Here<S> {
+    /// The call doesn't need the folder any more, however it has ended.
+    fn stands_nowhere(&mut self, cx: &mut Cx<'_, S>, session: &Session<S>) {
+        let stands = mem::replace(&mut self.stands, Stands::AtTheTop);
+        stands.ends(&mut session.table(&mut cx.at))
+    }
+}
+/// What has the name in the folder where `here` is.
+#[inline(never)]
+fn finds<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    (session, mine): (&Session<S>, &Stops<S>),
+    here: &mut Here<S>,
+    name: &OneName,
+) -> Result<Option<(Node<S>, Lies)>, Early>
+where
+    <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
+{
+    Ok(match name.units() {
+        Some(units) => {
+            let comes = if name.goes_on {
+                Comes::OnTheWay
+            } else {
+                Comes::AtTheEnd
+            };
+            may_name(units, comes)?;
+            if here.node.can().finds == Finds::NamesInAnyLetters {
+                let found = made::goes_on(cx, (session, mine), here, units)?;
+                found.map(|its| (its, Lies::ByItsNumber))
+            } else {
+                here.stands = Stands::AtTheTop;
+                inside(cx, mine, &here.node, units, &mut here.looked)?
+            }
+        }
+        None => None,
+    })
+}
 /// One name further. It changes `here` in place, because each copy of it would lie on the kernel's stack.
 #[inline(never)]
 fn one_down<S: Sys>(
     cx: &mut Cx<'_, S>,
-    mine: &Stops<S>,
+    with: (&Session<S>, &Stops<S>),
     here: &mut Here<S>,
     name: &OneName,
 ) -> Result<(), Early>
@@ -442,18 +475,7 @@ where
     if wrong!(EachFolderCountsAnew) {
         here.looked = 0
     }
-    let next = match name.units() {
-        Some(units) => {
-            let comes = if name.goes_on {
-                Comes::OnTheWay
-            } else {
-                Comes::AtTheEnd
-            };
-            may_name(units, comes)?;
-            inside(cx, mine, &here.node, units, &mut here.looked)?
-        }
-        None => None,
-    };
+    let next = finds(cx, with, here, name)?;
     let is_last = name.is_last && !wrong!(ABackslashIsAnotherName);
     let not_there = if !is_last && !wrong!(AnyMissingNameIsTheLast) {
         NtStatus::STATUS_OBJECT_PATH_NOT_FOUND
@@ -466,11 +488,10 @@ where
         here.memory = None
     }
     let above = mem::replace(&mut here.node, next);
-    here.attr = about(cx, mine, &here.node)?;
+    here.attr = about(cx, with.1, &here.node)?;
     let is_folder = here.attr.kind == Kind::Folder;
     here.listed = (!is_folder).then_some(Listed { above, place });
     here.entry = None;
-    here.again = None;
     here.is_the_drive = false;
     here.path.goes_down(name);
     Ok(())
@@ -488,7 +509,7 @@ where
         attr: about(cx, mine, &drive)?,
         node: drive,
         is_the_drive: true,
-        again: None,
+        stands: Stands::AtTheTop,
         path: PathOf::default(),
         listed: None,
         entry: None,
@@ -507,7 +528,7 @@ enum Went {
 #[inline(never)]
 fn walks<S: Sys>(
     cx: &mut Cx<'_, S>,
-    mine: &Stops<S>,
+    with: (&Session<S>, &Stops<S>),
     (here, name): (&mut Here<S>, &mut OneName),
     path: UserRange,
     refused: NtStatus,
@@ -533,7 +554,7 @@ where
         if name.is_last && here.attr.kind == Kind::Folder && here.node.can().makes.files {
             return Ok(Went::ToTheLastName);
         }
-        one_down(cx, mine, here, name)?
+        one_down(cx, with, here, name)?
     }
     Ok(Went::ToItsEnd)
 }

@@ -6,11 +6,13 @@ use carrick_ladder::{
     fake_cpu::{Fake, Setup},
     one_each::own_errands,
 };
-use carrick_nt_abi::{DeleteFlags, FileMarks, FileRights, FileShares, NtStatus};
+use carrick_nt_abi::{DeleteFlags, FileMarks, FileRights, FileShares, NtStatus, RenameFlags};
 use carrick_nt_user::{
     Claim,
-    changes::{Deletes, Leaves, Mapped, What},
-    open_names::{Empties, Entry, IsOpen, Meets, Now, Opening, is_emptied, says},
+    changes::{Deletes, Leaves, Mapped, Renames, What},
+    open_names::{
+        Empties, Entry, IsOpen, Meets, Now, Opening, Stands, There, To, is_emptied, renames, says,
+    },
 };
 use carrick_sync::Top;
 use std::{println, vec::Vec};
@@ -58,13 +60,51 @@ fn opens(
     its: &mut Longest,
     what: &'static str,
     (meets, empties): (Meets, Empties),
+    stands: &Stands,
 ) -> Result<IsOpen, NtStatus> {
     let claim = Claim::of(FileRights::READ, FileShares::READING);
     let room = rooms(at).expect("there is memory");
     let mut opening = Opening::new(claim, Leaves::AsItIs, empties, room);
     let table = &mut Here(all, at);
-    let _ = its.is(what, || opening.looks(table, meets));
-    opening.done(table).expect("there was a look")
+    let _ = its.is(what, || opening.looks(table, meets, stands));
+    let done = its.is("tells it above", || opening.done(table));
+    done.expect("there was a look")
+}
+/// How many folders are above a file.
+const DEEP: u32 = 1_000;
+/// A way down to a file, the file's open and its move to the top, and the ways up. The table is full but for that one.
+fn goes_deep(all: &All, at: &mut At<'_, Top>, its: &mut Longest, open: &mut [Option<IsOpen>]) {
+    let name = |n: u32| TheName {
+        file: TheFile {
+            tree: 1,
+            nr: u64::from(MOST + n) + 1,
+        },
+        entry: Entry(u64::from(3 * MOST + n)),
+    };
+    goes(all, at, its, "closes", open[0].take().expect("it is open"));
+    let mut stands = Stands::AtTheTop;
+    for n in 0..DEEP {
+        let mut room = name_room(at).expect("there is memory");
+        let table = &mut Here(all, at);
+        let went = its.is("goes on", || stands.goes_on(table, &mut room, name(n)));
+        assert_eq!(went, Ok(()))
+    }
+    let file = name(DEEP);
+    let meets = (Meets::There(file.file, Some(file.entry)), Empties::No);
+    let new = opens(all, at, its, "opens far down", meets, &stands).expect("there is room");
+    its.is("ends a way", || stands.ends(&mut Here(all, at)));
+    let asked = Renames {
+        flags: RenameFlags::NOTHING,
+        root: None,
+        units: 1,
+    };
+    let to = (name(0).file, To::Where(&Stands::AtTheTop), There::Nothing);
+    let moved = its.is("moves", || {
+        renames(&mut Here(all, at), (new.nr(), A_FILE), to, asked)
+    });
+    let moved = moved.expect("nobody is in its way");
+    its.is("goes up", || moved.ends(&mut Here(all, at)));
+    goes(all, at, its, "closes", new)
 }
 /// Nobody asks the tree here: it says yes, and its look comes at once.
 fn goes(all: &All, at: &mut At<'_, Top>, its: &mut Longest, what: &'static str, open: IsOpen) {
@@ -82,15 +122,19 @@ fn a_hold_is_short_also_if_the_table_is_full() {
         || {
             Fake::run(SETUP, |_, at, _| {
                 let all = &All::new(OfContainer::none(MOST));
+                let top = &Stands::AtTheTop;
                 let mut its = Longest::default();
                 let there = |n| (Meets::There(nth(n).file, Some(nth(n).entry)), Empties::No);
                 let emptied = |n| (there(n).0, Empties::Yes);
                 let mut open: Vec<_> = (0..MOST)
                     .map(|n| {
-                        Some(opens(all, at, &mut its, "fills it", there(n)).expect("there is room"))
+                        Some(
+                            opens(all, at, &mut its, "fills it", there(n), top)
+                                .expect("there is room"),
+                        )
                     })
                     .collect();
-                let none = opens(all, at, &mut its, "opens, and it is full", there(0));
+                let none = opens(all, at, &mut its, "opens, and it is full", there(0), top);
                 assert_eq!(none, Err(NtStatus::STATUS_INSUFFICIENT_RESOURCES));
                 // Each time one goes and comes, so all but one are there.
                 for n in (1..MOST).step_by(251) {
@@ -99,18 +143,19 @@ fn a_hold_is_short_also_if_the_table_is_full() {
                     let (folder, entry) = (nth(n - 1).file, Entry(u64::from(MOST + n) + 1));
                     let name = TheName { entry, ..nth(n) };
                     let new = (Meets::New { folder, name }, Empties::No);
-                    let new = opens(all, at, &mut its, "makes", new).expect("there is room");
+                    let new = opens(all, at, &mut its, "makes", new, top).expect("there is room");
                     let says = its.is("says", || {
                         let now = Deletes::of(DeleteFlags::GOES).expect("Windows knows it");
                         says(&mut Here(all, at), new.nr(), A_FILE, now)
                     });
                     assert_eq!(says, Ok(()));
                     goes(all, at, &mut its, "closes, and the name goes", new);
-                    let again = opens(all, at, &mut its, "opens and empties", emptied(n));
+                    let again = opens(all, at, &mut its, "opens and empties", emptied(n), top);
                     let again = again.expect("there is room");
                     its.is("has emptied", || is_emptied(&mut Here(all, at), &again));
                     open[n as usize] = Some(again)
                 }
+                goes_deep(all, at, &mut its, &mut open);
                 for (what, steps) in &its.0 {
                     println!("{what}: {steps} steps at most")
                 }

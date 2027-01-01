@@ -289,7 +289,7 @@ impl Names {
         let rooms = rooms(&mut cx.at)?;
         let mut opening = Opening::new(asked.claims(), Leaves::AsItIs, Empties::Yes, rooms);
         let meets = Meets::There(the_file(attr.id), None);
-        let looked = opening.looks(&mut session.table(&mut cx.at), meets);
+        let looked = opening.looks(&mut session.table(&mut cx.at), meets, &Stands::AtTheTop);
         assert!(looked.is_ok(), "nobody else is there");
         let open = opening.done(&mut session.table(&mut cx.at));
         let open = open.and_then(Result::ok).expect("nobody else is there");

@@ -754,8 +754,6 @@ carrick_wire::mistakes! {
     ANameThatGoesIsLikeAnyOther => ["carrick-nt files_go_as_on_windows" says "isn't as on Windows"];
     /// A handle gives its file another name after the file has gone into another folder. The name is made in the old one, and the file goes back.
     AFileGoesBackToItsOldFolder => ["carrick-nt a_file_is_called_something_else_beside_its_old_name" says "it isn't there any more"];
-    /// A folder with a file in it gets another name, and nobody looks whether that file is open.
-    AFullFolderMovesUnasked => ["carrick-nt files_get_other_names_as_on_windows" says "is as on Windows now"];
     /// A file whose only name goes still has one, for whoever asks.
     ANameThatGoesStillCounts => ["carrick-nt files_go_as_on_windows" says "isn't as on Windows"];
     /// The last handle goes, and the name stays in its folder.

@@ -119,7 +119,8 @@ impl Shared for Asks {
         let found = begins_at(cx, &mine, root.clone(), None).and_then(|mut here| {
             let refused = NtStatus::STATUS_OBJECT_NAME_INVALID;
             let mut name = OneName::NONE;
-            walks(cx, &mine, (&mut here, &mut name), path, refused)?;
+            let session = Session::new(&self.0, &mut cx.at)?;
+            walks(cx, (&session, &mine), (&mut here, &mut name), path, refused)?;
             Ok(here)
         });
         let end = match (kind, found) {
