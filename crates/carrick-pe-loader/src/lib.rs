@@ -35,6 +35,7 @@ extern crate alloc;
 
 pub mod error;
 pub mod exports;
+pub mod gaps;
 pub mod headers;
 pub mod imports;
 pub mod library;
@@ -42,6 +43,8 @@ pub mod limits;
 pub mod mapper;
 #[cfg(carrick_planted)]
 pub mod mistakes;
+pub mod names_of_ours;
+pub mod needs;
 pub mod plan;
 pub mod relocations;
 pub mod tls;

@@ -88,4 +88,30 @@ carrick_wire::mistakes! {
     TheFileSaysItsNumber => ["carrick-nt layout::tests::a_threads_own_data_lies_above_its_stack" says "another number"];
     /// Whoever measures which bytes of a file the reader looks at forgets the last page of them. So a test leaves out bytes that matter.
     TheLastPageIsForgotten => ["carrick-pe-loader what_is_left_out_changes_no_answer" says "an answer depends on a byte that is left out"];
+    /// A library in Windows' folder counts more than the one that the program has brought along.
+    TheSystemComesFirst => ["carrick-nt libraries::tests::a_library_is_looked_for_in_this_order" says "the program's own comes first"];
+    /// A file that is short in memory and long on the drive counts as a short one.
+    OnlyMemoryCounts => ["carrick-nt libraries::tests::all_files_have_one_limit" says "too long on the drive"];
+    /// Two libraries name each other, and each is laid out again and again.
+    ACircleHasNoEnd => ["carrick-nt libraries::tests::a_circle_has_an_end" says "each is there once"];
+    /// A library names the program, and that is laid out once more.
+    TheProgramIsALibraryOfItsOwn => ["carrick-nt libraries::tests::a_library_can_name_the_program" says "it lies there twice"];
+    /// The library that is named first begins first, whatever it needs itself.
+    WhoeverIsNamedFirstBegins => ["carrick-nt libraries::tests::a_circle_has_an_end" says "each is there once, and in its order"];
+    /// A program brings a `kernel32.dll` along, and gets that instead of ours.
+    AFileTakesThePlaceOfOurs => ["carrick-nt libraries::tests::no_file_takes_the_place_of_ours" says "a file is taken for our kernel32.dll"];
+    /// A program asks for a library by the name of a set of functions, and nobody knows which one that is.
+    NobodyKnowsTheSets => ["carrick-nt layout::tests::a_set_is_a_library" says "a program of Rust's kind doesn't start"];
+    /// A name out of somebody's file goes to a terminal as it is, and that does what the name says.
+    ANameTalksToTheTerminal => ["carrick-nt libraries::tests::a_name_is_only_a_name" says "it isn't only text"];
+    /// A file has very long names, and the program says all of them.
+    ALongNameIsSaidWhole => ["carrick-nt layout::tests::last_words_are_short" says "a long name isn't cut"];
+    /// A program names one library in two ways, and the list has its function twice.
+    AnotherSpellingIsAnotherLibrary => ["carrick-nt libraries::tests::each_function_is_there_once" says "it isn't there once"];
+    /// A program lacks two functions of one library, and the list has only one of them.
+    TheListHidesOne => ["carrick-nt libraries::tests::a_program_can_start_without_some_functions" says "one isn't on the list"];
+    /// Nobody hears that a library doesn't have what the program wants.
+    AMissingImportPasses => ["carrick-nt layout::tests::a_missing_import_is_named" says "it has been laid out"];
+    /// A `ucrtbase.dll` beside the program counts.
+    ARuntimeBesideItCounts => ["carrick-nt libraries::tests::some_names_mean_another_file" says "is another one"];
 }

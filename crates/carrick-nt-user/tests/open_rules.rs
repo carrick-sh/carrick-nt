@@ -407,7 +407,7 @@ fn sharing_is_asked_last() {
         assert_eq!(said(done), theirs, "{marks:#x}: {what}")
     }
 }
-/// Ours, and not Windows': all files stay as they are, and new ones come only where there is a place for them. Whoever wants a handle to change one hears that he may not.
+/// Ours, and not Windows': all files stay as they are, and new ones come only where there is a place for them. Whoever wants a handle to change one hears that they may not.
 #[test]
 fn nobody_changes_a_file_yet() {
     let refused = Err(NtStatus::STATUS_ACCESS_DENIED);
