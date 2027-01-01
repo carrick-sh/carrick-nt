@@ -100,6 +100,15 @@ unsafe extern "system" fn carrick_process_start(
     unsafe {
         (*block()).number = number;
         PROCESS.store((*block()).process_environment_block.as_u64(), Relaxed);
+        // What the file needs is looked for there too.
+        let folder = (*our_parameters()).folder;
+        if folder.length != 0 {
+            let units = u64::from(folder.length) / size_of::<u16>() as u64;
+            let status = carrick_keep_folder(folder.buffer, units);
+            if status != NtStatus::STATUS_SUCCESS {
+                carrick_ends_now(status.as_u32())
+            }
+        }
         if !file.is_null() {
             match libraries::reads_itself(file) {
                 Ok(its) => libraries::goes_on(its),
@@ -118,14 +127,6 @@ pub(crate) unsafe extern "system" fn program_begins(
 ) -> ! {
     // SAFETY: as above.
     unsafe {
-        let folder = (*our_parameters()).folder;
-        if folder.length != 0 {
-            let units = u64::from(folder.length) / size_of::<u16>() as u64;
-            let status = carrick_keep_folder(folder.buffer, units);
-            if status != NtStatus::STATUS_SUCCESS {
-                carrick_ends_now(status.as_u32())
-            }
-        }
         // Without memory for this there is no program, as without memory for its stack.
         let Some(list) = lists::new(GuestVa::NULL, GuestVa::NULL) else {
             carrick_ends_now(NtStatus::STATUS_NO_MEMORY.0)

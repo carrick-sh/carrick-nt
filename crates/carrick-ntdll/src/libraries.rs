@@ -6,6 +6,9 @@
 //! **A record's memory is never used again.** So whoever has found one may keep it, without a lock and without a count. What the library itself has in memory goes with it. The unwinder reads
 //! that as code that the program has written itself: a byte that nobody can read means that there is no function.
 //!
+//! **What a file names comes with it** (`coming`): all of its libraries are found, read and joined before anybody else can find one of them. Each counts at those that it needs, and lets them go
+//! only once it has gone itself. So none of them goes before the one that needs it.
+//!
 //! **Order:** the turn, then [`READING`] or the lock of `lists`, then the heap, then our kernel. Nobody waits for the turn with anything else in hand.
 //!
 //! Who calls it: Node, for each addon (`uv_dlopen` in `deps/uv/src/win/dl.c`, Node v26.15.1).
@@ -13,12 +16,14 @@ use crate::{
     carrick_allocate, carrick_free, carrick_protect, carrick_tell_facts, free_image,
     heap::{carrick_heap_back, carrick_heap_take},
     lists::{self, First},
-    own_data::{calls_in_a_frame, calls_or_breaks, tells_its_list, Turn, STAYED},
+    own_data::{self, calls_in_a_frame, calls_or_breaks, tells_its_list, Turn, STAYED},
     take_image,
     threads::{images, our_parameters, programs_path, slots},
     told::Kernel,
     NtReadFile,
 };
+#[expect(clippy::disallowed_types, reason = "see `Names`")]
+use alloc::vec::Vec;
 use carrick_nt_abi::{
     FileFacts, FunctionTable, GuestVa, IoStatusBlock, LeftForLibraries, LoadedImage, NtHandle,
     NtStatus, Numbers, UnicodeString, Win32Error,
@@ -28,16 +33,17 @@ use carrick_nt_user::{
     late::{
         can_come, can_run,
         data::{Going, Number},
-        fails, found, frees, listed, looks, may_read, next, next_at_the_end, next_to_begin, pin,
-        seen, takes_over, up, Born, By, Count, Counted, For, Next, Reads, Stage, Table, Who, MOST,
+        down, fails, found, frees, listed, looks, may_read, next, next_at_the_end, next_to_begin,
+        pin, seen, takes_over, up, Born, By, Count, Counted, For, Next, Reads, Stage, Table, Who,
+        MOST,
     },
-    means, socket_function, Called, Ends, Hears, Image, LateData, Library, Reason, Rva, Shared64,
-    SmallLock, Whose, Word, BEHIND_THE_SETS, SYSTEM_FOLDER,
+    means, socket_function, Called, Ends, Hears, Image, LateData, Library, LooksFor, Reason, Rva,
+    SaidAs, Shared64, SmallLock, Whose, Word, BEHIND_THE_SETS, SYSTEM_FOLDER,
 };
 use carrick_pe_loader::{
     count_exports, file_name, library_heads, parse_named_libraries, ExportProvider, ImportError,
-    ImportSymbolRef, Left, Limit, MappingPlan, PageProtection, PeError, PeHeaders, PeLoader,
-    VirtualAddress, Wanted, MOST_HEADS,
+    ImportSymbolRef, Left, Limit, MappingPlan, NamedLibrary, PageProtection, PeError, PeHeaders,
+    PeLoader, VirtualAddress, Wanted, MOST_HEADS,
 };
 use core::{
     alloc::{GlobalAlloc, Layout},
@@ -45,7 +51,13 @@ use core::{
     slice,
 };
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "each list in there takes its memory where that can fail, and the load ends with error 8"
+)]
+mod coming;
 mod program;
+use coming::{brings, Coming, Looks, Those};
 pub(crate) use program::{goes_on, reads_itself};
 
 /// The reader of files keeps its lists on the program's heap, for as long as a load takes.
@@ -78,6 +90,8 @@ struct Record {
     born: Born,
     /// What it has taken of the limits for all files.
     took: LeftForLibraries,
+    /// Those that it can't run without, each once. None of them goes before this one has.
+    needs: &'static [Its],
     count: Shared64,
     stage: Shared64,
 }
@@ -126,9 +140,9 @@ impl Table for All {
         let nth = STAGES.iter().position(|stage| *stage == to);
         its.0.stage.is(nth.unwrap_or(STAGES.len()) as u64)
     }
-    /// It needs only libraries from the start, and those never go.
-    fn needs(&self, _: Its, _: Its) -> bool {
-        false
+    /// Those from the start never go, so nobody writes down that one needs them.
+    fn needs(&self, its: Its, other: Its) -> bool {
+        its.0.needs.contains(&other)
     }
     fn end(&self) -> Option<Born> {
         END.now().checked_sub(1).map(|come| Born(come as u32))
@@ -159,6 +173,13 @@ impl Lock {
         }
         Lock(turn)
     }
+    /// For the program's first thread, before anything else has run. Nobody can have left anything behind, and what waits there begins now.
+    fn is_the_first() -> Lock {
+        let turn = Turn::is_mine();
+        // SAFETY: as above.
+        unsafe { (*slots()).loads += 1 }
+        Lock(turn)
+    }
     /// Whatever is left to do is done, and then somebody else may have the turn.
     fn gives_on(self) {
         // SAFETY: as above.
@@ -178,14 +199,14 @@ fn who() -> Who {
         Who::Owner
     }
 }
-/// Calls the functions in its `.tls` list and then `DllMain`, because of this library alone, or because of a thread (`late_data.json`). No frame of the program's further up hears of an exception there.
-unsafe fn tells(its: Its, why: Reason) -> u64 {
+/// Calls the functions in its `.tls` list and then `DllMain`, because of this library alone (`late_data.json`). No frame of the program's further up hears of an exception there.
+unsafe fn tells(its: Its, why: Reason, whose: Whose) -> u64 {
     let Record { image, entry, .. } = its.0;
     tells_its_list(image.base, its.0.functions, why);
     if entry.is_null() {
         return 1;
     }
-    calls_in_a_frame(image.base, why as u32, third(why, Whose::ItsOwn), *entry)
+    calls_in_a_frame(image.base, why as u32, third(why, whose), *entry)
 }
 fn third(why: Reason, whose: Whose) -> GuestVa {
     GuestVa::new(carrick_nt_user::third(why, Hears::EntryPoint, whose))
@@ -195,7 +216,7 @@ unsafe fn settles() {
     while let Some(what) = next(&mut All) {
         let its = match what {
             Next::Ends(its) => {
-                tells(its, Reason::ProcessEnds);
+                tells(its, Reason::ProcessEnds, Whose::ItsOwn);
                 its
             }
             Next::Goes(its) => its,
@@ -211,8 +232,7 @@ unsafe fn settles() {
                     }
                     READING.gives_alone(&Kernel)
                 }
-                // Only libraries from the start, and nobody counts there.
-                Going::NeedsNothing => {}
+                Going::NeedsNothing => coming::needs_nothing(its.0.needs),
                 Going::DataGoes => its.0.data.into_iter().for_each(lists::file_goes),
                 Going::MemoryGoes => {
                     let _ = free_image(its.0.image.base);
@@ -223,6 +243,8 @@ unsafe fn settles() {
 }
 
 /// A thread begins or ends. This thread has the turn. A library that has come since hears of it only if it has begun.
+///
+/// An exception in a `DllMain` does here what it does in one of a library from the start.
 pub(crate) unsafe fn tells_each(why: Reason) {
     let begins = why == Reason::ThreadBegins;
     let mut last: Option<Born> = None;
@@ -241,7 +263,11 @@ pub(crate) unsafe fn tells_each(why: Reason) {
         };
         let Some(its) = its else { return };
         last = Some(its.0.born);
-        tells(its, why);
+        let Record { image, entry, .. } = its.0;
+        tells_its_list(image.base, its.0.functions, why);
+        if !entry.is_null() {
+            own_data::tells(image.base, why, Hears::EntryPoint, *entry);
+        }
     }
 }
 /// The program ends. All other threads have gone.
@@ -551,13 +577,19 @@ fn function(module: GuestVa, wanted: Called<'_>) -> Result<GuestVa, Win32Error> 
 /// In which libraries somebody may read, and to which another one may send it on.
 #[derive(Clone, Copy)]
 enum Which<'a> {
+    /// Nobody else can find these yet, and whoever loads them has the turn. Those that were there before count first, as for any name.
+    Comes(&'a [Coming]),
     FromTheStart,
     /// This thread shares [`READING`]. Whether it has met a late one that isn't open now.
     Open(&'a Cell<bool>),
     /// This thread has the turn, so none of them goes meanwhile.
     All,
 }
-impl Which<'_> {
+impl<'a> Which<'a> {
+    fn comes(self, name: &[u16]) -> Option<&'a LoadedImage> {
+        let Which::Comes(all) = self else { return None };
+        Coming::named(all, name).map(|its| &its.image)
+    }
     fn takes(self, its: Its) -> Option<&'static LoadedImage> {
         let may = match self {
             Which::FromTheStart => false,
@@ -566,15 +598,15 @@ impl Which<'_> {
                 has_met_another.set(has_met_another.get() || !may);
                 may
             }
-            Which::All => true,
+            Which::All | Which::Comes(_) => true,
         };
         may.then_some(&its.0.image)
     }
 }
-fn looks_in(
-    its: &'static LoadedImage,
+fn looks_in<'a>(
+    its: &'a LoadedImage,
     wanted: Called<'_>,
-    which: Which<'_>,
+    which: Which<'a>,
 ) -> Result<GuestVa, Win32Error> {
     let other = |name: &[u8]| {
         let its = named(core::str::from_utf8(name).ok()?, which)?;
@@ -585,26 +617,43 @@ fn looks_in(
     place.ok_or(Win32Error::PROC_NOT_FOUND)
 }
 /// The library that a file means with this name.
-fn named(name: &str, which: Which<'_>) -> Option<&'static LoadedImage> {
+fn named<'a>(name: &str, which: Which<'a>) -> Option<&'a LoadedImage> {
+    let name = WideName::of(name)?;
+    let to = name.units();
+    let late = || which.takes(late_with_name(to)?);
+    first_with_name(to)
+        .or_else(late)
+        .or_else(|| which.comes(to))
+}
+/// The name of a library's file, as another file means it.
+struct WideName([u16; WideName::ROOM], usize);
+impl WideName {
     /// A longer name is no library's: the longest path has 260 letters.
     const ROOM: usize = 260;
-    let name = file_name(name);
-    let mut wide = [0; ROOM];
-    let to = wide.get_mut(..name.len())?;
-    writes(to, &name);
-    let its = first_with_name(to);
-    its.or_else(|| which.takes(late_with_name(to)?))
+    /// `None` also for a name with other letters than those of ASCII. In which code page a linker writes one nobody has asked.
+    fn of(name: &str) -> Option<WideName> {
+        let name = file_name(name);
+        let mut wide = WideName([0; WideName::ROOM], name.len());
+        if !name.is_ascii() {
+            return None;
+        }
+        writes(wide.0.get_mut(..name.len())?, &name);
+        Some(wide)
+    }
+    fn units(&self) -> &[u16] {
+        self.0.get(..self.1).unwrap_or(&[])
+    }
 }
 
 /// Finds for a file what its list of imports names. The numbers that Windows has for sockets are known.
-struct Finds;
-impl ExportProvider for Finds {
+struct Finds<'a>(Which<'a>);
+impl ExportProvider for Finds<'_> {
     fn resolve(
         &self,
         dll: &str,
         symbol: ImportSymbolRef<'_>,
     ) -> Result<VirtualAddress, ImportError> {
-        let its = named(dll, Which::FromTheStart);
+        let its = named(dll, self.0);
         let is_for_sockets = || {
             let mut wide = [0; 10];
             writes(&mut wide, "ws2_32.dll");
@@ -617,7 +666,7 @@ impl ExportProvider for Finds {
                 known.map_or(Called::Number(number), |name| Called::Name(name.as_bytes()))
             }
         };
-        let found = its.and_then(|its| looks_in(its, wanted, Which::FromTheStart).ok());
+        let found = its.and_then(|its| looks_in(its, wanted, self.0).ok());
         let at = found.map(|at| VirtualAddress::new(at.as_u64()));
         // Only the number of the error goes on to the program.
         at.ok_or(ImportError::OrdinalNotFound {
@@ -627,15 +676,75 @@ impl ExportProvider for Finds {
     }
 }
 
-/// `LoadLibraryExW` of a file that our `kernel32` has opened, with its whole path. Each load counts.
+/// `LoadLibraryExW` of a library that is there. 0 if none has this name, and otherwise `why` says what has come of it.
+///
+/// **It may not have begun yet.** Then another library's function is running, and asks for one that came with it. So whatever the wanted one waits for begins now, as in any other load
+/// (`late_orders.json`).
+#[no_mangle]
+unsafe extern "system" fn carrick_load_once_more(
+    name: *const u16,
+    units: u64,
+    to: *mut GuestVa,
+    why: *mut Win32Error,
+) -> u32 {
+    let name = text(name, units);
+    why.write(Win32Error::NONE);
+    if let Some(its) = first_with_name(name) {
+        to.write(its.base);
+        return 1;
+    }
+    let counts = |who| {
+        let its = late_with_name(name)?;
+        (up(&mut All, its, For::TheProgram, who) == Counted::Yes).then_some(its)
+    };
+    if let Some(its) = counts(Who::Anybody) {
+        to.write(its.0.image.base);
+        return 1;
+    }
+    if late_with_name(name).is_none() {
+        return 0;
+    }
+    if (*slots()).loads >= DEEPEST {
+        why.write(Win32Error::NOT_ENOUGH_MEMORY);
+        return 1;
+    }
+    let lock = Lock::takes();
+    let its = counts(Who::Owner).map(|its| begins(its));
+    lock.gives_on();
+    match its {
+        // It has gone while this thread waited.
+        None => return 0,
+        Some(Ok(its)) => to.write(its.0.image.base),
+        Some(Err(no)) => why.write(no),
+    }
+    1
+}
+/// `LoadLibraryExW` of a file that our `kernel32` has opened, with its whole path. Each load counts. `flags` say in which folders its own libraries are looked for, and `listed` is the program's `PATH`.
 #[no_mangle]
 unsafe extern "system" fn carrick_load_library(
     file: NtHandle,
     path: *const u16,
     units: u64,
+    flags: u32,
+    says_where: u32,
+    listed: *const u16,
+    listed_units: u64,
     to: *mut GuestVa,
 ) -> Win32Error {
-    match load(file, text(path, units)) {
+    let path = text(path, units);
+    let looks = Looks {
+        folders: LooksFor::of(
+            flags,
+            if says_where == 0 {
+                SaidAs::Name
+            } else {
+                SaidAs::Path
+            },
+        ),
+        loaded: path,
+        listed: text(listed, listed_units),
+    };
+    match load(file, path, &looks) {
         Ok(at) => {
             to.write(at);
             Win32Error::NONE
@@ -643,7 +752,7 @@ unsafe extern "system" fn carrick_load_library(
         Err(why) => why,
     }
 }
-unsafe fn load(file: NtHandle, path: &[u16]) -> Result<GuestVa, Win32Error> {
+unsafe fn load(file: NtHandle, path: &[u16], looks: &Looks<'_>) -> Result<GuestVa, Win32Error> {
     if (*slots()).loads >= DEEPEST {
         return Err(Win32Error::NOT_ENOUGH_MEMORY);
     }
@@ -653,7 +762,7 @@ unsafe fn load(file: NtHandle, path: &[u16]) -> Result<GuestVa, Win32Error> {
         .filter(|its| up(&mut All, *its, For::TheProgram, Who::Owner) == Counted::Yes);
     let its = match its {
         Some(its) => Ok(its),
-        None => brings(file, path),
+        None => brings(file, path, looks).map_err(error),
     };
     let its = its.and_then(|its| begins(its));
     lock.gives_on();
@@ -671,14 +780,38 @@ unsafe fn begins(its: Its) -> Result<Its, Win32Error> {
         let Some(one) = next_to_begin(&mut All, wanted) else {
             break;
         };
-        let says = tells(one, Reason::ProcessBegins);
-        let is_yes = says != 0 && says != STAYED;
+        let is_yes = says_yes(tells(one, Reason::ProcessBegins, Whose::ItsOwn));
         All.moves(one, if is_yes { Stage::Begun } else { Stage::SaidNo })
     }
     wanted.ok_or(Win32Error::DLL_INIT_FAILED)
 }
+fn says_yes(says: u64) -> bool {
+    says != 0 && says != STAYED
+}
+/// The program begins, and those that its file needs begin before it does. They have been there since its file was read (`program`), and this thread has the turn. If one says no, there is no
+/// program (`entry_points.json`).
+pub(crate) unsafe fn begin_with_the_program() -> Result<(), NtStatus> {
+    let lock = Lock::is_the_first();
+    while let Some(one) = next_to_begin(&mut All, None) {
+        if !says_yes(tells(one, Reason::ProcessBegins, Whose::ThePrograms)) {
+            return Err(NtStatus::STATUS_DLL_INIT_FAILED);
+        }
+        All.moves(one, Stage::Begun)
+    }
+    lock.gives_on();
+    Ok(())
+}
+/// What `LoadLibraryExW` and `CreateProcessW` say of something that would be a program's end.
+fn error(why: NtStatus) -> Win32Error {
+    match why {
+        NtStatus::STATUS_INVALID_FILE_FOR_SECTION | NtStatus::STATUS_INVALID_IMAGE_NOT_MZ => {
+            Win32Error::BAD_EXE_FORMAT
+        }
+        why => Win32Error::of(why).unwrap_or(Win32Error::BAD_EXE_FORMAT),
+    }
+}
 /// What the files that are there leave of the limits.
-fn left() -> Result<Left, Win32Error> {
+fn left() -> Result<Left, NtStatus> {
     // SAFETY: nobody changes it.
     let mut left = Left::of(unsafe { (*our_parameters()).left });
     for its in All.all() {
@@ -687,7 +820,7 @@ fn left() -> Result<Left, Win32Error> {
     Ok(left)
 }
 /// Whoever has too many files hears that there is no room.
-fn takes(left: &mut Left, its: LeftForLibraries) -> Result<(), Win32Error> {
+fn takes(left: &mut Left, its: LeftForLibraries) -> Result<(), NtStatus> {
     let LeftForLibraries {
         libraries,
         bytes,
@@ -701,7 +834,7 @@ fn takes(left: &mut Left, its: LeftForLibraries) -> Result<(), Win32Error> {
         (Limit::Exports, exports),
     ] {
         let taken = left.takes(of, count as usize);
-        taken.map_err(|_| Win32Error::NOT_ENOUGH_MEMORY)?
+        taken.map_err(|_| NtStatus::STATUS_NO_MEMORY)?
     }
     Ok(())
 }
@@ -720,7 +853,7 @@ enum Of {
     Library,
 }
 impl Room {
-    fn new(len: usize, of: Of) -> Result<Room, Win32Error> {
+    fn new(len: usize, of: Of) -> Result<Room, NtStatus> {
         const COMMIT_AND_RESERVE: u32 = 0x3000;
         const READ_AND_WRITE: u32 = 4;
         let (mut at, none, bytes) = (GuestVa::NULL, GuestVa::NULL, len as u64);
@@ -734,7 +867,7 @@ impl Room {
             },
             Of::Library => take_image(bytes, GuestVa::NULL),
         };
-        let at = taken.map_err(|_| Win32Error::NOT_ENOUGH_MEMORY)?;
+        let at = taken.map_err(|_| NtStatus::STATUS_NO_MEMORY)?;
         Ok(Room { at, len, of })
     }
     fn bytes(&mut self) -> &mut [u8] {
@@ -742,6 +875,14 @@ impl Room {
         #[expect(clippy::disallowed_methods, reason = "it is an address and a length")]
         unsafe {
             slice::from_raw_parts_mut(self.at.as_u64() as *mut u8, self.len)
+        }
+    }
+    /// The same for whoever only looks.
+    fn whole(&self) -> &[u8] {
+        // SAFETY: as above, and nobody writes there as long as somebody has this.
+        #[expect(clippy::disallowed_methods, reason = "it is an address and a length")]
+        unsafe {
+            slice::from_raw_parts(self.at.as_u64() as *const u8, self.len)
         }
     }
     fn stays(self) {
@@ -762,27 +903,25 @@ impl Drop for Room {
 }
 /// A file is never empty.
 /// Bare: a count of bytes.
-unsafe fn len_of(file: NtHandle) -> Result<usize, Win32Error> {
+unsafe fn len_of(file: NtHandle) -> Result<usize, NtStatus> {
     let mut facts = FileFacts::default();
     let status = carrick_tell_facts(file, GuestVa::new(&raw mut facts as u64));
-    if let Some(why) = Win32Error::of(status) {
-        return Err(why);
-    }
+    done(status)?;
     match facts.len {
-        0 => Err(Win32Error::BAD_EXE_FORMAT),
+        0 => Err(NtStatus::STATUS_INVALID_FILE_FOR_SECTION),
         len => Ok(len as usize),
     }
 }
 /// Fills this with the file's bytes from `from` on. Each read says its place, so it doesn't matter who else moves in the file.
-unsafe fn reads(file: NtHandle, from: u32, to: &mut [u8]) -> Result<(), Win32Error> {
-    let mut done = 0;
-    while done < to.len() {
+unsafe fn reads(file: NtHandle, from: u32, to: &mut [u8]) -> Result<(), NtStatus> {
+    let mut has = 0;
+    while has < to.len() {
         const AT_ONCE: usize = 1 << 20;
-        let rest = to.get_mut(done..).unwrap_or_default();
+        let rest = to.get_mut(has..).unwrap_or_default();
         let len = rest.len().min(AT_ONCE) as u32;
         let mut block = IoStatusBlock::default();
         let none = GuestVa::NULL;
-        let place = u64::from(from) + done as u64;
+        let place = u64::from(from) + has as u64;
         let place = GuestVa::new(&raw const place as u64);
         let status = NtReadFile(
             file,
@@ -795,14 +934,12 @@ unsafe fn reads(file: NtHandle, from: u32, to: &mut [u8]) -> Result<(), Win32Err
             place,
             core::ptr::null(),
         );
-        if let Some(why) = Win32Error::of(status) {
-            return Err(why);
-        }
+        done(status)?;
         if block.information == 0 {
             // The file has become shorter meanwhile.
-            return Err(Win32Error::BAD_EXE_FORMAT);
+            return Err(NtStatus::STATUS_INVALID_IMAGE_FORMAT);
         }
-        done += block.information as usize
+        has += block.information as usize
     }
     Ok(())
 }
@@ -813,7 +950,7 @@ unsafe fn lies(
     file: NtHandle,
     file_len: usize,
     left: &Left,
-) -> Result<(PeHeaders, Room), Win32Error> {
+) -> Result<(PeHeaders, Room), NtStatus> {
     let counts = |bytes: usize| {
         let its = LeftForLibraries {
             libraries: 1,
@@ -826,7 +963,12 @@ unsafe fn lies(
     counts(file_len)?;
     let mut first = Room::new(file_len.min(MOST_HEADS), Of::Anything)?;
     reads(file, 0, first.bytes())?;
-    let heads = library_heads(first.bytes(), file_len).map_err(bad)?;
+    // A text that is shorter than the heads says this too (`entry_points.json`, "a text").
+    let has_no_mark = !first.bytes().starts_with(b"MZ");
+    let heads = library_heads(first.bytes(), file_len).map_err(|why| match why {
+        _ if has_no_mark => NtStatus::STATUS_INVALID_IMAGE_NOT_MZ,
+        why => bad(why),
+    })?;
     let len = heads.optional.size_of_image as usize;
     counts(len)?;
     let lies = Room::new(len, Of::Library)?;
@@ -838,19 +980,19 @@ unsafe fn fills(
     heads: PeHeaders,
     mut first: Room,
     mut lies: Room,
-) -> Result<(PeHeaders, Room), Win32Error> {
+) -> Result<(PeHeaders, Room), NtStatus> {
     let whole = lies.bytes();
     let first = first.bytes();
     let of_heads = first.len().min(heads.optional.size_of_headers as usize);
     let (Some(from), Some(to)) = (first.get(..of_heads), whole.get_mut(..of_heads)) else {
-        return Err(Win32Error::BAD_EXE_FORMAT);
+        return Err(NtStatus::STATUS_INVALID_IMAGE_FORMAT);
     };
     to.copy_from_slice(from);
     for section in &heads.sections {
         let at = section.virtual_address.0 as usize;
         let len = section.bytes_in_memory(heads.optional.section_alignment) as usize;
         let to = whole.get_mut(at..).and_then(|rest| rest.get_mut(..len));
-        let to = to.ok_or(Win32Error::BAD_EXE_FORMAT)?;
+        let to = to.ok_or(NtStatus::STATUS_INVALID_IMAGE_FORMAT)?;
         reads(file, section.pointer_to_raw_data, to)?
     }
     Ok((heads.in_place(), lies))
@@ -865,21 +1007,25 @@ fn protection(of: PageProtection) -> u32 {
         PageProtection::ExecuteReadWrite => 0x40,
     }
 }
-fn bad(_: impl Sized) -> Win32Error {
-    Win32Error::BAD_EXE_FORMAT
+fn bad(_: impl Sized) -> NtStatus {
+    NtStatus::STATUS_INVALID_IMAGE_FORMAT
 }
-/// Counts what a file takes of the limits, and puts the functions that it names into it. Every library that it names has to be there. Nothing in `lies` has changed if it's refused for a limit or
-/// for a library.
-fn joins(
+/// What a file names.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the reader of files makes it so, for the host and for us. Our lists of these take memory only in `coming::puts`, and that can fail"
+)]
+type Names = Vec<NamedLibrary>;
+/// Counts what a file takes of the limits, and says which libraries it names.
+fn counts(
     heads: &PeHeaders,
-    lies: &mut Room,
+    lies: &Room,
     file_len: usize,
     left: &mut Left,
     wanted: Wanted,
-) -> Result<(MappingPlan<'static>, LeftForLibraries), Win32Error> {
-    let (at, len) = (lies.at, lies.len);
+) -> Result<(Names, LeftForLibraries), NtStatus> {
     // What the limits count and what the program gets are read from the same bytes: nothing in them changes before all of it is done.
-    let whole: &[u8] = lies.bytes();
+    let whole = lies.whole();
     let (names, imports) = parse_named_libraries(heads, whole).map_err(bad)?;
     // Nobody looks for functions in the program's own file.
     let (libraries, exports) = match wanted {
@@ -888,22 +1034,15 @@ fn joins(
     };
     let took = LeftForLibraries {
         libraries,
-        bytes: len.max(file_len) as u64,
+        bytes: lies.len.max(file_len) as u64,
         imports: imports as u64,
         exports: exports as u64,
     };
     takes(left, took)?;
-    if names
-        .iter()
-        .any(|its| named(&its.name, Which::FromTheStart).is_none())
-    {
-        return Err(Win32Error::MOD_NOT_FOUND);
-    }
-    let plan = plan(heads, whole, at)?.lets_go();
-    Ok((plan.changes(lies.bytes()).map_err(bad)?, took))
+    Ok((names, took))
 }
 /// Each part gets its own rights, as its file says.
-fn protects(plan: &MappingPlan<'_>) -> Result<(), Win32Error> {
+fn protects(plan: &MappingPlan<'_>) -> Result<(), NtStatus> {
     for region in &plan.regions {
         let (at, len) = (region.virtual_range.start, region.virtual_range.len());
         let at = GuestVa::new(at.as_u64());
@@ -914,12 +1053,12 @@ fn protects(plan: &MappingPlan<'_>) -> Result<(), Win32Error> {
     Ok(())
 }
 /// Bare: a count of bytes, and what our kernel takes for `VirtualProtect`.
-fn becomes(at: GuestVa, len: u64, its: u32) -> Result<(), Win32Error> {
+fn becomes(at: GuestVa, len: u64, its: u32) -> Result<(), NtStatus> {
     let mut was = 0u32;
     let was = GuestVa::new(&raw mut was as u64);
     // SAFETY: whoever calls this knows whose memory it is.
     let status = unsafe { carrick_protect(at, len, its, was) };
-    Win32Error::of(status).map_or(Ok(()), |_| Err(Win32Error::NOT_ENOUGH_MEMORY))
+    done(status).map_err(|_| NtStatus::STATUS_NO_MEMORY)
 }
 /// What others need to know of it, without its path.
 fn image(heads: &PeHeaders, lies: &Room) -> LoadedImage {
@@ -940,57 +1079,6 @@ fn image(heads: &PeHeaders, lies: &Room) -> LoadedImage {
         path: UnicodeString::empty(),
     }
 }
-/// Reads the file, checks it, lays it out and puts it into the table. Nothing of it has run yet.
-unsafe fn brings(file: NtHandle, path: &[u16]) -> Result<Its, Win32Error> {
-    let mut left = left()?;
-    let file_len = len_of(file)?;
-    let (heads, mut lies) = lies(file, file_len, &left)?;
-    let (plan, took) = joins(&heads, &mut lies, file_len, &mut left, Wanted::Library)?;
-    // Behind its memory, so it goes before that if something is wrong from here on. The first bytes are in their place, and nobody has made them unreadable yet.
-    let data = has_data(&plan, &mut lies)?;
-    let entry = heads.optional.address_of_entry_point;
-    let entry = lies
-        .at
-        .checked_add(entry.0.into())
-        .filter(|_| entry != Rva(0));
-    protects(&plan)?;
-    let record = Record {
-        image: LoadedImage {
-            path: keeps(path)?,
-            ..image(&heads, &lies)
-        },
-        entry: entry.unwrap_or(GuestVa::NULL),
-        functions: plan
-            .tls
-            .as_ref()
-            .map_or(GuestVa::NULL, |its| GuestVa::new(its.callbacks_va.as_u64())),
-        data: data.as_ref().map(|its| its.0),
-        born: Born(COME.now() as u32),
-        took,
-        count: Shared64::new(
-            Count {
-                loads: 1,
-                ..Count::default()
-            }
-            .word(),
-        ),
-        stage: Shared64::new(0),
-    };
-    let slot = TABLE.iter().find(|slot| slot.now() == 0);
-    let slot = slot.ok_or(Win32Error::NOT_ENOUGH_MEMORY)?;
-    let at = carrick_heap_take(size_of::<Record>() as u64, 0);
-    if at.is_null() {
-        return Err(Win32Error::NOT_ENOUGH_MEMORY);
-    }
-    let at = at.as_u64() as *mut Record;
-    at.write(record);
-    COME.is(COME.now() + 1);
-    // From here on others find it.
-    slot.is(at as u64);
-    lies.stays();
-    core::mem::forget(data);
-    Ok(Its(&*at))
-}
 /// A number that all threads have data for. It goes back with this, unless somebody keeps it.
 struct Numbered(Number);
 impl Drop for Numbered {
@@ -999,7 +1087,7 @@ impl Drop for Numbered {
     }
 }
 /// If its file says that each thread has data of its own, all of them get it now, and the file hears its number.
-fn has_data(plan: &MappingPlan<'_>, lies: &mut Room) -> Result<Option<Numbered>, Win32Error> {
+fn has_data(plan: &MappingPlan<'_>, lies: &mut Room) -> Result<Option<Numbered>, NtStatus> {
     let Some(tls) = &plan.tls else {
         return Ok(None);
     };
@@ -1011,9 +1099,9 @@ fn has_data(plan: &MappingPlan<'_>, lies: &mut Room) -> Result<Option<Numbered>,
     let first = First {
         at: GuestVa::new(first.start.as_u64()),
         copied: first.len(),
-        data: data.ok_or(Win32Error::NOT_ENOUGH_MEMORY)?,
+        data: data.ok_or(NtStatus::STATUS_NO_MEMORY)?,
     };
-    let number = lists::file_comes(first).ok_or(Win32Error::NOT_ENOUGH_MEMORY)?;
+    let number = lists::file_comes(first).ok_or(NtStatus::STATUS_NO_MEMORY)?;
     let its = Numbered(number);
     // It has room for 257 at most.
     let number = u32::try_from(number.place()).map_err(bad)?;
@@ -1025,23 +1113,17 @@ fn plan<'f>(
     heads: &PeHeaders,
     whole: &'f [u8],
     at: GuestVa,
-) -> Result<MappingPlan<'f>, Win32Error> {
-    let loader = PeLoader::new(Finds).with_base(VirtualAddress::new(at.as_u64()));
+    which: Which<'_>,
+) -> Result<MappingPlan<'f>, NtStatus> {
+    let loader = PeLoader::new(Finds(which)).with_base(VirtualAddress::new(at.as_u64()));
     loader.plans(heads, whole).map_err(|why| match why {
-        PeError::Import(ImportError::OrdinalNotFound { .. }) => Win32Error::PROC_NOT_FOUND,
+        PeError::Import(ImportError::OrdinalNotFound { .. }) => {
+            NtStatus::STATUS_ENTRYPOINT_NOT_FOUND
+        }
         why => bad(why),
     })
 }
-/// A copy of a path that stays as long as its record does.
-unsafe fn keeps(path: &[u16]) -> Result<UnicodeString, Win32Error> {
-    let len = u16::try_from(size_of_val(path)).map_err(bad)?;
-    let at = carrick_heap_take(len.into(), 0);
-    if at.is_null() {
-        return Err(Win32Error::NOT_ENOUGH_MEMORY);
-    }
-    let to = at.as_u64() as *mut u16;
-    for (nth, unit) in path.iter().enumerate() {
-        to.add(nth).write(*unit)
-    }
-    Ok(UnicodeString::new(len, len, at))
+/// Yes, or why not.
+fn done(status: NtStatus) -> Result<(), NtStatus> {
+    Win32Error::of(status).map_or(Ok(()), |_| Err(status))
 }
