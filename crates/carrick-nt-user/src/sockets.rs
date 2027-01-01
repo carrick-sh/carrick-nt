@@ -98,14 +98,14 @@ pub fn why_no_socket(begun: HasBegun) -> Win32Error {
 /// Whether a program can have a socket.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Sockets {
-    /// The kernel makes them, and some functions that a program calls next aren't there yet. So it hears that there are none, as if nobody knew the address family.
+    /// It hears that there are none, as if nobody knew the address family.
     NotYet,
     /// It gets one.
     AreThere,
 }
 impl Sockets {
     /// What our library says. libuv goes another way as it starts once it gets a socket.
-    pub const NOW: Sockets = Sockets::NotYet;
+    pub const NOW: Sockets = Sockets::AreThere;
 }
 /// What a program wants with `socket` and `WSASocketW`.
 ///

@@ -1,5 +1,5 @@
 //! Clean-room in-guest ws2_32.dll for Carrick NT: how a program begins with sockets, what its machine is called, and what names and addresses mean on a machine without a
-//! network. Our kernel has sockets, and `socket` still says that there are none: [`Sockets::NOW`].
+//! network. There are sockets with an address, and nobody can connect yet.
 //!
 //! **A function is exported only if a program on our way calls it, and real Windows has been asked about it** (`every_export_has_its_question`).
 
@@ -188,10 +188,9 @@ fn makes(wants: WantsSocket, along: u32) -> u64 {
     }
 }
 
-/// Makes a socket. So far it says of every address family that there are no sockets of it, as Windows does for one that doesn't exist, or that the program hasn't begun yet (`first_calls.json`):
-/// [`Sockets::NOW`].
+/// Makes a socket for streams over IPv4. Of everything else it says that there is none ([`WantsSocket::opens`]).
 ///
-/// Who calls it: libuv asks for one as it starts, to learn something about it, and goes on without it (`deps/uv/src/win/winsock.c` in Node v26.15.1).
+/// Who calls it: libuv asks for one as it starts, to learn something about it (`deps/uv/src/win/winsock.c` in Node v26.15.1).
 ///
 /// Citations:
 /// - Microsoft Learn: socket function
@@ -404,7 +403,7 @@ unsafe fn changes(its: u64, what: i32, number: *const u32) -> Result<(), Win32Er
     let one = SocketOptions::NEVER_WAITS.as_u32();
     heard(carrick_set_socket(its, one, to))
 }
-/// The kinds of sockets that there are: streams over IPv4, and until `socket` makes one, none. It returns how many.
+/// The kinds of sockets that there are: streams over IPv4. It returns how many.
 ///
 /// Who calls it: Go's package `net`, for its first socket (`checkSetFileCompletionNotificationModes` in `internal/poll`, Go 1.27.5).
 ///

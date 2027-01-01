@@ -16,9 +16,9 @@ use carrick_conformance_nt::{
         ODD_UNWINDS, ONE_AT_A_TIME, OWN_CODE, PIPE_EDGES, PIPE_HANDLES, PIPE_OPERATIONS,
         PIPE_RULES, PIPES_AND_WORDS, READS_IN_LINE, RETURNS, RUNTIME_CALLS, RUST_ASKS, RUST_NAMES,
         SECTION_WAITS, SLOT_ENDS, SLOT_EXITS, SLOT_FREES, SLOT_LEAVES, SLOT_OTHERS, SLOT_SETS,
-        SMALL_ANSWERS, START_INFO, START_STATE, STEP_EDGES, TEXT_FLAGS, TEXT_RULES, THREAD_RULES,
-        THREAD_STOPS, TIMER_RULES, TLS_RULES, UNWINDING, WAITS_CALLED, WHAT_FOLLOWS, WIDE_EXIT,
-        WINSOCK_START, WRITE_EDGES, WRITE_PARTIAL, WRITE_TO_PIPES, root,
+        SMALL_ANSWERS, SOCKET_OPTIONS, START_INFO, START_STATE, STEP_EDGES, TEXT_FLAGS, TEXT_RULES,
+        THREAD_RULES, THREAD_STOPS, TIMER_RULES, TLS_RULES, UNWINDING, WAITS_CALLED, WHAT_FOLLOWS,
+        WIDE_EXIT, WINSOCK_START, WRITE_EDGES, WRITE_PARTIAL, WRITE_TO_PIPES, root,
     },
     receipt::OracleReceipt,
 };
@@ -234,10 +234,6 @@ const STARTS_DIFFER: Exceptions = &[
     [
         "RtlUnwindEx: ntdll false kernel32 true the same place false\r\n",
         "RtlUnwindEx: ntdll true kernel32 true the same place true\r\n",
-    ],
-    [
-        "a socket of no kind: none true error 10047, 10047\r\n",
-        "a socket of no kind: none true error 10044, 10044\r\n",
     ],
 ];
 /// Names that are long or odd, and a wait for all of several objects.
@@ -2242,6 +2238,44 @@ fn says_so_on(cpus: u32, what: &'static Kept, word: &str, theirs: Vec<u8>) {
     assert_eq!(ours, theirs, "it isn't as on Windows");
     assert_eq!((its.end.how, its.end.code), (How::Exited, 0));
     nothing_is_left(machine);
+}
+/// What a line of `socket_options` has if ours isn't Windows' own. `docs/windows.md` names each: IPv6 and datagrams, an option that we refuse, `FIONREAD`, and that nobody can listen.
+const SOCKETS_DIFFER: [&str; 6] = [
+    "false error 10047",
+    "false error 10044",
+    "-1 error 10042, length 0, nothing is written",
+    "  FIONREAD: -1 error 10045, 777",
+    "a socket is missing: error 10047",
+    "a listener is missing: error 10045",
+];
+/// Which sockets there are, which wishes go together, which addresses `bind` takes, how much room `getsockname` needs, and `ioctlsocket`. And what options and levels say that nobody knows.
+#[test]
+fn a_socket_before_anybody_connects() {
+    alone(|| {
+        let theirs = recorded("socket_options").execution.stdout_raw;
+        let from = theirs.find("an option that nobody knows\r\n");
+        let to = theirs.find("who shares an address, ");
+        let unknown = &theirs[from.expect("it was asked")..to.expect("it was asked")];
+        says_so_with(&SOCKET_OPTIONS, "u", unknown.into());
+        // How many lines are as on Windows. The others say so themselves.
+        for (word, same) in [("k", 21), ("b", 11), ("a", 10), ("i", 6)] {
+            let machine = machine(1);
+            let its = run(&machine, with_a_word(&SOCKET_OPTIONS, word));
+            let ours = String::from_utf8(its.stdout.bytes).expect("a text");
+            let (good, others): (Vec<_>, Vec<_>) =
+                (ours.lines()).partition(|ours| theirs.lines().any(|theirs| theirs == *ours));
+            for line in others {
+                let is_known = SOCKETS_DIFFER.iter().any(|its| line.contains(its));
+                assert!(is_known, "it isn't as on Windows: {line}")
+            }
+            assert_eq!(
+                good.len(),
+                same,
+                "how many lines of {word} are as on Windows"
+            );
+            nothing_is_left(machine);
+        }
+    })
 }
 /// The parts of `named_pipes` in its order: the letter that asks for one alone, and how its first line begins.
 const ABOUT_NAMED_PIPES: [(&str, &str); 6] = [
