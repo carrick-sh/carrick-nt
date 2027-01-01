@@ -39,6 +39,37 @@ fn a_name_is_one_for_windows() {
         );
     }
 }
+#[test]
+fn the_folder_in_memory_begins_empty() {
+    let most = NonZeroU32::MIN;
+    for there in ["t/a", "T"] {
+        let mut files = Folder::default();
+        files.file(there, b"".as_slice()).expect("a name");
+        let end = files.in_memory(most);
+        assert_eq!(
+            end,
+            Err(BadPath::Twice("t".into())),
+            "somebody has the name"
+        );
+    }
+    let mut files = Folder::default();
+    assert_eq!(files.in_memory(most), Ok(()));
+    let into = [
+        files.file("t/a", b"".as_slice()),
+        files.folder(r"T\a\b"),
+        files.folder("t"),
+    ];
+    for (end, called) in into.iter().zip(["t", "T", "t"]) {
+        assert_eq!(*end, Err(BadPath::BeginsEmpty(called.into())))
+    }
+    assert!(matches!(
+        files.file("T", b"".as_slice()),
+        Err(BadPath::Twice(_))
+    ));
+    // A program can begin there.
+    let below = Folders::from(&files).begins_in(r"C:\T\");
+    assert_eq!(below, Some("T".encode_utf16().collect()));
+}
 /// As `start_rules.json` has it for a program that another one starts.
 #[test]
 fn a_program_begins_only_in_a_folder() {

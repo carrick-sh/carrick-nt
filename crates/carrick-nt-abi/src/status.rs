@@ -277,6 +277,8 @@ impl NtStatus {
     /// STATUS_FILE_CORRUPT_ERROR (0xC0000102): what somebody has stored makes no sense.
     pub const STATUS_FILE_CORRUPT_ERROR: Self = Self(0xC000_0102);
 
+    /// STATUS_DISK_FULL (0xC000007F): there is no room for one more file.
+    pub const STATUS_DISK_FULL: Self = Self(0xC000_007F);
     /// STATUS_DELETE_PENDING (0xC0000056): somebody has said that the file goes, and it's still open.
     pub const STATUS_DELETE_PENDING: Self = Self(0xC000_0056);
 

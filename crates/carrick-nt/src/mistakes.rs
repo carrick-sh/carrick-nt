@@ -20,6 +20,8 @@ carrick_wire::mistakes! {
     ALongLaunchIsFoundLate => ["carrick-nt layout::tests::a_long_launch_is_refused" says "it has a launch"];
     /// Two files have one name for Windows, and a program finds only the later one.
     TwoFilesHaveOneName => ["carrick-nt folder::tests::a_name_is_there_once" says "is there twice"];
+    /// The folder in memory takes the place of one that has files.
+    AFolderInMemoryHidesFiles => ["carrick-nt folder::tests::the_folder_in_memory_begins_empty" says "somebody has the name"];
     /// Folders are inside each other without an end, and whoever drops them has no stack left.
     FoldersHaveNoDeepestOne => ["carrick-nt folder::tests::a_folder_has_a_deepest_one" says "257 folders"];
     /// Every part of a program has the bytes of the first one.

@@ -156,7 +156,7 @@ pub unsafe extern "system" fn MoveFileExW(from: *const u16, to: *const u16, flag
     })();
     yes(moved)
 }
-/// Copies a file. Nobody can make or write one yet, so it says what is wrong with the first name, then with the second one, and then that nobody can.
+/// Copies a file. Nobody can write to one yet, so it says what is wrong with the first name, then with the second one, and then that nobody can.
 ///
 /// Who calls it: libuv, for `fs.copyFile` (`fs__copyfile` in `deps/uv/src/win/fs.c` in Node v26.15.1).
 ///
