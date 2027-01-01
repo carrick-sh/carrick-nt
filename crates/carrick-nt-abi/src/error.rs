@@ -135,6 +135,16 @@ impl Win32Error {
     pub const SOCKETS_VERSION: Self = Self(10092);
     /// WSANOTINITIALISED (10093): the program hasn't called `WSAStartup`.
     pub const SOCKETS_NOT_BEGUN: Self = Self(10093);
+    /// WSAEINVAL (10022): two things that a program wants don't go together.
+    pub const SOCKETS_INVALID: Self = Self(10022);
+    /// WSAESOCKTNOSUPPORT (10044): there are no sockets of this kind.
+    pub const SOCKETS_NO_KIND: Self = Self(10044);
+    /// WSATYPE_NOT_FOUND (10109): nobody knows this service.
+    pub const NO_SUCH_SERVICE: Self = Self(10109);
+    /// WSAHOST_NOT_FOUND (11001): nobody has this name.
+    pub const NO_SUCH_HOST: Self = Self(11001);
+    /// WSANO_RECOVERY (11003): a name can't be looked for in this way.
+    pub const NAMES_REFUSED: Self = Self(11003);
     /// NTE_BAD_FLAGS (0x80090009): a provider of random bytes doesn't know the flag.
     pub const BAD_PROVIDER_FLAGS: Self = Self(0x8009_0009);
     /// CRYPT_E_NOT_FOUND (0x80092004): a store has no more certificates.
