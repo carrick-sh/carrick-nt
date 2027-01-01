@@ -7,10 +7,12 @@ use crate::{
 };
 use carrick_nt_abi::{
     file::FOLDER, BasicInfo, FileFacts, FileMarks, FileTime, GuestVa, IoStatusBlock, NtHandle,
-    NtStatus, RenameFlags, Win32Error,
+    NtStatus, Win32Error,
 };
 use carrick_nt_user::{
-    changes::{has_second_name, Another, Below, ByThisName, Name, New, Old, Renames, What},
+    changes::{
+        has_second_name, moves_by, Another, Below, ByThisName, Name, New, Old, Renames, What,
+    },
     Openers,
 };
 
@@ -121,8 +123,7 @@ unsafe fn new(name: *const u16, old: &FileFacts) -> Result<New, Win32Error> {
         Err(why) => Err(why),
     }
 }
-/// Gives a file or a folder another name. It says what is wrong with the old name first, then with the new one, and then that nobody can. `MOVEFILE_DELAY_UNTIL_REBOOT` isn't here, because no
-/// machine starts again.
+/// Gives a file or a folder another name. It says what is wrong with the old name first, then with the new one, and then that nobody can.
 ///
 /// Who calls it: libuv, for `fs.rename` (`fs__rename` in `deps/uv/src/win/fs.c` in Node v26.15.1), and Go's `os.Rename`.
 ///
@@ -133,13 +134,8 @@ unsafe fn new(name: *const u16, old: &FileFacts) -> Result<New, Win32Error> {
 /// Each name has to end with a zero.
 #[no_mangle]
 pub unsafe extern "system" fn MoveFileExW(from: *const u16, to: *const u16, flags: u32) -> i32 {
-    const REPLACES: u32 = 1;
-    /// It may be copied to another volume, and there is only one. And it comes back once that is on the disk.
-    const KNOWN: u32 = REPLACES | 2 | 8;
     let moved = (|| {
-        if flags & !KNOWN != 0 {
-            return Err(Win32Error::INVALID_PARAMETER);
-        }
+        let flags = moves_by(flags)?;
         let its = facts_by_name(from)?;
         let old = Old {
             what: what(&its),
@@ -147,11 +143,7 @@ pub unsafe extern "system" fn MoveFileExW(from: *const u16, to: *const u16, flag
             below: Below::AllIsClosed,
         };
         let asked = Renames {
-            flags: if flags & REPLACES == 0 {
-                RenameFlags::NOTHING
-            } else {
-                RenameFlags::REPLACES
-            },
+            flags,
             root: None,
             units: 0,
         };

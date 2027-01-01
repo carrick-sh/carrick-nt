@@ -6,6 +6,7 @@ use super::{Name, What, is_read_only};
 use crate::{Claim, Comes, Openers, may_name};
 use carrick_nt_abi::{
     FileMarks, FileRights, FileShares, NtHandle, NtStatus, RenameFlags, RenameHead, UserLength,
+    Win32Error,
 };
 use carrick_wire::wrong;
 
@@ -167,7 +168,7 @@ impl Renames {
     /// Whether something may take the new name. The handle's rights have been looked at before.
     pub fn finds(&self, old: Old, new: New) -> Result<Renamed, NtStatus> {
         let refused = NtStatus::STATUS_ACCESS_DENIED;
-        // Asked for one that has gone. One that goes was never asked.
+        // One that goes (`copy_rules.json`) counts as one that has gone.
         if old.name != Name::There {
             return Err(refused);
         }
@@ -229,6 +230,24 @@ impl Another {
     fn is_fixed(&self, flags: RenameFlags) -> bool {
         is_read_only(self.marks) && !flags.has(RenameFlags::EVEN_READ_ONLY)
     }
+}
+/// The flags of `MoveFileExW`. Only the one to replace says what may become of the new name.
+///
+/// A copy to another volume is never needed, because there is only one. All others that Windows was asked about change nothing (`copy_rules.json`). `MOVEFILE_DELAY_UNTIL_REBOOT` and
+/// `MOVEFILE_CREATE_HARDLINK` are refused: no machine here starts again, and Microsoft's page keeps the second one for later use.
+///
+/// Bare: as the program has said them.
+pub fn moves_by(flags: u32) -> Result<RenameFlags, Win32Error> {
+    const REPLACES: u32 = 1;
+    const NOBODY_HAS_WRITTEN: u32 = 4 | 0x10;
+    if flags & NOBODY_HAS_WRITTEN != 0 {
+        return Err(Win32Error::INVALID_PARAMETER);
+    }
+    Ok(if flags & REPLACES == 0 {
+        RenameFlags::NOTHING
+    } else {
+        RenameFlags::REPLACES
+    })
 }
 /// `CreateHardLinkW`: whether a file may have one more name. That the new one lies in another folder of the same volume is for whoever looks for it.
 pub const fn has_second_name(what: What, new: New) -> Result<(), NtStatus> {

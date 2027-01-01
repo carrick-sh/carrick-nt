@@ -1,5 +1,5 @@
-//! What a program hears that wants to change a file, its name or its times. No file here can change yet, so where Windows does it the error is 5. Every other answer is that of `rename_rules.json`
-//! and `time_rules.json`. Those programs make their own files, so they can't run here yet.
+//! What a program hears that wants to change a file, its name or its times. No file here can change yet, so where Windows does it the error is 5. Every other answer is that of `rename_rules.json`,
+//! `time_rules.json` and `copy_rules.json`. Those programs make their own files, so they can't run here yet.
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 mod common;
 #[macro_use]
@@ -9,9 +9,11 @@ use carrick_nt::{Folder, Parameters, Program};
 use carrick_wire::bytes_of;
 use common::*;
 use ours::*;
+use std::iter::zip;
 
 const RENAMES: &str = include_str!("../../../tests/oracle/receipts/rename_rules.json");
 const TIMES: &str = include_str!("../../../tests/oracle/receipts/time_rules.json");
+const COPIES: &str = include_str!("../../../tests/oracle/receipts/copy_rules.json");
 /// All lines of the program, as it has written them.
 fn lines(recorded: &str) -> Vec<String> {
     let (_, from) = recorded
@@ -21,8 +23,8 @@ fn lines(recorded: &str) -> Vec<String> {
     let lines = its.split("\\r\\n").map(|line| line.replace("\\\\", "\\"));
     lines.collect()
 }
-/// The number that stands behind this. `head` is the last line before it that has no spaces in front, or nothing if the line has none itself.
-fn windows_says(recorded: &str, head: &str, question: &str) -> u64 {
+/// The numbers that stand behind this, in one line. `head` is the last line before it that has no spaces in front, or nothing if the line has none itself.
+fn windows_lists(recorded: &str, head: &str, question: &str) -> Vec<u64> {
     let all = lines(recorded);
     let from = if head.is_empty() {
         0
@@ -35,10 +37,13 @@ fn windows_says(recorded: &str, head: &str, question: &str) -> u64 {
         .take_while(|line| head.is_empty() || line.starts_with(' '));
     let answer = its.find_map(|line| line.trim_start().strip_prefix(question));
     let answer = answer.unwrap_or_else(|| panic!("nobody has asked `{question}`"));
-    let digits = answer.find(|its: char| !its.is_ascii_digit());
-    answer[..digits.unwrap_or(answer.len())]
-        .parse()
-        .expect("a number")
+    let numbers = answer.split(|its: char| !its.is_ascii_digit());
+    let numbers = numbers.filter(|its| !its.is_empty());
+    numbers.map(|its| its.parse().expect("a number")).collect()
+}
+/// The first of them.
+fn windows_says(recorded: &str, head: &str, question: &str) -> u64 {
+    windows_lists(recorded, head, question)[0]
 }
 /// What Windows does nobody can do here.
 fn but_nobody_can(theirs: u64) -> u64 {
@@ -46,7 +51,7 @@ fn but_nobody_can(theirs: u64) -> u64 {
 }
 
 // Reads what to do from `C:\table`, 128 bytes each time: which call, two numbers for it, and two texts of 24 units. It says how the call has ended, and the last error, which was 77 before. Those
-// calls that want a handle have one of `C:\file.txt` that may read.
+// calls that want a handle have one of `C:\file.txt` that may read, or null, or an event, by a third number.
 file!(
     asks_a_table,
     [
@@ -61,6 +66,7 @@ file!(
         58 "CreateHardLinkW",
         59 "SetFileInformationByHandle",
         61 "SetFileTime",
+        62 "CreateEventW",
     ],
     "sub rsp, 0x148",
     "mov ecx, -11",
@@ -71,7 +77,14 @@ file!(
     "mov r13, rax",
     "lea rcx, [rip + 9f]",
     "call 8f",
-    "mov r15, rax",
+    "mov [rsp + 0x100], rax",
+    "mov qword ptr [rsp + 0x108], 0",
+    "xor ecx, ecx",
+    "xor edx, edx",
+    "xor r8d, r8d",
+    "xor r9d, r9d",
+    "call qword ptr [rip + 62f]",
+    "mov [rsp + 0x110], rax",
     "2: mov rcx, r13",
     "lea rdx, [rsp + 0x80]",
     "mov r8d, 128",
@@ -86,6 +99,8 @@ file!(
     "jne 6f",
     "mov ecx, 77",
     "call qword ptr [rip + 55f]",
+    "mov eax, [rsp + 0x8c]",
+    "mov r15, [rsp + 8 * rax + 0x100]",
     "mov eax, [rsp + 0x80]",
     "lea rcx, [rsp + 0x90]",
     "lea rdx, [rsp + 0xc0]",
@@ -152,6 +167,16 @@ enum Step<'a> {
     Sets(u32, u32),
     /// The time of writing.
     Writes(u64),
+    /// The same two, by this handle.
+    SetsBy(By, u32, u32),
+    WritesBy(By, u64),
+}
+/// The handle.
+#[derive(Clone, Copy, Debug)]
+enum By {
+    Reader,
+    Nobody,
+    Event,
 }
 use Step::*;
 fn text(its: &str) -> Vec<u8> {
@@ -165,11 +190,13 @@ impl Step<'_> {
         let (words, texts) = match self {
             Moves(from, to, flags) => ([0, flags, 0, 0], [text(from), text(to)]),
             Links(new, of) => ([1, 0, 0, 0], [text(new), text(of)]),
-            Sets(class, len) => ([2, class, len, 0], [text(""), text("")]),
-            Writes(time) => {
+            Sets(class, len) => return SetsBy(By::Reader, class, len).entry(),
+            Writes(time) => return WritesBy(By::Reader, time).entry(),
+            SetsBy(by, class, len) => ([2, class, len, by as u32], [text(""), text("")]),
+            WritesBy(by, time) => {
                 let mut first = bytes_of(&time).to_vec();
                 first.resize(48, 0);
-                ([3, 0, 0, 0], [first, text("")])
+                ([3, 0, 0, by as u32], [first, text("")])
             }
         };
         let mut its: Vec<u8> = words.iter().flat_map(bytes_of).copied().collect();
@@ -259,8 +286,26 @@ fn a_new_name_is_refused_as_on_windows() {
         let question = "MoveFileExW: 2, and into a folder that isn't there ";
         let theirs = windows_says(RENAMES, head, question);
         wanted.push((Moves(r"C:\file.txt", r"C:\nowhere\file", 0), theirs));
-        // Nobody has asked Windows about this one.
-        wanted.push((Moves(r"C:\nothing", r"C:\other", 4), 87));
+        // Other flags than the one to replace change nothing. The old name comes first, also before a name that is none.
+        let head = "flags of MoveFileExW, for a file onto nothing, and for nothing";
+        for flags in [0, 2, 8, 0x20, 0x40, 0x8000_0000] {
+            let theirs = windows_says(COPIES, head, &format!("{flags:#x}: "));
+            wanted.push((
+                Moves(r"C:\file.txt", r"C:\two", flags),
+                but_nobody_can(theirs),
+            ));
+            let theirs = windows_says(
+                COPIES,
+                head,
+                &format!("{flags:#x}: 0, two is in the list; "),
+            );
+            wanted.push((Moves(r"C:\nothing", r"C:\two", flags), theirs))
+        }
+        let onto = [r"C:\file.txt", r"C:\nowhere\file", r"C:\a|b"];
+        let theirs = windows_lists(COPIES, "", "MoveFileExW of nothing onto a file: ");
+        wanted.extend(zip(onto.map(|to| Moves(r"C:\nothing", to, 0)), theirs));
+        // Nobody has asked Windows about these two: to wait for the next start, and one that is for later use.
+        wanted.extend([4, 0x10].map(|flags| (Moves(r"C:\nothing", r"C:\other", flags), 87)));
         // Another error than Windows', which says 87 to both (`docs/windows.md`).
         let head = "a folder into itself, and a name in a file";
         assert_eq!(windows_says(RENAMES, head, "MoveFileExW: "), 87);
@@ -293,7 +338,7 @@ fn a_second_name_is_refused_as_on_windows() {
             lines(RENAMES).iter().any(|line| line == names),
             "a file can have two"
         );
-        let wanted = [
+        let mut wanted = vec![
             (Links(r"C:\new", r"C:\file.txt"), 5),
             (Links(r"C:\other.txt", r"C:\file.txt"), over),
             (Links(r"C:\new", r"C:\folder"), of_folder),
@@ -301,6 +346,9 @@ fn a_second_name_is_refused_as_on_windows() {
             // Nobody has asked Windows about this one.
             (Links(r"C:\nowhere\new", r"C:\file.txt"), 3),
         ];
+        let new = [r"C:\file.txt", r"C:\nowhere\new", r"C:\a|b"];
+        let theirs = windows_lists(COPIES, "", "CreateHardLinkW of nothing onto a file: ");
+        wanted.extend(zip(new.map(|new| Links(new, r"C:\nothing")), theirs));
         all_say(&machine, &wanted);
         nothing_is_left(machine);
     })
@@ -316,7 +364,7 @@ fn a_handle_that_may_read_sets_no_time_as_on_windows() {
             (Writes(130_000_000_000_000_000), time),
             (Sets(0, 40), basics),
         ];
-        // Another name, a delete, a length, and the first two with flags. The last numbers are lengths that are one byte too short, and nobody has asked Windows about those.
+        // Another name, a delete, a length, and the first two with flags. Each also with one byte too few.
         for (class, len) in [(0, 40), (3, 24), (4, 1), (6, 8), (21, 4), (22, 24)] {
             wanted.extend([(Sets(class, len), 5), (Sets(class, len - 1), 24)])
         }
@@ -326,6 +374,24 @@ fn a_handle_that_may_read_sets_no_time_as_on_windows() {
             (Sets(99, 64), 87),
             (Sets(5, 8), 1),
             (Sets(12, 4), 1),
+        ]);
+        // Two mistakes at once: the class, then how long the record is, and then the handle.
+        let head = "SetFileInformationByHandle, by which handle: no such class, one that only asks, one byte too few, all of them";
+        for (by, who) in [
+            (By::Reader, "it may read: "),
+            (By::Nobody, "no handle: "),
+            (By::Event, "an event: "),
+        ] {
+            let asked =
+                [(200, 64), (1, 64), (0, 39), (0, 40)].map(|(class, len)| SetsBy(by, class, len));
+            wanted.extend(zip(asked, windows_lists(COPIES, head, who)))
+        }
+        // With no time at all.
+        let question = "SetFileTime without a time, by who may read ";
+        let theirs = windows_lists(COPIES, "", question);
+        wanted.extend([
+            (WritesBy(By::Reader, 0), theirs[0]),
+            (WritesBy(By::Nobody, 0), theirs[2]),
         ]);
         all_say(&machine, &wanted);
         nothing_is_left(machine);

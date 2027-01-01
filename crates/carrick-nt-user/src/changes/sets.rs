@@ -1,6 +1,6 @@
 //! What a program sets by a file's handle, as far as it can be seen without the file: the class, how long the record has to be, and the right that the handle needs.
 //!
-//! **In this order.** That a class that nobody has comes before a wrong handle is in `first_calls.json`. For the others with two mistakes at once the order is ours.
+//! **In this order:** the class, the length, the handle and its right, and then what is in the record (`copy_rules.json`).
 use carrick_nt_abi::{
     BasicInfo, DeleteFlags, FileLen, FileRights, NtStatus, RenameHead, UserLength,
 };
@@ -23,7 +23,7 @@ pub enum Sets {
     Length,
 }
 impl Sets {
-    /// The last class on Microsoft's page about `FILE_INFORMATION_CLASS`, or one behind it. Windows was only asked about a far larger number.
+    /// The last class on Microsoft's page about `FILE_INFORMATION_CLASS`, or one behind it. Windows was asked about 200, and about a far larger number (`copy_rules.json`, `first_calls.json`).
     ///
     /// Bare: a number of a class.
     const LAST: u32 = 80;
