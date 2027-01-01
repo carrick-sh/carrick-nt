@@ -951,9 +951,17 @@ pub const FOLDER_CHANGES: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/folder_changes",
     kind: Kind::Program,
 };
-pub const ALL: [Kept; 140] = [
+/// The rest of what a program can want of names and addresses where nothing goes over a network: how an address may be written, which service has which port,
+/// and which name and service belong to an address.
+pub const HOST_NAMES: Kept = Kept {
+    file: "host_names.exe",
+    package: "crates/carrick-conformance-nt/fixtures/host_names",
+    kind: Kind::Program,
+};
+pub const ALL: [Kept; 141] = [
     FOLDER_CHANGES,
     COPY_RULES,
+    HOST_NAMES,
     TIME_RULES,
     RENAME_RULES,
     OPEN_RULES,
