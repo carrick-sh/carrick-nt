@@ -3,7 +3,7 @@
 //! The object of each has it, and so whoever has a handle can ask, also when nothing else of it is there any more.
 use carrick_kernel::{Kernel, Process, Thread, Usage, Used};
 use carrick_mem::{Ref, Sys};
-use carrick_nt_abi::{NtStatus, ProgramTimes, ThreadTimes};
+use carrick_nt_abi::{FileTime, NtStatus, ProgramTimes, ThreadTimes};
 use carrick_sync::{At, Law, Level};
 use carrick_wire::{Ticks, WallTime, wrong};
 use core::time::Duration;
@@ -151,13 +151,18 @@ impl<S: Sys> ThreadLife<S> {
         }
     }
 }
+/// Bare: units of 100 ns, from 1601 on.
+const TO_1970: i64 = 116_444_736_000_000_000;
 /// In units of 100 ns since 1601, as NT counts.
 ///
 /// Bare: as a program reads it.
 pub(crate) fn since_1601(time: WallTime) -> u64 {
-    const TO_1970: i64 = 116_444_736_000_000_000;
     let since = time.0.div_euclid(100).saturating_add(TO_1970);
     u64::try_from(since).unwrap_or(0)
+}
+/// The other way round. What is too far away for our clock becomes the last time that it has.
+pub(crate) fn from_1601(FileTime(time): FileTime) -> WallTime {
+    WallTime(time.saturating_sub(TO_1970).saturating_mul(100))
 }
 /// Bare: units of 100 ns, as a program reads them.
 fn units(of: Duration) -> u64 {

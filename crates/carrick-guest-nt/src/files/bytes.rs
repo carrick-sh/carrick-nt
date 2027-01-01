@@ -22,8 +22,8 @@ use crate::door::probe;
 use carrick_files::{ChangeEnd, Gives, SaysTimes, SyncLevel, WriteAt, WriteEnd, WriteTo};
 use carrick_nt_abi::FileLen;
 use carrick_nt_user::changes::{
-    Came, Event, FilePlace, Mapped, SaidPlace, Waits, What, Writes, cuts, may_flush, new_length,
-    touches, written,
+    Came, Event, FilePlace, Keeps, Mapped, SaidPlace, Waits, What, Writes, cuts, may_flush,
+    new_length, touches, written,
 };
 use carrick_sync::{Mutex, SizeL};
 
@@ -460,6 +460,12 @@ where
     let from = is_all_there(cx, what.buffer, len)?;
     let kernel = cx.kernel();
     let times = touches(What::File, Event::Wrote(FileLen(len as u64))).times;
+    let keeps = file.keeps(&mut cx.at);
+    let times = if wrong!(AWriteForgetsWhatIsSet) {
+        times
+    } else {
+        keeps.of(times)
+    };
     let its = OneWrite {
         file,
         what: does,
@@ -494,14 +500,14 @@ pub(super) fn has_length<S: Sys>(
     cx: &mut Cx<'_, S>,
     mine: &Stops<S>,
     file: &Node<S>,
-    said: FileLen,
+    (said, keeps): (FileLen, Keeps),
 ) -> Result<(), Early>
 where
     <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
 {
     let FileLen(len) = new_length(said)?;
     let kernel = cx.kernel();
-    let which = touches(What::File, Event::HasALength).times;
+    let which = keeps.of(touches(What::File, Event::HasALength).times);
     // Asked while this has the file's turn. So the last change has the last time.
     let times: &SaysTimes<'_> = &|| are(which, kernel.now().wall);
     let mut refused = None;

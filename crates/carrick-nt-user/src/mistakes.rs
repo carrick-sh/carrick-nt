@@ -320,6 +320,10 @@ carrick_wire::mistakes! {
     ANoLeavesARecord => ["carrick-nt-user open_names::model::a_no_leaves_nothing_under_the_next_number" says "the table and the tree don't agree"];
     /// A folder goes, and a file is made in it.
     NobodyAsksTheFolder => ["carrick-nt-user open_names::model::a_new_file_meets_the_folders_last_close" says "something new is in a folder that goes"];
+    /// A folder goes, and a file moves into it.
+    AFolderThatGoesTakesANewName => ["carrick-nt-user open_names::model::a_file_moves_into_the_folder_that_goes" says "a file is in a folder that goes"];
+    /// A file loses its name to another one, and the table says that it still has it.
+    AReplacedNameIsStillThere => ["carrick-nt-user open_names::model::a_replaced_file_meets_an_open" says "don't agree about a name"];
     /// A program's end is told before its files are closed, and whoever has waited for it can't open them.
     TheEndIsToldFirst => ["carrick-nt-user open_names::model::a_file_is_free_once_the_end_is_told" says "the program has ended, and its file isn't free"];
     /// An open gets no handle, and nobody closes it. So the name never goes.
@@ -836,4 +840,24 @@ carrick_wire::mistakes! {
     TheCurrentFolderComesFirst => ["carrick-nt-user each_folder_has_its_turn" says "the one in the folder of the one that starts it"];
     /// A line says `.\found.exe`, and it's looked for in every folder.
     ANameWithAFolderIsSearched => ["carrick-nt-user each_folder_has_its_turn" says "only in the folder of the one that starts it"];
+    /// A program loads a library by its whole path and says nothing of folders. What that one needs is found beside it, and Windows says that it isn't there.
+    ItsOwnFolderAlwaysCounts => ["carrick-nt-user what_a_library_needs_is_looked_for_in_order" says "nothing said of folders"];
+    /// `PATH` has a library of that name too, and its one is taken, though another lies where the program is.
+    ThePathComesBeforeTheCurrentFolder => ["carrick-nt-user what_a_program_needs_is_looked_for_as_on_windows" says "the one in the"];
+    /// A program wants only the library's own folder to be looked at, and what that one needs is found in the current one.
+    AFlagForOneFolderMeansAll => ["carrick-nt-user what_a_library_needs_is_looked_for_in_order" says "only beside it"];
+    /// Something is open, its name goes, and it's refused to whoever wants it once more by its handle.
+    AnOpenAgainAsksItsName => ["carrick-nt-user open_names::model::an_open_again_holds_a_name_that_goes" says "whoever has it open opens it again"];
+    /// A way through folders ends, and the last one of them is still held.
+    AWalkStaysWhereItEnds => ["carrick-nt-user open_names::model::a_way_to_nothing_holds_no_folder" says "table.names.0.is_empty()"];
+    /// Somebody only goes through a folder, and it counts as one with something open in it.
+    AWalkerCountsAsAnOpen => ["carrick-nt-user open_names::model::a_way_to_nothing_holds_no_folder" says "somebody only goes through it"];
+    /// On the way up each record goes, and nobody looks who still needs it.
+    WhoGoesUpLooksAtNothing => ["carrick-nt-user open_names::model::two_ways_up_take_each_record_once" says "the folder of a name has no record"];
+    /// Two open something in one folder. The second one finds that the folder counts already, and comes back while the first one is still on the way up.
+    AWayUpEndsWhereSomebodyWas => ["carrick-nt-user open_names::model::whoever_has_opened_holds_the_folder" says "its own file is open"];
+    /// Only the folder right above hears that something is open.
+    OnlyItsOwnFolderHears => ["carrick-nt-user open_names::model::whoever_has_opened_holds_the_folder" says "its own file is open"];
+    /// An open file moves into another folder, and still counts in the old one.
+    AMoveStaysInItsOldFolder => ["carrick-nt-user open_names::model::an_open_file_takes_its_count_along" says "a folder is held, and nothing in it is open"];
 }

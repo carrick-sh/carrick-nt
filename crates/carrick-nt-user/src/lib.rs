@@ -21,6 +21,7 @@ mod keys;
 mod land;
 pub mod late;
 mod library;
+mod library_places;
 mod machine;
 mod missing;
 #[cfg(carrick_planted)]
@@ -87,6 +88,7 @@ pub use library::{
     BEHIND_THE_SETS, Called, Finds, Found, LIBRARIES_LIE_IN, Library, SYSTEM_FOLDER, fits,
     in_folder, is_a_set, its_ending, may_lie_beside, means,
 };
+pub use library_places::{Folders, LibraryIn, LooksFor, OnlyIn, SaidAs, says_where};
 pub use machine::{
     Speaks, has_room, language, letters_of_place, memory_counters, memory_status, pipe_becomes,
     place_of_user, processors,

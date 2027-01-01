@@ -236,7 +236,7 @@ impl<'f, F: Files> Installed<'f, F> {
             }
             let Some(next) = all.get_mut(done) else {
                 return Ok(Needs {
-                    all: start_order(&first, all),
+                    all: in_order(&first, all),
                     left,
                 });
             };
@@ -257,40 +257,52 @@ impl<'f, F: Files> Installed<'f, F> {
     }
 }
 /// A library begins after those that it names (`entry_points.json`): from the program on, each goes to the ones that its file names, from the first to the last,
-/// and has its turn when it comes back from them. If two name each other, whoever is reached first comes last.
+/// and has its turn when it comes back from them. If two name each other, whoever is reached first comes last. Whoever isn't reached isn't in the order.
 ///
-/// Bare: places in the list.
-fn start_order<'f>(first: &[usize], all: Vec<Found<'f>>) -> Vec<Found<'f>> {
-    let mut left: Vec<_> = all.into_iter().map(Some).collect();
+/// Bare: places in the list, those that the program names, and for each library those that it names.
+pub fn start_order(first: &[usize], names: &[Vec<usize>]) -> Vec<usize> {
+    let mut left: Vec<_> = names.iter().map(Some).collect();
     let mut order = Vec::with_capacity(left.len());
     // Those whose own names are being looked at, and which of them comes next. Each is there once at most.
-    let mut open: Vec<(Found<'f>, usize)> = Vec::new();
+    let mut open: Vec<(usize, &Vec<usize>, usize)> = Vec::new();
     for &from in first {
         let mut next = Some(from);
         loop {
             // Whoever isn't there any more has been reached already.
-            if let Some(its) = next
-                .and_then(|nth| left.get_mut(nth))
-                .and_then(Option::take)
-            {
+            let its = next.and_then(|nth| {
+                left.get_mut(nth)
+                    .and_then(Option::take)
+                    .map(|its| (nth, its))
+            });
+            if let Some((at, its)) = its {
                 if wrong!(WhoeverIsNamedFirstBegins) {
-                    order.push(its.clone())
+                    order.push(at)
                 }
-                open.push((its, 0))
+                open.push((at, its, 0))
             }
-            let Some((its, nth)) = open.last_mut() else {
+            let Some((_, names, nth)) = open.last_mut() else {
                 break;
             };
-            next = its.names.get(*nth).copied();
+            next = names.get(*nth).copied();
             *nth = nth.saturating_add(1);
             if next.is_none() {
-                if let Some((its, _)) = open.pop().filter(|_| !wrong!(WhoeverIsNamedFirstBegins)) {
+                if let Some((its, ..)) = open.pop().filter(|_| !wrong!(WhoeverIsNamedFirstBegins)) {
                     order.push(its)
                 }
             }
         }
     }
     order
+}
+/// The libraries in their order.
+fn in_order<'f>(first: &[usize], all: Vec<Found<'f>>) -> Vec<Found<'f>> {
+    let names: Vec<_> = all.iter().map(|its| its.names.clone()).collect();
+    let mut left: Vec<_> = all.into_iter().map(Some).collect();
+    let order = start_order(first, &names);
+    let all = order
+        .into_iter()
+        .filter_map(|nth| left.get_mut(nth)?.take());
+    all.collect()
 }
 /// The heads of a library, if there is nothing in it that would have to be done and isn't.
 ///

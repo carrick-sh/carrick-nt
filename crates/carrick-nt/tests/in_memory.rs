@@ -77,18 +77,7 @@ impl Calls {
 }
 /// What [`Calls::tells`] has written.
 fn facts(found: &Found, nth: usize) -> FileFacts {
-    let at = usize::try_from(FACTS - ROOM).expect("in the room") + nth * size_of::<FileFacts>();
-    let mut from = Cursor::starting(&found.room, at).expect("a place");
-    let mut word = || from.take::<u64>().expect("a number");
-    let [len, number, made, changed, last] = [(); 5].map(|()| word());
-    FileFacts {
-        len,
-        number,
-        made,
-        changed,
-        attributes: last as u32,
-        links: (last >> 32) as u32,
-    }
+    facts_at(found, FACTS, nth)
 }
 
 /// Each way to open, on nothing and on all that a program can put there. A file has 5 bytes before that, as it had on Windows.
@@ -389,6 +378,48 @@ fn kernel32_makes_files_and_folders() {
                 is
             };
             assert_eq!(is, *theirs, "{what}: {}", step.name)
+        }
+        nothing_is_left(machine);
+    })
+}
+/// `SetFileAttributesW` for a file, a folder, and where nothing is or nothing changes (`time_rules.json`).
+#[test]
+fn kernel32_gives_marks_to_files_and_folders() {
+    alone(|| {
+        let machine = machine(1);
+        let [file, folder, given] = [r"C:\t\f", r"C:\t\d", r"C:\file.txt"];
+        let new = Step {
+            how: 1,
+            ..Step::opens(0x4000_0000, 7, file)
+        };
+        let says =
+            |name, marks, error| (Step::gets_marks(name, marks), u64::from(error == 0), error);
+        let has = |name, marks| (Step::marks(name), marks, 77);
+        let wanted = [
+            (Step::closes(0), 1, 77),
+            (Step::makes_a_folder(folder), 1, 77),
+            says(file, 2, 0),
+            has(file, 2),
+            // No mark at all, and a file that is called a folder stays a file.
+            says(file, 0, 0),
+            has(file, 0x80),
+            says(file, 0x11, 0),
+            has(file, 1),
+            (Step::opens(0x4000_0000, 7, file), NO_HANDLE, 5),
+            says(folder, 2, 0),
+            has(folder, 0x12),
+            says(folder, 0x100, 87),
+            has(folder, 0x12),
+            says(r"C:\t\nothing", 2, 2),
+            says(given, 1, 0),
+            says(given, 2, 5),
+        ];
+        let mut steps = vec![new];
+        steps.extend(wanted.iter().map(|(step, ..)| Step { ..*step }));
+        let came = with_kernel32(&machine, room_for(4), &steps);
+        for (nth, ((_, is, error), came)) in wanted.iter().zip(&came[1..]).enumerate() {
+            let error = if *error == 0 { 77 } else { *error };
+            assert_eq!(*came, (*is, error), "the step {nth}")
         }
         nothing_is_left(machine);
     })
@@ -854,6 +885,28 @@ fn nothing_is_left_of_two_thousand_folders() {
                 came.iter().all(|its| its.status == GOOD),
                 "round {round}: {came:?}"
             )
+        }
+        nothing_is_left(machine);
+    })
+}
+/// There is room for one file. Each of many goes with its handle, and with it all that it took: so the next one finds room, and another name is there for it as for a new one.
+#[test]
+fn a_file_that_goes_makes_room() {
+    alone(|| {
+        let machine = machine(1);
+        let names = ["one", "two"].map(|name| letters(&format!(r"t\{name}")));
+        let mut calls = Calls::new();
+        for nth in 0..20 {
+            let goes = Open {
+                rights: 0x1_0000 | WAIT,
+                options: WAITS | NO_FOLDER | 0x1000,
+                ..makes(&names[nth / 2 % 2], 2)
+            };
+            calls.only(&goes)
+        }
+        let (came, _) = calls.run(&machine, &room_for(1));
+        for (nth, its) in came.iter().enumerate() {
+            assert_eq!(its.status, GOOD, "the file before {nth} is still there")
         }
         nothing_is_left(machine);
     })

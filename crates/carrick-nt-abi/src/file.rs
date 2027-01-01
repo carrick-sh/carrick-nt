@@ -59,11 +59,22 @@ pub struct FileFacts {
     pub number: u64,
     /// When it was made, in units of 100 ns since 1601.
     pub made: u64,
-    /// When it was changed, and read.
+    /// When it was last read.
+    pub read: u64,
+    /// When it was last written to.
     pub changed: u64,
+    /// When anything of it was changed, also its name or its marks.
+    pub touched: u64,
     /// [`READ_ONLY`] or [`FOLDER`].
     pub attributes: u32,
     pub links: u32,
+}
+impl FileFacts {
+    /// Whether its last name goes or has gone, as `DeletePending` says it. A folder always has one link, so of that nobody hears it.
+    #[must_use]
+    pub const fn has_no_name(&self) -> bool {
+        self.links == 0
+    }
 }
 
 /// `FILE_FULL_DIR_INFORMATION`: one name in a folder. The name follows, in UTF-16 and without a zero, and then the next of these, at a multiple of 8.
@@ -160,8 +171,8 @@ impl FileRights {
     const TO_READ_AND_RUN: FileRights = FileRights(0x12_00a9);
     /// Whoever has one of these can change something: the bytes, the marks, the name, or who may do what.
     pub const TO_CHANGE: FileRights = FileRights(0x0d_0156);
-    /// Those of them that are about the name, or about who may do what: `DELETE`, `FILE_DELETE_CHILD`, `WRITE_DAC` and `WRITE_OWNER`.
-    pub const TO_CHANGE_MORE_THAN_ITSELF: FileRights = FileRights(0x0d_0040);
+    /// Those of them that nobody gets here: `FILE_DELETE_CHILD`, `WRITE_DAC` and `WRITE_OWNER`.
+    pub const TO_SAY_WHO_MAY: FileRights = FileRights(0x0c_0040);
     /// `FILE_ALL_ACCESS`.
     pub const ALL: FileRights = FileRights(0x1f_01ff);
     /// `MAXIMUM_ALLOWED`: whatever this program may.
