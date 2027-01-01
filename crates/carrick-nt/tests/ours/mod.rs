@@ -455,7 +455,11 @@ pub fn list_that_hears(code: &[u8], hears: &[u8], all: &[Asks]) -> Vec<u8> {
 }
 /// The same, and this is at [`DATA`]. It has four pages there.
 pub fn list_with(code: &[u8], hears: &[u8], data: Vec<u8>) -> Vec<u8> {
-    assert!(data.len() <= 4 * PAGE);
+    list_with_room(code, hears, data, 4)
+}
+/// The same, and it has so many pages at [`DATA`]. Those that `data` doesn't fill cost nothing until somebody touches them.
+pub fn list_with_room(code: &[u8], hears: &[u8], data: Vec<u8>, data_pages: usize) -> Vec<u8> {
+    assert!(data.len() <= data_pages * PAGE);
     let of_a_page = |mut bytes: Vec<u8>| {
         bytes.resize(bytes.len().next_multiple_of(PAGE), 0);
         bytes
@@ -466,7 +470,7 @@ pub fn list_with(code: &[u8], hears: &[u8], data: Vec<u8>) -> Vec<u8> {
         (ITS_HEARS, 1, false, of_a_page([hears, &[0]].concat())),
         (STACK, 16, true, Vec::new()),
         (THREAD, 1, true, of_a_page(bytes_of(&block).to_vec())),
-        (DATA, 4, true, of_a_page(data)),
+        (DATA, data_pages, true, of_a_page(data)),
     ];
     let mut own = Vec::new();
     let parts = its.map(|(at, count, write, bytes)| {

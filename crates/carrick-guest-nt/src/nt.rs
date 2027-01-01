@@ -694,6 +694,16 @@ impl<S: Sys> NtProcess<S> {
 impl<S: Sys> Pooled for NtProcess<S> {
     fn last(&mut self, _: &mut At<'_, Drain>) {}
 }
+/// What whoever asks for the program's code hears. The core gives a code only if the program has ended by itself. Any other end has 0 there, which would say that all went well.
+fn heard_as(end: End) -> NtStatus {
+    match end.how {
+        How::Exited | How::Faulted => NtStatus::from_raw(end.code),
+        How::OutOfMemory | How::Killed if wrong!(AnyEndCanBeAGoodOne) => NtStatus::STATUS_SUCCESS,
+        How::OutOfMemory => NtStatus::STATUS_NO_MEMORY,
+        // All programs of its container go with it, so mostly nobody is left to ask.
+        How::Killed => NtStatus::STATUS_UNSUCCESSFUL,
+    }
+}
 /// What an ended process still has goes, and others get their turn.
 fn go<S: Sys>(last: &mut LastOut<'_, S>, all: impl Iterator) {
     for (nth, _) in all.enumerate() {
@@ -705,7 +715,7 @@ fn go<S: Sys>(last: &mut LastOut<'_, S>, all: impl Iterator) {
 impl<S: Sys> ProcessRole<S> for NtProcess<S> {
     /// Whoever hears that the program is over finds nothing of it any more, such as an open end of a pipe (`child_rules.json`).
     fn ending(&self, last: &mut LastOut<'_, S>, end: End) {
-        let code = NtStatus::from_raw(end.code);
+        let code = heard_as(end);
         let its = self.handles.with(&mut last.at(), |its, _| {
             core::mem::replace(its, Handles::none())
         });
@@ -765,5 +775,23 @@ impl<S: Sys> ProcessRole<S> for NtProcess<S> {
     fn describe(&self, out: &mut StallReport) {
         // A report that is full has no room to say so.
         let (Ok(()) | Err(_)) = out.write_str("an NT process");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A program's own code is what it says, also 0. If anybody else has ended it, the core has 0 there, and nobody may take that for a good end.
+    #[test]
+    fn only_a_program_says_that_it_ended_well() {
+        let heard = |how, code| heard_as(End { how, code }).as_u32();
+        for code in [0, 1, 0xc000_0005] {
+            assert_eq!(heard(How::Exited, code), code);
+            assert_eq!(heard(How::Faulted, code), code);
+        }
+        for (how, number) in [(How::OutOfMemory, 0xc000_0017), (How::Killed, 0xc000_0001)] {
+            assert_eq!(heard(how, 0), number, "{how:?}: it looks like a good end");
+        }
     }
 }
