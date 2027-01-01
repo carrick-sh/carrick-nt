@@ -17,7 +17,7 @@ use carrick_ladder::{
     alone::alone,
     run::{image_of, runs},
 };
-use carrick_mem::{ImageBytes, TakeError, Vacant};
+use carrick_mem::{ImageBytes, TakeError};
 use carrick_nt_abi::{FileShares, OpenOptions, PageKind, Protection};
 use carrick_nt_user::FileAsked;
 use carrick_sync::{At, Top};
@@ -37,7 +37,6 @@ impl Asks {
         its: Here<S>,
     ) -> Result<(), StartError> {
         let session = Session::new(&self.0, &mut cx.at)?;
-        let which = Which::of(its.attr.id);
         let wants = (FileRights::TO_READ, FileShares::NOTHING);
         let asked = FileAsked::to_open(wants.0, wants.1, OpenOptions::WAITS);
         let file = asked::is_open(cx, (&self.0, &session), &its, (wants.0, asked));
@@ -46,12 +45,9 @@ impl Asks {
         };
         let handle = Object::File(file.clone());
         handle.one_more(&mut cx.at).expect("its first handle");
-        let claim = Claim::of(wants.0, wants.1).expect("it reads");
-        let comes = |cx: &mut Cx<'_, S>| -> Result<Result<(), NtStatus>, StartError> {
-            let mut room = Some(Vacant::new(&mut cx.at)?);
-            Ok(session.enters(&mut cx.at, &mut room, which, claim))
-        };
-        assert_eq!(comes(cx)?, Err(NtStatus::STATUS_SHARING_VIOLATION));
+        let of = (&its.node, its.attr.id);
+        let comes = |cx: &mut Cx<'_, S>| session.may_come(cx, of, wants);
+        assert_eq!(comes(cx), Err(NtStatus::STATUS_SHARING_VIOLATION));
         let part = |nth: usize| {
             let from = nth * BYTES_IN_ONE_STRETCH;
             let to = range(PLACE + from as u64, BYTES_IN_ONE_STRETCH);
@@ -61,25 +57,29 @@ impl Asks {
         let first = copy(cx, mine, &file.node, from, to);
         assert!(first.is_ok(), "the first half of the read");
         assert!(objects::let_go(cx, handle).is_ok(), "it closes");
-        assert_eq!(
-            comes(cx)?,
-            Ok(()),
-            "a read that is under way keeps the file"
-        );
+        assert_eq!(comes(cx), Ok(()), "a read that is under way keeps the file");
         let again = file.one_more(&mut cx.at);
         let gone = Err(NtStatus::STATUS_INVALID_HANDLE);
         assert_eq!(again, gone, "a closed file has a new handle");
         let (from, to) = part(1);
         let second = copy(cx, mine, &file.node, from, to);
         assert!(second.is_ok(), "the second half of the read");
+        // Somebody else has it now, and the end of the read takes nothing from that one.
+        let another = asked::is_open(cx, (&self.0, &session), &its, (wants.0, asked));
+        let Ok(another) = another else {
+            unreachable!("nobody has it any more")
+        };
+        let another = Object::File(another);
+        another.one_more(&mut cx.at).expect("its first handle");
         drop(file);
-        let other = comes(cx)?;
         let sharing = Err(NtStatus::STATUS_SHARING_VIOLATION);
         assert_eq!(
-            other, sharing,
+            comes(cx),
+            sharing,
             "the end of the read takes another one's place"
         );
-        session.leaves(&mut cx.at, which, claim);
+        assert!(objects::let_go(cx, another).is_ok(), "it closes");
+        assert_eq!(comes(cx), Ok(()), "all of them have closed it");
         Ok(())
     }
 }
@@ -119,7 +119,8 @@ impl Shared for Asks {
         let found = begins_at(cx, &mine, root.clone(), None).and_then(|mut here| {
             let refused = NtStatus::STATUS_OBJECT_NAME_INVALID;
             let mut name = OneName::NONE;
-            walks(cx, &mine, (&mut here, &mut name), path, refused)?;
+            let session = Session::new(&self.0, &mut cx.at)?;
+            walks(cx, (&session, &mine), (&mut here, &mut name), path, refused)?;
             Ok(here)
         });
         let end = match (kind, found) {

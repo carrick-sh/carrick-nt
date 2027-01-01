@@ -183,7 +183,7 @@ macro_rules! file {
             ".fill 14, 8, 0",
             // The section: it's read, and it runs.
             ".ascii \".text\\0\\0\\0\"",
-            ".long 0x400, 0x1000, 0x400, 0x200, 0, 0, 0, 0x60000020",
+            ".long 0x600, 0x1000, 0x600, 0x200, 0, 0, 0, 0x60000020",
             ".org 10b + 0x200, 0",
             "20:",
             $($line,)+
@@ -199,7 +199,7 @@ macro_rules! file {
             ".quad 0",
             "60: .asciz \"KERNEL32.dll\"",
             $(concat!(stringify!($name), "_", $function, ": .asciz \"\\0\\0", $function, "\""),)+
-            ".org 10b + 0x600, 0",
+            ".org 10b + 0x800, 0",
         );
     };
 }

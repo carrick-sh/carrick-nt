@@ -246,6 +246,17 @@ record! {
     struct Bits {
         its: u32,
     }
+    /// `FILE_BASIC_INFORMATION`.
+    ///
+    /// Bare: numbers for programs, as the page has them. Times are in units of 100 ns since 1601.
+    struct Basics {
+        made: u64,
+        read: u64,
+        written: u64,
+        changed: u64,
+        attributes: u32,
+        unused: u32,
+    }
     /// `FILE_ALL_INFORMATION` with the first two letters of the name.
     ///
     /// Bare: numbers for programs, as the page has them. Times are in units of 100 ns since 1601.
@@ -304,6 +315,8 @@ record! {
 /// What a program asks of a handle, among the numbers of `FILE_INFORMATION_CLASS` and `FS_INFORMATION_CLASS`.
 #[derive(Clone, Copy)]
 enum OfAHandle {
+    /// `FileBasicInformation`: the times and the marks.
+    Basics,
     /// `FileAccessInformation`: what may be done with it.
     Rights,
     /// `FileModeInformation`: how it waits.
@@ -326,6 +339,7 @@ const VOLUME_LEN: usize = 18;
 /// One answer.
 enum Says {
     Bits(Bits),
+    Basics(Basics),
     All(All),
     Volume(Volume),
     Size(Size),
@@ -336,6 +350,7 @@ impl Says {
     fn bytes(&self) -> &[u8] {
         match self {
             Says::Bits(its) => bytes_of(its),
+            Says::Basics(its) => bytes_of(its),
             Says::All(its) => bytes_of(its),
             Says::Volume(its) => bytes_of(its),
             Says::Size(its) => bytes_of(its),
@@ -354,7 +369,7 @@ impl Says {
             Says::All(its) => its,
             // Without a name it ends where that would begin.
             Says::Volume(_) => return Ok((NtStatus::STATUS_SUCCESS, VOLUME_LEN)),
-            Says::Bits(_) | Says::Size(_) | Says::Device(_) | Says::Pipe(_) => {
+            Says::Bits(_) | Says::Basics(_) | Says::Size(_) | Says::Device(_) | Says::Pipe(_) => {
                 return Ok((NtStatus::STATUS_SUCCESS, bytes));
             }
         };
@@ -375,6 +390,7 @@ impl OfAHandle {
     /// Bare: as the program says it.
     fn numbered(class: u32) -> Option<OfAHandle> {
         match class {
+            4 => Some(OfAHandle::Basics),
             8 => Some(OfAHandle::Rights),
             9 => Some(OfAHandle::Name),
             16 => Some(OfAHandle::Mode),
@@ -396,6 +412,7 @@ impl OfAHandle {
     fn len(self) -> usize {
         match self {
             OfAHandle::Rights | OfAHandle::Mode => size_of::<Bits>(),
+            OfAHandle::Basics => size_of::<Basics>(),
             // Its length, one letter, and what aligns that.
             OfAHandle::Name => size_of::<[u32; 2]>(),
             OfAHandle::Pipe => size_of::<Local>(),
@@ -442,6 +459,7 @@ impl OfAHandle {
             })),
             (OfAHandle::Mode, _) => Ok(Says::Bits(Bits { its: mode_of(its) })),
             (OfAHandle::All, Object::File(file)) => all_of(cx, me, file, its),
+            (OfAHandle::Basics, Object::File(file)) => basics_of(cx, me, file),
             (OfAHandle::Volume, Object::File(_)) => Ok(Says::Volume(Volume {
                 made: 0,
                 number: VOLUME_NUMBER,
@@ -458,6 +476,8 @@ impl OfAHandle {
             // What Windows says of a pipe is in `node_reads-pipes.json`. Here only a program's input and output are pipes, and nobody on our way
             // asks this of them.
             (OfAHandle::All | OfAHandle::Volume | OfAHandle::Size, _) => Err(Early::Unwritten),
+            // Nobody has asked Windows this of anything but a file.
+            (OfAHandle::Basics, _) => Err(Early::Unwritten),
         }
     }
 }
@@ -523,6 +543,21 @@ fn rights_of<S: Sys>(its: &Object<S>) -> u32 {
     }
 }
 #[inline(never)]
+fn basics_of<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, file: &File<S>) -> Result<Says, Early>
+where
+    <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
+{
+    let facts = facts(cx, me.stops(), file)?;
+    Ok(Says::Basics(Basics {
+        made: facts.made,
+        read: facts.read,
+        written: facts.changed,
+        changed: facts.touched,
+        attributes: facts.attributes,
+        unused: 0,
+    }))
+}
+#[inline(never)]
 fn all_of<S: Sys>(
     cx: &mut Cx<'_, S>,
     me: &NtThread<S>,
@@ -537,15 +572,15 @@ where
     let is_folder = facts.attributes & FOLDER != 0;
     Ok(Says::All(All {
         made: facts.made,
-        read: facts.changed,
+        read: facts.read,
         written: facts.changed,
-        changed: facts.changed,
+        changed: facts.touched,
         attributes: facts.attributes,
         unused: 0,
         takes: facts.len,
         len: facts.len,
         links: facts.links,
-        going_and_folder: u32::from(is_folder) << 8,
+        going_and_folder: u32::from(facts.has_no_name()) | u32::from(is_folder) << 8,
         number: facts.number,
         extended_len: 0,
         rights: rights_of(its),

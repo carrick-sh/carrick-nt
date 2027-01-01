@@ -233,7 +233,7 @@ pub(crate) fn let_go<S: Sys>(cx: &mut Cx<'_, S>, object: Object<S>) -> Result<()
             Ok(())
         }
         Object::File(file) => {
-            file.one_less(&mut cx.at);
+            file.one_less(&mut cx.at.lend());
             Ok(())
         }
         Object::Input(_)

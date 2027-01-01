@@ -470,12 +470,27 @@ fn a_file_changes_only_in_the_folder_in_memory() {
         }
     }
     let goes = here(DELETE, FileDone::Opened);
-    assert_eq!(goes, refused, "no name goes yet");
+    let may = Ok(FileRights::of(DELETE | WAIT));
+    assert_eq!(goes, may, "a name can go there");
+    // `FILE_DELETE_CHILD`, `WRITE_DAC` and `WRITE_OWNER`.
+    for right in [0x40, 0x4_0000, 0x8_0000] {
+        assert_eq!(here(right, FileDone::Opened), refused, "{right:#x}")
+    }
     let goes = asks(READ | DELETE | WAIT, 0x80, 1, WAITS | 0x1000).expect("it may ask for that");
     assert_eq!(
         goes.only_reads(FileDone::Opened),
         refused,
         "it goes with its handle"
+    );
+    let may = goes.may_here(FileDone::Opened, NewNames::Come);
+    assert_eq!(may, Ok(goes.rights), "and there it may");
+    let read_only = Err(NtStatus::STATUS_CANNOT_DELETE);
+    assert_eq!(goes.may_go(FileMarks::READ_ONLY), read_only);
+    assert_eq!(goes.may_go(FileMarks::NONE), Ok(()));
+    assert_eq!(
+        opened(DELETE).may_go(FileMarks::READ_ONLY),
+        Ok(()),
+        "it's only opened"
     )
 }
 /// Each name of a path alone. The whole path is asked in our kernel.
