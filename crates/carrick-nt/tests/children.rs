@@ -127,6 +127,10 @@ fn a_program_hears_why_another_one_doesnt_start() {
         texts: [GOOD.texts[0], None, None, Some(its)],
         ..GOOD
     };
+    let both = |its, folder| Call {
+        texts: [Some(its), None, None, Some(folder)],
+        ..GOOD
+    };
     let all = [
         ("itself", GOOD, IT_STARTS),
         ("its name alone", name(Some("program.exe")), IT_STARTS),
@@ -149,6 +153,22 @@ fn a_program_hears_why_another_one_doesnt_start() {
         ("that isn't there", folder("nobody"), 267),
         ("that is a file", folder("other.txt"), 267),
         ("with an empty name", folder(""), 123),
+        // Two mistakes, and the folder is the one that counts (`other_files.json`, "two mistakes").
+        (
+            "that isn't there, for a file that isn't either",
+            both("nobody.exe", "nobody"),
+            267,
+        ),
+        (
+            "that isn't there, for a file in one that isn't",
+            both(r"nobody\x.exe", "nobody"),
+            267,
+        ),
+        (
+            "that isn't there, for a text",
+            both("other.txt", "nobody"),
+            267,
+        ),
         (
             "in a console of its own",
             Call {

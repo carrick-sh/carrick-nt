@@ -37,6 +37,7 @@ mod pipe_calls;
 mod pipe_name;
 mod priority;
 mod process;
+mod program_line;
 mod providers;
 mod registered;
 mod registers;
@@ -109,6 +110,7 @@ pub use priority::{PriorityClass, ThreadPriority};
 pub use process::{
     ControlHandlers, CpuSays, ErrorMode, Reports, can, guarantee, hides, is_a_code_page, shows,
 };
+pub use program_line::{LiesThere, Look, LooksIn, ProgramLine};
 pub use providers::{
     IsNamed, Provides, is_a_provider, is_given_back, key_behind, takes_information,
 };
