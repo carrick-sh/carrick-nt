@@ -298,6 +298,44 @@ carrick_wire::mistakes! {
     HalfOfItIsWatched => ["carrick-nt-user only_some_widths_can_be_watched" says "8 bytes"];
     /// A value of 8 bytes changes in its upper half, and whoever watches it sleeps on.
     OnlyTheFirstPartCounts => ["carrick-nt-user only_its_own_bytes_count" says "8 bytes at 0, and byte 4"];
+    /// Somebody looks whether a name is there and free, and enters the table later. Meanwhile the name has gone.
+    TheLookIsNotTheEntry => ["carrick-nt-user open_names::model::an_open_meets_the_last_close" says "the name has gone under somebody's hands"];
+    /// Two take a name along, and the second one finds it gone. Its open stays in the table for good.
+    OnlyWhoTakesTheNameLeaves => [
+        "carrick-nt-user open_names::model::two_last_closes_remove_a_name_once" says "somebody has left, and is in the table",
+        "carrick-nt-user open_names::model::a_programs_end_meets_a_close" says "somebody has left, and is in the table",
+    ];
+    /// What a close has seen before it asked the tree decides, and what somebody says in between is lost.
+    TheFirstLookDecides => [
+        "carrick-nt-user open_names::model::a_mark_counts_at_its_end" says "the last word doesn't count",
+        "carrick-nt-user open_names::model::at_once_is_taken_back_in_time" says "it stays, and has gone",
+    ];
+    /// The last one who has a name that goes only leaves, and nobody takes the name away.
+    TheLastOneLeavesAlone => ["carrick-nt-user open_names::model::an_open_meets_the_last_close" says "nobody takes the name"];
+    /// A new file comes into the table after the tree has made it. Another program opens it before that, though it's shared with nobody.
+    ANewFileIsEnteredLate => ["carrick-nt-user open_names::model::two_who_share_nothing_make_one_name" says "an open has no file"];
+    /// Somebody may not make a file, and its records stay. The next file that is made has the number of its name.
+    ANoLeavesARecord => ["carrick-nt-user open_names::model::a_no_leaves_nothing_under_the_next_number" says "the table and the tree don't agree"];
+    /// A folder goes, and a file is made in it.
+    NobodyAsksTheFolder => ["carrick-nt-user open_names::model::a_new_file_meets_the_folders_last_close" says "something new is in a folder that goes"];
+    /// A program's end is told before its files are closed, and whoever has waited for it can't open them.
+    TheEndIsToldFirst => ["carrick-nt-user open_names::model::a_file_is_free_once_the_end_is_told" says "the program has ended, and its file isn't free"];
+    /// An open gets no handle, and nobody closes it. So the name never goes.
+    AnOpenWithoutAHandleStays => ["carrick-nt-user open_names::model::an_open_without_a_handle_is_closed" says "nobody takes the name"];
+    /// One of a file's two names goes, and nobody can open the other one.
+    ANameIsKnownByItsFile => ["carrick-nt-user open_names::model::one_of_two_names_goes" says "the other name goes too"];
+    /// An old open takes its name along, and the tree removes whatever is called so by now. This one is in the model's tree.
+    TheTreeRemovesWhatIsCalledSo => ["carrick-nt-user open_names::model::an_old_open_leaves_the_new_name" says "the new name has gone"];
+    /// The table is full, and takes one more.
+    AFullTableTakesOneMore => ["carrick-nt-user open_names::model::a_full_table_says_no" says "it has no end"];
+    /// A program opens a file to read it, and empties it with that. Another one shares the file with nobody who writes, comes before the bytes have gone, and has it emptied under its hands.
+    WhoeverEmptiesIsAReader => ["carrick-nt-user open_names::model::nobodys_file_is_emptied_under_its_hands" says "the file was emptied under its hands"];
+    /// A program has emptied a file as it opened it, and only reads it now. Nobody can have the file who shares no writing, for as long as it's open.
+    WhoeverHasEmptiedStaysAWriter => ["carrick-nt-user open_names::model::nobodys_file_is_emptied_under_its_hands" says "still counts as one that writes"];
+    /// A file can't be emptied, and the open goes. It's counted out with what it would have claimed later, so the file has a writer for good.
+    ALeaverTakesWhatItWouldHave => ["carrick-nt-user open_names::model::nobodys_file_is_emptied_under_its_hands" says "a file has other opens"];
+    /// A look goes through all names that are open to find one of them, and whoever wants the table waits that long.
+    ALookWalksAlongTheNames => ["carrick-guest-nt open_names::tests::a_hold_is_short_also_if_the_table_is_full" says "a hold is too long"];
     /// Two sockets are bound to the same address and port.
     TwoHaveOneAddress => ["carrick-nt-user meets::sockets_meet_as_on_windows" says "the first is bound to 127.0.0.1"];
     /// Somebody has one address, and so nobody can have the same port for all of them.
@@ -712,7 +750,10 @@ carrick_wire::mistakes! {
     /// Whoever copies a file lets others write to it meanwhile, and so the file can become its own copy.
     ACopyLetsOthersWrite => ["carrick-nt-user copies::a_copy_is_made_and_refused_as_on_windows" says "onto itself 32, and only a new one 80`"];
     /// A handle says that a name goes at once, and then that it goes, and the name doesn't wait for the others.
-    AnEarlierWordCounts => ["carrick-nt-user copies::a_handles_last_word_counts_as_on_windows" says "in line 5, `  at once, and by class 13 that it stays"];
+    AnEarlierWordCounts => [
+        "carrick-nt-user copies::a_handles_last_word_counts_as_on_windows" says "in line 5, `  at once, and by class 13 that it stays",
+        "carrick-nt-user open_names::model::the_last_word_counts" says "the name goes, and somebody has it open",
+    ];
     /// A file is emptied by a handle that only reads, beside somebody who reads it and lets nobody write.
     WhoeverEmptiesAsksNobody => ["carrick-nt-user copies::what_others_have_open_counts_as_on_windows" says "`  and shares no writing: 32; one is 5 bytes"];
     /// A file is opened so that it goes with its handle, becomes read-only meanwhile, and stays.
@@ -749,4 +790,6 @@ carrick_wire::mistakes! {
     SomeBytesAreEnough => ["carrick-nt-user writes::bytes_go_where_they_go_on_windows" says "`a write of 4 from a page that isn't there: 0 error 1784"];
     /// A handle that may only read flushes the file.
     AnybodyFlushes => ["carrick-nt-user writes::bytes_go_where_they_go_on_windows" says "`  a flush: 0 error 5"];
+    /// Somebody writes the names of a path as they are, and takes a point for one.
+    APointIsAName => ["carrick-nt-user a_path_says_where_its_names_are" says "a point is no name"];
 }
