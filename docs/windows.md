@@ -48,13 +48,13 @@ A program sees something else here than on real Windows, and it's meant to be so
 
 ## Memory
 - **`LocalAlloc` gives no block that may move** (`LMEM_MOVEABLE`). It says that nobody has written that.
-- **Committed pages can still be missing.** Windows says no at once if it hasn't enough memory for what a program commits. Here each page comes with its first touch, and if there is no memory for it then, the program ends. The kernel under us doesn't say yet how much is left.
+- **Committed pages can still be missing.** Whoever commits more new pages at once than the whole machine has hears error 1455 and nothing changes, as on Windows (`memory_limits.json`). But each request is looked at by itself, and nobody adds them up, as Windows does. So several that fit one by one can together be more than there is. Each page comes with its first touch, and if there is no memory for it then, the program ends.
 - **A program can't give back a part of its file, nor a thread's stack.** `VirtualFree` says that nobody has written it, but for a whole file: that is refused as on Windows.
 - **Only `MEM_RESERVE`, `MEM_COMMIT`, `MEM_TOP_DOWN` and `MEM_RESET` mean something for `VirtualAlloc`.** Some other bits are let through and do nothing, as on Windows (`memory_pages.json`). One of them is `MEM_WRITE_WATCH`: we have no `GetWriteWatch` that could say which pages were written. `MEM_RESET_UNDO` says that nobody has written it. `PAGE_NOCACHE` and `PAGE_WRITECOMBINE` are refused.
 - **`MEM_RESET` keeps the bytes, and gives no memory back.** Microsoft's page says that they don't matter any more, so a program can't count on either. Windows may write over them once it needs the memory.
 - **`GlobalMemoryStatusEx` speaks of the whole machine,** also in a container with a limit. A program in a container of Linux sees the whole machine too. We have no file for pages, so what a program may commit is as much as there is memory.
 - **There is no shared memory yet.** `CreateFileMappingW` says error 120. Node makes some so that a debugger can wake it, and goes on without. So nobody has any either, and `OpenFileMappingW` says error 2 for every name, also for one that Windows refuses with another error (`node_again.json`).
-- **A new region has a high place, and the same one in each run.** It isn't always the highest that is free, because a small hole may be passed over. On Windows it's another place each time.
+- **A new region has a high place, and the same one in each run.** It isn't always the highest that is free, because a small hole may be passed over. On Windows it's another place each time. So 16 TiB from there go beyond the highest address, and a commit of them is error 87 here. On Windows they don't, and it's 487.
 
 ## Timers and clocks
 - **A timer for a date doesn't follow the host's clock.** How long it is until then is worked out once, when the timer is set. If somebody changes the host's clock afterwards, the timer still comes after that time. On Windows it comes when the clock says so. The core under us tells only threads that the clock has changed, and no timers.

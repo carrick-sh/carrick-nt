@@ -11,13 +11,21 @@ use std::vec::Vec;
 
 const WITHOUT_MEMORY: u8 = 0;
 const TOUCHES: u8 = 1;
+const COMMITS: u8 = 2;
+const MANY_PARTS: u8 = 3;
 const PLACE: u64 = 0x5000_0000;
 const WRITE: Protection = Protection::of(PageKind::Write);
 
 struct OneProcess(Kept<S>);
 struct EachAlone;
-fn part(from: u64, pages: usize) -> VaRange {
-    let start = UserVa::new(PLACE + from * PAGE as u64).expect("a place");
+fn said<T>(its: Result<T, Early>) -> Result<T, NtStatus> {
+    its.map_err(|why| match why {
+        Early::Refused(why) => why,
+        _ => unreachable!("it says no with a status"),
+    })
+}
+fn part(from: usize, pages: usize) -> VaRange {
+    let start = UserVa::new(PLACE + (from * PAGE) as u64).expect("a place");
     let pages = Pages(pages);
     VaRange { start, pages }
 }
@@ -35,6 +43,8 @@ impl Shared for EachAlone {
         match what {
             [WITHOUT_MEMORY] => its.goes_without_memory(cx),
             [TOUCHES] => its.is_touched(cx),
+            [COMMITS] => its.commits_all_in_halves(cx),
+            [MANY_PARTS] => its.has_as_many_parts_as_there_is_room_for(cx),
             _ => unreachable!("no such byte"),
         }
         its.0.with(&mut cx.at, |all, _| *all = Regions::none());
@@ -87,6 +97,64 @@ impl OneProcess {
         let nowhere = touched(cx, part(1, 1).start, Access::Read);
         assert!(matches!(nowhere, Ok(Touched::Never)))
     }
+}
+impl OneProcess {
+    fn reserves(&self, cx: &mut Cx<'_, S>, its: VaRange) {
+        let (place, bytes) = (its.start.get(), its.pages.bytes());
+        let done = said(reserve(cx, &self.0, (place, bytes), Begins::Empty, WRITE));
+        assert_eq!(done, Ok(its.start), "there are addresses enough")
+    }
+    /// Only what can't be there by itself is refused, and nothing has changed then.
+    fn commits_all_in_halves(&self, cx: &mut Cx<'_, S>) {
+        let Pages(all) = <S as Sys>::memory().frames.all();
+        let whole = part(0, 2 * all);
+        self.reserves(cx, whole);
+        let refused = Err(NtStatus::STATUS_COMMITMENT_LIMIT);
+        let mut commits = |its| said(commit(cx, &self.0, its, WRITE)).map(drop);
+        assert_eq!(commits(whole), refused, "twice as many as there are");
+        assert_eq!(commits(part(0, all + 1)), refused, "one page too many");
+        assert_eq!(commits(part(0, all)), Ok(()), "as many as there are");
+        // One page is there and the others aren't, so this is as many again.
+        assert_eq!(commits(part(all - 1, all + 1)), Ok(()), "new ones count");
+        assert_eq!(commits(whole), Ok(()), "all of them are there")
+    }
+    /// Each page is there and has another protection than the one before it, until the machine has no room for one more part. None of them is new, so the walk looks at all of them, and only what is behind
+    /// the last one is too much. If it took more than 6,000 steps in one hold, the kernel would stop here ("too many steps in one hold"): it counts them in every test.
+    fn has_as_many_parts_as_there_is_room_for(&self, cx: &mut Cx<'_, S>) {
+        let Pages(all) = <S as Sys>::memory().frames.all();
+        let whole = part(0, 256 * all);
+        self.reserves(cx, whole);
+        let read = Protection::of(PageKind::Read);
+        let mut nth = 0;
+        let full = loop {
+            let its = if nth % 2 == 0 { WRITE } else { read };
+            if let Err(why) = said(commit(cx, &self.0, part(nth, 1), its)) {
+                break why;
+            }
+            nth += 1
+        };
+        assert_eq!(full, NtStatus::STATUS_NO_MEMORY, "no room");
+        assert!(nth > 100_000, "only {nth} parts");
+        let done = said(commit(cx, &self.0, whole, WRITE));
+        let refused = Err(NtStatus::STATUS_COMMITMENT_LIMIT);
+        assert_eq!(done, refused, "without memory it can still be refused")
+    }
+}
+#[test]
+fn only_new_pages_can_be_too_many() {
+    alone("memory::tests::only_new_pages_can_be_too_many", || {
+        let mut all = Processes::of::<EachAlone>(1);
+        all.start(&[COMMITS]);
+        all.stop()
+    })
+}
+#[test]
+fn a_commit_looks_at_very_many_parts() {
+    alone("memory::tests::a_commit_looks_at_very_many_parts", || {
+        let mut all = Processes::of::<EachAlone>(1);
+        all.start(&[MANY_PARTS]);
+        all.stop()
+    })
 }
 #[test]
 fn a_region_goes_without_memory() {

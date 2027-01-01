@@ -61,6 +61,9 @@ impl NtStatus {
     /// STATUS_NO_MEMORY (0xC0000017): There isn't enough memory, or not enough addresses.
     pub const STATUS_NO_MEMORY: Self = Self(0xC000_0017);
 
+    /// STATUS_COMMITMENT_LIMIT (0xC000012D): A program wants more memory than there can be.
+    pub const STATUS_COMMITMENT_LIMIT: Self = Self(0xC000_012D);
+
     /// STATUS_GUARD_PAGE_VIOLATION (0x80000001): A page that marks the end of something was touched, and is a normal page from now on.
     pub const STATUS_GUARD_PAGE_VIOLATION: Self = Self(0x8000_0001);
 
