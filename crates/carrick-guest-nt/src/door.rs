@@ -668,6 +668,8 @@ pub(crate) fn not_copied<S: Sys>(cx: &mut Cx<'_, S>, why: AccessError) -> Early 
 fn not_touched<S: Sys>(cx: &mut Cx<'_, S>, why: TouchError) -> Early {
     match why {
         TouchError::Fault(_) | TouchError::PastTheEnd => NtStatus::STATUS_ACCESS_VIOLATION.into(),
+        // Only a mapped file that grows by being touched can say so, and nobody here can map one yet.
+        TouchError::NoRoom => NtStatus::STATUS_DISK_FULL.into(),
         TouchError::Killed(_) => Early::Dying,
         TouchError::NoMemory => out_of_memory(cx),
     }

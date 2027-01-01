@@ -242,6 +242,8 @@ fn not_loaded(why: StartError) -> Early {
     match why {
         StartError::NoMemory => NtStatus::STATUS_NO_MEMORY.into(),
         StartError::BadProgram
+        // Nobody here gives a container a mount.
+        | StartError::BadMount
         | StartError::NoPersonality
         | StartError::NotFound
         | StartError::SharedPage => NtStatus::STATUS_INVALID_IMAGE_FORMAT.into(),

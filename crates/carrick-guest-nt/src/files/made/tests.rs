@@ -22,7 +22,14 @@ const PATH: PathOf = PathOf {
 struct Names(Nt<S>);
 impl Names {
     fn tree(&'static self, cx: &mut Cx<'_, S>) -> Result<Node<S>, StartError> {
-        grown(cx, &self.0, Limits { files: None })
+        grown(
+            cx,
+            &self.0,
+            Limits {
+                files: None,
+                bytes: None,
+            },
+        )
     }
     fn makes(cx: &mut Cx<'_, S>, folder: &Node<S>, its: &str, kind: NewKind<'_>) -> Node<S> {
         let new = New {

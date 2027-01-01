@@ -169,7 +169,7 @@ fn wanted<S: Sys>(
     let most = Kept::of(&attr.map_err(refused)?.owner).most;
     let files = most.map(|most| most.get().into());
     let files = files.filter(|_| !wrong!(AFolderInMemoryHasNoEnd));
-    Ok(most.map(|_| (here, Limits { files })))
+    Ok(most.map(|_| (here, Limits { files, bytes: None })))
 }
 /// What the image has of this name in a folder.
 ///

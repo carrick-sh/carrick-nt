@@ -19,6 +19,7 @@ use carrick_kernel::{Kinds, Secret};
 use carrick_ladder::alone::alone;
 use carrick_mem::{Bytes, MemObject, Pool, TakeError, Tally, as_dyn};
 use carrick_nt_abi::{FileShares, OpenOptions, PageKind, Protection};
+use carrick_sync::SizeL;
 use carrick_wire::{StartError, WallTime};
 use std::{format, string::String, vec, vec::Vec};
 
@@ -180,7 +181,7 @@ impl Tree<S> for Hasty {
     }
     fn read(
         &self,
-        _: &mut At<'_, Top>,
+        _: &mut At<'_, SizeL>,
         _: &Current<'_, S>,
         _: &InTree,
         _: u64,
@@ -294,7 +295,10 @@ impl InMemory {
         let by = Tally::new(&mut cx.at)?;
         let new = NewTree {
             id: TreeId::new(9200),
-            limits: Limits { files: None },
+            limits: Limits {
+                files: None,
+                bytes: None,
+            },
             by,
             secret: Secret::new([1, 2]),
             same,
