@@ -1,12 +1,13 @@
-//! The rules about names, deletes, times and lengths, against each line of `rename_rules.json`, `delete_rules.json` and `time_rules.json`, and the parts of `copy_rules.json` about the same things.
+//! The rules about names, deletes, times, lengths and bytes, against each line of `rename_rules.json`, `delete_rules.json`, `time_rules.json` and `write_rules.json`, and the parts of `copy_rules.json` about the same things.
 //!
-//! The four programs are here once more, and ask a folder on paper (`paper.rs`) instead of Windows. What they say has to be what they said there, letter by letter. So a line that Windows says and
+//! The five programs are here once more, and ask a folder on paper (`paper.rs`) instead of Windows. What they say has to be what they said there, letter by letter. So a line that Windows says and
 //! nobody asks for is an error too, but for those that a test [names](But). The folder knows who is where and who has what open, and has no rule of its own: each yes and no is one of `carrick_nt_user::changes`, or of an open.
 mod copies;
 mod deletes;
 mod paper;
 mod renames;
 mod times;
+mod writes;
 
 /// All lines of a recording, as its program has written them.
 fn lines(recorded: &str) -> Vec<String> {
