@@ -86,6 +86,13 @@ pub fn gives_name(
     }
     Ok(())
 }
+/// What a program hears that names a socket which isn't there (`node_names.json`).
+pub fn why_no_socket(begun: HasBegun) -> Win32Error {
+    match begun {
+        HasBegun::No if !wrong!(NoSocketComesBeforeNoBeginning) => Win32Error::SOCKETS_NOT_BEGUN,
+        HasBegun::Yes | HasBegun::No => Win32Error::NO_SOCKET,
+    }
+}
 /// The function of `ws2_32.dll` that has this number on Windows. A file can name one by its number alone, and ours have other numbers.
 ///
 /// Each is from the recording (`library_numbers.json`, Windows Server 2025, build 26100). There, two names can lead to the same place, and then either is right. A number that

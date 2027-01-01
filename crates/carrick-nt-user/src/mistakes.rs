@@ -545,6 +545,8 @@ carrick_wire::mistakes! {
     NobodyNeedsWsaStartup => ["carrick-nt-user a_machines_name_goes_out_whole" says "before WSAStartup"];
     /// A program has begun twice and ended once, and nobody finds a name for it any more.
     TheFirstEndIsTheLast => ["carrick-nt-user whoever_begins_twice_ends_twice" says "ended once"];
+    /// A program names a socket before `WSAStartup`, and hears only that there is none.
+    NoSocketComesBeforeNoBeginning => ["carrick-nt-user whoever_has_no_socket_hears_why" says "before WSAStartup"];
     /// There is room for the machine's name and not for its zero, and it goes out all the same.
     AMachinesNameNeedsNoZero => ["carrick-nt-user a_machines_name_goes_out_whole" says "no room for the zero"];
     /// A program looks for a name before `WSAStartup`, and gets an answer.

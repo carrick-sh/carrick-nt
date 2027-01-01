@@ -11,8 +11,8 @@ use carrick_nt_abi::{
     SocketAddress6, SocketsBegin, SocketsVersion, Teb, Win32Error,
 };
 use carrick_nt_user::{
-    gives_name, limits, looks_up, shape, speaks, tells_names, Address, CalledAs, HasBegun,
-    InMemory, Plain, Rooms, Said, Shape, Shared64, WhichText,
+    gives_name, limits, looks_up, shape, speaks, tells_names, why_no_socket, Address, CalledAs,
+    HasBegun, InMemory, Plain, Rooms, Said, Shape, Shared64, WhichText,
 };
 use core::panic::PanicInfo;
 
@@ -153,6 +153,59 @@ pub extern "system" fn socket(_family: i32, _kind: i32, _protocol: i32) -> u64 {
         }
     }
     NONE
+}
+/// Says no: whatever number the program has, no socket has it. Nothing of the program's is read or written. Each of these five is as `node_names.json` has it.
+fn is_no_socket() -> i32 {
+    // SAFETY: each thread begins with its block there.
+    unsafe { *last_error() = why_no_socket(has_begun()) }
+    // "SOCKET_ERROR".
+    -1
+}
+/// Who calls it: libuv, wherever it's done with a socket (`uv__tcp_close` in `deps/uv/src/win/tcp.c` in Node v26.15.1).
+///
+/// Citations:
+/// - Microsoft Learn: closesocket function
+#[no_mangle]
+pub extern "system" fn closesocket(_its: u64) -> i32 {
+    is_no_socket()
+}
+/// Who calls it: libuv, before a server listens (`uv__tcp_try_bind` in `deps/uv/src/win/tcp.c` in Node v26.15.1).
+///
+/// Citations:
+/// - Microsoft Learn: bind function
+#[no_mangle]
+pub extern "system" fn bind(_its: u64, _address: *const SocketAddress4, _len: i32) -> i32 {
+    is_no_socket()
+}
+/// Who calls it: libuv, for a pair of sockets that are connected with each other (`uv_socketpair` in `deps/uv/src/win/tcp.c` in Node v26.15.1).
+///
+/// Citations:
+/// - Microsoft Learn: getsockname function
+#[no_mangle]
+pub extern "system" fn getsockname(_its: u64, _to: *mut SocketAddress4, _len: *mut i32) -> i32 {
+    is_no_socket()
+}
+/// Who calls it: libuv, for a connection that is to send at once (`uv__tcp_nodelay` in `deps/uv/src/win/tcp.c` in Node v26.15.1).
+///
+/// Citations:
+/// - Microsoft Learn: setsockopt function
+#[no_mangle]
+pub extern "system" fn setsockopt(
+    _its: u64,
+    _level: i32,
+    _which: i32,
+    _value: *const u8,
+    _len: i32,
+) -> i32 {
+    is_no_socket()
+}
+/// Who calls it: libuv, so that no call on a new socket waits (`uv__tcp_set_socket` in `deps/uv/src/win/tcp.c` in Node v26.15.1).
+///
+/// Citations:
+/// - Microsoft Learn: ioctlsocket function
+#[no_mangle]
+pub extern "system" fn ioctlsocket(_its: u64, _what: i32, _number: *mut u32) -> i32 {
+    is_no_socket()
 }
 /// The name of the machine in bytes: the one that whoever started the program has given it.
 ///
