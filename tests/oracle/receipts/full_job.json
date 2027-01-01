@@ -1,0 +1,49 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "full_job",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "aee8c6dc8b59e5f3a6bf1aca13e938e8d266995fc8829adbc395bb2ba3c8737d",
+    "binary_hash_sha256": "a7ba981472dd05b0d482aa3883048b056df696b9d8b8323fdec37bf4d649cf95",
+    "captured_at_utc": "2027-01-01T16:23:49Z",
+    "runs": 20,
+    "took_ms": [
+      19855,
+      15382,
+      16252,
+      14437,
+      13428,
+      14925,
+      14010,
+      16274,
+      15762,
+      13393,
+      13044,
+      12634,
+      11493,
+      12384,
+      12841,
+      12920,
+      14454,
+      11999,
+      12705,
+      13663
+    ]
+  },
+  "execution": {
+    "command": [
+      "full_job.exe"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "a job for one program:\r\n  the first one joins: yes\r\n  the second one joins: no, error 1816\r\n  the second one goes on, and ends with 0x5 when it's told\r\n  the first one goes on, and ends with 0x5 when it's told\r\n  the first has ended, and a third one joins: yes\r\n  the third one goes on, and ends with 0x5 when it's told\r\nthis program is in a job for two:\r\n  a child starts: yes\r\n  it's in the job: true\r\n  a second one starts: no, error 1816, its record is as it was false\r\n  the same once more: no, error 1816, its record is as it was false\r\n  the job is full\r\n    a thread with the file's own stack: yes, it ends with 6\r\n    a thread with a stack of 1 MiB: yes, it ends with 6\r\n    a thread with a stack of 1 MiB that is there from the start: yes, it ends with 6\r\n  the first child goes on, and ends with 0x5 when it's told\r\n  the first has ended, and its handle is open: another one starts: yes\r\n  that one goes on, and ends with 0x5 when it's told\r\nthis program is in a job with 64 MiB for each program:\r\n  there is memory\r\n    a thread with the file's own stack: yes, it ends with 6\r\n    a thread with a stack of 1 MiB: yes, it ends with 6\r\n    a thread with a stack of 1 MiB that is there from the start: yes, it ends with 6\r\n  one MiB after the other until there is none: less than 64 true, error 1455\r\n  then one page after the other: less than 64 MiB true, error 1455\r\n  there is no memory\r\n    a thread with the file's own stack: no, error 1455\r\n    a thread with a stack of 1 MiB: no, error 1455\r\n    a thread with a stack of 1 MiB that is there from the start: no, error 1455\r\n  4 MiB are back\r\n    a thread with the file's own stack: yes, it ends with 6\r\n    a thread with a stack of 1 MiB: yes, it ends with 6\r\n    a thread with a stack of 1 MiB that is there from the start: yes, it ends with 6\r\n",
+    "stdout_base64": "YSBqb2IgZm9yIG9uZSBwcm9ncmFtOg0KICB0aGUgZmlyc3Qgb25lIGpvaW5zOiB5ZXMNCiAgdGhlIHNlY29uZCBvbmUgam9pbnM6IG5vLCBlcnJvciAxODE2DQogIHRoZSBzZWNvbmQgb25lIGdvZXMgb24sIGFuZCBlbmRzIHdpdGggMHg1IHdoZW4gaXQncyB0b2xkDQogIHRoZSBmaXJzdCBvbmUgZ29lcyBvbiwgYW5kIGVuZHMgd2l0aCAweDUgd2hlbiBpdCdzIHRvbGQNCiAgdGhlIGZpcnN0IGhhcyBlbmRlZCwgYW5kIGEgdGhpcmQgb25lIGpvaW5zOiB5ZXMNCiAgdGhlIHRoaXJkIG9uZSBnb2VzIG9uLCBhbmQgZW5kcyB3aXRoIDB4NSB3aGVuIGl0J3MgdG9sZA0KdGhpcyBwcm9ncmFtIGlzIGluIGEgam9iIGZvciB0d286DQogIGEgY2hpbGQgc3RhcnRzOiB5ZXMNCiAgaXQncyBpbiB0aGUgam9iOiB0cnVlDQogIGEgc2Vjb25kIG9uZSBzdGFydHM6IG5vLCBlcnJvciAxODE2LCBpdHMgcmVjb3JkIGlzIGFzIGl0IHdhcyBmYWxzZQ0KICB0aGUgc2FtZSBvbmNlIG1vcmU6IG5vLCBlcnJvciAxODE2LCBpdHMgcmVjb3JkIGlzIGFzIGl0IHdhcyBmYWxzZQ0KICB0aGUgam9iIGlzIGZ1bGwNCiAgICBhIHRocmVhZCB3aXRoIHRoZSBmaWxlJ3Mgb3duIHN0YWNrOiB5ZXMsIGl0IGVuZHMgd2l0aCA2DQogICAgYSB0aHJlYWQgd2l0aCBhIHN0YWNrIG9mIDEgTWlCOiB5ZXMsIGl0IGVuZHMgd2l0aCA2DQogICAgYSB0aHJlYWQgd2l0aCBhIHN0YWNrIG9mIDEgTWlCIHRoYXQgaXMgdGhlcmUgZnJvbSB0aGUgc3RhcnQ6IHllcywgaXQgZW5kcyB3aXRoIDYNCiAgdGhlIGZpcnN0IGNoaWxkIGdvZXMgb24sIGFuZCBlbmRzIHdpdGggMHg1IHdoZW4gaXQncyB0b2xkDQogIHRoZSBmaXJzdCBoYXMgZW5kZWQsIGFuZCBpdHMgaGFuZGxlIGlzIG9wZW46IGFub3RoZXIgb25lIHN0YXJ0czogeWVzDQogIHRoYXQgb25lIGdvZXMgb24sIGFuZCBlbmRzIHdpdGggMHg1IHdoZW4gaXQncyB0b2xkDQp0aGlzIHByb2dyYW0gaXMgaW4gYSBqb2Igd2l0aCA2NCBNaUIgZm9yIGVhY2ggcHJvZ3JhbToNCiAgdGhlcmUgaXMgbWVtb3J5DQogICAgYSB0aHJlYWQgd2l0aCB0aGUgZmlsZSdzIG93biBzdGFjazogeWVzLCBpdCBlbmRzIHdpdGggNg0KICAgIGEgdGhyZWFkIHdpdGggYSBzdGFjayBvZiAxIE1pQjogeWVzLCBpdCBlbmRzIHdpdGggNg0KICAgIGEgdGhyZWFkIHdpdGggYSBzdGFjayBvZiAxIE1pQiB0aGF0IGlzIHRoZXJlIGZyb20gdGhlIHN0YXJ0OiB5ZXMsIGl0IGVuZHMgd2l0aCA2DQogIG9uZSBNaUIgYWZ0ZXIgdGhlIG90aGVyIHVudGlsIHRoZXJlIGlzIG5vbmU6IGxlc3MgdGhhbiA2NCB0cnVlLCBlcnJvciAxNDU1DQogIHRoZW4gb25lIHBhZ2UgYWZ0ZXIgdGhlIG90aGVyOiBsZXNzIHRoYW4gNjQgTWlCIHRydWUsIGVycm9yIDE0NTUNCiAgdGhlcmUgaXMgbm8gbWVtb3J5DQogICAgYSB0aHJlYWQgd2l0aCB0aGUgZmlsZSdzIG93biBzdGFjazogbm8sIGVycm9yIDE0NTUNCiAgICBhIHRocmVhZCB3aXRoIGEgc3RhY2sgb2YgMSBNaUI6IG5vLCBlcnJvciAxNDU1DQogICAgYSB0aHJlYWQgd2l0aCBhIHN0YWNrIG9mIDEgTWlCIHRoYXQgaXMgdGhlcmUgZnJvbSB0aGUgc3RhcnQ6IG5vLCBlcnJvciAxNDU1DQogIDQgTWlCIGFyZSBiYWNrDQogICAgYSB0aHJlYWQgd2l0aCB0aGUgZmlsZSdzIG93biBzdGFjazogeWVzLCBpdCBlbmRzIHdpdGggNg0KICAgIGEgdGhyZWFkIHdpdGggYSBzdGFjayBvZiAxIE1pQjogeWVzLCBpdCBlbmRzIHdpdGggNg0KICAgIGEgdGhyZWFkIHdpdGggYSBzdGFjayBvZiAxIE1pQiB0aGF0IGlzIHRoZXJlIGZyb20gdGhlIHN0YXJ0OiB5ZXMsIGl0IGVuZHMgd2l0aCA2DQo=",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}
