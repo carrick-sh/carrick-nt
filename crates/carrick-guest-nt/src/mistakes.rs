@@ -216,6 +216,12 @@ carrick_wire::mistakes! {
     AThreadIsAtNoAddress => ["carrick-nt a_thread_is_at_an_address_that_can_be" says "the upper bits are like the highest one below them"];
     /// `VirtualFree` takes the pages, and the region stays in the process's list.
     ARegionStays => ["carrick-nt a_region_comes_and_goes" says "a region has addresses that nobody has mapped"];
+    /// Our `ntdll` gives back a library's memory, and hears yes, and the memory stays.
+    ALateLibraryStays => ["carrick-nt a_library_that_goes_takes_all_with_it" says "rounds that are left"];
+    /// Whoever can say where an image begins can take it away, also the program's own.
+    AnyImageCanGo => ["carrick-nt only_a_late_library_goes" says "an image that was there from the start"];
+    /// `VirtualQuery` says of a late library that it's the program's own memory.
+    ALateLibraryIsOwnMemory => ["carrick-nt a_late_library_is_an_image" says "whose memory it is"];
     /// A region's pages are there, and the process's list doesn't have it.
     ARegionIsForgotten => ["carrick-nt a_region_comes_and_goes" says "a mapping isn't in one region"];
     /// Two regions side by side have the same mark, and the core makes one mapping of them.
@@ -666,6 +672,8 @@ carrick_wire::mistakes! {
     AnOperationLeavesAfterItsEvent => ["carrick-guest-nt going_on::model::a_cancel_beside_an_end" says "an operation is left in the list"];
     /// Whoever cancels all goes on for as long as another thread begins new ones.
     ACancelGoesOnToTheNewest => ["carrick-guest-nt going_on::model::a_cancel_of_all_comes_to_its_end" says "a cancel that never comes to its end"];
+    /// A program is told by its event that a read is over, and the record still says that it goes on.
+    AnEventComesWithoutItsStatus => ["carrick-nt reads_in_line_end_as_on_windows" says "isn't as on Windows"];
     /// A program sees that a read is done, and the count isn't there yet.
     TheStatusComesBeforeTheCount => ["carrick-guest-nt going_on::model::a_status_has_its_count" says "the count comes after its status"];
     /// A program ends, and what it had begun stays in the list.

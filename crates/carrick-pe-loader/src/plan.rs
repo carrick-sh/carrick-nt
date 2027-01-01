@@ -8,7 +8,7 @@
 
 use crate::error::MappingError;
 use crate::headers::{IMAGE_SCN_MEM_EXECUTE, IMAGE_SCN_MEM_READ, IMAGE_SCN_MEM_WRITE};
-use crate::relocations::Relocations;
+use crate::relocations::{Relocations, TableLies};
 use crate::tls::TlsDirectoryInfo;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -341,26 +341,53 @@ impl MappingPlan<'_> {
         for place in self.relocations.iter() {
             let offset = place.map_err(MappingError::Relocation)?.0 as usize;
             let too_small = || too_small(offset.saturating_add(size_of::<u64>()));
-            let its = target.get_mut(offset..).ok_or_else(too_small)?;
-            let was: u64 = Cursor::new(its).take().ok_or_else(too_small)?;
-            Writer::new(its)
-                .put(&was.wrapping_add(distance))
-                .ok_or_else(too_small)?;
+            let its = target.get_mut(offset..);
+            its.and_then(|its| moves(its, distance))
+                .ok_or_else(too_small)?
         }
-
-        // Write resolved IAT bindings
+        self.writes_addresses(target)
+    }
+    /// Writes each function's address where the program looks for it.
+    fn writes_addresses(&self, target: &mut [u8]) -> Result<(), MappingError> {
+        let actual = target.len();
         for import in &self.import_bindings {
             let offset = import.iat_rva.0 as usize;
-            let dst = target
-                .get_mut(offset..)
-                .ok_or(too_small(offset.saturating_add(size_of::<u64>())))?;
             let resolved = import.resolved_va.as_u64();
-            Writer::new(dst)
-                .put(&resolved)
-                .ok_or(too_small(offset.saturating_add(size_of::<u64>())))?;
+            let dst = target.get_mut(offset..);
+            dst.and_then(|dst| Writer::new(dst).put(&resolved)).ok_or(
+                MappingError::BufferTooSmall {
+                    required: offset.saturating_add(size_of::<u64>()),
+                    actual,
+                },
+            )?
         }
-
         Ok(())
+    }
+    /// For a file whose bytes lie in their places already: all that had to be read has been read, and only the list of relocations is read once more, as its places are changed. This lets go
+    /// of the bytes, so that somebody can change them.
+    pub fn lets_go(self) -> InPlace {
+        let table = self.relocations.lies();
+        let MappingPlan {
+            image_base,
+            preferred_image_base,
+            entry_point,
+            total_virtual_size,
+            regions,
+            import_bindings,
+            tls,
+            relocations: _,
+        } = self;
+        let plan = MappingPlan {
+            image_base,
+            preferred_image_base,
+            entry_point,
+            total_virtual_size,
+            regions,
+            import_bindings,
+            tls,
+            relocations: Relocations::NONE,
+        };
+        InPlace { plan, table }
     }
 
     /// How far the program is from where it wants to be. That can be more than a signed number says, and less than nothing. Only the sum
@@ -395,5 +422,49 @@ impl MappingPlan<'_> {
     /// Finds the mapped region enclosing the specified virtual address.
     pub fn find_region_for_va(&self, va: VirtualAddress) -> Option<&MappedRegion> {
         self.regions.iter().find(|r| r.virtual_range.contains(va))
+    }
+}
+
+/// The address at this place gets so much added. `None` if it isn't all there.
+fn moves(place: &mut [u8], distance: u64) -> Option<()> {
+    let was: u64 = Cursor::new(place).take()?;
+    Writer::new(place).put(&was.wrapping_add(distance))
+}
+
+/// A file that lies in its place, and nobody has changed anything in it yet. See [`MappingPlan::lets_go`].
+#[derive(Debug)]
+pub struct InPlace {
+    plan: MappingPlan<'static>,
+    table: TableLies,
+}
+impl InPlace {
+    /// Each place that has to be another one is changed, and then each function's address is written. If that fails, some of it may have happened.
+    ///
+    /// The list of relocations is read as it lies there. It can't change meanwhile: what lies before it and behind it can be written to, and the list itself can't.
+    ///
+    /// Bare: all of the file, as it lies in memory.
+    pub fn changes(self, memory: &mut [u8]) -> Result<MappingPlan<'static>, MappingError> {
+        let InPlace { plan, table } = self;
+        if wrong!(TheAddressesComeFirst) {
+            plan.writes_addresses(memory)?
+        }
+        let actual = memory.len();
+        let too_small = |required| MappingError::BufferTooSmall { required, actual };
+        let distance = plan.distance();
+        let (before, list, behind) = table.divides(memory).ok_or(too_small(table.end()))?;
+        for place in list.iter() {
+            let at = place.map_err(MappingError::Relocation)?.0 as usize;
+            let end = at.saturating_add(size_of::<u64>());
+            let its = match at.checked_sub(table.end()) {
+                Some(at) => behind.get_mut(at..),
+                None => before.get_mut(at..end),
+            };
+            its.and_then(|its| moves(its, distance))
+                .ok_or(too_small(end))?
+        }
+        if !wrong!(TheAddressesComeFirst) {
+            plan.writes_addresses(memory)?
+        }
+        Ok(plan)
     }
 }

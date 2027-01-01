@@ -2,6 +2,14 @@
 carrick_wire::mistakes! {
     /// The table of relocations is made into a list, and a file can make that as long as it likes.
     RelocationsAreCollected => ["carrick-pe-loader relocations_need_no_memory" says "a long table asks for more memory"];
+    /// A file says that its heads are as long as it likes, and whoever loads it has read only the first 64 KiB.
+    HeadsHaveNoLimit => ["carrick-pe-loader heads_have_a_limit" says "heads that nobody has read"];
+    /// A file lies in memory, each section in its place, and whoever reads it looks where they are in the file.
+    MemoryIsReadLikeAFile => ["carrick-pe-loader a_file_can_be_changed_where_it_lies" says "it isn't the same in its place"];
+    /// A place to change lies in the table of these places. Whoever reads the table as he goes reads something else from then on.
+    ATableChangesItself => ["carrick-pe-loader a_table_cant_change_itself" says "a place in its own table"];
+    /// The functions' addresses are written, and then a place to change hits one of them.
+    TheAddressesComeFirst => ["carrick-pe-loader a_file_can_be_changed_where_it_lies" says "it isn't the same in its place"];
     /// How far a program was moved is counted with a sign, and two halves of the address space are further apart than that.
     TheDistanceFits => ["carrick-pe-loader a_program_moves_from_one_half_to_the_other" says "has no answer"];
     /// A section says that its bytes lie behind the end of the file, and nobody looks.

@@ -103,8 +103,23 @@ fn read(file: &[u8]) {
         // Whoever makes room for a program looks first how much that is.
         match said {
             Said::Loads(Ok(plan)) if plan.total_virtual_size <= ROOM as u64 => ROOMS
-                .with_borrow_mut(|room| {
-                    let _answer = plan.apply_to_buffer(file, room);
+                .with_borrow_mut(|(room, other)| {
+                    let base = plan.image_base;
+                    let len = plan.total_virtual_size as usize;
+                    let wanted = plan.apply_to_buffer(file, &mut room[..len]);
+                    drop(plan);
+                    let found = made::in_place(&loader().with_base(base), file, &mut other[..len]);
+                    assert_eq!(
+                        found.is_ok(),
+                        wanted.is_ok(),
+                        "it has another answer in its place"
+                    );
+                    if wanted.is_ok() {
+                        assert!(
+                            other[..len] == room[..len],
+                            "it isn't the same in its place"
+                        )
+                    }
                 }),
             _ => {}
         }
@@ -121,7 +136,7 @@ fn read_without_a_copy(file: &[u8]) {
 }
 const ROOM: usize = 1 << 20;
 thread_local! {
-    static ROOMS: std::cell::RefCell<Vec<u8>> = std::cell::RefCell::new(vec![0; ROOM]);
+    static ROOMS: std::cell::RefCell<(Vec<u8>, Vec<u8>)> = std::cell::RefCell::new((vec![0; ROOM], vec![0; ROOM]));
 }
 
 /// A list of what is in the file may be longer than the file, because each entry has a type and a name of its own here. But only by a

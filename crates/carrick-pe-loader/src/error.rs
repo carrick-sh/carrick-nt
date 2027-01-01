@@ -2,7 +2,7 @@
 //!
 //! Conforms to Microsoft PE and COFF Specification (Rev 11.0).
 
-use crate::plan::VirtualAddress;
+use crate::{plan::VirtualAddress, MOST_HEADS};
 use alloc::string::String;
 use carrick_nt_abi::Rva;
 use core::fmt;
@@ -21,6 +21,8 @@ pub enum PeError {
     /// Invalid PE signature (expected b"PE\0\0" = 0x00004550).
     /// PE Specification Section 3.3: Signature (Image Only).
     InvalidPeSignature([u8; 4]),
+    /// The file says that its heads are longer than [`MOST_HEADS`].
+    HeadsTooLong { size: u32 },
     /// More sections than the Windows loader takes.
     TooManySections { count: u16, limit: u16 },
     /// Unsupported machine architecture (expected AMD64 0x8664).
@@ -260,6 +262,12 @@ impl fmt::Display for PeError {
             }
             PeError::InvalidPeSignature(sig) => {
                 write!(f, "invalid PE signature: expected 'PE\\0\\0', got {sig:?}")
+            }
+            PeError::HeadsTooLong { size } => {
+                write!(
+                    f,
+                    "heads of {size} bytes, and nobody reads more than {MOST_HEADS}"
+                )
             }
             PeError::TooManySections { count, limit } => {
                 write!(f, "{count} sections, and Windows takes at most {limit}")

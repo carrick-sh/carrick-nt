@@ -916,6 +916,12 @@ pub const PIPE_OPERATIONS: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/pipe_operations",
     kind: Kind::Program,
 };
+/// A thousand reads in line at a pipe with a name, and one write that has a byte for each. It waits for their end before it counts them, and [`PIPE_OPERATIONS`] doesn't.
+pub const READS_IN_LINE: Kept = Kept {
+    file: "reads_in_line.exe",
+    package: "crates/carrick-conformance-nt/fixtures/reads_in_line",
+    kind: Kind::Program,
+};
 /// Writing to a file: at a place, at the end and behind it, new lengths, missing rights, bytes that aren't there, and two threads that append.
 pub const WRITE_RULES: Kept = Kept {
     file: "write_rules.exe",
@@ -976,7 +982,8 @@ pub const OTHER_FILES: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/other_files",
     kind: Kind::Program,
 };
-pub const ALL: [Kept; 144] = [
+pub const ALL: [Kept; 145] = [
+    READS_IN_LINE,
     OTHER_FILES,
     FOLDER_CHANGES,
     COPY_RULES,

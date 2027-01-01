@@ -21,7 +21,7 @@ use small::{
 
 const AT: &str = r"C:\app\p.exe";
 /// `kernel32.dll`, in this order.
-const NAMES: [Wants; 14] = [
+const NAMES: [Wants; 17] = [
     Wants::Name("LoadLibraryExA"),
     Wants::Name("GetProcAddress"),
     Wants::Name("GetLastError"),
@@ -36,6 +36,9 @@ const NAMES: [Wants; 14] = [
     Wants::Name("RtlLookupFunctionEntry"),
     Wants::Name("SetLastError"),
     Wants::Name("GetProcessIoCounters"),
+    Wants::Name("VirtualQuery"),
+    Wants::Name("VirtualAlloc"),
+    Wants::Name("VirtualFree"),
 ];
 const LOADS: Does = Does::Calls(0);
 const FINDS_FUNCTION: Does = Does::Calls(1);
@@ -671,13 +674,16 @@ code!(
     "3: mov ecx, edi",
     "call [r15 + 24]",
 );
+/// What [`COUNTS`] does, and behind it so many bytes that nobody runs. The file has all of them, so each of its pages is there once it's loaded.
+fn filled(len: usize) -> [Does; 4] {
+    let bytes = vec![0xcc; len].leak();
+    [ENTERS, Does::Counts, LEAVES, Does::Raw(bytes)]
+}
 /// A library of 1 MiB, 2,000 times. All of them together would have more room than the machine.
 #[test]
 fn a_library_that_goes_takes_all_with_it() {
-    let its = Small {
-        len: 1 << 20,
-        ..with_entry(&[], COUNTS)
-    };
+    let filled = filled(1 << 20);
+    let its = with_entry(&[], &filled);
     let does = [
         Does::Table,
         Does::First("some.dll"),
@@ -689,6 +695,282 @@ fn a_library_that_goes_takes_all_with_it() {
         0,
         "rounds that are left",
     )
+}
+
+// Loads it, and asks whose its memory is. Then it wants to take a page there, and to give all of it back, and loses it as libraries go. It ends with the first thing that isn't so.
+code!(
+    asks_whose_it_is,
+    "sub rsp, 0x58",
+    "xor edx, edx",
+    "xor r8d, r8d",
+    "call [r15]",
+    "mov rbx, rax",
+    "mov edi, 1",
+    "test rax, rax",
+    "jz 9f",
+    "call 5f",
+    // `MEM_COMMIT`, `PAGE_EXECUTE_READWRITE` and `MEM_IMAGE`.
+    "mov edi, 2",
+    "cmp dword ptr [rsp + 0x40], 0x1000",
+    "jne 9f",
+    "mov edi, 3",
+    "cmp dword ptr [rsp + 0x48], 0x1000000",
+    "jne 9f",
+    "mov rcx, rbx",
+    "mov edx, 1",
+    "mov r8d, 0x1000",
+    "mov r9d, 4",
+    "call [r15 + 120]",
+    "mov edi, 4",
+    "test rax, rax",
+    "jnz 9f",
+    "call [r15 + 16]",
+    "mov edi, 5",
+    "cmp eax, 5",
+    "jne 9f",
+    "mov rcx, rbx",
+    "xor edx, edx",
+    "mov r8d, 0x8000",
+    "call [r15 + 128]",
+    "mov edi, 6",
+    "test eax, eax",
+    "jnz 9f",
+    "mov rcx, rbx",
+    "call [r15 + 40]",
+    "mov edi, 7",
+    "test eax, eax",
+    "jz 9f",
+    "call 5f",
+    // `MEM_FREE`.
+    "mov edi, 8",
+    "cmp dword ptr [rsp + 0x40], 0x10000",
+    "jne 9f",
+    "xor edi, edi",
+    "9: mov ecx, edi",
+    "call [r15 + 24]",
+    "5: mov rcx, rbx",
+    "lea rdx, [rsp + 0x28]",
+    "mov r8d, 48",
+    "sub rsp, 0x28",
+    "call [r15 + 112]",
+    "add rsp, 0x28",
+    "ret",
+);
+/// As of the program's own file (`memory_pages.json`).
+#[test]
+fn a_late_library_is_an_image() {
+    let does = [
+        Does::Table,
+        Does::First("late.dll"),
+        Does::Raw(asks_whose_it_is()),
+    ];
+    ends_with(&does, 0, "whose memory it is")
+}
+
+// Our kernel takes back what a late library has, and nothing else that it has given: not the program's own file, not `ntdll.dll`, not memory of the program's own, nothing from its middle, and
+// nothing twice. It ends with the first thing that isn't so.
+code!(
+    gives_images_back,
+    "sub rsp, 0x28",
+    "xor ecx, ecx",
+    "call [r15 + 32]",
+    "mov edi, 1",
+    "mov r10, rax",
+    "call 5f",
+    "cmp eax, 0xc000001a",
+    "jne 9f",
+    "lea rcx, [rip + 8f]",
+    "call [r15 + 32]",
+    "mov edi, 2",
+    "mov r10, rax",
+    "call 5f",
+    "cmp eax, 0xc000001a",
+    "jne 9f",
+    "xor ecx, ecx",
+    "mov edx, 1",
+    "mov r8d, 0x3000",
+    "mov r9d, 4",
+    "call [r15 + 120]",
+    "mov edi, 3",
+    "mov r10, rax",
+    "call 5f",
+    "cmp eax, 0xc000001a",
+    "jne 9f",
+    "call 6f",
+    "mov edi, 4",
+    "test eax, eax",
+    "jnz 9f",
+    "lea r10, [rbx + 0x1000]",
+    "call 5f",
+    "cmp eax, 0xc000009f",
+    "jne 9f",
+    "mov edi, 5",
+    "lea r10, [rbx + 1]",
+    "call 5f",
+    "cmp eax, 0xc000009f",
+    "jne 9f",
+    "mov edi, 6",
+    "mov r10, rbx",
+    "call 5f",
+    "test eax, eax",
+    "jnz 9f",
+    "mov edi, 7",
+    "mov r10, rbx",
+    "call 5f",
+    "test eax, eax",
+    "jz 9f",
+    // Nobody gets an image without a byte.
+    "mov edi, 8",
+    "xor r10d, r10d",
+    "call 7f",
+    "test eax, eax",
+    "jz 9f",
+    "xor edi, edi",
+    "9: mov ecx, edi",
+    "call [r15 + 24]",
+    // `FreesImage`, and then `TakesImage` with 70,001 bytes.
+    "5: mov eax, 99",
+    "syscall",
+    "ret",
+    "6: mov r10d, 70001",
+    "7: mov eax, 98",
+    "syscall",
+    "mov rbx, rdx",
+    "ret",
+    "8: .asciz \"ntdll.dll\"",
+);
+#[test]
+fn only_a_late_library_goes() {
+    let does = [Does::Table, Does::Raw(gives_images_back())];
+    ends_with(&does, 0, "an image that was there from the start")
+}
+
+// 1,000 times: takes 70,001 bytes for an image, writes to its first and its last page, and gives it back. Then it asks how much memory is free, and does all of that once more. It ends with 0 if
+// the answer is the same. It keeps one more, and nobody has read all of its bytes by then.
+code!(
+    takes_and_gives_images,
+    "sub rsp, 0x28",
+    "mov edi, 2",
+    "1: mov esi, 1000",
+    "2: call 6f",
+    "jnz 8f",
+    "mov r10, rbx",
+    "mov eax, 99",
+    "syscall",
+    "test eax, eax",
+    "jnz 8f",
+    "dec esi",
+    "jnz 2b",
+    // `TellsFreeMemory`.
+    "mov eax, 58",
+    "syscall",
+    "dec edi",
+    "jz 3f",
+    "mov r14, r8",
+    "jmp 1b",
+    "3: mov ecx, 1",
+    "cmp r14, r8",
+    "jne 9f",
+    "call 6f",
+    "jnz 8f",
+    "xor ecx, ecx",
+    "9: call [r15 + 24]",
+    "8: mov ecx, 2",
+    "jmp 9b",
+    "6: mov r10d, 70001",
+    "mov eax, 98",
+    "syscall",
+    "mov rbx, rdx",
+    "test eax, eax",
+    "jnz 7f",
+    "mov byte ptr [rbx], 1",
+    "mov byte ptr [rbx + 70000], 1",
+    "xor eax, eax",
+    "7: ret",
+);
+/// After 2,000 rounds as much is free as after 1,000, and the machine has nothing left at the end.
+#[test]
+fn an_image_costs_nothing_once_it_has_gone() {
+    let does = [Does::Table, Does::Raw(takes_and_gives_images())];
+    ends_with(&does, 0, "1: less memory is free, 2: a call has failed")
+}
+
+// 1,000 times: it can't load the library, and the reason is the one in `r14d`.
+code!(
+    fails_again_and_again,
+    "sub rsp, 0x28",
+    "mov rsi, rcx",
+    "mov edi, 1000",
+    "2: mov rcx, rsi",
+    "xor edx, edx",
+    "xor r8d, r8d",
+    "call [r15]",
+    "test rax, rax",
+    "jnz 3f",
+    "call [r15 + 16]",
+    "cmp eax, r14d",
+    "jne 3f",
+    "dec edi",
+    "jnz 2b",
+    "3: mov ecx, edi",
+    "call [r15 + 24]",
+);
+/// All bytes of these lie in their places before anybody knows that something is wrong. Each has a megabyte, and the machine hasn't room for a thousand.
+#[test]
+fn a_library_that_fails_late_leaves_nothing() {
+    let filled = filled(1 << 20);
+    let large = |wants: &[(&'static str, &[Wants])]| with_entry(wants, &filled).file();
+    let mut hits_itself = large(&[]);
+    // "Base Relocation Table": it begins with a page, and its first entry is 8 bytes behind that. Both together now mean the table itself.
+    let heads = PeHeaders::parse_as(&hits_itself, Wanted::Library).expect("its heads");
+    let table = heads.data_directory(5).expect("a table").virtual_address.0;
+    let at = (heads.optional.size_of_headers + table - 0x1000) as usize;
+    let itself = 0xa000 | (table & 0xfff) as u16;
+    hits_itself[at..at + 4].copy_from_slice(bytes_of(&(table & !0xfff)));
+    hits_itself[at + 8..at + 10].copy_from_slice(bytes_of(&itself));
+    for (file, error, why) in [
+        (large(&[("nobody.dll", &[SAYS])]), 126u32, "a library"),
+        (large(&[("kernel32.dll", &[SAYS])]), 127, "a function"),
+        (hits_itself, 193, "a table that changes itself"),
+    ] {
+        let does = [
+            Does::Table,
+            Does::First("bad.dll"),
+            made([&[0x41, 0xbe][..], bytes_of(&error)].concat()),
+            Does::Raw(fails_again_and_again()),
+        ];
+        ends_with_these(&does, vec![("bad.dll", file)], 0, why)
+    }
+}
+
+/// Its bytes go from the file straight to where they lie. The machine has room for them once, and not twice.
+#[test]
+fn a_library_needs_its_memory_once() {
+    const LEN: usize = 40 << 20;
+    let large = with_entry(&[], &filled(LEN)).file();
+    let does = [
+        ENTERS,
+        Does::First("large.dll"),
+        NOTHING_MORE,
+        LOADS,
+        PLACE_IS_FIRST,
+        FREES,
+        ANSWER_IS_FIRST,
+        EXITS,
+    ];
+    let mut files = files(program(&[("KERNEL32.dll", &NAMES)], &does).file());
+    files.file("app/large.dll", large).expect("a name");
+    alone(move || {
+        let machine = machine_with(2, 2 * LEN as u64);
+        let program = Program::from_files(AT, &files).expect("it can start");
+        let told = Parameters {
+            path: AT.into(),
+            ..Parameters::default()
+        };
+        let end = run(&machine, program.launch(&told).expect("it can start")).end;
+        assert_eq!((end.how, end.code), (How::Exited, 1), "it can't be loaded");
+        nothing_is_left(machine);
+    })
 }
 
 // Loads it, asks for it with the flags in `r14d`, frees it as often as `edi` says, and ends with whether it's there.

@@ -15,15 +15,16 @@ pub enum BadLibrary {
 }
 /// The heads of a library, if there is nothing in it that would have to be done and isn't.
 ///
-/// Bare: somebody's file.
-pub fn library_heads(file: &[u8]) -> Result<PeHeaders, BadLibrary> {
+/// Bare: the first bytes of somebody's file, and how long all of it is.
+pub fn library_heads(first: &[u8], file_len: usize) -> Result<PeHeaders, BadLibrary> {
     /// "IMAGE_FILE_RELOCS_STRIPPED": it "must therefore be loaded at its preferred base address".
     const STAYS: u16 = 1;
     /// "IMAGE_SCN_MEM_SHARED": "The section can be shared in memory."
     const SHARED: u32 = 0x1000_0000;
     /// "Base Relocation Table". A file without one may just have no such places, and nobody can tell.
     const RELOCATIONS: usize = 5;
-    let heads = PeHeaders::parse_as(file, Wanted::Library).map_err(BadLibrary::File)?;
+    let heads =
+        PeHeaders::parse_first(first, file_len, Wanted::Library).map_err(BadLibrary::File)?;
     let says_so = heads.coff.characteristics & STAYS != 0 && !wrong!(EveryLibraryCanMove);
     let has_list = heads.data_directory(RELOCATIONS);
     let has_list = has_list.is_some_and(|its| its.is_present()) || wrong!(NoListSaysNothing);
