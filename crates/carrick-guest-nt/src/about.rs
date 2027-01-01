@@ -2,9 +2,8 @@
 use crate::{
     door::{Early, fifth, index_of, not_copied, probe_writable, range, says_status},
     files::{File, whole_len},
-    jobs,
     nt::NtThread,
-    objects::{Allows, GoesAlong, Object, Room},
+    objects::{self, Allows, GoesAlong, Object, Room},
     pipe_names::{self, Local},
     regs::{AskedRegs, Call, NtRegs},
 };
@@ -509,7 +508,7 @@ fn rights_of<S: Sys>(its: &Object<S>) -> u32 {
         // Whoever started the program gave it one that isn't for asking.
         Object::Output(_) => rights(Opens::TO_WRITE) & !ASKS,
         Object::Nothing(how) => rights(*how),
-        Object::File(its) => rights(its.how()),
+        Object::File(its) => its.rights().as_u32(),
         Object::Named(its) => its.handled().rights.as_u32(),
         // Both may change how the pipe waits (`node_pipes.json`). Writing has that right anyway.
         Object::ReadEnd(_) if wrong!(AReadEndOnlyReads) => rights(Opens::TO_READ),
@@ -696,7 +695,7 @@ where
     }
     let room = Room::new(&mut cx.at, &me.process.session.records)?;
     let along = GoesAlong::of(low_half(along));
-    let copy = jobs::adds(cx, me, room, its, along)?;
+    let copy = objects::adds(cx, me, room, its, along)?;
     cx.regs().gives([copy.as_u64(), 0]);
     Ok(())
 }

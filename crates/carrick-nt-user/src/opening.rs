@@ -1,5 +1,9 @@
-//! What a program wants as it opens a file (`CreateFileW`). Files can only be read here, so whoever wants anything else hears that.
-use carrick_nt_abi::{Opens, Win32Error};
+//! What a program says to `CreateFileW`, and what it hears (`open_rules.json`). A file or a folder is opened as `NtCreateFile` does it, and here is what `CreateFileW` makes of the program's words.
+//! `NUL` has rules of its own.
+use crate::{FileAsked, FileDone};
+use carrick_nt_abi::{
+    Disposition, FileMarks, FileRights, FileShares, OpenOptions, Opens, Win32Error,
+};
 use carrick_wire::wrong;
 
 /// `GENERIC_READ`, `GENERIC_ALL`, `MAXIMUM_ALLOWED` and `FILE_READ_DATA`.
@@ -11,6 +15,11 @@ const WRITES: u32 = 0x4000_0000 | 0x1000_0000 | 0x000d_0000 | 0x0156;
 /// for the last one, and not for all writing.
 const WRITES_BYTES: u32 = 0x4000_0000 | 0x1000_0000 | 0x0006;
 
+/// `GENERIC_WRITE`. `TRUNCATE_EXISTING` needs just this one: "The calling process must open the file with the `GENERIC_WRITE` bit set".
+const WRITES_ALL: u32 = 0x4000_0000;
+
+/// The marks of a new file. The flags are above them.
+const MARKS: u32 = 0xffff;
 /// `FILE_FLAG_OVERLAPPED`.
 const OVERLAPPED: u32 = 0x4000_0000;
 /// `FILE_FLAG_BACKUP_SEMANTICS`.
@@ -34,13 +43,15 @@ enum How {
     /// `TRUNCATE_EXISTING`
     ThereAndEmptied,
 }
-/// All that a program has said as it opened a file, but for its name.
+/// All that a program has said as it opened a file, but for its name and what others may do.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Opening {
     how: How,
-    changes_it: bool,
-    /// What our kernel has to know.
-    pub opens: Opens,
+    /// Bare: as the program has said them.
+    access: u32,
+    flags: u32,
+    /// What our kernel has to know if it's `NUL`.
+    pub device: Opens,
 }
 impl Opening {
     /// Bare: three arguments of `CreateFileW`: the access, how to open, and the flags.
@@ -59,33 +70,90 @@ impl Opening {
             // Nobody has written it.
             return Err(Win32Error::INVALID_FUNCTION);
         }
-        let mut opens = Opens::TO_ASK;
+        let mut device = Opens::TO_ASK;
         for (is_so, more) in [
             (access & READS != 0, Opens::TO_READ),
             (writes, Opens::TO_WRITE),
-            (flags & FOLDERS_TOO != 0, Opens::FOLDERS_TOO),
             (flags & OVERLAPPED != 0, Opens::WITHOUT_A_PLACE),
         ] {
             if is_so {
-                opens = opens.with(more)
+                device = device.with(more)
             }
         }
         Ok(Opening {
             how,
-            changes_it: changes || flags & GOES_AT_THE_END != 0,
-            opens,
+            access,
+            flags,
+            device,
         })
     }
-    /// The file is there. What a program finds as the last error if it gets a handle, or why it gets none.
-    pub fn is_there(self) -> Result<Win32Error, Win32Error> {
-        let may = !self.changes_it || wrong!(AWriterMayOpen);
-        match self.how {
-            How::New => Err(Win32Error::FILE_EXISTS),
-            How::There if may => Ok(Win32Error::NONE),
-            How::ThereOrNew if may => Ok(Win32Error::ALREADY_EXISTS),
-            How::There | How::ThereOrNew | How::Emptied | How::ThereAndEmptied => {
-                Err(Win32Error::ACCESS_DENIED)
+    /// It's a file or a folder, or there is nothing. What `NtCreateFile` would be asked then.
+    ///
+    /// Bare: what others may do meanwhile, as the program has said it.
+    pub fn of_a_file(self, shares: u32) -> Result<FileAsked, Win32Error> {
+        let refused = Win32Error::INVALID_PARAMETER;
+        let how = match self.how {
+            How::New => Disposition::Create,
+            How::Emptied => Disposition::OverwriteOrCreate,
+            How::There => Disposition::Open,
+            How::ThereOrNew => Disposition::OpenOrCreate,
+            How::ThereAndEmptied if self.access & WRITES_ALL == 0 => return Err(refused),
+            How::ThereAndEmptied => Disposition::Overwrite,
+        };
+        let has = |flag| self.flags & flag != 0;
+        let mut rights = FileRights::of(self.access).with(FileRights::TO_ASK);
+        if wrong!(AWriterMayOpen) {
+            rights = FileRights::TO_READ
+        }
+        let mut options = if has(FOLDERS_TOO) {
+            OpenOptions::FOR_A_BACKUP
+        } else {
+            OpenOptions::NO_FOLDER
+        };
+        if !has(OVERLAPPED) {
+            options = options.with(OpenOptions::WAITS)
+        }
+        if has(GOES_AT_THE_END) {
+            rights = rights.with(FileRights::DELETE);
+            options = options.with(OpenOptions::GOES_WITH_ITS_HANDLE)
+        }
+        let mut marks = FileMarks::of(self.flags & MARKS);
+        if self.how == How::ThereAndEmptied {
+            // The file keeps its marks, and nobody has to say them again. `NtCreateFile` would want that.
+            marks = marks.with(FileMarks::HIDDEN).with(FileMarks::SYSTEM)
+        }
+        let shares = if wrong!(NobodyHearsOfShares) {
+            FileShares::ALL.as_u32()
+        } else {
+            shares
+        };
+        FileAsked::of(
+            rights.as_u32(),
+            marks.as_u32(),
+            shares,
+            how as u32,
+            options.as_u32(),
+        )
+        .map_err(|_| refused)
+    }
+    /// The program has its handle. This is the last error that it finds then.
+    pub fn is_done(self, done: FileDone) -> Win32Error {
+        match (self.how, done) {
+            (How::ThereOrNew, FileDone::Opened) | (How::Emptied, FileDone::Overwritten) => {
+                Win32Error::ALREADY_EXISTS
             }
+            (How::New | How::Emptied | How::There | How::ThereOrNew | How::ThereAndEmptied, _) => {
+                Win32Error::NONE
+            }
+        }
+    }
+    /// It gets none, for this reason. `CreateFileW` has another word than the other calls for a name that is there already.
+    pub fn is_refused(self, why: Win32Error) -> Win32Error {
+        match self.how {
+            _ if why != Win32Error::ALREADY_EXISTS => why,
+            // Nobody can empty a folder.
+            How::ThereAndEmptied => Win32Error::INVALID_PARAMETER,
+            How::New | How::Emptied | How::There | How::ThereOrNew => Win32Error::FILE_EXISTS,
         }
     }
     /// It's the device that has nothing and takes everything. It's always there, and whoever wants a new one gets it too, with no word about that
@@ -93,21 +161,12 @@ impl Opening {
     ///
     /// A program that wants to say with each read where it begins hears that nobody has written that: none on our way opens the device so.
     pub fn is_the_device(self) -> Result<Win32Error, Win32Error> {
-        let its_own_place = self.opens.has(Opens::WITHOUT_A_PLACE);
+        let its_own_place = self.device.has(Opens::WITHOUT_A_PLACE);
         match self.how {
             How::ThereAndEmptied => Err(Win32Error::INVALID_FUNCTION),
             _ if its_own_place => Err(Win32Error::INVALID_FUNCTION),
             How::New if wrong!(NobodyMakesANewNul) => Err(Win32Error::FILE_EXISTS),
             How::There | How::New | How::Emptied | How::ThereOrNew => Ok(Win32Error::NONE),
-        }
-    }
-    /// It can't be opened for this reason. If only its name isn't there, the program may want a new one, and that can't be.
-    pub fn is_missing(self, why: Win32Error) -> Win32Error {
-        match self.how {
-            How::New | How::Emptied | How::ThereOrNew if why == Win32Error::FILE_NOT_FOUND => {
-                Win32Error::ACCESS_DENIED
-            }
-            How::New | How::Emptied | How::There | How::ThereOrNew | How::ThereAndEmptied => why,
         }
     }
 }

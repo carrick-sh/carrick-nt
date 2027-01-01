@@ -7,7 +7,7 @@ use carrick::{End, How, Machine};
 use carrick_arch::PAGE;
 use carrick_conformance_nt::programs::NODE_SMALL;
 use carrick_nt::{BadProgram, Folder, Parameters, Program};
-use carrick_nt_abi::{Lists, NtServiceId, NtStatus, Opens};
+use carrick_nt_abi::{FileRights, Lists, NtServiceId, NtStatus, OpenOptions, Opens};
 use carrick_wire::{Cursor, bytes_of};
 use common::*;
 use ours::*;
@@ -17,9 +17,24 @@ const OK: NtStatus = NtStatus::STATUS_SUCCESS;
 const FIRST: u64 = 16;
 const TO: u64 = DATA + 0x1_0000;
 
-fn open(path: u64, units: usize, how: Opens) -> Asks {
-    let words = [path, units as u64, how.as_u32().into()];
-    asks(NtServiceId::OpensFile, words)
+/// What a program wants of what it opens.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Wants {
+    /// To hear of a file.
+    ToAsk,
+    /// The same of a folder too.
+    AFolderToo,
+    ToRead,
+    ToReadAFolderToo,
+}
+fn open(path: u64, units: usize, wants: Wants) -> Asks {
+    let (rights, options) = match wants {
+        Wants::ToAsk => (FileRights::TO_ASK, OpenOptions::NO_FOLDER),
+        Wants::AFolderToo => (FileRights::TO_ASK, OpenOptions::NONE),
+        Wants::ToRead => (FileRights::TO_READ, OpenOptions::NO_FOLDER),
+        Wants::ToReadAFolderToo => (FileRights::TO_READ, OpenOptions::NONE),
+    };
+    opens_file(path, units as u64, rights, options)
 }
 fn read(handle: u64, to: u64, len: u64, from: u64) -> Asks {
     Asks {
@@ -29,7 +44,7 @@ fn read(handle: u64, to: u64, len: u64, from: u64) -> Asks {
     }
 }
 /// A program that asks for each of these paths, one after the other.
-fn opens(files: &Folder, all: &[(&str, Opens)]) -> Vec<NtStatus> {
+fn opens(files: &Folder, all: &[(&str, Wants)]) -> Vec<NtStatus> {
     let mut words = vec![];
     let mut calls = vec![];
     for (path, how) in all {
@@ -58,7 +73,7 @@ fn a_path_goes_down_by_its_names() {
         }
         let long = "n".repeat(255);
         files.file(&long, b"1".as_slice()).expect("a name");
-        let [ask, folders] = [Opens::TO_ASK, Opens::FOLDERS_TOO];
+        let [ask, folders] = [Wants::ToAsk, Wants::AFolderToo];
         let none = NtStatus::STATUS_OBJECT_NAME_NOT_FOUND;
         let no_way = NtStatus::STATUS_OBJECT_PATH_NOT_FOUND;
         let no_name = NtStatus::STATUS_OBJECT_NAME_INVALID;
@@ -80,8 +95,10 @@ fn a_path_goes_down_by_its_names() {
             (r"a\hello.txt\b", ask, no_way, "a file on the way"),
             (r"a\hello.txt\", folders, no_folder, "a file as a folder"),
             (r"a\\b", folders, no_name, "a name without letters"),
-            (r"..\program", ask, no_way, "out of the drive"),
-            (r"a\..\a", folders, no_way, "points are for kernel32"),
+            // Points are for kernel32. Windows' answers below a folder's handle are in `open_rules.json`.
+            (r"..\program", ask, no_name, "out of the drive"),
+            (r"a\..\a", folders, no_name, "two points"),
+            (r"a\.\b", folders, no_way, "one point"),
             (r"program", ask, OK, "a file with the name of ours"),
         ];
         for some in all.chunks(9) {
@@ -99,7 +116,7 @@ fn a_path_has_a_longest_length() {
     alone(|| {
         const NOWHERE: u64 = 0x5000_0000;
         let all = [32_767, 32_768, 1_000_000, u32::MAX as usize]
-            .map(|units| open(NOWHERE, units, Opens::TO_ASK));
+            .map(|units| open(NOWHERE, units, Wants::ToAsk));
         let machine = machine(1);
         let files = Folder::default();
         let found = found(&all, run(&machine, calls_with_files(&all, &[], &files)));
@@ -165,7 +182,7 @@ fn a_wrong_read_moves_nothing() {
         const NOWHERE: u64 = 0x5000_0000;
         let mut files = Folder::default();
         files.file("n", b"abcdefgh".as_slice()).expect("a name");
-        let both = Opens::TO_READ;
+        let both = Wants::ToRead;
         // Words that the program has at `BLOCKS`: the name, and two places in the file.
         let words = [u64::from(b'n'), 6, u64::MAX, 100];
         let place = |nth: u64| BLOCKS + 8 * nth;
@@ -190,7 +207,7 @@ fn a_wrong_read_moves_nothing() {
             ),
             read(FIRST, answer(3), 8, place(3)),
             read(FIRST, answer(4), 1, 0),
-            open(place(0), 1, Opens::TO_ASK),
+            open(place(0), 1, Wants::ToAsk),
             read(FIRST + 4, answer(5), 1, 0),
         ];
         let machine = machine(1);
@@ -249,12 +266,12 @@ fn what_follows_a_read_is_where_it_stopped() {
         let all = [
             memory(guard, 0x104),
             memory(only_read, 2),
-            open(BLOCKS, 1, Opens::TO_READ),
+            open(BLOCKS, 1, Wants::ToRead),
             read(FIRST, only_read, 1, 0),
             read(FIRST, guard, 1, 0),
             read(FIRST, answer(0), 2, 0),
             copies(FIRST),
-            open(BLOCKS, 1, Opens::TO_READ),
+            open(BLOCKS, 1, Wants::ToRead),
             read(FIRST + 4, answer(1), 2, 0),
             closes(FIRST),
             read(FIRST + 4, answer(2), 2, 0),
@@ -309,7 +326,9 @@ code!(
     "sub rsp, 0x68",
     "mov r10, rbx",
     "mov edx, 1",
-    "mov r8d, 1",
+    // To read a file, and its calls wait. All is shared, and it has to be there.
+    "movabs r8, 0x6000120089",
+    "movabs r9, 0x10700000000",
     "mov eax, 41",
     "syscall",
     "mov r12, rdx",
@@ -446,7 +465,9 @@ code!(
     "mov r12, [rbx + 8]",
     "2: mov r10, rbx",
     "mov edx, 1",
-    "mov r8d, 1",
+    // To read a file, and its calls wait. All is shared, and it has to be there.
+    "movabs r8, 0x6000120089",
+    "movabs r9, 0x10700000000",
     "mov eax, 41",
     "syscall",
     "test eax, eax",
@@ -486,7 +507,7 @@ fn a_closed_file_leaves_nothing() {
 
 /// Opens these, as a program does it, and then makes the calls. Handle by handle they are [`FIRST`], and 4 more for each.
 fn opened(files: &Folder, paths: &[&str], then: &[Asks]) -> Found {
-    let how = Opens::TO_READ.with(Opens::FOLDERS_TOO);
+    let how = Wants::ToReadAFolderToo;
     let mut words = vec![];
     let mut all = vec![];
     for path in paths {
