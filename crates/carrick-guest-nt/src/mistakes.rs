@@ -732,6 +732,8 @@ carrick_wire::mistakes! {
     BytesInMemoryHaveNoEnd => ["carrick-nt a_full_disk_takes_what_has_room" says "two of three pages"];
     /// A handle stays where it is, however much it writes.
     AWriteMovesNoHandle => ["carrick-nt what_is_written_is_there" says "all of it"];
+    /// A program hears of its end as it gives a page to its write. What came before is in the file, and the handle stays before that. So whoever else has it writes over those bytes.
+    WhoeverEndsMovesNoHandle => ["carrick-guest-nt files::made::tests::a_write_that_ends_at_its_own_bytes_leaves_the_place_behind_them" says "two pages were in, and this one is behind them"];
     /// Nobody looks at a program's bytes before a write. Those that are there go in.
     AWriteTakesWhatIsThere => ["carrick-nt half_a_buffer_changes_no_file" says "as before"];
     /// A program opens a file to read it, and empties it with that. It counts as a reader meanwhile, so nobody hears that somebody writes.

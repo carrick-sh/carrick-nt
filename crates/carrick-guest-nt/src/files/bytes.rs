@@ -12,6 +12,8 @@
 //! two threads lose no byte, with one handle or with one each, and no line comes into the middle of another one. What [`Writes`] says decides where the bytes go.
 //!
 //! **What is in stays in.** If a program ends in the middle of a write, the file has the first part of it, and the handle is behind that, for whoever else has it.
+#[cfg(test)]
+use super::made;
 use super::{
     made::{are, no_change},
     *,
@@ -279,6 +281,18 @@ struct Theirs<'a, S: Sys> {
     from: Transfer<'a, S>,
     came: Result<Came, Early>,
 }
+impl<S: Sys> Theirs<'_, S> {
+    fn page(
+        &mut self,
+        at: &mut At<'_, SizeL>,
+        me: &Current<'_, S>,
+        to: &Racy<'_>,
+    ) -> Result<(), AccessError> {
+        #[cfg(test)]
+        made::tests::ends_before_a_page(at, me)?;
+        self.from.get(at, me, to)
+    }
+}
 impl<S: Sys> Gives<S> for Theirs<'_, S> {
     fn left(&self) -> usize {
         self.from.left()
@@ -289,7 +303,7 @@ impl<S: Sys> Gives<S> for Theirs<'_, S> {
         me: &Current<'_, S>,
         to: &Racy<'_>,
     ) -> Result<(), AccessError> {
-        let got = self.from.get(at, me, to);
+        let got = self.page(at, me, to);
         if let Err(why) = &got {
             self.came = match why {
                 AccessError::Fault { .. } => Ok(Came::InPart),
@@ -298,7 +312,7 @@ impl<S: Sys> Gives<S> for Theirs<'_, S> {
             }
         }
         #[cfg(test)]
-        super::made::tests::has_given(at);
+        made::tests::ends_after_a_page(at);
         got
     }
 }
@@ -309,10 +323,17 @@ pub(super) struct OneWrite<'a, S: Sys> {
     pub(super) from: UserRange,
     pub(super) times: NewTimes,
 }
-/// How many bytes are in, and where the handle is then, if it moves.
-///
-/// Bare: a count of bytes, and a place in the file.
-type IsIn = (usize, Option<u64>);
+/// What is in the file after a write.
+struct IsIn {
+    /// Bare: a count of bytes.
+    count: usize,
+    /// Where the handle is then, if it moves.
+    ///
+    /// Bare: a place in the file.
+    now: Option<u64>,
+    /// Whether the program has been ended as its next bytes should come. What is in is in all the same, and so the handle moves before anybody asks this.
+    goes_on: Result<(), Early>,
+}
 impl<S: Sys> OneWrite<'_, S> {
     /// `place` is the handle's. A kill ends it between two pages, and nothing else does, so it's never done by halves because somebody suspends the thread.
     ///
@@ -326,7 +347,13 @@ impl<S: Sys> OneWrite<'_, S> {
         until: Until,
     ) -> Result<IsIn, Early> {
         let at_place = match self.what {
-            Writes::Nothing => return Ok((0, None)),
+            Writes::Nothing => {
+                return Ok(IsIn {
+                    count: 0,
+                    now: None,
+                    goes_on: Ok(()),
+                });
+            }
             Writes::AtTheHandle => WriteAt::Place(place),
             Writes::At(FilePlace(place)) => WriteAt::Place(place),
             Writes::AtTheEnd => WriteAt::End,
@@ -347,8 +374,18 @@ impl<S: Sys> OneWrite<'_, S> {
             Err(WriteEnd::Memory(_)) => (place, 0),
         };
         let waits = self.file.waits_or_not();
-        let now = written(waits, from.came?, FilePlace(end))?;
-        Ok((count, now.map(|FilePlace(now)| now)))
+        let (came, goes_on) = match from.came {
+            Err(Early::Dying) if !wrong!(WhoeverEndsMovesNoHandle) => {
+                (Came::Whole, Err(Early::Dying))
+            }
+            came => (came?, Ok(())),
+        };
+        let now = written(waits, came, FilePlace(end))?;
+        Ok(IsIn {
+            count,
+            now: now.map(|FilePlace(now)| now),
+            goes_on,
+        })
     }
 }
 impl<S: Sys> File<S> {
@@ -373,26 +410,27 @@ where
     }
     if !its.file.waits {
         let with = (&cx.me, &*cx.space);
-        return (its.goes_in(&mut cx.at, with, 0, Until::default())).map(|(count, _)| count);
+        let is_in = its.goes_in(&mut cx.at, with, 0, Until::default())?;
+        return is_in.goes_on.map(|()| is_in.count);
     }
     #[cfg(carrick_planted)]
     if wrong!(APlaceIsReadAndThenWritten) {
         let place = its.file.place(cx, mine)?;
         cx.turns_for_nothing(3);
         let with = (&cx.me, &*cx.space);
-        let (count, now) = its.goes_in(&mut cx.at, with, place, Until::default())?;
-        if let Some(now) = now {
+        let is_in = its.goes_in(&mut cx.at, with, place, Until::default())?;
+        if let Some(now) = is_in.now {
             (its.file.next).in_turn(cx, mine, |place, _| place.next = now)?
         }
-        return Ok(count);
+        return Ok(is_in.count);
     }
     its.file.next.in_turn(cx, mine, |place, turn| {
         let with = (turn.me, turn.space);
-        let (count, now) = its.goes_in(turn.at, with, place.next, Until::default())?;
-        if let Some(now) = now.filter(|_| !wrong!(AWriteMovesNoHandle)) {
+        let is_in = its.goes_in(turn.at, with, place.next, Until::default())?;
+        if let Some(now) = is_in.now.filter(|_| !wrong!(AWriteMovesNoHandle)) {
             place.next = now
         }
-        Ok(count)
+        is_in.goes_on.map(|()| is_in.count)
     })?
 }
 /// `NtWriteFile` for a file. All of the program's bytes are looked at first, so if some aren't there, nothing has changed. Whoever takes them away meanwhile hears the same, and the file keeps

@@ -15,16 +15,7 @@ use carrick_nt_abi::{FileShares, PageKind, Protection};
 use carrick_nt_user::changes::Writes;
 use carrick_sync::{Gate, SizeL, State, Top};
 use carrick_wire::CpuId;
-use std::{
-    format,
-    string::String,
-    sync::{
-        Mutex,
-        atomic::{AtomicUsize, Ordering::SeqCst},
-    },
-    vec,
-    vec::Vec,
-};
+use std::{format, string::String, sync::Mutex, vec, vec::Vec};
 
 const AT: u64 = 0x5000_0000;
 /// So many pages of a program are there, from `AT` on.
@@ -34,20 +25,53 @@ const PATH: PathOf = PathOf {
     names: 5,
     deep: 1,
 };
-/// Which thing of a write is the one in the middle: so many pages are in before it ends. 0 is for writes that nobody ends.
-static ENDS_AFTER: AtomicUsize = AtomicUsize::new(0);
+/// Where a program ends in the middle of its write: with so many pages in, or as it has to give one more.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum When {
+    /// It still has to give the page, and hears there that it has been ended.
+    Before,
+    /// The page is there, and the file asks before the next one.
+    After,
+}
+/// How many such moments there are until then.
+static ENDS: Mutex<Option<(When, usize)>> = Mutex::new(None);
 type Both = (Ref<Process<S>>, Ref<File<S>>);
 /// Whoever ends in the middle, and the open that another program has too.
 static SHARED: Mutex<Option<Both>> = Mutex::new(None);
-/// A page of a program has gone into its write. A test can have the program end there, while it has all its turns.
-pub(in crate::files) fn has_given(at: &mut At<'_, SizeL>) {
-    let before = ENDS_AFTER.fetch_update(SeqCst, SeqCst, |left| left.checked_sub(1));
-    if before == Ok(1) {
-        MIDDLE.is_reached();
-        let shared = SHARED.lock().expect("nobody failed");
-        let (process, _) = shared.as_ref().expect("it has said who it is");
-        process.end(at, Kill::Asked)
+/// It has all its turns, and another one waits for them. Whether it's here that it ends.
+fn ends_here(at: &mut At<'_, SizeL>, when: When) -> bool {
+    let mut ends = ENDS.lock().expect("nobody failed");
+    match &mut *ends {
+        Some((its, left)) if *its == when => {
+            *left -= 1;
+            if *left > 0 {
+                return false;
+            }
+        }
+        _ => return false,
     }
+    *ends = None;
+    drop(ends);
+    MIDDLE.is_reached();
+    let shared = SHARED.lock().expect("nobody failed");
+    let (process, _) = shared.as_ref().expect("it has said who it is");
+    process.end(at, Kill::Asked);
+    true
+}
+/// The next page of a program should go into its write, and isn't there: another of its threads is changing the program's memory. So it waits for that, and hears there that it has been ended. Here
+/// nobody changes anything, and the end comes all the same.
+pub(in crate::files) fn ends_before_a_page<S: Sys>(
+    at: &mut At<'_, SizeL>,
+    me: &Current<'_, S>,
+) -> Result<(), AccessError> {
+    if ends_here(at, When::Before) {
+        me.word().alive().map_err(AccessError::Killed)?
+    }
+    Ok(())
+}
+/// A page is in, and the file asks before the next one whether the program goes on.
+pub(in crate::files) fn ends_after_a_page(at: &mut At<'_, SizeL>) {
+    ends_here(at, When::After);
 }
 /// The one that has the open too may go on. It sleeps until then, so it never has the CPU that the other one needs to come so far.
 struct IsOpen(bool);
@@ -291,14 +315,22 @@ impl Names {
         Ok(())
     }
     /// It ends in the middle of its write, and another one has the same open.
-    fn ends_midway(&'static self, cx: &mut Cx<'_, S>) -> Result<(), StartError> {
+    fn ends_midway(
+        &'static self,
+        cx: &mut Cx<'_, S>,
+        ends: (When, usize),
+    ) -> Result<(), StartError> {
         assert!(cx.may_run_on(CpuSet::only(CpuId(0))), "there is this CPU");
         let file = self.opens(cx)?;
         *SHARED.lock().expect("nobody failed") = Some((cx.process().clone(), file.clone()));
-        ENDS_AFTER.store(2, SeqCst);
+        *ENDS.lock().expect("nobody failed") = Some(ends);
         MIDDLE.holds_the_next();
         self.1.with(&mut cx.at, |its, _| its.0 = true);
-        let _ends = Self::writes(cx, &file, MAPPED);
+        let end = Self::writes(cx, &file, MAPPED);
+        if ends.0 == When::Before {
+            let hears = matches!(end, Err(Early::Dying));
+            assert!(hears, "it hears of its end as it gives a page")
+        }
         assert!(cx.me.word().alive().is_err(), "it has been ended");
         Ok(())
     }
@@ -365,7 +397,8 @@ impl Shared for Names {
             b"grows" => self.grows(cx),
             b"loses" => self.loses(cx),
             b"empties" => self.empties(cx),
-            b"ends midway" => self.ends_midway(cx),
+            b"ends after a page" => self.ends_midway(cx, (When::After, 2)),
+            b"ends before a page" => self.ends_midway(cx, (When::Before, 3)),
             b"goes on" => self.goes_on(cx),
             _ => self.counts(cx),
         };
@@ -402,15 +435,25 @@ fn a_write_whose_bytes_go_away_moves_no_handle() {
     alone(name, || does(b"loses"))
 }
 /// What is in stays in, and the handle is behind it. Whoever else has the handle waits for the turn, and gets it.
-#[test]
-fn a_write_that_is_cut_off_leaves_the_turn() {
-    let name = "files::made::tests::a_write_that_is_cut_off_leaves_the_turn";
+fn a_write_ends(name: &str, how: &'static [u8]) {
     alone(name, || {
         let mut all = Processes::of::<Names>(2);
         all.start(b"goes on");
-        all.start(b"ends midway");
+        all.start(how);
         all.stop();
     })
+}
+#[test]
+fn a_write_that_is_cut_off_leaves_the_turn() {
+    let name = "files::made::tests::a_write_that_is_cut_off_leaves_the_turn";
+    a_write_ends(name, b"ends after a page")
+}
+/// The program hears of its end while it waits for its own memory.
+#[test]
+fn a_write_that_ends_at_its_own_bytes_leaves_the_place_behind_them() {
+    let name =
+        "files::made::tests::a_write_that_ends_at_its_own_bytes_leaves_the_place_behind_them";
+    a_write_ends(name, b"ends before a page")
 }
 #[test]
 fn names_count_for_their_container() {
