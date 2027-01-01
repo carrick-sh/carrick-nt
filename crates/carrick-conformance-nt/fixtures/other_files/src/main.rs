@@ -1333,8 +1333,10 @@ unsafe fn without_both() -> ! {
 
 /// Windows chooses many places at random. Once in a while that is the very place that a file wants, or something else lies there. So no answer here may be that of one start. It starts a program or loads a
 /// library until this is the answer, and if it never is in so many times, that isn't luck any more.
+///
+/// **Each time the files are new ones.** Whoever starts the same file again shares its memory with the last one, so Windows may still know the place that it has chosen for it. Then all of them would be one choice.
 const SO_OFTEN: u32 = 20;
-unsafe fn until(wants: u32, asks: unsafe fn() -> End) -> End {
+unsafe fn until(wants: u32, asks: impl Fn() -> End) -> End {
     let mut its = asks();
     for _ in 1..SO_OFTEN {
         if its == End::With(wants) {
@@ -1354,20 +1356,21 @@ impl Display for Lies {
         }
     }
 }
-/// It may be moved. So the question is whether it ever is.
-unsafe fn is_moved(its: Made) -> Lies {
+unsafe fn end_of_new(its: Made) -> End {
     begins_new();
     made(ONE, its);
-    match until(MOVED, || end(ONE)) {
+    end(ONE)
+}
+/// It may be moved. So the question is whether it ever is.
+unsafe fn is_moved(its: Made) -> Lies {
+    match until(MOVED, || end_of_new(its)) {
         its @ End::With(MOVED) => Lies(its, "it is moved"),
         its => Lies(its, "it never is"),
     }
 }
 /// It can't or may not be moved. So the question is whether it ever lies where it wants to.
 unsafe fn is_there(its: Made) -> Lies {
-    begins_new();
-    made(ONE, its);
-    match until(AT_ITS_PLACE, || end(ONE)) {
+    match until(AT_ITS_PLACE, || end_of_new(its)) {
         its @ End::With(AT_ITS_PLACE) => Lies(its, "it lies where it wants to"),
         its => Lies(its, "it never lies where it wants to"),
     }
@@ -1380,7 +1383,7 @@ unsafe fn heads() {
         may_be_moved: false,
         ..LOOKS
     };
-    say!("where a program lies. If it may be moved, it's started until it is, and else until it lies where it wants to: {SO_OFTEN} times at most");
+    say!("where a program lies. If it may be moved, a new file is started until one is, and else until one lies where it wants to: {SO_OFTEN} times at most");
     say!("  one that may be moved: {}", is_moved(LOOKS));
     say!(
         "  one that can be moved, and nobody says that it may: {}",
@@ -1421,18 +1424,22 @@ unsafe fn heads() {
         may_be_moved: false,
         ..SAYS
     };
-    begins_new();
-    made(ONE, SAYS_FIXED);
     say!(
         "  it can't be moved, and the place is free: {}",
-        Load(until(LOADED, || load(false).0))
+        Load(until(LOADED, || {
+            begins_new();
+            made(ONE, SAYS_FIXED);
+            load(false).0
+        }))
     );
-    made("two.dll", SAYS_FIXED);
-    say!("  two of them want the same place: {}", second_of_two());
-    begins_new();
-    made(ONE, SAYS_FIXED);
-    made("two.dll", SAYS);
-    say!("  the second of two can be moved: {}", second_of_two());
+    say!(
+        "  two of them want the same place: {}",
+        second_of_two(SAYS_FIXED, SAYS_FIXED)
+    );
+    say!(
+        "  the second of two can be moved: {}",
+        second_of_two(SAYS_FIXED, SAYS)
+    );
     const ENDS: Made = Made::new(Does::Ends(0x11));
     let asks = |what: &str, its: Made| {
         begins_new();
@@ -1496,13 +1503,19 @@ unsafe fn heads() {
 }
 
 /// What the second library says if the first one is there. The first one is there but for luck.
-unsafe fn second_of_two() -> Load {
-    let mut its = load(true);
+unsafe fn second_of_two(first: Made, second: Made) -> Load {
+    let asks = || {
+        begins_new();
+        made(ONE, first);
+        made("two.dll", second);
+        load(true)
+    };
+    let mut its = asks();
     for _ in 1..SO_OFTEN {
         if its.0 != End::With(ONLY_LUCK) {
             break;
         }
-        its = load(true)
+        its = asks()
     }
     its
 }
