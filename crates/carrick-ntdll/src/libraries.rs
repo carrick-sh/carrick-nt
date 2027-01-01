@@ -10,17 +10,18 @@
 //!
 //! Who calls it: Node, for each addon (`uv_dlopen` in `deps/uv/src/win/dl.c`, Node v26.15.1).
 use crate::{
-    carrick_allocate, carrick_free, carrick_protect, carrick_tell_facts,
+    carrick_allocate, carrick_free, carrick_protect, carrick_tell_facts, free_image,
     heap::{carrick_heap_back, carrick_heap_take},
     lists::{self, First},
     own_data::{calls_in_a_frame, calls_or_breaks, tells_its_list, Turn, STAYED},
+    take_image,
     threads::{images, our_parameters, programs_path, slots},
     told::Kernel,
     NtReadFile,
 };
 use carrick_nt_abi::{
     FileFacts, FunctionTable, GuestVa, IoStatusBlock, LeftForLibraries, LoadedImage, NtHandle,
-    Numbers, UnicodeString, Win32Error,
+    NtStatus, Numbers, UnicodeString, Win32Error,
 };
 use carrick_nt_user::{
     in_folder, is_a_set,
@@ -35,8 +36,8 @@ use carrick_nt_user::{
 };
 use carrick_pe_loader::{
     count_exports, file_name, library_heads, parse_named_libraries, ExportProvider, ImportError,
-    ImportSymbolRef, Left, Limit, MappingPlan, PageProtection, PeError, PeLoader, VirtualAddress,
-    Wanted,
+    ImportSymbolRef, Left, Limit, MappingPlan, PageProtection, PeError, PeHeaders, PeLoader,
+    VirtualAddress, MOST_HEADS,
 };
 use core::{
     alloc::{GlobalAlloc, Layout},
@@ -211,8 +212,7 @@ unsafe fn settles() {
                 Going::NeedsNothing => {}
                 Going::DataGoes => its.0.data.into_iter().for_each(lists::file_goes),
                 Going::MemoryGoes => {
-                    const RELEASE: u32 = 0x8000;
-                    let _ = carrick_free(its.0.image.base, 0, RELEASE);
+                    let _ = free_image(its.0.image.base);
                 }
             }
         }
@@ -706,26 +706,33 @@ fn takes(left: &mut Left, its: LeftForLibraries) -> Result<(), Win32Error> {
 struct Room {
     at: GuestVa,
     len: usize,
+    of: Of,
+}
+/// What the pages are for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Of {
+    /// They are the program's, like any others.
+    Anything,
+    /// A library lies there. The program can neither give them back nor take more there.
+    Library,
 }
 impl Room {
-    fn new(len: usize) -> Result<Room, Win32Error> {
+    fn new(len: usize, of: Of) -> Result<Room, Win32Error> {
         const COMMIT_AND_RESERVE: u32 = 0x3000;
         const READ_AND_WRITE: u32 = 4;
-        let mut at = GuestVa::NULL;
-        // SAFETY: it's a new region.
-        let status = unsafe {
-            carrick_allocate(
-                GuestVa::NULL,
-                len as u64,
-                COMMIT_AND_RESERVE,
-                READ_AND_WRITE,
-                &mut at,
-            )
+        let (mut at, none, bytes) = (GuestVa::NULL, GuestVa::NULL, len as u64);
+        let taken = match of {
+            // SAFETY: it's a new region.
+            Of::Anything => match unsafe {
+                carrick_allocate(none, bytes, COMMIT_AND_RESERVE, READ_AND_WRITE, &mut at)
+            } {
+                NtStatus::STATUS_SUCCESS => Ok(at),
+                why => Err(why),
+            },
+            Of::Library => take_image(bytes),
         };
-        match Win32Error::of(status) {
-            None => Ok(Room { at, len }),
-            Some(_) => Err(Win32Error::NOT_ENOUGH_MEMORY),
-        }
+        let at = taken.map_err(|_| Win32Error::NOT_ENOUGH_MEMORY)?;
+        Ok(Room { at, len, of })
     }
     fn bytes(&mut self) -> &mut [u8] {
         // SAFETY: only this knows of the pages, and they are zeros or what somebody has written here.
@@ -742,37 +749,38 @@ impl Drop for Room {
     fn drop(&mut self) {
         const RELEASE: u32 = 0x8000;
         // SAFETY: nobody else has it.
-        let _ = unsafe { carrick_free(self.at, 0, RELEASE) };
+        let _ = unsafe {
+            match self.of {
+                Of::Anything => carrick_free(self.at, 0, RELEASE),
+                Of::Library => free_image(self.at),
+            }
+        };
     }
 }
-/// Reads a file into memory of our own. Only this copy is checked and used, so nobody can change the file in between.
-unsafe fn reads(file: NtHandle, left: &Left) -> Result<Room, Win32Error> {
+/// A file is never empty.
+/// Bare: a count of bytes.
+unsafe fn len_of(file: NtHandle) -> Result<usize, Win32Error> {
     let mut facts = FileFacts::default();
     let status = carrick_tell_facts(file, GuestVa::new(&raw mut facts as u64));
     if let Some(why) = Win32Error::of(status) {
         return Err(why);
     }
-    let long = facts.len;
-    if long == 0 {
-        return Err(Win32Error::BAD_EXE_FORMAT);
+    match facts.len {
+        0 => Err(Win32Error::BAD_EXE_FORMAT),
+        len => Ok(len as usize),
     }
-    // Before anything is read.
-    let bytes = LeftForLibraries {
-        libraries: 1,
-        bytes: long,
-        ..LeftForLibraries::default()
-    };
-    takes(&mut left.clone(), bytes)?;
-    let mut room = Room::new(long as usize)?;
+}
+/// Fills this with the file's bytes from `from` on. Each read says its place, so it doesn't matter who else moves in the file.
+unsafe fn reads(file: NtHandle, from: u32, to: &mut [u8]) -> Result<(), Win32Error> {
     let mut done = 0;
-    while done < room.len {
+    while done < to.len() {
         const AT_ONCE: usize = 1 << 20;
-        let rest = room.bytes().get_mut(done..).unwrap_or_default();
+        let rest = to.get_mut(done..).unwrap_or_default();
         let len = rest.len().min(AT_ONCE) as u32;
         let mut block = IoStatusBlock::default();
         let none = GuestVa::NULL;
-        let from = done as u64;
-        let from = GuestVa::new(&raw const from as u64);
+        let place = u64::from(from) + done as u64;
+        let place = GuestVa::new(&raw const place as u64);
         let status = NtReadFile(
             file,
             NtHandle::NULL,
@@ -781,7 +789,7 @@ unsafe fn reads(file: NtHandle, left: &Left) -> Result<Room, Win32Error> {
             &mut block,
             rest.as_mut_ptr(),
             len,
-            from,
+            place,
             core::ptr::null(),
         );
         if let Some(why) = Win32Error::of(status) {
@@ -793,7 +801,47 @@ unsafe fn reads(file: NtHandle, left: &Left) -> Result<Room, Win32Error> {
         }
         done += block.information as usize
     }
-    Ok(room)
+    Ok(())
+}
+/// Reads a library straight into its place, each section where its heads say. Nobody has changed anything in it yet.
+///
+/// The heads are read once, and only that copy counts. The rest is checked as it lies there: nobody outside of the program can change that.
+unsafe fn lies(
+    file: NtHandle,
+    file_len: usize,
+    left: &Left,
+) -> Result<(PeHeaders, Room), Win32Error> {
+    let counts = |bytes: usize| {
+        let its = LeftForLibraries {
+            libraries: 1,
+            bytes: bytes as u64,
+            ..LeftForLibraries::default()
+        };
+        takes(&mut left.clone(), its)
+    };
+    // Before anything is read, and before it gets its memory.
+    counts(file_len)?;
+    let mut first = Room::new(file_len.min(MOST_HEADS), Of::Anything)?;
+    reads(file, 0, first.bytes())?;
+    let heads = library_heads(first.bytes(), file_len).map_err(bad)?;
+    let len = heads.optional.size_of_image as usize;
+    counts(len)?;
+    let mut lies = Room::new(len, Of::Library)?;
+    let whole = lies.bytes();
+    let first = first.bytes();
+    let of_heads = first.len().min(heads.optional.size_of_headers as usize);
+    let (Some(from), Some(to)) = (first.get(..of_heads), whole.get_mut(..of_heads)) else {
+        return Err(Win32Error::BAD_EXE_FORMAT);
+    };
+    to.copy_from_slice(from);
+    for section in &heads.sections {
+        let at = section.virtual_address.0 as usize;
+        let len = section.bytes_in_memory(heads.optional.section_alignment) as usize;
+        let to = whole.get_mut(at..).and_then(|rest| rest.get_mut(..len));
+        let to = to.ok_or(Win32Error::BAD_EXE_FORMAT)?;
+        reads(file, section.pointer_to_raw_data, to)?
+    }
+    Ok((heads.in_place(), lies))
 }
 /// Bare: what our kernel takes for `VirtualProtect`.
 fn protection(of: PageProtection) -> u32 {
@@ -811,16 +859,17 @@ fn bad(_: impl Sized) -> Win32Error {
 /// Reads the file, checks it, lays it out and puts it into the table. Nothing of it has run yet.
 unsafe fn brings(file: NtHandle, path: &[u16]) -> Result<Its, Win32Error> {
     let mut left = left()?;
-    let mut read = reads(file, &left)?;
-    let file: &[u8] = read.bytes();
-    let heads = library_heads(file).map_err(bad)?;
-    let len = heads.optional.size_of_image as usize;
-    let (names, imports) = parse_named_libraries(&heads, file).map_err(bad)?;
+    let file_len = len_of(file)?;
+    let (heads, mut lies) = lies(file, file_len, &left)?;
+    let (at, len) = (lies.at, lies.len);
+    // What the limits count and what the program gets are read from the same bytes: nothing in them changes before all of it is done.
+    let whole: &[u8] = lies.bytes();
+    let (names, imports) = parse_named_libraries(&heads, whole).map_err(bad)?;
     let took = LeftForLibraries {
         libraries: 1,
-        bytes: len.max(file.len()) as u64,
+        bytes: len.max(file_len) as u64,
         imports: imports as u64,
-        exports: count_exports(&heads, file).map_err(bad)? as u64,
+        exports: count_exports(&heads, whole).map_err(bad)? as u64,
     };
     takes(&mut left, took)?;
     if names
@@ -829,9 +878,8 @@ unsafe fn brings(file: NtHandle, path: &[u16]) -> Result<Its, Win32Error> {
     {
         return Err(Win32Error::MOD_NOT_FOUND);
     }
-    let mut lies = Room::new(len)?;
-    let plan = plan(file, lies.at)?;
-    plan.apply_to_buffer(file, lies.bytes()).map_err(bad)?;
+    let plan = plan(&heads, whole, at)?.lets_go();
+    let plan = plan.changes(lies.bytes()).map_err(bad)?;
     // Behind its memory, so it goes before that if something is wrong from here on. The first bytes are in their place, and nobody has made them unreadable yet.
     let data = has_data(&plan, &mut lies)?;
     let directory = |nth| {
@@ -927,11 +975,14 @@ fn has_data(plan: &MappingPlan<'_>, lies: &mut Room) -> Result<Option<Numbered>,
     plan.numbers_its_data(number, lies.bytes()).map_err(bad)?;
     Ok(Some(its))
 }
-unsafe fn plan(file: &[u8], at: GuestVa) -> Result<MappingPlan<'_>, Win32Error> {
-    let loader = PeLoader::new(Finds)
-        .with_base(VirtualAddress::new(at.as_u64()))
-        .wanted(Wanted::Library);
-    loader.load(file).map_err(|why| match why {
+/// Bare: all of the file, as it lies in memory.
+unsafe fn plan<'f>(
+    heads: &PeHeaders,
+    whole: &'f [u8],
+    at: GuestVa,
+) -> Result<MappingPlan<'f>, Win32Error> {
+    let loader = PeLoader::new(Finds).with_base(VirtualAddress::new(at.as_u64()));
+    loader.plans(heads, whole).map_err(|why| match why {
         PeError::Import(ImportError::OrdinalNotFound { .. }) => Win32Error::PROC_NOT_FOUND,
         why => bad(why),
     })

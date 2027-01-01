@@ -54,7 +54,15 @@ impl<P: ExportProvider> PeLoader<P> {
     /// and generates a complete, typed MappingPlan.
     pub fn load<'f>(&self, file_bytes: &'f [u8]) -> Result<MappingPlan<'f>, PeError> {
         let headers = PeHeaders::parse_as(file_bytes, self.wanted)?;
+        self.plans(&headers, file_bytes)
+    }
 
+    /// The same for whoever has the heads already. With those of [`PeHeaders::in_place`], the bytes are the file as it lies in memory.
+    pub fn plans<'f>(
+        &self,
+        headers: &PeHeaders,
+        file_bytes: &'f [u8],
+    ) -> Result<MappingPlan<'f>, PeError> {
         let actual_base = self
             .override_base
             .unwrap_or_else(|| VirtualAddress::new(headers.optional.image_base));
@@ -113,7 +121,7 @@ impl<P: ExportProvider> PeLoader<P> {
         // 2. Base relocations
         let moves = actual_base.as_u64() != headers.optional.image_base;
         let relocations = if moves || wrong!(ATableMattersAnyway) {
-            Relocations::of(&headers, file_bytes)?
+            Relocations::of(headers, file_bytes)?
         } else {
             Relocations::NONE
         };
@@ -123,13 +131,13 @@ impl<P: ExportProvider> PeLoader<P> {
 
         // 3. Resolve imports
         let import_bindings =
-            parse_and_resolve_imports(&headers, file_bytes, actual_base, &self.export_provider)?;
+            parse_and_resolve_imports(headers, file_bytes, actual_base, &self.export_provider)?;
 
         // 4. The data of each thread. Nobody looks at delayed imports: the code behind each one finds its function by itself, and Windows doesn't look either (`late_delayed.json`).
-        let tls = parse_tls_directory(&headers, file_bytes)?;
-        let tls = tls.map(|its| its.lies_at(actual_base, &headers));
+        let tls = parse_tls_directory(headers, file_bytes)?;
+        let tls = tls.map(|its| its.lies_at(actual_base, headers));
         if wrong!(TheLoaderReadsDelayedImports) {
-            crate::imports::parse_delay_import_directory(&headers, file_bytes)?;
+            crate::imports::parse_delay_import_directory(headers, file_bytes)?;
         }
 
         // 5. Entry point address

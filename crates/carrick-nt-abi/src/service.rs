@@ -237,6 +237,11 @@ pub enum NtServiceId {
     /// `NtSetInformationFile`: sets something by the handle of a file or a folder. The handle, where the status block goes, where the record is, and how many bytes it has. The class lies on the
     /// stack.
     NtSetInformationFile = 97,
+    /// Our own: memory for a library that the program loads as it runs. How many bytes. It gives back where they begin. All of them are 0 and can be written to. Windows says of such memory that
+    /// it's an image's, so `VirtualFree` doesn't take it back.
+    TakesImage = 98,
+    /// Our own: gives back all that one `TakesImage` has given. Where that begins. It takes no other image: not the program's own, and none that was there from the start.
+    FreesImage = 99,
 }
 
 impl NtServiceId {
@@ -341,6 +346,8 @@ impl NtServiceId {
             95 => Some(Self::CancelsThread),
             96 => Some(Self::NtCreateFile),
             97 => Some(Self::NtSetInformationFile),
+            98 => Some(Self::TakesImage),
+            99 => Some(Self::FreesImage),
             _ => None,
         }
     }
@@ -452,6 +459,8 @@ impl fmt::Debug for NtServiceId {
             Self::CancelsThread => write!(f, "CancelsThread (95)"),
             Self::NtCreateFile => write!(f, "NtCreateFile (96)"),
             Self::NtSetInformationFile => write!(f, "NtSetInformationFile (97)"),
+            Self::TakesImage => write!(f, "TakesImage (98)"),
+            Self::FreesImage => write!(f, "FreesImage (99)"),
         }
     }
 }
@@ -556,6 +565,8 @@ impl fmt::Display for NtServiceId {
             Self::CancelsThread => write!(f, "CancelsThread"),
             Self::NtCreateFile => write!(f, "NtCreateFile"),
             Self::NtSetInformationFile => write!(f, "NtSetInformationFile"),
+            Self::TakesImage => write!(f, "TakesImage"),
+            Self::FreesImage => write!(f, "FreesImage"),
         }
     }
 }

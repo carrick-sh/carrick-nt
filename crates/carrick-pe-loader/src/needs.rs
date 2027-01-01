@@ -296,7 +296,7 @@ fn start_order<'f>(first: &[usize], all: Vec<Found<'f>>) -> Vec<Found<'f>> {
 ///
 /// Bare: somebody's file.
 fn library(file: &[u8], name: &str) -> Result<PeHeaders, BadFiles> {
-    library_heads(file).map_err(|why| {
+    library_heads(file, file.len()).map_err(|why| {
         let its = match why {
             BadLibrary::File(why) => why.into(),
             BadLibrary::Fixed => BadFiles::Fixed,

@@ -101,7 +101,13 @@ impl OneProcess {
 impl OneProcess {
     fn reserves(&self, cx: &mut Cx<'_, S>, its: VaRange) {
         let (place, bytes) = (its.start.get(), its.pages.bytes());
-        let done = said(reserve(cx, &self.0, (place, bytes), Begins::Empty, WRITE));
+        let done = said(reserve(
+            cx,
+            &self.0,
+            (place, bytes),
+            (Kind::Own, Begins::Empty),
+            WRITE,
+        ));
         assert_eq!(done, Ok(its.start), "there are addresses enough")
     }
     /// Only what can't be there by itself is refused, and nothing has changed then.

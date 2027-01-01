@@ -33,6 +33,8 @@ use core::{mem::offset_of, ops::ControlFlow};
 pub(crate) enum Kind {
     /// A program's file, or a library.
     File,
+    /// A library that the program has loaded as it runs. It's like the one above, but our `ntdll` can give it back.
+    LateFile,
     /// The program has it from us, or it was there from the beginning.
     Own,
     /// A thread's stack and block. They go with the thread.
@@ -286,9 +288,8 @@ pub(crate) fn put<S: Sys>(
             return goes_on((all, regions), at, me, pages, its);
         };
         let made_with = match kind {
-            // What Windows says of every file. Nobody can ask for it.
-            Kind::File => Protection::of(PageKind::RunCopy),
-            Kind::Own | Kind::Thread | Kind::Nobody | Kind::Clock => its,
+            Kind::File => OF_A_FILE,
+            Kind::Own | Kind::LateFile | Kind::Thread | Kind::Nobody | Kind::Clock => its,
         };
         let new = New {
             at: pages,
@@ -412,6 +413,8 @@ impl From<Why> for Early {
     }
 }
 
+/// What Windows says of every file's memory as it came. Nobody can ask for it.
+const OF_A_FILE: Protection = Protection::of(PageKind::RunCopy);
 const INVALID: NtStatus = NtStatus::STATUS_INVALID_PARAMETER;
 /// Every region begins at a multiple of it ("allocation granularity").
 pub(crate) const STEP: Pages = Pages(16);
@@ -510,8 +513,11 @@ where
     }
     let regions = &me.process.regions;
     let start = match how {
-        How::Reserves(begins) => reserve(cx, regions, (place, bytes), begins, its)?,
-        How::Commits if place == 0 => reserve(cx, regions, (place, bytes), Begins::WithPages, its)?,
+        How::Reserves(begins) => reserve(cx, regions, (place, bytes), (Kind::Own, begins), its)?,
+        How::Commits if place == 0 => {
+            let new = (Kind::Own, Begins::WithPages);
+            reserve(cx, regions, (place, bytes), new, its)?
+        }
         How::Commits => commit(cx, regions, pages_of(place, bytes).ok_or(INVALID)?, its)?,
         How::Forgets => forget(cx, me, place, bytes)?,
     };
@@ -536,7 +542,7 @@ fn reserve<S: Sys>(
     cx: &mut Cx<'_, S>,
     regions: &Kept<S>,
     (place, bytes): (u64, u64),
-    begins: Begins,
+    (kind, begins): (Kind, Begins),
     made_with: Protection,
 ) -> Result<UserVa, Early> {
     let its = if place == 0 {
@@ -562,11 +568,15 @@ fn reserve<S: Sys>(
         }
         let new = New {
             at: its,
-            kind: Kind::Own,
+            kind,
             made_with,
             has_pages: begins == Begins::WithPages,
         };
         comes((all, regions), at, me, room, new)?;
+        if kind == Kind::LateFile {
+            // Until its bytes are there.
+            allow(all, at, me, its, Protection::of(PageKind::Write))?
+        }
         Ok(its.start)
     });
     done.map_err(|why: Why| why.into())
@@ -653,7 +663,7 @@ fn commit<S: Sys>(
         let (_, region) = regions.with(at, |its, _| its.with_all(pages))?;
         may_change(region)?;
         // A stack's pages are there already, and may get another protection. Those below it aren't, and come. A file's have theirs from the file.
-        if region.kind == Kind::File && !wrong!(AFilesPageIsOrdinary) {
+        if is_a_file(region) && !wrong!(AFilesPageIsOrdinary) {
             return Err(NtStatus::STATUS_ACCESS_DENIED.into());
         }
         if region.kind == Kind::Clock {
@@ -706,10 +716,14 @@ fn may_change(region: Region) -> Result<(), NtStatus> {
         Ok(())
     }
 }
+/// What lies there came from a file, whenever that was.
+fn is_a_file(region: Region) -> bool {
+    matches!(region.kind, Kind::File | Kind::LateFile)
+}
 /// What a thread has goes with the thread, and the clock stays. Nobody has asked Windows what a program can take away of them.
 fn is_no_threads(region: Region) -> Result<(), Early> {
     match region.kind {
-        Kind::Own | Kind::File | Kind::Nobody => Ok(()),
+        Kind::Own | Kind::File | Kind::LateFile | Kind::Nobody => Ok(()),
         Kind::Clock if wrong!(TheClockGoes) => Ok(()),
         Kind::Thread | Kind::Clock => Err(Early::Unwritten),
     }
@@ -723,7 +737,7 @@ fn release<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, place: u64) -> Result<(
         let (its, region) = regions.with(at, |its, _| its.with_all(page))?;
         begins_at(its, page.start)?;
         may_change(region)?;
-        if region.kind == Kind::File {
+        if is_a_file(region) {
             return Err(NtStatus::STATUS_UNABLE_TO_FREE_VM.into());
         }
         if let Err(why) = is_no_threads(region) {
@@ -732,6 +746,49 @@ fn release<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, place: u64) -> Result<(
         Ok(Ok(goes((all, regions), at, me, its)?))
     });
     done.map_err(|why: Why| Early::from(why))?.map(drop)
+}
+/// Memory for a library that comes late: how many bytes. It counts like any other region of the program's, and it's one.
+pub(crate) fn take_image<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    call: &Call,
+) -> Result<(), Early>
+where
+    <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
+{
+    let [bytes, ..] = call.first;
+    let new = (Kind::LateFile, Begins::WithPages);
+    let regions = &me.process.regions;
+    let start = reserve(cx, regions, (0, bytes), new, OF_A_FILE)?;
+    compared(cx, me)?;
+    cx.regs().gives([start.get(), 0]);
+    Ok(())
+}
+/// Such a library goes: the first byte of what [`take_image`] has given. All of it goes at once, or nothing.
+pub(crate) fn free_image<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    call: &Call,
+) -> Result<(), Early> {
+    let [place, ..] = call.first;
+    let page = pages_of(place, 1).ok_or(INVALID)?;
+    let regions = &me.process.regions;
+    let (at, user) = (&mut cx.at, &cx.me);
+    let done = cx.space.change(at, user, |all, at| {
+        let (its, region) = regions.with(at, |its, _| its.with_all(page))?;
+        if region.kind != Kind::LateFile && !wrong!(AnyImageCanGo) {
+            return Err(NtStatus::STATUS_UNABLE_TO_FREE_VM.into());
+        }
+        if its.start.get() != place {
+            return Err(NtStatus::STATUS_FREE_VM_NOT_AT_BASE.into());
+        }
+        if wrong!(ALateLibraryStays) {
+            return Ok(None);
+        }
+        Ok(goes((all, regions), at, user, its)?)
+    });
+    done.map_err(|why: Why| Early::from(why)).map(drop)?;
+    compared(cx, me)
 }
 #[inline(never)]
 fn decommit<S: Sys>(
@@ -761,7 +818,7 @@ fn decommit<S: Sys>(
         if pages.end() > its.end() {
             return Err(NtStatus::STATUS_UNABLE_TO_FREE_VM.into());
         }
-        if region.kind == Kind::File {
+        if is_a_file(region) {
             // Nobody has asked Windows.
             return Ok(Err(Early::Unwritten));
         }
@@ -839,7 +896,7 @@ fn protect_pages<S: Sys>(
         }
         if !is_for_own(its) {
             return match region.kind {
-                Kind::File => Ok(Err(Early::Unwritten)),
+                Kind::File | Kind::LateFile => Ok(Err(Early::Unwritten)),
                 Kind::Own | Kind::Thread | Kind::Nobody | Kind::Clock => {
                     Err(NtStatus::STATUS_INVALID_PAGE_PROTECTION.into())
                 }
@@ -924,7 +981,8 @@ fn look<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, page: UserVa) -> Result<To
         told.made_with = region.made_with.as_u32().into();
         told.kind = match region.kind {
             Kind::File => Is::IMAGE,
-            Kind::Own | Kind::Thread | Kind::Nobody | Kind::Clock => Is::PRIVATE,
+            Kind::LateFile if !wrong!(ALateLibraryIsOwnMemory) => Is::IMAGE,
+            Kind::Own | Kind::LateFile | Kind::Thread | Kind::Nobody | Kind::Clock => Is::PRIVATE,
         };
         let behind = page.get().saturating_sub(whole.start.get()) >> PAGE.ilog2();
         let pages = Pages(region.pages.0.saturating_sub(index(behind)));
