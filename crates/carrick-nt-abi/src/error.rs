@@ -275,6 +275,7 @@ impl Win32Error {
             0xc000_00a2 => 19,     // STATUS_MEDIA_WRITE_PROTECTED
             0xc000_00b0 => 233,    // STATUS_PIPE_DISCONNECTED
             0xc000_00bb => 50,     // STATUS_NOT_SUPPORTED
+            0xc000_00e8 => 1784,   // STATUS_INVALID_USER_BUFFER
             0xc000_0101 => 145,    // STATUS_DIRECTORY_NOT_EMPTY
             0xc000_0121 => 5,      // STATUS_CANNOT_DELETE
             0xc000_0135 => 126,    // STATUS_DLL_NOT_FOUND
