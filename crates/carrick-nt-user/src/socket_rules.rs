@@ -1,4 +1,4 @@
-//! What sockets may do, and what each side of a connection hears (`socket_meets.json`, `socket_bytes.json`). **Nobody calls this yet.** A socket in our kernel will ask, in the hold in which it looks at what is there.
+//! What sockets may do, and what each side of a connection hears (`socket_meets.json`, `socket_bytes.json`, `socket_ends.json`). **Nobody calls this yet.** A socket in our kernel will ask, in the hold in which it looks at what is there.
 //!
 //! These are decisions and nothing more: who waits, who wakes whom, where bytes lie and how many there may be is the core's. That's also how much of a send goes in. Whether the end of an operation brings a packet is decided where it is for pipes.
 //! Linux has rules of its own for the same ports and connections, so the core says what is there, and this says what it means for a program of Windows.
@@ -23,10 +23,27 @@ pub enum Meets {
     /// The one that is there is a connection that came to a listener, so it has the listener's address. Our side lets everything stand beside one: once the listener has gone, a new socket can have the
     /// address.
     Accepted,
+    /// The socket that had the address is closed. It makes no difference which side closed first, or whether it broke off. Linux may keep such an address for a while, so the core may still know of it.
+    HasGone,
+}
+/// What a program has asked for before it binds a socket.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Wish {
+    /// Nothing.
+    Nothing,
+    /// To have an address together with others: `SO_REUSEADDR`.
+    Together,
+    /// To have it alone: `SO_EXCLUSIVEADDRUSE`.
+    Alone,
 }
 /// Whether our side lets the two stand beside each other. **The other side has to say yes too:** if its program is one of Linux, the rule of Linux answers for it, and a `bind` holds only with both.
-pub fn stand_beside(how: Meets) -> Result<(), Win32Error> {
+///
+/// The `wish` is that of the one who comes. Nobody has asked what a wish of the other one changes, or how one changes anything between two addresses that aren't the same.
+pub fn stand_beside(how: Meets, wish: Wish) -> Result<(), Win32Error> {
     match how {
+        Meets::TheSame if wish == Wish::Together && !wrong!(AWishHearsTheSame) => {
+            Err(Win32Error::SOCKETS_ACCESS)
+        }
         Meets::TheSame if !wrong!(TwoHaveOneAddress) => Err(Win32Error::SOCKETS_ADDRESS_IN_USE),
         Meets::AllBesideOne if wrong!(AllAddressesAreEachOfThem) => {
             Err(Win32Error::SOCKETS_ADDRESS_IN_USE)
@@ -34,11 +51,13 @@ pub fn stand_beside(how: Meets) -> Result<(), Win32Error> {
         Meets::Accepted if wrong!(AConnectionKeepsThePort) => {
             Err(Win32Error::SOCKETS_ADDRESS_IN_USE)
         }
+        Meets::HasGone if wrong!(AClosedPortStaysTaken) => Err(Win32Error::SOCKETS_ADDRESS_IN_USE),
         Meets::TheSame
         | Meets::AllBesideOne
         | Meets::AllBesideAll
         | Meets::AnotherFamily
-        | Meets::Accepted => Ok(()),
+        | Meets::Accepted
+        | Meets::HasGone => Ok(()),
     }
 }
 /// Whether an address is of the socket's own family.
@@ -101,6 +120,16 @@ impl Stands {
             Stands::Accepted | Stands::HasCome | Stands::Connected => {
                 Err(Win32Error::SOCKETS_CONNECTED)
             }
+        }
+    }
+    /// What becomes of a [bound](Stands::Bound) socket when its `ConnectEx` is over. After one that was cancelled it can connect again, also somewhere else.
+    ///
+    /// Nobody has asked for a second try after one that found nobody. It's the same here.
+    pub fn after_a_connect(its: Result<(), Ends>) -> Stands {
+        match its {
+            Ok(()) => Stands::HasCome,
+            Err(Ends::Cancelled) if wrong!(ACancelledConnectTakesTheAddress) => Stands::New,
+            Err(_) => Stands::Bound,
         }
     }
     /// `AcceptEx` at this socket, and the one that gets the connection. If both are right it always goes on for now, also if somebody stands in the queue.
@@ -172,8 +201,10 @@ pub fn comes(finds: Finds) -> Result<(), Ends> {
 /// What goes on at a socket.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Going {
-    /// It waits for bytes, or only to hear that some are there.
+    /// It waits for bytes.
     Read,
+    /// It waits only to hear that some are there: a read of 0 bytes.
+    Hears,
     /// It waits for room.
     Send,
     /// It waits for somebody who comes.
@@ -199,7 +230,7 @@ pub enum Ends {
 }
 /// The status that the program's record gets. libuv reads that itself.
 ///
-/// Nobody has asked what a connect hears whose socket goes. It's the same as for an accept here.
+/// Nobody has asked what a read of 0 bytes hears if the other side breaks off. It's the same as for any read here.
 pub fn status(of: Going, why: Ends) -> NtStatus {
     match (why, of) {
         (Ends::BrokenOff, Going::Send) if !wrong!(ABreakIsTheSameForAll) => {
@@ -210,7 +241,10 @@ pub fn status(of: Going, why: Ends) -> NtStatus {
         (Ends::ItsSocketGoes, Going::Read) if !wrong!(ACloseIsACancel) => {
             NtStatus::STATUS_CONNECTION_ABORTED
         }
-        (Ends::ItsSocketGoes, Going::Send) if !wrong!(ACloseIsACancel) => {
+        (Ends::ItsSocketGoes, Going::Hears) if wrong!(AReadOfNothingIsARead) => {
+            NtStatus::STATUS_CONNECTION_ABORTED
+        }
+        (Ends::ItsSocketGoes, Going::Send | Going::Hears) if !wrong!(ACloseIsACancel) => {
             NtStatus::STATUS_LOCAL_DISCONNECT
         }
         (Ends::ItsSocketGoes | Ends::Cancelled, _) => NtStatus::STATUS_CANCELLED,
@@ -270,13 +304,23 @@ pub enum Linger {
     /// It waits 0 seconds.
     Zero,
 }
-/// The last handle of a socket goes, or its program ends. What does the other side hear? `waits` is what still goes on at this side, and `unread` what has come and nobody has read.
+/// How a socket goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Goes {
+    /// A program closes its last handle. If there is a copy, nothing happens before that is closed too.
+    IsClosed,
+    /// The last program that has it ends, by itself or because somebody ends it.
+    WithItsProgram,
+}
+/// A socket goes. What does the other side hear? `waits` is what still goes on at this side, and `unread` what has come and nobody has read.
 ///
-/// What was cancelled before doesn't wait any more. Bytes that are on their way arrive first if it's a close.
-pub fn closes(waits: Left, unread: Left, linger: Linger) -> News {
+/// What was cancelled before doesn't wait any more. Bytes that are on their way arrive first if it's a close. **The end of a program is none:** it always breaks off, so what the program has sent and nobody
+/// has read is lost.
+pub fn closes(how: Goes, waits: Left, unread: Left, linger: Linger) -> News {
+    let ends = how == Goes::WithItsProgram && !wrong!(AProgramsEndIsAClose);
     let breaks = waits == Left::Some && !wrong!(ACloseWaitsForNobody);
     let loses = unread == Left::Some && !wrong!(UnreadBytesAreNoBreak);
-    if breaks || loses || linger == Linger::Zero {
+    if ends || breaks || loses || linger == Linger::Zero {
         News::BrokeOff
     } else {
         News::HasClosed
@@ -402,7 +446,9 @@ impl Side {
 pub fn hears(news: News, of: Going) -> Option<Result<Reads, Ends>> {
     match (news, of) {
         (News::BrokeOff, _) => Some(Err(Ends::BrokenOff)),
-        (News::HasShut | News::HasClosed, Going::Read) if !wrong!(AnEndWakesNobody) => {
+        (News::HasShut | News::HasClosed, Going::Read | Going::Hears)
+            if !wrong!(AnEndWakesNobody) =>
+        {
             Some(Ok(Reads::TheEnd))
         }
         (News::HasShut | News::HasClosed, _) => None,

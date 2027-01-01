@@ -2,7 +2,7 @@
 use super::Recording;
 use carrick_nt_abi::Win32Error;
 use carrick_nt_user::socket_rules::{
-    Ends, Family, Finds, Going, LONGEST_QUEUE, Left, Meets, News, Reads, Sends, Side, Stands,
+    Ends, Family, Finds, Going, LONGEST_QUEUE, Left, Meets, News, Reads, Sends, Side, Stands, Wish,
     comes, error, queue, stand_beside, status,
 };
 use carrick_nt_user::{HasBegun, why_no_socket};
@@ -314,7 +314,7 @@ fn somebody_goes(all: &mut Recording) {
     let waits = format!("  one that nobody has accepted reads: {}", begins(waits));
     let hears = over(Going::Read, Err(Ends::NobodyAccepted));
     let hears = format!("  closed, and that read: {hears}");
-    let beside = stand_beside(Meets::Accepted).map(|()| Stands::Bound);
+    let beside = stand_beside(Meets::Accepted, Wish::Nothing).map(|()| Stands::Bound);
     assert_eq!(side.sends(Left::Some), Ok(Sends::Goes));
     assert_eq!(side.reads(Left::Some), Ok(Reads::Bytes));
     all.says(
@@ -466,7 +466,7 @@ fn beside(all: &mut Recording) {
         };
         for listens in listens {
             let its = second.map(|(_, second)| {
-                let why = stand_beside(first.meets(second)).err();
+                let why = stand_beside(first.meets(second), Wish::Nothing).err();
                 why.map_or(0, Win32Error::as_u32).to_string()
             });
             let its = its.join(" ");

@@ -2,9 +2,11 @@
 use super::Recording;
 use carrick_nt_abi::Win32Error;
 use carrick_nt_user::socket_rules::{
-    Arrive, Ends, Going, Left, Linger, News, Port, Reads, Sends, Side, closes, error, hears,
+    Arrive, Ends, Goes, Going, Left, Linger, News, Port, Reads, Sends, Side, closes, error, hears,
     outlives_its_thread, status,
 };
+
+mod ends;
 
 /// The test plays the core, and takes each send whole as long as a side holds less than this. The number is its own, and so is the rule.
 const LIMIT: usize = 1 << 16;
@@ -88,8 +90,12 @@ impl Pair {
         let mut all = self.ops.iter();
         all.position(|op| op.who == who && op.of == of && matches!(op.done, Done::GoesOn))
     }
-    fn any_waits(&self, who: Who) -> Left {
+    fn reading(&self, who: Who) -> Option<usize> {
         let reads = self.waiting(who, Going::Read);
+        reads.or(self.waiting(who, Going::Hears))
+    }
+    fn any_waits(&self, who: Who) -> Left {
+        let reads = self.reading(who);
         left(reads.or(self.waiting(who, Going::Send)).is_some())
     }
     fn begins(&mut self, who: Who, of: Going, room: usize, done: Done) -> usize {
@@ -113,20 +119,21 @@ impl Pair {
     /// A read with a record. What it got is in [`Pair::it_has`].
     fn read(&mut self, who: Who, room: usize) -> String {
         let unread = left(!self.come[who as usize].is_empty());
+        let of = if room == 0 { Going::Hears } else { Going::Read };
         match self.side(who).reads(unread) {
             Err(why) => self.refused(why),
             Ok(Reads::Waits) => {
-                self.begins(who, Going::Read, room, Done::GoesOn);
+                self.begins(who, of, room, Done::GoesOn);
                 WAITS.to_owned()
             }
             Ok(Reads::TheEnd) => {
-                self.begins(who, Going::Read, room, Done::Count(0));
+                self.begins(who, of, room, Done::Count(0));
                 "1 error 0 count 0".to_owned()
             }
             Ok(Reads::Bytes) => {
                 let got = self.takes(who, room);
                 let len = got.len();
-                let nth = self.begins(who, Going::Read, room, Done::Count(len));
+                let nth = self.begins(who, of, room, Done::Count(len));
                 self.ops[nth].got = got;
                 format!("1 error 0 count {len}")
             }
@@ -194,7 +201,7 @@ impl Pair {
         if bytes.is_empty() || self.closed[at as usize] {
             return;
         }
-        let read = self.waiting(at, Going::Read);
+        let read = self.reading(at);
         match self.side(at).bytes_come(left(read.is_some())) {
             Arrive::Nowhere => self.hears(at.beside(), News::BrokeOff),
             Arrive::Here => {
@@ -250,8 +257,11 @@ impl Pair {
     }
     /// The last handle goes.
     fn closes(&mut self, who: Who, linger: Linger) -> String {
+        self.goes(who, Goes::IsClosed, linger)
+    }
+    fn goes(&mut self, who: Who, how: Goes, linger: Linger) -> String {
         let unread = left(!self.come[who as usize].is_empty());
-        let news = closes(self.any_waits(who), unread, linger);
+        let news = closes(how, self.any_waits(who), unread, linger);
         self.ends(who, Ends::ItsSocketGoes);
         for op in self.ops.iter_mut().filter(|op| op.who == who) {
             op.handle_gone = true
@@ -901,7 +911,7 @@ fn children(all: &mut Recording) {
             s.push(format!("  the next read waits: {}", w.read(This, 10)));
             let read = w.ops.len() - 1;
             s.push(format!("  {how}"));
-            w.closes(Other, Linger::AsAlways);
+            w.goes(Other, Goes::WithItsProgram, Linger::AsAlways);
             s.push(format!("    the read: {}", w.told(read)));
             after_a_break(w, &mut s);
             s
@@ -925,7 +935,7 @@ fn children(all: &mut Recording) {
             w.is_full(Other);
             s.push("  one long send of it after the other, until one waits".to_owned());
             s.push(format!("  {how}"));
-            w.closes(Other, Linger::AsAlways);
+            w.goes(Other, Goes::WithItsProgram, Linger::AsAlways);
             let (read, then) = w.reads_all(This);
             assert_eq!(read, 0, "what it had sent is lost");
             if others.is_empty() {

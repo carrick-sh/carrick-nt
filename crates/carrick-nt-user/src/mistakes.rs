@@ -330,6 +330,16 @@ carrick_wire::mistakes! {
     UnreadBytesAreNoBreak => ["carrick-nt-user bytes::a_connection_goes_as_on_windows" says "the read: told true, 0 error 10054"];
     /// A listener has gone and its connections haven't, and nobody can have its port.
     AConnectionKeepsThePort => ["carrick-nt-user meets::sockets_meet_as_on_windows" says "a new socket for the same port: true"];
+    /// A program ends with an open socket at which nothing waits, and the other side takes that for a close.
+    AProgramsEndIsAClose => ["carrick-nt-user bytes::ends::sockets_end_as_on_windows" says "in `nothing of a child waits, and nothing is unread`"];
+    /// A read of 0 bytes waits as its socket goes, and ends with the status of one that has room.
+    AReadOfNothingIsARead => ["carrick-nt-user bytes::ends::sockets_end_as_on_windows" says "the read of 0 bytes: told true, 0 error 10038 count 777, status 0xc0000241"];
+    /// A program wants to share an address that somebody has, and hears the same as one that doesn't.
+    AWishHearsTheSame => ["carrick-nt-user bytes::ends::sockets_end_as_on_windows" says "a second one, with `SO_REUSEADDR`: bound 10048"];
+    /// A socket is closed, and nobody can have its port.
+    AClosedPortStaysTaken => ["carrick-nt-user bytes::ends::sockets_end_as_on_windows" says "its own port, without a wish: bound 10048"];
+    /// A connect is cancelled, and the socket has lost its address, so it can't connect again.
+    ACancelledConnectTakesTheAddress => ["carrick-nt-user bytes::ends::sockets_end_as_on_windows" says "the same socket once more, and nobody listens: 0 error 10022"];
     /// The other side breaks off, and what it had sent can still be read.
     ABreakLeavesTheBytes => ["carrick-nt-user bytes::a_connection_goes_as_on_windows" says "5 bytes come, and nobody reads"];
     /// The other side has closed, and every send there goes well.

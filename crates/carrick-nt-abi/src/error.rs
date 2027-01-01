@@ -133,6 +133,8 @@ impl Win32Error {
     pub const SOCKETS_NO_FAMILY: Self = Self(10047);
     /// WSAEWOULDBLOCK (10035): it would have to wait, and the program wants an answer at once.
     pub const SOCKETS_WOULD_WAIT: Self = Self(10035);
+    /// WSAEACCES (10013): the socket may not do that. Somebody has the address, and the program wanted to share it.
+    pub const SOCKETS_ACCESS: Self = Self(10013);
     /// WSAEADDRINUSE (10048): another socket has this address and this port.
     pub const SOCKETS_ADDRESS_IN_USE: Self = Self(10048);
     /// WSAEADDRNOTAVAIL (10049): the socket can't get to such an address.
