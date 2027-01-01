@@ -609,4 +609,20 @@ carrick_wire::mistakes! {
     TheCountIsReadFirst => ["carrick-nt-user over::model::a_status_brings_its_count" says "the count is an old one"];
     /// It looks at them in their order, and nothing keeps a CPU from doing it the other way round.
     TheCountIsntBehindItsStatus => ["carrick-nt-user over::model::a_status_brings_its_count" says "the count is an old one"];
+    /// A program runs from a file that somebody has for himself, and is let in: only reading counts.
+    ToRunItIsNotToReadIt => ["carrick-nt-user whoever_shares_nothing_is_alone" says "execute: it comes to a reader"];
+    /// Somebody asks for a file's marks, and whoever wants the file for himself is refused.
+    WhoeverOnlyAsksCounts => ["carrick-nt-user whoever_shares_nothing_is_alone" says "nothing: it was there first"];
+    /// A program wants a file for itself that another one reads, and gets it.
+    OnlyTheOthersAreAsked => ["carrick-nt-user each_one_lets_the_other_do_what_it_does" says "and then"];
+    /// A handle whose calls wait has no right to wait.
+    AnybodyMayWait => ["carrick-nt-user a_wrong_number_is_refused" says "Windows doesn't say `it waits without the right to"];
+    /// `CREATE_ALWAYS` takes the mark away from a hidden file that the program doesn't know to be one.
+    AHiddenFileIsWrittenOver => ["carrick-nt-user a_mark_has_to_be_said_again" says "a hidden file, read-only"];
+    /// Nobody can change a file yet, and a program gets a handle to write to one.
+    AHandleMayChangeAFile => ["carrick-nt-user nobody_changes_a_file_yet" says "it may change something"];
+    /// A program wants a file for itself, and our `kernel32` tells nobody.
+    NobodyHearsOfShares => ["carrick-nt-user a_file_is_shared_as_the_program_says" says "shared with nobody"];
+    /// A name with a star is looked for, and the program hears that it isn't there.
+    AStarIsALetter => ["carrick-nt-user a_name_has_no_star_and_no_points" says "a star"];
 }

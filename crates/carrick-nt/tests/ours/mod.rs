@@ -3,8 +3,9 @@
 use carrick::{End, How, LaunchSpec, Machine, Output, Running, Stdio};
 use carrick_arch::{PAGE, Pages, Rights, UserVa, VaRange};
 use carrick_nt::{Folder, Laid, launch_with};
-use carrick_nt_abi::{NtServiceId, NtStatus};
+use carrick_nt_abi::{FileRights, FileShares, NtServiceId, NtStatus, OpenOptions};
 use carrick_nt_payload::{Image, Lie, Part, Region, Start, Stretch};
+use carrick_nt_user::FileAsked;
 use carrick_wire::{Cursor, bytes_of};
 use std::io::{PipeReader, Read};
 
@@ -385,6 +386,13 @@ pub fn asks<const N: usize>(service: NtServiceId, of: [u64; N]) -> Asks {
         first,
         ..Asks::default()
     }
+}
+/// Our `kernel32`'s own way to a file: its path below the drive, in units. Everybody shares it.
+pub fn opens_file(path: u64, units: u64, rights: FileRights, options: OpenOptions) -> Asks {
+    let options = options.with(OpenOptions::WAITS);
+    let asked = FileAsked::to_open(rights, FileShares::ALL, options);
+    let [first, second] = asked.words();
+    asks(NtServiceId::OpensFile, [path, units, first, second])
 }
 /// It runs what lies behind the program that makes the calls.
 pub fn make(words: [u64; 2]) -> Asks {

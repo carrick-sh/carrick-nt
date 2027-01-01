@@ -5,6 +5,8 @@ use super::*;
 use crate::{
     fake::{Processes, S, Shared, nobody_stops, plenty},
     memory::{self, Kept, Kind as Region, Regions},
+    nt::Nt,
+    objects,
 };
 use carrick_arch::{Pages, UserVa, VaRange};
 use carrick_kernel::{Kill, Kinds};
@@ -12,8 +14,9 @@ use carrick_ladder::{
     alone::alone,
     run::{image_of, runs},
 };
-use carrick_mem::{ImageBytes, TakeError};
-use carrick_nt_abi::{PageKind, Protection};
+use carrick_mem::{ImageBytes, TakeError, Vacant};
+use carrick_nt_abi::{FileShares, OpenOptions, PageKind, Protection};
+use carrick_nt_user::FileAsked;
 use carrick_sync::At;
 use carrick_wire::StartError;
 use std::{format, vec, vec::Vec};
@@ -21,10 +24,65 @@ use std::{format, vec, vec::Vec};
 const PLACE: u64 = 0x5000_0000;
 const LONG: usize = 2 * BYTES_IN_ONE_STRETCH;
 
-struct Asks;
+struct Asks(Nt<S>);
+impl Asks {
+    /// One thread is in the middle of a read, and another one closes the file's last handle. What a read has in hand is all that keeps the file then.
+    fn reads_and_closes(
+        &'static self,
+        cx: &mut Cx<'_, S>,
+        mine: &Stops<S>,
+        its: Here<S>,
+    ) -> Result<(), StartError> {
+        let session = Session::new(&self.0, &mut cx.at)?;
+        let which = Which::of(its.attr.id);
+        let wants = (FileRights::TO_READ, FileShares::NOTHING);
+        let asked = FileAsked::to_open(wants.0, wants.1, OpenOptions::WAITS);
+        let file = asked::is_open(cx, (&self.0, &session), &its, (wants.0, asked));
+        let Ok(file) = file else {
+            unreachable!("nobody else has it")
+        };
+        let handle = Object::File(file.clone());
+        handle.one_more(&mut cx.at).expect("its first handle");
+        let claim = Claim::of(wants.0, wants.1).expect("it reads");
+        let comes = |cx: &mut Cx<'_, S>| -> Result<Result<(), NtStatus>, StartError> {
+            let room = Vacant::new(&mut cx.at)?;
+            Ok(session.enters(&mut cx.at, room, which, claim))
+        };
+        assert_eq!(comes(cx)?, Err(NtStatus::STATUS_SHARING_VIOLATION));
+        let part = |nth: usize| {
+            let from = nth * BYTES_IN_ONE_STRETCH;
+            let to = range(PLACE + from as u64, BYTES_IN_ONE_STRETCH);
+            (from as u64, to.expect("a place"))
+        };
+        let (from, to) = part(0);
+        let first = copy(cx, mine, &file.node, from, to);
+        assert!(first.is_ok(), "the first half of the read");
+        assert!(objects::let_go(cx, handle).is_ok(), "it closes");
+        assert_eq!(
+            comes(cx)?,
+            Ok(()),
+            "a read that is under way keeps the file"
+        );
+        let again = file.one_more(&mut cx.at);
+        let gone = Err(NtStatus::STATUS_INVALID_HANDLE);
+        assert_eq!(again, gone, "a closed file has a new handle");
+        let (from, to) = part(1);
+        let second = copy(cx, mine, &file.node, from, to);
+        assert!(second.is_ok(), "the second half of the read");
+        drop(file);
+        let other = comes(cx)?;
+        let sharing = Err(NtStatus::STATUS_SHARING_VIOLATION);
+        assert_eq!(
+            other, sharing,
+            "the end of the read takes another one's place"
+        );
+        session.leaves(&mut cx.at, which, claim);
+        Ok(())
+    }
+}
 impl Shared for Asks {
-    fn new(_: &Kinds<S>, _: &mut At<'_, Top>) -> Result<Self, TakeError> {
-        Ok(Asks)
+    fn new(kinds: &Kinds<S>, at: &mut At<'_, Top>) -> Result<Self, TakeError> {
+        Ok(Asks(Nt::new(kinds, at)?))
     }
     fn does(&'static self, _: &mut Cx<'_, S>, _: &[u8]) -> Result<(), StartError> {
         unreachable!("it comes with an image")
@@ -55,7 +113,11 @@ impl Shared for Asks {
         if *kind == b'k' {
             cx.process().end(&mut cx.at, Kill::Asked)
         }
-        let found = goes_down(cx, &mine, root.clone(), path);
+        let found = begins_at(cx, &mine, root.clone()).and_then(|mut here| {
+            let refused = NtStatus::STATUS_OBJECT_NAME_INVALID;
+            walks(cx, &mine, &mut here, path, refused)?;
+            Ok(here)
+        });
         let end = match (kind, found) {
             (b'u', Ok(its)) => {
                 cx.process().end(&mut cx.at, Kill::Asked);
@@ -63,6 +125,11 @@ impl Shared for Asks {
                 let end = goes_up(cx, &mine, (&its.node, its.listed.as_ref()), its.path, to);
                 let is_over = matches!(end, Err(Early::Dying));
                 assert!(is_over, "all names are there, and nobody wants them");
+                Err(StartError::Killed)
+            }
+            (b'o', Ok(its)) => {
+                self.reads_and_closes(cx, &mine, its)?;
+                // There is no program to begin after it.
                 Err(StartError::Killed)
             }
             (b'k', found) => {
@@ -143,5 +210,12 @@ fn a_long_way_up_can_be_left() {
 fn a_long_read_can_be_left() {
     alone("files::tests::a_long_read_can_be_left", || {
         assert_eq!(asks_for(b'r', "LONG", &[]), Some(StartError::Killed))
+    })
+}
+/// The last handle closes a file, and not the last use of it.
+#[test]
+fn a_read_keeps_nobody_away() {
+    alone("files::tests::a_read_keeps_nobody_away", || {
+        assert_eq!(asks_for(b'o', "LONG", &[]), Some(StartError::Killed))
     })
 }
