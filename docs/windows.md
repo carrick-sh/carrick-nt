@@ -155,10 +155,11 @@ Whoever starts a program can give it files (`Program::with_files`). They lie on 
   - **Nobody has asked Windows what a write hears that finds room for a part of its bytes.** Here that part is in, the write says yes and how many, and the handle is behind them. The next one hears 112.
   - What `NtCreateFile`, `CreateFileW` and `CreateDirectoryW` say of a new name, and with which marks it comes, is as on Windows (`open_rules.json`). For the errors of `CreateDirectoryW` we go by Microsoft's page. The difference is the next point.
   - **What is written to a file there is as on Windows** (`write_rules.json`): at the handle's place, at one that the call says or at the end, with zeros behind the old end. So are its length, and who may say it. These are the differences:
+    - If a part of a write's bytes isn't there, the program hears error 1784, and the handle and the length stay. On Windows some bytes before the old end have changed then. Here the file is as it was.
     - If another thread takes a write's buffer away while the bytes go in, the program hears error 1784 and that nothing is written, as on Windows for a buffer that is wrong from the beginning. But the file keeps what was in by then, and may be longer. On Windows it's as long as before.
     - If somebody makes a file shorter in the middle of a read, the program hears how many bytes have come, and the handle is where a whole read would have ended.
     - A write with an `OVERLAPPED` is always done when it comes back, also if the program has said that it needn't wait. Windows may do either.
-  - Nobody can put a new file in the place of an old one yet, or empty one as it's opened: error 5. So `os.WriteFile` of Go fails the second time.
+  - Whoever opens a file to empty it has emptied it, and then given it its marks. In between, others can see it empty and with its old marks. Nobody has asked Windows about that, nor which times a file has that is superseded. Here it's only the last write and the last change.
   - Nothing can be deleted or renamed there yet, and no marks or times set. Whoever may write to a file and sets its times hears error 1: nobody has written that.
   - A list has the names in the order in which they came. Windows has them in the order of their large letters. Microsoft's page promises no order.
   - A name there has to be a text. One with half of a letter, such as `0xd800` alone, is wrong (`0xc0000033`). On Windows a name needn't be one.

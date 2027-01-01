@@ -237,3 +237,57 @@ fn a_full_disk_takes_what_has_room() {
         its.are_as_wanted(2 * page)
     })
 }
+/// Whoever empties a file as it's opened writes to it, also with a handle that only reads. So everybody else who has it open has to share that.
+#[test]
+fn who_empties_a_file_writes_to_it() {
+    alone(|| {
+        let machine = machine(1);
+        let writes = below("somebody has it open, and another one wants it empty");
+        let reads = below_of(
+            include_str!("../../../tests/oracle/receipts/copy_rules.json"),
+            "CREATE_ALWAYS by a handle that only reads, beside somebody who reads",
+        );
+        let writes = writes.into_iter().map(|line| (WRITES, line));
+        let reads = reads.into_iter().map(|line| (READS, line));
+        let mut refused = 0;
+        for (rights, line) in writes.chain(reads) {
+            let (what, rest) = line.split_once(": ").expect("two parts");
+            let (theirs, _) = rest.split_once(';').expect("two parts");
+            let (shares, how) = what.split_once(", ").unwrap_or((what, "CREATE_ALWAYS"));
+            let shares = match shares {
+                "it shares all" | "and shares all" => ALL_SHARED,
+                "it shares reading" => 1,
+                "it shares writing" => 2,
+                "it shares both of these" | "and shares no deleting" => 3,
+                "and shares no writing" => 5,
+                other => panic!("nobody knows {other}"),
+            };
+            let name = r"C:\t\f";
+            let first = Step {
+                how: 1,
+                ..Step::opens(READS, shares, name)
+            };
+            let second = Step {
+                how: if how == "CREATE_ALWAYS" { 2 } else { 5 },
+                ..Step::opens(rights, ALL_SHARED, name)
+            };
+            // Whoever comes then shares only reading.
+            let third = Step::opens(READS, 1, name);
+            let came = with_kernel32(&machine, has_room(1 << 20), &[first, second, third]);
+            let error = match came[1] {
+                (NO_HANDLE, error) => error,
+                // Something was there, and a yes says so.
+                (_, 0 | 183) => 0,
+                (_, other) => panic!("{what}: a handle, and error {other}"),
+            };
+            assert_eq!(error.to_string(), theirs, "{what}");
+            refused += usize::from(error == 32);
+            let is_beside = came[2].0 != NO_HANDLE;
+            if rights == READS {
+                assert!(is_beside, "{what}: it's empty, and nobody writes any more")
+            }
+        }
+        assert_eq!(refused, 3, "beside those who share no writing");
+        nothing_is_left(machine);
+    })
+}

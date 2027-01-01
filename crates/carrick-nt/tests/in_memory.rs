@@ -1,4 +1,4 @@
-//! The folder in memory, `C:\t`: what programs make there, and who finds it. There is room for no bytes, so these are the lines of `open_rules.json` about names, kinds and marks.
+//! The folder in memory, `C:\t`: what programs make there, and who finds it. What it should be is from `open_rules.json`.
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 mod common;
 #[macro_use]
@@ -30,6 +30,16 @@ fn room_for(most: u32) -> Folder {
     files.in_memory(room).expect("nobody else is called so");
     files
 }
+/// The same, and the files can have some bytes.
+fn with_bytes(most: u32) -> Folder {
+    let mut files = files();
+    let room = Room {
+        files: NonZeroU32::new(most).expect("room for one"),
+        bytes: 1 << 20,
+    };
+    files.in_memory(room).expect("nobody else is called so");
+    files
+}
 fn makes<'a>(name: &'a [u16], how: u32) -> Open<'a> {
     Open {
         how,
@@ -43,7 +53,15 @@ fn a_folder(name: &[u16]) -> Open<'_> {
     }
 }
 const CLOSES: u64 = ROOT + 4;
+/// The status block of a write. Nobody reads it.
+const WRITTEN: u64 = BLOCKS + 1024 - 16;
 impl Calls {
+    /// It gets so many bytes, if it opens, and is closed again.
+    fn writes(&mut self, its: &Open<'_>, bytes: u64) {
+        self.open(its);
+        self.also(Asks::write(CLOSES, DATA, bytes, WRITTEN));
+        self.also(asks(Of::NtClose, [CLOSES]))
+    }
     /// It's closed again at once.
     fn only(&mut self, its: &Open<'_>) {
         self.open(its);
@@ -73,8 +91,7 @@ fn facts(found: &Found, nth: usize) -> FileFacts {
     }
 }
 
-/// Each way to open, on nothing and on all that a program can put there. Whatever makes a new file or a new folder is as on Windows. Whoever wants to write over something is refused as
-/// everywhere else, and then it's as before.
+/// Each way to open, on nothing and on all that a program can put there. A file has 5 bytes before that, as it had on Windows.
 #[test]
 fn a_new_file_comes_as_on_windows() {
     alone(|| {
@@ -107,7 +124,7 @@ fn a_new_file_comes_as_on_windows() {
                 }
             }
         }
-        let (mut new, mut refused) = (0, 0);
+        let (mut new, mut emptied) = (0, 0);
         for some in all.chunks(5) {
             let names: Vec<_> = (0..some.len())
                 .map(|nth| {
@@ -126,18 +143,19 @@ fn a_new_file_comes_as_on_windows() {
                     Some(0x10) => a_folder(name),
                     Some(marks) => Open {
                         marks,
+                        rights: WRITES | WAIT,
                         ..makes(name, 2)
                     },
                 };
-                calls.only(&first);
+                calls.writes(&first, 5);
                 calls.only(&Open {
                     rights: rights | WAIT,
                     ..makes(again, *how)
                 });
                 calls.tells(&Open::of(name), nth)
             }
-            let (came, found) = calls.run(&machine, &room_for(100));
-            for (nth, ((question, line, before, (how, _)), came)) in
+            let (came, found) = calls.run(&machine, &with_bytes(100));
+            for (nth, ((question, line, before, _), came)) in
                 some.iter().zip(came.chunks(3)).enumerate()
             {
                 let [first, its, after] = came else {
@@ -146,32 +164,27 @@ fn a_new_file_comes_as_on_windows() {
                 let is_there = if before.is_some() { GOOD } else { NONE };
                 assert_eq!(first.status, is_there, "{question}what was before it");
                 let (theirs, now) = line.split_once("; now ").expect("two parts");
-                // It's there already, and its bytes would have to go.
-                let changes = before.is_some() && matches!(how, 0 | 4 | 5);
-                if theirs.starts_with("0x0,") && changes {
-                    refused += 1;
-                    assert_eq!((its.status, its.told), (DENIED, UNTOUCHED), "{question}");
-                    assert_eq!(after.status, is_there, "{question}what is there then");
-                    continue;
-                }
                 new += usize::from(its.told == 2);
+                emptied += usize::from(matches!(its.told, 0 | 3));
                 assert_eq!(its.to_string(), theirs, "{question}");
                 let Some((_, marks)) = now.split_once("marks ") else {
                     assert_eq!(after.status, NONE, "{question}{now}");
                     continue;
                 };
                 assert_eq!(after.status, GOOD, "{question}{now}");
+                let bytes = now.split_once(" bytes").map_or("0", |(bytes, _)| bytes);
                 let is = facts(&found, nth);
                 assert_eq!(
                     format!("{:#x}", is.attributes),
                     marks,
                     "{question}its marks"
                 );
-                assert_eq!((is.len, is.links), (0, 1), "{question}")
+                assert_eq!(is.len.to_string(), bytes, "{question}how long it is");
+                assert_eq!(is.links, 1, "{question}")
             }
         }
         assert_eq!(new, 8, "four ways make a new file, to read and to write");
-        assert!(refused > 0, "Windows writes over some");
+        assert!(emptied > 6, "Windows writes over some");
         nothing_is_left(machine);
     })
 }
@@ -218,15 +231,9 @@ fn a_new_folder_comes_as_on_windows() {
                 calls.tells(&Open::of(name), nth)
             }
             let (came, found) = calls.run(&machine, &room_for(100));
-            for (nth, ((line, question, called, (how, _)), came)) in
-                some.iter().zip(came.chunks(3)).enumerate()
-            {
+            for (nth, ((line, question, ..), came)) in some.iter().zip(came.chunks(3)).enumerate() {
                 let (theirs, now) = line.split_once("; now ").expect("two parts");
                 let its = &came[1];
-                if *how == 0 && *called == "a file" && theirs.starts_with("0x0,") {
-                    assert_eq!((its.status, its.told), (DENIED, UNTOUCHED), "{question}");
-                    continue;
-                }
                 new += usize::from(its.told == 2);
                 assert_eq!(its.to_string(), theirs, "{question}");
                 let is = facts(&found, nth);
@@ -242,7 +249,7 @@ fn a_new_folder_comes_as_on_windows() {
         nothing_is_left(machine);
     })
 }
-/// The marks that a program says for a new file. On Windows the same ones came with a write, and a file has the same marks without one.
+/// The marks that a program says count for a new file, and for one that it writes over. Whoever writes over a file that is hidden or the system's has to say that again.
 #[test]
 fn a_new_file_has_the_marks_that_somebody_says() {
     alone(|| {
@@ -250,25 +257,54 @@ fn a_new_file_has_the_marks_that_somebody_says() {
         let theirs = below(
             "the marks that a program says count for a new file, and for one that it writes over",
         );
-        let said = [("read-only", 1), ("hidden", 2), ("both others", 6)];
-        let names = said.map(|(called, _)| letters(&format!(r"t\{called}")));
-        let mut calls = Calls::new();
-        for (nth, ((_, marks), name)) in said.iter().zip(&names).enumerate() {
-            calls.only(&Open {
-                marks: *marks,
-                ..makes(name, 2)
-            });
-            calls.tells(&Open::of(name), nth)
+        let name = letters(r"t\f");
+        let mut written = 0;
+        for line in &theirs {
+            let (what, rest) = line.split_once(": ").expect("two parts");
+            let (before, said) = what.split_once(", ").expect("two parts");
+            let before = match before {
+                "nothing" => None,
+                "a file" => Some(0x80),
+                "a read-only file" => Some(1),
+                "a hidden file" => Some(2),
+                "a file of the system" => Some(4),
+                "a folder" => Some(0x10),
+                other => panic!("nobody knows {other}"),
+            };
+            let marks = match said {
+                "read-only" => 1,
+                "hidden" => 2,
+                "both others" => 6,
+                other => panic!("nobody knows {other}"),
+            };
+            let writes = |marks, how| Open {
+                marks,
+                rights: WRITES | WAIT,
+                ..makes(&name, how)
+            };
+            let mut calls = Calls::new();
+            match before {
+                None => {}
+                Some(0x10) => calls.only(&a_folder(&name)),
+                Some(marks) => calls.writes(&writes(marks, 2), 5),
+            }
+            calls.writes(&writes(marks, 5), 3);
+            calls.tells(&Open::of(&name), 0);
+            let (came, found) = calls.run(&machine, &with_bytes(3));
+            let (status, rest) = rest.split_once(", it writes: ").expect("two parts");
+            let (_, now) = rest.split_once("; now ").expect("two parts");
+            let its = came[came.len() - 2];
+            assert_eq!(format!("{:#x}", its.status.as_u32()), status, "{what}");
+            written += usize::from(its.status == GOOD);
+            let is = facts(&found, 0);
+            let bytes = match before {
+                Some(0x10) => "a folder".to_owned(),
+                _ => format!("{} bytes", is.len),
+            };
+            let ours = format!("{bytes}, marks {:#x}", is.attributes);
+            assert_eq!(ours, now, "{what}")
         }
-        let (_, found) = calls.run(&machine, &room_for(3));
-        for (nth, (called, _)) in said.iter().enumerate() {
-            let line = theirs
-                .iter()
-                .find_map(|its| its.strip_prefix(&format!("nothing, {called}: ")));
-            let (_, marks) = line.expect("a line").split_once("marks ").expect("marks");
-            let is = facts(&found, nth).attributes;
-            assert_eq!(format!("{is:#x}"), marks, "{called}")
-        }
+        assert!(written > 3, "some are written over");
         nothing_is_left(machine);
     })
 }

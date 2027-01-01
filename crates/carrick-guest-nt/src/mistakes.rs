@@ -734,6 +734,12 @@ carrick_wire::mistakes! {
     AWriteMovesNoHandle => ["carrick-nt what_is_written_is_there" says "all of it"];
     /// Nobody looks at a program's bytes before a write. Those that are there go in.
     AWriteTakesWhatIsThere => ["carrick-nt half_a_buffer_changes_no_file" says "as before"];
+    /// A program opens a file to read it, and empties it with that. It counts as a reader meanwhile, so nobody hears that somebody writes.
+    WhoeverEmptiesOnlyReads => ["carrick-nt who_empties_a_file_writes_to_it" says "and shares no writing"];
+    /// A program ends before the file is empty that it has opened for that. The file counts as open for good.
+    AFileThatStaysFullStaysOpen => ["carrick-guest-nt files::made::tests::a_file_that_isnt_emptied_is_closed" says "nobody has it open any more"];
+    /// A write looks where the handle is, writes, and moves the handle after that. Another thread writes to the same place meanwhile.
+    APlaceIsReadAndThenWritten => ["carrick-nt files_are_written_as_on_windows_by_two_cpus" says "isn't as on Windows"];
     /// A new file has none of the marks that its maker says.
     ANewFileForgetsItsMarks => ["carrick-nt a_new_file_has_the_marks_that_somebody_says" says "read-only"];
     /// A new file is there, and its maker has it open only in a hold after that.

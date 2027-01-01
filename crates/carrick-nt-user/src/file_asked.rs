@@ -31,7 +31,7 @@ pub enum There {
 pub enum NewNames {
     /// All that is there stays, and nothing new comes.
     Never,
-    /// New files and folders can come, and whoever has a file open can write to it. No name goes or changes, and nothing is written over by its open, for now.
+    /// New files and folders can come, and whoever has a file open can write to it. Somebody can empty it as it's opened too. No name goes or changes, for now.
     Come,
 }
 /// What has been done. The status block has this number.
@@ -189,10 +189,7 @@ impl FileAsked {
                 wrong!(NewNamesComeAnywhere) && done == FileDone::Created,
                 FileRights::TO_CHANGE,
             ),
-            NewNames::Come => (
-                done == FileDone::Created,
-                FileRights::TO_CHANGE_MORE_THAN_ITSELF,
-            ),
+            NewNames::Come => (true, FileRights::TO_CHANGE_MORE_THAN_ITSELF),
         };
         // As soon as a file can go, its place says so, and this is the line that hears it.
         let wants_more =

@@ -15,16 +15,16 @@ use crate::{
     opens::OpenRoom,
 };
 use carrick_files::{
-    Asker, ChangeEnd, FileId, Keeps, Letter, Limits, Look, Made, New, NewKind, NewTimes, NewTree,
-    OwnerBytes, Refused, SameNames, Seen, Stamps, TreeId, Whose,
+    Asker, Change, ChangeEnd, FileId, Keeps, Letter, Limits, Look, Made, New, NewKind, NewTimes,
+    NewTree, OwnerBytes, Refused, SameNames, Seen, Stamps, TreeId, Whose,
 };
 use carrick_kernel::Secret;
 use carrick_mem::{TakeError, Vacant};
-use carrick_nt_abi::OpenOptions;
+use carrick_nt_abi::{FileLen, OpenOptions};
 use carrick_nt_payload::{IN_MEMORY, Kept, Room};
 use carrick_nt_user::{
     FileDone, NewNames,
-    changes::{Event, Moments, What, new_marks, touches},
+    changes::{Event, Moments, What, new_marks, touches, written_over},
     first_letter,
 };
 use carrick_wire::{StartError, WallTime, must};
@@ -243,6 +243,14 @@ struct Found {
     rights: FileRights,
     done: FileDone,
     claim: Option<Claim>,
+    /// What it claims while it empties the file, if it has to.
+    empties: Option<Claim>,
+}
+impl Found {
+    /// What it enters the table with.
+    fn enters(&self) -> Option<Claim> {
+        self.empties.or(self.claim)
+    }
 }
 /// What a program wants under a name.
 struct Wants<'a> {
@@ -297,11 +305,22 @@ impl Wants<'_> {
         let done = self.asked.finds(there)?;
         let rights = self.asked.may_here(done, NewNames::Come)?;
         let claim = Claim::of(rights, self.asked.shares);
+        let empties = match done {
+            FileDone::Superseded | FileDone::Overwritten => {
+                Some(if wrong!(WhoeverEmptiesOnlyReads) {
+                    claim.unwrap_or(Claim::until_it_is_emptied(claim))
+                } else {
+                    Claim::until_it_is_emptied(claim)
+                })
+            }
+            FileDone::Opened | FileDone::Created => None,
+        };
         Ok(Found {
             attr,
             rights,
             done,
             claim,
+            empties,
         })
     }
     /// All that there is to know of a new one. So nobody has to ask the tree afterwards, which could fail.
@@ -333,10 +352,85 @@ where
     let session = &me.process.session;
     let taken = asked::counts(session)?;
     let mut room = Some(Vacant::new(&mut cx.at)?);
-    let wants = Wants::of(asked, name, cx.kernel().now().wall);
-    let (node, found) = looks(cx, me, &here.node, &wants, &mut room)?;
+    let (node, found) = is_there(cx, me, &here.node, (name, asked), &mut room)?;
     here.goes_to(node, found.attr, name);
     Ok((opened(cx, me, here, (&found, asked), taken)?, found.done))
+}
+/// What has the name is in the table, and empty if that is what the program wants.
+#[inline(never)]
+fn is_there<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    above: &Node<S>,
+    (name, asked): (&OneName, FileAsked),
+    room: &mut Option<OpenRoom<S>>,
+) -> Result<(Node<S>, Found), Early>
+where
+    <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
+{
+    let wants = Wants::of(asked, name, cx.kernel().now().wall);
+    let (node, found) = looks(cx, me, above, &wants, room)?;
+    if let Some(claim) = found.empties {
+        let with = (&*me.process.session, me.stops());
+        is_written_over(cx, with, &node, (&found, claim), asked)?
+    }
+    Ok((node, found))
+}
+/// The file is in the table as one that somebody writes to, and loses its bytes. Then it gets the marks that the program says, and is open for what it has asked for.
+///
+/// Whoever else has it open may see it between the steps: empty, and with its old marks. If it can't be emptied, or the program ends before, the open leaves the table, and the file is as it was.
+#[inline(never)]
+fn is_written_over<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    (session, mine): (&Session<S>, &Stops<S>),
+    node: &Node<S>,
+    (found, claim): (&Found, Claim),
+    asked: FileAsked,
+) -> Result<(), Early>
+where
+    <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
+{
+    let which = Which::of(found.attr.id);
+    // Nobody waits for a free file, so a program that has been ended would still empty it.
+    let lives = cx.me.word().alive().map_err(|_| Early::Dying);
+    let emptied = lives
+        .and_then(|()| bytes::has_length(cx, mine, node, FileLen(0)))
+        .and_then(|()| gets_its_marks(cx, mine, node, asked));
+    if emptied.is_err() {
+        if !wrong!(AFileThatStaysFullStaysOpen) {
+            session.leaves(&mut cx.at, which, claim)
+        }
+        return emptied;
+    }
+    session.has_emptied(&mut cx.at, which, (claim, found.claim));
+    Ok(())
+}
+#[inline(never)]
+fn gets_its_marks<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    mine: &Stops<S>,
+    node: &Node<S>,
+    asked: FileAsked,
+) -> Result<(), Early>
+where
+    <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
+{
+    let done = mine.waits(cx, Until::default(), |cx, until| {
+        let by = &us(&cx.me);
+        let changed = node.change(&mut cx.at, by, until, &mut |_, seen| {
+            let old = seen.node.as_ref().ok_or(Refused)?.attr;
+            let old = FileMarks::of(Kept::of(&old.owner).marks);
+            Ok(Change {
+                owner: Some(kept(written_over(old, asked))),
+                ..Change::default()
+            })
+        });
+        match changed {
+            Err(ChangeEnd::File(FileEnd::Ended(why))) => Err(why),
+            done => Ok(done),
+        }
+    });
+    done.map_err(|_: Over| Early::Dying)?.map_err(no_change)
 }
 /// It's in the table already, and leaves that if there is no memory for the rest.
 #[inline(never)]
@@ -387,7 +481,7 @@ where
     let mut said = Err(NtStatus::STATUS_OBJECT_NAME_NOT_FOUND);
     let mut look = |at: &mut At<'_, _>, seen: Seen<'_>| {
         said = wants.finds(&seen).and_then(|found| {
-            if let Some(claim) = found.claim
+            if let Some(claim) = found.enters()
                 && !wrong!(ANewFileIsOpenLater)
             {
                 session.enters(at, room, Which::of(found.attr.id), claim)?
@@ -399,7 +493,7 @@ where
     let node = asks_about(cx, me.stops(), above, (units, wants), &mut look)?;
     let found = said?;
     #[cfg(carrick_planted)]
-    if let Some(claim) = found.claim
+    if let Some(claim) = found.enters()
         && wrong!(ANewFileIsOpenLater)
     {
         cx.turns_for_nothing(3);

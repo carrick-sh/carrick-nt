@@ -254,6 +254,42 @@ impl Names {
         assert!(objects::let_go(cx, Object::File(file)).is_ok(), "it closes");
         Ok(())
     }
+    /// It ends after it has entered the table, and before the file is empty.
+    fn empties(&'static self, cx: &mut Cx<'_, S>) -> Result<(), StartError> {
+        let file = self.opens(cx)?;
+        assert_eq!(Self::writes(cx, &file, 1).ok(), Some(PAGE));
+        let session = Session::new(&self.0, &mut cx.at)?;
+        let attr = file.node.attr(&mut cx.at, &us(&cx.me), Until::default());
+        let attr = attr.expect("it's there");
+        let which = Which::of(attr.id);
+        let asked = FileAsked::to_open(FileRights::TO_READ, FileShares::ALL, OpenOptions::WAITS);
+        let claim = Claim::of(FileRights::TO_READ, FileShares::ALL);
+        let empties = Claim::until_it_is_emptied(claim);
+        let found = Found {
+            attr,
+            rights: FileRights::TO_READ,
+            done: FileDone::Overwritten,
+            claim,
+            empties: Some(empties),
+        };
+        let mut room = Some(Vacant::new(&mut cx.at)?);
+        let entered = session.enters(&mut cx.at, &mut room, which, empties);
+        assert!(entered.is_ok(), "nobody else is there");
+        cx.process().end(&mut cx.at, Kill::Asked);
+        let with = (&*session, &nobody_stops());
+        let emptied = is_written_over(cx, with, &file.node, (&found, empties), asked);
+        assert!(matches!(emptied, Err(Early::Dying)), "it has been ended");
+        let attr = file.node.attr(&mut cx.at, &us(&cx.me), Until::default());
+        let len = attr.expect("it's there").size;
+        assert_eq!(len, PAGE as u64, "the file is as it was");
+        let mut room = Some(Vacant::new(&mut cx.at)?);
+        let alone = Claim::of(FileRights::TO_READ, FileShares::NOTHING).expect("it reads");
+        let entered = session.enters(&mut cx.at, &mut room, which, alone);
+        assert!(entered.is_ok(), "nobody has it open any more");
+        session.leaves(&mut cx.at, which, alone);
+        assert!(objects::let_go(cx, Object::File(file)).is_ok(), "it closes");
+        Ok(())
+    }
     /// It ends in the middle of its write, and another one has the same open.
     fn ends_midway(&'static self, cx: &mut Cx<'_, S>) -> Result<(), StartError> {
         assert!(cx.may_run_on(CpuSet::only(CpuId(0))), "there is this CPU");
@@ -328,6 +364,7 @@ impl Shared for Names {
             b"moves" => self.moves(cx),
             b"grows" => self.grows(cx),
             b"loses" => self.loses(cx),
+            b"empties" => self.empties(cx),
             b"ends midway" => self.ends_midway(cx),
             b"goes on" => self.goes_on(cx),
             _ => self.counts(cx),
@@ -351,6 +388,12 @@ fn a_file_that_has_moved_says_no_wrong_name() {
 fn a_read_finds_what_is_there_by_then() {
     let name = "files::made::tests::a_read_finds_what_is_there_by_then";
     alone(name, || does(b"grows"))
+}
+/// A program is ended while it opens a file to empty it.
+#[test]
+fn a_file_that_isnt_emptied_is_closed() {
+    let name = "files::made::tests::a_file_that_isnt_emptied_is_closed";
+    alone(name, || does(b"empties"))
 }
 /// Nothing of it goes again, and the program hears that its buffer is wrong.
 #[test]

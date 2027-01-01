@@ -460,7 +460,7 @@ fn a_file_changes_only_in_the_folder_in_memory() {
     assert_eq!(here(READ, FileDone::Created), reads, "a new one");
     assert_eq!(here(READ, FileDone::Opened), reads);
     for done in [FileDone::Overwritten, FileDone::Superseded] {
-        assert_eq!(here(READ, done), refused, "{done:?}")
+        assert_eq!(here(READ, done), reads, "{done:?}")
     }
     for word in ["write", "append"] {
         for done in [FileDone::Created, FileDone::Opened] {

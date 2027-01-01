@@ -375,6 +375,17 @@ where
         let with = (&cx.me, &*cx.space);
         return (its.goes_in(&mut cx.at, with, 0, Until::default())).map(|(count, _)| count);
     }
+    #[cfg(carrick_planted)]
+    if wrong!(APlaceIsReadAndThenWritten) {
+        let place = its.file.place(cx, mine)?;
+        cx.turns_for_nothing(3);
+        let with = (&cx.me, &*cx.space);
+        let (count, now) = its.goes_in(&mut cx.at, with, place, Until::default())?;
+        if let Some(now) = now {
+            (its.file.next).in_turn(cx, mine, |place, _| place.next = now)?
+        }
+        return Ok(count);
+    }
     its.file.next.in_turn(cx, mine, |place, turn| {
         let with = (turn.me, turn.space);
         let (count, now) = its.goes_in(turn.at, with, place.next, Until::default())?;
@@ -443,33 +454,28 @@ fn is_all_there<S: Sys>(cx: &mut Cx<'_, S>, at: u64, len: usize) -> Result<UserR
 pub(super) fn has_length<S: Sys>(
     cx: &mut Cx<'_, S>,
     mine: &Stops<S>,
-    file: &File<S>,
+    file: &Node<S>,
     said: FileLen,
 ) -> Result<(), Early>
 where
     <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
 {
-    if file.is_folder() {
-        return Err(NtStatus::STATUS_INVALID_PARAMETER.into());
-    }
     let FileLen(len) = new_length(said)?;
     let now = cx.kernel().now().wall;
     let times = are(touches(What::File, Event::HasALength).times, now);
     let mut refused = None;
     let done = mine.waits(cx, Until::default(), |cx, until| {
         let by = &us(&cx.me);
-        let cut = file
-            .node
-            .cut(&mut cx.at, by, (len, times), until, &mut |_, seen| {
-                let mapped = match seen.mapped {
-                    carrick_files::Mapped::Yes => Mapped::Yes,
-                    carrick_files::Mapped::No => Mapped::No,
-                };
-                cuts(FileLen(seen.to), FileLen(seen.from), mapped).map_err(|why| {
-                    refused = Some(why);
-                    carrick_files::Refused
-                })
-            });
+        let cut = file.cut(&mut cx.at, by, (len, times), until, &mut |_, seen| {
+            let mapped = match seen.mapped {
+                carrick_files::Mapped::Yes => Mapped::Yes,
+                carrick_files::Mapped::No => Mapped::No,
+            };
+            cuts(FileLen(seen.to), FileLen(seen.from), mapped).map_err(|why| {
+                refused = Some(why);
+                carrick_files::Refused
+            })
+        });
         match cut {
             Err(ChangeEnd::File(FileEnd::Ended(why))) => Err(why),
             done => Ok(done),

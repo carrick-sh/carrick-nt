@@ -34,7 +34,10 @@ where
         Sets::Length => {
             let block = probe_writable(cx, block, size_of::<IoStatusBlock>())?;
             let len = asked::copied(cx, record)?;
-            bytes::has_length(cx, me.stops(), &file, FileLen(len))?;
+            if file.is_folder() {
+                return Err(NtStatus::STATUS_INVALID_PARAMETER.into());
+            }
+            bytes::has_length(cx, me.stops(), &file.node, FileLen(len))?;
             says_how(cx, block, 0)
         }
         // Whoever may write has the right to these two as well.
