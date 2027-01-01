@@ -1,6 +1,8 @@
 //! `winsock_start.json`, and the table on Microsoft's page "WSAStartup function".
 use carrick_nt_abi::{GuestVa, SocketsVersion, Win32Error};
-use carrick_nt_user::{HasBegun, Shared64, gives_name, limits, socket_function, speaks};
+use carrick_nt_user::{
+    HasBegun, Shared64, gives_name, limits, socket_function, speaks, why_no_socket,
+};
 
 #[test]
 fn a_program_gets_a_version_that_it_knows() {
@@ -106,4 +108,11 @@ fn whoever_begins_twice_ends_twice() {
     assert_eq!(HasBegun::once_less(&count), Ok(()));
     assert_eq!(HasBegun::now(&count), HasBegun::No, "ended twice");
     assert_eq!(HasBegun::once_less(&count), early, "ended once too often");
+}
+/// `node_names.json`: the program hears first that it hasn't begun.
+#[test]
+fn whoever_has_no_socket_hears_why() {
+    let [early, none] = [HasBegun::No, HasBegun::Yes].map(why_no_socket);
+    assert_eq!(early, Win32Error::SOCKETS_NOT_BEGUN, "before WSAStartup");
+    assert_eq!(none, Win32Error::NO_SOCKET);
 }

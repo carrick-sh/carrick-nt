@@ -194,6 +194,24 @@ impl NtStatus {
     /// STATUS_PIPE_CLOSING (0xC00000B1): The specified named pipe is in the closing state.
     pub const STATUS_PIPE_CLOSING: Self = Self(0xC000_00B1);
 
+    /// STATUS_LOCAL_DISCONNECT (0xC000013B): this side of a connection is closed.
+    pub const STATUS_LOCAL_DISCONNECT: Self = Self(0xC000_013B);
+
+    /// STATUS_REMOTE_DISCONNECT (0xC000013C): the other side of a connection is closed.
+    pub const STATUS_REMOTE_DISCONNECT: Self = Self(0xC000_013C);
+
+    /// STATUS_INVALID_ADDRESS_COMPONENT (0xC0000207): a part of an address can't be right.
+    pub const STATUS_INVALID_ADDRESS_COMPONENT: Self = Self(0xC000_0207);
+
+    /// STATUS_CONNECTION_RESET (0xC000020D): the other side has broken a connection off.
+    pub const STATUS_CONNECTION_RESET: Self = Self(0xC000_020D);
+
+    /// STATUS_CONNECTION_REFUSED (0xC0000236): nobody lets a connection in.
+    pub const STATUS_CONNECTION_REFUSED: Self = Self(0xC000_0236);
+
+    /// STATUS_CONNECTION_ABORTED (0xC0000241): this side has given a connection up.
+    pub const STATUS_CONNECTION_ABORTED: Self = Self(0xC000_0241);
+
     /// STATUS_PIPE_BROKEN (0xC000014B): The pipe operation has failed because the other end of the pipe has been closed.
     pub const STATUS_PIPE_BROKEN: Self = Self(0xC000_014B);
 
