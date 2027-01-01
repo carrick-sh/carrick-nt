@@ -677,4 +677,18 @@ carrick_wire::mistakes! {
     AnyHandleSetsAll => ["carrick-nt-user renames::names_change_as_on_windows" says "in line 585, `the handle may read: 0xc0000022"];
     /// A file is made shorter while some program has the end of it in its memory.
     AFileInMemoryIsCut => ["carrick-nt-user times::times_marks_and_lengths_change_as_on_windows" says "in line 365, `  SetEndOfFile 5000: 1224,"];
+    /// A program watches a folder by a handle that may only read its marks.
+    AnyHandleWatches => ["carrick-nt-user watch::a_folder_tells_what_windows_tells" says "`  it reads marks: 5`"];
+    /// Somebody watches only the names in a folder, and hears of what is below it.
+    EverybodyHearsOfAllBelow => ["carrick-nt-user watch::a_folder_tells_what_windows_tells" says "`  a new file in `place`: 0; changed `place``"];
+    /// A file is new in a folder, and that folder hasn't changed.
+    AFoldersNamesAreNotItsOwnNews => ["carrick-nt-user watch::a_folder_tells_what_windows_tells" says "`  `place` is called `new`: 0; changed `new`, is `new`, was `place``"];
+    /// A file goes into a folder that nobody watches, and is only called otherwise.
+    AMoveIsAnotherName => ["carrick-nt-user watch::a_folder_tells_what_windows_tells" says "`  `one` goes out: 0; gone `one``"];
+    /// Each news begins where the one before it ends, also at an odd place.
+    NewsLieCloseTogether => ["carrick-nt-user watch::a_folder_tells_what_windows_tells" says "in line 129, `its end: error 0, 128 bytes, status 0x0`"];
+    /// Nobody reads, and news are kept without an end.
+    NewsAreKeptWithoutEnd => ["carrick-nt-user watch::a_folder_tells_what_windows_tells" says "in line 212, `  after them: error 0, 0 bytes, status 0x10c`"];
+    /// There are more news than the program has room for, and it gets all of them.
+    NewsGoPastTheRoom => ["carrick-nt-user watch::a_folder_tells_what_windows_tells" says "in line 219, `  after them: error 0, 0 bytes, status 0x10c`"];
 }

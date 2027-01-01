@@ -464,6 +464,17 @@ impl RenameHead {
     pub const NAME_AT: usize = 20;
 }
 record! {
+    /// `FILE_NOTIFY_INFORMATION`: what has happened to something in a folder. Its name follows at once, in UTF-16 and without a zero.
+    pub struct NewsHead {
+        /// Bare: how many bytes it is from here to the next one, or 0.
+        pub next: u32,
+        /// Bare: `FILE_ACTION_ADDED` and so on.
+        pub action: u32,
+        /// Bare: how long the name is, in bytes.
+        pub len: u32,
+    }
+}
+record! {
     /// A time of a file, in units of 100 ns since 1601. 0 and less aren't times, and say what a handle does with one.
     ///
     /// Bare: as a program says it, and as the clock does.

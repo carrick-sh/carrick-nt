@@ -55,6 +55,12 @@ impl NtStatus {
     /// STATUS_FAIL_FAST_EXCEPTION (0xC0000602): a program has ended itself, and nobody was asked.
     pub const STATUS_FAIL_FAST_EXCEPTION: Self = Self(0xC000_0602);
 
+    /// STATUS_NOTIFY_CLEANUP (0x0000010B): the folder's handle has been closed while a read of its news waited.
+    pub const STATUS_NOTIFY_CLEANUP: Self = Self(0x0000_010B);
+
+    /// STATUS_NOTIFY_ENUM_DIR (0x0000010C): something has changed in the folder, and there was no room to say what.
+    pub const STATUS_NOTIFY_ENUM_DIR: Self = Self(0x0000_010C);
+
     /// STATUS_PENDING (0x00000103): It isn't over yet. `STILL_ACTIVE` is the same number.
     pub const STATUS_PENDING: Self = Self(0x0000_0103);
 
