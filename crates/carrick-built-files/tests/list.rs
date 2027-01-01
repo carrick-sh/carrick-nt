@@ -226,7 +226,12 @@ fn a_source_that_changes_is_named() {
     assert_eq!(again, made_of);
     assert_eq!(again.changed(&root), None);
     fs::write(&files[1], "as it is").expect("a change");
-    assert_eq!(again.changed(&root).as_deref(), Some("b.rs"));
+    let changed = again.changed(&root);
+    assert_eq!(
+        changed.as_deref(),
+        Some("b.rs"),
+        "nobody hears that a source is another one"
+    );
     let none: MadeOf = "".parse().expect("no lines");
     assert!(
         none.changed(&root).is_some(),
