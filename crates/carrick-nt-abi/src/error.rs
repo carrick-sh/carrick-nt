@@ -33,6 +33,8 @@ impl Win32Error {
     pub const GEN_FAILURE: Self = Self(31);
     /// ERROR_HANDLE_EOF (38).
     pub const HANDLE_EOF: Self = Self(38);
+    /// ERROR_SHARING_VIOLATION (32): somebody else has the file open, and doesn't share it so.
+    pub const SHARING_VIOLATION: Self = Self(32);
     /// ERROR_NOT_SUPPORTED (50).
     pub const NOT_SUPPORTED: Self = Self(50);
     /// ERROR_BAD_NETPATH (53): there is no such machine.
@@ -263,6 +265,7 @@ impl Win32Error {
             0xc000_000f => 2,      // STATUS_NO_SUCH_FILE
             0xc000_001d => status, // STATUS_ILLEGAL_INSTRUCTION
             0xc000_0035 => 183,    // STATUS_OBJECT_NAME_COLLISION
+            0xc000_003b => 161,    // STATUS_OBJECT_PATH_SYNTAX_BAD
             0xc000_0043 => 32,     // STATUS_SHARING_VIOLATION
             0xc000_0056 => 5,      // STATUS_DELETE_PENDING
             0xc000_007f => 112,    // STATUS_DISK_FULL
@@ -274,6 +277,7 @@ impl Win32Error {
             0xc000_0135 => 126,    // STATUS_DLL_NOT_FOUND
             0xc000_0139 => 127,    // STATUS_ENTRYPOINT_NOT_FOUND
             0xc000_0194 => 1131,   // STATUS_POSSIBLE_DEADLOCK
+            0xc000_0243 => 1224,   // STATUS_USER_MAPPED_FILE
             0xc000_0602 => 1653,   // STATUS_FAIL_FAST_EXCEPTION
             _ => return None,
         }))

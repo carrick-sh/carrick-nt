@@ -51,6 +51,14 @@ impl FileDone {
     }
 }
 impl FileAsked {
+    /// The marks that the file gets if it's new or written over.
+    pub const fn marks(self) -> FileMarks {
+        self.marks
+    }
+    /// Whoever empties a file that has to be there says both marks for every file, and means none ([`written_over`](crate::changes::written_over)).
+    pub(crate) fn leaves_it_hidden(self) -> bool {
+        self.how == Disposition::Overwrite
+    }
     /// It has to be there, and stays as it is.
     pub fn to_open(rights: FileRights, shares: FileShares, options: OpenOptions) -> FileAsked {
         FileAsked {

@@ -250,6 +250,24 @@ impl NtStatus {
     /// STATUS_FILE_CORRUPT_ERROR (0xC0000102): what somebody has stored makes no sense.
     pub const STATUS_FILE_CORRUPT_ERROR: Self = Self(0xC000_0102);
 
+    /// STATUS_DELETE_PENDING (0xC0000056): somebody has said that the file goes, and it's still open.
+    pub const STATUS_DELETE_PENDING: Self = Self(0xC000_0056);
+
+    /// STATUS_NOT_SUPPORTED (0xC00000BB): a flag that nobody knows.
+    pub const STATUS_NOT_SUPPORTED: Self = Self(0xC000_00BB);
+
+    /// STATUS_DIRECTORY_NOT_EMPTY (0xC0000101).
+    pub const STATUS_DIRECTORY_NOT_EMPTY: Self = Self(0xC000_0101);
+
+    /// STATUS_CANNOT_DELETE (0xC0000121): the file is read-only, or a program has it in its memory.
+    pub const STATUS_CANNOT_DELETE: Self = Self(0xC000_0121);
+
+    /// STATUS_FILE_DELETED (0xC0000123): the handle is good, and its name has gone.
+    pub const STATUS_FILE_DELETED: Self = Self(0xC000_0123);
+
+    /// STATUS_USER_MAPPED_FILE (0xC0000243): a program has it in its memory, so it can't be made shorter.
+    pub const STATUS_USER_MAPPED_FILE: Self = Self(0xC000_0243);
+
     /// Creates an `NtStatus` from a raw `u32`.
     #[inline]
     pub const fn from_raw(raw: u32) -> Self {

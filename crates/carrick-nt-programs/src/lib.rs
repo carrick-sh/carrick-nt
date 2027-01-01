@@ -937,6 +937,13 @@ pub const TIME_RULES: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/time_rules",
     kind: Kind::Program,
 };
+/// Opening a file again by its handle, searches with a level and flags, and copies of files; and what the programs about opens, names and deletes have left open, such as which of two mistakes
+/// comes first.
+pub const COPY_RULES: Kept = Kept {
+    file: "copy_rules.exe",
+    package: "crates/carrick-conformance-nt/fixtures/copy_rules",
+    kind: Kind::Program,
+};
 /// The rest of what a program can want of names and addresses where nothing goes over a network: how an address may be written, which service has which port,
 /// and which name and service belong to an address.
 pub const HOST_NAMES: Kept = Kept {
@@ -944,7 +951,8 @@ pub const HOST_NAMES: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/host_names",
     kind: Kind::Program,
 };
-pub const ALL: [Kept; 139] = [
+pub const ALL: [Kept; 140] = [
+    COPY_RULES,
     HOST_NAMES,
     TIME_RULES,
     RENAME_RULES,

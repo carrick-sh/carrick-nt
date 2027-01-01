@@ -1,6 +1,6 @@
 //! Functions that libuv looks for by their names as it starts (`deps/uv/src/win/winapi.c` in Node v26.15.1). It ends the program if one isn't there, and calls none of them then.
 //!
-//! So they are there, and two say of every call that nobody has written it. Windows has more to say (`first_calls.json`).
+//! So they are there, and one says of every call that nobody has written it. Windows has more to say (`first_calls.json`).
 use carrick_nt_abi::NtStatus;
 
 macro_rules! not_written {
@@ -15,6 +15,4 @@ macro_rules! not_written {
 not_written! {
     /// Microsoft Learn: NtDeviceIoControlFile function.
     NtDeviceIoControlFile;
-    /// Microsoft Learn: NtSetInformationFile function.
-    NtSetInformationFile;
 }

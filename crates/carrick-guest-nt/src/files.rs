@@ -19,7 +19,8 @@ use carrick_files::{Asker, Attr, FileEnd, Kind, ListedEnd, Mark, Name, Node, Rea
 use carrick_kernel::Cx;
 use carrick_mem::{AccessError, Pooled, Ref, Space, Sys, Transfer, UserRange};
 use carrick_nt_abi::{
-    FileFacts, FileRights, FolderEntry, IoStatusBlock, Lists, NtHandle, NtStatus, Opens,
+    FileFacts, FileRights, FolderEntry, IoStatusBlock, Lists, NtHandle, NtServiceId, NtStatus,
+    Opens,
     file::{FOLDER, READ_ONLY},
 };
 use carrick_nt_payload::DRIVE;
@@ -34,6 +35,7 @@ use core::{
 };
 
 mod asked;
+mod sets;
 #[cfg(test)]
 mod tests;
 pub(crate) use asked::create;
@@ -734,8 +736,31 @@ fn attributes(of: &Attr) -> u32 {
         READ_ONLY
     }
 }
+type Answers<S> = fn(&mut Cx<'_, S>, &NtThread<S>, &Call) -> Result<(), Early>;
+/// What is said and heard of a file or a folder that is there. A function of its own, because a kernel's stack is short.
+#[inline(never)]
+pub(crate) fn asked<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    call: &Call,
+    which: NtServiceId,
+) -> Result<(), Early>
+where
+    <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
+{
+    let all: [(NtServiceId, Answers<S>); 5] = [
+        (NtServiceId::TellsFacts, tell),
+        (NtServiceId::NtSetInformationFile, sets::sets),
+        (NtServiceId::ListsFolder, list),
+        (NtServiceId::KeepsFolder, keep_folder),
+        (NtServiceId::TellsFolder, tell_folder),
+    ];
+    let its = all.into_iter().find(|(its, _)| *its == which);
+    let (_, answers) = its.ok_or(Early::Unwritten)?;
+    answers(cx, me, call)
+}
 /// All that a program can hear of an open file.
-pub(crate) fn tell<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) -> Result<(), Early> {
+fn tell<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) -> Result<(), Early> {
     let [handle, to, ..] = call.first;
     let file = me.process.file(cx, handle)?;
     let to = probe_writable(cx, to, size_of::<Facts>())?;
@@ -1027,7 +1052,7 @@ fn put_name<S: Sys>(
     }
 }
 /// The next names of a folder, as many as there is room for. Two threads that ask for the same list at the same time may both get a name.
-pub(crate) fn list<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) -> Result<(), Early>
+fn list<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) -> Result<(), Early>
 where
     <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
 {
@@ -1178,11 +1203,7 @@ impl Law for CurrentFolder {
     fn settle<L: Level>(&mut self, _: &mut At<'_, L>) {}
 }
 /// The program goes to another folder. `kernel32` has looked whether it's there, and it can't go away.
-pub(crate) fn keep_folder<S: Sys>(
-    cx: &mut Cx<'_, S>,
-    me: &NtThread<S>,
-    call: &Call,
-) -> Result<(), Early> {
+fn keep_folder<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) -> Result<(), Early> {
     let [from, units, ..] = call.first;
     let len = index_of(units);
     if len > CurrentFolder::LONGEST {
@@ -1203,11 +1224,7 @@ pub(crate) fn keep_folder<S: Sys>(
     Ok(())
 }
 /// Bare: it gives back how many units there are.
-pub(crate) fn tell_folder<S: Sys>(
-    cx: &mut Cx<'_, S>,
-    me: &NtThread<S>,
-    call: &Call,
-) -> Result<(), Early>
+fn tell_folder<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) -> Result<(), Early>
 where
     <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
 {

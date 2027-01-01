@@ -1,5 +1,7 @@
 //! What a program says to `CreateFileW`, and what it hears (`open_rules.json`). A file or a folder is opened as `NtCreateFile` does it, and here is what `CreateFileW` makes of the program's words.
 //! `NUL` has rules of its own.
+//!
+//! [`opens_again`] is `ReOpenFile`, which has a handle where the others have a name (`copy_rules.json`).
 use crate::{FileAsked, FileDone};
 use carrick_nt_abi::{
     Disposition, FileMarks, FileRights, FileShares, OpenOptions, Opens, Win32Error,
@@ -100,23 +102,12 @@ impl Opening {
             How::ThereAndEmptied if self.access & WRITES_ALL == 0 => return Err(refused),
             How::ThereAndEmptied => Disposition::Overwrite,
         };
-        let has = |flag| self.flags & flag != 0;
-        let mut rights = FileRights::of(self.access).with(FileRights::TO_ASK);
-        if wrong!(AWriterMayOpen) {
-            rights = FileRights::TO_READ
-        }
-        let mut options = if has(FOLDERS_TOO) {
+        let kind = if self.flags & FOLDERS_TOO != 0 {
             OpenOptions::FOR_A_BACKUP
         } else {
             OpenOptions::NO_FOLDER
         };
-        if !has(OVERLAPPED) {
-            options = options.with(OpenOptions::WAITS)
-        }
-        if has(GOES_AT_THE_END) {
-            rights = rights.with(FileRights::DELETE);
-            options = options.with(OpenOptions::GOES_WITH_ITS_HANDLE)
-        }
+        let (rights, options) = by_flags(self.access, kind, self.flags);
         let mut marks = FileMarks::of(self.flags & MARKS);
         if self.how == How::ThereAndEmptied {
             // The file keeps its marks, and nobody has to say them again. `NtCreateFile` would want that.
@@ -169,4 +160,43 @@ impl Opening {
             How::There | How::New | How::Emptied | How::ThereOrNew => Ok(Win32Error::NONE),
         }
     }
+}
+/// What the handle shall be good for, and how it's opened.
+///
+/// Bare: as the program has said them.
+fn by_flags(access: u32, kind: OpenOptions, flags: u32) -> (FileRights, OpenOptions) {
+    let mut rights = FileRights::of(access).with(FileRights::TO_ASK);
+    if wrong!(AWriterMayOpen) {
+        rights = FileRights::TO_READ
+    }
+    let mut options = kind;
+    if flags & OVERLAPPED == 0 {
+        options = options.with(OpenOptions::WAITS)
+    }
+    if flags & GOES_AT_THE_END != 0 {
+        rights = rights.with(FileRights::DELETE);
+        options = options.with(OpenOptions::GOES_WITH_ITS_HANDLE)
+    }
+    (rights, options)
+}
+/// `ReOpenFile`: one more open of what a handle is for. What the first handle may do says nothing about the second one, and neither does a name that goes or has gone.
+///
+/// It's for files only. A folder is refused also with the flag that lets `CreateFileW` open one. Marks are refused, and so are two flags (`copy_rules.json`).
+///
+/// Bare: three arguments of the call.
+pub fn opens_again(rights: u32, shares: u32, flags: u32) -> Result<FileAsked, Win32Error> {
+    /// All from `FILE_FLAG_OPEN_REPARSE_POINT` on, but for 0x0040_0000. So `FILE_FLAG_OPEN_NO_RECALL` isn't among them.
+    const KNOWN: u32 = 0xffa0_0000;
+    let refused = Win32Error::INVALID_PARAMETER;
+    if flags & !KNOWN != 0 {
+        return Err(refused);
+    }
+    let shares = FileShares::of(shares).ok_or(refused)?;
+    let kind = if wrong!(AFolderOpensAgain) {
+        OpenOptions::FOR_A_BACKUP
+    } else {
+        OpenOptions::NO_FOLDER
+    };
+    let (rights, options) = by_flags(rights, kind, flags);
+    Ok(FileAsked::to_open(rights, shares, options))
 }

@@ -645,4 +645,36 @@ carrick_wire::mistakes! {
     NobodyHearsOfShares => ["carrick-nt-user a_file_is_shared_as_the_program_says" says "shared with nobody"];
     /// A name with a star is looked for, and the program hears that it isn't there.
     AStarIsALetter => ["carrick-nt-user a_name_has_no_star_and_no_points" says "a star"];
+    /// A folder gets another name while somebody has a file in it open, and that file's path is wrong.
+    AFolderMovesWithAnOpenFileInIt => ["carrick-nt-user renames::names_change_as_on_windows" says "in line 351, `  MoveFileExW: 5;"];
+    /// A file is replaced in the old way, and somebody has it open by that name.
+    WhoeverHasTheNameOpenIsNobody => ["carrick-nt-user renames::names_change_as_on_windows" says "in line 252, `  MoveFileExW replaces: 5;"];
+    /// Somebody only asks for a file's marks, and it can't be replaced at once.
+    WhoeverOnlyLooksHoldsTheName => ["carrick-nt-user renames::names_change_as_on_windows" says "in line 261, `  class 65 posix replaces: 0x0;"];
+    /// A folder shall take the name of a read-only file, and the program hears of the mark and not of the kind.
+    TheMarkComesBeforeTheKind => ["carrick-nt-user renames::names_change_as_on_windows" says "in line 149, `  class 65 posix replaces: 0xc0000103;"];
+    /// A name shall go at once, and stays until the last handle of the file is closed.
+    ANameWaitsForEverybody => ["carrick-nt-user deletes::names_go_as_on_windows" says "in line 4, `  then: in the list false,"];
+    /// A file goes with its last handle, and some program has it in its memory.
+    AFileInMemoryGoesLater => ["carrick-nt-user times::times_marks_and_lengths_change_as_on_windows" says "in line 399, `  a delete with class 13: 3221225761,"];
+    /// A write of no bytes changes the times of a file.
+    AWriteOfNothingCounts => ["carrick-nt-user times::times_marks_and_lengths_change_as_on_windows" says "in line 28, `write 0 bytes: 0"];
+    /// A program says -1 for a time, and its next write changes that.
+    AHandleKeepsNoTime => ["carrick-nt-user times::times_marks_and_lengths_change_as_on_windows" says "in line 152, `  it reads 0 and writes 0:"];
+    /// `ReOpenFile` opens a folder.
+    AFolderOpensAgain => ["carrick-nt-user copies::a_handle_opens_its_file_again_as_on_windows" says "`a folder: 5, for a backup 5"];
+    /// Whoever copies a file lets others write to it meanwhile, and so the file can become its own copy.
+    ACopyLetsOthersWrite => ["carrick-nt-user copies::a_copy_is_made_and_refused_as_on_windows" says "onto itself 32, and only a new one 80`"];
+    /// A handle says that a name goes at once, and then that it goes, and the name doesn't wait for the others.
+    AnEarlierWordCounts => ["carrick-nt-user copies::a_handles_last_word_counts_as_on_windows" says "in line 5, `  at once, and by class 13 that it stays"];
+    /// A file is emptied by a handle that only reads, beside somebody who reads it and lets nobody write.
+    WhoeverEmptiesAsksNobody => ["carrick-nt-user copies::what_others_have_open_counts_as_on_windows" says "`  and shares no writing: 32; one is 5 bytes"];
+    /// A file is opened so that it goes with its handle, becomes read-only meanwhile, and stays.
+    AMarkHoldsAFileThatGoes => ["carrick-nt-user copies::a_handles_last_word_counts_as_on_windows" says "`  it becomes read-only meanwhile: 0, and it's not in the list (2)`"];
+    /// A new name has an odd length and a flag that nobody has, and the program hears of the flag.
+    AFlagComesBeforeTheLength => ["carrick-nt-user copies::two_mistakes_have_the_order_of_windows" says "`  that flag and an odd length: 0xc0000022, 0xc000000d`"];
+    /// A handle that may only read gives its file another name.
+    AnyHandleSetsAll => ["carrick-nt-user renames::names_change_as_on_windows" says "in line 585, `the handle may read: 0xc0000022"];
+    /// A file is made shorter while some program has the end of it in its memory.
+    AFileInMemoryIsCut => ["carrick-nt-user times::times_marks_and_lengths_change_as_on_windows" says "in line 365, `  SetEndOfFile 5000: 1224,"];
 }

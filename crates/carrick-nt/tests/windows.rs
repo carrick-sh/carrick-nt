@@ -224,10 +224,6 @@ const STARTS_DIFFER: Exceptions = &[
         "NtDeviceIoControlFile, no file: 0xc0000008 ",
     ],
     [
-        "NtSetInformationFile, no file, no class: 0xc0000002 ",
-        "NtSetInformationFile, no file, no class: 0xc0000003 ",
-    ],
-    [
         "NtQueryInformationProcess, no process, no class: 0xc0000002 ",
         "NtQueryInformationProcess, no process, no class: 0xc0000003 ",
     ],

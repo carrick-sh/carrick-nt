@@ -207,6 +207,30 @@ unsafe extern "system" fn NtCreateFile(
         service = const NtServiceId::NtCreateFile.as_u32(),
     );
 }
+/// Issues Carrick NT syscall 97 (`NtSetInformationFile`). Our `kernel32` sets by it all that it sets by a handle, and so does Go's `os.Root` (`internal/syscall/windows/at_windows.go`, Go 1.27.5).
+///
+/// Citations:
+/// - Microsoft Learn: NtSetInformationFile function
+///
+/// # Safety
+/// The kernel looks at all places itself.
+#[no_mangle]
+#[unsafe(naked)]
+unsafe extern "system" fn NtSetInformationFile(
+    _file: NtHandle,
+    _block: *mut IoStatusBlock,
+    _what: GuestVa,
+    _len: u32,
+    _class: u32,
+) -> NtStatus {
+    core::arch::naked_asm!(
+        "mov r10, rcx",
+        "mov eax, {service}",
+        "syscall",
+        "ret",
+        service = const NtServiceId::NtSetInformationFile.as_u32(),
+    );
+}
 /// `NtCreateFile` for something that is there. Windows gave the same answers to both (`open_rules.json`).
 ///
 /// Citations:
