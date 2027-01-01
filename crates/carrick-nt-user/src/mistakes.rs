@@ -680,9 +680,9 @@ carrick_wire::mistakes! {
     /// A handle that may only append writes where it is, or where the program says.
     AnAppendGoesWhereItSays => ["carrick-nt-user writes::bytes_go_where_they_go_on_windows" says "in line 2, `  a write: 1 error 777 count 3, it's at 8"];
     /// A handle that may write anywhere writes at the end, because it may append too.
-    WhoeverMayAppendAlwaysDoes => ["carrick-nt-user writes::bytes_go_where_they_go_on_windows" says "in line 31, `  a write: 1 error 777 count 2, it's at 4"];
-    /// A program writes no bytes far behind the end, and the file is longer.
-    NothingIsWrittenSomewhere => ["carrick-nt-user writes::bytes_go_where_they_go_on_windows" says "`  its length then: 1 error 777, 5"];
+    WhoeverMayAppendAlwaysDoes => ["carrick-nt-user writes::bytes_go_where_they_go_on_windows" says "in line 8, `  somebody else writes at 20: 1 error 777 count 2, it's at 22"];
+    /// A program writes no bytes, and that moves the handle or makes the file longer.
+    NothingIsWrittenSomewhere => ["carrick-nt-user writes::bytes_go_where_they_go_on_windows" says "in line 15, `  a write of 0 bytes then: 1 error 777 count 0, it's at 50"];
     /// Half of a program's bytes aren't there, and it hears that the write went well.
     SomeBytesAreEnough => ["carrick-nt-user writes::bytes_go_where_they_go_on_windows" says "`a write of 4 from a page that isn't there: 0 error 1784"];
     /// A handle that may only read flushes the file.
