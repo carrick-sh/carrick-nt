@@ -1,9 +1,9 @@
-//! What changes a file, its name or its times. No file can change yet, so each good call ends with error 5. What is wrong with a call comes before that, as on Windows.
+//! What changes a file, its name or its times. Only its length can change yet, so each good call for the rest ends with error 5. What is wrong with a call comes before that, as on Windows.
 //!
 //! What may take which name is in `carrick_nt_user::changes`, where it can be tested. Here are the calls.
 use crate::{
-    files::{done, facts_by_name, facts_of, open, yes},
-    taken,
+    files::{done, facts_by_name, facts_of, open, place_of, yes},
+    taken, NtReadFile, NtWriteFile,
 };
 use carrick_nt_abi::{
     file::FOLDER, BasicInfo, FileFacts, FileMarks, FileTime, GuestVa, IoStatusBlock, NtHandle,
@@ -67,6 +67,23 @@ pub unsafe extern "system" fn SetFileInformationByHandle(
         _ => return yes(Err(Win32Error::INVALID_PARAMETER)),
     };
     yes(sets(file, class, what, len))
+}
+/// Makes a file end where the handle is, shorter or longer.
+///
+/// Who calls it: programs in C. Node and Go say the length themselves (`NtSetInformationFile` and `SetFileInformationByHandle`).
+///
+/// Citations:
+/// - Microsoft Learn: SetEndOfFile function
+///
+/// # Safety
+/// It touches nothing of the program's.
+#[no_mangle]
+pub unsafe extern "system" fn SetEndOfFile(file: NtHandle) -> i32 {
+    let len = place_of(file);
+    yes(len.and_then(|len| {
+        let what = GuestVa::new((&raw const len) as u64);
+        sets(file, 20, what, size_of::<u64>() as u32)
+    }))
 }
 /// Sets those times for which it gets one, and leaves the others.
 ///
@@ -156,7 +173,7 @@ pub unsafe extern "system" fn MoveFileExW(from: *const u16, to: *const u16, flag
     })();
     yes(moved)
 }
-/// Copies a file. Nobody can write to one yet, so it says what is wrong with the first name, then with the second one, and then that nobody can.
+/// Copies a file: its bytes and its marks. It says what is wrong with the first name, and then with the second one.
 ///
 /// Who calls it: libuv, for `fs.copyFile` (`fs__copyfile` in `deps/uv/src/win/fs.c` in Node v26.15.1).
 ///
@@ -184,11 +201,39 @@ unsafe fn is_copied(from: *const u16, to: *const u16, how: Copies) -> Result<(),
         let (opening, asked) = how.onto(FileMarks::of(facts.attributes))?;
         open(to, asked).map_err(|why| opening.is_refused(why))
     });
+    let (second, _) = match second {
+        Ok(second) => second,
+        Err(why) => {
+            done(carrick_close(first))?;
+            return Err(why);
+        }
+    };
+    let copied = all_goes(first, second);
     done(carrick_close(first))?;
-    let (second, _) = second?;
-    // The kernel gives nobody a handle to write to a file (`FileAsked::only_reads`).
     done(carrick_close(second))?;
-    Err(Win32Error::INVALID_FUNCTION)
+    copied
+}
+/// From where the one handle is to its end, to where the other one is.
+unsafe fn all_goes(from: NtHandle, to: NtHandle) -> Result<(), Win32Error> {
+    // It lies on the program's stack, and a page more would need a look at each page of that.
+    let mut some = [0u8; 2_048];
+    let (nobody, none, key) = (NtHandle::NULL, GuestVa::NULL, core::ptr::null());
+    loop {
+        let mut block = IoStatusBlock::default();
+        let (at, len) = (some.as_mut_ptr(), some.len() as u32);
+        let status = NtReadFile(from, nobody, none, none, &mut block, at, len, none, key);
+        if status == NtStatus::STATUS_END_OF_FILE {
+            return Ok(());
+        }
+        done(status)?;
+        let came = block.information as u32;
+        let status = NtWriteFile(to, nobody, none, none, &mut block, at, came, none, key);
+        done(status)?;
+        if block.information != u64::from(came) {
+            // Only a full disk takes a part.
+            return Err(Win32Error::DISK_FULL);
+        }
+    }
 }
 /// Gives a file one more name.
 ///

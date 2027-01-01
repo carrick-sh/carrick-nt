@@ -9,6 +9,7 @@
 use crate::{
     budget::{Amount, Taken},
     door::{Early, not_copied},
+    files,
     going_on::{
         Record,
         ours::{AllGoing, Whose, cancel as cancel_operations},
@@ -556,7 +557,7 @@ fn writes_on<S: Sys>(
 
 /// `FlushFileBuffers`: until the other side has read all that is in the pipe. It has the writers' turn meanwhile.
 ///
-/// Microsoft's page asks for the right to write. Files here can only be read. For whatever else has bytes nobody has written it.
+/// Microsoft's page asks for the right to write. A [file](files::flush) has rules of its own. For whatever else has bytes nobody has written it.
 pub(crate) fn flush<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) -> Result<(), Early>
 where
     <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
@@ -568,7 +569,8 @@ where
         Object::WriteEnd(end) => end.clone(),
         Object::Named(its) if its.listens(&mut cx.at) => return Err(Early::Unwritten),
         Object::Named(its) => its.writes().ok_or(NtStatus::STATUS_ACCESS_DENIED)?.clone(),
-        Object::ReadEnd(_) | Object::File(_) => return Err(NtStatus::STATUS_ACCESS_DENIED.into()),
+        Object::File(file) => return files::flush(cx, me, file),
+        Object::ReadEnd(_) => return Err(NtStatus::STATUS_ACCESS_DENIED.into()),
         Object::Input(_) | Object::Output(_) | Object::Nothing(_) => {
             return Err(NtStatus::STATUS_INVALID_DEVICE_REQUEST.into());
         }
@@ -576,6 +578,7 @@ where
         | Object::Process(..)
         | Object::Thread(..)
         | Object::Port(_)
+        | Object::Socket(_)
         | Object::Job(_) => return Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH.into()),
     };
     // This call keeps the end, and not the whole side. So the last handle of the side can go meanwhile.
@@ -729,6 +732,7 @@ impl<S: Sys> Ends<S> {
             | Object::Process(..)
             | Object::Thread(..)
             | Object::Port(_)
+            | Object::Socket(_)
             | Object::Job(_)
             | Object::File(_)
             | Object::Nothing(_) => (None, None),
@@ -780,6 +784,7 @@ where
         | Object::Process(..)
         | Object::Thread(..)
         | Object::Port(_)
+        | Object::Socket(_)
         | Object::Job(_) => {
             return Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH.into());
         }
@@ -823,6 +828,7 @@ fn cancels_what_goes_on<S: Sys>(
         | Object::Process(..)
         | Object::Thread(..)
         | Object::Port(_)
+        | Object::Socket(_)
         | Object::Job(_) => {
             return Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH.into());
         }

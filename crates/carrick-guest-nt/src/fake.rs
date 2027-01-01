@@ -63,7 +63,7 @@ impl Middle {
         let now = self.1.wait_while(now, |now| *now != for_);
         drop(now.expect("nobody failed"))
     }
-    fn is_reached(&self) {
+    pub(crate) fn is_reached(&self) {
         let is_next = *self.0.lock().expect("nobody failed") == Held::Next;
         if is_next {
             self.becomes(Held::IsThere);

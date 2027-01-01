@@ -1,6 +1,6 @@
 //! Who has which file open, and what each of them shares: one table for each container (`open_rules.json`).
 //!
-//! **Only two things can be done with it: [`enters`](Session::enters) and [`leaves`](Session::leaves).** The look at the others and the entry are one hold, and nothing here only looks, so nobody
+//! **Only three things can be done with it: [`enters`](Session::enters), [`leaves`](Session::leaves) and, between the two, [`has_emptied`](Session::has_emptied).** The look at the others and the entry are one hold, and nothing here only looks, so nobody
 //! comes in between. The rule itself is [`Openers`]. It doesn't know where its counts lie, so they can move into the file's own record as soon as the core has one.
 //!
 //! **An open counts once, however many handles it has.** It counts those itself ([`File`](crate::files::File)), and leaves with the last one. A file is in the table for exactly as long as an open
@@ -108,6 +108,28 @@ impl<S: Sys> Session<S> {
         let _gone = self.opens.with(at, |all, _| {
             let its = all.0.get_mut(&file)?;
             its.leaves(claim);
+            let is_empty = its.is_empty();
+            is_empty.then(|| all.0.take(&file)).flatten()
+        });
+    }
+}
+impl<S: Sys> Session<S> {
+    /// An open that empties its file has done that. It wrote for as long as it took, and from now on it's there for what its program has asked for. That is no more than before, so nobody can
+    /// stand in its way.
+    pub(crate) fn has_emptied<H: Level>(
+        &self,
+        at: &mut At<'_, H>,
+        file: Which,
+        claims: (Claim, Option<Claim>),
+    ) {
+        let (before, now) = claims;
+        let _gone = self.opens.with(at, |all, _| {
+            let its = all.0.get_mut(&file)?;
+            its.leaves(before);
+            if let Some(now) = now {
+                let fits = its.enters(now).is_ok();
+                check(fits, "an open claims more than before")
+            }
             let is_empty = its.is_empty();
             is_empty.then(|| all.0.take(&file)).flatten()
         });

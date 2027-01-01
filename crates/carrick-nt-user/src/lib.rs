@@ -126,7 +126,10 @@ pub use small::{
     After, Alone, Awake, Begins, Chain, Condition, Flags, Holds, Naps, Once, Patience, Shares,
     SmallLock, Wakes,
 };
-pub use sockets::{HasBegun, gives_name, limits, socket_function, speaks, why_no_socket};
+pub use sockets::{
+    HasBegun, OptionId, Sockets, WantsSocket, gives_name, limits, lists_streams, protocol_record,
+    socket_function, speaks, takes_flags, why_no_socket,
+};
 pub use start::{
     Attribute, AttributesHead, HandlesAt, Inherits, LONGEST_ENVIRONMENT, LONGEST_LINE, Line,
     SecurityAttributes, Standard, StartFlags, StartupInfo, environment_len,

@@ -357,6 +357,32 @@ fn a_program_starts_and_ends_another() {
         nothing_is_left(machine);
     })
 }
+// It writes to one page after the other, for ever.
+code!(takes_all, "2: mov [rcx], rcx", "add rcx, 0x1000", "jmp 2b");
+/// The new program may have twice as many pages as the machine has, and writes to each. So there comes one for which there is no memory, and our kernel ends the program. That's no good end, and its maker
+/// hears so, from the program and from its thread. Nobody has asked Windows, and the number is ours.
+#[test]
+fn a_program_without_memory_has_not_ended_well() {
+    alone(|| {
+        const MEMORY: u64 = 64 << 20;
+        let machine = machine_with(2, MEMORY);
+        let pages = usize::try_from(2 * MEMORY).expect("a length") / PAGE;
+        let list = list_with_room(takes_all(), &[], Vec::new(), pages);
+        let all = [
+            starts(),
+            waits_for(FIRST),
+            asks(NtServiceId::TellsProcess, [FIRST]),
+            asks(NtServiceId::TellsThread, [SECOND]),
+        ];
+        let its = found(&all, run(&machine, with_a_list(&all, &list)));
+        assert_eq!(its.end, DONE, "its maker goes on");
+        expect(&its, &[(GOOD_CALL, "it goes well"); 4]);
+        let no_memory = u64::from(NtStatus::STATUS_NO_MEMORY.as_u32());
+        assert_eq!(its.more[2][0], no_memory, "the program's code");
+        assert_eq!(its.more[3][0], no_memory, "its thread's code");
+        nothing_is_left(machine);
+    })
+}
 /// It's loaded, and takes no step until somebody lets its first thread go (`start_rules.json`: "CREATE_SUSPENDED"). It can also be ended before.
 #[test]
 fn a_program_can_come_suspended() {

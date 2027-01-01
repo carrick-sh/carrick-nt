@@ -18,6 +18,8 @@ carrick_wire::mistakes! {
     EveryHandleIsTheOutput => ["carrick-nt a_bad_handle_or_address_is_refused" says "a handle that nobody has"];
     /// A program that made a mistake ends with 0.
     AFaultHasNoCode => ["carrick-nt a_fault_ends_it_with_its_code" says "it doesn't say what happened"];
+    /// Our kernel has ended a program because there was no memory, and its maker hears 0.
+    AnyEndCanBeAGoodOne => ["carrick-nt a_program_without_memory_has_not_ended_well" says "the program's code", "carrick-guest-nt nt::tests::only_a_program_says_that_it_ended_well" says "it looks like a good end"];
     /// A program's stack has no room for what has happened, and the program ends as if that were its mistake.
     ALostStackHidesTheReason => ["carrick-nt without_a_stack_it_ends_with_the_last_code" says "another code"];
     /// `int3` is one byte, the CPU is behind it, and the program hears that the failed instruction is there.
@@ -334,6 +336,10 @@ carrick_wire::mistakes! {
     ALongReadIsOneStep => ["carrick-guest-nt files::tests::a_long_read_can_be_left" says "all bytes have come, and nobody wants them"];
     /// A read looks where it begins, and moves that place only afterwards. Another thread gets the same bytes meanwhile.
     APlaceIsReadAndThenMoved => ["carrick-nt two_threads_read_one_file" says "some bytes came twice, or never"];
+    /// How long a file is when somebody opens it, it stays for this handle. What others write behind that never comes.
+    AFileStaysAsLongAsItWas => ["carrick-guest-nt files::made::tests::a_read_finds_what_is_there_by_then" says "somebody has written since it was opened"];
+    /// A file gets shorter in the middle of a read, and the program hears that all has come.
+    AShortReadIsAWholeOne => ["carrick-guest-nt files::made::tests::a_read_finds_what_is_there_by_then" says "somebody has made it shorter meanwhile"];
     /// A read finds out only as it copies that the program has no place for the bytes. They're lost for the next one.
     AWrongBufferTakesBytes => ["carrick-nt a_wrong_read_moves_nothing" says "the first two"];
     /// A folder on the way isn't there, and the program hears that the file isn't.
@@ -726,8 +732,42 @@ carrick_wire::mistakes! {
     AFolderGoesWithoutAThread => ["carrick-nt nobody_comes_between_a_new_file_and_its_maker" says "no thread is behind it"];
     /// Nobody counts the files in a folder in memory.
     AFolderInMemoryHasNoEnd => ["carrick-nt a_full_folder_takes_no_more" says "one more"];
+    /// Nobody counts the bytes in a folder in memory.
+    BytesInMemoryHaveNoEnd => ["carrick-nt a_full_disk_takes_what_has_room" says "two of three pages"];
+    /// A handle stays where it is, however much it writes.
+    AWriteMovesNoHandle => ["carrick-nt what_is_written_is_there" says "all of it"];
+    /// A program hears of its end as it gives a page to its write. What came before is in the file, and the handle stays before that. So whoever else has it writes over those bytes.
+    WhoeverEndsMovesNoHandle => ["carrick-guest-nt files::made::tests::a_write_that_ends_at_its_own_bytes_leaves_the_place_behind_them" says "two pages were in, and this one is behind them"];
+    /// Nobody looks at a program's bytes before a write. Those that are there go in.
+    AWriteTakesWhatIsThere => ["carrick-nt half_a_buffer_changes_no_file" says "as before"];
+    /// A program opens a file to read it, and empties it with that. It counts as a reader meanwhile, so nobody hears that somebody writes.
+    WhoeverEmptiesOnlyReads => ["carrick-nt who_empties_a_file_writes_to_it" says "and shares no writing"];
+    /// A program ends before the file is empty that it has opened for that. The file counts as open for good.
+    AFileThatStaysFullStaysOpen => ["carrick-guest-nt files::made::tests::a_file_that_isnt_emptied_is_closed" says "nobody has it open any more"];
+    /// A write looks where the handle is, writes, and moves the handle after that. Another thread writes to the same place meanwhile.
+    APlaceIsReadAndThenWritten => ["carrick-nt files_are_written_as_on_windows_by_two_cpus" says "isn't as on Windows"];
     /// A new file has none of the marks that its maker says.
     ANewFileForgetsItsMarks => ["carrick-nt a_new_file_has_the_marks_that_somebody_says" says "read-only"];
     /// A new file is there, and its maker has it open only in a hold after that.
     ANewFileIsOpenLater => ["carrick-nt nobody_comes_between_a_new_file_and_its_maker" says "somebody has the file before its maker"];
+    /// A socket is closed in the middle of its bind, and the port stays taken for ever.
+    NobodyLooksForAClose => [
+        "carrick-guest-nt sockets::model::a_close_in_the_middle_of_a_bind" says "a closed socket has a port",
+        "carrick-guest-nt sockets::tests::a_close_while_the_port_is_taken" says "a closed socket is bound"];
+    /// Two threads bind one socket, and it has two addresses.
+    NobodyHasTheTurnOfABind => ["carrick-guest-nt sockets::model::two_binds_of_one_socket" says "a socket has two addresses"];
+    /// A program closes one of two handles of a server, and somebody else gets the port.
+    TheFirstCloseFreesAPort => [
+        "carrick-guest-nt sockets::model::a_copy_keeps_the_port" says "the other handle is there",
+        "carrick-nt a_port_is_taken_until_the_last_handle_goes" says "a socket with an address has a claim"];
+    /// A program is ended, and nobody gets its port for as long as others run.
+    AnEndedProgramKeepsItsPorts => ["carrick-nt an_ended_program_has_no_port" says "a socket has gone, and still has a port"];
+    /// A function that is only for sockets closes a file.
+    ASocketsCloseTakesAnything => ["carrick-nt what_sockets_refuse" says "an event is closed as a socket"];
+    /// A server wants its port alone and together with others, and nobody says that it can't have both.
+    ASocketHasTwoWishes => ["carrick-nt what_sockets_refuse" says "and together"];
+    /// A program makes sockets without end, and none of them counts.
+    ASocketCountsForNobody => ["carrick-nt each_kind_of_record_has_a_limit" says "so many sockets fit"];
+    /// The same for ports.
+    ATakenPortCountsForNobody => ["carrick-nt a_taken_port_counts_too" says "so many bound sockets fit"];
 }

@@ -109,6 +109,9 @@ impl NtStatus {
     /// STATUS_NO_MORE_ENTRIES (0x8000001A): There is no next one.
     pub const STATUS_NO_MORE_ENTRIES: Self = Self(0x8000_001A);
 
+    /// STATUS_QUOTA_EXCEEDED (0xC0000044): there are as many as there may be.
+    pub const STATUS_QUOTA_EXCEEDED: Self = Self(0xC000_0044);
+
     /// STATUS_INSUFFICIENT_RESOURCES (0xC000009A): The kernel has no room for it.
     pub const STATUS_INSUFFICIENT_RESOURCES: Self = Self(0xC000_009A);
 

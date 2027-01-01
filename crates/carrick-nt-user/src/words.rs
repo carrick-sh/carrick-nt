@@ -14,6 +14,7 @@ fn words(of: Win32Error) -> Option<&'static str> {
             "Somebody else has the file open, and doesn't share it so."
         }
         Win32Error::BAD_NETPATH => "There is no such machine.",
+        Win32Error::DISK_FULL => "There is no more room for files.",
         Win32Error::FILE_EXISTS => "There is a file with this name already.",
         Win32Error::NEGATIVE_SEEK => "That is before the file's beginning.",
         Win32Error::DIRECTORY => "That isn't a folder.",
@@ -68,6 +69,10 @@ fn words(of: Win32Error) -> Option<&'static str> {
         Win32Error::SOCKETS_NOT_BEGUN => "The program hasn't begun with sockets yet.",
         Win32Error::SOCKETS_INVALID => "What the program wants of sockets doesn't go together.",
         Win32Error::SOCKETS_NO_KIND => "There are no sockets of this kind.",
+        Win32Error::SOCKETS_NO_OPTION => "Nobody knows this option of a socket.",
+        Win32Error::SOCKETS_NO_PROTOCOL => "There are no sockets with this protocol.",
+        Win32Error::SOCKETS_UNWRITTEN => "The socket can't do that.",
+        Win32Error::SOCKETS_NO_ROOM => "There is no room for it, or no port is left.",
         Win32Error::NO_SUCH_SERVICE => "Nobody knows this service.",
         Win32Error::NO_SUCH_HOST => "No machine with this name is known.",
         Win32Error::NAMES_REFUSED => "A name can't be looked for in this way.",

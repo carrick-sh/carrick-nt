@@ -988,8 +988,22 @@ pub const STARTS_ONE: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/starts_one",
     kind: Kind::Program,
 };
-pub const ALL: [Kept; 146] = [
+/// What a program hears if its job has no room for another program, and if there is no memory for another thread.
+pub const FULL_JOB: Kept = Kept {
+    file: "full_job.exe",
+    package: "crates/carrick-conformance-nt/fixtures/full_job",
+    kind: Kind::Program,
+};
+/// A TCP socket before anybody connects: kinds, options, lengths, addresses, and the list of protocols.
+pub const SOCKET_OPTIONS: Kept = Kept {
+    file: "socket_options.exe",
+    package: "crates/carrick-conformance-nt/fixtures/socket_options",
+    kind: Kind::Program,
+};
+pub const ALL: [Kept; 148] = [
     STARTS_ONE,
+    FULL_JOB,
+    SOCKET_OPTIONS,
     READS_IN_LINE,
     OTHER_FILES,
     FOLDER_CHANGES,

@@ -16,13 +16,13 @@ use carrick_conformance_nt::{
         ODD_UNWINDS, ONE_AT_A_TIME, OWN_CODE, PIPE_EDGES, PIPE_HANDLES, PIPE_OPERATIONS,
         PIPE_RULES, PIPES_AND_WORDS, READS_IN_LINE, RETURNS, RUNTIME_CALLS, RUST_ASKS, RUST_NAMES,
         SECTION_WAITS, SLOT_ENDS, SLOT_EXITS, SLOT_FREES, SLOT_LEAVES, SLOT_OTHERS, SLOT_SETS,
-        SMALL_ANSWERS, START_INFO, START_STATE, STEP_EDGES, TEXT_FLAGS, TEXT_RULES, THREAD_RULES,
-        THREAD_STOPS, TIMER_RULES, TLS_RULES, UNWINDING, WAITS_CALLED, WHAT_FOLLOWS, WIDE_EXIT,
-        WINSOCK_START, WRITE_EDGES, WRITE_PARTIAL, WRITE_TO_PIPES, root,
+        SMALL_ANSWERS, SOCKET_OPTIONS, START_INFO, START_STATE, STEP_EDGES, TEXT_FLAGS, TEXT_RULES,
+        THREAD_RULES, THREAD_STOPS, TIMER_RULES, TLS_RULES, UNWINDING, WAITS_CALLED, WHAT_FOLLOWS,
+        WIDE_EXIT, WINSOCK_START, WRITE_EDGES, WRITE_PARTIAL, WRITE_RULES, WRITE_TO_PIPES, root,
     },
     receipt::OracleReceipt,
 };
-use carrick_nt::{Folder, IfMissing, Parameters, Program};
+use carrick_nt::{Folder, IfMissing, Parameters, Program, Room};
 use common::*;
 use std::io::Read;
 
@@ -234,10 +234,6 @@ const STARTS_DIFFER: Exceptions = &[
     [
         "RtlUnwindEx: ntdll false kernel32 true the same place false\r\n",
         "RtlUnwindEx: ntdll true kernel32 true the same place true\r\n",
-    ],
-    [
-        "a socket of no kind: none true error 10047, 10047\r\n",
-        "a socket of no kind: none true error 10044, 10044\r\n",
     ],
 ];
 /// Names that are long or odd, and a wait for all of several objects.
@@ -633,6 +629,17 @@ fn in_part_but_for(
     counts: Counts,
     exceptions: Exceptions,
 ) {
+    in_part_on(1, what, (name, how), (variables, files), counts, exceptions)
+}
+/// On a machine with so many CPUs.
+fn in_part_on(
+    cpus: u32,
+    what: &'static Kept,
+    (name, how): (&'static str, How),
+    (variables, files): (&'static [(&str, &str)], Folder),
+    counts: Counts,
+    exceptions: Exceptions,
+) {
     alone(move || {
         let mut receipt = recorded(name);
         let its = receipt.decode_stdout().expect("what Windows wrote");
@@ -643,7 +650,7 @@ fn in_part_but_for(
                 receipt.execution.exit_code = ours;
             }
         }
-        let machine = machine(1);
+        let machine = machine(cpus);
         let program = Program::with_files(&what.read(), &files).expect("it can start");
         let told = Parameters {
             path: format!(r"C:\app\{}", what.file),
@@ -896,6 +903,54 @@ fn sockets_begin_as_on_windows() {
 fn nul_is_as_on_windows() {
     let counts: Counts = |line| !line.starts_with("overlapped:");
     differs(&NULL_DEVICE, "null_device", counts, NUL_DIFFERS)
+}
+/// If a part of a write's bytes isn't there, Windows has changed what lies before the file's end by then, and nobody promises how much of it. Here nothing changes.
+///
+/// Nothing can be deleted yet, so the folder that the program has made for itself stays.
+const WRITES_DIFFER: Exceptions = &[
+    [
+        "    2 times `l`\r\n    1 times `o`\r\n",
+        "    3 times `b`\r\n",
+    ],
+    [
+        "    2 times `l`\r\n    1 times `o`\r\n",
+        "    3 times `b`\r\n",
+    ],
+    [
+        "    2 times `l`\r\n    1 times `o`\r\n",
+        "    3 times `b`\r\n",
+    ],
+    [
+        "    10000 times `a`\r\n",
+        "    4928 times `b`\r\n    5072 times `a`\r\n",
+    ],
+    ["the folder goes: false\r\n", "the folder goes: true\r\n"],
+];
+/// What is written where, by one thread and by two, and where the handle is then. The program makes a folder of its own, and that is in the one in memory.
+fn writes_its_files_on(cpus: u32) {
+    let mut files = Folder::default();
+    let room = Room {
+        files: 20.try_into().expect("room for some"),
+        bytes: 16 << 20,
+    };
+    files.in_memory(room).expect("nobody else is called so");
+    in_part_on(
+        cpus,
+        &WRITE_RULES,
+        ("write_rules", How::Exited),
+        (&[("TEMP", r"C:\t"), ("TMP", r"C:\t")], files),
+        ALL_OF_THEM,
+        WRITES_DIFFER,
+    )
+}
+#[test]
+fn files_are_written_as_on_windows() {
+    writes_its_files_on(1)
+}
+/// Two threads of the program write with one handle at the same time.
+#[test]
+fn files_are_written_as_on_windows_by_two_cpus() {
+    writes_its_files_on(2)
 }
 /// In such a function nobody gets a new thread, whoever has just begun to end keeps the program's code, and `TerminateProcess` has the last word.
 ///
@@ -2242,6 +2297,44 @@ fn says_so_on(cpus: u32, what: &'static Kept, word: &str, theirs: Vec<u8>) {
     assert_eq!(ours, theirs, "it isn't as on Windows");
     assert_eq!((its.end.how, its.end.code), (How::Exited, 0));
     nothing_is_left(machine);
+}
+/// What a line of `socket_options` has if ours isn't Windows' own. `docs/windows.md` names each: IPv6 and datagrams, an option that we refuse, `FIONREAD`, and that nobody can listen.
+const SOCKETS_DIFFER: [&str; 6] = [
+    "false error 10047",
+    "false error 10044",
+    "-1 error 10042, length 0, nothing is written",
+    "  FIONREAD: -1 error 10045, 777",
+    "a socket is missing: error 10047",
+    "a listener is missing: error 10045",
+];
+/// Which sockets there are, which wishes go together, which addresses `bind` takes, how much room `getsockname` needs, and `ioctlsocket`. And what options and levels say that nobody knows.
+#[test]
+fn a_socket_before_anybody_connects() {
+    alone(|| {
+        let theirs = recorded("socket_options").execution.stdout_raw;
+        let from = theirs.find("an option that nobody knows\r\n");
+        let to = theirs.find("who shares an address, ");
+        let unknown = &theirs[from.expect("it was asked")..to.expect("it was asked")];
+        says_so_with(&SOCKET_OPTIONS, "u", unknown.into());
+        // How many lines are as on Windows. The others say so themselves.
+        for (word, same) in [("k", 21), ("b", 11), ("a", 10), ("i", 6)] {
+            let machine = machine(1);
+            let its = run(&machine, with_a_word(&SOCKET_OPTIONS, word));
+            let ours = String::from_utf8(its.stdout.bytes).expect("a text");
+            let (good, others): (Vec<_>, Vec<_>) =
+                (ours.lines()).partition(|ours| theirs.lines().any(|theirs| theirs == *ours));
+            for line in others {
+                let is_known = SOCKETS_DIFFER.iter().any(|its| line.contains(its));
+                assert!(is_known, "it isn't as on Windows: {line}")
+            }
+            assert_eq!(
+                good.len(),
+                same,
+                "how many lines of {word} are as on Windows"
+            );
+            nothing_is_left(machine);
+        }
+    })
 }
 /// The parts of `named_pipes` in its order: the letter that asks for one alone, and how its first line begins.
 const ABOUT_NAMED_PIPES: [(&str, &str); 6] = [

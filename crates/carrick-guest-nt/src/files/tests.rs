@@ -1,7 +1,10 @@
 //! What no program can make happen for certain: somebody ends it in the middle of a long folder, or of a long read. It has to be ended already as that
 //! begins, so whoever never pauses comes to the end of it.
 extern crate std;
-use super::*;
+use super::{
+    bytes::{BYTES_IN_ONE_STRETCH, copy},
+    *,
+};
 use crate::{
     fake::{Processes, S, Shared, nobody_stops, plenty},
     memory::{self, Kept, Kind as Region, Regions},
@@ -17,7 +20,7 @@ use carrick_ladder::{
 use carrick_mem::{ImageBytes, TakeError, Vacant};
 use carrick_nt_abi::{FileShares, OpenOptions, PageKind, Protection};
 use carrick_nt_user::FileAsked;
-use carrick_sync::At;
+use carrick_sync::{At, Top};
 use carrick_wire::StartError;
 use std::{format, vec, vec::Vec};
 
