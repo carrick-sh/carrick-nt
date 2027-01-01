@@ -516,17 +516,6 @@ static GOES: [(&str, &str); 1] = [(
     "  0x8: 0xc00000bb, and without that 0x0; then it's in the list",
     "  0x8: 0xc00000bb, and without that 0xc00000bb; then it's in the list",
 )];
-/// The same.
-static MISTAKES: [(&str, &str); 2] = [
-    (
-        "  MoveFileExW: 0, and if it isn't 0",
-        "  MoveFileExW: 5, and if it isn't 0",
-    ),
-    (
-        "  class 10: 0x0, and if it isn't 0x0",
-        "  class 10: 0xc0000022, and if it isn't 0x0",
-    ),
-];
 #[test]
 fn what_others_have_open_counts_as_on_windows() {
     let mut out = Said::default();
@@ -564,11 +553,5 @@ fn two_mistakes_have_the_order_of_windows() {
         "NtSetInformationFile, by which",
         "SetFileInformationByHandle, by which",
     ));
-    out.is_what_these_say(
-        &windows,
-        &But {
-            differs: &MISTAKES,
-            ..But::default()
-        },
-    )
+    out.is_what_these_say(&windows, &But::default())
 }

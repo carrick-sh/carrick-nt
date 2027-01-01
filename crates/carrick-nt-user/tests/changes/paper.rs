@@ -396,7 +396,6 @@ impl Sheet {
                 ByThisName::Somebody
             },
             openers: self.files[its.0].openers,
-            mapped: self.mapped(its),
         })
     }
     fn renames(&mut self, by: usize, asks: &Asks<'_>) -> Result<(), NtStatus> {

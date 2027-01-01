@@ -10,7 +10,7 @@ use carrick_nt_abi::{
     NtStatus, RenameFlags, Win32Error,
 };
 use carrick_nt_user::{
-    changes::{has_second_name, Another, Below, ByThisName, Mapped, Name, New, Old, Renames, What},
+    changes::{has_second_name, Another, Below, ByThisName, Name, New, Old, Renames, What},
     Openers,
 };
 
@@ -115,7 +115,6 @@ unsafe fn new(name: *const u16, old: &FileFacts) -> Result<New, Win32Error> {
             // Nobody asks who has it open, as long as the call ends with a no all the same.
             by_this_name: ByThisName::Nobody,
             openers: Openers::default(),
-            mapped: Mapped::No,
         })),
         Err(Win32Error::FILE_NOT_FOUND) => Ok(New::Nothing),
         Err(Win32Error::PATH_NOT_FOUND) => Ok(New::InNoFolder),

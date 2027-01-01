@@ -2,7 +2,7 @@
 //!
 //! **Which of two mistakes comes first** is asked for some pairs only. The [right of the handle](super::Sets::may) comes before the record, in the record the length of the name before the flags and
 //! the root, and with [`AT_ONCE`](RenameFlags::AT_ONCE) the kind before who has it open. For the others the order is ours.
-use super::{Mapped, Name, What, is_read_only};
+use super::{Name, What, is_read_only};
 use crate::{Claim, Comes, Openers, may_name};
 use carrick_nt_abi::{
     FileMarks, FileRights, FileShares, NtHandle, NtStatus, RenameFlags, RenameHead, UserLength,
@@ -144,8 +144,6 @@ pub struct Another {
     pub by_this_name: ByThisName,
     /// All who have it open and count, by whatever name.
     pub openers: Openers,
-    /// Whether it's in some program's memory.
-    pub mapped: Mapped,
 }
 /// Whether somebody has a file open by one of its names, whatever for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -192,9 +190,8 @@ impl Renames {
         }
         let is_open =
             another.by_this_name == ByThisName::Somebody && !wrong!(WhoeverHasTheNameOpenIsNobody);
-        // Whether a file in memory can be replaced that nobody has open was never asked. A delete in this way can't.
-        let is_held = is_open || another.mapped == Mapped::Yes;
-        if another.is_fixed(self.flags) || is_held || another.what.is_a_folder() {
+        // That a file is in some program's memory by a view holds nobody up, though a delete in this way can't be then. Nobody has asked about a section that is still open.
+        if another.is_fixed(self.flags) || is_open || another.what.is_a_folder() {
             return Err(refused);
         }
         Ok(Renamed::Replaces)
