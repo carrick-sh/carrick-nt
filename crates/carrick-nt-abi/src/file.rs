@@ -59,8 +59,12 @@ pub struct FileFacts {
     pub number: u64,
     /// When it was made, in units of 100 ns since 1601.
     pub made: u64,
-    /// When it was changed, and read.
+    /// When it was last read.
+    pub read: u64,
+    /// When it was last written to.
     pub changed: u64,
+    /// When anything of it was changed, also its name or its marks.
+    pub touched: u64,
     /// [`READ_ONLY`] or [`FOLDER`].
     pub attributes: u32,
     pub links: u32,

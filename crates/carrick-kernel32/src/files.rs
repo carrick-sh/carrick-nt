@@ -610,7 +610,7 @@ pub(crate) unsafe fn place_of(file: NtHandle) -> Result<u64, Win32Error> {
 pub unsafe extern "system" fn GetFileSizeEx(file: NtHandle, to: *mut u64) -> i32 {
     yes(facts_of(file).map(|facts| gives(to, facts.len)))
 }
-/// Every file here was made and read when it was changed.
+/// What all of these records begin with: the marks, and when it was made, read and written to.
 ///
 /// Bare: numbers for programs, as the pages have them. Two halves are a number of 64 bits, and a file's time has no better alignment.
 #[repr(C)]
@@ -623,11 +623,10 @@ fn halves(of: u64) -> [u32; 2] {
     [of as u32, (of >> 32) as u32]
 }
 impl Common {
-    /// `changed` is when it was last read too.
-    fn of(attributes: u32, made: u64, changed: u64) -> Common {
+    fn of(facts: &FileFacts) -> Common {
         Common {
-            attributes,
-            times: [halves(made), halves(changed), halves(changed)],
+            attributes: facts.attributes,
+            times: [facts.made, facts.read, facts.changed].map(halves),
         }
     }
 }
@@ -656,7 +655,7 @@ pub unsafe extern "system" fn GetFileInformationByHandle(file: NtHandle, to: *mu
         let [len, len_high] = halves(facts.len);
         let [number, number_high] = halves(facts.number);
         let all = ByHandle {
-            common: Common::of(facts.attributes, facts.made, facts.changed),
+            common: Common::of(&facts),
             volume: VOLUME,
             len: [len_high, len],
             links: facts.links,
@@ -756,7 +755,7 @@ pub unsafe extern "system" fn GetFileInformationByHandleEx(
     yes(facts_of(file).and_then(|facts| match class {
         0 => {
             let its = Basic {
-                times: [facts.made, facts.changed, facts.changed, facts.changed],
+                times: [facts.made, facts.read, facts.changed, facts.touched],
                 attributes: facts.attributes,
                 nothing: 0,
             };
@@ -826,7 +825,7 @@ pub unsafe extern "system" fn GetFileAttributesExW(
     }
     yes(facts_by_name(name).map(|facts| {
         let [len, high] = halves(facts.len);
-        let common = Common::of(facts.attributes, facts.made, facts.changed);
+        let common = Common::of(&facts);
         let all = AttributeData {
             common,
             len: [high, len],
@@ -1012,7 +1011,10 @@ impl Search {
             }
             let [len, high] = halves(entry.len);
             let found = Found {
-                common: Common::of(entry.attributes, entry.made, entry.changed),
+                common: Common {
+                    attributes: entry.attributes,
+                    times: [entry.made, entry.read, entry.changed].map(halves),
+                },
                 len: [high, len],
                 reserved: [0; 2],
                 name,

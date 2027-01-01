@@ -23,6 +23,8 @@ const SECOND_FILE: u64 = ROOT + 8;
 const THEIRS: u64 = BLOCKS + 1024;
 /// Where it's written what is known of a file. Before that there is room for the handles.
 const FACTS: u64 = ROOM + 1024;
+/// And what a handle says of itself, 128 bytes each.
+const SAID: u64 = FACTS + 1024;
 /// So many zeros, for a long write.
 const ZEROS: u64 = DATA + 64 * PAGE as u64;
 
@@ -42,6 +44,9 @@ struct Steps {
     /// Which call it is, what it says, how many bytes its block counts, and the bytes that a read has got.
     wanted: Vec<(usize, NtStatus, u64, Vec<u8>, String)>,
     known: Vec<(&'static str, Knows)>,
+    /// How many questions there are, and what the first answers begin with.
+    said: u64,
+    first: Vec<Vec<u8>>,
 }
 /// What has to be so of a file.
 type Knows = fn(&FileFacts) -> bool;
@@ -51,6 +56,8 @@ impl Steps {
             calls: Calls::new(),
             wanted: vec![],
             known: vec![],
+            said: 0,
+            first: vec![],
         }
     }
     fn opens(&mut self, name: &[u16], how: u32, rights: u32) {
@@ -132,6 +139,27 @@ impl Steps {
         };
         self.also(call, (status, 0, b""), what)
     }
+    /// `NtQueryInformationFile` with this class and room for so many bytes.
+    fn says(
+        &mut self,
+        file: u64,
+        (class, room): (u64, u64),
+        (status, count): (NtStatus, u64),
+        what: &str,
+    ) {
+        let at = SAID + 128 * self.said;
+        self.said += 1;
+        let call = Asks {
+            number: Of::TellsFile.as_u32().into(),
+            first: [file, self.block(), at, room],
+            more: [class, 0, 0, 0, 0],
+        };
+        self.also(call, (status, count, b""), what)
+    }
+    /// What the answers begin with.
+    fn is_said(&mut self, wanted: &[&[u8]]) {
+        self.first = wanted.iter().map(|its| its.to_vec()).collect()
+    }
     /// When it was made and written to, and its marks and names then.
     fn is_known(&mut self, file: u64, what: &'static str, wanted: Knows) {
         let at = FACTS + (self.known.len() * size_of::<FileFacts>()) as u64;
@@ -152,6 +180,11 @@ impl Steps {
             let at = usize::try_from(block + 16 - ROOM).expect("in the room");
             let got = &found.room[at..at + bytes.len()];
             assert_eq!(got, &bytes[..], "{what}")
+        }
+        for (nth, wanted) in self.first.iter().enumerate() {
+            let at = usize::try_from(SAID - ROOM).expect("in the room") + 128 * nth;
+            let got = &found.room[at..at + wanted.len()];
+            assert_eq!(got, &wanted[..], "answer {nth}")
         }
         for (nth, (what, is_so)) in self.known.iter().enumerate() {
             let its = facts_at(&found, FACTS, nth);
@@ -331,6 +364,30 @@ fn times_and_marks_are_as_somebody_says() {
         steps.are_as_wanted(1 << 20)
     })
 }
+/// Four times that differ. Who asks by a handle gets each of them, and so does `GetFileAttributesExW` with the two that come first in `a_copy_is_as_old_as_its_file`.
+#[test]
+fn each_time_is_its_own() {
+    /// `FileAllInformation`, which begins with the same record.
+    const ALL: u64 = 18;
+    alone(|| {
+        let file = letters(r"t\f");
+        let mut steps = Steps::new();
+        steps.opens(&file, 2, WRITES | 0x100);
+        let its = BasicInfo {
+            read: FileTime(SET - 1),
+            changed: FileTime(SET + 1),
+            ..says(OLD, SET, 2)
+        };
+        steps.sets(FIRST_FILE, BASICS, (bytes_of(&its), GOOD), "all four");
+        steps.says(FIRST_FILE, (BASICS, 40), (GOOD, 40), "the record alone");
+        let too_short = NtStatus::STATUS_BUFFER_OVERFLOW;
+        steps.says(FIRST_FILE, (ALL, 104), (too_short, 104), "all of it");
+        let wrong = NtStatus::STATUS_INFO_LENGTH_MISMATCH;
+        steps.says(FIRST_FILE, (BASICS, 39), (wrong, 0), "a byte too few");
+        steps.is_said(&[bytes_of(&its), bytes_of(&its)]);
+        steps.are_as_wanted(1 << 20)
+    })
+}
 /// A copy was last written to when the first file was, and so was a copy of that one over another file. `copy_rules.json` says it of a file that somebody has written long ago.
 #[test]
 fn a_copy_is_as_old_as_its_file() {
@@ -354,15 +411,17 @@ fn a_copy_is_as_old_as_its_file() {
             Step::was_written(r"C:\file.txt"),
             Step::was_written(one),
             Step::was_written(two),
+            Step::was_read(one),
         ];
         let came = with_kernel32(&machine, has_room(1 << 20), &steps);
-        let [new, first, marks, second, a, b, c] = came[2..] else {
+        let [new, first, marks, second, a, b, c, read] = came[2..] else {
             panic!("an answer for each")
         };
         assert_eq!([first, marks, second].map(|its| its.0), [1; 3], "{came:?}");
         let times = [a, b, c].map(|its| its.0);
         assert!(times[0] != 0 && times[0] < new.0, "a file of the image");
         assert_eq!(times, [times[0]; 3], "when they were written to");
+        assert!(read.0 > new.0, "it was made and read after that");
         nothing_is_left(machine);
     })
 }

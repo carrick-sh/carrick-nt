@@ -218,12 +218,14 @@ pub fn facts_at(found: &Found, from: u64, nth: usize) -> FileFacts {
     let at = usize::try_from(from - ROOM).expect("in the room") + nth * size_of::<FileFacts>();
     let mut from = Cursor::starting(&found.room, at).expect("a place");
     let mut word = || from.take::<u64>().expect("a number");
-    let [len, number, made, changed, last] = [(); 5].map(|()| word());
+    let [len, number, made, read, changed, touched, last] = [(); 7].map(|()| word());
     FileFacts {
         len,
         number,
         made,
+        read,
         changed,
+        touched,
         attributes: last as u32,
         links: (last >> 32) as u32,
     }

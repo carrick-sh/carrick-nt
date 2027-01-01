@@ -760,4 +760,6 @@ carrick_wire::mistakes! {
     ACloseTakesNoName => ["carrick-nt files_go_as_on_windows" says "isn't as on Windows"];
     /// A new file is there, and its maker has it open only in a hold after that.
     ANewFileIsOpenLater => ["carrick-nt nobody_comes_between_a_new_file_and_its_maker" says "somebody has the file before its maker"];
+    /// Whoever asks when a file was last read hears when it was last written to.
+    AFileIsReadAsItIsWritten => ["carrick-nt each_time_is_its_own" says "answer 0"];
 }

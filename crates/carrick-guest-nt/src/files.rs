@@ -614,7 +614,9 @@ record! {
         len: u64,
         number: u64,
         made: u64,
+        read: u64,
         changed: u64,
+        touched: u64,
         attributes: u32,
         links: u32,
     }
@@ -703,7 +705,13 @@ where
         len: attr.size,
         number: number(attr.id),
         made: since_1601(attr.times.made),
+        read: since_1601(if wrong!(AFileIsReadAsItIsWritten) {
+            attr.times.written
+        } else {
+            attr.times.read
+        }),
         changed: since_1601(attr.times.written),
+        touched: since_1601(attr.times.changed),
         attributes: attributes(&attr),
         links: if file.is_folder() {
             1
@@ -725,7 +733,9 @@ where
         len: its.len,
         number: its.number,
         made: its.made,
+        read: its.read,
         changed: its.changed,
+        touched: its.touched,
         attributes: its.attributes,
         links: its.links,
     };
