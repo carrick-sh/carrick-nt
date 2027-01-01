@@ -330,12 +330,18 @@ where
         offset,
         ..
     } = what;
-    if offset != 0 {
-        return Err(Early::Unwritten);
-    }
     let [handle, ..] = call.first;
     let handle = NtHandle::from_raw(handle);
-    let out = me.process.writable(&mut cx.at, handle)?;
+    let out = match me.process.writable(&mut cx.at, handle)? {
+        Writable::File(file) => return files::write(cx, me, &file, what),
+        out @ (Writable::Output(_) | Writable::Pipe(_)) => {
+            // These have no places, so it means nothing what the call says of one. But it has to say it in a place that is there.
+            if offset != 0 {
+                files::said_place(cx, offset)?;
+            }
+            out
+        }
+    };
     let nowhere = NtStatus::STATUS_ACCESS_VIOLATION;
     let to = if wrong!(StatusBlockCheckedLate) {
         range(block, size_of::<StatusBlock>()).ok_or(nowhere)?
@@ -355,7 +361,7 @@ where
     if len > 0 {
         let is_broken = match &out {
             Writable::Output(Some(out)) => out.look(&mut cx.at).broken,
-            Writable::Output(None) => false,
+            Writable::Output(None) | Writable::File(_) => false,
             Writable::Pipe(end) => end.is_broken(&mut cx.at),
         };
         if is_broken {
@@ -368,7 +374,7 @@ where
             send_all(cx, me.stops(), out, data)
         })?,
         // Nobody wants it, and all of it has gone.
-        Writable::Output(None) => {}
+        Writable::Output(None) | Writable::File(_) => {}
         Writable::Pipe(end) => is_at(cx, me, Where::Writes(end.clone()), |cx| {
             pipes::write(cx, me, end, handle, data)
         })?,

@@ -21,7 +21,7 @@ use carrick_files::{
 use carrick_kernel::Secret;
 use carrick_mem::{TakeError, Vacant};
 use carrick_nt_abi::OpenOptions;
-use carrick_nt_payload::{IN_MEMORY, Kept};
+use carrick_nt_payload::{IN_MEMORY, Kept, Room};
 use carrick_nt_user::{
     FileDone, NewNames,
     changes::{Event, Moments, What, new_marks, touches},
@@ -164,12 +164,18 @@ fn wanted<S: Sys>(
     let Some(here) = below(cx, &drive, IN_MEMORY)? else {
         return Ok(None);
     };
+    let Some(room) = says_room(cx, &here)? else {
+        return Ok(None);
+    };
+    let files = (!wrong!(AFolderInMemoryHasNoEnd)).then_some(room.files.get().into());
+    let bytes = (!wrong!(BytesInMemoryHaveNoEnd)).then_some(room.bytes);
+    Ok(Some((here, Limits { files, bytes })))
+}
+#[inline(never)]
+fn says_room<S: Sys>(cx: &mut Cx<'_, S>, folder: &Node<S>) -> Result<Option<Room>, StartError> {
     let by = &us(&cx.me);
-    let attr = here.attr(&mut cx.at, by, Until::default());
-    let most = Kept::of(&attr.map_err(refused)?.owner).most;
-    let files = most.map(|most| most.get().into());
-    let files = files.filter(|_| !wrong!(AFolderInMemoryHasNoEnd));
-    Ok(most.map(|_| (here, Limits { files, bytes: None })))
+    let attr = folder.attr(&mut cx.at, by, Until::default());
+    Ok(Kept::of(&attr.map_err(refused)?.owner).room)
 }
 /// What the image has of this name in a folder.
 ///
@@ -217,11 +223,11 @@ pub(super) fn us<'a, S: Sys>(me: &'a Current<'a, S>) -> Asker<'a, S> {
     Asker::of(WHOSE, me, &NOBODY)
 }
 fn kept(marks: FileMarks) -> OwnerBytes {
-    let (marks, most) = (marks.as_u32(), None);
-    Kept { marks, most }.into()
+    let (marks, room) = (marks.as_u32(), None);
+    Kept { marks, room }.into()
 }
 /// These times are now.
-fn are(which: Moments, now: WallTime) -> NewTimes {
+pub(super) fn are(which: Moments, now: WallTime) -> NewTimes {
     let its = |one| which.has(one).then_some(now);
     NewTimes {
         made: its(Moments::MADE),
@@ -447,25 +453,31 @@ where
             done => Ok(done),
         }
     })?;
-    let refused = match done {
-        Ok(node) => return Ok(Some(node)),
-        Err(ChangeEnd::Refused(_)) => return Ok(None),
-        Err(ChangeEnd::Missing) => NtStatus::STATUS_OBJECT_NAME_NOT_FOUND,
-        Err(ChangeEnd::NoFolder | ChangeEnd::FolderGone) => NtStatus::STATUS_OBJECT_PATH_NOT_FOUND,
-        Err(ChangeEnd::NoRoom) => NtStatus::STATUS_DISK_FULL,
+    match done {
+        Ok(node) => Ok(Some(node)),
+        Err(ChangeEnd::Refused(_)) => Ok(None),
+        Err(why) => Err(no_change(why)),
+    }
+}
+/// Why nothing has changed, if it isn't our own look that has said so.
+pub(super) fn no_change(why: ChangeEnd) -> Early {
+    let refused = match why {
+        ChangeEnd::File(why) => return no_file(why),
+        ChangeEnd::Missing => NtStatus::STATUS_OBJECT_NAME_NOT_FOUND,
+        ChangeEnd::NoFolder | ChangeEnd::FolderGone => NtStatus::STATUS_OBJECT_PATH_NOT_FOUND,
+        ChangeEnd::NoRoom => NtStatus::STATUS_DISK_FULL,
         // These are for other questions, and for other trees.
-        Err(
-            ChangeEnd::File(_)
-            | ChangeEnd::ReadOnly
-            | ChangeEnd::Taken
-            | ChangeEnd::NotEmpty
-            | ChangeEnd::IntoItself
-            | ChangeEnd::OtherTree
-            | ChangeEnd::NotThisKind
-            | ChangeEnd::TooLarge,
-        ) => NtStatus::STATUS_ACCESS_DENIED,
+        ChangeEnd::ReadOnly
+        | ChangeEnd::Refused(_)
+        | ChangeEnd::Taken
+        | ChangeEnd::NotEmpty
+        | ChangeEnd::IntoItself
+        | ChangeEnd::OtherTree
+        | ChangeEnd::NotThisKind => NtStatus::STATUS_ACCESS_DENIED,
+        // Not one byte has room before the last place that a file can have. Nobody has asked Windows.
+        ChangeEnd::TooLarge => NtStatus::STATUS_DISK_FULL,
     };
-    Err(refused.into())
+    refused.into()
 }
 /// What has this name, in any letters, by one look-up. It's for the folders on a way.
 #[inline(never)]
@@ -500,4 +512,4 @@ fn in_bytes<'a>(units: &[u16], to: &'a mut [u8; Name::LONGEST]) -> Option<Name<'
     Name::new(to.get(..len)?).ok()
 }
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

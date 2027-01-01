@@ -14,6 +14,7 @@ fn words(of: Win32Error) -> Option<&'static str> {
             "Somebody else has the file open, and doesn't share it so."
         }
         Win32Error::BAD_NETPATH => "There is no such machine.",
+        Win32Error::DISK_FULL => "There is no more room for files.",
         Win32Error::FILE_EXISTS => "There is a file with this name already.",
         Win32Error::NEGATIVE_SEEK => "That is before the file's beginning.",
         Win32Error::DIRECTORY => "That isn't a folder.",

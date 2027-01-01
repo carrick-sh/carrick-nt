@@ -720,6 +720,12 @@ carrick_wire::mistakes! {
     AFolderGoesWithoutAThread => ["carrick-nt nobody_comes_between_a_new_file_and_its_maker" says "no thread is behind it"];
     /// Nobody counts the files in a folder in memory.
     AFolderInMemoryHasNoEnd => ["carrick-nt a_full_folder_takes_no_more" says "one more"];
+    /// Nobody counts the bytes in a folder in memory.
+    BytesInMemoryHaveNoEnd => ["carrick-nt a_full_disk_takes_what_has_room" says "two of three pages"];
+    /// A handle stays where it is, however much it writes.
+    AWriteMovesNoHandle => ["carrick-nt what_is_written_is_there" says "all of it"];
+    /// Nobody looks at a program's bytes before a write. Those that are there go in.
+    AWriteTakesWhatIsThere => ["carrick-nt half_a_buffer_changes_no_file" says "as before"];
     /// A new file has none of the marks that its maker says.
     ANewFileForgetsItsMarks => ["carrick-nt a_new_file_has_the_marks_that_somebody_says" says "read-only"];
     /// A new file is there, and its maker has it open only in a hold after that.

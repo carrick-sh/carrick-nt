@@ -60,7 +60,7 @@ const _: () = {
 const GOES: u32 = 2;
 
 /// Bare: an address, as the program has written it.
-fn copied<S: Sys, T: Record>(cx: &mut Cx<'_, S>, at: u64) -> Result<T, Early> {
+pub(super) fn copied<S: Sys, T: Record>(cx: &mut Cx<'_, S>, at: u64) -> Result<T, Early> {
     let from = range(at, size_of::<T>()).ok_or(NtStatus::STATUS_ACCESS_VIOLATION)?;
     let mut from = Transfer::new(&cx.space, from);
     let its = received(|to| from.get(&mut cx.at, &cx.me, to));

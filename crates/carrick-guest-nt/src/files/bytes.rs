@@ -7,9 +7,23 @@
 //!
 //! **A read has the turn only until it knows where it begins and how much is there.** It copies after that. So two threads never get the same bytes, and nobody waits for a long read of somebody
 //! else. If the file gets shorter between the two, fewer bytes come than the handle has moved.
-use super::*;
-use crate::stops::Stops;
-use carrick_sync::Mutex;
+//!
+//! **A write has the turn from the place where it begins to the one where the handle is then,** and the file's own turn inside of that. All that a program writes with one call is one write there. So
+//! two threads lose no byte, with one handle or with one each, and no line comes into the middle of another one. What [`Writes`] says decides where the bytes go.
+//!
+//! **What is in stays in.** If a program ends in the middle of a write, the file has the first part of it, and the handle is behind that, for whoever else has it.
+use super::{
+    made::{are, no_change},
+    *,
+};
+use crate::door::probe;
+use carrick_files::{ChangeEnd, Gives, NewTimes, SyncLevel, WriteAt, WriteEnd, WriteTo};
+use carrick_nt_abi::FileLen;
+use carrick_nt_user::changes::{
+    Came, Event, FilePlace, Mapped, SaidPlace, Waits, What, Writes, cuts, may_flush, new_length,
+    touches, written,
+};
+use carrick_sync::{Mutex, SizeL};
 
 /// So many bytes are copied before others get a turn.
 pub(super) const BYTES_IN_ONE_STRETCH: usize = 2 << 20;
@@ -40,9 +54,9 @@ impl<S: Sys> Position<S> {
         <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
     {
         let done = mine.waits(cx, Until::default(), |cx, until| {
-            let me = &cx.me;
+            let (me, space) = (&cx.me, &*cx.space);
             (self.0).with(&mut cx.at, me, until, |place, at| {
-                does(place, &mut InTurn { at, me })
+                does(place, &mut InTurn { at, me, space })
             })
         });
         done.map_err(|_: Over| Early::Dying)
@@ -52,6 +66,7 @@ impl<S: Sys> Position<S> {
 pub(super) struct InTurn<'a, 'c, S: Sys> {
     at: &'a mut At<'c, PositionL>,
     me: &'a Current<'a, S>,
+    space: &'a Space<S>,
 }
 impl<S: Sys> InTurn<'_, '_, S> {
     /// How long the file is now.
@@ -193,18 +208,20 @@ where
     }
     Ok(done)
 }
-/// Bare: an address as the program has written it, and the place in the file that is there.
-fn where_from<S: Sys>(cx: &mut Cx<'_, S>, at: u64) -> Result<u64, Early> {
+/// Bare: an address as the program has written it, and the number that is there.
+pub(crate) fn said_place<S: Sys>(cx: &mut Cx<'_, S>, at: u64) -> Result<i64, Early> {
     let nowhere = NtStatus::STATUS_ACCESS_VIOLATION;
     let at = range(at, size_of::<u64>()).ok_or(nowhere)?;
     let mut from = Transfer::new(&cx.space, at);
     let got = carrick_wire::received(|to| from.get(&mut cx.at, &cx.me, to));
     let place: u64 = got.map_err(|why| not_copied(cx, why))?;
-    // It's a signed number, and nothing is before a file's beginning.
-    let is_right = i64::try_from(place).is_ok();
-    is_right
-        .then_some(place)
-        .ok_or(NtStatus::STATUS_INVALID_PARAMETER.into())
+    Ok(place.cast_signed())
+}
+/// Bare: an address as the program has written it, and the place in the file that is there.
+fn where_from<S: Sys>(cx: &mut Cx<'_, S>, at: u64) -> Result<u64, Early> {
+    // Nothing is before a file's beginning.
+    let place = u64::try_from(said_place(cx, at)?);
+    place.map_err(|_| NtStatus::STATUS_INVALID_PARAMETER.into())
 }
 /// Bare: a place in the file, and a count of bytes.
 #[inline(never)]
@@ -255,4 +272,231 @@ where
     })??;
     cx.regs().gives([now, 0]);
     Ok(())
+}
+
+/// What a program's bytes are for a file. If some of them aren't there, it says so, because a write hears only that no more have come.
+struct Theirs<'a, S: Sys> {
+    from: Transfer<'a, S>,
+    came: Result<Came, Early>,
+}
+impl<S: Sys> Gives<S> for Theirs<'_, S> {
+    fn left(&self) -> usize {
+        self.from.left()
+    }
+    fn gives(
+        &mut self,
+        at: &mut At<'_, SizeL>,
+        me: &Current<'_, S>,
+        to: &Racy<'_>,
+    ) -> Result<(), AccessError> {
+        let got = self.from.get(at, me, to);
+        if let Err(why) = &got {
+            self.came = match why {
+                AccessError::Fault { .. } => Ok(Came::InPart),
+                AccessError::Killed(_) => Err(Early::Dying),
+                AccessError::NoMemory => Err(NtStatus::STATUS_NO_MEMORY.into()),
+            }
+        }
+        #[cfg(test)]
+        super::made::tests::has_given(at);
+        got
+    }
+}
+/// One write of a program, for the moment at which it has all turns that it needs.
+pub(super) struct OneWrite<'a, S: Sys> {
+    pub(super) file: &'a File<S>,
+    pub(super) what: Writes,
+    pub(super) from: UserRange,
+    pub(super) times: NewTimes,
+}
+/// How many bytes are in, and where the handle is then, if it moves.
+///
+/// Bare: a count of bytes, and a place in the file.
+type IsIn = (usize, Option<u64>);
+impl<S: Sys> OneWrite<'_, S> {
+    /// `place` is the handle's. A kill ends it between two pages, and nothing else does, so it's never done by halves because somebody suspends the thread.
+    ///
+    /// Bare: a place in the file.
+    #[inline(never)]
+    fn goes_in<H: carrick_sync::MayWaitForever>(
+        &self,
+        at: &mut At<'_, H>,
+        (me, space): (&Current<'_, S>, &Space<S>),
+        place: u64,
+        until: Until,
+    ) -> Result<IsIn, Early> {
+        let at_place = match self.what {
+            Writes::Nothing => return Ok((0, None)),
+            Writes::AtTheHandle => WriteAt::Place(place),
+            Writes::At(FilePlace(place)) => WriteAt::Place(place),
+            Writes::AtTheEnd => WriteAt::End,
+        };
+        let to = WriteTo {
+            at: at_place,
+            most: u64::MAX,
+            times: self.times,
+        };
+        let mut from = Theirs {
+            from: Transfer::new(space, self.from),
+            came: Ok(Came::Whole),
+        };
+        let done = (self.file.node).write(at, &us(me), to, &mut from, until);
+        let (end, count) = match done {
+            Ok(its) => (its.end, its.count),
+            Err(WriteEnd::Change(why)) => return Err(no_change(why)),
+            Err(WriteEnd::Memory(_)) => (place, 0),
+        };
+        let waits = self.file.waits_or_not();
+        let now = written(waits, from.came?, FilePlace(end))?;
+        Ok((count, now.map(|FilePlace(now)| now)))
+    }
+}
+impl<S: Sys> File<S> {
+    fn waits_or_not(&self) -> Waits {
+        if self.waits { Waits::Yes } else { Waits::No }
+    }
+}
+/// All of it in one turn of the handle, if it has a place.
+///
+/// Bare: a count of bytes.
+#[inline(never)]
+pub(super) fn writes<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    mine: &Stops<S>,
+    its: &OneWrite<'_, S>,
+) -> Result<usize, Early>
+where
+    <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
+{
+    if its.what == Writes::Nothing {
+        return Ok(0);
+    }
+    if !its.file.waits {
+        let with = (&cx.me, &*cx.space);
+        return (its.goes_in(&mut cx.at, with, 0, Until::default())).map(|(count, _)| count);
+    }
+    its.file.next.in_turn(cx, mine, |place, turn| {
+        let with = (turn.me, turn.space);
+        let (count, now) = its.goes_in(turn.at, with, place.next, Until::default())?;
+        if let Some(now) = now.filter(|_| !wrong!(AWriteMovesNoHandle)) {
+            place.next = now
+        }
+        Ok(count)
+    })?
+}
+/// `NtWriteFile` for a file. All of the program's bytes are looked at first, so if some aren't there, nothing has changed. Whoever takes them away meanwhile hears the same, and the file keeps
+/// what was in by then.
+pub(crate) fn write<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    file: &File<S>,
+    what: OnTheStack,
+) -> Result<(), Early>
+where
+    <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
+{
+    // The right is the same for both, and comes before all else.
+    may_flush(file.rights)?;
+    let block = probe_writable(cx, what.block, size_of::<IoStatusBlock>())?;
+    if file.is_folder() {
+        return Err(NtStatus::STATUS_INVALID_DEVICE_REQUEST.into());
+    }
+    let says = match what.offset {
+        0 => None,
+        at => Some(SaidPlace(said_place(cx, at)?)),
+    };
+    let len = index_of(what.length);
+    let does = Writes::of(file.rights, file.waits_or_not(), says, FileLen(len as u64))?;
+    let from = is_all_there(cx, what.buffer, len)?;
+    let now = cx.kernel().now().wall;
+    let times = touches(What::File, Event::Wrote(FileLen(len as u64))).times;
+    let its = OneWrite {
+        file,
+        what: does,
+        from,
+        times: are(times, now),
+    };
+    let count = writes(cx, me.stops(), &its)?;
+    (me.process.moved).with(&mut cx.at, |moved, _| moved.has_written(count));
+    says_how(cx, block, count)
+}
+/// "Invalid user buffer", and not an address that is wrong (`write_rules.json`). Of no bytes at all nobody asks where they are.
+///
+/// Bare: an address and a count of bytes, as the program has said them.
+#[inline(never)]
+fn is_all_there<S: Sys>(cx: &mut Cx<'_, S>, at: u64, len: usize) -> Result<UserRange, Early> {
+    let nowhere = NtStatus::STATUS_INVALID_USER_BUFFER;
+    if len == 0 {
+        return range(0, 0).ok_or(nowhere.into());
+    }
+    let its = range(at, len).ok_or(nowhere)?;
+    if !wrong!(AWriteTakesWhatIsThere) {
+        probe(cx, at, len).map_err(|why| match why {
+            Early::Refused(NtStatus::STATUS_ACCESS_VIOLATION) => nowhere.into(),
+            other @ (Early::Refused(_) | Early::Unwritten | Early::Dying | Early::Moved) => other,
+        })?
+    }
+    Ok(its)
+}
+/// Makes a file so long, shorter or longer. What is new is zeros. No handle moves, so one may be behind the end afterwards.
+#[inline(never)]
+pub(super) fn has_length<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    mine: &Stops<S>,
+    file: &File<S>,
+    said: FileLen,
+) -> Result<(), Early>
+where
+    <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
+{
+    if file.is_folder() {
+        return Err(NtStatus::STATUS_INVALID_PARAMETER.into());
+    }
+    let FileLen(len) = new_length(said)?;
+    let now = cx.kernel().now().wall;
+    let times = are(touches(What::File, Event::HasALength).times, now);
+    let mut refused = None;
+    let done = mine.waits(cx, Until::default(), |cx, until| {
+        let by = &us(&cx.me);
+        let cut = file
+            .node
+            .cut(&mut cx.at, by, (len, times), until, &mut |_, seen| {
+                let mapped = match seen.mapped {
+                    carrick_files::Mapped::Yes => Mapped::Yes,
+                    carrick_files::Mapped::No => Mapped::No,
+                };
+                cuts(FileLen(seen.to), FileLen(seen.from), mapped).map_err(|why| {
+                    refused = Some(why);
+                    carrick_files::Refused
+                })
+            });
+        match cut {
+            Err(ChangeEnd::File(FileEnd::Ended(why))) => Err(why),
+            done => Ok(done),
+        }
+    });
+    let done = done.map_err(|_: Over| Early::Dying)?;
+    if let Some(why) = refused {
+        return Err(why.into());
+    }
+    done.map_err(no_change)
+}
+/// `FlushFileBuffers`. What is in memory has no other place to go to.
+pub(crate) fn flush<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    file: &File<S>,
+) -> Result<(), Early>
+where
+    <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
+{
+    may_flush(file.rights)?;
+    let done = me.stops().waits(cx, Until::default(), |cx, until| {
+        let all = SyncLevel::DataAndAttributes;
+        match (file.node).sync(&mut cx.at, &us(&cx.me), all, until) {
+            Err(ChangeEnd::File(FileEnd::Ended(why))) => Err(why),
+            done => Ok(done),
+        }
+    });
+    done.map_err(|_: Over| Early::Dying)?.map_err(no_change)
 }

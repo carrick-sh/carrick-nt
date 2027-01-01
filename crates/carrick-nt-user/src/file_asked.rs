@@ -31,7 +31,7 @@ pub enum There {
 pub enum NewNames {
     /// All that is there stays, and nothing new comes.
     Never,
-    /// New files and folders can come. What is there stays as it is, for now.
+    /// New files and folders can come, and whoever has a file open can write to it. No name goes or changes, and nothing is written over by its open, for now.
     Come,
 }
 /// What has been done. The status block has this number.
@@ -179,18 +179,24 @@ impl FileAsked {
     pub fn only_reads(self, done: FileDone) -> Result<FileRights, NtStatus> {
         self.may_here(done, NewNames::Never)
     }
-    /// Nobody can write to a file yet or delete one, and a new one comes only where the place allows it. So whoever wants that hears it as one who may not, before anybody asks who shares the file. The answer is what the handle is good for.
+    /// Nobody can delete a file yet, and only some places allow a new one or a write. So whoever wants that hears it as one who may not, before anybody asks who shares the file. The answer is what the handle is good for.
     ///
     /// On Windows a read-only file can be opened to delete it. Not here: a yes that nobody keeps would be worse.
     pub fn may_here(self, done: FileDone, new: NewNames) -> Result<FileRights, NtStatus> {
         let rights = self.rights.for_what_stays();
-        let comes = match new {
-            NewNames::Never => wrong!(NewNamesComeAnywhere) && done == FileDone::Created,
-            NewNames::Come => done == FileDone::Created,
+        let (comes, too_much) = match new {
+            NewNames::Never => (
+                wrong!(NewNamesComeAnywhere) && done == FileDone::Created,
+                FileRights::TO_CHANGE,
+            ),
+            NewNames::Come => (
+                done == FileDone::Created,
+                FileRights::TO_CHANGE_MORE_THAN_ITSELF,
+            ),
         };
-        // As soon as a file has bytes and can go, its place says so, and this is the line that hears it.
-        let wants_more = rights.has_one_of(FileRights::TO_CHANGE)
-            || self.options.has(OpenOptions::GOES_WITH_ITS_HANDLE);
+        // As soon as a file can go, its place says so, and this is the line that hears it.
+        let wants_more =
+            rights.has_one_of(too_much) || self.options.has(OpenOptions::GOES_WITH_ITS_HANDLE);
         let changes = wants_more || (done != FileDone::Opened && !comes);
         if changes && !wrong!(AHandleMayChangeAFile) {
             return Err(NtStatus::STATUS_ACCESS_DENIED);

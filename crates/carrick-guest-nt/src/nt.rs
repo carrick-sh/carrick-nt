@@ -574,6 +574,7 @@ pub(crate) enum Readable<S: Sys> {
 pub(crate) enum Writable<S: Sys> {
     /// `None` is an output that nobody wants.
     Output(Option<Ref<Stream<S>>>),
+    File(Ref<File<S>>),
     Pipe(Ref<WriteEnd<S>>),
 }
 impl<S: Sys> NtProcess<S> {
@@ -589,6 +590,7 @@ impl<S: Sys> NtProcess<S> {
         match self.handles.with(at, |all, _| all.get(handle)) {
             Ok(Object::Output(out)) => Ok(Writable::Output(out)),
             Ok(Object::WriteEnd(end)) => Ok(Writable::Pipe(end)),
+            Ok(Object::File(its)) => Ok(Writable::File(its)),
             Ok(Object::Named(its)) => match its.writes() {
                 Some(_) if its.listens(at) => Err(NtStatus::STATUS_PIPE_LISTENING),
                 Some(end) => Ok(Writable::Pipe(end.clone())),
@@ -600,8 +602,7 @@ impl<S: Sys> NtProcess<S> {
             }
             // Real Windows Server 2025 returns `STATUS_ACCESS_DENIED` when writing to the input handle
             // (`write_edges.json`, `write_to_pipes.json`).
-            // A file can only be read.
-            Ok(Object::Input(_) | Object::File(_) | Object::Nothing(_) | Object::ReadEnd(_)) => {
+            Ok(Object::Input(_) | Object::Nothing(_) | Object::ReadEnd(_)) => {
                 Err(NtStatus::STATUS_ACCESS_DENIED)
             }
             Ok(

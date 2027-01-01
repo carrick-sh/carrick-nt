@@ -1,5 +1,5 @@
 //! The files that somebody has given a program. They lie in the image that comes along, so they never change, and a program can only read them. Those that it makes itself are in a folder in
-//! memory ([`made`]), and have no bytes yet.
+//! memory ([`made`]), and they can be written to.
 //!
 //! Where a handle is in its file, and what it reads there, is in [`bytes`].
 use crate::{
@@ -43,7 +43,7 @@ mod sets;
 mod tests;
 pub(crate) use asked::create;
 use bytes::{Place, Position};
-pub(crate) use bytes::{moves, read};
+pub(crate) use bytes::{flush, moves, read, said_place, write};
 pub(crate) use made::{Folders, TheFolder};
 use made::{InMemory, Way, number, us};
 

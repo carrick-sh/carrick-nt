@@ -1,4 +1,4 @@
-//! The folder in memory, `C:\t`: what programs make there, and who finds it. Files have no bytes yet, so these are the lines of `open_rules.json` about names, kinds and marks.
+//! The folder in memory, `C:\t`: what programs make there, and who finds it. There is room for no bytes, so these are the lines of `open_rules.json` about names, kinds and marks.
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 mod common;
 #[macro_use]
@@ -6,7 +6,7 @@ mod ours;
 mod opening;
 use carrick::LaunchSpec;
 use carrick_arch::PAGE;
-use carrick_nt::Folder;
+use carrick_nt::{Folder, Room};
 use carrick_nt_abi::{FileFacts, Lists, NtServiceId as Of, NtStatus};
 use carrick_wire::{Cursor, bytes_of};
 use common::*;
@@ -23,7 +23,11 @@ const FACTS: u64 = BLOCKS + 1024;
 fn room_for(most: u32) -> Folder {
     let mut files = files();
     let most = NonZeroU32::new(most).expect("room for one");
-    files.in_memory(most).expect("nobody else is called so");
+    let room = Room {
+        files: most,
+        bytes: 0,
+    };
+    files.in_memory(room).expect("nobody else is called so");
     files
 }
 fn makes<'a>(name: &'a [u16], how: u32) -> Open<'a> {
@@ -69,8 +73,8 @@ fn facts(found: &Found, nth: usize) -> FileFacts {
     }
 }
 
-/// Each way to open, on nothing and on all that a program can put there. Whatever makes a new file or a new folder is as on Windows. Whoever wants to write, or to write over something, is refused as
-/// everywhere else, and then nothing new is there.
+/// Each way to open, on nothing and on all that a program can put there. Whatever makes a new file or a new folder is as on Windows. Whoever wants to write over something is refused as
+/// everywhere else, and then it's as before.
 #[test]
 fn a_new_file_comes_as_on_windows() {
     alone(|| {
@@ -133,7 +137,7 @@ fn a_new_file_comes_as_on_windows() {
                 calls.tells(&Open::of(name), nth)
             }
             let (came, found) = calls.run(&machine, &room_for(100));
-            for (nth, ((question, line, before, (how, rights)), came)) in
+            for (nth, ((question, line, before, (how, _)), came)) in
                 some.iter().zip(came.chunks(3)).enumerate()
             {
                 let [first, its, after] = came else {
@@ -142,8 +146,8 @@ fn a_new_file_comes_as_on_windows() {
                 let is_there = if before.is_some() { GOOD } else { NONE };
                 assert_eq!(first.status, is_there, "{question}what was before it");
                 let (theirs, now) = line.split_once("; now ").expect("two parts");
-                // It's there already, or it's new and nobody wants to write to it.
-                let changes = before.is_some() && matches!(how, 0 | 4 | 5) || *rights == WRITES;
+                // It's there already, and its bytes would have to go.
+                let changes = before.is_some() && matches!(how, 0 | 4 | 5);
                 if theirs.starts_with("0x0,") && changes {
                     refused += 1;
                     assert_eq!((its.status, its.told), (DENIED, UNTOUCHED), "{question}");
@@ -166,8 +170,8 @@ fn a_new_file_comes_as_on_windows() {
                 assert_eq!((is.len, is.links), (0, 1), "{question}")
             }
         }
-        assert_eq!(new, 4, "four ways make a new file to read");
-        assert!(refused > 0, "Windows lets somebody write");
+        assert_eq!(new, 8, "four ways make a new file, to read and to write");
+        assert!(refused > 0, "Windows writes over some");
         nothing_is_left(machine);
     })
 }
@@ -307,11 +311,6 @@ fn kernel32_makes_files_and_folders() {
                     unreachable!("two for each")
                 };
                 let ours = format!("{}, error {error}", *handle != NO_HANDLE);
-                if theirs.starts_with("true") && what.contains("to write") {
-                    assert_eq!(ours, "false, error 5", "{what}");
-                    assert_eq!(*marks as u32, u32::MAX, "{what}: something is there");
-                    continue;
-                }
                 assert_eq!(ours, theirs, "{what}");
                 match now.split_once("marks ") {
                     Some((_, theirs)) => assert_eq!(format!("{marks:#x}"), theirs, "{what}"),

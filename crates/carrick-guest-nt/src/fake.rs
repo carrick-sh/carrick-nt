@@ -63,7 +63,7 @@ impl Middle {
         let now = self.1.wait_while(now, |now| *now != for_);
         drop(now.expect("nobody failed"))
     }
-    fn is_reached(&self) {
+    pub(crate) fn is_reached(&self) {
         let is_next = *self.0.lock().expect("nobody failed") == Held::Next;
         if is_next {
             self.becomes(Held::IsThere);
@@ -196,6 +196,14 @@ impl Processes {
     pub(crate) fn start(&mut self, what: &[u8]) {
         self.job += 1;
         launch_as(&mut self.host, NAME, self.job, [0; 3], what);
+        self.slow.serve(&mut self.host, |_, _| ())
+    }
+    /// Two that meet each other, and it comes back once both sleep or have gone.
+    pub(crate) fn start_both(&mut self, both: [&[u8]; 2]) {
+        for what in both {
+            self.job += 1;
+            launch_as(&mut self.host, NAME, self.job, [0; 3], what)
+        }
         self.slow.serve(&mut self.host, |_, _| ())
     }
     /// The same, and it comes with this image. Says how [`does_with`](Shared::does_with) has ended.

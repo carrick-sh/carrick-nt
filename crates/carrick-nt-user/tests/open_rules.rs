@@ -409,7 +409,7 @@ fn sharing_is_asked_last() {
 }
 /// Ours, and not Windows': all files stay as they are, and new ones come only where there is a place for them. Whoever wants a handle to change one hears that they may not.
 #[test]
-fn nobody_changes_a_file_yet() {
+fn a_file_changes_only_in_the_folder_in_memory() {
     let refused = Err(NtStatus::STATUS_ACCESS_DENIED);
     let opened = |rights| asks(rights | WAIT, 0x80, 1, WAITS).expect("nothing is wrong with it");
     for word in [
@@ -454,7 +454,7 @@ fn nobody_changes_a_file_yet() {
             "a new one: {done:?}"
         )
     }
-    // In the folder in memory new ones come, and nothing else.
+    // In the folder in memory new ones come, and somebody can write to them.
     let here = |rights, done| opened(rights).may_here(done, NewNames::Come);
     let reads = Ok(FileRights::of(READ | WAIT));
     assert_eq!(here(READ, FileDone::Created), reads, "a new one");
@@ -462,11 +462,15 @@ fn nobody_changes_a_file_yet() {
     for done in [FileDone::Overwritten, FileDone::Superseded] {
         assert_eq!(here(READ, done), refused, "{done:?}")
     }
-    let writes = here(right("write"), FileDone::Created);
-    assert_eq!(
-        writes, refused,
-        "a new file, and somebody wants to write to it"
-    );
+    for word in ["write", "append"] {
+        for done in [FileDone::Created, FileDone::Opened] {
+            let its = here(right(word), done);
+            let both = FileRights::of(right(word) | WAIT);
+            assert_eq!(its, Ok(both), "{word}: {done:?}")
+        }
+    }
+    let goes = here(DELETE, FileDone::Opened);
+    assert_eq!(goes, refused, "no name goes yet");
     let goes = asks(READ | DELETE | WAIT, 0x80, 1, WAITS | 0x1000).expect("it may ask for that");
     assert_eq!(
         goes.only_reads(FileDone::Opened),

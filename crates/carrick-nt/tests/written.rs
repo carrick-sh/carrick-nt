@@ -1,0 +1,239 @@
+//! Files in the folder in memory have bytes: what is written there, where the handle is then, and when the disk is full. What it should be is from `write_rules.json`.
+#![cfg(all(target_os = "linux", target_arch = "x86_64"))]
+mod common;
+#[macro_use]
+mod ours;
+mod opening;
+use carrick_arch::PAGE;
+use carrick_nt::{Folder, Room};
+use carrick_nt_abi::{NtServiceId as Of, NtStatus};
+use carrick_wire::bytes_of;
+use common::*;
+use opening::*;
+use ours::*;
+
+const FULL: NtStatus = NtStatus::STATUS_DISK_FULL;
+const OVER: NtStatus = NtStatus::STATUS_END_OF_FILE;
+/// `FILE_GENERIC_WRITE` without the right to write anywhere: `O_APPEND`, as libuv says it.
+const APPENDS: u32 = 0x12_0114;
+/// The handles that come after the drive's own.
+const FIRST_FILE: u64 = ROOT + 4;
+const SECOND_FILE: u64 = ROOT + 8;
+/// Where the calls have their status block, and a read its bytes: 16 each.
+const THEIRS: u64 = BLOCKS + 1024;
+/// So many zeros, for a long write.
+const ZEROS: u64 = DATA + 64 * PAGE as u64;
+
+fn has_room(bytes: u64) -> Folder {
+    let mut files = files();
+    let files_too = 10.try_into().expect("room for some");
+    let room = Room {
+        files: files_too,
+        bytes,
+    };
+    files.in_memory(room).expect("nobody else is called so");
+    files
+}
+/// What a program does with its files, and what each step has to come to.
+struct Steps {
+    calls: Calls,
+    /// Which call it is, what it says, how many bytes its block counts, and the bytes that a read has got.
+    wanted: Vec<(usize, NtStatus, u64, Vec<u8>, String)>,
+}
+impl Steps {
+    fn new() -> Steps {
+        Steps {
+            calls: Calls::new(),
+            wanted: vec![],
+        }
+    }
+    fn opens(&mut self, name: &[u16], how: u32, rights: u32) {
+        self.calls.open(&Open {
+            how,
+            rights: rights | WAIT,
+            ..Open::of(name)
+        })
+    }
+    /// These bytes lie with the names.
+    fn lies(&mut self, bytes: &[u8]) -> u64 {
+        let names = &mut self.calls.names;
+        let at = NAMES + names.len() as u64;
+        names.extend(bytes);
+        names.resize(names.len().next_multiple_of(8), 0);
+        at
+    }
+    fn block(&self) -> u64 {
+        THEIRS + 32 * self.wanted.len() as u64
+    }
+    fn place(&mut self, at: Option<i64>) -> u64 {
+        at.map_or(0, |at| self.lies(bytes_of(&at)))
+    }
+    fn also(&mut self, call: Asks, (status, count, bytes): (NtStatus, u64, &[u8]), what: &str) {
+        let nth = self.calls.all.len();
+        self.calls.also(call);
+        let wanted = (nth, status, count, bytes.to_vec(), what.to_owned());
+        self.wanted.push(wanted);
+        assert!(self.wanted.len() <= 32, "more than there is room for");
+    }
+    fn writes(&mut self, file: u64, bytes: &[u8], at: Option<i64>, what: &str) {
+        let (from, len) = (self.lies(bytes), bytes.len() as u64);
+        self.writes_from(file, (from, len), at, (GOOD, len), what)
+    }
+    fn writes_from(
+        &mut self,
+        file: u64,
+        (from, len): (u64, u64),
+        at: Option<i64>,
+        (status, count): (NtStatus, u64),
+        what: &str,
+    ) {
+        let at = self.place(at);
+        let call = Asks {
+            number: Of::NtWriteFile.as_u32().into(),
+            first: [file, 0, 0, 0],
+            more: [self.block(), from, len, at, 0],
+        };
+        self.also(call, (status, count, b""), what)
+    }
+    /// Up to 15 bytes, and `wanted` is all that comes.
+    fn reads(&mut self, file: u64, at: Option<i64>, wanted: &[u8], what: &str) {
+        let at = self.place(at);
+        let status = if wanted.is_empty() { OVER } else { GOOD };
+        let block = self.block();
+        let call = Asks {
+            number: Of::NtReadFile.as_u32().into(),
+            first: [file, 0, 0, 0],
+            more: [block, block + 16, 15, at, 0],
+        };
+        self.also(call, (status, wanted.len() as u64, wanted), what)
+    }
+    fn is_cut(&mut self, file: u64, len: u64, status: NtStatus, what: &str) {
+        let len = self.lies(bytes_of(&len));
+        let call = Asks {
+            number: Of::NtSetInformationFile.as_u32().into(),
+            first: [file, self.block(), len, 8],
+            more: [20, 0, 0, 0, 0],
+        };
+        self.also(call, (status, 0, b""), what)
+    }
+    fn are_as_wanted(self, room: u64) {
+        let machine = machine(1);
+        let (came, found) = self.calls.run(&machine, &has_room(room));
+        for its in came {
+            assert_eq!(its.status, GOOD, "it opens")
+        }
+        for (nth, (call, status, count, bytes, what)) in self.wanted.iter().enumerate() {
+            let is = NtStatus::from_raw(u32::try_from(found.answers[*call]).expect("a status"));
+            assert_eq!(is, *status, "{what}");
+            let block = THEIRS + 32 * nth as u64;
+            assert_eq!(found.block(block)[1], *count, "how many: {what}");
+            let at = usize::try_from(block + 16 - ROOM).expect("in the room");
+            let got = &found.room[at..at + bytes.len()];
+            assert_eq!(got, &bytes[..], "{what}")
+        }
+        nothing_is_left(machine);
+    }
+}
+
+/// Two handles of one file, each with a place of its own. What the one writes, the other one reads at once.
+#[test]
+fn what_is_written_is_there() {
+    alone(|| {
+        let name = letters("t\\f");
+        let mut its = Steps::new();
+        its.opens(&name, 2, WRITES);
+        its.opens(&name, 1, READS);
+        let (writes, reads) = (FIRST_FILE, SECOND_FILE);
+        its.reads(reads, None, b"", "a new file is empty");
+        its.writes(writes, b"hello", None, "the first five");
+        its.reads(reads, None, b"hello", "what has come since it was opened");
+        its.reads(reads, None, b"", "the end");
+        its.writes(writes, b"x", Some(7), "behind the end");
+        its.reads(reads, None, b"\0\0x", "zeros are between");
+        its.writes(writes, b"y", None, "the handle is behind what it wrote");
+        its.reads(reads, Some(0), b"hello\0\0xy", "all of it");
+        its.writes(writes, b"", Some(100), "no bytes change nothing");
+        its.reads(reads, Some(6), b"\0xy", "as long as before");
+        its.is_cut(writes, 2, GOOD, "shorter");
+        its.reads(reads, Some(0), b"he", "what is left");
+        its.is_cut(writes, 4, GOOD, "longer");
+        its.reads(reads, Some(0), b"he\0\0", "what was there has gone");
+        its.is_cut(
+            writes,
+            u64::MAX,
+            NtStatus::STATUS_INVALID_PARAMETER,
+            "a length of -1",
+        );
+        its.is_cut(reads, 1, DENIED, "a handle that only reads");
+        its.writes_from(reads, (ZEROS, 1), None, (DENIED, 0), "nor does it write");
+        its.are_as_wanted(1 << 20)
+    })
+}
+/// The answers of Windows to "a handle that may only append".
+#[test]
+fn an_append_goes_to_the_end() {
+    alone(|| {
+        let name = letters("t\\f");
+        let mut its = Steps::new();
+        its.opens(&name, 2, WRITES);
+        its.opens(&name, 1, APPENDS);
+        let (writes, appends) = (FIRST_FILE, SECOND_FILE);
+        its.writes(writes, b"hello", None, "five bytes");
+        its.writes(appends, b"abc", None, "from its first place");
+        its.writes(appends, b"de", Some(1), "the place that it says");
+        its.writes(writes, b"XY", Some(12), "somebody else writes further on");
+        its.writes(appends, b"j", None, "behind that");
+        its.is_cut(appends, 1, DENIED, "it can't cut");
+        its.is_cut(writes, 3, GOOD, "somebody else can");
+        its.writes(appends, b"lm", None, "at the new end");
+        its.opens(&name, 1, READS);
+        its.reads(ROOT + 12, None, b"hellm", "the file");
+        its.are_as_wanted(1 << 20)
+    })
+}
+/// If some of a program's bytes aren't there, nothing is written and no handle moves.
+#[test]
+fn half_a_buffer_changes_no_file() {
+    alone(|| {
+        let name = letters("t\\f");
+        let mut its = Steps::new();
+        its.opens(&name, 2, WRITES);
+        its.opens(&name, 1, READS);
+        let end = DATA + (DATA_PAGES * PAGE) as u64;
+        let wrong = (NtStatus::STATUS_INVALID_USER_BUFFER, 0);
+        its.writes(FIRST_FILE, b"hello", None, "five bytes");
+        its.writes_from(FIRST_FILE, (end - 2, 4), None, wrong, "two are there");
+        its.writes_from(FIRST_FILE, (0x5000_0000, 4), None, wrong, "none is there");
+        its.reads(SECOND_FILE, None, b"hello", "as before");
+        its.writes_from(
+            FIRST_FILE,
+            (0x5000_0000, 0),
+            None,
+            (GOOD, 0),
+            "no bytes from nowhere",
+        );
+        its.writes(FIRST_FILE, b"!", None, "the handle has stayed");
+        its.reads(SECOND_FILE, None, b"!", "behind the five");
+        its.are_as_wanted(1 << 20)
+    })
+}
+/// Whoever starts the program says how many bytes there can be. The first write beyond that puts in what has room, and the next one none.
+#[test]
+fn a_full_disk_takes_what_has_room() {
+    alone(|| {
+        let [name, other] = ["t\\f", "t\\g"].map(letters);
+        let mut its = Steps::new();
+        its.opens(&name, 2, WRITES);
+        its.opens(&other, 2, WRITES);
+        let (first, second) = (FIRST_FILE, SECOND_FILE);
+        let page = PAGE as u64;
+        let two = (GOOD, 2 * page);
+        its.writes_from(first, (ZEROS, 3 * page), None, two, "two of three pages");
+        its.writes_from(first, (ZEROS, 1), None, (FULL, 0), "one byte more");
+        its.writes_from(second, (ZEROS, 1), None, (FULL, 0), "in another file");
+        its.writes(first, b"over", Some(0), "over what is there");
+        its.is_cut(first, 1, GOOD, "a page goes");
+        its.writes(second, b"now", None, "and has room again");
+        its.are_as_wanted(2 * page)
+    })
+}

@@ -35,6 +35,8 @@ impl Win32Error {
     pub const GEN_FAILURE: Self = Self(31);
     /// ERROR_HANDLE_EOF (38).
     pub const HANDLE_EOF: Self = Self(38);
+    /// ERROR_DISK_FULL (112).
+    pub const DISK_FULL: Self = Self(112);
     /// ERROR_SHARING_VIOLATION (32): somebody else has the file open, and doesn't share it so.
     pub const SHARING_VIOLATION: Self = Self(32);
     /// ERROR_NOT_SUPPORTED (50).

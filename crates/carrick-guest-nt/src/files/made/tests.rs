@@ -1,26 +1,54 @@
 //! What no program can make happen yet, or not for certain: a file that goes to another folder while it's open, somebody who ends in the middle of a long search for a name, and how much all of it takes.
 extern crate std;
-use super::*;
+use super::{super::bytes::OneWrite, *};
 use crate::{
-    fake::{Processes, S, Shared, nobody_stops, plenty},
+    fake::{MIDDLE, Processes, S, Shared, nobody_stops, plenty},
     memory::{self, Kept as KeptPages, Kind as Region, Regions},
     objects,
 };
-use carrick_arch::{Pages, UserVa, VaRange};
+use carrick_arch::{PAGE, Pages, UserVa, VaRange};
 use carrick_files::{IfThere, Target, WriteAt, WriteTo};
-use carrick_kernel::{Kill, Kinds};
+use carrick_kernel::{CpuSet, Kill, Kinds, Process};
 use carrick_ladder::alone::alone;
 use carrick_mem::TakeError;
 use carrick_nt_abi::{FileShares, PageKind, Protection};
-use carrick_sync::Top;
-use std::{format, string::String, vec, vec::Vec};
+use carrick_nt_user::changes::Writes;
+use carrick_sync::{SizeL, Top};
+use carrick_wire::CpuId;
+use std::{
+    format,
+    string::String,
+    sync::{
+        Mutex,
+        atomic::{AtomicUsize, Ordering::SeqCst},
+    },
+    vec,
+    vec::Vec,
+};
 
 const AT: u64 = 0x5000_0000;
+/// So many pages of a program are there, from `AT` on.
+const MAPPED: usize = 4;
 const PATH: PathOf = PathOf {
     letter: b'a' as u16,
     names: 5,
     deep: 1,
 };
+/// Which thing of a write is the one in the middle: so many pages are in before it ends. 0 is for writes that nobody ends.
+static ENDS_AFTER: AtomicUsize = AtomicUsize::new(0);
+type Both = (Ref<Process<S>>, Ref<File<S>>);
+/// Whoever ends in the middle, and the open that another program has too.
+static SHARED: Mutex<Option<Both>> = Mutex::new(None);
+/// A page of a program has gone into its write. A test can have the program end there, while it has all its turns.
+pub(in crate::files) fn has_given(at: &mut At<'_, SizeL>) {
+    let before = ENDS_AFTER.fetch_update(SeqCst, SeqCst, |left| left.checked_sub(1));
+    if before == Ok(1) {
+        MIDDLE.is_reached();
+        let shared = SHARED.lock().expect("nobody failed");
+        let (process, _) = shared.as_ref().expect("it has said who it is");
+        process.end(at, Kill::Asked)
+    }
+}
 struct Names(Nt<S>);
 impl Names {
     fn tree(&'static self, cx: &mut Cx<'_, S>) -> Result<Node<S>, StartError> {
@@ -164,6 +192,92 @@ impl Names {
         assert!(objects::let_go(cx, handle).is_ok(), "it closes");
         Ok(())
     }
+    /// A new file that is open for reads and writes, and the handle that keeps it so.
+    fn opens(&'static self, cx: &mut Cx<'_, S>) -> Result<Ref<File<S>>, StartError> {
+        let root = self.tree(cx)?;
+        let node = Self::makes(cx, &root, "f", NewKind::File);
+        let session = Session::new(&self.0, &mut cx.at)?;
+        let (rights, shares) = (FileRights::READ.with(FileRights::WRITE), FileShares::ALL);
+        let asked = FileAsked::to_open(rights, shares, OpenOptions::WAITS);
+        let here = begins_at(cx, &nobody_stops(), node, None);
+        let file =
+            here.and_then(|here| asked::is_open(cx, (&self.0, &session), &here, (rights, asked)));
+        let Ok(file) = file else {
+            unreachable!("nobody else has it")
+        };
+        let handle = Object::File(file.clone());
+        handle.one_more(&mut cx.at).expect("its first handle");
+        Ok(file)
+    }
+    fn writes(cx: &mut Cx<'_, S>, file: &File<S>, pages: usize) -> Result<usize, Early> {
+        let its = OneWrite {
+            file,
+            what: Writes::AtTheHandle,
+            from: range(AT, pages * PAGE).expect("a place"),
+            times: NewTimes::default(),
+        };
+        bytes::writes(cx, &nobody_stops(), &its)
+    }
+    fn is(cx: &mut Cx<'_, S>, file: &File<S>) -> (u64, u64) {
+        let attr = file.node.attr(&mut cx.at, &us(&cx.me), Until::default());
+        let len = attr.expect("it's there").size;
+        let place = file.place(cx, &nobody_stops());
+        (len, place.ok().expect("nobody has the turn"))
+    }
+    /// Another thread takes the last pages away in the middle of a write.
+    fn loses(&'static self, cx: &mut Cx<'_, S>) -> Result<(), StartError> {
+        let file = self.opens(cx)?;
+        let page = PAGE as u64;
+        assert_eq!(Self::writes(cx, &file, 1).ok(), Some(PAGE));
+        let half = Self::writes(cx, &file, MAPPED + 2);
+        let wrong = NtStatus::STATUS_INVALID_USER_BUFFER;
+        assert!(matches!(half, Err(Early::Refused(why)) if why == wrong));
+        let in_it = 1 + MAPPED as u64;
+        let now = Self::is(cx, &file);
+        assert_eq!(
+            now,
+            (in_it * page, page),
+            "what was there is in, and no handle moves"
+        );
+        assert!(objects::let_go(cx, Object::File(file)).is_ok(), "it closes");
+        Ok(())
+    }
+    /// It ends in the middle of its write, and another one has the same open.
+    fn ends_midway(&'static self, cx: &mut Cx<'_, S>) -> Result<(), StartError> {
+        assert!(cx.may_run_on(CpuSet::only(CpuId(0))), "there is this CPU");
+        let file = self.opens(cx)?;
+        *SHARED.lock().expect("nobody failed") = Some((cx.process().clone(), file.clone()));
+        ENDS_AFTER.store(2, SeqCst);
+        MIDDLE.holds_the_next();
+        let _ends = Self::writes(cx, &file, MAPPED);
+        assert!(cx.me.word().alive().is_err(), "it has been ended");
+        Ok(())
+    }
+    fn goes_on(&'static self, cx: &mut Cx<'_, S>) -> Result<(), StartError> {
+        assert!(cx.may_run_on(CpuSet::only(CpuId(1))), "there is this CPU");
+        MIDDLE.has_one();
+        let shared = || SHARED.lock().expect("nobody failed");
+        let theirs = shared().as_ref().map(|(_, file)| file.clone());
+        let file = theirs.expect("the other one has opened it");
+        MIDDLE.lets_go();
+        assert_eq!(
+            Self::writes(cx, &file, 1).ok(),
+            Some(PAGE),
+            "its turn comes"
+        );
+        // Here, because a file goes in parts.
+        let gone = shared().take();
+        drop(gone);
+        let three = 3 * PAGE as u64;
+        let now = Self::is(cx, &file);
+        assert_eq!(
+            now,
+            (three, three),
+            "two pages were in, and this one is behind them"
+        );
+        assert!(objects::let_go(cx, Object::File(file)).is_ok(), "it closes");
+        Ok(())
+    }
     /// What a container has of names and files is its own memory, and goes with them.
     fn counts(&'static self, cx: &mut Cx<'_, S>) -> Result<(), StartError> {
         let held = |cx: &Cx<'_, S>| cx.process().container().tally().held();
@@ -191,13 +305,16 @@ impl Shared for Names {
     }
     fn does(&'static self, cx: &mut Cx<'_, S>, what: &[u8]) -> Result<(), StartError> {
         let start = UserVa::new(AT).expect("a place");
-        let pages = Pages(1);
+        let pages = Pages(MAPPED);
         let there = (VaRange { start, pages }, Protection::of(PageKind::Write));
         let regions = KeptPages::new(plenty(&mut cx.at)?);
         memory::put(cx, &regions, there, Some(Region::Own))?;
         let end = match what {
             b"moves" => self.moves(cx),
             b"grows" => self.grows(cx),
+            b"loses" => self.loses(cx),
+            b"ends midway" => self.ends_midway(cx),
+            b"goes on" => self.goes_on(cx),
             _ => self.counts(cx),
         };
         regions.with(&mut cx.at, |all, _| *all = Regions::none());
@@ -219,6 +336,22 @@ fn a_file_that_has_moved_says_no_wrong_name() {
 fn a_read_finds_what_is_there_by_then() {
     let name = "files::made::tests::a_read_finds_what_is_there_by_then";
     alone(name, || does(b"grows"))
+}
+/// Nothing of it goes again, and the program hears that its buffer is wrong.
+#[test]
+fn a_write_whose_bytes_go_away_moves_no_handle() {
+    let name = "files::made::tests::a_write_whose_bytes_go_away_moves_no_handle";
+    alone(name, || does(b"loses"))
+}
+/// What is in stays in, and the handle is behind it. Whoever else has the handle waits for the turn, and gets it.
+#[test]
+fn a_write_that_is_cut_off_leaves_the_turn() {
+    let name = "files::made::tests::a_write_that_is_cut_off_leaves_the_turn";
+    alone(name, || {
+        let mut all = Processes::of::<Names>(2);
+        all.start_both([b"ends midway", b"goes on"]);
+        all.stop();
+    })
 }
 #[test]
 fn names_count_for_their_container() {

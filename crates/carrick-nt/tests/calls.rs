@@ -355,6 +355,25 @@ fn a_class_of_the_system_has_an_answer_or_a_reason() {
         nothing_is_left(machine);
     })
 }
+/// A place in the file means nothing for an output, but it has to be said somewhere. Nobody has asked Windows about one that isn't there.
+#[test]
+fn a_write_says_its_place_where_something_is() {
+    alone(|| {
+        let machine = machine(1);
+        let good = Asks::write(OUTPUT, DATA, 8, BLOCKS);
+        let with = |at| {
+            let mut asks = good;
+            asks.more[3] = at;
+            asks
+        };
+        let all = [with(1), with(BLOCKS + 64)];
+        let found = found(&all, run(&machine, calls(&all)));
+        assert_eq!(found.answers[0], VIOLATION, "nothing is at 1");
+        assert_eq!(found.answers[1], SUCCESS, "a place that means nothing");
+        assert_eq!(found.stdout.len(), 8, "only the second one has written");
+        nothing_is_left(machine);
+    })
+}
 #[test]
 fn an_unknown_call_is_refused_and_counted() {
     alone(|| {
@@ -372,11 +391,10 @@ fn an_unknown_call_is_refused_and_counted() {
                 number: 0xffff_ffff,
                 ..good
             },
-            // An event, a routine and its context, an offset, and a key.
+            // An event, a routine and its context, and a key.
             with(|asks| asks.first[1] = 1),
             with(|asks| asks.first[2] = 1),
             with(|asks| asks.first[3] = 1),
-            with(|asks| asks.more[3] = 1),
             with(|asks| asks.more[4] = 1),
         ];
         let output = run(&machine, calls(&all));
