@@ -2,6 +2,7 @@
 //!
 //! **To read changes nothing,** nor to open, to close, to list or to flush. The time of reading changes only with a write.
 use super::{Mapped, What};
+use crate::FileAsked;
 use carrick_nt_abi::{BasicInfo, FileLen, FileMarks, FileTime, NtStatus};
 use carrick_wire::wrong;
 
@@ -249,12 +250,18 @@ pub fn new_marks(what: What, said: FileMarks) -> FileMarks {
         FileMarks::UNSAVED
     })
 }
-/// Those of a file that is written over by its open. Whether it's hidden or the system's stays as it was: who opens it to write over it [says so again](crate::FileAsked::finds), and
-/// `TRUNCATE_EXISTING` says it for every file. Whether a file can become hidden in this way was never asked.
-pub fn written_over(old: FileMarks, said: FileMarks) -> FileMarks {
-    let stays = FileMarks::HIDDEN.with(FileMarks::SYSTEM);
-    let others = said.only(FileMarks::of(TO_GIVE.as_u32() & !stays.as_u32()));
-    old.only(stays).with(others).with(FileMarks::UNSAVED)
+/// Those of a file that is written over by its open. `CREATE_ALWAYS` gives it all marks that the program says, so a file can become hidden in this way (`copy_rules.json`). `TRUNCATE_EXISTING`
+/// says for every file that it's hidden and the system's, and there both stay as they were.
+pub fn written_over(old: FileMarks, asked: FileAsked) -> FileMarks {
+    let hides = FileMarks::HIDDEN.with(FileMarks::SYSTEM);
+    let said = asked.marks().only(TO_GIVE);
+    let its = if asked.leaves_it_hidden() {
+        let others = said.only(FileMarks::of(!hides.as_u32()));
+        others.with(old.only(hides))
+    } else {
+        said
+    };
+    its.with(FileMarks::UNSAVED)
 }
 
 /// Whether a file may have this length. In some program's memory it can only stay as long or become longer.

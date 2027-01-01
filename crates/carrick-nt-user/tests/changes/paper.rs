@@ -291,7 +291,7 @@ impl Sheet {
                 }
                 if empties {
                     let its = self.file(file);
-                    its.marks = changes::written_over(its.marks, asked.marks());
+                    its.marks = changes::written_over(its.marks, asked);
                     its.len = FileLen(0);
                     self.happens(file, Event::HasALength, None)
                 }

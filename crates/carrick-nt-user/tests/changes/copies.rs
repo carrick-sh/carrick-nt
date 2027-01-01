@@ -501,16 +501,10 @@ fn mistakes(out: &mut Said) {
 }
 
 /// Our rules are wrong here, and the next commits mend them.
-static OPENS: [(&str, &str); 2] = [
-    (
-        "  and shares no writing: 32; one is 5 bytes, marks 0x20, 1 names, written long ago",
-        "  and shares no writing: 0; one is 0 bytes, marks 0x20, 1 names, written now",
-    ),
-    (
-        "  hidden: 0; one is 0 bytes, marks 0x22, 1 names, written now",
-        "  hidden: 0; one is 0 bytes, marks 0x20, 1 names, written now",
-    ),
-];
+static OPENS: [(&str, &str); 1] = [(
+    "  and shares no writing: 32; one is 5 bytes, marks 0x20, 1 names, written long ago",
+    "  and shares no writing: 0; one is 0 bytes, marks 0x20, 1 names, written now",
+)];
 #[test]
 fn what_others_have_open_counts_as_on_windows() {
     let mut out = Said::default();
