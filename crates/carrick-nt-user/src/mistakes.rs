@@ -691,4 +691,6 @@ carrick_wire::mistakes! {
     NewsAreKeptWithoutEnd => ["carrick-nt-user watch::a_folder_tells_what_windows_tells" says "in line 212, `  after them: error 0, 0 bytes, status 0x10c`"];
     /// There are more news than the program has room for, and it gets all of them.
     NewsGoPastTheRoom => ["carrick-nt-user watch::a_folder_tells_what_windows_tells" says "in line 219, `  after them: error 0, 0 bytes, status 0x10c`"];
+    /// A program's first read has room for 4 GiB, and as much is kept while it doesn't read.
+    AsMuchIsKeptAsAProgramSays => ["carrick-nt-user watch::a_first_read_with_more_room_keeps_no_more_than_64_kib" says "after 2049 changes"];
 }

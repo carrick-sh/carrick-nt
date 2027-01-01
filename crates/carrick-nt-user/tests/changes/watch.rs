@@ -9,7 +9,8 @@ use crate::{
 };
 use carrick_nt_abi::{BasicInfo, FileTime, NtStatus, UserLength};
 use carrick_nt_user::changes::{
-    Action, Copies, Happens, Kinds, News, Renamed, Stands, To, Watches, What, Whole, says,
+    Action, Comes, Copies, Happens, Kept, Kinds, News, NewsLen, ReadEnds, Renamed, Stands, To,
+    Watches, What, Whole, says,
 };
 use std::{collections::BTreeSet, fmt::Write};
 
@@ -700,4 +701,41 @@ fn each_hears_of_the_kinds_that_it_wants() {
         hears(marks, Happens::Changes(Kinds::MARKS)),
         "Changed Its, "
     );
+}
+
+/// The number is ours. Windows was asked with room for 4,096 bytes at most.
+#[test]
+fn a_first_read_with_more_room_keeps_no_more_than_64_kib() {
+    const LARGE: u32 = u32::MAX;
+    // A name of 10 letters, so each news has 32 bytes, and 2,048 of them are 64 KiB.
+    const MOST: u32 = 2_048;
+    for (changes, are_lost) in [(MOST, false), (MOST + 1, true)] {
+        let paper = an_empty_one();
+        let mut watch = Watch::of(&paper, Whole::No);
+        watch.asks(LARGE).expect("the first read");
+        assert_eq!(writes(&paper, "w\\ten-letter", NEW, 0), 0);
+        assert_eq!(watch.is_told().ends.len().0, 32, "a read that waits");
+        let file = paper.holds("w\\ten-letter", WRITE, ALL);
+        for _ in 0..changes {
+            assert_eq!(file.writes(1), 0)
+        }
+        watch.asks(LARGE).expect("a read");
+        let its = watch.is_told();
+        let (ends, news) = if are_lost {
+            (ReadEnds::WithoutNews, 0)
+        } else {
+            (ReadEnds::With(NewsLen(0x1_0000)), 2_048)
+        };
+        assert_eq!(its.ends, ends, "after {changes} changes");
+        assert_eq!(its.news.len(), news)
+    }
+    // Whoever waits with a large room gets what fits there, and nothing of it is kept.
+    let mut kept = Kept::new(UserLength::new(LARGE));
+    let long = NewsLen(0x2_0000);
+    let waits = Some(UserLength::new(LARGE));
+    assert_eq!(
+        kept.comes(long, waits),
+        Comes::EndTheRead(ReadEnds::With(long))
+    );
+    assert_eq!(kept.comes(long, None), Comes::AreLost);
 }

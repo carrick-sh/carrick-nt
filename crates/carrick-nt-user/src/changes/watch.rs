@@ -321,7 +321,7 @@ impl NewsLen {
 /// **It begins with the first read,** and nobody hears of anything before that.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Kept {
-    /// The room of the first read. It stays, whatever the later ones have.
+    /// The room of the first read, but never more than [`Kept::MOST`]. It stays, whatever the later ones have.
     most: NewsLen,
     len: NewsLen,
     are_lost: bool,
@@ -337,10 +337,19 @@ pub enum Comes {
     AreLost,
 }
 impl Kept {
+    /// No more than this is kept for one open folder, whatever room its first read has: 64 KiB. **The number is ours.** Nobody has asked Windows with more than 4,096 bytes, which is what libuv
+    /// has. Microsoft's page names 64 KB as the most for a folder on another machine. A read that waits may have more room.
+    pub const MOST: NewsLen = NewsLen(0x1_0000);
     /// For a handle's first read.
     pub fn new(room: UserLength) -> Kept {
+        let said = NewsLen(room.as_u32());
+        let most = if wrong!(AsMuchIsKeptAsAProgramSays) {
+            said
+        } else {
+            said.min(Kept::MOST)
+        };
         Kept {
-            most: NewsLen(room.as_u32()),
+            most,
             len: NewsLen(0),
             are_lost: false,
         }
