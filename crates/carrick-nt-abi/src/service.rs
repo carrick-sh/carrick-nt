@@ -106,8 +106,8 @@ pub enum NtServiceId {
     NtReadFile = 39,
     /// What a program can hear of an open file (`NtQueryInformationFile`).
     TellsFile = 40,
-    /// Our own: opens a file for reading (`CreateFileW`). Its path below the drive, in how many units, and [`Opens`](crate::Opens). It gives back a
-    /// handle.
+    /// Our own: opens a file or a folder (`CreateFileW`). Its path below the drive, in how many units, and the two words that `FileAsked` in `carrick-nt-user` makes. It gives back a
+    /// handle, and what has been done.
     OpensFile = 41,
     /// Our own: where the next read of a file begins (`SetFilePointerEx`). A handle, how far, and from where. It gives back the new place.
     MovesInFile = 42,
@@ -231,6 +231,9 @@ pub enum NtServiceId {
     Flushes = 94,
     /// What a thread does at an end of a pipe ends early (`CancelSynchronousIo`). Its handle.
     CancelsThread = 95,
+    /// `NtCreateFile`: opens a file or a folder below the handle of a folder. Where the handle goes, the [rights](crate::FileRights), where an [`ObjectAttributes`](crate::ObjectAttributes) is, and
+    /// where the status block goes. The others lie on the stack.
+    NtCreateFile = 96,
 }
 
 impl NtServiceId {
@@ -333,6 +336,7 @@ impl NtServiceId {
             93 => Some(Self::SetsModes),
             94 => Some(Self::Flushes),
             95 => Some(Self::CancelsThread),
+            96 => Some(Self::NtCreateFile),
             _ => None,
         }
     }
@@ -442,6 +446,7 @@ impl fmt::Debug for NtServiceId {
             Self::SetsModes => write!(f, "SetsModes (93)"),
             Self::Flushes => write!(f, "Flushes (94)"),
             Self::CancelsThread => write!(f, "CancelsThread (95)"),
+            Self::NtCreateFile => write!(f, "NtCreateFile (96)"),
         }
     }
 }
@@ -544,6 +549,7 @@ impl fmt::Display for NtServiceId {
             Self::SetsModes => write!(f, "SetsModes"),
             Self::Flushes => write!(f, "Flushes"),
             Self::CancelsThread => write!(f, "CancelsThread"),
+            Self::NtCreateFile => write!(f, "NtCreateFile"),
         }
     }
 }

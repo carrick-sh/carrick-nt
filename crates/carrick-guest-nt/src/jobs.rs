@@ -12,7 +12,7 @@ use crate::{
     budget::{Amount, Budget, NoRecord, Taken},
     door::{self, Early},
     nt::NtThread,
-    objects::{GoesAlong, Object, Right, Room, let_go as let_object_go},
+    objects::{GoesAlong, HandleCount, Object, Right, Room, adds},
     regs::{Call, NtRegs},
     threads::ThreadNr,
     waits::Waitable,
@@ -52,17 +52,8 @@ type Members<S> = Map<ThreadNr, Member<S>, S>;
 /// Memory for one, and its record.
 type MemberRoom<S> = (Vacant<ThreadNr, Member<S>, S>, Taken<S>);
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Is {
-    /// So many handles there are. A new job has none, until its maker has one.
-    ///
-    /// Bare: a count of handles.
-    Open(u32),
-    /// The last handle has gone, and nobody comes in any more. It stays so.
-    Closed,
-}
 struct Inside<S: Sys> {
-    is: Is,
+    is: HandleCount,
     limits: JobLimits,
     /// By their numbers, so an entry is found without going through the others. Nobody else gets the number while the entry is there.
     all: Members<S>,
@@ -101,7 +92,7 @@ impl<S: Sys> Pooled for Job<S> {
 impl<S: Sys> Job<S> {
     fn new(taken: Taken<S>) -> Job<S> {
         let nobody = Inside {
-            is: Is::Open(0),
+            is: HandleCount::NEW,
             limits: JobLimits::NONE,
             all: Map::default(),
         };
@@ -112,29 +103,19 @@ impl<S: Sys> Job<S> {
     }
     /// For each new handle, before it's there. It's refused if the last one has gone meanwhile.
     pub(crate) fn one_more<H: Level>(&self, at: &mut At<'_, H>) -> Result<(), NtStatus> {
-        self.inside.with(at, |its, _| match &mut its.is {
-            Is::Open(_) if wrong!(ASecondHandleOfAJobCountsForNobody) => {
-                its.is = Is::Open(1);
-                Ok(())
+        self.inside.with(at, |its, _| {
+            if its.is != HandleCount::Closed && wrong!(ASecondHandleOfAJobCountsForNobody) {
+                its.is = HandleCount::NEW
             }
-            Is::Open(handles) => {
-                *handles = handles.saturating_add(1);
-                Ok(())
-            }
-            Is::Closed => Err(NtStatus::STATUS_INVALID_HANDLE),
+            its.is.one_more()
         })
     }
     /// For each handle that has gone. If it was the last one, the caller goes on with what it gets here until that is done.
     fn one_less<H: Level>(this: &Ref<Self>, at: &mut At<'_, H>) -> Option<Closing<S>> {
         let (all, limits) = this.inside.with(at, |its, _| {
-            let Is::Open(handles) = &mut its.is else {
-                return None;
-            };
-            *handles = handles.saturating_sub(1);
-            if *handles > 0 {
+            if !its.is.one_less() {
                 return None;
             }
-            its.is = Is::Closed;
             Some((mem::take(&mut its.all), its.limits))
         })?;
         Some(Closing {
@@ -151,7 +132,7 @@ impl<S: Sys> Job<S> {
         (self.inside).with(at, |its, _| its.all.get(&number).is_some())
     }
     fn is_closed<H: Level>(&self, at: &mut At<'_, H>) -> bool {
-        self.inside.with(at, |its, _| its.is == Is::Closed)
+        self.inside.with(at, |its, _| its.is == HandleCount::Closed)
     }
     fn enters<H: Level>(
         &self,
@@ -171,7 +152,7 @@ impl<S: Sys> Job<S> {
             if by == By::ItsMaker && stays_out {
                 return Ok(Comes::StaysAsItIs);
             }
-            if its.is == Is::Closed && !wrong!(AClosedJobTakesPrograms) {
+            if its.is == HandleCount::Closed && !wrong!(AClosedJobTakesPrograms) {
                 return match by {
                     // Its maker is told to end just now.
                     By::ItsMaker if its.limits.has(JobLimits::ENDS_ALL) => {
@@ -477,29 +458,6 @@ fn joins<S: Sys>(
 ) -> Result<(), Early> {
     let its = Joining::new(&mut cx.at, &me.process.session.records, who)?;
     Ok(its.joins(&mut cx.at)?)
-}
-
-/// A new handle in the caller's list, for whatever it is. An object that counts its handles hears of it first.
-#[inline(never)]
-pub(crate) fn adds<S: Sys>(
-    cx: &mut Cx<'_, S>,
-    me: &NtThread<S>,
-    room: Room<S>,
-    object: Object<S>,
-    along: GoesAlong,
-) -> Result<NtHandle, Early> {
-    let counts = if let Object::Job(job) = &object {
-        job.one_more(&mut cx.at)?;
-        Some(Object::Job(job.clone()))
-    } else {
-        None
-    };
-    let its = &me.process.handles;
-    let added = its.with(&mut cx.at, |all, _| all.add_marked(room, object, along));
-    if let (Err(_), Some(object)) = (&added, counts) {
-        let_object_go(cx, object)?
-    }
-    Ok(added?)
 }
 
 type Answers<S> = fn(&mut Cx<'_, S>, &NtThread<S>, &Call) -> Result<(), Early>;

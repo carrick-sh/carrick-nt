@@ -678,4 +678,14 @@ carrick_wire::mistakes! {
     ACancelByThreadTellsNobody => ["carrick-nt a_thread_is_cancelled_wherever_it_waits" says "somebody waits for ever"];
     /// Whoever has a handle of a thread only to look at it ends its reads.
     EveryHandleCancels => ["carrick-nt what_a_cancel_by_thread_refuses" says "what the calls say"];
+    /// Two open one file and share it with nobody. Each looks first, and has it in another hold.
+    TheLookIsNotTheEntry => ["carrick-nt two_who_share_nothing_never_both_have_a_file" says "both have the file, or nobody"];
+    /// A handle of an open file is copied, and the file is closed with the first of the two.
+    ASecondHandleOfAFileCountsForNobody => ["carrick-nt a_file_is_open_until_its_last_handle_goes" says "its copy is there"];
+    /// The last handle goes while a read is under way, and the file counts as open until that has ended.
+    TheLastUseClosesAFile => ["carrick-guest-nt files::tests::a_read_keeps_nobody_away" says "a read that is under way keeps the file"];
+    /// A file has two names, and whoever comes by the second one finds nobody.
+    AnOpenIsKnownByItsName => ["carrick-nt two_names_are_one_file" says "by its other name"];
+    /// A program is killed, and its files count as open for as long as others run.
+    AKilledProgramHasItsFilesOpen => ["carrick-nt whoever_goes_leaves_no_file_open" says "one still counts as open"];
 }

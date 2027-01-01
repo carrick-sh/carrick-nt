@@ -5,6 +5,7 @@ use crate::{
     files::File,
     jobs::{self, Job},
     mutexes::Known,
+    nt::NtThread,
     pipe_names::Sided,
     pipes::{ReadEnd, WriteEnd},
     port::{self, Port},
@@ -137,24 +138,122 @@ impl<S: Sys> Clone for Object<S> {
         }
     }
 }
-/// An object that has one handle less. **Each handle that goes comes here,** because two kinds of objects have something to do then. A program goes on while it's at it, and is killed only after
+/// How many handles something has that ends with the last one. Whoever has it in hand just now doesn't count, such as a call that is under way.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum HandleCount {
+    /// A new object has none, until its maker has one.
+    ///
+    /// Bare: a count of handles.
+    Open(u32),
+    /// The last one has gone, and there never is another one.
+    Closed,
+}
+impl Law for HandleCount {
+    /// Nobody waits for it.
+    fn settle<L: Level>(&mut self, _: &mut At<'_, L>) {}
+}
+impl HandleCount {
+    pub(crate) const NEW: HandleCount = HandleCount::Open(0);
+    /// For each new handle, before it's there.
+    pub(crate) fn one_more(&mut self) -> Result<(), NtStatus> {
+        let HandleCount::Open(count) = self else {
+            return Err(NtStatus::STATUS_INVALID_HANDLE);
+        };
+        *count = count.saturating_add(1);
+        Ok(())
+    }
+    /// For each that has gone. Whether it was the last one.
+    pub(crate) fn one_less(&mut self) -> bool {
+        let HandleCount::Open(count) = self else {
+            return false;
+        };
+        *count = count.saturating_sub(1);
+        let is_last = *count == 0;
+        if is_last {
+            *self = HandleCount::Closed
+        }
+        is_last
+    }
+}
+impl<S: Sys> Object<S> {
+    /// For each new handle, before it's there. **Each handle that comes is told here, but for the first ones of kinds that don't count,** and each that goes comes to [`let_go`] or
+    /// [`let_go_at_the_end`]. A kind that counts its handles gives back what has to be let go if the new handle never comes. It's refused if the last one has gone meanwhile.
+    pub(crate) fn one_more<H: Level>(
+        &self,
+        at: &mut At<'_, H>,
+    ) -> Result<Option<Object<S>>, NtStatus> {
+        match self {
+            Object::Job(job) => job.one_more(at)?,
+            Object::File(file) => file.one_more(at)?,
+            // It has one handle only, so there's nothing to count.
+            Object::Port(_)
+            | Object::Input(_)
+            | Object::Output(_)
+            | Object::Waitable(..)
+            | Object::Process(..)
+            | Object::Thread(..)
+            | Object::Nothing(_)
+            | Object::ReadEnd(_)
+            | Object::WriteEnd(_)
+            | Object::Named(_) => return Ok(None),
+        }
+        Ok(Some(self.clone()))
+    }
+}
+/// A new handle in the caller's list, for whatever it is. An object that counts its handles hears of it first.
+#[inline(never)]
+pub(crate) fn adds<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    room: Room<S>,
+    object: Object<S>,
+    along: GoesAlong,
+) -> Result<NtHandle, Early> {
+    let counts = object.one_more(&mut cx.at)?;
+    let its = &me.process.handles;
+    let added = its.with(&mut cx.at, |all, _| all.add_marked(room, object, along));
+    if let (Err(_), Some(object)) = (&added, counts) {
+        let_go(cx, object)?
+    }
+    Ok(added?)
+}
+/// An object that has one handle less. **Each handle that goes comes here,** because some kinds of objects have something to do then. A program goes on while it's at it, and is killed only after
 /// that.
 pub(crate) fn let_go<S: Sys>(cx: &mut Cx<'_, S>, object: Object<S>) -> Result<(), Early> {
-    if let Object::Port(port) = &object {
-        port::let_go(cx, port)?
+    match &object {
+        Object::Port(port) => port::let_go(cx, port),
+        Object::Job(job) => jobs::let_go(cx, job),
+        Object::File(file) => {
+            file.one_less(&mut cx.at);
+            Ok(())
+        }
+        Object::Input(_)
+        | Object::Output(_)
+        | Object::Waitable(..)
+        | Object::Process(..)
+        | Object::Thread(..)
+        | Object::Nothing(_)
+        | Object::ReadEnd(_)
+        | Object::WriteEnd(_)
+        | Object::Named(_) => Ok(()),
     }
-    if let Object::Job(job) = &object {
-        jobs::let_go(cx, job)?
-    }
-    Ok(())
 }
 /// The same as the process ends.
 pub(crate) fn let_go_at_the_end<S: Sys>(last: &mut LastOut<'_, S>, object: Object<S>) {
-    if let Object::Port(port) = &object {
-        port::let_go_at_the_end(last, port)
-    }
-    if let Object::Job(job) = &object {
-        jobs::let_go_at_the_end(last, job)
+    match &object {
+        Object::Port(port) => port::let_go_at_the_end(last, port),
+        Object::Job(job) => jobs::let_go_at_the_end(last, job),
+        Object::File(_) if wrong!(AKilledProgramHasItsFilesOpen) => {}
+        Object::File(file) => file.one_less(&mut last.at()),
+        Object::Input(_)
+        | Object::Output(_)
+        | Object::Waitable(..)
+        | Object::Process(..)
+        | Object::Thread(..)
+        | Object::Nothing(_)
+        | Object::ReadEnd(_)
+        | Object::WriteEnd(_)
+        | Object::Named(_) => {}
     }
 }
 

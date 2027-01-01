@@ -13,6 +13,7 @@ mod calendar;
 mod dispatch;
 mod environment;
 mod exact;
+mod file_asked;
 mod heap;
 mod keys;
 mod land;
@@ -37,6 +38,7 @@ mod providers;
 mod registered;
 mod registers;
 mod section;
+mod sharing;
 mod slots;
 mod small;
 mod sockets;
@@ -62,6 +64,7 @@ pub use dispatch::{
 };
 pub use environment::{Changed, InBlock, Lists, Newest, Then, Which, Words};
 pub use exact::be_exact;
+pub use file_asked::{Comes, FileAsked, FileDone, There, may_name};
 pub use heap::{
     Blocks, Broken, Head, Lies, Moves, Place, REGION, Region, STEP, Shared32, Shared64, Short,
     Word, with_its_head,
@@ -105,6 +108,7 @@ pub use registered::{
 };
 pub use registers::{Before, Register, Registers, Vector, VectorRegister, only_what_counts};
 pub use section::{Section, Sleeps, Spins};
+pub use sharing::{Claim, Openers};
 pub use slots::{Change, Slots};
 pub use small::{
     After, Alone, Awake, Begins, Chain, Condition, Flags, Holds, Naps, Once, Patience, Shares,
