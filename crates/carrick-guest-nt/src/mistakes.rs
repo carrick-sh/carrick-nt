@@ -664,6 +664,8 @@ carrick_wire::mistakes! {
     ASecondPortTakesOver => ["carrick-nt what_an_operation_refuses" says "what the calls say"];
     /// An operation is a record like any other, and nobody counts it.
     AnOperationCountsForNobody => ["carrick-nt operations_that_go_on_have_a_limit" says "one more has begun"];
+    /// An operation has ended, and its record still counts.
+    AnOperationThatEndedCounts => ["carrick-nt operations_that_go_on_have_a_limit" says "there is room again"];
     /// `CancelIo` is for what this thread has begun, and it cancels all.
     CancelIoIsForAllThreads => ["carrick-nt operations_are_cancelled_as_on_windows" says "it isn't as on Windows"];
     /// An operation takes bytes out of a pipe, and a writer that waits in its call never hears that they have gone.
