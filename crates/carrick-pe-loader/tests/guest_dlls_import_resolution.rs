@@ -291,6 +291,7 @@ fn test_guest_dlls_architecture_and_exports() {
             "GetLocalTime",
             "GetLocaleInfoEx",
             "GetLogicalProcessorInformation",
+            "GetLongPathNameW",
             "GetModuleFileNameW",
             "GetModuleHandleA",
             "GetModuleHandleExW",

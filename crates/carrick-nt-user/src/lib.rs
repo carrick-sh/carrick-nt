@@ -99,7 +99,9 @@ pub use own_data::{
     AboveStack, Ends, Hears, IfItFails, LateData, Reason, Room, Whose, if_it_fails, third, turns,
     turns_at_the_end,
 };
-pub use path::{DRIVE_LETTER, LONGEST_PATH, Spot, Wants, WholePath, is_a_name, names_no_folder};
+pub use path::{
+    DRIVE_LETTER, LONGEST_PATH, Spot, Wants, WholePath, is_a_name, names_in, names_no_folder,
+};
 pub use pipe_calls::{Coming, Making};
 pub use pipe_name::PipeName;
 pub use priority::{PriorityClass, ThreadPriority};
