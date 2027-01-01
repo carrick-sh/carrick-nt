@@ -17,7 +17,7 @@ mod watch;
 mod writes;
 
 pub use copies::{Copies, copies_from};
-pub use deletes::{Deletes, Its, Leaves, Name, Others, closes, goes_with_its_handle};
+pub use deletes::{Deletes, Its, Leaves, Name, Others, closes, closes_alone, goes_with_its_handle};
 pub use names::{
     Another, Begins, Below, ByThisName, New, Old, Renamed, Renames, has_second_name, moves_by,
 };

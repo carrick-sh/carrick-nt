@@ -43,6 +43,21 @@ impl Claim {
     }
 }
 
+impl Claim {
+    /// What an open claims until it has emptied the file: it writes as well, whatever it may do afterwards. One that claims nothing by itself lets everybody do all.
+    pub fn until_it_is_emptied(claim: Option<Claim>) -> Claim {
+        let Claim { does, shares } = claim.unwrap_or(Claim {
+            does: [false; 3],
+            shares: [true; 3],
+        });
+        let [reads, _, deletes] = does;
+        Claim {
+            does: [reads, true, deletes],
+            shares,
+        }
+    }
+}
+
 /// All who have one file open, and count.
 ///
 /// Bare: counts of opens, for reading, writing and deleting.
@@ -74,6 +89,13 @@ impl Openers {
         (writing == self.all || wrong!(WhoeverEmptiesAsksNobody))
             .then_some(())
             .ok_or(NtStatus::STATUS_SHARING_VIOLATION)
+    }
+    /// One that has entered claims less from now on, or nothing. Nobody has to be asked about that.
+    pub fn claims_less(&mut self, before: Claim, then: Option<Claim>) {
+        self.leaves(before);
+        if let Some(then) = then {
+            self.counts(then, |count| count.saturating_add(1))
+        }
     }
     /// One that has entered goes.
     pub fn leaves(&mut self, claim: Claim) {

@@ -27,6 +27,7 @@ mod missing;
 pub mod mistakes;
 mod names;
 mod object_name;
+pub mod open_names;
 mod opening;
 mod order;
 mod over;
