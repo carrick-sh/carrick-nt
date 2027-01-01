@@ -62,7 +62,7 @@ fn a_recording_of_something_else_is_refused() {
     let why = refused(|its| its.execution.command.push("fault".into()));
     assert!(why.contains("it ran as"), "{why}");
 }
-/// The tool that records looks at the list before it does anything, so also before it only says what it would do.
+/// The tool that records asks for the hash before it does anything, so also before it only says what it would do.
 #[test]
 fn only_a_program_of_the_list_is_recorded() {
     let says = |file: &Path| {
@@ -81,5 +81,5 @@ fn only_a_program_of_the_list_is_recorded() {
     fs::write(&other, bytes).expect("another program");
     let (taken, why) = says(&other);
     assert!(!taken, "a program that nobody knows would be recorded");
-    assert!(why.contains("isn't a program that the list means"), "{why}");
+    assert!(why.contains("isn't a program whose hash Git has"), "{why}");
 }

@@ -17,8 +17,8 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  # Builds each program and library of ours once, from nothing, and compares it with its line in `programs/SHA256SUMS`. All other jobs of this run
-  # take the files from here, and no other run's.
+  # Builds each program and library of ours once, from nothing, and compares each program with its hash in `programs/sums/`. All other jobs of this
+  # run take the files from here, with the list of them, and no other run's.
   programs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -51,7 +51,7 @@ jobs:
         with:
           name: programs
           path: programs
-      - run: cd programs && sha256sum --check --strict --quiet SHA256SUMS
+      - run: cd programs && cat sums/*.sha256 | sha256sum --check --strict --quiet && sha256sum --check --strict --quiet SHA256SUMS
       # `rust-toolchain.toml` names the compiler, components and targets.
       - run: rustup toolchain install --no-self-update
       - run: scripts/lint.sh
@@ -75,7 +75,7 @@ jobs:
         with:
           name: programs
           path: programs
-      - run: cd programs && sha256sum --check --strict --quiet SHA256SUMS
+      - run: cd programs && cat sums/*.sha256 | sha256sum --check --strict --quiet && sha256sum --check --strict --quiet SHA256SUMS
       # Hosted runners have KVM, but only root may open it.
       - run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -111,7 +111,7 @@ jobs:
         with:
           name: programs
           path: programs
-      - run: cd programs && sha256sum --check --strict --quiet SHA256SUMS
+      - run: cd programs && cat sums/*.sha256 | sha256sum --check --strict --quiet && sha256sum --check --strict --quiet SHA256SUMS
       # Hosted runners have KVM, but only root may open it.
       - run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules

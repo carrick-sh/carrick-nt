@@ -81,15 +81,14 @@ struct Args {
     dry_run: bool,
 }
 
-/// Only a program of ours is recorded, and only the one that the list means. Nobody else could ever make another one again.
+/// Only a program of ours is recorded, and only the one whose hash Git has. Nobody else could ever make another one again.
 fn is_ours(path: &Path) -> Result<(), String> {
     let name = path.file_name().unwrap_or_default().to_string_lossy();
-    let list = folder().list()?;
-    let meant = list.hash_of(&name);
+    let meant = folder().sums()?.hash_of(&name);
     let bytes = fs::read(path).map_err(|why| format!("no {}: {why}", path.display()))?;
     if meant != Some(Hash::of(&bytes)) && !wrong!(AnythingIsRecorded) {
         return Err(format!(
-            "{} isn't a program that the list means",
+            "{} isn't a program whose hash Git has",
             path.display()
         ));
     }
@@ -99,7 +98,7 @@ fn is_ours(path: &Path) -> Result<(), String> {
 fn main() -> ExitCode {
     let args = Args::parse();
     if let Err(why) = is_ours(&args.binary) {
-        eprintln!("{why}. `cargo xtask programs` makes our programs and their list.");
+        eprintln!("{why}. `cargo xtask programs` makes our programs.");
         return ExitCode::FAILURE;
     }
 

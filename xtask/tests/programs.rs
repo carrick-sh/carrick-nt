@@ -1,4 +1,5 @@
 //! `cargo xtask programs --check`, in a copy of this repository in which one thing is wrong.
+use carrick_built_files::{Folder, Said};
 use carrick_nt_programs::{root, Sources};
 use std::{
     fs,
@@ -62,8 +63,8 @@ fn a_changed_source_needs_a_new_hash() {
 #[test]
 fn a_changed_hash_needs_a_changed_source() {
     let copy = Sources::copied_to("a-changed-hash").expect("a copy");
-    let list = copy.folder().join("programs/SHA256SUMS");
-    let text = fs::read_to_string(&list).expect("the list");
+    let list = copy.folder().join("programs/sums/hello_console.exe.sha256");
+    let text = fs::read_to_string(&list).expect("its hash");
     let line = text
         .lines()
         .find(|line| line.ends_with(HELLO))
@@ -131,7 +132,13 @@ fn what_was_built_can_go_elsewhere() {
     let its = into_folder(copy.folder(), &into);
     assert!(its.status.success(), "{}", said(&its));
     let names = fs::read_dir(&into).expect("a folder");
-    assert_eq!(names.count(), 1);
+    let mut names: Vec<_> = names.map(|one| one.expect("a file").file_name()).collect();
+    names.sort();
+    assert_eq!(
+        names,
+        ["SHA256SUMS", HELLO],
+        "only what was built, and its list"
+    );
     assert_eq!(fs::read(into.join(HELLO)).expect("the program"), good);
     assert!(!programs.join(HELLO).exists(), "it only looks there");
     fs::remove_dir_all(&into).expect("it goes");
@@ -143,6 +150,40 @@ fn what_was_built_can_go_elsewhere() {
     let its = into_folder(copy.folder(), &into);
     assert!(!its.status.success(), "a wrong file goes on");
     assert!(!into.exists(), "it was put there all the same");
+}
+/// Git has no hash of a library. So whoever builds it says what it is, and from which sources.
+#[test]
+fn a_library_goes_with_its_list_and_its_sources() {
+    const LIBRARY: &str = "crypt32.dll";
+    const SOURCE: &str = "crates/carrick-crypt32/src/lib.rs";
+    let copy = Sources::copied_to("a-library").expect("a copy");
+    let good = check(copy.folder(), LIBRARY, &[]);
+    assert!(good.status.success(), "before the change: {}", said(&good));
+    let source = copy.folder().join(SOURCE);
+    let text = fs::read_to_string(&source).expect("its source");
+    fs::write(&source, format!("{text}\n#[unsafe(no_mangle)]\npub extern \"system\" fn OneMore() -> u32 {{\n    7\n}}\n"))
+        .expect("another source");
+    // Here somebody has the old one.
+    let its = check(copy.folder(), LIBRARY, &[]);
+    assert!(
+        !its.status.success(),
+        "an old library is as its source makes it"
+    );
+    // A job builds the first one of its run.
+    let into = copy.folder().join("built");
+    let mut first = command(copy.folder(), LIBRARY);
+    let its = first.arg("--into").arg(&into).output().expect("it starts");
+    assert!(its.status.success(), "{}", said(&its));
+    let there = Folder::at(&into);
+    there
+        .read(LIBRARY, Said::ByTheBuild)
+        .expect("its own list means it");
+    let made_of = there.made_of(LIBRARY).expect("its sources");
+    for file in [SOURCE, "crates/carrick-crypt32/Cargo.toml", "Cargo.lock"] {
+        assert!(made_of.files().any(|one| one == file), "{file} counts too");
+    }
+    assert_eq!(made_of.changed(copy.folder()), None);
+    assert_eq!(made_of.changed(&root()).as_deref(), Some(SOURCE));
 }
 #[test]
 fn an_unknown_name_is_refused() {

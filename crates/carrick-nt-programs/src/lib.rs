@@ -1,13 +1,14 @@
 //! Our own programs and libraries, and how each is made from its source. `cargo xtask programs` makes them all, in `programs/`.
 //!
-//! Git has only their hashes. A build gives the same bytes everywhere, and whoever reads a file compares it with its hash. So whoever has only
-//! Linux and no Windows can run every test, and everybody runs the very same programs.
+//! Git has only the hashes of the programs. A build gives the same bytes everywhere, and whoever reads a file compares it with its hash. So whoever has
+//! only Linux and no Windows can run every test, and everybody runs the very same programs. Our libraries change too often for that: they are what the
+//! sources make, and beside each is from which sources it was built.
 #![forbid(unsafe_code)]
 
 #[cfg(carrick_planted)]
 pub mod mistakes;
 
-use carrick_built_files::{Folder, Hash, Package, has_target};
+use carrick_built_files::{Folder, Hash, MadeOf, Package, Said, has_target};
 use carrick_wire::wrong;
 use std::{
     env,
@@ -1174,6 +1175,14 @@ pub fn every_file() -> impl Iterator<Item = &'static Kept> {
     ALL.iter().chain(GO)
 }
 
+/// What no compiler reads, and it changes a library all the same: versions, profiles and flags.
+const HOW_IT_IS_BUILT: &[&str] = &[
+    "Cargo.toml",
+    "Cargo.lock",
+    "rust-toolchain.toml",
+    "crates/carrick-built-files/src/package.rs",
+    "crates/carrick-nt-programs/src/lib.rs",
+];
 const TARGET: &str = "x86_64-pc-windows-msvc";
 
 /// The folder of this repository: the one that Cargo was started in, or its nearest one above. It's asked for when the program runs. Two
@@ -1192,7 +1201,9 @@ pub fn folder() -> Folder {
 }
 /// The kept file with this name, if it's the one that the list means.
 pub fn kept(name: &str) -> Vec<u8> {
-    let its = folder().read(name);
+    let its = every_file().find(|one| one.file == name);
+    let said = its.map_or(Said::InGit, Kept::said);
+    let its = folder().read(name, said);
     its.unwrap_or_else(|why| panic!("{why}. `cargo xtask programs` makes it."))
 }
 
@@ -1204,11 +1215,17 @@ impl Kept {
     pub fn read(&self) -> Vec<u8> {
         kept(self.file)
     }
-    /// What the list says of it.
+    /// Who says which bytes are meant. A program was recorded on Windows, and so nobody changes it without a word in Git.
+    pub fn said(&self) -> Said {
+        match self.kind {
+            Kind::Program | Kind::Go => Said::InGit,
+            Kind::Library => Said::ByTheBuild,
+        }
+    }
+    /// Its hash, as it's meant.
     pub fn hash(&self) -> Hash {
-        let list = folder().list().unwrap_or_else(|why| panic!("{why}"));
-        let its = list.hash_of(self.file);
-        its.unwrap_or_else(|| panic!("{} isn't in the list", self.file))
+        let its = folder().hash_of(self.file, self.said());
+        its.unwrap_or_else(|why| panic!("{why}"))
     }
     /// The source of a program. If it has other files, the kept program says whether they are still the same.
     pub fn source(&self) -> PathBuf {
@@ -1219,6 +1236,21 @@ impl Kept {
         if self.kind == Kind::Go {
             return self.build_with_go(sources);
         }
+        self.package(sources, |its| its.build(self.file))
+    }
+    /// From what it was made, right after that. Only whoever has a library compiled in asks.
+    pub fn made_of(&self, sources: &Sources) -> Result<MadeOf, String> {
+        let read = self.package(sources, |its| its.sources(self.file))?;
+        let root = fs::canonicalize(&sources.folder);
+        let root = root.map_err(|why| format!("{}: {why}", sources.folder.display()))?;
+        let ours = HOW_IT_IS_BUILT.iter().map(|path| root.join(path));
+        MadeOf::now(&root, read.into_iter().chain(ours))
+    }
+    fn package<R>(
+        &self,
+        sources: &Sources,
+        does: impl FnOnce(&Package<'_>) -> Result<R, String>,
+    ) -> Result<R, String> {
         let mut flags = vec![
             "-Cpanic=abort",
             // Rust brings this one along.
@@ -1247,15 +1279,14 @@ impl Kept {
             Kind::Program | Kind::Go => "release",
             Kind::Library => "library",
         };
-        let its = Package {
+        does(&Package {
             folder: &sources.folder.join(self.package),
             target: TARGET,
             profile,
             flags: &flags,
             toolchain: &sources.toolchain(),
             into: &sources.into,
-        };
-        its.build(self.file)
+        })
     }
     /// The script has the one version of Go that makes these, and takes nothing of the machine's own Go. It's asked again only if it or a source has
     /// changed.
