@@ -2,7 +2,7 @@
 //! looks for a pattern. With two answers to that question a program could find only one of two files.
 use carrick_nt_abi::Win32Error;
 use carrick_wire::wrong;
-use core::char;
+use core::{char, str};
 
 /// Whether these are one name for Windows, which doesn't look at the size of letters.
 ///
@@ -42,6 +42,34 @@ fn large(unit: u16) -> u16 {
     large
         .filter(|_| !wrong!(TheSizeOfALetterCounts))
         .unwrap_or(unit)
+}
+/// The first letter of a name as a folder has it, for whoever keeps names by their letters: what it is, and how many bytes it takes. Two names have the
+/// same letters if [`is_same_name`] says so, and only then.
+///
+/// Linux programs give files names that are no text. A byte of such a name is only itself, and no letter is the same. So `0xe4` isn't `ä`.
+///
+/// Bare: what is left of a name, in UTF-8. Then a number that says nothing but which letters are one, and a count of bytes.
+pub fn first_letter(rest: &[u8]) -> (u32, usize) {
+    /// Behind the last one that there is.
+    const NO_LETTER: u32 = 0x11_0000;
+    let first = rest.first().copied().unwrap_or_default();
+    // So many bytes it says that it has.
+    let long = match first {
+        0..0x80 => 1,
+        0x80..0xe0 => 2,
+        0xe0..0xf0 => 3,
+        0xf0.. => 4,
+    };
+    let text = rest.get(..long).and_then(|its| str::from_utf8(its).ok());
+    let Some(letter) = text.and_then(|its| its.chars().next()) else {
+        let its = u32::from(first);
+        if wrong!(ABadByteIsALetter) {
+            return (its, 1);
+        }
+        return (NO_LETTER | its, 1);
+    };
+    let is = u16::try_from(u32::from(letter));
+    (is.map_or(letter.into(), |its| large(its).into()), long)
 }
 /// Whether `FindFirstFileExW` takes what it gets besides the name (`copy_rules.json`). This comes before the look at the name.
 ///
