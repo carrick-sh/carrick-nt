@@ -1971,36 +1971,42 @@ fn find(text: &[u8], what: &str) -> usize {
         .position(|its| its == what.as_bytes());
     at.expect(what)
 }
-/// The machine's name in bytes, after `WSAStartup` and before it. What the program asks behind that needs functions that nobody has written.
+/// The machine's name in bytes, after `WSAStartup` and before it, and which addresses belong to `localhost` and to what is written as a number. What the program asks a socket needs functions that nobody has written.
 #[test]
 fn a_program_hears_what_the_machine_is_called() {
     alone(|| {
-        let theirs = recorded("node_names").execution.stdout_raw;
+        let theirs = recorded("node_names").execution;
         let part = |begins: &str, ends: &str| {
-            let from = theirs.find(begins).expect(begins);
-            let to = theirs[from..].find(ends).expect(ends);
-            theirs.as_bytes()[from..from + to].to_vec()
+            let all = &theirs.stdout_raw;
+            let from = all.find(begins).expect(begins);
+            let to = all[from..].find(ends).expect(ends);
+            all.as_bytes()[from..from + to].to_vec()
         };
         let names = part(
             "WSAStartup: 0\r\nthe machine's name: ",
             "WSAStartup: 0\r\nGetComputerNameExW",
         );
         says_so_with(&NODE_NAMES, "n", names);
-        for (word, begins, ends) in [
-            ("b", "before anybody has begun", "  no socket, bind"),
-            (
-                "0",
-                "WSAStartup: 0\r\nless than no room: ",
-                "no list given back",
-            ),
-        ] {
+        const NULLS: &str = "WSAStartup: 0\r\nless than no room: ";
+        let addresses = part("WSAStartup: 0\r\n127.0.0.1, any family", NULLS);
+        says_so_with(&NODE_NAMES, "a", addresses);
+        let run_part = |word| {
             let machine = machine(1);
             let its = run(&machine, with_a_word(&NODE_NAMES, word));
-            let its = String::from_utf8(its.stdout.bytes).expect("a text");
-            let theirs = String::from_utf8(part(begins, ends)).expect("a text");
-            assert_eq!(its, theirs, "it isn't as on Windows");
             nothing_is_left(machine);
-        }
+            (
+                String::from_utf8(its.stdout.bytes).expect("a text"),
+                its.end,
+            )
+        };
+        let (ours, _) = run_part("b");
+        let early = part("before anybody has begun", "  no socket, bind");
+        assert_eq!(ours.as_bytes(), early, "it isn't as on Windows");
+        // The last question wants a list at no place, and that ends the program.
+        let (ours, end) = run_part("0");
+        let (_, nulls) = theirs.stdout_raw.split_once(NULLS).expect(NULLS);
+        assert_eq!(ours, format!("{NULLS}{nulls}"), "it isn't as on Windows");
+        assert_eq!(end.code, theirs.exit_code as u32, "how it ends");
     })
 }
 /// The same in UTF-16.
