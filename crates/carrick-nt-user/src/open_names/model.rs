@@ -5,7 +5,7 @@
 extern crate std;
 use super::*;
 use crate::changes::Deletes;
-use carrick_nt_abi::{DeleteFlags, FileRights, FileShares};
+use carrick_nt_abi::{DeleteFlags, FileRights, FileShares, RenameFlags};
 use loom::{
     model::Builder,
     sync::{Condvar, Mutex},
@@ -259,6 +259,43 @@ impl World {
             assert_ne!(now.what, What::FullFolder, "the tree says no after a yes");
             tree.all.retain(|it| it.name != its.name)
         }
+    }
+    /// `rename` of the tree, for a file.
+    fn renames(
+        &self,
+        open: &IsOpen,
+        (folder, called): (u64, char),
+        flags: RenameFlags,
+    ) -> Result<(), NtStatus> {
+        let mut tree = self.tree.lock().expect("nobody fails");
+        let old = self.open(open).name.expect("this tree can be changed");
+        let is_there = folder == ROOT || tree.all.iter().any(|it| it.name.file.nr == folder);
+        if !is_there {
+            return Err(MISSING);
+        }
+        if !tree.all.iter().any(|it| it.name == old) {
+            return Err(NtStatus::STATUS_ACCESS_DENIED);
+        }
+        let there = tree.named(folder, called);
+        let seen = match there {
+            None => super::There::Nothing,
+            Some(its) if its.name.file == old.file => super::There::Itself,
+            Some(its) => super::There::Another(its.name, tree.now(its.name.file)),
+        };
+        let asked = Renames {
+            flags,
+            root: None,
+            units: 1,
+        };
+        let now = tree.now(old.file);
+        let to = (file(folder), seen);
+        renames(&mut Ours(self), (open.nr(), now), to, asked)?;
+        let goes = there.map(|its| its.name).filter(|its| *its != old);
+        tree.all.retain(|it| Some(it.name) != goes);
+        for its in tree.all.iter_mut().filter(|it| it.name == old) {
+            (its.folder, its.called) = (folder, called)
+        }
+        Ok(())
     }
     fn is_there(&self, folder: u64, called: char) -> Option<TheName> {
         let tree = self.tree.lock().expect("nobody fails");
@@ -514,6 +551,89 @@ fn a_new_file_meets_the_folders_last_close() {
         World::closes,
         makes,
         has_a_folder,
+    )
+}
+/// A file gets a name in a folder, and the last one who has the folder closes it, which takes it along.
+#[test]
+fn a_file_moves_into_the_folder_that_goes() {
+    const FOLDER: u64 = 2;
+    fn moves(world: &World, (open, goes_already): (IsOpen, bool)) {
+        match world.renames(&open, (FOLDER, 'n'), RenameFlags::NOTHING) {
+            Ok(()) => assert!(!goes_already, "a file is in a folder that goes"),
+            Err(why) => assert!(why == MISSING || why == PENDING, "{why:?}"),
+        }
+        world.closes(open)
+    }
+    let is_somewhere = |world: &World| {
+        let has_moved = world.is_there(FOLDER, 'n').is_some();
+        assert_eq!(world.is_there(ROOT, 'D').is_some(), has_moved);
+        assert_eq!(world.is_there(ROOT, 'a').is_some(), !has_moved)
+    };
+    models(
+        |world| {
+            let folder = world.has_open('D', Leaves::AsItIs);
+            world.says(&folder, LATER).expect("it's empty");
+            (folder, (world.has_open('a', Leaves::AsItIs), true))
+        },
+        World::closes,
+        moves,
+        is_somewhere,
+    );
+    models(
+        |world| {
+            let folder = world.has_open('D', Leaves::SaysThatItGoes);
+            (folder, (world.has_open('a', Leaves::AsItIs), false))
+        },
+        World::closes,
+        moves,
+        is_somewhere,
+    )
+}
+/// A file takes the name of another one, and somebody opens that one by it. Whoever has it open keeps it, also if it has no name any more, and nobody gets it afterwards.
+#[test]
+fn a_replaced_file_meets_an_open() {
+    fn replaces(world: &World, flags: RenameFlags) {
+        let open = world.has_open('a', Leaves::AsItIs);
+        let its = world.open(&open).file;
+        match world.renames(&open, (ROOT, 'b'), flags) {
+            Ok(()) => assert_eq!(world.is_there(ROOT, 'b').map(|it| it.file), Some(its)),
+            Err(why) => {
+                assert_eq!(why, NtStatus::STATUS_ACCESS_DENIED);
+                assert!(!flags.has(RenameFlags::AT_ONCE), "the other one shares it")
+            }
+        }
+        world.closes(open)
+    }
+    fn opens(world: &World, (): ()) {
+        let open = world.has_open('b', Leaves::AsItIs);
+        world.agrees();
+        world.closes(open)
+    }
+    fn begins(world: &World) {
+        let made = world.asks((ROOT, 'b'), true, (claim(ALL), Leaves::AsItIs));
+        let Ok(Made::New(open)) = made else {
+            unreachable!("nobody has it")
+        };
+        world.closes(open)
+    }
+    let b_is_there = |world: &World| assert!(world.is_there(ROOT, 'b').is_some());
+    models(
+        |world| {
+            begins(world);
+            ((), RenameFlags::REPLACES)
+        },
+        opens,
+        replaces,
+        b_is_there,
+    );
+    models(
+        |world| {
+            begins(world);
+            ((), RenameFlags::REPLACES.with(RenameFlags::AT_ONCE))
+        },
+        opens,
+        replaces,
+        b_is_there,
     )
 }
 /// A program ends, and another one closes the same name. Each of them takes it at once.

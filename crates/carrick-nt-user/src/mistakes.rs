@@ -320,6 +320,10 @@ carrick_wire::mistakes! {
     ANoLeavesARecord => ["carrick-nt-user open_names::model::a_no_leaves_nothing_under_the_next_number" says "the table and the tree don't agree"];
     /// A folder goes, and a file is made in it.
     NobodyAsksTheFolder => ["carrick-nt-user open_names::model::a_new_file_meets_the_folders_last_close" says "something new is in a folder that goes"];
+    /// A folder goes, and a file moves into it.
+    AFolderThatGoesTakesANewName => ["carrick-nt-user open_names::model::a_file_moves_into_the_folder_that_goes" says "a file is in a folder that goes"];
+    /// A file loses its name to another one, and the table says that it still has it.
+    AReplacedNameIsStillThere => ["carrick-nt-user open_names::model::a_replaced_file_meets_an_open" says "don't agree about a name"];
     /// A program's end is told before its files are closed, and whoever has waited for it can't open them.
     TheEndIsToldFirst => ["carrick-nt-user open_names::model::a_file_is_free_once_the_end_is_told" says "the program has ended, and its file isn't free"];
     /// An open gets no handle, and nobody closes it. So the name never goes.

@@ -120,6 +120,11 @@ pub(crate) fn meets(seen: &Seen<'_>) -> Meets {
         (None, ..) => Meets::Unknown,
     }
 }
+/// The name by which the tree shows it. Whatever has one in a folder that can change has a number for that.
+pub(crate) fn the_name(node: &SeenNode<'_>) -> Result<TheName, Refused> {
+    let (file, entry) = (the_file(node.attr.id), entry_of(node));
+    entry.map(|entry| TheName { file, entry }).ok_or(Refused)
+}
 fn entry_of(node: &SeenNode<'_>) -> Option<Entry> {
     node.entry.map(|entry| Entry(entry.0))
 }

@@ -43,6 +43,7 @@ mod bytes;
 #[cfg(test)]
 mod lists;
 mod made;
+mod renamed;
 mod sets;
 #[cfg(test)]
 mod tests;
@@ -91,8 +92,8 @@ enum Lies {
     Behind(Mark),
     /// Where the list has the file's number. In memory one look-up finds a name, and that doesn't say where it lies.
     ///
-    /// **This is true for as long as a file stays in its folder and has one name there.** Nobody can rename, link or delete anything yet. If a file has gone, nobody finds the number, and that is
-    /// an error. But it says nothing of a file that lies in another folder by then. So whoever builds a rename asks the core for the name of an open file instead, as is done for a folder.
+    /// **This is true for as long as a file stays in its folder and has one name there.** If it has gone, or lies in another folder by then, nobody finds the number, and that is an error. The core says of
+    /// a folder alone how it's called and where it lies, and of no file yet.
     ByItsNumber,
 }
 impl<S: Sys> Clone for Listed<S> {

@@ -14,12 +14,12 @@ use carrick_conformance_nt::{
         MORE_ANSWERS, MUTEX_EDGES, NAMED_PIPES, NAMED_PIPES_MORE, NODE_AGAIN, NODE_CPUS, NODE_MORE,
         NODE_NAMES, NODE_PIPES, NODE_PRINTS, NODE_READS, NODE_REGISTRY, NODE_SMALL, NODE_SPENDS,
         NULL_DEVICE, ODD_UNWINDS, ONE_AT_A_TIME, OWN_CODE, PIPE_EDGES, PIPE_HANDLES,
-        PIPE_OPERATIONS, PIPE_RULES, PIPES_AND_WORDS, READS_IN_LINE, RETURNS, RUNTIME_CALLS,
-        RUST_ASKS, RUST_NAMES, SECTION_WAITS, SLOT_ENDS, SLOT_EXITS, SLOT_FREES, SLOT_LEAVES,
-        SLOT_OTHERS, SLOT_SETS, SMALL_ANSWERS, START_INFO, START_STATE, STEP_EDGES, TEXT_FLAGS,
-        TEXT_RULES, THREAD_RULES, THREAD_STOPS, TIMER_RULES, TLS_RULES, UNWINDING, WAITS_CALLED,
-        WHAT_FOLLOWS, WIDE_EXIT, WINSOCK_START, WRITE_EDGES, WRITE_PARTIAL, WRITE_RULES,
-        WRITE_TO_PIPES, root,
+        PIPE_OPERATIONS, PIPE_RULES, PIPES_AND_WORDS, READS_IN_LINE, RENAME_RULES, RETURNS,
+        RUNTIME_CALLS, RUST_ASKS, RUST_NAMES, SECTION_WAITS, SLOT_ENDS, SLOT_EXITS, SLOT_FREES,
+        SLOT_LEAVES, SLOT_OTHERS, SLOT_SETS, SMALL_ANSWERS, START_INFO, START_STATE, STEP_EDGES,
+        TEXT_FLAGS, TEXT_RULES, THREAD_RULES, THREAD_STOPS, TIMER_RULES, TLS_RULES, UNWINDING,
+        WAITS_CALLED, WHAT_FOLLOWS, WIDE_EXIT, WINSOCK_START, WRITE_EDGES, WRITE_PARTIAL,
+        WRITE_RULES, WRITE_TO_PIPES, root,
     },
     receipt::OracleReceipt,
 };
@@ -932,14 +932,17 @@ const WRITES_DIFFER: Exceptions = &[
 fn writes_its_files_on(cpus: u32) {
     in_memory_on(cpus, &WRITE_RULES, WRITES_DIFFER)
 }
+/// For what one of these programs has at the same time.
+fn room() -> Room {
+    Room {
+        files: 20.try_into().expect("room for some"),
+        bytes: 16 << 20,
+    }
+}
 /// The program makes a folder of its own in the one in memory.
 fn in_memory_on(cpus: u32, what: &'static Kept, exceptions: Exceptions) {
     let mut files = Folder::default();
-    let room = Room {
-        files: 20.try_into().expect("room for some"),
-        bytes: 16 << 20,
-    };
-    files.in_memory(room).expect("nobody else is called so");
+    files.in_memory(room()).expect("nobody else is called so");
     in_part_on(
         cpus,
         what,
@@ -953,6 +956,96 @@ fn in_memory_on(cpus: u32, what: &'static Kept, exceptions: Exceptions) {
 #[test]
 fn files_go_as_on_windows() {
     in_memory_on(1, &DELETE_RULES, &[])
+}
+/// Questions of `rename_rules.exe` with another answer than on Windows, and what the kernel lacks for them.
+const RENAMES_DIFFER: &[&str] = &[
+    // A folder with something in it keeps its name.
+    "a folder with a file onto nothing",
+    "a folder with a file onto a file",
+    "a folder with a file onto a read-only file",
+    "a folder with a file onto a hidden file",
+    "a folder with a file onto a folder",
+    "a folder with a file onto a folder with a file",
+    "somebody has open a file in it, and shares all",
+    "somebody has open a file in it, and doesn't share deleting",
+    "somebody has open a file in it, only for its marks",
+    "somebody has open a file two folders deep, and shares all",
+    "somebody has open a folder in it, and shares all",
+    "somebody has open a folder in it, without any right",
+    "somebody has open the folder, and shares all",
+    "somebody has open the folder, without any right, and shares nothing",
+    "it was open and has been closed",
+    "a folder with a file, its own name in the same letters",
+    "a folder with a file, its own name in large letters",
+    "large letters, and somebody has open the folder, and shares all",
+    "large letters, and somebody has open a file in the folder, and shares all",
+    // A handle doesn't know the path of its file once that is in another folder. In the last two of them a folder is full too.
+    "into another folder, by its handle",
+    "what a handle is told, if one thing is odd",
+    "a folder has a handle, called one",
+    "a file goes into another folder, and that gets a name",
+];
+/// Files and empty folders get other names, by a handle and by the old name, also if somebody has one open or the one that it replaces. There the program ends at the first question that needs a second
+/// name for a file, because nobody can make one yet.
+#[test]
+fn files_get_other_names_as_on_windows() {
+    alone(|| {
+        let mut files = Folder::default();
+        files.in_memory(room()).expect("nobody else is called so");
+        let machine = machine(1);
+        let program = Program::with_files(&RENAME_RULES.read(), &files).expect("it can start");
+        let receipt = recorded("rename_rules");
+        let told = Parameters {
+            path: r"C:\app\rename_rules.exe".to_string(),
+            command_line: receipt.execution.command.join(" "),
+            environment: ["TEMP", "TMP"]
+                .map(|name| (name.to_string(), r"C:\t".to_string()))
+                .to_vec(),
+            ..Parameters::default()
+        };
+        let output = run(&machine, program.launch(&told).expect("it can start"));
+        let ours = String::from_utf8_lossy(&output.stdout.bytes).into_owned();
+        let mut ours = questions(&ours);
+        let end = (output.end.how, output.end.code, ours.pop());
+        let second = "a second name is missing: error 5".to_string();
+        let wanted = (How::Exited, 9, Some((second, String::new())));
+        assert_eq!(end, wanted, "where it ends");
+        // It has written what it asks, and no answer.
+        let (last, none) = ours.pop().expect("a question");
+        assert!(last.starts_with("a file is called `one` and `two`,") && none.is_empty());
+        let theirs = receipt.decode_stdout().expect("what Windows wrote");
+        // Windows puts such a file into a folder of its own, and here it's nowhere.
+        let theirs = String::from_utf8_lossy(&theirs)
+            .replace("is called somewhere else", "is called error 2");
+        let mut theirs = questions(&theirs);
+        theirs.truncate(ours.len());
+        let mut differ = vec![];
+        for ((ours, answers), (theirs, recorded)) in ours.iter().zip(&theirs) {
+            assert_eq!(ours, theirs, "another question");
+            if RENAMES_DIFFER.contains(&ours.as_str()) {
+                differ.push(ours.as_str());
+                assert_ne!(answers, recorded, "`{ours}` is as on Windows now")
+            } else {
+                assert_eq!(answers, recorded, "`{ours}` isn't as on Windows")
+            }
+        }
+        assert_eq!(differ, RENAMES_DIFFER);
+        nothing_is_left(machine);
+    })
+}
+/// The questions of a program that writes what it asks at the start of a line, and the answers below it with a space before each.
+fn questions(said: &str) -> Vec<(String, String)> {
+    let mut all: Vec<(String, String)> = Vec::new();
+    for line in said.lines() {
+        match all.last_mut() {
+            Some((_, answers)) if line.starts_with(' ') => {
+                answers.push_str(line);
+                answers.push('\n')
+            }
+            _ => all.push((line.to_string(), String::new())),
+        }
+    }
+    all
 }
 #[test]
 fn files_are_written_as_on_windows() {

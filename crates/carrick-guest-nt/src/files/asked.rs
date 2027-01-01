@@ -169,7 +169,11 @@ fn without_a_root<S: Sys>(cx: &mut Cx<'_, S>, path: UserRange) -> Early {
 }
 /// What this handle is for, as the place where a path begins. What the handle may do says nothing about that (`open_rules.json`).
 #[inline(never)]
-fn here_is<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, root: NtHandle) -> Result<Here<S>, Early>
+pub(super) fn here_is<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    root: NtHandle,
+) -> Result<Here<S>, Early>
 where
     <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
 {

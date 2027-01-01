@@ -2,12 +2,12 @@
 //!
 //! What may take which name is in `carrick_nt_user::changes`, where it can be tested. Here are the calls.
 use crate::{
-    files::{done, facts_by_name, facts_of, open, place_of, yes},
+    files::{by_its_handle, done, facts_by_name, facts_of, in_its_folder, open, place_of, yes},
     taken, NtReadFile, NtWriteFile,
 };
 use carrick_nt_abi::{
-    file::FOLDER, BasicInfo, FileFacts, FileMarks, FileTime, GuestVa, IoStatusBlock, NtHandle,
-    NtStatus, Win32Error,
+    file::FOLDER, BasicInfo, FileFacts, FileMarks, FileRights, FileTime, GuestVa, IoStatusBlock,
+    NtHandle, NtStatus, RenameFlags, RenameHead, Win32Error,
 };
 use carrick_nt_user::{
     changes::{
@@ -147,7 +147,50 @@ unsafe fn new(name: *const u16, old: &FileFacts) -> Result<New, Win32Error> {
         Err(why) => Err(why),
     }
 }
-/// Gives a file or a folder another name. It says what is wrong with the old name first, then with the new one, and then that nobody can.
+/// `FILE_RENAME_INFORMATION` with a name.
+///
+/// Bare: a name in UTF-16.
+#[repr(C)]
+struct Called {
+    flags: RenameFlags,
+    unused: u32,
+    root: NtHandle,
+    len: u32,
+    name: [u16; LONGEST_NAME],
+}
+#[expect(
+    clippy::disallowed_macros,
+    reason = "it stops the build, and never a program"
+)]
+const _: () = assert!(core::mem::offset_of!(Called, name) == RenameHead::NAME_AT);
+/// No file has a longer one.
+///
+/// Bare: a count of units.
+const LONGEST_NAME: usize = 256;
+/// The file gets this name, in a folder that is opened for that and that nobody has to share.
+unsafe fn gets_a_name(
+    file: NtHandle,
+    to: *const u16,
+    flags: RenameFlags,
+) -> Result<(), Win32Error> {
+    in_its_folder(to, |root, name| {
+        let mut called = Called {
+            flags,
+            unused: 0,
+            root,
+            len: size_of_val(name) as u32,
+            name: [0; LONGEST_NAME],
+        };
+        let no_name = Win32Error::INVALID_NAME;
+        let room = called.name.get_mut(..name.len()).ok_or(no_name)?;
+        for (to, unit) in room.iter_mut().zip(name) {
+            *to = *unit
+        }
+        let what = GuestVa::new((&raw const called) as u64);
+        sets(file, 65, what, size_of::<Called>() as u32)
+    })
+}
+/// Gives a file another name. Outside of the folder in memory it says what is wrong with the old name first, then with the new one, and then that nobody can. A folder keeps its name for now.
 ///
 /// Who calls it: libuv, for `fs.rename` (`fs__rename` in `deps/uv/src/win/fs.c` in Node v26.15.1), and Go's `os.Rename`.
 ///
@@ -160,6 +203,17 @@ unsafe fn new(name: *const u16, old: &FileFacts) -> Result<New, Win32Error> {
 pub unsafe extern "system" fn MoveFileExW(from: *const u16, to: *const u16, flags: u32) -> i32 {
     let moved = (|| {
         let flags = moves_by(flags)?;
+        let rights = FileRights::DELETE.with(FileRights::TO_ASK);
+        // Who may delete it may give it another name. Outside of the folder in memory nobody may, and then the rest says what else is wrong.
+        match open(from, by_its_handle(rights)) {
+            Ok((file, _)) => {
+                let moved = gets_a_name(file, to, flags);
+                let closed = done(carrick_close(file));
+                return moved.and(closed);
+            }
+            Err(Win32Error::ACCESS_DENIED) => {}
+            Err(why) => return Err(why),
+        }
         let its = facts_by_name(from)?;
         let old = Old {
             what: what(&its),

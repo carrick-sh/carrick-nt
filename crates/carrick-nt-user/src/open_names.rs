@@ -25,7 +25,10 @@
 //! In a tree that nobody can change no name can go. An open there has no name here, and only its claim counts.
 use crate::{
     Claim, Openers,
-    changes::{Deletes, Its, Leaves, Mapped, Name, Others, What, closes_alone},
+    changes::{
+        Another, Below, ByThisName, Deletes, Its, Leaves, Mapped, Name, New, Old, Others, Renamed,
+        Renames, What, closes_alone,
+    },
 };
 use carrick_nt_abi::{FileMarks, NtStatus};
 use carrick_wire::{check, wrong};
@@ -555,6 +558,67 @@ pub fn says(table: &mut impl Table, open: OpenNr, now: Now, what: Deletes) -> Re
         all.becomes(name, is);
         if let Some(its) = all.opens.find(&open) {
             its.leaves = leaves
+        }
+        Ok(())
+    })
+}
+/// What has the new name that an open shall get, as the tree shows it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum There {
+    /// Nothing.
+    Nothing,
+    /// The very file that gets the name, by this name or by another one of it.
+    Itself,
+    /// Somebody else, with the name's own number.
+    Another(TheName, Now),
+}
+/// The look for a program that gives the name of an open other letters, or another folder. After a yes the tree does it, and whoever has lost the name to it has none any more.
+///
+/// A file or an empty folder. Whether anything below a full one is open nobody counts yet, so whoever asks refuses that before.
+pub fn renames(
+    table: &mut impl Table,
+    (open, now): (OpenNr, Now),
+    (to, there): (TheFile, There),
+    asked: Renames,
+) -> Result<(), NtStatus> {
+    table.with(|all| {
+        let refused = NtStatus::STATUS_ACCESS_DENIED;
+        let (_, name, ..) = all.stands(open).ok_or(refused)?;
+        let old = Old {
+            what: now.what,
+            name,
+            below: Below::AllIsClosed,
+        };
+        let (new, loses) = match there {
+            There::Nothing => (New::Nothing, None),
+            There::Itself => (New::Itself, None),
+            There::Another(its, now) => {
+                // The one that goes isn't another one's any more, and nobody can have it before it's gone. Nobody has asked Windows.
+                let record = all.names.find(&its.key()).map(|its| its.is);
+                record.unwrap_or(Name::There).opens()?;
+                let by_this_name = if record.is_some() {
+                    ByThisName::Somebody
+                } else {
+                    ByThisName::Nobody
+                };
+                let openers = all.files.find(&its.file).map(|its| *its);
+                let another = Another {
+                    what: now.what,
+                    marks: now.marks,
+                    by_this_name,
+                    openers: openers.unwrap_or_default(),
+                };
+                (New::Another(another), Some(its))
+            }
+        };
+        let renamed = asked.finds(old, new)?;
+        if !wrong!(AFolderThatGoesTakesANewName) {
+            all.folder_is(to).opens()?
+        }
+        if let (Renamed::Replaces, Some(its)) = (renamed, loses)
+            && !wrong!(AReplacedNameIsStillThere)
+        {
+            all.becomes(its, Name::Gone)
         }
         Ok(())
     })

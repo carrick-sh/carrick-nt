@@ -331,6 +331,58 @@ fn times_and_marks_are_as_somebody_says() {
         steps.are_as_wanted(1 << 20)
     })
 }
+/// `FILE_RENAME_INFORMATION` with a name.
+fn called(root: u64, name: &str) -> Vec<u8> {
+    let name = letters(name);
+    let words = [0, root, name.len() as u64 * 2];
+    let head = words.iter().flat_map(bytes_of).copied();
+    let mut its: Vec<u8> = head.take(20).collect();
+    its.extend(name.iter().flat_map(bytes_of));
+    // No record is shorter than its head.
+    its.resize(its.len().max(24), 0);
+    its
+}
+/// A name without a folder is for the folder where the file is. If another handle has taken the file away from there, it stays where it is, and nobody finds its new folder yet: Windows would.
+#[test]
+fn a_file_is_called_something_else_beside_its_old_name() {
+    const NAMED: u64 = 65;
+    const DELETES: u32 = 0x1_0000;
+    const THIRD_FILE: u64 = ROOT + 12;
+    alone(|| {
+        let unwritten = NtStatus::STATUS_NOT_IMPLEMENTED;
+        let (folder, file) = (letters(r"t\d"), letters(r"t\f"));
+        let mut its = Steps::new();
+        its.calls.open(&Open {
+            how: 2,
+            rights: READS | WAIT | DELETES,
+            options: A_FOLDER,
+            ..Open::of(&folder)
+        });
+        its.opens(&file, 2, WRITES | DELETES | 0x100);
+        its.opens(&file, 1, READS | DELETES);
+        let (first, second) = (SECOND_FILE, THIRD_FILE);
+        its.sets(first, BASICS, (bytes_of(&says(0, 0, 0x80)), GOOD), "saved");
+        let mut names = |file, root, name: &str, status, what: &str| {
+            its.sets(file, NAMED, (&called(root, name), status), what)
+        };
+        names(second, 0, "g", GOOD, "beside");
+        let no_name = NtStatus::STATUS_OBJECT_NAME_INVALID;
+        names(second, 0, r"d\h", no_name, "a folder in the name");
+        names(second, 0, "h*", no_name, "no name for a file");
+        names(second, 0, r"\??\C:\t\h", unwritten, "a whole path");
+        let wrong = NtStatus::STATUS_INVALID_PARAMETER;
+        names(second, FIRST_FILE, r"\h", wrong, "a whole path with a root");
+        names(second, first, "h", wrong, "the root is a file");
+        names(first, FIRST_FILE, "g", GOOD, "into the folder");
+        names(second, 0, "h", unwritten, "it isn't there any more");
+        names(first, FIRST_FILE, "h", GOOD, "its folder is known");
+        names(FIRST_FILE, ROOT, r"t\e", unwritten, "a folder that is full");
+        its.is_known(second, "it has one name, and nobody has saved it", |its| {
+            (its.links, its.attributes) == (1, 0x20)
+        });
+        its.are_as_wanted(1 << 20)
+    })
+}
 /// Whoever empties a file as it's opened writes to it, also with a handle that only reads. So everybody else who has it open has to share that.
 #[test]
 fn who_empties_a_file_writes_to_it() {

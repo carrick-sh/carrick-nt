@@ -639,7 +639,7 @@ where
 /// The name as the core has it. `None` if it's longer there than any, or isn't a text: one half of a letter that takes two units.
 ///
 /// Bare: a name in UTF-16, and room for it in UTF-8.
-fn in_bytes<'a>(units: &[u16], to: &'a mut [u8; Name::LONGEST]) -> Option<Name<'a>> {
+pub(super) fn in_bytes<'a>(units: &[u16], to: &'a mut [u8; Name::LONGEST]) -> Option<Name<'a>> {
     let mut len = 0usize;
     for letter in char::decode_utf16(units.iter().copied()) {
         let letter = letter.ok()?;

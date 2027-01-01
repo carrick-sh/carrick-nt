@@ -65,6 +65,13 @@ pub struct FileFacts {
     pub attributes: u32,
     pub links: u32,
 }
+impl FileFacts {
+    /// Whether its last name goes or has gone, as `DeletePending` says it. A folder always has one link, so of that nobody hears it.
+    #[must_use]
+    pub const fn has_no_name(&self) -> bool {
+        self.links == 0
+    }
+}
 
 /// `FILE_FULL_DIR_INFORMATION`: one name in a folder. The name follows, in UTF-16 and without a zero, and then the next of these, at a multiple of 8.
 ///

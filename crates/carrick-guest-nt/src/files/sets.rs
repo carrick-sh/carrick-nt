@@ -1,4 +1,4 @@
-//! `NtSetInformationFile`: what a program sets by a handle: how long a file is, its times and its marks, and that its name goes. The name can't change yet.
+//! `NtSetInformationFile`: what a program sets by a handle: how long a file is, its times and its marks, that its name goes, and [another name](renamed).
 use super::made::{kept, no_change, us};
 use super::*;
 use crate::{
@@ -40,36 +40,50 @@ where
         | Object::Job(_) => return Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH.into()),
     };
     what.may(file.rights)?;
+    let block = probe_writable(cx, block, size_of::<IoStatusBlock>())?;
+    is_done(
+        cx,
+        me,
+        &file,
+        what,
+        (record, UserLength::new(low_half(len))),
+    )?;
+    says_how(cx, block, 0)
+}
+/// What the record says.
+#[inline(never)]
+fn is_done<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    me: &NtThread<S>,
+    file: &File<S>,
+    what: Sets,
+    (record, len): renamed::Said,
+) -> Result<(), Early>
+where
+    <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
+{
     match what {
         Sets::Length => {
-            let block = probe_writable(cx, block, size_of::<IoStatusBlock>())?;
             let len = asked::copied(cx, record)?;
             if file.is_folder() {
                 return Err(NtStatus::STATUS_INVALID_PARAMETER.into());
             }
             let keeps = file.keeps(&mut cx.at);
-            bytes::has_length(cx, me.stops(), &file.node, (FileLen(len), keeps))?;
-            says_how(cx, block, 0)
+            bytes::has_length(cx, me.stops(), &file.node, (FileLen(len), keeps))
         }
         Sets::Basics => {
-            let block = probe_writable(cx, block, size_of::<IoStatusBlock>())?;
             let info = asked::copied(cx, record)?;
-            has_basics(cx, me.stops(), &file, &info)?;
-            says_how(cx, block, 0)
+            has_basics(cx, me.stops(), file, &info)
         }
-        Sets::Goes | Sets::GoesByFlags => {
-            let block = probe_writable(cx, block, size_of::<IoStatusBlock>())?;
-            let what = if what == Sets::Goes {
-                let said: u8 = asked::copied(cx, record)?;
-                Deletes::of_the_old(DeleteFlags(said.into()))
-            } else {
-                Deletes::of(asked::copied(cx, record)?)?
-            };
-            goes(cx, me, &file, what)?;
-            says_how(cx, block, 0)
+        Sets::Goes => {
+            let said: u8 = asked::copied(cx, record)?;
+            goes(cx, me, file, Deletes::of_the_old(DeleteFlags(said.into())))
         }
-        // Nobody has written these.
-        Sets::Name | Sets::NameByFlags => Err(Early::Unwritten),
+        Sets::GoesByFlags => {
+            let flags = asked::copied(cx, record)?;
+            goes(cx, me, file, Deletes::of(flags)?)
+        }
+        Sets::Name | Sets::NameByFlags => renamed::gets_a_name(cx, me, file, what, (record, len)),
     }
 }
 /// What a program says of the times and the marks.

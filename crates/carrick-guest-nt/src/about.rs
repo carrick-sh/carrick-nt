@@ -541,7 +541,7 @@ where
         takes: facts.len,
         len: facts.len,
         links: facts.links,
-        going_and_folder: u32::from(is_folder) << 8,
+        going_and_folder: u32::from(facts.has_no_name()) | u32::from(is_folder) << 8,
         number: facts.number,
         extended_len: 0,
         rights: rights_of(its),

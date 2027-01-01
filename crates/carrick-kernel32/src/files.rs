@@ -118,6 +118,35 @@ unsafe fn with_spot<R>(
         Spot::Nothing => Err(Win32Error::FILE_NOT_FOUND),
     }
 }
+/// Opens the folder of this path to ask, and closes it again after `then`, which gets the last name too.
+pub(crate) unsafe fn in_its_folder(
+    name: *const u16,
+    then: impl FnOnce(NtHandle, &[u16]) -> Result<(), Win32Error>,
+) -> Result<(), Win32Error> {
+    const BACKSLASH: u16 = b'\\' as u16;
+    if name.is_null() {
+        return Err(Win32Error::INVALID_PARAMETER);
+    }
+    with_whole(text(name), |path| {
+        with_spot(path, path.place()?, |below| {
+            let end = below.iter().rposition(|unit| *unit == BACKSLASH);
+            let (above, last) = match end {
+                Some(end) => (
+                    below.get(..end).unwrap_or(&[]),
+                    below.get(end + 1..).unwrap_or(&[]),
+                ),
+                None => (&[][..], below),
+            };
+            let (folder, _) = open_below(above, to_ask()).map_err(|why| match why {
+                Win32Error::FILE_NOT_FOUND => Win32Error::PATH_NOT_FOUND,
+                why => why,
+            })?;
+            let done_so = then(folder, last);
+            let closed = done(carrick_close(folder));
+            done_so.and(closed)
+        })
+    })
+}
 /// The handle, and what has been done.
 unsafe fn open_below(below: &[u16], asked: FileAsked) -> Result<(NtHandle, FileDone), Win32Error> {
     let mut to = [0; 2];
@@ -738,7 +767,7 @@ pub unsafe extern "system" fn GetFileInformationByHandleEx(
                 takes: facts.len,
                 len: facts.len,
                 links: facts.links,
-                goes: 0,
+                goes: facts.has_no_name().into(),
                 is_folder: (facts.attributes & FOLDER != 0).into(),
                 nothing: 0,
             };
@@ -1104,7 +1133,7 @@ pub unsafe extern "system" fn FindClose(handle: GuestVa) -> i32 {
 }
 
 /// To change what has the name, and not its bytes: a file or a folder, and everybody else may do all meanwhile.
-fn by_its_handle(rights: FileRights) -> FileAsked {
+pub(crate) fn by_its_handle(rights: FileRights) -> FileAsked {
     FileAsked::to_open(rights, FileShares::ALL, OpenOptions::WAITS)
 }
 /// Somebody wants to change something. It says what is wrong with the name first, as Windows does, and then that nobody can.
