@@ -397,15 +397,25 @@ fn the_packets_of_all_ports_have_a_limit() {
 
 /// Waits for somebody at one server's side, each of which goes on after its call. Each is a record, so they end where all records do, and before the next one has
 /// begun. All of them go with the last handle, and then there is as much room as before.
+///
+/// **The room isn't there yet when the close comes back.** A thread of the kernel's own ends one operation after the other, in the order in which they have begun, and an operation's record goes after its
+/// event is set and before the next one ends. So there is a second pipe with one operation that is younger than all of them. Once the program has cancelled it and hears its event, all others have
+/// given back what they had. Only the record of that one may still count, and the test doesn't ask about it. There are two CPUs, so the program doesn't have to stop for the kernel's thread.
 #[test]
 fn operations_that_go_on_have_a_limit() {
     alone(|| {
         /// A handle, both sides, their ends, the door, and what each side knows of its operations.
         const A_PIPE: u64 = 19;
-        const LEFT: u64 = MOST - AT_FIRST - A_PIPE;
-        let machine = machine(1);
-        let new = NewNamedPipe {
-            name: GuestVa::new(LIST + size_of::<NewNamedPipe>() as u64),
+        /// The second pipe with its operation, and an event.
+        const TO_HEAR: u64 = A_PIPE + 1 + 2;
+        const LEFT: u64 = MOST - AT_FIRST - A_PIPE - TO_HEAR;
+        const SECOND: u64 = FIRST + 4;
+        const EVENT: u64 = SECOND + 4;
+        const ITS_RECORD: u64 = BLOCKS + 0x480;
+        let machine = machine(2);
+        let name = LIST + 2 * size_of::<NewNamedPipe>() as u64;
+        let new = |nth: u64| NewNamedPipe {
+            name: GuestVa::new(name + 2 * nth),
             units: 1,
             rights: PipeRights::TO_READ.with(PipeRights::TO_WRITE),
             goes_on: 1,
@@ -416,26 +426,49 @@ fn operations_that_go_on_have_a_limit() {
             from_server: 0,
             unused: 0,
         };
-        let list = [bytes_of(&new), &[b'a', 0]].concat();
+        let list = [bytes_of(&new(0)), bytes_of(&new(1)), &[b'a', 0, b'b', 0]].concat();
         let make = Step::of(asks(NtServiceId::MakesNamedPipe, [LIST]));
-        let meet = asks(NtServiceId::MeetsAtPipe, [FIRST, BLOCKS + 0x400, 0, 0]);
+        let second = LIST + size_of::<NewNamedPipe>() as u64;
+        let meet = Step::of(asks(
+            NtServiceId::MeetsAtPipe,
+            [FIRST, BLOCKS + 0x400, 0, 0],
+        ));
         let steps = [
             make,
+            Step::of(asks(NtServiceId::MakesNamedPipe, [second])),
+            Step::of(asks(NtServiceId::MakesEvent, [1, 0])),
             copies(),
-            closes(FIRST + 4, LEFT),
+            closes(EVENT + 4, LEFT + 1),
             // Each says that it goes on, and that is no success.
-            Step::of(meet).times(LEFT).goes_on(),
-            Step::of(meet),
+            meet.times(LEFT).goes_on(),
+            Step::of(asks(
+                NtServiceId::MeetsAtPipe,
+                [SECOND, ITS_RECORD, EVENT, 0],
+            )),
+            meet,
             closes(FIRST, 1),
+            Step::of(asks(NtServiceId::CancelsCall, [SECOND, ITS_RECORD, 0])),
+            waits_for(EVENT),
             make,
-            Step::of(meet).times(LEFT).goes_on(),
+            // The very first one finds room, and the last one too.
+            meet,
+            meet.times(LEFT - 1).goes_on(),
         ];
         let all = goes_through(&machine, &steps, &list);
-        let go_on = (LEFT, NtStatus::STATUS_PENDING);
-        assert_eq!(all[1], (LEFT, FULL), "so many records are free");
-        assert_eq!(all[3], go_on, "so many operations go on");
-        assert_eq!(all[4], (0, FULL), "one more has begun");
-        assert_eq!(all[7], go_on, "there is room again");
+        let go_on = |times| (times, NtStatus::STATUS_PENDING);
+        assert_eq!(all[3], (LEFT + 1, FULL), "so many records are free");
+        assert_eq!(
+            all[5..7],
+            [go_on(LEFT), go_on(0)],
+            "so many operations go on"
+        );
+        assert_eq!(all[7], (0, FULL), "one more has begun");
+        assert_eq!(all[8..11], [(1, OK); 3], "the last one is over");
+        assert_eq!(
+            all[11..],
+            [(1, OK), go_on(0), go_on(LEFT - 1)],
+            "there is room again"
+        );
         nothing_is_left(machine);
     })
 }
