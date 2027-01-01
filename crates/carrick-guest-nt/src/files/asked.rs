@@ -229,7 +229,7 @@ pub(super) fn is_open<S: Sys>(
         is_the_drive: its.is_the_drive,
         path: its.path,
         listed: its.listed.clone(),
-        next: Locked::new(Place(0)),
+        next: Locked::new(Place::default()),
         handles: Locked::new(HandleCount::NEW),
         counts: claim.map(|claim| (which, claim)),
         session: session.clone(),

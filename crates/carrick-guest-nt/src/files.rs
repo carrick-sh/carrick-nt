@@ -35,6 +35,8 @@ use core::{
 };
 
 mod asked;
+#[cfg(test)]
+mod lists;
 mod sets;
 #[cfg(test)]
 mod tests;
@@ -47,9 +49,13 @@ const BYTES_IN_ONE_STRETCH: usize = 2 << 20;
 
 /// Where the next read of a file begins, or how much of a folder's list has come.
 ///
-/// Bare: a count of bytes, or of what a list has.
-#[derive(Clone, Copy)]
-struct Place(u64);
+#[derive(Clone, Copy, Default)]
+struct Place {
+    /// Bare: a count of bytes, or of what a list has.
+    next: u64,
+    /// The folder's last name as its list began. A name that somebody changes comes again at the end, and isn't listed twice. `None` if no list has begun.
+    last: Option<Mark>,
+}
 impl Law for Place {
     /// Nobody waits for it.
     fn settle<L: Level>(&mut self, _: &mut At<'_, L>) {}
@@ -163,7 +169,7 @@ impl<S: Sys> File<S> {
         if self.is_folder() && !wrong!(AListMovesAFolder) {
             0
         } else {
-            self.next.with(at, |next, _| next.0)
+            self.next.with(at, |place, _| place.next)
         }
     }
     pub(crate) fn facts(&self) -> FileFacts {
@@ -198,17 +204,17 @@ impl<S: Sys> File<S> {
         };
         #[cfg(carrick_planted)]
         if wrong!(APlaceIsReadAndThenMoved) {
-            let its = what(self.next.with(&mut cx.at, |next, _| next.0));
+            let its = what(self.next.with(&mut cx.at, |place, _| place.next));
             cx.turns_for_nothing(3);
             let end = its.0.saturating_add(its.1 as u64);
-            self.next.with(&mut cx.at, |next, _| next.0 = end);
+            self.next.with(&mut cx.at, |place, _| place.next = end);
             return Ok(its);
         }
-        Ok(self.next.with(&mut cx.at, |next, _| {
-            let (from, some) = what(next.0);
+        Ok(self.next.with(&mut cx.at, |place, _| {
+            let (from, some) = what(place.next);
             // A read from behind the end moves nothing.
             if some > 0 && !has_no_place {
-                next.0 = from.saturating_add(some as u64)
+                place.next = from.saturating_add(some as u64)
             }
             (from, some)
         }))
@@ -341,7 +347,11 @@ where
                 let its = str::from_utf8(one.name.bytes()).ok();
                 let units = its.into_iter().flat_map(str::encode_utf16);
                 if its.is_some() && is_same_name(units, wanted.iter().copied()) {
-                    return ControlFlow::Break(Some(above.lookup(at, by, one.name, until)));
+                    match above.lookup(at, by, one.name, until) {
+                        // Somebody has taken the name away since. Maybe it's only written otherwise now, and then it comes again.
+                        Ok(None) if !wrong!(AGoneNameEndsASearch) => {}
+                        found => return ControlFlow::Break(Some(found)),
+                    }
                 }
                 after = one.mark;
                 *looked = looked.saturating_add(1);
@@ -674,16 +684,16 @@ where
     let [handle, by, from, _] = call.first;
     let file = me.process.file(cx, handle)?;
     let len = file.attr.size;
-    let now = file.next.with(&mut cx.at, |next, _| {
+    let now = file.next.with(&mut cx.at, |place, _| {
         let base = match low_half(from) {
             0 => Some(0),
-            1 => Some(next.0),
+            1 => Some(place.next),
             2 => Some(len),
             _ => None,
         };
         let to = base?.checked_add_signed(by.cast_signed())?;
         i64::try_from(to).ok()?;
-        next.0 = to;
+        place.next = to;
         Some(to)
     });
     let now = now.ok_or(NtStatus::STATUS_INVALID_PARAMETER)?;
@@ -1088,32 +1098,7 @@ where
         last: None,
         how,
     };
-    let mut next = file.next.with(
-        &mut cx.at,
-        |next, _| {
-            if how.has(Lists::ANEW) { 0 } else { next.0 }
-        },
-    );
-    let mut is_full = false;
-    // In `C:\` too there is a count of two for them, so that a place means the same everywhere.
-    if file.is_the_drive {
-        next = next.max(DOTS)
-    }
-    while next < DOTS && !is_full {
-        let mine = file.attr;
-        let dots = iter::repeat_n(u16::from(b'.'), index(next.saturating_add(1)));
-        match room.adds(&mut cx.at.lend(), (&cx.me, &cx.space), dots, &mine) {
-            Ok(()) => next = next.saturating_add(1),
-            Err(why) => is_full = is_over(cx, why)?,
-        }
-    }
-    while !is_full {
-        match some_names(cx, me.stops(), &file, &mut room, &mut next)? {
-            ControlFlow::Continue(()) => break,
-            ControlFlow::Break(why) => is_full = is_over(cx, why)?,
-        }
-    }
-    file.next.with(&mut cx.at, |place, _| place.0 = next);
+    let is_full = goes_on(cx, me.stops(), &file, &mut room)?;
     if room.used == 0 {
         return Err(
             if is_full && how.has(Lists::PLAIN) && !wrong!(AFullListSaysNothing) {
@@ -1129,6 +1114,54 @@ where
     cx.regs().gives([room.used as u64, 0]);
     Ok(())
 }
+/// From where the last list has ended, or from the beginning. Whether it's because nothing more fits that it ends here.
+#[inline(never)]
+fn goes_on<S: Sys>(
+    cx: &mut Cx<'_, S>,
+    mine: &Stops<S>,
+    file: &File<S>,
+    room: &mut Room,
+) -> Result<bool, Early>
+where
+    <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
+{
+    let Place { mut next, last } = if room.how.has(Lists::ANEW) {
+        Place::default()
+    } else {
+        file.next.with(&mut cx.at, |place, _| *place)
+    };
+    let last = match last {
+        Some(last) => last,
+        None => asks(cx, mine, |cx, until| {
+            if wrong!(AListGetsWhatComesLater) {
+                return Ok(Mark::LAST);
+            }
+            (file.node).last_mark(&mut cx.at, &Asker::nobody(&cx.me), until)
+        })?,
+    };
+    let mut is_full = false;
+    // In `C:\` too there is a count of two for them, so that a place means the same everywhere.
+    if file.is_the_drive {
+        next = next.max(DOTS)
+    }
+    while next < DOTS && !is_full {
+        let mine = file.attr;
+        let dots = iter::repeat_n(u16::from(b'.'), index(next.saturating_add(1)));
+        match room.adds(&mut cx.at.lend(), (&cx.me, &cx.space), dots, &mine) {
+            Ok(()) => next = next.saturating_add(1),
+            Err(why) => is_full = is_over(cx, why)?,
+        }
+    }
+    while !is_full {
+        match some_names(cx, mine, file, room, (&mut next, last))? {
+            ControlFlow::Continue(()) => break,
+            ControlFlow::Break(why) => is_full = is_over(cx, why)?,
+        }
+    }
+    let last = Some(last);
+    (file.next).with(&mut cx.at, |place, _| *place = Place { next, last });
+    Ok(is_full)
+}
 /// `.` and `..`.
 const DOTS: u64 = 2;
 /// Whether nothing more fits.
@@ -1140,6 +1173,8 @@ fn is_over<S: Sys>(cx: &mut Cx<'_, S>, why: Pause) -> Result<bool, Early> {
         Pause::File(why) => Err(no_file(why)),
     }
 }
+/// The names behind `next`, up to `last`. One that has gone meanwhile is left out.
+///
 /// Bare: how many entries of the list have come.
 #[inline(never)]
 fn some_names<S: Sys>(
@@ -1147,7 +1182,7 @@ fn some_names<S: Sys>(
     mine: &Stops<S>,
     file: &File<S>,
     room: &mut Room,
-    next: &mut u64,
+    (next, last): (&mut u64, Mark),
 ) -> Result<ControlFlow<Pause>, Early>
 where
     <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
@@ -1156,31 +1191,46 @@ where
     asks(cx, mine, |cx, until| {
         let (me, space) = (&cx.me, &*cx.space);
         let by = &Asker::nobody(me);
+        let after = next.saturating_sub(DOTS);
         // A program can move a folder's place too, and behind the last name there is nothing.
-        let Some(after) = Mark::new(next.saturating_sub(DOTS)) else {
-            return Ok(ControlFlow::Continue(()));
+        let after = if wrong!(AnyPlaceIsInAList) {
+            Mark::at(after)
+        } else {
+            match Mark::new(after) {
+                Some(after) if after < last => after,
+                Some(_) | None => return Ok(ControlFlow::Continue(())),
+            }
         };
         let ended = file.node.list(&mut cx.at, by, after, until, |at, one| {
-            let its = file.node.lookup(at, by, one.name, until);
-            let attr = its.and_then(|its| its.ok_or(FileEnd::Damaged)?.attr(at, by, until));
-            let attr = match attr {
-                Ok(attr) => attr,
-                Err(why) => return ControlFlow::Break(Pause::File(why)),
+            if one.mark > last {
+                return ControlFlow::Break(None);
+            }
+            let gone = if wrong!(AGoneNameIsDamage) {
+                FileEnd::Damaged
+            } else {
+                FileEnd::Gone
             };
-            let name = str::from_utf8(one.name.bytes()).unwrap_or("?");
-            if let Err(why) = room.adds(at, (me, space), name.encode_utf16(), &attr) {
-                return ControlFlow::Break(why);
+            let its = file.node.lookup(at, by, one.name, until);
+            match its.and_then(|its| its.ok_or(gone)?.attr(at, by, until)) {
+                Ok(attr) => {
+                    let name = str::from_utf8(one.name.bytes()).unwrap_or("?");
+                    if let Err(why) = room.adds(at, (me, space), name.encode_utf16(), &attr) {
+                        return ControlFlow::Break(Some(why));
+                    }
+                }
+                Err(FileEnd::Gone) => {}
+                Err(why) => return ControlFlow::Break(Some(Pause::File(why))),
             }
             *next = one.mark.get().saturating_add(DOTS);
             looked = looked.saturating_add(1);
             if looked == IN_ONE_STRETCH {
-                return ControlFlow::Break(Pause::Turn);
+                return ControlFlow::Break(Some(Pause::Turn));
             }
             ControlFlow::Continue(())
         })?;
         Ok(match ended {
-            ListedEnd::Done => ControlFlow::Continue(()),
-            ListedEnd::Break(why) => ControlFlow::Break(why),
+            ListedEnd::Done | ListedEnd::Break(None) => ControlFlow::Continue(()),
+            ListedEnd::Break(Some(why)) => ControlFlow::Break(why),
             ListedEnd::More(mark) => {
                 *next = mark.get().saturating_add(DOTS);
                 ControlFlow::Break(Pause::Turn)
