@@ -21,7 +21,7 @@ struct EachAlone;
 fn said<T>(its: Result<T, Early>) -> Result<T, NtStatus> {
     its.map_err(|why| match why {
         Early::Refused(why) => why,
-        _ => unreachable!("it says no with a status"),
+        Early::Unwritten | Early::Dying | Early::Moved => unreachable!("it says no with a status"),
     })
 }
 fn part(from: usize, pages: usize) -> VaRange {
