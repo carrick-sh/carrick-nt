@@ -25,7 +25,8 @@ const fn ends(name: &'static str, kept: Kept, words: &'static [&'static str]) ->
     Recording { name, kept, words }
 }
 /// Every recording that there must be.
-pub static RECORDINGS: [Recording; 266] = [
+pub static RECORDINGS: [Recording; 267] = [
+    plain("reads_in_line", READS_IN_LINE),
     plain("other_files", OTHER_FILES),
     plain("folder_changes", FOLDER_CHANGES),
     plain("copy_rules", COPY_RULES),
