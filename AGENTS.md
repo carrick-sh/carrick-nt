@@ -77,8 +77,8 @@ batches, the tiers of checks, and `scripts/ask-linux.sh`.
   `crates/carrick-conformance-nt/fixtures` asks about one subject, and its output from
   real Windows is kept in `tests/oracle/receipts/`.
 - **The file that was recorded is the file that runs here.** `cargo xtask programs`
-  builds it, and two builds give the same file. `programs/SHA256SUMS` has its hash, and
-  only that command writes the list.
+  builds it, and two builds give the same file. `programs/sums/` has its hash, and only
+  that command writes it.
 - **One run is no rule.** A line that isn't the same in each of twenty runs doesn't say
   what Windows does. Leave it out, or ask in another way.
 - **Say what was seen, and what is only concluded from it.**
@@ -108,9 +108,10 @@ batches, the tiers of checks, and `scripts/ask-linux.sh`.
 - **Changes that need each other are a stack** of three layers at most, made with
   `gh stack`. Inside a stack you rebase, and never merge `main` in. A change that stands
   alone starts from `main`, and brings `main` in by merging.
-- **Built files aren't in Git, only their hashes** in `programs/SHA256SUMS`. Run
-  `cargo xtask programs` after a clone, after another branch, and after a change to a
-  source. Each layer that changes a source commits the new list with it.
+- **Built files aren't in Git, only the hashes of the programs** in `programs/sums/`. Our
+  libraries have none: they are what the sources make. Run `cargo xtask programs` after a
+  clone, after another branch, and after a change to a source. Each layer that changes a
+  program commits its new hash with it.
 - **Before each push:** `cargo xtask programs --check`, `scripts/lint.sh`,
   `cargo test --workspace --locked --no-fail-fast`, and `scripts/mistakes.sh`.
 - **Never force-push `main`.** Never use `git stash`, `git add -A` or `--no-verify`.
