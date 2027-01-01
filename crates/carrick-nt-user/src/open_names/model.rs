@@ -214,6 +214,15 @@ impl World {
             Made::New(_) => unreachable!("it only opens"),
         }
     }
+    /// Once more what this open has, as by its handle. The tree isn't asked.
+    fn opens_again(&self, open: OpenNr) -> Result<IsOpen, NtStatus> {
+        let rooms = Rooms::of((), (), ());
+        let mut opening = Opening::new(claim(ALL), Leaves::AsItIs, Empties::No, rooms);
+        let looked = opening.looks(&mut Ours(self), Meets::Again(open));
+        let open = opening.done(&mut Ours(self)).expect("there was a look");
+        assert_eq!(looked.is_ok(), open.is_ok(), "two answers");
+        open
+    }
     /// For the beginning, when everybody lets everybody.
     fn has_open(&self, called: char, leaves: Leaves) -> IsOpen {
         self.opens(called, (claim(ALL), leaves)).expect("it's free")
@@ -420,6 +429,45 @@ fn an_open_meets_the_last_close() {
         World::closes,
         opens,
         nobody_has_it,
+    )
+}
+/// A name goes, and whoever has it open opens it once more. The name stays until that one is closed too, and nobody else holds it back.
+#[test]
+fn an_open_again_holds_a_name_that_goes() {
+    models(
+        |world| {
+            let both = [(); 2].map(|()| world.has_open('a', Leaves::AsItIs));
+            world.says(&both[0], LATER).expect("it goes");
+            let [other, open] = both;
+            (other, open)
+        },
+        World::closes,
+        |world, open| {
+            let again = world.opens_again(open.nr());
+            let again = again.expect("whoever has it open opens it again");
+            world.closes(open);
+            let is_there = world.is_there(ROOT, 'a').is_some();
+            assert!(is_there, "the name has gone under somebody's hands");
+            world.closes(again)
+        },
+        |world| assert_eq!(world.is_there(ROOT, 'a'), None, "nobody takes the name"),
+    )
+}
+/// One thread opens something once more by its handle, and another one closes that. It's open again, or it hears that the handle has gone.
+#[test]
+fn an_open_again_meets_the_close_of_its_handle() {
+    models(
+        |world| {
+            let open = world.has_open('a', Leaves::SaysThatItGoes);
+            let nr = open.nr();
+            (open, nr)
+        },
+        World::closes,
+        |world, nr| match world.opens_again(nr) {
+            Ok(open) => world.closes(open),
+            Err(why) => assert_eq!(why, NtStatus::STATUS_INVALID_HANDLE),
+        },
+        |world| assert_eq!(world.is_there(ROOT, 'a'), None, "nobody takes the name"),
     )
 }
 /// Two close a name that goes, and one of them takes it at once.

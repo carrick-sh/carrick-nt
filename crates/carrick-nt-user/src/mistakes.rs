@@ -828,4 +828,6 @@ carrick_wire::mistakes! {
     TheCurrentFolderComesFirst => ["carrick-nt-user each_folder_has_its_turn" says "the one in the folder of the one that starts it"];
     /// A line says `.\found.exe`, and it's looked for in every folder.
     ANameWithAFolderIsSearched => ["carrick-nt-user each_folder_has_its_turn" says "only in the folder of the one that starts it"];
+    /// Something is open, its name goes, and it's refused to whoever wants it once more by its handle.
+    AnOpenAgainAsksItsName => ["carrick-nt-user open_names::model::an_open_again_holds_a_name_that_goes" says "whoever has it open opens it again"];
 }

@@ -414,6 +414,8 @@ struct Here<S: Sys> {
     listed: Option<Listed<S>>,
     /// As in [`File`].
     entry: Option<NameEntry>,
+    /// It's what this open has, and no step has been made.
+    again: Option<OpenNr>,
     /// The folder in memory, for the step that goes down from the drive.
     memory: Option<InMemory<S>>,
     /// Bare: how many names this call has looked at.
@@ -464,6 +466,7 @@ where
     let is_folder = here.attr.kind == Kind::Folder;
     here.listed = (!is_folder).then_some(Listed { above, place });
     here.entry = None;
+    here.again = None;
     here.is_the_drive = false;
     here.path.goes_down(name);
     Ok(())
@@ -481,6 +484,7 @@ where
         attr: about(cx, mine, &drive)?,
         node: drive,
         is_the_drive: true,
+        again: None,
         path: PathOf::default(),
         listed: None,
         entry: None,
@@ -557,10 +561,13 @@ where
     <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
 {
     let (asked, path) = said(call)?;
-    let mut here = drive_of(cx, me)?;
     let refused = NtStatus::STATUS_OBJECT_NAME_INVALID;
     let what = (asked, GoesAlong::No);
-    let (handle, done) = asked::goes_in(cx, me, &mut here, (path, refused), what)?;
+    // It's large, so it's in our stack once.
+    let (handle, done) = match drive_of(cx, me) {
+        Ok(ref mut here) => asked::goes_in(cx, me, here, (path, refused), what),
+        Err(why) => Err(why),
+    }?;
     cx.regs().gives([handle.as_u64(), done as u64]);
     Ok(())
 }

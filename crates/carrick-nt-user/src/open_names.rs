@@ -168,6 +168,8 @@ pub trait Table {
 pub enum Meets {
     /// That is there. In a tree that nobody can change it has no entry.
     There(TheFile, Option<Entry>),
+    /// Whoever has it open opens it once more, by this open. What has become of its name doesn't matter then (`copy_rules.json`), and the new open is by the same one.
+    Again(OpenNr),
     /// The name is free, and something new gets these numbers after a yes. **After a no the entry's number goes to the next thing that is made.**
     New {
         /// The folder that it comes into.
@@ -199,19 +201,41 @@ struct Comes {
     folder: Option<TheFile>,
     file: TheFile,
     name: Option<TheName>,
+    by: By,
+}
+/// By what somebody opens something.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum By {
+    /// The name has to be there, or has to be free.
+    ItsName,
+    /// That is open, and so its name has a record, also if it has gone.
+    AnOpen,
 }
 impl Meets {
-    fn comes(self) -> Result<Comes, NtStatus> {
+    fn comes<L: Lists>(self, all: &mut OpenNames<L>) -> Result<Comes, NtStatus> {
         match self {
             Meets::There(file, entry) => Ok(Comes {
                 folder: None,
                 file,
                 name: entry.map(|entry| TheName { file, entry }),
+                by: By::ItsName,
             }),
+            Meets::Again(open) => {
+                let its = all.opens.find(&open);
+                // Another thread has closed it in the middle of the call. Without its record, nobody knows what has become of the name.
+                let its = its.ok_or(NtStatus::STATUS_INVALID_HANDLE)?;
+                Ok(Comes {
+                    folder: None,
+                    file: its.file,
+                    name: its.name,
+                    by: By::AnOpen,
+                })
+            }
             Meets::New { folder, name } => Ok(Comes {
                 folder: Some(folder),
                 file: name.file,
                 name: Some(name),
+                by: By::ItsName,
             }),
             Meets::Unknown => Err(NtStatus::STATUS_NOT_SUPPORTED),
         }
@@ -291,7 +315,10 @@ impl<L: Lists> Opening<L> {
             return Err(Refused);
         }
         let (brings, empties, rooms) = (self.its, self.empties, &mut self.rooms);
-        let said = meets.comes().and_then(|comes| {
+        #[cfg(carrick_planted)]
+        let late = &mut self.late;
+        let said = table.with(|all| {
+            let comes = meets.comes(all)?;
             let its = Puts::of(brings, empties, comes);
             #[cfg(carrick_planted)]
             if if comes.folder.is_some() {
@@ -299,18 +326,16 @@ impl<L: Lists> Opening<L> {
             } else {
                 wrong!(TheLookIsNotTheEntry)
             } {
-                self.late = Some(comes);
-                return table.with(|all| all.fits(its, comes).map(|()| IsOpen(OpenNr(0))));
+                *late = Some(comes);
+                return all.fits(its, comes).map(|()| IsOpen(OpenNr(0)));
             }
-            table.with(|all| {
-                // Everything is asked first. From the first record on nothing can fail.
-                let fits = all.fits(its, comes);
-                if wrong!(ANoLeavesARecord) {
-                    let open = all.enters(rooms, its, comes);
-                    return fits.map(|()| open);
-                }
-                fits.map(|()| all.enters(rooms, its, comes))
-            })
+            // Everything is asked first. From the first record on nothing can fail.
+            let fits = all.fits(its, comes);
+            if wrong!(ANoLeavesARecord) {
+                let open = all.enters(rooms, its, comes);
+                return fits.map(|()| open);
+            }
+            fits.map(|()| all.enters(rooms, its, comes))
         });
         let answer = said.as_ref().map(drop).map_err(|_| Refused);
         self.said = Some(said);
@@ -393,8 +418,11 @@ impl<L: Lists> OpenNames<L> {
         {
             self.folder_is(folder).opens()?
         }
-        if let Some(its) = comes.name.and_then(|name| self.names.find(&name.key())) {
-            its.is.opens()?
+        let name = comes.name.and_then(|name| self.names.find(&name.key()));
+        if let Some(name) =
+            name.filter(|_| comes.by == By::ItsName || wrong!(AnOpenAgainAsksItsName))
+        {
+            name.is.opens()?
         }
         let Some(claim) = its.now else {
             return Ok(());
@@ -533,11 +561,10 @@ pub fn is_emptied(table: &mut impl Table, open: &IsOpen) {
 }
 /// Whether anybody may open what has this name. A name that goes says so before anything else that is wrong: whoever wants a new one hears that, and not that there is one.
 pub fn may_open(table: &mut impl Table, meets: Meets) -> Result<(), NtStatus> {
-    let name = meets.comes()?.name;
-    let Some(key) = name.map(TheName::key) else {
-        return Ok(());
-    };
     table.with(|all| {
+        let Some(key) = meets.comes(all)?.name.map(TheName::key) else {
+            return Ok(());
+        };
         let its = all.names.find(&key).map(|its| its.is);
         its.unwrap_or(Name::There).opens()
     })

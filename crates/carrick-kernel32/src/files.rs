@@ -348,7 +348,7 @@ pub unsafe extern "system" fn CreateFileW(
     });
     marked(security, or_says(opened, NtHandle::INVALID))
 }
-/// Opens once more what this handle is for. The new handle has rights, shares and a place of its own. Nobody can change a file yet, so whoever wants to hears `ERROR_ACCESS_DENIED`.
+/// Opens once more what this handle is for. The new handle has rights, shares and a place of its own. Outside of the folder in memory nobody can change a file, so whoever wants to hears `ERROR_ACCESS_DENIED`.
 ///
 /// Who calls it: libuv, for `fs.fchmod` (`fs__fchmod` in `deps/uv/src/win/fs.c` in Node v26.15.1).
 ///

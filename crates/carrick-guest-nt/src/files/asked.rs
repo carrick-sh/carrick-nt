@@ -14,7 +14,7 @@ use carrick_mem::TakeError;
 use carrick_nt_abi::{FileMarks, ObjectAttributes, OpenOptions};
 #[cfg(carrick_planted)]
 use carrick_nt_user::open_names::TheFile;
-use carrick_nt_user::{FileDone, There, changes::Leaves};
+use carrick_nt_user::{FileDone, NewNames, There, changes::Leaves};
 use carrick_wire::{Record, received};
 
 record! {
@@ -178,6 +178,7 @@ where
     <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
 {
     let file = me.process.file(cx, root.as_u64())?;
+    let open = file.open(&mut cx.at);
     Ok(Here {
         node: file.node.clone(),
         attr: about(cx, me.stops(), &file.node)?,
@@ -185,6 +186,8 @@ where
         path: file.path,
         listed: file.listed.clone(),
         entry: file.entry,
+        // Another thread has closed it meanwhile.
+        again: Some(open.ok_or(NtStatus::STATUS_INVALID_HANDLE)?),
         memory: file.memory.clone(),
         looked: 0,
     })
@@ -203,7 +206,18 @@ fn may_have<S: Sys>(
     }
     went?;
     let done = asked.finds(Some(there_is(&here.attr)?))?;
-    Ok((asked.only_reads(done)?, done))
+    // A file in memory has an entry, and its handle says which. Nothing is emptied in this way: nobody asks for that by a handle.
+    let can_change = here.again.and(here.entry).is_some() && done == FileDone::Opened;
+    let new = if can_change {
+        NewNames::Come
+    } else {
+        NewNames::Never
+    };
+    let rights = asked.may_here(done, new)?;
+    if can_change {
+        asked.may_go(FileMarks::of(attributes(&here.attr)))?
+    }
+    Ok((rights, done))
 }
 pub(super) fn there_is(attr: &Attr) -> Result<There, NtStatus> {
     Ok(match attr.kind {
@@ -260,19 +274,19 @@ pub(super) fn is_open<S: Sys>(
         file
     };
     let claims = Claim::of(rights, asked.shares);
-    let meets = Meets::There(file, its.entry);
+    let meets = (its.again).map_or(Meets::There(file, its.entry), Meets::Again);
     let file = new_file(cx, kind, (session, its, (rights, asked)), taken)?;
     #[cfg(carrick_planted)]
     let claims = if wrong!(TheLookIsNotTheEntry) {
         // The mistake: a look of its own, and others come before the entry.
-        let open = is_let_in(cx, session, claims, meets)?;
+        let open = is_let_in(cx, session, (claims, Leaves::AsItIs), meets)?;
         session.closes(&mut cx.at.lend(), &file.node, open, Stamps::default());
         cx.turns_for_nothing(3);
         None
     } else {
         claims
     };
-    let open = is_let_in(cx, session, claims, meets)?;
+    let open = is_let_in(cx, session, (claims, asked.leaves()), meets)?;
     file.comes_in(&mut cx.at, open);
     Ok(file)
 }
@@ -280,11 +294,11 @@ pub(super) fn is_open<S: Sys>(
 fn is_let_in<S: Sys>(
     cx: &mut Cx<'_, S>,
     session: &Session<S>,
-    claims: Option<Claim>,
+    (claims, leaves): (Option<Claim>, Leaves),
     meets: Meets,
 ) -> Result<IsOpen, Early> {
     let rooms = rooms(&mut cx.at)?;
-    let mut opening = Opening::new(claims, Leaves::AsItIs, Empties::No, rooms);
+    let mut opening = Opening::new(claims, leaves, Empties::No, rooms);
     let table = &mut session.table(&mut cx.at);
     let looked = opening.looks(table, meets);
     let damaged = NtStatus::STATUS_FILE_CORRUPT_ERROR;

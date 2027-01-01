@@ -364,6 +364,117 @@ fn times_and_marks_are_as_somebody_says() {
         steps.are_as_wanted(1 << 20)
     })
 }
+const COPIES: &str = include_str!("../../../tests/oracle/receipts/copy_rules.json");
+/// What a handle is for opens once more by it, also to change it, and who shares what counts as always.
+#[test]
+fn a_file_opens_again_as_on_windows() {
+    const MARKS: u32 = 0x80;
+    const OF_IT: u32 = 0x100;
+    const DELETES: u32 = 0x1_0000;
+    const WITH_ITS_HANDLE: u32 = 0x0400_0000;
+    let rights = [READS, 0, WRITES, READS | WRITES, MARKS, OF_IT, DELETES];
+    let name = r"C:\t\f";
+    /// Makes the file, gives it marks, and has it open from the entry 3 on.
+    fn begins<'a>(name: &'a str, marks: u32, rights: u32, shares: u32) -> Vec<Step<'a>> {
+        let new = Step {
+            how: 1,
+            ..Step::opens(WRITES, 0, name)
+        };
+        let marked = Step::gets_marks(name, marks);
+        let first = Step::opens(rights, shares, name);
+        vec![new, Step::closes(0), marked, first]
+    }
+    let error = |its: (u64, u64)| if its.0 == NO_HANDLE { its.1 } else { 0 };
+    alone(move || {
+        let machine = machine(1);
+        // Each of these opens, and closes again at once.
+        let each = |mut steps: Vec<Step<'_>>, again: &[(u32, u32)]| {
+            for (rights, shares) in again {
+                let nth = steps.len();
+                steps.extend([Step::again(3, *rights, *shares, 0), Step::closes(nth)])
+            }
+            let came = with_kernel32(&machine, has_room(1 << 20), &steps);
+            assert_ne!(came[3].0, NO_HANDLE, "the first one");
+            let its = came[4..].chunks(2).map(|both| error(both[0]));
+            its.collect::<Vec<_>>()
+        };
+        for (marks, called) in [(0x80, "a file"), (1, "a read-only file")] {
+            for (has, first) in [(READS, "reads"), (0, "may do nothing")] {
+                let head = format!("{called}, and the first handle {first} and shares all");
+                let both = rights.map(|its| [(its, ALL_SHARED), (its, 0)]);
+                let ours = each(begins(name, marks, has, ALL_SHARED), &both.concat());
+                for (line, ours) in below_of(COPIES, &head).iter().zip(ours.chunks(2)) {
+                    let (_, its) = line.split_once(": ").expect("two parts");
+                    let all = its.split([';', ' ']).next();
+                    let alone = its.rsplit(' ').next();
+                    let theirs = [all, alone].map(|its| its.expect("a number").to_string());
+                    let ours = [ours[0], ours[1]].map(|its| its.to_string());
+                    assert_eq!(ours, theirs, "{head}, {line}")
+                }
+            }
+        }
+        let head = "the first handle reads and shares only reading";
+        let ours = each(
+            begins(name, 0x80, READS, 1),
+            &rights.map(|its| (its, ALL_SHARED)),
+        );
+        for (line, ours) in below_of(COPIES, head).iter().zip(ours) {
+            assert!(
+                line.ends_with(&format!(": {ours}")),
+                "{head}, {line}: {ours}"
+            )
+        }
+        // It goes with a handle that came in this way, and until the last one is closed the others open once more.
+        let goes = "  it goes with its handle: 0, and then `one` is not in the list (2)";
+        let last = "  it goes with the last handle: 0x0; again 0, and with that handle closed 0";
+        for line in [goes, last] {
+            assert!(COPIES.contains(&format!("\\n{line}\\r")), "{line}")
+        }
+        let mut steps = begins(name, 0x80, READS, ALL_SHARED);
+        steps.extend([
+            Step::again(3, READS, ALL_SHARED, WITH_ITS_HANDLE),
+            Step::closes(4),
+            Step::opens(READS, ALL_SHARED, name),
+            Step::again(3, READS, ALL_SHARED, 0),
+            Step::closes(3),
+            Step::again(7, READS, ALL_SHARED, 0),
+            Step::closes(7),
+            Step::closes(9),
+            Step::marks(name),
+        ]);
+        let came = with_kernel32(&machine, has_room(1 << 20), &steps);
+        let [with_it, by_name, again, and_again] = [4, 6, 7, 9].map(|nth| error(came[nth]));
+        assert_eq!([with_it, by_name, again, and_again], [0, 5, 0, 0]);
+        assert_eq!(came[12], (u64::from(u32::MAX), 2), "the file has gone");
+        nothing_is_left(machine);
+    })
+}
+/// What libuv does for `fs.fchmod`: it opens the file once more by a handle that only writes, asks for its marks, and sets others. Then it has gone somewhere else, and that changes nothing.
+#[test]
+fn a_handle_sets_marks_once_it_is_open_again() {
+    const NAMED: u64 = 65;
+    alone(|| {
+        let file = letters(r"t\f");
+        let mut steps = Steps::new();
+        steps.opens(&file, 2, WRITES | 0x1_0000);
+        steps.sets(FIRST_FILE, NAMED, (&called(0, "g"), GOOD), "another name");
+        for rights in [0x100, WRITES] {
+            steps.calls.open(&Open {
+                root: FIRST_FILE,
+                rights: rights | WAIT,
+                ..Open::of(&[])
+            })
+        }
+        let (marks, writes) = (SECOND_FILE, ROOT + 12);
+        let read_only = says(0, 0, 1);
+        steps.sets(marks, BASICS, (bytes_of(&read_only), GOOD), "read-only");
+        steps.writes(writes, b"new", None, "it may write already");
+        steps.is_known(FIRST_FILE, "all three are of one file", |its| {
+            (its.attributes & 1, its.len) == (1, 3)
+        });
+        steps.are_as_wanted(1 << 20)
+    })
+}
 /// Four times that differ. Who asks by a handle gets each of them, and so does `GetFileAttributesExW` with the two that come first in `a_copy_is_as_old_as_its_file`.
 #[test]
 fn each_time_is_its_own() {
