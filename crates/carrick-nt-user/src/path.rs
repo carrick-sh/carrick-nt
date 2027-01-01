@@ -3,7 +3,7 @@
 //! "Naming Files, Paths, and Namespaces" and "File path formats on Windows systems" have the rules, and `file_opens.json` what Windows says to them.
 use carrick_nt_abi::Win32Error;
 use carrick_wire::wrong;
-use core::{iter, mem};
+use core::{iter, mem, ops::Range};
 
 const BACKSLASH: u16 = b'\\' as u16;
 const COLON: u16 = b':' as u16;
@@ -300,6 +300,25 @@ fn without_one_point(name: &[u16]) -> &[u16] {
         [rest @ .., POINT] => rest,
         _ => name,
     }
+}
+/// Where the names are in a path, as a program has said it, for somebody who wants to write each as it is in its folder (`GetLongPathNameW`). Each is as long there as here.
+///
+/// Neither a drive nor `.` and `..` are names. One with a point or a space at its end isn't among them either: Windows leaves that off, and then it's shorter. Nobody has asked what comes of it there.
+///
+/// Bare: a path in UTF-16, and places in it.
+pub fn names_in(said: &[u16]) -> impl Iterator<Item = Range<usize>> {
+    let mut next = 0usize;
+    let parts = said.split(|unit| is_slash(*unit)).map(move |part| {
+        let (from, to) = (next, next.saturating_add(part.len()));
+        next = to.saturating_add(1);
+        let colon = part.iter().position(|unit| *unit == COLON);
+        from.saturating_add(colon.map_or(0, |at| at.saturating_add(1)))..to
+    });
+    parts.filter(|its| {
+        let name = said.get(its.clone()).unwrap_or_default();
+        let is_whole = name.last().is_some_and(|its| ![POINT, SPACE].contains(its));
+        is_a_name(name) && (is_whole || wrong!(APointIsAName))
+    })
 }
 /// Whether somebody who should name a folder has named none: one space is as good as no letter (`node_small.json`).
 ///
