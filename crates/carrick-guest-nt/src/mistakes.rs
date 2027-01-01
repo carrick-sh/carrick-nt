@@ -328,6 +328,10 @@ carrick_wire::mistakes! {
     ALongReadIsOneStep => ["carrick-guest-nt files::tests::a_long_read_can_be_left" says "all bytes have come, and nobody wants them"];
     /// A read looks where it begins, and moves that place only afterwards. Another thread gets the same bytes meanwhile.
     APlaceIsReadAndThenMoved => ["carrick-nt two_threads_read_one_file" says "some bytes came twice, or never"];
+    /// How long a file is when somebody opens it, it stays for this handle. What others write behind that never comes.
+    AFileStaysAsLongAsItWas => ["carrick-guest-nt files::made::tests::a_read_finds_what_is_there_by_then" says "somebody has written since it was opened"];
+    /// A file gets shorter in the middle of a read, and the program hears that all has come.
+    AShortReadIsAWholeOne => ["carrick-guest-nt files::made::tests::a_read_finds_what_is_there_by_then" says "somebody has made it shorter meanwhile"];
     /// A read finds out only as it copies that the program has no place for the bytes. They're lost for the next one.
     AWrongBufferTakesBytes => ["carrick-nt a_wrong_read_moves_nothing" says "the first two"];
     /// A folder on the way isn't there, and the program hears that the file isn't.

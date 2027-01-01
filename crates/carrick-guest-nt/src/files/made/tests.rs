@@ -4,13 +4,15 @@ use super::*;
 use crate::{
     fake::{Processes, S, Shared, nobody_stops, plenty},
     memory::{self, Kept as KeptPages, Kind as Region, Regions},
+    objects,
 };
 use carrick_arch::{Pages, UserVa, VaRange};
-use carrick_files::{IfThere, Target};
+use carrick_files::{IfThere, Target, WriteAt, WriteTo};
 use carrick_kernel::{Kill, Kinds};
 use carrick_ladder::alone::alone;
 use carrick_mem::TakeError;
-use carrick_nt_abi::{PageKind, Protection};
+use carrick_nt_abi::{FileShares, PageKind, Protection};
+use carrick_sync::Top;
 use std::{format, string::String, vec, vec::Vec};
 
 const AT: u64 = 0x5000_0000;
@@ -107,6 +109,61 @@ impl Names {
         assert!(over, "it has looked at all names, and nobody wants one");
         Ok(())
     }
+    /// Somebody writes to a file that another one has open, and makes it shorter in the middle of a read.
+    fn grows(&'static self, cx: &mut Cx<'_, S>) -> Result<(), StartError> {
+        let root = self.tree(cx)?;
+        let node = Self::makes(cx, &root, "f", NewKind::File);
+        let mine = nobody_stops();
+        let session = Session::new(&self.0, &mut cx.at)?;
+        let (rights, shares) = (FileRights::TO_READ, FileShares::ALL);
+        let asked = FileAsked::to_open(rights, shares, OpenOptions::WAITS);
+        let here = begins_at(cx, &mine, node.clone(), None);
+        let file =
+            here.and_then(|here| asked::is_open(cx, (&self.0, &session), &here, (rights, asked)));
+        let Ok(file) = file else {
+            unreachable!("nobody else has it")
+        };
+        let handle = Object::File(file.clone());
+        handle.one_more(&mut cx.at).expect("its first handle");
+        let empty = file.takes(cx, &mine, None, 8);
+        assert!(matches!(empty, Ok((0, 0))), "it's empty");
+        let text = b"0123456789";
+        let room = range(AT, text.len()).expect("a place");
+        let mut to = Transfer::new(&cx.space, room);
+        let put = to.put_bytes(&mut cx.at, &cx.me, text);
+        put.expect("it's there");
+        let to = WriteTo {
+            at: WriteAt::End,
+            most: u64::MAX,
+            times: NewTimes::default(),
+        };
+        let mut from = Transfer::new(&cx.space, room);
+        let by = &us(&cx.me);
+        let wrote = node.write(&mut cx.at, by, to, &mut from, Until::default());
+        assert_eq!(wrote.expect("there is room").count, text.len());
+        let (from, some) = file.takes(cx, &mine, None, 8).ok().expect("it's open");
+        assert_eq!(
+            (from, some),
+            (0, 8),
+            "somebody has written since it was opened"
+        );
+        let cut = node.cut(
+            &mut cx.at,
+            &us(&cx.me),
+            (3, NewTimes::default()),
+            Until::default(),
+            &mut |_, _| Ok(()),
+        );
+        cut.expect("nobody has it mapped");
+        let to = range(AT + 64, some).expect("a place");
+        let came = bytes::copy(cx, &mine, &node, from, to).ok();
+        assert_eq!(came, Some(3), "somebody has made it shorter meanwhile");
+        // The place counts from where it is, also behind the end.
+        let next = file.takes(cx, &mine, None, 8);
+        assert!(matches!(next, Ok((8, 0))), "nothing is there any more");
+        assert!(objects::let_go(cx, handle).is_ok(), "it closes");
+        Ok(())
+    }
     /// What a container has of names and files is its own memory, and goes with them.
     fn counts(&'static self, cx: &mut Cx<'_, S>) -> Result<(), StartError> {
         let held = |cx: &Cx<'_, S>| cx.process().container().tally().held();
@@ -140,6 +197,7 @@ impl Shared for Names {
         memory::put(cx, &regions, there, Some(Region::Own))?;
         let end = match what {
             b"moves" => self.moves(cx),
+            b"grows" => self.grows(cx),
             _ => self.counts(cx),
         };
         regions.with(&mut cx.at, |all, _| *all = Regions::none());
@@ -156,6 +214,11 @@ fn does(what: &[u8]) {
 fn a_file_that_has_moved_says_no_wrong_name() {
     let name = "files::made::tests::a_file_that_has_moved_says_no_wrong_name";
     alone(name, || does(b"moves"))
+}
+#[test]
+fn a_read_finds_what_is_there_by_then() {
+    let name = "files::made::tests::a_read_finds_what_is_there_by_then";
+    alone(name, || does(b"grows"))
 }
 #[test]
 fn names_count_for_their_container() {

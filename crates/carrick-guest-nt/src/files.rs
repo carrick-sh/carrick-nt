@@ -1,9 +1,7 @@
 //! The files that somebody has given a program. They lie in the image that comes along, so they never change, and a program can only read them. Those that it makes itself are in a folder in
 //! memory ([`made`]), and have no bytes yet.
 //!
-//! **Nobody waits for another thread here.** An open file has a place where its next read begins, and a hold of a few steps takes the bytes: it reads
-//! the place and adds what will be read. They are copied after that. So two threads never get the same bytes, and a long read lets others have
-//! their turn.
+//! Where a handle is in its file, and what it reads there, is in [`bytes`].
 use crate::{
     budget::{Amount, Taken},
     door::{Early, OnTheStack, has_room, index_of, not_copied, probe_writable, range, says_how},
@@ -26,7 +24,7 @@ use carrick_nt_abi::{
 };
 use carrick_nt_payload::{DRIVE, Kept};
 use carrick_nt_user::{Claim, Comes, FileAsked, is_same_name, may_name};
-use carrick_sync::{At, Current, Drain, Ended, Law, Level, Locked, ObjectL, PositionL, Top, Until};
+use carrick_sync::{At, Current, Drain, Ended, Law, Level, Locked, ObjectL, PositionL, Until};
 use carrick_wire::{Cursor, Racy, bytes_of, index, laid_out, low_half, record, sent, wrong};
 use core::{
     iter,
@@ -36,6 +34,7 @@ use core::{
 };
 
 mod asked;
+mod bytes;
 #[cfg(test)]
 mod lists;
 mod made;
@@ -43,26 +42,14 @@ mod sets;
 #[cfg(test)]
 mod tests;
 pub(crate) use asked::create;
+use bytes::{Place, Position};
+pub(crate) use bytes::{moves, read};
 pub(crate) use made::{Folders, TheFolder};
 use made::{InMemory, Way, number, us};
 
 /// So many names are looked at before others get a turn, however many folders they are in.
 const IN_ONE_STRETCH: u32 = 100;
-/// So many bytes are copied before others get a turn.
-const BYTES_IN_ONE_STRETCH: usize = 2 << 20;
 
-/// Where the next read of a file begins, or how much of a folder's list has come.
-#[derive(Clone, Copy, Default)]
-struct Place {
-    /// Bare: a count of bytes, or of what a list has.
-    next: u64,
-    /// The folder's last name as its list began. A name that somebody changes comes again at the end, and isn't listed twice. `None` if no list has begun.
-    last: Option<Mark>,
-}
-impl Law for Place {
-    /// Nobody waits for it.
-    fn settle<L: Level>(&mut self, _: &mut At<'_, L>) {}
-}
 /// What the kernel keeps of the path by which a program has opened something: how it begins, and how long it is.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct PathOf {
@@ -117,8 +104,13 @@ impl<S: Sys> Clone for Listed<S> {
 /// them can't tell: `CloseHandle` hasn't come back.
 pub(crate) struct File<S: Sys> {
     node: Node<S>,
-    /// As it was opened. Of a file that is true for as long as it's open, because nobody can write. A folder's times change with the names in it, so whoever tells them asks [again](about).
-    attr: Attr,
+    /// Whether it's a folder. That stays as it is. **All else that somebody wants to know of it is asked anew** ([`about`]): its length, its times and its marks can change while it's open.
+    kind: Kind,
+    /// How long it was as somebody opened it. Only a mistake asks for that.
+    ///
+    /// Bare: a count of bytes.
+    #[cfg(carrick_planted)]
+    len_then: u64,
     /// What its handles are good for.
     rights: FileRights,
     /// Whether a read is done when it comes back. If not, each read says from where, and the file has no place of its own.
@@ -130,7 +122,7 @@ pub(crate) struct File<S: Sys> {
     path: PathOf,
     /// `None` for a folder.
     listed: Option<Listed<S>>,
-    next: Locked<Place, ObjectL, S>,
+    next: Position<S>,
     handles: Locked<HandleCount, ObjectL, S>,
     /// What it does and shares, in the table of its session, for as long as it has a handle. `None` if it only asks.
     counts: Option<(Which, Claim)>,
@@ -179,53 +171,8 @@ impl<S: Sys> File<S> {
     pub(crate) fn path(&self) -> PathOf {
         self.path
     }
-    /// Where the next read begins. Nobody reads a folder, so that has none. What it has listed is no place that a program could use.
-    ///
-    /// Bare: a count of bytes.
-    pub(crate) fn place(&self, at: &mut At<'_, Top>) -> u64 {
-        if self.is_folder() && !wrong!(AListMovesAFolder) {
-            0
-        } else {
-            self.next.with(at, |place, _| place.next)
-        }
-    }
     fn is_folder(&self) -> bool {
-        self.attr.kind == Kind::Folder
-    }
-    /// So many bytes are this read's alone, and where they begin.
-    ///
-    /// Bare: a place in the file, and counts of bytes.
-    fn takes(
-        &self,
-        cx: &mut Cx<'_, S>,
-        from: Option<u64>,
-        len: usize,
-    ) -> Result<(u64, usize), NtStatus> {
-        let has_no_place = !self.waits;
-        if has_no_place && from.is_none() {
-            return Err(NtStatus::STATUS_INVALID_PARAMETER);
-        }
-        let what = |next: u64| {
-            let from = from.unwrap_or(next);
-            let left = self.attr.size.saturating_sub(from);
-            (from, len.min(index(left)))
-        };
-        #[cfg(carrick_planted)]
-        if wrong!(APlaceIsReadAndThenMoved) {
-            let its = what(self.next.with(&mut cx.at, |place, _| place.next));
-            cx.turns_for_nothing(3);
-            let end = its.0.saturating_add(its.1 as u64);
-            self.next.with(&mut cx.at, |place, _| place.next = end);
-            return Ok(its);
-        }
-        Ok(self.next.with(&mut cx.at, |place, _| {
-            let (from, some) = what(place.next);
-            // A read from behind the end moves nothing.
-            if some > 0 && !has_no_place {
-                place.next = from.saturating_add(some as u64)
-            }
-            (from, some)
-        }))
+        self.kind == Kind::Folder
     }
 }
 
@@ -612,134 +559,6 @@ fn file_of<S: Sys>(its: Object<S>) -> Result<Ref<File<S>>, NtStatus> {
         | Object::WriteEnd(_)
         | Object::Named(_) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
     }
-}
-
-/// `NtReadFile` for a file. The buffer is looked at first, so a wrong one takes nothing and moves nothing. The end is an error, but for a read of no
-/// bytes.
-pub(crate) fn read<S: Sys>(
-    cx: &mut Cx<'_, S>,
-    me: &NtThread<S>,
-    file: &File<S>,
-    what: OnTheStack,
-) -> Result<(), Early>
-where
-    <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
-{
-    if !file.rights.has(FileRights::READ) {
-        return Err(NtStatus::STATUS_ACCESS_DENIED.into());
-    }
-    let to = probe_writable(cx, what.block, size_of::<IoStatusBlock>())?;
-    if file.is_folder() {
-        return Err(NtStatus::STATUS_INVALID_DEVICE_REQUEST.into());
-    }
-    let from = match what.offset {
-        0 => None,
-        at => Some(where_from(cx, at)?),
-    };
-    let len = index_of(what.length);
-    let nowhere = NtStatus::STATUS_ACCESS_VIOLATION;
-    let room = range(what.buffer, len).ok_or(nowhere)?;
-    if len > 0 && !wrong!(AWrongBufferTakesBytes) {
-        has_room(cx, what.buffer, len)?
-    }
-    let (from, some) = file.takes(cx, from, len)?;
-    if some == 0 && len > 0 {
-        return Err(NtStatus::STATUS_END_OF_FILE.into());
-    }
-    let (rest, _) = room.split_at(some).ok_or(nowhere)?;
-    copy(cx, me.stops(), &file.node, from, rest)?;
-    (me.process.moved).with(&mut cx.at, |moved, _| moved.has_read(some));
-    says_how(cx, to, some)
-}
-/// Bare: a place in the file.
-#[inline(never)]
-fn copy<S: Sys>(
-    cx: &mut Cx<'_, S>,
-    mine: &Stops<S>,
-    file: &Node<S>,
-    mut from: u64,
-    mut rest: UserRange,
-) -> Result<(), Early>
-where
-    <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
-{
-    let nowhere = NtStatus::STATUS_ACCESS_VIOLATION;
-    while !rest.is_empty() {
-        let stretch = rest.len().min(BYTES_IN_ONE_STRETCH);
-        let (now, later) = rest.split_at(stretch).ok_or(nowhere)?;
-        copy_some(cx, mine, file, from, now)?;
-        from = from.saturating_add(stretch as u64);
-        rest = later;
-        if !rest.is_empty() && !wrong!(ALongReadIsOneStep) {
-            cx.breathe().map_err(|_| Early::Dying)?
-        }
-    }
-    Ok(())
-}
-/// Bare: an address as the program has written it, and the place in the file that is there.
-fn where_from<S: Sys>(cx: &mut Cx<'_, S>, at: u64) -> Result<u64, Early> {
-    let nowhere = NtStatus::STATUS_ACCESS_VIOLATION;
-    let at = range(at, size_of::<u64>()).ok_or(nowhere)?;
-    let mut from = Transfer::new(&cx.space, at);
-    let got = carrick_wire::received(|to| from.get(&mut cx.at, &cx.me, to));
-    let place: u64 = got.map_err(|why| not_copied(cx, why))?;
-    // It's a signed number, and nothing is before a file's beginning.
-    let is_right = i64::try_from(place).is_ok();
-    is_right
-        .then_some(place)
-        .ok_or(NtStatus::STATUS_INVALID_PARAMETER.into())
-}
-/// Bare: a place in the file.
-#[inline(never)]
-fn copy_some<S: Sys>(
-    cx: &mut Cx<'_, S>,
-    mine: &Stops<S>,
-    file: &Node<S>,
-    from: u64,
-    to: UserRange,
-) -> Result<(), Early>
-where
-    <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
-{
-    let mut memory = None;
-    let got = asks(cx, mine, |cx, until| {
-        let mut to = Transfer::new(&cx.space, to);
-        match file.read(&mut cx.at, &cx.me, from, &mut to, until) {
-            Ok(_) => Ok(()),
-            Err(ReadEnd::File(why)) => Err(why),
-            Err(ReadEnd::Memory(why)) => {
-                memory = Some(why);
-                Ok(())
-            }
-        }
-    });
-    got?;
-    // Another thread has taken the page away since the look at it.
-    memory.map_or(Ok(()), |why| Err(not_copied(cx, why)))
-}
-/// `SetFilePointerEx`: 0 is from the beginning, 1 from where it is, and 2 from the end. It may go behind the end.
-pub(crate) fn moves<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) -> Result<(), Early>
-where
-    <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
-{
-    let [handle, by, from, _] = call.first;
-    let file = me.process.file(cx, handle)?;
-    let len = file.attr.size;
-    let now = file.next.with(&mut cx.at, |place, _| {
-        let base = match low_half(from) {
-            0 => Some(0),
-            1 => Some(place.next),
-            2 => Some(len),
-            _ => None,
-        };
-        let to = base?.checked_add_signed(by.cast_signed())?;
-        i64::try_from(to).ok()?;
-        place.next = to;
-        Some(to)
-    });
-    let now = now.ok_or(NtStatus::STATUS_INVALID_PARAMETER)?;
-    cx.regs().gives([now, 0]);
-    Ok(())
 }
 
 record! {
@@ -1213,7 +1032,7 @@ where
     let Place { mut next, last } = if room.how.has(Lists::ANEW) {
         Place::default()
     } else {
-        file.next.with(&mut cx.at, |place, _| *place)
+        file.next.in_turn(cx, mine, |place, _| *place)?
     };
     let last = match last {
         Some(last) => last,
@@ -1244,7 +1063,7 @@ where
         }
     }
     let last = Some(last);
-    (file.next).with(&mut cx.at, |place, _| *place = Place { next, last });
+    (file.next).in_turn(cx, mine, |place, _| *place = Place { next, last })?;
     Ok(is_full)
 }
 /// `.` and `..`.

@@ -164,11 +164,14 @@ fn without_a_root<S: Sys>(cx: &mut Cx<'_, S>, path: UserRange) -> Early {
 }
 /// What this handle is for, as the place where a path begins. What the handle may do says nothing about that (`open_rules.json`).
 #[inline(never)]
-fn here_is<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, root: NtHandle) -> Result<Here<S>, Early> {
+fn here_is<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, root: NtHandle) -> Result<Here<S>, Early>
+where
+    <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
+{
     let file = me.process.file(cx, root.as_u64())?;
     Ok(Here {
         node: file.node.clone(),
-        attr: file.attr,
+        attr: about(cx, me.stops(), &file.node)?,
         is_the_drive: file.is_the_drive,
         path: file.path,
         listed: file.listed.clone(),
@@ -274,7 +277,9 @@ pub(super) fn new_file<S: Sys>(
 ) -> Result<Ref<File<S>>, TakeError> {
     let file = File {
         node: its.node.clone(),
-        attr: its.attr,
+        kind: its.attr.kind,
+        #[cfg(carrick_planted)]
+        len_then: its.attr.size,
         rights,
         waits: asked.options.has(OpenOptions::WAITS)
             || asked.options.has(OpenOptions::WAITS_ALERTED),
@@ -282,7 +287,7 @@ pub(super) fn new_file<S: Sys>(
         memory: its.memory.clone(),
         path: its.path,
         listed: its.listed.clone(),
-        next: Locked::new(Place::default()),
+        next: Position::new(),
         handles: Locked::new(HandleCount::NEW),
         counts: entry,
         session: session.clone(),
