@@ -1156,7 +1156,10 @@ where
     asks(cx, mine, |cx, until| {
         let (me, space) = (&cx.me, &*cx.space);
         let by = &Asker::nobody(me);
-        let after = Mark(next.saturating_sub(DOTS));
+        // A program can move a folder's place too, and behind the last name there is nothing.
+        let Some(after) = Mark::new(next.saturating_sub(DOTS)) else {
+            return Ok(ControlFlow::Continue(()));
+        };
         let ended = file.node.list(&mut cx.at, by, after, until, |at, one| {
             let its = file.node.lookup(at, by, one.name, until);
             let attr = its.and_then(|its| its.ok_or(FileEnd::Damaged)?.attr(at, by, until));
@@ -1168,7 +1171,7 @@ where
             if let Err(why) = room.adds(at, (me, space), name.encode_utf16(), &attr) {
                 return ControlFlow::Break(why);
             }
-            *next = one.mark.0.saturating_add(DOTS);
+            *next = one.mark.get().saturating_add(DOTS);
             looked = looked.saturating_add(1);
             if looked == IN_ONE_STRETCH {
                 return ControlFlow::Break(Pause::Turn);
@@ -1179,7 +1182,7 @@ where
             ListedEnd::Done => ControlFlow::Continue(()),
             ListedEnd::Break(why) => ControlFlow::Break(why),
             ListedEnd::More(mark) => {
-                *next = mark.0.saturating_add(DOTS);
+                *next = mark.get().saturating_add(DOTS);
                 ControlFlow::Break(Pause::Turn)
             }
         })

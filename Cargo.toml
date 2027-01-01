@@ -39,21 +39,21 @@ publish = false
 # One commit of carrick, for all of its crates. A later change there can break what is here without anybody hearing of it, so
 # somebody has to raise this now and then and run the tests.
 [workspace.dependencies]
-carrick = { git = "https://github.com/carrick-sh/carrick", rev = "e8cc27fa26a1fe04af8cfedc2a16ccfb51d98b6f" }
-carrick-arch = { git = "https://github.com/carrick-sh/carrick", rev = "e8cc27fa26a1fe04af8cfedc2a16ccfb51d98b6f" }
-carrick-bare = { git = "https://github.com/carrick-sh/carrick", rev = "e8cc27fa26a1fe04af8cfedc2a16ccfb51d98b6f" }
-carrick-cpu-x86 = { git = "https://github.com/carrick-sh/carrick", rev = "e8cc27fa26a1fe04af8cfedc2a16ccfb51d98b6f" }
-carrick-files = { git = "https://github.com/carrick-sh/carrick", rev = "e8cc27fa26a1fe04af8cfedc2a16ccfb51d98b6f" }
-carrick-guest-linux = { git = "https://github.com/carrick-sh/carrick", rev = "e8cc27fa26a1fe04af8cfedc2a16ccfb51d98b6f" }
-carrick-kernel = { git = "https://github.com/carrick-sh/carrick", rev = "e8cc27fa26a1fe04af8cfedc2a16ccfb51d98b6f" }
-carrick-ladder = { git = "https://github.com/carrick-sh/carrick", rev = "e8cc27fa26a1fe04af8cfedc2a16ccfb51d98b6f" }
-carrick-elf = { git = "https://github.com/carrick-sh/carrick", rev = "e8cc27fa26a1fe04af8cfedc2a16ccfb51d98b6f" }
-carrick-linux = { git = "https://github.com/carrick-sh/carrick", rev = "e8cc27fa26a1fe04af8cfedc2a16ccfb51d98b6f" }
-carrick-linux-abi = { git = "https://github.com/carrick-sh/carrick", rev = "e8cc27fa26a1fe04af8cfedc2a16ccfb51d98b6f" }
-carrick-mem = { git = "https://github.com/carrick-sh/carrick", rev = "e8cc27fa26a1fe04af8cfedc2a16ccfb51d98b6f" }
-carrick-sync = { git = "https://github.com/carrick-sh/carrick", rev = "e8cc27fa26a1fe04af8cfedc2a16ccfb51d98b6f" }
-carrick-wire = { git = "https://github.com/carrick-sh/carrick", rev = "e8cc27fa26a1fe04af8cfedc2a16ccfb51d98b6f" }
-loom = { git = "https://github.com/carrick-sh/carrick", rev = "e8cc27fa26a1fe04af8cfedc2a16ccfb51d98b6f" }
+carrick = { git = "https://github.com/carrick-sh/carrick", rev = "b064e448cb94df4332b39afd90991bc6abadbf26" }
+carrick-arch = { git = "https://github.com/carrick-sh/carrick", rev = "b064e448cb94df4332b39afd90991bc6abadbf26" }
+carrick-bare = { git = "https://github.com/carrick-sh/carrick", rev = "b064e448cb94df4332b39afd90991bc6abadbf26" }
+carrick-cpu-x86 = { git = "https://github.com/carrick-sh/carrick", rev = "b064e448cb94df4332b39afd90991bc6abadbf26" }
+carrick-files = { git = "https://github.com/carrick-sh/carrick", rev = "b064e448cb94df4332b39afd90991bc6abadbf26" }
+carrick-guest-linux = { git = "https://github.com/carrick-sh/carrick", rev = "b064e448cb94df4332b39afd90991bc6abadbf26" }
+carrick-kernel = { git = "https://github.com/carrick-sh/carrick", rev = "b064e448cb94df4332b39afd90991bc6abadbf26" }
+carrick-ladder = { git = "https://github.com/carrick-sh/carrick", rev = "b064e448cb94df4332b39afd90991bc6abadbf26" }
+carrick-elf = { git = "https://github.com/carrick-sh/carrick", rev = "b064e448cb94df4332b39afd90991bc6abadbf26" }
+carrick-linux = { git = "https://github.com/carrick-sh/carrick", rev = "b064e448cb94df4332b39afd90991bc6abadbf26" }
+carrick-linux-abi = { git = "https://github.com/carrick-sh/carrick", rev = "b064e448cb94df4332b39afd90991bc6abadbf26" }
+carrick-mem = { git = "https://github.com/carrick-sh/carrick", rev = "b064e448cb94df4332b39afd90991bc6abadbf26" }
+carrick-sync = { git = "https://github.com/carrick-sh/carrick", rev = "b064e448cb94df4332b39afd90991bc6abadbf26" }
+carrick-wire = { git = "https://github.com/carrick-sh/carrick", rev = "b064e448cb94df4332b39afd90991bc6abadbf26" }
+loom = { git = "https://github.com/carrick-sh/carrick", rev = "b064e448cb94df4332b39afd90991bc6abadbf26" }
 carrick-built-files = { path = "crates/carrick-built-files" }
 carrick-guest-nt = { path = "crates/carrick-guest-nt" }
 carrick-nt = { path = "crates/carrick-nt" }
