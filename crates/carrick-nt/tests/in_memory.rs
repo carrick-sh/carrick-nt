@@ -512,6 +512,34 @@ fn each_file_has_a_number_of_its_own() {
         nothing_is_left(machine);
     })
 }
+/// A file has the time at which it came, and a folder is written to as a name comes in it (`time_rules.json`). What the image has is from 1970.
+#[test]
+fn what_is_new_has_the_time_of_now() {
+    alone(|| {
+        let machine = machine(1);
+        let [folder, file, given] = [r"t\folder", r"t\folder\file", "file.txt"].map(letters);
+        let mut calls = Calls::new();
+        let all = [
+            a_folder(&folder),
+            makes(&file, 2),
+            makes(&folder, 1),
+            makes(&given, 1),
+        ];
+        for (nth, its) in all.iter().enumerate() {
+            calls.tells(its, nth)
+        }
+        let (_, found) = calls.run(&machine, &room_for(2));
+        let [before, file, after, given] = [0, 1, 2, 3].map(|nth| facts(&found, nth));
+        let is = |its: &FileFacts| (its.made, its.changed);
+        assert_eq!(before.made, before.changed, "a new folder");
+        assert!(given.changed < before.made, "a file of the image");
+        assert_eq!(file.made, file.changed, "a new file");
+        assert!(before.made < file.made, "it came later");
+        let now = (before.made, file.made);
+        assert_eq!(is(&after), now, "the folder has a name more");
+        nothing_is_left(machine);
+    })
+}
 /// Whoever makes a file has it open, and shared as they say, before anybody finds it.
 #[test]
 fn whoever_makes_a_file_can_have_it_alone() {
@@ -622,7 +650,7 @@ fn a_child_has_the_same_folder() {
         let its: Vec<_> = (child.opens.iter())
             .map(|call| output.stderr.bytes[24 * call..][..4].to_vec())
             .collect();
-        let status = |its: NtStatus| its.as_u32().to_le_bytes().to_vec();
+        let status = |its: NtStatus| bytes_of(&its.as_u32()).to_vec();
         assert_eq!(its, [GOOD, GOOD, FULL].map(status), "the child: {output:?}");
         output.stderr.bytes = ours;
         let found = found(&calls.all, output);
