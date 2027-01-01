@@ -129,6 +129,7 @@ where
         | Object::Process(..)
         | Object::Thread(..)
         | Object::Port(_)
+        | Object::Socket(_)
         | Object::Job(_) => {
             return Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH.into());
         }
@@ -445,6 +446,7 @@ impl OfAHandle {
                 | Object::Process(..)
                 | Object::Thread(..)
                 | Object::Port(_)
+                | Object::Socket(_)
                 | Object::Job(_),
             ) => refused(NtStatus::STATUS_OBJECT_TYPE_MISMATCH),
             // Of a pipe with a name both have been told already. The names of files say other calls.
@@ -515,6 +517,7 @@ fn mode_of<S: Sys>(its: &Object<S>) -> u32 {
         | Object::Process(..)
         | Object::Thread(..)
         | Object::Port(_)
+        | Object::Socket(_)
         | Object::Job(_) => 0,
     }
 }
@@ -535,6 +538,7 @@ fn rights_of<S: Sys>(its: &Object<S>) -> u32 {
         | Object::Process(..)
         | Object::Thread(..)
         | Object::Port(_)
+        | Object::Socket(_)
         | Object::Job(_) => 0,
     }
 }
@@ -602,6 +606,7 @@ fn device_of<S: Sys>(its: &Object<S>) -> Device {
         | Object::Process(..)
         | Object::Thread(..)
         | Object::Port(_)
+        | Object::Socket(_)
         | Object::Job(_)
         | Object::ReadEnd(_)
         | Object::WriteEnd(_)
@@ -729,6 +734,7 @@ where
         | Object::ReadEnd(_)
         | Object::WriteEnd(_)
         | Object::Named(_)
+        | Object::Socket(_)
         | Object::Job(_) => {
             if low_half(has_others) != 0 {
                 return Err(Early::Unwritten);

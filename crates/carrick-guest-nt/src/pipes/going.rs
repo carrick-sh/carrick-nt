@@ -211,6 +211,7 @@ pub(crate) fn has_modes<S: Sys>(
         | Object::Process(..)
         | Object::Thread(..)
         | Object::Port(_)
+        | Object::Socket(_)
         | Object::Job(_) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH.into()),
     }
 }

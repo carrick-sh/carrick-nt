@@ -4,7 +4,7 @@
 //! of [`carrick_nt_abi::NtServiceId`]. What Microsoft's makes, no public page says.
 //!
 //! [`NtRegs`] says where a CPU keeps a call, and `door` has the calls. `load` gets a program into its space, `threads` says how a thread comes
-//! and goes, `waits` has every wait, and `timers` says when a timer comes. `reads` has what a program reads. `port` has packets that threads
+//! and goes, `waits` has every wait, and `timers` says when a timer comes. `reads` has what a program reads. `sockets` has those, before anybody connects. `port` has packets that threads
 //! wait for. `going_on` says who tells a program that a read or a write is over. `memory` has what a program does with its addresses. `clock` is the page in which it reads the
 //! time. `exception` says what a program hears when an instruction fails, and
 //! `handlers` keeps whom it wants to be asked about that. [`Nt`] is what the kernel knows of all this.
@@ -43,6 +43,7 @@ mod reads;
 mod regs;
 mod semaphores;
 mod shares;
+mod sockets;
 mod stops;
 mod tables;
 mod threads;

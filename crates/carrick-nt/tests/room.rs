@@ -9,12 +9,13 @@ use carrick_arch::{PAGE, Rights};
 use carrick_nt::Folder;
 use carrick_nt_abi::{
     FileRights, GuestVa, NewNamedPipe, NtServiceId, NtStatus, OpenOptions, PipeRights,
+    SocketAddress4,
 };
 use carrick_nt_payload::{Lie, Part, Region, Stretch};
 use carrick_wire::bytes_of;
 use common::*;
 use ours::*;
-use std::io::Read;
+use std::{io::Read, net::Ipv4Addr};
 
 /// So many records, and so many packets.
 const MOST: u64 = 65_536;
@@ -199,6 +200,7 @@ fn kinds() -> Vec<Kind> {
         Kind::new("files", 2, Of::OpensFile, file.first),
         Kind::new("ports", 2, Of::MakesPort, []),
         Kind::new("jobs", 2, Of::MakesJob, []),
+        Kind::new("sockets", 2, Of::MakesSocket, []),
         Kind::new("events", 2, Of::MakesEvent, []),
         Kind::new("semaphores", 2, Of::MakesSemaphore, [1, 1]),
         Kind::new("mutexes", 2, Of::MakesMutex, []),
@@ -499,6 +501,38 @@ fn a_programs_place_in_a_job_has_a_limit() {
             (4 * JOBS, FULL),
         ];
         assert_eq!(all, says, "so much is left beside the jobs");
+        nothing_is_left(machine);
+    })
+}
+/// A socket with an address is one record more. Two thousand of them come and go, and then there is as much room as before, for them and for anything else.
+#[test]
+fn a_taken_port_counts_too() {
+    alone(|| {
+        const SOCKETS: u64 = 125;
+        const ROUNDS: usize = 16;
+        let machine = machine(1);
+        let any = SocketAddress4 {
+            family: SocketAddress4::FAMILY,
+            port: 0,
+            address: u32::from(Ipv4Addr::LOCALHOST).to_be(),
+            zeros: [0; 8],
+        };
+        let len = size_of::<SocketAddress4>() as u64;
+        let binds = Step {
+            grows: [4, 0],
+            ..Step::of(asks(NtServiceId::BindsSocket, [FIRST, LIST, len]))
+        };
+        let round = [
+            Step::of(asks(NtServiceId::MakesSocket, [])).times(SOCKETS),
+            binds.times(SOCKETS),
+            closes(FIRST, SOCKETS),
+        ];
+        let steps = [&round.repeat(ROUNDS)[..], &round[..2], &[copies()]].concat();
+        let all = goes_through(&machine, &steps, bytes_of(&any));
+        let (last, others) = all.split_last().expect("there are some");
+        assert!(others.iter().all(|its| *its == (SOCKETS, OK)), "{others:?}");
+        let left = MOST - AT_FIRST - 3 * SOCKETS;
+        assert_eq!(*last, (left, FULL), "so many bound sockets fit");
         nothing_is_left(machine);
     })
 }

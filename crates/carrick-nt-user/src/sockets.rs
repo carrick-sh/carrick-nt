@@ -1,6 +1,8 @@
 //! Which version of sockets a program gets, and what else it hears (`winsock_start.json`).
 use crate::Word;
-use carrick_nt_abi::{GuestVa, SocketsVersion, Win32Error};
+use carrick_nt_abi::{
+    GuestVa, ProtocolRecord, SocketAddress4, SocketOptions, SocketsVersion, Win32Error,
+};
 use carrick_wire::wrong;
 
 const ALL: [SocketsVersion; 5] = [
@@ -91,6 +93,148 @@ pub fn why_no_socket(begun: HasBegun) -> Win32Error {
     match begun {
         HasBegun::No if !wrong!(NoSocketComesBeforeNoBeginning) => Win32Error::SOCKETS_NOT_BEGUN,
         HasBegun::Yes | HasBegun::No => Win32Error::NO_SOCKET,
+    }
+}
+/// Whether a program can have a socket.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sockets {
+    /// It hears that there are none, as if nobody knew the address family.
+    NotYet,
+    /// It gets one.
+    AreThere,
+}
+impl Sockets {
+    /// What our library says. libuv goes another way as it starts once it gets a socket.
+    pub const NOW: Sockets = Sockets::AreThere;
+}
+/// What a program wants with `socket` and `WSASocketW`.
+///
+/// Bare: numbers that somebody else has given out, and a program may write any.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[expect(missing_docs, reason = "that says it")]
+pub struct WantsSocket {
+    pub family: i32,
+    pub kind: i32,
+    pub protocol: i32,
+}
+impl WantsSocket {
+    /// A stream over IPv4: `AF_INET`, `SOCK_STREAM`, `IPPROTO_TCP`.
+    pub const STREAM: WantsSocket = WantsSocket {
+        family: 2,
+        kind: 1,
+        protocol: 6,
+    };
+    /// Whether it gets one, or why not. "If a value of 0 is specified, the caller does not wish to specify a protocol".
+    ///
+    /// The errors are those of `socket_options.json`. There are streams over IPv4 and nothing else. Of IPv6 that is a difference on purpose, and so it is of datagrams.
+    pub fn opens(self, begun: HasBegun, sockets: Sockets) -> Result<(), Win32Error> {
+        if begun == HasBegun::No && !wrong!(ASocketNeedsNoBeginning) {
+            return Err(Win32Error::SOCKETS_NOT_BEGUN);
+        }
+        if sockets == Sockets::NotYet {
+            return Err(Win32Error::SOCKETS_NO_FAMILY);
+        }
+        if self.family == 0 && self.protocol == 0 {
+            return Err(Win32Error::SOCKETS_INVALID);
+        }
+        if self.family != Self::STREAM.family {
+            return Err(Win32Error::SOCKETS_NO_FAMILY);
+        }
+        match (self.kind, self.protocol) {
+            (0 | 1, 0 | 6) => Ok(()),
+            (2, 0 | 17) if wrong!(EverySocketIsAStream) => Ok(()),
+            (1, _) | (2, 1..=16 | 18..) => Err(Win32Error::SOCKETS_NO_PROTOCOL),
+            _ => Err(Win32Error::SOCKETS_NO_KIND),
+        }
+    }
+}
+/// Whether `WSASocketW` takes these flags (`socket_options.json`). Windows knows more of them than we do.
+///
+/// Bare: bits of a program's.
+pub fn takes_flags(flags: u32) -> Result<(), Win32Error> {
+    // WSA_FLAG_OVERLAPPED and WSA_FLAG_NO_HANDLE_INHERIT.
+    const OURS: u32 = 0x81;
+    // The last one on Microsoft's page is WSA_FLAG_REGISTERED_IO.
+    const KNOWN: u32 = 0x1ff;
+    if flags & !OURS == 0 {
+        Ok(())
+    } else if flags & !KNOWN == 0 {
+        Err(Win32Error::SOCKETS_UNWRITTEN)
+    } else {
+        Err(Win32Error::SOCKETS_INVALID)
+    }
+}
+/// Whether a program that asks for these protocols hears of streams over IPv4. "If this parameter is set to NULL, information on all available protocols is returned" (`WSAEnumProtocolsW`).
+///
+/// Bare: numbers that somebody else has given out.
+pub fn lists_streams(wanted: Option<impl Iterator<Item = i32>>, sockets: Sockets) -> bool {
+    let names_it = wanted.is_none_or(|mut all| all.any(|its| its == WantsSocket::STREAM.protocol));
+    sockets == Sockets::AreThere && (names_it || wrong!(EveryProtocolIsListed))
+}
+/// What `getsockopt` says of a stream over IPv4 for `SO_PROTOCOL_INFOW` (`socket_meets.json`), and so does `WSAEnumProtocolsW`, byte for byte (`socket_options.json`). Windows wasn't asked about its provider and its name. They are zeros.
+pub fn protocol_record() -> ProtocolRecord {
+    ProtocolRecord {
+        services: [
+            if wrong!(ASocketIsNoHandle) {
+                0x66
+            } else {
+                0x2_0066
+            },
+            0,
+            0,
+            0,
+        ],
+        provider_flags: 8,
+        provider: [0; 4],
+        entry: 1004,
+        chain_len: 1,
+        chain: [0; 7],
+        version: 2,
+        family: SocketAddress4::FAMILY.into(),
+        longest_address: 16,
+        shortest_address: 16,
+        kind: 1,
+        protocol: 6,
+        protocol_more: 0,
+        byte_order: 0,
+        security: 0,
+        longest_message: 0,
+        reserved: 0,
+        name: [0; 256],
+    }
+}
+/// An option of a socket by its level and its number, as a program says them.
+///
+/// Bare: as above.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[expect(missing_docs, reason = "that says it")]
+pub struct OptionId {
+    pub level: i32,
+    pub number: i32,
+}
+impl OptionId {
+    /// `SOL_SOCKET`.
+    const SOCKETS: i32 = 0xffff;
+    /// `SO_PROTOCOL_INFOW`, for which there is a [record](protocol_record).
+    pub const PROTOCOL: OptionId = OptionId {
+        level: Self::SOCKETS,
+        number: 0x2005,
+    };
+    /// Which one somebody sets, or [why not](Self::why_not). No other one is written yet.
+    pub fn is_set(self) -> Result<SocketOptions, Win32Error> {
+        match (self.level, self.number) {
+            (Self::SOCKETS, 4) => Ok(SocketOptions::TOGETHER),
+            (Self::SOCKETS, -5) if !wrong!(NobodyWantsAPortAlone) => Ok(SocketOptions::ALONE),
+            _ => Err(self.why_not()),
+        }
+    }
+    /// What a program hears of an option that isn't there: one error for the option, and another one for its level (`socket_options.json`).
+    pub fn why_not(self) -> Win32Error {
+        // IPPROTO_IP, IPPROTO_TCP and IPPROTO_IPV6.
+        match self.level {
+            Self::SOCKETS | 0 | 6 | 41 => Win32Error::SOCKETS_NO_OPTION,
+            _ => Win32Error::SOCKETS_INVALID,
+        }
     }
 }
 /// The function of `ws2_32.dll` that has this number on Windows. A file can name one by its number alone, and ours have other numbers.

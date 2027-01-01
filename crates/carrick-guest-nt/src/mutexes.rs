@@ -17,6 +17,7 @@ use crate::{
     pipes::by_thread::Signpost,
     programs::Programs,
     regs::{Call, NtRegs},
+    sockets::TheNet,
     stops::{Starts, Stops},
     threads::ThreadNr,
     waits::{Urgency, Waitable},
@@ -337,6 +338,8 @@ pub(crate) struct Session<S: Sys> {
     pub(crate) opens: Locked<OfContainer<S>, ObjectL, S>,
     /// Those that have loaded, and haven't ended.
     pub(crate) programs: Locked<Programs<S>, ObjectL, S>,
+    /// Who has which port. Nobody has this lock and another one at once.
+    pub(crate) net: Locked<TheNet<S>, ObjectL, S>,
     /// For all records of all kinds, but for packets.
     pub(crate) records: Ref<Budget<S>>,
     /// For the packets that wait in all of its ports.
@@ -359,6 +362,7 @@ impl<S: Sys> Session<S> {
             pipes: Locked::new(NamedPipes::default()),
             opens: Locked::new(OfContainer::none(MOST_OPENS)),
             programs: Locked::new(Programs::none()),
+            net: Locked::new(TheNet::NONE),
             records: Ref::new(at, &kind.budgets, Budget::new(MOST_RECORDS))?,
             packets: Ref::new(at, &kind.budgets, Budget::new(MOST_PACKETS))?,
         };

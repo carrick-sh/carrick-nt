@@ -9,6 +9,7 @@ use crate::{
     pipe_names::Sided,
     pipes::{ReadEnd, WriteEnd},
     port::{self, Port},
+    sockets::{self, Socket},
     waits::Waitable,
 };
 use carrick_kernel::{Cx, LastOut, Stream};
@@ -110,6 +111,8 @@ pub(crate) enum Object<S: Sys> {
     Port(Ref<Port<S>>),
     /// It counts its handles itself, and tells its programs when the last one has gone.
     Job(Ref<Job<S>>),
+    /// It counts its handles itself, and its port is free once the last one has gone.
+    Socket(Ref<Socket<S>>),
     /// One that somebody has given the program.
     File(Ref<File<S>>),
     /// The device that has nothing and takes everything: `NUL`. Nothing ever changes in it, so all that it knows is what this handle may do.
@@ -130,6 +133,7 @@ impl<S: Sys> Clone for Object<S> {
             Object::Thread(its, may) => Object::Thread(its.clone(), *may),
             Object::Port(its) => Object::Port(its.clone()),
             Object::Job(its) => Object::Job(its.clone()),
+            Object::Socket(its) => Object::Socket(its.clone()),
             Object::File(its) => Object::File(its.clone()),
             Object::Nothing(how) => Object::Nothing(*how),
             Object::ReadEnd(its) => Object::ReadEnd(its.clone()),
@@ -184,6 +188,7 @@ impl<S: Sys> Object<S> {
     ) -> Result<Option<Object<S>>, NtStatus> {
         match self {
             Object::Job(job) => job.one_more(at)?,
+            Object::Socket(socket) => socket.one_more(at)?,
             Object::File(file) => file.one_more(at)?,
             // It has one handle only, so there's nothing to count.
             Object::Port(_)
@@ -223,6 +228,10 @@ pub(crate) fn let_go<S: Sys>(cx: &mut Cx<'_, S>, object: Object<S>) -> Result<()
     match &object {
         Object::Port(port) => port::let_go(cx, port),
         Object::Job(job) => jobs::let_go(cx, job),
+        Object::Socket(socket) => {
+            socket.one_less(&mut cx.at);
+            Ok(())
+        }
         Object::File(file) => {
             file.one_less(&mut cx.at.lend());
             Ok(())
@@ -243,6 +252,7 @@ pub(crate) fn let_go_at_the_end<S: Sys>(last: &mut LastOut<'_, S>, object: Objec
     match &object {
         Object::Port(port) => port::let_go_at_the_end(last, port),
         Object::Job(job) => jobs::let_go_at_the_end(last, job),
+        Object::Socket(socket) => sockets::let_go_at_the_end(last, socket),
         Object::File(_) if wrong!(AKilledProgramHasItsFilesOpen) => {}
         Object::File(file) => file.one_less(&mut last.at()),
         Object::Input(_)

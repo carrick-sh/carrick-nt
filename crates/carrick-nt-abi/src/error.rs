@@ -165,6 +165,14 @@ impl Win32Error {
     pub const SOCKETS_INVALID: Self = Self(10022);
     /// WSAESOCKTNOSUPPORT (10044): there are no sockets of this kind.
     pub const SOCKETS_NO_KIND: Self = Self(10044);
+    /// WSAENOPROTOOPT (10042): nobody knows this option of a socket.
+    pub const SOCKETS_NO_OPTION: Self = Self(10042);
+    /// WSAEPROTONOSUPPORT (10043): there is no such protocol, or this kind of sockets doesn't have it.
+    pub const SOCKETS_NO_PROTOCOL: Self = Self(10043);
+    /// WSAEOPNOTSUPP (10045): this socket can't do that.
+    pub const SOCKETS_UNWRITTEN: Self = Self(10045);
+    /// WSAENOBUFS (10055): there is no room for it, or no port is left.
+    pub const SOCKETS_NO_ROOM: Self = Self(10055);
     /// WSATYPE_NOT_FOUND (10109): nobody knows this service.
     pub const NO_SUCH_SERVICE: Self = Self(10109);
     /// WSAHOST_NOT_FOUND (11001): nobody has this name.
@@ -205,15 +213,44 @@ impl Win32Error {
     ///
     /// [`MR_MID_NOT_FOUND`]: Self::MR_MID_NOT_FOUND
     pub const fn told_for(status: NtStatus) -> Self {
-        /// `FACILITY_WIN32`, with "it has failed" (`HRESULT_FROM_WIN32`). The error is in the lower half.
-        const FROM_WIN32: u32 = 0x8007_0000;
-        let raw = status.as_u32();
-        if raw & 0xffff_0000 == FROM_WIN32 {
-            return Self(raw & 0xffff);
+        if let Some(its) = Self::inside(status) {
+            return its;
         }
         match Self::known(status) {
             Some(its) => its,
             None => Self::MR_MID_NOT_FOUND,
+        }
+    }
+    /// `FACILITY_WIN32`, with "it has failed" (`HRESULT_FROM_WIN32`). The error is in the lower half.
+    const FROM_WIN32: u32 = 0x8007_0000;
+    /// The error that a status was [made of](Self::as_status).
+    const fn inside(status: NtStatus) -> Option<Self> {
+        let raw = status.as_u32();
+        if raw & 0xffff_0000 == Self::FROM_WIN32 {
+            Some(Self(raw & 0xffff))
+        } else {
+            None
+        }
+    }
+    /// A status for an error that has none. [`told_for`](Self::told_for) gives the error back.
+    pub const fn as_status(self) -> NtStatus {
+        NtStatus::from_raw(Self::FROM_WIN32 | self.0 & 0xffff)
+    }
+    /// What a function for sockets says for a status of our kernel's. The numbers are those of Microsoft's pages for `socket`, `bind` and `listen`, but for two: what nobody has written is an
+    /// operation that the socket doesn't support, and for whatever nobody expects there is no room.
+    pub const fn of_a_socket(status: NtStatus) -> Self {
+        if let Some(its) = Self::inside(status) {
+            return its;
+        }
+        match status {
+            NtStatus::STATUS_INVALID_HANDLE | NtStatus::STATUS_OBJECT_TYPE_MISMATCH => {
+                Self::NO_SOCKET
+            }
+            NtStatus::STATUS_ACCESS_VIOLATION
+            | NtStatus::STATUS_GUARD_PAGE_VIOLATION
+            | NtStatus::STATUS_DATATYPE_MISALIGNMENT => Self::SOCKETS_FAULT,
+            NtStatus::STATUS_NOT_IMPLEMENTED => Self::SOCKETS_UNWRITTEN,
+            _ => Self::SOCKETS_NO_ROOM,
         }
     }
     /// The pairs that Windows has said (`rust_asks.json`, `first_calls.json`), and some of our own that it wasn't asked about:

@@ -396,6 +396,7 @@ pub(crate) fn bind<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) ->
         | Object::Process(..)
         | Object::Thread(..)
         | Object::Port(_)
+        | Object::Socket(_)
         | Object::Job(_) => Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH.into()),
     }
 }
