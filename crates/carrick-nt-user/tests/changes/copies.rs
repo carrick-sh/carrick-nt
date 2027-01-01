@@ -1,4 +1,4 @@
-//! The parts `r`, `o`, `d` and `m` of `copy_rules.exe`, asked on paper: what the programs about opens, deletes and names have left open.
+//! The parts `r`, `c`, `o`, `d` and `m` of `copy_rules.exe`, asked on paper: what the programs about opens, deletes and names have left open.
 use crate::{
     But, Said, lines,
     paper::{
@@ -8,12 +8,13 @@ use crate::{
     say,
 };
 use carrick_nt_abi::{BasicInfo, FileTime, NtStatus, UserLength};
-use carrick_nt_user::changes::Sets;
+use carrick_nt_user::changes::{Copies, Sets};
 use std::fmt::{self, Display, Formatter};
 
 const RECORDED: &str = include_str!("../../../../tests/oracle/receipts/copy_rules.json");
 const ONE: &str = "one";
 const TWO: &str = "two";
+const THREE: &str = "three";
 const PLACE: &str = "place";
 const IN_PLACE: &str = "place\\in";
 const COPY: &str = "copy.exe";
@@ -236,6 +237,117 @@ fn opens_again(out: &mut Said) {
     let moved = paper.moves(ONE, TWO, 0);
     let again = error_of(its.again(READ, ALL, 0));
     say!(out, "  it has another one: {moved}; again {again}")
+}
+
+const HOW: [(Copies, &str); 2] = [
+    (Copies::Over, "over it"),
+    (Copies::OnlyNew, "only a new one"),
+];
+fn copies(out: &mut Said) {
+    const HIDDEN: There = Marked(2);
+    const NO_PLACE: &str = "nowhere\\two";
+    let over = |paper: &Paper, from, to| paper.copies(from, to, Copies::Over);
+    let paper = with(PLAIN, Nothing);
+    let error = paper.copies(ONE, TWO, Copies::OnlyNew);
+    say!(
+        out,
+        "CopyFileW onto nothing: {error}; two is {}",
+        its(&paper, TWO)
+    );
+    for (one, what) in [
+        (PLAIN, "a file"),
+        (FIXED, "a read-only file"),
+        (HIDDEN, "a hidden file"),
+        (Folder, "a folder"),
+        (Nothing, "nothing"),
+    ] {
+        for (two, onto) in [
+            (Nothing, "nothing"),
+            (PLAIN, "a file"),
+            (FIXED, "a read-only file"),
+            (HIDDEN, "a hidden file"),
+            (Folder, "a folder"),
+        ] {
+            say!(out, "{what} onto {onto}");
+            for (how, called) in HOW {
+                let paper = with(one, two);
+                let error = paper.copies(ONE, TWO, how);
+                let (one, two) = (its(&paper, ONE), its(&paper, TWO));
+                say!(out, "  {called}: {error}; one is {one}; two is {two}")
+            }
+        }
+        let paper = with(one, Nothing);
+        say!(
+            out,
+            "{what} into a folder that isn't there: {}, onto itself {}, and only a new one {}",
+            over(&paper, ONE, NO_PLACE),
+            over(&paper, ONE, ONE),
+            paper.copies(ONE, ONE, Copies::OnlyNew)
+        )
+    }
+    let paper = with(PLAIN, Nothing);
+    assert_eq!(paper.links(TWO, ONE), 0, "a second name");
+    let error = over(&paper, ONE, TWO);
+    say!(
+        out,
+        "onto its own second name: {error}; one is {}",
+        its(&paper, ONE)
+    );
+    let paper = with(PLAIN, Nothing);
+    let long = paper.sure(THREE, WRITE, ALL, NEW, 0x80);
+    long.writes(16);
+    drop(long);
+    let error = over(&paper, ONE, THREE);
+    say!(
+        out,
+        "onto a longer one: {error}; three is {}",
+        its(&paper, THREE)
+    );
+    let paper = with(Nothing, Nothing);
+    let empty = paper.sure(ONE, WRITE, ALL, NEW, 0x80);
+    empty.is_told(&BasicInfo {
+        written: LONG_AGO,
+        ..SETS_NOTHING
+    });
+    drop(empty);
+    let error = over(&paper, ONE, TWO);
+    say!(
+        out,
+        "a file without bytes: {error}; two is {}",
+        its(&paper, TWO)
+    );
+    say!(out, "somebody has the first or the second one open");
+    for (rights, does) in [
+        (READ, "reads"),
+        (WRITE, "writes"),
+        (READ_MARKS, "only looks at the marks"),
+        (DELETE, "may delete"),
+    ] {
+        for (shares, what) in [
+            (ALL, "all"),
+            (NO_DELETE, "no deleting"),
+            (NO_WRITE, "no writing"),
+            (0, "nothing"),
+        ] {
+            let [first, second] = [ONE, TWO].map(|name| {
+                let paper = with(PLAIN, PLAIN);
+                let _its = paper.holds(name, rights, shares);
+                over(&paper, ONE, TWO)
+            });
+            say!(
+                out,
+                "  {does} and shares {what}: the first {first}, the second {second}"
+            )
+        }
+    }
+    let paper = with(PLAIN, PLAIN);
+    let second = paper.holds(TWO, DELETE, ALL);
+    let said = hex(second.goes(13, 1));
+    let error = over(&paper, ONE, TWO);
+    say!(
+        out,
+        "onto one that goes with its last handle: {said}, {error}"
+    )
 }
 
 fn opens(out: &mut Said) {
@@ -636,6 +748,24 @@ fn a_handle_opens_its_file_again_as_on_windows() {
                 "NUL: 0",
                 "a pipe: its reader 231, its writer 231",
                 "an event: 6, no handle: 161",
+            ],
+            ..But::default()
+        },
+    )
+}
+#[test]
+fn a_copy_is_made_and_refused_as_on_windows() {
+    let mut out = Said::default();
+    copies(&mut out);
+    out.is_what_these_say(
+        &part(
+            "CopyFileW onto nothing",
+            "nobody has the program's file open",
+        ),
+        &But {
+            // What a wrong path is, `kernel32` knows. `changes.rs` in `carrick-nt` asks it.
+            unchecked: &[
+                "from a folder that isn't there: 3, from no name 3, to no name 3, in a file 3, out of a file 3",
             ],
             ..But::default()
         },

@@ -215,6 +215,7 @@ fn test_guest_dlls_architecture_and_exports() {
             "CloseHandle",
             "CompareStringOrdinal",
             "ConnectNamedPipe",
+            "CopyFileW",
             "CreateDirectoryW",
             "CreateEventA",
             "CreateEventW",

@@ -10,6 +10,9 @@ fn words(of: Win32Error) -> Option<&'static str> {
         Win32Error::FILE_NOT_FOUND => "There is no such file or folder.",
         Win32Error::PATH_NOT_FOUND => "A folder on the way to it isn't there.",
         Win32Error::NO_MORE_FILES => "There are no more files.",
+        Win32Error::SHARING_VIOLATION => {
+            "Somebody else has the file open, and doesn't share it so."
+        }
         Win32Error::BAD_NETPATH => "There is no such machine.",
         Win32Error::FILE_EXISTS => "There is a file with this name already.",
         Win32Error::NEGATIVE_SEEK => "That is before the file's beginning.",

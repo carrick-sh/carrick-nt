@@ -8,11 +8,13 @@
 //! Citations:
 //! - Microsoft Learn: FILE_RENAME_INFORMATION, FILE_DISPOSITION_INFORMATION_EX, FILE_BASIC_INFORMATION, FILE_END_OF_FILE_INFORMATION and FILE_ALLOCATION_INFORMATION structures
 //! - Microsoft Learn: MoveFileExW, CreateHardLinkW, SetFileTime, SetFileAttributesW and SetEndOfFile functions
+mod copies;
 mod deletes;
 mod names;
 mod sets;
 mod times;
 
+pub use copies::{Copies, copies_from};
 pub use deletes::{Deletes, Its, Leaves, Name, Others, closes, goes_with_its_handle};
 pub use names::{
     Another, Begins, Below, ByThisName, New, Old, Renamed, Renames, has_second_name, moves_by,

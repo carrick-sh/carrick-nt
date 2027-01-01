@@ -73,6 +73,7 @@ file!(
         61 "SetFileTime",
         62 "CreateEventW",
         63 "ReOpenFile",
+        64 "CopyFileW",
     ],
     "sub rsp, 0x148",
     "mov ecx, -11",
@@ -84,8 +85,8 @@ file!(
     "lea rcx, [rip + 9f]",
     "call 8f",
     "mov [rsp + 0x100], rax",
-    "mov qword ptr [rsp + 0x108], 0",
     "xor ecx, ecx",
+    "mov [rsp + 0x108], rcx",
     "xor edx, edx",
     "xor r8d, r8d",
     "xor r9d, r9d",
@@ -106,7 +107,6 @@ file!(
     "mov ecx, 77",
     "cmp dword ptr [rsp + 0x40], 128",
     "jne 6f",
-    "mov ecx, 77",
     "call qword ptr [rip + 55f]",
     "mov eax, [rsp + 0x8c]",
     "mov r15, [rsp + 8 * rax + 0x100]",
@@ -123,6 +123,8 @@ file!(
     "je 5f",
     "cmp eax, 4",
     "je 22f",
+    "cmp eax, 5",
+    "je 23f",
     "call qword ptr [rip + 53f]",
     "jmp 21f",
     "3: xor r8d, r8d",
@@ -138,6 +140,8 @@ file!(
     "xor edx, edx",
     "xor r8d, r8d",
     "call qword ptr [rip + 61f]",
+    "jmp 21f",
+    "23: call qword ptr [rip + 64f]",
     "jmp 21f",
     // It's 0 if there is no handle. Each one stays open, and all of them share everything.
     "22: mov edx, r8d",
@@ -172,9 +176,9 @@ file!(
     "add rsp, 0x48",
     "ret",
     ".balign 2",
-    "7: .word 'C', ':', 92, 't', 'a', 'b', 'l', 'e', 0",
-    "9: .word 'C', ':', 92, 'f', 'i', 'l', 'e', '.', 't', 'x', 't', 0",
-    "11: .word 'C', ':', 92, 'f', 'o', 'l', 'd', 'e', 'r', 0",
+    "7: .word 't', 'a', 'b', 'l', 'e', 0",
+    "9: .word 'f', 'i', 'l', 'e', '.', 't', 'x', 't', 0",
+    "11: .word 'f', 'o', 'l', 'd', 'e', 'r', 0",
 );
 /// One entry of that table.
 #[derive(Clone, Copy, Debug)]
@@ -190,8 +194,15 @@ enum Step<'a> {
     /// The same two, by this handle.
     SetsBy(By, u32, u32),
     WritesBy(By, u64),
+    /// This file to that name, over what is there or only if nothing is.
+    Copies(&'a str, &'a str, Over),
     /// `ReOpenFile` for this handle, with these rights, shares and flags.
     Again(By, u32, u32, u32),
+}
+#[derive(Clone, Copy, Debug)]
+enum Over {
+    It,
+    Nothing,
 }
 /// The handle.
 #[derive(Clone, Copy, Debug)]
@@ -212,6 +223,7 @@ impl Step<'_> {
     fn entry(self) -> Vec<u8> {
         let (words, texts) = match self {
             Moves(from, to, flags) => ([0, flags, 0, 0], [text(from), text(to)]),
+            Copies(from, to, over) => ([5, over as u32, 0, 0], [text(from), text(to)]),
             Links(new, of) => ([1, 0, 0, 0], [text(new), text(of)]),
             Sets(class, len) => return SetsBy(By::Reader, class, len).entry(),
             Writes(time) => return WritesBy(By::Reader, time).entry(),
@@ -378,6 +390,52 @@ fn a_second_name_is_refused_as_on_windows() {
         let new = [r"C:\file.txt", r"C:\nowhere\new", r"C:\a|b"];
         let theirs = windows_lists(COPIES, "", "CreateHardLinkW of nothing onto a file: ");
         wanted.extend(zip(new.map(|new| Links(new, r"C:\nothing")), theirs));
+        all_say(&machine, &wanted);
+        nothing_is_left(machine);
+    })
+}
+#[test]
+fn a_copy_is_refused_as_on_windows() {
+    alone(|| {
+        let machine = machine(1);
+        let mut wanted = vec![];
+        let files = [
+            (r"C:\file.txt", "a read-only file"),
+            (r"C:\folder", "a folder"),
+            (r"C:\nothing", "nothing"),
+        ];
+        for (from, called) in files {
+            for (to, onto) in [
+                (r"C:\other.txt", "a read-only file"),
+                (r"C:\another", "a folder"),
+                (r"C:\new", "nothing"),
+            ] {
+                let head = format!("{called} onto {onto}");
+                for (over, how) in [(Over::It, "over it: "), (Over::Nothing, "only a new one: ")] {
+                    let theirs = windows_says(COPIES, &head, how);
+                    wanted.push((Copies(from, to, over), but_nobody_can(theirs)))
+                }
+            }
+            let question = format!("{called} into a folder that isn't there: ");
+            let asked = [
+                Copies(from, r"C:\nowhere\two", Over::It),
+                Copies(from, from, Over::It),
+                Copies(from, from, Over::Nothing),
+            ];
+            wanted.extend(zip(asked, windows_lists(COPIES, "", &question)))
+        }
+        let theirs = windows_lists(COPIES, "", "from a folder that isn't there: ");
+        let asked = [
+            (r"C:\nowhere\two", r"C:\new"),
+            ("", r"C:\new"),
+            (r"C:\file.txt", ""),
+            (r"C:\file.txt", r"C:\file.txt\two"),
+            (r"C:\file.txt\two", r"C:\new"),
+        ];
+        wanted.extend(zip(
+            asked.map(|(from, to)| Copies(from, to, Over::It)),
+            theirs,
+        ));
         all_say(&machine, &wanted);
         nothing_is_left(machine);
     })

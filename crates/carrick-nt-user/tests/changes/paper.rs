@@ -6,8 +6,8 @@ use carrick_nt_abi::{
 use carrick_nt_user::{
     Claim, FileAsked, FileDone, Openers, Opening, There,
     changes::{
-        self, Another, Begins, Below, By, ByThisName, Deletes, Event, Its, Keeps, Leaves, Mapped,
-        Name, New, Old, Others, Renamed, Renames, SetTimes, Sets, Times, Unsaved, What,
+        self, Another, Begins, Below, By, ByThisName, Copies, Deletes, Event, Its, Keeps, Leaves,
+        Mapped, Name, New, Old, Others, Renamed, Renames, SetTimes, Sets, Times, Unsaved, What,
     },
     opens_again,
 };
@@ -40,6 +40,10 @@ pub fn status(its: Result<(), NtStatus>) -> NtStatus {
 /// The error of a call, or 0.
 pub fn why(its: Result<(), NtStatus>) -> u32 {
     error(status(its))
+}
+
+fn why_not(its: Result<(), Win32Error>) -> u32 {
+    its.err().map_or(0, Win32Error::as_u32)
 }
 
 /// Which file, and which of its names. They aren't given out twice.
@@ -653,6 +657,32 @@ impl Paper {
             room: None,
         };
         error(its.renames(&asks))
+    }
+    /// `CopyFileW`.
+    pub fn copies(&self, from: &str, to: &str, how: Copies) -> u32 {
+        why_not(self.is_copied(from, to, how))
+    }
+    fn is_copied(&self, from: &str, to: &str, how: Copies) -> Result<(), Win32Error> {
+        let of = |status| Win32Error::of(status).expect("an error");
+        let [alone, beside_a_writer] = changes::copies_from();
+        let first = match self.opens(from, alone).map_err(of) {
+            Err(Win32Error::SHARING_VIOLATION) => self.opens(from, beside_a_writer).map_err(of),
+            its => its,
+        }?;
+        let (times, marks) = first.times();
+        let (opening, asked) = how.onto(FileMarks::of(marks))?;
+        let second = self.opens(to, asked);
+        let second = second.map_err(|why| opening.is_refused(of(why)))?;
+        second.writes(first.len());
+        second.is_told(&BasicInfo {
+            made: FileTime(0),
+            read: FileTime(0),
+            written: times.written,
+            changed: FileTime(0),
+            marks: 0,
+            unused: 0,
+        });
+        Ok(())
     }
     /// `CreateHardLinkW`.
     pub fn links(&self, new: &str, old: &str) -> u32 {

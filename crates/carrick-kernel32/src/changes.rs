@@ -2,7 +2,7 @@
 //!
 //! What may take which name is in `carrick_nt_user::changes`, where it can be tested. Here are the calls.
 use crate::{
-    files::{done, facts_by_name, yes},
+    files::{done, facts_by_name, facts_of, open, yes},
     taken,
 };
 use carrick_nt_abi::{
@@ -11,7 +11,8 @@ use carrick_nt_abi::{
 };
 use carrick_nt_user::{
     changes::{
-        has_second_name, moves_by, Another, Below, ByThisName, Name, New, Old, Renames, What,
+        copies_from, has_second_name, moves_by, Another, Below, ByThisName, Copies, Name, New, Old,
+        Renames, What,
     },
     Openers,
 };
@@ -25,6 +26,7 @@ extern "system" {
         len: u32,
         class: u32,
     ) -> NtStatus;
+    fn carrick_close(handle: NtHandle) -> NtStatus;
 }
 
 unsafe fn sets(file: NtHandle, class: u32, what: GuestVa, len: u32) -> Result<(), Win32Error> {
@@ -153,6 +155,40 @@ pub unsafe extern "system" fn MoveFileExW(from: *const u16, to: *const u16, flag
         }
     })();
     yes(moved)
+}
+/// Copies a file. Nobody can make or write one yet, so it says what is wrong with the first name, then with the second one, and then that nobody can.
+///
+/// Who calls it: libuv, for `fs.copyFile` (`fs__copyfile` in `deps/uv/src/win/fs.c` in Node v26.15.1).
+///
+/// Citations:
+/// - Microsoft Learn: CopyFileW function
+///
+/// # Safety
+/// Each name has to end with a zero.
+#[no_mangle]
+pub unsafe extern "system" fn CopyFileW(from: *const u16, to: *const u16, only_new: i32) -> i32 {
+    let how = if only_new == 0 {
+        Copies::Over
+    } else {
+        Copies::OnlyNew
+    };
+    yes(is_copied(from, to, how))
+}
+unsafe fn is_copied(from: *const u16, to: *const u16, how: Copies) -> Result<(), Win32Error> {
+    let [alone, beside_a_writer] = copies_from();
+    let (first, _) = match open(from, alone) {
+        Err(Win32Error::SHARING_VIOLATION) => open(from, beside_a_writer),
+        its => its,
+    }?;
+    let second = facts_of(first).and_then(|facts| {
+        let (opening, asked) = how.onto(FileMarks::of(facts.attributes))?;
+        open(to, asked).map_err(|why| opening.is_refused(why))
+    });
+    done(carrick_close(first))?;
+    let (second, _) = second?;
+    // The kernel gives nobody a handle to write to a file (`FileAsked::only_reads`).
+    done(carrick_close(second))?;
+    Err(Win32Error::INVALID_FUNCTION)
 }
 /// Gives a file one more name.
 ///

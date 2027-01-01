@@ -154,7 +154,10 @@ unsafe fn open_nothing(
         Ok((its, also))
     })
 }
-unsafe fn open(name: *const u16, asked: FileAsked) -> Result<(NtHandle, FileDone), Win32Error> {
+pub(crate) unsafe fn open(
+    name: *const u16,
+    asked: FileAsked,
+) -> Result<(NtHandle, FileDone), Win32Error> {
     if name.is_null() {
         return Err(Win32Error::PATH_NOT_FOUND);
     }
@@ -247,7 +250,7 @@ unsafe fn beside_the_program() -> &'static [u16] {
     let last = path.iter().rposition(|unit| *unit == u16::from(b'\\'));
     path.get(..last.map_or(0, |at| at + 1)).unwrap_or(&[])
 }
-unsafe fn facts_of(file: NtHandle) -> Result<FileFacts, Win32Error> {
+pub(crate) unsafe fn facts_of(file: NtHandle) -> Result<FileFacts, Win32Error> {
     let mut facts = FileFacts::default();
     done(carrick_tell_facts(file, &mut facts))?;
     Ok(facts)
