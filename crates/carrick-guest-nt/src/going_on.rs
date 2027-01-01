@@ -400,7 +400,9 @@ fn tells<K: Kinds>(by: &mut impl Tells<K>, told: &Told<K>, how: HowItEnds, who: 
         }
         return;
     }
-    if wrong!(TheStatusComesBeforeTheCount) {
+    if wrong!(AnEventComesWithoutItsStatus) && event.is_some() {
+        by.count(&block, answer.bytes)
+    } else if wrong!(TheStatusComesBeforeTheCount) {
         by.status(&block, answer.status);
         by.count(&block, answer.bytes)
     } else {

@@ -1,0 +1,49 @@
+{
+  "$schema": "https://carrick.dev/schemas/oracle-receipt-v1.json",
+  "metadata": {
+    "test_name": "reads_in_line",
+    "lane": "nt",
+    "target_arch": "x86_64",
+    "oracle_host": {
+      "os": "Microsoft Windows Server 2025 Standard Evaluation",
+      "build": "26100.33438",
+      "container_image": "mcr.microsoft.com/windows/nanoserver:ltsc2025@sha256:15760261db306980fd96acf7e2c73779eaaeefdff289339b9526295c88957e56"
+    },
+    "source_hash_sha256": "ed9e3bd7bc4f4d88c39c82ccc91e98f2b5d60a8d61001039e9004cdce167cf3c",
+    "binary_hash_sha256": "b4572fd5bdc2ab08dd683e848917cc14f569dc509438e46be5caca792617d7c8",
+    "captured_at_utc": "2027-01-01T11:53:22Z",
+    "runs": 20,
+    "took_ms": [
+      13204,
+      6939,
+      7274,
+      6408,
+      5425,
+      6395,
+      5862,
+      7137,
+      6093,
+      5724,
+      6313,
+      9190,
+      8031,
+      8679,
+      6724,
+      7624,
+      7392,
+      7446,
+      7624,
+      8912
+    ]
+  },
+  "execution": {
+    "command": [
+      "reads_in_line.exe"
+    ],
+    "exit_code": 0,
+    "stdout_raw": "one read, and it has an event\r\n  so many wait: 1\r\n  a byte comes for each: 1 error 777 count 1\r\n  the last read is told: true\r\n    so many are over then: 1, with 1 byte 1, and with that of their place 1\r\n  so many are told, from the first on: 1\r\n    so many are over then: 1, with 1 byte 1, and with that of their place 1\r\n  the first read: 1 error 0 count 1\r\n1000 reads in line, and only the last one has an event\r\n  so many wait: 1000\r\n  a byte comes for each: 1 error 777 count 1000\r\n  the last read is told: true\r\n    so many are over then: 1000, with 1 byte 1000, and with that of their place 1000\r\n  the first read: 1 error 0 count 1\r\n1000 reads in line, and each has an event\r\n  so many wait: 1000\r\n  a byte comes for each: 1 error 777 count 1000\r\n  the last read is told: true\r\n    so many are over then: 1000, with 1 byte 1000, and with that of their place 1000\r\n  so many are told, from the first on: 1000\r\n    so many are over then: 1000, with 1 byte 1000, and with that of their place 1000\r\n  the first read: 1 error 0 count 1\r\n",
+    "stdout_base64": "b25lIHJlYWQsIGFuZCBpdCBoYXMgYW4gZXZlbnQNCiAgc28gbWFueSB3YWl0OiAxDQogIGEgYnl0ZSBjb21lcyBmb3IgZWFjaDogMSBlcnJvciA3NzcgY291bnQgMQ0KICB0aGUgbGFzdCByZWFkIGlzIHRvbGQ6IHRydWUNCiAgICBzbyBtYW55IGFyZSBvdmVyIHRoZW46IDEsIHdpdGggMSBieXRlIDEsIGFuZCB3aXRoIHRoYXQgb2YgdGhlaXIgcGxhY2UgMQ0KICBzbyBtYW55IGFyZSB0b2xkLCBmcm9tIHRoZSBmaXJzdCBvbjogMQ0KICAgIHNvIG1hbnkgYXJlIG92ZXIgdGhlbjogMSwgd2l0aCAxIGJ5dGUgMSwgYW5kIHdpdGggdGhhdCBvZiB0aGVpciBwbGFjZSAxDQogIHRoZSBmaXJzdCByZWFkOiAxIGVycm9yIDAgY291bnQgMQ0KMTAwMCByZWFkcyBpbiBsaW5lLCBhbmQgb25seSB0aGUgbGFzdCBvbmUgaGFzIGFuIGV2ZW50DQogIHNvIG1hbnkgd2FpdDogMTAwMA0KICBhIGJ5dGUgY29tZXMgZm9yIGVhY2g6IDEgZXJyb3IgNzc3IGNvdW50IDEwMDANCiAgdGhlIGxhc3QgcmVhZCBpcyB0b2xkOiB0cnVlDQogICAgc28gbWFueSBhcmUgb3ZlciB0aGVuOiAxMDAwLCB3aXRoIDEgYnl0ZSAxMDAwLCBhbmQgd2l0aCB0aGF0IG9mIHRoZWlyIHBsYWNlIDEwMDANCiAgdGhlIGZpcnN0IHJlYWQ6IDEgZXJyb3IgMCBjb3VudCAxDQoxMDAwIHJlYWRzIGluIGxpbmUsIGFuZCBlYWNoIGhhcyBhbiBldmVudA0KICBzbyBtYW55IHdhaXQ6IDEwMDANCiAgYSBieXRlIGNvbWVzIGZvciBlYWNoOiAxIGVycm9yIDc3NyBjb3VudCAxMDAwDQogIHRoZSBsYXN0IHJlYWQgaXMgdG9sZDogdHJ1ZQ0KICAgIHNvIG1hbnkgYXJlIG92ZXIgdGhlbjogMTAwMCwgd2l0aCAxIGJ5dGUgMTAwMCwgYW5kIHdpdGggdGhhdCBvZiB0aGVpciBwbGFjZSAxMDAwDQogIHNvIG1hbnkgYXJlIHRvbGQsIGZyb20gdGhlIGZpcnN0IG9uOiAxMDAwDQogICAgc28gbWFueSBhcmUgb3ZlciB0aGVuOiAxMDAwLCB3aXRoIDEgYnl0ZSAxMDAwLCBhbmQgd2l0aCB0aGF0IG9mIHRoZWlyIHBsYWNlIDEwMDANCiAgdGhlIGZpcnN0IHJlYWQ6IDEgZXJyb3IgMCBjb3VudCAxDQo=",
+    "stderr_raw": "",
+    "stderr_base64": ""
+  }
+}
