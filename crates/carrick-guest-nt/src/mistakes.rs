@@ -312,6 +312,14 @@ carrick_wire::mistakes! {
     AFullListSaysNothing => ["carrick-nt a_plain_list_goes_on_where_it_was_full" says "no room for a name"];
     /// Each name in a folder begins four bytes too late, where a longer kind of entry has it.
     APlainEntryHasOneNumberMore => ["carrick-nt a_folder_has_its_names_as_on_windows" says "it isn't as on Windows"];
+    /// A name goes while a program lists its folder, and the program hears that the disk is damaged.
+    AGoneNameIsDamage => ["carrick-guest-nt files::lists::a_name_that_goes_is_left_out" says "a name has gone while the folder was listed"];
+    /// Somebody writes a name otherwise just as another program looks for it, and the file isn't there for that one.
+    AGoneNameEndsASearch => ["carrick-guest-nt files::lists::a_search_goes_on_behind_a_name_that_goes" says "the file has been there all the time"];
+    /// A program gives each name that it lists another one, and its list goes on for ever.
+    AListGetsWhatComesLater => ["carrick-guest-nt files::lists::a_list_ends_while_its_names_change" says "the list comes to no end"];
+    /// A program moves the place of a folder behind all that a list can have, and the kernel takes that for a broken list.
+    AnyPlaceIsInAList => ["carrick-guest-nt files::lists::nothing_is_behind_a_far_place" says "no folder has so many names"];
     /// Whoever looks for a file goes through a folder without a pause, however many names it has.
     ALongFolderIsOneStep => ["carrick-guest-nt files::tests::a_long_folder_can_be_left" says "it has looked at all names, and nobody wants it"];
     /// The same for a path through many folders, each of them short.
