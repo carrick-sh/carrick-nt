@@ -70,3 +70,15 @@ fn a_buffer_without_memory() {
         all.stop()
     })
 }
+/// Whoever started the programs lets them have only so many threads and processes. One more is refused, and the program goes on.
+#[test]
+fn one_too_many_is_told_so() {
+    for why in [Early::from(NoFork::TooMany), Early::from(NoThread::TooMany)] {
+        let Early::Refused(why) = why else {
+            panic!("the program doesn't hear of it")
+        };
+        assert_eq!(why.as_u32(), 0xc000_0044);
+        let told = carrick_nt_abi::Win32Error::told_for(why);
+        assert_eq!(told.as_u32(), 1816)
+    }
+}

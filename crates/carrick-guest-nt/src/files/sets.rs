@@ -1,12 +1,15 @@
-//! `NtSetInformationFile`: what a program sets by a handle. No handle here may change anything yet, so nobody comes further than to the look at its rights.
+//! `NtSetInformationFile`: what a program sets by a handle. How long a file is can be set. The times, the marks and the name can't yet.
 use super::*;
-use crate::door::fifth;
-use carrick_nt_abi::UserLength;
+use crate::door::{fifth, says_how};
+use carrick_nt_abi::{FileLen, UserLength};
 use carrick_nt_user::changes::Sets;
 
 /// `NtSetInformationFile`. Whoever is refused finds nothing in the status block.
-pub(super) fn sets<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) -> Result<(), Early> {
-    let [handle, _, _, len] = call.first;
+pub(super) fn sets<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) -> Result<(), Early>
+where
+    <S::A as Arch>::Regs: NtRegs<Extra = <S::A as Arch>::Extra>,
+{
+    let [handle, block, record, len] = call.first;
     let class = low_half(fifth(cx, call)?);
     let what = Sets::of(class, UserLength::new(low_half(len)))?;
     let handle = NtHandle::from_raw(handle);
@@ -27,6 +30,19 @@ pub(super) fn sets<S: Sys>(cx: &mut Cx<'_, S>, me: &NtThread<S>, call: &Call) ->
         | Object::Job(_) => return Err(NtStatus::STATUS_OBJECT_TYPE_MISMATCH.into()),
     };
     what.may(file.rights)?;
-    // Only a handle that may change something comes here, and `FileAsked::only_reads` gives nobody one.
-    Err(Early::Unwritten)
+    match what {
+        Sets::Length => {
+            let block = probe_writable(cx, block, size_of::<IoStatusBlock>())?;
+            let len = asked::copied(cx, record)?;
+            if file.is_folder() {
+                return Err(NtStatus::STATUS_INVALID_PARAMETER.into());
+            }
+            bytes::has_length(cx, me.stops(), &file.node, FileLen(len))?;
+            says_how(cx, block, 0)
+        }
+        // Whoever may write has the right to these two as well.
+        Sets::Basics => Err(Early::Unwritten),
+        // `FileAsked::may_here` gives nobody the right to these.
+        Sets::Name | Sets::NameByFlags | Sets::Goes | Sets::GoesByFlags => Err(Early::Unwritten),
+    }
 }

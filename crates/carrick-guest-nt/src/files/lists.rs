@@ -19,6 +19,7 @@ use carrick_kernel::{Kinds, Secret};
 use carrick_ladder::alone::alone;
 use carrick_mem::{Bytes, MemObject, Pool, TakeError, Tally, as_dyn};
 use carrick_nt_abi::{FileShares, OpenOptions, PageKind, Protection};
+use carrick_sync::{SizeL, Top};
 use carrick_wire::{StartError, WallTime};
 use std::{format, string::String, vec, vec::Vec};
 
@@ -180,7 +181,7 @@ impl Tree<S> for Hasty {
     }
     fn read(
         &self,
-        _: &mut At<'_, Top>,
+        _: &mut At<'_, SizeL>,
         _: &Current<'_, S>,
         _: &InTree,
         _: u64,
@@ -280,7 +281,8 @@ impl InAFolder {
         let root = self.hasty(cx, &[("only", Then::Stays)])?;
         self.open(cx, root, |cx, file| {
             for far in [3, Mark::LAST.get(), Mark::LAST.get() + 3, i64::MAX as u64] {
-                file.next.with(&mut cx.at, |place, _| place.next = far);
+                let moved = (file.next).in_turn(cx, &nobody_stops(), |place, _| place.next = far);
+                assert!(moved.is_ok(), "nobody ends it");
                 let its = names(cx, file, Lists::ON, ROOM);
                 assert_eq!(its, Ok(vec![]), "nothing is behind {far}");
             }
@@ -294,7 +296,10 @@ impl InMemory {
         let by = Tally::new(&mut cx.at)?;
         let new = NewTree {
             id: TreeId::new(9200),
-            limits: Limits { files: None },
+            limits: Limits {
+                files: None,
+                bytes: None,
+            },
             by,
             secret: Secret::new([1, 2]),
             same,
