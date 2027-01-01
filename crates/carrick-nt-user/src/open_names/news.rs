@@ -9,7 +9,8 @@
 //! **Whoever begins to watch hears of nothing that was before.** Such news may still be on their way up then, and of a move maybe only one half. So each has the [number](When) of the hold in which it was
 //! written, and both halves of a move have the same one. Whether anybody watches is asked in that hold too.
 //!
-//! A log never grows. Whoever reads it too late hears that [something is lost](Heard::SomeAreLost), and on the way up that is news like any other.
+//! A log never grows. Whoever reads it too late hears that [something is lost](Heard::SomeAreLost), and on the way up that is news like any other. The same is said where nobody has memory for a
+//! log, and that word needs none. So whoever watches has a true story, or hears that some of it is missing.
 use super::{Name, OpenNames, Records, Table, TheName, settles};
 use crate::changes::Whole;
 use carrick_nt_abi::NtStatus;
@@ -56,9 +57,16 @@ impl Place {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub struct When(u64);
 #[derive(Clone, Debug)]
-struct Entry<T> {
+pub(super) struct Entry<T> {
     when: When,
     heard: Heard<T>,
+}
+impl<T> Entry<T> {
+    /// Nobody knows any more when the lost ones were written. So everybody hears of it.
+    const LOST: Entry<T> = Entry {
+        when: When(u64::MAX),
+        heard: Heard::SomeAreLost,
+    };
 }
 /// Somebody who watches a folder: how far they have read, and since when.
 #[derive(Debug, PartialEq, Eq)]
@@ -111,11 +119,7 @@ impl<T: Clone> Log<T> {
         if *from < first {
             *from = first;
             if !wrong!(NobodyHearsOfALoss) {
-                // Nobody knows any more when they were written. So everybody hears of it.
-                return Some(Entry {
-                    when: When(u64::MAX),
-                    heard: Heard::SomeAreLost,
-                });
+                return Some(Entry::LOST);
             }
         }
         if *from >= self.end {
@@ -130,6 +134,84 @@ impl<T: Clone> Log<T> {
         let its = self.read(&mut up);
         self.up = up;
         its
+    }
+}
+/// What a folder keeps of its news.
+///
+/// Bare: a log, as the table [has it](Tells).
+#[derive(Debug)]
+pub(super) enum News<G> {
+    /// Nobody has written anything, or all of it is up.
+    Nothing,
+    /// There was something, and no memory for a log. This needs none. It goes up like a record, and a log that comes later begins with it.
+    SomeAreLost,
+    Log(G),
+}
+impl<G: DerefMut<Target = Log<T>>, T: Clone> News<G> {
+    fn log(&self) -> Option<&Log<T>> {
+        match self {
+            News::Nothing | News::SomeAreLost => None,
+            News::Log(log) => Some(log),
+        }
+    }
+    fn log_mut(&mut self) -> Option<&mut Log<T>> {
+        match self {
+            News::Nothing | News::SomeAreLost => None,
+            News::Log(log) => Some(log),
+        }
+    }
+    /// From here on there is a log, if there is room for one.
+    fn has_a_log(&mut self, room: &mut Option<G>) {
+        let has_lost = match self {
+            News::Nothing => false,
+            News::SomeAreLost => true,
+            News::Log(_) => return,
+        };
+        let Some(mut log) = room.take() else { return };
+        if has_lost && !wrong!(ANewLogForgetsALoss) {
+            // It's empty, so nothing has to go for this.
+            let _nothing = log.comes(Entry::LOST);
+        }
+        *self = News::Log(log)
+    }
+    /// What had to go, or has no place, is dropped after the hold.
+    fn comes(&mut self, room: &mut Option<G>, its: Entry<T>) -> Option<Entry<T>> {
+        self.has_a_log(room);
+        match self {
+            News::Log(log) => log.comes(its),
+            News::Nothing | News::SomeAreLost => {
+                if !wrong!(NewsWithoutMemoryVanish) {
+                    *self = News::SomeAreLost
+                }
+                Some(its)
+            }
+        }
+    }
+    /// Behind the last one. The word that some are lost is the first in a log that comes later.
+    fn end(&self) -> Place {
+        match self {
+            News::Nothing => Place::default(),
+            News::SomeAreLost => Place::default().next(),
+            News::Log(log) => log.end,
+        }
+    }
+    /// Another one may have taken them along, and a log that came later counts anew. So nothing is left if all that is there is up.
+    fn are_up(&self, upto: Place) -> bool {
+        match self {
+            News::Nothing => true,
+            News::SomeAreLost => false,
+            News::Log(log) => log.up >= upto.min(log.end),
+        }
+    }
+    fn goes_up(&mut self) -> Option<Entry<T>> {
+        match self {
+            News::Nothing => None,
+            News::SomeAreLost => {
+                *self = News::Nothing;
+                Some(Entry::LOST)
+            }
+            News::Log(log) => log.goes_up(),
+        }
     }
 }
 /// What a table needs for its news.
@@ -178,32 +260,26 @@ enum Step {
     NobodyIsAbove,
 }
 impl<L: super::Lists> OpenNames<L> {
-    fn log(&mut self, of: Option<TheName>) -> Option<&mut Option<L::Log>> {
+    fn news(&mut self, of: Option<TheName>) -> Option<&mut News<L::Log>> {
         match of {
             None => Some(&mut self.top),
-            Some(name) => self.names.find(&name.key()).map(|its| &mut its.log),
+            Some(name) => self.names.find(&name.key()).map(|its| &mut its.news),
         }
     }
-    /// Without room the news are lost, and nobody is told. So whoever has none makes no change.
+    /// Without room only the word that [some are lost](News::SomeAreLost) is written.
     fn writes(
         &mut self,
         folder: Option<TheName>,
         room: &mut Option<L::Log>,
         its: EntryOf<L>,
     ) -> (Option<Written>, Gone<L>) {
-        let Some(log) = self.log(folder) else {
-            return (None, None);
+        let Some(news) = self.news(folder) else {
+            return (None, Some(its));
         };
-        if log.is_none() {
-            *log = room.take()
-        }
-        let Some(log) = log else {
-            return (None, None);
-        };
-        let old = log.comes(its);
+        let old = news.comes(room, its);
         let written = Written {
             log: folder,
-            upto: log.end,
+            upto: news.end(),
         };
         (Some(written), old)
     }
@@ -221,19 +297,17 @@ impl<L: super::Lists> OpenNames<L> {
             return (Step::NobodyIsAbove, None);
         }
         let above = its.above;
-        let Some(log) = &mut its.log else {
-            return (Step::NobodyIsAbove, None);
+        let next = if its.news.are_up(upto) {
+            None
+        } else {
+            its.news.goes_up()
         };
-        // Another one may have taken them along already.
-        let next = if log.up < upto { log.goes_up() } else { None };
-        let are_up = log.up >= upto;
+        let are_up = its.news.are_up(upto);
         let old = next.and_then(|next| self.writes(above, room, goes_inside::<L>(next, link)).1);
         if !are_up {
             return (Step::OneMore, old);
         }
-        let end = self
-            .log(above)
-            .and_then(|log| log.as_ref().map(|it| it.end));
+        let end = self.news(above).map(|news| news.end());
         let written = Written {
             log: above,
             upto: end.unwrap_or_default(),
@@ -246,8 +320,10 @@ impl<L: super::Lists> OpenNames<L> {
     /// The mistake: the next one is in no log for a while.
     fn takes(&mut self, (from, upto): (TheName, Place)) -> Option<(Option<TheName>, EntryOf<L>)> {
         let its = self.names.find(&from.key())?;
-        let log = its.log.as_mut().filter(|log| log.up < upto)?;
-        log.goes_up().map(|next| (its.above, next))
+        if its.news.are_up(upto) {
+            return None;
+        }
+        its.news.goes_up().map(|next| (its.above, next))
     }
 }
 /// Without memory for the name nobody can say where it is.
@@ -279,7 +355,7 @@ pub fn writes<T: Table>(
             let Some((folder, tale)) = half.take() else {
                 return (None, None);
             };
-            let log = all.log(folder).and_then(|log| log.as_ref());
+            let log = all.news(folder).and_then(|news| news.log());
             if !goes_up && log.is_none_or(|log| log.readers_count == 0) {
                 return (None, None);
             }
@@ -303,12 +379,10 @@ impl Reader {
     ) -> Result<Reader, NtStatus> {
         let mut room = Some(room);
         table.with(|all| {
-            let log = all.log(folder).ok_or(NtStatus::STATUS_DELETE_PENDING)?;
-            if log.is_none() {
-                *log = room.take()
-            }
-            let log = log
-                .as_mut()
+            let news = all.news(folder).ok_or(NtStatus::STATUS_DELETE_PENDING)?;
+            news.has_a_log(&mut room);
+            let log = news
+                .log_mut()
                 .ok_or(NtStatus::STATUS_INSUFFICIENT_RESOURCES)?;
             log.readers_count = log.readers_count.saturating_add(1);
             let from = log.end;
@@ -327,7 +401,7 @@ impl Reader {
     /// What is next for it. `None` if there is nothing yet.
     pub fn reads<T: Table>(&mut self, table: &mut T) -> Option<Heard<<T::Lists as Tells>::Tale>> {
         table.with(|all| {
-            let log = all.log(self.folder)?.as_ref()?;
+            let log = all.news(self.folder)?.log()?;
             // No more than what fits into a log is older.
             loop {
                 let its = log.read(&mut self.from)?;
@@ -340,7 +414,7 @@ impl Reader {
     /// It doesn't watch any more.
     pub fn ends(self, table: &mut impl Table) {
         table.with(|all| {
-            if let Some(Some(log)) = all.log(self.folder) {
+            if let Some(log) = all.news(self.folder).and_then(|news| news.log_mut()) {
                 log.readers_count = log.readers_count.saturating_sub(1)
             }
             if self.whole == Whole::Yes {
@@ -358,7 +432,7 @@ pub struct HandsOver<L: Tells> {
     old: [Gone<L>; IN_A_LOG + 1],
 }
 impl<L: Tells> HandsOver<L> {
-    /// Room for a log, and the folder's name once for each of its news.
+    /// Room for a log, and the folder's name once for each of its news. What isn't there is missing in the story, and that is said.
     pub fn of(room: Option<L::Log>, links: [Option<Link<L>>; IN_A_LOG]) -> HandsOver<L> {
         HandsOver {
             room,
@@ -370,24 +444,30 @@ impl<L: Tells> HandsOver<L> {
 impl<L: super::Lists> OpenNames<L> {
     /// The folder goes, and its own news go up before those of its end. **That is in the very hold in which its name goes:** whoever is on the way through it stops from then on, and the record may go with the
     /// next one who leaves.
-    pub(super) fn hands_over(&mut self, folder: TheName, by: &mut HandsOver<L>) {
+    ///
+    /// Without what it needs only the word that some are lost goes up.
+    pub(super) fn hands_over(&mut self, folder: TheName, by: Option<&mut HandsOver<L>>) -> Gone<L> {
         if wrong!(ARemovedFolderKeepsItsNews) {
-            return;
+            return None;
         }
-        let HandsOver { room, links, old } = by;
-        let above = self.names.find(&folder.key()).and_then(|its| its.above);
+        let its = self.names.find(&folder.key())?;
+        let above = its.above;
+        let Some(HandsOver { room, links, old }) = by else {
+            if its.news.are_up(its.news.end()) {
+                return None;
+            }
+            return self.writes(above, &mut None, Entry::LOST).1;
+        };
         let mut links = links.iter_mut();
         for old in old {
-            let log = self.log(Some(folder)).and_then(|log| log.as_mut());
-            let Some(next) = log.and_then(|log| log.goes_up()) else {
-                return;
-            };
+            let next = self.news(Some(folder))?.goes_up()?;
             let link = match next.heard {
                 Heard::This(_) => links.next().and_then(Option::take),
                 Heard::SomeAreLost => None,
             };
             *old = self.writes(above, room, goes_inside::<L>(next, link)).1
         }
+        None
     }
 }
 /// Somebody's news go up to the top, and all that were written before them. Nobody holds a lock. All folders on the way know that something in them is open, or is [leaving](Leaving).

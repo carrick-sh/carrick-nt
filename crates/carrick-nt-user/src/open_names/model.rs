@@ -14,9 +14,10 @@ use loom::{
 use news::{HandsOver, Heard, IN_A_LOG, Reader, Tale, Written};
 use std::{
     boxed::Box,
+    cell::Cell,
     collections::{BTreeMap, BTreeSet},
     string::String,
-    sync::Arc,
+    sync::{Arc, OnceLock},
     vec::Vec,
 };
 
@@ -62,6 +63,13 @@ enum Says {
     New(char),
     Gone(char),
     Is { was: char, is: char },
+}
+/// How far somebody can follow the news.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Follows {
+    All,
+    /// Then some are missing, and the news say so.
+    AsFarAsItIsWhole,
 }
 impl Tale for Story {
     type Link = char;
@@ -146,6 +154,8 @@ struct World {
     ends: Condvar,
     /// How many have something that one of them shares with nobody.
     inside: Mutex<u32>,
+    /// The folder for whose log nobody gets memory, if there is one. A row says so before its threads begin.
+    has_no_room: OnceLock<u64>,
 }
 /// The table, with the tree's hold or without.
 struct Ours<'a>(&'a World);
@@ -203,7 +213,14 @@ impl World {
             ended: Mutex::new(false),
             ends: Condvar::new(),
             inside: Mutex::new(0),
+            has_no_room: OnceLock::new(),
         }
+    }
+    fn has_no_room_in(&self, folder: u64) {
+        self.has_no_room.set(folder).expect("it's said once")
+    }
+    fn room_in(&self, folder: u64) -> Option<Box<news::Log<Story>>> {
+        (self.has_no_room.get() != Some(&folder)).then(Box::default)
     }
     /// The bytes stay.
     fn asks(&self, whose: (u64, char), makes: bool, its: Brings) -> Result<Made, NtStatus> {
@@ -311,7 +328,10 @@ impl World {
         let way = String::new;
         let halves =
             halves.map(|half| half.map(|(folder, says)| (folder, Story { way: way(), says })));
-        let rooms = [Some(Box::default()), Some(Box::default())];
+        let rooms = halves.each_ref().map(|half| {
+            let (folder, _) = half.as_ref()?;
+            self.room_in(folder.map_or(ROOT, |its| its.file.nr))
+        });
         news::writes(&mut Ours(self), rooms, halves)
     }
     fn go_up(&self, written: Option<Written>) {
@@ -320,13 +340,17 @@ impl World {
     /// Its program is ended after so many folders. Then nobody gives it a name any more.
     fn go_up_as_far(&self, written: Option<Written>, mut names: usize) {
         let Some(written) = written else { return };
+        let above = Cell::new(ROOT);
         let called = |of: TheName| {
-            names = names.checked_sub(1)?;
             let tree = self.tree.lock().expect("nobody fails");
             let its = tree.all.iter().find(|it| it.name == of);
+            above.set(its.map_or(ROOT, |it| it.folder));
+            names = names.checked_sub(1)?;
             its.map(|it| it.called)
         };
-        news::goes_up(&mut Ours(self), written, called, || Some(Box::default()))
+        news::goes_up(&mut Ours(self), written, called, || {
+            self.room_in(above.get())
+        })
     }
     /// From here on somebody hears of everything.
     fn is_watched(&self) {
@@ -348,11 +372,20 @@ impl World {
     }
     /// Each of the news is true after those before it, and all together they lead to what is there now.
     fn all_is_told(&self) {
+        let heard = self.follows();
+        assert_eq!(heard, Follows::All, "news are lost, and there was room")
+    }
+    /// The same, or somebody says that some are missing.
+    fn all_is_told_or_lost(&self) {
+        let (Follows::All | Follows::AsFarAsItIsWhole) = self.follows();
+    }
+    fn follows(&self) -> Follows {
         let mut tree = self.tree.lock().expect("nobody fails");
         let (mut all, mut reader) = tree.watched.take().expect("somebody watches");
         while let Some(heard) = reader.reads(&mut Ours(self)) {
             let Heard::This(Story { way, says }) = heard else {
-                panic!("news are lost, and there was room")
+                reader.ends(&mut Ours(self));
+                return Follows::AsFarAsItIsWhole;
             };
             let at = |called: char| {
                 let mut at = way.clone();
@@ -385,7 +418,8 @@ impl World {
             }
         }
         reader.ends(&mut Ours(self));
-        assert_eq!(all, tree.ways(), "the news are another story")
+        assert_eq!(all, tree.ways(), "the news are another story");
+        Follows::All
     }
     fn opens(&self, called: char, its: Brings) -> Result<IsOpen, NtStatus> {
         match self.asks((ROOT, called), false, its)? {
@@ -443,9 +477,10 @@ impl World {
             tree.last_word = LATER
         }
         let mut hands_over = None;
-        if now.what == What::EmptyFolder {
+        // Whoever has no memory for the folder's own log has none for this either.
+        if now.what == What::EmptyFolder && self.room_in(its.name.file.nr).is_some() {
             hands_over = Some(HandsOver::of(
-                Some(Box::default()),
+                self.room_in(its.folder),
                 [Some(its.called); IN_A_LOG],
             ))
         }
@@ -1678,5 +1713,162 @@ fn a_late_reader_hears_that_news_are_lost() {
             assert_eq!(heard.next(), Some(Heard::This(its)))
         }
         assert_eq!(heard.next(), None)
+    })
+}
+fn makes_and_closes(world: &World, folder: u64, called: char) {
+    let made = world.asks((folder, called), true, (claim(ALL), Leaves::AsItIs));
+    let Ok(Made::New(open)) = made else {
+        panic!("the name isn't free: {made:?}")
+    };
+    world.closes(open)
+}
+/// A file is new far down, and one of the folders above it gets no memory for a log. Whoever watches from the top hears that something is missing.
+#[test]
+fn without_memory_some_news_are_lost_and_that_is_told() {
+    fn is_made(has_no_room: u64, heard: &'static [Heard<&'static str>]) {
+        loom::model(move || {
+            let world = World::new();
+            deep(&world);
+            world.has_no_room_in(has_no_room);
+            world.is_watched();
+            makes_and_closes(&world, F, 'x');
+            world.agrees();
+            let all: Vec<_> = world.hears();
+            let all: Vec<_> = all
+                .iter()
+                .map(|heard| match heard {
+                    Heard::This(its) => Heard::This(its.way.as_str()),
+                    Heard::SomeAreLost => Heard::SomeAreLost,
+                })
+                .collect();
+            assert_eq!(
+                all, heard,
+                "nobody has said what is missing without memory in {has_no_room}"
+            );
+            world.is_empty()
+        })
+    }
+    for folder in [F, E, D] {
+        is_made(folder, &[Heard::SomeAreLost])
+    }
+    // The top has its log from whoever watches it.
+    is_made(ROOT, &[Heard::This("DEF")])
+}
+/// Two make a file in the same folder, and one on the way has no memory. One may take up what both have lost.
+#[test]
+fn two_who_lose_their_news_say_so() {
+    fn rows<const HAS_NO_ROOM: u64>() {
+        models(
+            |world| {
+                deep(world);
+                world.has_no_room_in(HAS_NO_ROOM);
+                world.is_watched();
+                ((), ())
+            },
+            |world, ()| makes_and_closes(world, E, 'x'),
+            |world, ()| makes_and_closes(world, E, 'y'),
+            |world| {
+                let heard = world.hears();
+                let all_are_lost = heard.iter().all(|it| *it == Heard::SomeAreLost);
+                assert!(
+                    all_are_lost && !heard.is_empty(),
+                    "nobody has said what is missing: {heard:?}"
+                )
+            },
+        )
+    }
+    rows::<E>();
+    rows::<D>()
+}
+/// A folder goes while the news of its last file are in it, and there is no memory for its own log or for that of the folder above.
+#[test]
+fn a_folder_that_goes_without_memory_says_that_news_are_lost() {
+    fn rows<const HAS_NO_ROOM: u64>() {
+        models(
+            |world| {
+                world.tree.lock().expect("nobody fails").all.push(There {
+                    folder: D,
+                    called: 'E',
+                    name: TheName {
+                        file: file(E),
+                        entry: Entry(E),
+                    },
+                });
+                let made = world.asks((E, 'x'), true, (claim(ALL), Leaves::SaysThatItGoes));
+                let Ok(Made::New(open)) = made else {
+                    panic!("the name is free: {made:?}")
+                };
+                world.has_no_room_in(HAS_NO_ROOM);
+                world.is_watched();
+                (open, ())
+            },
+            World::closes,
+            |world, ()| {
+                let folder = opens_in(world, D, 'E').expect("it's free");
+                let said = world.says(&folder, LATER);
+                assert!(matches!(
+                    said,
+                    Ok(()) | Err(NtStatus::STATUS_DIRECTORY_NOT_EMPTY)
+                ));
+                world.closes(folder)
+            },
+            World::all_is_told_or_lost,
+        )
+    }
+    rows::<E>();
+    rows::<D>()
+}
+/// There was no memory for a folder's log, and there is some for the next one who writes. What was lost comes first.
+#[test]
+fn a_log_that_comes_later_begins_with_the_loss() {
+    loom::model(|| {
+        let world = World::new();
+        deep(&world);
+        let open = opens_in(&world, D, 'k').expect("it's free");
+        world.is_watched();
+        let folder = world.tree.lock().expect("nobody fails").folder(D);
+        let writes = |room, called| {
+            let way = String::new();
+            let says = Says::New(called);
+            let half = (folder, Story { way, says });
+            news::writes(&mut Ours(&world), [room, None], [Some(half), None])[0]
+        };
+        let (lost, next) = (writes(None, 'x'), writes(Some(Box::default()), 'y'));
+        world.go_up(lost);
+        world.go_up(next);
+        let heard = world.hears();
+        assert_eq!(
+            heard.first(),
+            Some(&Heard::SomeAreLost),
+            "the loss comes first"
+        );
+        assert!(
+            matches!(&heard[1..], [Heard::This(its)] if its.says == Says::New('y')),
+            "{heard:?}"
+        );
+        world.closes(open);
+        world.is_empty()
+    })
+}
+/// Somebody else takes up what was lost, and then the folder gets a log in which nothing is yet. Whoever comes late with the old news goes on to the top.
+#[test]
+fn a_log_that_begins_anew_stops_nobody() {
+    loom::model(|| {
+        let world = World::new();
+        deep(&world);
+        let open = opens_in(&world, D, 'k').expect("it's free");
+        world.is_watched();
+        let folder = world.tree.lock().expect("nobody fails").folder(D);
+        let way = String::new();
+        let says = Says::New('x');
+        let half = Some((folder, Story { way, says }));
+        let [lost, _] = news::writes(&mut Ours(&world), [None, None], [half, None]);
+        world.go_up(lost);
+        let reader = Reader::begins(&mut Ours(&world), folder, Whole::No, Box::default());
+        world.go_up(lost);
+        reader.expect("there is room").ends(&mut Ours(&world));
+        assert_eq!(world.hears(), [Heard::SomeAreLost]);
+        world.closes(open);
+        world.is_empty()
     })
 }

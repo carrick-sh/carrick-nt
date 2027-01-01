@@ -45,7 +45,7 @@ use crate::{
 use carrick_nt_abi::{FileMarks, NtStatus};
 use carrick_wire::{check, wrong};
 use core::mem;
-use news::{HandsOver, Leaving};
+use news::{HandsOver, Leaving, News};
 
 #[cfg(test)]
 mod model;
@@ -109,7 +109,7 @@ pub struct NameRecord<G> {
     leaving: u32,
     told: Told,
     /// What has happened to the names in it, if somebody wants to hear of that.
-    log: Option<G>,
+    news: News<G>,
 }
 /// Whether the folder above has counted this name among those with something open.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -202,8 +202,8 @@ pub struct OpenNames<L: Lists> {
     most: u32,
     /// How many there have ever been.
     ever: u64,
-    /// The log of the top, which has no record.
-    top: Option<L::Log>,
+    /// The news of the top, which has no record.
+    top: News<L::Log>,
     watched: news::Watched,
 }
 /// The table and its lock, as whoever asks can have it at that moment.
@@ -484,7 +484,7 @@ impl<G> NameRecord<G> {
         busy: 0,
         leaving: 0,
         told: Told::No,
-        log: None,
+        news: News::Nothing,
     };
     /// It's open, or something further down is.
     fn has_an_open(&self) -> bool {
@@ -506,7 +506,7 @@ impl<L: Lists> OpenNames<L> {
             count: 0,
             most,
             ever: 0,
-            top: None,
+            top: News::Nothing,
             watched: news::Watched::default(),
         }
     }
@@ -1046,7 +1046,7 @@ impl<L: Lists> Closing<L> {
     pub fn folder(&self) -> Option<TheName> {
         self.above.as_ref().map(Leaving::folder)
     }
-    /// The look, in the tree's hold. The name goes only after a yes. If it's a folder's and somebody watches, its own news go up first.
+    /// The look, in the tree's hold. The name goes only after a yes. A folder's own news go up first. Without `news` only the word that some are lost does.
     pub fn looks(
         &mut self,
         table: &mut impl Table<Lists = L>,
@@ -1054,9 +1054,13 @@ impl<L: Lists> Closing<L> {
         news: Option<&mut HandsOver<L>>,
     ) -> Result<(), Refused> {
         self.has_looked = true;
-        table.with(|all| {
+        let (looked, _old) = table.with(|all| {
+            let mut old = None;
             // Somebody may have said something, opened it or closed it meanwhile. So all is asked anew.
-            let (_, is, leaves, others) = all.stands(self.open).ok_or(Refused)?;
+            let (_, is, leaves, others) = match all.stands(self.open) {
+                Some(stands) => stands,
+                None => return (Err(Refused), old),
+            };
             #[cfg(carrick_planted)]
             let (is, others) = if wrong!(TheFirstLookDecides) {
                 self.had
@@ -1070,16 +1074,15 @@ impl<L: Lists> Closing<L> {
                 all.becomes(self.name, after)
             }
             if goes {
-                if let Some(by) = news {
-                    all.hands_over(self.name, by)
-                }
+                old = all.hands_over(self.name, news);
                 self.above = all.leaves_its_folder(self.name)
             }
             if goes || !wrong!(OnlyWhoTakesTheNameLeaves) {
                 self.rest = all.leaves(IsOpen(self.open))
             }
-            goes.then_some(()).ok_or(Refused)
-        })
+            (goes.then_some(()).ok_or(Refused), old)
+        });
+        looked
     }
     /// After the tree's hold, whatever it has said.
     pub fn ends(mut self, table: &mut impl Table<Lists = L>) {

@@ -66,4 +66,8 @@ carrick_wire::mistakes! {
     AWatchHearsOfWhatWasBefore => ["carrick-nt-user open_names::model::a_watch_never_hears_half_a_move" says "wasn't there"];
     /// A log begins anew on top of news that nobody has read, and doesn't say so.
     NobodyHearsOfALoss => ["carrick-nt-user open_names::model::a_late_reader_hears_that_news_are_lost" says "nobody has said that news are lost"];
+    /// A folder on the way up gets no memory for a log, and nobody hears that something is missing.
+    NewsWithoutMemoryVanish => ["carrick-nt-user open_names::model::without_memory_some_news_are_lost_and_that_is_told" says "nobody has said what is missing"];
+    /// A folder gets its log after something was lost there, and the log doesn't begin with that.
+    ANewLogForgetsALoss => ["carrick-nt-user open_names::model::a_log_that_comes_later_begins_with_the_loss" says "the loss comes first"];
 }
