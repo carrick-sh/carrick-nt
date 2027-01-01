@@ -21,6 +21,8 @@ fn words(of: Win32Error) -> Option<&'static str> {
         Win32Error::BAD_EXE_FORMAT => {
             "That file is no program that can run here, or no library for this program."
         }
+        Win32Error::CHILD_NOT_COMPLETE => "The program is for a system that isn't here.",
+        Win32Error::EXE_MACHINE_TYPE_MISMATCH => "The program is for another kind of processor.",
         Win32Error::ACCESS_DENIED => "The program isn't allowed to do this.",
         Win32Error::INVALID_HANDLE => "There is nothing with this handle that can do it.",
         Win32Error::NOT_ENOUGH_MEMORY => "There isn't enough memory.",

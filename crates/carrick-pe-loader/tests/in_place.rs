@@ -6,8 +6,8 @@ mod common;
 mod made;
 
 use carrick_pe_loader::{
-    count_exports, parse_named_libraries, PeError, PeHeaders, PeLoader, RelocationError, Rva,
-    StubExportProvider, VirtualAddress, MOST_HEADS,
+    can_move, count_exports, parse_named_libraries, program_heads, PeError, PeHeaders, PeLoader,
+    RelocationError, Rva, StubExportProvider, VirtualAddress, MOST_HEADS,
 };
 
 const FAR: u64 = 0x7_1234_0000;
@@ -143,4 +143,26 @@ fn heads_have_a_limit() {
     file[0x3c..0x40].copy_from_slice(&most.to_le_bytes());
     let why = PeHeaders::parse(&file).expect_err("heads that nobody reads");
     assert_eq!(why, PeError::InvalidPeOffset(MOST_HEADS));
+}
+
+/// What `CreateProcessW` says of a file comes from its heads alone.
+#[test]
+fn a_programs_heads_say_what_its_start_says() {
+    let hello = common::kept("go_prints_a_line.exe");
+    let heads = program_heads(&hello, hello.len()).expect("good heads");
+    assert!(can_move(&heads), "it has a list of what changes");
+    // "IMAGE_OPTIONAL_HEADER64": the place is its sixth field, 24 bytes behind its beginning. That is 24 bytes behind "PE".
+    let pe = hello.windows(4).position(|its| its == b"PE\0\0");
+    let at = pe.expect("it's a program") + 48;
+    let mut odd = hello.clone();
+    odd[at + 1] = 0x10;
+    let why = program_heads(&odd, odd.len()).map(drop);
+    assert!(
+        matches!(why, Err(PeError::OddPlace(_))),
+        "a place that is no multiple of 64 KiB: {why:?}"
+    );
+    let mut stays = hello;
+    stays[at - 26] |= 1;
+    let heads = program_heads(&stays, stays.len()).expect("good heads");
+    assert!(!can_move(&heads), "it says that it stays");
 }

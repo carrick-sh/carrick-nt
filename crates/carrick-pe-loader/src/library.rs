@@ -37,6 +37,27 @@ pub fn library_heads(first: &[u8], file_len: usize) -> Result<PeHeaders, BadLibr
     }
     Ok(heads)
 }
+/// The heads of a file that should become a program, without any other part of it. What Windows says no to as it starts is in here (`other_files.json`). What is wrong behind the heads is found later.
+///
+/// Bare: as for [`library_heads`].
+pub fn program_heads(first: &[u8], file_len: usize) -> Result<PeHeaders, PeError> {
+    /// "must be a multiple of 64 K".
+    const STEP: u64 = 64 << 10;
+    let heads = PeHeaders::parse_first(first, file_len, Wanted::Program)?;
+    let at = heads.optional.image_base;
+    if !at.is_multiple_of(STEP) && !wrong!(AProgramLiesAnywhere) {
+        return Err(PeError::OddPlace(at));
+    }
+    Ok(heads)
+}
+/// Whether the file may lie somewhere else than it says: it has a list of what changes then, and doesn't say that it stays.
+pub fn can_move(heads: &PeHeaders) -> bool {
+    /// As in [`library_heads`].
+    const STAYS: u16 = 1;
+    const RELOCATIONS: usize = 5;
+    let has_list = heads.data_directory(RELOCATIONS);
+    heads.coff.characteristics & STAYS == 0 && has_list.is_some_and(|its| its.is_present())
+}
 const ENDING: &str = ".dll";
 /// Microsoft's library for C. Whoever builds an image puts it into Windows' folder. One beside the program doesn't count (`entry_points.json`).
 pub const RUNTIME: &str = "ucrtbase.dll";

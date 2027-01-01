@@ -37,13 +37,16 @@ use carrick_nt_user::{
 use carrick_pe_loader::{
     count_exports, file_name, library_heads, parse_named_libraries, ExportProvider, ImportError,
     ImportSymbolRef, Left, Limit, MappingPlan, PageProtection, PeError, PeHeaders, PeLoader,
-    VirtualAddress, MOST_HEADS,
+    VirtualAddress, Wanted, MOST_HEADS,
 };
 use core::{
     alloc::{GlobalAlloc, Layout},
     cell::Cell,
     slice,
 };
+
+mod program;
+pub(crate) use program::{goes_on, reads_itself};
 
 /// The reader of files keeps its lists on the program's heap, for as long as a load takes.
 struct Heap;
@@ -729,7 +732,7 @@ impl Room {
                 NtStatus::STATUS_SUCCESS => Ok(at),
                 why => Err(why),
             },
-            Of::Library => take_image(bytes),
+            Of::Library => take_image(bytes, GuestVa::NULL),
         };
         let at = taken.map_err(|_| Win32Error::NOT_ENOUGH_MEMORY)?;
         Ok(Room { at, len, of })
@@ -826,7 +829,16 @@ unsafe fn lies(
     let heads = library_heads(first.bytes(), file_len).map_err(bad)?;
     let len = heads.optional.size_of_image as usize;
     counts(len)?;
-    let mut lies = Room::new(len, Of::Library)?;
+    let lies = Room::new(len, Of::Library)?;
+    fills(file, heads, first, lies)
+}
+/// `lies` is as long as these heads say.
+unsafe fn fills(
+    file: NtHandle,
+    heads: PeHeaders,
+    mut first: Room,
+    mut lies: Room,
+) -> Result<(PeHeaders, Room), Win32Error> {
     let whole = lies.bytes();
     let first = first.bytes();
     let of_heads = first.len().min(heads.optional.size_of_headers as usize);
@@ -856,63 +868,96 @@ fn protection(of: PageProtection) -> u32 {
 fn bad(_: impl Sized) -> Win32Error {
     Win32Error::BAD_EXE_FORMAT
 }
-/// Reads the file, checks it, lays it out and puts it into the table. Nothing of it has run yet.
-unsafe fn brings(file: NtHandle, path: &[u16]) -> Result<Its, Win32Error> {
-    let mut left = left()?;
-    let file_len = len_of(file)?;
-    let (heads, mut lies) = lies(file, file_len, &left)?;
+/// Counts what a file takes of the limits, and puts the functions that it names into it. Every library that it names has to be there. Nothing in `lies` has changed if it's refused for a limit or
+/// for a library.
+fn joins(
+    heads: &PeHeaders,
+    lies: &mut Room,
+    file_len: usize,
+    left: &mut Left,
+    wanted: Wanted,
+) -> Result<(MappingPlan<'static>, LeftForLibraries), Win32Error> {
     let (at, len) = (lies.at, lies.len);
     // What the limits count and what the program gets are read from the same bytes: nothing in them changes before all of it is done.
     let whole: &[u8] = lies.bytes();
-    let (names, imports) = parse_named_libraries(&heads, whole).map_err(bad)?;
+    let (names, imports) = parse_named_libraries(heads, whole).map_err(bad)?;
+    // Nobody looks for functions in the program's own file.
+    let (libraries, exports) = match wanted {
+        Wanted::Library => (1, count_exports(heads, whole).map_err(bad)?),
+        Wanted::Program => (0, 0),
+    };
     let took = LeftForLibraries {
-        libraries: 1,
+        libraries,
         bytes: len.max(file_len) as u64,
         imports: imports as u64,
-        exports: count_exports(&heads, whole).map_err(bad)? as u64,
+        exports: exports as u64,
     };
-    takes(&mut left, took)?;
+    takes(left, took)?;
     if names
         .iter()
         .any(|its| named(&its.name, Which::FromTheStart).is_none())
     {
         return Err(Win32Error::MOD_NOT_FOUND);
     }
-    let plan = plan(&heads, whole, at)?.lets_go();
-    let plan = plan.changes(lies.bytes()).map_err(bad)?;
-    // Behind its memory, so it goes before that if something is wrong from here on. The first bytes are in their place, and nobody has made them unreadable yet.
-    let data = has_data(&plan, &mut lies)?;
+    let plan = plan(heads, whole, at)?.lets_go();
+    Ok((plan.changes(lies.bytes()).map_err(bad)?, took))
+}
+/// Each part gets its own rights, as its file says.
+fn protects(plan: &MappingPlan<'_>) -> Result<(), Win32Error> {
+    for region in &plan.regions {
+        let (at, len) = (region.virtual_range.start, region.virtual_range.len());
+        let at = GuestVa::new(at.as_u64());
+        if len != 0 {
+            becomes(at, len, protection(region.protection))?
+        }
+    }
+    Ok(())
+}
+/// Bare: a count of bytes, and what our kernel takes for `VirtualProtect`.
+fn becomes(at: GuestVa, len: u64, its: u32) -> Result<(), Win32Error> {
+    let mut was = 0u32;
+    let was = GuestVa::new(&raw mut was as u64);
+    // SAFETY: whoever calls this knows whose memory it is.
+    let status = unsafe { carrick_protect(at, len, its, was) };
+    Win32Error::of(status).map_or(Ok(()), |_| Err(Win32Error::NOT_ENOUGH_MEMORY))
+}
+/// What others need to know of it, without its path.
+fn image(heads: &PeHeaders, lies: &Room) -> LoadedImage {
     let directory = |nth| {
         let its = heads.data_directory(nth);
         its.map_or((Rva(0), 0), |its| (its.virtual_address, its.size))
     };
     // "Export Table" and "Exception Table" in "Optional header data directories".
     let ((exports, exports_len), (functions, functions_len)) = (directory(0), directory(3));
+    LoadedImage {
+        base: lies.at,
+        len: lies.len as u32,
+        functions,
+        functions_len,
+        exports,
+        exports_len,
+        numbers: Numbers::OF_ITS_FILE,
+        path: UnicodeString::empty(),
+    }
+}
+/// Reads the file, checks it, lays it out and puts it into the table. Nothing of it has run yet.
+unsafe fn brings(file: NtHandle, path: &[u16]) -> Result<Its, Win32Error> {
+    let mut left = left()?;
+    let file_len = len_of(file)?;
+    let (heads, mut lies) = lies(file, file_len, &left)?;
+    let (plan, took) = joins(&heads, &mut lies, file_len, &mut left, Wanted::Library)?;
+    // Behind its memory, so it goes before that if something is wrong from here on. The first bytes are in their place, and nobody has made them unreadable yet.
+    let data = has_data(&plan, &mut lies)?;
     let entry = heads.optional.address_of_entry_point;
     let entry = lies
         .at
         .checked_add(entry.0.into())
         .filter(|_| entry != Rva(0));
-    for region in &plan.regions {
-        let (at, len) = (region.virtual_range.start, region.virtual_range.len());
-        let mut was = 0u32;
-        let was = GuestVa::new(&raw mut was as u64);
-        let at = GuestVa::new(at.as_u64());
-        let status = carrick_protect(at, len, protection(region.protection), was);
-        if len != 0 && Win32Error::of(status).is_some() {
-            return Err(Win32Error::NOT_ENOUGH_MEMORY);
-        }
-    }
+    protects(&plan)?;
     let record = Record {
         image: LoadedImage {
-            base: lies.at,
-            len: len as u32,
-            functions,
-            functions_len,
-            exports,
-            exports_len,
-            numbers: Numbers::OF_ITS_FILE,
             path: keeps(path)?,
+            ..image(&heads, &lies)
         },
         entry: entry.unwrap_or(GuestVa::NULL),
         functions: plan
@@ -976,7 +1021,7 @@ fn has_data(plan: &MappingPlan<'_>, lies: &mut Room) -> Result<Option<Numbered>,
     Ok(Some(its))
 }
 /// Bare: all of the file, as it lies in memory.
-unsafe fn plan<'f>(
+fn plan<'f>(
     heads: &PeHeaders,
     whole: &'f [u8],
     at: GuestVa,

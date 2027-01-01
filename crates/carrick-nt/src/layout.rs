@@ -11,9 +11,9 @@ use crate::{
 use carrick::LaunchSpec;
 use carrick_arch::{PAGE, Pages, Rights, UserVa, VaRange};
 use carrick_nt_abi::{
-    AboveStacks, DataNumber, GuestVa, HearingFile, LastWord, LastWords, LoadedImage, MachineName,
-    MissingFunctions, NtHandle, Numbers, OurParameters, Peb, Rva, StartsLike, StartupInfo, Teb,
-    ThreadSlots, UnicodeString,
+    AboveStacks, BaseList, DataNumber, GuestVa, HearingFile, LastWord, LastWords, LoadedImage,
+    MachineName, MissingFunctions, NtHandle, Numbers, OurParameters, Peb, Rva, StartsLike,
+    StartupInfo, Teb, ThreadSlots, UnicodeString,
 };
 use carrick_nt_payload::{Image, Lie, Part, Region, Start, Stretch, told_at};
 use carrick_nt_user::{AboveStack, Block, Line, REGION as HEAP_LEN, Told, large_name};
@@ -25,7 +25,7 @@ use carrick_pe_loader::{
 };
 use carrick_wire::{bytes_of, wrong};
 use std::{
-    collections::{BTreeMap, btree_map::Entry},
+    collections::{BTreeMap, BTreeSet, btree_map::Entry},
     error::Error,
     fmt, io, iter,
 };
@@ -48,6 +48,8 @@ const IMAGES_AT: u64 = 0x7ffc_0400_0000;
 /// The list of all parts that each launch has. A program that starts itself once more gives it to the kernel, with what the new one is told
 /// ([`Told`]).
 const LIST_AT: u64 = 0x7ffc_0800_0000;
+/// The list for a program from another file ([`BaseList`]). It names itself, so such a program can start others too.
+const BASE_AT: u64 = 0x7ffc_0c00_0000;
 const PROCESS_AT: u64 = 0x7ffc_1000_0000;
 const THREAD_AT: u64 = 0x7ffc_2000_0000;
 const STACK_AT: u64 = 0x7ffc_3000_0000;
@@ -55,6 +57,9 @@ const STACK_AT: u64 = 0x7ffc_3000_0000;
 const GUARD: Pages = Pages(16);
 /// The longest first stack: there has to be room for it before the next thing.
 const LONGEST_STACK: u64 = 128 << 20;
+/// A program from another file reads it on a stack of its own, before anybody knows how long the program's has to be. It goes when that one is there.
+const READS_AT: u64 = 0x7ffc_4000_0000;
+const READS_ON: u64 = 1 << 20;
 /// Each stack is a multiple of 64 KiB ("Thread Stack Size").
 const STEP: u64 = 64 << 10;
 /// A function finds a return address, and above that 32 bytes that are its own to use ("x64 calling convention"). The first one has
@@ -494,8 +499,12 @@ fn blocks(stack: (u64, u64)) -> [Piece; 2] {
 }
 /// The list of all parts, and their bytes with it behind them. It's a part itself, and names itself too.
 ///
-/// Bare: that list, and what goes into the file.
-fn with_its_list(start: Start, mut parts: Parts) -> Result<(Vec<u8>, Vec<u8>), BadProgram> {
+/// Bare: where it lies, that list, and what goes into the file.
+fn with_its_list(
+    start: Start,
+    mut parts: Parts,
+    its_at: u64,
+) -> Result<(Vec<u8>, Parts), BadProgram> {
     // The list itself is one more, and what the program is told is another.
     let count = parts.all.len().saturating_add(2);
     if count as u64 > Image::MOST_PARTS && !wrong!(NobodyCountsTheParts) {
@@ -503,7 +512,7 @@ fn with_its_list(start: Start, mut parts: Parts) -> Result<(Vec<u8>, Vec<u8>), B
     }
     let none = Part {
         pages: VaRange {
-            start: UserVa::new(LIST_AT).ok_or(BadProgram::Place)?,
+            start: UserVa::new(its_at).ok_or(BadProgram::Place)?,
             pages: Pages(1),
         },
         rights: Some(READ),
@@ -523,7 +532,76 @@ fn with_its_list(start: Start, mut parts: Parts) -> Result<(Vec<u8>, Vec<u8>), B
     }
     let list = list(start, &parts.all, &Parts::default())?;
     parts.bytes.extend_from_slice(&list);
-    Ok((list, parts.bytes))
+    Ok((list, parts))
+}
+/// The list for a program from another file, made of what this one has: our libraries, as they lie in `parts`, and the heap. Its own are the two blocks, a short stack to read the file on, and the list of images. It gives back `parts` with
+/// that list as one of them, so each program has it.
+///
+/// `ours` are our libraries, and `start` is how this program's first thread begins.
+fn with_a_base(
+    start: Start,
+    mut parts: Parts,
+    ours: Vec<(LoadedImage, String)>,
+    is_ours: impl Fn(u64) -> bool,
+) -> Result<(BaseList, Parts), BadProgram> {
+    let mut images = vec![(LoadedImage::default(), String::new())];
+    images.extend(ours);
+    let images_count = images.len() as u64;
+    let (mut list, hears, _) = list_of(images, &[HearingFile::default()], &[])?;
+    list.rights = Some(WRITE);
+    let images_len = list.pages.bytes();
+    let end = READS_AT.saturating_add(READS_ON);
+    let whole = usize::try_from(READS_ON).map_err(|_| BadProgram::Place)?;
+    let mut own = vec![Piece {
+        at: READS_AT,
+        pages: pages_for(whole),
+        rights: Some(WRITE),
+        begins: Some(Region::Own),
+        bytes: Vec::new(),
+    }];
+    own.extend(blocks((READS_AT, end)));
+    own.push(list);
+    own.sort_by_key(|piece| piece.at);
+    let own = parts_of(&own, Lie::InTheFile)?;
+    // Behind the bytes of all others.
+    let before = parts.bytes.len() as u64;
+    parts.bytes.extend_from_slice(&own.bytes);
+    let mut all = Vec::new();
+    for part in own.all {
+        let from = part.bytes.from().checked_add(before);
+        let bytes = from.and_then(|from| Stretch::new(from, part.bytes.len()));
+        let bytes = bytes.ok_or(BadProgram::Place)?;
+        all.push(Part { bytes, ..part })
+    }
+    let same = parts.all.iter().copied();
+    all.extend(same.filter(|part| is_ours(part.pages.start.get())));
+    all.sort_by_key(|part| part.pages.start);
+    let start = Start {
+        sp: UserVa::new(end.saturating_sub(AS_AFTER_A_CALL)).ok_or(BadProgram::Place)?,
+        // It has none yet.
+        entry: start.pc,
+        ..start
+    };
+    let bytes = core::mem::take(&mut parts.bytes);
+    let (list, its) = with_its_list(start, Parts { all, bytes }, BASE_AT)?;
+    parts.bytes = its.bytes;
+    let itself = its
+        .all
+        .into_iter()
+        .find(|part| part.pages.start.get() == BASE_AT);
+    parts.all.extend(itself);
+    parts.all.sort_by_key(|part| part.pages.start);
+    let base = BaseList {
+        list: GuestVa::new(BASE_AT),
+        list_len: list.len() as u64,
+        images: GuestVa::new(IMAGES_AT),
+        images_count,
+        hears,
+        images_len,
+        stack: GuestVa::new(STACK_AT),
+        longest_stack: LONGEST_STACK,
+    };
+    Ok((base, parts))
 }
 /// What our libraries know of each image, and behind that list the one of those that hear of something, the one of last words, and all texts. The other two are
 /// where those two lists begin.
@@ -681,6 +759,10 @@ fn laid_out(
         ));
         libraries.ours(its.name, its.file, VirtualAddress::new(its.at))?
     }
+    // As a program from another file has them too.
+    let mut shared: BTreeSet<u64> = all.iter().map(|piece| piece.at).collect();
+    shared.insert(HEAP_AT);
+    let our_images = images.clone();
     // They can name each other, so all are known before the first is laid out.
     for its in more {
         libraries
@@ -784,7 +866,8 @@ fn laid_out(
     };
     all.sort_by_key(|piece| piece.at);
     let parts = parts_of(&all, Lie::InTheFile)?;
-    let (list, bytes) = with_its_list(start, parts)?;
+    let (base, parts) = with_a_base(start, parts, our_images, |at| shared.contains(&at))?;
+    let (list, Parts { bytes, .. }) = with_its_list(start, parts, LIST_AT)?;
     let ours = OurParameters {
         standard_input: NtHandle::FIRST_INPUT,
         standard_output: NtHandle::FIRST_OUTPUT,
@@ -802,6 +885,7 @@ fn laid_out(
         heap: GuestVa::new(HEAP_AT),
         missing: its_missing,
         left: left.words(),
+        base,
         name: MachineName::default(),
         start: StartsLike {
             flags: StartupInfo::HAS_HANDLES,

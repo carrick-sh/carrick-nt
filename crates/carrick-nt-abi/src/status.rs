@@ -46,6 +46,9 @@ impl NtStatus {
     /// STATUS_IN_PAGE_ERROR (0xC0000006): The required data was not placed into memory because of an I/O error.
     pub const STATUS_IN_PAGE_ERROR: Self = Self(0xC000_0006);
 
+    /// STATUS_DLL_NOT_FOUND (0xC0000135): a program names a library that isn't there.
+    pub const STATUS_DLL_NOT_FOUND: Self = Self(0xC000_0135);
+
     /// STATUS_ENTRYPOINT_NOT_FOUND (0xC0000139): a library doesn't have a function that a program names.
     pub const STATUS_ENTRYPOINT_NOT_FOUND: Self = Self(0xC000_0139);
 

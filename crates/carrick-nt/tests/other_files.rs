@@ -97,8 +97,8 @@ fn the_program_says_what_is_missing_and_ends_with_9() {
                 "a folder is missing: error 3\r\n",
                 9,
             ),
-            // The same file is the copy that asks, if it has that name. With this letter it starts a program without a name and a line. Nobody has written that here, which is error 1.
-            ("app/caller/me.exe", "me.exe N", "", 1),
+            // The same file is the copy that asks, if it has that name. With this letter it starts a program without a name and a line, and ends with the error: 87, as on Windows (`other_files.json`).
+            ("app/caller/me.exe", "me.exe N", "", 87),
         ] {
             let mut files = Folder::default();
             files.file(file, OTHER_FILES.read()).expect("a name");

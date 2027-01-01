@@ -2,7 +2,7 @@
 //!
 //! The kernel makes a thread's memory and tells it all in registers. Here the thread fills its own block, before anything of the program's runs.
 use crate::{
-    asks, carrick_ends_now, carrick_keep_folder,
+    asks, carrick_ends_now, carrick_keep_folder, libraries,
     lists::{self, List},
     own_data, told,
 };
@@ -82,6 +82,9 @@ type Address = core::sync::atomic::AtomicU64;
 
 /// The first thread begins here, with the program's entry point and with its own number. Its block is there already, but for the number.
 ///
+/// **If there is a file, the program isn't there yet.** This thread reads it then, as it would read a library, and nobody else has looked at more than its heads. Whoever has started the program is back from
+/// its call by now, so what is wrong becomes the program's end.
+///
 /// **If the entry point returns, only this thread ends.** The process goes on for as long as it has others. [`carrick_exit_thread`] says how it
 /// ends then.
 ///
@@ -91,11 +94,30 @@ type Address = core::sync::atomic::AtomicU64;
 unsafe extern "system" fn carrick_process_start(
     entry: unsafe extern "system" fn() -> u32,
     number: u64,
+    file: NtHandle,
 ) -> ! {
     // SAFETY: the block is there, and nobody else knows it yet.
     unsafe {
         (*block()).number = number;
         PROCESS.store((*block()).process_environment_block.as_u64(), Relaxed);
+        if !file.is_null() {
+            match libraries::reads_itself(file) {
+                Ok(its) => libraries::goes_on(its),
+                Err(why) => carrick_ends_now(why.as_u32()),
+            }
+        }
+        program_begins(entry)
+    }
+}
+/// The program lies where it belongs, and this is its first thread, at the top of its stack.
+///
+/// # Safety
+/// As above, once.
+pub(crate) unsafe extern "system" fn program_begins(
+    entry: unsafe extern "system" fn() -> u32,
+) -> ! {
+    // SAFETY: as above.
+    unsafe {
         let folder = (*our_parameters()).folder;
         if folder.length != 0 {
             let units = u64::from(folder.length) / size_of::<u16>() as u64;

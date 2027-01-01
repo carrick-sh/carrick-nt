@@ -39,6 +39,8 @@ pub enum PeError {
     /// Subsystem is not supported (milestone M1 supports WINDOWS_CUI = 3).
     /// PE Specification Section 3.4.2: Windows Subsystem.
     UnsupportedSubsystem(u16),
+    /// The file wants to lie at a place that is no multiple of 64 KiB.
+    OddPlace(u64),
     /// Invalid alignment parameters. Section alignment must be >= 4096 and >= file alignment.
     /// PE Specification Section 3.4.2: SectionAlignment and FileAlignment.
     InvalidAlignment {
@@ -294,6 +296,12 @@ impl fmt::Display for PeError {
                 write!(
                     f,
                     "optional header too small: expected >= {expected}, got {actual}"
+                )
+            }
+            PeError::OddPlace(at) => {
+                write!(
+                    f,
+                    "it wants to lie at {at:#x}, which is no multiple of 64 KiB"
                 )
             }
             PeError::UnsupportedSubsystem(s) => {

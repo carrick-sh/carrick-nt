@@ -275,10 +275,18 @@ enum From {
     Windows,
 }
 /// The folder of the program's own file, with a `\` at its end.
-unsafe fn beside_the_program() -> &'static [u16] {
+pub(crate) unsafe fn beside_the_program() -> &'static [u16] {
     let path = text((*process()).image_path_name.buffer.as_u64() as *const u16);
     let last = path.iter().rposition(|unit| *unit == u16::from(b'\\'));
     path.get(..last.map_or(0, |at| at + 1)).unwrap_or(&[])
+}
+/// A program's file, to start it or to look at it: nobody may write to it meanwhile, and it may go or get another name.
+pub(crate) unsafe fn opens_program(path: WholePath<'_>) -> Result<NtHandle, Win32Error> {
+    let shares = FileShares::READING.with(FileShares::DELETING);
+    let options = OpenOptions::NO_FOLDER.with(OpenOptions::WAITS);
+    let asked = FileAsked::to_open(FileRights::TO_READ, shares, options);
+    let (file, _) = with_spot(path, path.place()?, |below| open_below(below, asked))?;
+    Ok(file)
 }
 pub(crate) unsafe fn facts_of(file: NtHandle) -> Result<FileFacts, Win32Error> {
     let mut facts = FileFacts::default();

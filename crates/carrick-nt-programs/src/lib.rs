@@ -982,6 +982,12 @@ pub const OTHER_FILES: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/other_files",
     kind: Kind::Program,
 };
+/// Starts one other file with the name, the line and the folder that its own line says, and ends as that one does.
+pub const STARTS_ONE: Kept = Kept {
+    file: "starts_one.exe",
+    package: "crates/carrick-conformance-nt/fixtures/starts_one",
+    kind: Kind::Program,
+};
 /// What a program hears if its job has no room for another program, and if there is no memory for another thread.
 pub const FULL_JOB: Kept = Kept {
     file: "full_job.exe",
@@ -994,7 +1000,8 @@ pub const SOCKET_OPTIONS: Kept = Kept {
     package: "crates/carrick-conformance-nt/fixtures/socket_options",
     kind: Kind::Program,
 };
-pub const ALL: [Kept; 147] = [
+pub const ALL: [Kept; 148] = [
+    STARTS_ONE,
     FULL_JOB,
     SOCKET_OPTIONS,
     READS_IN_LINE,
