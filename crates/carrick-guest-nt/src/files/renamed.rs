@@ -236,5 +236,9 @@ where
             done => Ok(done),
         }
     })?;
-    changed.map_err(no_change)
+    match changed {
+        // Somebody has deleted it since. It did get its new name, and nobody looks for a mark any more.
+        Err(ChangeEnd::Missing) => Ok(()),
+        changed => changed.map_err(no_change),
+    }
 }
