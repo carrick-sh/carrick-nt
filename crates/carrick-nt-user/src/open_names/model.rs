@@ -1,5 +1,7 @@
 //! Programs open, make, delete and close the same few names at once, in many orders, by loom. The table is the real one. The tree around it is a small one of our own with one lock, and it keeps the
 //! core's rules: a look runs in the hold that makes the change, comes last, and hears the numbers that something new will get. After a no the file's number is lost, and the name's goes to the next one.
+//!
+//! Each row has few threads and few steps, so that loom can go through all their orders. All rows together take less than a second.
 extern crate std;
 use super::*;
 use crate::changes::Deletes;

@@ -328,6 +328,8 @@ carrick_wire::mistakes! {
     TheTreeRemovesWhatIsCalledSo => ["carrick-nt-user open_names::model::an_old_open_leaves_the_new_name" says "the new name has gone"];
     /// The table is full, and takes one more.
     AFullTableTakesOneMore => ["carrick-nt-user open_names::model::a_full_table_says_no" says "it has no end"];
+    /// A look goes through all names that are open to find one of them, and whoever wants the table waits that long.
+    ALookWalksAlongTheNames => ["carrick-guest-nt open_names::tests::a_hold_is_short_also_if_the_table_is_full" says "a hold is too long"];
     /// A program knows only version 1.1 of sockets, and is told to use 2.2.
     AnyVersionIsTheHighest => ["carrick-nt-user a_program_gets_a_version_that_it_knows" says "version 1.1"];
     /// A program that knows only version 1.1 hears that it may open no socket.

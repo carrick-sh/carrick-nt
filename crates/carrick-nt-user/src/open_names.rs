@@ -3,7 +3,8 @@
 //! **Two locks, always in this order:** the tree's, which owns files and names, and then the table's. Whoever has the table takes no other lock. Nobody waits: a yes or a no comes at once.
 //!
 //! **A look runs in the very hold in which the tree makes its change,** and takes the table once in that. So whatever it says is still so when the tree goes on. It looks up a few records by their
-//! numbers and walks along nothing, and it takes no memory: the room for new records is there before. Records that go are dropped after the hold.
+//! numbers and walks along nothing, and it takes no memory: the room for new records is there before. Records that go are dropped after the hold. A hold
+//! may take 1,400 steps with as many opens as there may be, and a test in `carrick-guest-nt` counts them on the kernel's own lists.
 //!
 //! | Hold of the table | In the tree's hold | What it does |
 //! |---|---|---|
@@ -299,9 +300,29 @@ impl<L: Lists> OpenNames<L> {
             file: folder,
             entry: Entry(0),
         };
+        #[cfg(carrick_planted)]
+        if wrong!(ALookWalksAlongTheNames) {
+            return self.walks_to(folder);
+        }
         let its = self.names.starting_at(&first);
         let its = its.filter(|(name, _)| name.file == folder);
         its.map_or(Name::There, |(_, its)| its.is)
+    }
+    /// The mistake: one name after the other, until it's there.
+    #[cfg(carrick_planted)]
+    fn walks_to(&self, folder: TheFile) -> Name {
+        let mut from = TheName {
+            file: TheFile { tree: 0, nr: 0 },
+            entry: Entry(0),
+        };
+        while let Some((name, its)) = self.names.starting_at(&from) {
+            if name.file == folder {
+                return its.is;
+            }
+            let entry = Entry(name.entry.0.saturating_add(1));
+            from = TheName { entry, ..*name }
+        }
+        Name::There
     }
     /// Whether this may be opened now. Nothing changes.
     fn fits(&mut self, (claim, _): Brings, comes: Comes) -> Result<(), NtStatus> {
