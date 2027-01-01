@@ -20,6 +20,7 @@ fn words(of: Win32Error) -> Option<&'static str> {
         Win32Error::ACCESS_DENIED => "The program isn't allowed to do this.",
         Win32Error::INVALID_HANDLE => "There is nothing with this handle that can do it.",
         Win32Error::NOT_ENOUGH_MEMORY => "There isn't enough memory.",
+        Win32Error::COMMITMENT_LIMIT => "This machine has less memory than that.",
         Win32Error::BAD_LENGTH => "The answer is longer than the room for it.",
         Win32Error::GEN_FAILURE => "It has failed, and there is no closer reason.",
         Win32Error::HANDLE_EOF => "There is nothing more to read.",
