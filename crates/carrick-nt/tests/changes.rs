@@ -827,8 +827,11 @@ fn a_search_finds_and_refuses_as_on_windows() {
         };
         let output = run(&machine, program.launch(&told).expect("it can start"));
         assert_eq!(output.end, DONE, "how the program ends");
-        let number = |its: &[u8]| u32::from_le_bytes(its.try_into().expect("four bytes"));
-        let words: Vec<u32> = output.stdout.bytes.chunks(4).map(number).collect();
+        let both = |its: &[u8]| {
+            let its = word(its);
+            [its as u32, (its >> 32) as u32]
+        };
+        let words: Vec<u32> = output.stdout.bytes.chunks(8).flat_map(both).collect();
         assert_eq!(words.len(), 4 * wanted.len(), "an answer for each");
         for ((asked, theirs), ours) in wanted.iter().zip(words.chunks(4)) {
             assert_eq!(
