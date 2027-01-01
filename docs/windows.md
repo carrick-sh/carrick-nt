@@ -193,7 +193,7 @@ Whoever starts a program can give it files (`Program::with_files`). They lie on 
   - `MAXIMUM_ALLOWED` gives the rights to read and to run, because nobody has more here.
   - A name with a colon is wrong (`0xc0000033`). On Windows that is a second stream of a file.
 - **The names of a folder that was given along come in the order of their bytes:** `B` before `a`. Windows puts them in the order of their large letters. Microsoft's page promises no order.
-- **`NUL` can be opened, read, written and closed,** and `GetFileAttributesW` and `GetFileAttributesExW` say of its name what they say on Windows (`null_device.json`). Go's `os.Stat` relies on that. The rest differs, and we know of no program on our way that asks for it. `windows.rs` names each line.
+- **`NUL` can be opened, read, written and closed,** and `GetFileAttributesW` and `GetFileAttributesExW` say of its name what they say on Windows (`null_device.json`). Go's `os.Stat` relies on that. The rest differs, and we know of no program on our way that asks for it. `windows/` names each line.
   - `NUL:`, `NUL` with a space behind it, and `\\?\NUL` aren't known, and give error 123, 2 and 3.
   - `NUL` behind a folder that isn't there (`C:\nobody\NUL`) opens and has its attributes. Nobody looks at the folder. Windows does, and says error 3 for both.
   - `DeleteFileW` says error 2 here and 5 there.
@@ -558,7 +558,7 @@ We chose these, and real Windows may do something else.
 - `SetCurrentDirectoryW` refuses a name that is one space with error 123, as `CreateProcessW` does for a new program's folder (`node_small.json`). Several spaces are the same as one for both.
 
 ## Windows has answered, and we differ
-No program on our way needs one of these. The libraries of Go and Rust use none of them. Nobody has looked through Node and Chrome for them yet. A test names each line that differs (`windows.rs`).
+No program on our way needs one of these. The libraries of Go and Rust use none of them. Nobody has looked through Node and Chrome for them yet. A test names each line that differs (`windows/`).
 
 **Texts** (`text_rules.json`)
 - `WideCharToMultiByte` refuses a program's own letter for what can't be written, with error 87. Windows takes it, and says that it wasn't used.

@@ -1,4 +1,4 @@
-//! The lists of handlers, as the kernel keeps them. Who is asked when, and what a program for Windows sees of it, `windows.rs` compares
+//! The lists of handlers, as the kernel keeps them. Who is asked when, and what a program for Windows sees of it, `windows/` compares
 //! with real Windows.
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 mod common;

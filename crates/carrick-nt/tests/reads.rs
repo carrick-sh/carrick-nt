@@ -1,4 +1,4 @@
-//! A program reads its input. What a program for Windows sees of it, `windows.rs` compares with real Windows.
+//! A program reads its input. What a program for Windows sees of it, `windows/` compares with real Windows.
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 mod common;
 #[macro_use]

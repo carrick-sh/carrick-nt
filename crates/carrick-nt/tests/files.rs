@@ -1,4 +1,4 @@
-//! A program and the files that somebody has given it. What Windows says to the same questions, `windows.rs` compares.
+//! A program and the files that somebody has given it. What Windows says to the same questions, `windows/` compares.
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 mod common;
 #[macro_use]

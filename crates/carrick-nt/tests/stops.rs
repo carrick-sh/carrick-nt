@@ -1,5 +1,5 @@
 //! A thread is stopped by another one, asked for its registers, and told to go on somewhere else. What a program for Windows sees of it,
-//! `windows.rs` compares with real Windows. Which orders there are, `stops/tests.rs` in `carrick-guest-nt` goes through without a real CPU.
+//! `windows/` compares with real Windows. Which orders there are, `stops/tests.rs` in `carrick-guest-nt` goes through without a real CPU.
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 mod common;
 #[macro_use]
