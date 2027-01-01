@@ -321,6 +321,10 @@ fn makes<S: Sys>(
 ) -> Result<Made<S>, Early> {
     let memory = Pieces::one(&mut cx.at, wants.memory)?;
     let its = record(cx, me, hears, wants)?;
+    if wrong!(AnOperationThatEndedCounts) {
+        #[expect(clippy::mem_forget, reason = "that's the mistake")]
+        core::mem::forget(its.clone())
+    }
     let ends = as_dyn!(its.clone(), dyn Ends<S>);
     let new = all.operation(&mut cx.at, memory, ends)?;
     Ok((its, new))
