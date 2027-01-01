@@ -199,7 +199,7 @@ impl Names {
         let to = WriteTo {
             at: WriteAt::End,
             most: u64::MAX,
-            times: NewTimes::default(),
+            times: &NewTimes::default,
         };
         let mut from = Transfer::new(&cx.space, room);
         let by = &us(&cx.me);
@@ -214,7 +214,7 @@ impl Names {
         let cut = node.cut(
             &mut cx.at,
             &us(&cx.me),
-            (3, NewTimes::default()),
+            (3, &NewTimes::default),
             Until::default(),
             &mut |_, _| Ok(()),
         );
@@ -250,7 +250,7 @@ impl Names {
             file,
             what: Writes::AtTheHandle,
             from: range(AT, pages * PAGE).expect("a place"),
-            times: NewTimes::default(),
+            times: &NewTimes::default,
         };
         bytes::writes(cx, &nobody_stops(), &its)
     }

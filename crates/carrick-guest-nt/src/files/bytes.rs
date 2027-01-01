@@ -19,7 +19,7 @@ use super::{
     *,
 };
 use crate::door::probe;
-use carrick_files::{ChangeEnd, Gives, NewTimes, SyncLevel, WriteAt, WriteEnd, WriteTo};
+use carrick_files::{ChangeEnd, Gives, SaysTimes, SyncLevel, WriteAt, WriteEnd, WriteTo};
 use carrick_nt_abi::FileLen;
 use carrick_nt_user::changes::{
     Came, Event, FilePlace, Mapped, SaidPlace, Waits, What, Writes, cuts, may_flush, new_length,
@@ -321,7 +321,8 @@ pub(super) struct OneWrite<'a, S: Sys> {
     pub(super) file: &'a File<S>,
     pub(super) what: Writes,
     pub(super) from: UserRange,
-    pub(super) times: NewTimes,
+    /// Asked while it has the file's turn. So the last write has the last time.
+    pub(super) times: &'a SaysTimes<'a>,
 }
 /// What is in the file after a write.
 struct IsIn {
@@ -457,13 +458,13 @@ where
     let len = index_of(what.length);
     let does = Writes::of(file.rights, file.waits_or_not(), says, FileLen(len as u64))?;
     let from = is_all_there(cx, what.buffer, len)?;
-    let now = cx.kernel().now().wall;
+    let kernel = cx.kernel();
     let times = touches(What::File, Event::Wrote(FileLen(len as u64))).times;
     let its = OneWrite {
         file,
         what: does,
         from,
-        times: are(times, now),
+        times: &|| are(times, kernel.now().wall),
     };
     let count = writes(cx, me.stops(), &its)?;
     (me.process.moved).with(&mut cx.at, |moved, _| moved.has_written(count));
@@ -499,8 +500,10 @@ where
     <S::A as Arch>::Regs: AskedRegs<Extra = <S::A as Arch>::Extra>,
 {
     let FileLen(len) = new_length(said)?;
-    let now = cx.kernel().now().wall;
-    let times = are(touches(What::File, Event::HasALength).times, now);
+    let kernel = cx.kernel();
+    let which = touches(What::File, Event::HasALength).times;
+    // Asked while this has the file's turn. So the last change has the last time.
+    let times: &SaysTimes<'_> = &|| are(which, kernel.now().wall);
     let mut refused = None;
     let done = mine.waits(cx, Until::default(), |cx, until| {
         let by = &us(&cx.me);
