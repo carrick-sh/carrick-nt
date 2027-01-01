@@ -581,14 +581,20 @@ file!(
         54 "ExitProcess",
         55 "VirtualFree",
         56 "GetLastError",
+        57 "CreateEventW",
+        58 "SetEvent",
     ],
     "jmp 21f",
     ".balign 16",
     "70: .quad 0",
+    // A thread is there, and has heard all that one hears as it begins.
+    "77: .quad 0",
     "78: .asciz \"a.dll\"",
     "79: .asciz \"b.dll\"",
-    // It never ends by itself.
+    // It says that it's there, and never ends by itself.
     "82: sub rsp, 40",
+    "mov rcx, [rip + 77b]",
+    "call qword ptr [rip + 58f]",
     "mov rcx, -2",
     "mov edx, -1",
     "call qword ptr [rip + 52f]",
@@ -602,6 +608,10 @@ file!(
     "call qword ptr [rip + 51f]",
     "add rsp, 56",
     "ret",
+    // Waits until the newest thread is there.
+    "83: mov rcx, [rip + 77b]",
+    "mov edx, -1",
+    "jmp qword ptr [rip + 52f]",
     "85: xor edx, edx",
     "xor r8d, r8d",
     "jmp qword ptr [rip + 50f]",
@@ -615,7 +625,14 @@ file!(
     "mov r8d, 0x8000",
     "jmp qword ptr [rip + 55f]",
     "21: sub rsp, 40",
+    "xor ecx, ecx",
+    "xor edx, edx",
+    "xor r8d, r8d",
+    "xor r9d, r9d",
+    "call qword ptr [rip + 57f]",
+    "mov [rip + 77b], rax",
     "call 84b",
+    "call 83b",
     "lea rcx, [rip + 78b]",
     "call 85b",
     // Room for the library's file and its place, for a thread's stack, for the data of one thread, and for more. The first three together haven't room for the data of two.
@@ -680,6 +697,8 @@ file!(
     "call 84b",
     "test rax, rax",
     "jz 24f",
+    // Otherwise it could be heard after the program has written down what was wrong.
+    "call 83b",
     "mov edi, 0x51",
     // The library's digits come behind it.
     "24: mov [rip + 70b], edi",
