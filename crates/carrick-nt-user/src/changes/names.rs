@@ -1,6 +1,7 @@
-//! What may take which name (`rename_rules.json`).
+//! What may take which name (`rename_rules.json`, `copy_rules.json`).
 //!
-//! **Asked with one mistake at a time.** For two at once the order here is ours, but where a line says it: with [`AT_ONCE`](RenameFlags::AT_ONCE) the kind comes before who has it open.
+//! **Which of two mistakes comes first** is asked for some pairs only. The [right of the handle](super::Sets::may) comes before the record, in the record the length of the name before the flags and
+//! the root, and with [`AT_ONCE`](RenameFlags::AT_ONCE) the kind before who has it open. For the others the order is ours.
 use super::{Mapped, Name, What, is_read_only};
 use crate::{Claim, Comes, Openers, may_name};
 use carrick_nt_abi::{
@@ -33,10 +34,15 @@ pub enum Begins {
 impl Renames {
     /// The new class, 65. Its flags have four bytes. The length is that of the whole record, as the program says it.
     pub fn of(length: UserLength, head: RenameHead) -> Result<Renames, NtStatus> {
-        if head.flags.has_unknown() {
-            return Err(NtStatus::STATUS_NOT_SUPPORTED);
+        let nobody_knows = Err(NtStatus::STATUS_NOT_SUPPORTED);
+        if head.flags.has_unknown() && wrong!(AFlagComesBeforeTheLength) {
+            return nobody_knows;
         }
-        Renames::with(length, head, head.flags)
+        let its = Renames::with(length, head, head.flags)?;
+        if head.flags.has_unknown() {
+            return nobody_knows;
+        }
+        Ok(its)
     }
     /// The old class, 10. It has one byte there, and that says only whether something may be replaced.
     pub fn of_the_old(length: UserLength, head: RenameHead) -> Result<Renames, NtStatus> {

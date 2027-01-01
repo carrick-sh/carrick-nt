@@ -517,7 +517,7 @@ static GOES: [(&str, &str); 1] = [(
     "  0x8: 0xc00000bb, and without that 0xc00000bb; then it's in the list",
 )];
 /// The same.
-static MISTAKES: [(&str, &str); 3] = [
+static MISTAKES: [(&str, &str); 2] = [
     (
         "  MoveFileExW: 0, and if it isn't 0",
         "  MoveFileExW: 5, and if it isn't 0",
@@ -525,10 +525,6 @@ static MISTAKES: [(&str, &str); 3] = [
     (
         "  class 10: 0x0, and if it isn't 0x0",
         "  class 10: 0xc0000022, and if it isn't 0x0",
-    ),
-    (
-        "  that flag and an odd length: 0xc0000022, 0xc000000d",
-        "  that flag and an odd length: 0xc0000022, 0xc00000bb",
     ),
 ];
 #[test]

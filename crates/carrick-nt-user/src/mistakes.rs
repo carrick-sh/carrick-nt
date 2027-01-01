@@ -643,6 +643,8 @@ carrick_wire::mistakes! {
     AnEarlierWordCounts => ["carrick-nt-user copies::a_handles_last_word_counts_as_on_windows" says "in line 5, `  at once, and by class 13 that it stays"];
     /// A file is opened so that it goes with its handle, becomes read-only meanwhile, and stays.
     AMarkHoldsAFileThatGoes => ["carrick-nt-user copies::a_handles_last_word_counts_as_on_windows" says "`  it becomes read-only meanwhile: 0, and it's not in the list (2)`"];
+    /// A new name has an odd length and a flag that nobody has, and the program hears of the flag.
+    AFlagComesBeforeTheLength => ["carrick-nt-user copies::two_mistakes_have_the_order_of_windows" says "`  that flag and an odd length: 0xc0000022, 0xc000000d`"];
     /// A handle that may only read gives its file another name.
     AnyHandleSetsAll => ["carrick-nt-user renames::names_change_as_on_windows" says "in line 585, `the handle may read: 0xc0000022"];
     /// A file is made shorter while some program has the end of it in its memory.
