@@ -21,8 +21,8 @@ use crate::{
     tables, threads, timers, turns, waits, watches,
 };
 use carrick_arch::{Access, Arch, PAGE, Pages, UserVa, VaRange};
-use carrick_kernel::{Cx, Kill, Stream, StreamEnd};
-use carrick_mem::{AccessError, MapError, Sys, TakeError, TouchError, Transfer, UserRange};
+use carrick_kernel::{Cx, Kill, NoThread, Stream, StreamEnd};
+use carrick_mem::{AccessError, MapError, NoFork, Sys, TakeError, TouchError, Transfer, UserRange};
 use carrick_nt_abi::{IoStatusBlock, NtHandle, NtServiceId, NtStatus};
 use carrick_sync::{Ended, Until};
 use carrick_wire::{
@@ -46,6 +46,25 @@ impl From<TakeError> for Early {
         match why {
             TakeError::NoMemory => NtStatus::STATUS_NO_MEMORY.into(),
             TakeError::Killed(_) => Early::Dying,
+        }
+    }
+}
+impl From<NoThread> for Early {
+    fn from(why: NoThread) -> Self {
+        match why {
+            NoThread::NoMemory => NtStatus::STATUS_NO_MEMORY.into(),
+            NoThread::TooMany => NtStatus::STATUS_QUOTA_EXCEEDED.into(),
+            NoThread::Killed(_) => Early::Dying,
+        }
+    }
+}
+impl From<NoFork> for Early {
+    fn from(why: NoFork) -> Self {
+        match why {
+            NoFork::NoMemory => NtStatus::STATUS_NO_MEMORY.into(),
+            // `CreateProcessW` says 1816 to that, as in a job that is full.
+            NoFork::TooMany => NtStatus::STATUS_QUOTA_EXCEEDED.into(),
+            NoFork::Killed(_) => Early::Dying,
         }
     }
 }
