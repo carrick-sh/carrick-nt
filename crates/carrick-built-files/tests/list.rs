@@ -1,5 +1,7 @@
 //! The list by itself: how it's written, and what a file has to do with its line.
-use carrick_built_files::{Folder, Hash, LIST, List, Made, Which, has_target, may_keep};
+use carrick_built_files::{
+    Against, Folder, Hash, LIST, List, Made, MadeOf, SUMS, Said, Which, has_target, may_keep,
+};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -12,6 +14,7 @@ const ABC: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f2001
 fn made(name: &str, bytes: &[u8]) -> Made {
     Made {
         name: name.into(),
+        said: Said::InGit,
         bytes: bytes.into(),
     }
 }
@@ -79,12 +82,21 @@ fn some_files_leave_the_other_lines_alone() {
     let two = [made("a", b"abc"), made("b", b"")];
     its.keep(&two, Which::All).expect("both");
     let other = [made("b", b"abc")];
-    assert_eq!(its.check(&other, Which::Some).expect("a list").len(), 1);
+    assert_eq!(
+        its.check(&other, Which::Some, Against::TheLastBuild)
+            .expect("a list")
+            .len(),
+        1
+    );
     assert_eq!(
         its.keep(&other, Which::Some).expect("one"),
         [format!("{ABC}  b")]
     );
-    assert_eq!(its.check(&other, Which::Some).expect("a list"), [""; 0]);
+    assert_eq!(
+        its.check(&other, Which::Some, Against::TheLastBuild)
+            .expect("a list"),
+        [""; 0]
+    );
     let list = its.list().expect("a list");
     assert_eq!(list.names().collect::<Vec<_>>(), ["a", "b"]);
 }
@@ -93,10 +105,12 @@ fn some_files_leave_the_other_lines_alone() {
 fn whatever_only_one_side_has_is_named() {
     let its = Folder::at(folder("whatever_only_one_side_has_is_named"));
     its.keep(&[made("old", b"")], Which::All).expect("one");
-    let wrong = its.check(&[made("new", b"")], Which::All).expect("a list");
+    let wrong = its
+        .check(&[made("new", b"")], Which::All, Against::TheLastBuild)
+        .expect("a list");
     assert_eq!(wrong.len(), 2, "{wrong:?}");
-    assert!(wrong[0].starts_with("new: it isn't in the list"));
-    assert!(wrong[1].starts_with("old: it's in the list"));
+    assert!(wrong[0].starts_with("new: nobody has its hash"));
+    assert!(wrong[1].starts_with("old: there is a hash"));
 }
 #[test]
 fn only_one_kind_of_machine_writes_the_list() {
@@ -114,22 +128,114 @@ fn an_old_file_is_refused() {
     let path = folder("an_old_file_is_refused");
     let its = Folder::at(&path);
     its.keep(&[made("a", b"abc")], Which::All).expect("one");
-    assert_eq!(its.read("a").expect("it's the right one"), b"abc");
+    assert_eq!(
+        its.read("a", Said::InGit).expect("it's the right one"),
+        b"abc"
+    );
     fs::write(path.join("a"), b"abd").expect("another one");
     let why = its
-        .read("a")
+        .read("a", Said::InGit)
         .expect_err("a file from another branch was read");
-    assert!(
-        why.ends_with("a isn't the file that the list means"),
-        "{why}"
-    );
+    assert!(why.ends_with("a isn't the file that is meant"), "{why}");
     // Without a line, nobody knows which one is meant.
     fs::write(path.join("b"), b"").expect("one without a line");
-    let why = its.read("b").expect_err("nobody knows it");
-    assert!(why.starts_with("b isn't in "), "{why}");
+    let why = its.read("b", Said::InGit).expect_err("nobody knows it");
+    assert!(why.starts_with("no hash at "), "{why}");
     fs::remove_file(path.join("a")).expect("it goes");
-    let why = its.read("a").expect_err("it has gone");
+    let why = its.read("a", Said::InGit).expect_err("it has gone");
     assert!(why.starts_with("no "), "{why}");
+}
+
+/// What changes with every branch has no hash in Git. It's compared with the last build, and the first one goes elsewhere, with a list of its own.
+#[test]
+fn a_library_has_no_hash_in_git() {
+    let path = folder("a_library_has_no_hash_in_git");
+    let its = Folder::at(path.join("here"));
+    fs::create_dir(path.join("here")).expect("a folder");
+    let library = |bytes: &[u8]| Made {
+        said: Said::ByTheBuild,
+        ..made("b.dll", bytes)
+    };
+    its.keep(&[made("a", b"abc"), library(b"")], Which::All)
+        .expect("both");
+    let sums = its.sums().expect("what Git has");
+    assert_eq!(
+        sums.names().collect::<Vec<_>>(),
+        ["a"],
+        "two branches would change it"
+    );
+    let other = [made("a", b"abc"), library(b"other")];
+    let check = |against| its.check(&other, Which::All, against).expect("a list");
+    assert_eq!(check(Against::Nothing), [""; 0]);
+    let wrong = check(Against::TheLastBuild);
+    assert!(
+        wrong.len() == 1 && wrong[0].starts_with("b.dll: its source makes "),
+        "{wrong:?}"
+    );
+    let there = Folder::at(path.join("there"));
+    there.get(&other).expect("they go there");
+    assert!(!path.join("there").join(SUMS).exists(), "Git has those");
+    assert_eq!(
+        there
+            .read("b.dll", Said::ByTheBuild)
+            .expect("it's from there"),
+        b"other"
+    );
+    let hash = there.hash_of("a", Said::ByTheBuild);
+    assert_eq!(hash, Ok(Hash::of(b"abc")), "the list has all of that build");
+    // Somebody takes the line along from an old branch.
+    let line = format!("{EMPTY}  b.dll\n");
+    fs::write(path.join("here").join(SUMS).join("b.dll.sha256"), line).expect("a line");
+    let wrong = its.check(&[library(b"")], Which::Some, Against::TheLastBuild);
+    assert_eq!(
+        wrong.expect("a list"),
+        ["b.dll: its hash doesn't belong into sums"]
+    );
+}
+/// A hash lies in the file of its own name, alone.
+#[test]
+fn a_hash_has_a_file_of_its_own() {
+    let path = folder("a_hash_has_a_file_of_its_own");
+    let its = Folder::at(&path);
+    its.keep(&[made("a", b"abc"), made("old", b"")], Which::All)
+        .expect("both");
+    let file = |name: &str| path.join(SUMS).join(name);
+    let text = fs::read_to_string(file("a.sha256")).expect("its hash");
+    assert_eq!(text, format!("{ABC}  a\n"));
+    its.keep(&[made("a", b"abc")], Which::All).expect("one");
+    assert!(!file("old.sha256").exists(), "nothing makes it any more");
+    for wrong in [
+        format!("{ABC}  b\n"),
+        format!("{ABC}  a\n{EMPTY}  b\n"),
+        String::new(),
+    ] {
+        fs::write(file("a.sha256"), wrong).expect("a wrong one");
+        its.read("a", Said::InGit).expect_err("that isn't its hash");
+        its.sums().expect_err("nor for all of them");
+    }
+}
+#[test]
+fn a_source_that_changes_is_named() {
+    let root = folder("a_source_that_changes_is_named");
+    let files = ["a.rs", "b.rs"].map(|name| root.join(name));
+    for file in &files {
+        fs::write(file, "as it was").expect("a source")
+    }
+    let made_of = MadeOf::now(&root, files.iter().cloned()).expect("both");
+    let again: MadeOf = made_of.to_string().parse().expect("as it was written");
+    assert_eq!(again, made_of);
+    assert_eq!(again.changed(&root), None);
+    fs::write(&files[1], "as it is").expect("a change");
+    assert_eq!(again.changed(&root).as_deref(), Some("b.rs"));
+    let none: MadeOf = "".parse().expect("no lines");
+    assert!(
+        none.changed(&root).is_some(),
+        "nobody knows from what it is"
+    );
+    MadeOf::now(&root, [PathBuf::from("/elsewhere")].into_iter()).expect_err("it isn't ours");
+    for line in ["a.rs", &format!("{ABC}  ../a.rs"), &format!("{ABC}  /a.rs")] {
+        line.parse::<MadeOf>().expect_err("no source of ours");
+    }
 }
 
 /// Nobody can have this one: Rust builds nothing for it.

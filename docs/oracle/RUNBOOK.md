@@ -41,10 +41,10 @@ a clone, after another branch, and after a change to a source:
 cargo xtask programs
 ```
 
-It also writes the hash of each into `programs/SHA256SUMS`, and nobody changes that list by hand. It does so on Linux on x86-64 only. On any other
+It also writes the hash of each program into a file in `programs/sums/`, and nobody changes those by hand. It does so on Linux on x86-64 only. On any other
 machine, take the files from GitHub, as `README.md` says.
 `cargo xtask programs --check` says whether the files are what their sources make. The capture tool
-refuses a file that isn't the one in the list, and so do all tests.
+refuses a program whose hash isn't there, and so do all tests.
 
 ---
 

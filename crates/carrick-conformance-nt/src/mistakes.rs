@@ -6,7 +6,7 @@ carrick_wire::mistakes! {
     ErrorOutputIsForgotten => ["carrick-conformance-nt error_output_counts_too" says "a line that differs was recorded"];
     /// Somebody has built a program again, and its recording is of the one before.
     ARecordOfAnotherBuild => ["carrick-conformance-nt a_recording_of_something_else_is_refused" says "a recording of another program passes"];
-    /// Somebody records a program that isn't the one in the list, and nobody can make it again.
+    /// Somebody records a program that isn't the one whose hash Git has, and nobody can make it again.
     AnythingIsRecorded => ["carrick-conformance-nt only_a_program_of_the_list_is_recorded" says "a program that nobody knows would be recorded"];
     /// A library of ours offers a function, and what it does is a guess.
     AnExportNobodyAskedFor => ["carrick-conformance-nt every_export_has_its_question" says "Beep in "];

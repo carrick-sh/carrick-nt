@@ -1,18 +1,23 @@
 //! Shared test helpers for carrick-pe-loader tests.
 
-use carrick_built_files::Folder;
+use carrick_built_files::{Folder, Said};
 use carrick_pe_loader::headers::{
     IMAGE_SCN_CNT_INITIALIZED_DATA, IMAGE_SCN_MEM_DISCARDABLE, IMAGE_SCN_MEM_READ,
 };
 use std::path::Path;
 
-/// The programs that this repository keeps, and their list.
+/// The programs and libraries of this repository.
 pub fn programs() -> Folder {
     Folder::at(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../programs"))
 }
-/// One of them, if it's the one that the list means.
+/// One of them, if it's the one that is meant.
 pub fn kept(file: &str) -> Vec<u8> {
-    let its = programs().read(file);
+    let said = if file.ends_with(".dll") {
+        Said::ByTheBuild
+    } else {
+        Said::InGit
+    };
+    let its = programs().read(file, said);
     its.unwrap_or_else(|why| panic!("{why}. `cargo xtask programs` makes it."))
 }
 pub fn get_hello_console_bytes() -> Vec<u8> {

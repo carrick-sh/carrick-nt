@@ -1,19 +1,21 @@
-//! The kept programs are what their sources make, and each has a line in the list.
+//! The kept programs are what their sources make, and each has its hash in Git.
+use carrick_built_files::Said;
 use carrick_nt_programs::{KERNEL32, Sources, TEXT_FLAGS, every_file, folder, root};
 use std::{fs::TryLockError, process::Command};
 
-/// The files in the folder are those of the list, and each has a source.
+/// Each program has its hash in Git, and no library has one. All of them are there.
 #[test]
-fn each_file_has_its_line() {
-    let list = folder().list().expect("the list");
-    let mut names: Vec<_> = every_file().map(|one| one.file).collect();
+fn each_program_has_its_hash() {
+    let sums = folder().sums().expect("the hashes");
+    let programs = every_file().filter(|one| one.said() == Said::InGit);
+    let mut names: Vec<_> = programs.map(|one| one.file).collect();
     names.sort();
-    assert_eq!(list.names().collect::<Vec<_>>(), names);
-    // Reading one compares it with its line.
+    assert_eq!(sums.names().collect::<Vec<_>>(), names);
+    // Reading one compares it with its hash.
     every_file().for_each(|one| drop(one.read()));
 }
 
-/// Git has the list and no built file, also none that a merge has brought back. `git add` leaves them out by itself.
+/// Git has the hashes and no built file, also none that a merge has brought back. `git add` leaves them out by itself.
 #[test]
 fn git_has_no_built_file() {
     let git = |words: &[&str]| {
@@ -23,11 +25,14 @@ fn git_has_no_built_file() {
         said.lines().map(str::to_owned).collect::<Vec<_>>()
     };
     assert_eq!(git(&["ls-files", "--", "*.exe", "*.dll"]), [""; 0]);
-    let kept = ["programs/LICENSE-go", "programs/SHA256SUMS"];
+    let programs = every_file().filter(|one| one.said() == Said::InGit);
+    let sums = programs.map(|one| format!("programs/sums/{}.sha256", one.file));
+    let mut kept: Vec<_> = sums.chain(["programs/LICENSE-go".into()]).collect();
+    kept.sort();
     assert_eq!(git(&["ls-files", "programs"]), kept);
-    let ours: Vec<_> = every_file()
-        .map(|one| format!("programs/{}", one.file))
-        .collect();
+    let of_the_build = ["programs/SHA256SUMS", "programs/ntdll.dll.sources"];
+    let ours = every_file().map(|one| format!("programs/{}", one.file));
+    let ours: Vec<_> = ours.chain(of_the_build.map(Into::into)).collect();
     let mut words = vec!["check-ignore", "--no-index"];
     words.extend(ours.iter().map(String::as_str));
     assert_eq!(git(&words), ours, "`.gitignore` leaves some of them in");

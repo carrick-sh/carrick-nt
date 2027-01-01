@@ -86,6 +86,28 @@ impl Package<'_> {
         let made = into.join(self.target).join(self.profile).join(file);
         fs::read(&made).map_err(|why| format!("no {}: {why}", made.display()))
     }
+    /// The sources of this file, once it's built: those that the compiler has read, and the manifests of their packages. What comes from elsewhere isn't
+    /// among them. The lock file says which version that is.
+    pub fn sources(&self, file: &str) -> Result<Vec<PathBuf>, String> {
+        let notes = self.into.join(self.target).join(self.profile).join(file);
+        let notes = notes.with_extension("d");
+        let text = fs::read_to_string(&notes);
+        let text = text.map_err(|why| format!("no {}: {why}", notes.display()))?;
+        let mut all = read_by_the_compiler(&text);
+        let manifests = all.iter().filter_map(|file| {
+            let above = file.ancestors().skip(1);
+            let mut above = above.map(|folder| folder.join("Cargo.toml"));
+            above.find(|its| its.is_file())
+        });
+        let manifests: Vec<_> = manifests.collect();
+        all.extend(manifests);
+        all.sort();
+        all.dedup();
+        if all.is_empty() {
+            return Err(format!("{} names no source", notes.display()));
+        }
+        Ok(all)
+    }
     /// Cargo always reads the config in its home, and nothing on the command line takes back what stands there. So it mustn't say anything that
     /// changes a file. An empty `rustc-workspace-wrapper` isn't the same as none: its name goes into Cargo's hashes. A plain `rustc-wrapper` doesn't,
     /// so that one may stay.
@@ -108,6 +130,19 @@ impl Package<'_> {
         }
         Ok(())
     }
+}
+/// Cargo's notes are a line as `make` has it: what was made, a colon, and what it was made of. A space in a name has a backslash before it.
+fn read_by_the_compiler(notes: &str) -> Vec<PathBuf> {
+    let mut all = Vec::new();
+    for line in notes.lines() {
+        let Some((_, files)) = line.split_once(": ") else {
+            continue;
+        };
+        let files = files.replace("\\ ", "\0");
+        let files = files.split(' ').filter(|file| !file.is_empty());
+        all.extend(files.map(|file| PathBuf::from(file.replace('\0', " "))))
+    }
+    all
 }
 fn only_what_may_come(command: &mut Command) {
     let may_come = MAY_COME.iter();
@@ -170,8 +205,14 @@ fn channel(file: &Path) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::says;
+    use super::{read_by_the_compiler, says};
+    use std::path::Path;
 
+    #[test]
+    fn a_name_in_cargos_notes_may_have_a_space() {
+        let all = read_by_the_compiler("/to/a.dll: /one/src/lib.rs /my\\ own/b.rs\n\n/c.rs:\n");
+        assert_eq!(all, ["/one/src/lib.rs", "/my own/b.rs"].map(Path::new));
+    }
     #[test]
     fn a_config_that_can_change_a_file_is_found() {
         const TARGET: &str = "some-target";

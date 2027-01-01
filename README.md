@@ -47,14 +47,15 @@ such as the network, another program or a file that changes. Any other program f
 cargo xtask programs
 ```
 
-This makes our own programs and libraries in `programs/`. Git has only their hashes, in `programs/SHA256SUMS`, and every build gives the same bytes.
+This makes our own programs and libraries in `programs/`. Git has only the hash of each program, in `programs/sums/`, and every build gives the same bytes. Of our libraries
+Git has nothing: they are what the sources make, and beside each is a list of those sources (`kernel32.dll.sources`).
 It needs Linux on x86-64, and the internet the first time. It takes a minute or two, and seconds from then on.
 
-- **Run it after a clone, after you change the branch or take in `main`, and after you change a source.** A test or a build that finds a file missing, or one
-  from another branch, stops and names this command. Until then `carrick-nt` doesn't compile, and an editor shows the same error.
-- **Commit `programs/SHA256SUMS` if it has changed,** together with the source. If two branches have changed it, take either side and run the command.
+- **Run it after a clone, after you change the branch or take in `main`, and after you change a source.** A test or a build that finds a file missing, one
+  from another branch, or a library older than its sources, stops and names this command. Until then `carrick-nt` doesn't compile, and an editor shows the same error.
+- **Commit what has changed in `programs/sums/`,** together with the source of that program. A library has no hash there, so a change of one adds nothing.
 - **On any other machine** some files may come out otherwise, so the command writes nothing there. Take what GitHub has built for `main`, and compare
-  it with the list. `RUN` is the number of a run of `checks` with the same list. GitHub keeps the files for 90 days:
+  it with the list that comes along. `RUN` is the number of a run of `checks` of the very commit that you have, because the build compares the sources. GitHub keeps the files for 90 days:
   ```bash
   gh run download RUN --repo carrick-sh/carrick-nt --name programs --dir programs
   (cd programs && sha256sum --check --strict --quiet SHA256SUMS) # on a Mac: shasum -a 256 --check SHA256SUMS
@@ -70,7 +71,7 @@ Before a push: `cargo xtask programs --check`, `cargo test --workspace --locked 
 - Dependencies point one way, NT -> Carrick. Nothing in `carrick` names this
   repository. Carrick keeps the neutral core, and each personality is a crate beside it.
 - `programs/` is for our own Windows programs and our own `ntdll.dll`,
-  `kernel32.dll`, `kernelbase.dll`, `bcryptprimitives.dll`, `ws2_32.dll`, `user32.dll`, `advapi32.dll`, `winmm.dll`, `iphlpapi.dll`, `crypt32.dll` and `dbghelp.dll`. `cargo xtask programs` makes them and their list, `programs/SHA256SUMS`, which has the hash of each.
+  `kernel32.dll`, `kernelbase.dll`, `bcryptprimitives.dll`, `ws2_32.dll`, `user32.dll`, `advapi32.dll`, `winmm.dll`, `iphlpapi.dll`, `crypt32.dll` and `dbghelp.dll`. `cargo xtask programs` makes them, and writes the hash of each into `programs/SHA256SUMS`, which isn't in Git.
   `cargo xtask programs --check` says whether they are still what their sources make, and changes nothing. No file of Microsoft's is here.
   `go_prints_a_line.exe` and `shelf_tests.exe` are Go programs of ours. The second one is a small library with its tests. `cargo xtask programs` builds them too,
   with one version of Go (`scripts/build-go-programs.sh`).
