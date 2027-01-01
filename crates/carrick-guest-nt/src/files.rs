@@ -210,6 +210,8 @@ struct OneName {
     len: usize,
     /// Something was behind it, if only a backslash.
     goes_on: bool,
+    /// Nothing is behind that backslash.
+    is_last: bool,
 }
 impl OneName {
     /// `None` if it's longer than any name of ours.
@@ -251,6 +253,7 @@ impl Path {
             }
             name.len = name.len.saturating_add(1)
         }
+        name.is_last = self.used == self.there && self.rest.is_empty();
         Ok(())
     }
 }
@@ -359,7 +362,8 @@ where
         Some(units) => inside(cx, mine, &here.node, units, &mut here.looked)?,
         None => None,
     };
-    let not_there = if name.goes_on && !wrong!(AnyMissingNameIsTheLast) {
+    let is_last = name.is_last && !wrong!(ABackslashIsAnotherName);
+    let not_there = if !is_last && !wrong!(AnyMissingNameIsTheLast) {
         NtStatus::STATUS_OBJECT_PATH_NOT_FOUND
     } else {
         NtStatus::STATUS_OBJECT_NAME_NOT_FOUND
@@ -414,6 +418,7 @@ where
         units: [0; Name::LONGEST],
         len: 0,
         goes_on: true,
+        is_last: false,
     };
     while name.goes_on {
         path.next_name(cx, &mut name)?;

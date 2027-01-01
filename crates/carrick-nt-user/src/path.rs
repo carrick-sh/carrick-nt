@@ -85,11 +85,12 @@ pub struct WholePath<'p> {
     said: &'p [u16],
 }
 impl<'p> WholePath<'p> {
-    /// `folder` is the current one: what is behind `C:\`, without a backslash at its end. `None` if the program has said nothing.
+    /// `folder` is the current one: what is behind `C:\`, without a backslash at its end. `None` if the program has said nothing, and blanks are nothing (`memory_limits.json`).
     ///
     /// Bare: paths in UTF-16.
     pub fn of(said: &'p [u16], folder: &'p [u16]) -> Option<WholePath<'p>> {
-        if said.is_empty() {
+        let is_nothing = |its: &[u16]| its.iter().all(|unit| *unit == SPACE);
+        if said.is_empty() || (is_nothing(said) && !wrong!(ABlankIsAName)) {
             return None;
         }
         let none: &[u16] = &[];

@@ -228,6 +228,8 @@ carrick_wire::mistakes! {
     AnyNameIsAName => ["carrick-nt-user a_path_has_a_place_or_an_error" says "no file can be called"];
     /// A program names a space as the folder for a new one, and that one begins in the folder of its maker.
     ASpaceIsAFolder => ["carrick-nt-user a_space_names_no_folder" says "nobody has named one"];
+    /// A name of nothing but blanks is the folder that the program is in.
+    ABlankIsAName => ["carrick-nt-user a_whole_path_has_no_points" says "blanks are no name"];
     /// `..` doesn't take back the name before it.
     TwoPointsAreSkipped => ["carrick-nt-user a_whole_path_has_no_points" says "the whole path of"];
     /// A program asks for `hello.txt.`, and it's another file than `hello.txt`.

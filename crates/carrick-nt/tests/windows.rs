@@ -2030,6 +2030,14 @@ fn nobody_commits_more_than_there_is_as_on_windows() {
         says_so_with(&MEMORY_LIMITS, "m", theirs)
     })
 }
+/// Names of nothing but blanks and points, and blanks behind a name.
+#[test]
+fn a_name_of_blanks_is_no_name_as_on_windows() {
+    alone(|| {
+        let theirs = part_of("memory_limits", &ABOUT_MEMORY_LIMITS, "n");
+        says_so_with(&MEMORY_LIMITS, "n", theirs.into_bytes())
+    })
+}
 /// The same in UTF-16.
 #[test]
 fn a_program_reads_the_machines_name_as_on_windows() {
