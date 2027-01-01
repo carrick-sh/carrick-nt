@@ -6,9 +6,10 @@ mod common;
 mod ours;
 use carrick::Machine;
 use carrick_nt::{Folder, Parameters, Program};
-use carrick_wire::bytes_of;
+use carrick_wire::{Cursor, bytes_of};
 use common::*;
 use ours::*;
+use std::iter;
 
 const RECORDED: &str = include_str!("../../../tests/oracle/receipts/folder_changes.json");
 
@@ -131,18 +132,11 @@ fn answers(all: &[Asked<'_>]) -> Vec<Answer> {
     assert_eq!(output.end, DONE, "how the program ends");
     nothing_is_left(machine);
     let said = output.stdout.bytes.chunks(128).map(|its| {
-        let units: Vec<u16> = its
-            .chunks(2)
-            .map(|unit| u16::from_le_bytes([unit[0], unit[1]]))
-            .collect();
-        let [low, high, error, above, place @ ..] = units.as_slice() else {
-            panic!("a short answer")
-        };
-        let both = |low: u16, high: u16| u32::from(low) | u32::from(high) << 16;
+        let mut its = Cursor::new(its);
         Answer {
-            says: both(*low, *high),
-            error: both(*error, *above),
-            place: place.to_vec(),
+            says: its.take().expect("what the call says"),
+            error: its.take().expect("the last error"),
+            place: iter::from_fn(|| its.take()).collect(),
         }
     });
     let said: Vec<_> = said.collect();
