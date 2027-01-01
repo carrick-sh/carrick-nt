@@ -412,10 +412,12 @@ impl DeleteFlags {
     pub const GOES: DeleteFlags = DeleteFlags(1);
     /// `FILE_DISPOSITION_POSIX_SEMANTICS`: its name goes with this handle, whoever else has it open.
     pub const AT_ONCE: DeleteFlags = DeleteFlags(2);
+    /// `FILE_DISPOSITION_ON_CLOSE`.
+    pub const ON_CLOSE: DeleteFlags = DeleteFlags(8);
     /// `FILE_DISPOSITION_IGNORE_READONLY_ATTRIBUTE`.
     pub const EVEN_READ_ONLY: DeleteFlags = DeleteFlags(0x10);
-    /// Those that we take. `FILE_DISPOSITION_FORCE_IMAGE_SECTION_CHECK` changes nothing here.
-    const KNOWN: DeleteFlags = DeleteFlags(0x17);
+    /// Those that Windows takes. `FILE_DISPOSITION_FORCE_IMAGE_SECTION_CHECK` changes nothing here.
+    const KNOWN: DeleteFlags = DeleteFlags(0x1f);
 }
 macro_rules! flags {
     ($($name:ident),*) => {$(

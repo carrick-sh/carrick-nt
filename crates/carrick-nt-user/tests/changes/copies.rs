@@ -511,11 +511,6 @@ static OPENS: [(&str, &str); 2] = [
         "  hidden: 0; one is 0 bytes, marks 0x20, 1 names, written now",
     ),
 ];
-/// The same.
-static GOES: [(&str, &str); 1] = [(
-    "  0x8: 0xc00000bb, and without that 0x0; then it's in the list",
-    "  0x8: 0xc00000bb, and without that 0xc00000bb; then it's in the list",
-)];
 #[test]
 fn what_others_have_open_counts_as_on_windows() {
     let mut out = Said::default();
@@ -537,10 +532,7 @@ fn a_handles_last_word_counts_as_on_windows() {
     goes(&mut out);
     out.is_what_these_say(
         &part("at once, and closed", "one file replaces"),
-        &But {
-            differs: &GOES,
-            ..But::default()
-        },
+        &But::default(),
     )
 }
 #[test]

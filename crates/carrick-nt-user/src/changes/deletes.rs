@@ -30,9 +30,9 @@ impl Name {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Deletes(DeleteFlags);
 impl Deletes {
-    /// The new class, 64. For the flags that we don't take nobody has asked Windows. `FILE_DISPOSITION_ON_CLOSE` is one of them.
+    /// The new class, 64. `FILE_DISPOSITION_ON_CLOSE` is refused beside a delete, and says nothing without one.
     pub fn of(flags: DeleteFlags) -> Result<Deletes, NtStatus> {
-        if flags.has_unknown() {
+        if flags.has_unknown() || flags.has(DeleteFlags::GOES.with(DeleteFlags::ON_CLOSE)) {
             return Err(NtStatus::STATUS_NOT_SUPPORTED);
         }
         Ok(Deletes(flags))
