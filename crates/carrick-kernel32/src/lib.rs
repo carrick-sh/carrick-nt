@@ -40,7 +40,7 @@ use carrick_nt_abi::{
 };
 use carrick_nt_user::{guarantee, Change, ControlHandlers, ErrorMode, SecurityAttributes, Slots};
 use core::panic::PanicInfo;
-use files::{read_from, Overlapped};
+use files::{read_from, write_to, Overlapped};
 
 // The compiler makes what the linker needs for this by itself.
 #[link(name = "ntdll", kind = "raw-dylib")]
@@ -310,6 +310,15 @@ pub unsafe extern "system" fn WriteFile(
         return pipes::goes_on(
             h_file,
             pipes::Does::Writes(lp_buffer),
+            n_number_of_bytes_to_write,
+            lp_number_of_bytes_written,
+            lp_overlapped.cast(),
+        );
+    }
+    if !lp_overlapped.is_null() {
+        return write_to(
+            h_file,
+            lp_buffer,
             n_number_of_bytes_to_write,
             lp_number_of_bytes_written,
             lp_overlapped.cast(),

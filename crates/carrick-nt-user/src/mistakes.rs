@@ -746,9 +746,9 @@ carrick_wire::mistakes! {
     /// `CREATE_ALWAYS` takes the mark away from a hidden file that the program doesn't know to be one.
     AHiddenFileIsWrittenOver => ["carrick-nt-user a_mark_has_to_be_said_again" says "a hidden file, read-only"];
     /// New files come everywhere, and not only in the folder in memory.
-    NewNamesComeAnywhere => ["carrick-nt-user nobody_changes_a_file_yet" says "a new one"];
+    NewNamesComeAnywhere => ["carrick-nt-user a_file_changes_only_in_the_folder_in_memory" says "a new one"];
     /// Nobody can change a file yet, and a program gets a handle to write to one.
-    AHandleMayChangeAFile => ["carrick-nt-user nobody_changes_a_file_yet" says "it may change something"];
+    AHandleMayChangeAFile => ["carrick-nt-user a_file_changes_only_in_the_folder_in_memory" says "it may change something"];
     /// A program wants a file for itself, and our `kernel32` tells nobody.
     NobodyHearsOfShares => ["carrick-nt-user a_file_is_shared_as_the_program_says" says "shared with nobody"];
     /// A name with a star is looked for, and the program hears that it isn't there.

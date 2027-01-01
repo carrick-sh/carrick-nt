@@ -56,6 +56,7 @@ pub mod mistakes;
 
 pub use carrick_guest_nt::NT;
 pub use carrick_nt_abi::{BadName, MachineName};
+pub use carrick_nt_payload::Room;
 pub use carrick_pe_loader::Limit;
 pub use carrick_pe_loader::gaps::{IfMissing, MissingFunction};
 pub use folder::{BadPath, Folder};

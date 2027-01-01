@@ -1,4 +1,5 @@
 use super::*;
+use std::num::NonZeroU32;
 
 #[test]
 fn a_name_is_there_once() {
@@ -41,11 +42,14 @@ fn a_name_is_one_for_windows() {
 }
 #[test]
 fn the_folder_in_memory_begins_empty() {
-    let most = NonZeroU32::MIN;
+    let room = Room {
+        files: NonZeroU32::MIN,
+        bytes: 0,
+    };
     for there in ["t/a", "T"] {
         let mut files = Folder::default();
         files.file(there, b"".as_slice()).expect("a name");
-        let end = files.in_memory(most);
+        let end = files.in_memory(room);
         assert_eq!(
             end,
             Err(BadPath::Twice("t".into())),
@@ -53,7 +57,7 @@ fn the_folder_in_memory_begins_empty() {
         );
     }
     let mut files = Folder::default();
-    assert_eq!(files.in_memory(most), Ok(()));
+    assert_eq!(files.in_memory(room), Ok(()));
     let into = [
         files.file("t/a", b"".as_slice()),
         files.folder(r"T\a\b"),

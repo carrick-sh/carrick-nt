@@ -22,8 +22,8 @@ use crate::{
     tables, threads, timers, turns, waits, watches,
 };
 use carrick_arch::{Access, Arch, PAGE, Pages, UserVa, VaRange};
-use carrick_kernel::{Cx, Kill, Stream, StreamEnd};
-use carrick_mem::{AccessError, MapError, Sys, TakeError, TouchError, Transfer, UserRange};
+use carrick_kernel::{Cx, Kill, NoThread, Stream, StreamEnd};
+use carrick_mem::{AccessError, MapError, NoFork, Sys, TakeError, TouchError, Transfer, UserRange};
 use carrick_nt_abi::{IoStatusBlock, NtHandle, NtServiceId, NtStatus};
 use carrick_sync::{Ended, Until};
 use carrick_wire::{
@@ -47,6 +47,25 @@ impl From<TakeError> for Early {
         match why {
             TakeError::NoMemory => NtStatus::STATUS_NO_MEMORY.into(),
             TakeError::Killed(_) => Early::Dying,
+        }
+    }
+}
+impl From<NoThread> for Early {
+    fn from(why: NoThread) -> Self {
+        match why {
+            NoThread::NoMemory => NtStatus::STATUS_NO_MEMORY.into(),
+            NoThread::TooMany => NtStatus::STATUS_QUOTA_EXCEEDED.into(),
+            NoThread::Killed(_) => Early::Dying,
+        }
+    }
+}
+impl From<NoFork> for Early {
+    fn from(why: NoFork) -> Self {
+        match why {
+            NoFork::NoMemory => NtStatus::STATUS_NO_MEMORY.into(),
+            // `CreateProcessW` says 1816 to that, as in a job that is full.
+            NoFork::TooMany => NtStatus::STATUS_QUOTA_EXCEEDED.into(),
+            NoFork::Killed(_) => Early::Dying,
         }
     }
 }
@@ -342,12 +361,18 @@ where
         offset,
         ..
     } = what;
-    if offset != 0 {
-        return Err(Early::Unwritten);
-    }
     let [handle, ..] = call.first;
     let handle = NtHandle::from_raw(handle);
-    let out = me.process.writable(&mut cx.at, handle)?;
+    let out = match me.process.writable(&mut cx.at, handle)? {
+        Writable::File(file) => return files::write(cx, me, &file, what),
+        out @ (Writable::Output(_) | Writable::Pipe(_)) => {
+            // These have no places, so it means nothing what the call says of one. But it has to say it in a place that is there.
+            if offset != 0 {
+                files::said_place(cx, offset)?;
+            }
+            out
+        }
+    };
     let nowhere = NtStatus::STATUS_ACCESS_VIOLATION;
     let to = if wrong!(StatusBlockCheckedLate) {
         range(block, size_of::<StatusBlock>()).ok_or(nowhere)?
@@ -367,7 +392,7 @@ where
     if len > 0 {
         let is_broken = match &out {
             Writable::Output(Some(out)) => out.look(&mut cx.at).broken,
-            Writable::Output(None) => false,
+            Writable::Output(None) | Writable::File(_) => false,
             Writable::Pipe(end) => end.is_broken(&mut cx.at),
         };
         if is_broken {
@@ -380,7 +405,7 @@ where
             send_all(cx, me.stops(), out, data)
         })?,
         // Nobody wants it, and all of it has gone.
-        Writable::Output(None) => {}
+        Writable::Output(None) | Writable::File(_) => {}
         Writable::Pipe(end) => is_at(cx, me, Where::Writes(end.clone()), |cx| {
             pipes::write(cx, me, end, handle, data)
         })?,
@@ -680,6 +705,8 @@ pub(crate) fn not_copied<S: Sys>(cx: &mut Cx<'_, S>, why: AccessError) -> Early 
 fn not_touched<S: Sys>(cx: &mut Cx<'_, S>, why: TouchError) -> Early {
     match why {
         TouchError::Fault(_) | TouchError::PastTheEnd => NtStatus::STATUS_ACCESS_VIOLATION.into(),
+        // Only a mapped file that grows by being touched can say so, and nobody here can map one yet.
+        TouchError::NoRoom => NtStatus::STATUS_DISK_FULL.into(),
         TouchError::Killed(_) => Early::Dying,
         TouchError::NoMemory => out_of_memory(cx),
     }

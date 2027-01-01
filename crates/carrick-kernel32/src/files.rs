@@ -1,9 +1,9 @@
-//! Files, and the folder in which a program is. All files lie on the drive `C:`. New ones come only in the folder in memory, `C:\t`, and nobody can write to any.
+//! Files, and the folder in which a program is. All files lie on the drive `C:`. New ones come only in the folder in memory, `C:\t`, and only files there can be written to.
 //!
 //! What a path means and what a program wants of a file is in `carrick-nt-user`, where it can be tested. Here are the calls.
 use crate::{
-    gives, marked, pipes::open_pipe, process, says, taken, text, NtReadFile, ResetEvent, SetEvent,
-    SetLastError, WaitForSingleObject,
+    gives, marked, pipes::open_pipe, process, says, taken, text, NtReadFile, NtWriteFile,
+    ResetEvent, SetEvent, SetLastError, WaitForSingleObject,
 };
 use carrick_nt_abi::{
     file::{FOLDER, READ_ONLY},
@@ -282,7 +282,7 @@ unsafe fn device_by_name(name: *const u16, wants: Wants) -> Option<Result<u32, W
     its.ok().flatten()
 }
 
-/// Opens a file to read it, or comes to a pipe. Nobody can write to one yet, and a new one comes only in the folder in memory. Whoever wants more hears `ERROR_ACCESS_DENIED`.
+/// Opens a file, or comes to a pipe. Only in the folder in memory can a file be new, and be written to. Whoever wants more hears `ERROR_ACCESS_DENIED`.
 /// `NUL` takes everything.
 ///
 /// Whoever shares a file with nobody has it alone, also among those who only read. The folder of a `FindFirstFileW` and the file of a library count too.
@@ -418,23 +418,21 @@ impl StatusBlock for Theirs {
 pub(crate) unsafe fn count_at(block: *const IoStatusBlock) -> u32 {
     is_over(&Theirs(block)).map_or(0, |its| its.information as u32)
 }
-/// A read that says from where. It's done when it comes back, also for a file that needn't wait: the bytes are all there.
-pub(crate) unsafe fn read_from(
-    file: NtHandle,
-    buffer: *mut u8,
-    len: u32,
-    count: *mut u32,
+/// A call for a file with an `OVERLAPPED`. It's done when it comes back, also for a file that needn't wait.
+///
+/// `does` gets where its status goes, and where the place in the file is. After a no the status says `left`, or the answer itself if that is `None`.
+unsafe fn at_once(
     at: *mut Overlapped,
-) -> i32 {
-    let none = GuestVa::NULL;
+    count: *mut u32,
+    left: Option<NtStatus>,
+    does: impl FnOnce(*mut IoStatusBlock, GuestVa) -> NtStatus,
+) -> NtStatus {
     let from = GuestVa::new(&raw const (*at).from as u64);
-    let nobody = NtHandle::NULL;
-    let key = core::ptr::null();
     let block = &raw mut (*at).block;
-    let status = NtReadFile(file, nobody, none, none, block, buffer, len, from, key);
+    let status = does(block, from);
     if status != NtStatus::STATUS_SUCCESS {
         let is = IoStatusBlock {
-            status,
+            status: left.unwrap_or(status),
             ..IoStatusBlock::default()
         };
         gives(block, is)
@@ -442,14 +440,49 @@ pub(crate) unsafe fn read_from(
     if !count.is_null() {
         gives(count, count_at(block))
     }
-    // "The low-order bit" only says that no port wants to hear of it.
+    status
+}
+/// "The low-order bit" only says that no port wants to hear of it.
+unsafe fn tells_its_event(at: *const Overlapped) {
     let event = NtHandle::from_raw(taken(&raw const (*at).event).as_u64() & !1);
-    let is_begun = matches!(
+    if !event.is_null() {
+        SetEvent(event);
+    }
+}
+/// A read that says from where.
+pub(crate) unsafe fn read_from(
+    file: NtHandle,
+    buffer: *mut u8,
+    len: u32,
+    count: *mut u32,
+    at: *mut Overlapped,
+) -> i32 {
+    let (none, nobody, key) = (GuestVa::NULL, NtHandle::NULL, core::ptr::null());
+    let status = at_once(at, count, None, |block, from| {
+        NtReadFile(file, nobody, none, none, block, buffer, len, from, key)
+    });
+    if matches!(
         status,
         NtStatus::STATUS_SUCCESS | NtStatus::STATUS_END_OF_FILE
-    );
-    if is_begun && !event.is_null() {
-        SetEvent(event);
+    ) {
+        tells_its_event(at)
+    }
+    says(status)
+}
+/// A write that says where to. If nothing is written, the status stays "pending", as it is on Windows for a file that waits (`write_rules.json`).
+pub(crate) unsafe fn write_to(
+    file: NtHandle,
+    buffer: *const u8,
+    len: u32,
+    count: *mut u32,
+    at: *mut Overlapped,
+) -> i32 {
+    let (none, nobody, key) = (GuestVa::NULL, NtHandle::NULL, core::ptr::null());
+    let status = at_once(at, count, Some(NtStatus::STATUS_PENDING), |block, to| {
+        NtWriteFile(file, nobody, none, none, block, buffer, len, to, key)
+    });
+    if status == NtStatus::STATUS_SUCCESS {
+        tells_its_event(at)
     }
     says(status)
 }
@@ -530,6 +563,13 @@ pub unsafe extern "system" fn SetFilePointerEx(
         gives(to, now)
     }
     yes(moved)
+}
+/// Where a handle is in its file.
+///
+/// Bare: a count of bytes.
+pub(crate) unsafe fn place_of(file: NtHandle) -> Result<u64, Win32Error> {
+    let mut now = 0;
+    done(carrick_move_in_file(file, 0, 1, &mut now)).map(|()| now)
 }
 /// Citations:
 /// - Microsoft Learn: GetFileSizeEx function
@@ -1119,8 +1159,8 @@ pub unsafe extern "system" fn SetFileAttributesW(name: *const u16, wanted: u32) 
         _ => yes(Err(no_change(name))),
     }
 }
-/// For a pipe: comes back once the other side has read all that is in it. If that side has gone and hasn't, the last error is 109. Nobody has written to a file, so nothing waits
-/// there. "The file handle must have the GENERIC_WRITE access right", and none has.
+/// For a pipe: comes back once the other side has read all that is in it. If that side has gone and hasn't, the last error is 109. What is written to a file is in it at once, so nothing waits
+/// there. "The file handle must have the GENERIC_WRITE access right", and for a file the right to append is enough (`write_rules.json`).
 ///
 /// Who calls it: libuv, when a program ends its side of a pipe (`pipe_shutdown_thread_proc` in `deps/uv/src/win/pipe.c` in Node v26.15.1).
 ///

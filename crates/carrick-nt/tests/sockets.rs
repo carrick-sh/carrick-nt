@@ -225,6 +225,12 @@ fn what_sockets_refuse() {
                 no_socket,
                 "a socket is no event",
             ),
+            (waits_for(FIRST), no_socket, "nobody waits for a socket"),
+            (
+                asks(Of::TellsHandle, [FIRST]),
+                no_socket,
+                "a socket is no file",
+            ),
             (address_of(FIRST), INVALID, "the address of a new one"),
             (listens(), INVALID, "a new one listens"),
             (
@@ -318,7 +324,7 @@ fn what_sockets_refuse() {
         expect(&its, &all.map(|(_, status, what)| (status, what)));
         let both = SocketOptions::TOGETHER.and(SocketOptions::NEVER_WAITS);
         assert_eq!(
-            its.more[25][0],
+            its.more[27][0],
             u64::from(both.as_u32()),
             "what it remembers"
         );

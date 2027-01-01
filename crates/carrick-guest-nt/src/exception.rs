@@ -59,6 +59,12 @@ impl From<Trouble> for Exception {
                 let arguments = [Some(kind_of(access)), Some(va.get()), why];
                 (Is::STATUS_IN_PAGE_ERROR, arguments, at)
             }
+            // A mapped file that grows by being touched. Nobody here can map one yet, so nobody has asked Windows.
+            Trouble::NoRoom { va, access, .. } => {
+                let why = Some(Is::STATUS_DISK_FULL.as_u32().into());
+                let arguments = [Some(kind_of(access)), Some(va.get()), why];
+                (Is::STATUS_IN_PAGE_ERROR, arguments, at)
+            }
             Trouble::Cpu(UserFault::OutOfReach { va, access }, _) => {
                 (Is::STATUS_ACCESS_VIOLATION, touched(va, access), at)
             }

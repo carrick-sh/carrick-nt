@@ -549,7 +549,7 @@ where
         number: facts.number,
         extended_len: 0,
         rights: rights_of(its),
-        place: file.place(&mut cx.at),
+        place: file.place(cx, me.stops())?,
         mode: mode_of(its),
         aligned: 0,
         name_len: path.letters().saturating_mul(2),

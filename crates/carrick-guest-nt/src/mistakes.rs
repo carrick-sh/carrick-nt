@@ -336,6 +336,10 @@ carrick_wire::mistakes! {
     ALongReadIsOneStep => ["carrick-guest-nt files::tests::a_long_read_can_be_left" says "all bytes have come, and nobody wants them"];
     /// A read looks where it begins, and moves that place only afterwards. Another thread gets the same bytes meanwhile.
     APlaceIsReadAndThenMoved => ["carrick-nt two_threads_read_one_file" says "some bytes came twice, or never"];
+    /// How long a file is when somebody opens it, it stays for this handle. What others write behind that never comes.
+    AFileStaysAsLongAsItWas => ["carrick-guest-nt files::made::tests::a_read_finds_what_is_there_by_then" says "somebody has written since it was opened"];
+    /// A file gets shorter in the middle of a read, and the program hears that all has come.
+    AShortReadIsAWholeOne => ["carrick-guest-nt files::made::tests::a_read_finds_what_is_there_by_then" says "somebody has made it shorter meanwhile"];
     /// A read finds out only as it copies that the program has no place for the bytes. They're lost for the next one.
     AWrongBufferTakesBytes => ["carrick-nt a_wrong_read_moves_nothing" says "the first two"];
     /// A folder on the way isn't there, and the program hears that the file isn't.
@@ -726,6 +730,20 @@ carrick_wire::mistakes! {
     AFolderGoesWithoutAThread => ["carrick-nt nobody_comes_between_a_new_file_and_its_maker" says "no thread is behind it"];
     /// Nobody counts the files in a folder in memory.
     AFolderInMemoryHasNoEnd => ["carrick-nt a_full_folder_takes_no_more" says "one more"];
+    /// Nobody counts the bytes in a folder in memory.
+    BytesInMemoryHaveNoEnd => ["carrick-nt a_full_disk_takes_what_has_room" says "two of three pages"];
+    /// A handle stays where it is, however much it writes.
+    AWriteMovesNoHandle => ["carrick-nt what_is_written_is_there" says "all of it"];
+    /// A program hears of its end as it gives a page to its write. What came before is in the file, and the handle stays before that. So whoever else has it writes over those bytes.
+    WhoeverEndsMovesNoHandle => ["carrick-guest-nt files::made::tests::a_write_that_ends_at_its_own_bytes_leaves_the_place_behind_them" says "two pages were in, and this one is behind them"];
+    /// Nobody looks at a program's bytes before a write. Those that are there go in.
+    AWriteTakesWhatIsThere => ["carrick-nt half_a_buffer_changes_no_file" says "as before"];
+    /// A program opens a file to read it, and empties it with that. It counts as a reader meanwhile, so nobody hears that somebody writes.
+    WhoeverEmptiesOnlyReads => ["carrick-nt who_empties_a_file_writes_to_it" says "and shares no writing"];
+    /// A program ends before the file is empty that it has opened for that. The file counts as open for good.
+    AFileThatStaysFullStaysOpen => ["carrick-guest-nt files::made::tests::a_file_that_isnt_emptied_is_closed" says "nobody has it open any more"];
+    /// A write looks where the handle is, writes, and moves the handle after that. Another thread writes to the same place meanwhile.
+    APlaceIsReadAndThenWritten => ["carrick-nt files_are_written_as_on_windows_by_two_cpus" says "isn't as on Windows"];
     /// A new file has none of the marks that its maker says.
     ANewFileForgetsItsMarks => ["carrick-nt a_new_file_has_the_marks_that_somebody_says" says "read-only"];
     /// A new file is there, and its maker has it open only in a hold after that.

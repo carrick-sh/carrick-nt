@@ -10,7 +10,11 @@ use carrick_wire::bytes_of;
 pub const RECORDED: &str = include_str!("../../../../tests/oracle/receipts/open_rules.json");
 /// All lines of the program, as it has written them.
 pub fn lines() -> Vec<String> {
-    let (_, from) = RECORDED
+    lines_of(RECORDED)
+}
+/// The same for any recording.
+fn lines_of(recorded: &str) -> Vec<String> {
+    let (_, from) = recorded
         .split_once("\"stdout_raw\": \"")
         .expect("it says something");
     let (its, _) = from.split_once("\",\n").expect("it ends");
@@ -29,7 +33,10 @@ pub fn windows_says(question: &str) -> String {
 }
 /// Those below this line that begin with two spaces.
 pub fn below(head: &str) -> Vec<String> {
-    let all = lines();
+    below_of(RECORDED, head)
+}
+pub fn below_of(recorded: &str, head: &str) -> Vec<String> {
+    let all = lines_of(recorded);
     let at = all.iter().position(|line| line == head);
     let at = at.unwrap_or_else(|| panic!("nobody says `{head}`"));
     let its = all[at + 1..]

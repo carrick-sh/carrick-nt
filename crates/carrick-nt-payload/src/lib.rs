@@ -38,7 +38,7 @@ pub const PROGRAM: &str = "program";
 pub const CLOCK: u64 = 0x7ffe_0000;
 /// Where a program finds the files that somebody has given it. It's a folder of the image, so nobody can get out of it to [`PROGRAM`].
 pub const DRIVE: &str = "c";
-/// The folder of the drive in which a program can make files and folders: `C:\t`. In the image it's an empty folder whose [`Kept::most`] is there, and the kernel puts one in memory in its
+/// The folder of the drive in which a program can make files and folders: `C:\t`. In the image it's an empty folder whose [`Kept::room`] is there, and the kernel puts one in memory in its
 /// place.
 pub const IN_MEMORY: &str = "t";
 
@@ -48,11 +48,21 @@ record! {
     /// Bare: as there, and 0 for nothing.
     struct Words {
         marks: u32,
-        most: u32,
-        /// Always 0, so that they can mean something one day.
+        files: u32,
+        bytes: u64,
+        /// Always 0, so that it can mean something one day.
         nothing: u64,
-        nothing_either: u64,
     }
+}
+/// How much there can be in the folder in memory. Whoever starts a program says it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Room {
+    /// Bare: a count of files and folders.
+    pub files: NonZeroU32,
+    /// The bytes of all files together, in whole pages of 4,096. Each file that has a byte takes at least one, and a long one takes some more for the list of its pages.
+    ///
+    /// Bare: a count of bytes.
+    pub bytes: u64,
 }
 /// What we keep at a file or a folder, beside all that the core knows of it. A file of an image has nothing.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -61,26 +71,29 @@ pub struct Kept {
     ///
     /// Bare: bits, as a program reads them.
     pub marks: u32,
-    /// So many files and folders can be made in the folder that comes in the place of this one. `None` if none comes.
-    ///
-    /// Bare: a count of files and folders.
-    pub most: Option<NonZeroU32>,
+    /// How much there can be in the folder that comes in the place of this one. `None` if none comes.
+    pub room: Option<Room>,
 }
 impl Kept {
     /// Somebody else may have written them, and any bytes mean something here.
     pub fn of(bytes: &OwnerBytes) -> Kept {
-        let Words { marks, most, .. } = bytes.read();
-        let most = NonZeroU32::new(most);
-        Kept { marks, most }
+        let Words {
+            marks,
+            files,
+            bytes,
+            ..
+        } = bytes.read();
+        let room = NonZeroU32::new(files).map(|files| Room { files, bytes });
+        Kept { marks, room }
     }
 }
 impl From<Kept> for OwnerBytes {
     fn from(its: Kept) -> OwnerBytes {
         OwnerBytes::of(&Words {
             marks: its.marks,
-            most: its.most.map_or(0, NonZeroU32::get),
+            files: its.room.map_or(0, |room| room.files.get()),
+            bytes: its.room.map_or(0, |room| room.bytes),
             nothing: 0,
-            nothing_either: 0,
         })
     }
 }

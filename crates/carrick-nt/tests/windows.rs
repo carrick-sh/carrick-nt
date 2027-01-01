@@ -18,11 +18,11 @@ use carrick_conformance_nt::{
         SECTION_WAITS, SLOT_ENDS, SLOT_EXITS, SLOT_FREES, SLOT_LEAVES, SLOT_OTHERS, SLOT_SETS,
         SMALL_ANSWERS, SOCKET_OPTIONS, START_INFO, START_STATE, STEP_EDGES, TEXT_FLAGS, TEXT_RULES,
         THREAD_RULES, THREAD_STOPS, TIMER_RULES, TLS_RULES, UNWINDING, WAITS_CALLED, WHAT_FOLLOWS,
-        WIDE_EXIT, WINSOCK_START, WRITE_EDGES, WRITE_PARTIAL, WRITE_TO_PIPES, root,
+        WIDE_EXIT, WINSOCK_START, WRITE_EDGES, WRITE_PARTIAL, WRITE_RULES, WRITE_TO_PIPES, root,
     },
     receipt::OracleReceipt,
 };
-use carrick_nt::{Folder, IfMissing, Parameters, Program};
+use carrick_nt::{Folder, IfMissing, Parameters, Program, Room};
 use common::*;
 use std::io::Read;
 
@@ -629,6 +629,17 @@ fn in_part_but_for(
     counts: Counts,
     exceptions: Exceptions,
 ) {
+    in_part_on(1, what, (name, how), (variables, files), counts, exceptions)
+}
+/// On a machine with so many CPUs.
+fn in_part_on(
+    cpus: u32,
+    what: &'static Kept,
+    (name, how): (&'static str, How),
+    (variables, files): (&'static [(&str, &str)], Folder),
+    counts: Counts,
+    exceptions: Exceptions,
+) {
     alone(move || {
         let mut receipt = recorded(name);
         let its = receipt.decode_stdout().expect("what Windows wrote");
@@ -639,7 +650,7 @@ fn in_part_but_for(
                 receipt.execution.exit_code = ours;
             }
         }
-        let machine = machine(1);
+        let machine = machine(cpus);
         let program = Program::with_files(&what.read(), &files).expect("it can start");
         let told = Parameters {
             path: format!(r"C:\app\{}", what.file),
@@ -892,6 +903,54 @@ fn sockets_begin_as_on_windows() {
 fn nul_is_as_on_windows() {
     let counts: Counts = |line| !line.starts_with("overlapped:");
     differs(&NULL_DEVICE, "null_device", counts, NUL_DIFFERS)
+}
+/// If a part of a write's bytes isn't there, Windows has changed what lies before the file's end by then, and nobody promises how much of it. Here nothing changes.
+///
+/// Nothing can be deleted yet, so the folder that the program has made for itself stays.
+const WRITES_DIFFER: Exceptions = &[
+    [
+        "    2 times `l`\r\n    1 times `o`\r\n",
+        "    3 times `b`\r\n",
+    ],
+    [
+        "    2 times `l`\r\n    1 times `o`\r\n",
+        "    3 times `b`\r\n",
+    ],
+    [
+        "    2 times `l`\r\n    1 times `o`\r\n",
+        "    3 times `b`\r\n",
+    ],
+    [
+        "    10000 times `a`\r\n",
+        "    4928 times `b`\r\n    5072 times `a`\r\n",
+    ],
+    ["the folder goes: false\r\n", "the folder goes: true\r\n"],
+];
+/// What is written where, by one thread and by two, and where the handle is then. The program makes a folder of its own, and that is in the one in memory.
+fn writes_its_files_on(cpus: u32) {
+    let mut files = Folder::default();
+    let room = Room {
+        files: 20.try_into().expect("room for some"),
+        bytes: 16 << 20,
+    };
+    files.in_memory(room).expect("nobody else is called so");
+    in_part_on(
+        cpus,
+        &WRITE_RULES,
+        ("write_rules", How::Exited),
+        (&[("TEMP", r"C:\t"), ("TMP", r"C:\t")], files),
+        ALL_OF_THEM,
+        WRITES_DIFFER,
+    )
+}
+#[test]
+fn files_are_written_as_on_windows() {
+    writes_its_files_on(1)
+}
+/// Two threads of the program write with one handle at the same time.
+#[test]
+fn files_are_written_as_on_windows_by_two_cpus() {
+    writes_its_files_on(2)
 }
 /// In such a function nobody gets a new thread, whoever has just begun to end keeps the program's code, and `TerminateProcess` has the last word.
 ///

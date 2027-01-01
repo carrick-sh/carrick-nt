@@ -35,6 +35,8 @@ impl Win32Error {
     pub const GEN_FAILURE: Self = Self(31);
     /// ERROR_HANDLE_EOF (38).
     pub const HANDLE_EOF: Self = Self(38);
+    /// ERROR_DISK_FULL (112).
+    pub const DISK_FULL: Self = Self(112);
     /// ERROR_SHARING_VIOLATION (32): somebody else has the file open, and doesn't share it so.
     pub const SHARING_VIOLATION: Self = Self(32);
     /// ERROR_NOT_SUPPORTED (50).
@@ -329,6 +331,7 @@ impl Win32Error {
             0xc000_0035 => 183,    // STATUS_OBJECT_NAME_COLLISION
             0xc000_003b => 161,    // STATUS_OBJECT_PATH_SYNTAX_BAD
             0xc000_0043 => 32,     // STATUS_SHARING_VIOLATION
+            0xc000_0044 => 1816,   // STATUS_QUOTA_EXCEEDED
             0xc000_0056 => 5,      // STATUS_DELETE_PENDING
             0xc000_007f => 112,    // STATUS_DISK_FULL
             0xc000_00a2 => 19,     // STATUS_MEDIA_WRITE_PROTECTED
