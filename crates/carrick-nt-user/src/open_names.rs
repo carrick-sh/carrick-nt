@@ -9,12 +9,18 @@
 //! | Hold of the table | In the tree's hold | What it does |
 //! |---|---|---|
 //! | [`Opening::looks`] | yes | asks whether the name goes, for something new whether its folder goes, and whether the claim fits. Then it puts in an open, its name and its file, or nothing at all |
+//! | [`is_emptied`] | no | the file has been emptied, and the open claims only what its program has asked for |
 //! | [`says`] | yes | keeps what the name is now, and what the open takes along |
 //! | [`closes`], first | no | an open that takes nothing along leaves, unless it's the last one of a name that goes. That is almost every close |
 //! | [`closes`], else | yes | asks anew, keeps what the name is then, and the open leaves. The tree hears yes only if the name has gone |
 //! | [`closes`], if there was no look | no | the name went earlier, and the open leaves |
 //!
 //! **Each open has a number, and whoever has it can leave once.** What is decided in between is [`changes`](crate::changes)' and [`Openers`]'. Here is only who has what.
+//!
+//! **An open that empties the file counts as one that writes until that is done.** The tree cuts a file in a hold of its own, after the look. So nobody who shares no writing can come in between, and have
+//! the file emptied under its hands. They hear that the file is in use, and nobody waits. This is our own choice: Windows hasn't been asked who hears what in that time.
+//!
+//! How many steps the table's hold and the tree's take together is measured once the kernel calls this.
 //!
 //! In a tree that nobody can change no name can go. An open there has no name here, and only its claim counts.
 use crate::{
@@ -77,7 +83,10 @@ pub struct NameRecord {
 pub struct OpenRecord {
     file: TheFile,
     name: Option<TheName>,
+    /// As it's counted with the file right now.
     claim: Option<Claim>,
+    /// The same, or what it will be once the file is emptied.
+    then: Option<Claim>,
     leaves: Leaves,
 }
 /// Records in order, by their keys. The kernel has such a list, and its steps are few also if it's full.
@@ -202,9 +211,42 @@ impl Meets {
 /// What an open does with the file, and what it takes along at its end.
 type Brings = (Option<Claim>, Leaves);
 
+/// Whether an open empties what it finds. Something new is empty anyway.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Empties {
+    /// The bytes stay.
+    No,
+    /// They go, in a hold after the look. Whoever does that says so with [`is_emptied`], or closes the open if it can't be done.
+    Yes,
+}
+/// What goes into the table with an open.
+#[derive(Clone, Copy, Debug)]
+struct Puts {
+    /// Until the file is emptied, if it has to be.
+    now: Option<Claim>,
+    then: Option<Claim>,
+    leaves: Leaves,
+}
+impl Puts {
+    fn of((claim, leaves): Brings, empties: Empties, comes: Comes) -> Puts {
+        let now = match empties {
+            Empties::Yes if comes.folder.is_none() && !wrong!(WhoeverEmptiesIsAReader) => {
+                Some(Claim::until_it_is_emptied(claim))
+            }
+            Empties::Yes | Empties::No => claim,
+        };
+        Puts {
+            now,
+            then: claim,
+            leaves,
+        }
+    }
+}
+
 /// Somebody opens something, or makes it. All memory for that is there already.
 pub struct Opening<L: Lists> {
     its: Brings,
+    empties: Empties,
     /// What is left of it goes with this, after the tree's hold.
     rooms: Rooms<L>,
     said: Option<Result<IsOpen, NtStatus>>,
@@ -214,9 +256,15 @@ pub struct Opening<L: Lists> {
 }
 impl<L: Lists> Opening<L> {
     /// Nobody asks for a claim that is `None`: that open only looks at the file's facts.
-    pub fn new(claim: Option<Claim>, leaves: Leaves, rooms: Rooms<L>) -> Opening<L> {
+    pub fn new(
+        claim: Option<Claim>,
+        leaves: Leaves,
+        empties: Empties,
+        rooms: Rooms<L>,
+    ) -> Opening<L> {
         Opening {
             its: (claim, leaves),
+            empties,
             rooms,
             said: None,
             #[cfg(carrick_planted)]
@@ -233,8 +281,9 @@ impl<L: Lists> Opening<L> {
             // The tree asks once at most, and there is room for one.
             return Err(Refused);
         }
-        let (its, rooms) = (self.its, &mut self.rooms);
+        let (brings, empties, rooms) = (self.its, self.empties, &mut self.rooms);
         let said = meets.comes().and_then(|comes| {
+            let its = Puts::of(brings, empties, comes);
             #[cfg(carrick_planted)]
             if if comes.folder.is_some() {
                 wrong!(ANewFileIsEnteredLate)
@@ -262,7 +311,7 @@ impl<L: Lists> Opening<L> {
     pub fn done(self, table: &mut impl Table<Lists = L>) -> Option<Result<IsOpen, NtStatus>> {
         #[cfg(carrick_planted)]
         if let (Some(comes), Some(Ok(_))) = (self.late, &self.said) {
-            let (its, mut rooms) = (self.its, self.rooms);
+            let (its, mut rooms) = (Puts::of(self.its, self.empties, comes), self.rooms);
             return Some(Ok(table.with(|all| all.enters(&mut rooms, its, comes))));
         }
         let _: &mut _ = table;
@@ -294,7 +343,7 @@ impl<L: Lists> OpenNames<L> {
     pub fn is_empty(&self) -> bool {
         self.count == 0
     }
-    /// A folder has one name at most, so the first one is it.
+    /// What the folder's name is. The tree says which folder it is, and not by which name. That is enough, because a folder can't have a second name, on Windows neither.
     fn folder_is(&self, folder: TheFile) -> Name {
         let first = TheName {
             file: folder,
@@ -325,7 +374,7 @@ impl<L: Lists> OpenNames<L> {
         Name::There
     }
     /// Whether this may be opened now. Nothing changes.
-    fn fits(&mut self, (claim, _): Brings, comes: Comes) -> Result<(), NtStatus> {
+    fn fits(&mut self, its: Puts, comes: Comes) -> Result<(), NtStatus> {
         if self.count >= self.most && !wrong!(AFullTableTakesOneMore) {
             return Err(NtStatus::STATUS_INSUFFICIENT_RESOURCES);
         }
@@ -337,14 +386,14 @@ impl<L: Lists> OpenNames<L> {
         if let Some(its) = comes.name.and_then(|name| self.names.find(&name.key())) {
             its.is.opens()?
         }
-        let Some(claim) = claim else {
+        let Some(claim) = its.now else {
             return Ok(());
         };
         let its = self.files.find(&comes.file).map(|its| *its);
         its.unwrap_or_default().enters(claim)
     }
     /// All of it goes in. It fits.
-    fn enters(&mut self, rooms: &mut Rooms<L>, (claim, leaves): Brings, comes: Comes) -> IsOpen {
+    fn enters(&mut self, rooms: &mut Rooms<L>, puts: Puts, comes: Comes) -> IsOpen {
         if let Some(name) = comes.name {
             if self.names.find(&name.key()).is_none()
                 && let Some(room) = rooms.name.take()
@@ -355,7 +404,7 @@ impl<L: Lists> OpenNames<L> {
                 its.opens = its.opens.saturating_add(1)
             }
         }
-        if let Some(claim) = claim {
+        if let Some(claim) = puts.now {
             if self.files.find(&comes.file).is_none()
                 && let Some(room) = rooms.file.take()
             {
@@ -375,8 +424,9 @@ impl<L: Lists> OpenNames<L> {
         let its = OpenRecord {
             file: comes.file,
             name: comes.name,
-            claim,
-            leaves,
+            claim: puts.now,
+            then: puts.then,
+            leaves: puts.leaves,
         };
         if let Some(room) = rooms.open.take() {
             self.opens.put(room, nr, its)
@@ -401,6 +451,16 @@ impl<L: Lists> OpenNames<L> {
             its.is = is
         }
     }
+    /// The open claims only what its program has asked for. Its file's record goes if nobody claims anything any more.
+    fn is_emptied(&mut self, IsOpen(nr): &IsOpen) -> Option<Left<L::Files, TheFile, Openers>> {
+        let its = self.opens.find(nr)?;
+        let before = its.claim.filter(|claim| Some(*claim) != its.then)?;
+        its.claim = its.then;
+        let (which, then) = (its.file, its.then);
+        let file = self.files.find(&which)?;
+        file.claims_less(before, then);
+        file.is_empty().then(|| self.files.take(&which)).flatten()
+    }
     /// The open goes, and so does each record that nobody needs without it.
     fn leaves(&mut self, IsOpen(nr): IsOpen) -> Option<Rest<L>> {
         let its = *self.opens.find(&nr)?;
@@ -418,7 +478,12 @@ impl<L: Lists> OpenNames<L> {
                 rest._name = self.names.take(&key)
             }
         }
-        if let Some(claim) = its.claim
+        let claim = if wrong!(ALeaverTakesWhatItWouldHave) {
+            its.then
+        } else {
+            its.claim
+        };
+        if let Some(claim) = claim
             && let Some(file) = self.files.find(&its.file)
         {
             file.leaves(claim);
@@ -447,6 +512,13 @@ impl Now {
             mapped: self.mapped,
             name,
         }
+    }
+}
+/// An open that [empties](Empties) its file has done that, and nobody holds a lock. If the file can't be emptied, the open is [closed](closes) instead.
+pub fn is_emptied(table: &mut impl Table, open: &IsOpen) {
+    if !wrong!(WhoeverHasEmptiedStaysAWriter) {
+        // What is left is dropped here, after the hold.
+        drop(table.with(|all| all.is_emptied(open)))
     }
 }
 /// The look for a program that says "it goes" or "it stays". The tree changes nothing, whatever the answer is.

@@ -10,7 +10,7 @@ use carrick_nt_abi::{DeleteFlags, FileMarks, FileRights, FileShares, NtStatus};
 use carrick_nt_user::{
     Claim,
     changes::{Deletes, Leaves, Mapped, What},
-    open_names::{Entry, IsOpen, Meets, Now, Opening, closes, says},
+    open_names::{Empties, Entry, IsOpen, Meets, Now, Opening, closes, is_emptied, says},
 };
 use carrick_sync::Top;
 use std::{println, vec::Vec};
@@ -57,11 +57,11 @@ fn opens(
     at: &mut At<'_, Top>,
     its: &mut Longest,
     what: &'static str,
-    meets: Meets,
+    (meets, empties): (Meets, Empties),
 ) -> Result<IsOpen, NtStatus> {
     let claim = Claim::of(FileRights::READ, FileShares::READING);
     let room = rooms(at).expect("there is memory");
-    let mut opening = Opening::new(claim, Leaves::AsItIs, room);
+    let mut opening = Opening::new(claim, Leaves::AsItIs, empties, room);
     let table = &mut Here(all, at);
     let _ = its.is(what, || opening.looks(table, meets));
     opening.done(table).expect("there was a look")
@@ -82,7 +82,8 @@ fn a_hold_is_short_also_if_the_table_is_full() {
             Fake::run(SETUP, |_, at, _| {
                 let all = &All::new(OfContainer::none(MOST));
                 let mut its = Longest::default();
-                let there = |n| Meets::There(nth(n).file, Some(nth(n).entry));
+                let there = |n| (Meets::There(nth(n).file, Some(nth(n).entry)), Empties::No);
+                let emptied = |n| (there(n).0, Empties::Yes);
                 let mut open: Vec<_> = (0..MOST)
                     .map(|n| {
                         Some(opens(all, at, &mut its, "fills it", there(n)).expect("there is room"))
@@ -96,7 +97,7 @@ fn a_hold_is_short_also_if_the_table_is_full() {
                     goes(all, at, &mut its, "closes", old);
                     let (folder, entry) = (nth(n - 1).file, Entry(u64::from(MOST + n) + 1));
                     let name = TheName { entry, ..nth(n) };
-                    let new = Meets::New { folder, name };
+                    let new = (Meets::New { folder, name }, Empties::No);
                     let new = opens(all, at, &mut its, "makes", new).expect("there is room");
                     let says = its.is("says", || {
                         let now = Deletes::of(DeleteFlags::GOES).expect("Windows knows it");
@@ -104,8 +105,10 @@ fn a_hold_is_short_also_if_the_table_is_full() {
                     });
                     assert_eq!(says, Ok(()));
                     goes(all, at, &mut its, "closes, and the name goes", new);
-                    let again = opens(all, at, &mut its, "opens", there(n));
-                    open[n as usize] = Some(again.expect("there is room"))
+                    let again = opens(all, at, &mut its, "opens and empties", emptied(n));
+                    let again = again.expect("there is room");
+                    its.is("has emptied", || is_emptied(&mut Here(all, at), &again));
+                    open[n as usize] = Some(again)
                 }
                 for (what, steps) in &its.0 {
                     println!("{what}: {steps} steps at most")

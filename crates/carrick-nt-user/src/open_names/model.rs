@@ -53,6 +53,8 @@ struct Tree {
     next_entry: u64,
     /// What was said last of `a`, in the tree's hold. An end with the mark says it too.
     last_word: DeleteFlags,
+    /// How often a file has been emptied.
+    cuts: u32,
 }
 const ROOT: u64 = 0;
 fn file(nr: u64) -> TheFile {
@@ -137,6 +139,7 @@ impl World {
                 next_file: 3,
                 next_entry: 3,
                 last_word: STAYS,
+                cuts: 0,
             }),
             table: Mutex::new(OpenNames::none(
                 Plain(BTreeMap::new()),
@@ -149,14 +152,19 @@ impl World {
             inside: Mutex::new(0),
         }
     }
+    /// The bytes stay.
+    fn asks(&self, whose: (u64, char), makes: bool, its: Brings) -> Result<Made, NtStatus> {
+        self.opens_and(whose, makes, its, Empties::No)
+    }
     /// `make` of the tree, and its `ask` by a name: that one makes nothing.
-    fn asks(
+    fn opens_and(
         &self,
         (folder, called): (u64, char),
         makes: bool,
         (claim, leaves): Brings,
+        empties: Empties,
     ) -> Result<Made, NtStatus> {
-        let mut opening = Opening::new(claim, leaves, Rooms::of((), (), ()));
+        let mut opening = Opening::new(claim, leaves, empties, Rooms::of((), (), ()));
         let mut is_new = false;
         {
             let mut tree = self.tree.lock().expect("nobody fails");
@@ -273,10 +281,12 @@ impl World {
         }
         for (file, its) in &table.files.0 {
             assert!(!its.is_empty(), "a file is open for nobody");
-            assert!(
-                table.opens.0.values().any(|it| it.file == *file),
-                "a file is open for nobody"
-            )
+            let opens = table.opens.0.values().filter(|it| it.file == *file);
+            let mut counted = Openers::default();
+            for claim in opens.filter_map(|it| it.claim) {
+                counted.enters(claim).expect("they have entered before")
+            }
+            assert_eq!(*its, counted, "a file has other opens")
         }
         assert_eq!(table.opens.0.len(), table.count as usize, "a wrong count")
     }
@@ -660,6 +670,104 @@ fn an_old_open_leaves_the_new_name() {
             assert_eq!(its, Some(file(3)), "the new name has gone")
         },
     )
+}
+/// What an open that empties `a` finds.
+#[derive(Clone, Copy)]
+enum Cut {
+    Done,
+    /// The file is in some program's memory.
+    Refused,
+}
+/// An open empties the file, and another one shares it with nobody who writes. Whoever has come with that never sees the file emptied. The one that empties may only read, or only ask, and the file
+/// may refuse to be emptied.
+#[test]
+fn nobodys_file_is_emptied_under_its_hands() {
+    const NO_WRITER: FileShares = FileShares::READING.with(FileShares::DELETING);
+    fn empties(world: &World, (claim, cut): (Option<Claim>, Cut)) {
+        let open = match world.opens_and((ROOT, 'a'), false, (claim, Leaves::AsItIs), Empties::Yes)
+        {
+            Ok(Made::WasThere(open)) => open,
+            Ok(Made::New(_)) => unreachable!("it only opens"),
+            Err(why) => return assert_eq!(why, NtStatus::STATUS_SHARING_VIOLATION),
+        };
+        world.agrees();
+        if matches!(cut, Cut::Done) {
+            world.tree.lock().expect("nobody fails").cuts += 1;
+            is_emptied(&mut Ours(world), &open);
+            world.agrees();
+            let other = world.opens('a', (self::claim(NO_WRITER), Leaves::AsItIs));
+            world.closes(
+                other.expect("it has emptied the file, and still counts as one that writes"),
+            )
+        }
+        world.closes(open)
+    }
+    fn has_it(world: &World, (): ()) {
+        let cuts = || world.tree.lock().expect("nobody fails").cuts;
+        match world.opens('a', (claim(NO_WRITER), Leaves::AsItIs)) {
+            Ok(open) => {
+                let before = cuts();
+                world.agrees();
+                assert_eq!(cuts(), before, "the file was emptied under its hands");
+                world.closes(open)
+            }
+            Err(why) => assert_eq!(why, NtStatus::STATUS_SHARING_VIOLATION),
+        }
+    }
+    models(|_| ((claim(ALL), Cut::Done), ()), empties, has_it, |_| ());
+    models(|_| ((None, Cut::Done), ()), empties, has_it, |_| ());
+    models(
+        |_| ((claim(ALL), Cut::Refused), ()),
+        empties,
+        has_it,
+        |_| (),
+    );
+    models(|_| ((None, Cut::Refused), ()), empties, has_it, |_| ())
+}
+/// Until the file is emptied an open claims exactly what both rules ask for: its own claim, and that everybody lets the file be emptied.
+#[test]
+fn whoever_empties_claims_what_both_rules_ask() {
+    let claims = || {
+        let bits = |n: u8, all: [FileRights; 3]| {
+            let has = (0..3).filter(move |bit| n & (1 << bit) != 0);
+            has.fold(FileRights::TO_ASK, |sum, bit| sum.with(all[bit]))
+        };
+        (0..64_u8).map(move |n| {
+            let does = bits(
+                n & 7,
+                [FileRights::READ, FileRights::WRITE, FileRights::DELETE],
+            );
+            let each = [
+                FileShares::READING,
+                FileShares::WRITING,
+                FileShares::DELETING,
+            ];
+            let shares = (0..3).filter(|bit| n & (8 << bit) != 0);
+            let shares = shares.fold(NOBODY, |sum, bit| sum.with(each[bit]));
+            Claim::of(does, shares)
+        })
+    };
+    for theirs in claims().flatten() {
+        let mut others = Openers::default();
+        others.enters(theirs).expect("it's the first one");
+        for ours in claims() {
+            let by_both = others.let_it_be_emptied().and_then(|()| {
+                let mut all = others;
+                ours.map_or(Ok(()), |ours| all.enters(ours))
+            });
+            let mut all = others;
+            let at_once = all.enters(Claim::until_it_is_emptied(ours));
+            assert_eq!(at_once, by_both, "{theirs:?} {ours:?}");
+            if at_once.is_ok() {
+                all.claims_less(Claim::until_it_is_emptied(ours), ours);
+                let mut then = others;
+                if let Some(ours) = ours {
+                    then.enters(ours).expect("it fits")
+                }
+                assert_eq!(all, then, "{theirs:?} {ours:?}: another count")
+            }
+        }
+    }
 }
 /// There is room for eight opens. The next one hears no, and nothing of it stays.
 #[test]
